@@ -83,7 +83,7 @@ engine/native/natives.txt  адреса, где переведённый код 
 | `climb.cpp` | залезание на турнбакл |
 | `secret.cpp` | `check_secret_moves`: проверка состояния бойца, истории ввода и времени комбинации. Условие и действие берутся из таблицы конкретного бойца. |
 | `camera.cpp` | `scroll_world`: выбор бойцов в обычном матче, демонстрационном режиме и Royal Rumble, запись средней позиции и прокрутка по X и Y. |
-| `progress_screen.cpp` | `MOVE_BITS`: движение обломков на экране лестницы, задержки и переходы анимации, удаление у нижней границы. |
+| `progress_screen.cpp` | Движение и анимация обломков (`MOVE_BITS`), вывод 54 блоков лестницы (`BLAST_OUT_PROGRESS_TRANS`), запись изображения в очередь и запуск DMA (`dma_it_out`). |
 
 После переноса камеры прошли 208/208 тестов CTest. Во всех 40 сценариях с кадра 0 трассы оригинала и C++ совпали с сохранёнными эталонами. Сверка камеры со снимка на кадре 2400 прошла 20/20 и поймала 12/12 контрольных порч. В матчах сработали 18 из 22 проб камеры, в отдельной проверке на заданных состояниях — все 22.
 
@@ -91,13 +91,13 @@ engine/native/natives.txt  адреса, где переведённый код 
 
 ### 6.1. Сразу
 
-В модуле экрана турнирной лестницы перенесён `MOVE_BITS`. С кадра 0 совпали `fight` и `attract_to_match`, со снимка — 18/18 сценариев. Следующий участок — вывод блоков: `PROGRESS.ASM BLAST_OUT_PROGRESS_TRANS` обходит блоки, а `SCREEN.ASM dma_it_out` добавляет их в очередь DMA. В сценарии `fight` видны и выдача блока, и запуск DMA через прерывание. При переносе проверить продолжение `#dmaok` после прерывания.
+Следующий участок — `SCREEN.ASM LINES` и `DISPLAY_LINE`. Они рисуют переход из шести горизонтальных полос через перенесённый `dma_it_out`. Полоса пропускается, когда старшее полуслово размера равно нулю или отрицательно. Смещение источника зависит от чётности полосы и текущей таблицы `LINE_START`. После возврата из DMA код в `NO_DISPLAY_LINE` прибавляет 43 к Y. В `fight` вход `LINES` вызывается 44 раза, а управление из DMA возвращается в `NO_DISPLAY_LINE` 186 раз.
 
 В `src/native/wrestle.cpp` осталось восемь переходников для действующих вызовов из старых модулей. Условия секретных приёмов (`call a0`) по-прежнему исполняются из модулей бойцов.
 
 ### 6.2. Старый натив (`engine/src/native/`, около 19 тыс. строк), переписать начисто
 
-По убыванию: `progress_screen.cpp` 2568 (экраны между матчами), `misc_procs.cpp` 1179, `select.cpp` 1157 (выбор бойца), `particles.cpp` 1026, `idle_loops.cpp` 1013, `display.cpp` 928 (очередь DMA), `pal.cpp`, `lifebar.cpp`, `util_misc.cpp`, `movers.cpp`, `bakgnd.cpp`, `dirq.cpp`, `sound.cpp`, `watchers.cpp`, `ropes.cpp`, `mproc.cpp` (планировщик), `meters.cpp`, `anim_draw.cpp`, `cmos.cpp`, `crowd.cpp`, `objects.cpp`, `screen_fx.cpp`, `waits.cpp`, `secret_actions.cpp`, `rets_blocks.cpp`, `game_loop.cpp`, `getup_meter.cpp`, `shaker.cpp`, `snd_update.cpp`, `timer.cpp`, а также `bozo_check` в `holds.cpp` и `round_award` в `strikes.cpp`.
+По убыванию: `progress_screen.cpp` 2394 (экраны между матчами), `misc_procs.cpp` 1179, `select.cpp` 1157 (выбор бойца), `particles.cpp` 1026, `idle_loops.cpp` 1013, `display.cpp` 928 (очередь DMA), `pal.cpp`, `lifebar.cpp`, `util_misc.cpp`, `movers.cpp`, `bakgnd.cpp`, `dirq.cpp`, `sound.cpp`, `watchers.cpp`, `ropes.cpp`, `mproc.cpp` (планировщик), `meters.cpp`, `anim_draw.cpp`, `cmos.cpp`, `crowd.cpp`, `objects.cpp`, `screen_fx.cpp`, `waits.cpp`, `secret_actions.cpp`, `rets_blocks.cpp`, `game_loop.cpp`, `getup_meter.cpp`, `shaker.cpp`, `snd_update.cpp`, `timer.cpp`, а также `bozo_check` в `holds.cpp` и `round_award` в `strikes.cpp`.
 
 Ещё остаются 29 редких команд ANIM и непокрытые ветки (их список — в `docs/REWRITE.md`). Перед ними нужен заход на покрытие: monkey-сценарии за каждого бойца и режима.
 

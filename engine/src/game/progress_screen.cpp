@@ -1,4 +1,4 @@
-// PROGRESS.ASM: processes on the match ladder screen.
+// PROGRESS.ASM match ladder and SCREEN.ASM display queue.
 #include "game/game.h"
 #include "xlat/eq.h"
 
@@ -64,18 +64,122 @@ int move_bits(gsp_t *c)
     return 1;
 }
 
+// The display interrupt consumes six longwords per image from the opposite end of the queue.
+constexpr int kPageOffset = GSP_B(2), kDmaStatus = GSP_B(11), kQueued = GSP_B(13);
+constexpr uint32_t kDmaInterruptEnable = 0xC0000111u;
+uint32_t blocks, shake, dma_entry, dma_resume, ignore_block;
+
+Probe submitted("dma_it_out"), started("dma_it_out: DMA started (trap 1)"),
+    queued("dma_it_out: already queued"), busy("dma_it_out: DMA busy"), drained("dma_it_out: negative count"),
+    empty("BLAST_OUT_PROGRESS_TRANS: empty source"), hidden("BLAST_OUT_PROGRESS_TRANS: hidden block"),
+    emitted("BLAST_OUT_PROGRESS_TRANS: a block out");
+
+int finish_dma(gsp_t *c)
+{
+    c->st_rest |= GSP_ST_IE;
+    return returns(c);
+}
+
+int dma_it_out(gsp_t *c)
+{
+    hit(submitted);
+    c->r[A1] = c->r[kPageOffset];
+    c->r[A10] = gsp_addxy(c, c->r[A10], c->r[A1]);
+    for (int r : {A5, A8, A9, A10, A11, A12}) {
+        c->r[A4] -= 32;
+        wr_long(c, c->r[A4], c->r[r]);
+    }
+    c->r[kQueued] = gsp_add(c, c->r[kQueued], 1, 0);
+    if (native::is_gt(c)) {
+        hit(queued);
+        return returns(c);
+    }
+
+    c->st_rest &= ~GSP_ST_IE;
+    c->fs[0] = 1;
+    c->fe[0] = 0;
+    c->r[A1] = 1;
+    gsp_st(c, kDmaInterruptEnable, 0, c->r[A1]);
+    c->fs[0] = 16;
+    c->fe[0] = 1;
+    c->r[B0] = native::mov_ld(c, c->r[kDmaStatus], 0);
+    if (c->n) {
+        hit(busy);
+        return finish_dma(c);
+    }
+    native::mov(c, c->r[kQueued]);
+    if (c->n) {
+        hit(drained);
+        return finish_dma(c);
+    }
+    hit(started);
+    gsp_trap(c, 1, dma_resume);
+    return 1;
+}
+
+int scan_blocks(gsp_t *c)
+{
+    do {
+        // Control, source, destination, size, palette pointer, then the saved unmodified source.
+        for (int r : {A12, A11, A10, A9, A8}) {
+            c->r[r] = rd_long(c, c->r[A2]);
+            c->r[A2] += 32;
+        }
+        c->r[A2] = gsp_add(c, c->r[A2], 32, 0);
+        if (!native::mov(c, c->r[A11])) {
+            hit(empty);
+        } else if (static_cast<int32_t>(native::mov(c, c->r[A12])) >= 0) {
+            hit(hidden);
+        } else {
+            hit(emitted);
+            c->r[A1] = native::mov_ld(c, shake, 1);
+            c->r[A10] = gsp_add(c, c->r[A10], c->r[A1], 0);
+            c->r[A8] = native::mov_ld(c, c->r[A8] + 0x20, 0);
+            return native::call_original(c, dma_entry, ignore_block);
+        }
+    } while (--c->r[A0]);
+    return returns(c);
+}
+
+int next_block(gsp_t *c)
+{
+    return --c->r[A0] ? scan_blocks(c) : returns(c);
+}
+
+int blast_progress(gsp_t *c)
+{
+    c->r[A0] = 14 + 40;  // Fixed ladder blocks followed by flying chips.
+    c->r[A5] = 0x01000100u;
+    c->r[A2] = blocks;
+    return scan_blocks(c);
+}
+
 }  // namespace
 
-bool register_progress_chips(const SymbolLookup &sym, std::string &error)
+bool register_ladder(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     move_bits_addr = s("MOVE_BITS");
     prclsp = s("PRCLSP");
     sucide = s("SUCIDE");
+    blocks = s("PROG_BLOC_START");
+    shake = s("SCREEN_SHAKE");
+    dma_entry = s("dma_it_out");
+    dma_resume = s("#dmaok");
+    ignore_block = s("IGNORE_BLOCK");
+    const std::pair<const char *, gsp_native_fn> entries[] = {
+        {"MOVE_BITS", move_bits}, {"BLAST_OUT_PROGRESS_TRANS", blast_progress},
+        {"BLAST_NEXT_BLOC", scan_blocks}, {"IGNORE_BLOCK", next_block},
+        {"dma_it_out", dma_it_out}, {"#dmaok", finish_dma}, {"DUMRETS", returns}
+    };
     if (!error.empty()) return false;
-    if (!gsp_native_register(move_bits_addr, 1, move_bits, "MOVE_BITS (C++)")) {
-        error = "cannot register MOVE_BITS";
-        return false;
+    for (const auto &[name, fn] : entries) {
+        const uint32_t address = s(name);
+        if (!error.empty()) return false;
+        if (!gsp_native_register(address, 1, fn, name)) {
+            error = std::string("cannot register ") + name;
+            return false;
+        }
     }
     return true;
 }

@@ -1,8 +1,4 @@
-// PROGRESS.ASM / SCREEN.ASM: the progress (match ladder) screen.
-//  - dma_it_out: one image onto the DMA queue (a4) - offset by b2 - and the DMA started if idle (trap 1: the DMA
-//    interrupt; #dmaok is a native entry after it);
-//  - BLAST_OUT_PROGRESS_TRANS (WHICH_SCREEN): the screen's blocks (PROG_BLOC_START, 54 of them) that are shown
-//    (a size, a negative control) onto the queue, shaken by SCREEN_SHAKE.
+// Legacy implementations of progress screen, background animation and transitions.
 #include "native/native.h"
 
 #include <initializer_list>
@@ -18,96 +14,8 @@ enum Reg {
     B0, B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12, B13
 };
 
-constexpr uint32_t DMA_IT_OUT = 0xFF9A6AC0u, DIO_DMAOK = 0xFF9A6BE0u, DIO_NXT = 0xFF9A6BF0u, BLAST = 0xFF9AFF00u,
-                   BLAST_NEXT = 0xFF9AFF80u, IGNORE_BLOCK = 0xFF9B0090u, SUCIDE_A = 0xFF8185E0u;
-constexpr uint32_t INTENB1 = 0xC0000111u, PROG_BLOC_START = 0x011B48B0u, SCREEN_SHAKE = 0x011B46C0u;
-
-Probe p_dio("dma_it_out"), p_dio_start("dma_it_out: DMA started (trap 1)"),
-    p_blast("BLAST_OUT_PROGRESS_TRANS: a block out");
-
-// dma_it_out from its entry or #dmaok (back from the DMA interrupt).
-bool dma_it_out_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    if (at == DIO_DMAOK) goto dmaok;
-    hit(p_dio);
-    LEAF_BLK(DMA_IT_OUT, 5);
-    c->r[A1] = mov(c, c->r[B2]);
-    c->r[A10] = gsp_addxy(c, c->r[A10], c->r[A1]);
-    for (int r : {A5, A8, A9, A10, A11, A12}) {                     // mmtm a4,a5,a8,a9,a10,a11,a12
-        c->r[A4] -= 32;
-        gsp_wr(c, c->r[A4], 32, c->r[r]);
-    }
-    c->r[B13] = gsp_add(c, c->r[B13], 1, 0);
-    if (!is_gt(c)) {
-        LEAF_BLK(0xFF9A6B20u, 7);
-        c->st_rest &= ~GSP_ST_IE;                                   // dint
-        c->fs[0] = 1;
-        c->fe[0] = 0;
-        c->r[A1] = 1;                                               // movk
-        gsp_st(c, INTENB1, 0, c->r[A1]);
-        c->fs[0] = 16;
-        c->fe[0] = 1;
-        c->r[B0] = mov_ld(c, c->r[B11], 0);
-        if (!c->n) {
-            LEAF_BLK(0xFF9A6BB0u, 2);
-            c->r[B13] = mov(c, c->r[B13]);
-            if (!c->n) {
-                hit(p_dio_start);
-                LEAF_BLK(0xFF9A6BD0u, 1);
-                if (!dma_trap(c, blk, DIO_DMAOK)) return false;
-            }
-        }
-    dmaok:
-        LEAF_BLK(DIO_DMAOK, 1);                                     // #dmaok
-        c->st_rest |= GSP_ST_IE;                                    // eint
-    }
-    LEAF_BLK(DIO_NXT, 1);                                           // #nxt
-    leaf_rets(c);
-    return true;
-}
-bool dma_it_out(gsp_t *c, Blocks &blk)
-{
-    return dma_it_out_at(c, blk, DMA_IT_OUT);
-}
-
-// BLAST_OUT_PROGRESS_TRANS from its entry, BLAST_NEXT_BLOC or IGNORE_BLOCK (a stop / after dma_it_out).
-bool blast_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    if (at == IGNORE_BLOCK) goto ignore;
-    if (at == BLAST) {
-        LEAF_BLK(BLAST, 3);
-        c->r[A0] = mov(c, 0x36);                                    // BLOC_TOTAL+BITS_TOTAL
-        c->r[A5] = mov(c, 0x01000100u);
-        c->r[A2] = mov(c, PROG_BLOC_START);
-    }
-    for (;;) {
-        LEAF_BLK(BLAST_NEXT, 4);                                    // BLAST_NEXT_BLOC
-        for (int r : {A12, A11, A10, A9, A8}) {                     // mmfm a2,a8,a9,a10,a11,a12
-            c->r[r] = gsp_rd(c, c->r[A2], 32);
-            c->r[A2] += 32;
-        }
-        c->r[A2] = gsp_add(c, c->r[A2], 0x20, 0);
-        c->r[A11] = mov(c, c->r[A11]);
-        if (!c->z) {
-            LEAF_BLK(0xFF9AFFE0u, 2);
-            c->r[A12] = mov(c, c->r[A12]);
-            if (c->n) {
-                hit(p_blast);
-                LEAF_BLK(0xFF9B0000u, 4);
-                c->r[A1] = mov_ld(c, SCREEN_SHAKE, 1);
-                c->r[A10] = gsp_add(c, c->r[A10], c->r[A1], 0);
-                c->r[A8] = mov_ld(c, c->r[A8] + 0x20, 0);           // P_DMA_PAL_VAL
-                if (!call_leaf(c, IGNORE_BLOCK, dma_it_out)) return false;
-            }
-        }
-    ignore:
-        LEAF_BLK(IGNORE_BLOCK, 1);                                  // IGNORE_BLOCK: dsjs
-        if (--c->r[A0] == 0) break;
-    }
-    LEAF_BLK(0xFF9B00A0u, 1);
-    leaf_rets(c);
-    return true;
-}
+constexpr uint32_t DMA_IT_OUT = 0xFF9A6AC0u, SUCIDE_A = 0xFF8185E0u;
+constexpr uint32_t PROG_BLOC_START = 0x011B48B0u, SCREEN_SHAKE = 0x011B46C0u;
 
 // ANIBOBJ_B: object a8 shows image a0 (a background object no more: M_BOBJ cleared), its flip bits kept. A bad image
 // (below ROM): the original's #anierr.
@@ -435,25 +343,6 @@ bool rgf_die(gsp_t *c, Blocks &blk)
     LEAF_BLK(RGF_DIE, 1);
     c->pc = 0xFF8185E0u;                                            // jauc SUCIDE
     return false;
-}
-
-// DUMRETS (dma_it_out's #nxt): just RETS - WHICH_SCREEN's routine on the match screen (DISPLAY calls it every frame).
-bool dumrets(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(DIO_NXT, 1);
-    leaf_rets(c);
-    return true;
-}
-
-template <uint32_t A>
-bool dio_entry(gsp_t *c, Blocks &blk)
-{
-    return dma_it_out_at(c, blk, A);
-}
-template <uint32_t A>
-bool blast_entry(gsp_t *c, Blocks &blk)
-{
-    return blast_at(c, blk, A);
 }
 
 }  // namespace
@@ -1895,7 +1784,8 @@ bool display_line(gsp_t *c, Blocks &blk)
                 c->r[A11] = gsp_add(c, c->r[A11], c->r[A6], 0);
             }
             LEAF_BLK(0xFF9A93B0u, 1);                               // NO_SHIFT_CLIP
-            if (!call_leaf(c, 0xFF9A93D0u, dma_it_out)) return false;
+            call_original(c, DMA_IT_OUT, 0xFF9A93D0u);
+            return false;
         }
     }
     LEAF_BLK(0xFF9A93D0u, 2);                                       // NO_DISPLAY_LINE
@@ -2323,9 +2213,8 @@ bool lines_at(gsp_t *c, Blocks &blk, bool resume)
 bool register_progress_screen(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<const char *, uint32_t> syms[] = {
-        {"dma_it_out", DMA_IT_OUT}, {"BLAST_OUT_PROGRESS_TRANS", BLAST}, {"BLAST_NEXT_BLOC", BLAST_NEXT},
-        {"IGNORE_BLOCK", IGNORE_BLOCK}, {"SUCIDE", SUCIDE_A},
-        {"PROG_BLOC_START", PROG_BLOC_START}, {"SCREEN_SHAKE", SCREEN_SHAKE}, {"DUMRETS", DIO_NXT},
+        {"dma_it_out", DMA_IT_OUT}, {"SUCIDE", SUCIDE_A},
+        {"PROG_BLOC_START", PROG_BLOC_START}, {"SCREEN_SHAKE", SCREEN_SHAKE}, {"DUMRETS", sl::DUMRETS},
         {"ANIBOBJ_B", ANIBOBJ_B}, {"ANIM_CROWD", AC}, {"animate_back", ANIMATE_BACK},
         {"SET_GAME_FLASHES2", fl::SGF2}, {"RANDOM_GAME_FLASHES", fl::RGF}, {"setup_back_anim", fl::SETUP},
         {"FLASH_TYPE_1", fl::FLASH_TYPE_1}, {"FLASH_TYPE_2", fl::FLASH_TYPE_2}};
@@ -2335,9 +2224,6 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
             return false;
         }
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {DMA_IT_OUT, leaf_entry<dio_entry<DMA_IT_OUT>>},       {DIO_DMAOK, leaf_entry<dio_entry<DIO_DMAOK>>},
-        {BLAST, leaf_entry<blast_entry<BLAST>>},               {BLAST_NEXT, leaf_entry<blast_entry<BLAST_NEXT>>},
-        {IGNORE_BLOCK, leaf_entry<blast_entry<IGNORE_BLOCK>>}, {DIO_NXT, leaf_entry<dumrets>},
         {ANIBOBJ_B, leaf_entry<anibobj_b>},           {AC, leaf_entry<ac_entry<AC>>},
         {AC_WAKE, leaf_entry<ac_entry<AC_WAKE>>},     {AC_R_ANIM, leaf_entry<ac_entry<AC_R_ANIM>>},
         {AC_R_OBJ, leaf_entry<ac_entry<AC_R_OBJ>>},

@@ -256,7 +256,6 @@ inline uint32_t need(const SymbolLookup &sym, const char *name, std::string &err
 // ---- per-module registration (src/native/<module>.cpp) ----
 bool register_lifebar(const SymbolLookup &sym, std::string &error);
 bool register_progress(const SymbolLookup &sym, std::string &error);
-bool register_wrestle(const SymbolLookup &sym, std::string &error);
 bool register_collis(const SymbolLookup &sym, std::string &error);
 bool register_mproc(const SymbolLookup &sym, std::string &error);
 bool register_crowd(const SymbolLookup &sym, std::string &error);
@@ -295,46 +294,18 @@ bool register_holds(const SymbolLookup &sym, std::string &error);
 bool register_strikes(const SymbolLookup &sym, std::string &error);  // round_award
 
 // Leaf routines that are native (src/native/wrestle.cpp), for call_leaf. Registers in and out as the original.
-bool calc_line_x(gsp_t *c, Blocks &blk);         // WRESTLE: a6 = vertical line table, a13 = object -> a0 = x (0: none)
-bool get_rope_x(gsp_t *c, Blocks &blk);          // WRESTLE: a13 -> a0 = x of the nearer side rope
-bool get_mpart_offsets(gsp_t *c, Blocks &blk);   // WRESTLE2: a0 = multi-part image -> a0 = max y:x offsets
-bool get_mpart_xsize(gsp_t *c, Blocks &blk);     // WRESTLE2: a0 = multi-part image -> a0 = x size
-bool do_roll(gsp_t *c, Blocks &blk);             // WRESTLE2: a13 rolls on the mat; Z set if he doesn't
-bool tgt_ground(gsp_t *c, Blocks &blk);          // WRESTLE2: TGT_YOFF = 0
-bool set_target_offsets(gsp_t *c, Blocks &blk);  // TABLES: a0 = target area, a11 = target -> a13's TGT_*OFF
-bool square_root(gsp_t *c, Blocks &blk);         // SQUARE: a0 -> a0 = its square root
-bool get_opp_process(gsp_t *c, Blocks &blk);     // WRESTLE: a13 -> a0 = closest opponent's process
-bool ck_teammate_pin(gsp_t *c, Blocks &blk);       // WRESTLE2: C=1 a teammate has pinned
-bool raisearm_check(gsp_t *c, Blocks &blk);        // WRESTLE2: C=1 all opponents down: raise the arm
-bool can_pin(gsp_t *c, Blocks &blk);               // WRESTLE2: C=1 pin the closest (and mark him pinned)
-bool execute_walk(gsp_t *c, Blocks &blk);          // WRESTLE: walk by MOVE_DIR (velocities, animations)
-bool convert_facing(gsp_t *c, Blocks &blk);        // WRESTLE: a0 = facing bits -> 0-7
-bool ck_ignore(gsp_t *c, Blocks &blk);             // WRESTLE: C=1 if he moves away from his facing (ignore the button)
-bool keep_attached(gsp_t *c, Blocks &blk);         // WRESTLE: a13 slave follows its master; Z=1 not attached
-bool master_keep_attached(gsp_t *c, Blocks &blk);  // WRESTLE: a13 master moves its slave; Z=1 not attached
 bool get_opp_plyrmode(gsp_t *c, Blocks &blk);    // WRESTLE: a13 -> a0 = closest opponent's PLYRMODE
 bool get_process_ptr(gsp_t *c, Blocks &blk);     // WRESTLE: a1 = wrestler number -> a0 = process
-bool get_punch_dtime(gsp_t *c, Blocks &blk);     // WRESTLE: a0 = player -> a0 = ticks since punch
 bool get_but_val_cur(gsp_t *c, Blocks &blk);     // WRESTLE2: a0 = player -> a0 = buttons held
 bool get_but_val_down(gsp_t *c, Blocks &blk);    // WRESTLE2: a0 = player -> a0 = buttons pressed
 bool get_stick_val_cur(gsp_t *c, Blocks &blk);   // WRESTLE2: a0 = player -> a0 = stick held
 bool get_stick_val_down(gsp_t *c, Blocks &blk);  // WRESTLE2: a0 = player -> a0 = stick pressed
-bool get_stick_val_up(gsp_t *c, Blocks &blk);    // WRESTLE2: a0 = player -> a0 = stick released
-bool wres_get_but_val_down(gsp_t *c, Blocks &blk);    // WRESTLE2: a0 = wrestler -> buttons pressed (human/drone)
-bool wres_get_stick_val_down(gsp_t *c, Blocks &blk);  // WRESTLE2: a0 = wrestler -> stick pressed
-bool wres_get_stick_val_up(gsp_t *c, Blocks &blk);    // WRESTLE2: a0 = wrestler -> stick released
 bool update_joystat(gsp_t *c, Blocks &blk);           // WRESTLE: the joystick history for the secret moves
-bool calc_ground_y(gsp_t *c, Blocks &blk);       // WRESTLE2: a13's GROUND_Y, INRING, priority
 bool wrestler_veladd(gsp_t *c, Blocks &blk);     // WRESTLE2: one tick of a13's motion and gravity
-bool read_switches(gsp_t *c, Blocks &blk);       // WRESTLE2: every wrestler's controls into his process
 bool overlap_collision(gsp_t *c, Blocks &blk);   // COLLIS: push a13 out of a wrestler he walked into
 bool change_image(gsp_t *c, Blocks &blk);        // WRESTLE: a8 shows image a0 with control a1
 bool keep_onscreen(gsp_t *c, Blocks &blk);       // WRESTLE2: 2 players: neither walks out of the view
 bool check_collisions(gsp_t *c, Blocks &blk);    // COLLIS: the tick's hit checks (hits: the original's)
-bool scroll_world(gsp_t *c, Blocks &blk);        // WRESTLE2: the camera follows the fight
-bool check_secret_moves(gsp_t *c, Blocks &blk);  // WRESTLE: a13's joystick history against his secret moves
-bool climb_turnbuckle(gsp_t *c, Blocks &blk);    // WRESTLE2: a0 = stick: start climbing a corner? (carry)
-bool bounce_off_ropes(gsp_t *c, Blocks &blk);    // WRESTLE: a runner bounces off the rope ahead
 bool getprc(gsp_t *c, Blocks &blk);              // MPROC: GETPRC (ropes.cpp): a1 = id, a7 = wake -> a0 = the process
 bool rndrng0(gsp_t *c, Blocks &blk);             // UTIL: a0 = range -> a0 = random 0..range
 bool check_combo_go(gsp_t *c, Blocks &blk);

@@ -442,9 +442,6 @@ COIN_LOOP
 0xFF904BB0   # COIN_LOOP: return of SLEEPK 1
 plyr_strtb1
 plyr_strtb2
-0xFF83DBA0   # read_switches: #next (the time slice ended inside the loop)
-0xFF83E530   # read_switches: #cont
-0xFF83E730   # read_switches: #skip
 obj_off
 0xFF9BBC40   # get ready screen: #loop1
 0xFF9BBC70   # get ready screen: #loop1: return of wrestler_veladd

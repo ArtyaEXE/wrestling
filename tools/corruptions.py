@@ -236,6 +236,16 @@ CORR = {
         ('switch stack bit', '            c->r[A1] = 31;                                          // movk', '            c->r[A1] = 30;'),
         ('dirq bog', '        gsp_st(c, DMA_BOG, 0, c->r[A14]);', '        gsp_st(c, DMA_BOG, 0, c->r[A14] + 1);'),
     ],
+    'engine/src/game/select_navigation.cpp': [
+        ('select grid bottom edge', 'gsp_sub(c, c->r[A11], 6, 0)', 'gsp_sub(c, c->r[A11], 5, 0)'),
+        ('select grid left parity', 'static_cast<bool>(c->z) != Right', 'static_cast<bool>(c->z) == Right'),
+        ('select wander length', 'native::mov(c, 14);', 'native::mov(c, 13);'),
+        ('select random step delay', 'kStepDelay = 5', 'kStepDelay = 4'),
+        ('select wrong message object', 'eq::game::SUBMES2 : eq::game::SUBMES1', 'eq::game::SUBMES1 : eq::game::SUBMES2'),
+        ('select random target range', 'native::mov(c, 7);', 'native::mov(c, 6);'),
+        ('select switches random row', 'c->r[A11] ^= 1;', 'c->r[A11] ^= 2;'),
+        ('select random approach gate', 'if (!native::mov(c, c->r[A0])) return choose_direction(c);', 'if (native::mov(c, c->r[A0])) return choose_direction(c);'),
+    ],
     'engine/src/game/select_cursor.cpp': [
         ('select rnd tick', '--c->r[A6] ? refresh_cursor(c)', '--c->r[A6] != 1 ? refresh_cursor(c)'),
         ('cursor loses direction priority', '{2, 1, 4, 8}', '{1, 2, 4, 8}'),

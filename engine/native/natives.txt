@@ -3277,3 +3277,16 @@ get_start_down
 0xFF8F12C0   # STRING print_string (__blk28): its width
 0xFF8F12F0   # STRING print_string (__blk28): #IGNORE_IT
 0xFF8F1390   # STRING print_string (__blk28): #done
+0xFF971D60   # wrestler select grid navigation: __blk260#stick_down
+0xFF971DE0   # wrestler select grid navigation: __blk260#stick_up
+0xFF971E60   # wrestler select grid navigation: __blk260#stick_left
+0xFF971EC0   # wrestler select grid navigation: __blk260#stick_right
+0xFF971670   # wrestler select grid navigation: 0xFF971670
+0xFF971740   # wrestler select grid navigation: 0xFF971740
+0xFF971840   # wrestler select grid navigation: 0xFF971840
+0xFF971960   # wrestler select grid navigation: 0xFF971960
+0xFF971A10   # wrestler select grid navigation: 0xFF971A10
+0xFF971F20   # wrestler select grid navigation: __blk260#begin_random_select
+0xFF971FD0   # wrestler select grid navigation: 0xFF971FD0
+0xFF9720C0   # wrestler select grid navigation: 0xFF9720C0
+0xFF972110   # wrestler select grid navigation: 0xFF972110

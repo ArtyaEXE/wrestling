@@ -136,6 +136,7 @@ add_executable(wwf_engine
   src/game/text_render.cpp
   src/game/select_messages.cpp
   src/game/select_cursor.cpp
+  src/game/select_navigation.cpp
   src/game/ladder_scroll.cpp
   src/game/progress_screen.cpp
   src/game/screen_transition.cpp
@@ -177,11 +178,16 @@ set(SCN_attract_to_match_FRAMES 3600)
 set(SCN_attract_to_match_INPUT ${TO_MATCH} --input 3000,300,up1+down1+left1)
 # two humans fighting each other (4 coins, both start)
 set(SCN_fight_2p_FRAMES 9000)
-set(SCN_fight_2p_INPUT --input 1500,10,punch1 --input 1800,5,coin1 --input 1830,5,coin1 --input 1860,5,coin1
-    --input 1890,5,coin1 --input 1950,5,start1 --input 1990,5,start2 --input 2300,5,punch1 --input 2330,5,right2
+set(TWO_PLAYER_START --input 1500,10,punch1 --input 1800,5,coin1 --input 1830,5,coin1 --input 1860,5,coin1
+    --input 1890,5,coin1 --input 1950,5,start1 --input 1990,5,start2)
+set(SCN_fight_2p_INPUT ${TWO_PLAYER_START} --input 2300,5,punch1 --input 2330,5,right2
     --input 2360,5,punch2 --input 2600,5,punch1 --input 2630,5,punch2 --input 2900,5,punch1 --input 2930,5,punch2
     --input 3000,6000,right1 --input 3000,6000,left2 --input 3000,6000,punch1,8 --input 3004,6000,kick2,12
     --input 3500,3000,spunch1,20 --input 3600,3000,skick2,24 --input 5000,3000,block2,40)
+# Both players hold Up and Start over their home slots to invoke the random wrestler selection.
+set(SCN_random_select_FRAMES 3600)
+set(SCN_random_select_INPUT ${TWO_PLAYER_START} --input 2120,550,up1 --input 2125,545,start1
+    --input 2120,550,up2 --input 2125,545,start2)
 # the same two humans with the game's buddy mode (both request it: powerup bits 7 and 8): computer partners, so
 # teammates, drones counted and the buddy row of #damage_mod_table
 set(SCN_buddy_FRAMES 9000)
@@ -368,7 +374,7 @@ set_tests_properties(frame_crash_fix PROPERTIES PASS_REGULAR_EXPRESSION "frame 2
 
 # Gate 2 (natives): per session, the engine with the native replacements and without them; equal states, and every
 # replacement must actually have run (not only declined to the original).
-set(NATIVE_SCENARIOS attract_to_match fight fight_2p buddy rumble handover combos combos_blocking monkey_1p monkey_2p
+set(NATIVE_SCENARIOS attract_to_match fight fight_2p random_select buddy rumble handover combos combos_blocking monkey_1p monkey_2p
     final8 ringouts ringouts_2p hyper_2p skilled_blocker monkey_noring climb razor_block monkey_taker monkey_yoko bozo_mash taker_mash monkey_31
     attract_long ending taker_coffin settings_hard settings_easy settings_attract ${COMBO_SCENARIOS})
 foreach(scn ${NATIVE_SCENARIOS})
@@ -412,6 +418,10 @@ endforeach()
 foreach(scn ${NATIVE_SCENARIOS})
   set_tests_properties(natives_${scn}_original natives_${scn}_native PROPERTIES TIMEOUT 900)
 endforeach()
+
+add_test(NAME random_select_reaches_target_search COMMAND ${CMAKE_COMMAND} -E cat ${T}/random_select.report)
+set_tests_properties(random_select_reaches_target_search PROPERTIES FIXTURES_REQUIRED n_random_select_runs
+    PASS_REGULAR_EXPRESSION "branch select: random cursor seeks its target +[1-9][0-9]*")
 
 # Every natives.txt entry has native code registered at its address (an unregistered entry still splits the
 # original's blocks there: tools/natives_check.py).

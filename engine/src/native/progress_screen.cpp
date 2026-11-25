@@ -16,181 +16,6 @@ enum Reg {
 
 constexpr uint32_t SUCIDE_A = 0xFF8185E0u;
 
-// A camera flash object: choose a position, animate, remove.
-namespace fl {
-constexpr uint32_t RGF = 0xFF9B0830u, R_RND1 = 0xFF9B08D0u, R_RND2 = 0xFF9B0930u,
-                   RANDOM_2 = 0xFF9B0B40u, R_BEGIN = 0xFF9B0C70u, R_PER = 0xFF9B0D20u, R_RND3 = 0xFF9B0D80u,
-                   NO_SOUNDS = 0xFF9B0DE0u, R_SETUP = 0xFF9B0EB0u, AFTER_AC = 0xFF9B0F20u, DONT_BOTHER = 0xFF9B0F50u,
-                   SETUP = 0xFF9B1210u, CROWD = 0xFF9B16A0u, FLASH_TYPE_1 = 0xFF9B0F80u, FLASH_TYPE_2 = 0xFF9B10E0u,
-                   FLASH1 = 0xFFCD07B0u, RF = 0xFF9B0A90u, RF_R1 = 0xFF9B0AE0u;
-constexpr uint32_t RNDRNG0_A = 0xFF80FD40u, RNDPER_A = 0xFF80FE30u,
-                   BEGINOBJW_A = 0xFF804450u, TRIPLE_SOUND_A = 0xFF8ACE40u, HCOUNT_A = 0xC00001C0u,
-                   WORLDTLY_A = 0x01000150u, WORLDTLX_INT = 0x01000140u, GAMSTATE_A = 0x010F27E0u;
-Probe p_rgf("RANDOM_GAME_FLASHES"),
-    p_rgf_shift("RANDOM_GAME_FLASHES: shifted off the middle"), p_rgf_sound("RANDOM_GAME_FLASHES: a sound"),
-    p_rgf_none("RANDOM_GAME_FLASHES: off the top: none"), p_rf("RANDOM_FLASHES");
-}  // namespace fl
-
-bool flash_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace fl;
-    switch (at) {
-    case RGF: goto rgf;
-    case RF: goto rf;
-    case RF_R1: goto rf_r1;
-    case RANDOM_2: goto random_2;
-    case R_RND1: goto r_rnd1;
-    case R_RND2: goto r_rnd2;
-    case R_BEGIN: goto r_begin;
-    case R_PER: goto r_per;
-    case R_RND3: goto r_rnd3;
-    case NO_SOUNDS: goto no_sounds;
-    case R_SETUP: goto r_setup;
-    default: return false;
-    }
-rgf:
-    hit(p_rgf);
-    LEAF_BLK(RGF, 5);                                               // RANDOM_GAME_FLASHES
-    c->r[A0] = mov_ld(c, WORLDTLY_A, 1);
-    c->r[A0] = gsp_sra(c, c->r[A0], 16);
-    c->r[A0] = gsp_sub(c, 0, c->r[A0], 0);
-    c->r[A0] = gsp_add(c, c->r[A0], 30, 0);
-    call_original(c, RNDRNG0_A, R_RND1);
-    return false;
-r_rnd1:
-    LEAF_BLK(R_RND1, 3);
-    push_l(c, c->r[A0]);
-    c->r[A0] = mov(c, 400);
-    call_original(c, RNDRNG0_A, R_RND2);
-    return false;
-r_rnd2:
-    LEAF_BLK(R_RND2, 4);
-    c->r[A1] = mov_ld(c, WORLDTLX_INT, 0);
-    c->r[A1] = gsp_add(c, c->r[A1], c->r[A0], 0);
-    gsp_sub(c, c->r[A1], 0x3E8, 0);
-    if (!is_lt(c)) {
-        LEAF_BLK(0xFF9B09A0u, 2);
-        gsp_sub(c, c->r[A1], 0x440, 0);
-        if (!is_gt(c)) {
-            hit(p_rgf_shift);
-            LEAF_BLK(0xFF9B09D0u, 4);
-            c->r[A1] = mov(c, 0x58);
-            c->r[A2] = in_word(c, kInHcount, HCOUNT_A);
-            c->r[A2] |= 2;
-            c->z = c->r[A2] == 0;
-            if (!c->z) {
-                LEAF_BLK(0xFF9B0A60u, 1);
-                c->r[A1] = gsp_sub(c, 0, c->r[A1], 0);
-            }
-            LEAF_BLK(0xFF9B0A70u, 2);                               // NOW_SHIFT_FLASH
-            c->r[A0] = gsp_add(c, c->r[A0], c->r[A1], 0);
-        }
-    }
-    goto random_2;
-
-rf:
-    hit(p_rf);
-    LEAF_BLK(RF, 2);                                                // RANDOM_FLASHES
-    c->r[A0] = mov(c, 200);
-    call_original(c, RNDRNG0_A, RF_R1);
-    return false;
-rf_r1:
-    LEAF_BLK(RF_R1, 3);
-    push_l(c, c->r[A0]);
-    c->r[A0] = mov(c, 400);
-    call_original(c, RNDRNG0_A, RANDOM_2);
-    return false;
-
-random_2:
-    LEAF_BLK(RANDOM_2, 3);                                          // RANDOM_2
-    c->r[A1] = pop_l(c);
-    c->r[A1] = mov(c, c->r[A1]);
-    if (c->n) {
-        hit(p_rgf_none);
-        continue_original(c, DONT_BOTHER);
-        return false;
-    }
-    LEAF_BLK(0xFF9B0B70u, 9);
-    c->r[A0] = gsp_sll(c, c->r[A0], 16);
-    c->r[A1] = gsp_sll(c, c->r[A1], 16);
-    c->r[A2] = mov(c, FLASH1);
-    c->r[A3] = mov(c, 89);
-    c->r[A4] = mov(c, 0x8002);                                      // DMAWNZ
-    c->r[A5] = 0;
-    c->z = 1;
-    c->r[A6] = 0;
-    c->r[A7] = 0;
-    call_original(c, BEGINOBJW_A, R_BEGIN);
-    return false;
-r_begin:
-    LEAF_BLK(R_BEGIN, 3);
-    c->r[A0] = mov_ld(c, GAMSTATE_A, 0);
-    gsp_sub(c, c->r[A0], 4, 0);                                     // INGAME
-    if (c->z) goto no_sounds;
-    LEAF_BLK(0xFF9B0CD0u, 2);
-    c->r[A0] = mov(c, 500);
-    call_original(c, RNDPER_A, R_PER);
-    return false;
-r_per:
-    LEAF_BLK(R_PER, 1);
-    if (c->c || c->z) goto no_sounds;
-    hit(p_rgf_sound);
-    LEAF_BLK(0xFF9B0D30u, 2);
-    c->r[A0] = mov(c, 2);
-    call_original(c, RNDRNG0_A, R_RND3);
-    return false;
-r_rnd3:
-    LEAF_BLK(R_RND3, 3);
-    c->r[A0] = gsp_add(c, c->r[A0], 0x4A, 0);
-    c->r[A3] = mov(c, c->r[A0]);
-    call_original(c, TRIPLE_SOUND_A, NO_SOUNDS);
-    return false;
-no_sounds:
-    LEAF_BLK(NO_SOUNDS, 4);                                         // NO_SOUNDS
-    c->r[A1] = mov(c, FLASH_TYPE_1);
-    c->r[A0] = in_word(c, kInHcount, HCOUNT_A);
-    c->z = !(c->r[A0] & 1);
-    if (!c->z) {
-        LEAF_BLK(0xFF9B0E60u, 1);
-        c->r[A1] = mov(c, FLASH_TYPE_2);
-    }
-    LEAF_BLK(0xFF9B0E90u, 1);
-    call_original(c, SETUP, R_SETUP);
-    return false;
-r_setup:
-    LEAF_BLK(R_SETUP, 4);                                           // JSRP ANIM_CROWD
-    c->r[A7] = R_SETUP + 0x10;                                      // getpc
-    c->r[A7] = gsp_add(c, c->r[A7], 0x60, 0);
-    c->r[A12] -= c->fs[1];
-    gsp_st(c, c->r[A12], 1, c->r[A7]);
-    continue_original(c, CROWD);
-    return false;
-}
-template <uint32_t A>
-bool flash_entry(gsp_t *c, Blocks &blk)
-{
-    return flash_at(c, blk, A);
-}
-
-// RANDOM_GAME_FLASHES after its ANIM_CROWD: the flash object deleted (DELOBJA8), then DIE.
-constexpr uint32_t RGF_DEL = 0xFF9B0F20u, RGF_DIE = 0xFF9B0F50u;
-bool rgf_del(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(RGF_DEL, 1);
-    call_original(c, 0xFF803650u, RGF_DIE);                         // calla DELOBJA8
-    return false;
-}
-bool rgf_die(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(RGF_DIE, 1);
-    c->pc = 0xFF8185E0u;                                            // jauc SUCIDE
-    return false;
-}
-
-}  // namespace
-
-namespace {
-
 // PROGRESS.ASM __blk423 #sel_box_wait (the question box: a9 = the choice, a10 = the one shown, a11 = ticks): a new
 // choice: a sound and hilight (the original's, returning to #no_change); each tick a button ends it (#sel_done: the
 // original), the stick up / down picks, a11 running out ends it.
@@ -1051,31 +876,11 @@ bool do_flash_back(gsp_t *c, Blocks &blk) { return do_flash_at(c, blk, true); }
 
 bool register_progress_screen(const SymbolLookup &sym, std::string &error)
 {
-    const std::pair<const char *, uint32_t> syms[] = {
-        {"SUCIDE", SUCIDE_A},
-        {"ANIM_CROWD", fl::CROWD},
-        {"RANDOM_GAME_FLASHES", fl::RGF}, {"setup_back_anim", fl::SETUP},
-        {"FLASH_TYPE_1", fl::FLASH_TYPE_1}, {"FLASH_TYPE_2", fl::FLASH_TYPE_2}};
-    for (const auto &[name, addr] : syms)
-        if (need(sym, name, error) != addr) {
-            if (error.empty()) error = std::string("PROGRESS.ASM (the screen) is not laid out as expected: ") + name;
-            return false;
-        }
-    const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {RGF_DEL, leaf_entry<rgf_del>},
-        {RGF_DIE, leaf_entry<rgf_die>},
-        {fl::RGF, leaf_entry<flash_entry<fl::RGF>>},
-        {fl::R_RND1, leaf_entry<flash_entry<fl::R_RND1>>},   {fl::R_RND2, leaf_entry<flash_entry<fl::R_RND2>>},
-        {fl::R_BEGIN, leaf_entry<flash_entry<fl::R_BEGIN>>}, {fl::R_PER, leaf_entry<flash_entry<fl::R_PER>>},
-        {fl::R_RND3, leaf_entry<flash_entry<fl::R_RND3>>},   {fl::NO_SOUNDS, leaf_entry<flash_entry<fl::NO_SOUNDS>>},
-        {fl::R_SETUP, leaf_entry<flash_entry<fl::R_SETUP>>},
-    };
-    for (const auto &[addr, fn] : entries)
-        if (!gsp_native_register(addr, 1, fn, "progress screen (an entry, a loop block, or #dmaok)")) {
-            error = "cannot register native progress screen entries";
-            return false;
-        }
-        for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{sb::WAIT, leaf_entry<sel_box_entry<sb::WAIT>>},
+    if (need(sym, "SUCIDE", error) != SUCIDE_A) {
+        if (error.empty()) error = "unexpected SUCIDE address for PROGRESS.ASM";
+        return false;
+    }
+    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{sb::WAIT, leaf_entry<sel_box_entry<sb::WAIT>>},
                                    {sb::NO_CHANGE, leaf_entry<sel_box_entry<sb::NO_CHANGE>>},
                                    {sb::WAKE, leaf_entry<sel_box_entry<sb::WAKE>>},
                                    {sb::R_BUT, leaf_entry<sel_box_entry<sb::R_BUT>>},
@@ -1110,9 +915,6 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {fpc::LOOP, leaf_entry<flash_pcurs_entry<fpc::LOOP>>},
                                    {fpc::MID, leaf_entry<flash_pcurs_entry<fpc::MID>>},
                                    {fpc::END, leaf_entry<flash_pcurs_entry<fpc::END>>},
-                                   {fl::RF, leaf_entry<flash_entry<fl::RF>>},
-                                   {fl::RF_R1, leaf_entry<flash_entry<fl::RF_R1>>},
-                                   {fl::RANDOM_2, leaf_entry<flash_entry<fl::RANDOM_2>>},
                                    {DO_FLASH, leaf_entry<do_flash>},
                                    {DO_FLASH_BACK, leaf_entry<do_flash_back>},
                                    {JASON.start + 0, leaf_entry<crowd_start_entry<JASON, JASON.start + 0>>},
@@ -1147,7 +949,7 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {fi::MID, leaf_entry<flash_it_entry<fi::MID>>},
                                    {fi::END, leaf_entry<flash_it_entry<fi::END>>}})
         if (!gsp_native_register(addr, 1, fn, "get ready screen: a wrestler loop")) {
-            error = "cannot register native get ready wrestler loops";
+            error = "cannot register native pregame screen entries";
             return false;
         }
     return true;

@@ -239,7 +239,6 @@ CORR = {
     'engine/src/native/progress_screen.cpp': [
         ('fp white', '    c->r[A14] = mov(c, 0x0101);', '    c->r[A14] = mov(c, 0x0202);'),
         ('fp p2', '        c->r[A10] = gsp_add(c, c->r[A10], 64, 0);', '        c->r[A10] = gsp_add(c, c->r[A10], 32, 0);'),
-        ('rf range', '    c->r[A0] = mov(c, 200);' + NL + '    call_original(c, RNDRNG0_A, RF_R1);', '    c->r[A0] = mov(c, 199);' + NL + '    call_original(c, RNDRNG0_A, RF_R1);'),
         ('crowd gamstate', '    gsp_sub(c, c->r[A8], INPREGAME2, 0);' + NL + '    if (c->z) {' + NL + '        hit(p_crowd_start);', '    gsp_sub(c, c->r[A8], INPREGAME2, 0);' + NL + '    if (!c->z) {' + NL + '        hit(p_crowd_start);'),
         ('crowd anim2', '            c->r[A1] = mov(c, K.anim2);', '            c->r[A1] = mov(c, K.anim1);'),
         ('crowd delay', '        c->r[A0] = mov(c, 80);' + NL + '        if (!call_leaf(c, K.move + 0x50, rndrng0)) return false;', '        c->r[A0] = mov(c, 81);' + NL + '        if (!call_leaf(c, K.move + 0x50, rndrng0)) return false;'),
@@ -566,6 +565,13 @@ CORR = {
         ('im image no flip', "    gsp_st(c, r[A8] + kOctrl, 0, r[A3]);\n    c->fs[0] = 16;", "    c->fs[0] = 16;", 'images (C++)'),
     ],
     'engine/src/game/arena_flashes.cpp': [
+        ('rf range', 'native::mov(c, 200);', 'native::mov(c, 199);', 'RANDOM_FLASHES'),
+        ('camera flash wrong shift', 'uint32_t(-88)', 'uint32_t(-87)', 'RANDOM_GAME_FLASHES: shifted off the middle'),
+        ('camera flash left boundary', 'gsp_sub(c, r[A1], 1000, 0)', 'gsp_sub(c, r[A1], 1001, 0)', 'RANDOM_GAME_FLASHES: shifted off the middle'),
+        ('camera flash right boundary', 'gsp_sub(c, r[A1], 1088, 0)', 'gsp_sub(c, r[A1], 1087, 0)', 'RANDOM_GAME_FLASHES: shifted off the middle'),
+        ('camera flash wrong animation', 'native::mov(c, camera.second)', 'native::mov(c, camera.first)', 'RANDOM_GAME_FLASHES'),
+        ('camera flash wrong shutter', 'c->r[A0], 0x4a, 0', 'c->r[A0], 0x4b, 0', 'RANDOM_GAME_FLASHES: a sound'),
+        ('camera flash accepts negative y', 'if (c->n) {', 'if (false) {', 'RANDOM_GAME_FLASHES: off the top: none'),
         ('flash sleep', 'c->r[A0] = native::mov(c, 2);', 'c->r[A0] = native::mov(c, 3);', 'SET_GAME_FLASHES2: a tick'),
         ('flash normal duration', 'High ? 40 : 18', 'High ? 40 : 17', 'START_FLASHES: normal'),
         ('flash high duration', 'High ? 40 : 18', 'High ? 39 : 18', 'START_HI_FLASHES: high'),

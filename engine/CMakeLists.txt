@@ -61,8 +61,7 @@ if(TRUE)
   endif()
 endif()
 
-add_executable(wwf_engine
-  src/main.cpp
+add_library(wwf_runtime OBJECT
   src/core_machine.cpp
   src/cmos_settings.cpp
   src/input.cpp
@@ -146,22 +145,28 @@ add_executable(wwf_engine
   ${WWF_XLAT_DIR}/eq.h
 )
 # src/game uses the source's equates: #include "xlat/eq.h" (tools/xlat/xgen.py)
-target_include_directories(wwf_engine PRIVATE src ${CMAKE_BINARY_DIR})
-target_link_libraries(wwf_engine PRIVATE wwf_xgame)
-target_compile_definitions(wwf_engine PRIVATE WWF_DEFAULT_PROG="${WWF_XLAT_DIR}")
-if(TARGET SDL2::SDL2main)
+target_include_directories(wwf_runtime PUBLIC src ${CMAKE_BINARY_DIR})
+target_link_libraries(wwf_runtime PUBLIC wwf_xgame SDL2::SDL2)
+add_executable(wwf_engine src/main.cpp)
+option(WWF_HEADLESS_TESTS "Use a console entry point and load SDL on demand for headless runs on Windows" OFF)
+if(WWF_HEADLESS_TESTS AND MSVC)
+  target_compile_definitions(wwf_engine PRIVATE SDL_MAIN_HANDLED)
+  target_link_options(wwf_runtime INTERFACE /DELAYLOAD:SDL2.dll)
+  target_link_libraries(wwf_runtime INTERFACE delayimp)
+elseif(TARGET SDL2::SDL2main)
   target_link_libraries(wwf_engine PRIVATE SDL2::SDL2main)
 endif()
-target_link_libraries(wwf_engine PRIVATE SDL2::SDL2)
+target_link_libraries(wwf_engine PRIVATE wwf_runtime)
 if(MSVC)
-  target_compile_options(wwf_engine PRIVATE /W4 /utf-8)
+  target_compile_options(wwf_runtime PUBLIC /W4 /utf-8)
   set_property(TARGET wwf_engine PROPERTY WIN32_EXECUTABLE FALSE)
 else()
-  target_compile_options(wwf_engine PRIVATE -Wall -Wextra -Wpedantic)
+  target_compile_options(wwf_runtime PUBLIC -Wall -Wextra -Wpedantic)
 endif()
 
 # Generated game tables/ROM images the core reads at run time.
-target_compile_definitions(wwf_engine PRIVATE
+target_compile_definitions(wwf_runtime PUBLIC
+  WWF_DEFAULT_PROG="${WWF_XLAT_DIR}"
   WWF_DEFAULT_GEN="${WWF_GEN_DIR}"
   WWF_DEFAULT_IMG="${WWF_ORIG_DIR}/IMG"
   WWF_DEFAULT_SOUNDS="${CMAKE_CURRENT_SOURCE_DIR}/../build/sounds")
@@ -446,3 +451,5 @@ foreach(scn ${NATIVE_SCENARIOS})
   list(APPEND _runs n_${scn}_runs)
 endforeach()
 set_tests_properties(natives_coverage video_blit_features PROPERTIES FIXTURES_REQUIRED "${_runs}")
+
+add_subdirectory(tests/benches EXCLUDE_FROM_ALL)

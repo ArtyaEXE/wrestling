@@ -141,13 +141,31 @@ def check_entries(ref_dir, blk, at):
     return not (only_ours or only_ref or diff_n)
 
 
+def wake_symbols(asm):
+    """Name the return from PRCSLP by the last assembly label, when it identifies one sleep."""
+    for mod in asm.modules:
+        sites = collections.defaultdict(list)
+        label = None
+        for st in mod.stmts:
+            if st.kind == 'label':
+                label = st.arg
+            elif label and st.kind == 'insn' and st.arg[0] == 'calla' and st.arg[1][0].upper() == 'PRCSLP':
+                sites[label].append(mod.pc_of(st) + st.size)
+        for label, addresses in sites.items():
+            if len(addresses) == 1:
+                yield addresses[0], f'{mod.name.upper()}::{label}.wake', mod.name
+
+
 def natives(path, asm):
     """The entries native code may take over: labels or 0xADDR lines (# comments)."""
     names = {}
+    wakes = {name: (addr, name, module) for addr, name, module in wake_symbols(asm)}
+    for addr, name, _ in wakes.values():
+        names[name] = {addr}
     for mod in asm.modules:
         for name in mod.labels:
             names.setdefault(name, set()).add(mod.label_value(name))
-    out, bad = set(), []
+    out, used_wakes, bad = set(), [], []
     for raw in open(path, encoding='utf-8'):
         t = raw.split('#')[0].strip()
         if not t:
@@ -157,11 +175,13 @@ def natives(path, asm):
             continue
         if t in names:  # a name used in several modules: every one of them (as the reference does)
             out |= names[t]
+            if t in wakes:
+                used_wakes.append(wakes[t])
         else:
             bad.append(t)
     if bad:
         raise SystemExit(f'natives: unknown or ambiguous labels: {" ".join(bad[:20])}')
-    return out
+    return out, used_wakes
 
 
 # C inserted at a label: the diagnostics' ROM checksum is made to match (the program image is built from this source,
@@ -190,7 +210,7 @@ class Ctx:
 
 # The source's equates the rewritten game uses (src/game): structure fields, ids, flags - one namespace per file.
 EQ_FILES = ('plyr.equ', 'mproc.equ', 'display.equ', 'game.equ', 'anim.equ', 'ring.equ', 'damage.equ', 'sound.equ',
-            'sys.equ', 'special.equ', 'sound.h')
+            'sys.equ', 'special.equ', 'sound.h', 'gsp.equ')
 
 
 def equates_header(asm):
@@ -200,6 +220,9 @@ def equates_header(asm):
     for mod in asm.modules:
         for name, loc in mod.const_loc.items():
             f = loc.split(':')[0].lower()
+            # GSP.EQU also contains assembler register aliases, which have no constant integer value.
+            if f == 'gsp.equ' and name != 'HCOUNT':
+                continue
             if (f, name) in seen or f not in EQ_FILES or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name) or \
                     name.startswith('__'):
                 continue
@@ -225,7 +248,7 @@ def write_if_changed(path, text):
             f.write(text)
 
 
-def generate(asm, out_dir, native_set):
+def generate(asm, out_dir, native_set, wake_names=()):
     import xsem
     by_mod, at = code_of(asm)
     alias = padding_aliases(asm, at)
@@ -319,6 +342,7 @@ def generate(asm, out_dir, native_set):
     # a name more than one module defines also as MODULE::name (the engine looks a name up by its first address)
     count = collections.Counter(name for _, name, _ in syms)
     syms += [(a, f'{m.upper()}::{name}', m) for a, name, m in syms if count[name] > 1]
+    syms.extend(wake_names)
     syms.sort()
     text = ''.join(f'{a:08X} {name}\n' for a, name, _ in syms)
     path = os.path.join(out_dir, 'symbols.txt')
@@ -350,10 +374,10 @@ def main(argv):
     blk = blocks(by_mod, ent)
     if '--check-entries' in argv:
         return 0 if check_entries(argv[argv.index('--check-entries') + 1], blk, at) else 1
-    nat = natives(argv[argv.index('--natives') + 1], asm) if '--natives' in argv else set()
+    nat, wake_names = natives(argv[argv.index('--natives') + 1], asm) if '--natives' in argv else (set(), [])
     nat |= xmoves.header(asm)[1]  # the wrestlers' moves read as data (src/game/strikes.cpp takes them over)
     out = argv[argv.index('--out') + 1] if '--out' in argv else os.path.join(ROOT, 'build', 'xlat', 'c')
-    return 1 if generate(asm, out, nat) else 0
+    return 1 if generate(asm, out, nat, wake_names) else 0
 
 
 if __name__ == '__main__':

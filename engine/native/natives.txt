@@ -385,13 +385,11 @@ get_start_cur
 0xFF96AF20   # select: are_we_waiting3: return of EXISTP (cycle)
 0xFF96AFB0   # select: are_we_waiting3: return of EXISTP (input again)
 0xFF96B010   # select: are_we_waiting3: return of do_that_cycle
-0xFF960060   # HSTD initials entry: #loop
-0xFF960570   # HSTD initials entry: no_need_for_timer
-0xFF960620   # HSTD initials entry: return of SLEEPK 1
-0xFF9606B0   # HSTD initials entry: return of get_but_val_down
-0xFF960990   # HSTD initials entry: #stick_check
-0xFF960A10   # HSTD initials entry: return of get_stick_val_down
-0xFF960AA0   # HSTD initials entry: #no_new_stick
+enter_initials_beaten
+enter_initials_streak
+enter_initials_top_20
+HSTD::no_need_for_timer.wake
+HSTD::select_set.wake
 0xFF975270   # select timer digit: #loop
 0xFF9752B0   # select timer digit: return of SLEEPK 1
 0xFF975250   # select timer digit: #loop0

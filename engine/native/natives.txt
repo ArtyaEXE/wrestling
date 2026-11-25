@@ -559,6 +559,24 @@ NO_DISPLAY_LINE
 0xFF9A9150   # LINES: return of DISPLAY_LINE
 INIT_BLOC
 INIT_BLOC_STUFF
+RESETUP_PROGRESS
+OPEN_PROGRESS_SCREEN
+CLOSE_PROGRESS_SCREEN
+JUST_LOOK_FOR_POWERS
+0xFF9AAAD0   # progress doors: opening sound played
+0xFF9AAD50   # progress doors: last opening tick
+0xFF9AAD90   # progress doors: return after opening
+0xFF9AAF30   # progress doors: start powerup watcher
+0xFF9AAFC0   # progress doors: prepare blocks
+0xFF9AB170   # progress doors: set up logos
+0xFF9AB190   # progress doors: closing sound
+0xFF9AB1E0   # progress doors: check buttons
+0xFF9AB250   # progress doors: select speed
+0xFF9AB530   # progress doors: impact sound
+0xFF9AB580   # progress doors: closing effects
+0xFF9AB600   # progress doors: start shaking
+0xFF9AB670   # progress doors: wait for shake
+0xFF9AB700   # progress doors: return after closing
 SETUP_LOGOS
 FIND_LOGO_IMAGE
 SETUP_THIS_LOGO_DAG

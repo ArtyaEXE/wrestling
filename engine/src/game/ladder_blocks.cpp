@@ -1,4 +1,5 @@
-// PROGRESS.ASM: sliding and clipping the fourteen fixed blocks on the match ladder.
+// PROGRESS.ASM: the match ladder doors, block images, palettes and scrolling.
+#include <utility>
 #include "game/game.h"
 #include "xlat/eq.h"
 
@@ -225,11 +226,173 @@ int position_initial_image(gsp_t *c)
     return returns(c);
 }
 
+struct {
+    uint32_t sound, speed, delay, display, idle, renderer, ignore, shake, watch_pal, powerup, getprc,
+             blocks, logos, buttons, chips, shaker, close, powers;
+} door;
+constexpr uint32_t kOpenedSound = 0xff9aaad0u, kOpened = 0xff9aad90u, kAfterWatcher = 0xff9aaf30u,
+                   kAfterPowerup = 0xff9aafc0u, kAfterBlocks = 0xff9ab170u, kAfterLogos = 0xff9ab190u,
+                   kAfterCloseSound = 0xff9ab1e0u, kAfterButtons = 0xff9ab250u, kAfterImpact = 0xff9ab580u,
+                   kAfterChips = 0xff9ab600u, kAfterShaker = 0xff9ab670u, kClosed = 0xff9ab700u;
+constexpr uint32_t kNormalDelay = 20, kFastDelay = 200 / kNormalDelay;
+Probe start_open("OPEN_PROGRESS_SCREEN: open"), start_close("CLOSE_PROGRESS_SCREEN: close"),
+    fast("CLOSE_PROGRESS_SCREEN: fast"), impact("CLOSE_PROGRESS_SCREEN: chips and shake");
+
+int reset_renderer(gsp_t *c)
+{
+    c->r[A0] = native::mov(c, door.renderer);
+    gsp_st(c, door.display, 1, c->r[A0]);
+    return returns(c);
+}
+
+int open_screen(gsp_t *c)
+{
+    hit(start_open);
+    c->r[A0] = 16;
+    return native::call_original(c, door.sound, kOpenedSound);
+}
+
+int start_opening_slide(gsp_t *c)
+{
+    c->r[A8] = rd_word(c, door.delay);
+    c->r[A9] = gsp_sub(c, 0, rd_word(c, door.speed), 0);
+    return slide_blocks<true>(c);
+}
+
+int open_last_tick(gsp_t *c)
+{
+    return sleep(c, prcslp, 1, kOpened);
+}
+
+int return_to_process(gsp_t *c, uint32_t following_pc)
+{
+    c->pc = rd_long(c, c->r[A12]);
+    c->r[A12] += 32;
+    c->r[A7] = following_pc;
+    return 1;
+}
+
+int finish_open(gsp_t *c)
+{
+    c->r[A1] = native::mov(c, door.idle);
+    gsp_st(c, door.display, 1, c->r[A1]);
+    c->r[A0] = 0;
+    c->z = 1;
+    gsp_st(c, top, 1, 0);
+    gsp_st(c, bottom, 1, 0);
+    gsp_st(c, door.ignore, 0, 0);
+    return return_to_process(c, door.close);
+}
+
+int spawn_watcher(gsp_t *c, uint32_t process, uint32_t pid, uint32_t resume)
+{
+    c->r[A1] = pid;
+    c->r[A7] = native::mov(c, process);
+    return native::call_original(c, door.getprc, resume);
+}
+
+int close_screen(gsp_t *c)
+{
+    hit(start_close);
+    return spawn_watcher(c, door.watch_pal, 0, kAfterWatcher);
+}
+
+int start_powerup_check(gsp_t *c)
+{
+    return spawn_watcher(c, door.powerup, eq::game::PU_CHECK_PID, kAfterPowerup);
+}
+
+int prepare_close(gsp_t *c)
+{
+    gsp_st(c, door.shake, 1, 0);
+    gsp_st(c, door.display, 1, door.renderer);
+    c->r[A1] = 0;
+    c->r[A4] = 0;
+    for (unsigned i = 0; i < 26; ++i) {
+        const auto slot = palette_slots + i * kPaletteStride;
+        gsp_st(c, slot, 1, 0);
+    }
+    // The final advance of CLEAR_OUT_PAL_BLOC supplies the flags across MOVK and CALLR.
+    gsp_add(c, palette_slots + 25 * kPaletteStride, kPaletteStride, 0);
+    c->r[A0] = 1;
+    gsp_st(c, door.ignore, 0, 1);
+    return native::call_original(c, door.blocks, kAfterBlocks);
+}
+
+int add_logos(gsp_t *c)
+{
+    return native::call_original(c, door.logos, kAfterLogos);
+}
+
+int play_close_sound(gsp_t *c)
+{
+    c->r[A0] = native::mov(c, 0x35);
+    return native::call_original(c, door.sound, kAfterCloseSound);
+}
+
+int read_close_buttons(gsp_t *c)
+{
+    c->r[A8] = kNormalDelay;
+    c->r[A9] = native::mov(c, kFastDelay);
+    return native::call_original(c, door.buttons, kAfterButtons);
+}
+
+int start_closing_slide(gsp_t *c)
+{
+    if (!c->z) {
+        hit(fast);
+        std::swap(c->r[A8], c->r[A9]);
+        c->z = c->r[A9] == 0;
+    }
+    gsp_st(c, door.delay, 0, c->r[A8]);
+    gsp_st(c, door.speed, 0, c->r[A9]);
+    return slide_blocks<false>(c);
+}
+
+int play_impact_sound(gsp_t *c)
+{
+    c->r[A0] = native::mov(c, 0xa5);
+    return native::call_original(c, door.sound, kAfterImpact);
+}
+
+int wait_for_powers(gsp_t *c)
+{
+    return sleep(c, prcslp, 10, kClosed);
+}
+
+int close_effects(gsp_t *c)
+{
+    c->r[A0] = rd_word(c, door.delay);
+    if (!gsp_sub(c, c->r[A0], kFastDelay, 0)) return wait_for_powers(c);
+    hit(impact);
+    return native::call_original(c, door.chips, kAfterChips);
+}
+
+int start_shake(gsp_t *c)
+{
+    return spawn_watcher(c, door.shaker, 0, kAfterShaker);
+}
+
+int wait_for_shake(gsp_t *c)
+{
+    c->r[A0] = native::mov(c, 59);
+    return sleep(c, prcslp, c->r[A0], door.powers);
+}
+
+int finish_close(gsp_t *c)
+{
+    return return_to_process(c, door.shaker);
+}
+
 }  // namespace
 
 bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    door = {s("triple_sound"), s("WHAT_SPEED"), s("WHAT_DELAY"), s("WHICH_SCREEN"), s("DUMRETS"),
+            s("BLAST_OUT_PROGRESS_TRANS"), s("IGNORE_SPECIAL"), s("SCREEN_SHAKE"), s("LOOK_FOR_PALS"),
+            s("powerup_check"), s("GETPRC"), s("INIT_BLOC"), s("SETUP_LOGOS"), s("get_all_buttons_cur2"),
+            s("CREATE_BITS"), s("SHAKE_MY_WORLD"), s("CLOSE_PROGRESS_SCREEN"), s("JUST_LOOK_FOR_POWERS")};
     initial_table = s("INIT_BLOC_TAB"); init_image = s("INIT_BLOC_STUFF");
     palette_slots = s("PAL_BLOC_START"); get_slot = s("GET_PAL_BLOC"); get_palette = s("pal_getf");
     first_block = s("PROG_BLOC_START");
@@ -239,6 +402,18 @@ bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
     prcslp = s("PRCSLP");
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
+        {s("RESETUP_PROGRESS"), reset_renderer, "RESETUP_PROGRESS"},
+        {s("OPEN_PROGRESS_SCREEN"), open_screen, "OPEN_PROGRESS_SCREEN"}, {door.close, close_screen, "CLOSE_PROGRESS_SCREEN"},
+        {kOpenedSound, start_opening_slide, "OPEN_PROGRESS_SCREEN: sound played"},
+        {kOpenEnd, open_last_tick, "OPEN_PROGRESS_SCREEN: last tick"}, {kOpened, finish_open, "OPEN_PROGRESS_SCREEN: return"},
+        {kAfterWatcher, start_powerup_check, "CLOSE_PROGRESS_SCREEN: powerup watcher"},
+        {kAfterPowerup, prepare_close, "CLOSE_PROGRESS_SCREEN: palette table"}, {kAfterBlocks, add_logos, "CLOSE_PROGRESS_SCREEN: logos"},
+        {kAfterLogos, play_close_sound, "CLOSE_PROGRESS_SCREEN: closing sound"},
+        {kAfterCloseSound, read_close_buttons, "CLOSE_PROGRESS_SCREEN: check buttons"},
+        {kAfterButtons, start_closing_slide, "CLOSE_PROGRESS_SCREEN: slide"},
+        {kCloseEnd, play_impact_sound, "CLOSE_PROGRESS_SCREEN: impact sound"}, {kAfterImpact, close_effects, "CLOSE_PROGRESS_SCREEN: effects"},
+        {kAfterChips, start_shake, "CLOSE_PROGRESS_SCREEN: shake"}, {kAfterShaker, wait_for_shake, "CLOSE_PROGRESS_SCREEN: delay"},
+        {door.powers, wait_for_powers, "JUST_LOOK_FOR_POWERS"}, {kClosed, finish_close, "CLOSE_PROGRESS_SCREEN: return"},
         {move_entry, move_block, "MOVE_BLOC"}, {s("OPEN_ACROSS_MORE"), slide_blocks<true>, "OPEN_ACROSS_MORE"},
         {s("MOVE_ACROSS_MORE"), slide_blocks<false>, "MOVE_ACROSS_MORE"},
         {s("OPEN_NEXT_BLOC"), next_block<true>, "OPEN_NEXT_BLOC"}, {s("MOVE_NEXT_BLOC"), next_block<false>, "MOVE_NEXT_BLOC"},

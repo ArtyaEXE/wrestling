@@ -577,6 +577,13 @@ CORR = {
         ('logo reuses first opponent', 'c->r[A10] >>= 8;', 'c->r[A10] >>= 0;', 'SETUP_LOGOS: ladder opponents'),
     ],
     'engine/src/game/ladder_blocks.cpp': [
+        ('door opening sound', 'c->r[A0] = 16;', 'c->r[A0] = 17;', 'OPEN_PROGRESS_SCREEN: open'),
+        ('door opening direction', 'gsp_sub(c, 0, rd_word(c, door.speed), 0)', 'rd_word(c, door.speed)', 'OPEN_PROGRESS_SCREEN: open'),
+        ('door reversed speed choice', 'if (!c->z) {', 'if (c->z) {', 'CLOSE_PROGRESS_SCREEN: close'),
+        ('door wrong closing sound', 'native::mov(c, 0x35)', 'native::mov(c, 0x34)', 'CLOSE_PROGRESS_SCREEN: close'),
+        ('door no powerup pid', 'door.powerup, eq::game::PU_CHECK_PID', 'door.powerup, 0', 'CLOSE_PROGRESS_SCREEN: close'),
+        ('door short shake wait', 'native::mov(c, 59)', 'native::mov(c, 58)', 'CLOSE_PROGRESS_SCREEN: chips and shake'),
+        ('door short powerup wait', 'sleep(c, prcslp, 10, kClosed)', 'sleep(c, prcslp, 9, kClosed)', 'CLOSE_PROGRESS_SCREEN: close'),
         ('layout omits tenth image', 'c->r[A4] = 10;', 'c->r[A4] = 9;', 'INIT_BLOC: layout'),
         ('layout reads height for size', 'block + kSize, 1, gsp_ld(c, image + eq::sys::ISIZEX, 1)', 'block + kSize, 1, gsp_ld(c, image + eq::sys::ISIZEY, 1)', 'INIT_BLOC_STUFF: image'),
         ('layout loses unclipped source', 'block + kUnclippedSource, 1, gsp_ld(c, image + eq::sys::ISAG, 1)', 'block + kUnclippedSource, 1, 0', 'INIT_BLOC_STUFF: image'),

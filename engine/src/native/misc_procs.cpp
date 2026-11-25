@@ -10,63 +10,18 @@ namespace {
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
 // ATTRACT.ASM, the DCS logo coming apart into its pixels (DCS_LOGO sets WHICH_SCREEN, DISPLAY calls it each frame):
-// SET_UP_PAL loads the DMA registers (its palette DCS_PAL for the CPU's own writes to the bitmap, a 4 x 4 blit);
-// ADD_PIXEL_VEL: 966 pixel groups of DCS_BIT_TABLE fall (y velocity += 1F0h), bouncing off y FA000h, each written
-// as three longs (4 pixels, 3 rows) into the page being drawn; ADD_PIXEL_ROT: 44 rows of 31 groups fly apart along x,
-// two longs each. Every block is an entry (the frame's time can run out in any; VEL runs with interrupts off).
+// ADD_PIXEL_VEL draws 966 falling pixel groups. Each covers four pixels on three scanlines.
+// It calls the shared DMA palette setup before disabling interrupts for the framebuffer writes.
 namespace dcs {
 constexpr uint32_t VEL = 0xFF8DAED0u, VEL_R = 0xFF8DAF50u, VEL_NEXT = 0xFF8DB120u, VEL_Y = 0xFF8DB160u,
                    VEL_PLOT = 0xFF8DB190u, VEL_DSJ = 0xFF8DB260u, VEL_END = 0xFF8DB270u, VEL_BOUNCE = 0xFF8DB290u,
-                   VEL_END2 = 0xFF8DB300u, PAL = 0xFF8DB320u, PAL_SET = 0xFF8DB340u, ROT = 0xFF8DB4B0u,
-                   ROT_R = 0xFF8DB530u, ROT_NEXT = 0xFF8DB720u, ROT_ROW = 0xFF8DB800u, ROT_END = 0xFF8DB840u,
-                   DMACTRL = 0x01A00010u, DMAREGS = 0x01A000C0u, DCS_PAL = 0x011174C0u, DCS_BIT_TABLE = 0x011174D0u,
+                   VEL_END2 = 0xFF8DB300u, PAL = 0xFF8DB320u,
+                   DMACTRL = 0x01A00010u, DCS_PAL = 0x011174C0u, DCS_BIT_TABLE = 0x011174D0u,
                    PAGE_ADDR = 0x010000D0u;
-constexpr int B1 = 17, B2 = 18;
+constexpr int B1 = 17;
 }
-Probe p_dcs_pal("DCS logo: SET_UP_PAL"), p_dcs_vel("DCS logo: a falling pixel group"),
-    p_dcs_bounce("DCS logo: a group bounces"), p_dcs_still("DCS logo: a group at rest (no plot)"),
-    p_dcs_rot("DCS logo: a flying pixel group");
-// SET_UP_PAL (a3 = palette; b1 = DMACTRL): the DMA's idle wait (never busy here), then the registers from the top
-// down: scales 100h, palette a3, size 4 x 4, position 0, image address 20000000h, control E002h (its write starts it).
-bool set_up_pal_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace dcs;
-    if (at == PAL_SET) goto set;
-    if (at != PAL) return false;
-    for (;;) {
-        hit(p_dcs_pal);
-        LEAF_BLK(PAL, 2);
-        c->r[B2] = mov_ld(c, c->r[B1], 1);                          // move *b1,b2,L
-        if (!c->n) break;                                           // jrn SET_UP_PAL
-    }
-set:
-    LEAF_BLK(PAL_SET, 10);
-    for (int r : {A2, A3, A4, A5, A6, A7, A9}) {                    // mmtm sp,a2,a3,a4,a5,a6,a7,a9
-        c->r[GSP_SP] -= 32;
-        gsp_wr(c, c->r[GSP_SP], 32, c->r[r]);
-    }
-    c->r[A2] = mov(c, 0x01000100u);
-    c->r[A4] = mov(c, 0x00040004u);
-    c->r[A5] = 0;                                                   // clr
-    c->z = 1;
-    c->r[A6] = mov(c, 0x20000000u);
-    c->r[A9] = mov(c, 0xE0020000u);
-    c->r[A7] = mov(c, DMAREGS);
-    for (int r : {A2, A3, A4, A5, A6, A9}) {                        // mmtm a7,a2,a3,a4,a5,a6,a9: the DMA registers
-        c->r[A7] -= 32;
-        gsp_wr(c, c->r[A7], 32, c->r[r]);
-    }
-    for (int r : {A9, A7, A6, A5, A4, A3, A2}) {                    // mmfm sp,a2,a3,a4,a5,a6,a7,a9
-        c->r[r] = gsp_rd(c, c->r[GSP_SP], 32);
-        c->r[GSP_SP] += 32;
-    }
-    leaf_rets(c);
-    return true;
-}
-bool set_up_pal(gsp_t *c, Blocks &blk) { return set_up_pal_at(c, blk, dcs::PAL); }
-template <uint32_t A>
-bool set_up_pal_entry(gsp_t *c, Blocks &blk) { return set_up_pal_at(c, blk, A); }
-
+Probe p_dcs_vel("DCS logo: a falling pixel group"), p_dcs_bounce("DCS logo: a group bounces"),
+      p_dcs_still("DCS logo: a group at rest (no plot)");
 bool add_pixel_vel_at(gsp_t *c, Blocks &blk, uint32_t at)
 {
     using namespace dcs;
@@ -85,7 +40,8 @@ bool add_pixel_vel_at(gsp_t *c, Blocks &blk, uint32_t at)
     LEAF_BLK(VEL, 3);
     c->r[B1] = mov(c, DMACTRL);
     c->r[A3] = mov_ld(c, DCS_PAL, 0);
-    if (!call_leaf(c, VEL_R, set_up_pal)) return false;
+    call_original(c, PAL, VEL_R);
+    return false;
 r:
     LEAF_BLK(VEL_R, 14);
     c->r[A4] = mov(c, 0x1F0);
@@ -170,72 +126,6 @@ end2:
 bool add_pixel_vel(gsp_t *c, Blocks &blk) { return add_pixel_vel_at(c, blk, dcs::VEL); }
 template <uint32_t A>
 bool add_pixel_vel_entry(gsp_t *c, Blocks &blk) { return add_pixel_vel_at(c, blk, A); }
-
-bool add_pixel_rot_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace dcs;
-    switch (at) {
-    case ROT: break;
-    case ROT_R: goto r;
-    case ROT_NEXT: goto next;
-    case ROT_ROW: goto row;
-    case ROT_END: goto end;
-    default: return false;
-    }
-    LEAF_BLK(ROT, 3);
-    c->r[B1] = mov(c, DMACTRL);
-    c->r[A3] = mov_ld(c, DCS_PAL, 0);
-    if (!call_leaf(c, ROT_R, set_up_pal)) return false;
-r:
-    LEAF_BLK(ROT_R, 12);
-    c->r[A5] = mov(c, 2 * 32);
-    c->r[A14] = mov_ld(c, PAGE_ADDR + 0x10, 0);
-    c->r[A10] = mov_ld(c, PAGE_ADDR, 0);
-    c->r[A10] = gsp_sll(c, c->r[A10], 3);
-    c->r[A14] = gsp_sll(c, c->r[A14], 12);
-    c->r[A10] |= c->r[A14];
-    c->z = c->r[A10] == 0;
-    c->r[A10] = gsp_add(c, c->r[A10], 0x4C000u, 0);
-    c->r[A9] = mov(c, 44);
-    c->r[A13] = mov(c, 31);
-    c->r[A4] = mov(c, 0x2000);
-    c->r[A11] = mov(c, 0xFFFF8u);
-    c->r[A12] = mov(c, DCS_BIT_TABLE);
-    for (;;) {
-    next:
-        hit(p_dcs_rot);
-        LEAF_BLK(ROT_NEXT, 11);                                     // NEXT_PIXEL_ROT
-        for (int rr : {A7, A6, A2, A1, A0}) {                       // mmfm a12,a0,a1,a2,a6,a7
-            c->r[rr] = gsp_rd(c, c->r[A12], 32);
-            c->r[A12] += 32;
-        }
-        c->r[A1] = gsp_add(c, c->r[A1], c->r[A2], 0);              // x velocity
-        c->r[A0] = gsp_add(c, c->r[A0], c->r[A1], 0);              // x
-        for (int rr : {A0, A1}) {                                   // mmtm a12,a0,a1
-            c->r[A12] -= 32;
-            gsp_wr(c, c->r[A12], 32, c->r[rr]);
-        }
-        c->r[A0] = gsp_sra(c, c->r[A0], 13);                        // sra 16-3
-        c->r[A0] &= c->r[A11];
-        c->z = c->r[A0] == 0;
-        c->r[A0] = gsp_add(c, c->r[A0], c->r[A10], 0);
-        gsp_st(c, c->r[A0], 1, c->r[A7]);                           // 4 pixels, 2 rows
-        gsp_st(c, c->r[A0] + 0x1000, 1, c->r[A6]);
-        c->r[A12] = gsp_add(c, c->r[A12], c->r[A5], 0);
-        if (--c->r[A13] != 0) continue;                             // dsjs a13,NEXT_PIXEL_ROT
-    row:
-        LEAF_BLK(ROT_ROW, 3);
-        c->r[A10] = gsp_add(c, c->r[A10], c->r[A4], 0);
-        c->r[A13] = mov(c, 31);
-        if (--c->r[A9] == 0) break;                                 // dsjs a9,NEXT_PIXEL_ROT
-    }
-end:
-    LEAF_BLK(ROT_END, 1);
-    leaf_rets(c);
-    return true;
-}
-template <uint32_t A>
-bool add_pixel_rot_entry(gsp_t *c, Blocks &blk) { return add_pixel_rot_at(c, blk, A); }
 
 // STRING.ASM print_string (a4 = message_buffer) / print_string2 (a4 = the text) / print_string2b (cursor and
 // justification already set): each byte of the text - 0 ends it; 1 a new line (cursor y += the line spacing, the
@@ -403,25 +293,21 @@ bool print_string_entry(gsp_t *c, Blocks &blk) { return print_string_at(c, blk, 
 
 bool register_misc_procs(const SymbolLookup &sym, std::string &error)
 {
-    if (sym("ADD_PIXEL_VEL") != dcs::VEL || sym("NEXT_PIXEL_VEL") != dcs::VEL_NEXT || sym("SET_UP_PAL") != dcs::PAL ||
-        sym("ADD_PIXEL_ROT") != dcs::ROT || sym("NEXT_PIXEL_ROT") != dcs::ROT_NEXT ||
-        sym("DCS_BIT_TABLE") != dcs::DCS_BIT_TABLE || sym("DCS_PAL") != dcs::DCS_PAL || sym("page_addr") != dcs::PAGE_ADDR) {
-        error = "ATTRACT.ASM's DCS logo pixels are not laid out as expected";
+    if (sym("ADD_PIXEL_VEL") != dcs::VEL || sym("NEXT_PIXEL_VEL") != dcs::VEL_NEXT ||
+        sym("SET_UP_PAL") != dcs::PAL || sym("DCS_BIT_TABLE") != dcs::DCS_BIT_TABLE) {
+        error = "DCS logo falling pixels are not laid out as expected";
         return false;
     }
     using namespace dcs;
     const std::pair<uint32_t, gsp_native_fn> dcs_entries[] = {
-        {PAL, leaf_entry<set_up_pal_entry<PAL>>},           {PAL_SET, leaf_entry<set_up_pal_entry<PAL_SET>>},
         {VEL, leaf_entry<add_pixel_vel_entry<VEL>>},        {VEL_R, leaf_entry<add_pixel_vel_entry<VEL_R>>},
         {VEL_NEXT, leaf_entry<add_pixel_vel_entry<VEL_NEXT>>}, {VEL_Y, leaf_entry<add_pixel_vel_entry<VEL_Y>>},
         {VEL_PLOT, leaf_entry<add_pixel_vel_entry<VEL_PLOT>>}, {VEL_DSJ, leaf_entry<add_pixel_vel_entry<VEL_DSJ>>},
         {VEL_END, leaf_entry<add_pixel_vel_entry<VEL_END>>}, {VEL_BOUNCE, leaf_entry<add_pixel_vel_entry<VEL_BOUNCE>>},
-        {VEL_END2, leaf_entry<add_pixel_vel_entry<VEL_END2>>}, {ROT, leaf_entry<add_pixel_rot_entry<ROT>>},
-        {ROT_R, leaf_entry<add_pixel_rot_entry<ROT_R>>},    {ROT_NEXT, leaf_entry<add_pixel_rot_entry<ROT_NEXT>>},
-        {ROT_ROW, leaf_entry<add_pixel_rot_entry<ROT_ROW>>}, {ROT_END, leaf_entry<add_pixel_rot_entry<ROT_END>>},
+        {VEL_END2, leaf_entry<add_pixel_vel_entry<VEL_END2>>},
     };
     for (const auto &[addr, fn] : dcs_entries)
-        if (!gsp_native_register(addr, 1, fn, "DCS logo pixels (SET_UP_PAL / ADD_PIXEL_VEL / ADD_PIXEL_ROT)")) {
+        if (!gsp_native_register(addr, 1, fn, "DCS logo falling pixels")) {
             error = "cannot register native DCS logo pixels";
             return false;
         }

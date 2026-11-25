@@ -236,6 +236,14 @@ CORR = {
         ('switch stack bit', '            c->r[A1] = 31;                                          // movk', '            c->r[A1] = 30;'),
         ('dirq bog', '        gsp_st(c, DMA_BOG, 0, c->r[A14]);', '        gsp_st(c, DMA_BOG, 0, c->r[A14] + 1);'),
     ],
+    'engine/src/game/dcs_logo.cpp': [
+        ('dcs rot shift', 'gsp_sra(c, r[A0], 13)', 'gsp_sra(c, r[A0], 12)'),
+        ('dcs pal size', 'r[A4] = 0x00040004u', 'r[A4] = 0x00030004u'),
+        ('dcs spin x acceleration', 'rd_long(c, group + 96) + r[A2]', 'rd_long(c, group + 96) - r[A2]'),
+        ('dcs spin wrong second row', 'r[A0] + 0x1000, 1, r[A6]', 'r[A0] + 0x2000, 1, r[A6]'),
+        ('dcs spin first scanline', 'page_address(c) + 0x4c000u', 'page_address(c) + 0x4d000u'),
+        ('dcs spin drops last row', 'r[A9] = 44;', 'r[A9] = 43;'),
+    ],
     'engine/src/game/channel_volume.cpp': [
         ('fade step', 'c->r[A0] << 16', 'c->r[A0] << 15'),
         ('slv channel', '0x55ab, c->r[A1], 0', '0x55ac, c->r[A1], 0'),
@@ -402,9 +410,7 @@ CORR = {
     'engine/src/native/misc_procs.cpp': [
         ('ps char z', '        c->r[A3] = mov(c, 20000);', '        c->r[A3] = mov(c, 20001);'),
         ('ps spacing', '        c->r[A0] = mov_ld(c, SPACING, 0);' + NL, '        c->r[A0] = 0;' + NL),
-        ('dcs rot shift', '        c->r[A0] = gsp_sra(c, c->r[A0], 13);                        // sra 16-3', '        c->r[A0] = gsp_sra(c, c->r[A0], 12);'),
         ('dcs vel accel', '        c->r[A2] = gsp_add(c, c->r[A2], c->r[A4], 0);              // y acceleration', '        c->r[A2] = gsp_add(c, c->r[A2], c->r[A4] + 1, 0);'),
-        ('dcs pal size', '    c->r[A4] = mov(c, 0x00040004u);', '    c->r[A4] = mov(c, 0x00040003u);'),
     ],
     'engine/src/native/modes.cpp': [
         ('zdrift down value', 'c->r[A1] = mov(c, r.zdrift_down);', 'c->r[A1] = mov(c, r.zdrift_up);'),

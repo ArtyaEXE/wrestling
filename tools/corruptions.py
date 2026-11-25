@@ -601,6 +601,12 @@ CORR = {
         ('blocks stop early', 'if (c->r[A8]) return slide_blocks', 'if (c->r[A8] > 1) return slide_blocks', 'progress screen: blocks slide (a tick)'),
     ],
     'engine/src/game/ladder_scroll.cpp': [
+        ('temp wrestler spare slot', 'c->r[A11] = gsp_add(c, c->r[A11], 1, 0)', 'c->r[A11] = gsp_add(c, c->r[A11], 0, 0)', 'SORT_OUT_WRESTLER_NUM: skip spare'),
+        ('temp wrestler wrong side', 'eq::plyr::PLYR_SIDE, 0, r[A9]', 'eq::plyr::PLYR_SIDE, 0, r[A8]', 'CREATE_TEMP_WRESTLER: process'),
+        ('temp wrestler priority', 'r[A0] = 112;', 'r[A0] = 111;', 'CREATE_TEMP_WRESTLER: process'),
+        ('temp wrestler palette index', 'wrestler << 5, pieces.palettes', '(wrestler & 6u) << 5, pieces.palettes', 'CREATE_TEMP_WRESTLER: process'),
+        ('temp wrestler wrong attachment', 'eq::plyr::ATTIMG_IMG, 1, r[A8]', 'eq::plyr::ATTIMG_IMG, 1, r[A8] + 32', 'CREATE_TEMP_WRESTLER: body piece'),
+        ('temp wrestler wrong shadow palette', 'r[A8] + eq::display::OPAL, 0, r[A0]', 'r[A8] + eq::display::OPAL, 0, r[A0] + 0x100', 'CREATE_TEMP_WRESTLER: body piece'),
         ('lineup waiting offset', '375u << 16', '374u << 16', 'pregame wrestler: waiting opponent'),
         ('lineup defeated keeps stars', 'if (Defeated) gsp_st(c, player + eq::plyr::STARS_FLAG, 0, 0);', 'if (Defeated) gsp_st(c, player + eq::plyr::STARS_FLAG, 0, 1);', 'pregame wrestler: defeated opponent'),
         ('lineup defeated uses new row', 'Defeated ? lineup.old_positions : lineup.positions', 'lineup.positions', 'pregame wrestler: defeated opponent'),

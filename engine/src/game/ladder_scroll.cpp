@@ -314,11 +314,114 @@ int next_wrestler_frame(gsp_t *c)
     return 1;
 }
 
+struct {
+    uint32_t set_ptr, objects, first_image, palettes, begin_obj, get_palette, shadow;
+} pieces;
+constexpr uint32_t kProcessSet = 0xff9bb430u, kPieceCreated = 0xff9bb6a0u, kAttachmentCreated = 0xff9bb700u,
+                   kShadowAllocated = 0xff9bb810u;
+Probe new_wrestler("CREATE_TEMP_WRESTLER: process"), new_piece("CREATE_TEMP_WRESTLER: body piece"),
+    spare_slot("SORT_OUT_WRESTLER_NUM: skip spare");
+
+int roster_number(gsp_t *c)
+{
+    c->r[A11] = c->r[A4] & 0xff;
+    if (!gsp_sub(c, c->r[A11], 7, 0)) {
+        hit(spare_slot);
+        c->r[A11] = gsp_add(c, c->r[A11], 1, 0);
+    }
+    return returns(c);
+}
+
+int create_temp_wrestler(gsp_t *c)
+{
+    hit(new_wrestler);
+    auto &r = c->r;
+    const auto player = r[A13];
+    gsp_st(c, player + eq::plyr::PLYR_TYPE, 0, r[A8]);
+    gsp_st(c, player + eq::plyr::PLYR_SIDE, 0, r[A9]);
+    gsp_st(c, player + eq::plyr::PLYRNUM, 0, r[A10]);
+    gsp_st(c, player + eq::plyr::WRESTLERNUM, 0, r[A11]);
+    r[A0] = 112;
+    gsp_st(c, player + eq::plyr::OBJ_PRIORITY, 0, r[A0]);
+    r[A1] = native::mov(c, r[A10]);
+    return native::call_original(c, pieces.set_ptr, kProcessSet);
+}
+
+int allocate_piece(gsp_t *c)
+{
+    native::push_l(c, c->r[B0]);
+    return native::call_original(c, pieces.begin_obj, kPieceCreated);
+}
+
+int prepare_pieces(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto player = r[A13];
+    r[A0] = gsp_ld(c, pieces.objects + (r[A10] << 5), 1);
+    gsp_st(c, player + eq::plyr::OBJ_BASE, 1, r[A0]);
+    r[A10] = r[A0] + 32 * eq::game::MAX_PIECES;
+    r[A1] = 0;
+    r[A2] = pieces.first_image;
+    r[A3] = 0x1000u | 110u;
+    r[A4] = eq::sys::DMAWNZ | eq::display::M_3D;
+    gsp_st(c, player + eq::plyr::OBJ_CONTROL, 0, r[A4]);
+    r[A5] = eq::game::CLSPLYR | eq::game::TYPPLYR;
+    r[A6] = r[A7] = 0;
+    r[A9] = eq::game::MAX_PIECES;
+    const auto wrestler = rd_word(c, player + eq::plyr::WRESTLERNUM);
+    const auto entry = gsp_add(c, wrestler << 5, pieces.palettes, 0);
+    r[B0] = native::mov_ld(c, entry, 1);
+    return allocate_piece(c);
+}
+
+int save_piece(gsp_t *c)
+{
+    hit(new_piece);
+    auto &r = c->r;
+    r[B0] = native::pop_l(c);
+    // Reverse allocation order sets sprite priority. The shadow is the first pointer in this array.
+    r[A10] -= c->fs[1];
+    gsp_st(c, r[A10], 1, r[A8]);
+    if (--r[A9]) return allocate_piece(c);
+    return native::call_original(c, pieces.begin_obj, kAttachmentCreated);
+}
+
+int setup_attachment(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto player = r[A13];
+    gsp_st(c, player + eq::plyr::ATTIMG_IMG, 1, r[A8]);
+    gsp_st(c, player + eq::plyr::ATTIMG_CUR_FRAME, 1, 0);
+    gsp_st(c, player + eq::plyr::ATTIMG_LAST_FRAME, 1, 0);
+    gsp_st(c, player + eq::plyr::OBJ_PAL, 0, rd_word(c, r[A8] + eq::display::OPAL));
+    r[A0] = native::mov(c, pieces.shadow);
+    return native::call_original(c, pieces.get_palette, kShadowAllocated);
+}
+
+int setup_shadow(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto player = r[A13];
+    r[A8] = gsp_ld(c, gsp_ld(c, player + eq::plyr::OBJ_BASE, 1), 1);
+    gsp_st(c, r[A8] + eq::display::OPAL, 0, r[A0]);
+    gsp_st(c, player + eq::plyr::GROUND_Y, 0, 0);
+    gsp_st(c, player + eq::plyr::INRING, 0, 0);
+    gsp_st(c, player + eq::plyr::OBJ_XVEL, 1, 0);
+    gsp_st(c, player + eq::plyr::OBJ_YVEL, 1, 0);
+    gsp_st(c, player + eq::plyr::OBJ_ZVEL, 1, 0);
+    r[A0] = native::mov_ld(c, player + eq::plyr::PLYRNUM, 0);
+    if (!r[A0]) return place_runner(c);
+    gsp_sub(c, r[A0], 4, 0);
+    return native::is_ge(c) ? place_opponent<true>(c) : place_opponent<false>(c);
+}
+
 }  // namespace
 
 bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    pieces = {s("set_process_ptr"), s("obj_look"), s("D2ST2B03"), s("__blk462#wrestler_pal"),
+              s("BEGINOBJP"), s("pal_getf"), s("shadow_p")};
     lineup = {s("wrestler_veladd"), s("animate_wrestler"), s("PRCLSP"), s("PCNT"), s("NUM_OPPS"),
               s("NUM_OLD_OPPS"), s("WHICH_ZPOS_TABLE"), s("WHICH_ZPOS_TABLE_D"), s("waiting_addr"), s("dead_addr")};
     ladder = {s("WORLDTLX"), s("TEMP_SPEED"), s("process_ptrs"), s("standing_addr"), s("start_them_doing_stuff"),
@@ -327,6 +430,12 @@ bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)
                 s("taunting_addr"), s("CLOSE_PROGRESS_SCREEN"), s("del_progress_icon"), s("no_other_players")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
+        {s("SORT_OUT_WRESTLER_NUM"), roster_number, "SORT_OUT_WRESTLER_NUM"},
+        {s("CREATE_TEMP_WRESTLER"), create_temp_wrestler, "CREATE_TEMP_WRESTLER"},
+        {kProcessSet, prepare_pieces, "CREATE_TEMP_WRESTLER: prepare objects"},
+        {kPieceCreated, save_piece, "CREATE_TEMP_WRESTLER: save body piece"},
+        {kAttachmentCreated, setup_attachment, "CREATE_TEMP_WRESTLER: attachment"},
+        {kShadowAllocated, setup_shadow, "CREATE_TEMP_WRESTLER: shadow"},
         {0xff9bb990u, place_opponent<false>, "CREATE_TEMP_WRESTLER: waiting"}, {s("DEAD_BODIES"), place_opponent<true>, "DEAD_BODIES"},
         {s("RUNNING_MAN"), place_runner, "RUNNING_MAN"}, {kWaitingAnim, begin_lineup<kWaitingTick>, "waiting wrestler: reset foot timer"},
         {kDefeatedAnim, begin_lineup<kDefeatedTick>, "defeated wrestler: reset foot timer"},

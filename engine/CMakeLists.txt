@@ -132,6 +132,7 @@ add_executable(wwf_engine
   src/game/attract_scenes.cpp
   src/game/cabinet_input.cpp
   src/game/credit_screen.cpp
+  src/game/channel_volume.cpp
   src/game/ladder_scroll.cpp
   src/game/progress_screen.cpp
   src/game/screen_transition.cpp

@@ -1,4 +1,4 @@
-// Sound level fades, DCS logo pixels and string rendering.
+// DCS logo pixels and string rendering.
 #include "native/native.h"
 
 #include <utility>
@@ -8,124 +8,6 @@ namespace wwf::native {
 namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
-
-constexpr uint32_t PRCSLP = 0xFF818480u, SUCIDE = 0xFF8185E0u;
-
-// DCSSOUND.ASM SET_LOWER_VOL (a1 = channel, a0 = volume 0-255): the board's channel volume command 55AB + a1, then
-// the volume word vv and its complement (vv << 8 | ~vv & 0FFh), both by SNDSND. Its RETS is native already.
-// FADE_MASTER_VOL (a process; a11 = channel, a8 = ticks): from the operator's volume (ADJVOLUME, 28 if out of 0-255)
-// down to 0 in a8 equal steps (16.16), one SET_LOWER_VOL a tick (SLEEPK 1), then 0 and SUCIDE. The callees (GET_ADJ,
-// SNDSND, PRCSLP) are native at the dispatcher; their returns are entries here.
-namespace fv {
-constexpr uint32_t TOP = 0xFF8B8600u, R_ADJ = 0xFF8B8650u, HI = 0xFF8B8680u, GOOD = 0xFF8B86B0u, BAD = 0xFF8B86C0u,
-                   OK = 0xFF8B86E0u, NEXT = 0xFF8B8720u, R_SLV1 = 0xFF8B8780u, R_SLP = 0xFF8B87C0u,
-                   LAST = 0xFF8B87D0u, R_SLV2 = 0xFF8B8810u, SLV = 0xFF8B8840u, SLV_R1 = 0xFF8B88A0u,
-                   SLV_RETS = 0xFF8B8930u, GET_ADJ = 0xFF90AE80u, SNDSND = 0xFF8AE680u, ADJVOLUME = 0x1C;
-}
-Probe p_slv("SET_LOWER_VOL: a channel volume sent"), p_fv("FADE_MASTER_VOL: a step"),
-    p_fv_bad("FADE_MASTER_VOL: the operator's volume out of range (28)");
-bool set_lower_vol_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace fv;
-    if (at == SLV_R1) goto r1;
-    if (at != SLV) return false;
-    hit(p_slv);
-    LEAF_BLK(SLV, 3);
-    c->r[A3] = mov(c, 0x55AB);                                      // movi 55ABH,a3
-    c->r[A3] = gsp_add(c, c->r[A3], c->r[A1], 0);
-    call_original(c, SNDSND, SLV_R1);
-    return false;
-r1:
-    LEAF_BLK(SLV_R1, 7);
-    c->r[A3] = mov(c, c->r[A0]);
-    c->r[A0] = gsp_sll(c, c->r[A0], 8);
-    c->r[A3] = ~c->r[A3];                                           // not
-    c->z = c->r[A3] == 0;
-    c->r[A3] = gsp_sll(c, c->r[A3], 24);
-    c->r[A3] = gsp_srl(c, c->r[A3], 24);
-    c->r[A3] |= c->r[A0];                                           // or
-    c->z = c->r[A3] == 0;
-    call_original(c, SNDSND, SLV_RETS);
-    return false;
-}
-template <uint32_t A>
-bool set_lower_vol_entry(gsp_t *c, Blocks &blk) { return set_lower_vol_at(c, blk, A); }
-
-bool fade_vol_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace fv;
-    switch (at) {
-    case TOP: break;
-    case R_ADJ: goto r_adj;
-    case HI: goto hi;
-    case GOOD: goto good;
-    case BAD: goto bad;
-    case OK: goto ok;
-    case NEXT: goto next;
-    case R_SLV1: goto r_slv1;
-    case R_SLP: goto r_slp;
-    case LAST: goto last;
-    case R_SLV2: goto r_slv2;
-    default: return false;
-    }
-    LEAF_BLK(TOP, 2);
-    c->r[A0] = mov(c, ADJVOLUME);
-    call_original(c, GET_ADJ, R_ADJ);
-    return false;
-r_adj:
-    LEAF_BLK(R_ADJ, 2);                                             // BADCHK a0,0,255,28
-    gsp_sub(c, c->r[A0], 0, 0);
-    if (is_lt(c)) goto bad;
-hi:
-    LEAF_BLK(HI, 2);
-    gsp_sub(c, c->r[A0], 255, 0);
-    if (is_gt(c)) goto bad;
-good:
-    LEAF_BLK(GOOD, 1);
-    goto ok;
-bad:
-    hit(p_fv_bad);
-    LEAF_BLK(BAD, 1);
-    c->r[A0] = mov(c, 28);
-ok:
-    LEAF_BLK(OK, 4);
-    c->r[A9] = mov(c, c->r[A0]);
-    c->r[A9] = gsp_sll(c, c->r[A9], 16);
-    c->r[A10] = mov(c, c->r[A9]);
-    gsp_divu(c, A8, A9);                                            // divu a8,a9: the step
-    for (;;) {
-    next:
-        hit(p_fv);
-        LEAF_BLK(NEXT, 5);                                          // NEXT_FADE
-        c->r[A10] = gsp_sub(c, c->r[A10], c->r[A9], 0);
-        c->r[A0] = mov(c, c->r[A10]);
-        c->r[A0] = gsp_srl(c, c->r[A0], 16);
-        c->r[A1] = mov(c, c->r[A11]);
-        call_original(c, SLV, R_SLV1);                              // callr SET_LOWER_VOL
-        return false;
-    r_slv1:
-        LEAF_BLK(R_SLV1, 2);
-        c->r[A0] = 1;                                               // movk 1,a0: SLEEPK 1
-        call_original(c, PRCSLP, R_SLP);
-        return false;
-    r_slp:
-        LEAF_BLK(R_SLP, 1);
-        if (--c->r[A8] == 0) break;                                 // dsjs a8,NEXT_FADE
-    }
-last:
-    LEAF_BLK(LAST, 3);
-    c->r[A0] = 0;                                                   // clr
-    c->z = 1;
-    c->r[A1] = mov(c, c->r[A11]);
-    call_original(c, SLV, R_SLV2);
-    return false;
-r_slv2:
-    LEAF_BLK(R_SLV2, 1);
-    c->pc = SUCIDE;                                                 // jauc SUCIDE
-    return false;
-}
-template <uint32_t A>
-bool fade_vol_entry(gsp_t *c, Blocks &blk) { return fade_vol_at(c, blk, A); }
 
 // ATTRACT.ASM, the DCS logo coming apart into its pixels (DCS_LOGO sets WHICH_SCREEN, DISPLAY calls it each frame):
 // SET_UP_PAL loads the DMA registers (its palette DCS_PAL for the CPU's own writes to the bitmap, a 4 x 4 blit);
@@ -521,25 +403,6 @@ bool print_string_entry(gsp_t *c, Blocks &blk) { return print_string_at(c, blk, 
 
 bool register_misc_procs(const SymbolLookup &sym, std::string &error)
 {
-    if (sym("FADE_MASTER_VOL") != fv::TOP || sym("NEXT_FADE") != fv::NEXT || sym("SET_LOWER_VOL") != fv::SLV ||
-        sym("GET_ADJ") != fv::GET_ADJ || sym("SNDSND") != fv::SNDSND) {
-        error = "DCSSOUND.ASM's volume fade is not laid out as expected";
-        return false;
-    }
-    const std::pair<uint32_t, gsp_native_fn> fv_entries[] = {
-        {fv::TOP, leaf_entry<fade_vol_entry<fv::TOP>>},       {fv::R_ADJ, leaf_entry<fade_vol_entry<fv::R_ADJ>>},
-        {fv::HI, leaf_entry<fade_vol_entry<fv::HI>>},         {fv::GOOD, leaf_entry<fade_vol_entry<fv::GOOD>>},
-        {fv::BAD, leaf_entry<fade_vol_entry<fv::BAD>>},       {fv::OK, leaf_entry<fade_vol_entry<fv::OK>>},
-        {fv::NEXT, leaf_entry<fade_vol_entry<fv::NEXT>>},     {fv::R_SLV1, leaf_entry<fade_vol_entry<fv::R_SLV1>>},
-        {fv::R_SLP, leaf_entry<fade_vol_entry<fv::R_SLP>>},   {fv::LAST, leaf_entry<fade_vol_entry<fv::LAST>>},
-        {fv::R_SLV2, leaf_entry<fade_vol_entry<fv::R_SLV2>>}, {fv::SLV, leaf_entry<set_lower_vol_entry<fv::SLV>>},
-        {fv::SLV_R1, leaf_entry<set_lower_vol_entry<fv::SLV_R1>>},
-    };
-    for (const auto &[addr, fn] : fv_entries)
-        if (!gsp_native_register(addr, 1, fn, "FADE_MASTER_VOL / SET_LOWER_VOL")) {
-            error = "cannot register native volume fade";
-            return false;
-        }
     if (sym("ADD_PIXEL_VEL") != dcs::VEL || sym("NEXT_PIXEL_VEL") != dcs::VEL_NEXT || sym("SET_UP_PAL") != dcs::PAL ||
         sym("ADD_PIXEL_ROT") != dcs::ROT || sym("NEXT_PIXEL_ROT") != dcs::ROT_NEXT ||
         sym("DCS_BIT_TABLE") != dcs::DCS_BIT_TABLE || sym("DCS_PAL") != dcs::DCS_PAL || sym("page_addr") != dcs::PAGE_ADDR) {

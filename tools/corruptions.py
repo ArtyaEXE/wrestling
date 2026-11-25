@@ -236,6 +236,15 @@ CORR = {
         ('switch stack bit', '            c->r[A1] = 31;                                          // movk', '            c->r[A1] = 30;'),
         ('dirq bog', '        gsp_st(c, DMA_BOG, 0, c->r[A14]);', '        gsp_st(c, DMA_BOG, 0, c->r[A14] + 1);'),
     ],
+    'engine/src/game/channel_volume.cpp': [
+        ('fade step', 'c->r[A0] << 16', 'c->r[A0] << 15'),
+        ('slv channel', '0x55ab, c->r[A1], 0', '0x55ac, c->r[A1], 0'),
+        ('dcs volume complement', '~value & 0xffu', 'value & 0xffu'),
+        ('dcs fade fallback', 'c->r[A0] = 28;', 'c->r[A0] = 29;'),
+        ('dcs cutoff rejects 255', 'c->r[A0] <= 255', 'c->r[A0] < 255'),
+        ('dcs fade skips last tick', '--c->r[A8] ? next_fade_step(c)', '--c->r[A8] > 1 ? next_fade_step(c)'),
+        ('dcs silence level', 'c->r[A0] = 0;\n    c->r[A1] = native::mov', 'c->r[A0] = 1;\n    c->r[A1] = native::mov'),
+    ],
     'engine/src/game/credit_screen.cpp': [
         ('credits wait len', 'Phase == 0 ? 4u : 10u', 'Phase == 0 ? 3u : 10u'),
         ('credits extended wait', 'Phase == 0 ? 4u : 10u', 'Phase == 0 ? 4u : 9u'),
@@ -396,8 +405,6 @@ CORR = {
         ('dcs rot shift', '        c->r[A0] = gsp_sra(c, c->r[A0], 13);                        // sra 16-3', '        c->r[A0] = gsp_sra(c, c->r[A0], 12);'),
         ('dcs vel accel', '        c->r[A2] = gsp_add(c, c->r[A2], c->r[A4], 0);              // y acceleration', '        c->r[A2] = gsp_add(c, c->r[A2], c->r[A4] + 1, 0);'),
         ('dcs pal size', '    c->r[A4] = mov(c, 0x00040004u);', '    c->r[A4] = mov(c, 0x00040003u);'),
-        ('fade step', '    c->r[A9] = gsp_sll(c, c->r[A9], 16);', '    c->r[A9] = gsp_sll(c, c->r[A9], 15);'),
-        ('slv channel', '    c->r[A3] = gsp_add(c, c->r[A3], c->r[A1], 0);', '    c->r[A3] = gsp_add(c, c->r[A3], c->r[A1] + 1, 0);'),
     ],
     'engine/src/native/modes.cpp': [
         ('zdrift down value', 'c->r[A1] = mov(c, r.zdrift_down);', 'c->r[A1] = mov(c, r.zdrift_up);'),

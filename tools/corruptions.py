@@ -237,6 +237,12 @@ CORR = {
         ('dirq bog', '        gsp_st(c, DMA_BOG, 0, c->r[A14]);', '        gsp_st(c, DMA_BOG, 0, c->r[A14] + 1);'),
     ],
     'engine/src/game/dcs_logo.cpp': [
+        ('dcs vel accel', 'r[A2] += r[A4];', 'r[A2] += r[A4] - 1;'),
+        ('dcs fall group count', 'r[A9] = 966;', 'r[A9] = 965;'),
+        ('dcs falls past floor', '(c->r[A0]) >= static_cast<int32_t>(c->r[A14])', '(c->r[A0]) > static_cast<int32_t>(c->r[A14])'),
+        ('dcs bounce remains moving', 'c->r[A2] = 0u - c->r[A4];', 'c->r[A2] = 1u - c->r[A4];'),
+        ('dcs fall third row', 'r[A1] + 0x2000, 1, r[A5]', 'r[A1] + 0x1000, 1, r[A5]'),
+        ('dcs fall draws resting group', 'if (r[A2]) move_down(c);', 'if (r[A2] || r[A4]) move_down(c);'),
         ('dcs rot shift', 'gsp_sra(c, r[A0], 13)', 'gsp_sra(c, r[A0], 12)'),
         ('dcs pal size', 'r[A4] = 0x00040004u', 'r[A4] = 0x00030004u'),
         ('dcs spin x acceleration', 'rd_long(c, group + 96) + r[A2]', 'rd_long(c, group + 96) - r[A2]'),
@@ -410,7 +416,6 @@ CORR = {
     'engine/src/native/misc_procs.cpp': [
         ('ps char z', '        c->r[A3] = mov(c, 20000);', '        c->r[A3] = mov(c, 20001);'),
         ('ps spacing', '        c->r[A0] = mov_ld(c, SPACING, 0);' + NL, '        c->r[A0] = 0;' + NL),
-        ('dcs vel accel', '        c->r[A2] = gsp_add(c, c->r[A2], c->r[A4], 0);              // y acceleration', '        c->r[A2] = gsp_add(c, c->r[A2], c->r[A4] + 1, 0);'),
     ],
     'engine/src/native/modes.cpp': [
         ('zdrift down value', 'c->r[A1] = mov(c, r.zdrift_down);', 'c->r[A1] = mov(c, r.zdrift_up);'),

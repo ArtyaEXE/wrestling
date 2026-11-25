@@ -1,4 +1,4 @@
-// DCS logo pixels and string rendering.
+// STRING.ASM text rendering and justification.
 #include "native/native.h"
 
 #include <utility>
@@ -8,124 +8,6 @@ namespace wwf::native {
 namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
-
-// ATTRACT.ASM, the DCS logo coming apart into its pixels (DCS_LOGO sets WHICH_SCREEN, DISPLAY calls it each frame):
-// ADD_PIXEL_VEL draws 966 falling pixel groups. Each covers four pixels on three scanlines.
-// It calls the shared DMA palette setup before disabling interrupts for the framebuffer writes.
-namespace dcs {
-constexpr uint32_t VEL = 0xFF8DAED0u, VEL_R = 0xFF8DAF50u, VEL_NEXT = 0xFF8DB120u, VEL_Y = 0xFF8DB160u,
-                   VEL_PLOT = 0xFF8DB190u, VEL_DSJ = 0xFF8DB260u, VEL_END = 0xFF8DB270u, VEL_BOUNCE = 0xFF8DB290u,
-                   VEL_END2 = 0xFF8DB300u, PAL = 0xFF8DB320u,
-                   DMACTRL = 0x01A00010u, DCS_PAL = 0x011174C0u, DCS_BIT_TABLE = 0x011174D0u,
-                   PAGE_ADDR = 0x010000D0u;
-constexpr int B1 = 17;
-}
-Probe p_dcs_vel("DCS logo: a falling pixel group"), p_dcs_bounce("DCS logo: a group bounces"),
-      p_dcs_still("DCS logo: a group at rest (no plot)");
-bool add_pixel_vel_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace dcs;
-    switch (at) {
-    case VEL: break;
-    case VEL_R: goto r;
-    case VEL_NEXT: goto next;
-    case VEL_Y: goto y;
-    case VEL_PLOT: goto plot;
-    case VEL_DSJ: goto dsj;
-    case VEL_END: goto end;
-    case VEL_BOUNCE: goto bounce;
-    case VEL_END2: goto end2;
-    default: return false;
-    }
-    LEAF_BLK(VEL, 3);
-    c->r[B1] = mov(c, DMACTRL);
-    c->r[A3] = mov_ld(c, DCS_PAL, 0);
-    call_original(c, PAL, VEL_R);
-    return false;
-r:
-    LEAF_BLK(VEL_R, 14);
-    c->r[A4] = mov(c, 0x1F0);
-    c->r[A9] = mov(c, 966);
-    c->r[A12] = mov(c, 3 * 32);
-    c->r[A14] = mov_ld(c, PAGE_ADDR + 0x10, 0);
-    c->r[A10] = mov_ld(c, PAGE_ADDR, 0);
-    c->r[A10] = gsp_sll(c, c->r[A10], 3);
-    c->r[A14] = gsp_sll(c, c->r[A14], 12);
-    c->r[A10] |= c->r[A14];                                         // or
-    c->z = c->r[A10] == 0;
-    c->r[A14] = mov(c, 0xFA000u);
-    c->r[A13] = mov(c, 0xFF000u);
-    c->r[A11] = mov(c, 0xFFFF8u);
-    gsp_push(c, gsp_get_st(c));                                     // pushst
-    c->st_rest &= ~GSP_ST_IE;                                       // dint
-    c->r[A8] = mov(c, DCS_BIT_TABLE);
-    for (;;) {
-    next:
-        LEAF_BLK(VEL_NEXT, 3);                                      // NEXT_PIXEL_VEL
-        for (int rr : {A7, A6, A5, A3, A2, A1, A0}) {               // mmfm a8,a0,a1,a2,a3,a5,a6,a7
-            c->r[rr] = gsp_rd(c, c->r[A8], 32);
-            c->r[A8] += 32;
-        }
-        c->r[A2] = gsp_add(c, c->r[A2], c->r[A4], 0);              // y acceleration
-        if (c->z) {
-            hit(p_dcs_still);
-            goto dsj;                                               // jrz NO_PLOT_ANYTHING
-        }
-    y:
-        LEAF_BLK(VEL_Y, 3);
-        c->r[A0] = gsp_add(c, c->r[A0], c->r[A2], 0);
-        gsp_sub(c, c->r[A0], c->r[A14], 0);
-        if (!is_lt(c)) goto bounce;                                 // jrge NO_WORRY_ABOUT_Y_BOUNCE
-    plot:
-        hit(p_dcs_vel);
-        LEAF_BLK(VEL_PLOT, 10);
-        c->r[A1] = gsp_add(c, c->r[A1], c->r[A3], 0);
-        for (int rr : {A0, A1, A2}) {                               // mmtm a8,a0,a1,a2
-            c->r[A8] -= 32;
-            gsp_wr(c, c->r[A8], 32, c->r[rr]);
-        }
-        c->r[A1] &= c->r[A11];
-        c->z = c->r[A1] == 0;
-        c->r[A0] &= c->r[A13];
-        c->z = c->r[A0] == 0;
-        c->r[A1] |= c->r[A0];
-        c->z = c->r[A1] == 0;
-        c->r[A1] = gsp_add(c, c->r[A1], c->r[A10], 0);
-        gsp_st(c, c->r[A1], 1, c->r[A7]);                           // 4 pixels, 3 rows
-        gsp_st(c, c->r[A1] + 0x1000, 1, c->r[A6]);
-        gsp_st(c, c->r[A1] + 0x2000, 1, c->r[A5]);
-        c->r[A8] = gsp_add(c, c->r[A8], c->r[A12], 0);
-    dsj:
-        LEAF_BLK(VEL_DSJ, 1);                                       // NO_PLOT_ANYTHING
-        if (--c->r[A9] != 0) continue;                              // dsjs a9,NEXT_PIXEL_VEL
-    end:
-        LEAF_BLK(VEL_END, 2);
-        gsp_set_st(c, gsp_pop(c));                                  // popst
-        leaf_rets(c);
-        return true;
-    bounce:
-        hit(p_dcs_bounce);
-        LEAF_BLK(VEL_BOUNCE, 6);                                    // NO_WORRY_ABOUT_Y_BOUNCE
-        c->r[A2] = mov(c, c->r[A4]);
-        c->r[A2] = gsp_sub(c, 0, c->r[A2], 0);                      // neg
-        for (int rr : {A0, A1, A2}) {
-            c->r[A8] -= 32;
-            gsp_wr(c, c->r[A8], 32, c->r[rr]);
-        }
-        c->r[A8] = gsp_add(c, c->r[A8], c->r[A12], 0);
-        c->r[A9] = gsp_sub(c, c->r[A9], 1, 0);                      // dec
-        if (!c->z) continue;                                        // jrnz NEXT_PIXEL_VEL
-        break;
-    }
-end2:
-    LEAF_BLK(VEL_END2, 2);
-    gsp_set_st(c, gsp_pop(c));
-    leaf_rets(c);
-    return true;
-}
-bool add_pixel_vel(gsp_t *c, Blocks &blk) { return add_pixel_vel_at(c, blk, dcs::VEL); }
-template <uint32_t A>
-bool add_pixel_vel_entry(gsp_t *c, Blocks &blk) { return add_pixel_vel_at(c, blk, A); }
 
 // STRING.ASM print_string (a4 = message_buffer) / print_string2 (a4 = the text) / print_string2b (cursor and
 // justification already set): each byte of the text - 0 ends it; 1 a new line (cursor y += the line spacing, the
@@ -293,24 +175,6 @@ bool print_string_entry(gsp_t *c, Blocks &blk) { return print_string_at(c, blk, 
 
 bool register_misc_procs(const SymbolLookup &sym, std::string &error)
 {
-    if (sym("ADD_PIXEL_VEL") != dcs::VEL || sym("NEXT_PIXEL_VEL") != dcs::VEL_NEXT ||
-        sym("SET_UP_PAL") != dcs::PAL || sym("DCS_BIT_TABLE") != dcs::DCS_BIT_TABLE) {
-        error = "DCS logo falling pixels are not laid out as expected";
-        return false;
-    }
-    using namespace dcs;
-    const std::pair<uint32_t, gsp_native_fn> dcs_entries[] = {
-        {VEL, leaf_entry<add_pixel_vel_entry<VEL>>},        {VEL_R, leaf_entry<add_pixel_vel_entry<VEL_R>>},
-        {VEL_NEXT, leaf_entry<add_pixel_vel_entry<VEL_NEXT>>}, {VEL_Y, leaf_entry<add_pixel_vel_entry<VEL_Y>>},
-        {VEL_PLOT, leaf_entry<add_pixel_vel_entry<VEL_PLOT>>}, {VEL_DSJ, leaf_entry<add_pixel_vel_entry<VEL_DSJ>>},
-        {VEL_END, leaf_entry<add_pixel_vel_entry<VEL_END>>}, {VEL_BOUNCE, leaf_entry<add_pixel_vel_entry<VEL_BOUNCE>>},
-        {VEL_END2, leaf_entry<add_pixel_vel_entry<VEL_END2>>},
-    };
-    for (const auto &[addr, fn] : dcs_entries)
-        if (!gsp_native_register(addr, 1, fn, "DCS logo falling pixels")) {
-            error = "cannot register native DCS logo pixels";
-            return false;
-        }
     if (sym("print_string") != ps28::PS || sym("print_string2") != ps28::PS2 || sym("print_string2b") != ps28::PS2B ||
         sym("__blk28#next_char") != ps28::NEXT || sym("__blk28#no_space") != ps28::NOSP ||
         sym("__blk28#IGNORE_IT") != ps28::IGN || sym("__blk28#done") != ps28::DONE ||

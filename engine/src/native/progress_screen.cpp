@@ -16,21 +16,17 @@ enum Reg {
 
 constexpr uint32_t SUCIDE_A = 0xFF8185E0u;
 
-// ---- the arena's camera flashes: SET_GAME_FLASHES2 (a process: a8 times, every 2 ticks, maybe - always when a9 is
-// 1000 - a RANDOM_GAME_FLASHES process), RANDOM_GAME_FLASHES (a flash object at a random spot of the view, a
-// camera sound now and then out of a match, its animation through setup_back_anim / ANIM_CROWD, then gone).
-// Every call returns to a native continuation (the callees are native at the dispatcher).
+// A camera flash object: choose a position, animate, remove.
 namespace fl {
-constexpr uint32_t SGF2 = 0xFF9B0670u, ALWAYS = 0xFF9B06F0u, NO_CREATE = 0xFF9B0760u, SGF_WAKE = 0xFF9B07B0u,
-                   SGF_END = 0xFF9B07C0u, RGF = 0xFF9B0830u, R_RND1 = 0xFF9B08D0u, R_RND2 = 0xFF9B0930u,
+constexpr uint32_t RGF = 0xFF9B0830u, R_RND1 = 0xFF9B08D0u, R_RND2 = 0xFF9B0930u,
                    RANDOM_2 = 0xFF9B0B40u, R_BEGIN = 0xFF9B0C70u, R_PER = 0xFF9B0D20u, R_RND3 = 0xFF9B0D80u,
                    NO_SOUNDS = 0xFF9B0DE0u, R_SETUP = 0xFF9B0EB0u, AFTER_AC = 0xFF9B0F20u, DONT_BOTHER = 0xFF9B0F50u,
                    SETUP = 0xFF9B1210u, CROWD = 0xFF9B16A0u, FLASH_TYPE_1 = 0xFF9B0F80u, FLASH_TYPE_2 = 0xFF9B10E0u,
                    FLASH1 = 0xFFCD07B0u, RF = 0xFF9B0A90u, RF_R1 = 0xFF9B0AE0u;
-constexpr uint32_t GETPRC_A = 0xFF818B80u, PRCSLP_A2 = 0xFF818480u, RNDRNG0_A = 0xFF80FD40u, RNDPER_A = 0xFF80FE30u,
+constexpr uint32_t RNDRNG0_A = 0xFF80FD40u, RNDPER_A = 0xFF80FE30u,
                    BEGINOBJW_A = 0xFF804450u, TRIPLE_SOUND_A = 0xFF8ACE40u, HCOUNT_A = 0xC00001C0u,
                    WORLDTLY_A = 0x01000150u, WORLDTLX_INT = 0x01000140u, GAMSTATE_A = 0x010F27E0u;
-Probe p_sgf("SET_GAME_FLASHES2: a tick"), p_sgf_new("SET_GAME_FLASHES2: a flash"), p_rgf("RANDOM_GAME_FLASHES"),
+Probe p_rgf("RANDOM_GAME_FLASHES"),
     p_rgf_shift("RANDOM_GAME_FLASHES: shifted off the middle"), p_rgf_sound("RANDOM_GAME_FLASHES: a sound"),
     p_rgf_none("RANDOM_GAME_FLASHES: off the top: none"), p_rf("RANDOM_FLASHES");
 }  // namespace fl
@@ -39,10 +35,6 @@ bool flash_at(gsp_t *c, Blocks &blk, uint32_t at)
 {
     using namespace fl;
     switch (at) {
-    case SGF2: goto sgf2;
-    case NO_CREATE: goto no_create;
-    case SGF_WAKE: goto sgf_wake;
-    case SGF_END: goto sgf_end;
     case RGF: goto rgf;
     case RF: goto rf;
     case RF_R1: goto rf_r1;
@@ -56,39 +48,6 @@ bool flash_at(gsp_t *c, Blocks &blk, uint32_t at)
     case R_SETUP: goto r_setup;
     default: return false;
     }
-sgf2:
-    hit(p_sgf);
-    LEAF_BLK(SGF2, 2);                                              // SET_GAME_FLASHES2
-    gsp_sub(c, c->r[A9], 1000, 0);
-    if (!c->z) {
-        LEAF_BLK(0xFF9B06A0u, 3);
-        c->r[A0] = in_word(c, kInHcount, HCOUNT_A);
-        c->r[A0] = gsp_srl(c, c->r[A0], 1);
-        if (!c->c) goto no_create;
-    }
-    hit(p_sgf_new);
-    LEAF_BLK(ALWAYS, 3);                                            // ALWAYS_FLASH: CREATE0 RANDOM_GAME_FLASHES
-    c->r[A1] = 0;
-    c->z = 1;
-    c->r[A7] = mov(c, RGF);
-    call_original(c, GETPRC_A, NO_CREATE);
-    return false;
-no_create:
-    LEAF_BLK(NO_CREATE, 2);                                         // NO_CREATE_RANDOM_G: SLEEP 2
-    c->r[A0] = mov(c, 2);
-    call_original(c, PRCSLP_A2, SGF_WAKE);
-    return false;
-sgf_wake:
-    LEAF_BLK(SGF_WAKE, 1);
-    if (--c->r[A8] != 0) goto sgf2;                                 // dsjs a8
-sgf_end:
-    LEAF_BLK(SGF_END, 3);                                           // NO_CREATE_ANY_FLASH
-    c->r[A0] = 0;
-    c->z = 1;
-    gsp_st(c, 0x011B4670u, 0, c->r[A0]);                            // FLASH_FLAG
-    c->pc = 0xFF8185E0u;                                            // jauc SUCIDE
-    return false;
-
 rgf:
     hit(p_rgf);
     LEAF_BLK(RGF, 5);                                               // RANDOM_GAME_FLASHES
@@ -1095,7 +1054,7 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
     const std::pair<const char *, uint32_t> syms[] = {
         {"SUCIDE", SUCIDE_A},
         {"ANIM_CROWD", fl::CROWD},
-        {"SET_GAME_FLASHES2", fl::SGF2}, {"RANDOM_GAME_FLASHES", fl::RGF}, {"setup_back_anim", fl::SETUP},
+        {"RANDOM_GAME_FLASHES", fl::RGF}, {"setup_back_anim", fl::SETUP},
         {"FLASH_TYPE_1", fl::FLASH_TYPE_1}, {"FLASH_TYPE_2", fl::FLASH_TYPE_2}};
     for (const auto &[name, addr] : syms)
         if (need(sym, name, error) != addr) {
@@ -1105,8 +1064,7 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {RGF_DEL, leaf_entry<rgf_del>},
         {RGF_DIE, leaf_entry<rgf_die>},
-        {fl::SGF2, leaf_entry<flash_entry<fl::SGF2>>},       {fl::SGF_END, leaf_entry<flash_entry<fl::SGF_END>>},       {fl::NO_CREATE, leaf_entry<flash_entry<fl::NO_CREATE>>},
-        {fl::SGF_WAKE, leaf_entry<flash_entry<fl::SGF_WAKE>>}, {fl::RGF, leaf_entry<flash_entry<fl::RGF>>},
+        {fl::RGF, leaf_entry<flash_entry<fl::RGF>>},
         {fl::R_RND1, leaf_entry<flash_entry<fl::R_RND1>>},   {fl::R_RND2, leaf_entry<flash_entry<fl::R_RND2>>},
         {fl::R_BEGIN, leaf_entry<flash_entry<fl::R_BEGIN>>}, {fl::R_PER, leaf_entry<flash_entry<fl::R_PER>>},
         {fl::R_RND3, leaf_entry<flash_entry<fl::R_RND3>>},   {fl::NO_SOUNDS, leaf_entry<flash_entry<fl::NO_SOUNDS>>},

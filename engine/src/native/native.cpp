@@ -23,6 +23,7 @@ bool register_images(const native::SymbolLookup &sym, std::string &error);
 bool register_climb(const native::SymbolLookup &sym, std::string &error);
 bool register_camera(const native::SymbolLookup &sym, std::string &error);
 bool register_screen_transition(const native::SymbolLookup &sym, std::string &error);
+bool register_arena_flashes(const native::SymbolLookup &sym, std::string &error);
 bool register_crowd_animation(const native::SymbolLookup &sym, std::string &error);
 bool register_ladder_logos(const native::SymbolLookup &sym, std::string &error);
 bool register_ladder_blocks(const native::SymbolLookup &sym, std::string &error);
@@ -84,7 +85,7 @@ bool register_all(const SymbolLookup &sym, std::string &error)
     gsp_native_clear();
     return register_progress(sym, error) && register_lifebar(sym, error) && game::register_anim(sym, error) && game::register_drone_ai(sym, error) && game::register_moves(sym, error) && game::register_strikes(sym, error) && game::register_wrestle_leaves(sym, error) && game::register_walk(sym, error) && game::register_pins(sym, error) && game::register_images(sym, error) && game::register_climb(sym, error) && game::register_secret(sym, error) &&
            game::register_camera(sym, error) && game::register_ladder(sym, error) && game::register_ladder_scroll(sym, error) && game::register_ladder_blocks(sym, error) &&
-           game::register_ladder_logos(sym, error) && game::register_crowd_animation(sym, error) && game::register_screen_transition(sym, error) && register_collis(sym, error) &&
+           game::register_ladder_logos(sym, error) && game::register_crowd_animation(sym, error) && game::register_arena_flashes(sym, error) && game::register_screen_transition(sym, error) && register_collis(sym, error) &&
            register_ropes(sym, error) && register_display(sym, error) && register_crowd(sym, error) && register_mproc(sym, error) && register_bakgnd(sym, error) && register_meters(sym, error) && register_timer(sym, error) && game::register_match_timer(sym, error) && game::register_wrestler(sym, error) && game::register_confine(sym, error) && game::register_ring_out(sym, error) && game::register_collision(sym, error) && game::register_hits(sym, error) && register_getup_meter(sym, error) && register_game_loop(sym, error) && register_particles(sym, error) && register_pal(sym, error) && register_objects(sym, error) && register_shaker(sym, error) && register_waits(sym, error) && register_cmos(sym, error) && register_dirq(sym, error) && register_select(sym, error) && register_progress_screen(sym, error) && register_watchers(sym, error) && register_idle_loops(sym, error) && register_util_misc(sym, error) && register_movers(sym, error) && register_secret_actions(sym, error) && register_snd_update(sym, error) && register_misc_procs(sym, error) &&
            register_anim_draw(sym, error) &&
            register_strikes(sym, error) && register_holds(sym, error) && register_sound(sym, error) && register_screen_fx(sym, error) &&

@@ -256,7 +256,6 @@ CORR = {
         ('pal cycle obj2', '            c->r[A14] = mov_ld(c, c->r[A11] + 0x20, 1);', '            c->r[A14] = mov_ld(c, c->r[A11], 1);'),
         ('pregame speed', '            c->r[A3] = gsp_sll(c, c->r[A3], 1);', '            c->r[A3] = gsp_sll(c, c->r[A3], 2);'),
         ('sel box up', '            c->r[A9] &= ~1u;', '            c->r[A9] &= ~2u;'),
-        ('flash sleep', '    c->r[A0] = mov(c, 2);' + NL + '    call_original(c, PRCSLP_A2, SGF_WAKE);', '    c->r[A0] = mov(c, 3);' + NL + '    call_original(c, PRCSLP_A2, SGF_WAKE);'),
         ('ps shake', '                c->r[A10] = gsp_add(c, c->r[A10], c->r[A1], 0);', '                c->r[A10] = gsp_add(c, c->r[A10], c->r[A1] + 0x10000, 0);'),
         ('ps block count', 'c->r[A0] = mov(c, 0x36);', 'c->r[A0] = mov(c, 0x35);'),
         ('ps gravity', 'c->r[A9] = gsp_add(c, c->r[A9], 0x5000, 0);', 'c->r[A9] = gsp_add(c, c->r[A9], 0x5001, 0);'),
@@ -565,6 +564,15 @@ CORR = {
         ('im rnd no hcount', "    r[A1] = gsp_rl(c, r[A1], r[A14] & 31);\n    r[A1] = gsp_add", "    r[A1] = gsp_add", 'images (C++)'),
         ('im image no size', "    gsp_st(c, r[A8] + kOsize, 1, gsp_ld(c, r[A2] + kIsize, 1));\n", "", 'images (C++)'),
         ('im image no flip', "    gsp_st(c, r[A8] + kOctrl, 0, r[A3]);\n    c->fs[0] = 16;", "    c->fs[0] = 16;", 'images (C++)'),
+    ],
+    'engine/src/game/arena_flashes.cpp': [
+        ('flash sleep', 'c->r[A0] = native::mov(c, 2);', 'c->r[A0] = native::mov(c, 3);', 'SET_GAME_FLASHES2: a tick'),
+        ('flash normal duration', 'High ? 40 : 18', 'High ? 40 : 17', 'START_FLASHES: normal'),
+        ('flash high duration', 'High ? 40 : 18', 'High ? 39 : 18', 'START_HI_FLASHES: high'),
+        ('flash camera threshold', '0x19c000u', '0x19bfffu', 'START_FLASHES: normal'),
+        ('flash ignores second opponent', 'gsp_sub(c, c->r[A0], 2, 0)', 'gsp_sub(c, c->r[A0], 3, 0)', 'SET_GAME_FLASHES: gated'),
+        ('flash inverted chance', 'c->c || c->z ? end_series(c) : flash_tick(c)', 'c->c || c->z ? flash_tick(c) : end_series(c)', 'SET_GAME_FLASHES2: a tick'),
+        ('flash opposite hcount bit', 'if (!c->c) return wait_flash(c);', 'if (c->c) return wait_flash(c);', 'SET_GAME_FLASHES2: a tick'),
     ],
     'engine/src/game/crowd_animation.cpp': [
         ('anibobj bobj', 'flags & ~D::M_BOBJ', 'flags', 'ANIBOBJ_B: image'),

@@ -15,7 +15,7 @@ enum Reg {
 };
 
 constexpr uint32_t SUCIDE_A = 0xFF8185E0u;
-constexpr uint32_t PROG_BLOC_START = 0x011B48B0u, SCREEN_SHAKE = 0x011B46C0u;
+constexpr uint32_t PROG_BLOC_START = 0x011B48B0u;
 
 // ANIBOBJ_B: object a8 shows image a0 (a background object no more: M_BOBJ cleared), its flip bits kept. A bad image
 // (below ROM): the original's #anierr.
@@ -1092,35 +1092,10 @@ namespace mp {
 constexpr uint32_t MP = 0xFF9BA180u, R_BG = 0xFF9BA1B0u, R_SIF = 0xFF9BA1F0u, R_GAB = 0xFF9BA240u, R_SSS = 0xFF9BA270u,
                    WAKE = 0xFF9BA2B0u, MP_END = 0xFF9BA2D0u, STILL = 0xFF9BA4B0u, SP_WAKE = 0xFF9BA4F0u,
                    SP_R_SIF = 0xFF9BA520u, SP_R_GAB = 0xFF9BA560u, TAUNTS = 0xFF9BA5A0u, NST = 0xFF9BA640u,
-                   EXIT = 0xFF9BA660u, SIF = 0xFF9B00B0u, SIF_R = 0xFF9B00E0u, SSS = 0xFF9BB020u, SSS_R = 0xFF9BB220u,
-                   BGND_UD1 = 0xFF819F80u, SET_IMAGES = 0xFF856420u, GABC2 = 0xFF814420u, PRCSLP = 0xFF818480u;
+                   EXIT = 0xFF9BA660u, SIF = 0xFF9B00B0u, SSS = 0xFF9BB020u, SSS_R = 0xFF9BB220u,
+                   BGND_UD1 = 0xFF819F80u, GABC2 = 0xFF814420u, PRCSLP = 0xFF818480u;
 }
 Probe p_mp("progress screen: scrolling tick"), p_sp("progress screen: still tick");
-// SET_IMAGE_AND_FLASH: set_images (native at the dispatcher), then one time in 4 (HCOUNT) a RANDOM_FLASHES process.
-bool sif_at(gsp_t *c, Blocks &blk, bool after)
-{
-    if (!after) {
-        LEAF_BLK(mp::SIF, 1);
-        call_original(c, mp::SET_IMAGES, mp::SIF_R);
-        return false;
-    }
-    LEAF_BLK(mp::SIF_R, 3);
-    c->r[A0] = in_word(c, kInHcount, 0xC00001C0u);                           // HCOUNT
-    c->r[A0] &= 3;
-    c->z = c->r[A0] == 0;
-    if (c->z) {
-        LEAF_BLK(0xFF9B0150u, 3);
-        c->r[A1] = 0;
-        c->z = 1;
-        c->r[A7] = mov(c, 0xFF9B0A90u);                             // RANDOM_FLASHES
-        if (!call_leaf(c, 0xFF9B01C0u, getprc)) return false;
-    }
-    LEAF_BLK(0xFF9B01C0u, 1);
-    leaf_rets(c);
-    return true;
-}
-bool sif(gsp_t *c, Blocks &blk) { return sif_at(c, blk, false); }
-bool sif_after(gsp_t *c, Blocks &blk) { return sif_at(c, blk, true); }
 // SET_SCROLL_SPEED: a8 <= 16: slowing down - a9 = RUN_SPEED less (16 - |a8|) / 4 halves, TEMP_SPEED = 0 and the
 // player's wrestler (process_ptrs) back to standing (start_them_doing_stuff). Then (NO_CHANGE_SCROLL_SPEED):
 // WORLDTLX += a9 (doubled while a button is held, a8 one less).
@@ -1738,79 +1713,13 @@ r1:
 bool start_them(gsp_t *c, Blocks &blk) { return start_them_at(c, blk, false); }
 bool start_them_r1(gsp_t *c, Blocks &blk) { return start_them_at(c, blk, true); }
 
-// DO_SET_IMAGE_AND_FLASH (a process): each tick BGND_UD1 and SET_IMAGE_AND_FLASH, SLOOP 1 back here.
-constexpr uint32_t DSIF = 0xFF9B8B80u, DSIF_R1 = 0xFF9B8BB0u, DSIF_R2 = 0xFF9B8BE0u;
-bool dsif_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    switch (at) {
-    case DSIF:
-        LEAF_BLK(DSIF, 1);
-        call_original(c, 0xFF819F80u, DSIF_R1);                     // BGND_UD1
-        return false;
-    case DSIF_R1:
-        LEAF_BLK(DSIF_R1, 1);
-        call_original(c, 0xFF9B00B0u, DSIF_R2);                     // SET_IMAGE_AND_FLASH
-        return false;
-    case DSIF_R2:
-        LEAF_BLK(DSIF_R2, 3);
-        c->r[A0] = 1;                                               // movk: SLOOP 1
-        c->r[A7] = mov(c, DSIF);
-        c->pc = 0xFF818490u;                                        // PRCLSP
-        return false;
-    default: return false;
-    }
-}
-template <uint32_t A>
-bool dsif_entry(gsp_t *c, Blocks &blk) { return dsif_at(c, blk, A); }
-
-// SHAKE_MY_WORLD (a process): SCREEN_SHAKE from SHAKE_TABLE, each [offset, ticks] in turn; then 0, SUCIDE.
-namespace shk {
-constexpr uint32_t TOP = 0xFF9AB730u, LOOP = 0xFF9AB760u, WAKE = 0xFF9AB7F0u, SHAKE_TABLE = 0xFF9AB870u;
-}
-Probe p_shake("SHAKE_MY_WORLD: a step");
-bool shake_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace shk;
-    switch (at) {
-    case TOP:
-        LEAF_BLK(TOP, 1);
-        c->r[A8] = mov(c, SHAKE_TABLE);
-        break;
-    case LOOP: break;
-    case WAKE:
-        LEAF_BLK(WAKE, 1);                                          // jruc SHAKE_IT_BABY
-        break;
-    default: return false;
-    }
-    LEAF_BLK(LOOP, 2);                                              // SHAKE_IT_BABY
-    c->r[A1] = mov_ld(c, c->r[A8], 1);
-    c->r[A8] += c->fs[1];
-    if (!c->z) {
-        hit(p_shake);
-        LEAF_BLK(0xFF9AB780u, 3);
-        gsp_st(c, SCREEN_SHAKE, 1, c->r[A1]);
-        c->r[A0] = mov_ld(c, c->r[A8], 1);
-        c->r[A8] += c->fs[1];
-        call_original(c, 0xFF818480u, WAKE);                        // PRCSLP
-        return false;
-    }
-    LEAF_BLK(0xFF9AB800u, 3);                                       // END_SHAKE
-    c->r[A1] = 0;
-    c->z = 1;
-    gsp_st(c, SCREEN_SHAKE, 1, c->r[A1]);
-    c->pc = SUCIDE_A;
-    return false;
-}
-template <uint32_t A>
-bool shake_entry(gsp_t *c, Blocks &blk) { return shake_at(c, blk, A); }
-
 }  // namespace
 
 bool register_progress_screen(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<const char *, uint32_t> syms[] = {
         {"SUCIDE", SUCIDE_A},
-        {"PROG_BLOC_START", PROG_BLOC_START}, {"SCREEN_SHAKE", SCREEN_SHAKE},
+        {"PROG_BLOC_START", PROG_BLOC_START}, {"SET_IMAGE_AND_FLASH", mp::SIF},
         {"ANIBOBJ_B", ANIBOBJ_B}, {"ANIM_CROWD", AC}, {"animate_back", ANIMATE_BACK},
         {"SET_GAME_FLASHES2", fl::SGF2}, {"RANDOM_GAME_FLASHES", fl::RGF}, {"setup_back_anim", fl::SETUP},
         {"FLASH_TYPE_1", fl::FLASH_TYPE_1}, {"FLASH_TYPE_2", fl::FLASH_TYPE_2}};
@@ -1873,8 +1782,6 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {pcy::LOOP, leaf_entry<palette_cycle_entry<pcy::LOOP>>},
                                    {pcy::R_PAL, leaf_entry<palette_cycle_entry<pcy::R_PAL>>},
                                    {pcy::WAKE, leaf_entry<palette_cycle_entry<pcy::WAKE>>},
-                                   {mp::SIF, leaf_entry<sif>},
-                                   {mp::SIF_R, leaf_entry<sif_after>},
                                    {mp::SSS, leaf_entry<sss>},
                                    {mp::SSS_R, leaf_entry<sss_after>},
                                    {mp::MP, leaf_entry<progress_scroll_entry<mp::MP>>},
@@ -1907,9 +1814,6 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {dcf::WAKE, leaf_entry<crowd_flash_entry<dcf::WAKE>>},
                                    {dcf::R_SETUP, leaf_entry<crowd_flash_entry<dcf::R_SETUP>>},
                                    {dcf::BACK, leaf_entry<crowd_flash_entry<dcf::BACK>>},
-                                   {DSIF, leaf_entry<dsif_entry<DSIF>>},
-                                   {DSIF_R1, leaf_entry<dsif_entry<DSIF_R1>>},
-                                   {DSIF_R2, leaf_entry<dsif_entry<DSIF_R2>>},
                                    {fpc::R_SND, leaf_entry<flash_pcurs_entry<fpc::R_SND>>},
                                    {fpc::LOOP, leaf_entry<flash_pcurs_entry<fpc::LOOP>>},
                                    {fpc::MID, leaf_entry<flash_pcurs_entry<fpc::MID>>},
@@ -1952,10 +1856,7 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {fi::TOP, leaf_entry<flash_it_entry<fi::TOP>>},
                                    {fi::LOOP, leaf_entry<flash_it_entry<fi::LOOP>>},
                                    {fi::MID, leaf_entry<flash_it_entry<fi::MID>>},
-                                   {fi::END, leaf_entry<flash_it_entry<fi::END>>},
-                                   {shk::TOP, leaf_entry<shake_entry<shk::TOP>>},
-                                   {shk::LOOP, leaf_entry<shake_entry<shk::LOOP>>},
-                                   {shk::WAKE, leaf_entry<shake_entry<shk::WAKE>>}})
+                                   {fi::END, leaf_entry<flash_it_entry<fi::END>>}})
         if (!gsp_native_register(addr, 1, fn, "get ready screen: a wrestler loop")) {
             error = "cannot register native get ready wrestler loops";
             return false;

@@ -298,6 +298,74 @@ int wake_line(gsp_t *c)
     return die(c, sucide);
 }
 
+// PROGRESS.ASM screen effects. SHAKE_TABLE alternates a packed XY offset and a delay in ticks.
+constexpr uint32_t kShakeWake = 0xff9ab7f0u;
+uint32_t shake_table, set_images, flash_entry, flash_process, refresh, update_background, create_process, after_flash;
+Probe shake_step("SHAKE_MY_WORLD: a step"), shake_done("SHAKE_MY_WORLD: end"),
+    refresh_tick("DO_SET_IMAGE_AND_FLASH: tick"), create_flash("SET_IMAGE_AND_FLASH: create flash"),
+    skip_flash("SET_IMAGE_AND_FLASH: skip flash");
+
+int shake_next(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A1] = native::mov_ld(c, r[A8], 1);
+    r[A8] += c->fs[1];
+    gsp_st(c, shake, 1, r[A1]);
+    if (!r[A1]) {
+        hit(shake_done);
+        return die(c, sucide);
+    }
+    hit(shake_step);
+    const uint32_t delay = native::mov_ld(c, r[A8], 1);
+    r[A8] += c->fs[1];
+    return sleep(c, prcslp, delay, kShakeWake);
+}
+
+int shake_world(gsp_t *c)
+{
+    c->r[A8] = shake_table;
+    return shake_next(c);
+}
+
+int set_image_and_flash(gsp_t *c)
+{
+    return native::call_original(c, set_images, flash_entry + 48);
+}
+
+int image_ready(gsp_t *c)
+{
+    // HCOUNT supplies one sample per image update, including updates that skip the flash.
+    c->r[A0] = native::in_word(c, native::kInHcount, 0xc00001c0u) & 3u;
+    c->z = c->r[A0] == 0;
+    if (!c->z) {
+        hit(skip_flash);
+        return returns(c);
+    }
+    hit(create_flash);
+    c->r[A1] = 0;
+    c->r[A7] = native::mov(c, flash_process);
+    return native::call_original(c, create_process, after_flash);
+}
+
+int refresh_images(gsp_t *c)
+{
+    hit(refresh_tick);
+    return native::call_original(c, update_background, refresh + 48);
+}
+
+int background_ready(gsp_t *c)
+{
+    return native::call_original(c, flash_entry, refresh + 96);
+}
+
+int sleep_after_refresh(gsp_t *c)
+{
+    c->r[A0] = 1;  // SLOOP uses PRCLSP with the wake address in A7.
+    c->r[A7] = native::mov(c, refresh);
+    c->pc = prclsp;
+    return 1;
+}
+
 }  // namespace
 
 bool register_ladder(const SymbolLookup &sym, std::string &error)
@@ -315,6 +383,14 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     top_left = s("TOP_LEFT");
     bot_right = s("BOT_RIGHT");
     prcslp = s("PRCSLP");
+    shake_table = s("SHAKE_TABLE");
+    set_images = s("set_images");
+    flash_entry = s("SET_IMAGE_AND_FLASH");
+    flash_process = s("RANDOM_FLASHES");
+    refresh = s("DO_SET_IMAGE_AND_FLASH");
+    update_background = s("BGND_UD1");
+    create_process = s("GETPRC");
+    after_flash = s("NO_CREATE_RANDOM");
     line = {s("LINE_START"), s("LINE_1"), s("which_pal"), s("HORZTRN1"), s("HORZTRN2"),
             s("DISPLAY_LINE"), s("DO_NEXT_LINE") + 32, s("NO_DISPLAY_LINE")};  // CALLR occupies 32 bits.
     const std::pair<const char *, gsp_native_fn> entries[] = {
@@ -322,7 +398,9 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
         {"BLAST_NEXT_BLOC", scan_blocks}, {"IGNORE_BLOCK", next_block},
         {"dma_it_out", dma_it_out}, {"#dmaok", finish_dma}, {"DUMRETS", returns},
         {"LINES", lines}, {"DISPLAY_LINE", display_line}, {"NO_DISPLAY_LINE", finish_line},
-        {"MOVE_LINE", move_line}, {"EXPAND_LINE", expand_line}, {"NO_MOVE_LINE_X", expand_width}
+        {"MOVE_LINE", move_line}, {"EXPAND_LINE", expand_line}, {"NO_MOVE_LINE_X", expand_width},
+        {"SHAKE_MY_WORLD", shake_world}, {"SHAKE_IT_BABY", shake_next},
+        {"SET_IMAGE_AND_FLASH", set_image_and_flash}, {"DO_SET_IMAGE_AND_FLASH", refresh_images}
     };
     if (!error.empty()) return false;
     for (const auto &[name, fn] : entries) {
@@ -333,13 +411,19 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
             return false;
         }
     }
-    if (!gsp_native_register(line.after_display, 1, after_display_line, "LINES: return from DISPLAY_LINE")) {
-        error = "cannot register the return from DISPLAY_LINE";
-        return false;
-    }
-    if (!gsp_native_register(kExpandWake, 1, wake_line, "EXPAND_LINE: wake")) {
-        error = "cannot register the EXPAND_LINE wake address";
-        return false;
+    struct Resume { uint32_t addr; gsp_native_fn fn; const char *name; };
+    const Resume resumes[] = {
+        {line.after_display, after_display_line, "LINES: return from DISPLAY_LINE"},
+        {kExpandWake, wake_line, "EXPAND_LINE: wake"}, {kShakeWake, shake_next, "SHAKE_MY_WORLD: wake"},
+        {flash_entry + 48, image_ready, "SET_IMAGE_AND_FLASH: image ready"},
+        {refresh + 48, background_ready, "DO_SET_IMAGE_AND_FLASH: background ready"},
+        {refresh + 96, sleep_after_refresh, "DO_SET_IMAGE_AND_FLASH: sleep"}
+    };
+    for (const auto &[addr, fn, name] : resumes) {
+        if (!gsp_native_register(addr, 1, fn, name)) {
+            error = std::string("cannot register ") + name;
+            return false;
+        }
     }
     return true;
 }

@@ -1,14 +1,4 @@
-// Small processes that kept whole frames on the original (exit from the core, stage 2):
-//  - WRESTLE.ASM DO_SET_IMAGES: set_images each tick (SLOOP 1) - wrestlers drawn while the rest waits (win screens,
-//    the ending, the attract mode's demo stills);
-//  - ATTRACT.ASM MOVE_BACK_OFF_SCREEN: the world 2 pixels left and down each tick, BGND_UD1 (SLOOP 1);
-//  - SPECIAL.ASM __blk1141 #lp: the ending's secret button code - each tick the switches; a fresh press (all
-//    released since the last one: a11) equal to the next entry of butn_lst moves on, a wrong one starts over; the
-//    whole list: octopus2 = 1, SUCIDE;
-//  - WRESTLE.ASM switch_unstack: the queued switch events become processes;
-//  - SPECIAL.ASM ROTATE_TEXT: the ending's turning text;
-//  - AUDIT.ASM COIN_LOOP (a coin's drop timing), WRESTLE.ASM plyr_strtb1/2 (start buttons) up to the real work.
-// The callees (set_images, BGND_UD1, PRCSLP) are native at the dispatcher; their returns are entries here.
+// Coin handling, player start buttons, switch events, credits, ending text and DCS logo animation.
 #include "native/native.h"
 
 #include <utility>
@@ -19,106 +9,7 @@ namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
-constexpr uint32_t PRCSLP = 0xFF818480u, PRCLSP = 0xFF818490u, SUCIDE = 0xFF8185E0u, SET_IMAGES = 0xFF856420u,
-                   BGND_UD1 = 0xFF819F80u;
-
-// SLOOP 1 back to `loop`.
-bool sloop1(gsp_t *c, Blocks &blk, uint32_t at, uint32_t loop)
-{
-    LEAF_BLK(at, 3);
-    c->r[A0] = 1;                                                   // movk
-    c->r[A7] = mov(c, loop);
-    c->pc = PRCLSP;
-    return false;
-}
-
-constexpr uint32_t DSI = 0xFF8261B0u, DSI_R = 0xFF8261E0u;
-Probe p_dsi("DO_SET_IMAGES: a tick");
-bool do_set_images(gsp_t *c, Blocks &blk)
-{
-    hit(p_dsi);
-    LEAF_BLK(DSI, 1);
-    call_original(c, SET_IMAGES, DSI_R);
-    return false;
-}
-bool do_set_images_r(gsp_t *c, Blocks &blk) { return sloop1(c, blk, DSI_R, DSI); }
-
-constexpr uint32_t MBO = 0xFF8D2560u, MBO_R = 0xFF8D26B0u, WORLDTLX = 0x01000130u, WORLDTLY = 0x01000150u;
-Probe p_mbo("MOVE_BACK_OFF_SCREEN: a tick");
-bool move_back_off(gsp_t *c, Blocks &blk)
-{
-    hit(p_mbo);
-    LEAF_BLK(MBO, 7);
-    c->r[A0] = mov_ld(c, WORLDTLX, 1);
-    c->r[A0] = gsp_sub(c, c->r[A0], 0x00020000u, 0);
-    gsp_st(c, WORLDTLX, 1, c->r[A0]);
-    c->r[A0] = mov_ld(c, WORLDTLY, 1);
-    c->r[A0] = gsp_add(c, c->r[A0], 0x00020000u, 0);
-    gsp_st(c, WORLDTLY, 1, c->r[A0]);
-    call_original(c, BGND_UD1, MBO_R);
-    return false;
-}
-bool move_back_off_r(gsp_t *c, Blocks &blk) { return sloop1(c, blk, MBO_R, MBO); }
-
-namespace bc {
-constexpr uint32_t LP = 0xFF8730C0u, WAKE = 0xFF873100u, BUTN_LST = 0xFF873300u, SWITCH_ADDR = 0x010F2150u,
-                   OCTOPUS2 = 0x01163280u;
-}
-Probe p_bc("ending: secret button code: a tick"), p_bc_step("ending: secret button code: the next button"),
-    p_bc_done("ending: secret button code: entered");
-bool button_code_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace bc;
-    if (at == WAKE) goto wake;
-    for (;;) {
-        LEAF_BLK(LP, 2);
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, PRCSLP, WAKE);
-        return false;
-    wake:
-        hit(p_bc);
-        LEAF_BLK(WAKE, 5);
-        c->r[A0] = mov_ld(c, SWITCH_ADDR, 1);                       // _switch_addr
-        c->r[A0] = in_word(c, kInSwitch, c->r[A0]);
-        c->r[A0] = gsp_zext(c->r[A0], c->fs[0]);
-        c->z = c->r[A0] == 0;
-        gsp_sub(c, c->r[A0], 0xFFFF, 0);
-        if (c->z) {                                                 // nothing held (active low)
-            LEAF_BLK(0xFF873190u, 2);
-            c->r[A11] = 0;
-            c->z = 1;
-            continue;
-        }
-        LEAF_BLK(0xFF8731B0u, 2);                                   // #tag1
-        c->r[A11] = mov(c, c->r[A11]);
-        if (!c->z) continue;                                        // still held since the last one
-        LEAF_BLK(0xFF8731D0u, 5);
-        c->r[A11] = gsp_add(c, c->r[A11], 1, 0);
-        c->r[A1] = mov_ld(c, c->r[A9], 0);
-        c->r[A1] = gsp_zext(c->r[A1], c->fs[0]);
-        c->z = c->r[A1] == 0;
-        gsp_sub(c, c->r[A1], c->r[A0], 0);
-        if (!c->z) {
-            LEAF_BLK(0xFF873220u, 2);                               // wrong: from the start
-            c->r[A9] = mov(c, BUTN_LST);
-            continue;
-        }
-        hit(p_bc_step);
-        LEAF_BLK(0xFF873260u, 3);                                   // #yes
-        c->r[A9] = gsp_add(c, c->r[A9], 0x10, 0);
-        c->r[A0] = mov_ld(c, c->r[A9], 0);
-        if (!c->z) continue;
-        break;
-    }
-    hit(p_bc_done);
-    LEAF_BLK(0xFF873290u, 3);
-    c->r[A0] = 1;                                                   // movk
-    gsp_st(c, OCTOPUS2, 0, c->r[A0]);
-    c->pc = SUCIDE;
-    return false;
-}
-template <uint32_t A>
-bool button_code_entry(gsp_t *c, Blocks &blk) { return button_code_at(c, blk, A); }
+constexpr uint32_t PRCSLP = 0xFF818480u, SUCIDE = 0xFF8185E0u;
 
 // WRESTLE.ASM switch_unstack (__blk266 #lp): the switch events queued since the last tick (swstack_p up to
 // swstacktop), while there is a free process: each event's switch number (low 5 bits) picks a switch_t entry
@@ -991,10 +882,7 @@ bool print_string_entry(gsp_t *c, Blocks &blk) { return print_string_at(c, blk, 
 
 bool register_misc_procs(const SymbolLookup &sym, std::string &error)
 {
-    const std::pair<const char *, uint32_t> syms[] = {{"DO_SET_IMAGES", DSI}, {"MOVE_BACK_OFF_SCREEN", MBO},
-                                                      {"set_images", SET_IMAGES}, {"BGND_UD1", BGND_UD1},
-                                                      {"octopus2", bc::OCTOPUS2},
-                                                      {"switch_unstack", swu::TOP},
+    const std::pair<const char *, uint32_t> syms[] = {{"switch_unstack", swu::TOP},
                                                       {"ROTATE_TEXT", rt::TOP},
                                                       {"COIN_LOOP", cl::LOOP}, {"plyr_strtb1", ps::B1}, {"plyr_strtb2", ps::B2}};
     for (const auto &[name, addr] : syms)
@@ -1003,12 +891,6 @@ bool register_misc_procs(const SymbolLookup &sym, std::string &error)
             return false;
         }
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {DSI, leaf_entry<do_set_images>},
-        {DSI_R, leaf_entry<do_set_images_r>},
-        {MBO, leaf_entry<move_back_off>},
-        {MBO_R, leaf_entry<move_back_off_r>},
-        {bc::LP, leaf_entry<button_code_entry<bc::LP>>},
-        {bc::WAKE, leaf_entry<button_code_entry<bc::WAKE>>},
         {swu::TOP, leaf_entry<switch_unstack_entry<swu::TOP>>},
         {swu::MORE, leaf_entry<switch_unstack_entry<swu::MORE>>},
         {swu::R_GP, leaf_entry<switch_unstack_entry<swu::R_GP>>},

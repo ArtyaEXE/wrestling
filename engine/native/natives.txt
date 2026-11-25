@@ -414,6 +414,7 @@ DO_SET_IMAGES
 0xFF8261E0   # DO_SET_IMAGES: return of set_images
 MOVE_BACK_OFF_SCREEN
 0xFF8D26B0   # MOVE_BACK_OFF_SCREEN: return of BGND_UD1
+ck_octopus2
 0xFF8730C0   # SPECIAL __blk1141 #lp (the ending's secret button code)
 0xFF873100   # __blk1141 #lp: return of SLEEPK 1
 switch_unstack

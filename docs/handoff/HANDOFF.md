@@ -86,6 +86,7 @@ engine/native/natives.txt  адреса, где переведённый код 
 | `screen_transition.cpp` | Открытие и закрытие экрана шестью полосами, порядок создания процессов, палитры и возврат в вызывающий процесс. Перемешивание таблицы из 1280 точек перехода. |
 | `ladder_blocks.cpp` | Открытие и закрытие лестницы, звуки, выбор скорости, процессы эффектов и паузы. Подготовка десяти основных изображений и 26 слотов палитр, покадровый сдвиг и обрезка блоков. |
 | `ladder_logos.cpp` | Выбор и размещение логотипов обоих игроков, соперников в лестнице и эмблемы WWF Challenge в финале и Royal Rumble. |
+| `attract_scenes.cpp` | Покадровая отрисовка бойцов и движение фона заставки, ввод секретной последовательности финала. |
 | `match_choice.cpp` | Выбор режима двумя игроками: независимое управление, подтверждение, совместная игра и таймер. |
 | `match_prompt.cpp` | Подсветка двух вариантов матча, палитры надписей и плашек, три мигания выбранного варианта. Положение и мигание курсоров двух игроков, спуск окна, выбор титула джойстиком и циклическая смена палитр пар спрайтов. |
 | `crowd_animation.cpp` | Фоновая анимация толпы, смена изображения с сохранением управляющих битов, обработка ошибочного адреса. Предматчевые зрители Jason, Tony и Vogel, выбор анимации и задержки. |
@@ -99,13 +100,13 @@ engine/native/natives.txt  адреса, где переведённый код 
 
 ### 6.1. Сразу
 
-Следующий участок `src/native/misc_procs.cpp` — фоновые процессы `DO_SET_IMAGES` и `MOVE_BACK_OFF_SCREEN` и полный ввод кода в финальной заставке (`ck_octopus2`). Сверить каждый тик и последовательности с ошибкой или удержанием кнопки.
+Следующий участок `src/native/misc_procs.cpp` — очередь событий `switch_unstack`, ожидание монеты `COIN_LOOP` и проверки присоединения игрока в `plyr_strtb1/2`. Проверить вход из главного цикла, исчерпание свободных процессов и знаковый таймер монеты. Далее — поворот текста финала.
 
 В `src/native/wrestle.cpp` осталось восемь переходников для действующих вызовов из старых модулей. Условия секретных приёмов (`call a0`) по-прежнему исполняются из модулей бойцов.
 
 ### 6.2. Старый натив (`engine/src/native/`, около 19 тыс. строк), переписать начисто
 
-Старый `src/native/progress_screen.cpp` полностью перенесён и убран из сборки. Следующие модули: `misc_procs.cpp` 1123, `select.cpp` 1157 (выбор бойца), `particles.cpp` 1026, `idle_loops.cpp` 1013, `display.cpp` 928 (очередь DMA), `pal.cpp`, `lifebar.cpp`, `util_misc.cpp`, `movers.cpp`, `bakgnd.cpp`, `dirq.cpp`, `sound.cpp`, `watchers.cpp`, `ropes.cpp`, `mproc.cpp` (планировщик), `meters.cpp`, `anim_draw.cpp`, `cmos.cpp`, `crowd.cpp`, `objects.cpp`, `screen_fx.cpp`, `waits.cpp`, `secret_actions.cpp`, `rets_blocks.cpp`, `game_loop.cpp`, `getup_meter.cpp`, `shaker.cpp`, `snd_update.cpp`, `timer.cpp`, а также `bozo_check` в `holds.cpp` и `round_award` в `strikes.cpp`.
+Старый `src/native/progress_screen.cpp` полностью перенесён и убран из сборки. Следующие модули: `misc_procs.cpp` 1005, `select.cpp` 1157 (выбор бойца), `particles.cpp` 1026, `idle_loops.cpp` 1013, `display.cpp` 928 (очередь DMA), `pal.cpp`, `lifebar.cpp`, `util_misc.cpp`, `movers.cpp`, `bakgnd.cpp`, `dirq.cpp`, `sound.cpp`, `watchers.cpp`, `ropes.cpp`, `mproc.cpp` (планировщик), `meters.cpp`, `anim_draw.cpp`, `cmos.cpp`, `crowd.cpp`, `objects.cpp`, `screen_fx.cpp`, `waits.cpp`, `secret_actions.cpp`, `rets_blocks.cpp`, `game_loop.cpp`, `getup_meter.cpp`, `shaker.cpp`, `snd_update.cpp`, `timer.cpp`, а также `bozo_check` в `holds.cpp` и `round_award` в `strikes.cpp`.
 
 Ещё остаются 29 редких команд ANIM и непокрытые ветки (их список — в `docs/REWRITE.md`). Перед ними нужен заход на покрытие: monkey-сценарии за каждого бойца и режима.
 

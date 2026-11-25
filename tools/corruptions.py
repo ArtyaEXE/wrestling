@@ -236,6 +236,15 @@ CORR = {
         ('switch stack bit', '            c->r[A1] = 31;                                          // movk', '            c->r[A1] = 30;'),
         ('dirq bog', '        gsp_st(c, DMA_BOG, 0, c->r[A14]);', '        gsp_st(c, DMA_BOG, 0, c->r[A14] + 1);'),
     ],
+    'engine/src/game/attract_scenes.cpp': [
+        ('mbo x step', 'rd_long(c, scene.x) - (2u << 16)', 'rd_long(c, scene.x) - (1u << 16)'),
+        ('bc wrong restart', 'if (gsp_sub(c, c->r[A1], c->r[A0], 0) != 0) {\n        c->r[A9] = native::mov(c, scene.sequence);', 'if (gsp_sub(c, c->r[A1], c->r[A0], 0) != 0) {\n        c->r[A9] = native::mov(c, scene.sequence + 16);'),
+        ('dsi loop target', 'next_display_tick(c, scene.draw)', 'next_display_tick(c, kDrew)'),
+        ('slide background vertically reversed', '2u << 16, 0);', '0xfffe0000u, 0);'),
+        ('ending allows held repeat', 'if (native::mov(c, c->r[A11]))', 'if (native::mov(c, c->r[A11]) > 1)'),
+        ('ending skips expected button', 'c->r[A9], 16, 0', 'c->r[A9], 32, 0'),
+        ('ending flag wrong', 'gsp_st(c, scene.octopus, 0, c->r[A0]);', 'gsp_st(c, scene.octopus, 0, 2);'),
+    ],
     'engine/src/game/match_choice.cpp': [
         ('question p2 timer', 'c->r[A11] = Player;', 'c->r[A11] = Player == 1 ? 2u : 0u;'),
         ('choice timeout', '5 * eq::display::TSEC', '4 * eq::display::TSEC'),
@@ -371,9 +380,6 @@ CORR = {
         ('rt xpos', '        c->r[A7] = gsp_add(c, c->r[A7], 200, 0);', '        c->r[A7] = gsp_add(c, c->r[A7], 201, 0);'),
         ('swu shift', '        c->r[A0] = gsp_srl(c, c->r[A0], 23);', '        c->r[A0] = gsp_srl(c, c->r[A0], 22);'),
         ('swu active', '        c->r[A13] = mov(c, ACTIVE);', '        c->r[A13] = mov(c, ACTIVE + 0x20);'),
-        ('mbo x step', '    c->r[A0] = gsp_sub(c, c->r[A0], 0x00020000u, 0);', '    c->r[A0] = gsp_sub(c, c->r[A0], 0x00010000u, 0);'),
-        ('bc wrong restart', '            c->r[A9] = mov(c, BUTN_LST);', '            c->r[A9] = mov(c, BUTN_LST + 0x10);'),
-        ('dsi loop target', 'bool do_set_images_r(gsp_t *c, Blocks &blk) { return sloop1(c, blk, DSI_R, DSI); }', 'bool do_set_images_r(gsp_t *c, Blocks &blk) { return sloop1(c, blk, DSI_R, DSI_R); }'),
     ],
     'engine/src/native/modes.cpp': [
         ('zdrift down value', 'c->r[A1] = mov(c, r.zdrift_down);', 'c->r[A1] = mov(c, r.zdrift_up);'),

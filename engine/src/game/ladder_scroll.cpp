@@ -83,6 +83,141 @@ int scroll_after_buttons(gsp_t *c)
     gsp_st(c, ladder.x, 1, r[A4]);
     return returns(c);
 }
+// The ladder saves its counters on the process stack (A12) across image updates.
+struct {
+    uint32_t bg, image, speed, sleep, clever, taunt, close, delete_icon, no_others;
+} progress;
+constexpr uint32_t kBackgroundReady = 0xff9ba1b0u, kMovingImage = 0xff9ba1f0u, kMovingButtons = 0xff9ba240u,
+                   kAfterSpeed = 0xff9ba270u, kMovingWake = 0xff9ba2b0u, kSecondOpponent = 0xff9ba360u,
+                   kThirdOpponent = 0xff9ba3f0u, kStillWake = 0xff9ba4f0u, kStillImage = 0xff9ba520u,
+                   kStillButtons = 0xff9ba560u, kAfterTaunt = 0xff9ba630u, kAfterClose = 0xff9ba6d0u,
+                   kAfterDelete = 0xff9ba700u;
+Probe moving("progress screen: scrolling tick"), idle_tick("progress screen: still tick"),
+    skip("progress screen: button exit"), taunt("progress screen: taunt"), opponent("progress screen: opponent animation");
+
+void process_push(gsp_t *c, uint32_t value)
+{
+    c->r[A12] -= c->fs[1];
+    gsp_st(c, c->r[A12], 1, value);
+}
+
+uint32_t process_pop(gsp_t *c)
+{
+    const uint32_t value = native::mov_ld(c, c->r[A12], 1);
+    c->r[A12] += c->fs[1];
+    return value;
+}
+
+int move_progress(gsp_t *c)
+{
+    hit(moving);
+    return native::call_original(c, progress.bg, kBackgroundReady);
+}
+
+template <bool Moving>
+int update_images(gsp_t *c)
+{
+    process_push(c, c->r[A8]);
+    if (Moving) process_push(c, c->r[A9]);
+    return native::call_original(c, progress.image, Moving ? kMovingImage : kStillImage);
+}
+
+template <bool Moving>
+int poll_buttons(gsp_t *c)
+{
+    if (Moving) c->r[A9] = process_pop(c);
+    c->r[A8] = process_pop(c);
+    return native::call_original(c, ladder.buttons, Moving ? kMovingButtons : kStillButtons);
+}
+
+int exit_progress(gsp_t *c)
+{
+    c->r[A7] = gsp_add(c, kAfterClose - 0x60, 0x60, 0);  // JSRP CLOSE_PROGRESS_SCREEN
+    process_push(c, c->r[A7]);
+    c->pc = progress.close;
+    return 1;
+}
+
+int delete_icon(gsp_t *c)
+{
+    return native::call_original(c, progress.delete_icon, kAfterDelete);
+}
+
+int return_from_progress(gsp_t *c)
+{
+    c->pc = rd_long(c, c->r[A12]);
+    c->r[A12] += 32;
+    c->r[A7] = kAfterDelete + 48;  // PC after RETP's EXGPC.
+    return 1;
+}
+
+int moving_buttons(gsp_t *c)
+{
+    if (c->z) return native::call_original(c, progress.speed, kAfterSpeed);
+    hit(skip);
+    return exit_progress(c);
+}
+
+int sleep_moving(gsp_t *c) { return sleep(c, progress.sleep, 1, kMovingWake); }
+
+int sleep_still(gsp_t *c)
+{
+    hit(idle_tick);
+    return sleep(c, progress.sleep, 1, kStillWake);
+}
+
+int begin_still(gsp_t *c)
+{
+    c->r[A13] = native::pop_l(c);
+    c->r[A8] = native::mov(c, 90);
+    return sleep_still(c);
+}
+
+template <unsigned Slot>
+int animate_opponent(gsp_t *c)
+{
+    c->r[A13] = native::mov_ld(c, ladder.processes + Slot * 32, 1);
+    if (Slot > 1 && c->z) return begin_still(c);
+    hit(opponent);
+    c->r[A2] = native::mov(c, progress.clever);
+    const uint32_t resume = Slot == 1 ? kSecondOpponent : Slot == 2 ? kThirdOpponent : progress.no_others;
+    return native::call_original(c, ladder.start_pair, resume);
+}
+
+int moving_wake(gsp_t *c)
+{
+    c->r[A8] = gsp_sub(c, c->r[A8], 1, 0);
+    if (!c->n) return move_progress(c);
+    native::push_l(c, c->r[A13]);
+    return animate_opponent<1>(c);
+}
+
+int next_still_tick(gsp_t *c)
+{
+    c->r[A8] = gsp_sub(c, c->r[A8], 1, 0);
+    return c->n ? exit_progress(c) : sleep_still(c);
+}
+
+int still_buttons(gsp_t *c)
+{
+    if (!c->z) {
+        hit(skip);
+        return exit_progress(c);
+    }
+    if (gsp_sub(c, c->r[A8], 80, 0)) return next_still_tick(c);
+    hit(taunt);
+    native::push_l(c, c->r[A13]);
+    c->r[A13] = gsp_ld(c, ladder.processes, 1);
+    c->r[A2] = native::mov(c, progress.taunt);
+    return native::call_original(c, ladder.start_pair, kAfterTaunt);
+}
+
+int after_taunt(gsp_t *c)
+{
+    c->r[A13] = native::pop_l(c);
+    return next_still_tick(c);
+}
+
 }  // namespace
 
 bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)
@@ -90,12 +225,24 @@ bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     ladder = {s("WORLDTLX"), s("TEMP_SPEED"), s("process_ptrs"), s("standing_addr"), s("start_them_doing_stuff"),
               s("change_anim1a"), s("change_anim2a"), s("get_all_buttons_cur2")};
+    progress = {s("BGND_UD1"), s("SET_IMAGE_AND_FLASH"), s("SET_SCROLL_SPEED"), s("PRCSLP"), s("clever_addr"),
+                s("taunting_addr"), s("CLOSE_PROGRESS_SCREEN"), s("del_progress_icon"), s("no_other_players")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
         {ladder.start_pair, start_pair, "start_them_doing_stuff"}, {kAfterLegs, start_torso, "start_them: torso"},
         {s("SET_SCROLL_SPEED"), set_scroll_speed, "SET_SCROLL_SPEED"},
         {kAfterStanding, restore_process, "SET_SCROLL_SPEED: restore process"},
-        {kAfterButtons, scroll_after_buttons, "SET_SCROLL_SPEED: buttons"}
+        {kAfterButtons, scroll_after_buttons, "SET_SCROLL_SPEED: buttons"},
+        {s("MOVE_PROGRESS"), move_progress, "MOVE_PROGRESS"}, {kBackgroundReady, update_images<true>, "MOVE_PROGRESS: images"},
+        {kMovingImage, poll_buttons<true>, "MOVE_PROGRESS: poll"}, {kMovingButtons, moving_buttons, "MOVE_PROGRESS: buttons"},
+        {kAfterSpeed, sleep_moving, "MOVE_PROGRESS: sleep"}, {kMovingWake, moving_wake, "MOVE_PROGRESS: wake"},
+        {kSecondOpponent, animate_opponent<2>, "MOVE_PROGRESS: second opponent"},
+        {kThirdOpponent, animate_opponent<3>, "MOVE_PROGRESS: third opponent"},
+        {progress.no_others, begin_still, "no_other_players"}, {s("STILL_PROGRESS"), sleep_still, "STILL_PROGRESS"},
+        {kStillWake, update_images<false>, "STILL_PROGRESS: images"}, {kStillImage, poll_buttons<false>, "STILL_PROGRESS: poll"},
+        {kStillButtons, still_buttons, "STILL_PROGRESS: buttons"}, {kAfterTaunt, after_taunt, "STILL_PROGRESS: after taunt"},
+        {s("NO_START_TAUNTS"), next_still_tick, "NO_START_TAUNTS"}, {s("EXIT_PROGRESS"), exit_progress, "EXIT_PROGRESS"},
+        {kAfterClose, delete_icon, "EXIT_PROGRESS: delete icon"}, {kAfterDelete, return_from_progress, "EXIT_PROGRESS: return"}
     };
     if (!error.empty()) return false;
     for (const auto &[addr, fn, name] : entries) {

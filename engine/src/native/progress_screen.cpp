@@ -1085,118 +1085,6 @@ bool palette_cycle_at(gsp_t *c, Blocks &blk, uint32_t at)
 template <uint32_t A>
 bool palette_cycle_entry(gsp_t *c, Blocks &blk) { return palette_cycle_at(c, blk, A); }
 
-// The progress screen (ladder) scrolling: MOVE_PROGRESS (a8 ticks: background, the wrestlers' images, a button ends
-// it, SET_SCROLL_SPEED, SLEEPK 1), then STILL_PROGRESS (a8 = 90 ticks: images, a button ends it, at 80 the taunts).
-// The callees are native at the dispatcher; their returns are entries. The exits: the original.
-namespace mp {
-constexpr uint32_t MP = 0xFF9BA180u, R_BG = 0xFF9BA1B0u, R_SIF = 0xFF9BA1F0u, R_GAB = 0xFF9BA240u, R_SSS = 0xFF9BA270u,
-                   WAKE = 0xFF9BA2B0u, MP_END = 0xFF9BA2D0u, STILL = 0xFF9BA4B0u, SP_WAKE = 0xFF9BA4F0u,
-                   SP_R_SIF = 0xFF9BA520u, SP_R_GAB = 0xFF9BA560u, TAUNTS = 0xFF9BA5A0u, NST = 0xFF9BA640u,
-                   EXIT = 0xFF9BA660u, SIF = 0xFF9B00B0u, SSS = 0xFF9BB020u,
-                   BGND_UD1 = 0xFF819F80u, GABC2 = 0xFF814420u, PRCSLP = 0xFF818480u;
-}
-Probe p_mp("progress screen: scrolling tick"), p_sp("progress screen: still tick");
-bool progress_scroll_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace mp;
-    switch (at) {
-    case MP: break;
-    case R_BG: goto r_bg;
-    case R_SIF: goto r_sif;
-    case R_GAB: goto r_gab;
-    case R_SSS: goto r_sss;
-    case WAKE: goto wake;
-    case STILL: goto sp;
-    case SP_WAKE: goto sp_wake;
-    case SP_R_SIF: goto sp_r_sif;
-    case SP_R_GAB: goto sp_r_gab;
-    case NST: goto nst;
-    default: return false;
-    }
-    for (;;) {
-        hit(p_mp);
-        LEAF_BLK(MP, 1);
-        call_original(c, BGND_UD1, R_BG);
-        return false;
-    r_bg:
-        LEAF_BLK(R_BG, 3);
-        c->r[A12] -= c->fs[1];
-        gsp_st(c, c->r[A12], 1, c->r[A8]);
-        c->r[A12] -= c->fs[1];
-        gsp_st(c, c->r[A12], 1, c->r[A9]);
-        call_original(c, SIF, R_SIF);
-        return false;
-    r_sif:
-        LEAF_BLK(R_SIF, 3);
-        c->r[A9] = mov_ld(c, c->r[A12], 1);
-        c->r[A12] += c->fs[1];
-        c->r[A8] = mov_ld(c, c->r[A12], 1);
-        c->r[A12] += c->fs[1];
-        call_original(c, GABC2, R_GAB);
-        return false;
-    r_gab:
-        LEAF_BLK(R_GAB, 1);
-        if (!c->z) {
-            continue_original(c, EXIT);
-            return false;
-        }
-        LEAF_BLK(0xFF9BA250u, 1);
-        call_original(c, SSS, R_SSS);
-        return false;
-    r_sss:
-        LEAF_BLK(R_SSS, 2);
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, PRCSLP, WAKE);
-        return false;
-    wake:
-        LEAF_BLK(WAKE, 2);
-        c->r[A8] = gsp_sub(c, c->r[A8], 1, 0);
-        if (c->n) break;
-    }
-    continue_original(c, MP_END);
-    return false;
-    for (;;) {
-    sp:
-        hit(p_sp);
-        LEAF_BLK(STILL, 2);
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, PRCSLP, SP_WAKE);
-        return false;
-    sp_wake:
-        LEAF_BLK(SP_WAKE, 2);
-        c->r[A12] -= c->fs[1];
-        gsp_st(c, c->r[A12], 1, c->r[A8]);
-        call_original(c, SIF, SP_R_SIF);
-        return false;
-    sp_r_sif:
-        LEAF_BLK(SP_R_SIF, 2);
-        c->r[A8] = mov_ld(c, c->r[A12], 1);
-        c->r[A12] += c->fs[1];
-        call_original(c, GABC2, SP_R_GAB);
-        return false;
-    sp_r_gab:
-        LEAF_BLK(SP_R_GAB, 1);
-        if (!c->z) {
-            continue_original(c, EXIT);
-            return false;
-        }
-        LEAF_BLK(0xFF9BA570u, 2);
-        gsp_sub(c, c->r[A8], 80, 0);
-        if (c->z) {
-            continue_original(c, TAUNTS);
-            return false;
-        }
-    nst:
-        LEAF_BLK(NST, 2);
-        c->r[A8] = gsp_sub(c, c->r[A8], 1, 0);
-        if (c->n) break;
-    }
-    continue_original(c, EXIT);
-    return false;
-}
-template <uint32_t A>
-bool progress_scroll_entry(gsp_t *c, Blocks &blk) { return progress_scroll_at(c, blk, A); }
-
 // MOVE_BLOC (a2 = a block of the progress screen, a9 = the step): the block slides a9 (to the right half: its DAG,
 // the BOT_RIGHT_2 edge; to the left half: from its left edge, TOP_LEFT_2, the source address moved for the part off
 // the screen); B_CTRL bit 31 marks it on the screen.
@@ -1626,7 +1514,7 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<const char *, uint32_t> syms[] = {
         {"SUCIDE", SUCIDE_A},
-        {"PROG_BLOC_START", PROG_BLOC_START}, {"SET_IMAGE_AND_FLASH", mp::SIF}, {"SET_SCROLL_SPEED", mp::SSS},
+        {"PROG_BLOC_START", PROG_BLOC_START},
         {"ANIBOBJ_B", ANIBOBJ_B}, {"ANIM_CROWD", AC}, {"animate_back", ANIMATE_BACK},
         {"SET_GAME_FLASHES2", fl::SGF2}, {"RANDOM_GAME_FLASHES", fl::RGF}, {"setup_back_anim", fl::SETUP},
         {"FLASH_TYPE_1", fl::FLASH_TYPE_1}, {"FLASH_TYPE_2", fl::FLASH_TYPE_2}};
@@ -1689,17 +1577,6 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {pcy::LOOP, leaf_entry<palette_cycle_entry<pcy::LOOP>>},
                                    {pcy::R_PAL, leaf_entry<palette_cycle_entry<pcy::R_PAL>>},
                                    {pcy::WAKE, leaf_entry<palette_cycle_entry<pcy::WAKE>>},
-                                   {mp::MP, leaf_entry<progress_scroll_entry<mp::MP>>},
-                                   {mp::R_BG, leaf_entry<progress_scroll_entry<mp::R_BG>>},
-                                   {mp::R_SIF, leaf_entry<progress_scroll_entry<mp::R_SIF>>},
-                                   {mp::R_GAB, leaf_entry<progress_scroll_entry<mp::R_GAB>>},
-                                   {mp::R_SSS, leaf_entry<progress_scroll_entry<mp::R_SSS>>},
-                                   {mp::WAKE, leaf_entry<progress_scroll_entry<mp::WAKE>>},
-                                   {mp::STILL, leaf_entry<progress_scroll_entry<mp::STILL>>},
-                                   {mp::SP_WAKE, leaf_entry<progress_scroll_entry<mp::SP_WAKE>>},
-                                   {mp::SP_R_SIF, leaf_entry<progress_scroll_entry<mp::SP_R_SIF>>},
-                                   {mp::SP_R_GAB, leaf_entry<progress_scroll_entry<mp::SP_R_GAB>>},
-                                   {mp::NST, leaf_entry<progress_scroll_entry<mp::NST>>},
                                    {MOVE_BLOC, leaf_entry<move_bloc>},
                                    {SL_OPEN.top, leaf_entry<slide_entry<true, SL_OPEN.top>>},
                                    {SL_OPEN.next, leaf_entry<slide_entry<true, SL_OPEN.next>>},

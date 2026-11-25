@@ -1765,110 +1765,8 @@ bool dsif_at(gsp_t *c, Blocks &blk, uint32_t at)
 template <uint32_t A>
 bool dsif_entry(gsp_t *c, Blocks &blk) { return dsif_at(c, blk, A); }
 
-// SCREEN.ASM MOVE_LINE (a process per bar; a10 = the bar 1..6, a11 = the step: > 0 opening, < 0 closing, a8 ticks).
-// Closing: the edge (TOP_LEFT / BOT_RIGHT, by WHICH_WAY) moves to the bar first. Then EXPAND_LINE: every other bar
-// (a10 odd) moves its x, every bar grows by a11; SLEEPK 1, a8 ticks. The end: opened - the bar solid and the edge
-// past it; closed - the bar gone. SUCIDE.
-constexpr uint32_t MOVE_LINE = 0xFF9A8A60u, EXPAND = 0xFF9A8C70u, EXPAND_NM = 0xFF9A8CD0u, EXPAND_WAKE = 0xFF9A8D60u,
-                   LINE_1 = 0x01164150u, WHICH_WAY = 0x01164370u, TOP_LEFT = 0x01164110u, BOT_RIGHT = 0x01164130u;
-Probe p_expand("EXPAND_LINE: a tick"), p_move_line("MOVE_LINE: a bar"), p_line_solid("MOVE_LINE: the bar solid");
-bool expand_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    if (at == EXPAND) goto top;
-    if (at == EXPAND_NM) goto nm;
-    if (at == EXPAND_WAKE) goto wake;
-    hit(p_move_line);
-    LEAF_BLK(MOVE_LINE, 2);
-    c->r[A11] = mov(c, c->r[A11]);
-    if (!c->n) {
-        LEAF_BLK(0xFF9A8A80u, 2);
-        c->r[A10] = gsp_sub(c, c->r[A10], 1, 0);                    // dec
-    } else {
-        LEAF_BLK(0xFF9A8AA0u, 6);                                   // NO_DEC_A10
-        c->r[A7] = mov(c, 43);
-        c->r[A10] = gsp_sub(c, c->r[A10], 1, 0);
-        gsp_mpys(c, A10, A7);
-        c->r[A10] = gsp_add(c, c->r[A10], 1, 0);
-        c->r[A0] = mov_ld(c, WHICH_WAY, 0);
-        if (c->n) {
-            LEAF_BLK(0xFF9A8B30u, 7);                               // LINES_OPEN_UP
-            c->r[A7] = gsp_add(c, c->r[A7], 43, 0);
-            c->r[A0] = mov(c, 254);
-            c->r[A0] = gsp_sub(c, c->r[A0], c->r[A7], 0);
-            c->r[A0] = gsp_sll(c, c->r[A0], 16);
-            c->r[A0] = gsp_sub(c, 0, c->r[A0], 0);
-            gsp_st(c, BOT_RIGHT, 1, c->r[A0]);
-        } else {
-            LEAF_BLK(0xFF9A8BE0u, 2);                               // LINES_OPEN_DOWN
-            c->r[A7] = gsp_sll(c, c->r[A7], 16);
-            gsp_st(c, TOP_LEFT, 1, c->r[A7]);
-        }
-    }
-    LEAF_BLK(0xFF9A8C20u, 3);                                       // A10_POINTS_AT_START_LINE
-    c->r[A9] = mov(c, c->r[A10]);
-    c->r[A9] = gsp_sll(c, c->r[A9], 6);
-    c->r[A9] = gsp_add(c, c->r[A9], LINE_1, 0);
-    for (;;) {
-    top:
-        hit(p_expand);
-        LEAF_BLK(EXPAND, 3);
-        c->r[A0] = mov(c, c->r[A10]);
-        c->r[A0] = gsp_srl(c, c->r[A0], 1);
-        if (c->c) {
-            LEAF_BLK(0xFF9A8CA0u, 3);
-            c->r[A0] = mov_ld(c, c->r[A9], 1);
-            c->r[A0] = gsp_sub(c, c->r[A0], c->r[A11], 0);
-            gsp_st(c, c->r[A9], 1, c->r[A0]);
-        }
-    nm:
-        LEAF_BLK(EXPAND_NM, 5);                                     // NO_MOVE_LINE_X
-        c->r[A0] = mov_ld(c, c->r[A9] + 0x20, 1);
-        c->r[A0] = gsp_add(c, c->r[A0], c->r[A11], 0);
-        gsp_st(c, c->r[A9] + 0x20, 1, c->r[A0]);
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, 0xFF818480u, EXPAND_WAKE);
-        return false;
-    wake:
-        LEAF_BLK(EXPAND_WAKE, 1);
-        if (--c->r[A8] == 0) break;                                 // dsjs a8,EXPAND_LINE
-    }
-    LEAF_BLK(0xFF9A8D70u, 2);
-    c->r[A11] = mov(c, c->r[A11]);
-    if (c->n) {
-        LEAF_BLK(0xFF9A8D90u, 3);
-        c->r[A0] = 0;                                               // clr
-        c->z = 1;
-        gsp_st(c, c->r[A9] + 0x20, 1, c->r[A0]);
-    } else {
-        hit(p_line_solid);
-        LEAF_BLK(0xFF9A8DF0u, 8);                                   // SET_LINES_SOLID
-        c->r[A0] = 0;
-        c->z = 1;
-        gsp_st(c, c->r[A9], 1, c->r[A0]);
-        c->r[A0] = mov(c, 0x01900000u);                             // [400,0]
-        gsp_st(c, c->r[A9] + 0x20, 1, c->r[A0]);
-        c->r[A7] = mov(c, 43);
-        gsp_mpys(c, A10, A7);
-        c->r[A0] = mov_ld(c, WHICH_WAY, 0);
-        if (!c->n) {
-            LEAF_BLK(0xFF9A8ED0u, 6);                               // LINES_CLOSE_UP
-            c->r[A0] = mov(c, 254);
-            c->r[A0] = gsp_sub(c, c->r[A0], c->r[A7], 0);
-            c->r[A0] = gsp_sll(c, c->r[A0], 16);
-            c->r[A0] = gsp_sub(c, 0, c->r[A0], 0);
-            gsp_st(c, BOT_RIGHT, 1, c->r[A0]);
-        } else {
-            LEAF_BLK(0xFF9A8F80u, 4);                               // LINES_CLOSE_DOWN
-            c->r[A7] = gsp_add(c, c->r[A7], 43, 0);
-            c->r[A7] = gsp_sll(c, c->r[A7], 16);
-            gsp_st(c, TOP_LEFT, 1, c->r[A7]);
-        }
-    }
-    c->pc = SUCIDE_A;
-    return false;
-}
-template <uint32_t A>
-bool expand_entry(gsp_t *c, Blocks &blk) { return expand_at(c, blk, A); }
+constexpr uint32_t MOVE_LINE = 0xFF9A8A60u, LINE_1 = 0x01164150u, WHICH_WAY = 0x01164370u,
+                   TOP_LEFT = 0x01164110u, BOT_RIGHT = 0x01164130u;
 
 // SET_INITIAL_LINES (a3 = x, a0 / a1 = the widths; 4 x [a3, a0, a1, a0] from LINE_1), WHICH_SCREEN = LINES.
 bool set_initial_lines(gsp_t *c, Blocks &blk)
@@ -2224,9 +2122,6 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {DSIF, leaf_entry<dsif_entry<DSIF>>},
                                    {DSIF_R1, leaf_entry<dsif_entry<DSIF_R1>>},
                                    {DSIF_R2, leaf_entry<dsif_entry<DSIF_R2>>},
-                                   {EXPAND, leaf_entry<expand_entry<EXPAND>>},
-                                   {EXPAND_NM, leaf_entry<expand_entry<EXPAND_NM>>},
-                                   {EXPAND_WAKE, leaf_entry<expand_entry<EXPAND_WAKE>>},
                                    {fpc::R_SND, leaf_entry<flash_pcurs_entry<fpc::R_SND>>},
                                    {fpc::LOOP, leaf_entry<flash_pcurs_entry<fpc::LOOP>>},
                                    {fpc::MID, leaf_entry<flash_pcurs_entry<fpc::MID>>},
@@ -2273,7 +2168,6 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {shk::TOP, leaf_entry<shake_entry<shk::TOP>>},
                                    {shk::LOOP, leaf_entry<shake_entry<shk::LOOP>>},
                                    {shk::WAKE, leaf_entry<shake_entry<shk::WAKE>>},
-                                   {MOVE_LINE, leaf_entry<expand_entry<MOVE_LINE>>},
                                    {0xFF9A88C0u, leaf_entry<set_initial_lines>},
                                    {sl::OPEN, leaf_entry<screen_line_entry<sl::OPEN>>},
                                    {sl::O_R_PAL, leaf_entry<screen_line_entry<sl::O_R_PAL>>},

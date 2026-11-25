@@ -226,6 +226,78 @@ int after_display_line(gsp_t *c)
     return native::call_original(c, line.display, line.after_display);
 }
 
+// MOVE_LINE keeps the remaining ticks, table cursor, bar index and signed 16.16 step in A8..A11.
+constexpr uint32_t kExpandWake = 0xff9a8d60u;  // The instruction after SLEEPK 1.
+uint32_t which_way, top_left, bot_right, prcslp;
+Probe moving_bar("MOVE_LINE: a bar"), moving_edge("MOVE_LINE: start edge"), solid_bar("MOVE_LINE: the bar solid"),
+    cleared_bar("MOVE_LINE: cleared width"), expand_tick("EXPAND_LINE: a tick"), move_x("EXPAND_LINE: move X");
+
+void set_line_edge(gsp_t *c, bool starting)
+{
+    auto &r = c->r;
+    const uint32_t index = r[A10] - (starting ? 1u : 0u);
+    r[A7] = kLineHeight * gsp_sext(index, c->fs[1]);
+    r[A0] = native::mov_ld(c, which_way, 0);
+    const bool upward = static_cast<int32_t>(r[A0]) < 0;
+    if (upward) r[A7] = gsp_add(c, r[A7], kLineHeight, 0);
+    if (starting == upward) {
+        r[A0] = gsp_sub(c, 0, (254u - r[A7]) << 16, 0);
+        gsp_st(c, bot_right, 1, r[A0]);
+    } else {
+        r[A7] = gsp_sll(c, r[A7], 16);
+        gsp_st(c, top_left, 1, r[A7]);
+    }
+}
+
+int expand_width(gsp_t *c)
+{
+    const uint32_t width = c->r[A9] + 32;
+    gsp_st(c, width, 1, gsp_add(c, gsp_ld(c, width, 1), c->r[A11], 0));
+    return sleep(c, prcslp, 1, kExpandWake);
+}
+
+int expand_line(gsp_t *c)
+{
+    hit(expand_tick);
+    if (c->r[A10] & 1) {
+        hit(move_x);
+        const uint32_t x = c->r[A9];
+        gsp_st(c, x, 1, gsp_ld(c, x, 1) - c->r[A11]);
+    }
+    return expand_width(c);
+}
+
+int move_line(gsp_t *c)
+{
+    hit(moving_bar);
+    if (static_cast<int32_t>(c->r[A11]) < 0) {
+        hit(moving_edge);
+        set_line_edge(c, true);
+    } else {
+        --c->r[A10];
+    }
+    c->r[A9] = line.first + (c->r[A10] << 6);
+    return expand_line(c);
+}
+
+int wake_line(gsp_t *c)
+{
+    auto &r = c->r;
+    if (--r[A8]) return expand_line(c);
+    if (static_cast<int32_t>(native::mov(c, r[A11])) < 0) {
+        hit(cleared_bar);
+        r[A0] = 0;
+        c->z = 1;
+        gsp_st(c, r[A9] + 32, 1, 0);
+    } else {
+        hit(solid_bar);
+        gsp_st(c, r[A9], 1, 0);
+        gsp_st(c, r[A9] + 32, 1, kLineWidth << 16);
+        set_line_edge(c, false);
+    }
+    return die(c, sucide);
+}
+
 }  // namespace
 
 bool register_ladder(const SymbolLookup &sym, std::string &error)
@@ -239,13 +311,18 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     dma_entry = s("dma_it_out");
     dma_resume = s("#dmaok");
     ignore_block = s("IGNORE_BLOCK");
+    which_way = s("WHICH_WAY");
+    top_left = s("TOP_LEFT");
+    bot_right = s("BOT_RIGHT");
+    prcslp = s("PRCSLP");
     line = {s("LINE_START"), s("LINE_1"), s("which_pal"), s("HORZTRN1"), s("HORZTRN2"),
             s("DISPLAY_LINE"), s("DO_NEXT_LINE") + 32, s("NO_DISPLAY_LINE")};  // CALLR occupies 32 bits.
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"MOVE_BITS", move_bits}, {"BLAST_OUT_PROGRESS_TRANS", blast_progress},
         {"BLAST_NEXT_BLOC", scan_blocks}, {"IGNORE_BLOCK", next_block},
         {"dma_it_out", dma_it_out}, {"#dmaok", finish_dma}, {"DUMRETS", returns},
-        {"LINES", lines}, {"DISPLAY_LINE", display_line}, {"NO_DISPLAY_LINE", finish_line}
+        {"LINES", lines}, {"DISPLAY_LINE", display_line}, {"NO_DISPLAY_LINE", finish_line},
+        {"MOVE_LINE", move_line}, {"EXPAND_LINE", expand_line}, {"NO_MOVE_LINE_X", expand_width}
     };
     if (!error.empty()) return false;
     for (const auto &[name, fn] : entries) {
@@ -258,6 +335,10 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     }
     if (!gsp_native_register(line.after_display, 1, after_display_line, "LINES: return from DISPLAY_LINE")) {
         error = "cannot register the return from DISPLAY_LINE";
+        return false;
+    }
+    if (!gsp_native_register(kExpandWake, 1, wake_line, "EXPAND_LINE: wake")) {
+        error = "cannot register the EXPAND_LINE wake address";
         return false;
     }
     return true;

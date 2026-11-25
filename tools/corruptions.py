@@ -236,6 +236,15 @@ CORR = {
         ('switch stack bit', '            c->r[A1] = 31;                                          // movk', '            c->r[A1] = 30;'),
         ('dirq bog', '        gsp_st(c, DMA_BOG, 0, c->r[A14]);', '        gsp_st(c, DMA_BOG, 0, c->r[A14] + 1);'),
     ],
+    'engine/src/game/credit_screen.cpp': [
+        ('credits wait len', 'Phase == 0 ? 4u : 10u', 'Phase == 0 ? 3u : 10u'),
+        ('credits extended wait', 'Phase == 0 ? 4u : 10u', 'Phase == 0 ? 4u : 9u'),
+        ('credits button sound', 'native::mov(c, eq::sound_h::bounce_snd)', 'native::mov(c, eq::sound_h::bounce_snd + 1)'),
+        ('credits skips extended wait', 'if (native::mov(c, c->r[A10])) return resume_caller(c);', 'if (!native::mov(c, c->r[A10])) return resume_caller(c);'),
+        ('credits wrong process', 'c->r[A1] = eq::game::AMODE_PID;', 'c->r[A1] = eq::game::AMODE_PID + 1;'),
+        ('credits teardown delay', 'credits.sleep, 1, kRestart', 'credits.sleep, 2, kRestart'),
+        ('credits wrong confirmed exit', '? resume_caller(c) : close_page(c);', '? close_page(c) : resume_caller(c);'),
+    ],
     'engine/src/game/cabinet_input.cpp': [
         ('swu shift', 'number * 16u', 'number * 32u'),
         ('swu active', 'native::mov(c, cabinet.active)', 'native::mov(c, cabinet.active + 32)'),
@@ -387,7 +396,6 @@ CORR = {
         ('dcs rot shift', '        c->r[A0] = gsp_sra(c, c->r[A0], 13);                        // sra 16-3', '        c->r[A0] = gsp_sra(c, c->r[A0], 12);'),
         ('dcs vel accel', '        c->r[A2] = gsp_add(c, c->r[A2], c->r[A4], 0);              // y acceleration', '        c->r[A2] = gsp_add(c, c->r[A2], c->r[A4] + 1, 0);'),
         ('dcs pal size', '    c->r[A4] = mov(c, 0x00040004u);', '    c->r[A4] = mov(c, 0x00040003u);'),
-        ('credits wait len', '    c->r[A11] = mov(c, 0xD4);                                       // movi 4*TSEC,a11', '    c->r[A11] = mov(c, 0xD3);'),
         ('fade step', '    c->r[A9] = gsp_sll(c, c->r[A9], 16);', '    c->r[A9] = gsp_sll(c, c->r[A9], 15);'),
         ('slv channel', '    c->r[A3] = gsp_add(c, c->r[A3], c->r[A1], 0);', '    c->r[A3] = gsp_add(c, c->r[A3], c->r[A1] + 1, 0);'),
     ],

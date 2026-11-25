@@ -3202,6 +3202,12 @@ bozo_check
 0xFF906F40   # AUDIT credits screen (__blk8): #lp1: a button
 0xFF906F90   # AUDIT credits screen (__blk8): #lp1: return of triple_sound
 0xFF906FA0   # AUDIT credits screen (__blk8): #nob1
+KILL_CRD
+KILL_CRD2
+0xFF906FE0   # KILL_CRD: return of display_blank
+0xFF907010   # KILL_CRD: return of WIPEOUT
+0xFF907050   # KILL_CRD: return of PRCSLP
+0xFF9070D0   # KILL_CRD: return of GETPRC
 0xFF8B8600   # DCSSOUND FADE_MASTER_VOL
 0xFF8B8650   # DCSSOUND FADE_MASTER_VOL: return of GET_ADJ
 0xFF8B8680   # DCSSOUND FADE_MASTER_VOL: BADCHK above

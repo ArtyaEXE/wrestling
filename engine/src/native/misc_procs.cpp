@@ -1,4 +1,4 @@
-// Credits, ending text, sound level fades, DCS logo pixels and string rendering.
+// Sound level fades, DCS logo pixels and string rendering.
 #include "native/native.h"
 
 #include <utility>
@@ -10,121 +10,6 @@ namespace {
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
 constexpr uint32_t PRCSLP = 0xFF818480u, SUCIDE = 0xFF8185E0u;
-
-// AUDIT.ASM, the credits screen process (crd_updatetxt's page, __blk8): after the text, #lp - 4 seconds of ticks
-// (SLEEPK 1), each the buttons of both players (get_all_buttons_cur2); a button: bounce_snd (triple_sound), then the
-// page goes (KILL_CRD2 when a10 says so, else KILL_CRD); none: a10 checked, #lp1 - 10 more seconds the same way, the
-// page goes either way (KILL_CRD). The callees are native at the dispatcher; their returns are entries here.
-namespace cw {
-constexpr uint32_t TOP = 0xFF906D50u, LP = 0xFF906D70u, WAKE = 0xFF906DB0u, R_GAB = 0xFF906DE0u, SND = 0xFF906DF0u,
-                   R_SND = 0xFF906E40u, KILL = 0xFF906E60u, NOB = 0xFF906E70u, CK2 = 0xFF906E80u, TOP1 = 0xFF906EA0u,
-                   LP1 = 0xFF906EC0u, WAKE1 = 0xFF906F00u, R_GAB1 = 0xFF906F30u, SND1 = 0xFF906F40u,
-                   R_SND1 = 0xFF906F90u, NOB1 = 0xFF906FA0u, KILL_CRD = 0xFF906FB0u, KILL_CRD2 = 0xFF907100u,
-                   GABC2 = 0xFF814420u, TRIPLE_SOUND = 0xFF8ACE40u, BOUNCE_SND = 1;
-constexpr uint32_t ALL[] = {TOP, LP, WAKE, R_GAB, SND, R_SND, KILL, NOB, CK2, TOP1, LP1, WAKE1, R_GAB1, SND1,
-                            R_SND1, NOB1};
-}
-Probe p_cw("credits screen: a tick"), p_cw_btn("credits screen: a button"), p_cw_more("credits screen: 10 s more");
-bool credits_wait_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace cw;
-    switch (at) {
-    case TOP: goto top;
-    case LP: goto lp;
-    case WAKE: goto wake;
-    case R_GAB: goto r_gab;
-    case SND: goto snd;
-    case R_SND: goto r_snd;
-    case KILL: goto kill;
-    case NOB: goto nob;
-    case CK2: goto ck2;
-    case TOP1: goto top1;
-    case LP1: goto lp1;
-    case WAKE1: goto wake1;
-    case R_GAB1: goto r_gab1;
-    case SND1: goto snd1;
-    case R_SND1: goto r_snd1;
-    case NOB1: goto nob1;
-    default: return false;
-    }
-top:
-    LEAF_BLK(TOP, 1);
-    c->r[A11] = mov(c, 0xD4);                                       // movi 4*TSEC,a11
-lp:
-    LEAF_BLK(LP, 2);                                                // #lp
-    c->r[A0] = 1;                                                   // movk 1,a0
-    call_original(c, PRCSLP, WAKE);
-    return false;
-wake:
-    hit(p_cw);
-    LEAF_BLK(WAKE, 1);
-    call_original(c, GABC2, R_GAB);
-    return false;
-r_gab:
-    LEAF_BLK(R_GAB, 1);
-    if (c->z) goto nob;                                             // jrz #nob
-snd:
-    hit(p_cw_btn);
-    LEAF_BLK(SND, 2);
-    c->r[A0] = mov(c, BOUNCE_SND);                                  // movi bounce_snd,a0
-    call_original(c, TRIPLE_SOUND, R_SND);
-    return false;
-r_snd:
-    LEAF_BLK(R_SND, 2);
-    c->r[A10] = mov(c, c->r[A10]);
-    if (!c->z) {                                                    // jrnz KILL_CRD2
-        continue_original(c, KILL_CRD2);
-        return false;
-    }
-kill:
-    LEAF_BLK(KILL, 1);                                              // jruc KILL_CRD
-    continue_original(c, KILL_CRD);
-    return false;
-nob:
-    LEAF_BLK(NOB, 1);                                               // #nob
-    if (--c->r[A11] != 0) goto lp;                                  // dsj a11,#lp
-ck2:
-    LEAF_BLK(CK2, 2);                                               // #ck2
-    c->r[A10] = mov(c, c->r[A10]);
-    if (!c->z) {
-        continue_original(c, KILL_CRD2);
-        return false;
-    }
-top1:
-    hit(p_cw_more);
-    LEAF_BLK(TOP1, 1);
-    c->r[A11] = mov(c, 0x212);                                      // movi 10*TSEC,a11
-lp1:
-    LEAF_BLK(LP1, 2);                                               // #lp1
-    c->r[A0] = 1;
-    call_original(c, PRCSLP, WAKE1);
-    return false;
-wake1:
-    hit(p_cw);
-    LEAF_BLK(WAKE1, 1);
-    call_original(c, GABC2, R_GAB1);
-    return false;
-r_gab1:
-    LEAF_BLK(R_GAB1, 1);
-    if (c->z) goto nob1;                                            // jrz #nob1
-snd1:
-    hit(p_cw_btn);
-    LEAF_BLK(SND1, 2);
-    c->r[A0] = mov(c, BOUNCE_SND);
-    call_original(c, TRIPLE_SOUND, R_SND1);
-    return false;
-r_snd1:
-    LEAF_BLK(R_SND1, 1);                                            // jruc KILL_CRD
-    continue_original(c, KILL_CRD);
-    return false;
-nob1:
-    LEAF_BLK(NOB1, 1);                                              // #nob1
-    if (--c->r[A11] != 0) goto lp1;                                 // dsj a11,#lp1
-    continue_original(c, KILL_CRD);                                 // falls into KILL_CRD
-    return false;
-}
-template <uint32_t A>
-bool credits_wait_entry(gsp_t *c, Blocks &blk) { return credits_wait_at(c, blk, A); }
 
 // DCSSOUND.ASM SET_LOWER_VOL (a1 = channel, a0 = volume 0-255): the board's channel volume command 55AB + a1, then
 // the volume word vv and its complement (vv << 8 | ~vv & 0FFh), both by SNDSND. Its RETS is native already.
@@ -636,26 +521,6 @@ bool print_string_entry(gsp_t *c, Blocks &blk) { return print_string_at(c, blk, 
 
 bool register_misc_procs(const SymbolLookup &sym, std::string &error)
 {
-    if (sym("__blk8#lp") != cw::LP || sym("__blk8#lp1") != cw::LP1 || sym("KILL_CRD") != cw::KILL_CRD ||
-        sym("KILL_CRD2") != cw::KILL_CRD2) {
-        error = "AUDIT.ASM's credits screen is not laid out as expected";
-        return false;
-    }
-    const std::pair<uint32_t, gsp_native_fn> cw_entries[] = {
-        {cw::TOP, leaf_entry<credits_wait_entry<cw::TOP>>},       {cw::LP, leaf_entry<credits_wait_entry<cw::LP>>},
-        {cw::WAKE, leaf_entry<credits_wait_entry<cw::WAKE>>},     {cw::R_GAB, leaf_entry<credits_wait_entry<cw::R_GAB>>},
-        {cw::SND, leaf_entry<credits_wait_entry<cw::SND>>},       {cw::R_SND, leaf_entry<credits_wait_entry<cw::R_SND>>},
-        {cw::KILL, leaf_entry<credits_wait_entry<cw::KILL>>},     {cw::NOB, leaf_entry<credits_wait_entry<cw::NOB>>},
-        {cw::CK2, leaf_entry<credits_wait_entry<cw::CK2>>},       {cw::TOP1, leaf_entry<credits_wait_entry<cw::TOP1>>},
-        {cw::LP1, leaf_entry<credits_wait_entry<cw::LP1>>},       {cw::WAKE1, leaf_entry<credits_wait_entry<cw::WAKE1>>},
-        {cw::R_GAB1, leaf_entry<credits_wait_entry<cw::R_GAB1>>}, {cw::SND1, leaf_entry<credits_wait_entry<cw::SND1>>},
-        {cw::R_SND1, leaf_entry<credits_wait_entry<cw::R_SND1>>}, {cw::NOB1, leaf_entry<credits_wait_entry<cw::NOB1>>},
-    };
-    for (const auto &[addr, fn] : cw_entries)
-        if (!gsp_native_register(addr, 1, fn, "credits screen (AUDIT __blk8 #lp / #lp1)")) {
-            error = "cannot register native credits screen";
-            return false;
-        }
     if (sym("FADE_MASTER_VOL") != fv::TOP || sym("NEXT_FADE") != fv::NEXT || sym("SET_LOWER_VOL") != fv::SLV ||
         sym("GET_ADJ") != fv::GET_ADJ || sym("SNDSND") != fv::SNDSND) {
         error = "DCSSOUND.ASM's volume fade is not laid out as expected";

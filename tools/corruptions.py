@@ -357,7 +357,6 @@ CORR = {
     'engine/src/native/misc_procs.cpp': [
         ('ps char z', '        c->r[A3] = mov(c, 20000);', '        c->r[A3] = mov(c, 20001);'),
         ('ps spacing', '        c->r[A0] = mov_ld(c, SPACING, 0);' + NL, '        c->r[A0] = 0;' + NL),
-        ('rtab index', '        c->r[A4] = gsp_sll(c, c->r[A4], 5);' + NL + '        c->r[A4] = gsp_add(c, c->r[A4], c->r[A3], 0);' + NL + '        c->r[A14]', '        c->r[A4] = gsp_sll(c, c->r[A4], 4);' + NL + '        c->r[A4] = gsp_add(c, c->r[A4], c->r[A3], 0);' + NL + '        c->r[A14]'),
         ('dcs rot shift', '        c->r[A0] = gsp_sra(c, c->r[A0], 13);                        // sra 16-3', '        c->r[A0] = gsp_sra(c, c->r[A0], 12);'),
         ('dcs vel accel', '        c->r[A2] = gsp_add(c, c->r[A2], c->r[A4], 0);              // y acceleration', '        c->r[A2] = gsp_add(c, c->r[A2], c->r[A4] + 1, 0);'),
         ('dcs pal size', '    c->r[A4] = mov(c, 0x00040004u);', '    c->r[A4] = mov(c, 0x00040003u);'),
@@ -679,6 +678,10 @@ CORR = {
         ('scroll leaves temporary speed', 'r[A0] = 0;\n    gsp_st(c, ladder.temp_speed, 1, 0);', 'r[A0] = 0;\n    gsp_st(c, ladder.temp_speed, 1, r[A9]);', 'SET_SCROLL_SPEED: slowing down'),
     ],
     'engine/src/game/screen_transition.cpp': [
+        ('rtab index', '32u * c->r[A2], table', '16u * c->r[A2], table'),
+        ('shuffle upper bound', 'c->r[A2] = 1279', 'c->r[A2] = 1278'),
+        ('shuffle cannot pick zero', 'table + 32u * c->r[A0]', 'table + 32u * (c->r[A0] ? c->r[A0] : c->r[A2])'),
+        ('shuffle loses displaced entry', 'gsp_st(c, c->r[A4], 1, c->r[A14]);', 'gsp_st(c, c->r[A4], 1, gsp_ld(c, c->r[A0], 1));'),
         ('initial lines order', '{A3, A0, A1, A0}', '{A3, A1, A0, A0}', 'DO_LINES: a bar'),
         ('line sound', 'c->r[A0] = 18;', 'c->r[A0] = 19;', 'DO_LINES: line sound'),
         ('open step sign', 'r[A11] = 0u - r[A11];', '(void)r[A11];', 'OPEN_SCREEN_LINE'),

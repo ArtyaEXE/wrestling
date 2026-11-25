@@ -825,50 +825,6 @@ end:
 template <uint32_t A>
 bool add_pixel_rot_entry(gsp_t *c, Blocks &blk) { return add_pixel_rot_at(c, blk, A); }
 
-// SCREEN.ASM RANDOMIZE_TABLES (a3 = a table of 1280 longs: the squares of the screen transition): for a2 = 1279
-// down to 1, the entry a2 swapped with a random one in 0..a2 (RNDRNG0) - a shuffle. Every block is an entry.
-namespace rtab {
-constexpr uint32_t TOP = 0xFF9A6850u, NEXT = 0xFF9A6870u, R_RND = 0xFF9A68B0u, END = 0xFF9A6940u;
-}
-Probe p_rtab("RANDOMIZE_TABLES: a swap");
-bool randomize_tables_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace rtab;
-    switch (at) {
-    case TOP: break;
-    case NEXT: goto next;
-    case R_RND: goto r_rnd;
-    case END: goto end;
-    default: return false;
-    }
-    LEAF_BLK(TOP, 1);
-    c->r[A2] = mov(c, 1279);
-    for (;;) {
-    next:
-        LEAF_BLK(NEXT, 2);                                          // RAND_NEXT_POINT
-        c->r[A0] = mov(c, c->r[A2]);
-        if (!call_leaf(c, R_RND, rndrng0)) return false;
-    r_rnd:
-        hit(p_rtab);
-        LEAF_BLK(R_RND, 9);
-        c->r[A0] = gsp_sll(c, c->r[A0], 5);
-        c->r[A0] = gsp_add(c, c->r[A0], c->r[A3], 0);
-        c->r[A4] = mov(c, c->r[A2]);
-        c->r[A4] = gsp_sll(c, c->r[A4], 5);
-        c->r[A4] = gsp_add(c, c->r[A4], c->r[A3], 0);
-        c->r[A14] = mov_ld(c, c->r[A0], 1);
-        gsp_st(c, c->r[A0], 1, gsp_ld(c, c->r[A4], 1));            // move *a4,*a0,L
-        gsp_st(c, c->r[A4], 1, c->r[A14]);
-        if (--c->r[A2] == 0) break;                                 // dsjs a2,RAND_NEXT_POINT
-    }
-end:
-    LEAF_BLK(END, 1);
-    leaf_rets(c);
-    return true;
-}
-template <uint32_t A>
-bool randomize_tables_entry(gsp_t *c, Blocks &blk) { return randomize_tables_at(c, blk, A); }
-
 // STRING.ASM print_string (a4 = message_buffer) / print_string2 (a4 = the text) / print_string2b (cursor and
 // justification already set): each byte of the text - 0 ends it; 1 a new line (cursor y += the line spacing, the
 // justification routine mess_justify called again: __blk28 #left_justify puts x back); 32 a space (x += its width);
@@ -1132,18 +1088,6 @@ bool register_misc_procs(const SymbolLookup &sym, std::string &error)
     for (const auto &[addr, fn] : dcs_entries)
         if (!gsp_native_register(addr, 1, fn, "DCS logo pixels (SET_UP_PAL / ADD_PIXEL_VEL / ADD_PIXEL_ROT)")) {
             error = "cannot register native DCS logo pixels";
-            return false;
-        }
-    if (sym("RANDOMIZE_TABLES") != rtab::TOP || sym("RAND_NEXT_POINT") != rtab::NEXT) {
-        error = "SCREEN.ASM's RANDOMIZE_TABLES is not laid out as expected";
-        return false;
-    }
-    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{rtab::TOP, leaf_entry<randomize_tables_entry<rtab::TOP>>},
-                                   {rtab::NEXT, leaf_entry<randomize_tables_entry<rtab::NEXT>>},
-                                   {rtab::R_RND, leaf_entry<randomize_tables_entry<rtab::R_RND>>},
-                                   {rtab::END, leaf_entry<randomize_tables_entry<rtab::END>>}})
-        if (!gsp_native_register(addr, 1, fn, "RANDOMIZE_TABLES")) {
-            error = "cannot register native RANDOMIZE_TABLES";
             return false;
         }
     if (sym("print_string") != ps28::PS || sym("print_string2") != ps28::PS2 || sym("print_string2b") != ps28::PS2B ||

@@ -172,11 +172,41 @@ int close_lines(gsp_t *c)
     return closing_speed(c, true);
 }
 
+constexpr uint32_t kShuffledIndex = 0xff9a68b0u, kShuffleDone = 0xff9a6940u;
+native::Probe shuffled("RANDOMIZE_TABLES: a swap");
+uint32_t random_index;
+
+int choose_swap(gsp_t *c)
+{
+    c->r[A0] = native::mov(c, c->r[A2]);
+    return native::call_original(c, random_index, kShuffledIndex);
+}
+
+int shuffle_table(gsp_t *c)
+{
+    c->r[A2] = 1279;
+    return choose_swap(c);
+}
+
+int swap_points(gsp_t *c)
+{
+    native::hit(shuffled);
+    const auto table = c->r[A3];
+    c->r[A0] = table + 32u * c->r[A0];
+    c->r[A4] = gsp_add(c, 32u * c->r[A2], table, 0);
+    c->r[A14] = native::mov_ld(c, c->r[A0], 1);
+    gsp_st(c, c->r[A0], 1, gsp_ld(c, c->r[A4], 1));
+    gsp_st(c, c->r[A4], 1, c->r[A14]);
+    if (--c->r[A2]) return choose_swap(c);
+    return returns(c);
+}
+
 }  // namespace
 
 bool register_screen_transition(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    random_index = s("RNDRNG0");
     screen = {s("GAMSTATE"), s("WHAT_SPEED"), s("WHICH_WAY"), s("LINE_1"), s("LINE_START"), s("TOP_LEFT"),
               s("BOT_RIGHT"), s("WHICH_SCREEN"), s("which_pal"), s("HORZTRN1P"), s("pal_getf"), s("pal_clean"),
               s("get_all_buttons_cur2"), s("triple_sound"), s("GETPRC"), s("PRCSLP"), s("MOVE_LINE"),
@@ -184,6 +214,8 @@ bool register_screen_transition(const SymbolLookup &sym, std::string &error)
               s("#NO_SLEEP_BETWEEN1"), s("#NO_SLEEP_BETWEEN2"), s("NO_CLEAR_OUT_PALS")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
+        {s("RANDOMIZE_TABLES"), shuffle_table, "RANDOMIZE_TABLES"}, {s("RAND_NEXT_POINT"), choose_swap, "RAND_NEXT_POINT"},
+        {kShuffledIndex, swap_points, "RANDOMIZE_TABLES: swap"}, {kShuffleDone, returns, "RANDOMIZE_TABLES: done"},
         {s("OPEN_SCREEN_LINE"), open_lines, "OPEN_SCREEN_LINE"}, {s("CLOSE_SCREEN_LINE"), close_lines, "CLOSE_SCREEN_LINE"},
         {screen.init, initial_lines, "SET_INITIAL_LINES"}, {kOpenPalette, palette_ready<true>, "OPEN_SCREEN_LINE: palette"},
         {kClosePalette, palette_ready<false>, "CLOSE_SCREEN_LINE: palette"}, {kCloseButtons, close_after_buttons, "CLOSE_SCREEN_LINE: buttons"},

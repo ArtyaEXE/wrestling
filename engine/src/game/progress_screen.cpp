@@ -366,6 +366,63 @@ int sleep_after_refresh(gsp_t *c)
     return 1;
 }
 
+// LOOK_FOR_PALS selects a ring skirt palette from presses of the active-low block button during the wipe.
+uint32_t switch_addr, skirt_palette, skirt_table;
+constexpr uint32_t kDownWake = 0xff9c2790u, kUpWake = 0xff9c28a0u;
+Probe palette_tick("LOOK_FOR_PALS: a tick"), counted_press("LOOK_FOR_PALS: press"),
+    released("LOOK_FOR_PALS: release"), selected("LOOK_FOR_PALS: selected");
+
+bool switch_bit_set(gsp_t *c)
+{
+    const uint32_t address = gsp_ld(c, switch_addr, 1);
+    c->r[A0] = native::in_word(c, native::kInSwitch, address) & 0x20u;
+    c->z = c->r[A0] == 0;
+    return !c->z;
+}
+
+template <bool High>
+int wait_for_button(gsp_t *c)
+{
+    return sleep(c, prcslp, 1, High ? kDownWake : kUpWake);
+}
+
+int look_for_pals(gsp_t *c)
+{
+    c->r[A10] = 0;
+    gsp_st(c, skirt_palette, 0, 0);
+    c->r[A8] = 30;
+    return switch_bit_set(c) ? wait_for_button<true>(c) : wait_for_button<false>(c);
+}
+
+int select_skirt(gsp_t *c)
+{
+    hit(selected);
+    c->r[A10] = gsp_add(c, (c->r[A10] & 7u) << 4, skirt_table, 0);
+    c->r[A0] = native::mov_ld(c, c->r[A10], 0);
+    gsp_st(c, skirt_palette, 0, c->r[A0]);
+    return die(c, sucide);
+}
+
+template <bool WasHigh>
+int palette_wake(gsp_t *c)
+{
+    hit(palette_tick);
+    c->r[A8] = gsp_sub(c, c->r[A8], 1, 0);
+    const bool high_now = switch_bit_set(c);
+    // A change goes directly to the other wait, even on the tick when the counter reaches zero.
+    if (high_now != WasHigh) {
+        if (WasHigh) {
+            hit(counted_press);
+            c->r[A10] = gsp_add(c, c->r[A10], 1, 0);
+        } else {
+            hit(released);
+        }
+        return wait_for_button<!WasHigh>(c);
+    }
+    native::mov(c, c->r[A8]);
+    return native::is_p(c) ? wait_for_button<WasHigh>(c) : select_skirt(c);
+}
+
 }  // namespace
 
 bool register_ladder(const SymbolLookup &sym, std::string &error)
@@ -383,6 +440,9 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     top_left = s("TOP_LEFT");
     bot_right = s("BOT_RIGHT");
     prcslp = s("PRCSLP");
+    switch_addr = s("_switch_addr");
+    skirt_palette = s("WHICH_SKIRT_PAL");
+    skirt_table = s("WHICH_SKIRT_PALLETE");
     shake_table = s("SHAKE_TABLE");
     set_images = s("set_images");
     flash_entry = s("SET_IMAGE_AND_FLASH");
@@ -400,7 +460,9 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
         {"LINES", lines}, {"DISPLAY_LINE", display_line}, {"NO_DISPLAY_LINE", finish_line},
         {"MOVE_LINE", move_line}, {"EXPAND_LINE", expand_line}, {"NO_MOVE_LINE_X", expand_width},
         {"SHAKE_MY_WORLD", shake_world}, {"SHAKE_IT_BABY", shake_next},
-        {"SET_IMAGE_AND_FLASH", set_image_and_flash}, {"DO_SET_IMAGE_AND_FLASH", refresh_images}
+        {"SET_IMAGE_AND_FLASH", set_image_and_flash}, {"DO_SET_IMAGE_AND_FLASH", refresh_images},
+        {"LOOK_FOR_PALS", look_for_pals}, {"EXIT_LOOK_FOR_PALS", select_skirt},
+        {"CHECK_BUT_DOWN", wait_for_button<true>}, {"CHECK_BUT_UP", wait_for_button<false>}
     };
     if (!error.empty()) return false;
     for (const auto &[name, fn] : entries) {
@@ -417,7 +479,8 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
         {kExpandWake, wake_line, "EXPAND_LINE: wake"}, {kShakeWake, shake_next, "SHAKE_MY_WORLD: wake"},
         {flash_entry + 48, image_ready, "SET_IMAGE_AND_FLASH: image ready"},
         {refresh + 48, background_ready, "DO_SET_IMAGE_AND_FLASH: background ready"},
-        {refresh + 96, sleep_after_refresh, "DO_SET_IMAGE_AND_FLASH: sleep"}
+        {refresh + 96, sleep_after_refresh, "DO_SET_IMAGE_AND_FLASH: sleep"},
+        {kDownWake, palette_wake<true>, "CHECK_BUT_DOWN: wake"}, {kUpWake, palette_wake<false>, "CHECK_BUT_UP: wake"}
     };
     for (const auto &[addr, fn, name] : resumes) {
         if (!gsp_native_register(addr, 1, fn, name)) {

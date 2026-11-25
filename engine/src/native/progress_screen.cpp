@@ -1084,83 +1084,6 @@ bool palette_cycle_at(gsp_t *c, Blocks &blk, uint32_t at)
 template <uint32_t A>
 bool palette_cycle_entry(gsp_t *c, Blocks &blk) { return palette_cycle_at(c, blk, A); }
 
-// LOOK_FOR_PALS's button count (CHECK_BUT_DOWN / CHECK_BUT_UP: a8 ticks; each press of the block button counts in
-// a10), then EXIT_LOOK_FOR_PALS: WHICH_SKIRT_PAL from the count; SUCIDE.
-namespace lfp {
-constexpr uint32_t DOWN = 0xFF9C2750u, DOWN_WAKE = 0xFF9C2790u, UP_ADD = 0xFF9C2850u, UP = 0xFF9C2860u,
-                   UP_WAKE = 0xFF9C28A0u, EXIT = 0xFF9C2950u, SWITCH_ADDR = 0x010F2150u;
-}
-Probe p_lfp("LOOK_FOR_PALS: a tick");
-// dec a8, the block button (Z: up).
-void lfp_tick(gsp_t *c)
-{
-    c->r[A8] = gsp_sub(c, c->r[A8], 1, 0);
-    c->r[A0] = mov_ld(c, lfp::SWITCH_ADDR, 1);
-    c->r[A0] = in_word(c, kInSwitch, c->r[A0]);
-    c->r[A0] &= 0x20;                                               // BLOCK_BUTT
-    c->z = c->r[A0] == 0;
-}
-bool lfp_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace lfp;
-    switch (at) {
-    case DOWN: goto down;
-    case DOWN_WAKE: goto down_wake;
-    case UP: goto up;
-    case UP_WAKE: goto up_wake;
-    case EXIT: goto exit;
-    default: return false;
-    }
-    for (;;) {
-        for (;;) {
-        down:
-            LEAF_BLK(DOWN, 2);
-            c->r[A0] = 1;                                           // SLEEPK 1
-            call_original(c, 0xFF818480u, DOWN_WAKE);
-            return false;
-        down_wake:
-            hit(p_lfp);
-            LEAF_BLK(DOWN_WAKE, 5);
-            lfp_tick(c);
-            if (c->z) break;                                        // up: CHECK_BUT_UP_ADD
-            LEAF_BLK(0xFF9C2820u, 2);
-            c->r[A8] = mov(c, c->r[A8]);
-            if (is_p(c)) continue;
-            LEAF_BLK(0xFF9C2840u, 1);
-            goto exit;
-        }
-        LEAF_BLK(UP_ADD, 1);
-        c->r[A10] = gsp_add(c, c->r[A10], 1, 0);
-        for (;;) {
-        up:
-            LEAF_BLK(UP, 2);
-            c->r[A0] = 1;
-            call_original(c, 0xFF818480u, UP_WAKE);
-            return false;
-        up_wake:
-            hit(p_lfp);
-            LEAF_BLK(UP_WAKE, 5);
-            lfp_tick(c);
-            if (!c->z) break;                                       // down again: CHECK_BUT_DOWN
-            LEAF_BLK(0xFF9C2930u, 2);
-            c->r[A8] = mov(c, c->r[A8]);
-            if (!is_p(c)) goto exit;
-        }
-    }
-exit:
-    LEAF_BLK(EXIT, 6);
-    c->r[A10] &= 7;
-    c->z = c->r[A10] == 0;
-    c->r[A10] = gsp_sll(c, c->r[A10], 4);
-    c->r[A10] = gsp_add(c, c->r[A10], 0xFF9C2A30u, 0);              // WHICH_SKIRT_PALLETE
-    c->r[A0] = mov_ld(c, c->r[A10], 0);
-    gsp_st(c, 0x0110B290u, 0, c->r[A0]);                            // WHICH_SKIRT_PAL
-    c->pc = 0xFF8185E0u;                                            // SUCIDE
-    return false;
-}
-template <uint32_t A>
-bool lfp_entry(gsp_t *c, Blocks &blk) { return lfp_at(c, blk, A); }
-
 // DO_CROWD_FLASH (a8 = the flash object): hidden (y - 250) for 1..81 ticks, then shown and its animation played
 // (setup_back_anim, JSRP ANIM_CROWD), again.
 namespace dcf {
@@ -1416,11 +1339,6 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {pcy::LOOP, leaf_entry<palette_cycle_entry<pcy::LOOP>>},
                                    {pcy::R_PAL, leaf_entry<palette_cycle_entry<pcy::R_PAL>>},
                                    {pcy::WAKE, leaf_entry<palette_cycle_entry<pcy::WAKE>>},
-                                   {lfp::DOWN, leaf_entry<lfp_entry<lfp::DOWN>>},
-                                   {lfp::DOWN_WAKE, leaf_entry<lfp_entry<lfp::DOWN_WAKE>>},
-                                   {lfp::UP, leaf_entry<lfp_entry<lfp::UP>>},
-                                   {lfp::UP_WAKE, leaf_entry<lfp_entry<lfp::UP_WAKE>>},
-                                   {lfp::EXIT, leaf_entry<lfp_entry<lfp::EXIT>>},
                                    {dcf::TOP, leaf_entry<crowd_flash_entry<dcf::TOP>>},
                                    {dcf::R_RND, leaf_entry<crowd_flash_entry<dcf::R_RND>>},
                                    {dcf::WAKE, leaf_entry<crowd_flash_entry<dcf::WAKE>>},

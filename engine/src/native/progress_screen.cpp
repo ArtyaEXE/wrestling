@@ -14,7 +14,7 @@ enum Reg {
     B0, B1, B2, B3, B4, B5, B6, B7, B8, B9, B10, B11, B12, B13
 };
 
-constexpr uint32_t DMA_IT_OUT = 0xFF9A6AC0u, SUCIDE_A = 0xFF8185E0u;
+constexpr uint32_t SUCIDE_A = 0xFF8185E0u;
 constexpr uint32_t PROG_BLOC_START = 0x011B48B0u, SCREEN_SHAKE = 0x011B46C0u;
 
 // ANIBOBJ_B: object a8 shows image a0 (a background object no more: M_BOBJ cleared), its flip bits kept. A bad image
@@ -1738,69 +1738,7 @@ r1:
 bool start_them(gsp_t *c, Blocks &blk) { return start_them_at(c, blk, false); }
 bool start_them_r1(gsp_t *c, Blocks &blk) { return start_them_at(c, blk, true); }
 
-// SCREEN.ASM LINES (WHICH_SCREEN during the line transition): 6 bars (DISPLAY_LINE each: its x / width from the
-// LINE_START table, the bar image clipped at the screen edge, dma_it_out); a14 steps 43 rows a bar.
-constexpr uint32_t LINES_A = 0xFF9A9010u, DISPLAY_LINE = 0xFF9A9170u, LINE_START = 0x01164350u;
-bool display_line(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(DISPLAY_LINE, 4);
-    c->r[A11] = mov_ld(c, 0xFF9A5570u, 1);                          // HORZTRN1+40h
-    c->r[A0] = mov(c, c->r[A2]);
-    c->r[A0] = gsp_srl(c, c->r[A0], 1);
-    if (c->c) {
-        LEAF_BLK(0xFF9A91D0u, 1);
-        c->r[A11] = mov_ld(c, 0xFF9A5600u, 1);                      // HORZTRN2+40h
-    }
-    LEAF_BLK(0xFF9A9200u, 7);                                       // GOT_RIGHT_BAR
-    c->r[A0] = mov_ld(c, c->r[A3], 1);
-    c->r[A3] += c->fs[1];
-    c->r[A0] = gsp_srl(c, c->r[A0], 16);
-    c->r[A10] = (c->r[A10] & 0xFFFF0000u) | (c->r[A0] & 0xFFFFu);  // movx
-    c->r[A10] = (c->r[A10] & 0xFFFFu) | (c->r[A14] & 0xFFFF0000u); // movy
-    c->r[A0] = mov_ld(c, c->r[A3], 1);
-    c->r[A3] += c->fs[1];
-    c->r[A0] = gsp_sra(c, c->r[A0], 16);
-    if (!c->z) {
-        LEAF_BLK(0xFF9A9270u, 1);
-        if (!c->n) {
-            LEAF_BLK(0xFF9A9280u, 7);
-            c->r[A1] = mov(c, 400);
-            c->r[A1] = gsp_sub(c, c->r[A1], c->r[A0], 0);
-            c->r[A12] = (c->r[A12] & 0xFFFF0000u) | (c->r[A1] & 0xFFFFu);
-            c->r[A6] = mov(c, c->r[A2]);
-            c->r[A0] = mov_ld(c, LINE_START, 1);
-            gsp_sub(c, c->r[A0], 0x01164150u, 0);                   // LINE_1
-            if (!c->z) {
-                LEAF_BLK(0xFF9A9340u, 1);
-                c->r[A6] = gsp_sub(c, c->r[A6], 1, 0);
-            }
-            LEAF_BLK(0xFF9A9350u, 2);                               // WHICH_SIDE_CLIP
-            c->r[A6] = gsp_srl(c, c->r[A6], 1);
-            if (!c->c) {
-                LEAF_BLK(0xFF9A9370u, 4);
-                c->r[A6] = mov(c, c->r[A1]);
-                c->r[A1] = gsp_sll(c, c->r[A1], 2);
-                c->r[A6] = gsp_add(c, c->r[A6], c->r[A1], 0);
-                c->r[A11] = gsp_add(c, c->r[A11], c->r[A6], 0);
-            }
-            LEAF_BLK(0xFF9A93B0u, 1);                               // NO_SHIFT_CLIP
-            call_original(c, DMA_IT_OUT, 0xFF9A93D0u);
-            return false;
-        }
-    }
-    LEAF_BLK(0xFF9A93D0u, 2);                                       // NO_DISPLAY_LINE
-    c->r[A14] = gsp_add(c, c->r[A14], 0x002B0000u, 0);
-    leaf_rets(c);
-    return true;
-}
-// NO_DISPLAY_LINE from its entry (dma_it_out handed over and came back here).
-bool display_line_tail(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(0xFF9A93D0u, 2);
-    c->r[A14] = gsp_add(c, c->r[A14], 0x002B0000u, 0);
-    leaf_rets(c);
-    return true;
-}
+constexpr uint32_t LINES_A = 0xFF9A9010u, LINE_START = 0x01164350u;
 
 // DO_SET_IMAGE_AND_FLASH (a process): each tick BGND_UD1 and SET_IMAGE_AND_FLASH, SLOOP 1 back here.
 constexpr uint32_t DSIF = 0xFF9B8B80u, DSIF_R1 = 0xFF9B8BB0u, DSIF_R2 = 0xFF9B8BE0u;
@@ -2180,40 +2118,12 @@ bool shake_at(gsp_t *c, Blocks &blk, uint32_t at)
 template <uint32_t A>
 bool shake_entry(gsp_t *c, Blocks &blk) { return shake_at(c, blk, A); }
 
-bool lines_at(gsp_t *c, Blocks &blk, bool resume);
-bool lines(gsp_t *c, Blocks &blk) { return lines_at(c, blk, false); }
-bool lines_resume(gsp_t *c, Blocks &blk) { return lines_at(c, blk, true); }    // back from DISPLAY_LINE
-bool lines_at(gsp_t *c, Blocks &blk, bool resume)
-{
-    if (resume) goto back;
-    LEAF_BLK(LINES_A, 8);
-    c->r[A5] = mov(c, 0x01000100u);
-    c->r[A8] = 0;
-    c->z = 1;
-    c->r[A8] = mov_ld(c, 0x01164390u, 0);                           // which_pal
-    c->r[A9] = mov(c, 0x002B0190u);
-    c->r[A12] = mov(c, 0xD0020000u);
-    c->r[A14] = 0;
-    c->z = 1;
-    c->r[A3] = mov_ld(c, LINE_START, 1);
-    c->r[A2] = 6;                                                   // movk
-    do {
-        LEAF_BLK(0xFF9A9130u, 1);                                   // DO_NEXT_LINE
-        if (!call_leaf(c, 0xFF9A9150u, display_line)) return false;
-    back:
-        LEAF_BLK(0xFF9A9150u, 1);
-    } while (--c->r[A2] != 0);
-    LEAF_BLK(0xFF9A9160u, 1);
-    leaf_rets(c);
-    return true;
-}
-
 }  // namespace
 
 bool register_progress_screen(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<const char *, uint32_t> syms[] = {
-        {"dma_it_out", DMA_IT_OUT}, {"SUCIDE", SUCIDE_A},
+        {"LINES", LINES_A}, {"LINE_START", LINE_START}, {"SUCIDE", SUCIDE_A},
         {"PROG_BLOC_START", PROG_BLOC_START}, {"SCREEN_SHAKE", SCREEN_SHAKE}, {"DUMRETS", sl::DUMRETS},
         {"ANIBOBJ_B", ANIBOBJ_B}, {"ANIM_CROWD", AC}, {"animate_back", ANIMATE_BACK},
         {"SET_GAME_FLASHES2", fl::SGF2}, {"RANDOM_GAME_FLASHES", fl::RGF}, {"setup_back_anim", fl::SETUP},
@@ -2311,10 +2221,6 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {dcf::WAKE, leaf_entry<crowd_flash_entry<dcf::WAKE>>},
                                    {dcf::R_SETUP, leaf_entry<crowd_flash_entry<dcf::R_SETUP>>},
                                    {dcf::BACK, leaf_entry<crowd_flash_entry<dcf::BACK>>},
-                                   {LINES_A, leaf_entry<lines>},
-                                   {DISPLAY_LINE, leaf_entry<display_line>},
-                                   {0xFF9A93D0u, leaf_entry<display_line_tail>},
-                                   {0xFF9A9150u, leaf_entry<lines_resume>},
                                    {DSIF, leaf_entry<dsif_entry<DSIF>>},
                                    {DSIF_R1, leaf_entry<dsif_entry<DSIF_R1>>},
                                    {DSIF_R2, leaf_entry<dsif_entry<DSIF_R2>>},

@@ -1,4 +1,4 @@
-// PROGRESS.ASM match ladder and SCREEN.ASM display queue.
+// PROGRESS.ASM match ladder, SCREEN.ASM line transition and display queue.
 #include "game/game.h"
 #include "xlat/eq.h"
 
@@ -154,6 +154,78 @@ int blast_progress(gsp_t *c)
     return scan_blocks(c);
 }
 
+// SCREEN.ASM line transition. Each table entry holds a 16.16 X position and visible width.
+constexpr uint32_t kLineWidth = 400, kLineHeight = 43;
+struct {
+    uint32_t start, first, palette, image1, image2, display, after_display, after_dma;
+} line;
+
+Probe line_frame("LINES: six bars"), bar_empty("DISPLAY_LINE: zero width"),
+    bar_negative("DISPLAY_LINE: negative width"), bar_draw("DISPLAY_LINE: submitted"),
+    bar_shift("DISPLAY_LINE: advance source"), bar_keep("DISPLAY_LINE: keep source");
+
+int finish_line(gsp_t *c)
+{
+    c->r[A14] = gsp_add(c, c->r[A14], kLineHeight << 16, 0);
+    return returns(c);
+}
+
+int display_line(gsp_t *c)
+{
+    auto &r = c->r;
+    const uint32_t image = (r[A2] & 1) ? line.image2 : line.image1;
+    r[A11] = gsp_ld(c, image + eq::sys::ISAG, 1);
+    const uint32_t x = gsp_ld(c, r[A3], 1) >> 16;
+    r[A3] += c->fs[1];
+    r[A10] = (r[A14] & 0xffff0000u) | x;
+    const int32_t width = static_cast<int32_t>(gsp_ld(c, r[A3], 1)) >> 16;
+    r[A3] += c->fs[1];
+    r[A0] = static_cast<uint32_t>(width);
+    if (width <= 0) {
+        hit(width == 0 ? bar_empty : bar_negative);
+        return finish_line(c);
+    }
+
+    hit(bar_draw);
+    const uint32_t clipped = kLineWidth - r[A0];
+    r[A1] = clipped;
+    r[A12] = (r[A12] & 0xffff0000u) | (clipped & 0xffffu);
+    r[A0] = gsp_ld(c, line.start, 1);
+    // The alternate table starts one entry later, reversing which end of the image is clipped.
+    uint32_t side = r[A2];
+    if (gsp_sub(c, r[A0], line.first, 0)) side = gsp_sub(c, side, 1, 0);
+    r[A6] = gsp_srl(c, side, 1);
+    if ((side & 1) == 0) {
+        hit(bar_shift);
+        r[A1] = clipped << 2;
+        r[A6] = clipped + r[A1];  // Five source bits per clipped pixel.
+        r[A11] = gsp_add(c, r[A11], r[A6], 0);
+    } else {
+        hit(bar_keep);
+    }
+    return native::call_original(c, dma_entry, line.after_dma);
+}
+
+int lines(gsp_t *c)
+{
+    hit(line_frame);
+    auto &r = c->r;
+    r[A5] = 0x01000100u;
+    r[A8] = rd_word(c, line.palette);
+    r[A9] = (kLineHeight << 16) | kLineWidth;
+    r[A12] = 0xd0020000u;
+    r[A14] = 0;
+    r[A3] = native::mov_ld(c, line.start, 1);
+    r[A2] = 6;
+    return native::call_original(c, line.display, line.after_display);
+}
+
+int after_display_line(gsp_t *c)
+{
+    if (--c->r[A2] == 0) return returns(c);
+    return native::call_original(c, line.display, line.after_display);
+}
+
 }  // namespace
 
 bool register_ladder(const SymbolLookup &sym, std::string &error)
@@ -167,10 +239,13 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     dma_entry = s("dma_it_out");
     dma_resume = s("#dmaok");
     ignore_block = s("IGNORE_BLOCK");
+    line = {s("LINE_START"), s("LINE_1"), s("which_pal"), s("HORZTRN1"), s("HORZTRN2"),
+            s("DISPLAY_LINE"), s("DO_NEXT_LINE") + 32, s("NO_DISPLAY_LINE")};  // CALLR occupies 32 bits.
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"MOVE_BITS", move_bits}, {"BLAST_OUT_PROGRESS_TRANS", blast_progress},
         {"BLAST_NEXT_BLOC", scan_blocks}, {"IGNORE_BLOCK", next_block},
-        {"dma_it_out", dma_it_out}, {"#dmaok", finish_dma}, {"DUMRETS", returns}
+        {"dma_it_out", dma_it_out}, {"#dmaok", finish_dma}, {"DUMRETS", returns},
+        {"LINES", lines}, {"DISPLAY_LINE", display_line}, {"NO_DISPLAY_LINE", finish_line}
     };
     if (!error.empty()) return false;
     for (const auto &[name, fn] : entries) {
@@ -180,6 +255,10 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
             error = std::string("cannot register ") + name;
             return false;
         }
+    }
+    if (!gsp_native_register(line.after_display, 1, after_display_line, "LINES: return from DISPLAY_LINE")) {
+        error = "cannot register the return from DISPLAY_LINE";
+        return false;
     }
     return true;
 }

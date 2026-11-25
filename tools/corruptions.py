@@ -236,6 +236,15 @@ CORR = {
         ('switch stack bit', '            c->r[A1] = 31;                                          // movk', '            c->r[A1] = 30;'),
         ('dirq bog', '        gsp_st(c, DMA_BOG, 0, c->r[A14]);', '        gsp_st(c, DMA_BOG, 0, c->r[A14] + 1);'),
     ],
+    'engine/src/game/match_choice.cpp': [
+        ('question p2 timer', 'c->r[A11] = Player;', 'c->r[A11] = Player == 1 ? 2u : 0u;'),
+        ('choice timeout', '5 * eq::display::TSEC', '4 * eq::display::TSEC'),
+        ('choice accepts one coop', 'c->r[A9] = gsp_sub(c, c->r[A9], 3, 0) == 0 ? 1 : 0;\n    c->r[A10] = native::mov_ld', 'c->r[A9] = gsp_sub(c, c->r[A9], 2, 0) == 0 ? 1 : 0;\n    c->r[A10] = native::mov_ld'),
+        ('choice skips direction', 'else if (stick & 2u) c->r[A9] |= mask', 'else if (stick & 2u) c->r[A9] &= ~mask'),
+        ('choice p2 timer on input', 'return stick ? check_selections(c) : tick_done(c);', 'return tick_done(c);'),
+        ('choice omits first confirm', 'choice.selected[Player], 0, c->r[A0]', 'choice.selected[Player], 0, 0'),
+        ('choice requires both confirmations', '(c->r[A0] & ~c->r[A9] & 3u)', '(c->r[A0] & ~c->r[A9] & 0u)'),
+    ],
     'engine/src/game/match_prompt.cpp': [
         ('move on step', '24u << 16', '23u << 16'),
         ('move done y', '255u << 16', '254u << 16'),
@@ -260,7 +269,6 @@ CORR = {
         ('prompt flash count', '    r[A11] = 3;', '    r[A11] = 2;'),
     ],
     'engine/src/native/progress_screen.cpp': [
-        ('question p2 timer', '            c->r[A11] = 1;                                          // movk', '            c->r[A11] = 2;'),
         ('pal cycle obj2', '            c->r[A14] = mov_ld(c, c->r[A11] + 0x20, 1);', '            c->r[A14] = mov_ld(c, c->r[A11], 1);'),
     ],
     'engine/src/native/select.cpp': [

@@ -129,6 +129,7 @@ add_executable(wwf_engine
   src/game/crowd_animation.cpp
   src/game/arena_flashes.cpp
   src/game/match_prompt.cpp
+  src/game/match_choice.cpp
   src/game/ladder_scroll.cpp
   src/game/progress_screen.cpp
   src/game/screen_transition.cpp

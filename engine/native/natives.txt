@@ -653,6 +653,7 @@ MOVE_NEXT_BLOC
 0xFF9B5490   # palette_cycle: #pc_loop
 0xFF9B54E0   # palette_cycle: return of pal_getf
 0xFF9B5590   # palette_cycle: return of SLEEPK 4
+ind_select
 0xFF9B7BF0   # get ready: 2 player question: #sel_wait
 0xFF9B7D30   # get ready: 2 player question: #set_curs
 0xFF9B7D50   # get ready: 2 player question: return of set_pcurs_pos

@@ -432,6 +432,7 @@ do_fade
 0xFF817D40   # do_fade: #done / #empty_pal
 0xFF817DC0   # do_fade: return of SLEEPK 1
 0xFF801C00   # vel_add: #lp (the time slice ended inside the loop)
+FIND_ALL_TEXT
 ROTATE_TEXT
 0xFF871ED0   # ROTATE_TEXT: return of SLEEP 2
 0xFF871EF0   # ROTATE_TEXT: return of WORK_OUT_LINE_Y_AND_SCALE

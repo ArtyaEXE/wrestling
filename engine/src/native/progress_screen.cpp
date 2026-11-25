@@ -15,7 +15,6 @@ enum Reg {
 };
 
 constexpr uint32_t SUCIDE_A = 0xFF8185E0u;
-constexpr uint32_t PROG_BLOC_START = 0x011B48B0u;
 
 // ANIBOBJ_B: object a8 shows image a0 (a background object no more: M_BOBJ cleared), its flip bits kept. A bad image
 // (below ROM): the original's #anierr.
@@ -1085,165 +1084,6 @@ bool palette_cycle_at(gsp_t *c, Blocks &blk, uint32_t at)
 template <uint32_t A>
 bool palette_cycle_entry(gsp_t *c, Blocks &blk) { return palette_cycle_at(c, blk, A); }
 
-// MOVE_BLOC (a2 = a block of the progress screen, a9 = the step): the block slides a9 (to the right half: its DAG,
-// the BOT_RIGHT_2 edge; to the left half: from its left edge, TOP_LEFT_2, the source address moved for the part off
-// the screen); B_CTRL bit 31 marks it on the screen.
-constexpr uint32_t MOVE_BLOC = 0xFF9AF290u, BOT_RIGHT_2 = 0x011B4720u, TOP_LEFT_2 = 0x011B4700u;
-bool move_bloc(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(MOVE_BLOC, 2);
-    c->r[A0] = mov_ld(c, c->r[A2] + 0x20, 1);                       // B_SAG
-    if (c->z) goto none;
-    LEAF_BLK(0xFF9AF2C0u, 3);
-    c->r[A0] = mov_ld(c, c->r[A2] + 0x40, 0);                       // B_DAG
-    gsp_sub(c, c->r[A0], 200, 0);
-    if (!is_lt(c)) {
-        LEAF_BLK(0xFF9AF310u, 10);
-        c->r[A9] = gsp_sub(c, 0, c->r[A9], 0);
-        c->r[A0] = gsp_add(c, c->r[A0], c->r[A9], 0);
-        c->r[A9] = gsp_sub(c, 0, c->r[A9], 0);
-        gsp_st(c, c->r[A2] + 0x40, 0, c->r[A0]);
-        c->r[A3] = mov(c, 400);
-        c->r[A3] = gsp_sub(c, c->r[A3], c->r[A0], 0);
-        c->r[A3] = gsp_sub(c, 0, c->r[A3], 0);
-        c->r[A1] = mov_ld(c, BOT_RIGHT_2, 0);
-        gsp_sub(c, c->r[A1], c->r[A3], 0);
-        if (!is_le(c)) {
-            LEAF_BLK(0xFF9AF3F0u, 1);
-            gsp_st(c, BOT_RIGHT_2, 0, c->r[A3]);
-        }
-        LEAF_BLK(0xFF9AF420u, 5);                                   // NO_NEW_BOT_RIGHT
-        c->r[A1] = 0;
-        c->z = 1;
-        c->r[A3] = mov_ld(c, c->r[A2] + 0x60, 0);                   // B_SIZE
-        c->r[A3] = gsp_add(c, c->r[A3], c->r[A0], 0);
-        c->r[A3] = gsp_sub(c, c->r[A3], 400, 0);
-        if (!c->n) {
-            LEAF_BLK(0xFF9AF490u, 1);
-            c->r[A1] = mov(c, c->r[A3]);
-        }
-        LEAF_BLK(0xFF9AF4A0u, 3);                                   // NO_SPECIAL_BCTRL
-        gsp_st(c, c->r[A2], 0, c->r[A1]);
-        gsp_sub(c, c->r[A0], 399, 0);
-        if (is_gt(c)) goto not_left;
-        LEAF_BLK(0xFF9AF4F0u, 4);
-        c->r[A1] = mov_ld(c, c->r[A2], 1);
-        c->r[A1] |= 0x80000000u;
-        c->z = c->r[A1] == 0;
-        gsp_st(c, c->r[A2], 1, c->r[A1]);
-        leaf_rets(c);
-        return true;
-    }
-    LEAF_BLK(0xFF9AF570u, 9);                                       // BLOC_ON_LEFT
-    c->r[A1] = mov_ld(c, c->r[A2], 0);                              // B_CTRL
-    c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1], 0);
-    c->r[A0] = gsp_add(c, c->r[A0], c->r[A9], 0);
-    c->r[A11] = mov(c, c->r[A0]);
-    c->r[A1] = mov_ld(c, c->r[A2] + 0x60, 0);
-    c->r[A1] = gsp_add(c, c->r[A1], c->r[A0], 0);
-    c->r[A3] = mov_ld(c, TOP_LEFT_2, 0);
-    gsp_sub(c, c->r[A3], c->r[A1], 0);
-    if (!is_ge(c)) {
-        LEAF_BLK(0xFF9AF640u, 1);
-        gsp_st(c, TOP_LEFT_2, 0, c->r[A1]);
-    }
-    LEAF_BLK(0xFF9AF670u, 4);                                       // NO_NEW_TOP_LEFT
-    c->r[A3] = mov_ld(c, c->r[A2] + 0xA0, 1);                       // B_REAL_SAG
-    c->r[A1] = 0;
-    c->z = 1;
-    c->r[A0] = mov(c, c->r[A0]);
-    if (c->n) {
-        LEAF_BLK(0xFF9AF6C0u, 7);
-        c->r[A0] = gsp_sub(c, 0, c->r[A0], 0);
-        c->r[A1] = mov(c, c->r[A0]);
-        c->r[A5] = mov_ld(c, c->r[A2] + 0x10, 0);
-        c->r[A5] &= 0x7000;
-        c->z = c->r[A5] == 0;
-        c->r[A5] = gsp_srl(c, c->r[A5], 12);
-        gsp_mpyu(c, A1, A5);
-        c->r[A3] = gsp_add(c, c->r[A3], c->r[A5], 0);
-    }
-    LEAF_BLK(0xFF9AF760u, 6);                                       // NO_SPECIAL_BCTRL2
-    c->r[A11] = gsp_add(c, c->r[A11], c->r[A1], 0);
-    gsp_st(c, c->r[A2] + 0x40, 0, c->r[A11]);
-    gsp_st(c, c->r[A2], 0, c->r[A1]);
-    c->r[A4] = mov_ld(c, c->r[A2] + 0x60, 0);
-    gsp_sub(c, c->r[A1], c->r[A4], 0);
-    if (!is_ge(c)) {
-        LEAF_BLK(0xFF9AF7F0u, 5);
-        gsp_st(c, c->r[A2] + 0x20, 1, c->r[A3]);
-        c->r[A1] = mov_ld(c, c->r[A2], 1);
-        c->r[A1] |= 0x80000000u;
-        c->z = c->r[A1] == 0;
-        gsp_st(c, c->r[A2], 1, c->r[A1]);
-        leaf_rets(c);
-        return true;
-    }
-not_left:
-    LEAF_BLK(0xFF9AF890u, 4);                                       // NOT_OF_LEFT_SCREEN
-    c->r[A1] = mov_ld(c, c->r[A2], 1);
-    c->r[A1] = gsp_sll(c, c->r[A1], 1);
-    c->r[A1] = gsp_srl(c, c->r[A1], 1);
-    gsp_st(c, c->r[A2], 1, c->r[A1]);
-none:
-    LEAF_BLK(0xFF9AF8F0u, 1);                                       // NO_BLOC_TO_MOVE
-    leaf_rets(c);
-    return true;
-}
-
-// The progress screen opening (OPEN_ACROSS_MORE) and closing (MOVE_ACROSS_MORE): each tick all 14 blocks moved
-// (MOVE_BLOC), the edges published (TOP_LEFT / BOT_RIGHT), SLEEPK 1, a8 ticks. What follows: the original.
-struct Slide {
-    uint32_t top, next, ret, pub, wake, end;
-    bool open;                              // open: the edges start at 0; close: from TOP_LEFT / BOT_RIGHT
-};
-constexpr Slide SL_OPEN{0xFF9AAB40u, 0xFF9AAC00u, 0xFF9AAC20u, 0xFF9AAC50u, 0xFF9AAD30u, 0xFF9AAD50u, true};
-constexpr Slide SL_CLOSE{0xFF9AB2F0u, 0xFF9AB3E0u, 0xFF9AB400u, 0xFF9AB430u, 0xFF9AB510u, 0xFF9AB530u, false};
-Probe p_slide("progress screen: blocks slide (a tick)");
-bool slide_at(gsp_t *c, Blocks &blk, const Slide &s, uint32_t at)
-{
-    if (at == s.next) goto next;
-    if (at == s.ret) goto ret;
-    if (at == s.wake) goto wake;
-    for (;;) {
-        hit(p_slide);
-        LEAF_BLK(s.top, s.open ? 5 : 4);
-        c->r[A10] = mov(c, 14);                                     // BLOC_TOTAL
-        c->r[A2] = mov(c, 0x011B48B0u);                             // PROG_BLOC_START
-        if (s.open) {
-            c->r[A0] = 0;
-            c->z = 1;
-            gsp_st(c, BOT_RIGHT_2, 1, c->r[A0]);
-            gsp_st(c, TOP_LEFT_2, 1, c->r[A0]);
-        } else {
-            gsp_st(c, BOT_RIGHT_2, 1, gsp_ld(c, 0x01164130u, 1));
-            gsp_st(c, TOP_LEFT_2, 1, gsp_ld(c, 0x01164110u, 1));
-        }
-        do {
-        next:
-            LEAF_BLK(s.next, 1);
-            if (!call_leaf(c, s.ret, move_bloc)) return false;
-        ret:
-            LEAF_BLK(s.ret, 2);
-            c->r[A2] = gsp_add(c, c->r[A2], 0xC0, 0);              // BLOC_SIZE
-        } while (--c->r[A10] != 0);
-        LEAF_BLK(s.pub, 4);
-        gsp_st(c, 0x01164130u, 1, gsp_ld(c, BOT_RIGHT_2, 1));      // BOT_RIGHT
-        gsp_st(c, 0x01164110u, 1, gsp_ld(c, TOP_LEFT_2, 1));       // TOP_LEFT
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, 0xFF818480u, s.wake);
-        return false;
-    wake:
-        LEAF_BLK(s.wake, 2);
-        c->r[A8] = gsp_sub(c, c->r[A8], 1, 0);
-        if (c->z) break;
-    }
-    continue_original(c, s.end);
-    return false;
-}
-template <bool OPEN, uint32_t A>
-bool slide_entry(gsp_t *c, Blocks &blk) { return slide_at(c, blk, OPEN ? SL_OPEN : SL_CLOSE, A); }
-
 // LOOK_FOR_PALS's button count (CHECK_BUT_DOWN / CHECK_BUT_UP: a8 ticks; each press of the block button counts in
 // a10), then EXIT_LOOK_FOR_PALS: WHICH_SKIRT_PAL from the count; SUCIDE.
 namespace lfp {
@@ -1514,7 +1354,6 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<const char *, uint32_t> syms[] = {
         {"SUCIDE", SUCIDE_A},
-        {"PROG_BLOC_START", PROG_BLOC_START},
         {"ANIBOBJ_B", ANIBOBJ_B}, {"ANIM_CROWD", AC}, {"animate_back", ANIMATE_BACK},
         {"SET_GAME_FLASHES2", fl::SGF2}, {"RANDOM_GAME_FLASHES", fl::RGF}, {"setup_back_anim", fl::SETUP},
         {"FLASH_TYPE_1", fl::FLASH_TYPE_1}, {"FLASH_TYPE_2", fl::FLASH_TYPE_2}};
@@ -1577,15 +1416,6 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {pcy::LOOP, leaf_entry<palette_cycle_entry<pcy::LOOP>>},
                                    {pcy::R_PAL, leaf_entry<palette_cycle_entry<pcy::R_PAL>>},
                                    {pcy::WAKE, leaf_entry<palette_cycle_entry<pcy::WAKE>>},
-                                   {MOVE_BLOC, leaf_entry<move_bloc>},
-                                   {SL_OPEN.top, leaf_entry<slide_entry<true, SL_OPEN.top>>},
-                                   {SL_OPEN.next, leaf_entry<slide_entry<true, SL_OPEN.next>>},
-                                   {SL_OPEN.ret, leaf_entry<slide_entry<true, SL_OPEN.ret>>},
-                                   {SL_OPEN.wake, leaf_entry<slide_entry<true, SL_OPEN.wake>>},
-                                   {SL_CLOSE.top, leaf_entry<slide_entry<false, SL_CLOSE.top>>},
-                                   {SL_CLOSE.next, leaf_entry<slide_entry<false, SL_CLOSE.next>>},
-                                   {SL_CLOSE.ret, leaf_entry<slide_entry<false, SL_CLOSE.ret>>},
-                                   {SL_CLOSE.wake, leaf_entry<slide_entry<false, SL_CLOSE.wake>>},
                                    {lfp::DOWN, leaf_entry<lfp_entry<lfp::DOWN>>},
                                    {lfp::DOWN_WAKE, leaf_entry<lfp_entry<lfp::DOWN_WAKE>>},
                                    {lfp::UP, leaf_entry<lfp_entry<lfp::UP>>},

@@ -84,6 +84,7 @@ engine/native/natives.txt  адреса, где переведённый код 
 | `secret.cpp` | `check_secret_moves`: проверка состояния бойца, истории ввода и времени комбинации. Условие и действие берутся из таблицы конкретного бойца. |
 | `camera.cpp` | `scroll_world`: выбор бойцов в обычном матче, демонстрационном режиме и Royal Rumble, запись средней позиции и прокрутка по X и Y. |
 | `screen_transition.cpp` | Открытие и закрытие экрана шестью полосами, порядок создания процессов, палитры и возврат в вызывающий процесс. |
+| `ladder_blocks.cpp` | Сдвиг, обрезка и видимость блоков лестницы при открытии и закрытии. |
 | `ladder_scroll.cpp` | Прокрутка и ожидание лестницы, смена анимаций, опрос кнопок, закрытие экрана и удаление значка. |
 | `progress_screen.cpp` | Обломки и 54 блока лестницы (`MOVE_BITS`, `BLAST_OUT_PROGRESS_TRANS`), очередь DMA (`dma_it_out`), отрисовка и движение полос перехода (`LINES`, `DISPLAY_LINE`, `MOVE_LINE`, `EXPAND_LINE`), тряска и обновление изображений со вспышками. |
 
@@ -93,13 +94,13 @@ engine/native/natives.txt  адреса, где переведённый код 
 
 ### 6.1. Сразу
 
-Следующий участок — `PROGRESS.ASM MOVE_BLOC` вместе с обходами `OPEN_ACROSS_MORE` и `MOVE_ACROSS_MORE`. Проверить позицию относительно середины экрана, обрезку изображения слева, бит видимости и обновление временных границ по всем 14 блокам.
+Следующий участок — `LOOK_FOR_PALS`: выбор палитры по числу отпусканий кнопки блока во время перехода. Проследить обе точки пробуждения, порядок проверки кнопки и таймера и выбор из восьми слов таблицы.
 
 В `src/native/wrestle.cpp` осталось восемь переходников для действующих вызовов из старых модулей. Условия секретных приёмов (`call a0`) по-прежнему исполняются из модулей бойцов.
 
 ### 6.2. Старый натив (`engine/src/native/`, около 19 тыс. строк), переписать начисто
 
-По убыванию: `progress_screen.cpp` 1646 (экраны между матчами), `misc_procs.cpp` 1179, `select.cpp` 1157 (выбор бойца), `particles.cpp` 1026, `idle_loops.cpp` 1013, `display.cpp` 928 (очередь DMA), `pal.cpp`, `lifebar.cpp`, `util_misc.cpp`, `movers.cpp`, `bakgnd.cpp`, `dirq.cpp`, `sound.cpp`, `watchers.cpp`, `ropes.cpp`, `mproc.cpp` (планировщик), `meters.cpp`, `anim_draw.cpp`, `cmos.cpp`, `crowd.cpp`, `objects.cpp`, `screen_fx.cpp`, `waits.cpp`, `secret_actions.cpp`, `rets_blocks.cpp`, `game_loop.cpp`, `getup_meter.cpp`, `shaker.cpp`, `snd_update.cpp`, `timer.cpp`, а также `bozo_check` в `holds.cpp` и `round_award` в `strikes.cpp`.
+По убыванию: `progress_screen.cpp` 1476 (экраны между матчами), `misc_procs.cpp` 1179, `select.cpp` 1157 (выбор бойца), `particles.cpp` 1026, `idle_loops.cpp` 1013, `display.cpp` 928 (очередь DMA), `pal.cpp`, `lifebar.cpp`, `util_misc.cpp`, `movers.cpp`, `bakgnd.cpp`, `dirq.cpp`, `sound.cpp`, `watchers.cpp`, `ropes.cpp`, `mproc.cpp` (планировщик), `meters.cpp`, `anim_draw.cpp`, `cmos.cpp`, `crowd.cpp`, `objects.cpp`, `screen_fx.cpp`, `waits.cpp`, `secret_actions.cpp`, `rets_blocks.cpp`, `game_loop.cpp`, `getup_meter.cpp`, `shaker.cpp`, `snd_update.cpp`, `timer.cpp`, а также `bozo_check` в `holds.cpp` и `round_award` в `strikes.cpp`.
 
 Ещё остаются 29 редких команд ANIM и непокрытые ветки (их список — в `docs/REWRITE.md`). Перед ними нужен заход на покрытие: monkey-сценарии за каждого бойца и режима.
 

@@ -237,6 +237,14 @@ CORR = {
         ('dirq bog', '        gsp_st(c, DMA_BOG, 0, c->r[A14]);', '        gsp_st(c, DMA_BOG, 0, c->r[A14] + 1);'),
     ],
     'engine/src/game/select_cursor.cpp': [
+        ('select rnd tick', '--c->r[A6] ? refresh_cursor(c)', '--c->r[A6] != 1 ? refresh_cursor(c)'),
+        ('cursor loses direction priority', '{2, 1, 4, 8}', '{1, 2, 4, 8}'),
+        ('cursor flash counter', 'r[A14] = 8;', 'r[A14] = 7;'),
+        ('cursor flash color', 'r[A9] = 0x202;', 'r[A9] = 0x203;'),
+        ('cursor wrong highlight depth', 'r[A14] ^= 1;', 'r[A14] ^= 2;'),
+        ('cursor waits for negative lock', 'if (native::is_p(c)) return debounce(c);', 'if (!c->z) return debounce(c);'),
+        ('cursor starts random off home', 'if (!gsp_sub(c, c->r[A14], c->r[A11], 0))', 'if (gsp_sub(c, c->r[A14], c->r[A11], 0))'),
+        ('cursor ignores timeout', 'if (c->r[A14]) return dispatch_input', 'if (!c->r[A14]) return dispatch_input'),
         ('place cursor p2', 'r[A2] += 2;', 'r[A2] += 3;'),
         ('select cursor y offset', 'gsp_add(c, r[A3], 2, 0)', 'gsp_add(c, r[A3], 1, 0)'),
         ('select wrong slot stride', 'r[A11] << 5', 'r[A11] << 4'),
@@ -363,7 +371,6 @@ CORR = {
     ],
     'engine/src/native/select.cpp': [
         ('join other start', '        c->r[A0] ^= 1;                                              // xori 1,a0: the other player', '        c->r[A0] ^= 0;'),
-        ('select rnd tick', '            if (--c->r[A6] != 0) continue;                          // dsj a6,#waitloop', '            if (--c->r[A6] != 1) continue;'),
         ('digit table', '        c->r[A0] = gsp_add(c, c->r[A0], 0xFF976C10u, 0);            // digits_tbl', '        c->r[A0] = gsp_add(c, c->r[A0], 0xFF976C30u, 0);'),
         ('obj_on bit', '    c->r[A0] &= ~0x400u;', '    c->r[A0] &= ~0x200u;'),
         ('clock sound', '    c->r[A0] = mov(c, 0x0A);', '    c->r[A0] = mov(c, 0x0B);'),

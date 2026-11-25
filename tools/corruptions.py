@@ -249,16 +249,11 @@ CORR = {
         ('flash_it p2', '        c->r[A10] = gsp_add(c, c->r[A10], 0x140, 0);', '        c->r[A10] = gsp_add(c, c->r[A10], 0x120, 0);'),
         ('flash_it bits', '        c->r[A9] |= 8;' + NL + '        c->r[A9] &= ~2u;', '        c->r[A9] |= 8;' + NL + '        c->r[A9] &= ~4u;'),
         ('crowd flash hide', '        c->r[A0] = gsp_sub(c, c->r[A0], 250, 0);', '        c->r[A0] = gsp_sub(c, c->r[A0], 249, 0);'),
-        ('hilight polarity', '    {0xFF9B5C00u, 0xFF9B5C40u, 0xFF9B5C70u, true},', '    {0xFF9B5C00u, 0xFF9B5C40u, 0xFF9B5C70u, false},'),
+        ('hilight polarity', '{0xFF9B43E0u, 0xFF9B4420u, 0xFF9B4450u, true}', '{0xFF9B43E0u, 0xFF9B4420u, 0xFF9B4450u, false}'),
         ('pcurs row', '        c->r[A1] = gsp_sub(c, c->r[A1], 8, 0);' + NL + '        gsp_st(c, c->r[A0] + 0xB0, 0, c->r[A1]);', '        c->r[A1] = gsp_sub(c, c->r[A1], 7, 0);' + NL + '        gsp_st(c, c->r[A0] + 0xB0, 0, c->r[A1]);'),
         ('question p2 timer', '            c->r[A11] = 1;                                          // movk', '            c->r[A11] = 2;'),
         ('pal cycle obj2', '            c->r[A14] = mov_ld(c, c->r[A11] + 0x20, 1);', '            c->r[A14] = mov_ld(c, c->r[A11], 1);'),
-        ('pregame speed', '            c->r[A3] = gsp_sll(c, c->r[A3], 1);', '            c->r[A3] = gsp_sll(c, c->r[A3], 2);'),
-        ('sel box up', '            c->r[A9] &= ~1u;', '            c->r[A9] &= ~2u;'),
-        ('ps shake', '                c->r[A10] = gsp_add(c, c->r[A10], c->r[A1], 0);', '                c->r[A10] = gsp_add(c, c->r[A10], c->r[A1] + 0x10000, 0);'),
-        ('ps block count', 'c->r[A0] = mov(c, 0x36);', 'c->r[A0] = mov(c, 0x35);'),
-        ('ps gravity', 'c->r[A9] = gsp_add(c, c->r[A9], 0x5000, 0);', 'c->r[A9] = gsp_add(c, c->r[A9], 0x5001, 0);'),
-        ('ps dio b2', '    c->r[A10] = gsp_addxy(c, c->r[A10], c->r[A1]);' + NL + '    for (int r : {A5, A8', '    c->r[A10] = gsp_addxy(c, c->r[A10], c->r[A1] + 1);' + NL + '    for (int r : {A5, A8'),
+        ('sel box up', 'LEAF_BLK(0xFF9B6D70u, 2);\n            c->r[A9] &= ~1u;', 'LEAF_BLK(0xFF9B6D70u, 2);\n            c->r[A9] &= ~2u;', 'get ready: question box: a tick'),
     ],
     'engine/src/native/select.cpp': [
         ('join other start', '        c->r[A0] ^= 1;                                              // xori 1,a0: the other player', '        c->r[A0] ^= 0;'),
@@ -572,7 +567,7 @@ CORR = {
         ('camera flash wrong animation', 'native::mov(c, camera.second)', 'native::mov(c, camera.first)', 'RANDOM_GAME_FLASHES'),
         ('camera flash wrong shutter', 'c->r[A0], 0x4a, 0', 'c->r[A0], 0x4b, 0', 'RANDOM_GAME_FLASHES: a sound'),
         ('camera flash accepts negative y', 'if (c->n) {', 'if (false) {', 'RANDOM_GAME_FLASHES: off the top: none'),
-        ('flash sleep', 'c->r[A0] = native::mov(c, 2);', 'c->r[A0] = native::mov(c, 3);', 'SET_GAME_FLASHES2: a tick'),
+        ('flash sleep', 'native::mov(c, 2);' + NL + '    return sleep', 'native::mov(c, 3);' + NL + '    return sleep', 'SET_GAME_FLASHES2: a tick'),
         ('flash normal duration', 'High ? 40 : 18', 'High ? 40 : 17', 'START_FLASHES: normal'),
         ('flash high duration', 'High ? 40 : 18', 'High ? 39 : 18', 'START_HI_FLASHES: high'),
         ('flash camera threshold', '0x19c000u', '0x19bfffu', 'START_FLASHES: normal'),
@@ -622,6 +617,7 @@ CORR = {
         ('blocks stop early', 'if (c->r[A8]) return slide_blocks', 'if (c->r[A8] > 1) return slide_blocks', 'progress screen: blocks slide (a tick)'),
     ],
     'engine/src/game/ladder_scroll.cpp': [
+        ('pregame speed', 'gsp_sll(c, c->r[A3], 1)', 'gsp_sll(c, c->r[A3], 2)', 'pregame wrestler: runner'),
         ('temp wrestler spare slot', 'c->r[A11] = gsp_add(c, c->r[A11], 1, 0)', 'c->r[A11] = gsp_add(c, c->r[A11], 0, 0)', 'SORT_OUT_WRESTLER_NUM: skip spare'),
         ('temp wrestler wrong side', 'eq::plyr::PLYR_SIDE, 0, r[A9]', 'eq::plyr::PLYR_SIDE, 0, r[A8]', 'CREATE_TEMP_WRESTLER: process'),
         ('temp wrestler priority', 'r[A0] = 112;', 'r[A0] = 111;', 'CREATE_TEMP_WRESTLER: process'),
@@ -649,8 +645,8 @@ CORR = {
         ('scroll slow threshold', 'gsp_sub(c, ticks, 16, 0);', 'gsp_sub(c, ticks, 15, 0);', 'SET_SCROLL_SPEED: slowing down'),
         ('sss slow shift', '(16u - magnitude) >> 2', '(16u - magnitude) >> 1', 'SET_SCROLL_SPEED: slowing down'),
         ('scroll half pixel', 'half_pixels << 15', 'half_pixels << 14', 'SET_SCROLL_SPEED: slowing down'),
-        ('sss temp speed', 'gsp_st(c, ladder.temp_speed, 1, 0);', '(void)ladder.temp_speed;', 'SET_SCROLL_SPEED: slowing down'),
-        ('scroll leaves temporary speed', 'gsp_st(c, ladder.temp_speed, 1, 0);', 'gsp_st(c, ladder.temp_speed, 1, r[A9]);', 'SET_SCROLL_SPEED: slowing down'),
+        ('sss temp speed', 'r[A0] = 0;\n    gsp_st(c, ladder.temp_speed, 1, 0);', 'r[A0] = 0;\n    (void)ladder.temp_speed;', 'SET_SCROLL_SPEED: slowing down'),
+        ('scroll leaves temporary speed', 'r[A0] = 0;\n    gsp_st(c, ladder.temp_speed, 1, 0);', 'r[A0] = 0;\n    gsp_st(c, ladder.temp_speed, 1, r[A9]);', 'SET_SCROLL_SPEED: slowing down'),
     ],
     'engine/src/game/screen_transition.cpp': [
         ('initial lines order', '{A3, A0, A1, A0}', '{A3, A1, A0, A0}', 'DO_LINES: a bar'),
@@ -666,6 +662,10 @@ CORR = {
         ('transition keeps bar renderer', 'screen.which_screen, 1, screen.idle', 'screen.which_screen, 1, screen.lines', 'DO_LINES: a bar'),
     ],
     'engine/src/game/progress_screen.cpp': [
+        ('ps dio b2', 'gsp_addxy(c, c->r[A10], c->r[A1])', 'gsp_addxy(c, c->r[A10], c->r[A1] + 1)', 'dma_it_out'),
+        ('ps gravity', 'eq::game::GRAVITY - 0x3000;', 'eq::game::GRAVITY - 0x3000 + 1;', 'MOVE_BITS: a tick'),
+        ('ps block count', 'c->r[A0] = 14 + 40;', 'c->r[A0] = 14 + 39;', 'BLAST_OUT_PROGRESS_TRANS: a block out'),
+        ('ps shake', 'gsp_add(c, c->r[A10], c->r[A1], 0)', 'gsp_add(c, c->r[A10], c->r[A1] + 0x10000, 0)', 'BLAST_OUT_PROGRESS_TRANS: a block out'),
         ('burst misses last chip', 'c->r[A10] = 40;', 'c->r[A10] = 39;', 'CREATE_BITS: burst'),
         ('burst wrong height group', 'c->r[A10] & 3', 'c->r[A10] & 1', 'CREATE_BITS: new group height'),
         ('burst weak vertical velocity', 'native::mov(c, 0x58000)', 'native::mov(c, 0x48000)', 'CREATE_BITS: burst'),
@@ -676,7 +676,7 @@ CORR = {
         ('chip dies a row early', '(255 << 16)', '(254 << 16)', 'MOVE_BITS: off the bottom'),
         ('chip keeps image on death', 'wr_long(c, block + kSource, 0);', '(void)block;', 'MOVE_BITS: off the bottom'),
         ('chip stops moving horizontally', 'c->r[A10] += c->r[A11];', 'c->r[A10] += 0;', 'MOVE_BITS: a tick'),
-        ('chip draws one row lower', '(c->r[A8] & 0xffff0000u)', '((c->r[A8] + 0x10000u) & 0xffff0000u)', 'MOVE_BITS: keep current frame'),
+        ('chip draws one row lower', 'block + kDestination, (c->r[A8] & 0xffff0000u)', 'block + kDestination, ((c->r[A8] + 0x10000u) & 0xffff0000u)', 'MOVE_BITS: keep current frame'),
         ('chip keeps delay', 'wr_word(c, process + kDelay, remaining);', 'wr_word(c, process + kDelay, remaining + 1);', 'MOVE_BITS: keep current frame'),
         ('chip longer frame', 'wr_word(c, process + kDelay, delay);', 'wr_word(c, process + kDelay, delay + 1);', 'MOVE_BITS: the next frame'),
         ('chip repeats frame', 'process + kAnimation, cursor + 48', 'process + kAnimation, cursor', 'MOVE_BITS: the next frame'),
@@ -967,7 +967,7 @@ def main():
     orig = open(p, encoding='utf-8').read()
     only = sys.argv[2:]
     try:
-        for name, old, new in CORR[f]:
+        for name, old, new, *_ in CORR[f]:
             if only and name not in only:
                 continue
             assert orig.count(old) == 1, (name, orig.count(old))

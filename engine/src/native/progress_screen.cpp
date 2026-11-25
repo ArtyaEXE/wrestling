@@ -685,59 +685,6 @@ bool palette_cycle_at(gsp_t *c, Blocks &blk, uint32_t at)
 template <uint32_t A>
 bool palette_cycle_entry(gsp_t *c, Blocks &blk) { return palette_cycle_at(c, blk, A); }
 
-// DO_CROWD_FLASH (a8 = the flash object): hidden (y - 250) for 1..81 ticks, then shown and its animation played
-// (setup_back_anim, JSRP ANIM_CROWD), again.
-namespace dcf {
-constexpr uint32_t TOP = 0xFF9B1460u, R_RND = 0xFF9B1510u, WAKE = 0xFF9B1550u, R_SETUP = 0xFF9B15A0u,
-                   BACK = 0xFF9B1670u;
-}
-Probe p_dcf("DO_CROWD_FLASH: a flash");
-bool crowd_flash_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace dcf;
-    switch (at) {
-    case TOP: break;
-    case R_RND: goto r_rnd;
-    case WAKE: goto wake;
-    case R_SETUP: goto r_setup;
-    case BACK: goto back;
-    default: return false;
-    }
-    for (;;) {
-        hit(p_dcf);
-        LEAF_BLK(TOP, 5);
-        c->r[A0] = mov_ld(c, c->r[A8] + 0xB0, 0);                   // OYPOS
-        c->r[A0] = gsp_sub(c, c->r[A0], 250, 0);
-        gsp_st(c, c->r[A8] + 0xB0, 0, c->r[A0]);
-        c->r[A0] = mov(c, 80);
-        if (!call_leaf(c, R_RND, rndrng0)) return false;
-    r_rnd:
-        LEAF_BLK(R_RND, 2);
-        c->r[A0] = gsp_add(c, c->r[A0], 1, 0);
-        call_original(c, 0xFF818480u, WAKE);                        // PRCSLP a0
-        return false;
-    wake:
-        LEAF_BLK(WAKE, 2);
-        c->r[A1] = mov(c, 0xFF9B1B70u);                             // CROWD_FLASH_ANIM
-        call_original(c, 0xFF9B1210u, R_SETUP);                     // callr setup_back_anim
-        return false;
-    r_setup:
-        LEAF_BLK(R_SETUP, 7);
-        c->r[A0] = mov_ld(c, c->r[A8] + 0xB0, 0);
-        c->r[A0] = gsp_add(c, c->r[A0], 250, 0);
-        gsp_st(c, c->r[A8] + 0xB0, 0, c->r[A0]);
-        c->r[A7] = gsp_add(c, 0xFF9B1610u, 0x60, 0);                // JSRP ANIM_CROWD
-        c->r[A12] -= c->fs[1];
-        gsp_st(c, c->r[A12], 1, c->r[A7]);
-        c->pc = 0xFF9B16A0u;
-        return false;
-    back:
-        LEAF_BLK(BACK, 1);                                          // jauc DO_CROWD_FLASH
-    }
-}
-template <uint32_t A>
-bool crowd_flash_entry(gsp_t *c, Blocks &blk) { return crowd_flash_at(c, blk, A); }
-
 // PROGRESS.ASM DO_JASON_CROWD / DO_TONY_CROWD / DO_VOGEL_CROWD (called from the back animations): on the progress
 // screen (INPREGAME2) a DO_*_CROWD_MOVE process for the object a0. a0, a1, a7, a8 kept.
 // DO_*_CROWD_MOVE (a process, a8 = the object): 1..80 ticks, then one of its two animations (dirqcnt bit 0) through
@@ -749,8 +696,7 @@ constexpr Crowd JASON{0xFF9B1C10u, 0xFF9B1D40u, 0xFF9B1F40u, 0xFF9B2070u},
     TONY{0xFF9B2260u, 0xFF9B2390u, 0xFF9B2590u, 0xFF9B26F0u},
     VOGEL{0xFF9B2910u, 0xFF9B2A40u, 0xFF9B2C40u, 0xFF9B2D70u};
 constexpr uint32_t INPREGAME2 = 9, CROWD_GAMSTATE = 0x010F27E0u;
-Probe p_crowd_start("DO_*_CROWD: a crowd mover"), p_crowd_move("DO_*_CROWD_MOVE: a move"),
-    p_do_flash("DO_FLASH: a crowd flash");
+Probe p_crowd_start("DO_*_CROWD: a crowd mover"), p_crowd_move("DO_*_CROWD_MOVE: a move");
 void mmtm_sp(gsp_t *c, std::initializer_list<int> regs)
 {
     for (const int r : regs) {
@@ -841,37 +787,6 @@ bool crowd_move_entry(gsp_t *c, Blocks &blk) { return crowd_move_at<K>(c, blk, A
 
 // DO_FLASH (called from the back animations): unless reduce_bog, on the progress screen a DO_CROWD_FLASH process for
 // the object a0. a0, a1, a7, a8 kept.
-constexpr uint32_t DO_FLASH = 0xFF9B12F0u, DO_FLASH_BACK = 0xFF9B1430u;
-bool do_flash_at(gsp_t *c, Blocks &blk, bool resume)
-{
-    if (resume) goto back;
-    LEAF_BLK(DO_FLASH, 2);
-    c->r[A14] = mov_ld(c, 0x010F43F0u, 0);                          // reduce_bog
-    if (c->z) {
-        LEAF_BLK(0xFF9B1330u, 4);
-        mmtm_sp(c, {A0, A1, A7, A8});
-        c->r[A8] = mov_ld(c, CROWD_GAMSTATE, 0);
-        gsp_sub(c, c->r[A8], INPREGAME2, 0);
-        if (c->z) {
-            hit(p_do_flash);
-            LEAF_BLK(0xFF9B13B0u, 4);
-            c->r[A8] = mov(c, c->r[A0]);
-            c->r[A1] = 0;
-            c->z = 1;
-            c->r[A7] = mov(c, 0xFF9B1460u);                         // DO_CROWD_FLASH
-            if (!call_leaf(c, DO_FLASH_BACK, getprc)) return false;
-        }
-    back:
-        LEAF_BLK(DO_FLASH_BACK, 1);                                 // NO_DO_THIS
-        mmfm_sp(c, {A8, A7, A1, A0});
-    }
-    LEAF_BLK(0xFF9B1450u, 1);
-    leaf_rets(c);
-    return true;
-}
-bool do_flash(gsp_t *c, Blocks &blk) { return do_flash_at(c, blk, false); }
-bool do_flash_back(gsp_t *c, Blocks &blk) { return do_flash_at(c, blk, true); }
-
 }  // namespace
 
 bool register_progress_screen(const SymbolLookup &sym, std::string &error)
@@ -906,17 +821,10 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {pcy::LOOP, leaf_entry<palette_cycle_entry<pcy::LOOP>>},
                                    {pcy::R_PAL, leaf_entry<palette_cycle_entry<pcy::R_PAL>>},
                                    {pcy::WAKE, leaf_entry<palette_cycle_entry<pcy::WAKE>>},
-                                   {dcf::TOP, leaf_entry<crowd_flash_entry<dcf::TOP>>},
-                                   {dcf::R_RND, leaf_entry<crowd_flash_entry<dcf::R_RND>>},
-                                   {dcf::WAKE, leaf_entry<crowd_flash_entry<dcf::WAKE>>},
-                                   {dcf::R_SETUP, leaf_entry<crowd_flash_entry<dcf::R_SETUP>>},
-                                   {dcf::BACK, leaf_entry<crowd_flash_entry<dcf::BACK>>},
                                    {fpc::R_SND, leaf_entry<flash_pcurs_entry<fpc::R_SND>>},
                                    {fpc::LOOP, leaf_entry<flash_pcurs_entry<fpc::LOOP>>},
                                    {fpc::MID, leaf_entry<flash_pcurs_entry<fpc::MID>>},
                                    {fpc::END, leaf_entry<flash_pcurs_entry<fpc::END>>},
-                                   {DO_FLASH, leaf_entry<do_flash>},
-                                   {DO_FLASH_BACK, leaf_entry<do_flash_back>},
                                    {JASON.start + 0, leaf_entry<crowd_start_entry<JASON, JASON.start + 0>>},
                                    {JASON.start + 0x100, leaf_entry<crowd_start_entry<JASON, JASON.start + 0x100>>},
                                    {JASON.move + 0, leaf_entry<crowd_move_entry<JASON, JASON.move + 0>>},

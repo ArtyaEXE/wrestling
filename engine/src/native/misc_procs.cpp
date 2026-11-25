@@ -1,4 +1,4 @@
-// Coin handling, player start buttons, switch events, credits, ending text and DCS logo animation.
+// Credits, ending text, sound level fades, DCS logo pixels and string rendering.
 #include "native/native.h"
 
 #include <utility>
@@ -10,59 +10,6 @@ namespace {
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
 constexpr uint32_t PRCSLP = 0xFF818480u, SUCIDE = 0xFF8185E0u;
-
-// WRESTLE.ASM switch_unstack (__blk266 #lp): the switch events queued since the last tick (swstack_p up to
-// swstacktop), while there is a free process: each event's switch number (low 5 bits) picks a switch_t entry
-// (3 words: id, routine) - none: skipped; one: a process (GETPRC, a13 = ACTIVE). RETS.
-namespace swu {
-constexpr uint32_t TOP = 0xFF81D2F0u, MORE = 0xFF81D360u, R_GP = 0xFF81D4F0u, SWSTACK_P = 0x010F22C0u, SWSTACKTOP = 0x010F26E0u,
-                   FREE = 0x01000020u, SWITCH_T = 0xFF81D510u, ACTIVE = 0x01000000u;
-}
-Probe p_swu("switch_unstack: an event"), p_swu_proc("switch_unstack: a process");
-// MORE: mainlp's native copy found the stack not empty and hands over here.
-bool switch_unstack_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace swu;
-    if (at == R_GP) goto r_gp;
-    if (at == MORE) goto more;
-    for (;;) {
-        LEAF_BLK(TOP, 3);
-        c->r[A3] = mov_ld(c, SWSTACK_P, 1);
-        gsp_sub(c, c->r[A3], SWSTACKTOP, 0);
-        if (c->z) break;
-    more:
-        LEAF_BLK(MORE, 2);
-        c->r[A0] = mov_ld(c, FREE, 1);
-        if (c->z) break;
-        hit(p_swu);
-        LEAF_BLK(0xFF81D3A0u, 10);
-        c->r[A0] = mov_ld(c, c->r[A3], 0);
-        c->r[A3] += c->fs[0];
-        gsp_st(c, SWSTACK_P, 1, c->r[A3]);
-        c->r[A0] = gsp_sll(c, c->r[A0], 27);
-        c->r[A0] = gsp_srl(c, c->r[A0], 23);
-        c->r[A2] = mov(c, c->r[A0]);
-        c->r[A2] = gsp_add(c, c->r[A2], c->r[A0], 0);
-        c->r[A2] = gsp_add(c, c->r[A2], c->r[A0], 0);
-        c->r[A2] = gsp_add(c, c->r[A2], SWITCH_T, 0);
-        c->r[A1] = mov_ld(c, c->r[A2], 0);
-        c->r[A2] += c->fs[0];
-        if (c->z) continue;
-        hit(p_swu_proc);
-        LEAF_BLK(0xFF81D480u, 3);
-        c->r[A7] = mov_ld(c, c->r[A2], 1);
-        c->r[A2] += c->fs[1];
-        c->r[A13] = mov(c, ACTIVE);
-        if (!call_leaf(c, R_GP, getprc)) return false;
-    r_gp:
-        LEAF_BLK(R_GP, 1);                                          // jruc #lp
-    }
-    LEAF_BLK(0xFF81D500u, 1);                                       // #x
-    leaf_rets(c);
-    return true;
-}
-template <uint32_t A>
-bool switch_unstack_entry(gsp_t *c, Blocks &blk) { return switch_unstack_at(c, blk, A); }
 
 // SPECIAL.ASM ROTATE_TEXT (a process; a9 = the angle step count, a10 = the text objects' id, a13's list from
 // FIND_ALL_TEXT): every 2 ticks the line's height and scale from SIN_TABLE (WORK_OUT_LINE_Y_AND_SCALE), put on
@@ -186,76 +133,6 @@ r_del:
 }
 template <uint32_t A>
 bool rotate_text_entry(gsp_t *c, Blocks &blk) { return rotate_text_at(c, blk, A); }
-
-// AUDIT.ASM COIN_LOOP (VALID_COIN's drop timing; a10 = the coin's timer byte): SLEEPK 1 while the timer is above 0
-// (DIRQ counts it down); then the credit (SLAM_P, getcoin, audits, counters, credits): the original.
-namespace cl {
-constexpr uint32_t LOOP = 0xFF904B70u, WAKE = 0xFF904BB0u, DONE = 0xFF904BD0u;
-}
-Probe p_coin("COIN_LOOP: a tick");
-bool coin_loop_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace cl;
-    if (at == WAKE) goto wake;
-    for (;;) {
-        LEAF_BLK(LOOP, 2);
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, PRCSLP, WAKE);
-        return false;
-    wake:
-        hit(p_coin);
-        LEAF_BLK(WAKE, 2);
-        c->r[A0] = mov(c, gsp_sext(gsp_rd(c, c->r[A10], 8), 8));    // movb *a10,a0
-        if (!is_gt(c)) break;
-    }
-    continue_original(c, DONE);
-    return false;
-}
-template <uint32_t A>
-bool coin_loop_entry(gsp_t *c, Blocks &blk) { return coin_loop_at(c, blk, A); }
-
-// WRESTLE.ASM plyr_strtb1 / plyr_strtb2 (the start button's process; a8 = the player): not while the game shows
-// diagnostics (GAMSTATE < 0) or the ending (INPARTY), nor for a player already in (PSTATUS): SUCIDE. A player
-// joining: the original.
-namespace ps {
-constexpr uint32_t B1 = 0xFF81DB90u, B2 = 0xFF81DBB0u, GO = 0xFF81DBC0u, JOIN = 0xFF81DCB0u, GAMSTATE = 0x010F27E0u,
-                   PSTATUS = 0x010F2260u, INPARTY = 6;
-}
-Probe p_ps_in("plyr_strtb: the player is in already"), p_ps_join("plyr_strtb: a player joins (the original)");
-bool plyr_start_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace ps;
-    if (at == B1) {
-        LEAF_BLK(B1, 2);
-        c->r[A8] = 0;                                               // clr
-        c->z = 1;
-    } else {
-        LEAF_BLK(B2, 1);
-        c->r[A8] = 1;                                               // movk
-    }
-    LEAF_BLK(GO, 2);                                                // #go
-    c->r[A0] = mov_ld(c, GAMSTATE, 0);
-    if (!c->n) {
-        LEAF_BLK(0xFF81DC10u, 2);
-        gsp_sub(c, c->r[A0], INPARTY, 0);
-        if (!c->z) {
-            LEAF_BLK(0xFF81DC50u, 3);
-            c->r[A14] = mov_ld(c, PSTATUS, 0);
-            c->z = !((c->r[A14] >> (c->r[A8] & 31)) & 1);           // btst a8,a14
-            if (c->z) {
-                hit(p_ps_join);
-                continue_original(c, JOIN);
-                return false;
-            }
-            hit(p_ps_in);
-        }
-    }
-    LEAF_BLK(0xFF81EFA0u, 1);                                       // #die
-    c->pc = SUCIDE;
-    return false;
-}
-template <uint32_t A>
-bool plyr_start_entry(gsp_t *c, Blocks &blk) { return plyr_start_at(c, blk, A); }
 
 // AUDIT.ASM, the credits screen process (crd_updatetxt's page, __blk8): after the text, #lp - 4 seconds of ticks
 // (SLEEPK 1), each the buttons of both players (get_all_buttons_cur2); a button: bounce_snd (triple_sound), then the
@@ -882,28 +759,17 @@ bool print_string_entry(gsp_t *c, Blocks &blk) { return print_string_at(c, blk, 
 
 bool register_misc_procs(const SymbolLookup &sym, std::string &error)
 {
-    const std::pair<const char *, uint32_t> syms[] = {{"switch_unstack", swu::TOP},
-                                                      {"ROTATE_TEXT", rt::TOP},
-                                                      {"COIN_LOOP", cl::LOOP}, {"plyr_strtb1", ps::B1}, {"plyr_strtb2", ps::B2}};
-    for (const auto &[name, addr] : syms)
-        if (need(sym, name, error) != addr) {
-            if (error.empty()) error = std::string("misc processes: not laid out as expected: ") + name;
-            return false;
-        }
+    if (need(sym, "ROTATE_TEXT", error) != rt::TOP) {
+        if (error.empty()) error = "ROTATE_TEXT is not at the expected address";
+        return false;
+    }
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {swu::TOP, leaf_entry<switch_unstack_entry<swu::TOP>>},
-        {swu::MORE, leaf_entry<switch_unstack_entry<swu::MORE>>},
-        {swu::R_GP, leaf_entry<switch_unstack_entry<swu::R_GP>>},
         {rt::TOP, leaf_entry<rotate_text_entry<rt::TOP>>},
         {rt::R_SLP, leaf_entry<rotate_text_entry<rt::R_SLP>>},
         {rt::R_WORK, leaf_entry<rotate_text_entry<rt::R_WORK>>},
         {rt::R_PUT, leaf_entry<rotate_text_entry<rt::R_PUT>>},
         {rt::R_DEL, leaf_entry<rotate_text_entry<rt::R_DEL>>},
         {rt::WORK, leaf_entry<rt_work>},
-        {cl::LOOP, leaf_entry<coin_loop_entry<cl::LOOP>>},
-        {cl::WAKE, leaf_entry<coin_loop_entry<cl::WAKE>>},
-        {ps::B1, leaf_entry<plyr_start_entry<ps::B1>>},
-        {ps::B2, leaf_entry<plyr_start_entry<ps::B2>>},
         {rt::PUT, leaf_entry<rt_put>},
     };
     for (const auto &[addr, fn] : entries)

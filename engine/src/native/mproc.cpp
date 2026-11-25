@@ -315,15 +315,12 @@ bool sucide(gsp_t *c, Blocks &blk)
 
 
 // WRESTLE.ASM mainlp: the main loop. process_dispatch (all processes for a tick), then - a13 is 0 there, else the
-// original's ERRORLOG - RAND stirred with HCOUNT and sp, switch_unstack (an empty switch queue: natively; a switch to
-// start a process for: the original), snd_update, PCNT + 1.
+// original's ERRORLOG - RAND stirred with HCOUNT and sp, switch_unstack, snd_update, PCNT + 1.
 namespace ml {
 constexpr uint32_t MAINLP = 0xFF81D060u, R_PD = 0xFF81D090u, ML_ERR = 0xFF81D0B0u, MAINPOK = 0xFF81D160u,
-                   R_UNSTACK = 0xFF81D240u, R_SND = 0xFF81D270u, UNSTACK = 0xFF81D2F0u, UNSTACK_MORE = 0xFF81D360u,
-                   UNSTACK_X = 0xFF81D500u, SND_UPDATE = 0xFF8AD7C0u;
-constexpr uint32_t RAND_A = 0x0105C450u, HCOUNT_A = 0xC00001C0u, PCNT_A = 0x010F22A0u, SWSTACK_P = 0x010F22C0u,
-                   SWSTACKTOP = 0x010F26E0u;
-Probe p_ml("mainlp: a tick"), p_ml_sw("mainlp: a switch queued (the original)"), p_ml_err("mainlp: a13 left set (the original)");
+                   R_UNSTACK = 0xFF81D240u, R_SND = 0xFF81D270u, UNSTACK = 0xFF81D2F0u, SND_UPDATE = 0xFF8AD7C0u;
+constexpr uint32_t RAND_A = 0x0105C450u, HCOUNT_A = 0xC00001C0u, PCNT_A = 0x010F22A0u;
+Probe p_ml("mainlp: a tick"), p_ml_err("mainlp: a13 left set (the original)");
 }  // namespace ml
 
 bool mainlp_at(gsp_t *c, Blocks &blk, uint32_t at)
@@ -358,17 +355,8 @@ mainpok:
     c->r[A1] = gsp_rl(c, c->r[A1], c->r[A14] & 31);
     c->r[A1] = gsp_add(c, c->r[A1], c->r[GSP_SP], 0);
     gsp_st(c, RAND_A, 1, c->r[A1]);
-    gsp_push(c, R_UNSTACK);                                         // callr switch_unstack
-    LEAF_BLK(UNSTACK, 3);
-    c->r[A3] = mov_ld(c, SWSTACK_P, 1);
-    gsp_sub(c, c->r[A3], SWSTACKTOP, 0);
-    if (!c->z) {
-        hit(p_ml_sw);
-        continue_original(c, UNSTACK_MORE);
-        return false;
-    }
-    LEAF_BLK(UNSTACK_X, 1);
-    leaf_rets(c);
+    call_original(c, UNSTACK, R_UNSTACK);
+    return false;
 r_unstack:
     LEAF_BLK(R_UNSTACK, 1);
     call_original(c, SND_UPDATE, R_SND);                            // calla snd_update
@@ -416,7 +404,7 @@ bool register_mproc(const SymbolLookup &sym, std::string &error)
             return false;
         }
     if (sym("mainpok") != ml::MAINPOK || sym("switch_unstack") != ml::UNSTACK || sym("RAND") != ml::RAND_A ||
-        sym("swstack_p") != ml::SWSTACK_P || sym("snd_update") != ml::SND_UPDATE) {
+        sym("snd_update") != ml::SND_UPDATE) {
         error = "WRESTLE.ASM is not laid out as expected (mainlp)";
         return false;
     }

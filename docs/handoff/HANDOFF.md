@@ -93,6 +93,7 @@ engine/native/natives.txt  адреса, где переведённый код 
 | `select_messages.cpp` | Смена палитр двух надписей, приглашения вставить монету или нажать Start, мигание и проверка входа игрока. |
 | `select_cursor.cpp` | Размещение рамки и плашки, подсветка, опрос кнопок и направлений, задержки перемещения, переход к ручному и случайному выбору. |
 | `select_navigation.cpp` | Ход по сетке из восьми бойцов, случайный выбор для обоих игроков, случайные шаги и движение к выбранной ячейке. |
+| `selection_wait.cpp` | Ожидание игроков и ввода инициалов, запуск цикла палитры, заключительная пауза экрана выбора. |
 | `cabinet_input.cpp` | Очередь событий кнопок, проверка свободных процессов, таймер монеты и допуск игрока по кнопке Start. |
 | `attract_scenes.cpp` | Покадровая отрисовка бойцов и движение фона заставки, ввод секретной последовательности финала, сбор и вращение букв финальной надписи. |
 | `match_choice.cpp` | Выбор режима двумя игроками: независимое управление, подтверждение, совместная игра и таймер. |
@@ -108,13 +109,13 @@ engine/native/natives.txt  адреса, где переведённый код 
 
 ### 6.1. Сразу
 
-Дальше в `src/native/select.cpp` идут ожидание окончания выбора, последние 30 тиков и процессы ожидания ввода инициалов. Проверить вход нового игрока во время финальной паузы и три проверки существования процессов при смене палитры.
+Дальше — цикл ввода инициалов из `HSTD.ASM` и отображение его таймера. Проверить граничное значение 750, сохранение регистров через сон, реакции на кнопки и джойстик, создание и смену цифры.
 
 В `src/native/wrestle.cpp` осталось восемь переходников для действующих вызовов из старых модулей. Условия секретных приёмов (`call a0`) по-прежнему исполняются из модулей бойцов.
 
 ### 6.2. Старый натив (`engine/src/native/`, около 13,4 тыс. строк в 34 файлах C++), переписать начисто
 
-Модули `src/native/progress_screen.cpp` и `src/native/misc_procs.cpp` полностью перенесены и убраны из сборки. В очереди `select.cpp` 713 (выбор бойца), `particles.cpp` 1026, `idle_loops.cpp` 1013, `display.cpp` 928 (очередь DMA), `pal.cpp`, `lifebar.cpp`, `util_misc.cpp`, `movers.cpp`, `bakgnd.cpp`, `dirq.cpp`, `sound.cpp`, `watchers.cpp`, `ropes.cpp`, `mproc.cpp` (планировщик), `meters.cpp`, `anim_draw.cpp`, `cmos.cpp`, `crowd.cpp`, `objects.cpp`, `screen_fx.cpp`, `waits.cpp`, `secret_actions.cpp`, `rets_blocks.cpp`, `game_loop.cpp`, `getup_meter.cpp`, `shaker.cpp`, `snd_update.cpp`, `timer.cpp`, а также `bozo_check` в `holds.cpp` и `round_award` в `strikes.cpp`.
+Модули `src/native/progress_screen.cpp` и `src/native/misc_procs.cpp` полностью перенесены и убраны из сборки. В очереди `select.cpp` 542 (выбор бойца), `particles.cpp` 1026, `idle_loops.cpp` 1013, `display.cpp` 928 (очередь DMA), `pal.cpp`, `lifebar.cpp`, `util_misc.cpp`, `movers.cpp`, `bakgnd.cpp`, `dirq.cpp`, `sound.cpp`, `watchers.cpp`, `ropes.cpp`, `mproc.cpp` (планировщик), `meters.cpp`, `anim_draw.cpp`, `cmos.cpp`, `crowd.cpp`, `objects.cpp`, `screen_fx.cpp`, `waits.cpp`, `secret_actions.cpp`, `rets_blocks.cpp`, `game_loop.cpp`, `getup_meter.cpp`, `shaker.cpp`, `snd_update.cpp`, `timer.cpp`, а также `bozo_check` в `holds.cpp` и `round_award` в `strikes.cpp`.
 
 Ещё остаются 29 редких команд ANIM и непокрытые ветки (их список — в `docs/REWRITE.md`). Перед ними нужен заход на покрытие: monkey-сценарии за каждого бойца и режима.
 

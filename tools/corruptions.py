@@ -246,6 +246,15 @@ CORR = {
         ('select switches random row', 'c->r[A11] ^= 1;', 'c->r[A11] ^= 2;'),
         ('select random approach gate', 'if (!native::mov(c, c->r[A0])) return choose_direction(c);', 'if (native::mov(c, c->r[A0])) return choose_direction(c);'),
     ],
+    'engine/src/game/selection_wait.cpp': [
+        ('select final wait', 'native::mov(c, 30)', 'native::mov(c, 29)'),
+        ('select waits past blow out', 'c->r[A0] ? finish(c) : tick_final(c)', 'c->r[A0] ? tick_final(c) : finish(c)'),
+        ('select ignores old players', 'if (c->r[A14]) return wait_active(c);', 'if (!c->r[A14]) return wait_active(c);'),
+        ('select waiting counts negatives', 'if (native::is_p(c))', 'if (!c->z)'),
+        ('select initials wrong process', 'c->r[A10], eq::game::HI_INPUT_PID, 0', 'c->r[A10], eq::game::HI_INPUT_PID2, 0'),
+        ('select initials wrong cycle', 'c->r[A0] = eq::game::CYCPID;', 'c->r[A0] = eq::game::CYCPID2;'),
+        ('select skips initials recheck', 'c->z ? query(c, 0x1e0) : check(c)', 'c->z ? check(c) : query(c, 0x1e0)'),
+    ],
     'engine/src/game/select_cursor.cpp': [
         ('select rnd tick', '--c->r[A6] ? refresh_cursor(c)', '--c->r[A6] != 1 ? refresh_cursor(c)'),
         ('cursor loses direction priority', '{2, 1, 4, 8}', '{1, 2, 4, 8}'),
@@ -384,7 +393,6 @@ CORR = {
         ('digit table', '        c->r[A0] = gsp_add(c, c->r[A0], 0xFF976C10u, 0);            // digits_tbl', '        c->r[A0] = gsp_add(c, c->r[A0], 0xFF976C30u, 0);'),
         ('obj_on bit', '    c->r[A0] &= ~0x400u;', '    c->r[A0] &= ~0x200u;'),
         ('clock sound', '    c->r[A0] = mov(c, 0x0A);', '    c->r[A0] = mov(c, 0x0B);'),
-        ('select final wait', '        c->r[A8] = mov(c, 30);', '        c->r[A8] = mov(c, 29);'),
         ('digit shift', '        c->r[A0] = gsp_srl(c, c->r[A0], 6);', '        c->r[A0] = gsp_srl(c, c->r[A0], 5);'),
         ('flashme color', '    gsp_st(c, c->r[A8] + 0x160, 0, c->r[A9]);', '    gsp_st(c, c->r[A8] + 0x160, 0, c->r[A9] + 1);'),
         ('picked flash', '        c->r[A14] ^= 0x4;                                           // M_CONZER', '        c->r[A14] ^= 0x8;'),

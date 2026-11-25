@@ -246,6 +246,10 @@ CORR = {
         ('choice requires both confirmations', '(c->r[A0] & ~c->r[A9] & 3u)', '(c->r[A0] & ~c->r[A9] & 0u)'),
     ],
     'engine/src/game/match_prompt.cpp': [
+        ('pal cycle obj2', '{0u, 32u}', '{0u, 0u}'),
+        ('palette cycle delay', 'prompt.sleep, 4, kPaletteWake', 'prompt.sleep, 3, kPaletteWake'),
+        ('palette cycle next pointer', 'c->r[A0] = native::mov_ld(c, c->r[A10], 1);\n    c->r[A10] += c->fs[1];', 'c->r[A0] = native::mov_ld(c, c->r[A10], 1);\n    c->r[A10] += 64;'),
+        ('palette cycle restarts one late', 'c->r[A10] = c->r[A8];\n    c->r[A11] = c->r[A9];', 'c->r[A10] = c->r[A8] + (rd_long(c, c->r[A8] + 32) ? 32 : 0);\n    c->r[A11] = c->r[A9];'),
         ('move on step', '24u << 16', '23u << 16'),
         ('move done y', '255u << 16', '254u << 16'),
         ('box wait time', '4 * eq::display::TSEC', '4 * eq::display::TSEC - 1'),
@@ -267,9 +271,6 @@ CORR = {
         ('prompt flash delay', 'prompt.sleep, 3, Bright ? kDim', 'prompt.sleep, 2, Bright ? kDim'),
         ('prompt flash intensity', 'r[A9] = 0x1f1f', 'r[A9] = 0x1e1e'),
         ('prompt flash count', '    r[A11] = 3;', '    r[A11] = 2;'),
-    ],
-    'engine/src/native/progress_screen.cpp': [
-        ('pal cycle obj2', '            c->r[A14] = mov_ld(c, c->r[A11] + 0x20, 1);', '            c->r[A14] = mov_ld(c, c->r[A11], 1);'),
     ],
     'engine/src/native/select.cpp': [
         ('join other start', '        c->r[A0] ^= 1;                                              // xori 1,a0: the other player', '        c->r[A0] ^= 0;'),

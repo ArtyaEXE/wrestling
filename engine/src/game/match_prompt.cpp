@@ -6,7 +6,7 @@ namespace wwf::game {
 namespace {
 struct {
     uint32_t objects, palette, sleep, top_plate, white_plate, yellow_text, white_text;
-    uint32_t cursors, sound, suicide;
+    uint32_t cursors, sound, suicide, palette_cycle;
     uint32_t world_y, background_update, highlight, question_type, ind_select, buttons, sticks;
 } prompt;
 constexpr uint32_t palette_returns[] = {0xff9b4990u, 0xff9b4a80u, 0xff9b4b70u, 0xff9b4c60u};
@@ -262,13 +262,41 @@ int after_stick(gsp_t *c)
 }
 
 
+constexpr uint32_t kPaletteNext = 0xff9b5490u, kPaletteFound = 0xff9b54e0u, kPaletteWake = 0xff9b5590u;
+native::Probe paletteStep("palette_cycle: a step");
+
+int next_prompt_palette(gsp_t *c)
+{
+    c->r[A0] = native::mov_ld(c, c->r[A10], 1);
+    c->r[A10] += c->fs[1];
+    if (!c->r[A0]) return native::continue_original(c, prompt.palette_cycle);
+    native::hit(paletteStep);
+    return native::call_original(c, prompt.palette, kPaletteFound);
+}
+
+int start_palette_cycle(gsp_t *c)
+{
+    c->r[A10] = c->r[A8];
+    c->r[A11] = c->r[A9];
+    return next_prompt_palette(c);
+}
+
+int apply_pair_palette(gsp_t *c)
+{
+    for (const auto offset : {0u, 32u}) {
+        c->r[A14] = native::mov_ld(c, c->r[A11] + offset, 1);
+        gsp_st(c, c->r[A14] + eq::display::OPAL, 0, c->r[A0]);
+    }
+    return sleep(c, prompt.sleep, 4, kPaletteWake);
+}
+
 } // namespace
 
 bool register_match_prompt(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     prompt = {s("sel_objects"), s("pal_getf"), s("PRCSLP"), s("DPLT_P2P"), s("DPLT_W_P"), s("WSF_Y_P"), s("WSF_W_P"),
-              s("pcurs_obj"), s("triple_sound"), s("SUCIDE"), s("WORLDTLY"), s("BGND_UD1"),
+              s("pcurs_obj"), s("triple_sound"), s("SUCIDE"), s("palette_cycle"), s("WORLDTLY"), s("BGND_UD1"),
               s("hilight"), s("question_type"), s("ind_select"), s("get_all_buttons_cur"), s("get_all_sticks_cur")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
@@ -290,7 +318,9 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
         {kChoiceSound, highlight_choice, "prompt: choice sound"},
         {kChoiceSleep, [](gsp_t *c){ return sleep(c, prompt.sleep, 1, kReadButtons); }, "prompt: wait for input"},
         {kReadButtons, read_buttons, "prompt: read buttons"}, {kButtons, after_buttons, "prompt: check buttons"},
-        {kStick, after_stick, "prompt: move choice"}
+        {kStick, after_stick, "prompt: move choice"},
+        {prompt.palette_cycle, start_palette_cycle, "palette_cycle"}, {kPaletteNext, next_prompt_palette, "palette_cycle: next"},
+        {kPaletteFound, apply_pair_palette, "palette_cycle: update both sprites"}, {kPaletteWake, next_prompt_palette, "palette_cycle: wake"}
     };
     if (!error.empty()) return false;
     for (const auto &[addr, fn, name] : entries) {

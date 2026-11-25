@@ -272,7 +272,6 @@ bool register_waits(const SymbolLookup &sym, std::string &error);
 bool register_cmos(const SymbolLookup &sym, std::string &error);
 bool register_dirq(const SymbolLookup &sym, std::string &error);
 bool register_select(const SymbolLookup &sym, std::string &error);
-bool register_progress_screen(const SymbolLookup &sym, std::string &error);
 bool register_watchers(const SymbolLookup &sym, std::string &error);
 bool register_idle_loops(const SymbolLookup &sym, std::string &error);
 bool register_util_misc(const SymbolLookup &sym, std::string &error);

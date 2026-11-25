@@ -98,7 +98,6 @@ add_executable(wwf_engine
   src/native/cmos.cpp
   src/native/dirq.cpp
   src/native/select.cpp
-  src/native/progress_screen.cpp
   src/native/watchers.cpp
   src/native/idle_loops.cpp
   src/native/util_misc.cpp

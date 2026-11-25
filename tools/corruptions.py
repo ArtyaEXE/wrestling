@@ -236,6 +236,13 @@ CORR = {
         ('switch stack bit', '            c->r[A1] = 31;                                          // movk', '            c->r[A1] = 30;'),
         ('dirq bog', '        gsp_st(c, DMA_BOG, 0, c->r[A14]);', '        gsp_st(c, DMA_BOG, 0, c->r[A14] + 1);'),
     ],
+    'engine/src/game/select_cursor.cpp': [
+        ('place cursor p2', 'r[A2] += 2;', 'r[A2] += 3;'),
+        ('select cursor y offset', 'gsp_add(c, r[A3], 2, 0)', 'gsp_add(c, r[A3], 1, 0)'),
+        ('select wrong slot stride', 'r[A11] << 5', 'r[A11] << 4'),
+        ('select shifts plate', 'set_position(c, r[A8], r[A2], r[A3]);', 'set_position(c, r[A8], r[A2] + 2, r[A3]);'),
+        ('select offset unshared slot', 'gsp_sub(c, r[A11], r[A8], 0) == 0', 'gsp_sub(c, r[A11], r[A8], 0) != 0'),
+    ],
     'engine/src/game/select_messages.cpp': [
         ('select blink cntr', 'wr_word(c, counter, 22);', 'wr_word(c, counter, 21);'),
         ('join shows wrong image', 'insert_coin ? join.insert : join.start', 'insert_coin ? join.start : join.insert'),
@@ -360,7 +367,6 @@ CORR = {
         ('digit table', '        c->r[A0] = gsp_add(c, c->r[A0], 0xFF976C10u, 0);            // digits_tbl', '        c->r[A0] = gsp_add(c, c->r[A0], 0xFF976C30u, 0);'),
         ('obj_on bit', '    c->r[A0] &= ~0x400u;', '    c->r[A0] &= ~0x200u;'),
         ('clock sound', '    c->r[A0] = mov(c, 0x0A);', '    c->r[A0] = mov(c, 0x0B);'),
-        ('place cursor p2', '            c->r[A2] = gsp_add(c, c->r[A2], 2, 0);', '            c->r[A2] = gsp_add(c, c->r[A2], 3, 0);'),
         ('select final wait', '        c->r[A8] = mov(c, 30);', '        c->r[A8] = mov(c, 29);'),
         ('digit shift', '        c->r[A0] = gsp_srl(c, c->r[A0], 6);', '        c->r[A0] = gsp_srl(c, c->r[A0], 5);'),
         ('flashme color', '    gsp_st(c, c->r[A8] + 0x160, 0, c->r[A9]);', '    gsp_st(c, c->r[A8] + 0x160, 0, c->r[A9] + 1);'),

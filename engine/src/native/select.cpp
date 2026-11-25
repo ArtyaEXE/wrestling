@@ -12,42 +12,7 @@ constexpr uint32_t PRCSLP_A = 0xFF818480u;
 
 constexpr uint32_t GET_START_CUR = 0xff813d00u, GET_START_DOWN = 0xff813dd0u;
 
-// __blk261 #place_cursor: the cursor (HILITE) and its plate (HIPLATE) onto slot a11's position; player 2's cursor
-// 2 pixels off when on player 1's slot.
-constexpr uint32_t PLACE_CURSOR = 0xFF973020u, HILITE = 0x100, HIPLATE = 0x120;
-bool place_cursor(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(PLACE_CURSOR, 12);
-    push_regs(c, {A2, A3, A7, A8});
-    c->r[A1] = mov(c, c->r[A11]);
-    c->r[A1] = gsp_sll(c, c->r[A1], 5);
-    c->r[A1] = gsp_add(c, c->r[A1], 0xFF96CD90u, 0);                // crouton_pos_table
-    c->r[A2] = mov_ld(c, c->r[A1], 0);
-    c->r[A1] += c->fs[0];
-    c->r[A3] = mov_ld(c, c->r[A1], 0);
-    c->r[A7] = mov_ld(c, c->r[A13] + HILITE, 1);
-    c->r[A8] = mov_ld(c, c->r[A13] + HIPLATE, 1);
-    gsp_st(c, c->r[A8] + 0x90, 0, c->r[A2]);                        // OXPOS
-    gsp_st(c, c->r[A8] + 0xB0, 0, c->r[A3]);                        // OYPOS
-    c->r[A10] = mov(c, c->r[A10]);
-    if (!c->z) {
-        LEAF_BLK(0xFF973150u, 4);
-        c->r[A8] = mov_ld(c, 0x01163440u, 1);                       // kp_p1cursor
-        c->r[A8] = mov_ld(c, c->r[A8] + 0x60, 0);                   // PA11
-        gsp_sub(c, c->r[A11], c->r[A8], 0);
-        if (c->z) {
-            LEAF_BLK(0xFF9731C0u, 2);
-            c->r[A2] = gsp_add(c, c->r[A2], 2, 0);
-            c->r[A3] = gsp_add(c, c->r[A3], 2, 0);
-        }
-    }
-    LEAF_BLK(0xFF9731E0u, 4);                                       // #p1
-    gsp_st(c, c->r[A7] + 0x90, 0, c->r[A2]);
-    gsp_st(c, c->r[A7] + 0xB0, 0, c->r[A3]);
-    pop_regs(c, {A8, A7, A3, A2});
-    leaf_rets(c);
-    return true;
-}
+constexpr uint32_t PLACE_CURSOR = 0xff973020u, HILITE = 0x100, HIPLATE = 0x120;
 
 // __blk261 #waitloop (not random select): the cursor placed, the highlights flashed (z toggled), SLEEPK 1 (a6, a7 on
 // the a12 stack), every 9 ticks a FLASHME process; time out / start + up / a button / the stick: the original.
@@ -82,7 +47,8 @@ bool select_loop_at(gsp_t *c, Blocks &blk, uint32_t at)
     for (;;) {
         hit(p_sl);
         LEAF_BLK(WL, 1);
-        if (!call_leaf(c, R_PLACE, place_cursor)) return false;
+        call_original(c, PLACE_CURSOR, R_PLACE);
+        return false;
     r_place:
         LEAF_BLK(R_PLACE, 12);
         for (uint32_t o : {HIPLATE, HILITE}) {
@@ -708,7 +674,8 @@ bool picked_at(gsp_t *c, Blocks &blk, uint32_t at)
         return false;
     lp_wake:
         LEAF_BLK(LP_WAKE, 1);
-        if (!call_leaf(c, LP_R, place_cursor)) return false;
+        call_original(c, PLACE_CURSOR, LP_R);
+        return false;
     lp_r:
         LEAF_BLK(LP_R, 1);                                          // jruc #lp
     }
@@ -837,7 +804,6 @@ bool join_countdown_entry(gsp_t *c, Blocks &blk) { return join_countdown_at(c, b
 bool register_select(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {PLACE_CURSOR, leaf_entry<place_cursor>},
         {sl::WL, leaf_entry<select_loop_entry<sl::WL>>},
         {sl::R_PLACE, leaf_entry<select_loop_entry<sl::R_PLACE>>},
         {sl::WAKE, leaf_entry<select_loop_entry<sl::WAKE>>},

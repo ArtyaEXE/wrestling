@@ -568,6 +568,13 @@ CORR = {
         ('im image no flip', "    gsp_st(c, r[A8] + kOctrl, 0, r[A3]);\n    c->fs[0] = 16;", "    c->fs[0] = 16;", 'images (C++)'),
     ],
     'engine/src/game/ladder_blocks.cpp': [
+        ('layout omits tenth image', 'c->r[A4] = 10;', 'c->r[A4] = 9;', 'INIT_BLOC: layout'),
+        ('layout reads height for size', 'block + kSize, 1, gsp_ld(c, image + eq::sys::ISIZEX, 1)', 'block + kSize, 1, gsp_ld(c, image + eq::sys::ISIZEY, 1)', 'INIT_BLOC_STUFF: image'),
+        ('layout loses unclipped source', 'block + kUnclippedSource, 1, gsp_ld(c, image + eq::sys::ISAG, 1)', 'block + kUnclippedSource, 1, 0', 'INIT_BLOC_STUFF: image'),
+        ('layout starts hidden', 'format | 0x80020000u', 'format | 0x00020000u', 'INIT_BLOC_STUFF: image'),
+        ('palette bank shifted', 'c->r[A4] + kDmaPalette, 0, c->r[A0]', 'c->r[A4] + kDmaPalette, 0, c->r[A0] + 0x100', 'GET_PAL_BLOC: new palette'),
+        ('palette wrong reused slot', 'r[A0] = native::mov(c, r[A4]);', 'r[A0] = native::mov(c, r[A4] + kPaletteStride);', 'GET_PAL_BLOC: reuse'),
+        ('layout keeps stale source', 'gsp_st(c, r[A2] + kSource, 1, 0);', '(void)r[A2];', 'INIT_BLOC: layout'),
         ('move bloc right edge', 'r[A0] - 400', 'r[A0] - 401', 'MOVE_BLOC: right half'),
         ('block right direction', 'r[A0] = x - r[A9];', 'r[A0] = x + r[A9];', 'MOVE_BLOC: right half'),
         ('block left direction', 'x - rd_word(c, block) + r[A9]', 'x - rd_word(c, block) - r[A9]', 'MOVE_BLOC: left half'),

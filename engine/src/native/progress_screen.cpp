@@ -1092,72 +1092,10 @@ namespace mp {
 constexpr uint32_t MP = 0xFF9BA180u, R_BG = 0xFF9BA1B0u, R_SIF = 0xFF9BA1F0u, R_GAB = 0xFF9BA240u, R_SSS = 0xFF9BA270u,
                    WAKE = 0xFF9BA2B0u, MP_END = 0xFF9BA2D0u, STILL = 0xFF9BA4B0u, SP_WAKE = 0xFF9BA4F0u,
                    SP_R_SIF = 0xFF9BA520u, SP_R_GAB = 0xFF9BA560u, TAUNTS = 0xFF9BA5A0u, NST = 0xFF9BA640u,
-                   EXIT = 0xFF9BA660u, SIF = 0xFF9B00B0u, SSS = 0xFF9BB020u, SSS_R = 0xFF9BB220u,
+                   EXIT = 0xFF9BA660u, SIF = 0xFF9B00B0u, SSS = 0xFF9BB020u,
                    BGND_UD1 = 0xFF819F80u, GABC2 = 0xFF814420u, PRCSLP = 0xFF818480u;
 }
 Probe p_mp("progress screen: scrolling tick"), p_sp("progress screen: still tick");
-// SET_SCROLL_SPEED: a8 <= 16: slowing down - a9 = RUN_SPEED less (16 - |a8|) / 4 halves, TEMP_SPEED = 0 and the
-// player's wrestler (process_ptrs) back to standing (start_them_doing_stuff). Then (NO_CHANGE_SCROLL_SPEED):
-// WORLDTLX += a9 (doubled while a button is held, a8 one less).
-bool start_them(gsp_t *c, Blocks &blk);
-constexpr uint32_t SSS_R_START = 0xFF9BB1D0u;
-Probe p_sss_slow("SET_SCROLL_SPEED: slowing down");
-bool sss_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    if (at == mp::SSS_R) goto r;
-    if (at == SSS_R_START) goto r_start;
-    LEAF_BLK(mp::SSS, 3);
-    c->r[A0] = mov(c, c->r[A8]);
-    gsp_sub(c, c->r[A0], 16, 0);
-    if (!is_gt(c)) {
-        hit(p_sss_slow);
-        LEAF_BLK(0xFF9BB060u, 13);
-        {
-            const uint32_t t = c->r[A0];                            // abs
-            c->n = static_cast<uint8_t>(t >> 31);
-            c->r[A0] = (t >> 31) ? 0u - t : t;
-            c->z = c->r[A0] == 0;
-            c->v = t == 0x80000000u;
-        }
-        c->r[A0] = gsp_sub(c, c->r[A0], 16, 0);
-        c->r[A0] = gsp_sub(c, 0, c->r[A0], 0);                      // neg
-        c->r[A0] = gsp_srl(c, c->r[A0], 2);
-        c->r[A0] = gsp_sll(c, c->r[A0], 15);
-        c->r[A9] = mov(c, 0x00040000u);                             // RUN_SPEED
-        c->r[A9] = gsp_sub(c, c->r[A9], c->r[A0], 0);
-        c->r[A0] = 0;                                               // clr
-        c->z = 1;
-        gsp_st(c, 0x011B43A0u, 1, c->r[A0]);                        // TEMP_SPEED
-        push_l(c, c->r[A13]);
-        c->r[A13] = mov_ld(c, 0x010F2A60u, 1);                      // process_ptrs
-        c->r[A2] = mov(c, 0xFF9BCCB0u);                             // standing_addr
-        if (!call_leaf(c, SSS_R_START, start_them)) return false;
-    r_start:
-        LEAF_BLK(SSS_R_START, 1);
-        c->r[A13] = pop_l(c);
-    }
-    LEAF_BLK(0xFF9BB1E0u, 2);
-    c->r[A5] = mov(c, c->r[A9]);
-    call_original(c, mp::GABC2, mp::SSS_R);
-    return false;
-r:
-    LEAF_BLK(mp::SSS_R, 1);
-    if (!c->z) {
-        LEAF_BLK(0xFF9BB230u, 2);
-        c->r[A5] = gsp_sll(c, c->r[A5], 1);
-        c->r[A8] = gsp_sub(c, c->r[A8], 1, 0);
-    }
-    LEAF_BLK(0xFF9BB250u, 4);
-    c->r[A4] = mov_ld(c, 0x01000130u, 1);                           // WORLDTLX
-    c->r[A4] = gsp_add(c, c->r[A4], c->r[A5], 0);
-    gsp_st(c, 0x01000130u, 1, c->r[A4]);
-    leaf_rets(c);
-    return true;
-}
-bool sss(gsp_t *c, Blocks &blk) { return sss_at(c, blk, mp::SSS); }
-bool sss_after(gsp_t *c, Blocks &blk) { return sss_at(c, blk, mp::SSS_R); }
-bool sss_r_start(gsp_t *c, Blocks &blk) { return sss_at(c, blk, SSS_R_START); }
-
 bool progress_scroll_at(gsp_t *c, Blocks &blk, uint32_t at)
 {
     using namespace mp;
@@ -1682,44 +1620,13 @@ bool do_flash_at(gsp_t *c, Blocks &blk, bool resume)
 bool do_flash(gsp_t *c, Blocks &blk) { return do_flash_at(c, blk, false); }
 bool do_flash_back(gsp_t *c, Blocks &blk) { return do_flash_at(c, blk, true); }
 
-// start_them_doing_stuff (a13 = a wrestler on the get ready / progress screens, a2 = a table of [legs, torso] script
-// pairs by WRESTLERNUM): normal animation speed, both scripts started (change_anim1a / change_anim2a).
-constexpr uint32_t START_THEM = 0xFF9BC900u, START_THEM_R1 = 0xFF9BC9D0u;
-Probe p_start_them("start_them_doing_stuff");
-bool start_them_at(gsp_t *c, Blocks &blk, bool resume)
-{
-    if (resume) goto r1;
-    hit(p_start_them);
-    LEAF_BLK(START_THEM, 8);
-    c->r[A0] = mov(c, 0x100);
-    gsp_st(c, c->r[A13] + 0x650, 0, c->r[A0]);                      // ANI_SPEED
-    c->r[A1] = mov_ld(c, c->r[A13] + 0x590, 0);                     // WRESTLERNUM
-    c->r[A1] = gsp_sll(c, c->r[A1], 6);
-    c->r[A1] = gsp_add(c, c->r[A1], c->r[A2], 0);
-    c->r[A0] = mov_ld(c, c->r[A1], 1);
-    c->r[A1] += c->fs[1];
-    push_l(c, c->r[A1]);
-    if (!call_leaf(c, START_THEM_R1, change_anim1a)) return false;
-r1:
-    LEAF_BLK(START_THEM_R1, 3);
-    c->r[A1] = pop_l(c);
-    c->r[A0] = mov_ld(c, c->r[A1], 1);
-    c->r[A1] += c->fs[1];
-    if (!call_leaf(c, 0xFF9BCA20u, change_anim2a)) return false;
-    LEAF_BLK(0xFF9BCA20u, 1);
-    leaf_rets(c);
-    return true;
-}
-bool start_them(gsp_t *c, Blocks &blk) { return start_them_at(c, blk, false); }
-bool start_them_r1(gsp_t *c, Blocks &blk) { return start_them_at(c, blk, true); }
-
 }  // namespace
 
 bool register_progress_screen(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<const char *, uint32_t> syms[] = {
         {"SUCIDE", SUCIDE_A},
-        {"PROG_BLOC_START", PROG_BLOC_START}, {"SET_IMAGE_AND_FLASH", mp::SIF},
+        {"PROG_BLOC_START", PROG_BLOC_START}, {"SET_IMAGE_AND_FLASH", mp::SIF}, {"SET_SCROLL_SPEED", mp::SSS},
         {"ANIBOBJ_B", ANIBOBJ_B}, {"ANIM_CROWD", AC}, {"animate_back", ANIMATE_BACK},
         {"SET_GAME_FLASHES2", fl::SGF2}, {"RANDOM_GAME_FLASHES", fl::RGF}, {"setup_back_anim", fl::SETUP},
         {"FLASH_TYPE_1", fl::FLASH_TYPE_1}, {"FLASH_TYPE_2", fl::FLASH_TYPE_2}};
@@ -1782,8 +1689,6 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {pcy::LOOP, leaf_entry<palette_cycle_entry<pcy::LOOP>>},
                                    {pcy::R_PAL, leaf_entry<palette_cycle_entry<pcy::R_PAL>>},
                                    {pcy::WAKE, leaf_entry<palette_cycle_entry<pcy::WAKE>>},
-                                   {mp::SSS, leaf_entry<sss>},
-                                   {mp::SSS_R, leaf_entry<sss_after>},
                                    {mp::MP, leaf_entry<progress_scroll_entry<mp::MP>>},
                                    {mp::R_BG, leaf_entry<progress_scroll_entry<mp::R_BG>>},
                                    {mp::R_SIF, leaf_entry<progress_scroll_entry<mp::R_SIF>>},
@@ -1818,14 +1723,11 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {fpc::LOOP, leaf_entry<flash_pcurs_entry<fpc::LOOP>>},
                                    {fpc::MID, leaf_entry<flash_pcurs_entry<fpc::MID>>},
                                    {fpc::END, leaf_entry<flash_pcurs_entry<fpc::END>>},
-                                   {SSS_R_START, leaf_entry<sss_r_start>},
                                    {fl::RF, leaf_entry<flash_entry<fl::RF>>},
                                    {fl::RF_R1, leaf_entry<flash_entry<fl::RF_R1>>},
                                    {fl::RANDOM_2, leaf_entry<flash_entry<fl::RANDOM_2>>},
                                    {DO_FLASH, leaf_entry<do_flash>},
                                    {DO_FLASH_BACK, leaf_entry<do_flash_back>},
-                                   {START_THEM, leaf_entry<start_them>},
-                                   {START_THEM_R1, leaf_entry<start_them_r1>},
                                    {JASON.start + 0, leaf_entry<crowd_start_entry<JASON, JASON.start + 0>>},
                                    {JASON.start + 0x100, leaf_entry<crowd_start_entry<JASON, JASON.start + 0x100>>},
                                    {JASON.move + 0, leaf_entry<crowd_move_entry<JASON, JASON.move + 0>>},

@@ -23,7 +23,7 @@ namespace N = eq::anim;
 
 struct Addr {
     uint32_t process_ptrs, punch_dtime1, but_offs, but_offs2, joy_offs, switches_cur, switches_down, switches_up,
-        mv_tbl, vln_right_rope, vln_left_rope, vln_right_matedge, vln_left_matedge, xflip_table, gamstate;
+        mv_tbl, vln_right_rope, vln_left_rope, vln_right_matedge, vln_left_matedge, xflip_table, gamstate, start_offs;
 } A;
 
 using native::Probe;
@@ -59,13 +59,19 @@ void but_val(gsp_t *c, uint32_t switches)
     r[A1] = keep;
 }
 
-// The 4 stick bits of player a0 (Z: none).
-void stick_val(gsp_t *c, uint32_t switches)
+// The switch offset table selects a word for each player. AND keeps its sign flag and sets Z from the masked bits.
+void switch_bits(gsp_t *c, uint32_t switches, uint32_t offsets, uint32_t mask)
 {
-    uint32_t *r = c->r;
-    r[A0] = load(c, gsp_add(c, load(c, gsp_add(c, gsp_sll(c, r[A0], 4), A.joy_offs, 0)), switches, 0)) & 0x0F;
-    c->z = r[A0] == 0;
+    const uint32_t index = c->r[A0] << 4;
+    const uint32_t offset = rd_word(c, offsets + index);
+    const uint32_t address = gsp_add(c, switches, offset, 0);
+    c->r[A0] = load(c, address) & mask;
+    c->z = c->r[A0] == 0;
 }
+
+void stick_val(gsp_t *c, uint32_t switches) { switch_bits(c, switches, A.joy_offs, 0x0f); }
+void start_cur(gsp_t *c) { switch_bits(c, A.switches_cur, A.start_offs, 1); }
+void start_down(gsp_t *c) { switch_bits(c, A.switches_down, A.start_offs, 1); }
 
 // a0 = a wrestler: a human's switches (player a0's), a drone's own field.
 void wres_val(gsp_t *c, void (*human)(gsp_t *), uint32_t drone_field)
@@ -392,13 +398,15 @@ bool register_wrestle_leaves(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     A = {s("process_ptrs"), s("punch_dtime1"), s("but_offs"), s("but_offs2"), s("joy_offs"), s("switches_cur"),
          s("switches_down"), s("switches_up"), s("mv_tbl"), s("vln_right_rope"), s("vln_left_rope"),
-         s("vln_right_matedge"), s("vln_left_matedge"), s("__blk335#xflip_table"), s("GAMSTATE")};
+         s("vln_right_matedge"), s("vln_left_matedge"), s("__blk335#xflip_table"), s("GAMSTATE"), s("start_offs")};
     if (!error.empty()) return false;
     const std::tuple<const char *, gsp_native_fn> regs[] = {
         {"get_opp_plyrmode", entry<get_opp_plyrmode>},
         {"get_opp_process", entry<get_opp_process>},
         {"get_process_ptr", entry<get_process_ptr>},
         {"get_punch_dtime", entry<get_punch_dtime>},
+        {"get_start_cur", entry<start_cur>},
+        {"get_start_down", entry<start_down>},
         {"get_but_val_cur", entry<get_but_val_cur>},
         {"get_but_val_down", entry<get_but_val_down>},
         {"get_stick_val_cur", entry<get_stick_val_cur>},

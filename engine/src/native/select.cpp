@@ -10,37 +10,7 @@ enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 }
 
 constexpr uint32_t PRCSLP_A = 0xFF818480u;
 
-// UTIL.ASM get_start_down: a0 = player -> a0 = his start button newly pressed (bit 0 of switches_down), Z if not.
-constexpr uint32_t GET_START_DOWN = 0xFF813DD0u;
-bool get_start_down(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(GET_START_DOWN, 7);
-    c->r[A0] = gsp_sll(c, c->r[A0], 4);
-    c->r[A0] = gsp_add(c, c->r[A0], 0xFF813EA0u, 0);                // start_offs
-    c->r[A0] = mov_ld(c, c->r[A0], 0);
-    c->r[A0] = gsp_add(c, c->r[A0], 0x0105C3C0u, 0);                // switches_down
-    c->r[A0] = mov_ld(c, c->r[A0], 0);
-    c->r[A0] &= 1;
-    c->z = c->r[A0] == 0;
-    leaf_rets(c);
-    return true;
-}
-
-// UTIL.ASM get_start_cur: a0 = player -> a0 = his start button held (bit 0), Z if not.
-constexpr uint32_t GET_START_CUR = 0xFF813D00u;
-bool get_start_cur(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(GET_START_CUR, 7);
-    c->r[A0] = gsp_sll(c, c->r[A0], 4);
-    c->r[A0] = gsp_add(c, c->r[A0], 0xFF813EA0u, 0);                // start_offs
-    c->r[A0] = mov_ld(c, c->r[A0], 0);
-    c->r[A0] = gsp_add(c, c->r[A0], 0x0105C340u, 0);                // switches_cur
-    c->r[A0] = mov_ld(c, c->r[A0], 0);
-    c->r[A0] &= 1;
-    c->z = c->r[A0] == 0;
-    leaf_rets(c);
-    return true;
-}
+constexpr uint32_t GET_START_CUR = 0xff813d00u, GET_START_DOWN = 0xff813dd0u;
 
 // __blk261 #place_cursor: the cursor (HILITE) and its plate (HIPLATE) onto slot a11's position; player 2's cursor
 // 2 pixels off when on player 1's slot.
@@ -176,7 +146,8 @@ bool select_loop_at(gsp_t *c, Blocks &blk, uint32_t at)
         }
         LEAF_BLK(0xFF971A90u, 2);
         c->r[A0] = mov(c, c->r[A10]);
-        if (!call_leaf(c, R_START, get_start_cur)) return false;
+        call_original(c, GET_START_CUR, R_START);
+        return false;
     r_start:
         LEAF_BLK(R_START, 1);
         if (!c->z) {
@@ -820,7 +791,8 @@ bool join_countdown_at(gsp_t *c, Blocks &blk, uint32_t at)
     s1:
         LEAF_BLK(S1, 2);
         c->r[A0] = mov_ld(c, c->r[A13] + PLAYER, 0);
-        if (!call_leaf(c, R_S1, get_start_down)) return false;
+        call_original(c, GET_START_DOWN, R_S1);
+        return false;
     r_s1:
         LEAF_BLK(R_S1, 2);
         c->r[A0] = mov(c, c->r[A0]);
@@ -830,7 +802,8 @@ bool join_countdown_at(gsp_t *c, Blocks &blk, uint32_t at)
         c->r[A0] = mov_ld(c, c->r[A13] + PLAYER, 0);
         c->r[A0] ^= 1;                                              // xori 1,a0: the other player
         c->z = c->r[A0] == 0;
-        if (!call_leaf(c, R_S2, get_start_down)) return false;
+        call_original(c, GET_START_DOWN, R_S2);
+        return false;
     r_s2:
         LEAF_BLK(R_S2, 2);
         c->r[A0] = mov(c, c->r[A0]);
@@ -864,7 +837,6 @@ bool join_countdown_entry(gsp_t *c, Blocks &blk) { return join_countdown_at(c, b
 bool register_select(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {GET_START_CUR, leaf_entry<get_start_cur>},
         {PLACE_CURSOR, leaf_entry<place_cursor>},
         {sl::WL, leaf_entry<select_loop_entry<sl::WL>>},
         {sl::R_PLACE, leaf_entry<select_loop_entry<sl::R_PLACE>>},
@@ -934,10 +906,6 @@ bool register_select(const SymbolLookup &sym, std::string &error)
     if (sym("get_start_down") != GET_START_DOWN || sym("__blk370#loop") != cl373::LOOP ||
         sym("__blk370#skip_start_check") != cl373::SKIP || sym("GET_CREDITS") != cl373::GET_CREDITS) {
         error = "SELECT.ASM's join countdown is not laid out as expected";
-        return false;
-    }
-    if (!gsp_native_register(GET_START_DOWN, 1, leaf_entry<get_start_down>, "get_start_down")) {
-        error = "cannot register native get_start_down";
         return false;
     }
     using namespace cl373;

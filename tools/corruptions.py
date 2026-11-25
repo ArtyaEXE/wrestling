@@ -356,7 +356,6 @@ CORR = {
     ],
     'engine/src/native/select.cpp': [
         ('join other start', '        c->r[A0] ^= 1;                                              // xori 1,a0: the other player', '        c->r[A0] ^= 0;'),
-        ('get_start_down bit', '    c->r[A0] = gsp_add(c, c->r[A0], 0x0105C3C0u, 0);                // switches_down', '    c->r[A0] = gsp_add(c, c->r[A0], 0x0105C340u, 0);'),
         ('select rnd tick', '            if (--c->r[A6] != 0) continue;                          // dsj a6,#waitloop', '            if (--c->r[A6] != 1) continue;'),
         ('digit table', '        c->r[A0] = gsp_add(c, c->r[A0], 0xFF976C10u, 0);            // digits_tbl', '        c->r[A0] = gsp_add(c, c->r[A0], 0xFF976C30u, 0);'),
         ('obj_on bit', '    c->r[A0] &= ~0x400u;', '    c->r[A0] &= ~0x200u;'),
@@ -565,8 +564,13 @@ CORR = {
         ('st mw rets as call', '    if (gsp_rd(c, c->r[A0], 16) == kRets) {', '    if (false) {', 'a move'),
     ],
     'engine/src/game/leaves.cpp': [
+        ('get_start_down bit', 'switch_bits(c, A.switches_down, A.start_offs, 1)', 'switch_bits(c, A.switches_cur, A.start_offs, 1)'),
+        ('lv stick mask 7', 'A.joy_offs, 0x0f', 'A.joy_offs, 0x07', 'leaves (C++)'),
+        ('start uses wrong mask', 'switch_bits(c, A.switches_cur, A.start_offs, 1)', 'switch_bits(c, A.switches_cur, A.start_offs, 2)'),
+        ('start uses stick table', 'A.switches_down, A.start_offs, 1', 'A.switches_down, A.joy_offs, 1'),
+        ('switch reads other player offset', 'c->r[A0] << 4;', '(c->r[A0] ^ 1u) << 4;'),
+        ('switch masked zero flag', 'c->r[A0] = load(c, address) & mask;\n    c->z = c->r[A0] == 0;', 'c->r[A0] = load(c, address) & mask;\n    c->z = c->r[A0] != 0;'),
         ('lv but no offs2', "    r[A1] = load(c, gsp_add(c, load(c, gsp_add(c, gsp_sll(c, r[A0], 4), A.but_offs2, 0)), switches, 0)) & 0x18;", "    r[A1] = 0;", 'leaves (C++)'),
-        ('lv stick mask 7', "    r[A0] = load(c, gsp_add(c, load(c, gsp_add(c, gsp_sll(c, r[A0], 4), A.joy_offs, 0)), switches, 0)) & 0x0F;\n    c->z = r[A0] == 0;\n}", "    r[A0] = load(c, gsp_add(c, load(c, gsp_add(c, gsp_sll(c, r[A0], 4), A.joy_offs, 0)), switches, 0)) & 0x07;\n    c->z = r[A0] == 0;\n}", 'leaves (C++)'),
         ('lv wres drone field', "        r[A0] = load(c, r[A0] + drone_field);", "        r[A0] = 0;", 'wres_get_*: a drone'),
         ('lv line z1 >', "        if (!(c->n ^ c->v)) {\n            hit(p_line_in);", "        if (!(c->n ^ c->v) && !c->z) {\n            hit(p_line_in);", 'calc_line_x: in range'),
         ('lv line x off', "            r[A0] = load(c, r[A1] + 0x40);", "            r[A0] = load(c, r[A1] + 0x50);", 'calc_line_x: in range'),

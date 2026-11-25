@@ -645,6 +645,12 @@ CORR = {
         ('transition keeps bar renderer', 'screen.which_screen, 1, screen.idle', 'screen.which_screen, 1, screen.lines', 'DO_LINES: a bar'),
     ],
     'engine/src/game/progress_screen.cpp': [
+        ('burst misses last chip', 'c->r[A10] = 40;', 'c->r[A10] = 39;', 'CREATE_BITS: burst'),
+        ('burst wrong height group', 'c->r[A10] & 3', 'c->r[A10] & 1', 'CREATE_BITS: new group height'),
+        ('burst weak vertical velocity', 'native::mov(c, 0x58000)', 'native::mov(c, 0x48000)', 'CREATE_BITS: burst'),
+        ('burst horizontal bias', 'gsp_sub(c, c->r[A0], 0x40000, 0)', 'gsp_sub(c, c->r[A0], 0x30000, 0)', 'CREATE_BITS: burst'),
+        ('burst skips last image', 'native::mov(c, 13)', 'native::mov(c, 12)', 'CREATE_BITS: initialized chip'),
+        ('burst wrong frame delay', 'r[A0] = 2;' + NL + '    gsp_st(c, r[A1] + kDelay', 'r[A0] = 3;' + NL + '    gsp_st(c, r[A1] + kDelay', 'CREATE_BITS: initialized chip'),
         ('chip slower fall', 'eq::game::GRAVITY - 0x3000', 'eq::game::GRAVITY - 0x4000', 'MOVE_BITS: a tick'),
         ('chip dies a row early', '(255 << 16)', '(254 << 16)', 'MOVE_BITS: off the bottom'),
         ('chip keeps image on death', 'wr_long(c, block + kSource, 0);', '(void)block;', 'MOVE_BITS: off the bottom'),

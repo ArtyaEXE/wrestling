@@ -6,6 +6,7 @@ namespace wwf::game {
 namespace {
 struct {
     uint32_t objects, palette, sleep, top_plate, white_plate, yellow_text, white_text;
+    uint32_t cursors, sound, suicide;
 } prompt;
 constexpr uint32_t palette_returns[] = {0xff9b4990u, 0xff9b4a80u, 0xff9b4b70u, 0xff9b4c60u};
 constexpr uint32_t kBright = 0xff9b4dd0u, kDim = 0xff9b4eb0u, kFlashed = 0xff9b4f90u, kAfterFlashReturn = 0xff9b4fe0u;
@@ -92,19 +93,118 @@ int finish_flash(gsp_t *c)
     c->r[A7] = kAfterFlashReturn;
     return 1;
 }
+constexpr uint32_t cursor_sound_returns[] = {0xff9b8930u, 0xff9b8ae0u};
+constexpr uint32_t kCursorSound = 0xff9b85a0u, kCursorBright = 0xff9b8600u;
+constexpr uint32_t kCursorDim = 0xff9b86e0u, kCursorFlashed = 0xff9b87a0u;
+native::Probe cursorMoved("set_pcurs_pos: changed row"), cursorSkipped("flash_pcurs: nothing picked"),
+              cursorBlink("flash_pcurs: a flash");
+
+uint32_t next_cursor(gsp_t *c)
+{
+    const auto object = native::mov_ld(c, c->r[A8], 1);
+    c->r[A8] += c->fs[1];
+    return object;
+}
+
+template<unsigned Player> int position_cursor(gsp_t *c);
+
+template<unsigned Player>
+int write_cursor_row(gsp_t *c)
+{
+    gsp_st(c, c->r[A0] + eq::display::OYPOS, 0, c->r[A1]);
+    c->r[A0] = next_cursor(c);
+    c->r[A1] = gsp_sub(c, c->r[A1], 8, 0);
+    gsp_st(c, c->r[A0] + eq::display::OYPOS, 0, c->r[A1]);
+    if constexpr (Player == 0) return position_cursor<1>(c);
+    return returns(c);
+}
+
+template<unsigned Player>
+int after_cursor_sound(gsp_t *c)
+{
+    c->r[A1] = native::pop_l(c);
+    c->r[A0] = native::pop_l(c);
+    return write_cursor_row<Player>(c);
+}
+
+template<unsigned Player>
+int position_cursor(gsp_t *c)
+{
+    if constexpr (Player == 0) c->r[A8] = prompt.cursors;
+    c->r[A0] = next_cursor(c);
+    c->r[A1] = (c->r[A9] & (1u << Player)) ? 184 + 256 : 93 + 256;
+    c->r[A2] = native::mov_ld(c, c->r[A0] + eq::display::OYPOS, 0);
+    if (gsp_sub(c, c->r[A2], c->r[A1], 0) == 0) return write_cursor_row<Player>(c);
+    native::hit(cursorMoved);
+    native::push_l(c, c->r[A0]);
+    native::push_l(c, c->r[A1]);
+    c->r[A0] = native::mov(c, 0xc7);
+    return native::call_original(c, prompt.sound, cursor_sound_returns[Player]);
+}
+
+template<bool Bright>
+int cursor_phase(gsp_t *c)
+{
+    const auto address = c->r[A9] + eq::display::OCTRL;
+    if constexpr (Bright) {
+        native::hit(cursorBlink);
+        c->r[A8] = (native::mov_ld(c, address, 0) | 8u) & ~2u;
+    } else {
+        // The dim phase uses the value saved before sleep, even if the object changed.
+        c->r[A8] = (c->r[A8] & ~8u) | 2u;
+    }
+    c->z = c->r[A8] == 0;
+    gsp_st(c, address, 0, c->r[A8]);
+    return sleep(c, prompt.sleep, 3, Bright ? kCursorDim : kCursorFlashed);
+}
+
+int start_cursor_flash(gsp_t *c)
+{
+    if (!native::mov(c, c->r[A10])) {
+        native::hit(cursorSkipped);
+        return die(c, prompt.suicide);
+    }
+    c->r[A10] = prompt.cursors;
+    if (c->r[A11]) c->r[A10] = gsp_add(c, c->r[A10], 64, 0);
+    c->r[A0] = native::mov(c, 0xcb);
+    return native::call_original(c, prompt.sound, kCursorSound);
+}
+
+int light_cursor(gsp_t *c)
+{
+    c->r[A9] = native::mov_ld(c, c->r[A10], 1);
+    c->r[A14] = native::mov(c, 0x0101);
+    gsp_st(c, c->r[A9] + eq::display::OCONST, 0, c->r[A14]);
+    c->r[A11] = 3;
+    return cursor_phase<true>(c);
+}
+
+int finish_cursor_blink(gsp_t *c)
+{
+    if (--c->r[A11]) return cursor_phase<true>(c);
+    return die(c, prompt.suicide);
+}
+
 } // namespace
 
 bool register_match_prompt(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    prompt = {s("sel_objects"), s("pal_getf"), s("PRCSLP"), s("DPLT_P2P"), s("DPLT_W_P"), s("WSF_Y_P"), s("WSF_W_P")};
+    prompt = {s("sel_objects"), s("pal_getf"), s("PRCSLP"), s("DPLT_P2P"), s("DPLT_W_P"), s("WSF_Y_P"), s("WSF_W_P"),
+              s("pcurs_obj"), s("triple_sound"), s("SUCIDE")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
         {s("hilight"), highlight, "hilight"}, {palette_returns[0], apply_palette<0>, "hilight: top plate"},
         {palette_returns[1], apply_palette<1>, "hilight: top text"}, {palette_returns[2], apply_palette<2>, "hilight: bottom plate"},
         {palette_returns[3], apply_palette<3>, "hilight: bottom text"}, {s("flash_it"), start_flash, "flash_it"},
         {kBright, flash_phase<true>, "flash_it: brighten"}, {kDim, flash_phase<false>, "flash_it: dim"},
-        {kFlashed, finish_flash, "flash_it: next blink"}
+        {kFlashed, finish_flash, "flash_it: next blink"},
+        {s("set_pcurs_pos"), position_cursor<0>, "set_pcurs_pos"},
+        {cursor_sound_returns[0], after_cursor_sound<0>, "set_pcurs_pos: first row"},
+        {cursor_sound_returns[1], after_cursor_sound<1>, "set_pcurs_pos: second row"},
+        {s("flash_pcurs"), start_cursor_flash, "flash_pcurs"}, {kCursorSound, light_cursor, "flash_pcurs: set white"},
+        {kCursorBright, cursor_phase<true>, "flash_pcurs: brighten"}, {kCursorDim, cursor_phase<false>, "flash_pcurs: dim"},
+        {kCursorFlashed, finish_cursor_blink, "flash_pcurs: next blink"}
     };
     if (!error.empty()) return false;
     for (const auto &[addr, fn, name] : entries) {

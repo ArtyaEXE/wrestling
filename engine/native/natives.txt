@@ -460,6 +460,8 @@ obj_off
 0xFF9B6D20   # get ready: question box: return of get_all_sticks_cur
 hilight
 set_pcurs_pos
+0xFF9B8930   # set_pcurs_pos: first movement sound
+0xFF9B8AE0   # set_pcurs_pos: second movement sound
 flash_pcurs
 0xFF9B85A0   # flash_pcurs: return of triple_sound
 0xFF9B8600   # flash_pcurs: #fp_loop

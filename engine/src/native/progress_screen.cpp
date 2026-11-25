@@ -158,62 +158,6 @@ d_wake:
 template <uint32_t A>
 bool move_on_entry(gsp_t *c, Blocks &blk) { return move_on_at(c, blk, A); }
 
-// set_pcurs_pos: each player's cursor pair (pcurs_obj) to the row of his choice (a9 bit 0 / 1), with a sound when
-// it moves.
-constexpr uint32_t SET_PCURS_POS = 0xFF9B87E0u;
-bool set_pcurs_pos(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(SET_PCURS_POS, 5);
-    c->r[A8] = mov(c, 0x011B4810u);                                 // pcurs_obj
-    c->r[A0] = mov_ld(c, c->r[A8], 1);
-    c->r[A8] += c->fs[1];
-    c->r[A1] = mov(c, 0x15D);
-    c->z = !(c->r[A9] & 1);
-    if (!c->z) {
-        LEAF_BLK(0xFF9B8860u, 1);
-        c->r[A1] = mov(c, 0x1B8);
-    }
-    static const uint32_t cmp_blk[2] = {0xFF9B8880u, 0xFF9B8A20u}, snd_blk[2] = {0xFF9B88C0u, 0xFF9B8A70u},
-                          snd_r[2] = {0xFF9B8930u, 0xFF9B8AE0u}, set_blk[2] = {0xFF9B8950u, 0xFF9B8B00u};
-    for (int p = 0; p < 2; p++) {
-        if (p == 1) {
-            LEAF_BLK(cmp_blk[1], 4);
-            c->r[A0] = mov_ld(c, c->r[A8], 1);
-            c->r[A8] += c->fs[1];
-        } else {
-            LEAF_BLK(cmp_blk[0], 3);
-        }
-        c->r[A2] = mov_ld(c, c->r[A0] + 0xB0, 0);                   // OYPOS
-        gsp_sub(c, c->r[A2], c->r[A1], 0);
-        if (!c->z) {
-            LEAF_BLK(snd_blk[p], 4);
-            push_l(c, c->r[A0]);
-            push_l(c, c->r[A1]);
-            c->r[A0] = mov(c, 0xC7);
-            if (!call_leaf(c, snd_r[p], triple_sound)) return false;
-            LEAF_BLK(snd_r[p], 2);
-            c->r[A1] = pop_l(c);
-            c->r[A0] = pop_l(c);
-        }
-        LEAF_BLK(set_blk[p], p == 0 ? 7 : 5);
-        gsp_st(c, c->r[A0] + 0xB0, 0, c->r[A1]);
-        c->r[A0] = mov_ld(c, c->r[A8], 1);
-        c->r[A8] += c->fs[1];
-        c->r[A1] = gsp_sub(c, c->r[A1], 8, 0);
-        gsp_st(c, c->r[A0] + 0xB0, 0, c->r[A1]);
-        if (p == 0) {
-            c->r[A1] = mov(c, 0x15D);
-            c->z = !((c->r[A9] >> 1) & 1);
-            if (!c->z) {
-                LEAF_BLK(0xFF9B8A00u, 1);
-                c->r[A1] = mov(c, 0x1B8);
-            }
-        }
-    }
-    leaf_rets(c);
-    return true;
-}
-
 // __blk462 #sel_wait (the 2 player "which match" question; a9 = the choice bits, p1sel / p2sel = picked): each tick
 // the cursors and highlights, SLEEPK 1, each player not yet picked: a button picks (a flash_pcurs process), the stick
 // moves his choice; a11 ticks. Both picked or the time out: #both_selected (the original).
@@ -274,7 +218,8 @@ bool question_at(gsp_t *c, Blocks &blk, uint32_t at)
     set_curs:
         hit(p_qw);
         LEAF_BLK(SET_CURS, 1);
-        if (!call_leaf(c, R_SPP, set_pcurs_pos)) return false;
+        call_original(c, 0xFF9B87E0u, R_SPP);
+        return false;
     r_spp:
         LEAF_BLK(R_SPP, 3);
         c->r[A10] = mov(c, c->r[A9]);
@@ -416,81 +361,6 @@ both:
 template <uint32_t A>
 bool question_entry(gsp_t *c, Blocks &blk) { return question_at(c, blk, A); }
 
-// flash_pcurs (a10 = picked, a11 = the player): not picked (the question loop starts one every tick): SUCIDE;
-// picked: a sound, the player's cursor lit white (OCONST 0101h) and flashed 3 times (OCTRL bit 3 on and bit 1 off,
-// 3 ticks, back, 3 ticks), SUCIDE.
-namespace fpc {
-constexpr uint32_t TOP = 0xFF9B84C0u, R_SND = 0xFF9B85A0u, LOOP = 0xFF9B8600u, MID = 0xFF9B86E0u, END = 0xFF9B87A0u;
-}
-Probe p_fp_none("flash_pcurs: nothing picked"), p_fp_flash("flash_pcurs: a flash");
-bool flash_pcurs_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace fpc;
-    switch (at) {
-    case TOP: break;
-    case R_SND: goto r_snd;
-    case LOOP: goto loop;
-    case MID: goto mid;
-    case END: goto end;
-    default: return false;
-    }
-    LEAF_BLK(TOP, 2);
-    c->r[A10] = mov(c, c->r[A10]);
-    if (c->z) {
-        hit(p_fp_none);
-        LEAF_BLK(0xFF9B87B0u, 1);                                   // #fp_exit
-        c->pc = 0xFF8185E0u;                                        // SUCIDE
-        return false;
-    }
-    LEAF_BLK(0xFF9B84E0u, 3);
-    c->r[A10] = mov(c, 0x011B4810u);                                // pcurs_obj
-    c->r[A11] = mov(c, c->r[A11]);
-    if (!c->z) {
-        LEAF_BLK(0xFF9B8530u, 1);
-        c->r[A10] = gsp_add(c, c->r[A10], 64, 0);
-    }
-    LEAF_BLK(0xFF9B8550u, 2);                                       // #not_p2
-    c->r[A0] = mov(c, 0xCB);
-    if (!call_leaf(c, R_SND, triple_sound)) return false;
-r_snd:
-    LEAF_BLK(R_SND, 4);
-    c->r[A9] = mov_ld(c, c->r[A10], 1);
-    c->r[A14] = mov(c, 0x0101);
-    gsp_st(c, c->r[A9] + 0x160, 0, c->r[A14]);                      // OCONST
-    c->r[A11] = 3;                                                  // movk
-    for (;;) {
-    loop:
-        hit(p_fp_flash);
-        LEAF_BLK(LOOP, 6);                                          // #fp_loop
-        c->r[A8] = mov_ld(c, c->r[A9] + 0xF0, 0);                   // OCTRL
-        c->r[A8] |= 8;
-        c->r[A8] &= ~2u;
-        c->z = c->r[A8] == 0;
-        gsp_st(c, c->r[A9] + 0xF0, 0, c->r[A8]);
-        c->r[A0] = 3;                                               // SLEEPK 3
-        call_original(c, 0xFF818480u, MID);
-        return false;
-    mid:
-        LEAF_BLK(MID, 5);
-        c->r[A8] &= ~8u;
-        c->r[A8] |= 2;
-        c->z = c->r[A8] == 0;
-        gsp_st(c, c->r[A9] + 0xF0, 0, c->r[A8]);
-        c->r[A0] = 3;
-        call_original(c, 0xFF818480u, END);
-        return false;
-    end:
-        LEAF_BLK(END, 1);
-        if (--c->r[A11] == 0) break;                                // dsjs a11
-    }
-    LEAF_BLK(0xFF9B87B0u, 1);                                       // #fp_exit
-    c->pc = 0xFF8185E0u;                                            // SUCIDE
-    return false;
-}
-template <uint32_t A>
-bool flash_pcurs_entry(gsp_t *c, Blocks &blk) { return flash_pcurs_at(c, blk, A); }
-bool flash_pcurs(gsp_t *c, Blocks &blk) { return flash_pcurs_at(c, blk, fpc::TOP); }
-
 // palette_cycle (a8 = a table of palettes, 0-ended; a9 = two objects): every 4 ticks the next palette onto both;
 // at the end, from the start again.
 namespace pcy {
@@ -551,7 +421,6 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {sb::WAKE, leaf_entry<sel_box_entry<sb::WAKE>>},
                                    {sb::R_BUT, leaf_entry<sel_box_entry<sb::R_BUT>>},
                                    {sb::R_STICK, leaf_entry<sel_box_entry<sb::R_STICK>>},
-                                   {SET_PCURS_POS, leaf_entry<set_pcurs_pos>},
                                    {qw::SW, leaf_entry<question_entry<qw::SW>>},
                                    {qw::SET_CURS, leaf_entry<question_entry<qw::SET_CURS>>},
                                    {qw::R_SPP, leaf_entry<question_entry<qw::R_SPP>>},
@@ -566,15 +435,10 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {qw::R_GP2, leaf_entry<question_entry<qw::R_GP2>>},
                                    {qw::R_S2, leaf_entry<question_entry<qw::R_S2>>},
                                    {qw::P2_DONE, leaf_entry<question_entry<qw::P2_DONE>>},
-                                   {0xFF9B84C0u, leaf_entry<flash_pcurs>},
                                    {pcy::START, leaf_entry<palette_cycle_entry<pcy::START>>},
                                    {pcy::LOOP, leaf_entry<palette_cycle_entry<pcy::LOOP>>},
                                    {pcy::R_PAL, leaf_entry<palette_cycle_entry<pcy::R_PAL>>},
                                    {pcy::WAKE, leaf_entry<palette_cycle_entry<pcy::WAKE>>},
-                                   {fpc::R_SND, leaf_entry<flash_pcurs_entry<fpc::R_SND>>},
-                                   {fpc::LOOP, leaf_entry<flash_pcurs_entry<fpc::LOOP>>},
-                                   {fpc::MID, leaf_entry<flash_pcurs_entry<fpc::MID>>},
-                                   {fpc::END, leaf_entry<flash_pcurs_entry<fpc::END>>},
                                    {mo::LOOP, leaf_entry<move_on_entry<mo::LOOP>>},
                                    {mo::R_BG, leaf_entry<move_on_entry<mo::R_BG>>},
                                    {mo::WAKE, leaf_entry<move_on_entry<mo::WAKE>>},

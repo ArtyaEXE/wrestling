@@ -1738,8 +1738,6 @@ r1:
 bool start_them(gsp_t *c, Blocks &blk) { return start_them_at(c, blk, false); }
 bool start_them_r1(gsp_t *c, Blocks &blk) { return start_them_at(c, blk, true); }
 
-constexpr uint32_t LINES_A = 0xFF9A9010u, LINE_START = 0x01164350u;
-
 // DO_SET_IMAGE_AND_FLASH (a process): each tick BGND_UD1 and SET_IMAGE_AND_FLASH, SLOOP 1 back here.
 constexpr uint32_t DSIF = 0xFF9B8B80u, DSIF_R1 = 0xFF9B8BB0u, DSIF_R2 = 0xFF9B8BE0u;
 bool dsif_at(gsp_t *c, Blocks &blk, uint32_t at)
@@ -1764,216 +1762,6 @@ bool dsif_at(gsp_t *c, Blocks &blk, uint32_t at)
 }
 template <uint32_t A>
 bool dsif_entry(gsp_t *c, Blocks &blk) { return dsif_at(c, blk, A); }
-
-constexpr uint32_t MOVE_LINE = 0xFF9A8A60u, LINE_1 = 0x01164150u, WHICH_WAY = 0x01164370u,
-                   TOP_LEFT = 0x01164110u, BOT_RIGHT = 0x01164130u;
-
-// SET_INITIAL_LINES (a3 = x, a0 / a1 = the widths; 4 x [a3, a0, a1, a0] from LINE_1), WHICH_SCREEN = LINES.
-bool set_initial_lines(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(0xFF9A88C0u, 20);
-    c->r[A2] = mov(c, LINE_1);
-    for (int i = 0; i < 4; ++i)
-        for (const int r : {A3, A0, A1, A0}) {
-            gsp_st(c, c->r[A2], 1, c->r[r]);
-            c->r[A2] += c->fs[1];
-        }
-    c->r[A1] = mov(c, LINES_A);
-    gsp_st(c, 0x011640F0u, 1, c->r[A1]);                            // WHICH_SCREEN
-    leaf_rets(c);
-    return true;
-}
-
-// OPEN_SCREEN_LINE / CLOSE_SCREEN_LINE (JSRP; a8 = the ticks a bar takes, a9 = the ticks between bars, its sign the
-// direction): the bars laid out (opening: full, the edge at the far side; closing: none, the speed halved in the
-// attract mode or while a button is held), then DO_LINES: a MOVE_LINE process per bar (with the sound outside the
-// attract mode), a9 ticks apart; then the rest of the time, WHICH_SCREEN = DUMRETS, the edges cleared, the palettes
-// cleaned after closing; RETP.
-namespace sl {
-constexpr uint32_t OPEN = 0xFF9A7DB0u, O_R_PAL = 0xFF9A7E40u, O_R_INIT = 0xFF9A7F40u, CLOSE = 0xFF9A80A0u,
-                   C_R_BUT = 0xFF9A8130u, C_R_PAL = 0xFF9A81E0u, C_R_INIT = 0xFF9A82E0u, R_SND1 = 0xFF9A8430u,
-                   R_GP1 = 0xFF9A84A0u, WAKE1 = 0xFF9A84F0u, R_SND2 = 0xFF9A85F0u, R_GP2 = 0xFF9A8660u,
-                   WAKE2 = 0xFF9A86B0u, EXIT_WAKE = 0xFF9A8720u, R_CLEAN = 0xFF9A8890u, WHAT_SPEED = 0x011B77B0u,
-                   WHICH_PAL = 0x01164390u, HORZTRN1P = 0xFFD0D200u, GAMSTATE = 0x010F27E0u, GABC2 = 0xFF814420u,
-                   PAL_CLEAN = 0xFF814CB0u, PRCSLP = 0xFF818480u, DUMRETS = 0xFF9A6BF0u;
-}
-Probe p_sl_open("OPEN_SCREEN_LINE"), p_sl_close("CLOSE_SCREEN_LINE"), p_sl_bar("DO_LINES: a bar"),
-    p_sl_clean("CLOSE_SCREEN_LINE: the palettes cleaned");
-bool screen_line_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace sl;
-    bool up = false;                                                // #BOTTOM_UP
-    switch (at) {
-    case OPEN: break;
-    case O_R_PAL: goto o_r_pal;
-    case O_R_INIT: goto o_r_init;
-    case CLOSE: goto close;
-    case C_R_BUT: goto c_r_but;
-    case C_R_PAL: goto c_r_pal;
-    case C_R_INIT: goto c_r_init;
-    case R_SND1: goto r_snd;
-    case R_GP1: goto r_gp;
-    case WAKE1: goto wake;
-    case R_SND2: up = true; goto r_snd;
-    case R_GP2: up = true; goto r_gp;
-    case WAKE2: up = true; goto wake;
-    case EXIT_WAKE: goto exit_wake;
-    case R_CLEAN: goto r_clean;
-    default: return false;
-    }
-    hit(p_sl_open);
-    LEAF_BLK(OPEN, 3);
-    c->r[A8] = mov_ld(c, WHAT_SPEED, 0);
-    c->r[A0] = mov(c, HORZTRN1P);
-    if (!call_leaf(c, O_R_PAL, pal_getf_leaf)) return false;
-o_r_pal:
-    LEAF_BLK(O_R_PAL, 7);
-    gsp_st(c, WHICH_PAL, 0, c->r[A0]);
-    c->r[A0] = mov(c, LINE_1 + 0x40);
-    gsp_st(c, LINE_START, 1, c->r[A0]);
-    c->r[A1] = 0;
-    c->r[A3] = 0;
-    c->z = 1;
-    c->r[A0] = mov(c, 0x01900000u);
-    if (!call_leaf(c, O_R_INIT, set_initial_lines)) return false;
-o_r_init:
-    LEAF_BLK(O_R_INIT, 5);
-    c->r[A11] = mov(c, 0x01900000u);
-    gsp_divs(c, A8, A11);
-    c->r[A11] = gsp_sub(c, 0, c->r[A11], 0);                        // neg
-    c->r[A9] = mov(c, c->r[A9]);
-    if (!c->n) {
-        LEAF_BLK(0xFF9A7FB0u, 3);
-        c->r[A10] = mov(c, 0x00FE0000u);
-        gsp_st(c, TOP_LEFT, 1, c->r[A10]);
-    } else {
-        LEAF_BLK(0xFF9A8020u, 4);                                   // #SET_BOT_RIGHT
-        c->r[A10] = mov(c, 0x00FE0000u);
-        c->r[A10] = gsp_sub(c, 0, c->r[A10], 0);
-        gsp_st(c, BOT_RIGHT, 1, c->r[A10]);
-    }
-    goto do_lines;
-
-close:
-    hit(p_sl_close);
-    LEAF_BLK(CLOSE, 3);
-    c->r[A14] = mov_ld(c, GAMSTATE, 0);
-    gsp_sub(c, c->r[A14], 1, 0);                                    // cmpi INAMODE
-    if (!c->z) {
-        LEAF_BLK(0xFF9A8100u, 1);
-        call_original(c, GABC2, C_R_BUT);
-        return false;
-    c_r_but:
-        LEAF_BLK(C_R_BUT, 1);
-        if (c->z) goto reg_spd;
-    }
-    LEAF_BLK(0xFF9A8140u, 1);                                       // MAKE_IT_FAST
-    c->r[A8] = gsp_srl(c, c->r[A8], 1);
-reg_spd:
-    LEAF_BLK(0xFF9A8150u, 3);
-    gsp_st(c, WHAT_SPEED, 0, c->r[A8]);
-    c->r[A0] = mov(c, HORZTRN1P);
-    if (!call_leaf(c, C_R_PAL, pal_getf_leaf)) return false;
-c_r_pal:
-    LEAF_BLK(C_R_PAL, 7);
-    gsp_st(c, WHICH_PAL, 0, c->r[A0]);
-    c->r[A0] = mov(c, LINE_1);
-    gsp_st(c, LINE_START, 1, c->r[A0]);
-    c->r[A0] = 0;
-    c->r[A3] = 0;
-    c->z = 1;
-    c->r[A1] = mov(c, 0x01900000u);
-    if (!call_leaf(c, C_R_INIT, set_initial_lines)) return false;
-c_r_init:
-    LEAF_BLK(C_R_INIT, 2);
-    c->r[A11] = mov(c, 0x01900000u);
-    gsp_divs(c, A8, A11);
-
-do_lines:
-    LEAF_BLK(0xFF9A8320u, 3);                                       // DO_LINES
-    gsp_st(c, WHICH_WAY, 0, c->r[A9]);
-    c->r[A9] = mov(c, c->r[A9]);
-    if (c->n) {
-        LEAF_BLK(0xFF9A8370u, 2);
-        c->r[A9] = gsp_sub(c, 0, c->r[A9], 0);
-        c->r[A10] = 1;                                              // movk
-    } else {
-        up = true;
-        LEAF_BLK(0xFF9A8540u, 1);                                   // #BOTTOM_UP
-        c->r[A10] = 6;
-    }
-    for (;;) {
-        hit(p_sl_bar);
-        LEAF_BLK(up ? 0xFF9A8550u : 0xFF9A8390u, 3);                // #NEXT_LINE1 / 2
-        c->r[A0] = mov_ld(c, GAMSTATE, 0);
-        gsp_sub(c, c->r[A0], 1, 0);                                 // cmpi INAMODE
-        if (!c->z) {
-            LEAF_BLK(up ? 0xFF9A85B0u : 0xFF9A83F0u, 2);
-            c->r[A0] = 18;                                          // movk
-            if (!call_leaf(c, up ? R_SND2 : R_SND1, triple_sound)) return false;
-        }
-    r_snd:
-        LEAF_BLK(up ? R_SND2 : R_SND1, 3);                          // NO_SOUNDS
-        c->r[A1] = 0;
-        c->z = 1;
-        c->r[A7] = mov(c, MOVE_LINE);
-        if (!call_leaf(c, up ? R_GP2 : R_GP1, getprc)) return false;
-    r_gp:
-        LEAF_BLK(up ? R_GP2 : R_GP1, 2);
-        c->r[A0] = mov(c, c->r[A9]);
-        if (!c->z) {
-            LEAF_BLK(up ? 0xFF9A8680u : 0xFF9A84C0u, 1);
-            call_original(c, PRCSLP, up ? WAKE2 : WAKE1);
-            return false;
-        }
-    wake:
-        if (up) {
-            LEAF_BLK(WAKE2, 1);                                     // #NO_SLEEP_BETWEEN2
-            if (--c->r[A10] == 0) break;                            // dsjs a10
-        } else {
-            LEAF_BLK(WAKE1, 3);                                     // #NO_SLEEP_BETWEEN1
-            c->r[A10] = gsp_add(c, c->r[A10], 1, 0);
-            gsp_sub(c, c->r[A10], 7, 0);
-            if (c->z) {
-                LEAF_BLK(0xFF9A8530u, 1);
-                break;
-            }
-        }
-    }
-    LEAF_BLK(0xFF9A86C0u, 4);                                       // EXIT_CLOSE_LINE
-    c->r[A0] = mov(c, c->r[A8]);
-    c->r[A0] = gsp_sub(c, c->r[A0], c->r[A9], 0);
-    c->r[A0] = gsp_add(c, c->r[A0], 2, 0);
-    call_original(c, PRCSLP, EXIT_WAKE);
-    return false;
-exit_wake:
-    LEAF_BLK(EXIT_WAKE, 8);
-    c->r[A1] = mov(c, DUMRETS);
-    gsp_st(c, 0x011640F0u, 1, c->r[A1]);                            // WHICH_SCREEN
-    c->r[A1] = 0;
-    c->z = 1;
-    gsp_st(c, TOP_LEFT, 1, c->r[A1]);
-    gsp_st(c, BOT_RIGHT, 1, c->r[A1]);
-    c->r[A1] = mov_ld(c, LINE_START, 1);
-    gsp_sub(c, c->r[A1], LINE_1, 0);
-    if (!c->z) {
-        hit(p_sl_clean);
-        LEAF_BLK(0xFF9A8860u, 1);
-        call_original(c, PAL_CLEAN, R_CLEAN);
-        return false;
-    }
-r_clean:
-    LEAF_BLK(R_CLEAN, 2);                                           // NO_CLEAR_OUT_PALS: RETP
-    {
-        const uint32_t t = gsp_rd(c, c->r[A12], 32);
-        c->r[A12] += 32;
-        c->r[A7] = 0xFF9A88C0u;                                     // exgpc a7
-        c->pc = t;
-    }
-    return false;
-}
-template <uint32_t A>
-bool screen_line_entry(gsp_t *c, Blocks &blk) { return screen_line_at(c, blk, A); }
 
 // SHAKE_MY_WORLD (a process): SCREEN_SHAKE from SHAKE_TABLE, each [offset, ticks] in turn; then 0, SUCIDE.
 namespace shk {
@@ -2021,8 +1809,8 @@ bool shake_entry(gsp_t *c, Blocks &blk) { return shake_at(c, blk, A); }
 bool register_progress_screen(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<const char *, uint32_t> syms[] = {
-        {"LINES", LINES_A}, {"LINE_START", LINE_START}, {"SUCIDE", SUCIDE_A},
-        {"PROG_BLOC_START", PROG_BLOC_START}, {"SCREEN_SHAKE", SCREEN_SHAKE}, {"DUMRETS", sl::DUMRETS},
+        {"SUCIDE", SUCIDE_A},
+        {"PROG_BLOC_START", PROG_BLOC_START}, {"SCREEN_SHAKE", SCREEN_SHAKE},
         {"ANIBOBJ_B", ANIBOBJ_B}, {"ANIM_CROWD", AC}, {"animate_back", ANIMATE_BACK},
         {"SET_GAME_FLASHES2", fl::SGF2}, {"RANDOM_GAME_FLASHES", fl::RGF}, {"setup_back_anim", fl::SETUP},
         {"FLASH_TYPE_1", fl::FLASH_TYPE_1}, {"FLASH_TYPE_2", fl::FLASH_TYPE_2}};
@@ -2167,23 +1955,7 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {fi::END, leaf_entry<flash_it_entry<fi::END>>},
                                    {shk::TOP, leaf_entry<shake_entry<shk::TOP>>},
                                    {shk::LOOP, leaf_entry<shake_entry<shk::LOOP>>},
-                                   {shk::WAKE, leaf_entry<shake_entry<shk::WAKE>>},
-                                   {0xFF9A88C0u, leaf_entry<set_initial_lines>},
-                                   {sl::OPEN, leaf_entry<screen_line_entry<sl::OPEN>>},
-                                   {sl::O_R_PAL, leaf_entry<screen_line_entry<sl::O_R_PAL>>},
-                                   {sl::O_R_INIT, leaf_entry<screen_line_entry<sl::O_R_INIT>>},
-                                   {sl::CLOSE, leaf_entry<screen_line_entry<sl::CLOSE>>},
-                                   {sl::C_R_BUT, leaf_entry<screen_line_entry<sl::C_R_BUT>>},
-                                   {sl::C_R_PAL, leaf_entry<screen_line_entry<sl::C_R_PAL>>},
-                                   {sl::C_R_INIT, leaf_entry<screen_line_entry<sl::C_R_INIT>>},
-                                   {sl::R_SND1, leaf_entry<screen_line_entry<sl::R_SND1>>},
-                                   {sl::R_GP1, leaf_entry<screen_line_entry<sl::R_GP1>>},
-                                   {sl::WAKE1, leaf_entry<screen_line_entry<sl::WAKE1>>},
-                                   {sl::R_SND2, leaf_entry<screen_line_entry<sl::R_SND2>>},
-                                   {sl::R_GP2, leaf_entry<screen_line_entry<sl::R_GP2>>},
-                                   {sl::WAKE2, leaf_entry<screen_line_entry<sl::WAKE2>>},
-                                   {sl::EXIT_WAKE, leaf_entry<screen_line_entry<sl::EXIT_WAKE>>},
-                                   {sl::R_CLEAN, leaf_entry<screen_line_entry<sl::R_CLEAN>>}})
+                                   {shk::WAKE, leaf_entry<shake_entry<shk::WAKE>>}})
         if (!gsp_native_register(addr, 1, fn, "get ready screen: a wrestler loop")) {
             error = "cannot register native get ready wrestler loops";
             return false;

@@ -125,6 +125,7 @@ add_executable(wwf_engine
   src/game/climb.cpp
   src/game/camera.cpp
   src/game/progress_screen.cpp
+  src/game/screen_transition.cpp
   src/game/secret.cpp
   ${WWF_XLAT_DIR}/eq.h
 )

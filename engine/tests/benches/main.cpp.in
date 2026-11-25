@@ -1,0 +1,17 @@
+#include "cpu/gsp.h"
+#include <cstdio>
+
+@declarations@
+int main()
+{
+    const struct { const char *name; int (*run)(); } cases[] = {
+@checks@    };
+    for (const auto &test : cases) {
+        gsp_native_clear();
+        if (int result = test.run()) {
+            std::fprintf(stderr, "%s failed (%d)\n", test.name, result);
+            return result;
+        }
+    }
+    return 0;
+}

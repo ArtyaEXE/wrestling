@@ -100,11 +100,103 @@ int apply_image(gsp_t *c)
     c->fe[0] = 1;
     return return_image(c);
 }
+// The three spectators use the same sequence with different animation tables in PROGRESS.ASM.
+struct Spectator {
+    const char *name;
+    uint32_t start, worker, restore, first_script, second_script;
+};
+Spectator spectators[3];
+struct { uint32_t state, getprc, random, counter, setup, animate; } audience;
+constexpr uint32_t kAfterRandom = 0x50, kAfterWait = 0x90, kAfterSetup = 0x160, kAfterAnimation = 0x1d0;
+native::Probe spectator_start("DO_*_CROWD: a crowd mover"), spectator_change("DO_*_CROWD_MOVE: a move");
+
+int restore_spectator(gsp_t *c)
+{
+    native::pop_regs(c, {A8, A7, A1, A0});
+    return returns(c);
+}
+
+template<unsigned Index>
+int start_spectator(gsp_t *c)
+{
+    const auto &actor = spectators[Index];
+    native::push_regs(c, {A0, A1, A7, A8});
+    c->r[A8] = rd_word(c, audience.state);
+    if (gsp_sub(c, c->r[A8], eq::game::INPREGAME2, 0)) return restore_spectator(c);
+    native::hit(spectator_start);
+    c->r[A8] = c->r[A0];
+    c->r[A1] = 0;
+    c->r[A7] = native::mov(c, actor.worker);
+    return native::call_original(c, audience.getprc, actor.restore);
+}
+
+template<unsigned Index>
+int wait_spectator(gsp_t *c)
+{
+    c->r[A0] = native::mov(c, 80);
+    return native::call_original(c, audience.random, spectators[Index].worker + kAfterRandom);
+}
+
+template<unsigned Index>
+int spectator_delay(gsp_t *c)
+{
+    c->r[A0] = gsp_add(c, c->r[A0], 1, 0);
+    return sleep(c, crowd.sleep, c->r[A0], spectators[Index].worker + kAfterWait);
+}
+
+template<unsigned Index>
+int select_spectator_animation(gsp_t *c)
+{
+    const auto &actor = spectators[Index];
+    native::hit(spectator_change);
+    c->r[A1] = actor.first_script;
+    c->r[A0] = gsp_srl(c, native::mov_ld(c, audience.counter, 0), 1);
+    if (c->c) c->r[A1] = native::mov(c, actor.second_script);
+    return native::call_original(c, audience.setup, actor.worker + kAfterSetup);
+}
+
+template<unsigned Index>
+int play_spectator_animation(gsp_t *c)
+{
+    const auto resume = spectators[Index].worker + kAfterAnimation;
+    c->r[A7] = gsp_add(c, resume - 0x60u, 0x60u, 0);
+    c->r[A12] -= c->fs[1];
+    gsp_st(c, c->r[A12], 1, c->r[A7]);
+    c->pc = audience.animate;
+    return 1;
+}
+
+template<unsigned Index>
+bool register_spectator(std::string &error)
+{
+    const auto &actor = spectators[Index];
+    const std::pair<uint32_t, gsp_native_fn> steps[] = {
+        {actor.start, start_spectator<Index>}, {actor.restore, restore_spectator},
+        {actor.worker, wait_spectator<Index>}, {actor.worker + kAfterRandom, spectator_delay<Index>},
+        {actor.worker + kAfterWait, select_spectator_animation<Index>},
+        {actor.worker + kAfterSetup, play_spectator_animation<Index>}, {actor.worker + kAfterAnimation, wait_spectator<Index>}
+    };
+    for (const auto &[addr, fn] : steps) {
+        if (!gsp_native_register(addr, 1, fn, actor.name)) {
+            error = std::string("cannot register ") + actor.name;
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    audience = {s("GAMSTATE"), s("GETPRC"), s("RNDRNG0"), s("dirqcnt"), s("setup_back_anim"), s("ANIM_CROWD")};
+    spectators[0] = {"DO_JASON_CROWD", s("DO_JASON_CROWD"), s("DO_JASON_CROWD_MOVE"),
+                     s("JASON_NO_DO_THIS"), s("JASON_CROWD_ANIM1"), s("JASON_CROWD_ANIM2")};
+    spectators[1] = {"DO_TONY_CROWD", s("DO_TONY_CROWD"), s("DO_TONY_CROWD_MOVE"),
+                     s("TONY_NO_DO_THIS"), s("TONY_CROWD_ANIM1"), s("TONY_CROWD_ANIM2")};
+    spectators[2] = {"DO_VOGEL_CROWD", s("DO_VOGEL_CROWD"), s("DO_VOGEL_CROWD_MOVE"),
+                     s("VOGEL_NO_DO_THIS"), s("VOGEL_CROWD_ANIM1"), s("VOGEL_CROWD_ANIM2")};
     crowd = {s("animate_back"), s("ANIBOBJ_B"), s("PRCSLP"), s("ERRORLOG")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
@@ -121,6 +213,6 @@ bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
             return false;
         }
     }
-    return true;
+    return register_spectator<0>(error) && register_spectator<1>(error) && register_spectator<2>(error);
 }
 } // namespace wwf::game

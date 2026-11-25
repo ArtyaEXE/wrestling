@@ -1,8 +1,6 @@
 // Legacy implementations of progress screen, background animation and transitions.
 #include "native/native.h"
 
-#include <initializer_list>
-
 #include <utility>
 
 namespace wwf::native {
@@ -685,108 +683,6 @@ bool palette_cycle_at(gsp_t *c, Blocks &blk, uint32_t at)
 template <uint32_t A>
 bool palette_cycle_entry(gsp_t *c, Blocks &blk) { return palette_cycle_at(c, blk, A); }
 
-// PROGRESS.ASM DO_JASON_CROWD / DO_TONY_CROWD / DO_VOGEL_CROWD (called from the back animations): on the progress
-// screen (INPREGAME2) a DO_*_CROWD_MOVE process for the object a0. a0, a1, a7, a8 kept.
-// DO_*_CROWD_MOVE (a process, a8 = the object): 1..80 ticks, then one of its two animations (dirqcnt bit 0) through
-// setup_back_anim and ANIM_CROWD (JSRP); again. The three are laid out alike.
-struct Crowd {
-    uint32_t start, move, anim1, anim2;
-};
-constexpr Crowd JASON{0xFF9B1C10u, 0xFF9B1D40u, 0xFF9B1F40u, 0xFF9B2070u},
-    TONY{0xFF9B2260u, 0xFF9B2390u, 0xFF9B2590u, 0xFF9B26F0u},
-    VOGEL{0xFF9B2910u, 0xFF9B2A40u, 0xFF9B2C40u, 0xFF9B2D70u};
-constexpr uint32_t INPREGAME2 = 9, CROWD_GAMSTATE = 0x010F27E0u;
-Probe p_crowd_start("DO_*_CROWD: a crowd mover"), p_crowd_move("DO_*_CROWD_MOVE: a move");
-void mmtm_sp(gsp_t *c, std::initializer_list<int> regs)
-{
-    for (const int r : regs) {
-        c->r[GSP_SP] -= 32;
-        gsp_wr(c, c->r[GSP_SP], 32, c->r[r]);
-    }
-}
-void mmfm_sp(gsp_t *c, std::initializer_list<int> regs)
-{
-    for (const int r : regs) {
-        c->r[r] = gsp_rd(c, c->r[GSP_SP], 32);
-        c->r[GSP_SP] += 32;
-    }
-}
-template <const Crowd &K>
-bool crowd_start_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    if (at == K.start + 0x100) goto back;
-    if (at != K.start) return false;
-    LEAF_BLK(K.start, 4);
-    mmtm_sp(c, {A0, A1, A7, A8});
-    c->r[A8] = mov_ld(c, CROWD_GAMSTATE, 0);
-    gsp_sub(c, c->r[A8], INPREGAME2, 0);
-    if (c->z) {
-        hit(p_crowd_start);
-        LEAF_BLK(K.start + 0x80, 4);
-        c->r[A8] = mov(c, c->r[A0]);
-        c->r[A1] = 0;                                               // clr
-        c->z = 1;
-        c->r[A7] = mov(c, K.move);
-        if (!call_leaf(c, K.start + 0x100, getprc)) return false;
-    }
-back:
-    LEAF_BLK(K.start + 0x100, 2);                                   // *_NO_DO_THIS
-    mmfm_sp(c, {A8, A7, A1, A0});
-    leaf_rets(c);
-    return true;
-}
-template <const Crowd &K, uint32_t A>
-bool crowd_start_entry(gsp_t *c, Blocks &blk) { return crowd_start_at<K>(c, blk, A); }
-
-template <const Crowd &K>
-bool crowd_move_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    switch (at - K.move) {
-    case 0: break;
-    case 0x50: goto r_rnd;
-    case 0x90: goto wake;
-    case 0x160: goto r_setup;
-    case 0x1D0: goto back;
-    default: return false;
-    }
-    for (;;) {
-        LEAF_BLK(K.move, 2);
-        c->r[A0] = mov(c, 80);
-        if (!call_leaf(c, K.move + 0x50, rndrng0)) return false;
-    r_rnd:
-        LEAF_BLK(K.move + 0x50, 2);
-        c->r[A0] = gsp_add(c, c->r[A0], 1, 0);
-        call_original(c, 0xFF818480u, K.move + 0x90);              // PRCSLP a0
-        return false;
-    wake:
-        hit(p_crowd_move);
-        LEAF_BLK(K.move + 0x90, 4);
-        c->r[A1] = mov(c, K.anim1);
-        c->r[A0] = mov_ld(c, 0x0105C260u, 0);                       // dirqcnt
-        c->r[A0] = gsp_srl(c, c->r[A0], 1);
-        if (c->c) {
-            LEAF_BLK(K.move + 0x110, 1);
-            c->r[A1] = mov(c, K.anim2);
-        }
-        LEAF_BLK(K.move + 0x140, 1);                                // *_CROWD_SET: callr setup_back_anim
-        call_original(c, 0xFF9B1210u, K.move + 0x160);
-        return false;
-    r_setup:
-        LEAF_BLK(K.move + 0x160, 4);                                // JSRP ANIM_CROWD
-        c->r[A7] = gsp_add(c, K.move + 0x170, 0x60, 0);
-        c->r[A12] -= c->fs[1];
-        gsp_st(c, c->r[A12], 1, c->r[A7]);
-        c->pc = 0xFF9B16A0u;
-        return false;
-    back:
-        LEAF_BLK(K.move + 0x1D0, 1);                                // jauc DO_*_CROWD_MOVE
-    }
-}
-template <const Crowd &K, uint32_t A>
-bool crowd_move_entry(gsp_t *c, Blocks &blk) { return crowd_move_at<K>(c, blk, A); }
-
-// DO_FLASH (called from the back animations): unless reduce_bog, on the progress screen a DO_CROWD_FLASH process for
-// the object a0. a0, a1, a7, a8 kept.
 }  // namespace
 
 bool register_progress_screen(const SymbolLookup &sym, std::string &error)
@@ -825,27 +721,6 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {fpc::LOOP, leaf_entry<flash_pcurs_entry<fpc::LOOP>>},
                                    {fpc::MID, leaf_entry<flash_pcurs_entry<fpc::MID>>},
                                    {fpc::END, leaf_entry<flash_pcurs_entry<fpc::END>>},
-                                   {JASON.start + 0, leaf_entry<crowd_start_entry<JASON, JASON.start + 0>>},
-                                   {JASON.start + 0x100, leaf_entry<crowd_start_entry<JASON, JASON.start + 0x100>>},
-                                   {JASON.move + 0, leaf_entry<crowd_move_entry<JASON, JASON.move + 0>>},
-                                   {JASON.move + 0x50, leaf_entry<crowd_move_entry<JASON, JASON.move + 0x50>>},
-                                   {JASON.move + 0x90, leaf_entry<crowd_move_entry<JASON, JASON.move + 0x90>>},
-                                   {JASON.move + 0x160, leaf_entry<crowd_move_entry<JASON, JASON.move + 0x160>>},
-                                   {JASON.move + 0x1D0, leaf_entry<crowd_move_entry<JASON, JASON.move + 0x1D0>>},
-                                   {TONY.start + 0, leaf_entry<crowd_start_entry<TONY, TONY.start + 0>>},
-                                   {TONY.start + 0x100, leaf_entry<crowd_start_entry<TONY, TONY.start + 0x100>>},
-                                   {TONY.move + 0, leaf_entry<crowd_move_entry<TONY, TONY.move + 0>>},
-                                   {TONY.move + 0x50, leaf_entry<crowd_move_entry<TONY, TONY.move + 0x50>>},
-                                   {TONY.move + 0x90, leaf_entry<crowd_move_entry<TONY, TONY.move + 0x90>>},
-                                   {TONY.move + 0x160, leaf_entry<crowd_move_entry<TONY, TONY.move + 0x160>>},
-                                   {TONY.move + 0x1D0, leaf_entry<crowd_move_entry<TONY, TONY.move + 0x1D0>>},
-                                   {VOGEL.start + 0, leaf_entry<crowd_start_entry<VOGEL, VOGEL.start + 0>>},
-                                   {VOGEL.start + 0x100, leaf_entry<crowd_start_entry<VOGEL, VOGEL.start + 0x100>>},
-                                   {VOGEL.move + 0, leaf_entry<crowd_move_entry<VOGEL, VOGEL.move + 0>>},
-                                   {VOGEL.move + 0x50, leaf_entry<crowd_move_entry<VOGEL, VOGEL.move + 0x50>>},
-                                   {VOGEL.move + 0x90, leaf_entry<crowd_move_entry<VOGEL, VOGEL.move + 0x90>>},
-                                   {VOGEL.move + 0x160, leaf_entry<crowd_move_entry<VOGEL, VOGEL.move + 0x160>>},
-                                   {VOGEL.move + 0x1D0, leaf_entry<crowd_move_entry<VOGEL, VOGEL.move + 0x1D0>>},
                                    {mo::LOOP, leaf_entry<move_on_entry<mo::LOOP>>},
                                    {mo::R_BG, leaf_entry<move_on_entry<mo::R_BG>>},
                                    {mo::WAKE, leaf_entry<move_on_entry<mo::WAKE>>},
@@ -856,7 +731,7 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {fi::LOOP, leaf_entry<flash_it_entry<fi::LOOP>>},
                                    {fi::MID, leaf_entry<flash_it_entry<fi::MID>>},
                                    {fi::END, leaf_entry<flash_it_entry<fi::END>>}})
-        if (!gsp_native_register(addr, 1, fn, "get ready screen: a wrestler loop")) {
+        if (!gsp_native_register(addr, 1, fn, "pregame screen")) {
             error = "cannot register native pregame screen entries";
             return false;
         }

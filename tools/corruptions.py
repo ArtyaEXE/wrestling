@@ -239,10 +239,6 @@ CORR = {
     'engine/src/native/progress_screen.cpp': [
         ('fp white', '    c->r[A14] = mov(c, 0x0101);', '    c->r[A14] = mov(c, 0x0202);'),
         ('fp p2', '        c->r[A10] = gsp_add(c, c->r[A10], 64, 0);', '        c->r[A10] = gsp_add(c, c->r[A10], 32, 0);'),
-        ('crowd gamstate', '    gsp_sub(c, c->r[A8], INPREGAME2, 0);' + NL + '    if (c->z) {' + NL + '        hit(p_crowd_start);', '    gsp_sub(c, c->r[A8], INPREGAME2, 0);' + NL + '    if (!c->z) {' + NL + '        hit(p_crowd_start);'),
-        ('crowd anim2', '            c->r[A1] = mov(c, K.anim2);', '            c->r[A1] = mov(c, K.anim1);'),
-        ('crowd delay', '        c->r[A0] = mov(c, 80);' + NL + '        if (!call_leaf(c, K.move + 0x50, rndrng0)) return false;', '        c->r[A0] = mov(c, 81);' + NL + '        if (!call_leaf(c, K.move + 0x50, rndrng0)) return false;'),
-        ('do_flash bog', '    c->r[A14] = mov_ld(c, 0x010F43F0u, 0);                          // reduce_bog' + NL + '    if (c->z) {', '    c->r[A14] = mov_ld(c, 0x010F43F0u, 0);' + NL + '    if (true) {'),
         ('move on step', '        c->r[A0] = gsp_add(c, c->r[A0], 0x00180000u, 0);', '        c->r[A0] = gsp_add(c, c->r[A0], 0x00170000u, 0);'),
         ('move done y', '    c->r[A0] = mov(c, 0x00FF0000u);' + NL + '    gsp_st(c, WORLDTLY, 1, c->r[A0]);', '    c->r[A0] = mov(c, 0x00FE0000u);' + NL + '    gsp_st(c, WORLDTLY, 1, c->r[A0]);'),
         ('box wait time', '    c->r[A11] = mov(c, 0xD4);                                       // TSEC*4', '    c->r[A11] = mov(c, 0xD3);'),
@@ -559,6 +555,7 @@ CORR = {
         ('im image no flip', "    gsp_st(c, r[A8] + kOctrl, 0, r[A3]);\n    c->fs[0] = 16;", "    c->fs[0] = 16;", 'images (C++)'),
     ],
     'engine/src/game/arena_flashes.cpp': [
+        ('do_flash bog', 'if (c->r[A14]) return returns(c);\n    native::push_regs', 'if (false) return returns(c);\n    native::push_regs', 'DO_FLASH: a crowd flash'),
         ('crowd flash hide', 'gsp_sub(c, rd_word(c, y), 250, 0)', 'gsp_sub(c, rd_word(c, y), 249, 0)', 'DO_CROWD_FLASH: a flash'),
         ('crowd flash show offset', 'gsp_add(c, rd_word(c, y), 250, 0)', 'gsp_add(c, rd_word(c, y), 251, 0)', 'DO_CROWD_FLASH: a flash'),
         ('crowd flash zero wait', 'c->r[A0] = gsp_add(c, c->r[A0], 1, 0);', 'c->r[A0] = gsp_add(c, c->r[A0], 0, 0);', 'DO_CROWD_FLASH: a flash'),
@@ -580,6 +577,13 @@ CORR = {
         ('flash opposite hcount bit', 'if (!c->c) return wait_flash(c);', 'if (c->c) return wait_flash(c);', 'SET_GAME_FLASHES2: a tick'),
     ],
     'engine/src/game/crowd_animation.cpp': [
+        ('crowd anim2', 'native::mov(c, actor.second_script)', 'native::mov(c, actor.first_script)', 'DO_*_CROWD_MOVE: a move'),
+        ('crowd gamstate', 'if (gsp_sub(c, c->r[A8], eq::game::INPREGAME2, 0))', 'if (!gsp_sub(c, c->r[A8], eq::game::INPREGAME2, 0))', 'DO_*_CROWD: a crowd mover'),
+        ('crowd delay', 'native::mov(c, 80)', 'native::mov(c, 81)', 'DO_*_CROWD_MOVE: a move'),
+        ('spectator wrong state', 'eq::game::INPREGAME2, 0', 'eq::game::INGAME, 0', 'DO_*_CROWD: a crowd mover'),
+        ('spectator skips extra tick', 'c->r[A0] = gsp_add(c, c->r[A0], 1, 0);', 'c->r[A0] = gsp_add(c, c->r[A0], 0, 0);', 'DO_*_CROWD_MOVE: a move'),
+        ('spectator reverses animation', 'if (c->c) c->r[A1] = native::mov(c, actor.second_script);', 'if (!c->c) c->r[A1] = native::mov(c, actor.second_script);', 'DO_*_CROWD_MOVE: a move'),
+        ('spectator reads next counter bit', 'gsp_srl(c, native::mov_ld(c, audience.counter, 0), 1)', 'gsp_srl(c, native::mov_ld(c, audience.counter, 0), 2)', 'DO_*_CROWD_MOVE: a move'),
         ('anibobj bobj', 'flags & ~D::M_BOBJ', 'flags', 'ANIBOBJ_B: image'),
         ('crowd wrong x offset', 'image + eq::sys::IANIOFFX', 'image + eq::sys::IANIOFFY', 'ANIBOBJ_B: image'),
         ('crowd overwrites flip', 'gsp_wr(c, object + D::OCTRL, 6, native::mov(c, c->r[A1]))', 'gsp_wr(c, object + D::OCTRL, 6, native::mov(c, 0))', 'ANIBOBJ_B: image'),

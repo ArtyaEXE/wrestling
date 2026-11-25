@@ -521,6 +521,10 @@ NO_CLEAR_OUT_PALS
 0xFF9B6AB0   # #move_done: return of BGND_UD1
 0xFF9B6AF0   # #move_done: return of SLEEPK 1
 flash_it
+0xFF9B4990   # hilight: palette return for top plate
+0xFF9B4A80   # hilight: palette return for top text
+0xFF9B4B70   # hilight: palette return for bottom plate
+0xFF9B4C60   # hilight: palette return for bottom text
 0xFF9B4DD0   # flash_it: #flash_it_loop
 0xFF9B4EB0   # flash_it: return of SLEEPK 3
 0xFF9B4F90   # flash_it: return of SLEEPK 3 (the second)

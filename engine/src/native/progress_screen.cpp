@@ -158,152 +158,6 @@ d_wake:
 template <uint32_t A>
 bool move_on_entry(gsp_t *c, Blocks &blk) { return move_on_at(c, blk, A); }
 
-// __blk423 flash_it (JSRP; a9 = the player: 0 or not): his sel_objects picture (8th / 10th) lit (OCONST 1f1fh) and
-// flashed 3 times: OCTRL bit 3 on and bit 1 off, 3 ticks, back, 3 ticks. a9 kept (PUSHP).
-namespace fi {
-constexpr uint32_t TOP = 0xFF9B4CC0u, LOOP = 0xFF9B4DD0u, MID = 0xFF9B4EB0u, END = 0xFF9B4F90u;
-}
-Probe p_fi("flash_it: a flash");
-bool flash_it_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace fi;
-    switch (at) {
-    case TOP: break;
-    case LOOP: goto loop;
-    case MID: goto mid;
-    case END: goto end;
-    default: return false;
-    }
-    LEAF_BLK(TOP, 3);
-    c->r[A10] = mov(c, 0x011B77D0u);                                // sel_objects
-    c->r[A9] = mov(c, c->r[A9]);
-    if (!c->z) {
-        LEAF_BLK(0xFF9B4D10u, 2);
-        c->r[A10] = gsp_add(c, c->r[A10], 0x140, 0);
-    } else {
-        LEAF_BLK(0xFF9B4D40u, 1);                                   // #flash_p1
-        c->r[A10] = gsp_add(c, c->r[A10], 0x100, 0);
-    }
-    LEAF_BLK(0xFF9B4D60u, 5);                                       // #do_flash_it
-    c->r[A12] -= c->fs[1];                                          // PUSHP a9
-    gsp_st(c, c->r[A12], 1, c->r[A9]);
-    c->r[A8] = mov_ld(c, c->r[A10], 1);
-    c->r[A9] = mov(c, 0x1F1F);
-    gsp_st(c, c->r[A8] + 0x160, 0, c->r[A9]);                       // OCONST
-    c->r[A11] = 3;                                                  // movk
-    for (;;) {
-    loop:
-        hit(p_fi);
-        LEAF_BLK(LOOP, 6);
-        c->r[A9] = mov_ld(c, c->r[A8] + 0xF0, 0);                   // OCTRL
-        c->r[A9] |= 8;
-        c->r[A9] &= ~2u;
-        c->z = c->r[A9] == 0;
-        gsp_st(c, c->r[A8] + 0xF0, 0, c->r[A9]);
-        c->r[A0] = 3;                                               // SLEEPK 3
-        call_original(c, 0xFF818480u, MID);
-        return false;
-    mid:
-        LEAF_BLK(MID, 6);
-        c->r[A9] = mov_ld(c, c->r[A8] + 0xF0, 0);
-        c->r[A9] &= ~8u;
-        c->r[A9] |= 2;
-        c->z = c->r[A9] == 0;
-        gsp_st(c, c->r[A8] + 0xF0, 0, c->r[A9]);
-        c->r[A0] = 3;
-        call_original(c, 0xFF818480u, END);
-        return false;
-    end:
-        LEAF_BLK(END, 1);
-        if (--c->r[A11] == 0) break;                                // dsjs a11
-    }
-    LEAF_BLK(0xFF9B4FA0u, 3);
-    c->r[A9] = mov_ld(c, c->r[A12], 1);                             // PULLP a9
-    c->r[A12] += c->fs[1];
-    {
-        const uint32_t t = gsp_rd(c, c->r[A12], 32);                // RETP
-        c->r[A12] += 32;
-        c->r[A7] = 0xFF9B4FE0u;                                     // exgpc a7
-        c->pc = t;
-    }
-    return false;
-}
-template <uint32_t A>
-bool flash_it_entry(gsp_t *c, Blocks &blk) { return flash_it_at(c, blk, A); }
-
-// PROGRESS.ASM hilight (a9 = the choice: 0 or not): the 8 sel_objects' bit 2 of OCTRL on or off (each object its
-// own way round), then 4 more objects' palettes (pal_getf). a0, a9-a11 kept.
-struct HiBit {
-    uint32_t ori, andni, set;
-    bool andni_if_zero;                     // jrz: off when a9 == 0; jrnz: off when a9 != 0
-};
-constexpr HiBit HI_BITS[8] = {
-    {0xFF9B4220u, 0xFF9B4260u, 0xFF9B4290u, false}, {0xFF9B4300u, 0xFF9B4340u, 0xFF9B4370u, false},
-    {0xFF9B43E0u, 0xFF9B4420u, 0xFF9B4450u, true},  {0xFF9B44C0u, 0xFF9B4500u, 0xFF9B4530u, true},
-    {0xFF9B45A0u, 0xFF9B45E0u, 0xFF9B4610u, true},  {0xFF9B4680u, 0xFF9B46C0u, 0xFF9B46F0u, true},
-    {0xFF9B4760u, 0xFF9B47A0u, 0xFF9B47D0u, false}, {0xFF9B4840u, 0xFF9B4880u, 0xFF9B48B0u, false}};
-struct HiPal {
-    uint32_t on, off, call, ret;
-    bool on_if_zero;
-    uint32_t on_pal, off_pal;
-};
-constexpr HiPal HI_PALS[4] = {
-    {0xFF9B4930u, 0xFF9B48F0u, 0xFF9B4960u, 0xFF9B4990u, true, 0xFFD1F3D0u, 0xFFD18E30u},
-    {0xFF9B4A20u, 0xFF9B49E0u, 0xFF9B4A50u, 0xFF9B4A80u, true, 0xFFD0C4B0u, 0xFFD0C470u},
-    {0xFF9B4B10u, 0xFF9B4AD0u, 0xFF9B4B40u, 0xFF9B4B70u, false, 0xFFD1F3D0u, 0xFFD18E30u},
-    {0xFF9B4C00u, 0xFF9B4BC0u, 0xFF9B4C30u, 0xFF9B4C60u, false, 0xFFD0C4B0u, 0xFFD0C470u}};
-constexpr uint32_t HILIGHT = 0xFF9B4180u;
-bool hilight(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(HILIGHT, 6);
-    push_regs(c, {A0, A9, A10, A11});
-    c->r[A10] = mov(c, 0x011B77D0u);                                // sel_objects
-    c->r[A11] = mov_ld(c, c->r[A10], 1);
-    c->r[A10] += c->fs[1];
-    c->r[A14] = mov_ld(c, c->r[A11] + 0xF0, 0);                     // OCTRL
-    c->r[A9] = mov(c, c->r[A9]);
-    for (int k = 0; k < 8; k++) {
-        const HiBit &b = HI_BITS[k];
-        const bool zero = c->z;
-        if (zero == b.andni_if_zero) {
-            LEAF_BLK(b.andni, 1);
-            c->r[A14] &= ~2u;
-        } else {
-            LEAF_BLK(b.ori, 2);
-            c->r[A14] |= 2;
-        }
-        c->z = c->r[A14] == 0;
-        LEAF_BLK(b.set, k < 7 ? 5 : 3);
-        gsp_st(c, c->r[A11] + 0xF0, 0, c->r[A14]);
-        if (k < 7) {
-            c->r[A11] = mov_ld(c, c->r[A10], 1);
-            c->r[A10] += c->fs[1];
-            c->r[A14] = mov_ld(c, c->r[A11] + 0xF0, 0);
-        }
-        c->r[A9] = mov(c, c->r[A9]);
-    }
-    for (int k = 0; k < 4; k++) {
-        const HiPal &p = HI_PALS[k];
-        if (c->z == p.on_if_zero) {
-            LEAF_BLK(p.on, 1);
-            c->r[A0] = mov(c, p.on_pal);
-        } else {
-            LEAF_BLK(p.off, 2);
-            c->r[A0] = mov(c, p.off_pal);
-        }
-        LEAF_BLK(p.call, 1);
-        if (!call_leaf(c, p.ret, pal_getf_leaf)) return false;
-        LEAF_BLK(p.ret, 4);
-        c->r[A11] = mov_ld(c, c->r[A10], 1);
-        c->r[A10] += c->fs[1];
-        gsp_st(c, c->r[A11] + 0x150, 0, c->r[A0]);                  // OPAL
-        if (k < 3) c->r[A9] = mov(c, c->r[A9]);
-    }
-    pop_regs(c, {A11, A10, A9, A0});
-    leaf_rets(c);
-    return true;
-}
-
 // set_pcurs_pos: each player's cursor pair (pcurs_obj) to the row of his choice (a9 bit 0 / 1), with a sound when
 // it moves.
 constexpr uint32_t SET_PCURS_POS = 0xFF9B87E0u;
@@ -435,7 +289,8 @@ bool question_at(gsp_t *c, Blocks &blk, uint32_t at)
         }
     do_hi:
         LEAF_BLK(DO_HI, 1);
-        if (!call_leaf(c, R_HI, hilight)) return false;
+        call_original(c, 0xFF9B4180u, R_HI);
+        return false;
     r_hi:
         LEAF_BLK(R_HI, 3);
         c->r[A9] = mov(c, c->r[A10]);
@@ -696,7 +551,6 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {sb::WAKE, leaf_entry<sel_box_entry<sb::WAKE>>},
                                    {sb::R_BUT, leaf_entry<sel_box_entry<sb::R_BUT>>},
                                    {sb::R_STICK, leaf_entry<sel_box_entry<sb::R_STICK>>},
-                                   {HILIGHT, leaf_entry<hilight>},
                                    {SET_PCURS_POS, leaf_entry<set_pcurs_pos>},
                                    {qw::SW, leaf_entry<question_entry<qw::SW>>},
                                    {qw::SET_CURS, leaf_entry<question_entry<qw::SET_CURS>>},
@@ -726,11 +580,7 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {mo::WAKE, leaf_entry<move_on_entry<mo::WAKE>>},
                                    {mo::DONE, leaf_entry<move_on_entry<mo::DONE>>},
                                    {mo::D_R_BG, leaf_entry<move_on_entry<mo::D_R_BG>>},
-                                   {mo::D_WAKE, leaf_entry<move_on_entry<mo::D_WAKE>>},
-                                   {fi::TOP, leaf_entry<flash_it_entry<fi::TOP>>},
-                                   {fi::LOOP, leaf_entry<flash_it_entry<fi::LOOP>>},
-                                   {fi::MID, leaf_entry<flash_it_entry<fi::MID>>},
-                                   {fi::END, leaf_entry<flash_it_entry<fi::END>>}})
+                                   {mo::D_WAKE, leaf_entry<move_on_entry<mo::D_WAKE>>}})
         if (!gsp_native_register(addr, 1, fn, "pregame screen")) {
             error = "cannot register native pregame screen entries";
             return false;

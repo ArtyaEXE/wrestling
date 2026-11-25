@@ -246,6 +246,14 @@ CORR = {
         ('select switches random row', 'c->r[A11] ^= 1;', 'c->r[A11] ^= 2;'),
         ('select random approach gate', 'if (!native::mov(c, c->r[A0])) return choose_direction(c);', 'if (native::mov(c, c->r[A0])) return choose_direction(c);'),
     ],
+    'engine/src/game/initials_entry.cpp': [
+        ('initials displays timer late', 'c->r[kTimeLeft], 750, 0', 'c->r[kTimeLeft], 749, 0'),
+        ('initials timer down two', 'r[kTimeLeft], 1, 0', 'r[kTimeLeft], 2, 0'),
+        ('initials button becomes stick', 'initials.buttons, kButtonRead', 'initials.stick, kButtonRead'),
+        ('initials wrong player', 'c->r[A13] + 0x140', 'c->r[A13] + 0x150'),
+        ('initials repeat never reaches zero', 'c->z ? advance(c, kRepeat)', 'c->n ? advance(c, kRepeat)'),
+        ('initials debounce wrong sign', 'native::is_p(c) ? check_time(c)', '!c->z ? check_time(c)'),
+    ],
     'engine/src/game/selection_wait.cpp': [
         ('select final wait', 'native::mov(c, 30)', 'native::mov(c, 29)'),
         ('select waits past blow out', 'c->r[A0] ? finish(c) : tick_final(c)', 'c->r[A0] ? tick_final(c) : finish(c)'),

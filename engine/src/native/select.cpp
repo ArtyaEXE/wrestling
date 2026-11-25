@@ -14,103 +14,6 @@ constexpr uint32_t GET_START_DOWN = 0xff813dd0u;
 
 constexpr uint32_t PLACE_CURSOR = 0xff973020u;
 
-// HSTD.ASM initials entry (__blk301 #loop): the idle ticks. b5 = the time left (ticks * 5): above 750 nothing shown
-// (no_need_for_timer): b5 - 1, SLEEPK 1 (a0, a2, a4-a6 on the a12 stack), no button (get_but_val_down), the stick
-// debounce (a11) and repeat (a10) counting down with no new stick: #loop again. Time shown, time up, a button, the
-// stick: the original.
-namespace hi {
-constexpr uint32_t LOOP = 0xFF960060u, NNFT = 0xFF960570u, WAKE = 0xFF960620u, R_BUT = 0xFF9606B0u,
-                   STICK = 0xFF960990u, R_STICK = 0xFF960A10u, NO_NEW = 0xFF960AA0u, B1 = 17, B3 = 19, B5 = 21,
-                   STICK_F = 0x140;
-}
-Probe p_hi("initials entry: an idle tick"), p_hi_go("initials entry: timer / input (the original)");
-bool hstd_idle_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace hi;
-    switch (at) {
-    case LOOP: break;
-    case NNFT: goto nnft;
-    case WAKE: goto wake;
-    case R_BUT: goto r_but;
-    case STICK: goto stick;
-    case R_STICK: goto r_stick;
-    case NO_NEW: goto no_new;
-    default: return false;
-    }
-    for (;;) {
-        LEAF_BLK(LOOP, 3);
-        c->r[B1] = 1;                                               // movk 1,b1
-        gsp_sub(c, c->r[B5], 750, 0);
-        if (!is_gt(c)) {
-            hit(p_hi_go);                                           // the time shown: no scenario covers it yet
-            continue_original(c, 0xFF9600A0u);                      // (draft: build/tmp_ai/hstd_timer_draft.cpp.txt)
-            return false;
-        }
-    nnft:
-        hit(p_hi);
-        LEAF_BLK(NNFT, 2);
-        c->r[B5] = gsp_sub(c, c->r[B5], 1, 0);
-        if (c->z) {
-            hit(p_hi_go);
-            continue_original(c, 0xFF961000u);                      // #done2
-            return false;
-        }
-        LEAF_BLK(0xFF9605A0u, 5);
-        c->r[A2] = mov(c, c->r[B3]);
-        c->r[A0] = mov(c, c->r[B5]);
-        for (int r : {A0, A2, A4, A5, A6}) {
-            c->r[A12] -= 32;
-            gsp_wr(c, c->r[A12], 32, c->r[r]);
-        }
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, PRCSLP_A, WAKE);
-        return false;
-    wake:
-        LEAF_BLK(WAKE, 5);
-        for (int r : {A6, A5, A4, A2, A0}) {
-            c->r[r] = gsp_rd(c, c->r[A12], 32);
-            c->r[A12] += 32;
-        }
-        c->r[B5] = mov(c, c->r[A0]);
-        c->r[B3] = mov(c, c->r[A2]);
-        c->r[A0] = mov_ld(c, c->r[A13] + STICK_F, 0);
-        if (!call_leaf(c, R_BUT, get_but_val_down)) return false;
-    r_but:
-        LEAF_BLK(R_BUT, 2);
-        c->r[A0] = mov(c, c->r[A0]);
-        if (!c->z) {
-            hit(p_hi_go);
-            continue_original(c, 0xFF9606D0u);
-            return false;
-        }
-    stick:
-        LEAF_BLK(STICK, 2);                                         // #stick_check
-        c->r[A11] = gsp_sub(c, c->r[A11], 1, 0);
-        if (is_p(c)) continue;
-        LEAF_BLK(0xFF9609C0u, 2);
-        c->r[A0] = mov_ld(c, c->r[A13] + STICK_F, 0);
-        if (!call_leaf(c, R_STICK, get_stick_val_down)) return false;
-    r_stick:
-        LEAF_BLK(R_STICK, 2);
-        c->r[A0] = mov(c, c->r[A0]);
-        if (!c->z) {
-            hit(p_hi_go);
-            continue_original(c, 0xFF960A30u);
-            return false;
-        }
-    no_new:
-        LEAF_BLK(NO_NEW, 2);                                        // #no_new_stick
-        c->r[A10] = gsp_sub(c, c->r[A10], 1, 0);
-        if (c->z) {
-            hit(p_hi_go);
-            continue_original(c, 0xFF960AD0u);
-            return false;
-        }
-    }
-}
-template <uint32_t A>
-bool hstd_idle_entry(gsp_t *c, Blocks &blk) { return hstd_idle_at(c, blk, A); }
-
 // The select timer's digit process (__blk358 #loop, a10 = the timer process, a11 = the digit shown): each tick,
 // unless time is out (KILL_THIS_DIGIT) or the screen is ending (OLD_PSTATUS: #loop0), while the digit has not
 // changed: again. A new digit: its image (change_image), shown (obj_on), the clock sound. Time out: hidden, SUCIDE.
@@ -485,7 +388,6 @@ bool join_countdown_entry(gsp_t *c, Blocks &blk) { return join_countdown_at(c, b
 bool register_select(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {hi::LOOP, leaf_entry<hstd_idle_entry<hi::LOOP>>},
         {dg::LOOP, leaf_entry<digit_entry<dg::LOOP>>},
         {dg::WAKE, leaf_entry<digit_entry<dg::WAKE>>},
         {dg::LOOP0, leaf_entry<digit_entry<dg::LOOP0>>},
@@ -504,12 +406,6 @@ bool register_select(const SymbolLookup &sym, std::string &error)
         {fm::WAKE, leaf_entry<flashme_entry<fm::WAKE>>},
         {fm::X, leaf_entry<flashme_entry<fm::X>>},
         {tm2::WAKE, leaf_entry<sel_timer_entry<tm2::WAKE>>},
-        {hi::NNFT, leaf_entry<hstd_idle_entry<hi::NNFT>>},
-        {hi::WAKE, leaf_entry<hstd_idle_entry<hi::WAKE>>},
-        {hi::R_BUT, leaf_entry<hstd_idle_entry<hi::R_BUT>>},
-        {hi::STICK, leaf_entry<hstd_idle_entry<hi::STICK>>},
-        {hi::R_STICK, leaf_entry<hstd_idle_entry<hi::R_STICK>>},
-        {hi::NO_NEW, leaf_entry<hstd_idle_entry<hi::NO_NEW>>},
     };
     for (const auto &[addr, fn] : entries)
         if (!gsp_native_register(addr, 1, fn, "SELECT.ASM player selection")) {

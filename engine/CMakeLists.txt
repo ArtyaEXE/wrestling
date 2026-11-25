@@ -137,6 +137,7 @@ add_executable(wwf_engine
   src/game/select_messages.cpp
   src/game/select_cursor.cpp
   src/game/selection_wait.cpp
+  src/game/initials_entry.cpp
   src/game/select_navigation.cpp
   src/game/ladder_scroll.cpp
   src/game/progress_screen.cpp

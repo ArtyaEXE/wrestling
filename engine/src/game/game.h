@@ -150,6 +150,8 @@ void rndrng0(gsp_t *c);
 bool change_image(gsp_t *c);
 // climb.cpp
 bool climb_turnbuckle(gsp_t *c);
+// secret.cpp
+bool check_secret_moves(gsp_t *c);
 
 // Symbols at registration: every name must be there.
 struct Symbols {

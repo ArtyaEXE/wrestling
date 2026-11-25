@@ -123,6 +123,7 @@ add_executable(wwf_engine
   src/game/pins.cpp
   src/game/images.cpp
   src/game/climb.cpp
+  src/game/secret.cpp
   ${WWF_XLAT_DIR}/eq.h
 )
 # src/game uses the source's equates: #include "xlat/eq.h" (tools/xlat/xgen.py)

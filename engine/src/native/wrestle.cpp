@@ -42,9 +42,7 @@ constexpr uint32_t FACING_DIR = 0x4C0, DRN_BUT = 0x960, DRN_BUTUT = 0x980, DRN_J
 constexpr uint32_t NUM_WRES = 7;
 constexpr uint32_t SCROLL_WORLD = 0xFF8399B0u, SCROLL_BUFFER = 0x140000u, Y_SCALE_MULTIPLIER = 0x3566;
 constexpr uint32_t PLYR_SIDE = 0x5B0, I_WILL_DIE = 0xB30, STATUS_FLAGS = 0xB50, SCROLL_Y = 0xD90, MODE_DEAD = 9;
-constexpr int B_SCROLL_CTRL = 10, B_ZOMBIE = 3;
-constexpr uint32_t CHECK_SECRET_MOVES = 0xFF82FDD0u, SECRET_COND_RET = 0xFF82FED0u;  // + the return of `call a0`
-constexpr uint32_t GETUP_TIME = 0x460, MODE_DIZZY = 8, MODE_WAITANIM = 0xC;
+constexpr int B_SCROLL_CTRL = 10;
 constexpr uint32_t CLIMB_TURNBUCKLE = 0xFF8341F0u, OBJ_COLLX1 = 0x1E0, OBJ_COLLX2 = 0x1F0, NEW_FACING_DIR = 0x4D0;
 constexpr uint32_t RNDRNG0 = 0xFF80FD40u, HCOUNT = 0xC00001C0u;
 constexpr uint32_t BOUNCE_OFF_ROPES = 0xFF830D80u, MOVE_DIR = 0x4B0, RISK = 0x950;
@@ -67,7 +65,7 @@ uint32_t vln_right_rope, vln_left_rope, roll_table, mode_table, sqroot_tab, proc
 uint32_t vln_right_matedge, vln_left_matedge, halt, gamstate, xflip_table;
 uint32_t pstatus, worldtlx, allow_offscrn, ditch_getup_meter_a9;
 uint32_t bounce_xoffsets, bounce_anims, rand_seed;
-uint32_t wrest_joystat, round_tickcount, face_turnbuckle, climb_anims, set_rotate_anim_addr;
+uint32_t face_turnbuckle, climb_anims, set_rotate_anim_addr;
 uint32_t in_finish_move, royal_rumble, num_opps, wrestler_x, wrestler_y, wrestler_z, worldtly;
 uint32_t but_offs, but_offs2, joy_offs, switches_cur, switches_down, switches_up;
 
@@ -89,16 +87,6 @@ Probe p_scroll_2opp("scroll_world: two opponents near"), p_scroll_3opp("scroll_w
 Probe p_scroll_rumble("scroll_world: royal rumble"), p_scroll_rumble3("scroll_world: rumble, three alive");
 Probe p_scroll_rumble4("scroll_world: rumble, four alive"), p_scroll_attract("scroll_world: attract");
 Probe p_scroll_x("scroll_world: x moved"), p_scroll_ctrl("scroll_world: B_SCROLL_CTRL wrestler");
-Probe p_secret_changed("check_secret_moves: switches changed this tick"), p_secret_table("check_secret_moves: a table");
-struct SecretCond {
-    const char *module;
-    uint32_t cond, bit, no, rest;  // the condition, its button bit, #no (clrc, rets), the block after the test
-};
-#include "native/secret_tables.inc"
-Probe p_secret_held("check_secret_moves: condition: button not let go"),
-    p_secret_released("check_secret_moves: condition: button let go (original)"),
-    p_secret_other("check_secret_moves: other condition (original)");
-Probe p_secret_match("check_secret_moves: sequence found"), p_secret_move("check_secret_moves: in time: the move");
 Probe p_climb_corner("climb_turnbuckle: up into a top corner"), p_climb_taken("climb_turnbuckle: side taken");
 Probe p_climb_starts("climb_turnbuckle: climbs (animation: original)");
 Probe p_bounce("bounce_off_ropes: bounces (animation: original)"), p_bounce_risk("bounce_off_ropes: arms a high-risk move");
@@ -716,197 +704,6 @@ x:
     return true;
 }
 
-// ---- check_secret_moves (WRESTLE) ----------------------------------------------------------------------------------
-// a11 = the wrestler's secret move list: a condition routine, then tables of joystick sequences, 0-terminated. Not
-// while immobilized, dizzy, waiting for an animation or getting up. The condition is the original's (`call a0`,
-// carry set: no); it returns to the native continuation, which matches the tables against the player's recent
-// switch history (wrest_joystat, 8 entries of time:switches) only on a tick his switches changed. A sequence fully
-// matched in time jumps to its move (`jump a0`).
-
-namespace {
-
-bool secret_moves_tail(gsp_t *c, Blocks &blk)
-{
-    if (c->c) goto done;
-    LEAF_BLK(0xFF82FEE0u, 7);
-    c->r[A10] = mov_ld(c, c->r[A13] + PLYRNUM, 0);
-    c->r[A10] = gsp_sll(c, c->r[A10], 9);
-    c->r[A10] = gsp_add(c, c->r[A10], wrest_joystat, 0);
-    c->r[A0] = mov_ld(c, c->r[A10] + 0x10, 0);                      // when his switches last changed
-    c->r[A1] = mov_ld(c, round_tickcount, 0);
-    gsp_sub(c, c->r[A1], c->r[A0], 0);
-    if (!c->z) goto done;
-    hit(p_secret_changed);
-    for (;;) {                                                      // #next_table
-        LEAF_BLK(0xFF82FFD0u, 2);
-        c->r[A2] = mov_ld(c, c->r[A11], 1);
-        c->r[A11] += c->fs[1];
-        if (c->z) goto done;
-        LEAF_BLK(0xFF82FFF0u, 8);
-        c->r[A9] = mov(c, c->r[A10]);
-        c->r[A3] = 8;                                               // movk
-        c->r[A0] = mov_ld(c, c->r[A2], 0);
-        c->r[A1] = mov_ld(c, c->r[A2] + 0x10, 0);
-        c->r[A14] = mov_ld(c, c->r[A9], 1);
-        c->r[A14] &= 0xFFFF;
-        c->z = c->r[A14] == 0;
-        c->r[A14] &= ~c->r[A1];
-        c->z = c->r[A14] == 0;
-        if (c->z) continue;
-        hit(p_secret_table);
-        for (;;) {                                                  // #loop: the next step of the sequence
-            LEAF_BLK(0xFF8300A0u, 2);
-            c->r[A0] = mov_ld(c, c->r[A2], 0);
-            c->r[A2] += c->fs[0];
-            if (c->n) {                                             // #match: all steps found
-                hit(p_secret_match);
-                LEAF_BLK(0xFF8301A0u, 3);
-                c->r[A14] = mov_ld(c, c->r[A13] + STATUS_FLAGS, 0);
-                c->z = !((c->r[A14] >> B_ZOMBIE) & 1);
-                if (!c->z) goto done;
-                LEAF_BLK(0xFF8301E0u, 6);
-                c->r[A0] &= 0x7FFF;
-                c->z = c->r[A0] == 0;
-                c->r[A1] = mov_ld(c, round_tickcount, 0);
-                c->r[A1] &= 0xFFFF;
-                c->z = c->r[A1] == 0;
-                c->r[A1] = gsp_sub(c, c->r[A1], c->r[A7], 0);
-                gsp_sub(c, c->r[A1], c->r[A0], 0);
-                if (is_gt(c)) break;                                // too slow: #failed
-                hit(p_secret_move);
-                LEAF_BLK(0xFF8302A0u, 2);
-                c->r[A0] = mov_ld(c, c->r[A2], 1);
-                c->pc = c->r[A0];                                   // jump a0: the move
-                return false;                                       // handed over (call_leaf contract)
-            }
-            LEAF_BLK(0xFF8300C0u, 1);
-            c->r[A1] = mov_ld(c, c->r[A2], 0);
-            c->r[A2] += c->fs[0];
-            do {                                                    // #skip: history entries masked out
-                LEAF_BLK(0xFF8300D0u, 6);
-                c->r[A7] = mov_ld(c, c->r[A9], 1);
-                c->r[A9] += c->fs[1];
-                c->r[A8] = mov(c, c->r[A7]);
-                c->r[A7] = gsp_srl(c, c->r[A7], 16);
-                c->r[A8] &= 0xFFFF;
-                c->z = c->r[A8] == 0;
-                c->r[A8] &= ~c->r[A1];
-                c->z = c->r[A8] == 0;
-            } while (c->z && --c->r[A3] != 0);                      // dsjeq
-            LEAF_BLK(0xFF830160u, 2);
-            gsp_sub(c, c->r[A8], c->r[A0], 0);
-            if (!c->z) break;                                       // #failed
-        }
-        LEAF_BLK(0xFF830180u, 1);                                   // #failed: jruc #next_table
-    }
-done:
-    LEAF_BLK(0xFF830190u, 1);
-    leaf_rets(c);
-    return true;
-}
-
-}  // namespace
-
-// After the button was let go: how long it was held (get_<button>_dtime, through the dispatcher), long enough
-// (the threshold) -> the move (the original); else #no (clrc, rets) and on with the list natively. The same shape
-// in all eight modules (tools/secret.py's conditions): {rest, the dtime routine's label, threshold}.
-struct SecretHeld {
-    uint32_t rest;
-    const char *dtime;
-    uint32_t threshold, no;
-    uint32_t dtime_addr;
-};
-SecretHeld secret_held[] = {
-    {0xFF9F5F40u, "get_punch_dtime", 85, 0xFF9F6000u, 0},  {0xFFA09500u, "get_powerp_dtime", 100, 0xFFA095C0u, 0},
-    {0xFFA1DE50u, "get_punch_dtime", 100, 0xFFA1DF10u, 0}, {0xFFA4D710u, "get_punch_dtime", 100, 0xFFA4D7D0u, 0},
-    {0xFFA38680u, "get_powerk_dtime", 85, 0xFFA38740u, 0}, {0xFFA63A60u, "get_powerk_dtime", 85, 0xFFA63B20u, 0},
-    {0xFFA7B4A0u, "get_punch_dtime", 110, 0xFFA7B560u, 0}, {0xFFA94650u, "get_punch_dtime", 85, 0xFFA94740u, 0},
-};
-Probe p_secret_short("check_secret_moves: let go, held too short");
-
-bool check_secret_moves(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(CHECK_SECRET_MOVES, 2);
-    c->r[A14] = mov_ld(c, c->r[A13] + IMMOBILIZE_TIME, 0);
-    if (!c->z) goto done;
-    LEAF_BLK(0xFF82FE00u, 3);
-    c->r[A14] = mov_ld(c, c->r[A13] + PLYRMODE, 0);
-    gsp_sub(c, c->r[A14], MODE_DIZZY, 0);
-    if (c->z) goto done;
-    LEAF_BLK(0xFF82FE50u, 2);
-    gsp_sub(c, c->r[A14], MODE_WAITANIM, 0);
-    if (c->z) goto done;
-    LEAF_BLK(0xFF82FE80u, 2);
-    c->r[A14] = mov_ld(c, c->r[A13] + GETUP_TIME, 0);
-    if (!c->z) goto done;
-    LEAF_BLK(0xFF82FEB0u, 2);
-    c->r[A0] = mov_ld(c, c->r[A11], 1);
-    c->r[A11] += c->fs[1];
-    gsp_push(c, SECRET_COND_RET);                                   // call a0: the wrestler's condition
-    for (const SecretCond &s : secret_conds) {
-        if (s.cond != c->r[A0]) continue;
-        // `move *a13(BUT_VAL_UP),a0 / btst BIT,a0 / jrz #no`: not let go this tick -> #no: clrc, rets
-        LEAF_BLK(s.cond, 3);
-        c->r[A0] = mov_ld(c, c->r[A13] + BUT_VAL_UP, 0);
-        c->z = !((c->r[A0] >> s.bit) & 1);
-        if (!c->z) {
-            hit(p_secret_released);
-            for (const SecretHeld &h : secret_held)
-                if (h.rest == s.rest && h.dtime_addr) {
-                    LEAF_BLK(h.rest, 2);
-                    c->r[A0] = mov_ld(c, c->r[A13] + PLYRNUM, 0);
-                    call_original(c, h.dtime_addr, h.rest + 0x50);  // calla get_<button>_dtime
-                    return false;
-                }
-            continue_original(c, s.rest);                           // held long enough? the move (the original's)
-            return false;
-        }
-        hit(p_secret_held);
-        LEAF_BLK(s.no, 2);
-        c->c = 0;
-        leaf_rets(c);
-        LEAF_BLK(SECRET_COND_RET, 1);                               // jrc #done
-        return secret_moves_tail(c, blk);
-    }
-    hit(p_secret_other);
-    c->pc = c->r[A0];                                               // -> after_secret_condition
-    return false;
-done:
-    LEAF_BLK(0xFF830190u, 1);
-    leaf_rets(c);
-    return true;
-}
-
-template <int I>
-bool secret_held_after(gsp_t *c, Blocks &blk)
-{
-    const SecretHeld &h = secret_held[I];
-    LEAF_BLK(h.rest + 0x50, 2);
-    gsp_sub(c, c->r[A0], h.threshold, 0);
-    if (!is_lt(c)) {
-        continue_original(c, h.rest + 0x80);                        // the move (the original)
-        return false;
-    }
-    hit(p_secret_short);
-    LEAF_BLK(h.no, 2);                                              // #no: clrc, rets
-    c->c = 0;
-    leaf_rets(c);
-    LEAF_BLK(SECRET_COND_RET, 1);                                   // jrc #done
-    return secret_moves_tail(c, blk);
-}
-
-namespace {
-
-int after_secret_condition(gsp_t *c)
-{
-    Blocks blk{c};
-    blk(SECRET_COND_RET, 1);                                        // jrc #done
-    secret_moves_tail(c, blk);
-    return 1;
-}
-
-}  // namespace
-
 // ---- climb_turnbuckle (WRESTLE2) -----------------------------------------------------------------------------------
 // a0 = stick. Pushing up-left / up-right into a top corner at the ropes (in the ring, nobody on a turnbuckle on that
 // side) starts the climb: carry set. The climb itself (turn, climbing animation: set_rotate_anim, change_anim1a)
@@ -1089,8 +886,6 @@ bool register_wrestle(const SymbolLookup &sym, std::string &error)
     wrestler_y = need(sym, "wrestler_y", error);
     wrestler_z = need(sym, "wrestler_z", error);
     worldtly = need(sym, "WORLDTLY", error);
-    wrest_joystat = need(sym, "wrest_joystat", error);
-    round_tickcount = need(sym, "round_tickcount", error);
     face_turnbuckle = need(sym, "__blk185#face_turnbuckle", error);
     climb_anims = need(sym, "__blk185#climb_anims", error);
     set_rotate_anim_addr = need(sym, "set_rotate_anim", error);
@@ -1106,7 +901,6 @@ bool register_wrestle(const SymbolLookup &sym, std::string &error)
     if (!error.empty()) return false;
     const bool ok = register_leaves(sym, error, {
         {"scroll_world", SCROLL_WORLD, leaf_entry<scroll_world>},
-        {"check_secret_moves", CHECK_SECRET_MOVES, leaf_entry<check_secret_moves>},
     });
     if (!ok) return false;
     {
@@ -1120,25 +914,6 @@ bool register_wrestle(const SymbolLookup &sym, std::string &error)
                 error = "cannot register native read_switches returns";
                 return false;
             }
-    }
-    {
-        const gsp_native_fn held_fns[] = {leaf_entry<secret_held_after<0>>, leaf_entry<secret_held_after<1>>,
-                                          leaf_entry<secret_held_after<2>>, leaf_entry<secret_held_after<3>>,
-                                          leaf_entry<secret_held_after<4>>, leaf_entry<secret_held_after<5>>,
-                                          leaf_entry<secret_held_after<6>>, leaf_entry<secret_held_after<7>>};
-        for (int i = 0; i < 8; i++) {
-            secret_held[i].dtime_addr = need(sym, secret_held[i].dtime, error);
-            if (!error.empty()) return false;
-            if (!gsp_native_register(secret_held[i].rest + 0x50, 1, held_fns[i],
-                                     "check_secret_moves@after get_<button>_dtime")) {
-                error = "cannot register native secret move hold checks";
-                return false;
-            }
-        }
-    }
-    if (!gsp_native_register(SECRET_COND_RET, 1, after_secret_condition, "check_secret_moves@after condition")) {
-        error = "cannot register native continuations of WRESTLE";
-        return false;
     }
     return true;
 }
@@ -1207,5 +982,7 @@ bool rndrng0(gsp_t *c, Blocks &) { return cpp_leaf<game::rndrng0>(c); }
 bool change_image(gsp_t *c, Blocks &) { return cpp_leaf_b<game::change_image>(c); }
 
 bool climb_turnbuckle(gsp_t *c, Blocks &) { return cpp_leaf_b<game::climb_turnbuckle>(c); }
+
+bool check_secret_moves(gsp_t *c, Blocks &) { return cpp_leaf_b<game::check_secret_moves>(c); }
 
 }  // namespace wwf::native

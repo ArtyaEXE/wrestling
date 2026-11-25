@@ -655,14 +655,6 @@ read_switches
 change_image
 scroll_world
 check_secret_moves
-0xFF9F5F90   # BAM secret move: return of get_<button>_dtime
-0xFFA09550   # BRET secret move: return of get_<button>_dtime
-0xFFA1DEA0   # DOINK secret move: return of get_<button>_dtime
-0xFFA4D760   # LEX secret move: return of get_<button>_dtime
-0xFFA386D0   # RAZOR secret move: return of get_<button>_dtime
-0xFFA63AB0   # SHAWN secret move: return of get_<button>_dtime
-0xFFA7B4F0   # TAKER secret move: return of get_<button>_dtime
-0xFFA946A0   # YOKO secret move: return of get_<button>_dtime
 climb_turnbuckle
 bounce_off_ropes
 keep_attached
@@ -896,7 +888,6 @@ react_debris
 ARE_WE_IN_RING
 kill_when_hit_ground
 0xFF8736F0   # kill_when_hit_ground: after SLEEPK 1 (src/game/ring_out.cpp)
-0xFF82FED0   # check_secret_moves: return address of `call a0` (the condition)
 
 # COLLIS.ASM (src/native/collis.cpp)
 set_collision_boxes

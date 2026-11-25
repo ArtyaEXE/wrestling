@@ -585,6 +585,18 @@ CORR = {
         ('im image no size', "    gsp_st(c, r[A8] + kOsize, 1, gsp_ld(c, r[A2] + kIsize, 1));\n", "", 'images (C++)'),
         ('im image no flip', "    gsp_st(c, r[A8] + kOctrl, 0, r[A3]);\n    c->fs[0] = 16;", "    c->fs[0] = 16;", 'images (C++)'),
     ],
+    'engine/src/game/secret.cpp': [
+        ('secret condition always ends check', 'if (c->c) {', 'if (true) {', 'secret (C++): switches changed'),
+        ('secret player one history', 'load(c, r[A13] + P::PLYRNUM), 9', '0, 9', "secret (C++): a table's first step"),
+        ('secret stale input only', 'r[A1], r[A0], 0), !c->z) return true;', 'r[A1], r[A0], 0), c->z) return true;', 'secret (C++): switches changed'),
+        ('secret reject trigger', 'if (c->z) continue;', 'if (!c->z) continue;', "secret (C++): a table's first step"),
+        ('secret retain masked inputs', 'r[A8] &= ~r[A1]', 'r[A8] &= 0xFFFF', 'secret (C++): all steps found'),
+        ('secret skip one entry only', 'r[A3] = 8;', 'r[A3] = 1;', 'secret (C++): all steps found'),
+        ('secret reject equal input', 'r[A8], r[A0], 0), !c->z) break;', 'r[A8], r[A0], 0), c->z) break;', 'secret (C++): all steps found'),
+        ('secret reverse zombie gate', 'if (!c->z) {', 'if (c->z) {', 'secret (C++): the move'),
+        ('secret zero time limit', 'r[A0] &= 0x7FFF;', 'r[A0] = 0;', 'secret (C++): the move'),
+        ('secret skip action', 'return jump(c, r[A0]);', 'return true;', 'secret (C++): the move'),
+    ],
     'engine/src/game/climb.cpp': [
         ('cl ring top +6', "    if (gsp_sub(c, r[A0] = load(c, r[A13] + P::OBJ_ZPOSINT), R::RING_TOP + 5, 0), gt(c)) return no();", "    if (gsp_sub(c, r[A0] = load(c, r[A13] + P::OBJ_ZPOSINT), R::RING_TOP + 6, 0), gt(c)) return no();", 'up into a top corner'),
         ('cl left rope 4', "        r[A1] = gsp_sub(c, load(c, r[A13] + P::OBJ_COLLX1), 5, 0);", "        r[A1] = gsp_sub(c, load(c, r[A13] + P::OBJ_COLLX1), 4, 0);", 'up into a top corner'),

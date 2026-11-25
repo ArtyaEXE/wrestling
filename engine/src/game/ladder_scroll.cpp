@@ -218,17 +218,128 @@ int after_taunt(gsp_t *c)
     return next_still_tick(c);
 }
 
+struct {
+    uint32_t move, animate, loop_sleep, counter, num_opps, old_opps, positions, old_positions, waiting, defeated;
+} lineup;
+constexpr uint32_t kWaitingTick = 0xff9bbc40u, kDefeatedTick = 0xff9bc390u, kRunnerTick = 0xff9bc650u,
+                   kWaitingAnim = 0xff9bbbf0u, kDefeatedAnim = 0xff9bc340u, kRunnerAnim = 0xff9bc4e0u,
+                   kWaitingMoved = 0xff9bbc70u, kWaitingAnimated = 0xff9bbca0u, kDefeatedAnimated = 0xff9bc3c0u,
+                   kRunnerButtons = 0xff9bc6b0u, kRunnerMoved = 0xff9bc720u, kRunnerAnimated = 0xff9bc750u;
+Probe wrestler_tick("get ready screen: a wrestler tick"), waiting_pos("pregame wrestler: waiting opponent"),
+    defeated_pos("pregame wrestler: defeated opponent"), runner_pos("pregame wrestler: runner");
+
+template<bool Defeated>
+int place_opponent(gsp_t *c)
+{
+    auto &r = c->r;
+    hit(Defeated ? defeated_pos : waiting_pos);
+    const auto player = r[A13];
+    gsp_st(c, player + eq::plyr::FACING_DIR, 0, 8);
+    gsp_st(c, player + eq::plyr::NEW_FACING_DIR, 0, 8);
+    if (Defeated) gsp_st(c, player + eq::plyr::STARS_FLAG, 0, 0);
+    const uint32_t count = rd_word(c, Defeated ? lineup.old_opps : lineup.num_opps);
+    const uint32_t slot = rd_word(c, player + eq::plyr::PLYRNUM) - (Defeated ? 4u : 1u);
+    const auto table = Defeated ? lineup.old_positions : lineup.positions;
+    const auto row = gsp_ld(c, table + (count - 1) * 32, 1);
+    r[A1] = gsp_add(c, slot << 6, row, 0);
+    gsp_st(c, player + eq::plyr::OBJ_ZPOS, 1, gsp_ld(c, r[A1], 1));
+    r[A0] = gsp_ld(c, r[A1] + 32, 1);
+    if (!Defeated) r[A0] = gsp_add(c, r[A0], 375u << 16, 0);
+    gsp_st(c, player + eq::plyr::OBJ_XPOS, 1, r[A0]);
+    gsp_st(c, player + eq::plyr::OBJ_YPOS, 1, 100);
+    if (!Defeated) r[A0] = 100;
+    r[A2] = native::mov(c, Defeated ? lineup.defeated : lineup.waiting);
+    return native::call_original(c, ladder.start_pair, Defeated ? kDefeatedAnim : kWaitingAnim);
+}
+
+int place_runner(gsp_t *c)
+{
+    hit(runner_pos);
+    c->r[A0] = 4;
+    gsp_st(c, c->r[A13] + eq::plyr::FACING_DIR, 0, 4);
+    gsp_st(c, c->r[A13] + eq::plyr::NEW_FACING_DIR, 0, 4);
+    c->r[A2] = native::mov(c, ladder.standing);
+    return native::call_original(c, ladder.start_pair, kRunnerAnim);
+}
+
+template<uint32_t Tick>
+int wrestler_frame(gsp_t *c)
+{
+    hit(wrestler_tick);
+    if constexpr (Tick == kWaitingTick) return native::call_original(c, lineup.move, kWaitingMoved);
+    if constexpr (Tick == kDefeatedTick) return native::call_original(c, lineup.animate, kDefeatedAnimated);
+    c->r[A3] = native::mov_ld(c, ladder.temp_speed, 1);
+    return native::call_original(c, ladder.buttons, kRunnerButtons);
+}
+
+template<uint32_t Tick>
+int begin_lineup(gsp_t *c)
+{
+    c->r[A14] = native::mov_ld(c, lineup.counter, 0);
+    gsp_st(c, c->r[A13] + eq::plyr::FOOT_PCNT, 0, c->r[A14]);
+    if constexpr (Tick == kRunnerTick) {
+        gsp_st(c, c->r[A13] + eq::plyr::OBJ_YPOS, 1, 100);
+        gsp_st(c, c->r[A13] + eq::plyr::OBJ_ZPOS, 1, 0x470u << 16);
+        gsp_st(c, c->r[A13] + eq::plyr::OBJ_XPOS, 1, 140u << 16);
+        c->r[A0] = 0;
+        gsp_st(c, ladder.temp_speed, 1, 0);
+    }
+    return wrestler_frame<Tick>(c);
+}
+
+int run_at_speed(gsp_t *c)
+{
+    gsp_st(c, c->r[A13] + eq::plyr::OBJ_XVEL, 1, c->r[A3]);
+    return native::call_original(c, lineup.move, kRunnerMoved);
+}
+
+int runner_buttons(gsp_t *c)
+{
+    if (!c->z) c->r[A3] = gsp_sll(c, c->r[A3], 1);
+    return run_at_speed(c);
+}
+
+template<uint32_t After>
+int animate_moved_wrestler(gsp_t *c)
+{
+    return native::call_original(c, lineup.animate, After);
+}
+
+template<uint32_t Tick>
+int next_wrestler_frame(gsp_t *c)
+{
+    c->r[A0] = 1;
+    c->r[A7] = native::mov(c, Tick);
+    c->pc = lineup.loop_sleep;
+    return 1;
+}
+
 }  // namespace
 
 bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    lineup = {s("wrestler_veladd"), s("animate_wrestler"), s("PRCLSP"), s("PCNT"), s("NUM_OPPS"),
+              s("NUM_OLD_OPPS"), s("WHICH_ZPOS_TABLE"), s("WHICH_ZPOS_TABLE_D"), s("waiting_addr"), s("dead_addr")};
     ladder = {s("WORLDTLX"), s("TEMP_SPEED"), s("process_ptrs"), s("standing_addr"), s("start_them_doing_stuff"),
               s("change_anim1a"), s("change_anim2a"), s("get_all_buttons_cur2")};
     progress = {s("BGND_UD1"), s("SET_IMAGE_AND_FLASH"), s("SET_SCROLL_SPEED"), s("PRCSLP"), s("clever_addr"),
                 s("taunting_addr"), s("CLOSE_PROGRESS_SCREEN"), s("del_progress_icon"), s("no_other_players")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
+        {0xff9bb990u, place_opponent<false>, "CREATE_TEMP_WRESTLER: waiting"}, {s("DEAD_BODIES"), place_opponent<true>, "DEAD_BODIES"},
+        {s("RUNNING_MAN"), place_runner, "RUNNING_MAN"}, {kWaitingAnim, begin_lineup<kWaitingTick>, "waiting wrestler: reset foot timer"},
+        {kDefeatedAnim, begin_lineup<kDefeatedTick>, "defeated wrestler: reset foot timer"},
+        {kRunnerAnim, begin_lineup<kRunnerTick>, "running wrestler: initial position"},
+        {kWaitingTick, wrestler_frame<kWaitingTick>, "waiting wrestler: move"},
+        {kWaitingMoved, animate_moved_wrestler<kWaitingAnimated>, "waiting wrestler: animate"},
+        {kWaitingAnimated, next_wrestler_frame<kWaitingTick>, "waiting wrestler: sleep"},
+        {kDefeatedTick, wrestler_frame<kDefeatedTick>, "defeated wrestler: animate"},
+        {kDefeatedAnimated, next_wrestler_frame<kDefeatedTick>, "defeated wrestler: sleep"},
+        {kRunnerTick, wrestler_frame<kRunnerTick>, "running wrestler: check buttons"},
+        {kRunnerButtons, runner_buttons, "running wrestler: buttons"}, {0xff9bc6d0u, run_at_speed, "running wrestler: move"},
+        {kRunnerMoved, animate_moved_wrestler<kRunnerAnimated>, "running wrestler: animate"},
+        {kRunnerAnimated, next_wrestler_frame<kRunnerTick>, "running wrestler: sleep"},
         {ladder.start_pair, start_pair, "start_them_doing_stuff"}, {kAfterLegs, start_torso, "start_them: torso"},
         {s("SET_SCROLL_SPEED"), set_scroll_speed, "SET_SCROLL_SPEED"},
         {kAfterStanding, restore_process, "SET_SCROLL_SPEED: restore process"},

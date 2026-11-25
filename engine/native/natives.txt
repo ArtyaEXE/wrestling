@@ -559,6 +559,12 @@ NO_DISPLAY_LINE
 0xFF9A9150   # LINES: return of DISPLAY_LINE
 INIT_BLOC
 INIT_BLOC_STUFF
+DEAD_BODIES
+RUNNING_MAN
+0xFF9BB990   # CREATE_TEMP_WRESTLER: place waiting opponent
+0xFF9BBBF0   # waiting opponent: return from animation selection
+0xFF9BC340   # defeated opponent: return from animation selection
+0xFF9BC4E0   # running wrestler: return from animation selection
 RESETUP_PROGRESS
 OPEN_PROGRESS_SCREEN
 CLOSE_PROGRESS_SCREEN

@@ -348,73 +348,6 @@ bool rgf_die(gsp_t *c, Blocks &blk)
 
 namespace {
 
-// PROGRESS.ASM, the wrestlers on the "get ready" screens (__blk462): each tick (SLOOP 1) move (wrestler_veladd) and
-// animate (animate_wrestler) - #loop1; #loop2 animates only; #loop first sets the x speed (TEMP_SPEED, doubled while
-// a button is held: get_all_buttons_cur2). The callees are native at the dispatcher; their returns are entries here.
-namespace pw {
-constexpr uint32_t L1 = 0xFF9BBC40u, L1_R1 = 0xFF9BBC70u, L1_R2 = 0xFF9BBCA0u, L2 = 0xFF9BC390u, L2_R = 0xFF9BC3C0u,
-                   L = 0xFF9BC650u, L_R = 0xFF9BC6B0u, L_NB = 0xFF9BC6D0u, L_R1 = 0xFF9BC720u, L_R2 = 0xFF9BC750u,
-                   VELADD = 0xFF83BF00u, ANIMATE = 0xFF846EE0u, GABC2 = 0xFF814420u, PRCLSP = 0xFF818490u,
-                   TEMP_SPEED = 0x011B43A0u;
-}
-Probe p_pw("get ready screen: a wrestler tick");
-bool pw_sloop(gsp_t *c, Blocks &blk, uint32_t at, uint32_t loop)
-{
-    LEAF_BLK(at, 3);
-    c->r[A0] = 1;                                                   // movk: SLOOP 1
-    c->r[A7] = mov(c, loop);
-    c->pc = pw::PRCLSP;
-    return false;
-}
-bool pregame_walk_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace pw;
-    switch (at) {
-    case L1:
-        hit(p_pw);
-        LEAF_BLK(L1, 1);
-        call_original(c, VELADD, L1_R1);
-        return false;
-    case L1_R1:
-        LEAF_BLK(L1_R1, 1);
-        call_original(c, ANIMATE, L1_R2);
-        return false;
-    case L1_R2: return pw_sloop(c, blk, L1_R2, L1);
-    case L2:
-        hit(p_pw);
-        LEAF_BLK(L2, 1);
-        call_original(c, ANIMATE, L2_R);
-        return false;
-    case L2_R: return pw_sloop(c, blk, L2_R, L2);
-    case L:
-        hit(p_pw);
-        LEAF_BLK(L, 2);
-        c->r[A3] = mov_ld(c, TEMP_SPEED, 1);
-        call_original(c, GABC2, L_R);
-        return false;
-    case L_R:
-        LEAF_BLK(L_R, 1);
-        if (!c->z) {
-            LEAF_BLK(0xFF9BC6C0u, 1);
-            c->r[A3] = gsp_sll(c, c->r[A3], 1);
-        }
-        [[fallthrough]];
-    case L_NB:
-        LEAF_BLK(L_NB, 2);
-        gsp_st(c, c->r[A13] + 0x2D0, 1, c->r[A3]);                  // OBJ_XVEL
-        call_original(c, VELADD, L_R1);
-        return false;
-    case L_R1:
-        LEAF_BLK(L_R1, 1);
-        call_original(c, ANIMATE, L_R2);
-        return false;
-    case L_R2: return pw_sloop(c, blk, L_R2, L);
-    default: return false;
-    }
-}
-template <uint32_t A>
-bool pregame_walk_entry(gsp_t *c, Blocks &blk) { return pregame_walk_at(c, blk, A); }
-
 // PROGRESS.ASM __blk423 #sel_box_wait (the question box: a9 = the choice, a10 = the one shown, a11 = ticks): a new
 // choice: a sound and hilight (the original's, returning to #no_change); each tick a button ends it (#sel_done: the
 // original), the stick up / down picks, a11 running out ends it.
@@ -1303,17 +1236,7 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
             error = "cannot register native progress screen entries";
             return false;
         }
-        for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{pw::L1, leaf_entry<pregame_walk_entry<pw::L1>>},
-                                   {pw::L1_R1, leaf_entry<pregame_walk_entry<pw::L1_R1>>},
-                                   {pw::L1_R2, leaf_entry<pregame_walk_entry<pw::L1_R2>>},
-                                   {pw::L2, leaf_entry<pregame_walk_entry<pw::L2>>},
-                                   {pw::L2_R, leaf_entry<pregame_walk_entry<pw::L2_R>>},
-                                   {pw::L, leaf_entry<pregame_walk_entry<pw::L>>},
-                                   {pw::L_R, leaf_entry<pregame_walk_entry<pw::L_R>>},
-                                   {pw::L_NB, leaf_entry<pregame_walk_entry<pw::L_NB>>},
-                                   {pw::L_R1, leaf_entry<pregame_walk_entry<pw::L_R1>>},
-                                   {pw::L_R2, leaf_entry<pregame_walk_entry<pw::L_R2>>},
-                                   {sb::WAIT, leaf_entry<sel_box_entry<sb::WAIT>>},
+        for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{sb::WAIT, leaf_entry<sel_box_entry<sb::WAIT>>},
                                    {sb::NO_CHANGE, leaf_entry<sel_box_entry<sb::NO_CHANGE>>},
                                    {sb::WAKE, leaf_entry<sel_box_entry<sb::WAKE>>},
                                    {sb::R_BUT, leaf_entry<sel_box_entry<sb::R_BUT>>},

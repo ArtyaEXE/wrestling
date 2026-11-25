@@ -601,6 +601,13 @@ CORR = {
         ('blocks stop early', 'if (c->r[A8]) return slide_blocks', 'if (c->r[A8] > 1) return slide_blocks', 'progress screen: blocks slide (a tick)'),
     ],
     'engine/src/game/ladder_scroll.cpp': [
+        ('lineup waiting offset', '375u << 16', '374u << 16', 'pregame wrestler: waiting opponent'),
+        ('lineup defeated keeps stars', 'if (Defeated) gsp_st(c, player + eq::plyr::STARS_FLAG, 0, 0);', 'if (Defeated) gsp_st(c, player + eq::plyr::STARS_FLAG, 0, 1);', 'pregame wrestler: defeated opponent'),
+        ('lineup defeated uses new row', 'Defeated ? lineup.old_positions : lineup.positions', 'lineup.positions', 'pregame wrestler: defeated opponent'),
+        ('lineup runner wrong depth', '0x470u << 16', '0x471u << 16', 'pregame wrestler: runner'),
+        ('lineup foot timer one late', 'eq::plyr::FOOT_PCNT, 0, c->r[A14]', 'eq::plyr::FOOT_PCNT, 0, c->r[A14] - 1', 'get ready screen: a wrestler tick'),
+        ('lineup run button slow', 'gsp_sll(c, c->r[A3], 1)', 'gsp_sll(c, c->r[A3], 0)', 'pregame wrestler: runner'),
+        ('lineup waits two ticks', 'c->r[A0] = 1;' + NL + '    c->r[A7] = native::mov(c, Tick);', 'c->r[A0] = 2;' + NL + '    c->r[A7] = native::mov(c, Tick);', 'get ready screen: a wrestler tick'),
         ('still taunts', 'gsp_sub(c, c->r[A8], 80, 0)', 'gsp_sub(c, c->r[A8], 81, 0)', 'progress screen: taunt'),
         ('progress still duration', 'native::mov(c, 90)', 'native::mov(c, 89)', 'progress screen: still tick'),
         ('progress move delay', 'progress.sleep, 1, kMovingWake', 'progress.sleep, 2, kMovingWake', 'progress screen: scrolling tick'),

@@ -86,7 +86,7 @@ engine/native/natives.txt  адреса, где переведённый код 
 | `screen_transition.cpp` | Открытие и закрытие экрана шестью полосами, порядок создания процессов, палитры и возврат в вызывающий процесс. |
 | `ladder_blocks.cpp` | Открытие и закрытие лестницы, звуки, выбор скорости, процессы эффектов и паузы. Подготовка десяти основных изображений и 26 слотов палитр, покадровый сдвиг и обрезка блоков. |
 | `ladder_logos.cpp` | Выбор и размещение логотипов обоих игроков, соперников в лестнице и эмблемы WWF Challenge в финале и Royal Rumble. |
-| `ladder_scroll.cpp` | Прокрутка и ожидание лестницы, смена анимаций, опрос кнопок, закрытие экрана и удаление значка. |
+| `ladder_scroll.cpp` | Прокрутка и ожидание лестницы, смена анимаций, закрытие экрана и удаление значка. Расстановка бегущего бойца, ожидающих и побеждённых соперников, их покадровое движение. |
 | `progress_screen.cpp` | Обломки и 54 блока лестницы (`MOVE_BITS`, `BLAST_OUT_PROGRESS_TRANS`), очередь DMA (`dma_it_out`), отрисовка и движение полос перехода (`LINES`, `DISPLAY_LINE`, `MOVE_LINE`, `EXPAND_LINE`), тряска, обновление изображений со вспышками и выбор палитры юбки ринга по кнопке блока. |
 
 После переноса камеры прошли 208/208 тестов CTest. Во всех 40 сценариях с кадра 0 трассы оригинала и C++ совпали с сохранёнными эталонами. Сверка камеры со снимка на кадре 2400 прошла 20/20 и поймала 12/12 контрольных порч. В матчах сработали 18 из 22 проб камеры, в отдельной проверке на заданных состояниях — все 22.
@@ -95,13 +95,13 @@ engine/native/natives.txt  адреса, где переведённый код 
 
 ### 6.1. Сразу
 
-Следующий участок — расстановка и три цикла движения бойцов из `CREATE_TEMP_WRESTLER`, включая `DEAD_BODIES` и `RUNNING_MAN`. Сверить исходные координаты, направление, таймер шага, удвоение скорости при нажатии и ожидание следующего тика.
+Следующий участок — начало `CREATE_TEMP_WRESTLER` и `SORT_OUT_WRESTLER_NUM`. Сверить выбор бойца, приоритет частей спрайта, прикреплённый объект и палитру тени до перехода в расстановку.
 
 В `src/native/wrestle.cpp` осталось восемь переходников для действующих вызовов из старых модулей. Условия секретных приёмов (`call a0`) по-прежнему исполняются из модулей бойцов.
 
 ### 6.2. Старый натив (`engine/src/native/`, около 19 тыс. строк), переписать начисто
 
-По убыванию: `progress_screen.cpp` 1394 (экраны между матчами), `misc_procs.cpp` 1179, `select.cpp` 1157 (выбор бойца), `particles.cpp` 1026, `idle_loops.cpp` 1013, `display.cpp` 928 (очередь DMA), `pal.cpp`, `lifebar.cpp`, `util_misc.cpp`, `movers.cpp`, `bakgnd.cpp`, `dirq.cpp`, `sound.cpp`, `watchers.cpp`, `ropes.cpp`, `mproc.cpp` (планировщик), `meters.cpp`, `anim_draw.cpp`, `cmos.cpp`, `crowd.cpp`, `objects.cpp`, `screen_fx.cpp`, `waits.cpp`, `secret_actions.cpp`, `rets_blocks.cpp`, `game_loop.cpp`, `getup_meter.cpp`, `shaker.cpp`, `snd_update.cpp`, `timer.cpp`, а также `bozo_check` в `holds.cpp` и `round_award` в `strikes.cpp`.
+По убыванию: `progress_screen.cpp` 1317 (экраны между матчами), `misc_procs.cpp` 1179, `select.cpp` 1157 (выбор бойца), `particles.cpp` 1026, `idle_loops.cpp` 1013, `display.cpp` 928 (очередь DMA), `pal.cpp`, `lifebar.cpp`, `util_misc.cpp`, `movers.cpp`, `bakgnd.cpp`, `dirq.cpp`, `sound.cpp`, `watchers.cpp`, `ropes.cpp`, `mproc.cpp` (планировщик), `meters.cpp`, `anim_draw.cpp`, `cmos.cpp`, `crowd.cpp`, `objects.cpp`, `screen_fx.cpp`, `waits.cpp`, `secret_actions.cpp`, `rets_blocks.cpp`, `game_loop.cpp`, `getup_meter.cpp`, `shaker.cpp`, `snd_update.cpp`, `timer.cpp`, а также `bozo_check` в `holds.cpp` и `round_award` в `strikes.cpp`.
 
 Ещё остаются 29 редких команд ANIM и непокрытые ветки (их список — в `docs/REWRITE.md`). Перед ними нужен заход на покрытие: monkey-сценарии за каждого бойца и режима.
 

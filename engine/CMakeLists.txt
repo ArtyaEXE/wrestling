@@ -125,6 +125,7 @@ add_executable(wwf_engine
   src/game/climb.cpp
   src/game/camera.cpp
   src/game/ladder_blocks.cpp
+  src/game/ladder_logos.cpp
   src/game/ladder_scroll.cpp
   src/game/progress_screen.cpp
   src/game/screen_transition.cpp

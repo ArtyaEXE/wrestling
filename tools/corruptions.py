@@ -567,6 +567,15 @@ CORR = {
         ('im image no size', "    gsp_st(c, r[A8] + kOsize, 1, gsp_ld(c, r[A2] + kIsize, 1));\n", "", 'images (C++)'),
         ('im image no flip', "    gsp_st(c, r[A8] + kOctrl, 0, r[A3]);\n    c->fs[0] = 16;", "    c->fs[0] = 16;", 'images (C++)'),
     ],
+    'engine/src/game/ladder_logos.cpp': [
+        ('logo horizontal center', '((200u - r[A3]) >> 1)', '((198u - r[A3]) >> 1)', 'SETUP_LOGOS: ladder opponents'),
+        ('logo rival wrong player', 'Panel::Rival, r[A1]', 'Panel::Rival, rd_word(c, logo.p1)', 'SETUP_LOGOS: head to head'),
+        ('logo rumble bottom offset', 'Panel::RumbleBottom ? 128u : 0u', 'Panel::RumbleBottom ? 127u : 0u', 'SETUP_LOGOS: rumble pair'),
+        ('logo challenge image', 'kChallenge = 9', 'kChallenge = 8', 'SETUP_LOGOS: final challenge'),
+        ('logo measures extra gap', 'uint32_t(-15)', 'uint32_t(-13)', 'SETUP_LOGOS: ladder opponents'),
+        ('logo overwrites x', 'kDestination + 16, 0, c->r[A11]', 'kDestination, 0, c->r[A11]', 'SETUP_LOGOS: ladder opponents'),
+        ('logo reuses first opponent', 'c->r[A10] >>= 8;', 'c->r[A10] >>= 0;', 'SETUP_LOGOS: ladder opponents'),
+    ],
     'engine/src/game/ladder_blocks.cpp': [
         ('layout omits tenth image', 'c->r[A4] = 10;', 'c->r[A4] = 9;', 'INIT_BLOC: layout'),
         ('layout reads height for size', 'block + kSize, 1, gsp_ld(c, image + eq::sys::ISIZEX, 1)', 'block + kSize, 1, gsp_ld(c, image + eq::sys::ISIZEY, 1)', 'INIT_BLOC_STUFF: image'),

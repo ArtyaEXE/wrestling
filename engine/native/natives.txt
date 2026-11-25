@@ -559,6 +559,22 @@ NO_DISPLAY_LINE
 0xFF9A9150   # LINES: return of DISPLAY_LINE
 INIT_BLOC
 INIT_BLOC_STUFF
+SETUP_LOGOS
+FIND_LOGO_IMAGE
+SETUP_THIS_LOGO_DAG
+0xFF9AE900   # SETUP_LOGOS: player image
+0xFF9AE990   # SETUP_LOGOS: player placed
+0xFF9AE2F0   # SETUP_LOGOS: rival image
+0xFF9AE440   # SETUP_LOGOS: rumble first image
+0xFF9AE4D0   # SETUP_LOGOS: rumble first placed
+0xFF9AE560   # SETUP_LOGOS: rumble second image
+0xFF9AE610   # SETUP_LOGOS: rumble second placed
+0xFF9AE680   # SETUP_LOGOS: challenge image
+0xFF9AEC00   # SETUP_LOGOS: opponent image
+0xFF9AEC30   # SETUP_LOGOS: opponent placed
+0xFF9AEB40   # SETUP_LOGOS: final check
+0xFF9AED90   # SETUP_LOGOS: measure height
+0xFF9AEF80   # SETUP_LOGOS: place vertically
 GET_PAL_BLOC
 0xFF9AA9C0   # GET_PAL_BLOC: return of pal_getf
 0xFF9AFC40   # INIT_BLOC_STUFF: return of GET_PAL_BLOC

@@ -1,5 +1,3 @@
-// SELECT.ASM blink_rndper: the select screen's blinking messages. Twice a cycle: the red and the white font palettes
-// (pal_getf), the message texts (SUBMES1 / SUBMES2) on one of them switched to the other, then SLEEPK 4 / 7.
 #include "native/native.h"
 
 #include <utility>
@@ -10,94 +8,7 @@ namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
-constexpr uint32_t FNT9RED_P = 0xFFD0C370u, FNT9WHT_P = 0xFFD0C330u, OBJLST_A = 0x01000060u, PRCSLP_A = 0xFF818480u;
-constexpr uint32_t OPAL = 0x150, OID = 0x190, SUBMES1 = 0x702, SUBMES2 = 0x703;
-
-// One half: the addresses of its blocks.
-struct Half {
-    uint32_t start, r_red, r_white, lp, cmp, oid, oid2, lpdo, x, wake;
-    bool white_to_red;                      // the first half: white texts become red
-    uint32_t sleep;
-};
-constexpr Half H1 = {0xFF972190u, 0xFF9721F0u, 0xFF972260u, 0xFF972290u, 0xFF9722B0u, 0xFF9722F0u, 0xFF972340u,
-                     0xFF972370u, 0xFF9723A0u, 0xFF9723E0u, true, 4};
-constexpr Half H2 = {0xFF9723E0u, 0xFF972440u, 0xFF9724B0u, 0xFF9724E0u, 0xFF972500u, 0xFF972540u, 0xFF972590u,
-                     0xFF9725C0u, 0xFF9725F0u, 0xFF972630u, false, 7};
-
-Probe p_blink("blink_rndper: a message switched");
-
-bool half_at(gsp_t *c, Blocks &blk, const Half &h, uint32_t at)
-{
-    if (at == h.r_red) goto r_red;
-    if (at == h.r_white) goto r_white;
-    if (at == h.lp) goto lp;
-    if (at == h.cmp) goto cmp;
-    if (at == h.oid) goto oid;
-    if (at == h.oid2) goto oid2;
-    if (at == h.lpdo) goto lpdo;
-    if (at == h.x) goto x;
-    LEAF_BLK(h.start, 2);
-    c->r[A0] = mov(c, FNT9RED_P);
-    if (!call_leaf(c, h.r_red, pal_getf_leaf)) return false;
-r_red:
-    LEAF_BLK(h.r_red, 3);
-    c->r[A9] = mov(c, c->r[A0]);
-    c->r[A0] = mov(c, FNT9WHT_P);
-    if (!call_leaf(c, h.r_white, pal_getf_leaf)) return false;
-r_white:
-    LEAF_BLK(h.r_white, 1);
-    c->r[A14] = mov(c, OBJLST_A);
-    for (;;) {
-    lp:
-        LEAF_BLK(h.lp, 2);
-        c->r[A14] = mov_ld(c, c->r[A14], 1);
-        if (c->z) break;
-    cmp:
-        LEAF_BLK(h.cmp, 3);
-        c->r[A2] = mov_ld(c, c->r[A14] + OPAL, 0);
-        gsp_sub(c, c->r[A2], c->r[h.white_to_red ? A0 : A9], 0);
-        if (!c->z) continue;
-    oid:
-        LEAF_BLK(h.oid, 3);
-        c->r[A2] = mov_ld(c, c->r[A14] + OID, 0);
-        gsp_sub(c, c->r[A2], SUBMES1, 0);
-        if (!c->z) {
-        oid2:
-            LEAF_BLK(h.oid2, 2);
-            gsp_sub(c, c->r[A2], SUBMES2, 0);
-            if (!c->z) continue;
-        }
-        hit(p_blink);
-    lpdo:
-        LEAF_BLK(h.lpdo, 2);
-        gsp_st(c, c->r[A14] + OPAL, 0, c->r[h.white_to_red ? A9 : A0]);
-    }
-x:
-    LEAF_BLK(h.x, 2);
-    c->r[A0] = h.sleep;                                             // movk: SLEEPK
-    call_original(c, PRCSLP_A, h.wake);
-    return false;
-}
-
-bool blink_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    if (at == H2.wake) {                                            // jruc blink_rndper
-        LEAF_BLK(H2.wake, 1);
-        return half_at(c, blk, H1, H1.start);
-    }
-    if (at >= H1.start && at < H2.start) return half_at(c, blk, H1, at);
-    return half_at(c, blk, H2, at);
-}
-
-template <uint32_t A>
-bool blink_entry(gsp_t *c, Blocks &blk)
-{
-    return blink_at(c, blk, A);
-}
-
-}  // namespace
-
-namespace {
+constexpr uint32_t PRCSLP_A = 0xFF818480u;
 
 // The select screen's player process while that player is not in (__blk261 #enough_money .. #start_waitloop): enough
 // credits (CR_STRTP)? "press start" : "insert coins" (civanic on #NAME); then each tick #blink until his PSTATUS bit
@@ -1038,21 +949,7 @@ bool join_countdown_entry(gsp_t *c, Blocks &blk) { return join_countdown_at(c, b
 
 bool register_select(const SymbolLookup &sym, std::string &error)
 {
-    if (sym("blink_rndper") != H1.start || sym("PRCSLP") != PRCSLP_A || sym("OBJLST") != OBJLST_A) {
-        error = "SELECT.ASM is not laid out as expected (blink_rndper)";
-        return false;
-    }
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {H1.start, leaf_entry<blink_entry<H1.start>>},   {H1.r_red, leaf_entry<blink_entry<H1.r_red>>},
-        {H1.r_white, leaf_entry<blink_entry<H1.r_white>>}, {H2.start, leaf_entry<blink_entry<H2.start>>},
-        {H2.r_red, leaf_entry<blink_entry<H2.r_red>>},   {H2.r_white, leaf_entry<blink_entry<H2.r_white>>},
-        {H2.wake, leaf_entry<blink_entry<H2.wake>>},
-        {H1.lp, leaf_entry<blink_entry<H1.lp>>},     {H1.cmp, leaf_entry<blink_entry<H1.cmp>>},
-        {H1.oid, leaf_entry<blink_entry<H1.oid>>},   {H1.oid2, leaf_entry<blink_entry<H1.oid2>>},
-        {H1.lpdo, leaf_entry<blink_entry<H1.lpdo>>}, {H1.x, leaf_entry<blink_entry<H1.x>>},
-        {H2.lp, leaf_entry<blink_entry<H2.lp>>},     {H2.cmp, leaf_entry<blink_entry<H2.cmp>>},
-        {H2.oid, leaf_entry<blink_entry<H2.oid>>},   {H2.oid2, leaf_entry<blink_entry<H2.oid2>>},
-        {H2.lpdo, leaf_entry<blink_entry<H2.lpdo>>}, {H2.x, leaf_entry<blink_entry<H2.x>>},
         {wt::EM, leaf_entry<wait_in_entry<wt::EM>>},
         {wt::EM_R, leaf_entry<wait_in_entry<wt::EM_R>>},
         {wt::INS_R, leaf_entry<wait_in_entry<wt::INS_R>>},
@@ -1123,8 +1020,8 @@ bool register_select(const SymbolLookup &sym, std::string &error)
         {hi::NO_NEW, leaf_entry<hstd_idle_entry<hi::NO_NEW>>},
     };
     for (const auto &[addr, fn] : entries)
-        if (!gsp_native_register(addr, 1, fn, "blink_rndper (the process, a wake, or a return)")) {
-            error = "cannot register native blink_rndper entries";
+        if (!gsp_native_register(addr, 1, fn, "SELECT.ASM player selection")) {
+            error = "cannot register player selection";
             return false;
         }
     if (sym("get_start_down") != GET_START_DOWN || sym("__blk370#loop") != cl373::LOOP ||

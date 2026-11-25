@@ -134,6 +134,7 @@ add_executable(wwf_engine
   src/game/channel_volume.cpp
   src/game/dcs_logo.cpp
   src/game/text_render.cpp
+  src/game/select_messages.cpp
   src/game/ladder_scroll.cpp
   src/game/progress_screen.cpp
   src/game/screen_transition.cpp

@@ -236,6 +236,14 @@ CORR = {
         ('switch stack bit', '            c->r[A1] = 31;                                          // movk', '            c->r[A1] = 30;'),
         ('dirq bog', '        gsp_st(c, DMA_BOG, 0, c->r[A14]);', '        gsp_st(c, DMA_BOG, 0, c->r[A14] + 1);'),
     ],
+    'engine/src/game/select_messages.cpp': [
+        ('blink sleep', '0xff9723e0u, 4};', '0xff9723e0u, 5};'),
+        ('blink second delay', '0xff972630u, 7};', '0xff972630u, 6};'),
+        ('blink excludes second message', 'eq::game::TYPTEXT | eq::game::SUBMES2', 'eq::game::TYPTEXT | (eq::game::SUBMES2 + 1)'),
+        ('blink uses source palette', 'c->r[to_red ? A9 : A0]', 'c->r[to_red ? A0 : A9]'),
+        ('blink looks up red twice', 'native::mov(c, screen.white)', 'native::mov(c, screen.red)'),
+        ('blink accepts wrong palette', 'c->r[to_red ? A0 : A9], 0) == 0', 'c->r[to_red ? A0 : A9], 0) != 0'),
+    ],
     'engine/src/game/text_render.cpp': [
         ('ps char z', 'r[A3] = 20000;', 'r[A3] = 20001;'),
         ('ps spacing', 'rd_word(c, text.spacing);', '0;'),
@@ -353,7 +361,6 @@ CORR = {
         ('digit shift', '        c->r[A0] = gsp_srl(c, c->r[A0], 6);', '        c->r[A0] = gsp_srl(c, c->r[A0], 5);'),
         ('flashme color', '    gsp_st(c, c->r[A8] + 0x160, 0, c->r[A9]);', '    gsp_st(c, c->r[A8] + 0x160, 0, c->r[A9] + 1);'),
         ('picked flash', '        c->r[A14] ^= 0x4;                                           // M_CONZER', '        c->r[A14] ^= 0x8;'),
-        ('blink sleep', '0xFF9737F0u, true, 4};', '0xFF9737F0u, true, 5};'),
     ],
     'engine/src/native/watchers.cpp': [
         ('charge limit generic', '        gsp_sub(c, c->r[A14], 100, 0);' + NL + '        if (!is_lt(c)) {', '        gsp_sub(c, c->r[A14], 99, 0);' + NL + '        if (!is_lt(c)) {'),

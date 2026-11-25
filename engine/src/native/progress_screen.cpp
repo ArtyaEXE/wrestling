@@ -16,108 +16,6 @@ enum Reg {
 
 constexpr uint32_t SUCIDE_A = 0xFF8185E0u;
 
-// ANIBOBJ_B: object a8 shows image a0 (a background object no more: M_BOBJ cleared), its flip bits kept. A bad image
-// (below ROM): the original's #anierr.
-constexpr uint32_t ANIBOBJ_B = 0xFF9B1800u, ANIERR = 0xFF9B1AB0u, ROM_A = 0x07800000u;
-bool anibobj_b(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(ANIBOBJ_B, 7);
-    c->r[A1] = mov_ld(c, c->r[A8] + 0xE0, 0);                       // OFLAGS
-    c->r[A1] &= 0xBFFF;                                             // ~M_BOBJ
-    c->z = c->r[A1] == 0;
-    gsp_st(c, c->r[A8] + 0xE0, 0, c->r[A1]);
-    c->r[A1] = mov_ld(c, c->r[A8] + 0xF0, 0);                       // OCTRL
-    push_regs(c, {A2, A3, A4, A5});
-    gsp_sub(c, c->r[A0], ROM_A, 0);
-    if (c->c) {
-        continue_original(c, ANIERR);
-        return false;
-    }
-    LEAF_BLK(0xFF9B18F0u, 13);
-    c->r[A4] = mov_ld(c, c->r[A0] + 0x20, 0);                       // IANIOFFX
-    gsp_st(c, c->r[A8] + 0x220, 0, c->r[A4]);                       // ODXOFF
-    c->r[A4] = mov_ld(c, c->r[A0] + 0x30, 0);                       // IANIOFFY
-    gsp_st(c, c->r[A8] + 0x230, 0, c->r[A4]);                       // ODYOFF
-    c->r[A2] = mov(c, c->r[A0]);
-    c->r[A3] = mov(c, c->r[A1]);
-    gsp_st(c, c->r[A8] + 0x170, 1, c->r[A2]);                       // OIMG
-    gsp_st(c, c->r[A8] + 0x130, 1, gsp_ld(c, c->r[A2], 1));         // OSIZE
-    gsp_st(c, c->r[A8] + 0x110, 1, gsp_ld(c, c->r[A2] + 0x40, 1));  // OSAG
-    gsp_wr(c, c->r[A8] + 0xF7, 8, gsp_sext(gsp_rd(c, c->r[A2] + 0x67, 8), 8));
-    c->fs[0] = 6;
-    c->fe[0] = 0;
-    gsp_st(c, c->r[A8] + 0xF0, 0, c->r[A3]);
-    c->fs[0] = 16;
-    c->fe[0] = 1;
-    LEAF_BLK(0xFF9B1A80u, 2);
-    pop_regs(c, {A5, A4, A3, A2});
-    leaf_rets(c);
-    return true;
-}
-
-// ANIM_CROWD (a JSRP subprocess): each tick (SLEEPK 1) animate_back on PDATA (native at the dispatcher, a native
-// continuation after it); a new frame: ANIBOBJ_B. Its end (negative): the original's RETP.
-constexpr uint32_t AC = 0xFF9B16A0u, AC_WAKE = 0xFF9B16E0u, AC_R_ANIM = 0xFF9B1740u, AC_R_OBJ = 0xFF9B17C0u,
-                   AC_EXIT = 0xFF9B17D0u, ANIMATE_BACK = 0xFFCD3E00u;
-Probe p_ac("ANIM_CROWD: a tick"), p_ac_frame("ANIM_CROWD: a new frame"), p_ac_end("ANIM_CROWD: the end (the original)");
-bool anim_crowd_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    switch (at) {
-    case AC: break;
-    case AC_WAKE: goto wake;
-    case AC_R_ANIM: goto r_anim;
-    case AC_R_OBJ:
-        LEAF_BLK(AC_R_OBJ, 1);                                      // jruc ANIM_CROWD
-        break;
-    case AC_EXIT: {
-        LEAF_BLK(AC_EXIT, 2);                                       // EXIT_ANIM_CROWD: RETP
-        const uint32_t t = gsp_rd(c, c->r[A12], 32);
-        c->r[A12] += 32;
-        c->r[A7] = ANIBOBJ_B;
-        c->pc = t;
-        return false;
-    }
-    default: return false;
-    }
-loop:
-    LEAF_BLK(AC, 2);                                                // SLEEPK 1
-    c->r[A0] = 1;
-    call_original(c, 0xFF818480u, AC_WAKE);                         // calla PRCSLP
-    return false;
-wake:
-    hit(p_ac);
-    LEAF_BLK(AC_WAKE, 3);
-    c->r[A4] = mov(c, c->r[A13]);
-    c->r[A4] = gsp_add(c, c->r[A4], 0x100, 0);                      // PDATA
-    call_original(c, ANIMATE_BACK, AC_R_ANIM);
-    return false;
-r_anim:
-    LEAF_BLK(AC_R_ANIM, 1);
-    if (c->n) {
-        hit(p_ac_end);
-        LEAF_BLK(AC_EXIT, 2);                                       // EXIT_ANIM_CROWD: RETP
-        const uint32_t t = gsp_rd(c, c->r[A12], 32);
-        c->r[A12] += 32;
-        c->r[A7] = ANIBOBJ_B;                                       // exgpc a7: the address after it
-        c->pc = t;
-        return false;
-    }
-    LEAF_BLK(0xFF9B1750u, 1);
-    if (!c->z) goto loop;
-    hit(p_ac_frame);
-    LEAF_BLK(0xFF9B1760u, 3);
-    c->r[A0] = mov_ld(c, c->r[A4] + 0x30, 1);                       // FRAME
-    c->r[A10] = mov(c, c->r[A0]);
-    if (!call_leaf(c, AC_R_OBJ, anibobj_b)) return false;
-    LEAF_BLK(AC_R_OBJ, 1);
-    goto loop;
-}
-template <uint32_t A>
-bool ac_entry(gsp_t *c, Blocks &blk)
-{
-    return anim_crowd_at(c, blk, A);
-}
-
 // ---- the arena's camera flashes: SET_GAME_FLASHES2 (a process: a8 times, every 2 ticks, maybe - always when a9 is
 // 1000 - a RANDOM_GAME_FLASHES process), RANDOM_GAME_FLASHES (a flash object at a random spot of the view, a
 // camera sound now and then out of a match, its animation through setup_back_anim / ANIM_CROWD, then gone).
@@ -127,7 +25,7 @@ constexpr uint32_t SGF2 = 0xFF9B0670u, ALWAYS = 0xFF9B06F0u, NO_CREATE = 0xFF9B0
                    SGF_END = 0xFF9B07C0u, RGF = 0xFF9B0830u, R_RND1 = 0xFF9B08D0u, R_RND2 = 0xFF9B0930u,
                    RANDOM_2 = 0xFF9B0B40u, R_BEGIN = 0xFF9B0C70u, R_PER = 0xFF9B0D20u, R_RND3 = 0xFF9B0D80u,
                    NO_SOUNDS = 0xFF9B0DE0u, R_SETUP = 0xFF9B0EB0u, AFTER_AC = 0xFF9B0F20u, DONT_BOTHER = 0xFF9B0F50u,
-                   SETUP = 0xFF9B1210u, R_ANIMB = 0xFF9B12C0u, FLASH_TYPE_1 = 0xFF9B0F80u, FLASH_TYPE_2 = 0xFF9B10E0u,
+                   SETUP = 0xFF9B1210u, CROWD = 0xFF9B16A0u, FLASH_TYPE_1 = 0xFF9B0F80u, FLASH_TYPE_2 = 0xFF9B10E0u,
                    FLASH1 = 0xFFCD07B0u, RF = 0xFF9B0A90u, RF_R1 = 0xFF9B0AE0u;
 constexpr uint32_t GETPRC_A = 0xFF818B80u, PRCSLP_A2 = 0xFF818480u, RNDRNG0_A = 0xFF80FD40u, RNDPER_A = 0xFF80FE30u,
                    BEGINOBJW_A = 0xFF804450u, TRIPLE_SOUND_A = 0xFF8ACE40u, HCOUNT_A = 0xC00001C0u,
@@ -156,8 +54,6 @@ bool flash_at(gsp_t *c, Blocks &blk, uint32_t at)
     case R_RND3: goto r_rnd3;
     case NO_SOUNDS: goto no_sounds;
     case R_SETUP: goto r_setup;
-    case SETUP: goto setup;
-    case R_ANIMB: goto r_animb;
     default: return false;
     }
 sgf2:
@@ -300,28 +196,16 @@ no_sounds:
         c->r[A1] = mov(c, FLASH_TYPE_2);
     }
     LEAF_BLK(0xFF9B0E90u, 1);
-    gsp_push(c, R_SETUP);                                           // callr setup_back_anim
-setup:
-    LEAF_BLK(SETUP, 6);
-    c->r[A4] = mov(c, c->r[A13]);
-    c->r[A4] = gsp_add(c, c->r[A4], 0x100, 0);                      // PDATA
-    gsp_st(c, c->r[A4], 1, c->r[A1]);                               // SCPTR
-    c->r[A1] = 1;                                                   // movk
-    gsp_st(c, c->r[A4] + 0x20, 0, c->r[A1]);                        // TIME
-    call_original(c, ANIMATE_BACK, R_ANIMB);
+    call_original(c, SETUP, R_SETUP);
     return false;
-r_animb:
-    LEAF_BLK(R_ANIMB, 2);
-    c->r[A0] = mov_ld(c, c->r[A4] + 0x30, 1);                       // FRAME
-    if (!anibobj_b(c, blk)) return false;                           // jruc ANIBOBJ_B (its RETS returns to R_SETUP)
-    if (c->pc != R_SETUP) return false;
 r_setup:
     LEAF_BLK(R_SETUP, 4);                                           // JSRP ANIM_CROWD
     c->r[A7] = R_SETUP + 0x10;                                      // getpc
     c->r[A7] = gsp_add(c, c->r[A7], 0x60, 0);
     c->r[A12] -= c->fs[1];
     gsp_st(c, c->r[A12], 1, c->r[A7]);
-    return anim_crowd_at(c, blk, AC);
+    continue_original(c, CROWD);
+    return false;
 }
 template <uint32_t A>
 bool flash_entry(gsp_t *c, Blocks &blk)
@@ -1210,7 +1094,7 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<const char *, uint32_t> syms[] = {
         {"SUCIDE", SUCIDE_A},
-        {"ANIBOBJ_B", ANIBOBJ_B}, {"ANIM_CROWD", AC}, {"animate_back", ANIMATE_BACK},
+        {"ANIM_CROWD", fl::CROWD},
         {"SET_GAME_FLASHES2", fl::SGF2}, {"RANDOM_GAME_FLASHES", fl::RGF}, {"setup_back_anim", fl::SETUP},
         {"FLASH_TYPE_1", fl::FLASH_TYPE_1}, {"FLASH_TYPE_2", fl::FLASH_TYPE_2}};
     for (const auto &[name, addr] : syms)
@@ -1219,17 +1103,14 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
             return false;
         }
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {ANIBOBJ_B, leaf_entry<anibobj_b>},           {AC, leaf_entry<ac_entry<AC>>},
-        {AC_WAKE, leaf_entry<ac_entry<AC_WAKE>>},     {AC_R_ANIM, leaf_entry<ac_entry<AC_R_ANIM>>},
-        {AC_R_OBJ, leaf_entry<ac_entry<AC_R_OBJ>>},
-        {AC_EXIT, leaf_entry<ac_entry<AC_EXIT>>},             {RGF_DEL, leaf_entry<rgf_del>},
+        {RGF_DEL, leaf_entry<rgf_del>},
         {RGF_DIE, leaf_entry<rgf_die>},
         {fl::SGF2, leaf_entry<flash_entry<fl::SGF2>>},       {fl::SGF_END, leaf_entry<flash_entry<fl::SGF_END>>},       {fl::NO_CREATE, leaf_entry<flash_entry<fl::NO_CREATE>>},
         {fl::SGF_WAKE, leaf_entry<flash_entry<fl::SGF_WAKE>>}, {fl::RGF, leaf_entry<flash_entry<fl::RGF>>},
         {fl::R_RND1, leaf_entry<flash_entry<fl::R_RND1>>},   {fl::R_RND2, leaf_entry<flash_entry<fl::R_RND2>>},
         {fl::R_BEGIN, leaf_entry<flash_entry<fl::R_BEGIN>>}, {fl::R_PER, leaf_entry<flash_entry<fl::R_PER>>},
         {fl::R_RND3, leaf_entry<flash_entry<fl::R_RND3>>},   {fl::NO_SOUNDS, leaf_entry<flash_entry<fl::NO_SOUNDS>>},
-        {fl::R_SETUP, leaf_entry<flash_entry<fl::R_SETUP>>}, {fl::SETUP, leaf_entry<flash_entry<fl::SETUP>>}, {fl::R_ANIMB, leaf_entry<flash_entry<fl::R_ANIMB>>},
+        {fl::R_SETUP, leaf_entry<flash_entry<fl::R_SETUP>>},
     };
     for (const auto &[addr, fn] : entries)
         if (!gsp_native_register(addr, 1, fn, "progress screen (an entry, a loop block, or #dmaok)")) {

@@ -257,7 +257,6 @@ CORR = {
         ('pregame speed', '            c->r[A3] = gsp_sll(c, c->r[A3], 1);', '            c->r[A3] = gsp_sll(c, c->r[A3], 2);'),
         ('sel box up', '            c->r[A9] &= ~1u;', '            c->r[A9] &= ~2u;'),
         ('flash sleep', '    c->r[A0] = mov(c, 2);' + NL + '    call_original(c, PRCSLP_A2, SGF_WAKE);', '    c->r[A0] = mov(c, 3);' + NL + '    call_original(c, PRCSLP_A2, SGF_WAKE);'),
-        ('anibobj bobj', '    c->r[A1] &= 0xBFFF;                                             // ~M_BOBJ', '    c->r[A1] &= 0xFFFF;'),
         ('ps shake', '                c->r[A10] = gsp_add(c, c->r[A10], c->r[A1], 0);', '                c->r[A10] = gsp_add(c, c->r[A10], c->r[A1] + 0x10000, 0);'),
         ('ps block count', 'c->r[A0] = mov(c, 0x36);', 'c->r[A0] = mov(c, 0x35);'),
         ('ps gravity', 'c->r[A9] = gsp_add(c, c->r[A9], 0x5000, 0);', 'c->r[A9] = gsp_add(c, c->r[A9], 0x5001, 0);'),
@@ -566,6 +565,14 @@ CORR = {
         ('im rnd no hcount', "    r[A1] = gsp_rl(c, r[A1], r[A14] & 31);\n    r[A1] = gsp_add", "    r[A1] = gsp_add", 'images (C++)'),
         ('im image no size', "    gsp_st(c, r[A8] + kOsize, 1, gsp_ld(c, r[A2] + kIsize, 1));\n", "", 'images (C++)'),
         ('im image no flip', "    gsp_st(c, r[A8] + kOctrl, 0, r[A3]);\n    c->fs[0] = 16;", "    c->fs[0] = 16;", 'images (C++)'),
+    ],
+    'engine/src/game/crowd_animation.cpp': [
+        ('anibobj bobj', 'flags & ~D::M_BOBJ', 'flags', 'ANIBOBJ_B: image'),
+        ('crowd wrong x offset', 'image + eq::sys::IANIOFFX', 'image + eq::sys::IANIOFFY', 'ANIBOBJ_B: image'),
+        ('crowd overwrites flip', 'gsp_wr(c, object + D::OCTRL, 6, native::mov(c, c->r[A1]))', 'gsp_wr(c, object + D::OCTRL, 6, native::mov(c, 0))', 'ANIBOBJ_B: image'),
+        ('crowd script clock late', 'kScriptTime, 0, 1', 'kScriptTime, 0, 2', 'ANIM_CROWD: a tick'),
+        ('crowd sleep late', 'sleep(c, crowd.sleep, 1, kWake)', 'sleep(c, crowd.sleep, 2, kWake)', 'ANIM_CROWD: a tick'),
+        ('crowd wrong error code', 'native::mov(c, 2)', 'native::mov(c, 3)', 'ANIBOBJ_B: invalid image'),
     ],
     'engine/src/game/ladder_logos.cpp': [
         ('logo horizontal center', '((200u - r[A3]) >> 1)', '((198u - r[A3]) >> 1)', 'SETUP_LOGOS: ladder opponents'),

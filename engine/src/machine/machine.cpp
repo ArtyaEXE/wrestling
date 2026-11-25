@@ -1,0 +1,549 @@
+#include "machine/machine.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+
+namespace wwf::machine {
+
+namespace {
+
+constexpr uint16_t kPalEnb = 0x0800;  // SYSCTRL: 1 = the CPU reaches the pixel plane, 0 = the palette plane
+
+uint32_t get_bits(const uint8_t *mem, uint32_t bitoff, int bits)
+{
+    const uint8_t *p = mem + (bitoff >> 3);
+    const int shift = static_cast<int>(bitoff & 7);
+    const int nbytes = (shift + bits + 7) >> 3;
+    uint64_t v = 0;
+    for (int i = 0; i < nbytes; i++) v |= static_cast<uint64_t>(p[i]) << (8 * i);
+    v >>= shift;
+    return bits >= 32 ? static_cast<uint32_t>(v) : static_cast<uint32_t>(v) & ((1u << bits) - 1);
+}
+
+void put_bits(uint8_t *mem, uint32_t bitoff, int bits, uint32_t value)
+{
+    uint8_t *p = mem + (bitoff >> 3);
+    const int shift = static_cast<int>(bitoff & 7);
+    const int nbytes = (shift + bits + 7) >> 3;
+    uint64_t v = 0;
+    for (int i = 0; i < nbytes; i++) v |= static_cast<uint64_t>(p[i]) << (8 * i);
+    const uint64_t mask = (bits >= 32 ? 0xFFFFFFFFull : ((1ull << bits) - 1)) << shift;
+    v = (v & ~mask) | ((static_cast<uint64_t>(value) << shift) & mask);
+    for (int i = 0; i < nbytes; i++) p[i] = static_cast<uint8_t>(v >> (8 * i));
+}
+
+// The I/O addresses by VMUX mode (orig SYS.EQU, WWFSEC.EQU): coins, switches, switches 2, watchdog, dip switches,
+// sound status, coin counters (and the sound board's reset).
+struct IoMap {
+    uint32_t coins, sw, sw2, watchdog, dip, soundirq, coinctr;
+};
+constexpr IoMap kIoMaps[5] = {
+    {0x01860030, 0x01860000, 0x01860010, 0x01860030, 0x01860020, 0x01860040, 0x01860010},
+    {0x01860090, 0x01860040, 0x01860080, 0x01860090, 0x01860010, 0x01860020, 0x01860080},
+    {0x01860060, 0x01860080, 0x01860020, 0x01860060, 0x01860040, 0x01860010, 0x01860020},
+    {0x018600a0, 0x01860010, 0x01860080, 0x018600a0, 0x01860020, 0x01860050, 0x01860080},
+    {0x01860070, 0x01860020, 0x01860040, 0x01860070, 0x01860010, 0x01860080, 0x01860040},
+};
+
+bool is_mmio(uint32_t a) { return (a >= kPic && a < 0x02000000u) || (a >= kGspIoBase && a < kGspIoEnd); }
+
+void put_px(Machine &m, int x, int y, uint16_t v)
+{
+    if (x >= 0 && x < kBitmapW && y >= 0 && y < kBitmapH) m.fb[static_cast<size_t>(y) * kBitmapW + x] = v;
+}
+
+uint16_t get_px(const Machine &m, int x, int y)
+{
+    if (x >= 0 && x < kBitmapW && y >= 0 && y < kBitmapH) return m.fb[static_cast<size_t>(y) * kBitmapW + x];
+    return 0;
+}
+
+// A pixel the CPU draws: the color byte, under the palette of the DMA's palette register (as the board's VRAM writes)
+uint16_t cpu_pixel(const Machine &m, uint32_t color) { return static_cast<uint16_t>((m.dma[8] & 0xFF) << 8 | (color & 0xFF)); }
+
+int xy_x(uint32_t v) { return static_cast<int16_t>(v & 0xFFFF); }
+int xy_y(uint32_t v) { return static_cast<int16_t>(v >> 16); }
+
+// Skips the waits of the power-up info screen (DIAG.ASM CTMP_WAIT..CTMP2, a counted delay; the wait for a button
+// after "CMOS INVALID" at CTMP1..CTMP0, which ends when the buttons differ from the ones saved in SWSET1) when the
+// self-test is skipped. Runs at every dispatch while the game boots.
+void intro_skip(gsp_t *c, void *user)
+{
+    auto &m = *static_cast<Machine *>(user);
+    if (!m.skip_selftest) return;
+    if (c->pc >= m.intro_lo && c->pc < m.intro_hi)
+        c->r[0] = 1;
+    else if (c->pc >= m.errwait_lo && c->pc < m.errwait_hi && m.swset1 >= kRamBase && m.swset1 < kRamEnd)
+        put_bits(m.ram.data(), m.swset1 - kRamBase, 32, 0xFFFFFFFFu);
+}
+
+}  // namespace
+
+Machine *machine_of(gsp_t *c) { return reinterpret_cast<Machine *>(c->hw); }
+
+bool Machine::init(const std::string &prog_dir, std::string &error)
+{
+    {
+        std::ifstream f(prog_dir + "/rom.bin", std::ios::binary);
+        rom.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+        if (rom.size() != kRomBytes) {
+            error = prog_dir + "/rom.bin: missing or not " + std::to_string(kRomBytes) + " bytes";
+            return false;
+        }
+    }
+    {
+        std::ifstream f(prog_dir + "/symbols.txt");
+        std::string line;
+        while (std::getline(f, line)) {
+            std::istringstream in(line);
+            std::string a, name;
+            if (!(in >> a >> name)) continue;
+            symbols.emplace(name, static_cast<uint32_t>(std::stoul(a, nullptr, 16)));  // the first one stays
+        }
+        if (symbols.empty()) {
+            error = prog_dir + "/symbols.txt: missing";
+            return false;
+        }
+    }
+    ram.assign(kRamBytes, 0);
+    cmos.assign(kCmosBytes + 16, 0);
+    fb.assign(static_cast<size_t>(kBitmapW) * kBitmapH, 0);
+    colram.assign(kColors, 0);
+    cpu.hw = reinterpret_cast<gsp_hw *>(this);
+    gsp_ram = ram.data();
+    // The PIC's serial data, decoding to game 430 (WrestleMania) and serial number 123456 by DIAG.ASM _read_pic_data:
+    // bytes 0-2 = 130 * 581 + 15732, 3-6 = 464 * 4223 + 7463513, 7-9 = 352 * 7117 + 127984.
+    const uint32_t a = 130u * 581u + 15732u, b = 464u * 4223u + 7463513u, x = 352u * 7117u + 127984u;
+    for (int i = 0; i < 3; i++) pic_serial[i] = static_cast<uint8_t>(a >> (8 * i));
+    for (int i = 0; i < 4; i++) pic_serial[3 + i] = static_cast<uint8_t>(b >> (8 * i));
+    for (int i = 0; i < 3; i++) pic_serial[7 + i] = static_cast<uint8_t>(x >> (8 * i));
+    intro_lo = symbol("CTMP_WAIT");
+    intro_hi = symbol("CTMP2");
+    errwait_lo = symbol("CTMP1");
+    errwait_hi = symbol("CTMP0");
+    swset1 = symbol("SWSET1");
+    if (intro_lo && intro_hi > intro_lo && errwait_hi > errwait_lo && swset1) {
+        cpu.trace = intro_skip;
+        cpu.trace_user = this;
+    }
+    gsp_reset(&cpu);
+    return true;
+}
+
+uint32_t Machine::symbol(const std::string &name) const
+{
+    auto it = symbols.find(name);
+    return it == symbols.end() ? 0 : it->second;
+}
+
+uint16_t Machine::read16(uint32_t a)
+{
+    gsp_t *c = &cpu;
+    if (a >= kGspIoBase && a < kGspIoEnd) {
+        const int i = static_cast<int>((a - kGspIoBase) >> 4);
+        // VCOUNT: how far into the frame the CPU is (instructions used), as 289 lines (the game waits for lines on
+        // it); HCOUNT: the next value of the noise sequence (next_hcount)
+        if (i == 0x1D) return vcount();
+        if (i == 0x1C) return next_hcount();
+        return c->io[i];
+    }
+    if (a >= kDmaBase && a < kDmaEnd) {
+        const int i = static_cast<int>((a - kDmaBase) >> 4);
+        return i == 1 ? static_cast<uint16_t>(dma[1] & 0x7FFF) : dma[i];  // never busy: a blit is done at once
+    }
+    if (a >= kColramBase && a < kColramEnd) return colram[((a - kColramBase) >> 4) & (kColors - 1)];
+    if (a >= kIoBase && a < kIoEnd) {
+        const IoMap &io = kIoMaps[vmux < 5 ? vmux : 0];
+        if (a == io.coins) return static_cast<uint16_t>(~coin_bits);
+        if (a == io.sw) return static_cast<uint16_t>(~(player[0] | player[1] << 8));
+        if (a == io.sw2) return static_cast<uint16_t>(~(player[2] | player[3] << 8));
+        if (a == io.dip) {
+            // active low; READ_DIP reverses the bits of each byte: the coinage (DPCOINAGE) is raw bits 14-12
+            const uint16_t d = skip_selftest ? static_cast<uint16_t>(dip & ~0x0002u) : dip;
+            return free_play ? static_cast<uint16_t>(d & ~0x7000u) : d;
+        }
+        if (a == io.soundirq)  // bit 12: PIC data (0 = there); bit 11: sound board ready; bit 10: 0 = a reply waits
+            return static_cast<uint16_t>((pic_bit12 ? 1u << 12 : 0) | (1u << 11) | (snd_count > 0 ? 0 : 1u << 10));
+        return 0xFFFF;
+    }
+    if (a == kSound) {
+        snd_just_reset = 0;
+        if (!snd_count) return 0xFFFF;
+        const uint16_t r = snd_queue[0];
+        std::memmove(snd_queue, snd_queue + 1, static_cast<size_t>(--snd_count) * sizeof snd_queue[0]);
+        return r;
+    }
+    if (a == kPic) return pic_out;
+    if (a == kVmux) return vmux;
+    if (a == kSysctrl) return sysctrl;
+    if (a == kCmapsel) return cmapsel;
+    return 0xFFFF;
+}
+
+void Machine::write16(uint32_t a, uint16_t v)
+{
+    gsp_t *c = &cpu;
+    if (a >= kGspIoBase && a < kGspIoEnd) {
+        const int i = static_cast<int>((a - kGspIoBase) >> 4);
+        if (i == 0x12) {  // INTPEND: writing 0 clears DI / WV
+            c->io[i] &= static_cast<uint16_t>(~(~v & (GSP_INT_DI | GSP_INT_WV)));
+            return;
+        }
+        c->io[i] = v;
+        return;
+    }
+    if (a >= kDmaBase && a < kDmaEnd) {
+        const int i = static_cast<int>((a - kDmaBase) >> 4);
+        dma[i] = v;
+        if (i == 12 || i == 13) {  // the window: left/right, or top/bottom with bit 5 of DMA[15]
+            if (dma[15] & 0x20) (i == 12 ? win_t : win_b) = v;
+            else (i == 12 ? win_l : win_r) = v;
+        }
+        if (i == 1) {  // DMACTRL: the blit, drawn by the engine (it sets the DMA interrupt's pending bit when done)
+            if (dma_draw) {
+                uint16_t regs[12];
+                std::memcpy(regs, dma, sizeof regs);
+                dma_draw(user, regs);
+            } else {
+                c->io[0x12] &= static_cast<uint16_t>(~GSP_INT_X1);
+            }
+        }
+        return;
+    }
+    if (a >= kColramBase && a < kColramEnd) {
+        colram[((a - kColramBase) >> 4) & (kColors - 1)] = v & 0x7FFF;
+        return;
+    }
+    if (a >= kIoBase && a < kIoEnd) {
+        const IoMap &io = kIoMaps[vmux < 5 ? vmux : 0];
+        if (a == io.coinctr && a != io.watchdog) {
+            // bit 4: the sound board's reset. Released, the board boots and reports 0x79 and a ROM check (1 = good),
+            // unless the game writes a byte first (it bypasses the test). Bit 5 starts the PIC.
+            const int reset = (v & 0x10) != 0;
+            if (reset != snd_reset_line && sound_byte) sound_byte(user, reset ? -1 : -2);
+            if (snd_reset_line && !reset) {
+                snd_count = 0;
+                snd_queue[snd_count++] = 0x79;
+                snd_queue[snd_count++] = 0x01;
+                snd_have_high = 0;
+                snd_just_reset = 1;
+            }
+            snd_reset_line = reset;
+            const int run = (v & 0x20) != 0;
+            if (run && !pic_running) {
+                pic_bit12 = 0;
+                pic_last_cmd = -1;
+                pic_index = 0;
+            }
+            pic_running = run;
+        }
+        return;
+    }
+    if (a == kPic) {
+        // bit 4 set: acknowledge (status bit 12 goes high); clear: command v & 15 presents its byte (bit 12 low) -
+        // 0 the next serial number byte, 15 an echo
+        if (!pic_running) return;
+        if (v & 0x10) {
+            if (pic_last_cmd == 0) pic_index++;
+            else if (v == 0x10) pic_index = 0;
+            pic_bit12 = 1;
+            pic_last_cmd = -1;
+        } else {
+            const int cmd = v & 15;
+            pic_out = cmd == 0 ? pic_serial[pic_index & 15] : cmd == 15 ? 0x0F : 0;
+            pic_bit12 = 0;
+            pic_last_cmd = cmd;
+        }
+        return;
+    }
+    if (a == kSound) {
+        const uint16_t b = v & 0xFF;
+        if (sound_byte) sound_byte(user, b);
+        if (snd_just_reset) {  // the byte that bypasses the board's self test
+            snd_just_reset = 0;
+            snd_count = 0;
+            return;
+        }
+        if (!snd_have_high) {
+            snd_high = b;
+            snd_have_high = 1;
+            return;
+        }
+        snd_have_high = 0;
+        if (static_cast<uint16_t>(snd_high << 8 | b) == 999 && snd_count < 8)  // the revision request
+            snd_queue[snd_count++] = 0x0013;
+        return;
+    }
+    if (a == kVmux) {
+        vmux = v & 7;
+        return;
+    }
+    if (a == kSysctrl) {
+        sysctrl = v;
+        return;
+    }
+    if (a == kCmapsel) {
+        cmapsel = v;
+        dma[8] = v;
+    }
+}
+
+namespace {
+constexpr uint32_t kStateMagic = 0x334D5746u;  // "FWM3" (FWM2 + CMOS, the sound queue, VCOUNT's base, the caller's)
+}
+
+bool Machine::save_state(const std::string &path, const std::string &extra) const
+{
+    std::FILE *f = std::fopen(path.c_str(), "wb");
+    if (!f) return false;
+    bool ok = true;
+    auto put = [&](const void *p, size_t n) { ok = ok && std::fwrite(p, 1, n, f) == n; };
+    put(&kStateMagic, 4);
+    put(cpu.r, sizeof cpu.r);
+    put(&cpu.pc, 4);
+    put(&cpu.st_rest, 4);
+    const uint8_t flags[8] = {cpu.n, cpu.c, cpu.z, cpu.v, cpu.fs[0], cpu.fs[1], cpu.fe[0], cpu.fe[1]};
+    put(flags, 8);
+    put(&cpu.budget, 4);
+    put(cpu.io, sizeof cpu.io);
+    put(dma, sizeof dma);
+    const uint16_t regs[7] = {win_l, win_r, win_t, win_b, cmapsel, sysctrl, vmux};
+    put(regs, sizeof regs);
+    const int pic[4] = {pic_running, pic_bit12, pic_last_cmd, pic_index};
+    put(pic, sizeof pic);
+    put(pic_serial, sizeof pic_serial);
+    put(&pic_out, 1);
+    put(&frames, 8);
+    put(&hcount_seed, 4);
+    put(ram.data(), ram.size());
+    put(fb.data(), fb.size() * 2);
+    put(colram.data(), colram.size() * 2);
+    put(cmos.data(), cmos.size());
+    const int snd[4] = {snd_have_high, snd_just_reset, snd_reset_line, snd_count};
+    put(snd, sizeof snd);
+    put(&snd_high, 2);
+    put(snd_queue, sizeof snd_queue);
+    put(&vcount_base, 4);
+    put(extra.data(), extra.size());
+    return std::fclose(f) == 0 && ok;
+}
+
+bool Machine::load_state(const std::string &path, std::string *extra)
+{
+    std::FILE *f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    bool ok = true;
+    auto get = [&](void *p, size_t n) { ok = ok && std::fread(p, 1, n, f) == n; };
+    uint32_t magic = 0;
+    get(&magic, 4);
+    if (!ok || magic != kStateMagic) {
+        std::fclose(f);
+        return false;
+    }
+    get(cpu.r, sizeof cpu.r);
+    get(&cpu.pc, 4);
+    get(&cpu.st_rest, 4);
+    uint8_t flags[8];
+    get(flags, 8);
+    cpu.n = flags[0], cpu.c = flags[1], cpu.z = flags[2], cpu.v = flags[3];
+    cpu.fs[0] = flags[4], cpu.fs[1] = flags[5], cpu.fe[0] = flags[6], cpu.fe[1] = flags[7];
+    get(&cpu.budget, 4);
+    get(cpu.io, sizeof cpu.io);
+    get(dma, sizeof dma);
+    uint16_t regs[7];
+    get(regs, sizeof regs);
+    win_l = regs[0], win_r = regs[1], win_t = regs[2], win_b = regs[3], cmapsel = regs[4], sysctrl = regs[5], vmux = regs[6];
+    int pic[4];
+    get(pic, sizeof pic);
+    pic_running = pic[0], pic_bit12 = pic[1], pic_last_cmd = pic[2], pic_index = pic[3];
+    get(pic_serial, sizeof pic_serial);
+    get(&pic_out, 1);
+    get(&frames, 8);
+    get(&hcount_seed, 4);
+    get(ram.data(), ram.size());
+    get(fb.data(), fb.size() * 2);
+    get(colram.data(), colram.size() * 2);
+    get(cmos.data(), cmos.size());
+    int snd[4];
+    get(snd, sizeof snd);
+    snd_have_high = snd[0], snd_just_reset = snd[1], snd_reset_line = snd[2], snd_count = snd[3];
+    get(&snd_high, 2);
+    get(snd_queue, sizeof snd_queue);
+    get(&vcount_base, 4);
+    if (extra) {  // the rest: the caller's
+        extra->clear();
+        char buf[4096];
+        for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) extra->append(buf, n);
+    }
+    std::fclose(f);
+    return ok;
+}
+
+}  // namespace wwf::machine
+
+using wwf::machine::Machine;
+using namespace wwf::machine;
+
+extern "C" {
+
+uint32_t gsp_read(gsp_t *c, uint32_t addr, int bits)
+{
+    Machine &m = *machine_of(c);
+    if (addr >= kRamBase && addr < kRamEnd) return get_bits(m.ram.data(), addr - kRamBase, bits);
+    if (addr >= kRomBase) return get_bits(m.rom.data(), addr - kRomBase, bits);
+    if (addr >= kCmosBase && addr < kCmosEnd) return get_bits(m.cmos.data(), addr - kCmosBase, bits);
+    if (addr < kVramEnd) {
+        if (m.vram_read) m.vram_read(m.user, c->pc, addr, bits);
+        const bool pal_plane = !(m.sysctrl & kPalEnb);
+        uint32_t v = 0;
+        for (int i = 0; i < bits; i += 8) {
+            const uint32_t pa = addr + static_cast<uint32_t>(i);
+            const uint16_t px = get_px(m, static_cast<int>((pa >> 3) & 511), static_cast<int>(pa >> 12));
+            v |= static_cast<uint32_t>(pal_plane ? px >> 8 : px & 0xFF) << i;
+        }
+        return bits >= 32 ? v : v & ((1u << bits) - 1);
+    }
+    if (addr >= 0x02000000u && addr < 0x02800000u) return 0;  // the image ROM as the CPU sees it: nothing there
+    if (is_mmio(addr)) {
+        const uint32_t base = addr & ~15u;
+        const int shift = static_cast<int>(addr & 15);
+        uint32_t v = m.read16(base);
+        if (shift + bits > 16) {
+            uint16_t hi = m.read16(base + 16);
+            // WAIT_110 (ATTRACT.ASM, the DCS logo) waits for the DMA with a 32-bit read of DMACTRL: its sign is bit 15
+            // of DMASAGL. The DMA is never busy here, so neither half says busy.
+            if (base == kDmaBase + 16) hi &= 0x7FFF;
+            v |= static_cast<uint32_t>(hi) << 16;
+        }
+        if (shift + bits > 32) return (v >> shift) | (static_cast<uint32_t>(m.read16(base + 32)) << (32 - shift));
+        v >>= shift;
+        return bits >= 32 ? v : v & ((1u << bits) - 1);
+    }
+    return 0;
+}
+
+void gsp_write(gsp_t *c, uint32_t addr, int bits, uint32_t value)
+{
+    Machine &m = *machine_of(c);
+    if (addr >= kRamBase && addr < kRamEnd) {
+        put_bits(m.ram.data(), addr - kRamBase, bits, value);
+        return;
+    }
+    if (addr >= kCmosBase && addr < kCmosEnd) {
+        put_bits(m.cmos.data(), addr - kCmosBase, bits, value);
+        return;
+    }
+    if (addr < kVramEnd) {
+        // the pixel plane: the palette byte comes from the DMA's palette register; the palette plane: the high byte
+        const bool pal_plane = !(m.sysctrl & kPalEnb);
+        for (int i = 0; i < bits; i += 8) {
+            const uint32_t pa = addr + static_cast<uint32_t>(i);
+            const int x = static_cast<int>((pa >> 3) & 511), y = static_cast<int>(pa >> 12);
+            const uint16_t b = static_cast<uint16_t>((value >> i) & 0xFF);
+            if (pal_plane) put_px(m, x, y, static_cast<uint16_t>(b << 8 | (get_px(m, x, y) & 0xFF)));
+            else put_px(m, x, y, static_cast<uint16_t>((m.dma[8] & 0xFF) << 8 | b));
+        }
+        return;
+    }
+    if (is_mmio(addr)) {
+        const uint32_t base = addr & ~15u;
+        const int shift = static_cast<int>(addr & 15);
+        if (shift == 0 && bits == 16) {
+            m.write16(base, static_cast<uint16_t>(value));
+        } else if (shift == 0 && bits == 32) {
+            m.write16(base, static_cast<uint16_t>(value));
+            m.write16(base + 16, static_cast<uint16_t>(value >> 16));
+        } else {  // a part of a register (single-bit INTENB / INTPEND updates)
+            const uint32_t mask = (bits >= 32 ? 0xFFFFFFFFu : (1u << bits) - 1) << shift;
+            uint32_t old = m.read16(base);
+            if (shift + bits > 16) old |= static_cast<uint32_t>(m.read16(base + 16)) << 16;
+            const uint32_t nv = (old & ~mask) | ((value << shift) & mask);
+            if (base >= kGspIoBase && ((base - kGspIoBase) >> 4) == 0x12) {  // INTPEND: only written bits clear
+                const uint16_t clr = static_cast<uint16_t>(mask & ~(value << shift));
+                c->io[0x12] &= static_cast<uint16_t>(~(clr & (GSP_INT_DI | GSP_INT_WV)));
+                return;
+            }
+            m.write16(base, static_cast<uint16_t>(nv));
+            if (shift + bits > 16) m.write16(base + 16, static_cast<uint16_t>(nv >> 16));
+        }
+    }
+    // ROM and anything unmapped: ignored
+}
+
+
+// B-file graphics registers: SADDR b0, SPTCH b1, DADDR b2, DPTCH b3, OFFSET b4, DYDX b7, COLOR0 b8, COLOR1 b9.
+#define GR(c, n) ((c)->r[GSP_B(n)])
+
+void gsp_pixt_to_xy(gsp_t *c, uint32_t value, uint32_t xy)
+{
+    Machine &m = *machine_of(c);
+    put_px(m, xy_x(xy), xy_y(xy), cpu_pixel(m, value));
+}
+
+void gsp_drav(gsp_t *c, int rs, int rd)
+{
+    Machine &m = *machine_of(c);
+    const uint32_t p = c->r[rd];
+    put_px(m, xy_x(p), xy_y(p), cpu_pixel(m, GR(c, 9)));
+    const uint32_t inc = c->r[rs];
+    c->r[rd] = ((p + (inc & 0xFFFF)) & 0xFFFF) | ((((p >> 16) + (inc >> 16)) & 0xFFFF) << 16);
+}
+
+void gsp_fill(gsp_t *c, int xy)
+{
+    Machine &m = *machine_of(c);
+    const uint32_t dydx = GR(c, 7);
+    const int dx = static_cast<int>(dydx & 0xFFFF), dy = static_cast<int>(dydx >> 16);
+    if (xy) {
+        const uint32_t d = GR(c, 2);
+        const uint16_t px = cpu_pixel(m, GR(c, 9));
+        for (int y = 0; y < dy; y++)
+            for (int x = 0; x < dx; x++) put_px(m, xy_x(d) + x, xy_y(d) + y, px);
+        return;
+    }
+    const uint32_t daddr = GR(c, 2), pitch = GR(c, 3);
+    if (c->io[0x08] & 0x0800) {
+        // the VRAM shift-register mode (DPYCTL SRT): each write copies the erase line into whole rows of `pitch`
+        // bits - the page erase of the display interrupt (to 0)
+        const int lines = static_cast<int>(pitch / 4096u);
+        int row = static_cast<int>(daddr >> 12), n = dy * (lines ? lines : 1);
+        if (row < 0) {
+            n += row;
+            row = 0;
+        }
+        if (row + n > kBitmapH) n = kBitmapH - row;
+        if (n > 0) std::fill(m.fb.begin() + static_cast<size_t>(row) * kBitmapW, m.fb.begin() + static_cast<size_t>(row + n) * kBitmapW, 0);
+        return;
+    }
+    const int psize = c->io[0x15] ? c->io[0x15] : 8;
+    for (int y = 0; y < dy; y++)
+        for (int x = 0; x < dx; x++)
+            gsp_write(c, daddr + static_cast<uint32_t>(y) * pitch + static_cast<uint32_t>(x * psize), psize, GR(c, 9));
+}
+
+void gsp_pixblt_b_xy(gsp_t *c)
+{
+    // a binary (1 bit a pixel) source drawn as COLOR1 / COLOR0 at XY; COLOR0 not drawn in the transparent mode
+    Machine &m = *machine_of(c);
+    const uint32_t src = GR(c, 0), spitch = GR(c, 1), d = GR(c, 2), dydx = GR(c, 7);
+    const bool transparent = (c->io[0x0B] & 0x20) != 0;
+    const uint16_t on = cpu_pixel(m, GR(c, 9)), off = cpu_pixel(m, GR(c, 8));
+    for (int y = 0; y < static_cast<int>(dydx >> 16); y++)
+        for (int x = 0; x < static_cast<int>(dydx & 0xFFFF); x++) {
+            const uint32_t bit = gsp_read(c, src + static_cast<uint32_t>(y) * spitch + static_cast<uint32_t>(x), 1);
+            if (bit || !transparent) put_px(m, xy_x(d) + x, xy_y(d) + y, bit ? on : off);
+        }
+}
+
+void gsp_line(gsp_t *, int) {}  // LINE: only in a diagnostics screen the game never shows
+
+uint32_t gsp_cvxyl(gsp_t *c, uint32_t xy)
+{
+    const int psize = c->io[0x15] ? c->io[0x15] : 8;
+    return GR(c, 4) + static_cast<uint32_t>(xy_y(xy)) * GR(c, 3) + static_cast<uint32_t>(xy_x(xy) * psize);
+}
+
+}  // extern "C"

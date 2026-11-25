@@ -1,0 +1,99 @@
+// The engine's machine: what the game code (ours, generated from the original source) runs on - the CPU, its memory
+// and the board's registers as the game sees them. Written for the engine (T4 of docs/TRANSLATOR.md). The parts of the
+// board the engine owns (the picture, the DMA blitter, the input, the sound) are reached through hooks.
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "cpu/gsp.h"
+
+namespace wwf::machine {
+
+// bit addresses
+constexpr uint32_t kVramEnd = 0x00400000u;   // 512 x 1024 pixels, 8 bits each as the CPU sees them
+constexpr uint32_t kRamBase = 0x01000000u, kRamEnd = 0x01400000u;
+constexpr uint32_t kCmosBase = 0x01400000u, kCmosEnd = 0x01500000u;
+constexpr uint32_t kPic = 0x01600000u, kSound = 0x01680000u, kVmux = 0x01800000u;
+constexpr uint32_t kIoBase = 0x01860000u, kIoEnd = 0x01860100u;
+constexpr uint32_t kColramBase = 0x01880000u, kColramEnd = 0x01900000u;
+constexpr uint32_t kDmaBase = 0x01A00000u, kDmaEnd = 0x01A00100u;
+constexpr uint32_t kCmapsel = 0x01A80080u, kSysctrl = 0x01B00000u;
+constexpr uint32_t kGspIoBase = 0xC0000000u, kGspIoEnd = 0xC0000200u;
+constexpr uint32_t kRomBase = 0xFF000000u;   // the program ROM 0xFF800000.., the extra modules' code below it
+constexpr size_t kRomBytes = 0x200000, kRamBytes = (kRamEnd - kRamBase) / 8, kCmosBytes = (kCmosEnd - kCmosBase) / 8;
+constexpr int kBitmapW = 512, kBitmapH = 1024, kColors = 32768;
+constexpr int kLinesPerFrame = 289;          // the arcade's frame (MAME midwunit)
+
+struct Machine {
+    gsp_t cpu{};
+    std::vector<uint8_t> rom, ram, cmos;
+    std::vector<uint16_t> fb;       // the bitmap: palette << 8 | color index
+    std::vector<uint16_t> colram;   // xRRRRRGGGGGBBBBB
+
+    uint16_t dma[16] = {};          // DMA registers, 0x1A00000 + 16 * i
+    uint16_t win_l = 0, win_r = 0, win_t = 0, win_b = 0;  // the DMA window (registers 12/13 by bit 5 of DMA[15])
+    uint16_t cmapsel = 0, sysctrl = 0, vmux = 0;
+
+    // the protection PIC (the power-on self-test reads a serial number)
+    int pic_running = 0, pic_bit12 = 0, pic_last_cmd = 0, pic_index = 0;
+    uint8_t pic_serial[16] = {}, pic_out = 0;
+    // the sound board's side of the port: its reset line, its boot report and its answers
+    int snd_have_high = 0, snd_just_reset = 0, snd_reset_line = 0;
+    uint16_t snd_high = 0, snd_queue[8] = {};
+    int snd_count = 0;
+
+    // the inputs as the board wires them (active high here; the registers read them inverted)
+    uint8_t player[4] = {};
+    uint16_t coin_bits = 0;
+    uint16_t dip = 0xFFFF;          // raw, active low
+    bool skip_selftest = true, free_play = true;
+
+    int32_t frame_insns = 110000;   // the CPU's share of a frame (the timing model the reference runs kept)
+    uint64_t frames = 0;
+    // HCOUNT: the game reads it only as noise (its random numbers: RNDRNG, RNDRNG0, RNDPER and their copies, coin
+    // flips for music and speech). On the board it is the dot the beam is at, which follows the CPU's exact timing;
+    // here every read takes the next value of a fixed sequence, so the game's randomness does not depend on how many
+    // instructions ran (the timing model, native code) - only on the order of the reads (docs/AUDIT.md 4).
+    // VCOUNT: the line the beam is at, from the instructions used this frame; vcount_base carries it on while a frame
+    // is stretched (the game not done at the display interrupt's line: core_machine.cpp run_frame)
+    int32_t vcount_base = 0;
+    uint16_t vcount() const
+    {
+        const int64_t used = static_cast<int64_t>(frame_insns) - cpu.budget + vcount_base;
+        return used < 0 ? 0 : static_cast<uint16_t>((used * kLinesPerFrame / frame_insns) % kLinesPerFrame);
+    }
+    uint32_t hcount_seed = 0x2F6B1D35u;
+    uint16_t next_hcount()
+    {
+        hcount_seed = hcount_seed * 1103515245u + 12345u;
+        return static_cast<uint16_t>((hcount_seed >> 16) % 506u);  // 506 dots a line
+    }
+
+    // symbols the engine needs (0 if not there)
+    std::map<std::string, uint32_t> symbols;  // name -> address (the first one, by address)
+    uint32_t intro_lo = 0, intro_hi = 0, errwait_lo = 0, errwait_hi = 0, swset1 = 0;
+
+    // the engine's parts of the board
+    void *user = nullptr;
+    void (*dma_draw)(void *user, const uint16_t regs[12]) = nullptr;   // DMACTRL written: the queue entry's registers
+    void (*sound_byte)(void *user, int v) = nullptr;                    // a byte for the sound board; -1/-2 reset on/off
+    void (*vram_read)(void *user, uint32_t pc, uint32_t addr, int bits) = nullptr;
+
+    // ROM image and symbols from prog_dir (rom.bin, symbols.txt: the translator's output). False + error.
+    bool init(const std::string &prog_dir, std::string &error);
+    uint32_t symbol(const std::string &name) const;
+    // `extra`: the caller's own state, after the machine's
+    bool save_state(const std::string &path, const std::string &extra = {}) const;
+    bool load_state(const std::string &path, std::string *extra = nullptr);
+
+    uint16_t read16(uint32_t a);
+    void write16(uint32_t a, uint16_t v);
+    uint16_t &pixel(int x, int y) { return fb[static_cast<size_t>(y & (kBitmapH - 1)) * kBitmapW + (x & (kBitmapW - 1))]; }
+};
+
+Machine *machine_of(gsp_t *c);
+
+}  // namespace wwf::machine

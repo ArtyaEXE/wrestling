@@ -1,0 +1,11 @@
+# Kinds of blits no test session draws (tools/blit_features.py): "feature | why". Every one of them is still checked
+# against the core's blitter by video_blitter_random (engine/tests/blitter_random.cpp: random blits of every kind), and
+# against the core's whole DMA by the native runs' --video-crosscheck, which every 8th entry also draws a variant of it
+# (start skips, vertical flips, flipped + scaled, growing, every write mode) on the game's own images, in a sandbox.
+flip_v        | dma_objlst2d has no vertical flip (only dma_background, and no session shows a flipped background block: its probe "dma_background: vertically flipped" never ran); the one M_FLIPV object is ROBO.ASM bog_o_meter (ROBO is not linked)
+flip_v_scaled | no vertical flip at all (flip_v)
+scale_y_grow  | not in the 37 sessions (no static proof: OSCALE is set in AWARD, BAKGND, DISPLAY, HSTD, SPECIAL, UTIL); ROTATE_TEXT's is 10000h / sine, never below 100h
+scale_x_grow  | as scale_y_grow
+flip_h_scaled | not in the 37 sessions (no static proof)
+clipped_x     | dma_objlst2d / dma_background clip left and right themselves (part_x: they skip into the image); DISPLAY.ASM sets the window's RIGHT:LEFT once to [511,0] (full width) and per frame only BOTTOM:TOP
+skip_start    | the start skip needs control bit 6 (M_3DQ, DISPLAY.EQU: "display in quick perspective"), which no code of the game sets

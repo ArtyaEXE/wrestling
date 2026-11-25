@@ -1,0 +1,3201 @@
+# Routines of the original whose entry gets a native hook (tools/xlat/xgen.py --natives).
+# Changing this file regenerates the translated code (tools/xlat/xgen.py) at the next build.
+# Labels or block addresses (0x..., e.g. a return address where native code continues after calling the
+# original). Every entry here needs an implementation registered in engine/src/native/*.cpp.
+
+# LIFEBAR.ASM
+get_health
+adjust_health
+0xFF990C20   # adjust_health: return address of calla ck_any_teammates (native continuation)
+
+ADD_TO_COMBO_COUNT
+SMALL_BOUNCE
+
+# DISPLAY.ASM: the DMA queue (src/native/display.cpp)
+DISPLAY
+vel_add
+0xFF801750   # DISPLAY: return of callr dma_background (native continuation)
+0xFF8017D0   # DISPLAY: return of callr dma_objlst2d
+0xFF801810   # DISPLAY: #doff, return of call WHICH_SCREEN
+0xFF801A30   # DISPLAY: #noman, after trap 1
+dma_irq
+dpageflip_off
+0xFF800130   # dma_irq: #done
+dma_objlst2d
+0xFF800A50   # dma_objlst2d: #dmaok, the RETI of the DMA interrupt after trap 1 (native continuation)
+dma_background
+0xFF8011D0   # dma_background: #dmaok, the RETI of the DMA interrupt after trap 1 (native continuation)
+
+# MPROC.ASM: the scheduler (src/native/mproc.cpp)
+PRCSLP
+PRCLSP
+prcd1
+SUCIDE
+mainlp
+L_TIMER
+ZERO_BITS
+RC_BYTE
+RC_BYTEI
+RC_WORD
+RC_WORDI
+RC_LONG
+RC_LONGI
+SET_PAGE
+DEF_PAGE
+ADJ_PAGE
+COIN_PAG
+ADJPOINT
+GET_ADJ
+FORM_COIN_CKSUM
+CCCC
+GET_CREDITS
+CR_STRTP
+civanic
+civani
+DIRQ
+switch_stack
+blink_rndper
+dma_it_out
+0xFF9A6BE0   # dma_it_out: #dmaok (after the DMA interrupt)
+BLAST_OUT_PROGRESS_TRANS
+BLAST_NEXT_BLOC
+IGNORE_BLOCK
+MOVE_BITS
+DUMRETS
+ANIBOBJ_B
+ANIM_CROWD
+SET_GAME_FLASHES2
+0xFF9B0760   # flashes: NO_CREATE_RANDOM_G
+RANDOM_GAME_FLASHES
+0xFF9B0DE0   # flashes: NO_SOUNDS
+0xFF9B07B0   # flashes: SET_GAME_FLASHES2: return of SLEEP 2
+0xFF9B08D0   # flashes: RANDOM_GAME_FLASHES: return of RNDRNG0
+0xFF9B0930   # flashes: RANDOM_GAME_FLASHES: return of RNDRNG0 (2)
+0xFF9B0C70   # flashes: RANDOM_GAME_FLASHES: return of BEGINOBJW
+0xFF9B0D20   # flashes: RANDOM_GAME_FLASHES: return of RNDPER
+0xFF9B0D80   # flashes: RANDOM_GAME_FLASHES: return of RNDRNG0 (3)
+0xFF9B0EB0   # flashes: RANDOM_GAME_FLASHES: return of setup_back_anim
+0xFF9B12C0   # flashes: setup_back_anim: return of animate_back
+ANNOUNCE_VOICE
+SHIFT_BARS_IN_Z_MOTION
+special_ani
+0xFF85ED80   # special_ani: #die: return of DELOBJA8
+any_opp_outside
+ck_climb_out_side
+maybe_do_flashes
+0xFF844E10   # maybe_do_flashes: return of SLEEPK 5
+0xFF861130   # yok_salt_spray: #lp
+0xFF861150   # yok_salt_spray: return of callr sp_velocity_add
+0xFF861430   # yok_salt_spray: return of SLEEPK 1
+0xFF861460   # yok_salt_spray: return of callr sp_animate
+0xFF835DC0   # ck_climb_out_side: return of callr any_opp_outside
+0xFF85C1A0   # impact_proc(2): impact_proc2 #loop0
+0xFF85C1E0   # impact_proc(2): impact_proc2: return of SLEEPK 1
+0xFF85C250   # impact_proc(2): impact_proc2: back from special_ani
+0xFF85C290   # impact_proc(2): impact_proc #loop
+0xFF85C2D0   # impact_proc(2): impact_proc: return of SLEEPK 1
+0xFF85C380   # impact_proc(2): impact_proc: back from special_ani
+impact_proc2
+impact_proc
+begin_ani
+0xFF85EB90   # begin_ani: return of BEGINOBJP
+0xFF9B16E0   # ANIM_CROWD: return of SLEEPK 1 (wake)
+0xFF9B1740   # ANIM_CROWD: return of calla animate_back
+0xFF9B17C0   # ANIM_CROWD: return of calla ANIBOBJ_B
+0xFF9B17D0   # ANIM_CROWD: EXIT_ANIM_CROWD (RETP)
+0xFF9B0F20   # RANDOM_GAME_FLASHES: after ANIM_CROWD
+0xFF9B0F50   # RANDOM_GAME_FLASHES: dont_bother (DIE)
+dnk_charge_flykick
+0xFFA25DB0   # dnk_charge_flykick: #loop1
+0xFFA25DF0   # dnk_charge_flykick: return of SLEEPK 1 (wake)
+0xFFA25E90   # dnk_charge_flykick: #p1
+0xFF9721F0   # blink_rndper: return of calla pal_getf (red)
+0xFF972260   # blink_rndper: return of calla pal_getf (white)
+0xFF9723E0   # blink_rndper: return of SLEEPK 4 (wake)
+0xFF972440   # blink_rndper: return of calla pal_getf (red, 2)
+0xFF9724B0   # blink_rndper: return of calla pal_getf (white, 2)
+0xFF972630   # blink_rndper: return of SLEEPK 7 (wake)
+0xFF80B0C0   # DIRQ: return of callr switch_stack
+0xFF80B180   # DIRQ: #dqwait
+0xFF80B470   # DIRQ: #dwait
+0xFF80B6F0   # DIRQ: return of calla pal_transfer
+0xFF80B800   # DIRQ: return of calla DISPLAY
+0xFF80B9A0   # DIRQ: return of calla _aquire_time
+0xFF80B9E0   # DIRQ: return of calla _get_time
+0xFF80BA50   # DIRQ: _no_gt, return of calla _AlarmClock
+KILUP
+dirq_wait
+dirqwlp
+display_blank
+display_unblank
+display_init
+0xFF802C60   # display_init: #clp
+0xFF802D00   # display_init: #lp
+0xFF802E40   # display_init: return of callr clear_objs
+0xFF810380   # display_blank: #lp
+0xFF810470   # display_unblank: #lp
+0xFF812BB0   # SHAKER2: #shaker (the process)
+0xFF812BF0   # SHAKER2: #shaker #loop
+0xFF812D70   # SHAKER2: #shaker: the sine table wraps
+0xFF812DA0   # SHAKER2: #shaker #table_ok
+0xFF812F10   # SHAKER2: #shaker: the end
+SHAKER2
+0xFF812A40   # SHAKER2: return of KIL1C
+0xFF812BA0   # SHAKER2: #done (return of GETPRC)
+0xFF812E50   # SHAKER2: #shaker: return of SLEEPK 1 (wake)
+mainpok
+0xFF81D090   # mainlp: return of calla process_dispatch
+0xFF81D240   # mainlp: return of callr switch_unstack
+0xFF81D270   # mainlp: return of calla snd_update
+DELOBJ
+DELOBJA8
+INSOBJ
+INSBOBJ
+GANIOF
+BEGINOBJ
+BEGINOBJP
+bo20
+0xFF8047E0   # BEGINOBJ: return of callr GANIOF
+0xFF804C40   # BEGINOBJP: __blk251#bo20, return of calla pal_getf
+0xFF804EA0   # BEGINOBJP: return of callr GANIOF
+process_dispatch
+BGND_UD1
+bgnd_scanmod
+bgnd_addmod
+bgnd_get1stx
+bgnd_delnonvis
+bgnd_addblk
+0xFF81A9D0   # bgnd_addblk: return of calla GETOBJ
+0xFF81AD90   # bgnd_addblk: return of calla pal_getf
+0xFF81B060   # bgnd_addblk: return of call a14 (z_t)
+0xFF81B1F0   # bgnd_addblk: return of calla INSOBJ
+0xFF81B260   # bgnd_addblk: return of calla INSBOBJ
+inc_life
+update_meter
+JUST_DISPLAY_THEM
+0xFF98B320   # meters: #main_loop
+0xFF98B330   # meters: #maint_loop
+0xFF98B6E0   # meters: return of calla CR_STRTP (P1)
+0xFF98B750   # meters: return of calla civanic (P1 message)
+0xFF98B930   # meters: #p2, return of calla civanic (P1 name)
+0xFF98BBD0   # meters: return of calla CR_STRTP (P2)
+0xFF98BC40   # meters: return of calla civanic (P2 message)
+0xFF98BE20   # meters: #ok, return of calla civanic (P2 name)
+0xFF98BE60   # meters: return of SLEEPK 1 (wake)
+update_timer
+get_live_bits
+match_timer
+0xFF842F30   # match_timer: return of SLEEP TSEC*2 (src/game/match_timer.cpp)
+0xFF843320   # match_timer: return of #loop's SLEEPK 1 (wake; src/game/match_timer.cpp)
+final_confine
+0xFF837FF0   # slide_offscr: #offscr_loop
+0xFF8381A0   # slide_offscr: return of calla get_health
+0xFF838290   # slide_offscr: return of SLEEPK 1 (wake)
+0xFF825650   # game loop: #loop
+0xFF825680   # game loop: return of calla check_collisions
+0xFF8256A0   # game loop: return of callr final_confine
+0xFF8256D0   # game loop: return of calla set_images
+0xFF825790   # game loop: return of calla BGND_UD1
+0xFF825810   # game loop: return of SLEEPK 1 (wake)
+0xFF825840   # game loop: return of calla read_switches
+0xFF825910   # game loop: return of calla scroll_world
+0xFF834010   # final_confine: return of calla set_collision_boxes
+0xFF834040   # final_confine: return of calla confine_wrestler
+0xFF97C8F0   # ropes: #main_loop
+0xFF97C930   # ropes: #main_loop: return of SLEEPK 1 (wake)
+sp_velocity_add
+sp_standard_bounce
+sp_update_pos
+sp_update_pos_single
+sp_change_anim
+sp_animate
+glob_loop
+pal_set
+0xFF80E540   # color cycle (__blk45): #loop
+0xFF80E5B0   # color cycle (__blk45): pal_set call
+0xFF80E620   # color cycle (__blk45): return of pal_set
+0xFF80E660   # color cycle (__blk45): return of SLEEP
+0xFF80E690   # color cycle (__blk45): the end mark
+0xFF80E6D0   # color cycle (__blk45): RESTUFF
+pal_getf
+pal_transfer
+gfp4
+0xFF8151A0   # pal_getf: gfp4 dsj
+pal_clean
+0xFF814D40   # pal_clean: a loop block
+0xFF814D80   # pal_clean: a loop block
+0xFF814DC0   # pal_clean: a loop block
+0xFF814DE0   # pal_clean: a loop block
+0xFF814E20   # pal_clean: a loop block
+0xFF814E60   # pal_clean: a loop block
+0xFF814E80   # pal_clean: a loop block
+0xFF814F00   # pal_clean: a loop block
+0xFF814F10   # pal_clean: a loop block
+0xFF814F30   # pal_clean: a loop block
+0xFF814F50   # pal_clean: a loop block
+snd_update
+0xFF8ADA60   # snd_update: return of callr do_tune_commands (chan 1)
+0xFF8ADBC0   # snd_update: return of callr do_tune_commands (chan 2)
+0xFF8ADD20   # snd_update: return of callr do_tune_commands (chan 3)
+0xFF8634E0   # sp_animate: return of calla pal_getf
+0xFF8798D0   # glob_loop: return of SLEEPK 1 (wake)
+0xFF879930   # glob_loop: return of callr sp_animate
+0xFF879B60   # glob_loop: #no_gnd, return of calla sp_change_anim
+0xFF86D5D0   # react_debris2: #lp
+0xFF86D620   # react_debris2: return of call a0 (hit-ground code)
+0xFF86D690   # react_debris2: return of SLEEP 1 (wake)
+0xFF86D6B0   # react_debris2: return of callr sp_animate
+0xFF800300   # dma_objlst2d: a block (back from an interrupt)
+0xFF800340   # dma_objlst2d: a block (back from an interrupt)
+0xFF800420   # dma_objlst2d: a block (back from an interrupt)
+0xFF800440   # dma_objlst2d: a block (back from an interrupt)
+0xFF800460   # dma_objlst2d: a block (back from an interrupt)
+0xFF8004A0   # dma_objlst2d: a block (back from an interrupt)
+0xFF8004F0   # dma_objlst2d: a block (back from an interrupt)
+0xFF800500   # dma_objlst2d: a block (back from an interrupt)
+0xFF800550   # dma_objlst2d: a block (back from an interrupt)
+0xFF800560   # dma_objlst2d: a block (back from an interrupt)
+0xFF800570   # dma_objlst2d: a block (back from an interrupt)
+0xFF800580   # dma_objlst2d: a block (back from an interrupt)
+0xFF8005B0   # dma_objlst2d: a block (back from an interrupt)
+0xFF8005E0   # dma_objlst2d: a block (back from an interrupt)
+0xFF8005F0   # dma_objlst2d: a block (back from an interrupt)
+0xFF800600   # dma_objlst2d: a block (back from an interrupt)
+0xFF800630   # dma_objlst2d: a block (back from an interrupt)
+0xFF800640   # dma_objlst2d: a block (back from an interrupt)
+0xFF800670   # dma_objlst2d: a block (back from an interrupt)
+0xFF8006A0   # dma_objlst2d: a block (back from an interrupt)
+0xFF8006B0   # dma_objlst2d: a block (back from an interrupt)
+0xFF8006D0   # dma_objlst2d: a block (back from an interrupt)
+0xFF8006F0   # dma_objlst2d: a block (back from an interrupt)
+0xFF800730   # dma_objlst2d: a block (back from an interrupt)
+0xFF800760   # dma_objlst2d: a block (back from an interrupt)
+0xFF8007A0   # dma_objlst2d: a block (back from an interrupt)
+0xFF8007E0   # dma_objlst2d: a block (back from an interrupt)
+0xFF800800   # dma_objlst2d: a block (back from an interrupt)
+0xFF800820   # dma_objlst2d: a block (back from an interrupt)
+0xFF800870   # dma_objlst2d: a block (back from an interrupt)
+0xFF800880   # dma_objlst2d: a block (back from an interrupt)
+0xFF8008C0   # dma_objlst2d: a block (back from an interrupt)
+0xFF8008E0   # dma_objlst2d: a block (back from an interrupt)
+0xFF800920   # dma_objlst2d: a block (back from an interrupt)
+0xFF800990   # dma_objlst2d: a block (back from an interrupt)
+0xFF800A20   # dma_objlst2d: a block (back from an interrupt)
+0xFF800A40   # dma_objlst2d: a block (back from an interrupt)
+0xFF800A60   # dma_objlst2d: a block (back from an interrupt)
+0xFF800B00   # dma_background: a block (back from an interrupt)
+0xFF800BC0   # dma_background: a block (back from an interrupt)
+0xFF800BE0   # dma_background: a block (back from an interrupt)
+0xFF800C30   # dma_background: a block (back from an interrupt)
+0xFF800C40   # dma_background: a block (back from an interrupt)
+0xFF800C50   # dma_background: a block (back from an interrupt)
+0xFF800C60   # dma_background: a block (back from an interrupt)
+0xFF800C90   # dma_background: a block (back from an interrupt)
+0xFF800CC0   # dma_background: a block (back from an interrupt)
+0xFF800CD0   # dma_background: a block (back from an interrupt)
+0xFF800CE0   # dma_background: a block (back from an interrupt)
+0xFF800D10   # dma_background: a block (back from an interrupt)
+0xFF800D20   # dma_background: a block (back from an interrupt)
+0xFF800D50   # dma_background: a block (back from an interrupt)
+0xFF800D80   # dma_background: a block (back from an interrupt)
+0xFF800D90   # dma_background: a block (back from an interrupt)
+0xFF800DB0   # dma_background: a block (back from an interrupt)
+0xFF800DD0   # dma_background: a block (back from an interrupt)
+0xFF800E10   # dma_background: a block (back from an interrupt)
+0xFF800E40   # dma_background: a block (back from an interrupt)
+0xFF800E80   # dma_background: a block (back from an interrupt)
+0xFF800EC0   # dma_background: a block (back from an interrupt)
+0xFF800EE0   # dma_background: a block (back from an interrupt)
+0xFF800EF0   # dma_background: a block (back from an interrupt)
+0xFF800F10   # dma_background: a block (back from an interrupt)
+0xFF800F30   # dma_background: a block (back from an interrupt)
+0xFF800F80   # dma_background: a block (back from an interrupt)
+0xFF800F90   # dma_background: a block (back from an interrupt)
+0xFF800FD0   # dma_background: a block (back from an interrupt)
+0xFF800FF0   # dma_background: a block (back from an interrupt)
+0xFF801030   # dma_background: a block (back from an interrupt)
+0xFF801050   # dma_background: a block (back from an interrupt)
+0xFF8010A0   # dma_background: a block (back from an interrupt)
+0xFF801110   # dma_background: a block (back from an interrupt)
+0xFF8011A0   # dma_background: a block (back from an interrupt)
+0xFF8011C0   # dma_background: a block (back from an interrupt)
+0xFF8011E0   # dma_background: a block (back from an interrupt)
+0xFF81A180   # BGND_UD1: return of callr bgnd_scanmod
+0xFF81A380   # bgnd_scanmod: return of callr bgnd_addmod
+0xFF81A730   # bgnd_addmod: return of callr bgnd_addblk (slow scan)
+0xFF81A940   # bgnd_addmod: return of callr bgnd_addblk (quick scan)
+0xFF8181F0   # process_dispatch: a block (back from an interrupt)
+0xFF818260   # process_dispatch: a block (back from an interrupt)
+0xFF8182C0   # process_dispatch: a block (back from an interrupt)
+0xFF8182D0   # process_dispatch: a block (back from an interrupt)
+0xFF8182F0   # process_dispatch: a block (back from an interrupt)
+0xFF818380   # process_dispatch: a block (back from an interrupt)
+0xFF8183C0   # process_dispatch: a block (back from an interrupt)
+0xFF8183E0   # process_dispatch: a block (back from an interrupt)
+0xFF818400   # process_dispatch: a block (back from an interrupt)
+0xFF818470   # process_dispatch: a block (back from an interrupt)
+
+# CROWD.ASM (src/native/crowd.cpp)
+animate_back
+0xFFCD3D80   # crowd #cd_loop (the per-tick loop over CROWDDATA)
+0xFFCD3CA0   # crowd #main_loop
+0xFFCD3D50   # crowd: return of calla PRCSLP (native continuation)
+
+# PROGRESS.ASM
+is_8_on_1
+
+# ANIM.ASM: the interpreter (handlers return to _next_command / _next_command1, which are native again)
+animate
+_next_command
+_next_command1
+0xFF96F5A0   # select: player not in: #enough_money
+0xFF96F5D0   # select: player not in: return of CR_STRTP
+0xFF96F660   # select: player not in: return of civanic (insert)
+0xFF96F6F0   # select: player not in: #start_waitloop
+0xFF96F730   # select: player not in: return of SLEEPK 1
+0xFF96F750   # select: player not in: return of #blink
+0xFF971040   # select: player not in: #blink
+get_start_cur
+0xFF973020   # select: #place_cursor
+0xFF971300   # select: cursor wait: #waitloop
+0xFF971320   # select: cursor wait: return of #place_cursor
+0xFF9714A0   # select: cursor wait: return of SLEEPK 1
+0xFF971600   # select: cursor wait: return of GETPRC (FLASHME)
+0xFF971620   # select: cursor wait: #normz
+0xFF971650   # select: cursor wait: random select: dsj a6,#waitloop
+0xFF971A40   # select: cursor wait: #not_rndsel
+0xFF971AD0   # select: cursor wait: return of get_start_cur
+0xFF971B20   # select: cursor wait: return of get_stick_val_cur
+0xFF971B80   # select: cursor wait: #button_checks
+0xFF971C10   # select: cursor wait: return of get_but_val_down
+0xFF971C40   # select: cursor wait: no_check_buts_yet
+0xFF971CC0   # select: cursor wait: return of get_stick_val_down
+0xFF96C790   # select: main wait: waitloop
+0xFF96C7D0   # select: main wait: return of SLEEPK 1
+0xFF96C850   # select: main wait: no_we_are_not
+0xFF96C890   # select: main wait: OLD_PSTATUS
+0xFF96C8F0   # select: main wait: #final_waitloop
+0xFF96C930   # select: main wait: #final_waitloop: return of SLEEPK 1
+0xFF96C970   # select: main wait: blow_out
+0xFF96C9B0   # select: main wait: dsj a8
+0xFF96C9C0   # select: main wait: #out (RETP)
+0xFF96ADD0   # select: are_we_waiting3: the top
+0xFF96AE50   # select: are_we_waiting3: return of EXISTP (input)
+0xFF96AEB0   # select: are_we_waiting3: return of SLEEP 1
+0xFF96AF20   # select: are_we_waiting3: return of EXISTP (cycle)
+0xFF96AFB0   # select: are_we_waiting3: return of EXISTP (input again)
+0xFF96B010   # select: are_we_waiting3: return of do_that_cycle
+0xFF960060   # HSTD initials entry: #loop
+0xFF960570   # HSTD initials entry: no_need_for_timer
+0xFF960620   # HSTD initials entry: return of SLEEPK 1
+0xFF9606B0   # HSTD initials entry: return of get_but_val_down
+0xFF960990   # HSTD initials entry: #stick_check
+0xFF960A10   # HSTD initials entry: return of get_stick_val_down
+0xFF960AA0   # HSTD initials entry: #no_new_stick
+0xFF975270   # select timer digit: #loop
+0xFF9752B0   # select timer digit: return of SLEEPK 1
+0xFF975250   # select timer digit: #loop0
+0xFF975480   # select timer digit: return of change_image
+0xFF9754A0   # select timer digit: return of obj_on
+0xFF9754D0   # select timer digit: return of setup_clock_sound
+0xFF975500   # KILL_THIS_DIGIT: return of obj_off
+are_we_waiting2
+0xFF970610   # are_we_waiting2: return of EXISTP
+0xFF970670   # are_we_waiting2: return of SLEEP 1
+0xFF9706E0   # are_we_waiting2: return of EXISTP (CYCPID)
+0xFF970770   # are_we_waiting2: return of EXISTP (again)
+0xFF9707D0   # are_we_waiting2: return of do_that_cycle
+0xFF8AD940   # snd_update: channel 1 (after the quantum ran out there)
+0xFF8ADAA0   # snd_update: sup2
+0xFF8ADC00   # snd_update: sup3
+0xFF8ADD60   # snd_update: sup4
+supexit
+DO_SET_IMAGES
+0xFF8261E0   # DO_SET_IMAGES: return of set_images
+MOVE_BACK_OFF_SCREEN
+0xFF8D26B0   # MOVE_BACK_OFF_SCREEN: return of BGND_UD1
+0xFF8730C0   # SPECIAL __blk1141 #lp (the ending's secret button code)
+0xFF873100   # __blk1141 #lp: return of SLEEPK 1
+switch_unstack
+0xFF81D4F0   # switch_unstack: return of GETPRC
+0xFF81D360   # switch_unstack: the stack not empty (mainlp's native copy hands over)
+fade_up
+fade_down
+fade_up_half
+fade_down_half
+do_fade
+0xFF817890   # do_fade: #fade_loop
+0xFF817A70   # do_fade: #next_pal
+0xFF817B50   # do_fade: #copy_loop
+0xFF817D20   # do_fade: return of pal_set
+0xFF817D40   # do_fade: #done / #empty_pal
+0xFF817DC0   # do_fade: return of SLEEPK 1
+0xFF801C00   # vel_add: #lp (the time slice ended inside the loop)
+ROTATE_TEXT
+0xFF871ED0   # ROTATE_TEXT: return of SLEEP 2
+0xFF871EF0   # ROTATE_TEXT: return of WORK_OUT_LINE_Y_AND_SCALE
+0xFF871F10   # ROTATE_TEXT: return of PUT_IN_SCALE_AND_YPOS
+0xFF871F70   # ROTATE_TEXT: return of obj_del1c
+WORK_OUT_LINE_Y_AND_SCALE
+PUT_IN_SCALE_AND_YPOS
+COIN_LOOP
+0xFF904BB0   # COIN_LOOP: return of SLEEPK 1
+plyr_strtb1
+plyr_strtb2
+0xFF83DBA0   # read_switches: #next (the time slice ended inside the loop)
+0xFF83E530   # read_switches: #cont
+0xFF83E730   # read_switches: #skip
+obj_off
+0xFF9BBC40   # get ready screen: #loop1
+0xFF9BBC70   # get ready screen: #loop1: return of wrestler_veladd
+0xFF9BBCA0   # get ready screen: #loop1: return of animate_wrestler
+0xFF9BC390   # get ready screen: #loop2
+0xFF9BC3C0   # get ready screen: #loop2: return of animate_wrestler
+0xFF9BC650   # get ready screen: #loop
+0xFF9BC6B0   # get ready screen: #loop: return of get_all_buttons_cur2
+0xFF9BC6D0   # get ready screen: #NO_BUTTONS
+0xFF9BC720   # get ready screen: #loop: return of wrestler_veladd
+0xFF9BC750   # get ready screen: #loop: return of animate_wrestler
+0xFF9B6BD0   # get ready: question box: #sel_box_wait
+0xFF9B6C70   # get ready: question box: #no_change
+0xFF9B6CB0   # get ready: question box: return of SLEEPK 1
+0xFF9B6CE0   # get ready: question box: return of get_all_buttons_cur
+0xFF9B6D20   # get ready: question box: return of get_all_sticks_cur
+hilight
+set_pcurs_pos
+flash_pcurs
+0xFF9B85A0   # flash_pcurs: return of triple_sound
+0xFF9B8600   # flash_pcurs: #fp_loop
+0xFF9B86E0   # flash_pcurs: return of SLEEPK 3
+0xFF9B87A0   # flash_pcurs: return of SLEEPK 3 (the second)
+palette_cycle
+SET_IMAGE_AND_FLASH
+0xFF9B00E0   # SET_IMAGE_AND_FLASH: return of set_images
+SET_SCROLL_SPEED
+0xFF9BB220   # SET_SCROLL_SPEED: return of get_all_buttons_cur2
+0xFF9BB1D0   # SET_SCROLL_SPEED: return of start_them_doing_stuff
+MOVE_PROGRESS
+0xFF9BA1B0   # progress screen: MOVE_PROGRESS: return of BGND_UD1
+0xFF9BA1F0   # progress screen: MOVE_PROGRESS: return of SET_IMAGE_AND_FLASH
+0xFF9BA240   # progress screen: MOVE_PROGRESS: return of get_all_buttons_cur2
+0xFF9BA270   # progress screen: MOVE_PROGRESS: return of SET_SCROLL_SPEED
+0xFF9BA2B0   # progress screen: MOVE_PROGRESS: return of SLEEPK 1
+0xFF9BA4F0   # progress screen: STILL_PROGRESS: return of SLEEPK 1
+0xFF9BA520   # progress screen: STILL_PROGRESS: return of SET_IMAGE_AND_FLASH
+0xFF9BA560   # progress screen: STILL_PROGRESS: return of get_all_buttons_cur2
+0xFF9BA640   # progress screen: NO_START_TAUNTS
+STILL_PROGRESS
+LINES
+DISPLAY_LINE
+DO_SET_IMAGE_AND_FLASH
+0xFF9B8BB0   # DO_SET_IMAGE_AND_FLASH: return of BGND_UD1
+0xFF9B8BE0   # DO_SET_IMAGE_AND_FLASH: return of SET_IMAGE_AND_FLASH
+EXPAND_LINE
+NO_MOVE_LINE_X
+0xFF9A8D60   # EXPAND_LINE: return of SLEEPK 1
+MOVE_LINE
+SET_INITIAL_LINES
+OPEN_SCREEN_LINE
+0xFF9A7E40   # OPEN_SCREEN_LINE: return of pal_getf
+0xFF9A7F40   # OPEN_SCREEN_LINE: return of SET_INITIAL_LINES
+CLOSE_SCREEN_LINE
+0xFF9A8130   # CLOSE_SCREEN_LINE: return of get_all_buttons_cur2
+0xFF9A81E0   # CLOSE_SCREEN_LINE: return of pal_getf
+0xFF9A82E0   # CLOSE_SCREEN_LINE: return of SET_INITIAL_LINES
+NO_SOUNDS
+0xFF9A84A0   # DO_LINES: return of GETPRC (top down)
+0xFF9A84F0   # DO_LINES: #NO_SLEEP_BETWEEN1
+NO_SOUNDS2
+0xFF9A8660   # DO_LINES: return of GETPRC (bottom up)
+0xFF9A86B0   # DO_LINES: #NO_SLEEP_BETWEEN2
+0xFF9A8720   # EXIT_CLOSE_LINE: return of PRCSLP
+NO_CLEAR_OUT_PALS
+0xFF9B68D0   # get ready: __blk423 #move_on_loop
+0xFF9B69D0   # #move_on_loop: return of BGND_UD1
+0xFF9B6A10   # #move_on_loop: return of SLEEPK 1
+0xFF9B6A20   # get ready: __blk423 #move_done
+0xFF9B6AB0   # #move_done: return of BGND_UD1
+0xFF9B6AF0   # #move_done: return of SLEEPK 1
+flash_it
+0xFF9B4DD0   # flash_it: #flash_it_loop
+0xFF9B4EB0   # flash_it: return of SLEEPK 3
+0xFF9B4F90   # flash_it: return of SLEEPK 3 (the second)
+SHAKE_MY_WORLD
+SHAKE_IT_BABY
+RANDOM_FLASHES
+0xFF9B0AE0   # RANDOM_FLASHES: return of RNDRNG0
+RANDOM_2
+DO_FLASH
+NO_DO_THIS
+start_them_doing_stuff
+0xFF9BC9D0   # start_them_doing_stuff: return of change_anim1a
+DO_JASON_CROWD
+JASON_NO_DO_THIS
+DO_JASON_CROWD_MOVE
+DO_TONY_CROWD
+TONY_NO_DO_THIS
+DO_TONY_CROWD_MOVE
+DO_VOGEL_CROWD
+VOGEL_NO_DO_THIS
+DO_VOGEL_CROWD_MOVE
+0xFF9B1D90   # DO_JASON_CROWD_MOVE: return of RNDRNG0
+0xFF9B1DD0   # DO_JASON_CROWD_MOVE: return of PRCSLP
+0xFF9B1EA0   # DO_JASON_CROWD_MOVE: return of setup_back_anim
+0xFF9B1F10   # DO_JASON_CROWD_MOVE: return of ANIM_CROWD (JSRP)
+0xFF9B23E0   # DO_TONY_CROWD_MOVE: return of RNDRNG0
+0xFF9B2420   # DO_TONY_CROWD_MOVE: return of PRCSLP
+0xFF9B24F0   # DO_TONY_CROWD_MOVE: return of setup_back_anim
+0xFF9B2560   # DO_TONY_CROWD_MOVE: return of ANIM_CROWD (JSRP)
+0xFF9B2A90   # DO_VOGEL_CROWD_MOVE: return of RNDRNG0
+0xFF9B2AD0   # DO_VOGEL_CROWD_MOVE: return of PRCSLP
+0xFF9B2BA0   # DO_VOGEL_CROWD_MOVE: return of setup_back_anim
+0xFF9B2C10   # DO_VOGEL_CROWD_MOVE: return of ANIM_CROWD (JSRP)
+0xFF9AB7F0   # SHAKE_IT_BABY: return of PRCSLP
+NO_DISPLAY_LINE
+0xFF9A9150   # LINES: return of DISPLAY_LINE
+MOVE_BLOC
+CHECK_BUT_DOWN
+0xFF9C2790   # CHECK_BUT_DOWN: return of SLEEPK 1
+CHECK_BUT_UP
+0xFF9C28A0   # CHECK_BUT_UP: return of SLEEPK 1
+EXIT_LOOK_FOR_PALS
+DO_CROWD_FLASH
+0xFF9B1510   # DO_CROWD_FLASH: return of RNDRNG0
+0xFF9B1550   # DO_CROWD_FLASH: return of SLEEP
+0xFF9B15A0   # DO_CROWD_FLASH: return of setup_back_anim
+0xFF9B1670   # DO_CROWD_FLASH: back from ANIM_CROWD
+OPEN_ACROSS_MORE
+OPEN_NEXT_BLOC
+0xFF9AAC20   # OPEN_NEXT_BLOC: return of MOVE_BLOC
+0xFF9AAD30   # OPEN_ACROSS_MORE: return of SLEEPK 1
+MOVE_ACROSS_MORE
+MOVE_NEXT_BLOC
+0xFF9AB400   # MOVE_NEXT_BLOC: return of MOVE_BLOC
+0xFF9AB510   # MOVE_ACROSS_MORE: return of SLEEPK 1
+0xFF9B5490   # palette_cycle: #pc_loop
+0xFF9B54E0   # palette_cycle: return of pal_getf
+0xFF9B5590   # palette_cycle: return of SLEEPK 4
+0xFF9B7BF0   # get ready: 2 player question: #sel_wait
+0xFF9B7D30   # get ready: 2 player question: #set_curs
+0xFF9B7D50   # get ready: 2 player question: return of set_pcurs_pos
+0xFF9B7DC0   # get ready: 2 player question: #do_hi
+0xFF9B7DE0   # get ready: 2 player question: return of hilight
+0xFF9B7E30   # get ready: 2 player question: return of SLEEPK 1
+0xFF9B7EB0   # get ready: 2 player question: return of get_but_val_cur (p1)
+0xFF9B7FC0   # get ready: 2 player question: return of GETPRC (p1)
+0xFF9B8020   # get ready: 2 player question: return of get_stick_val_cur (p1)
+0xFF9B8040   # get ready: 2 player question: #ck_p2
+0xFF9B80C0   # get ready: 2 player question: return of get_but_val_cur (p2)
+0xFF9B81D0   # get ready: 2 player question: return of GETPRC (p2)
+0xFF9B8230   # get ready: 2 player question: return of get_stick_val_cur (p2)
+0xFF9B8250   # get ready: 2 player question: #p2_done
+0xFF974F80   # select timer: #waitloop
+0xFF974FC0   # select timer: return of SLEEPK 1
+FLASHME
+0xFF80DFB0   # FLASHME: return of SLEEPK 2
+0xFF80E030   # FLASHME: #x (SUCIDE)
+0xFF972DA0   # select: picked: #flashloop
+0xFF972E90   # select: picked: #flashloop: return of SLEEPK 2
+0xFF972FB0   # select: picked: #lp
+0xFF972FF0   # select: picked: #lp: return of SLEEPK 1
+0xFF973010   # select: picked: #lp: return of #place_cursor
+0xFF972290   # blink_rndper: a loop block
+0xFF9722B0   # blink_rndper: a loop block
+0xFF9722F0   # blink_rndper: a loop block
+0xFF972340   # blink_rndper: a loop block
+0xFF972370   # blink_rndper: a loop block
+0xFF9723A0   # blink_rndper: a loop block
+0xFF9724E0   # blink_rndper: a loop block
+0xFF972500   # blink_rndper: a loop block
+0xFF972540   # blink_rndper: a loop block
+0xFF972590   # blink_rndper: a loop block
+0xFF9725C0   # blink_rndper: a loop block
+0xFF9725F0   # blink_rndper: a loop block
+0xFF8AFE50   # ANNOUNCE_VOICE: a call queued
+0xFF8AFEE0   # ANNOUNCE_VOICE: NO_RESET_QUEUE2
+0xFF8AFF60   # ANNOUNCE_VOICE: return of FIND_AND_KILL_ENDLESS
+0xFF8AFF90   # ANNOUNCE_VOICE: return of announcer_sound
+0xFF8AFFC0   # ANNOUNCE_VOICE: return of SLEEP
+0xFF8AFFF0   # ANNOUNCE_VOICE: DO_TRIPLE_SOUND: return of FIND_AND_KILL_ENDLESS
+0xFF8B0020   # ANNOUNCE_VOICE: DO_TRIPLE_SOUND: return of triple_sound
+0xFF8B0050   # ANNOUNCE_VOICE: DO_TRIPLE_SOUND: return of SLEEP
+FIND_AND_KILL_ENDLESS
+WHO_IS_IT
+announcer_sound
+0xFF8B6B50   # FIND_AND_KILL_ENDLESS: return of SNDSND
+0xFF8B6B90   # FIND_AND_KILL_ENDLESS: NO_ENDLESS_GOING
+0xFF8AC7B0   # announcer_sound: return of WHO_IS_IT
+0xFF8ACB70   # announcer_sound: return of SNDSND
+0xFF8ACBE0   # announcer_sound: return of triple_sound
+0xFF8ACC50   # announcer_sound: #end
+# WRESTLE / WRESTLE2 / TABLES / SQUARE leaves (src/native/wrestle.cpp)
+calc_line_x
+get_rope_x
+get_mpart_offsets
+get_mpart_xsize
+do_roll
+tgt_ground
+set_target_offsets
+square_root
+get_opp_process
+get_opp_plyrmode
+get_process_ptr
+get_punch_dtime
+get_but_val_cur
+get_but_val_down
+get_stick_val_cur
+get_stick_val_down
+get_stick_val_up
+wres_get_but_val_down
+wres_get_stick_val_down
+wres_get_stick_val_up
+calc_ground_y
+wrestler_veladd
+read_switches
+change_image
+scroll_world
+check_secret_moves
+0xFF9F5F90   # BAM secret move: return of get_<button>_dtime
+0xFFA09550   # BRET secret move: return of get_<button>_dtime
+0xFFA1DEA0   # DOINK secret move: return of get_<button>_dtime
+0xFFA4D760   # LEX secret move: return of get_<button>_dtime
+0xFFA386D0   # RAZOR secret move: return of get_<button>_dtime
+0xFFA63AB0   # SHAWN secret move: return of get_<button>_dtime
+0xFFA7B4F0   # TAKER secret move: return of get_<button>_dtime
+0xFFA946A0   # YOKO secret move: return of get_<button>_dtime
+climb_turnbuckle
+bounce_off_ropes
+keep_attached
+master_keep_attached
+ck_ignore
+convert_facing
+set_rotate_anim
+set_velocities
+change_walk_anim
+execute_walk
+ck_teammate_pin
+raisearm_check
+can_pin
+set_wrestler_xflip
+animate_wrestler
+is_a14_behind
+confine_wrestler
+# WRESTLE.ASM: the wrestler process (src/game/wrestler.cpp)
+wrestler_main
+0xFF827030   # wrestler_main: after SLEEPK 1, before #loop
+0xFF827280   # wrestler_main: #loop, after SLEEPR a0
+
+XFERPROC
+rope_command
+GETPRC
+new_command_wake
+
+# UTIL.ASM
+RNDRNG0
+RNDPER
+RNDRNGS
+RNDRNG
+GETOBJ
+BEGINOBJW
+anyone_bucking
+MOVE_IT_ON
+MOVE_IT_OFF
+MOVE_END_ON
+0xFF99CB30   # MOVE_IT_ON: return of SLEEPK 1
+0xFF99CB50   # MOVE_IT_ON: the end (SLEEP 50)
+0xFF99CBA0   # MOVE_IT_ON: the end: return of SLEEP (ZIP_SPEED)
+0xFF99CC60   # MOVE_IT_OFF: return of SLEEPK 1
+0xFF99E810   # MOVE_END_ON: return of SLEEPK 1
+LOOP_ROUNDS_ON
+LOOP_ROUNDS_OFF
+0xFF999050   # LOOP_ROUNDS_ON: return of SLEEPK 1
+0xFF999180   # LOOP_ROUNDS_OFF: return of SLEEPK 1
+0xFF999060   # LOOP_ROUNDS_ON: done: JSRP wait_on_butn
+0xFF9990E0   # LOOP_ROUNDS: back from wait_on_butn
+0xFF993250   # danger message: #lp
+0xFF993400   # danger message: return of SLEEPK 7
+0xFF993460   # danger message: return of pal_getf (red)
+0xFF9934C0   # danger message: return of SLEEPK 4
+0xFF993520   # danger message: return of pal_getf (white)
+0xFF993590   # danger message: return of DELOBJA8
+0xFF995190   # match title: #onscr_loop
+0xFF9951D0   # match title: #onscr_loop: return of SLEEPK 1
+0xFF995220   # match title: #onscr_loop: return of #set_x
+0xFF995540   # match title: #offscr_loop
+0xFF995580   # match title: #offscr_loop: return of SLEEPK 1
+0xFF9955D0   # match title: #offscr_loop: return of #set_x
+0xFF999320   # LIFEBAR #set_x (ram_lst)
+0xFF98E110   # meter watcher: #loop
+0xFF98E150   # meter watcher: return of get_process_ptr (1)
+0xFF98E1A0   # meter watcher: the shown one
+0xFF98E1E0   # meter watcher: return of get_process_ptr (2)
+0xFF98E230   # meter watcher: latency
+0xFF98E410   # meter watcher: #no
+blink_font
+0xFF9959E0   # blink_font: return of SLEEPK 2
+0xFF995A00   # blink_font: #top
+0xFF995A60   # blink_font: return of pal_getf (red)
+0xFF995A90   # blink_font: #lp3
+0xFF995AB0   # blink_font: #lp3: OID
+0xFF995B00   # blink_font: #lp3: OPAL
+0xFF995B30   # blink_font: #x2
+0xFF995B70   # blink_font: return of SLEEPK 4
+0xFF995BD0   # blink_font: return of pal_getf (white)
+0xFF995C00   # blink_font: #lp4
+0xFF995C20   # blink_font: #lp4: OID
+0xFF995C70   # blink_font: #lp4: OPAL
+0xFF995CA0   # blink_font: #x3
+0xFF995CE0   # blink_font: return of SLEEPK 7
+0xFF995D00   # blink_font: announcing_being_done (SUCIDE)
+FLASH_COMBO
+setup_back_anim
+0xFF98CBA0   # FLASH_COMBO: return of pal_getf
+DO_COMBO_FLASH_AGAIN
+0xFF98CC90   # DO_COMBO_FLASH_AGAIN: return of setup_back_anim
+0xFF98CD00   # DO_COMBO_FLASH_AGAIN: back from ANIM_CROWD
+0xFF98CD40   # DO_COMBO_FLASH_AGAIN: return of SLEEPK 20
+SMALL_RUN
+0xFF8B5BE0   # SMALL_RUN: return of RNDRNG0
+dufus_msg_off
+0xFF8405D0   # start_run_anim #setup_run (ANI_CODE)
+0xFF840620   # #setup_run: return of dufus_msg_off
+0xFF840C30   # #setup_run: return of change_anim1a
+good_run_hit
+wrestler_hit
+CROWD_DUMMY
+NO_CREATE_ANY_FLASH
+free_toss_check
+WALK_SOUND
+EXISTP
+spunch_delay
+0xFF865C70   # SPECIAL #bat_bounce (SP_HITGND_CODE)
+get_block_dtime
+get_powerp_dtime
+get_kick_dtime
+get_powerk_dtime
+fix_bnc_flip
+HIT_THE_MAT
+0xFF8B59D0   # HIT_THE_MAT: return of triple_sound
+0xFF8B5A10   # HIT_THE_MAT: return of RNDRNG0
+0xFFB6AD10   # choose_2or4 (HRTSEQ4)
+0xFFBF1050   # choose_2or4 (RZRSEQ4)
+0xFFC352F0   # choose_2or4 (SHNSEQ4)
+0xFFCBDD50   # choose_2or4 (YOKSEQ4)
+MAYBE_BOUNCE_ROPE
+0xFF8B7C20   # MAYBE_BOUNCE_ROPE: return of RNDRNG0
+0xFF8B7C90   # MAYBE_BOUNCE_ROPE: rets
+get_all_buttons_cur2
+get_all_buttons_cur
+get_all_sticks_cur
+0xFF814470   # get_all_buttons_cur2: return of get_but_val_cur (1)
+0xFF8144C0   # get_all_buttons_cur2: return of get_but_val_cur (2)
+wait_on_butn
+0xFF8D97B0   # wait_on_butn: return of SLEEPK 1
+0xFF8D97E0   # wait_on_butn: return of get_all_buttons_cur2
+0xFF8D9A60   # wait_on_butn: #nobutn
+0xFF8D9A80   # wait_on_butn: #exit (RETP)
+0xFF898670   # pin him message: #zin
+0xFF8986C0   # pin him message: #zin: a step
+0xFF8987B0   # pin him message: #zin: return of SLEEPK 1
+0xFF898910   # pin him message: #zout
+0xFF898970   # pin him message: #zout: right edge
+0xFF8989A0   # pin him message: #zout: a step
+0xFF898A90   # pin him message: #zout: return of SLEEPK 1
+0xFF898AB0   # pin him message: #zout_done
+0xFF898AF0   # pin him message: #zout_done: return of DELOBJ
+0xFF898B40   # pin him message: #die (SUCIDE)
+move_pu_bars_on
+0xFF89CC70   # move_pu_bars_on: #p1_pu_bars
+0xFF89CCA0   # move_pu_bars_on: #move_lp
+0xFF89CCC0   # move_pu_bars_on: #move_lp: OID
+0xFF89CD00   # move_pu_bars_on: #move_lp: OXPOS
+0xFF89CD60   # move_pu_bars_on: #list_end
+0xFF89CDA0   # move_pu_bars_on: return of SLEEPK 1
+0xFF89CDC0   # move_pu_bars_on: RETP
+shadow_proc
+0xFF853540   # shadow_proc: return of SLEEP 1
+0xFF8535F0   # shadow_proc: return of BEGINOBJP
+0xFF853630   # shadow_proc: return of SLEEP a9
+0xFF853660   # shadow_proc: return of DELOBJA8 (SUCIDE)
+ck_climb_out_top
+0xFF835530   # ck_climb_out_top: return of any_opp_outside
+ck_climb_out_bot
+0xFF834D80   # ck_climb_out_bot: return of any_opp_outside
+WAIT_ON_THOSE_BUTS_I
+0xFF8CFFB0   # WAIT_ON_THOSE_BUTS_I: return of SLEEP 1
+0xFF8CFFE0   # WAIT_ON_THOSE_BUTS_I: return of get_all_buttons_cur2
+MORE_WAITING_I
+0xFF8D0340   # MORE_WAITING_I: return of SLEEP 1
+0xFF8D0370   # MORE_WAITING_I: return of get_all_buttons_cur2
+WAIT_ON_THOSE_BUTS
+0xFF8D0910   # WAIT_ON_THOSE_BUTS: return of SLEEP 1
+0xFF8D0940   # WAIT_ON_THOSE_BUTS: return of get_all_buttons_cur2
+MORE_WAITING
+0xFF8D0CA0   # MORE_WAITING: return of SLEEP 1
+0xFF8D0CD0   # MORE_WAITING: return of get_all_buttons_cur2
+WAIT_110
+DISPLAY_ARRAY
+0xFF9A62E0   # DISPLAY_ARRAY: return of PAL_RAM_OFF
+next_copy
+0xFF9A6330   # next_copy: return of COPY_ARRAY
+COPY_NEXT
+DO_NEXT_BLOCK
+0xFF9A6010   # DO_NEXT_BLOCK: return of SLEEP 3 (A)
+0xFF9A6080   # DO_NEXT_BLOCK: return of GETPRC (A)
+0xFF9A6120   # DO_NEXT_BLOCK: return of SLEEP 3 (B)
+0xFF9A6190   # DO_NEXT_BLOCK: return of GETPRC (B)
+0xFF9A6220   # DO_NEXT_BLOCK: return of SLEEP 25
+0xFF9A6350   # next_copy: return of PAL_RAM_OFF
+0xFF9A63A0   # next_copy: return of SLEEP 1
+0xFF9A63C0   # next_copy: the end (SUCIDE)
+COPY_ARRAY
+PAL_RAM_OFF
+0xFF89D520   # show_options #wait_die
+0xFF89D560   # show_options #wait_die: return of SLEEPK 1
+0xFF8B0EF0   # CROWD_DUMMY: return of SLEEP
+0xFF9DB270   # wrestler_hit: return of good_run_hit
+0xFF877370   # sweat: #lp2
+0xFF8773B0   # sweat: return of SLEEPK 2
+0xFF877410   # sweat: return of sp_animate
+0xFF87D450   # DO_EYES #lp4: #lp4
+0xFF87D490   # DO_EYES #lp4: return of SLEEPK 1
+0xFF87D4B0   # DO_EYES #lp4: return of sp_velocity_add
+0xFF87D4D0   # DO_EYES #lp4: return of sp_update_pos_single
+0xFF87D4F0   # DO_EYES #lp4: return of sp_animate
+0xFF87D550   # DO_EYES #lp4: the bounce
+0xFF87D5F0   # DO_EYES #lp4: #no_gnd2
+0xFF87D650   # DO_EYES #lp4: the end (DELOBJ)
+0xFF87D6A0   # DO_EYES #lp4: the end: SUCIDE
+CREATE_SWEAT
+0xFF876A20   # CREATE_SWEAT: return of RNDPER
+react_debris
+0xFF86B650   # react_debris: return of RNDPER
+0xFF86BD60   # react_debris #die (SUCIDE)
+0xFF858450   # stars (__blk254): #loop
+0xFF858490   # stars (__blk254): return of SLEEPK 1
+0xFF858600   # stars (__blk254): #nock
+0xFF858610   # stars (__blk254): #cnt
+0xFF858690   # stars (__blk254): return of change_image_local
+0xFF8586D0   # stars (__blk254): return of DELOBJA8 (SUCIDE)
+0xFF879B90   # glob_loop: the end (DELOBJ)
+0xFF879BE0   # glob_loop: the end: return of DELOBJ (SUCIDE)
+0xFF86D740   # debris: the end (DELOBJ)
+0xFF86D790   # debris: the end: return of DELOBJ (the shadow)
+0xFF86D7E0   # debris: the end: return of DELOBJ (count, SUCIDE)
+0xFF877440   # sweat: the end (DELOBJ)
+0xFF877490   # sweat: NO_DO_SWEAT (SUCIDE)
+0xFF85AE00   # salt_from_bucket: the loop
+0xFF85AE90   # salt_from_bucket: #conts
+0xFF85AF10   # salt_from_bucket: return of GETPRC
+0xFF85AF60   # salt_from_bucket: return of RNDRNG0 (1)
+0xFF85B440   # salt_from_bucket: return of RNDRNG0 (2)
+0xFF85B4F0   # salt_from_bucket: return of RNDRNG0 (3)
+0xFF85B580   # salt_from_bucket: return of SLEEPK 2
+
+# SPECIAL.ASM (src/native/special.cpp)
+ARE_WE_IN_RING
+kill_when_hit_ground
+0xFF8736F0   # kill_when_hit_ground: after SLEEPK 1 (src/game/ring_out.cpp)
+0xFF82FED0   # check_secret_moves: return address of `call a0` (the condition)
+
+# COLLIS.ASM (src/native/collis.cpp)
+set_collision_boxes
+wres_collis_off
+overlap_collision
+check_collisions
+
+# ROPES.ASM (src/native/ropes.cpp)
+rope_update
+fastanic
+0xFF97C9C0   # #tightloop of the rope process
+
+# ANIM.ASM set_images (src/native/anim_draw.cpp)
+set_images
+
+# DRONE.ASM (src/game/drone.cpp); rnd/rndrng0 have copies in several modules: by address
+drone_main
+0xFF890610   # DRONE rndrng0
+0xFF890530   # DRONE rnd
+drone_seekdirdist
+drone_seek
+drone_seek2
+drone_seekxz
+drone_calcskill
+drone_chrg
+drone_chkrun
+CHECK_COMBO_GO
+0xFF88B060   # DRONE scripts: code after DS_CODE (#yok, #bam, #dnk2, #run, drn_combo, drn_seek, drn_seekclose, ...)
+0xFF88B150
+0xFF88B5E0
+0xFF88B730
+0xFF88B8C0
+0xFF88CC00
+0xFF88CD20
+0xFF88CEE0
+0xFF88CF60
+0xFF88D450
+0xFF88DD50
+0xFF88DF20
+0xFF88DF80
+0xFF88E180
+0xFF88E220
+0xFF88E680
+0xFF88E720
+0xFF88E7C0
+0xFF88E910
+0xFF88EB80
+0xFF88EEE0
+0xFF88EF80
+
+# wrestler modules: move_<name> (src/game/moves.cpp); the mode handlers, button handlers and moves come from
+# tools/xlat/xmoves.py (src/game/strikes.cpp)
+move_bam
+move_bret
+move_doink
+move_lex
+move_razor
+move_shawn
+move_taker
+move_yoko
+
+# ANIM change_anim* / animate_wrestler* (src/native/anim.cpp)
+change_anim1
+change_anim1a
+change_anim2
+change_anim2a
+animate_wrestler1
+animate_wrestler2
+0xFF834940   # climb_turnbuckle #climb (CODE_ADDR when the turn ends: src/game/climb.cpp)
+
+# DCSSOUND (src/native/sound.cpp)
+table_sound
+triple_sound
+SNDSND
+BLOCK_WOOSH
+0xFF8AD740   # triple_sound: return of callr SNDSND
+
+# wrestlers' button handlers: src/game/strikes.cpp (the addresses come from tools/xlat/xmoves.py); round_award
+round_award
+
+# wrestler modes written by hand (src/game/moves.cpp): also in xmoves.py's list; mode_puppet, mode_inair2, mode_dead (DOINK)
+0xFFA36DA0   # mode_puppet
+0xFFA37390   # mode_inair2
+0xFFA33830   # mode_dead
+
+# holds.cpp: bozo_check
+bozo_check
+0xFFA35110   # bozo_check: return of calla FIND_AND_KILL_ENDLESS (native continuation)
+
+# watchers.cpp: WAITSWITCH_DWN instances (tables from tools/watchers.py)
+0xFF9F64C0   # BAM WAITSWITCH_DWN A
+0xFF9F6500   # BAM WAITSWITCH_DWN B
+0xFF9F6520   # BAM WAITSWITCH_DWN C
+0xFF9F6550   # BAM WAITSWITCH_DWN D
+0xFF9F65F0   # BAM WAITSWITCH_DWN E
+0xFF9F6640   # BAM WAITSWITCH_DWN A
+0xFF9F6680   # BAM WAITSWITCH_DWN B
+0xFF9F66A0   # BAM WAITSWITCH_DWN C
+0xFF9F66D0   # BAM WAITSWITCH_DWN D
+0xFF9F6770   # BAM WAITSWITCH_DWN E
+0xFF9F67A0   # BAM WAITSWITCH_DWN A
+0xFF9F67E0   # BAM WAITSWITCH_DWN B
+0xFF9F6800   # BAM WAITSWITCH_DWN C
+0xFF9F6830   # BAM WAITSWITCH_DWN D
+0xFF9F68D0   # BAM WAITSWITCH_DWN E
+0xFF9F7590   # BAM WAITSWITCH_DWN A
+0xFF9F75D0   # BAM WAITSWITCH_DWN B
+0xFF9F75F0   # BAM WAITSWITCH_DWN C
+0xFF9F7620   # BAM WAITSWITCH_DWN D
+0xFF9F76C0   # BAM WAITSWITCH_DWN E
+0xFF9F7710   # BAM WAITSWITCH_DWN A
+0xFF9F7750   # BAM WAITSWITCH_DWN B
+0xFF9F7770   # BAM WAITSWITCH_DWN C
+0xFF9F77A0   # BAM WAITSWITCH_DWN D
+0xFF9F7840   # BAM WAITSWITCH_DWN E
+0xFF9F7870   # BAM WAITSWITCH_DWN A
+0xFF9F78B0   # BAM WAITSWITCH_DWN B
+0xFF9F78D0   # BAM WAITSWITCH_DWN C
+0xFF9F7900   # BAM WAITSWITCH_DWN D
+0xFF9F79A0   # BAM WAITSWITCH_DWN E
+0xFF9F80F0   # BAM WAITSWITCH_DWN A
+0xFF9F8130   # BAM WAITSWITCH_DWN B
+0xFF9F8150   # BAM WAITSWITCH_DWN C
+0xFF9F8180   # BAM WAITSWITCH_DWN D
+0xFF9F8220   # BAM WAITSWITCH_DWN E
+0xFF9F8270   # BAM WAITSWITCH_DWN A
+0xFF9F82B0   # BAM WAITSWITCH_DWN B
+0xFF9F82D0   # BAM WAITSWITCH_DWN C
+0xFF9F8300   # BAM WAITSWITCH_DWN D
+0xFF9F83A0   # BAM WAITSWITCH_DWN E
+0xFF9F83D0   # BAM WAITSWITCH_DWN A
+0xFF9F8410   # BAM WAITSWITCH_DWN B
+0xFF9F8430   # BAM WAITSWITCH_DWN C
+0xFF9F8460   # BAM WAITSWITCH_DWN D
+0xFF9F8500   # BAM WAITSWITCH_DWN E
+0xFF9F89E0   # BAM WAITSWITCH_DWN A
+0xFF9F8A20   # BAM WAITSWITCH_DWN B
+0xFF9F8A40   # BAM WAITSWITCH_DWN C
+0xFF9F8A70   # BAM WAITSWITCH_DWN D
+0xFF9F8B10   # BAM WAITSWITCH_DWN E
+0xFF9F8B60   # BAM WAITSWITCH_DWN A
+0xFF9F8BA0   # BAM WAITSWITCH_DWN B
+0xFF9F8BC0   # BAM WAITSWITCH_DWN C
+0xFF9F8BF0   # BAM WAITSWITCH_DWN D
+0xFF9F8C90   # BAM WAITSWITCH_DWN E
+0xFF9F8CC0   # BAM WAITSWITCH_DWN A
+0xFF9F8D00   # BAM WAITSWITCH_DWN B
+0xFF9F8D20   # BAM WAITSWITCH_DWN C
+0xFF9F8D50   # BAM WAITSWITCH_DWN D
+0xFF9F8DF0   # BAM WAITSWITCH_DWN E
+0xFF9F9240   # BAM WAITSWITCH_DWN A
+0xFF9F9280   # BAM WAITSWITCH_DWN B
+0xFF9F92A0   # BAM WAITSWITCH_DWN C
+0xFF9F92D0   # BAM WAITSWITCH_DWN D
+0xFF9F9370   # BAM WAITSWITCH_DWN E
+0xFF9F93C0   # BAM WAITSWITCH_DWN A
+0xFF9F9400   # BAM WAITSWITCH_DWN B
+0xFF9F9420   # BAM WAITSWITCH_DWN C
+0xFF9F9450   # BAM WAITSWITCH_DWN D
+0xFF9F94F0   # BAM WAITSWITCH_DWN E
+0xFF9F9520   # BAM WAITSWITCH_DWN A
+0xFF9F9560   # BAM WAITSWITCH_DWN B
+0xFF9F9580   # BAM WAITSWITCH_DWN C
+0xFF9F95B0   # BAM WAITSWITCH_DWN D
+0xFF9F9650   # BAM WAITSWITCH_DWN E
+0xFFA0BC80   # BRET WAITSWITCH_DWN A
+0xFFA0BCC0   # BRET WAITSWITCH_DWN B
+0xFFA0BCE0   # BRET WAITSWITCH_DWN C
+0xFFA0BD10   # BRET WAITSWITCH_DWN D
+0xFFA0BDB0   # BRET WAITSWITCH_DWN E
+0xFFA0BE00   # BRET WAITSWITCH_DWN A
+0xFFA0BE40   # BRET WAITSWITCH_DWN B
+0xFFA0BE60   # BRET WAITSWITCH_DWN C
+0xFFA0BE90   # BRET WAITSWITCH_DWN D
+0xFFA0BF30   # BRET WAITSWITCH_DWN E
+0xFFA0BF60   # BRET WAITSWITCH_DWN A
+0xFFA0BFA0   # BRET WAITSWITCH_DWN B
+0xFFA0BFC0   # BRET WAITSWITCH_DWN C
+0xFFA0BFF0   # BRET WAITSWITCH_DWN D
+0xFFA0C090   # BRET WAITSWITCH_DWN E
+0xFFA0C4F0   # BRET WAITSWITCH_DWN A
+0xFFA0C530   # BRET WAITSWITCH_DWN B
+0xFFA0C550   # BRET WAITSWITCH_DWN C
+0xFFA0C580   # BRET WAITSWITCH_DWN D
+0xFFA0C620   # BRET WAITSWITCH_DWN E
+0xFFA0C670   # BRET WAITSWITCH_DWN A
+0xFFA0C6B0   # BRET WAITSWITCH_DWN B
+0xFFA0C6D0   # BRET WAITSWITCH_DWN C
+0xFFA0C700   # BRET WAITSWITCH_DWN D
+0xFFA0C7A0   # BRET WAITSWITCH_DWN E
+0xFFA0C7D0   # BRET WAITSWITCH_DWN A
+0xFFA0C810   # BRET WAITSWITCH_DWN B
+0xFFA0C830   # BRET WAITSWITCH_DWN C
+0xFFA0C860   # BRET WAITSWITCH_DWN D
+0xFFA0C900   # BRET WAITSWITCH_DWN E
+0xFFA0CC30   # BRET WAITSWITCH_DWN A
+0xFFA0CC70   # BRET WAITSWITCH_DWN B
+0xFFA0CC90   # BRET WAITSWITCH_DWN C
+0xFFA0CCC0   # BRET WAITSWITCH_DWN D
+0xFFA0CD60   # BRET WAITSWITCH_DWN E
+0xFFA0CDB0   # BRET WAITSWITCH_DWN A
+0xFFA0CDF0   # BRET WAITSWITCH_DWN B
+0xFFA0CE10   # BRET WAITSWITCH_DWN C
+0xFFA0CE40   # BRET WAITSWITCH_DWN D
+0xFFA0CEE0   # BRET WAITSWITCH_DWN E
+0xFFA0CF10   # BRET WAITSWITCH_DWN A
+0xFFA0CF50   # BRET WAITSWITCH_DWN B
+0xFFA0CF70   # BRET WAITSWITCH_DWN C
+0xFFA0CFA0   # BRET WAITSWITCH_DWN D
+0xFFA0D040   # BRET WAITSWITCH_DWN E
+0xFFA0D360   # BRET WAITSWITCH_DWN A
+0xFFA0D3A0   # BRET WAITSWITCH_DWN B
+0xFFA0D3C0   # BRET WAITSWITCH_DWN C
+0xFFA0D3F0   # BRET WAITSWITCH_DWN D
+0xFFA0D490   # BRET WAITSWITCH_DWN E
+0xFFA0D4E0   # BRET WAITSWITCH_DWN A
+0xFFA0D520   # BRET WAITSWITCH_DWN B
+0xFFA0D540   # BRET WAITSWITCH_DWN C
+0xFFA0D570   # BRET WAITSWITCH_DWN D
+0xFFA0D610   # BRET WAITSWITCH_DWN E
+0xFFA0D640   # BRET WAITSWITCH_DWN A
+0xFFA0D680   # BRET WAITSWITCH_DWN B
+0xFFA0D6A0   # BRET WAITSWITCH_DWN C
+0xFFA0D6D0   # BRET WAITSWITCH_DWN D
+0xFFA0D770   # BRET WAITSWITCH_DWN E
+0xFFA0DEC0   # BRET WAITSWITCH_DWN A
+0xFFA0DF00   # BRET WAITSWITCH_DWN B
+0xFFA0DF20   # BRET WAITSWITCH_DWN C
+0xFFA0DF50   # BRET WAITSWITCH_DWN D
+0xFFA0DFF0   # BRET WAITSWITCH_DWN E
+0xFFA0E040   # BRET WAITSWITCH_DWN A
+0xFFA0E080   # BRET WAITSWITCH_DWN B
+0xFFA0E0A0   # BRET WAITSWITCH_DWN C
+0xFFA0E0D0   # BRET WAITSWITCH_DWN D
+0xFFA0E170   # BRET WAITSWITCH_DWN E
+0xFFA0E1A0   # BRET WAITSWITCH_DWN A
+0xFFA0E1E0   # BRET WAITSWITCH_DWN B
+0xFFA0E200   # BRET WAITSWITCH_DWN C
+0xFFA0E230   # BRET WAITSWITCH_DWN D
+0xFFA0E2D0   # BRET WAITSWITCH_DWN E
+0xFFA0E870   # BRET WAITSWITCH_DWN A
+0xFFA0E8B0   # BRET WAITSWITCH_DWN B
+0xFFA0E8D0   # BRET WAITSWITCH_DWN C
+0xFFA0E900   # BRET WAITSWITCH_DWN D
+0xFFA0E9A0   # BRET WAITSWITCH_DWN E
+0xFFA0E9F0   # BRET WAITSWITCH_DWN A
+0xFFA0EA30   # BRET WAITSWITCH_DWN B
+0xFFA0EA50   # BRET WAITSWITCH_DWN C
+0xFFA0EA80   # BRET WAITSWITCH_DWN D
+0xFFA0EB20   # BRET WAITSWITCH_DWN E
+0xFFA0EB50   # BRET WAITSWITCH_DWN A
+0xFFA0EB90   # BRET WAITSWITCH_DWN B
+0xFFA0EBB0   # BRET WAITSWITCH_DWN C
+0xFFA0EBE0   # BRET WAITSWITCH_DWN D
+0xFFA0EC80   # BRET WAITSWITCH_DWN E
+0xFFA0F1A0   # BRET WAITSWITCH_DWN A
+0xFFA0F1E0   # BRET WAITSWITCH_DWN B
+0xFFA0F200   # BRET WAITSWITCH_DWN C
+0xFFA0F230   # BRET WAITSWITCH_DWN D
+0xFFA0F2D0   # BRET WAITSWITCH_DWN E
+0xFFA0F320   # BRET WAITSWITCH_DWN A
+0xFFA0F360   # BRET WAITSWITCH_DWN B
+0xFFA0F380   # BRET WAITSWITCH_DWN C
+0xFFA0F3B0   # BRET WAITSWITCH_DWN D
+0xFFA0F450   # BRET WAITSWITCH_DWN E
+0xFFA0F480   # BRET WAITSWITCH_DWN A
+0xFFA0F4C0   # BRET WAITSWITCH_DWN B
+0xFFA0F4E0   # BRET WAITSWITCH_DWN C
+0xFFA0F510   # BRET WAITSWITCH_DWN D
+0xFFA0F5B0   # BRET WAITSWITCH_DWN E
+0xFFA204F0   # DOINK WAITSWITCH_DWN A
+0xFFA20530   # DOINK WAITSWITCH_DWN B
+0xFFA20550   # DOINK WAITSWITCH_DWN C
+0xFFA20580   # DOINK WAITSWITCH_DWN D
+0xFFA20620   # DOINK WAITSWITCH_DWN E
+0xFFA20670   # DOINK WAITSWITCH_DWN A
+0xFFA206B0   # DOINK WAITSWITCH_DWN B
+0xFFA206D0   # DOINK WAITSWITCH_DWN C
+0xFFA20700   # DOINK WAITSWITCH_DWN D
+0xFFA207A0   # DOINK WAITSWITCH_DWN E
+0xFFA207D0   # DOINK WAITSWITCH_DWN A
+0xFFA20810   # DOINK WAITSWITCH_DWN B
+0xFFA20830   # DOINK WAITSWITCH_DWN C
+0xFFA20860   # DOINK WAITSWITCH_DWN D
+0xFFA20900   # DOINK WAITSWITCH_DWN E
+0xFFA21040   # DOINK WAITSWITCH_DWN A
+0xFFA21080   # DOINK WAITSWITCH_DWN B
+0xFFA210A0   # DOINK WAITSWITCH_DWN C
+0xFFA210D0   # DOINK WAITSWITCH_DWN D
+0xFFA21170   # DOINK WAITSWITCH_DWN E
+0xFFA211C0   # DOINK WAITSWITCH_DWN A
+0xFFA21200   # DOINK WAITSWITCH_DWN B
+0xFFA21220   # DOINK WAITSWITCH_DWN C
+0xFFA21250   # DOINK WAITSWITCH_DWN D
+0xFFA212F0   # DOINK WAITSWITCH_DWN E
+0xFFA21320   # DOINK WAITSWITCH_DWN A
+0xFFA21360   # DOINK WAITSWITCH_DWN B
+0xFFA21380   # DOINK WAITSWITCH_DWN C
+0xFFA213B0   # DOINK WAITSWITCH_DWN D
+0xFFA21450   # DOINK WAITSWITCH_DWN E
+0xFFA21BA0   # DOINK WAITSWITCH_DWN A
+0xFFA21BE0   # DOINK WAITSWITCH_DWN B
+0xFFA21C00   # DOINK WAITSWITCH_DWN C
+0xFFA21C30   # DOINK WAITSWITCH_DWN D
+0xFFA21CD0   # DOINK WAITSWITCH_DWN E
+0xFFA21D20   # DOINK WAITSWITCH_DWN A
+0xFFA21D60   # DOINK WAITSWITCH_DWN B
+0xFFA21D80   # DOINK WAITSWITCH_DWN C
+0xFFA21DB0   # DOINK WAITSWITCH_DWN D
+0xFFA21E50   # DOINK WAITSWITCH_DWN E
+0xFFA21E80   # DOINK WAITSWITCH_DWN A
+0xFFA21EC0   # DOINK WAITSWITCH_DWN B
+0xFFA21EE0   # DOINK WAITSWITCH_DWN C
+0xFFA21F10   # DOINK WAITSWITCH_DWN D
+0xFFA21FB0   # DOINK WAITSWITCH_DWN E
+0xFFA222E0   # DOINK WAITSWITCH_DWN A
+0xFFA22320   # DOINK WAITSWITCH_DWN B
+0xFFA22340   # DOINK WAITSWITCH_DWN C
+0xFFA22370   # DOINK WAITSWITCH_DWN D
+0xFFA22410   # DOINK WAITSWITCH_DWN E
+0xFFA22460   # DOINK WAITSWITCH_DWN A
+0xFFA224A0   # DOINK WAITSWITCH_DWN B
+0xFFA224C0   # DOINK WAITSWITCH_DWN C
+0xFFA224F0   # DOINK WAITSWITCH_DWN D
+0xFFA22590   # DOINK WAITSWITCH_DWN E
+0xFFA225C0   # DOINK WAITSWITCH_DWN A
+0xFFA22600   # DOINK WAITSWITCH_DWN B
+0xFFA22620   # DOINK WAITSWITCH_DWN C
+0xFFA22650   # DOINK WAITSWITCH_DWN D
+0xFFA226F0   # DOINK WAITSWITCH_DWN E
+0xFFA22990   # DOINK WAITSWITCH_DWN A
+0xFFA229D0   # DOINK WAITSWITCH_DWN B
+0xFFA229F0   # DOINK WAITSWITCH_DWN C
+0xFFA22A20   # DOINK WAITSWITCH_DWN D
+0xFFA22AC0   # DOINK WAITSWITCH_DWN E
+0xFFA22B10   # DOINK WAITSWITCH_DWN A
+0xFFA22B50   # DOINK WAITSWITCH_DWN B
+0xFFA22B70   # DOINK WAITSWITCH_DWN C
+0xFFA22BA0   # DOINK WAITSWITCH_DWN D
+0xFFA22C40   # DOINK WAITSWITCH_DWN E
+0xFFA22C70   # DOINK WAITSWITCH_DWN A
+0xFFA22CB0   # DOINK WAITSWITCH_DWN B
+0xFFA22CD0   # DOINK WAITSWITCH_DWN C
+0xFFA22D00   # DOINK WAITSWITCH_DWN D
+0xFFA22DA0   # DOINK WAITSWITCH_DWN E
+0xFFA23710   # DOINK WAITSWITCH_DWN A
+0xFFA23750   # DOINK WAITSWITCH_DWN B
+0xFFA23770   # DOINK WAITSWITCH_DWN C
+0xFFA237A0   # DOINK WAITSWITCH_DWN D
+0xFFA23840   # DOINK WAITSWITCH_DWN E
+0xFFA23890   # DOINK WAITSWITCH_DWN A
+0xFFA238D0   # DOINK WAITSWITCH_DWN B
+0xFFA238F0   # DOINK WAITSWITCH_DWN C
+0xFFA23920   # DOINK WAITSWITCH_DWN D
+0xFFA239C0   # DOINK WAITSWITCH_DWN E
+0xFFA239F0   # DOINK WAITSWITCH_DWN A
+0xFFA23A30   # DOINK WAITSWITCH_DWN B
+0xFFA23A50   # DOINK WAITSWITCH_DWN C
+0xFFA23A80   # DOINK WAITSWITCH_DWN D
+0xFFA23B20   # DOINK WAITSWITCH_DWN E
+0xFFA23B50   # DOINK WAITSWITCH_DWN A
+0xFFA23B90   # DOINK WAITSWITCH_DWN B
+0xFFA23BB0   # DOINK WAITSWITCH_DWN C
+0xFFA23BE0   # DOINK WAITSWITCH_DWN D
+0xFFA23C80   # DOINK WAITSWITCH_DWN E
+0xFFA23CB0   # DOINK WAITSWITCH_DWN A
+0xFFA23CF0   # DOINK WAITSWITCH_DWN B
+0xFFA23D10   # DOINK WAITSWITCH_DWN C
+0xFFA23D40   # DOINK WAITSWITCH_DWN D
+0xFFA23DE0   # DOINK WAITSWITCH_DWN E
+0xFFA23E10   # DOINK WAITSWITCH_DWN A
+0xFFA23E50   # DOINK WAITSWITCH_DWN B
+0xFFA23E70   # DOINK WAITSWITCH_DWN C
+0xFFA23EB0   # DOINK WAITSWITCH_DWN D
+0xFFA23F50   # DOINK WAITSWITCH_DWN E
+0xFFA23F90   # DOINK WAITSWITCH_DWN A
+0xFFA23FD0   # DOINK WAITSWITCH_DWN B
+0xFFA24000   # DOINK WAITSWITCH_DWN C
+0xFFA24040   # DOINK WAITSWITCH_DWN D
+0xFFA240E0   # DOINK WAITSWITCH_DWN E
+0xFFA24120   # DOINK WAITSWITCH_DWN A
+0xFFA24160   # DOINK WAITSWITCH_DWN B
+0xFFA24190   # DOINK WAITSWITCH_DWN C
+0xFFA241D0   # DOINK WAITSWITCH_DWN D
+0xFFA24270   # DOINK WAITSWITCH_DWN E
+0xFFA24D70   # DOINK WAITSWITCH_DWN A
+0xFFA24DB0   # DOINK WAITSWITCH_DWN B
+0xFFA24DD0   # DOINK WAITSWITCH_DWN C
+0xFFA24E00   # DOINK WAITSWITCH_DWN D
+0xFFA24EA0   # DOINK WAITSWITCH_DWN E
+0xFFA24F30   # DOINK WAITSWITCH_DWN A
+0xFFA24F70   # DOINK WAITSWITCH_DWN B
+0xFFA24F90   # DOINK WAITSWITCH_DWN C
+0xFFA24FC0   # DOINK WAITSWITCH_DWN D
+0xFFA25060   # DOINK WAITSWITCH_DWN E
+0xFFA25090   # DOINK WAITSWITCH_DWN A
+0xFFA250D0   # DOINK WAITSWITCH_DWN B
+0xFFA250F0   # DOINK WAITSWITCH_DWN C
+0xFFA25120   # DOINK WAITSWITCH_DWN D
+0xFFA251C0   # DOINK WAITSWITCH_DWN E
+0xFFA251F0   # DOINK WAITSWITCH_DWN A
+0xFFA25230   # DOINK WAITSWITCH_DWN B
+0xFFA25250   # DOINK WAITSWITCH_DWN C
+0xFFA25280   # DOINK WAITSWITCH_DWN D
+0xFFA25320   # DOINK WAITSWITCH_DWN E
+0xFFA25350   # DOINK WAITSWITCH_DWN A
+0xFFA25390   # DOINK WAITSWITCH_DWN B
+0xFFA253B0   # DOINK WAITSWITCH_DWN C
+0xFFA253E0   # DOINK WAITSWITCH_DWN D
+0xFFA25480   # DOINK WAITSWITCH_DWN E
+0xFFA254B0   # DOINK WAITSWITCH_DWN A
+0xFFA254F0   # DOINK WAITSWITCH_DWN B
+0xFFA25520   # DOINK WAITSWITCH_DWN C
+0xFFA25560   # DOINK WAITSWITCH_DWN D
+0xFFA25600   # DOINK WAITSWITCH_DWN E
+0xFFA25640   # DOINK WAITSWITCH_DWN A
+0xFFA25680   # DOINK WAITSWITCH_DWN B
+0xFFA256B0   # DOINK WAITSWITCH_DWN C
+0xFFA256F0   # DOINK WAITSWITCH_DWN D
+0xFFA25790   # DOINK WAITSWITCH_DWN E
+0xFFA257D0   # DOINK WAITSWITCH_DWN A
+0xFFA25810   # DOINK WAITSWITCH_DWN B
+0xFFA25840   # DOINK WAITSWITCH_DWN C
+0xFFA25880   # DOINK WAITSWITCH_DWN D
+0xFFA25920   # DOINK WAITSWITCH_DWN E
+0xFFA264E0   # DOINK WAITSWITCH_DWN A
+0xFFA26520   # DOINK WAITSWITCH_DWN B
+0xFFA26540   # DOINK WAITSWITCH_DWN C
+0xFFA26570   # DOINK WAITSWITCH_DWN D
+0xFFA26610   # DOINK WAITSWITCH_DWN E
+0xFFA26660   # DOINK WAITSWITCH_DWN A
+0xFFA266A0   # DOINK WAITSWITCH_DWN B
+0xFFA266C0   # DOINK WAITSWITCH_DWN C
+0xFFA266F0   # DOINK WAITSWITCH_DWN D
+0xFFA26790   # DOINK WAITSWITCH_DWN E
+0xFFA267C0   # DOINK WAITSWITCH_DWN A
+0xFFA26800   # DOINK WAITSWITCH_DWN B
+0xFFA26820   # DOINK WAITSWITCH_DWN C
+0xFFA26850   # DOINK WAITSWITCH_DWN D
+0xFFA268F0   # DOINK WAITSWITCH_DWN E
+0xFFA4F6B0   # LEX WAITSWITCH_DWN A
+0xFFA4F6F0   # LEX WAITSWITCH_DWN B
+0xFFA4F710   # LEX WAITSWITCH_DWN C
+0xFFA4F740   # LEX WAITSWITCH_DWN D
+0xFFA4F7E0   # LEX WAITSWITCH_DWN E
+0xFFA4F830   # LEX WAITSWITCH_DWN A
+0xFFA4F870   # LEX WAITSWITCH_DWN B
+0xFFA4F890   # LEX WAITSWITCH_DWN C
+0xFFA4F8C0   # LEX WAITSWITCH_DWN D
+0xFFA4F960   # LEX WAITSWITCH_DWN E
+0xFFA4F990   # LEX WAITSWITCH_DWN A
+0xFFA4F9D0   # LEX WAITSWITCH_DWN B
+0xFFA4F9F0   # LEX WAITSWITCH_DWN C
+0xFFA4FA20   # LEX WAITSWITCH_DWN D
+0xFFA4FAC0   # LEX WAITSWITCH_DWN E
+0xFFA50210   # LEX WAITSWITCH_DWN A
+0xFFA50250   # LEX WAITSWITCH_DWN B
+0xFFA50270   # LEX WAITSWITCH_DWN C
+0xFFA502A0   # LEX WAITSWITCH_DWN D
+0xFFA50340   # LEX WAITSWITCH_DWN E
+0xFFA50390   # LEX WAITSWITCH_DWN A
+0xFFA503D0   # LEX WAITSWITCH_DWN B
+0xFFA503F0   # LEX WAITSWITCH_DWN C
+0xFFA50420   # LEX WAITSWITCH_DWN D
+0xFFA504C0   # LEX WAITSWITCH_DWN E
+0xFFA504F0   # LEX WAITSWITCH_DWN A
+0xFFA50530   # LEX WAITSWITCH_DWN B
+0xFFA50550   # LEX WAITSWITCH_DWN C
+0xFFA50580   # LEX WAITSWITCH_DWN D
+0xFFA50620   # LEX WAITSWITCH_DWN E
+0xFFA50D10   # LEX WAITSWITCH_DWN A
+0xFFA50D50   # LEX WAITSWITCH_DWN B
+0xFFA50D70   # LEX WAITSWITCH_DWN C
+0xFFA50DA0   # LEX WAITSWITCH_DWN D
+0xFFA50E40   # LEX WAITSWITCH_DWN E
+0xFFA50E90   # LEX WAITSWITCH_DWN A
+0xFFA50ED0   # LEX WAITSWITCH_DWN B
+0xFFA50EF0   # LEX WAITSWITCH_DWN C
+0xFFA50F20   # LEX WAITSWITCH_DWN D
+0xFFA50FC0   # LEX WAITSWITCH_DWN E
+0xFFA50FF0   # LEX WAITSWITCH_DWN A
+0xFFA51030   # LEX WAITSWITCH_DWN B
+0xFFA51050   # LEX WAITSWITCH_DWN C
+0xFFA51080   # LEX WAITSWITCH_DWN D
+0xFFA51120   # LEX WAITSWITCH_DWN E
+0xFFA519B0   # LEX WAITSWITCH_DWN A
+0xFFA519F0   # LEX WAITSWITCH_DWN B
+0xFFA51A10   # LEX WAITSWITCH_DWN C
+0xFFA51A40   # LEX WAITSWITCH_DWN D
+0xFFA51AE0   # LEX WAITSWITCH_DWN E
+0xFFA51B30   # LEX WAITSWITCH_DWN A
+0xFFA51B70   # LEX WAITSWITCH_DWN B
+0xFFA51B90   # LEX WAITSWITCH_DWN C
+0xFFA51BC0   # LEX WAITSWITCH_DWN D
+0xFFA51C60   # LEX WAITSWITCH_DWN E
+0xFFA51C90   # LEX WAITSWITCH_DWN A
+0xFFA51CD0   # LEX WAITSWITCH_DWN B
+0xFFA51CF0   # LEX WAITSWITCH_DWN C
+0xFFA51D20   # LEX WAITSWITCH_DWN D
+0xFFA51DC0   # LEX WAITSWITCH_DWN E
+0xFFA52480   # LEX WAITSWITCH_DWN A
+0xFFA524C0   # LEX WAITSWITCH_DWN B
+0xFFA524E0   # LEX WAITSWITCH_DWN C
+0xFFA52510   # LEX WAITSWITCH_DWN D
+0xFFA525B0   # LEX WAITSWITCH_DWN E
+0xFFA52600   # LEX WAITSWITCH_DWN A
+0xFFA52640   # LEX WAITSWITCH_DWN B
+0xFFA52660   # LEX WAITSWITCH_DWN C
+0xFFA52690   # LEX WAITSWITCH_DWN D
+0xFFA52730   # LEX WAITSWITCH_DWN E
+0xFFA52760   # LEX WAITSWITCH_DWN A
+0xFFA527A0   # LEX WAITSWITCH_DWN B
+0xFFA527C0   # LEX WAITSWITCH_DWN C
+0xFFA527F0   # LEX WAITSWITCH_DWN D
+0xFFA52890   # LEX WAITSWITCH_DWN E
+0xFFA52D70   # LEX WAITSWITCH_DWN A
+0xFFA52DB0   # LEX WAITSWITCH_DWN B
+0xFFA52DD0   # LEX WAITSWITCH_DWN C
+0xFFA52E00   # LEX WAITSWITCH_DWN D
+0xFFA52EA0   # LEX WAITSWITCH_DWN E
+0xFFA52EF0   # LEX WAITSWITCH_DWN A
+0xFFA52F30   # LEX WAITSWITCH_DWN B
+0xFFA52F50   # LEX WAITSWITCH_DWN C
+0xFFA52F80   # LEX WAITSWITCH_DWN D
+0xFFA53020   # LEX WAITSWITCH_DWN E
+0xFFA53050   # LEX WAITSWITCH_DWN A
+0xFFA53090   # LEX WAITSWITCH_DWN B
+0xFFA530B0   # LEX WAITSWITCH_DWN C
+0xFFA530E0   # LEX WAITSWITCH_DWN D
+0xFFA53180   # LEX WAITSWITCH_DWN E
+0xFFA3A630   # RAZOR WAITSWITCH_DWN A
+0xFFA3A670   # RAZOR WAITSWITCH_DWN B
+0xFFA3A690   # RAZOR WAITSWITCH_DWN C
+0xFFA3A6C0   # RAZOR WAITSWITCH_DWN D
+0xFFA3A760   # RAZOR WAITSWITCH_DWN E
+0xFFA3A7B0   # RAZOR WAITSWITCH_DWN A
+0xFFA3A7F0   # RAZOR WAITSWITCH_DWN B
+0xFFA3A810   # RAZOR WAITSWITCH_DWN C
+0xFFA3A840   # RAZOR WAITSWITCH_DWN D
+0xFFA3A8E0   # RAZOR WAITSWITCH_DWN E
+0xFFA3A910   # RAZOR WAITSWITCH_DWN A
+0xFFA3A950   # RAZOR WAITSWITCH_DWN B
+0xFFA3A970   # RAZOR WAITSWITCH_DWN C
+0xFFA3A9A0   # RAZOR WAITSWITCH_DWN D
+0xFFA3AA40   # RAZOR WAITSWITCH_DWN E
+0xFFA3B080   # RAZOR WAITSWITCH_DWN A
+0xFFA3B0C0   # RAZOR WAITSWITCH_DWN B
+0xFFA3B0E0   # RAZOR WAITSWITCH_DWN C
+0xFFA3B110   # RAZOR WAITSWITCH_DWN D
+0xFFA3B1B0   # RAZOR WAITSWITCH_DWN E
+0xFFA3B200   # RAZOR WAITSWITCH_DWN A
+0xFFA3B240   # RAZOR WAITSWITCH_DWN B
+0xFFA3B260   # RAZOR WAITSWITCH_DWN C
+0xFFA3B290   # RAZOR WAITSWITCH_DWN D
+0xFFA3B330   # RAZOR WAITSWITCH_DWN E
+0xFFA3B360   # RAZOR WAITSWITCH_DWN A
+0xFFA3B3A0   # RAZOR WAITSWITCH_DWN B
+0xFFA3B3C0   # RAZOR WAITSWITCH_DWN C
+0xFFA3B3F0   # RAZOR WAITSWITCH_DWN D
+0xFFA3B490   # RAZOR WAITSWITCH_DWN E
+0xFFA3BBE0   # RAZOR WAITSWITCH_DWN A
+0xFFA3BC20   # RAZOR WAITSWITCH_DWN B
+0xFFA3BC40   # RAZOR WAITSWITCH_DWN C
+0xFFA3BC70   # RAZOR WAITSWITCH_DWN D
+0xFFA3BD10   # RAZOR WAITSWITCH_DWN E
+0xFFA3BD60   # RAZOR WAITSWITCH_DWN A
+0xFFA3BDA0   # RAZOR WAITSWITCH_DWN B
+0xFFA3BDC0   # RAZOR WAITSWITCH_DWN C
+0xFFA3BDF0   # RAZOR WAITSWITCH_DWN D
+0xFFA3BE90   # RAZOR WAITSWITCH_DWN E
+0xFFA3BEC0   # RAZOR WAITSWITCH_DWN A
+0xFFA3BF00   # RAZOR WAITSWITCH_DWN B
+0xFFA3BF20   # RAZOR WAITSWITCH_DWN C
+0xFFA3BF50   # RAZOR WAITSWITCH_DWN D
+0xFFA3BFF0   # RAZOR WAITSWITCH_DWN E
+0xFFA3C730   # RAZOR WAITSWITCH_DWN A
+0xFFA3C770   # RAZOR WAITSWITCH_DWN B
+0xFFA3C790   # RAZOR WAITSWITCH_DWN C
+0xFFA3C7C0   # RAZOR WAITSWITCH_DWN D
+0xFFA3C860   # RAZOR WAITSWITCH_DWN E
+0xFFA3C8B0   # RAZOR WAITSWITCH_DWN A
+0xFFA3C8F0   # RAZOR WAITSWITCH_DWN B
+0xFFA3C910   # RAZOR WAITSWITCH_DWN C
+0xFFA3C940   # RAZOR WAITSWITCH_DWN D
+0xFFA3C9E0   # RAZOR WAITSWITCH_DWN E
+0xFFA3CA10   # RAZOR WAITSWITCH_DWN A
+0xFFA3CA50   # RAZOR WAITSWITCH_DWN B
+0xFFA3CA70   # RAZOR WAITSWITCH_DWN C
+0xFFA3CAA0   # RAZOR WAITSWITCH_DWN D
+0xFFA3CB40   # RAZOR WAITSWITCH_DWN E
+0xFFA3D0F0   # RAZOR WAITSWITCH_DWN A
+0xFFA3D130   # RAZOR WAITSWITCH_DWN B
+0xFFA3D150   # RAZOR WAITSWITCH_DWN C
+0xFFA3D180   # RAZOR WAITSWITCH_DWN D
+0xFFA3D220   # RAZOR WAITSWITCH_DWN E
+0xFFA3D270   # RAZOR WAITSWITCH_DWN A
+0xFFA3D2B0   # RAZOR WAITSWITCH_DWN B
+0xFFA3D2D0   # RAZOR WAITSWITCH_DWN C
+0xFFA3D300   # RAZOR WAITSWITCH_DWN D
+0xFFA3D3A0   # RAZOR WAITSWITCH_DWN E
+0xFFA3D3D0   # RAZOR WAITSWITCH_DWN A
+0xFFA3D410   # RAZOR WAITSWITCH_DWN B
+0xFFA3D430   # RAZOR WAITSWITCH_DWN C
+0xFFA3D460   # RAZOR WAITSWITCH_DWN D
+0xFFA3D500   # RAZOR WAITSWITCH_DWN E
+0xFFA3D760   # RAZOR WAITSWITCH_DWN A
+0xFFA3D7A0   # RAZOR WAITSWITCH_DWN B
+0xFFA3D7C0   # RAZOR WAITSWITCH_DWN C
+0xFFA3D7F0   # RAZOR WAITSWITCH_DWN D
+0xFFA3D890   # RAZOR WAITSWITCH_DWN E
+0xFFA3D8E0   # RAZOR WAITSWITCH_DWN A
+0xFFA3D920   # RAZOR WAITSWITCH_DWN B
+0xFFA3D940   # RAZOR WAITSWITCH_DWN C
+0xFFA3D970   # RAZOR WAITSWITCH_DWN D
+0xFFA3DA10   # RAZOR WAITSWITCH_DWN E
+0xFFA3DA40   # RAZOR WAITSWITCH_DWN A
+0xFFA3DA80   # RAZOR WAITSWITCH_DWN B
+0xFFA3DAA0   # RAZOR WAITSWITCH_DWN C
+0xFFA3DAD0   # RAZOR WAITSWITCH_DWN D
+0xFFA3DB70   # RAZOR WAITSWITCH_DWN E
+0xFFA3DD40   # RAZOR WAITSWITCH_DWN A
+0xFFA3DD80   # RAZOR WAITSWITCH_DWN B
+0xFFA3DDA0   # RAZOR WAITSWITCH_DWN C
+0xFFA3DDD0   # RAZOR WAITSWITCH_DWN D
+0xFFA3DE70   # RAZOR WAITSWITCH_DWN E
+0xFFA3DEC0   # RAZOR WAITSWITCH_DWN A
+0xFFA3DF00   # RAZOR WAITSWITCH_DWN B
+0xFFA3DF20   # RAZOR WAITSWITCH_DWN C
+0xFFA3DF50   # RAZOR WAITSWITCH_DWN D
+0xFFA3DFF0   # RAZOR WAITSWITCH_DWN E
+0xFFA3E020   # RAZOR WAITSWITCH_DWN A
+0xFFA3E060   # RAZOR WAITSWITCH_DWN B
+0xFFA3E080   # RAZOR WAITSWITCH_DWN C
+0xFFA3E0B0   # RAZOR WAITSWITCH_DWN D
+0xFFA3E150   # RAZOR WAITSWITCH_DWN E
+0xFFA64470   # SHAWN WAITSWITCH_DWN A
+0xFFA644B0   # SHAWN WAITSWITCH_DWN B
+0xFFA644D0   # SHAWN WAITSWITCH_DWN C
+0xFFA64500   # SHAWN WAITSWITCH_DWN D
+0xFFA645A0   # SHAWN WAITSWITCH_DWN E
+0xFFA645F0   # SHAWN WAITSWITCH_DWN A
+0xFFA64630   # SHAWN WAITSWITCH_DWN B
+0xFFA64650   # SHAWN WAITSWITCH_DWN C
+0xFFA64680   # SHAWN WAITSWITCH_DWN D
+0xFFA64720   # SHAWN WAITSWITCH_DWN E
+0xFFA64750   # SHAWN WAITSWITCH_DWN A
+0xFFA64790   # SHAWN WAITSWITCH_DWN B
+0xFFA647B0   # SHAWN WAITSWITCH_DWN C
+0xFFA647E0   # SHAWN WAITSWITCH_DWN D
+0xFFA64880   # SHAWN WAITSWITCH_DWN E
+0xFFA65340   # SHAWN WAITSWITCH_DWN A
+0xFFA65380   # SHAWN WAITSWITCH_DWN B
+0xFFA653A0   # SHAWN WAITSWITCH_DWN C
+0xFFA653D0   # SHAWN WAITSWITCH_DWN D
+0xFFA65470   # SHAWN WAITSWITCH_DWN E
+0xFFA654B0   # SHAWN WAITSWITCH_DWN A
+0xFFA654F0   # SHAWN WAITSWITCH_DWN B
+0xFFA65510   # SHAWN WAITSWITCH_DWN C
+0xFFA65540   # SHAWN WAITSWITCH_DWN D
+0xFFA655E0   # SHAWN WAITSWITCH_DWN E
+0xFFA65610   # SHAWN WAITSWITCH_DWN A
+0xFFA65650   # SHAWN WAITSWITCH_DWN B
+0xFFA65670   # SHAWN WAITSWITCH_DWN C
+0xFFA656A0   # SHAWN WAITSWITCH_DWN D
+0xFFA65740   # SHAWN WAITSWITCH_DWN E
+0xFFA65E50   # SHAWN WAITSWITCH_DWN A
+0xFFA65E90   # SHAWN WAITSWITCH_DWN B
+0xFFA65EB0   # SHAWN WAITSWITCH_DWN C
+0xFFA65EE0   # SHAWN WAITSWITCH_DWN D
+0xFFA65F80   # SHAWN WAITSWITCH_DWN E
+0xFFA65FD0   # SHAWN WAITSWITCH_DWN A
+0xFFA66010   # SHAWN WAITSWITCH_DWN B
+0xFFA66030   # SHAWN WAITSWITCH_DWN C
+0xFFA66060   # SHAWN WAITSWITCH_DWN D
+0xFFA66100   # SHAWN WAITSWITCH_DWN E
+0xFFA66130   # SHAWN WAITSWITCH_DWN A
+0xFFA66170   # SHAWN WAITSWITCH_DWN B
+0xFFA66190   # SHAWN WAITSWITCH_DWN C
+0xFFA661C0   # SHAWN WAITSWITCH_DWN D
+0xFFA66260   # SHAWN WAITSWITCH_DWN E
+0xFFA66C00   # SHAWN WAITSWITCH_DWN A
+0xFFA66C40   # SHAWN WAITSWITCH_DWN B
+0xFFA66C60   # SHAWN WAITSWITCH_DWN C
+0xFFA66C90   # SHAWN WAITSWITCH_DWN D
+0xFFA66D30   # SHAWN WAITSWITCH_DWN E
+0xFFA66D80   # SHAWN WAITSWITCH_DWN A
+0xFFA66DC0   # SHAWN WAITSWITCH_DWN B
+0xFFA66DE0   # SHAWN WAITSWITCH_DWN C
+0xFFA66E10   # SHAWN WAITSWITCH_DWN D
+0xFFA66EB0   # SHAWN WAITSWITCH_DWN E
+0xFFA66EE0   # SHAWN WAITSWITCH_DWN A
+0xFFA66F20   # SHAWN WAITSWITCH_DWN B
+0xFFA66F40   # SHAWN WAITSWITCH_DWN C
+0xFFA66F70   # SHAWN WAITSWITCH_DWN D
+0xFFA67010   # SHAWN WAITSWITCH_DWN E
+0xFFA67780   # SHAWN WAITSWITCH_DWN A
+0xFFA677C0   # SHAWN WAITSWITCH_DWN B
+0xFFA677E0   # SHAWN WAITSWITCH_DWN C
+0xFFA67810   # SHAWN WAITSWITCH_DWN D
+0xFFA678B0   # SHAWN WAITSWITCH_DWN E
+0xFFA67900   # SHAWN WAITSWITCH_DWN A
+0xFFA67940   # SHAWN WAITSWITCH_DWN B
+0xFFA67960   # SHAWN WAITSWITCH_DWN C
+0xFFA67990   # SHAWN WAITSWITCH_DWN D
+0xFFA67A30   # SHAWN WAITSWITCH_DWN E
+0xFFA67A60   # SHAWN WAITSWITCH_DWN A
+0xFFA67AA0   # SHAWN WAITSWITCH_DWN B
+0xFFA67AC0   # SHAWN WAITSWITCH_DWN C
+0xFFA67AF0   # SHAWN WAITSWITCH_DWN D
+0xFFA67B90   # SHAWN WAITSWITCH_DWN E
+0xFFA68310   # SHAWN WAITSWITCH_DWN A
+0xFFA68350   # SHAWN WAITSWITCH_DWN B
+0xFFA68370   # SHAWN WAITSWITCH_DWN C
+0xFFA683A0   # SHAWN WAITSWITCH_DWN D
+0xFFA68440   # SHAWN WAITSWITCH_DWN E
+0xFFA68490   # SHAWN WAITSWITCH_DWN A
+0xFFA684D0   # SHAWN WAITSWITCH_DWN B
+0xFFA684F0   # SHAWN WAITSWITCH_DWN C
+0xFFA68520   # SHAWN WAITSWITCH_DWN D
+0xFFA685C0   # SHAWN WAITSWITCH_DWN E
+0xFFA685F0   # SHAWN WAITSWITCH_DWN A
+0xFFA68630   # SHAWN WAITSWITCH_DWN B
+0xFFA68650   # SHAWN WAITSWITCH_DWN C
+0xFFA68680   # SHAWN WAITSWITCH_DWN D
+0xFFA68720   # SHAWN WAITSWITCH_DWN E
+0xFFA68E90   # SHAWN WAITSWITCH_DWN A
+0xFFA68ED0   # SHAWN WAITSWITCH_DWN B
+0xFFA68EF0   # SHAWN WAITSWITCH_DWN C
+0xFFA68F20   # SHAWN WAITSWITCH_DWN D
+0xFFA68FC0   # SHAWN WAITSWITCH_DWN E
+0xFFA69010   # SHAWN WAITSWITCH_DWN A
+0xFFA69050   # SHAWN WAITSWITCH_DWN B
+0xFFA69070   # SHAWN WAITSWITCH_DWN C
+0xFFA690A0   # SHAWN WAITSWITCH_DWN D
+0xFFA69140   # SHAWN WAITSWITCH_DWN E
+0xFFA69170   # SHAWN WAITSWITCH_DWN A
+0xFFA691B0   # SHAWN WAITSWITCH_DWN B
+0xFFA691D0   # SHAWN WAITSWITCH_DWN C
+0xFFA69200   # SHAWN WAITSWITCH_DWN D
+0xFFA692A0   # SHAWN WAITSWITCH_DWN E
+0xFFA69CF0   # SHAWN WAITSWITCH_DWN A
+0xFFA69D30   # SHAWN WAITSWITCH_DWN B
+0xFFA69D50   # SHAWN WAITSWITCH_DWN C
+0xFFA69D80   # SHAWN WAITSWITCH_DWN D
+0xFFA69E20   # SHAWN WAITSWITCH_DWN E
+0xFFA69E70   # SHAWN WAITSWITCH_DWN A
+0xFFA69EB0   # SHAWN WAITSWITCH_DWN B
+0xFFA69ED0   # SHAWN WAITSWITCH_DWN C
+0xFFA69F00   # SHAWN WAITSWITCH_DWN D
+0xFFA69FA0   # SHAWN WAITSWITCH_DWN E
+0xFFA69FD0   # SHAWN WAITSWITCH_DWN A
+0xFFA6A010   # SHAWN WAITSWITCH_DWN B
+0xFFA6A030   # SHAWN WAITSWITCH_DWN C
+0xFFA6A060   # SHAWN WAITSWITCH_DWN D
+0xFFA6A100   # SHAWN WAITSWITCH_DWN E
+0xFFA6A770   # SHAWN WAITSWITCH_DWN A
+0xFFA6A7B0   # SHAWN WAITSWITCH_DWN B
+0xFFA6A7D0   # SHAWN WAITSWITCH_DWN C
+0xFFA6A800   # SHAWN WAITSWITCH_DWN D
+0xFFA6A8A0   # SHAWN WAITSWITCH_DWN E
+0xFFA6A8F0   # SHAWN WAITSWITCH_DWN A
+0xFFA6A930   # SHAWN WAITSWITCH_DWN B
+0xFFA6A950   # SHAWN WAITSWITCH_DWN C
+0xFFA6A980   # SHAWN WAITSWITCH_DWN D
+0xFFA6AA20   # SHAWN WAITSWITCH_DWN E
+0xFFA6AA50   # SHAWN WAITSWITCH_DWN A
+0xFFA6AA90   # SHAWN WAITSWITCH_DWN B
+0xFFA6AAB0   # SHAWN WAITSWITCH_DWN C
+0xFFA6AAE0   # SHAWN WAITSWITCH_DWN D
+0xFFA6AB80   # SHAWN WAITSWITCH_DWN E
+0xFFA6B720   # SHAWN WAITSWITCH_DWN A
+0xFFA6B760   # SHAWN WAITSWITCH_DWN B
+0xFFA6B780   # SHAWN WAITSWITCH_DWN C
+0xFFA6B7B0   # SHAWN WAITSWITCH_DWN D
+0xFFA6B850   # SHAWN WAITSWITCH_DWN E
+0xFFA6B8A0   # SHAWN WAITSWITCH_DWN A
+0xFFA6B8E0   # SHAWN WAITSWITCH_DWN B
+0xFFA6B900   # SHAWN WAITSWITCH_DWN C
+0xFFA6B930   # SHAWN WAITSWITCH_DWN D
+0xFFA6B9D0   # SHAWN WAITSWITCH_DWN E
+0xFFA6BA00   # SHAWN WAITSWITCH_DWN A
+0xFFA6BA40   # SHAWN WAITSWITCH_DWN B
+0xFFA6BA60   # SHAWN WAITSWITCH_DWN C
+0xFFA6BA90   # SHAWN WAITSWITCH_DWN D
+0xFFA6BB30   # SHAWN WAITSWITCH_DWN E
+0xFFA7CD40   # TAKER WAITSWITCH_DWN A
+0xFFA7CD80   # TAKER WAITSWITCH_DWN B
+0xFFA7CDA0   # TAKER WAITSWITCH_DWN C
+0xFFA7CDD0   # TAKER WAITSWITCH_DWN D
+0xFFA7CE70   # TAKER WAITSWITCH_DWN E
+0xFFA7CEC0   # TAKER WAITSWITCH_DWN A
+0xFFA7CF00   # TAKER WAITSWITCH_DWN B
+0xFFA7CF20   # TAKER WAITSWITCH_DWN C
+0xFFA7CF50   # TAKER WAITSWITCH_DWN D
+0xFFA7CFF0   # TAKER WAITSWITCH_DWN E
+0xFFA7D020   # TAKER WAITSWITCH_DWN A
+0xFFA7D060   # TAKER WAITSWITCH_DWN B
+0xFFA7D080   # TAKER WAITSWITCH_DWN C
+0xFFA7D0B0   # TAKER WAITSWITCH_DWN D
+0xFFA7D150   # TAKER WAITSWITCH_DWN E
+0xFFA7D880   # TAKER WAITSWITCH_DWN A
+0xFFA7D8C0   # TAKER WAITSWITCH_DWN B
+0xFFA7D8E0   # TAKER WAITSWITCH_DWN C
+0xFFA7D910   # TAKER WAITSWITCH_DWN D
+0xFFA7D9B0   # TAKER WAITSWITCH_DWN E
+0xFFA7DA00   # TAKER WAITSWITCH_DWN A
+0xFFA7DA40   # TAKER WAITSWITCH_DWN B
+0xFFA7DA60   # TAKER WAITSWITCH_DWN C
+0xFFA7DA90   # TAKER WAITSWITCH_DWN D
+0xFFA7DB30   # TAKER WAITSWITCH_DWN E
+0xFFA7DB60   # TAKER WAITSWITCH_DWN A
+0xFFA7DBA0   # TAKER WAITSWITCH_DWN B
+0xFFA7DBC0   # TAKER WAITSWITCH_DWN C
+0xFFA7DBF0   # TAKER WAITSWITCH_DWN D
+0xFFA7DC90   # TAKER WAITSWITCH_DWN E
+0xFFA7E400   # TAKER WAITSWITCH_DWN A
+0xFFA7E440   # TAKER WAITSWITCH_DWN B
+0xFFA7E460   # TAKER WAITSWITCH_DWN C
+0xFFA7E490   # TAKER WAITSWITCH_DWN D
+0xFFA7E530   # TAKER WAITSWITCH_DWN E
+0xFFA7E580   # TAKER WAITSWITCH_DWN A
+0xFFA7E5C0   # TAKER WAITSWITCH_DWN B
+0xFFA7E5E0   # TAKER WAITSWITCH_DWN C
+0xFFA7E610   # TAKER WAITSWITCH_DWN D
+0xFFA7E6B0   # TAKER WAITSWITCH_DWN E
+0xFFA7E6E0   # TAKER WAITSWITCH_DWN A
+0xFFA7E720   # TAKER WAITSWITCH_DWN B
+0xFFA7E740   # TAKER WAITSWITCH_DWN C
+0xFFA7E770   # TAKER WAITSWITCH_DWN D
+0xFFA7E810   # TAKER WAITSWITCH_DWN E
+0xFFA7EF80   # TAKER WAITSWITCH_DWN A
+0xFFA7EFC0   # TAKER WAITSWITCH_DWN B
+0xFFA7EFE0   # TAKER WAITSWITCH_DWN C
+0xFFA7F010   # TAKER WAITSWITCH_DWN D
+0xFFA7F0B0   # TAKER WAITSWITCH_DWN E
+0xFFA7F100   # TAKER WAITSWITCH_DWN A
+0xFFA7F140   # TAKER WAITSWITCH_DWN B
+0xFFA7F160   # TAKER WAITSWITCH_DWN C
+0xFFA7F190   # TAKER WAITSWITCH_DWN D
+0xFFA7F230   # TAKER WAITSWITCH_DWN E
+0xFFA7F260   # TAKER WAITSWITCH_DWN A
+0xFFA7F2A0   # TAKER WAITSWITCH_DWN B
+0xFFA7F2C0   # TAKER WAITSWITCH_DWN C
+0xFFA7F2F0   # TAKER WAITSWITCH_DWN D
+0xFFA7F390   # TAKER WAITSWITCH_DWN E
+0xFFA7FA50   # TAKER WAITSWITCH_DWN A
+0xFFA7FA90   # TAKER WAITSWITCH_DWN B
+0xFFA7FAB0   # TAKER WAITSWITCH_DWN C
+0xFFA7FAE0   # TAKER WAITSWITCH_DWN D
+0xFFA7FB80   # TAKER WAITSWITCH_DWN E
+0xFFA7FBD0   # TAKER WAITSWITCH_DWN A
+0xFFA7FC10   # TAKER WAITSWITCH_DWN B
+0xFFA7FC30   # TAKER WAITSWITCH_DWN C
+0xFFA7FC60   # TAKER WAITSWITCH_DWN D
+0xFFA7FD00   # TAKER WAITSWITCH_DWN E
+0xFFA7FD30   # TAKER WAITSWITCH_DWN A
+0xFFA7FD70   # TAKER WAITSWITCH_DWN B
+0xFFA7FD90   # TAKER WAITSWITCH_DWN C
+0xFFA7FDC0   # TAKER WAITSWITCH_DWN D
+0xFFA7FE60   # TAKER WAITSWITCH_DWN E
+0xFFA80240   # TAKER WAITSWITCH_DWN A
+0xFFA80280   # TAKER WAITSWITCH_DWN B
+0xFFA802A0   # TAKER WAITSWITCH_DWN C
+0xFFA802D0   # TAKER WAITSWITCH_DWN D
+0xFFA80370   # TAKER WAITSWITCH_DWN E
+0xFFA803C0   # TAKER WAITSWITCH_DWN A
+0xFFA80400   # TAKER WAITSWITCH_DWN B
+0xFFA80420   # TAKER WAITSWITCH_DWN C
+0xFFA80450   # TAKER WAITSWITCH_DWN D
+0xFFA804F0   # TAKER WAITSWITCH_DWN E
+0xFFA80520   # TAKER WAITSWITCH_DWN A
+0xFFA80560   # TAKER WAITSWITCH_DWN B
+0xFFA80580   # TAKER WAITSWITCH_DWN C
+0xFFA805B0   # TAKER WAITSWITCH_DWN D
+0xFFA80650   # TAKER WAITSWITCH_DWN E
+0xFFA80A40   # TAKER WAITSWITCH_DWN A
+0xFFA80A80   # TAKER WAITSWITCH_DWN B
+0xFFA80AA0   # TAKER WAITSWITCH_DWN C
+0xFFA80AD0   # TAKER WAITSWITCH_DWN D
+0xFFA80B70   # TAKER WAITSWITCH_DWN E
+0xFFA80BC0   # TAKER WAITSWITCH_DWN A
+0xFFA80C00   # TAKER WAITSWITCH_DWN B
+0xFFA80C20   # TAKER WAITSWITCH_DWN C
+0xFFA80C50   # TAKER WAITSWITCH_DWN D
+0xFFA80CF0   # TAKER WAITSWITCH_DWN E
+0xFFA80D20   # TAKER WAITSWITCH_DWN A
+0xFFA80D60   # TAKER WAITSWITCH_DWN B
+0xFFA80D80   # TAKER WAITSWITCH_DWN C
+0xFFA80DB0   # TAKER WAITSWITCH_DWN D
+0xFFA80E50   # TAKER WAITSWITCH_DWN E
+0xFFA811C0   # TAKER WAITSWITCH_DWN A
+0xFFA81200   # TAKER WAITSWITCH_DWN B
+0xFFA81220   # TAKER WAITSWITCH_DWN C
+0xFFA81250   # TAKER WAITSWITCH_DWN D
+0xFFA812F0   # TAKER WAITSWITCH_DWN E
+0xFFA81340   # TAKER WAITSWITCH_DWN A
+0xFFA81380   # TAKER WAITSWITCH_DWN B
+0xFFA813A0   # TAKER WAITSWITCH_DWN C
+0xFFA813D0   # TAKER WAITSWITCH_DWN D
+0xFFA81470   # TAKER WAITSWITCH_DWN E
+0xFFA814A0   # TAKER WAITSWITCH_DWN A
+0xFFA814E0   # TAKER WAITSWITCH_DWN B
+0xFFA81500   # TAKER WAITSWITCH_DWN C
+0xFFA81530   # TAKER WAITSWITCH_DWN D
+0xFFA815D0   # TAKER WAITSWITCH_DWN E
+0xFFA81E20   # TAKER WAITSWITCH_DWN A
+0xFFA81E60   # TAKER WAITSWITCH_DWN B
+0xFFA81E80   # TAKER WAITSWITCH_DWN C
+0xFFA81EB0   # TAKER WAITSWITCH_DWN D
+0xFFA81F50   # TAKER WAITSWITCH_DWN E
+0xFFA81FA0   # TAKER WAITSWITCH_DWN A
+0xFFA81FE0   # TAKER WAITSWITCH_DWN B
+0xFFA82000   # TAKER WAITSWITCH_DWN C
+0xFFA82030   # TAKER WAITSWITCH_DWN D
+0xFFA820D0   # TAKER WAITSWITCH_DWN E
+0xFFA82100   # TAKER WAITSWITCH_DWN A
+0xFFA82140   # TAKER WAITSWITCH_DWN B
+0xFFA82160   # TAKER WAITSWITCH_DWN C
+0xFFA82190   # TAKER WAITSWITCH_DWN D
+0xFFA82230   # TAKER WAITSWITCH_DWN E
+0xFFA825C0   # TAKER WAITSWITCH_DWN A
+0xFFA82600   # TAKER WAITSWITCH_DWN B
+0xFFA82620   # TAKER WAITSWITCH_DWN C
+0xFFA82650   # TAKER WAITSWITCH_DWN D
+0xFFA826F0   # TAKER WAITSWITCH_DWN E
+0xFFA82740   # TAKER WAITSWITCH_DWN A
+0xFFA82780   # TAKER WAITSWITCH_DWN B
+0xFFA827A0   # TAKER WAITSWITCH_DWN C
+0xFFA827D0   # TAKER WAITSWITCH_DWN D
+0xFFA82870   # TAKER WAITSWITCH_DWN E
+0xFFA828A0   # TAKER WAITSWITCH_DWN A
+0xFFA828E0   # TAKER WAITSWITCH_DWN B
+0xFFA82900   # TAKER WAITSWITCH_DWN C
+0xFFA82930   # TAKER WAITSWITCH_DWN D
+0xFFA829D0   # TAKER WAITSWITCH_DWN E
+0xFFA954B0   # YOKO WAITSWITCH_DWN A
+0xFFA954F0   # YOKO WAITSWITCH_DWN B
+0xFFA95510   # YOKO WAITSWITCH_DWN C
+0xFFA95540   # YOKO WAITSWITCH_DWN D
+0xFFA955E0   # YOKO WAITSWITCH_DWN E
+0xFFA95630   # YOKO WAITSWITCH_DWN A
+0xFFA95670   # YOKO WAITSWITCH_DWN B
+0xFFA95690   # YOKO WAITSWITCH_DWN C
+0xFFA956C0   # YOKO WAITSWITCH_DWN D
+0xFFA95760   # YOKO WAITSWITCH_DWN E
+0xFFA95790   # YOKO WAITSWITCH_DWN A
+0xFFA957D0   # YOKO WAITSWITCH_DWN B
+0xFFA957F0   # YOKO WAITSWITCH_DWN C
+0xFFA95820   # YOKO WAITSWITCH_DWN D
+0xFFA958C0   # YOKO WAITSWITCH_DWN E
+0xFFA96230   # YOKO WAITSWITCH_DWN A
+0xFFA96270   # YOKO WAITSWITCH_DWN B
+0xFFA96290   # YOKO WAITSWITCH_DWN C
+0xFFA962C0   # YOKO WAITSWITCH_DWN D
+0xFFA96360   # YOKO WAITSWITCH_DWN E
+0xFFA963B0   # YOKO WAITSWITCH_DWN A
+0xFFA963F0   # YOKO WAITSWITCH_DWN B
+0xFFA96410   # YOKO WAITSWITCH_DWN C
+0xFFA96440   # YOKO WAITSWITCH_DWN D
+0xFFA964E0   # YOKO WAITSWITCH_DWN E
+0xFFA96510   # YOKO WAITSWITCH_DWN A
+0xFFA96550   # YOKO WAITSWITCH_DWN B
+0xFFA96570   # YOKO WAITSWITCH_DWN C
+0xFFA965A0   # YOKO WAITSWITCH_DWN D
+0xFFA96640   # YOKO WAITSWITCH_DWN E
+0xFFA96D90   # YOKO WAITSWITCH_DWN A
+0xFFA96DD0   # YOKO WAITSWITCH_DWN B
+0xFFA96DF0   # YOKO WAITSWITCH_DWN C
+0xFFA96E20   # YOKO WAITSWITCH_DWN D
+0xFFA96EC0   # YOKO WAITSWITCH_DWN E
+0xFFA96F10   # YOKO WAITSWITCH_DWN A
+0xFFA96F50   # YOKO WAITSWITCH_DWN B
+0xFFA96F70   # YOKO WAITSWITCH_DWN C
+0xFFA96FA0   # YOKO WAITSWITCH_DWN D
+0xFFA97040   # YOKO WAITSWITCH_DWN E
+0xFFA97070   # YOKO WAITSWITCH_DWN A
+0xFFA970B0   # YOKO WAITSWITCH_DWN B
+0xFFA970D0   # YOKO WAITSWITCH_DWN C
+0xFFA97100   # YOKO WAITSWITCH_DWN D
+0xFFA971A0   # YOKO WAITSWITCH_DWN E
+0xFFA978F0   # YOKO WAITSWITCH_DWN A
+0xFFA97930   # YOKO WAITSWITCH_DWN B
+0xFFA97950   # YOKO WAITSWITCH_DWN C
+0xFFA97980   # YOKO WAITSWITCH_DWN D
+0xFFA97A20   # YOKO WAITSWITCH_DWN E
+0xFFA97A70   # YOKO WAITSWITCH_DWN A
+0xFFA97AB0   # YOKO WAITSWITCH_DWN B
+0xFFA97AD0   # YOKO WAITSWITCH_DWN C
+0xFFA97B00   # YOKO WAITSWITCH_DWN D
+0xFFA97BA0   # YOKO WAITSWITCH_DWN E
+0xFFA97BD0   # YOKO WAITSWITCH_DWN A
+0xFFA97C10   # YOKO WAITSWITCH_DWN B
+0xFFA97C30   # YOKO WAITSWITCH_DWN C
+0xFFA97C60   # YOKO WAITSWITCH_DWN D
+0xFFA97D00   # YOKO WAITSWITCH_DWN E
+0xFFA981E0   # YOKO WAITSWITCH_DWN A
+0xFFA98220   # YOKO WAITSWITCH_DWN B
+0xFFA98240   # YOKO WAITSWITCH_DWN C
+0xFFA98270   # YOKO WAITSWITCH_DWN D
+0xFFA98310   # YOKO WAITSWITCH_DWN E
+0xFFA98360   # YOKO WAITSWITCH_DWN A
+0xFFA983A0   # YOKO WAITSWITCH_DWN B
+0xFFA983C0   # YOKO WAITSWITCH_DWN C
+0xFFA983F0   # YOKO WAITSWITCH_DWN D
+0xFFA98490   # YOKO WAITSWITCH_DWN E
+0xFFA984C0   # YOKO WAITSWITCH_DWN A
+0xFFA98500   # YOKO WAITSWITCH_DWN B
+0xFFA98520   # YOKO WAITSWITCH_DWN C
+0xFFA98550   # YOKO WAITSWITCH_DWN D
+0xFFA985F0   # YOKO WAITSWITCH_DWN E
+0xFFA98AC0   # YOKO WAITSWITCH_DWN A
+0xFFA98B00   # YOKO WAITSWITCH_DWN B
+0xFFA98B20   # YOKO WAITSWITCH_DWN C
+0xFFA98B50   # YOKO WAITSWITCH_DWN D
+0xFFA98BF0   # YOKO WAITSWITCH_DWN E
+0xFFA98C40   # YOKO WAITSWITCH_DWN A
+0xFFA98C80   # YOKO WAITSWITCH_DWN B
+0xFFA98CA0   # YOKO WAITSWITCH_DWN C
+0xFFA98CD0   # YOKO WAITSWITCH_DWN D
+0xFFA98D70   # YOKO WAITSWITCH_DWN E
+0xFFA98DA0   # YOKO WAITSWITCH_DWN A
+0xFFA98DE0   # YOKO WAITSWITCH_DWN B
+0xFFA98E00   # YOKO WAITSWITCH_DWN C
+0xFFA98E30   # YOKO WAITSWITCH_DWN D
+0xFFA98ED0   # YOKO WAITSWITCH_DWN E
+0xFF9F64B0   # WAITSWITCH_DWN: the a11 setup before it
+0xFF9F6620   # WAITSWITCH_DWN: the a11 setup before it
+0xFF9F7580   # WAITSWITCH_DWN: the a11 setup before it
+0xFF9F76F0   # WAITSWITCH_DWN: the a11 setup before it
+0xFF9F80E0   # WAITSWITCH_DWN: the a11 setup before it
+0xFF9F8250   # WAITSWITCH_DWN: the a11 setup before it
+0xFF9F89D0   # WAITSWITCH_DWN: the a11 setup before it
+0xFF9F8B40   # WAITSWITCH_DWN: the a11 setup before it
+0xFF9F9230   # WAITSWITCH_DWN: the a11 setup before it
+0xFF9F93A0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA0BC70   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA0BDE0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA0C4E0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA0C650   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA0CC20   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA0CD90   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA0D350   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA0D4C0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA0DEB0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA0E020   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA0E860   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA0E9D0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA0F190   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA0F300   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA204E0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA20650   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA21030   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA211A0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA21B90   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA21D00   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA222D0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA22440   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA22980   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA22AF0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA23700   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA23870   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA24D60   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA24F10   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA264D0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA26640   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA4F6A0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA4F810   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA50200   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA50370   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA50D00   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA50E70   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA519A0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA51B10   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA52470   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA525E0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA52D60   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA52ED0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA3A620   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA3A790   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA3B070   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA3B1E0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA3BBD0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA3BD40   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA3C720   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA3C890   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA3D0E0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA3D250   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA3D750   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA3D8C0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA3DD30   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA3DEA0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA64460   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA645D0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA65330   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA65E40   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA65FB0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA66BF0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA66D60   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA67770   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA678E0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA68300   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA68470   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA68E80   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA68FF0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA69CE0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA69E50   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA6A760   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA6A8D0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA6B710   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA6B880   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA7CEA0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA7D870   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA7D9E0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA7E3F0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA7E560   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA7EF70   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA7F0E0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA7FA40   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA7FBB0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA80230   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA803A0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA80A30   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA80BA0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA811B0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA81320   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA81E10   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA81F80   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA825B0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA82720   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA954A0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA95610   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA96220   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA96390   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA96D80   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA96EF0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA978E0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA97A50   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA981D0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA98340   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA98AB0   # WAITSWITCH_DWN: the a11 setup before it
+0xFFA98C20   # WAITSWITCH_DWN: the a11 setup before it
+
+# watchers.cpp: mode wait loops (tables from tools/modewait.py)
+0xFF9F63F0   # BAM mode wait: SLEEPK 1
+0xFF9F74C0   # BAM mode wait: SLEEPK 1
+0xFF9F8010   # BAM mode wait: SLEEPK 1
+0xFF9F8900   # BAM mode wait: SLEEPK 1
+0xFFA0C410   # BRET mode wait: SLEEPK 1
+0xFFA0CB50   # BRET mode wait: SLEEPK 1
+0xFFA0D290   # BRET mode wait: SLEEPK 1
+0xFFA0DDF0   # BRET mode wait: SLEEPK 1
+0xFFA0E7A0   # BRET mode wait: SLEEPK 1
+0xFFA20420   # DOINK mode wait: SLEEPK 1
+0xFFA20F70   # DOINK mode wait: SLEEPK 1
+0xFFA21AC0   # DOINK mode wait: SLEEPK 1
+0xFFA22200   # DOINK mode wait: SLEEPK 1
+0xFFA23640   # DOINK mode wait: SLEEPK 1
+0xFFA24A20   # DOINK mode wait: SLEEPK 1
+0xFFA24CD0   # DOINK mode wait: SLEEPK 1
+0xFFA26410   # DOINK mode wait: SLEEPK 1
+0xFFA4F5E0   # LEX mode wait: SLEEPK 1
+0xFFA50140   # LEX mode wait: SLEEPK 1
+0xFFA518E0   # LEX mode wait: SLEEPK 1
+0xFFA523A0   # LEX mode wait: SLEEPK 1
+0xFFA52C90   # LEX mode wait: SLEEPK 1
+0xFFA3AFB0   # RAZOR mode wait: SLEEPK 1
+0xFFA3BB10   # RAZOR mode wait: SLEEPK 1
+0xFFA3C660   # RAZOR mode wait: SLEEPK 1
+0xFFA3D010   # RAZOR mode wait: SLEEPK 1
+0xFFA3D680   # RAZOR mode wait: SLEEPK 1
+0xFFA643F0   # SHAWN mode wait: SLEEPK 1
+0xFFA652C0   # SHAWN mode wait: SLEEPK 1
+0xFFA66B00   # SHAWN mode wait: SLEEPK 1
+0xFFA67680   # SHAWN mode wait: SLEEPK 1
+0xFFA68210   # SHAWN mode wait: SLEEPK 1
+0xFFA68D90   # SHAWN mode wait: SLEEPK 1
+0xFFA6A6A0   # SHAWN mode wait: SLEEPK 1
+0xFFA6B640   # SHAWN mode wait: SLEEPK 1
+0xFFA7D7B0   # TAKER mode wait: SLEEPK 1
+0xFFA7E300   # TAKER mode wait: SLEEPK 1
+0xFFA7EEB0   # TAKER mode wait: SLEEPK 1
+0xFFA80170   # TAKER mode wait: SLEEPK 1
+0xFFA80970   # TAKER mode wait: SLEEPK 1
+0xFFA81D40   # TAKER mode wait: SLEEPK 1
+0xFFA824E0   # TAKER mode wait: SLEEPK 1
+0xFFA96160   # YOKO mode wait: SLEEPK 1
+0xFFA96CC0   # YOKO mode wait: SLEEPK 1
+0xFFA97810   # YOKO mode wait: SLEEPK 1
+0xFFA98100   # YOKO mode wait: SLEEPK 1
+0xFFA989F0   # YOKO mode wait: SLEEPK 1
+0xFF9F6430   # mode wait: a chain block
+0xFF9F6480   # mode wait: a chain block
+0xFF9F7500   # mode wait: a chain block
+0xFF9F7550   # mode wait: a chain block
+0xFF9F8050   # mode wait: a chain block
+0xFF9F8940   # mode wait: a chain block
+0xFFA0C450   # mode wait: a chain block
+0xFFA0CB90   # mode wait: a chain block
+0xFFA0D2D0   # mode wait: a chain block
+0xFFA0D320   # mode wait: a chain block
+0xFFA0DE30   # mode wait: a chain block
+0xFFA0DE80   # mode wait: a chain block
+0xFFA0E7E0   # mode wait: a chain block
+0xFFA0E830   # mode wait: a chain block
+0xFFA20460   # mode wait: a chain block
+0xFFA204B0   # mode wait: a chain block
+0xFFA20FB0   # mode wait: a chain block
+0xFFA21000   # mode wait: a chain block
+0xFFA21B00   # mode wait: a chain block
+0xFFA22240   # mode wait: a chain block
+0xFFA23680   # mode wait: a chain block
+0xFFA236B0   # mode wait: a chain block
+0xFFA24A60   # mode wait: a chain block
+0xFFA24D10   # mode wait: a chain block
+0xFFA26450   # mode wait: a chain block
+0xFFA264A0   # mode wait: a chain block
+0xFFA4F620   # mode wait: a chain block
+0xFFA4F670   # mode wait: a chain block
+0xFFA50180   # mode wait: a chain block
+0xFFA501D0   # mode wait: a chain block
+0xFFA51920   # mode wait: a chain block
+0xFFA51970   # mode wait: a chain block
+0xFFA523E0   # mode wait: a chain block
+0xFFA52CD0   # mode wait: a chain block
+0xFFA3AFF0   # mode wait: a chain block
+0xFFA3B040   # mode wait: a chain block
+0xFFA3BB50   # mode wait: a chain block
+0xFFA3BBA0   # mode wait: a chain block
+0xFFA3C6A0   # mode wait: a chain block
+0xFFA3C6F0   # mode wait: a chain block
+0xFFA3D050   # mode wait: a chain block
+0xFFA3D6C0   # mode wait: a chain block
+0xFFA64430   # mode wait: a chain block
+0xFFA65300   # mode wait: a chain block
+0xFFA66B40   # mode wait: a chain block
+0xFFA66B70   # mode wait: a chain block
+0xFFA66BC0   # mode wait: a chain block
+0xFFA676C0   # mode wait: a chain block
+0xFFA676F0   # mode wait: a chain block
+0xFFA67740   # mode wait: a chain block
+0xFFA68250   # mode wait: a chain block
+0xFFA68280   # mode wait: a chain block
+0xFFA682D0   # mode wait: a chain block
+0xFFA68DD0   # mode wait: a chain block
+0xFFA68E00   # mode wait: a chain block
+0xFFA68E50   # mode wait: a chain block
+0xFFA6A6E0   # mode wait: a chain block
+0xFFA6A730   # mode wait: a chain block
+0xFFA6B680   # mode wait: a chain block
+0xFFA7D7F0   # mode wait: a chain block
+0xFFA7D840   # mode wait: a chain block
+0xFFA7E340   # mode wait: a chain block
+0xFFA7E390   # mode wait: a chain block
+0xFFA7E3C0   # mode wait: a chain block
+0xFFA7EEF0   # mode wait: a chain block
+0xFFA7EF40   # mode wait: a chain block
+0xFFA801B0   # mode wait: a chain block
+0xFFA80200   # mode wait: a chain block
+0xFFA809B0   # mode wait: a chain block
+0xFFA80A00   # mode wait: a chain block
+0xFFA81D80   # mode wait: a chain block
+0xFFA82520   # mode wait: a chain block
+0xFFA961A0   # mode wait: a chain block
+0xFFA961F0   # mode wait: a chain block
+0xFFA96D00   # mode wait: a chain block
+0xFFA96D50   # mode wait: a chain block
+0xFFA97850   # mode wait: a chain block
+0xFFA98140   # mode wait: a chain block
+0xFFA98A30   # mode wait: a chain block
+0xFFA98A80   # mode wait: a chain block
+
+# secret_actions.cpp: the opening of secret move actions (tables from tools/secret_actions.py)
+0xFF9F46C0   # BAM __blk185#scrt_flykick: secret action opening
+0xFF9F4740   # BAM __blk185#scrt_flykick: secret action, return of get_opp_plyrmode
+0xFF9F4AE0   # BAM __blk185#scrt_neck: secret action opening
+0xFF9F4B60   # BAM __blk185#scrt_neck: secret action, return of get_opp_plyrmode
+0xFF9F5270   # BAM __blk185#scrt_hiptoss: secret action opening
+0xFF9F52F0   # BAM __blk185#scrt_hiptoss: secret action, return of get_opp_plyrmode
+0xFF9F5720   # BAM __blk185#scrt_grabfling2: secret action opening
+0xFF9F57A0   # BAM __blk185#scrt_grabfling2: secret action, return of get_opp_plyrmode
+0xFF9F58A0   # BAM __blk185#scrt_grabfling: secret action opening
+0xFF9F5920   # BAM __blk185#scrt_grabfling: secret action, return of get_opp_plyrmode
+0xFF9F60A0   # BAM ?: secret action opening
+0xFF9F6110   # BAM ?: secret action, return of get_opp_plyrmode
+0xFFA08D10   # BRET __blk185#scrt_cut: secret action opening
+0xFFA08D90   # BRET __blk185#scrt_cut: secret action, return of get_opp_plyrmode
+0xFFA09130   # BRET __blk185#scrt_flykick: secret action opening
+0xFFA091B0   # BRET __blk185#scrt_flykick: secret action, return of get_opp_plyrmode
+0xFFA09C90   # BRET __blk185#scrt_neck: secret action opening
+0xFFA09D00   # BRET __blk185#scrt_neck: secret action, return of get_opp_plyrmode
+0xFFA0A060   # BRET __blk185#scrt_grabfling2: secret action opening
+0xFFA0A0D0   # BRET __blk185#scrt_grabfling2: secret action, return of get_opp_plyrmode
+0xFFA0A1D0   # BRET __blk185#scrt_grabfling: secret action opening
+0xFFA0A240   # BRET __blk185#scrt_grabfling: secret action, return of get_opp_plyrmode
+0xFFA0A880   # BRET __blk185#scrt_hiptoss: secret action opening
+0xFFA0A900   # BRET __blk185#scrt_hiptoss: secret action, return of get_opp_plyrmode
+0xFFA1DFD0   # DOINK ?: secret action opening
+0xFFA1E050   # DOINK ?: secret action, return of get_opp_plyrmode
+0xFFA1E5E0   # DOINK scrt_glove: secret action opening
+0xFFA1E660   # DOINK scrt_glove: secret action, return of get_opp_plyrmode
+0xFFA1F110   # DOINK __blk185#scrt_neck: secret action opening
+0xFFA1F190   # DOINK __blk185#scrt_neck: secret action, return of get_opp_plyrmode
+0xFFA1F6C0   # DOINK __blk185#scrt_grabfling2: secret action opening
+0xFFA1F740   # DOINK __blk185#scrt_grabfling2: secret action, return of get_opp_plyrmode
+0xFFA1F880   # DOINK __blk185#scrt_grabfling: secret action opening
+0xFFA1F900   # DOINK __blk185#scrt_grabfling: secret action, return of get_opp_plyrmode
+0xFFA1FFB0   # DOINK __blk185#scrt_hiptoss: secret action opening
+0xFFA20020   # DOINK __blk185#scrt_hiptoss: secret action, return of get_opp_plyrmode
+0xFFA4DF50   # LEX __blk185#scrt_neck: secret action opening
+0xFFA4DFC0   # LEX __blk185#scrt_neck: secret action, return of get_opp_plyrmode
+0xFFA4E350   # LEX __blk185#scrt_grabfling2: secret action opening
+0xFFA4E3C0   # LEX __blk185#scrt_grabfling2: secret action, return of get_opp_plyrmode
+0xFFA4E4C0   # LEX __blk185#scrt_grabfling: secret action opening
+0xFFA4E530   # LEX __blk185#scrt_grabfling: secret action, return of get_opp_plyrmode
+0xFFA4EBA0   # LEX __blk185#scrt_hiptoss: secret action opening
+0xFFA4EC20   # LEX __blk185#scrt_hiptoss: secret action, return of get_opp_plyrmode
+0xFFA38D90   # RAZOR __blk185#scrt_neck: secret action opening
+0xFFA38E10   # RAZOR __blk185#scrt_neck: secret action, return of get_opp_plyrmode
+0xFFA391B0   # RAZOR __blk185#dslash: secret action opening
+0xFFA39230   # RAZOR __blk185#dslash: secret action, return of get_opp_plyrmode
+0xFFA39540   # RAZOR __blk185#scrt_grabfling2: secret action opening
+0xFFA395B0   # RAZOR __blk185#scrt_grabfling2: secret action, return of get_opp_plyrmode
+0xFFA396B0   # RAZOR __blk185#scrt_grabfling: secret action opening
+0xFFA39720   # RAZOR __blk185#scrt_grabfling: secret action, return of get_opp_plyrmode
+0xFFA39DD0   # RAZOR __blk185#scrt_hiptoss: secret action opening
+0xFFA39E40   # RAZOR __blk185#scrt_hiptoss: secret action, return of get_opp_plyrmode
+0xFFA62500   # SHAWN __blk185#scrt_flykick: secret action opening
+0xFFA62580   # SHAWN __blk185#scrt_flykick: secret action, return of get_opp_plyrmode
+0xFFA62920   # SHAWN __blk185#scrt_hiptoss: secret action opening
+0xFFA629A0   # SHAWN __blk185#scrt_hiptoss: secret action, return of get_opp_plyrmode
+0xFFA62E40   # SHAWN __blk185#scrt_grabfling2: secret action opening
+0xFFA62EC0   # SHAWN __blk185#scrt_grabfling2: secret action, return of get_opp_plyrmode
+0xFFA62FC0   # SHAWN __blk185#scrt_grabfling: secret action opening
+0xFFA63040   # SHAWN __blk185#scrt_grabfling: secret action, return of get_opp_plyrmode
+0xFFA636F0   # SHAWN __blk185#scrt_neck: secret action opening
+0xFFA63760   # SHAWN __blk185#scrt_neck: secret action, return of get_opp_plyrmode
+0xFFA7AA50   # TAKER __blk185#scrt_hiptoss: secret action opening
+0xFFA7AAD0   # TAKER __blk185#scrt_hiptoss: secret action, return of get_opp_plyrmode
+0xFFA7B0F0   # TAKER __blk185#scrt_neck: secret action opening
+0xFFA7B170   # TAKER __blk185#scrt_neck: secret action, return of get_opp_plyrmode
+0xFFA7B620   # TAKER ?: secret action opening
+0xFFA7B6A0   # TAKER ?: secret action, return of get_opp_plyrmode
+0xFFA7BBF0   # TAKER __blk185#scrt_grabfling2: secret action opening
+0xFFA7BC70   # TAKER __blk185#scrt_grabfling2: secret action, return of get_opp_plyrmode
+0xFFA7BD70   # TAKER __blk185#scrt_grabfling: secret action opening
+0xFFA7BDF0   # TAKER __blk185#scrt_grabfling: secret action, return of get_opp_plyrmode
+0xFFA93420   # YOKO __blk185#scrt_hiptoss: secret action opening
+0xFFA934A0   # YOKO __blk185#scrt_hiptoss: secret action, return of get_opp_plyrmode
+0xFFA93940   # YOKO __blk185#scrt_grabfling2: secret action opening
+0xFFA939C0   # YOKO __blk185#scrt_grabfling2: secret action, return of get_opp_plyrmode
+0xFFA93AC0   # YOKO __blk185#scrt_grabfling: secret action opening
+0xFFA93B40   # YOKO __blk185#scrt_grabfling: secret action, return of get_opp_plyrmode
+0xFFA94260   # YOKO __blk185#scrt_neck: secret action opening
+0xFFA942E0   # YOKO __blk185#scrt_neck: secret action, return of get_opp_plyrmode
+0xFFA94800   # YOKO ?: secret action opening
+0xFFA94870   # YOKO ?: secret action, return of get_opp_plyrmode
+0xFFA94C90   # YOKO __blk185#scrt_gut_push: secret action opening
+0xFFA94D00   # YOKO __blk185#scrt_gut_push: secret action, return of get_opp_plyrmode
+
+# watchers.cpp: PUPWAITSWITCH instances (tables from tools/pupwait.py)
+0xFF898D20   # PUPWAITSWITCH BLOCK A
+0xFF898D60   # PUPWAITSWITCH BLOCK B
+0xFF898D80   # PUPWAITSWITCH BLOCK C
+0xFF898DC0   # PUPWAITSWITCH BLOCK D
+0xFF898E10   # PUPWAITSWITCH BLOCK E
+0xFF898E40   # PUPWAITSWITCH BLOCK F
+0xFF898E90   # PUPWAITSWITCH BLOCK A
+0xFF898ED0   # PUPWAITSWITCH BLOCK B
+0xFF898EF0   # PUPWAITSWITCH BLOCK C
+0xFF898F30   # PUPWAITSWITCH BLOCK D
+0xFF898F80   # PUPWAITSWITCH BLOCK E
+0xFF898FB0   # PUPWAITSWITCH BLOCK F
+0xFF898FE0   # PUPWAITSWITCH BLOCK A
+0xFF899020   # PUPWAITSWITCH BLOCK B
+0xFF899040   # PUPWAITSWITCH BLOCK C
+0xFF899080   # PUPWAITSWITCH BLOCK D
+0xFF8990D0   # PUPWAITSWITCH BLOCK E
+0xFF899100   # PUPWAITSWITCH BLOCK F
+0xFF899200   # PUPWAITSWITCH PUNCH A
+0xFF899240   # PUPWAITSWITCH PUNCH B
+0xFF899260   # PUPWAITSWITCH PUNCH C
+0xFF8992A0   # PUPWAITSWITCH PUNCH D
+0xFF8992F0   # PUPWAITSWITCH PUNCH E
+0xFF899320   # PUPWAITSWITCH PUNCH F
+0xFF899370   # PUPWAITSWITCH PUNCH A
+0xFF8993B0   # PUPWAITSWITCH PUNCH B
+0xFF8993D0   # PUPWAITSWITCH PUNCH C
+0xFF899410   # PUPWAITSWITCH PUNCH D
+0xFF899460   # PUPWAITSWITCH PUNCH E
+0xFF899490   # PUPWAITSWITCH PUNCH F
+0xFF8994C0   # PUPWAITSWITCH PUNCH A
+0xFF899500   # PUPWAITSWITCH PUNCH B
+0xFF899520   # PUPWAITSWITCH PUNCH C
+0xFF899560   # PUPWAITSWITCH PUNCH D
+0xFF8995B0   # PUPWAITSWITCH PUNCH E
+0xFF8995E0   # PUPWAITSWITCH PUNCH F
+0xFF899610   # PUPWAITSWITCH PUNCH A
+0xFF899650   # PUPWAITSWITCH PUNCH B
+0xFF899670   # PUPWAITSWITCH PUNCH C
+0xFF8996B0   # PUPWAITSWITCH PUNCH D
+0xFF899700   # PUPWAITSWITCH PUNCH E
+0xFF899730   # PUPWAITSWITCH PUNCH F
+0xFF8999D0   # PUPWAITSWITCH LEFT A
+0xFF899A10   # PUPWAITSWITCH LEFT B
+0xFF899A30   # PUPWAITSWITCH LEFT C
+0xFF899A70   # PUPWAITSWITCH LEFT D
+0xFF899AC0   # PUPWAITSWITCH LEFT E
+0xFF899AF0   # PUPWAITSWITCH LEFT F
+0xFF899B40   # PUPWAITSWITCH PUNCH A
+0xFF899B80   # PUPWAITSWITCH PUNCH B
+0xFF899BA0   # PUPWAITSWITCH PUNCH C
+0xFF899BE0   # PUPWAITSWITCH PUNCH D
+0xFF899C30   # PUPWAITSWITCH PUNCH E
+0xFF899C60   # PUPWAITSWITCH PUNCH F
+0xFF899C90   # PUPWAITSWITCH PUNCH A
+0xFF899CD0   # PUPWAITSWITCH PUNCH B
+0xFF899CF0   # PUPWAITSWITCH PUNCH C
+0xFF899D30   # PUPWAITSWITCH PUNCH D
+0xFF899D80   # PUPWAITSWITCH PUNCH E
+0xFF899DB0   # PUPWAITSWITCH PUNCH F
+0xFF899DE0   # PUPWAITSWITCH BLOCK A
+0xFF899E20   # PUPWAITSWITCH BLOCK B
+0xFF899E40   # PUPWAITSWITCH BLOCK C
+0xFF899E80   # PUPWAITSWITCH BLOCK D
+0xFF899ED0   # PUPWAITSWITCH BLOCK E
+0xFF899F00   # PUPWAITSWITCH BLOCK F
+0xFF89A000   # PUPWAITSWITCH RIGHT A
+0xFF89A040   # PUPWAITSWITCH RIGHT B
+0xFF89A060   # PUPWAITSWITCH RIGHT C
+0xFF89A0A0   # PUPWAITSWITCH RIGHT D
+0xFF89A0F0   # PUPWAITSWITCH RIGHT E
+0xFF89A120   # PUPWAITSWITCH RIGHT F
+0xFF89A170   # PUPWAITSWITCH PUNCH A
+0xFF89A1B0   # PUPWAITSWITCH PUNCH B
+0xFF89A1D0   # PUPWAITSWITCH PUNCH C
+0xFF89A210   # PUPWAITSWITCH PUNCH D
+0xFF89A260   # PUPWAITSWITCH PUNCH E
+0xFF89A290   # PUPWAITSWITCH PUNCH F
+0xFF89A2C0   # PUPWAITSWITCH SUPERP A
+0xFF89A300   # PUPWAITSWITCH SUPERP B
+0xFF89A320   # PUPWAITSWITCH SUPERP C
+0xFF89A360   # PUPWAITSWITCH SUPERP D
+0xFF89A3B0   # PUPWAITSWITCH SUPERP E
+0xFF89A3E0   # PUPWAITSWITCH SUPERP F
+0xFF89A4E0   # PUPWAITSWITCH DOWN A
+0xFF89A520   # PUPWAITSWITCH DOWN B
+0xFF89A540   # PUPWAITSWITCH DOWN C
+0xFF89A580   # PUPWAITSWITCH DOWN D
+0xFF89A5D0   # PUPWAITSWITCH DOWN E
+0xFF89A600   # PUPWAITSWITCH DOWN F
+0xFF89A650   # PUPWAITSWITCH PUNCH A
+0xFF89A690   # PUPWAITSWITCH PUNCH B
+0xFF89A6B0   # PUPWAITSWITCH PUNCH C
+0xFF89A6F0   # PUPWAITSWITCH PUNCH D
+0xFF89A740   # PUPWAITSWITCH PUNCH E
+0xFF89A770   # PUPWAITSWITCH PUNCH F
+0xFF89A7A0   # PUPWAITSWITCH KICK A
+0xFF89A7E0   # PUPWAITSWITCH KICK B
+0xFF89A800   # PUPWAITSWITCH KICK C
+0xFF89A840   # PUPWAITSWITCH KICK D
+0xFF89A890   # PUPWAITSWITCH KICK E
+0xFF89A8C0   # PUPWAITSWITCH KICK F
+0xFF89A8F0   # PUPWAITSWITCH BLOCK A
+0xFF89A930   # PUPWAITSWITCH BLOCK B
+0xFF89A950   # PUPWAITSWITCH BLOCK C
+0xFF89A990   # PUPWAITSWITCH BLOCK D
+0xFF89A9E0   # PUPWAITSWITCH BLOCK E
+0xFF89AA10   # PUPWAITSWITCH BLOCK F
+0xFF89AB10   # PUPWAITSWITCH UP A
+0xFF89AB50   # PUPWAITSWITCH UP B
+0xFF89AB70   # PUPWAITSWITCH UP C
+0xFF89ABB0   # PUPWAITSWITCH UP D
+0xFF89AC00   # PUPWAITSWITCH UP E
+0xFF89AC30   # PUPWAITSWITCH UP F
+0xFF89AC80   # PUPWAITSWITCH RIGHT A
+0xFF89ACC0   # PUPWAITSWITCH RIGHT B
+0xFF89ACE0   # PUPWAITSWITCH RIGHT C
+0xFF89AD20   # PUPWAITSWITCH RIGHT D
+0xFF89AD70   # PUPWAITSWITCH RIGHT E
+0xFF89ADA0   # PUPWAITSWITCH RIGHT F
+0xFF89ADD0   # PUPWAITSWITCH DOWN A
+0xFF89AE10   # PUPWAITSWITCH DOWN B
+0xFF89AE30   # PUPWAITSWITCH DOWN C
+0xFF89AE70   # PUPWAITSWITCH DOWN D
+0xFF89AEC0   # PUPWAITSWITCH DOWN E
+0xFF89AEF0   # PUPWAITSWITCH DOWN F
+0xFF89AF20   # PUPWAITSWITCH LEFT A
+0xFF89AF60   # PUPWAITSWITCH LEFT B
+0xFF89AF80   # PUPWAITSWITCH LEFT C
+0xFF89AFC0   # PUPWAITSWITCH LEFT D
+0xFF89B010   # PUPWAITSWITCH LEFT E
+0xFF89B040   # PUPWAITSWITCH LEFT F
+0xFF89B1C0   # PUPWAITSWITCH BLOCK A
+0xFF89B200   # PUPWAITSWITCH BLOCK B
+0xFF89B220   # PUPWAITSWITCH BLOCK C
+0xFF89B260   # PUPWAITSWITCH BLOCK D
+0xFF89B2B0   # PUPWAITSWITCH BLOCK E
+0xFF89B2E0   # PUPWAITSWITCH BLOCK F
+0xFF89B330   # PUPWAITSWITCH BLOCK A
+0xFF89B370   # PUPWAITSWITCH BLOCK B
+0xFF89B390   # PUPWAITSWITCH BLOCK C
+0xFF89B3D0   # PUPWAITSWITCH BLOCK D
+0xFF89B420   # PUPWAITSWITCH BLOCK E
+0xFF89B450   # PUPWAITSWITCH BLOCK F
+0xFF89B480   # PUPWAITSWITCH BLOCK A
+0xFF89B4C0   # PUPWAITSWITCH BLOCK B
+0xFF89B4E0   # PUPWAITSWITCH BLOCK C
+0xFF89B520   # PUPWAITSWITCH BLOCK D
+0xFF89B570   # PUPWAITSWITCH BLOCK E
+0xFF89B5A0   # PUPWAITSWITCH BLOCK F
+0xFF89B5D0   # PUPWAITSWITCH BLOCK A
+0xFF89B610   # PUPWAITSWITCH BLOCK B
+0xFF89B630   # PUPWAITSWITCH BLOCK C
+0xFF89B670   # PUPWAITSWITCH BLOCK D
+0xFF89B6C0   # PUPWAITSWITCH BLOCK E
+0xFF89B6F0   # PUPWAITSWITCH BLOCK F
+0xFF89B720   # PUPWAITSWITCH BLOCK A
+0xFF89B760   # PUPWAITSWITCH BLOCK B
+0xFF89B780   # PUPWAITSWITCH BLOCK C
+0xFF89B7C0   # PUPWAITSWITCH BLOCK D
+0xFF89B810   # PUPWAITSWITCH BLOCK E
+0xFF89B840   # PUPWAITSWITCH BLOCK F
+
+# watchers.cpp: charge processes (tables from tools/charge.py)
+0xFF9F6F40   # BAM __blk210#loop1: charge process #start_over
+0xFF9F6F70   # BAM __blk210#loop1: charge process #loop1
+0xFF9F6FB0   # BAM __blk210#loop1: charge process wake
+0xFF9F7040   # BAM __blk210#loop1: charge process jruc
+0xFF9F7050   # BAM __blk210#loop1: charge process #p1
+0xFFA0B0F0   # BRET __blk196#loop1: charge process #start_over
+0xFFA0B120   # BRET __blk196#loop1: charge process #loop1
+0xFFA0B160   # BRET __blk196#loop1: charge process wake
+0xFFA0B1F0   # BRET __blk196#loop1: charge process jruc
+0xFFA0B200   # BRET __blk196#loop1: charge process #p1
+0xFFA0B780   # BRET __blk201#loop1: charge process #start_over
+0xFFA0B7B0   # BRET __blk201#loop1: charge process #loop1
+0xFFA0B7F0   # BRET __blk201#loop1: charge process wake
+0xFFA0B880   # BRET __blk201#loop1: charge process jruc
+0xFFA0B890   # BRET __blk201#loop1: charge process #p1
+0xFFA25D80   # DOINK __blk329#loop1: charge process #start_over
+0xFFA25E80   # DOINK __blk329#loop1: charge process jruc
+0xFFA3A200   # RAZOR __blk198#loop1: charge process #start_over
+0xFFA3A230   # RAZOR __blk198#loop1: charge process #loop1
+0xFFA3A270   # RAZOR __blk198#loop1: charge process wake
+0xFFA3A300   # RAZOR __blk198#loop1: charge process jruc
+0xFFA3A310   # RAZOR __blk198#loop1: charge process #p1
+0xFFA69770   # SHAWN __blk296#loop1: charge process #start_over
+0xFFA697A0   # SHAWN __blk296#loop1: charge process #loop1
+0xFFA697E0   # SHAWN __blk296#loop1: charge process wake
+0xFFA69870   # SHAWN __blk296#loop1: charge process jruc
+0xFFA69880   # SHAWN __blk296#loop1: charge process #p1
+
+# rets_blocks.cpp: SLEEPK blocks waking native code (tables from tools/sleep_blocks.py)
+0xFF838250   # sleep block: WRESTLE2
+0xFF9933C0   # sleep block: LIFEBAR
+0xFF999010   # sleep block: LIFEBAR
+0xFF999140   # sleep block: LIFEBAR
+0xFF9F91F0   # sleep block: BAM
+0xFFA0BC30   # sleep block: BRET
+0xFFA0F150   # sleep block: BRET
+0xFFA22940   # sleep block: DOINK
+0xFFA3A5E0   # sleep block: RAZOR
+0xFFA3DCF0   # sleep block: RAZOR
+0xFFA50CC0   # sleep block: LEX
+0xFFA65E00   # sleep block: SHAWN
+0xFFA69CA0   # sleep block: SHAWN
+0xFFA7CCF0   # sleep block: TAKER
+0xFFA7FA00   # sleep block: TAKER
+0xFFA81170   # sleep block: TAKER
+0xFFA95460   # sleep block: YOKO
+
+# rets_blocks.cpp: rets right after a call (tables from tools/rets_blocks.py)
+0xFF801AC0   # rets block: DISPLAY: after callr vel_add
+0xFF80D500   # rets block: UTIL: after callr dirq_wait
+0xFF80DA00   # rets block: UTIL: after calla pal_init
+0xFF8120D0   # rets block: UTIL: after calla GETPRC
+0xFF813670   # rets block: UTIL: after calla GETPRC
+0xFF814CA0   # rets block: PAL: after callr pal_getf
+0xFF8159F0   # rets block: PAL: after calla GETPRC
+0xFF815EB0   # rets block: PAL: after calla GETPRC
+0xFF827F60   # rets block: WRESTLE: after callr init_reduce_bog
+0xFF828F30   # rets block: WRESTLE: after calla drone_calcskill
+0xFF8291A0   # rets block: WRESTLE: after call a0
+0xFF82D4B0   # rets block: WRESTLE: after callr __blk520#update_stick
+0xFF8307D0   # rets block: WRESTLE: after calla change_anim1
+0xFF831590   # rets block: WRESTLE: after call a0
+0xFF8318E0   # rets block: WRESTLE: after calla change_anim1
+0xFF831960   # rets block: WRESTLE: after callr change_walk_anim
+0xFF831A50   # rets block: WRESTLE: after callr change_walk_anim
+0xFF831B40   # rets block: WRESTLE: after callr change_walk_anim
+0xFF831C70   # rets block: WRESTLE: after callr change_walk_anim
+0xFF831CF0   # rets block: WRESTLE: after callr change_walk_anim
+0xFF831E20   # rets block: WRESTLE: after callr change_walk_anim
+0xFF831F10   # rets block: WRESTLE: after callr change_walk_anim
+0xFF832000   # rets block: WRESTLE: after callr change_walk_anim
+0xFF833510   # rets block: WRESTLE: after calla rope_command
+0xFF833BB0   # rets block: WRESTLE: after calla rope_command
+0xFF833DE0   # rets block: WRESTLE: after callr set_wrestler_xflip
+0xFF8389E0   # rets block: WRESTLE2: after calla BEGINOBJ
+0xFF83BCC0   # rets block: WRESTLE2: after callr __blk292#do_check
+0xFF83BEF0   # rets block: WRESTLE2: after callr ditch_getup_meter_a9
+0xFF83C9D0   # rets block: WRESTLE2: after callr get_but_val_down
+0xFF83CA80   # rets block: WRESTLE2: after callr get_but_val_cur
+0xFF83CB30   # rets block: WRESTLE2: after callr get_but_val_up
+0xFF83CBE0   # rets block: WRESTLE2: after callr get_stick_val_cur
+0xFF83D1F0   # rets block: WRESTLE2: after callr get_stick_val_down
+0xFF83D2A0   # rets block: WRESTLE2: after callr get_stick_val_up
+0xFF840F40   # rets block: WRESTLE2: after calla QDMAN
+0xFF841030   # rets block: WRESTLE2: after calla QDMAN
+0xFF844280   # rets block: WRESTLE2: after calla triple_sound
+0xFF8444C0   # rets block: WRESTLE2: after calla change_image
+0xFF845690   # rets block: WRESTLE2: after calla ADD_VOICE
+0xFF8463C0   # rets block: WRESTLE2: after callr __blk484#audit_wrestler
+0xFF846490   # rets block: WRESTLE2: after callr __blk484#audit_wrestler
+0xFF846650   # rets block: WRESTLE2: after calla AUD1
+0xFF8632E0   # rets block: SPECIAL: after callr sp_animate
+0xFF874100   # rets block: SPECIAL: after calla GETPRC
+0xFF890B80   # rets block: AWARD: after callr rst_awards
+0xFF8ABC50   # rets block: DCSSOUND: after calla GETPRC
+0xFF8ADE80   # rets block: DCSSOUND: after callr do_tune_commands
+0xFF8AF570   # rets block: DCSSOUND: after calla ADD_VOICE
+0xFF8AF8F0   # rets block: DCSSOUND: after calla ADD_VOICE
+0xFF8B2050   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B23A0   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B2A20   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B2D50   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B3000   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B32C0   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B3370   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B39A0   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B3DA0   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B40B0   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B4260   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B4720   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B4B70   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B5650   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B5970   # rets block: DCSSOUND: after calla KILALL
+0xFF8B5A90   # rets block: DCSSOUND: after calla triple_sound
+0xFF8B5B90   # rets block: DCSSOUND: after calla triple_sound
+0xFF8B5C60   # rets block: DCSSOUND: after calla triple_sound
+0xFF8B5D90   # rets block: DCSSOUND: after calla triple_sound
+0xFF8B5E80   # rets block: DCSSOUND: after calla triple_sound
+0xFF8B61E0   # rets block: DCSSOUND: after calla triple_sound
+0xFF8B6450   # rets block: DCSSOUND: after calla triple_sound
+0xFF8B6610   # rets block: DCSSOUND: after calla triple_sound
+0xFF8B6E80   # rets block: DCSSOUND: after calla triple_sound
+0xFF8B6F10   # rets block: DCSSOUND: after calla triple_sound
+0xFF8B6FE0   # rets block: DCSSOUND: after calla triple_sound
+0xFF8B70D0   # rets block: DCSSOUND: after calla triple_sound
+0xFF8B7230   # rets block: DCSSOUND: after calla triple_sound
+0xFF8B7430   # rets block: DCSSOUND: after calla triple_sound
+0xFF8B76D0   # rets block: DCSSOUND: after calla triple_sound
+0xFF8B7770   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B7AD0   # rets block: DCSSOUND: after calla GETPRC
+0xFF8B7E30   # rets block: DCSSOUND: after calla ADD_VOICE
+0xFF8B8930   # rets block: DCSSOUND: after calla SNDSND
+0xFF8B8C10   # rets block: DCSSOUND: after calla SNDSND
+0xFF8DCD50   # rets block: ATTRACT: after calla BEGINOBJP
+0xFF8DD080   # rets block: ATTRACT: after calla GETPRC
+0xFF8EF6C0   # rets block: STRING: after callr clear_buffer2
+0xFF8F0730   # rets block: STRING: after callr print_string2b
+0xFF8F07E0   # rets block: STRING: after callr print_string2b
+0xFF8F08C0   # rets block: STRING: after callr print_string_with_zb
+0xFF8F0A90   # rets block: STRING: after callr print_string2b
+0xFF8F0B40   # rets block: STRING: after callr print_string2b
+0xFF8FF930   # rets block: ADJUST: after calla P_FORK
+0xFF902640   # rets block: ADJUST: after calla P_FORK
+0xFF905810   # rets block: AUDIT: after callr DEF_PAGE
+0xFF9074E0   # rets block: AUDIT: after calla print_string_C2
+0xFF908260   # rets block: AUDIT: after calla print_string_C2
+0xFF90A9D0   # rets block: AUDIT: after callr CHECK_NAME_AND_REV
+0xFF90DB20   # rets block: AUDIT: after calla triple_sound
+0xFF910CE0   # rets block: TEST: after callr STD_BORD
+0xFF910FA0   # rets block: TEST: after callr STD_BORD
+0xFF916950   # rets block: TEST: after callr DO_HELP_MENU
+0xFF917770   # rets block: TEST: after calla P_FORK
+0xFF91A630   # rets block: TEST: after calla F_ADC_S
+0xFF91B880   # rets block: TEST: after calla F_ADC_S
+0xFF93E5E0   # rets block: MENU: after callr RES_ALL
+0xFF953E30   # rets block: HSTD: after callr VAL_TAB
+0xFF958C00   # rets block: HSTD: after calla print_string_with_z
+0xFF95A0D0   # rets block: HSTD: after calla print_string_with_z
+0xFF95B090   # rets block: HSTD: after calla print_string_with_z
+0xFF95C860   # rets block: HSTD: after calla print_string_with_z
+0xFF95C990   # rets block: HSTD: after calla GETPRC
+0xFF95CFA0   # rets block: HSTD: after calla GETPRC
+0xFF95E130   # rets block: HSTD: after callr hscore_colcyc2
+0xFF965790   # rets block: HSTD: after calla KILL_AUD
+0xFF965AF0   # rets block: HSTD: after callr DO_VALIDATE
+0xFF973720   # rets block: SELECT: after calla show_bonus_icons
+0xFF9760B0   # rets block: SELECT: after calla print_string_C2
+0xFF976A90   # rets block: SELECT: after calla print_string_C2
+0xFF977E90   # rets block: SELECT: after calla triple_sound
+0xFF98A870   # rets block: LIFEBAR: after calla civanic
+0xFF98DCA0   # rets block: LIFEBAR: after calla GETPRC
+0xFF992180   # rets block: LIFEBAR: after callr update_credit_msg
+0xFF993680   # rets block: LIFEBAR: after callr streak_2
+0xFF9994D0   # rets block: LIFEBAR: after calla BEGINOBJP
+0xFF99AC90   # rets block: LIFEBAR: after calla triple_sound
+0xFF99AE30   # rets block: LIFEBAR: after calla GETPRC
+0xFF9A5520   # rets block: LIFEBAR: after callr update_meter
+0xFF9AE3A0   # rets block: PROGRESS: after callr SETUP_THIS_LOGO_DAG
+0xFF9AE710   # rets block: PROGRESS: after callr SETUP_THIS_LOGO_DAG
+0xFF9B01C0   # rets block: PROGRESS: after calla GETPRC
+0xFF9BCA20   # rets block: PROGRESS: after calla change_anim2a
+0xFF9BE960   # rets block: PROGRESS: after calla triple_sound
+0xFF9BEA50   # rets block: PROGRESS: after calla GETPRC
+0xFF9C1C90   # rets block: PROGRESS: after calla triple_sound
+0xFF9C2600   # rets block: PROGRESS: after calla KILALL
+0xFF9C2660   # rets block: PROGRESS: after calla triple_sound
+0xFF9C3DD0   # rets block: PROGRESS: after calla print_string_Z2
+0xFF9C4070   # rets block: PROGRESS: after calla BEGINOBJP
+0xFF9DA2B0   # rets block: REACT1: after calla change_anim1a
+0xFF9DABD0   # rets block: REACT1: after calla change_anim1a
+0xFF9DB180   # rets block: REACT1: after calla DO_SCREAM
+0xFF9DD460   # rets block: REACT1: after calla wres_collis_off
+0xFF9DD630   # rets block: REACT1: after calla wres_collis_off
+0xFF9DD6B0   # rets block: REACT1: after callr block_hit
+0xFF9DDE90   # rets block: REACT1: after calla wres_collis_off
+0xFF9DE1D0   # rets block: REACT1: after callr block_hit
+0xFF9DE790   # rets block: REACT1: after calla wres_collis_off
+0xFF9DECC0   # rets block: REACT1: after calla wres_collis_off
+0xFF9DED40   # rets block: REACT1: after callr block_hit_flail
+0xFF9DF380   # rets block: REACT1: after calla wres_collis_off
+0xFF9DF5A0   # rets block: REACT1: after callr block_hit_flail
+0xFF9DFBF0   # rets block: REACT1: after callr block_hit_flail
+0xFF9E01C0   # rets block: REACT1: after calla wres_collis_off
+0xFF9E0240   # rets block: REACT1: after callr block_hit_flail
+0xFF9E02C0   # rets block: REACT1: after callr block_hit
+0xFF9E08B0   # rets block: REACT1: after calla wres_collis_off
+0xFF9E12B0   # rets block: REACT1: after callr block_hit_flail
+0xFF9E1950   # rets block: REACT1: after calla wres_collis_off
+0xFF9E1FD0   # rets block: REACT1: after calla wres_collis_off
+0xFF9E4090   # rets block: REACT2: after calla block_hit_flail
+0xFF9E48E0   # rets block: REACT2: after calla wres_collis_off
+0xFF9E4970   # rets block: REACT2: after calla block_hit
+0xFF9E5110   # rets block: REACT2: after calla wres_collis_off
+0xFF9E5630   # rets block: REACT2: after calla wres_collis_off
+0xFF9E56B0   # rets block: REACT2: after calla wres_collis_off
+0xFF9E6050   # rets block: REACT2: after calla wres_collis_off
+0xFF9E6370   # rets block: REACT2: after calla wres_collis_off
+0xFF9E6580   # rets block: REACT2: after calla block_hit_flail
+0xFF9E6DB0   # rets block: REACT2: after calla wres_collis_off
+0xFF9E7560   # rets block: REACT3: after calla wres_collis_off
+0xFF9E7C60   # rets block: REACT3: after calla wres_collis_off
+0xFF9E7CE0   # rets block: REACT3: after calla wres_collis_off
+0xFF9E7D70   # rets block: REACT3: after calla block_hit
+0xFF9E8380   # rets block: REACT3: after calla wres_collis_off
+0xFF9E8A70   # rets block: REACT3: after calla wres_collis_off
+0xFF9E8C40   # rets block: REACT3: after calla block_hit_flail
+0xFF9E92A0   # rets block: REACT3: after calla wres_collis_off
+0xFF9E9CB0   # rets block: REACT4: after calla wres_collis_off
+0xFF9EA0A0   # rets block: REACT4: after calla wres_collis_off
+0xFF9EA3C0   # rets block: REACT4: after calla wres_collis_off
+0xFF9EA590   # rets block: REACT4: after calla block_hit_flail
+0xFF9EAC50   # rets block: REACT4: after calla wres_collis_off
+0xFF9EAD60   # rets block: REACT4: after calla block_hit
+0xFF9EAE10   # rets block: REACT4: after calla block_hit_flail
+0xFF9EB4A0   # rets block: REACT4: after calla wres_collis_off
+0xFF9EB950   # rets block: REACT4: after calla block_hit_flail
+0xFF9EC030   # rets block: REACT4: after calla wres_collis_off
+0xFF9EC1F0   # rets block: REACT4: after calla block_hit_flail
+0xFF9EC800   # rets block: REACT4: after calla wres_collis_off
+0xFF9EDD00   # rets block: REACT5: after calla wres_collis_off
+0xFF9EDD90   # rets block: REACT5: after calla wres_collis_off
+0xFF9EE5A0   # rets block: REACT5: after calla block_hit
+0xFF9EE760   # rets block: REACT5: after calla wres_collis_off
+0xFF9EE7F0   # rets block: REACT5: after calla block_hit
+0xFF9EEA00   # rets block: REACT5: after calla wres_collis_off
+0xFF9EEC40   # rets block: REACT5: after calla wres_collis_off
+0xFF9EECF0   # rets block: REACT5: after calla wres_collis_off
+0xFF9EEDB0   # rets block: REACT5: after calla block_hit_flail
+0xFF9EF040   # rets block: REACT5: after calla wres_collis_off
+0xFF9EF100   # rets block: REACT5: after calla block_hit
+0xFF9EF2A0   # rets block: REACT5: after calla block_hit
+0xFF9EF490   # rets block: REACT5: after calla wres_collis_off
+0xFF9EF520   # rets block: REACT5: after calla block_hit_flail
+0xFF9EFA70   # rets block: REACT5: after calla wres_collis_off
+0xFF9EFAB0   # rets block: REACT5: after calla wres_collis_off
+0xFF9EFF60   # rets block: REACT5: after calla block_hit
+0xFF9F0340   # rets block: REACT5: after calla wres_collis_off
+0xFF9F0510   # rets block: REACT5: after calla block_hit
+0xFF9F0A80   # rets block: REACT5: after calla wres_collis_off
+0xFF9F0C50   # rets block: REACT5: after calla block_hit_flail
+0xFF9F1240   # rets block: REACT5: after calla wres_collis_off
+0xFF9F14B0   # rets block: REACT8: after calla block_hit_flail
+0xFF9F1A40   # rets block: REACT8: after calla wres_collis_off
+0xFF9F1D50   # rets block: REACT8: after calla block_hit_flail
+0xFF9F23C0   # rets block: REACT8: after calla wres_collis_off
+0xFF9F2580   # rets block: REACT8: after calla wres_collis_off
+0xFF9F26B0   # rets block: REACT9: after calla block_hit_flail
+0xFF9F2CF0   # rets block: REACT9: after calla wres_collis_off
+0xFF9F34A0   # rets block: REACT9: after calla wres_collis_off
+0xFF9F3640   # rets block: REACT9: after calla wres_collis_off
+0xFF9F3BA0   # rets block: REACT9: after calla wres_collis_off
+0xFF9F3D40   # rets block: REACT9: after calla wres_collis_off
+0xFF9F4350   # rets block: REACT9: after calla wres_collis_off
+0xFF9F4A40   # rets block: BAM: after calla table_sound
+0xFF9F4D50   # rets block: BAM: after calla change_anim1a
+0xFF9F4E10   # rets block: BAM: after calla change_anim1a
+0xFF9F4E80   # rets block: BAM: after calla change_anim1a
+0xFF9F51D0   # rets block: BAM: after calla change_anim1a
+0xFF9F5670   # rets block: BAM: after calla table_sound
+0xFF9F5B80   # rets block: BAM: after calla table_sound
+0xFF9F5EF0   # rets block: BAM: after calla table_sound
+0xFF9F63E0   # rets block: BAM: after calla table_sound
+0xFF9FA090   # rets block: BAM: after calla change_anim2a
+0xFF9FC620   # rets block: BAM: after calla table_sound
+0xFF9FC8A0   # rets block: BAM: after calla table_sound
+0xFF9FCB20   # rets block: BAM: after calla table_sound
+0xFF9FDEC0   # rets block: BAM: after calla table_sound
+0xFF9FE190   # rets block: BAM: after calla table_sound
+0xFF9FE630   # rets block: BAM: after calla table_sound
+0xFF9FE8B0   # rets block: BAM: after calla table_sound
+0xFF9FFA30   # rets block: BAM: after calla table_sound
+0xFF9FFCB0   # rets block: BAM: after calla table_sound
+0xFF9FFF30   # rets block: BAM: after calla table_sound
+0xFFA001B0   # rets block: BAM: after calla table_sound
+0xFFA00220   # rets block: BAM: after calla change_anim1a
+0xFFA01470   # rets block: BAM: after calla table_sound
+0xFFA01680   # rets block: BAM: after calla table_sound
+0xFFA01BD0   # rets block: BAM: after call a0
+0xFFA02B90   # rets block: BAM: after calla table_sound
+0xFFA02FE0   # rets block: BAM: after calla table_sound
+0xFFA03B00   # rets block: BAM: after calla table_sound
+0xFFA04200   # rets block: BAM: after calla ADD_IF_SILENT
+0xFFA048D0   # rets block: BAM: after calla table_sound
+0xFFA04BB0   # rets block: BAM: after call a0
+0xFFA05350   # rets block: BAM: after calla table_sound
+0xFFA058E0   # rets block: BAM: after call a0
+0xFFA05F30   # rets block: BAM: after calla table_sound
+0xFFA061B0   # rets block: BAM: after calla table_sound
+0xFFA06240   # rets block: BAM: after call a0
+0xFFA06290   # rets block: BAM: after calla master_keep_attached
+0xFFA06570   # rets block: BAM: after calla change_anim1a
+0xFFA066E0   # rets block: BAM: after call a0
+0xFFA06F00   # rets block: BAM: after calla change_anim1a
+0xFFA071C0   # rets block: BAM: after calla change_anim1a
+0xFFA07400   # rets block: BAM: after calla change_anim1a
+0xFFA076D0   # rets block: BAM: after calla change_anim1a
+0xFFA07AA0   # rets block: BAM: after calla change_anim1a
+0xFFA07BA0   # rets block: BAM: after calla change_anim1a
+0xFFA09090   # rets block: BRET: after calla table_sound
+0xFFA094B0   # rets block: BRET: after calla table_sound
+0xFFA099E0   # rets block: BRET: after calla change_anim1a
+0xFFA09BF0   # rets block: BRET: after calla change_anim1a
+0xFFA09E80   # rets block: BRET: after calla change_anim1a
+0xFFA09F40   # rets block: BRET: after calla change_anim1a
+0xFFA09FB0   # rets block: BRET: after calla change_anim1a
+0xFFA0A4A0   # rets block: BRET: after calla table_sound
+0xFFA0A7E0   # rets block: BRET: after calla table_sound
+0xFFA0AC80   # rets block: BRET: after calla table_sound
+0xFFA0B0E0   # rets block: BRET: after calla change_anim1a
+0xFFA0FFF0   # rets block: BRET: after calla change_anim2a
+0xFFA125F0   # rets block: BRET: after calla table_sound
+0xFFA12870   # rets block: BRET: after calla table_sound
+0xFFA12AF0   # rets block: BRET: after calla table_sound
+0xFFA14040   # rets block: BRET: after calla table_sound
+0xFFA14250   # rets block: BRET: after calla table_sound
+0xFFA146F0   # rets block: BRET: after calla table_sound
+0xFFA149A0   # rets block: BRET: after calla table_sound
+0xFFA14C20   # rets block: BRET: after calla table_sound
+0xFFA14EA0   # rets block: BRET: after calla table_sound
+0xFFA16020   # rets block: BRET: after calla table_sound
+0xFFA162A0   # rets block: BRET: after calla table_sound
+0xFFA16520   # rets block: BRET: after calla table_sound
+0xFFA167A0   # rets block: BRET: after calla table_sound
+0xFFA16810   # rets block: BRET: after calla change_anim1a
+0xFFA17A40   # rets block: BRET: after calla table_sound
+0xFFA17CF0   # rets block: BRET: after calla table_sound
+0xFFA182A0   # rets block: BRET: after call a0
+0xFFA18F70   # rets block: BRET: after calla table_sound
+0xFFA19220   # rets block: BRET: after calla table_sound
+0xFFA19C70   # rets block: BRET: after calla table_sound
+0xFFA1A370   # rets block: BRET: after calla ADD_IF_SILENT
+0xFFA1AA40   # rets block: BRET: after calla change_anim1a
+0xFFA1AD20   # rets block: BRET: after call a0
+0xFFA1B4C0   # rets block: BRET: after calla table_sound
+0xFFA1B570   # rets block: BRET: after call a0
+0xFFA1B5C0   # rets block: BRET: after calla master_keep_attached
+0xFFA1B8A0   # rets block: BRET: after calla change_anim1a
+0xFFA1BA10   # rets block: BRET: after call a0
+0xFFA1C1F0   # rets block: BRET: after calla change_anim1a
+0xFFA1C450   # rets block: BRET: after calla table_sound
+0xFFA1C650   # rets block: BRET: after calla change_anim1a
+0xFFA1C890   # rets block: BRET: after calla table_sound
+0xFFA1CC70   # rets block: BRET: after calla change_anim1a
+0xFFA1CD70   # rets block: BRET: after calla change_anim1a
+0xFFA1E310   # rets block: DOINK: after calla change_anim1a
+0xFFA1E4C0   # rets block: DOINK: after calla change_anim1a
+0xFFA1E9D0   # rets block: DOINK: after calla table_sound
+0xFFA1EC50   # rets block: DOINK: after calla table_sound
+0xFFA1F070   # rets block: DOINK: after calla table_sound
+0xFFA1F340   # rets block: DOINK: after calla change_anim1a
+0xFFA1F5A0   # rets block: DOINK: after calla change_anim1a
+0xFFA1F610   # rets block: DOINK: after calla change_anim1a
+0xFFA1FBD0   # rets block: DOINK: after calla table_sound
+0xFFA1FF10   # rets block: DOINK: after calla table_sound
+0xFFA203D0   # rets block: DOINK: after calla table_sound
+0xFFA26DA0   # rets block: DOINK: after calla change_anim2a
+0xFFA29810   # rets block: DOINK: after calla table_sound
+0xFFA29A90   # rets block: DOINK: after calla table_sound
+0xFFA29D10   # rets block: DOINK: after calla table_sound
+0xFFA2B0B0   # rets block: DOINK: after calla table_sound
+0xFFA2B3D0   # rets block: DOINK: after calla table_sound
+0xFFA2B5E0   # rets block: DOINK: after calla table_sound
+0xFFA2BA80   # rets block: DOINK: after calla table_sound
+0xFFA2BD00   # rets block: DOINK: after calla table_sound
+0xFFA2CE60   # rets block: DOINK: after calla table_sound
+0xFFA2D0E0   # rets block: DOINK: after calla table_sound
+0xFFA2D360   # rets block: DOINK: after calla table_sound
+0xFFA2D3D0   # rets block: DOINK: after calla change_anim1a
+0xFFA2E580   # rets block: DOINK: after calla table_sound
+0xFFA2E800   # rets block: DOINK: after calla table_sound
+0xFFA2EB10   # rets block: DOINK: after calla table_sound
+0xFFA2ED20   # rets block: DOINK: after calla table_sound
+0xFFA2EFA0   # rets block: DOINK: after calla table_sound
+0xFFA2F220   # rets block: DOINK: after calla table_sound
+0xFFA2F7D0   # rets block: DOINK: after call a0
+0xFFA307C0   # rets block: DOINK: after calla table_sound
+0xFFA30C10   # rets block: DOINK: after calla table_sound
+0xFFA31720   # rets block: DOINK: after calla table_sound
+0xFFA31A10   # rets block: DOINK: after calla table_sound
+0xFFA32110   # rets block: DOINK: after calla ADD_IF_SILENT
+0xFFA327E0   # rets block: DOINK: after calla change_anim1a
+0xFFA32AA0   # rets block: DOINK: after calla change_anim1a
+0xFFA32D60   # rets block: DOINK: after calla change_anim1a
+0xFFA33070   # rets block: DOINK: after call a0
+0xFFA33810   # rets block: DOINK: after calla table_sound
+0xFFA34EA0   # rets block: DOINK: after call a0
+0xFFA34EF0   # rets block: DOINK: after calla master_keep_attached
+0xFFA35400   # rets block: DOINK: after calla change_anim1a
+0xFFA35570   # rets block: DOINK: after call a0
+0xFFA35E20   # rets block: DOINK: after calla change_anim1a
+0xFFA36030   # rets block: DOINK: after calla table_sound
+0xFFA362E0   # rets block: DOINK: after calla change_anim1a
+0xFFA36520   # rets block: DOINK: after calla change_anim1a
+0xFFA36800   # rets block: DOINK: after calla change_anim1a
+0xFFA36BC0   # rets block: DOINK: after calla change_anim1a
+0xFFA36D90   # rets block: DOINK: after calla change_anim1a
+0xFFA38CF0   # rets block: RAZOR: after calla table_sound
+0xFFA38FC0   # rets block: RAZOR: after calla change_anim1a
+0xFFA39080   # rets block: RAZOR: after calla change_anim1a
+0xFFA390F0   # rets block: RAZOR: after calla change_anim1a
+0xFFA39490   # rets block: RAZOR: after calla change_anim1a
+0xFFA399F0   # rets block: RAZOR: after calla table_sound
+0xFFA39D30   # rets block: RAZOR: after calla table_sound
+0xFFA3A1F0   # rets block: RAZOR: after calla table_sound
+0xFFA3ECA0   # rets block: RAZOR: after calla change_anim2a
+0xFFA41210   # rets block: RAZOR: after calla table_sound
+0xFFA41490   # rets block: RAZOR: after calla table_sound
+0xFFA41710   # rets block: RAZOR: after calla table_sound
+0xFFA42E70   # rets block: RAZOR: after calla table_sound
+0xFFA42FA0   # rets block: RAZOR: after calla change_anim1a
+0xFFA43220   # rets block: RAZOR: after calla table_sound
+0xFFA43540   # rets block: RAZOR: after calla table_sound
+0xFFA43750   # rets block: RAZOR: after calla table_sound
+0xFFA43960   # rets block: RAZOR: after calla change_anim1a
+0xFFA43B70   # rets block: RAZOR: after calla change_anim1a
+0xFFA44CF0   # rets block: RAZOR: after calla table_sound
+0xFFA44F70   # rets block: RAZOR: after calla table_sound
+0xFFA451F0   # rets block: RAZOR: after calla table_sound
+0xFFA45470   # rets block: RAZOR: after calla table_sound
+0xFFA465B0   # rets block: RAZOR: after calla table_sound
+0xFFA468C0   # rets block: RAZOR: after calla table_sound
+0xFFA46AD0   # rets block: RAZOR: after calla table_sound
+0xFFA46D50   # rets block: RAZOR: after calla table_sound
+0xFFA46F60   # rets block: RAZOR: after calla table_sound
+0xFFA46FD0   # rets block: RAZOR: after calla change_anim1a
+0xFFA47520   # rets block: RAZOR: after call a0
+0xFFA48560   # rets block: RAZOR: after calla table_sound
+0xFFA487E0   # rets block: RAZOR: after calla table_sound
+0xFFA48A40   # rets block: RAZOR: after calla table_sound
+0xFFA49A80   # rets block: RAZOR: after calla ADD_IF_SILENT
+0xFFA4A150   # rets block: RAZOR: after calla table_sound
+0xFFA4A430   # rets block: RAZOR: after call a0
+0xFFA4ABD0   # rets block: RAZOR: after calla table_sound
+0xFFA4AC80   # rets block: RAZOR: after call a0
+0xFFA4ACD0   # rets block: RAZOR: after calla master_keep_attached
+0xFFA4AFB0   # rets block: RAZOR: after calla change_anim1a
+0xFFA4B120   # rets block: RAZOR: after call a0
+0xFFA4B9A0   # rets block: RAZOR: after calla table_sound
+0xFFA4BAE0   # rets block: RAZOR: after calla table_sound
+0xFFA4BC20   # rets block: RAZOR: after calla table_sound
+0xFFA4BF50   # rets block: RAZOR: after calla table_sound
+0xFFA4C190   # rets block: RAZOR: after calla table_sound
+0xFFA4C570   # rets block: RAZOR: after calla change_anim1a
+0xFFA4C670   # rets block: RAZOR: after calla change_anim1a
+0xFFA4DB50   # rets block: LEX: after calla change_anim1
+0xFFA4DEB0   # rets block: LEX: after calla table_sound
+0xFFA4E170   # rets block: LEX: after calla change_anim1a
+0xFFA4E230   # rets block: LEX: after calla change_anim1a
+0xFFA4E2A0   # rets block: LEX: after calla change_anim1a
+0xFFA4E790   # rets block: LEX: after calla table_sound
+0xFFA4EB00   # rets block: LEX: after calla table_sound
+0xFFA4F0C0   # rets block: LEX: after calla table_sound
+0xFFA4F5D0   # rets block: LEX: after calla table_sound
+0xFFA53800   # rets block: LEX: after calla change_anim2a
+0xFFA55DF0   # rets block: LEX: after calla table_sound
+0xFFA56070   # rets block: LEX: after calla table_sound
+0xFFA562F0   # rets block: LEX: after calla table_sound
+0xFFA57660   # rets block: LEX: after calla table_sound
+0xFFA57940   # rets block: LEX: after calla table_sound
+0xFFA57DE0   # rets block: LEX: after calla table_sound
+0xFFA58060   # rets block: LEX: after calla table_sound
+0xFFA591E0   # rets block: LEX: after calla table_sound
+0xFFA59460   # rets block: LEX: after calla table_sound
+0xFFA59670   # rets block: LEX: after calla table_sound
+0xFFA598F0   # rets block: LEX: after calla table_sound
+0xFFA59960   # rets block: LEX: after calla change_anim1a
+0xFFA5AA20   # rets block: LEX: after calla table_sound
+0xFFA5ACC0   # rets block: LEX: after calla table_sound
+0xFFA5AED0   # rets block: LEX: after calla table_sound
+0xFFA5B0E0   # rets block: LEX: after calla table_sound
+0xFFA5B2F0   # rets block: LEX: after calla table_sound
+0xFFA5B840   # rets block: LEX: after call a0
+0xFFA5C570   # rets block: LEX: after calla table_sound
+0xFFA5D090   # rets block: LEX: after calla table_sound
+0xFFA5D790   # rets block: LEX: after calla ADD_IF_SILENT
+0xFFA5DE60   # rets block: LEX: after calla table_sound
+0xFFA5E140   # rets block: LEX: after call a0
+0xFFA5E8E0   # rets block: LEX: after calla table_sound
+0xFFA5EE70   # rets block: LEX: after call a0
+0xFFA5F4C0   # rets block: LEX: after calla table_sound
+0xFFA5F740   # rets block: LEX: after calla table_sound
+0xFFA5F9C0   # rets block: LEX: after calla table_sound
+0xFFA5FA50   # rets block: LEX: after call a0
+0xFFA5FAA0   # rets block: LEX: after calla master_keep_attached
+0xFFA5FD80   # rets block: LEX: after calla change_anim1a
+0xFFA5FEF0   # rets block: LEX: after call a0
+0xFFA607A0   # rets block: LEX: after calla change_anim1a
+0xFFA609B0   # rets block: LEX: after calla change_anim1a
+0xFFA60C00   # rets block: LEX: after calla table_sound
+0xFFA60ED0   # rets block: LEX: after calla table_sound
+0xFFA61270   # rets block: LEX: after calla change_anim1a
+0xFFA61370   # rets block: LEX: after calla change_anim1a
+0xFFA62880   # rets block: SHAWN: after calla table_sound
+0xFFA62D90   # rets block: SHAWN: after calla table_sound
+0xFFA63310   # rets block: SHAWN: after calla table_sound
+0xFFA63650   # rets block: SHAWN: after calla table_sound
+0xFFA638E0   # rets block: SHAWN: after calla change_anim1a
+0xFFA639A0   # rets block: SHAWN: after calla change_anim1a
+0xFFA63A10   # rets block: SHAWN: after calla change_anim1a
+0xFFA63FB0   # rets block: SHAWN: after calla table_sound
+0xFFA643E0   # rets block: SHAWN: after calla table_sound
+0xFFA6C1B0   # rets block: SHAWN: after calla change_anim2a
+0xFFA6E720   # rets block: SHAWN: after calla table_sound
+0xFFA6E9C0   # rets block: SHAWN: after calla table_sound
+0xFFA6FDB0   # rets block: SHAWN: after calla table_sound
+0xFFA70090   # rets block: SHAWN: after calla table_sound
+0xFFA70310   # rets block: SHAWN: after calla table_sound
+0xFFA707B0   # rets block: SHAWN: after calla table_sound
+0xFFA70A30   # rets block: SHAWN: after calla table_sound
+0xFFA71930   # rets block: SHAWN: after calla table_sound
+0xFFA71BB0   # rets block: SHAWN: after calla table_sound
+0xFFA71E70   # rets block: SHAWN: after calla table_sound
+0xFFA720F0   # rets block: SHAWN: after calla table_sound
+0xFFA72160   # rets block: SHAWN: after calla change_anim1a
+0xFFA72B10   # rets block: SHAWN: after calla table_sound
+0xFFA72D20   # rets block: SHAWN: after calla table_sound
+0xFFA72FA0   # rets block: SHAWN: after calla table_sound
+0xFFA73550   # rets block: SHAWN: after calla table_sound
+0xFFA73AA0   # rets block: SHAWN: after call a0
+0xFFA74FC0   # rets block: SHAWN: after calla table_sound
+0xFFA76810   # rets block: SHAWN: after calla ADD_IF_SILENT
+0xFFA76EE0   # rets block: SHAWN: after calla table_sound
+0xFFA771A0   # rets block: SHAWN: after calla table_sound
+0xFFA77480   # rets block: SHAWN: after call a0
+0xFFA77C20   # rets block: SHAWN: after calla table_sound
+0xFFA77CD0   # rets block: SHAWN: after call a0
+0xFFA77D20   # rets block: SHAWN: after calla master_keep_attached
+0xFFA78000   # rets block: SHAWN: after calla change_anim1a
+0xFFA78170   # rets block: SHAWN: after call a0
+0xFFA78A70   # rets block: SHAWN: after calla table_sound
+0xFFA78D00   # rets block: SHAWN: after calla table_sound
+0xFFA78FD0   # rets block: SHAWN: after calla table_sound
+0xFFA793A0   # rets block: SHAWN: after calla change_anim1a
+0xFFA794A0   # rets block: SHAWN: after calla change_anim1a
+0xFFA7A9B0   # rets block: TAKER: after calla table_sound
+0xFFA7AF90   # rets block: TAKER: after calla table_sound
+0xFFA7B320   # rets block: TAKER: after calla change_anim1a
+0xFFA7B3E0   # rets block: TAKER: after calla change_anim1a
+0xFFA7B450   # rets block: TAKER: after calla change_anim1a
+0xFFA7B930   # rets block: TAKER: after calla table_sound
+0xFFA7BB40   # rets block: TAKER: after calla table_sound
+0xFFA7C1A0   # rets block: TAKER: after calla table_sound
+0xFFA7C5C0   # rets block: TAKER: after calla table_sound
+0xFFA82F30   # rets block: TAKER: after calla change_anim2a
+0xFFA83A20   # rets block: TAKER: after calla drone_change_back
+0xFFA855E0   # rets block: TAKER: after calla table_sound
+0xFFA85860   # rets block: TAKER: after calla table_sound
+0xFFA85AE0   # rets block: TAKER: after calla table_sound
+0xFFA86E90   # rets block: TAKER: after calla table_sound
+0xFFA871A0   # rets block: TAKER: after calla table_sound
+0xFFA87420   # rets block: TAKER: after calla table_sound
+0xFFA878C0   # rets block: TAKER: after calla table_sound
+0xFFA87B40   # rets block: TAKER: after calla table_sound
+0xFFA88D20   # rets block: TAKER: after calla table_sound
+0xFFA88FA0   # rets block: TAKER: after calla table_sound
+0xFFA89260   # rets block: TAKER: after calla table_sound
+0xFFA894E0   # rets block: TAKER: after calla table_sound
+0xFFA89760   # rets block: TAKER: after calla table_sound
+0xFFA897D0   # rets block: TAKER: after calla change_anim1a
+0xFFA8A910   # rets block: TAKER: after calla table_sound
+0xFFA8AC20   # rets block: TAKER: after calla table_sound
+0xFFA8AE30   # rets block: TAKER: after calla table_sound
+0xFFA8B0B0   # rets block: TAKER: after calla table_sound
+0xFFA8B2C0   # rets block: TAKER: after calla table_sound
+0xFFA8B810   # rets block: TAKER: after call a0
+0xFFA8C700   # rets block: TAKER: after calla table_sound
+0xFFA8C980   # rets block: TAKER: after calla table_sound
+0xFFA8CB90   # rets block: TAKER: after calla table_sound
+0xFFA8D5E0   # rets block: TAKER: after calla table_sound
+0xFFA8DCE0   # rets block: TAKER: after calla ADD_IF_SILENT
+0xFFA8E3B0   # rets block: TAKER: after calla table_sound
+0xFFA8E690   # rets block: TAKER: after call a0
+0xFFA8EE30   # rets block: TAKER: after calla table_sound
+0xFFA8EEE0   # rets block: TAKER: after call a0
+0xFFA8EF30   # rets block: TAKER: after calla master_keep_attached
+0xFFA8F310   # rets block: TAKER: after calla change_anim1a
+0xFFA8F480   # rets block: TAKER: after call a0
+0xFFA8FB90   # rets block: TAKER: after calla change_anim1a
+0xFFA8FC00   # rets block: TAKER: after calla change_anim1a
+0xFFA8FD10   # rets block: TAKER: after calla change_anim1a
+0xFFA8FE60   # rets block: TAKER: after calla change_anim1a
+0xFFA8FF40   # rets block: TAKER: after calla change_anim1a
+0xFFA8FFB0   # rets block: TAKER: after calla change_anim1a
+0xFFA90390   # rets block: TAKER: after calla change_anim1a
+0xFFA90490   # rets block: TAKER: after calla change_anim1a
+0xFFA90680   # rets block: TAKER: after call a0
+0xFFA90F70   # rets block: TAKER: after calla table_sound
+0xFFA911B0   # rets block: TAKER: after calla table_sound
+0xFFA91580   # rets block: TAKER: after calla table_sound
+0xFFA91740   # rets block: TAKER: after calla change_anim1a
+0xFFA918C0   # rets block: TAKER: after calla change_anim1a
+0xFFA91BB0   # rets block: TAKER: after calla table_sound
+0xFFA93380   # rets block: YOKO: after calla table_sound
+0xFFA93890   # rets block: YOKO: after calla table_sound
+0xFFA93E10   # rets block: YOKO: after calla table_sound
+0xFFA941C0   # rets block: YOKO: after calla table_sound
+0xFFA944D0   # rets block: YOKO: after calla change_anim1a
+0xFFA94590   # rets block: YOKO: after calla change_anim1a
+0xFFA94600   # rets block: YOKO: after calla change_anim1a
+0xFFA95030   # rets block: YOKO: after calla table_sound
+0xFFA95450   # rets block: YOKO: after calla table_sound
+0xFFA99400   # rets block: YOKO: after calla change_anim2a
+0xFFA9A9B0   # rets block: YOKO: after calla table_sound
+0xFFA9BB80   # rets block: YOKO: after calla table_sound
+0xFFA9BD90   # rets block: YOKO: after calla table_sound
+0xFFA9C010   # rets block: YOKO: after calla table_sound
+0xFFA9D430   # rets block: YOKO: after calla table_sound
+0xFFA9D6F0   # rets block: YOKO: after calla table_sound
+0xFFA9D900   # rets block: YOKO: after calla table_sound
+0xFFA9DDA0   # rets block: YOKO: after calla table_sound
+0xFFA9E020   # rets block: YOKO: after calla table_sound
+0xFFA9F0A0   # rets block: YOKO: after calla table_sound
+0xFFA9F320   # rets block: YOKO: after calla table_sound
+0xFFA9F5A0   # rets block: YOKO: after calla table_sound
+0xFFA9F820   # rets block: YOKO: after calla table_sound
+0xFFA9F890   # rets block: YOKO: after calla change_anim1a
+0xFFAA0870   # rets block: YOKO: after calla table_sound
+0xFFAA0AF0   # rets block: YOKO: after calla table_sound
+0xFFAA0D70   # rets block: YOKO: after calla table_sound
+0xFFAA1030   # rets block: YOKO: after calla table_sound
+0xFFAA1580   # rets block: YOKO: after call a0
+0xFFAA2370   # rets block: YOKO: after calla table_sound
+0xFFAA2590   # rets block: YOKO: after calla table_sound
+0xFFAA36C0   # rets block: YOKO: after calla ADD_IF_SILENT
+0xFFAA3D90   # rets block: YOKO: after calla table_sound
+0xFFAA4070   # rets block: YOKO: after call a0
+0xFFAA4810   # rets block: YOKO: after calla table_sound
+0xFFAA4DA0   # rets block: YOKO: after call a0
+0xFFAA5400   # rets block: YOKO: after calla table_sound
+0xFFAA5610   # rets block: YOKO: after calla table_sound
+0xFFAA5890   # rets block: YOKO: after calla table_sound
+0xFFAA5920   # rets block: YOKO: after call a0
+0xFFAA5970   # rets block: YOKO: after calla master_keep_attached
+0xFFAA5C50   # rets block: YOKO: after calla change_anim1a
+0xFFAA5DC0   # rets block: YOKO: after call a0
+0xFFAA6670   # rets block: YOKO: after calla table_sound
+0xFFAA6880   # rets block: YOKO: after calla table_sound
+0xFFAA6BB0   # rets block: YOKO: after calla table_sound
+0xFFAA6E30   # rets block: YOKO: after calla table_sound
+0xFFAA7040   # rets block: YOKO: after calla table_sound
+0xFFAA7310   # rets block: YOKO: after calla table_sound
+0xFFAA76E0   # rets block: YOKO: after calla change_anim1a
+0xFFAA77E0   # rets block: YOKO: after calla change_anim1a
+0xFFAADF20   # rets block: BAMSEQ2: after calla create_impact3
+0xFFB065C0   # rets block: DNKSEQ2: after calla set_target_offsets
+0xFFB06620   # rets block: DNKSEQ2: after calla set_target_offsets
+0xFFB06680   # rets block: DNKSEQ2: after calla set_target_offsets
+0xFFB081D0   # rets block: DNKSEQ2: after calla set_target_offsets
+0xFFB08270   # rets block: DNKSEQ2: after calla set_target_offsets
+0xFFB08310   # rets block: DNKSEQ2: after calla set_target_offsets
+0xFFB194D0   # rets block: DNKSEQ3: after calla GETPRC
+0xFFB1AC40   # rets block: DNKSEQ3: after calla GETPRC
+0xFFB1C2E0   # rets block: DNKSEQ3: after calla change_anim_anim
+0xFFB5F520   # rets block: HRTSEQ3: after calla flash_white
+0xFFB648C0   # rets block: HRTSEQ3: after calla triple_sound
+0xFFB6B230   # rets block: HRTSEQ4: after calla set_wrestler_xflip
+0xFFBA5270   # rets block: LEXSEQ3: after calla flash_white
+0xFFBA84B0   # rets block: LEXSEQ3: after calla table_sound
+0xFFBFFA10   # rets block: SHNSEQ2: after calla set_target_offsets
+0xFFBFFA70   # rets block: SHNSEQ2: after calla set_target_offsets
+0xFFBFFAD0   # rets block: SHNSEQ2: after calla set_target_offsets
+0xFFC04A50   # rets block: SHNSEQ2: after calla set_target_offsets
+0xFFC04AB0   # rets block: SHNSEQ2: after calla set_target_offsets
+0xFFC04C10   # rets block: SHNSEQ2: after calla set_target_offsets
+0xFFC04C70   # rets block: SHNSEQ2: after calla set_target_offsets
+0xFFC219D0   # rets block: SHNSEQ3: after calla table_sound
+0xFFC7CCF0   # rets block: UNDSEQ4: after calla GETPRC
+0xFFC7D630   # rets block: UNDSEQ4: after calla GETPRC
+0xFFC92200   # rets block: YOKSEQ2: after calla create_bucket_salt
+0xFFCB7D50   # rets block: YOKSEQ3: after calla GETPRC
+0xFFCC71C0   # rets block: FINISEQ: after calla change_anim1a
+0xFFCC7390   # rets block: FINISEQ: after calla change_anim1a
+0xFFCDADE0   # rets block: CROWD: after calla START_FLASHES
+0xFF906D50   # AUDIT credits screen (__blk8): TOP: movi 4*TSEC
+0xFF906D70   # AUDIT credits screen (__blk8): #lp
+0xFF906DB0   # AUDIT credits screen (__blk8): #lp: return of PRCSLP
+0xFF906DE0   # AUDIT credits screen (__blk8): #lp: return of get_all_buttons_cur2
+0xFF906DF0   # AUDIT credits screen (__blk8): a button: bounce_snd
+0xFF906E40   # AUDIT credits screen (__blk8): return of triple_sound
+0xFF906E60   # AUDIT credits screen (__blk8): jruc KILL_CRD
+0xFF906E70   # AUDIT credits screen (__blk8): #nob
+0xFF906E80   # AUDIT credits screen (__blk8): #ck2
+0xFF906EA0   # AUDIT credits screen (__blk8): movi 10*TSEC
+0xFF906EC0   # AUDIT credits screen (__blk8): #lp1
+0xFF906F00   # AUDIT credits screen (__blk8): #lp1: return of PRCSLP
+0xFF906F30   # AUDIT credits screen (__blk8): #lp1: return of get_all_buttons_cur2
+0xFF906F40   # AUDIT credits screen (__blk8): #lp1: a button
+0xFF906F90   # AUDIT credits screen (__blk8): #lp1: return of triple_sound
+0xFF906FA0   # AUDIT credits screen (__blk8): #nob1
+0xFF8B8600   # DCSSOUND FADE_MASTER_VOL
+0xFF8B8650   # DCSSOUND FADE_MASTER_VOL: return of GET_ADJ
+0xFF8B8680   # DCSSOUND FADE_MASTER_VOL: BADCHK above
+0xFF8B86B0   # DCSSOUND FADE_MASTER_VOL: BADCHK good
+0xFF8B86C0   # DCSSOUND FADE_MASTER_VOL: BADCHK bad
+0xFF8B86E0   # DCSSOUND FADE_MASTER_VOL: ok (the step)
+0xFF8B8720   # DCSSOUND NEXT_FADE
+0xFF8B8780   # DCSSOUND NEXT_FADE: return of SET_LOWER_VOL
+0xFF8B87C0   # DCSSOUND NEXT_FADE: return of SLEEPK 1
+0xFF8B87D0   # DCSSOUND FADE_MASTER_VOL: the last (0)
+0xFF8B8810   # DCSSOUND FADE_MASTER_VOL: return of the last SET_LOWER_VOL
+0xFF8B8840   # DCSSOUND SET_LOWER_VOL
+0xFF8B88A0   # DCSSOUND SET_LOWER_VOL: return of SNDSND (55AB + channel)
+0xFF8B0060   # DCSSOUND ANNOUNCE_VOICE: NOTHING_TO_DO_NOW (after the quantum ran out there)
+prcdx
+0xFF818510   # MPROC prcd1: a process counts its sleep down (after the quantum ran out there)
+0xFF818570   # MPROC prcd1: a process wakes: its registers back
+0xFF8185C0   # MPROC prcd1: #go (jump a7)
+0xFF8DAED0   # ATTRACT DCS logo pixels: ADD_PIXEL_VEL
+0xFF8DAF50   # ATTRACT DCS logo pixels: ADD_PIXEL_VEL: return of SET_UP_PAL
+0xFF8DB120   # ATTRACT DCS logo pixels: NEXT_PIXEL_VEL
+0xFF8DB160   # ATTRACT DCS logo pixels: NEXT_PIXEL_VEL: y
+0xFF8DB190   # ATTRACT DCS logo pixels: NEXT_PIXEL_VEL: plot
+0xFF8DB260   # ATTRACT DCS logo pixels: NO_PLOT_ANYTHING
+0xFF8DB270   # ATTRACT DCS logo pixels: ADD_PIXEL_VEL: the end
+0xFF8DB290   # ATTRACT DCS logo pixels: NO_WORRY_ABOUT_Y_BOUNCE
+0xFF8DB300   # ATTRACT DCS logo pixels: NO_WORRY_ABOUT_Y_BOUNCE: the end
+0xFF8DB320   # ATTRACT DCS logo pixels: SET_UP_PAL
+0xFF8DB340   # ATTRACT DCS logo pixels: SET_UP_PAL: the registers
+0xFF8DB4B0   # ATTRACT DCS logo pixels: ADD_PIXEL_ROT
+0xFF8DB530   # ATTRACT DCS logo pixels: ADD_PIXEL_ROT: return of SET_UP_PAL
+0xFF8DB720   # ATTRACT DCS logo pixels: NEXT_PIXEL_ROT
+0xFF8DB800   # ATTRACT DCS logo pixels: NEXT_PIXEL_ROT: the next row
+0xFF8DB840   # ATTRACT DCS logo pixels: ADD_PIXEL_ROT: the end
+0xFF9A6850   # SCREEN RANDOMIZE_TABLES
+0xFF9A6870   # SCREEN RAND_NEXT_POINT
+0xFF9A68B0   # SCREEN RAND_NEXT_POINT: return of RNDRNG0
+0xFF9A6940   # SCREEN RANDOMIZE_TABLES: the end
+get_start_down
+0xFF9779C0   # SELECT join countdown (__blk373): #loop
+0xFF977A20   # SELECT join countdown (__blk373): return of SLEEPK 1
+0xFF977AB0   # SELECT join countdown (__blk373): GET_CREDITS
+0xFF977AE0   # SELECT join countdown (__blk373): return of GET_CREDITS
+0xFF977B00   # SELECT join countdown (__blk373): a7: start counts?
+0xFF977B20   # SELECT join countdown (__blk373): his start
+0xFF977B70   # SELECT join countdown (__blk373): return of get_start_down
+0xFF977B90   # SELECT join countdown (__blk373): the other start
+0xFF977C10   # SELECT join countdown (__blk373): return of get_start_down (the other)
+0xFF977C30   # SELECT join countdown (__blk373): #skip_start_check
+0xFF977C80   # SELECT join countdown (__blk373): return of get_but_val_down
+0xFF977CA0   # SELECT join countdown (__blk373): buttons held
+0xFF977CF0   # SELECT join countdown (__blk373): return of get_but_val_cur
+0xFF977D10   # SELECT join countdown (__blk373): dsj a10,#loop
+0xFF8F0C30   # STRING print_string (__blk28): #left_justify
+0xFF8F0CA0   # STRING print_string (__blk28): print_string
+0xFF8F0CD0   # STRING print_string (__blk28): print_string2
+0xFF8F0D90   # STRING print_string (__blk28): print_string2b
+0xFF8F0DA0   # STRING print_string (__blk28): #next_char
+0xFF8F0E00   # STRING print_string (__blk28): a new line?
+0xFF8F0E30   # STRING print_string (__blk28): a new line
+0xFF8F0F30   # STRING print_string (__blk28): return of the justification
+0xFF8F0F60   # STRING print_string (__blk28): #no_newline
+0xFF8F0F90   # STRING print_string (__blk28): a space
+0xFF8F1040   # STRING print_string (__blk28): #no_space
+0xFF8F10B0   # STRING print_string (__blk28): a character object
+0xFF8F1250   # STRING print_string (__blk28): return of BEGINOBJP
+0xFF8F12C0   # STRING print_string (__blk28): its width
+0xFF8F12F0   # STRING print_string (__blk28): #IGNORE_IT
+0xFF8F1390   # STRING print_string (__blk28): #done

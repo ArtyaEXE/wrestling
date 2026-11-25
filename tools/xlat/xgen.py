@@ -1,0 +1,360 @@
+"""Our code generator (T3): the assembled original (xasm.py) -> C++ for the engine's core, one function per module.
+
+    python tools/xlat/xgen.py [--extras FILE] [--natives FILE] [--out DIR] [--check-entries REF_C_DIR]
+
+The contract with the runtime (engine/src/machine/cpu/gsp.h): each module function runs from c->pc
+until control leaves the module; a block starts at every entry point with GSP_ENTER(c, addr, instructions in the
+block) (and GSP_NATIVE for the entries in the natives list); jumps inside the module are gotos, everything else sets
+c->pc and returns to the dispatcher. The block boundaries decide where a time slice can stop, so they follow the
+reference exactly (checked with --check-entries against the reference's generated C).
+
+Entry points: every label on an instruction; the instruction after a jump, call, return, trap or DSJ; code addresses
+stored in data or taken by MOVI (process start addresses).
+"""
+import collections
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import xasm  # noqa: E402
+import xmoves  # noqa: E402
+
+ROOT = xasm.ROOT
+
+TRANSFER = re.compile(r'^(j[ar]\w*|dsj\w*|call\w*|rets|reti|trap|jump|exgpc|emu)$')
+
+
+def code_of(asm):
+    """{module: [(addr, stmt)]} instructions in address order, and {addr: (module, stmt)}."""
+    by_mod, at = {}, {}
+    for mod in asm.modules:
+        ins = sorted(((mod.pc_of(st), st) for st in mod.stmts if st.kind == 'insn'), key=lambda x: x[0])
+        if ins:
+            by_mod[mod] = ins
+            for a, st in ins:
+                at[a] = (mod, st)
+    return by_mod, at
+
+
+def target(mod, st, pc):
+    """The address a jump, DSJ or call goes to (None for indirect ones)."""
+    m, ops = st.arg
+    if re.match(r'^(j[ar]\w+|callr|calla)$', m) and m != 'jump' and ops:
+        text = ops[0]
+    elif m.startswith('dsj') and len(ops) > 1:
+        text = ops[1]
+    else:
+        return None
+    text = re.sub(r'\.[SsLl]$', '', text.strip())
+    return mod.eval_expr(text, st.idx, pc)
+
+
+def padding_aliases(asm, at):
+    """Labels in alignment padding: {label address: the instruction after the padding}. A dispatch to the label lands
+    on that instruction (the padding is not run); a jump to it goes there."""
+    alias = {}
+    for mod in asm.modules:
+        pending = []
+        for st in mod.stmts:
+            if st.kind == 'label':
+                pending.append(st)
+            elif st.kind == 'align':
+                continue
+            else:
+                if st.kind == 'insn':
+                    a = mod.pc_of(st)
+                    for lab in pending:
+                        la = mod.label_value(lab.arg)
+                        if la != a and la not in at:
+                            alias[la] = a
+                pending = []
+    return alias
+
+
+def entries(asm, by_mod, at, alias):
+    ent = set(alias.values())
+    for mod, ins in by_mod.items():
+        for name, st in mod.labels.items():
+            a = mod.label_value(name)
+            if a in at:
+                ent.add(a)
+        for k, (a, st) in enumerate(ins):
+            m = st.arg[0]
+            if TRANSFER.match(m) and k + 1 < len(ins):
+                ent.add(ins[k + 1][0])
+            t = target(mod, st, a)
+            t = alias.get(t, t)
+            if t is not None and t in at:
+                ent.add(t)
+            if any(re.search(r'\$(?!\w)', o) for o in st.arg[1]):
+                ent.add(a)  # "$": the instruction's own address is named
+    # code addresses in data (.long tables of routines, process wake addresses)
+    for mod in asm.modules:
+        for st in mod.stmts:
+            if st.kind == 'data' and st.arg[0] == '.long':
+                for (o, width, v), text in zip(xasm.data_bytes(mod, st), st.arg[1]):
+                    # only values made of an address (a label): a number that happens to fall on code (an XY
+                    # constant such as [-120,0] = FF880000h) is no entry - it split blocks wherever the layout put
+                    # code there
+                    if not mod.relocatable(text.strip(), st.idx):
+                        continue
+                    v = alias.get(v, v)
+                    if v in at:
+                        ent.add(v)
+    return ent
+
+
+def blocks(by_mod, ent):
+    """{entry: instruction count} up to the next entry."""
+    out = {}
+    for mod, ins in by_mod.items():
+        cur, n = None, 0
+        for a, st in ins:
+            if a in ent:
+                if cur is not None:
+                    out[cur] = n
+                cur, n = a, 0
+            n += 1
+        if cur is not None:
+            out[cur] = n
+    return out
+
+
+def check_entries(ref_dir, blk, at):
+    ref = {}
+    for f in os.listdir(ref_dir):
+        if f.startswith('gsp_') and f.endswith('.c'):
+            for m in re.finditer(r'case 0x([0-9A-F]+)u: L_[0-9A-F]+: (?:GSP_NATIVE\(c, 0x[0-9A-F]+u\); )?'
+                                 r'GSP_ENTER\(c, 0x[0-9A-F]+u, (\d+)\);', open(os.path.join(ref_dir, f)).read()):
+                ref[int(m.group(1), 16)] = int(m.group(2))
+    only_ours = sorted(set(blk) - set(ref))
+    only_ref = sorted(set(ref) - set(blk))
+    diff_n = sorted(a for a in set(blk) & set(ref) if blk[a] != ref[a])
+    print(f'entries: ours {len(blk)}, reference {len(ref)}; only ours {len(only_ours)}, only reference '
+          f'{len(only_ref)}, different block length {len(diff_n)}')
+    for title, lst in (('only ours', only_ours), ('only reference', only_ref)):
+        for a in lst[:12]:
+            mod, st = at.get(a, (None, None))
+            print(f'  {title}: {a:08X} {mod.name if mod else "?"} {st.loc if st else ""} '
+                  f'{(st.arg[0] + " " + ",".join(st.arg[1])) if st else ""}')
+    return not (only_ours or only_ref or diff_n)
+
+
+def natives(path, asm):
+    """The entries native code may take over: labels or 0xADDR lines (# comments)."""
+    names = {}
+    for mod in asm.modules:
+        for name in mod.labels:
+            names.setdefault(name, set()).add(mod.label_value(name))
+    out, bad = set(), []
+    for raw in open(path, encoding='utf-8'):
+        t = raw.split('#')[0].strip()
+        if not t:
+            continue
+        if t.lower().startswith('0x'):
+            out.add(int(t, 16))
+            continue
+        if t in names:  # a name used in several modules: every one of them (as the reference does)
+            out |= names[t]
+        else:
+            bad.append(t)
+    if bad:
+        raise SystemExit(f'natives: unknown or ambiguous labels: {" ".join(bad[:20])}')
+    return out
+
+
+# C inserted at a label: the diagnostics' ROM checksum is made to match (the program image is built from this source,
+# not the L1.30 ROM the stored sums are for, so the self-test would report a ROM error).
+def patches(asm):
+    out = {}
+    g = asm.globals.get('ROM_COMPARE')
+    for mod in asm.modules:
+        if 'ROM_COMPARE' in mod.labels:
+            out[mod.label_value('ROM_COMPARE')] = 'c->r[8] = c->r[7];  /* patch: ROM_COMPARE */'
+    return out
+
+
+class Ctx:
+    def __init__(self, mod, st, pc, next_pc, local, alias):
+        self.mod, self.st, self.pc, self.next_pc, self.local_fn, self.alias = mod, st, pc, next_pc, local, alias
+        t = target(mod, st, pc)
+        self.target = None if t is None else alias.get(t, t) & 0xFFFFFFFF
+
+    def value(self, text):
+        return self.mod.eval_expr(re.sub(r'\.[SsLl]$', '', text.strip()), self.st.idx, self.pc) & 0xFFFFFFFF
+
+    def local(self, addr):
+        return self.local_fn(addr)
+
+
+# The source's equates the rewritten game uses (src/game): structure fields, ids, flags - one namespace per file.
+EQ_FILES = ('plyr.equ', 'mproc.equ', 'display.equ', 'game.equ', 'anim.equ', 'ring.equ', 'damage.equ', 'sound.equ',
+            'sys.equ', 'special.equ', 'sound.h')
+
+
+def equates_header(asm):
+    """Each file's equates as the first module that includes it defines them."""
+    by_file = collections.defaultdict(list)
+    seen = set()
+    for mod in asm.modules:
+        for name, loc in mod.const_loc.items():
+            f = loc.split(':')[0].lower()
+            if (f, name) in seen or f not in EQ_FILES or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name) or \
+                    name.startswith('__'):
+                continue
+            seen.add((f, name))
+            vals = {mod.const_value(name, at) if not isinstance(v, int) else v for at, v in mod.consts[name]}
+            if len(vals) != 1:
+                continue
+            by_file[f].append((name, vals.pop() & 0xFFFFFFFF))
+    lines = ['// generated by tools/xlat/xgen.py from the equates of the original source - do not edit', '#pragma once',
+             '#include <cstdint>', '', 'namespace wwf::eq {']
+    for f in EQ_FILES:
+        ns = f.replace('.equ', '').replace('.', '_')  # sound.h: sound_h (sound.equ is sound)
+        lines += ['', f'namespace {ns} {{  // {f.upper()}']
+        lines += [f'constexpr uint32_t {n} = 0x{v:X}u;' for n, v in by_file[f]]
+        lines += ['}']
+    lines += ['', '}  // namespace wwf::eq', '']
+    return '\n'.join(lines)
+
+
+def write_if_changed(path, text):
+    if not os.path.exists(path) or open(path).read() != text:
+        with open(path, 'w') as f:
+            f.write(text)
+
+
+def generate(asm, out_dir, native_set):
+    import xsem
+    by_mod, at = code_of(asm)
+    alias = padding_aliases(asm, at)
+    ent = entries(asm, by_mod, at, alias)
+    blk = blocks(by_mod, ent)
+    patch = patches(asm)
+    alias_by_target = collections.defaultdict(list)
+    for la, ta in alias.items():
+        alias_by_target[ta].append(la)
+    names_at = collections.defaultdict(list)
+    for mod in asm.modules:
+        for name in mod.labels:
+            if not name.startswith('__here'):
+                names_at[mod.label_value(name)].append(name)
+    os.makedirs(out_dir, exist_ok=True)
+    table = []
+    sources = []
+    errors = 0
+    pad_end = {}  # alignment padding: its start -> the address after it
+    for mod in asm.modules:
+        for st in mod.stmts:
+            if st.kind == 'align' and st.size:
+                a = mod.pc_of(st)
+                pad_end[a] = a + st.size
+    for mod, ins in by_mod.items():
+        mine = {a for a, _ in ins}
+
+        def local(addr, mine=mine):
+            return f'L_{addr:08X}' if addr in mine and addr in ent else None
+        name = mod.name.upper()
+        lines = [f'/* {name}: generated by tools/xlat/xgen.py from the original source - do not edit */',
+                 '#include "cpu/gsp.h"', '', f'void gsp_mod_{name}(gsp_t *c)', '{', '    switch (c->pc) {']
+        for k, (a, st) in enumerate(ins):
+            size = st.size
+            nxt = a + size
+            if a in ent:
+                for la in alias_by_target.get(a, ()):
+                    lines.append(f'    case 0x{la:08X}u:  /* {" ".join(names_at.get(la, []))} (before alignment) */')
+                for nm in names_at.get(a, []):
+                    lines.append(f'    /* {nm} */')
+                nat = f'GSP_NATIVE(c, 0x{a:08X}u); ' if a in native_set else ''
+                lines.append(f'    case 0x{a:08X}u: L_{a:08X}: {nat}GSP_ENTER(c, 0x{a:08X}u, {blk[a]});')
+                if a in patch:
+                    lines.append(f'        {patch[a]}')
+            try:
+                code, ends = xsem.emit(st.arg, Ctx(mod, st, a, nxt, local, alias))
+            except Exception as e:  # noqa: BLE001
+                errors += 1
+                print(f'{st.loc}: {st.arg[0]} {",".join(st.arg[1])}: {e}')
+                code, ends = f'gsp_unimplemented(c, 0x{a:08X}u, "{st.arg[0]}"); return;', True
+            text = (st.arg[0] + ' ' + ','.join(st.arg[1])).replace('*/', '* /')
+            lines.append(f'        GSP_TRACE_INSN(c, 0x{a:08X}u); {code}  /* {text} */')
+            if not ends:
+                following = ins[k + 1][0] if k + 1 < len(ins) else None
+                if following != nxt:
+                    after_pad = pad_end.get(nxt)
+                    if nxt in alias:
+                        lines.append(f'        goto L_{alias[nxt]:08X};  /* through alignment padding */')
+                    elif after_pad is not None and after_pad == following and following in ent:
+                        lines.append(f'        goto L_{following:08X};  /* through alignment padding */')
+                    else:
+                        lines.append(f'        c->pc = 0x{nxt:08X}u; return;')
+        lines += ['    default:', '        c->fault = "no entry point"; c->fault_pc = c->pc; c->stop = 1; return;',
+                  '    }', '}', '']
+        path = os.path.join(out_dir, f'gsp_{name}.c')
+        text = '\n'.join(lines)
+        if not os.path.exists(path) or open(path).read() != text:
+            with open(path, 'w') as f:
+                f.write(text)
+        sources.append(path)
+        last_a, last_st = ins[-1]
+        table.append((ins[0][0], last_a + last_st.size, name))
+    lines = ['/* generated by tools/xlat/xgen.py - do not edit */', '#include "cpu/gsp.h"', '']
+    lines += [f'void gsp_mod_{n}(gsp_t *c);' for _, _, n in table]
+    lines += ['', 'const gsp_module gsp_modules[] = {']
+    lines += [f'    {{0x{s:08X}u, 0x{e:08X}u, gsp_mod_{n}, "{n}"}},' for s, e, n in sorted(table)]
+    lines += ['};', f'const int gsp_nmodules = {len(table)};', '']
+    with open(os.path.join(out_dir, 'gsp_modules.c'), 'w') as f:
+        f.write('\n'.join(lines))
+    with open(os.path.join(out_dir, 'modules.cmake'), 'w') as f:
+        f.write('set(WWF_XLAT_SOURCES\n' + ''.join(f'  ${{WWF_XLAT_DIR}}/gsp_{n}.c\n' for _, _, n in table)
+                + '  ${WWF_XLAT_DIR}/gsp_modules.c\n)\n')
+    # the program image and the symbols, for the engine's machine (machine/machine.cpp)
+    rom, kind = xasm.image(asm)
+    for name, data in (('rom.bin', bytes(rom)),):
+        path = os.path.join(out_dir, name)
+        if not os.path.exists(path) or open(path, 'rb').read() != data:
+            with open(path, 'wb') as f:
+                f.write(data)
+    syms = xasm.symbols(asm)
+    # a name more than one module defines also as MODULE::name (the engine looks a name up by its first address)
+    count = collections.Counter(name for _, name, _ in syms)
+    syms += [(a, f'{m.upper()}::{name}', m) for a, name, m in syms if count[name] > 1]
+    syms.sort()
+    text = ''.join(f'{a:08X} {name}\n' for a, name, _ in syms)
+    path = os.path.join(out_dir, 'symbols.txt')
+    if not os.path.exists(path) or open(path).read() != text:
+        with open(path, 'w') as f:
+            f.write(text)
+    write_if_changed(os.path.join(out_dir, 'eq.h'), equates_header(asm))
+    write_if_changed(os.path.join(out_dir, 'moves.inc'), xmoves.header(asm)[0])
+    # every block (entry, instruction count): the engine checks native code's block charges against it
+    # (WWF_BLK_CHECK, src/native/native.cpp)
+    text = ''.join(f'{a:08X} {n}\n' for a, n in sorted(blk.items()))
+    path = os.path.join(out_dir, 'blocks.txt')
+    if not os.path.exists(path) or open(path).read() != text:
+        with open(path, 'w') as f:
+            f.write(text)
+    print(f'{len(table)} modules, {sum(len(i) for i in by_mod.values())} instructions, {len(ent)} entries, '
+          f'{len(native_set & ent)} native entries, {errors} errors')
+    return errors
+
+
+def main(argv):
+    extras = argv[argv.index('--extras') + 1] if '--extras' in argv else None
+    gen = argv[argv.index('--gen') + 1] if '--gen' in argv else None
+    orig = argv[argv.index('--orig') + 1] if '--orig' in argv else None
+    asm = xasm.assemble(orig=orig, gen=gen, extras=extras)
+    by_mod, at = code_of(asm)
+    alias = padding_aliases(asm, at)
+    ent = entries(asm, by_mod, at, alias)
+    blk = blocks(by_mod, ent)
+    if '--check-entries' in argv:
+        return 0 if check_entries(argv[argv.index('--check-entries') + 1], blk, at) else 1
+    nat = natives(argv[argv.index('--natives') + 1], asm) if '--natives' in argv else set()
+    nat |= xmoves.header(asm)[1]  # the wrestlers' moves read as data (src/game/strikes.cpp takes them over)
+    out = argv[argv.index('--out') + 1] if '--out' in argv else os.path.join(ROOT, 'build', 'xlat', 'c')
+    return 1 if generate(asm, out, nat) else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

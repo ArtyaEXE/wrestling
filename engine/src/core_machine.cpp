@@ -1,0 +1,722 @@
+// The Core (core.h) on the engine's own machine (src/machine) and the game code our translator generates
+// (tools/xlat, docs/TRANSLATOR.md). Its checks (--video-crosscheck): the input words against the board's registers,
+// the shown page against the display start register.
+#include "core.h"
+
+#include "machine/images.h"
+#include "machine/machine.h"
+#include "native/native.h"
+#include "video/blitter.h"
+#include "video/screen.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <vector>
+
+namespace wwf {
+
+namespace {
+
+// Board wiring (orig/WRESTLE2.ASM get_but_val_cur, MAIN.ASM): stick + punch/block/super punch in each player's SWITCH
+// byte, kick/super kick in SWITCH2 (P1 bits 0/1, P2 bits 4/5), coins/starts/test/service in the COINS register.
+enum : uint8_t { kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kB1 = 16, kB2 = 32, kB3 = 64 };
+enum : uint16_t { kCoin1 = 1, kCoin2 = 2, kStart1 = 4, kTest = 16, kStart2 = 32, kService = 64 };
+
+struct Board {
+    uint8_t player[2] = {0, 0}, sw2 = 0;
+    uint16_t coins = 0;
+};
+
+Board wire(const ArcadeInput &in)
+{
+    Board b;
+    for (int p = 0; p < 2; p++) {
+        const uint16_t k = in.player[p];
+        uint8_t s = 0;
+        if (k & BTN_UP) s |= kUp;
+        if (k & BTN_DOWN) s |= kDown;
+        if (k & BTN_LEFT) s |= kLeft;
+        if (k & BTN_RIGHT) s |= kRight;
+        if (k & BTN_PUNCH) s |= kB1;
+        if (k & BTN_BLOCK) s |= kB2;
+        if (k & BTN_SUPER_PUNCH) s |= kB3;
+        if (k & BTN_KICK) b.sw2 |= static_cast<uint8_t>(1u << (4 * p));
+        if (k & BTN_SUPER_KICK) b.sw2 |= static_cast<uint8_t>(2u << (4 * p));
+        if (k & BTN_START) b.coins |= p ? kStart2 : kStart1;
+        b.player[p] = s;
+    }
+    if (in.coin1) b.coins |= kCoin1;
+    if (in.coin2) b.coins |= kCoin2;
+    if (in.test) b.coins |= kTest;
+    if (in.service) b.coins |= kService;
+    return b;
+}
+
+}  // namespace
+
+struct Core::Impl {
+    machine::Machine m;
+    machine::ImageRom images;
+    bool ready = false;
+    std::vector<uint32_t> argb;
+    struct Prof {
+        std::map<uint32_t, std::array<uint64_t, 3>> by_pc;
+        uint32_t last_pc = 0;
+        uint64_t last_exec = 0, last_native = 0;
+        std::map<uint32_t, uint64_t> frame_orig;
+        void (*prev)(gsp_t *, void *) = nullptr;
+        void *prev_user = nullptr;
+    } dispatches;
+    bool crosscheck = false, natives = false;
+    video::Screen screen;
+    std::string video_error;
+    uint64_t blits = 0, unmapped = 0;
+    std::map<std::string, uint64_t> features;
+    std::vector<int> sound_bytes;
+    uint64_t sound_hash = 0xCBF29CE484222325ull;
+    ArcadeInput input;
+    std::vector<uint8_t> zeros = std::vector<uint8_t>(512 * 256, 0);  // the pixels of ROM addresses no image holds
+    void (*intro_trace)(gsp_t *, void *) = nullptr;
+    uint32_t dirq_addr = 0;
+    // where the game waits for the display interrupt (run_frame): process_dispatch #lp2, dirq_wait's loop
+    uint32_t idle_lp2 = 0, idle_dirqw = 0;
+    bool frame_until_idle = true;
+    uint64_t stretched = 0;  // chunks the frames were stretched by
+    bool idle(uint32_t pc) const { return pc == idle_lp2 || pc == idle_dirqw; }
+    std::vector<std::pair<size_t, size_t>> game_skip;  // RAM byte ranges game_hash leaves out, sorted
+    uint64_t dirq_taken = 0;
+    std::string cmos_path;
+    // for the symbol of a code address (reports, faults)
+    std::vector<std::pair<uint32_t, std::string>> by_addr;
+    uint32_t gamstate_addr = 0, procptrs_addr = 0, pu1_addr = 0, pu2_addr = 0;
+    unsigned powerup_flags = 0;
+    int gamstate = -1;
+
+    const char *symbol_at(uint32_t addr, uint32_t &off) const
+    {
+        auto it = std::upper_bound(by_addr.begin(), by_addr.end(), addr,
+                                   [](uint32_t a, const std::pair<uint32_t, std::string> &e) { return a < e.first; });
+        if (it == by_addr.begin()) return nullptr;
+        --it;
+        off = addr - it->first;
+        return it->second.c_str();
+    }
+    void save_cmos() const
+    {
+        if (cmos_path.empty()) return;
+        if (FILE *f = std::fopen(cmos_path.c_str(), "wb")) {
+            std::fwrite(m.cmos.data(), 1, machine::kCmosBytes, f);
+            std::fclose(f);
+        }
+    }
+    ~Impl()
+    {
+        if (ready) save_cmos();
+    }
+};
+
+namespace {
+
+void account(Core::Impl &impl, const video::Blit &vb, const video::Surface &surf, const video::Window &win, int iw,
+             int ih)
+{
+    impl.blits++;
+    auto &f = impl.features;
+    const uint16_t sx = vb.scale_x ? vb.scale_x : video::kScale1x, sy = vb.scale_y ? vb.scale_y : video::kScale1x;
+    if (sx > video::kScale1x) f["scale_x_shrink"]++;
+    if (sx < video::kScale1x) f["scale_x_grow"]++;
+    if (sy > video::kScale1x) f["scale_y_shrink"]++;
+    if (sy < video::kScale1x) f["scale_y_grow"]++;
+    if (vb.ctrl & video::kFlipH) f["flip_h"]++;
+    if (vb.ctrl & video::kFlipV) f["flip_v"]++;
+    if ((vb.ctrl & video::kFlipH) && sx != video::kScale1x) f["flip_h_scaled"]++;
+    if ((vb.ctrl & video::kFlipV) && sy != video::kScale1x) f["flip_v_scaled"]++;
+    if (vb.ctrl & video::kWriteZero) f["write_zero"]++;
+    if (vb.ctrl & video::kWriteNonZero) f["write_nonzero"]++;
+    if (vb.ctrl & video::kConstZero) f["const_zero"]++;
+    if (vb.ctrl & video::kConstNonZero) f["const_nonzero"]++;
+    if (vb.src.mask != 0xFF) f["mask_" + std::to_string(vb.src.mask)]++;
+    const bool part = vb.src_w > 0 && vb.src_h > 0;
+    if (part && (vb.src_x > 0 || vb.src_w < iw)) f["part_x"]++;
+    if (part && (vb.src_y > 0 || vb.src_h < ih)) f["part_y"]++;
+    const int uw = video::scaled_size(part ? vb.src_w : iw, sx);
+    const int uh = video::scaled_size(part ? vb.src_h : ih, sy);
+    const video::Rect r = video::blit_rect(surf, win, vb);
+    if (r.empty()) f["nothing_drawn"]++;
+    else if (r.x0 > vb.x || r.x1 < vb.x + uw - 1) f["clipped_x"]++;
+    if (!r.empty() && (r.y0 > vb.y || r.y1 < vb.y + uh - 1)) f["clipped_y"]++;
+    if (vb.y >= 256) f["page_1"]++;
+    else f["page_0"]++;
+}
+
+// The board's input words (active low) from the engine's input.
+uint16_t board_word(const Core::Impl &impl, int which)
+{
+    const Board b = wire(impl.input);
+    switch (which) {
+    case native::kInSwitch: return static_cast<uint16_t>(~(b.player[0] | b.player[1] << 8));
+    case native::kInSwitch2: return static_cast<uint16_t>(~b.sw2);
+    case native::kInCoins: return static_cast<uint16_t>(~b.coins);
+    case native::kInHcount: return const_cast<machine::Machine &>(impl.m).next_hcount();  // one step, as a CPU read
+    case native::kInVcount: return impl.m.vcount();
+    default: {
+        const machine::Machine &m = impl.m;
+        const uint16_t d = m.skip_selftest ? static_cast<uint16_t>(m.dip & ~0x0002u) : m.dip;
+        return m.free_play ? static_cast<uint16_t>(d & ~0x7000u) : d;
+    }
+    }
+}
+
+uint16_t engine_input(void *user, int which, uint32_t board_addr)
+{
+    auto *impl = static_cast<Core::Impl *>(user);
+    const uint16_t v = board_word(*impl, which);
+    if (impl->crosscheck && impl->video_error.empty() && which != native::kInHcount) {  // (a read steps HCOUNT)
+        const uint16_t board = static_cast<uint16_t>(gsp_rd(&impl->m.cpu, board_addr, 16));
+        if (board != v) {
+            char buf[160];
+            std::snprintf(buf, sizeof buf, "input crosscheck: word %d (at %08X) engine %04X, board %04X", which,
+                          static_cast<unsigned>(board_addr), v, board);
+            impl->video_error = buf;
+        }
+    }
+    return v;
+}
+
+void sound_byte(void *user, int v)
+{
+    auto *impl = static_cast<Core::Impl *>(user);
+    impl->sound_bytes.push_back(v);
+    impl->sound_hash = (impl->sound_hash ^ static_cast<uint32_t>(v)) * 0x100000001B3ull;
+}
+
+void vram_read(void *user, uint32_t pc, uint32_t addr, int)
+{
+    auto *impl = static_cast<Core::Impl *>(user);
+    uint32_t off = 0;
+    const char *sym = impl->symbol_at(pc, off);
+    char key[160];
+    const unsigned row = static_cast<unsigned>(addr >> 12);
+    std::snprintf(key, sizeof key, "vram_read:%s+0x%X:%s", sym ? sym : "?", static_cast<unsigned>(off),
+                  row == 0 ? "row0" : row < 256 ? "page0" : row < 512 ? "page1" : "beyond");
+    impl->features[key]++;
+}
+
+// One DMA queue entry (the 12 register words DMAOFFST..DMASCALEY), drawn at once, by the board's rules: the registers
+// keep the values, the DMA interrupt's pending bit is set when done; the image under the source address (SAG), the
+// row skips of DMAOFFST (bit 6 of the control: low byte at the start, high byte at the end; else all at the end), flips
+// drawn from the far edge, the window's full width = the bitmap's.
+void draw_dma(void *user, const uint16_t regs[12])
+{
+    auto *impl = static_cast<Core::Impl *>(user);
+    machine::Machine &m = impl->m;
+    for (int i = 0; i < 12; i++) m.dma[i] = regs[i];
+    m.cpu.io[0x12] &= static_cast<uint16_t>(~GSP_INT_X1);
+    const uint16_t ctrl = regs[1];
+    if (!(ctrl & 0x8000)) return;
+    m.cpu.io[0x12] |= GSP_INT_X1;
+    video::Blit vb;
+    vb.ctrl = ctrl;
+    vb.pal = regs[8];
+    vb.color = regs[9];
+    vb.scale_x = regs[10] ? regs[10] : video::kScale1x;
+    vb.scale_y = regs[11] ? regs[11] : video::kScale1x;
+    vb.x = static_cast<int16_t>(regs[4]);
+    vb.y = static_cast<int16_t>(regs[5]);
+    const video::Surface surf{m.fb.data(), machine::kBitmapW, machine::kBitmapH};
+    const video::Window win{m.win_l <= 0 ? 0 : m.win_l, m.win_t, m.win_r >= 511 ? machine::kBitmapW - 1 : m.win_r,
+                            m.win_b};
+    int hs = regs[6], vs = regs[7];
+    const uint32_t sag = static_cast<uint32_t>(regs[3]) << 16 | regs[2];
+    const machine::Image *im = impl->images.find(sag);
+    if (!im) {
+        // no image there: the ROM reads zeros, so only the zero-pixel modes draw (a plain rectangle, unflipped)
+        impl->unmapped++;
+        if (!(ctrl & (video::kWriteZero | video::kConstZero))) return;
+        if (hs <= 0 || vs <= 0 || hs > 512 || static_cast<long>(hs) * vs > static_cast<long>(impl->zeros.size())) return;
+        vb.src = {impl->zeros.data(), hs, vs, hs, 0xFF};
+        account(*impl, vb, surf, win, hs, vs);
+        video::blit(surf, win, vb);
+        return;
+    }
+    const uint32_t pix = (sag - im->sag) / 8;
+    int sx = static_cast<int>(pix % im->width), sy = static_cast<int>(pix / im->width);
+    if (hs <= 0 || vs <= 0) return;
+    int start_skip = 0, end_skip = regs[0];
+    if (ctrl & 0x40) {
+        start_skip = regs[0] & 0xFF;
+        end_skip = regs[0] >> 8;
+    }
+    if (start_skip) impl->features["skip_start"]++;
+    if (end_skip) impl->features["skip_end"]++;
+    hs -= end_skip;
+    sx += start_skip;
+    hs -= start_skip;
+    if (sx + hs > im->width) hs = im->width - sx;
+    if (sy + vs > im->height) vs = im->height - sy;
+    if (hs <= 0 || vs <= 0) return;
+    vb.src = {im->pixels, im->width, im->height, im->stride, im->mask};
+    vb.src_x = sx;
+    vb.src_y = sy;
+    vb.src_w = hs;
+    vb.src_h = vs;
+    if (ctrl & video::kFlipH) vb.x -= video::scaled_size(hs, vb.scale_x) - 1;
+    if (ctrl & video::kFlipV) vb.y -= video::scaled_size(vs, vb.scale_y) - 1;
+    account(*impl, vb, surf, win, im->width, im->height);
+    video::blit(surf, win, vb);
+}
+
+// run_frame: a frame the game is not done with goes on in steps of kStretchChunk instructions, kStretchMax at most
+// (only a game that never waits again reaches it): both fixed, not parts of a frame, so where a frame ends does not
+// depend on the instructions per frame.
+constexpr int32_t kStretchChunk = 16384;
+constexpr int64_t kStretchMax = 4000000;
+constexpr int kWrestlerProcs = 7;
+constexpr uint32_t kWrestlerNumBits = 0x590;  // PLYR.EQU WRESTLERNUM in a wrestler process
+
+// The crash fix of buddy mode (kept, the user's decision): a drone given wrestler number 7, which does not exist,
+// becomes 6 (Doink).
+void crash_fix(Core::Impl &impl)
+{
+    gsp_t *c = &impl.m.cpu;
+    if (impl.procptrs_addr)
+        for (int i = 0; i < kWrestlerProcs; i++) {
+            const uint32_t p = gsp_rd(c, impl.procptrs_addr + 32u * static_cast<uint32_t>(i), 32);
+            if (p >= 0x01000000u && p + kWrestlerNumBits + 16 < 0x01400000u && gsp_rd(c, p + kWrestlerNumBits, 16) == 7)
+                gsp_wr(c, p + kWrestlerNumBits, 16, 6);
+        }
+    for (const uint32_t a : {0x010E9DD0u, 0x010EB150u})  // the buddy drones' WRESTLERNUM bytes
+        if (gsp_rd(c, a, 8) == 7) gsp_wr(c, a, 8, 6);
+}
+
+// The frame: frame_insns instructions of the CPU; the display interrupt at the line the game set (DPYINT, 254 when
+// unset) of the 289 - taken by the engine (native DIRQ) when the CPU would take it at once.
+// The old frame (--fixed-frame): instructions up to the display interrupt's line (DPYINT), the interrupt, the rest of
+// the frame; the game's course depends on the instructions per frame (input lands in the middle of a tick).
+bool run_frame_fixed(Core::Impl &impl, int di_line)
+{
+    machine::Machine &m = impl.m;
+    gsp_t *c = &m.cpu;
+    const int32_t first = static_cast<int32_t>(static_cast<int64_t>(m.frame_insns) * di_line / machine::kLinesPerFrame);
+    crash_fix(impl);
+    if (impl.powerup_flags && impl.pu1_addr && impl.pu2_addr)
+        for (const uint32_t a : {impl.pu1_addr, impl.pu2_addr}) gsp_wr(c, a, 32, gsp_rd(c, a, 32) | impl.powerup_flags);
+    gsp_run(c, first);
+    if (c->stop) return false;
+    crash_fix(impl);
+    impl.gamstate = impl.gamstate_addr ? static_cast<int>(gsp_rd(c, impl.gamstate_addr, 16)) : -1;
+    c->io[0x12] |= GSP_INT_DI;
+    int32_t rest = m.frame_insns - first;
+    if (impl.dirq_addr && rest > 0 && (c->st_rest & GSP_ST_IE) && (c->io[0x11] & GSP_INT_DI) &&
+        !(c->io[0x11] & c->io[0x12] & GSP_INT_HI)) {
+        c->budget = rest;
+        gsp_trap(c, 10, c->pc);
+        if (c->pc == impl.dirq_addr) {
+            impl.dirq_taken++;
+            native::dirq_take(c);
+        }
+        c->executed += static_cast<uint64_t>(rest - c->budget);
+        rest = c->budget;
+    }
+    if (rest > 0) gsp_run(c, rest);
+    if (c->stop) return false;
+    m.frames++;
+    return true;
+}
+
+bool run_frame(Core::Impl &impl)
+{
+    machine::Machine &m = impl.m;
+    gsp_t *c = &m.cpu;
+    int di_line = c->io[0x0A];
+    if (di_line <= 0 || di_line >= machine::kLinesPerFrame) di_line = 254;
+    if (!impl.frame_until_idle) return run_frame_fixed(impl, di_line);
+    // The frame opens with the display interrupt (DIRQ: page flip, input, the game's tick timer), the input of the
+    // frame already there; then the CPU runs until the game waits for the next one (process_dispatch #lp2,
+    // dirq_wait), a whole frame's instructions, more if the game is not done (kStretchMax at most). So everything
+    // the game does in a tick sees the same input and its course does not depend on the CPU timing model
+    // (docs/AUDIT.md 4); the arcade's slowdown in a crowded frame is not modelled. VCOUNT starts at the
+    // interrupt's line.
+    crash_fix(impl);
+    if (impl.powerup_flags && impl.pu1_addr && impl.pu2_addr)
+        for (const uint32_t a : {impl.pu1_addr, impl.pu2_addr}) gsp_wr(c, a, 32, gsp_rd(c, a, 32) | impl.powerup_flags);
+    m.vcount_base = static_cast<int32_t>(static_cast<int64_t>(m.frame_insns) * di_line / machine::kLinesPerFrame);
+    c->io[0x12] |= GSP_INT_DI;
+    int32_t budget = m.frame_insns;
+    if (impl.dirq_addr && (c->st_rest & GSP_ST_IE) && (c->io[0x11] & GSP_INT_DI) &&
+        !(c->io[0x11] & c->io[0x12] & GSP_INT_HI)) {
+        c->budget = budget;
+        gsp_trap(c, 10, c->pc);
+        if (c->pc == impl.dirq_addr) {
+            impl.dirq_taken++;
+            native::dirq_take(c);
+        }
+        c->executed += static_cast<uint64_t>(budget - c->budget);
+        budget = c->budget;
+    }
+    if (budget > 0) gsp_run(c, budget);
+    if (c->stop) return false;
+    if (!impl.idle(c->pc)) {  // (interrupts off too: start-up, the self-test - the interrupt waits for them)
+        const int32_t chunk = kStretchChunk;
+        for (int64_t spent = 0; spent < kStretchMax && !impl.idle(c->pc); spent += chunk) {
+            const int64_t used = static_cast<int64_t>(m.frame_insns) - c->budget + m.vcount_base;
+            m.vcount_base = static_cast<int32_t>(used - (m.frame_insns - chunk));
+            impl.stretched++;
+            gsp_run(c, chunk);
+            if (c->stop) return false;
+        }
+    }
+    m.vcount_base = 0;
+    crash_fix(impl);
+    impl.gamstate = impl.gamstate_addr ? static_cast<int>(gsp_rd(c, impl.gamstate_addr, 16)) : -1;
+    m.frames++;
+    if (impl.intro_trace && m.frames > 1500) {  // booted: the self-test skip is not needed any more
+        if (c->trace == impl.intro_trace) c->trace = nullptr;
+        if (impl.dispatches.prev == impl.intro_trace) impl.dispatches.prev = nullptr;
+    }
+    return true;
+}
+
+uint64_t mix(uint64_t h, const void *data, size_t n)
+{
+    const unsigned char *p = static_cast<const unsigned char *>(data);
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        uint64_t v;
+        std::memcpy(&v, p + i, 8);
+        h = (h ^ v) * 0x9E3779B97F4A7C15ull;
+        h ^= h >> 29;
+    }
+    for (; i < n; i++) h = (h ^ p[i]) * 0x100000001B3ull;
+    return h;
+}
+
+}  // namespace
+
+Core::Core() : impl_(new Impl) {}
+Core::~Core() = default;
+
+bool Core::init(const CoreConfig &cfg, std::string &error)
+{
+    Impl &impl = *impl_;
+    machine::Machine &m = impl.m;
+    if (!m.init(cfg.prog_dir, error)) return false;
+    if (!impl.images.load(cfg.gen_dir, cfg.img_dir, error)) return false;
+    impl.ready = true;
+    impl.cmos_path = cfg.cmos_path;
+    if (!cfg.cmos_path.empty())
+        if (FILE *f = std::fopen(cfg.cmos_path.c_str(), "rb")) {
+            const size_t n = std::fread(m.cmos.data(), 1, machine::kCmosBytes, f);
+            (void)n;
+            std::fclose(f);
+        }
+    m.skip_selftest = cfg.skip_selftest;
+    m.free_play = cfg.free_play;
+    for (int b = 0; b < 16; b++)
+        if (cfg.dip_on & (1u << b)) m.dip = static_cast<uint16_t>(m.dip & ~(1u << ((b & 8) | (7 - (b & 7)))));
+    // the game's secret options: bit 7 (buddy mode) is a computer buddy for player 1, bit 8 one for player 2; both
+    // make the game's own buddy mode
+    const unsigned buddy = ((cfg.powerups >> 7) & 1u) | (((cfg.powerups >> 8) & 1u) << 1);
+    impl.powerup_flags = (cfg.powerups & 0x7Fu) | (buddy == 3 ? 128u : 0u);
+    for (const auto &[name, a] : m.symbols) impl.by_addr.push_back({a, name});
+    std::sort(impl.by_addr.begin(), impl.by_addr.end());
+    impl.gamstate_addr = m.symbol("GAMSTATE");
+    impl.procptrs_addr = m.symbol("process_ptrs");
+    impl.pu1_addr = m.symbol("p1powerup_request");
+    impl.pu2_addr = m.symbol("p2powerup_request");
+    impl.crosscheck = cfg.video_crosscheck;
+    impl.intro_trace = m.cpu.trace;
+    impl.dirq_addr = cfg.natives ? m.symbol("DIRQ") : 0;
+    {
+        // game_hash: the processes (MPROC.EQU: PSPTR..PWAKE, the stack from PSDATA 400h / SPSDATA 1080h to the end of
+        // the block, 600h / 1380h bits; 150 processes, 7 super-processes), the DMA queue, dma_bog
+        // PSPTR..PWAKE (40h..100h): the stack pointer, the registers saved over a sleep (A8-A11: the process's locals,
+        // kept its own way by native code) and the wake address
+        constexpr uint32_t kPrcSiz = 0x600, kSprcSiz = 0x1380, kPsptr = 0x40, kPdata = 0x100, kPsdata = 0x400,
+                           kSpsdata = 0x1080;
+        constexpr int kNproc = 150, kSnproc = 7;
+        auto bits = [&](uint32_t lo, uint32_t hi) {
+            impl.game_skip.push_back({(lo - machine::kRamBase) / 8, (hi - machine::kRamBase) / 8});
+        };
+        const uint32_t prc = m.symbol("PRCSTR"), sprc = m.symbol("SPRCSTR");
+        if (!prc || sprc != prc + kNproc * kPrcSiz) {
+            error = "the process blocks (PRCSTR, SPRCSTR) are not laid out as MPROC.EQU says";
+            return false;
+        }
+        for (int i = 0; i < kNproc; i++) {
+            const uint32_t b = prc + static_cast<uint32_t>(i) * kPrcSiz;
+            bits(b + kPsptr, b + kPdata);
+            bits(b + kPsdata, b + kPrcSiz);
+        }
+        for (int i = 0; i < kSnproc; i++) {
+            const uint32_t b = sprc + static_cast<uint32_t>(i) * kSprcSiz;
+            bits(b + kPsptr, b + kPdata);
+            bits(b + kSpsdata, b + kSprcSiz);
+        }
+        for (const char *name : {"dmaq0", "dma_bog"}) {
+            const uint32_t a = m.symbol(name);
+            auto it = std::upper_bound(impl.by_addr.begin(), impl.by_addr.end(), a,
+                                       [](uint32_t v, const auto &e) { return v < e.first; });  // the next symbol
+            if (!a || it == impl.by_addr.end()) {
+                error = std::string("game_hash: no ") + name;
+                return false;
+            }
+            bits(a, it->first);
+        }
+        // above the game's last variable: free RAM and the system stack (SYS.EQU STCKST 13F73E0h, growing down)
+        uint32_t last = 0;
+        for (const auto &[a, name] : impl.by_addr)
+            if (a >= machine::kRamBase && a < machine::kRamEnd) last = std::max(last, a);
+        bits(last + 32, machine::kRamEnd);
+        std::sort(impl.game_skip.begin(), impl.game_skip.end());
+    }
+    impl.frame_until_idle = !cfg.fixed_frame;
+    impl.idle_dirqw = m.symbol("dirqwlp");
+    if (const uint32_t pd = m.symbol("process_dispatch"))
+        for (const auto &[a, name] : impl.by_addr)
+            if (a > pd && a < pd + 0x800 && name.size() > 4 && name.compare(name.size() - 4, 4, "#lp2") == 0) {
+                impl.idle_lp2 = a;
+                break;
+            }
+    if (impl.frame_until_idle && (!impl.idle_lp2 || !impl.idle_dirqw)) {
+        error = "the game's wait for the display interrupt (process_dispatch #lp2, dirqwlp) is not in the symbols";
+        return false;
+    }
+    m.user = &impl;
+    m.dma_draw = draw_dma;
+    m.sound_byte = sound_byte;
+    m.vram_read = vram_read;
+    native::set_dma_draw(cfg.natives ? draw_dma : nullptr, &impl);
+    impl.natives = cfg.natives;
+    impl.screen.bitmap = video::Surface{m.fb.data(), machine::kBitmapW, machine::kBitmapH};
+    impl.screen.colors = m.colram.data();
+    impl.screen.start_row = video::Screen::row_of(0xFFFC);  // MAIN.ASM's power-on table: DPYSTRT 0FFFCh = row 0
+    native::set_screen(cfg.natives ? &impl.screen : nullptr);
+    native::set_input_words(cfg.natives ? engine_input : nullptr, &impl);
+    if (cfg.natives) {
+        const machine::Machine *mp = &m;
+        if (!native::register_all([mp](const char *name) { return mp->symbol(name); }, error)) return false;
+    } else {
+        gsp_native_clear();
+    }
+    impl.argb.assign(static_cast<size_t>(kScreenW) * kScreenH, 0xFF000000u);
+    return true;
+}
+
+bool Core::step(const ArcadeInput &in)
+{
+    Impl &impl = *impl_;
+    machine::Machine &m = impl.m;
+    const Board b = wire(in);
+    m.player[0] = b.player[0];
+    m.player[1] = b.player[1];
+    m.player[2] = b.sw2;
+    m.player[3] = 0;
+    m.coin_bits = b.coins;
+    impl.input = in;
+    const bool ran = run_frame(impl);
+    // the page shown: in a native run the display interrupt told the engine (Screen::show), else the register says
+    const int reg_row = video::Screen::row_of(m.cpu.io[0x09]);
+    if (!impl.natives) impl.screen.start_row = reg_row;
+    if (impl.crosscheck && impl.video_error.empty() && impl.screen.start_row != reg_row)
+        impl.video_error = "screen crosscheck: the engine shows row " + std::to_string(impl.screen.start_row) +
+                           ", the display start register row " + std::to_string(reg_row);
+    if (!impl.video_error.empty()) {
+        error_ = impl.video_error + " (frame " + std::to_string(m.frames) + ")";
+        return false;
+    }
+    if (!ran) {
+        uint32_t off = 0;
+        const char *sym = impl.symbol_at(m.cpu.fault_pc, off);
+        char buf[256];
+        std::snprintf(buf, sizeof buf, "core fault at frame %llu: %s (pc %08X %s+0x%X)",
+                      static_cast<unsigned long long>(m.frames), m.cpu.fault ? m.cpu.fault : "unknown fault",
+                      static_cast<unsigned>(m.cpu.fault_pc), sym ? sym : "?", static_cast<unsigned>(off));
+        error_ = buf;
+        return false;
+    }
+    return true;
+}
+
+const uint32_t *Core::frame_argb()
+{
+    impl_->screen.to_argb(impl_->argb.data());
+    return impl_->argb.data();
+}
+
+uint64_t Core::state_hash() const
+{
+    const machine::Machine &m = impl_->m;
+    const gsp_t &c = m.cpu;
+    uint64_t h = 0xCBF29CE484222325ull;
+    h = mix(h, m.ram.data(), machine::kRamBytes);
+    h = mix(h, m.cmos.data(), machine::kCmosBytes);
+    h = mix(h, c.r, sizeof c.r);
+    h = mix(h, &c.pc, sizeof c.pc);
+    const uint8_t flags[8] = {c.n, c.c, c.z, c.v, c.fs[0], c.fs[1], c.fe[0], c.fe[1]};
+    h = mix(h, flags, sizeof flags);
+    h = mix(h, &c.st_rest, sizeof c.st_rest);
+    h = mix(h, &m.hcount_seed, sizeof m.hcount_seed);
+    h = mix(h, c.io, sizeof c.io);
+    h = mix(h, m.dma, sizeof m.dma);
+    const int win[4] = {m.win_l, m.win_t, m.win_r, m.win_b};
+    h = mix(h, win, sizeof win);
+    h = mix(h, &impl_->screen.start_row, sizeof impl_->screen.start_row);
+    h = mix(h, &impl_->sound_hash, sizeof impl_->sound_hash);
+    h = mix(h, m.colram.data(), m.colram.size() * 2);
+    h = mix(h, m.fb.data(), m.fb.size() * 2);
+    return h;
+}
+
+// The game's state: RAM without what only the way it runs leaves there (the processes' stacks, stack pointers and
+// registers saved over a sleep,
+// the DMA queue, the debug load meter), CMOS, the picture, the palette and the sound board's bytes. Code that does
+// what the original does in another way (native C++) must keep exactly this the same (docs/AUDIT.md 4).
+uint64_t Core::game_hash() const
+{
+    const machine::Machine &m = impl_->m;
+    uint64_t h = 0xCBF29CE484222325ull;
+    size_t at = 0;
+    for (const auto &[lo, hi] : impl_->game_skip) {
+        if (lo > at) h = mix(h, m.ram.data() + at, lo - at);
+        at = hi;
+    }
+    if (at < m.ram.size()) h = mix(h, m.ram.data() + at, m.ram.size() - at);
+    return h ^ (visible_hash() * 0x9E3779B97F4A7C15ull);
+}
+
+uint64_t Core::visible_hash() const
+{
+    const machine::Machine &m = impl_->m;
+    uint64_t h = 0xCBF29CE484222325ull;
+    h = mix(h, m.cmos.data(), machine::kCmosBytes);
+    h = mix(h, &impl_->screen.start_row, sizeof impl_->screen.start_row);
+    h = mix(h, &impl_->sound_hash, sizeof impl_->sound_hash);
+    h = mix(h, m.colram.data(), m.colram.size() * 2);
+    h = mix(h, m.fb.data(), m.fb.size() * 2);
+    return h;
+}
+
+std::string Core::native_report() const { return native::report(impl_->m.cpu.executed); }
+uint32_t Core::symbol(const char *name) const { return impl_->m.symbol(name); }
+void Core::poke32(uint32_t addr, uint32_t value) { gsp_wr(&impl_->m.cpu, addr, 32, value); }
+uint32_t Core::peek32(uint32_t addr) const { return gsp_rd(&impl_->m.cpu, addr, 32); }
+uint64_t Core::frame_count() const { return impl_->m.frames; }
+uint64_t Core::blit_count() const { return impl_->blits; }
+std::vector<int> Core::take_sound_bytes()
+{
+    std::vector<int> out;
+    out.swap(impl_->sound_bytes);
+    return out;
+}
+std::string Core::blit_features() const
+{
+    std::string out;
+    for (const auto &[name, n] : impl_->features) out += name + " " + std::to_string(n) + "\n";
+    if (impl_->dirq_addr) out += "dirq_taken_by_engine " + std::to_string(impl_->dirq_taken) + "\n";
+    return out;
+}
+int Core::game_state() const { return impl_->gamstate; }
+void Core::set_frame_insns(int32_t n) { impl_->m.frame_insns = n; }
+
+void Core::enable_dispatch_profile()
+{
+    gsp_t &c = impl_->m.cpu;
+    impl_->dispatches.prev = c.trace;
+    impl_->dispatches.prev_user = c.trace_user;
+    c.trace_user = &impl_->dispatches;
+    c.trace = [](gsp_t *cpu, void *user) {
+        auto &p = *static_cast<Impl::Prof *>(user);
+        if (p.prev) p.prev(cpu, p.prev_user);
+        auto &prev = p.by_pc[p.last_pc];
+        prev[1] += cpu->executed - p.last_exec;
+        prev[2] += native::native_insns - p.last_native;
+        const uint64_t orig = (cpu->executed - p.last_exec) - (native::native_insns - p.last_native);
+        if (orig) p.frame_orig[p.last_pc] += orig;
+        p.last_pc = cpu->pc;
+        p.last_exec = cpu->executed;
+        p.last_native = native::native_insns;
+        p.by_pc[cpu->pc][0]++;
+    };
+}
+
+Core::FrameOriginal Core::take_frame_original()
+{
+    FrameOriginal r;
+    std::map<std::string, uint64_t> by_name;
+    for (const auto &[pc, n] : impl_->dispatches.frame_orig) {
+        r.total += n;
+        uint32_t off = 0;
+        const char *sym = impl_->symbol_at(pc, off);
+        by_name[sym ? sym : "?"] += n;
+        if (n > r.top) {
+            r.top = n;
+            r.top_name = sym ? sym : "?";
+        }
+    }
+    std::vector<std::pair<uint64_t, std::string>> names;
+    for (const auto &[name, n] : by_name) names.push_back({n, name});
+    std::sort(names.rbegin(), names.rend());
+    for (const auto &[n, name] : names) {
+        if (!r.all.empty()) r.all += ';';
+        r.all += name + "=" + std::to_string(n);
+    }
+    impl_->dispatches.frame_orig.clear();
+    return r;
+}
+
+bool Core::write_dispatch_profile(const std::string &path) const
+{
+    std::vector<std::pair<uint64_t, uint32_t>> v;
+    for (const auto &d : impl_->dispatches.by_pc) v.push_back({d.second[0], d.first});
+    std::sort(v.rbegin(), v.rend());
+    FILE *f = std::fopen(path.c_str(), "w");
+    if (!f) return false;
+    for (const auto &e : v) {
+        uint32_t off = 0;
+        const char *sym = impl_->symbol_at(e.second, off);
+        const auto &a = impl_->dispatches.by_pc.at(e.second);
+        std::fprintf(f, "%12llu %08X %s+0x%X insns %llu native %llu\n", static_cast<unsigned long long>(e.first),
+                     static_cast<unsigned>(e.second), sym ? sym : "?", static_cast<unsigned>(off),
+                     static_cast<unsigned long long>(a[1]), static_cast<unsigned long long>(a[2]));
+    }
+    std::fclose(f);
+    return true;
+}
+// The core's own state after the machine's: what the game's state hash takes besides the machine (the sound so far,
+// the picture's first row) and the sound bytes not taken yet.
+bool Core::save_state(const std::string &path)
+{
+    std::string extra;
+    const auto put = [&](const void *p, size_t n) { extra.append(static_cast<const char *>(p), n); };
+    put(&impl_->sound_hash, sizeof impl_->sound_hash);
+    put(&impl_->screen.start_row, sizeof impl_->screen.start_row);
+    const uint32_t n = static_cast<uint32_t>(impl_->sound_bytes.size());
+    put(&n, 4);
+    put(impl_->sound_bytes.data(), n * sizeof(int));
+    return impl_->m.save_state(path, extra);
+}
+bool Core::load_state(const std::string &path)
+{
+    std::string extra;
+    if (!impl_->m.load_state(path, &extra)) return false;
+    size_t at = 0;
+    const auto get = [&](void *p, size_t n) {
+        if (at + n > extra.size()) return false;
+        std::memcpy(p, extra.data() + at, n);
+        at += n;
+        return true;
+    };
+    uint32_t n = 0;
+    if (!get(&impl_->sound_hash, sizeof impl_->sound_hash) ||
+        !get(&impl_->screen.start_row, sizeof impl_->screen.start_row) || !get(&n, 4))
+        return false;
+    impl_->sound_bytes.resize(n);
+    return get(impl_->sound_bytes.data(), n * sizeof(int));
+}
+
+}  // namespace wwf

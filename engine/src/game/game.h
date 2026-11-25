@@ -1,0 +1,161 @@
+// The game rewritten in plain C++ (docs/AUDIT.md 4): the layer between it and the machine that still runs the rest.
+//
+// Code here does what a routine of the original does, in its own way: no instruction blocks, no budget, no stopping
+// half way. What must come out the same is the game's state (Core::game_hash, --trace-game: RAM without stacks and
+// saved registers, the picture, palette, sound, CMOS), checked frame by frame against the original (tools/fastcheck.py
+// --game, the natives_* tests). The game's data still lives in the machine's RAM, read and written through the
+// helpers below; routines not rewritten yet are called synchronously (call), processes sleep and are created as the
+// original's macros do (sleep, create). The registers of a process (A8-A11) are its locals, kept over a sleep.
+#pragma once
+#include <cstdint>
+#include <initializer_list>
+#include <string>
+#include <utility>
+
+#include "cpu/gsp.h"
+#include "native/native.h"
+
+namespace wwf::game {
+
+using native::SymbolLookup;
+
+enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, SP, B0 };
+
+// Memory (bit addresses). Words are read as the game reads them (field 0: its sign extension).
+inline uint32_t rd_word(gsp_t *c, uint32_t a) { return gsp_ld(c, a, 0); }
+inline uint32_t rd_long(gsp_t *c, uint32_t a) { return gsp_rd(c, a, 32); }
+inline void wr_word(gsp_t *c, uint32_t a, uint32_t v) { gsp_wr(c, a, 16, v & 0xFFFFu); }
+inline void wr_long(gsp_t *c, uint32_t a, uint32_t v) { gsp_wr(c, a, 32, v); }
+
+// The process running now (A13) and its fields (MPROC.EQU).
+struct Process {
+    gsp_t *c;
+    uint32_t base;
+    static constexpr uint32_t kPtime = 0x30, kPdata = 0x100;
+    explicit Process(gsp_t *cpu) : c(cpu), base(cpu->r[A13]) {}
+    uint32_t data_long(uint32_t off) const { return rd_long(c, base + kPdata + off); }
+    void set_data_long(uint32_t off, uint32_t v) const { wr_long(c, base + kPdata + off, v); }
+};
+
+// CALLA of a routine (original or native) that comes back: the registers given are set first; false if the machine
+// stopped (a fault).
+//
+// `depth`: how many calls deep the original is there, counted from the process's own level (1: the process calls it).
+// It matters: the game's random numbers mix in the stack pointer (UTIL.ASM RNDRNG and the like: ADD SP), so a
+// routine must run with the stack as deep as in the original, also when the routines between are C++ now.
+inline bool call(gsp_t *c, uint32_t addr, std::initializer_list<std::pair<int, uint32_t>> regs = {}, int depth = 1)
+{
+    for (const auto &[r, v] : regs) c->r[r] = v;
+    const uint32_t frames = 32u * static_cast<uint32_t>(depth - 1);  // the return addresses of the levels between
+    c->r[SP] -= frames;
+    const bool ok = gsp_call(c, addr) != 0;
+    c->r[SP] += frames;
+    return ok;
+}
+
+// The stack frame of a call the C++ makes as a plain function call where the original CALLAs (or CALLRs): held while
+// the rewritten routine runs, the routines it calls run as deep as in the original (see `depth` above).
+struct Frame {
+    gsp_t *c;
+    explicit Frame(gsp_t *cpu) : c(cpu) { c->r[SP] -= 32; }
+    ~Frame() { c->r[SP] += 32; }
+    Frame(const Frame &) = delete;
+    Frame &operator=(const Frame &) = delete;
+};
+
+// A rewritten routine that the original's code still calls: registered at its address (gsp_native_register), its
+// native entry ends with this - back to the caller, as RETS.
+inline int returns(gsp_t *c)
+{
+    c->pc = gsp_pop(c);
+    return 1;
+}
+
+// The process sleeps `ticks` and wakes at `wake` (SLEEP / SLEEPK: a0 = ticks, CALLA PRCSLP). Ends the native entry:
+// its return value.
+inline int sleep(gsp_t *c, uint32_t prcslp, uint32_t ticks, uint32_t wake)
+{
+    c->r[A0] = ticks;
+    return native::call_original(c, prcslp, wake);
+}
+
+// The process ends (DIE: JAUC SUCIDE). Ends the native entry: its return value.
+inline int die(gsp_t *c, uint32_t sucide)
+{
+    c->pc = sucide;
+    return 1;
+}
+
+// A new process (CREATE: a1 = its id, a7 = where it starts; it gets A8-A11 as they are now).
+inline bool create(gsp_t *c, uint32_t getprc, uint32_t id, uint32_t start)
+{
+    return call(c, getprc, {{A1, id}, {A7, start}});
+}
+
+// Rewritten routines the other files call (a plain call: the caller holds the original's stack Frame).
+void confine_wrestler(gsp_t *c);  // confine.cpp
+void are_we_in_ring(gsp_t *c);    // ring_out.cpp
+void set_collision_boxes(gsp_t *c);  // collision.cpp
+void overlap_collision(gsp_t *c);    // collision.cpp
+void check_collisions(gsp_t *c);     // hits.cpp
+bool animate_wrestler(gsp_t *c);     // anim.cpp (false: the machine stopped)
+bool animate_wrestler1(gsp_t *c);
+bool animate_wrestler2(gsp_t *c);
+bool change_anim1(gsp_t *c);         // A0: the script
+bool change_anim1a(gsp_t *c);
+bool change_anim2(gsp_t *c);
+bool change_anim2a(gsp_t *c);
+bool run_move(gsp_t *c, uint32_t addr);  // strikes.cpp: a wrestler's handler or move at its own level
+// leaves.cpp (WRESTLE / WRESTLE2 small routines; registers and flags as the original's).
+void get_opp_process(gsp_t *c);
+void get_opp_plyrmode(gsp_t *c);
+void get_process_ptr(gsp_t *c);
+void get_punch_dtime(gsp_t *c);
+void get_but_val_cur(gsp_t *c);
+void get_but_val_down(gsp_t *c);
+void get_stick_val_cur(gsp_t *c);
+void get_stick_val_down(gsp_t *c);
+void get_stick_val_up(gsp_t *c);
+void wres_get_but_val_down(gsp_t *c);
+void wres_get_stick_val_down(gsp_t *c);
+void wres_get_stick_val_up(gsp_t *c);
+void calc_line_x(gsp_t *c);
+void get_rope_x(gsp_t *c);
+void calc_ground_y(gsp_t *c);
+void set_wrestler_xflip(gsp_t *c);
+void is_a14_behind(gsp_t *c);
+void ck_ignore(gsp_t *c);
+void read_switches(gsp_t *c);
+void keep_attached(gsp_t *c);
+void master_keep_attached(gsp_t *c);
+// pins.cpp
+void ck_teammate_pin(gsp_t *c);
+void raisearm_check(gsp_t *c);
+void can_pin(gsp_t *c);
+// walk.cpp
+void convert_facing(gsp_t *c);
+void set_rotate_anim(gsp_t *c);
+void set_velocities(gsp_t *c);
+bool change_walk_anim(gsp_t *c);
+bool execute_walk(gsp_t *c);
+bool bounce_off_ropes(gsp_t *c);
+// images.cpp
+void get_mpart_offsets(gsp_t *c);
+void get_mpart_xsize(gsp_t *c);
+void do_roll(gsp_t *c);
+void tgt_ground(gsp_t *c);
+void set_target_offsets(gsp_t *c);
+void square_root(gsp_t *c);
+void rndrng0(gsp_t *c);
+bool change_image(gsp_t *c);
+// climb.cpp
+bool climb_turnbuckle(gsp_t *c);
+
+// Symbols at registration: every name must be there.
+struct Symbols {
+    const SymbolLookup &sym;
+    std::string &error;
+    uint32_t operator()(const char *name) const { return native::need(sym, name, error); }
+};
+
+}  // namespace wwf::game

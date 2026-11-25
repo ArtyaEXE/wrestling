@@ -1,0 +1,17 @@
+# Build output, test temp, caches (tools/build_engine.cmd, ctest, tools/fastcheck.py)
+/build/
+/Testing/
+__pycache__/
+*.pyc
+
+# Third-party sources: fetched at pinned commits (docs/STATUS.md "Закреплённые источники"), not ours to commit
+/third_party/
+
+# Old recomp-era artefacts (recomp removed 2026-11-24): its patches and reference dumps
+/patches/
+/reference/
+
+# Local machine state: the game's CMOS save, editor settings
+/wwf.cmos
+*.cmos
+/.vscode/

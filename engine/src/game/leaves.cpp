@@ -1,0 +1,431 @@
+// Small routines of the wrestler code (WRESTLE.ASM, WRESTLE2.ASM), rewritten in C++: the closest opponent and the
+// process table, the controls (switch words -> a player's buttons and stick; every wrestler's controls once a tick),
+// the ring's vertical lines (rope, mat edge: x at a z), where a wrestler stands (ring or floor), his facing (flip,
+// behind, moving away).
+//
+// Each is registered at its entry for the original's callers and callable from C++; the registers and flags they
+// leave are the original's (callers test the carry of is_a14_behind and ck_ignore, the Z of the switch readers).
+#include <string>
+#include <tuple>
+
+#include "game/game.h"
+#include "xlat/eq.h"
+
+namespace wwf::game {
+
+namespace {
+
+namespace P = eq::plyr;
+namespace G = eq::game;
+namespace D = eq::display;
+namespace R = eq::ring;
+namespace N = eq::anim;
+
+struct Addr {
+    uint32_t process_ptrs, punch_dtime1, but_offs, but_offs2, joy_offs, switches_cur, switches_down, switches_up,
+        mv_tbl, vln_right_rope, vln_left_rope, vln_right_matedge, vln_left_matedge, xflip_table, gamstate;
+} A;
+
+using native::Probe;
+using native::hit;
+Probe p_line_in("leaves (C++): calc_line_x: in range"), p_line_out("leaves (C++): calc_line_x: out of range"),
+    p_rope_left("leaves (C++): get_rope_x: left rope"), p_ground_outside("leaves (C++): calc_ground_y: outside"),
+    p_ground_mat("leaves (C++): calc_ground_y: climbing through: on the mat"),
+    p_xf_left("leaves (C++): set_wrestler_xflip: facing left"), p_behind("leaves (C++): is_a14_behind: behind"),
+    p_ck_ignore("leaves (C++): ck_ignore: moving away"), p_wres_drone("leaves (C++): wres_get_*: a drone"),
+    p_sw_immobile("leaves (C++): read_switches: immobilized"), p_sw_drone("leaves (C++): read_switches: a drone"),
+    p_sw_human("leaves (C++): read_switches: a human"), p_sw_left("leaves (C++): read_switches: facing left"),
+    p_att("leaves (C++): keep_attached: attached"), p_att_left("leaves (C++): keep_attached: holder faces left"),
+    p_master("leaves (C++): master_keep_attached: attached"),
+    p_master_lift("leaves (C++): master_keep_attached: lifted to the held one's floor");
+
+// MOVE *a,Rd (a load): N, Z from the value, V clear.
+uint32_t load(gsp_t *c, uint32_t addr, int field = 0)
+{
+    const uint32_t v = gsp_ld(c, addr, field);
+    GSP_NZ(c, v);
+    c->v = 0;
+    return v;
+}
+
+// The 5 button bits of player a0 in one switch word (a1 kept: PUSH / PULL; Z from the OR).
+void but_val(gsp_t *c, uint32_t switches)
+{
+    uint32_t *r = c->r;
+    const uint32_t keep = r[A1];
+    r[A1] = load(c, gsp_add(c, load(c, gsp_add(c, gsp_sll(c, r[A0], 4), A.but_offs2, 0)), switches, 0)) & 0x18;
+    r[A0] = load(c, gsp_add(c, load(c, gsp_add(c, gsp_sll(c, r[A0], 4), A.but_offs, 0)), switches, 0)) & 0x07;
+    c->z = (r[A0] |= r[A1]) == 0;
+    r[A1] = keep;
+}
+
+// The 4 stick bits of player a0 (Z: none).
+void stick_val(gsp_t *c, uint32_t switches)
+{
+    uint32_t *r = c->r;
+    r[A0] = load(c, gsp_add(c, load(c, gsp_add(c, gsp_sll(c, r[A0], 4), A.joy_offs, 0)), switches, 0)) & 0x0F;
+    c->z = r[A0] == 0;
+}
+
+// a0 = a wrestler: a human's switches (player a0's), a drone's own field.
+void wres_val(gsp_t *c, void (*human)(gsp_t *), uint32_t drone_field)
+{
+    uint32_t *r = c->r;
+    if ((r[A14] = load(c, r[A0] + P::PLYR_TYPE)) != 0) {
+        hit(p_wres_drone);
+        r[A0] = load(c, r[A0] + drone_field);
+        return;
+    }
+    r[A0] = load(c, r[A0] + P::PLYRNUM);
+    const Frame f(c);  // callr
+    human(c);
+}
+
+}  // namespace
+
+// a13's closest opponent -> a0 = his process.
+void get_opp_process(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    r[A0] = load(c, gsp_add(c, gsp_sll(c, load(c, r[A13] + P::CLOSEST_NUM), 5), A.process_ptrs, 0), 1);
+}
+
+// a13's closest opponent -> a0 = his PLYRMODE.
+void get_opp_plyrmode(gsp_t *c)
+{
+    get_opp_process(c);
+    c->r[A0] = load(c, c->r[A0] + P::PLYRMODE);
+}
+
+// a1 = a wrestler's number -> a0 = his process (a1 kept).
+void get_process_ptr(gsp_t *c)
+{
+    c->r[A0] = load(c, gsp_add(c, gsp_sll(c, c->r[A1], 5), A.process_ptrs, 0), 1);
+}
+
+// a0 = player -> a0 = ticks since his last punch press.
+void get_punch_dtime(gsp_t *c) { c->r[A0] = load(c, gsp_add(c, gsp_sll(c, c->r[A0], 4), A.punch_dtime1, 0)); }
+
+void get_but_val_cur(gsp_t *c) { but_val(c, A.switches_cur); }
+void get_but_val_down(gsp_t *c) { but_val(c, A.switches_down); }
+void get_stick_val_cur(gsp_t *c) { stick_val(c, A.switches_cur); }
+void get_stick_val_down(gsp_t *c) { stick_val(c, A.switches_down); }
+void get_stick_val_up(gsp_t *c) { stick_val(c, A.switches_up); }
+void wres_get_but_val_down(gsp_t *c) { wres_val(c, get_but_val_down, P::DRN_BUTDT); }
+void wres_get_stick_val_down(gsp_t *c) { wres_val(c, get_stick_val_down, P::DRN_JOYDT); }
+void wres_get_stick_val_up(gsp_t *c) { wres_val(c, get_stick_val_up, P::DRN_JOYUT); }
+
+// a6 = a vertical line table (z range, then x per z), a13 -> a0 = the line's x at his z (0 outside the range).
+void calc_line_x(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    r[A1] = load(c, r[A13] + P::OBJ_ZPOSINT);
+    r[A0] = load(c, r[A6] + 0x30);
+    gsp_sub(c, r[A1], r[A0], 0);
+    if (!(!(c->n ^ c->v) && !c->z)) {  // not below its range
+        r[A0] = load(c, r[A6] + 0x10);
+        r[A1] = gsp_sub(c, r[A1], r[A0], 0);
+        if (!(c->n ^ c->v)) {
+            hit(p_line_in);
+            r[A1] = gsp_add(c, gsp_sll(c, r[A1], 4), r[A6], 0);
+            r[A0] = load(c, r[A1] + 0x40);
+            return;
+        }
+    }
+    hit(p_line_out);
+    r[A0] = 0;
+    c->z = 1;
+}
+
+// a13 -> a0 = x of the nearer side rope at his z (a6 kept).
+void get_rope_x(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    const uint32_t keep = r[A6];
+    const Frame push(c);  // PUSH a6
+    r[A6] = A.vln_right_rope;
+    gsp_sub(c, r[A0] = load(c, r[A13] + P::OBJ_XPOSINT), R::RING_X_CENTER, 0);
+    if (!(!(c->n ^ c->v) && !c->z)) {
+        hit(p_rope_left);
+        r[A6] = A.vln_left_rope;
+    }
+    {
+        const Frame f(c);
+        calc_line_x(c);
+    }
+    r[A6] = keep;
+}
+
+// Where a13 stands: draw priority by side; outside the mat edges he is on the floor (INRING 1, not in the pre-game);
+// inside them, one climbing through the ropes is put on the mat (INRING 0).
+void calc_ground_y(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    if ((r[A0] = load(c, r[A13] + P::INRING)) == 0) {
+        r[A1] = 112;
+    } else {
+        r[A1] = 117;
+        gsp_sub(c, r[A0] = load(c, r[A13] + P::OBJ_ZPOSINT), 0x5BD, 0);
+        if (!(!(c->n ^ c->v) && !c->z)) r[A1] = 103;
+    }
+    gsp_st(c, r[A13] + P::OBJ_PRIORITY, 0, r[A1]);
+    r[A6] = A.vln_right_matedge;
+    {
+        const Frame f(c);
+        calc_line_x(c);
+    }
+    gsp_sub(c, r[A1] = load(c, r[A13] + P::OBJ_XPOSINT), r[A0], 0);
+    bool outside = !(c->n ^ c->v);
+    if (!outside) {
+        r[A6] = A.vln_left_matedge;
+        {
+            const Frame f(c);
+            calc_line_x(c);
+        }
+        gsp_sub(c, r[A1] = load(c, r[A13] + P::OBJ_XPOSINT), r[A0], 0);
+        outside = (c->n ^ c->v) || c->z;
+    }
+    if (outside) {
+        hit(p_ground_outside);
+        r[A0] = 0;
+        c->z = 1;
+        gsp_st(c, r[A13] + P::GROUND_Y, 0, 0);
+        gsp_sub(c, r[A0] = load(c, A.gamstate), G::INPREGAME2, 0);
+        if (!c->z) gsp_st(c, r[A13] + P::INRING, 0, r[A0] = 1);
+        return;
+    }
+    if ((r[A14] = load(c, r[A13] + P::CLIMBING_THRU)) != 0) {
+        hit(p_ground_mat);
+        gsp_st(c, r[A13] + P::GROUND_Y, 0, r[A0] = R::MAT_Y);
+        r[A0] = 0;
+        c->z = 1;
+        gsp_st(c, r[A13] + P::INRING, 0, 0);
+    }
+}
+
+// a0 = a wrestler: his image flipped unless he faces right.
+void set_wrestler_xflip(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    const bool right = ((r[A14] = load(c, r[A0] + P::FACING_DIR)) >> G::PLAYER_RIGHT_BIT) & 1;
+    r[A14] = load(c, r[A0] + P::OBJ_CONTROL);
+    if (!right) {
+        hit(p_xf_left);
+        r[A14] |= D::M_FLIPH;
+    } else {
+        r[A14] &= ~D::M_FLIPH;
+    }
+    c->z = r[A14] == 0;
+    gsp_st(c, r[A0] + P::OBJ_CONTROL, 0, r[A14]);
+}
+
+// a14 = a wrestler: C set when a13 has him behind (faces away from him). a1 kept.
+void is_a14_behind(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    const uint32_t a1 = load(c, r[A14] + P::OBJ_XPOSINT);
+    r[A14] = gsp_sub(c, load(c, r[A13] + P::OBJ_XPOSINT), a1, 0);
+    const int bit = c->n ? G::MOVE_RIGHT_BIT : G::MOVE_LEFT_BIT;  // he is on my right / my left
+    r[A14] = load(c, r[A13] + P::FACING_DIR);
+    c->z = !((r[A14] >> bit) & 1);
+    c->c = c->z;
+    if (c->c) hit(p_behind);
+}
+
+// C set (ignore the button) if he moves away from the way he faces (mv_tbl: the MOVE_DIR bit per NEW_FACING_DIR).
+void ck_ignore(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    r[A1] = load(c, r[A13] + P::MOVE_DIR);
+    r[A0] = load(c, gsp_add(c, gsp_sll(c, load(c, r[A13] + P::NEW_FACING_DIR), 5), A.mv_tbl, 0), 1);
+    c->z = !((r[A1] >> (r[A0] & 31)) & 1);
+    c->c = !c->z;
+    if (c->c) hit(p_ck_ignore);
+}
+
+// Once a tick, every wrestler's controls into his process: a human's from the switches, a drone's from its own
+// DRN_* fields (its "joystick"), none while immobilized. STICK_REL_* are the stick relative to his facing (mirrored
+// through xflip_table when he faces left).
+void read_switches(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    auto field = [&](uint32_t f) { return r[A10] + f; };
+    auto rel = [&](uint32_t stick) {  // a0 = the stick relative to his facing
+        r[A0] = stick;
+        c->z = !(((r[A14] = load(c, field(P::FACING_DIR))) >> G::PLAYER_RIGHT_BIT) & 1);
+        if (c->z) {
+            hit(p_sw_left);
+            r[A0] = load(c, gsp_add(c, gsp_sll(c, r[A0], 4), A.xflip_table, 0));
+        }
+    };
+    r[A9] = A.process_ptrs;
+    for (r[A11] = G::NUM_WRES; r[A11] != 0; r[A11]--) {
+        r[A10] = load(c, r[A9], 1);
+        r[A9] += 32;
+        if (!r[A10]) continue;
+        r[A14] = load(c, field(P::IMMOBILIZE_TIME));
+        if (!c->n && !c->z) {
+            hit(p_sw_immobile);
+            r[A14] = 0;
+            c->z = 1;
+            for (uint32_t f : {P::BUT_VAL_CUR, P::BUT_VAL_DOWN, P::BUT_VAL_UP, P::STICK_VAL_CUR, P::STICK_VAL_DOWN,
+                               P::STICK_VAL_UP, P::STICK_REL_CUR, P::STICK_REL_NEW})
+                gsp_st(c, field(f), 0, 0);
+            continue;
+        }
+        if ((r[A14] = load(c, field(P::PLYR_TYPE))) != 0) {
+            hit(p_sw_drone);
+            const uint32_t from[] = {P::DRN_BUT, P::DRN_BUTDT, P::DRN_BUTUT, P::DRN_JOY, P::DRN_JOYDT, P::DRN_JOYUT};
+            const uint32_t to[] = {P::BUT_VAL_CUR,   P::BUT_VAL_DOWN,   P::BUT_VAL_UP,
+                                   P::STICK_VAL_CUR, P::STICK_VAL_DOWN, P::STICK_VAL_UP};
+            for (int k = 0; k < 6; k++) gsp_st(c, field(to[k]), 0, gsp_ld(c, field(from[k]), 0));  // flags kept
+        } else {
+            hit(p_sw_human);
+            r[A8] = load(c, field(P::PLYRNUM));
+            r[A1] = gsp_sll(c, r[A8], 4);
+            r[A5] = load(c, gsp_add(c, r[A1], A.joy_offs, 0));
+            r[A6] = load(c, gsp_add(c, r[A1], A.but_offs, 0));
+            r[A7] = load(c, gsp_add(c, r[A1], A.but_offs2, 0));
+            for (const auto &[sw, f] : {std::pair{A.switches_cur, P::BUT_VAL_CUR},
+                                        std::pair{A.switches_down, P::BUT_VAL_DOWN},
+                                        std::pair{A.switches_up, P::BUT_VAL_UP}}) {
+                r[A1] = load(c, gsp_add(c, r[A7], sw, 0)) & 0x18;
+                r[A0] = load(c, gsp_add(c, r[A6], sw, 0)) & 0x07;
+                c->z = (r[A0] |= r[A1]) == 0;
+                gsp_st(c, field(f), 0, r[A0]);
+            }
+            for (const auto &[sw, f] : {std::pair{A.switches_cur, P::STICK_VAL_CUR},
+                                        std::pair{A.switches_down, P::STICK_VAL_DOWN},
+                                        std::pair{A.switches_up, P::STICK_VAL_UP}}) {
+                r[A0] = load(c, gsp_add(c, r[A5], sw, 0)) & 0x0F;
+                c->z = r[A0] == 0;
+                gsp_st(c, field(f), 0, r[A0]);
+            }
+        }
+        rel(load(c, field(P::STICK_VAL_CUR)));
+        gsp_st(c, field(P::STICK_REL_CUR), 0, r[A0]);
+        r[A0] = load(c, field(P::STICK_VAL_UP));
+        r[A1] = load(c, field(P::STICK_VAL_DOWN));
+        c->z = (r[A0] |= r[A1]) == 0;
+        if (!c->z) rel(load(c, field(P::STICK_VAL_CUR)));  // the stick changed
+        gsp_st(c, field(P::STICK_REL_NEW), 0, r[A0]);
+    }
+}
+
+namespace {
+
+// The attached one (b) put where the holder (h) holds him: h's position plus h's ATTACH_*OFF (x mirrored unless h
+// faces right). Leaves a0 = 1 with the flags of the last add (the callers test Z).
+void hold_at(gsp_t *c, uint32_t h, uint32_t b)
+{
+    uint32_t *r = c->r;
+    gsp_st(c, b + P::OBJ_YVEL, 1, r[A0] = 0);
+    c->z = 1;
+    auto follow = [&](uint32_t pos, uint32_t off) {
+        r[A0] = load(c, h + pos, 1);
+        r[A1] = gsp_sll(c, load(c, h + off), 16);
+        return gsp_add(c, r[A0], r[A1], 0);
+    };
+    gsp_st(c, b + P::OBJ_ZPOS, 1, r[A0] = follow(P::OBJ_ZPOS, P::ATTACH_ZOFF));
+    gsp_st(c, b + P::OBJ_YPOS, 1, r[A0] = follow(P::OBJ_YPOS, P::ATTACH_YOFF));
+    r[A0] = load(c, h + P::OBJ_XPOS, 1);
+    r[A1] = gsp_sll(c, load(c, h + P::ATTACH_XOFF), 16);
+    c->z = !(((r[A2] = load(c, h + P::FACING_DIR)) >> G::MOVE_RIGHT_BIT) & 1);
+    if (c->z) {
+        hit(p_att_left);
+        r[A1] = gsp_sub(c, 0, r[A1], 0);
+    }
+    gsp_st(c, b + P::OBJ_XPOS, 1, r[A0] = gsp_add(c, r[A0], r[A1], 0));
+    r[A0] = 1;  // movk
+}
+
+}  // namespace
+
+// a13 = the held one: put him where his holder (ATTACH_PROC) holds him. Z set (from the load) if not attached.
+void keep_attached(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    if ((r[A2] = load(c, r[A13] + P::ATTACH_PROC, 1)) == 0 || (r[A0] = load(c, r[A2] + P::ATTACH_PROC, 1)) == 0)
+        return;
+    hit(p_att);
+    hold_at(c, r[A2], r[A13]);
+}
+
+// a13 = the holder: put the one attached to him (a10 = ATTACH_PROC) where he holds him; one on the ground (not a
+// ghost) lifts the holder to stay at or above his y less the offset.
+void master_keep_attached(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    if ((r[A10] = load(c, r[A13] + P::ATTACH_PROC, 1)) == 0 || (r[A0] = load(c, r[A10] + P::ATTACH_PROC, 1)) == 0)
+        return;
+    hit(p_master);
+    r[A0] = load(c, r[A10] + P::OBJ_YPOS, 1);
+    r[A14] = gsp_sll(c, load(c, r[A10] + P::GROUND_Y), 16);
+    gsp_sub(c, r[A0], r[A14], 0);
+    if (!(!(c->n ^ c->v) && !c->z) && !(((r[A14] = load(c, r[A10] + P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1)) {
+        r[A0] = load(c, r[A10] + P::OBJ_YPOS, 1);
+        r[A14] = gsp_sll(c, load(c, r[A13] + P::ATTACH_YOFF), 16);
+        r[A0] = gsp_sub(c, r[A0], r[A14], 0);
+        r[A14] = load(c, r[A13] + P::OBJ_YPOS, 1);
+        gsp_sub(c, r[A0], r[A14], 0);
+        if (!((c->n ^ c->v) || c->z)) {
+            hit(p_master_lift);
+            gsp_st(c, r[A13] + P::OBJ_YPOS, 1, r[A0]);
+        }
+    }
+    hold_at(c, r[A13], r[A10]);
+}
+
+namespace {
+
+template <void (*F)(gsp_t *)>
+int entry(gsp_t *c)
+{
+    F(c);
+    return c->stop ? 1 : returns(c);
+}
+
+}  // namespace
+
+bool register_wrestle_leaves(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    A = {s("process_ptrs"), s("punch_dtime1"), s("but_offs"), s("but_offs2"), s("joy_offs"), s("switches_cur"),
+         s("switches_down"), s("switches_up"), s("mv_tbl"), s("vln_right_rope"), s("vln_left_rope"),
+         s("vln_right_matedge"), s("vln_left_matedge"), s("__blk335#xflip_table"), s("GAMSTATE")};
+    if (!error.empty()) return false;
+    const std::tuple<const char *, gsp_native_fn> regs[] = {
+        {"get_opp_plyrmode", entry<get_opp_plyrmode>},
+        {"get_opp_process", entry<get_opp_process>},
+        {"get_process_ptr", entry<get_process_ptr>},
+        {"get_punch_dtime", entry<get_punch_dtime>},
+        {"get_but_val_cur", entry<get_but_val_cur>},
+        {"get_but_val_down", entry<get_but_val_down>},
+        {"get_stick_val_cur", entry<get_stick_val_cur>},
+        {"get_stick_val_down", entry<get_stick_val_down>},
+        {"get_stick_val_up", entry<get_stick_val_up>},
+        {"wres_get_but_val_down", entry<wres_get_but_val_down>},
+        {"wres_get_stick_val_down", entry<wres_get_stick_val_down>},
+        {"wres_get_stick_val_up", entry<wres_get_stick_val_up>},
+        {"calc_line_x", entry<calc_line_x>},
+        {"get_rope_x", entry<get_rope_x>},
+        {"calc_ground_y", entry<calc_ground_y>},
+        {"set_wrestler_xflip", entry<set_wrestler_xflip>},
+        {"is_a14_behind", entry<is_a14_behind>},
+        {"ck_ignore", entry<ck_ignore>},
+        {"read_switches", entry<read_switches>},
+        {"keep_attached", entry<keep_attached>},
+        {"master_keep_attached", entry<master_keep_attached>},
+    };
+    for (const auto &[name, fn] : regs) {
+        const uint32_t addr = s(name);
+        if (!error.empty()) return false;
+        if (!gsp_native_register(addr, 1, fn, name)) {
+            error = std::string("cannot register ") + name + " (C++)";
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace wwf::game

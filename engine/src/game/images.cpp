@@ -1,0 +1,294 @@
+// More small routines of the wrestler code, rewritten in C++: multi-part images (WRESTLE2.ASM get_mpart_offsets,
+// get_mpart_xsize), an object's image (change_image), rolling on the mat (do_roll), target offsets (TABLES.ASM
+// set_target_offsets, tgt_ground), the square root (SQUARE.ASM) and UTIL.ASM RNDRNG0. Registers and flags are the
+// original's; RNDRNG0 stirs SP into RAND, so it runs as deep as the original.
+#include <string>
+#include <tuple>
+
+#include "game/game.h"
+#include "xlat/eq.h"
+
+namespace wwf::game {
+
+namespace {
+
+namespace P = eq::plyr;
+namespace G = eq::game;
+
+constexpr uint32_t kIpcount = 0xFFFFFFF0u, kIsizex = 0x00, kIanioffx = 0x20, kIanioffy = 0x30, kIcbz = 0xF0,
+                   kIcpbz = 0x70;  // a multi-part image: its header, then its parts
+constexpr uint32_t kOctrl = 0xF0, kOsag = 0x110, kOsize = 0x130, kOimg = 0x170, kOdxoff = 0x220, kOdyoff = 0x230,
+                   kIsize = 0x00, kIsag = 0x40, kIctrl = 0x60, kRom = 0x07800000u;
+constexpr uint32_t kHcount = 0xC00001C0u;
+
+struct Addr {
+    uint32_t roll_table, target_mode_table, sqroot_tab, rand, anierr;
+} A;
+
+using native::Probe;
+using native::hit;
+Probe p_roll("images (C++): do_roll: rolls"), p_noroll("images (C++): do_roll: no roll"),
+    p_parts("images (C++): a multi-part image: more parts"), p_sqrt_big("images (C++): square_root: large"),
+    p_image_error("images (C++): change_image: bad image (original)");
+
+uint32_t load(gsp_t *c, uint32_t addr, int field = 0)
+{
+    const uint32_t v = gsp_ld(c, addr, field);
+    GSP_NZ(c, v);
+    c->v = 0;
+    return v;
+}
+bool le(const gsp_t *c) { return (c->n ^ c->v) || c->z; }
+
+}  // namespace
+
+// a0 = a multi-part image -> a0 = the largest y offset (high half) : the largest x offset (low half). a1, a2, a9 kept.
+void get_mpart_offsets(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    const uint32_t a1 = r[A1], a2 = r[A2], a9 = r[A9];
+    r[A9] = load(c, r[A0] + kIpcount);
+    r[A1] = load(c, r[A0] + kIanioffx);
+    r[A2] = load(c, r[A0] + kIanioffy);
+    r[A0] = gsp_add(c, r[A0], kIcbz, 0);
+    r[A9] = gsp_sub(c, r[A9], 1, 0);
+    if (!le(c)) {
+        hit(p_parts);
+        do {
+            r[A14] = load(c, r[A0] + kIanioffx);
+            if (gsp_sub(c, r[A14], r[A1], 0), !le(c)) r[A1] = r[A14];
+            r[A14] = load(c, r[A0] + kIanioffy);
+            if (gsp_sub(c, r[A14], r[A2], 0), !le(c)) r[A2] = r[A14];
+            r[A0] = gsp_add(c, r[A0], kIcpbz, 0);
+        } while (--r[A9] != 0);
+    }
+    r[A2] = gsp_sla(c, r[A2], 16);
+    r[A0] = r[A2];
+    r[A1] = gsp_zext(r[A1], c->fs[0]);
+    c->z = (r[A0] |= r[A1]) == 0;
+    r[A1] = a1, r[A2] = a2, r[A9] = a9;
+}
+
+// a0 = a multi-part image -> a0 = its width over all parts. a1-a3, a9 kept.
+void get_mpart_xsize(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    const uint32_t a1 = r[A1], a2 = r[A2], a3 = r[A3], a9 = r[A9];
+    r[A9] = load(c, r[A0] + kIpcount);
+    r[A1] = load(c, r[A0] + kIanioffx);
+    r[A2] = gsp_sub(c, load(c, r[A0] + kIsizex), r[A1], 0);
+    r[A0] = gsp_add(c, r[A0], kIcbz, 0);
+    r[A9] = gsp_sub(c, r[A9], 1, 0);
+    if (!c->z) {
+        hit(p_parts);
+        do {
+            r[A14] = load(c, r[A0] + kIanioffx);
+            if (gsp_sub(c, r[A14], r[A1], 0), !le(c)) r[A1] = r[A14];
+            r[A14] = load(c, r[A0] + kIsizex);
+            r[A3] = load(c, r[A0] + kIanioffx);
+            r[A14] = gsp_sub(c, r[A14], r[A3], 0);
+            if (gsp_sub(c, r[A14], r[A2], 0), !le(c)) r[A2] = r[A14];
+            r[A0] = gsp_add(c, r[A0], kIcpbz, 0);
+        } while (--r[A9] != 0);
+    }
+    r[A0] = gsp_add(c, r[A2], r[A1], 0);
+    r[A1] = a1, r[A2] = a2, r[A3] = a3, r[A9] = a9;
+}
+
+// Lying on the mat, a13 rolls up or down with the stick (not when held within 6 of Z_BOUND): z velocity and the
+// rolling image from his roll table. Z set (a0 = 0) if he doesn't roll.
+void do_roll(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    r[A0] = load(c, r[A13] + P::OBJ_ZPOSINT);
+    bool roll = true;
+    if ((r[A14] = load(c, r[A13] + P::Z_BOUND)) != 0) {
+        r[A14] = native::abs_(c, gsp_sub(c, r[A14], r[A0], 0));
+        if (gsp_sub(c, r[A14], 6, 0), le(c)) roll = false;
+    }
+    if (roll) {
+        r[A0] = load(c, r[A13] + P::STICK_VAL_CUR) & (G::MOVE_UP | G::MOVE_DOWN);
+        c->z = r[A0] == 0;
+        roll = !c->z;
+    }
+    if (!roll) {
+        hit(p_noroll);
+        r[A0] = 0;
+        c->z = 1;
+        gsp_st(c, r[A13] + P::OBJ_ZVEL, 1, 0);
+        return;
+    }
+    hit(p_roll);
+    r[A14] = load(c, gsp_add(c, gsp_sll(c, load(c, r[A13] + P::WRESTLERNUM), 5), A.roll_table, 0), 1);
+    r[A1] = load(c, r[A14]);  // the roll speed
+    r[A14] += 16;
+    r[A2] = load(c, r[A14], 1);  // the z velocity
+    r[A14] += 32;
+    c->z = !((r[A0] >> G::MOVE_DOWN_BIT) & 1);
+    if (c->z) {
+        r[A1] = gsp_sub(c, 0, r[A1], 0);
+        r[A2] = gsp_sub(c, 0, r[A2], 0);
+    }
+    gsp_st(c, r[A13] + P::OBJ_ZVEL, 1, r[A2]);
+    r[A0] = load(c, r[A13] + P::ROLL_POS);
+    r[A1] = gsp_add(c, r[A1], r[A0], 0) & 0xFF;
+    c->z = r[A1] == 0;
+    gsp_st(c, r[A13] + P::ROLL_POS, 0, r[A1]);
+    r[A0] = load(c, r[A14], 1);  // the frames
+    r[A14] += 32;
+    gsp_mpyu(c, A0, A1);
+    r[A1] = gsp_sll(c, gsp_srl(c, r[A1], 16), 5);
+    r[A14] = gsp_add(c, r[A14], r[A1], 0);
+    r[A0] = load(c, load(c, r[A14], 1), 1);
+    gsp_st(c, r[A13] + P::CUR_FRAME, 1, r[A0]);
+}
+
+void tgt_ground(gsp_t *c)
+{
+    c->r[A14] = 0;
+    c->z = 1;
+    gsp_st(c, c->r[A13] + P::TGT_YOFF, 0, 0);
+}
+
+// Target offsets for target area a0 of the wrestler a11 in his mode (a table per mode: 5 areas per wrestler, 3
+// words each).
+void set_target_offsets(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    r[A14] = load(c, r[A11] + P::WRESTLERNUM);
+    r[A1] = 5;
+    gsp_mpyu(c, A14, A1);
+    r[A1] = gsp_add(c, r[A1], r[A0], 0);
+    r[A0] = 3 * 16;
+    gsp_mpyu(c, A0, A1);
+    r[A0] = load(c, gsp_add(c, gsp_sll(c, load(c, r[A11] + P::PLYRMODE), 5), A.target_mode_table, 0), 1);
+    r[A1] = gsp_add(c, r[A1], r[A0], 0);
+    gsp_st(c, r[A13] + P::TGT_XOFF, 0, r[A0] = load(c, r[A1]));
+    r[A1] += 16;
+    gsp_st(c, r[A13] + P::TGT_YOFF, 0, r[A0] = load(c, r[A1]));
+    r[A1] += 16;
+    gsp_st(c, r[A13] + P::TGT_ZOFF, 0, r[A0] = load(c, r[A1]));
+}
+
+// a0 -> its square root, by table: a0 / 32 brought into the table's 10 bits, looked up, scaled back.
+void square_root(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    r[A0] = gsp_srl(c, r[A0], 5);
+    const uint32_t t = r[A0];  // lmo a0,a1
+    int q = 31;
+    if (t)
+        while (!(t >> q)) q--;
+    r[A1] = t ? 31u - static_cast<uint32_t>(q) : 0;
+    r[A1] = gsp_add(c, gsp_sub(c, 0, r[A1], 0), 32, 0);
+    r[A14] = 0;
+    c->z = 1;
+    r[A1] = gsp_sub(c, r[A1], 10, 0);
+    if (!le(c)) {
+        hit(p_sqrt_big);
+        r[A1] = gsp_srl(c, gsp_add(c, r[A1], 1, 0), 1);
+        r[A14] = r[A1];
+        r[A1] = gsp_sub(c, 0, gsp_sll(c, r[A1], 1), 0);
+        r[A0] = gsp_srl(c, r[A0], (0u - r[A1]) & 31);  // srl a1,a0
+    }
+    r[A0] = gsp_add(c, gsp_sll(c, r[A0], 3), A.sqroot_tab, 0);
+    r[A0] = gsp_sext(gsp_rd(c, r[A0], 8), 8);  // movb
+    GSP_NZ(c, r[A0]);
+    r[A0] = gsp_srl(c, gsp_sll(c, r[A0], 24), 24);
+    r[A0] = gsp_sll(c, r[A0], r[A14] & 31);
+}
+
+// a0 = range -> a0 = 0..range (the high half of RAND * (range+1)). RAND is stirred with itself, the video beam
+// position (HCOUNT) and SP.
+void rndrng0(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    r[A1] = load(c, A.rand, 1);
+    r[A1] = gsp_rl(c, r[A1], r[A1] & 31);
+    r[A14] = load(c, kHcount);
+    r[A1] = gsp_rl(c, r[A1], r[A14] & 31);
+    r[A1] = gsp_add(c, r[A1], r[SP], 0);
+    gsp_st(c, A.rand, 1, r[A1]);
+    r[A0] = gsp_add(c, r[A0], 1, 0);
+    gsp_mpyu(c, A1, A0);
+}
+
+// a8 = an object, a0 = an image header, a1 = a control word: the object shows that image. An image below ROM is a
+// bad pointer: the original logs it (#anierr) - that path is its.
+bool change_image(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    const uint32_t a2 = r[A2], a3 = r[A3];
+    gsp_sub(c, r[A0], kRom, 0);
+    if (c->c) {
+        hit(p_image_error);
+        // On at #anierr as the original is there: the return slot, then PUSH a2,a3 (#anierr pulls them, RETS).
+        const uint32_t slot = r[SP], kept = rd_long(c, slot);
+        wr_long(c, slot, kGspBack);
+        wr_long(c, slot - 32, a2);
+        wr_long(c, slot - 64, a3);
+        r[SP] = slot - 64;
+        const bool ok = gsp_run_until(c, A.anierr, kGspBack) != 0;
+        r[SP] = slot;
+        wr_long(c, slot, kept);
+        return ok;
+    }
+    r[A2] = r[A0];
+    r[A3] = r[A1];
+    gsp_st(c, r[A8] + kOimg, 1, r[A2]);
+    gsp_st(c, r[A8] + kOsize, 1, gsp_ld(c, r[A2] + kIsize, 1));
+    gsp_st(c, r[A8] + kOsag, 1, gsp_ld(c, r[A2] + kIsag, 1));
+    gsp_st(c, r[A8] + kOdxoff, 0, gsp_ld(c, r[A2] + kIanioffx, 0));
+    gsp_st(c, r[A8] + kOdyoff, 0, gsp_ld(c, r[A2] + kIanioffy, 0));
+    c->fs[0] = 5;  // setf 5,0,0: the image's pixel size bits
+    c->fe[0] = 0;
+    gsp_st(c, r[A8] + kOctrl + 7, 0, gsp_ld(c, r[A2] + kIctrl + 7, 0));
+    c->fs[0] = 6;  // setf 6,0,0: the control word's flip bits
+    c->fe[0] = 0;
+    gsp_st(c, r[A8] + kOctrl, 0, r[A3]);
+    c->fs[0] = 16;  // setf 16,1,0
+    c->fe[0] = 1;
+    r[A2] = a2, r[A3] = a3;
+    return true;
+}
+
+namespace {
+
+template <void (*F)(gsp_t *)>
+int entry(gsp_t *c)
+{
+    F(c);
+    return c->stop ? 1 : returns(c);
+}
+int entry_image(gsp_t *c)
+{
+    change_image(c);
+    return c->stop ? 1 : returns(c);
+}
+
+}  // namespace
+
+bool register_images(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    A = {s("__blk256#roll_table"), s("__blk185#mode_table"), s("__blk1#sqroot_tab"), s("RAND"), 0};
+    A.anierr = s("change_image") + 0x210;  // #anierr (0xFF82CB00: after the 0x210 bits before it)
+    if (!error.empty()) return false;
+    const std::tuple<const char *, gsp_native_fn> regs[] = {
+        {"get_mpart_offsets", entry<get_mpart_offsets>}, {"get_mpart_xsize", entry<get_mpart_xsize>},
+        {"do_roll", entry<do_roll>},                     {"tgt_ground", entry<tgt_ground>},
+        {"set_target_offsets", entry<set_target_offsets>}, {"square_root", entry<square_root>},
+        {"RNDRNG0", entry<rndrng0>},                     {"change_image", entry_image},
+    };
+    for (const auto &[name, fn] : regs) {
+        const uint32_t addr = s(name);
+        if (!error.empty()) return false;
+        if (!gsp_native_register(addr, 1, fn, name)) {
+            error = std::string("cannot register ") + name + " (C++)";
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace wwf::game

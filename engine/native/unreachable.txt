@@ -1,0 +1,178 @@
+# Branches and native entries no session reaches because the shipped game (historicalsource 1280555, the modules
+# WRESTLE.CMD links) never takes them, each with the evidence. tools/coverage_union.py lists these apart from the real gaps.
+# Format: <probe or native name> | <reason>
+
+anim/ANI_ZIP (no-op)                       | ANI_ZIP traps (LOCKUP) in the original's DEBUG build; no script uses it
+anim/ANI_SOUND: footstep                    | run_snd only in ADMSEQ1 (Adam Bomb, not linked) and commented out in DNKSEQ1
+anim/ANI_SOUND: footstep too soon           | same as the footstep
+anim/ANI_SOUND: table sound                 | no linked script passes a negative sound to ANI_SOUND
+anim@after triple_sound (footstep)          | same as the footstep
+anim@_ani_sound #done                       | entered natively only as wrtable_sound's return (table sound, never used)
+anim/ANI_LOOP: pinned, announcer checked    | needs the pinner to have been pinned this round; never seen in 6 x 40000-frame monkey matches + all sessions
+anim@after EXISTP                           | same as ANI_LOOP: pinned
+get_mpart_offsets: more parts | tools/xlat/ximg.py builds every wrestler frame as ONE piece (to audit: the real image ROM keeps the split) (IPCOUNT = 1; the original split frames into up to 5 rectangles to save ROM), so the loop over further parts never runs in this build
+get_mpart_xsize: more parts | same: IPCOUNT is always 1 (genimg.py frame_header)
+anim/ANI_LEAPATOPP: opponent running (a0 = 0) | tests a0 == 0, but the interpreter enters every handler with `jump a0`: a0 is the handler's own address, never 0 (dead code in ANIM.ASM)
+do_roll                                     | entered only from native code (waitroll, call_leaf), not through its hooked entry; its body is compared through its branch probes
+get_mpart_offsets                           | same: called only by native ANI_SUPERSLAVE2 (call_leaf)
+get_mpart_xsize                             | same: called only by native ANI_SUPERSLAVE2 (call_leaf)
+change_image: bad image (original logs it) | debug guard: an image pointer below ROM is a bug (ERRORLOG); the shipped data never has one
+fastanic: bad image (original logs it)      | debug guard: an image pointer below ROM is a bug (ERRORLOG); the shipped data never has one
+ropes #tightloop: a9 not rope_update        | a9 is set by `movi rope_update,a9` before the loop and never changed
+drone_main@after drone_seek                 | the return of drone_seek inside #scplp: entered only when the native drone_seek (call_leaf) stops at one of its 3-6 blocks and the original finishes it - rare; the same code runs natively after every drone_seek (probes "script: seek*")
+script: unknown inline code (original)      | all 22 DS_CODE pieces of the linked game (DRONE.ASM only; grep DS_CODE *.ASM) are in drone.cpp script_code[]
+drone_seek                                  | now called only from native code (the scripts' code, call_leaf); its body is compared through probes "seekxz:*" / "script: seek*"
+drone_chkrun                                | entered only from the native interpreter (DS_CALL, call_leaf); body compared through probes "drone_chkrun:*"
+drone_main@after CHECK_COMBO_GO             | CHECK_COMBO_GO is native (call_leaf): its return is entered only if that leaf stops at a block - rare; the same code runs natively after every call
+drone_chrg #yok code                        | DS_CODE pieces: run inline by the native interpreter (#njmp); the hooked entry fires only if the interpreter stops exactly at #njmp's block. Bodies compared through probes "script code*", "drn_*"
+drone_chrg #bam code                        | same (DS_CODE piece run inline)
+drone_chrg #dnk2 code                       | same (DS_CODE piece run inline)
+drone_chrg #run code                        | same (DS_CODE piece run inline)
+drn_combo code                              | same (DS_CODE piece run inline)
+drn_seek code                               | same (DS_CODE piece run inline)
+drn_seekclose code                          | same (DS_CODE piece run inline)
+drn_retreat code                            | same (DS_CODE piece run inline)
+drn_retreat code 2                          | same (DS_CODE piece run inline)
+drn_run code                                | same (DS_CODE piece run inline)
+drn_oprun code                              | same (DS_CODE piece run inline)
+drn_roll code                               | same (DS_CODE piece run inline)
+drn_roll code 2                             | same (DS_CODE piece run inline)
+drn_climbtb code                            | same (DS_CODE piece run inline)
+drn_ontb code                               | same (DS_CODE piece run inline)
+drn_inair code                              | same (DS_CODE piece run inline)
+drn_opinair code                            | same (DS_CODE piece run inline)
+drn_opinair code 2                          | same (DS_CODE piece run inline)
+drn_enterring code                          | same (DS_CODE piece run inline)
+drn_taunt code                              | same (DS_CODE piece run inline)
+drn_oppdead code                            | same (DS_CODE piece run inline)
+drn_oppdead code 2                          | same (DS_CODE piece run inline)
+climb_turnbuckle                            | called only by mode_normal of the eight wrestler modules, now native (call_leaf); body compared through probes "climb_turnbuckle:*"
+poll_sirq: board busy                       | the emulated sound board is always ready: wolf.c IO_SOUNDIRQ always sets bit 11 (the sign of the byte poll_sirq reads)
+BAM #punch                                  | mode_normal's button handlers are reached only through its #action_table, which only mode_normal (native, run_strike inline) reads; same-named labels elsewhere are other local scopes; bodies compared through probes "strike:*"
+BAM #super_punch                            | same (handler run inline by native mode_normal)
+BAM #kick                                   | same (handler run inline by native mode_normal)
+BAM #super_kick                             | same (handler run inline by native mode_normal)
+BRET #punch                                 | same (handler run inline by native mode_normal)
+BRET #super_punch                           | same (handler run inline by native mode_normal)
+BRET #kick                                  | same (handler run inline by native mode_normal)
+BRET #super_kick                            | same (handler run inline by native mode_normal)
+DOINK #punch                                | same (handler run inline by native mode_normal)
+DOINK #super_punch                          | same (handler run inline by native mode_normal)
+DOINK #kick                                 | same (handler run inline by native mode_normal)
+DOINK #super_kick                           | same (handler run inline by native mode_normal)
+LEX #punch                                  | same (handler run inline by native mode_normal)
+LEX #super_punch                            | same (handler run inline by native mode_normal)
+LEX #kick                                   | same (handler run inline by native mode_normal)
+LEX #super_kick                             | same (handler run inline by native mode_normal)
+RAZOR #punch                                | same (handler run inline by native mode_normal)
+RAZOR #super_punch                          | same (handler run inline by native mode_normal)
+RAZOR #kick                                 | same (handler run inline by native mode_normal)
+RAZOR #super_kick                           | same (handler run inline by native mode_normal)
+SHAWN #punch                                | same (handler run inline by native mode_normal)
+SHAWN #super_punch                          | same (handler run inline by native mode_normal)
+SHAWN #kick                                 | same (handler run inline by native mode_normal)
+SHAWN #super_kick                           | same (handler run inline by native mode_normal)
+TAKER #punch                                | same (handler run inline by native mode_normal)
+TAKER #super_punch                          | same (handler run inline by native mode_normal)
+TAKER #kick                                 | same (handler run inline by native mode_normal)
+TAKER #super_kick                           | same (handler run inline by native mode_normal)
+YOKO #punch                                 | same (handler run inline by native mode_normal)
+YOKO #super_punch                           | same (handler run inline by native mode_normal)
+YOKO #kick                                  | same (handler run inline by native mode_normal)
+YOKO #super_kick                            | same (handler run inline by native mode_normal)
+BAM #punchkick                              | reached only from mode_normal (#action_table and its own `jrz #punchkick`), now native and running it inline; the hook fires only when mode_normal stopped earlier and the original goes on (DOINK #punchkick / TAKER #graboh did); bodies compared through probes "strike:*"
+BAM #graboh                                 | same (one-move handler run inline by native mode_normal)
+BRET #punchkick                             | same (one-move handler run inline by native mode_normal)
+BRET #graboh                                | same (one-move handler run inline by native mode_normal)
+DOINK #punchkick                            | same (one-move handler run inline by native mode_normal)
+DOINK #graboh                               | same (one-move handler run inline by native mode_normal)
+LEX #punchkick                              | same (one-move handler run inline by native mode_normal)
+LEX #graboh                                 | same (one-move handler run inline by native mode_normal)
+RAZOR #punchkick                            | same (one-move handler run inline by native mode_normal)
+SHAWN #punchkick                            | same (one-move handler run inline by native mode_normal)
+SHAWN #graboh                               | same (one-move handler run inline by native mode_normal)
+TAKER #punchkick                            | same (one-move handler run inline by native mode_normal)
+TAKER #graboh                               | same (one-move handler run inline by native mode_normal)
+YOKO #punchkick                             | same (one-move handler run inline by native mode_normal)
+YOKO #graboh                                | same (one-move handler run inline by native mode_normal)
+keep_attached                               | called only by mode_attached of the eight wrestler modules (ADAM/DNK not linked), now native (call_leaf); body compared through probes "keep_attached:*"
+BAM mode_attached | entered only by native move_<name> (run_mode), never through its hooked entry; body compared through probes "mode_attached*"
+BAM mode_waitanim | same (run_mode); probes "mode_waitanim*"
+BAM mode_master | MODE_MASTER (14) is never set: its only setter is commented out (BACKUP/REACT3.ASM); master_keep_attached runs from the wrestler loop (MODE_KEEPATTACHED_BIT)
+BRET mode_attached | entered only by native move_<name> (run_mode), never through its hooked entry; body compared through probes "mode_attached*"
+BRET mode_waitanim | same (run_mode); probes "mode_waitanim*"
+BRET mode_master | MODE_MASTER (14) is never set: its only setter is commented out (BACKUP/REACT3.ASM); master_keep_attached runs from the wrestler loop (MODE_KEEPATTACHED_BIT)
+DOINK mode_attached | entered only by native move_<name> (run_mode), never through its hooked entry; body compared through probes "mode_attached*"
+DOINK mode_waitanim | same (run_mode); probes "mode_waitanim*"
+DOINK mode_master | MODE_MASTER (14) is never set: its only setter is commented out (BACKUP/REACT3.ASM); master_keep_attached runs from the wrestler loop (MODE_KEEPATTACHED_BIT)
+LEX mode_attached | entered only by native move_<name> (run_mode), never through its hooked entry; body compared through probes "mode_attached*"
+LEX mode_waitanim | same (run_mode); probes "mode_waitanim*"
+LEX mode_master | MODE_MASTER (14) is never set: its only setter is commented out (BACKUP/REACT3.ASM); master_keep_attached runs from the wrestler loop (MODE_KEEPATTACHED_BIT)
+RAZOR mode_attached | entered only by native move_<name> (run_mode), never through its hooked entry; body compared through probes "mode_attached*"
+RAZOR mode_waitanim | same (run_mode); probes "mode_waitanim*"
+RAZOR mode_master | MODE_MASTER (14) is never set: its only setter is commented out (BACKUP/REACT3.ASM); master_keep_attached runs from the wrestler loop (MODE_KEEPATTACHED_BIT)
+SHAWN mode_attached | entered only by native move_<name> (run_mode), never through its hooked entry; body compared through probes "mode_attached*"
+SHAWN mode_waitanim | same (run_mode); probes "mode_waitanim*"
+SHAWN mode_master | MODE_MASTER (14) is never set: its only setter is commented out (BACKUP/REACT3.ASM); master_keep_attached runs from the wrestler loop (MODE_KEEPATTACHED_BIT)
+TAKER mode_attached | entered only by native move_<name> (run_mode), never through its hooked entry; body compared through probes "mode_attached*"
+TAKER mode_waitanim | same (run_mode); probes "mode_waitanim*"
+TAKER mode_master | MODE_MASTER (14) is never set: its only setter is commented out (BACKUP/REACT3.ASM); master_keep_attached runs from the wrestler loop (MODE_KEEPATTACHED_BIT)
+YOKO mode_attached | entered only by native move_<name> (run_mode), never through its hooked entry; body compared through probes "mode_attached*"
+YOKO mode_waitanim | same (run_mode); probes "mode_waitanim*"
+YOKO mode_master | MODE_MASTER (14) is never set: its only setter is commented out (BACKUP/REACT3.ASM); master_keep_attached runs from the wrestler loop (MODE_KEEPATTACHED_BIT)
+mode_master | same: PLYRMODE is never MODE_MASTER
+prog *                                      | move programs and chains (moveprog.cpp): entered from native code (mode_running's button table, chains, other programs' exits), so their hooked entries fire only if the original reaches them; bodies compared through the per-program probes "<MODULE> <label>" and "moveprog*"
+mode_running: other handler (original)      | every handler in the eight running button tables is #z, #block or a JJXM chain (tools/moveprog.py parses them all)
+BAM mode_running | entered only by native move_<name> (run_mode); body compared through probes "mode_running*"
+BAM mode_running #block | entered only from native mode_running's button table; probe "mode_running: #block"
+BRET mode_running | entered only by native move_<name> (run_mode); body compared through probes "mode_running*"
+BRET mode_running #block | entered only from native mode_running's button table; probe "mode_running: #block"
+DOINK mode_running | entered only by native move_<name> (run_mode); body compared through probes "mode_running*"
+DOINK mode_running #block | entered only from native mode_running's button table; probe "mode_running: #block"
+LEX mode_running | entered only by native move_<name> (run_mode); body compared through probes "mode_running*"
+LEX mode_running #block | entered only from native mode_running's button table; probe "mode_running: #block"
+RAZOR mode_running | entered only by native move_<name> (run_mode); body compared through probes "mode_running*"
+RAZOR mode_running #block | entered only from native mode_running's button table; probe "mode_running: #block"
+SHAWN mode_running | entered only by native move_<name> (run_mode); body compared through probes "mode_running*"
+SHAWN mode_running #block | entered only from native mode_running's button table; probe "mode_running: #block"
+TAKER mode_running | entered only by native move_<name> (run_mode); body compared through probes "mode_running*"
+TAKER mode_running #block | entered only from native mode_running's button table; probe "mode_running: #block"
+YOKO mode_running | entered only by native move_<name> (run_mode); body compared through probes "mode_running*"
+YOKO mode_running #block | entered only from native mode_running's button table; probe "mode_running: #block"
+moveprog: exit to the original              | every exit target of the generated programs parses (tools/moveprog.py reports 0 not parsed for all eight modules), so exits always find a program
+BAM mode_headheld | entered only by native move_<name> (run_mode); body compared through probes "mode_headheld*"
+BAM mode_onturnbkl | entered only by native move_<name> (run_mode); body compared through probes "mode_onturnbkl*"
+BRET mode_headheld | entered only by native move_<name> (run_mode); body compared through probes "mode_headheld*"
+BRET mode_onturnbkl | entered only by native move_<name> (run_mode); body compared through probes "mode_onturnbkl*"
+DOINK mode_headheld | entered only by native move_<name> (run_mode); body compared through probes "mode_headheld*"
+DOINK mode_onturnbkl | entered only by native move_<name> (run_mode); body compared through probes "mode_onturnbkl*"
+LEX mode_headheld | entered only by native move_<name> (run_mode); body compared through probes "mode_headheld*"
+LEX mode_onturnbkl | entered only by native move_<name> (run_mode); body compared through probes "mode_onturnbkl*"
+RAZOR mode_headheld | entered only by native move_<name> (run_mode); body compared through probes "mode_headheld*"
+RAZOR mode_onturnbkl | entered only by native move_<name> (run_mode); body compared through probes "mode_onturnbkl*"
+SHAWN mode_headheld | entered only by native move_<name> (run_mode); body compared through probes "mode_headheld*"
+SHAWN mode_onturnbkl | entered only by native move_<name> (run_mode); body compared through probes "mode_onturnbkl*"
+TAKER mode_headheld | entered only by native move_<name> (run_mode); body compared through probes "mode_headheld*"
+TAKER mode_onturnbkl | entered only by native move_<name> (run_mode); body compared through probes "mode_onturnbkl*"
+YOKO mode_headheld | entered only by native move_<name> (run_mode); body compared through probes "mode_headheld*"
+YOKO mode_onturnbkl | entered only by native move_<name> (run_mode); body compared through probes "mode_onturnbkl*"
+mode_onturnbkl: other handler (original) | every handler label of the eight turnbuckle button tables parses as a move program (tools/moveprog.py)
+BAM mode_headhold | entered only by native move_<name> (run_mode); body compared through probes "mode_headhold*"
+BRET mode_headhold | entered only by native move_<name> (run_mode); body compared through probes "mode_headhold*"
+DOINK mode_headhold | entered only by native move_<name> (run_mode); body compared through probes "mode_headhold*"
+LEX mode_headhold | entered only by native move_<name> (run_mode); body compared through probes "mode_headhold*"
+RAZOR mode_headhold | entered only by native move_<name> (run_mode); body compared through probes "mode_headhold*"
+SHAWN mode_headhold | entered only by native move_<name> (run_mode); body compared through probes "mode_headhold*"
+TAKER mode_headhold | entered only by native move_<name> (run_mode); body compared through probes "mode_headhold*"
+YOKO mode_headhold | entered only by native move_<name> (run_mode); body compared through probes "mode_headhold*"
+mode_headhold: other handler (original) | every handler label of the eight head hold button tables parses as a move program (tools/moveprog.py)
+BAM mode_oppoverhead | entered only by native move_<name> (run_mode); body compared through probes "mode_oppoverhead*"
+LEX mode_oppoverhead | entered only by native move_<name> (run_mode); body compared through probes "mode_oppoverhead*"
+YOKO mode_oppoverhead | entered only by native move_<name> (run_mode); body compared through probes "mode_oppoverhead*"
+mode_oppoverhead: other handler (original) | every handler label of the three overhead button tables parses as a move program (tools/moveprog.py)
+TAKER mode_chokehold | entered only by native move_taker (run_mode); probes "mode_chokehold*"
+mode_chokehold: other handler (original) | every handler label of the choke hold button table parses as a move program
+check_secret_moves: other condition (original) | the eight secret lists start with the conditions in secret_tables.inc (tools/secret.py)
+execute_walk: other table entry (original) | walk_table (WRESTLE.ASM): its 16 entries are #zip and the eight walk handlers in walk::handlers
+XFERPROC: wake below ROM (original) | debug guard: a wake address below ROM is a bug (CALLERR 7); the shipped code never passes one
+animate_back: other command (original) | #cani_commands has six entries, all handled natively (goto, rndwait, END_ANIM, CODE, RANDOM_REPEAT, SHOULD_WE_REPEAT)

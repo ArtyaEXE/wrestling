@@ -1,0 +1,8 @@
+# Our own edits to the original source (tools/xlat/xasm.py --extras; format: "edit FILE MODE REGEX TEXT", tab-separated,
+# TEXT with \n and \t escapes). Only crash fixes, nothing that changes the game otherwise.
+#
+# Buddy mode can give the computer partner wrestler number 7, which does not exist. The engine turns it into 6 (Doink)
+# once the wrestler's process is there (core_machine.cpp crash_fix), but choose_pal (#buddy_mode) has by then read the
+# palette from row 7 of buddy_mode_pals, past the table, and Doink would come out in broken colours: for 7 read row 6.
+# (The line is the only "X64 a0" of WRESTLE2.ASM: the one right after #buddy_mode loads the number.)
+edit	WRESTLE2.ASM	before	^\tX64\ta0$	\tcmpi\t7,a0\n\tjrne\t#bm_num\n\tmovk\t6,a0\n#bm_num

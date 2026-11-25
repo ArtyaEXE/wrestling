@@ -1,0 +1,715 @@
+// The wrestler process (WRESTLE.ASM wrestler_main), rewritten in plain C++.
+//
+// One process per wrestler (and the referee). It sets the wrestler up - its objects, palette, start position,
+// animation - and then, every tick: works out where it stands (in the ring, collision boxes, confined to the ring or
+// the floor), which way the closest opponent is, the drone's AI; sleeps; then reads the stick and buttons, moves,
+// animates, collides, flips to face the opponent, and counts its timers down (button delay, safe time, meter delay,
+// immobilized, fast walk, getting up - which hammering the buttons speeds up).
+//
+// The big routines (confinement, animation, collisions, the AI, movement) are still the original's (or the old native
+// code's), called synchronously; the small ones are here. The process's registers A8-A11 are its locals over a sleep:
+// the code keeps them as the original leaves them (A10: the closest opponent, from update_newfacing).
+#include <string>
+#include <tuple>
+
+#include "game/game.h"
+#include "xlat/eq.h"
+
+namespace wwf::game {
+
+namespace {
+
+namespace P = eq::plyr;
+namespace G = eq::game;
+namespace D = eq::display;
+namespace N = eq::anim;
+namespace R = eq::ring;
+namespace S = eq::sys;
+
+// Where things are (resolved once, at registration).
+struct Addr {
+    uint32_t match_timers, process_ptrs, wrestler_x, wrestler_y, wrestler_z, punch_dtime1, up_dtime1, pcnt,
+        match_time;
+    uint32_t prcslp, reset_start, choose_pal, beginobjp, pal_getf, ani_init, init_smoves, set_collision_boxes,
+        drone_calcskill, calc_closest, calc_closest2, are_we_in_ring, confine_wrestler, confine_wrestler_fix1,
+        confine_wrestler_fix2, drone_main, update_joystat, count_button_presses, keep_onscreen, wrestler_veladd,
+        animate_wrestler, move_wrestler, overlap_collision, master_keep_attached, set_wrestler_xflip,
+        wres_get_but_val_down, wres_get_stick_val_down;
+    uint32_t shadow_p, first_image;
+    uint32_t start, wake_first, wake_tick;  // the entry and the two places the process wakes at
+} A;
+
+// The controls' history (update_joystat).
+struct Joy {
+    uint32_t halt, round_tickcount, wrest_joystat, xflip_table, get_stick_up, get_stick_down, get_buttons_down;
+} J;
+
+// Choosing the opponent (calc_closest).
+struct Closest {
+    uint32_t biased_range, square_root;
+} CC;
+
+// Moving (move_wrestler).
+struct Moving {
+    uint32_t in_finish_move, finish_completed, royal_rumble, anyone_bucking, change_anim1a, move_of;
+} MW;
+
+// Keeping on the screen, moving (keep_onscreen, wrestler_veladd).
+struct OnScreen {
+    uint32_t pstatus, worldtlx, allow_offscrn, ditch_getup_meter_a9;
+} OS;
+struct Veladd {
+    uint32_t calc_ground_y, entry;
+} VA;
+
+using native::Probe;
+using native::hit;
+Probe p_start("wrestler (C++): set up"), p_tick("wrestler (C++): a tick"), p_drone("wrestler (C++): a drone's AI"),
+    p_kod("wrestler (C++): KO'd: a long sleep"), p_risk("wrestler (C++): risk counted down"),
+    p_risk_over("wrestler (C++): taunt bonus over"), p_attach("wrestler (C++): kept attached"),
+    p_noflip("wrestler (C++): no auto flip"), p_getup("wrestler (C++): getting up"),
+    p_getup_end("wrestler (C++): getting up: the match is over"),
+    p_getup_meter("wrestler (C++): getting up: too soon after the last meter"),
+    p_press("wrestler (C++): getting up: presses speed it up"), p_up("wrestler (C++): up: dizziness cleared"),
+    p_friction("wrestler (C++): friction"), p_unlink("wrestler (C++): a one-sided link broken"),
+    p_joy_halt("wrestler (C++): controls: halted"), p_joy_flip("wrestler (C++): controls: facing left, flipped"),
+    p_joy_stick("wrestler (C++): controls: a stick change recorded"),
+    p_joy_button("wrestler (C++): controls: a button recorded"), p_presses("wrestler (C++): button presses counted"),
+    p_autopin_count("wrestler (C++): opponents down: auto pin count"),
+    p_autopin_drone("wrestler (C++): opponents down: a drone to pin"),
+    p_special_queued("wrestler (C++): a queued special move"),
+    p_onscreen_stop("wrestler (C++): two players: stopped at the screen's edge"),
+    p_onscreen_run("wrestler (C++): two players: stopped at the screen's edge: no more running"),
+    p_land("wrestler (C++): landed"), p_land_hit("wrestler (C++): landed: the animation waiting for it goes on"),
+    p_gravity("wrestler (C++): gravity");
+
+uint32_t field(gsp_t *c, uint32_t f) { return rd_word(c, c->r[A13] + f); }
+void set_field(gsp_t *c, uint32_t f, uint32_t v) { wr_word(c, c->r[A13] + f, v); }
+uint32_t field_long(gsp_t *c, uint32_t f) { return rd_long(c, c->r[A13] + f); }
+void set_field_long(gsp_t *c, uint32_t f, uint32_t v) { wr_long(c, c->r[A13] + f, v); }
+int32_t s32(uint32_t v) { return static_cast<int32_t>(v); }
+
+// The scratch registers as the original's code leaves them: original code still runs after it, and some of it reads
+// a register it did not set. (Goes when the code around is rewritten.)
+void left_as(gsp_t *c, std::initializer_list<std::pair<int, uint32_t>> regs)
+{
+    for (const auto &[r, v] : regs) c->r[r] = v;
+}
+
+// The wrestler's place for the scroller: x, the ground's y (not below 0), z.
+void update_positions(gsp_t *c)
+{
+    const uint32_t i = field(c, P::PLYRNUM) * 32;
+    wr_long(c, A.wrestler_x + i, field_long(c, P::OBJ_XPOS));
+    const int32_t y = s32(field(c, P::GROUND_Y) << 16);
+    wr_long(c, A.wrestler_y + i, y < 0 ? 0 : static_cast<uint32_t>(y));
+    wr_long(c, A.wrestler_z + i, field_long(c, P::OBJ_ZPOS));
+    left_as(c, {{A0, i}, {A1, A.wrestler_z + i}, {A14, field_long(c, P::OBJ_ZPOS)}});
+}
+
+// Which way the closest opponent is (NEW_FACING_DIR). The opponent's process stays in A10.
+void update_newfacing(gsp_t *c)
+{
+    const uint32_t opp = rd_long(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM));
+    c->r[A10] = opp;
+    const auto ahead = [&](uint32_t f) { return s32(rd_long(c, opp + f)) > s32(field_long(c, f)); };
+    const uint32_t z = ahead(P::OBJ_ZPOS) ? G::MOVE_DOWN : G::MOVE_UP;
+    const uint32_t dir = (ahead(P::OBJ_XPOS) ? G::MOVE_RIGHT : G::MOVE_LEFT) | z;
+    set_field(c, P::NEW_FACING_DIR, dir);
+    left_as(c, {{A0, dir}, {A1, z}, {A2, field_long(c, P::OBJ_ZPOS)}, {A3, rd_long(c, opp + P::OBJ_ZPOS)}});
+}
+
+// Friction (in modes that have it) takes the x speed toward 0, not past it.
+void wrestler_friction(gsp_t *c)
+{
+    c->r[A0] = field(c, P::ANIMODE);
+    if (!((c->r[A0] >> N::MODE_FRICTION_BIT) & 1)) return;
+    const int32_t friction = s32(field(c, P::OBJ_FRICTION));
+    const int32_t v = s32(field_long(c, P::OBJ_XVEL));
+    left_as(c, {{A0, static_cast<uint32_t>(friction)}, {A1, static_cast<uint32_t>(v)}});
+    if (v == 0) return;
+    hit(p_friction);
+    const int32_t slowed = v > 0 ? v - friction : v + friction;
+    c->r[A1] = (v > 0 ? slowed > 0 : slowed < 0) ? static_cast<uint32_t>(slowed) : 0;
+    set_field_long(c, P::OBJ_XVEL, c->r[A1]);
+}
+
+// A link (ATTACH_PROC) holds only while both wrestlers point at each other.
+void update_links(gsp_t *c)
+{
+    const uint32_t other = c->r[A1] = field_long(c, P::ATTACH_PROC);
+    if (!other) return;
+    c->r[A0] = rd_long(c, other + P::ATTACH_PROC);
+    if (c->r[A0] == c->r[A13]) return;
+    hit(p_unlink);
+    c->r[A0] = 0;
+    set_field_long(c, P::ATTACH_PROC, 0);
+}
+
+// How long each button (5) and stick direction (4) has been held, in ticks: tables of NUM_WRES words per button.
+void update_joy_dtime(gsp_t *c)
+{
+    const uint32_t i = field(c, P::PLYRNUM) * 16;
+    const auto count = [&](uint32_t bits, uint32_t table, int n) {
+        uint32_t held = 0;
+        for (int k = 0; k < n; k++, bits >>= 1) {
+            const uint32_t a = table + i + static_cast<uint32_t>(k) * 16 * G::NUM_WRES;
+            held = (bits & 1) ? rd_word(c, a) + 1 : 0;
+            wr_word(c, a, held);
+        }
+        left_as(c, {{A0, bits}, {A1, held}, {A2, table + i + static_cast<uint32_t>(n) * 16 * G::NUM_WRES}, {A3, 0}});
+    };
+    count(field(c, P::BUT_VAL_CUR), A.punch_dtime1, 5);
+    count(field(c, P::STICK_VAL_CUR), A.up_dtime1, 4);
+}
+
+// A timer field down to 0.
+// The controls' history for the secret moves: per wrestler the last 16 events (newest first), each a long of the
+// round's tick (high word) and the stick (low 4 bits: up, down, toward, away - flipped when facing left; bits 10-11:
+// the real left/right) plus at most one button (bits 4-8). An event is recorded when the stick changes, and for each
+// button pressed this tick.
+void record_control(gsp_t *c, uint32_t event)
+{
+    event |= rd_word(c, J.round_tickcount) << 16;
+    const uint32_t list = J.wrest_joystat + field(c, P::PLYRNUM) * 32 * 16;
+    for (uint32_t k = 15; k > 0; k--) wr_long(c, list + 32 * k, rd_long(c, list + 32 * (k - 1)));
+    wr_long(c, list, event);
+    left_as(c, {{A0, list}, {A1, list + 32}, {A2, 0}, {A4, event}});
+}
+
+void update_joystat(gsp_t *c)
+{
+    if ((c->r[A0] = rd_word(c, J.halt)) != 0) {
+        hit(p_joy_halt);
+        return;
+    }
+    uint32_t stick = field(c, P::STICK_VAL_CUR);
+    const uint32_t real_lr = (stick & 0xC) << 8;
+    if ((field(c, P::FACING_DIR) >> G::MOVE_LEFT_BIT) & 1) {
+        hit(p_joy_flip);
+        stick = rd_word(c, J.xflip_table + 16 * stick);
+    }
+    const uint32_t now = c->r[A8] = real_lr | stick;  // A8: the process's local; the original leaves it so
+    if (!call(c, J.get_stick_up, {{A0, c->r[A13]}}, 2)) return;
+    c->r[A4] = c->r[A0];
+    if (!call(c, J.get_stick_down, {{A0, c->r[A13]}}, 2)) return;
+    c->r[A0] |= c->r[A4];
+    if (c->r[A0] != 0 && now != 0) {
+        hit(p_joy_stick);
+        record_control(c, now);
+    }
+    if (!call(c, J.get_buttons_down, {{A0, c->r[A13]}}, 2)) return;
+    const uint32_t buttons = c->r[A6] = c->r[A0];
+    if (!buttons) return;
+    c->r[A6] = buttons << 4;
+    for (uint32_t bit = 0x10; bit != 0x200; bit <<= 1) {
+        c->r[A0] = c->r[A6] & bit;
+        if (c->r[A0]) {
+            hit(p_joy_button);
+            record_control(c, c->r[A0] | now);
+        }
+    }
+    left_as(c, {{A5, 0}, {A7, 0x200}});
+}
+
+// How many times each button (punch, block, super punch, kick, super kick) has been pressed.
+void count_button_presses(gsp_t *c)
+{
+    if (!call(c, J.get_buttons_down, {{A0, c->r[A13]}}, 2)) return;
+    uint32_t buttons = c->r[A0];
+    if (!buttons) return;
+    hit(p_presses);
+    const uint32_t counts = c->r[A13] + P::PUNCHB_COUNT;
+    for (uint32_t k = 0; k < 5; k++, buttons >>= 1)
+        if (buttons & 1) wr_word(c, counts + 16 * k, c->r[A14] = rd_word(c, counts + 16 * k) + 1);
+    left_as(c, {{A0, buttons}, {A1, 0}, {A2, counts + 16 * 5}});
+}
+
+// Is wrestler `w` behind us (by x, against the way we face)? A wrestler level with us is on our left.
+bool is_behind(gsp_t *c, uint32_t w)
+{
+    const bool on_right = s32(field(c, P::OBJ_XPOSINT) - rd_word(c, w + P::OBJ_XPOSINT)) < 0;
+    const uint32_t facing = c->r[A14] = field(c, P::FACING_DIR);
+    return on_right ? !((facing >> G::MOVE_RIGHT_BIT) & 1) : !((facing >> G::MOVE_LEFT_BIT) & 1);
+}
+
+// The opponent to face (CLOSEST_NUM) and how far he is (CLOSEST_DIST, _XDIST, _YDIST, _ZDIST). Not just the nearest:
+// a live one before a dead one, a dead one before a zombie; and by a biased distance - doubled for one on the ground,
+// tripled for one on the other side of the ropes, a quarter off for the one who hit us last and for the current
+// target, nothing for the target of our combo, plus twice the z distance. A runner keeps a target ahead of him in the
+// ring over anyone behind him.
+// The registers are left as the original's (A8-A11 too: the process's locals).
+void calc_closest(gsp_t *c)
+{
+    uint32_t a0 = field(c, P::PLYR_TYPE), a3 = 0x7FFF, a7 = 0, a8 = 0, a9 = 0, a10 = 0, a14 = c->r[A14];
+    const uint32_t x = field(c, P::OBJ_XPOSINT), z = field(c, P::OBJ_ZPOSINT), y = field(c, P::OBJ_YPOSINT);
+    wr_word(c, CC.biased_range, 0x7FFF);
+    enum { kNone = -1, kDead = 0, kAlive = 1 };  // the current pick: none or a zombie, dead, alive
+    int32_t pick = kNone;
+    const auto abs_diff = [](uint32_t a, uint32_t b) {
+        const int32_t d = s32(a - b);
+        return static_cast<uint32_t>(d < 0 ? -d : d);
+    };
+    for (uint32_t i = 0; i < G::NUM_WRES; i++) {
+        const uint32_t w = a10 = rd_long(c, A.process_ptrs + 32 * i);
+        if (!w || w == c->r[A13]) continue;
+        a7 = field(c, P::PLYR_SIDE);
+        a8 = rd_word(c, w + P::PLYR_SIDE);
+        if (a7 == a8) continue;  // a teammate
+        a7 = abs_diff(rd_word(c, w + P::OBJ_XPOSINT), x);
+        a8 = abs_diff(rd_word(c, w + P::OBJ_ZPOSINT), z);
+        a9 = abs_diff(rd_word(c, w + P::OBJ_YPOSINT), y);
+        if (!call(c, CC.square_root, {{A0, a7 * a7 + a8 * a8 + a9 * a9}}, 2)) return;
+        const uint32_t dist = a0 = c->r[A0];
+        uint32_t biased = dist;
+        if (rd_word(c, w + P::PLYRMODE) == P::MODE_ONGROUND) biased <<= 1;
+        if (field_long(c, P::WHOIHIT) == w) biased -= biased >> 2;
+        if (rd_word(c, w + P::INRING) != field(c, P::INRING)) biased *= 3;
+        if (field(c, P::CLOSEST_NUM) == rd_word(c, w + P::PLYRNUM)) biased -= biased >> 2;
+        if (field(c, P::COMBO_COUNT) && field_long(c, P::WHOIHIT) == w) biased = 0;
+        biased += a8 << 1;
+        // running: skip one behind us while the current target is ahead of us and in the ring
+        if (field(c, P::PLYRMODE) == P::MODE_RUNNING && pick != kNone) {
+            const uint32_t target = rd_long(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM));
+            if (is_behind(c, w) && !is_behind(c, target) && rd_word(c, target + P::INRING) == 0) {
+                a14 = 0;
+                continue;
+            }
+        }
+        // (a14: the last thing the original read into it)
+        bool compare;
+        if ((a14 = rd_word(c, w + P::PLYRMODE)) != P::MODE_DEAD) {  // alive: before a dead one or a zombie
+            compare = pick == kAlive;
+            pick = kAlive;
+        } else if (((a14 = rd_word(c, w + P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1) {  // a zombie: only if none yet
+            if (pick != kNone) continue;
+            compare = true;
+        } else {  // dead: before a zombie
+            if (pick == kAlive) continue;
+            compare = pick == kDead;
+            pick = kDead;
+        }
+        if (compare && s32(biased) > s32(a14 = rd_word(c, CC.biased_range))) continue;
+        wr_word(c, CC.biased_range, biased);
+        a3 = dist;
+        set_field(c, P::CLOSEST_DIST, dist);
+        set_field(c, P::CLOSEST_XDIST, a7);
+        set_field(c, P::CLOSEST_ZDIST, a8);
+        set_field(c, P::CLOSEST_YDIST, a9);
+        set_field(c, P::CLOSEST_NUM, a14 = rd_word(c, w + P::PLYRNUM));
+    }
+    left_as(c, {{A0, a0}, {A1, 0}, {A2, A.process_ptrs + 32 * G::NUM_WRES}, {A3, a3}, {A4, x}, {A5, z}, {A6, y},
+                {A7, a7}, {A8, a8}, {A9, a9}, {A10, a10}, {A11, static_cast<uint32_t>(pick)}, {A14, a14}});
+}
+
+// Every fourth tick (each wrestler on its own), or at once when the current target is dead.
+void calc_closest2(gsp_t *c)
+{
+    c->r[A14] = rd_word(c, rd_long(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM)) + P::PLYRMODE);
+    if (c->r[A14] != P::MODE_DEAD) {
+        c->r[A0] = field(c, P::PLYRNUM) & 3;
+        c->r[A1] = rd_word(c, A.pcnt) & 3;
+        if (c->r[A0] != c->r[A1]) return;
+    }
+    calc_closest(c);
+}
+
+// A human whose opponents are all down (not pinned yet, none a zombie, nobody bucking) for three seconds becomes a
+// drone - to make the pin - once its animation can be interrupted. Not during a finishing move nor in the rumble.
+void auto_pin_check(gsp_t *c)
+{
+    if ((c->r[A14] = rd_word(c, MW.in_finish_move)) || (c->r[A14] = rd_word(c, MW.finish_completed)) ||
+        (c->r[A14] = rd_word(c, MW.royal_rumble)))
+        return;
+    const uint32_t opp = rd_long(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM));
+    bool down = (c->r[A0] = rd_word(c, opp + P::PLYRMODE)) == P::MODE_DEAD;
+    if (down) {
+        if (((c->r[A14] = field(c, P::STATUS_FLAGS)) >> P::B_DID_PIN) & 1) return;
+        c->r[A0] = opp;
+        down = !(((c->r[A14] = rd_word(c, opp + P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1);
+    }
+    if (!down) {
+        set_field(c, P::AUTO_PIN_CNTDOWN, c->r[A14] = 0);
+        return;
+    }
+    if (!call(c, MW.anyone_bucking, {}, 3) || !c->z) return;
+    hit(p_autopin_count);
+    const uint32_t count = c->r[A14] = field(c, P::AUTO_PIN_CNTDOWN) + 1;
+    set_field(c, P::AUTO_PIN_CNTDOWN, count);
+    if (s32(count) < s32(3 * D::TSEC)) return;
+    if (((c->r[A14] = field(c, P::ANIMODE)) >> N::MODE_UNINT_BIT) & 1) return;
+    hit(p_autopin_drone);
+    set_field(c, P::PLYR_TYPE, c->r[A14] = P::PTYPE_DRONE);
+}
+
+// The wrestler's own moves (move_<name>, per wrestler), or a special move a watchdog has queued.
+void move_wrestler(gsp_t *c)
+{
+    if ((c->r[A0] = rd_word(c, J.halt)) != 0) return;
+    if ((c->r[A0] = field_long(c, P::SPECIAL_MOVE_ADDR)) != 0) {
+        hit(p_special_queued);
+        if (!call(c, MW.change_anim1a, {}, 2)) return;
+        set_field_long(c, P::SPECIAL_MOVE_ADDR, c->r[A14] = 0);
+        return;
+    }
+    auto_pin_check(c);
+    if (c->stop) return;
+    c->r[A0] = rd_long(c, MW.move_of + 32 * field(c, P::WRESTLERNUM));
+    call(c, c->r[A0], {}, 2);
+}
+
+// Two humans, one of them outside the ring: neither may walk off the screen (185 pixels either side of its middle).
+// One at the edge, moving out, stops - and stops running. allow_offscrn: ticks the check is off.
+// The registers are the original's: A9-A11 (the process's locals) too.
+void keep_onscreen(gsp_t *c)
+{
+    if ((c->r[A14] = rd_word(c, OS.pstatus)) != 3) return;
+    constexpr uint32_t kHalfWidth = 185;
+    const uint32_t middle = rd_word(c, OS.worldtlx + 16) + 200;
+    const int32_t left = s32(middle - kHalfWidth), right = s32(middle + kHalfWidth);
+    c->r[A0] = static_cast<uint32_t>(left);
+    c->r[A1] = static_cast<uint32_t>(right);
+    const uint32_t players[2] = {c->r[A10] = rd_long(c, A.process_ptrs), c->r[A11] = rd_long(c, A.process_ptrs + 32)};
+    if ((c->r[A14] = rd_word(c, OS.allow_offscrn)) != 0) {
+        wr_word(c, OS.allow_offscrn, --c->r[A14]);
+        if (c->r[A14] != 0) return;
+    }
+    if ((c->r[A14] = rd_word(c, players[0] + P::INRING)) == 0 && (c->r[A14] = rd_word(c, players[1] + P::INRING)) == 0)
+        return;  // both in the ring
+    for (const uint32_t w : players) {
+        const Frame check(c);  // the original's #do_check
+        c->r[A9] = w;
+        const int32_t x = s32(c->r[A14] = rd_word(c, w + P::OBJ_XPOSINT));
+        const bool past_left = x <= left, past_right = x >= right;
+        if (!past_left && !past_right) continue;
+        const int32_t v = s32(c->r[A14] = rd_long(c, w + P::OBJ_XVEL));
+        if (v == 0 || (past_left ? v > 0 : v < 0)) continue;  // moving back on
+        if ((c->r[A14] = rd_word(c, w + P::CLIMBING_THRU)) != 0) continue;
+        hit(p_onscreen_stop);
+        wr_long(c, w + P::OBJ_XVEL, c->r[A14] = 0);
+        if ((c->r[A14] = rd_word(c, w + P::PLYRMODE)) != P::MODE_RUNNING) continue;
+        hit(p_onscreen_run);
+        wr_word(c, w + P::PLYRMODE, c->r[A14] = P::MODE_NORMAL);
+        wr_word(c, w + P::ANIMODE, P::MODE_NORMAL);
+        if (!call(c, OS.ditch_getup_meter_a9)) return;
+    }
+}
+
+// The wrestler moves by its velocity. Below the ground it lands (the y speed gone; an animation waiting for the hit
+// goes on) - unless it is linked both ways and a ghost (MODE_GHOST), or (linked) moving up. The ground's height
+// depends on where it stands now (calc_ground_y): below it, it is lifted onto it unless linked as a ghost. In the air,
+// gravity (unless MODE_NOGRAVITY), down to MAX_YVEL.
+// The registers are the original's.
+void wrestler_veladd(gsp_t *c)
+{
+    if ((c->r[A0] = rd_word(c, J.halt)) != 0) return;
+    const auto linked_ghost = [&] {  // linked to someone (who is linked to anyone), as a ghost
+        if ((c->r[A14] = field_long(c, P::ATTACH_PROC)) == 0) return false;
+        if ((c->r[A14] = rd_long(c, c->r[A14] + P::ATTACH_PROC)) == 0) return false;
+        return (((c->r[A14] = field_long(c, P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1) != 0;
+    };
+    c->r[A1] = field_long(c, P::OBJ_XVEL);
+    set_field_long(c, P::OBJ_XPOS, c->r[A0] = field_long(c, P::OBJ_XPOS) + c->r[A1]);
+    // y: above the ground
+    const uint32_t ground = c->r[A2] = field(c, P::GROUND_Y) << 16;
+    c->r[A1] = field_long(c, P::OBJ_YVEL);
+    int32_t above = s32(field_long(c, P::OBJ_YPOS) - ground + c->r[A1]);
+    if (above < 0) {
+        bool linked = false;
+        if ((c->r[A14] = field_long(c, P::ATTACH_PROC)) != 0)
+            linked = (c->r[A14] = rd_long(c, c->r[A14] + P::ATTACH_PROC)) == c->r[A13];
+        const bool ghost = linked && (((c->r[A14] = field_long(c, P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1);
+        if (ghost) {
+            // a ghost may go below
+        } else if (linked && s32(c->r[A1]) >= 0) {
+            above = 0;  // linked, moving up: on the ground, speed kept
+        } else {
+            hit(p_land);
+            if (((c->r[A14] = field(c, P::ANIMODE)) >> N::MODE_WAITHITOPP_BIT) & 1) {
+                hit(p_land_hit);
+                set_field(c, P::ANICNT, c->r[A14] = 1);
+            }
+            above = 0;
+            set_field_long(c, P::OBJ_YVEL, 0);
+        }
+    }
+    set_field_long(c, P::OBJ_YPOS, c->r[A0] = static_cast<uint32_t>(above) + ground);
+    {
+        const Frame f(c);
+        if (!call(c, VA.calc_ground_y)) return;
+    }
+    c->r[A0] = field_long(c, P::OBJ_YPOS);
+    c->r[A2] = field(c, P::GROUND_Y) << 16;
+    if (s32(c->r[A2]) >= s32(c->r[A0]) && !linked_ghost()) c->r[A0] = c->r[A2];  // not below the ground
+    set_field_long(c, P::OBJ_YPOS, c->r[A0]);
+    c->r[A1] = field_long(c, P::OBJ_ZVEL);
+    set_field_long(c, P::OBJ_ZPOS, c->r[A0] = field_long(c, P::OBJ_ZPOS) + c->r[A1]);
+    // gravity
+    if (((c->r[A0] = field(c, P::ANIMODE)) >> N::MODE_NOGRAVITY_BIT) & 1) return;
+    c->r[A0] = field(c, P::GROUND_Y) << 16;
+    c->r[A1] = field_long(c, P::OBJ_YPOS);
+    if (c->r[A0] == c->r[A1]) return;  // on the ground
+    hit(p_gravity);
+    constexpr int32_t kMaxYvel = -0x1000000;
+    c->r[A14] = field_long(c, P::OBJ_GRAVITY);
+    const int32_t v = s32(field_long(c, P::OBJ_YVEL) - c->r[A14]);
+    set_field_long(c, P::OBJ_YVEL, c->r[A0] = static_cast<uint32_t>(v < kMaxYvel ? kMaxYvel : v));
+}
+
+// Its native entry: PROGRESS.ASM and reset_for_round2 call it too.
+int wrestler_veladd_entry(gsp_t *c)
+{
+    wrestler_veladd(c);
+    return c->stop ? 1 : returns(c);
+}
+
+void count_down(gsp_t *c, uint32_t f)
+{
+    c->r[A0] = field(c, f);
+    if (c->r[A0]) set_field(c, f, --c->r[A0]);
+}
+
+// Getting up (GETUP_TIME): over when the clock has run out or a meter was up too recently; else a tick less, three
+// less on a tick with a button or the stick pressed (or the one after it). Up: no more dizziness, buttons held off.
+void getting_up(gsp_t *c)
+{
+    const int32_t getup = s32(c->r[A0] = field(c, P::GETUP_TIME));
+    if (getup == 0) return;
+    hit(p_getup);
+    if ((c->r[A14] = rd_long(c, A.match_time)) == 0) {
+        hit(p_getup_end);
+        set_field(c, P::GETUP_TIME, c->r[A0] = 0);
+        return;
+    }
+    if ((c->r[A14] = field(c, P::DELAY_METER)) != 0) {
+        hit(p_getup_meter);
+        set_field(c, P::GETUP_TIME, c->r[A0] = 0);
+        return;
+    }
+    int32_t left = getup - 1;
+    set_field(c, P::GETUP_TIME, c->r[A0] = static_cast<uint32_t>(left));
+    if (left != 0) {
+        if (!call(c, A.wres_get_but_val_down, {{A0, c->r[A13]}})) return;
+        c->r[A2] = c->r[A0];
+        if (!call(c, A.wres_get_stick_val_down, {{A0, c->r[A13]}})) return;
+        c->r[A0] |= c->r[A2];
+        const bool pressed = c->r[A0] != 0;
+        const uint32_t flags = c->r[A1] = field(c, P::STATUS_FLAGS);
+        c->r[A14] = pressed ? flags | P::M_PRESS_LAST : flags & ~P::M_PRESS_LAST;
+        set_field(c, P::STATUS_FLAGS, c->r[A14]);
+        if (!pressed && !((flags >> P::B_PRESS_LAST) & 1)) return;
+        hit(p_press);
+        left = s32(field(c, P::GETUP_TIME)) - 3;
+        if (left < 0) left = 0;
+        set_field(c, P::GETUP_TIME, c->r[A14] = static_cast<uint32_t>(left));
+        if (left > 0) return;
+    }
+    hit(p_up);
+    set_field(c, P::PLYR_DIZZY, 0);
+    set_field(c, P::STARS_FLAG, 0);
+    set_field(c, P::DELAY_BUTNS, c->r[A0] = 40);
+}
+
+// The tick up to the sleep: where the wrestler stands, the opponent's direction, the AI; then the sleep (a KO'd
+// wrestler sleeps until something wakes it).
+int before_sleep(gsp_t *c)
+{
+    hit(p_tick);
+    {
+        const Frame f(c);
+        are_we_in_ring(c);
+    }
+    if (c->stop) return 1;
+    set_collision_boxes(c);
+    {
+        const Frame f(c);
+        confine_wrestler(c);
+    }
+    if (c->stop) return 1;
+    // confined twice a tick: the second's blocked directions get the first's too (the original's fix)
+    c->r[A0] = field(c, P::CAN_MOVE_DIR);
+    c->r[A1] = field(c, P::CAN_MOVE_TEMP) | c->r[A0];
+    set_field(c, P::CAN_MOVE_DIR, c->r[A1]);
+    update_newfacing(c);
+    update_positions(c);
+    if ((c->r[A0] = field(c, P::PLYR_TYPE)) != 0 && !(((c->r[A14] = field(c, P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1)) {
+        hit(p_drone);
+        if (!call(c, A.drone_main)) return 1;
+    }
+    const bool kod = (field(c, P::STATUS_FLAGS) >> P::B_KOD) & 1;
+    if (kod) hit(p_kod);
+    return sleep(c, A.prcslp, kod ? 0x7FFF : 1, A.wake_tick);
+}
+
+// After the sleep: the taunt bonus, the controls, movement, animation, collisions, facing, the timers.
+void after_sleep(gsp_t *c)
+{
+    if (const uint32_t risk = c->r[A0] = field(c, P::RISK)) {
+        hit(p_risk);
+        const uint32_t left = risk - 1;
+        set_field(c, P::RISK, (left & 0x7FFF) ? left : 0);  // only the count (low 15 bits) left: the bonus is over
+        if (!(left & 0x7FFF)) hit(p_risk_over);
+        c->r[A0] = left & 0x7FFF;
+    }
+    update_joystat(c);
+    if (c->stop) return;
+    count_button_presses(c);
+    {
+        const Frame f(c);
+        keep_onscreen(c);
+    }
+    if (c->stop) return;
+    {
+        const Frame f(c);
+        wrestler_veladd(c);
+    }
+    if (c->stop) return;
+    wrestler_friction(c);
+    if (!call(c, A.animate_wrestler)) return;
+    set_collision_boxes(c);
+    {
+        const Frame f(c);
+        confine_wrestler(c);
+    }
+    if (c->stop) return;
+    set_field(c, P::CAN_MOVE_TEMP, field(c, P::CAN_MOVE_DIR));
+    calc_closest2(c);
+    if (c->stop) return;
+    move_wrestler(c);
+    if (c->stop) return;
+    update_links(c);
+    set_collision_boxes(c);
+    overlap_collision(c);
+    if (((c->r[A0] = field(c, P::ANIMODE)) >> N::MODE_KEEPATTACHED_BIT) & 1) {
+        hit(p_attach);
+        if (!call(c, A.master_keep_attached)) return;
+    }
+    if (!(((c->r[A0] = field(c, P::ANIMODE)) >> N::MODE_NOAUTOFLIP_BIT) & 1)) {
+        if (!call(c, A.set_wrestler_xflip, {{A0, c->r[A13]}})) return;
+    } else {
+        hit(p_noflip);
+    }
+    update_joy_dtime(c);
+    for (uint32_t f : {P::DELAY_BUTNS, P::SAFE_TIME, P::DELAY_METER, P::IMMOBILIZE_TIME}) count_down(c, f);
+    c->r[A0] = field(c, P::WALK_FAST);
+    if (s32(c->r[A0]) > 0) set_field(c, P::WALK_FAST, --c->r[A0]);  // < 0: for good
+    getting_up(c);
+}
+
+// The process starts (A8: the player type, A9: the side, A10: the player number, A11: the wrestler).
+int start(gsp_t *c)
+{
+    hit(p_start);
+    set_field(c, P::PLYR_TYPE, c->r[A8]);
+    set_field(c, P::PLYR_SIDE, c->r[A9]);
+    set_field(c, P::PLYRNUM, c->r[A10]);
+    set_field(c, P::WRESTLERNUM, c->r[A11]);
+    if (s32(c->r[A10]) < 2) wr_long(c, A.match_timers + 32 * c->r[A10], 0);  // the players' (not drones')
+    set_field(c, P::OBJ_PRIORITY, 112);
+    // the start position, OBJ_BASE (A10: the end of its object list), the default animation
+    if (!call(c, A.reset_start) || !call(c, A.choose_pal)) return 1;  // the palette: B0
+    // the pieces (MAX_PIECES objects, listed from the end: priorities reversed), then the attack image's
+    c->r[A1] = 0;
+    c->r[A2] = A.first_image;
+    c->r[A3] = 110;
+    c->r[A4] = S::DMAWNZ | D::M_3D;
+    set_field(c, P::OBJ_CONTROL, c->r[A4]);
+    c->r[A5] = G::CLSPLYR | G::TYPPLYR;
+    c->r[A6] = c->r[A7] = 0;
+    for (c->r[A9] = G::MAX_PIECES; c->r[A9] != 0; c->r[A9]--) {
+        const uint32_t pal = c->r[B0];
+        if (!call(c, A.beginobjp)) return 1;
+        c->r[B0] = pal;
+        c->r[A10] -= 32;
+        wr_long(c, c->r[A10], c->r[A8]);
+    }
+    if (!call(c, A.beginobjp)) return 1;
+    set_field_long(c, P::ATTIMG_IMG, c->r[A8]);
+    for (uint32_t f : {P::ATTIMG_CUR_FRAME, P::ATTIMG_LAST_FRAME}) set_field_long(c, f, 0);
+    for (uint32_t f : {P::GETUP_TIME, P::COMBO_COUNT, P::COMBO_START, P::OUTSIDE_ALONE}) set_field(c, f, 0);
+    for (uint32_t f : {P::SPECIAL_MOVE_ADDR, P::LAST_HIT_TIME, P::LAST_FLING_ATTEMPT, P::HIT_GATE_TIME,
+                       P::LAST_HEADHOLD, P::LAST_FLING, P::LAST_SPUNCH, P::LAST_SKICK})
+        set_field_long(c, f, 0);
+    set_field(c, P::CONSECUTIVE_HITS, 0);
+    set_field_long(c, P::LAST_DAMAGE, 0);
+    set_field(c, P::DAMAGE_GIVEN, 0);
+    set_field(c, P::DELAY_METER, 8 * 60);
+    // the wrestler's palette (the attack image got it), the shadow's (the first object)
+    const uint32_t pal = rd_word(c, c->r[A8] + D::OPAL);
+    set_field(c, P::OBJ_PAL, pal);
+    set_field(c, P::MY_PAL, pal);
+    if (!call(c, A.pal_getf, {{A0, A.shadow_p}})) return 1;
+    c->r[A8] = rd_long(c, field_long(c, P::OBJ_BASE));
+    wr_word(c, c->r[A8] + D::OPAL, c->r[A0]);
+    set_field(c, P::GROUND_Y, R::MAT_Y);
+    for (uint32_t f : {P::ATTACK_TIME, P::INRING, P::COMBO_START, P::COMBO_COUNT}) set_field(c, f, 0);
+    for (uint32_t f : {P::OBJ_XVEL, P::OBJ_YVEL, P::OBJ_ZVEL, P::SHADTRAIL_PROC}) set_field_long(c, f, 0);
+    set_field(c, P::I_WILL_DIE, 0);
+    set_field_long(c, P::STATUS_FLAGS, 0);
+    for (uint32_t f : {P::BUT_VAL_CUR, P::BUT_VAL_DOWN, P::BUT_VAL_UP, P::STICK_VAL_CUR, P::STICK_VAL_DOWN,
+                       P::STICK_VAL_UP, P::STICK_REL_CUR, P::STICK_REL_NEW})
+        set_field(c, f, 0);
+    c->r[A0] = 0;
+    if (!call(c, A.ani_init)) return 1;
+    set_field(c, P::FOOT_PCNT, rd_word(c, A.pcnt));
+    for (uint32_t r : {A.init_smoves, A.set_collision_boxes, A.drone_calcskill})
+        if (!call(c, r)) return 1;
+    return sleep(c, A.prcslp, 1, A.wake_first);
+}
+
+// The first tick: the closest opponent first.
+int first(gsp_t *c)
+{
+    calc_closest(c);
+    if (c->stop) return 1;
+    return before_sleep(c);
+}
+
+int tick(gsp_t *c)
+{
+    after_sleep(c);
+    if (c->stop) return 1;
+    return before_sleep(c);
+}
+
+}  // namespace
+
+bool register_wrestler(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    A = {s("MATCH_TIMERS"), s("process_ptrs"), s("wrestler_x"), s("wrestler_y"), s("wrestler_z"), s("punch_dtime1"),
+         s("up_dtime1"), s("PCNT"), s("match_time"),
+         s("PRCSLP"), s("reset_start"), s("choose_pal"), s("BEGINOBJP"), s("pal_getf"), s("ani_init"),
+         s("init_smoves"), s("set_collision_boxes"), s("drone_calcskill"), s("calc_closest"), s("calc_closest2"),
+         s("ARE_WE_IN_RING"), s("confine_wrestler"), s("confine_wrestler_fix1"), s("confine_wrestler_fix2"),
+         s("drone_main"), s("update_joystat"), s("count_button_presses"), s("keep_onscreen"), s("wrestler_veladd"),
+         s("animate_wrestler"), s("move_wrestler"), s("overlap_collision"), s("master_keep_attached"),
+         s("set_wrestler_xflip"), s("wres_get_but_val_down"), s("wres_get_stick_val_down"),
+         s("shadow_p"), s("D2ST2B03"),
+         s("wrestler_main"), 0, 0};
+    J = {s("HALT"), s("round_tickcount"), s("wrest_joystat"), s("__blk555#xflip_table"), s("wres_get_stick_val_up"),
+         s("wres_get_stick_val_down"), s("wres_get_but_val_down")};
+    CC = {s("__blk524#biased_range"), s("square_root")};
+    OS = {s("PSTATUS"), s("WORLDTLX"), s("allow_offscrn"), s("ditch_getup_meter_a9")};
+    VA = {s("calc_ground_y"), s("wrestler_veladd")};
+    MW = {s("in_finish_move"), s("finish_completed"), s("royal_rumble"), s("anyone_bucking"), s("change_anim1a"),
+          s("__blk488#code_addr")};
+    if (!error.empty()) return false;
+    // where the process wakes: after SLEEPK 1, before CALLR calc_closest (32 bits) and #loop; after #slp's
+    // SLEEPR a0 (MOVE 16 + CALLA 48). natives.txt lists both, the natives_registered test checks they are entries.
+    const uint32_t loop = s("__blk418#loop"), slp = s("__blk418#slp");
+    if (!error.empty()) return false;
+    A.wake_first = loop - 0x20;
+    A.wake_tick = slp + 0x40;
+    for (const auto &[addr, fn, name] : {std::tuple{A.start, &start, "wrestler (C++)"},
+                                         std::tuple{A.wake_first, &first, "wrestler (C++): first tick"},
+                                         std::tuple{A.wake_tick, &tick, "wrestler (C++): tick"},
+                                         std::tuple{VA.entry, &wrestler_veladd_entry, "wrestler_veladd (C++)"}})
+        if (!gsp_native_register(addr, 1, fn, name)) {
+            error = std::string("cannot register ") + name;
+            return false;
+        }
+    return true;
+}
+
+}  // namespace wwf::game

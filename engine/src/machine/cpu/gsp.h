@@ -1,0 +1,343 @@
+/*
+ * The engine's TMS34010 (GSP) runtime, for the game code our translator generates (tools/xlat/xgen.py) and for the
+ * native code (src/native), written for the engine (docs/TRANSLATOR.md). GSP_NATIVE sets pc to the entry before the
+ * native function runs (it may be reached by a goto, where pc is still the last jump's).
+ *
+ * Registers: A0-A14 = r[0..14], SP = r[15] (both files), B0-B14 = r[16..30]. Memory is bit-addressed. Each module of the
+ * generated code is a function with a switch on c->pc; a block starts with GSP_ENTER (the instruction budget, a pending
+ * interrupt) and, where native code may take over, GSP_NATIVE.
+ */
+#ifndef WWF_MACHINE_GSP_H
+#define WWF_MACHINE_GSP_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define GSP_SP 15
+#define GSP_B(n) (16 + (n))
+
+/* INTENB / INTPEND bits */
+#define GSP_INT_X1 (1u << 1)
+#define GSP_INT_X2 (1u << 2)
+#define GSP_INT_HI (1u << 9)
+#define GSP_INT_DI (1u << 10)
+#define GSP_INT_WV (1u << 11)
+
+/* status register bits kept in st_rest */
+#define GSP_ST_IE (1u << 21)
+#define GSP_ST_PBX (1u << 25)
+
+struct gsp_hw;
+
+typedef struct gsp {
+    uint32_t r[32];
+    uint32_t pc;
+    uint8_t n, c, z, v;       /* flags, 0 or 1 */
+    uint8_t fs[2];            /* field sizes 1..32 */
+    uint8_t fe[2];            /* field sign extension */
+    uint32_t st_rest;         /* the other status bits (IE, PBX...) */
+
+    int32_t budget;           /* instructions left in this slice */
+    uint64_t executed;
+    int stop;                 /* nonzero: leave gsp_run */
+    const char *fault;
+    uint32_t fault_pc;
+
+    uint16_t io[32];          /* the CPU's I/O registers, 0xC0000000 + 16 * i */
+    struct gsp_hw *hw;        /* the machine */
+
+    uint32_t hist[64];        /* the last dispatch targets */
+    unsigned hist_pos;
+
+    void (*trace)(struct gsp *c, void *user);  /* called at every dispatch, if set */
+    void *trace_user;
+} gsp_t;
+
+/* ---- memory: the machine's map (machine.cpp) ---- */
+uint32_t gsp_read(gsp_t *c, uint32_t addr, int bits);
+void gsp_write(gsp_t *c, uint32_t addr, int bits, uint32_t value);
+
+/* work RAM, read and written directly when the access is byte aligned */
+extern uint8_t *gsp_ram;
+#define GSP_RAM_BASE 0x01000000u
+#define GSP_RAM_BITS 0x00400000u
+
+static inline uint32_t gsp_rd(gsp_t *c, uint32_t addr, int bits)
+{
+    uint32_t off = addr - GSP_RAM_BASE;
+    if (off < GSP_RAM_BITS && (off & 7) == 0) {
+        const uint8_t *p = gsp_ram + (off >> 3);
+        if (bits == 16) return (uint32_t)p[0] | (uint32_t)p[1] << 8;
+        if (bits == 32) return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+        if (bits == 8) return p[0];
+    }
+    return gsp_read(c, addr, bits);
+}
+
+static inline void gsp_wr(gsp_t *c, uint32_t addr, int bits, uint32_t v)
+{
+    uint32_t off = addr - GSP_RAM_BASE;
+    if (off < GSP_RAM_BITS && (off & 7) == 0) {
+        uint8_t *p = gsp_ram + (off >> 3);
+        if (bits == 8 || bits == 16 || bits == 32) {
+            p[0] = (uint8_t)v;
+            if (bits >= 16) p[1] = (uint8_t)(v >> 8);
+            if (bits == 32) {
+                p[2] = (uint8_t)(v >> 16);
+                p[3] = (uint8_t)(v >> 24);
+            }
+            return;
+        }
+    }
+    gsp_write(c, addr, bits, v);
+}
+
+/* ---- fields ---- */
+static inline uint32_t gsp_sext(uint32_t v, int bits)
+{
+    if (bits >= 32) return v;
+    uint32_t sign = 1u << (bits - 1);
+    v &= (sign << 1) - 1;
+    return (v ^ sign) - sign;
+}
+
+static inline uint32_t gsp_zext(uint32_t v, int bits) { return bits >= 32 ? v : v & ((1u << bits) - 1); }
+
+static inline uint32_t gsp_ld(gsp_t *c, uint32_t addr, int f)
+{
+    uint32_t v = gsp_rd(c, addr, c->fs[f]);
+    return c->fe[f] ? gsp_sext(v, c->fs[f]) : v;
+}
+
+static inline void gsp_st(gsp_t *c, uint32_t addr, int f, uint32_t v) { gsp_wr(c, addr, c->fs[f], gsp_zext(v, c->fs[f])); }
+
+/* ---- flags ---- */
+#define GSP_NZ(c, x) ((c)->n = (uint8_t)((uint32_t)(x) >> 31), (c)->z = (uint8_t)((x) == 0))
+
+static inline uint32_t gsp_add(gsp_t *c, uint32_t a, uint32_t b, uint32_t carry)
+{
+    uint64_t wide = (uint64_t)a + b + carry;
+    uint32_t r = (uint32_t)wide;
+    c->c = (uint8_t)(wide >> 32);
+    c->v = (uint8_t)((~(a ^ b) & (a ^ r)) >> 31);
+    GSP_NZ(c, r);
+    return r;
+}
+
+/* a - b - borrow; C = borrow */
+static inline uint32_t gsp_sub(gsp_t *c, uint32_t a, uint32_t b, uint32_t borrow)
+{
+    uint32_t r = a - b - borrow;
+    c->c = (uint8_t)((uint64_t)a < (uint64_t)b + borrow);
+    c->v = (uint8_t)(((a ^ b) & (a ^ r)) >> 31);
+    GSP_NZ(c, r);
+    return r;
+}
+
+/* XY results: N = X zero, V = X sign, Z = Y zero, C = Y sign */
+static inline uint32_t gsp_xy_flags(gsp_t *c, uint32_t r)
+{
+    uint16_t x = (uint16_t)r, y = (uint16_t)(r >> 16);
+    c->n = (uint8_t)(x == 0);
+    c->v = (uint8_t)(x >> 15);
+    c->z = (uint8_t)(y == 0);
+    c->c = (uint8_t)(y >> 15);
+    return r;
+}
+
+static inline uint32_t gsp_addxy(gsp_t *c, uint32_t a, uint32_t b)
+{
+    uint32_t x = (uint16_t)(a + b), y = (uint16_t)((a >> 16) + (b >> 16));
+    return gsp_xy_flags(c, y << 16 | x);
+}
+
+static inline uint32_t gsp_subxy(gsp_t *c, uint32_t a, uint32_t b)
+{
+    uint32_t x = (uint16_t)(a - b), y = (uint16_t)((a >> 16) - (b >> 16));
+    return gsp_xy_flags(c, y << 16 | x);
+}
+
+/* ---- shifts, k = 0..31 ---- */
+static inline uint32_t gsp_sll(gsp_t *c, uint32_t v, uint32_t k)
+{
+    c->c = (uint8_t)(k ? (v >> (32 - k)) & 1 : 0);
+    if (k) v <<= k;
+    c->z = (uint8_t)(v == 0);
+    return v;
+}
+
+static inline uint32_t gsp_sla(gsp_t *c, uint32_t v, uint32_t k)
+{
+    uint32_t r = k ? v << k : v;
+    uint32_t out = k ? (uint32_t)((int32_t)v >> (31 - k)) : 0;  /* the bits that pass the sign position */
+    c->v = (uint8_t)(k && out != 0 && out != 0xFFFFFFFFu);
+    c->c = (uint8_t)(k ? (v >> (32 - k)) & 1 : 0);
+    GSP_NZ(c, r);
+    return r;
+}
+
+static inline uint32_t gsp_srl(gsp_t *c, uint32_t v, uint32_t k)
+{
+    c->c = (uint8_t)(k ? (v >> (k - 1)) & 1 : 0);
+    if (k) v >>= k;
+    c->z = (uint8_t)(v == 0);
+    return v;
+}
+
+static inline uint32_t gsp_sra(gsp_t *c, uint32_t v, uint32_t k)
+{
+    c->c = (uint8_t)(k ? (uint32_t)((int32_t)v >> (k - 1)) & 1 : 0);
+    if (k) v = (uint32_t)((int32_t)v >> k);
+    GSP_NZ(c, v);
+    return v;
+}
+
+static inline uint32_t gsp_rl(gsp_t *c, uint32_t v, uint32_t k)
+{
+    uint32_t r = k ? (v << k) | (v >> (32 - k)) : v;
+    c->c = (uint8_t)(k ? r & 1 : 0);
+    c->z = (uint8_t)(r == 0);
+    return r;
+}
+
+/* multiply / divide: register indices; an even rd works on the pair rd:rd+1 */
+void gsp_mpys(gsp_t *c, int rs, int rd);
+void gsp_mpyu(gsp_t *c, int rs, int rd);
+void gsp_divs(gsp_t *c, int rs, int rd);
+void gsp_divu(gsp_t *c, int rs, int rd);
+void gsp_mods(gsp_t *c, int rs, int rd);
+void gsp_modu(gsp_t *c, int rs, int rd);
+
+/* ---- status register ---- */
+static inline uint32_t gsp_get_st(const gsp_t *c)
+{
+    uint32_t st = c->st_rest & ~0xF0000FFFu;
+    st |= (uint32_t)c->n << 31 | (uint32_t)c->c << 30 | (uint32_t)c->z << 29 | (uint32_t)c->v << 28;
+    st |= (uint32_t)(c->fs[0] & 31) | (uint32_t)c->fe[0] << 5 | (uint32_t)(c->fs[1] & 31) << 6 | (uint32_t)c->fe[1] << 11;
+    return st;
+}
+
+static inline void gsp_set_st(gsp_t *c, uint32_t st)
+{
+    c->n = (uint8_t)(st >> 31 & 1);
+    c->c = (uint8_t)(st >> 30 & 1);
+    c->z = (uint8_t)(st >> 29 & 1);
+    c->v = (uint8_t)(st >> 28 & 1);
+    c->fs[0] = (uint8_t)(st & 31);
+    c->fe[0] = (uint8_t)(st >> 5 & 1);
+    c->fs[1] = (uint8_t)(st >> 6 & 31);
+    c->fe[1] = (uint8_t)(st >> 11 & 1);
+    if (!c->fs[0]) c->fs[0] = 32;
+    if (!c->fs[1]) c->fs[1] = 32;
+    c->st_rest = st & ~0xF0000FFFu;
+}
+
+/* ---- stack ---- */
+static inline void gsp_push(gsp_t *c, uint32_t v)
+{
+    c->r[GSP_SP] -= 32;
+    gsp_wr(c, c->r[GSP_SP], 32, v);
+}
+
+static inline uint32_t gsp_pop(gsp_t *c)
+{
+    uint32_t v = gsp_rd(c, c->r[GSP_SP], 32);
+    c->r[GSP_SP] += 32;
+    return v;
+}
+
+/* ---- running ---- */
+typedef void (*gsp_module_fn)(gsp_t *c);
+typedef struct {
+    uint32_t start, end;
+    gsp_module_fn fn;
+    const char *name;
+} gsp_module;
+extern const gsp_module gsp_modules[];   /* the generated table, by address */
+extern const int gsp_nmodules;
+
+void gsp_reset(gsp_t *c);
+void gsp_run(gsp_t *c, int32_t budget);
+/* CALLA from native C++ that waits for the RETS: the routine (original code, or native) runs right here, its
+ * instructions not taken from the frame's budget (the game's course does not depend on it). 0: the machine stopped
+ * (a fault, or the routine did not return: it must not sleep). */
+int gsp_call(gsp_t *c, uint32_t addr);
+/* Runs the code at addr until pc is `stop` (no return address pushed: e.g. code that comes back by EXGPC to a register
+   holding `stop`); 0 if the machine stopped. kGspBack: an address no code has. */
+#define kGspBack 0x00000010u
+int gsp_run_until(gsp_t *c, uint32_t addr, uint32_t stop);
+void gsp_trap(gsp_t *c, int n, uint32_t return_pc);
+void gsp_unimplemented(gsp_t *c, uint32_t pc, const char *what);
+
+/* the graphics instructions the game uses (the diagnostics, a few screens) */
+void gsp_pixt_to_xy(gsp_t *c, uint32_t value, uint32_t xy);
+void gsp_fill(gsp_t *c, int xy);
+void gsp_pixblt_b_xy(gsp_t *c);
+void gsp_line(gsp_t *c, int mode);
+void gsp_drav(gsp_t *c, int rs, int rd);
+uint32_t gsp_cvxyl(gsp_t *c, uint32_t xy);
+
+#ifdef GSP_TRACE
+void gsp_trace_insn(gsp_t *c, uint32_t addr);
+#define GSP_TRACE_INSN(c, addr) gsp_trace_insn(c, addr)
+#else
+#define GSP_TRACE_INSN(c, addr) ((void)0)
+#endif
+
+static inline int gsp_irq_ready(const gsp_t *c)
+{
+    return (c->st_rest & GSP_ST_IE) && (c->io[0x11] & c->io[0x12] & 0x0E06u);
+}
+
+/* a block's start: back to the dispatcher when the slice is used up or an interrupt waits */
+#define GSP_ENTER(c, addr, ninsn)                                                                                       \
+    do {                                                                                                               \
+        if ((c)->budget <= 0 || gsp_irq_ready(c)) {                                                                    \
+            (c)->pc = (addr);                                                                                          \
+            return;                                                                                                    \
+        }                                                                                                              \
+        (c)->budget -= (ninsn);                                                                                        \
+    } while (0)
+
+/* ---- native replacements: the native code of an entry runs when the budget holds its longest path and no interrupt
+ * waits, and it does all the routine does (its instructions taken from the budget); else, or when it declines (0),
+ * the generated code runs. ---- */
+typedef int (*gsp_native_fn)(gsp_t *c);
+typedef struct {
+    uint32_t addr;
+    int32_t max_insns;
+    gsp_native_fn fn;
+    const char *name;
+    uint64_t calls;
+    uint64_t declined;
+} gsp_native;
+
+extern int gsp_native_count;
+int gsp_native_register(uint32_t addr, int32_t max_insns, gsp_native_fn fn, const char *name);
+void gsp_native_clear(void);
+gsp_native *gsp_native_find(uint32_t addr);
+const gsp_native *gsp_native_list(int *n);
+
+#define GSP_NATIVE(c, addr)                                                                                             \
+    do {                                                                                                               \
+        if (gsp_native_count) {                                                                                        \
+            gsp_native *nv_ = gsp_native_find(addr);                                                                   \
+            if (nv_) {                                                                                                 \
+                (c)->pc = (addr); /* the native sees its entry in pc (reached by a goto, pc is the last jump's) */     \
+                if ((c)->budget >= nv_->max_insns && !gsp_irq_ready(c) && nv_->fn(c)) {                                \
+                    nv_->calls++;                                                                                      \
+                    return;                                                                                            \
+                }                                                                                                      \
+                nv_->declined++;                                                                                       \
+            }                                                                                                          \
+        }                                                                                                              \
+    } while (0)
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

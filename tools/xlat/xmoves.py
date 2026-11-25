@@ -1,0 +1,389 @@
+"""The wrestlers' moves as data, read from the source (for src/game/strikes.cpp): xgen writes them to moves.inc.
+
+    python tools/xlat/xmoves.py [--emit FILE]      statistics (assembles the source)
+
+In the eight wrestler modules (BAM BRET DOINK LEX RAZOR SHAWN TAKER YOKO), every JJXM chain (at a label), every
+handler of a button table (#action_table), and what they lead to (targets, and the targets' own jumps):
+  - a JJXM chain (JJXM.H): JJXM_INIT (`calla get_opp_plyrmode`, CLOSEST_XDIST to a1, CLOSEST_ZDIST to a2), then per
+    opponent mode `cmpi MODE_x,a0 / jrne next` and either `jruc target` or `cmpi dx,a1 / jrgt more / cmpi dz,a2 /
+    jrgt more / jruc less`; what follows the last one (JJXM_END: LOCKUP, RETS) is its end;
+  - a move: a list of steps up to its RETS (or a jump away). Steps are the source's macros - FACE24 (or a movi)
+    with change_anim1a / change_anim1, WRSND, SETMODE - calls, conditional jumps, and the plain register work of
+    the moves' tests (loads of fields, compares, bit tests, masks, shifts). A move with anything else stays the
+    original's.
+The values are the assembler's: modes, distances, fields, animation and sound table addresses, jump targets.
+"""
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import xasm  # noqa: E402
+import xisa  # noqa: E402
+
+MODULES = ['BAM', 'BRET', 'DOINK', 'LEX', 'RAZOR', 'SHAWN', 'TAKER', 'YOKO']
+
+# step kinds (src/game/strikes.cpp: enum Op)
+KINDS = ['RETS', 'JUMP', 'JCC', 'CALL', 'ANIM', 'SOUND', 'SETMODE', 'LD', 'ST', 'LDABS', 'STABS', 'CLR', 'MOVI',
+         'MOVK', 'MOVR', 'CMPI', 'CMP', 'ADDI', 'SUB', 'AND', 'ANDI', 'ORI', 'BTSTK', 'BTSTR', 'SLL', 'SRL', 'SRA',
+         'ABS', 'NEG', 'INC', 'DEC', 'ANDNI', 'XORI', 'OR', 'PUSHM', 'PULLM', 'CLRC', 'SETC', 'PUSH1',
+         'PULL1', 'SLLR', 'SRLR', 'SRAR', 'CALLR', 'SUBI',
+         'LMO', 'RL', 'RLR', 'SLA']
+K = {k: i for i, k in enumerate(KINDS)}
+MAX_STEPS = 120
+
+
+def norm(t):
+    return re.sub(r'\s+', '', t).lower()
+
+
+class Code:
+    """One module's instructions in address order, with the assembler's values."""
+
+    def __init__(self, mod):
+        self.mod = mod
+        self.ins = sorted(((mod.pc_of(st), st) for st in mod.stmts if st.kind == 'insn'), key=lambda x: x[0])
+        self.index = {a: i for i, (a, _) in enumerate(self.ins)}
+
+    def at(self, i):
+        """(mnemonic, normalized operands, raw operands, addr, stmt) of instruction i, or None."""
+        if i >= len(self.ins):
+            return None
+        a, st = self.ins[i]
+        m, ops = st.arg
+        return m.lower(), [norm(o) for o in ops], ops, a, st
+
+    def addr(self, i):
+        return self.ins[i][0] if i < len(self.ins) else None
+
+    def value(self, i, text):
+        a, st = self.ins[i]
+        return self.mod.eval_expr(re.sub(r'\.[SsLl]$', '', text.strip()), st.idx, a) & 0xFFFFFFFF
+
+    def target(self, i):
+        return self.value(i, self.at(i)[2][0])
+
+    def is_(self, i, m, *ops):
+        x = self.at(i)
+        return x is not None and x[0] == m and (not ops or x[1] == list(ops))
+
+
+def chain(code, i, sym):
+    """A JJXM chain at instruction i: (entries [(mode, dx, dz, less, more)], end addr), dx None for a plain jump."""
+    if not (code.is_(i, 'calla') and code.target(i) == sym['get_opp_plyrmode'] and
+            code.is_(i + 1, 'move', '*a13(closest_xdist)', 'a1') and code.is_(i + 2, 'move', '*a13(closest_zdist)', 'a2')):
+        return None
+    i += 3
+    out = []
+    while code.is_(i, 'cmpi') and code.at(i)[1][1] == 'a0' and code.is_(i + 1, 'jrne'):
+        mode = code.value(i, code.at(i)[2][0])
+        nxt = code.target(i + 1)
+        if code.is_(i + 2, 'jruc') and code.addr(i + 3) == nxt:
+            out.append((mode, None, None, code.target(i + 2), 0))
+            i += 3
+            continue
+        if (code.is_(i + 2, 'cmpi') and code.at(i + 2)[1][1] == 'a1' and code.is_(i + 3, 'jrgt') and
+                code.is_(i + 4, 'cmpi') and code.at(i + 4)[1][1] == 'a2' and code.is_(i + 5, 'jrgt') and
+                code.is_(i + 6, 'jruc') and code.target(i + 3) == code.target(i + 5) and code.addr(i + 7) == nxt):
+            out.append((mode, code.value(i + 2, code.at(i + 2)[2][0]), code.value(i + 4, code.at(i + 4)[2][0]),
+                        code.target(i + 6), code.target(i + 3)))
+            i += 7
+            continue
+        return None
+    if not out or code.at(i) is None:
+        return None
+    return out, code.addr(i)
+
+
+def wrsnd(code, i, sym):
+    """One WRSND sound at instruction i: (master entry, default entry), or None."""
+    if not (code.is_(i, 'movi') and code.at(i)[1][1] == 'a0' and code.is_(i + 1, 'move', '*a0', 'a0', 'w') and
+            code.is_(i + 2, 'jrnn') and code.is_(i + 3, 'movi') and code.at(i + 3)[1][1] == 'a0' and
+            code.is_(i + 4, 'move', '*a0', 'a0', 'w') and code.is_(i + 5, 'jrz') and code.is_(i + 6, 'calla') and
+            code.target(i + 6) == sym['table_sound']):
+        return None
+    if code.target(i + 2) != code.addr(i + 6) or code.target(i + 5) != code.addr(i + 7):
+        return None
+    return code.value(i, code.at(i)[2][0]), code.value(i + 3, code.at(i + 3)[2][0])
+
+
+def setmode(code, i):
+    """SETMODE (MACROS.H) at instruction i: the mode, or None."""
+    if not (code.is_(i, 'move', 'a0', '-*sp', '1') and code.is_(i + 1, 'move', '*a13(plyrmode)', 'a0') and
+            code.is_(i + 2, 'cmpi') and code.at(i + 2)[1][1] == 'a0' and code.is_(i + 3, 'jreq') and
+            code.is_(i + 4, 'movi') and code.at(i + 4)[1][1] == 'a0' and
+            code.is_(i + 5, 'move', 'a0', '*a13(plyrmode)') and code.is_(i + 6, 'move', '*sp+', 'a0', '1') and
+            code.target(i + 3) == code.addr(i + 6)):
+        return None
+    return code.value(i + 4, code.at(i + 4)[2][0])
+
+
+def anim(code, i, sym):
+    """FACE24 or a movi of an animation, then change_anim1a / change_anim1: ((anim2, anim4, 1a), length)."""
+    n = 0
+    anim4 = 0
+    if (code.is_(i, 'move', '*a13(facing_dir)', 'a14') and code.is_(i + 1, 'movi') and code.at(i + 1)[1][1] == 'a0'
+            and code.is_(i + 2, 'btst') and code.at(i + 2)[1][1] == 'a14' and code.value(i + 2, code.at(i + 2)[2][0]) == 0
+            and code.is_(i + 3, 'jrnz') and code.is_(i + 4, 'movi') and code.at(i + 4)[1][1] == 'a0'
+            and code.target(i + 3) == code.addr(i + 5)):
+        anim2, anim4 = code.value(i + 1, code.at(i + 1)[2][0]), code.value(i + 4, code.at(i + 4)[2][0])
+        n = 5
+    elif code.is_(i, 'movi') and code.at(i)[1][1] == 'a0':
+        anim2 = code.value(i, code.at(i)[2][0])
+        n = 1
+    else:
+        return None
+    if not code.is_(i + n, 'calla') or code.target(i + n) not in (sym['change_anim1a'], sym['change_anim1']):
+        return None
+    return (anim2, anim4, 1 if code.target(i + n) == sym['change_anim1a'] else 0), n + 1
+
+
+def reg(text):
+    """a0-a14 -> 0..14, else None."""
+    r = xisa.reg(text.strip())
+    return r[1] if r and r[0] == 'a' and r[1] <= 14 else None
+
+
+def field_of(ops, k):
+    if len(ops) <= k:
+        return 0
+    f = ops[k].strip().upper()
+    return {'L': 1, '1': 1, 'W': 0, '0': 0}.get(f)
+
+
+def plain(code, i):
+    """One plain instruction as a step (kind, r, s, fld, a, b), or None."""
+    m, nops, ops, _, _ = code.at(i)
+    if m == 'move' and len(ops) in (2, 3):
+        f = field_of(ops, 2)
+        if f is None:
+            return None
+        src, dst = xisa.operand(ops[0]), xisa.operand(ops[1])
+        rd, rs = reg(ops[1]), reg(ops[0])
+        if dst[0] == 'predec' and dst[1][0] == 'sp' and rs is not None and f == 1:
+            return K['PUSH1'], rs, 0, 0, 0, 0
+        if src[0] == 'postinc' and src[1][0] == 'sp' and rd is not None and f == 1:
+            return K['PULL1'], rd, 0, 0, 0, 0
+        if src[0] == 'reg' and dst[0] == 'reg':
+            return (K['MOVR'], rd, rs, 0, 0, 0) if rd is not None and rs is not None and len(ops) == 2 else None
+        if src[0] in ('disp', 'ind') and rd is not None:
+            base = src[1][1] if src[1][0] == 'a' and src[1][1] <= 14 else None
+            if base is None:
+                return None
+            d = code.value(i, src[2]) if src[0] == 'disp' else 0
+            return K['LD'], rd, base, f, d & 0xFFFF, 0
+        if dst[0] in ('disp', 'ind') and rs is not None:
+            base = dst[1][1] if dst[1][0] == 'a' and dst[1][1] <= 14 else None
+            if base is None:
+                return None
+            d = code.value(i, dst[2]) if dst[0] == 'disp' else 0
+            return K['ST'], rs, base, f, d & 0xFFFF, 0
+        if src[0] == 'abs' and rd is not None:
+            return K['LDABS'], rd, 0, f, code.value(i, src[1]), 0
+        if dst[0] == 'abs' and rs is not None:
+            return K['STABS'], rs, 0, f, code.value(i, dst[1]), 0
+        return None
+    one = {'clr': 'CLR', 'abs': 'ABS', 'neg': 'NEG', 'inc': 'INC', 'dec': 'DEC'}
+    if m in one and len(ops) == 1 and reg(ops[0]) is not None:
+        return K[one[m]], reg(ops[0]), 0, 0, 0, 0
+    if m in ('clrc', 'setc') and not ops:
+        return K[m.upper()], 0, 0, 0, 0, 0
+    if m in ('mmtm', 'mmfm') and len(ops) > 1 and norm(ops[0]) == 'sp':
+        regs = [reg(o) for o in ops[1:]]
+        if None in regs:
+            return None
+        return K['PUSHM' if m == 'mmtm' else 'PULLM'], 0, 0, 0, sum(1 << x for x in regs), 0
+    if m == 'lmo' and len(ops) == 2 and reg(ops[0]) is not None and reg(ops[1]) is not None:
+        return K['LMO'], reg(ops[1]), reg(ops[0]), 0, 0, 0
+    if m in ('sll', 'srl', 'sra', 'rl') and len(ops) == 2 and reg(ops[1]) is not None and xisa.is_reg(ops[0]):
+        return (K[m.upper() + 'R'], reg(ops[1]), reg(ops[0]), 0, 0, 0) if reg(ops[0]) is not None else None
+    imm = {'movi': 'MOVI', 'movk': 'MOVK', 'cmpi': 'CMPI', 'addi': 'ADDI', 'addk': 'ADDI', 'andi': 'ANDI',
+           'subi': 'SUBI', 'subk': 'SUBI',
+           'andni': 'ANDNI', 'ori': 'ORI', 'xori': 'XORI', 'sll': 'SLL', 'rl': 'RL', 'sla': 'SLA', 'srl': 'SRL', 'sra': 'SRA'}
+    if m in imm and len(ops) == 2 and reg(ops[1]) is not None and not xisa.is_reg(ops[0]):
+        return K[imm[m]], reg(ops[1]), 0, 0, code.value(i, ops[0]), 0
+    if m == 'btst' and len(ops) == 2 and reg(ops[1]) is not None:
+        if xisa.is_reg(ops[0]):
+            return (K['BTSTR'], reg(ops[1]), reg(ops[0]), 0, 0, 0) if reg(ops[0]) is not None else None
+        return K['BTSTK'], reg(ops[1]), 0, 0, code.value(i, ops[0]) & 31, 0
+    two = {'cmp': 'CMP', 'sub': 'SUB', 'and': 'AND', 'or': 'OR'}
+    if m in two and len(ops) == 2 and reg(ops[0]) is not None and reg(ops[1]) is not None:
+        return K[two[m]], reg(ops[1]), reg(ops[0]), 0, 0, 0
+    return None
+
+
+def program(code, i, sym):
+    """The steps of a move at instruction i (up to its RETS or a jump away), or None."""
+    steps = []
+    while len(steps) < MAX_STEPS and code.at(i) is not None:
+        m, _, ops, _, _ = code.at(i)
+        mode = setmode(code, i)
+        if mode is not None:
+            steps.append((K['SETMODE'], 0, 0, 0, mode, 0))
+            i += 7
+            continue
+        s = wrsnd(code, i, sym)
+        if s:
+            steps.append((K['SOUND'], 0, 0, 0, s[0], s[1]))
+            i += 7
+            continue
+        a = anim(code, i, sym)
+        if a:
+            (anim2, anim4, is1a), n = a
+            steps.append((K['ANIM'], 0, 0, is1a, anim2, anim4))
+            i += n
+            continue
+        if m == 'rets':
+            if ops:
+                return None
+            steps.append((K['RETS'], 0, 0, 0, 0, 0))
+            return steps
+        if m in ('jruc', 'jauc'):
+            steps.append((K['JUMP'], 0, 0, 0, code.target(i), 0))
+            return steps
+        if (m.startswith('jr') or m.startswith('ja')) and m[2:] in xisa.CONDS:
+            steps.append((K['JCC'], xisa.CONDS[m[2:]], 0, 0, code.target(i), 0))
+            i += 1
+            continue
+        if m == 'call' and len(ops) == 1 and reg(ops[0]) is not None:  # call aN
+            steps.append((K['CALLR'], reg(ops[0]), 0, 0, 0, 0))
+            i += 1
+            continue
+        if m in ('calla', 'callr') and len(ops) == 1:
+            steps.append((K['CALL'], 0, 0, 0, code.target(i), 0))
+            i += 1
+            continue
+        p = plain(code, i)
+        if p is None:
+            return None
+        steps.append(p)
+        i += 1
+    return None
+
+
+def jump_targets(steps):
+    return [s[4] for s in steps if s[0] in (K['JUMP'], K['JCC'])]
+
+
+def action_tables(mod):
+    """The entries of the module's button tables (#action_table) and its mode table (#mode_table): .long handler,
+    ... after the label."""
+    out = []
+    for name, lab in mod.labels.items():
+        if not name.endswith(('#action_table', '#mode_table')):
+            continue
+        for st in mod.stmts[lab.idx + 1:]:
+            if st.kind == 'label':
+                if st.arg in mod.labels and mod.labels[st.arg] is not st:
+                    break
+                break
+            if st.kind != 'data' or st.arg[0] != '.long':
+                break
+            for t in st.arg[1]:
+                try:
+                    out.append(mod.eval_expr(t, st.idx) & 0xFFFFFFFF)
+                except Exception:
+                    pass
+    return out
+
+
+def find(asm):
+    """{addr: ('chain', module index, entries, end) or ('prog', module index, steps)}."""
+    sym = {}
+    for mod in asm.modules:
+        for n in ('get_opp_plyrmode', 'table_sound', 'change_anim1a', 'change_anim1'):
+            if n in mod.labels and n not in sym and mod.labels[n].sect == '.text':
+                sym[n] = mod.label_value(n)
+    out = {}
+    for mod in asm.modules:
+        if mod.name.upper() not in MODULES:
+            continue
+        w = MODULES.index(mod.name.upper())
+        code = Code(mod)
+        todo = []  # the chains (at labels), then what they lead to
+        for name in mod.labels:
+            try:
+                a = mod.label_value(name)
+            except Exception:
+                continue
+            i = code.index.get(a)
+            if i is not None and a not in out:
+                c = chain(code, i, sym)
+                if c:
+                    out[a] = ('chain', w) + c
+                    todo += [t for e in c[0] for t in e[3:5] if t]
+        todo += action_tables(mod)
+        seen = set()
+        while todo:
+            a = todo.pop()
+            if a in seen or a in out:
+                continue
+            seen.add(a)
+            i = code.index.get(a)
+            if i is None:
+                continue
+            c = chain(code, i, sym)
+            if c:
+                out[a] = ('chain', w) + c
+                todo += [t for e in c[0] for t in e[3:5] if t]
+                continue
+            p = program(code, i, sym)
+            if p:
+                out[a] = ('prog', w, p)
+                todo += jump_targets(p)
+    return out
+
+
+def header(asm):
+    found = find(asm)
+    lines = ['// generated by tools/xlat/xmoves.py from the wrestler modules - do not edit', '#pragma once', '']
+    entries, chains, progs, steps = [], [], [], []
+    for a in sorted(found):
+        f = found[a]
+        if f[0] == 'chain':
+            first = len(entries)
+            for mode, dx, dz, less, more in f[2]:
+                if dx is None:
+                    entries.append(f'{{0x{mode:X}u, true, 0, 0, 0x{less:08X}u, 0}}')
+                else:
+                    entries.append(f'{{0x{mode:X}u, false, 0x{dx:X}u, 0x{dz:X}u, 0x{less:08X}u, 0x{more:08X}u}}')
+            chains.append(f'{{0x{a:08X}u, {f[1]}, {first}, {len(f[2])}, 0x{f[3]:08X}u}}')
+        else:
+            first = len(steps)
+            for k, r, s, fld, x, y in f[2]:
+                steps.append(f'{{{KINDS[k]}, {r}, {s}, {fld}, 0x{x:08X}u, 0x{y:08X}u}}')
+            progs.append(f'{{0x{a:08X}u, {f[1]}, {first}, {len(f[2])}}}')
+    lines.append('const JEntry kJEntries[] = {\n    ' + ',\n    '.join(entries) + '};')
+    lines.append('const Chain kChains[] = {\n    ' + ',\n    '.join(chains) + '};')
+    lines.append('const Step kSteps[] = {\n    ' + ',\n    '.join(steps) + '};')
+    lines.append('const Prog kProgs[] = {\n    ' + ',\n    '.join(progs) + '};')
+    return '\n'.join(lines) + '\n', set(found)
+
+
+def main(argv):
+    extras = argv[argv.index('--extras') + 1] if '--extras' in argv else os.path.join(xasm.ROOT, 'tools', 'xlat',
+                                                                                      'fixes.txt')
+    asm = xasm.assemble(extras=extras)
+    found = find(asm)
+    for w, name in enumerate(MODULES):
+        ch = [f for f in found.values() if f[1] == w and f[0] == 'chain']
+        pr = [f for f in found.values() if f[1] == w and f[0] == 'prog']
+        print(f'{name:6} chains {len(ch):3} (entries {sum(len(f[2]) for f in ch):4}) moves {len(pr):4} '
+              f'(steps {sum(len(f[2]) for f in pr):5})')
+    # chain targets that are neither
+    miss = {}
+    for f in found.values():
+        if f[0] == 'chain':
+            for e in f[2]:
+                for t in e[3:5]:
+                    if t and t not in found:
+                        miss[t] = MODULES[f[1]]
+    print('chain targets left to the original:', len(miss))
+    if '--emit' in argv:
+        text, _ = header(asm)
+        open(argv[argv.index('--emit') + 1], 'w').write(text)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,131 @@
+#include "native/native.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace wwf::game {
+bool register_match_timer(const native::SymbolLookup &sym, std::string &error);  // src/game
+bool register_wrestler(const native::SymbolLookup &sym, std::string &error);
+bool register_confine(const native::SymbolLookup &sym, std::string &error);
+bool register_ring_out(const native::SymbolLookup &sym, std::string &error);
+bool register_collision(const native::SymbolLookup &sym, std::string &error);
+bool register_hits(const native::SymbolLookup &sym, std::string &error);
+bool register_anim(const native::SymbolLookup &sym, std::string &error);
+bool register_drone_ai(const native::SymbolLookup &sym, std::string &error);
+bool register_moves(const native::SymbolLookup &sym, std::string &error);
+bool register_strikes(const native::SymbolLookup &sym, std::string &error);
+bool register_wrestle_leaves(const native::SymbolLookup &sym, std::string &error);
+bool register_walk(const native::SymbolLookup &sym, std::string &error);
+bool register_pins(const native::SymbolLookup &sym, std::string &error);
+bool register_images(const native::SymbolLookup &sym, std::string &error);
+bool register_climb(const native::SymbolLookup &sym, std::string &error);
+}
+
+namespace wwf::native {
+
+namespace {
+Probe *probes = nullptr;
+}
+
+Probe::Probe(const char *n) : name(n), next(probes) { probes = this; }
+
+uint64_t native_insns = 0;
+
+Probe p_native_stopped("native/stopped at a block, original went on");
+
+// WWF_BLK_CHECK=FILE (the translator's blocks.txt: "ADDR N" lines): native block charges checked against it; each
+// wrong one is appended once to WWF_BLK_CHECK_OUT (default stderr).
+namespace {
+std::unordered_map<uint32_t, int32_t> load_blocks()
+{
+    std::unordered_map<uint32_t, int32_t> m;
+    const char *path = std::getenv("WWF_BLK_CHECK");
+    FILE *f = path ? std::fopen(path, "r") : nullptr;
+    if (!f) return m;
+    unsigned a = 0;
+    int n = 0;
+    while (std::fscanf(f, "%x %d", &a, &n) == 2) m[a] = n;
+    std::fclose(f);
+    return m;
+}
+const std::unordered_map<uint32_t, int32_t> &blocks_table()
+{
+    static const std::unordered_map<uint32_t, int32_t> m = load_blocks();
+    return m;
+}
+}  // namespace
+bool blk_checking = std::getenv("WWF_BLK_CHECK") != nullptr;
+void blk_check(uint32_t block, int32_t n, uint32_t pc)
+{
+    static std::unordered_set<uint64_t> told;
+    const auto &m = blocks_table();
+    const auto it = m.find(block);
+    const int32_t want = it == m.end() ? -1 : it->second;
+    if (want == n || !told.insert((uint64_t)block << 32 | (uint32_t)n).second) return;
+    const char *out = std::getenv("WWF_BLK_CHECK_OUT");
+    FILE *f = out ? std::fopen(out, "a") : stderr;
+    if (!f) return;
+    std::fprintf(f, "block %08X charged %d (native entered at %08X), generated %d\n", block, n, pc, want);
+    if (f != stderr) std::fclose(f);
+}
+
+bool register_all(const SymbolLookup &sym, std::string &error)
+{
+    gsp_native_clear();
+    return register_progress(sym, error) && register_lifebar(sym, error) && game::register_anim(sym, error) && game::register_drone_ai(sym, error) && game::register_moves(sym, error) && game::register_strikes(sym, error) && game::register_wrestle_leaves(sym, error) && game::register_walk(sym, error) && game::register_pins(sym, error) && game::register_images(sym, error) && game::register_climb(sym, error) &&
+           register_wrestle(sym, error) && register_collis(sym, error) &&
+           register_ropes(sym, error) && register_display(sym, error) && register_crowd(sym, error) && register_mproc(sym, error) && register_bakgnd(sym, error) && register_meters(sym, error) && register_timer(sym, error) && game::register_match_timer(sym, error) && game::register_wrestler(sym, error) && game::register_confine(sym, error) && game::register_ring_out(sym, error) && game::register_collision(sym, error) && game::register_hits(sym, error) && register_getup_meter(sym, error) && register_game_loop(sym, error) && register_particles(sym, error) && register_pal(sym, error) && register_objects(sym, error) && register_shaker(sym, error) && register_waits(sym, error) && register_cmos(sym, error) && register_dirq(sym, error) && register_select(sym, error) && register_progress_screen(sym, error) && register_watchers(sym, error) && register_idle_loops(sym, error) && register_util_misc(sym, error) && register_movers(sym, error) && register_secret_actions(sym, error) && register_snd_update(sym, error) && register_misc_procs(sym, error) &&
+           register_anim_draw(sym, error) &&
+           register_strikes(sym, error) && register_holds(sym, error) && register_sound(sym, error) && register_screen_fx(sym, error) &&
+           register_rets_blocks(sym, error);  // last: the generic rets entries fill in what is left
+}
+
+bool register_leaves(const SymbolLookup &sym, std::string &error, std::initializer_list<LeafReg> leaves)
+{
+    for (const LeafReg &l : leaves) {
+        if (sym(l.label) != l.addr) {
+            error = std::string(l.label) + " is not where the native code expects it: the source differs";
+            return false;
+        }
+        if (!gsp_native_register(l.addr, 1, l.fn, l.label)) {
+            error = std::string("cannot register native ") + l.label;
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string report(uint64_t executed)
+{
+    int n = 0;
+    const gsp_native *list = gsp_native_list(&n);
+    std::string out;
+    char line[160];
+    for (int i = 0; i < n; i++) {
+        std::snprintf(line, sizeof line, "native %-24s ran %10llu, original ran %llu at %08X\n", list[i].name,
+                      static_cast<unsigned long long>(list[i].calls), static_cast<unsigned long long>(list[i].declined),
+                      static_cast<unsigned>(list[i].addr));
+        out += line;
+    }
+    int uncovered = 0, total = 0;
+    for (const Probe *p = probes; p; p = p->next) {
+        total++;
+        uncovered += p->hits == 0;
+        std::snprintf(line, sizeof line, "  branch %-40s %10llu%s\n", p->name, static_cast<unsigned long long>(p->hits),
+                      p->hits ? "" : "   <- not covered");
+        out += line;
+    }
+    std::snprintf(line, sizeof line, "branches covered: %d of %d\n", total - uncovered, total);
+    out += line;
+    if (executed) {
+        std::snprintf(line, sizeof line, "instructions run natively: %llu of %llu (%.1f%%)\n",
+                      static_cast<unsigned long long>(native_insns), static_cast<unsigned long long>(executed),
+                      100.0 * static_cast<double>(native_insns) / static_cast<double>(executed));
+        out += line;
+    }
+    return out;
+}
+
+}  // namespace wwf::native

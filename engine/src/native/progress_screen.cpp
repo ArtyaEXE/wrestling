@@ -2,8 +2,7 @@
 //  - dma_it_out: one image onto the DMA queue (a4) - offset by b2 - and the DMA started if idle (trap 1: the DMA
 //    interrupt; #dmaok is a native entry after it);
 //  - BLAST_OUT_PROGRESS_TRANS (WHICH_SCREEN): the screen's blocks (PROG_BLOC_START, 54 of them) that are shown
-//    (a size, a negative control) onto the queue, shaken by SCREEN_SHAKE;
-//  - MOVE_BITS: a flying chip falls (gravity), steps its animation, dies off the bottom (SUCIDE).
+//    (a size, a negative control) onto the queue, shaken by SCREEN_SHAKE.
 #include "native/native.h"
 
 #include <initializer_list>
@@ -20,14 +19,11 @@ enum Reg {
 };
 
 constexpr uint32_t DMA_IT_OUT = 0xFF9A6AC0u, DIO_DMAOK = 0xFF9A6BE0u, DIO_NXT = 0xFF9A6BF0u, BLAST = 0xFF9AFF00u,
-                   BLAST_NEXT = 0xFF9AFF80u, IGNORE_BLOCK = 0xFF9B0090u, MOVE_BITS = 0xFF9AC210u,
-                   PRCLSP_A = 0xFF818490u, SUCIDE_A = 0xFF8185E0u;
+                   BLAST_NEXT = 0xFF9AFF80u, IGNORE_BLOCK = 0xFF9B0090u, SUCIDE_A = 0xFF8185E0u;
 constexpr uint32_t INTENB1 = 0xC0000111u, PROG_BLOC_START = 0x011B48B0u, SCREEN_SHAKE = 0x011B46C0u;
-constexpr uint32_t BITS_ADDR = 0x120, BITS_ANIM = 0x140, BITS_DELAY = 0x160, B_SAG = 0x20, B_DAG = 0x40, ISAG = 0x40;
 
 Probe p_dio("dma_it_out"), p_dio_start("dma_it_out: DMA started (trap 1)"),
-    p_blast("BLAST_OUT_PROGRESS_TRANS: a block out"), p_bits("MOVE_BITS: a tick"),
-    p_bits_anim("MOVE_BITS: the next frame"), p_bits_kill("MOVE_BITS: off the bottom");
+    p_blast("BLAST_OUT_PROGRESS_TRANS: a block out");
 
 // dma_it_out from its entry or #dmaok (back from the DMA interrupt).
 bool dma_it_out_at(gsp_t *c, Blocks &blk, uint32_t at)
@@ -111,61 +107,6 @@ bool blast_at(gsp_t *c, Blocks &blk, uint32_t at)
     LEAF_BLK(0xFF9B00A0u, 1);
     leaf_rets(c);
     return true;
-}
-
-bool move_bits(gsp_t *c, Blocks &blk)
-{
-    hit(p_bits);
-    LEAF_BLK(MOVE_BITS, 5);
-    c->r[A2] = mov_ld(c, c->r[A13] + BITS_ADDR, 1);
-    c->r[A9] = gsp_add(c, c->r[A9], 0x5000, 0);                     // GRAVITY-3000H
-    c->r[A8] = gsp_add(c, c->r[A8], c->r[A9], 0);
-    gsp_sub(c, c->r[A8], 0x00FF0000u, 0);
-    if (is_ge(c)) {
-        hit(p_bits_kill);
-        LEAF_BLK(0xFF9AC520u, 3);                                   // KILL_BIT
-        c->r[A0] = 0;
-        c->z = 1;
-        gsp_st(c, c->r[A2] + B_SAG, 1, c->r[A0]);
-        c->pc = SUCIDE_A;                                           // DIE
-        return false;
-    }
-    LEAF_BLK(0xFF9AC2A0u, 8);
-    c->r[A10] = gsp_add(c, c->r[A10], c->r[A11], 0);
-    c->r[A1] = mov(c, c->r[A10]);
-    c->r[A1] = gsp_srl(c, c->r[A1], 16);
-    c->r[A1] = (c->r[A1] & 0xFFFFu) | (c->r[A8] & 0xFFFF0000u);     // movy
-    gsp_st(c, c->r[A2] + B_DAG, 1, c->r[A1]);
-    c->r[A1] = mov_ld(c, c->r[A13] + BITS_DELAY, 0);
-    c->r[A1] = gsp_sub(c, c->r[A1], 1, 0);
-    if (!c->z) {
-        LEAF_BLK(0xFF9AC340u, 4);
-        gsp_st(c, c->r[A13] + BITS_DELAY, 0, c->r[A1]);
-    } else {
-        hit(p_bits_anim);
-        LEAF_BLK(0xFF9AC3D0u, 1);                                   // WE_ANIM_SPARK
-        c->r[A1] = mov_ld(c, c->r[A13] + BITS_ANIM, 1);
-        for (;;) {
-            LEAF_BLK(0xFF9AC3F0u, 2);                               // JUMP_BACK
-            c->r[A14] = mov_ld(c, c->r[A1], 0);
-            c->r[A1] += c->fs[0];
-            if (!c->n) break;
-            LEAF_BLK(0xFF9AC500u, 2);                               // SPARK_ANIM_JUMP
-            const uint32_t t = gsp_ld(c, c->r[A1], 1);
-            c->r[A1] += c->fs[1];
-            c->r[A1] = mov(c, t);
-        }
-        LEAF_BLK(0xFF9AC410u, 7);
-        gsp_st(c, c->r[A13] + BITS_DELAY, 0, c->r[A14]);
-        c->r[A14] = mov_ld(c, c->r[A1], 1);
-        c->r[A1] += c->fs[1];
-        gsp_st(c, c->r[A2] + B_SAG, 1, gsp_ld(c, c->r[A14] + ISAG, 1));
-        gsp_st(c, c->r[A13] + BITS_ANIM, 1, c->r[A1]);
-    }
-    c->r[A0] = 1;                                                   // SLOOP 1,MOVE_BITS
-    c->r[A7] = mov(c, MOVE_BITS);
-    c->pc = PRCLSP_A;
-    return false;
 }
 
 // ANIBOBJ_B: object a8 shows image a0 (a background object no more: M_BOBJ cleared), its flip bits kept. A bad image
@@ -2383,7 +2324,7 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<const char *, uint32_t> syms[] = {
         {"dma_it_out", DMA_IT_OUT}, {"BLAST_OUT_PROGRESS_TRANS", BLAST}, {"BLAST_NEXT_BLOC", BLAST_NEXT},
-        {"IGNORE_BLOCK", IGNORE_BLOCK}, {"MOVE_BITS", MOVE_BITS}, {"PRCLSP", PRCLSP_A}, {"SUCIDE", SUCIDE_A},
+        {"IGNORE_BLOCK", IGNORE_BLOCK}, {"SUCIDE", SUCIDE_A},
         {"PROG_BLOC_START", PROG_BLOC_START}, {"SCREEN_SHAKE", SCREEN_SHAKE}, {"DUMRETS", DIO_NXT},
         {"ANIBOBJ_B", ANIBOBJ_B}, {"ANIM_CROWD", AC}, {"animate_back", ANIMATE_BACK},
         {"SET_GAME_FLASHES2", fl::SGF2}, {"RANDOM_GAME_FLASHES", fl::RGF}, {"setup_back_anim", fl::SETUP},
@@ -2396,8 +2337,7 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {DMA_IT_OUT, leaf_entry<dio_entry<DMA_IT_OUT>>},       {DIO_DMAOK, leaf_entry<dio_entry<DIO_DMAOK>>},
         {BLAST, leaf_entry<blast_entry<BLAST>>},               {BLAST_NEXT, leaf_entry<blast_entry<BLAST_NEXT>>},
-        {IGNORE_BLOCK, leaf_entry<blast_entry<IGNORE_BLOCK>>}, {MOVE_BITS, leaf_entry<move_bits>},
-        {DIO_NXT, leaf_entry<dumrets>},
+        {IGNORE_BLOCK, leaf_entry<blast_entry<IGNORE_BLOCK>>}, {DIO_NXT, leaf_entry<dumrets>},
         {ANIBOBJ_B, leaf_entry<anibobj_b>},           {AC, leaf_entry<ac_entry<AC>>},
         {AC_WAKE, leaf_entry<ac_entry<AC_WAKE>>},     {AC_R_ANIM, leaf_entry<ac_entry<AC_R_ANIM>>},
         {AC_R_OBJ, leaf_entry<ac_entry<AC_R_OBJ>>},

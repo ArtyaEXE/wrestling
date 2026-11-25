@@ -66,13 +66,70 @@ template<const Phase &phase> struct Blink {
         return true;
     }
 };
+struct { uint32_t credit, image, insert, start, status, blink; } join;
+constexpr uint32_t kCheckCredit = 0xff96f5a0u, kCreditReady = 0xff96f5d0u, kInsertShown = 0xff96f660u;
+constexpr uint32_t kWaitForStart = 0xff96f6f0u, kWakeForStart = 0xff96f730u, kAfterBlink = 0xff96f750u;
+constexpr uint32_t kPlayerJoined = 0xff96f7a0u, kName = 0x140, kCounter = 0x2f0;
+native::Probe waiting("select: player not in yet: a tick"), joined("select: player in (the original)");
+
+int blink_join_prompt(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto counter = r[A13] + kCounter;
+    r[A0] = gsp_sub(c, rd_word(c, counter), 1, 0);
+    wr_word(c, counter, r[A0]);
+    if (!native::is_p(c)) {
+        wr_word(c, counter, 22);
+        r[A0] = native::mov_ld(c, r[A8] + eq::display::OXPOS, 0);
+        r[A0] ^= 0x1000;
+        c->z = r[A0] == 0;
+        wr_word(c, r[A8] + eq::display::OXPOS, r[A0]);
+    }
+    return returns(c);
+}
+
+int check_join_credit(gsp_t *c) { return native::call_original(c, join.credit, kCreditReady); }
+int show_join_prompt(gsp_t *c)
+{
+    const bool insert_coin = c->c;
+    c->r[A8] = rd_long(c, c->r[A13] + kName);
+    c->r[A0] = native::mov(c, insert_coin ? join.insert : join.start);
+    return native::call_original(c, join.image, insert_coin ? kInsertShown : kWaitForStart);
+}
+int wait_for_start(gsp_t *c) { return sleep(c, screen.sleep, 1, kWakeForStart); }
+int blink_after_sleep(gsp_t *c)
+{
+    native::hit(waiting);
+    return native::call_original(c, join.blink, kAfterBlink);
+}
+int check_join_status(gsp_t *c)
+{
+    c->r[A14] = native::mov_ld(c, join.status, 0);
+    c->z = !(c->r[A14] & (1u << (c->r[A10] & 31)));
+    if (c->z) return check_join_credit(c);
+    native::hit(joined);
+    return native::continue_original(c, kPlayerJoined);
+}
+
 } // namespace
 
 bool register_select_messages(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     screen = {s("pal_getf"), s("FNT9RED_P"), s("FNT9WHT_P"), s("OBJLST"), s("PRCSLP")};
+    join = {s("CR_STRTP"), s("civanic"), s("WF_INSERT"), s("WF_START"), s("PSTATUS"), s("__blk260#blink")};
     if (!error.empty() || !Blink<red>::install(error) || !Blink<white>::install(error)) return false;
+    const std::pair<uint32_t, gsp_native_fn> prompts[] = {
+        {kCheckCredit, check_join_credit}, {kCreditReady, show_join_prompt}, {kInsertShown, wait_for_start},
+        {kWaitForStart, wait_for_start}, {kWakeForStart, blink_after_sleep}, {kAfterBlink, check_join_status},
+        {join.blink, blink_join_prompt}
+    };
+    for (const auto &[addr, fn] : prompts) {
+        if (!gsp_native_register(addr, 1, fn, "select: waiting for a player to join")) {
+            error = "cannot register select join prompt";
+            return false;
+        }
+    }
     if (!gsp_native_register(white.wake, 1, Blink<red>::start, "blink_rndper: repeat")) {
         error = "cannot register select message palette restart";
         return false;

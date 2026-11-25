@@ -10,92 +10,6 @@ enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 }
 
 constexpr uint32_t PRCSLP_A = 0xFF818480u;
 
-// The select screen's player process while that player is not in (__blk261 #enough_money .. #start_waitloop): enough
-// credits (CR_STRTP)? "press start" : "insert coins" (civanic on #NAME); then each tick #blink until his PSTATUS bit
-// (a10) is set, then into the select itself (the original).
-namespace wt {
-constexpr uint32_t EM = 0xFF96F5A0u, EM_R = 0xFF96F5D0u, INS_R = 0xFF96F660u, EM3 = 0xFF96F670u, SW = 0xFF96F6F0u,
-                   SW_WAKE = 0xFF96F730u, SW_R = 0xFF96F750u, IN = 0xFF96F7A0u, BLINK = 0xFF971040u,
-                   CR_STRTP = 0xFF9051F0u, CIVANIC = 0xFF8148D0u, NAME = 0x140, CNTR = 0x2F0, PSTATUS = 0x010F2260u;
-}
-Probe p_wt("select: player not in yet: a tick"), p_wt_in("select: player in (the original)");
-// #blink: every 23 ticks the message object jumps 1000h in x and back (on, off).
-bool select_blink(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(wt::BLINK, 4);
-    c->r[A0] = mov_ld(c, c->r[A13] + wt::CNTR, 0);
-    c->r[A0] = gsp_sub(c, c->r[A0], 1, 0);
-    gsp_st(c, c->r[A13] + wt::CNTR, 0, c->r[A0]);
-    if (!is_p(c)) {
-        LEAF_BLK(0xFF9710A0u, 5);
-        c->r[A0] = 22;                                              // movk
-        gsp_st(c, c->r[A13] + wt::CNTR, 0, c->r[A0]);
-        c->r[A0] = mov_ld(c, c->r[A8] + 0x90, 0);                   // OXPOS
-        c->r[A0] ^= 0x1000;
-        c->z = c->r[A0] == 0;
-        gsp_st(c, c->r[A8] + 0x90, 0, c->r[A0]);
-    }
-    LEAF_BLK(0xFF971140u, 1);
-    leaf_rets(c);
-    return true;
-}
-bool wait_in_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace wt;
-    switch (at) {
-    case EM: break;
-    case EM_R: goto em_r;
-    case INS_R: goto ins_r;
-    case SW: goto sw;
-    case SW_WAKE: goto sw_wake;
-    case SW_R: goto sw_r;
-    default: return false;
-    }
-    for (;;) {
-        LEAF_BLK(EM, 1);                                            // #enough_money
-        call_original(c, CR_STRTP, EM_R);
-        return false;
-    em_r:
-        LEAF_BLK(EM_R, 1);
-        if (c->c) {
-            LEAF_BLK(0xFF96F5E0u, 3);
-            c->r[A8] = mov_ld(c, c->r[A13] + NAME, 1);
-            c->r[A0] = mov(c, 0xFFDBEC90u);                         // WF_INSERT
-            call_original(c, CIVANIC, INS_R);
-            return false;
-        ins_r:
-            LEAF_BLK(INS_R, 1);                                     // jruc #start_waitloop
-        } else {
-            LEAF_BLK(EM3, 3);
-            c->r[A8] = mov_ld(c, c->r[A13] + NAME, 1);
-            c->r[A0] = mov(c, 0xFFDBED20u);                         // WF_START
-            call_original(c, CIVANIC, SW);
-            return false;
-        }
-        for (;;) {
-        sw:
-            LEAF_BLK(SW, 2);
-            c->r[A0] = 1;                                           // SLEEPK 1
-            call_original(c, PRCSLP_A, SW_WAKE);
-            return false;
-        sw_wake:
-            hit(p_wt);
-            LEAF_BLK(SW_WAKE, 1);
-            if (!call_leaf(c, SW_R, select_blink)) return false;
-        sw_r:
-            LEAF_BLK(SW_R, 3);
-            c->r[A14] = mov_ld(c, PSTATUS, 0);
-            c->z = !((c->r[A14] >> (c->r[A10] & 31)) & 1);
-            if (c->z) break;                                        // jrz #enough_money
-            hit(p_wt_in);
-            continue_original(c, IN);
-            return false;
-        }
-    }
-}
-template <uint32_t A>
-bool wait_in_entry(gsp_t *c, Blocks &blk) { return wait_in_at(c, blk, A); }
-
 // UTIL.ASM get_start_down: a0 = player -> a0 = his start button newly pressed (bit 0 of switches_down), Z if not.
 constexpr uint32_t GET_START_DOWN = 0xFF813DD0u;
 bool get_start_down(gsp_t *c, Blocks &blk)
@@ -950,13 +864,6 @@ bool join_countdown_entry(gsp_t *c, Blocks &blk) { return join_countdown_at(c, b
 bool register_select(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {wt::EM, leaf_entry<wait_in_entry<wt::EM>>},
-        {wt::EM_R, leaf_entry<wait_in_entry<wt::EM_R>>},
-        {wt::INS_R, leaf_entry<wait_in_entry<wt::INS_R>>},
-        {wt::SW, leaf_entry<wait_in_entry<wt::SW>>},
-        {wt::SW_WAKE, leaf_entry<wait_in_entry<wt::SW_WAKE>>},
-        {wt::SW_R, leaf_entry<wait_in_entry<wt::SW_R>>},
-        {wt::BLINK, leaf_entry<select_blink>},
         {GET_START_CUR, leaf_entry<get_start_cur>},
         {PLACE_CURSOR, leaf_entry<place_cursor>},
         {sl::WL, leaf_entry<select_loop_entry<sl::WL>>},

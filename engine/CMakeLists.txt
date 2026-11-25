@@ -106,7 +106,6 @@ add_executable(wwf_engine
   src/native/rets_blocks.cpp
   src/native/screen_fx.cpp
   src/native/snd_update.cpp
-  src/native/misc_procs.cpp
   src/game/match_timer.cpp
   src/game/wrestler.cpp
   src/game/confine.cpp
@@ -134,6 +133,7 @@ add_executable(wwf_engine
   src/game/credit_screen.cpp
   src/game/channel_volume.cpp
   src/game/dcs_logo.cpp
+  src/game/text_render.cpp
   src/game/ladder_scroll.cpp
   src/game/progress_screen.cpp
   src/game/screen_transition.cpp

@@ -236,6 +236,15 @@ CORR = {
         ('switch stack bit', '            c->r[A1] = 31;                                          // movk', '            c->r[A1] = 30;'),
         ('dirq bog', '        gsp_st(c, DMA_BOG, 0, c->r[A14]);', '        gsp_st(c, DMA_BOG, 0, c->r[A14] + 1);'),
     ],
+    'engine/src/game/text_render.cpp': [
+        ('ps char z', 'r[A3] = 20000;', 'r[A3] = 20001;'),
+        ('ps spacing', 'rd_word(c, text.spacing);', '0;'),
+        ('text ignores width', 'rd_word(c, text.ignore_width) ?', '!rd_word(c, text.ignore_width) ?'),
+        ('text wrong space width', 'rd_word(c, text.space);', 'rd_word(c, text.spacing);'),
+        ('text wrong line height', 'rd_word(c, text.line_height);', 'rd_word(c, text.space);'),
+        ('text high glyph aliases', '(c->r[A0] << 5)', '((c->r[A0] & 0x7fu) << 5)'),
+        ('text cursor loses sign', 'rd_word(c, text.x) << 16', '(rd_word(c, text.x) & 0x7fffu) << 16'),
+    ],
     'engine/src/game/dcs_logo.cpp': [
         ('dcs vel accel', 'r[A2] += r[A4];', 'r[A2] += r[A4] - 1;'),
         ('dcs fall group count', 'r[A9] = 966;', 'r[A9] = 965;'),
@@ -412,10 +421,6 @@ CORR = {
     'engine/src/native/screen_fx.cpp': [
         ('copy half', '        gsp_st(c, c->r[A3] + 0x1000, 0, gsp_ld(c, c->r[A0] + 0x1000, 0));', '        gsp_st(c, c->r[A3] + 0x1000, 0, gsp_ld(c, c->r[A0] + 0x0FF0, 0));'),
         ('next block step', '        c->r[A9] = gsp_add(c, c->r[A9], 0xA0, 0);' + NL + '        c->r[A10]', '        c->r[A9] = gsp_add(c, c->r[A9], 0x90, 0);' + NL + '        c->r[A10]'),
-    ],
-    'engine/src/native/misc_procs.cpp': [
-        ('ps char z', '        c->r[A3] = mov(c, 20000);', '        c->r[A3] = mov(c, 20001);'),
-        ('ps spacing', '        c->r[A0] = mov_ld(c, SPACING, 0);' + NL, '        c->r[A0] = 0;' + NL),
     ],
     'engine/src/native/modes.cpp': [
         ('zdrift down value', 'c->r[A1] = mov(c, r.zdrift_down);', 'c->r[A1] = mov(c, r.zdrift_up);'),

@@ -516,6 +516,7 @@ NO_SOUNDS2
 0xFF9A86B0   # DO_LINES: #NO_SLEEP_BETWEEN2
 0xFF9A8720   # EXIT_CLOSE_LINE: return of PRCSLP
 NO_CLEAR_OUT_PALS
+0xFF9B6C40   # return of selection change sound before hilight
 0xFF9B68D0   # get ready: __blk423 #move_on_loop
 0xFF9B69D0   # #move_on_loop: return of BGND_UD1
 0xFF9B6A10   # #move_on_loop: return of SLEEPK 1

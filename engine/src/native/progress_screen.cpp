@@ -14,150 +14,6 @@ enum Reg {
 
 constexpr uint32_t SUCIDE_A = 0xFF8185E0u;
 
-// PROGRESS.ASM __blk423 #sel_box_wait (the question box: a9 = the choice, a10 = the one shown, a11 = ticks): a new
-// choice: a sound and hilight (the original's, returning to #no_change); each tick a button ends it (#sel_done: the
-// original), the stick up / down picks, a11 running out ends it.
-namespace sb {
-constexpr uint32_t WAIT = 0xFF9B6BD0u, CHANGED = 0xFF9B6BF0u, NO_CHANGE = 0xFF9B6C70u, WAKE = 0xFF9B6CB0u,
-                   R_BUT = 0xFF9B6CE0u, R_STICK = 0xFF9B6D20u, SEL_DONE = 0xFF9B6E10u, GABC = 0xFF8142E0u,
-                   GASC = 0xFF813EC0u;
-}
-Probe p_sb2("get ready: question box: a tick");
-bool sel_box_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace sb;
-    switch (at) {
-    case WAIT: break;
-    case NO_CHANGE: goto no_change;
-    case WAKE: goto wake;
-    case R_BUT: goto r_but;
-    case R_STICK: goto r_stick;
-    default: return false;
-    }
-    for (;;) {
-        LEAF_BLK(WAIT, 2);
-        gsp_sub(c, c->r[A10], c->r[A9], 0);
-        if (!c->z) {
-            continue_original(c, CHANGED);
-            return false;
-        }
-    no_change:
-        LEAF_BLK(NO_CHANGE, 2);
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, 0xFF818480u, WAKE);
-        return false;
-    wake:
-        hit(p_sb2);
-        LEAF_BLK(WAKE, 1);
-        call_original(c, GABC, R_BUT);
-        return false;
-    r_but:
-        LEAF_BLK(R_BUT, 1);
-        if (!c->z) {
-            continue_original(c, SEL_DONE);
-            return false;
-        }
-        LEAF_BLK(0xFF9B6CF0u, 1);
-        call_original(c, GASC, R_STICK);
-        return false;
-    r_stick:
-        LEAF_BLK(R_STICK, 1);
-        if (c->z) {
-            LEAF_BLK(0xFF9B6D30u, 1);
-            if (--c->r[A11] != 0) continue;                         // dsj a11,#sel_box_wait
-            LEAF_BLK(0xFF9B6D40u, 1);
-            continue_original(c, SEL_DONE);
-            return false;
-        }
-        LEAF_BLK(0xFF9B6D50u, 2);                                   // #do_stick
-        c->z = !(c->r[A0] & 1);
-        if (!c->z) {
-            LEAF_BLK(0xFF9B6D70u, 2);
-            c->r[A9] &= ~1u;
-            c->z = c->r[A9] == 0;
-            continue;
-        }
-        LEAF_BLK(0xFF9B6DB0u, 2);                                   // #no_sel_up
-        c->z = !((c->r[A0] >> 1) & 1);
-        if (c->z) continue;
-        LEAF_BLK(0xFF9B6DD0u, 2);
-        c->r[A9] |= 1;
-        c->z = c->r[A9] == 0;
-    }
-}
-template <uint32_t A>
-bool sel_box_entry(gsp_t *c, Blocks &blk) { return sel_box_at(c, blk, A); }
-
-// PROGRESS.ASM __blk423 #move_on_loop (the question box screen comes down): WORLDTLY += 18h a tick (BGND_UD1,
-// SLEEPK 1) until 252; then 255, BGND_UD1, SLEEPK 1; then the question: ind_select (JSRP, the original) or the box
-// wait (#norm, 4 seconds).
-namespace mo {
-constexpr uint32_t LOOP = 0xFF9B68D0u, R_BG = 0xFF9B69D0u, WAKE = 0xFF9B6A10u, DONE = 0xFF9B6A20u,
-                   D_R_BG = 0xFF9B6AB0u, D_WAKE = 0xFF9B6AF0u, IND_SELECT = 0xFF9B7B40u, WORLDTLY = 0x01000150u,
-                   BGND_UD1 = 0xFF819F80u, PRCSLP = 0xFF818480u, QUESTION_TYPE = 0x011B4680u;
-}
-Probe p_mo("get ready: the question box comes down: a tick"), p_mo_ind("get ready: the question box: ind_select");
-bool move_on_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace mo;
-    switch (at) {
-    case LOOP: break;
-    case R_BG: goto r_bg;
-    case WAKE: goto wake;
-    case DONE: goto done;
-    case D_R_BG: goto d_r_bg;
-    case D_WAKE: goto d_wake;
-    default: return false;
-    }
-    for (;;) {
-        hit(p_mo);
-        LEAF_BLK(LOOP, 5);
-        c->r[A0] = mov_ld(c, WORLDTLY, 1);
-        c->r[A0] = gsp_add(c, c->r[A0], 0x00180000u, 0);
-        gsp_st(c, WORLDTLY, 1, c->r[A0]);
-        gsp_sub(c, c->r[A0], 0x00FC0000u, 0);                       // cmpi [252,0]
-        if (!(c->n ^ c->v)) break;                                  // jrge #move_done
-        LEAF_BLK(0xFF9B69A0u, 1);
-        call_original(c, BGND_UD1, R_BG);
-        return false;
-    r_bg:
-        LEAF_BLK(R_BG, 2);
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, PRCSLP, WAKE);
-        return false;
-    wake:
-        LEAF_BLK(WAKE, 1);                                          // jruc #move_on_loop
-    }
-done:
-    LEAF_BLK(DONE, 3);
-    c->r[A0] = mov(c, 0x00FF0000u);
-    gsp_st(c, WORLDTLY, 1, c->r[A0]);
-    call_original(c, BGND_UD1, D_R_BG);
-    return false;
-d_r_bg:
-    LEAF_BLK(D_R_BG, 2);
-    c->r[A0] = 1;                                                   // SLEEPK 1
-    call_original(c, PRCSLP, D_WAKE);
-    return false;
-d_wake:
-    LEAF_BLK(D_WAKE, 2);
-    c->r[A14] = mov_ld(c, QUESTION_TYPE, 0);
-    if (!c->z) {
-        hit(p_mo_ind);
-        LEAF_BLK(0xFF9B6B30u, 4);                                   // JSRP ind_select
-        c->r[A7] = gsp_add(c, 0xFF9B6B40u, 0x60, 0);
-        c->r[A12] -= c->fs[1];
-        gsp_st(c, c->r[A12], 1, c->r[A7]);
-        c->pc = IND_SELECT;
-        return false;
-    }
-    LEAF_BLK(0xFF9B6BB0u, 1);                                       // #norm
-    c->r[A11] = mov(c, 0xD4);                                       // TSEC*4
-    return sel_box_at(c, blk, sb::WAIT);
-}
-template <uint32_t A>
-bool move_on_entry(gsp_t *c, Blocks &blk) { return move_on_at(c, blk, A); }
-
 // __blk462 #sel_wait (the 2 player "which match" question; a9 = the choice bits, p1sel / p2sel = picked): each tick
 // the cursors and highlights, SLEEPK 1, each player not yet picked: a button picks (a flash_pcurs process), the stick
 // moves his choice; a11 ticks. Both picked or the time out: #both_selected (the original).
@@ -416,12 +272,7 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
         if (error.empty()) error = "unexpected SUCIDE address for PROGRESS.ASM";
         return false;
     }
-    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{sb::WAIT, leaf_entry<sel_box_entry<sb::WAIT>>},
-                                   {sb::NO_CHANGE, leaf_entry<sel_box_entry<sb::NO_CHANGE>>},
-                                   {sb::WAKE, leaf_entry<sel_box_entry<sb::WAKE>>},
-                                   {sb::R_BUT, leaf_entry<sel_box_entry<sb::R_BUT>>},
-                                   {sb::R_STICK, leaf_entry<sel_box_entry<sb::R_STICK>>},
-                                   {qw::SW, leaf_entry<question_entry<qw::SW>>},
+    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{qw::SW, leaf_entry<question_entry<qw::SW>>},
                                    {qw::SET_CURS, leaf_entry<question_entry<qw::SET_CURS>>},
                                    {qw::R_SPP, leaf_entry<question_entry<qw::R_SPP>>},
                                    {qw::DO_HI, leaf_entry<question_entry<qw::DO_HI>>},
@@ -438,13 +289,7 @@ bool register_progress_screen(const SymbolLookup &sym, std::string &error)
                                    {pcy::START, leaf_entry<palette_cycle_entry<pcy::START>>},
                                    {pcy::LOOP, leaf_entry<palette_cycle_entry<pcy::LOOP>>},
                                    {pcy::R_PAL, leaf_entry<palette_cycle_entry<pcy::R_PAL>>},
-                                   {pcy::WAKE, leaf_entry<palette_cycle_entry<pcy::WAKE>>},
-                                   {mo::LOOP, leaf_entry<move_on_entry<mo::LOOP>>},
-                                   {mo::R_BG, leaf_entry<move_on_entry<mo::R_BG>>},
-                                   {mo::WAKE, leaf_entry<move_on_entry<mo::WAKE>>},
-                                   {mo::DONE, leaf_entry<move_on_entry<mo::DONE>>},
-                                   {mo::D_R_BG, leaf_entry<move_on_entry<mo::D_R_BG>>},
-                                   {mo::D_WAKE, leaf_entry<move_on_entry<mo::D_WAKE>>}})
+                                   {pcy::WAKE, leaf_entry<palette_cycle_entry<pcy::WAKE>>}})
         if (!gsp_native_register(addr, 1, fn, "pregame screen")) {
             error = "cannot register native pregame screen entries";
             return false;

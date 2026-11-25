@@ -237,6 +237,13 @@ CORR = {
         ('dirq bog', '        gsp_st(c, DMA_BOG, 0, c->r[A14]);', '        gsp_st(c, DMA_BOG, 0, c->r[A14] + 1);'),
     ],
     'engine/src/game/match_prompt.cpp': [
+        ('move on step', '24u << 16', '23u << 16'),
+        ('move done y', '255u << 16', '254u << 16'),
+        ('box wait time', '4 * eq::display::TSEC', '4 * eq::display::TSEC - 1'),
+        ('sel box up', 'c->r[A9] &= ~1u', 'c->r[A9] &= ~2u'),
+        ('prompt scroll threshold', '252u << 16', '251u << 16'),
+        ('prompt ends low timer early', 'if (!--c->r[A11])', 'if (c->r[A11] < 3 || !--c->r[A11])'),
+        ('prompt accepts released button', 'if (!c->z) return native::continue_original(c, kPicked)', 'if (c->z) return native::continue_original(c, kPicked)'),
         ('fp white', 'native::mov(c, 0x0101)', 'native::mov(c, 0x0202)'),
         ('fp p2', 'gsp_add(c, c->r[A10], 64, 0)', 'gsp_add(c, c->r[A10], 32, 0)'),
         ('pcurs row', 'gsp_sub(c, c->r[A1], 8, 0)', 'gsp_sub(c, c->r[A1], 7, 0)'),
@@ -253,12 +260,8 @@ CORR = {
         ('prompt flash count', '    r[A11] = 3;', '    r[A11] = 2;'),
     ],
     'engine/src/native/progress_screen.cpp': [
-        ('move on step', '        c->r[A0] = gsp_add(c, c->r[A0], 0x00180000u, 0);', '        c->r[A0] = gsp_add(c, c->r[A0], 0x00170000u, 0);'),
-        ('move done y', '    c->r[A0] = mov(c, 0x00FF0000u);' + NL + '    gsp_st(c, WORLDTLY, 1, c->r[A0]);', '    c->r[A0] = mov(c, 0x00FE0000u);' + NL + '    gsp_st(c, WORLDTLY, 1, c->r[A0]);'),
-        ('box wait time', '    c->r[A11] = mov(c, 0xD4);                                       // TSEC*4', '    c->r[A11] = mov(c, 0xD3);'),
         ('question p2 timer', '            c->r[A11] = 1;                                          // movk', '            c->r[A11] = 2;'),
         ('pal cycle obj2', '            c->r[A14] = mov_ld(c, c->r[A11] + 0x20, 1);', '            c->r[A14] = mov_ld(c, c->r[A11], 1);'),
-        ('sel box up', 'LEAF_BLK(0xFF9B6D70u, 2);\n            c->r[A9] &= ~1u;', 'LEAF_BLK(0xFF9B6D70u, 2);\n            c->r[A9] &= ~2u;', 'get ready: question box: a tick'),
     ],
     'engine/src/native/select.cpp': [
         ('join other start', '        c->r[A0] ^= 1;                                              // xori 1,a0: the other player', '        c->r[A0] ^= 0;'),

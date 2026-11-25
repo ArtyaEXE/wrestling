@@ -7,6 +7,7 @@ namespace {
 struct {
     uint32_t objects, palette, sleep, top_plate, white_plate, yellow_text, white_text;
     uint32_t cursors, sound, suicide;
+    uint32_t world_y, background_update, highlight, question_type, ind_select, buttons, sticks;
 } prompt;
 constexpr uint32_t palette_returns[] = {0xff9b4990u, 0xff9b4a80u, 0xff9b4b70u, 0xff9b4c60u};
 constexpr uint32_t kBright = 0xff9b4dd0u, kDim = 0xff9b4eb0u, kFlashed = 0xff9b4f90u, kAfterFlashReturn = 0xff9b4fe0u;
@@ -185,13 +186,90 @@ int finish_cursor_blink(gsp_t *c)
     return die(c, prompt.suicide);
 }
 
+constexpr uint32_t kScroll = 0xff9b68d0u, kScrolled = 0xff9b69d0u, kScrollWake = 0xff9b6a10u;
+constexpr uint32_t kScrollDone = 0xff9b6a20u, kPlaced = 0xff9b6ab0u, kAsk = 0xff9b6af0u;
+constexpr uint32_t kWaitChoice = 0xff9b6bd0u, kChoiceSound = 0xff9b6c40u, kChoiceSleep = 0xff9b6c70u;
+constexpr uint32_t kReadButtons = 0xff9b6cb0u, kButtons = 0xff9b6ce0u, kStick = 0xff9b6d20u, kPicked = 0xff9b6e10u;
+native::Probe scrollTick("get ready: the question box comes down: a tick"), independent("get ready: the question box: ind_select"),
+              boxTick("get ready: question box: a tick");
+
+int place_prompt(gsp_t *c)
+{
+    c->r[A0] = native::mov(c, 255u << 16);
+    gsp_st(c, prompt.world_y, 1, c->r[A0]);
+    return native::call_original(c, prompt.background_update, kPlaced);
+}
+
+int scroll_prompt(gsp_t *c)
+{
+    native::hit(scrollTick);
+    c->r[A0] = gsp_add(c, rd_long(c, prompt.world_y), 24u << 16, 0);
+    gsp_st(c, prompt.world_y, 1, c->r[A0]);
+    gsp_sub(c, c->r[A0], 252u << 16, 0);
+    if (c->n == c->v) return place_prompt(c);
+    return native::call_original(c, prompt.background_update, kScrolled);
+}
+
+int wait_choice(gsp_t *c)
+{
+    if (gsp_sub(c, c->r[A10], c->r[A9], 0) == 0) return sleep(c, prompt.sleep, 1, kReadButtons);
+    c->r[A0] = native::mov(c, 0xc7);
+    return native::call_original(c, prompt.sound, kChoiceSound);
+}
+
+int highlight_choice(gsp_t *c)
+{
+    c->r[A10] = native::mov(c, c->r[A9]);
+    return native::call_original(c, prompt.highlight, kChoiceSleep);
+}
+
+int ask_question(gsp_t *c)
+{
+    c->r[A14] = native::mov_ld(c, prompt.question_type, 0);
+    if (c->r[A14]) {
+        native::hit(independent);
+        c->r[A7] = gsp_add(c, 0xff9b6b40u, 0x60, 0);
+        c->r[A12] -= c->fs[1];
+        gsp_st(c, c->r[A12], 1, c->r[A7]);
+        return native::continue_original(c, prompt.ind_select);
+    }
+    c->r[A11] = native::mov(c, 4 * eq::display::TSEC);
+    return wait_choice(c);
+}
+
+int read_buttons(gsp_t *c)
+{
+    native::hit(boxTick);
+    return native::call_original(c, prompt.buttons, kButtons);
+}
+
+int after_buttons(gsp_t *c)
+{
+    if (!c->z) return native::continue_original(c, kPicked);
+    return native::call_original(c, prompt.sticks, kStick);
+}
+
+int after_stick(gsp_t *c)
+{
+    if (c->z) {
+        if (!--c->r[A11]) return native::continue_original(c, kPicked);
+    } else if (c->r[A0] & 1u) {
+        c->r[A9] &= ~1u;
+    } else if (c->r[A0] & 2u) {
+        c->r[A9] |= 1u;
+    }
+    return wait_choice(c);
+}
+
+
 } // namespace
 
 bool register_match_prompt(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     prompt = {s("sel_objects"), s("pal_getf"), s("PRCSLP"), s("DPLT_P2P"), s("DPLT_W_P"), s("WSF_Y_P"), s("WSF_W_P"),
-              s("pcurs_obj"), s("triple_sound"), s("SUCIDE")};
+              s("pcurs_obj"), s("triple_sound"), s("SUCIDE"), s("WORLDTLY"), s("BGND_UD1"),
+              s("hilight"), s("question_type"), s("ind_select"), s("get_all_buttons_cur"), s("get_all_sticks_cur")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
         {s("hilight"), highlight, "hilight"}, {palette_returns[0], apply_palette<0>, "hilight: top plate"},
@@ -204,7 +282,15 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
         {cursor_sound_returns[1], after_cursor_sound<1>, "set_pcurs_pos: second row"},
         {s("flash_pcurs"), start_cursor_flash, "flash_pcurs"}, {kCursorSound, light_cursor, "flash_pcurs: set white"},
         {kCursorBright, cursor_phase<true>, "flash_pcurs: brighten"}, {kCursorDim, cursor_phase<false>, "flash_pcurs: dim"},
-        {kCursorFlashed, finish_cursor_blink, "flash_pcurs: next blink"}
+        {kCursorFlashed, finish_cursor_blink, "flash_pcurs: next blink"},
+        {kScroll, scroll_prompt, "prompt: scroll in"}, {kScrollWake, scroll_prompt, "prompt: next scroll"},
+        {kScrolled, [](gsp_t *c){ return sleep(c, prompt.sleep, 1, kScrollWake); }, "prompt: scroll sleep"},
+        {kScrollDone, place_prompt, "prompt: place"}, {kPlaced, [](gsp_t *c){ return sleep(c, prompt.sleep, 1, kAsk); }, "prompt: placed"},
+        {kAsk, ask_question, "prompt: ask"}, {kWaitChoice, wait_choice, "prompt: wait for choice"},
+        {kChoiceSound, highlight_choice, "prompt: choice sound"},
+        {kChoiceSleep, [](gsp_t *c){ return sleep(c, prompt.sleep, 1, kReadButtons); }, "prompt: wait for input"},
+        {kReadButtons, read_buttons, "prompt: read buttons"}, {kButtons, after_buttons, "prompt: check buttons"},
+        {kStick, after_stick, "prompt: move choice"}
     };
     if (!error.empty()) return false;
     for (const auto &[addr, fn, name] : entries) {

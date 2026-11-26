@@ -67,6 +67,10 @@ int check_ladder()
                         puts(error.c_str());
                         return 2;
                     }
+                    // Compare the calling process up to its external animation or input call. The full
+                    // animation pair and scroll speed are run with real game assets in scroll.cpp.
+                    gsp_native_find(sym("start_them_doing_stuff"))->fn = [](gsp_t *) { return 0; };
+                    gsp_native_find(sym("SET_SCROLL_SPEED"))->fn = [](gsp_t *) { return 0; };
                     // A closing call now runs synchronously up to its first sleep. At its first CREATE,
                     // compare the handoff to GETPRC; the close bench follows the process through the final wake.
                     const bool closing = wanted.pc == sym("GETPRC");

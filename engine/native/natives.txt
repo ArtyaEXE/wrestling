@@ -471,8 +471,6 @@ palette_cycle
 SET_IMAGE_AND_FLASH
 0xFF9B00E0   # SET_IMAGE_AND_FLASH: return of set_images
 SET_SCROLL_SPEED
-0xFF9BB220   # SET_SCROLL_SPEED: return of get_all_buttons_cur2
-0xFF9BB1D0   # SET_SCROLL_SPEED: return of start_them_doing_stuff
 MOVE_PROGRESS
 0xFF9BA1B0   # progress screen: MOVE_PROGRESS: return of BGND_UD1
 0xFF9BA1F0   # progress screen: MOVE_PROGRESS: return of SET_IMAGE_AND_FLASH
@@ -537,7 +535,6 @@ RANDOM_2
 DO_FLASH
 NO_DO_THIS
 start_them_doing_stuff
-0xFF9BC9D0   # start_them_doing_stuff: return of change_anim1a
 DO_JASON_CROWD
 JASON_NO_DO_THIS
 DO_JASON_CROWD_MOVE

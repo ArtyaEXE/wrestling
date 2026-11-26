@@ -110,6 +110,8 @@ int check_temp_wrestler()
                             std::copy(ram.begin(), ram.end(), m.ram.begin());
                             c = initial;
                             if (!game::register_ladder_scroll(sym, error)) return 2;
+                            // Keep the external animation stubs used by this object-allocation test.
+                            gsp_native_find(sym("start_them_doing_stuff"))->fn = [](gsp_t *) { return 0; };
                             if (!run(actual)) return 2;
                             if (!gsp_native_find(addr)->calls || actual != want || m.ram != expected ||
                                 std::memcmp(c.r, wanted.r, sizeof c.r) || gsp_get_st(&c) != gsp_get_st(&wanted)) {

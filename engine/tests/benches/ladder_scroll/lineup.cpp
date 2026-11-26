@@ -96,6 +96,9 @@ int check_lineup()
                         std::copy(ram.begin(), ram.end(), m.ram.begin());
                         c = initial;
                         if (!game::register_ladder_scroll(sym, error)) return 2;
+                        // This caller test stubs the leg and torso scripts in the original animation dispatcher.
+                        // scroll.cpp exercises the direct C++ pair with real scripts from a match.
+                        gsp_native_find(sym("start_them_doing_stuff"))->fn = [](gsp_t *) { return 0; };
                         if (!run(actual)) return 2;
                         if (!gsp_native_find(addr)->calls || actual != want || m.ram != expected ||
                             std::memcmp(c.r, wanted.r, sizeof c.r) || gsp_get_st(&c) != gsp_get_st(&wanted)) {

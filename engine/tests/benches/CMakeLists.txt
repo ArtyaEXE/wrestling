@@ -55,6 +55,7 @@ add_custom_target(ladder_fixture DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/ladder.sta
 add_dependencies(check_ladder_blocks ladder_fixture)
 module_bench(ladder_logos logo)
 module_bench(ladder_scroll ladder lineup scroll temp_wrestler)
+add_dependencies(check_ladder_scroll ladder_fixture)
 module_bench(leaves start_button)
 module_bench(match_choice two_choice)
 module_bench(match_prompt box cursor palette_pair prompt)

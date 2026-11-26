@@ -5,82 +5,66 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t x, temp_speed, processes, standing, start_pair, legs, torso, buttons;
+    uint32_t x, temp_speed, processes, standing, start_pair, buttons;
 } ladder;
-constexpr uint32_t kAfterLegs = 0xff9bc9d0u, kAfterTorso = 0xff9bca20u,
-                   kAfterStanding = 0xff9bb1d0u, kAfterButtons = 0xff9bb220u;
 using native::hit;
 using native::Probe;
 Probe anim_pair("start_them_doing_stuff"), slowing("SET_SCROLL_SPEED: slowing down"),
     cruising("SET_SCROLL_SPEED: cruising"), button_down("SET_SCROLL_SPEED: button down");
 
-int start_pair(gsp_t *c)
+// Each wrestler has two consecutive scripts in the selected animation table.
+bool start_pair(gsp_t *c)
 {
     hit(anim_pair);
     auto &r = c->r;
-    gsp_st(c, r[A13] + eq::plyr::ANI_SPEED, 0, 0x100);
+    wr_word(c, r[A13] + eq::plyr::ANI_SPEED, 0x100);
     const uint32_t wrestler = rd_word(c, r[A13] + eq::plyr::WRESTLERNUM);
-    r[A1] = gsp_add(c, wrestler << 6, r[A2], 0);
-    r[A0] = native::mov_ld(c, r[A1], 1);
-    r[A1] += c->fs[1];
-    native::push_l(c, r[A1]);  // The first animation call can overwrite the cursor to the torso script.
-    return native::call_original(c, ladder.legs, kAfterLegs);
-}
-
-int start_torso(gsp_t *c)
-{
-    auto &r = c->r;
-    r[A1] = native::pop_l(c);
-    r[A0] = native::mov_ld(c, r[A1], 1);
-    r[A1] += c->fs[1];
-    return native::call_original(c, ladder.torso, kAfterTorso);
-}
-
-int read_scroll_buttons(gsp_t *c)
-{
-    c->r[A5] = native::mov(c, c->r[A9]);
-    return native::call_original(c, ladder.buttons, kAfterButtons);
-}
-
-int restore_process(gsp_t *c)
-{
-    c->r[A13] = native::pop_l(c);
-    return read_scroll_buttons(c);
+    const auto scripts = r[A2] + (wrestler << 6);
+    r[A1] = scripts + 32;
+    r[A0] = rd_long(c, scripts);
+    {
+        const Frame saved_cursor(c), legs_call(c); // PUSH A1, CALLA change_anim1a
+        if (!change_anim1a(c)) return false;
+    }
+    r[A1] = scripts + 64;
+    r[A0] = rd_long(c, scripts + 32);
+    const Frame torso_call(c);
+    return change_anim2a(c);
 }
 
 int set_scroll_speed(gsp_t *c)
 {
     auto &r = c->r;
     const uint32_t ticks = r[A8];
-    r[A0] = ticks;
-    gsp_sub(c, ticks, 16, 0);
-    if (native::is_gt(c)) {
+    if (static_cast<int32_t>(ticks) <= 16) {
+        hit(slowing);
+        const uint32_t magnitude = static_cast<int32_t>(ticks) < 0 ? 0u - ticks : ticks;
+        const uint32_t half_pixels = (16u - magnitude) >> 2;
+        r[A9] = (4u << 16) - (half_pixels << 15);
+        wr_long(c, ladder.temp_speed, 0);
+        const uint32_t scrolling_process = r[A13];
+        r[A13] = rd_long(c, ladder.processes);
+        r[A2] = ladder.standing;
+        bool ok;
+        {
+            const Frame saved_process(c), pair_call(c); // PUSH A13, CALLR start_them_doing_stuff
+            ok = start_pair(c);
+        }
+        r[A13] = scrolling_process;
+        if (!ok) return 1;
+    } else {
         hit(cruising);
-        return read_scroll_buttons(c);
     }
 
-    hit(slowing);
-    const uint32_t magnitude = static_cast<int32_t>(ticks) < 0 ? 0u - ticks : ticks;
-    const uint32_t half_pixels = (16u - magnitude) >> 2;
-    r[A9] = gsp_sub(c, 4u << 16, half_pixels << 15, 0);
-    r[A0] = 0;
-    gsp_st(c, ladder.temp_speed, 1, 0);
-    native::push_l(c, r[A13]);
-    r[A13] = gsp_ld(c, ladder.processes, 1);
-    r[A2] = native::mov(c, ladder.standing);
-    return native::call_original(c, ladder.start_pair, kAfterStanding);
-}
-
-int scroll_after_buttons(gsp_t *c)
-{
-    auto &r = c->r;
-    if (!c->z) {
+    r[A5] = r[A9];
+    if (!call(c, ladder.buttons)) return 1;
+    if (r[A0]) {
         hit(button_down);
         r[A5] <<= 1;
         --r[A8];
     }
-    r[A4] = gsp_add(c, gsp_ld(c, ladder.x, 1), r[A5], 0);
-    gsp_st(c, ladder.x, 1, r[A4]);
+    r[A4] = gsp_add(c, rd_long(c, ladder.x), r[A5], 0);
+    wr_long(c, ladder.x, r[A4]);
     return returns(c);
 }
 // The ladder saves its counters on the process stack (A12) across image updates.
@@ -414,7 +398,7 @@ bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)
     lineup = {s("wrestler_veladd"), s("animate_wrestler"), s("PRCLSP"), s("PCNT"), s("NUM_OPPS"),
               s("NUM_OLD_OPPS"), s("WHICH_ZPOS_TABLE"), s("WHICH_ZPOS_TABLE_D"), s("waiting_addr"), s("dead_addr")};
     ladder = {s("WORLDTLX"), s("TEMP_SPEED"), s("process_ptrs"), s("standing_addr"), s("start_them_doing_stuff"),
-              s("change_anim1a"), s("change_anim2a"), s("get_all_buttons_cur2")};
+              s("get_all_buttons_cur2")};
     progress = {s("BGND_UD1"), s("SET_IMAGE_AND_FLASH"), s("SET_SCROLL_SPEED"), s("PRCSLP"), s("clever_addr"),
                 s("taunting_addr"), s("WHICH_MUSIC"), s("del_progress_icon"), s("no_other_players")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
@@ -438,10 +422,8 @@ bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)
         {kRunnerButtons, runner_buttons, "running wrestler: buttons"}, {0xff9bc6d0u, run_at_speed, "running wrestler: move"},
         {kRunnerMoved, animate_moved_wrestler<kRunnerAnimated>, "running wrestler: animate"},
         {kRunnerAnimated, next_wrestler_frame<kRunnerTick>, "running wrestler: sleep"},
-        {ladder.start_pair, start_pair, "start_them_doing_stuff"}, {kAfterLegs, start_torso, "start_them: torso"},
+        {ladder.start_pair, [](gsp_t *c) { return start_pair(c) ? returns(c) : 1; }, "start_them_doing_stuff"},
         {s("SET_SCROLL_SPEED"), set_scroll_speed, "SET_SCROLL_SPEED"},
-        {kAfterStanding, restore_process, "SET_SCROLL_SPEED: restore process"},
-        {kAfterButtons, scroll_after_buttons, "SET_SCROLL_SPEED: buttons"},
         {s("MOVE_PROGRESS"), move_progress, "MOVE_PROGRESS"}, {kBackgroundReady, update_images<true>, "MOVE_PROGRESS: images"},
         {kMovingImage, poll_buttons<true>, "MOVE_PROGRESS: poll"}, {kMovingButtons, moving_buttons, "MOVE_PROGRESS: buttons"},
         {kAfterSpeed, sleep_moving, "MOVE_PROGRESS: sleep"}, {kMovingWake, moving_wake, "MOVE_PROGRESS: wake"},

@@ -9,8 +9,7 @@ namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
-constexpr uint32_t SP_STANDARD_BOUNCE = 0xFF8629D0u, SP_CHANGE_ANIM = 0xFF863230u, SP_ANIMATE = 0xFF8632F0u,
-                   SPA_R_PAL = 0xFF8634E0u, SPA_COMMAND = 0xFF863620u, PAL_GETF = 0xFF815100u,
+constexpr uint32_t SP_STANDARD_BOUNCE = 0xFF8629D0u,
                    PRCSLP_A = 0xFF818480u;
 constexpr uint32_t GLOB = 0xFF879890u, GLOB_WAKE = 0xFF8798D0u, GLOB_R_ANIM = 0xFF879930u, GLOB_R_CHANGE = 0xFF879B60u,
                    GLOB_DIE = 0xFF879B90u, SPLASH_A = 0xFF87C930u, SPLASH_B = 0xFF87CA60u;
@@ -26,12 +25,10 @@ constexpr uint32_t OXVAL = 0x80, OXPOS = 0x90, OYVAL = 0xA0, OYPOS = 0xB0, OZVAL
                    OSIZE = 0x130, OPAL = 0x150, OIMG = 0x170, ODXOFF = 0x220, ODYOFF = 0x230, ICMAP = 0x70,
                    ISAG = 0x40, IANIOFFX = 0x20, IANIOFFY = 0x30, ICTRL = 0x60;
 
-Probe p_an_dead("sp_animate: dying"),
-    p_an_frame("sp_animate: a frame"), p_an_pal("sp_animate: a new palette (the original)"),
-    p_an_cmd("sp_animate: a command (the original)"), p_glob("glob_loop: a tick"),
+Probe p_glob("glob_loop: a tick"),
     p_glob_gnd("glob_loop: on the ground: splash"), p_glob_die("glob_loop: dies (the original)"),
     p_deb("react_debris2: a tick"), p_deb_other("react_debris2: hit-ground code not the standard bounce"),
-    p_deb_die("react_debris2: dies (the original)"), p_an_wait("sp_animate: waits (y velocity / ground)"), p_an_landed("sp_animate: hit the ground");
+    p_deb_die("react_debris2: dies (the original)");
 
 // The remaining legacy particle processes still use call_leaf and its RETS convention.
 template<void (*Routine)(gsp_t *)>
@@ -42,153 +39,10 @@ bool motion_leaf(gsp_t *c, Blocks &)
     return true;
 }
 
-// sp_animate from its entry or the return of pal_getf. a8 = the object.
-bool sp_animate_at(gsp_t *c, Blocks &blk, uint32_t at)
+template<bool (*Routine)(gsp_t *)>
+bool script_leaf(gsp_t *c, Blocks &)
 {
-    if (at == SPA_R_PAL) goto r_pal;
-    LEAF_BLK(SP_ANIMATE, 2);
-    c->r[A0] = mov_ld(c, c->r[A13] + SP_DIE, 0);
-    if (!c->z) {
-        hit(p_an_dead);
-        goto exit;
-    }
-    LEAF_BLK(0xFF863320u, 4);
-    c->r[A0] = mov_ld(c, c->r[A13] + SP_ANICNT, 0);
-    c->r[A0] = gsp_sub(c, c->r[A0], 1, 0);
-    gsp_st(c, c->r[A13] + SP_ANICNT, 0, c->r[A0]);
-    if (is_gt(c)) goto exit;
-next_command:
-    LEAF_BLK(0xFF863380u, 3);                                       // next_command
-    c->r[A4] = mov_ld(c, c->r[A13] + SP_ANIPC, 1);
-    c->r[A0] = mov_ld(c, c->r[A4], 0);
-    c->r[A4] += c->fs[0];
-    if (c->n) {                                                     // #command: through #ani_commands
-        LEAF_BLK(SPA_COMMAND, 5);
-        c->r[A0] &= 0xFF;
-        c->z = c->r[A0] == 0;
-        c->r[A0] = gsp_sll(c, c->r[A0], 5);
-        c->r[A0] = gsp_add(c, c->r[A0], 0xFF8636B0u, 0);            // #ani_commands
-        c->r[A0] = mov_ld(c, c->r[A0], 1);
-        switch (c->r[A0]) {                                         // jump a0
-        case 0xFF863890u:                                           // _asp_zip
-        case 0xFF8638C0u:                                           // _asp_end
-            LEAF_BLK(c->r[A0], 2);
-            gsp_st(c, c->r[A13] + SP_ANIPC, 1, c->r[A4]);
-            goto next_command;
-        case 0xFF8638F0u:                                           // _asp_die
-            LEAF_BLK(0xFF8638F0u, 3);
-            c->r[A0] = 2;                                           // movk
-            gsp_st(c, c->r[A13] + SP_DIE, 0, c->r[A0]);
-            leaf_rets(c);
-            return true;
-        case 0xFF863930u:                                           // _asp_repeat
-            LEAF_BLK(0xFF863930u, 2);
-            gsp_st(c, c->r[A13] + SP_ANIPC, 1, gsp_ld(c, c->r[A13] + SP_ANIBASE, 1));
-            goto next_command;
-        case 0xFF863970u:                                           // _asp_goto
-            LEAF_BLK(0xFF863970u, 2);
-            gsp_st(c, c->r[A13] + SP_ANIPC, 1, gsp_ld(c, c->r[A4], 1));
-            goto next_command;
-        case 0xFF863E80u:                                           // _asp_waitnegyvel
-            hit(p_an_wait);
-            LEAF_BLK(0xFF863E80u, 2);
-            c->r[A0] = mov_ld(c, c->r[A13] + SP_OBJ_YVEL, 1);
-            if (is_p(c)) goto wait;                                 // still going up: this command again
-            LEAF_BLK(0xFF863EB0u, 4);
-            c->r[A0] = 0;                                           // clr
-            c->z = 1;
-            gsp_st(c, c->r[A13] + SP_OBJ_YVEL, 1, c->r[A0]);
-            gsp_st(c, c->r[A13] + SP_ANIPC, 1, c->r[A4]);
-            goto next_command;
-        case 0xFF863F60u:                                           // _asp_zeroyvel
-            LEAF_BLK(0xFF863F60u, 4);
-            c->r[A0] = 0;
-            c->z = 1;
-            gsp_st(c, c->r[A13] + SP_OBJ_YVEL, 1, c->r[A0]);
-            gsp_st(c, c->r[A13] + SP_ANIPC, 1, c->r[A4]);
-            goto next_command;
-        case 0xFF863FD0u:                                           // _asp_waithitgnd
-            hit(p_an_wait);
-            LEAF_BLK(0xFF863FD0u, 2);
-            c->r[A0] = mov_ld(c, c->r[A13] + SP_OBJ_YVEL, 1);
-            if (is_p(c)) goto no_gnd;
-            LEAF_BLK(0xFF864000u, 4);
-            c->r[A0] = mov_ld(c, c->r[A13] + SP_OBJ_YPOSINT, 0);
-            c->r[A1] = mov_ld(c, c->r[A13] + SP_GROUND_Y + 0x10, 0);
-            gsp_sub(c, c->r[A0], c->r[A1], 0);
-            if (is_gt(c)) goto no_gnd;
-            hit(p_an_landed);
-            LEAF_BLK(0xFF864060u, 4);
-            c->r[A1] = gsp_sll(c, c->r[A1], 16);
-            gsp_st(c, c->r[A13] + SP_OBJ_YPOS, 1, c->r[A1]);
-            gsp_st(c, c->r[A13] + SP_ANIPC, 1, c->r[A4]);
-            goto next_command;
-        no_gnd:
-            LEAF_BLK(0xFF8640D0u, 3);                               // __blk599#no_gnd
-            c->r[A0] = 1;                                           // movk
-            gsp_st(c, c->r[A13] + SP_ANICNT, 0, c->r[A0]);
-            leaf_rets(c);
-            return true;
-        wait:
-            LEAF_BLK(0xFF863F20u, 3);                               // __blk597#wait
-            c->r[A0] = 1;
-            gsp_st(c, c->r[A13] + SP_ANICNT, 0, c->r[A0]);
-            leaf_rets(c);
-            return true;
-        default:
-            hit(p_an_cmd);
-            c->pc = c->r[A0];                                       // the original's command
-            return false;
-        }
-    }
-    hit(p_an_frame);
-    LEAF_BLK(0xFF8633C0u, 8);
-    gsp_st(c, c->r[A13] + SP_ANICNT, 0, c->r[A0]);
-    c->r[A2] = mov_ld(c, c->r[A4], 1);
-    c->r[A4] += c->fs[1];
-    c->r[A1] = mov_ld(c, c->r[A8] + OIMG, 1);
-    c->r[A1] = mov_ld(c, c->r[A1] + ICMAP, 1);
-    gsp_st(c, c->r[A8] + OIMG, 1, c->r[A2]);
-    c->r[A0] = mov_ld(c, c->r[A2] + ICMAP, 1);
-    gsp_sub(c, c->r[A1], c->r[A0], 0);
-    if (!c->z) {
-        hit(p_an_pal);
-        LEAF_BLK(0xFF863490u, 2);
-        c->r[A0] = mov_ld(c, c->r[A2] + ICMAP, 1);
-        call_original(c, PAL_GETF, SPA_R_PAL);                      // calla pal_getf
-        return false;
-    r_pal:
-        LEAF_BLK(SPA_R_PAL, 1);
-        gsp_st(c, c->r[A8] + OPAL, 1, c->r[A0]);
-    }
-    LEAF_BLK(0xFF863500u, 6);                                       // #no_change
-    gsp_st(c, c->r[A8] + OSIZE, 1, gsp_ld(c, c->r[A2], 1));
-    gsp_st(c, c->r[A8] + OSAG, 1, gsp_ld(c, c->r[A2] + ISAG, 1));
-    gsp_st(c, c->r[A8] + ODXOFF, 0, gsp_ld(c, c->r[A2] + IANIOFFX, 0));
-    gsp_st(c, c->r[A8] + ODYOFF, 0, gsp_ld(c, c->r[A2] + IANIOFFY, 0));
-    gsp_wr(c, c->r[A8] + OCTRL + 7, 8, gsp_sext(gsp_rd(c, c->r[A2] + ICTRL + 7, 8), 8));
-    gsp_st(c, c->r[A13] + SP_ANIPC, 1, c->r[A4]);
-exit:
-    LEAF_BLK(0xFF863610u, 1);                                       // _exit
-    leaf_rets(c);
-    return true;
-}
-bool sp_animate(gsp_t *c, Blocks &blk)
-{
-    return sp_animate_at(c, blk, SP_ANIMATE);
-}
-
-// a0 = the animation.
-bool sp_change_anim(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(SP_CHANGE_ANIM, 6);
-    gsp_st(c, c->r[A13] + SP_ANIBASE, 1, c->r[A0]);
-    gsp_st(c, c->r[A13] + SP_ANIPC, 1, c->r[A0]);
-    c->r[A0] = 1;                                                   // movk
-    gsp_st(c, c->r[A13] + SP_ANICNT, 0, c->r[A0]);
-    c->r[A8] = mov_ld(c, c->r[A13] + SP_OBJ, 1);
-    if (!call_leaf(c, 0xFF8632E0u, sp_animate)) return false;
-    LEAF_BLK(0xFF8632E0u, 1);
+    if (!Routine(c)) return false;
     leaf_rets(c);
     return true;
 }
@@ -272,7 +126,7 @@ bool eyes_at(gsp_t *c, Blocks &blk, uint32_t at)
         if (!call_leaf(c, R_POS, motion_leaf<game::place_particle>)) return false;
     r_pos:
         LEAF_BLK(R_POS, 1);
-        if (!call_leaf(c, R_ANIM, sp_animate)) return false;
+        if (!call_leaf(c, R_ANIM, script_leaf<game::animate_particle>)) return false;
     r_anim:
         LEAF_BLK(R_ANIM, 4);
         c->r[A0] = mov_ld(c, c->r[A13] + 0x130, 0);                 // SP_OBJ_YPOSINT
@@ -462,7 +316,7 @@ wake:
     LEAF_BLK(0xFF8798F0u, 1);
     if (!call_leaf(c, 0xFF879910u, motion_leaf<game::place_particle>)) return false;
     LEAF_BLK(0xFF879910u, 1);
-    if (!call_leaf(c, GLOB_R_ANIM, sp_animate)) return false;
+    if (!call_leaf(c, GLOB_R_ANIM, script_leaf<game::animate_particle>)) return false;
 r_anim:
     LEAF_BLK(GLOB_R_ANIM, 2);
     c->r[A0] = mov_ld(c, c->r[A13] + SP_OBJ_YVEL, 1);
@@ -490,7 +344,7 @@ r_anim:
                 c->r[A0] = mov(c, SPLASH_B);
             }
             LEAF_BLK(0xFF879B30u, 1);
-            if (!call_leaf(c, GLOB_R_CHANGE, sp_change_anim)) return false;
+            if (!call_leaf(c, GLOB_R_CHANGE, script_leaf<game::change_particle_animation>)) return false;
         }
     }
 no_gnd:
@@ -532,7 +386,7 @@ r_hitgnd:
     return false;
 wake:
     LEAF_BLK(DEB_WAKE, 1);
-    if (!call_leaf(c, DEB_R_ANIM, sp_animate)) return false;
+    if (!call_leaf(c, DEB_R_ANIM, script_leaf<game::animate_particle>)) return false;
 r_anim:
     LEAF_BLK(DEB_R_ANIM, 3);
     c->r[A0] = mov_ld(c, c->r[A13] + SP_LIFESPAN, 0);
@@ -604,7 +458,7 @@ pos:
 wake:
     LEAF_BLK(SALT_WAKE, 2);
     c->r[A0] = mov(c, c->r[A9]);
-    if (!call_leaf(c, SALT_R_ANIM, sp_animate)) return false;
+    if (!call_leaf(c, SALT_R_ANIM, script_leaf<game::animate_particle>)) return false;
 r_anim:
     LEAF_BLK(SALT_R_ANIM, 2);
     c->r[A0] = mov_ld(c, c->r[A13] + SP_DIE, 0);
@@ -768,7 +622,7 @@ bool sweat_at(gsp_t *c, Blocks &blk, uint32_t at)
         LEAF_BLK(0xFF8773D0u, 1);
         if (!call_leaf(c, 0xFF8773F0u, motion_leaf<game::place_particle>)) return false;
         LEAF_BLK(0xFF8773F0u, 1);
-        if (!call_leaf(c, SW_R_ANIM, sp_animate)) return false;
+        if (!call_leaf(c, SW_R_ANIM, script_leaf<game::animate_particle>)) return false;
     r_anim:
         LEAF_BLK(SW_R_ANIM, 2);
         c->r[A0] = mov_ld(c, c->r[A13] + SP_DIE, 0);
@@ -793,17 +647,12 @@ bool debris_entry(gsp_t *c, Blocks &blk)
 {
     return debris_loop_at(c, blk, A);
 }
-bool sp_animate_after_pal(gsp_t *c, Blocks &blk)
-{
-    return sp_animate_at(c, blk, SPA_R_PAL);
-}
-
 }  // namespace
 
 bool register_particles(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<const char *, uint32_t> syms[] = {
-        {"sp_change_anim", SP_CHANGE_ANIM}, {"sp_animate", SP_ANIMATE}, {"pal_getf", PAL_GETF}, {"PRCSLP", PRCSLP_A},
+        {"PRCSLP", PRCSLP_A},
         {"glob_loop", GLOB}, {"SPLASH_A", SPLASH_A}, {"SPLASH_B", SPLASH_B}, {"PCNT", PCNT_A},
         {"ROLLING_COUNT", ROLLING_COUNT}};
     for (const auto &[name, addr] : syms)
@@ -811,13 +660,10 @@ bool register_particles(const SymbolLookup &sym, std::string &error)
             if (error.empty()) error = std::string("SPECIAL.ASM (particles) is not laid out as expected: ") + name;
             return false;
         }
-    if (!game::register_particle_motion(sym, error)) return false;
-    if (!register_leaves(sym, error, {{"sp_change_anim", SP_CHANGE_ANIM, leaf_entry<sp_change_anim>},
-                                      {"sp_animate", SP_ANIMATE, leaf_entry<sp_animate>},
-                                      {"glob_loop", GLOB, leaf_entry<glob_entry<GLOB>>}}))
+    if (!game::register_particle_motion(sym, error) || !game::register_particle_animation(sym, error)) return false;
+    if (!register_leaves(sym, error, {{"glob_loop", GLOB, leaf_entry<glob_entry<GLOB>>}}))
         return false;
     const std::pair<uint32_t, gsp_native_fn> conts[] = {
-        {SPA_R_PAL, leaf_entry<sp_animate_after_pal>},
         {GLOB_WAKE, leaf_entry<glob_entry<GLOB_WAKE>>},
         {GLOB_R_ANIM, leaf_entry<glob_entry<GLOB_R_ANIM>>},
         {GLOB_R_CHANGE, leaf_entry<glob_entry<GLOB_R_CHANGE>>},

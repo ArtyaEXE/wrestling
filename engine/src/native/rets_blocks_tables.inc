@@ -50,7 +50,6 @@ const uint32_t rets_blocks[] = {
     0xFF856140u,  // ANIM: after callr animate_wrestler1
     0xFF856290u,  // ANIM: after callr animate_wrestler2
     0xFF85EB90u,  // SPECIAL: after calla BEGINOBJP
-    0xFF8632E0u,  // SPECIAL: after callr sp_animate
     0xFF874100u,  // SPECIAL: after calla GETPRC
     0xFF890B80u,  // AWARD: after callr rst_awards
     0xFF8ABC50u,  // DCSSOUND: after calla GETPRC

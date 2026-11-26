@@ -214,7 +214,6 @@ snd_update
 0xFF8ADA60   # snd_update: return of callr do_tune_commands (chan 1)
 0xFF8ADBC0   # snd_update: return of callr do_tune_commands (chan 2)
 0xFF8ADD20   # snd_update: return of callr do_tune_commands (chan 3)
-0xFF8634E0   # sp_animate: return of calla pal_getf
 0xFF8798D0   # glob_loop: return of SLEEPK 1 (wake)
 0xFF879930   # glob_loop: return of callr sp_animate
 0xFF879B60   # glob_loop: #no_gnd, return of calla sp_change_anim
@@ -2268,7 +2267,6 @@ bozo_check
 0xFF8463C0   # rets block: WRESTLE2: after callr __blk484#audit_wrestler
 0xFF846490   # rets block: WRESTLE2: after callr __blk484#audit_wrestler
 0xFF846650   # rets block: WRESTLE2: after calla AUD1
-0xFF8632E0   # rets block: SPECIAL: after callr sp_animate
 0xFF874100   # rets block: SPECIAL: after calla GETPRC
 0xFF890B80   # rets block: AWARD: after callr rst_awards
 0xFF8ABC50   # rets block: DCSSOUND: after calla GETPRC

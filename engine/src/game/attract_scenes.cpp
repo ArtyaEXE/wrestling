@@ -1,5 +1,5 @@
 // WRESTLE, ATTRACT and SPECIAL: screen processes used by attract mode and endings.
-#include "game/game.h"
+#include "game/held_controls.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
 
@@ -12,6 +12,55 @@ struct {
 native::Probe drew("DO_SET_IMAGES: a tick"), slid("MOVE_BACK_OFF_SCREEN: a tick"),
               sampled("ending: secret button code: a tick"), matched("ending: secret button code: the next button"),
               finished("ending: secret button code: entered");
+
+struct { uint32_t wake, suppression, saved, adjustment, volume, sound, after; } button_wait;
+native::Probe polling("wait_on_butn: a tick"), button("wait_on_butn: pressed"),
+              fallback("wait_on_butn: invalid volume"), timeout("wait_on_butn: timed out");
+
+int wait_for_button(gsp_t *c)
+{
+    native::hit(polling);
+    return sleep(c, scene.sleep, 1, button_wait.wake);
+}
+
+int check_button(gsp_t *c)
+{
+    poll_held_controls(c);
+    if (c->z) {
+        if (--c->r[A10]) return wait_for_button(c);
+        native::hit(timeout);
+    } else {
+        native::hit(button);
+        wr_word(c, button_wait.saved, rd_word(c, button_wait.suppression));
+        wr_word(c, button_wait.suppression, 0);
+        c->r[A0] = eq::audit::ADJVOLUME;
+        GSP_NZ(c, c->r[A0]);
+        c->v = 0;
+        if (!call(c, button_wait.adjustment)) return 1;
+        auto volume = c->r[A0];
+        gsp_sub(c, volume, 0, 0);
+        if (!(c->n ^ c->v)) gsp_sub(c, volume, 255, 0);
+        if (volume > 255) {
+            native::hit(fallback);
+            c->r[A0] = 28;
+            GSP_NZ(c, c->r[A0]);
+            c->v = 0;
+        }
+        if (!call(c, button_wait.volume)) return 1;
+        c->r[A0] = 0xb6;
+        GSP_NZ(c, c->r[A0]);
+        c->v = 0;
+        if (!call(c, button_wait.sound)) return 1;
+        c->r[A0] = rd_word(c, button_wait.saved);
+        GSP_NZ(c, c->r[A0]);
+        c->v = 0;
+        wr_word(c, button_wait.suppression, c->r[A0]);
+    }
+    c->pc = rd_long(c, c->r[A12]);
+    c->r[A12] += 32;
+    c->r[A7] = button_wait.after; // RETP leaves the following instruction in A7.
+    return 1;
+}
 
 int draw_wrestlers(gsp_t *c)
 {
@@ -115,11 +164,15 @@ bool register_attract_scenes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_object_lists(s);
+    bind_held_controls(s);
+    button_wait = {s("ATTRACT::__blk215.lp.wake"), s("SOUNDSUP"), s("TEMP"), s("GET_ADJ"),
+                   s("set_volume"), s("triple_sound"), s("DCS_LOGO")};
     scene = {s("WRESTLE::DO_SET_IMAGES.wake"), s("ATTRACT::MOVE_BACK_OFF_SCREEN.wake"), s("set_images"), s("BGND_UD1"),
              s("PRCLSP"), s("PRCSLP"), s("SUCIDE"), s("WORLDTLX"), s("WORLDTLY"), s("_switch_addr"), s("butn_lst"),
              s("octopus2"), s("OBJLST"), s("SIN_TABLE"), s("SPECIAL::__blk1141.lp.wake"),
              s("SPECIAL::ROTATE_TEXT.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("wait_on_butn"), wait_for_button}, {button_wait.wake, check_button},
         {scene.draw, draw_wrestlers}, {scene.slide, slide_background}, {s("ck_octopus2"), start_code},
         {scene.code_wake, check_code}, {s("MAKE_TEXT_MOVE"), make_text_move}, {scene.text_wake, rotate_step}
     };

@@ -535,10 +535,7 @@ get_all_buttons_cur2
 get_all_buttons_cur
 get_all_sticks_cur
 wait_on_butn
-0xFF8D97B0   # wait_on_butn: return of SLEEPK 1
-0xFF8D97E0   # wait_on_butn: return of get_all_buttons_cur2
-0xFF8D9A60   # wait_on_butn: #nobutn
-0xFF8D9A80   # wait_on_butn: #exit (RETP)
+ATTRACT::__blk215.lp.wake
 0xFF898670   # pin him message: #zin
 0xFF8986C0   # pin him message: #zin: a step
 0xFF8987B0   # pin him message: #zin: return of SLEEPK 1

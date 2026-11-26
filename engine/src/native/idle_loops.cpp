@@ -14,54 +14,6 @@ enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 }
 constexpr uint32_t PRCLSP_A = 0xFF818490u;
 constexpr uint32_t PRCSLP_A = 0xFF818480u;
 
-// ATTRACT.ASM wait_on_butn (JSRP; a10 = ticks): SLEEPK 1 a tick until a button (the volume set, a sound: the
-// original) or a10 runs out (RETP).
-constexpr uint32_t WOB = 0xFF8D9770u, WOB_WAKE = 0xFF8D97B0u, WOB_R = 0xFF8D97E0u, WOB_BUTN = 0xFF8D97F0u,
-                   WOB_NOBUTN = 0xFF8D9A60u, WOB_EXIT = 0xFF8D9A80u;
-Probe p_wob("wait_on_butn: a tick"), p_wob_butn("wait_on_butn: a button (the original)");
-bool wob_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    switch (at) {
-    case WOB: break;
-    case WOB_WAKE: goto wake;
-    case WOB_R: goto r;
-    case WOB_NOBUTN: goto nobutn;
-    case WOB_EXIT: goto exit;
-    default: return false;
-    }
-    for (;;) {
-        hit(p_wob);
-        LEAF_BLK(WOB, 2);
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, PRCSLP_A, WOB_WAKE);
-        return false;
-    wake:
-        LEAF_BLK(WOB_WAKE, 1);
-        game::poll_held_controls(c);
-    r:
-        LEAF_BLK(WOB_R, 1);
-        if (!c->z) {
-            hit(p_wob_butn);
-            continue_original(c, WOB_BUTN);
-            return false;
-        }
-    nobutn:
-        LEAF_BLK(WOB_NOBUTN, 1);
-        if (--c->r[A10] == 0) break;                                // dsj a10,#lp
-    }
-exit:
-    LEAF_BLK(WOB_EXIT, 2);                                          // RETP
-    {
-        const uint32_t t = gsp_rd(c, c->r[A12], 32);
-        c->r[A12] += 32;
-        c->r[A7] = 0xFF8D9AB0u;                                     // exgpc a7
-        c->pc = t;
-    }
-    return false;
-}
-template <uint32_t A>
-bool wob_entry(gsp_t *c, Blocks &blk) { return wob_at(c, blk, A); }
-
 // AWARD.ASM "pin him" message (a9 = its two objects, a0 = the step): #zin slides both in a tick at a time until the
 // first is at x a10 (then the flashing and the wait: the original); #zout slides them out until x is off -107..500,
 // then deletes them and dies.
@@ -230,18 +182,13 @@ bool register_idle_loops(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<const char *, uint32_t> syms[] = {
         {"PRCLSP", PRCLSP_A},
-        {"wait_on_butn", WOB}, {"show_options_die", SHOW_OPTIONS_DIE}};
+        {"show_options_die", SHOW_OPTIONS_DIE}};
     for (const auto &[name, addr] : syms)
         if (need(sym, name, error) != addr) {
             if (error.empty()) error = std::string("not laid out as expected (idle loops): ") + name;
             return false;
         }
-    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{WOB, leaf_entry<wob_entry<WOB>>},
-                                   {WOB_WAKE, leaf_entry<wob_entry<WOB_WAKE>>},
-                                   {WOB_R, leaf_entry<wob_entry<WOB_R>>},
-                                   {WOB_NOBUTN, leaf_entry<wob_entry<WOB_NOBUTN>>},
-                                   {WOB_EXIT, leaf_entry<wob_entry<WOB_EXIT>>},
-                                   {WD, leaf_entry<wait_die_entry<WD>>},
+    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{WD, leaf_entry<wait_die_entry<WD>>},
                                    ATTRACT_WAIT(0xFF8CFF60u, A10, 0xFF8D03F0u),
                                    ATTRACT_WAIT(0xFF8D02F0u, A8, 0xFF8D03F0u),
                                    ATTRACT_WAIT(0xFF8D08C0u, A10, 0xFF8D0D50u),

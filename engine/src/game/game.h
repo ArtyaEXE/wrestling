@@ -198,6 +198,7 @@ void square_root(gsp_t *c);
 struct Symbols;
 void bind_random(const Symbols &s);
 void rndrng0(gsp_t *c);
+uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude);
 bool change_image(gsp_t *c);
 // climb.cpp
 bool climb_turnbuckle(gsp_t *c);

@@ -16,7 +16,7 @@ constexpr uint32_t rvx = 192, rvy = 224, rvz = 256, gravity = 288, life = 320, r
 }
 struct {
     uint32_t count, chance, sound, sound_table, presets, art, taker_pin, child, wake, sleeper, end;
-    uint32_t bounce, bat_bounce, child_wake, signed_random;
+    uint32_t bounce, bat_bounce, child_wake;
 } debris;
 native::Probe rejected("react_debris: chance rejected"), crowded("react_debris: at capacity"),
               batch("react_debris: emitted a batch"), bat("react_debris: pin bats");
@@ -169,10 +169,10 @@ int wake_fragment(gsp_t *c)
 }
 
 // RNDRNGS is skipped for zero ranges. Both call count and order feed the shared random state.
-bool random_delta(gsp_t *c, uint32_t range)
+void random_delta(gsp_t *c, uint32_t range)
 {
     c->r[A0] = observed(c, range);
-    return !range || call(c, debris.signed_random);
+    if (range) draw_signed_random(c, range);
 }
 
 int start_fragment(gsp_t *c)
@@ -186,7 +186,7 @@ int start_fragment(gsp_t *c)
     for (const auto axis : {Axis{db::rx, 0, W::OBJ_XPOSINT, P::SP_OBJ_XPOS},
                             Axis{db::ry, 16, W::OBJ_YPOSINT, P::SP_OBJ_YPOS},
                             Axis{db::rz, 32, W::OBJ_ZPOSINT, P::SP_OBJ_ZPOS}}) {
-        if (!random_delta(c, rd_word(c, row + axis.range))) return 1;
+        random_delta(c, rd_word(c, row + axis.range));
         c->r[A1] = rd_word(c, offsets + axis.offset) + c->r[A0];
         if (axis.target == P::SP_OBJ_XPOS && flip) c->r[A1] = 0u - c->r[A1];
         wr_long(c, proc + axis.target, (rd_word(c, owner + axis.position) + c->r[A1]) << 16);
@@ -200,14 +200,14 @@ int start_fragment(gsp_t *c)
     struct Velocity { uint32_t range, initial, target; };
     for (const auto axis : {Velocity{db::rvx, db::vx, P::SP_OBJ_XVEL}, Velocity{db::rvz, db::vz, P::SP_OBJ_ZVEL},
                             Velocity{db::rvy, db::vy, P::SP_OBJ_YVEL}}) {
-        if (!random_delta(c, rd_long(c, row + axis.range))) return 1;
+        random_delta(c, rd_long(c, row + axis.range));
         c->r[A1] = rd_long(c, row + axis.initial) + c->r[A0];
         if (axis.target == P::SP_OBJ_XVEL && flip) c->r[A1] = 0u - c->r[A1];
         wr_long(c, proc + axis.target, c->r[A1]);
     }
     wr_long(c, proc + P::SP_HITGND_CODE, debris.bounce);
     wr_word(c, proc + P::SP_DIE, 0);
-    if (!random_delta(c, rd_word(c, row + db::random_life))) return 1;
+    random_delta(c, rd_word(c, row + db::random_life));
     c->r[A1] = gsp_add(c, rd_word(c, row + db::life), c->r[A0], 0);
     wr_word(c, proc + P::SP_LIFESPAN, c->r[A1]);
     if (!call_cpp<change_particle_animation>(c, {{A0, rd_long(c, proc + P::SP_ANIMPTR)}})) return 1;
@@ -222,7 +222,7 @@ bool register_particle_debris(const SymbolLookup &sym, std::string &error)
     bind_random(s);
     debris = {s("debris_count"), s("RNDPER"), s("triple_sound"), s("WHICH_DEBRIS_SOUND"), s("__blk1089#debris_table"),
               s("debris_anims"), s("und_4_pin2_anim"), s("react_debris2"), s("__blk1089#skp"), s("PRCSLP"), s("SUCIDE"),
-              s("sp_standard_bounce"), s("__blk703#bat_bounce"), s("SPECIAL::__blk1116.lp.wake"), s("RNDRNGS")};
+              s("sp_standard_bounce"), s("__blk703#bat_bounce"), s("SPECIAL::__blk1116.lp.wake")};
     const auto start = s("react_debris");
     if (!error.empty()) return false;
     if (!gsp_native_register(start, 1, start_debris, "react_debris") ||

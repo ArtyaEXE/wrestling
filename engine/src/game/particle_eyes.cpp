@@ -10,7 +10,7 @@ namespace P = eq::special;
 namespace W = eq::plyr;
 namespace D = eq::display;
 struct {
-    uint32_t child, image, animations, signed_random, wake, sleeper, end;
+    uint32_t child, image, animations, wake, sleeper, end;
 } eyes;
 native::Probe emitted("DO_EYES: created eyes"), tick("DO_EYES #lp4: a tick"), bounce("DO_EYES: ground bounce");
 
@@ -41,7 +41,7 @@ int start_eye(gsp_t *c)
     {
         Frame saved_direction(c);
         wr_long(c, proc + P::SP_OBJ_ZVEL, 0);
-        if (!call(c, eyes.signed_random, {{A0, 3u << 16}})) return 1; // TODO(util): direct RNDRNGS.
+        draw_signed_random(c, 3u << 16);
         wr_long(c, proc + P::SP_OBJ_YVEL, c->r[A0] + (6u << 16));
         wr_long(c, proc + P::SP_GRAVITY, eq::game::GRAVITY);
         wr_long(c, proc + P::SP_GROUND_Y, rd_word(c, owner + W::GROUND_Y) << 16);
@@ -92,7 +92,8 @@ bool scatter_eyes(gsp_t *c)
 
 void bind_eye_particles(const Symbols &s)
 {
-    eyes = {s("CREATE_EYES"), s("SPITUP01"), s("WHICH_EYE"), s("RNDRNGS"), s("SPECIAL::__blk1192.lp4.wake"),
+    bind_random(s);
+    eyes = {s("CREATE_EYES"), s("SPITUP01"), s("WHICH_EYE"), s("SPECIAL::__blk1192.lp4.wake"),
             s("PRCSLP"), s("SUCIDE")};
 }
 

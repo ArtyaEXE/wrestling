@@ -155,7 +155,7 @@ int wake_spray(gsp_t *c)
     return die(c, spray.end);
 }
 struct {
-    uint32_t spinning, spin_offsets, animations, signed_random, splash_a, splash_b, wake;
+    uint32_t spinning, spin_offsets, animations, splash_a, splash_b, wake;
 } drops;
 native::Probe glob_tick("glob_loop: a tick"), splash("glob_loop: on the ground: splash"),
               dry("glob_loop: removed"), spin("SPIN_SWEAT: spawn");
@@ -177,7 +177,7 @@ int launch_glob(gsp_t *c)
 {
     const auto p = c->r[A13], owner = c->r[A11];
     // The source enters with status pushed. It remains on the stack for both random draws.
-    if (!call(c, drops.signed_random, {{A0, 3u << 16}})) return 1;
+    draw_signed_random(c, 3u << 16);
     wr_long(c, p + P::SP_OBJ_YVEL, c->r[A0] + (6u << 16));
     wr_long(c, p + P::SP_GRAVITY, eq::game::GRAVITY);
     wr_long(c, p + P::SP_GROUND_Y, rd_word(c, owner + W::GROUND_Y) << 16);
@@ -257,7 +257,7 @@ int start_glob(gsp_t *c)
             vx = random_x - (2u << 16);
         }
         wr_long(c, p + P::SP_OBJ_XVEL, vx);
-        if (!call(c, drops.signed_random, {{A0, 2u << 16}})) return 1;
+        draw_signed_random(c, 2u << 16);
         wr_long(c, p + P::SP_OBJ_ZVEL, c->r[A0]);
     }
     wr_long(c, p + P::SP_SHADOW_OBJ, 0);
@@ -322,7 +322,8 @@ bool register_particle_sweat(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_sweat(s);
-    drops = {s("SPECIAL_GLOB_SWEAT"), s("SPIN_SWEAT_ORIG"), s("WHICH_GLOB"), s("RNDRNGS"), s("SPLASH_A"), s("SPLASH_B"),
+    bind_random(s);
+    drops = {s("SPECIAL_GLOB_SWEAT"), s("SPIN_SWEAT_ORIG"), s("WHICH_GLOB"), s("SPLASH_A"), s("SPLASH_B"),
              s("SPECIAL::glob_loop.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("SPIN_SWEAT"), spin_sweat}, {drops.spinning, start_glob<Drop::spin>}, {spray.glob, start_glob<Drop::sweat>},

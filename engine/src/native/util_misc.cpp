@@ -1,6 +1,4 @@
-// Small shared routines:
-//  - UTIL.ASM RNDPER (a0 per mille: C/Z for "random <= a0") and RNDRNGS / RNDRNG (a random number in a range); RAND
-//    is stirred with HCOUNT and sp as RNDRNG0 does;
+// Shared legacy entries from the wrestling, sound and utility modules.
 #include "native/native.h"
 
 namespace wwf::native {
@@ -9,7 +7,7 @@ namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, SP, B0 };
 
-constexpr uint32_t RNDPER = 0xFF80FE30u, RNDRNGS = 0xFF80FBF0u, RNDRNG = 0xFF80FC10u;
+constexpr uint32_t RNDPER = 0xFF80FE30u;
 constexpr uint32_t RAND_A = 0x0105C450u, HCOUNT_A = 0xC00001C0u;
 
 // RAND = rl(rl(RAND, RAND), HCOUNT) + sp, into register r.
@@ -33,28 +31,6 @@ bool rndper(gsp_t *c, Blocks &blk)
     gsp_sub(c, c->r[A14], c->r[A0], 0);                             // cmp a0,a14
     leaf_rets(c);
     return true;
-}
-
-// RNDRNG: a0..a1 -> a0 = a random number in it. RNDRNGS: a0 -> -a0..a0.
-bool rndrng_rest(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(RNDRNG, 13);
-    c->r[A1] = gsp_sub(c, c->r[A1], c->r[A0], 0);
-    c->r[A1] = gsp_add(c, c->r[A1], 1, 0);
-    c->r[B0] = mov(c, c->r[A0]);
-    stir(c, A0);
-    gsp_mpyu(c, A1, A0);
-    c->r[A1] = mov(c, c->r[B0]);
-    c->r[A0] = gsp_add(c, c->r[A0], c->r[A1], 0);
-    leaf_rets(c);
-    return true;
-}
-bool rndrngs(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(RNDRNGS, 2);
-    c->r[A1] = mov(c, c->r[A0]);
-    c->r[A0] = gsp_sub(c, 0, c->r[A0], 0);                          // neg
-    return rndrng_rest(c, blk);
 }
 
 // LIFEBAR.ASM anyone_bucking: a wrestler bucking off (B_DO_BUCKOFF, new or not done yet) -> a0 = him, Z clear; none
@@ -514,8 +490,6 @@ bool register_util_misc(const SymbolLookup &sym, std::string &error)
         return false;
     }
     return register_leaves(sym, error, {{"RNDPER", RNDPER, leaf_entry<rndper>},
-                                        {"RNDRNGS", RNDRNGS, leaf_entry<rndrngs>},
-                                        {"RNDRNG", RNDRNG, leaf_entry<rndrng_rest>},
                                         {"anyone_bucking", ANYONE_BUCKING, leaf_entry<anyone_bucking>},
                                         {"SMALL_RUN", SMALL_RUN, leaf_entry<small_run>},
                                         {"dufus_msg_off", DUFUS_MSG_OFF, leaf_entry<dufus_msg_off>},

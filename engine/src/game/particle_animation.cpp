@@ -8,7 +8,7 @@ namespace {
 namespace P = eq::special;
 namespace D = eq::display;
 struct {
-    uint32_t commands, palette, random_signed, bat, flip, bat_y, bone, salt_x, salt_splash, bat_up, bone_left;
+    uint32_t commands, palette, bat, flip, bat_y, bone, salt_x, salt_splash, bat_up, bone_left;
 } script;
 native::Probe frame("sp_animate: a frame"), dying("sp_animate: dying"), recolor("sp_animate: a new palette"),
               command("sp_animate: a command"), waiting("sp_animate: waits (y velocity / ground)"),
@@ -64,8 +64,10 @@ bool run_script_callback(gsp_t *c, uint32_t target)
             wr_word(c, process + P::SP_OBJCONTROL, c->r[A0]);
         }
     } else if (target == script.bat_y) {
-        c->r[A0] = observed(c, 0x4000);
-        if (!call(c, script.random_signed, {}, 2)) return false; // TODO(util): direct RNDRNGS.
+        {
+            Frame callback(c); // The original ASP_CODE call is still on the stack when RNDRNGS reads SP.
+            draw_signed_random(c, 0x4000);
+        }
         c->r[A0] = gsp_add(c, c->r[A0], 0x48000, 0);
         wr_long(c, process + P::SP_OBJ_YVEL, c->r[A0]);
     } else if (target == script.bone) {
@@ -221,7 +223,8 @@ bool change_particle_animation(gsp_t *c)
 bool register_particle_animation(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    script = {s("__blk574#ani_commands"), s("pal_getf"), s("RNDRNGS"), s("__blk703#choose_anim"),
+    bind_random(s);
+    script = {s("__blk574#ani_commands"), s("pal_getf"), s("__blk703#choose_anim"),
               s("__blk703#fliponx"), s("__blk703#set_yvel"), s("__blk727#choose_anim"), s("__blk787#set_xv"),
               s("__blk787#adjust_vels"), s("batU_anim"), s("boneL_anim")};
     const auto animate = s("sp_animate"), change = s("sp_change_anim");

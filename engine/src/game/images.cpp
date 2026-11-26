@@ -1,7 +1,7 @@
 // More small routines of the wrestler code, rewritten in C++: multi-part images (WRESTLE2.ASM get_mpart_offsets,
 // get_mpart_xsize), an object's image (change_image), rolling on the mat (do_roll), target offsets (TABLES.ASM
-// set_target_offsets, tgt_ground), the square root (SQUARE.ASM) and UTIL.ASM RNDRNG0. Registers and flags are the
-// original's; RNDRNG0 stirs SP into RAND, so it runs as deep as the original.
+// set_target_offsets, tgt_ground), the square root (SQUARE.ASM) and the UTIL.ASM range generators. Registers and flags are the
+// original's. Each random draw stirs SP into RAND at the original call depth.
 #include <string>
 #include <tuple>
 
@@ -202,16 +202,52 @@ void square_root(gsp_t *c)
 // position (HCOUNT) and SP.
 void bind_random(const Symbols &s) { A.rand = s("RAND"); }
 
+namespace {
+native::Probe bounded("random range: inclusive"), symmetric("random range: symmetric");
+
+void stir_random(gsp_t *c, int reg)
+{
+    auto &value = c->r[reg];
+    value = load(c, A.rand, 1);
+    value = gsp_rl(c, value, value & 31);
+    c->r[A14] = load(c, kHcount);
+    value = gsp_rl(c, value, c->r[A14] & 31);
+    value = gsp_add(c, value, c->r[SP], 0);
+    wr_long(c, A.rand, value);
+}
+
+void rndrng(gsp_t *c)
+{
+    hit(bounded);
+    c->r[B0] = c->r[A0]; // RNDRNG leaves its lower bound in B0.
+    c->r[A1] = c->r[A1] - c->r[A0] + 1;
+    stir_random(c, A0);
+    gsp_mpyu(c, A1, A0);
+    c->r[A1] = c->r[B0];
+    c->r[A0] = gsp_add(c, c->r[A0], c->r[A1], 0);
+}
+
+void rndrngs(gsp_t *c)
+{
+    hit(symmetric);
+    c->r[A1] = c->r[A0];
+    c->r[A0] = 0u - c->r[A0];
+    rndrng(c); // Fall-through to RNDRNG, with the same stack depth.
+}
+} // namespace
+
+uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude)
+{
+    Frame frame(c);
+    c->r[A0] = magnitude;
+    rndrngs(c);
+    return c->r[A0];
+}
+
 void rndrng0(gsp_t *c)
 {
-    uint32_t *r = c->r;
-    r[A1] = load(c, A.rand, 1);
-    r[A1] = gsp_rl(c, r[A1], r[A1] & 31);
-    r[A14] = load(c, kHcount);
-    r[A1] = gsp_rl(c, r[A1], r[A14] & 31);
-    r[A1] = gsp_add(c, r[A1], r[SP], 0);
-    gsp_st(c, A.rand, 1, r[A1]);
-    r[A0] = gsp_add(c, r[A0], 1, 0);
+    stir_random(c, A1);
+    c->r[A0] = gsp_add(c, c->r[A0], 1, 0);
     gsp_mpyu(c, A1, A0);
 }
 
@@ -280,6 +316,7 @@ bool register_images(const SymbolLookup &sym, std::string &error)
         {"get_mpart_offsets", entry<get_mpart_offsets>}, {"get_mpart_xsize", entry<get_mpart_xsize>},
         {"do_roll", entry<do_roll>},                     {"tgt_ground", entry<tgt_ground>},
         {"set_target_offsets", entry<set_target_offsets>}, {"square_root", entry<square_root>},
+        {"RNDRNG", entry<rndrng>}, {"RNDRNGS", entry<rndrngs>},
         {"RNDRNG0", entry<rndrng0>},                     {"change_image", entry_image},
     };
     for (const auto &[name, fn] : regs) {

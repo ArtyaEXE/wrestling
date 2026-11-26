@@ -25,8 +25,12 @@ def main():
             registered.add(int(m.group(1), 16))
     bad = []
     for line in open(nat):
-        e = line.split("#", 1)[0].strip()
-        if not e:
+        fields = line.split()
+        if not fields or fields[0].startswith("#"):
+            continue
+        e = fields[0]  # Local assembly labels contain '#'; comments begin at the next token.
+        if len(fields) > 1 and not fields[1].startswith("#"):
+            bad.append(f"{line.strip()}: unexpected text after entry")
             continue
         addr = int(e, 16) if e.startswith("0x") else by_name.get(e)
         if addr is None:

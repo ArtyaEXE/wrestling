@@ -325,7 +325,12 @@ def generate(asm, out_dir, native_set, wake_names=()):
                 for nm in names_at.get(a, []):
                     lines.append(f'    /* {nm} */')
                 nat = f'GSP_NATIVE(c, 0x{a:08X}u); ' if a in native_set else ''
-                lines.append(f'    case 0x{a:08X}u: L_{a:08X}: {nat}GSP_ENTER(c, 0x{a:08X}u, {blk[a]});')
+                label = f'    case 0x{a:08X}u: L_{a:08X}:'
+                if name == 'ATTRACT' and 'ERRORLOG' in names_at.get(a, ()):
+                    # Only the diagnostic benches compile this observation point.
+                    lines.extend([label, '#ifdef WWF_BENCH_ERRORLOG', f'        GSP_NATIVE(c, 0x{a:08X}u);', '#endif'])
+                    label = '       '
+                lines.append(f'{label} {nat}GSP_ENTER(c, 0x{a:08X}u, {blk[a]});')
                 if a in patch:
                     lines.append(f'        {patch[a]}')
             try:

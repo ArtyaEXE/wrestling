@@ -76,7 +76,6 @@ BLAST_OUT_PROGRESS_TRANS
 MOVE_BITS
 DUMRETS
 ANIBOBJ_B
-ERRORLOG  # external subroutine observed by the crowd image comparison
 ANIM_CROWD
 RANDOM_GAME_FLASHES
 ANNOUNCE_VOICE
@@ -432,9 +431,7 @@ PROGRESS::__blk423.flash_it_loop.wake1
 PROGRESS::__blk423.flash_it_loop.wake2
 SHAKE_MY_WORLD
 RANDOM_FLASHES
-RANDOM_2
 DO_FLASH
-NO_DO_THIS
 start_them_doing_stuff
 DO_JASON_CROWD
 DO_JASON_CROWD_MOVE

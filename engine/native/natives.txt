@@ -575,22 +575,20 @@ ATTRACT::loop_it.wake2
 ATTRACT::FLASH_WHITE.wake1
 ATTRACT::FLASH_WHITE.wake2
 ATTRACT::FLASH_WHITE.wake3
+BLOW_0_TO_1
+INIT_TABLES
+INIT_ARRAY
 DISPLAY_ARRAY
-0xFF9A62E0   # DISPLAY_ARRAY: return of PAL_RAM_OFF
-next_copy
-0xFF9A6330   # next_copy: return of COPY_ARRAY
-COPY_NEXT
-DO_NEXT_BLOCK
-0xFF9A6010   # DO_NEXT_BLOCK: return of SLEEP 3 (A)
-0xFF9A6080   # DO_NEXT_BLOCK: return of GETPRC (A)
-0xFF9A6120   # DO_NEXT_BLOCK: return of SLEEP 3 (B)
-0xFF9A6190   # DO_NEXT_BLOCK: return of GETPRC (B)
-0xFF9A6220   # DO_NEXT_BLOCK: return of SLEEP 25
-0xFF9A6350   # next_copy: return of PAL_RAM_OFF
-0xFF9A63A0   # next_copy: return of SLEEP 1
-0xFF9A63C0   # next_copy: the end (SUCIDE)
 COPY_ARRAY
 PAL_RAM_OFF
+SCREEN::BLOW_0_TO_1.wake1
+SCREEN::BLOW_0_TO_1.wake2
+SCREEN::BLOW_0_TO_1.wake3
+SCREEN::BLOW_0_TO_1.wake4
+SCREEN::DO_NEXT_BLOCK.wake1
+SCREEN::DO_NEXT_BLOCK.wake2
+SCREEN::DO_NEXT_BLOCK.wake3
+SCREEN::next_copy.wake
 show_player_options
 AWARD::fini_wait.wake
 AWARD::__blk526.wait_die.wake

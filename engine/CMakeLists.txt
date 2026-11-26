@@ -103,7 +103,6 @@ add_library(wwf_runtime OBJECT
   src/native/movers.cpp
   src/native/secret_actions.cpp
   src/native/rets_blocks.cpp
-  src/native/screen_fx.cpp
   src/native/snd_update.cpp
   src/game/match_timer.cpp
   src/game/wrestler.cpp

@@ -261,7 +261,6 @@ bool register_util_misc(const SymbolLookup &sym, std::string &error);
 bool register_movers(const SymbolLookup &sym, std::string &error);
 bool register_secret_actions(const SymbolLookup &sym, std::string &error);
 bool register_rets_blocks(const SymbolLookup &sym, std::string &error);
-bool register_screen_fx(const SymbolLookup &sym, std::string &error);
 bool pal_getf_leaf(gsp_t *c, Blocks &blk);  // PAL: a0 = palette -> a0 = its color map (native when loaded)
 bool register_snd_update(const SymbolLookup &sym, std::string &error);
 bool register_ropes(const SymbolLookup &sym, std::string &error);

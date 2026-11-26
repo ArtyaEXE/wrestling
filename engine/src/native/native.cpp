@@ -141,7 +141,7 @@ bool register_all(const SymbolLookup &sym, std::string &error)
              game::register_particle_eyes(sym, error) && game::register_particle_debris(sym, error) &&
              game::register_particle_sweat(sym, error) && register_pal(sym, error) && game::register_object_lists(sym, error) && register_shaker(sym, error) && register_waits(sym, error) && register_cmos(sym, error) && game::register_frame_interrupt(sym, error) && game::register_select_clock(sym, error) && register_watchers(sym, error) && register_idle_loops(sym, error) && game::register_announcer_queue(sym, error) && game::register_shadow_trail(sym, error) && game::register_pin_prompt(sym, error) && game::register_award_options(sym, error) && game::register_lifebar_depth(sym, error) && register_util_misc(sym, error) && register_movers(sym, error) && register_secret_actions(sym, error) && register_snd_update(sym, error) && game::register_select_navigation(sym, error) && game::register_initials_entry(sym, error) && game::register_selection_wait(sym, error) && game::register_select_cursor(sym, error) && game::register_select_messages(sym, error) && game::register_text_render(sym, error) &&
            register_anim_draw(sym, error) &&
-           register_strikes(sym, error) && register_holds(sym, error) && register_sound(sym, error) && register_screen_fx(sym, error) &&
+           register_strikes(sym, error) && register_holds(sym, error) && register_sound(sym, error) &&
            register_rets_blocks(sym, error);  // last: the generic rets entries fill in what is left
 }
 

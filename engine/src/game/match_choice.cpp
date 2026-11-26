@@ -21,10 +21,10 @@ int finish_choice(gsp_t *c)
     c->r[A12] += c->fs[1];
     c->r[A8] = native::mov_ld(c, c->r[A12], 1);
     c->r[A12] += c->fs[1];
-    c->pc = rd_long(c, c->r[A12]);
+    const auto parent = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = choice.flash; // address after the returning EXGPC
-    return 1;
+    return return_from_independent_choice(c, parent);
 }
 
 int position_cursors(gsp_t *c)
@@ -131,6 +131,8 @@ int after_player_stick(gsp_t *c)
     return stick ? check_selections(c) : tick_done(c);
 }
 } // namespace
+
+int start_independent_choice(gsp_t *c) { return start_choice(c); }
 
 bool register_match_choice(const SymbolLookup &sym, std::string &error)
 {

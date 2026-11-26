@@ -1,133 +1,141 @@
+#include "game/game.h"
 #include "machine/machine.h"
-#include "palette_calls.h"
+#include "xlat/eq.h"
+
 #include <algorithm>
-#include <array>
 #include <cstdio>
 #include <cstring>
 #include <vector>
-namespace wwf::game
-{
-bool register_match_prompt(const native::SymbolLookup &, std::string &);
+
+namespace wwf::game {
+bool register_match_choice(const SymbolLookup &, std::string &);
+bool register_match_prompt(const SymbolLookup &, std::string &);
 }
+
+namespace {
+using namespace wwf;
+using namespace game;
+
+struct Run {
+    machine::Machine m;
+    uint32_t next, sleeper, cleanup, sp, proc;
+    std::vector<int> sounds;
+    bool reset(int type, uint32_t y)
+    {
+        if (!m.load_state("ladder.state")) return false;
+        gsp_ram = m.ram.data();
+        auto &c = m.cpu;
+        c.st_rest &= ~GSP_ST_IE;
+        proc = m.symbol("PRCSTR");
+        while (proc < m.symbol("SPRCSTR") &&
+               rd_long(&c, proc + eq::mproc::PWAKE) != m.symbol("PROGRESS::STILL_PROGRESS.wake"))
+            proc += eq::mproc::PRCSIZ;
+        if (proc >= m.symbol("SPRCSTR")) return false;
+        c.r[A13] = proc;
+        c.r[A12] = rd_long(&c, proc + eq::mproc::PSPTR) - 32;
+        wr_long(&c, c.r[A12], kGspBack);
+        c.r[A2] = 0xa2a2;
+        c.r[A3] = 0xa3a3;
+        sp = c.r[SP];
+        next = m.symbol("ask_belt_question");
+        sleeper = m.symbol("PRCSLP");
+        cleanup = m.symbol("PROGRESS::__blk423.rr_aud_bypass.wake");
+        wr_word(&c, m.symbol("question_type"), type);
+        wr_long(&c, m.symbol("WORLDTLY"), y);
+        sounds.clear();
+        m.user = &sounds;
+        m.sound_byte = [](void *s, int b) { static_cast<std::vector<int> *>(s)->push_back(b); };
+        return true;
+    }
+    bool tick(bool cpp, unsigned frame, unsigned players, unsigned lower)
+    {
+        gsp_ram = m.ram.data();
+        auto &c = m.cpu;
+        const auto switches = m.symbol("switches_cur");
+        wr_long(&c, switches, 0);
+        wr_long(&c, switches + 32, 0);
+        for (unsigned player = 0; player < 2; ++player) {
+            const auto joy = rd_word(&c, m.symbol("joy_offs") + player * 16);
+            const auto buttons = rd_word(&c, m.symbol("but_offs") + player * 16);
+            if (frame < 16 && (lower & (1u << player))) gsp_wr(&c, switches + joy, 4, 2);
+            if (!players && frame == 15) gsp_wr(&c, switches + joy, 4, 1);
+            if (frame >= 16 + player && (players & (1u << player))) gsp_wr(&c, switches + buttons, 3, 1);
+        }
+        gsp_native_clear();
+        if (cpp) {
+            std::string error;
+            auto sym = [&](const char *s) { return m.symbol(s); };
+            if (!register_match_choice(sym, error) || !register_match_prompt(sym, error)) {
+                std::fprintf(stderr, "%s\n", error.c_str());
+                return false;
+            }
+        }
+        const bool returning = next == cleanup;
+        if (!gsp_run_until(&c, next, returning ? kGspBack : sleeper)) {
+            std::fprintf(stderr, "prompt failed at %08x (entry %08x)\n", c.pc, next);
+            return false;
+        }
+        next = returning ? kGspBack : gsp_pop(&c);
+        return c.r[SP] == sp;
+    }
+};
+
+bool compare(const Run &a, const Run &b)
+{
+    const auto &c = a.m.cpu, &d = b.m.cpu;
+    if (a.next != b.next || !std::equal(c.r + A8, c.r + A14, d.r + A8) ||
+        a.m.hcount_seed != b.m.hcount_seed || a.sounds != b.sounds || a.m.cmos != b.m.cmos ||
+        (a.next != kGspBack && c.r[A0] != d.r[A0])) {
+        std::fprintf(stderr, "next %08x/%08x delay %u/%u\n", a.next, b.next, c.r[A0], d.r[A0]);
+        for (int i = A8; i <= A13; ++i)
+            if (c.r[i] != d.r[i]) std::fprintf(stderr, "A%d %08x/%08x\n", i, c.r[i], d.r[i]);
+        return false;
+    }
+    const auto same = [&](uint32_t lo, uint32_t hi) {
+        size_t first = (lo - machine::kRamBase) / 8, last = (hi - machine::kRamBase) / 8;
+        auto diff = std::mismatch(a.m.ram.begin() + first, a.m.ram.begin() + last, b.m.ram.begin() + first);
+        if (diff.first == a.m.ram.begin() + last) return true;
+        std::fprintf(stderr, "RAM %08x %02x/%02x\n", unsigned(machine::kRamBase + 8 * (diff.first - a.m.ram.begin())),
+                     *diff.first, *diff.second);
+        return false;
+    };
+    // Ignore discarded call frames, retaining saved process registers and every live A12 slot.
+    return same(machine::kRamBase, a.proc + eq::mproc::PSDATA) &&
+           same(c.r[A12], a.sp - 8192) && same(a.sp, machine::kRamEnd);
+}
+} // namespace
+
 int check_box()
 {
-    using namespace wwf;
-    machine::Machine m;
+    Run orig{}, cpp{};
     std::string error;
-    if (!m.init("../../xlat", error)) return 2;
-    auto sym = [&](const char *s) { return m.symbol(s); };
-    auto &c = m.cpu;
-    const auto blank = c;
-    const auto hi = 0xff9b68d0u, flash = 0xff9b6bd0u;
-    auto mod = std::find_if(gsp_modules, gsp_modules + gsp_nmodules,
-                            [&](auto &x) { return x.start <= hi && hi < x.end; });
-    if (mod == gsp_modules + gsp_nmodules) return 2;
-    const auto sl = sym("PRCSLP"), pal = sym("pal_getf");
-    const auto snd = sym("triple_sound"), bg = sym("BGND_UD1"), btn = sym("get_all_buttons_cur"),
-               stick = sym("get_all_sticks_cur");
-    const auto playerbtn = sym("get_but_val_cur"), audio = sym("AUD1");
-    using State = std::array<uint32_t, 35>;
-    unsigned count = 0;
-    for (auto addr : {hi, flash})
-        for (unsigned choice : {0u, 1u})
-            for (unsigned kind : {0u, 1u})
-                for (unsigned input : {0u, 1u, 2u, 3u, 4u})
-                    for (unsigned y : {0u, 227u << 16, 228u << 16, (228u << 16) - 1, 0xfff00000u, 0x7fff0100u})
-                        for (unsigned flags : {0x30u, 0xf0000030u}) {
-                            c = blank;
-                            std::fill(m.ram.begin(), m.ram.end(), 0x55);
-                            for (int r = 0; r < 32; r++)
-                                c.r[r] = 0x98765u + r * 17u;
-                            c.r[12] = 0x01270000;
-                            c.r[15] = 0x01278000;
-                            gsp_set_st(&c, flags);
-                            gsp_wr(&c, c.r[12], 32, kGspBack);
-                            gsp_wr(&c, c.r[15], 32, kGspBack);
-                            c.r[9] = choice;
-                            c.r[10] = 1 - choice;
-                            c.r[11] = 2;
-                            gsp_wr(&c, sym("WORLDTLY"), 32, y);
-                            gsp_wr(&c, sym("question_type"), 16, kind);
-                            for (unsigned i = 0; i < 4; i++)
-                                gsp_wr(&c, sym("pcurs_obj") + 32 * i, 32, 0x01240000 + 0x800 * i);
-                            for (unsigned i = 0; i < 12; i++) {
-                                const uint32_t sprite = 0x01230000 + i * 0x800;
-                                gsp_wr(&c, sym("sel_objects") + 32 * i, 32, sprite);
-                                gsp_wr(&c, sprite + 0xf0, 16, 0x82);
-                            }
-                            c.pc = addr;
-                            c.budget = 500000;
-                            auto initial = c;
-                            auto ram = m.ram;
-                            auto run = [&](std::vector<State> &events) {
-                                unsigned ticks = 0;
-                                for (unsigned i = 0; i < 15000 && c.pc != kGspBack && !c.stop; i++) {
-                                    if (c.pc >= mod->start && c.pc < mod->end) {
-                                        mod->fn(&c);
-                                        continue;
-                                    }
-                                    if (c.pc == pal) { prompt_bench::palette(&c); continue; }
-                                    if (c.pc == snd) { prompt_bench::sound<false>(&c); continue; }
-                                    State e{};
-                                    e[0] = c.pc;
-                                    e[1] = gsp_get_st(&c);
-                                    e[2] = gsp_rd(&c, c.r[15], 32);
-                                    std::copy_n(c.r, 32, e.begin() + 3);
-                                    events.push_back(e);
-                                    if (c.pc == audio || c.pc == playerbtn)
-                                        return true;
-                                    else if (c.pc == sl) {
-                                        ++ticks;
-                                    } else if (c.pc == btn) {
-                                        c.r[0] = native::mov(&c, input && ticks > 3 ? 2 : 0);
-                                    } else if (c.pc == stick) {
-                                        c.r[0] = native::mov(&c, input);
-                                    } else if (c.pc != snd && c.pc != bg) {
-                                        printf("unexpected target %08x\n", c.pc);
-                                        return false;
-                                    }
-                                    c.pc = gsp_pop(&c);
-                                }
-                                return c.pc == kGspBack && !c.stop;
-                            };
-                            std::vector<State> actual, want;
-                            gsp_native_clear();
-                            prompt_bench::palette_calls.clear();
-                            prompt_bench::sounds.clear();
-                            if (!run(want)) return 2;
-                            const auto sounds = prompt_bench::sounds;
-                            prompt_bench::sounds.clear();
-                            const auto palettes = prompt_bench::palette_calls;
-                            prompt_bench::palette_calls.clear();
-                            auto expected = m.ram;
-                            auto wanted = c;
-                            std::copy(ram.begin(), ram.end(), m.ram.begin());
-                            c = initial;
-                            if (!game::register_match_prompt(sym, error)) return 2;
-                            if (!gsp_native_register(pal, 1, prompt_bench::palette, "bench palette")) return 2;
-                            if (!gsp_native_register(snd, 1, prompt_bench::sound<false>, "bench sound")) return 2;
-                            if (!run(actual)) return 2;
-                            if (!gsp_native_find(addr)->calls || actual != want || sounds != prompt_bench::sounds || palettes != prompt_bench::palette_calls ||
-                                !prompt_bench::same_ram(m.ram, expected, std::min(initial.r[15], c.r[15])) ||
-                                c.pc != wanted.pc || std::memcmp(c.r, wanted.r, sizeof c.r) ||
-                                gsp_get_st(&c) != gsp_get_st(&wanted)) {
-                                printf("mismatch addr=%x status=%u button=%u ticks=%u RAM=%d events=%zu/%zu final "
-                                       "st=%x/%x\n",
-                                       addr, choice, kind, input, m.ram == expected, actual.size(), want.size(),
-                                       gsp_get_st(&c), gsp_get_st(&wanted));
-                                for (size_t j = 0; j < std::min(actual.size(), want.size()); j++)
-                                    if (actual[j] != want[j]) {
-                                        printf("event %zu target %08x expected %08x\n", j, actual[j][0],
-                                               want[j][0]);
-                                        for (int k = 0; k < 35; k++)
-                                            if (actual[j][k] != want[j][k])
-                                                printf("field %d %x/%x\n", k, actual[j][k], want[j][k]);
-                                        break;
-                                    }
-                                return 1;
-                            }
-                            count++;
+    if (!orig.m.init("../../xlat", error) || !cpp.m.init("../../xlat", error)) return 2;
+    unsigned cases = 0;
+    for (unsigned type : {0u, 1u})
+        for (unsigned players : {0u, 1u, 2u, 3u})
+            for (unsigned lower : {0u, 1u, 2u, 3u})
+                for (uint32_t y : {0u, (228u << 16) - 1, 228u << 16}) {
+                    // Cursor-flash children run on the scheduler in the game. For the isolated
+                    // two-player parent, confirm before it needs the scheduler to recycle them.
+                    if (type && (players == 0 || (players != 3 && (players & lower)))) continue;
+                    if (!orig.reset(type, y) || !cpp.reset(type, y)) return 2;
+                    unsigned blinks = 0;
+                    for (unsigned frame = 0; frame < 400; ++frame) {
+                        if (!orig.tick(false, frame, players, lower) || !cpp.tick(true, frame, players, lower) ||
+                            !compare(orig, cpp)) {
+                            std::fprintf(stderr, "prompt type=%u players=%u lower=%u y=%08x tick=%u\n",
+                                         type, players, lower, y, frame);
+                            return 1;
                         }
-    printf("%u complete flows match external calls, registers, flags, RAM and process return\n", count);
+                        if (orig.next == kGspBack) break;
+                        const auto delay = orig.m.cpu.r[A0];
+                        if ((frame == 0 && delay != 2) || (orig.next == orig.cleanup && delay != 15)) return 1;
+                        if (delay == 3) ++blinks;
+                    }
+                    if (cpp.next != kGspBack || blinks != 6 || cpp.m.cpu.r[A2] != 0xa2a2 ||
+                        cpp.m.cpu.r[A3] != 0xa3a3) return 1;
+                    ++cases;
+                }
+    std::printf("%u complete prompts match at every sleep and return, including audit CMOS and sounds\n", cases);
     return 0;
 }

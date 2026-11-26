@@ -426,11 +426,8 @@ COIN_LOOP
 plyr_strtb1
 plyr_strtb2
 obj_off
-0xFF9B6BD0   # get ready: question box: #sel_box_wait
-0xFF9B6C70   # get ready: question box: #no_change
-0xFF9B6CB0   # get ready: question box: return of SLEEPK 1
-0xFF9B6CE0   # get ready: question box: return of get_all_buttons_cur
-0xFF9B6D20   # get ready: question box: return of get_all_sticks_cur
+PROGRESS::__blk423.no_change.wake
+PROGRESS::__blk423.rr_aud_bypass.wake
 hilight
 set_pcurs_pos
 flash_pcurs
@@ -464,13 +461,10 @@ NO_SOUNDS2
 0xFF9A86B0   # DO_LINES: #NO_SLEEP_BETWEEN2
 0xFF9A8720   # EXIT_CLOSE_LINE: return of PRCSLP
 NO_CLEAR_OUT_PALS
-0xFF9B6C40   # return of selection change sound before hilight
-0xFF9B68D0   # get ready: __blk423 #move_on_loop
-0xFF9B69D0   # #move_on_loop: return of BGND_UD1
-0xFF9B6A10   # #move_on_loop: return of SLEEPK 1
-0xFF9B6A20   # get ready: __blk423 #move_done
-0xFF9B6AB0   # #move_done: return of BGND_UD1
-0xFF9B6AF0   # #move_done: return of SLEEPK 1
+ask_belt_question
+PROGRESS::__blk423.top1.wake
+PROGRESS::__blk423.move_on_loop.wake
+PROGRESS::__blk423.move_done.wake
 flash_it
 PROGRESS::__blk423.flash_it_loop.wake1
 PROGRESS::__blk423.flash_it_loop.wake2

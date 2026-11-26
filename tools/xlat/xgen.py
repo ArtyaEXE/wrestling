@@ -219,7 +219,7 @@ class Ctx:
 
 # The source's equates the rewritten game uses (src/game): structure fields, ids, flags - one namespace per file.
 EQ_FILES = ('plyr.equ', 'mproc.equ', 'display.equ', 'game.equ', 'anim.equ', 'ring.equ', 'damage.equ', 'sound.equ',
-            'sys.equ', 'special.equ', 'sound.h', 'gsp.equ')
+            'sys.equ', 'special.equ', 'sound.h', 'gsp.equ', 'audit.equ')
 
 
 def equates_header(asm):

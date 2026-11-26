@@ -1,108 +1,148 @@
-#include "machine/machine.h"
 #include "game/game.h"
+#include "machine/machine.h"
+#include "xlat/eq.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
-#include <cstring>
 #include <vector>
-namespace wwf::game
-{
-bool register_cabinet_input(const native::SymbolLookup &, std::string &);
+
+namespace wwf::game {
+bool register_cabinet_input(const SymbolLookup &, std::string &);
 }
-int check_cabinet_input()
-{
-    using namespace wwf;
-    machine::Machine m;
-    std::string error;
-    if (!m.init("../../xlat", error)) return 2;
-    auto sym = [&](const char *s) { return m.symbol(s); };
-    auto &c = m.cpu;
-    const auto blank = c;
-    const auto p1 = sym("plyr_strtb1"), p2 = sym("plyr_strtb2");
-    const auto sl = sym("PRCSLP"), die = sym("SUCIDE"), credit = 0xff904bd0u, join = 0xff81dcb0u;
-    using State = std::array<uint32_t, 35>;
-    unsigned count = 0;
-    for (auto addr : {p1, p2})
-        for (unsigned state : {0u, 5u, 6u, 0xffffu})
-            for (unsigned status : {0u, 1u, 2u, 3u})
-                for (unsigned mode : {0u, 1u, 2u, 3u}) {
-                    auto mod = std::find_if(gsp_modules, gsp_modules + gsp_nmodules,
-                                            [&](auto &x) { return x.start <= addr && addr < x.end; });
-                    if (mod == gsp_modules + gsp_nmodules) return 2;
-                    c = blank;
-                    std::fill(m.ram.begin(), m.ram.end(), 0x55);
-                    for (int r = 0; r < 32; r++)
-                        c.r[r] = 0x98765u + r * 17u;
-                    c.r[12] = 0x01270000;
-                    c.r[15] = 0x01278000;
-                    gsp_set_st(&c, 0xf0000030);
-                    gsp_wr(&c, c.r[12], 32, kGspBack);
-                    gsp_wr(&c, c.r[15], 32, kGspBack);
-                    c.r[10] = 0x01242000;
-                    c.r[11] = 1;
-                    gsp_wr(&c, sym("GAMSTATE"), 16, state);
-                    gsp_wr(&c, sym("PSTATUS"), 16, status);
-                    c.pc = addr;
-                    c.budget = 500000;
-                    auto initial = c;
-                    auto ram = m.ram;
-                    auto run = [&](std::vector<State> &events) {
-                        unsigned ticks = 0;
-                        for (unsigned i = 0; i < 15000 && c.pc != kGspBack && !c.stop; i++) {
-                            if (c.pc == credit || c.pc == join || c.pc == die) return true;
-                            if (c.pc >= mod->start && c.pc < mod->end) {
-                                c.budget = 1;
-                                mod->fn(&c);
-                                continue;
-                            }
-                            State e{};
-                            e[0] = c.pc;
-                            e[1] = gsp_get_st(&c);
-                            e[2] = gsp_rd(&c, c.r[15], 32);
-                            std::copy_n(c.r, 32, e.begin() + 3);
-                            events.push_back(e);
-                            if (c.pc == sl) {
-                                if (++ticks == 7) return true;
-                                const unsigned timer = (ticks < 4) ? (mode == 0   ? 0
-                                                                      : mode == 1 ? 1
-                                                                      : mode == 2 ? 0x7f
-                                                                                  : 0x80)
-                                                                   : (status == 1 ? 0xff : 0);
-                                gsp_wr(&c, c.r[10], 8, timer);
-                            } else
-                                return false;
-                            c.pc = gsp_pop(&c);
-                        }
-                        return c.pc == kGspBack && !c.stop;
-                    };
-                    std::vector<State> actual, want;
-                    gsp_native_clear();
-                    if (!run(want)) return 2;
-                    auto expected = m.ram;
-                    auto wanted = c;
-                    std::copy(ram.begin(), ram.end(), m.ram.begin());
-                    c = initial;
-                    if (!game::register_cabinet_input(sym, error)) return 2;
-                    if (!run(actual)) return 2;
-                    if (!gsp_native_find(addr)->calls || actual != want || c.pc != wanted.pc ||
-                        m.ram != expected || std::memcmp(c.r, wanted.r, sizeof c.r) ||
-                        gsp_get_st(&c) != gsp_get_st(&wanted)) {
-                        printf(
-                            "mismatch addr=%x status=%u button=%u ticks=%u RAM=%d events=%zu/%zu final st=%x/%x\n",
-                            addr, state, status, mode, m.ram == expected, actual.size(), want.size(),
-                            gsp_get_st(&c), gsp_get_st(&wanted));
-                        for (size_t j = 0; j < std::min(actual.size(), want.size()); j++)
-                            if (actual[j] != want[j]) {
-                                printf("event %zu target %08x expected %08x\n", j, actual[j][0], want[j][0]);
-                                for (int k = 0; k < 35; k++)
-                                    if (actual[j][k] != want[j][k])
-                                        printf("field %d %x/%x\n", k, actual[j][k], want[j][k]);
-                                break;
-                            }
-                        return 1;
-                    }
-                    count++;
-                }
-    printf("%u complete flows match external calls, registers, flags, RAM and process return\n", count);
-    return 0;
+namespace {
+using namespace wwf;
+using namespace game;
+using ErrorFrame = std::array<uint32_t, 5>;
+std::vector<ErrorFrame> errors;
+int record_error(gsp_t *c) {
+  const auto sp = c->r[SP];
+  errors.push_back(
+      {c->r[A1], c->r[A2], sp, rd_long(c, sp + 96), rd_long(c, sp + 128)});
+  return 0; // Execute the original ERRORLOG and RETI.
+}
+enum Scenario {
+  normal,
+  continuing,
+  already_playing,
+  no_credits,
+  one_credit,
+  entering_initials,
+  other_player,
+  bad_volume
+};
+} // namespace
+int check_cabinet_input() {
+  machine::Machine m;
+  std::string error;
+  if (!m.init("../../xlat", error))
+    return 2;
+  auto sym = [&](const char *s) { return m.symbol(s); };
+  auto &c = m.cpu;
+  unsigned count = 0;
+  for (unsigned player : {0u, 1u})
+    for (unsigned state :
+         {0u, eq::game::INAMODE, eq::game::INSELECT, eq::game::INPREGAME,
+          eq::game::INGAME, eq::game::INPREGAME2, eq::game::INGAMEOVER,
+          eq::game::INPARTY, 0xffffu})
+      for (auto scenario :
+           {normal, continuing, already_playing, no_credits, one_credit,
+            entering_initials, other_player, bad_volume}) {
+        std::vector<int> sound, wanted_sound;
+        std::vector<uint8_t> ram, cmos;
+        std::vector<ErrorFrame> wanted_errors;
+        const auto mask = 1u << player;
+        for (bool cpp : {false, true}) {
+          gsp_native_clear();
+          if (!m.load_state("ladder.state"))
+            return 2;
+          if (cpp && !register_cabinet_input(sym, error))
+            return 2;
+          if (!gsp_native_register(sym("ERRORLOG"), 1, record_error,
+                                   "test trap frame"))
+            return 2;
+          gsp_set_st(&c, 0x30);
+          c.io[0x12] = 0;
+          m.user = &sound;
+          m.sound_byte = [](void *p, int b) {
+            static_cast<std::vector<int> *>(p)->push_back(b);
+          };
+          auto adj = [&](uint32_t which, uint32_t value) {
+            return call(&c, sym("PUT_ADJ"), {{A0, which}, {A1, value}});
+          };
+          if (!adj(eq::audit::ADJFREPL, 0) || !adj(eq::audit::ADJCSTRT, 2) ||
+              !adj(eq::audit::ADJCCONT, 1) ||
+              !adj(eq::audit::ADJVOLUME, scenario == bad_volume ? 300 : 27) ||
+              !call(&c, sym("COIN_PAG")) ||
+              !call(&c, sym("PUT_CREDITS"),
+                    {{A0, scenario == no_credits   ? 0u
+                          : scenario == one_credit ? 1u
+                                                   : 5u}}) ||
+              !call(&c, sym("FORM_COIN_CKSUM_AND_STORE")))
+            return 2;
+          const auto current = rd_long(&c, sym("FREE"));
+          if (!current)
+            return 2;
+          // Enter as an actual queued input process, leaving the match's native
+          // process and object lists intact.
+          c.r[A13] = sym("ACTIVE");
+          if (!create(&c, sym("GETPRC"), eq::game::PSWPID,
+                      sym(player ? "plyr_strtb2" : "plyr_strtb1")))
+            return 2;
+          c.r[A13] = current;
+          c.r[A12] = rd_long(&c, current + eq::mproc::PSPTR);
+          if (scenario == entering_initials &&
+              !create(&c, sym("GETPRC"), eq::game::HI_INPUT_PID + player,
+                      sym("enter_initials_streak")))
+            return 2;
+          wr_word(&c, sym("GAMSTATE"), state);
+          wr_word(&c, sym("PSTATUS"),
+                  scenario == already_playing ? mask
+                  : scenario == other_player  ? mask ^ 3u
+                                              : 0u);
+          wr_word(&c, sym("OLD_PSTATUS"),
+                  scenario == continuing || scenario == one_credit ? mask : 0u);
+          wr_word(&c, sym("PSTARTS"), mask ^ 3u);
+          wr_word(&c, sym(player ? "p2winstreakd" : "p1winstreakd"),
+                  scenario == normal ? 0xfffe : 7);
+          wr_word(&c, sym("SHOW_CRD_FLAG"), 0);
+          const auto sp = c.r[SP], end = sym("SUCIDE"),
+                     entry = sym(player ? "plyr_strtb2" : "plyr_strtb1");
+          sound.clear();
+          errors.clear();
+          if (!gsp_run_until(&c, entry, end) || c.r[SP] != sp) {
+            std::fprintf(stderr,
+                         "start execution cpp=%d player=%u state=%u "
+                         "scenario=%d pc=%x fault=%s\n",
+                         cpp, player, state, scenario, c.pc,
+                         c.fault ? c.fault : "none");
+            return 1;
+          }
+          if (!cpp) {
+            ram = m.ram;
+            cmos = m.cmos;
+            wanted_sound = sound;
+            wanted_errors = errors;
+          } else {
+            const auto top = (sp - machine::kRamBase) / 8;
+            if (!gsp_native_find(entry)->calls || errors != wanted_errors ||
+                sound != wanted_sound || cmos != m.cmos ||
+                !std::equal(m.ram.begin(), m.ram.begin() + top - 384,
+                            ram.begin()) ||
+                !std::equal(m.ram.begin() + top, m.ram.end(),
+                            ram.begin() + top)) {
+              std::fprintf(stderr,
+                           "start player=%u state=%u scenario=%d sound=%d "
+                           "cmos=%d trap=%d\n",
+                           player, state, scenario, sound == wanted_sound,
+                           cmos == m.cmos, errors == wanted_errors);
+              return 1;
+            }
+          }
+        }
+        ++count;
+      }
+  std::printf("%u start-button processes match on CMOS, sound, player state, "
+              "children and diagnostic traps\n",
+              count);
+  return 0;
 }

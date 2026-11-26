@@ -3045,19 +3045,7 @@ get_start_down
 0xFF977CA0   # SELECT join countdown (__blk373): buttons held
 0xFF977CF0   # SELECT join countdown (__blk373): return of get_but_val_cur
 0xFF977D10   # SELECT join countdown (__blk373): dsj a10,#loop
-0xFF8F0C30   # STRING print_string (__blk28): #left_justify
-0xFF8F0CA0   # STRING print_string (__blk28): print_string
-0xFF8F0CD0   # STRING print_string (__blk28): print_string2
-0xFF8F0D90   # STRING print_string (__blk28): print_string2b
-0xFF8F0DA0   # STRING print_string (__blk28): #next_char
-0xFF8F0E00   # STRING print_string (__blk28): a new line?
-0xFF8F0E30   # STRING print_string (__blk28): a new line
-0xFF8F0F30   # STRING print_string (__blk28): return of the justification
-0xFF8F0F60   # STRING print_string (__blk28): #no_newline
-0xFF8F0F90   # STRING print_string (__blk28): a space
-0xFF8F1040   # STRING print_string (__blk28): #no_space
-0xFF8F10B0   # STRING print_string (__blk28): a character object
-0xFF8F1250   # STRING print_string (__blk28): return of BEGINOBJP
-0xFF8F12C0   # STRING print_string (__blk28): its width
-0xFF8F12F0   # STRING print_string (__blk28): #IGNORE_IT
-0xFF8F1390   # STRING print_string (__blk28): #done
+__blk28#left_justify
+print_string
+print_string2
+print_string2b

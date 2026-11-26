@@ -10,7 +10,7 @@ namespace
 struct {
     uint32_t sleep, input_wake, finish_wake, entered, characters, directions, random, player;
     uint32_t setup, id, line_spacing, spacing, x, x2, y, ascii, font, palette, ignore_width;
-    uint32_t timers, bcd, tenths, decimal, copy, print, print2, streak[2], colors[2];
+    uint32_t timers, bcd, tenths, decimal, copy, buffer, print, print2, streak[2], colors[2];
     uint32_t heading[2], prompt[4][2], time_suffix, grid, table_object, cursor[2], highlight[2];
     uint32_t position, print_initials, digits, five, white, make_digit, sound, dirty, remove, voice;
 } a;
@@ -234,12 +234,22 @@ int input_wake(gsp_t *c)
     return tick(c, editor);
 }
 
+bool print_left(gsp_t *c, uint32_t string)
+{
+    const Frame frame(c);
+    return print_left_text(c, string);
+}
+
 bool message(gsp_t *c, uint32_t description)
 {
     if (!call(c, a.setup, {{A2, description}})) return false;
     wr_word(c, a.id, text_id + player(c));
     const auto method = rd_long(c, c->r[A2]);
     const auto string = c->r[A2] + 32;
+    if (method == a.print || method == a.print2) {
+        c->r[A2] = string;
+        return print_left(c, method == a.print ? a.buffer : string);
+    }
     return call(c, method, {{A0, method}, {A2, string}, {A4, string}});
 }
 
@@ -252,7 +262,7 @@ bool score(gsp_t *c, Screen screen, unsigned side)
         wr_word(c, a.x, rd_word(c, a.x2) + 8);
         wr_word(c, a.spacing, 2);
         return call(c, a.decimal, {{A0, rd_word(c, a.streak[side])}, {A1, 9999999}}) && call(c, a.copy) &&
-               call(c, a.print);
+               print_left(c, a.buffer);
     }
     wr_long(c, a.ascii, a.font);
     wr_word(c, a.id, text_id + side);
@@ -262,9 +272,9 @@ bool score(gsp_t *c, Screen screen, unsigned side)
     if (!call(c, a.bcd, {{A0, rd_long(c, a.timers + side * 32)}}) || !call(c, a.tenths)) return false;
     wr_word(c, a.ignore_width, 0);
     wr_word(c, a.spacing, 0);
-    if (!call(c, a.print)) return false;
+    if (!print_left(c, a.buffer)) return false;
     wr_word(c, a.x, rd_word(c, a.x2) + 6);
-    return call(c, a.print2, {{A4, a.time_suffix}});
+    return print_left(c, a.time_suffix);
 }
 
 template <Screen screen> int begin(gsp_t *c)
@@ -327,6 +337,7 @@ bool register_initials_entry(const SymbolLookup &sym, std::string &error)
          s("val_to_dec_tenths_asc"),
          s("dec_to_asc"),
          s("copy_string"),
+         s("message_buffer"),
          s("print_string"),
          s("print_string2"),
          {s("p1oldwinstreak"), s("p2oldwinstreak")},

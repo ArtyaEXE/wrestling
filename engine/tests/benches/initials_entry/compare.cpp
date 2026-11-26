@@ -9,6 +9,7 @@
 
 namespace wwf::game
 {
+bool register_text_render(const SymbolLookup &, std::string &);
 bool register_initials_entry(const SymbolLookup &, std::string &);
 bool register_images(const SymbolLookup &, std::string &);
 bool register_wrestle_leaves(const SymbolLookup &, std::string &);
@@ -58,7 +59,7 @@ bool compare_run(machine::Machine &m, const char *fixture, const Case &test, uns
     gsp_native_clear();
     std::string error;
     if (cpp && (!register_images(sym, error) || !register_wrestle_leaves(sym, error) ||
-                !register_initials_entry(sym, error))) {
+                !register_text_render(sym, error) || !register_initials_entry(sym, error))) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return false;
     }

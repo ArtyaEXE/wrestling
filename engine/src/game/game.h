@@ -103,6 +103,7 @@ inline bool create(gsp_t *c, uint32_t getprc, uint32_t id, uint32_t start)
 }
 
 // Rewritten routines the other files call (a plain call: the caller holds the original's stack Frame).
+bool print_left_text(gsp_t *c, uint32_t string);
 bool display_independent_choices(gsp_t *c);
 int start_independent_choice(gsp_t *c);
 int return_from_independent_choice(gsp_t *c, uint32_t parent);

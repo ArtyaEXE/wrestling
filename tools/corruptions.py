@@ -310,13 +310,14 @@ CORR = {
         ('select skips rumble restart', '!rd_word(c, screen.rr_loss) ||', 'rd_word(c, screen.rr_loss) ||'),
     ],
     'engine/src/game/text_render.cpp': [
-        ('ps char z', 'r[A3] = 20000;', 'r[A3] = 20001;'),
-        ('ps spacing', 'rd_word(c, text.spacing);', '0;'),
+        ('ps char z', 'A3, 20000', 'A3, 20001'),
+        ('ps spacing', 'width + rd_word(c, text.spacing)', 'width'),
         ('text ignores width', 'rd_word(c, text.ignore_width) ?', '!rd_word(c, text.ignore_width) ?'),
         ('text wrong space width', 'rd_word(c, text.space);', 'rd_word(c, text.spacing);'),
         ('text wrong line height', 'rd_word(c, text.line_height);', 'rd_word(c, text.space);'),
-        ('text high glyph aliases', '(c->r[A0] << 5)', '((c->r[A0] & 0x7fu) << 5)'),
+        ('text high glyph aliases', 'ch * 32', '(ch & 0x7fu) * 32'),
         ('text cursor loses sign', 'rd_word(c, text.x) << 16', '(rd_word(c, text.x) & 0x7fffu) << 16'),
+        ('text allocates at wrong depth', '{A6, 0}, {A7, 0}}, 3', '{A6, 0}, {A7, 0}}, 2'),
     ],
     'engine/src/game/dcs_logo.cpp': [
         ('dcs vel accel', 'gravity = 0x1f0', 'gravity = 0x1ef'),

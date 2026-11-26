@@ -622,8 +622,7 @@ SPECIAL::__blk1192.lp4.wake
 CREATE_SWEAT
 0xFF876A20   # CREATE_SWEAT: return of RNDPER
 react_debris
-0xFF86B650   # react_debris: return of RNDPER
-0xFF86BD60   # react_debris #die (SUCIDE)
+__blk1089#skp
 create_dizzy_proc
 dizzy_proc
 SPECIAL::__blk254.loop.wake

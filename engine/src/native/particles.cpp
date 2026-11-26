@@ -89,12 +89,11 @@ bool sp_end_entry(gsp_t *c, Blocks &blk)
     }
 }
 
-// The starts of CREATE_SWEAT and react_debris: a random chance (RNDPER, the original's native entry) that usually
+// The start of CREATE_SWEAT: a random chance (RNDPER, the original's native entry) that usually
 // says no (then SUCIDE). Yes: the rest is the original's.
 namespace starts {
 constexpr uint32_t RNDPER_A = 0xFF80FE30u, SWEAT = 0xFF876960u, SW_RND = 0xFF8769D0u, SW_R = 0xFF876A20u,
-                   SW_NO = 0xFF877490u, SW_YES = 0xFF876A40u, DEB = 0xFF86B600u, DEB_R = 0xFF86B650u,
-                   DEB_NO = 0xFF86BD60u, DEB_YES = 0xFF86B660u;
+                   SW_NO = 0xFF877490u, SW_YES = 0xFF876A40u;
 }
 Probe p_start_no("CREATE_SWEAT / react_debris: not this time"), p_start_yes("CREATE_SWEAT / react_debris: yes (the original)");
 bool starts_at(gsp_t *c, Blocks &blk, uint32_t at)
@@ -120,22 +119,6 @@ bool starts_at(gsp_t *c, Blocks &blk, uint32_t at)
         hit(p_start_yes);
         continue_original(c, SW_YES);
         return false;
-    case DEB:
-        LEAF_BLK(DEB, 2);
-        c->r[A0] = mov_ld(c, c->r[A8], 0);
-        call_original(c, RNDPER_A, DEB_R);
-        return false;
-    case DEB_R:
-        LEAF_BLK(DEB_R, 1);
-        if (c->c || c->z) {                                         // jrls #die
-            hit(p_start_no);
-            return sp_sucide(c, blk, DEB_NO);
-        }
-        hit(p_start_yes);
-        continue_original(c, DEB_YES);
-        return false;
-    case DEB_NO:
-        return sp_sucide(c, blk, DEB_NO);
     default:
         return false;
     }
@@ -306,7 +289,8 @@ bool register_particles(const SymbolLookup &sym, std::string &error)
             return false;
         }
     if (!game::register_particle_motion(sym, error) || !game::register_particle_animation(sym, error) ||
-        !game::register_particle_effects(sym, error) || !game::register_particle_eyes(sym, error)) return false;
+        !game::register_particle_effects(sym, error) || !game::register_particle_eyes(sym, error) ||
+        !game::register_particle_debris(sym, error)) return false;
     if (!register_leaves(sym, error, {{"glob_loop", GLOB, leaf_entry<glob_entry<GLOB>>}}))
         return false;
     const std::pair<uint32_t, gsp_native_fn> conts[] = {
@@ -323,9 +307,6 @@ bool register_particles(const SymbolLookup &sym, std::string &error)
         {GLOB_DIE, leaf_entry<sp_end_entry<GLOB_DIE>>},
         {starts::SWEAT, leaf_entry<starts_entry<starts::SWEAT>>},
         {starts::SW_R, leaf_entry<starts_entry<starts::SW_R>>},
-        {starts::DEB, leaf_entry<starts_entry<starts::DEB>>},
-        {starts::DEB_R, leaf_entry<starts_entry<starts::DEB_R>>},
-        {starts::DEB_NO, leaf_entry<starts_entry<starts::DEB_NO>>},
         {GLOB_DIE2, leaf_entry<sp_end_entry<GLOB_DIE2>>},
         {DEB_DIE, leaf_entry<sp_end_entry<DEB_DIE>>},
         {DEB_DIE2, leaf_entry<sp_end_entry<DEB_DIE2>>},

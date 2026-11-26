@@ -2,6 +2,7 @@
 #include "game/game.h"
 
 namespace wwf::game {
+bool register_particle_debris(const SymbolLookup &sym, std::string &error);
 bool register_particle_eyes(const SymbolLookup &sym, std::string &error);
 uint32_t particle_random(gsp_t *c, uint32_t limit);
 void advance_particle(gsp_t *c);

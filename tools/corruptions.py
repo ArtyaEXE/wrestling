@@ -218,6 +218,17 @@ CORR = {
         ('final confine skip', '            c->r[A0] = mov_ld(c, c->r[A13] + ATTACH_PROC, 1);' + NL + '            if (!c->z) {', '            c->r[A0] = mov_ld(c, c->r[A13] + ATTACH_PROC, 1);' + NL + '            if (false) {'),
     ],
     'engine/src/game/particle_effects.cpp': [
+        ('salt bucket owner', 'c->r[A10] = c->r[A13];', 'c->r[A10] = c->r[A12];', 'salt_from_bucket: a particle'),
+        ('salt bucket reduce gate', '{bucket.disabled, bucket.reduce}', '{bucket.disabled, bucket.disabled}', 'salt_from_bucket: a particle'),
+        ('salt bucket animation index', '32 * particle_random(c, 3)', '32 * particle_random(c, 2)', 'salt_from_bucket: a particle'),
+        ('salt bucket palette', 'kPalette, bucket.palette', 'kPalette, bucket.palette + 16', 'salt_from_bucket: a particle'),
+        ('salt bucket hand flip', '(flip ? x - dx : x + dx) << 16);' + NL + '    wr_word(c, child + kFlags', '(flip ? x + dx : x + dx) << 16);' + NL + '    wr_word(c, child + kFlags', 'salt_from_bucket: a particle'),
+        ('salt bucket flags', 'D::M_3D | (flip ? D::M_FLIPH : 0)', 'D::M_3D | (flip ? 0 : 0)', 'salt_from_bucket: a particle'),
+        ('salt bucket hand y', 'rd_word(c, owner + W::DEBRIS_Y)', 'rd_word(c, owner + W::DEBRIS_X)', 'salt_from_bucket: a particle'),
+        ('salt bucket hcount', 'c->r[A2] += 5;', 'c->r[A2] += 4;', 'salt_from_bucket: a particle'),
+        ('salt bucket velocity', 'particle_random(c, 0x20000) - 0x10000', 'particle_random(c, 0x10000) - 0x10000', 'salt_from_bucket: a particle'),
+        ('salt bucket interval', '2, bucket.wake', '3, bucket.wake', 'salt_from_bucket: a particle'),
+        ('salt bucket stop', 'wr_word(c, bucket.disabled, 0)', 'wr_word(c, bucket.disabled, 1)', 'salt_from_bucket: done'),
         ('stars owner guard', 'if (c->r[A0]) return true;', 'if (false) return true;', 'stars: a tick'),
         ('stars mirrored offset', 'flip ? x - dx : x + dx', 'flip ? x + dx : x - dx', 'stars: a tick'),
         ('stars offset slot', 'c->r[A10] *= 32;', 'c->r[A10] *= 16;', 'stars: a tick'),
@@ -277,7 +288,6 @@ CORR = {
     ],
     'engine/src/native/particles.cpp': [
         ('eyes bounce', '            c->r[A1] = gsp_sra(c, c->r[A1], 2);' + NL + '            c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1], 0);', '            c->r[A1] = gsp_sra(c, c->r[A1], 1);' + NL + '            c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1], 0);'),
-        ('salt bucket hcount', '            c->r[A2] = gsp_add(c, c->r[A2], 5, 0);', '            c->r[A2] = gsp_add(c, c->r[A2], 4, 0);'),
         ('glob splash', '                c->r[A0] = mov(c, SPLASH_B);', '                c->r[A0] = mov(c, SPLASH_A);'),
     ],
     'engine/src/native/pal.cpp': [

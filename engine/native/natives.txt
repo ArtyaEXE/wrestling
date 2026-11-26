@@ -640,13 +640,9 @@ SPECIAL::__blk254.loop.wake
 0xFF86D7E0   # debris: the end: return of DELOBJ (count, SUCIDE)
 0xFF877440   # sweat: the end (DELOBJ)
 0xFF877490   # sweat: NO_DO_SWEAT (SUCIDE)
-0xFF85AE00   # salt_from_bucket: the loop
-0xFF85AE90   # salt_from_bucket: #conts
-0xFF85AF10   # salt_from_bucket: return of GETPRC
-0xFF85AF60   # salt_from_bucket: return of RNDRNG0 (1)
-0xFF85B440   # salt_from_bucket: return of RNDRNG0 (2)
-0xFF85B4F0   # salt_from_bucket: return of RNDRNG0 (3)
-0xFF85B580   # salt_from_bucket: return of SLEEPK 2
+create_bucket_salt
+__blk318#salt_from_bucket
+SPECIAL::__blk318.ok2s.wake
 
 # SPECIAL.ASM (src/native/special.cpp)
 ARE_WE_IN_RING

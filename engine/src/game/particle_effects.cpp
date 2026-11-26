@@ -119,6 +119,74 @@ int wake_salt(gsp_t *c)
 // Process-local fields from SPECIAL.ASM's STRUCTPD for impact and dizziness effects.
 constexpr uint32_t kX = eq::mproc::PDATA + 32, kY = kX + 32, kZ = kY + 32;
 constexpr uint32_t kOwner = kZ + 96, kStarTable = kOwner + 64;
+constexpr uint32_t kAnim = eq::mproc::PDATA, kXVelocity = kZ + 16, kYVelocity = kXVelocity + 32;
+constexpr uint32_t kFlags = kYVelocity + 32, kPalette = kOwner + 32;
+struct {
+    uint32_t disabled, reduce, emitter, impact, images, palette, wake;
+} bucket;
+native::Probe grain("salt_from_bucket: a particle"), empty_bucket("salt_from_bucket: done");
+
+int request_bucket(gsp_t *c)
+{
+    for (const auto gate : {bucket.disabled, bucket.reduce}) {
+        c->r[A14] = rd_word(c, gate);
+        GSP_NZ(c, c->r[A14]);
+        c->v = 0;
+        if (c->r[A14]) return returns(c);
+    }
+    for (auto reg : {A1, A4, A7, A10, A11}) gsp_push(c, c->r[reg]);
+    c->r[A10] = c->r[A13];
+    if (!create(c, eq::game::DEBRIS_PID, bucket.emitter)) return 1;
+    for (auto reg : {A11, A10, A7, A4, A1}) c->r[reg] = gsp_pop(c);
+    return returns(c);
+}
+
+uint32_t particle_random(gsp_t *c, uint32_t limit)
+{
+    Frame frame(c);
+    c->r[A0] = limit;
+    rndrng0(c);
+    return c->r[A0];
+}
+
+int sprinkle_salt(gsp_t *c)
+{
+    const auto owner = c->r[A10];
+    c->r[A1] = rd_word(c, owner + W::DEBRIS_X);
+    GSP_NZ(c, c->r[A1]);
+    c->v = 0;
+    if (!c->r[A1]) {
+        native::hit(empty_bucket);
+        wr_word(c, bucket.disabled, 0);
+        return die(c, effects.end);
+    }
+    native::hit(grain);
+    if (!create(c, eq::game::DEBRIS_PID, bucket.impact)) return 1;
+    const auto child = c->r[A0];
+    c->r[A9] = child;
+    wr_long(c, child + kAnim, rd_long(c, bucket.images + 32 * particle_random(c, 3)));
+    wr_long(c, child + kPalette, bucket.palette);
+    const auto x = rd_word(c, owner + W::OBJ_XPOSINT), dx = rd_word(c, owner + W::DEBRIS_X);
+    const bool flip = rd_word(c, owner + W::OBJ_CONTROL) & D::M_FLIPH;
+    c->r[A4] = eq::sys::DMAWNZ | D::M_3D | (flip ? D::M_FLIPH : 0);
+    wr_long(c, child + kX, (flip ? x - dx : x + dx) << 16);
+    wr_word(c, child + kFlags, c->r[A4]);
+    const auto z = rd_word(c, owner + W::OBJ_ZPOSINT);
+    const auto y = rd_word(c, owner + W::OBJ_YPOSINT) + rd_word(c, owner + W::DEBRIS_Y);
+    c->r[A3] = z * eq::ring::Y_SCALE_MULTIPLIER - (y << 16);
+    wr_long(c, child + kY, c->r[A3]);
+    // The original compares the unshifted depth against a 16.16 limit, then writes its low word.
+    c->r[A2] = z | 0x1000;
+    if (rd_word(c, owner + W::INRING) && static_cast<int32_t>(c->r[A2]) <= (0x15ac << 16))
+        c->r[A2] -= 0x1e5u << 16;
+    if (rd_word(c, eq::gsp::HCOUNT) & 1) c->r[A2] += 5;
+    wr_word(c, child + kZ, c->r[A2]);
+    wr_long(c, child + kXVelocity, particle_random(c, 0x20000) - 0x10000);
+    c->r[A0] = gsp_sub(c, particle_random(c, 0x20000), 0x10000, 0);
+    wr_long(c, child + kYVelocity, c->r[A0]);
+    return sleep(c, effects.sleeper, 2, bucket.wake);
+}
+
 struct { uint32_t process, offsets, art, wake; } stars;
 native::Probe star_tick("stars: a tick");
 
@@ -213,7 +281,10 @@ bool register_particle_effects(const SymbolLookup &sym, std::string &error)
     bind_dizzy_process(s);
     effects = {{s("plyr1_objlist"), s("plyr2_objlist"), s("neutral_objlist")}, s("PINSHAD1"),
                s("salt_grow"), s("salt_anim"), s("SPECIAL::__blk546.inring.wake"), s("WORLDTLX"), s("PRCSLP"), s("SUCIDE")};
+    bucket = {s("no_debris"), s("reduce_bog"), s("__blk318#salt_from_bucket"), s("impact_proc2"),
+              s("__blk318#salt_exp_tbl"), s("SALTTR_P"), s("SPECIAL::__blk318.ok2s.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("create_bucket_salt"), request_bucket}, {bucket.emitter, sprinkle_salt}, {bucket.wake, sprinkle_salt},
         {s("create_dizzy_proc"), [](gsp_t *c){ return create_dizzy_process(c) ? returns(c) : 1; }},
         {stars.process, start_stars}, {stars.wake, tick_stars},
         {s("insert_special_objlist"), [](gsp_t *c){ insert_collision_object(c); return returns(c); }},

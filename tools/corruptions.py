@@ -30,6 +30,10 @@ CORR = {
         ('dma window copy', '    video_set_window(&w.v, win.l, win.t, win.r, win.b);', '    (void)0;'),
     ],
     'engine/src/game/mproc.cpp': [
+        ('mainlp rand', 'gsp_add(c, random, r[SP], 0)', 'gsp_add(c, random, r[SP] + 1, 0)', 'mainlp: a tick'),
+        ('mainlp pcnt', 'rd_long(c, main_loop.count), 1, 0', 'rd_long(c, main_loop.count), 2, 0', 'mainlp: a tick'),
+        ('mainlp omits hcount rotation', 'random = gsp_rl(c, random, r[A14] & 31);', 'random = gsp_rl(c, random, 0);', 'mainlp: a tick'),
+        ('mainlp saved caller', 'gsp_push(c, main_loop.after_dispatch);', 'gsp_push(c, 0); gsp_push(c, main_loop.after_dispatch);', 'mainlp: a tick'),
         ('sort y order', 'gsp_sub(c, next_y, y, 0)', 'gsp_sub(c, 0, 0, 0)', 'process_dispatch: sort: swap'),
         ('sort z sign', 'next + eq::display::OZPOS);', 'next + eq::display::OZPOS) & 0xffffu;', 'process_dispatch: sort: swap'),
         ('dispatch repeat pass', '} while (changed);', '} while (false);', 'process_dispatch: sort again'),
@@ -68,10 +72,6 @@ CORR = {
         ('dispatch saved stack', 'c->r[reg] = rd_long(c, c->r[A1]);', 'c->r[reg] = rd_long(c, c->r[A1] + (reg == A12 ? 32u : 0u));', 'prcd1: a process wakes (jump a7)'),
         ('special free list', 'is_special ? lists.special_free : lists.free', 'lists.free', 'SUCIDE: a special process'),
         ('exit error code', 'report_error(c, lists.error, 5)', 'report_error(c, lists.error, 6)', 'SUCIDE: not found'),
-    ],
-    'engine/src/native/mproc.cpp': [
-        ('mainlp rand', '    c->r[A1] = gsp_add(c, c->r[A1], c->r[GSP_SP], 0);', '    c->r[A1] = gsp_add(c, c->r[A1], c->r[GSP_SP] + 1, 0);'),
-        ('mainlp pcnt', '    c->r[A0] = gsp_add(c, c->r[A0], 1, 0);' + NL + '    gsp_st(c, PCNT_A, 1, c->r[A0]);', '    c->r[A0] = gsp_add(c, c->r[A0], 2, 0);' + NL + '    gsp_st(c, PCNT_A, 1, c->r[A0]);'),
     ],
     'engine/src/native/crowd.cpp': [
         ('crowd zcomp bits', '                        c->fs[0] = 5;                               // setf 5,0,0: the 5 z compression bits', '                        c->fs[0] = 4;'),

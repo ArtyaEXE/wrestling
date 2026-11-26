@@ -136,10 +136,6 @@ SHAKER2
 0xFF812A40   # SHAKER2: return of KIL1C
 0xFF812BA0   # SHAKER2: #done (return of GETPRC)
 0xFF812E50   # SHAKER2: #shaker: return of SLEEPK 1 (wake)
-mainpok
-0xFF81D090   # mainlp: return of calla process_dispatch
-0xFF81D240   # mainlp: return of callr switch_unstack
-0xFF81D270   # mainlp: return of calla snd_update
 DELOBJ
 DELOBJA8
 INSOBJ

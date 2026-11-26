@@ -82,7 +82,6 @@ add_library(wwf_runtime OBJECT
   src/native/strikes.cpp
   src/native/holds.cpp
   src/native/crowd.cpp
-  src/native/mproc.cpp
   src/native/bakgnd.cpp
   src/native/meters.cpp
   src/native/timer.cpp

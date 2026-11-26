@@ -12,33 +12,6 @@ native::Probe popped("switch_unstack: an event"), created("switch_unstack: a pro
               coinTick("COIN_LOOP: a tick"), joined("plyr_strtb: a player joins"),
               alreadyIn("plyr_strtb: the player is in already");
 
-int drain_switches(gsp_t *c)
-{
-    for (;;) {
-        const auto cursor = rd_long(c, cabinet.cursor);
-        if (cursor == cabinet.end) {
-            native::hit(empty);
-            return returns(c);
-        }
-        if (!rd_long(c, cabinet.free)) {
-            native::hit(exhausted);
-            return returns(c);
-        }
-        native::hit(popped);
-        const auto number = rd_word(c, cursor) & 31u;
-        wr_long(c, cabinet.cursor, cursor + 16);
-        const auto record = cabinet.table + number * 48u;
-        const auto pid = rd_word(c, record);
-        if (!pid) {
-            native::hit(ignored);
-            continue;
-        }
-        native::hit(created);
-        c->r[A13] = cabinet.active;
-        if (!create(c, pid, rd_long(c, record + 16))) return 1;
-    }
-}
-
 struct {
     uint32_t flags, counter, mode, fraction, sound_enable, adjust, slam;
     uint32_t sound, audit, pricing, add_credit, default_page, update_msg, wake;
@@ -239,12 +212,44 @@ int start_pressed(gsp_t *c)
 }
 } // namespace
 
+bool drain_switch_events(gsp_t *c)
+{
+    for (;;) {
+        const auto cursor = rd_long(c, cabinet.cursor);
+        if (cursor == cabinet.end) {
+            native::hit(empty);
+            return true;
+        }
+        if (!rd_long(c, cabinet.free)) {
+            native::hit(exhausted);
+            return true;
+        }
+        native::hit(popped);
+        const auto number = rd_word(c, cursor) & 31u;
+        wr_long(c, cabinet.cursor, cursor + 16);
+        const auto record = cabinet.table + number * 48u;
+        const auto pid = rd_word(c, record);
+        if (!pid) {
+            native::hit(ignored);
+            continue;
+        }
+        native::hit(created);
+        c->r[A13] = cabinet.active;
+        if (!create(c, pid, rd_long(c, record + 16))) return false;
+    }
+}
+
+void bind_switch_events(const Symbols &s)
+{
+    cabinet = {s("swstack_p"), s("swstacktop"), s("FREE"), s("switch_t"), s("ACTIVE"), s("PRCSLP"),
+               s("GAMSTATE"), s("PSTATUS"), s("SUCIDE")};
+}
+
 bool register_cabinet_input(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_process_lists(s);
-    cabinet = {s("swstack_p"), s("swstacktop"), s("FREE"), s("switch_t"), s("ACTIVE"), s("PRCSLP"),
-               s("GAMSTATE"), s("PSTATUS"), s("SUCIDE")};
+    bind_switch_events(s);
     coin = {s("C_FLAGS"), s("COINCNTR"), s("COUNTER_MODE"), s("C_FRAC"), s("SOUNDSUP"),
             s("GET_ADJ"), s("SLAM_P"), s("getcoin"), s("AUD1"), s("GET_CSPT"), s("ADJUST_CREDITS"),
             s("DEF_PAGE"), s("update_credit_msg"), s("AUDIT::COIN_LOOP.wake")};
@@ -260,7 +265,7 @@ bool register_cabinet_input(const SymbolLookup &sym, std::string &error)
     if (error.empty() && start.invalid_state != start.regular + 0x1d0) error = "unexpected player start trap layout";
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
-        {s("switch_unstack"), drain_switches, "switch_unstack"},
+        {s("switch_unstack"), [](gsp_t *c) { return drain_switch_events(c) ? returns(c) : 1; }, "switch_unstack"},
         {s("LCOIN"), coin_edge<eq::audit::ADJLMULT, 0, eq::audit::AUDLCOIN>, "left coin"},
         {s("RCOIN"), coin_edge<eq::audit::ADJRMULT, 1, eq::audit::AUDRCOIN>, "right coin"},
         {s("CCOIN"), coin_edge<eq::audit::ADJCMULT, 2, eq::audit::AUDCCOIN>, "center coin"},

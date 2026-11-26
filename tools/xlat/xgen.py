@@ -168,6 +168,7 @@ def wake_symbols(asm):
 def guest_call_returns(asm):
     """Guest return addresses observed by hardware waits and error logging, without installing native hooks."""
     targets = {
+        'wrestle': {'mainlp': 'process_dispatch'},
         'display': {'beginobj_tbl': 'beginobj', 'beginobjw_tbl': 'beginobjw'},
         'util': {'wipeout': 'dirq_wait', 'wipeout2': 'dirq_wait'},
         'select': {'select_screen': 'wipeout', 'pin_speed_in_case': 'wipeout'},

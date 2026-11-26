@@ -208,4 +208,7 @@ struct Symbols {
     uint32_t operator()(const char *name) const { return native::need(sym, name, error); }
 };
 
+void bind_switch_events(const Symbols &s);
+bool drain_switch_events(gsp_t *c);
+
 }  // namespace wwf::game

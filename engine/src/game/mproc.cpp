@@ -19,6 +19,8 @@ native::Probe timer_tick("L_TIMER"), attract_tick("L_TIMER: attract: octopus che
 struct { uint32_t objects, wait; } queue;
 native::Probe dispatch("process_dispatch"), swapped("process_dispatch: sort: swap"),
     another_pass("process_dispatch: sort again"), display_wait("process_dispatch: waiting for the display interrupt");
+struct { uint32_t after_dispatch, random, sound, count; } main_loop;
+native::Probe main_tick("mainlp: a tick"), main_error("mainlp: process pointer still set");
 enum class Allocation { after, before, special };
 
 void save_context(gsp_t *c, uint32_t slot)
@@ -122,7 +124,7 @@ bool remove_class(gsp_t *c, bool include_protected)
 {
     native::hit(kill_class);
     auto &r = c->r;
-    // MPROC saves the callerРІР‚в„ўs two scratch registers in B0/B1 for the class walk.
+    // MPROC saves the callerР Р†Р вЂљРІвЂћСћs two scratch registers in B0/B1 for the class walk.
     r[B0] = r[A2];
     r[B0 + 1] = r[A3];
     if (include_protected) r[A0] = gsp_sext(r[A0], c->fs[0]);
@@ -146,7 +148,7 @@ bool remove_class(gsp_t *c, bool include_protected)
         }
         link = slot;
     }
-    GSP_NZ(c, r[A3]); // Restoring the callerРІР‚в„ўs A3 sets the final flags.
+    GSP_NZ(c, r[A3]); // Restoring the callerР Р†Р вЂљРІвЂћСћs A3 sets the final flags.
     c->v = 0;
     return true;
 }
@@ -177,6 +179,32 @@ int end_process(gsp_t *c)
     dispatch_next(c);
     return 1;
 }
+int begin_main_loop(gsp_t *c)
+{
+    native::hit(main_tick);
+    // This guest return word survives any number of process sleeps and is part of existing snapshots.
+    gsp_push(c, main_loop.after_dispatch);
+    return begin_process_tick(c);
+}
+
+int finish_main_tick(gsp_t *c)
+{
+    auto &r = c->r;
+    if (r[A13]) {
+        native::hit(main_error);
+        if (!report_error(c, lists.error, 10)) return 1;
+    }
+    auto random = rd_long(c, main_loop.random);
+    random = gsp_rl(c, random, random & 31);
+    r[A14] = native::in_word(c, native::kInHcount, eq::gsp::HCOUNT);
+    random = gsp_rl(c, random, r[A14] & 31);
+    r[A1] = gsp_add(c, random, r[SP], 0);
+    wr_long(c, main_loop.random, r[A1]);
+    if (!call_cpp<drain_switch_events>(c) || !call(c, main_loop.sound)) return 1; // TODO(snd_update): call -> C++.
+    r[A0] = gsp_add(c, rd_long(c, main_loop.count), 1, 0);
+    wr_long(c, main_loop.count, r[A0]);
+    return begin_main_loop(c);
+}
 } // namespace
 
 bool dispatch_next(gsp_t *c)
@@ -199,6 +227,10 @@ bool dispatch_next(gsp_t *c)
     GSP_NZ(c, slot);
     c->v = 0;
     returns(c);
+    if (c->pc == main_loop.after_dispatch) {
+        finish_main_tick(c);
+        return false;
+    }
     return true;
 }
 
@@ -333,10 +365,12 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_process_lists(s);
+    bind_switch_events(s);
+    main_loop = {s("WRESTLE::mainlp.after_process_dispatch"), s("RAND"), s("snd_update"), s("PCNT")};
     queue = {s("OBJLST"), s("__blk2#lp2")};
     timer = {s("GAMSTATE"), s("_switch_addr"), s("OCT_FLG"), s("dirqtimer"), s("playtimer"), s("octopus_page"), s("audit_ud")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {s("process_dispatch"), begin_process_tick}, {queue.wait, resume_process_tick},
+        {s("mainlp"), begin_main_loop}, {s("process_dispatch"), begin_process_tick}, {queue.wait, resume_process_tick},
         {s("L_TIMER"), [](gsp_t *c) { return update_play_timer(c) ? returns(c) : 1; }},
         {s("GETPRC"), [](gsp_t *c) { return create_process(c) ? returns(c) : 1; }},
         {s("GETPRC_INSERT"), [](gsp_t *c) { return allocate_process(c, Allocation::before) ? returns(c) : 1; }},

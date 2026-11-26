@@ -217,6 +217,17 @@ CORR = {
         ('tickcount', '    c->r[A0] = gsp_add(c, c->r[A0], 1, 0);' + NL + '    gsp_st(c, ROUND_TICKCOUNT', '    c->r[A0] = gsp_add(c, c->r[A0], 2, 0);' + NL + '    gsp_st(c, ROUND_TICKCOUNT'),
         ('final confine skip', '            c->r[A0] = mov_ld(c, c->r[A13] + ATTACH_PROC, 1);' + NL + '            if (!c->z) {', '            c->r[A0] = mov_ld(c, c->r[A13] + ATTACH_PROC, 1);' + NL + '            if (false) {'),
     ],
+    'engine/src/game/lifebar_depth.cpp': [
+        ('bar depth initial side', 'wr_word(c, depth.last, 0);', 'wr_word(c, depth.last, 1);', 'life bars: shifted forward'),
+        ('bar depth threshold', 'const bool forward = !(c->n ^ c->v);', 'const bool forward = !(c->n ^ c->v) && !c->z;', 'life bars: shifted forward'),
+        ('bar depth signed threshold', '!(c->n ^ c->v);', '!c->n;', 'life bars: shifted forward'),
+        ('bar depth unchanged', 'if (forward != already_forward)', 'if (true)', 'life bars: shifted forward'),
+        ('bar depth background bound', 'kBackgroundZ = 200', 'kBackgroundZ = 201', 'life bars: shifted forward'),
+        ('bar depth name bound', 'kNameZ = 203', 'kNameZ = 202', 'life bars: shifted forward'),
+        ('bar depth shift amount', 'kForward = 0x1800', 'kForward = 0x1801', 'life bars: shifted forward'),
+        ('bar depth back direction', 'gsp_sub(c, c->r[A1], kForward, 0)', 'gsp_add(c, c->r[A1], kForward, 0)', 'life bars: shifted back'),
+        ('bar depth sleep', 'LoopSleep{depth.sleeper}, 4', 'LoopSleep{depth.sleeper}, 3', 'life bars: shifted forward'),
+    ],
     'engine/src/game/announcer_queue.cpp': [
         ('announcer empty', 'if (!gsp_sub(c, c->r[A2], c->r[A1], 0))', 'if (false)', 'ANNOUNCE_VOICE: nothing queued'),
         ('announcer wrap', 'c->r[A2] = queue.first;', 'c->r[A2] = queue.first + 16;', 'ANNOUNCE_VOICE: queue wrapped'),

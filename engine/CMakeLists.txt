@@ -135,6 +135,7 @@ add_library(wwf_runtime OBJECT
   src/game/text_render.cpp
   src/game/particle_effects.cpp
   src/game/particle_eyes.cpp
+  src/game/lifebar_depth.cpp
   src/game/announcer_queue.cpp
   src/game/particle_debris.cpp
   src/game/particle_sweat.cpp

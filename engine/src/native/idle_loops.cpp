@@ -1,6 +1,5 @@
 // Processes that mostly have nothing to do in a tick: their "nothing" path natively (the check, then the sleep);
 // anything to do goes on in the original.
-//  - LIFEBAR.ASM SHIFT_BARS_IN_Z_MOTION: the life bars already on the side of ZFLIP_POS_VAR the world is: SLOOP 4.
 #include "native/native.h"
 #include "game/objects.h"
 
@@ -20,42 +19,7 @@ namespace {
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
 constexpr uint32_t PRCLSP_A = 0xFF818490u;
-constexpr uint32_t SHIFT_BARS = 0xFF99D270u, SB_FWD = 0xFF99D330u, SB_BACK = 0xFF99D440u, SB_DONE = 0xFF99D4A0u,
-                   WORLDTLY = 0x01000150u, ZFLIP_POS_VAR = 0x01163EB0u, LAST_FLIP = 0x01163E50u;
-
-Probe p_sb_idle("SHIFT_BARS_IN_Z_MOTION: no change"), p_sb_go("SHIFT_BARS_IN_Z_MOTION: shift (the original)");
-
-bool shift_bars(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(SHIFT_BARS, 4);
-    c->r[A0] = mov_ld(c, WORLDTLY, 1);
-    c->r[A1] = mov_ld(c, ZFLIP_POS_VAR, 1);
-    gsp_sub(c, c->r[A0], c->r[A1], 0);
-    if (!is_lt(c)) {
-        LEAF_BLK(0xFF99D2F0u, 2);
-        c->r[A0] = mov_ld(c, LAST_FLIP, 0);
-        if (c->z) {
-            hit(p_sb_go);
-            continue_original(c, SB_FWD);
-            return false;
-        }
-    } else {
-        LEAF_BLK(0xFF99D400u, 2);                                   // CHECK_IF_WE_ALREADY_FLIPPED_BACK
-        c->r[A0] = mov_ld(c, LAST_FLIP, 0);
-        if (!c->z) {
-            hit(p_sb_go);
-            continue_original(c, SB_BACK);
-            return false;
-        }
-    }
-    hit(p_sb_idle);
-    LEAF_BLK(SB_DONE, 3);                                           // YES_WE_DID: SLOOP 4,SHIFT_BARS_IN_Z_MOTION
-    c->r[A0] = 4;
-    c->r[A7] = mov(c, SHIFT_BARS);
-    c->pc = PRCLSP_A;
-    return false;
-}
-
+constexpr uint32_t WORLDTLY = 0x01000150u;
 constexpr uint32_t PRCSLP_A = 0xFF818480u;
 
 // ---- WRESTLE2.ASM any_opp_outside: C set when a live opponent of a13 is outside the ring (a0 past his process_ptrs
@@ -696,16 +660,14 @@ bool wait_die_entry(gsp_t *c, Blocks &blk) { return wait_die_at(c, blk, A); }
 bool register_idle_loops(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<const char *, uint32_t> syms[] = {
-        {"SHIFT_BARS_IN_Z_MOTION", SHIFT_BARS}, {"YES_WE_DID", SB_DONE},
-        {"ZFLIP_POS_VAR", ZFLIP_POS_VAR}, {"LAST_FLIP", LAST_FLIP}, {"PRCLSP", PRCLSP_A},
+        {"PRCLSP", PRCLSP_A},
         {"get_all_buttons_cur2", GABC2}, {"get_all_buttons_cur", GABC}, {"get_all_sticks_cur", GASC}, {"wait_on_butn", WOB}, {"show_options_die", SHOW_OPTIONS_DIE}};
     for (const auto &[name, addr] : syms)
         if (need(sym, name, error) != addr) {
             if (error.empty()) error = std::string("not laid out as expected (idle loops): ") + name;
             return false;
         }
-    if (!register_leaves(sym, error, {{"SHIFT_BARS_IN_Z_MOTION", SHIFT_BARS, leaf_entry<shift_bars>},
-                                      {"any_opp_outside", ANY_OPP_OUTSIDE, leaf_entry<any_opp_outside>},
+    if (!register_leaves(sym, error, {{"any_opp_outside", ANY_OPP_OUTSIDE, leaf_entry<any_opp_outside>},
                                       {"ck_climb_out_side", CK_CLIMB_OUT_SIDE,
                                        leaf_entry<ccos_entry<CK_CLIMB_OUT_SIDE>>}}))
         return false;

@@ -5,9 +5,8 @@
 namespace wwf::game {
 namespace {
 constexpr uint32_t kScriptTime = 32, kScriptFrame = 48;
-constexpr uint32_t kSetupFrame = 0xff9b12c0u, kWake = 0xff9b16e0u, kFrame = 0xff9b1740u,
-                   kAfterImage = 0xff9b17c0u, kAfterError = 0xff9b1b40u;
-struct { uint32_t animate, image, sleep, error; } crowd;
+constexpr uint32_t kSetupFrame = 0xff9b12c0u, kAfterError = 0xff9b1b40u;
+struct { uint32_t animate, image, sleep, wake, error; } crowd;
 native::Probe tick("ANIM_CROWD: a tick"), frame("ANIM_CROWD: a new frame"),
     end("ANIM_CROWD: the end (the original)"), applied("ANIBOBJ_B: image"), invalid("ANIBOBJ_B: invalid image");
 
@@ -29,34 +28,32 @@ int setup_frame(gsp_t *c)
 
 int next_tick(gsp_t *c)
 {
-    return sleep(c, crowd.sleep, 1, kWake);
+    return sleep(c, crowd.sleep, 1, crowd.wake);
+}
+
+int end_animation(gsp_t *c)
+{
+    const auto parent = rd_long(c, c->r[A12]);
+    c->r[A12] += 32;
+    c->r[A7] = crowd.image; // GETPC after RETP.
+    return resume_flash_parent(c, parent);
 }
 
 int advance_animation(gsp_t *c)
 {
     native::hit(tick);
-    c->r[A4] = gsp_add(c, c->r[A13], eq::mproc::PDATA, 0);
-    return native::call_original(c, crowd.animate, kFrame);
-}
-
-int end_animation(gsp_t *c)
-{
-    c->pc = rd_long(c, c->r[A12]);
-    c->r[A12] += 32;
-    c->r[A7] = crowd.image; // Instruction after the process return.
-    return 1;
-}
-
-int frame_ready(gsp_t *c)
-{
+    c->r[A4] = c->r[A13] + eq::mproc::PDATA;
+    if (!call(c, crowd.animate)) return 1; // TODO(crowd): call -> C++
     if (c->n) {
         native::hit(end);
         return end_animation(c);
     }
-    if (!c->z) return next_tick(c);
-    native::hit(frame);
-    c->r[A10] = c->r[A0] = native::mov_ld(c, c->r[A4] + kScriptFrame, 1);
-    return native::call_original(c, crowd.image, kAfterImage);
+    if (c->z) {
+        native::hit(frame);
+        c->r[A10] = c->r[A0] = rd_long(c, c->r[A4] + kScriptFrame);
+        if (!call(c, crowd.image)) return 1; // TODO(crowd_animation): call -> C++
+    }
+    return next_tick(c);
 }
 
 int return_image(gsp_t *c)
@@ -187,22 +184,32 @@ bool register_spectator(std::string &error)
 
 } // namespace
 
+int start_crowd_animation(gsp_t *c, uint32_t parent)
+{
+    c->r[A7] = parent;
+    c->r[A12] -= 32;
+    wr_long(c, c->r[A12], parent);
+    return next_tick(c);
+}
+
 bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     audience = {s("GAMSTATE"), s("GETPRC"), s("RNDRNG0"), s("dirqcnt"), s("setup_back_anim"), s("ANIM_CROWD")};
+    // TODO(anim_crowd): JSRP -> C++
     spectators[0] = {"DO_JASON_CROWD", s("DO_JASON_CROWD"), s("DO_JASON_CROWD_MOVE"),
                      s("JASON_NO_DO_THIS"), s("JASON_CROWD_ANIM1"), s("JASON_CROWD_ANIM2")};
+    // TODO(anim_crowd): JSRP -> C++
     spectators[1] = {"DO_TONY_CROWD", s("DO_TONY_CROWD"), s("DO_TONY_CROWD_MOVE"),
                      s("TONY_NO_DO_THIS"), s("TONY_CROWD_ANIM1"), s("TONY_CROWD_ANIM2")};
+    // TODO(anim_crowd): JSRP -> C++
     spectators[2] = {"DO_VOGEL_CROWD", s("DO_VOGEL_CROWD"), s("DO_VOGEL_CROWD_MOVE"),
                      s("VOGEL_NO_DO_THIS"), s("VOGEL_CROWD_ANIM1"), s("VOGEL_CROWD_ANIM2")};
-    crowd = {s("animate_back"), s("ANIBOBJ_B"), s("PRCSLP"), s("ERRORLOG")};
+    crowd = {s("animate_back"), s("ANIBOBJ_B"), s("PRCSLP"), s("PROGRESS::ANIM_CROWD.wake"), s("ERRORLOG")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
         {s("setup_back_anim"), setup_animation, "setup_back_anim"}, {kSetupFrame, setup_frame, "setup_back_anim: frame ready"},
-        {s("ANIM_CROWD"), next_tick, "ANIM_CROWD"}, {kWake, advance_animation, "ANIM_CROWD: wake"},
-        {kFrame, frame_ready, "ANIM_CROWD: frame ready"}, {kAfterImage, next_tick, "ANIM_CROWD: image applied"},
+        {s("ANIM_CROWD"), next_tick, "ANIM_CROWD"}, {crowd.wake, advance_animation, "ANIM_CROWD: wake"},
         {s("EXIT_ANIM_CROWD"), end_animation, "EXIT_ANIM_CROWD"}, {crowd.image, apply_image, "ANIBOBJ_B"},
         {kAfterError, restore_after_error, "ANIBOBJ_B: error logged"}
     };

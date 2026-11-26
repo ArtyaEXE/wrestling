@@ -95,6 +95,9 @@ int check_spectator()
                         std::copy(ram.begin(), ram.end(), m.ram.begin());
                         c = initial;
                         if (!game::register_crowd_animation(sym, error)) return 2;
+                        // The shared animation has its own real-process comparison. Run its original
+                        // wake here so this spectator-only driver can supply scripted external calls.
+                        gsp_native_find(sym("PROGRESS::ANIM_CROWD.wake"))->fn = [](gsp_t *) { return 0; };
                         if (!run(actual)) return 2;
                         if (!gsp_native_find(addr)->calls || actual != want || hcount != m.hcount_seed ||
                             m.ram != expected || std::memcmp(c.r, wanted.r, sizeof c.r) ||

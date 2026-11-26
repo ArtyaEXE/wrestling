@@ -1,126 +1,195 @@
-#include "machine/machine.h"
 #include "game/game.h"
+#include "machine/machine.h"
+#include "xlat/eq.h"
+
 #include <algorithm>
-#include <array>
 #include <cstdio>
-#include <cstring>
 #include <vector>
-namespace wwf::game
+
+namespace {
+using namespace wwf;
+using namespace wwf::game;
+
+struct Caller {
+    const char *entry;
+    uint32_t marker;
+    bool direct;
+};
+
+struct Scenario {
+    const Caller &caller;
+    uint32_t seed, top, world_x, state;
+};
+
+struct Run {
+    machine::Machine m;
+    std::vector<int> sound;
+    uint32_t sp, a12, sleeper, die, next;
+    bool child = false;
+
+    bool reset(const Scenario &test)
+    {
+        gsp_ram = m.ram.data();
+        if (!m.load_state("ladder.state")) return false;
+        sound.clear();
+        m.user = &sound;
+        m.sound_byte = [](void *p, int b) { static_cast<std::vector<int> *>(p)->push_back(b); };
+        auto &c = m.cpu;
+        auto sym = [&](const char *n) { return m.symbol(n); };
+        c.st_rest &= ~GSP_ST_IE;
+        c.r[A13] = rd_long(&c, sym("process_ptrs"));
+        c.r[A12] = a12 = rd_long(&c, c.r[A13] + eq::mproc::PSPTR);
+        c.r[A8] = rd_long(&c, sym("OBJLST"));
+        c.r[A9] = sym("FLASH_TYPE_1"); // ANIMATE_OBJ takes its script here.
+        sp = c.r[SP];
+        sleeper = sym("PRCSLP");
+        die = sym("SUCIDE");
+        next = sym(test.caller.entry);
+        child = false;
+        m.hcount_seed = test.seed;
+        wr_long(&c, sym("WORLDTLY"), test.top << 16);
+        // Place the second random draw at the chosen absolute X using the original RNG.
+        auto rng = rd_long(&c, sym("RAND"));
+        if (test.top > 30) {
+            // Rotate a single high bit through all positions to reach the off-screen branch.
+            for (unsigned bit = 0; bit < 32; ++bit) {
+                rng = 1u << bit;
+                wr_long(&c, sym("RAND"), rng);
+                m.hcount_seed = test.seed;
+                c.r[A0] = 30 - test.top;
+                if (!gsp_call(&c, sym("RNDRNG0"))) return false;
+                if (static_cast<int32_t>(c.r[A0]) < 0) break;
+                if (bit == 31) return false;
+            }
+            m.hcount_seed = test.seed;
+            wr_long(&c, sym("RAND"), rng);
+        }
+        c.r[A0] = 30 - test.top;
+        if (!gsp_call(&c, sym("RNDRNG0"))) return false;
+        gsp_push(&c, c.r[A0]);
+        c.r[A0] = 400;
+        if (!gsp_call(&c, sym("RNDRNG0"))) return false;
+        const auto x = c.r[A0];
+        gsp_pop(&c);
+        wr_long(&c, sym("RAND"), rng);
+        m.hcount_seed = test.seed;
+        wr_long(&c, sym("WORLDTLX"), (test.world_x - x) << 16);
+        wr_word(&c, sym("GAMSTATE"), test.state);
+        if (!c.r[A8] || !a12 || !next) std::fprintf(stderr, "object=%08x A12=%08x entry=%08x\n", c.r[A8], a12, next);
+        return c.r[A8] && a12 && next;
+    }
+
+    bool advance(const Caller &caller, bool cpp)
+    {
+        auto &c = m.cpu;
+        gsp_ram = m.ram.data();
+        c.pc = next;
+        c.budget = 100000;
+        while (!c.stop && c.budget > 0) {
+            if (cpp && caller.direct && c.pc == caller.marker) return false;
+            if (c.pc == sleeper || c.pc == die || (!caller.direct && c.pc == caller.marker)) return true;
+            const auto *module = std::find_if(gsp_modules, gsp_modules + gsp_nmodules,
+                [&](const auto &mod) { return mod.start <= c.pc && c.pc < mod.end; });
+            if (module == gsp_modules + gsp_nmodules) break;
+            module->fn(&c);
+        }
+        std::fprintf(stderr, "dispatch stopped at %08x (%s)\n", c.pc, c.fault ? c.fault : "budget");
+        return false;
+    }
+};
+
+bool compare(Run &original, Run &native, int registered, const Scenario &test)
 {
-bool register_arena_flashes(const native::SymbolLookup &, std::string &);
+    gsp_native_count = 0;
+    if (!original.reset(test) || !native.reset(test)) return false;
+    auto &a = original.m.cpu;
+    auto &b = native.m.cpu;
+    for (int tick = 0; tick < 300; ++tick) {
+        gsp_native_count = 0;
+        if (!original.advance(test.caller, false)) return false;
+        gsp_native_count = registered;
+        if (!native.advance(test.caller, true)) return false;
+        const auto system_top = (original.sp - machine::kRamBase) / 8;
+        const auto &ram = original.m.ram;
+        const auto &cpp = native.m.ram;
+        if (a.pc != b.pc || a.r[SP] != b.r[SP] ||
+            !std::equal(a.r + A8, a.r + A14, b.r + A8) ||
+            !std::equal(ram.begin(), ram.begin() + system_top - 1024, cpp.begin()) ||
+            !std::equal(ram.begin() + system_top, ram.end(), cpp.begin() + system_top) ||
+            original.sound != native.sound || original.m.hcount_seed != native.m.hcount_seed) {
+            std::fprintf(stderr, "state mismatch at tick %d, PC %08x/%08x\n", tick, a.pc, b.pc);
+            return false;
+        }
+        if (a.pc != original.sleeper) {
+            if (!test.caller.direct) return original.child && a.pc == test.caller.marker && b.r[A7] == native.m.symbol("ANIBOBJ_B") && b.r[A12] == native.a12;
+            const bool offscreen = test.top > 30 && original.m.symbol(test.caller.entry) == original.m.symbol("RANDOM_GAME_FLASHES");
+            return original.child != offscreen && a.pc == original.die && b.r[A12] == native.a12;
+        }
+        gsp_ram = original.m.ram.data();
+        original.next = gsp_pop(&a);
+        gsp_ram = native.m.ram.data();
+        native.next = gsp_pop(&b);
+        if (a.r[A0] != b.r[A0] || original.next != native.next || b.r[SP] != native.sp) {
+            std::fprintf(stderr, "sleep tick %d wake %08x/%08x delay %u/%u SP %08x/%08x\n", tick, original.next, native.next, a.r[A0], b.r[A0], b.r[SP], native.sp);
+            return false;
+        }
+        if (original.next == 0xff9b16e0) {
+            if (a.r[A0] != 1 || b.r[A12] + 32 != native.a12 ||
+                rd_long(&b, b.r[A12]) != test.caller.marker) {
+                std::fprintf(stderr, "child tick %d A12 %08x, marker %08x expected %08x\n", tick, b.r[A12], rd_long(&b,b.r[A12]), test.caller.marker);
+                return false;
+            }
+            original.child = true;
+            // FLASH_BIT_ANIM loops forever. After two laps, feed both machines the same
+            // CANI_END from FLASH_TYPE_1 to exercise RETP with the real caller's marker.
+            if (test.caller.marker == 0xff9c3ea0 && tick == 32) {
+                for (Run *run : {&original, &native}) {
+                    gsp_ram = run->m.ram.data();
+                    auto &c = run->m.cpu;
+                    wr_long(&c, c.r[A13] + eq::mproc::PDATA, run->m.symbol("FLASH_TYPE_2") - 16);
+                }
+            }
+        } else if (original.child) {
+            return test.caller.direct && test.caller.marker == 0xff9b1670 &&
+                   b.r[A12] == native.a12 && native.next == native.m.symbol("PROGRESS::DO_CROWD_FLASH.wake");
+        }
+    }
+    return false;
 }
+} // namespace
+
 int check_camera_flash()
 {
-    using namespace wwf;
-    machine::Machine m;
+    Run original, native;
     std::string error;
-    if (!m.init("../../xlat", error)) return 2;
-    auto sym = [&](const char *s) { return m.symbol(s); };
-    auto &c = m.cpu;
-    const auto blank = c;
-    const auto game = sym("RANDOM_GAME_FLASHES"), ladder = sym("RANDOM_FLASHES");
-    auto mod = std::find_if(gsp_modules, gsp_modules + gsp_nmodules,
-                            [&](auto &x) { return x.start <= game && game < x.end; });
-    if (mod == gsp_modules + gsp_nmodules) return 2;
-    const auto sleep = sym("PRCSLP"), anim = sym("animate_back"), die = sym("SUCIDE"), percent = sym("RNDPER"),
-               draw = sym("BEGINOBJW");
-    const auto rng = sym("RNDRNG0"), remove = sym("DELOBJA8"), sound = sym("triple_sound");
-    using State = std::array<uint32_t, 35>;
-    unsigned count = 0;
-    for (auto addr : {game, ladder})
-        for (unsigned world_x : {999u, 1000u, 1088u, 1089u})
-            for (unsigned y : {0xffffffffu, 0u, 8u})
-                for (unsigned status : {3u, 4u})
-                    for (unsigned gate : {0u, 1u, 2u})
-                        for (unsigned seed : {42u, 93u}) {
-                            c = blank;
-                            std::fill(m.ram.begin(), m.ram.end(), 0x55);
-                            for (int r = 0; r < 32; r++)
-                                c.r[r] = 0x98765u + r * 17u;
-                            c.r[12] = 0x01270000;
-                            c.r[15] = 0x01278000;
-                            gsp_set_st(&c, 0xf0000030u);
-                            gsp_wr(&c, c.r[12], 32, kGspBack);
-                            gsp_wr(&c, c.r[15], 32, kGspBack);
-                            auto wr = [&](const char *n, unsigned width, uint32_t value) {
-                                gsp_wr(&c, sym(n), width, value);
-                            };
-                            wr("WORLDTLY", 32, 2u << 16);
-                            wr("WORLDTLX", 32, (world_x - 30u) << 16);
-                            wr("GAMSTATE", 16, status);
-                            c.r[13] = 0x01220000;
-                            c.pc = addr;
-                            c.budget = 500000;
-                            auto initial = c;
-                            auto ram = m.ram;
-                            auto run = [&](std::vector<State> &events) {
-                                m.hcount_seed = seed;
-                                unsigned random_calls = 0, steps = 0;
-                                for (unsigned i = 0; i < 15000 && c.pc != kGspBack && !c.stop; i++) {
-                                    if (c.pc >= mod->start && c.pc < mod->end) {
-                                        mod->fn(&c);
-                                        continue;
-                                    }
-                                    State e{};
-                                    e[0] = c.pc;
-                                    e[1] = gsp_get_st(&c);
-                                    e[2] = gsp_rd(&c, c.r[15], 32);
-                                    std::copy_n(c.r, 32, e.begin() + 3);
-                                    events.push_back(e);
-                                    if (c.pc == die) {
-                                        c.pc = kGspBack;
-                                        break;
-                                    }
-                                    if (c.pc == percent) {
-                                        c.c = gate == 1;
-                                        c.z = gate == 2;
-                                    } else if (c.pc == rng) {
-                                        unsigned turn = random_calls++;
-                                        c.r[0] = native::mov(&c, turn == 0 ? y : turn == 1 ? 30u : 2u);
-                                    } else if (c.pc == draw)
-                                        c.r[8] = 0x01235000;
-                                    else if (c.pc == anim) {
-                                        c.n = steps++ > 1;
-                                        c.z = 1;
-                                        gsp_wr(&c, c.r[4] + 48, 32, sym("FLASH1"));
-                                    } else if (c.pc != remove && c.pc != sleep && c.pc != sound) {
-                                        printf("unexpected target %08x\n", c.pc);
-                                        return false;
-                                    }
-                                    c.pc = gsp_pop(&c);
-                                }
-                                return c.pc == kGspBack && !c.stop;
-                            };
-                            std::vector<State> actual, want;
-                            gsp_native_clear();
-                            if (!run(want)) return 2;
-                            auto expected = m.ram;
-                            auto wanted = c;
-                            auto hcount = m.hcount_seed;
-                            std::copy(ram.begin(), ram.end(), m.ram.begin());
-                            c = initial;
-                            if (!game::register_arena_flashes(sym, error)) return 2;
-                            if (!run(actual)) return 2;
-                            if (!gsp_native_find(addr)->calls || actual != want || hcount != m.hcount_seed ||
-                                m.ram != expected || std::memcmp(c.r, wanted.r, sizeof c.r) ||
-                                gsp_get_st(&c) != gsp_get_st(&wanted)) {
-                                printf("mismatch addr=%x status=%u button=%u ticks=%u RAM=%d events=%zu/%zu final "
-                                       "st=%x/%x\n",
-                                       addr, status, gate, world_x, m.ram == expected, actual.size(), want.size(),
-                                       gsp_get_st(&c), gsp_get_st(&wanted));
-                                for (size_t j = 0; j < std::min(actual.size(), want.size()); j++)
-                                    if (actual[j] != want[j]) {
-                                        printf("event %zu target %08x expected %08x\n", j, actual[j][0],
-                                               want[j][0]);
-                                        for (int k = 0; k < 35; k++)
-                                            if (actual[j][k] != want[j][k])
-                                                printf("field %d %x/%x\n", k, actual[j][k], want[j][k]);
-                                        break;
-                                    }
-                                return 1;
-                            }
-                            count++;
+    if (!original.m.init("../../xlat", error) || !native.m.init("../../xlat", error)) return 2;
+    if (!wwf::native::register_all([&](const char *name) { return native.m.symbol(name); }, error)) return 2;
+    const int registered = gsp_native_count;
+    const Caller callers[] = {
+        {"RANDOM_GAME_FLASHES", 0xff9b0f20, true}, {"RANDOM_FLASHES", 0xff9b0f20, true},
+        {"DO_CROWD_FLASH", 0xff9b1670, true}, {"DO_JASON_CROWD_MOVE", 0xff9b1f10, false},
+        {"DO_TONY_CROWD_MOVE", 0xff9b2560, false}, {"DO_VOGEL_CROWD_MOVE", 0xff9b2c10, false},
+        {"ANIMATE_OBJ", 0xff9c1670, false}, // TODO(anim_crowd): JSRP -> C++
+        {"FLASH_THIS_BIT", 0xff9c3ea0, false}, // TODO(anim_crowd): JSRP -> C++
+        {"DO_COMBO_FLASH_AGAIN", 0xff98cd00, false}
+    };
+    unsigned cases = 0;
+    for (const auto &caller : callers) {
+        for (unsigned seed : {42u, 93u, 144u}) {
+            for (unsigned top : {0u, 32u}) {
+                for (unsigned x : {999u, 1000u, 1088u, 1089u}) {
+                    for (unsigned state : {3u, 4u}) {
+                        if (!caller.direct && (top || x != 1000 || state != 4)) continue;
+                        if (!compare(original, native, registered, {caller, seed, top, x, state})) {
+                            std::fprintf(stderr, "%s seed=%u top=%u x=%u state=%u\n", caller.entry, seed, top, x, state);
+                            return 1;
                         }
-    printf("%u complete flows match external calls, registers, flags, RAM and process return\n", count);
+                        ++cases;
+                    }
+                }
+            }
+        }
+    }
+    std::printf("%u flash and legacy process returns matched at every sleep and exit\n", cases);
     return 0;
 }

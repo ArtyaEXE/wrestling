@@ -18,14 +18,14 @@ int check_crowd_anim()
     auto sym = [&](const char *s) { return m.symbol(s); };
     auto &c = m.cpu;
     const auto blank = c;
-    const auto apply = sym("ANIBOBJ_B"), loop = sym("ANIM_CROWD"), setup = sym("setup_back_anim");
+    const auto apply = sym("ANIBOBJ_B"), setup = sym("setup_back_anim");
     auto mod = std::find_if(gsp_modules, gsp_modules + gsp_nmodules,
                             [&](auto &x) { return x.start <= apply && apply < x.end; });
     if (mod == gsp_modules + gsp_nmodules) return 2;
     const auto sleep = sym("PRCSLP"), animate = sym("animate_back"), errorlog = sym("ERRORLOG");
     using State = std::array<uint32_t, 35>;
     unsigned count = 0;
-    for (auto addr : {apply, loop, setup})
+    for (auto addr : {apply, setup})
         for (auto control : {0u, 0x3fu, 0x40u, 0x8080u, 0x7fbfu, 0xffffu})
             for (unsigned index = 0; index < 4; index++)
                 for (unsigned pattern = 0; pattern < 4; pattern++)

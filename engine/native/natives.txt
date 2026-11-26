@@ -65,13 +65,6 @@ DUMRETS
 ANIBOBJ_B
 ANIM_CROWD
 RANDOM_GAME_FLASHES
-0xFF9B0DE0   # flashes: NO_SOUNDS
-0xFF9B08D0   # flashes: RANDOM_GAME_FLASHES: return of RNDRNG0
-0xFF9B0930   # flashes: RANDOM_GAME_FLASHES: return of RNDRNG0 (2)
-0xFF9B0C70   # flashes: RANDOM_GAME_FLASHES: return of BEGINOBJW
-0xFF9B0D20   # flashes: RANDOM_GAME_FLASHES: return of RNDPER
-0xFF9B0D80   # flashes: RANDOM_GAME_FLASHES: return of RNDRNG0 (3)
-0xFF9B0EB0   # flashes: RANDOM_GAME_FLASHES: return of setup_back_anim
 0xFF9B12C0   # flashes: setup_back_anim: return of animate_back
 ANNOUNCE_VOICE
 SHIFT_BARS_IN_Z_MOTION
@@ -96,12 +89,8 @@ impact_proc2
 impact_proc
 begin_ani
 0xFF85EB90   # begin_ani: return of BEGINOBJP
-0xFF9B16E0   # ANIM_CROWD: return of SLEEPK 1 (wake)
-0xFF9B1740   # ANIM_CROWD: return of calla animate_back
-0xFF9B17C0   # ANIM_CROWD: return of calla ANIBOBJ_B
-0xFF9B17D0   # ANIM_CROWD: EXIT_ANIM_CROWD (RETP)
-0xFF9B0F20   # RANDOM_GAME_FLASHES: after ANIM_CROWD
-0xFF9B0F50   # RANDOM_GAME_FLASHES: dont_bother (DIE)
+PROGRESS::ANIM_CROWD.wake
+EXIT_ANIM_CROWD
 dnk_charge_flykick
 0xFFA25DB0   # dnk_charge_flykick: #loop1
 0xFFA25DF0   # dnk_charge_flykick: return of SLEEPK 1 (wake)
@@ -503,7 +492,6 @@ flash_it
 SHAKE_MY_WORLD
 SHAKE_IT_BABY
 RANDOM_FLASHES
-0xFF9B0AE0   # RANDOM_FLASHES: return of RNDRNG0
 RANDOM_2
 DO_FLASH
 NO_DO_THIS
@@ -586,10 +574,7 @@ CHECK_BUT_UP
 0xFF9C28A0   # CHECK_BUT_UP: return of SLEEPK 1
 EXIT_LOOK_FOR_PALS
 DO_CROWD_FLASH
-0xFF9B1510   # DO_CROWD_FLASH: return of RNDRNG0
-0xFF9B1550   # DO_CROWD_FLASH: return of SLEEP
-0xFF9B15A0   # DO_CROWD_FLASH: return of setup_back_anim
-0xFF9B1670   # DO_CROWD_FLASH: back from ANIM_CROWD
+PROGRESS::DO_CROWD_FLASH.wake
 0xFF9B5490   # palette_cycle: #pc_loop
 0xFF9B54E0   # palette_cycle: return of pal_getf
 0xFF9B5590   # palette_cycle: return of SLEEPK 4

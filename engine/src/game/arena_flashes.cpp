@@ -69,207 +69,129 @@ int wake_flash(gsp_t *c)
     return --c->r[A8] ? flash_tick(c) : end_series(c);
 }
 struct {
-    uint32_t left, state, random, begin, image, sound, setup, crowd, remove, first, second;
+    uint32_t left, state, begin, image, sound, setup, remove, first, second;
+    uint32_t process, script, wake, discard, repeat;
 } camera;
-constexpr uint32_t kGameY = 0xff9b08d0u, kGameX = 0xff9b0930u, kLadderY = 0xff9b0ae0u, kLadderX = 0xff9b0b40u,
-                   kCreated = 0xff9b0c70u, kSoundChance = 0xff9b0d20u, kSoundChoice = 0xff9b0d80u,
-                   kNoSounds = 0xff9b0de0u, kSetup = 0xff9b0eb0u, kDelete = 0xff9b0f20u, kDone = 0xff9b0f50u;
 native::Probe game_flash("RANDOM_GAME_FLASHES"), ladder_flash("RANDOM_FLASHES"),
     shifted("RANDOM_GAME_FLASHES: shifted off the middle"), above_view("RANDOM_GAME_FLASHES: off the top: none"),
-    shutter("RANDOM_GAME_FLASHES: a sound");
+    shutter("RANDOM_GAME_FLASHES: a sound"), watcher("DO_FLASH: a crowd flash"), crowd_flash("DO_CROWD_FLASH: a flash");
 
-int game_flash_position(gsp_t *c)
+uint32_t roll(gsp_t *c, uint32_t limit)
 {
-    native::hit(game_flash);
-    const auto camera_y = gsp_sra(c, gsp_ld(c, arena.top, 1), 16);
-    c->r[A0] = gsp_add(c, 0u - camera_y, 30, 0);
-    return native::call_original(c, camera.random, kGameY);
+    Frame frame(c);
+    c->r[A0] = limit;
+    rndrng0(c);
+    return c->r[A0];
 }
 
-int ladder_flash_position(gsp_t *c)
+template<bool InMatch>
+int camera_flash(gsp_t *c)
 {
-    native::hit(ladder_flash);
-    c->r[A0] = native::mov(c, 200);
-    return native::call_original(c, camera.random, kLadderY);
-}
-
-template<uint32_t After>
-int choose_x(gsp_t *c)
-{
-    native::push_l(c, c->r[A0]);
-    c->r[A0] = native::mov(c, 400);
-    return native::call_original(c, camera.random, After);
-}
-
-int create_flash(gsp_t *c)
-{
-    auto &r = c->r;
-    r[A1] = native::pop_l(c);
-    if (c->n) {
+    native::hit(InMatch ? game_flash : ladder_flash);
+    const auto limit = InMatch ? 30u - rd_word(c, arena.top + 16) : 200u;
+    const auto y = roll(c, limit);
+    uint32_t x;
+    {
+        Frame saved_y(c); // PUSH A0 across the second random draw. RNDRNG0 samples SP.
+        x = roll(c, 400);
+    }
+    if (InMatch) {
+        const auto world_x = static_cast<int32_t>(rd_word(c, camera.left + 16) + x);
+        if (world_x >= 1000 && world_x <= 1088) {
+            native::hit(shifted);
+            (void)rd_word(c, eq::gsp::HCOUNT); // ORI 2 always chooses the left shift.
+            x -= 88;
+        }
+    }
+    if (static_cast<int32_t>(y) < 0) {
         native::hit(above_view);
         return die(c, arena.die);
     }
-    r[A0] <<= 16;
-    r[A1] = gsp_sll(c, r[A1], 16);
-    r[A2] = camera.image;
-    r[A3] = 89;
-    r[A4] = native::mov(c, eq::sys::DMAWNZ);
-    r[A5] = r[A6] = r[A7] = 0;
-    c->z = 1;
-    return native::call_original(c, camera.begin, kCreated);
-}
-
-int adjust_game_x(gsp_t *c)
-{
-    auto &r = c->r;
-    r[A1] = rd_word(c, camera.left + 16) + r[A0];
-    gsp_sub(c, r[A1], 1000, 0);
-    if (!native::is_lt(c)) {
-        gsp_sub(c, r[A1], 1088, 0);
-        if (!native::is_gt(c)) {
-            native::hit(shifted);
-            // ORI 2 in the original always selects the negative offset. Its HCOUNT sample still advances the sequence.
-            r[A2] = native::in_word(c, native::kInHcount, 0xc00001c0u) | 2;
-            r[A1] = uint32_t(-88);
-            r[A0] = gsp_add(c, r[A0], r[A1], 0);
+    // TODO(objects): call -> C++
+    if (!call(c, camera.begin, {{A0, x << 16}, {A1, y << 16}, {A2, camera.image}, {A3, 89},
+                                {A4, eq::sys::DMAWNZ}, {A5, 0}, {A6, 0}, {A7, 0}})) return 1;
+    if (rd_word(c, camera.state) != eq::game::INGAME) {
+        if (!call(c, arena.percent, {{A0, 500}})) return 1;
+        if (!c->c && !c->z) {
+            native::hit(shutter);
+            const auto sound = 0x4a + roll(c, 2);
+            if (!call(c, camera.sound, {{A0, sound}, {A3, sound}})) return 1;
         }
     }
-    return create_flash(c);
-}
-
-int choose_animation(gsp_t *c)
-{
-    auto &r = c->r;
-    r[A1] = native::mov(c, camera.first);
-    r[A0] = native::in_word(c, native::kInHcount, 0xc00001c0u);
-    c->z = !(r[A0] & 1);
-    if (!c->z) r[A1] = native::mov(c, camera.second);
-    return native::call_original(c, camera.setup, kSetup);
-}
-
-int flash_created(gsp_t *c)
-{
-    c->r[A0] = rd_word(c, camera.state);
-    if (!gsp_sub(c, c->r[A0], eq::game::INGAME, 0)) return choose_animation(c);
-    c->r[A0] = native::mov(c, 500);
-    return native::call_original(c, arena.percent, kSoundChance);
-}
-
-int choose_sound(gsp_t *c)
-{
-    if (c->c || c->z) return choose_animation(c);
-    native::hit(shutter);
-    c->r[A0] = native::mov(c, 2);
-    return native::call_original(c, camera.random, kSoundChoice);
-}
-
-int play_sound(gsp_t *c)
-{
-    c->r[A0] = gsp_add(c, c->r[A0], 0x4a, 0);
-    c->r[A3] = native::mov(c, c->r[A0]);
-    return native::call_original(c, camera.sound, kNoSounds);
-}
-
-template<uint32_t Return>
-int animate_crowd(gsp_t *c)
-{
-    c->r[A7] = gsp_add(c, Return - 0x60u, 0x60u, 0);
-    c->r[A12] -= c->fs[1];
-    gsp_st(c, c->r[A12], 1, c->r[A7]);
-    c->pc = camera.crowd;
-    return 1;
-}
-
-int delete_flash(gsp_t *c)
-{
-    return native::call_original(c, camera.remove, kDone);
-}
-
-int finish_flash(gsp_t *c)
-{
-    return die(c, arena.die);
-}
-
-uint32_t crowd_flash_process, crowd_flash_script;
-constexpr uint32_t kWatcherCreated = 0xff9b1430u, kHiddenTime = 0xff9b1510u, kShowFlash = 0xff9b1550u,
-                   kImageReady = 0xff9b15a0u, kRepeat = 0xff9b1670u;
-native::Probe watcher("DO_FLASH: a crowd flash"), crowd_flash("DO_CROWD_FLASH: a flash");
-
-int restore_watcher(gsp_t *c)
-{
-    native::pop_regs(c, {A8, A7, A1, A0});
-    return returns(c);
+    const auto script = rd_word(c, eq::gsp::HCOUNT) & 1u ? camera.second : camera.first;
+    // TODO(crowd_animation): call -> C++
+    if (!call(c, camera.setup, {{A1, script}})) return 1;
+    return start_crowd_animation(c, camera.discard);
 }
 
 int start_crowd_flash(gsp_t *c)
 {
-    c->r[A14] = native::mov_ld(c, arena.reduce, 0);
+    c->r[A14] = rd_word(c, arena.reduce);
+    GSP_NZ(c, c->r[A14]);
+    c->v = 0;
     if (c->r[A14]) return returns(c);
-    native::push_regs(c, {A0, A1, A7, A8});
-    c->r[A8] = rd_word(c, camera.state);
-    if (gsp_sub(c, c->r[A8], eq::game::INPREGAME2, 0)) return restore_watcher(c);
-    native::hit(watcher);
-    c->r[A8] = c->r[A0];
-    c->r[A1] = 0;
-    c->r[A7] = native::mov(c, crowd_flash_process);
-    return native::call_original(c, arena.getprc, kWatcherCreated);
+    if (!gsp_sub(c, rd_word(c, camera.state), eq::game::INPREGAME2, 0)) {
+        native::hit(watcher);
+        const auto a0 = c->r[A0], a1 = c->r[A1], a7 = c->r[A7], a8 = c->r[A8];
+        c->r[A8] = c->r[A0];
+        if (!call(c, arena.getprc, {{A1, 0}, {A7, camera.process}}, 5)) return 1;
+        c->r[A0] = a0;
+        c->r[A1] = a1;
+        c->r[A7] = a7;
+        c->r[A8] = a8;
+    }
+    return returns(c);
 }
 
 int hide_crowd_flash(gsp_t *c)
 {
     native::hit(crowd_flash);
     const auto y = c->r[A8] + eq::display::OYPOS;
-    c->r[A0] = gsp_sub(c, rd_word(c, y), 250, 0);
-    gsp_st(c, y, 0, c->r[A0]);
-    c->r[A0] = native::mov(c, 80);
-    return native::call_original(c, camera.random, kHiddenTime);
-}
-
-int sleep_hidden(gsp_t *c)
-{
-    c->r[A0] = gsp_add(c, c->r[A0], 1, 0);
-    return sleep(c, arena.sleep, c->r[A0], kShowFlash);
-}
-
-int setup_crowd_flash(gsp_t *c)
-{
-    c->r[A1] = native::mov(c, crowd_flash_script);
-    return native::call_original(c, camera.setup, kImageReady);
+    wr_word(c, y, rd_word(c, y) - 250);
+    return sleep(c, arena.sleep, roll(c, 80) + 1, camera.wake);
 }
 
 int show_crowd_flash(gsp_t *c)
 {
+    // TODO(crowd_animation): call -> C++
+    if (!call(c, camera.setup, {{A1, camera.script}})) return 1;
     const auto y = c->r[A8] + eq::display::OYPOS;
-    c->r[A0] = gsp_add(c, rd_word(c, y), 250, 0);
-    gsp_st(c, y, 0, c->r[A0]);
-    return animate_crowd<kRepeat>(c);
+    wr_word(c, y, rd_word(c, y) + 250);
+    return start_crowd_animation(c, camera.repeat);
 }
 
 } // namespace
+
+int resume_flash_parent(gsp_t *c, uint32_t parent)
+{
+    if (parent == camera.repeat) return hide_crowd_flash(c);
+    if (parent == camera.discard) {
+        if (!call(c, camera.remove)) return 1; // TODO(objects): call -> C++
+        return die(c, arena.die);
+    }
+    c->pc = parent; // RETP for existing JSRP callers.
+    return 1;
+}
 
 bool register_arena_flashes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     series_wake = s("PROGRESS::NO_CREATE_RANDOM_G.wake");
-    crowd_flash_process = s("DO_CROWD_FLASH");
-    crowd_flash_script = s("CROWD_FLASH_ANIM");
-    camera = {s("WORLDTLX"), s("GAMSTATE"), s("RNDRNG0"), s("BEGINOBJW"), s("flash1"), s("triple_sound"),
-              s("setup_back_anim"), s("ANIM_CROWD"), s("DELOBJA8"), s("FLASH_TYPE_1"), s("FLASH_TYPE_2")};
+    camera = {s("WORLDTLX"), s("GAMSTATE"), s("BEGINOBJW"), s("flash1"), s("triple_sound"),
+              s("setup_back_anim"), s("DELOBJA8"), s("FLASH_TYPE_1"), s("FLASH_TYPE_2"),
+              s("DO_CROWD_FLASH"), s("CROWD_FLASH_ANIM"), s("PROGRESS::DO_CROWD_FLASH.wake"),
+              s("dont_bother") - 48, s("ANIM_CROWD") - 48};
+    if (camera.discard != s("__blk318#1") + 144 || camera.repeat != camera.wake + 288) {
+        error = "PROGRESS: flash process return moved";
+        return false;
+    }
     arena = {s("FLASH_FLAG"), s("reduce_bog"), s("WORLDTLY"), s("PSTATUS"), s("NUM_OPPS"), s("SET_GAME_FLASHES"),
              s("RANDOM_GAME_FLASHES"), s("GETPRC"), s("RNDPER"), s("PRCSLP"), s("SUCIDE")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
-        {s("DO_FLASH"), start_crowd_flash, "DO_FLASH"}, {kWatcherCreated, restore_watcher, "NO_DO_THIS"},
-        {crowd_flash_process, hide_crowd_flash, "DO_CROWD_FLASH"}, {kHiddenTime, sleep_hidden, "DO_CROWD_FLASH: wait"},
-        {kShowFlash, setup_crowd_flash, "DO_CROWD_FLASH: load animation"},
-        {kImageReady, show_crowd_flash, "DO_CROWD_FLASH: show"}, {kRepeat, hide_crowd_flash, "DO_CROWD_FLASH: repeat"},
-        {arena.flash, game_flash_position, "RANDOM_GAME_FLASHES"}, {s("RANDOM_FLASHES"), ladder_flash_position, "RANDOM_FLASHES"},
-        {kGameY, choose_x<kGameX>, "RANDOM_GAME_FLASHES: choose X"}, {kLadderY, choose_x<kLadderX>, "RANDOM_FLASHES: choose X"},
-        {kGameX, adjust_game_x, "RANDOM_GAME_FLASHES: adjust X"}, {kLadderX, create_flash, "RANDOM_2"},
-        {kCreated, flash_created, "RANDOM_GAME_FLASHES: object ready"}, {kSoundChance, choose_sound, "RANDOM_GAME_FLASHES: sound chance"},
-        {kSoundChoice, play_sound, "RANDOM_GAME_FLASHES: sound"}, {kNoSounds, choose_animation, "RANDOM_GAME_FLASHES: choose animation"},
-        {kSetup, animate_crowd<kDelete>, "RANDOM_GAME_FLASHES: play animation"}, {kDelete, delete_flash, "RANDOM_GAME_FLASHES: remove"},
-        {kDone, finish_flash, "RANDOM_GAME_FLASHES: finish"},
+        {s("DO_FLASH"), start_crowd_flash, "DO_FLASH"}, {camera.process, hide_crowd_flash, "DO_CROWD_FLASH"},
+        {camera.wake, show_crowd_flash, "DO_CROWD_FLASH: wake"},
+        {arena.flash, camera_flash<true>, "RANDOM_GAME_FLASHES"}, {s("RANDOM_FLASHES"), camera_flash<false>, "RANDOM_FLASHES"},
         {s("START_FLASHES"), request_flashes<false>, "START_FLASHES"}, {s("START_HI_FLASHES"), request_flashes<true>, "START_HI_FLASHES"},
         {arena.series, check_match, "SET_GAME_FLASHES"},
         {series_wake, wake_flash, "SET_GAME_FLASHES2: wake"}

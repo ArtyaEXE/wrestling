@@ -11,6 +11,7 @@
 //  - registers back, RETI.
 // Calls into the original return to native continuations; the wait loops are entries of their own.
 #include "native/native.h"
+#include "game/dirq.h"
 
 #include <utility>
 
@@ -92,88 +93,6 @@ void switch_half(gsp_t *c, uint32_t off)
     gsp_st(c, SWITCHES_UP + off, 1, c->r[A1]);
 }
 
-// switch_stack: the switches (coin + player, the test switch through the dip switches when GAMSTATE >= 0) read;
-// the ones newly closed since the last read (by the low-active bits) pushed as bit numbers onto the switch stack.
-constexpr uint32_t SWTEMP1 = 0x0105C280u, SWTEMP2 = 0x0105C2A0u, SWSTACK_P = 0x010F22C0u, SWSTACKBOT = 0x010F22E0u;
-Probe p_sw_new("switch_stack: a switch newly closed"), p_sw_full("switch_stack: the stack full");
-bool switch_stack(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(SWITCH_STACK, 2);
-    c->r[A0] = mov_ld(c, GAMSTATE, 0);
-    if (!c->n) {
-        LEAF_BLK(0xFF80C640u, 4);
-        c->r[A1] = mov_ld(c, DIPSWITCH_ADDR, 1);
-        c->r[A1] = in_word(c, kInDip, c->r[A1]);
-        c->r[A1] = gsp_sll(c, c->r[A1], 4);
-        c->r[A1] |= 0xFFEF;
-        c->z = c->r[A1] == 0;
-    }
-    LEAF_BLK(0xFF80C6C0u, 17);                                      // #no_testsw_map
-    c->r[A0] = mov_ld(c, COIN_ADDR, 1);
-    c->r[A0] = in_word(c, kInCoins, c->r[A0]);
-    c->r[A0] &= c->r[A1];
-    c->z = c->r[A0] == 0;
-    c->r[A1] = mov_ld(c, SWITCH_ADDR, 1);
-    c->r[A1] = in_word(c, kInSwitch, c->r[A1]);
-    c->r[A0] = gsp_sll(c, c->r[A0], 16);
-    c->r[A0] = (c->r[A0] & 0xFFFF0000u) | (c->r[A1] & 0xFFFFu);     // movx
-    c->r[A0] |= 0x6600FFFFu;
-    c->z = c->r[A0] == 0;
-    c->r[A1] = mov_ld(c, SWITCH2_ADDR, 1);
-    c->r[A1] = in_word(c, kInSwitch2, c->r[A1]);
-    c->r[A1] = mov_ld(c, SWTEMP1, 1);
-    c->r[A2] = mov_ld(c, SWTEMP2, 1);
-    gsp_st(c, SWTEMP2, 1, c->r[A1]);
-    gsp_st(c, SWTEMP1, 1, c->r[A0]);
-    c->r[A2] &= c->r[A1];
-    c->z = c->r[A2] == 0;
-    c->r[A2] &= ~c->r[A0];                                          // andn
-    c->z = c->r[A2] == 0;
-    if (!c->z) {
-        hit(p_sw_new);
-        LEAF_BLK(0xFF80C8D0u, 1);
-        c->r[A3] = mov_ld(c, SWSTACK_P, 1);
-        for (;;) {
-            LEAF_BLK(0xFF80C900u, 2);                               // #lp
-            gsp_sub(c, c->r[A3], SWSTACKBOT, 0);
-            if (c->z) {
-                hit(p_sw_full);
-                goto x;
-            }
-            LEAF_BLK(0xFF80C940u, 2);
-            c->r[A2] = mov(c, c->r[A2]);
-            if (c->z) goto x;
-            LEAF_BLK(0xFF80C960u, 8);
-            {
-                const uint32_t t = c->r[A2];                        // lmo a2,a0
-                if (t) {
-                    int p = 31;
-                    while (!(t >> p)) p--;
-                    c->r[A0] = 31u - (uint32_t)p;
-                    c->z = 0;
-                } else {
-                    c->r[A0] = 0;
-                    c->z = 1;
-                }
-            }
-            c->r[A2] = gsp_rl(c, c->r[A2], c->r[A0] & 31);
-            c->r[A2] = gsp_sll(c, c->r[A2], 1);
-            c->r[A1] = 31;                                          // movk
-            c->r[A1] = gsp_sub(c, c->r[A1], c->r[A0], 0);
-            c->r[A3] -= c->fs[0];
-            gsp_st(c, c->r[A3], 0, c->r[A1]);
-            c->r[A2] = gsp_rl(c, c->r[A2], c->r[A1] & 31);
-            if (c->z) break;
-        }
-        LEAF_BLK(0xFF80C9E0u, 1);
-        gsp_st(c, SWSTACK_P, 1, c->r[A3]);
-    }
-x:
-    LEAF_BLK(0xFF80CA10u, 1);                                       // #x
-    leaf_rets(c);
-    return true;
-}
-
 bool dirq_at(gsp_t *c, Blocks &blk, uint32_t at)
 {
     switch (at) {
@@ -207,7 +126,9 @@ bool dirq_at(gsp_t *c, Blocks &blk, uint32_t at)
     gsp_st(c, c->r[A8], 0, c->r[A0]);
     c->r[A2] = mov(c, 0x001FE000u);                                 // 510*>1000
     c->r[A2] = gsp_rd(c, c->r[A2], 8);                              // pixt *a2,a2
-    if (!call_leaf(c, R_SWSTACK, switch_stack)) return false;      // callr switch_stack
+    gsp_push(c, R_SWSTACK);
+    game::sample_switch_stack(c);
+    leaf_rets(c);
 r_swstack:
     LEAF_BLK(R_SWSTACK, 2);
     c->r[A0] = mov_ld(c, DIRQDRAW, 0);
@@ -539,7 +460,7 @@ bool register_dirq(const SymbolLookup &sym, std::string &error)
             if (error.empty()) error = std::string("MAIN.ASM (DIRQ) is not laid out as expected: ") + name;
             return false;
         }
-    if (!register_leaves(sym, error, {{"switch_stack", SWITCH_STACK, leaf_entry<switch_stack>}})) return false;
+    if (!game::register_frame_interrupt(sym, error)) return false;
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {DIRQ, leaf_entry<dirq_entry<DIRQ>>},           {R_SWSTACK, leaf_entry<dirq_entry<R_SWSTACK>>},
         {DQWAIT, leaf_entry<dirq_entry<DQWAIT>>},       {DWAIT, leaf_entry<dirq_entry<DWAIT>>},

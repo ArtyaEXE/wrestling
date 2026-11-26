@@ -302,6 +302,13 @@ CORR = {
         ('cmos word shift', '    c->r[A1] = gsp_sll(c, c->r[A1], 8);', '    c->r[A1] = gsp_sll(c, c->r[A1], 7);'),
         ('cmos byte step', 'c->r[A7] = gsp_add(c, c->r[A7], 0x10, 0);                       // C_BYTE_SIZE', 'c->r[A7] = gsp_add(c, c->r[A7], 0x20, 0);'),
     ],
+    'engine/src/game/dirq.cpp': [
+        ('switch stack bit', 'gsp_st(c, cursor, 0, bit);', 'gsp_st(c, cursor, 0, bit + 1);', 'switch_stack: a switch newly closed'),
+        ('switch stack history', 'edges = older & last & ~sample;', 'edges = last & ~sample;', 'switch_stack: a switch newly closed'),
+        ('switch stack partial batch', 'native::hit(full_stack);', 'native::hit(full_stack); wr_long(c, switches.cursor, cursor);', 'switch_stack: the stack full'),
+        ('switch stack dip', '(dip << 4) | 0xffefu', '(dip << 5) | 0xffefu', 'switch_stack: a switch newly closed'),
+        ('switch stack board read', 'native::in_word(c, native::kInSwitch2, rd_long(c, switches.secondary));', '(void)switches.secondary;', 'switch_stack: a switch newly closed'),
+    ],
     'engine/src/native/dirq.cpp': [
         ('dirq show page', '    if (video::Screen *scr = screen()) scr->show(static_cast<uint16_t>(c->r[A0]));  // the engine shows that page', '    if (video::Screen *scr = screen()) scr->show(static_cast<uint16_t>(c->r[A0] - 16));'),
         ('dirq erase rows', 'scr->erase_rows(static_cast<int>(c->r[B2] >> 12), static_cast<int>((c->r[B7] >> 16) * (lines ? lines : 1)));', 'scr->erase_rows(static_cast<int>(c->r[B2] >> 12), static_cast<int>((c->r[B7] >> 16) * (lines ? lines : 1)) - 1);'),
@@ -310,7 +317,6 @@ CORR = {
         ('dirq switch down', '    c->r[A2] &= c->r[A1];' + NL + '    c->z = c->r[A2] == 0;' + NL + '    gsp_st(c, SWITCHES_DOWN', '    c->r[A2] &= c->r[A0];' + NL + '    c->z = c->r[A2] == 0;' + NL + '    gsp_st(c, SWITCHES_DOWN'),
         ('dirq page', '        c->r[A0] = mov(c, 0xFFFFEFFCu);                             // ->1004', '        c->r[A0] = mov(c, 0xFFFFEFF8u);'),
         ('dirq cflags step', '        c->r[A2] = gsp_add(c, c->r[A2], 8, 0);' + NL + '    } while (--c->r[A1] != 0);', '        c->r[A2] = gsp_add(c, c->r[A2], 16, 0);' + NL + '    } while (--c->r[A1] != 0);'),
-        ('switch stack bit', '            c->r[A1] = 31;                                          // movk', '            c->r[A1] = 30;'),
         ('dirq bog', '        gsp_st(c, DMA_BOG, 0, c->r[A14]);', '        gsp_st(c, DMA_BOG, 0, c->r[A14] + 1);'),
     ],
     'engine/src/game/select_navigation.cpp': [

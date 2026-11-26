@@ -253,7 +253,7 @@ class Ctx:
 
 # The source's equates the rewritten game uses (src/game): structure fields, ids, flags - one namespace per file.
 EQ_FILES = ('plyr.equ', 'mproc.equ', 'display.equ', 'game.equ', 'anim.equ', 'ring.equ', 'damage.equ', 'sound.equ',
-            'sys.equ', 'special.equ', 'sound.h', 'gsp.equ', 'audit.equ')
+            'sys.equ', 'special.equ', 'sound.h', 'gsp.equ', 'audit.equ', 'link.equ', 'hstd.asm')
 
 
 def equates_header(asm):
@@ -264,6 +264,13 @@ def equates_header(asm):
         for name, loc in mod.const_loc.items():
             f = loc.split(':')[0].lower()
             # GSP.EQU also contains assembler register aliases, which have no constant integer value.
+            if f == 'link.equ' and name not in (
+                    'HS_SIZE', 'INTER_TAB_ORIGIN', 'INTER_TAB_SELECT', 'BEATEN_TAB_ORIGIN', 'BEATEN_TAB_SELECT',
+                    'TAG_TAB_ORIGIN', 'TAG_TAB_SELECT', 'PIN_SPEED_TAB_ORIGIN', 'PIN_SPEED_TAB_SELECT',
+                    'STREAK_TABLE_ORIGIN', 'STREAK_TABLE_SELECT'):
+                continue
+            if f == 'hstd.asm' and name not in ('INTER_TAB_ENTRIES', 'BEATEN_TAB_ENTRIES'):
+                continue
             if f == 'gsp.equ' and name not in ('HCOUNT', 'VCOUNT', 'INTENB', 'INTPEND', 'DIP', 'HEBLNK', 'DPYSTRT', 'DPYADR',
                                                'DPYCTL', 'PSIZE', 'CONTROL', 'NIL', 'DXV', 'SRT'):
                 continue

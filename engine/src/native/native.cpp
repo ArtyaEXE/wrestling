@@ -1,4 +1,5 @@
 #include "native/native.h"
+#include "game/high_scores.h"
 #include "game/mproc.h"
 #include "game/particles.h"
 #include "game/objects.h"
@@ -135,7 +136,7 @@ bool register_all(const SymbolLookup &sym, std::string &error)
            game::register_ladder_logos(sym, error) && game::register_crowd_animation(sym, error) && game::register_arena_flashes(sym, error) &&
            game::register_dcs_logo(sym, error) && game::register_channel_volume(sym, error) && game::register_credit_screen(sym, error) && game::register_cabinet_input(sym, error) &&
            game::register_attract_scenes(sym, error) && game::register_match_choice(sym, error) &&
-           game::register_match_prompt(sym, error) && game::register_screen_transition(sym, error) && register_collis(sym, error) &&
+           game::register_match_prompt(sym, error) && game::register_high_scores(sym, error) && game::register_screen_transition(sym, error) && register_collis(sym, error) &&
            register_ropes(sym, error) && game::register_display_dma(sym, error) && register_crowd(sym, error) && game::register_process_lifecycle(sym, error) && register_bakgnd(sym, error) && register_meters(sym, error) && register_timer(sym, error) && game::register_match_timer(sym, error) && game::register_wrestler(sym, error) && game::register_confine(sym, error) && game::register_ring_out(sym, error) && game::register_collision(sym, error) && game::register_hits(sym, error) && register_getup_meter(sym, error) && register_game_loop(sym, error) && game::register_particle_motion(sym, error) &&
              game::register_particle_animation(sym, error) && game::register_particle_effects(sym, error) &&
              game::register_particle_eyes(sym, error) && game::register_particle_debris(sym, error) &&

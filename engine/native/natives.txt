@@ -442,6 +442,11 @@ clear_objs
 ZERO_BITS
 SET_UP_PIXEL_WIPE
 RESET_FROM_PIXEL_WIPE
+print_inter
+print_beaten
+print_tag
+print_hscores
+print_winstreaks
 STOP_ALL_OBJS
 MOVE_ALL_OBJS_UP
 DELETE_ANY_OFF_TOP

@@ -152,6 +152,7 @@ add_library(wwf_runtime OBJECT
   src/game/select_navigation.cpp
   src/game/ladder_scroll.cpp
   src/game/progress_screen.cpp
+  src/game/high_scores.cpp
   src/game/screen_transition.cpp
   src/game/secret.cpp
   ${WWF_XLAT_DIR}/eq.h

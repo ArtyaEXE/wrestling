@@ -1,18 +1,10 @@
 // Processes that mostly have nothing to do in a tick: their "nothing" path natively (the check, then the sleep);
 // anything to do goes on in the original.
 #include "native/native.h"
-#include "game/objects.h"
 
 #include <utility>
 
 namespace wwf::native {
-
-static bool beginobjp_leaf(gsp_t *c, Blocks &)
-{
-    if (!game::begin_palette_object(c)) return false;
-    leaf_rets(c);
-    return true;
-}
 
 namespace {
 
@@ -134,82 +126,6 @@ exit:
 }
 template <uint32_t A>
 bool wob_entry(gsp_t *c, Blocks &blk) { return wob_at(c, blk, A); }
-
-// ANIM.ASM shadow_proc (a8 = the shadow's parameters, a10 = its image, a11 = the wrestler): a tick later, a shadow
-// object under him (BEGINOBJP), kept LIFESPAN ticks, then deleted; SUCIDE.
-namespace shd {
-constexpr uint32_t START = 0xFF8533A0u, W1 = 0xFF853540u, R_OBJ = 0xFF8535F0u, W2 = 0xFF853630u, END = 0xFF853660u;
-}
-Probe p_shadow("shadow_proc");
-void mm_a12_push(gsp_t *c)
-{
-    for (int r = A0; r <= A4; r++) {
-        c->r[A12] -= 32;
-        gsp_wr(c, c->r[A12], 32, c->r[r]);
-    }
-}
-void mm_a12_pop(gsp_t *c)
-{
-    for (int r = A4; r >= A0; r--) {
-        c->r[r] = gsp_rd(c, c->r[A12], 32);
-        c->r[A12] += 32;
-    }
-}
-bool shadow_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace shd;
-    switch (at) {
-    case START: break;
-    case W1: goto w1;
-    case R_OBJ: goto r_obj;
-    case W2: goto w2;
-    case END: goto end;
-    default: return false;
-    }
-    hit(p_shadow);
-    LEAF_BLK(START, 15);
-    c->r[A9] = mov_ld(c, c->r[A8] + 0x30, 0);                       // LIFESPAN
-    c->r[A0] = mov(c, 0x3566);                                      // Y_SCALE_MULTIPLIER
-    c->r[A1] = mov_ld(c, c->r[A11] + 0x150, 0);                     // OBJ_ZPOSINT
-    gsp_mpyu(c, A0, A1);
-    c->r[A0] = mov_ld(c, c->r[A11] + 0x130, 0);                     // OBJ_YPOSINT
-    c->r[A0] = gsp_sll(c, c->r[A0], 16);
-    c->r[A1] = gsp_sub(c, c->r[A1], c->r[A0], 0);
-    c->r[A0] = mov_ld(c, c->r[A11] + 0x100, 1);                     // OBJ_XPOS
-    c->r[A2] = mov(c, c->r[A10]);
-    c->r[A3] = mov_ld(c, c->r[A11] + 0x160, 1);                     // OBJ_PRIORITY
-    c->r[A3] = gsp_srl(c, c->r[A3], 16);
-    c->r[A4] = mov_ld(c, c->r[A11] + 0x780, 0);                     // OBJ_CONTROL
-    mm_a12_push(c);
-    c->r[A0] = mov(c, 1);                                           // SLEEP 1
-    call_original(c, PRCSLP_A, W1);
-    return false;
-w1:
-    LEAF_BLK(W1, 7);
-    mm_a12_pop(c);
-    c->r[A5] = mov_ld(c, c->r[A8], 1);                              // PALETTE
-    c->r[16] = mov(c, c->r[A5]);                                    // b0
-    c->r[A5] = 0;
-    c->z = 1;
-    c->r[A6] = 0;
-    c->r[A7] = 0;
-    if (!call_leaf(c, R_OBJ, beginobjp_leaf)) return false;
-r_obj:
-    LEAF_BLK(R_OBJ, 2);
-    c->r[A0] = mov(c, c->r[A9]);
-    call_original(c, PRCSLP_A, W2);
-    return false;
-w2:
-    LEAF_BLK(W2, 1);
-    call_original(c, 0xFF803650u, END);                             // DELOBJA8
-    return false;
-end:
-    LEAF_BLK(END, 1);
-    c->pc = 0xFF8185E0u;                                            // SUCIDE
-    return false;
-}
-template <uint32_t A>
-bool shadow_entry(gsp_t *c, Blocks &blk) { return shadow_at(c, blk, A); }
 
 // AWARD.ASM "pin him" message (a9 = its two objects, a0 = the step): #zin slides both in a tick at a time until the
 // first is at x a10 (then the flashing and the wait: the original); #zout slides them out until x is off -107..500,
@@ -402,11 +318,6 @@ bool register_idle_loops(const SymbolLookup &sym, std::string &error)
                                    ATTRACT_WAIT(0xFF8D0C50u, A8, 0xFF8D0D50u),
                                    {WAIT_110, leaf_entry<wait_110>},
                                    {pin::ZIN, leaf_entry<pin_entry<pin::ZIN>>},
-                                   {shd::START, leaf_entry<shadow_entry<shd::START>>},
-                                   {shd::W1, leaf_entry<shadow_entry<shd::W1>>},
-                                   {shd::R_OBJ, leaf_entry<shadow_entry<shd::R_OBJ>>},
-                                   {shd::W2, leaf_entry<shadow_entry<shd::W2>>},
-                                   {shd::END, leaf_entry<shadow_entry<shd::END>>},
                                    {pin::ZIN_MOVE, leaf_entry<pin_entry<pin::ZIN_MOVE>>},
                                    {pin::ZIN_WAKE, leaf_entry<pin_entry<pin::ZIN_WAKE>>},
                                    {pin::ZOUT, leaf_entry<pin_entry<pin::ZOUT>>},

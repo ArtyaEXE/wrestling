@@ -85,10 +85,12 @@ any_opp_outside
 ck_climb_out_side
 maybe_do_flashes
 0xFF844E10   # maybe_do_flashes: return of SLEEPK 5
-0xFF861130   # yok_salt_spray: #lp
-0xFF861150   # yok_salt_spray: return of callr sp_velocity_add
-0xFF861430   # yok_salt_spray: return of SLEEPK 1
-0xFF861460   # yok_salt_spray: return of callr sp_animate
+insert_special_objlist
+delete_special_objlist
+sp_create_obj
+sp_create_shadow
+yok_salt_spray
+SPECIAL::__blk546.inring.wake
 0xFF835DC0   # ck_climb_out_side: return of callr any_opp_outside
 0xFF85C1A0   # impact_proc(2): impact_proc2 #loop0
 0xFF85C1E0   # impact_proc(2): impact_proc2: return of SLEEPK 1

@@ -8,6 +8,7 @@ void place_particle(gsp_t *c);
 void place_particle_with_shadow(gsp_t *c);
 bool animate_particle(gsp_t *c);
 bool change_particle_animation(gsp_t *c);
+bool register_particle_effects(const SymbolLookup &sym, std::string &error);
 bool register_particle_animation(const SymbolLookup &sym, std::string &error);
 bool register_particle_motion(const SymbolLookup &sym, std::string &error);
 }

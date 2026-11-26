@@ -401,87 +401,6 @@ r_anim:
     return sp_end_entry<DEB_DIE>(c, blk);
 }
 
-// yok_salt_spray's #lp: sp_velocity_add, the object placed (sp_update_pos_single, inline), SLEEPK 1, sp_animate
-// (a9 = the animation); on until it dies or is 256 pixels off the middle of the screen (the original from there).
-constexpr uint32_t SALT_LP = 0xFF861130u, SALT_POS = 0xFF861150u, SALT_WAKE = 0xFF861430u, SALT_R_ANIM = 0xFF861460u,
-                   SALT_DIE = 0xFF861550u, WORLDTLX_INT = 0x01000140u;
-Probe p_salt("yok_salt_spray: a tick"), p_salt_end("yok_salt_spray: the end (the original)");
-bool salt_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    switch (at) {
-    case SALT_LP: break;
-    case SALT_POS: goto pos;
-    case SALT_WAKE: goto wake;
-    case SALT_R_ANIM: goto r_anim;
-    default: return false;
-    }
-lp:
-    hit(p_salt);
-    LEAF_BLK(SALT_LP, 1);
-    if (!call_leaf(c, SALT_POS, motion_leaf<game::advance_particle>)) return false;
-pos:
-    LEAF_BLK(SALT_POS, 5);
-    c->r[A8] = mov_ld(c, c->r[A13] + SP_OBJ, 1);
-    c->r[A0] = mov_ld(c, c->r[A13] + SP_OBJ_ZPOS, 1);
-    c->r[A0] |= 0x10000000u;
-    c->z = c->r[A0] == 0;
-    c->r[A14] = mov_ld(c, c->r[A13] + SP_INRING, 0);
-    if (!c->z) {
-        LEAF_BLK(0xFF8611F0u, 2);
-        gsp_sub(c, c->r[A0], 0x15AC0000u, 0);
-        if (!is_gt(c)) {
-            LEAF_BLK(0xFF861230u, 1);
-            c->r[A0] = gsp_sub(c, c->r[A0], 0x01E50000u, 0);
-        }
-    }
-    LEAF_BLK(0xFF861260u, 16);                                      // #inring
-    gsp_st(c, c->r[A8] + OZVAL, 1, c->r[A0]);
-    gsp_st(c, c->r[A8] + OXVAL, 1, gsp_ld(c, c->r[A13] + SP_OBJ_XPOS, 1));
-    c->r[A0] = mov(c, Y_SCALE_MULTIPLIER);
-    c->r[A1] = mov_ld(c, c->r[A13] + SP_OBJ_ZPOSINT, 0);
-    gsp_mpyu(c, A0, A1);
-    c->r[A2] = mov(c, c->r[A1]);
-    c->r[A0] = mov_ld(c, c->r[A13] + SP_OBJ_YPOS, 1);
-    c->r[A1] = gsp_sub(c, c->r[A1], c->r[A0], 0);
-    gsp_st(c, c->r[A8] + OYVAL, 1, c->r[A1]);
-    c->r[A7] = mov_ld(c, c->r[A13] + SP_OBJCONTROL, 0);
-    c->r[A7] &= 0x3F;
-    c->z = c->r[A7] == 0;
-    c->fs[0] = 6;
-    c->fe[0] = 0;
-    gsp_st(c, c->r[A8] + OCTRL, 0, c->r[A7]);
-    c->fs[0] = 16;
-    c->fe[0] = 1;
-    c->r[A0] = 1;                                                   // movk: SLEEPK 1
-    call_original(c, PRCSLP_A, SALT_WAKE);
-    return false;
-wake:
-    LEAF_BLK(SALT_WAKE, 2);
-    c->r[A0] = mov(c, c->r[A9]);
-    if (!call_leaf(c, SALT_R_ANIM, script_leaf<game::animate_particle>)) return false;
-r_anim:
-    LEAF_BLK(SALT_R_ANIM, 2);
-    c->r[A0] = mov_ld(c, c->r[A13] + SP_DIE, 0);
-    if (c->z) {
-        LEAF_BLK(0xFF861490u, 7);
-        c->r[A0] = mov_ld(c, WORLDTLX_INT, 0);
-        c->r[A0] = gsp_add(c, c->r[A0], 200, 0);
-        c->r[A1] = mov_ld(c, c->r[A13] + 0x110, 0);                 // SP_OBJ_XPOSINT
-        c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1], 0);
-        c->r[A0] = abs_(c, c->r[A0]);
-        gsp_sub(c, c->r[A0], 256, 0);
-        if (is_lt(c)) goto lp;
-    }
-    hit(p_salt_end);
-    continue_original(c, SALT_DIE);
-    return false;
-}
-template <uint32_t A>
-bool salt_entry(gsp_t *c, Blocks &blk)
-{
-    return salt_at(c, blk, A);
-}
-
 // create_bucket_salt's process #salt_from_bucket (a10 = Yokozuna): while his DEBRIS_X is set, every 2 ticks a salt
 // particle (impact_proc2, one of 4 animations at random) placed at his hand with a random velocity; at DEBRIS_X 0,
 // no_debris = 0 and SUCIDE.
@@ -660,7 +579,8 @@ bool register_particles(const SymbolLookup &sym, std::string &error)
             if (error.empty()) error = std::string("SPECIAL.ASM (particles) is not laid out as expected: ") + name;
             return false;
         }
-    if (!game::register_particle_motion(sym, error) || !game::register_particle_animation(sym, error)) return false;
+    if (!game::register_particle_motion(sym, error) || !game::register_particle_animation(sym, error) ||
+        !game::register_particle_effects(sym, error)) return false;
     if (!register_leaves(sym, error, {{"glob_loop", GLOB, leaf_entry<glob_entry<GLOB>>}}))
         return false;
     const std::pair<uint32_t, gsp_native_fn> conts[] = {
@@ -671,13 +591,9 @@ bool register_particles(const SymbolLookup &sym, std::string &error)
         {DEB_R_HITGND, leaf_entry<debris_entry<DEB_R_HITGND>>},
         {DEB_WAKE, leaf_entry<debris_entry<DEB_WAKE>>},
         {DEB_R_ANIM, leaf_entry<debris_entry<DEB_R_ANIM>>},
-        {SALT_LP, leaf_entry<salt_entry<SALT_LP>>},
         {SW_LP, leaf_entry<sweat_entry<SW_LP>>},
         {SW_WAKE, leaf_entry<sweat_entry<SW_WAKE>>},
         {SW_R_ANIM, leaf_entry<sweat_entry<SW_R_ANIM>>},
-        {SALT_POS, leaf_entry<salt_entry<SALT_POS>>},
-        {SALT_WAKE, leaf_entry<salt_entry<SALT_WAKE>>},
-        {SALT_R_ANIM, leaf_entry<salt_entry<SALT_R_ANIM>>},
         {GLOB_DIE, leaf_entry<sp_end_entry<GLOB_DIE>>},
         {st::LOOP, leaf_entry<stars_entry<st::LOOP>>},
         {st::WAKE, leaf_entry<stars_entry<st::WAKE>>},

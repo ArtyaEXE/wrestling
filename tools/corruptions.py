@@ -217,6 +217,19 @@ CORR = {
         ('tickcount', '    c->r[A0] = gsp_add(c, c->r[A0], 1, 0);' + NL + '    gsp_st(c, ROUND_TICKCOUNT', '    c->r[A0] = gsp_add(c, c->r[A0], 2, 0);' + NL + '    gsp_st(c, ROUND_TICKCOUNT'),
         ('final confine skip', '            c->r[A0] = mov_ld(c, c->r[A13] + ATTACH_PROC, 1);' + NL + '            if (!c->z) {', '            c->r[A0] = mov_ld(c, c->r[A13] + ATTACH_PROC, 1);' + NL + '            if (false) {'),
     ],
+    'engine/src/game/particle_effects.cpp': [
+        ('salt range', 'delta > -256 && delta < 256', 'delta >= -256 && delta <= 256', 'yok_salt_spray: the end'),
+        ('salt launch x', '-54u : 54u', '-53u : 53u', 'yok_salt_spray: a tick'),
+        ('salt speed', '-7u : 7u', '-6u : 6u', 'yok_salt_spray: a tick'),
+        ('salt launch height', '91u << 16', '90u << 16', 'yok_salt_spray: a tick'),
+        ('salt gravity', 'P::SP_GRAVITY, 0x4800', 'P::SP_GRAVITY, 0x4000', 'yok_salt_spray: a tick'),
+        ('salt sprite class', 'P::SP_ID, 2', 'P::SP_ID, 1', 'yok_salt_spray: a tick'),
+        ('salt wait', 'effects.sleeper, 1, effects.salt_wake', 'effects.sleeper, 2, effects.salt_wake', 'yok_salt_spray: a tick'),
+        ('salt neutral list', 'neutral ? 2', 'neutral ? 1', 'special object: added to collision list'),
+        ('salt unlink', 'wr_long(c, link, rd_long(c, c->r[A2] + P::SP_NEXT));', 'wr_long(c, link, c->r[A2]);', 'special object: removed from collision list'),
+        ('salt shadow plane', 'Shadow ? 149u : 150u', 'Shadow ? 148u : 150u', 'yok_salt_spray: a tick'),
+        ('salt removed sprite', 'if (!call_cpp<remove_foreground_object>', 'if (false && !call_cpp<remove_foreground_object>', 'yok_salt_spray: the end'),
+    ],
     'engine/src/game/particle_animation.cpp': [
         ('asp duration', 'P::SP_ANICNT, duration);', 'P::SP_ANICNT, duration + 1);', 'sp_animate: a frame'),
         ('asp frame image', 'wr_long(c, sprite + D::OIMG, c->r[A2]);', 'wr_long(c, sprite + D::OIMG, c->r[A2] + 16);', 'sp_animate: a frame'),
@@ -257,7 +270,6 @@ CORR = {
         ('stars front', '            c->r[A0] = front ? gsp_add(c, c->r[A0], 1, 0) : gsp_sub(c, c->r[A0], 1, 0);', '            c->r[A0] = front ? gsp_sub(c, c->r[A0], 1, 0) : gsp_add(c, c->r[A0], 1, 0);'),
         ('eyes bounce', '            c->r[A1] = gsp_sra(c, c->r[A1], 2);' + NL + '            c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1], 0);', '            c->r[A1] = gsp_sra(c, c->r[A1], 1);' + NL + '            c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1], 0);'),
         ('salt bucket hcount', '            c->r[A2] = gsp_add(c, c->r[A2], 5, 0);', '            c->r[A2] = gsp_add(c, c->r[A2], 4, 0);'),
-        ('salt range', '        gsp_sub(c, c->r[A0], 256, 0);', '        gsp_sub(c, c->r[A0], 255, 0);'),
         ('glob splash', '                c->r[A0] = mov(c, SPLASH_B);', '                c->r[A0] = mov(c, SPLASH_A);'),
     ],
     'engine/src/native/pal.cpp': [

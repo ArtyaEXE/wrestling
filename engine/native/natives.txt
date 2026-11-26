@@ -3027,22 +3027,8 @@ prcdx
 0xFF818510   # MPROC prcd1: a process counts its sleep down (after the quantum ran out there)
 0xFF818570   # MPROC prcd1: a process wakes: its registers back
 0xFF8185C0   # MPROC prcd1: #go (jump a7)
-0xFF8DAED0   # ATTRACT DCS logo pixels: ADD_PIXEL_VEL
-0xFF8DAF50   # ATTRACT DCS logo pixels: ADD_PIXEL_VEL: return of SET_UP_PAL
-0xFF8DB120   # ATTRACT DCS logo pixels: NEXT_PIXEL_VEL
-0xFF8DB160   # ATTRACT DCS logo pixels: NEXT_PIXEL_VEL: y
-0xFF8DB190   # ATTRACT DCS logo pixels: NEXT_PIXEL_VEL: plot
-0xFF8DB260   # ATTRACT DCS logo pixels: NO_PLOT_ANYTHING
-0xFF8DB270   # ATTRACT DCS logo pixels: ADD_PIXEL_VEL: the end
-0xFF8DB290   # ATTRACT DCS logo pixels: NO_WORRY_ABOUT_Y_BOUNCE
-0xFF8DB300   # ATTRACT DCS logo pixels: NO_WORRY_ABOUT_Y_BOUNCE: the end
-0xFF8DB320   # ATTRACT DCS logo pixels: SET_UP_PAL
-0xFF8DB340   # ATTRACT DCS logo pixels: SET_UP_PAL: the registers
-0xFF8DB4B0   # ATTRACT DCS logo pixels: ADD_PIXEL_ROT
-0xFF8DB530   # ATTRACT DCS logo pixels: ADD_PIXEL_ROT: return of SET_UP_PAL
-0xFF8DB720   # ATTRACT DCS logo pixels: NEXT_PIXEL_ROT
-0xFF8DB800   # ATTRACT DCS logo pixels: NEXT_PIXEL_ROT: the next row
-0xFF8DB840   # ATTRACT DCS logo pixels: ADD_PIXEL_ROT: the end
+ADD_PIXEL_VEL
+ADD_PIXEL_ROT
 RANDOMIZE_TABLES
 get_start_down
 0xFF9779C0   # SELECT join countdown (__blk373): #loop

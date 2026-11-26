@@ -395,6 +395,8 @@ void keep_onscreen(gsp_t *c)
     }
 }
 
+}  // namespace
+
 // The wrestler moves by its velocity. Below the ground it lands (the y speed gone; an animation waiting for the hit
 // goes on) - unless it is linked both ways and a ghost (MODE_GHOST), or (linked) moving up. The ground's height
 // depends on where it stands now (calc_ground_y): below it, it is lifted onto it unless linked as a ghost. In the air,
@@ -456,6 +458,7 @@ void wrestler_veladd(gsp_t *c)
     set_field_long(c, P::OBJ_YVEL, c->r[A0] = static_cast<uint32_t>(v < kMaxYvel ? kMaxYvel : v));
 }
 
+namespace {
 // Its native entry: PROGRESS.ASM and reset_for_round2 call it too.
 int wrestler_veladd_entry(gsp_t *c)
 {

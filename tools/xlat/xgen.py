@@ -146,11 +146,19 @@ def wake_symbols(asm):
     for mod in asm.modules:
         sites = collections.defaultdict(list)
         label = None
+        loop_target = None
         for st in mod.stmts:
             if st.kind == 'label':
                 label = st.arg
-            elif label and st.kind == 'insn' and st.arg[0] == 'calla' and st.arg[1][0].upper() == 'PRCSLP':
-                sites[label].append(mod.pc_of(st) + st.size)
+            elif st.kind == 'insn':
+                op, args = st.arg
+                if label and op == 'calla' and args[0].upper() == 'PRCSLP':
+                    sites[label].append(mod.pc_of(st) + st.size)
+                # SLOOP loads the loop label into A7 and jumps to PRCLSP.
+                if loop_target in mod.labels and op == 'jauc' and args[0].upper() == 'PRCLSP':
+                    name = loop_target.replace('#', '.')
+                    yield mod.label_value(loop_target), f'{mod.name.upper()}::{name}.wake', mod.name
+                loop_target = args[0] if op == 'movi' and args[1].lower() == 'a7' else None
         for label, addresses in sites.items():
             for index, address in enumerate(addresses, 1):
                 suffix = '' if len(addresses) == 1 else str(index)

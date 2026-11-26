@@ -443,16 +443,6 @@ COIN_LOOP
 plyr_strtb1
 plyr_strtb2
 obj_off
-0xFF9BBC40   # get ready screen: #loop1
-0xFF9BBC70   # get ready screen: #loop1: return of wrestler_veladd
-0xFF9BBCA0   # get ready screen: #loop1: return of animate_wrestler
-0xFF9BC390   # get ready screen: #loop2
-0xFF9BC3C0   # get ready screen: #loop2: return of animate_wrestler
-0xFF9BC650   # get ready screen: #loop
-0xFF9BC6B0   # get ready screen: #loop: return of get_all_buttons_cur2
-0xFF9BC6D0   # get ready screen: #NO_BUTTONS
-0xFF9BC720   # get ready screen: #loop: return of wrestler_veladd
-0xFF9BC750   # get ready screen: #loop: return of animate_wrestler
 0xFF9B6BD0   # get ready: question box: #sel_box_wait
 0xFF9B6C70   # get ready: question box: #no_change
 0xFF9B6CB0   # get ready: question box: return of SLEEPK 1
@@ -577,16 +567,11 @@ CREATE_BITS
 0xFF9AC050   # CREATE_BITS: palette ready
 SORT_OUT_WRESTLER_NUM
 CREATE_TEMP_WRESTLER
-0xFF9BB430   # CREATE_TEMP_WRESTLER: return of set_process_ptr
-0xFF9BB6A0   # CREATE_TEMP_WRESTLER: body piece allocated
-0xFF9BB700   # CREATE_TEMP_WRESTLER: attachment allocated
-0xFF9BB810   # CREATE_TEMP_WRESTLER: shadow palette allocated
 DEAD_BODIES
 RUNNING_MAN
-0xFF9BB990   # CREATE_TEMP_WRESTLER: place waiting opponent
-0xFF9BBBF0   # waiting opponent: return from animation selection
-0xFF9BC340   # defeated opponent: return from animation selection
-0xFF9BC4E0   # running wrestler: return from animation selection
+PROGRESS::__blk462.loop.wake
+PROGRESS::__blk462.loop1.wake
+PROGRESS::__blk462.loop2.wake
 RESETUP_PROGRESS
 OPEN_PROGRESS_SCREEN
 CLOSE_PROGRESS_SCREEN

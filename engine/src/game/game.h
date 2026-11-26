@@ -79,6 +79,16 @@ inline int sleep(gsp_t *c, uint32_t prcslp, uint32_t ticks, uint32_t wake)
     return native::call_original(c, prcslp, wake);
 }
 
+// SLOOP jumps to PRCLSP with its wake address in A7. No return address is pushed.
+struct LoopSleep { uint32_t prclsp; };
+inline int sleep(gsp_t *c, LoopSleep loop, uint32_t ticks, uint32_t wake)
+{
+    c->r[A0] = ticks;
+    c->r[A7] = wake;
+    c->pc = loop.prclsp;
+    return 1;
+}
+
 // The process ends (DIE: JAUC SUCIDE). Ends the native entry: its return value.
 inline int die(gsp_t *c, uint32_t sucide)
 {
@@ -101,6 +111,7 @@ void set_collision_boxes(gsp_t *c);  // collision.cpp
 void overlap_collision(gsp_t *c);    // collision.cpp
 void check_collisions(gsp_t *c);     // hits.cpp
 bool animate_wrestler(gsp_t *c);     // anim.cpp (false: the machine stopped)
+void wrestler_veladd(gsp_t *c);      // wrestler.cpp
 bool animate_wrestler1(gsp_t *c);
 bool animate_wrestler2(gsp_t *c);
 bool change_anim1(gsp_t *c);         // A0: the script

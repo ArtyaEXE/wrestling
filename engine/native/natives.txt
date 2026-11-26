@@ -479,7 +479,7 @@ MOVE_PROGRESS
 0xFF9BA240   # progress screen: MOVE_PROGRESS: return of get_all_buttons_cur2
 0xFF9BA270   # progress screen: MOVE_PROGRESS: return of SET_SCROLL_SPEED
 0xFF9BA2B0   # progress screen: MOVE_PROGRESS: return of SLEEPK 1
-0xFF9BA4F0   # progress screen: STILL_PROGRESS: return of SLEEPK 1
+PROGRESS::STILL_PROGRESS.wake
 0xFF9BA520   # progress screen: STILL_PROGRESS: return of SET_IMAGE_AND_FLASH
 0xFF9BA560   # progress screen: STILL_PROGRESS: return of get_all_buttons_cur2
 0xFF9BA640   # progress screen: NO_START_TAUNTS
@@ -488,8 +488,6 @@ MOVE_PROGRESS
 no_other_players
 0xFF9BA630   # STILL_PROGRESS: restore the process after its taunt
 EXIT_PROGRESS
-0xFF9BA6D0   # EXIT_PROGRESS: return of CLOSE_PROGRESS_SCREEN
-0xFF9BA700   # EXIT_PROGRESS: return of del_progress_icon
 STILL_PROGRESS
 LINES
 DISPLAY_LINE
@@ -595,21 +593,12 @@ RUNNING_MAN
 RESETUP_PROGRESS
 OPEN_PROGRESS_SCREEN
 CLOSE_PROGRESS_SCREEN
+PROGRESS::MOVE_NEXT_BLOC.wake1
+PROGRESS::JUST_LOOK_FOR_POWERS.wake
 JUST_LOOK_FOR_POWERS
 0xFF9AAAD0   # progress doors: opening sound played
 0xFF9AAD50   # progress doors: last opening tick
 0xFF9AAD90   # progress doors: return after opening
-0xFF9AAF30   # progress doors: start powerup watcher
-0xFF9AAFC0   # progress doors: prepare blocks
-0xFF9AB170   # progress doors: set up logos
-0xFF9AB190   # progress doors: closing sound
-0xFF9AB1E0   # progress doors: check buttons
-0xFF9AB250   # progress doors: select speed
-0xFF9AB530   # progress doors: impact sound
-0xFF9AB580   # progress doors: closing effects
-0xFF9AB600   # progress doors: start shaking
-0xFF9AB670   # progress doors: wait for shake
-0xFF9AB700   # progress doors: return after closing
 SETUP_LOGOS
 FIND_LOGO_IMAGE
 SETUP_THIS_LOGO_DAG
@@ -646,10 +635,6 @@ OPEN_ACROSS_MORE
 OPEN_NEXT_BLOC
 0xFF9AAC20   # OPEN_NEXT_BLOC: return of MOVE_BLOC
 0xFF9AAD30   # OPEN_ACROSS_MORE: return of SLEEPK 1
-MOVE_ACROSS_MORE
-MOVE_NEXT_BLOC
-0xFF9AB400   # MOVE_NEXT_BLOC: return of MOVE_BLOC
-0xFF9AB510   # MOVE_ACROSS_MORE: return of SLEEPK 1
 0xFF9B5490   # palette_cycle: #pc_loop
 0xFF9B54E0   # palette_cycle: return of pal_getf
 0xFF9B5590   # palette_cycle: return of SLEEPK 4

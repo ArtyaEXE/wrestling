@@ -19,7 +19,7 @@ int check_door()
     auto sym = [&](const char *s) { return m.symbol(s); };
     auto &c = m.cpu;
     const auto blank = c;
-    const auto open = sym("OPEN_PROGRESS_SCREEN"), close = sym("CLOSE_PROGRESS_SCREEN"),
+    const auto open = sym("OPEN_PROGRESS_SCREEN"),
                reset = sym("RESETUP_PROGRESS");
     auto mod = std::find_if(gsp_modules, gsp_modules + gsp_nmodules,
                             [&](auto &x) { return x.start <= open && open < x.end; });
@@ -28,7 +28,7 @@ int check_door()
                buttons = sym("get_all_buttons_cur2"), rng = sym("RNDRNG0");
     using State = std::array<uint32_t, 35>;
     unsigned count = 0;
-    for (auto addr : {open, close, reset})
+    for (auto addr : {open, reset})
         for (unsigned status : {1u, 2u, 3u})
             for (unsigned button : {0u, 1u})
                 for (unsigned ticks : {1u, 10u, 20u})

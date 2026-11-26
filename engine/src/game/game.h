@@ -93,6 +93,8 @@ inline bool create(gsp_t *c, uint32_t getprc, uint32_t id, uint32_t start)
 }
 
 // Rewritten routines the other files call (a plain call: the caller holds the original's stack Frame).
+int close_ladder_from_scroll(gsp_t *c); // starts the sleeping close process
+int finish_ladder_scroll(gsp_t *c);     // called after its last wake
 void confine_wrestler(gsp_t *c);  // confine.cpp
 void are_we_in_ring(gsp_t *c);    // ring_out.cpp
 void set_collision_boxes(gsp_t *c);  // collision.cpp

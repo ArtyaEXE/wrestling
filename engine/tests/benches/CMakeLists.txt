@@ -41,7 +41,18 @@ module_bench(channel_volume channel_volume)
 module_bench(credit_screen credit_screen)
 module_bench(crowd_animation crowd_anim spectator)
 module_bench(dcs_logo logo_fall logo_spin)
-module_bench(ladder_blocks block door layout)
+module_bench(ladder_blocks block door layout close)
+file(RELATIVE_PATH ladder_images "${CMAKE_CURRENT_BINARY_DIR}" "${WWF_ORIG_DIR}/IMG")
+target_compile_definitions(bench_ladder_blocks PRIVATE WWF_BENCH_IMAGES="${ladder_images}")
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ladder.state"
+  COMMAND ${CMAKE_COMMAND} -E remove -f ladder.cmos
+  COMMAND $<TARGET_FILE:wwf_engine> --no-natives --arcade-boot --headless 2751
+          ${SCN_fight_INPUT} --cmos ladder.cmos --save-state 2750 ladder.state
+  DEPENDS "${WWF_XLAT_DIR}/rom.bin" "${PROJECT_SOURCE_DIR}/src/machine/machine.cpp"
+          "${PROJECT_SOURCE_DIR}/src/core_machine.cpp"
+  VERBATIM)
+add_custom_target(ladder_fixture DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/ladder.state")
+add_dependencies(check_ladder_blocks ladder_fixture)
 module_bench(ladder_logos logo)
 module_bench(ladder_scroll ladder lineup scroll temp_wrestler)
 module_bench(leaves start_button)

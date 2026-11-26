@@ -24,8 +24,8 @@ int check_block()
             mod->fn(&c);
     };
     unsigned count = 0;
-    for (auto addr : {sym("MOVE_BLOC"), sym("OPEN_ACROSS_MORE"), sym("MOVE_ACROSS_MORE"), sym("OPEN_NEXT_BLOC"),
-                      sym("MOVE_NEXT_BLOC"), 0xff9aac20u, 0xff9ab400u, 0xff9aad30u, 0xff9ab510u})
+    for (auto addr : {sym("MOVE_BLOC"), sym("OPEN_ACROSS_MORE"), sym("OPEN_NEXT_BLOC"),
+                      0xff9aac20u, 0xff9aad30u})
         for (int x : {-32768, -19, -1, 0, 199, 200, 399, 400, 32767})
             for (unsigned width : {0u, 17u, 0xffffu})
                 for (unsigned ticks : {1u, 2u})
@@ -83,6 +83,6 @@ int check_block()
                             }
                             count++;
                         }
-    printf("%u states at 9 entries match RAM, all registers, flags and next external PC\n", count);
+    printf("%u states at 5 entries match RAM, all registers, flags and next external PC\n", count);
     return 0;
 }

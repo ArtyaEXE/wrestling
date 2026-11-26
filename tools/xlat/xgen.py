@@ -142,7 +142,7 @@ def check_entries(ref_dir, blk, at):
 
 
 def wake_symbols(asm):
-    """Name the return from PRCSLP by the last assembly label, when it identifies one sleep."""
+    """Name the return from PRCSLP by its preceding assembly label; number multiple sleeps under one label."""
     for mod in asm.modules:
         sites = collections.defaultdict(list)
         label = None
@@ -152,8 +152,9 @@ def wake_symbols(asm):
             elif label and st.kind == 'insn' and st.arg[0] == 'calla' and st.arg[1][0].upper() == 'PRCSLP':
                 sites[label].append(mod.pc_of(st) + st.size)
         for label, addresses in sites.items():
-            if len(addresses) == 1:
-                yield addresses[0], f'{mod.name.upper()}::{label}.wake', mod.name
+            for index, address in enumerate(addresses, 1):
+                suffix = '' if len(addresses) == 1 else str(index)
+                yield address, f'{mod.name.upper()}::{label}.wake{suffix}', mod.name
 
 
 def natives(path, asm):

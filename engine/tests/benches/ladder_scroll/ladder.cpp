@@ -5,6 +5,7 @@
 #include <cstring>
 namespace wwf::game
 {
+bool register_ladder_blocks(const native::SymbolLookup &, std::string &);
 bool register_ladder_scroll(const native::SymbolLookup &, std::string &);
 }
 int check_ladder()
@@ -28,7 +29,7 @@ int check_ladder()
     for (auto addr :
          {sym("MOVE_PROGRESS"), 0xff9ba1b0u, 0xff9ba1f0u, 0xff9ba240u, 0xff9ba270u, 0xff9ba2b0u, 0xff9ba360u,
           0xff9ba3f0u, sym("no_other_players"), sym("STILL_PROGRESS"), 0xff9ba4f0u, 0xff9ba520u, 0xff9ba560u,
-          0xff9ba630u, sym("NO_START_TAUNTS"), sym("EXIT_PROGRESS"), 0xff9ba6d0u, 0xff9ba700u})
+          0xff9ba630u, sym("NO_START_TAUNTS"), sym("EXIT_PROGRESS")})
         for (unsigned mask : {0u, 1u, 2u, 3u})
             for (unsigned z : {0u, 1u})
                 for (unsigned ticks : {0xffffffffu, 0u, 1u, 79u, 80u, 81u, 90u}) {
@@ -62,11 +63,27 @@ int check_ladder()
                     auto expected = m.ram;
                     std::copy(ram.begin(), ram.end(), m.ram.begin());
                     c = initial;
-                    if (!game::register_ladder_scroll(sym, error)) {
+                    if (!game::register_ladder_scroll(sym, error) || !game::register_ladder_blocks(sym, error)) {
                         puts(error.c_str());
                         return 2;
                     }
+                    // A closing call now runs synchronously up to its first sleep. At its first CREATE,
+                    // compare the handoff to GETPRC; the close bench follows the process through the final wake.
+                    const bool closing = wanted.pc == sym("GETPRC");
+                    if (closing && !gsp_native_register(wanted.pc, 1, [](gsp_t *cpu) {
+                            cpu->stop = 1;
+                            return 1;
+                        }, "observe first close watcher")) return 2;
                     segment();
+                    if (closing) {
+                        if (!gsp_native_find(addr)->calls || !c.stop || c.pc != wanted.pc ||
+                            c.r[game::A1] != wanted.r[game::A1] || c.r[game::A7] != wanted.r[game::A7] ||
+                            c.r[game::A12] != wanted.r[game::A12]) return 1;
+                        const auto slot = (c.r[game::A12] - machine::kRamBase) / 8;
+                        if (std::memcmp(m.ram.data() + slot, expected.data() + slot, 4)) return 1;
+                        ++count;
+                        continue;
+                    }
                     if (!gsp_native_find(addr)->calls || c.pc != wanted.pc || c.stop || wanted.stop ||
                         std::memcmp(c.r, wanted.r, sizeof c.r) || gsp_get_st(&c) != gsp_get_st(&wanted) ||
                         m.ram != expected) {
@@ -78,6 +95,6 @@ int check_ladder()
                     }
                     count++;
                 }
-    printf("%u states at 18 entries match RAM, all registers, flags and next external PC\n", count);
+    printf("%u ladder states at 16 entries matched up to the next external call\n", count);
     return 0;
 }

@@ -8,7 +8,7 @@
 #include <string>
 #include <tuple>
 
-#include "game/game.h"
+#include "game/held_controls.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -22,9 +22,10 @@ namespace R = eq::ring;
 namespace N = eq::anim;
 
 struct Addr {
-    uint32_t process_ptrs, punch_dtime1, but_offs, but_offs2, joy_offs, switches_cur, switches_down, switches_up,
+    uint32_t process_ptrs, punch_dtime1, switches_down, switches_up,
         mv_tbl, vln_right_rope, vln_left_rope, vln_right_matedge, vln_left_matedge, xflip_table, gamstate, start_offs;
 } A;
+struct { uint32_t but_offs, but_offs2, joy_offs, switches_cur, status; } inputs;
 
 using native::Probe;
 using native::hit;
@@ -53,8 +54,8 @@ void but_val(gsp_t *c, uint32_t switches)
 {
     uint32_t *r = c->r;
     const uint32_t keep = r[A1];
-    r[A1] = load(c, gsp_add(c, load(c, gsp_add(c, gsp_sll(c, r[A0], 4), A.but_offs2, 0)), switches, 0)) & 0x18;
-    r[A0] = load(c, gsp_add(c, load(c, gsp_add(c, gsp_sll(c, r[A0], 4), A.but_offs, 0)), switches, 0)) & 0x07;
+    r[A1] = load(c, gsp_add(c, load(c, gsp_add(c, gsp_sll(c, r[A0], 4), inputs.but_offs2, 0)), switches, 0)) & 0x18;
+    r[A0] = load(c, gsp_add(c, load(c, gsp_add(c, gsp_sll(c, r[A0], 4), inputs.but_offs, 0)), switches, 0)) & 0x07;
     c->z = (r[A0] |= r[A1]) == 0;
     r[A1] = keep;
 }
@@ -69,8 +70,8 @@ void switch_bits(gsp_t *c, uint32_t switches, uint32_t offsets, uint32_t mask)
     c->z = c->r[A0] == 0;
 }
 
-void stick_val(gsp_t *c, uint32_t switches) { switch_bits(c, switches, A.joy_offs, 0x0f); }
-void start_cur(gsp_t *c) { switch_bits(c, A.switches_cur, A.start_offs, 1); }
+void stick_val(gsp_t *c, uint32_t switches) { switch_bits(c, switches, inputs.joy_offs, 0x0f); }
+void start_cur(gsp_t *c) { switch_bits(c, inputs.switches_cur, A.start_offs, 1); }
 
 // a0 = a wrestler: a human's switches (player a0's), a drone's own field.
 void wres_val(gsp_t *c, void (*human)(gsp_t *), uint32_t drone_field)
@@ -113,9 +114,44 @@ void get_punch_dtime(gsp_t *c) { c->r[A0] = load(c, gsp_add(c, gsp_sll(c, c->r[A
 
 void get_start_cur(gsp_t *c) { start_cur(c); }
 void get_start_down(gsp_t *c) { switch_bits(c, A.switches_down, A.start_offs, 1); }
-void get_but_val_cur(gsp_t *c) { but_val(c, A.switches_cur); }
+void get_but_val_cur(gsp_t *c) { but_val(c, inputs.switches_cur); }
 void get_but_val_down(gsp_t *c) { but_val(c, A.switches_down); }
-void get_stick_val_cur(gsp_t *c) { stick_val(c, A.switches_cur); }
+void get_stick_val_cur(gsp_t *c) { stick_val(c, inputs.switches_cur); }
+namespace {
+native::Probe combined("held controls: both players"), active_buttons("held controls: active buttons"),
+              active_sticks("held controls: active sticks");
+
+void read_held(gsp_t *c, HeldControls mode)
+{
+    const bool both = mode == HeldControls::both_buttons;
+    native::hit(both ? combined : (mode == HeldControls::active_buttons ? active_buttons : active_sticks));
+    const auto players = both ? 3u : (c->r[A2] = rd_word(c, inputs.status));
+    c->r[A1] = 0;
+    for (unsigned player = 0; player < 2; ++player) {
+        if (!(players & (1u << player))) continue;
+        c->r[A0] = player;
+        Frame frame(c);
+        if (mode == HeldControls::active_sticks) get_stick_val_cur(c);
+        else get_but_val_cur(c);
+        c->r[A1] |= c->r[A0];
+    }
+    c->r[A0] = c->r[A1];
+    GSP_NZ(c, c->r[A0]);
+    c->v = 0;
+}
+} // namespace
+
+void poll_held_controls(gsp_t *c, HeldControls mode)
+{
+    Frame frame(c);
+    read_held(c, mode);
+}
+
+void bind_held_controls(const Symbols &s)
+{
+    inputs = {s("but_offs"), s("but_offs2"), s("joy_offs"), s("switches_cur"), s("PSTATUS")};
+}
+
 void get_stick_val_down(gsp_t *c) { stick_val(c, A.switches_down); }
 void get_stick_val_up(gsp_t *c) { stick_val(c, A.switches_up); }
 void wres_get_but_val_down(gsp_t *c) { wres_val(c, get_but_val_down, P::DRN_BUTDT); }
@@ -290,10 +326,10 @@ void read_switches(gsp_t *c)
             hit(p_sw_human);
             r[A8] = load(c, field(P::PLYRNUM));
             r[A1] = gsp_sll(c, r[A8], 4);
-            r[A5] = load(c, gsp_add(c, r[A1], A.joy_offs, 0));
-            r[A6] = load(c, gsp_add(c, r[A1], A.but_offs, 0));
-            r[A7] = load(c, gsp_add(c, r[A1], A.but_offs2, 0));
-            for (const auto &[sw, f] : {std::pair{A.switches_cur, P::BUT_VAL_CUR},
+            r[A5] = load(c, gsp_add(c, r[A1], inputs.joy_offs, 0));
+            r[A6] = load(c, gsp_add(c, r[A1], inputs.but_offs, 0));
+            r[A7] = load(c, gsp_add(c, r[A1], inputs.but_offs2, 0));
+            for (const auto &[sw, f] : {std::pair{inputs.switches_cur, P::BUT_VAL_CUR},
                                         std::pair{A.switches_down, P::BUT_VAL_DOWN},
                                         std::pair{A.switches_up, P::BUT_VAL_UP}}) {
                 r[A1] = load(c, gsp_add(c, r[A7], sw, 0)) & 0x18;
@@ -301,7 +337,7 @@ void read_switches(gsp_t *c)
                 c->z = (r[A0] |= r[A1]) == 0;
                 gsp_st(c, field(f), 0, r[A0]);
             }
-            for (const auto &[sw, f] : {std::pair{A.switches_cur, P::STICK_VAL_CUR},
+            for (const auto &[sw, f] : {std::pair{inputs.switches_cur, P::STICK_VAL_CUR},
                                         std::pair{A.switches_down, P::STICK_VAL_DOWN},
                                         std::pair{A.switches_up, P::STICK_VAL_UP}}) {
                 r[A0] = load(c, gsp_add(c, r[A5], sw, 0)) & 0x0F;
@@ -397,11 +433,14 @@ int entry(gsp_t *c)
 bool register_wrestle_leaves(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    A = {s("process_ptrs"), s("punch_dtime1"), s("but_offs"), s("but_offs2"), s("joy_offs"), s("switches_cur"),
-         s("switches_down"), s("switches_up"), s("mv_tbl"), s("vln_right_rope"), s("vln_left_rope"),
+    bind_held_controls(s);
+    A = {s("process_ptrs"), s("punch_dtime1"), s("switches_down"), s("switches_up"), s("mv_tbl"), s("vln_right_rope"), s("vln_left_rope"),
          s("vln_right_matedge"), s("vln_left_matedge"), s("__blk335#xflip_table"), s("GAMSTATE"), s("start_offs")};
     if (!error.empty()) return false;
     const std::tuple<const char *, gsp_native_fn> regs[] = {
+        {"get_all_buttons_cur2", [](gsp_t *c){ read_held(c, HeldControls::both_buttons); return returns(c); }},
+        {"get_all_buttons_cur", [](gsp_t *c){ read_held(c, HeldControls::active_buttons); return returns(c); }},
+        {"get_all_sticks_cur", [](gsp_t *c){ read_held(c, HeldControls::active_sticks); return returns(c); }},
         {"get_opp_plyrmode", entry<get_opp_plyrmode>},
         {"get_opp_process", entry<get_opp_process>},
         {"get_process_ptr", entry<get_process_ptr>},

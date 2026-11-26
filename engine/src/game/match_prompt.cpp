@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the pre-match title and play-mode prompts.
+#include "game/held_controls.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/game.h"
@@ -9,7 +10,7 @@ namespace {
 struct {
     uint32_t objects, palette, sleep, top_plate, white_plate, yellow_text, white_text;
     uint32_t cursors, sound, suicide, palette_cycle;
-    uint32_t world_y, background_update, question_type, buttons, sticks;
+    uint32_t world_y, background_update, question_type;
 } prompt;
 uint32_t text_dim, text_next, after_flash_return;
 native::Probe highlighted("hilight: choice"), blink("flash_it: a flash");
@@ -268,9 +269,9 @@ int record_choice(gsp_t *c)
 int read_buttons(gsp_t *c)
 {
     native::hit(boxTick);
-    if (!call(c, prompt.buttons)) return 1;
+    poll_held_controls(c, HeldControls::active_buttons);
     if (!c->z) return record_choice(c);
-    if (!call(c, prompt.sticks)) return 1;
+    poll_held_controls(c, HeldControls::active_sticks);
     if (c->z) {
         if (!--c->r[A11]) return record_choice(c);
     } else if (c->r[A0] & 1u) {
@@ -357,6 +358,7 @@ int return_from_independent_choice(gsp_t *c, uint32_t parent)
 bool register_match_prompt(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_held_controls(s);
     bind_process_lists(s);
     bind_object_lists(s);
     text_dim = s("PROGRESS::__blk423.flash_it_loop.wake1");
@@ -367,7 +369,7 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
     palette_wake = s("PROGRESS::__blk423.pc_loop.wake");
     prompt = {s("sel_objects"), s("pal_getf"), s("PRCSLP"), s("DPLT_P2P"), s("DPLT_W_P"), s("WSF_Y_P"), s("WSF_W_P"),
               s("pcurs_obj"), s("triple_sound"), s("SUCIDE"), s("palette_cycle"), s("WORLDTLY"), s("BGND_UD1"),
-              s("question_type"), s("get_all_buttons_cur"), s("get_all_sticks_cur")};
+              s("question_type")};
     question = {s("belt_type"), s("royal_rumble"), s("MVEBAR_R"), s("SHADOW01"),
                 s("DPLT_P_P"), s("JUDDER_SHADOW"), s("hscore_colcyc"), s("setup_message"), s("print_string_C2"),
                 s("mess_objid"), s("belt_prompt_string"), s("rr_prompt_string"), s("sel_obj_tbl_t"), s("sel_obj_tbl_t1"),

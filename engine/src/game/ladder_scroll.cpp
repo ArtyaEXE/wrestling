@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the ladder's horizontal scroll and wrestler animations.
+#include "game/held_controls.h"
 #include "game/game.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
@@ -6,7 +7,7 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t x, temp_speed, processes, standing, start_pair, buttons;
+    uint32_t x, temp_speed, processes, standing, start_pair;
 } ladder;
 using native::hit;
 using native::Probe;
@@ -58,7 +59,7 @@ bool set_scroll_speed(gsp_t *c)
     }
 
     r[A5] = r[A9];
-    if (!call(c, ladder.buttons)) return false;
+    poll_held_controls(c);
     if (r[A0]) {
         hit(button_down);
         r[A5] <<= 1;
@@ -85,7 +86,8 @@ bool update_and_poll(gsp_t *c, bool scrolling)
     }
     c->r[A8] = ticks;
     if (scrolling) c->r[A9] = speed;
-    return call(c, ladder.buttons);
+    poll_held_controls(c);
+    return true;
 }
 
 int move_progress(gsp_t *c)
@@ -164,7 +166,7 @@ int wrestler_frame(gsp_t *c)
     hit(wrestler_tick);
     if constexpr (R == Role::Runner) {
         const auto speed = rd_long(c, ladder.temp_speed);
-        if (!call(c, ladder.buttons)) return 1;
+        poll_held_controls(c);
         wr_long(c, c->r[A13] + eq::plyr::OBJ_XVEL, c->r[A0] ? speed * 2 : speed);
     }
     if constexpr (R != Role::Defeated) {
@@ -300,14 +302,14 @@ int finish_ladder_scroll(gsp_t *c)
 bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_held_controls(s);
     bind_object_lists(s);
     pieces = {s("set_process_ptr"), s("obj_look"), s("D2ST2B03"), s("__blk462#wrestler_pal"),
               s("pal_getf"), s("shadow_p")};
     lineup = {{s("PRCLSP")}, s("PCNT"), s("NUM_OPPS"), s("NUM_OLD_OPPS"), s("WHICH_ZPOS_TABLE"),
               s("WHICH_ZPOS_TABLE_D"), s("waiting_addr"), s("dead_addr"), s("PROGRESS::__blk462.loop.wake"),
               s("PROGRESS::__blk462.loop1.wake"), s("PROGRESS::__blk462.loop2.wake")};
-    ladder = {s("WORLDTLX"), s("TEMP_SPEED"), s("process_ptrs"), s("standing_addr"), s("start_them_doing_stuff"),
-              s("get_all_buttons_cur2")};
+    ladder = {s("WORLDTLX"), s("TEMP_SPEED"), s("process_ptrs"), s("standing_addr"), s("start_them_doing_stuff")};
     progress = {s("BGND_UD1"), s("PRCSLP"), s("clever_addr"), s("taunting_addr"), s("WHICH_MUSIC"),
                 s("del_progress_icon"), s("PROGRESS::MOVE_PROGRESS.wake"), s("PROGRESS::STILL_PROGRESS.wake")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };

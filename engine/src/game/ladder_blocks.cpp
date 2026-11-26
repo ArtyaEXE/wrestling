@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the match ladder doors, block images, palettes and scrolling.
+#include "game/held_controls.h"
 #include "game/mproc.h"
 #include <utility>
 #include "game/game.h"
@@ -204,7 +205,7 @@ bool init_blocks(gsp_t *c)
 }
 struct {
     uint32_t sound, speed, delay, display, idle, renderer, ignore, shake, watch_pal, powerup,
-             buttons, shaker, close, powers, slide_wake, finish_wake, scroll_return;
+             shaker, close, powers, slide_wake, finish_wake, scroll_return;
 } door;
 constexpr uint32_t kNormalDelay = 20, kFastDelay = 200 / kNormalDelay;
 Probe start_open("OPEN_PROGRESS_SCREEN: open"), start_close("CLOSE_PROGRESS_SCREEN: close"),
@@ -273,7 +274,8 @@ int close_screen(gsp_t *c)
         const Frame frame(c);
         if (!setup_ladder_logos(c)) return 1;
     }
-    if (!call(c, door.sound, {{A0, 0x35}}) || !call(c, door.buttons)) return 1;
+    if (!call(c, door.sound, {{A0, 0x35}})) return 1;
+    poll_held_controls(c);
     const bool accelerated = c->r[A0] != 0;
     if (accelerated) hit(fast);
     c->r[A8] = accelerated ? kFastDelay : kNormalDelay;
@@ -322,10 +324,11 @@ int close_ladder_from_scroll(gsp_t *c)
 bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_held_controls(s);
     bind_process_lists(s);
     door = {s("triple_sound"), s("WHAT_SPEED"), s("WHAT_DELAY"), s("WHICH_SCREEN"), s("DUMRETS"),
             s("BLAST_OUT_PROGRESS_TRANS"), s("IGNORE_SPECIAL"), s("SCREEN_SHAKE"), s("LOOK_FOR_PALS"),
-            s("powerup_check"), s("get_all_buttons_cur2"),
+            s("powerup_check"),
             s("SHAKE_MY_WORLD"), s("CLOSE_PROGRESS_SCREEN"), s("JUST_LOOK_FOR_POWERS"),
             s("PROGRESS::MOVE_NEXT_BLOC.wake1"), s("PROGRESS::JUST_LOOK_FOR_POWERS.wake"), s("EXIT_PROGRESS") + 112};
     // The JSRP occupies 112 bits. CALLA del_progress_icon and RETP occupy the remaining 96.

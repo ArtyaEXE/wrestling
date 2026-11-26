@@ -534,8 +534,6 @@ MAYBE_BOUNCE_ROPE
 get_all_buttons_cur2
 get_all_buttons_cur
 get_all_sticks_cur
-0xFF814470   # get_all_buttons_cur2: return of get_but_val_cur (1)
-0xFF8144C0   # get_all_buttons_cur2: return of get_but_val_cur (2)
 wait_on_butn
 0xFF8D97B0   # wait_on_butn: return of SLEEPK 1
 0xFF8D97E0   # wait_on_butn: return of get_all_buttons_cur2

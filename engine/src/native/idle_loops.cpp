@@ -1,6 +1,7 @@
 // Processes that mostly have nothing to do in a tick: their "nothing" path natively (the check, then the sleep);
 // anything to do goes on in the original.
 #include "native/native.h"
+#include "game/held_controls.h"
 
 #include <utility>
 
@@ -12,72 +13,6 @@ enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 }
 
 constexpr uint32_t PRCLSP_A = 0xFF818490u;
 constexpr uint32_t PRCSLP_A = 0xFF818480u;
-
-// UTIL.ASM get_all_buttons_cur2: the buttons held by player 1 or 2 (get_but_val_cur of each, ORed) -> a0, Z if none.
-constexpr uint32_t GABC2 = 0xFF814420u, GABC2_R1 = 0xFF814470u, GABC2_R2 = 0xFF8144C0u;
-bool gabc2_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    if (at == GABC2_R1) goto r1;
-    if (at == GABC2_R2) goto r2;
-    LEAF_BLK(GABC2, 3);
-    c->r[A1] = 0;
-    c->z = 1;
-    c->r[A0] = 0;
-    c->z = 1;
-    if (!call_leaf(c, GABC2_R1, get_but_val_cur)) return false;
-r1:
-    LEAF_BLK(GABC2_R1, 3);
-    c->r[A1] |= c->r[A0];
-    c->z = c->r[A1] == 0;
-    c->r[A0] = 1;                                                   // movk
-    if (!call_leaf(c, GABC2_R2, get_but_val_cur)) return false;
-r2:
-    LEAF_BLK(GABC2_R2, 3);
-    c->r[A1] |= c->r[A0];
-    c->z = c->r[A1] == 0;
-    c->r[A0] = mov(c, c->r[A1]);
-    leaf_rets(c);
-    return true;
-}
-bool get_all_buttons_cur2(gsp_t *c, Blocks &blk) { return gabc2_at(c, blk, GABC2); }
-
-// UTIL.ASM get_all_buttons_cur / get_all_sticks_cur (laid out alike): what the players in the game (PSTATUS bits 0,
-// 1) hold, ORed -> a0, Z if nothing.
-template <uint32_t B, LeafFn GET>
-bool get_all_cur(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(B, 4);
-    c->r[A1] = 0;
-    c->z = 1;
-    c->r[A2] = mov_ld(c, 0x010F2260u, 0);                           // PSTATUS
-    c->z = !(c->r[A2] & 1);
-    if (!c->z) {
-        LEAF_BLK(B + 0x60, 2);
-        c->r[A0] = 0;
-        c->z = 1;
-        if (!call_leaf(c, B + 0xA0, GET)) return false;
-        LEAF_BLK(B + 0xA0, 1);
-        c->r[A1] |= c->r[A0];
-        c->z = c->r[A1] == 0;
-    }
-    LEAF_BLK(B + 0xB0, 2);
-    c->z = !((c->r[A2] >> 1) & 1);
-    if (!c->z) {
-        LEAF_BLK(B + 0xD0, 2);
-        c->r[A0] = 1;                                               // movk
-        if (!call_leaf(c, B + 0x110, GET)) return false;
-        LEAF_BLK(B + 0x110, 1);
-        c->r[A1] |= c->r[A0];
-        c->z = c->r[A1] == 0;
-    }
-    LEAF_BLK(B + 0x120, 2);
-    c->r[A0] = mov(c, c->r[A1]);
-    leaf_rets(c);
-    return true;
-}
-constexpr uint32_t GABC = 0xFF8142E0u, GASC = 0xFF813EC0u;
-template <uint32_t A>
-bool gabc2_entry(gsp_t *c, Blocks &blk) { return gabc2_at(c, blk, A); }
 
 // ATTRACT.ASM wait_on_butn (JSRP; a10 = ticks): SLEEPK 1 a tick until a button (the volume set, a sound: the
 // original) or a10 runs out (RETP).
@@ -102,7 +37,7 @@ bool wob_at(gsp_t *c, Blocks &blk, uint32_t at)
         return false;
     wake:
         LEAF_BLK(WOB_WAKE, 1);
-        if (!call_leaf(c, WOB_R, get_all_buttons_cur2)) return false;
+        game::poll_held_controls(c);
     r:
         LEAF_BLK(WOB_R, 1);
         if (!c->z) {
@@ -235,7 +170,7 @@ bool attract_wait_at(gsp_t *c, Blocks &blk, uint32_t at)
         return false;
     wake:
         LEAF_BLK(TOP + 0x50, 1);
-        if (!call_leaf(c, TOP + 0x80, get_all_buttons_cur2)) return false;
+        game::poll_held_controls(c);
     r:
         LEAF_BLK(TOP + 0x80, 1);
         if (!c->z) {
@@ -295,18 +230,13 @@ bool register_idle_loops(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<const char *, uint32_t> syms[] = {
         {"PRCLSP", PRCLSP_A},
-        {"get_all_buttons_cur2", GABC2}, {"get_all_buttons_cur", GABC}, {"get_all_sticks_cur", GASC}, {"wait_on_butn", WOB}, {"show_options_die", SHOW_OPTIONS_DIE}};
+        {"wait_on_butn", WOB}, {"show_options_die", SHOW_OPTIONS_DIE}};
     for (const auto &[name, addr] : syms)
         if (need(sym, name, error) != addr) {
             if (error.empty()) error = std::string("not laid out as expected (idle loops): ") + name;
             return false;
         }
-    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{GABC2, leaf_entry<get_all_buttons_cur2>},
-                                   {GABC, leaf_entry<get_all_cur<GABC, get_but_val_cur>>},
-                                   {GASC, leaf_entry<get_all_cur<GASC, get_stick_val_cur>>},
-                                   {GABC2_R1, leaf_entry<gabc2_entry<GABC2_R1>>},
-                                   {GABC2_R2, leaf_entry<gabc2_entry<GABC2_R2>>},
-                                   {WOB, leaf_entry<wob_entry<WOB>>},
+    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{WOB, leaf_entry<wob_entry<WOB>>},
                                    {WOB_WAKE, leaf_entry<wob_entry<WOB_WAKE>>},
                                    {WOB_R, leaf_entry<wob_entry<WOB_R>>},
                                    {WOB_NOBUTN, leaf_entry<wob_entry<WOB_NOBUTN>>},

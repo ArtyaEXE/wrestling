@@ -30,6 +30,14 @@ CORR = {
         ('dma window copy', '    video_set_window(&w.v, win.l, win.t, win.r, win.b);', '    (void)0;'),
     ],
     'engine/src/game/mproc.cpp': [
+        ('timer first combination', 'buttons == 0x7171u', 'buttons == 0x7170u', 'L_TIMER: attract: octopus check'),
+        ('timer octopus deadline', '!window && buttons == 0x0202u', 'window == 1 && buttons == 0x0202u', 'L_TIMER: create octopus page'),
+        ('timer octopus parent', 'r[A13] = lists.active;\n                if (!create', 'if (!create', 'L_TIMER: create octopus page'),
+        ('ltimer octo', 'timer.switches)) & 0x7f7fu', 'timer.switches)) & 0x7f7eu', 'L_TIMER: attract: octopus check'),
+        ('ltimer play', 'rd_word(c, timer.countdown), r[A1], 0', 'rd_word(c, timer.countdown), r[A1] + 1, 0', 'L_TIMER'),
+        ('timer elapsed', 'rd_word(c, timer.countdown), r[A1], 0', 'rd_word(c, timer.countdown), 1, 0', 'L_TIMER'),
+        ('timer reset interval', 'r[A0] = 5 * eq::display::TSEC;', 'r[A0] = 4 * eq::display::TSEC;', 'L_TIMER: create audit update'),
+        ('timer audit child', 'eq::game::AUDIT_UD_PID, timer.audit', 'eq::game::AMODE_PID, timer.audit', 'L_TIMER: create audit update'),
         ('targeted kill self', 'if (!gsp_sub(c, r[A13], target, 0)) return true;', 'if (false) return true;', 'KILL: one process'),
         ('kill missing error', 'report_error(c, lists.error, 6);', 'report_error(c, lists.error, 7);', 'KILL: process not found'),
         ('kill class protected id', 'if (!include_protected && static_cast<int32_t>(r[A14]) < 0)', 'if (false)', 'KILALL: protected ID'),
@@ -58,8 +66,6 @@ CORR = {
     'engine/src/native/mproc.cpp': [
         ('mainlp rand', '    c->r[A1] = gsp_add(c, c->r[A1], c->r[GSP_SP], 0);', '    c->r[A1] = gsp_add(c, c->r[A1], c->r[GSP_SP] + 1, 0);'),
         ('mainlp pcnt', '    c->r[A0] = gsp_add(c, c->r[A0], 1, 0);' + NL + '    gsp_st(c, PCNT_A, 1, c->r[A0]);', '    c->r[A0] = gsp_add(c, c->r[A0], 2, 0);' + NL + '    gsp_st(c, PCNT_A, 1, c->r[A0]);'),
-        ('ltimer play', '    c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1], 0);' + NL + '    gsp_st(c, PLAYTIMER, 0, c->r[A0]);', '    c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1] + 1, 0);' + NL + '    gsp_st(c, PLAYTIMER, 0, c->r[A0]);'),
-        ('ltimer octo', '        c->r[A0] &= 0x7F7F;', '        c->r[A0] &= 0x7F7E;'),
         ('sort y order', '    if (is_ge(c)) goto priok;                                       // next y >= current y', '    if (is_gt(c)) goto priok;'),
     ],
     'engine/src/native/crowd.cpp': [

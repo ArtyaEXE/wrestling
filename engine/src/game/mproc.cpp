@@ -13,6 +13,9 @@ native::Probe asleep("PRCSLP: a process sleeps"), waiting("prcd1: a process stil
 native::Probe created("GETPRC: a process"), exhausted("GETPRC: none free"), inserted_before("GETPRC_INSERT: before parent"),
     parent_missing("GETPRC_INSERT: parent missing"), transfer("XFERPROC"), large_stack("XFERPROC: a super process"),
     bad_wake("XFERPROC: wake below ROM");
+struct { uint32_t state, switches, octopus_window, elapsed, countdown, octopus, audit; } timer;
+native::Probe timer_tick("L_TIMER"), attract_tick("L_TIMER: attract: octopus check"),
+    octopus_page("L_TIMER: create octopus page"), audit_update("L_TIMER: create audit update");
 enum class Allocation { after, before, special };
 
 void save_context(gsp_t *c, uint32_t slot)
@@ -116,7 +119,7 @@ bool remove_class(gsp_t *c, bool include_protected)
 {
     native::hit(kill_class);
     auto &r = c->r;
-    // MPROC saves the caller’s two scratch registers in B0/B1 for the class walk.
+    // MPROC saves the callerвЂ™s two scratch registers in B0/B1 for the class walk.
     r[B0] = r[A2];
     r[B0 + 1] = r[A3];
     if (include_protected) r[A0] = gsp_sext(r[A0], c->fs[0]);
@@ -140,7 +143,7 @@ bool remove_class(gsp_t *c, bool include_protected)
         }
         link = slot;
     }
-    GSP_NZ(c, r[A3]); // Restoring the caller’s A3 sets the final flags.
+    GSP_NZ(c, r[A3]); // Restoring the callerвЂ™s A3 sets the final flags.
     c->v = 0;
     return true;
 }
@@ -196,6 +199,38 @@ bool dispatch_next(gsp_t *c)
     return true;
 }
 
+bool update_play_timer(gsp_t *c)
+{
+    native::hit(timer_tick);
+    auto &r = c->r;
+    if (rd_word(c, timer.state) == eq::game::INAMODE) {
+        native::hit(attract_tick);
+        const auto buttons = ~native::in_word(c, native::kInSwitch, rd_long(c, timer.switches)) & 0x7f7fu;
+        auto window = static_cast<int32_t>(rd_word(c, timer.octopus_window));
+        if (window <= 0 && buttons == 0x7171u) window = eq::display::TSEC;
+        if (window > 0) {
+            wr_word(c, timer.octopus_window, --window);
+            if (!window && buttons == 0x0202u) {
+                native::hit(octopus_page);
+                r[A13] = lists.active;
+                if (!create(c, eq::game::AMODE_PID, timer.octopus)) return false;
+            }
+        }
+    }
+    r[A1] = rd_word(c, timer.elapsed);
+    r[A0] = gsp_sub(c, rd_word(c, timer.countdown), r[A1], 0);
+    wr_word(c, timer.countdown, r[A0]);
+    if (c->z || (c->n ^ c->v)) {
+        native::hit(audit_update);
+        if (!create(c, eq::game::AUDIT_UD_PID, timer.audit)) return false;
+        r[A0] = 5 * eq::display::TSEC;
+        GSP_NZ(c, r[A0]);
+        c->v = 0;
+    }
+    wr_word(c, timer.countdown, r[A0]);
+    return true;
+}
+
 bool remove_process(gsp_t *c)
 {
     native::hit(kill_one);
@@ -235,7 +270,9 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_process_lists(s);
+    timer = {s("GAMSTATE"), s("_switch_addr"), s("OCT_FLG"), s("dirqtimer"), s("playtimer"), s("octopus_page"), s("audit_ud")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("L_TIMER"), [](gsp_t *c) { return update_play_timer(c) ? returns(c) : 1; }},
         {s("GETPRC"), [](gsp_t *c) { return create_process(c) ? returns(c) : 1; }},
         {s("GETPRC_INSERT"), [](gsp_t *c) { return allocate_process(c, Allocation::before) ? returns(c) : 1; }},
         {s("GETSPRC"), [](gsp_t *c) { return allocate_process(c, Allocation::special) ? returns(c) : 1; }},

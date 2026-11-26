@@ -1,9 +1,4 @@
-// MPROC.ASM: the process scheduler's sleep and dispatch (the multitasker).
-//  - PRCSLP (a process sleeps a0 ticks; its wake address is the return address on the stack) / PRCLSP (the same,
-//    wake address in a7): save the wake address, a8-a11 and the process stack pointer (a12) in the process, and the
-//    sleep time;
-//  - prcd1: the next process on the active list counts its sleep down; the first one due is resumed (its saved
-//    registers, `jump a7`: control goes to it); the end of the list returns to process_dispatch's caller.
+// MPROC.ASM process dispatch and WRESTLE.ASM main loop.
 #include "native/native.h"
 #include "game/mproc.h"
 
@@ -15,75 +10,6 @@ namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
-// ---- AUDIT.ASM L_TIMER (process_dispatch each tick): in attract, the octopus page switch combination (its GETPRC:
-// the original); then the play timer counts down by dirqtimer, at 0 the audit process (GETPRC: the original).
-namespace lt {
-constexpr uint32_t L_TIMER = 0xFF903D40u, OCTO_GO = 0xFF903F30u, NO_CK_OCTO = 0xFF903FE0u, AUDIT_GO = 0xFF904090u;
-constexpr uint32_t GAMSTATE_A = 0x010F27E0u, SWITCH_ADDR = 0x010F2150u, OCT_FLG = 0x01162AC0u,
-                   DIRQTIMER_A = 0x0105C250u, PLAYTIMER = 0x011629E0u;
-Probe p_lt("L_TIMER"), p_lt_amode("L_TIMER: attract: octopus check"), p_lt_octo("L_TIMER: octopus page (the original)"),
-    p_lt_audit("L_TIMER: audit time (the original)");
-}  // namespace lt
-
-bool l_timer(gsp_t *c, Blocks &blk)
-{
-    using namespace lt;
-    hit(p_lt);
-    LEAF_BLK(L_TIMER, 3);
-    c->r[A0] = mov_ld(c, GAMSTATE_A, 0);
-    gsp_sub(c, c->r[A0], 1, 0);                                     // INAMODE
-    if (c->z) {
-        hit(p_lt_amode);
-        LEAF_BLK(0xFF903DA0u, 6);
-        c->r[A0] = mov_ld(c, SWITCH_ADDR, 1);
-        c->r[A0] = in_word(c, kInSwitch, c->r[A0]);
-        c->r[A0] = ~c->r[A0];
-        c->z = c->r[A0] == 0;
-        c->r[A0] &= 0x7F7F;
-        c->z = c->r[A0] == 0;
-        c->r[A1] = mov_ld(c, OCT_FLG, 0);
-        bool go = true;
-        if (!is_gt(c)) {
-            LEAF_BLK(0xFF903E60u, 2);
-            gsp_sub(c, c->r[A0], 0x7171, 0);
-            if (!c->z) {
-                go = false;
-            } else {
-                LEAF_BLK(0xFF903E90u, 1);
-                c->r[A1] = mov(c, 0x35);                            // TSEC
-            }
-        }
-        if (go) {
-            LEAF_BLK(0xFF903EB0u, 3);                               // #p2
-            c->r[A1] = gsp_sub(c, c->r[A1], 1, 0);
-            gsp_st(c, OCT_FLG, 0, c->r[A1]);
-            if (!is_gt(c)) {
-                LEAF_BLK(0xFF903F00u, 2);
-                gsp_sub(c, c->r[A0], 0x202, 0);
-                if (c->z) {
-                    hit(p_lt_octo);
-                    continue_original(c, OCTO_GO);
-                    return false;
-                }
-            }
-        }
-    }
-    LEAF_BLK(NO_CK_OCTO, 5);                                        // #NO_CK_OCTO
-    c->r[A1] = mov_ld(c, DIRQTIMER_A, 0);
-    c->r[A0] = mov_ld(c, PLAYTIMER, 0);
-    c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1], 0);
-    gsp_st(c, PLAYTIMER, 0, c->r[A0]);
-    if (!is_gt(c)) {
-        hit(p_lt_audit);
-        continue_original(c, AUDIT_GO);
-        return false;
-    }
-    LEAF_BLK(0xFF904130u, 2);                                       // #not5
-    gsp_st(c, PLAYTIMER, 0, c->r[A0]);
-    leaf_rets(c);
-    return true;
-}
-
 // ---- process_dispatch: the object list's z/y sort, the wait for the display interrupt, L_TIMER, then prcd1 --------
 // The display interrupt can come at any block of the sort and of the wait (RETI returns there): every block is an
 // entry of its own.
@@ -91,7 +17,7 @@ namespace pd {
 constexpr uint32_t ENTRY = 0xFF818180u, LP = 0xFF8181F0u, YZ0 = 0xFF818260u, YZ0_LT = 0xFF8182C0u,
                    YZ0_Y = 0xFF8182D0u, PRISWAP = 0xFF8182F0u, PRIOK = 0xFF818380u, YZLP = 0xFF8183C0u,
                    AGAIN = 0xFF8183E0u, LP2 = 0xFF818400u, TIMER = 0xFF818440u, AFTER_TIMER = 0xFF818470u;
-constexpr uint32_t ACTIVE = 0x01000000u, OBJLST = 0x01000060u, DIRQTIMER = 0x0105C250u, L_TIMER = 0xFF903D40u;
+constexpr uint32_t ACTIVE = 0x01000000u, OBJLST = 0x01000060u, DIRQTIMER = 0x0105C250u;
 constexpr uint32_t OZPOS = 0xD0, OYPOS = 0xB0;
 Probe p_pd("process_dispatch"), p_pd_swap("process_dispatch: sort: swap"), p_pd_again("process_dispatch: sort again"),
     p_pd_wait("process_dispatch: waiting for the display interrupt");
@@ -178,7 +104,9 @@ lp2:
         hit(p_pd_wait);
     }
     LEAF_BLK(TIMER, 1);
-    if (!call_leaf(c, AFTER_TIMER, l_timer)) return false;          // calla L_TIMER
+    gsp_push(c, AFTER_TIMER);
+    if (!game::update_play_timer(c)) return false;
+    leaf_rets(c);
 after_timer:
     LEAF_BLK(AFTER_TIMER, 1);                                       // jruc prcd1
     return game::dispatch_next(c);
@@ -257,13 +185,12 @@ bool register_mproc(const SymbolLookup &sym, std::string &error)
 {
     if (!game::register_process_lifecycle(sym, error)) return false;
     // (yz0 / priswap / priok / yzlp exist twice: DISPLAY.ASM obj_yzsort has the same labels; checked by address.)
-    if (sym("process_dispatch") != pd::ENTRY || sym("L_TIMER") != pd::L_TIMER ||
+    if (sym("process_dispatch") != pd::ENTRY ||
         sym("dirqtimer") != pd::DIRQTIMER || sym("OBJLST") != pd::OBJLST || sym("ACTIVE") != pd::ACTIVE) {
         error = "MPROC.ASM is not laid out as expected (process_dispatch)";
         return false;
     }
-    if (!register_leaves(sym, error, {{"L_TIMER", lt::L_TIMER, leaf_entry<l_timer>},
-                                      {"mainlp", ml::MAINLP, leaf_entry<mainlp_entry<ml::MAINLP>>},
+    if (!register_leaves(sym, error, {{"mainlp", ml::MAINLP, leaf_entry<mainlp_entry<ml::MAINLP>>},
                                       {"process_dispatch", pd::ENTRY, leaf_entry<process_dispatch_entry<pd::ENTRY>>}}))
         return false;
     if (sym("mainpok") != ml::MAINPOK || sym("switch_unstack") != ml::UNSTACK || sym("RAND") != ml::RAND_A ||

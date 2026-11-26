@@ -1,5 +1,5 @@
 #include "machine/machine.h"
-#include "game/game.h"
+#include "palette_calls.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -61,20 +61,20 @@ int check_cursor()
                                             mod->fn(&c);
                                             continue;
                                         }
+                                        if (c.pc == snd) {
+                                            prompt_bench::sound<true>(&c);
+                                            continue;
+                                        }
                                         State e{};
                                         e[0] = c.pc;
                                         e[1] = gsp_get_st(&c);
                                         e[2] = gsp_rd(&c, c.r[15], 32);
                                         std::copy_n(c.r, 32, e.begin() + 3);
                                         events.push_back(e);
-                                        if (c.pc == snd) {
-                                            c.r[0] = 0xa5a5;
-                                            c.r[1] = 0x5a5a;
-                                        }
                                         if (c.pc == sl) {
                                             const auto field = c.r[9] + 0xf0;
                                             gsp_wr(&c, field, 16, gsp_rd(&c, field, 16) ^ 0x400u);
-                                        } else if (c.pc != snd) {
+                                        } else {
                                             printf("unexpected target %08x\n", c.pc);
                                             return false;
                                         }
@@ -84,14 +84,18 @@ int check_cursor()
                                 };
                                 std::vector<State> actual, want;
                                 gsp_native_clear();
+                                prompt_bench::sounds.clear();
                                 if (!run(want)) return 2;
+                                const auto sounds = prompt_bench::sounds;
+                                prompt_bench::sounds.clear();
                                 auto expected = m.ram;
                                 auto wanted = c;
                                 std::copy(ram.begin(), ram.end(), m.ram.begin());
                                 c = initial;
                                 if (!game::register_match_prompt(sym, error)) return 2;
+                                if (!gsp_native_register(snd, 1, prompt_bench::sound<true>, "bench sound")) return 2;
                                 if (!run(actual)) return 2;
-                                if (!gsp_native_find(addr)->calls || actual != want || m.ram != expected ||
+                                if (!gsp_native_find(addr)->calls || actual != want || sounds != prompt_bench::sounds || !prompt_bench::same_ram(m.ram, expected, std::min(initial.r[15], c.r[15])) ||
                                     std::memcmp(c.r, wanted.r, sizeof c.r) ||
                                     gsp_get_st(&c) != gsp_get_st(&wanted)) {
                                     printf("mismatch addr=%x status=%u button=%u ticks=%u RAM=%d events=%zu/%zu "

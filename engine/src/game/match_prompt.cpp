@@ -9,54 +9,33 @@ struct {
     uint32_t cursors, sound, suicide, palette_cycle;
     uint32_t world_y, background_update, highlight, question_type, ind_select, buttons, sticks;
 } prompt;
-constexpr uint32_t palette_returns[] = {0xff9b4990u, 0xff9b4a80u, 0xff9b4b70u, 0xff9b4c60u};
-constexpr uint32_t kBright = 0xff9b4dd0u, kDim = 0xff9b4eb0u, kFlashed = 0xff9b4f90u, kAfterFlashReturn = 0xff9b4fe0u;
+uint32_t text_dim, text_next, after_flash_return;
 native::Probe highlighted("hilight: choice"), blink("flash_it: a flash");
 
-uint32_t next_object(gsp_t *c)
-{
-    const auto object = native::mov_ld(c, c->r[A10], 1);
-    c->r[A10] += c->fs[1];
-    return object;
-}
-
-template<unsigned Index>
-int choose_palette(gsp_t *c)
-{
-    const bool selected = (c->r[A9] == 0) == (Index < 2);
-    const auto palette = (Index & 1) ? (selected ? prompt.yellow_text : prompt.white_text)
-                                     : (selected ? prompt.top_plate : prompt.white_plate);
-    c->r[A0] = native::mov(c, palette);
-    return native::call_original(c, prompt.palette, palette_returns[Index]);
-}
-
-template<unsigned Index>
-int apply_palette(gsp_t *c)
-{
-    c->r[A11] = next_object(c);
-    gsp_st(c, c->r[A11] + eq::display::OPAL, 0, c->r[A0]);
-    if constexpr (Index < 3) {
-        return choose_palette<Index + 1>(c);
-    } else {
-        native::pop_regs(c, {A11, A10, A9, A0});
-        return returns(c);
-    }
-}
-
-int highlight(gsp_t *c)
+// The original saves A0, A9, A10 and A11 before calling the palette allocator.
+bool highlight_prompt(gsp_t *c)
 {
     native::hit(highlighted);
-    auto &r = c->r;
-    native::push_regs(c, {A0, A9, A10, A11});
-    r[A10] = prompt.objects;
+    const auto choice = c->r[A9], saved_a0 = c->r[A0];
     for (unsigned slot = 0; slot < 8; ++slot) {
-        r[A11] = next_object(c);
-        const auto control = rd_word(c, r[A11] + eq::display::OCTRL);
+        const auto object = rd_long(c, prompt.objects + 32 * slot);
+        const auto control = rd_word(c, object + eq::display::OCTRL);
         const bool middle = slot >= 2 && slot < 6;
-        r[A14] = middle == (r[A9] != 0) ? control | 2u : control & ~2u;
-        gsp_st(c, r[A11] + eq::display::OCTRL, 0, r[A14]);
+        c->r[A14] = middle == (choice != 0) ? control | 2u : control & ~2u;
+        wr_word(c, object + eq::display::OCTRL, c->r[A14]);
     }
-    return choose_palette<0>(c);
+    for (unsigned index = 0; index < 4; ++index) {
+        const bool selected = (choice == 0) == (index < 2);
+        const auto palette = (index & 1) ? (selected ? prompt.yellow_text : prompt.white_text)
+                                         : (selected ? prompt.top_plate : prompt.white_plate);
+        if (!call(c, prompt.palette, {{A0, palette}}, 5)) return false; // TODO(pal): call -> C++
+        const auto object = rd_long(c, prompt.objects + 32 * (8 + index));
+        wr_word(c, object + eq::display::OPAL, c->r[A0]);
+        GSP_NZ(c, object);
+        c->v = 0;
+    }
+    c->r[A0] = saved_a0;
+    return true;
 }
 
 template<bool Bright>
@@ -64,11 +43,13 @@ int flash_phase(gsp_t *c)
 {
     if constexpr (Bright) native::hit(blink);
     const auto address = c->r[A8] + eq::display::OCTRL;
-    const auto control = native::mov_ld(c, address, 0);
+    const auto control = rd_word(c, address);
+    c->n = control >> 31;
+    c->v = 0;
     c->r[A9] = Bright ? (control | 8u) & ~2u : (control & ~8u) | 2u;
     c->z = c->r[A9] == 0;
     gsp_st(c, address, 0, c->r[A9]);
-    return sleep(c, prompt.sleep, 3, Bright ? kDim : kFlashed);
+    return sleep(c, prompt.sleep, 3, Bright ? text_dim : text_next);
 }
 
 int start_flash(gsp_t *c)
@@ -87,60 +68,38 @@ int start_flash(gsp_t *c)
 int finish_flash(gsp_t *c)
 {
     if (--c->r[A11]) return flash_phase<true>(c);
-    c->r[A9] = native::mov_ld(c, c->r[A12], 1);
+    c->r[A9] = rd_long(c, c->r[A12]);
+    GSP_NZ(c, c->r[A9]);
+    c->v = 0;
     c->r[A12] += c->fs[1];
     c->pc = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
-    c->r[A7] = kAfterFlashReturn;
+    c->r[A7] = after_flash_return;
     return 1;
 }
-constexpr uint32_t cursor_sound_returns[] = {0xff9b8930u, 0xff9b8ae0u};
-constexpr uint32_t kCursorSound = 0xff9b85a0u, kCursorBright = 0xff9b8600u;
-constexpr uint32_t kCursorDim = 0xff9b86e0u, kCursorFlashed = 0xff9b87a0u;
+uint32_t cursor_dim, cursor_next;
 native::Probe cursorMoved("set_pcurs_pos: changed row"), cursorSkipped("flash_pcurs: nothing picked"),
               cursorBlink("flash_pcurs: a flash");
 
-uint32_t next_cursor(gsp_t *c)
+bool position_cursors(gsp_t *c)
 {
-    const auto object = native::mov_ld(c, c->r[A8], 1);
-    c->r[A8] += c->fs[1];
-    return object;
-}
-
-template<unsigned Player> int position_cursor(gsp_t *c);
-
-template<unsigned Player>
-int write_cursor_row(gsp_t *c)
-{
-    gsp_st(c, c->r[A0] + eq::display::OYPOS, 0, c->r[A1]);
-    c->r[A0] = next_cursor(c);
-    c->r[A1] = gsp_sub(c, c->r[A1], 8, 0);
-    gsp_st(c, c->r[A0] + eq::display::OYPOS, 0, c->r[A1]);
-    if constexpr (Player == 0) return position_cursor<1>(c);
-    return returns(c);
-}
-
-template<unsigned Player>
-int after_cursor_sound(gsp_t *c)
-{
-    c->r[A1] = native::pop_l(c);
-    c->r[A0] = native::pop_l(c);
-    return write_cursor_row<Player>(c);
-}
-
-template<unsigned Player>
-int position_cursor(gsp_t *c)
-{
-    if constexpr (Player == 0) c->r[A8] = prompt.cursors;
-    c->r[A0] = next_cursor(c);
-    c->r[A1] = (c->r[A9] & (1u << Player)) ? 184 + 256 : 93 + 256;
-    c->r[A2] = native::mov_ld(c, c->r[A0] + eq::display::OYPOS, 0);
-    if (gsp_sub(c, c->r[A2], c->r[A1], 0) == 0) return write_cursor_row<Player>(c);
-    native::hit(cursorMoved);
-    native::push_l(c, c->r[A0]);
-    native::push_l(c, c->r[A1]);
-    c->r[A0] = native::mov(c, 0xc7);
-    return native::call_original(c, prompt.sound, cursor_sound_returns[Player]);
+    c->r[A8] = prompt.cursors;
+    for (unsigned player = 0; player < 2; ++player) {
+        const auto cursor = rd_long(c, c->r[A8]);
+        c->r[A8] += 32;
+        const uint32_t row = (c->r[A9] & (1u << player)) ? 440 : 349;
+        c->r[A2] = rd_word(c, cursor + eq::display::OYPOS);
+        if (c->r[A2] != row) {
+            native::hit(cursorMoved);
+            if (!call(c, prompt.sound, {{A0, 0xc7}}, 3)) return false;
+        }
+        wr_word(c, cursor + eq::display::OYPOS, row);
+        c->r[A0] = rd_long(c, c->r[A8]);
+        c->r[A8] += 32;
+        c->r[A1] = gsp_sub(c, row, 8, 0);
+        wr_word(c, c->r[A0] + eq::display::OYPOS, c->r[A1]);
+    }
+    return true;
 }
 
 template<bool Bright>
@@ -149,32 +108,32 @@ int cursor_phase(gsp_t *c)
     const auto address = c->r[A9] + eq::display::OCTRL;
     if constexpr (Bright) {
         native::hit(cursorBlink);
-        c->r[A8] = (native::mov_ld(c, address, 0) | 8u) & ~2u;
+        const auto control = rd_word(c, address);
+        c->n = control >> 31;
+        c->v = 0;
+        c->r[A8] = (control | 8u) & ~2u;
     } else {
         // The dim phase uses the value saved before sleep, even if the object changed.
         c->r[A8] = (c->r[A8] & ~8u) | 2u;
     }
     c->z = c->r[A8] == 0;
     gsp_st(c, address, 0, c->r[A8]);
-    return sleep(c, prompt.sleep, 3, Bright ? kCursorDim : kCursorFlashed);
+    return sleep(c, prompt.sleep, 3, Bright ? cursor_dim : cursor_next);
 }
 
 int start_cursor_flash(gsp_t *c)
 {
-    if (!native::mov(c, c->r[A10])) {
+    GSP_NZ(c, c->r[A10]);
+    c->v = 0;
+    if (!c->r[A10]) {
         native::hit(cursorSkipped);
         return die(c, prompt.suicide);
     }
     c->r[A10] = prompt.cursors;
     if (c->r[A11]) c->r[A10] = gsp_add(c, c->r[A10], 64, 0);
-    c->r[A0] = native::mov(c, 0xcb);
-    return native::call_original(c, prompt.sound, kCursorSound);
-}
-
-int light_cursor(gsp_t *c)
-{
-    c->r[A9] = native::mov_ld(c, c->r[A10], 1);
-    c->r[A14] = native::mov(c, 0x0101);
+    if (!call(c, prompt.sound, {{A0, 0xcb}})) return 1;
+    c->r[A9] = rd_long(c, c->r[A10]);
+    c->r[A14] = 0x0101;
     gsp_st(c, c->r[A9] + eq::display::OCONST, 0, c->r[A14]);
     c->r[A11] = 3;
     return cursor_phase<true>(c);
@@ -188,7 +147,7 @@ int finish_cursor_blink(gsp_t *c)
 
 constexpr uint32_t kScroll = 0xff9b68d0u, kScrolled = 0xff9b69d0u, kScrollWake = 0xff9b6a10u;
 constexpr uint32_t kScrollDone = 0xff9b6a20u, kPlaced = 0xff9b6ab0u, kAsk = 0xff9b6af0u;
-constexpr uint32_t kWaitChoice = 0xff9b6bd0u, kChoiceSound = 0xff9b6c40u, kChoiceSleep = 0xff9b6c70u;
+constexpr uint32_t kWaitChoice = 0xff9b6bd0u, kChoiceSound = 0xff9b6c40u;
 constexpr uint32_t kReadButtons = 0xff9b6cb0u, kButtons = 0xff9b6ce0u, kStick = 0xff9b6d20u, kPicked = 0xff9b6e10u;
 native::Probe scrollTick("get ready: the question box comes down: a tick"), independent("get ready: the question box: ind_select"),
               boxTick("get ready: question box: a tick");
@@ -220,7 +179,11 @@ int wait_choice(gsp_t *c)
 int highlight_choice(gsp_t *c)
 {
     c->r[A10] = native::mov(c, c->r[A9]);
-    return native::call_original(c, prompt.highlight, kChoiceSleep);
+    {
+        Frame highlight_frame(c);
+        if (!highlight_prompt(c)) return 1;
+    }
+    return sleep(c, prompt.sleep, 1, kReadButtons);
 }
 
 int ask_question(gsp_t *c)
@@ -262,16 +225,28 @@ int after_stick(gsp_t *c)
 }
 
 
-constexpr uint32_t kPaletteNext = 0xff9b5490u, kPaletteFound = 0xff9b54e0u, kPaletteWake = 0xff9b5590u;
+uint32_t palette_wake;
 native::Probe paletteStep("palette_cycle: a step");
 
 int next_prompt_palette(gsp_t *c)
 {
-    c->r[A0] = native::mov_ld(c, c->r[A10], 1);
-    c->r[A10] += c->fs[1];
-    if (!c->r[A0]) return native::continue_original(c, prompt.palette_cycle);
+    // Both prompt palette tables wrap at their zero terminator.
+    auto palette = rd_long(c, c->r[A10]);
+    if (!palette) {
+        c->r[A10] = c->r[A8];
+        c->r[A11] = c->r[A9];
+        palette = rd_long(c, c->r[A10]);
+    }
+    c->r[A10] += 32;
     native::hit(paletteStep);
-    return native::call_original(c, prompt.palette, kPaletteFound);
+    if (!call(c, prompt.palette, {{A0, palette}})) return 1; // TODO(pal): call -> C++
+    for (const auto offset : {0u, 32u}) {
+        c->r[A14] = rd_long(c, c->r[A11] + offset);
+        wr_word(c, c->r[A14] + eq::display::OPAL, c->r[A0]);
+    }
+    GSP_NZ(c, c->r[A14]);
+    c->v = 0;
+    return sleep(c, prompt.sleep, 4, palette_wake);
 }
 
 int start_palette_cycle(gsp_t *c)
@@ -281,46 +256,37 @@ int start_palette_cycle(gsp_t *c)
     return next_prompt_palette(c);
 }
 
-int apply_pair_palette(gsp_t *c)
-{
-    for (const auto offset : {0u, 32u}) {
-        c->r[A14] = native::mov_ld(c, c->r[A11] + offset, 1);
-        gsp_st(c, c->r[A14] + eq::display::OPAL, 0, c->r[A0]);
-    }
-    return sleep(c, prompt.sleep, 4, kPaletteWake);
-}
-
 } // namespace
 
 bool register_match_prompt(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    text_dim = s("PROGRESS::__blk423.flash_it_loop.wake1");
+    text_next = s("PROGRESS::__blk423.flash_it_loop.wake2");
+    after_flash_return = s("belt_prompt_setup");
+    cursor_dim = s("PROGRESS::__blk462.fp_loop.wake1");
+    cursor_next = s("PROGRESS::__blk462.fp_loop.wake2");
+    palette_wake = s("PROGRESS::__blk423.pc_loop.wake");
     prompt = {s("sel_objects"), s("pal_getf"), s("PRCSLP"), s("DPLT_P2P"), s("DPLT_W_P"), s("WSF_Y_P"), s("WSF_W_P"),
               s("pcurs_obj"), s("triple_sound"), s("SUCIDE"), s("palette_cycle"), s("WORLDTLY"), s("BGND_UD1"),
               s("hilight"), s("question_type"), s("ind_select"), s("get_all_buttons_cur"), s("get_all_sticks_cur")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
-        {s("hilight"), highlight, "hilight"}, {palette_returns[0], apply_palette<0>, "hilight: top plate"},
-        {palette_returns[1], apply_palette<1>, "hilight: top text"}, {palette_returns[2], apply_palette<2>, "hilight: bottom plate"},
-        {palette_returns[3], apply_palette<3>, "hilight: bottom text"}, {s("flash_it"), start_flash, "flash_it"},
-        {kBright, flash_phase<true>, "flash_it: brighten"}, {kDim, flash_phase<false>, "flash_it: dim"},
-        {kFlashed, finish_flash, "flash_it: next blink"},
-        {s("set_pcurs_pos"), position_cursor<0>, "set_pcurs_pos"},
-        {cursor_sound_returns[0], after_cursor_sound<0>, "set_pcurs_pos: first row"},
-        {cursor_sound_returns[1], after_cursor_sound<1>, "set_pcurs_pos: second row"},
-        {s("flash_pcurs"), start_cursor_flash, "flash_pcurs"}, {kCursorSound, light_cursor, "flash_pcurs: set white"},
-        {kCursorBright, cursor_phase<true>, "flash_pcurs: brighten"}, {kCursorDim, cursor_phase<false>, "flash_pcurs: dim"},
-        {kCursorFlashed, finish_cursor_blink, "flash_pcurs: next blink"},
+        {s("hilight"), [](gsp_t *c) { return highlight_prompt(c) ? returns(c) : 1; }, "hilight"},
+        {s("flash_it"), start_flash, "flash_it"},
+        {text_dim, flash_phase<false>, "flash_it: dim"}, {text_next, finish_flash, "flash_it: next blink"},
+        {s("set_pcurs_pos"), [](gsp_t *c) { return position_cursors(c) ? returns(c) : 1; }, "set_pcurs_pos"},
+        {s("flash_pcurs"), start_cursor_flash, "flash_pcurs"}, {cursor_dim, cursor_phase<false>, "flash_pcurs: dim"},
+        {cursor_next, finish_cursor_blink, "flash_pcurs: next blink"},
         {kScroll, scroll_prompt, "prompt: scroll in"}, {kScrollWake, scroll_prompt, "prompt: next scroll"},
         {kScrolled, [](gsp_t *c){ return sleep(c, prompt.sleep, 1, kScrollWake); }, "prompt: scroll sleep"},
         {kScrollDone, place_prompt, "prompt: place"}, {kPlaced, [](gsp_t *c){ return sleep(c, prompt.sleep, 1, kAsk); }, "prompt: placed"},
         {kAsk, ask_question, "prompt: ask"}, {kWaitChoice, wait_choice, "prompt: wait for choice"},
         {kChoiceSound, highlight_choice, "prompt: choice sound"},
-        {kChoiceSleep, [](gsp_t *c){ return sleep(c, prompt.sleep, 1, kReadButtons); }, "prompt: wait for input"},
         {kReadButtons, read_buttons, "prompt: read buttons"}, {kButtons, after_buttons, "prompt: check buttons"},
         {kStick, after_stick, "prompt: move choice"},
-        {prompt.palette_cycle, start_palette_cycle, "palette_cycle"}, {kPaletteNext, next_prompt_palette, "palette_cycle: next"},
-        {kPaletteFound, apply_pair_palette, "palette_cycle: update both sprites"}, {kPaletteWake, next_prompt_palette, "palette_cycle: wake"}
+        {prompt.palette_cycle, start_palette_cycle, "palette_cycle"},
+        {palette_wake, next_prompt_palette, "palette_cycle: wake"}
     };
     if (!error.empty()) return false;
     for (const auto &[addr, fn, name] : entries) {

@@ -162,7 +162,7 @@ def wake_symbols(asm):
         for label, addresses in sites.items():
             for index, address in enumerate(addresses, 1):
                 suffix = '' if len(addresses) == 1 else str(index)
-                yield address, f'{mod.name.upper()}::{label}.wake{suffix}', mod.name
+                yield address, f'{mod.name.upper()}::{label.replace("#", ".")}.wake{suffix}', mod.name
 
 
 def natives(path, asm):

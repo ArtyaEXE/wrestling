@@ -433,13 +433,9 @@ obj_off
 0xFF9B6D20   # get ready: question box: return of get_all_sticks_cur
 hilight
 set_pcurs_pos
-0xFF9B8930   # set_pcurs_pos: first movement sound
-0xFF9B8AE0   # set_pcurs_pos: second movement sound
 flash_pcurs
-0xFF9B85A0   # flash_pcurs: return of triple_sound
-0xFF9B8600   # flash_pcurs: #fp_loop
-0xFF9B86E0   # flash_pcurs: return of SLEEPK 3
-0xFF9B87A0   # flash_pcurs: return of SLEEPK 3 (the second)
+PROGRESS::__blk462.fp_loop.wake1
+PROGRESS::__blk462.fp_loop.wake2
 palette_cycle
 SET_IMAGE_AND_FLASH
 SET_SCROLL_SPEED
@@ -476,13 +472,8 @@ NO_CLEAR_OUT_PALS
 0xFF9B6AB0   # #move_done: return of BGND_UD1
 0xFF9B6AF0   # #move_done: return of SLEEPK 1
 flash_it
-0xFF9B4990   # hilight: palette return for top plate
-0xFF9B4A80   # hilight: palette return for top text
-0xFF9B4B70   # hilight: palette return for bottom plate
-0xFF9B4C60   # hilight: palette return for bottom text
-0xFF9B4DD0   # flash_it: #flash_it_loop
-0xFF9B4EB0   # flash_it: return of SLEEPK 3
-0xFF9B4F90   # flash_it: return of SLEEPK 3 (the second)
+PROGRESS::__blk423.flash_it_loop.wake1
+PROGRESS::__blk423.flash_it_loop.wake2
 SHAKE_MY_WORLD
 RANDOM_FLASHES
 RANDOM_2
@@ -557,9 +548,7 @@ PROGRESS::CHECK_BUT_DOWN.wake
 PROGRESS::CHECK_BUT_UP.wake
 DO_CROWD_FLASH
 PROGRESS::DO_CROWD_FLASH.wake
-0xFF9B5490   # palette_cycle: #pc_loop
-0xFF9B54E0   # palette_cycle: return of pal_getf
-0xFF9B5590   # palette_cycle: return of SLEEPK 4
+PROGRESS::__blk423.pc_loop.wake
 ind_select
 0xFF9B7BF0   # get ready: 2 player question: #sel_wait
 0xFF9B7D30   # get ready: 2 player question: #set_curs

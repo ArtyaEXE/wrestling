@@ -1,5 +1,5 @@
 #include "machine/machine.h"
-#include "game/game.h"
+#include "palette_calls.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -55,15 +55,14 @@ int check_prompt()
                                     mod->fn(&c);
                                     continue;
                                 }
+                                if (c.pc == pal) { prompt_bench::palette(&c); continue; }
                                 State e{};
                                 e[0] = c.pc;
                                 e[1] = gsp_get_st(&c);
                                 e[2] = gsp_rd(&c, c.r[15], 32);
                                 std::copy_n(c.r, 32, e.begin() + 3);
                                 events.push_back(e);
-                                if (c.pc == pal)
-                                    c.r[0] = native::mov(&c, (c.r[0] >> 4) & 0xffffu);
-                                else if (c.pc != sl) {
+                                if (c.pc != sl) {
                                     printf("unexpected target %08x\n", c.pc);
                                     return false;
                                 }
@@ -73,14 +72,19 @@ int check_prompt()
                         };
                         std::vector<State> actual, want;
                         gsp_native_clear();
+                        prompt_bench::palette_calls.clear();
                         if (!run(want)) return 2;
+                        const auto palettes = prompt_bench::palette_calls;
+                        prompt_bench::palette_calls.clear();
                         auto expected = m.ram;
                         auto wanted = c;
                         std::copy(ram.begin(), ram.end(), m.ram.begin());
                         c = initial;
                         if (!game::register_match_prompt(sym, error)) return 2;
+                        if (!gsp_native_register(pal, 1, prompt_bench::palette, "bench palette")) return 2;
                         if (!run(actual)) return 2;
-                        if (!gsp_native_find(addr)->calls || actual != want || m.ram != expected ||
+                        if (!gsp_native_find(addr)->calls || actual != want || palettes != prompt_bench::palette_calls ||
+                            !prompt_bench::same_ram(m.ram, expected, std::min(initial.r[15], c.r[15])) ||
                             std::memcmp(c.r, wanted.r, sizeof c.r) || gsp_get_st(&c) != gsp_get_st(&wanted)) {
                             printf("mismatch addr=%x status=%u button=%u ticks=%u RAM=%d events=%zu/%zu final "
                                    "st=%x/%x\n",

@@ -238,16 +238,7 @@ snd_update
 0xFF81A380   # bgnd_scanmod: return of callr bgnd_addmod
 0xFF81A730   # bgnd_addmod: return of callr bgnd_addblk (slow scan)
 0xFF81A940   # bgnd_addmod: return of callr bgnd_addblk (quick scan)
-0xFF8181F0   # process_dispatch: a block (back from an interrupt)
-0xFF818260   # process_dispatch: a block (back from an interrupt)
-0xFF8182C0   # process_dispatch: a block (back from an interrupt)
-0xFF8182D0   # process_dispatch: a block (back from an interrupt)
-0xFF8182F0   # process_dispatch: a block (back from an interrupt)
-0xFF818380   # process_dispatch: a block (back from an interrupt)
-0xFF8183C0   # process_dispatch: a block (back from an interrupt)
-0xFF8183E0   # process_dispatch: a block (back from an interrupt)
-0xFF818400   # process_dispatch: a block (back from an interrupt)
-0xFF818470   # process_dispatch: a block (back from an interrupt)
+__blk2#lp2   # process_dispatch waits here for the display interrupt
 
 # CROWD.ASM (src/native/crowd.cpp)
 animate_back

@@ -261,6 +261,12 @@ extern const int gsp_nmodules;
 
 void gsp_reset(gsp_t *c);
 void gsp_run(gsp_t *c, int32_t budget);
+/* The processor polls at this PC until the board next delivers an interrupt. Keep the real PC for RETI and saves. */
+static inline void gsp_wait_for_interrupt(gsp_t *c, uint32_t pc)
+{
+    c->pc = pc;
+    c->budget = 0;
+}
 /* CALLA from native C++ that waits for the RETS: the routine (original code, or native) runs right here, its
  * instructions not taken from the frame's budget (the game's course does not depend on it). 0: the machine stopped
  * (a fault, or the routine did not return: it must not sleep). */

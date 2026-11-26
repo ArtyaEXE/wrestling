@@ -10,115 +10,6 @@ namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
-// ---- process_dispatch: the object list's z/y sort, the wait for the display interrupt, L_TIMER, then prcd1 --------
-// The display interrupt can come at any block of the sort and of the wait (RETI returns there): every block is an
-// entry of its own.
-namespace pd {
-constexpr uint32_t ENTRY = 0xFF818180u, LP = 0xFF8181F0u, YZ0 = 0xFF818260u, YZ0_LT = 0xFF8182C0u,
-                   YZ0_Y = 0xFF8182D0u, PRISWAP = 0xFF8182F0u, PRIOK = 0xFF818380u, YZLP = 0xFF8183C0u,
-                   AGAIN = 0xFF8183E0u, LP2 = 0xFF818400u, TIMER = 0xFF818440u, AFTER_TIMER = 0xFF818470u;
-constexpr uint32_t ACTIVE = 0x01000000u, OBJLST = 0x01000060u, DIRQTIMER = 0x0105C250u;
-constexpr uint32_t OZPOS = 0xD0, OYPOS = 0xB0;
-Probe p_pd("process_dispatch"), p_pd_swap("process_dispatch: sort: swap"), p_pd_again("process_dispatch: sort again"),
-    p_pd_wait("process_dispatch: waiting for the display interrupt");
-}  // namespace pd
-
-bool process_dispatch_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace pd;
-    switch (at) {
-    case ENTRY: break;
-    case LP: goto lp;
-    case YZ0: goto yz0;
-    case YZ0_LT: goto yz0_lt;
-    case YZ0_Y: goto yz0_y;
-    case PRISWAP: goto priswap;
-    case PRIOK: goto priok;
-    case YZLP: goto yzlp;
-    case AGAIN: goto again;
-    case LP2: goto lp2;
-    case AFTER_TIMER: goto after_timer;
-    default: return false;
-    }
-    hit(p_pd);
-    LEAF_BLK(ENTRY, 3);
-    c->r[A13] = mov(c, ACTIVE);
-    c->r[A0] = 0;
-    c->z = 1;
-    gsp_st(c, DIRQTIMER, 0, c->r[A0]);                              // tell DIRQ to flip and draw
-lp:
-    LEAF_BLK(LP, 5);                                                // #lp: the sort pass (inlined obj_yzsort)
-    c->r[A0] = mov(c, OBJLST);
-    c->r[A1] = 1;                                                   // movk
-    c->r[A1] = gsp_sll(c, c->r[A1], 31);                            // lowest z
-    c->r[A8] = 0;
-    c->z = 1;
-    goto yzlp;                                                      // jruc yzlp
-yz0:
-    LEAF_BLK(YZ0, 4);
-    c->r[A6] = mov_ld(c, c->r[A2] + OZPOS, 0);
-    c->r[A7] = mov_ld(c, c->r[A2] + OYPOS, 0);
-    gsp_sub(c, c->r[A6], c->r[A1], 0);
-    if (is_gt(c)) goto priok;                                       // next z > current z
-yz0_lt:
-    LEAF_BLK(YZ0_LT, 1);
-    if (is_lt(c)) goto priswap;
-yz0_y:
-    LEAF_BLK(YZ0_Y, 2);
-    gsp_sub(c, c->r[A7], c->r[A5], 0);
-    if (is_ge(c)) goto priok;                                       // next y >= current y
-priswap:
-    hit(p_pd_swap);
-    LEAF_BLK(PRISWAP, 9);                                           // the current after the next
-    c->st_rest &= ~GSP_ST_IE;                                       // dint
-    c->r[A8] = 1;                                                   // movk
-    gsp_st(c, c->r[A4], 1, c->r[A2]);
-    gsp_st(c, c->r[A0], 1, gsp_ld(c, c->r[A2], 1));
-    gsp_st(c, c->r[A2], 1, c->r[A0]);
-    c->r[A8] = 1;
-    c->st_rest |= GSP_ST_IE;                                        // eint
-    c->r[A4] = mov(c, c->r[A2]);
-    goto yzlp;
-priok:
-    LEAF_BLK(PRIOK, 4);
-    c->r[A4] = mov(c, c->r[A0]);
-    c->r[A0] = mov(c, c->r[A2]);
-    c->r[A1] = mov(c, c->r[A6]);
-    c->r[A5] = mov(c, c->r[A7]);
-yzlp:
-    LEAF_BLK(YZLP, 2);
-    c->r[A2] = mov_ld(c, c->r[A0], 1);
-    if (!c->z) goto yz0;
-again:
-    LEAF_BLK(AGAIN, 2);
-    c->r[A8] = mov(c, c->r[A8]);
-    if (!c->z) {
-        hit(p_pd_again);
-        goto lp;
-    }
-lp2:
-    for (;;) {                                                      // #lp2: wait for DIRQ
-        LEAF_BLK(LP2, 2);
-        c->r[A0] = mov_ld(c, DIRQTIMER, 0);
-        if (!c->z) break;
-        hit(p_pd_wait);
-    }
-    LEAF_BLK(TIMER, 1);
-    gsp_push(c, AFTER_TIMER);
-    if (!game::update_play_timer(c)) return false;
-    leaf_rets(c);
-after_timer:
-    LEAF_BLK(AFTER_TIMER, 1);                                       // jruc prcd1
-    return game::dispatch_next(c);
-}
-
-template <uint32_t A>
-bool process_dispatch_entry(gsp_t *c, Blocks &blk)
-{
-    return process_dispatch_at(c, blk, A);
-}
-
-
 // WRESTLE.ASM mainlp: the main loop. process_dispatch (all processes for a tick), then - a13 is 0 there, else the
 // original's ERRORLOG - RAND stirred with HCOUNT and sp, switch_unstack, snd_update, PCNT + 1.
 namespace ml {
@@ -142,7 +33,8 @@ bool mainlp_at(gsp_t *c, Blocks &blk, uint32_t at)
 loop:
     hit(p_ml);
     LEAF_BLK(MAINLP, 1);
-    call_original(c, pd::ENTRY, R_PD);                              // calla process_dispatch
+    gsp_push(c, R_PD);
+    game::begin_process_tick(c);
     return false;
 r_pd:
     LEAF_BLK(R_PD, 2);
@@ -184,15 +76,7 @@ bool mainlp_entry(gsp_t *c, Blocks &blk)
 bool register_mproc(const SymbolLookup &sym, std::string &error)
 {
     if (!game::register_process_lifecycle(sym, error)) return false;
-    // (yz0 / priswap / priok / yzlp exist twice: DISPLAY.ASM obj_yzsort has the same labels; checked by address.)
-    if (sym("process_dispatch") != pd::ENTRY ||
-        sym("dirqtimer") != pd::DIRQTIMER || sym("OBJLST") != pd::OBJLST || sym("ACTIVE") != pd::ACTIVE) {
-        error = "MPROC.ASM is not laid out as expected (process_dispatch)";
-        return false;
-    }
-    if (!register_leaves(sym, error, {{"mainlp", ml::MAINLP, leaf_entry<mainlp_entry<ml::MAINLP>>},
-                                      {"process_dispatch", pd::ENTRY, leaf_entry<process_dispatch_entry<pd::ENTRY>>}}))
-        return false;
+    if (!register_leaves(sym, error, {{"mainlp", ml::MAINLP, leaf_entry<mainlp_entry<ml::MAINLP>>}})) return false;
     if (sym("mainpok") != ml::MAINPOK || sym("switch_unstack") != ml::UNSTACK || sym("RAND") != ml::RAND_A ||
         sym("snd_update") != ml::SND_UPDATE) {
         error = "WRESTLE.ASM is not laid out as expected (mainlp)";
@@ -205,23 +89,6 @@ bool register_mproc(const SymbolLookup &sym, std::string &error)
         error = "cannot register native mainlp entries";
         return false;
     }
-    const std::pair<uint32_t, gsp_native_fn> blocks[] = {
-        {pd::LP, leaf_entry<process_dispatch_entry<pd::LP>>},
-        {pd::YZ0, leaf_entry<process_dispatch_entry<pd::YZ0>>},
-        {pd::YZ0_LT, leaf_entry<process_dispatch_entry<pd::YZ0_LT>>},
-        {pd::YZ0_Y, leaf_entry<process_dispatch_entry<pd::YZ0_Y>>},
-        {pd::PRISWAP, leaf_entry<process_dispatch_entry<pd::PRISWAP>>},
-        {pd::PRIOK, leaf_entry<process_dispatch_entry<pd::PRIOK>>},
-        {pd::YZLP, leaf_entry<process_dispatch_entry<pd::YZLP>>},
-        {pd::AGAIN, leaf_entry<process_dispatch_entry<pd::AGAIN>>},
-        {pd::LP2, leaf_entry<process_dispatch_entry<pd::LP2>>},
-        {pd::AFTER_TIMER, leaf_entry<process_dispatch_entry<pd::AFTER_TIMER>>},
-    };
-    for (const auto &[addr, fn] : blocks)
-        if (!gsp_native_register(addr, 1, fn, "process_dispatch (a block: back from an interrupt)")) {
-            error = "cannot register native process_dispatch blocks";
-            return false;
-        }
     return true;
 }
 

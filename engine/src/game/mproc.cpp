@@ -16,6 +16,9 @@ native::Probe created("GETPRC: a process"), exhausted("GETPRC: none free"), inse
 struct { uint32_t state, switches, octopus_window, elapsed, countdown, octopus, audit; } timer;
 native::Probe timer_tick("L_TIMER"), attract_tick("L_TIMER: attract: octopus check"),
     octopus_page("L_TIMER: create octopus page"), audit_update("L_TIMER: create audit update");
+struct { uint32_t objects, wait; } queue;
+native::Probe dispatch("process_dispatch"), swapped("process_dispatch: sort: swap"),
+    another_pass("process_dispatch: sort again"), display_wait("process_dispatch: waiting for the display interrupt");
 enum class Allocation { after, before, special };
 
 void save_context(gsp_t *c, uint32_t slot)
@@ -119,7 +122,7 @@ bool remove_class(gsp_t *c, bool include_protected)
 {
     native::hit(kill_class);
     auto &r = c->r;
-    // MPROC saves the callerвЂ™s two scratch registers in B0/B1 for the class walk.
+    // MPROC saves the callerРІР‚в„ўs two scratch registers in B0/B1 for the class walk.
     r[B0] = r[A2];
     r[B0 + 1] = r[A3];
     if (include_protected) r[A0] = gsp_sext(r[A0], c->fs[0]);
@@ -143,7 +146,7 @@ bool remove_class(gsp_t *c, bool include_protected)
         }
         link = slot;
     }
-    GSP_NZ(c, r[A3]); // Restoring the callerвЂ™s A3 sets the final flags.
+    GSP_NZ(c, r[A3]); // Restoring the callerРІР‚в„ўs A3 sets the final flags.
     c->v = 0;
     return true;
 }
@@ -197,6 +200,66 @@ bool dispatch_next(gsp_t *c)
     c->v = 0;
     returns(c);
     return true;
+}
+
+namespace {
+int resume_process_tick(gsp_t *c)
+{
+    c->r[A0] = rd_word(c, timer.elapsed);
+    GSP_NZ(c, c->r[A0]);
+    c->v = 0;
+    if (!c->r[A0]) {
+        native::hit(display_wait);
+        gsp_wait_for_interrupt(c, queue.wait);
+        return 1;
+    }
+    if (call_cpp<update_play_timer>(c)) dispatch_next(c);
+    return 1;
+}
+} // namespace
+
+int begin_process_tick(gsp_t *c)
+{
+    native::hit(dispatch);
+    auto &r = c->r;
+    r[A13] = lists.active;
+    wr_word(c, timer.elapsed, 0);
+
+    bool changed;
+    do {
+        changed = false;
+        auto current = queue.objects;
+        auto previous = current;
+        auto z = gsp_sll(c, 1, 31);
+        auto y = r[A5];
+        while (const auto next = rd_long(c, current)) {
+            const auto next_z = rd_word(c, next + eq::display::OZPOS);
+            const auto next_y = rd_word(c, next + eq::display::OYPOS);
+            if (!gsp_sub(c, next_z, z, 0)) gsp_sub(c, next_y, y, 0);
+            if (c->n ^ c->v) {
+                native::hit(swapped);
+                wr_long(c, previous, next);
+                wr_long(c, current, rd_long(c, next));
+                wr_long(c, next, current);
+                previous = next;
+                changed = true;
+                c->st_rest |= GSP_ST_IE; // MPROC re-enables interrupts after each three-link swap.
+            } else {
+                previous = current;
+                current = next;
+                z = next_z;
+                y = next_y;
+            }
+            r[A4] = previous;
+            r[A5] = y;
+            r[A6] = next_z;
+            r[A7] = next_y;
+        }
+        r[A1] = z;
+        if (changed) native::hit(another_pass);
+    } while (changed);
+    r[A2] = r[A8] = 0;
+    return resume_process_tick(c);
 }
 
 bool update_play_timer(gsp_t *c)
@@ -270,8 +333,10 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_process_lists(s);
+    queue = {s("OBJLST"), s("__blk2#lp2")};
     timer = {s("GAMSTATE"), s("_switch_addr"), s("OCT_FLG"), s("dirqtimer"), s("playtimer"), s("octopus_page"), s("audit_ud")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("process_dispatch"), begin_process_tick}, {queue.wait, resume_process_tick},
         {s("L_TIMER"), [](gsp_t *c) { return update_play_timer(c) ? returns(c) : 1; }},
         {s("GETPRC"), [](gsp_t *c) { return create_process(c) ? returns(c) : 1; }},
         {s("GETPRC_INSERT"), [](gsp_t *c) { return allocate_process(c, Allocation::before) ? returns(c) : 1; }},

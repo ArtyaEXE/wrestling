@@ -9,6 +9,7 @@
 // The emulated blitter finishes at once, so every queued object is a `trap 1`, the interrupt and its RETI to #dmaok:
 // all three are native (the trap and the interrupt still go through the core).
 #include "native/native.h"
+#include "game/display.h"
 
 #include <string>
 #include <utility>
@@ -20,11 +21,10 @@ namespace {
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 constexpr int B0 = 16, B2 = 18, B4 = 20, B5 = 21, B11 = 27, B12 = 28, B13 = 29, B14 = 30;
 
-constexpr uint32_t DMA_IRQ = 0xFF800000u, DO_SHADOWS = 0xFF8001A0u, INTENB1 = 0xC0000111u;
+constexpr uint32_t DO_SHADOWS = 0xFF8001A0u, INTENB1 = 0xC0000111u;
 constexpr uint32_t OFLAGS = 0xE0, OSCALE = 0x240, OYVAL = 0xA0, OXPOS = 0x90, ODOFF = 0x220;
 constexpr int B_NODISP = 7, B_SCRNREL = 13, B_BOBJ = 14, B_FLIPH = 4, B_ZEROCOMP = 7;
 
-Probe p_irq("dma_irq: next queue entry to the blitter"), p_irq_done("dma_irq: queue empty: DMA interrupt off");
 Probe p_ol("dma_objlst2d: an object"), p_ol_nodisp("dma_objlst2d: not displayed"),
     p_ol_world("dma_objlst2d: world relative"), p_ol_bobj("dma_objlst2d: background object"),
     p_ol_flip("dma_objlst2d: flipped"), p_ol_clip("dma_objlst2d: clipped"), p_ol_out("dma_objlst2d: clipped away"),
@@ -35,17 +35,6 @@ Probe p_bg("dma_background: a block"), p_bg_vflip("dma_background: vertically fl
 
 inline uint32_t movx(uint32_t d, uint32_t s) { return (d & 0xFFFF0000u) | (s & 0xFFFFu); }
 inline uint32_t movy(uint32_t d, uint32_t s) { return (d & 0xFFFFu) | (s & 0xFFFF0000u); }
-
-void reti(gsp_t *c)
-{
-    gsp_set_st(c, gsp_pop(c));
-    c->pc = gsp_pop(c);
-}
-
-DmaDrawFn dma_draw_fn = nullptr;
-void *dma_draw_user = nullptr;
-constexpr uint32_t DMA_REGS = 0x01A00000u;  // DMAOFFST, the first register
-Probe p_irq_direct("dma_irq: the entry straight to the engine's blitter");
 
 }  // namespace
 
@@ -69,76 +58,6 @@ uint32_t in_word(gsp_t *c, int which, uint32_t board_addr)
     if (!input_fn || c->fs[0] != 16) return mov_ld(c, board_addr, 0);
     const uint32_t w = input_fn(input_user, which, board_addr);
     return mov(c, c->fe[0] ? static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(w))) : (w & 0xFFFFu));
-}
-
-void set_dma_draw(DmaDrawFn fn, void *user)
-{
-    dma_draw_fn = fn;
-    dma_draw_user = user;
-}
-
-// The DMA interrupt.
-bool dma_irq_done(gsp_t *c, Blocks &blk);
-bool dma_irq(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(DMA_IRQ, 9);
-    uint32_t val[6], dst[6];
-    for (int i = 0; i < 6; i++) {                                   // move -*b14,-*b12,L (x6): the last one starts it
-        c->r[B14] -= c->fs[1];
-        val[i] = gsp_ld(c, c->r[B14], 1);
-        c->r[B12] -= c->fs[1];
-        dst[i] = c->r[B12];
-    }
-    // the entry fills the registers DMAOFFST.. DMASCALEY (12 words, 32 bits a move, from the top down): to the
-    // engine's blitter at once; anything else (never seen) the way the original writes it
-    bool direct = dma_draw_fn != nullptr && c->fs[1] == 32;
-    for (int i = 0; i < 6 && direct; i++) direct = dst[i] == DMA_REGS + 32u * static_cast<uint32_t>(5 - i);
-    if (direct) {
-        hit(p_irq_direct);
-        uint16_t regs[12];
-        for (int i = 0; i < 6; i++) {
-            regs[2 * (5 - i)] = static_cast<uint16_t>(val[i]);
-            regs[2 * (5 - i) + 1] = static_cast<uint16_t>(val[i] >> 16);
-        }
-        dma_draw_fn(dma_draw_user, regs);
-    } else {
-        for (int i = 0; i < 6; i++) gsp_st(c, dst[i], 1, val[i]);
-    }
-    c->r[B12] = gsp_add(c, c->r[B12], 0xC0, 0);
-    c->r[B13] = gsp_sub(c, c->r[B13], 1, 0);
-    if (c->n) {
-        hit(p_irq_done);
-        return dma_irq_done(c, blk);
-    }
-    hit(p_irq);
-    LEAF_BLK(0xFF8000A0u, 1);
-    reti(c);
-    return true;
-}
-// dma_irq's #done (the queue empty), also an entry (back from a stop there).
-bool dma_irq_done(gsp_t *c, Blocks &blk)
-{
-    {
-        LEAF_BLK(0xFF800130u, 5);                                   // #done
-        c->fs[0] = 1;                                               // setf 1,0,0
-        c->fe[0] = 0;
-        gsp_st(c, INTENB1, 0, c->r[B12]);                           // clear X1E
-        c->r[B13] = 0;
-        c->z = 1;
-        c->r[B13] = gsp_sub(c, c->r[B13], 1, 0);
-        reti(c);
-        return true;
-    }
-}
-
-// TRAP 1 from native code (a DMA queue starting the blitter): the trap and the DMA interrupt run right here, as the
-// core would run them (the same pushes, the same blocks and checks), without going back to the core in between.
-bool dma_trap(gsp_t *c, Blocks &blk, uint32_t return_pc)
-{
-    gsp_trap(c, 1, return_pc);                                      // return pc and ST pushed, interrupts off
-    if (c->pc != DMA_IRQ) return false;
-    if (!dma_irq(c, blk)) return false;                             // stopped inside: the core goes on there
-    return c->pc == return_pc;
 }
 
 namespace {
@@ -492,7 +411,7 @@ bool objlst(gsp_t *c, Blocks &blk, const ListAddrs &a, uint32_t at)
                 hit(p_ol_start);
                 R_trap:
                 LEAF_BLK(a.trap, 1);
-                if (!dma_trap(c, blk, a.dmaok)) return false;       // the DMA interrupt, then RETI to #dmaok
+                if (!game::start_dma_interrupt(c, a.dmaok)) return false;       // the DMA interrupt, then RETI to #dmaok
             }
         }
     dmaok:
@@ -704,7 +623,7 @@ doff:
                 gsp_st(c, INTENB1, 0, c->r[A1]);
                 c->fs[0] = 16;                                      // setf 16,1,0
                 c->fe[0] = 1;
-                if (!dma_trap(c, blk, NOMAN)) return false;
+                if (!game::start_dma_interrupt(c, NOMAN)) return false;
             }
         }
     }
@@ -771,14 +690,10 @@ bool register_display(const SymbolLookup &sym, std::string &error)
             error = std::string("DISPLAY: ") + name + " is not where display.cpp expects it";
             return false;
         }
-    if (!gsp_native_register(0xFF800130u, 1, leaf_entry<dma_irq_done>, "dma_irq@#done")) {
-        error = "cannot register native dma_irq #done";
-        return false;
-    }
+    if (!game::register_dma_interrupt(sym, error)) return false;
     if (!register_leaves(sym, error, {{"dpageflip_off", 0xFF810290u, leaf_entry<dpageflip_off>}}))
         return false;
-    if (!register_leaves(sym, error, {{"dma_irq", DMA_IRQ, leaf_entry<dma_irq>},
-                                      {"DISPLAY", disp::DISPLAY, leaf_entry<display_entry<disp::At::Start>>},
+    if (!register_leaves(sym, error, {{"DISPLAY", disp::DISPLAY, leaf_entry<display_entry<disp::At::Start>>},
                                       {"vel_add", disp::VEL_ADD, leaf_entry<vel_add>},
                                       {"dma_objlst2d", OBJ2D.entry, leaf_entry<dma_objlst2d>},
                                       {"dma_background", BGND.entry, leaf_entry<dma_background>}}))

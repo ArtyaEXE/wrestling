@@ -44,6 +44,15 @@ CORR = {
         ('crowd hi z', 'HICROWDZ = 0x1D;', 'HICROWDZ = 0x1C;'),
         ('crowd repeat', '            gsp_st(c, c->r[A4] + REPEAT_N, 0, c->r[A0]);' + NL + '            if (!c->z) {', '            gsp_st(c, c->r[A4] + REPEAT_N, 0, c->r[A0] + 1);' + NL + '            if (!c->z) {'),
     ],
+    'engine/src/game/display.cpp': [
+        ('irq direct word order', 'entry.words[2 * i] = static_cast<uint16_t>(pair);', 'entry.words[2 * i] = static_cast<uint16_t>(pair >> 16);', "dma_irq: the entry straight to the engine's blitter"),
+        ('irq direct read cursor', 'cursor -= DmaEntry::bits;', 'cursor -= DmaEntry::bits - 32;', "dma_irq: the entry straight to the engine's blitter"),
+        ('irq bus field width', 'cursor -= c->fs[1];', 'cursor -= 32;', 'dma_irq: register writes'),
+        ('irq bus destination', 'destination -= c->fs[1];', 'destination -= 16;', 'dma_irq: register writes'),
+        ('irq destination reset', 'destination += DmaEntry::bits;', 'destination += DmaEntry::bits - 1;', 'dma_irq: queue empty: DMA interrupt off'),
+        ('irq last interrupt', 'destination & 1u', '1u', 'dma_irq: queue empty: DMA interrupt off'),
+        ('irq queue count', 'static_cast<int32_t>(--remaining) < 0', 'static_cast<int32_t>(--remaining) <= 0', 'dma_irq: next queue entry to the blitter'),
+    ],
     'engine/src/native/display.cpp': [
         ('in_word sign', '    return mov(c, c->fe[0] ? static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(w))) : (w & 0xFFFFu));', '    return mov(c, w & 0xFFFFu);'),
         ('vel lp z', '        c->r[A4] = gsp_add(c, c->r[A4], c->r[A7], 0);', '        c->r[A4] = gsp_add(c, c->r[A4], c->r[A6], 0);'),
@@ -55,7 +64,6 @@ CORR = {
         ('flip offset', '                    c->r[A2] = gsp_sub(c, c->r[A2], 1, 0);' + NL + '                    c->r[A2] = gsp_addxy(c, c->r[A2], c->r[A9]);', '                    c->r[A2] = gsp_sub(c, c->r[A2], 2, 0);' + NL + '                    c->r[A2] = gsp_addxy(c, c->r[A2], c->r[A9]);'),
         ('narrow limit', 'c->r[A1] = gsp_sub(c, c->r[A1], 8, 0);', 'c->r[A1] = gsp_sub(c, c->r[A1], 9, 0);'),
         ('skip bits', '                    c->r[A1] = 8;                                   // movk', '                    c->r[A1] = 16;'),
-        ('irq direct word order', '            regs[2 * (5 - i)] = static_cast<uint16_t>(val[i]);' + NL + '            regs[2 * (5 - i) + 1] = static_cast<uint16_t>(val[i] >> 16);', '            regs[2 * (5 - i) + 1] = static_cast<uint16_t>(val[i]);' + NL + '            regs[2 * (5 - i)] = static_cast<uint16_t>(val[i] >> 16);'),
     ],
     'engine/src/native/ropes.cpp': [
         ('getprc link', '    gsp_st(c, c->r[A13], 1, c->r[A0]);' + NL + '    return xferprc0(c, blk);', '    return xferprc0(c, blk);'),

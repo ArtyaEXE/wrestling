@@ -20,7 +20,6 @@ vel_add
 0xFF801A30   # DISPLAY: #noman, after trap 1
 dma_irq
 dpageflip_off
-0xFF800130   # dma_irq: #done
 dma_objlst2d
 0xFF800A50   # dma_objlst2d: #dmaok, the RETI of the DMA interrupt after trap 1 (native continuation)
 dma_background

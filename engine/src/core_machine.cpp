@@ -2,6 +2,7 @@
 // (tools/xlat, docs/TRANSLATOR.md). Its checks (--video-crosscheck): the input words against the board's registers,
 // the shown page against the display start register.
 #include "core.h"
+#include "game/display.h"
 
 #include "machine/images.h"
 #include "machine/machine.h"
@@ -490,7 +491,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     m.dma_draw = draw_dma;
     m.sound_byte = sound_byte;
     m.vram_read = vram_read;
-    native::set_dma_draw(cfg.natives ? draw_dma : nullptr, &impl);
+    game::set_dma_draw(cfg.natives ? draw_dma : nullptr, &impl);
     impl.natives = cfg.natives;
     impl.screen.bitmap = video::Surface{m.fb.data(), machine::kBitmapW, machine::kBitmapH};
     impl.screen.colors = m.colram.data();

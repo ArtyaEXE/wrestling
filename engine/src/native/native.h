@@ -174,19 +174,11 @@ struct LeafReg {
 // Registers leaf entries (max_insns 1); false with a message if a label is elsewhere or registration fails.
 bool register_leaves(const SymbolLookup &sym, std::string &error, std::initializer_list<LeafReg> leaves);
 
-// TRAP 1 from native code (a DMA queue starting the blitter, display.cpp): the trap and the DMA interrupt run at once
-// in native code. True: back from its RETI at return_pc (ENTER that next). False: it stopped inside; give up.
-bool dma_trap(gsp_t *c, Blocks &blk, uint32_t return_pc);
-
 // The display interrupt taken by the engine at its line (core_machine.cpp run_frame): the CPU is as right after the
 // trap (return pc and ST pushed, interrupts off, pc = DIRQ); the native DIRQ runs at once. True: it reached its RETI;
 // false: it stopped at a block or called the original (the core goes on from pc).
 bool dirq_take(gsp_t *c);
 
-// The engine's DMA (set by core_machine.cpp): the DMA interrupt hands each queue entry - the 12 register words from
-// DMAOFFST to DMASCALEY - straight to it instead of writing the board's registers. Null: through the registers.
-using DmaDrawFn = void (*)(void *user, const uint16_t regs[12]);
-void set_dma_draw(DmaDrawFn fn, void *user);
 // The engine's screen (set by core_machine.cpp; null without one): the display interrupt shows and erases its pages,
 // the palette transfer fills its color RAM.
 void set_screen(video::Screen *s);

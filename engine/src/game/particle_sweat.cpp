@@ -154,6 +154,144 @@ int wake_spray(gsp_t *c)
     if (!call_cpp<remove_foreground_object>(c, {{A0, rd_long(c, p + P::SP_OBJ)}})) return 1;
     return die(c, spray.end);
 }
+struct {
+    uint32_t spinning, spin_offsets, animations, signed_random, splash_a, splash_b, wake;
+} drops;
+native::Probe glob_tick("glob_loop: a tick"), splash("glob_loop: on the ground: splash"),
+              dry("glob_loop: removed"), spin("SPIN_SWEAT: spawn");
+
+int spin_sweat(gsp_t *c)
+{
+    if (effects_disabled(c)) return die(c, spray.end);
+    c->r[A9] = observed(c, rd_word(c, c->r[A8] + 16));
+    if (c->r[A9]) {
+        native::hit(spin);
+        do {
+            if (!create(c, eq::game::DEBRIS_PID, drops.spinning)) return 1;
+        } while (--c->r[A9]);
+    }
+    return die(c, spray.end);
+}
+
+int launch_glob(gsp_t *c)
+{
+    const auto p = c->r[A13], owner = c->r[A11];
+    // The source enters with status pushed. It remains on the stack for both random draws.
+    if (!call(c, drops.signed_random, {{A0, 3u << 16}})) return 1;
+    wr_long(c, p + P::SP_OBJ_YVEL, c->r[A0] + (6u << 16));
+    wr_long(c, p + P::SP_GRAVITY, eq::game::GRAVITY);
+    wr_long(c, p + P::SP_GROUND_Y, rd_word(c, owner + W::GROUND_Y) << 16);
+    wr_word(c, p + P::SP_DIE, 0);
+    wr_word(c, p + P::SP_LIFESPAN, 60);
+    c->r[A8] = rd_long(c, p + P::SP_OBJ);
+    const auto style = particle_random(c, 11);
+    gsp_set_st(c, gsp_pop(c));
+    c->r[A0] = rd_long(c, gsp_add(c, drops.animations, style * 64 + (c->n ? 0 : 32), 0));
+    if (!call_cpp<change_particle_animation>(c)) return 1;
+    return sleep(c, spray.sleeper, 1, drops.wake);
+}
+
+enum class Drop { sweat, blood, spin };
+
+template<Drop kind>
+int start_glob(gsp_t *c)
+{
+    const auto p = c->r[A13], owner = c->r[A11];
+    if constexpr (kind != Drop::blood) {
+        wr_long(c, p + P::PROC_ORIGIN, kind == Drop::spin ? drops.spinning : spray.glob);
+        gsp_push(c, c->r[A8]);
+    }
+    if (!create_spray_sprite(c)) return 1;
+    const auto sprite = c->r[A8];
+    if constexpr (kind == Drop::blood) {
+        if (!call(c, spray.palette_get, {{A0, spray.palette}})) return 1;
+        wr_word(c, sprite + D::OPAL, c->r[A0]);
+    }
+    const auto control = rd_word(c, owner + W::OBJ_CONTROL);
+    const bool flip = (control & D::M_FLIPH) != 0;
+    if constexpr (kind == Drop::spin) {
+        wr_word(c, p + P::SP_OBJCONTROL, rd_word(c, sprite + D::OCTRL));
+        const auto arguments = gsp_pop(c);
+        c->r[A7] = drops.spin_offsets + 128 * rd_word(c, arguments);
+        const auto dx = rd_long(c, c->r[A7]), x = rd_long(c, owner + W::OBJ_XPOS);
+        wr_long(c, p + P::SP_OBJ_XPOS, flip ? x + dx : x - dx);
+        // SPECIAL saves the sign of the wrestler's X coordinate here.
+        c->r[A0] = observed(c, x);
+        gsp_push(c, gsp_get_st(c));
+        wr_long(c, p + P::SP_OBJ_ZPOS, rd_long(c, owner + W::OBJ_ZPOS) + rd_long(c, c->r[A7] + 32));
+        wr_long(c, p + P::SP_OBJ_YPOS, rd_long(c, owner + W::OBJ_YPOS) + (64u << 16));
+        const auto speed = rd_long(c, c->r[A7] + 64);
+        c->r[A1] = flip ? speed : 0u - speed;
+        c->r[A7] += 128;
+        // The assembly reads a fourth value into A0 but writes A1 to both velocity fields.
+        wr_long(c, p + P::SP_OBJ_XVEL, c->r[A1]);
+        wr_long(c, p + P::SP_OBJ_ZVEL, c->r[A1]);
+    } else {
+        spray_control(c, eq::sys::DMAWNZ | (control & D::M_FLIPH));
+        c->r[A10] = rd_word(c, owner + W::WRESTLERNUM) * 64;
+        if constexpr (kind == Drop::sweat) {
+            const auto arguments = gsp_pop(c);
+            c->r[A9] = spray.effects + rd_word(c, arguments);
+            c->r[A7] = rd_long(c, c->r[A9] + 32) + c->r[A10];
+        } else {
+            c->r[A7] = spray.arm_offsets + c->r[A10];
+        }
+        const auto dx = rd_long(c, c->r[A7]), dy = rd_long(c, c->r[A7] + 32);
+        c->r[A7] += 64;
+        const auto x = rd_long(c, owner + W::OBJ_XPOS);
+        wr_long(c, p + P::SP_OBJ_XPOS, flip ? x - dx : x + dx);
+        wr_long(c, p + P::SP_OBJ_YPOS, rd_long(c, owner + W::OBJ_YPOS) - dy);
+        wr_long(c, p + P::SP_OBJ_ZPOS, rd_long(c, owner + W::OBJ_ZPOS));
+        // The facing test preserves N from the signed control word for blood drops.
+        observed(c, control);
+        c->z = !flip;
+        gsp_push(c, gsp_get_st(c));
+        const auto random_x = particle_random(c, 4u << 16);
+        uint32_t vx;
+        if constexpr (kind == Drop::sweat) {
+            gsp_set_st(c, gsp_pop(c));
+            const auto speed = random_x + (1u << 16);
+            vx = observed(c, flip ? speed : 0u - speed);
+            gsp_push(c, gsp_get_st(c));
+        } else {
+            vx = random_x - (2u << 16);
+        }
+        wr_long(c, p + P::SP_OBJ_XVEL, vx);
+        if (!call(c, drops.signed_random, {{A0, 2u << 16}})) return 1;
+        wr_long(c, p + P::SP_OBJ_ZVEL, c->r[A0]);
+    }
+    wr_long(c, p + P::SP_SHADOW_OBJ, 0);
+    return launch_glob(c);
+}
+
+int wake_glob(gsp_t *c)
+{
+    native::hit(glob_tick);
+    const auto p = c->r[A13];
+    advance_particle(c);
+    place_particle(c);
+    if (!call_cpp<animate_particle>(c)) return 1;
+    c->r[A0] = observed(c, rd_long(c, p + P::SP_OBJ_YVEL));
+    if (c->r[A0]) {
+        c->r[A0] = rd_word(c, p + P::SP_OBJ_YPOSINT);
+        c->r[A1] = rd_word(c, p + P::SP_GROUND_Y + 16);
+        gsp_sub(c, c->r[A0], c->r[A1], 0);
+        if ((c->n ^ c->v) || c->z) {
+            native::hit(splash);
+            c->r[A1] <<= 16;
+            wr_long(c, p + P::SP_OBJ_YPOS, c->r[A1]);
+            for (auto field : {P::SP_OBJ_YVEL, P::SP_OBJ_XVEL, P::SP_OBJ_ZVEL, P::SP_GRAVITY})
+                wr_long(c, p + field, 0);
+            c->r[A14] = gsp_srl(c, rd_word(c, spray.rolling), 1);
+            if (!call_cpp<change_particle_animation>(c, {{A0, c->c ? drops.splash_b : drops.splash_a}})) return 1;
+        }
+    }
+    c->r[A0] = observed(c, rd_word(c, p + P::SP_DIE));
+    if (!c->r[A0]) return sleep(c, spray.sleeper, 1, drops.wake);
+    native::hit(dry);
+    if (!call_cpp<remove_foreground_object>(c, {{A0, rd_long(c, p + P::SP_OBJ)}})) return 1;
+    return die(c, spray.end);
+}
 } // namespace
 
 bool broken_arm_blood(gsp_t *c)
@@ -184,7 +322,11 @@ bool register_particle_sweat(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_sweat(s);
+    drops = {s("SPECIAL_GLOB_SWEAT"), s("SPIN_SWEAT_ORIG"), s("WHICH_GLOB"), s("RNDRNGS"), s("SPLASH_A"), s("SPLASH_B"),
+             s("SPECIAL::glob_loop.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("SPIN_SWEAT"), spin_sweat}, {drops.spinning, start_glob<Drop::spin>}, {spray.glob, start_glob<Drop::sweat>},
+        {spray.blood_glob, start_glob<Drop::blood>}, {drops.wake, wake_glob},
         {s("BROKEN_ARM_BLOOD"), [](gsp_t *c){ return broken_arm_blood(c) ? returns(c) : 1; }},
         {spray.blood, start_arm_spray}, {s("CREATE_SWEAT"), request_sweat}, {s("AUTOMATIC_SWEAT"), automatic_sweat},
         {spray.wake, wake_spray}

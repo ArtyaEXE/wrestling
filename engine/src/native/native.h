@@ -251,7 +251,6 @@ bool register_meters(const SymbolLookup &sym, std::string &error);
 bool register_timer(const SymbolLookup &sym, std::string &error);
 bool register_getup_meter(const SymbolLookup &sym, std::string &error);
 bool register_game_loop(const SymbolLookup &sym, std::string &error);
-bool register_particles(const SymbolLookup &sym, std::string &error);
 bool register_pal(const SymbolLookup &sym, std::string &error);
 bool register_shaker(const SymbolLookup &sym, std::string &error);
 bool register_waits(const SymbolLookup &sym, std::string &error);

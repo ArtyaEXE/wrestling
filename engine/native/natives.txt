@@ -188,7 +188,11 @@ sp_update_pos
 sp_update_pos_single
 sp_change_anim
 sp_animate
-glob_loop
+SPIN_SWEAT
+SPECIAL_GLOB_SWEAT
+GLOB_SWEAT
+GLOB_BLOOD
+SPECIAL::glob_loop.wake
 pal_set
 0xFF80E540   # color cycle (__blk45): #loop
 0xFF80E5B0   # color cycle (__blk45): pal_set call
@@ -216,9 +220,6 @@ snd_update
 0xFF8ADA60   # snd_update: return of callr do_tune_commands (chan 1)
 0xFF8ADBC0   # snd_update: return of callr do_tune_commands (chan 2)
 0xFF8ADD20   # snd_update: return of callr do_tune_commands (chan 3)
-0xFF8798D0   # glob_loop: return of SLEEPK 1 (wake)
-0xFF879930   # glob_loop: return of callr sp_animate
-0xFF879B60   # glob_loop: #no_gnd, return of calla sp_change_anim
 react_debris2
 SPECIAL::__blk1116.lp.wake
 0xFF81A180   # BGND_UD1: return of callr bgnd_scanmod
@@ -624,8 +625,6 @@ __blk1089#skp
 create_dizzy_proc
 dizzy_proc
 SPECIAL::__blk254.loop.wake
-0xFF879B90   # glob_loop: the end (DELOBJ)
-0xFF879BE0   # glob_loop: the end: return of DELOBJ (SUCIDE)
 create_bucket_salt
 __blk318#salt_from_bucket
 SPECIAL::__blk318.ok2s.wake

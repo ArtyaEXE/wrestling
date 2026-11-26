@@ -89,7 +89,6 @@ add_library(wwf_runtime OBJECT
   src/native/timer.cpp
   src/native/getup_meter.cpp
   src/native/game_loop.cpp
-  src/native/particles.cpp
   src/native/pal.cpp
   src/game/display.cpp
   src/game/objects.cpp

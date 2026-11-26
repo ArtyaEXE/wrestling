@@ -7,49 +7,37 @@ namespace {
 struct {
     uint32_t cursor, end, free, table, active, getprc, sleep, state, players, suicide;
 } cabinet;
-constexpr uint32_t kQueueHasEvent = 0xff81d360u, kProcessCreated = 0xff81d4f0u;
 constexpr uint32_t kCoinWake = 0xff904bb0u, kCredit = 0xff904bd0u, kJoin = 0xff81dcb0u;
 native::Probe popped("switch_unstack: an event"), created("switch_unstack: a process"),
               empty("switch_unstack: empty"), exhausted("switch_unstack: no free process"), ignored("switch_unstack: no handler"),
               coinTick("COIN_LOOP: a tick"), joined("plyr_strtb: a player joins (the original)"),
               alreadyIn("plyr_strtb: the player is in already");
 
-template<bool HasEvent>
 int drain_switches(gsp_t *c)
 {
-    bool known = HasEvent;
     for (;;) {
-        if (!known) {
-            c->r[A3] = native::mov_ld(c, cabinet.cursor, 1);
-            if (gsp_sub(c, c->r[A3], cabinet.end, 0) == 0) {
-                native::hit(empty);
-                return returns(c);
-            }
+        const auto cursor = rd_long(c, cabinet.cursor);
+        if (cursor == cabinet.end) {
+            native::hit(empty);
+            return returns(c);
         }
-        known = false;
-        c->r[A0] = native::mov_ld(c, cabinet.free, 1);
-        if (!c->r[A0]) {
+        if (!rd_long(c, cabinet.free)) {
             native::hit(exhausted);
             return returns(c);
         }
         native::hit(popped);
-        const auto number = rd_word(c, c->r[A3]) & 31u;
-        c->r[A3] += c->fs[0];
-        gsp_st(c, cabinet.cursor, 1, c->r[A3]);
-        // A switch table record holds a 16-bit process id followed by a 32-bit handler.
-        c->r[A0] = number * 16u;
-        c->r[A2] = gsp_add(c, 3 * c->r[A0], cabinet.table, 0);
-        c->r[A1] = native::mov_ld(c, c->r[A2], 0);
-        c->r[A2] += c->fs[0];
-        if (!c->r[A1]) {
+        const auto number = rd_word(c, cursor) & 31u;
+        wr_long(c, cabinet.cursor, cursor + 16);
+        const auto record = cabinet.table + number * 48u;
+        const auto pid = rd_word(c, record);
+        if (!pid) {
             native::hit(ignored);
             continue;
         }
         native::hit(created);
-        c->r[A7] = native::mov_ld(c, c->r[A2], 1);
-        c->r[A2] += c->fs[1];
-        c->r[A13] = native::mov(c, cabinet.active);
-        return native::call_original(c, cabinet.getprc, kProcessCreated);
+        c->r[A13] = cabinet.active;
+        // TODO(mproc): GETPRC still has a machine entry.
+        if (!create(c, cabinet.getprc, pid, rd_long(c, record + 16))) return 1;
     }
 }
 
@@ -86,8 +74,7 @@ bool register_cabinet_input(const SymbolLookup &sym, std::string &error)
                s("GAMSTATE"), s("PSTATUS"), s("SUCIDE")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
-        {s("switch_unstack"), drain_switches<false>, "switch_unstack"}, {kQueueHasEvent, drain_switches<true>, "switch_unstack: queued"},
-        {kProcessCreated, drain_switches<false>, "switch_unstack: continue"},
+        {s("switch_unstack"), drain_switches, "switch_unstack"},
         {s("COIN_LOOP"), wait_for_coin, "COIN_LOOP"}, {kCoinWake, check_coin, "COIN_LOOP: timer"},
         {s("plyr_strtb1"), start_pressed<0>, "plyr_strtb1"}, {s("plyr_strtb2"), start_pressed<1>, "plyr_strtb2"}
     };

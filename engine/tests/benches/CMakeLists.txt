@@ -35,7 +35,7 @@ endfunction()
 
 module_bench(arena_flashes camera_flash crowd_flash flash)
 module_bench(attract_scenes attract_scene rotating_text)
-module_bench(cabinet_input cabinet_input)
+module_bench(cabinet_input switch_queue cabinet_input)
 module_bench(camera camera)
 module_bench(channel_volume channel_volume)
 module_bench(credit_screen credit_screen)

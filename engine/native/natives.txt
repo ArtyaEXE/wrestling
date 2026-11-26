@@ -385,8 +385,6 @@ ck_octopus2
 0xFF8730C0   # SPECIAL __blk1141 #lp (the ending's secret button code)
 0xFF873100   # __blk1141 #lp: return of SLEEPK 1
 switch_unstack
-0xFF81D4F0   # switch_unstack: return of GETPRC
-0xFF81D360   # switch_unstack: the stack not empty (mainlp's native copy hands over)
 fade_up
 fade_down
 fade_up_half

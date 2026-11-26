@@ -18,17 +18,14 @@ int check_cabinet_input()
     auto sym = [&](const char *s) { return m.symbol(s); };
     auto &c = m.cpu;
     const auto blank = c;
-    const auto queue = sym("switch_unstack"), pending = 0xff81d360u, coin = sym("COIN_LOOP"),
-               p1 = sym("plyr_strtb1"), p2 = sym("plyr_strtb2");
-    const auto sl = sym("PRCSLP"), allocate = sym("GETPRC"), die = sym("SUCIDE"), credit = 0xff904bd0u,
-               join = 0xff81dcb0u;
+    const auto coin = sym("COIN_LOOP"), p1 = sym("plyr_strtb1"), p2 = sym("plyr_strtb2");
+    const auto sl = sym("PRCSLP"), die = sym("SUCIDE"), credit = 0xff904bd0u, join = 0xff81dcb0u;
     using State = std::array<uint32_t, 35>;
     unsigned count = 0;
-    for (auto addr : {queue, pending, coin, p1, p2})
+    for (auto addr : {coin, p1, p2})
         for (unsigned state : {0u, 5u, 6u, 0xffffu})
             for (unsigned status : {0u, 1u, 2u, 3u})
                 for (unsigned mode : {0u, 1u, 2u, 3u}) {
-                    if (addr == pending && !mode) continue;
                     auto mod = std::find_if(gsp_modules, gsp_modules + gsp_nmodules,
                                             [&](auto &x) { return x.start <= addr && addr < x.end; });
                     if (mod == gsp_modules + gsp_nmodules) return 2;
@@ -45,12 +42,6 @@ int check_cabinet_input()
                     c.r[11] = 1;
                     gsp_wr(&c, sym("GAMSTATE"), 16, state);
                     gsp_wr(&c, sym("PSTATUS"), 16, status);
-                    const auto end = sym("swstacktop");
-                    c.r[3] = end - 16 * (mode ? 8 : 0);
-                    gsp_wr(&c, sym("swstack_p"), 32, c.r[3]);
-                    for (unsigned i = 0; i < (mode ? 8u : 0u); i++)
-                        gsp_wr(&c, c.r[3] + 16 * i, 16, 0xffe0u + ((state + status + i * 3) & 31));
-                    gsp_wr(&c, sym("FREE"), 32, (mode == 1) ? 0 : 0x01240000);
                     c.pc = addr;
                     c.budget = 500000;
                     auto initial = c;
@@ -70,10 +61,7 @@ int check_cabinet_input()
                             e[2] = gsp_rd(&c, c.r[15], 32);
                             std::copy_n(c.r, 32, e.begin() + 3);
                             events.push_back(e);
-                            if (c.pc == allocate) {
-                                if (mode == 2) gsp_wr(&c, sym("FREE"), 32, 0);
-                                c.r[13] = 0x01250000;
-                            } else if (c.pc == sl) {
+                            if (c.pc == sl) {
                                 if (++ticks == 7) return true;
                                 const unsigned timer = (ticks < 4) ? (mode == 0   ? 0
                                                                       : mode == 1 ? 1

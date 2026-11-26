@@ -1,113 +1,75 @@
-#include "machine/machine.h"
 #include "game/game.h"
+#include "machine/machine.h"
+#include "xlat/eq.h"
+
 #include <algorithm>
 #include <array>
 #include <cstdio>
-#include <cstring>
 #include <vector>
-namespace wwf::game
-{
-bool register_ladder(const native::SymbolLookup &, std::string &);
-}
+
 int check_spark()
 {
     using namespace wwf;
+    using namespace wwf::game;
     machine::Machine m;
     std::string error;
     if (!m.init("../../xlat", error)) return 2;
-    auto sym = [&](const char *s) { return m.symbol(s); };
+    auto sym = [&](const char *name) { return m.symbol(name); };
+    if (!native::register_all(sym, error)) return 2;
+    const int registered = gsp_native_count;
+    const auto table = sym("RANDOM_SPARK_TAB"), slots = sym("PAL_BLOC_START");
     auto &c = m.cpu;
-    const auto blank = c;
-    const auto open = sym("OPEN_PROGRESS_SCREEN"), close = sym("CLOSE_PROGRESS_SCREEN"),
-               reset = sym("RESETUP_PROGRESS");
-    auto mod = std::find_if(gsp_modules, gsp_modules + gsp_nmodules,
-                            [&](auto &x) { return x.start <= open && open < x.end; });
-    if (mod == gsp_modules + gsp_nmodules) return 2;
-    const auto prc = sym("GETPRC"), sleep = sym("PRCSLP"), pal = sym("pal_getf"), snd = sym("triple_sound"),
-               buttons = sym("get_all_buttons_cur2"), rng = sym("RNDRNG0");
-    using State = std::array<uint32_t, 35>;
-    unsigned count = 0;
-    const auto addr = sym("CREATE_BITS");
-    for (unsigned status = 0; status < 14; status++)
-        for (unsigned button : {0u, 1u, 2u})
-            for (unsigned ticks : {0u, 1u})
-                for (unsigned flags : {0x30u, 0xf0000030u}) {
-                    c = blank;
-                    std::fill(m.ram.begin(), m.ram.end(), 0x55);
-                    for (int r = 0; r < 32; r++)
-                        c.r[r] = 0x98765u + r * 17u;
-                    c.r[12] = 0x01270000;
-                    c.r[15] = 0x01278000;
-                    gsp_set_st(&c, flags);
-                    gsp_wr(&c, c.r[12], 32, kGspBack);
-                    gsp_wr(&c, c.r[15], 32, kGspBack);
-                    for (unsigned i = 0; i < 26; i++)
-                        gsp_wr(&c, sym("PAL_BLOC_START") + 64 * i, 32, ticks ? 0x53000100u + i * 32 : 0);
-                    c.pc = addr;
-                    c.budget = 500000;
-                    auto initial = c;
-                    auto ram = m.ram;
-                    auto run = [&](std::vector<State> &events) {
-                        unsigned allocated = 0, random = 17;
-                        for (unsigned i = 0; i < 15000 && c.pc != kGspBack && !c.stop; i++) {
-                            if (c.pc >= mod->start && c.pc < mod->end) {
-                                mod->fn(&c);
-                                continue;
-                            }
-                            State e{};
-                            e[0] = c.pc;
-                            e[1] = gsp_get_st(&c);
-                            e[2] = gsp_rd(&c, c.r[15], 32);
-                            std::copy_n(c.r, 32, e.begin() + 3);
-                            events.push_back(e);
-                            if (c.pc == prc)
-                                c.r[0] = native::mov(&c, 0x01200000u + (allocated++) * 0x400);
-                            else if (c.pc == buttons)
-                                c.r[0] = native::mov(&c, button);
-                            else if (c.pc == pal)
-                                c.r[0] = native::mov(&c, (c.r[0] >> 5) & 0xfff);
-                            else if (c.pc == rng) {
-                                auto bound = c.r[0];
-                                random = random * 1664525u + 1013904223u;
-                                c.r[0] = native::mov(&c, bound == 13   ? status
-                                                         : button == 0 ? 0
-                                                         : button == 1 ? bound
-                                                                       : random % (bound + 1));
-                            } else if (c.pc != sleep && c.pc != snd) {
-                                printf("unexpected target %08x\n", c.pc);
-                                return false;
-                            }
-                            c.pc = gsp_pop(&c);
+    std::array<bool, 14> seen{};
+    unsigned cases = 0;
+    for (unsigned seed = 0; seed < 24; ++seed) {
+        for (unsigned reserved : {0u, 25u, 26u}) {
+            std::vector<uint8_t> expected;
+            std::array<uint32_t, 5> result{};
+            for (bool cpp : {false, true}) {
+                if (!m.load_state("ladder.state")) return 2;
+                c.st_rest &= ~GSP_ST_IE;
+                c.r[A13] = rd_long(&c, sym("process_ptrs"));
+                c.r[A12] = rd_long(&c, c.r[A13] + eq::mproc::PSPTR);
+                const auto next_process = rd_long(&c, c.r[A13]);
+                const auto sp = c.r[SP];
+                wr_long(&c, sym("RAND"), (seed + 1) * 0x9e3779b9u);
+                m.hcount_seed = seed;
+                for (unsigned i = 0; i < 26; ++i) wr_long(&c, slots + i * 64, i < reserved ? slots + i * 64 : 0);
+                gsp_native_count = cpp ? registered : 0;
+                if (!gsp_call(&c, sym("CREATE_BITS")) || c.r[SP] != sp) return 1;
+                auto child = rd_long(&c, c.r[A13]);
+                for (unsigned i = 40; i > 0; --i) {
+                    if (child == next_process || child < machine::kRamBase || child >= machine::kRamEnd) return 1;
+                    const auto data = child + eq::mproc::PDATA;
+                    const auto block = sym("PROG_BLOC_START") + (14 + i - 1) * 192;
+                    if (rd_long(&c, data + 32) != block || rd_word(&c, data + 96) != 2) return 1;
+                    const auto script = rd_long(&c, data + 64);
+                    bool found = false;
+                    for (unsigned n = 0; n < seen.size(); ++n) {
+                        if (script == rd_long(&c, table + n * 128 + 32)) {
+                            seen[n] = true;
+                            found = true;
                         }
-                        return c.pc == kGspBack && !c.stop;
-                    };
-                    std::vector<State> actual, want;
-                    gsp_native_clear();
-                    if (!run(want)) return 2;
-                    auto expected = m.ram;
-                    auto wanted = c;
-                    std::copy(ram.begin(), ram.end(), m.ram.begin());
-                    c = initial;
-                    if (!game::register_ladder(sym, error)) return 2;
-                    if (!run(actual)) return 2;
-                    if (!gsp_native_find(addr)->calls || actual != want || m.ram != expected ||
-                        std::memcmp(c.r, wanted.r, sizeof c.r) || gsp_get_st(&c) != gsp_get_st(&wanted)) {
-                        printf(
-                            "mismatch addr=%x status=%u button=%u ticks=%u RAM=%d events=%zu/%zu final st=%x/%x\n",
-                            addr, status, button, ticks, m.ram == expected, actual.size(), want.size(),
-                            gsp_get_st(&c), gsp_get_st(&wanted));
-                        for (size_t j = 0; j < std::min(actual.size(), want.size()); j++)
-                            if (actual[j] != want[j]) {
-                                printf("event %zu target %08x expected %08x\n", j, actual[j][0], want[j][0]);
-                                for (int k = 0; k < 35; k++)
-                                    if (actual[j][k] != want[j][k])
-                                        printf("field %d %x/%x\n", k, actual[j][k], want[j][k]);
-                                break;
-                            }
-                        return 1;
                     }
-                    count++;
+                    if (!found) return 1;
+                    child = rd_long(&c, child);
                 }
-    printf("%u complete flows match external calls, registers, flags, RAM and process return\n", count);
+                if (child != next_process) return 1;
+                auto ram = m.ram;
+                const auto end = (sp - machine::kRamBase) / 8;
+                std::fill(ram.begin() + end - 1024, ram.begin() + end, 0); // discarded CALL and PUSH slots
+                std::array<uint32_t, 5> actual{c.r[A8], c.r[A9], c.r[A10], c.r[A11], m.hcount_seed};
+                if (cpp && (ram != expected || actual != result || !gsp_native_find(sym("CREATE_BITS"))->calls)) {
+                    std::fprintf(stderr, "chip burst mismatch: seed=%u occupied slots=%u\n", seed, reserved);
+                    return 1;
+                }
+                expected = std::move(ram);
+                result = actual;
+            }
+            ++cases;
+        }
+    }
+    if (!std::all_of(seen.begin(), seen.end(), [](bool value) { return value; })) return 1;
+    std::printf("%u chip bursts matched all 40 child processes, 14 scripts, palette slots and RNG\n", cases);
     return 0;
 }

@@ -2,7 +2,8 @@
 #include "machine/machine.h"
 #include <algorithm>
 #include <cstdio>
-#include <cstring>
+#include <array>
+#include <vector>
 namespace wwf::game
 {
 bool register_ladder(const native::SymbolLookup &, std::string &);
@@ -34,7 +35,9 @@ int check_skirt()
                 m.vmux = 0;
                 auto start = c;
                 auto ram = m.ram;
-                auto run = [&]() {
+                using Wake = std::array<uint32_t, 4>;
+                std::vector<Wake> expected_wakes, actual_wakes;
+                auto run = [&](std::vector<Wake> &wakes) {
                     unsigned presses = 0;
                     bool prev = false;
                     for (unsigned t = 0; t < 50; t++) {
@@ -51,21 +54,21 @@ int check_skirt()
                             if (gsp_rd(&c, pal, 16) != values[presses % 8]) return 0u;
                             return t;
                         }
-                        if (c.pc != sleep || !c.r[0]) return 0u;
+                        if (c.pc != sleep || c.r[0] != 1) return 0u;
                         c.pc = gsp_pop(&c);
+                        if (c.pc != (pressed ? 0xff9c28a0u : 0xff9c2790u) || c.r[15] != start.r[15]) return 0u;
+                        wakes.push_back({c.pc, c.r[8], c.r[10], c.r[12]});
                     }
                     return 0u;
                 };
                 gsp_native_clear();
-                auto frames = run();
-                auto want = c;
+                auto frames = run(expected_wakes);
                 auto expected = m.ram;
                 std::copy(ram.begin(), ram.end(), m.ram.begin());
                 c = start;
                 if (!game::register_ladder(sym, error)) return 2;
-                auto ticks = run();
-                if (!frames || frames != ticks || std::memcmp(c.r, want.r, sizeof c.r) ||
-                    gsp_get_st(&c) != gsp_get_st(&want) || m.ram != expected) {
+                auto ticks = run(actual_wakes);
+                if (!frames || frames != ticks || expected_wakes != actual_wakes || !gsp_native_find(entry)->calls || m.ram != expected) {
                     printf("failure pulses=%u late=%u held=%u ticks=%u/%u palette=%x\n", pulses, late, held, ticks,
                            frames, gsp_rd(&c, pal, 16));
                     return 1;
@@ -74,7 +77,7 @@ int check_skirt()
                 count++;
             }
     printf(
-        "%u complete sequences match physical presses modulo 8, RAM, CPU flags and registers; longest %u ticks\n",
+        "%u complete sequences match physical presses modulo 8, RAM, process counters and every wake; longest %u ticks\n",
         count, last);
     return 0;
 }

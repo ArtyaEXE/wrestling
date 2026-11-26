@@ -11,6 +11,8 @@
 
 namespace wwf::game
 {
+bool register_ladder(const SymbolLookup &, std::string &);
+bool register_images(const SymbolLookup &, std::string &);
 bool register_ladder_blocks(const SymbolLookup &, std::string &);
 bool register_ladder_scroll(const SymbolLookup &, std::string &);
 } // namespace wwf::game
@@ -87,7 +89,8 @@ bool run(machine::Machine &m, bool fast, bool nested, int enable_cpp_at, std::ve
     for (int step = 0; step < static_cast<int>(waits.size()); ++step) {
         if (step == enable_cpp_at) {
             std::string error;
-            if (!register_ladder_blocks(sym, error) || !register_ladder_scroll(sym, error)) return false;
+            if (!register_ladder_blocks(sym, error) || !register_ladder_scroll(sym, error) ||
+                !register_ladder(sym, error) || !register_images(sym, error)) return false;
         }
         const bool returning = next == finish;
         if (!gsp_run_until(&c, next, returning ? kGspBack : sleeper)) return false;

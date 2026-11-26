@@ -64,103 +64,60 @@ int move_bits(gsp_t *c)
     return 1;
 }
 
-struct {
-    uint32_t first, table, random, getprc, palette;
-} sparks;
-constexpr uint32_t kBurstY = 0xff9abd00u, kBurstYVelocity = 0xff9abda0u, kBurstXVelocity = 0xff9abe50u,
-                   kChipProcess = 0xff9abf00u, kChipChoice = 0xff9abfa0u, kChipPalette = 0xff9ac050u;
+struct { uint32_t first, table, getprc; } sparks;
 Probe burst("CREATE_BITS: burst"), next_group("CREATE_BITS: new group height"), made_chip("CREATE_BITS: initialized chip");
 
-int choose_vertical_velocity(gsp_t *c)
+uint32_t chip_random(gsp_t *c, uint32_t limit)
 {
-    native::push_l(c, c->r[A10]); // A10 becomes the child's 16.16 X coordinate across GETPRC.
-    c->r[A0] = native::mov(c, 0x58000);
-    return native::call_original(c, sparks.random, kBurstYVelocity);
+    Frame call_frame(c);
+    c->r[A0] = limit;
+    rndrng0(c);
+    return c->r[A0];
 }
+} // namespace
 
-int next_chip(gsp_t *c)
-{
-    c->r[A1] = c->r[A10] & 3;
-    if (c->r[A1]) return choose_vertical_velocity(c);
-    hit(next_group);
-    c->r[A0] = c->r[GSP_B(3)];
-    c->r[GSP_B(3)] = gsp_add(c, c->r[GSP_B(3)], 20, 0);
-    return native::call_original(c, sparks.random, kBurstY);
-}
-
-int create_bits(gsp_t *c)
+bool create_ladder_chips(gsp_t *c)
 {
     hit(burst);
-    c->r[A10] = 40;
-    c->r[A2] = sparks.first;
-    c->r[A3] = 0x80020000u;
-    c->r[A5] = 200;
-    c->r[GSP_B(3)] = 40;
-    return next_chip(c);
+    uint32_t height_limit = 40;
+    auto block = sparks.first;
+    for (unsigned remaining = 40; remaining; --remaining, block += 192) {
+        if ((remaining & 3u) == 0) {
+            hit(next_group);
+            c->r[A8] = chip_random(c, height_limit) << 16;
+            height_limit += 20;
+        }
+        // The saved count, process pointer and table entry change the SP mixed into RNDRNG0.
+        Frame saved_count(c);
+        c->r[A9] = 0u - chip_random(c, 0x58000);
+        c->r[A10] = 200u << 16;
+        c->r[A11] = chip_random(c, 0x80000) - 0x40000;
+        if (!create(c, sparks.getprc, 0, move_bits_addr)) return false;
+        const auto child = c->r[A0];
+        wr_long(c, child + kBlock, block);
+        wr_long(c, block + kDestination, c->r[A8] | 200u);
+
+        Frame saved_child(c);
+        const auto entry = sparks.table + (chip_random(c, 13) << 7);
+        const auto image = rd_long(c, entry);
+        c->r[A0] = rd_long(c, entry + 64);
+        {
+            Frame saved_entry(c), palette_call(c);
+            if (!get_ladder_palette_slot(c)) return false;
+        }
+        wr_long(c, block + 128, c->r[A0]);
+        wr_long(c, block + kSource, rd_long(c, image + eq::sys::ISAG));
+        wr_long(c, block + 96, rd_long(c, image + eq::sys::ISIZEX));
+        wr_long(c, block, (rd_word(c, image + eq::sys::ICTRL) << 16) | 0x80020000u);
+        wr_long(c, child + kAnimation, rd_long(c, entry + 32));
+        wr_word(c, child + kDelay, 2);
+        hit(made_chip);
+    }
+    c->r[A10] = 0; // Inherited by the screen-shake process created immediately after the burst.
+    return true;
 }
 
-int set_group_height(gsp_t *c)
-{
-    c->r[A8] = c->r[A0] = gsp_sll(c, c->r[A0], 16);
-    c->r[A5] = (c->r[A5] & 0xffffu) | (c->r[A8] & 0xffff0000u);
-    return choose_vertical_velocity(c);
-}
-
-int choose_horizontal_velocity(gsp_t *c)
-{
-    c->r[A9] = gsp_sub(c, 0, c->r[A0], 0);
-    c->r[A10] = 200u << 16;
-    c->r[A0] = native::mov(c, 0x80000);
-    return native::call_original(c, sparks.random, kBurstXVelocity);
-}
-
-int spawn_chip(gsp_t *c)
-{
-    c->r[A11] = c->r[A0] = gsp_sub(c, c->r[A0], 0x40000, 0);
-    c->r[A1] = 0;
-    c->r[A7] = native::mov(c, move_bits_addr);
-    return native::call_original(c, sparks.getprc, kChipProcess);
-}
-
-int choose_chip_image(gsp_t *c)
-{
-    gsp_st(c, c->r[A0] + kBlock, 1, c->r[A2]);
-    native::push_l(c, c->r[A0]);
-    gsp_st(c, c->r[A2] + kDestination, 1, c->r[A5]);
-    c->r[A0] = native::mov(c, 13);
-    return native::call_original(c, sparks.random, kChipChoice);
-}
-
-int find_chip_palette(gsp_t *c)
-{
-    const auto entry = gsp_add(c, c->r[A0] << 7, sparks.table, 0);
-    c->r[A1] = gsp_ld(c, entry, 1);
-    native::push_l(c, entry);
-    c->r[A0] = native::mov_ld(c, entry + 64, 1);
-    return native::call_original(c, sparks.palette, kChipPalette);
-}
-
-int finish_chip(gsp_t *c)
-{
-    hit(made_chip);
-    auto &r = c->r;
-    const auto block = r[A2], image = r[A1];
-    gsp_st(c, block + 128, 1, r[A0]);
-    r[A0] = native::pop_l(c);
-    gsp_st(c, block + kSource, 1, gsp_ld(c, image + eq::sys::ISAG, 1));
-    gsp_st(c, block + 96, 1, gsp_ld(c, image + eq::sys::ISIZEX, 1));
-    r[A6] = (rd_word(c, image + eq::sys::ICTRL) << 16) | r[A3];
-    gsp_st(c, block, 1, r[A6]);
-    r[A1] = native::pop_l(c);
-    gsp_st(c, r[A1] + kAnimation, 1, gsp_ld(c, r[A0] + 32, 1));
-    r[A0] = 2;
-    gsp_st(c, r[A1] + kDelay, 0, r[A0]);
-    r[A2] += 192;
-    r[A10] = native::pop_l(c);
-    r[A10] = gsp_sub(c, r[A10], 1, 0);
-    return r[A10] ? next_chip(c) : returns(c);
-}
-
+namespace {
 // The display interrupt consumes six longwords per image from the opposite end of the queue.
 constexpr int kPageOffset = GSP_B(2), kDmaStatus = GSP_B(11), kQueued = GSP_B(13);
 constexpr uint32_t kDmaInterruptEnable = 0xC0000111u;
@@ -433,60 +390,49 @@ int refresh_images(gsp_t *c)
     return sleep(c, LoopSleep{prclsp}, 1, refresh);
 }
 
-uint32_t switch_addr, skirt_palette, skirt_table;
-constexpr uint32_t kDownWake = 0xff9c2790u, kUpWake = 0xff9c28a0u;
+uint32_t switch_addr, skirt_palette, skirt_table, high_wake, low_wake;
 Probe palette_tick("LOOK_FOR_PALS: a tick"), counted_press("LOOK_FOR_PALS: press"),
     released("LOOK_FOR_PALS: release"), selected("LOOK_FOR_PALS: selected");
 
 bool switch_bit_set(gsp_t *c)
 {
-    const uint32_t address = gsp_ld(c, switch_addr, 1);
-    c->r[A0] = native::in_word(c, native::kInSwitch, address) & 0x20u;
-    c->z = c->r[A0] == 0;
-    return !c->z;
+    return (native::in_word(c, native::kInSwitch, rd_long(c, switch_addr)) & 0x20u) != 0;
 }
 
-template <bool High>
-int wait_for_button(gsp_t *c)
+int wait_for_button(gsp_t *c, bool high)
 {
-    return sleep(c, prcslp, 1, High ? kDownWake : kUpWake);
+    return sleep(c, prcslp, 1, high ? high_wake : low_wake);
 }
 
 int look_for_pals(gsp_t *c)
 {
     c->r[A10] = 0;
-    gsp_st(c, skirt_palette, 0, 0);
+    wr_word(c, skirt_palette, 0);
     c->r[A8] = 30;
-    return switch_bit_set(c) ? wait_for_button<true>(c) : wait_for_button<false>(c);
-}
-
-int select_skirt(gsp_t *c)
-{
-    hit(selected);
-    c->r[A10] = gsp_add(c, (c->r[A10] & 7u) << 4, skirt_table, 0);
-    c->r[A0] = native::mov_ld(c, c->r[A10], 0);
-    gsp_st(c, skirt_palette, 0, c->r[A0]);
-    return die(c, sucide);
+    return wait_for_button(c, switch_bit_set(c));
 }
 
 template <bool WasHigh>
 int palette_wake(gsp_t *c)
 {
     hit(palette_tick);
-    c->r[A8] = gsp_sub(c, c->r[A8], 1, 0);
-    const bool high_now = switch_bit_set(c);
-    // A change goes directly to the other wait, even on the tick when the counter reaches zero.
-    if (high_now != WasHigh) {
+    --c->r[A8];
+    const bool high = switch_bit_set(c);
+    // A transition gets another sample even when the 30-tick window just ended.
+    if (high != WasHigh) {
         if (WasHigh) {
             hit(counted_press);
-            c->r[A10] = gsp_add(c, c->r[A10], 1, 0);
+            ++c->r[A10];
         } else {
             hit(released);
         }
-        return wait_for_button<!WasHigh>(c);
+    } else if (static_cast<int32_t>(c->r[A8]) <= 0) {
+        hit(selected);
+        const auto slot = c->r[A10] & 7u;
+        wr_word(c, skirt_palette, rd_word(c, skirt_table + 16 * slot));
+        return die(c, sucide);
     }
-    native::mov(c, c->r[A8]);
-    return native::is_p(c) ? wait_for_button<WasHigh>(c) : select_skirt(c);
+    return wait_for_button(c, high);
 }
 
 }  // namespace
@@ -498,7 +444,7 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     prclsp = s("PRCLSP");
     sucide = s("SUCIDE");
     blocks = s("PROG_BLOC_START");
-    sparks = {blocks + 14 * 192, s("RANDOM_SPARK_TAB"), s("RNDRNG0"), s("GETPRC"), s("GET_PAL_BLOC")};
+    sparks = {blocks + 14 * 192, s("RANDOM_SPARK_TAB"), s("GETPRC")};
     shake = s("SCREEN_SHAKE");
     dma_entry = s("dma_it_out");
     dma_resume = s("#dmaok");
@@ -507,6 +453,8 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     top_left = s("TOP_LEFT");
     bot_right = s("BOT_RIGHT");
     prcslp = s("PRCSLP");
+    high_wake = s("PROGRESS::CHECK_BUT_DOWN.wake");
+    low_wake = s("PROGRESS::CHECK_BUT_UP.wake");
     switch_addr = s("_switch_addr");
     skirt_palette = s("WHICH_SKIRT_PAL");
     skirt_table = s("WHICH_SKIRT_PALLETE");
@@ -521,15 +469,14 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     line = {s("LINE_START"), s("LINE_1"), s("which_pal"), s("HORZTRN1"), s("HORZTRN2"),
             s("DISPLAY_LINE"), s("DO_NEXT_LINE") + 32, s("NO_DISPLAY_LINE")};  // CALLR occupies 32 bits.
     const std::pair<const char *, gsp_native_fn> entries[] = {
-        {"CREATE_BITS", create_bits}, {"MOVE_BITS", move_bits}, {"BLAST_OUT_PROGRESS_TRANS", blast_progress},
+        {"CREATE_BITS", [](gsp_t *c) { return create_ladder_chips(c) ? returns(c) : 1; }}, {"MOVE_BITS", move_bits}, {"BLAST_OUT_PROGRESS_TRANS", blast_progress},
         {"BLAST_NEXT_BLOC", scan_blocks}, {"IGNORE_BLOCK", next_block},
         {"dma_it_out", dma_it_out}, {"#dmaok", finish_dma}, {"DUMRETS", returns},
         {"LINES", lines}, {"DISPLAY_LINE", display_line}, {"NO_DISPLAY_LINE", finish_line},
         {"MOVE_LINE", move_line},
         {"SHAKE_MY_WORLD", shake_world},
         {"SET_IMAGE_AND_FLASH", [](gsp_t *c) { return update_ladder_images(c) ? returns(c) : 1; }}, {"DO_SET_IMAGE_AND_FLASH", refresh_images},
-        {"LOOK_FOR_PALS", look_for_pals}, {"EXIT_LOOK_FOR_PALS", select_skirt},
-        {"CHECK_BUT_DOWN", wait_for_button<true>}, {"CHECK_BUT_UP", wait_for_button<false>}
+        {"LOOK_FOR_PALS", look_for_pals}
     };
     if (!error.empty()) return false;
     for (const auto &[name, fn] : entries) {
@@ -542,12 +489,9 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     }
     struct Resume { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Resume resumes[] = {
-        {kBurstY, set_group_height, "CREATE_BITS: group height"}, {kBurstYVelocity, choose_horizontal_velocity, "CREATE_BITS: Y velocity"},
-        {kBurstXVelocity, spawn_chip, "CREATE_BITS: X velocity"}, {kChipProcess, choose_chip_image, "CREATE_BITS: process allocated"},
-        {kChipChoice, find_chip_palette, "CREATE_BITS: choose palette"}, {kChipPalette, finish_chip, "CREATE_BITS: finish chip"},
         {line.after_display, after_display_line, "LINES: return from DISPLAY_LINE"},
         {line_wake, wake_line, "EXPAND_LINE: wake"}, {shake_wake, shake_next, "SHAKE_MY_WORLD: wake"},
-        {kDownWake, palette_wake<true>, "CHECK_BUT_DOWN: wake"}, {kUpWake, palette_wake<false>, "CHECK_BUT_UP: wake"}
+        {high_wake, palette_wake<true>, "CHECK_BUT_DOWN: wake"}, {low_wake, palette_wake<false>, "CHECK_BUT_UP: wake"}
     };
     for (const auto &[addr, fn, name] : resumes) {
         if (!gsp_native_register(addr, 1, fn, name)) {

@@ -103,6 +103,8 @@ inline bool create(gsp_t *c, uint32_t getprc, uint32_t id, uint32_t start)
 }
 
 // Rewritten routines the other files call (a plain call: the caller holds the original's stack Frame).
+bool create_ladder_chips(gsp_t *c);
+bool get_ladder_palette_slot(gsp_t *c);
 bool update_ladder_images(gsp_t *c);    // progress_screen.cpp
 int close_ladder_from_scroll(gsp_t *c); // starts the sleeping close process
 int finish_ladder_scroll(gsp_t *c);     // called after its last wake

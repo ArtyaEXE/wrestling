@@ -115,7 +115,9 @@ uint32_t initial_table, palette_slots, get_palette;
 Probe layout("INIT_BLOC: layout"), image_block("INIT_BLOC_STUFF: image"), new_slot("GET_PAL_BLOC: new palette"),
     existing_slot("GET_PAL_BLOC: reuse"), full_slots("GET_PAL_BLOC: full table");
 
-bool get_palette_slot(gsp_t *c)
+} // namespace
+
+bool get_ladder_palette_slot(gsp_t *c)
 {
     const auto requested = c->r[A0];
     for (unsigned index = 0; index < 26; ++index) {
@@ -150,6 +152,7 @@ bool get_palette_slot(gsp_t *c)
     return true;
 }
 
+namespace {
 bool init_block_image(gsp_t *c)
 {
     hit(image_block);
@@ -162,7 +165,7 @@ bool init_block_image(gsp_t *c)
     wr_long(c, block, format | 0x80020000u);
     c->r[A0] = rd_long(c, image + eq::sys::ICMAP);
     const Frame saved_image(c), palette_call(c); // PUSH A1, CALLA GET_PAL_BLOC
-    if (!get_palette_slot(c)) return false;
+    if (!get_ladder_palette_slot(c)) return false;
     wr_long(c, block + kBlockPalette, c->r[A0]);
     c->r[A1] = image;
     GSP_NZ(c, image); // PULL A1 at the assembly boundary.
@@ -200,7 +203,7 @@ bool init_blocks(gsp_t *c)
 }
 struct {
     uint32_t sound, speed, delay, display, idle, renderer, ignore, shake, watch_pal, powerup, getprc,
-             logos, buttons, chips, shaker, close, powers, slide_wake, finish_wake, scroll_return;
+             logos, buttons, shaker, close, powers, slide_wake, finish_wake, scroll_return;
 } door;
 constexpr uint32_t kNormalDelay = 20, kFastDelay = 200 / kNormalDelay;
 Probe start_open("OPEN_PROGRESS_SCREEN: open"), start_close("CLOSE_PROGRESS_SCREEN: close"),
@@ -287,7 +290,11 @@ int close_slide_wake(gsp_t *c)
     if (!call(c, door.sound, {{A0, 0xa5}})) return 1;
     if (rd_word(c, door.delay) == kFastDelay) return wait_for_powers(c);
     hit(impact);
-    if (!call(c, door.chips) || !create(c, door.getprc, 0, door.shaker)) return 1;
+    {
+        Frame call_frame(c);
+        if (!create_ladder_chips(c)) return 1;
+    }
+    if (!create(c, door.getprc, 0, door.shaker)) return 1;
     return sleep(c, prcslp, 59, door.powers);
 }
 
@@ -314,7 +321,7 @@ bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
     door = {s("triple_sound"), s("WHAT_SPEED"), s("WHAT_DELAY"), s("WHICH_SCREEN"), s("DUMRETS"),
             s("BLAST_OUT_PROGRESS_TRANS"), s("IGNORE_SPECIAL"), s("SCREEN_SHAKE"), s("LOOK_FOR_PALS"),
             s("powerup_check"), s("GETPRC"), s("SETUP_LOGOS"), s("get_all_buttons_cur2"),
-            s("CREATE_BITS"), s("SHAKE_MY_WORLD"), s("CLOSE_PROGRESS_SCREEN"), s("JUST_LOOK_FOR_POWERS"),
+            s("SHAKE_MY_WORLD"), s("CLOSE_PROGRESS_SCREEN"), s("JUST_LOOK_FOR_POWERS"),
             s("PROGRESS::MOVE_NEXT_BLOC.wake1"), s("PROGRESS::JUST_LOOK_FOR_POWERS.wake"), s("EXIT_PROGRESS") + 112};
     // The JSRP occupies 112 bits. CALLA del_progress_icon and RETP occupy the remaining 96.
     if (door.scroll_return + 96 != s("WHICH_MUSIC")) {
@@ -342,7 +349,7 @@ bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
         {move_entry, [](gsp_t *c) { move_block(c); return returns(c); }, "MOVE_BLOC"},
         {s("INIT_BLOC"), [](gsp_t *c) { return init_blocks(c) ? returns(c) : 1; }, "INIT_BLOC"},
         {s("INIT_BLOC_STUFF"), [](gsp_t *c) { return init_block_image(c) ? returns(c) : 1; }, "INIT_BLOC_STUFF"},
-        {s("GET_PAL_BLOC"), [](gsp_t *c) { return get_palette_slot(c) ? returns(c) : 1; }, "GET_PAL_BLOC"}
+        {s("GET_PAL_BLOC"), [](gsp_t *c) { return get_ladder_palette_slot(c) ? returns(c) : 1; }, "GET_PAL_BLOC"}
     };
     if (!error.empty()) return false;
     for (const auto &[addr, fn, name] : entries) {

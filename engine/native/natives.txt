@@ -611,14 +611,14 @@ PAL_RAM_OFF
 0xFF89D560   # show_options #wait_die: return of SLEEPK 1
 0xFF8B0EF0   # CROWD_DUMMY: return of SLEEP
 0xFF9DB270   # wrestler_hit: return of good_run_hit
-0xFF877370   # sweat: #lp2
-0xFF8773B0   # sweat: return of SLEEPK 2
-0xFF877410   # sweat: return of sp_animate
 DO_EYES
 CREATE_EYES
 SPECIAL::__blk1192.lp4.wake
 CREATE_SWEAT
-0xFF876A20   # CREATE_SWEAT: return of RNDPER
+AUTOMATIC_SWEAT
+BROKEN_ARM_BLOOD
+DO_BLOOD_1
+SPECIAL::__blk1166.lp2.wake
 react_debris
 __blk1089#skp
 create_dizzy_proc
@@ -626,8 +626,6 @@ dizzy_proc
 SPECIAL::__blk254.loop.wake
 0xFF879B90   # glob_loop: the end (DELOBJ)
 0xFF879BE0   # glob_loop: the end: return of DELOBJ (SUCIDE)
-0xFF877440   # sweat: the end (DELOBJ)
-0xFF877490   # sweat: NO_DO_SWEAT (SUCIDE)
 create_bucket_salt
 __blk318#salt_from_bucket
 SPECIAL::__blk318.ok2s.wake

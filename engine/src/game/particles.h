@@ -2,6 +2,9 @@
 #include "game/game.h"
 
 namespace wwf::game {
+void bind_sweat(const Symbols &s);
+bool register_particle_sweat(const SymbolLookup &sym, std::string &error);
+bool broken_arm_blood(gsp_t *c);
 bool register_particle_debris(const SymbolLookup &sym, std::string &error);
 bool register_particle_eyes(const SymbolLookup &sym, std::string &error);
 uint32_t particle_random(gsp_t *c, uint32_t limit);

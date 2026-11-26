@@ -46,8 +46,7 @@ bool script_leaf(gsp_t *c, Blocks &)
 // The ends of the particle processes: DELOBJ the object (and its shadow), (debris: one less), SUCIDE.
 constexpr uint32_t DELOBJ_A = 0xFF803660u, SUCIDE_END = 0xFF8185E0u,
                    SP_OBJ_L = 0x230;
-constexpr uint32_t GLOB_DIE2 = 0xFF879BE0u, SW_DIE_A = 0xFF877440u,
-                   SW_DIE2 = 0xFF877490u;
+constexpr uint32_t GLOB_DIE2 = 0xFF879BE0u;
 Probe p_sp_end("particle: the end (DELOBJ, SUCIDE)");
 // `at`: move *a13(off),a0,L / calla DELOBJ (returns to `ret`).
 bool sp_delobj(gsp_t *c, Blocks &blk, uint32_t at, uint32_t off, uint32_t ret)
@@ -70,47 +69,9 @@ bool sp_end_entry(gsp_t *c, Blocks &blk)
 {
     switch (A) {
     case GLOB_DIE: return sp_delobj(c, blk, A, SP_OBJ_L, GLOB_DIE2);
-    case SW_DIE_A: return sp_delobj(c, blk, A, SP_OBJ_L, SW_DIE2);
     default: return sp_sucide(c, blk, A);
     }
 }
-
-// The start of CREATE_SWEAT: a random chance (RNDPER, the original's native entry) that usually
-// says no (then SUCIDE). Yes: the rest is the original's.
-namespace starts {
-constexpr uint32_t RNDPER_A = 0xFF80FE30u, SWEAT = 0xFF876960u, SW_RND = 0xFF8769D0u, SW_R = 0xFF876A20u,
-                   SW_NO = 0xFF877490u, SW_YES = 0xFF876A40u;
-}
-Probe p_start_no("CREATE_SWEAT / react_debris: not this time"), p_start_yes("CREATE_SWEAT / react_debris: yes (the original)");
-bool starts_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace starts;
-    switch (at) {
-    case SWEAT: {
-        LEAF_BLK(SWEAT, 3);
-        c->r[A14] = mov_ld(c, 0x011B46E0u, 0);                      // NUM_OPPS
-        gsp_sub(c, c->r[A14], 3, 0);
-        if (c->z) return sp_sucide(c, blk, SW_NO);
-        LEAF_BLK(SW_RND, 2);
-        c->r[A0] = mov_ld(c, c->r[A8] + 0x10, 0);
-        call_original(c, RNDPER_A, SW_R);
-        return false;
-    }
-    case SW_R:
-        LEAF_BLK(SW_R, 1);
-        if (c->c || c->z) {                                         // jrls NO_DO_SWEAT
-            hit(p_start_no);
-            return sp_sucide(c, blk, SW_NO);
-        }
-        hit(p_start_yes);
-        continue_original(c, SW_YES);
-        return false;
-    default:
-        return false;
-    }
-}
-template <uint32_t A>
-bool starts_entry(gsp_t *c, Blocks &blk) { return starts_at(c, blk, A); }
 
 bool glob_loop_at(gsp_t *c, Blocks &blk, uint32_t at)
 {
@@ -172,44 +133,8 @@ no_gnd:
     return sp_end_entry<GLOB_DIE>(c, blk);
 }
 
-// The sweat process's #lp2 (SPECIAL __blk1166): SLEEPK 2, sp_velocity_add, sp_update_pos_single, sp_animate, until
-// it dies (DELOBJ, DIE: the original).
-constexpr uint32_t SW_LP = 0xFF877370u, SW_WAKE = 0xFF8773B0u, SW_R_ANIM = 0xFF877410u, SW_DIE = 0xFF877440u;
-bool sweat_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    if (at == SW_WAKE) goto wake;
-    if (at == SW_R_ANIM) goto r_anim;
-    for (;;) {
-        LEAF_BLK(SW_LP, 2);                                         // #lp2: SLEEPK 2
-        c->r[A0] = 2;
-        call_original(c, PRCSLP_A, SW_WAKE);
-        return false;
-    wake:
-        LEAF_BLK(SW_WAKE, 1);
-        if (!call_leaf(c, 0xFF8773D0u, motion_leaf<game::advance_particle>)) return false;
-        LEAF_BLK(0xFF8773D0u, 1);
-        if (!call_leaf(c, 0xFF8773F0u, motion_leaf<game::place_particle>)) return false;
-        LEAF_BLK(0xFF8773F0u, 1);
-        if (!call_leaf(c, SW_R_ANIM, script_leaf<game::animate_particle>)) return false;
-    r_anim:
-        LEAF_BLK(SW_R_ANIM, 2);
-        c->r[A0] = mov_ld(c, c->r[A13] + SP_DIE, 0);
-        if (!c->z) {
-            return sp_end_entry<SW_DIE_A>(c, blk);
-        }
-    }
-}
 template <uint32_t A>
-bool sweat_entry(gsp_t *c, Blocks &blk)
-{
-    return sweat_at(c, blk, A);
-}
-
-template <uint32_t A>
-bool glob_entry(gsp_t *c, Blocks &blk)
-{
-    return glob_loop_at(c, blk, A);
-}
+bool glob_entry(gsp_t *c, Blocks &blk) { return glob_loop_at(c, blk, A); }
 }  // namespace
 
 bool register_particles(const SymbolLookup &sym, std::string &error)
@@ -225,22 +150,15 @@ bool register_particles(const SymbolLookup &sym, std::string &error)
         }
     if (!game::register_particle_motion(sym, error) || !game::register_particle_animation(sym, error) ||
         !game::register_particle_effects(sym, error) || !game::register_particle_eyes(sym, error) ||
-        !game::register_particle_debris(sym, error)) return false;
+        !game::register_particle_debris(sym, error) || !game::register_particle_sweat(sym, error)) return false;
     if (!register_leaves(sym, error, {{"glob_loop", GLOB, leaf_entry<glob_entry<GLOB>>}}))
         return false;
     const std::pair<uint32_t, gsp_native_fn> conts[] = {
         {GLOB_WAKE, leaf_entry<glob_entry<GLOB_WAKE>>},
         {GLOB_R_ANIM, leaf_entry<glob_entry<GLOB_R_ANIM>>},
         {GLOB_R_CHANGE, leaf_entry<glob_entry<GLOB_R_CHANGE>>},
-        {SW_LP, leaf_entry<sweat_entry<SW_LP>>},
-        {SW_WAKE, leaf_entry<sweat_entry<SW_WAKE>>},
-        {SW_R_ANIM, leaf_entry<sweat_entry<SW_R_ANIM>>},
         {GLOB_DIE, leaf_entry<sp_end_entry<GLOB_DIE>>},
-        {starts::SWEAT, leaf_entry<starts_entry<starts::SWEAT>>},
-        {starts::SW_R, leaf_entry<starts_entry<starts::SW_R>>},
         {GLOB_DIE2, leaf_entry<sp_end_entry<GLOB_DIE2>>},
-        {SW_DIE_A, leaf_entry<sp_end_entry<SW_DIE_A>>},
-        {SW_DIE2, leaf_entry<sp_end_entry<SW_DIE2>>},
     };
     for (const auto &[addr, fn] : conts)
         if (!gsp_native_register(addr, 1, fn, "particles (a loop, or a return into one)")) {

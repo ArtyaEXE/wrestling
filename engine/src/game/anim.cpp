@@ -45,7 +45,7 @@ struct Addr {
         royal_rumble, pstatus, final_ptr, kill_smove_procs, xxx_dead_anim, adjust_health,
         dam_mult, any_hits, bonus_mess, firstatt_mess, round_award, vln_left_rope, vln_right_rope,
         calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence;  // set after the rest
-    uint32_t scatter_eyes, salt_bucket;
+    uint32_t scatter_eyes, salt_bucket, arm_blood;
 } A;
 
 using native::Probe;
@@ -192,6 +192,7 @@ Next ani_code(gsp_t *c)
     r[SP] -= 32;
     bool ok;
     if (r[A0] == A.scatter_eyes) ok = call_cpp<scatter_eyes>(c);
+    else if (r[A0] == A.arm_blood) ok = call_cpp<broken_arm_blood>(c);
     else if (r[A0] == A.salt_bucket) ok = call_cpp<request_salt_bucket>(c);
     else ok = call(c, r[A0]);
     r[SP] += 32;
@@ -1753,6 +1754,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_animation_particles(s);
+    bind_sweat(s);
     A = {s("match_time"), s("hyper_speed_on"), s("__blk185#ani_commands"), s("_ani_zip"),
          s("animate_wrestler"), s("animate_wrestler1"), s("animate_wrestler2"), s("animate"), s("_next_command"),
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
@@ -1760,6 +1762,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
          s("ADD_TO_COMBO_COUNT"), s("PCNT"), s("triple_sound"), s("wrtable_sound")};
     A.scatter_eyes = s("DO_EYES");
     A.salt_bucket = s("create_bucket_salt");
+    A.arm_blood = s("BROKEN_ARM_BLOOD");
     A.get_mpart_offsets = s("get_mpart_offsets");
     A.get_mpart_xsize = s("get_mpart_xsize");
     A.if_silent_add_voice = s("IF_SILENT_ADD_VOICE");

@@ -10,11 +10,11 @@ int check_animation_callbacks()
     machine::Machine a, b;
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
-    for (const char *target : {"DO_EYES", "create_bucket_salt"}) for (bool disabled : {false, true}) {
+    for (const char *target : {"DO_EYES", "create_bucket_salt", "BROKEN_ARM_BLOOD"}) for (bool disabled : {false, true}) {
         for (auto *m : {&a, &b}) {
             auto sym = [&](const char *name) { return m->symbol(name); };
             if (!m->load_state("ladder.state") || !hooks(*m, m == &b) ||
-                (m == &b && !register_anim(sym, error))) return 2;
+                (m == &b && (!register_anim(sym, error) || !register_particle_sweat(sym, error)))) return 2;
             auto &c = m->cpu;
             c.st_rest &= ~GSP_ST_IE;
             const auto script = c.r[SP] - 0x2000;
@@ -22,6 +22,7 @@ int check_animation_callbacks()
             c.r[A10] = c.r[A13] + eq::plyr::ANIMODE;
             c.r[A4] = script;
             wr_word(&c, c.r[A10], disabled ? 0x8000 : 0);
+            wr_long(&c, c.r[A13] + eq::plyr::WHOIHIT, c.r[A13] + eq::mproc::SPRCSIZ);
             wr_word(&c, sym("no_debris"), disabled);
             wr_word(&c, sym("reduce_bog"), 0);
             wr_word(&c, script, eq::anim::ANI_CODE);

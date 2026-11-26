@@ -9,6 +9,45 @@ native::Probe paletteSetup("DCS logo: SET_UP_PAL"), spinning("DCS logo: a flying
               falling("DCS logo: a falling pixel group"), settled("DCS logo: a group at rest (no plot)"),
               bounced("DCS logo: a group bounces");
 
+native::Probe packed("DCS logo: packed pixel pair"), first_rows("DCS logo: top two rows"), third_row("DCS logo: third row");
+
+// Each source pixel is five bits. The DMA table stores two palette indices in separate bytes.
+void copy_pair(gsp_t *c)
+{
+    native::hit(packed);
+    const auto source = c->r[A14];
+    const auto first = rd_word(c, source);
+    const auto second = rd_word(c, source + 5);
+    c->r[A9] = (second & 31u) << 8;
+    c->r[A0] = (first & 31u) | c->r[A9];
+    gsp_st(c, c->r[A2], 0, c->r[A0]);
+    c->r[A2] += c->fs[0];
+    GSP_NZ(c, second); // The logical shifts preserve N from the second load.
+    c->z = c->r[A0] == 0;
+    c->c = c->v = 0;
+}
+
+void copy_row(gsp_t *c, uint32_t address)
+{
+    c->r[A14] = address;
+    copy_pair(c);
+    c->r[A14] += 10;
+    copy_pair(c);
+}
+
+void copy_first_rows(gsp_t *c)
+{
+    native::hit(first_rows);
+    copy_row(c, c->r[A8]);
+    copy_row(c, c->r[A8] + c->r[A6]);
+}
+
+void copy_third_row(gsp_t *c)
+{
+    native::hit(third_row);
+    copy_row(c, c->r[A8] + 2*c->r[A6]);
+}
+
 void set_dma_palette(gsp_t *c)
 {
     native::hit(paletteSetup);
@@ -87,7 +126,16 @@ bool register_dcs_logo(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     logo = {s("DCS_PAL"), s("page_addr"), s("DCS_BIT_TABLE")};
     const auto spin = s("ADD_PIXEL_ROT"), fall = s("ADD_PIXEL_VEL");
+    const std::pair<uint32_t,gsp_native_fn> samples[] = {
+        {s("SETUP_TWO_PIX"), [](gsp_t *c){ copy_pair(c); return returns(c); }},
+        {s("SETUP_ALL_PIX1"), [](gsp_t *c){ copy_first_rows(c); return returns(c); }},
+        {s("SETUP_ALL_PIX2"), [](gsp_t *c){ copy_third_row(c); return returns(c); }}
+    };
     if (!error.empty()) return false;
+    for (auto [addr, fn] : samples) if (!gsp_native_register(addr, 1, fn, "DCS logo source pixels")) {
+        error = "cannot register DCS logo source pixels";
+        return false;
+    }
     if (!gsp_native_register(spin, 1, spin_logo, "DCS rotating pixels") ||
         !gsp_native_register(fall, 1, fall_logo, "DCS falling pixels")) {
         error = "cannot register DCS logo";

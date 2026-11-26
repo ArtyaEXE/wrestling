@@ -46,7 +46,7 @@ target_include_directories(bench_errorlog PRIVATE "${PROJECT_SOURCE_DIR}/src/mac
 target_compile_definitions(bench_errorlog PRIVATE WWF_BENCH_ERRORLOG)
 target_sources(bench_cabinet_input PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 target_sources(bench_crowd_animation PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
-module_bench(dcs_logo pixels)
+module_bench(dcs_logo pixels source_pixels)
 module_bench(display interrupt lists frame)
 module_bench(dirq switches frame)
 module_bench(mproc nested_sleep lifecycle allocation removal play_timer dispatch main_loop)

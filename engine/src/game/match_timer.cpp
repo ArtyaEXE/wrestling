@@ -4,6 +4,7 @@
 // runs (the operator's speed setting, slower in the royal rumble, in 1 on 3 and in the final battle). Then every tick:
 // while both teams have someone alive the clock counts down (the digits turn red at 0x, warning sounds under 15);
 // when a team is all dead, the losers' side gets five seconds to be pinned (PIN HIM), then the round is called.
+#include "game/mproc.h"
 #include <string>
 #include <tuple>
 
@@ -29,7 +30,7 @@ constexpr uint32_t kFraction = 0x20;  // match_time: tens, ones (10h), the fract
 struct Addr {
     uint32_t match_time, halt, pcnt, royal_rumble, pstatus, num_opps, reduce_bog, crowd_process, wrestler_count,
         process_ptrs, digit_tbl, timer_table, last_dead, pin_timeout;
-    uint32_t prcslp, getprc, get_adj, is_8_on_1, is_final_match, pal_getf, change_image, triple_sound,
+    uint32_t prcslp, get_adj, is_8_on_1, is_final_match, pal_getf, change_image, triple_sound,
         pin_prompt, announce_winner;
     uint32_t pal_white, pal_yellow, pal_red, digit_9;
     uint32_t start, wake_started, wake_tick;  // the process's entry and the two places it wakes at
@@ -128,14 +129,14 @@ bool team_dead(gsp_t *c, uint32_t live)
             wr_word(c, rd_long(c, A.crowd_process) + Process::kPtime, 1);
         }
         c->r[A9] = (live ^ 3) >> 1;  // the dead team, for PIN HIM
-        if (!create(c, A.getprc, kPinHimPid, A.pin_prompt)) return false;
+        if (!create(c, kPinHimPid, A.pin_prompt)) return false;
     }
     wr_word(c, A.last_dead, rd_word(c, A.pcnt));
     const uint32_t left = rd_word(c, A.pin_timeout);
     if (left == 0) return true;  // the round is called already
     if (left - 1 == 0) {
         hit(p_called);
-        if (!create(c, A.getprc, kAnnouncePid, A.announce_winner)) return false;
+        if (!create(c, kAnnouncePid, A.announce_winner)) return false;
         wr_word(c, A.pin_timeout, 0);
     } else {
         wr_word(c, A.pin_timeout, left - 1);
@@ -152,12 +153,12 @@ int start(gsp_t *c)
     wr_word(c, A.match_time + kFraction, 0);
     c->r[B0] = carry_of(c, A.is_8_on_1) ? A.pal_yellow : A.pal_white;
     const uint32_t pal = c->r[B0];
-    if (!call_object<begin_palette_object>(c, {{A0, 186u << 16}, {A1, 21u << 16}, {A2, A.digit_9}, {A3, 200}, {A4, kDigitDma},
+    if (!call_cpp<begin_palette_object>(c, {{A0, 186u << 16}, {A1, 21u << 16}, {A2, A.digit_9}, {A3, 200}, {A4, kDigitDma},
                                {A5, kTimerDigitType}, {A6, 0}, {A7, 0}}))
         return 1;
     c->r[B0] = pal;
     p.set_data_long(0x20, c->r[A8]);
-    if (!call_object<begin_palette_object>(c, {{A0, 202u << 16}, {A1, 21u << 16}, {A2, A.digit_9}})) return 1;
+    if (!call_cpp<begin_palette_object>(c, {{A0, 202u << 16}, {A1, 21u << 16}, {A2, A.digit_9}})) return 1;
     p.set_data_long(0, c->r[A8]);
     return sleep(c, A.prcslp, 2 * kTsec, A.wake_started);
 }
@@ -205,11 +206,12 @@ int tick(gsp_t *c)
 bool register_match_timer(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_process_lists(s);
     bind_object_lists(s);
     A = {s("match_time"), s("HALT"), s("PCNT"), s("royal_rumble"), s("PSTATUS"), s("NUM_OPPS"), s("reduce_bog"),
          s("crowd_process"), s("wrestler_count"), s("process_ptrs"), s("digit_tbl"), s("timer_table"),
          s("__blk446#last_dead"), s("__blk446#pin_timeout"),
-         s("PRCSLP"), s("GETPRC"), s("GET_ADJ"), s("is_8_on_1"), s("is_final_match"), s("pal_getf"),
+         s("PRCSLP"), s("GET_ADJ"), s("is_8_on_1"), s("is_final_match"), s("pal_getf"),
          s("change_image"), s("triple_sound"), s("pin_prompt"), s("announce_rnd_winner"),
          s("WGFS_W_P"), s("WGSF_Y_P"), s("WGSF_R_P"), s("WGSF20_9"),
          s("match_timer"), 0, 0};

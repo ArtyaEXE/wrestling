@@ -10,6 +10,7 @@
 // Command handlers: from C++ (animate_wrestler) a handler is CALLed - its return lands where the original's
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
+#include "game/mproc.h"
 #include <string>
 #include <tuple>
 
@@ -36,10 +37,10 @@ struct Addr {
     uint32_t animate_wrestler, animate_wrestler1, animate_wrestler2, animate, next_command, next_command1,
         change_anim1, change_anim1a, change_anim2, change_anim2a;
     uint32_t round_tickcount, small_bounce, shaker2, add_to_combo_count, pcnt, triple_sound, wrtable_sound;
-    uint32_t get_mpart_offsets, get_mpart_xsize, getprc, if_silent_add_voice, process_ptrs,
+    uint32_t get_mpart_offsets, get_mpart_xsize, if_silent_add_voice, process_ptrs,
         create_dizzy_proc, right_rproc, left_rproc, set_rope_z, rndrng0, reduce_bog, rope_command,
         move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds, existp,
-        arw_bwait, no_debris, react_debris, kill, xferproc, shadow_gen, clear_lifebar, do_roll, is_8_on_1,
+        arw_bwait, no_debris, react_debris, kill, shadow_gen, clear_lifebar, do_roll, is_8_on_1,
         royal_rumble, pstatus, final_ptr, kill_smove_procs, xxx_dead_anim, adjust_health,
         dam_mult, any_hits, bonus_mess, firstatt_mess, round_award, vln_left_rope, vln_right_rope,
         calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence;  // set after the rest
@@ -585,7 +586,7 @@ Next ani_createproc(gsp_t *c)
     r[A1] = rd_word(c, args + 0x20);
     r[A7] = rd_long(c, args);
     r[A8] = r[A4] = args + 0x30;
-    const bool ok = call(c, A.getprc);
+    const bool ok = call_cpp<create_process>(c);
     r[SP] += 32;
     r[A10] = a10;
     return ok ? Next::Cmd : Next::Exit;
@@ -962,7 +963,7 @@ Next ani_draw_name(gsp_t *c)
 {
     uint32_t *r = c->r;
     r[A8] = r[A13];
-    if (!create(c, A.getprc, G::MESSAGE_PID, A.move_name_annc)) return Next::Exit;
+    if (!create(c, G::MESSAGE_PID, A.move_name_annc)) return Next::Exit;
     r[A14] = arg_word(c);
     wr_long(c, r[A0] + M::PA10, r[A14]);
     save_pc(c);
@@ -1074,7 +1075,7 @@ Next debris_for(gsp_t *c)
     const uint32_t a10 = r[A10];
     r[SP] -= 32;
     r[A8] = r[A4];
-    const bool ok = create(c, A.getprc, 0, A.react_debris);
+    const bool ok = create(c, 0, A.react_debris);
     r[SP] += 32;
     r[A10] = a10;
     return ok ? Next::Cmd : Next::Exit;
@@ -1119,7 +1120,7 @@ Next ani_shadowtrail(gsp_t *c)
     const bool running = (r[A0] = rd_long(c, r[A13] + P::SHADTRAIL_PROC)) != 0;
     r[A1] = field(c, P::PLYRNUM) | G::SHADGEN_PID;
     r[A7] = A.shadow_gen;
-    bool ok = call(c, running ? A.xferproc : A.getprc);
+    bool ok = (running ? call_cpp<transfer_process>(c) : call_cpp<create_process>(c));
     if (ok && !running) wr_long(c, r[A13] + P::SHADTRAIL_PROC, r[A0]);
     r[SP] += 32;
     r[A10] = a10;
@@ -1289,7 +1290,7 @@ Next ani_damageopp(gsp_t *c)
                 hit(p_dmg_risk);
                 r[A10] = 0xFFFFFFFFu;
                 wr_word(c, A.dam_mult, r[A14] = 4);
-                if (!create(c, A.getprc, 0, A.bonus_mess)) return Next::Exit;
+                if (!create(c, 0, A.bonus_mess)) return Next::Exit;
             }
             set_field(c, P::RISK, r[A1] = 0);
             pull({A0, A8, A10}, k3);
@@ -1303,7 +1304,7 @@ Next ani_damageopp(gsp_t *c)
             if (!ok) return Next::Exit;
             push({A10}, k1);
             r[A10] = r[A13];
-            const bool ok2 = create(c, A.getprc, G::MESSAGE_PID, A.firstatt_mess);
+            const bool ok2 = create(c, G::MESSAGE_PID, A.firstatt_mess);
             pull({A10}, k1);
             if (!ok2) return Next::Exit;
             wr_word(c, A.dam_mult, r[A14] = 2);
@@ -1741,6 +1742,7 @@ bool change_anim2a(gsp_t *c) { return start_script(c, P::ANIMODE2); }
 bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_process_lists(s);
     A = {s("match_time"), s("hyper_speed_on"), s("__blk185#ani_commands"), s("_ani_zip"),
          s("animate_wrestler"), s("animate_wrestler1"), s("animate_wrestler2"), s("animate"), s("_next_command"),
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
@@ -1748,7 +1750,6 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
          s("ADD_TO_COMBO_COUNT"), s("PCNT"), s("triple_sound"), s("wrtable_sound")};
     A.get_mpart_offsets = s("get_mpart_offsets");
     A.get_mpart_xsize = s("get_mpart_xsize");
-    A.getprc = s("GETPRC");
     A.if_silent_add_voice = s("IF_SILENT_ADD_VOICE");
     A.process_ptrs = s("process_ptrs");
     A.create_dizzy_proc = s("create_dizzy_proc");
@@ -1763,7 +1764,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
                                       {&A.p1rounds, "p1rounds"}, {&A.p2rounds, "p2rounds"}, {&A.existp, "EXISTP"},
                                       {&A.arw_bwait, "arw_bwait"}, {&A.no_debris, "no_debris"},
                                       {&A.react_debris, "react_debris"}, {&A.kill, "KILL"},
-                                      {&A.xferproc, "XFERPROC"}, {&A.shadow_gen, "shadow_gen"},
+                                      {&A.shadow_gen, "shadow_gen"},
                                       {&A.clear_lifebar, "clear_lifebar"}, {&A.do_roll, "do_roll"},
                                       {&A.is_8_on_1, "is_8_on_1"}, {&A.royal_rumble, "royal_rumble"},
                                       {&A.pstatus, "PSTATUS"}, {&A.final_ptr, "FINAL_PTR"},

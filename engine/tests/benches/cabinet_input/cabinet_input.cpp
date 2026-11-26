@@ -85,14 +85,14 @@ int check_cabinet_input() {
           // Enter as an actual queued input process, leaving the match's native
           // process and object lists intact.
           c.r[A13] = sym("ACTIVE");
-          if (!create(&c, sym("GETPRC"), eq::game::PSWPID,
-                      sym(player ? "plyr_strtb2" : "plyr_strtb1")))
+          if (!call(&c, sym("GETPRC"), {{A1, eq::game::PSWPID},
+                                       {A7, sym(player ? "plyr_strtb2" : "plyr_strtb1")}}))
             return 2;
           c.r[A13] = current;
           c.r[A12] = rd_long(&c, current + eq::mproc::PSPTR);
           if (scenario == entering_initials &&
-              !create(&c, sym("GETPRC"), eq::game::HI_INPUT_PID + player,
-                      sym("enter_initials_streak")))
+              !call(&c, sym("GETPRC"), {{A1, eq::game::HI_INPUT_PID + player},
+                                       {A7, sym("enter_initials_streak")}}))
             return 2;
           wr_word(&c, sym("GAMSTATE"), state);
           wr_word(&c, sym("PSTATUS"),

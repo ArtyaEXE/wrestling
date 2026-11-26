@@ -1,5 +1,5 @@
 // PROGRESS.ASM match ladder, SCREEN.ASM line transition and display queue.
-#include "game/game.h"
+#include "game/mproc.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -64,7 +64,7 @@ int move_bits(gsp_t *c)
     return 1;
 }
 
-struct { uint32_t first, table, getprc; } sparks;
+struct { uint32_t first, table; } sparks;
 Probe burst("CREATE_BITS: burst"), next_group("CREATE_BITS: new group height"), made_chip("CREATE_BITS: initialized chip");
 
 uint32_t chip_random(gsp_t *c, uint32_t limit)
@@ -92,7 +92,7 @@ bool create_ladder_chips(gsp_t *c)
         c->r[A9] = 0u - chip_random(c, 0x58000);
         c->r[A10] = 200u << 16;
         c->r[A11] = chip_random(c, 0x80000) - 0x40000;
-        if (!create(c, sparks.getprc, 0, move_bits_addr)) return false;
+        if (!create(c, 0, move_bits_addr)) return false;
         const auto child = c->r[A0];
         wr_long(c, child + kBlock, block);
         wr_long(c, block + kDestination, c->r[A8] | 200u);
@@ -322,7 +322,7 @@ int wake_line(gsp_t *c)
 
 // PROGRESS.ASM screen effects. SHAKE_TABLE alternates a packed XY offset and a delay in ticks.
 uint32_t shake_wake;
-uint32_t shake_table, set_images, flash_process, refresh, update_background, create_process;
+uint32_t shake_table, set_images, flash_process, refresh, update_background;
 Probe shake_step("SHAKE_MY_WORLD: a step"), shake_done("SHAKE_MY_WORLD: end"),
     refresh_tick("DO_SET_IMAGE_AND_FLASH: tick"), create_flash("SET_IMAGE_AND_FLASH: create flash"),
     skip_flash("SET_IMAGE_AND_FLASH: skip flash");
@@ -360,7 +360,7 @@ bool update_ladder_images(gsp_t *c)
         return true;
     }
     hit(create_flash);
-    return create(c, create_process, 0, flash_process);
+    return create(c, 0, flash_process);
 }
 
 namespace {
@@ -425,11 +425,12 @@ int palette_wake(gsp_t *c)
 bool register_ladder(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_process_lists(s);
     move_bits_addr = s("MOVE_BITS");
     prclsp = s("PRCLSP");
     sucide = s("SUCIDE");
     blocks = s("PROG_BLOC_START");
-    sparks = {blocks + 14 * 192, s("RANDOM_SPARK_TAB"), s("GETPRC")};
+    sparks = {blocks + 14 * 192, s("RANDOM_SPARK_TAB")};
     shake = s("SCREEN_SHAKE");
     dma_resume = s("#dmaok");
     which_way = s("WHICH_WAY");
@@ -448,7 +449,6 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     flash_process = s("RANDOM_FLASHES");
     refresh = s("PROGRESS::DO_SET_IMAGE_AND_FLASH.wake");
     update_background = s("BGND_UD1");
-    create_process = s("GETPRC");
     line = {s("LINE_START"), s("LINE_1"), s("which_pal"), s("HORZTRN1"), s("HORZTRN2")};
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"CREATE_BITS", [](gsp_t *c) { return create_ladder_chips(c) ? returns(c) : 1; }}, {"MOVE_BITS", move_bits}, {"BLAST_OUT_PROGRESS_TRANS", blast_progress},

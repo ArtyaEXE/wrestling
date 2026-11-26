@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the match ladder doors, block images, palettes and scrolling.
+#include "game/mproc.h"
 #include <utility>
 #include "game/game.h"
 #include "xlat/eq.h"
@@ -202,7 +203,7 @@ bool init_blocks(gsp_t *c)
     return true;
 }
 struct {
-    uint32_t sound, speed, delay, display, idle, renderer, ignore, shake, watch_pal, powerup, getprc,
+    uint32_t sound, speed, delay, display, idle, renderer, ignore, shake, watch_pal, powerup,
              buttons, shaker, close, powers, slide_wake, finish_wake, scroll_return;
 } door;
 constexpr uint32_t kNormalDelay = 20, kFastDelay = 200 / kNormalDelay;
@@ -257,8 +258,8 @@ int close_slide(gsp_t *c)
 int close_screen(gsp_t *c)
 {
     hit(start_close);
-    if (!create(c, door.getprc, 0, door.watch_pal) ||
-        !create(c, door.getprc, eq::game::PU_CHECK_PID, door.powerup)) return 1;
+    if (!create(c, 0, door.watch_pal) ||
+        !create(c, eq::game::PU_CHECK_PID, door.powerup)) return 1;
     wr_long(c, door.shake, 0);
     wr_long(c, door.display, door.renderer);
     for (unsigned i = 0; i < 26; ++i) wr_long(c, palette_slots + i * kPaletteStride, 0);
@@ -297,7 +298,7 @@ int close_slide_wake(gsp_t *c)
         Frame call_frame(c);
         if (!create_ladder_chips(c)) return 1;
     }
-    if (!create(c, door.getprc, 0, door.shaker)) return 1;
+    if (!create(c, 0, door.shaker)) return 1;
     return sleep(c, prcslp, 59, door.powers);
 }
 
@@ -321,9 +322,10 @@ int close_ladder_from_scroll(gsp_t *c)
 bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_process_lists(s);
     door = {s("triple_sound"), s("WHAT_SPEED"), s("WHAT_DELAY"), s("WHICH_SCREEN"), s("DUMRETS"),
             s("BLAST_OUT_PROGRESS_TRANS"), s("IGNORE_SPECIAL"), s("SCREEN_SHAKE"), s("LOOK_FOR_PALS"),
-            s("powerup_check"), s("GETPRC"), s("get_all_buttons_cur2"),
+            s("powerup_check"), s("get_all_buttons_cur2"),
             s("SHAKE_MY_WORLD"), s("CLOSE_PROGRESS_SCREEN"), s("JUST_LOOK_FOR_POWERS"),
             s("PROGRESS::MOVE_NEXT_BLOC.wake1"), s("PROGRESS::JUST_LOOK_FOR_POWERS.wake"), s("EXIT_PROGRESS") + 112};
     // The JSRP occupies 112 bits. CALLA del_progress_icon and RETP occupy the remaining 96.

@@ -53,6 +53,18 @@ inline bool call(gsp_t *c, uint32_t addr, std::initializer_list<std::pair<int, u
     return ok;
 }
 
+// A direct call retains the original call depth for palette and diagnostic routines.
+template<bool (*Routine)(gsp_t *)>
+bool call_cpp(gsp_t *c, std::initializer_list<std::pair<int, uint32_t>> regs = {}, unsigned depth = 1)
+{
+    for (auto [reg, value] : regs) c->r[reg] = value;
+    const auto sp = c->r[SP];
+    c->r[SP] -= (depth - 1) * 32;
+    gsp_push(c, kGspBack);
+    const bool ok = Routine(c);
+    if (ok) c->r[SP] = sp;
+    return ok;
+}
 // CALLERR passes the word above any saved registers and restores its two scratch registers.
 inline bool report_error(gsp_t *c, uint32_t errorlog, unsigned code, unsigned saved = 0)
 {
@@ -109,12 +121,6 @@ inline int die(gsp_t *c, uint32_t sucide)
 {
     c->pc = sucide;
     return 1;
-}
-
-// A new process (CREATE: a1 = its id, a7 = where it starts; it gets A8-A11 as they are now).
-inline bool create(gsp_t *c, uint32_t getprc, uint32_t id, uint32_t start)
-{
-    return call(c, getprc, {{A1, id}, {A7, start}});
 }
 
 // Rewritten routines the other files call (a plain call: the caller holds the original's stack Frame).

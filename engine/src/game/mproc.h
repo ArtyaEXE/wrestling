@@ -2,7 +2,12 @@
 #include "game/game.h"
 
 namespace wwf::game {
+void bind_process_lists(const Symbols &s);
 bool create_process(gsp_t *c);
+inline bool create(gsp_t *c, uint32_t id, uint32_t start)
+{
+    return call_cpp<create_process>(c, {{A1, id}, {A7, start}});
+}
 bool transfer_process(gsp_t *c);
 // True when dispatch returns to its caller, false when the next process takes control.
 bool dispatch_next(gsp_t *c);

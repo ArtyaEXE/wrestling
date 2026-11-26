@@ -1,12 +1,12 @@
 // SCREEN.ASM: open or close the screen by starting one MOVE_LINE process per bar.
-#include "game/game.h"
+#include "game/mproc.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
 struct {
     uint32_t state, speed, direction, first, start, top, bottom, which_screen, which_pal;
-    uint32_t palette, get_palette, clean_palette, buttons, sound, create, sleep, move, lines, init, idle;
+    uint32_t palette, get_palette, clean_palette, buttons, sound, sleep, move, lines, init, idle;
     uint32_t top_wake, bottom_wake, finish_wake;
 } screen;
 
@@ -58,7 +58,7 @@ template<bool TopDown> int emit_bars(gsp_t *c)
             hit(sounded);
             if (!call(c, screen.sound, {{A0, 18}})) return 1;
         }
-        if (!create(c, screen.create, 0, screen.move)) return 1;
+        if (!create(c, 0, screen.move)) return 1;
         if (c->r[A9]) {
             hit(delayed);
             return sleep(c, screen.sleep, c->r[A9], TopDown ? screen.top_wake : screen.bottom_wake);
@@ -144,9 +144,10 @@ int shuffle_table(gsp_t *c)
 bool register_screen_transition(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_process_lists(s);
     screen = {s("GAMSTATE"), s("WHAT_SPEED"), s("WHICH_WAY"), s("LINE_1"), s("LINE_START"), s("TOP_LEFT"),
               s("BOT_RIGHT"), s("WHICH_SCREEN"), s("which_pal"), s("HORZTRN1P"), s("pal_getf"), s("pal_clean"),
-              s("get_all_buttons_cur2"), s("triple_sound"), s("GETPRC"), s("PRCSLP"), s("MOVE_LINE"),
+              s("get_all_buttons_cur2"), s("triple_sound"), s("PRCSLP"), s("MOVE_LINE"),
               s("LINES"), s("SET_INITIAL_LINES"), s("DUMRETS"), s("SCREEN::NO_SOUNDS.wake"), s("SCREEN::NO_SOUNDS2.wake"), s("SCREEN::EXIT_CLOSE_LINE.wake")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {

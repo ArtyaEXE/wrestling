@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the pre-match title and play-mode prompts.
+#include "game/mproc.h"
 #include "game/objects.h"
 #include "game/game.h"
 #include "xlat/eq.h"
@@ -150,7 +151,7 @@ int finish_cursor_blink(gsp_t *c)
 }
 
 struct {
-    uint32_t belt, rumble, bar, shadow, bar_palette, shadow_process, getprc;
+    uint32_t belt, rumble, bar, shadow, bar_palette, shadow_process;
     uint32_t colors, message, print, id, title, mode, plates, title_labels, mode_labels, top, bottom;
     uint32_t make_cursors, screen_relative_off, audit, kill, after_return;
     uint32_t setup_wake, scroll_wake, placed_wake, input_wake, cleanup_wake;
@@ -168,11 +169,11 @@ int start_question(gsp_t *c)
     const bool two_players = rd_word(c, prompt.question_type) != 0;
     wr_word(c, two_players ? question.rumble : question.belt, 0);
     const auto flags = eq::sys::DMAWNZ | eq::display::M_3D;
-    if (!call_object<begin_palette_object>(c, {{A0, 10u << 16}, {A1, 286u << 16}, {A2, question.bar},
+    if (!call_cpp<begin_palette_object>(c, {{A0, 10u << 16}, {A1, 286u << 16}, {A2, question.bar},
              {A3, 0x2000}, {A4, flags}, {A5, 0}, {A6, 0}, {A7, 0}, {B0, question.bar_palette}})) return 1;
-    if (!call_object<begin_object>(c, {{A0, 13u << 16}, {A1, 295u << 16}, {A2, question.shadow}, {A3, 0x1fff},
+    if (!call_cpp<begin_object>(c, {{A0, 13u << 16}, {A1, 295u << 16}, {A2, question.shadow}, {A3, 0x1fff},
              {A4, eq::sys::DMAWNZ}, {A5, 0}, {A6, 0}, {A7, 0}})) return 1;
-    if (!create(c, question.getprc, eq::game::FLASH_PID, question.shadow_process) ||
+    if (!create(c, eq::game::FLASH_PID, question.shadow_process) ||
         !call(c, question.colors) || !call(c, question.message, {{A2, after_flash_return}})) return 1;
     wr_word(c, question.id, eq::game::TYPTEXT | eq::game::SUBOVRHED);
     if (!call(c, question.print, {{A0, rd_word(c, prompt.question_type)}, {A4, two_players ? question.mode : question.title}})) return 1;
@@ -187,7 +188,7 @@ int start_question(gsp_t *c)
                   {{A0, (lower ? 201u : 200u) << 16}, {A1, (lower ? 440u : 349u) << 16},
                    {A2, rd_long(c, table + 32 * index)}, {A3, 0x1800 + 16 * slot},
                    {A4, flags}, {A5, 0}, {A6, 0}, {A7, 0}};
-        if (!(label ? call_object<begin_palette_object>(c, arguments, 2) : call_object<begin_object>(c, arguments, 2))) return 1;
+        if (!(label ? call_cpp<begin_palette_object>(c, arguments, 2) : call_cpp<begin_object>(c, arguments, 2))) return 1;
         wr_long(c, prompt.objects + 32 * slot, c->r[A8]);
     }
     for (unsigned slot = 2; slot < 6; ++slot) {
@@ -203,10 +204,10 @@ int start_question(gsp_t *c)
     c->r[A11] = 0;
     c->r[A9] = prompt.objects;
     c->r[A8] = question.top;
-    if (!create(c, question.getprc, eq::game::PCYC_PID, prompt.palette_cycle)) return 1;
+    if (!create(c, eq::game::PCYC_PID, prompt.palette_cycle)) return 1;
     c->r[A8] = question.bottom;
     c->r[A9] = prompt.objects + 128;
-    if (!create(c, question.getprc, eq::game::PCYC_PID, prompt.palette_cycle)) return 1;
+    if (!create(c, eq::game::PCYC_PID, prompt.palette_cycle)) return 1;
     return sleep(c, prompt.sleep, 2, question.setup_wake);
 }
 
@@ -284,7 +285,7 @@ int remove_prompt_plates(gsp_t *c)
 {
     for (auto slot : {0u, 1u, 4u, 5u}) {
         c->r[A9] = prompt.objects + 32 * (slot | 1u);
-        if (!call_object<remove_foreground_object>(c, {{A0, rd_long(c, prompt.objects + 32 * slot)}})) return 1;
+        if (!call_cpp<remove_foreground_object>(c, {{A0, rd_long(c, prompt.objects + 32 * slot)}})) return 1;
     }
     return sleep(c, prompt.sleep, 15, question.cleanup_wake);
 }
@@ -356,6 +357,7 @@ int return_from_independent_choice(gsp_t *c, uint32_t parent)
 bool register_match_prompt(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_process_lists(s);
     bind_object_lists(s);
     text_dim = s("PROGRESS::__blk423.flash_it_loop.wake1");
     text_next = s("PROGRESS::__blk423.flash_it_loop.wake2");
@@ -367,7 +369,7 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
               s("pcurs_obj"), s("triple_sound"), s("SUCIDE"), s("palette_cycle"), s("WORLDTLY"), s("BGND_UD1"),
               s("question_type"), s("get_all_buttons_cur"), s("get_all_sticks_cur")};
     question = {s("belt_type"), s("royal_rumble"), s("MVEBAR_R"), s("SHADOW01"),
-                s("DPLT_P_P"), s("JUDDER_SHADOW"), s("GETPRC"), s("hscore_colcyc"), s("setup_message"), s("print_string_C2"),
+                s("DPLT_P_P"), s("JUDDER_SHADOW"), s("hscore_colcyc"), s("setup_message"), s("print_string_C2"),
                 s("mess_objid"), s("belt_prompt_string"), s("rr_prompt_string"), s("sel_obj_tbl_t"), s("sel_obj_tbl_t1"),
                 s("sel_obj_tbl_t2"), s("TopPalette"), s("BottomPalette"), s("mk_pcurs"), s("scrn_rel_off"),
                 s("AUD1"), s("KIL1C"), s("p1curs"), s("PROGRESS::__blk423.top1.wake"),

@@ -1,4 +1,4 @@
-#include "game/game.h"
+#include "../process_pool.h"
 #include "machine/machine.h"
 #include <algorithm>
 #include <array>
@@ -13,17 +13,12 @@ namespace {
 using namespace wwf;
 using namespace wwf::game;
 struct Events {
-    std::vector<std::array<uint32_t, 4>> created;
+    std::vector<process_bench::Child> created;
     std::vector<uint32_t> waits;
     std::vector<uint32_t> rolls;
     unsigned chance;
 };
 Events *events;
-int create_stub(gsp_t *c)
-{
-    events->created.push_back({c->r[A1], c->r[A7], c->r[A8], c->r[A9]});
-    return returns(c);
-}
 int percent_stub(gsp_t *c)
 {
     events->rolls.push_back(c->r[A0]);
@@ -60,9 +55,9 @@ int check_flash()
                             events = &observed;
                             gsp_native_clear();
                             if (cpp && !game::register_arena_flashes(sym, error)) return 2;
-                            if (!gsp_native_register(getprc, 1, create_stub, "observed GETPRC") ||
-                                !gsp_native_register(percent, 1, percent_stub, "controlled RNDPER")) return 2;
+                            if (!gsp_native_register(percent, 1, percent_stub, "controlled RNDPER")) return 2;
                             c = blank;
+                            process_bench::reset(&c, sym("PRCSTR"), sym("FREE"), sym("ACTIVE"));
                             c.r[game::SP] = 0x01278000;
                             gsp_set_st(&c, 0x30);
                             gsp_push(&c, kGspBack);
@@ -80,11 +75,13 @@ int check_flash()
                                 if (c.pc == sleep) {
                                     observed.waits.push_back(c.r[game::A0]);
                                     c.pc = gsp_pop(&c);
-                                } else if (c.pc == getprc) create_stub(&c);
-                                else if (c.pc == percent) percent_stub(&c);
+                                } else if (c.pc == getprc) {
+                                    if (!gsp_run_until(&c, getprc, rd_long(&c, c.r[SP]))) return 2;
+                                } else if (c.pc == percent) percent_stub(&c);
                                 else if (mod->start <= c.pc && c.pc < mod->end) mod->fn(&c);
                                 else return 2;
                             }
+                            observed.created = process_bench::children(&c, sym("ACTIVE"));
                             const auto flag = game::rd_word(&c, sym("FLASH_FLAG"));
                             if (c.stop || (c.pc != kGspBack && c.pc != die)) return 1;
                             if (!cpp) {

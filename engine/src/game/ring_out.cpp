@@ -8,6 +8,7 @@
 //
 // The registers are the original's (A9, A10 are the process's locals): the code works in the machine's (see
 // confine.cpp).
+#include "game/mproc.h"
 #include <string>
 #include <tuple>
 
@@ -28,7 +29,7 @@ constexpr uint32_t kDufusTime = kOutTime - 3 * D::TSEC;  // four seconds
 
 struct Addr {
     uint32_t halt, process_ptrs, ring_out_on, pcnt;
-    uint32_t getprc, adjust_health, kill_when_hit_ground, dufus_msg_on, create_disqual, announce_rnd_winner, prcslp, sucide;
+    uint32_t adjust_health, kill_when_hit_ground, dufus_msg_on, create_disqual, announce_rnd_winner, prcslp, sucide;
     uint32_t entry, killer_wake;
 } A;
 
@@ -82,7 +83,7 @@ bool ringout_dufus(gsp_t *c, Regs &r)
         hit(p_dufus);
         r.a9 = 3;  // the message: "get back in, dummy"
         r.a10 = r.a13;
-        ok = create(c, A.getprc, 0x4000 | G::AWARD_PID, A.dufus_msg_on);
+        ok = create(c, 0x4000 | G::AWARD_PID, A.dufus_msg_on);
     }
     c->r[SP] += 7 * 32;
     r.a0 = kept[0], r.a1 = kept[1], r.a2 = kept[2], r.a3 = kept[3], r.a7 = kept[4], r.a9 = kept[5], r.a10 = kept[6];
@@ -111,7 +112,7 @@ bool out_too_long(gsp_t *c, Regs &r)
         if (((r.a14 = rd_word(c, r.a3 + P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1) return true;
     }
     hit(p_disqual);
-    return create(c, A.getprc, G::CYCPID, A.create_disqual) && create(c, A.getprc, G::ANNC_PID, A.announce_rnd_winner);
+    return create(c, G::CYCPID, A.create_disqual) && create(c, G::ANNC_PID, A.announce_rnd_winner);
 }
 
 }  // namespace
@@ -140,7 +141,7 @@ void are_we_in_ring(gsp_t *c)
             if ((r.a14 = rd_word(c, A.ring_out_on)) != 0) {
                 hit(p_killer);
                 r.a9 = r.a13;
-                if (!create(c, A.getprc, 0, A.kill_when_hit_ground)) return;
+                if (!create(c, 0, A.kill_when_hit_ground)) return;
             }
         }
     } else {  // was out
@@ -196,8 +197,9 @@ int entry(gsp_t *c)
 bool register_ring_out(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_process_lists(s);
     A = {s("HALT"), s("process_ptrs"), s("ring_out_on"), s("PCNT"),
-         s("GETPRC"), s("adjust_health"), s("kill_when_hit_ground"), s("dufus_msg_on"), s("CREATE_DISQUAL"),
+         s("adjust_health"), s("kill_when_hit_ground"), s("dufus_msg_on"), s("CREATE_DISQUAL"),
          s("announce_rnd_winner"), s("PRCSLP"), s("SUCIDE"),
          s("ARE_WE_IN_RING"), 0};
     // kill_when_hit_ground wakes after its SLEEPK 1, just before the JRUC back (16 bits) to #kill_him

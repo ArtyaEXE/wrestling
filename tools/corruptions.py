@@ -782,6 +782,7 @@ CORR = {
         ('im image no flip', "    gsp_st(c, r[A8] + kOctrl, 0, r[A3]);\n    c->fs[0] = 16;", "    c->fs[0] = 16;", 'images (C++)'),
     ],
     'engine/src/game/arena_flashes.cpp': [
+        ('flash series child ID', 'create(c, eq::game::FLASH_PID, arena.series)', 'create(c, 0, arena.series)', 'START_FLASHES: normal'),
         ('do_flash bog', 'if (c->r[A14]) return returns(c);\n    if (!gsp_sub', 'if (false) return returns(c);\n    if (!gsp_sub', 'DO_FLASH: a crowd flash'),
         ('crowd flash hide', 'rd_word(c, y) - 250', 'rd_word(c, y) - 249', 'DO_CROWD_FLASH: a flash'),
         ('crowd flash show offset', 'rd_word(c, y) + 250', 'rd_word(c, y) + 251', 'DO_CROWD_FLASH: a flash'),
@@ -1082,7 +1083,7 @@ CORR = {
         ('cmd6 pause +1', '    wr_word(c, c->r[A10] + kCount, c->r[A14]);\n    return Next::Exit;', '    wr_word(c, c->r[A10] + kCount, c->r[A14] + 1);\n    return Next::Exit;', 'command ani_pause'),
         ('cmd6 loop never wakes', '            wr_word(c, r[A0] + M::PTIME, r[A14] = 1);\n', '', 'loop: the pin announcer woken'),
         ('cmd7 debris in ring too', '    if ((r[A1] = field(c, P::INRING)) != 0) return Next::Cmd;\n    hit(p_debris);', '    r[A1] = field(c, P::INRING);\n    hit(p_debris);', 'command ani_debris'),
-        ('cmd7 debris args +16', '    r[A8] = r[A4];\n    const bool ok = create(c, A.getprc, 0, A.react_debris);', '    r[A8] = r[A4] + 16;\n    const bool ok = create(c, A.getprc, 0, A.react_debris);', 'anim (C++): debris'),
+        ('cmd7 debris args +16', '    r[A8] = r[A4];\n    const bool ok = create(c, 0, A.react_debris);', '    r[A8] = r[A4] + 16;\n    const bool ok = create(c, 0, A.react_debris);', 'anim (C++): debris'),
         ('cmd7 debrisat one way', 'if ((r[A14] = rd_long(c, r[A11] + P::ATTACH_PROC)) != r[A13]) return Next::Cmd;\n    return debris_for(c);', 'r[A14] = rd_long(c, r[A11] + P::ATTACH_PROC);\n    return debris_for(c);', 'command ani_debrisat'),
         ('cmd7 shadowtrail not kept', '    if (ok && !running) wr_long(c, r[A13] + P::SHADTRAIL_PROC, r[A0]);\n', '', 'shadow trail started'),
         ('cmd7 shadowtrail off not killed', '            if (!call(c, A.kill)) return Next::Exit;\n', '', 'command ani_shadowtrail'),
@@ -1153,7 +1154,7 @@ CORR = {
         ('landing 140', 'static_cast<uint32_t>(-150)', 'static_cast<uint32_t>(-140)'),
         ('landing 10', 'static_cast<uint32_t>(-150)', 'static_cast<uint32_t>(-10)'),
         ('dufus message 2', 'r.a9 = 3;  // the message', 'r.a9 = 2;  // the message'),
-        ('no disqual', 'return create(c, A.getprc, G::CYCPID, A.create_disqual) && ', 'return '),
+        ('no disqual', 'return create(c, G::CYCPID, A.create_disqual) && ', 'return '),
     ],
     'engine/src/game/confine.cpp': [
         ('top rope +1', '    r.a0 = R::RING_TOP;', '    r.a0 = R::RING_TOP + 1;'),

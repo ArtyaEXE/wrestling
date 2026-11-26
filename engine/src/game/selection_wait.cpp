@@ -1,4 +1,5 @@
 // SELECT.ASM: the selection-screen parent and the pin-time check after a match.
+#include "game/mproc.h"
 #include "game/select_navigation.h"
 #include "game/screen_wipe.h"
 #include "xlat/eq.h"
@@ -6,7 +7,7 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t sleep, getprc, exists, waiting, active, old_players, exit_now;
+    uint32_t sleep, exists, waiting, active, old_players, exit_now;
     uint32_t status, saved_status, game_state, rumble, blank, unblank, display_on, speech, fade;
     uint32_t flip, modules, background, update, matches, tune, tiles, credits, timeout, rr_loss, cursor_count;
     uint32_t cursor, first_cursor, blink, total, round, last_match, timers, low_table, scores, check, entered, sound;
@@ -49,7 +50,7 @@ bool fade(gsp_t *c)
 {
     c->r[A11] = 5;
     c->r[A8] = 32;
-    return create(c, scene.getprc, eq::game::FADE_PID, scene.fade);
+    return create(c, eq::game::FADE_PID, scene.fade);
 }
 
 bool setup_background(gsp_t *c)
@@ -74,17 +75,17 @@ int select_wiped(gsp_t *c)
     wr_word(c, scene.exit_now, 0);
     wr_word(c, scene.flip, 1);
     if (!setup_background(c)) return 1;
-    if (!rd_word(c, scene.matches) && !create(c, scene.getprc, 0, scene.tune)) return 1;
-    if (!create(c, scene.getprc, eq::game::CROUTON_PID, scene.tiles) || !call(c, scene.credits)) return 1;
+    if (!rd_word(c, scene.matches) && !create(c, 0, scene.tune)) return 1;
+    if (!create(c, eq::game::CROUTON_PID, scene.tiles) || !call(c, scene.credits)) return 1;
     wr_word(c, scene.active, rd_word(c, scene.status));
     wr_word(c, scene.timeout, 0);
     c->r[A10] = 0;
     if (rd_word(c, scene.rr_loss)) wr_word(c, scene.cursor_count, 0);
-    if (!create(c, scene.getprc, eq::game::PCURSOR_PID, scene.cursor)) return 1;
+    if (!create(c, eq::game::PCURSOR_PID, scene.cursor)) return 1;
     wr_long(c, scene.first_cursor, c->r[A0]);
-    if (!create(c, scene.getprc, 0, scene.blink)) return 1;
+    if (!create(c, 0, scene.blink)) return 1;
     c->r[A10] = 1;
-    if (!create(c, scene.getprc, eq::game::PCURSOR_PID, scene.cursor)) return 1;
+    if (!create(c, eq::game::PCURSOR_PID, scene.cursor)) return 1;
     return sleep(c, scene.sleep, 1, scene.wake_screen);
 }
 
@@ -98,7 +99,7 @@ int finish_pin_check(gsp_t *c)
 {
     if (rd_word(c, scene.saved_status) == rd_word(c, scene.status)) return finish(c, scene.pin_return);
     wr_word(c, scene.timeout, 0);
-    if (!create(c, scene.getprc, eq::game::PCURSOR_PID, scene.cursor)) return 1;
+    if (!create(c, eq::game::PCURSOR_PID, scene.cursor)) return 1;
     ++c->r[A10];
     wr_word(c, scene.active, rd_word(c, scene.active) | c->r[A10]);
     if (!call(c, scene.exists, {{A0, eq::game::CLOCK_PID}, {A1, ~0u}})) return 1;
@@ -149,9 +150,9 @@ int pin_screen_wiped(gsp_t *c)
     wr_word(c, scene.flip, 1);
     if (!call(c, scene.credits, {{A0, 1}}) || !setup_background(c)) return 1;
     wr_word(c, scene.timeout, 0);
-    if (!create(c, scene.getprc, eq::game::CROUTON_PID, scene.tiles)) return 1;
+    if (!create(c, eq::game::CROUTON_PID, scene.tiles)) return 1;
     c->r[A10] = !player;
-    if (!call(c, scene.getprc, {{A1, eq::game::PCURSOR_PID}, {A7, scene.cursor}}, 2)) return 1;
+    if (!call_cpp<create_process>(c, {{A1, eq::game::PCURSOR_PID}, {A7, scene.cursor}}, 2)) return 1;
     c->r[A10] = player;
     if (!qualify_pin_time(c)) return 1;
     return wait_pin_check(c, false);
@@ -161,7 +162,8 @@ int pin_screen_wiped(gsp_t *c)
 bool register_selection_wait(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    scene = {s("PRCSLP"), s("GETPRC"), s("EXISTP"), s("are_we_waiting_f"), s("active_flag"), s("OLD_PSTATUS"),
+    bind_process_lists(s);
+    scene = {s("PRCSLP"), s("EXISTP"), s("are_we_waiting_f"), s("active_flag"), s("OLD_PSTATUS"),
              s("blow_out"), s("PSTATUS"), s("TEMP_PSTATUS"), s("GAMSTATE"), s("royal_rumble"), s("display_blank"),
              s("display_unblank"), s("DISPLAYON"), s("SPEECH_STARTED"), s("FADE_MASTER_VOL"),
              s("dpageflip"), s("BAKMODS"), s("__blk199#plyrsel_mod"), s("BGND_UD1"), s("match_cnt"), s("wmania_tune"),

@@ -1,5 +1,5 @@
 // PROGRESS.ASM: stepping arena and crowd animations and updating their display objects.
-#include "game/game.h"
+#include "game/mproc.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -85,7 +85,7 @@ struct Spectator {
     uint32_t start, worker, wake, script[2], parent;
 };
 Spectator spectators[3];
-struct { uint32_t state, getprc, counter; } audience;
+struct { uint32_t state, counter; } audience;
 native::Probe spectator_start("DO_*_CROWD: a crowd mover"), spectator_change("DO_*_CROWD_MOVE: a move");
 
 template<unsigned Index> int start_spectator(gsp_t *c)
@@ -93,7 +93,7 @@ template<unsigned Index> int start_spectator(gsp_t *c)
     if (!gsp_sub(c, rd_word(c, audience.state), eq::game::INPREGAME2, 0)) {
         native::hit(spectator_start);
         const auto object = c->r[A0], a1 = c->r[A1], a7 = c->r[A7], a8 = c->r[A8];
-        if (!call(c, audience.getprc, {{A8, object}, {A1, 0}, {A7, spectators[Index].worker}}, 5)) return 1;
+        if (!call_cpp<create_process>(c, {{A8, object}, {A1, 0}, {A7, spectators[Index].worker}}, 5)) return 1;
         c->r[A0] = object;
         c->r[A1] = a1;
         c->r[A7] = a7;
@@ -160,7 +160,8 @@ int start_crowd_animation(gsp_t *c, uint32_t parent)
 bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    audience = {s("GAMSTATE"), s("GETPRC"), s("dirqcnt")};
+    bind_process_lists(s);
+    audience = {s("GAMSTATE"), s("dirqcnt")};
     spectators[0] = {"DO_JASON_CROWD", s("DO_JASON_CROWD"), s("DO_JASON_CROWD_MOVE"),
                      s("PROGRESS::DO_JASON_CROWD_MOVE.wake"), {s("JASON_CROWD_ANIM1"), s("JASON_CROWD_ANIM2")},
                      s("JASON_CROWD_SET") + 144};

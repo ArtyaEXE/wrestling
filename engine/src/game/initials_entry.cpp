@@ -62,7 +62,7 @@ bool show_timer(gsp_t *c, Editor &editor)
     if (!editor.digit) {
         native::hit(timer_created);
         r[B0] = a.white;
-        if (!call_object<begin_world_palette_object>(c,
+        if (!call_cpp<begin_world_palette_object>(c,
                   {{A0, (player(c) ? 362u : 123u) << 16},
                    {A1, 16u << 16},
                    {A2, a.five},
@@ -289,7 +289,7 @@ template <Screen screen> int begin(gsp_t *c)
     if (!message(c, a.heading[side])) return 1;
     wr_word(c, a.line_spacing, 13);
     if (!message(c, a.prompt[static_cast<unsigned>(screen)][side]) || !call(c, a.grid) ||
-        !call_object<begin_table_object>(c, {{A0, a.cursor[side]}}))
+        !call_cpp<begin_table_object>(c, {{A0, a.cursor[side]}}))
         return 1;
     auto obj = r[A8];
     wr_long(c, obj + eq::display::ODOFF, 0);
@@ -297,7 +297,7 @@ template <Screen screen> int begin(gsp_t *c)
     wr_word(c, obj + eq::display::OSIZEX, 18);
     wr_word(c, obj + eq::display::OSIZEY, 18);
     wr_long(c, r[A13] + eq::mproc::PDATA, obj);
-    if (!call_object<begin_table_object>(c, {{A0, a.highlight[side]}})) return 1;
+    if (!call_cpp<begin_table_object>(c, {{A0, a.highlight[side]}})) return 1;
     wr_long(c, r[A13] + eq::mproc::PDATA + 32, r[A8]);
     r[A9] = 0;
     if (!call(c, a.position)) return 1;

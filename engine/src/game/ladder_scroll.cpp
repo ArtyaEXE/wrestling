@@ -261,12 +261,12 @@ int create_temp_wrestler(gsp_t *c)
     const auto palette = rd_long(c, pieces.palettes + 32 * wrestler);
     // BEGINOBJP reads the palette from B0. Each PUSH B0 adds a slot while it allocates a body sprite.
     for (r[A9] = eq::game::MAX_PIECES; r[A9]; --r[A9]) {
-        if (!call_object<begin_palette_object>(c, {{B0, palette}}, 2)) return 1;
+        if (!call_cpp<begin_palette_object>(c, {{B0, palette}}, 2)) return 1;
         hit(new_piece);
         r[A10] -= 32;
         wr_long(c, r[A10], r[A8]); // Reverse sprite priority; the shadow occupies the first slot.
     }
-    if (!call_object<begin_palette_object>(c, {{B0, palette}})) return 1;
+    if (!call_cpp<begin_palette_object>(c, {{B0, palette}})) return 1;
     wr_long(c, player + eq::plyr::ATTIMG_IMG, r[A8]);
     wr_long(c, player + eq::plyr::ATTIMG_CUR_FRAME, 0);
     wr_long(c, player + eq::plyr::ATTIMG_LAST_FRAME, 0);

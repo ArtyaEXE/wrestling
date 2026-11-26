@@ -22,7 +22,7 @@ bool draw_glyph(gsp_t *c, uint32_t image)
     native::hit(glyph);
     const auto string = c->r[A4], saved_object = c->r[A8];
     // BEGINOBJP takes the palette in B0. The original saves A4 and A8 around its call.
-    if (!call_object<begin_palette_object>(c, {{B0, rd_long(c, text.palette)}, {A0, rd_word(c, text.x) << 16},
+    if (!call_cpp<begin_palette_object>(c, {{B0, rd_long(c, text.palette)}, {A0, rd_word(c, text.x) << 16},
             {A1, rd_word(c, text.y) << 16}, {A2, image}, {A3, 20000},
             {A4, eq::sys::DMAWNZ | eq::display::M_SCRNREL}, {A5, rd_word(c, text.object_id)},
             {A6, 0}, {A7, 0}}, 3)) return false;

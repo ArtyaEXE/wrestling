@@ -622,12 +622,12 @@ int start(gsp_t *c)
     c->r[A6] = c->r[A7] = 0;
     for (c->r[A9] = G::MAX_PIECES; c->r[A9] != 0; c->r[A9]--) {
         const uint32_t pal = c->r[B0];
-        if (!call_object<begin_palette_object>(c)) return 1;
+        if (!call_cpp<begin_palette_object>(c)) return 1;
         c->r[B0] = pal;
         c->r[A10] -= 32;
         wr_long(c, c->r[A10], c->r[A8]);
     }
-    if (!call_object<begin_palette_object>(c)) return 1;
+    if (!call_cpp<begin_palette_object>(c)) return 1;
     set_field_long(c, P::ATTIMG_IMG, c->r[A8]);
     for (uint32_t f : {P::ATTIMG_CUR_FRAME, P::ATTIMG_LAST_FRAME}) set_field_long(c, f, 0);
     for (uint32_t f : {P::GETUP_TIME, P::COMBO_COUNT, P::COMBO_START, P::OUTSIDE_ALONE}) set_field(c, f, 0);

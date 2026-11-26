@@ -161,10 +161,15 @@ bool transfer_process(gsp_t *c)
     return initialize_process(c) && restore_creator_stack(c);
 }
 
+void bind_process_lists(const Symbols &s)
+{
+    lists = {s("ACTIVE"), s("FREE"), s("SFREE"), s("SPRCSTR"), s("ERRORLOG")};
+}
+
 bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    lists = {s("ACTIVE"), s("FREE"), s("SFREE"), s("SPRCSTR"), s("ERRORLOG")};
+    bind_process_lists(s);
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("GETPRC"), [](gsp_t *c) { return create_process(c) ? returns(c) : 1; }},
         {s("GETPRC_INSERT"), [](gsp_t *c) { return allocate_process(c, Allocation::before) ? returns(c) : 1; }},

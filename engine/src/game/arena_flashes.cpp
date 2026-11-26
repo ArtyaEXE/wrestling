@@ -1,4 +1,5 @@
 // PROGRESS.ASM: camera flash processes during matches and on the prematch screens.
+#include "game/mproc.h"
 #include "game/objects.h"
 #include "game/game.h"
 #include "xlat/eq.h"
@@ -6,7 +7,7 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t flag, reduce, top, status, opponents, series, flash, getprc, percent, sleep, die;
+    uint32_t flag, reduce, top, status, opponents, series, flash, percent, sleep, die;
 } arena;
 uint32_t series_wake;
 native::Probe normal("START_FLASHES: normal"), high("START_HI_FLASHES: high"),
@@ -31,7 +32,7 @@ int request_flashes(gsp_t *c)
     native::hit(High ? high : normal);
     c->r[A8] = High ? 40 : 18;
     c->r[A9] = High ? 1000 : 500;
-    if (!create(c, arena.getprc, eq::game::FLASH_PID, arena.series)) return 1;
+    if (!create(c, eq::game::FLASH_PID, arena.series)) return 1;
     c->r[A0] = 1;
     wr_word(c, arena.flag, 1);
     return returns(c);
@@ -50,7 +51,7 @@ int flash_tick(gsp_t *c)
     native::hit(tick);
     if (c->r[A9] == 1000 || (rd_word(c, eq::gsp::HCOUNT) & 1u)) {
         native::hit(spawned);
-        if (!create(c, arena.getprc, 0, arena.flash)) return 1;
+        if (!create(c, 0, arena.flash)) return 1;
     }
     return sleep(c, arena.sleep, 2, series_wake);
 }
@@ -108,7 +109,7 @@ int camera_flash(gsp_t *c)
         native::hit(above_view);
         return die(c, arena.die);
     }
-    if (!call_object<begin_world_object>(c, {{A0, x << 16}, {A1, y << 16}, {A2, camera.image}, {A3, 89},
+    if (!call_cpp<begin_world_object>(c, {{A0, x << 16}, {A1, y << 16}, {A2, camera.image}, {A3, 89},
                                 {A4, eq::sys::DMAWNZ}, {A5, 0}, {A6, 0}, {A7, 0}})) return 1;
     if (rd_word(c, camera.state) != eq::game::INGAME) {
         if (!call(c, arena.percent, {{A0, 500}})) return 1;
@@ -134,7 +135,7 @@ int start_crowd_flash(gsp_t *c)
         native::hit(watcher);
         const auto a0 = c->r[A0], a1 = c->r[A1], a7 = c->r[A7], a8 = c->r[A8];
         c->r[A8] = c->r[A0];
-        if (!call(c, arena.getprc, {{A1, 0}, {A7, camera.process}}, 5)) return 1;
+        if (!call_cpp<create_process>(c, {{A1, 0}, {A7, camera.process}}, 5)) return 1;
         c->r[A0] = a0;
         c->r[A1] = a1;
         c->r[A7] = a7;
@@ -166,7 +167,7 @@ int resume_flash_parent(gsp_t *c, uint32_t parent)
 {
     if (parent == camera.repeat) return hide_crowd_flash(c);
     if (parent == camera.discard) {
-        if (!call_object<remove_foreground_object>(c, {{A0, c->r[A8]}})) return 1;
+        if (!call_cpp<remove_foreground_object>(c, {{A0, c->r[A8]}})) return 1;
         return die(c, arena.die);
     }
     c->pc = parent; // RETP for existing JSRP callers.
@@ -176,6 +177,7 @@ int resume_flash_parent(gsp_t *c, uint32_t parent)
 bool register_arena_flashes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_process_lists(s);
     bind_object_lists(s);
     series_wake = s("PROGRESS::NO_CREATE_RANDOM_G.wake");
     camera = {s("WORLDTLX"), s("GAMSTATE"), s("flash1"), s("triple_sound"),
@@ -187,7 +189,7 @@ bool register_arena_flashes(const SymbolLookup &sym, std::string &error)
         return false;
     }
     arena = {s("FLASH_FLAG"), s("reduce_bog"), s("WORLDTLY"), s("PSTATUS"), s("NUM_OPPS"), s("SET_GAME_FLASHES"),
-             s("RANDOM_GAME_FLASHES"), s("GETPRC"), s("RNDPER"), s("PRCSLP"), s("SUCIDE")};
+             s("RANDOM_GAME_FLASHES"), s("RNDPER"), s("PRCSLP"), s("SUCIDE")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
         {s("DO_FLASH"), start_crowd_flash, "DO_FLASH"}, {camera.process, hide_crowd_flash, "DO_CROWD_FLASH"},

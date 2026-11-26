@@ -1,4 +1,5 @@
 // SELECT.ASM: join and continue prompts, score qualification and entry into wrestler selection.
+#include "game/mproc.h"
 #include "game/select_navigation.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
@@ -6,7 +7,7 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t sleep, getprc, exists, die, status, old_status, info, waiting, get_adj, setup, print, message_id;
+    uint32_t sleep, exists, die, status, old_status, info, waiting, get_adj, setup, print, message_id;
     uint32_t digits, yellow, credits, continue_credits, image, insert, start;
     uint32_t bonuses, clear_total, del_icons, auto_init, auto_string, print_message, counter, buyin, rr_loss;
     uint32_t processes, active, blow_out, game_over, final_match, no_pin, cycle;
@@ -65,7 +66,7 @@ bool ensure_name(gsp_t *c)
     const auto address = c->r[A13] + kName;
     c->r[A8] = rd_long(c, address);
     if (!c->r[A8]) {
-        if (!call_object<begin_table_object>(c, {{A0, rd_long(c, c->r[A9] + 0x80)}})) return false;
+        if (!call_cpp<begin_table_object>(c, {{A0, rd_long(c, c->r[A9] + 0x80)}})) return false;
         wr_long(c, address, c->r[A8]);
     }
     return true;
@@ -92,7 +93,7 @@ int show_join_text(gsp_t *c)
         const auto cost = c->r[A0];
         const auto digit = static_cast<int32_t>(cost) < 10 ? cost : 9u;
         const uint32_t x = (c->r[A10] ? 0x122u : 50u) + (cost == 1 ? 4u : 0u);
-        if (!call_object<begin_palette_object>(c, {{A0, x << 16}, {A1, 110u << 16}, {A2, rd_long(c, screen.digits + digit * 32)},
+        if (!call_cpp<begin_palette_object>(c, {{A0, x << 16}, {A1, 110u << 16}, {A2, rd_long(c, screen.digits + digit * 32)},
                   {A3, 304}, {A4, eq::sys::DMAWNZ | eq::display::M_SCRNREL}, {A5, prompt_id(c)}, {A6, 0}, {A7, 0},
                   {B0, screen.yellow}}, 2)) return 1;
         c->r[A8] = name;
@@ -160,7 +161,7 @@ bool qualify_initials(gsp_t *c, bool active)
     } else score = rd_word(c, screen.streaks + player * 16);
     const auto delay = c->r[A6], moves = c->r[A7], old_a9 = c->r[A9], old_a11 = c->r[A11];
     const auto audit = active ? eq::audit::AUD_PINSPEED : eq::audit::AUD_WINSTREAK;
-    if (!call(c, screen.getprc, {{A1, eq::game::HI_INPUT_PID + player}, {A3, audit}, {A5, screen.tables[active]},
+    if (!call_cpp<create_process>(c, {{A1, eq::game::HI_INPUT_PID + player}, {A3, audit}, {A5, screen.tables[active]},
               {A7, screen.input[active]}, {A9, score}, {A10, screen.entry[active]}, {A11, screen.find_level[active]}}, 7)) return false;
     const auto child = c->r[A0];
     wr_long(c, child + 0x150, screen.tables[active]);
@@ -181,9 +182,9 @@ int begin_grid(gsp_t *c)
     const auto player = c->r[A10];
     if (rd_word(c, screen.waiting) == ~(player)) wr_word(c, screen.waiting, 60);
     if (!has_process(c, eq::game::CLOCK_PID)) {
-        if (c->stop || !call(c, screen.getprc, {{A1, eq::game::CLOCK_PID}, {A7, screen.clock}}, 2)) return 1;
+        if (c->stop || !call_cpp<create_process>(c, {{A1, eq::game::CLOCK_PID}, {A7, screen.clock}}, 2)) return 1;
         c->r[A10] = c->r[A0];
-        if (!call(c, screen.getprc, {{A1, 0}, {A7, screen.clock_digits}}, 2)) return 1;
+        if (!call_cpp<create_process>(c, {{A1, 0}, {A7, screen.clock_digits}}, 2)) return 1;
         c->r[A10] = player;
     }
     if (!ensure_name(c)) return 1;
@@ -206,7 +207,7 @@ int begin_grid(gsp_t *c)
     c->r[A11] = rd_word(c, c->r[A9] + 0x40);
     for (unsigned i = 0; i < 8; ++i) wr_long(c, c->r[A13] + kMugshots + 32 * i, 0);
     for (unsigned i = 0; i < 2; ++i) {
-        if (!call_object<begin_table_object>(c, {{A0, rd_long(c, c->r[A9] + i * 32)}})) return 1;
+        if (!call_cpp<begin_table_object>(c, {{A0, rd_long(c, c->r[A9] + i * 32)}})) return 1;
         wr_long(c, c->r[A13] + 0x100 + i * 32, c->r[A8]);
     }
     return display_initial_selection(c);
@@ -223,9 +224,9 @@ template<bool Active> int wait_initials(gsp_t *c, bool resume = false)
         wr_word(c, screen.auto_init, 0);
     }
     if (!call(c, screen.bonuses) ||
-        !call_object<begin_table_object>(c, {{A0, rd_long(c, c->r[A9] + 0x80)}})) return 1;
+        !call_cpp<begin_table_object>(c, {{A0, rd_long(c, c->r[A9] + 0x80)}})) return 1;
     wr_long(c, c->r[A13] + kName, c->r[A8]);
-    if (!create(c, screen.getprc, 0, screen.counter) || !call(c, screen.buyin)) return 1;
+    if (!create(c, 0, screen.counter) || !call(c, screen.buyin)) return 1;
     return check_credit(c, true);
 }
 
@@ -274,8 +275,9 @@ bool select_initials_pending(gsp_t *c, bool resume)
 bool register_select_messages(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_process_lists(s);
     bind_object_lists(s);
-    screen = {s("PRCSLP"), s("GETPRC"), s("EXISTP"), s("SUCIDE"), s("PSTATUS"), s("OLD_PSTATUS"), s("__blk260#info"),
+    screen = {s("PRCSLP"), s("EXISTP"), s("SUCIDE"), s("PSTATUS"), s("OLD_PSTATUS"), s("__blk260#info"),
               s("are_we_waiting_f"), s("GET_ADJ"), s("setup_message"), s("print_string_C2"), s("mess_objid"),
               s("digits_tbl"), s("FNT9YEL_P"), s("CR_STRTP"), s("CR_CONTP"),
               s("civanic"), s("WF_INSERT"), s("WF_START"), s("show_bonus_icons"), s("clear_icon_total"),

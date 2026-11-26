@@ -1,11 +1,11 @@
 // WRESTLE.ASM switch queue and player start buttons, AUDIT.ASM coin drop timer.
-#include "game/game.h"
+#include "game/mproc.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t cursor, end, free, table, active, getprc, sleep, state, players, suicide;
+    uint32_t cursor, end, free, table, active, sleep, state, players, suicide;
 } cabinet;
 native::Probe popped("switch_unstack: an event"), created("switch_unstack: a process"),
               empty("switch_unstack: empty"), exhausted("switch_unstack: no free process"), ignored("switch_unstack: no handler"),
@@ -35,8 +35,7 @@ int drain_switches(gsp_t *c)
         }
         native::hit(created);
         c->r[A13] = cabinet.active;
-        // TODO(mproc): GETPRC still has a machine entry.
-        if (!create(c, cabinet.getprc, pid, rd_long(c, record + 16))) return 1;
+        if (!create(c, pid, rd_long(c, record + 16))) return 1;
     }
 }
 
@@ -162,7 +161,7 @@ bool begin_match(gsp_t *c, uint32_t state)
         !call(c, coin.adjust, {{A0, eq::audit::ADJVOLUME}})) return false;
     if (!call(c, start.volume, {{A0, c->r[A0] <= 255 ? c->r[A0] : 28u}})) return false;
     wr_word(c, start.matches, 0);
-    return create(c, cabinet.getprc, 0, start.game_loop);
+    return create(c, 0, start.game_loop);
 }
 
 int finish_start(gsp_t *c, unsigned player)
@@ -225,10 +224,10 @@ int start_pressed(gsp_t *c)
         break;
     case eq::game::INPREGAME2:
     case eq::game::INGAME:
-        if (!pay_new_start(c) || !create(c, cabinet.getprc, 0, start.interrupt)) return 1;
+        if (!pay_new_start(c) || !create(c, 0, start.interrupt)) return 1;
         break;
     case eq::game::INPREGAME:
-        if (!pay_new_start(c) || !create(c, cabinet.getprc, 0, start.game_loop) ||
+        if (!pay_new_start(c) || !create(c, 0, start.game_loop) ||
             !call(c, start.sound, {{A3, 0}}) || !reset_sound(c) || !call(c, start.sound, {{A3, 11}})) return 1;
         wr_word(c, start.waiting, 0);
         break;
@@ -243,7 +242,8 @@ int start_pressed(gsp_t *c)
 bool register_cabinet_input(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    cabinet = {s("swstack_p"), s("swstacktop"), s("FREE"), s("switch_t"), s("ACTIVE"), s("GETPRC"), s("PRCSLP"),
+    bind_process_lists(s);
+    cabinet = {s("swstack_p"), s("swstacktop"), s("FREE"), s("switch_t"), s("ACTIVE"), s("PRCSLP"),
                s("GAMSTATE"), s("PSTATUS"), s("SUCIDE")};
     coin = {s("C_FLAGS"), s("COINCNTR"), s("COUNTER_MODE"), s("C_FRAC"), s("SOUNDSUP"),
             s("GET_ADJ"), s("SLAM_P"), s("getcoin"), s("AUD1"), s("GET_CSPT"), s("ADJUST_CREDITS"),

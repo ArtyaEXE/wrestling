@@ -1,10 +1,10 @@
 // PROGRESS.ASM: resolve the two players' independent choices of match mode.
-#include "game/game.h"
+#include "game/mproc.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
-struct { uint32_t confirmed[2], sleep, getprc, flash, wake; } choice;
+struct { uint32_t confirmed[2], sleep, flash, wake; } choice;
 native::Probe update("get ready: 2 player question: a tick");
 
 int finish_choice(gsp_t *c)
@@ -39,7 +39,7 @@ int poll_choices(gsp_t *c)
         const uint32_t pressed = c->r[A0] != 0;
         wr_word(c, choice.confirmed[player], pressed);
         const auto saved_a10 = c->r[A10], countdown = c->r[A11];
-        if (!call(c, choice.getprc, {{A0, pressed}, {A1, 0}, {A7, choice.flash}, {A10, pressed}, {A11, player}}, 3)) return 1;
+        if (!call_cpp<create_process>(c, {{A0, pressed}, {A1, 0}, {A7, choice.flash}, {A10, pressed}, {A11, player}}, 3)) return 1;
         c->r[A10] = saved_a10;
         c->r[A11] = countdown;
         c->r[A0] = player;
@@ -68,7 +68,8 @@ int start_independent_choice(gsp_t *c)
 bool register_match_choice(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    choice = {{s("p1sel"), s("p2sel")}, s("PRCSLP"), s("GETPRC"), s("flash_pcurs"), s("PROGRESS::__blk462.do_hi.wake")};
+    bind_process_lists(s);
+    choice = {{s("p1sel"), s("p2sel")}, s("PRCSLP"), s("flash_pcurs"), s("PROGRESS::__blk462.do_hi.wake")};
     const auto entry = s("ind_select");
     if (!error.empty()) return false;
     if (!gsp_native_register(entry, 1, start_independent_choice, "ind_select") ||

@@ -1,4 +1,5 @@
 // SELECT.ASM: position the frame and backing plate over the selected wrestler.
+#include "game/mproc.h"
 #include "game/objects.h"
 #include "game/select_navigation.h"
 #include "xlat/eq.h"
@@ -58,7 +59,7 @@ bool erase_mugshot(gsp_t *c)
     const auto saved_object = c->r[A8];
     const auto object_list = c->r[A13] + kMugshots;
     for (unsigned i = 0; i < 8; ++i) {
-        if (!call_object<remove_foreground_object>(c, {{A0, rd_long(c, object_list + i * 32)}}, 4)) return false;
+        if (!call_cpp<remove_foreground_object>(c, {{A0, rd_long(c, object_list + i * 32)}}, 4)) return false;
     }
     c->r[A8] = saved_object;
     return true;
@@ -75,7 +76,7 @@ bool draw_mugshot(gsp_t *c)
         const auto image = rd_long(c, pieces);
         pieces += 32;
         // The original saves five registers before creating the pieces.
-        if (!call_object<begin_world_object>(c, {{A0, rd_word(c, player + 0x50) << 16}, {A1, rd_word(c, player + 0x60) << 16},
+        if (!call_cpp<begin_world_object>(c, {{A0, rd_word(c, player + 0x50) << 16}, {A1, rd_word(c, player + 0x60) << 16},
                   {A2, image}, {A3, 1}, {A4, rd_word(c, player + 0x70)}, {A5, 0}, {A6, 0}, {A7, 0}}, 6)) return false;
         wr_long(c, output, c->r[A8]);
         output += 32;
@@ -89,7 +90,7 @@ bool draw_mugshot(gsp_t *c)
     return call(c, selection.bonus);
 }
 struct {
-    uint32_t sleeper, getprc, flash, timeout, waiting, sound;
+    uint32_t sleeper, flash, timeout, waiting, sound;
     uint32_t preferred, which_player, speech, active, pcnt;
     uint32_t input_wake, sync_wake, flash_wake, picked_wake;
 } cursor;
@@ -190,7 +191,7 @@ int confirm(gsp_t *c)
     c->r[A8] = rd_long(c, c->r[A9] + 0xc0);
     wr_word(c, c->r[A8], wrestler);
     wr_word(c, cursor.which_player + player * 16, wrestler);
-    if (!create(c, cursor.getprc, eq::game::SEL_SPCH_PID1 + player, cursor.speech) ||
+    if (!create(c, eq::game::SEL_SPCH_PID1 + player, cursor.speech) ||
         !call(c, cursor.sound, {{A0, rd_word(c, c->r[A9] + 0xf0)}})) return 1;
     wr_word(c, cursor.active, rd_word(c, cursor.active) & ~(player + 1));
     if (rd_word(c, cursor.pcnt) & 1) return start_pick_flash(c);
@@ -208,7 +209,7 @@ int cursor_wake(gsp_t *c)
     if (static_cast<int32_t>(remaining) <= 0) {
         wr_word(c, counter, 8);
         const auto delay = c->r[A6], moves = c->r[A7], info = c->r[A9];
-        if (!call(c, cursor.getprc, {{A9, 0x202}, {A1, 0}, {A7, cursor.flash}}, 4)) return 1;
+        if (!call_cpp<create_process>(c, {{A9, 0x202}, {A1, 0}, {A7, cursor.flash}}, 4)) return 1;
         c->r[A6] = delay;
         c->r[A7] = moves;
         c->r[A9] = info;
@@ -252,12 +253,13 @@ int display_initial_selection(gsp_t *c) { return display_selection(c, false); }
 bool register_select_cursor(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_process_lists(s);
     bind_object_lists(s);
     selection = {s("crouton_pos_table"), s("kp_p1cursor"), s("scramble_table"), s("wrestler_mugs"), s("SELECT::name_tbl"),
                  s("civanic"), s("show_bonus_icons")};
     const auto position = s("__blk260#place_cursor");
     const auto erase = s("__blk260#erase_mugshot"), draw = s("__blk260#draw_mugshot"), name = s("__blk260#update_name");
-    cursor = {s("PRCSLP"), s("GETPRC"), s("FLASHME"), s("time_out"), s("are_we_waiting_f"), s("triple_sound"),
+    cursor = {s("PRCSLP"), s("FLASHME"), s("time_out"), s("are_we_waiting_f"), s("triple_sound"),
               s("player_pal_pref"), s("which_player"), s("call_wrestler_name"), s("active_flag"), s("PCNT"),
               s("SELECT::__blk260.waitloop.wake"), s("SELECT::__blk260.p1c.wake"), s("SELECT::__blk260.flashloop.wake"),
               s("SELECT::__blk260.lp.wake")};

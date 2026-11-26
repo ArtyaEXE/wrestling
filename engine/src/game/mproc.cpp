@@ -10,13 +10,86 @@ native::Probe asleep("PRCSLP: a process sleeps"), waiting("prcd1: a process stil
     awake("prcd1: a process wakes (jump a7)"), end_of_list("prcd1: end of the list"),
     dying("SUCIDE: a process dies"), special("SUCIDE: a special process"), missing("SUCIDE: not found");
 
+native::Probe created("GETPRC: a process"), exhausted("GETPRC: none free"), inserted_before("GETPRC_INSERT: before parent"),
+    parent_missing("GETPRC_INSERT: parent missing"), transfer("XFERPROC"), large_stack("XFERPROC: a super process"),
+    bad_wake("XFERPROC: wake below ROM");
+enum class Allocation { after, before, special };
+
+void save_context(gsp_t *c, uint32_t slot)
+{
+    for (int reg = A7; reg <= A12; ++reg)
+        wr_long(c, slot + P::PWAKE - 32 * (reg - A7), c->r[reg]);
+}
+
+bool initialize_process(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto slot = r[A0];
+    gsp_sub(c, r[A7], eq::sys::ROM, 0);
+    if (c->c) {
+        native::hit(bad_wake);
+        return report_error(c, lists.error, 7);
+    }
+    r[A12] = slot + P::SPRCSIZ;
+    gsp_sub(c, slot, lists.special_start, 0);
+    if (c->n ^ c->v) r[A12] = gsp_add(c, r[A12], P::PRCSIZ - P::SPRCSIZ, 0);
+    else native::hit(large_stack);
+    save_context(c, slot);
+    r[A14] = slot + P::PSPTR - c->fs[0];
+    gsp_st(c, r[A14], 0, 1);
+    r[A14] -= c->fs[0];
+    gsp_st(c, r[A14], 0, r[A1]);
+    return true;
+}
+
+bool restore_creator_stack(gsp_t *c)
+{
+    c->r[A12] = c->r[B0];
+    GSP_NZ(c, c->r[A12]);
+    c->v = 0;
+    return true;
+}
+
+bool allocate_process(gsp_t *c, Allocation kind)
+{
+    auto &r = c->r;
+    native::hit(created);
+    r[B0] = r[A12]; // MPROC keeps the creator's process stack here while building the child's context.
+    const auto free_list = kind == Allocation::special ? lists.special_free : lists.free;
+    const auto slot = rd_long(c, free_list);
+    r[A0] = slot;
+    if (!slot) {
+        native::hit(exhausted);
+        return report_error(c, lists.error, 4, 2) && restore_creator_stack(c);
+    }
+    r[A14] = rd_long(c, slot);
+    wr_long(c, free_list, r[A14]);
+    auto previous = r[A13];
+    if (kind == Allocation::before) {
+        previous = lists.active;
+        auto next = rd_long(c, previous);
+        while (gsp_sub(c, next, r[A13], 0)) {
+            previous = next;
+            next = rd_long(c, previous);
+            if (!next) {
+                // GETPRC_INSERT has already taken the slot when the parent cannot be found.
+                native::hit(parent_missing);
+                return restore_creator_stack(c);
+            }
+        }
+        native::hit(inserted_before);
+    }
+    wr_long(c, slot, rd_long(c, previous));
+    wr_long(c, previous, slot);
+    return initialize_process(c) && restore_creator_stack(c);
+}
+
 int save_sleep(gsp_t *c)
 {
     native::hit(asleep);
     const auto slot = c->r[A13];
     const auto end = gsp_add(c, slot, P::PDATA, 0);
-    for (int reg = A7; reg <= A12; ++reg)
-        wr_long(c, slot + P::PWAKE - 32 * (reg - A7), c->r[reg]);
+    save_context(c, slot);
     c->r[A1] = end - 6 * 32 - c->fs[0];
     gsp_st(c, c->r[A1], 0, c->r[A0]);
     dispatch_next(c);
@@ -79,11 +152,24 @@ bool dispatch_next(gsp_t *c)
     return true;
 }
 
+bool create_process(gsp_t *c) { return allocate_process(c, Allocation::after); }
+
+bool transfer_process(gsp_t *c)
+{
+    native::hit(transfer);
+    c->r[B0] = c->r[A12];
+    return initialize_process(c) && restore_creator_stack(c);
+}
+
 bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     lists = {s("ACTIVE"), s("FREE"), s("SFREE"), s("SPRCSTR"), s("ERRORLOG")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("GETPRC"), [](gsp_t *c) { return create_process(c) ? returns(c) : 1; }},
+        {s("GETPRC_INSERT"), [](gsp_t *c) { return allocate_process(c, Allocation::before) ? returns(c) : 1; }},
+        {s("GETSPRC"), [](gsp_t *c) { return allocate_process(c, Allocation::special) ? returns(c) : 1; }},
+        {s("XFERPROC"), [](gsp_t *c) { return transfer_process(c) ? returns(c) : 1; }},
         {s("PRCSLP"), [](gsp_t *c) { c->r[A7] = gsp_pop(c); return save_sleep(c); }},
         {s("PRCLSP"), save_sleep}, {s("prcd1"), [](gsp_t *c) { dispatch_next(c); return 1; }},
         {s("SUCIDE"), end_process}

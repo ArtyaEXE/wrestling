@@ -6,6 +6,7 @@
 // `exgpc a14` (a1 holds its address) and leaves with `jump a14`. The native code runs them in place: an exchange
 // with the expected routine just goes on into its native body, a jump back goes on at the return block.
 #include "native/native.h"
+#include "game/mproc.h"
 
 #include <initializer_list>
 #include <iterator>
@@ -283,15 +284,13 @@ bool rope_main_entry(gsp_t *c, Blocks &blk)
 
 // ---- MPROC.ASM XFERPROC, ROPES.ASM rope_command ---------------------------------------------------------------------
 namespace rc {
-constexpr uint32_t XFERPROC = 0xFF818F80u, PROCWAKEERR = 0xFF819100u, ROPE_COMMAND = 0xFF97D210u,
+constexpr uint32_t ROPE_COMMAND = 0xFF97D210u,
                    COMMAND_TABLE = 0xFF97D690u, SSPRING = 0xFF97DB10u, DSPRING = 0xFF97DF70u,
                    NEW_COMMAND_WAKE = 0xFF97B330u, ROPE_DONE = 0xFF97D660u;
-constexpr uint32_t ROM_START = 0x07800000u, PDATA = 0x100, SPRCSIZ = 0x1380, PRCSIZ_LESS = 0xFFFFF280u, ROPE_COMMANDS = 6,
+constexpr uint32_t ROPE_COMMANDS = 6,
                    ROPE_BOUNCEUD = 0, ROPE_ACTION = 0x100, PROCID = 0x20, PA8 = 0xC0, PA9 = 0xA0, PA10 = 0x80,
                    PA11 = 0x60;
-constexpr int B0 = 16;
-uint32_t sprcstr, front_rproc;
-Probe p_xp("XFERPROC"), p_xp_super("XFERPROC: a super process"), p_xp_err("XFERPROC: wake below ROM (original)");
+uint32_t front_rproc;
 Probe p_rc("rope_command"), p_rc_invalid("rope_command: no script for it"), p_rc_noproc("rope_command: no rope process");
 Probe p_rc_spring("rope_command: side spring"), p_rc_updown("rope_command: up-down shake");
 
@@ -313,71 +312,16 @@ void mmfm(gsp_t *c, int rp, std::initializer_list<int> regs)
 }  // namespace rc
 
 // a0 = process, a1 = new PID, a7 = wake address, a8-a11 for it: the process wakes there next tick. A14, B0 trashed.
-bool xferprc0(gsp_t *c, Blocks &blk);
-bool xferproc(gsp_t *c, Blocks &blk)
+bool xferproc(gsp_t *c, Blocks &)
 {
-    using namespace rc;
-    hit(p_xp);
-    LEAF_BLK(XFERPROC, 1);
-    c->r[B0] = mov(c, c->r[A12]);
-    return xferprc0(c, blk);
+    if (!game::transfer_process(c)) return false;
+    leaf_rets(c);
+    return true;
 }
 
-// MPROC.ASM GETPRC: a process from FREE, linked after a13 on the active list, then set up as XFERPROC does (a1 = id,
-// a7 = wake address, a8-a11 its registers). None free (nonelft: ERRORLOG): the original.
-constexpr uint32_t GETPRC = 0xFF818B80u, NONELFT = 0xFF818C40u, FREE_A = 0x01000020u;
-Probe p_gp("GETPRC: a process"), p_gp_none("GETPRC: none free (the original)");
-bool getprc(gsp_t *c, Blocks &blk)
+bool getprc(gsp_t *c, Blocks &)
 {
-    using namespace rc;
-    hit(p_gp);
-    LEAF_BLK(GETPRC, 3);
-    c->r[B0] = mov(c, c->r[A12]);
-    c->r[A0] = mov_ld(c, FREE_A, 1);
-    if (c->z) {
-        hit(p_gp_none);
-        continue_original(c, NONELFT);
-        return false;
-    }
-    LEAF_BLK(0xFF818BD0u, 5);
-    c->r[A14] = mov_ld(c, c->r[A0], 1);
-    gsp_st(c, FREE_A, 1, c->r[A14]);
-    gsp_st(c, c->r[A0], 1, gsp_ld(c, c->r[A13], 1));
-    gsp_st(c, c->r[A13], 1, c->r[A0]);
-    return xferprc0(c, blk);                                        // jruc xferprc0
-}
-
-bool xferprc0(gsp_t *c, Blocks &blk)
-{
-    using namespace rc;
-    LEAF_BLK(0xFF818F90u, 2);                                       // xferprc0
-    gsp_sub(c, c->r[A7], ROM_START, 0);
-    if (c->c) {
-        hit(p_xp_err);
-        continue_original(c, PROCWAKEERR);
-        return false;
-    }
-    LEAF_BLK(0xFF818FD0u, 6);
-    c->r[A14] = mov(c, c->r[A0]);
-    c->r[A14] = gsp_add(c, c->r[A14], PDATA, 0);
-    c->r[A12] = mov(c, c->r[A0]);
-    c->r[A12] = gsp_add(c, c->r[A12], SPRCSIZ, 0);
-    gsp_sub(c, c->r[A0], sprcstr, 0);
-    if (!is_ge(c)) {
-        LEAF_BLK(0xFF819070u, 1);
-        c->r[A12] = gsp_add(c, c->r[A12], PRCSIZ_LESS, 0);
-    } else {
-        hit(p_xp_super);
-    }
-    LEAF_BLK(0xFF819090u, 4);                                       // #superproc
-    mmtm(c, A14, {A7, A8, A9, A10, A11, A12});
-    c->r[A12] = 1;                                                  // movk
-    c->r[A14] -= c->fs[0];
-    gsp_st(c, c->r[A14], 0, c->r[A12]);
-    c->r[A14] -= c->fs[0];
-    gsp_st(c, c->r[A14], 0, c->r[A1]);
-    LEAF_BLK(0xFF8190E0u, 2);                                       // getpx
-    c->r[A12] = mov(c, c->r[B0]);
+    if (!game::create_process(c)) return false;
     leaf_rets(c);
     return true;
 }
@@ -471,7 +415,6 @@ done:
 
 bool register_ropes(const SymbolLookup &sym, std::string &error)
 {
-    rc::sprcstr = need(sym, "SPRCSTR", error);
     rc::front_rproc = need(sym, "front_rproc", error);
     if (!error.empty()) return false;
     if (sym("__blk1#main_loop") != MAIN_LOOP || sym("__blk1#tightloop") != TIGHTLOOP) {
@@ -482,9 +425,7 @@ bool register_ropes(const SymbolLookup &sym, std::string &error)
         {"rope_update", ROPE_UPDATE, leaf_entry<rope_update>},
         {"fastanic", FASTANIC, leaf_entry<fastanic>},
         {"__blk1#tightloop", TIGHTLOOP, leaf_entry<tightloop>},
-        {"XFERPROC", rc::XFERPROC, leaf_entry<xferproc>},
         {"rope_command", rc::ROPE_COMMAND, leaf_entry<rope_command>},
-        {"GETPRC", GETPRC, leaf_entry<getprc>},
         {"new_command_wake", NCW, leaf_entry<new_command_wake>},
     }) && gsp_native_register(MAIN_LOOP, 1, leaf_entry<rope_main_entry<MAIN_LOOP>>, "ropes #main_loop") &&
            gsp_native_register(MAIN_WAKE, 1, leaf_entry<rope_main_entry<MAIN_WAKE>>, "ropes #main_loop: wake");

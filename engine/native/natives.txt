@@ -460,6 +460,8 @@ wrestler_main
 XFERPROC
 rope_command
 GETPRC
+GETPRC_INSERT
+GETSPRC
 new_command_wake
 
 # UTIL.ASM

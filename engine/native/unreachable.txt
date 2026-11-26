@@ -173,5 +173,5 @@ mode_oppoverhead: other handler (original) | every handler label of the three ov
 TAKER mode_chokehold | entered only by native move_taker (run_mode); probes "mode_chokehold*"
 mode_chokehold: other handler (original) | every handler label of the choke hold button table parses as a move program
 execute_walk: other table entry (original) | walk_table (WRESTLE.ASM): its 16 entries are #zip and the eight walk handlers in walk::handlers
-XFERPROC: wake below ROM (original) | debug guard: a wake address below ROM is a bug (CALLERR 7); the shipped code never passes one
+XFERPROC: wake below ROM | debug guard: a wake address below ROM is a bug (CALLERR 7); the shipped code never passes one
 animate_back: other command (original) | #cani_commands has six entries, all handled natively (goto, rndwait, END_ANIM, CODE, RANDOM_REPEAT, SHOULD_WE_REPEAT)

@@ -54,7 +54,7 @@ int move_bits(gsp_t *c)
         return die(c, sucide);
     }
     c->r[A10] += c->r[A11];
-    wr_long(c, block + kDestination, (c->r[A8] & 0xffff0000u) | (c->r[A10] >> 16));
+    wr_long(c, block + kDestination, (c->r[A8] & ~0xffffu) | (c->r[A10] >> 16));
     animate_chip(c, process, block);
 
     // SLOOP hands the wake address to PRCLSP in A7 without pushing a return address.
@@ -120,21 +120,14 @@ bool create_ladder_chips(gsp_t *c)
 namespace {
 // The display interrupt consumes six longwords per image from the opposite end of the queue.
 constexpr int kPageOffset = GSP_B(2), kDmaStatus = GSP_B(11), kQueued = GSP_B(13);
-constexpr uint32_t kDmaInterruptEnable = 0xC0000111u;
-uint32_t blocks, shake, dma_entry, dma_resume, ignore_block;
+uint32_t blocks, shake, dma_resume;
 
 Probe submitted("dma_it_out"), started("dma_it_out: DMA started (trap 1)"),
     queued("dma_it_out: already queued"), busy("dma_it_out: DMA busy"), drained("dma_it_out: negative count"),
     empty("BLAST_OUT_PROGRESS_TRANS: empty source"), hidden("BLAST_OUT_PROGRESS_TRANS: hidden block"),
     emitted("BLAST_OUT_PROGRESS_TRANS: a block out");
 
-int finish_dma(gsp_t *c)
-{
-    c->st_rest |= GSP_ST_IE;
-    return returns(c);
-}
-
-int dma_it_out(gsp_t *c)
+bool submit_dma(gsp_t *c)
 {
     hit(submitted);
     c->r[A1] = c->r[kPageOffset];
@@ -146,33 +139,40 @@ int dma_it_out(gsp_t *c)
     c->r[kQueued] = gsp_add(c, c->r[kQueued], 1, 0);
     if (native::is_gt(c)) {
         hit(queued);
-        return returns(c);
+        return true;
     }
 
     c->st_rest &= ~GSP_ST_IE;
     c->fs[0] = 1;
     c->fe[0] = 0;
     c->r[A1] = 1;
-    gsp_st(c, kDmaInterruptEnable, 0, c->r[A1]);
+    gsp_wr(c, eq::gsp::INTENB + 1, 1, 1);
     c->fs[0] = 16;
     c->fe[0] = 1;
-    c->r[B0] = native::mov_ld(c, c->r[kDmaStatus], 0);
-    if (c->n) {
+    c->r[B0] = rd_word(c, c->r[kDmaStatus]);
+    // MOVE sets N/Z and clears V. The IRQ saves this status at entry.
+    const bool dma_busy = static_cast<int32_t>(c->r[B0]) < 0;
+    const auto status = dma_busy ? c->r[B0] : c->r[kQueued];
+    GSP_NZ(c, status);
+    c->v = 0;
+    if (dma_busy) {
         hit(busy);
-        return finish_dma(c);
-    }
-    native::mov(c, c->r[kQueued]);
-    if (c->n) {
+    } else if (static_cast<int32_t>(status) < 0) {
         hit(drained);
-        return finish_dma(c);
+    } else {
+        hit(started);
+        gsp_trap(c, 1, dma_resume);
+        if (!gsp_run_until(c, c->pc, dma_resume)) return false;
     }
-    hit(started);
-    gsp_trap(c, 1, dma_resume);
-    return 1;
+    c->st_rest |= GSP_ST_IE;
+    return true;
 }
 
-int scan_blocks(gsp_t *c)
+int blast_progress(gsp_t *c)
 {
+    c->r[A0] = 14 + 40; // Fixed ladder blocks followed by flying chips.
+    c->r[A5] = 0x01000100u;
+    c->r[A2] = blocks;
     do {
         // Control, source, destination, size, palette pointer, then the saved unmodified source.
         for (int r : {A12, A11, A10, A9, A8}) {
@@ -180,70 +180,55 @@ int scan_blocks(gsp_t *c)
             c->r[A2] += 32;
         }
         c->r[A2] = gsp_add(c, c->r[A2], 32, 0);
-        if (!native::mov(c, c->r[A11])) {
+        const auto visibility = c->r[A11] ? c->r[A12] : 0u;
+        GSP_NZ(c, visibility);
+        c->v = 0;
+        if (!c->r[A11]) {
             hit(empty);
-        } else if (static_cast<int32_t>(native::mov(c, c->r[A12])) >= 0) {
+        } else if (static_cast<int32_t>(visibility) >= 0) {
             hit(hidden);
         } else {
             hit(emitted);
-            c->r[A1] = native::mov_ld(c, shake, 1);
+            c->r[A1] = rd_long(c, shake);
             c->r[A10] = gsp_add(c, c->r[A10], c->r[A1], 0);
-            c->r[A8] = native::mov_ld(c, c->r[A8] + 0x20, 0);
-            return native::call_original(c, dma_entry, ignore_block);
+            c->r[A8] = rd_word(c, c->r[A8] + 32);
+            Frame dma_frame(c);
+            if (!submit_dma(c)) return 1;
         }
     } while (--c->r[A0]);
     return returns(c);
 }
 
-int next_block(gsp_t *c)
-{
-    return --c->r[A0] ? scan_blocks(c) : returns(c);
-}
-
-int blast_progress(gsp_t *c)
-{
-    c->r[A0] = 14 + 40;  // Fixed ladder blocks followed by flying chips.
-    c->r[A5] = 0x01000100u;
-    c->r[A2] = blocks;
-    return scan_blocks(c);
-}
-
 // SCREEN.ASM line transition. Each table entry holds a 16.16 X position and visible width.
 constexpr uint32_t kLineWidth = 400, kLineHeight = 43;
 struct {
-    uint32_t start, first, palette, image1, image2, display, after_display, after_dma;
+    uint32_t start, first, palette, image1, image2;
 } line;
 
 Probe line_frame("LINES: six bars"), bar_empty("DISPLAY_LINE: zero width"),
     bar_negative("DISPLAY_LINE: negative width"), bar_draw("DISPLAY_LINE: submitted"),
     bar_shift("DISPLAY_LINE: advance source"), bar_keep("DISPLAY_LINE: keep source");
 
-int finish_line(gsp_t *c)
-{
-    c->r[A14] = gsp_add(c, c->r[A14], kLineHeight << 16, 0);
-    return returns(c);
-}
-
-int display_line(gsp_t *c)
+bool draw_line(gsp_t *c)
 {
     auto &r = c->r;
     const uint32_t image = (r[A2] & 1) ? line.image2 : line.image1;
     r[A11] = gsp_ld(c, image + eq::sys::ISAG, 1);
     const uint32_t x = gsp_ld(c, r[A3], 1) >> 16;
     r[A3] += c->fs[1];
-    r[A10] = (r[A14] & 0xffff0000u) | x;
+    r[A10] = (r[A14] & ~0xffffu) | x;
     const int32_t width = static_cast<int32_t>(gsp_ld(c, r[A3], 1)) >> 16;
     r[A3] += c->fs[1];
     r[A0] = static_cast<uint32_t>(width);
     if (width <= 0) {
         hit(width == 0 ? bar_empty : bar_negative);
-        return finish_line(c);
+        return true;
     }
 
     hit(bar_draw);
     const uint32_t clipped = kLineWidth - r[A0];
     r[A1] = clipped;
-    r[A12] = (r[A12] & 0xffff0000u) | (clipped & 0xffffu);
+    r[A12] = (r[A12] & ~0xffffu) | (clipped & 0xffffu);
     r[A0] = gsp_ld(c, line.start, 1);
     // The alternate table starts one entry later, reversing which end of the image is clipped.
     uint32_t side = r[A2];
@@ -257,7 +242,8 @@ int display_line(gsp_t *c)
     } else {
         hit(bar_keep);
     }
-    return native::call_original(c, dma_entry, line.after_dma);
+    Frame dma_frame(c);
+    return submit_dma(c);
 }
 
 int lines(gsp_t *c)
@@ -269,15 +255,14 @@ int lines(gsp_t *c)
     r[A9] = (kLineHeight << 16) | kLineWidth;
     r[A12] = 0xd0020000u;
     r[A14] = 0;
-    r[A3] = native::mov_ld(c, line.start, 1);
+    r[A3] = rd_long(c, line.start);
     r[A2] = 6;
-    return native::call_original(c, line.display, line.after_display);
-}
-
-int after_display_line(gsp_t *c)
-{
-    if (--c->r[A2] == 0) return returns(c);
-    return native::call_original(c, line.display, line.after_display);
+    do {
+        Frame display_frame(c);
+        if (!draw_line(c)) return 1;
+        c->r[A14] = gsp_add(c, c->r[A14], kLineHeight << 16, 0);
+    } while (--r[A2]);
+    return returns(c);
 }
 
 // MOVE_LINE keeps the remaining ticks, table cursor, bar index and signed 16.16 step in A8..A11.
@@ -446,9 +431,7 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     blocks = s("PROG_BLOC_START");
     sparks = {blocks + 14 * 192, s("RANDOM_SPARK_TAB"), s("GETPRC")};
     shake = s("SCREEN_SHAKE");
-    dma_entry = s("dma_it_out");
     dma_resume = s("#dmaok");
-    ignore_block = s("IGNORE_BLOCK");
     which_way = s("WHICH_WAY");
     top_left = s("TOP_LEFT");
     bot_right = s("BOT_RIGHT");
@@ -466,13 +449,11 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     refresh = s("PROGRESS::DO_SET_IMAGE_AND_FLASH.wake");
     update_background = s("BGND_UD1");
     create_process = s("GETPRC");
-    line = {s("LINE_START"), s("LINE_1"), s("which_pal"), s("HORZTRN1"), s("HORZTRN2"),
-            s("DISPLAY_LINE"), s("DO_NEXT_LINE") + 32, s("NO_DISPLAY_LINE")};  // CALLR occupies 32 bits.
+    line = {s("LINE_START"), s("LINE_1"), s("which_pal"), s("HORZTRN1"), s("HORZTRN2")};
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"CREATE_BITS", [](gsp_t *c) { return create_ladder_chips(c) ? returns(c) : 1; }}, {"MOVE_BITS", move_bits}, {"BLAST_OUT_PROGRESS_TRANS", blast_progress},
-        {"BLAST_NEXT_BLOC", scan_blocks}, {"IGNORE_BLOCK", next_block},
-        {"dma_it_out", dma_it_out}, {"#dmaok", finish_dma}, {"DUMRETS", returns},
-        {"LINES", lines}, {"DISPLAY_LINE", display_line}, {"NO_DISPLAY_LINE", finish_line},
+        {"dma_it_out", [](gsp_t *c) { return submit_dma(c) ? returns(c) : 1; }}, {"DUMRETS", returns},
+        {"LINES", lines},
         {"MOVE_LINE", move_line},
         {"SHAKE_MY_WORLD", shake_world},
         {"SET_IMAGE_AND_FLASH", [](gsp_t *c) { return update_ladder_images(c) ? returns(c) : 1; }}, {"DO_SET_IMAGE_AND_FLASH", refresh_images},
@@ -489,7 +470,6 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     }
     struct Resume { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Resume resumes[] = {
-        {line.after_display, after_display_line, "LINES: return from DISPLAY_LINE"},
         {line_wake, wake_line, "EXPAND_LINE: wake"}, {shake_wake, shake_next, "SHAKE_MY_WORLD: wake"},
         {high_wake, palette_wake<true>, "CHECK_BUT_DOWN: wake"}, {low_wake, palette_wake<false>, "CHECK_BUT_UP: wake"}
     };

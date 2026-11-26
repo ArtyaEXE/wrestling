@@ -230,7 +230,7 @@ def equates_header(asm):
         for name, loc in mod.const_loc.items():
             f = loc.split(':')[0].lower()
             # GSP.EQU also contains assembler register aliases, which have no constant integer value.
-            if f == 'gsp.equ' and name != 'HCOUNT':
+            if f == 'gsp.equ' and name not in ('HCOUNT', 'INTENB'):
                 continue
             if (f, name) in seen or f not in EQ_FILES or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name) or \
                     name.startswith('__'):

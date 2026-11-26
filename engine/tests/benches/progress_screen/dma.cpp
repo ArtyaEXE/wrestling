@@ -1,5 +1,5 @@
 #include "machine/machine.h"
-#include "game/game.h"
+#include "dma_irq.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -19,7 +19,7 @@ int check_dma()
     const auto initial = c;
     unsigned count = 0, traps = 0;
     for (const char *entry :
-         {"dma_it_out", "#dmaok", "DUMRETS", "BLAST_OUT_PROGRESS_TRANS", "BLAST_NEXT_BLOC", "IGNORE_BLOCK"})
+         {"dma_it_out", "DUMRETS", "BLAST_OUT_PROGRESS_TRANS"})
         for (uint32_t queued : {0xffffffffu, 0u, 3u, 0xfffffffeu, 0x7fffffffu, 0x80000000u})
             for (unsigned busy : {0u, 0x8000u})
                 for (unsigned ie : {0u, GSP_ST_IE})
@@ -57,40 +57,48 @@ int check_dma()
                         auto ram = m.ram;
                         auto addr = sym(entry);
                         gsp_native_clear();
+                        if (!dma_bench::watch(sym("dma_irq"))) return 2;
                         if (!addr || !gsp_call(&c, addr)) {
                             printf("original %s failed pc %08x\n", entry, c.pc);
                             return 1;
                         }
                         auto expected = c;
+                        const auto original_frames = dma_bench::frames;
+                        for (const auto &frame : original_frames)
+                            if (frame[2] != sym("#dmaok")) return 1;
                         auto expected_ram = m.ram;
                         std::array<uint16_t, 16> dma;
                         std::copy_n(m.dma, 16, dma.begin());
                         std::fill_n(m.dma, 16, 0);
                         std::copy(ram.begin(), ram.end(), m.ram.begin());
                         c = start;
+                        gsp_native_clear();
+                        if (!dma_bench::watch(sym("dma_irq"))) return 2;
                         if (!game::register_ladder(sym, error)) {
                             puts(error.c_str());
                             return 2;
                         }
-                        if (!gsp_call(&c, addr) || !gsp_native_find(addr)->calls || c.pc != expected.pc ||
+                        if (!gsp_call(&c, addr)) return 1;
+                        const bool ram_equal = dma_bench::equal_ram(m.ram, expected_ram, start.r[15], addr == sym("BLAST_OUT_PROGRESS_TRANS") ? 1 : 0);
+                        if (!gsp_native_find(addr)->calls || c.pc != expected.pc ||
                             std::memcmp(c.r, expected.r, sizeof c.r) || gsp_get_st(&c) != gsp_get_st(&expected) ||
-                            std::memcmp(c.io, expected.io, sizeof c.io) || m.ram != expected_ram ||
-                            !std::equal(dma.begin(), dma.end(), m.dma)) {
+                            std::memcmp(c.io, expected.io, sizeof c.io) || !ram_equal ||
+                            original_frames != dma_bench::frames || !std::equal(dma.begin(), dma.end(), m.dma)) {
                             printf(
                                 "failure %s q=%08x busy=%x ie=%x pc=%08x/%08x st=%08x/%08x ram=%d io=%d dma=%d\n",
                                 entry, queued, busy, ie, c.pc, expected.pc, gsp_get_st(&c), gsp_get_st(&expected),
-                                int(m.ram == expected_ram), int(!std::memcmp(c.io, expected.io, sizeof c.io)),
+                                int(ram_equal), int(!std::memcmp(c.io, expected.io, sizeof c.io)),
                                 int(std::equal(dma.begin(), dma.end(), m.dma)));
                             for (int r = 0; r < 32; r++)
                                 if (c.r[r] != expected.r[r])
                                     printf("r%d %08x vs %08x\n", r, c.r[r], expected.r[r]);
                             return 1;
                         }
-                        if (strcmp(entry, "#dmaok") != 0) traps += unsigned(gsp_native_find(sym("#dmaok"))->calls);
+                        traps += unsigned(original_frames.size());
                         ++count;
                     }
-    printf("%u matched cases, %u trap returns; all registers, ST, PC, RAM including stack, interrupt and DMA "
+    printf("%u matched cases, %u trap returns; all registers, ST, PC, RAM outside discarded CALL slots, trap frames and DMA "
            "registers\n",
            count, traps);
-    return 0;
+    return traps ? 0 : 1;
 }

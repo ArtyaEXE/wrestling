@@ -1,6 +1,5 @@
 // Processes that mostly have nothing to do in a tick: their "nothing" path natively (the check, then the sleep);
 // anything to do goes on in the original.
-//  - DCSSOUND.ASM ANNOUNCE_VOICE: the announcer queue empty (NEXT = CURRENT): SLOOP 1;
 //  - LIFEBAR.ASM SHIFT_BARS_IN_Z_MOTION: the life bars already on the side of ZFLIP_POS_VAR the world is: SLOOP 4.
 #include "native/native.h"
 #include "game/objects.h"
@@ -21,104 +20,10 @@ namespace {
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
 constexpr uint32_t PRCLSP_A = 0xFF818490u;
-constexpr uint32_t ANNOUNCE_VOICE = 0xFF8AFDD0u, AV_SOMETHING = 0xFF8AFE50u, AV_NOTHING = 0xFF8B0060u,
-                   NEXT_ANN_QUEUE = 0x011171D0u, CURRENT_ANN_QUEUE = 0x011171F0u;
 constexpr uint32_t SHIFT_BARS = 0xFF99D270u, SB_FWD = 0xFF99D330u, SB_BACK = 0xFF99D440u, SB_DONE = 0xFF99D4A0u,
                    WORLDTLY = 0x01000150u, ZFLIP_POS_VAR = 0x01163EB0u, LAST_FLIP = 0x01163E50u;
 
-Probe p_av_idle("ANNOUNCE_VOICE: nothing queued"), p_av_go("ANNOUNCE_VOICE: a call queued");
 Probe p_sb_idle("SHIFT_BARS_IN_Z_MOTION: no change"), p_sb_go("SHIFT_BARS_IN_Z_MOTION: shift (the original)");
-
-// The announcer queue's next call: < 0E0h: a sound effect (DO_TRIPLE_SOUND: triple_sound), else an announcer call
-// (announcer_sound); the endless sound stopped first; then sleep the call's length (a0 from the call) and look again.
-// A negative entry (TIME_TO_DIE): the original.
-namespace av {
-constexpr uint32_t NRQ2 = 0xFF8AFEE0u, R_FAKE = 0xFF8AFF60u, R_ANN = 0xFF8AFF90u, WAKE = 0xFF8AFFC0u,
-                   DTS = 0xFF8AFFD0u, R_FAKE2 = 0xFF8AFFF0u, R_TRIPLE = 0xFF8B0020u, WAKE2 = 0xFF8B0050u,
-                   TIME_TO_DIE = 0xFF8B00D0u, ANNOUNCE_QUEUE = 0x01116F50u;
-}
-Probe p_av_voice("ANNOUNCE_VOICE: an announcer call"), p_av_triple("ANNOUNCE_VOICE: a sound effect"),
-    p_av_die("ANNOUNCE_VOICE: TIME_TO_DIE (the original)");
-bool announce_voice_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace av;
-    switch (at) {
-    case ANNOUNCE_VOICE: break;
-    case AV_SOMETHING: goto something;
-    case NRQ2: goto nrq2;
-    case R_FAKE: goto r_fake;
-    case R_ANN: goto r_ann;
-    case WAKE: goto top;
-    case R_FAKE2: goto r_fake2;
-    case R_TRIPLE: goto r_triple;
-    case WAKE2: goto top;
-    case AV_NOTHING: goto nothing;
-    default: return false;
-    }
-top:
-    if (at == WAKE || at == WAKE2) {
-        LEAF_BLK(at, 1);                                            // jruc ANNOUNCE_VOICE
-        at = ANNOUNCE_VOICE;
-    }
-    LEAF_BLK(ANNOUNCE_VOICE, 4);
-    c->r[A1] = mov_ld(c, NEXT_ANN_QUEUE, 1);
-    c->r[A2] = mov_ld(c, CURRENT_ANN_QUEUE, 1);
-    gsp_sub(c, c->r[A2], c->r[A1], 0);
-    if (!c->z) {
-        hit(p_av_go);
-    something:
-        LEAF_BLK(AV_SOMETHING, 2);
-        c->r[A0] = mov_ld(c, c->r[A2], 0);
-        c->r[A2] += c->fs[0];
-        if (c->n) {
-            hit(p_av_die);
-            continue_original(c, TIME_TO_DIE);
-            return false;
-        }
-        LEAF_BLK(0xFF8AFE70u, 2);
-        gsp_sub(c, c->r[A2], NEXT_ANN_QUEUE, 0);                    // EOF_ANNOUNCE_QUEUE
-        if (c->z) {
-            LEAF_BLK(0xFF8AFEB0u, 1);
-            c->r[A2] = mov(c, ANNOUNCE_QUEUE);
-        }
-    nrq2:
-        LEAF_BLK(NRQ2, 3);
-        gsp_st(c, CURRENT_ANN_QUEUE, 1, c->r[A2]);
-        gsp_sub(c, c->r[A0], 0xE0, 0);
-        if (is_lt(c)) {
-            hit(p_av_triple);
-            LEAF_BLK(DTS, 1);
-            if (!call_leaf(c, R_FAKE2, find_and_kill_endless)) return false;
-        r_fake2:
-            LEAF_BLK(R_FAKE2, 1);
-            if (!call_leaf(c, R_TRIPLE, triple_sound)) return false;
-        r_triple:
-            LEAF_BLK(R_TRIPLE, 1);
-            call_original(c, 0xFF818480u, WAKE2);
-            return false;
-        }
-        hit(p_av_voice);
-        LEAF_BLK(0xFF8AFF40u, 1);
-        if (!call_leaf(c, R_FAKE, find_and_kill_endless)) return false;
-    r_fake:
-        LEAF_BLK(R_FAKE, 1);
-        if (!call_leaf(c, R_ANN, announcer_sound)) return false;
-    r_ann:
-        LEAF_BLK(R_ANN, 1);
-        call_original(c, 0xFF818480u, WAKE);
-        return false;
-    }
-nothing:
-    hit(p_av_idle);
-    LEAF_BLK(AV_NOTHING, 3);                                        // NOTHING_TO_DO_NOW: SLOOP 1,ANNOUNCE_VOICE
-    c->r[A0] = 1;
-    c->r[A7] = mov(c, ANNOUNCE_VOICE);
-    c->pc = PRCLSP_A;
-    return false;
-}
-bool announce_voice(gsp_t *c, Blocks &blk) { return announce_voice_at(c, blk, ANNOUNCE_VOICE); }
-template <uint32_t A>
-bool announce_voice_entry(gsp_t *c, Blocks &blk) { return announce_voice_at(c, blk, A); }
 
 bool shift_bars(gsp_t *c, Blocks &blk)
 {
@@ -791,8 +696,7 @@ bool wait_die_entry(gsp_t *c, Blocks &blk) { return wait_die_at(c, blk, A); }
 bool register_idle_loops(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<const char *, uint32_t> syms[] = {
-        {"ANNOUNCE_VOICE", ANNOUNCE_VOICE}, {"NOTHING_TO_DO_NOW", AV_NOTHING}, {"NEXT_ANN_QUEUE", NEXT_ANN_QUEUE},
-        {"CURRENT_ANN_QUEUE", CURRENT_ANN_QUEUE}, {"SHIFT_BARS_IN_Z_MOTION", SHIFT_BARS}, {"YES_WE_DID", SB_DONE},
+        {"SHIFT_BARS_IN_Z_MOTION", SHIFT_BARS}, {"YES_WE_DID", SB_DONE},
         {"ZFLIP_POS_VAR", ZFLIP_POS_VAR}, {"LAST_FLIP", LAST_FLIP}, {"PRCLSP", PRCLSP_A},
         {"get_all_buttons_cur2", GABC2}, {"get_all_buttons_cur", GABC}, {"get_all_sticks_cur", GASC}, {"wait_on_butn", WOB}, {"show_options_die", SHOW_OPTIONS_DIE}};
     for (const auto &[name, addr] : syms)
@@ -800,23 +704,13 @@ bool register_idle_loops(const SymbolLookup &sym, std::string &error)
             if (error.empty()) error = std::string("not laid out as expected (idle loops): ") + name;
             return false;
         }
-    if (!register_leaves(sym, error, {{"ANNOUNCE_VOICE", ANNOUNCE_VOICE, leaf_entry<announce_voice>},
-                                      {"SHIFT_BARS_IN_Z_MOTION", SHIFT_BARS, leaf_entry<shift_bars>},
+    if (!register_leaves(sym, error, {{"SHIFT_BARS_IN_Z_MOTION", SHIFT_BARS, leaf_entry<shift_bars>},
                                       {"any_opp_outside", ANY_OPP_OUTSIDE, leaf_entry<any_opp_outside>},
                                       {"ck_climb_out_side", CK_CLIMB_OUT_SIDE,
                                        leaf_entry<ccos_entry<CK_CLIMB_OUT_SIDE>>}}))
         return false;
     for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{0xFF835DC0u, leaf_entry<ccos_entry<0xFF835DC0u>>},
                                    {MDF_TOP, leaf_entry<mdf_entry<MDF_TOP>>},
-                                   {AV_SOMETHING, leaf_entry<announce_voice_entry<AV_SOMETHING>>},
-                                   {av::NRQ2, leaf_entry<announce_voice_entry<av::NRQ2>>},
-                                   {av::R_FAKE, leaf_entry<announce_voice_entry<av::R_FAKE>>},
-                                   {av::R_ANN, leaf_entry<announce_voice_entry<av::R_ANN>>},
-                                   {av::WAKE, leaf_entry<announce_voice_entry<av::WAKE>>},
-                                   {av::R_FAKE2, leaf_entry<announce_voice_entry<av::R_FAKE2>>},
-                                   {av::R_TRIPLE, leaf_entry<announce_voice_entry<av::R_TRIPLE>>},
-                                   {av::WAKE2, leaf_entry<announce_voice_entry<av::WAKE2>>},
-                                   {AV_NOTHING, leaf_entry<announce_voice_entry<AV_NOTHING>>},
                                    {GABC2, leaf_entry<get_all_buttons_cur2>},
                                    {GABC, leaf_entry<get_all_cur<GABC, get_but_val_cur>>},
                                    {GASC, leaf_entry<get_all_cur<GASC, get_stick_val_cur>>},

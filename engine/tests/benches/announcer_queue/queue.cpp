@@ -1,0 +1,77 @@
+#include "../machine_compare.h"
+#include "game/game.h"
+#include <array>
+#include <vector>
+
+namespace wwf::game {
+bool register_announcer_queue(const SymbolLookup &, std::string &);
+}
+
+namespace {
+using namespace wwf;
+using namespace game;
+bool loop_sleep;
+int pause(gsp_t *c) { loop_sleep = false; c->pc = kGspBack; return 1; }
+int poll(gsp_t *c) { loop_sleep = true; c->pc = kGspBack; return 1; }
+void sound_byte(void *ctx, int value) { static_cast<std::vector<int> *>(ctx)->push_back(value); }
+}
+
+int check_queue()
+{
+    machine::Machine a, b;
+    std::string error;
+    if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    const auto first = a.symbol("ANNOUNCE_QUEUE"), end = a.symbol("EOF_ANNOUNCE_QUEUE");
+    const auto process = a.symbol("ANNOUNCE_VOICE"), voice = a.symbol("DCSSOUND::NO_RESET_QUEUE2.wake");
+    const auto effect = a.symbol("DCSSOUND::DO_TRIPLE_SOUND.wake");
+    for (unsigned channel = 0; channel <= 4; ++channel) for (unsigned variant = 0; variant < 4; ++variant) {
+        std::vector<int> bytes[2];
+        const auto begin = variant & 1 ? end - 16 : first;
+        const std::array<uint32_t, 6> calls = {0xffff, 0xdf, 0xe0, 7, 0xe2, 0x8000};
+        for (auto *m : {&a, &b}) {
+            gsp_native_clear();
+            if (!m->load_state("ladder.state")) return 2;
+            gsp_ram = m->ram.data();
+            auto sym = [&](const char *name){return m->symbol(name);};
+            auto &c = m->cpu;
+            c.st_rest &= ~GSP_ST_IE;
+            m->user = &bytes[m == &b];
+            m->sound_byte = sound_byte;
+            auto pos = begin;
+            for (auto sound : calls) {
+                wr_word(&c, pos, sound);
+                pos = pos + 16 == end ? first : pos + 16;
+            }
+            wr_long(&c, sym("CURRENT_ANN_QUEUE"), begin);
+            wr_long(&c, sym("NEXT_ANN_QUEUE"), pos);
+            wr_word(&c, sym("SOUNDSUP"), variant & 2);
+            wr_word(&c, sym("ENDLESS_SOUND"), channel);
+        }
+        auto entry = process;
+        for (unsigned i = 0; i <= calls.size(); ++i) {
+            uint32_t next[2]{};
+            for (auto *m : {&a, &b}) {
+                auto sym = [&](const char *name){return m->symbol(name);};
+                gsp_native_clear();
+                gsp_ram = m->ram.data();
+                if ((m == &b && !register_announcer_queue(sym, error)) ||
+                    !gsp_native_register(sym("PRCSLP"), 1, pause, "sleep") ||
+                    !gsp_native_register(sym("PRCLSP"), 1, poll, "poll")) return 2;
+                auto &c = m->cpu;
+                if (i == 1 || i == 2) wr_word(&c, sym("ENDLESS_SOUND"), channel);
+                if (!gsp_run_until(&c, entry, kGspBack)) return m == &a ? 2 : 1;
+                if (m == &b && (!gsp_native_find(entry) || !gsp_native_find(entry)->calls)) return 2;
+                next[m == &b] = loop_sleep ? c.r[A7] : gsp_pop(&c);
+            }
+            if (next[0] != next[1] || bytes[0] != bytes[1] || !machine_comparison::same(a, b)) {
+                std::fprintf(stderr, "announcer channel %u variant %u step %u, wake %08x/%08x, flags %08x/%08x\n",
+                             channel, variant, i, next[0], next[1], gsp_get_st(&a.cpu), gsp_get_st(&b.cpu));
+                return 1;
+            }
+            const auto expected = i == calls.size() || calls[i] >= 0x8000 ? process : (calls[i] < 0xe0 ? effect : voice);
+            if (next[0] != expected) return 2;
+            entry = next[0];
+        }
+    }
+    return 0;
+}

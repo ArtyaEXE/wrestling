@@ -269,55 +269,7 @@ bool block_woosh(gsp_t *c, Blocks &blk)
     return true;
 }
 
-// FIND_AND_KILL_ENDLESS: an endless sound on (ENDLESS_SOUND = its number): its two channel words cleared, its stop
-// call sent, ENDLESS_SOUND 0. Registers kept.
-constexpr uint32_t FAKE = 0xFF8B6A00u, FAKE_R = 0xFF8B6B50u, FAKE_END = 0xFF8B6B90u, ENDLESS_SOUND = 0x01117210u,
-                   WHICH_CHANNEL = 0xFF8B6BC0u;
-Probe p_fake_none("FIND_AND_KILL_ENDLESS: none"), p_fake_kill("FIND_AND_KILL_ENDLESS: killed");
-bool fake_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    if (at == FAKE_R) goto r;
-    if (at == FAKE_END) goto end;
-    LEAF_BLK(FAKE, 3);
-    push_regs(c, {A0, A1, A3, A14});
-    c->r[A0] = mov_ld(c, ENDLESS_SOUND, 0);
-    if (c->z) {
-        hit(p_fake_none);
-        goto end;
-    }
-    hit(p_fake_kill);
-    LEAF_BLK(0xFF8B6A60u, 11);
-    c->r[A14] = mov(c, c->r[A0]);
-    c->r[A14] = gsp_sub(c, c->r[A14], 1, 0);
-    c->r[A14] = gsp_sll(c, c->r[A14], 7);
-    c->r[A14] = gsp_add(c, c->r[A14], WHICH_CHANNEL, 0);
-    c->r[A0] = mov_ld(c, c->r[A14], 1);
-    c->r[A14] += c->fs[1];
-    c->r[A1] = 0;
-    c->z = 1;
-    gsp_st(c, c->r[A0], 1, c->r[A1]);
-    c->r[A0] = mov_ld(c, c->r[A14], 1);
-    c->r[A14] += c->fs[1];
-    gsp_st(c, c->r[A0], 1, c->r[A1]);
-    c->r[A3] = mov_ld(c, c->r[A14], 0);
-    if (!call_leaf(c, FAKE_R, sndsnd)) return false;
-r:
-    LEAF_BLK(FAKE_R, 2);
-    c->r[A3] = 0;
-    c->z = 1;
-    gsp_st(c, ENDLESS_SOUND, 0, c->r[A3]);
-end:
-    LEAF_BLK(FAKE_END, 2);
-    pop_regs(c, {A14, A3, A1, A0});
-    leaf_rets(c);
-    return true;
-}
-bool find_and_kill_endless(gsp_t *c, Blocks &blk) { return fake_at(c, blk, FAKE); }
-
 namespace {
-
-template <uint32_t A>
-bool fake_entry(gsp_t *c, Blocks &blk) { return fake_at(c, blk, A); }
 
 // WHO_IS_IT: a0 = sound -> which announcer: a1 = his channel word, a2 = his duration word, a14 = *a2, C clear;
 // not an announcer call: C set.
@@ -529,13 +481,10 @@ bool register_sound(const SymbolLookup &sym, std::string &error)
                           {"triple_sound", TRIPLE_SOUND, leaf_entry<triple_sound>},
                           {"SNDSND", SNDSND, leaf_entry<sndsnd>},
                           {"BLOCK_WOOSH", BLOCK_WOOSH, leaf_entry<block_woosh>},
-                          {"FIND_AND_KILL_ENDLESS", FAKE, leaf_entry<find_and_kill_endless>},
                           {"WHO_IS_IT", WHO_IS_IT, leaf_entry<who_is_it>},
                           {"announcer_sound", ANNOUNCER_SOUND, leaf_entry<announcer_sound>}}))
         return false;
-    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{FAKE_R, leaf_entry<fake_entry<FAKE_R>>},
-                                   {FAKE_END, leaf_entry<fake_entry<FAKE_END>>},
-                                   {AS_R_WHO, leaf_entry<as_entry<AS_R_WHO>>},
+    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{AS_R_WHO, leaf_entry<as_entry<AS_R_WHO>>},
                                    {AS_R_SEND, leaf_entry<as_entry<AS_R_SEND>>},
                                    {AS_R_TRIPLE, leaf_entry<as_entry<AS_R_TRIPLE>>},
                                    {AS_END, leaf_entry<as_entry<AS_END>>}})

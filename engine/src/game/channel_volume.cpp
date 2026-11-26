@@ -1,91 +1,72 @@
 // DCSSOUND.ASM: channel volume commands and the timed fade to silence.
 #include "game/game.h"
+#include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
-struct { uint32_t adjust, send, set_volume, sleep, suicide; } audio;
-constexpr uint32_t kAdjustment = 0xff8b8650u, kUpperBound = 0xff8b8680u, kGood = 0xff8b86b0u;
-constexpr uint32_t kBad = 0xff8b86c0u, kStart = 0xff8b86e0u, kNext = 0xff8b8720u, kSent = 0xff8b8780u;
-constexpr uint32_t kWake = 0xff8b87c0u, kLast = 0xff8b87d0u, kSilent = 0xff8b8810u;
-constexpr uint32_t kCommandSent = 0xff8b88a0u, kDataSent = 0xff8b8930u;
+struct { uint32_t adjust, send, sleep, wake, suicide; } audio;
 native::Probe volumeSent("SET_LOWER_VOL: a channel volume sent"), fadeStep("FADE_MASTER_VOL: a step"),
               invalid("FADE_MASTER_VOL: the operator's volume out of range (28)");
 
-int send_command(gsp_t *c)
+bool set_channel_volume(gsp_t *c, uint32_t channel, uint32_t value)
 {
     native::hit(volumeSent);
-    c->r[A3] = gsp_add(c, 0x55ab, c->r[A1], 0);
-    return native::call_original(c, audio.send, kCommandSent);
-}
-
-int send_volume(gsp_t *c)
-{
-    const auto value = native::mov(c, c->r[A0]);
+    // SNDSND preserves its inputs. The second command pairs the level with its one's complement.
+    if (!call(c, audio.send, {{A3, 0x55ab + channel}})) return false;
     c->r[A0] = value << 8;
-    c->r[A3] = c->r[A0] | (~value & 0xffu);
-    c->c = 0;
-    c->z = c->r[A3] == 0;
-    return native::call_original(c, audio.send, kDataSent);
+    return call(c, audio.send, {{A3, c->r[A0] | (~value & 0xffu)}});
 }
 
-int silence(gsp_t *c)
+bool send_fade_volume(gsp_t *c, uint32_t value)
 {
-    c->r[A0] = 0;
-    c->r[A1] = native::mov(c, c->r[A11]);
-    return native::call_original(c, audio.set_volume, kSilent);
+    const Frame frame(c);
+    c->r[A0] = value;
+    c->r[A1] = c->r[A11];
+    return set_channel_volume(c, c->r[A11], value);
 }
 
 int next_fade_step(gsp_t *c)
 {
     native::hit(fadeStep);
     c->r[A10] -= c->r[A9];
-    c->r[A0] = gsp_srl(c, c->r[A10], 16);
-    c->r[A1] = native::mov(c, c->r[A11]);
-    return native::call_original(c, audio.set_volume, kSent);
+    if (!send_fade_volume(c, c->r[A10] >> 16)) return 1;
+    return sleep(c, audio.sleep, 1, audio.wake);
 }
 
 int start_fade(gsp_t *c)
 {
-    c->r[A10] = c->r[A0] << 16;
+    if (!call(c, audio.adjust, {{A0, eq::audit::ADJVOLUME}})) return 1;
+    auto level = c->r[A0];
+    if (level > 255) {
+        native::hit(invalid);
+        level = 28;
+    }
+    c->r[A10] = level << 16;
+    // DIVU leaves the dividend in A9 on division by zero; DSJS then wraps the duration.
     c->r[A9] = c->r[A8] ? c->r[A10] / c->r[A8] : c->r[A10];
     return next_fade_step(c);
 }
 
-int default_volume(gsp_t *c)
+int resume_fade(gsp_t *c)
 {
-    native::hit(invalid);
-    c->r[A0] = 28;
-    return start_fade(c);
+    if (--c->r[A8]) return next_fade_step(c);
+    if (!send_fade_volume(c, 0)) return 1;
+    return die(c, audio.suicide);
 }
-
-int requested_volume(gsp_t *c)
-{
-    return c->r[A0] <= 255 ? start_fade(c) : default_volume(c);
-}
-
-int fade_after_sleep(gsp_t *c) { return --c->r[A8] ? next_fade_step(c) : silence(c); }
 } // namespace
 
 bool register_channel_volume(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    audio = {s("GET_ADJ"), s("SNDSND"), s("SET_LOWER_VOL"), s("PRCSLP"), s("SUCIDE")};
-    struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
-    const Entry entries[] = {
-        {audio.set_volume, send_command, "SET_LOWER_VOL"}, {kCommandSent, send_volume, "SET_LOWER_VOL: volume and complement"},
-        {s("FADE_MASTER_VOL"), [](gsp_t *c){ c->r[A0] = native::mov(c, 0x1c); return native::call_original(c, audio.adjust, kAdjustment); }, "FADE_MASTER_VOL"},
-        {kAdjustment, requested_volume, "FADE_MASTER_VOL: validate adjustment"},
-        {kUpperBound, [](gsp_t *c){ return static_cast<int32_t>(c->r[A0]) > 255 ? default_volume(c) : start_fade(c); }, "FADE_MASTER_VOL: upper bound"},
-        {kGood, start_fade, "FADE_MASTER_VOL: valid adjustment"}, {kBad, default_volume, "FADE_MASTER_VOL: default"},
-        {kStart, start_fade, "FADE_MASTER_VOL: start"}, {kNext, next_fade_step, "NEXT_FADE"},
-        {kSent, [](gsp_t *c){ return sleep(c, audio.sleep, 1, kWake); }, "FADE_MASTER_VOL: wait"},
-        {kWake, fade_after_sleep, "FADE_MASTER_VOL: resume"}, {kLast, silence, "FADE_MASTER_VOL: silence"},
-        {kSilent, [](gsp_t *c){ return die(c, audio.suicide); }, "FADE_MASTER_VOL: done"}
+    audio = {s("GET_ADJ"), s("SNDSND"), s("PRCSLP"), s("DCSSOUND::NEXT_FADE.wake"), s("SUCIDE")};
+    const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("SET_LOWER_VOL"), [](gsp_t *c){ return set_channel_volume(c, c->r[A1], c->r[A0]) ? returns(c) : 1; }},
+        {s("FADE_MASTER_VOL"), start_fade}, {audio.wake, resume_fade}
     };
     if (!error.empty()) return false;
-    for (const auto &[addr, fn, name] : entries) {
-        if (!gsp_native_register(addr, 1, fn, name)) {
-            error = std::string("cannot register ") + name;
+    for (const auto &[addr, fn] : entries) {
+        if (!gsp_native_register(addr, 1, fn, "DCS channel volume")) {
+            error = "cannot register channel volume";
             return false;
         }
     }

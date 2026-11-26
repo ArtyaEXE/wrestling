@@ -2904,10 +2904,6 @@ FADE_MASTER_VOL
 DCSSOUND::NEXT_FADE.wake
 SET_LOWER_VOL
 0xFF8B0060   # DCSSOUND ANNOUNCE_VOICE: NOTHING_TO_DO_NOW (after the quantum ran out there)
-prcdx
-0xFF818510   # MPROC prcd1: a process counts its sleep down (after the quantum ran out there)
-0xFF818570   # MPROC prcd1: a process wakes: its registers back
-0xFF8185C0   # MPROC prcd1: #go (jump a7)
 ADD_PIXEL_VEL
 ADD_PIXEL_ROT
 RANDOMIZE_TABLES

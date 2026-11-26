@@ -13,20 +13,6 @@ native::Probe allocated("GETOBJ: allocated"), exhausted("GETOBJ: none free"), fr
 // Links are guest bit addresses so the original renderer and saved games see the same slots.
 uint32_t head(ObjectList list) { return list == ObjectList::foreground ? pool.foreground : pool.background; }
 
-bool object_error(gsp_t *c, unsigned code, unsigned saved = 0)
-{
-    const auto caller = rd_long(c, c->r[SP] + saved * 32);
-    const auto a1 = c->r[A1], a2 = c->r[A2];
-    gsp_push(c, a1);
-    gsp_push(c, a2);
-    GSP_NZ(c, code);
-    c->v = 0;
-    if (!call(c, pool.error, {{A1, caller}, {A2, code}})) return false;
-    c->r[A2] = gsp_pop(c);
-    c->r[A1] = gsp_pop(c);
-    return true;
-}
-
 uint32_t take_slot(gsp_t *c)
 {
     const auto slot = rd_long(c, pool.free);
@@ -45,7 +31,7 @@ int allocate_object(gsp_t *c)
         wr_long(c, slot + D::ODATA_p, 0);
     } else {
         native::hit(exhausted);
-        if (!object_error(c, 3)) return 1;
+        if (!report_error(c, pool.error, 3)) return 1;
     }
     GSP_NZ(c, slot);
     c->v = 0;
@@ -106,7 +92,7 @@ bool delete_object(gsp_t *c, uint32_t slot, ObjectList list)
         c->r[A14] = rd_long(c, link);
         if (!c->r[A14]) {
             native::hit(missing);
-            return object_error(c, 1);
+            return report_error(c, pool.error, 1);
         }
         if (slot == c->r[A14]) break;
         gsp_sub(c, slot, c->r[A14], 0); // CALLERR preserves carry on a miss.
@@ -183,7 +169,7 @@ bool make_sprite(gsp_t *c, bool explicit_palette)
         wr_long(c, sprite + D::OCTRL, (r[A4] & 0x803fu) | rd_word(c, r[A1] + eq::sys::ICTRL));
     } else {
         native::hit(no_sprite);
-        if (!object_error(c, 3, 7)) return false;
+        if (!report_error(c, pool.error, 3, 7)) return false;
         r[A8] = rd_long(c, pool.foreground); // begobjerr returns the existing first sprite.
         GSP_NZ(c, r[A8]);
         c->v = 0;

@@ -53,6 +53,21 @@ inline bool call(gsp_t *c, uint32_t addr, std::initializer_list<std::pair<int, u
     return ok;
 }
 
+// CALLERR passes the word above any saved registers and restores its two scratch registers.
+inline bool report_error(gsp_t *c, uint32_t errorlog, unsigned code, unsigned saved = 0)
+{
+    const auto caller = rd_long(c, c->r[SP] + saved * 32);
+    const auto a1 = c->r[A1], a2 = c->r[A2];
+    gsp_push(c, a1);
+    gsp_push(c, a2);
+    GSP_NZ(c, code);
+    c->v = 0;
+    if (!call(c, errorlog, {{A1, caller}, {A2, code}})) return false;
+    c->r[A2] = gsp_pop(c);
+    c->r[A1] = gsp_pop(c);
+    return true;
+}
+
 // The stack frame of a call the C++ makes as a plain function call where the original CALLAs (or CALLRs): held while
 // the rewritten routine runs, the routines it calls run as deep as in the original (see `depth` above).
 struct Frame {

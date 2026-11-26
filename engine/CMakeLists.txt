@@ -92,6 +92,7 @@ add_library(wwf_runtime OBJECT
   src/native/pal.cpp
   src/game/display.cpp
   src/game/objects.cpp
+  src/game/mproc.cpp
   src/native/shaker.cpp
   src/native/waits.cpp
   src/native/cmos.cpp

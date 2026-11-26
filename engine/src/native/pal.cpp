@@ -569,10 +569,6 @@ bool fade_entry(gsp_t *c, Blocks &blk) { return fade_at(c, blk, A); }
 
 }  // namespace
 
-bool pal_transfer_leaf(gsp_t *c, Blocks &blk)
-{
-    return pal_transfer(c, blk);
-}
 
 bool pal_getf_leaf(gsp_t *c, Blocks &blk)
 {

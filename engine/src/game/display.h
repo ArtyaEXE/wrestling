@@ -5,6 +5,8 @@ namespace wwf::game {
 using DmaDrawFn = void (*)(void *, const uint16_t regs[12]);
 void set_dma_draw(DmaDrawFn draw, void *user);
 void disable_page_flip(gsp_t *c, uint32_t flip, uint32_t page);
+bool bind_display_dma(const Symbols &s);
+bool draw_display_frame(gsp_t *c);
 bool queue_display_list(gsp_t *c, bool background);
 bool start_dma_interrupt(gsp_t *c, uint32_t return_pc);
 bool register_display_dma(const SymbolLookup &sym, std::string &error);

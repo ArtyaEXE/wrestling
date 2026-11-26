@@ -261,6 +261,8 @@ extern const int gsp_nmodules;
 
 void gsp_reset(gsp_t *c);
 void gsp_run(gsp_t *c, int32_t budget);
+/* Service pending board interrupts through RETI before the interrupted guest instruction runs. */
+int gsp_service_interrupt(gsp_t *c, uint32_t return_pc);
 /* The processor polls at this PC until the board next delivers an interrupt. Keep the real PC for RETI and saves. */
 static inline void gsp_wait_for_interrupt(gsp_t *c, uint32_t pc)
 {

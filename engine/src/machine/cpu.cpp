@@ -95,13 +95,13 @@ void gsp_run(gsp_t *c, int32_t budget)
     }
 }
 
-int gsp_run_until(gsp_t *c, uint32_t addr, uint32_t stop)
+static int run_until(gsp_t *c, uint32_t addr, uint32_t stop, bool service_pending)
 {
     constexpr int32_t kLimit = 20000000;  // code that does not get there (a sleep, a loop): the machine stops
     const int32_t saved = c->budget;
     c->pc = addr;
     c->budget = kLimit;
-    while (c->pc != stop && !c->stop) {
+    while (!c->stop && (c->pc != stop || (service_pending && gsp_irq_ready(c)))) {
         if (c->budget <= 0) {
             c->fault = "code run from native code did not come back";
             c->fault_pc = addr;
@@ -123,6 +123,18 @@ int gsp_run_until(gsp_t *c, uint32_t addr, uint32_t stop)
     }
     c->budget = saved;
     return c->stop ? 0 : 1;
+}
+
+int gsp_run_until(gsp_t *c, uint32_t addr, uint32_t stop)
+{
+    return run_until(c, addr, stop, false);
+}
+
+int gsp_service_interrupt(gsp_t *c, uint32_t return_pc)
+{
+    if (!gsp_irq_ready(c)) return 1;
+    // Completing a DMA command can immediately raise X1 again, before the interrupted instruction runs.
+    return run_until(c, return_pc, return_pc, true);
 }
 
 int gsp_call(gsp_t *c, uint32_t addr)

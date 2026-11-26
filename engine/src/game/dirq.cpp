@@ -1,5 +1,7 @@
 // MAIN.ASM: frame interrupt and the cabinet switch samples taken at its start.
 #include "game/dirq.h"
+#include "game/display.h"
+#include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
@@ -7,9 +9,194 @@ struct {
     uint32_t state, dip, coins, players, secondary, last, older, cursor, bottom;
 } switches;
 native::Probe new_switch("switch_stack: a switch newly closed"), full_stack("switch_stack: the stack full");
+namespace hw = eq::gsp;
+namespace D = eq::display;
+struct {
+    uint32_t rolling, drawing, elapsed, count, flip, page, sky, palette, dma_wait, switch_entry, after_switch;
+    uint32_t clock_phase, seconds, acquire, read_clock, alarm;
+    uint32_t raw, current, old, down, up;
+    uint32_t counters, fraction, pulses, coin_output, watchdog, bog, restart;
+} frame;
+native::Probe interrupt("DIRQ"), busy("DIRQ: still drawing"), queue_wait("DIRQ: waiting for the DMA queue"),
+    queue_stopped("DIRQ: DMA queue stopped"), flip_page("DIRQ: page flip"), dma_stopped("DIRQ: DMA stopped (flip)"),
+    erase("DIRQ: erase"), engine_erase("DIRQ: the hidden page erased by the engine"), draw("DIRQ: draw"),
+    clock_tick("DIRQ: clock"), acquire_clock("DIRQ: acquire time"), eighth("DIRQ: every 8th"), coins_tick("DIRQ: coin counters");
+
+bool clock_update(gsp_t *c)
+{
+    auto &phase = c->r[A2];
+    phase = rd_long(c, frame.clock_phase);
+    if (static_cast<int32_t>(phase) < 0) return true;
+    native::hit(clock_tick);
+    phase = gsp_add(c, phase, 1, 0);
+    wr_long(c, frame.clock_phase, phase);
+    if (phase == 1) {
+        // DIAG reads the board clock and MAIN runs its scheduled alarm functions.
+        if (!call(c, frame.read_clock)) return false;
+        c->r[A2] = rd_word(c, frame.seconds);
+        if (!c->r[A2] && !call(c, frame.alarm)) return false;
+    } else if (phase == 27) {
+        native::hit(acquire_clock);
+        phase = 0;
+        wr_long(c, frame.clock_phase, phase);
+        if (!call(c, frame.acquire)) return false;
+    }
+    return true;
 }
 
-bool sample_switch_stack(gsp_t *c)
+void update_inputs(gsp_t *c)
+{
+    const auto p1 = native::in_word(c, native::kInSwitch, rd_long(c, switches.players));
+    const auto coins = native::in_word(c, native::kInCoins, rd_long(c, switches.coins));
+    wr_long(c, frame.raw, ~((coins << 16) | (p1 & 0xffffu)));
+    const auto p2 = native::in_word(c, native::kInSwitch2, rd_long(c, switches.secondary));
+    const auto dip = native::in_word(c, native::kInDip, rd_long(c, switches.dip));
+    wr_long(c, frame.raw + 32, ~((dip << 16) | (p2 & 0xffffu)));
+    for (uint32_t offset : {0u, 32u}) {
+        const auto old = rd_long(c, frame.current + offset);
+        const auto now = rd_long(c, frame.raw + offset);
+        wr_long(c, frame.old + offset, old);
+        wr_long(c, frame.current + offset, now);
+        wr_long(c, frame.down + offset, now & ~old);
+        wr_long(c, frame.up + offset, old & ~now);
+    }
+}
+
+void update_coin_pulses(gsp_t *c)
+{
+    if (!rd_long(c, frame.pulses)) return;
+    native::hit(coins_tick);
+    unsigned output = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        const auto address = frame.pulses + i * 8;
+        const auto queued = gsp_rd(c, address, 8);
+        auto duration = gsp_rd(c, address + 16, 8);
+        if (queued && !duration) {
+            duration = 2;
+            gsp_wr(c, address + 16, 8, duration);
+            gsp_wr(c, address, 8, queued - 1);
+        }
+        if (duration) {
+            gsp_wr(c, address + 16, 8, --duration);
+            if (duration) output |= 1u << i;
+        }
+    }
+    wr_word(c, rd_long(c, frame.coin_output), (output | 32u) & 0x21u);
+}
+
+bool tick_60hz(gsp_t *c)
+{
+    if (!clock_update(c)) return false;
+    update_inputs(c);
+    wr_word(c, frame.elapsed, rd_word(c, frame.elapsed) + 1);
+    // MAIN loads each counter as a signed byte but writes a word, overlapping the next counter.
+    for (unsigned i = 0; i < 5; ++i) {
+        const auto address = frame.counters + i * 8;
+        const auto value = gsp_sext(gsp_rd(c, address, 8), 8);
+        c->r[A3] = value ? value - 1 : 0;
+        if (value) wr_word(c, address, c->r[A3]);
+    }
+    c->r[A2] = frame.counters + 5 * 8;
+    c->r[A1] = 1;
+    c->st_rest &= ~GSP_ST_IE;
+    gsp_wr(c, hw::INTENB + hw::DIP, 1, 1);
+    const auto count = rd_word(c, frame.count) + 1;
+    wr_word(c, frame.count, count);
+    if (count & 7u) return true;
+    native::hit(eighth);
+    c->r[A0] = rd_word(c, frame.elapsed);
+    gsp_sub(c, c->r[A0], 400, 0);
+    if (!c->c) {
+        c->pc = frame.restart;
+        return false;
+    }
+    const auto fraction = rd_word(c, frame.fraction);
+    if (fraction) wr_word(c, frame.fraction, (fraction & 255u) - 1);
+    update_coin_pulses(c);
+    const auto watchdog = rd_long(c, frame.watchdog);
+    wr_word(c, watchdog, watchdog);
+    wr_word(c, frame.bog, native::in_word(c, native::kInVcount, hw::VCOUNT));
+    return true;
+}
+
+void show_next_page(gsp_t *c, uint32_t mode)
+{
+    native::hit(flip_page);
+    const auto page = rd_word(c, frame.page);
+    const auto start = page ? 0u - 4 : 0u - 0x1004;
+    const unsigned hidden_y = page ? D::PAGE1YO : 0;
+    wr_word(c, hw::DPYSTRT, start);
+    wr_word(c, hw::DPYADR, start);
+    if (auto *screen = native::screen()) screen->show(static_cast<uint16_t>(start));
+    wr_word(c, frame.page, ~page);
+    c->st_rest &= ~GSP_ST_IE;
+    unsigned tries = 26000 / 8;
+    while (static_cast<int32_t>(rd_word(c, eq::sys::DMACTRL)) < 0 && !c->stop) {
+        if (!--tries) {
+            native::hit(dma_stopped);
+            wr_word(c, eq::sys::DMACTRL, 0);
+            break;
+        }
+    }
+    if (static_cast<int32_t>(mode) < 0) return;
+    native::hit(erase);
+    const auto control = rd_word(c, hw::CONTROL);
+    wr_word(c, hw::CONTROL, 12);
+    wr_word(c, hw::PSIZE, 16);
+    c->r[B0 + 2] = hidden_y * eq::sys::SCRN_PTCH;
+    c->r[B0 + 3] = 2 * eq::sys::SCRN_PTCH;
+    c->r[B0 + 7] = (127u << 16) | 1u;
+    if (auto *screen = native::screen(); screen && (c->io[8] & hw::SRT)) {
+        native::hit(engine_erase);
+        screen->erase_rows(hidden_y, 2 * 127);
+    } else {
+        gsp_fill(c, 0);
+    }
+    wr_word(c, hw::CONTROL, control);
+    wr_word(c, hw::PSIZE, eq::sys::PXSIZE);
+}
+
+bool update_video(gsp_t *c, uint32_t saved_mode)
+{
+    bool can_draw = !rd_word(c, frame.drawing);
+    if (!can_draw) native::hit(busy);
+    if (can_draw) c->r[B0] = c->r[B0 + 13];
+    if (can_draw && static_cast<int32_t>(c->r[B0 + 13]) >= 0 && static_cast<int32_t>(rd_word(c, switches.state)) >= 0) {
+        const auto initial = c->r[B0 + 13];
+        native::hit(queue_wait);
+        // Only a DMA interrupt can move the queue pointer while the processor is polling it.
+        if (!gsp_service_interrupt(c, frame.dma_wait)) return false;
+        if (c->r[B0 + 13] == initial) {
+            native::hit(queue_stopped);
+            wr_word(c, eq::sys::DMACTRL, 0);
+            wr_word(c, eq::sys::DMACTRL, 0);
+            c->r[B0 + 13] = UINT32_MAX;
+        }
+        can_draw = false;
+    }
+    can_draw = can_draw && !rd_word(c, frame.elapsed);
+    if (can_draw) {
+        const auto mode = rd_word(c, frame.flip);
+        if (mode) show_next_page(c, mode);
+    }
+    wr_word(c, hw::DPYCTL, saved_mode);
+    if (!can_draw) return true;
+    native::hit(draw);
+    c->st_rest |= GSP_ST_IE;
+    if (!call(c, frame.palette)) return false; // TODO(pal): call -> C++.
+    const auto sky = rd_word(c, frame.sky);
+    if (auto *screen = native::screen()) screen->set_color(0, static_cast<uint16_t>(sky));
+    else wr_word(c, eq::sys::ERASELOC, sky);
+    wr_word(c, frame.drawing, 1);
+    gsp_wr(c, hw::INTENB + hw::DIP, 1, 1);
+    if (!call_cpp<draw_display_frame>(c)) return false;
+    c->st_rest &= ~GSP_ST_IE;
+    wr_word(c, frame.drawing, 0);
+    return true;
+}
+}
+
+void sample_switch_stack(gsp_t *c)
 {
     auto &r = c->r;
     auto coin_mask = r[A1]; // In diagnostic mode MAIN keeps the mask supplied by its caller.
@@ -31,7 +218,7 @@ bool sample_switch_stack(gsp_t *c)
     GSP_NZ(c, older);
     c->z = edges == 0;
     c->v = 0;
-    if (!edges) return true;
+    if (!edges) return;
 
     native::hit(new_switch);
     auto &cursor = r[A3];
@@ -39,7 +226,7 @@ bool sample_switch_stack(gsp_t *c)
     while (edges) {
         if (!gsp_sub(c, cursor, switches.bottom, 0)) {
             native::hit(full_stack);
-            return true; // A partial batch has written words, but MAIN only publishes a complete batch.
+            return; // A partial batch has written words, but MAIN only publishes a complete batch.
         }
         unsigned bit = 31;
         while (!(edges & (1u << bit))) --bit;
@@ -52,18 +239,53 @@ bool sample_switch_stack(gsp_t *c)
     c->n = c->v = c->c = 0;
     c->z = 1;
     wr_long(c, switches.cursor, cursor);
-    return true;
+}
+
+int frame_interrupt(gsp_t *c)
+{
+    native::hit(interrupt);
+    for (unsigned i : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 11u}) gsp_push(c, c->r[B0 + i]);
+    for (int i = A0; i <= A14; ++i) gsp_push(c, c->r[i]);
+    gsp_wr(c, hw::INTPEND + hw::DIP, 1, c->r[SP]);
+    gsp_wr(c, hw::INTENB + hw::DIP, 1, c->r[SP]);
+    c->st_rest |= GSP_ST_IE;
+    c->fs[0] = 16;
+    c->fe[0] = 1;
+    c->r[A1] = rd_word(c, frame.rolling) + 1;
+    wr_word(c, frame.rolling, c->r[A1]);
+    c->r[A8] = hw::DPYCTL;
+    const auto mode = c->r[A7] = rd_word(c, hw::DPYCTL);
+    wr_word(c, hw::DPYCTL, hw::NIL | hw::DXV | hw::SRT | 16u);
+    c->r[A2] = gsp_rd(c, 510u * eq::sys::SCRN_PTCH, 8); // Restart shift-register transfer at the erase line.
+    gsp_push(c, frame.after_switch);
+    if (!gsp_service_interrupt(c, frame.switch_entry)) return 1;
+    sample_switch_stack(c);
+    gsp_pop(c);
+    if (!update_video(c, mode) || !tick_60hz(c)) return 1;
+    for (int i = A14; i >= A0; --i) c->r[i] = gsp_pop(c);
+    for (unsigned i : {11u, 7u, 6u, 5u, 4u, 3u, 2u, 1u, 0u}) c->r[B0 + i] = gsp_pop(c);
+    gsp_set_st(c, gsp_pop(c));
+    c->pc = gsp_pop(c);
+    return 1;
 }
 
 bool register_frame_interrupt(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    if (!bind_display_dma(s)) return false;
     switches = {s("GAMSTATE"), s("_dipswitch_addr"), s("_coin_addr"), s("_switch_addr"), s("_switch2_addr"),
                 s("swtemp1"), s("swtemp2"), s("swstack_p"), s("swstackbot")};
+    frame = {s("ROLLING_COUNT"), s("dirqdraw"), s("dirqtimer"), s("dirqcnt"), s("dpageflip"), s("dpage"), s("IRQSKYE"),
+             s("pal_transfer"), s("__blk44#dqwait"), s("switch_stack"), s("MAIN::DIRQ.after_switch_stack"),
+             s("_clk_rd"), s("_tseconds"), s("_aquire_time"), s("_get_time"),
+             s("_AlarmClock"), s("FSWITCH"), s("switches_cur"), s("switches_old"), s("switches_down"), s("switches_up"),
+             s("C_FLAGS"), s("C_FRAC"), s("COINCNTR"), s("_coin_counter_addr"), s("_watchdog_addr"), s("dma_bog"), s("init_prog")};
+    const auto irq = s("DIRQ");
     const auto sample = s("switch_stack");
     if (!error.empty()) return false;
-    if (!gsp_native_register(sample, 1, [](gsp_t *c) { sample_switch_stack(c); return returns(c); }, "switch_stack")) {
-        error = "cannot register switch_stack";
+    if (!gsp_native_register(irq, 1, frame_interrupt, "DIRQ") ||
+        !gsp_native_register(sample, 1, [](gsp_t *c) { sample_switch_stack(c); return returns(c); }, "switch_stack")) {
+        error = "cannot register the display interrupt";
         return false;
     }
     return true;

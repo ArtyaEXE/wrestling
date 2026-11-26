@@ -280,14 +280,16 @@ bool copy_manual_queue(gsp_t *c)
     return start_dma_interrupt(c, frame.after_manual);
 }
 
-int display_frame(gsp_t *c)
+} // namespace
+
+bool draw_display_frame(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(frame_draw);
     r[A0] = rd_word(c, frame.on);
     GSP_NZ(c, r[A0]);
     c->v = 0;
-    if (!r[A0]) { native::hit(display_off); return returns(c); }
+    if (!r[A0]) { native::hit(display_off); return true; }
 
     r[A1] = rd_word(c, frame.special);
     bool second_page = r[A1] != 0;
@@ -318,16 +320,16 @@ int display_frame(gsp_t *c)
     r[A14] = gsp_addxy(c, rd_long(c, frame.min_corner), rd_long(c, frame.top_left));
     r[A13] = gsp_addxy(c, rd_long(c, frame.max_corner), rd_long(c, frame.bottom_right));
     r[A0] = frame.background;
-    { Frame depth(c); if (!queue_display_list(c, true)) return 1; }
+    { Frame depth(c); if (!queue_display_list(c, true)) return false; }
     wr_word(c, frame.present, r[B0 + 13]);
     r[A0] = frame.objects;
-    { Frame depth(c); if (!queue_display_list(c, false)) return 1; }
+    { Frame depth(c); if (!queue_display_list(c, false)) return false; }
 
     r[A0] = rd_long(c, frame.which_screen);
     GSP_NZ(c, r[A0]);
     c->v = 0;
     gsp_push(c, frame.after_screen);
-    if (!gsp_run_until(c, r[A0], frame.after_screen) || !copy_manual_queue(c)) return 1;
+    if (!gsp_run_until(c, r[A0], frame.after_screen) || !copy_manual_queue(c)) return false;
     r[A0] = rd_word(c, frame.halt);
     GSP_NZ(c, r[A0]);
     c->v = 0;
@@ -336,9 +338,8 @@ int display_frame(gsp_t *c)
         r[A0] = frame.objects;
         advance_positions(c);
     }
-    return returns(c);
+    return true;
 }
-} // namespace
 
 void disable_page_flip(gsp_t *c, uint32_t flip, uint32_t page)
 {
@@ -352,9 +353,8 @@ void disable_page_flip(gsp_t *c, uint32_t flip, uint32_t page)
     if (auto *screen = native::screen()) screen->show(static_cast<uint16_t>(c->r[A0]));
 }
 
-bool register_display_dma(const SymbolLookup &sym, std::string &error)
+bool bind_display_dma(const Symbols &s)
 {
-    const Symbols s{sym, error};
     dma_irq = s("dma_irq");
     object_trap_return = s("__blk199#dmaok");
     background_trap_return = s("__blk205#dmaok");
@@ -362,11 +362,18 @@ bool register_display_dma(const SymbolLookup &sym, std::string &error)
              s("DMAQCUR"), s("DMAQ") + D::NOBJ * D::BQCELL, s("WORLDTLX"), s("WORLDTLY"), s("WORLDTL"),
              s("SCRNTL"), s("SCRNLR"), s("TOP_LEFT"), s("BOT_RIGHT"), s("BAKLST"), s("OBJLST"), s("present_pos"),
              s("WHICH_SCREEN"), s("__blk210#doff"), s("__blk210#noman"), s("HALT")};
-    if (frame.manual_end != s("gndstat")) { error = "unexpected size of the manual DMA queue"; return false; }
+    if (frame.manual_end != s("gndstat")) { s.error = "unexpected size of the manual DMA queue"; return false; }
+    return s.error.empty();
+}
+
+bool register_display_dma(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    if (!bind_display_dma(s)) return false;
     const auto display = s("DISPLAY"), motion = s("vel_add"), disable_flip = s("dpageflip_off");
     const auto objects = s("dma_objlst2d"), background = s("dma_background");
     if (!error.empty()) return false;
-    if (!gsp_native_register(display, 1, display_frame, "DISPLAY") ||
+    if (!gsp_native_register(display, 1, [](gsp_t *c) { return draw_display_frame(c) ? returns(c) : 1; }, "DISPLAY") ||
         !gsp_native_register(motion, 1, [](gsp_t *c) { advance_positions(c); return returns(c); }, "vel_add") ||
         !gsp_native_register(disable_flip, 1, [](gsp_t *c) { disable_page_flip(c, frame.flip, frame.page); return returns(c); }, "dpageflip_off") ||
         !gsp_native_register(dma_irq, 1, consume_entry, "dma_irq") ||

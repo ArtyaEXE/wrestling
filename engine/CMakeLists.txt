@@ -96,7 +96,6 @@ add_library(wwf_runtime OBJECT
   src/native/shaker.cpp
   src/native/waits.cpp
   src/native/cmos.cpp
-  src/native/dirq.cpp
   src/native/select.cpp
   src/native/watchers.cpp
   src/native/idle_loops.cpp

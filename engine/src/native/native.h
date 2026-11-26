@@ -174,10 +174,6 @@ struct LeafReg {
 // Registers leaf entries (max_insns 1); false with a message if a label is elsewhere or registration fails.
 bool register_leaves(const SymbolLookup &sym, std::string &error, std::initializer_list<LeafReg> leaves);
 
-// The display interrupt taken by the engine at its line (core_machine.cpp run_frame): the CPU is as right after the
-// trap (return pc and ST pushed, interrupts off, pc = DIRQ); the native DIRQ runs at once. True: it reached its RETI;
-// false: it stopped at a block or called the original (the core goes on from pc).
-bool dirq_take(gsp_t *c);
 
 // The engine's screen (set by core_machine.cpp; null without one): the display interrupt shows and erases its pages,
 // the palette transfer fills its color RAM.
@@ -260,7 +256,6 @@ bool register_pal(const SymbolLookup &sym, std::string &error);
 bool register_shaker(const SymbolLookup &sym, std::string &error);
 bool register_waits(const SymbolLookup &sym, std::string &error);
 bool register_cmos(const SymbolLookup &sym, std::string &error);
-bool register_dirq(const SymbolLookup &sym, std::string &error);
 bool register_select(const SymbolLookup &sym, std::string &error);
 bool register_watchers(const SymbolLookup &sym, std::string &error);
 bool register_idle_loops(const SymbolLookup &sym, std::string &error);
@@ -269,7 +264,6 @@ bool register_movers(const SymbolLookup &sym, std::string &error);
 bool register_secret_actions(const SymbolLookup &sym, std::string &error);
 bool register_rets_blocks(const SymbolLookup &sym, std::string &error);
 bool register_screen_fx(const SymbolLookup &sym, std::string &error);
-bool pal_transfer_leaf(gsp_t *c, Blocks &blk);  // PAL: the queued palettes into color RAM
 bool pal_getf_leaf(gsp_t *c, Blocks &blk);  // PAL: a0 = palette -> a0 = its color map (native when loaded)
 bool register_snd_update(const SymbolLookup &sym, std::string &error);
 bool register_ropes(const SymbolLookup &sym, std::string &error);

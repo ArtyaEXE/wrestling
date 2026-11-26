@@ -168,6 +168,7 @@ def wake_symbols(asm):
 def guest_call_returns(asm):
     """Guest return addresses observed by hardware waits and error logging, without installing native hooks."""
     targets = {
+        'main': {'dirq': 'switch_stack'},
         'wrestle': {'mainlp': 'process_dispatch'},
         'display': {'beginobj_tbl': 'beginobj', 'beginobjw_tbl': 'beginobjw'},
         'util': {'wipeout': 'dirq_wait', 'wipeout2': 'dirq_wait'},
@@ -258,7 +259,8 @@ def equates_header(asm):
         for name, loc in mod.const_loc.items():
             f = loc.split(':')[0].lower()
             # GSP.EQU also contains assembler register aliases, which have no constant integer value.
-            if f == 'gsp.equ' and name not in ('HCOUNT', 'INTENB', 'HEBLNK', 'DPYSTRT'):
+            if f == 'gsp.equ' and name not in ('HCOUNT', 'VCOUNT', 'INTENB', 'INTPEND', 'DIP', 'HEBLNK', 'DPYSTRT', 'DPYADR',
+                                               'DPYCTL', 'PSIZE', 'CONTROL', 'NIL', 'DXV', 'SRT'):
                 continue
             if (f, name) in seen or f not in EQ_FILES or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name) or \
                     name.startswith('__'):

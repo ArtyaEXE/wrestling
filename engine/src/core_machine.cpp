@@ -2,6 +2,7 @@
 // (tools/xlat, docs/TRANSLATOR.md). Its checks (--video-crosscheck): the input words against the board's registers,
 // the shown page against the display start register.
 #include "core.h"
+#include "game/dirq.h"
 #include "game/display.h"
 
 #include "machine/images.h"
@@ -318,7 +319,7 @@ bool run_frame_fixed(Core::Impl &impl, int di_line)
         gsp_trap(c, 10, c->pc);
         if (c->pc == impl.dirq_addr) {
             impl.dirq_taken++;
-            native::dirq_take(c);
+            game::frame_interrupt(c);
         }
         c->executed += static_cast<uint64_t>(rest - c->budget);
         rest = c->budget;
@@ -354,7 +355,7 @@ bool run_frame(Core::Impl &impl)
         gsp_trap(c, 10, c->pc);
         if (c->pc == impl.dirq_addr) {
             impl.dirq_taken++;
-            native::dirq_take(c);
+            game::frame_interrupt(c);
         }
         c->executed += static_cast<uint64_t>(budget - c->budget);
         budget = c->budget;

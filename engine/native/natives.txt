@@ -255,13 +255,9 @@ enter_initials_streak
 enter_initials_top_20
 HSTD::no_need_for_timer.wake
 HSTD::select_set.wake
-0xFF975270   # select timer digit: #loop
-0xFF9752B0   # select timer digit: return of SLEEPK 1
-0xFF975250   # select timer digit: #loop0
-0xFF975480   # select timer digit: return of change_image
-0xFF9754A0   # select timer digit: return of obj_on
-0xFF9754D0   # select timer digit: return of setup_clock_sound
-0xFF975500   # KILL_THIS_DIGIT: return of obj_off
+clock_digits
+SELECT::__blk355.loop.wake
+setup_clock_sound
 0xFF8AD940   # snd_update: channel 1 (after the quantum ran out there)
 0xFF8ADAA0   # snd_update: sup2
 0xFF8ADC00   # snd_update: sup3
@@ -371,8 +367,8 @@ PROGRESS::DO_CROWD_FLASH.wake
 PROGRESS::__blk423.pc_loop.wake
 ind_select
 PROGRESS::__blk462.do_hi.wake
-0xFF974F80   # select timer: #waitloop
-0xFF974FC0   # select timer: return of SLEEPK 1
+select_clock
+SELECT::__blk355.waitloop.wake
 FLASHME
 0xFF80DFB0   # FLASHME: return of SLEEPK 2
 0xFF80E030   # FLASHME: #x (SUCIDE)

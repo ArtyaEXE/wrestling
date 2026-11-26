@@ -536,16 +536,11 @@ get_all_buttons_cur
 get_all_sticks_cur
 wait_on_butn
 ATTRACT::__blk215.lp.wake
-0xFF898670   # pin him message: #zin
-0xFF8986C0   # pin him message: #zin: a step
-0xFF8987B0   # pin him message: #zin: return of SLEEPK 1
-0xFF898910   # pin him message: #zout
-0xFF898970   # pin him message: #zout: right edge
-0xFF8989A0   # pin him message: #zout: a step
-0xFF898A90   # pin him message: #zout: return of SLEEPK 1
-0xFF898AB0   # pin him message: #zout_done
-0xFF898AF0   # pin him message: #zout_done: return of DELOBJ
-0xFF898B40   # pin him message: #die (SUCIDE)
+pin_prompt
+__blk325#flash_pin_txt
+AWARD::__blk325.zin.wake
+AWARD::__blk325.zin_done.wake
+AWARD::__blk325.zout.wake
 move_pu_bars_on
 AWARD::__blk520.list_end.wake
 shadow_gen

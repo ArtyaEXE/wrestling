@@ -13,100 +13,6 @@ enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 }
 
 constexpr uint32_t PRCSLP_A = 0xFF818480u;
 
-// AWARD.ASM "pin him" message (a9 = its two objects, a0 = the step): #zin slides both in a tick at a time until the
-// first is at x a10 (then the flashing and the wait: the original); #zout slides them out until x is off -107..500,
-// then deletes them and dies.
-namespace pin {
-constexpr uint32_t ZIN = 0xFF898670u, ZIN_MOVE = 0xFF8986C0u, ZIN_WAKE = 0xFF8987B0u, ZIN_DONE = 0xFF8987D0u,
-                   ZOUT = 0xFF898910u, ZOUT_HI = 0xFF898970u, ZOUT_MOVE = 0xFF8989A0u, ZOUT_WAKE = 0xFF898A90u,
-                   ZOUT_DONE = 0xFF898AB0u, ZOUT_DEL2 = 0xFF898AF0u, DIE = 0xFF898B40u, DELOBJ_A = 0xFF803660u,
-                   OXPOS = 0x90;
-}
-Probe p_pin("pin him message: a tick");
-// Both objects' x += d (word), a0 to the a12 stack, SLEEPK 1 -> wake.
-bool pin_step(gsp_t *c, int32_t sign, uint32_t wake)
-{
-    c->r[A11] = sign > 0 ? gsp_add(c, c->r[A11], c->r[A0], 0) : gsp_sub(c, c->r[A11], c->r[A0], 0);
-    gsp_st(c, c->r[A8] + pin::OXPOS, 0, c->r[A11]);
-    c->r[A8] = mov_ld(c, c->r[A9] + 0x20, 1);
-    c->r[A11] = mov_ld(c, c->r[A8] + pin::OXPOS, 0);
-    c->r[A11] = sign > 0 ? gsp_add(c, c->r[A11], c->r[A0], 0) : gsp_sub(c, c->r[A11], c->r[A0], 0);
-    gsp_st(c, c->r[A8] + pin::OXPOS, 0, c->r[A11]);
-    c->r[A12] -= c->fs[1];
-    gsp_st(c, c->r[A12], 1, c->r[A0]);
-    c->r[A0] = 1;                                                   // SLEEPK 1
-    call_original(c, PRCSLP_A, wake);
-    return false;
-}
-bool pin_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace pin;
-    switch (at) {
-    case ZIN: goto zin;
-    case ZIN_MOVE: goto zin_move;
-    case ZIN_WAKE: goto zin_wake;
-    case ZOUT: goto zout;
-    case ZOUT_HI: goto zout_hi;
-    case ZOUT_MOVE: goto zout_move;
-    case ZOUT_WAKE: goto zout_wake;
-    case ZOUT_DONE: goto zout_done;
-    case ZOUT_DEL2: goto zout_del2;
-    case DIE: goto die;
-    default: return false;
-    }
-zin_wake:
-    LEAF_BLK(ZIN_WAKE, 2);
-    c->r[A0] = mov_ld(c, c->r[A12], 1);
-    c->r[A12] += c->fs[1];
-zin:
-    hit(p_pin);
-    LEAF_BLK(ZIN, 4);
-    c->r[A8] = mov_ld(c, c->r[A9], 1);
-    c->r[A11] = mov_ld(c, c->r[A8] + OXPOS, 0);
-    gsp_sub(c, c->r[A11], c->r[A10], 0);
-    if (c->z) {
-        continue_original(c, ZIN_DONE);
-        return false;
-    }
-zin_move:
-    LEAF_BLK(ZIN_MOVE, 9);
-    return pin_step(c, 1, ZIN_WAKE);
-zout_wake:
-    LEAF_BLK(ZOUT_WAKE, 2);
-    c->r[A0] = mov_ld(c, c->r[A12], 1);
-    c->r[A12] += c->fs[1];
-zout:
-    hit(p_pin);
-    LEAF_BLK(ZOUT, 4);
-    c->r[A8] = mov_ld(c, c->r[A9], 1);
-    c->r[A11] = mov_ld(c, c->r[A8] + OXPOS, 0);
-    gsp_sub(c, c->r[A11], 0xFFFFFF95u, 0);                          // -107
-    if (is_lt(c)) goto zout_done;
-zout_hi:
-    LEAF_BLK(ZOUT_HI, 2);
-    gsp_sub(c, c->r[A11], 500, 0);
-    if (is_gt(c)) goto zout_done;
-zout_move:
-    LEAF_BLK(ZOUT_MOVE, 9);
-    return pin_step(c, -1, ZOUT_WAKE);
-zout_done:
-    LEAF_BLK(ZOUT_DONE, 2);
-    c->r[A0] = mov_ld(c, c->r[A9], 1);
-    call_original(c, DELOBJ_A, ZOUT_DEL2);
-    return false;
-zout_del2:
-    LEAF_BLK(ZOUT_DEL2, 2);
-    c->r[A0] = mov_ld(c, c->r[A9] + 0x20, 1);
-    call_original(c, DELOBJ_A, DIE);
-    return false;
-die:
-    LEAF_BLK(DIE, 1);
-    c->pc = 0xFF8185E0u;                                            // jauc SUCIDE
-    return false;
-}
-template <uint32_t A>
-bool pin_entry(gsp_t *c, Blocks &blk) { return pin_at(c, blk, A); }
-
 // ATTRACT.ASM the high score tables' button waits (WAIT_ON_THOSE_BUTS(_I), MORE_WAITING(_I), laid out alike): SLEEP
 // 1 a tick until a button (JUST_WAIT: the original) or the counter (a10 / a8) runs out (on: the original).
 template <uint32_t TOP, int REG, uint32_t JUST>
@@ -161,17 +67,7 @@ bool register_idle_loops(const SymbolLookup &sym, std::string &error)
                                    ATTRACT_WAIT(0xFF8CFF60u, A10, 0xFF8D03F0u),
                                    ATTRACT_WAIT(0xFF8D02F0u, A8, 0xFF8D03F0u),
                                    ATTRACT_WAIT(0xFF8D08C0u, A10, 0xFF8D0D50u),
-                                   ATTRACT_WAIT(0xFF8D0C50u, A8, 0xFF8D0D50u),
-                                   {pin::ZIN, leaf_entry<pin_entry<pin::ZIN>>},
-                                   {pin::ZIN_MOVE, leaf_entry<pin_entry<pin::ZIN_MOVE>>},
-                                   {pin::ZIN_WAKE, leaf_entry<pin_entry<pin::ZIN_WAKE>>},
-                                   {pin::ZOUT, leaf_entry<pin_entry<pin::ZOUT>>},
-                                   {pin::ZOUT_HI, leaf_entry<pin_entry<pin::ZOUT_HI>>},
-                                   {pin::ZOUT_MOVE, leaf_entry<pin_entry<pin::ZOUT_MOVE>>},
-                                   {pin::ZOUT_WAKE, leaf_entry<pin_entry<pin::ZOUT_WAKE>>},
-                                   {pin::ZOUT_DONE, leaf_entry<pin_entry<pin::ZOUT_DONE>>},
-                                   {pin::ZOUT_DEL2, leaf_entry<pin_entry<pin::ZOUT_DEL2>>},
-                                   {pin::DIE, leaf_entry<pin_entry<pin::DIE>>}}) {
+                                   ATTRACT_WAIT(0xFF8D0C50u, A8, 0xFF8D0D50u)}) {
         if (!gsp_native_register(addr, 1, fn, "idle processes")) {
             error = "cannot register idle process";
             return false;

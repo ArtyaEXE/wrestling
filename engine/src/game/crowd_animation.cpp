@@ -3,6 +3,7 @@
 #include "xlat/eq.h"
 
 namespace wwf::game {
+bool resume_pin_flash(gsp_t *c, uint32_t parent);
 namespace {
 constexpr uint32_t kScriptTime = 32, kScriptFrame = 48;
 struct { uint32_t animate, image, sleep, wake, error; } crowd;
@@ -113,6 +114,7 @@ int restart_spectator_or_flash(gsp_t *c, uint32_t parent)
 {
     for (const auto &actor : spectators)
         if (actor.parent == parent) return wait_spectator(c, actor);
+    if (resume_pin_flash(c, parent)) return 1;
     return resume_flash_parent(c, parent);
 }
 

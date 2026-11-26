@@ -136,6 +136,7 @@ add_library(wwf_runtime OBJECT
   src/game/particle_effects.cpp
   src/game/particle_eyes.cpp
   src/game/shadow_trail.cpp
+  src/game/pin_prompt.cpp
   src/game/award_options.cpp
   src/game/lifebar_depth.cpp
   src/game/announcer_queue.cpp

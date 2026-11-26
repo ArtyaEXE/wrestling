@@ -397,7 +397,7 @@ int wake_line(gsp_t *c)
 
 // PROGRESS.ASM screen effects. SHAKE_TABLE alternates a packed XY offset and a delay in ticks.
 constexpr uint32_t kShakeWake = 0xff9ab7f0u;
-uint32_t shake_table, set_images, flash_entry, flash_process, refresh, update_background, create_process, after_flash;
+uint32_t shake_table, set_images, flash_process, refresh, update_background, create_process;
 Probe shake_step("SHAKE_MY_WORLD: a step"), shake_done("SHAKE_MY_WORLD: end"),
     refresh_tick("DO_SET_IMAGE_AND_FLASH: tick"), create_flash("SET_IMAGE_AND_FLASH: create flash"),
     skip_flash("SET_IMAGE_AND_FLASH: skip flash");
@@ -424,46 +424,33 @@ int shake_world(gsp_t *c)
     return shake_next(c);
 }
 
-int set_image_and_flash(gsp_t *c)
-{
-    return native::call_original(c, set_images, flash_entry + 48);
-}
+}  // namespace
 
-int image_ready(gsp_t *c)
+bool update_ladder_images(gsp_t *c)
 {
-    // HCOUNT supplies one sample per image update, including updates that skip the flash.
-    c->r[A0] = native::in_word(c, native::kInHcount, 0xc00001c0u) & 3u;
+    if (!call(c, set_images)) return false;
+    c->r[A0] = rd_word(c, eq::gsp::HCOUNT) & 3u;
     c->z = c->r[A0] == 0;
     if (!c->z) {
         hit(skip_flash);
-        return returns(c);
+        return true;
     }
     hit(create_flash);
-    c->r[A1] = 0;
-    c->r[A7] = native::mov(c, flash_process);
-    return native::call_original(c, create_process, after_flash);
+    return create(c, create_process, 0, flash_process);
 }
 
+namespace {
 int refresh_images(gsp_t *c)
 {
     hit(refresh_tick);
-    return native::call_original(c, update_background, refresh + 48);
+    if (!call(c, update_background)) return 1;
+    {
+        const Frame frame(c);
+        if (!update_ladder_images(c)) return 1;
+    }
+    return sleep(c, LoopSleep{prclsp}, 1, refresh);
 }
 
-int background_ready(gsp_t *c)
-{
-    return native::call_original(c, flash_entry, refresh + 96);
-}
-
-int sleep_after_refresh(gsp_t *c)
-{
-    c->r[A0] = 1;  // SLOOP uses PRCLSP with the wake address in A7.
-    c->r[A7] = native::mov(c, refresh);
-    c->pc = prclsp;
-    return 1;
-}
-
-// LOOK_FOR_PALS selects a ring skirt palette from presses of the active-low block button during the wipe.
 uint32_t switch_addr, skirt_palette, skirt_table;
 constexpr uint32_t kDownWake = 0xff9c2790u, kUpWake = 0xff9c28a0u;
 Probe palette_tick("LOOK_FOR_PALS: a tick"), counted_press("LOOK_FOR_PALS: press"),
@@ -543,12 +530,10 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     skirt_table = s("WHICH_SKIRT_PALLETE");
     shake_table = s("SHAKE_TABLE");
     set_images = s("set_images");
-    flash_entry = s("SET_IMAGE_AND_FLASH");
     flash_process = s("RANDOM_FLASHES");
-    refresh = s("DO_SET_IMAGE_AND_FLASH");
+    refresh = s("PROGRESS::DO_SET_IMAGE_AND_FLASH.wake");
     update_background = s("BGND_UD1");
     create_process = s("GETPRC");
-    after_flash = s("NO_CREATE_RANDOM");
     line = {s("LINE_START"), s("LINE_1"), s("which_pal"), s("HORZTRN1"), s("HORZTRN2"),
             s("DISPLAY_LINE"), s("DO_NEXT_LINE") + 32, s("NO_DISPLAY_LINE")};  // CALLR occupies 32 bits.
     const std::pair<const char *, gsp_native_fn> entries[] = {
@@ -558,7 +543,7 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
         {"LINES", lines}, {"DISPLAY_LINE", display_line}, {"NO_DISPLAY_LINE", finish_line},
         {"MOVE_LINE", move_line}, {"EXPAND_LINE", expand_line}, {"NO_MOVE_LINE_X", expand_width},
         {"SHAKE_MY_WORLD", shake_world}, {"SHAKE_IT_BABY", shake_next},
-        {"SET_IMAGE_AND_FLASH", set_image_and_flash}, {"DO_SET_IMAGE_AND_FLASH", refresh_images},
+        {"SET_IMAGE_AND_FLASH", [](gsp_t *c) { return update_ladder_images(c) ? returns(c) : 1; }}, {"DO_SET_IMAGE_AND_FLASH", refresh_images},
         {"LOOK_FOR_PALS", look_for_pals}, {"EXIT_LOOK_FOR_PALS", select_skirt},
         {"CHECK_BUT_DOWN", wait_for_button<true>}, {"CHECK_BUT_UP", wait_for_button<false>}
     };
@@ -578,9 +563,6 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
         {kChipChoice, find_chip_palette, "CREATE_BITS: choose palette"}, {kChipPalette, finish_chip, "CREATE_BITS: finish chip"},
         {line.after_display, after_display_line, "LINES: return from DISPLAY_LINE"},
         {kExpandWake, wake_line, "EXPAND_LINE: wake"}, {kShakeWake, shake_next, "SHAKE_MY_WORLD: wake"},
-        {flash_entry + 48, image_ready, "SET_IMAGE_AND_FLASH: image ready"},
-        {refresh + 48, background_ready, "DO_SET_IMAGE_AND_FLASH: background ready"},
-        {refresh + 96, sleep_after_refresh, "DO_SET_IMAGE_AND_FLASH: sleep"},
         {kDownWake, palette_wake<true>, "CHECK_BUT_DOWN: wake"}, {kUpWake, palette_wake<false>, "CHECK_BUT_UP: wake"}
     };
     for (const auto &[addr, fn, name] : resumes) {

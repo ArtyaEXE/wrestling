@@ -459,29 +459,15 @@ flash_pcurs
 0xFF9B87A0   # flash_pcurs: return of SLEEPK 3 (the second)
 palette_cycle
 SET_IMAGE_AND_FLASH
-0xFF9B00E0   # SET_IMAGE_AND_FLASH: return of set_images
 SET_SCROLL_SPEED
 MOVE_PROGRESS
-0xFF9BA1B0   # progress screen: MOVE_PROGRESS: return of BGND_UD1
-0xFF9BA1F0   # progress screen: MOVE_PROGRESS: return of SET_IMAGE_AND_FLASH
-0xFF9BA240   # progress screen: MOVE_PROGRESS: return of get_all_buttons_cur2
-0xFF9BA270   # progress screen: MOVE_PROGRESS: return of SET_SCROLL_SPEED
-0xFF9BA2B0   # progress screen: MOVE_PROGRESS: return of SLEEPK 1
+PROGRESS::MOVE_PROGRESS.wake
 PROGRESS::STILL_PROGRESS.wake
-0xFF9BA520   # progress screen: STILL_PROGRESS: return of SET_IMAGE_AND_FLASH
-0xFF9BA560   # progress screen: STILL_PROGRESS: return of get_all_buttons_cur2
-0xFF9BA640   # progress screen: NO_START_TAUNTS
-0xFF9BA360   # MOVE_PROGRESS: after the first opponent animation
-0xFF9BA3F0   # MOVE_PROGRESS: after the second opponent animation
-no_other_players
-0xFF9BA630   # STILL_PROGRESS: restore the process after its taunt
 EXIT_PROGRESS
 STILL_PROGRESS
 LINES
 DISPLAY_LINE
-DO_SET_IMAGE_AND_FLASH
-0xFF9B8BB0   # DO_SET_IMAGE_AND_FLASH: return of BGND_UD1
-0xFF9B8BE0   # DO_SET_IMAGE_AND_FLASH: return of SET_IMAGE_AND_FLASH
+PROGRESS::DO_SET_IMAGE_AND_FLASH.wake
 EXPAND_LINE
 NO_MOVE_LINE_X
 0xFF9A8D60   # EXPAND_LINE: return of SLEEPK 1

@@ -25,8 +25,7 @@ int check_effects()
             mod->fn(&c);
     };
     unsigned count = 0;
-    for (auto addr : {sym("SHAKE_MY_WORLD"), sym("SHAKE_IT_BABY"), 0xff9ab7f0u, sym("SET_IMAGE_AND_FLASH"),
-                      0xff9b00e0u, sym("DO_SET_IMAGE_AND_FLASH"), 0xff9b8bb0u, 0xff9b8be0u})
+    for (auto addr : {sym("SHAKE_MY_WORLD"), sym("SHAKE_IT_BABY"), 0xff9ab7f0u})
         for (unsigned offset : {0u, 0xffff0001u, 0x1234ffffu})
             for (unsigned delay : {0u, 2u, 0xffffu})
                 for (unsigned seed = 0; seed < 12; seed++) {
@@ -72,7 +71,39 @@ int check_effects()
                     }
                     count++;
                 }
-    printf("%u states at 8 entries match RAM, all registers, flags, HCOUNT sequence and next external PC\n",
+    printf("%u shake states at 3 entries match RAM, all registers, flags, HCOUNT sequence and next external PC\n",
            count);
+    gsp_native_clear();
+    if (!native::register_all(sym, error)) return 2;
+    const int registered = gsp_native_count;
+    for (bool refresh : {false, true}) for (unsigned seed = 0; seed < 16; ++seed) {
+        std::vector<uint8_t> original;
+        uint32_t random = 0, wait = 0;
+        for (bool cpp : {false, true}) {
+            if (!m.load_state("ladder.state")) return 2;
+            gsp_native_count = cpp ? registered : 0;
+            c.st_rest &= ~GSP_ST_IE;
+            c.r[game::A13] = game::rd_long(&c, sym("process_ptrs"));
+            m.hcount_seed = seed;
+            const auto sp = c.r[game::SP];
+            if (refresh) {
+                if (!gsp_run_until(&c, sym("DO_SET_IMAGE_AND_FLASH"), sym("PRCLSP")) ||
+                    c.r[game::A7] != sym("DO_SET_IMAGE_AND_FLASH")) return 1;
+            } else if (!gsp_call(&c, sym("SET_IMAGE_AND_FLASH"))) return 1;
+            if (c.r[game::SP] != sp) return 1;
+            auto ram = m.ram;
+            const auto end = (sp - machine::kRamBase) / 8;
+            std::fill(ram.begin() + end - 1024, ram.begin() + end, 0);
+            if (!cpp) {
+                original = std::move(ram);
+                random = m.hcount_seed;
+                wait = c.r[game::A0];
+            } else if (original != ram || random != m.hcount_seed || (refresh && wait != c.r[game::A0])) {
+                printf("flash mismatch: refresh=%d seed=%u\n", refresh, seed);
+                return 1;
+            }
+        }
+    }
+    puts("32 ladder image updates match through return or refresh sleep");
     return 0;
 }

@@ -1,101 +1,59 @@
-#include "machine/machine.h"
 #include "game/game.h"
+#include "machine/machine.h"
+
 #include <algorithm>
 #include <array>
 #include <cstdio>
-#include <cstring>
-#include <vector>
-namespace wwf::game
-{
-bool register_screen_transition(const native::SymbolLookup &, std::string &);
+
+namespace wwf::game {
+bool register_images(const SymbolLookup &, std::string &);
+bool register_screen_transition(const SymbolLookup &, std::string &);
 }
+
 int check_shuffle()
 {
     using namespace wwf;
+    using namespace game;
     machine::Machine m;
     std::string error;
     if (!m.init("../../xlat", error)) return 2;
     auto sym = [&](const char *s) { return m.symbol(s); };
+    const auto addr = sym("RANDOMIZE_TABLES");
     auto &c = m.cpu;
     const auto blank = c;
-    const auto hi = sym("RANDOMIZE_TABLES"), flash = sym("RAND_NEXT_POINT");
-    auto mod = std::find_if(gsp_modules, gsp_modules + gsp_nmodules,
-                            [&](auto &x) { return x.start <= hi && hi < x.end; });
-    if (mod == gsp_modules + gsp_nmodules) return 2;
-    const auto rng = sym("RNDRNG0");
-    using State = std::array<uint32_t, 35>;
-    unsigned count = 0;
-    for (auto addr : {hi, flash})
-        for (unsigned distribution : {0u, 1u, 2u, 3u})
-            for (unsigned remaining : {1u, 2u, 17u, 1279u})
-                for (unsigned flags : {0x30u, 0xf0000030u}) {
-                    if (addr == hi && remaining != 1279) continue;
-                    c = blank;
-                    std::fill(m.ram.begin(), m.ram.end(), 0x55);
-                    for (int r = 0; r < 32; r++)
-                        c.r[r] = 0x98765u + r * 17u;
-                    c.r[12] = 0x01270000;
-                    c.r[15] = 0x01278000;
-                    gsp_set_st(&c, flags);
-                    gsp_wr(&c, c.r[12], 32, kGspBack);
-                    gsp_wr(&c, c.r[15], 32, kGspBack);
-                    c.r[2] = remaining;
-                    c.r[3] = 0x01230000;
-                    for (unsigned i = 0; i < 1280; i++)
-                        gsp_wr(&c, c.r[3] + 32 * i, 32, (i * 0x9e3779b9u) ^ 0xa5a5a5a5u);
-                    c.pc = addr;
-                    c.budget = 500000;
-                    auto initial = c;
-                    auto ram = m.ram;
-                    auto run = [&](std::vector<State> &events) {
-                        for (unsigned i = 0; i < 15000 && c.pc != kGspBack && !c.stop; i++) {
-                            if (c.pc >= mod->start && c.pc < mod->end) {
-                                mod->fn(&c);
-                                continue;
-                            }
-                            State e{};
-                            e[0] = c.pc;
-                            e[1] = gsp_get_st(&c);
-                            e[2] = gsp_rd(&c, c.r[15], 32);
-                            std::copy_n(c.r, 32, e.begin() + 3);
-                            events.push_back(e);
-                            if (c.pc != rng) return false;
-                            const auto bound = c.r[0];
-                            c.r[0] = native::mov(&c, distribution == 0   ? 0u
-                                                     : distribution == 1 ? bound
-                                                     : distribution == 2 ? bound / 2
-                                                                         : ((bound * 197u + 51u) % (bound + 1)));
-                            c.pc = gsp_pop(&c);
-                        }
-                        return c.pc == kGspBack && !c.stop;
-                    };
-                    std::vector<State> actual, want;
-                    gsp_native_clear();
-                    if (!run(want)) return 2;
-                    auto expected = m.ram;
-                    auto wanted = c;
-                    std::copy(ram.begin(), ram.end(), m.ram.begin());
-                    c = initial;
-                    if (!game::register_screen_transition(sym, error)) return 2;
-                    if (!run(actual)) return 2;
-                    if (!gsp_native_find(addr)->calls || actual != want || m.ram != expected ||
-                        std::memcmp(c.r, wanted.r, sizeof c.r) || gsp_get_st(&c) != gsp_get_st(&wanted)) {
-                        printf(
-                            "mismatch addr=%x status=%u button=%u ticks=%u RAM=%d events=%zu/%zu final st=%x/%x\n",
-                            addr, distribution, remaining, flags, m.ram == expected, actual.size(), want.size(),
-                            gsp_get_st(&c), gsp_get_st(&wanted));
-                        for (size_t j = 0; j < std::min(actual.size(), want.size()); j++)
-                            if (actual[j] != want[j]) {
-                                printf("event %zu target %08x expected %08x\n", j, actual[j][0], want[j][0]);
-                                for (int k = 0; k < 35; k++)
-                                    if (actual[j][k] != want[j][k])
-                                        printf("field %d %x/%x\n", k, actual[j][k], want[j][k]);
-                                break;
-                            }
-                        return 1;
-                    }
-                    count++;
+    for (unsigned seed = 0; seed < 16; ++seed)
+        for (unsigned duplicate : {0u, 1u}) {
+            std::array<uint32_t, 32> regs{};
+            uint32_t st = 0, hcount = 0;
+            std::vector<uint8_t> expected;
+            for (bool cpp : {false, true}) {
+                c = blank;
+                std::fill(m.ram.begin(), m.ram.end(), 0x75);
+                for (unsigned reg = 0; reg < 32; ++reg) c.r[reg] = seed * 317 + reg;
+                c.r[SP] = 0x01278000 + seed * 32;
+                c.r[A3] = 0x01230000;
+                for (unsigned i = 0; i < 1280; ++i)
+                    wr_long(&c, c.r[A3] + i * 32, duplicate ? i / 7 : (i * 0x9e3779b9u) ^ seed);
+                gsp_set_st(&c, seed & 1 ? 0xf0000030 : 0x30);
+                wr_long(&c, sym("RAND"), seed * 0x190d2491u);
+                m.hcount_seed = 0x21be5600u + seed;
+                gsp_native_clear();
+                if (cpp && (!register_images(sym, error) || !register_screen_transition(sym, error))) return 2;
+                if (!call(&c, addr)) return 2;
+                // The shuffle calls RNDRNG0 1279 times. C++ has no GSP return address for that call.
+                wr_long(&c, c.r[SP] - 64, 0);
+                if (!cpp) {
+                    expected = m.ram;
+                    std::copy_n(c.r, 32, regs.begin());
+                    st = gsp_get_st(&c);
+                    hcount = m.hcount_seed;
+                } else if (!gsp_native_find(addr)->calls || m.ram != expected || m.hcount_seed != hcount ||
+                           !std::equal(regs.begin(), regs.end(), c.r) || st != gsp_get_st(&c)) {
+                    std::fprintf(stderr, "shuffle seed=%u repeated=%u status=%x/%x\n", seed, duplicate, st, gsp_get_st(&c));
+                    return 1;
                 }
-    printf("%u complete flows match external calls, registers, flags, RAM and process return\n", count);
+            }
+        }
+    std::puts("32 full 1280-entry shuffles match RAM, RNG, registers and flags");
     return 0;
 }

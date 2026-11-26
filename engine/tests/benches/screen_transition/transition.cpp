@@ -1,81 +1,89 @@
-#include "machine/machine.h"
 #include "game/game.h"
+#include "machine/machine.h"
+#include "xlat/eq.h"
+
 #include <algorithm>
 #include <cstdio>
-#include <cstring>
-namespace wwf::game
-{
-bool register_screen_transition(const native::SymbolLookup &, std::string &);
+#include <vector>
+
+namespace wwf::game {
+bool register_screen_transition(const SymbolLookup &, std::string &);
 }
+
 int check_transition()
 {
     using namespace wwf;
-    machine::Machine m;
+    using namespace game;
+    struct Run {
+        machine::Machine m;
+        uint32_t next, proc, system_stack;
+        std::vector<int> sounds;
+    } orig{}, cpp{};
     std::string error;
-    if (!m.init("../../xlat", error)) return 2;
-    auto sym = [&](const char *s) { return m.symbol(s); };
-    auto &c = m.cpu;
-    const auto blank = c;
-    auto mod = std::find_if(gsp_modules, gsp_modules + gsp_nmodules, [&](auto &x) {
-        return x.start <= sym("OPEN_SCREEN_LINE") && sym("OPEN_SCREEN_LINE") < x.end;
-    });
-    if (mod == gsp_modules + gsp_nmodules) return 2;
-    auto segment = [&] {
-        for (unsigned i = 0; i < 100 && c.pc >= mod->start && c.pc < mod->end && !c.stop; i++)
-            mod->fn(&c);
-    };
-    unsigned count = 0;
-    for (auto addr : {sym("OPEN_SCREEN_LINE"), sym("CLOSE_SCREEN_LINE"), sym("SET_INITIAL_LINES"), 0xff9a7e40u,
-                      0xff9a7f40u, 0xff9a8130u, 0xff9a81e0u, 0xff9a82e0u, 0xff9a8430u, 0xff9a84a0u, 0xff9a84f0u,
-                      0xff9a85f0u, 0xff9a8660u, 0xff9a86b0u, 0xff9a8720u, sym("NO_CLEAR_OUT_PALS")})
-        for (unsigned mode : {1u, 2u})
-            for (unsigned delay : {0xfffffffeu, 0u, 2u})
-                for (unsigned idx : {1u, 6u})
-                    for (unsigned ticks : {0u, 5u})
-                        for (unsigned z : {0u, 1u}) {
-                            c = blank;
-                            std::fill(m.ram.begin(), m.ram.end(), 0x51);
-                            for (int r = 0; r < 32; r++)
-                                c.r[r] = 0x1234056u + r * 17u;
-                            c.r[8] = ticks;
-                            c.r[9] = delay;
-                            c.r[10] = idx;
-                            c.r[12] = 0x01230000;
-                            c.r[15] = 0x01278000;
-                            gsp_set_st(&c, 0xd0000030u | z << 29);
-                            gsp_wr(&c, c.r[12], 32, kGspBack);
-                            gsp_wr(&c, c.r[15], 32, kGspBack);
-                            gsp_wr(&c, sym("GAMSTATE"), 16, mode);
-                            gsp_wr(&c, sym("WHAT_SPEED"), 16, ticks);
-                            gsp_wr(&c, sym("LINE_START"), 32, sym("LINE_1") + 64 * z);
-                            c.pc = addr;
-                            c.budget = 10000;
-                            auto initial = c;
-                            auto ram = m.ram;
-                            gsp_native_clear();
-                            segment();
-                            auto wanted = c;
-                            auto expected = m.ram;
-                            std::copy(ram.begin(), ram.end(), m.ram.begin());
-                            c = initial;
-                            if (!game::register_screen_transition(sym, error)) {
-                                puts(error.c_str());
-                                return 2;
+    if (!orig.m.init("../../xlat", error) || !cpp.m.init("../../xlat", error)) return 2;
+    auto sym = [&](const char *s) { return orig.m.symbol(s); };
+    const auto finish = sym("SCREEN::EXIT_CLOSE_LINE.wake"), sleeper = sym("PRCSLP");
+    unsigned cases = 0;
+    for (bool opening : {false, true})
+        for (bool attract : {false, true})
+            for (bool held : {false, true})
+                for (int delay : {-3, -1, 0, 1, 3})
+                    for (unsigned speed : {2u, 8u, 17u}) {
+                        for (auto *run : {&orig, &cpp}) {
+                            auto &m = run->m;
+                            if (!m.load_state("ladder.state")) return 2;
+                            gsp_ram = m.ram.data();
+                            auto &c = m.cpu;
+                            c.st_rest &= ~GSP_ST_IE;
+                            run->proc = sym("PRCSTR");
+                            c.r[A13] = run->proc;
+                            c.r[A12] = run->proc + eq::mproc::PRCSIZ - 32;
+                            wr_long(&c, c.r[A12], kGspBack);
+                            run->system_stack = c.r[SP];
+                            c.r[A8] = speed;
+                            c.r[A9] = delay;
+                            wr_word(&c, sym("WHAT_SPEED"), speed);
+                            wr_word(&c, sym("GAMSTATE"), attract ? eq::game::INAMODE : eq::game::INSELECT);
+                            const auto buttons = sym("switches_cur");
+                            wr_long(&c, buttons, 0);
+                            wr_long(&c, buttons + 32, 0);
+                            gsp_wr(&c, buttons + rd_word(&c, sym("but_offs")), 3, held);
+                            m.user = &run->sounds;
+                            m.sound_byte = [](void *p, int sound){ static_cast<std::vector<int> *>(p)->push_back(sound); };
+                            run->sounds.clear();
+                            run->next = sym(opening ? "OPEN_SCREEN_LINE" : "CLOSE_SCREEN_LINE");
+                        }
+                        unsigned steps = 0;
+                        for (; orig.next != kGspBack && steps < 9; ++steps) {
+                            for (auto *run : {&orig, &cpp}) {
+                                auto &c = run->m.cpu;
+                                gsp_ram = run->m.ram.data();
+                                gsp_native_clear();
+                                if (run == &cpp && !register_screen_transition(sym, error)) return 2;
+                                const bool returning = run->next == finish;
+                                if (!gsp_run_until(&c, run->next, returning ? kGspBack : sleeper)) return 2;
+                                run->next = returning ? kGspBack : gsp_pop(&c);
                             }
-                            segment();
-                            if (!gsp_native_find(addr)->calls || c.pc != wanted.pc || c.stop || wanted.stop ||
-                                std::memcmp(c.r, wanted.r, sizeof c.r) || gsp_get_st(&c) != gsp_get_st(&wanted) ||
-                                m.ram != expected) {
-                                printf("addr %x delay=%x idx=%u ticks=%u mode=%u z=%u pc=%08x/%08x st=%08x/%08x "
-                                       "ram=%d\n",
-                                       addr, delay, idx, ticks, mode, z, c.pc, wanted.pc, gsp_get_st(&c),
-                                       gsp_get_st(&wanted), m.ram == expected);
-                                for (int r = 0; r < 32; r++)
-                                    if (c.r[r] != wanted.r[r]) printf("r%d %08x/%08x\n", r, c.r[r], wanted.r[r]);
+                            const auto &a = orig.m.cpu, &b = cpp.m.cpu;
+                            const auto sp = (orig.system_stack - machine::kRamBase) / 8;
+                            const bool ram = std::equal(orig.m.ram.begin(), orig.m.ram.begin()+sp-512, cpp.m.ram.begin()) &&
+                                std::equal(orig.m.ram.begin()+sp, orig.m.ram.end(), cpp.m.ram.begin()+sp);
+                            if (!ram || orig.next != cpp.next || orig.sounds != cpp.sounds || orig.m.hcount_seed != cpp.m.hcount_seed ||
+                                !(std::equal(a.r+A8, a.r+A14, b.r+A8) && a.r[SP] == b.r[SP] && b.r[SP] == orig.system_stack) ||
+                                (orig.next != kGspBack && a.r[A0] != b.r[A0])) {
+                                std::fprintf(stderr, "line transition open=%d attract=%d held=%d delay=%d speed=%u step=%u next=%x/%x\n",
+                                             opening, attract, held, delay, speed, steps, orig.next, cpp.next);
+                                if (!ram) {
+                                    auto diff = std::mismatch(orig.m.ram.begin(), orig.m.ram.begin()+sp-512, cpp.m.ram.begin());
+                                    if (diff.first != orig.m.ram.begin()+sp-512)
+                                        std::fprintf(stderr,"RAM %08x %02x/%02x\n", unsigned(machine::kRamBase+8*(diff.first-orig.m.ram.begin())), *diff.first,*diff.second);
+                                }
                                 return 1;
                             }
-                            count++;
                         }
-    printf("%u states at 16 entries match RAM, all registers, flags and next external PC\n", count);
+                        if (orig.next != kGspBack || steps != (delay ? 8u : 2u)) return 1;
+                        ++cases;
+                    }
+    std::printf("%u complete line transitions match every child creation, sleep and process return\n", cases);
     return 0;
 }

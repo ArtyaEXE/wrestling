@@ -337,6 +337,16 @@ int start_palette_cycle(gsp_t *c)
 
 } // namespace
 
+bool display_independent_choices(gsp_t *c)
+{
+    { const Frame frame(c); if (!position_cursors(c)) return false; }
+    c->r[A10] = c->r[A9];
+    c->r[A9] = c->r[A9] == 3;
+    { const Frame frame(c); if (!highlight_prompt(c)) return false; }
+    c->r[A9] = c->r[A10];
+    return true;
+}
+
 int return_from_independent_choice(gsp_t *c, uint32_t parent)
 {
     if (parent == after_choice) return record_choice(c);

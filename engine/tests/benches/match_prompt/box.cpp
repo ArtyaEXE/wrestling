@@ -8,6 +8,7 @@
 #include <vector>
 
 namespace wwf::game {
+bool register_wrestle_leaves(const SymbolLookup &, std::string &);
 bool register_match_choice(const SymbolLookup &, std::string &);
 bool register_match_prompt(const SymbolLookup &, std::string &);
 }
@@ -65,7 +66,7 @@ struct Run {
         if (cpp) {
             std::string error;
             auto sym = [&](const char *s) { return m.symbol(s); };
-            if (!register_match_choice(sym, error) || !register_match_prompt(sym, error)) {
+            if (!register_wrestle_leaves(sym, error) || !register_match_choice(sym, error) || !register_match_prompt(sym, error)) {
                 std::fprintf(stderr, "%s\n", error.c_str());
                 return false;
             }

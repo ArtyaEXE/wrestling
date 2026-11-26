@@ -504,20 +504,7 @@ DO_CROWD_FLASH
 PROGRESS::DO_CROWD_FLASH.wake
 PROGRESS::__blk423.pc_loop.wake
 ind_select
-0xFF9B7BF0   # get ready: 2 player question: #sel_wait
-0xFF9B7D30   # get ready: 2 player question: #set_curs
-0xFF9B7D50   # get ready: 2 player question: return of set_pcurs_pos
-0xFF9B7DC0   # get ready: 2 player question: #do_hi
-0xFF9B7DE0   # get ready: 2 player question: return of hilight
-0xFF9B7E30   # get ready: 2 player question: return of SLEEPK 1
-0xFF9B7EB0   # get ready: 2 player question: return of get_but_val_cur (p1)
-0xFF9B7FC0   # get ready: 2 player question: return of GETPRC (p1)
-0xFF9B8020   # get ready: 2 player question: return of get_stick_val_cur (p1)
-0xFF9B8040   # get ready: 2 player question: #ck_p2
-0xFF9B80C0   # get ready: 2 player question: return of get_but_val_cur (p2)
-0xFF9B81D0   # get ready: 2 player question: return of GETPRC (p2)
-0xFF9B8230   # get ready: 2 player question: return of get_stick_val_cur (p2)
-0xFF9B8250   # get ready: 2 player question: #p2_done
+PROGRESS::__blk462.do_hi.wake
 0xFF974F80   # select timer: #waitloop
 0xFF974FC0   # select timer: return of SLEEPK 1
 FLASHME

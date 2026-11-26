@@ -1,161 +1,80 @@
-// PROGRESS.ASM ind_select: both players choose head-to-head or cooperative play.
+// PROGRESS.ASM: resolve the two players' independent choices of match mode.
 #include "game/game.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
-struct {
-    uint32_t selected[2], position, highlight, sleep, buttons, sticks, create, flash;
-} choice;
-
-constexpr uint32_t kWait = 0xff9b7bf0u, kPosition = 0xff9b7d30u, kPositioned = 0xff9b7d50u;
-constexpr uint32_t kHighlight = 0xff9b7dc0u, kHighlighted = 0xff9b7de0u, kWake = 0xff9b7e30u;
-constexpr uint32_t kButton[] = {0xff9b7eb0u, 0xff9b80c0u}, kCreated[] = {0xff9b7fc0u, 0xff9b81d0u};
-constexpr uint32_t kStick[] = {0xff9b8020u, 0xff9b8230u}, kPlayerTwo = 0xff9b8040u, kTickDone = 0xff9b8250u;
+struct { uint32_t confirmed[2], sleep, getprc, flash, wake; } choice;
 native::Probe update("get ready: 2 player question: a tick");
 
 int finish_choice(gsp_t *c)
 {
-    c->r[A9] = gsp_sub(c, c->r[A9], 3, 0) == 0 ? 1 : 0;
-    c->r[A10] = native::mov_ld(c, c->r[A12], 1);
-    c->r[A12] += c->fs[1];
-    c->r[A8] = native::mov_ld(c, c->r[A12], 1);
-    c->r[A12] += c->fs[1];
-    const auto parent = rd_long(c, c->r[A12]);
-    c->r[A12] += 32;
-    c->r[A7] = choice.flash; // address after the returning EXGPC
+    c->r[A9] = c->r[A9] == 3;
+    c->r[A10] = rd_long(c, c->r[A12]);
+    c->r[A8] = rd_long(c, c->r[A12] + 32);
+    GSP_NZ(c, c->r[A8]);
+    c->v = 0;
+    const auto parent = rd_long(c, c->r[A12] + 64);
+    c->r[A12] += 96;
+    c->r[A7] = choice.flash;
     return return_from_independent_choice(c, parent);
 }
 
-int position_cursors(gsp_t *c)
+int show_choices(gsp_t *c)
 {
+    const auto confirmed = rd_word(c, choice.confirmed[0]) | (rd_word(c, choice.confirmed[1]) << 1);
+    if (confirmed == 3 || (confirmed & ~c->r[A9] & 3u)) return finish_choice(c);
     native::hit(update);
-    return native::call_original(c, choice.position, kPositioned);
+    if (!display_independent_choices(c)) return 1;
+    return sleep(c, choice.sleep, 1, choice.wake);
 }
 
-int check_selections(gsp_t *c)
+int poll_choices(gsp_t *c)
 {
-    c->r[A0] = native::mov_ld(c, choice.selected[0], 0);
-    c->r[A1] = gsp_sll(c, native::mov_ld(c, choice.selected[1], 0), 1);
-    c->r[A0] |= c->r[A1];
-    c->z = c->r[A0] == 0;
-    if (!c->z) {
-        if (gsp_sub(c, c->r[A0], 3, 0) == 0 || (c->r[A0] & ~c->r[A9] & 3u)) return finish_choice(c);
-        // The final BTST checks player two's choice if confirmed, otherwise his confirmation bit.
-        c->z = (c->r[A0] & 2u) == 0;
+    bool second_stick = false;
+    for (unsigned player = 0; player < 2; ++player) {
+        if (rd_word(c, choice.confirmed[player])) continue;
+        c->r[A0] = player;
+        get_but_val_cur(c);
+        const uint32_t pressed = c->r[A0] != 0;
+        wr_word(c, choice.confirmed[player], pressed);
+        const auto saved_a10 = c->r[A10], countdown = c->r[A11];
+        if (!call(c, choice.getprc, {{A0, pressed}, {A1, 0}, {A7, choice.flash}, {A10, pressed}, {A11, player}}, 3)) return 1;
+        c->r[A10] = saved_a10;
+        c->r[A11] = countdown;
+        c->r[A0] = player;
+        get_stick_val_cur(c);
+        const auto stick = c->r[A0], mask = 1u << player;
+        if (stick & 1u) c->r[A9] &= ~mask;
+        else if (stick & 2u) c->r[A9] |= mask;
+        if (player == 1) second_stick = stick != 0;
     }
-    return position_cursors(c);
-}
-
-int start_choice(gsp_t *c)
-{
-    for (const auto reg : {A8, A10}) {
-        c->r[A12] -= c->fs[1];
-        gsp_st(c, c->r[A12], 1, c->r[reg]);
-    }
-    c->r[A9] = 0;
-    for (auto addr : choice.selected) gsp_st(c, addr, 0, 0);
-    c->r[A11] = native::mov(c, 5 * eq::display::TSEC);
-    return check_selections(c);
-}
-
-int highlight_mode(gsp_t *c)
-{
-    return native::call_original(c, choice.highlight, kHighlighted);
-}
-
-int cursors_positioned(gsp_t *c)
-{
-    c->r[A10] = native::mov(c, c->r[A9]);
-    c->r[A9] = gsp_sub(c, c->r[A9], 3, 0) == 0 ? 1 : 0;
-    c->z = 1;
-    return highlight_mode(c);
-}
-
-int after_highlight(gsp_t *c)
-{
-    c->r[A9] = native::mov(c, c->r[A10]);
-    return sleep(c, choice.sleep, 1, kWake);
-}
-
-int tick_done(gsp_t *c)
-{
-    return --c->r[A11] ? check_selections(c) : finish_choice(c);
-}
-
-template<unsigned Player>
-int read_player(gsp_t *c)
-{
-    c->r[A0] = native::mov_ld(c, choice.selected[Player], 0);
-    if (c->r[A0]) {
-        if constexpr (Player == 0) return read_player<1>(c);
-        return tick_done(c);
-    }
-    c->r[A0] = Player;
-    return native::call_original(c, choice.buttons, kButton[Player]);
-}
-
-template<unsigned Player>
-int after_button(gsp_t *c)
-{
-    c->r[A0] = native::mov(c, c->r[A0]) ? 1u : 0u;
-    gsp_st(c, choice.selected[Player], 0, c->r[A0]);
-    native::push_l(c, c->r[A10]);
-    native::push_l(c, c->r[A11]);
-    c->r[A11] = Player;
-    c->r[A10] = c->r[A0];
-    c->r[A1] = 0;
-    c->r[A7] = native::mov(c, choice.flash);
-    return native::call_original(c, choice.create, kCreated[Player]);
-}
-
-template<unsigned Player>
-int after_flash_created(gsp_t *c)
-{
-    c->r[A11] = native::pop_l(c);
-    c->r[A10] = native::pop_l(c);
-    c->r[A0] = Player;
-    if constexpr (Player == 0) c->z = 1;
-    return native::call_original(c, choice.sticks, kStick[Player]);
-}
-
-template<unsigned Player>
-int after_player_stick(gsp_t *c)
-{
-    const auto stick = native::mov(c, c->r[A0]);
-    constexpr auto mask = 1u << Player;
-    if (stick & 1u) c->r[A9] &= ~mask;
-    else if (stick & 2u) c->r[A9] |= mask;
-    if constexpr (Player == 0) return read_player<1>(c);
-    // Any nonzero input from player two starts the next tick without consuming a timer count.
-    return stick ? check_selections(c) : tick_done(c);
+    if (!second_stick && !--c->r[A11]) return finish_choice(c);
+    return show_choices(c);
 }
 } // namespace
 
-int start_independent_choice(gsp_t *c) { return start_choice(c); }
+int start_independent_choice(gsp_t *c)
+{
+    c->r[A12] -= 64;
+    wr_long(c, c->r[A12] + 32, c->r[A8]);
+    wr_long(c, c->r[A12], c->r[A10]);
+    c->r[A9] = 0;
+    for (auto addr : choice.confirmed) wr_word(c, addr, 0);
+    c->r[A11] = 5 * eq::display::TSEC;
+    return show_choices(c);
+}
 
 bool register_match_choice(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    choice = {{s("p1sel"), s("p2sel")}, s("set_pcurs_pos"), s("hilight"), s("PRCSLP"), s("get_but_val_cur"),
-              s("get_stick_val_cur"), s("GETPRC"), s("flash_pcurs")};
-    struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
-    const Entry entries[] = {
-        {s("ind_select"), start_choice, "ind_select"}, {kWait, check_selections, "ind_select: confirmations"},
-        {kPosition, position_cursors, "ind_select: cursors"}, {kPositioned, cursors_positioned, "ind_select: displayed choice"},
-        {kHighlight, highlight_mode, "ind_select: highlight"}, {kHighlighted, after_highlight, "ind_select: sleep"},
-        {kWake, read_player<0>, "ind_select: first player"}, {kPlayerTwo, read_player<1>, "ind_select: second player"},
-        {kButton[0], after_button<0>, "ind_select: first buttons"}, {kButton[1], after_button<1>, "ind_select: second buttons"},
-        {kCreated[0], after_flash_created<0>, "ind_select: first stick"}, {kCreated[1], after_flash_created<1>, "ind_select: second stick"},
-        {kStick[0], after_player_stick<0>, "ind_select: first direction"}, {kStick[1], after_player_stick<1>, "ind_select: second direction"},
-        {kTickDone, tick_done, "ind_select: timer"}
-    };
+    choice = {{s("p1sel"), s("p2sel")}, s("PRCSLP"), s("GETPRC"), s("flash_pcurs"), s("PROGRESS::__blk462.do_hi.wake")};
+    const auto entry = s("ind_select");
     if (!error.empty()) return false;
-    for (const auto &[addr, fn, name] : entries) {
-        if (!gsp_native_register(addr, 1, fn, name)) {
-            error = std::string("cannot register ") + name;
-            return false;
-        }
+    if (!gsp_native_register(entry, 1, start_independent_choice, "ind_select") ||
+        !gsp_native_register(choice.wake, 1, poll_choices, "ind_select: read choices")) {
+        error = "cannot register independent match selection";
+        return false;
     }
     return true;
 }

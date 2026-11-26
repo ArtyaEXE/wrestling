@@ -40,7 +40,7 @@ struct Addr {
     uint32_t get_mpart_offsets, get_mpart_xsize, if_silent_add_voice, process_ptrs,
         create_dizzy_proc, right_rproc, left_rproc, set_rope_z, rndrng0, reduce_bog, rope_command,
         move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds, existp,
-        arw_bwait, no_debris, react_debris, kill, shadow_gen, clear_lifebar, do_roll, is_8_on_1,
+        arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll, is_8_on_1,
         royal_rumble, pstatus, final_ptr, kill_smove_procs, xxx_dead_anim, adjust_health,
         dam_mult, any_hits, bonus_mess, firstatt_mess, round_award, vln_left_rope, vln_right_rope,
         calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence;  // set after the rest
@@ -1105,7 +1105,7 @@ Next ani_shadowtrail(gsp_t *c)
         r[A4] += 16;
         save_pc(c);
         if ((r[A0] = rd_long(c, r[A13] + P::SHADTRAIL_PROC)) != 0) {
-            if (!call(c, A.kill)) return Next::Exit;
+            if (!call_cpp<remove_process>(c)) return Next::Exit;
             wr_long(c, r[A13] + P::SHADTRAIL_PROC, r[A0] = 0);
         }
         return Next::Cmd;
@@ -1763,7 +1763,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
                                       {&A.set_target_offsets, "set_target_offsets"}, {&A.tgt_ground, "tgt_ground"},
                                       {&A.p1rounds, "p1rounds"}, {&A.p2rounds, "p2rounds"}, {&A.existp, "EXISTP"},
                                       {&A.arw_bwait, "arw_bwait"}, {&A.no_debris, "no_debris"},
-                                      {&A.react_debris, "react_debris"}, {&A.kill, "KILL"},
+                                      {&A.react_debris, "react_debris"},
                                       {&A.shadow_gen, "shadow_gen"},
                                       {&A.clear_lifebar, "clear_lifebar"}, {&A.do_roll, "do_roll"},
                                       {&A.is_8_on_1, "is_8_on_1"}, {&A.royal_rumble, "royal_rumble"},

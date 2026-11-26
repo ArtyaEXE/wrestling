@@ -1,6 +1,7 @@
 // UTIL.ASM: WIPEOUT runs across two changes of dirqtimer. dirq_wait services the normal frame boundary.
 #include "game/screen_wipe.h"
 #include "game/display.h"
+#include "game/mproc.h"
 #include "xlat/eq.h"
 #include <array>
 
@@ -9,7 +10,7 @@ namespace {
 struct Return { uint32_t pc, entry; gsp_native_fn fn; };
 std::array<Return,4> callers{};
 struct {
-    uint32_t first, last, timer, wait, display_init, pal_init, kill, clear_bits, flip, page, speed, sound, sky, syscopy;
+    uint32_t first, last, timer, wait, display_init, pal_init, clear_bits, flip, page, speed, sound, sky, syscopy;
     std::array<uint32_t,7> clear;
 } wipe;
 
@@ -30,7 +31,7 @@ void reset_display(gsp_t *c)
     gsp_set_st(c, gsp_pop(c));
     for (auto address : wipe.clear) wr_word(c, address, 0);
     wr_word(c, wipe.speed, eq::display::OWSPD);
-    if (!call(c, wipe.kill, {{A0, 0}, {A1, 0}}) || !call(c, wipe.clear_bits)) return;
+    if (!call_cpp<remove_masked_processes>(c, {{A0, 0}, {A1, 0}}) || !call(c, wipe.clear_bits)) return;
     disable_page_flip(c, wipe.flip, wipe.page);
     wr_word(c, wipe.sound, 0);
     wr_word(c, wipe.sky, 0);
@@ -46,8 +47,9 @@ void reset_display(gsp_t *c)
 
 void bind_screen_wipe(const Symbols &s, WipeCaller caller, const char *entry, const char *return_symbol, gsp_native_fn resume)
 {
+    bind_process_lists(s);
     wipe = {s("UTIL::WIPEOUT.after_dirq_wait"), s("UTIL::WIPEOUT2.after_dirq_wait"), s("dirqtimer"), s("dirqwlp"),
-            s("display_init"), s("pal_init"), s("KILALL"), s("ZERO_BITS"), s("dpageflip"), s("dpage"), s("WSPEED"),
+            s("display_init"), s("pal_init"), s("ZERO_BITS"), s("dpageflip"), s("dpage"), s("WSPEED"),
             s("SOUNDSUP"), s("IRQSKYE"), s("SYSCOPY"),
             {s("gndstat"), s("dtype"), s("are_we_waiting_f"), s("IGNORE_CHAR_WIDTH"), s("ENDLESS_SOUND"),
              s("debris_count"), s("WFLG")}};

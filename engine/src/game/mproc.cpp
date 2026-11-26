@@ -96,6 +96,55 @@ int save_sleep(gsp_t *c)
     return 1;
 }
 
+native::Probe kill_one("KILL: one process"), kill_absent("KILL: process not found"),
+    kill_class("KILALL: remove a class"), protected_pid("KILALL: protected ID"), keep_self("KILALL: current process");
+
+void release_slot(gsp_t *c, uint32_t link, uint32_t slot, uint32_t &scratch, bool postincrement)
+{
+    wr_long(c, link, rd_long(c, slot));
+    gsp_sub(c, slot, lists.special_start, 0);
+    const bool is_special = !(c->n ^ c->v);
+    const auto free_list = is_special ? lists.special_free : lists.free;
+    scratch = rd_long(c, free_list);
+    wr_long(c, slot, scratch);
+    // SUCIDE and KILL postincrement the slot pointer while linking. The class walk uses a separate pointer.
+    if (postincrement) scratch = gsp_sub(c, slot + c->fs[1], 32, 0);
+    wr_long(c, free_list, postincrement ? scratch : slot);
+}
+
+bool remove_class(gsp_t *c, bool include_protected)
+{
+    native::hit(kill_class);
+    auto &r = c->r;
+    // MPROC saves the caller’s two scratch registers in B0/B1 for the class walk.
+    r[B0] = r[A2];
+    r[B0 + 1] = r[A3];
+    if (include_protected) r[A0] = gsp_sext(r[A0], c->fs[0]);
+    else r[A1] = gsp_zext(r[A1], c->fs[0]);
+    r[A0] &= ~r[A1];
+
+    auto link = lists.active;
+    while (const auto slot = rd_long(c, link)) {
+        r[A14] = rd_word(c, slot + P::PROCID);
+        if (!include_protected && static_cast<int32_t>(r[A14]) < 0) {
+            native::hit(protected_pid);
+        } else {
+            r[A14] &= ~r[A1];
+            if (!gsp_sub(c, r[A14], r[A0], 0)) {
+                if (gsp_sub(c, r[A13], slot, 0)) {
+                    release_slot(c, link, slot, r[A14], false);
+                    continue; // The next candidate now follows the same predecessor.
+                }
+                native::hit(keep_self);
+            }
+        }
+        link = slot;
+    }
+    GSP_NZ(c, r[A3]); // Restoring the caller’s A3 sets the final flags.
+    c->v = 0;
+    return true;
+}
+
 int end_process(gsp_t *c)
 {
     native::hit(dying);
@@ -112,13 +161,8 @@ int end_process(gsp_t *c)
             break;
         }
         if (gsp_sub(c, current, slot, 0) == 0) {
-            wr_long(c, link, rd_long(c, slot));
-            const bool is_special = static_cast<int32_t>(slot) >= static_cast<int32_t>(lists.special_start);
-            if (is_special) native::hit(special);
-            const auto free_list = is_special ? lists.special_free : lists.free;
-            wr_long(c, slot, rd_long(c, free_list));
-            c->r[A1] = gsp_sub(c, slot + c->fs[1], 32, 0);
-            wr_long(c, free_list, c->r[A1]);
+            if (static_cast<int32_t>(slot) >= static_cast<int32_t>(lists.special_start)) native::hit(special);
+            release_slot(c, link, slot, c->r[A1], true);
             c->r[A13] = link;
             break;
         }
@@ -152,6 +196,27 @@ bool dispatch_next(gsp_t *c)
     return true;
 }
 
+bool remove_process(gsp_t *c)
+{
+    native::hit(kill_one);
+    auto &r = c->r;
+    const auto target = r[A0];
+    if (!gsp_sub(c, r[A13], target, 0)) return true;
+    r[A14] = lists.active;
+    while ((r[A1] = rd_long(c, r[A14])) != 0) {
+        if (!gsp_sub(c, target, r[A1], 0)) {
+            release_slot(c, r[A14], target, r[A0], true);
+            return true;
+        }
+        r[A14] = r[A1];
+    }
+    native::hit(kill_absent);
+    return report_error(c, lists.error, 6);
+}
+
+bool remove_process_class(gsp_t *c) { c->r[A1] = 0; return remove_class(c, false); }
+bool remove_masked_processes(gsp_t *c) { c->r[A1] = ~c->r[A1]; return remove_class(c, false); }
+
 bool create_process(gsp_t *c) { return allocate_process(c, Allocation::after); }
 
 bool transfer_process(gsp_t *c)
@@ -177,7 +242,13 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
         {s("XFERPROC"), [](gsp_t *c) { return transfer_process(c) ? returns(c) : 1; }},
         {s("PRCSLP"), [](gsp_t *c) { c->r[A7] = gsp_pop(c); return save_sleep(c); }},
         {s("PRCLSP"), save_sleep}, {s("prcd1"), [](gsp_t *c) { dispatch_next(c); return 1; }},
-        {s("SUCIDE"), end_process}
+        {s("SUCIDE"), end_process},
+        {s("KILL"), [](gsp_t *c) { return remove_process(c) ? returns(c) : 1; }},
+        {s("KIL1C"), [](gsp_t *c) { remove_process_class(c); return returns(c); }},
+        {s("KILALL"), [](gsp_t *c) { remove_masked_processes(c); return returns(c); }},
+        {s("KILALLN"), [](gsp_t *c) { remove_class(c, false); return returns(c); }},
+        {s("IKIL1C"), [](gsp_t *c) { c->r[A1] = 0; remove_class(c, true); return returns(c); }},
+        {s("IKILALLN"), [](gsp_t *c) { remove_class(c, true); return returns(c); }}
     };
     if (!error.empty()) return false;
     for (const auto &[address, fn] : entries)

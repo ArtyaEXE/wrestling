@@ -153,7 +153,7 @@ int finish_cursor_blink(gsp_t *c)
 struct {
     uint32_t belt, rumble, bar, shadow, bar_palette, shadow_process;
     uint32_t colors, message, print, id, title, mode, plates, title_labels, mode_labels, top, bottom;
-    uint32_t make_cursors, screen_relative_off, audit, kill, after_return;
+    uint32_t make_cursors, screen_relative_off, audit, after_return;
     uint32_t setup_wake, scroll_wake, placed_wake, input_wake, cleanup_wake;
 } question;
 native::Probe scrollTick("get ready: the question box comes down: a tick"), independent("get ready: the question box: ind_select"),
@@ -293,7 +293,7 @@ int remove_prompt_plates(gsp_t *c)
 int finish_question(gsp_t *c)
 {
     wr_word(c, question.id, 0);
-    if (!call(c, question.kill, {{A0, eq::game::CYCPID}})) return 1;
+    if (!call_cpp<remove_process_class>(c, {{A0, eq::game::CYCPID}})) return 1;
     c->r[A3] = rd_long(c, c->r[A12]);
     c->r[A2] = rd_long(c, c->r[A12] + 32);
     GSP_NZ(c, c->r[A2]);
@@ -372,7 +372,7 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
                 s("DPLT_P_P"), s("JUDDER_SHADOW"), s("hscore_colcyc"), s("setup_message"), s("print_string_C2"),
                 s("mess_objid"), s("belt_prompt_string"), s("rr_prompt_string"), s("sel_obj_tbl_t"), s("sel_obj_tbl_t1"),
                 s("sel_obj_tbl_t2"), s("TopPalette"), s("BottomPalette"), s("mk_pcurs"), s("scrn_rel_off"),
-                s("AUD1"), s("KIL1C"), s("p1curs"), s("PROGRESS::__blk423.top1.wake"),
+                s("AUD1"), s("p1curs"), s("PROGRESS::__blk423.top1.wake"),
                 s("PROGRESS::__blk423.move_on_loop.wake"), s("PROGRESS::__blk423.move_done.wake"),
                 s("PROGRESS::__blk423.no_change.wake"), s("PROGRESS::__blk423.rr_aud_bypass.wake")};
     after_choice = s("__blk423#norm") - 16;

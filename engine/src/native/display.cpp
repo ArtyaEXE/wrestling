@@ -732,51 +732,6 @@ bool display_entry(gsp_t *c, Blocks &blk)
 
 }  // namespace
 
-namespace {
-// DELOBJ (a0) / DELOBJA8 (a8): the object off OBJLST onto OFREE (its x cleared). Not on the list: the original's
-// delerr.
-constexpr uint32_t DELOBJA8 = 0xFF803650u, DELOBJ = 0xFF803660u, DELERR = 0xFF8037A0u, OBJLST_A = 0x01000060u,
-                   OFREE_A = 0x01000080u;
-Probe p_del("DELOBJ: an object deleted"), p_del_err("DELOBJ: not on the list (the original)");
-bool delobj_body(gsp_t *c, Blocks &blk)
-{
-    hit(p_del);
-    LEAF_BLK(DELOBJ, 1);
-    c->r[A14] = mov(c, OBJLST_A);
-    for (;;) {
-        LEAF_BLK(0xFF803690u, 3);                                   // #lp
-        c->r[A1] = mov(c, c->r[A14]);
-        c->r[A14] = mov_ld(c, c->r[A14], 1);
-        if (c->z) {
-            hit(p_del_err);
-            continue_original(c, DELERR);
-            return false;
-        }
-        LEAF_BLK(0xFF8036C0u, 2);
-        gsp_sub(c, c->r[A0], c->r[A14], 0);
-        if (c->z) break;
-    }
-    LEAF_BLK(0xFF8036E0u, 6);
-    gsp_st(c, c->r[A1], 1, gsp_ld(c, c->r[A0], 1));                // unlink
-    c->r[A1] = 0;
-    c->z = 1;
-    gsp_st(c, c->r[A0] + 0x90, 0, c->r[A1]);                        // OXPOS
-    gsp_st(c, c->r[A0], 1, gsp_ld(c, OFREE_A, 1));
-    c->r[A0] += c->fs[1];
-    c->r[A0] = gsp_sub(c, c->r[A0], 32, 0);
-    gsp_st(c, OFREE_A, 1, c->r[A0]);
-    LEAF_BLK(0xFF803790u, 1);
-    leaf_rets(c);
-    return true;
-}
-bool delobja8(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(DELOBJA8, 1);
-    c->r[A0] = mov(c, c->r[A8]);
-    return delobj_body(c, blk);
-}
-}  // namespace
-
 // UTIL.ASM dpageflip_off: page flipping and erasing off (dpageflip 0, dpage -1) and page 0 shown - on the engine's
 // screen, and in the display start register the game's code still reads back.
 Probe p_dpf_off("dpageflip_off: page 0 shown");
@@ -825,8 +780,6 @@ bool register_display(const SymbolLookup &sym, std::string &error)
     if (!register_leaves(sym, error, {{"dma_irq", DMA_IRQ, leaf_entry<dma_irq>},
                                       {"DISPLAY", disp::DISPLAY, leaf_entry<display_entry<disp::At::Start>>},
                                       {"vel_add", disp::VEL_ADD, leaf_entry<vel_add>},
-                                      {"DELOBJ", DELOBJ, leaf_entry<delobj_body>},
-                                      {"DELOBJA8", DELOBJA8, leaf_entry<delobja8>},
                                       {"dma_objlst2d", OBJ2D.entry, leaf_entry<dma_objlst2d>},
                                       {"dma_background", BGND.entry, leaf_entry<dma_background>}}))
         return false;

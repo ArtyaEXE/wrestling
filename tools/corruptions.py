@@ -47,7 +47,6 @@ CORR = {
     'engine/src/native/display.cpp': [
         ('in_word sign', '    return mov(c, c->fe[0] ? static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(w))) : (w & 0xFFFFu));', '    return mov(c, w & 0xFFFFu);'),
         ('vel lp z', '        c->r[A4] = gsp_add(c, c->r[A4], c->r[A7], 0);', '        c->r[A4] = gsp_add(c, c->r[A4], c->r[A6], 0);'),
-        ('delobj xpos', '    gsp_st(c, c->r[A0] + 0x90, 0, c->r[A1]);                        // OXPOS', '    gsp_st(c, c->r[A0] + 0x80, 0, c->r[A1]);'),
         ('objlst resume map', '    if (at == a.clip) goto R_clip;', '    if (at == a.clip) goto R_c_bot;'),
         ('objlst resume nxt', '    if (at == a.nxt || at == 0) goto nxt;', '    if (at == 0) goto nxt;'),
         ('vel_add z', 'c->r[A2] = gsp_add(c, c->r[A2], c->r[A5], 0);', 'c->r[A2] = gsp_add(c, c->r[A2], c->r[A6], 0);'),
@@ -201,8 +200,19 @@ CORR = {
         ('snd chan step', 'CHAN_STEP = 0x50,', 'CHAN_STEP = 0x40,'),
         ('snd announcer', '            c->r[A0] = gsp_sub(c, c->r[A0], 1, 0);' + NL + '            gsp_st(c, a[1], 0, c->r[A0]);', '            c->r[A0] = gsp_sub(c, c->r[A0], 2, 0);' + NL + '            gsp_st(c, a[1], 0, c->r[A0]);'),
     ],
+    'engine/src/game/objects.cpp': [
+        ('pool owner link', 'slot + D::OPLINK, 0', 'slot + D::OPLINK, slot', 'GETOBJ: allocated'),
+        ('pool data link', 'slot + D::ODATA_p, 0', 'slot + D::ODATA_p, slot', 'GETOBJ: allocated'),
+        ('pool exhausted error', 'object_error(c, 3)', 'object_error(c, 2)', 'GETOBJ: none free'),
+        ('pool release chain', 'wr_long(c, slot, rd_long(c, pool.free));', 'wr_long(c, slot, 0);', 'FREEOBJ: returned'),
+        ('ins y order', 'static_cast<int32_t>(y) <= static_cast<int32_t>(next_y)', 'static_cast<int32_t>(y) < static_cast<int32_t>(next_y)', 'INSOBJ: an object in'),
+        ('ins z order', 'static_cast<int32_t>(z) < static_cast<int32_t>(next_z)', 'z < next_z', 'INSBOBJ: a background object in'),
+        ('ins loses next link', 'wr_long(c, slot, c->r[A14]);', 'wr_long(c, slot, 0);', 'INSOBJ: an object in'),
+        ('delobj xpos', 'slot + D::OXPOS, 0', 'slot + D::OYPOS, 0', 'DELOBJ: an object deleted'),
+        ('delobj unlink', 'wr_long(c, link, rd_long(c, slot));', 'wr_long(c, link, 0);', 'DELOBJ: an object deleted'),
+        ('delobj missing error', 'object_error(c, 1)', 'object_error(c, 3)', 'DELOBJ: not on the list'),
+    ],
     'engine/src/native/objects.cpp': [
-        ('ins y order', '        if (!is_gt(c)) break;' + NL + '    }' + NL + '    LEAF_BLK(0xFF8035F0u, 4);', '        if (is_lt(c)) break;' + NL + '    }' + NL + '    LEAF_BLK(0xFF8035F0u, 4);'),
         ('ganiof h', '        c->r[A14] = gsp_sub(c, c->r[A14], 1, 0);' + NL + '        c->r[A14] = gsp_sll(c, c->r[A14], 16);' + NL + '        c->r[A6]', '        c->r[A14] = gsp_sub(c, c->r[A14], 2, 0);' + NL + '        c->r[A14] = gsp_sll(c, c->r[A14], 16);' + NL + '        c->r[A6]'),
         ('begin scale', 'c->r[A0] = mov(c, 0x01000100u);', 'c->r[A0] = mov(c, 0x01000101u);'),
         ('begin ctrl mask', 'c->r[A4] &= 0x803F;', 'c->r[A4] &= 0x003F;'),

@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the pre-match title and play-mode prompts.
+#include "game/objects.h"
 #include "game/game.h"
 #include "xlat/eq.h"
 
@@ -151,7 +152,7 @@ int finish_cursor_blink(gsp_t *c)
 struct {
     uint32_t belt, rumble, begin, begin_palette, bar, shadow, bar_palette, shadow_process, getprc;
     uint32_t colors, message, print, id, title, mode, plates, title_labels, mode_labels, top, bottom;
-    uint32_t make_cursors, screen_relative_off, audit, remove, kill, after_return;
+    uint32_t make_cursors, screen_relative_off, audit, kill, after_return;
     uint32_t setup_wake, scroll_wake, placed_wake, input_wake, cleanup_wake;
 } question;
 native::Probe scrollTick("get ready: the question box comes down: a tick"), independent("get ready: the question box: ind_select"),
@@ -285,7 +286,7 @@ int remove_prompt_plates(gsp_t *c)
 {
     for (auto slot : {0u, 1u, 4u, 5u}) {
         c->r[A9] = prompt.objects + 32 * (slot | 1u);
-        if (!call(c, question.remove, {{A0, rd_long(c, prompt.objects + 32 * slot)}})) return 1; // TODO(objects): call -> C++
+        if (!call_object<remove_foreground_object>(c, {{A0, rd_long(c, prompt.objects + 32 * slot)}})) return 1;
     }
     return sleep(c, prompt.sleep, 15, question.cleanup_wake);
 }
@@ -357,6 +358,7 @@ int return_from_independent_choice(gsp_t *c, uint32_t parent)
 bool register_match_prompt(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_object_lists(s);
     text_dim = s("PROGRESS::__blk423.flash_it_loop.wake1");
     text_next = s("PROGRESS::__blk423.flash_it_loop.wake2");
     after_flash_return = s("belt_prompt_setup");
@@ -370,7 +372,7 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
                 s("DPLT_P_P"), s("JUDDER_SHADOW"), s("GETPRC"), s("hscore_colcyc"), s("setup_message"), s("print_string_C2"),
                 s("mess_objid"), s("belt_prompt_string"), s("rr_prompt_string"), s("sel_obj_tbl_t"), s("sel_obj_tbl_t1"),
                 s("sel_obj_tbl_t2"), s("TopPalette"), s("BottomPalette"), s("mk_pcurs"), s("scrn_rel_off"),
-                s("AUD1"), s("DELOBJ"), s("KIL1C"), s("p1curs"), s("PROGRESS::__blk423.top1.wake"),
+                s("AUD1"), s("KIL1C"), s("p1curs"), s("PROGRESS::__blk423.top1.wake"),
                 s("PROGRESS::__blk423.move_on_loop.wake"), s("PROGRESS::__blk423.move_done.wake"),
                 s("PROGRESS::__blk423.no_change.wake"), s("PROGRESS::__blk423.rr_aud_bypass.wake")};
     after_choice = s("__blk423#norm") - 16;

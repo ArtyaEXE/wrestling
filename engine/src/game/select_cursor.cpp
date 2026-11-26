@@ -1,10 +1,11 @@
 // SELECT.ASM: position the frame and backing plate over the selected wrestler.
+#include "game/objects.h"
 #include "game/select_navigation.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
-struct { uint32_t slots, first_cursor, scramble, mugs, names, remove, begin, image, bonus; } selection;
+struct { uint32_t slots, first_cursor, scramble, mugs, names, begin, image, bonus; } selection;
 constexpr uint32_t kHighlight = 0x100, kPlate = 0x120;
 native::Probe overlap("select: player two shares player one's slot");
 
@@ -57,8 +58,7 @@ bool erase_mugshot(gsp_t *c)
     const auto saved_object = c->r[A8];
     const auto object_list = c->r[A13] + kMugshots;
     for (unsigned i = 0; i < 8; ++i) {
-        // TODO(objects): call -> C++. DELOBJ accepts an empty slot.
-        if (!call(c, selection.remove, {{A0, rd_long(c, object_list + i * 32)}}, 4)) return false;
+        if (!call_object<remove_foreground_object>(c, {{A0, rd_long(c, object_list + i * 32)}}, 4)) return false;
     }
     c->r[A8] = saved_object;
     return true;
@@ -252,8 +252,9 @@ int display_initial_selection(gsp_t *c) { return display_selection(c, false); }
 bool register_select_cursor(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_object_lists(s);
     selection = {s("crouton_pos_table"), s("kp_p1cursor"), s("scramble_table"), s("wrestler_mugs"), s("SELECT::name_tbl"),
-                 s("DELOBJ"), s("BEGINOBJW"), s("civanic"), s("show_bonus_icons")};
+                 s("BEGINOBJW"), s("civanic"), s("show_bonus_icons")};
     const auto position = s("__blk260#place_cursor");
     const auto erase = s("__blk260#erase_mugshot"), draw = s("__blk260#draw_mugshot"), name = s("__blk260#update_name");
     cursor = {s("PRCSLP"), s("GETPRC"), s("FLASHME"), s("time_out"), s("are_we_waiting_f"), s("triple_sound"),

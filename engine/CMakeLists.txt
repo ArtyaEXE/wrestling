@@ -91,6 +91,7 @@ add_library(wwf_runtime OBJECT
   src/native/game_loop.cpp
   src/native/particles.cpp
   src/native/pal.cpp
+  src/game/objects.cpp
   src/native/objects.cpp
   src/native/shaker.cpp
   src/native/waits.cpp

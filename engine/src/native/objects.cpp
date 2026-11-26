@@ -6,6 +6,7 @@
 //    offset (GANIOF #err): the original's. Native continuations at bo20 (back from a pal_getf that had to load the
 //    palette) and after GANIOF.
 #include "native/native.h"
+#include "game/objects.h"
 
 #include <utility>
 
@@ -31,54 +32,9 @@ struct Begin {
 constexpr Begin BEGINOBJ_ = {false, 0xFF8044F0u, 0xFF804580u, 0xFF8045C0u, 0xFF8047E0u};
 constexpr Begin BEGINOBJP_ = {true, 0xFF804BC0u, 0xFF804C40u, 0xFF804C80u, 0xFF804EA0u};
 
-Probe p_ins("INSOBJ: an object in"), p_ins_b("INSBOBJ: a background object in"), p_gan_h("GANIOF: flipped H"),
+Probe p_gan_h("GANIOF: flipped H"),
     p_gan_v("GANIOF: flipped V"), p_gan_err("GANIOF: bad offset (the original)"), p_beg("BEGINOBJ"),
     p_begp("BEGINOBJP"), p_beg_err("BEGINOBJ(P): out of objects (the original)");
-
-// From __blk225#strt (a14 = the list head, a0 = the object).
-bool ins_strt(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(INS_STRT, 3);
-    push_regs(c, {A2, A3, A4});
-    c->r[A1] = mov_ld(c, c->r[A0] + OZPOS, 0);
-    c->r[A4] = mov_ld(c, c->r[A0] + OYPOS, 0);
-    for (;;) {
-        LEAF_BLK(0xFF803500u, 3);                                   // #lp
-        c->r[A2] = mov(c, c->r[A14]);
-        c->r[A14] = mov_ld(c, c->r[A14], 1);
-        if (c->z) break;
-        LEAF_BLK(0xFF803530u, 3);
-        c->r[A3] = mov_ld(c, c->r[A14] + OZPOS, 0);
-        gsp_sub(c, c->r[A1], c->r[A3], 0);
-        if (is_gt(c)) continue;
-        LEAF_BLK(0xFF803570u, 1);
-        if (is_lt(c)) break;
-        LEAF_BLK(0xFF803580u, 3);
-        c->r[A3] = mov_ld(c, c->r[A14] + OYPOS, 0);
-        gsp_sub(c, c->r[A4], c->r[A3], 0);
-        if (!is_gt(c)) break;
-    }
-    LEAF_BLK(0xFF8035C0u, 4);                                       // #x
-    gsp_st(c, c->r[A0], 1, c->r[A14]);
-    gsp_st(c, c->r[A2], 1, c->r[A0]);
-    pop_regs(c, {A4, A3, A2});
-    leaf_rets(c);
-    return true;
-}
-bool insobj(gsp_t *c, Blocks &blk)
-{
-    hit(p_ins);
-    LEAF_BLK(INSOBJ, 1);
-    c->r[A14] = mov(c, OBJLST_A);
-    return ins_strt(c, blk);
-}
-bool insbobj(gsp_t *c, Blocks &blk)
-{
-    hit(p_ins_b);
-    LEAF_BLK(INSBOBJ, 2);
-    c->r[A14] = mov(c, BAKLST_A);
-    return ins_strt(c, blk);
-}
 
 // a1 = image, a2 = its size (y:x), a4 = control -> a6 / a7 = the x / y animation offsets (16:16).
 bool ganiof(gsp_t *c, Blocks &blk)
@@ -187,7 +143,9 @@ r_ganiof:
     pop_regs(c, {A10, A9, A7, A6, A4, A3, A2});
     gsp_st(c, c->r[A8] + OPLINK, 1, c->r[A13]);
     c->r[A0] = mov(c, c->r[A8]);
-    return insobj(c, blk);                                          // jruc INSOBJ
+    game::insert_object(c, game::ObjectList::foreground);
+    leaf_rets(c);
+    return true;                                          // jruc INSOBJ
 }
 
 template <bool P, uint32_t AT>
@@ -221,9 +179,7 @@ bool register_objects(const SymbolLookup &sym, std::string &error)
             return false;
         }
     if (!register_leaves(sym, error,
-                         {{"INSBOBJ", INSBOBJ, leaf_entry<insbobj>},
-                          {"INSOBJ", INSOBJ, leaf_entry<insobj>},
-                          {"GANIOF", GANIOF, leaf_entry<ganiof>},
+                         {{"GANIOF", GANIOF, leaf_entry<ganiof>},
                           {"BEGINOBJ", BEGINOBJ_.entry, leaf_entry<beginobj_entry<false, BEGINOBJ_.entry>>},
                           {"BEGINOBJP", BEGINOBJP_.entry, leaf_entry<beginobj_entry<true, BEGINOBJP_.entry>>}}))
         return false;

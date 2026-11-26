@@ -18,7 +18,6 @@ constexpr uint32_t RNDPER = 0xFF80FE30u, RNDRNGS = 0xFF80FBF0u, RNDRNG = 0xFF80F
 constexpr uint32_t RAND_A = 0x0105C450u, HCOUNT_A = 0xC00001C0u, OFREE_A = 0x01000080u, WORLDTLX = 0x01000130u,
                    WORLDTLY = 0x01000150u;
 
-Probe p_getobj_none("GETOBJ: none free (the original)");
 
 // RAND = rl(rl(RAND, RAND), HCOUNT) + sp, into register r.
 void stir(gsp_t *c, int r)
@@ -63,28 +62,6 @@ bool rndrngs(gsp_t *c, Blocks &blk)
     c->r[A1] = mov(c, c->r[A0]);
     c->r[A0] = gsp_sub(c, 0, c->r[A0], 0);                          // neg
     return rndrng_rest(c, blk);
-}
-
-bool getobj(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(GETOBJ, 2);
-    c->r[A0] = mov_ld(c, OFREE_A, 1);
-    if (c->z) {
-        hit(p_getobj_none);
-        continue_original(c, GETOBJ_NONE);
-        return false;
-    }
-    LEAF_BLK(0xFF803240u, 5);
-    c->r[A1] = mov_ld(c, c->r[A0], 1);
-    gsp_st(c, OFREE_A, 1, c->r[A1]);
-    c->r[A1] = 0;
-    c->z = 1;
-    gsp_st(c, c->r[A0] + 0x1A0, 1, c->r[A1]);                       // OPLINK
-    gsp_st(c, c->r[A0] + 0x1C0, 1, c->r[A1]);                       // ODATA_p
-    LEAF_BLK(0xFF8032D0u, 2);                                       // getox
-    c->r[A0] = mov(c, c->r[A0]);
-    leaf_rets(c);
-    return true;
 }
 
 bool beginobjw(gsp_t *c, Blocks &blk)
@@ -584,7 +561,6 @@ bool register_util_misc(const SymbolLookup &sym, std::string &error)
     return register_leaves(sym, error, {{"RNDPER", RNDPER, leaf_entry<rndper>},
                                         {"RNDRNGS", RNDRNGS, leaf_entry<rndrngs>},
                                         {"RNDRNG", RNDRNG, leaf_entry<rndrng_rest>},
-                                        {"GETOBJ", GETOBJ, leaf_entry<getobj>},
                                         {"BEGINOBJW", BEGINOBJW, leaf_entry<beginobjw>},
                                         {"anyone_bucking", ANYONE_BUCKING, leaf_entry<anyone_bucking>},
                                         {"SMALL_RUN", SMALL_RUN, leaf_entry<small_run>},

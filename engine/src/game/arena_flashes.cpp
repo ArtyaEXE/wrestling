@@ -1,4 +1,5 @@
 // PROGRESS.ASM: camera flash processes during matches and on the prematch screens.
+#include "game/objects.h"
 #include "game/game.h"
 #include "xlat/eq.h"
 
@@ -69,7 +70,7 @@ int wake_flash(gsp_t *c)
     return --c->r[A8] ? flash_tick(c) : end_series(c);
 }
 struct {
-    uint32_t left, state, begin, image, sound, remove, first, second;
+    uint32_t left, state, begin, image, sound, first, second;
     uint32_t process, script, wake, discard, repeat;
 } camera;
 native::Probe game_flash("RANDOM_GAME_FLASHES"), ladder_flash("RANDOM_FLASHES"),
@@ -166,7 +167,7 @@ int resume_flash_parent(gsp_t *c, uint32_t parent)
 {
     if (parent == camera.repeat) return hide_crowd_flash(c);
     if (parent == camera.discard) {
-        if (!call(c, camera.remove)) return 1; // TODO(objects): call -> C++
+        if (!call_object<remove_foreground_object>(c, {{A0, c->r[A8]}})) return 1;
         return die(c, arena.die);
     }
     c->pc = parent; // RETP for existing JSRP callers.
@@ -176,9 +177,10 @@ int resume_flash_parent(gsp_t *c, uint32_t parent)
 bool register_arena_flashes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_object_lists(s);
     series_wake = s("PROGRESS::NO_CREATE_RANDOM_G.wake");
     camera = {s("WORLDTLX"), s("GAMSTATE"), s("BEGINOBJW"), s("flash1"), s("triple_sound"),
-              s("DELOBJA8"), s("FLASH_TYPE_1"), s("FLASH_TYPE_2"),
+              s("FLASH_TYPE_1"), s("FLASH_TYPE_2"),
               s("DO_CROWD_FLASH"), s("CROWD_FLASH_ANIM"), s("PROGRESS::DO_CROWD_FLASH.wake"),
               s("dont_bother") - 48, s("ANIM_CROWD") - 48};
     if (camera.discard != s("__blk318#1") + 144 || camera.repeat != camera.wake + 288) {

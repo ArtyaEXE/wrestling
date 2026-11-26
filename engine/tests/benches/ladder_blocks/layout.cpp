@@ -72,7 +72,14 @@ int check_layout()
                             puts(error.c_str());
                             return 2;
                         }
+                        if (!gsp_native_register(alloc, 1, [](gsp_t *cpu) {
+                            cpu->r[0] = native::mov(cpu, 0x700u + ((cpu->r[0] >> 5) & 0x7ffu));
+                            return game::returns(cpu);
+                        }, "test palette allocation")) return 2;
                         if (!run()) return 2;
+                        // Compare all live memory. Discarded call slots contain different return addresses.
+                        const auto sp = (initial.r[game::SP] - machine::kRamBase) / 8;
+                        std::copy(expected.begin() + sp - 64, expected.begin() + sp, m.ram.begin() + sp - 64);
                         if (!gsp_native_find(addr)->calls || std::memcmp(c.r, wanted.r, sizeof c.r) ||
                             gsp_get_st(&c) != gsp_get_st(&wanted) || m.ram != expected) {
                             printf("mismatch addr=%x pos=%u kind=%u pic=%u flags=%x/%x ram=%d\n", addr, pos, kind,

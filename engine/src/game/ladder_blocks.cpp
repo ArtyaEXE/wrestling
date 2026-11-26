@@ -7,7 +7,7 @@ namespace wwf::game {
 namespace {
 constexpr uint32_t kSource = 32, kDestination = 64, kSize = 96, kUnclippedSource = 160, kStride = 192;
 uint32_t first_block, move_entry, top, bottom, left_edge, right_edge, prcslp;
-constexpr uint32_t kOpenReturn = 0xff9aac20u, kOpenWake = 0xff9aad30u, kOpenEnd = 0xff9aad50u;
+uint32_t opening_tick, opening_finish;
 using native::hit;
 using native::Probe;
 Probe no_source("MOVE_BLOC: empty"), left("MOVE_BLOC: left half"), right("MOVE_BLOC: right half"),
@@ -84,173 +84,144 @@ void move_block(gsp_t *c)
     return finish_block(c, visible);
 }
 
-int next_block(gsp_t *c)
-{
-    return native::call_original(c, move_entry, kOpenReturn);
-}
-
-int slide_blocks(gsp_t *c)
+// The scheduler retains A8 (ticks), A9 (distance), A10 (block counter) and A11.
+void move_panel_blocks(gsp_t *c, bool opening)
 {
     hit(slide);
-    c->r[A10] = 14;
-    c->r[A2] = native::mov(c, first_block);
-    c->r[A0] = 0;
-    c->z = 1;
-    gsp_st(c, right_edge, 1, 0);
-    gsp_st(c, left_edge, 1, 0);
-    return next_block(c);
+    wr_long(c, right_edge, opening ? 0 : rd_long(c, bottom));
+    wr_long(c, left_edge, opening ? 0 : rd_long(c, top));
+    for (unsigned i = 0; i < 14; ++i) {
+        c->r[A2] = first_block + i * kStride;
+        move_block(c);
+    }
+    c->r[A10] = 0;
+    wr_long(c, bottom, rd_long(c, right_edge));
+    wr_long(c, top, rd_long(c, left_edge));
 }
 
-int block_moved(gsp_t *c)
+int open_slide(gsp_t *c)
 {
-    c->r[A2] = gsp_add(c, c->r[A2], kStride, 0);
-    if (--c->r[A10]) return next_block(c);
-    gsp_st(c, bottom, 1, gsp_ld(c, right_edge, 1));
-    gsp_st(c, top, 1, gsp_ld(c, left_edge, 1));
-    return sleep(c, prcslp, 1, kOpenWake);
+    move_panel_blocks(c, true);
+    return sleep(c, prcslp, 1, opening_tick);
 }
 
 int slide_wake(gsp_t *c)
 {
-    c->r[A8] = gsp_sub(c, c->r[A8], 1, 0);
-    if (c->r[A8]) return slide_blocks(c);
-    c->pc = kOpenEnd;
-    return 1;
+    if (--c->r[A8]) return open_slide(c);
+    return sleep(c, prcslp, 1, opening_finish);
 }
 constexpr uint32_t kBlockPalette = 128, kPaletteStride = 64, kDmaPalette = 32;
-constexpr uint32_t kAfterImage = 0xff9af9a0u, kAfterSlot = 0xff9afc40u, kAfterGetPalette = 0xff9aa9c0u;
-uint32_t initial_table, init_image, palette_slots, get_slot, get_palette;
+uint32_t initial_table, palette_slots, get_palette;
 Probe layout("INIT_BLOC: layout"), image_block("INIT_BLOC_STUFF: image"), new_slot("GET_PAL_BLOC: new palette"),
     existing_slot("GET_PAL_BLOC: reuse"), full_slots("GET_PAL_BLOC: full table");
 
-int return_palette(gsp_t *c)
+bool get_palette_slot(gsp_t *c)
 {
-    native::pop_regs(c, {A4, A3, A1});
-    return returns(c);
-}
-
-int palette_allocated(gsp_t *c)
-{
-    gsp_st(c, c->r[A4] + kDmaPalette, 0, c->r[A0]);
-    c->r[A0] = native::mov(c, c->r[A4]);
-    return return_palette(c);
-}
-
-int get_palette_slot(gsp_t *c)
-{
-    auto &r = c->r;
-    native::push_regs(c, {A1, A3, A4});
-    r[A4] = palette_slots;
-    r[A3] = 26;
-    do {
-        r[A1] = native::mov_ld(c, r[A4], 1);
-        if (!r[A1]) {
+    const auto requested = c->r[A0];
+    for (unsigned index = 0; index < 26; ++index) {
+        const auto slot = palette_slots + index * kPaletteStride;
+        const auto palette = rd_long(c, slot);
+        if (!palette) {
             hit(new_slot);
-            gsp_st(c, r[A4], 1, r[A0]);
-            return native::call_original(c, get_palette, kAfterGetPalette);
-        }
-        if (!gsp_sub(c, r[A1], r[A0], 0)) {
+            wr_long(c, slot, requested);
+            // GET_PAL_BLOC saves A1, A3 and A4. The palette allocator sees three extra stack slots.
+            const auto a1 = c->r[A1], a3 = c->r[A3], a4 = c->r[A4];
+            c->r[A1] = 0;
+            c->r[A3] = 26 - index;
+            c->r[A4] = slot;
+            if (!call(c, get_palette, {}, 4)) return false;
+            wr_word(c, slot + kDmaPalette, c->r[A0]);
+            c->r[A1] = a1;
+            c->r[A3] = a3;
+            c->r[A4] = a4;
+        } else if (palette == requested) {
             hit(existing_slot);
-            r[A0] = native::mov(c, r[A4]);
-            return return_palette(c);
+            c->c = 0;
+        } else {
+            gsp_add(c, slot, kPaletteStride, 0);
+            continue;
         }
-        r[A4] = gsp_add(c, r[A4], kPaletteStride, 0);
-    } while (--r[A3]);
-    hit(full_slots);  // EMERG_EXIT leaves the requested palette address in A0.
-    return return_palette(c);
+        c->r[A0] = slot;
+        GSP_NZ(c, slot);
+        c->v = 0;
+        return true;
+    }
+    hit(full_slots); // The original returns the requested palette address when the table is full.
+    return true;
 }
 
-int init_block_image(gsp_t *c)
+bool init_block_image(gsp_t *c)
 {
     hit(image_block);
-    auto &r = c->r;
-    const uint32_t image = r[A1], block = r[A2];
-    gsp_st(c, block + kSource, 1, gsp_ld(c, image + eq::sys::ISAG, 1));
-    gsp_st(c, block + kUnclippedSource, 1, gsp_ld(c, image + eq::sys::ISAG, 1));
-    gsp_st(c, block + kSize, 1, gsp_ld(c, image + eq::sys::ISIZEX, 1));
-    const uint32_t format = gsp_sll(c, gsp_ld(c, image + eq::sys::ICTRL, 1), 16);
-    gsp_st(c, block, 1, format | 0x80020000u);
-    r[A0] = native::mov_ld(c, image + eq::sys::ICMAP, 1);
-    native::push_l(c, image);
-    return native::call_original(c, get_slot, kAfterSlot);
+    const auto image = c->r[A1], block = c->r[A2];
+    const auto source = rd_long(c, image + eq::sys::ISAG);
+    wr_long(c, block + kSource, source);
+    wr_long(c, block + kUnclippedSource, source);
+    wr_long(c, block + kSize, rd_long(c, image + eq::sys::ISIZEX));
+    const auto format = gsp_sll(c, rd_long(c, image + eq::sys::ICTRL), 16);
+    wr_long(c, block, format | 0x80020000u);
+    c->r[A0] = rd_long(c, image + eq::sys::ICMAP);
+    const Frame saved_image(c), palette_call(c); // PUSH A1, CALLA GET_PAL_BLOC
+    if (!get_palette_slot(c)) return false;
+    wr_long(c, block + kBlockPalette, c->r[A0]);
+    c->r[A1] = image;
+    GSP_NZ(c, image); // PULL A1 at the assembly boundary.
+    c->v = 0;
+    return true;
 }
 
-int block_palette_ready(gsp_t *c)
-{
-    c->r[A1] = native::pop_l(c);
-    gsp_st(c, c->r[A2] + kBlockPalette, 1, c->r[A0]);
-    return returns(c);
-}
-
-int read_initial_image(gsp_t *c)
-{
-    c->r[A1] = native::mov_ld(c, c->r[A3], 1);
-    c->r[A3] += c->fs[1];
-    return native::call_original(c, init_image, kAfterImage);
-}
-
-int init_blocks(gsp_t *c)
+bool init_blocks(gsp_t *c)
 {
     hit(layout);
-    c->r[A2] = first_block;
-    c->r[A3] = initial_table;
-    c->r[A4] = 10;
-    return read_initial_image(c);
-}
-
-int position_initial_image(gsp_t *c)
-{
     auto &r = c->r;
-    r[A0] = gsp_ld(c, r[A3], 1);
-    r[A3] += c->fs[1];
-    gsp_st(c, r[A2] + kDestination, 1, r[A0]);
-    r[A2] = gsp_add(c, r[A2], kStride, 0);
-    if (--r[A4]) return read_initial_image(c);
-
-    // SETUP_LOGOS receives the first free block. Disable the four logos and forty chips before handing it over.
-    r[A0] = 0;
-    for (unsigned i = 0; i < 44; ++i) {
-        gsp_st(c, r[A2] + kSource, 1, 0);
-        gsp_st(c, r[A2], 1, 0);
+    r[A2] = first_block;
+    r[A3] = initial_table;
+    for (r[A4] = 10; r[A4]; --r[A4]) {
+        r[A1] = rd_long(c, r[A3]);
+        r[A3] += 32;
+        {
+            const Frame frame(c);
+            if (!init_block_image(c)) return false;
+        }
+        wr_long(c, r[A2] + kDestination, rd_long(c, r[A3]));
+        r[A3] += 32;
         r[A2] += kStride;
     }
-    r[A2] = gsp_sub(c, r[A2], 44 * kStride, 0);
-    return returns(c);
-}
 
+    // A2 passes the first free block to SETUP_LOGOS after disabling four logos and forty chips.
+    r[A0] = 0;
+    for (unsigned i = 0; i < 44; ++i) {
+        const auto block = r[A2] + i * kStride;
+        wr_long(c, block + kSource, 0);
+        wr_long(c, block, 0);
+    }
+    gsp_sub(c, r[A2] + 44 * kStride, 44 * kStride, 0); // flags returned with the first logo slot
+    return true;
+}
 struct {
     uint32_t sound, speed, delay, display, idle, renderer, ignore, shake, watch_pal, powerup, getprc,
-             blocks, logos, buttons, chips, shaker, close, powers, slide_wake, finish_wake, scroll_return;
+             logos, buttons, chips, shaker, close, powers, slide_wake, finish_wake, scroll_return;
 } door;
-constexpr uint32_t kOpenedSound = 0xff9aaad0u, kOpened = 0xff9aad90u;
 constexpr uint32_t kNormalDelay = 20, kFastDelay = 200 / kNormalDelay;
 Probe start_open("OPEN_PROGRESS_SCREEN: open"), start_close("CLOSE_PROGRESS_SCREEN: close"),
     fast("CLOSE_PROGRESS_SCREEN: fast"), impact("CLOSE_PROGRESS_SCREEN: chips and shake");
 
 int reset_renderer(gsp_t *c)
 {
-    c->r[A0] = native::mov(c, door.renderer);
-    gsp_st(c, door.display, 1, c->r[A0]);
+    c->r[A0] = door.renderer;
+    c->n = c->r[A0] >> 31;
+    c->z = c->v = 0;
+    wr_long(c, door.display, c->r[A0]);
     return returns(c);
 }
 
 int open_screen(gsp_t *c)
 {
     hit(start_open);
-    c->r[A0] = 16;
-    return native::call_original(c, door.sound, kOpenedSound);
-}
-
-int start_opening_slide(gsp_t *c)
-{
+    if (!call(c, door.sound, {{A0, 16}})) return 1;
     c->r[A8] = rd_word(c, door.delay);
-    c->r[A9] = gsp_sub(c, 0, rd_word(c, door.speed), 0);
-    return slide_blocks(c);
-}
-
-int open_last_tick(gsp_t *c)
-{
-    return sleep(c, prcslp, 1, kOpened);
+    c->r[A9] = 0u - rd_word(c, door.speed);
+    return open_slide(c);
 }
 
 int return_to_process(gsp_t *c, uint32_t following_pc)
@@ -263,29 +234,20 @@ int return_to_process(gsp_t *c, uint32_t following_pc)
 
 int finish_open(gsp_t *c)
 {
-    c->r[A1] = native::mov(c, door.idle);
-    gsp_st(c, door.display, 1, c->r[A1]);
+    c->r[A1] = door.idle;
+    wr_long(c, door.display, c->r[A1]);
     c->r[A0] = 0;
     c->z = 1;
-    gsp_st(c, top, 1, 0);
-    gsp_st(c, bottom, 1, 0);
-    gsp_st(c, door.ignore, 0, 0);
+    wr_long(c, top, 0);
+    wr_long(c, bottom, 0);
+    wr_word(c, door.ignore, 0);
     return return_to_process(c, door.close);
 }
 
 // A8 and A9 are the slide count and speed retained by the scheduler across each tick.
 int close_slide(gsp_t *c)
 {
-    hit(slide);
-    wr_long(c, right_edge, rd_long(c, bottom));
-    wr_long(c, left_edge, rd_long(c, top));
-    for (unsigned index = 0; index < 14; ++index) {
-        c->r[A2] = first_block + index * kStride;
-        move_block(c);
-    }
-    c->r[A10] = 0; // The scheduler saves the exhausted block count with A8, A9 and A11.
-    wr_long(c, bottom, rd_long(c, right_edge));
-    wr_long(c, top, rd_long(c, left_edge));
+    move_panel_blocks(c, false);
     return sleep(c, prcslp, 1, door.slide_wake);
 }
 
@@ -299,7 +261,11 @@ int close_screen(gsp_t *c)
     for (unsigned i = 0; i < 26; ++i) wr_long(c, palette_slots + i * kPaletteStride, 0);
     wr_word(c, door.ignore, 1);
     // INIT_BLOC returns the first logo slot in A2.
-    if (!call(c, door.blocks) || !call(c, door.logos) ||
+    {
+        const Frame frame(c);
+        if (!init_blocks(c)) return 1;
+    }
+    if (!call(c, door.logos) ||
         !call(c, door.sound, {{A0, 0x35}}) || !call(c, door.buttons)) return 1;
     const bool accelerated = c->r[A0] != 0;
     if (accelerated) hit(fast);
@@ -347,7 +313,7 @@ bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     door = {s("triple_sound"), s("WHAT_SPEED"), s("WHAT_DELAY"), s("WHICH_SCREEN"), s("DUMRETS"),
             s("BLAST_OUT_PROGRESS_TRANS"), s("IGNORE_SPECIAL"), s("SCREEN_SHAKE"), s("LOOK_FOR_PALS"),
-            s("powerup_check"), s("GETPRC"), s("INIT_BLOC"), s("SETUP_LOGOS"), s("get_all_buttons_cur2"),
+            s("powerup_check"), s("GETPRC"), s("SETUP_LOGOS"), s("get_all_buttons_cur2"),
             s("CREATE_BITS"), s("SHAKE_MY_WORLD"), s("CLOSE_PROGRESS_SCREEN"), s("JUST_LOOK_FOR_POWERS"),
             s("PROGRESS::MOVE_NEXT_BLOC.wake1"), s("PROGRESS::JUST_LOOK_FOR_POWERS.wake"), s("EXIT_PROGRESS") + 112};
     // The JSRP occupies 112 bits. CALLA del_progress_icon and RETP occupy the remaining 96.
@@ -355,8 +321,10 @@ bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
         error = "unexpected layout of the EXIT_PROGRESS process return";
         return false;
     }
-    initial_table = s("INIT_BLOC_TAB"); init_image = s("INIT_BLOC_STUFF");
-    palette_slots = s("PAL_BLOC_START"); get_slot = s("GET_PAL_BLOC"); get_palette = s("pal_getf");
+    initial_table = s("INIT_BLOC_TAB");
+    opening_tick = s("PROGRESS::OPEN_NEXT_BLOC.wake1");
+    opening_finish = s("PROGRESS::OPEN_NEXT_BLOC.wake2");
+    palette_slots = s("PAL_BLOC_START"); get_palette = s("pal_getf");
     first_block = s("PROG_BLOC_START");
     move_entry = s("MOVE_BLOC");
     top = s("TOP_LEFT"); bottom = s("BOT_RIGHT");
@@ -366,17 +334,15 @@ bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
     const Entry entries[] = {
         {s("RESETUP_PROGRESS"), reset_renderer, "RESETUP_PROGRESS"},
         {s("OPEN_PROGRESS_SCREEN"), open_screen, "OPEN_PROGRESS_SCREEN"}, {door.close, close_screen, "CLOSE_PROGRESS_SCREEN"},
-        {kOpenedSound, start_opening_slide, "OPEN_PROGRESS_SCREEN: sound played"},
-        {kOpenEnd, open_last_tick, "OPEN_PROGRESS_SCREEN: last tick"}, {kOpened, finish_open, "OPEN_PROGRESS_SCREEN: return"},
+        {opening_tick, slide_wake, "OPEN_PROGRESS_SCREEN: slide wake"},
+        {opening_finish, finish_open, "OPEN_PROGRESS_SCREEN: return"},
         {door.slide_wake, close_slide_wake, "CLOSE_PROGRESS_SCREEN: slide wake"},
         {door.powers, wait_for_powers, "JUST_LOOK_FOR_POWERS"},
         {door.finish_wake, finish_close, "CLOSE_PROGRESS_SCREEN: return"},
         {move_entry, [](gsp_t *c) { move_block(c); return returns(c); }, "MOVE_BLOC"},
-        {s("OPEN_ACROSS_MORE"), slide_blocks, "OPEN_ACROSS_MORE"}, {s("OPEN_NEXT_BLOC"), next_block, "OPEN_NEXT_BLOC"},
-        {kOpenReturn, block_moved, "OPEN_NEXT_BLOC: return"}, {kOpenWake, slide_wake, "OPEN_ACROSS_MORE: wake"},
-        {s("INIT_BLOC"), init_blocks, "INIT_BLOC"}, {init_image, init_block_image, "INIT_BLOC_STUFF"},
-        {get_slot, get_palette_slot, "GET_PAL_BLOC"}, {kAfterGetPalette, palette_allocated, "GET_PAL_BLOC: allocated"},
-        {kAfterSlot, block_palette_ready, "INIT_BLOC_STUFF: palette ready"}, {kAfterImage, position_initial_image, "INIT_BLOC: position"}
+        {s("INIT_BLOC"), [](gsp_t *c) { return init_blocks(c) ? returns(c) : 1; }, "INIT_BLOC"},
+        {s("INIT_BLOC_STUFF"), [](gsp_t *c) { return init_block_image(c) ? returns(c) : 1; }, "INIT_BLOC_STUFF"},
+        {s("GET_PAL_BLOC"), [](gsp_t *c) { return get_palette_slot(c) ? returns(c) : 1; }, "GET_PAL_BLOC"}
     };
     if (!error.empty()) return false;
     for (const auto &[addr, fn, name] : entries) {

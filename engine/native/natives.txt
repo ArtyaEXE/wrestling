@@ -560,13 +560,12 @@ PROGRESS::__blk462.loop1.wake
 PROGRESS::__blk462.loop2.wake
 RESETUP_PROGRESS
 OPEN_PROGRESS_SCREEN
+PROGRESS::OPEN_NEXT_BLOC.wake1
+PROGRESS::OPEN_NEXT_BLOC.wake2
 CLOSE_PROGRESS_SCREEN
 PROGRESS::MOVE_NEXT_BLOC.wake1
 PROGRESS::JUST_LOOK_FOR_POWERS.wake
 JUST_LOOK_FOR_POWERS
-0xFF9AAAD0   # progress doors: opening sound played
-0xFF9AAD50   # progress doors: last opening tick
-0xFF9AAD90   # progress doors: return after opening
 SETUP_LOGOS
 FIND_LOGO_IMAGE
 SETUP_THIS_LOGO_DAG
@@ -584,9 +583,6 @@ SETUP_THIS_LOGO_DAG
 0xFF9AED90   # SETUP_LOGOS: measure height
 0xFF9AEF80   # SETUP_LOGOS: place vertically
 GET_PAL_BLOC
-0xFF9AA9C0   # GET_PAL_BLOC: return of pal_getf
-0xFF9AFC40   # INIT_BLOC_STUFF: return of GET_PAL_BLOC
-0xFF9AF9A0   # INIT_BLOC: return of INIT_BLOC_STUFF
 MOVE_BLOC
 LOOK_FOR_PALS
 CHECK_BUT_DOWN
@@ -599,10 +595,6 @@ DO_CROWD_FLASH
 0xFF9B1550   # DO_CROWD_FLASH: return of SLEEP
 0xFF9B15A0   # DO_CROWD_FLASH: return of setup_back_anim
 0xFF9B1670   # DO_CROWD_FLASH: back from ANIM_CROWD
-OPEN_ACROSS_MORE
-OPEN_NEXT_BLOC
-0xFF9AAC20   # OPEN_NEXT_BLOC: return of MOVE_BLOC
-0xFF9AAD30   # OPEN_ACROSS_MORE: return of SLEEPK 1
 0xFF9B5490   # palette_cycle: #pc_loop
 0xFF9B54E0   # palette_cycle: return of pal_getf
 0xFF9B5590   # palette_cycle: return of SLEEPK 4

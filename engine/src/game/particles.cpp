@@ -1,0 +1,109 @@
+// SPECIAL.ASM: particle movement in world coordinates and projection onto foreground sprites.
+#include "game/particles.h"
+#include "xlat/eq.h"
+
+namespace wwf::game {
+namespace {
+namespace P = eq::special;
+namespace D = eq::display;
+uint32_t frame_count;
+native::Probe stepped("sp_velocity_add: moved"), bounced("sp_standard_bounce: off the ground"),
+              outside("sp_update_pos: outside, below the mat"), single_outside("sp_update_pos_single: outside, below the mat");
+
+void project(gsp_t *c, bool with_shadow)
+{
+    const auto process = c->r[A13];
+    const auto sprite = rd_long(c, process + P::SP_OBJ);
+    c->r[A8] = sprite;
+    if (with_shadow) c->r[A9] = rd_long(c, process + P::SP_SHADOW_OBJ);
+    auto depth = rd_long(c, process + P::SP_OBJ_ZPOS) | (0x1000u << 16);
+    c->r[A14] = rd_word(c, process + P::SP_INRING);
+    if (c->r[A14] && static_cast<int32_t>(depth) <= (0x15ac << 16)) {
+        native::hit(with_shadow ? outside : single_outside);
+        depth -= 0x1e5u << 16;
+    }
+    wr_long(c, sprite + D::OZVAL, depth);
+    const auto x = rd_long(c, process + P::SP_OBJ_XPOS);
+    wr_long(c, sprite + D::OXVAL, x);
+    const auto projected_y = rd_word(c, process + P::SP_OBJ_ZPOSINT) * eq::ring::Y_SCALE_MULTIPLIER;
+    c->r[A0] = rd_long(c, process + P::SP_OBJ_YPOS);
+    c->r[A1] = gsp_sub(c, projected_y, c->r[A0], 0);
+    c->r[A2] = projected_y;
+    wr_long(c, sprite + D::OYVAL, c->r[A1]);
+    if (with_shadow) {
+        const auto shadow = c->r[A9];
+        wr_long(c, shadow + D::OZVAL, depth);
+        wr_long(c, shadow + D::OXVAL, x);
+        c->r[A2] = gsp_sub(c, projected_y, rd_long(c, process + P::SP_GROUND_Y), 0);
+        wr_long(c, shadow + D::OYVAL, c->r[A2]);
+        const auto whole_x = rd_word(c, shadow + D::OXPOS);
+        c->r[A1] = rd_word(c, shadow + D::OYPOS) & 1;
+        c->r[A0] = ((whole_x & ~1u) | (rd_word(c, frame_count) & 1)) ^ c->r[A1];
+        wr_word(c, shadow + D::OXPOS, c->r[A0]);
+    }
+    const auto control = rd_word(c, process + P::SP_OBJCONTROL);
+    GSP_NZ(c, control);
+    c->v = 0;
+    c->r[A7] = control & 0x3fu;
+    c->z = !c->r[A7];
+    gsp_wr(c, sprite + D::OCTRL, 6, c->r[A7]);
+    c->fs[0] = 16;
+    c->fe[0] = 1;
+}
+
+template<void (*Routine)(gsp_t *)>
+int entry(gsp_t *c) { Routine(c); return returns(c); }
+} // namespace
+
+void advance_particle(gsp_t *c)
+{
+    native::hit(stepped);
+    const auto process = c->r[A13];
+    wr_long(c, process + P::SP_OBJ_XPOS, rd_long(c, process + P::SP_OBJ_XPOS) + rd_long(c, process + P::SP_OBJ_XVEL));
+    c->r[A14] = rd_long(c, process + P::SP_GRAVITY);
+    const auto vy = rd_long(c, process + P::SP_OBJ_YVEL) - c->r[A14];
+    wr_long(c, process + P::SP_OBJ_YVEL, vy);
+    wr_long(c, process + P::SP_OBJ_YPOS, rd_long(c, process + P::SP_OBJ_YPOS) + vy);
+    c->r[A0] = rd_long(c, process + P::SP_OBJ_ZVEL);
+    c->r[A1] = gsp_add(c, rd_long(c, process + P::SP_OBJ_ZPOS), c->r[A0], 0);
+    wr_long(c, process + P::SP_OBJ_ZPOS, c->r[A1]);
+}
+
+void bounce_particle(gsp_t *c)
+{
+    const auto process = c->r[A13];
+    c->r[A0] = rd_long(c, process + P::SP_OBJ_YVEL);
+    GSP_NZ(c, c->r[A0]);
+    c->v = 0;
+    if (static_cast<int32_t>(c->r[A0]) > 0) return;
+    c->r[A1] = rd_long(c, process + P::SP_OBJ_YPOS);
+    c->r[A14] = rd_long(c, process + P::SP_GROUND_Y);
+    gsp_sub(c, c->r[A14], c->r[A1], 0);
+    if (static_cast<int32_t>(c->r[A1]) >= static_cast<int32_t>(c->r[A14])) return;
+    native::hit(bounced);
+    wr_long(c, process + P::SP_OBJ_YPOS, c->r[A14]);
+    c->r[A0] = gsp_sub(c, 0, gsp_sra(c, c->r[A0], 1), 0);
+    wr_long(c, process + P::SP_OBJ_YVEL, c->r[A0]);
+}
+
+void place_particle(gsp_t *c) { project(c, false); }
+void place_particle_with_shadow(gsp_t *c) { project(c, true); }
+
+bool register_particle_motion(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    frame_count = s("PCNT");
+    const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("sp_velocity_add"), entry<advance_particle>}, {s("sp_standard_bounce"), entry<bounce_particle>},
+        {s("sp_update_pos_single"), entry<place_particle>}, {s("sp_update_pos"), entry<place_particle_with_shadow>}
+    };
+    if (!error.empty()) return false;
+    for (auto [addr, fn] : entries) {
+        if (!gsp_native_register(addr, 1, fn, "SPECIAL: particle motion")) {
+            error = "cannot register particle motion";
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace wwf::game

@@ -132,6 +132,7 @@ add_library(wwf_runtime OBJECT
   src/game/channel_volume.cpp
   src/game/dcs_logo.cpp
   src/game/text_render.cpp
+  src/game/particles.cpp
   src/game/select_clock.cpp
   src/game/select_messages.cpp
   src/game/select_cursor.cpp

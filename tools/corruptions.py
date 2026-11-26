@@ -1008,6 +1008,13 @@ CORR = {
         ('im image no flip', "    gsp_st(c, r[A8] + kOctrl, 0, r[A3]);\n    c->fs[0] = 16;", "    c->fs[0] = 16;", 'images (C++)'),
     ],
     'engine/src/game/arena_flashes.cpp': [
+        ('high camera poll delay', 'arena.sleep, 5, camera_check_wake', 'arena.sleep, 4, camera_check_wake', 'maybe_do_flashes: a check'),
+        ('high camera cooldown delay', 'arena.sleep, 30, camera_cooldown_wake', 'arena.sleep, 29, camera_cooldown_wake', 'maybe_do_flashes: high camera'),
+        ('high camera resume after cooldown', 'arena.sleep, 30, camera_cooldown_wake', 'arena.sleep, 30, camera_check_wake', 'maybe_do_flashes: high camera'),
+        ('high camera include boundary', 'static_cast<int32_t>(c->r[A0]) > static_cast<int32_t>(threshold)', 'static_cast<int32_t>(c->r[A0]) >= static_cast<int32_t>(threshold)', 'maybe_do_flashes: high camera'),
+        ('high camera lose fraction', 'gsp_sub(c, c->r[A0], threshold, 0);', 'c->r[A0] &= 0xffff0000u;\n    gsp_sub(c, c->r[A0], threshold, 0);', 'maybe_do_flashes: a check'),
+        ('high camera keep running', 'return die(c, arena.die);\n    }\n    constexpr uint32_t threshold', 'return wait_for_high_camera(c);\n    }\n    constexpr uint32_t threshold', 'maybe_do_flashes: reduced effects'),
+        ('high camera wrong series', 'if (!request_flashes<true>(c)) return 1;', 'if (!request_flashes<false>(c)) return 1;', 'maybe_do_flashes: high camera'),
         ('flash series child ID', 'create(c, eq::game::FLASH_PID, arena.series)', 'create(c, 0, arena.series)', 'START_FLASHES: normal'),
         ('do_flash bog', 'if (c->r[A14]) return returns(c);\n    if (!gsp_sub', 'if (false) return returns(c);\n    if (!gsp_sub', 'DO_FLASH: a crowd flash'),
         ('crowd flash hide', 'rd_word(c, y) - 250', 'rd_word(c, y) - 249', 'DO_CROWD_FLASH: a flash'),

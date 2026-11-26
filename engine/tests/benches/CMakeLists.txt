@@ -33,7 +33,7 @@ function(module_bench module)
   add_dependencies(check_benches check_${module})
 endfunction()
 
-module_bench(arena_flashes camera_flash crowd_flash flash)
+module_bench(arena_flashes camera_flash crowd_flash flash high_camera)
 module_bench(attract_scenes attract_scene rotating_text)
 module_bench(cabinet_input switch_queue coin_chutes cabinet_input)
 module_bench(camera camera)

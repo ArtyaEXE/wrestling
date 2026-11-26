@@ -88,7 +88,8 @@ ck_climb_out_side
 idiot_check
 __blk204#climb
 maybe_do_flashes
-0xFF844E10   # maybe_do_flashes: return of SLEEPK 5
+WRESTLE2::__blk463.top.wake1
+WRESTLE2::__blk463.top.wake2
 insert_special_objlist
 delete_special_objlist
 sp_create_obj

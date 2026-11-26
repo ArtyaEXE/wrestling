@@ -19,45 +19,7 @@ namespace {
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
 constexpr uint32_t PRCLSP_A = 0xFF818490u;
-constexpr uint32_t WORLDTLY = 0x01000150u;
 constexpr uint32_t PRCSLP_A = 0xFF818480u;
-
-// WRESTLE2.ASM maybe_do_flashes: every 5 ticks, while the view is not up high (WORLDTLY > -0x69), nothing; up there:
-// START_HI_FLASHES (the original) and 30 ticks. reduce_bog: it dies (the original).
-constexpr uint32_t MDF_TOP = 0xFF844DD0u, MDF_WAKE = 0xFF844E10u, MDF_FLASH = 0xFF844EC0u, MDF_DIE = 0xFF844F40u,
-                   REDUCE_BOG = 0x010F43F0u;
-Probe p_mdf("maybe_do_flashes: a check"), p_mdf_go("maybe_do_flashes: flashes (the original)");
-bool mdf_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    if (at == MDF_WAKE) goto wake;
-    for (;;) {
-        LEAF_BLK(MDF_TOP, 2);                                       // #top: SLEEPK 5
-        c->r[A0] = 5;
-        call_original(c, PRCSLP_A, MDF_WAKE);
-        return false;
-    wake:
-        hit(p_mdf);
-        LEAF_BLK(MDF_WAKE, 2);
-        c->r[A1] = mov_ld(c, REDUCE_BOG, 0);
-        if (!c->z) {
-            continue_original(c, MDF_DIE);
-            return false;
-        }
-        LEAF_BLK(0xFF844E50u, 3);
-        c->r[A0] = mov_ld(c, WORLDTLY, 1);
-        gsp_sub(c, c->r[A0], 0xFF97u << 16, 0);  // [-105,0] (an XY constant, not an address)
-        if (!is_gt(c)) {
-            hit(p_mdf_go);
-            continue_original(c, MDF_FLASH);
-            return false;
-        }
-    }
-}
-template <uint32_t A>
-bool mdf_entry(gsp_t *c, Blocks &blk)
-{
-    return mdf_at(c, blk, A);
-}
 
 // UTIL.ASM get_all_buttons_cur2: the buttons held by player 1 or 2 (get_but_val_cur of each, ORed) -> a0, Z if none.
 constexpr uint32_t GABC2 = 0xFF814420u, GABC2_R1 = 0xFF814470u, GABC2_R2 = 0xFF8144C0u;
@@ -506,8 +468,7 @@ bool register_idle_loops(const SymbolLookup &sym, std::string &error)
             if (error.empty()) error = std::string("not laid out as expected (idle loops): ") + name;
             return false;
         }
-    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{MDF_TOP, leaf_entry<mdf_entry<MDF_TOP>>},
-                                   {GABC2, leaf_entry<get_all_buttons_cur2>},
+    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{GABC2, leaf_entry<get_all_buttons_cur2>},
                                    {GABC, leaf_entry<get_all_cur<GABC, get_but_val_cur>>},
                                    {GASC, leaf_entry<get_all_cur<GASC, get_stick_val_cur>>},
                                    {GABC2_R1, leaf_entry<gabc2_entry<GABC2_R1>>},
@@ -546,8 +507,7 @@ bool register_idle_loops(const SymbolLookup &sym, std::string &error)
                                    {pin::ZOUT_DONE, leaf_entry<pin_entry<pin::ZOUT_DONE>>},
                                    {pin::ZOUT_DEL2, leaf_entry<pin_entry<pin::ZOUT_DEL2>>},
                                    {pin::DIE, leaf_entry<pin_entry<pin::DIE>>},
-                                   {WD_WAKE, leaf_entry<wait_die_entry<WD_WAKE>>},
-                                   {MDF_WAKE, leaf_entry<mdf_entry<MDF_WAKE>>}}) {
+                                   {WD_WAKE, leaf_entry<wait_die_entry<WD_WAKE>>}}) {
         if (!gsp_native_register(addr, 1, fn, "idle processes")) {
             error = "cannot register idle process";
             return false;

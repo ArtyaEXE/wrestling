@@ -9,33 +9,70 @@ namespace {
 struct {
     uint32_t flag, reduce, top, status, opponents, series, flash, percent, sleep, die;
 } arena;
-uint32_t series_wake;
+uint32_t series_wake, camera_check_wake, camera_cooldown_wake;
 native::Probe normal("START_FLASHES: normal"), high("START_HI_FLASHES: high"),
     skip("SET_GAME_FLASHES: gated"), tick("SET_GAME_FLASHES2: a tick"), spawned("SET_GAME_FLASHES2: a flash");
 
 template<bool High>
-int request_flashes(gsp_t *c)
+bool request_flashes(gsp_t *c)
 {
     // The original callers can inspect A0, A14 and the flags on the early returns.
     c->r[A0] = rd_word(c, arena.flag);
     GSP_NZ(c, c->r[A0]);
     c->v = 0;
-    if (c->r[A0]) return returns(c);
+    if (c->r[A0]) return true;
     c->r[A14] = rd_word(c, arena.reduce);
     GSP_NZ(c, c->r[A14]);
-    if (c->r[A14]) return returns(c);
+    if (c->r[A14]) return true;
     if (!High) {
         c->r[A0] = rd_long(c, arena.top);
         gsp_sub(c, c->r[A0], 0x19c000, 0);
-        if (static_cast<int32_t>(c->r[A0]) > 0x19c000) return returns(c);
+        if (static_cast<int32_t>(c->r[A0]) > 0x19c000) return true;
     }
     native::hit(High ? high : normal);
     c->r[A8] = High ? 40 : 18;
     c->r[A9] = High ? 1000 : 500;
-    if (!create(c, eq::game::FLASH_PID, arena.series)) return 1;
+    if (!create(c, eq::game::FLASH_PID, arena.series)) return false;
     c->r[A0] = 1;
     wr_word(c, arena.flag, 1);
-    return returns(c);
+    return true;
+}
+
+template<bool High>
+int flash_request_entry(gsp_t *c)
+{
+    return request_flashes<High>(c) ? returns(c) : 1;
+}
+
+native::Probe check_height("maybe_do_flashes: a check"), request_high("maybe_do_flashes: high camera"),
+              stop_checking("maybe_do_flashes: reduced effects");
+
+int wait_for_high_camera(gsp_t *c)
+{
+    return sleep(c, arena.sleep, 5, camera_check_wake);
+}
+
+int check_high_camera(gsp_t *c)
+{
+    native::hit(check_height);
+    c->r[A1] = rd_word(c, arena.reduce);
+    GSP_NZ(c, c->r[A1]);
+    c->v = 0;
+    if (c->r[A1]) {
+        native::hit(stop_checking);
+        return die(c, arena.die);
+    }
+    constexpr uint32_t threshold = 0u - (105u << 16);
+    c->r[A0] = rd_long(c, arena.top);
+    gsp_sub(c, c->r[A0], threshold, 0);
+    if (static_cast<int32_t>(c->r[A0]) > static_cast<int32_t>(threshold))
+        return wait_for_high_camera(c);
+    native::hit(request_high);
+    {
+        Frame frame(c);
+        if (!request_flashes<true>(c)) return 1;
+    }
+    return sleep(c, arena.sleep, 30, camera_cooldown_wake);
 }
 
 int end_series(gsp_t *c)
@@ -180,6 +217,8 @@ bool register_arena_flashes(const SymbolLookup &sym, std::string &error)
     bind_process_lists(s);
     bind_object_lists(s);
     series_wake = s("PROGRESS::NO_CREATE_RANDOM_G.wake");
+    camera_check_wake = s("WRESTLE2::__blk463.top.wake1");
+    camera_cooldown_wake = s("WRESTLE2::__blk463.top.wake2");
     camera = {s("WORLDTLX"), s("GAMSTATE"), s("flash1"), s("triple_sound"),
               s("FLASH_TYPE_1"), s("FLASH_TYPE_2"),
               s("DO_CROWD_FLASH"), s("CROWD_FLASH_ANIM"), s("PROGRESS::DO_CROWD_FLASH.wake"),
@@ -192,10 +231,13 @@ bool register_arena_flashes(const SymbolLookup &sym, std::string &error)
              s("RANDOM_GAME_FLASHES"), s("RNDPER"), s("PRCSLP"), s("SUCIDE")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
+        {s("maybe_do_flashes"), wait_for_high_camera, "maybe_do_flashes"},
+        {camera_check_wake, check_high_camera, "maybe_do_flashes: check"},
+        {camera_cooldown_wake, wait_for_high_camera, "maybe_do_flashes: cooldown"},
         {s("DO_FLASH"), start_crowd_flash, "DO_FLASH"}, {camera.process, hide_crowd_flash, "DO_CROWD_FLASH"},
         {camera.wake, show_crowd_flash, "DO_CROWD_FLASH: wake"},
         {arena.flash, camera_flash<true>, "RANDOM_GAME_FLASHES"}, {s("RANDOM_FLASHES"), camera_flash<false>, "RANDOM_FLASHES"},
-        {s("START_FLASHES"), request_flashes<false>, "START_FLASHES"}, {s("START_HI_FLASHES"), request_flashes<true>, "START_HI_FLASHES"},
+        {s("START_FLASHES"), flash_request_entry<false>, "START_FLASHES"}, {s("START_HI_FLASHES"), flash_request_entry<true>, "START_HI_FLASHES"},
         {arena.series, check_match, "SET_GAME_FLASHES"},
         {series_wake, wake_flash, "SET_GAME_FLASHES2: wake"}
     };

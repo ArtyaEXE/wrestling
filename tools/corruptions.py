@@ -764,13 +764,13 @@ CORR = {
         ('crowd wrong error argument', '{A1, a3}, {A2, 2}', '{A1, a4}, {A2, 2}', 'ANIBOBJ_B: invalid image'),
     ],
     'engine/src/game/ladder_logos.cpp': [
-        ('logo horizontal center', '((200u - r[A3]) >> 1)', '((198u - r[A3]) >> 1)', 'SETUP_LOGOS: ladder opponents'),
-        ('logo rival wrong player', 'Panel::Rival, r[A1]', 'Panel::Rival, rd_word(c, logo.p1)', 'SETUP_LOGOS: head to head'),
-        ('logo rumble bottom offset', 'Panel::RumbleBottom ? 128u : 0u', 'Panel::RumbleBottom ? 127u : 0u', 'SETUP_LOGOS: rumble pair'),
+        ('logo horizontal center', '((200u - rd_word', '((198u - rd_word', 'SETUP_LOGOS: ladder opponents'),
+        ('logo rival wrong player', 'lookup(c, p2), kRight', 'lookup(c, p1), kRight', 'SETUP_LOGOS: head to head'),
+        ('logo rumble bottom offset', 'kLeft, 128, 128', 'kLeft, 127, 128', 'SETUP_LOGOS: rumble pair'),
         ('logo challenge image', 'kChallenge = 9', 'kChallenge = 8', 'SETUP_LOGOS: final challenge'),
         ('logo measures extra gap', 'uint32_t(-15)', 'uint32_t(-13)', 'SETUP_LOGOS: ladder opponents'),
-        ('logo overwrites x', 'kDestination + 16, 0, c->r[A11]', 'kDestination, 0, c->r[A11]', 'SETUP_LOGOS: ladder opponents'),
-        ('logo reuses first opponent', 'c->r[A10] >>= 8;', 'c->r[A10] >>= 0;', 'SETUP_LOGOS: ladder opponents'),
+        ('logo overwrites x', 'block + kDestination + 16, y', 'block + kDestination, y', 'SETUP_LOGOS: ladder opponents'),
+        ('logo reuses first opponent', 'indices >>= 8;', 'indices >>= 0;', 'SETUP_LOGOS: ladder opponents'),
     ],
     'engine/src/game/ladder_blocks.cpp': [
         ('door opening sound', 'door.sound, {{A0, 16}}', 'door.sound, {{A0, 17}}', 'OPEN_PROGRESS_SCREEN: open'),

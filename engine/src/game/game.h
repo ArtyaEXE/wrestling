@@ -108,6 +108,8 @@ bool display_independent_choices(gsp_t *c);
 int start_independent_choice(gsp_t *c);
 int return_from_independent_choice(gsp_t *c, uint32_t parent);
 bool create_ladder_chips(gsp_t *c);
+bool setup_ladder_logos(gsp_t *c);
+bool init_ladder_block_image(gsp_t *c);
 bool get_ladder_palette_slot(gsp_t *c);
 bool update_ladder_images(gsp_t *c);    // progress_screen.cpp
 int close_ladder_from_scroll(gsp_t *c); // starts the sleeping close process

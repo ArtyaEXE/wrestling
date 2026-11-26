@@ -474,21 +474,6 @@ PROGRESS::MOVE_NEXT_BLOC.wake1
 PROGRESS::JUST_LOOK_FOR_POWERS.wake
 JUST_LOOK_FOR_POWERS
 SETUP_LOGOS
-FIND_LOGO_IMAGE
-SETUP_THIS_LOGO_DAG
-0xFF9AE900   # SETUP_LOGOS: player image
-0xFF9AE990   # SETUP_LOGOS: player placed
-0xFF9AE2F0   # SETUP_LOGOS: rival image
-0xFF9AE440   # SETUP_LOGOS: rumble first image
-0xFF9AE4D0   # SETUP_LOGOS: rumble first placed
-0xFF9AE560   # SETUP_LOGOS: rumble second image
-0xFF9AE610   # SETUP_LOGOS: rumble second placed
-0xFF9AE680   # SETUP_LOGOS: challenge image
-0xFF9AEC00   # SETUP_LOGOS: opponent image
-0xFF9AEC30   # SETUP_LOGOS: opponent placed
-0xFF9AEB40   # SETUP_LOGOS: final check
-0xFF9AED90   # SETUP_LOGOS: measure height
-0xFF9AEF80   # SETUP_LOGOS: place vertically
 GET_PAL_BLOC
 MOVE_BLOC
 LOOK_FOR_PALS

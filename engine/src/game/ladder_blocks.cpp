@@ -152,8 +152,7 @@ bool get_ladder_palette_slot(gsp_t *c)
     return true;
 }
 
-namespace {
-bool init_block_image(gsp_t *c)
+bool init_ladder_block_image(gsp_t *c)
 {
     hit(image_block);
     const auto image = c->r[A1], block = c->r[A2];
@@ -173,6 +172,7 @@ bool init_block_image(gsp_t *c)
     return true;
 }
 
+namespace {
 bool init_blocks(gsp_t *c)
 {
     hit(layout);
@@ -184,7 +184,7 @@ bool init_blocks(gsp_t *c)
         r[A3] += 32;
         {
             const Frame frame(c);
-            if (!init_block_image(c)) return false;
+            if (!init_ladder_block_image(c)) return false;
         }
         wr_long(c, r[A2] + kDestination, rd_long(c, r[A3]));
         r[A3] += 32;
@@ -203,7 +203,7 @@ bool init_blocks(gsp_t *c)
 }
 struct {
     uint32_t sound, speed, delay, display, idle, renderer, ignore, shake, watch_pal, powerup, getprc,
-             logos, buttons, shaker, close, powers, slide_wake, finish_wake, scroll_return;
+             buttons, shaker, close, powers, slide_wake, finish_wake, scroll_return;
 } door;
 constexpr uint32_t kNormalDelay = 20, kFastDelay = 200 / kNormalDelay;
 Probe start_open("OPEN_PROGRESS_SCREEN: open"), start_close("CLOSE_PROGRESS_SCREEN: close"),
@@ -268,8 +268,11 @@ int close_screen(gsp_t *c)
         const Frame frame(c);
         if (!init_blocks(c)) return 1;
     }
-    if (!call(c, door.logos) ||
-        !call(c, door.sound, {{A0, 0x35}}) || !call(c, door.buttons)) return 1;
+    {
+        const Frame frame(c);
+        if (!setup_ladder_logos(c)) return 1;
+    }
+    if (!call(c, door.sound, {{A0, 0x35}}) || !call(c, door.buttons)) return 1;
     const bool accelerated = c->r[A0] != 0;
     if (accelerated) hit(fast);
     c->r[A8] = accelerated ? kFastDelay : kNormalDelay;
@@ -320,7 +323,7 @@ bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     door = {s("triple_sound"), s("WHAT_SPEED"), s("WHAT_DELAY"), s("WHICH_SCREEN"), s("DUMRETS"),
             s("BLAST_OUT_PROGRESS_TRANS"), s("IGNORE_SPECIAL"), s("SCREEN_SHAKE"), s("LOOK_FOR_PALS"),
-            s("powerup_check"), s("GETPRC"), s("SETUP_LOGOS"), s("get_all_buttons_cur2"),
+            s("powerup_check"), s("GETPRC"), s("get_all_buttons_cur2"),
             s("SHAKE_MY_WORLD"), s("CLOSE_PROGRESS_SCREEN"), s("JUST_LOOK_FOR_POWERS"),
             s("PROGRESS::MOVE_NEXT_BLOC.wake1"), s("PROGRESS::JUST_LOOK_FOR_POWERS.wake"), s("EXIT_PROGRESS") + 112};
     // The JSRP occupies 112 bits. CALLA del_progress_icon and RETP occupy the remaining 96.
@@ -348,7 +351,7 @@ bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
         {door.finish_wake, finish_close, "CLOSE_PROGRESS_SCREEN: return"},
         {move_entry, [](gsp_t *c) { move_block(c); return returns(c); }, "MOVE_BLOC"},
         {s("INIT_BLOC"), [](gsp_t *c) { return init_blocks(c) ? returns(c) : 1; }, "INIT_BLOC"},
-        {s("INIT_BLOC_STUFF"), [](gsp_t *c) { return init_block_image(c) ? returns(c) : 1; }, "INIT_BLOC_STUFF"},
+        {s("INIT_BLOC_STUFF"), [](gsp_t *c) { return init_ladder_block_image(c) ? returns(c) : 1; }, "INIT_BLOC_STUFF"},
         {s("GET_PAL_BLOC"), [](gsp_t *c) { return get_ladder_palette_slot(c) ? returns(c) : 1; }, "GET_PAL_BLOC"}
     };
     if (!error.empty()) return false;

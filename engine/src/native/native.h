@@ -256,7 +256,6 @@ bool register_pal(const SymbolLookup &sym, std::string &error);
 bool register_shaker(const SymbolLookup &sym, std::string &error);
 bool register_waits(const SymbolLookup &sym, std::string &error);
 bool register_cmos(const SymbolLookup &sym, std::string &error);
-bool register_select(const SymbolLookup &sym, std::string &error);
 bool register_watchers(const SymbolLookup &sym, std::string &error);
 bool register_idle_loops(const SymbolLookup &sym, std::string &error);
 bool register_util_misc(const SymbolLookup &sym, std::string &error);

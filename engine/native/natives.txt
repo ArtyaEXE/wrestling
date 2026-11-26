@@ -257,7 +257,6 @@ HSTD::no_need_for_timer.wake
 HSTD::select_set.wake
 clock_digits
 SELECT::__blk355.loop.wake
-setup_clock_sound
 0xFF8AD940   # snd_update: channel 1 (after the quantum ran out there)
 0xFF8ADAA0   # snd_update: sup2
 0xFF8ADC00   # snd_update: sup3
@@ -290,7 +289,6 @@ CREDSP
 AUDIT::COIN_LOOP.wake
 plyr_strtb1
 plyr_strtb2
-obj_off
 PROGRESS::__blk423.no_change.wake
 PROGRESS::__blk423.rr_aud_bypass.wake
 hilight
@@ -2890,20 +2888,8 @@ ADD_PIXEL_VEL
 ADD_PIXEL_ROT
 RANDOMIZE_TABLES
 get_start_down
-0xFF9779C0   # SELECT join countdown (__blk373): #loop
-0xFF977A20   # SELECT join countdown (__blk373): return of SLEEPK 1
-0xFF977AB0   # SELECT join countdown (__blk373): GET_CREDITS
-0xFF977AE0   # SELECT join countdown (__blk373): return of GET_CREDITS
-0xFF977B00   # SELECT join countdown (__blk373): a7: start counts?
-0xFF977B20   # SELECT join countdown (__blk373): his start
-0xFF977B70   # SELECT join countdown (__blk373): return of get_start_down
-0xFF977B90   # SELECT join countdown (__blk373): the other start
-0xFF977C10   # SELECT join countdown (__blk373): return of get_start_down (the other)
-0xFF977C30   # SELECT join countdown (__blk373): #skip_start_check
-0xFF977C80   # SELECT join countdown (__blk373): return of get_but_val_down
-0xFF977CA0   # SELECT join countdown (__blk373): buttons held
-0xFF977CF0   # SELECT join countdown (__blk373): return of get_but_val_cur
-0xFF977D10   # SELECT join countdown (__blk373): dsj a10,#loop
+buyin_counter
+SELECT::__blk370.loop.wake
 __blk28#left_justify
 print_string
 print_string2

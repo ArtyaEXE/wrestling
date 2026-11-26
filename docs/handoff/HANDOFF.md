@@ -137,9 +137,9 @@ engine/native/natives.txt  адреса, где переведённый код 
 
 В `src/native/wrestle.cpp` осталось восемь переходников для действующих вызовов из старых модулей. Условия секретных приёмов (`call a0`) по-прежнему исполняются из модулей бойцов.
 
-### 6.2. Старый натив (`engine/src/native/`, 10 352 строки в 30 файлах .cpp, включая код регистрации), переписать начисто
+### 6.2. Старый натив (`engine/src/native/`, 9 977 строк в 29 файлах .cpp, включая код регистрации), переписать начисто
 
-Модули `src/native/progress_screen.cpp`, `src/native/misc_procs.cpp`, `src/native/objects.cpp`, `src/native/display.cpp`, `src/native/mproc.cpp` и `src/native/dirq.cpp` полностью перенесены и убраны из сборки. В очереди `select.cpp` 438 (выбор бойца), `particles.cpp` 1026, `idle_loops.cpp` 1013, `pal.cpp`, `lifebar.cpp`, `util_misc.cpp`, `movers.cpp`, `bakgnd.cpp`, `sound.cpp`, `watchers.cpp`, `ropes.cpp`, `meters.cpp`, `anim_draw.cpp`, `cmos.cpp`, `crowd.cpp`, `screen_fx.cpp`, `waits.cpp`, `secret_actions.cpp`, `rets_blocks.cpp`, `game_loop.cpp`, `getup_meter.cpp`, `shaker.cpp`, `snd_update.cpp`, `timer.cpp`, а также `bozo_check` в `holds.cpp` и `round_award` в `strikes.cpp`.
+Модули `src/native/progress_screen.cpp`, `src/native/misc_procs.cpp`, `src/native/objects.cpp`, `src/native/display.cpp`, `src/native/mproc.cpp`, `src/native/dirq.cpp` и `src/native/select.cpp` полностью перенесены и убраны из сборки. Таймер выбора, индикатор, вспышка и отсчёт продолжения проверяются стендами `select_clock` и `select_cursor`. В очереди `particles.cpp` 1026, `idle_loops.cpp` 1019, `pal.cpp`, `lifebar.cpp`, `util_misc.cpp`, `movers.cpp`, `bakgnd.cpp`, `sound.cpp`, `watchers.cpp`, `ropes.cpp`, `meters.cpp`, `anim_draw.cpp`, `cmos.cpp`, `crowd.cpp`, `screen_fx.cpp`, `waits.cpp`, `secret_actions.cpp`, `rets_blocks.cpp`, `game_loop.cpp`, `getup_meter.cpp`, `shaker.cpp`, `snd_update.cpp`, `timer.cpp`, а также `bozo_check` в `holds.cpp` и `round_award` в `strikes.cpp`.
 
 Ещё остаются 29 редких команд ANIM и непокрытые ветки (их список — в `docs/REWRITE.md`). Перед ними нужен заход на покрытие: monkey-сценарии за каждого бойца и режима.
 

@@ -35,7 +35,7 @@ endfunction()
 
 module_bench(arena_flashes camera_flash crowd_flash flash)
 module_bench(attract_scenes attract_scene rotating_text)
-module_bench(cabinet_input switch_queue cabinet_input)
+module_bench(cabinet_input switch_queue coin_chutes cabinet_input)
 module_bench(camera camera)
 module_bench(channel_volume channel_volume)
 module_bench(credit_screen credit_screen)
@@ -52,6 +52,7 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ladder.state"
           "${PROJECT_SOURCE_DIR}/src/core_machine.cpp"
   VERBATIM)
 add_custom_target(ladder_fixture DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/ladder.state")
+add_dependencies(check_cabinet_input ladder_fixture)
 add_dependencies(check_ladder_blocks ladder_fixture)
 add_dependencies(check_arena_flashes ladder_fixture)
 add_dependencies(check_crowd_animation ladder_fixture)

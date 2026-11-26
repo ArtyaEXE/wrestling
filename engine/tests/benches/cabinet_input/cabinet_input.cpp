@@ -18,11 +18,11 @@ int check_cabinet_input()
     auto sym = [&](const char *s) { return m.symbol(s); };
     auto &c = m.cpu;
     const auto blank = c;
-    const auto coin = sym("COIN_LOOP"), p1 = sym("plyr_strtb1"), p2 = sym("plyr_strtb2");
+    const auto p1 = sym("plyr_strtb1"), p2 = sym("plyr_strtb2");
     const auto sl = sym("PRCSLP"), die = sym("SUCIDE"), credit = 0xff904bd0u, join = 0xff81dcb0u;
     using State = std::array<uint32_t, 35>;
     unsigned count = 0;
-    for (auto addr : {coin, p1, p2})
+    for (auto addr : {p1, p2})
         for (unsigned state : {0u, 5u, 6u, 0xffffu})
             for (unsigned status : {0u, 1u, 2u, 3u})
                 for (unsigned mode : {0u, 1u, 2u, 3u}) {

@@ -122,6 +122,87 @@ constexpr uint32_t kOwner = kZ + 96, kStarTable = kOwner + 64;
 constexpr uint32_t kAnim = eq::mproc::PDATA, kXVelocity = kZ + 16, kYVelocity = kXVelocity + 32;
 constexpr uint32_t kFlags = kYVelocity + 32, kPalette = kOwner + 32;
 struct {
+    uint32_t wake[2], after_tick[2], after_return;
+} impact;
+native::Probe impact_tick("special_ani: a tick"), impact_frame("special_ani: the next frame"),
+              impact_done("special_ani: end of animation");
+
+bool begin_impact(gsp_t *c)
+{
+    const auto proc = c->r[A13];
+    const auto frames = rd_long(c, proc + kAnim);
+    c->r[B0] = rd_long(c, proc + kPalette);
+    c->r[A11] = rd_word(c, frames);
+    c->r[A10] = frames + 48;
+    return call_cpp<begin_palette_object>(c, {{A0, rd_long(c, proc + kX)}, {A1, rd_long(c, proc + kY)},
+        {A2, rd_long(c, frames + 16)}, {A3, rd_word(c, proc + kZ)}, {A4, rd_word(c, proc + kFlags)},
+        {A5, 0}, {A6, rd_long(c, proc + kXVelocity)}, {A7, rd_long(c, proc + kYVelocity)}});
+}
+
+bool next_impact_frame(gsp_t *c)
+{
+    native::hit(impact_tick);
+    c->r[A11] = gsp_sub(c, c->r[A11], 1, 0);
+    if (c->r[A11]) return true;
+    const auto frame = c->r[A10];
+    c->r[A11] = rd_word(c, frame);
+    c->r[A10] += 16;
+    GSP_NZ(c, c->r[A11]);
+    c->v = 0;
+    if (!c->r[A11]) {
+        native::hit(impact_done);
+        if (call_cpp<remove_foreground_object>(c, {{A0, c->r[A8]}})) die(c, effects.end);
+        return false;
+    }
+    native::hit(impact_frame);
+    const auto sprite = c->r[A8], image = rd_long(c, frame + 16);
+    c->r[A0] = image;
+    c->r[A10] += 32;
+    wr_long(c, sprite + D::OIMG, image);
+    apply_particle_image(c, sprite, image);
+    c->r[A1] = rd_word(c, sprite + D::ODYOFF);
+    GSP_NZ(c, c->r[A1]);
+    c->v = 0;
+    return true;
+}
+
+int impact_subroutine(gsp_t *c)
+{
+    if (next_impact_frame(c)) {
+        c->pc = rd_long(c, c->r[A12]);
+        c->r[A12] += 32;
+        // RETP exchanges the return PC with A7; the following instruction starts #die.
+        c->r[A7] = impact.after_return;
+    }
+    return 1;
+}
+
+template<bool Follow>
+int start_impact(gsp_t *c)
+{
+    c->r[A9] = c->r[A10];
+    if (!call_cpp<begin_impact>(c)) return 1;
+    return sleep(c, effects.sleeper, 1, impact.wake[Follow]);
+}
+
+template<bool Follow>
+int wake_impact(gsp_t *c)
+{
+    if (Follow) {
+        c->r[A0] = rd_long(c, c->r[A9] + W::OBJ_XVEL);
+        wr_long(c, c->r[A8] + D::OXVEL, c->r[A0]);
+    }
+    // JSRP leaves this return address on the process stack if the animation ends in SUCIDE.
+    c->r[A7] = impact.after_tick[Follow];
+    c->r[A12] -= 32;
+    wr_long(c, c->r[A12], c->r[A7]);
+    if (!next_impact_frame(c)) return 1;
+    c->r[A12] += 32;
+    c->r[A7] = impact.after_return;
+    return sleep(c, effects.sleeper, 1, impact.wake[Follow]);
+}
+
+struct {
     uint32_t disabled, reduce, emitter, impact, images, palette, wake;
 } bucket;
 native::Probe grain("salt_from_bucket: a particle"), empty_bucket("salt_from_bucket: done");
@@ -280,7 +361,14 @@ bool register_particle_effects(const SymbolLookup &sym, std::string &error)
     bind_animation_particles(s);
     effects = {{s("plyr1_objlist"), s("plyr2_objlist"), s("neutral_objlist")}, s("PINSHAD1"),
                s("salt_grow"), s("salt_anim"), s("SPECIAL::__blk546.inring.wake"), s("WORLDTLX"), s("PRCSLP"), s("SUCIDE")};
+    impact = {{s("SPECIAL::__blk318.loop0.wake"), s("SPECIAL::__blk318.loop.wake")},
+              {s("SPECIAL::__blk318#loop0.after_special_ani"), s("SPECIAL::__blk318#loop.after_special_ani")},
+              s("__blk522#die")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("impact_proc"), start_impact<true>}, {s("impact_proc2"), start_impact<false>},
+        {impact.wake[0], wake_impact<false>}, {impact.wake[1], wake_impact<true>},
+        {s("begin_ani"), [](gsp_t *c){ return begin_impact(c) ? returns(c) : 1; }},
+        {s("special_ani"), impact_subroutine},
         {s("create_bucket_salt"), [](gsp_t *c){ return request_salt_bucket(c) ? returns(c) : 1; }}, {bucket.emitter, sprinkle_salt}, {bucket.wake, sprinkle_salt},
         {s("create_dizzy_proc"), [](gsp_t *c){ return create_dizzy_process(c) ? returns(c) : 1; }},
         {stars.process, start_stars}, {stars.wake, tick_stars},

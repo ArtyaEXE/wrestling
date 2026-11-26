@@ -151,138 +151,7 @@ bool shift_bars(gsp_t *c, Blocks &blk)
     return false;
 }
 
-// ---- SPECIAL.ASM special_ani (a JSRP subroutine: the return address on the a12 stack, RETP = mmfm a12,a7 / exgpc
-// a7): a11 ticks of the frame count down; then the next (ticks, image) from a10 onto object a8; 0 ticks: the object
-// is deleted and the process dies (the original). impact_proc / impact_proc2: SLEEPK 1, (the object's x velocity
-// from a9), special_ani, again.
-constexpr uint32_t SPECIAL_ANI = 0xFF85EBA0u, SA_CONT = 0xFF85ED20u, SA_DIE = 0xFF85ED50u, PRCSLP_A = 0xFF818480u;
-constexpr uint32_t IP2_LOOP = 0xFF85C1A0u, IP2_WAKE = 0xFF85C1E0u, IP2_BACK = 0xFF85C250u, IP_LOOP = 0xFF85C290u,
-                   IP_WAKE = 0xFF85C2D0u, IP_BACK = 0xFF85C380u;
-Probe p_sa("special_ani: a tick"), p_sa_frame("special_ani: the next frame"), p_sa_die("special_ani: the end (the original)");
-// Runs special_ani; true: RETP done (pc = the return address), false: stopped or the end (the original).
-bool special_ani(gsp_t *c, Blocks &blk)
-{
-    hit(p_sa);
-    LEAF_BLK(SPECIAL_ANI, 2);
-    c->r[A11] = gsp_sub(c, c->r[A11], 1, 0);
-    if (c->z) {
-        LEAF_BLK(0xFF85EBC0u, 2);
-        c->r[A11] = mov_ld(c, c->r[A10], 0);
-        c->r[A10] += c->fs[0];
-        if (c->z) {
-            hit(p_sa_die);
-            LEAF_BLK(SA_DIE, 1);                                    // #die: DELOBJA8, DIE
-            call_original(c, 0xFF803650u, SA_DIE + 0x30);
-            return false;
-        }
-        hit(p_sa_frame);
-        LEAF_BLK(0xFF85EBE0u, 9);
-        c->r[A0] = mov_ld(c, c->r[A10], 1);
-        c->r[A10] += c->fs[1];
-        gsp_st(c, c->r[A8] + 0x170, 1, c->r[A0]);                   // OIMG
-        gsp_st(c, c->r[A8] + 0x130, 1, gsp_ld(c, c->r[A0], 1));     // OSIZE
-        gsp_st(c, c->r[A8] + 0x110, 1, gsp_ld(c, c->r[A0] + 0x40, 1));  // OSAG
-        c->r[A1] = mov_ld(c, c->r[A0] + 0x20, 0);
-        gsp_st(c, c->r[A8] + 0x220, 0, c->r[A1]);                   // ODXOFF
-        c->r[A1] = mov_ld(c, c->r[A0] + 0x30, 0);
-        gsp_st(c, c->r[A8] + 0x230, 0, c->r[A1]);                   // ODYOFF
-        gsp_wr(c, c->r[A8] + 0xF7, 8, gsp_sext(gsp_rd(c, c->r[A0] + 0x67, 8), 8));
-    }
-    LEAF_BLK(SA_CONT, 2);                                           // #cont: RETP
-    const uint32_t t = gsp_rd(c, c->r[A12], 32);
-    c->r[A12] += 32;
-    c->r[A7] = SA_DIE;                                              // exgpc a7
-    c->pc = t;
-    return true;
-}
-bool sa_die_rest(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(SA_DIE + 0x30, 1);
-    c->pc = 0xFF8185E0u;                                            // jauc SUCIDE
-    return false;
-}
-bool special_ani_entry(gsp_t *c, Blocks &blk)
-{
-    if (!special_ani(c, blk)) return false;
-    return false;                                                   // pc set: on through the dispatcher
-}
-
-bool impact_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    const bool two = at == IP2_LOOP || at == IP2_WAKE || at == IP2_BACK;
-    const uint32_t loop = two ? IP2_LOOP : IP_LOOP, wake = two ? IP2_WAKE : IP_WAKE, back = two ? IP2_BACK : IP_BACK;
-    if (at == wake) goto w;
-    if (at == back) goto b;
-    for (;;) {
-        LEAF_BLK(loop, 2);                                          // SLEEPK 1
-        c->r[A0] = 1;
-        call_original(c, PRCSLP_A, wake);
-        return false;
-    w:
-        LEAF_BLK(wake, two ? 4 : 6);
-        if (!two) {
-            c->r[A0] = mov_ld(c, c->r[A9] + 0x2D0, 1);              // OBJ_XVEL
-            gsp_st(c, c->r[A8] + 0x20, 1, c->r[A0]);                // OXVEL
-        }
-        c->r[A7] = wake + (two ? 0x10 : 0x50);                      // getpc a7
-        c->r[A7] = gsp_add(c, c->r[A7], 0x60, 0);
-        c->r[A12] -= c->fs[1];
-        gsp_st(c, c->r[A12], 1, c->r[A7]);                          // JSRP special_ani
-        if (!special_ani(c, blk)) return false;
-        if (c->pc != back) return false;
-    b:
-        LEAF_BLK(back, 1);                                          // jruc #loop
-    }
-}
-template <uint32_t A>
-bool impact_entry(gsp_t *c, Blocks &blk)
-{
-    return impact_at(c, blk, A);
-}
-
-// begin_ani: the object from the creator's parameters (a13 = them: ANIM, PALLET, XVAL, YVAL, ZVAL, FLAGS, XVEL,
-// YVEL), a11 = the first frame's ticks, a10 = the animation after it (BEGINOBJP). impact_proc(2) start with it
-// (a9 = a10, the creator) and fall into their loop.
-constexpr uint32_t BEGIN_ANI = 0xFF85EA20u, BA_R_BEGIN = 0xFF85EB90u, IMPACT_PROC2 = 0xFF85C170u,
-                   IMPACT_PROC = 0xFF85C260u;
-bool begin_ani(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(BEGIN_ANI, 13);
-    c->r[A10] = mov_ld(c, c->r[A13] + 0x100, 1);                    // ANIM
-    c->r[A0] = mov_ld(c, c->r[A13] + 0x1E0, 1);                     // PALLET
-    c->r[16] = mov(c, c->r[A0]);                                    // b0
-    c->r[A0] = mov_ld(c, c->r[A13] + 0x120, 1);                     // XVAL
-    c->r[A1] = mov_ld(c, c->r[A13] + 0x140, 1);                     // YVAL
-    c->r[A3] = mov_ld(c, c->r[A13] + 0x160, 0);                     // ZVAL
-    c->r[A4] = mov_ld(c, c->r[A13] + 0x1B0, 0);                     // FLAGS
-    c->r[A5] = 0;                                                   // clr
-    c->z = 1;
-    c->r[A6] = mov_ld(c, c->r[A13] + 0x170, 1);                     // XVEL
-    c->r[A7] = mov_ld(c, c->r[A13] + 0x190, 1);                     // YVEL
-    c->r[A11] = mov_ld(c, c->r[A10], 0);
-    c->r[A10] += c->fs[0];
-    c->r[A2] = mov_ld(c, c->r[A10], 1);
-    c->r[A10] += c->fs[1];
-    if (!call_leaf(c, BA_R_BEGIN, beginobjp_leaf)) return false;
-    LEAF_BLK(BA_R_BEGIN, 1);
-    leaf_rets(c);
-    return true;
-}
-bool begin_ani_after(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(BA_R_BEGIN, 1);
-    leaf_rets(c);
-    return true;
-}
-template <bool TWO>
-bool impact_start(gsp_t *c, Blocks &blk)
-{
-    const uint32_t loop = TWO ? IP2_LOOP : IP_LOOP;
-    LEAF_BLK(TWO ? IMPACT_PROC2 : IMPACT_PROC, 2);
-    c->r[A9] = mov(c, c->r[A10]);
-    if (!call_leaf(c, loop, begin_ani)) return false;
-    return impact_at(c, blk, loop);
-}
+constexpr uint32_t PRCSLP_A = 0xFF818480u;
 
 // ---- WRESTLE2.ASM any_opp_outside: C set when a live opponent of a13 is outside the ring (a0 past his process_ptrs
 // slot). ck_climb_out_side: the checks before climbing out through the
@@ -931,13 +800,8 @@ bool register_idle_loops(const SymbolLookup &sym, std::string &error)
             if (error.empty()) error = std::string("not laid out as expected (idle loops): ") + name;
             return false;
         }
-    if (sym("special_ani") != SPECIAL_ANI || sym("impact_proc") != 0xFF85C260u) {
-        error = "SPECIAL.ASM is not laid out as expected (special_ani / impact_proc)";
-        return false;
-    }
     if (!register_leaves(sym, error, {{"ANNOUNCE_VOICE", ANNOUNCE_VOICE, leaf_entry<announce_voice>},
                                       {"SHIFT_BARS_IN_Z_MOTION", SHIFT_BARS, leaf_entry<shift_bars>},
-                                      {"special_ani", SPECIAL_ANI, leaf_entry<special_ani_entry>},
                                       {"any_opp_outside", ANY_OPP_OUTSIDE, leaf_entry<any_opp_outside>},
                                       {"ck_climb_out_side", CK_CLIMB_OUT_SIDE,
                                        leaf_entry<ccos_entry<CK_CLIMB_OUT_SIDE>>}}))
@@ -997,22 +861,12 @@ bool register_idle_loops(const SymbolLookup &sym, std::string &error)
                                    {pin::ZOUT_DEL2, leaf_entry<pin_entry<pin::ZOUT_DEL2>>},
                                    {pin::DIE, leaf_entry<pin_entry<pin::DIE>>},
                                    {WD_WAKE, leaf_entry<wait_die_entry<WD_WAKE>>},
-                                   {MDF_WAKE, leaf_entry<mdf_entry<MDF_WAKE>>},
-                                   {SA_DIE + 0x30, leaf_entry<sa_die_rest>},
-                                   {IP2_LOOP, leaf_entry<impact_entry<IP2_LOOP>>},
-                                   {IMPACT_PROC2, leaf_entry<impact_start<true>>},
-                                   {IMPACT_PROC, leaf_entry<impact_start<false>>},
-                                   {BEGIN_ANI, leaf_entry<begin_ani>},
-                                   {BA_R_BEGIN, leaf_entry<begin_ani_after>},
-                                   {IP2_WAKE, leaf_entry<impact_entry<IP2_WAKE>>},
-                                   {IP2_BACK, leaf_entry<impact_entry<IP2_BACK>>},
-                                   {IP_LOOP, leaf_entry<impact_entry<IP_LOOP>>},
-                                   {IP_WAKE, leaf_entry<impact_entry<IP_WAKE>>},
-                                   {IP_BACK, leaf_entry<impact_entry<IP_BACK>>}})
-        if (!gsp_native_register(addr, 1, fn, "impact_proc(2) (the loop, a wake, or back from special_ani)")) {
-            error = "cannot register native impact_proc loops";
+                                   {MDF_WAKE, leaf_entry<mdf_entry<MDF_WAKE>>}}) {
+        if (!gsp_native_register(addr, 1, fn, "idle processes")) {
+            error = "cannot register idle process";
             return false;
         }
+    }
     return true;
 }
 

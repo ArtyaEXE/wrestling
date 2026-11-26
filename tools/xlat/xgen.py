@@ -169,6 +169,7 @@ def guest_call_returns(asm):
     """Guest return addresses observed by hardware waits and error logging, without installing native hooks."""
     targets = {
         'main': {'dirq': 'switch_stack'},
+        'special': {'__blk318#loop': 'special_ani', '__blk318#loop0': 'special_ani'},
         'wrestle': {'mainlp': 'process_dispatch'},
         'display': {'beginobj_tbl': 'beginobj', 'beginobjw_tbl': 'beginobjw'},
         'util': {'wipeout': 'dirq_wait', 'wipeout2': 'dirq_wait'},
@@ -185,7 +186,9 @@ def guest_call_returns(asm):
                 label = st.arg
             elif label and st.kind == 'insn':
                 op, args = st.arg
-                if op in ('callr', 'calla') and calls.get(label.lower()) == args[0].lower():
+                # SPECIAL's JSRP pushes the address following JAUC onto the process stack.
+                is_call = op in ('callr', 'calla') or (mod.name.lower() == 'special' and op == 'jauc')
+                if is_call and calls.get(label.lower()) == args[0].lower():
                     name = f'{mod.name.upper()}::{label}.after_{args[0].lower()}'
                     yield mod.pc_of(st) + st.size, name, mod.name
 

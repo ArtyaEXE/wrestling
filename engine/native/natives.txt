@@ -80,7 +80,6 @@ RANDOM_GAME_FLASHES
 ANNOUNCE_VOICE
 SHIFT_BARS_IN_Z_MOTION
 special_ani
-0xFF85ED80   # special_ani: #die: return of DELOBJA8
 any_opp_outside
 ck_climb_out_side
 maybe_do_flashes
@@ -92,16 +91,11 @@ sp_create_shadow
 yok_salt_spray
 SPECIAL::__blk546.inring.wake
 0xFF835DC0   # ck_climb_out_side: return of callr any_opp_outside
-0xFF85C1A0   # impact_proc(2): impact_proc2 #loop0
-0xFF85C1E0   # impact_proc(2): impact_proc2: return of SLEEPK 1
-0xFF85C250   # impact_proc(2): impact_proc2: back from special_ani
-0xFF85C290   # impact_proc(2): impact_proc #loop
-0xFF85C2D0   # impact_proc(2): impact_proc: return of SLEEPK 1
-0xFF85C380   # impact_proc(2): impact_proc: back from special_ani
 impact_proc2
+SPECIAL::__blk318.loop0.wake
 impact_proc
+SPECIAL::__blk318.loop.wake
 begin_ani
-0xFF85EB90   # begin_ani: return of BEGINOBJP
 PROGRESS::DO_JASON_CROWD_MOVE.wake
 PROGRESS::DO_TONY_CROWD_MOVE.wake
 PROGRESS::DO_VOGEL_CROWD_MOVE.wake

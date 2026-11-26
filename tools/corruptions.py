@@ -30,6 +30,8 @@ CORR = {
         ('dma window copy', '    video_set_window(&w.v, win.l, win.t, win.r, win.b);', '    (void)0;'),
     ],
     'engine/src/game/mproc.cpp': [
+        ('nested process loses stack top', '32 * (reg - A7), c->r[reg]', '32 * (reg - A7), c->r[reg] + (reg == A12 ? 32u : 0u)', 'PRCSLP: a process sleeps'),
+        ('nested process extra tick', 'gsp_st(c, c->r[A1], 0, c->r[A0]);', 'gsp_st(c, c->r[A1], 0, c->r[A0] + 1);', 'PRCSLP: a process sleeps'),
         ('getprc link', 'wr_long(c, previous, slot);', 'wr_long(c, previous, 0);', 'GETPRC: a process'),
         ('xferproc wake count', 'gsp_st(c, r[A14], 0, 1);', 'gsp_st(c, r[A14], 0, 2);', 'XFERPROC'),
         ('special process stack', 'r[A12] = slot + P::SPRCSIZ;', 'r[A12] = slot + P::PRCSIZ;', 'XFERPROC: a super process'),

@@ -4,6 +4,9 @@
 namespace wwf::game {
 enum class ObjectList { foreground, background };
 bool begin_object(gsp_t *c);
+void stop_score_objects(gsp_t *c);
+bool scroll_score_objects(gsp_t *c);
+bool clip_score_objects(gsp_t *c);
 bool begin_table_object(gsp_t *c);
 void delete_objects_by_id(gsp_t *c, uint32_t id);
 bool begin_palette_object(gsp_t *c);

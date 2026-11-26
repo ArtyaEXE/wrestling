@@ -5,7 +5,7 @@
 namespace wwf::game {
 namespace {
 namespace D = eq::display;
-struct { uint32_t free, foreground, background, error, palette, world_x, world_y, after_table, after_world_table; } pool;
+struct { uint32_t free, foreground, background, error, palette, world_x, world_y, after_table, after_world_table, ruby; } pool;
 native::Probe allocated("GETOBJ: allocated"), exhausted("GETOBJ: none free"), freed("FREEOBJ: returned"),
     foreground("INSOBJ: an object in"), background("INSBOBJ: a background object in"),
     deleted("DELOBJ: an object deleted"), missing("DELOBJ: not on the list");
@@ -51,7 +51,7 @@ uint32_t release_slot(gsp_t *c, uint32_t slot)
 void bind_object_lists(const Symbols &s)
 {
     pool = {s("OFREE"), s("OBJLST"), s("BAKLST"), s("ERRORLOG"), s("pal_getf"), s("WORLDTLX"), s("WORLDTLY"),
-            s("DISPLAY::BEGINOBJ_TBL.after_beginobj"), s("DISPLAY::BEGINOBJW_TBL.after_beginobjw")};
+            s("DISPLAY::BEGINOBJ_TBL.after_beginobj"), s("DISPLAY::BEGINOBJW_TBL.after_beginobjw"), s("RUBYPAL")};
 }
 
 void insert_object(gsp_t *c, ObjectList list)
@@ -258,11 +258,88 @@ void delete_matching(gsp_t *c, uint32_t id, uint32_t ignore)
 bool begin_table_object(gsp_t *c) { return sprite_from_table(c, false); }
 void delete_objects_by_id(gsp_t *c, uint32_t id) { delete_matching(c, id, 0); }
 
+namespace {
+native::Probe stopped("score tables: stop motion"), scrolling("score tables: scroll row"),
+              fixed("score tables: keep fixed object"), clipped("score tables: delete off top");
+
+uint32_t next_score_sprite(gsp_t *c, uint32_t object)
+{
+    c->r[A8] = rd_long(c, object);
+    GSP_NZ(c, c->r[A8]);
+    c->v = 0;
+    return c->r[A8];
+}
+} // namespace
+
+// HSTD.ASM scrolls the foreground list, including the letters created by the text renderer.
+void stop_score_objects(gsp_t *c)
+{
+    c->r[A1] = 0;
+    for (auto slot = next_score_sprite(c, pool.foreground); slot; slot = next_score_sprite(c, slot)) {
+        native::hit(stopped);
+        wr_long(c, slot + D::OYVEL, 0);
+    }
+}
+
+bool scroll_score_objects(gsp_t *c)
+{
+    c->r[A8] = pool.foreground;
+    GSP_NZ(c, pool.ruby);
+    c->v = 0;
+    if (!call(c, pool.palette, {{A0, pool.ruby}})) return false;
+    c->r[A1] = 0xfffe0000u; // two pixels upward per tick
+    for (auto slot = next_score_sprite(c, c->r[A8]); slot; slot = next_score_sprite(c, slot)) {
+        c->r[A2] = rd_word(c, slot + D::OPAL);
+        gsp_sub(c, c->r[A0], c->r[A2], 0);
+        if (c->z) {
+            native::hit(fixed);
+            continue;
+        }
+        c->r[A2] = rd_word(c, slot + D::OZPOS);
+        gsp_sub(c, c->r[A2], 0x1798, 0);
+        if (static_cast<int32_t>(c->r[A2]) > 0x1798) {
+            native::hit(fixed);
+            continue;
+        }
+        native::hit(scrolling);
+        wr_long(c, slot + D::OYVEL, c->r[A1]);
+    }
+    return true;
+}
+
+bool clip_score_objects(gsp_t *c)
+{
+    c->r[A3] = 0xffe20000u; // -30 in 16.16 coordinates
+    auto slot = next_score_sprite(c, pool.foreground);
+    while (slot) {
+        c->r[A2] = rd_long(c, slot + D::OYVAL);
+        gsp_sub(c, c->r[A2], c->r[A3], 0);
+        if (static_cast<int32_t>(c->r[A2]) <= static_cast<int32_t>(c->r[A3])) {
+            native::hit(clipped);
+            c->r[A9] = rd_long(c, slot);
+            {
+                Frame frame(c);
+                if (!delete_object(c, slot)) return false;
+            }
+            // DELOBJA8 linked the freed slot into OFREE. Use its previously saved successor.
+            slot = c->r[A8] = c->r[A9];
+            GSP_NZ(c, slot);
+            c->v = 0;
+        } else {
+            slot = next_score_sprite(c, slot);
+        }
+    }
+    return true;
+}
+
 bool register_object_lists(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_object_lists(s);
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("STOP_ALL_OBJS"), [](gsp_t *c) { stop_score_objects(c); return returns(c); }},
+        {s("MOVE_ALL_OBJS_UP"), sprite_entry<scroll_score_objects>},
+        {s("DELETE_ANY_OFF_TOP"), sprite_entry<clip_score_objects>},
         {s("BEGINOBJ_TBL"), sprite_entry<begin_table_object>},
         {s("BEGINOBJW_TBL"), [](gsp_t *c) { return sprite_from_table(c, true) ? returns(c) : 1; }},
         {s("obj_del1c"), [](gsp_t *c) { delete_objects_by_id(c, c->r[A0]); return returns(c); }},

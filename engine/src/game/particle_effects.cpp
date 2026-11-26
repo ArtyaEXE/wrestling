@@ -217,6 +217,9 @@ int tick_stars(gsp_t *c)
 }
 } // namespace
 
+bool create_particle_object(gsp_t *c) { return create_particle_sprite<false>(c); }
+bool create_particle_shadow(gsp_t *c) { return create_particle_sprite<true>(c); }
+
 bool request_salt_bucket(gsp_t *c)
 {
     for (const auto gate : {bucket.disabled, bucket.reduce}) {

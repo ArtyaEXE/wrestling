@@ -13,8 +13,6 @@ constexpr uint32_t SP_STANDARD_BOUNCE = 0xFF8629D0u,
                    PRCSLP_A = 0xFF818480u;
 constexpr uint32_t GLOB = 0xFF879890u, GLOB_WAKE = 0xFF8798D0u, GLOB_R_ANIM = 0xFF879930u, GLOB_R_CHANGE = 0xFF879B60u,
                    GLOB_DIE = 0xFF879B90u, SPLASH_A = 0xFF87C930u, SPLASH_B = 0xFF87CA60u;
-constexpr uint32_t DEB_LP = 0xFF86D5D0u, DEB_R_HITGND = 0xFF86D620u, DEB_WAKE = 0xFF86D690u,
-                   DEB_R_ANIM = 0xFF86D6B0u, DEB_DIE = 0xFF86D740u;
 constexpr uint32_t PCNT_A = 0x010F22A0u, ROLLING_COUNT = 0x0105C440u, Y_SCALE_MULTIPLIER = 0x3566;
 constexpr uint32_t SP_OBJ_XPOS = 0x100, SP_OBJ_YPOS = 0x120, SP_OBJ_YPOSINT = 0x130, SP_OBJ_ZPOS = 0x140,
                    SP_OBJ_ZPOSINT = 0x150, SP_OBJCONTROL = 0x180, SP_ANIBASE = 0x190, SP_ANIPC = 0x1B0,
@@ -26,9 +24,7 @@ constexpr uint32_t OXVAL = 0x80, OXPOS = 0x90, OYVAL = 0xA0, OYPOS = 0xB0, OZVAL
                    ISAG = 0x40, IANIOFFX = 0x20, IANIOFFY = 0x30, ICTRL = 0x60;
 
 Probe p_glob("glob_loop: a tick"),
-    p_glob_gnd("glob_loop: on the ground: splash"), p_glob_die("glob_loop: dies (the original)"),
-    p_deb("react_debris2: a tick"), p_deb_other("react_debris2: hit-ground code not the standard bounce"),
-    p_deb_die("react_debris2: dies (the original)");
+    p_glob_gnd("glob_loop: on the ground: splash"), p_glob_die("glob_loop: dies (the original)");
 
 // The remaining legacy particle processes still use call_leaf and its RETS convention.
 template<void (*Routine)(gsp_t *)>
@@ -48,9 +44,9 @@ bool script_leaf(gsp_t *c, Blocks &)
 }
 
 // The ends of the particle processes: DELOBJ the object (and its shadow), (debris: one less), SUCIDE.
-constexpr uint32_t DELOBJ_A = 0xFF803660u, SUCIDE_END = 0xFF8185E0u, DEBRIS_COUNT = 0x0110B300u,
+constexpr uint32_t DELOBJ_A = 0xFF803660u, SUCIDE_END = 0xFF8185E0u,
                    SP_OBJ_L = 0x230;
-constexpr uint32_t GLOB_DIE2 = 0xFF879BE0u, DEB_DIE2 = 0xFF86D790u, DEB_DIE3 = 0xFF86D7E0u, SW_DIE_A = 0xFF877440u,
+constexpr uint32_t GLOB_DIE2 = 0xFF879BE0u, SW_DIE_A = 0xFF877440u,
                    SW_DIE2 = 0xFF877490u;
 Probe p_sp_end("particle: the end (DELOBJ, SUCIDE)");
 // `at`: move *a13(off),a0,L / calla DELOBJ (returns to `ret`).
@@ -74,17 +70,7 @@ bool sp_end_entry(gsp_t *c, Blocks &blk)
 {
     switch (A) {
     case GLOB_DIE: return sp_delobj(c, blk, A, SP_OBJ_L, GLOB_DIE2);
-    case DEB_DIE: return sp_delobj(c, blk, A, SP_OBJ_L, DEB_DIE2);
-    case DEB_DIE2: return sp_delobj(c, blk, A, SP_SHADOW_OBJ, DEB_DIE3);
     case SW_DIE_A: return sp_delobj(c, blk, A, SP_OBJ_L, SW_DIE2);
-    case DEB_DIE3: {
-        LEAF_BLK(A, 4);
-        c->r[A14] = mov_ld(c, DEBRIS_COUNT, 0);
-        c->r[A14] = gsp_sub(c, c->r[A14], 1, 0);
-        gsp_st(c, DEBRIS_COUNT, 0, c->r[A14]);
-        c->pc = SUCIDE_END;
-        return false;
-    }
     default: return sp_sucide(c, blk, A);
     }
 }
@@ -186,52 +172,6 @@ no_gnd:
     return sp_end_entry<GLOB_DIE>(c, blk);
 }
 
-bool debris_loop_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    switch (at) {
-    case DEB_LP: break;
-    case DEB_R_HITGND: goto r_hitgnd;
-    case DEB_WAKE: goto wake;
-    case DEB_R_ANIM: goto r_anim;
-    default: return false;
-    }
-lp:
-    hit(p_deb);
-    LEAF_BLK(DEB_LP, 1);
-    if (!call_leaf(c, 0xFF86D5F0u, motion_leaf<game::advance_particle>)) return false;
-    LEAF_BLK(0xFF86D5F0u, 2);
-    c->r[A0] = mov_ld(c, c->r[A13] + SP_HITGND_CODE, 1);
-    if (c->r[A0] == SP_STANDARD_BOUNCE) {                           // call a0
-        if (!call_leaf(c, DEB_R_HITGND, motion_leaf<game::bounce_particle>)) return false;
-    } else {
-        hit(p_deb_other);
-        call_original(c, c->r[A0], DEB_R_HITGND);
-        return false;
-    }
-r_hitgnd:
-    LEAF_BLK(DEB_R_HITGND, 1);
-    if (!call_leaf(c, 0xFF86D640u, motion_leaf<game::place_particle_with_shadow>)) return false;
-    LEAF_BLK(0xFF86D640u, 2);
-    c->r[A0] = mov(c, 1);                                           // movi 1: SLEEP 1
-    call_original(c, PRCSLP_A, DEB_WAKE);
-    return false;
-wake:
-    LEAF_BLK(DEB_WAKE, 1);
-    if (!call_leaf(c, DEB_R_ANIM, script_leaf<game::animate_particle>)) return false;
-r_anim:
-    LEAF_BLK(DEB_R_ANIM, 3);
-    c->r[A0] = mov_ld(c, c->r[A13] + SP_LIFESPAN, 0);
-    c->r[A0] = gsp_sub(c, c->r[A0], 1, 0);
-    if (!c->z) {
-        LEAF_BLK(0xFF86D6F0u, 3);
-        gsp_st(c, c->r[A13] + SP_LIFESPAN, 0, c->r[A0]);
-        c->r[A0] = mov_ld(c, c->r[A13] + SP_DIE, 0);
-        if (c->z) goto lp;
-    }
-    hit(p_deb_die);
-    return sp_end_entry<DEB_DIE>(c, blk);
-}
-
 // The sweat process's #lp2 (SPECIAL __blk1166): SLEEPK 2, sp_velocity_add, sp_update_pos_single, sp_animate, until
 // it dies (DELOBJ, DIE: the original).
 constexpr uint32_t SW_LP = 0xFF877370u, SW_WAKE = 0xFF8773B0u, SW_R_ANIM = 0xFF877410u, SW_DIE = 0xFF877440u;
@@ -270,11 +210,6 @@ bool glob_entry(gsp_t *c, Blocks &blk)
 {
     return glob_loop_at(c, blk, A);
 }
-template <uint32_t A>
-bool debris_entry(gsp_t *c, Blocks &blk)
-{
-    return debris_loop_at(c, blk, A);
-}
 }  // namespace
 
 bool register_particles(const SymbolLookup &sym, std::string &error)
@@ -297,10 +232,6 @@ bool register_particles(const SymbolLookup &sym, std::string &error)
         {GLOB_WAKE, leaf_entry<glob_entry<GLOB_WAKE>>},
         {GLOB_R_ANIM, leaf_entry<glob_entry<GLOB_R_ANIM>>},
         {GLOB_R_CHANGE, leaf_entry<glob_entry<GLOB_R_CHANGE>>},
-        {DEB_LP, leaf_entry<debris_entry<DEB_LP>>},
-        {DEB_R_HITGND, leaf_entry<debris_entry<DEB_R_HITGND>>},
-        {DEB_WAKE, leaf_entry<debris_entry<DEB_WAKE>>},
-        {DEB_R_ANIM, leaf_entry<debris_entry<DEB_R_ANIM>>},
         {SW_LP, leaf_entry<sweat_entry<SW_LP>>},
         {SW_WAKE, leaf_entry<sweat_entry<SW_WAKE>>},
         {SW_R_ANIM, leaf_entry<sweat_entry<SW_R_ANIM>>},
@@ -308,9 +239,6 @@ bool register_particles(const SymbolLookup &sym, std::string &error)
         {starts::SWEAT, leaf_entry<starts_entry<starts::SWEAT>>},
         {starts::SW_R, leaf_entry<starts_entry<starts::SW_R>>},
         {GLOB_DIE2, leaf_entry<sp_end_entry<GLOB_DIE2>>},
-        {DEB_DIE, leaf_entry<sp_end_entry<DEB_DIE>>},
-        {DEB_DIE2, leaf_entry<sp_end_entry<DEB_DIE2>>},
-        {DEB_DIE3, leaf_entry<sp_end_entry<DEB_DIE3>>},
         {SW_DIE_A, leaf_entry<sp_end_entry<SW_DIE_A>>},
         {SW_DIE2, leaf_entry<sp_end_entry<SW_DIE2>>},
     };

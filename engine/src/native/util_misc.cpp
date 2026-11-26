@@ -449,30 +449,6 @@ ok:
     return true;
 }
 
-// SPECIAL.ASM #bat_bounce (SP_HITGND_CODE): falling below the ground: back on it, y speed 0.
-constexpr uint32_t BAT_BOUNCE = 0xFF865C70u;
-bool bat_bounce(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(BAT_BOUNCE, 2);
-    c->r[A0] = mov_ld(c, c->r[A13] + 0x3C0, 1);                     // SP_OBJ_YVEL
-    if (!is_p(c)) {
-        LEAF_BLK(0xFF865CA0u, 4);
-        c->r[A1] = mov_ld(c, c->r[A13] + 0x120, 1);                 // SP_OBJ_YPOS
-        c->r[A14] = mov_ld(c, c->r[A13] + 0x360, 1);                // SP_GROUND_Y
-        gsp_sub(c, c->r[A14], c->r[A1], 0);
-        if (!is_le(c)) {
-            LEAF_BLK(0xFF865D00u, 3);
-            gsp_st(c, c->r[A13] + 0x120, 1, c->r[A14]);
-            c->r[A0] = 0;
-            c->z = 1;
-            gsp_st(c, c->r[A13] + 0x3C0, 1, c->r[A0]);
-        }
-    }
-    LEAF_BLK(0xFF865D50u, 1);                                       // #ok
-    leaf_rets(c);
-    return true;
-}
-
 // MPROC.ASM EXISTP: a0 = process id, a1 = mask -> a0 = the first active process (not a13) whose id matches under the
 // mask, or 0 (Z). a1, a2, a4 kept.
 constexpr uint32_t EXISTP = 0xFF819800u, ACTIVE = 0x01000000u;
@@ -555,7 +531,6 @@ bool register_util_misc(const SymbolLookup &sym, std::string &error)
                                         {"MAYBE_BOUNCE_ROPE", MAYBE_BOUNCE_ROPE, leaf_entry<maybe_bounce_rope>},
                                         {"__blk373#setup_run", SETUP_RUN, leaf_entry<setup_run_entry<SETUP_RUN>>}}) &&
            gsp_native_register(CROWD_DUMMY, 1, leaf_entry<crowd_dummy>, "CROWD_DUMMY") &&
-           gsp_native_register(BAT_BOUNCE, 1, leaf_entry<bat_bounce>, "#bat_bounce") &&
            gsp_native_register(HIT_THE_MAT, 1, leaf_entry<hit_the_mat_entry<HIT_THE_MAT>>, "HIT_THE_MAT") &&
            gsp_native_register(HM_R1, 1, leaf_entry<hit_the_mat_entry<HM_R1>>, "HIT_THE_MAT@after triple_sound") &&
            gsp_native_register(HM_R_RND, 1, leaf_entry<hit_the_mat_entry<HM_R_RND>>, "HIT_THE_MAT@after RNDRNG0") &&

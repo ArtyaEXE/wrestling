@@ -219,10 +219,8 @@ snd_update
 0xFF8798D0   # glob_loop: return of SLEEPK 1 (wake)
 0xFF879930   # glob_loop: return of callr sp_animate
 0xFF879B60   # glob_loop: #no_gnd, return of calla sp_change_anim
-0xFF86D5D0   # react_debris2: #lp
-0xFF86D620   # react_debris2: return of call a0 (hit-ground code)
-0xFF86D690   # react_debris2: return of SLEEP 1 (wake)
-0xFF86D6B0   # react_debris2: return of callr sp_animate
+react_debris2
+SPECIAL::__blk1116.lp.wake
 0xFF81A180   # BGND_UD1: return of callr bgnd_scanmod
 0xFF81A380   # bgnd_scanmod: return of callr bgnd_addmod
 0xFF81A730   # bgnd_addmod: return of callr bgnd_addblk (slow scan)
@@ -527,7 +525,7 @@ free_toss_check
 WALK_SOUND
 EXISTP
 spunch_delay
-0xFF865C70   # SPECIAL #bat_bounce (SP_HITGND_CODE)
+__blk703#bat_bounce
 get_block_dtime
 get_powerp_dtime
 get_kick_dtime
@@ -628,9 +626,6 @@ dizzy_proc
 SPECIAL::__blk254.loop.wake
 0xFF879B90   # glob_loop: the end (DELOBJ)
 0xFF879BE0   # glob_loop: the end: return of DELOBJ (SUCIDE)
-0xFF86D740   # debris: the end (DELOBJ)
-0xFF86D790   # debris: the end: return of DELOBJ (the shadow)
-0xFF86D7E0   # debris: the end: return of DELOBJ (count, SUCIDE)
 0xFF877440   # sweat: the end (DELOBJ)
 0xFF877490   # sweat: NO_DO_SWEAT (SUCIDE)
 create_bucket_salt

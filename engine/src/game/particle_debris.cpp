@@ -1,5 +1,6 @@
-// SPECIAL.ASM: the reaction process selects debris art, sound and emission timing.
+// SPECIAL.ASM: hit reactions scatter fragments with their own motion, animation and shadows.
 #include "game/mproc.h"
+#include "game/objects.h"
 #include "game/particles.h"
 #include "xlat/eq.h"
 
@@ -10,9 +11,12 @@ namespace W = eq::plyr;
 namespace db {
 // Bit offsets of the debris descriptor in SPECIAL.ASM.
 constexpr uint32_t loops = 0, per_batch = 16, pause = 32;
+constexpr uint32_t rx = 48, ry = 64, rz = 80, vx = 96, vy = 128, vz = 160;
+constexpr uint32_t rvx = 192, rvy = 224, rvz = 256, gravity = 288, life = 320, random_life = 336;
 }
 struct {
     uint32_t count, chance, sound, sound_table, presets, art, taker_pin, child, wake, sleeper, end;
+    uint32_t bounce, bat_bounce, child_wake, signed_random;
 } debris;
 native::Probe rejected("react_debris: chance rejected"), crowded("react_debris: at capacity"),
               batch("react_debris: emitted a batch"), bat("react_debris: pin bats");
@@ -50,7 +54,7 @@ bool emit_fragment(gsp_t *c)
     return true;
 }
 
-int finish_emitter(gsp_t *c)
+int release_debris_slot(gsp_t *c)
 {
     c->r[A14] = gsp_sub(c, rd_word(c, debris.count), 1, 0);
     wr_word(c, debris.count, c->r[A14]);
@@ -68,7 +72,16 @@ int emit_batches(gsp_t *c)
         const auto delay = observed(c, rd_word(c, c->r[A10] + db::pause));
         if (delay) return sleep(c, debris.sleeper, delay, debris.wake);
     } while (--c->r[A9]);
-    return finish_emitter(c);
+    return release_debris_slot(c);
+}
+
+bool reserve_debris_slot(gsp_t *c)
+{
+    c->r[A14] = rd_word(c, debris.count);
+    gsp_sub(c, c->r[A14], eq::game::DEBRIS_MAX, 0);
+    if (!(c->n ^ c->v)) return false;
+    wr_word(c, debris.count, c->r[A14] + 1);
+    return true;
 }
 
 int start_debris(gsp_t *c)
@@ -79,13 +92,10 @@ int start_debris(gsp_t *c)
         native::hit(rejected);
         return die(c, debris.end);
     }
-    c->r[A14] = rd_word(c, debris.count);
-    gsp_sub(c, c->r[A14], eq::game::DEBRIS_MAX, 0);
-    if (!(c->n ^ c->v)) {
+    if (!reserve_debris_slot(c)) {
         native::hit(crowded);
         return die(c, debris.end);
     }
-    wr_word(c, debris.count, c->r[A14] + 1);
     const auto character = rd_word(c, c->r[A11] + W::WRESTLERNUM);
     c->r[A10] = rd_long(c, debris.sound_table + 32 * character);
     c->r[A0] = observed(c, rd_word(c, c->r[A10]));
@@ -101,7 +111,108 @@ int start_debris(gsp_t *c)
     return emit_batches(c);
 }
 
-int resume_debris(gsp_t *c) { return --c->r[A9] ? emit_batches(c) : finish_emitter(c); }
+int resume_debris(gsp_t *c) { return --c->r[A9] ? emit_batches(c) : release_debris_slot(c); }
+native::Probe floating("react_debris2: a tick"), landed("react_debris2: bat reaches the ground"),
+              discarded("react_debris2: removed sprites"), expired("react_debris2: lifetime ended");
+
+void stop_bat_at_ground(gsp_t *c)
+{
+    const auto p = c->r[A13];
+    c->r[A0] = observed(c, rd_long(c, p + P::SP_OBJ_YVEL));
+    if (static_cast<int32_t>(c->r[A0]) > 0) return;
+    c->r[A1] = rd_long(c, p + P::SP_OBJ_YPOS);
+    c->r[A14] = rd_long(c, p + P::SP_GROUND_Y);
+    gsp_sub(c, c->r[A14], c->r[A1], 0);
+    if ((c->n ^ c->v) || c->z) return;
+    native::hit(landed);
+    wr_long(c, p + P::SP_OBJ_YPOS, c->r[A14]);
+    c->r[A0] = 0;
+    c->z = 1;
+    wr_long(c, p + P::SP_OBJ_YVEL, 0);
+}
+
+int move_fragment(gsp_t *c)
+{
+    native::hit(floating);
+    advance_particle(c);
+    c->r[A0] = observed(c, rd_long(c, c->r[A13] + P::SP_HITGND_CODE));
+    if (c->r[A0] == debris.bounce) bounce_particle(c);
+    else if (c->r[A0] == debris.bat_bounce) stop_bat_at_ground(c);
+    else if (!call(c, c->r[A0])) return 1;
+    place_particle_with_shadow(c);
+    return sleep(c, debris.sleeper, observed(c, 1), debris.child_wake);
+}
+
+int finish_fragment(gsp_t *c)
+{
+    native::hit(discarded);
+    const auto proc = c->r[A13];
+    for (auto field : {P::SP_OBJ, P::SP_SHADOW_OBJ}) {
+        c->r[A0] = observed(c, rd_long(c, proc + field));
+        if (!call_cpp<remove_foreground_object>(c)) return 1;
+    }
+    return release_debris_slot(c);
+}
+
+int wake_fragment(gsp_t *c)
+{
+    if (!call_cpp<animate_particle>(c)) return 1;
+    const auto proc = c->r[A13];
+    c->r[A0] = gsp_sub(c, rd_word(c, proc + P::SP_LIFESPAN), 1, 0);
+    if (!c->r[A0]) {
+        native::hit(expired);
+        return finish_fragment(c);
+    }
+    wr_word(c, proc + P::SP_LIFESPAN, c->r[A0]);
+    c->r[A0] = observed(c, rd_word(c, proc + P::SP_DIE));
+    return c->r[A0] ? finish_fragment(c) : move_fragment(c);
+}
+
+// RNDRNGS is skipped for zero ranges. Both call count and order feed the shared random state.
+bool random_delta(gsp_t *c, uint32_t range)
+{
+    c->r[A0] = observed(c, range);
+    return !range || call(c, debris.signed_random);
+}
+
+int start_fragment(gsp_t *c)
+{
+    const auto proc = c->r[A13], owner = c->r[A11], row = c->r[A10], offsets = c->r[A8];
+    if (!reserve_debris_slot(c)) return finish_fragment(c);
+    wr_long(c, proc + P::SP_WRESPROC, owner);
+    wr_word(c, proc + P::SP_PLYR_SIDE, rd_word(c, owner + W::PLYR_SIDE));
+    const bool flip = (rd_word(c, owner + W::OBJ_CONTROL) & eq::display::M_FLIPH) != 0;
+    struct Axis { uint32_t range, offset, position, target; };
+    for (const auto axis : {Axis{db::rx, 0, W::OBJ_XPOSINT, P::SP_OBJ_XPOS},
+                            Axis{db::ry, 16, W::OBJ_YPOSINT, P::SP_OBJ_YPOS},
+                            Axis{db::rz, 32, W::OBJ_ZPOSINT, P::SP_OBJ_ZPOS}}) {
+        if (!random_delta(c, rd_word(c, row + axis.range))) return 1;
+        c->r[A1] = rd_word(c, offsets + axis.offset) + c->r[A0];
+        if (axis.target == P::SP_OBJ_XPOS && flip) c->r[A1] = 0u - c->r[A1];
+        wr_long(c, proc + axis.target, (rd_word(c, owner + axis.position) + c->r[A1]) << 16);
+    }
+    wr_word(c, proc + P::SP_INRING, rd_word(c, owner + W::INRING));
+    wr_long(c, proc + P::SP_GROUND_Y, rd_word(c, owner + W::GROUND_Y) << 16);
+    wr_long(c, proc + P::SP_SHADOW_OBJ, 0);
+    wr_long(c, proc + P::SP_GRAVITY, rd_long(c, row + db::gravity));
+    if (!call_cpp<create_particle_object>(c) || !call_cpp<create_particle_shadow>(c)) return 1;
+    c->r[A8] = rd_long(c, proc + P::SP_OBJ);
+    struct Velocity { uint32_t range, initial, target; };
+    for (const auto axis : {Velocity{db::rvx, db::vx, P::SP_OBJ_XVEL}, Velocity{db::rvz, db::vz, P::SP_OBJ_ZVEL},
+                            Velocity{db::rvy, db::vy, P::SP_OBJ_YVEL}}) {
+        if (!random_delta(c, rd_long(c, row + axis.range))) return 1;
+        c->r[A1] = rd_long(c, row + axis.initial) + c->r[A0];
+        if (axis.target == P::SP_OBJ_XVEL && flip) c->r[A1] = 0u - c->r[A1];
+        wr_long(c, proc + axis.target, c->r[A1]);
+    }
+    wr_long(c, proc + P::SP_HITGND_CODE, debris.bounce);
+    wr_word(c, proc + P::SP_DIE, 0);
+    if (!random_delta(c, rd_word(c, row + db::random_life))) return 1;
+    c->r[A1] = gsp_add(c, rd_word(c, row + db::life), c->r[A0], 0);
+    wr_word(c, proc + P::SP_LIFESPAN, c->r[A1]);
+    if (!call_cpp<change_particle_animation>(c, {{A0, rd_long(c, proc + P::SP_ANIMPTR)}})) return 1;
+    return move_fragment(c);
+}
 } // namespace
 
 bool register_particle_debris(const SymbolLookup &sym, std::string &error)
@@ -110,12 +221,16 @@ bool register_particle_debris(const SymbolLookup &sym, std::string &error)
     bind_process_lists(s);
     bind_random(s);
     debris = {s("debris_count"), s("RNDPER"), s("triple_sound"), s("WHICH_DEBRIS_SOUND"), s("__blk1089#debris_table"),
-              s("debris_anims"), s("und_4_pin2_anim"), s("react_debris2"), s("__blk1089#skp"), s("PRCSLP"), s("SUCIDE")};
+              s("debris_anims"), s("und_4_pin2_anim"), s("react_debris2"), s("__blk1089#skp"), s("PRCSLP"), s("SUCIDE"),
+              s("sp_standard_bounce"), s("__blk703#bat_bounce"), s("SPECIAL::__blk1116.lp.wake"), s("RNDRNGS")};
     const auto start = s("react_debris");
     if (!error.empty()) return false;
     if (!gsp_native_register(start, 1, start_debris, "react_debris") ||
-        !gsp_native_register(debris.wake, 1, resume_debris, "react_debris wake")) {
-        error = "cannot register debris emitter";
+        !gsp_native_register(debris.wake, 1, resume_debris, "react_debris wake") ||
+        !gsp_native_register(debris.child, 1, start_fragment, "react_debris2") ||
+        !gsp_native_register(debris.child_wake, 1, wake_fragment, "react_debris2 wake") ||
+        !gsp_native_register(debris.bat_bounce, 1, [](gsp_t *c){ stop_bat_at_ground(c); return returns(c); }, "bat_bounce")) {
+        error = "cannot register debris processes";
         return false;
     }
     return true;

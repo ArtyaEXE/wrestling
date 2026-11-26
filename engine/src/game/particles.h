@@ -5,6 +5,8 @@ namespace wwf::game {
 bool register_particle_debris(const SymbolLookup &sym, std::string &error);
 bool register_particle_eyes(const SymbolLookup &sym, std::string &error);
 uint32_t particle_random(gsp_t *c, uint32_t limit);
+bool create_particle_object(gsp_t *c);
+bool create_particle_shadow(gsp_t *c);
 void advance_particle(gsp_t *c);
 void bounce_particle(gsp_t *c);
 void place_particle(gsp_t *c);

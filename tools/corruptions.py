@@ -830,8 +830,8 @@ CORR = {
         ('scroll slow threshold', 'static_cast<int32_t>(ticks) <= 16', 'static_cast<int32_t>(ticks) <= 15', 'SET_SCROLL_SPEED: slowing down'),
         ('sss slow shift', '(16u - magnitude) >> 2', '(16u - magnitude) >> 1', 'SET_SCROLL_SPEED: slowing down'),
         ('scroll half pixel', 'half_pixels << 15', 'half_pixels << 14', 'SET_SCROLL_SPEED: slowing down'),
-        ('sss temp speed', 'wr_long(c, ladder.temp_speed, 0);', '(void)ladder.temp_speed;', 'SET_SCROLL_SPEED: slowing down'),
-        ('scroll leaves temporary speed', 'wr_long(c, ladder.temp_speed, 0);', 'wr_long(c, ladder.temp_speed, r[A9]);', 'SET_SCROLL_SPEED: slowing down'),
+        ('sss temp speed', 'r[A9] = (4u << 16) - (half_pixels << 15);\n        wr_long(c, ladder.temp_speed, 0);', 'r[A9] = (4u << 16) - (half_pixels << 15);\n        (void)ladder.temp_speed;', 'SET_SCROLL_SPEED: slowing down'),
+        ('scroll leaves temporary speed', 'r[A9] = (4u << 16) - (half_pixels << 15);\n        wr_long(c, ladder.temp_speed, 0);', 'r[A9] = (4u << 16) - (half_pixels << 15);\n        wr_long(c, ladder.temp_speed, r[A9]);', 'SET_SCROLL_SPEED: slowing down'),
     ],
     'engine/src/game/screen_transition.cpp': [
         ('rtab index', '32u * c->r[A2], table', '16u * c->r[A2], table', 'RANDOMIZE_TABLES: a swap'),

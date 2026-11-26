@@ -24,7 +24,7 @@ int check_selection_wait()
          blow = sym("blow_out");
     using State = std::array<uint32_t, 35>;
     unsigned count = 0;
-    for (auto addr : {sym("waitloop"), 0xff96c890u, 0xff96c8f0u, 0xff96c970u, first, last})
+    for (auto addr : {sym("waitloop"), 0xff96c890u, 0xff96c8f0u, 0xff96c970u, first})
         for (unsigned mode = 0; mode < 8; mode++)
             for (unsigned delay : {0u, 1u, 2u, 30u, 0xffffu})
                 for (unsigned flags : {0x30u, 0xf0000030u}) {

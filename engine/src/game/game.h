@@ -131,6 +131,7 @@ void get_opp_process(gsp_t *c);
 void get_opp_plyrmode(gsp_t *c);
 void get_process_ptr(gsp_t *c);
 void get_punch_dtime(gsp_t *c);
+void get_start_cur(gsp_t *c);
 void get_but_val_cur(gsp_t *c);
 void get_but_val_down(gsp_t *c);
 void get_stick_val_cur(gsp_t *c);

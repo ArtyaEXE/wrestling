@@ -12,8 +12,6 @@ constexpr uint32_t PRCSLP_A = 0xFF818480u;
 
 constexpr uint32_t GET_START_DOWN = 0xff813dd0u;
 
-constexpr uint32_t PLACE_CURSOR = 0xff973020u;
-
 // The select timer's digit process (__blk358 #loop, a10 = the timer process, a11 = the digit shown): each tick,
 // unless time is out (KILL_THIS_DIGIT) or the screen is ending (OLD_PSTATUS: #loop0), while the digit has not
 // changed: again. A new digit: its image (change_image), shown (obj_on), the clock sound. Time out: hidden, SUCIDE.
@@ -212,61 +210,6 @@ x:
 template <uint32_t A>
 bool flashme_entry(gsp_t *c, Blocks &blk) { return flashme_at(c, blk, A); }
 
-// After a pick (__blk261): #flashloop (the cursor flashes in the constant color, 2 ticks a time, a9 times; the rest:
-// the original) and #lp (forever: SLEEPK 1, #place_cursor).
-namespace pk {
-constexpr uint32_t FL = 0xFF972DA0u, FL_WAKE = 0xFF972E90u, FL_END = 0xFF972EA0u, LP = 0xFF972FB0u,
-                   LP_WAKE = 0xFF972FF0u, LP_R = 0xFF973010u;
-}
-Probe p_pk_flash("select: picked: a flash"), p_pk_lp("select: picked: a tick");
-bool picked_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace pk;
-    switch (at) {
-    case FL: goto fl;
-    case FL_WAKE: goto fl_wake;
-    case LP: goto lp;
-    case LP_WAKE: goto lp_wake;
-    case LP_R: goto lp_r;
-    default: return false;
-    }
-    for (;;) {
-    fl:
-        hit(p_pk_flash);
-        LEAF_BLK(FL, 7);
-        c->r[A14] = mov(c, 0x202);
-        gsp_st(c, c->r[A8] + 0x160, 0, c->r[A14]);                  // OCONST
-        c->r[A14] = mov_ld(c, c->r[A8] + 0xF0, 0);                  // OCTRL
-        c->r[A14] ^= 0x4;                                           // M_CONZER
-        c->z = c->r[A14] == 0;
-        gsp_st(c, c->r[A8] + 0xF0, 0, c->r[A14]);
-        c->r[A0] = 2;                                               // SLEEPK 2
-        call_original(c, PRCSLP_A, FL_WAKE);
-        return false;
-    fl_wake:
-        LEAF_BLK(FL_WAKE, 1);
-        if (--c->r[A9] == 0) break;
-    }
-    continue_original(c, FL_END);
-    return false;
-    for (;;) {
-    lp:
-        hit(p_pk_lp);
-        LEAF_BLK(LP, 2);
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, PRCSLP_A, LP_WAKE);
-        return false;
-    lp_wake:
-        LEAF_BLK(LP_WAKE, 1);
-        call_original(c, PLACE_CURSOR, LP_R);
-        return false;
-    lp_r:
-        LEAF_BLK(LP_R, 1);                                          // jruc #lp
-    }
-}
-template <uint32_t A>
-bool picked_entry(gsp_t *c, Blocks &blk) { return picked_at(c, blk, A); }
-
 // SELECT.ASM __blk373 #loop (a player's join / continue countdown; a10 ticks a second, a11 the seconds, a6 the
 // credits seen, a7: start counts): each tick SLEEPK 1 (a6, a7 kept on the a12 stack); the player in (PSTATUS) ->
 // #buyin; the credits changed -> #coin_loop_reset; start of either player (when a7) -> #start_hit; a button newly
@@ -398,11 +341,6 @@ bool register_select(const SymbolLookup &sym, std::string &error)
         {0xFF975B80u, leaf_entry<obj_off>},
         {tm2::WL, leaf_entry<sel_timer_entry<tm2::WL>>},
         {fm::START, leaf_entry<flashme_entry<fm::START>>},
-        {pk::FL, leaf_entry<picked_entry<pk::FL>>},
-        {pk::FL_WAKE, leaf_entry<picked_entry<pk::FL_WAKE>>},
-        {pk::LP, leaf_entry<picked_entry<pk::LP>>},
-        {pk::LP_WAKE, leaf_entry<picked_entry<pk::LP_WAKE>>},
-        {pk::LP_R, leaf_entry<picked_entry<pk::LP_R>>},
         {fm::WAKE, leaf_entry<flashme_entry<fm::WAKE>>},
         {fm::X, leaf_entry<flashme_entry<fm::X>>},
         {tm2::WAKE, leaf_entry<sel_timer_entry<tm2::WAKE>>},

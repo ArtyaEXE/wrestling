@@ -54,6 +54,15 @@ civanic
 civani
 DIRQ
 switch_stack
+player_cursor
+SELECT::are_we_waiting.wake
+SELECT::are_we_waiting2.wake
+SELECT::__blk260.okz.wake1
+SELECT::__blk260.okz.wake2
+SELECT::__blk260.start_waitloop.wake1
+SELECT::__blk260.start_waitloop.wake2
+SELECT::__blk260.x.wake
+SELECT::__blk260.x2.wake
 blink_rndper
 dma_it_out
 BLAST_OUT_PROGRESS_TRANS
@@ -92,12 +101,6 @@ dnk_charge_flykick
 0xFFA25DB0   # dnk_charge_flykick: #loop1
 0xFFA25DF0   # dnk_charge_flykick: return of SLEEPK 1 (wake)
 0xFFA25E90   # dnk_charge_flykick: #p1
-0xFF9721F0   # blink_rndper: return of calla pal_getf (red)
-0xFF972260   # blink_rndper: return of calla pal_getf (white)
-0xFF9723E0   # blink_rndper: return of SLEEPK 4 (wake)
-0xFF972440   # blink_rndper: return of calla pal_getf (red, 2)
-0xFF9724B0   # blink_rndper: return of calla pal_getf (white, 2)
-0xFF972630   # blink_rndper: return of SLEEPK 7 (wake)
 0xFF80B0C0   # DIRQ: return of callr switch_stack
 0xFF80B180   # DIRQ: #dqwait
 0xFF80B470   # DIRQ: #dwait
@@ -331,30 +334,15 @@ is_8_on_1
 animate
 _next_command
 _next_command1
-0xFF96F5A0   # select: player not in: #enough_money
-0xFF96F5D0   # select: player not in: return of CR_STRTP
-0xFF96F660   # select: player not in: return of civanic (insert)
-0xFF96F6F0   # select: player not in: #start_waitloop
-0xFF96F730   # select: player not in: return of SLEEPK 1
-0xFF96F750   # select: player not in: return of #blink
-0xFF971040   # select: player not in: #blink
 get_start_cur
+SELECT::__blk260.waitloop.wake
+SELECT::__blk260.p1c.wake
+SELECT::__blk260.flashloop.wake
+SELECT::__blk260.lp.wake
 __blk260#place_cursor
 __blk260#erase_mugshot
 __blk260#draw_mugshot
 __blk260#update_name
-0xFF971300   # select: cursor wait: #waitloop
-0xFF9714A0   # select: cursor wait: return of SLEEPK 1
-0xFF971600   # select: cursor wait: return of GETPRC (FLASHME)
-0xFF971620   # select: cursor wait: #normz
-0xFF971650   # select: cursor wait: random select: dsj a6,#waitloop
-0xFF971A40   # select: cursor wait: #not_rndsel
-0xFF971AD0   # select: cursor wait: return of get_start_cur
-0xFF971B20   # select: cursor wait: return of get_stick_val_cur
-0xFF971B80   # select: cursor wait: #button_checks
-0xFF971C10   # select: cursor wait: return of get_but_val_down
-0xFF971C40   # select: cursor wait: no_check_buts_yet
-0xFF971CC0   # select: cursor wait: return of get_stick_val_down
 0xFF96C790   # select: main wait: waitloop
 0xFF96C7D0   # select: main wait: return of SLEEPK 1
 0xFF96C850   # select: main wait: no_we_are_not
@@ -382,12 +370,6 @@ HSTD::select_set.wake
 0xFF9754A0   # select timer digit: return of obj_on
 0xFF9754D0   # select timer digit: return of setup_clock_sound
 0xFF975500   # KILL_THIS_DIGIT: return of obj_off
-are_we_waiting2
-0xFF970610   # are_we_waiting2: return of EXISTP
-0xFF970670   # are_we_waiting2: return of SLEEP 1
-0xFF9706E0   # are_we_waiting2: return of EXISTP (CYCPID)
-0xFF970770   # are_we_waiting2: return of EXISTP (again)
-0xFF9707D0   # are_we_waiting2: return of do_that_cycle
 0xFF8AD940   # snd_update: channel 1 (after the quantum ran out there)
 0xFF8ADAA0   # snd_update: sup2
 0xFF8ADC00   # snd_update: sup3
@@ -565,23 +547,6 @@ ind_select
 FLASHME
 0xFF80DFB0   # FLASHME: return of SLEEPK 2
 0xFF80E030   # FLASHME: #x (SUCIDE)
-0xFF972DA0   # select: picked: #flashloop
-0xFF972E90   # select: picked: #flashloop: return of SLEEPK 2
-0xFF972FB0   # select: picked: #lp
-0xFF972FF0   # select: picked: #lp: return of SLEEPK 1
-0xFF973010   # select: picked: #lp: return of #place_cursor
-0xFF972290   # blink_rndper: a loop block
-0xFF9722B0   # blink_rndper: a loop block
-0xFF9722F0   # blink_rndper: a loop block
-0xFF972340   # blink_rndper: a loop block
-0xFF972370   # blink_rndper: a loop block
-0xFF9723A0   # blink_rndper: a loop block
-0xFF9724E0   # blink_rndper: a loop block
-0xFF972500   # blink_rndper: a loop block
-0xFF972540   # blink_rndper: a loop block
-0xFF972590   # blink_rndper: a loop block
-0xFF9725C0   # blink_rndper: a loop block
-0xFF9725F0   # blink_rndper: a loop block
 0xFF8AFE50   # ANNOUNCE_VOICE: a call queued
 0xFF8AFEE0   # ANNOUNCE_VOICE: NO_RESET_QUEUE2
 0xFF8AFF60   # ANNOUNCE_VOICE: return of FIND_AND_KILL_ENDLESS
@@ -3166,16 +3131,3 @@ get_start_down
 0xFF8F12C0   # STRING print_string (__blk28): its width
 0xFF8F12F0   # STRING print_string (__blk28): #IGNORE_IT
 0xFF8F1390   # STRING print_string (__blk28): #done
-0xFF971D60   # wrestler select grid navigation: __blk260#stick_down
-0xFF971DE0   # wrestler select grid navigation: __blk260#stick_up
-0xFF971E60   # wrestler select grid navigation: __blk260#stick_left
-0xFF971EC0   # wrestler select grid navigation: __blk260#stick_right
-0xFF971670   # wrestler select grid navigation: 0xFF971670
-0xFF971740   # wrestler select grid navigation: 0xFF971740
-0xFF971840   # wrestler select grid navigation: 0xFF971840
-0xFF971960   # wrestler select grid navigation: 0xFF971960
-0xFF971A10   # wrestler select grid navigation: 0xFF971A10
-0xFF971F20   # wrestler select grid navigation: __blk260#begin_random_select
-0xFF971FD0   # wrestler select grid navigation: 0xFF971FD0
-0xFF9720C0   # wrestler select grid navigation: 0xFF9720C0
-0xFF972110   # wrestler select grid navigation: 0xFF972110

@@ -1,138 +1,306 @@
-// SELECT.ASM: alternate the palettes of the two messages on the wrestler select screen.
-#include "game/game.h"
+// SELECT.ASM: join and continue prompts, score qualification and entry into wrestler selection.
+#include "game/select_navigation.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
-struct { uint32_t lookup, red, white, objects, sleep; } screen;
-struct Phase {
-    uint32_t start, red_ready, white_ready, next, palette, first_id, second_id, paint, wait, wake;
-    unsigned ticks;
-};
-constexpr Phase red{0xff972190u, 0xff9721f0u, 0xff972260u, 0xff972290u, 0xff9722b0u,
-                    0xff9722f0u, 0xff972340u, 0xff972370u, 0xff9723a0u, 0xff9723e0u, 4};
-constexpr Phase white{0xff9723e0u, 0xff972440u, 0xff9724b0u, 0xff9724e0u, 0xff972500u,
-                      0xff972540u, 0xff972590u, 0xff9725c0u, 0xff9725f0u, 0xff972630u, 7};
-native::Probe switched("blink_rndper: a message switched");
-constexpr auto message1 = eq::game::TYPTEXT | eq::game::SUBMES1, message2 = eq::game::TYPTEXT | eq::game::SUBMES2;
+struct {
+    uint32_t sleep, getprc, exists, die, status, old_status, info, waiting, get_adj, setup, print, message_id;
+    uint32_t begin_table, begin_palette, digits, yellow, credits, continue_credits, image, insert, start, remove;
+    uint32_t bonuses, clear_total, del_icons, auto_init, auto_string, print_message, counter, buyin, rr_loss;
+    uint32_t processes, active, blow_out, game_over, final_match, no_pin, cycle;
+    uint32_t match_round, timers, streaks, find_level[2], tables[2], entry[2], input[2];
+    uint32_t clock, clock_digits, matches, howard, voice, randper;
+    uint32_t wake_initials[2], wake_join[2], wake_active[2];
+    uint32_t layouts[7][2], text[6];
+} screen;
+constexpr uint32_t kName = 0x140, kMugshots = 0x170, kCounter = 0x2f0;
+native::Probe waiting("select: player not in yet: a tick"), joined("select: player joined"),
+              switched("blink_rndper: a message switched");
+struct { uint32_t lookup, red, white, list, to_white, to_red; } blink;
 
-template<const Phase &phase> struct Blink {
-    static constexpr bool to_red = phase.start == red.start;
-    static int start(gsp_t *c) {
-        c->r[A0] = native::mov(c, screen.red);
-        return native::call_original(c, screen.lookup, phase.red_ready);
-    }
-    static int red_ready(gsp_t *c) {
-        c->r[A9] = c->r[A0];
-        c->r[A0] = native::mov(c, screen.white);
-        return native::call_original(c, screen.lookup, phase.white_ready);
-    }
-    static int wait(gsp_t *c) { return sleep(c, screen.sleep, phase.ticks, phase.wake); }
-    static bool palette_matches(gsp_t *c) {
-        c->r[A2] = rd_word(c, c->r[A14] + eq::display::OPAL);
-        return gsp_sub(c, c->r[A2], c->r[to_red ? A0 : A9], 0) == 0;
-    }
-    static bool second_id(gsp_t *c) { return gsp_sub(c, c->r[A2], message2, 0) == 0; }
-    static bool is_message(gsp_t *c) {
-        c->r[A2] = rd_word(c, c->r[A14] + eq::display::OID);
-        return !gsp_sub(c, c->r[A2], message1, 0) || second_id(c);
-    }
-    static void paint(gsp_t *c) {
+template<bool Red> int color_messages(gsp_t *c)
+{
+    if (!call(c, blink.lookup, {{A0, blink.red}})) return 1; // TODO(pal): call -> C++
+    c->r[A9] = c->r[A0];
+    if (!call(c, blink.lookup, {{A0, blink.white}})) return 1; // TODO(pal): call -> C++
+    const auto from = Red ? c->r[A0] : c->r[A9], to = Red ? c->r[A9] : c->r[A0];
+    for (auto obj = rd_long(c, blink.list); obj; obj = rd_long(c, obj)) {
+        c->r[A2] = rd_word(c, obj + eq::display::OPAL);
+        if (gsp_sub(c, c->r[A2], from, 0)) continue;
+        c->r[A2] = rd_word(c, obj + eq::display::OID);
+        if (gsp_sub(c, c->r[A2], eq::game::TYPTEXT | eq::game::SUBMES1, 0) &&
+            gsp_sub(c, c->r[A2], eq::game::TYPTEXT | eq::game::SUBMES2, 0)) continue;
         native::hit(switched);
-        wr_word(c, c->r[A14] + eq::display::OPAL, c->r[to_red ? A9 : A0]);
+        wr_word(c, obj + eq::display::OPAL, to);
     }
-    static int scan(gsp_t *c) {
-        while ((c->r[A14] = native::mov_ld(c, c->r[A14], 1)) != 0) {
-            if (palette_matches(c) && is_message(c)) paint(c);
-        }
-        return wait(c);
-    }
-    static int white_ready(gsp_t *c) { c->r[A14] = screen.objects; return scan(c); }
+    c->r[A14] = 0;
+    GSP_NZ(c, 0);
+    c->v = 0;
+    return sleep(c, screen.sleep, Red ? 4 : 7, Red ? blink.to_white : blink.to_red);
+}
 
-    static bool install(std::string &error) {
-        const std::pair<uint32_t, gsp_native_fn> entries[] = {
-            {phase.start, start}, {phase.red_ready, red_ready}, {phase.white_ready, white_ready}, {phase.next, scan},
-            {phase.palette, [](gsp_t *c){ if (palette_matches(c) && is_message(c)) paint(c); return scan(c); }},
-            {phase.first_id, [](gsp_t *c){ if (is_message(c)) paint(c); return scan(c); }},
-            {phase.second_id, [](gsp_t *c){ if (second_id(c)) paint(c); return scan(c); }},
-            {phase.paint, [](gsp_t *c){ paint(c); return scan(c); }}, {phase.wait, wait}
-        };
-        for (const auto &[addr, fn] : entries) {
-            if (!gsp_native_register(addr, 1, fn, "blink_rndper")) {
-                error = "cannot register select message palette cycle";
-                return false;
+uint32_t prompt_id(gsp_t *c) { return (eq::game::TYPTEXT | eq::game::SUBOVRHED) + c->r[A10]; }
+
+void blink_join_prompt(gsp_t *c)
+{
+    const auto address = c->r[A13] + kCounter;
+    const auto remaining = gsp_sub(c, rd_word(c, address), 1, 0);
+    wr_word(c, address, remaining);
+    c->r[A0] = remaining;
+    if (static_cast<int32_t>(remaining) > 0) return;
+    wr_word(c, address, 22);
+    const auto x = c->r[A8] + eq::display::OXPOS;
+    c->r[A0] = rd_word(c, x);
+    GSP_NZ(c, c->r[A0]);
+    c->v = 0;
+    c->r[A0] ^= 0x1000;
+    c->z = !c->r[A0];
+    wr_word(c, x, c->r[A0]);
+}
+
+bool ensure_name(gsp_t *c)
+{
+    const auto address = c->r[A13] + kName;
+    c->r[A8] = rd_long(c, address);
+    if (!c->r[A8]) {
+        if (!call(c, screen.begin_table, {{A0, rd_long(c, c->r[A9] + 0x80)}})) return false; // TODO(objects): call -> C++
+        wr_long(c, address, c->r[A8]);
+    }
+    return true;
+}
+
+bool text_line(gsp_t *c, unsigned layout, unsigned text)
+{
+    if (!call(c, screen.setup, {{A2, screen.layouts[layout][c->r[A10] != 0]}})) return false;
+    const auto id = prompt_id(c);
+    wr_word(c, screen.message_id, id);
+    return call(c, screen.print, {{A0, id}, {A4, screen.text[text]}});
+}
+
+int check_credit(gsp_t *c, bool continuing);
+
+int show_join_text(gsp_t *c)
+{
+    if (!ensure_name(c) || !call(c, screen.get_adj, {{A0, eq::audit::ADJFREPL}})) return 1;
+    if (!c->z) {
+        if (!text_line(c, 0, 0) || !text_line(c, 1, 1) || !text_line(c, 2, 2)) return 1;
+    } else {
+        const auto name = c->r[A8];
+        if (!call(c, screen.get_adj, {{A0, eq::audit::ADJCSTRT}}, 2)) return 1;
+        const auto cost = c->r[A0];
+        const auto digit = static_cast<int32_t>(cost) < 10 ? cost : 9u;
+        const uint32_t x = (c->r[A10] ? 0x122u : 50u) + (cost == 1 ? 4u : 0u);
+        if (!call(c, screen.begin_palette, {{A0, x << 16}, {A1, 110u << 16}, {A2, rd_long(c, screen.digits + digit * 32)},
+                  {A3, 304}, {A4, eq::sys::DMAWNZ | eq::display::M_SCRNREL}, {A5, prompt_id(c)}, {A6, 0}, {A7, 0},
+                  {B0, screen.yellow}}, 2)) return 1; // TODO(objects): call -> C++
+        c->r[A8] = name;
+        if (!call(c, screen.setup, {{A2, screen.layouts[3][c->r[A10] != 0]}})) return 1;
+        wr_word(c, screen.message_id, prompt_id(c));
+        if (!call(c, screen.get_adj, {{A0, eq::audit::ADJCSTRT}}) ||
+            !call(c, screen.print, {{A4, screen.text[c->r[A0] == 1 ? 4 : 3]}}) ||
+            !text_line(c, 4, 5) || !text_line(c, 5, 1) || !text_line(c, 6, 2)) return 1;
+    }
+    return check_credit(c, false);
+}
+
+int check_credit(gsp_t *c, bool continuing)
+{
+    if (!call(c, continuing ? screen.continue_credits : screen.credits)) return 1;
+    if (!call(c, screen.image, {{A0, c->c ? screen.insert : screen.start}, {A8, rd_long(c, c->r[A13] + kName)}})) return 1;
+    const auto player = c->r[A10], mask = 1u << player;
+    if (continuing && !(rd_word(c, screen.old_status) & mask) && !(rd_word(c, screen.status) & mask)) {
+        if (!call(c, screen.clear_total, {{A8, player}}) || !call(c, screen.del_icons)) return 1;
+        if (!rd_word(c, screen.status)) {
+            if (!rd_word(c, screen.rr_loss) || !rd_word(c, screen.processes)) {
+                c->r[A0] = 0;
+                c->pc = screen.game_over; // do_game_over takes ownership of this process.
+                return 1;
             }
+            wr_word(c, screen.active, rd_word(c, screen.active) | (player + 1));
         }
-        return true;
+        if (!call(c, screen.remove, {{A0, prompt_id(c)}})) return 1; // TODO(objects): call -> C++
+        if (rd_word(c, screen.active)) return show_join_text(c);
+        c->r[A0] = 1;
+        wr_word(c, screen.blow_out, c->r[A0]);
+        return die(c, screen.die);
     }
-};
-struct { uint32_t credit, image, insert, start, status, blink; } join;
-constexpr uint32_t kCheckCredit = 0xff96f5a0u, kCreditReady = 0xff96f5d0u, kInsertShown = 0xff96f660u;
-constexpr uint32_t kWaitForStart = 0xff96f6f0u, kWakeForStart = 0xff96f730u, kAfterBlink = 0xff96f750u;
-constexpr uint32_t kPlayerJoined = 0xff96f7a0u, kName = 0x140, kCounter = 0x2f0;
-native::Probe waiting("select: player not in yet: a tick"), joined("select: player in (the original)");
-
-int blink_join_prompt(gsp_t *c)
-{
-    auto &r = c->r;
-    const auto counter = r[A13] + kCounter;
-    r[A0] = gsp_sub(c, rd_word(c, counter), 1, 0);
-    wr_word(c, counter, r[A0]);
-    if (!native::is_p(c)) {
-        wr_word(c, counter, 22);
-        r[A0] = native::mov_ld(c, r[A8] + eq::display::OXPOS, 0);
-        r[A0] ^= 0x1000;
-        c->z = r[A0] == 0;
-        wr_word(c, r[A8] + eq::display::OXPOS, r[A0]);
-    }
-    return returns(c);
+    return sleep(c, screen.sleep, 1, screen.wake_join[continuing]);
 }
 
-int check_join_credit(gsp_t *c) { return native::call_original(c, join.credit, kCreditReady); }
-int show_join_prompt(gsp_t *c)
-{
-    const bool insert_coin = c->c;
-    c->r[A8] = rd_long(c, c->r[A13] + kName);
-    c->r[A0] = native::mov(c, insert_coin ? join.insert : join.start);
-    return native::call_original(c, join.image, insert_coin ? kInsertShown : kWaitForStart);
-}
-int wait_for_start(gsp_t *c) { return sleep(c, screen.sleep, 1, kWakeForStart); }
-int blink_after_sleep(gsp_t *c)
+template<bool Continuing> int poll_join(gsp_t *c)
 {
     native::hit(waiting);
-    return native::call_original(c, join.blink, kAfterBlink);
-}
-int check_join_status(gsp_t *c)
-{
-    c->r[A14] = native::mov_ld(c, join.status, 0);
-    c->z = !(c->r[A14] & (1u << (c->r[A10] & 31)));
-    if (c->z) return check_join_credit(c);
+    blink_join_prompt(c);
+    if (!(rd_word(c, screen.status) & (1u << c->r[A10]))) return check_credit(c, Continuing);
     native::hit(joined);
-    return native::continue_original(c, kPlayerJoined);
+    const auto x = c->r[A8] + eq::display::OXPOS;
+    wr_word(c, x, rd_word(c, x) & 0x1ff);
+    if (!call(c, screen.remove, {{A0, prompt_id(c)}})) return 1; // TODO(objects): call -> C++
+    return sleep(c, screen.sleep, 1, screen.wake_active[Continuing]);
 }
 
+bool has_process(gsp_t *c, uint32_t id)
+{
+    return call(c, screen.exists, {{A0, id}, {A1, ~0u}}) && !c->z;
+}
+
+// HSTD's pin_speed_check and winstreak_check only create a process and return by A12.
+// The new process inherits A8-A11. Six words on the system stack belong to the parent.
+bool qualify_initials(gsp_t *c, bool active)
+{
+    const auto player = c->r[A10];
+    c->r[A8] = player;
+    uint32_t score;
+    if (active) {
+        if (player >= 2 || rd_word(c, screen.match_round) == 3) return true;
+        score = rd_long(c, screen.timers + player * 32);
+        if (static_cast<int32_t>(score) <= 0) return true;
+    } else score = rd_word(c, screen.streaks + player * 16);
+    const auto delay = c->r[A6], moves = c->r[A7], old_a9 = c->r[A9], old_a11 = c->r[A11];
+    const auto audit = active ? eq::audit::AUD_PINSPEED : eq::audit::AUD_WINSTREAK;
+    if (!call(c, screen.getprc, {{A1, eq::game::HI_INPUT_PID + player}, {A3, audit}, {A5, screen.tables[active]},
+              {A7, screen.input[active]}, {A9, score}, {A10, screen.entry[active]}, {A11, screen.find_level[active]}}, 7)) return false;
+    const auto child = c->r[A0];
+    wr_long(c, child + 0x150, screen.tables[active]);
+    wr_word(c, child + 0x140, player);
+    wr_long(c, child + 0x170, screen.entry[active]);
+    wr_long(c, child + 0x190, screen.find_level[active]);
+    wr_word(c, child + 0x1b0, audit);
+    c->r[A6] = delay;
+    c->r[A7] = moves;
+    c->r[A9] = old_a9;
+    c->r[A10] = player;
+    c->r[A11] = old_a11;
+    return true;
+}
+
+int begin_grid(gsp_t *c)
+{
+    const auto player = c->r[A10];
+    if (rd_word(c, screen.waiting) == ~(player)) wr_word(c, screen.waiting, 60);
+    if (!has_process(c, eq::game::CLOCK_PID)) {
+        if (c->stop || !call(c, screen.getprc, {{A1, eq::game::CLOCK_PID}, {A7, screen.clock}}, 2)) return 1;
+        c->r[A10] = c->r[A0];
+        if (!call(c, screen.getprc, {{A1, 0}, {A7, screen.clock_digits}}, 2)) return 1;
+        c->r[A10] = player;
+    }
+    if (!ensure_name(c)) return 1;
+    if (!rd_word(c, screen.howard)) {
+        bool announce = true, first = true;
+        if (rd_word(c, screen.matches)) {
+            if (!call(c, screen.randper, {{A0, 100}})) return 1;
+            announce = !(c->c || c->z);
+            first = static_cast<int32_t>(c->r[A0] - 50) < 0;
+        }
+        if (announce) {
+            if (first) {
+                for (auto clip : {0x1fbu, 0x1fcu, 0x1fdu})
+                    if (!call(c, screen.voice, {{A0, clip}})) return 1;
+            } else if (!call(c, screen.voice, {{A0, 0x1ff}})) return 1;
+            wr_word(c, screen.howard, 1);
+        }
+    }
+    wr_word(c, screen.active, rd_word(c, screen.active) | (player + 1));
+    c->r[A11] = rd_word(c, c->r[A9] + 0x40);
+    for (unsigned i = 0; i < 8; ++i) wr_long(c, c->r[A13] + kMugshots + 32 * i, 0);
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!call(c, screen.begin_table, {{A0, rd_long(c, c->r[A9] + i * 32)}})) return 1; // TODO(objects): call -> C++
+        wr_long(c, c->r[A13] + 0x100 + i * 32, c->r[A8]);
+    }
+    return display_initial_selection(c);
+}
+
+template<bool Active> int wait_initials(gsp_t *c)
+{
+    if (has_process(c, eq::game::HI_INPUT_PID + c->r[A10]))
+        return sleep(c, screen.sleep, 1, screen.wake_initials[Active]);
+    if (c->stop) return 1;
+    if constexpr (Active) return begin_grid(c);
+    if (rd_word(c, screen.auto_init)) {
+        if (!call(c, screen.print_message, {{A2, screen.auto_string}})) return 1;
+        wr_word(c, screen.auto_init, 0);
+    }
+    if (!call(c, screen.bonuses) ||
+        !call(c, screen.begin_table, {{A0, rd_long(c, c->r[A9] + 0x80)}})) return 1; // TODO(objects): call -> C++
+    wr_long(c, c->r[A13] + kName, c->r[A8]);
+    if (!create(c, screen.getprc, 0, screen.counter) || !call(c, screen.buyin)) return 1;
+    return check_credit(c, true);
+}
+
+template<bool Active> int resume_initials(gsp_t *c)
+{
+    if (!has_process(c, eq::game::CYCPID) && has_process(c, eq::game::HI_INPUT_PID + c->r[A10])) {
+        const auto object = c->r[A8], info = c->r[A9], player = c->r[A10];
+        if (!call(c, screen.cycle, {}, 4)) return 1;
+        c->r[A8] = object;
+        c->r[A9] = info;
+        c->r[A10] = player;
+    }
+    return c->stop ? 1 : wait_initials<Active>(c);
+}
+
+int enter_active(gsp_t *c)
+{
+    if (!rd_word(c, screen.no_pin)) {
+        if (!call(c, screen.final_match)) return 1;
+        if (!c->c) {
+            if (!qualify_initials(c, true)) return 1;
+            if (has_process(c, eq::game::HI_INPUT_PID + c->r[A10])) wr_word(c, screen.waiting, ~c->r[A10]);
+        }
+    }
+    return wait_initials<true>(c);
+}
+
+int player_cursor(gsp_t *c)
+{
+    const auto player = c->r[A10], mask = 1u << (player & 31);
+    c->r[A9] = rd_long(c, screen.info + player * 32);
+    wr_word(c, rd_long(c, c->r[A9] + 0xc0), ~0u);
+    wr_word(c, c->r[A13] + kSelectDestination, ~0u);
+    wr_long(c, c->r[A13] + kName, 0);
+    wr_word(c, c->r[A13] + kCounter, 30);
+    if (rd_word(c, screen.status) & mask) return enter_active(c);
+    if (!(rd_word(c, screen.old_status) & mask)) return show_join_text(c);
+    return qualify_initials(c, false) ? wait_initials<false>(c) : 1;
+}
 } // namespace
 
 bool register_select_messages(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    screen = {s("pal_getf"), s("FNT9RED_P"), s("FNT9WHT_P"), s("OBJLST"), s("PRCSLP")};
-    join = {s("CR_STRTP"), s("civanic"), s("WF_INSERT"), s("WF_START"), s("PSTATUS"), s("__blk260#blink")};
-    if (!error.empty() || !Blink<red>::install(error) || !Blink<white>::install(error)) return false;
-    const std::pair<uint32_t, gsp_native_fn> prompts[] = {
-        {kCheckCredit, check_join_credit}, {kCreditReady, show_join_prompt}, {kInsertShown, wait_for_start},
-        {kWaitForStart, wait_for_start}, {kWakeForStart, blink_after_sleep}, {kAfterBlink, check_join_status},
-        {join.blink, blink_join_prompt}
+    screen = {s("PRCSLP"), s("GETPRC"), s("EXISTP"), s("SUCIDE"), s("PSTATUS"), s("OLD_PSTATUS"), s("__blk260#info"),
+              s("are_we_waiting_f"), s("GET_ADJ"), s("setup_message"), s("print_string_C2"), s("mess_objid"),
+              s("BEGINOBJ_TBL"), s("BEGINOBJP"), s("digits_tbl"), s("FNT9YEL_P"), s("CR_STRTP"), s("CR_CONTP"),
+              s("civanic"), s("WF_INSERT"), s("WF_START"), s("obj_del1c"), s("show_bonus_icons"), s("clear_icon_total"),
+              s("del_bonus_icons"), s("auto_init"), s("auto_str"), s("print_message"), s("buyin_counter"), s("buyin_text"),
+              s("rr_loss"), s("cursor_procs"), s("active_flag"), s("blow_out"), s("do_game_over"), s("is_final_match"),
+              s("no_pin_check"), s("do_that_cycle"), s("current_round"), s("MATCH_TIMERS"), s("p1oldwinstreak"),
+              {s("FIND_HIGH_TABLE_LEVEL"), s("FIND_LOW_TABLE_LEVEL")}, {s("STREAK_TAB"), s("PIN_SPEED_TAB")},
+              {s("enter_initials_streak"), s("enter_initials_top_20")}, {s("do_entry"), s("do_entry_time")},
+              s("select_clock"), s("clock_digits"), s("total_matches"), s("DONE_HOWARD"), s("ADD_VOICE"), s("RNDPER"),
+              {s("SELECT::are_we_waiting.wake"), s("SELECT::are_we_waiting2.wake")},
+              {s("SELECT::__blk260.start_waitloop.wake1"), s("SELECT::__blk260.okz.wake1")},
+              {s("SELECT::__blk260.start_waitloop.wake2"), s("SELECT::__blk260.okz.wake2")},
+              {{s("__blk260#ln0_setup"), s("__blk260#ln0_setupb")}, {s("__blk260#ln1_setup"), s("__blk260#ln1_setupb")},
+               {s("__blk260#ln2_setup"), s("__blk260#ln2_setupb")}, {s("__blk260#ln3_setup"), s("__blk260#ln3_setupb")},
+               {s("__blk260#ln4_setup"), s("__blk260#ln4_setupb")}, {s("__blk260#ln1_setupx"), s("__blk260#ln1_setupxb")},
+               {s("__blk260#ln2_setupx"), s("__blk260#ln2_setupxb")}},
+              {s("__blk260#str_text0"), s("__blk260#str_text"), s("__blk260#str_text2"), s("__blk260#str_text3"),
+               s("__blk260#str_text3b"), s("__blk260#str_text4")}};
+    blink = {s("pal_getf"), s("FNT9RED_P"), s("FNT9WHT_P"), s("OBJLST"), s("SELECT::__blk260.x.wake"), s("SELECT::__blk260.x2.wake")};
+    const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("player_cursor"), player_cursor}, {screen.wake_active[0], enter_active}, {screen.wake_active[1], enter_active},
+        {screen.wake_join[0], poll_join<false>}, {screen.wake_join[1], poll_join<true>},
+        {screen.wake_initials[0], resume_initials<false>}, {screen.wake_initials[1], resume_initials<true>},
+        {s("blink_rndper"), color_messages<true>}, {blink.to_red, color_messages<true>}, {blink.to_white, color_messages<false>}
     };
-    for (const auto &[addr, fn] : prompts) {
-        if (!gsp_native_register(addr, 1, fn, "select: waiting for a player to join")) {
-            error = "cannot register select join prompt";
+    if (!error.empty()) return false;
+    for (const auto &[addr, fn] : entries) {
+        if (!gsp_native_register(addr, 1, fn, "select: player and messages")) {
+            error = "cannot register selection process";
             return false;
         }
-    }
-    if (!gsp_native_register(white.wake, 1, Blink<red>::start, "blink_rndper: repeat")) {
-        error = "cannot register select message palette restart";
-        return false;
     }
     return true;
 }

@@ -1,5 +1,5 @@
 // SELECT.ASM: position the frame and backing plate over the selected wrestler.
-#include "game/game.h"
+#include "game/select_navigation.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -89,130 +89,165 @@ bool draw_mugshot(gsp_t *c)
     return call(c, selection.bonus);
 }
 struct {
-    uint32_t sleep, get_process, flash, start, stick, button_down, stick_down;
-    uint32_t timeout, waiting, confirm, random_start, direction[4];
-} controls;
-constexpr uint32_t kLoop = 0xff971300u, kWake = 0xff9714a0u, kFlashMade = 0xff971600u;
-constexpr uint32_t kCheckMode = 0xff971620u, kRandomDelay = 0xff971650u, kRandomMove = 0xff971670u;
-constexpr uint32_t kManual = 0xff971a40u, kStartRead = 0xff971ad0u, kHeldRead = 0xff971b20u;
-constexpr uint32_t kButtons = 0xff971b80u, kButtonRead = 0xff971c10u, kDebounce = 0xff971c40u, kStickRead = 0xff971cc0u;
-constexpr uint32_t kDestination = 0x160, kFlashCounter = 0x2f0, kStartPosition = 0x40;
-native::Probe cursorTick("select: cursor wait: a tick"), inputAction("select: cursor: an input or random select (the original)"),
-              randomTick("select: random select: a tick between the cursor's moves");
-
-int flash_highlights(gsp_t *c);
+    uint32_t sleeper, getprc, flash, timeout, waiting, sound, delete_group;
+    uint32_t preferred, which_player, speech, active, pcnt;
+    uint32_t input_wake, sync_wake, flash_wake, picked_wake;
+} cursor;
+constexpr uint32_t kFlashCounter = 0x2f0;
+native::Probe cursorTick("select: cursor wait: a tick"), inputAction("select: cursor: input"),
+              randomTick("select: random select: a tick between the cursor's moves"),
+              pickedFlash("select: picked: a flash"), pickedTick("select: picked: a tick");
 
 int refresh_cursor(gsp_t *c)
 {
     native::hit(cursorTick);
     place_cursor(c);
-    return flash_highlights(c);
-}
-
-int flash_highlights(gsp_t *c)
-{
-    auto &r = c->r;
     for (auto field : {kPlate, kHighlight}) {
-        r[A8] = rd_long(c, r[A13] + field);
-        r[A14] = native::mov_ld(c, r[A8] + eq::display::OZPOS, 0);
-        r[A14] ^= 1;
-        c->z = r[A14] == 0;
-        wr_word(c, r[A8] + eq::display::OZPOS, r[A14]);
+        c->r[A8] = rd_long(c, c->r[A13] + field);
+        const auto depth = c->r[A8] + eq::display::OZPOS;
+        wr_word(c, depth, rd_word(c, depth) ^ 1u);
     }
-    for (auto reg : {A6, A7}) {
-        r[A12] -= c->fs[1];
-        gsp_st(c, r[A12], 1, r[reg]);
+    c->r[A12] -= 64;
+    wr_long(c, c->r[A12] + 32, c->r[A6]);
+    wr_long(c, c->r[A12], c->r[A7]);
+    return sleep(c, cursor.sleeper, 1, cursor.input_wake);
+}
+
+int display_selection(gsp_t *c, bool moved)
+{
+    if (moved) {
+        const auto sound = static_cast<int32_t>(rd_word(c, c->r[A13] + kSelectDestination)) < 0
+                               ? rd_word(c, c->r[A9] + 0xe0) : 0xddu;
+        if (!call(c, cursor.sound, {{A0, sound}})) return 1;
+        const Frame frame(c);
+        if (!erase_mugshot(c)) return 1;
     }
-    return sleep(c, controls.sleep, 1, kWake);
-}
-
-int dispatch_input(gsp_t *c, uint32_t target)
-{
-    native::hit(inputAction);
-    return native::continue_original(c, target);
-}
-
-int read_controls(gsp_t *c, uint32_t reader, uint32_t ready)
-{
-    c->r[A0] = native::mov(c, c->r[A10]);
-    return native::call_original(c, reader, ready);
-}
-
-int debounce(gsp_t *c)
-{
-    c->r[A6] = gsp_sub(c, c->r[A6], 1, 0);
-    if (native::is_p(c)) return refresh_cursor(c);
-    c->r[A6] = 0;
-    return read_controls(c, controls.stick_down, kStickRead);
-}
-
-int direction_read(gsp_t *c)
-{
-    constexpr uint32_t masks[] = {2, 1, 4, 8}; // down, up, left, right, in that order
-    for (unsigned i = 0; i < 4; ++i) {
-        c->z = !(c->r[A0] & masks[i]);
-        if (!c->z) return dispatch_input(c, controls.direction[i]);
+    place_cursor(c);
+    {
+        const Frame frame(c);
+        if (!draw_mugshot(c) || !update_name(c)) return 1;
+    }
+    if (static_cast<int32_t>(rd_word(c, c->r[A13] + kSelectDestination)) < 0) {
+        c->r[A6] = 3;
+        wr_word(c, c->r[A8] + eq::display::OCONST, 0);
+        wr_word(c, c->r[A13] + kFlashCounter, 0);
     }
     return refresh_cursor(c);
 }
 
-int check_buttons(gsp_t *c)
+int flash_pick(gsp_t *c)
 {
-    c->r[A14] = native::mov_ld(c, controls.waiting, 0);
-    if (native::is_p(c)) return debounce(c);
-    return read_controls(c, controls.button_down, kButtonRead);
+    native::hit(pickedFlash);
+    const auto frame = c->r[A8], ctrl = frame + eq::display::OCTRL;
+    wr_word(c, frame + eq::display::OCONST, 0x202);
+    wr_word(c, ctrl, rd_word(c, ctrl) ^ eq::display::M_CONZER);
+    return sleep(c, cursor.sleeper, 2, cursor.flash_wake);
 }
 
-int stick_held(gsp_t *c)
+int start_pick_flash(gsp_t *c)
 {
-    c->z = !(c->r[A0] & 1);
-    if (!c->z) {
-        c->r[A14] = rd_word(c, c->r[A9] + kStartPosition);
-        if (!gsp_sub(c, c->r[A14], c->r[A11], 0)) return dispatch_input(c, controls.random_start);
+    c->r[A8] = rd_long(c, c->r[A13] + kHighlight);
+    c->r[A9] = eq::display::TSEC / 4;
+    return flash_pick(c);
+}
+
+int hold_pick(gsp_t *c)
+{
+    native::hit(pickedTick);
+    return sleep(c, cursor.sleeper, 1, cursor.picked_wake);
+}
+
+int end_pick_flash(gsp_t *c)
+{
+    if (--c->r[A9]) return flash_pick(c);
+    const auto ctrl = c->r[A8] + eq::display::OCTRL;
+    wr_word(c, ctrl, rd_word(c, ctrl) & ~eq::display::M_CONZER);
+    wr_word(c, c->r[A8] + eq::display::OZPOS, 5);
+    c->r[A8] = rd_long(c, c->r[A13] + kPlate);
+    wr_word(c, c->r[A8] + eq::display::OZPOS, 2);
+    return hold_pick(c);
+}
+
+int confirm(gsp_t *c)
+{
+    const auto player = c->r[A10];
+    uint32_t palette = 0;
+    c->r[A0] = player;
+    get_stick_val_cur(c);
+    if (c->r[A0]) {
+        c->r[A0] = player;
+        get_but_val_cur(c);
+        const auto buttons = c->r[A0];
+        if (buttons & 1) palette = 4;
+        else if (buttons & 16) palette = 7;
+        else if (buttons & 4) palette = 5;
+        else if (buttons & 8) palette = 6;
     }
-    return check_buttons(c);
-}
-
-int manual_selection(gsp_t *c)
-{
-    c->r[A14] = native::mov_ld(c, controls.timeout, 0);
-    if (c->r[A14]) return dispatch_input(c, controls.confirm);
-    return read_controls(c, controls.start, kStartRead);
-}
-
-int random_delay(gsp_t *c)
-{
-    native::hit(randomTick);
-    return --c->r[A6] ? refresh_cursor(c) : dispatch_input(c, kRandomMove);
-}
-
-int selection_mode(gsp_t *c)
-{
-    c->r[A14] = native::mov_ld(c, c->r[A13] + kDestination, 0);
-    return c->n ? manual_selection(c) : random_delay(c);
+    wr_word(c, cursor.preferred + (player ? 16 : 0), palette);
+    const auto id = eq::game::TYPTEXT | (player ? eq::game::SUBMES2 : eq::game::SUBMES1);
+    if (!call(c, cursor.delete_group, {{A0, id}})) return 1; // TODO(objects): call -> C++
+    const auto wrestler = rd_word(c, selection.scramble + 16 * c->r[A11]);
+    c->r[A8] = rd_long(c, c->r[A9] + 0xc0);
+    wr_word(c, c->r[A8], wrestler);
+    wr_word(c, cursor.which_player + player * 16, wrestler);
+    if (!create(c, cursor.getprc, eq::game::SEL_SPCH_PID1 + player, cursor.speech) ||
+        !call(c, cursor.sound, {{A0, rd_word(c, c->r[A9] + 0xf0)}})) return 1;
+    wr_word(c, cursor.active, rd_word(c, cursor.active) & ~(player + 1));
+    if (rd_word(c, cursor.pcnt) & 1) return start_pick_flash(c);
+    return sleep(c, cursor.sleeper, 1, cursor.sync_wake);
 }
 
 int cursor_wake(gsp_t *c)
 {
-    auto &r = c->r;
-    for (auto reg : {A7, A6}) {
-        r[reg] = gsp_ld(c, r[A12], 1);
-        r[A12] += c->fs[1];
+    c->r[A7] = rd_long(c, c->r[A12]);
+    c->r[A6] = rd_long(c, c->r[A12] + 32);
+    c->r[A12] += 64;
+    const auto counter = c->r[A13] + kFlashCounter;
+    const auto remaining = rd_word(c, counter) - 1;
+    wr_word(c, counter, remaining);
+    if (static_cast<int32_t>(remaining) <= 0) {
+        wr_word(c, counter, 8);
+        const auto delay = c->r[A6], moves = c->r[A7], info = c->r[A9];
+        if (!call(c, cursor.getprc, {{A9, 0x202}, {A1, 0}, {A7, cursor.flash}}, 4)) return 1;
+        c->r[A6] = delay;
+        c->r[A7] = moves;
+        c->r[A9] = info;
     }
-    const auto counter = r[A13] + kFlashCounter;
-    r[A14] = gsp_sub(c, rd_word(c, counter), 1, 0);
-    wr_word(c, counter, r[A14]);
-    if (native::is_p(c)) return selection_mode(c);
-    r[A14] = 8;
-    wr_word(c, counter, r[A14]);
-    native::push_regs(c, {A6, A7, A9});
-    r[A9] = 0x202;
-    r[A1] = 0;
-    r[A7] = native::mov(c, controls.flash);
-    return native::call_original(c, controls.get_process, kFlashMade);
+    CursorAction action;
+    if (static_cast<int32_t>(rd_word(c, c->r[A13] + kSelectDestination)) >= 0) {
+        native::hit(randomTick);
+        if (--c->r[A6]) return refresh_cursor(c);
+        action = step_random_cursor(c);
+    } else {
+        native::hit(inputAction);
+        if (rd_word(c, cursor.timeout)) return confirm(c);
+        c->r[A0] = c->r[A10];
+        get_start_cur(c);
+        if (c->r[A0]) {
+            c->r[A0] = c->r[A10];
+            get_stick_val_cur(c);
+            if ((c->r[A0] & 1) && rd_word(c, c->r[A9] + 0x40) == c->r[A11])
+                return begin_random_selection(c) ? refresh_cursor(c) : 1;
+        }
+        if (static_cast<int32_t>(rd_word(c, cursor.waiting)) <= 0) {
+            c->r[A0] = c->r[A10];
+            get_but_val_down(c);
+            if (c->r[A0]) return confirm(c);
+        }
+        if (static_cast<int32_t>(--c->r[A6]) > 0) return refresh_cursor(c);
+        c->r[A6] = 0;
+        c->r[A0] = c->r[A10];
+        get_stick_val_down(c);
+        action = move_grid_cursor(c, c->r[A0]);
+    }
+    if (action == CursorAction::confirm) return confirm(c);
+    if (action == CursorAction::move) return display_selection(c, true);
+    return refresh_cursor(c);
 }
 
 } // namespace
+
+int display_initial_selection(gsp_t *c) { return display_selection(c, false); }
 
 bool register_select_cursor(const SymbolLookup &sym, std::string &error)
 {
@@ -221,27 +256,14 @@ bool register_select_cursor(const SymbolLookup &sym, std::string &error)
                  s("DELOBJ"), s("BEGINOBJW"), s("civanic"), s("show_bonus_icons")};
     const auto position = s("__blk260#place_cursor");
     const auto erase = s("__blk260#erase_mugshot"), draw = s("__blk260#draw_mugshot"), name = s("__blk260#update_name");
-    controls = {s("PRCSLP"), s("GETPRC"), s("FLASHME"), s("get_start_cur"), s("get_stick_val_cur"),
-                s("get_but_val_down"), s("get_stick_val_down"), s("time_out"), s("are_we_waiting_f"), s("__blk260#but_hit"),
-                s("__blk260#begin_random_select"), {s("__blk260#stick_down"), s("__blk260#stick_up"),
-                                                   s("__blk260#stick_left"), s("__blk260#stick_right")}};
+    cursor = {s("PRCSLP"), s("GETPRC"), s("FLASHME"), s("time_out"), s("are_we_waiting_f"), s("triple_sound"),
+              s("obj_del1c"), s("player_pal_pref"), s("which_player"), s("call_wrestler_name"), s("active_flag"), s("PCNT"),
+              s("SELECT::__blk260.waitloop.wake"), s("SELECT::__blk260.p1c.wake"), s("SELECT::__blk260.flashloop.wake"),
+              s("SELECT::__blk260.lp.wake")};
     if (!error.empty()) return false;
-    const std::pair<uint32_t, gsp_native_fn> events[] = {
-        {kLoop, refresh_cursor}, {kWake, cursor_wake},
-        {kFlashMade, [](gsp_t *c){ native::pop_regs(c, {A9, A7, A6}); return selection_mode(c); }},
-        {kCheckMode, selection_mode}, {kRandomDelay, random_delay}, {kManual, manual_selection},
-        {kStartRead, [](gsp_t *c){ return c->z ? check_buttons(c) : read_controls(c, controls.stick, kHeldRead); }},
-        {kHeldRead, stick_held}, {kButtons, check_buttons},
-        {kButtonRead, [](gsp_t *c){ return native::mov(c, c->r[A0]) ? dispatch_input(c, controls.confirm) : debounce(c); }},
-        {kDebounce, debounce}, {kStickRead, direction_read}
-    };
-    for (const auto &[addr, fn] : events) {
-        if (!gsp_native_register(addr, 1, fn, "select: cursor input")) {
-            error = "cannot register wrestler select input";
-            return false;
-        }
-    }
     const std::pair<uint32_t, gsp_native_fn> display[] = {
+        {cursor.input_wake, cursor_wake}, {cursor.sync_wake, start_pick_flash}, {cursor.flash_wake, end_pick_flash},
+        {cursor.picked_wake, [](gsp_t *c){ place_cursor(c); return hold_pick(c); }},
         {position, [](gsp_t *c){ place_cursor(c); return returns(c); }},
         {name, [](gsp_t *c){ return update_name(c) ? returns(c) : 1; }},
         {erase, [](gsp_t *c){ return erase_mugshot(c) ? returns(c) : 1; }},

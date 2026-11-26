@@ -112,6 +112,7 @@ void get_process_ptr(gsp_t *c)
 // a0 = player -> a0 = ticks since his last punch press.
 void get_punch_dtime(gsp_t *c) { c->r[A0] = load(c, gsp_add(c, gsp_sll(c, c->r[A0], 4), A.punch_dtime1, 0)); }
 
+void get_start_cur(gsp_t *c) { start_cur(c); }
 void get_but_val_cur(gsp_t *c) { but_val(c, A.switches_cur); }
 void get_but_val_down(gsp_t *c) { but_val(c, A.switches_down); }
 void get_stick_val_cur(gsp_t *c) { stick_val(c, A.switches_cur); }
@@ -405,7 +406,7 @@ bool register_wrestle_leaves(const SymbolLookup &sym, std::string &error)
         {"get_opp_process", entry<get_opp_process>},
         {"get_process_ptr", entry<get_process_ptr>},
         {"get_punch_dtime", entry<get_punch_dtime>},
-        {"get_start_cur", entry<start_cur>},
+        {"get_start_cur", entry<get_start_cur>},
         {"get_start_down", entry<start_down>},
         {"get_but_val_cur", entry<get_but_val_cur>},
         {"get_but_val_down", entry<get_but_val_down>},

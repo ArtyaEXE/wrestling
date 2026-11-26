@@ -97,14 +97,13 @@ bool register_selection_wait(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     state = {s("are_we_waiting_f"), s("active_flag"), s("OLD_PSTATUS"), s("blow_out"), s("PRCSLP"), s("EXISTP"), s("do_that_cycle")};
     using Before = Initials<0xff96add0u>;
-    using After = Initials<0xff970590u>;
     const std::pair<uint32_t, gsp_native_fn> events[] = {
         {s("waitloop"), wait_active}, {kWake, active_wake}, {0xff96c850u, check_active}, {0xff96c890u, check_old_players},
         {s("__blk199#final_waitloop"), wait_final}, {kFinalWake, final_wake}, {0xff96c970u, check_exit},
         {0xff96c9b0u, tick_final}, {0xff96c9c0u, finish}
     };
     if (!error.empty()) return false;
-    if (!Before::install() || !After::install()) {
+    if (!Before::install()) {
         error = "cannot register select initials wait";
         return false;
     }

@@ -92,8 +92,38 @@ bool draw_mugshot(gsp_t *c)
 struct {
     uint32_t sleeper, flash, timeout, waiting, sound;
     uint32_t preferred, which_player, speech, active, pcnt;
-    uint32_t input_wake, sync_wake, flash_wake, picked_wake;
+    uint32_t input_wake, sync_wake, flash_wake, picked_wake, color_wake, end;
 } cursor;
+native::Probe color_flash("FLASHME");
+
+// UTIL.ASM FLASHME changes only the four DMA write-mode bits while the constant color is active.
+int start_color_flash(gsp_t *c)
+{
+    native::hit(color_flash);
+    const auto color = c->r[A8] + eq::display::OCONST;
+    c->r[A0] = rd_word(c, color);
+    GSP_NZ(c, c->r[A0]);
+    c->v = 0;
+    if (c->r[A0]) return die(c, cursor.end);
+    wr_word(c, color, c->r[A9]);
+    gsp_wr(c, c->r[A8] + eq::display::OCTRL, 4, eq::display::M_CONNON);
+    c->fs[0] = 16;
+    c->fe[0] = 1;
+    return sleep(c, cursor.sleeper, 2, cursor.color_wake);
+}
+
+int finish_color_flash(gsp_t *c)
+{
+    const auto sprite = c->r[A8];
+    c->z = 1;
+    wr_word(c, sprite + eq::display::OCONST, 0);
+    c->r[A0] = eq::display::M_WRNONZ;
+    gsp_wr(c, sprite + eq::display::OCTRL, 4, c->r[A0]);
+    c->fs[0] = 16;
+    c->fe[0] = 1;
+    return die(c, cursor.end);
+}
+
 constexpr uint32_t kFlashCounter = 0x2f0;
 native::Probe cursorTick("select: cursor wait: a tick"), inputAction("select: cursor: input"),
               randomTick("select: random select: a tick between the cursor's moves"),
@@ -262,9 +292,10 @@ bool register_select_cursor(const SymbolLookup &sym, std::string &error)
     cursor = {s("PRCSLP"), s("FLASHME"), s("time_out"), s("are_we_waiting_f"), s("triple_sound"),
               s("player_pal_pref"), s("which_player"), s("call_wrestler_name"), s("active_flag"), s("PCNT"),
               s("SELECT::__blk260.waitloop.wake"), s("SELECT::__blk260.p1c.wake"), s("SELECT::__blk260.flashloop.wake"),
-              s("SELECT::__blk260.lp.wake")};
+              s("SELECT::__blk260.lp.wake"), s("UTIL::FLASHME.wake"), s("SUCIDE")};
     if (!error.empty()) return false;
     const std::pair<uint32_t, gsp_native_fn> display[] = {
+        {cursor.flash, start_color_flash}, {cursor.color_wake, finish_color_flash},
         {cursor.input_wake, cursor_wake}, {cursor.sync_wake, start_pick_flash}, {cursor.flash_wake, end_pick_flash},
         {cursor.picked_wake, [](gsp_t *c){ place_cursor(c); return hold_pick(c); }},
         {position, [](gsp_t *c){ place_cursor(c); return returns(c); }},

@@ -354,6 +354,13 @@ CORR = {
         ('pin skips screen reset', 'if (!rd_long(c, scene.entered + player * 48))', 'if (false && !rd_long(c, scene.entered + player * 48))'),
     ],
     'engine/src/game/select_cursor.cpp': [
+        ('picked flash', '^ eq::display::M_CONZER', '^ eq::display::M_WRNONZ', 'select: picked: a flash'),
+        ('flashme color', 'wr_word(c, color, c->r[A9]);', 'wr_word(c, color, c->r[A9]+1);', 'FLASHME'),
+        ('flashme busy', 'if (c->r[A0]) return die(c, cursor.end);', 'if (false) return die(c, cursor.end);', 'FLASHME'),
+        ('flashme mode width', '4, eq::display::M_CONNON', '8, eq::display::M_CONNON', 'FLASHME'),
+        ('flashme duration', 'cursor.sleeper, 2, cursor.color_wake', 'cursor.sleeper, 1, cursor.color_wake', 'FLASHME'),
+        ('flashme clear', 'sprite + eq::display::OCONST, 0);', 'sprite + eq::display::OCONST, 1);', 'FLASHME'),
+        ('flashme restore', 'c->r[A0] = eq::display::M_WRNONZ;', 'c->r[A0] = eq::display::M_CONNON;', 'FLASHME'),
         ('select rnd tick', 'if (--c->r[A6])', 'if (--c->r[A6] != 1)'),
         ('cursor flash counter', 'wr_word(c, counter, 8);', 'wr_word(c, counter, 7);'),
         ('cursor flash color', '{A9, 0x202}', '{A9, 0x203}'),
@@ -550,8 +557,6 @@ CORR = {
     ],
     'engine/src/native/select.cpp': [
         ('join other start', '        c->r[A0] ^= 1;                                              // xori 1,a0: the other player', '        c->r[A0] ^= 0;'),
-        ('flashme color', '    gsp_st(c, c->r[A8] + 0x160, 0, c->r[A9]);', '    gsp_st(c, c->r[A8] + 0x160, 0, c->r[A9] + 1);'),
-        ('picked flash', '        c->r[A14] ^= 0x4;                                           // M_CONZER', '        c->r[A14] ^= 0x8;'),
     ],
     'engine/src/native/watchers.cpp': [
         ('charge limit generic', '        gsp_sub(c, c->r[A14], 100, 0);' + NL + '        if (!is_lt(c)) {', '        gsp_sub(c, c->r[A14], 99, 0);' + NL + '        if (!is_lt(c)) {'),

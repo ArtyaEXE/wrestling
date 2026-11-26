@@ -12,51 +12,6 @@ constexpr uint32_t PRCSLP_A = 0xFF818480u;
 
 constexpr uint32_t GET_START_DOWN = 0xff813dd0u;
 
-// UTIL.ASM FLASHME (a8 = object, a9 = color): unless it is flashing already, 2 ticks drawn in the constant color
-// (OCONST, M_CONNON), then back to normal (M_WRNONZ); SUCIDE.
-namespace fm {
-constexpr uint32_t START = 0xFF80DED0u, WAKE = 0xFF80DFB0u, X = 0xFF80E030u;
-}
-Probe p_fm("FLASHME");
-bool flashme_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace fm;
-    if (at == WAKE) goto wake;
-    if (at == X) goto x;
-    hit(p_fm);
-    LEAF_BLK(START, 2);
-    c->r[A0] = mov_ld(c, c->r[A8] + 0x160, 0);                      // OCONST
-    if (!c->z) goto x;
-    LEAF_BLK(0xFF80DF00u, 7);
-    gsp_st(c, c->r[A8] + 0x160, 0, c->r[A9]);
-    c->fs[0] = 4;
-    c->fe[0] = 0;
-    c->r[A0] = 8;                                                   // movk M_CONNON
-    gsp_st(c, c->r[A8] + 0xF0, 0, c->r[A0]);
-    c->fs[0] = 16;
-    c->fe[0] = 1;
-    c->r[A0] = 2;                                                   // SLEEPK 2
-    call_original(c, PRCSLP_A, WAKE);
-    return false;
-wake:
-    LEAF_BLK(WAKE, 6);
-    c->r[A0] = 0;
-    c->z = 1;
-    gsp_st(c, c->r[A8] + 0x160, 0, c->r[A0]);
-    c->fs[0] = 4;
-    c->fe[0] = 0;
-    c->r[A0] = 2;                                                   // movk M_WRNONZ
-    gsp_st(c, c->r[A8] + 0xF0, 0, c->r[A0]);
-    c->fs[0] = 16;
-    c->fe[0] = 1;
-x:
-    LEAF_BLK(X, 1);
-    c->pc = 0xFF8185E0u;                                            // SUCIDE
-    return false;
-}
-template <uint32_t A>
-bool flashme_entry(gsp_t *c, Blocks &blk) { return flashme_at(c, blk, A); }
-
 // SELECT.ASM __blk373 #loop (a player's join / continue countdown; a10 ticks a second, a11 the seconds, a6 the
 // credits seen, a7: start counts): each tick SLEEPK 1 (a6, a7 kept on the a12 stack); the player in (PSTATUS) ->
 // #buyin; the credits changed -> #coin_loop_reset; start of either player (when a7) -> #start_hit; a button newly
@@ -177,16 +132,6 @@ bool join_countdown_entry(gsp_t *c, Blocks &blk) { return join_countdown_at(c, b
 
 bool register_select(const SymbolLookup &sym, std::string &error)
 {
-    const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {fm::START, leaf_entry<flashme_entry<fm::START>>},
-        {fm::WAKE, leaf_entry<flashme_entry<fm::WAKE>>},
-        {fm::X, leaf_entry<flashme_entry<fm::X>>},
-    };
-    for (const auto &[addr, fn] : entries)
-        if (!gsp_native_register(addr, 1, fn, "SELECT.ASM player selection")) {
-            error = "cannot register player selection";
-            return false;
-        }
     if (sym("get_start_down") != GET_START_DOWN || sym("__blk370#loop") != cl373::LOOP ||
         sym("__blk370#skip_start_check") != cl373::SKIP || sym("GET_CREDITS") != cl373::GET_CREDITS) {
         error = "SELECT.ASM's join countdown is not laid out as expected";

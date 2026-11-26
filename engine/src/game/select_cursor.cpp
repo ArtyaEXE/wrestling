@@ -89,7 +89,7 @@ bool draw_mugshot(gsp_t *c)
     return call(c, selection.bonus);
 }
 struct {
-    uint32_t sleeper, getprc, flash, timeout, waiting, sound, delete_group;
+    uint32_t sleeper, getprc, flash, timeout, waiting, sound;
     uint32_t preferred, which_player, speech, active, pcnt;
     uint32_t input_wake, sync_wake, flash_wake, picked_wake;
 } cursor;
@@ -185,7 +185,7 @@ int confirm(gsp_t *c)
     }
     wr_word(c, cursor.preferred + (player ? 16 : 0), palette);
     const auto id = eq::game::TYPTEXT | (player ? eq::game::SUBMES2 : eq::game::SUBMES1);
-    if (!call(c, cursor.delete_group, {{A0, id}})) return 1; // TODO(objects): call -> C++
+    delete_objects_by_id(c, id);
     const auto wrestler = rd_word(c, selection.scramble + 16 * c->r[A11]);
     c->r[A8] = rd_long(c, c->r[A9] + 0xc0);
     wr_word(c, c->r[A8], wrestler);
@@ -258,7 +258,7 @@ bool register_select_cursor(const SymbolLookup &sym, std::string &error)
     const auto position = s("__blk260#place_cursor");
     const auto erase = s("__blk260#erase_mugshot"), draw = s("__blk260#draw_mugshot"), name = s("__blk260#update_name");
     cursor = {s("PRCSLP"), s("GETPRC"), s("FLASHME"), s("time_out"), s("are_we_waiting_f"), s("triple_sound"),
-              s("obj_del1c"), s("player_pal_pref"), s("which_player"), s("call_wrestler_name"), s("active_flag"), s("PCNT"),
+              s("player_pal_pref"), s("which_player"), s("call_wrestler_name"), s("active_flag"), s("PCNT"),
               s("SELECT::__blk260.waitloop.wake"), s("SELECT::__blk260.p1c.wake"), s("SELECT::__blk260.flashloop.wake"),
               s("SELECT::__blk260.lp.wake")};
     if (!error.empty()) return false;

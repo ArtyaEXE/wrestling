@@ -49,7 +49,7 @@ int check_sprites()
     const auto first = sym("OBJSTR"), fresh = first + D::OBSIZ, image = first + 5 * D::OBSIZ;
     const auto sp = eq::sys::STCKST;
     unsigned count = 0;
-    for (std::string name : {"GANIOF", "BEGINOBJ", "BEGINOBJP", "BEGINOBJW", "BEGINOBJWP"})
+    for (std::string name : {"GANIOF", "BEGINOBJ", "BEGINOBJP", "BEGINOBJW", "BEGINOBJWP", "BEGINOBJ_TBL", "BEGINOBJW_TBL"})
         for (uint32_t offset : {0xfffdfffbu, eq::sys::IROM - 1u, eq::sys::IROM, 0x00030002u})
             for (unsigned mode = 0; mode < 8; ++mode)
                 for (unsigned lists = 0; lists < (name == "GANIOF" ? 1u : 4u); ++lists) {
@@ -81,6 +81,18 @@ int check_sprites()
                         c.r[A2] = name == "GANIOF" ? size : image;
                         c.r[A4] = 0x82c3u | (mode & 1 ? D::M_FLIPH : 0) | (mode & 2 ? D::M_FLIPV : 0) |
                                   (mode & 4 ? D::M_3D : 0);
+                        if (name.find("_TBL") != std::string::npos) {
+                            const auto row = first + 7 * D::OBSIZ;
+                            wr_word(&c, row, 0x8043);
+                            wr_word(&c, row + 16, 0xffef);
+                            wr_word(&c, row + 32, 0xf123);
+                            wr_long(&c, row + 48, image);
+                            wr_word(&c, row + 80, c.r[A4]);
+                            wr_word(&c, row + 96, 0xff99);
+                            wr_long(&c, row + 112, 0xff00beef);
+                            wr_long(&c, row + 144, 0x00036001);
+                            c.r[A0] = row;
+                        }
                         palette = {};
                         error = {};
                         if (!gsp_call(&c, sym(name.c_str()))) return 2;

@@ -12,8 +12,8 @@ struct {
     uint32_t sleep, input_wake, finish_wake, entered, characters, directions, random, player;
     uint32_t setup, id, line_spacing, spacing, x, x2, y, ascii, font, palette, ignore_width;
     uint32_t timers, bcd, tenths, decimal, copy, buffer, print, print2, streak[2], colors[2];
-    uint32_t heading[2], prompt[4][2], time_suffix, grid, table_object, cursor[2], highlight[2];
-    uint32_t position, print_initials, digits, five, white, sound, dirty, remove, voice;
+    uint32_t heading[2], prompt[4][2], time_suffix, grid, cursor[2], highlight[2];
+    uint32_t position, print_initials, digits, five, white, sound, dirty, voice;
 } a;
 
 constexpr uint32_t text_id = eq::game::CLSNEUT | eq::game::TYPTEXT | 0xa3;
@@ -112,9 +112,8 @@ int close_entry(gsp_t *c, bool replace)
         gsp_wr(c, r[A4] + 32, 8, 0);
     }
     // A saved copy of the string occupies one system stack slot for both deletions and voices.
-    if (!call(c, a.remove, {{A0, text_id + 2 + player(c)}}, 2) ||
-        !call(c, a.remove, {{A0, text_id + player(c)}}, 2))
-        return 1;
+    delete_objects_by_id(c, text_id + 2 + player(c));
+    delete_objects_by_id(c, text_id + player(c));
     if (value == ('T' << 16 | 'J' << 8 | 'M')) {
         if (!call(c, a.voice, {{A0, 0x129u + (rd_word(c, eq::gsp::HCOUNT) & 1)}}, 2)) return 1;
     } else if (value == ('S' << 16 | 'M' << 8 | 'J')) {
@@ -290,7 +289,7 @@ template <Screen screen> int begin(gsp_t *c)
     if (!message(c, a.heading[side])) return 1;
     wr_word(c, a.line_spacing, 13);
     if (!message(c, a.prompt[static_cast<unsigned>(screen)][side]) || !call(c, a.grid) ||
-        !call(c, a.table_object, {{A0, a.cursor[side]}}))
+        !call_object<begin_table_object>(c, {{A0, a.cursor[side]}}))
         return 1;
     auto obj = r[A8];
     wr_long(c, obj + eq::display::ODOFF, 0);
@@ -298,7 +297,7 @@ template <Screen screen> int begin(gsp_t *c)
     wr_word(c, obj + eq::display::OSIZEX, 18);
     wr_word(c, obj + eq::display::OSIZEY, 18);
     wr_long(c, r[A13] + eq::mproc::PDATA, obj);
-    if (!call(c, a.table_object, {{A0, a.highlight[side]}})) return 1;
+    if (!call_object<begin_table_object>(c, {{A0, a.highlight[side]}})) return 1;
     wr_long(c, r[A13] + eq::mproc::PDATA + 32, r[A8]);
     r[A9] = 0;
     if (!call(c, a.position)) return 1;
@@ -351,7 +350,6 @@ bool register_initials_entry(const SymbolLookup &sym, std::string &error)
           {s("__blk301#enterinit7_mes"), s("__blk301#enterinit8_mes")}},
          s("__blk301#enterinit9_mes"),
          s("draw_letter_grid"),
-         s("BEGINOBJ_TBL"),
          {s("__blk301#cursor"), s("__blk301#cursor2")},
          {s("__blk301#hilite1"), s("__blk301#hilite2")},
          s("new_cursor_pos"),
@@ -361,7 +359,6 @@ bool register_initials_entry(const SymbolLookup &sym, std::string &error)
          s("FNT9WHT_P"),
          s("triple_sound"),
          s("are_inits_dirty"),
-         s("obj_del1c"),
          s("ADD_VOICE")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {{s("enter_initials_beaten"), begin<Screen::beaten>},
                                                           {s("enter_initials_streak"), begin<Screen::streak>},

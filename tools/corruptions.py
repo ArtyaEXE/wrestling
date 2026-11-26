@@ -202,6 +202,7 @@ CORR = {
     ],
     'engine/src/game/objects.cpp': [
         ('pool owner link', 'slot + D::OPLINK, 0', 'slot + D::OPLINK, slot', 'GETOBJ: allocated'),
+        ('getobj clear', '        wr_long(c, slot + D::ODATA_p, 0);', '', 'GETOBJ: allocated'),
         ('pool data link', 'slot + D::ODATA_p, 0', 'slot + D::ODATA_p, slot', 'GETOBJ: allocated'),
         ('pool exhausted error', 'object_error(c, 3)', 'object_error(c, 2)', 'GETOBJ: none free'),
         ('pool release chain', 'wr_long(c, slot, rd_long(c, pool.free));', 'wr_long(c, slot, 0);', 'FREEOBJ: returned'),
@@ -221,6 +222,13 @@ CORR = {
         ('begin world Y', 'if (!(c->r[A4] & D::M_3D))', 'if (true)', 'BEGINOBJ'),
         ('begin exhausted result', 'r[A8] = rd_long(c, pool.foreground)', 'r[A8] = 0', 'BEGINOBJ(P): out of objects'),
         ('begin creator', 'sprite + D::OPLINK, r[A13]', 'sprite + D::OPLINK, r[A12]', 'BEGINOBJP'),
+        ('table image field', 'rd_long(c, row + 48)', 'rd_long(c, row + 64)', 'BEGINOBJ_TBL: read row'),
+        ('table Y word', 'gsp_sll(c, rd_word(c, row + 16), 16)', 'gsp_sll(c, rd_word(c, row), 16)', 'BEGINOBJ_TBL: read row'),
+        ('table velocity field', 'rd_long(c, row + 144)', 'rd_long(c, row + 112)', 'BEGINOBJW_TBL: read row'),
+        ('table error caller', 'world ? pool.after_world_table : pool.after_table', 'pool.after_table', 'BEGINOBJW_TBL: read row'),
+        ('group mask', 'gsp_sext(id, c->fs[0]) & ~ignore', 'gsp_sext(id, c->fs[0])', 'obj_delc: removed ID'),
+        ('group return chain', 'release_slot(c, slot);\n        }', 'wr_long(c, pool.free, slot);\n        }', 'obj_delc: removed ID'),
+        ('group retained ID', 'rd_word(c, slot + D::OID) & ~ignore', 'rd_word(c, slot + D::OID) & 0xffu', 'obj_delc: kept ID'),
     ],
     'engine/src/native/shaker.cpp': [
         ('shaker2 pid', '    c->r[A1] = mov(c, SHAKE_PID);', '    c->r[A1] = mov(c, SHAKE_PID + 1);'),
@@ -504,7 +512,6 @@ CORR = {
         ('bucking bit', '            c->z = !((c->r[A14] >> 12) & 1);                        // B_DO_BUCKOFF', '            c->z = !((c->r[A14] >> 13) & 1);'),
         ('small run tbl', '    c->r[A0] = gsp_add(c, c->r[A0], 0xFF8B6840u, 0);                // small_run_sounds', '    c->r[A0] = gsp_add(c, c->r[A0], 0xFF8B6850u, 0);'),
         ('rndper scale', '    c->r[A0] = mov(c, 1000);', '    c->r[A0] = mov(c, 999);'),
-        ('getobj clear', '    gsp_st(c, c->r[A0] + 0x1C0, 1, c->r[A1]);                       // ODATA_p', ''),
     ],
     'engine/src/native/anim.cpp': [
         ('waitrel flip', '        c->r[A14] |= 0x10;                                          // M_FLIPH', '        c->r[A14] |= 0x20;'),

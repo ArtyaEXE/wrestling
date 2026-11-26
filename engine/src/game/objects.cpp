@@ -5,7 +5,7 @@
 namespace wwf::game {
 namespace {
 namespace D = eq::display;
-struct { uint32_t free, foreground, background, error, palette, world_x, world_y; } pool;
+struct { uint32_t free, foreground, background, error, palette, world_x, world_y, after_table, after_world_table; } pool;
 native::Probe allocated("GETOBJ: allocated"), exhausted("GETOBJ: none free"), freed("FREEOBJ: returned"),
     foreground("INSOBJ: an object in"), background("INSBOBJ: a background object in"),
     deleted("DELOBJ: an object deleted"), missing("DELOBJ: not on the list");
@@ -52,18 +52,20 @@ int allocate_object(gsp_t *c)
     return returns(c);
 }
 
-void release_slot(gsp_t *c, uint32_t slot)
+uint32_t release_slot(gsp_t *c, uint32_t slot)
 {
     wr_long(c, slot, rd_long(c, pool.free));
     // FREEOBJ's postincrement and SUBK leave flags visible to assembly callers.
-    c->r[A0] = gsp_sub(c, slot + c->fs[1], 32, 0);
-    wr_long(c, pool.free, c->r[A0]);
+    const auto released = gsp_sub(c, slot + c->fs[1], 32, 0);
+    wr_long(c, pool.free, released);
+    return released;
 }
 } // namespace
 
 void bind_object_lists(const Symbols &s)
 {
-    pool = {s("OFREE"), s("OBJLST"), s("BAKLST"), s("ERRORLOG"), s("pal_getf"), s("WORLDTLX"), s("WORLDTLY")};
+    pool = {s("OFREE"), s("OBJLST"), s("BAKLST"), s("ERRORLOG"), s("pal_getf"), s("WORLDTLX"), s("WORLDTLY"),
+            s("DISPLAY::BEGINOBJ_TBL.after_beginobj"), s("DISPLAY::BEGINOBJW_TBL.after_beginobjw")};
 }
 
 void insert_object(gsp_t *c, ObjectList list)
@@ -114,7 +116,7 @@ bool delete_object(gsp_t *c, uint32_t slot, ObjectList list)
     wr_long(c, link, rd_long(c, slot));
     c->r[A1] = 0;
     wr_word(c, slot + D::OXPOS, 0);
-    release_slot(c, slot);
+    c->r[A0] = release_slot(c, slot);
     return true;
 }
 
@@ -214,16 +216,76 @@ bool begin_palette_object(gsp_t *c) { return make_sprite(c, true); }
 bool begin_world_object(gsp_t *c) { world_coordinates(c); return begin_object(c); }
 bool begin_world_palette_object(gsp_t *c) { world_coordinates(c); return begin_palette_object(c); }
 
+namespace {
+native::Probe table_sprite("BEGINOBJ_TBL: read row"), world_table_sprite("BEGINOBJW_TBL: read row"),
+    group_match("obj_delc: removed ID"), group_skip("obj_delc: kept ID");
+
+bool sprite_from_table(gsp_t *c, bool world)
+{
+    auto &r = c->r;
+    const auto row = r[A0];
+    native::hit(world ? world_table_sprite : table_sprite);
+    for (int reg = A0; reg <= A7; ++reg) gsp_push(c, r[reg]);
+    r[A0] = rd_word(c, row) << 16;
+    r[A1] = gsp_sll(c, rd_word(c, row + 16), 16);
+    r[A3] = rd_word(c, row + 32);
+    r[A2] = rd_long(c, row + 48);
+    r[A4] = rd_word(c, row + 80);
+    r[A5] = rd_word(c, row + 96);
+    r[A6] = rd_long(c, row + 112);
+    r[A7] = rd_long(c, row + 144);
+    r[A14] = row + 176;
+    // CALLERR passes this return address to ERRORLOG when the pool is exhausted.
+    gsp_push(c, world ? pool.after_world_table : pool.after_table);
+    if (!(world ? begin_world_object(c) : begin_object(c))) return false;
+    gsp_pop(c);
+    for (int reg = A7; reg >= A0; --reg) r[reg] = gsp_pop(c);
+    return true;
+}
+
+void delete_matching(gsp_t *c, uint32_t id, uint32_t ignore)
+{
+    // obj_delc leaves the caller's A2 and A3 in B0 and B1, even for an empty list.
+    c->r[B0] = c->r[A2];
+    c->r[B0 + 1] = c->r[A3];
+    c->r[A0] = gsp_sext(id, c->fs[0]) & ~ignore;
+    c->r[A1] = ignore;
+    auto link = pool.foreground;
+    while (const auto slot = rd_long(c, link)) {
+        const auto candidate = rd_word(c, slot + D::OID) & ~ignore;
+        if (gsp_sub(c, candidate, c->r[A0], 0)) {
+            native::hit(group_skip);
+            link = slot;
+        } else {
+            native::hit(group_match);
+            const auto next = rd_long(c, slot);
+            wr_long(c, link, next);
+            release_slot(c, slot);
+        }
+    }
+    c->r[A14] = 0;
+    GSP_NZ(c, c->r[A2]);
+    c->v = 0;
+}
+} // namespace
+
+bool begin_table_object(gsp_t *c) { return sprite_from_table(c, false); }
+void delete_objects_by_id(gsp_t *c, uint32_t id) { delete_matching(c, id, 0); }
+
 bool register_object_lists(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_object_lists(s);
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("BEGINOBJ_TBL"), sprite_entry<begin_table_object>},
+        {s("BEGINOBJW_TBL"), [](gsp_t *c) { return sprite_from_table(c, true) ? returns(c) : 1; }},
+        {s("obj_del1c"), [](gsp_t *c) { delete_objects_by_id(c, c->r[A0]); return returns(c); }},
+        {s("obj_delc"), [](gsp_t *c) { delete_matching(c, c->r[A0], c->r[A1]); return returns(c); }},
         {s("GANIOF"), [](gsp_t *c) { animation_offset(c); return returns(c); }},
         {s("BEGINOBJ"), sprite_entry<begin_object>}, {s("BEGINOBJP"), sprite_entry<begin_palette_object>},
         {s("BEGINOBJW"), sprite_entry<begin_world_object>}, {s("BEGINOBJWP"), sprite_entry<begin_world_palette_object>},
         {s("GETOBJ"), allocate_object}, {s("FREEOBJ"), [](gsp_t *c) {
-            native::hit(freed); release_slot(c, c->r[A0]); return returns(c);
+            native::hit(freed); c->r[A0] = release_slot(c, c->r[A0]); return returns(c);
         }},
         {s("INSOBJ"), [](gsp_t *c) { insert_object(c, ObjectList::foreground); return returns(c); }},
         {s("INSBOBJ"), [](gsp_t *c) { insert_object(c, ObjectList::background); return returns(c); }},

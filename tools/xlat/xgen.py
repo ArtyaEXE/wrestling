@@ -165,9 +165,10 @@ def wake_symbols(asm):
                 yield address, f'{mod.name.upper()}::{label.replace("#", ".")}.wake{suffix}', mod.name
 
 
-def screen_wait_returns(asm):
-    """Guest stack words at the hardware waits and their screen callers, without installing native hooks."""
+def guest_call_returns(asm):
+    """Guest return addresses observed by hardware waits and error logging, without installing native hooks."""
     targets = {
+        'display': {'beginobj_tbl': 'beginobj', 'beginobjw_tbl': 'beginobjw'},
         'util': {'wipeout': 'dirq_wait', 'wipeout2': 'dirq_wait'},
         'select': {'select_screen': 'wipeout', 'pin_speed_in_case': 'wipeout'},
         'audit': {'crd_scrn2': 'wipeout', 'kill_crd': 'wipeout'},
@@ -383,7 +384,7 @@ def generate(asm, out_dir, native_set, wake_names=()):
     count = collections.Counter(name for _, name, _ in syms)
     syms += [(a, f'{m.upper()}::{name}', m) for a, name, m in syms if count[name] > 1]
     syms.extend(wake_names)
-    syms.extend(screen_wait_returns(asm))
+    syms.extend(guest_call_returns(asm))
     syms.sort()
     text = ''.join(f'{a:08X} {name}\n' for a, name, _ in syms)
     path = os.path.join(out_dir, 'symbols.txt')

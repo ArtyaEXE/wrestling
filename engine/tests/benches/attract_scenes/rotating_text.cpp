@@ -12,11 +12,6 @@ bool register_attract_scenes(const SymbolLookup &, std::string &);
 namespace {
 using namespace wwf;
 using namespace game;
-std::vector<std::array<uint32_t, 2>> deletions;
-int record_delete(gsp_t *c) {
-  deletions.push_back({c->r[A0], c->r[SP]});
-  return returns(c);
-}
 struct Tick {
   std::array<uint32_t, 8> state;
   std::vector<uint8_t> glyphs, list;
@@ -40,15 +35,12 @@ int check_rotating_text() {
     for (unsigned n : {0u, 1u, 3u})
       for (unsigned side : {0u, 1u, 2u, 3u}) {
         std::vector<Tick> wanted;
-        std::vector<std::array<uint32_t, 2>> wanted_deletions;
+        std::vector<uint8_t> wanted_slots;
+        std::array<uint32_t, 3> wanted_heads;
         for (bool cpp : {false, true}) {
           gsp_native_clear();
           if (cpp && !register_attract_scenes(sym, error))
             return 2;
-          if (!gsp_native_register(sym("obj_del1c"), 1, record_delete,
-                                   "test glyph deletion"))
-            return 2;
-          deletions.clear();
           c = blank;
           std::fill(m.ram.begin(), m.ram.end(), 0);
           c.r[SP] = 0x01278000;
@@ -95,11 +87,14 @@ int check_rotating_text() {
           }
           if (c.stop || c.pc != die)
             return 1;
+          const std::array<uint32_t, 3> heads = {rd_long(&c, sym("OBJLST")), rd_long(&c, sym("OFREE")), c.r[SP]};
+          const auto slots = bytes(base, 3 * 0x100);
           if (!cpp) {
             wanted = std::move(ticks);
-            wanted_deletions = deletions;
+            wanted_slots = slots;
+            wanted_heads = heads;
           } else if (!gsp_native_find(entry)->calls || ticks != wanted ||
-                     deletions != wanted_deletions) {
+                     heads != wanted_heads || slots != wanted_slots) {
             std::fprintf(stderr,
                          "rotating text angle=%u objects=%u selection=%u "
                          "ticks=%zu/%zu\n",

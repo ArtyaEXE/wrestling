@@ -1,12 +1,13 @@
 // WRESTLE, ATTRACT and SPECIAL: screen processes used by attract mode and endings.
 #include "game/game.h"
+#include "game/objects.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
 struct {
     uint32_t draw, slide, images, background, loop_sleep, sleep, suicide, x, y, switches, sequence, octopus;
-    uint32_t objects, sines, delete_text, code_wake, text_wake;
+    uint32_t objects, sines, code_wake, text_wake;
 } scene;
 native::Probe drew("DO_SET_IMAGES: a tick"), slid("MOVE_BACK_OFF_SCREEN: a tick"),
               sampled("ending: secret button code: a tick"), matched("ending: secret button code: the next button"),
@@ -105,7 +106,7 @@ int rotate_step(gsp_t *c)
     }
     c->r[A8] = 0; // End of the glyph list, saved by PRCSLP.
     if (static_cast<int32_t>(--c->r[A9]) >= 0) return sleep(c, scene.sleep, 2, scene.text_wake);
-    if (!call(c, scene.delete_text, {{A0, c->r[A10]}})) return 1;
+    delete_objects_by_id(c, c->r[A10]);
     return die(c, scene.suicide);
 }
 } // namespace
@@ -113,9 +114,10 @@ int rotate_step(gsp_t *c)
 bool register_attract_scenes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_object_lists(s);
     scene = {s("WRESTLE::DO_SET_IMAGES.wake"), s("ATTRACT::MOVE_BACK_OFF_SCREEN.wake"), s("set_images"), s("BGND_UD1"),
              s("PRCLSP"), s("PRCSLP"), s("SUCIDE"), s("WORLDTLX"), s("WORLDTLY"), s("_switch_addr"), s("butn_lst"),
-             s("octopus2"), s("OBJLST"), s("SIN_TABLE"), s("obj_del1c"), s("SPECIAL::__blk1141.lp.wake"),
+             s("octopus2"), s("OBJLST"), s("SIN_TABLE"), s("SPECIAL::__blk1141.lp.wake"),
              s("SPECIAL::ROTATE_TEXT.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {scene.draw, draw_wrestlers}, {scene.slide, slide_background}, {s("ck_octopus2"), start_code},

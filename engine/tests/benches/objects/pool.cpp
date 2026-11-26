@@ -37,7 +37,7 @@ int check_pool()
     const auto first = sym("OBJSTR"), sp = eq::sys::STCKST;
     const auto object = first + 5 * D::OBSIZ;
     unsigned runs = 0;
-    for (auto name : {"GETOBJ", "FREEOBJ", "INSOBJ", "INSBOBJ", "DELOBJ", "DELOBJA8", "DELBOBJ"})
+    for (auto name : {"GETOBJ", "FREEOBJ", "INSOBJ", "INSBOBJ", "DELOBJ", "DELOBJA8", "DELBOBJ", "obj_del1c", "obj_delc"})
         for (unsigned length : {0u, 1u, 4u})
             for (int pos : {-32768, -1, 0, 1, 32767})
                 for (unsigned which = 0; which < 4; ++which) {
@@ -59,6 +59,7 @@ int check_pool()
                         for (unsigned i = 0; i < length; ++i) {
                             const auto node = first + i * D::OBSIZ;
                             wr_long(&c, node, i + 1 < length ? node + D::OBSIZ : 0);
+                            wr_word(&c, node + D::OID, i == 1 || i == 2 ? 0xff81 : 0xff80 + i);
                             wr_word(&c, node + D::OZPOS, i < 3 ? 0 : 1);
                             wr_word(&c, node + D::OYPOS, int(i) - 1);
                         }
@@ -69,6 +70,10 @@ int check_pool()
                             c.r[A0] = which == 3 ? 0 : first + which * D::OBSIZ;
                         c.r[A8] = c.r[A0];
                         if (std::string(name) == "DELOBJA8") c.r[A0] = 0;
+                        if (std::string(name).find("obj_del") == 0) {
+                            c.r[A0] = which < 2 ? 0x1234ff81u : static_cast<uint32_t>(pos);
+                            c.r[A1] = which & 1 ? 0x0fu : 0;
+                        }
                         logged.clear();
                         if (!gsp_call(&c, sym(name))) return 2;
                         if (cpp && !gsp_native_find(sym(name))->calls) return 2;

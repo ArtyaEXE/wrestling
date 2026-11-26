@@ -47,6 +47,7 @@ struct Run {
         next = sym(test.caller.entry);
         child = false;
         m.hcount_seed = test.seed;
+        wr_word(&c, sym("dirqcnt"), test.seed);
         wr_long(&c, sym("WORLDTLY"), test.top << 16);
         // Place the second random draw at the chosen absolute X using the original RNG.
         auto rng = rd_long(&c, sym("RAND"));
@@ -150,8 +151,8 @@ bool compare(Run &original, Run &native, int registered, const Scenario &test)
                 }
             }
         } else if (original.child) {
-            return test.caller.direct && test.caller.marker == 0xff9b1670 &&
-                   b.r[A12] == native.a12 && native.next == native.m.symbol("PROGRESS::DO_CROWD_FLASH.wake");
+            const auto wake = std::string("PROGRESS::") + test.caller.entry + ".wake";
+            return test.caller.direct && b.r[A12] == native.a12 && native.next == native.m.symbol(wake);
         }
     }
     return false;
@@ -167,8 +168,8 @@ int check_camera_flash()
     const int registered = gsp_native_count;
     const Caller callers[] = {
         {"RANDOM_GAME_FLASHES", 0xff9b0f20, true}, {"RANDOM_FLASHES", 0xff9b0f20, true},
-        {"DO_CROWD_FLASH", 0xff9b1670, true}, {"DO_JASON_CROWD_MOVE", 0xff9b1f10, false},
-        {"DO_TONY_CROWD_MOVE", 0xff9b2560, false}, {"DO_VOGEL_CROWD_MOVE", 0xff9b2c10, false},
+        {"DO_CROWD_FLASH", 0xff9b1670, true}, {"DO_JASON_CROWD_MOVE", 0xff9b1f10, true},
+        {"DO_TONY_CROWD_MOVE", 0xff9b2560, true}, {"DO_VOGEL_CROWD_MOVE", 0xff9b2c10, true},
         {"ANIMATE_OBJ", 0xff9c1670, false}, // TODO(anim_crowd): JSRP -> C++
         {"FLASH_THIS_BIT", 0xff9c3ea0, false}, // TODO(anim_crowd): JSRP -> C++
         {"DO_COMBO_FLASH_AGAIN", 0xff98cd00, false}

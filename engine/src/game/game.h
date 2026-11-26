@@ -110,6 +110,7 @@ bool get_ladder_palette_slot(gsp_t *c);
 bool update_ladder_images(gsp_t *c);    // progress_screen.cpp
 int close_ladder_from_scroll(gsp_t *c); // starts the sleeping close process
 int finish_ladder_scroll(gsp_t *c);     // called after its last wake
+bool setup_crowd_animation(gsp_t *c, uint32_t script);
 int start_crowd_animation(gsp_t *c, uint32_t parent);
 int resume_flash_parent(gsp_t *c, uint32_t parent);
 void confine_wrestler(gsp_t *c);  // confine.cpp

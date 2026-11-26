@@ -54,6 +54,7 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ladder.state"
 add_custom_target(ladder_fixture DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/ladder.state")
 add_dependencies(check_ladder_blocks ladder_fixture)
 add_dependencies(check_arena_flashes ladder_fixture)
+add_dependencies(check_crowd_animation ladder_fixture)
 module_bench(ladder_logos logo)
 module_bench(ladder_scroll ladder lineup scroll temp_wrestler)
 add_dependencies(check_ladder_scroll ladder_fixture)

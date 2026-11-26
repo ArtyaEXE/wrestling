@@ -69,7 +69,7 @@ int wake_flash(gsp_t *c)
     return --c->r[A8] ? flash_tick(c) : end_series(c);
 }
 struct {
-    uint32_t left, state, begin, image, sound, setup, remove, first, second;
+    uint32_t left, state, begin, image, sound, remove, first, second;
     uint32_t process, script, wake, discard, repeat;
 } camera;
 native::Probe game_flash("RANDOM_GAME_FLASHES"), ladder_flash("RANDOM_FLASHES"),
@@ -120,7 +120,7 @@ int camera_flash(gsp_t *c)
     }
     const auto script = rd_word(c, eq::gsp::HCOUNT) & 1u ? camera.second : camera.first;
     // TODO(crowd_animation): call -> C++
-    if (!call(c, camera.setup, {{A1, script}})) return 1;
+    { const Frame frame(c); if (!setup_crowd_animation(c, script)) return 1; }
     return start_crowd_animation(c, camera.discard);
 }
 
@@ -154,7 +154,7 @@ int hide_crowd_flash(gsp_t *c)
 int show_crowd_flash(gsp_t *c)
 {
     // TODO(crowd_animation): call -> C++
-    if (!call(c, camera.setup, {{A1, camera.script}})) return 1;
+    { const Frame frame(c); if (!setup_crowd_animation(c, camera.script)) return 1; }
     const auto y = c->r[A8] + eq::display::OYPOS;
     wr_word(c, y, rd_word(c, y) + 250);
     return start_crowd_animation(c, camera.repeat);
@@ -178,7 +178,7 @@ bool register_arena_flashes(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     series_wake = s("PROGRESS::NO_CREATE_RANDOM_G.wake");
     camera = {s("WORLDTLX"), s("GAMSTATE"), s("BEGINOBJW"), s("flash1"), s("triple_sound"),
-              s("setup_back_anim"), s("DELOBJA8"), s("FLASH_TYPE_1"), s("FLASH_TYPE_2"),
+              s("DELOBJA8"), s("FLASH_TYPE_1"), s("FLASH_TYPE_2"),
               s("DO_CROWD_FLASH"), s("CROWD_FLASH_ANIM"), s("PROGRESS::DO_CROWD_FLASH.wake"),
               s("dont_bother") - 48, s("ANIM_CROWD") - 48};
     if (camera.discard != s("__blk318#1") + 144 || camera.repeat != camera.wake + 288) {

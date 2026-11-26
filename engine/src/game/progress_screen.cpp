@@ -324,44 +324,29 @@ int after_display_line(gsp_t *c)
 }
 
 // MOVE_LINE keeps the remaining ticks, table cursor, bar index and signed 16.16 step in A8..A11.
-constexpr uint32_t kExpandWake = 0xff9a8d60u;  // The instruction after SLEEPK 1.
-uint32_t which_way, top_left, bot_right, prcslp;
+uint32_t line_wake, which_way, top_left, bot_right, prcslp;
 Probe moving_bar("MOVE_LINE: a bar"), moving_edge("MOVE_LINE: start edge"), solid_bar("MOVE_LINE: the bar solid"),
     cleared_bar("MOVE_LINE: cleared width"), expand_tick("EXPAND_LINE: a tick"), move_x("EXPAND_LINE: move X");
 
 void set_line_edge(gsp_t *c, bool starting)
 {
-    auto &r = c->r;
-    const uint32_t index = r[A10] - (starting ? 1u : 0u);
-    r[A7] = kLineHeight * gsp_sext(index, c->fs[1]);
-    r[A0] = native::mov_ld(c, which_way, 0);
-    const bool upward = static_cast<int32_t>(r[A0]) < 0;
-    if (upward) r[A7] = gsp_add(c, r[A7], kLineHeight, 0);
-    if (starting == upward) {
-        r[A0] = gsp_sub(c, 0, (254u - r[A7]) << 16, 0);
-        gsp_st(c, bot_right, 1, r[A0]);
-    } else {
-        r[A7] = gsp_sll(c, r[A7], 16);
-        gsp_st(c, top_left, 1, r[A7]);
-    }
-}
-
-int expand_width(gsp_t *c)
-{
-    const uint32_t width = c->r[A9] + 32;
-    gsp_st(c, width, 1, gsp_add(c, gsp_ld(c, width, 1), c->r[A11], 0));
-    return sleep(c, prcslp, 1, kExpandWake);
+    const auto index = c->r[A10] - (starting ? 1u : 0u);
+    const bool upward = static_cast<int32_t>(rd_word(c, which_way)) < 0;
+    const auto edge = kLineHeight * (index + (upward ? 1u : 0u));
+    if (starting == upward) wr_long(c, bot_right, (edge - 254u) << 16);
+    else wr_long(c, top_left, edge << 16);
 }
 
 int expand_line(gsp_t *c)
 {
     hit(expand_tick);
+    const auto x = c->r[A9], width = x + 32;
     if (c->r[A10] & 1) {
         hit(move_x);
-        const uint32_t x = c->r[A9];
-        gsp_st(c, x, 1, gsp_ld(c, x, 1) - c->r[A11]);
+        wr_long(c, x, rd_long(c, x) - c->r[A11]);
     }
-    return expand_width(c);
+    wr_long(c, width, rd_long(c, width) + c->r[A11]);
+    return sleep(c, prcslp, 1, line_wake);
 }
 
 int move_line(gsp_t *c)
@@ -381,22 +366,20 @@ int wake_line(gsp_t *c)
 {
     auto &r = c->r;
     if (--r[A8]) return expand_line(c);
-    if (static_cast<int32_t>(native::mov(c, r[A11])) < 0) {
+    if (static_cast<int32_t>(r[A11]) < 0) {
         hit(cleared_bar);
-        r[A0] = 0;
-        c->z = 1;
-        gsp_st(c, r[A9] + 32, 1, 0);
+        wr_long(c, r[A9] + 32, 0);
     } else {
         hit(solid_bar);
-        gsp_st(c, r[A9], 1, 0);
-        gsp_st(c, r[A9] + 32, 1, kLineWidth << 16);
+        wr_long(c, r[A9], 0);
+        wr_long(c, r[A9] + 32, kLineWidth << 16);
         set_line_edge(c, false);
     }
     return die(c, sucide);
 }
 
 // PROGRESS.ASM screen effects. SHAKE_TABLE alternates a packed XY offset and a delay in ticks.
-constexpr uint32_t kShakeWake = 0xff9ab7f0u;
+uint32_t shake_wake;
 uint32_t shake_table, set_images, flash_process, refresh, update_background, create_process;
 Probe shake_step("SHAKE_MY_WORLD: a step"), shake_done("SHAKE_MY_WORLD: end"),
     refresh_tick("DO_SET_IMAGE_AND_FLASH: tick"), create_flash("SET_IMAGE_AND_FLASH: create flash"),
@@ -404,18 +387,17 @@ Probe shake_step("SHAKE_MY_WORLD: a step"), shake_done("SHAKE_MY_WORLD: end"),
 
 int shake_next(gsp_t *c)
 {
-    auto &r = c->r;
-    r[A1] = native::mov_ld(c, r[A8], 1);
-    r[A8] += c->fs[1];
-    gsp_st(c, shake, 1, r[A1]);
-    if (!r[A1]) {
+    const auto offset = rd_long(c, c->r[A8]);
+    c->r[A8] += 32;
+    wr_long(c, shake, offset);
+    if (!offset) {
         hit(shake_done);
         return die(c, sucide);
     }
     hit(shake_step);
-    const uint32_t delay = native::mov_ld(c, r[A8], 1);
-    r[A8] += c->fs[1];
-    return sleep(c, prcslp, delay, kShakeWake);
+    const auto delay = rd_long(c, c->r[A8]);
+    c->r[A8] += 32;
+    return sleep(c, prcslp, delay, shake_wake);
 }
 
 int shake_world(gsp_t *c)
@@ -528,6 +510,8 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     switch_addr = s("_switch_addr");
     skirt_palette = s("WHICH_SKIRT_PAL");
     skirt_table = s("WHICH_SKIRT_PALLETE");
+    line_wake = s("SCREEN::NO_MOVE_LINE_X.wake");
+    shake_wake = s("PROGRESS::SHAKE_IT_BABY.wake");
     shake_table = s("SHAKE_TABLE");
     set_images = s("set_images");
     flash_process = s("RANDOM_FLASHES");
@@ -541,8 +525,8 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
         {"BLAST_NEXT_BLOC", scan_blocks}, {"IGNORE_BLOCK", next_block},
         {"dma_it_out", dma_it_out}, {"#dmaok", finish_dma}, {"DUMRETS", returns},
         {"LINES", lines}, {"DISPLAY_LINE", display_line}, {"NO_DISPLAY_LINE", finish_line},
-        {"MOVE_LINE", move_line}, {"EXPAND_LINE", expand_line}, {"NO_MOVE_LINE_X", expand_width},
-        {"SHAKE_MY_WORLD", shake_world}, {"SHAKE_IT_BABY", shake_next},
+        {"MOVE_LINE", move_line},
+        {"SHAKE_MY_WORLD", shake_world},
         {"SET_IMAGE_AND_FLASH", [](gsp_t *c) { return update_ladder_images(c) ? returns(c) : 1; }}, {"DO_SET_IMAGE_AND_FLASH", refresh_images},
         {"LOOK_FOR_PALS", look_for_pals}, {"EXIT_LOOK_FOR_PALS", select_skirt},
         {"CHECK_BUT_DOWN", wait_for_button<true>}, {"CHECK_BUT_UP", wait_for_button<false>}
@@ -562,7 +546,7 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
         {kBurstXVelocity, spawn_chip, "CREATE_BITS: X velocity"}, {kChipProcess, choose_chip_image, "CREATE_BITS: process allocated"},
         {kChipChoice, find_chip_palette, "CREATE_BITS: choose palette"}, {kChipPalette, finish_chip, "CREATE_BITS: finish chip"},
         {line.after_display, after_display_line, "LINES: return from DISPLAY_LINE"},
-        {kExpandWake, wake_line, "EXPAND_LINE: wake"}, {kShakeWake, shake_next, "SHAKE_MY_WORLD: wake"},
+        {line_wake, wake_line, "EXPAND_LINE: wake"}, {shake_wake, shake_next, "SHAKE_MY_WORLD: wake"},
         {kDownWake, palette_wake<true>, "CHECK_BUT_DOWN: wake"}, {kUpWake, palette_wake<false>, "CHECK_BUT_UP: wake"}
     };
     for (const auto &[addr, fn, name] : resumes) {

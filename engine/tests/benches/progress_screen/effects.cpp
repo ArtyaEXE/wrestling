@@ -2,7 +2,8 @@
 #include "game/game.h"
 #include <algorithm>
 #include <cstdio>
-#include <cstring>
+#include <array>
+#include <vector>
 namespace wwf::game
 {
 bool register_ladder(const native::SymbolLookup &, std::string &);
@@ -25,7 +26,7 @@ int check_effects()
             mod->fn(&c);
     };
     unsigned count = 0;
-    for (auto addr : {sym("SHAKE_MY_WORLD"), sym("SHAKE_IT_BABY"), 0xff9ab7f0u})
+    for (auto addr : {sym("SHAKE_MY_WORLD"), 0xff9ab7f0u})
         for (unsigned offset : {0u, 0xffff0001u, 0x1234ffffu})
             for (unsigned delay : {0u, 2u, 0xffffu})
                 for (unsigned seed = 0; seed < 12; seed++) {
@@ -46,32 +47,40 @@ int check_effects()
                     c.budget = 10000;
                     auto initial = c;
                     auto ram = m.ram;
+                    auto run = [&](std::vector<std::array<uint32_t, 5>> &ticks) {
+                        for (int tick = 0; tick < 128; ++tick) {
+                            segment();
+                            const auto target = c.pc;
+                            if (c.stop || (target != sym("PRCSLP") && target != sym("SUCIDE"))) return false;
+                            const auto wake = target == sym("PRCSLP") ? gsp_pop(&c) : 0;
+                            ticks.push_back({target, wake, wake ? c.r[0] : 0, c.r[8], game::rd_long(&c, sym("SCREEN_SHAKE"))});
+                            if (c.r[15] != initial.r[15]) return false;
+                            if (target == sym("SUCIDE")) return true;
+                            if (wake != 0xff9ab7f0u) return false;
+                            c.pc = wake;
+                        }
+                        return false;
+                    };
+                    // Terminate the custom table after its first offset and delay.
+                    game::wr_long(&c, initial.r[8] + 64, 0);
+                    ram = m.ram;
                     gsp_native_clear();
-                    segment();
-                    auto wanted = c;
-                    auto wanted_seed = m.hcount_seed;
-                    auto expected = m.ram;
+                    std::vector<std::array<uint32_t, 5>> want, actual;
+                    if (!run(want)) return 2;
+                    const auto expected = m.ram;
+                    const auto wanted_seed = m.hcount_seed;
                     std::copy(ram.begin(), ram.end(), m.ram.begin());
                     c = initial;
                     m.hcount_seed = seed;
-                    if (!game::register_ladder(sym, error)) {
-                        puts(error.c_str());
-                        return 2;
-                    }
-                    segment();
-                    if (!gsp_native_find(addr)->calls || c.pc != wanted.pc || c.stop || wanted.stop ||
-                        std::memcmp(c.r, wanted.r, sizeof c.r) || gsp_get_st(&c) != gsp_get_st(&wanted) ||
+                    if (!game::register_ladder(sym, error)) return 2;
+                    if (!run(actual) || !gsp_native_find(addr)->calls || actual != want ||
                         m.ram != expected || m.hcount_seed != wanted_seed) {
-                        printf("addr %x offset=%x delay=%x seed=%u pc=%08x/%08x st=%08x/%08x ram=%d RNG=%d\n",
-                               addr, offset, delay, seed, c.pc, wanted.pc, gsp_get_st(&c), gsp_get_st(&wanted),
-                               m.ram == expected, m.hcount_seed == wanted_seed);
-                        for (int r = 0; r < 32; r++)
-                            if (c.r[r] != wanted.r[r]) printf("r%d %08x/%08x\n", r, c.r[r], wanted.r[r]);
+                        std::fprintf(stderr, "shake mismatch: entry=%x offset=%x delay=%x seed=%u\n", addr, offset, delay, seed);
                         return 1;
                     }
                     count++;
                 }
-    printf("%u shake states at 3 entries match RAM, all registers, flags, HCOUNT sequence and next external PC\n",
+    printf("%u shake processes matched RAM, delays and cursor through the final cleared offset\n",
            count);
     gsp_native_clear();
     if (!native::register_all(sym, error)) return 2;

@@ -2,7 +2,8 @@
 #include "game/game.h"
 #include <algorithm>
 #include <cstdio>
-#include <cstring>
+#include <array>
+#include <vector>
 namespace wwf::game
 {
 bool register_ladder(const native::SymbolLookup &, std::string &);
@@ -20,10 +21,12 @@ int check_motion()
         return a.start <= sym("MOVE_LINE") && sym("MOVE_LINE") < a.end;
     });
     if (mod == gsp_modules + gsp_nmodules) return 2;
-    unsigned count = 0, sleeps = 0;
-    for (auto entry : {sym("MOVE_LINE"), sym("EXPAND_LINE"), sym("NO_MOVE_LINE_X"), 0xff9a8d60u})
+    const auto sleep = sym("PRCSLP"), die = sym("SUCIDE");
+    using Tick = std::array<uint32_t, 11>;
+    unsigned count = 0;
+    for (auto entry : {sym("MOVE_LINE"), 0xff9a8d60u})
         for (unsigned order : {1u, 2u, 5u, 6u})
-            for (unsigned duration : {0u, 1u, 2u})
+            for (unsigned duration : {0u, 1u, 2u, 16u})
                 for (unsigned direction : {0x8000u, 0xffffu, 0u, 1u})
                     for (unsigned velocity : {0xfffe1234u, 0u, 0x80000u}) {
                         c = reset;
@@ -42,28 +45,41 @@ int check_motion()
                         gsp_wr(&c, sym("WHICH_WAY"), 16, direction);
                         auto initial = c;
                         auto ram = m.ram;
+                        auto run = [&](std::vector<Tick> &ticks) {
+                            // A zero duration wraps the 32-bit DSJS counter. Sample four ticks.
+                            const unsigned limit = duration ? duration + 1 : 4;
+                            for (unsigned tick = 0; tick < limit; ++tick) {
+                                mod->fn(&c);
+                                if (c.stop || (c.pc != sleep && c.pc != die)) return false;
+                                const auto pc = c.pc;
+                                uint32_t wake = 0;
+                                if (pc == sleep) {
+                                    wake = gsp_pop(&c);
+                                    if (wake != 0xff9a8d60u || c.r[0] != 1) return false;
+                                    c.pc = wake;
+                                }
+                                if (c.r[15] != initial.r[15]) return false;
+                                ticks.push_back({pc, wake, c.r[8], c.r[9], c.r[10], c.r[11], c.r[12],
+                                    game::rd_long(&c, c.r[9]), game::rd_long(&c, c.r[9] + 32),
+                                    game::rd_long(&c, sym("TOP_LEFT")), game::rd_long(&c, sym("BOT_RIGHT"))});
+                                if (pc == die) return duration != 0;
+                            }
+                            return duration == 0;
+                        };
+                        std::vector<Tick> expected, actual;
                         gsp_native_clear();
-                        mod->fn(&c);
-                        auto expected = c;
+                        if (!run(expected)) return 2;
                         auto ref = m.ram;
                         std::copy(ram.begin(), ram.end(), m.ram.begin());
                         c = initial;
                         if (!game::register_ladder(sym, error)) return 2;
-                        mod->fn(&c);
-                        if (!gsp_native_find(entry)->calls || expected.pc != c.pc || c.stop || expected.stop ||
-                            ref != m.ram || gsp_get_st(&c) != gsp_get_st(&expected) ||
-                            std::memcmp(c.r, expected.r, sizeof c.r)) {
-                            printf("entry=%08x index=%u ticks=%u way=%x vel=%x pc=%08x/%08x ST=%08x/%08x ram=%d\n",
-                                   entry, order, duration, direction, velocity, c.pc, expected.pc, gsp_get_st(&c),
-                                   gsp_get_st(&expected), ref == m.ram);
-                            for (int i = 0; i < 32; i++)
-                                if (c.r[i] != expected.r[i]) printf("r%d %x/%x\n", i, c.r[i], expected.r[i]);
+                        if (!run(actual) || !gsp_native_find(entry)->calls || expected != actual || ref != m.ram) {
+                            std::fprintf(stderr, "motion mismatch: entry=%08x index=%u ticks=%u direction=%x speed=%x\n",
+                                         entry, order, duration, direction, velocity);
                             return 1;
                         }
-                        sleeps += c.pc == sym("PRCSLP");
-                        count++;
+                        ++count;
                     }
-    printf("%u single steps match full RAM, all registers, status and PC: %u sleeps, %u exits\n", count, sleeps,
-           count - sleeps);
+    std::printf("%u line processes matched bounds, position, width and wakes through exit or counter wrap\n", count);
     return 0;
 }

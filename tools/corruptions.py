@@ -1007,6 +1007,18 @@ CORR = {
         ('im image no size', "    gsp_st(c, r[A8] + kOsize, 1, gsp_ld(c, r[A2] + kIsize, 1));\n", "", 'images (C++)'),
         ('im image no flip', "    gsp_st(c, r[A8] + kOctrl, 0, r[A3]);\n    c->fs[0] = 16;", "    c->fs[0] = 16;", 'images (C++)'),
     ],
+    'engine/src/game/award_options.cpp': [
+        ('powerup bars wrong left id', 'TYPVELALWAYS + 0x10', 'TYPVELALWAYS + 0x0f', 'move_pu_bars_on: a tick'),
+        ('powerup bars wrong right id', 'right_id = left_id + 1', 'right_id = left_id + 2', 'move_pu_bars_on: a tick'),
+        ('powerup bars shorter trip', 'travel = 125', 'travel = 100', 'move_pu_bars_on: a tick'),
+        ('powerup bars right direction', 'gsp_sub(c, 0, speed, 0) : speed', 'gsp_sub(c, speed, 0, 0) : speed', 'move_pu_bars_on: a tick'),
+        ('powerup bars side test', 'const bool right = c->r[A8] != 0;', 'const bool right = c->r[A8] == 1;', 'move_pu_bars_on: a tick'),
+        ('powerup bars move every sprite', 'if (!gsp_sub(c, c->r[A1], c->r[A9], 0))', 'if (true)', 'move_pu_bars_on: matched object'),
+        ('powerup bars skip next sprite', 'slot = rd_long(c, slot);', 'slot = 0;', 'move_pu_bars_on: matched object'),
+        ('powerup bars sleep extra', 'bars.sleeper, 1, bars.wake', 'bars.sleeper, 2, bars.wake', 'move_pu_bars_on: a tick'),
+        ('powerup bars lost local', 'c->r[reg] = rd_long(c, c->r[A12]);', 'c->r[reg] = 0;', 'move_pu_bars_on: returned'),
+        ('powerup bars wrong exchange', 'c->r[A7] = bars.after_return;', 'c->r[A7] = c->pc;', 'move_pu_bars_on: returned'),
+    ],
     'engine/src/game/arena_flashes.cpp': [
         ('high camera poll delay', 'arena.sleep, 5, camera_check_wake', 'arena.sleep, 4, camera_check_wake', 'maybe_do_flashes: a check'),
         ('high camera cooldown delay', 'arena.sleep, 30, camera_cooldown_wake', 'arena.sleep, 29, camera_cooldown_wake', 'maybe_do_flashes: high camera'),

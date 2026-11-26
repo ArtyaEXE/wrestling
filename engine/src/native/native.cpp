@@ -11,6 +11,7 @@
 #include <unordered_set>
 
 namespace wwf::game {
+bool register_award_options(const SymbolLookup &sym, std::string &error);
 bool register_lifebar_depth(const SymbolLookup &sym, std::string &error);
 bool register_announcer_queue(const SymbolLookup &sym, std::string &error);
 bool register_match_timer(const native::SymbolLookup &sym, std::string &error);  // src/game
@@ -136,7 +137,7 @@ bool register_all(const SymbolLookup &sym, std::string &error)
            register_ropes(sym, error) && game::register_display_dma(sym, error) && register_crowd(sym, error) && game::register_process_lifecycle(sym, error) && register_bakgnd(sym, error) && register_meters(sym, error) && register_timer(sym, error) && game::register_match_timer(sym, error) && game::register_wrestler(sym, error) && game::register_confine(sym, error) && game::register_ring_out(sym, error) && game::register_collision(sym, error) && game::register_hits(sym, error) && register_getup_meter(sym, error) && register_game_loop(sym, error) && game::register_particle_motion(sym, error) &&
              game::register_particle_animation(sym, error) && game::register_particle_effects(sym, error) &&
              game::register_particle_eyes(sym, error) && game::register_particle_debris(sym, error) &&
-             game::register_particle_sweat(sym, error) && register_pal(sym, error) && game::register_object_lists(sym, error) && register_shaker(sym, error) && register_waits(sym, error) && register_cmos(sym, error) && game::register_frame_interrupt(sym, error) && game::register_select_clock(sym, error) && register_watchers(sym, error) && register_idle_loops(sym, error) && game::register_announcer_queue(sym, error) && game::register_lifebar_depth(sym, error) && register_util_misc(sym, error) && register_movers(sym, error) && register_secret_actions(sym, error) && register_snd_update(sym, error) && game::register_select_navigation(sym, error) && game::register_initials_entry(sym, error) && game::register_selection_wait(sym, error) && game::register_select_cursor(sym, error) && game::register_select_messages(sym, error) && game::register_text_render(sym, error) &&
+             game::register_particle_sweat(sym, error) && register_pal(sym, error) && game::register_object_lists(sym, error) && register_shaker(sym, error) && register_waits(sym, error) && register_cmos(sym, error) && game::register_frame_interrupt(sym, error) && game::register_select_clock(sym, error) && register_watchers(sym, error) && register_idle_loops(sym, error) && game::register_announcer_queue(sym, error) && game::register_award_options(sym, error) && game::register_lifebar_depth(sym, error) && register_util_misc(sym, error) && register_movers(sym, error) && register_secret_actions(sym, error) && register_snd_update(sym, error) && game::register_select_navigation(sym, error) && game::register_initials_entry(sym, error) && game::register_selection_wait(sym, error) && game::register_select_cursor(sym, error) && game::register_select_messages(sym, error) && game::register_text_render(sym, error) &&
            register_anim_draw(sym, error) &&
            register_strikes(sym, error) && register_holds(sym, error) && register_sound(sym, error) && register_screen_fx(sym, error) &&
            register_rets_blocks(sym, error);  // last: the generic rets entries fill in what is left

@@ -211,89 +211,6 @@ end:
 template <uint32_t A>
 bool shadow_entry(gsp_t *c, Blocks &blk) { return shadow_at(c, blk, A); }
 
-// AWARD.ASM move_pu_bars_on (JSRP; a8 = side): the powerup bars (LPUBAROID / RPUBAROID) slide in, every object
-// with that id moved PU_BAR_VELOCITY each tick (the whole OBJLST walked), until 125 pixels are done; RETP.
-namespace pub {
-constexpr uint32_t START = 0xFF89CBB0u, P2 = 0xFF89CC40u, P1 = 0xFF89CC70u, LP = 0xFF89CCA0u, ID = 0xFF89CCC0u,
-                   MOVE = 0xFF89CD00u, END = 0xFF89CD60u, WAKE = 0xFF89CDA0u, EXIT = 0xFF89CDC0u;
-}
-Probe p_pub("move_pu_bars_on: a tick");
-bool pu_bars_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace pub;
-    switch (at) {
-    case START: break;
-    case P1: goto p1;
-    case LP: goto lp;
-    case ID: goto id;
-    case MOVE: goto move;
-    case END: goto end;
-    case WAKE: goto wake;
-    case EXIT: goto exit;
-    default: return false;
-    }
-    LEAF_BLK(START, 6);
-    for (int r : {A8, A9, A10, A11}) {
-        c->r[A12] -= 32;
-        gsp_wr(c, c->r[A12], 32, c->r[r]);
-    }
-    c->r[A11] = mov(c, 0x7D);                                       // PU_LEND_X
-    c->r[A9] = mov(c, 0xE10);                                       // LPUBAROID
-    c->r[A10] = 25;                                                 // movk PU_BAR_VELOCITY
-    c->r[A8] = mov(c, c->r[A8]);
-    if (!c->z) {
-        LEAF_BLK(P2, 2);
-        c->r[A9] = mov(c, 0xE11);                                   // RPUBAROID
-        c->r[A10] = gsp_sub(c, 0, c->r[A10], 0);
-    }
-    for (;;) {
-    p1:
-        hit(p_pub);
-        LEAF_BLK(P1, 1);
-        c->r[A14] = mov(c, 0x01000060u);                            // OBJLST
-        for (;;) {
-        lp:
-            LEAF_BLK(LP, 2);
-            c->r[A14] = mov_ld(c, c->r[A14], 1);
-            if (c->z) break;
-        id:
-            LEAF_BLK(ID, 3);
-            c->r[A1] = mov_ld(c, c->r[A14] + 0x190, 0);             // OID
-            gsp_sub(c, c->r[A1], c->r[A9], 0);
-            if (!c->z) continue;
-        move:
-            LEAF_BLK(MOVE, 4);
-            c->r[A1] = mov_ld(c, c->r[A14] + 0x90, 0);              // OXPOS
-            c->r[A1] = gsp_add(c, c->r[A1], c->r[A10], 0);
-            gsp_st(c, c->r[A14] + 0x90, 0, c->r[A1]);
-        }
-    end:
-        LEAF_BLK(END, 2);
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, PRCSLP_A, WAKE);
-        return false;
-    wake:
-        LEAF_BLK(WAKE, 2);
-        c->r[A11] = gsp_sub(c, c->r[A11], 25, 0);
-        if (c->z) break;
-    }
-exit:
-    LEAF_BLK(EXIT, 3);
-    for (int r : {A11, A10, A9, A8}) {
-        c->r[r] = gsp_rd(c, c->r[A12], 32);
-        c->r[A12] += 32;
-    }
-    {
-        const uint32_t t = gsp_rd(c, c->r[A12], 32);                // RETP
-        c->r[A12] += 32;
-        c->r[A7] = 0xFF89CE10u;
-        c->pc = t;
-    }
-    return false;
-}
-template <uint32_t A>
-bool pu_bars_entry(gsp_t *c, Blocks &blk) { return pu_bars_at(c, blk, A); }
-
 // AWARD.ASM "pin him" message (a9 = its two objects, a0 = the step): #zin slides both in a tick at a time until the
 // first is at x a10 (then the flashing and the wait: the original); #zout slides them out until x is off -107..500,
 // then deletes them and dies.
@@ -486,14 +403,6 @@ bool register_idle_loops(const SymbolLookup &sym, std::string &error)
                                    {WAIT_110, leaf_entry<wait_110>},
                                    {pin::ZIN, leaf_entry<pin_entry<pin::ZIN>>},
                                    {shd::START, leaf_entry<shadow_entry<shd::START>>},
-                                   {pub::START, leaf_entry<pu_bars_entry<pub::START>>},
-                                   {pub::P1, leaf_entry<pu_bars_entry<pub::P1>>},
-                                   {pub::LP, leaf_entry<pu_bars_entry<pub::LP>>},
-                                   {pub::ID, leaf_entry<pu_bars_entry<pub::ID>>},
-                                   {pub::MOVE, leaf_entry<pu_bars_entry<pub::MOVE>>},
-                                   {pub::END, leaf_entry<pu_bars_entry<pub::END>>},
-                                   {pub::WAKE, leaf_entry<pu_bars_entry<pub::WAKE>>},
-                                   {pub::EXIT, leaf_entry<pu_bars_entry<pub::EXIT>>},
                                    {shd::W1, leaf_entry<shadow_entry<shd::W1>>},
                                    {shd::R_OBJ, leaf_entry<shadow_entry<shd::R_OBJ>>},
                                    {shd::W2, leaf_entry<shadow_entry<shd::W2>>},

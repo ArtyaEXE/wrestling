@@ -552,13 +552,7 @@ wait_on_butn
 0xFF898AF0   # pin him message: #zout_done: return of DELOBJ
 0xFF898B40   # pin him message: #die (SUCIDE)
 move_pu_bars_on
-0xFF89CC70   # move_pu_bars_on: #p1_pu_bars
-0xFF89CCA0   # move_pu_bars_on: #move_lp
-0xFF89CCC0   # move_pu_bars_on: #move_lp: OID
-0xFF89CD00   # move_pu_bars_on: #move_lp: OXPOS
-0xFF89CD60   # move_pu_bars_on: #list_end
-0xFF89CDA0   # move_pu_bars_on: return of SLEEPK 1
-0xFF89CDC0   # move_pu_bars_on: RETP
+AWARD::__blk520.list_end.wake
 shadow_proc
 0xFF853540   # shadow_proc: return of SLEEP 1
 0xFF8535F0   # shadow_proc: return of BEGINOBJP

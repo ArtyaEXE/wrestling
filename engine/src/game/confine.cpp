@@ -12,7 +12,7 @@
 // bounce off a rope A7 (the blocked directions) holds the new x velocity, ORed with the rope's bit.
 #include <string>
 
-#include "game/game.h"
+#include "game/climb.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -29,7 +29,7 @@ namespace D = eq::display;
 struct Addr {
     uint32_t pcnt, vln_left_rope, vln_right_rope, vln_left_fence, vln_right_fence, vln_left_matedge2,
         vln_right_matedge2, fall_back_tbl, bncoff_gate;
-    uint32_t ck_climb_out_top, ck_climb_out_bot, ck_climb_out_side, ck_climb_in_top, ck_climb_in_bot,
+    uint32_t ck_climb_in_top, ck_climb_in_bot,
         ck_climb_in_side, rope_command, triple_sound, adjust_health, ditch_getup_meter, change_wrestler,
         change_anim1a;
     uint32_t entry;
@@ -136,7 +136,10 @@ bool alone_at_rope(gsp_t *c, Regs &r, int sign, uint32_t rope)
     r.a0 <<= 16;
     wr_long(c, r.a13 + P::OBJ_XPOS, r.a0);
     if ((r.a0 = rd_word(c, r.a13 + P::INRING)) != 0) return true;
-    if (!call(c, A.ck_climb_out_side)) return false;
+    {
+        Frame frame(c);
+        if (!climb_out(c, ExitRope::side)) return false;
+    }
     if ((r.a0 = rd_word(c, r.a13 + P::MOVE_DIR)) != 0) return true;
     if ((r.a0 = rd_long(c, r.a13 + P::OBJ_XVEL)) == 0) return true;
     r.a0 = rd_word(c, r.a13 + P::GROUND_Y);
@@ -158,22 +161,23 @@ bool in_ring(gsp_t *c, Regs &r)
     // the top and bottom ropes
     r.a0 = R::RING_TOP;
     r.a5 = rd_word(c, r.a13 + P::OBJ_ZPOSINT);
-    const auto z_back = [&](uint32_t climb) {
+    const auto z_back = [&](ExitRope rope) {
         wr_word(c, r.a13 + P::Z_BOUND, r.a0);
         r.a0 <<= 16;
         wr_long(c, r.a13 + P::OBJ_ZPOS, r.a0);
-        return call(c, climb);
+        Frame frame(c);
+        return climb_out(c, rope);
     };
     if (s32(r.a5) <= s32(r.a0)) {
         if (r.a5 != r.a0) {
             hit(p_top);
-            if (!z_back(A.ck_climb_out_top)) return false;
+            if (!z_back(ExitRope::top)) return false;
         }
         r.a7 |= G::MOVE_UP;
     } else if (r.a0 = R::RING_BOT, s32(r.a5) >= s32(r.a0)) {
         if (r.a5 != r.a0) {
             hit(p_bot);
-            if (!z_back(A.ck_climb_out_bot)) return false;
+            if (!z_back(ExitRope::bottom)) return false;
         }
         r.a7 |= G::MOVE_DOWN;
     } else {
@@ -406,9 +410,10 @@ void confine_wrestler(gsp_t *c)
 bool register_confine(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_climb_exits(s);
     A = {s("PCNT"), s("vln_left_rope"), s("vln_right_rope"), s("vln_left_fence"), s("vln_right_fence"),
          s("vln_left_matedge2"), s("vln_right_matedge2"), s("fall_back_tbl"), s("bncoff_gate"),
-         s("ck_climb_out_top"), s("ck_climb_out_bot"), s("ck_climb_out_side"), s("ck_climb_in_top"),
+         s("ck_climb_in_top"),
          s("ck_climb_in_bot"), s("ck_climb_in_side"), s("rope_command"), s("triple_sound"), s("adjust_health"),
          s("ditch_getup_meter"), s("change_wrestler"), s("change_anim1a"), s("confine_wrestler")};
     if (!error.empty()) return false;

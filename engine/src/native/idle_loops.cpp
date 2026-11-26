@@ -22,96 +22,6 @@ constexpr uint32_t PRCLSP_A = 0xFF818490u;
 constexpr uint32_t WORLDTLY = 0x01000150u;
 constexpr uint32_t PRCSLP_A = 0xFF818480u;
 
-// ---- WRESTLE2.ASM any_opp_outside: C set when a live opponent of a13 is outside the ring (a0 past his process_ptrs
-// slot). ck_climb_out_side: the checks before climbing out through the
-// side ropes (not attached / running / holding overhead, an opponent outside who is not climbing through, near the
-// middle of the side, not uninterruptible); climbing out itself: the original.
-constexpr uint32_t ANY_OPP_OUTSIDE = 0xFF846870u, CK_CLIMB_OUT_SIDE = 0xFF835CF0u, CCOS_DONE = 0xFF8364B0u,
-                   CCOS_CLIMB = 0xFF835EE0u, PROCESS_PTRS = 0x010F2A60u;
-Probe p_aoo_yes("any_opp_outside: yes"), p_aoo_no("any_opp_outside: no");
-Probe p_ccos_no("ck_climb_out_side: not now"), p_ccos_climb("ck_climb_out_side: climb (the original)");
-bool any_opp_outside(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(ANY_OPP_OUTSIDE, 4);
-    push_l(c, c->r[A3]);
-    c->r[A0] = mov(c, PROCESS_PTRS);
-    c->r[A1] = mov(c, 7);                                           // NUM_WRES
-    c->r[A2] = mov_ld(c, c->r[A13] + 0x5B0, 0);                     // PLYR_SIDE
-    do {
-        LEAF_BLK(0xFF8468F0u, 2);                                   // #lp0
-        c->r[A3] = mov_ld(c, c->r[A0], 1);
-        c->r[A0] += c->fs[1];
-        if (c->z) goto nxt0;
-        LEAF_BLK(0xFF846910u, 3);
-        c->r[A14] = mov_ld(c, c->r[A3] + 0x5B0, 0);
-        gsp_sub(c, c->r[A2], c->r[A14], 0);
-        if (c->z) goto nxt0;
-        LEAF_BLK(0xFF846950u, 3);
-        c->r[A14] = mov_ld(c, c->r[A3] + 0x5C0, 0);                 // PLYRMODE
-        gsp_sub(c, c->r[A14], 9, 0);                                // MODE_DEAD
-        if (c->z) goto nxt0;
-        LEAF_BLK(0xFF8469A0u, 2);
-        c->r[A14] = mov_ld(c, c->r[A3] + 0x560, 0);                 // INRING
-        if (!c->z) {
-            hit(p_aoo_yes);
-            LEAF_BLK(0xFF846A10u, 3);                               // #setc
-            c->r[A3] = pop_l(c);
-            c->c = 1;
-            leaf_rets(c);
-            return true;
-        }
-    nxt0:
-        LEAF_BLK(0xFF8469D0u, 1);
-    } while (--c->r[A1] != 0);
-    hit(p_aoo_no);
-    LEAF_BLK(0xFF8469E0u, 3);
-    c->r[A3] = pop_l(c);
-    c->c = 0;
-    leaf_rets(c);
-    return true;
-}
-
-bool ck_climb_out_side_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    if (at == 0xFF835DC0u) goto r_aoo;
-    LEAF_BLK(CK_CLIMB_OUT_SIDE, 3);
-    c->r[A14] = mov_ld(c, c->r[A13] + 0x5C0, 0);                    // PLYRMODE
-    gsp_sub(c, c->r[A14], 3, 0);                                    // MODE_ATTACHED
-    if (c->z) goto done;
-    LEAF_BLK(0xFF835D40u, 2);
-    gsp_sub(c, c->r[A14], 1, 0);                                    // MODE_RUNNING
-    if (c->z) goto done;
-    LEAF_BLK(0xFF835D70u, 2);
-    gsp_sub(c, c->r[A14], 0xA, 0);                                  // MODE_OPPOVERHEAD
-    if (c->z) goto done;
-    LEAF_BLK(0xFF835DA0u, 1);
-    if (!call_leaf(c, 0xFF835DC0u, any_opp_outside)) return false;
-r_aoo:
-    LEAF_BLK(0xFF835DC0u, 1);
-    if (!c->c) goto done;
-    LEAF_BLK(0xFF835DD0u, 3);
-    c->r[A0] = mov_ld(c, c->r[A0] + 0x7E0, 0);                      // CLIMBING_THRU
-    gsp_sub(c, c->r[A0], 1, 0);
-    if (c->z) goto done;
-    LEAF_BLK(0xFF835E20u, 5);
-    c->r[A0] = mov_ld(c, c->r[A13] + 0x150, 0);                     // OBJ_ZPOSINT
-    c->r[A0] = gsp_sub(c, c->r[A0], 0x4A0, 0);                      // RING_Z_CENTER
-    c->r[A0] = abs_(c, c->r[A0]);
-    gsp_sub(c, c->r[A0], 0x48, 0);
-    if (is_gt(c)) goto done;
-    LEAF_BLK(0xFF835EA0u, 3);
-    c->r[A0] = mov_ld(c, c->r[A13] + 0x660, 0);                     // ANIMODE
-    c->z = !((c->r[A0] >> 2) & 1);                                  // MODE_UNINT_BIT
-    if (!c->z) goto done;
-    hit(p_ccos_climb);
-    continue_original(c, CCOS_CLIMB);
-    return false;
-done:
-    hit(p_ccos_no);
-    LEAF_BLK(CCOS_DONE, 1);
-    leaf_rets(c);
-    return true;
-}
 // WRESTLE2.ASM maybe_do_flashes: every 5 ticks, while the view is not up high (WORLDTLY > -0x69), nothing; up there:
 // START_HI_FLASHES (the original) and 30 ticks. reduce_bog: it dies (the original).
 constexpr uint32_t MDF_TOP = 0xFF844DD0u, MDF_WAKE = 0xFF844E10u, MDF_FLASH = 0xFF844EC0u, MDF_DIE = 0xFF844F40u,
@@ -147,12 +57,6 @@ template <uint32_t A>
 bool mdf_entry(gsp_t *c, Blocks &blk)
 {
     return mdf_at(c, blk, A);
-}
-
-template <uint32_t A>
-bool ccos_entry(gsp_t *c, Blocks &blk)
-{
-    return ck_climb_out_side_at(c, blk, A);
 }
 
 // UTIL.ASM get_all_buttons_cur2: the buttons held by player 1 or 2 (get_but_val_cur of each, ORed) -> a0, Z if none.
@@ -268,71 +172,6 @@ exit:
 }
 template <uint32_t A>
 bool wob_entry(gsp_t *c, Blocks &blk) { return wob_at(c, blk, A); }
-
-// WRESTLE2.ASM ck_climb_out_top / ck_climb_out_bot (laid out alike; top first checks B_ZOMBIE): not attached,
-// running or holding overhead; an opponent outside (any_opp_outside); near the middle (x); not uninterruptible; at
-// the rope (z). Then idiot_check and the climb: the original. Entries: the start and the return of any_opp_outside.
-struct Ck {
-    uint32_t start, zombie, modes, call, ret, xblk, xmax, unint, zblk, zrope, climb, done;
-};
-constexpr Ck CK_TOP{0xFF835420u, 0xFF8357B0u, 0xFF835460u, 0xFF835510u, 0xFF835530u, 0xFF835540u, 0xC0,
-                    0xFF8355C0u, 0xFF835600u, 0x03FF0000u, 0xFF835660u, 0xFF8357A0u};
-constexpr Ck CK_BOT{0xFF834CB0u, 0, 0xFF834CB0u, 0xFF834D60u, 0xFF834D80u, 0xFF834D90u, 0x10D,
-                    0xFF834E10u, 0xFF834E50u, 0x05410000u, 0xFF834EB0u, 0xFF834FF0u};
-Probe p_ck_no("ck_climb_out_top/bot: not now"), p_ck_climb("ck_climb_out_top/bot: at the rope (the original)");
-bool ck_out_at(gsp_t *c, Blocks &blk, const Ck &k, bool after)
-{
-    if (after) goto ret;
-    if (k.zombie) {
-        LEAF_BLK(k.start, 3);
-        c->r[A14] = mov_ld(c, c->r[A13] + 0xB50, 0);                // STATUS_FLAGS
-        c->z = !((c->r[A14] >> 3) & 1);                             // B_ZOMBIE
-        if (!c->z) {
-            continue_original(c, k.zombie);
-            return false;
-        }
-    }
-    LEAF_BLK(k.modes, 3);
-    c->r[A14] = mov_ld(c, c->r[A13] + 0x5C0, 0);                    // PLYRMODE
-    gsp_sub(c, c->r[A14], 3, 0);                                    // MODE_ATTACHED
-    if (c->z) goto done;
-    LEAF_BLK(k.modes + 0x50, 2);
-    gsp_sub(c, c->r[A14], 1, 0);                                    // MODE_RUNNING
-    if (c->z) goto done;
-    LEAF_BLK(k.modes + 0x80, 2);
-    gsp_sub(c, c->r[A14], 0xA, 0);                                  // MODE_OPPOVERHEAD
-    if (c->z) goto done;
-    LEAF_BLK(k.call, 1);
-    call_original(c, ANY_OPP_OUTSIDE, k.ret);                       // callr any_opp_outside (native there)
-    return false;
-ret:
-    LEAF_BLK(k.ret, 1);
-    if (!c->c) goto done;
-    LEAF_BLK(k.xblk, 5);
-    c->r[A0] = mov_ld(c, c->r[A13] + 0x110, 0);                     // OBJ_XPOSINT
-    c->r[A0] = gsp_sub(c, c->r[A0], 0x432, 0);                      // RING_X_CENTER
-    c->r[A0] = abs_(c, c->r[A0]);
-    gsp_sub(c, c->r[A0], k.xmax, 0);
-    if (is_gt(c)) goto done;
-    LEAF_BLK(k.unint, 3);
-    c->r[A0] = mov_ld(c, c->r[A13] + 0x660, 0);                     // ANIMODE
-    c->z = !((c->r[A0] >> 2) & 1);
-    if (!c->z) goto done;
-    LEAF_BLK(k.zblk, 3);
-    c->r[A0] = mov_ld(c, c->r[A13] + 0x140, 1);                     // OBJ_ZPOS
-    gsp_sub(c, c->r[A0], k.zrope, 0);
-    if (!c->z) goto done;
-    hit(p_ck_climb);
-    continue_original(c, k.climb);
-    return false;
-done:
-    hit(p_ck_no);
-    LEAF_BLK(k.done, 1);
-    leaf_rets(c);
-    return true;
-}
-template <bool TOP, bool AFTER>
-bool ck_out_entry(gsp_t *c, Blocks &blk) { return ck_out_at(c, blk, TOP ? CK_TOP : CK_BOT, AFTER); }
 
 // ANIM.ASM shadow_proc (a8 = the shadow's parameters, a10 = its image, a11 = the wrestler): a tick later, a shadow
 // object under him (BEGINOBJP), kept LIFESPAN ticks, then deleted; SUCIDE.
@@ -667,12 +506,7 @@ bool register_idle_loops(const SymbolLookup &sym, std::string &error)
             if (error.empty()) error = std::string("not laid out as expected (idle loops): ") + name;
             return false;
         }
-    if (!register_leaves(sym, error, {{"any_opp_outside", ANY_OPP_OUTSIDE, leaf_entry<any_opp_outside>},
-                                      {"ck_climb_out_side", CK_CLIMB_OUT_SIDE,
-                                       leaf_entry<ccos_entry<CK_CLIMB_OUT_SIDE>>}}))
-        return false;
-    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{0xFF835DC0u, leaf_entry<ccos_entry<0xFF835DC0u>>},
-                                   {MDF_TOP, leaf_entry<mdf_entry<MDF_TOP>>},
+    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{MDF_TOP, leaf_entry<mdf_entry<MDF_TOP>>},
                                    {GABC2, leaf_entry<get_all_buttons_cur2>},
                                    {GABC, leaf_entry<get_all_cur<GABC, get_but_val_cur>>},
                                    {GASC, leaf_entry<get_all_cur<GASC, get_stick_val_cur>>},
@@ -703,10 +537,6 @@ bool register_idle_loops(const SymbolLookup &sym, std::string &error)
                                    {shd::R_OBJ, leaf_entry<shadow_entry<shd::R_OBJ>>},
                                    {shd::W2, leaf_entry<shadow_entry<shd::W2>>},
                                    {shd::END, leaf_entry<shadow_entry<shd::END>>},
-                                   {CK_TOP.start, leaf_entry<ck_out_entry<true, false>>},
-                                   {CK_TOP.ret, leaf_entry<ck_out_entry<true, true>>},
-                                   {CK_BOT.start, leaf_entry<ck_out_entry<false, false>>},
-                                   {CK_BOT.ret, leaf_entry<ck_out_entry<false, true>>},
                                    {pin::ZIN_MOVE, leaf_entry<pin_entry<pin::ZIN_MOVE>>},
                                    {pin::ZIN_WAKE, leaf_entry<pin_entry<pin::ZIN_WAKE>>},
                                    {pin::ZOUT, leaf_entry<pin_entry<pin::ZOUT>>},

@@ -85,6 +85,8 @@ SHIFT_BARS_IN_Z_MOTION
 special_ani
 any_opp_outside
 ck_climb_out_side
+idiot_check
+__blk204#climb
 maybe_do_flashes
 0xFF844E10   # maybe_do_flashes: return of SLEEPK 5
 insert_special_objlist
@@ -93,7 +95,6 @@ sp_create_obj
 sp_create_shadow
 yok_salt_spray
 SPECIAL::__blk546.inring.wake
-0xFF835DC0   # ck_climb_out_side: return of callr any_opp_outside
 impact_proc2
 SPECIAL::__blk318.loop0.wake
 impact_proc
@@ -563,9 +564,7 @@ shadow_proc
 0xFF853630   # shadow_proc: return of SLEEP a9
 0xFF853660   # shadow_proc: return of DELOBJA8 (SUCIDE)
 ck_climb_out_top
-0xFF835530   # ck_climb_out_top: return of any_opp_outside
 ck_climb_out_bot
-0xFF834D80   # ck_climb_out_bot: return of any_opp_outside
 WAIT_ON_THOSE_BUTS_I
 0xFF8CFFB0   # WAIT_ON_THOSE_BUTS_I: return of SLEEP 1
 0xFF8CFFE0   # WAIT_ON_THOSE_BUTS_I: return of get_all_buttons_cur2

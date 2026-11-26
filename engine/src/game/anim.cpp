@@ -74,6 +74,8 @@ struct Keep4_10 {
     {
         c->r[SP] += 64;
         c->r[A4] = a4, c->r[A10] = a10;
+        GSP_NZ(c, a4); // Last MOVE in PULL a4,a10.
+        c->v = 0;
     }
 };
 

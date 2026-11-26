@@ -131,13 +131,13 @@ engine/native/natives.txt  адреса, где переведённый код 
 
 0. Привести к правилам 6.0 файлы из пункта 5, начиная с `initials_entry.cpp`: таймер и чтение ввода перенести целиком, `call_original` заменить прямыми вызовами. Перенести стенды в `engine/tests/benches/`. Затем — одна полная регрессия.
 
-Редактор инициалов переписан целиком. [Стенды 22 модулей](../../engine/tests/benches) запускаются из каталога arcade командой `cmake -P engine/tests/benches/run.cmake`. Один модуль можно выбрать через `-DBENCH=initials_entry` перед `-P`. CMake собирает движок и стенды из одних исходников. Оригинальная игра готовит снимки для редактора и лестницы.
+Редактор инициалов переписан целиком. [Стенды 23 модулей](../../engine/tests/benches) запускаются из каталога arcade командой `cmake -P engine/tests/benches/run.cmake`. Один модуль можно выбрать через `-DBENCH=initials_entry` перед `-P`. CMake собирает движок и стенды из одних исходников. Оригинальная игра готовит снимки для редактора и лестницы.
 
 По всем 20 файлам пункта 0 счётчики §6.0 равны нулю. На реальном переходе `fight_2p` совпали загрузки оригинальных и нативных снимков на обоих кадровых ожиданиях. Владелец разрешил продолжать до общего ревью. Пул объектов, создание спрайтов и удаление по ID перенесены в `src/game/objects.cpp`. Результаты по каждому шагу записаны в журнале. Следующая работа по предложенному порядку — очередь DMA в `display.cpp`, затем планировщик и обработчик прерываний. [Предложение по порядку и структурам данных](JOURNAL.md#предложение-к-следующему-ревью)
 
 В `src/native/wrestle.cpp` осталось восемь переходников для действующих вызовов из старых модулей. Условия секретных приёмов (`call a0`) по-прежнему исполняются из модулей бойцов.
 
-### 6.2. Старый натив (`engine/src/native/`, около 12,7 тыс. строк в 34 файлах C++), переписать начисто
+### 6.2. Старый натив (`engine/src/native/`, около 12,3 тыс. строк в 33 файлах C++), переписать начисто
 
 Модули `src/native/progress_screen.cpp`, `src/native/misc_procs.cpp` и `src/native/objects.cpp` полностью перенесены и убраны из сборки. В очереди `select.cpp` 438 (выбор бойца), `particles.cpp` 1026, `idle_loops.cpp` 1013, `display.cpp` 928 (очередь DMA), `pal.cpp`, `lifebar.cpp`, `util_misc.cpp`, `movers.cpp`, `bakgnd.cpp`, `dirq.cpp`, `sound.cpp`, `watchers.cpp`, `ropes.cpp`, `mproc.cpp` (планировщик), `meters.cpp`, `anim_draw.cpp`, `cmos.cpp`, `crowd.cpp`, `screen_fx.cpp`, `waits.cpp`, `secret_actions.cpp`, `rets_blocks.cpp`, `game_loop.cpp`, `getup_meter.cpp`, `shaker.cpp`, `snd_update.cpp`, `timer.cpp`, а также `bozo_check` в `holds.cpp` и `round_award` в `strikes.cpp`.
 

@@ -217,6 +217,8 @@ struct {
     uint32_t world_x, world_y, world, min_corner, max_corner, top_left, bottom_right;
     uint32_t background, objects, present, which_screen, after_screen, after_manual, halt;
 } frame;
+struct { uint32_t scroll_x, scroll_y, callback, first, free, bits; } reset;
+native::Probe clear_slots("clear_objs: initialize object pool"), clear_bits("ZERO_BITS: clear background bitmap");
 native::Probe frame_draw("DISPLAY"), display_off("DISPLAY: display off"), special_page("DISPLAY: special screen (page 1)"),
     page_one("DISPLAY: page 1"), manual("DISPLAY: manual DMA queue copied"), manual_start("DISPLAY: manual DMA: trap 1"),
     halted("DISPLAY: halted: no velocities"), velocity("vel_add: an object"), flip_off("dpageflip_off: page 0 shown");
@@ -341,6 +343,39 @@ bool draw_display_frame(gsp_t *c)
     return true;
 }
 
+void clear_display_objects(gsp_t *c)
+{
+    native::hit(clear_slots);
+    c->r[A0] = 0;
+    for (auto address : {frame.world_x, frame.world_y, frame.world, reset.scroll_x, reset.scroll_y,
+                         frame.background, frame.objects, reset.callback})
+        wr_long(c, address, 0);
+    wr_long(c, frame.min_corner, D::SCRNST);
+    wr_long(c, frame.max_corner, D::SCRNEND);
+    wr_long(c, frame.manual_cursor, frame.manual_end);
+    wr_long(c, reset.free, reset.first);
+    c->r[A1] = reset.first;
+    for (c->r[B0] = D::NOBJ; c->r[B0]; --c->r[B0]) {
+        c->r[A14] = c->r[A1];
+        c->r[A1] = gsp_add(c, c->r[A1], D::OBSIZ, 0);
+        wr_long(c, c->r[A14], c->r[A1]);
+    }
+    wr_long(c, c->r[A14], 0);
+}
+
+void clear_background_bits(gsp_t *c, uint32_t bits)
+{
+    native::hit(clear_bits);
+    c->r[A0] = 0;
+    c->r[A1] = bits;
+    GSP_NZ(c, bits);
+    c->v = 0;
+    for (c->r[A2] = 10000 / 16; c->r[A2]; --c->r[A2]) {
+        gsp_st(c, c->r[A1], 0, 0);
+        c->r[A1] += c->fs[0];
+    }
+}
+
 void disable_page_flip(gsp_t *c, uint32_t flip, uint32_t page)
 {
     native::hit(flip_off);
@@ -362,6 +397,7 @@ bool bind_display_dma(const Symbols &s)
              s("DMAQCUR"), s("DMAQ") + D::NOBJ * D::BQCELL, s("WORLDTLX"), s("WORLDTLY"), s("WORLDTL"),
              s("SCRNTL"), s("SCRNLR"), s("TOP_LEFT"), s("BOT_RIGHT"), s("BAKLST"), s("OBJLST"), s("present_pos"),
              s("WHICH_SCREEN"), s("__blk210#doff"), s("__blk210#noman"), s("HALT")};
+    reset = {s("SCROLLX"), s("SCROLLY"), s("dcode_p"), s("OBJSTR"), s("OFREE"), s("BAKBITS")};
     if (frame.manual_end != s("gndstat")) { s.error = "unexpected size of the manual DMA queue"; return false; }
     return s.error.empty();
 }
@@ -372,8 +408,11 @@ bool register_display_dma(const SymbolLookup &sym, std::string &error)
     if (!bind_display_dma(s)) return false;
     const auto display = s("DISPLAY"), motion = s("vel_add"), disable_flip = s("dpageflip_off");
     const auto objects = s("dma_objlst2d"), background = s("dma_background");
+    const auto clear = s("clear_objs"), zero = s("ZERO_BITS");
     if (!error.empty()) return false;
-    if (!gsp_native_register(display, 1, [](gsp_t *c) { return draw_display_frame(c) ? returns(c) : 1; }, "DISPLAY") ||
+    if (!gsp_native_register(clear, 1, [](gsp_t *c) { clear_display_objects(c); return returns(c); }, "clear_objs") ||
+        !gsp_native_register(zero, 1, [](gsp_t *c) { clear_background_bits(c, reset.bits); return returns(c); }, "ZERO_BITS") ||
+        !gsp_native_register(display, 1, [](gsp_t *c) { return draw_display_frame(c) ? returns(c) : 1; }, "DISPLAY") ||
         !gsp_native_register(motion, 1, [](gsp_t *c) { advance_positions(c); return returns(c); }, "vel_add") ||
         !gsp_native_register(disable_flip, 1, [](gsp_t *c) { disable_page_flip(c, frame.flip, frame.page); return returns(c); }, "dpageflip_off") ||
         !gsp_native_register(dma_irq, 1, consume_entry, "dma_irq") ||

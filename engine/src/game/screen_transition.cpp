@@ -1,4 +1,5 @@
 // SCREEN.ASM: open or close the screen by starting one MOVE_LINE process per bar.
+#include "game/display.h"
 #include "game/held_controls.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
@@ -10,6 +11,11 @@ struct {
     uint32_t palette, get_palette, clean_palette, sound, sleep, move, lines, init, idle;
     uint32_t top_wake, bottom_wake, finish_wake;
 } screen;
+
+struct {
+    uint32_t halt, dtype, sky, special, x, y, bounds, flip, page, backgrounds, draw_background, bits;
+} pixel;
+native::Probe wipe_setup("SET_UP_PIXEL_WIPE: draw background"), wipe_reset("RESET_FROM_PIXEL_WIPE: enable page flip");
 
 constexpr uint32_t kFullWidth = 400u << 16, kBottomEdge = 254u << 16;
 using native::hit;
@@ -142,17 +148,59 @@ int shuffle_table(gsp_t *c)
 
 }  // namespace
 
+bool prepare_pixel_wipe(gsp_t *c)
+{
+    native::hit(wipe_setup);
+    gsp_push(c, c->r[A0]); // background module
+    wr_word(c, pixel.halt, 0);
+    wr_word(c, pixel.dtype, 0);
+    wr_word(c, pixel.sky, 0);
+    wr_long(c, pixel.x, 0);
+    wr_long(c, pixel.y, 0);
+    wr_word(c, pixel.special, 1);
+    wr_long(c, pixel.bounds, eq::display::SCRNEND);
+    { Frame frame(c); disable_page_flip(c, pixel.flip, pixel.page); }
+    { Frame frame(c); clear_display_objects(c); }
+    { Frame frame(c); clear_background_bits(c, pixel.bits); }
+    wr_long(c, pixel.bounds, eq::display::SCRNEND);
+    wr_long(c, pixel.x, 0);
+    wr_long(c, pixel.y, 0);
+    c->r[A0] = gsp_pop(c);
+    GSP_NZ(c, c->r[A0]);
+    c->v = 0;
+    wr_long(c, pixel.backgrounds, c->r[A0]);
+    // JAUC BGND_UD1 shares this routine's stack frame.
+    const auto parent = gsp_pop(c);
+    if (!call(c, pixel.draw_background)) return false;
+    gsp_push(c, parent);
+    return true;
+}
+
+void finish_pixel_wipe(gsp_t *c)
+{
+    native::hit(wipe_reset);
+    wr_word(c, pixel.special, 0);
+    c->z = 1;
+    c->r[A0] = 1;
+    wr_word(c, pixel.flip, 1);
+}
+
 bool register_screen_transition(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_held_controls(s);
     bind_process_lists(s);
+    if (!bind_display_dma(s)) return false;
+    pixel = {s("HALT"), s("dtype"), s("IRQSKYE"), s("special_screen"), s("WORLDTLX"), s("WORLDTLY"),
+             s("SCRNLR"), s("dpageflip"), s("dpage"), s("BAKMODS"), s("BGND_UD1"), s("BAKBITS")};
     screen = {s("GAMSTATE"), s("WHAT_SPEED"), s("WHICH_WAY"), s("LINE_1"), s("LINE_START"), s("TOP_LEFT"),
               s("BOT_RIGHT"), s("WHICH_SCREEN"), s("which_pal"), s("HORZTRN1P"), s("pal_getf"), s("pal_clean"),
               s("triple_sound"), s("PRCSLP"), s("MOVE_LINE"),
               s("LINES"), s("SET_INITIAL_LINES"), s("DUMRETS"), s("SCREEN::NO_SOUNDS.wake"), s("SCREEN::NO_SOUNDS2.wake"), s("SCREEN::EXIT_CLOSE_LINE.wake")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
+        {s("SET_UP_PIXEL_WIPE"), [](gsp_t *c) { return prepare_pixel_wipe(c) ? returns(c) : 1; }, "SET_UP_PIXEL_WIPE"},
+        {s("RESET_FROM_PIXEL_WIPE"), [](gsp_t *c) { finish_pixel_wipe(c); return returns(c); }, "RESET_FROM_PIXEL_WIPE"},
         {s("RANDOMIZE_TABLES"), shuffle_table, "RANDOMIZE_TABLES"}, {s("OPEN_SCREEN_LINE"), start_transition<true>, "OPEN_SCREEN_LINE"},
         {s("CLOSE_SCREEN_LINE"), start_transition<false>, "CLOSE_SCREEN_LINE"},
         {screen.init, [](gsp_t *c){ initial_lines(c); return returns(c); }, "SET_INITIAL_LINES"},

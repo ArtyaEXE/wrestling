@@ -96,7 +96,7 @@ module_bench(particles motion particle_scripts salt stars bucket eyes animation_
 add_dependencies(check_particles ladder_fixture)
 module_bench(progress_screen chip dma effects line motion skirt spark)
 add_dependencies(check_progress_screen ladder_fixture)
-module_bench(screen_transition shuffle transition)
+module_bench(screen_transition shuffle transition pixel_setup)
 add_dependencies(check_screen_transition ladder_fixture)
 module_bench(select_clock countdown buyin)
 add_dependencies(check_select_clock ladder_fixture)

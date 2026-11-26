@@ -31,7 +31,8 @@ void reset_display(gsp_t *c)
     gsp_set_st(c, gsp_pop(c));
     for (auto address : wipe.clear) wr_word(c, address, 0);
     wr_word(c, wipe.speed, eq::display::OWSPD);
-    if (!call_cpp<remove_masked_processes>(c, {{A0, 0}, {A1, 0}}) || !call(c, wipe.clear_bits)) return;
+    if (!call_cpp<remove_masked_processes>(c, {{A0, 0}, {A1, 0}})) return;
+    { Frame frame(c); clear_background_bits(c, wipe.clear_bits); }
     disable_page_flip(c, wipe.flip, wipe.page);
     wr_word(c, wipe.sound, 0);
     wr_word(c, wipe.sky, 0);
@@ -49,7 +50,7 @@ void bind_screen_wipe(const Symbols &s, WipeCaller caller, const char *entry, co
 {
     bind_process_lists(s);
     wipe = {s("UTIL::WIPEOUT.after_dirq_wait"), s("UTIL::WIPEOUT2.after_dirq_wait"), s("dirqtimer"), s("dirqwlp"),
-            s("display_init"), s("pal_init"), s("ZERO_BITS"), s("dpageflip"), s("dpage"), s("WSPEED"),
+            s("display_init"), s("pal_init"), s("BAKBITS"), s("dpageflip"), s("dpage"), s("WSPEED"),
             s("SOUNDSUP"), s("IRQSKYE"), s("SYSCOPY"),
             {s("gndstat"), s("dtype"), s("are_we_waiting_f"), s("IGNORE_CHAR_WIDTH"), s("ENDLESS_SOUND"),
              s("debris_count"), s("WFLG")}};

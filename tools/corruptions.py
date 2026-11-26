@@ -80,6 +80,14 @@ CORR = {
         ('crowd repeat', '            gsp_st(c, c->r[A4] + REPEAT_N, 0, c->r[A0]);' + NL + '            if (!c->z) {', '            gsp_st(c, c->r[A4] + REPEAT_N, 0, c->r[A0] + 1);' + NL + '            if (!c->z) {'),
     ],
     'engine/src/game/display.cpp': [
+        ('pixel setup pool scroll', 'frame.world, reset.scroll_x, reset.scroll_y', 'frame.world, reset.scroll_x, reset.scroll_x', 'clear_objs: initialize object pool'),
+        ('pixel setup pool head', 'wr_long(c, reset.free, reset.first);', 'wr_long(c, reset.free, reset.first + D::OBSIZ);', 'clear_objs: initialize object pool'),
+        ('pixel setup pool window', 'wr_long(c, frame.max_corner, D::SCRNEND);', 'wr_long(c, frame.max_corner, D::SCRNST);', 'clear_objs: initialize object pool'),
+        ('pixel setup pool queue', 'wr_long(c, frame.manual_cursor, frame.manual_end);', 'wr_long(c, frame.manual_cursor, frame.main_top);', 'clear_objs: initialize object pool'),
+        ('pixel setup pool chain', 'c->r[B0] = D::NOBJ;', 'c->r[B0] = D::NOBJ - 1;', 'clear_objs: initialize object pool'),
+        ('pixel setup pool terminator', 'wr_long(c, c->r[A14], 0);', 'wr_long(c, c->r[A14], reset.first);', 'clear_objs: initialize object pool'),
+        ('pixel setup bitmap size', 'c->r[A2] = 10000 / 16;', 'c->r[A2] = 10000 / 16 - 1;', 'ZERO_BITS: clear background bitmap'),
+        ('pixel setup bitmap step', 'c->r[A1] += c->fs[0];\n    }\n}\n\nvoid disable_page_flip', 'c->r[A1] += 8;\n    }\n}\n\nvoid disable_page_flip', 'ZERO_BITS: clear background bitmap'),
         ('velocity X', 'rd_long(c, r[A0] + D::OXVAL), r[A7]', 'rd_long(c, r[A0] + D::OXVAL), r[A6]', 'vel_add: an object'),
         ('vel_add z', 'r[A0] + D::OZVAL) + r[A5]', 'r[A0] + D::OZVAL) + r[A6]', 'vel_add: an object'),
         ('display window', 'xy(y, y + 253)', 'xy(y, y + 252)', 'DISPLAY'),
@@ -468,7 +476,6 @@ CORR = {
     'engine/src/native/waits.cpp': [
         ('dinit erase line', 'c->r[B0] = mov(c, 0x200);', 'c->r[B0] = mov(c, 0x1FF);'),
         ('dinit special', '    gsp_st(c, 0x01164380u, 0, c->r[A0]);                            // special_screen', ''),
-        ('zero bits count', 'c->r[A2] = mov(c, 10000 / 16);', 'c->r[A2] = mov(c, 10000 / 16 - 1);'),
         ('unblank init', 'HEBLNKINIT = 0x65;', 'HEBLNKINIT = 0x64;'),
     ],
     'engine/src/native/cmos.cpp': [
@@ -1237,6 +1244,11 @@ CORR = {
         ('scroll leaves temporary speed', 'r[A9] = (4u << 16) - (half_pixels << 15);\n        wr_long(c, ladder.temp_speed, 0);', 'r[A9] = (4u << 16) - (half_pixels << 15);\n        wr_long(c, ladder.temp_speed, r[A9]);', 'SET_SCROLL_SPEED: slowing down'),
     ],
     'engine/src/game/screen_transition.cpp': [
+        ('pixel setup prepare halt', 'wr_word(c, pixel.halt, 0);', 'wr_word(c, pixel.halt, 1);', 'SET_UP_PIXEL_WIPE: draw background'),
+        ('pixel setup prepare mode', 'wr_word(c, pixel.special, 1);', 'wr_word(c, pixel.special, 0);', 'SET_UP_PIXEL_WIPE: draw background'),
+        ('pixel setup prepare bits', 'clear_background_bits(c, pixel.bits);', '(void)pixel.bits;', 'SET_UP_PIXEL_WIPE: draw background'),
+        ('pixel setup finish mode', 'wr_word(c, pixel.special, 0);', 'wr_word(c, pixel.special, 1);', 'RESET_FROM_PIXEL_WIPE: enable page flip'),
+        ('pixel setup finish flip', 'wr_word(c, pixel.flip, 1);', 'wr_word(c, pixel.flip, 0);', 'RESET_FROM_PIXEL_WIPE: enable page flip'),
         ('rtab index', '32u * c->r[A2], table', '16u * c->r[A2], table', 'RANDOMIZE_TABLES: a swap'),
         ('shuffle upper bound', 'c->r[A2] = 1279', 'c->r[A2] = 1278', 'RANDOMIZE_TABLES: a swap'),
         ('shuffle cannot pick zero', 'table + 32u * c->r[A0]', 'table + 32u * (c->r[A0] ? c->r[A0] : c->r[A2])', 'RANDOMIZE_TABLES: a swap'),

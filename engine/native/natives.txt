@@ -32,7 +32,6 @@ IKIL1C
 IKILALLN
 mainlp
 L_TIMER
-ZERO_BITS
 RC_BYTE
 RC_BYTEI
 RC_WORD
@@ -109,7 +108,6 @@ dnk_charge_flykick
 0xFFA25DB0   # dnk_charge_flykick: #loop1
 0xFFA25DF0   # dnk_charge_flykick: return of SLEEPK 1 (wake)
 0xFFA25E90   # dnk_charge_flykick: #p1
-KILUP
 dirq_wait
 dirqwlp
 display_blank
@@ -117,7 +115,6 @@ display_unblank
 display_init
 0xFF802C60   # display_init: #clp
 0xFF802D00   # display_init: #lp
-0xFF802E40   # display_init: return of callr clear_objs
 0xFF810380   # display_blank: #lp
 0xFF810470   # display_unblank: #lp
 0xFF812BB0   # SHAKER2: #shaker (the process)
@@ -441,6 +438,10 @@ FREEOBJ
 DELBOBJ
 BEGINOBJW
 BEGINOBJWP
+clear_objs
+ZERO_BITS
+SET_UP_PIXEL_WIPE
+RESET_FROM_PIXEL_WIPE
 STOP_ALL_OBJS
 MOVE_ALL_OBJS_UP
 DELETE_ANY_OFF_TOP

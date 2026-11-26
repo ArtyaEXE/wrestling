@@ -7,6 +7,8 @@ constexpr uint32_t kSelectDestination = 0x160;
 enum class CursorAction { wait, move, confirm };
 CursorAction move_grid_cursor(gsp_t *c, uint32_t directions);
 CursorAction step_random_cursor(gsp_t *c);
+bool select_initials_pending(gsp_t *c, bool resume);
+bool qualify_pin_time(gsp_t *c);
 int display_initial_selection(gsp_t *c);
 bool begin_random_selection(gsp_t *c);
 }

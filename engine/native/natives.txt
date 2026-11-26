@@ -54,6 +54,13 @@ civanic
 civani
 DIRQ
 switch_stack
+select_screen
+buyin_select
+pin_speed_in_case
+SELECT::__blk199.not_rr.wake
+SELECT::are_we_waiting3.wake
+SELECT::waitloop.wake
+SELECT::__blk199.final_waitloop.wake
 player_cursor
 SELECT::are_we_waiting.wake
 SELECT::are_we_waiting2.wake
@@ -345,21 +352,6 @@ __blk260#place_cursor
 __blk260#erase_mugshot
 __blk260#draw_mugshot
 __blk260#update_name
-0xFF96C790   # select: main wait: waitloop
-0xFF96C7D0   # select: main wait: return of SLEEPK 1
-0xFF96C850   # select: main wait: no_we_are_not
-0xFF96C890   # select: main wait: OLD_PSTATUS
-0xFF96C8F0   # select: main wait: #final_waitloop
-0xFF96C930   # select: main wait: #final_waitloop: return of SLEEPK 1
-0xFF96C970   # select: main wait: blow_out
-0xFF96C9B0   # select: main wait: dsj a8
-0xFF96C9C0   # select: main wait: #out (RETP)
-0xFF96ADD0   # select: are_we_waiting3: the top
-0xFF96AE50   # select: are_we_waiting3: return of EXISTP (input)
-0xFF96AEB0   # select: are_we_waiting3: return of SLEEP 1
-0xFF96AF20   # select: are_we_waiting3: return of EXISTP (cycle)
-0xFF96AFB0   # select: are_we_waiting3: return of EXISTP (input again)
-0xFF96B010   # select: are_we_waiting3: return of do_that_cycle
 enter_initials_beaten
 enter_initials_streak
 enter_initials_top_20
@@ -2982,28 +2974,16 @@ bozo_check
 0xFFCC71C0   # rets block: FINISEQ: after calla change_anim1a
 0xFFCC7390   # rets block: FINISEQ: after calla change_anim1a
 0xFFCDADE0   # rets block: CROWD: after calla START_FLASHES
-0xFF906D50   # AUDIT credits screen (__blk8): TOP: movi 4*TSEC
-0xFF906D70   # AUDIT credits screen (__blk8): #lp
-0xFF906DB0   # AUDIT credits screen (__blk8): #lp: return of PRCSLP
-0xFF906DE0   # AUDIT credits screen (__blk8): #lp: return of get_all_buttons_cur2
-0xFF906DF0   # AUDIT credits screen (__blk8): a button: bounce_snd
-0xFF906E40   # AUDIT credits screen (__blk8): return of triple_sound
-0xFF906E60   # AUDIT credits screen (__blk8): jruc KILL_CRD
-0xFF906E70   # AUDIT credits screen (__blk8): #nob
-0xFF906E80   # AUDIT credits screen (__blk8): #ck2
-0xFF906EA0   # AUDIT credits screen (__blk8): movi 10*TSEC
-0xFF906EC0   # AUDIT credits screen (__blk8): #lp1
-0xFF906F00   # AUDIT credits screen (__blk8): #lp1: return of PRCSLP
-0xFF906F30   # AUDIT credits screen (__blk8): #lp1: return of get_all_buttons_cur2
-0xFF906F40   # AUDIT credits screen (__blk8): #lp1: a button
-0xFF906F90   # AUDIT credits screen (__blk8): #lp1: return of triple_sound
-0xFF906FA0   # AUDIT credits screen (__blk8): #nob1
-KILL_CRD
-KILL_CRD2
-0xFF906FE0   # KILL_CRD: return of display_blank
-0xFF907010   # KILL_CRD: return of WIPEOUT
-0xFF907050   # KILL_CRD: return of PRCSLP
-0xFF9070D0   # KILL_CRD: return of GETPRC
+CRD_SCRN
+CRD_SCRN2
+AUDIT::CRD_SCRN2.wake1
+AUDIT::CRD_SCRN2.wake2
+AUDIT::CRD_SCRN2.wake3
+AUDIT::__blk8.notinscl.wake
+AUDIT::__blk8.cont.wake
+AUDIT::__blk8.lp.wake
+AUDIT::__blk8.lp1.wake
+AUDIT::KILL_CRD.wake
 FADE_MASTER_VOL
 DCSSOUND::NEXT_FADE.wake
 SET_LOWER_VOL

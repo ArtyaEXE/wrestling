@@ -7,6 +7,7 @@
 #include <vector>
 
 namespace wwf::game {
+bool register_credit_screen(const SymbolLookup &, std::string &);
 bool register_cabinet_input(const SymbolLookup &, std::string &);
 }
 namespace {
@@ -56,7 +57,7 @@ int check_coin_chutes() {
             gsp_native_clear();
             if (!m.load_state("ladder.state"))
               return 2;
-            if (cpp && !register_cabinet_input(sym, error))
+            if (cpp && (!register_cabinet_input(sym, error) || !register_credit_screen(sym, error)))
               return 2;
             gsp_set_st(&c, 0x30);
             m.user = &sounds;
@@ -93,7 +94,7 @@ int check_coin_chutes() {
             wr_long(&c, sym("COINCNTR"), 0xfefefefe);
             gsp_wr(&c, timer, 8, scenario == bounce ? 0xff : 0);
             const auto entry = sym(chute.name), sleep = sym("PRCSLP"),
-                       die = sym("SUCIDE"), page = sym("CRD_SCRN");
+                       die = sym("SUCIDE"), page = sym("dirqwlp");
             c.pc = entry;
             std::vector<Tick> ticks;
             sounds.clear();
@@ -120,12 +121,14 @@ int check_coin_chutes() {
                                  });
                 if (mod == gsp_modules + gsp_nmodules)
                   return 2;
-                c.budget = 1;
+                c.budget = 100; // Let the beam reach EOSINT inside display_blank.
                 mod->fn(&c);
               }
             }
-            if (c.stop || (c.pc != die && c.pc != page) || c.r[SP] != stack)
+            if (c.stop || (c.pc != die && c.pc != page) || c.r[SP] != stack - (c.pc == page ? 64 : 0)) {
+              std::fprintf(stderr, "coin terminal %s cpp=%d scenario=%d ops=%u stop=%u pc=%x sp=%x initial=%x\n", chute.name, cpp, scenario, ops, c.stop, c.pc, c.r[SP], stack);
               return 1;
+            }
             ticks.push_back({c.pc, rd_word(&c, sym("C_FRAC")),
                              rd_long(&c, sym("COINCNTR")),
                              rd_word(&c, current + eq::mproc::PROCID),

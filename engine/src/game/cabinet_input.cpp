@@ -41,7 +41,7 @@ int drain_switches(gsp_t *c)
 }
 
 struct {
-    uint32_t flags, counter, mode, fraction, sound_enable, credit_screen, adjust, slam;
+    uint32_t flags, counter, mode, fraction, sound_enable, adjust, slam;
     uint32_t sound, audit, pricing, add_credit, default_page, update_msg, wake;
 } coin;
 
@@ -50,10 +50,8 @@ int wait_for_coin(gsp_t *c) { return sleep(c, cabinet.sleep, 1, coin.wake); }
 int finish_credit(gsp_t *c)
 {
     if (!call(c, coin.update_msg)) return 1;
-    if (!rd_word(c, cabinet.players) && rd_word(c, cabinet.state) == eq::game::INAMODE) {
-        c->pc = coin.credit_screen; // The coin process becomes the credit-screen process.
-        return 1;
-    }
+    if (!rd_word(c, cabinet.players) && rd_word(c, cabinet.state) == eq::game::INAMODE)
+        return start_credit_screen(c);
     return die(c, cabinet.suicide);
 }
 
@@ -247,7 +245,7 @@ bool register_cabinet_input(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     cabinet = {s("swstack_p"), s("swstacktop"), s("FREE"), s("switch_t"), s("ACTIVE"), s("GETPRC"), s("PRCSLP"),
                s("GAMSTATE"), s("PSTATUS"), s("SUCIDE")};
-    coin = {s("C_FLAGS"), s("COINCNTR"), s("COUNTER_MODE"), s("C_FRAC"), s("SOUNDSUP"), s("CRD_SCRN"),
+    coin = {s("C_FLAGS"), s("COINCNTR"), s("COUNTER_MODE"), s("C_FRAC"), s("SOUNDSUP"),
             s("GET_ADJ"), s("SLAM_P"), s("getcoin"), s("AUD1"), s("GET_CSPT"), s("ADJUST_CREDITS"),
             s("DEF_PAGE"), s("update_credit_msg"), s("AUDIT::COIN_LOOP.wake")};
     start = {{s("p1winstreak"), s("p2winstreak")}, {s("p1winstreakd"), s("p2winstreakd")},

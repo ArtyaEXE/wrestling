@@ -165,6 +165,28 @@ def wake_symbols(asm):
                 yield address, f'{mod.name.upper()}::{label.replace("#", ".")}.wake{suffix}', mod.name
 
 
+def screen_wait_returns(asm):
+    """Guest stack words at the hardware waits and their screen callers, without installing native hooks."""
+    targets = {
+        'util': {'wipeout': 'dirq_wait', 'wipeout2': 'dirq_wait'},
+        'select': {'select_screen': 'wipeout', 'pin_speed_in_case': 'wipeout'},
+        'audit': {'crd_scrn2': 'wipeout', 'kill_crd': 'wipeout'},
+    }
+    for mod in asm.modules:
+        calls = targets.get(mod.name.lower())
+        if not calls:
+            continue
+        label = None
+        for st in mod.stmts:
+            if st.kind == 'label':
+                label = st.arg
+            elif label and st.kind == 'insn':
+                op, args = st.arg
+                if op in ('callr', 'calla') and calls.get(label.lower()) == args[0].lower():
+                    name = f'{mod.name.upper()}::{label}.after_{args[0].lower()}'
+                    yield mod.pc_of(st) + st.size, name, mod.name
+
+
 def natives(path, asm):
     """The entries native code may take over: labels or 0xADDR lines (# comments)."""
     names = {}
@@ -234,7 +256,7 @@ def equates_header(asm):
         for name, loc in mod.const_loc.items():
             f = loc.split(':')[0].lower()
             # GSP.EQU also contains assembler register aliases, which have no constant integer value.
-            if f == 'gsp.equ' and name not in ('HCOUNT', 'INTENB'):
+            if f == 'gsp.equ' and name not in ('HCOUNT', 'INTENB', 'HEBLNK'):
                 continue
             if (f, name) in seen or f not in EQ_FILES or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name) or \
                     name.startswith('__'):
@@ -356,6 +378,7 @@ def generate(asm, out_dir, native_set, wake_names=()):
     count = collections.Counter(name for _, name, _ in syms)
     syms += [(a, f'{m.upper()}::{name}', m) for a, name, m in syms if count[name] > 1]
     syms.extend(wake_names)
+    syms.extend(screen_wait_returns(asm))
     syms.sort()
     text = ''.join(f'{a:08X} {name}\n' for a, name, _ in syms)
     path = os.path.join(out_dir, 'symbols.txt')

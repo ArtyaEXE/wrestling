@@ -211,9 +211,9 @@ int begin_grid(gsp_t *c)
     return display_initial_selection(c);
 }
 
-template<bool Active> int wait_initials(gsp_t *c)
+template<bool Active> int wait_initials(gsp_t *c, bool resume = false)
 {
-    if (has_process(c, eq::game::HI_INPUT_PID + c->r[A10]))
+    if (select_initials_pending(c, resume))
         return sleep(c, screen.sleep, 1, screen.wake_initials[Active]);
     if (c->stop) return 1;
     if constexpr (Active) return begin_grid(c);
@@ -226,18 +226,6 @@ template<bool Active> int wait_initials(gsp_t *c)
     wr_long(c, c->r[A13] + kName, c->r[A8]);
     if (!create(c, screen.getprc, 0, screen.counter) || !call(c, screen.buyin)) return 1;
     return check_credit(c, true);
-}
-
-template<bool Active> int resume_initials(gsp_t *c)
-{
-    if (!has_process(c, eq::game::CYCPID) && has_process(c, eq::game::HI_INPUT_PID + c->r[A10])) {
-        const auto object = c->r[A8], info = c->r[A9], player = c->r[A10];
-        if (!call(c, screen.cycle, {}, 4)) return 1;
-        c->r[A8] = object;
-        c->r[A9] = info;
-        c->r[A10] = player;
-    }
-    return c->stop ? 1 : wait_initials<Active>(c);
 }
 
 int enter_active(gsp_t *c)
@@ -266,6 +254,22 @@ int player_cursor(gsp_t *c)
 }
 } // namespace
 
+bool qualify_pin_time(gsp_t *c) { return qualify_initials(c, true); }
+
+bool select_initials_pending(gsp_t *c, bool resume)
+{
+    const auto id = eq::game::HI_INPUT_PID + c->r[A10];
+    if (resume && !has_process(c, eq::game::CYCPID)) {
+        if (c->stop || !has_process(c, id)) return false;
+        const auto object = c->r[A8], info = c->r[A9], player = c->r[A10];
+        if (!call(c, screen.cycle, {}, 4)) return false;
+        c->r[A8] = object;
+        c->r[A9] = info;
+        c->r[A10] = player;
+    }
+    return has_process(c, id);
+}
+
 bool register_select_messages(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
@@ -292,7 +296,7 @@ bool register_select_messages(const SymbolLookup &sym, std::string &error)
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("player_cursor"), player_cursor}, {screen.wake_active[0], enter_active}, {screen.wake_active[1], enter_active},
         {screen.wake_join[0], poll_join<false>}, {screen.wake_join[1], poll_join<true>},
-        {screen.wake_initials[0], resume_initials<false>}, {screen.wake_initials[1], resume_initials<true>},
+        {screen.wake_initials[0], [](gsp_t *c){ return wait_initials<false>(c, true); }}, {screen.wake_initials[1], [](gsp_t *c){ return wait_initials<true>(c, true); }},
         {s("blink_rndper"), color_messages<true>}, {blink.to_red, color_messages<true>}, {blink.to_white, color_messages<false>}
     };
     if (!error.empty()) return false;

@@ -4,6 +4,7 @@
 //  - display_blank / display_unblank: interrupts off, until VCOUNT reaches EOSINT, then HEBLNK = HSBLNK / HEBLNKINIT.
 // Every loop block is an entry of its own: a stop there (the budget, an interrupt) comes back natively.
 #include "native/native.h"
+#include "game/screen_wipe.h"
 
 #include <utility>
 
@@ -55,6 +56,7 @@ bool dirq_wait_at(gsp_t *c, Blocks &blk, uint32_t at)
         if (!c->z) break;
         hit(p_dw);
     }
+    if (game::resume_screen_wipe(c)) return false;
     LEAF_BLK(DW_RETS, 1);
     leaf_rets(c);
     return true;

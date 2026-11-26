@@ -135,6 +135,7 @@ add_library(wwf_runtime OBJECT
   src/game/text_render.cpp
   src/game/select_messages.cpp
   src/game/select_cursor.cpp
+  src/game/screen_wipe.cpp
   src/game/selection_wait.cpp
   src/game/initials_entry.cpp
   src/game/select_navigation.cpp

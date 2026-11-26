@@ -42,8 +42,8 @@ module_bench(credit_screen credit_screen)
 module_bench(crowd_animation crowd_anim spectator)
 module_bench(dcs_logo pixels)
 module_bench(ladder_blocks block door layout close)
-file(RELATIVE_PATH ladder_images "${CMAKE_CURRENT_BINARY_DIR}" "${WWF_ORIG_DIR}/IMG")
-target_compile_definitions(bench_ladder_blocks PRIVATE WWF_BENCH_IMAGES="${ladder_images}")
+file(RELATIVE_PATH bench_images "${CMAKE_CURRENT_BINARY_DIR}" "${WWF_ORIG_DIR}/IMG")
+target_compile_definitions(bench_ladder_blocks PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ladder.state"
   COMMAND ${CMAKE_COMMAND} -E remove -f ladder.cmos
   COMMAND $<TARGET_FILE:wwf_engine> --no-natives --arcade-boot --headless 2751
@@ -72,5 +72,17 @@ add_dependencies(check_select_cursor ladder_fixture)
 module_bench(select_messages select_join select_blink)
 add_dependencies(check_select_messages ladder_fixture)
 module_bench(select_navigation select_navigation)
-module_bench(selection_wait selection_wait)
+module_bench(selection_wait screen_wipe selection_wait)
+target_compile_definitions(bench_credit_screen PRIVATE WWF_BENCH_IMAGES="${bench_images}")
+target_compile_definitions(bench_selection_wait PRIVATE WWF_BENCH_IMAGES="${bench_images}")
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/selection.state"
+  COMMAND ${CMAKE_COMMAND} -E remove -f selection.cmos
+  COMMAND $<TARGET_FILE:wwf_engine> --no-natives --arcade-boot --headless 6414
+          ${SCN_fight_2p_INPUT} --cmos selection.cmos --save-state 6413 selection.state
+  DEPENDS "${WWF_XLAT_DIR}/rom.bin" "${PROJECT_SOURCE_DIR}/src/machine/machine.cpp"
+          "${PROJECT_SOURCE_DIR}/src/core_machine.cpp"
+  VERBATIM)
+add_custom_target(selection_fixture DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/selection.state")
+add_dependencies(check_selection_wait selection_fixture ladder_fixture)
+add_dependencies(check_credit_screen ladder_fixture)
 module_bench(text_render text_render)

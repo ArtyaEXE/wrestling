@@ -13,6 +13,8 @@ endif()
 
 # Routines our native code may take over: their entries get GSP_NATIVE (src/native, native/natives.txt).
 set(WWF_NATIVES_FILE ${CMAKE_CURRENT_SOURCE_DIR}/native/natives.txt CACHE FILEPATH "" FORCE)
+# Translation and the registration check must use the same manifest for this build.
+configure_file("${WWF_NATIVES_FILE}" "${CMAKE_CURRENT_BINARY_DIR}/natives.txt" COPYONLY)
 # The original source; our own edits of it (crash fixes only): tools/xlat/fixes.txt.
 set(WWF_ORIG_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/orig)
 set(WWF_GEN_DIR ${CMAKE_BINARY_DIR}/xlat/gen)   # our image tables (tools/xlat/ximg.py)
@@ -25,7 +27,7 @@ if(TRUE)
   set(WWF_XLAT_DIR ${CMAKE_BINARY_DIR}/xlat)
   file(GLOB WWF_XLAT_TOOLS ${CMAKE_CURRENT_SOURCE_DIR}/../tools/xlat/x*.py)
   set(WWF_XLAT_ARGS --orig ${WWF_ORIG_DIR} --gen ${WWF_GEN_DIR} --extras ${WWF_EXTRAS}
-      --natives ${WWF_NATIVES_FILE} --out ${WWF_XLAT_DIR})
+      --natives ${CMAKE_CURRENT_BINARY_DIR}/natives.txt --out ${WWF_XLAT_DIR})
   if(TRUE)
     # the image tables first (the translator assembles them); at configure time, and again when ximg.py changes
     set(WWF_XIMG_ARGS --orig ${WWF_ORIG_DIR} --out ${WWF_GEN_DIR})
@@ -439,7 +441,7 @@ set_tests_properties(random_select_reaches_target_search PROPERTIES FIXTURES_REQ
 # Every natives.txt entry has native code registered at its address (an unregistered entry still splits the
 # original's blocks there: tools/natives_check.py).
 add_test(NAME natives_registered COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/natives_check.py
-         ${CMAKE_CURRENT_SOURCE_DIR}/native/natives.txt ${WWF_XLAT_DIR}/symbols.txt
+         ${CMAKE_CURRENT_BINARY_DIR}/natives.txt ${WWF_XLAT_DIR}/symbols.txt
          ${T}/fight.report)
 set_tests_properties(natives_registered PROPERTIES FIXTURES_REQUIRED n_fight_runs)
 

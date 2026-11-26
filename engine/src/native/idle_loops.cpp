@@ -46,24 +46,11 @@ bool attract_wait_entry(gsp_t *c, Blocks &blk) { return attract_wait_at<TOP, REG
     {T, leaf_entry<attract_wait_entry<T, R, J, T>>}, {T + 0x50, leaf_entry<attract_wait_entry<T, R, J, T + 0x50>>},   \
         {T + 0x80, leaf_entry<attract_wait_entry<T, R, J, T + 0x80>>}
 
-// ATTRACT.ASM WAIT_110: spin until the word at b1 is not negative (the DCS logo's explosion waits for it).
-constexpr uint32_t WAIT_110 = 0xFF8D9FC0u;
-bool wait_110(gsp_t *c, Blocks &blk)
-{
-    for (;;) {
-        LEAF_BLK(WAIT_110, 2);
-        c->r[18] = mov_ld(c, c->r[17], 1);                          // move *b1,b2,L
-        if (!c->n) break;
-    }
-    continue_original(c, 0xFF8D9FE0u);
-    return false;
-}
-
 }  // namespace
 
 bool register_idle_loops(const SymbolLookup &sym, std::string &error)
 {
-    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{WAIT_110, leaf_entry<wait_110>},
+    for (const auto &[addr, fn] : std::initializer_list<std::pair<uint32_t, gsp_native_fn>>{
                                    ATTRACT_WAIT(0xFF8CFF60u, A10, 0xFF8D03F0u),
                                    ATTRACT_WAIT(0xFF8D02F0u, A8, 0xFF8D03F0u),
                                    ATTRACT_WAIT(0xFF8D08C0u, A10, 0xFF8D0D50u),

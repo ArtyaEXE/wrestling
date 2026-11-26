@@ -4,6 +4,7 @@
 #include "xlat/eq.h"
 
 namespace wwf::game {
+bool resume_dcs_logo(gsp_t *c, uint32_t parent);
 namespace {
 struct {
     uint32_t draw, slide, images, background, loop_sleep, sleep, suicide, x, y, switches, sequence, octopus;
@@ -56,9 +57,10 @@ int check_button(gsp_t *c)
         c->v = 0;
         wr_word(c, button_wait.suppression, c->r[A0]);
     }
-    c->pc = rd_long(c, c->r[A12]);
+    const auto parent = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = button_wait.after; // RETP leaves the following instruction in A7.
+    if (!resume_dcs_logo(c, parent)) c->pc = parent;
     return 1;
 }
 
@@ -159,6 +161,15 @@ int rotate_step(gsp_t *c)
     return die(c, scene.suicide);
 }
 } // namespace
+
+int start_attract_button_wait(gsp_t *c, uint32_t parent)
+{
+    // JSRP stores its return on the process stack (A12), independently of SP.
+    c->r[A7] = gsp_add(c, parent - 0x60, 0x60, 0);
+    c->r[A12] -= c->fs[1];
+    gsp_st(c, c->r[A12], 1, c->r[A7]);
+    return wait_for_button(c);
+}
 
 bool register_attract_scenes(const SymbolLookup &sym, std::string &error)
 {

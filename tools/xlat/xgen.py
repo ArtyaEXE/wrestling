@@ -175,6 +175,7 @@ def guest_call_returns(asm):
         'display': {'beginobj_tbl': 'beginobj', 'beginobjw_tbl': 'beginobjw'},
         'util': {'wipeout': 'dirq_wait', 'wipeout2': 'dirq_wait'},
         'select': {'select_screen': 'wipeout', 'pin_speed_in_case': 'wipeout'},
+        'attract': {'dcs_logo': 'wipeout'},
         'audit': {'crd_scrn2': 'wipeout', 'kill_crd': 'wipeout'},
     }
     for mod in asm.modules:

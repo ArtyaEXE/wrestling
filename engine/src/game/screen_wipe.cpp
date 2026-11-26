@@ -8,7 +8,7 @@
 namespace wwf::game {
 namespace {
 struct Return { uint32_t pc, entry; gsp_native_fn fn; };
-std::array<Return,4> callers{};
+std::array<Return,static_cast<unsigned>(WipeCaller::count)> callers{};
 struct {
     uint32_t first, last, timer, wait, display_init, pal_init, clear_bits, flip, page, speed, sound, sky, syscopy;
     std::array<uint32_t,7> clear;

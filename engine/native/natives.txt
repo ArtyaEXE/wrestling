@@ -616,15 +616,9 @@ PAL_RAM_OFF
 0xFF877370   # sweat: #lp2
 0xFF8773B0   # sweat: return of SLEEPK 2
 0xFF877410   # sweat: return of sp_animate
-0xFF87D450   # DO_EYES #lp4: #lp4
-0xFF87D490   # DO_EYES #lp4: return of SLEEPK 1
-0xFF87D4B0   # DO_EYES #lp4: return of sp_velocity_add
-0xFF87D4D0   # DO_EYES #lp4: return of sp_update_pos_single
-0xFF87D4F0   # DO_EYES #lp4: return of sp_animate
-0xFF87D550   # DO_EYES #lp4: the bounce
-0xFF87D5F0   # DO_EYES #lp4: #no_gnd2
-0xFF87D650   # DO_EYES #lp4: the end (DELOBJ)
-0xFF87D6A0   # DO_EYES #lp4: the end: SUCIDE
+DO_EYES
+CREATE_EYES
+SPECIAL::__blk1192.lp4.wake
 CREATE_SWEAT
 0xFF876A20   # CREATE_SWEAT: return of RNDPER
 react_debris

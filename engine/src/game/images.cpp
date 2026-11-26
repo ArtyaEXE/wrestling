@@ -200,6 +200,8 @@ void square_root(gsp_t *c)
 
 // a0 = range -> a0 = 0..range (the high half of RAND * (range+1)). RAND is stirred with itself, the video beam
 // position (HCOUNT) and SP.
+void bind_random(const Symbols &s) { A.rand = s("RAND"); }
+
 void rndrng0(gsp_t *c)
 {
     uint32_t *r = c->r;

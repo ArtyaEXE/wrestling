@@ -195,6 +195,8 @@ void do_roll(gsp_t *c);
 void tgt_ground(gsp_t *c);
 void set_target_offsets(gsp_t *c);
 void square_root(gsp_t *c);
+struct Symbols;
+void bind_random(const Symbols &s);
 void rndrng0(gsp_t *c);
 bool change_image(gsp_t *c);
 // climb.cpp

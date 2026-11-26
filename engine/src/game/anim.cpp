@@ -45,6 +45,7 @@ struct Addr {
         royal_rumble, pstatus, final_ptr, kill_smove_procs, xxx_dead_anim, adjust_health,
         dam_mult, any_hits, bonus_mess, firstatt_mess, round_award, vln_left_rope, vln_right_rope,
         calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence;  // set after the rest
+    uint32_t scatter_eyes, salt_bucket;
 } A;
 
 using native::Probe;
@@ -189,7 +190,10 @@ Next ani_code(gsp_t *c)
     save_pc(c);
     const uint32_t a10 = r[A10];
     r[SP] -= 32;
-    const bool ok = call(c, r[A0]);
+    bool ok;
+    if (r[A0] == A.scatter_eyes) ok = call_cpp<scatter_eyes>(c);
+    else if (r[A0] == A.salt_bucket) ok = call_cpp<request_salt_bucket>(c);
+    else ok = call(c, r[A0]);
     r[SP] += 32;
     r[A10] = a10;
     return ok ? Next::Cmd : Next::Exit;
@@ -197,7 +201,10 @@ Next ani_code(gsp_t *c)
 // 73: the animation ends (MODE_END).
 Next ani_end(gsp_t *c)
 {
-    wr_word(c, c->r[A10] + kMode, c->r[A0] = rd_word(c, c->r[A10] + kMode) | N::MODE_END);
+    c->r[A0] = rd_word(c, c->r[A10] + kMode) | N::MODE_END;
+    GSP_NZ(c, c->r[A0]);
+    c->v = 0;
+    wr_word(c, c->r[A10] + kMode, c->r[A0]);
     return Next::Exit;
 }
 // 38 (speed): ANI_SPEED (100h normal).
@@ -1594,7 +1601,9 @@ Ran read_script(gsp_t *c)
         r[A4] += 16;
         if (s32(r[A0]) <= 0) {
             const uint32_t n = r[A0] & 0xFF;
-            r[A0] = r[A0] == 0 ? 0 : rd_long(c, A.commands + 32 * n);  // the handler is entered with A0 so
+            if (r[A0]) r[A0] = rd_long(c, gsp_add(c, A.commands, 32 * n, 0));
+            GSP_NZ(c, r[A0]);
+            c->v = 0;
             if (const CommandEntry &e = command_table[n]; e.fn) {
                 hit(*e.probe);
                 switch (e.fn(c)) {
@@ -1743,12 +1752,14 @@ bool change_anim2a(gsp_t *c) { return start_script(c, P::ANIMODE2); }
 bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    bind_dizzy_process(s);
+    bind_animation_particles(s);
     A = {s("match_time"), s("hyper_speed_on"), s("__blk185#ani_commands"), s("_ani_zip"),
          s("animate_wrestler"), s("animate_wrestler1"), s("animate_wrestler2"), s("animate"), s("_next_command"),
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
          s("round_tickcount"), s("SMALL_BOUNCE"), s("SHAKER2"),
          s("ADD_TO_COMBO_COUNT"), s("PCNT"), s("triple_sound"), s("wrtable_sound")};
+    A.scatter_eyes = s("DO_EYES");
+    A.salt_bucket = s("create_bucket_salt");
     A.get_mpart_offsets = s("get_mpart_offsets");
     A.get_mpart_xsize = s("get_mpart_xsize");
     A.if_silent_add_voice = s("IF_SILENT_ADD_VOICE");

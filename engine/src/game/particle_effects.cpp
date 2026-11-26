@@ -126,29 +126,6 @@ struct {
 } bucket;
 native::Probe grain("salt_from_bucket: a particle"), empty_bucket("salt_from_bucket: done");
 
-int request_bucket(gsp_t *c)
-{
-    for (const auto gate : {bucket.disabled, bucket.reduce}) {
-        c->r[A14] = rd_word(c, gate);
-        GSP_NZ(c, c->r[A14]);
-        c->v = 0;
-        if (c->r[A14]) return returns(c);
-    }
-    for (auto reg : {A1, A4, A7, A10, A11}) gsp_push(c, c->r[reg]);
-    c->r[A10] = c->r[A13];
-    if (!create(c, eq::game::DEBRIS_PID, bucket.emitter)) return 1;
-    for (auto reg : {A11, A10, A7, A4, A1}) c->r[reg] = gsp_pop(c);
-    return returns(c);
-}
-
-uint32_t particle_random(gsp_t *c, uint32_t limit)
-{
-    Frame frame(c);
-    c->r[A0] = limit;
-    rndrng0(c);
-    return c->r[A0];
-}
-
 int sprinkle_salt(gsp_t *c)
 {
     const auto owner = c->r[A10];
@@ -240,9 +217,28 @@ int tick_stars(gsp_t *c)
 }
 } // namespace
 
-void bind_dizzy_process(const Symbols &s)
+bool request_salt_bucket(gsp_t *c)
+{
+    for (const auto gate : {bucket.disabled, bucket.reduce}) {
+        c->r[A14] = rd_word(c, gate);
+        GSP_NZ(c, c->r[A14]);
+        c->v = 0;
+        if (c->r[A14]) return true;
+    }
+    for (auto reg : {A1, A4, A7, A10, A11}) gsp_push(c, c->r[reg]);
+    c->r[A10] = c->r[A13];
+    if (!create(c, eq::game::DEBRIS_PID, bucket.emitter)) return false;
+    for (auto reg : {A11, A10, A7, A4, A1}) c->r[reg] = gsp_pop(c);
+    return true;
+}
+
+void bind_animation_particles(const Symbols &s)
 {
     bind_process_lists(s);
+    bind_random(s);
+    bind_eye_particles(s);
+    bucket = {s("no_debris"), s("reduce_bog"), s("__blk318#salt_from_bucket"), s("impact_proc2"),
+              s("__blk318#salt_exp_tbl"), s("SALTTR_P"), s("SPECIAL::__blk318.ok2s.wake")};
     stars = {s("dizzy_proc"), s("__blk249#dizzy_offsets"), s("__blk254#star_art"), s("SPECIAL::__blk254.loop.wake")};
 }
 
@@ -278,13 +274,11 @@ bool register_particle_effects(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_object_lists(s);
-    bind_dizzy_process(s);
+    bind_animation_particles(s);
     effects = {{s("plyr1_objlist"), s("plyr2_objlist"), s("neutral_objlist")}, s("PINSHAD1"),
                s("salt_grow"), s("salt_anim"), s("SPECIAL::__blk546.inring.wake"), s("WORLDTLX"), s("PRCSLP"), s("SUCIDE")};
-    bucket = {s("no_debris"), s("reduce_bog"), s("__blk318#salt_from_bucket"), s("impact_proc2"),
-              s("__blk318#salt_exp_tbl"), s("SALTTR_P"), s("SPECIAL::__blk318.ok2s.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {s("create_bucket_salt"), request_bucket}, {bucket.emitter, sprinkle_salt}, {bucket.wake, sprinkle_salt},
+        {s("create_bucket_salt"), [](gsp_t *c){ return request_salt_bucket(c) ? returns(c) : 1; }}, {bucket.emitter, sprinkle_salt}, {bucket.wake, sprinkle_salt},
         {s("create_dizzy_proc"), [](gsp_t *c){ return create_dizzy_process(c) ? returns(c) : 1; }},
         {stars.process, start_stars}, {stars.wake, tick_stars},
         {s("insert_special_objlist"), [](gsp_t *c){ insert_collision_object(c); return returns(c); }},

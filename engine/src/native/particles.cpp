@@ -89,72 +89,6 @@ bool sp_end_entry(gsp_t *c, Blocks &blk)
     }
 }
 
-// DO_EYES's #lp4 (SPECIAL __blk1192): SLEEPK 1, velocity, position, animation; a bounce off the ground (y speed
-// reversed, a quarter lost); SP_LIFESPAN ticks, then DELOBJ and SUCIDE.
-namespace eyes {
-constexpr uint32_t LP4 = 0xFF87D450u, WAKE = 0xFF87D490u, R_VEL = 0xFF87D4B0u, R_POS = 0xFF87D4D0u,
-                   R_ANIM = 0xFF87D4F0u, BOUNCE = 0xFF87D550u, NO_GND2 = 0xFF87D5F0u, END = 0xFF87D650u,
-                   END2 = 0xFF87D6A0u;
-}
-Probe p_eyes("DO_EYES #lp4: a tick");
-bool eyes_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace eyes;
-    switch (at) {
-    case LP4: break;
-    case WAKE: goto wake;
-    case R_VEL: goto r_vel;
-    case R_POS: goto r_pos;
-    case R_ANIM: goto r_anim;
-    case BOUNCE: goto bounce;
-    case NO_GND2: goto no_gnd2;
-    case END: return sp_delobj(c, blk, END, 0x230, END2);
-    case END2: return sp_sucide(c, blk, END2);
-    default: return false;
-    }
-    for (;;) {
-        LEAF_BLK(LP4, 2);
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, PRCSLP_A, WAKE);
-        return false;
-    wake:
-        hit(p_eyes);
-        LEAF_BLK(WAKE, 1);
-        if (!call_leaf(c, R_VEL, motion_leaf<game::advance_particle>)) return false;
-    r_vel:
-        LEAF_BLK(R_VEL, 1);
-        if (!call_leaf(c, R_POS, motion_leaf<game::place_particle>)) return false;
-    r_pos:
-        LEAF_BLK(R_POS, 1);
-        if (!call_leaf(c, R_ANIM, script_leaf<game::animate_particle>)) return false;
-    r_anim:
-        LEAF_BLK(R_ANIM, 4);
-        c->r[A0] = mov_ld(c, c->r[A13] + 0x130, 0);                 // SP_OBJ_YPOSINT
-        c->r[A1] = mov_ld(c, c->r[A13] + 0x370, 0);                 // SP_GROUND_Y+10h
-        gsp_sub(c, c->r[A0], c->r[A1], 0);
-        if (!is_gt(c)) {
-        bounce:
-            LEAF_BLK(BOUNCE, 7);
-            gsp_st(c, c->r[A13] + 0x130, 0, c->r[A1]);
-            c->r[A1] = mov_ld(c, c->r[A13] + 0x3C0, 1);             // SP_OBJ_YVEL
-            c->r[A0] = mov(c, c->r[A1]);
-            c->r[A1] = gsp_sra(c, c->r[A1], 2);
-            c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1], 0);
-            c->r[A0] = gsp_sub(c, 0, c->r[A0], 0);
-            gsp_st(c, c->r[A13] + 0x3C0, 1, c->r[A0]);
-        }
-    no_gnd2:
-        LEAF_BLK(NO_GND2, 4);
-        c->r[A0] = mov_ld(c, c->r[A13] + 0x1E0, 0);                 // SP_LIFESPAN
-        c->r[A0] = gsp_sub(c, c->r[A0], 1, 0);
-        gsp_st(c, c->r[A13] + 0x1E0, 0, c->r[A0]);
-        if (c->z) break;
-    }
-    return sp_delobj(c, blk, END, 0x230, END2);
-}
-template <uint32_t A>
-bool eyes_entry(gsp_t *c, Blocks &blk) { return eyes_at(c, blk, A); }
-
 // The starts of CREATE_SWEAT and react_debris: a random chance (RNDPER, the original's native entry) that usually
 // says no (then SUCIDE). Yes: the rest is the original's.
 namespace starts {
@@ -372,7 +306,7 @@ bool register_particles(const SymbolLookup &sym, std::string &error)
             return false;
         }
     if (!game::register_particle_motion(sym, error) || !game::register_particle_animation(sym, error) ||
-        !game::register_particle_effects(sym, error)) return false;
+        !game::register_particle_effects(sym, error) || !game::register_particle_eyes(sym, error)) return false;
     if (!register_leaves(sym, error, {{"glob_loop", GLOB, leaf_entry<glob_entry<GLOB>>}}))
         return false;
     const std::pair<uint32_t, gsp_native_fn> conts[] = {
@@ -392,15 +326,6 @@ bool register_particles(const SymbolLookup &sym, std::string &error)
         {starts::DEB, leaf_entry<starts_entry<starts::DEB>>},
         {starts::DEB_R, leaf_entry<starts_entry<starts::DEB_R>>},
         {starts::DEB_NO, leaf_entry<starts_entry<starts::DEB_NO>>},
-        {eyes::LP4, leaf_entry<eyes_entry<eyes::LP4>>},
-        {eyes::WAKE, leaf_entry<eyes_entry<eyes::WAKE>>},
-        {eyes::R_VEL, leaf_entry<eyes_entry<eyes::R_VEL>>},
-        {eyes::R_POS, leaf_entry<eyes_entry<eyes::R_POS>>},
-        {eyes::R_ANIM, leaf_entry<eyes_entry<eyes::R_ANIM>>},
-        {eyes::BOUNCE, leaf_entry<eyes_entry<eyes::BOUNCE>>},
-        {eyes::NO_GND2, leaf_entry<eyes_entry<eyes::NO_GND2>>},
-        {eyes::END, leaf_entry<eyes_entry<eyes::END>>},
-        {eyes::END2, leaf_entry<eyes_entry<eyes::END2>>},
         {GLOB_DIE2, leaf_entry<sp_end_entry<GLOB_DIE2>>},
         {DEB_DIE, leaf_entry<sp_end_entry<DEB_DIE>>},
         {DEB_DIE2, leaf_entry<sp_end_entry<DEB_DIE2>>},

@@ -217,6 +217,21 @@ CORR = {
         ('tickcount', '    c->r[A0] = gsp_add(c, c->r[A0], 1, 0);' + NL + '    gsp_st(c, ROUND_TICKCOUNT', '    c->r[A0] = gsp_add(c, c->r[A0], 2, 0);' + NL + '    gsp_st(c, ROUND_TICKCOUNT'),
         ('final confine skip', '            c->r[A0] = mov_ld(c, c->r[A13] + ATTACH_PROC, 1);' + NL + '            if (!c->z) {', '            c->r[A0] = mov_ld(c, c->r[A13] + ATTACH_PROC, 1);' + NL + '            if (false) {'),
     ],
+    'engine/src/game/particle_eyes.cpp': [
+        ('eyes count', 'particle_random(c, 3), 2', 'particle_random(c, 3), 1', 'DO_EYES: created eyes'),
+        ('eyes owner', 'c->r[A11] = c->r[A13]', 'c->r[A11] = c->r[A12]', 'DO_EYES: created eyes'),
+        ('eyes hand offset', 'x - (48u << 16)', 'x - (47u << 16)', 'DO_EYES #lp4: a tick'),
+        ('eyes height', '(100u << 16)', '(99u << 16)', 'DO_EYES #lp4: a tick'),
+        ('eyes reverse', 'flip ? speed : 0u - speed', 'flip ? 0u - speed : speed', 'DO_EYES #lp4: a tick'),
+        ('eyes lift', 'c->r[A0] + (6u << 16)', 'c->r[A0] + (5u << 16)', 'DO_EYES #lp4: a tick'),
+        ('eyes gravity', 'P::SP_GRAVITY, eq::game::GRAVITY', 'P::SP_GRAVITY, eq::game::GRAVITY - 1', 'DO_EYES #lp4: a tick'),
+        ('eyes side', '(vx) < 0 ? 0u : 32u', '(vx) < 0 ? 32u : 0u', 'DO_EYES #lp4: a tick'),
+        ('eyes lifespan', 'P::SP_LIFESPAN, 120', 'P::SP_LIFESPAN, 119', 'DO_EYES #lp4: a tick'),
+        ('eyes ground equality', '(y) <= static_cast', '(y) < static_cast', 'DO_EYES: ground bounce'),
+        ('eyes bounce', 'gsp_sra(c, vy, 2)', 'gsp_sra(c, vy, 1)', 'DO_EYES: ground bounce'),
+        ('eyes fraction', 'wr_word(c, proc + P::SP_OBJ_YPOSINT, c->r[A1])', 'wr_long(c, proc + P::SP_OBJ_YPOS, c->r[A1] << 16)', 'DO_EYES: ground bounce'),
+        ('eyes remove', '{{A0, rd_long(c, proc + P::SP_OBJ)}})) return 1;', '{{A0, rd_long(c, proc + P::SP_SHADOW_OBJ)}})) return 1;', 'DO_EYES #lp4: a tick'),
+    ],
     'engine/src/game/particle_effects.cpp': [
         ('salt bucket owner', 'c->r[A10] = c->r[A13];', 'c->r[A10] = c->r[A12];', 'salt_from_bucket: a particle'),
         ('salt bucket reduce gate', '{bucket.disabled, bucket.reduce}', '{bucket.disabled, bucket.disabled}', 'salt_from_bucket: a particle'),
@@ -248,7 +263,7 @@ CORR = {
         ('salt neutral list', 'neutral ? 2', 'neutral ? 1', 'special object: added to collision list'),
         ('salt unlink', 'wr_long(c, link, rd_long(c, c->r[A2] + P::SP_NEXT));', 'wr_long(c, link, c->r[A2]);', 'special object: removed from collision list'),
         ('salt shadow plane', 'Shadow ? 149u : 150u', 'Shadow ? 148u : 150u', 'yok_salt_spray: a tick'),
-        ('salt removed sprite', 'if (!call_cpp<remove_foreground_object>', 'if (false && !call_cpp<remove_foreground_object>', 'yok_salt_spray: the end'),
+        ('salt removed sprite', 'if (!call_cpp<remove_foreground_object>(c, {{A0, rd_long(c, process + P::SP_OBJ)}}))', 'if (false && !call_cpp<remove_foreground_object>(c, {{A0, rd_long(c, process + P::SP_OBJ)}}))', 'yok_salt_spray: the end'),
     ],
     'engine/src/game/particle_animation.cpp': [
         ('change image sag', 'image + eq::sys::ISAG', 'image + eq::sys::ICTRL', 'stars: a tick'),
@@ -287,7 +302,6 @@ CORR = {
         ('sp pixel control', 'D::OCTRL, 6, c->r[A7]', 'D::OCTRL, 8, c->r[A7]', 'sp_update_pos_single: outside, below the mat'),
     ],
     'engine/src/native/particles.cpp': [
-        ('eyes bounce', '            c->r[A1] = gsp_sra(c, c->r[A1], 2);' + NL + '            c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1], 0);', '            c->r[A1] = gsp_sra(c, c->r[A1], 1);' + NL + '            c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1], 0);'),
         ('glob splash', '                c->r[A0] = mov(c, SPLASH_B);', '                c->r[A0] = mov(c, SPLASH_A);'),
     ],
     'engine/src/native/pal.cpp': [
@@ -1127,6 +1141,9 @@ CORR = {
         ('cl carry clear', "    setmode(c, P::MODE_WAITANIM);\n    c->c = 1;", "    setmode(c, P::MODE_WAITANIM);\n    c->c = 0;", 'turns first'),
     ],
     'engine/src/game/anim.cpp': [
+        ('direct eye callback', 'if (r[A0] == A.scatter_eyes)', 'if (false && r[A0] == A.scatter_eyes)', 'DO_EYES: created eyes'),
+        ('direct bucket callback', 'if (r[A0] == A.salt_bucket)', 'if (false && r[A0] == A.salt_bucket)', 'salt_from_bucket: a particle'),
+        ('command table carry', 'rd_long(c, gsp_add(c, A.commands, 32 * n, 0))', 'rd_long(c, A.commands + 32 * n)', 'DO_EYES: created eyes'),
         ('anim: speed >> 7', 'r[A1] = r[A0] * rd_word(c, c->r[A13] + P::ANI_SPEED) >> 8;', 'r[A1] = r[A0] * rd_word(c, c->r[A13] + P::ANI_SPEED) >> 7;'),
         ('cmd setmode: no wake', 'if ((r[A14] = field(c, M::PTIME)) != 0) set_field(c, M::PTIME, r[A14] = 1);', 'r[A14] = field(c, M::PTIME);'),
         ('cmd headhold meter 8 s', 'set_field(c, P::DELAY_METER, r[A14] = 9 * 60);', 'set_field(c, P::DELAY_METER, r[A14] = 8 * 60);'),

@@ -1,0 +1,44 @@
+#include "effect_bench.h"
+
+namespace wwf::game {
+bool register_anim(const SymbolLookup &, std::string &);
+}
+
+int check_animation_callbacks()
+{
+    using namespace particle_bench;
+    machine::Machine a, b;
+    std::string error;
+    if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    for (const char *target : {"DO_EYES", "create_bucket_salt"}) for (bool disabled : {false, true}) {
+        for (auto *m : {&a, &b}) {
+            auto sym = [&](const char *name) { return m->symbol(name); };
+            if (!m->load_state("ladder.state") || !hooks(*m, m == &b) ||
+                (m == &b && !register_anim(sym, error))) return 2;
+            auto &c = m->cpu;
+            c.st_rest &= ~GSP_ST_IE;
+            const auto script = c.r[SP] - 0x2000;
+            c.r[A13] = sym("SPRCSTR");
+            c.r[A10] = c.r[A13] + eq::plyr::ANIMODE;
+            c.r[A4] = script;
+            wr_word(&c, c.r[A10], disabled ? 0x8000 : 0);
+            wr_word(&c, sym("no_debris"), disabled);
+            wr_word(&c, sym("reduce_bog"), 0);
+            wr_word(&c, script, eq::anim::ANI_CODE);
+            wr_long(&c, script + 16, sym(target));
+            wr_word(&c, script + 48, eq::anim::ANI_END);
+            if (!call(&c, sym("_next_command1"))) return 2;
+            if (m == &b) {
+                const auto *entry = gsp_native_find(sym("_next_command1"));
+                const auto *callback = gsp_native_find(sym(target));
+                if (!entry || !entry->calls || !callback || callback->calls) return 1;
+            }
+        }
+        if (!same(a, b)) {
+            std::fprintf(stderr, "ANI_CODE %s disabled %d status %08x/%08x\n", target, disabled,
+                         gsp_get_st(&a.cpu), gsp_get_st(&b.cpu));
+            return 1;
+        }
+    }
+    return 0;
+}

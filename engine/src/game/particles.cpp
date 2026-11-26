@@ -55,6 +55,14 @@ template<void (*Routine)(gsp_t *)>
 int entry(gsp_t *c) { Routine(c); return returns(c); }
 } // namespace
 
+uint32_t particle_random(gsp_t *c, uint32_t limit)
+{
+    Frame frame(c);
+    c->r[A0] = limit;
+    rndrng0(c);
+    return c->r[A0];
+}
+
 void advance_particle(gsp_t *c)
 {
     native::hit(stepped);

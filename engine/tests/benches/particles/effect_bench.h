@@ -37,7 +37,7 @@ inline bool hooks(machine::Machine &m, bool cpp)
     auto sym = [&](const char *name) { return m.symbol(name); };
     std::string error;
     if (cpp && (!register_particle_effects(sym, error) || !register_particle_motion(sym, error) ||
-                !register_particle_animation(sym, error))) return false;
+                !register_particle_animation(sym, error) || !register_particle_eyes(sym, error))) return false;
     return gsp_native_register(sym("PRCSLP"), 1, stop_at_sleep, "bench sleep") &&
            gsp_native_register(sym("SUCIDE"), 1, stop_at_end, "bench end");
 }

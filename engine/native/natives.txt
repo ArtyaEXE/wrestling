@@ -339,9 +339,11 @@ _next_command1
 0xFF96F750   # select: player not in: return of #blink
 0xFF971040   # select: player not in: #blink
 get_start_cur
-0xFF973020   # select: #place_cursor
+__blk260#place_cursor
+__blk260#erase_mugshot
+__blk260#draw_mugshot
+__blk260#update_name
 0xFF971300   # select: cursor wait: #waitloop
-0xFF971320   # select: cursor wait: return of #place_cursor
 0xFF9714A0   # select: cursor wait: return of SLEEPK 1
 0xFF971600   # select: cursor wait: return of GETPRC (FLASHME)
 0xFF971620   # select: cursor wait: #normz

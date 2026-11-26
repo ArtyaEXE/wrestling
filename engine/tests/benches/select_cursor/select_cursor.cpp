@@ -53,7 +53,11 @@ int check_select_cursor()
                         std::copy(ram.begin(), ram.end(), m.ram.begin());
                         if (!game::register_select_cursor(sym, error)) return 2;
                         mod->fn(&c);
-                        if (!gsp_native_find(addr)->calls || c.pc != wanted.pc || m.ram != expected ||
+                        // Four ordinary local registers occupy discarded stack slots in the original.
+                        const auto sp = (initial.r[15] - machine::kRamBase) / 8;
+                        const bool same_ram = std::equal(m.ram.begin(), m.ram.begin() + sp - 16, expected.begin()) &&
+                            std::equal(m.ram.begin() + sp, m.ram.end(), expected.begin() + sp);
+                        if (!gsp_native_find(addr)->calls || c.pc != wanted.pc || !same_ram ||
                             std::memcmp(c.r, wanted.r, sizeof c.r) || gsp_get_st(&c) != gsp_get_st(&wanted)) {
                             printf("mismatch addr=%x slot=%u player=%u first=%u alias=%u flags=%x/%x\n", addr,
                                    slot, player, first, mode, gsp_get_st(&c), gsp_get_st(&wanted));

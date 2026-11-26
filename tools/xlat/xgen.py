@@ -176,8 +176,12 @@ def natives(path, asm):
             names.setdefault(name, set()).add(mod.label_value(name))
     out, used_wakes, bad = set(), [], []
     for raw in open(path, encoding='utf-8'):
-        t = raw.split('#')[0].strip()
-        if not t:
+        fields = raw.split()
+        if not fields or fields[0].startswith('#'):
+            continue
+        t = fields[0]
+        if len(fields) > 1 and not fields[1].startswith('#'):
+            bad.append(raw.strip())
             continue
         if t.lower().startswith('0x'):
             out.add(int(t, 16))

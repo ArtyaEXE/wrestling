@@ -108,8 +108,12 @@ int check_cursor_input()
                             printf("run failed %s pc=%x\n", error.c_str(), c.pc);
                             return 2;
                         }
+                        // Four local registers used by place_cursor lived below its return address.
+                        const auto sp = (initial.r[15] - machine::kRamBase) / 8;
+                        const bool same_ram = std::equal(m.ram.begin(), m.ram.begin() + sp - 20, expected.begin()) &&
+                            std::equal(m.ram.begin() + sp - 4, m.ram.end(), expected.begin() + sp - 4);
                         if (!gsp_native_find(loop)->calls || actual != want || c.pc != wanted.pc ||
-                            m.ram != expected || std::memcmp(c.r, wanted.r, sizeof c.r) ||
+                            !same_ram || std::memcmp(c.r, wanted.r, sizeof c.r) ||
                             gsp_get_st(&c) != gsp_get_st(&wanted)) {
                             printf("mismatch addr=%x mode=%u player=%u delay=%u counter=%x RAM=%d events=%zu/%zu "
                                    "pc=%x/%x st=%x/%x\n",

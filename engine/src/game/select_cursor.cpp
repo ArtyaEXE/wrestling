@@ -4,7 +4,7 @@
 
 namespace wwf::game {
 namespace {
-struct { uint32_t slots, first_cursor; } selection;
+struct { uint32_t slots, first_cursor, scramble, mugs, names, remove, begin, image, bonus; } selection;
 constexpr uint32_t kHighlight = 0x100, kPlate = 0x120;
 native::Probe overlap("select: player two shares player one's slot");
 
@@ -14,35 +14,85 @@ void set_position(gsp_t *c, uint32_t object, uint32_t x, uint32_t y)
     wr_word(c, object + eq::display::OYPOS, y);
 }
 
-int place_cursor(gsp_t *c)
+void place_cursor(gsp_t *c)
 {
-    auto &r = c->r;
-    native::push_regs(c, {A2, A3, A7, A8});
-    r[A1] = gsp_add(c, r[A11] << 5, selection.slots, 0);
-    r[A2] = rd_word(c, r[A1]);
-    r[A1] += c->fs[0];
-    r[A3] = rd_word(c, r[A1]);
-    r[A7] = rd_long(c, r[A13] + kHighlight);
-    r[A8] = rd_long(c, r[A13] + kPlate);
-    set_position(c, r[A8], r[A2], r[A3]);
-    if (native::mov(c, r[A10])) {
+    const auto slot = c->r[A11];
+    c->r[A1] = gsp_add(c, slot * 32, selection.slots, 0);
+    auto x = rd_word(c, c->r[A1]);
+    c->r[A1] += c->fs[0];
+    auto y = rd_word(c, c->r[A1]);
+    const auto frame = rd_long(c, c->r[A13] + kHighlight);
+    set_position(c, rd_long(c, c->r[A13] + kPlate), x, y);
+    GSP_NZ(c, c->r[A10]);
+    c->v = 0;
+    if (c->r[A10]) {
         const auto first = rd_long(c, selection.first_cursor);
-        r[A8] = rd_word(c, first + eq::mproc::PA11);
-        if (gsp_sub(c, r[A11], r[A8], 0) == 0) {
+        if (!gsp_sub(c, slot, rd_word(c, first + eq::mproc::PA11), 0)) {
             native::hit(overlap);
-            r[A2] += 2;
-            r[A3] = gsp_add(c, r[A3], 2, 0);
+            x += 2;
+            y = gsp_add(c, y, 2, 0);
         }
     }
-    set_position(c, r[A7], r[A2], r[A3]);
-    native::pop_regs(c, {A8, A7, A3, A2});
-    return returns(c);
+    set_position(c, frame, x, y);
+}
+
+constexpr uint32_t kName = kPlate + 32, kMugshots = kName + 32 + 16;
+
+bool update_name(gsp_t *c)
+{
+    const auto saved_object = c->r[A8], slot = c->r[A11];
+    const auto wrestler = rd_word(c, selection.scramble + slot * 16);
+    const auto image = rd_long(c, selection.names + wrestler * 32);
+    // TODO(anim_draw): call -> C++. Two saved registers precede civanic's return address.
+    if (!call(c, selection.image, {{A0, image}, {A8, rd_long(c, c->r[A13] + kName)}, {A11, wrestler}}, 3)) return false;
+    c->r[A8] = saved_object;
+    c->r[A11] = slot;
+    GSP_NZ(c, saved_object);
+    c->v = 0;
+    return true;
+}
+
+bool erase_mugshot(gsp_t *c)
+{
+    const auto saved_object = c->r[A8];
+    const auto object_list = c->r[A13] + kMugshots;
+    for (unsigned i = 0; i < 8; ++i) {
+        // TODO(objects): call -> C++. DELOBJ accepts an empty slot.
+        if (!call(c, selection.remove, {{A0, rd_long(c, object_list + i * 32)}}, 4)) return false;
+    }
+    c->r[A8] = saved_object;
+    return true;
+}
+
+bool draw_mugshot(gsp_t *c)
+{
+    const auto player = c->r[A9], slot = c->r[A11], saved_object = c->r[A8];
+    const auto saved_a6 = c->r[A6], saved_a7 = c->r[A7], saved_a10 = c->r[A10];
+    const auto wrestler = rd_word(c, selection.scramble + slot * 16);
+    auto pieces = rd_long(c, selection.mugs + wrestler * 32);
+    auto output = c->r[A13] + kMugshots;
+    do {
+        const auto image = rd_long(c, pieces);
+        pieces += 32;
+        // TODO(objects): call -> C++. The original saves five registers before creating the pieces.
+        if (!call(c, selection.begin, {{A0, rd_word(c, player + 0x50) << 16}, {A1, rd_word(c, player + 0x60) << 16},
+                  {A2, image}, {A3, 1}, {A4, rd_word(c, player + 0x70)}, {A5, 0}, {A6, 0}, {A7, 0}}, 6)) return false;
+        wr_long(c, output, c->r[A8]);
+        output += 32;
+    } while (rd_long(c, pieces));
+    c->r[A2] = 0;
+    c->r[A6] = saved_a6;
+    c->r[A7] = saved_a7;
+    c->r[A8] = saved_object;
+    c->r[A10] = saved_a10;
+    c->r[A11] = slot;
+    return call(c, selection.bonus);
 }
 struct {
-    uint32_t place, sleep, get_process, flash, start, stick, button_down, stick_down;
+    uint32_t sleep, get_process, flash, start, stick, button_down, stick_down;
     uint32_t timeout, waiting, confirm, random_start, direction[4];
 } controls;
-constexpr uint32_t kLoop = 0xff971300u, kPlaced = 0xff971320u, kWake = 0xff9714a0u, kFlashMade = 0xff971600u;
+constexpr uint32_t kLoop = 0xff971300u, kWake = 0xff9714a0u, kFlashMade = 0xff971600u;
 constexpr uint32_t kCheckMode = 0xff971620u, kRandomDelay = 0xff971650u, kRandomMove = 0xff971670u;
 constexpr uint32_t kManual = 0xff971a40u, kStartRead = 0xff971ad0u, kHeldRead = 0xff971b20u;
 constexpr uint32_t kButtons = 0xff971b80u, kButtonRead = 0xff971c10u, kDebounce = 0xff971c40u, kStickRead = 0xff971cc0u;
@@ -50,10 +100,13 @@ constexpr uint32_t kDestination = 0x160, kFlashCounter = 0x2f0, kStartPosition =
 native::Probe cursorTick("select: cursor wait: a tick"), inputAction("select: cursor: an input or random select (the original)"),
               randomTick("select: random select: a tick between the cursor's moves");
 
+int flash_highlights(gsp_t *c);
+
 int refresh_cursor(gsp_t *c)
 {
     native::hit(cursorTick);
-    return native::call_original(c, controls.place, kPlaced);
+    place_cursor(c);
+    return flash_highlights(c);
 }
 
 int flash_highlights(gsp_t *c)
@@ -164,15 +217,17 @@ int cursor_wake(gsp_t *c)
 bool register_select_cursor(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    selection = {s("crouton_pos_table"), s("kp_p1cursor")};
+    selection = {s("crouton_pos_table"), s("kp_p1cursor"), s("scramble_table"), s("wrestler_mugs"), s("SELECT::name_tbl"),
+                 s("DELOBJ"), s("BEGINOBJW"), s("civanic"), s("show_bonus_icons")};
     const auto position = s("__blk260#place_cursor");
-    controls = {position, s("PRCSLP"), s("GETPRC"), s("FLASHME"), s("get_start_cur"), s("get_stick_val_cur"),
+    const auto erase = s("__blk260#erase_mugshot"), draw = s("__blk260#draw_mugshot"), name = s("__blk260#update_name");
+    controls = {s("PRCSLP"), s("GETPRC"), s("FLASHME"), s("get_start_cur"), s("get_stick_val_cur"),
                 s("get_but_val_down"), s("get_stick_val_down"), s("time_out"), s("are_we_waiting_f"), s("__blk260#but_hit"),
                 s("__blk260#begin_random_select"), {s("__blk260#stick_down"), s("__blk260#stick_up"),
                                                    s("__blk260#stick_left"), s("__blk260#stick_right")}};
     if (!error.empty()) return false;
     const std::pair<uint32_t, gsp_native_fn> events[] = {
-        {kLoop, refresh_cursor}, {kPlaced, flash_highlights}, {kWake, cursor_wake},
+        {kLoop, refresh_cursor}, {kWake, cursor_wake},
         {kFlashMade, [](gsp_t *c){ native::pop_regs(c, {A9, A7, A6}); return selection_mode(c); }},
         {kCheckMode, selection_mode}, {kRandomDelay, random_delay}, {kManual, manual_selection},
         {kStartRead, [](gsp_t *c){ return c->z ? check_buttons(c) : read_controls(c, controls.stick, kHeldRead); }},
@@ -186,9 +241,17 @@ bool register_select_cursor(const SymbolLookup &sym, std::string &error)
             return false;
         }
     }
-    if (!gsp_native_register(position, 1, place_cursor, "select: place cursor")) {
-        error = "cannot register wrestler select cursor";
-        return false;
+    const std::pair<uint32_t, gsp_native_fn> display[] = {
+        {position, [](gsp_t *c){ place_cursor(c); return returns(c); }},
+        {name, [](gsp_t *c){ return update_name(c) ? returns(c) : 1; }},
+        {erase, [](gsp_t *c){ return erase_mugshot(c) ? returns(c) : 1; }},
+        {draw, [](gsp_t *c){ return draw_mugshot(c) ? returns(c) : 1; }}
+    };
+    for (auto [addr, fn] : display) {
+        if (!gsp_native_register(addr, 1, fn, "select: cursor display")) {
+            error = "cannot register wrestler select display";
+            return false;
+        }
     }
     return true;
 }

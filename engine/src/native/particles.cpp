@@ -209,92 +209,6 @@ bool starts_at(gsp_t *c, Blocks &blk, uint32_t at)
 template <uint32_t A>
 bool starts_entry(gsp_t *c, Blocks &blk) { return starts_at(c, blk, A); }
 
-// SPECIAL __blk254 #loop: the stars over a dazed wrestler (a9 = him, a8 = the stars, a10 = the frame table, a11 =
-// ticks of this frame): while STARS_FLAG, each tick; on the ground the stars go behind or in front of him; the next
-// frame (change_image_local). STARS_FLAG off: deleted, SUCIDE.
-namespace st {
-constexpr uint32_t LOOP = 0xFF858450u, WAKE = 0xFF858490u, NOCK = 0xFF858600u, CNT = 0xFF858610u, OK = 0xFF858660u,
-                   R_IMG = 0xFF858690u, DIE = 0xFF8586A0u, DIE2 = 0xFF8586D0u, CHANGE_IMAGE_LOCAL = 0xFF85EDB0u;
-}
-Probe p_stars("stars: a tick");
-// SPECIAL change_image_local (a0 = the image, a8 = the object): OIMG, OSIZE, OSAG, the display offsets and the low
-// byte of OCTRL (z compression, bits per pixel) from the image.
-bool change_image_local(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(st::CHANGE_IMAGE_LOCAL, 9);
-    gsp_st(c, c->r[A8] + 0x170, 1, c->r[A0]);                       // OIMG
-    gsp_st(c, c->r[A8] + 0x130, 1, gsp_ld(c, c->r[A0], 1));         // OSIZE
-    gsp_st(c, c->r[A8] + 0x110, 1, gsp_ld(c, c->r[A0] + 0x40, 1));  // OSAG <- ISAG
-    c->r[A1] = mov_ld(c, c->r[A0] + 0x20, 0);                       // IANIOFFX
-    gsp_st(c, c->r[A8] + 0x220, 0, c->r[A1]);                       // ODXOFF
-    c->r[A1] = mov_ld(c, c->r[A0] + 0x30, 0);                       // IANIOFFY
-    gsp_st(c, c->r[A8] + 0x230, 0, c->r[A1]);                       // ODYOFF
-    gsp_wr(c, c->r[A8] + 0xF7, 8, gsp_sext(gsp_rd(c, c->r[A0] + 0x67, 8), 8));   // movb ICTRL+7 -> OCTRL+7
-    leaf_rets(c);
-    return true;
-}
-bool stars_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace st;
-    switch (at) {
-    case LOOP: break;
-    case WAKE: goto wake;
-    case NOCK: goto nock;
-    case CNT: goto cnt;
-    case R_IMG: goto r_img;
-    case DIE2: return sp_sucide(c, blk, DIE2);
-    default: return false;
-    }
-    for (;;) {
-        LEAF_BLK(LOOP, 2);
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, PRCSLP_A, WAKE);
-        return false;
-    wake:
-        hit(p_stars);
-        LEAF_BLK(WAKE, 2);
-        c->r[A0] = mov_ld(c, c->r[A9] + 0x7F0, 0);                  // STARS_FLAG
-        if (c->z) {
-            LEAF_BLK(DIE, 1);
-            call_original(c, 0xFF803650u, DIE2);                    // DELOBJA8
-            return false;
-        }
-        LEAF_BLK(0xFF8584C0u, 3);
-        c->r[A0] = mov_ld(c, c->r[A9] + 0x5C0, 0);                  // PLYRMODE
-        gsp_sub(c, c->r[A0], 4, 0);                                 // MODE_ONGROUND
-        if (c->z) {
-            LEAF_BLK(0xFF858510u, 3);
-            c->r[A0] = mov_ld(c, c->r[A9] + 0x4D0, 0);              // NEW_FACING_DIR
-            c->z = !(c->r[A0] & 1);                                 // MOVE_UP_BIT
-            const bool front = !c->z;
-            LEAF_BLK(front ? 0xFF8585B0u : 0xFF858550u, front ? 3 : 4);
-            c->r[A0] = mov_ld(c, c->r[A13] + 0x160, 0);             // ZVAL
-            c->r[A0] = front ? gsp_add(c, c->r[A0], 1, 0) : gsp_sub(c, c->r[A0], 1, 0);
-            gsp_st(c, c->r[A8] + 0xD0, 0, c->r[A0]);                // OZPOS
-        }
-    nock:
-        LEAF_BLK(NOCK, 1);
-        if (--c->r[A11] != 0) continue;                             // dsj a11
-        for (;;) {
-        cnt:
-            LEAF_BLK(CNT, 2);
-            c->r[A11] = mov_ld(c, c->r[A10], 0);
-            c->r[A10] += c->fs[0];
-            if (!c->z) break;
-            LEAF_BLK(0xFF858630u, 2);
-            c->r[A10] = mov_ld(c, c->r[A13] + 0x200, 1);            // STAR_TBL
-        }
-        LEAF_BLK(OK, 2);
-        c->r[A0] = mov_ld(c, c->r[A10], 1);
-        c->r[A10] += c->fs[1];
-        if (!call_leaf(c, R_IMG, change_image_local)) return false;
-    r_img:
-        LEAF_BLK(R_IMG, 1);                                         // jruc #loop
-    }
-}
-template <uint32_t A>
-bool stars_entry(gsp_t *c, Blocks &blk) { return stars_at(c, blk, A); }
-
 bool glob_loop_at(gsp_t *c, Blocks &blk, uint32_t at)
 {
     switch (at) {
@@ -595,12 +509,6 @@ bool register_particles(const SymbolLookup &sym, std::string &error)
         {SW_WAKE, leaf_entry<sweat_entry<SW_WAKE>>},
         {SW_R_ANIM, leaf_entry<sweat_entry<SW_R_ANIM>>},
         {GLOB_DIE, leaf_entry<sp_end_entry<GLOB_DIE>>},
-        {st::LOOP, leaf_entry<stars_entry<st::LOOP>>},
-        {st::WAKE, leaf_entry<stars_entry<st::WAKE>>},
-        {st::NOCK, leaf_entry<stars_entry<st::NOCK>>},
-        {st::CNT, leaf_entry<stars_entry<st::CNT>>},
-        {st::R_IMG, leaf_entry<stars_entry<st::R_IMG>>},
-        {st::DIE2, leaf_entry<stars_entry<st::DIE2>>},
         {starts::SWEAT, leaf_entry<starts_entry<starts::SWEAT>>},
         {starts::SW_R, leaf_entry<starts_entry<starts::SW_R>>},
         {starts::DEB, leaf_entry<starts_entry<starts::DEB>>},

@@ -11,6 +11,7 @@
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
 #include "game/mproc.h"
+#include "game/particles.h"
 #include <string>
 #include <tuple>
 
@@ -38,7 +39,7 @@ struct Addr {
         change_anim1, change_anim1a, change_anim2, change_anim2a;
     uint32_t round_tickcount, small_bounce, shaker2, add_to_combo_count, pcnt, triple_sound, wrtable_sound;
     uint32_t get_mpart_offsets, get_mpart_xsize, if_silent_add_voice, process_ptrs,
-        create_dizzy_proc, right_rproc, left_rproc, set_rope_z, rndrng0, reduce_bog, rope_command,
+        right_rproc, left_rproc, set_rope_z, rndrng0, reduce_bog, rope_command,
         move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds, existp,
         arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll, is_8_on_1,
         royal_rumble, pstatus, final_ptr, kill_smove_procs, xxx_dead_anim, adjust_health,
@@ -819,7 +820,7 @@ Next ani_start_dizzy(gsp_t *c)
     const uint32_t a10 = r[A10];
     r[SP] -= 32;
     r[A10] = arg_word(c);
-    const bool ok = call(c, A.create_dizzy_proc);
+    const bool ok = call_cpp<create_dizzy_process>(c);
     r[SP] += 32;
     r[A10] = a10;
     if (!ok) return Next::Exit;
@@ -1742,7 +1743,7 @@ bool change_anim2a(gsp_t *c) { return start_script(c, P::ANIMODE2); }
 bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    bind_process_lists(s);
+    bind_dizzy_process(s);
     A = {s("match_time"), s("hyper_speed_on"), s("__blk185#ani_commands"), s("_ani_zip"),
          s("animate_wrestler"), s("animate_wrestler1"), s("animate_wrestler2"), s("animate"), s("_next_command"),
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
@@ -1752,7 +1753,6 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     A.get_mpart_xsize = s("get_mpart_xsize");
     A.if_silent_add_voice = s("IF_SILENT_ADD_VOICE");
     A.process_ptrs = s("process_ptrs");
-    A.create_dizzy_proc = s("create_dizzy_proc");
     A.right_rproc = s("right_rproc");
     A.left_rproc = s("left_rproc");
     A.set_rope_z = s("set_rope_z");

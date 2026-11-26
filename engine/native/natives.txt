@@ -630,12 +630,9 @@ CREATE_SWEAT
 react_debris
 0xFF86B650   # react_debris: return of RNDPER
 0xFF86BD60   # react_debris #die (SUCIDE)
-0xFF858450   # stars (__blk254): #loop
-0xFF858490   # stars (__blk254): return of SLEEPK 1
-0xFF858600   # stars (__blk254): #nock
-0xFF858610   # stars (__blk254): #cnt
-0xFF858690   # stars (__blk254): return of change_image_local
-0xFF8586D0   # stars (__blk254): return of DELOBJA8 (SUCIDE)
+create_dizzy_proc
+dizzy_proc
+SPECIAL::__blk254.loop.wake
 0xFF879B90   # glob_loop: the end (DELOBJ)
 0xFF879BE0   # glob_loop: the end: return of DELOBJ (SUCIDE)
 0xFF86D740   # debris: the end (DELOBJ)

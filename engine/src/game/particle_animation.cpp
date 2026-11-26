@@ -38,11 +38,7 @@ bool show_frame(gsp_t *c, uint32_t duration)
         wr_long(c, sprite + D::OPAL, c->r[A0]);
     }
     const auto image = c->r[A2];
-    wr_long(c, sprite + D::OSIZE, rd_long(c, image));
-    wr_long(c, sprite + D::OSAG, rd_long(c, image + eq::sys::ISAG));
-    wr_word(c, sprite + D::ODXOFF, rd_word(c, image + eq::sys::IANIOFFX));
-    wr_word(c, sprite + D::ODYOFF, rd_word(c, image + eq::sys::IANIOFFY));
-    gsp_wr(c, sprite + D::OCTRL + 7, 8, gsp_rd(c, image + eq::sys::ICTRL + 7, 8));
+    apply_particle_image(c, sprite, image);
     wr_long(c, process + P::SP_ANIPC, c->r[A4]);
     return true;
 }
@@ -103,6 +99,15 @@ bool wait_one_tick(gsp_t *c)
     return true;
 }
 } // namespace
+
+void apply_particle_image(gsp_t *c, uint32_t sprite, uint32_t image)
+{
+    wr_long(c, sprite + D::OSIZE, rd_long(c, image));
+    wr_long(c, sprite + D::OSAG, rd_long(c, image + eq::sys::ISAG));
+    wr_word(c, sprite + D::ODXOFF, rd_word(c, image + eq::sys::IANIOFFX));
+    wr_word(c, sprite + D::ODYOFF, rd_word(c, image + eq::sys::IANIOFFY));
+    gsp_wr(c, sprite + D::OCTRL + 7, 8, gsp_rd(c, image + eq::sys::ICTRL + 7, 8));
+}
 
 bool animate_particle(gsp_t *c)
 {

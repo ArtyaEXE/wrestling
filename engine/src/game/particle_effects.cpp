@@ -1,5 +1,6 @@
 // SPECIAL.ASM projectile processes, their sprites and the per-side collision lists.
 #include "game/objects.h"
+#include "game/mproc.h"
 #include "game/particles.h"
 #include "xlat/eq.h"
 
@@ -114,15 +115,107 @@ int wake_salt(gsp_t *c)
     if (!call_cpp<remove_foreground_object>(c, {{A0, rd_long(c, process + P::SP_OBJ)}})) return 1;
     return die(c, effects.end);
 }
+
+// Process-local fields from SPECIAL.ASM's STRUCTPD for impact and dizziness effects.
+constexpr uint32_t kX = eq::mproc::PDATA + 32, kY = kX + 32, kZ = kY + 32;
+constexpr uint32_t kOwner = kZ + 96, kStarTable = kOwner + 64;
+struct { uint32_t process, offsets, art, wake; } stars;
+native::Probe star_tick("stars: a tick");
+
+int start_stars(gsp_t *c)
+{
+    const auto proc = c->r[A13], owner = rd_long(c, proc + kOwner);
+    const auto wrestler = rd_word(c, owner + W::WRESTLERNUM);
+    const auto table = rd_long(c, stars.art + wrestler * 32);
+    wr_long(c, proc + kStarTable, table);
+    c->r[A10] = table + 48;
+    c->r[A11] = rd_word(c, table);
+    if (!call_cpp<begin_object>(c, {{A0, rd_long(c, proc + kX)}, {A1, rd_long(c, proc + kY)},
+            {A2, rd_long(c, table + 16)}, {A3, rd_word(c, proc + kZ)}, {A4, eq::sys::DMAWNZ | D::M_3D},
+            {A5, 0}, {A6, 0}, {A7, 0}})) return 1;
+    c->r[A9] = owner;
+    GSP_NZ(c, owner);
+    c->v = 0;
+    return sleep(c, effects.sleeper, 1, stars.wake);
+}
+
+int tick_stars(gsp_t *c)
+{
+    native::hit(star_tick);
+    const auto proc = c->r[A13], owner = c->r[A9], sprite = c->r[A8];
+    c->r[A0] = rd_word(c, owner + W::STARS_FLAG);
+    if (!c->r[A0]) {
+        GSP_NZ(c, 0);
+        c->v = 0;
+        if (!call_cpp<remove_foreground_object>(c, {{A0, sprite}})) return 1;
+        return die(c, effects.end);
+    }
+    c->r[A0] = rd_word(c, owner + W::PLYRMODE);
+    if (!gsp_sub(c, c->r[A0], W::MODE_ONGROUND, 0)) {
+        const auto depth = rd_word(c, proc + kZ);
+        const bool front = rd_word(c, owner + W::NEW_FACING_DIR) & (1u << eq::game::MOVE_UP_BIT);
+        c->r[A0] = front ? gsp_add(c, depth, 1, 0) : gsp_sub(c, depth, 1, 0);
+        wr_word(c, sprite + D::OZPOS, c->r[A0]);
+    }
+    if (!--c->r[A11]) {
+        auto next = c->r[A10];
+        while (!(c->r[A11] = rd_word(c, next))) next = rd_long(c, proc + kStarTable);
+        c->r[A0] = rd_long(c, next + 16);
+        c->r[A10] = next + 48;
+        wr_long(c, sprite + D::OIMG, c->r[A0]);
+        apply_particle_image(c, sprite, c->r[A0]);
+        c->r[A1] = rd_word(c, sprite + D::ODYOFF);
+        GSP_NZ(c, c->r[A1]);
+        c->v = 0;
+    }
+    return sleep(c, effects.sleeper, 1, stars.wake);
+}
 } // namespace
+
+void bind_dizzy_process(const Symbols &s)
+{
+    bind_process_lists(s);
+    stars = {s("dizzy_proc"), s("__blk249#dizzy_offsets"), s("__blk254#star_art"), s("SPECIAL::__blk254.loop.wake")};
+}
+
+bool create_dizzy_process(gsp_t *c)
+{
+    const auto wrestler = c->r[A13];
+    c->r[A0] = rd_word(c, wrestler + W::STARS_FLAG);
+    GSP_NZ(c, c->r[A0]);
+    c->v = 0;
+    if (c->r[A0]) return true;
+    if (!create(c, 0, stars.process)) return false;
+    const auto child = c->r[A0];
+    c->r[A9] = child;
+    wr_long(c, child + kOwner, wrestler);
+    wr_word(c, wrestler + W::STARS_FLAG, 1);
+    c->r[A10] *= 32;
+    const auto row = stars.offsets + rd_word(c, wrestler + W::WRESTLERNUM) * 128 + c->r[A10];
+    c->r[A8] = row + 16;
+    const auto dx = rd_word(c, row);
+    const auto x = rd_word(c, wrestler + W::OBJ_XPOSINT);
+    const bool flip = rd_word(c, wrestler + W::OBJ_CONTROL) & D::M_FLIPH;
+    wr_long(c, child + kX, (flip ? x - dx : x + dx) << 16);
+    const auto z = rd_word(c, wrestler + W::OBJ_ZPOSINT);
+    c->r[A14] = rd_word(c, row + 16);
+    c->r[A1] = z * eq::ring::Y_SCALE_MULTIPLIER - ((rd_word(c, wrestler + W::OBJ_YPOSINT) + c->r[A14]) << 16);
+    wr_long(c, child + kY, c->r[A1]);
+    c->r[A0] = gsp_add(c, z | 0x1000, 1, 0);
+    wr_word(c, child + kZ, c->r[A0]);
+    return true;
+}
 
 bool register_particle_effects(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_object_lists(s);
+    bind_dizzy_process(s);
     effects = {{s("plyr1_objlist"), s("plyr2_objlist"), s("neutral_objlist")}, s("PINSHAD1"),
                s("salt_grow"), s("salt_anim"), s("SPECIAL::__blk546.inring.wake"), s("WORLDTLX"), s("PRCSLP"), s("SUCIDE")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("create_dizzy_proc"), [](gsp_t *c){ return create_dizzy_process(c) ? returns(c) : 1; }},
+        {stars.process, start_stars}, {stars.wake, tick_stars},
         {s("insert_special_objlist"), [](gsp_t *c){ insert_collision_object(c); return returns(c); }},
         {s("delete_special_objlist"), [](gsp_t *c){ remove_collision_object(c); return returns(c); }},
         {s("sp_create_obj"), [](gsp_t *c){ return create_particle_sprite<false>(c) ? returns(c) : 1; }},

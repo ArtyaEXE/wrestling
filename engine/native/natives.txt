@@ -377,13 +377,12 @@ HSTD::select_set.wake
 0xFF8ADC00   # snd_update: sup3
 0xFF8ADD60   # snd_update: sup4
 supexit
-DO_SET_IMAGES
-0xFF8261E0   # DO_SET_IMAGES: return of set_images
-MOVE_BACK_OFF_SCREEN
-0xFF8D26B0   # MOVE_BACK_OFF_SCREEN: return of BGND_UD1
+WRESTLE::DO_SET_IMAGES.wake
+ATTRACT::MOVE_BACK_OFF_SCREEN.wake
 ck_octopus2
-0xFF8730C0   # SPECIAL __blk1141 #lp (the ending's secret button code)
-0xFF873100   # __blk1141 #lp: return of SLEEPK 1
+SPECIAL::__blk1141.lp.wake
+MAKE_TEXT_MOVE
+SPECIAL::ROTATE_TEXT.wake
 switch_unstack
 fade_up
 fade_down
@@ -397,14 +396,6 @@ do_fade
 0xFF817D40   # do_fade: #done / #empty_pal
 0xFF817DC0   # do_fade: return of SLEEPK 1
 0xFF801C00   # vel_add: #lp (the time slice ended inside the loop)
-FIND_ALL_TEXT
-ROTATE_TEXT
-0xFF871ED0   # ROTATE_TEXT: return of SLEEP 2
-0xFF871EF0   # ROTATE_TEXT: return of WORK_OUT_LINE_Y_AND_SCALE
-0xFF871F10   # ROTATE_TEXT: return of PUT_IN_SCALE_AND_YPOS
-0xFF871F70   # ROTATE_TEXT: return of obj_del1c
-WORK_OUT_LINE_Y_AND_SCALE
-PUT_IN_SCALE_AND_YPOS
 LCOIN
 RCOIN
 CCOIN

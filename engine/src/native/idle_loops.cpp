@@ -11,7 +11,6 @@ namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
-constexpr uint32_t PRCLSP_A = 0xFF818490u;
 constexpr uint32_t PRCSLP_A = 0xFF818480u;
 
 // AWARD.ASM "pin him" message (a9 = its two objects, a0 = the step): #zin slides both in a tick at a time until the
@@ -154,46 +153,15 @@ bool wait_110(gsp_t *c, Blocks &blk)
     return false;
 }
 
-// AWARD.ASM show_options' #wait_die: SLEEPK 1 until show_options_die, then SUCIDE.
-constexpr uint32_t WD = 0xFF89D520u, WD_WAKE = 0xFF89D560u, SHOW_OPTIONS_DIE = 0x0110D5B0u;
-bool wait_die_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    if (at == WD_WAKE) goto wake;
-    for (;;) {
-        LEAF_BLK(WD, 2);
-        c->r[A0] = 1;
-        call_original(c, PRCSLP_A, WD_WAKE);
-        return false;
-    wake:
-        LEAF_BLK(WD_WAKE, 2);
-        c->r[A14] = mov_ld(c, SHOW_OPTIONS_DIE, 0);
-        if (!c->z) break;
-    }
-    LEAF_BLK(0xFF89D5A0u, 1);                                       // #spo_die
-    c->pc = 0xFF8185E0u;                                            // jauc SUCIDE
-    return false;
-}
-template <uint32_t A>
-bool wait_die_entry(gsp_t *c, Blocks &blk) { return wait_die_at(c, blk, A); }
-
 }  // namespace
 
 bool register_idle_loops(const SymbolLookup &sym, std::string &error)
 {
-    const std::pair<const char *, uint32_t> syms[] = {
-        {"PRCLSP", PRCLSP_A},
-        {"show_options_die", SHOW_OPTIONS_DIE}};
-    for (const auto &[name, addr] : syms)
-        if (need(sym, name, error) != addr) {
-            if (error.empty()) error = std::string("not laid out as expected (idle loops): ") + name;
-            return false;
-        }
-    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{WD, leaf_entry<wait_die_entry<WD>>},
+    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{WAIT_110, leaf_entry<wait_110>},
                                    ATTRACT_WAIT(0xFF8CFF60u, A10, 0xFF8D03F0u),
                                    ATTRACT_WAIT(0xFF8D02F0u, A8, 0xFF8D03F0u),
                                    ATTRACT_WAIT(0xFF8D08C0u, A10, 0xFF8D0D50u),
                                    ATTRACT_WAIT(0xFF8D0C50u, A8, 0xFF8D0D50u),
-                                   {WAIT_110, leaf_entry<wait_110>},
                                    {pin::ZIN, leaf_entry<pin_entry<pin::ZIN>>},
                                    {pin::ZIN_MOVE, leaf_entry<pin_entry<pin::ZIN_MOVE>>},
                                    {pin::ZIN_WAKE, leaf_entry<pin_entry<pin::ZIN_WAKE>>},
@@ -203,8 +171,7 @@ bool register_idle_loops(const SymbolLookup &sym, std::string &error)
                                    {pin::ZOUT_WAKE, leaf_entry<pin_entry<pin::ZOUT_WAKE>>},
                                    {pin::ZOUT_DONE, leaf_entry<pin_entry<pin::ZOUT_DONE>>},
                                    {pin::ZOUT_DEL2, leaf_entry<pin_entry<pin::ZOUT_DEL2>>},
-                                   {pin::DIE, leaf_entry<pin_entry<pin::DIE>>},
-                                   {WD_WAKE, leaf_entry<wait_die_entry<WD_WAKE>>}}) {
+                                   {pin::DIE, leaf_entry<pin_entry<pin::DIE>>}}) {
         if (!gsp_native_register(addr, 1, fn, "idle processes")) {
             error = "cannot register idle process";
             return false;

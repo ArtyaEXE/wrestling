@@ -1,5 +1,5 @@
 // AWARD.ASM: slide the selected player's powerup bars onto the screen.
-#include "game/game.h"
+#include "game/objects.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -9,6 +9,18 @@ constexpr uint32_t left_id = eq::game::TYPVELALWAYS + 0x10, right_id = left_id +
 constexpr uint32_t travel = 125, speed = 25; // PU_LEND_X, PU_BAR_VELOCITY
 native::Probe slide("move_pu_bars_on: a tick"), moved("move_pu_bars_on: matched object"),
               finished("move_pu_bars_on: returned");
+
+struct {
+    uint32_t status, finishing, requests, labels, bar, blue, red, font, close_flag, wait, finish_wake, close_wake, die;
+} options;
+native::Probe inactive("award options: inactive player"), finisher("award options: waiting for finisher"),
+              row("award options: bonus row"), visible("award options: waiting to close");
+
+int wait_to_close(gsp_t *c)
+{
+    native::hit(visible);
+    return sleep(c, bars.sleeper, 1, options.close_wake);
+}
 
 int move_bars(gsp_t *c)
 {
@@ -56,17 +68,89 @@ int resume_bars(gsp_t *c)
     c->pc = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = bars.after_return; // EXGPC in RETP
-    return 1;
+    return c->pc == options.wait ? wait_to_close(c) : 1;
+}
+
+bool make_bonus_sprite(gsp_t *c, bool text)
+{
+    const bool right = c->r[A8] != 0;
+    const auto x = text ? (right ? 400 + travel / 2 : 0u - travel / 2) : (right ? 399u : 0u);
+    c->r[A0] = x << 16;
+    c->r[A1] = c->r[A11];
+    c->r[A2] = text ? rd_long(c, options.labels + 32*c->r[A10]) : options.bar;
+    c->r[A3] = text ? 0x1810 : 0x1800;
+    c->r[A4] = eq::sys::DMAWNZ | eq::display::M_3D | eq::display::M_SCRNREL;
+    if (!text && !right) c->r[A4] |= eq::display::M_FLIPH;
+    c->r[A5] = right ? right_id : left_id;
+    c->r[A6] = c->r[A7] = 0;
+    c->r[B0] = text ? options.font : (right ? options.red : options.blue); // BEGINOBJP palette
+    gsp_push(c, c->r[A8]);
+    if (!call_cpp<begin_palette_object>(c)) return false;
+    c->r[A8] = gsp_pop(c);
+    GSP_NZ(c, c->r[A8]);
+    c->v = 0;
+    return true;
+}
+
+int finish_move_check(gsp_t *c)
+{
+    c->r[A14] = rd_word(c, options.finishing);
+    GSP_NZ(c, c->r[A14]);
+    c->v = 0;
+    if (c->r[A14]) {
+        native::hit(finisher);
+        return sleep(c, bars.sleeper, 10, options.finish_wake);
+    }
+    c->r[A11] = 210u << 16;
+    c->r[A9] = rd_long(c, options.requests + 32*c->r[A8]);
+    for (c->r[A10] = eq::game::NUM_POWERUPS - 1; static_cast<int32_t>(c->r[A10]) >= 0; --c->r[A10]) {
+        if (!(c->r[A9] & (1u << c->r[A10]))) continue;
+        native::hit(row);
+        if (!make_bonus_sprite(c, false) || !make_bonus_sprite(c, true)) return 1;
+        c->r[A11] -= 15u << 16;
+    }
+    // JSRP move_pu_bars_on: its return is saved on the process stack throughout the slide.
+    c->r[A7] = options.wait;
+    c->c = 0;
+    c->r[A12] -= 32;
+    wr_long(c, c->r[A12], c->r[A7]);
+    return start_bars(c);
+}
+
+int start_options(gsp_t *c)
+{
+    c->r[A9] = rd_word(c, options.status);
+    GSP_NZ(c, c->r[A9]);
+    c->v = 0;
+    c->z = !(c->r[A9] & (1u << (c->r[A8] & 31)));
+    if (!c->z) return finish_move_check(c);
+    native::hit(inactive);
+    return die(c, options.die);
+}
+
+int check_close(gsp_t *c)
+{
+    c->r[A14] = rd_word(c, options.close_flag);
+    GSP_NZ(c, c->r[A14]);
+    c->v = 0;
+    return c->z ? wait_to_close(c) : die(c, options.die);
 }
 } // namespace
 
 bool register_award_options(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_object_lists(s);
+    options = {s("PSTATUS"), s("in_finish_move"), s("p1powerup_request"), s("pu_bar_text"), s("BONUSBAR"),
+               s("DPLT_B_P"), s("DPLT_R_P"), s("WINFONT"), s("show_options_die"), s("__blk526#wait_die"),
+               s("AWARD::fini_wait.wake"), s("AWARD::__blk526.wait_die.wake"), s("SUCIDE")};
     bars = {s("OBJLST"), s("PRCSLP"), s("AWARD::__blk520.list_end.wake"), s("show_player_options")};
     const auto start = s("move_pu_bars_on");
     if (!error.empty()) return false;
-    if (!gsp_native_register(start, 1, start_bars, "move_pu_bars_on") ||
+    if (!gsp_native_register(bars.after_return, 1, start_options, "show_player_options") ||
+        !gsp_native_register(options.finish_wake, 1, finish_move_check, "show_player_options: finisher") ||
+        !gsp_native_register(options.close_wake, 1, check_close, "show_player_options: wait") ||
+        !gsp_native_register(start, 1, start_bars, "move_pu_bars_on") ||
         !gsp_native_register(bars.wake, 1, resume_bars, "move_pu_bars_on: wake")) {
         error = "cannot register powerup bars";
         return false;

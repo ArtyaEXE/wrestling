@@ -584,8 +584,9 @@ DO_NEXT_BLOCK
 0xFF9A63C0   # next_copy: the end (SUCIDE)
 COPY_ARRAY
 PAL_RAM_OFF
-0xFF89D520   # show_options #wait_die
-0xFF89D560   # show_options #wait_die: return of SLEEPK 1
+show_player_options
+AWARD::fini_wait.wake
+AWARD::__blk526.wait_die.wake
 0xFF8B0EF0   # CROWD_DUMMY: return of SLEEP
 0xFF9DB270   # wrestler_hit: return of good_run_hit
 DO_EYES

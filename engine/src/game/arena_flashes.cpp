@@ -70,7 +70,7 @@ int wake_flash(gsp_t *c)
     return --c->r[A8] ? flash_tick(c) : end_series(c);
 }
 struct {
-    uint32_t left, state, begin, image, sound, first, second;
+    uint32_t left, state, image, sound, first, second;
     uint32_t process, script, wake, discard, repeat;
 } camera;
 native::Probe game_flash("RANDOM_GAME_FLASHES"), ladder_flash("RANDOM_FLASHES"),
@@ -108,8 +108,7 @@ int camera_flash(gsp_t *c)
         native::hit(above_view);
         return die(c, arena.die);
     }
-    // TODO(objects): call -> C++
-    if (!call(c, camera.begin, {{A0, x << 16}, {A1, y << 16}, {A2, camera.image}, {A3, 89},
+    if (!call_object<begin_world_object>(c, {{A0, x << 16}, {A1, y << 16}, {A2, camera.image}, {A3, 89},
                                 {A4, eq::sys::DMAWNZ}, {A5, 0}, {A6, 0}, {A7, 0}})) return 1;
     if (rd_word(c, camera.state) != eq::game::INGAME) {
         if (!call(c, arena.percent, {{A0, 500}})) return 1;
@@ -179,7 +178,7 @@ bool register_arena_flashes(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_object_lists(s);
     series_wake = s("PROGRESS::NO_CREATE_RANDOM_G.wake");
-    camera = {s("WORLDTLX"), s("GAMSTATE"), s("BEGINOBJW"), s("flash1"), s("triple_sound"),
+    camera = {s("WORLDTLX"), s("GAMSTATE"), s("flash1"), s("triple_sound"),
               s("FLASH_TYPE_1"), s("FLASH_TYPE_2"),
               s("DO_CROWD_FLASH"), s("CROWD_FLASH_ANIM"), s("PROGRESS::DO_CROWD_FLASH.wake"),
               s("dont_bother") - 48, s("ANIM_CROWD") - 48};

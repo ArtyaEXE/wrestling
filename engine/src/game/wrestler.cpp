@@ -13,6 +13,7 @@
 #include <tuple>
 
 #include "game/game.h"
+#include "game/objects.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -30,7 +31,7 @@ namespace S = eq::sys;
 struct Addr {
     uint32_t match_timers, process_ptrs, wrestler_x, wrestler_y, wrestler_z, punch_dtime1, up_dtime1, pcnt,
         match_time;
-    uint32_t prcslp, reset_start, choose_pal, beginobjp, pal_getf, ani_init, init_smoves, set_collision_boxes,
+    uint32_t prcslp, reset_start, choose_pal, pal_getf, ani_init, init_smoves, set_collision_boxes,
         drone_calcskill, calc_closest, calc_closest2, are_we_in_ring, confine_wrestler, confine_wrestler_fix1,
         confine_wrestler_fix2, drone_main, update_joystat, count_button_presses, keep_onscreen, wrestler_veladd,
         animate_wrestler, move_wrestler, overlap_collision, master_keep_attached, set_wrestler_xflip,
@@ -621,12 +622,12 @@ int start(gsp_t *c)
     c->r[A6] = c->r[A7] = 0;
     for (c->r[A9] = G::MAX_PIECES; c->r[A9] != 0; c->r[A9]--) {
         const uint32_t pal = c->r[B0];
-        if (!call(c, A.beginobjp)) return 1;
+        if (!call_object<begin_palette_object>(c)) return 1;
         c->r[B0] = pal;
         c->r[A10] -= 32;
         wr_long(c, c->r[A10], c->r[A8]);
     }
-    if (!call(c, A.beginobjp)) return 1;
+    if (!call_object<begin_palette_object>(c)) return 1;
     set_field_long(c, P::ATTIMG_IMG, c->r[A8]);
     for (uint32_t f : {P::ATTIMG_CUR_FRAME, P::ATTIMG_LAST_FRAME}) set_field_long(c, f, 0);
     for (uint32_t f : {P::GETUP_TIME, P::COMBO_COUNT, P::COMBO_START, P::OUTSIDE_ALONE}) set_field(c, f, 0);
@@ -680,9 +681,10 @@ int tick(gsp_t *c)
 bool register_wrestler(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_object_lists(s);
     A = {s("MATCH_TIMERS"), s("process_ptrs"), s("wrestler_x"), s("wrestler_y"), s("wrestler_z"), s("punch_dtime1"),
          s("up_dtime1"), s("PCNT"), s("match_time"),
-         s("PRCSLP"), s("reset_start"), s("choose_pal"), s("BEGINOBJP"), s("pal_getf"), s("ani_init"),
+         s("PRCSLP"), s("reset_start"), s("choose_pal"), s("pal_getf"), s("ani_init"),
          s("init_smoves"), s("set_collision_boxes"), s("drone_calcskill"), s("calc_closest"), s("calc_closest2"),
          s("ARE_WE_IN_RING"), s("confine_wrestler"), s("confine_wrestler_fix1"), s("confine_wrestler_fix2"),
          s("drone_main"), s("update_joystat"), s("count_button_presses"), s("keep_onscreen"), s("wrestler_veladd"),

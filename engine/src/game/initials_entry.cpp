@@ -1,5 +1,6 @@
 // HSTD.ASM: the three high-score entry screens share one editor and two process sleeps.
 #include "game/game.h"
+#include "game/objects.h"
 #include "xlat/eq.h"
 
 namespace wwf::game
@@ -12,7 +13,7 @@ struct {
     uint32_t setup, id, line_spacing, spacing, x, x2, y, ascii, font, palette, ignore_width;
     uint32_t timers, bcd, tenths, decimal, copy, buffer, print, print2, streak[2], colors[2];
     uint32_t heading[2], prompt[4][2], time_suffix, grid, table_object, cursor[2], highlight[2];
-    uint32_t position, print_initials, digits, five, white, make_digit, sound, dirty, remove, voice;
+    uint32_t position, print_initials, digits, five, white, sound, dirty, remove, voice;
 } a;
 
 constexpr uint32_t text_id = eq::game::CLSNEUT | eq::game::TYPTEXT | 0xa3;
@@ -61,7 +62,7 @@ bool show_timer(gsp_t *c, Editor &editor)
     if (!editor.digit) {
         native::hit(timer_created);
         r[B0] = a.white;
-        if (!call(c, a.make_digit,
+        if (!call_object<begin_world_palette_object>(c,
                   {{A0, (player(c) ? 362u : 123u) << 16},
                    {A1, 16u << 16},
                    {A2, a.five},
@@ -313,6 +314,7 @@ template <Screen screen> int begin(gsp_t *c)
 bool register_initials_entry(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_object_lists(s);
     a = {s("PRCSLP"),
          s("HSTD::no_need_for_timer.wake"),
          s("HSTD::select_set.wake"),
@@ -357,7 +359,6 @@ bool register_initials_entry(const SymbolLookup &sym, std::string &error)
          s("digits_tbl"),
          s("FNT9_5"),
          s("FNT9WHT_P"),
-         s("BEGINOBJWP"),
          s("triple_sound"),
          s("are_inits_dirty"),
          s("obj_del1c"),

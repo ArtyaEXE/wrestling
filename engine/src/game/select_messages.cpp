@@ -1,12 +1,13 @@
 // SELECT.ASM: join and continue prompts, score qualification and entry into wrestler selection.
 #include "game/select_navigation.h"
+#include "game/objects.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
 struct {
     uint32_t sleep, getprc, exists, die, status, old_status, info, waiting, get_adj, setup, print, message_id;
-    uint32_t begin_table, begin_palette, digits, yellow, credits, continue_credits, image, insert, start, remove;
+    uint32_t begin_table, digits, yellow, credits, continue_credits, image, insert, start, remove;
     uint32_t bonuses, clear_total, del_icons, auto_init, auto_string, print_message, counter, buyin, rr_loss;
     uint32_t processes, active, blow_out, game_over, final_match, no_pin, cycle;
     uint32_t match_round, timers, streaks, find_level[2], tables[2], entry[2], input[2];
@@ -91,9 +92,9 @@ int show_join_text(gsp_t *c)
         const auto cost = c->r[A0];
         const auto digit = static_cast<int32_t>(cost) < 10 ? cost : 9u;
         const uint32_t x = (c->r[A10] ? 0x122u : 50u) + (cost == 1 ? 4u : 0u);
-        if (!call(c, screen.begin_palette, {{A0, x << 16}, {A1, 110u << 16}, {A2, rd_long(c, screen.digits + digit * 32)},
+        if (!call_object<begin_palette_object>(c, {{A0, x << 16}, {A1, 110u << 16}, {A2, rd_long(c, screen.digits + digit * 32)},
                   {A3, 304}, {A4, eq::sys::DMAWNZ | eq::display::M_SCRNREL}, {A5, prompt_id(c)}, {A6, 0}, {A7, 0},
-                  {B0, screen.yellow}}, 2)) return 1; // TODO(objects): call -> C++
+                  {B0, screen.yellow}}, 2)) return 1;
         c->r[A8] = name;
         if (!call(c, screen.setup, {{A2, screen.layouts[3][c->r[A10] != 0]}})) return 1;
         wr_word(c, screen.message_id, prompt_id(c));
@@ -273,9 +274,10 @@ bool select_initials_pending(gsp_t *c, bool resume)
 bool register_select_messages(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_object_lists(s);
     screen = {s("PRCSLP"), s("GETPRC"), s("EXISTP"), s("SUCIDE"), s("PSTATUS"), s("OLD_PSTATUS"), s("__blk260#info"),
               s("are_we_waiting_f"), s("GET_ADJ"), s("setup_message"), s("print_string_C2"), s("mess_objid"),
-              s("BEGINOBJ_TBL"), s("BEGINOBJP"), s("digits_tbl"), s("FNT9YEL_P"), s("CR_STRTP"), s("CR_CONTP"),
+              s("BEGINOBJ_TBL"), s("digits_tbl"), s("FNT9YEL_P"), s("CR_STRTP"), s("CR_CONTP"),
               s("civanic"), s("WF_INSERT"), s("WF_START"), s("obj_del1c"), s("show_bonus_icons"), s("clear_icon_total"),
               s("del_bonus_icons"), s("auto_init"), s("auto_str"), s("print_message"), s("buyin_counter"), s("buyin_text"),
               s("rr_loss"), s("cursor_procs"), s("active_flag"), s("blow_out"), s("do_game_over"), s("is_final_match"),

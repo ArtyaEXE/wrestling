@@ -3,12 +3,18 @@
 //  - DCSSOUND.ASM ANNOUNCE_VOICE: the announcer queue empty (NEXT = CURRENT): SLOOP 1;
 //  - LIFEBAR.ASM SHIFT_BARS_IN_Z_MOTION: the life bars already on the side of ZFLIP_POS_VAR the world is: SLOOP 4.
 #include "native/native.h"
+#include "game/objects.h"
 
 #include <utility>
 
 namespace wwf::native {
 
-bool beginobjp_leaf(gsp_t *c, Blocks &blk);  // objects.cpp
+static bool beginobjp_leaf(gsp_t *c, Blocks &)
+{
+    if (!game::begin_palette_object(c)) return false;
+    leaf_rets(c);
+    return true;
+}
 
 namespace {
 

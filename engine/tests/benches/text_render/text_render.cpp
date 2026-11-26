@@ -14,14 +14,10 @@ using namespace wwf;
 using namespace game;
 using Glyph = std::array<uint32_t, 10>;
 std::vector<Glyph> glyphs;
-unsigned sample_mode;
-int make_glyph(gsp_t *c) {
-  glyphs.push_back({c->r[A0], c->r[A1], c->r[A2], c->r[A3], c->r[A4], c->r[A5],
-                    c->r[A6], c->r[A7], c->r[B0], c->r[SP]});
-  c->r[A8] = 0x01240000u + static_cast<uint32_t>(glyphs.size()) * 0x300;
-  c->r[A4] = 0xabcd;
-  wr_word(c, c->r[A8] + eq::display::OSIZEX,
-          sample_mode & 2 ? 0xfffc : 3 + static_cast<uint32_t>(glyphs.size()));
+int glyph_palette(gsp_t *c) {
+  glyphs.push_back({c->r[A9], c->r[A10], c->r[A2], c->r[A3], c->r[A4], c->r[A5],
+                    c->r[A6], c->r[A7], c->r[A0], c->r[SP]});
+  c->r[A0] = 0x3456;
   return returns(c);
 }
 } // namespace
@@ -35,7 +31,7 @@ int check_text_render() {
   auto sym = [&](const char *s) { return m.symbol(s); };
   auto &c = m.cpu;
   const auto blank = c;
-  const auto create = sym("BEGINOBJP"), other = sym("__blk24#right_justify"),
+  const auto palette = sym("pal_getf"), other = sym("__blk24#right_justify"),
              left = sym("__blk28#left_justify");
   const std::vector<std::vector<unsigned>> samples = {
       {},
@@ -50,7 +46,6 @@ int check_text_render() {
     for (unsigned idx = 0; idx < samples.size(); idx++)
       for (unsigned mode = 0; mode < 4; mode++)
         for (unsigned flags : {0x30u, 0xf0000030u}) {
-          sample_mode = mode;
           c = blank;
           std::fill(m.ram.begin(), m.ram.end(), 0x55);
           for (int r = 0; r < 32; r++)
@@ -78,9 +73,18 @@ int check_text_render() {
           longs("mess_justify", mode & 2 ? other : left);
           longs("message_palette", 0x12345678);
           longs("message_ascii", 0x01220000);
-          for (unsigned i = 0; i < 256; i++)
-            gsp_wr(&c, 0x01220000 + i * 32, 32,
-                   (i == 0xff || i == 66) ? 0 : 0x01230000 + i * 32);
+          const auto first = sym("OBJSTR");
+          longs("OBJLST", 0);
+          longs("OFREE", first);
+          for (unsigned i = 0; i < 8; ++i) {
+            const auto slot = first + i * eq::display::OBSIZ;
+            wr_long(&c, slot, i == 7 ? 0 : slot + eq::display::OBSIZ);
+          }
+          for (unsigned i = 0; i < 256; ++i) {
+            const auto image = 0x01230000 + i * 256;
+            wr_long(&c, 0x01220000 + i * 32, (i == 0xff || i == 66) ? 0 : image);
+            wr_long(&c, image, (12u << 16) | (mode & 2 ? 0xfffcu : 3 + i));
+          }
           for (unsigned i = 0; i < samples[idx].size(); i++)
             gsp_wr(&c, buf + i * 8, 8, samples[idx][i]);
           gsp_wr(&c, buf + static_cast<unsigned>(samples[idx].size()) * 8, 8,
@@ -96,8 +100,8 @@ int check_text_render() {
             gsp_native_clear();
             if (cpp && !game::register_text_render(sym, error))
               return 2;
-            if (!gsp_native_register(create, 1, make_glyph,
-                                     "test glyph allocation"))
+            if (!gsp_native_register(palette, 1, glyph_palette,
+                                     "record glyph palette lookup"))
               return 2;
             glyphs.clear();
             if (!gsp_run_until(&c, addr, kGspBack))
@@ -112,7 +116,7 @@ int check_text_render() {
               const auto sp = (c.r[15] - machine::kRamBase) / 8;
               if (!gsp_native_find(addr)->calls || glyphs != wanted ||
                   registers != result ||
-                  !std::equal(m.ram.begin(), m.ram.begin() + sp - 48,
+                  !std::equal(m.ram.begin(), m.ram.begin() + sp - 96,
                               expected.begin()) ||
                   !std::equal(m.ram.begin() + sp, m.ram.end(),
                               expected.begin() + sp)) {

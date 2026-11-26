@@ -5,7 +5,7 @@
 
 namespace wwf::game {
 namespace {
-struct { uint32_t slots, first_cursor, scramble, mugs, names, begin, image, bonus; } selection;
+struct { uint32_t slots, first_cursor, scramble, mugs, names, image, bonus; } selection;
 constexpr uint32_t kHighlight = 0x100, kPlate = 0x120;
 native::Probe overlap("select: player two shares player one's slot");
 
@@ -74,8 +74,8 @@ bool draw_mugshot(gsp_t *c)
     do {
         const auto image = rd_long(c, pieces);
         pieces += 32;
-        // TODO(objects): call -> C++. The original saves five registers before creating the pieces.
-        if (!call(c, selection.begin, {{A0, rd_word(c, player + 0x50) << 16}, {A1, rd_word(c, player + 0x60) << 16},
+        // The original saves five registers before creating the pieces.
+        if (!call_object<begin_world_object>(c, {{A0, rd_word(c, player + 0x50) << 16}, {A1, rd_word(c, player + 0x60) << 16},
                   {A2, image}, {A3, 1}, {A4, rd_word(c, player + 0x70)}, {A5, 0}, {A6, 0}, {A7, 0}}, 6)) return false;
         wr_long(c, output, c->r[A8]);
         output += 32;
@@ -254,7 +254,7 @@ bool register_select_cursor(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_object_lists(s);
     selection = {s("crouton_pos_table"), s("kp_p1cursor"), s("scramble_table"), s("wrestler_mugs"), s("SELECT::name_tbl"),
-                 s("BEGINOBJW"), s("civanic"), s("show_bonus_icons")};
+                 s("civanic"), s("show_bonus_icons")};
     const auto position = s("__blk260#place_cursor");
     const auto erase = s("__blk260#erase_mugshot"), draw = s("__blk260#draw_mugshot"), name = s("__blk260#update_name");
     cursor = {s("PRCSLP"), s("GETPRC"), s("FLASHME"), s("time_out"), s("are_we_waiting_f"), s("triple_sound"),

@@ -148,10 +148,6 @@ INSBOBJ
 GANIOF
 BEGINOBJ
 BEGINOBJP
-bo20
-0xFF8047E0   # BEGINOBJ: return of callr GANIOF
-0xFF804C40   # BEGINOBJP: __blk251#bo20, return of calla pal_getf
-0xFF804EA0   # BEGINOBJP: return of callr GANIOF
 process_dispatch
 BGND_UD1
 bgnd_scanmod
@@ -558,6 +554,7 @@ GETOBJ
 FREEOBJ
 DELBOBJ
 BEGINOBJW
+BEGINOBJWP
 anyone_bucking
 MOVE_IT_ON
 MOVE_IT_OFF

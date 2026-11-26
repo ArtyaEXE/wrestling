@@ -3,6 +3,10 @@
 
 namespace wwf::game {
 enum class ObjectList { foreground, background };
+bool begin_object(gsp_t *c);
+bool begin_palette_object(gsp_t *c);
+bool begin_world_object(gsp_t *c);
+bool begin_world_palette_object(gsp_t *c);
 void bind_object_lists(const Symbols &s);
 void insert_object(gsp_t *c, ObjectList list);
 bool delete_object(gsp_t *c, uint32_t object, ObjectList list = ObjectList::foreground);

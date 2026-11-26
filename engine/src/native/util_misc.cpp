@@ -1,23 +1,16 @@
 // Small shared routines:
 //  - UTIL.ASM RNDPER (a0 per mille: C/Z for "random <= a0") and RNDRNGS / RNDRNG (a random number in a range); RAND
 //    is stirred with HCOUNT and sp as RNDRNG0 does;
-//  - DISPLAY.ASM GETOBJ (an object from OFREE; none: the original's nonelft) and BEGINOBJW (BEGINOBJ with world
-//    coordinates: the world top-left added unless the object is 3D).
 #include "native/native.h"
 
 namespace wwf::native {
-
-bool beginobj_leaf(gsp_t *c, Blocks &blk);
 
 namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, SP, B0 };
 
-constexpr uint32_t RNDPER = 0xFF80FE30u, RNDRNGS = 0xFF80FBF0u, RNDRNG = 0xFF80FC10u, GETOBJ = 0xFF803200u,
-                   GETOBJ_NONE = 0xFF8032F0u, BEGINOBJW = 0xFF804450u;
-constexpr uint32_t RAND_A = 0x0105C450u, HCOUNT_A = 0xC00001C0u, OFREE_A = 0x01000080u, WORLDTLX = 0x01000130u,
-                   WORLDTLY = 0x01000150u;
-
+constexpr uint32_t RNDPER = 0xFF80FE30u, RNDRNGS = 0xFF80FBF0u, RNDRNG = 0xFF80FC10u;
+constexpr uint32_t RAND_A = 0x0105C450u, HCOUNT_A = 0xC00001C0u;
 
 // RAND = rl(rl(RAND, RAND), HCOUNT) + sp, into register r.
 void stir(gsp_t *c, int r)
@@ -62,20 +55,6 @@ bool rndrngs(gsp_t *c, Blocks &blk)
     c->r[A1] = mov(c, c->r[A0]);
     c->r[A0] = gsp_sub(c, 0, c->r[A0], 0);                          // neg
     return rndrng_rest(c, blk);
-}
-
-bool beginobjw(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(BEGINOBJW, 4);
-    c->r[A8] = mov_ld(c, WORLDTLX, 1);
-    c->r[A0] = gsp_add(c, c->r[A0], c->r[A8], 0);
-    c->z = !((c->r[A4] >> 8) & 1);                                  // B_3D
-    if (c->z) {
-        LEAF_BLK(0xFF8044B0u, 2);
-        c->r[A8] = mov_ld(c, WORLDTLY, 1);
-        c->r[A1] = gsp_add(c, c->r[A1], c->r[A8], 0);
-    }
-    return beginobj_leaf(c, blk);                                   // falls into BEGINOBJ
 }
 
 // LIFEBAR.ASM anyone_bucking: a wrestler bucking off (B_DO_BUCKOFF, new or not done yet) -> a0 = him, Z clear; none
@@ -554,14 +533,13 @@ bool crowd_dummy_wake(gsp_t *c, Blocks &blk)
 
 bool register_util_misc(const SymbolLookup &sym, std::string &error)
 {
-    if (sym("RAND") != RAND_A || sym("OFREE") != OFREE_A || sym("WORLDTLX") != WORLDTLX) {
-        error = "UTIL / DISPLAY not laid out as expected (RNDPER / GETOBJ)";
+    if (sym("RAND") != RAND_A) {
+        error = "unexpected RAND address for RNDPER";
         return false;
     }
     return register_leaves(sym, error, {{"RNDPER", RNDPER, leaf_entry<rndper>},
                                         {"RNDRNGS", RNDRNGS, leaf_entry<rndrngs>},
                                         {"RNDRNG", RNDRNG, leaf_entry<rndrng_rest>},
-                                        {"BEGINOBJW", BEGINOBJW, leaf_entry<beginobjw>},
                                         {"anyone_bucking", ANYONE_BUCKING, leaf_entry<anyone_bucking>},
                                         {"SMALL_RUN", SMALL_RUN, leaf_entry<small_run>},
                                         {"dufus_msg_off", DUFUS_MSG_OFF, leaf_entry<dufus_msg_off>},

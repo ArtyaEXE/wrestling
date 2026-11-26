@@ -150,7 +150,7 @@ int finish_cursor_blink(gsp_t *c)
 }
 
 struct {
-    uint32_t belt, rumble, begin, begin_palette, bar, shadow, bar_palette, shadow_process, getprc;
+    uint32_t belt, rumble, bar, shadow, bar_palette, shadow_process, getprc;
     uint32_t colors, message, print, id, title, mode, plates, title_labels, mode_labels, top, bottom;
     uint32_t make_cursors, screen_relative_off, audit, kill, after_return;
     uint32_t setup_wake, scroll_wake, placed_wake, input_wake, cleanup_wake;
@@ -168,11 +168,9 @@ int start_question(gsp_t *c)
     const bool two_players = rd_word(c, prompt.question_type) != 0;
     wr_word(c, two_players ? question.rumble : question.belt, 0);
     const auto flags = eq::sys::DMAWNZ | eq::display::M_3D;
-    // TODO(objects): call -> C++
-    if (!call(c, question.begin_palette, {{A0, 10u << 16}, {A1, 286u << 16}, {A2, question.bar},
+    if (!call_object<begin_palette_object>(c, {{A0, 10u << 16}, {A1, 286u << 16}, {A2, question.bar},
              {A3, 0x2000}, {A4, flags}, {A5, 0}, {A6, 0}, {A7, 0}, {B0, question.bar_palette}})) return 1;
-    // TODO(objects): call -> C++
-    if (!call(c, question.begin, {{A0, 13u << 16}, {A1, 295u << 16}, {A2, question.shadow}, {A3, 0x1fff},
+    if (!call_object<begin_object>(c, {{A0, 13u << 16}, {A1, 295u << 16}, {A2, question.shadow}, {A3, 0x1fff},
              {A4, eq::sys::DMAWNZ}, {A5, 0}, {A6, 0}, {A7, 0}})) return 1;
     if (!create(c, question.getprc, eq::game::FLASH_PID, question.shadow_process) ||
         !call(c, question.colors) || !call(c, question.message, {{A2, after_flash_return}})) return 1;
@@ -185,11 +183,11 @@ int start_question(gsp_t *c)
         const auto table = label ? (two_players ? question.mode_labels : question.title_labels) : question.plates;
         if (label) c->r[B0] = prompt.white_text;
         // The original saves its Z coordinate across both object constructors.
-        // TODO(objects): call -> C++
-        if (!call(c, label ? question.begin_palette : question.begin,
+        const std::initializer_list<std::pair<int, uint32_t>> arguments =
                   {{A0, (lower ? 201u : 200u) << 16}, {A1, (lower ? 440u : 349u) << 16},
                    {A2, rd_long(c, table + 32 * index)}, {A3, 0x1800 + 16 * slot},
-                   {A4, flags}, {A5, 0}, {A6, 0}, {A7, 0}}, 2)) return 1;
+                   {A4, flags}, {A5, 0}, {A6, 0}, {A7, 0}};
+        if (!(label ? call_object<begin_palette_object>(c, arguments, 2) : call_object<begin_object>(c, arguments, 2))) return 1;
         wr_long(c, prompt.objects + 32 * slot, c->r[A8]);
     }
     for (unsigned slot = 2; slot < 6; ++slot) {
@@ -368,7 +366,7 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
     prompt = {s("sel_objects"), s("pal_getf"), s("PRCSLP"), s("DPLT_P2P"), s("DPLT_W_P"), s("WSF_Y_P"), s("WSF_W_P"),
               s("pcurs_obj"), s("triple_sound"), s("SUCIDE"), s("palette_cycle"), s("WORLDTLY"), s("BGND_UD1"),
               s("question_type"), s("get_all_buttons_cur"), s("get_all_sticks_cur")};
-    question = {s("belt_type"), s("royal_rumble"), s("BEGINOBJ"), s("BEGINOBJP"), s("MVEBAR_R"), s("SHADOW01"),
+    question = {s("belt_type"), s("royal_rumble"), s("MVEBAR_R"), s("SHADOW01"),
                 s("DPLT_P_P"), s("JUDDER_SHADOW"), s("GETPRC"), s("hscore_colcyc"), s("setup_message"), s("print_string_C2"),
                 s("mess_objid"), s("belt_prompt_string"), s("rr_prompt_string"), s("sel_obj_tbl_t"), s("sel_obj_tbl_t1"),
                 s("sel_obj_tbl_t2"), s("TopPalette"), s("BottomPalette"), s("mk_pcurs"), s("scrn_rel_off"),

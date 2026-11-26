@@ -81,7 +81,6 @@ add_library(wwf_runtime OBJECT
   src/native/sound.cpp
   src/native/strikes.cpp
   src/native/holds.cpp
-  src/native/display.cpp
   src/native/crowd.cpp
   src/native/mproc.cpp
   src/native/bakgnd.cpp

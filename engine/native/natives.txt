@@ -14,10 +14,6 @@ SMALL_BOUNCE
 # DISPLAY.ASM: the DMA queue (src/native/display.cpp)
 DISPLAY
 vel_add
-0xFF801750   # DISPLAY: return of callr dma_background (native continuation)
-0xFF8017D0   # DISPLAY: return of callr dma_objlst2d
-0xFF801810   # DISPLAY: #doff, return of call WHICH_SCREEN
-0xFF801A30   # DISPLAY: #noman, after trap 1
 dma_irq
 dpageflip_off
 dma_objlst2d
@@ -304,7 +300,6 @@ do_fade
 0xFF817D20   # do_fade: return of pal_set
 0xFF817D40   # do_fade: #done / #empty_pal
 0xFF817DC0   # do_fade: return of SLEEPK 1
-0xFF801C00   # vel_add: #lp (the time slice ended inside the loop)
 LCOIN
 RCOIN
 CCOIN
@@ -2251,7 +2246,6 @@ bozo_check
 0xFFA95460   # sleep block: YOKO
 
 # rets_blocks.cpp: rets right after a call (tables from tools/rets_blocks.py)
-0xFF801AC0   # rets block: DISPLAY: after callr vel_add
 0xFF80D500   # rets block: UTIL: after callr dirq_wait
 0xFF80DA00   # rets block: UTIL: after calla pal_init
 0xFF8120D0   # rets block: UTIL: after calla GETPRC

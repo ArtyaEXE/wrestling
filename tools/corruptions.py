@@ -45,6 +45,16 @@ CORR = {
         ('crowd repeat', '            gsp_st(c, c->r[A4] + REPEAT_N, 0, c->r[A0]);' + NL + '            if (!c->z) {', '            gsp_st(c, c->r[A4] + REPEAT_N, 0, c->r[A0] + 1);' + NL + '            if (!c->z) {'),
     ],
     'engine/src/game/display.cpp': [
+        ('velocity X', 'rd_long(c, r[A0] + D::OXVAL), r[A7]', 'rd_long(c, r[A0] + D::OXVAL), r[A6]', 'vel_add: an object'),
+        ('vel_add z', 'r[A0] + D::OZVAL) + r[A5]', 'r[A0] + D::OZVAL) + r[A6]', 'vel_add: an object'),
+        ('display window', 'xy(y, y + 253)', 'xy(y, y + 252)', 'DISPLAY'),
+        ('manual queue y', 'value, r[A5]);', 'value, r[A5] + (1u << 16));', 'DISPLAY: manual DMA queue copied'),
+        ('manual queue order', 'if (pair == 3)', 'if (pair == 2)', 'DISPLAY: manual DMA queue copied'),
+        ('manual reset cursor', 'wr_long(c, frame.manual_cursor, r[A1]);', 'wr_long(c, frame.manual_cursor, r[A2]);', 'DISPLAY: manual DMA queue copied'),
+        ('page flip selector', 'second_page = r[A1] == 0;', 'second_page = r[A1] != 0;', 'DISPLAY: page 1'),
+        ('world scroll', 'rd_long(c, frame.world_x) >> 16', 'rd_long(c, frame.world_x) >> 15', 'DISPLAY'),
+        ('frame halt', 'if (r[A0]) native::hit(halted);', 'if (!r[A0]) native::hit(halted);', 'DISPLAY: halted: no velocities'),
+        ('reset display start', 'c->r[A0] = 0u - 4;', 'c->r[A0] = 0u - 2;', 'dpageflip_off: page 0 shown'),
         ('flip offset', 'size - 1 - offset', 'size - offset', 'dma_objlst2d: flipped'),
         ('narrow limit', 'gsp_sub(c, static_cast<uint16_t>(size), 8, 0)', 'gsp_sub(c, static_cast<uint16_t>(size), 9, 0)', 'dma_objlst2d: clipped to 8 wide or less'),
         ('skip bits', '(depth ? depth : 8)', '(depth ? depth : 16)', 'dma_objlst2d: clipped: skip into the image'),
@@ -65,12 +75,8 @@ CORR = {
         ('irq last interrupt', 'destination & 1u', '1u', 'dma_irq: queue empty: DMA interrupt off'),
         ('irq queue count', 'static_cast<int32_t>(--remaining) < 0', 'static_cast<int32_t>(--remaining) <= 0', 'dma_irq: next queue entry to the blitter'),
     ],
-    'engine/src/native/display.cpp': [
+    'engine/src/native/native.cpp': [
         ('in_word sign', '    return mov(c, c->fe[0] ? static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(w))) : (w & 0xFFFFu));', '    return mov(c, w & 0xFFFFu);'),
-        ('vel lp z', '        c->r[A4] = gsp_add(c, c->r[A4], c->r[A7], 0);', '        c->r[A4] = gsp_add(c, c->r[A4], c->r[A6], 0);'),
-        ('vel_add z', 'c->r[A2] = gsp_add(c, c->r[A2], c->r[A5], 0);', 'c->r[A2] = gsp_add(c, c->r[A2], c->r[A6], 0);'),
-        ('display window', 'constexpr uint32_t PAGE1 = 0x01000038u, WIN1 = 0x01FD0100u,', 'constexpr uint32_t PAGE1 = 0x01000038u, WIN1 = 0x01FC0100u,'),
-        ('manual queue y', '                    c->r[A0] = gsp_addxy(c, c->r[A0], c->r[A5]);', '                    c->r[A0] = gsp_addxy(c, c->r[A0], c->r[A5] + 0x10000);'),
     ],
     'engine/src/native/ropes.cpp': [
         ('getprc link', '    gsp_st(c, c->r[A13], 1, c->r[A0]);' + NL + '    return xferprc0(c, blk);', '    return xferprc0(c, blk);'),

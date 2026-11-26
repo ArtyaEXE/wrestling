@@ -211,15 +211,165 @@ bool start_dma_interrupt(gsp_t *c, uint32_t return_pc)
     return c->pc == return_pc;
 }
 
+namespace {
+struct {
+    uint32_t on, special, page, flip, page_addr, main_top, manual_cursor, manual_end;
+    uint32_t world_x, world_y, world, min_corner, max_corner, top_left, bottom_right;
+    uint32_t background, objects, present, which_screen, after_screen, after_manual, halt;
+} frame;
+native::Probe frame_draw("DISPLAY"), display_off("DISPLAY: display off"), special_page("DISPLAY: special screen (page 1)"),
+    page_one("DISPLAY: page 1"), manual("DISPLAY: manual DMA queue copied"), manual_start("DISPLAY: manual DMA: trap 1"),
+    halted("DISPLAY: halted: no velocities"), velocity("vel_add: an object"), flip_off("dpageflip_off: page 0 shown");
+
+// The fields are consecutive longs in the object record. The final X addition supplies carry to the caller.
+void advance_positions(gsp_t *c)
+{
+    auto &r = c->r;
+    while ((r[A0] = rd_long(c, r[A0])) != 0) {
+        native::hit(velocity);
+        r[A7] = rd_long(c, r[A0] + D::OXVEL);
+        r[A6] = rd_long(c, r[A0] + D::OYVEL);
+        r[A5] = rd_long(c, r[A0] + D::OZVEL);
+        r[A2] = rd_long(c, r[A0] + D::OZVAL) + r[A5];
+        r[A3] = rd_long(c, r[A0] + D::OYVAL) + r[A6];
+        r[A4] = gsp_add(c, rd_long(c, r[A0] + D::OXVAL), r[A7], 0);
+        r[A1] = r[A0] + D::OZVAL + 32;
+        for (int reg : {A2, A3, A4}) {
+            r[A1] -= c->fs[1];
+            gsp_st(c, r[A1], 1, r[reg]);
+        }
+    }
+    GSP_NZ(c, 0u);
+    c->v = 0;
+}
+
+bool copy_manual_queue(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A2] = rd_long(c, frame.manual_cursor);
+    r[A1] = frame.manual_end;
+    gsp_sub(c, r[A2], r[A1], 0);
+    if (r[A2] >= r[A1]) return true;
+    native::hit(manual);
+    wr_long(c, frame.manual_cursor, r[A1]);
+    r[A5] = r[B0 + 2];
+    do {
+        for (unsigned pair = 0; pair < DmaEntry::pairs; ++pair) {
+            r[A1] -= c->fs[1];
+            auto value = gsp_ld(c, r[A1], 1);
+            if (pair == 3) {
+                r[A0] = gsp_addxy(c, value, r[A5]);
+                value = r[A0];
+            }
+            r[A4] -= c->fs[1];
+            gsp_st(c, r[A4], 1, value);
+        }
+        ++r[B0 + 13];
+        gsp_sub(c, r[A1], r[A2], 0);
+    } while (r[A1] > r[A2]);
+    r[B0] = rd_word(c, r[B0 + 11]);
+    const auto status = static_cast<int32_t>(r[B0]) < 0 ? r[B0] : r[B0 + 13];
+    GSP_NZ(c, status);
+    c->v = 0;
+    if (c->n) return true;
+    native::hit(manual_start);
+    r[A1] = 1;
+    gsp_wr(c, eq::gsp::INTENB + 1, 1, 1);
+    c->fs[0] = 16;
+    c->fe[0] = 1;
+    return start_dma_interrupt(c, frame.after_manual);
+}
+
+int display_frame(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(frame_draw);
+    r[A0] = rd_word(c, frame.on);
+    GSP_NZ(c, r[A0]);
+    c->v = 0;
+    if (!r[A0]) { native::hit(display_off); return returns(c); }
+
+    r[A1] = rd_word(c, frame.special);
+    bool second_page = r[A1] != 0;
+    if (second_page) native::hit(special_page);
+    else {
+        r[A1] = rd_word(c, frame.page);
+        second_page = r[A1] == 0;
+        if (second_page) native::hit(page_one);
+    }
+    const auto y = second_page ? D::PAGE1YO : 0u;
+    r[B0 + 2] = xy(D::SCRNXP, y);
+    wr_long(c, frame.page_addr, r[B0 + 2]);
+    r[A4] = frame.main_top;
+    r[B0 + 11] = eq::sys::DMACTRL;
+    wr_word(c, eq::sys::DMACTRL, 0);
+    wr_word(c, eq::sys::DMACTRL, 0);
+    r[B0 + 12] = eq::sys::DMAREGS;
+    r[B0 + 13] = UINT32_MAX;
+    r[B0 + 14] = r[A4];
+    wr_word(c, eq::sys::DMACONF, 32);
+    wr_long(c, eq::sys::DMAWINDOW, xy(y, y + 253));
+    r[B0 + 3] = rd_long(c, frame.world_x) >> 16;
+    r[B0 + 4] = xy(r[B0 + 3], rd_long(c, frame.world_y) >> 16);
+    r[B0] = frame.world;
+    wr_long(c, frame.world, r[B0 + 4]);
+    r[B0 + 5] = D::OFLAGS;
+    r[B0 + 6] = (r[B0 + 4] + 200) << 16;
+    r[A14] = gsp_addxy(c, rd_long(c, frame.min_corner), rd_long(c, frame.top_left));
+    r[A13] = gsp_addxy(c, rd_long(c, frame.max_corner), rd_long(c, frame.bottom_right));
+    r[A0] = frame.background;
+    { Frame depth(c); if (!queue_display_list(c, true)) return 1; }
+    wr_word(c, frame.present, r[B0 + 13]);
+    r[A0] = frame.objects;
+    { Frame depth(c); if (!queue_display_list(c, false)) return 1; }
+
+    r[A0] = rd_long(c, frame.which_screen);
+    GSP_NZ(c, r[A0]);
+    c->v = 0;
+    gsp_push(c, frame.after_screen);
+    if (!gsp_run_until(c, r[A0], frame.after_screen) || !copy_manual_queue(c)) return 1;
+    r[A0] = rd_word(c, frame.halt);
+    GSP_NZ(c, r[A0]);
+    c->v = 0;
+    if (r[A0]) native::hit(halted);
+    else {
+        r[A0] = frame.objects;
+        advance_positions(c);
+    }
+    return returns(c);
+}
+} // namespace
+
+void disable_page_flip(gsp_t *c, uint32_t flip, uint32_t page)
+{
+    native::hit(flip_off);
+    wr_word(c, flip, 0);
+    wr_word(c, page, UINT32_MAX);
+    c->r[A0] = 0u - 4;
+    GSP_NZ(c, c->r[A0]);
+    c->v = 0;
+    wr_word(c, eq::gsp::DPYSTRT, c->r[A0]);
+    if (auto *screen = native::screen()) screen->show(static_cast<uint16_t>(c->r[A0]));
+}
+
 bool register_display_dma(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     dma_irq = s("dma_irq");
     object_trap_return = s("__blk199#dmaok");
     background_trap_return = s("__blk205#dmaok");
+    frame = {s("DISPLAYON"), s("special_screen"), s("dpage"), s("dpageflip"), s("page_addr"), s("DMAQ"),
+             s("DMAQCUR"), s("DMAQ") + D::NOBJ * D::BQCELL, s("WORLDTLX"), s("WORLDTLY"), s("WORLDTL"),
+             s("SCRNTL"), s("SCRNLR"), s("TOP_LEFT"), s("BOT_RIGHT"), s("BAKLST"), s("OBJLST"), s("present_pos"),
+             s("WHICH_SCREEN"), s("__blk210#doff"), s("__blk210#noman"), s("HALT")};
+    if (frame.manual_end != s("gndstat")) { error = "unexpected size of the manual DMA queue"; return false; }
+    const auto display = s("DISPLAY"), motion = s("vel_add"), disable_flip = s("dpageflip_off");
     const auto objects = s("dma_objlst2d"), background = s("dma_background");
     if (!error.empty()) return false;
-    if (!gsp_native_register(dma_irq, 1, consume_entry, "dma_irq") ||
+    if (!gsp_native_register(display, 1, display_frame, "DISPLAY") ||
+        !gsp_native_register(motion, 1, [](gsp_t *c) { advance_positions(c); return returns(c); }, "vel_add") ||
+        !gsp_native_register(disable_flip, 1, [](gsp_t *c) { disable_page_flip(c, frame.flip, frame.page); return returns(c); }, "dpageflip_off") ||
+        !gsp_native_register(dma_irq, 1, consume_entry, "dma_irq") ||
         !gsp_native_register(objects, 1, [](gsp_t *c) { return queue_display_list(c, false) ? returns(c) : 1; }, "dma_objlst2d") ||
         !gsp_native_register(background, 1, [](gsp_t *c) { return queue_display_list(c, true) ? returns(c) : 1; }, "dma_background")) {
         error = "cannot register display DMA";

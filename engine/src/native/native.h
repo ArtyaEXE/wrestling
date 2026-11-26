@@ -273,7 +273,6 @@ bool register_screen_fx(const SymbolLookup &sym, std::string &error);
 bool pal_transfer_leaf(gsp_t *c, Blocks &blk);  // PAL: the queued palettes into color RAM
 bool pal_getf_leaf(gsp_t *c, Blocks &blk);  // PAL: a0 = palette -> a0 = its color map (native when loaded)
 bool register_snd_update(const SymbolLookup &sym, std::string &error);
-bool register_display(const SymbolLookup &sym, std::string &error);
 bool register_ropes(const SymbolLookup &sym, std::string &error);
 bool register_anim_draw(const SymbolLookup &sym, std::string &error);
 bool register_sound(const SymbolLookup &sym, std::string &error);

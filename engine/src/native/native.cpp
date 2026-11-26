@@ -1,5 +1,6 @@
 #include "native/native.h"
 #include "game/objects.h"
+#include "game/display.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -47,6 +48,29 @@ bool register_secret(const native::SymbolLookup &sym, std::string &error);
 }
 
 namespace wwf::native {
+
+namespace {
+video::Screen *the_screen = nullptr;
+}
+void set_screen(video::Screen *s) { the_screen = s; }
+video::Screen *screen() { return the_screen; }
+
+namespace {
+InputWordFn input_fn = nullptr;
+void *input_user = nullptr;
+}
+void set_input_words(InputWordFn fn, void *user)
+{
+    input_fn = fn;
+    input_user = user;
+}
+uint32_t in_word(gsp_t *c, int which, uint32_t board_addr)
+{
+    if (!input_fn || c->fs[0] != 16) return mov_ld(c, board_addr, 0);
+    const uint32_t w = input_fn(input_user, which, board_addr);
+    return mov(c, c->fe[0] ? static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(w))) : (w & 0xFFFFu));
+}
+
 
 namespace {
 Probe *probes = nullptr;
@@ -103,7 +127,7 @@ bool register_all(const SymbolLookup &sym, std::string &error)
            game::register_dcs_logo(sym, error) && game::register_channel_volume(sym, error) && game::register_credit_screen(sym, error) && game::register_cabinet_input(sym, error) &&
            game::register_attract_scenes(sym, error) && game::register_match_choice(sym, error) &&
            game::register_match_prompt(sym, error) && game::register_screen_transition(sym, error) && register_collis(sym, error) &&
-           register_ropes(sym, error) && register_display(sym, error) && register_crowd(sym, error) && register_mproc(sym, error) && register_bakgnd(sym, error) && register_meters(sym, error) && register_timer(sym, error) && game::register_match_timer(sym, error) && game::register_wrestler(sym, error) && game::register_confine(sym, error) && game::register_ring_out(sym, error) && game::register_collision(sym, error) && game::register_hits(sym, error) && register_getup_meter(sym, error) && register_game_loop(sym, error) && register_particles(sym, error) && register_pal(sym, error) && game::register_object_lists(sym, error) && register_shaker(sym, error) && register_waits(sym, error) && register_cmos(sym, error) && register_dirq(sym, error) && register_select(sym, error) && register_watchers(sym, error) && register_idle_loops(sym, error) && register_util_misc(sym, error) && register_movers(sym, error) && register_secret_actions(sym, error) && register_snd_update(sym, error) && game::register_select_navigation(sym, error) && game::register_initials_entry(sym, error) && game::register_selection_wait(sym, error) && game::register_select_cursor(sym, error) && game::register_select_messages(sym, error) && game::register_text_render(sym, error) &&
+           register_ropes(sym, error) && game::register_display_dma(sym, error) && register_crowd(sym, error) && register_mproc(sym, error) && register_bakgnd(sym, error) && register_meters(sym, error) && register_timer(sym, error) && game::register_match_timer(sym, error) && game::register_wrestler(sym, error) && game::register_confine(sym, error) && game::register_ring_out(sym, error) && game::register_collision(sym, error) && game::register_hits(sym, error) && register_getup_meter(sym, error) && register_game_loop(sym, error) && register_particles(sym, error) && register_pal(sym, error) && game::register_object_lists(sym, error) && register_shaker(sym, error) && register_waits(sym, error) && register_cmos(sym, error) && register_dirq(sym, error) && register_select(sym, error) && register_watchers(sym, error) && register_idle_loops(sym, error) && register_util_misc(sym, error) && register_movers(sym, error) && register_secret_actions(sym, error) && register_snd_update(sym, error) && game::register_select_navigation(sym, error) && game::register_initials_entry(sym, error) && game::register_selection_wait(sym, error) && game::register_select_cursor(sym, error) && game::register_select_messages(sym, error) && game::register_text_render(sym, error) &&
            register_anim_draw(sym, error) &&
            register_strikes(sym, error) && register_holds(sym, error) && register_sound(sym, error) && register_screen_fx(sym, error) &&
            register_rets_blocks(sym, error);  // last: the generic rets entries fill in what is left

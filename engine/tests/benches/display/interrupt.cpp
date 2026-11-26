@@ -59,7 +59,7 @@ int check_interrupt()
                         std::fill_n(m.dma, 16, 0);
                         recorder.commands.clear();
                         gsp_native_clear();
-                        if (cpp && !register_dma_interrupt(sym, error)) return 2;
+                        if (cpp && !register_display_dma(sym, error)) return 2;
                         set_dma_draw(cpp && callback ? record : nullptr, &recorder);
                         for (unsigned i = 0; i < 6 * length; ++i)
                             wr_long(&c, queue + i * 32, 0x82012345u + 0x10037u * i);

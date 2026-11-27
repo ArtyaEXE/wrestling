@@ -14,6 +14,7 @@
 #include <string>
 
 #include "game/lifebar.h"
+#include "game/getup_meter.h"
 #include "game/climb.h"
 #include "xlat/eq.h"
 
@@ -32,7 +33,7 @@ struct Addr {
     uint32_t pcnt, vln_left_rope, vln_right_rope, vln_left_fence, vln_right_fence, vln_left_matedge2,
         vln_right_matedge2, fall_back_tbl, bncoff_gate;
     uint32_t ck_climb_in_top, ck_climb_in_bot,
-        ck_climb_in_side, rope_command, ditch_getup_meter, change_wrestler,
+        ck_climb_in_side, rope_command, change_wrestler,
         change_anim1a;
     uint32_t entry;
 } A;
@@ -381,7 +382,7 @@ bool after_outside(gsp_t *c, Regs &r)
     if (!call_cpp<adjust_health>(c,
               {{A1, rd_word(c, r.a13 + P::PLYRNUM)}, {A0, static_cast<uint32_t>(-s32(Dm::D_GATE_CRASH))}, {A10, 0}}))
         return false;
-    return call(c, A.ditch_getup_meter);
+    return call_cpp<hide_getup_meter>(c);
 }
 
 int entry(gsp_t *c)  // final_confine calls it too
@@ -412,6 +413,7 @@ void confine_wrestler(gsp_t *c)
 bool register_confine(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_getup_control(s);
     bind_sound_effects(s);
     bind_health_adjustment(s);
     bind_climb_exits(s);
@@ -419,7 +421,7 @@ bool register_confine(const SymbolLookup &sym, std::string &error)
          s("vln_left_matedge2"), s("vln_right_matedge2"), s("fall_back_tbl"), s("bncoff_gate"),
          s("ck_climb_in_top"),
          s("ck_climb_in_bot"), s("ck_climb_in_side"), s("rope_command"),
-         s("ditch_getup_meter"), s("change_wrestler"), s("change_anim1a"), s("confine_wrestler")};
+         s("change_wrestler"), s("change_anim1a"), s("confine_wrestler")};
     if (!error.empty()) return false;
     if (!gsp_native_register(A.entry, 1, entry, "confine_wrestler (C++)")) {
         error = "cannot register confine_wrestler (C++)";

@@ -168,6 +168,9 @@ match_timer
 WRESTLE2::match_timer.wake
 WRESTLE2::__blk446.loop.wake
 final_confine
+ditch_getup_meter
+ditch_getup_meter_a9
+inc_getup_time
 0xFF837FF0   # slide_offscr: #offscr_loop
 0xFF8381A0   # slide_offscr: return of calla get_health
 0xFF838290   # slide_offscr: return of SLEEPK 1 (wake)

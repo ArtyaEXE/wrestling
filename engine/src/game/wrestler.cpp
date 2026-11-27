@@ -16,6 +16,7 @@
 #include <tuple>
 
 #include "game/game.h"
+#include "game/getup_meter.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
 
@@ -60,7 +61,7 @@ struct Moving {
 
 // Keeping on the screen, moving (keep_onscreen, wrestler_veladd).
 struct OnScreen {
-    uint32_t pstatus, worldtlx, allow_offscrn, ditch_getup_meter_a9;
+    uint32_t pstatus, worldtlx, allow_offscrn;
 } OS;
 struct Veladd {
     uint32_t calc_ground_y, entry;
@@ -377,7 +378,7 @@ void keep_onscreen(gsp_t *c)
         hit(p_onscreen_run);
         wr_word(c, w + P::PLYRMODE, c->r[A14] = P::MODE_NORMAL);
         wr_word(c, w + P::ANIMODE, P::MODE_NORMAL);
-        if (!call(c, OS.ditch_getup_meter_a9)) return;
+        if (!call_cpp<hide_other_getup_meter>(c)) return;
     }
 }
 
@@ -666,6 +667,7 @@ int tick(gsp_t *c)
 bool register_wrestler(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_getup_control(s);
     bind_input_durations(s);
     bind_life_data(s);
     bind_palette_allocation(s);
@@ -682,7 +684,7 @@ bool register_wrestler(const SymbolLookup &sym, std::string &error)
     J = {s("HALT"), s("round_tickcount"), s("wrest_joystat"), s("__blk555#xflip_table"), s("wres_get_stick_val_up"),
          s("wres_get_stick_val_down"), s("wres_get_but_val_down")};
     CC = {s("__blk524#biased_range"), s("square_root")};
-    OS = {s("PSTATUS"), s("WORLDTLX"), s("allow_offscrn"), s("ditch_getup_meter_a9")};
+    OS = {s("PSTATUS"), s("WORLDTLX"), s("allow_offscrn")};
     VA = {s("calc_ground_y"), s("wrestler_veladd")};
     MW = {s("in_finish_move"), s("finish_completed"), s("royal_rumble"), s("change_anim1a"),
           s("__blk488#code_addr")};

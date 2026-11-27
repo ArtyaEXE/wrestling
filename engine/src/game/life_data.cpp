@@ -1,12 +1,15 @@
 // LIFEBAR.ASM health and combo meter queries.
 #include "game/lifebar.h"
+#include "game/ladder_match.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
 namespace L = eq::lifebar_asm;
-struct { uint32_t table, rumble, instant; } life;
+struct { uint32_t table, rumble, instant, roster; } life;
+native::Probe bucking("anyone_bucking: active buckoff"), denied("anyone_bucking: rumble"),
+              protected_roster("set_all_buckoffs"), injured("is_perfect: injured teammate");
 native::Probe shared("CHECK_COMBO_GO: royal rumble, player 2 shares player 1's meter"),
               instant("CHECK_COMBO_GO: instant combos");
 
@@ -25,7 +28,81 @@ void get_health(gsp_t *c)
 
 void bind_life_data(const Symbols &s)
 {
-    life = {s("life_data"), s("royal_rumble"), s("instant_combos_on")};
+    life = {s("life_data"), s("royal_rumble"), s("instant_combos_on"), s("process_ptrs")};
+}
+
+namespace {
+namespace P = eq::plyr;
+uint32_t observe_load(gsp_t *c, uint32_t address, int field)
+{
+    const auto value = gsp_ld(c, address, field);
+    GSP_NZ(c, value);
+    c->v = 0;
+    return value;
+}
+
+void prevent_buckoffs(gsp_t *c)
+{
+    native::hit(protected_roster);
+    auto &r = c->r;
+    r[A0] = life.roster;
+    for (r[A1] = eq::game::NUM_WRES; r[A1]; --r[A1]) {
+        r[A2] = observe_load(c, r[A0], 1);
+        r[A0] += c->fs[1];
+        if (r[A2]) {
+            r[A14] = observe_load(c, r[A2] + P::STATUS_FLAGS, 0) | P::M_NO_BUCKOFF;
+            c->z = 0;
+            gsp_st(c, r[A2] + P::STATUS_FLAGS, 0, r[A14]);
+        }
+    }
+}
+
+void check_perfect_match(gsp_t *c)
+{
+    if (eight_on_one(c)) { c->c = 0; return; }
+    const auto team = rd_word(c, c->r[A10] + P::PLYR_SIDE);
+    for (unsigned i = 0; i < eq::game::NUM_WRES; ++i) {
+        const auto w = observe_load(c, life.roster + i * c->fs[1], 1);
+        if (!w) continue;
+        c->r[A14] = rd_word(c, w + P::PLYR_SIDE);
+        gsp_sub(c, c->r[A14], team, 0);
+        if (!c->z) continue;
+        c->r[A1] = rd_word(c, w + P::PLYRNUM);
+        get_health(c);
+        gsp_sub(c, c->r[A0], L::LIFE_MAX, 0);
+        if (!c->z) {
+            native::hit(injured);
+            c->c = 0;
+            return;
+        }
+    }
+    c->c = 1;
+}
+} // namespace
+
+uint32_t wrestler_bucking(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A14] = observe_load(c, life.rumble, 0);
+    if (r[A14]) native::hit(denied);
+    else {
+        r[A0] = life.roster;
+        for (r[A1] = eq::game::NUM_WRES; r[A1]; --r[A1]) {
+            r[A2] = observe_load(c, r[A0], 1);
+            r[A0] += c->fs[1];
+            if (!r[A2]) continue;
+            const auto flags = r[A14] = observe_load(c, r[A2] + P::STATUS_FLAGS, 1);
+            if ((flags & P::M_DO_BUCKOFF) && ((flags & P::M_NEW_BUCKOFF) || !(flags & P::M_DID_BUCKOFF))) {
+                native::hit(bucking);
+                r[A0] = r[A2];
+                GSP_NZ(c, r[A0]);
+                return r[A0];
+            }
+        }
+    }
+    r[A0] = 0;
+    c->z = 1;
+    return 0;
 }
 
 void check_combo_meter(gsp_t *c)
@@ -45,9 +122,14 @@ bool register_life_data(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_life_data(s);
+    bind_ladder_match(s);
+    const auto buck = s("anyone_bucking"), prevent = s("set_all_buckoffs"), perfect = s("is_perfect");
     const auto health = s("get_health"), combo = s("CHECK_COMBO_GO");
     if (!error.empty()) return false;
-    if (!gsp_native_register(health, 1, [](gsp_t *c) { get_health(c); return returns(c); }, "get_health") ||
+    if (!gsp_native_register(buck, 1, [](gsp_t *c) { wrestler_bucking(c); return returns(c); }, "anyone_bucking") ||
+        !gsp_native_register(prevent, 1, [](gsp_t *c) { prevent_buckoffs(c); return returns(c); }, "set_all_buckoffs") ||
+        !gsp_native_register(perfect, 1, [](gsp_t *c) { check_perfect_match(c); return returns(c); }, "is_perfect") ||
+        !gsp_native_register(health, 1, [](gsp_t *c) { get_health(c); return returns(c); }, "get_health") ||
         !gsp_native_register(combo, 1, [](gsp_t *c) { check_combo_meter(c); return returns(c); }, "CHECK_COMBO_GO")) {
         error = "cannot register health and combo meter queries";
         return false;

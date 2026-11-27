@@ -11,6 +11,7 @@
 // the code keeps them as the original leaves them (A10: the closest opponent, from update_newfacing).
 #include "game/palette.h"
 #include "game/held_controls.h"
+#include "game/lifebar.h"
 #include <string>
 #include <tuple>
 
@@ -54,7 +55,7 @@ struct Closest {
 
 // Moving (move_wrestler).
 struct Moving {
-    uint32_t in_finish_move, finish_completed, royal_rumble, anyone_bucking, change_anim1a, move_of;
+    uint32_t in_finish_move, finish_completed, royal_rumble, change_anim1a, move_of;
 } MW;
 
 // Keeping on the screen, moving (keep_onscreen, wrestler_veladd).
@@ -317,7 +318,7 @@ void auto_pin_check(gsp_t *c)
         set_field(c, P::AUTO_PIN_CNTDOWN, c->r[A14] = 0);
         return;
     }
-    if (!call(c, MW.anyone_bucking, {}, 3) || !c->z) return;
+    if (wrestler_bucking(c)) return;
     hit(p_autopin_count);
     const uint32_t count = c->r[A14] = field(c, P::AUTO_PIN_CNTDOWN) + 1;
     set_field(c, P::AUTO_PIN_CNTDOWN, count);
@@ -666,6 +667,7 @@ bool register_wrestler(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_input_durations(s);
+    bind_life_data(s);
     bind_palette_allocation(s);
     bind_object_lists(s);
     A = {s("MATCH_TIMERS"), s("process_ptrs"), s("wrestler_x"), s("wrestler_y"), s("wrestler_z"), s("PCNT"), s("match_time"),
@@ -682,7 +684,7 @@ bool register_wrestler(const SymbolLookup &sym, std::string &error)
     CC = {s("__blk524#biased_range"), s("square_root")};
     OS = {s("PSTATUS"), s("WORLDTLX"), s("allow_offscrn"), s("ditch_getup_meter_a9")};
     VA = {s("calc_ground_y"), s("wrestler_veladd")};
-    MW = {s("in_finish_move"), s("finish_completed"), s("royal_rumble"), s("anyone_bucking"), s("change_anim1a"),
+    MW = {s("in_finish_move"), s("finish_completed"), s("royal_rumble"), s("change_anim1a"),
           s("__blk488#code_addr")};
     if (!error.empty()) return false;
     // where the process wakes: after SLEEPK 1, before CALLR calc_closest (32 bits) and #loop; after #slp's

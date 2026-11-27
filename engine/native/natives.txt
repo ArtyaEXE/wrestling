@@ -465,6 +465,8 @@ BEGINOBJW_TBL
 obj_del1c
 obj_delc
 anyone_bucking
+set_all_buckoffs
+is_perfect
 MOVE_IT_ON
 MOVE_IT_OFF
 MOVE_END_ON

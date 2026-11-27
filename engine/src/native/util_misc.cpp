@@ -7,47 +7,8 @@ namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, SP, B0 };
 
-// LIFEBAR.ASM anyone_bucking: a wrestler bucking off (B_DO_BUCKOFF, new or not done yet) -> a0 = him, Z clear; none
-// (or royal rumble): a0 = 0, Z set.
-constexpr uint32_t ANYONE_BUCKING = 0xFF99AFD0u, ROYAL_RUMBLE = 0x011B4690u, PROCESS_PTRS = 0x010F2A60u;
-bool anyone_bucking(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(ANYONE_BUCKING, 2);
-    c->r[A14] = mov_ld(c, ROYAL_RUMBLE, 0);
-    if (c->z) {
-        LEAF_BLK(0xFF99B010u, 2);
-        c->r[A0] = mov(c, PROCESS_PTRS);
-        c->r[A1] = mov(c, 7);                                       // NUM_WRES
-        do {
-            LEAF_BLK(0xFF99B060u, 2);                               // #lp
-            c->r[A2] = mov_ld(c, c->r[A0], 1);
-            c->r[A0] += c->fs[1];
-            if (c->z) goto nxt;
-            LEAF_BLK(0xFF99B080u, 3);
-            c->r[A14] = mov_ld(c, c->r[A2] + 0xB50, 1);             // STATUS_FLAGS
-            c->z = !((c->r[A14] >> 12) & 1);                        // B_DO_BUCKOFF
-            if (c->z) goto nxt;
-            LEAF_BLK(0xFF99B0C0u, 2);
-            c->z = !((c->r[A14] >> 17) & 1);                        // B_NEW_BUCKOFF
-            if (c->z) {
-                LEAF_BLK(0xFF99B0E0u, 2);
-                c->z = !((c->r[A14] >> 14) & 1);                    // B_DID_BUCKOFF
-                if (!c->z) goto nxt;
-            }
-            LEAF_BLK(0xFF99B100u, 2);                               // #yes
-            c->r[A0] = mov(c, c->r[A2]);
-            leaf_rets(c);
-            return true;
-        nxt:
-            LEAF_BLK(0xFF99B120u, 1);
-        } while (--c->r[A1] != 0);
-    }
-    LEAF_BLK(0xFF99B130u, 2);                                       // #no
-    c->r[A0] = 0;
-    c->z = 1;
-    leaf_rets(c);
-    return true;
-}
+constexpr uint32_t ROYAL_RUMBLE = 0x011B4690u, PROCESS_PTRS = 0x010F2A60u;
+
 
 // AWARD.ASM dufus_msg_off: a1 = message 1..32: its bit off in the player's dufus message flags (drones: nothing).
 // Registers kept.
@@ -391,8 +352,7 @@ bool crowd_dummy_wake(gsp_t *c, Blocks &blk)
 
 bool register_util_misc(const SymbolLookup &sym, std::string &error)
 {
-    return register_leaves(sym, error, {{"anyone_bucking", ANYONE_BUCKING, leaf_entry<anyone_bucking>},
-                                        {"dufus_msg_off", DUFUS_MSG_OFF, leaf_entry<dufus_msg_off>},
+    return register_leaves(sym, error, {{"dufus_msg_off", DUFUS_MSG_OFF, leaf_entry<dufus_msg_off>},
                                         {"free_toss_check", FREE_TOSS_CHECK, leaf_entry<free_toss_check>},
                                         {"WALK_SOUND", WALK_SOUND_A, leaf_entry<walk_sound>},
                                         {"spunch_delay", SPUNCH_DELAY, leaf_entry<spunch_delay>},

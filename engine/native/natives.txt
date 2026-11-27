@@ -61,6 +61,10 @@ CCCC
 GET_CREDITS
 CR_STRTP
 CR_CONTP
+replace_wins
+do_win_streaks
+streak_1
+streak_2
 start_credbox
 update_credit_msg
 civanic

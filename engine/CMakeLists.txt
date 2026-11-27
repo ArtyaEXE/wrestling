@@ -95,6 +95,7 @@ add_library(wwf_runtime OBJECT
   src/native/waits.cpp
   src/game/cabinet_credits.cpp
   src/game/credit_panel.cpp
+  src/game/win_streak.cpp
   src/game/cmos.cpp
   src/native/watchers.cpp
   src/game/meter_watch.cpp

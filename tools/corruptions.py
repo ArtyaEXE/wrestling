@@ -1481,10 +1481,6 @@ CORR = {
     'engine/src/native/secret_actions.cpp': [
         ('sa compare', '        gsp_sub(c, c->r[A0], m.val, 0);', '        gsp_sub(c, c->r[A0], m.val + 1, 0);'),
     ],
-    'engine/src/native/collis.cpp': [
-        ('good run z', '    gsp_sub(c, c->r[A1], 2, 0);', '    gsp_sub(c, c->r[A1], 3, 0);'),
-        ('cc resume', '        case 0x1C0: goto r_check;', '        case 0x1C0: goto next_inner;'),
-    ],
     'engine/src/native/rets_blocks.cpp': [
         ('sleep block k', '    c->r[0] = b.k;                                                  // movk', '    c->r[0] = b.k + 1;'),
     ],
@@ -2387,6 +2383,15 @@ CORR = {
         ('anim: no Frame in start', '    const Frame f2(c);  // CALLR animate_wrestler1/2\n', ''),
     ],
     'engine/src/game/hits.cpp': [
+        ('running contact axis', 'runner+P::OBJ_ZPOS,1', 'runner+P::OBJ_XPOS,1', 'good_run_hit: no'),
+        ('running contact victim', 'r[A13]+P::OBJ_ZPOS,1', 'r[A10]+P::OBJ_ZPOS,1', 'good_run_hit: yes'),
+        ('running contact negative', '0u-delta : delta', 'delta : delta', 'good_run_hit: no'),
+        ('running contact fraction', 'delta)>>16', 'delta)>>15', 'good_run_hit: yes'),
+        ('running contact identity', 'eq::sound_h::W_YOKO,0', 'eq::sound_h::W_YOKO+1,0', 'good_run_hit: yes'),
+        ('running contact recovery', 'runner+P::GETUP_TIME', 'r[A13]+P::GETUP_TIME', 'good_run_hit: Yokozuna recovering'),
+        ('running contact large window', 'gsp_sub(c,r[A1],5,0);', 'gsp_sub(c,r[A1],4,0);', 'good_run_hit: yes'),
+        ('running contact normal window', 'gsp_sub(c,r[A1],2,0);', 'gsp_sub(c,r[A1],3,0);', 'good_run_hit: no'),
+        ('running contact inclusive edge', 'c->c=(c->n ^ c->v) || c->z;', 'c->c=(c->n ^ c->v);', 'good_run_hit: yes'),
         ('damage check owner', 'const auto address = c->r[A10] + P::ANIMODE;', 'const auto address = c->r[A13] + P::ANIMODE;'),
         ('damage check mask', 'mode & ~N::MODE_CHECKHIT', 'mode & N::MODE_CHECKHIT'),
         ('damage check carry', 'c->r[A0] = mode & ~N::MODE_CHECKHIT;', 'c->c = 0;\n    c->r[A0] = mode & ~N::MODE_CHECKHIT;'),

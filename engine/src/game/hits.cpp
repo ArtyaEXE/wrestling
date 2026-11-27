@@ -34,7 +34,8 @@ struct Addr {
 
 using native::Probe;
 using native::hit;
-Probe hit_disabled("wres_collis_off");
+Probe hit_disabled("wres_collis_off"), run_near("good_run_hit: yes"), run_miss("good_run_hit: no"),
+    yoko_down("good_run_hit: Yokozuna recovering");
 Probe p_tick("hits (C++): checked"), p_odd("hits (C++): odd tick (backwards)"),
     p_attacker("hits (C++): a wrestler striking"), p_touch("hits (C++): boxes touch"),
     p_hit("hits (C++): a hit (wrestler_hit)"), p_dead_mates("hits (C++): on a dead one, teammates alive: no"),
@@ -324,6 +325,31 @@ int entry(gsp_t *c)
 }
 }  // namespace
 
+// REACT5.ASM compares the absolute 16.16 depth difference after dropping its fractional part.
+bool check_running_hit(gsp_t *c)
+{
+    auto &r=c->r;
+    const auto runner=r[A10];
+    const auto delta=gsp_ld(c,runner+P::OBJ_ZPOS,1)-gsp_ld(c,r[A13]+P::OBJ_ZPOS,1);
+    r[A1]=(int32_t(delta)<0 ? 0u-delta : delta)>>16;
+    r[A0]=rd_word(c,runner+P::WRESTLERNUM);
+    const bool yoko=!gsp_sub(c,r[A0],eq::sound_h::W_YOKO,0);
+    if (yoko) {
+        r[A0]=rd_word(c,runner+P::GETUP_TIME);
+        set_result_flags(c,r[A0]);
+        if (r[A0]) {
+            native::hit(yoko_down); native::hit(run_miss); c->c=0;
+            return true;
+        }
+        gsp_sub(c,r[A1],5,0);
+        if (c->n ^ c->v) { native::hit(run_near); c->c=1; return true; }
+    }
+    gsp_sub(c,r[A1],2,0);
+    c->c=(c->n ^ c->v) || c->z;
+    native::hit(c->c ? run_near : run_miss);
+    return true;
+}
+
 void disable_hit_check(gsp_t *c)
 {
     native::hit(hit_disabled);
@@ -344,9 +370,10 @@ bool register_hits(const SymbolLookup &sym, std::string &error)
          s("x1"), s("x2"), s("y1"), s("y2"), s("z1"), s("z2"),
          s("wrestler_hit"), s("wrestler_hit_special"), s("special_hit"),
          s("check_collisions")};
-    const auto disable = s("wres_collis_off");
+    const auto disable = s("wres_collis_off"), run = s("good_run_hit");
     if (!error.empty()) return false;
-    if (!gsp_native_register(disable, 1, [](gsp_t *c) { disable_hit_check(c); return returns(c); }, "wres_collis_off") ||
+    if (!gsp_native_register(run,1,[](gsp_t *c){check_running_hit(c); return returns(c);},"good_run_hit") ||
+        !gsp_native_register(disable, 1, [](gsp_t *c) { disable_hit_check(c); return returns(c); }, "wres_collis_off") ||
         !gsp_native_register(A.entry, 1, entry, "check_collisions (C++)")) {
         error = "cannot register collision checks";
         return false;

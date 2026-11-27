@@ -557,7 +557,6 @@ SCREEN::next_copy.wake
 show_player_options
 AWARD::fini_wait.wake
 AWARD::__blk526.wait_die.wake
-0xFF9DB270   # wrestler_hit: return of good_run_hit
 DO_EYES
 CREATE_EYES
 SPECIAL::__blk1192.lp4.wake

@@ -165,6 +165,25 @@ def wake_symbols(asm):
                 yield address, f'{mod.name.upper()}::{label.replace("#", ".")}.wake{suffix}', mod.name
 
 
+def drone_script_sites(asm, macro):
+    """The first instruction after DS_CODE or the script word after DS_CODEEND."""
+    suffix = {'ds_code': 'code', 'ds_codeend': 'resume'}[macro]
+    for mod in asm.modules:
+        if mod.name.upper() != 'DRONE':
+            continue
+        sites = collections.defaultdict(list)
+        label = None
+        for st in mod.stmts:
+            if st.kind == 'label':
+                label = st.arg
+            elif str(st.loc).lower().endswith(f'>{macro}:1'):
+                sites[label].append(mod.pc_of(st) + st.size)
+        for label, addresses in sites.items():
+            name = f'DRONE::{label.replace("#", ".")}.{suffix}'
+            for index, address in enumerate(addresses, 1):
+                yield address, name + (str(index) if len(addresses) > 1 else ''), mod.name
+
+
 def guest_call_returns(asm):
     """Guest return addresses observed by hardware waits and error logging, without installing native hooks."""
     targets = {
@@ -213,13 +232,13 @@ def guest_call_returns(asm):
 def natives(path, asm):
     """The entries native code may take over: labels or 0xADDR lines (# comments)."""
     names = {}
-    wakes = {name: (addr, name, module) for addr, name, module in wake_symbols(asm)}
-    for addr, name, _ in wakes.values():
+    entries = {name: (addr, name, mod) for addr, name, mod in (*wake_symbols(asm), *drone_script_sites(asm, 'ds_code'))}
+    for addr, name, _ in entries.values():
         names[name] = {addr}
     for mod in asm.modules:
         for name in mod.labels:
             names.setdefault(name, set()).add(mod.label_value(name))
-    out, used_wakes, bad = set(), [], []
+    out, used_entries, bad = set(), [], []
     for raw in open(path, encoding='utf-8'):
         fields = raw.split()
         if not fields or fields[0].startswith('#'):
@@ -233,13 +252,13 @@ def natives(path, asm):
             continue
         if t in names:  # a name used in several modules: every one of them (as the reference does)
             out |= names[t]
-            if t in wakes:
-                used_wakes.append(wakes[t])
+            if t in entries:
+                used_entries.append(entries[t])
         else:
             bad.append(t)
     if bad:
         raise SystemExit(f'natives: unknown or ambiguous labels: {" ".join(bad[:20])}')
-    return out, used_wakes
+    return out, used_entries
 
 
 # C inserted at a label: the diagnostics' ROM checksum is made to match (the program image is built from this source,
@@ -320,7 +339,7 @@ def write_if_changed(path, text):
             f.write(text)
 
 
-def generate(asm, out_dir, native_set, wake_names=()):
+def generate(asm, out_dir, native_set, entry_names=()):
     import xsem
     by_mod, at = code_of(asm)
     alias = padding_aliases(asm, at)
@@ -419,7 +438,8 @@ def generate(asm, out_dir, native_set, wake_names=()):
     # a name more than one module defines also as MODULE::name (the engine looks a name up by its first address)
     count = collections.Counter(name for _, name, _ in syms)
     syms += [(a, f'{m.upper()}::{name}', m) for a, name, m in syms if count[name] > 1]
-    syms.extend(wake_names)
+    syms.extend(entry_names)
+    syms.extend(drone_script_sites(asm, 'ds_codeend'))
     syms.extend(guest_call_returns(asm))
     syms.sort()
     text = ''.join(f'{a:08X} {name}\n' for a, name, _ in syms)
@@ -452,10 +472,10 @@ def main(argv):
     blk = blocks(by_mod, ent)
     if '--check-entries' in argv:
         return 0 if check_entries(argv[argv.index('--check-entries') + 1], blk, at) else 1
-    nat, wake_names = natives(argv[argv.index('--natives') + 1], asm) if '--natives' in argv else (set(), [])
+    nat, entry_names = natives(argv[argv.index('--natives') + 1], asm) if '--natives' in argv else (set(), [])
     nat |= xmoves.header(asm)[1]  # the wrestlers' moves read as data (src/game/strikes.cpp takes them over)
     out = argv[argv.index('--out') + 1] if '--out' in argv else os.path.join(ROOT, 'build', 'xlat', 'c')
-    return 1 if generate(asm, out, nat, wake_names) else 0
+    return 1 if generate(asm, out, nat, entry_names) else 0
 
 
 if __name__ == '__main__':

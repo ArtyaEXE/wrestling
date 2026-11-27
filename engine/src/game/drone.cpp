@@ -1,5 +1,4 @@
-// The drones' AI (DRONE.ASM drone_main), rewritten in C++. Its helpers (seeking, charging, running) and the scripts'
-// own code are still the original's (or the old native code's).
+// Drone decisions, movement helpers and the code embedded in DRONE.ASM action scripts.
 //
 // Every tick a drone presses buttons and the stick (DRN_BUT, DRN_JOY; the changes as DRN_BUTDT/UT, DRN_JOYDT/UT -
 // what the human players' controls give): from a script of moves (DRN_ACT_p) it runs, a few ticks per step
@@ -12,6 +11,7 @@
 // ranking, B3 how many alive on the team, B6/B7 the modes) and the scripts read them: the code here works in the
 // machine's registers, its labels the original's.
 #include "game/lifebar.h"
+#include <array>
 #include <string>
 #include <tuple>
 
@@ -34,7 +34,6 @@ constexpr uint32_t kDown = G::MOVE_DOWN << 5, kLeft = G::MOVE_LEFT << 5;        
 struct Addr {
     uint32_t process_ptrs, pcnt, current_ladder, ladder, round_tickcount, atkcnt_t, getup_t, blkbase_t, blkatk_t,
         sklhhdly_t, sklhrdly_t, wnshort_t, wnmed_t, wnlong_t;
-    uint32_t rnd, rndrng0, drone_seekdirdist, drone_seek;
     uint32_t slhtoss, drn_enterring, drn_opinair, drn_oprun, drn_roll, drn_inair, drn_ontb, drn_run, drn_combo,
         drn_seekclose, drn_oppdead, m_shrtblkr, m_shrtblkrdl;
     uint32_t entry;
@@ -119,6 +118,47 @@ bool place_ok(gsp_t *c)
     return r[A2] != 0;
 }
 
+// ---- DRONE.ASM rnd / rndrng0: random numbers - RAND stirred with itself, the beam (HCOUNT) and SP -------------------
+uint32_t stir(gsp_t *c)
+{
+    uint32_t *r = c->r;
+    r[A1] = rd_long(c, H.rand);
+    r[A1] = r[A1] << (r[A1] & 31) | (r[A1] & 31 ? r[A1] >> (32 - (r[A1] & 31)) : 0);
+    r[A14] = rd_word(c, eq::gsp::HCOUNT);
+    const uint32_t k = r[A14] & 31;
+    r[A1] = k ? r[A1] << k | r[A1] >> (32 - k) : r[A1];
+    r[A1] += r[SP];
+    wr_long(c, H.rand, r[A1]);
+    return r[A1];
+}
+// A0: a mask -> A0 = random & mask (Z)
+void rnd_leaf(gsp_t *c)
+{
+    c->r[A0] &= stir(c);
+    c->z = c->r[A0] == 0;
+}
+// A0: X -> A0 = random 0..X (the product's high half)
+void rndrng0_leaf(gsp_t *c)
+{
+    stir(c);
+    c->r[A0] += 1;
+    gsp_mpyu(c, A1, A0);
+}
+
+void random_mask(gsp_t *c, uint32_t mask)
+{
+    const Frame frame(c);
+    c->r[A0] = mask;
+    rnd_leaf(c);
+}
+
+void random_range(gsp_t *c, uint32_t limit)
+{
+    const Frame frame(c);
+    c->r[A0] = limit;
+    rndrng0_leaf(c);
+}
+
 // Hanging back: toward the place at the drone's direction and distance from the opponent (DRN_SEEKDIR, _SEEKDIST);
 // one outside the ring: the nearest direction either way that isn't (none: the stick let go). There, a passive drone
 // drifts round him (the direction a random step or two either way).
@@ -164,7 +204,7 @@ bool seekdirdist(gsp_t *c)
     if (s32(r[A0] = rd_word(c, r[A13] + P::DRN_MODE) + 1) >= 0) return true;  // -1: stays
     hit(p_seek_drift);
     wr_word(c, r[A13] + P::DRN_JOY, r[A7]);
-    if (!call(c, A.rnd, {{A0, 3}})) return false;
+    random_mask(c, 3);
     if (--r[A0] == 0) r[A0] -= 2;
     if (s32(++r[A0]) <= 0) r[A0] -= 2;
     r[A4] = (r[A4] + r[A0]) & 15;
@@ -177,14 +217,14 @@ bool seekdirdist(gsp_t *c)
 // counts start again.
 bool calcskill(gsp_t *c)
 {
-    constexpr uint32_t kAdjDiff = 14;  // AUDIT.EQU ADJDIFF
+    constexpr uint32_t kAdjDiff = eq::audit::ADJDIFF;
     uint32_t *r = c->r;
     if ((r[A0] = rd_word(c, r[A13] + P::PLYR_TYPE)) == 0) return true;  // a human
     hit(p_skill);
     r[A0] = rd_word(c, r[A13] + P::DRN_SKILLRNDM);
     r[A3] = rd_word(c, H.current_round) - 1;
     if (s32(r[A3]) <= 0) {
-        if (!call(c, A.rndrng0, {{A0, 4}})) return false;
+        random_range(c, 4);
         wr_word(c, r[A13] + P::DRN_SKILLRNDM, r[A0] -= 2);
     }
     r[A5] = static_cast<uint32_t>(s32(rd_long(c, A.current_ladder) - A.ladder) >> 5);
@@ -207,34 +247,6 @@ bool calcskill(gsp_t *c)
     r[A1] = A.atkcnt_t;
     for (r[B0] = Dm::AT_NUM * G::NUM_WRES; r[B0] != 0; r[B0]--, r[A1] += 16) wr_word(c, r[A1], 0);
     return true;
-}
-
-// ---- DRONE.ASM rnd / rndrng0: random numbers - RAND stirred with itself, the beam (HCOUNT) and SP -------------------
-constexpr uint32_t kHcount = 0xC00001C0u;  // GSP.EQU HCOUNT
-uint32_t stir(gsp_t *c)
-{
-    uint32_t *r = c->r;
-    r[A1] = rd_long(c, H.rand);
-    r[A1] = r[A1] << (r[A1] & 31) | (r[A1] & 31 ? r[A1] >> (32 - (r[A1] & 31)) : 0);
-    r[A14] = rd_word(c, kHcount);
-    const uint32_t k = r[A14] & 31;
-    r[A1] = k ? r[A1] << k | r[A1] >> (32 - k) : r[A1];
-    r[A1] += r[SP];
-    wr_long(c, H.rand, r[A1]);
-    return r[A1];
-}
-// A0: a mask -> A0 = random & mask (Z)
-void rnd_leaf(gsp_t *c)
-{
-    c->r[A0] &= stir(c);
-    c->z = c->r[A0] == 0;
-}
-// A0: X -> A0 = random 0..X (the product's high half)
-void rndrng0_leaf(gsp_t *c)
-{
-    stir(c);
-    c->r[A0] += 1;
-    gsp_mpyu(c, A1, A0);
 }
 
 // ---- drone_chrg: a charge move (two per wrestler, one at random) unless one is charging ----------------------------
@@ -285,11 +297,21 @@ void chkrun(gsp_t *c)
 }
 
 // ---- the scripts' own code (DS_CODE .. DS_CODEEND: entered and left by EXGPC A9) -----------------------------------
-// DS_CODEEND at `at`: back where it was entered from, A9 at the script word after it.
-int code_end(gsp_t *c, uint32_t at)
+struct ScriptReturns {
+    uint32_t yoko_charge, bam_charge, doink_charge, run_charge;
+    uint32_t seek_again, seek_exit, seek_close_again, seek_close_exit, retreat_again, retreat_exit;
+    uint32_t steer_run, run_attack, abort_run, break_run, enter_from_run, seek_from_run;
+    uint32_t ignore_runner, chase_runner, roll_again, roll_exit;
+    uint32_t climb_again, climb_exit, jump_down, climb_down, climb_enter_ring;
+    uint32_t airborne_again, airborne_exit, opponent_airborne_again, opponent_airborne_exit, opponent_airborne_run;
+    uint32_t enter_again, enter_buttons, enter_exit, taunt_exit, approach_again, approach_exit;
+} resume;
+
+// EXGPC returns to the interpreter and leaves the next script word in A9.
+int code_end(gsp_t *c, uint32_t next_word)
 {
     const uint32_t back = c->r[A9];
-    c->r[A9] = at + 0x10;
+    c->r[A9] = next_word;
     c->pc = back;
     return 1;
 }
@@ -313,14 +335,13 @@ uint32_t absd(uint32_t a, uint32_t b) { return s32(a - b) < 0 ? b - a : a - b; }
 int cd_yok(gsp_t *c)
 {
     wr_word(c, c->r[A13] + P::DRN_MODE, c->r[A0] = 1);
-    return code_end(c, 0xFF88B090u);
+    return code_end(c, resume.yoko_charge);
 }
-template <uint32_t At>
-int cd_fire(gsp_t *c)
+int cd_fire(gsp_t *c, uint32_t next_word)
 {
     hit(p_cd_fire);
     wr_word(c, c->r[A13] + P::DRN_BUTCHRG, c->r[A0] = 0);
-    return code_end(c, At + 0x30);
+    return code_end(c, next_word);
 }
 int cd_run(gsp_t *c)
 {
@@ -333,7 +354,7 @@ int cd_run(gsp_t *c)
             wr_word(c, r[A13] + P::DRN_BUTCHRG, r[A0] = 0);
         }
     }
-    return code_end(c, 0xFF88B880u);
+    return code_end(c, resume.run_charge);
 }
 // drn_combo: the wrestler's combo script instead (JUMP A1, A9 the new script).
 int cd_combo(gsp_t *c)
@@ -355,8 +376,8 @@ bool may_seek(gsp_t *c)
 }
 int cd_seek(gsp_t *c)
 {
-    if (may_seek(c) && !helper(c, seek)) return code_end(c, 0xFF88CBD0u);
-    return code_end(c, 0xFF88CCC0u);
+    if (may_seek(c) && !helper(c, seek)) return code_end(c, resume.seek_again);
+    return code_end(c, resume.seek_exit);
 }
 int cd_seekclose(gsp_t *c)
 {
@@ -369,15 +390,15 @@ int cd_seekclose(gsp_t *c)
         r[A0] += r[A2];
         r[A1] = his(c, P::OBJ_ZPOSINT);
         r[A2] = 23;
-        if (!helper(c, seekxz)) return code_end(c, 0xFF88CCF0u);
+        if (!helper(c, seekxz)) return code_end(c, resume.seek_close_again);
     }
-    return code_end(c, 0xFF88CEA0u);
+    return code_end(c, resume.seek_close_exit);
 }
 // drn_retreat: far off, a tick at a time; 1 in 32 to stop.
 int retreat_lp(gsp_t *c)
 {
     if (!helper(c, seekdirdist)) return 1;
-    return code_end(c, 0xFF88CF30u);
+    return code_end(c, resume.retreat_again);
 }
 int cd_retreat(gsp_t *c)
 {
@@ -388,7 +409,7 @@ int cd_retreat2(gsp_t *c)
 {
     c->r[A0] = 0x1F;
     if (!helper(c, rnd_leaf)) return retreat_lp(c);
-    return code_end(c, 0xFF88CFA0u);
+    return code_end(c, resume.retreat_exit);
 }
 // drn_run: running - steer at him (#rsk), break off (#brkrun), go round to the ring (#ering, #brkseek) or attack.
 int cd_run_rsk(gsp_t *c)
@@ -398,17 +419,16 @@ int cd_run_rsk(gsp_t *c)
     r[A2] = 10;
     helper(c, seek2);
     wr_word(c, r[A13] + P::DRN_JOY, r[A0] &= ~(G::MOVE_LEFT | G::MOVE_RIGHT));
-    return code_end(c, 0xFF88D420u);
+    return code_end(c, resume.steer_run);
 }
 int cd_drn_run(gsp_t *c)
 {
     uint32_t *r = c->r;
     const uint32_t b7 = r[B0 + 7];
-    constexpr uint32_t kAbort = 0xFF88DC20u, kBreak = 0xFF88DC50u, kRing = 0xFF88DC80u, kSeek = 0xFF88DCE0u;
     if ((r[A0] = r[B0 + 6] - P::MODE_RUNNING) != 0 && (r[A0] -= P::MODE_BOUNCING - P::MODE_RUNNING) != 0)
-        return code_end(c, kAbort);
+        return code_end(c, resume.abort_run);
     r[A0] = 0x1FF;
-    if (helper(c, rnd_leaf)) return code_end(c, kBreak);
+    if (helper(c, rnd_leaf)) return code_end(c, resume.break_run);
     r[A4] = my(c, P::OBJ_XVEL + 16) << 3;  // where we both will be
     r[A1] = his(c, P::OBJ_XVEL + 16) << 5;
     r[A0] = his(c, P::OBJ_XPOSINT) + r[A1];
@@ -420,20 +440,20 @@ int cd_drn_run(gsp_t *c)
     r[A2] = my(c, P::CLOSEST_ZDIST);
     bool cont = false;
     if ((r[A14] = my(c, P::INRING)) != 0) {  // outside
-        if (s32(r[A0]) > 300) return code_end(c, kRing);
-        if (s32(r[A1]) < 0) return code_end(c, kBreak);
-        if (s32(r[A2] -= 30) > 0) return code_end(c, kSeek);
+        if (s32(r[A0]) > 300) return code_end(c, resume.enter_from_run);
+        if (s32(r[A1]) < 0) return code_end(c, resume.break_run);
+        if (s32(r[A2] -= 30) > 0) return code_end(c, resume.seek_from_run);
         cont = true;
     } else {
         const bool rope = s32(r[A4]) < 0 ? s32(r[A3]) <= s32(R::RING_X_CENTER - 210)
                                          : s32(r[A3]) >= s32(R::RING_X_CENTER + 210);
         if (rope && s32(r[A14] = his(c, P::GETUP_TIME)) <= 0 && b7 != P::MODE_ONGROUND && s32(r[A0]) <= 300 &&
             (b7 == P::MODE_RUNNING || s32(r[A0]) <= 180) && s32(r[A2]) < 90)
-            return code_end(c, kBreak);  // into the ropes with him near: break off
+            return code_end(c, resume.break_run);  // into the ropes with him near: break off
         if (s32(r[A1]) < 0) return cd_run_rsk(c);
     }
     (void)cont;
-    if (b7 == P::MODE_INAIR2) return code_end(c, kBreak);
+    if (b7 == P::MODE_INAIR2) return code_end(c, resume.break_run);
     if (s32(r[A2] -= 30) > 0 || s32(r[A0]) > 250) return cd_run_rsk(c);
     r[A2] = r[A0];
     r[A0] = 120;
@@ -442,14 +462,14 @@ int cd_drn_run(gsp_t *c)
     r[A0] = b7 - P::MODE_PUPPET2;
     if (r[A0] == 0 || (r[A0] -= P::MODE_PUPPET - P::MODE_PUPPET2) == 0 || b7 == P::MODE_HEADHELD ||
         b7 == P::MODE_HEADHOLD || b7 == P::MODE_ATTACHED)
-        return code_end(c, kBreak);
+        return code_end(c, resume.break_run);
     if ((r[A0] = my(c, P::DRN_BUTCHRG)) != 0 && s32(r[A0] = my(c, P::DRN_BUTCHRGDLY)) <= 0) {
         hit(p_cd_fire);
         wr_word(c, r[A13] + P::DRN_BUTCHRG, r[A0] = 0);
-        return code_end(c, kAbort);
+        return code_end(c, resume.abort_run);
     }
     hit(p_cd_run_attack);
-    return code_end(c, 0xFF88DB30u);  // an attack from the run
+    return code_end(c, resume.run_attack);  // an attack from the run
 }
 // drn_oprun: he runs at us - run at him too (unless 7 in 8, or he isn't coming in a line).
 int cd_oprun(gsp_t *c)
@@ -463,10 +483,10 @@ int cd_oprun(gsp_t *c)
         r[A2] = my(c, P::CLOSEST_ZDIST);
         if (s32(r[A2]) <= s32(r[A0]) && (s32(r[A1]) < 0 || s32(r[A14] = his(c, P::GETUP_TIME)) > 0)) {
             hit(p_cd_oprun);
-            return code_end(c, 0xFF88DEE0u);
+            return code_end(c, resume.chase_runner);
         }
     }
-    return code_end(c, 0xFF88DEB0u);
+    return code_end(c, resume.ignore_runner);
 }
 // drn_roll: on the ground with him near - roll away from him, 1 in 128 to stop; then block while standing.
 int cd_roll_strt(gsp_t *c)
@@ -480,10 +500,10 @@ int cd_roll_strt(gsp_t *c)
             r[A1] = 3;
             wr_word(c, r[A13] + P::DRN_JOY, r[A0] ^= r[A1]);  // up and down swapped: away
             r[A0] = 0x7F;
-            if (!helper(c, rnd_leaf)) return code_end(c, 0xFF88DF50u);
+            if (!helper(c, rnd_leaf)) return code_end(c, resume.roll_again);
         }
     }
-    return code_end(c, 0xFF88E120u);
+    return code_end(c, resume.roll_exit);
 }
 int cd_roll(gsp_t *c)
 {
@@ -491,30 +511,29 @@ int cd_roll(gsp_t *c)
     return cd_roll_strt(c);
 }
 // drn_climbtb / drn_ontb: to the near turnbuckle (pushed into it), climb, jump or get down; out: enter the ring.
-constexpr uint32_t kOntbLp = 0xFF88E1F0u, kOntbX = 0xFF88E570u;
 int cd_climbtb(gsp_t *c)
 {
     uint32_t *r = c->r;
     if (s32(r[A0] = r[B0 + 3] - 1) > 0) {
         r[A0] = 1;
-        if (!helper(c, rnd_leaf)) return code_end(c, kOntbX);
+        if (!helper(c, rnd_leaf)) return code_end(c, resume.climb_exit);
     }
-    return code_end(c, kOntbLp);
+    return code_end(c, resume.climb_again);
 }
 int cd_ontb(gsp_t *c)
 {
     uint32_t *r = c->r;
     r[A2] = r[B0 + 7];
     if (r[B0 + 6] == P::MODE_ONTURNBKL) {
-        if ((r[A2] -= P::MODE_ONTURNBKL) == 0) return code_end(c, 0xFF88E5E0u);  // he's up too: down
+        if ((r[A2] -= P::MODE_ONTURNBKL) == 0) return code_end(c, resume.climb_down);  // he's up too: down
         r[A6] = 0;  // jump (the button's press seen)
-        return code_end(c, 0xFF88E5B0u);
+        return code_end(c, resume.jump_down);
     }
-    if ((r[A0] = my(c, P::INRING)) != 0) return code_end(c, 0xFF88E610u);
+    if ((r[A0] = my(c, P::INRING)) != 0) return code_end(c, resume.climb_enter_ring);
     if ((r[A0] = my(c, P::WRESTLERNUM) - 3) == 0 && (r[A0] = his(c, P::INRING)) != 0)
-        return code_end(c, kOntbX);  // Yokozuna: not at one outside
+        return code_end(c, resume.climb_exit);  // Yokozuna: not at one outside
     if ((r[A2] -= P::MODE_ONTURNBKL) == 0 || (r[A2] -= P::MODE_INAIR2 - P::MODE_ONTURNBKL) == 0)
-        return code_end(c, kOntbX);
+        return code_end(c, resume.climb_exit);
     hit(p_cd_ontb);
     r[A0] = s32(my(c, P::OBJ_XPOSINT)) > s32(R::RING_X_CENTER) ? R::RING_X_CENTER + 225 : R::RING_X_CENTER - 225;
     r[A1] = my(c, P::OBJ_XPOSINT);
@@ -528,27 +547,27 @@ int cd_ontb(gsp_t *c)
         helper(c, seekxz);
     }
     if (s32(r[A0] = my(c, P::CLOSEST_XDIST)) > 120 || s32(r[A0] = my(c, P::CLOSEST_ZDIST)) > 70)
-        return code_end(c, kOntbLp);
-    return code_end(c, kOntbX);
+        return code_end(c, resume.climb_again);
+    return code_end(c, resume.climb_exit);
 }
 // drn_inair: in the air: steer at him.
 int cd_inair(gsp_t *c)
 {
     c->r[A2] = 0;
     helper(c, seek2);
-    if (c->r[B0 + 6] == P::MODE_INAIR2) return code_end(c, 0xFF88E650u);
-    return code_end(c, 0xFF88E6E0u);
+    if (c->r[B0 + 6] == P::MODE_INAIR2) return code_end(c, resume.airborne_again);
+    return code_end(c, resume.airborne_exit);
 }
 // drn_opinair: he is in the air - run away (half the time), or wait till he comes down near and jump up.
 int opinair_lp(gsp_t *c)
 {
-    if (c->r[B0 + 7] != P::MODE_INAIR2) return code_end(c, 0xFF88E860u);
-    return code_end(c, 0xFF88E790u);
+    if (c->r[B0 + 7] != P::MODE_INAIR2) return code_end(c, resume.opponent_airborne_exit);
+    return code_end(c, resume.opponent_airborne_again);
 }
 int cd_opinair(gsp_t *c)
 {
     c->r[A0] = 1;
-    if (!helper(c, rnd_leaf)) return code_end(c, 0xFF88E890u);
+    if (!helper(c, rnd_leaf)) return code_end(c, resume.opponent_airborne_run);
     return opinair_lp(c);
 }
 int cd_opinair2(gsp_t *c)
@@ -558,13 +577,13 @@ int cd_opinair2(gsp_t *c)
     r[A14] = my(c, P::CLOSEST_ZDIST);
     if (s32(r[A14]) < s32(r[A1])) r[A14] = r[A1];
     if (s32(r[A14]) > 150) return opinair_lp(c);
-    return code_end(c, 0xFF88E860u);
+    return code_end(c, resume.opponent_airborne_exit);
 }
 // drn_enterring: outside with him in: to the nearest way in (the side, or the top / bottom edge), then all buttons.
 int cd_enterring(gsp_t *c)
 {
     uint32_t *r = c->r;
-    if ((r[A0] = his(c, P::INRING)) != 0 || (r[A0] = my(c, P::INRING)) == 0) return code_end(c, 0xFF88EB40u);
+    if ((r[A0] = his(c, P::INRING)) != 0 || (r[A0] = my(c, P::INRING)) == 0) return code_end(c, resume.enter_exit);
     r[A14] = my(c, P::OBJ_XPOSINT);
     r[A1] = R::RING_Z_CENTER;
     r[A0] = R::RING_X_CENTER - 260;
@@ -575,9 +594,9 @@ int cd_enterring(gsp_t *c)
         if (s32(r[A14]) > s32(r[A1])) r[A1] = R::RING_BOT + 10;
     }
     r[A2] = 10;
-    if (!helper(c, seekxz)) return code_end(c, 0xFF88E8E0u);
+    if (!helper(c, seekxz)) return code_end(c, resume.enter_again);
     hit(p_cd_enter);
-    return code_end(c, 0xFF88EB10u);
+    return code_end(c, resume.enter_buttons);
 }
 // drn_taunt: with him far (z 100+, x within 300): a taunt - its risk bonus for 6 s.
 int cd_taunt(gsp_t *c)
@@ -591,7 +610,7 @@ int cd_taunt(gsp_t *c)
         const Frame f(c);  // CALLA change_anim1a
         if (!change_anim1a(c)) return 1;
     }
-    return code_end(c, 0xFF88ED80u);
+    return code_end(c, resume.taunt_exit);
 }
 // drn_oppdead: walk up to the dead one (the Undertaker closer: 32, else 90; through him), then punch.
 int oppdead_lp(gsp_t *c)
@@ -599,7 +618,7 @@ int oppdead_lp(gsp_t *c)
     wr_word(c, c->r[A13] + P::DRN_SEEKDIR, c->r[A0] = 0);
     wr_word(c, c->r[A13] + P::DRN_SEEKDIST, 0);
     if (!helper(c, seekdirdist)) return 1;
-    return code_end(c, 0xFF88EF50u);
+    return code_end(c, resume.approach_again);
 }
 int cd_oppdead(gsp_t *c) { return oppdead_lp(c); }
 int cd_oppdead2(gsp_t *c)
@@ -611,7 +630,26 @@ int cd_oppdead2(gsp_t *c)
         wr_word(c, r[A8] + P::ANIMODE, r[A0] = his(c, P::ANIMODE) | N::MODE_OVERLAP);
         if ((r[A0] = my(c, P::DRN_JOY)) != 0) return oppdead_lp(c);
     }
-    return code_end(c, 0xFF88F0D0u);
+    return code_end(c, resume.approach_exit);
+}
+
+struct ScriptCode {
+    uint32_t address;
+    gsp_native_fn handler;
+    const char *name;
+};
+std::array<ScriptCode, 22> script_code;
+
+bool execute_script_code(gsp_t *c, uint32_t address)
+{
+    c->r[A9] = kGspBack;
+    for (const auto &site : script_code) {
+        if (address == site.address) {
+            site.handler(c);
+            return !c->stop && c->pc == kGspBack;
+        }
+    }
+    return gsp_run_until(c, address, kGspBack);
 }
 
 uint32_t sext8(uint32_t v) { return static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(v & 0xFF))); }
@@ -624,8 +662,6 @@ bool run(gsp_t *c)
     const auto my = [&](uint32_t f) { return rd_word(c, me + f); };
     const auto set_my = [&](uint32_t f, uint32_t v) { wr_word(c, me + f, v); };
     const auto opp = [&](uint32_t f) { return rd_word(c, r[A8] + f); };
-    const auto rnd = [&](uint32_t mask) { return call(c, A.rnd, {{A0, mask}}); };  // Z: 0
-    const auto rndrng0 = [&](uint32_t top) { return call(c, A.rndrng0, {{A0, top}}); };
     hit(p_tick);
 
     r[A6] = my(P::DRN_BUT);
@@ -663,7 +699,7 @@ bool run(gsp_t *c)
     if ((r[A0] = my(P::DRN_MODE) + 3) == 0) goto newmd;
 ffx:  // a new mode now and then
     if ((r[A0] = rd_word(c, A.pcnt) << 27) != 0) goto nomdchk;
-    if (!rnd(3)) return false;
+    random_mask(c, 3);
     if (!c->z) goto nomdchk;
     if (s32(r[A0] = my(P::DRN_MODE) + 3) <= 0) goto newmdm3;
 newmd:
@@ -674,7 +710,7 @@ newmd:
         r[A0] = 3;
         if (s32(r[A10]) > 13 * 16) r[A0]++;
     }
-    if (!rndrng0(r[A0])) return false;
+    random_range(c, r[A0]);
     set_my(P::DRN_MODE, r[A0] -= 2);  // -2 to 2
     if ((r[A9] = rd_long(c, me + P::DRN_ACT_p)) == 0) set_my(P::DRN_JOY, r[A0] = 0);
 newmdm3:  // which side of the opponent, how far
@@ -683,7 +719,7 @@ newmdm3:  // which side of the opponent, how far
     r[A1] = opp(P::OBJ_XPOSINT);
     if (s32(r[A0] -= r[A1]) < 0) r[A2] = 12;
     set_my(P::DRN_SEEKDIR, r[A2]);
-    if (!rndrng0(4)) return false;
+    random_range(c, 4);
     if ((r[A1] = my(P::DRN_MODE) + 3) == 0) {  // hanging back: 3-4 or 4-5, further by the ranking
         r[A0] = (r[A0] & 1) + 2;
         r[A14] = b2;
@@ -692,11 +728,11 @@ newmdm3:  // which side of the opponent, how far
     set_my(P::DRN_SEEKDIST, r[A0]);
 nomdchk:  // passive: keeps its distance
     if (s32(r[A0] = my(P::DRN_MODE)) < 0 && b6 == 0 && (r[A9] = rd_long(c, me + P::DRN_ACT_p)) == 0)
-        if (!call(c, A.drone_seekdirdist)) return false;
+        if (!helper(c, seekdirdist)) return false;
     if ((r[A0] = my(P::DRN_BUTCHRG)) != 0) set_my(P::DRN_BUTCHRGDLY, r[A0] = my(P::DRN_BUTCHRGDLY) - 1);
     // down: gets up sooner, by skill
     if (s32(r[A2] = my(P::GETUP_TIME)) > 0) {
-        if (!rndrng0(99)) return false;
+        random_range(c, 99);
         r[A1] = rd_word(c, r[A10] + A.getup_t);
         if (s32(r[A0]) < s32(r[A1])) {
             hit(p_getup);
@@ -732,7 +768,7 @@ nomdchk:  // passive: keeps its distance
     r[A2] = rd_word(c, (r[A2] << 4) + A.blkatk_t);
     r[A14] = (b3 - 1) << 5;
     r[A2] -= r[A14];  // less with more on the team
-    if (!rndrng0(99)) return false;
+    random_range(c, 99);
     r[A1] = rd_word(c, r[A10] + A.blkbase_t) + r[A2];
     if (s32(r[A0]) >= s32(r[A1])) {
         hit(p_missb);
@@ -743,7 +779,7 @@ nomdchk:  // passive: keeps its distance
     if (s32(r[A4]) < 15) r[A4] = 15;
     r[A2] = opp(P::ATTACK_TYPE);
     if (r[A2] == Dm::AT_LEAPING) {
-        if (!rndrng0(r[A10] >> 6)) return false;
+        random_range(c, r[A10] >> 6);
         if (r[A0] != 0) {
             hit(p_toss);
             wr_word(c, r[A8] + P::ATTACK_TIME, r[A5]);
@@ -763,7 +799,7 @@ noblk:  // a new script
     if ((r[A9] = rd_long(c, me + P::DRN_ACT_p)) != 0) goto cact;
     r[A2] = 0;
     if (b6 == P::MODE_BLOCK && !((r[A6] >> G::PLAYER_PUNCH_BIT) & 1)) {
-        if (!rndrng0(7)) return false;
+        random_range(c, 7);
         if (r[A0] == 0 && s32(r[A0] = my(P::CLOSEST_XDIST)) <= 110 && s32(r[A0] = my(P::CLOSEST_ZDIST)) <= 40) {
             hit(p_push);
             set_my(P::DRN_BUT, r[A2] = kPunch + kBlock);
@@ -790,7 +826,7 @@ noblk:  // a new script
     r[A1] = rd_word(c, A.round_tickcount);
     if (s32(r[A0] = r[A0] - r[A1] + 15) >= 0) goto doact;
     if (s32(r[A3]) < 0) goto pass;
-    if (!rnd(s32(r[A10]) > 22 * 16 ? 7 : 0x1F)) return false;
+    random_mask(c, s32(r[A10]) > 22 * 16 ? 7 : 0x1F);
     if (c->z) goto doactpup;
 pass:  // every 16 ticks: attack one in its face, now and then any
     if ((r[A0] = (rd_word(c, A.pcnt) + 1) << 28) != 0) goto x;
@@ -801,7 +837,7 @@ pass:  // every 16 ticks: attack one in its face, now and then any
     if (s32(r[A0] = my(P::DRN_MODE) + 3) <= 0) goto x;
     r[A1] = rd_long(c, A.current_ladder);
     if (r[A1] != A.ladder) {
-        if (!rnd(0xF)) return false;
+        random_mask(c, 0xF);
         if (c->z) goto doactpup;
     }
     if (b7 == 0) goto x;
@@ -825,7 +861,7 @@ doact:
         goto newsc;
     }
     if (b6 == P::MODE_DEAD) {  // random buttons
-        if (!rnd(7)) return false;
+        random_mask(c, 7);
         goto butx;
     }
     if (((r[A0] = my(P::ANIMODE)) >> N::MODE_UNINT_BIT) & 1) goto x;  // (#unint)
@@ -892,7 +928,7 @@ getscrpt:  // one of the table's scripts (a hold's: only the first two when hard
         r[A0] = 0u - r[A0];
         if (s32(r[A10]) > 26 * 16) r[A0] = 1;
     }
-    if (!rndrng0(r[A0])) return false;
+    random_range(c, r[A0]);
     r[A9] = rd_long(c, r[A9] + (r[A0] << 5));
 newsc:
     hit(p_script);
@@ -900,7 +936,7 @@ newsc:
     if (b6 == P::MODE_HEADHOLD) {  // holding: waits a while (more with buddies; at most 65, half the time)
         hit(p_hold_delay);
         r[A3] = s32(b3) < 2 ? 1 : 22;
-        if (!rndrng0(r[A0] = rd_word(c, A.sklhhdly_t + r[A10]))) return false;
+        random_range(c, r[A0] = rd_word(c, A.sklhhdly_t + r[A10]));
         r[A3] += r[A0];
         if ((r[A0] = rd_word(c, A.pcnt) << 31) != 0 && s32(r[A3]) > 65) r[A3] = 65;
         r[A0] = 0;
@@ -910,9 +946,9 @@ newsc:
         hit(p_held_delay);
         set_my(P::DRN_BUTCHRG, r[A0] = 0);
         r[A3] = b3;
-        if (!rnd(7)) return false;
+        random_mask(c, 7);
         if (!c->z) r[A3] = (r[A3] - 1) << 4;
-        if (!rndrng0(r[A0] = rd_word(c, A.sklhrdly_t + r[A10]))) return false;
+        random_range(c, r[A0] = rd_word(c, A.sklhrdly_t + r[A10]));
         r[A3] += r[A0] + 1;
         r[A0] += 1;
         if ((r[A0] = rd_word(c, A.pcnt) << 31) != 0 && s32(r[A3]) > 70) r[A3] = 70;
@@ -940,7 +976,7 @@ cact:  // the script goes on - unless the mode changed
         r[A0] = (r[A0] << 18) >> 18;
         if (r[A0] == 1) {  // seek until there
             r[A0] = 0;
-            if (!call(c, A.drone_seek)) return false;
+            helper(c, seek);
             if (c->z) continue;
             r[A9] -= 16;
             goto dsdone;
@@ -950,7 +986,7 @@ cact:  // the script goes on - unless the mode changed
             if (b7 == P::MODE_BLOCK) goto dsabt;
             r[A3] = rd_long(c, r[A9]);
             r[A9] += 32;
-            if (!rndrng0(99)) return false;
+            random_range(c, 99);
             r[A3] += r[A10];
             r[A1] = rd_word(c, r[A3]);
             if (s32(r[A0]) < s32(r[A1])) continue;
@@ -970,11 +1006,13 @@ cact:  // the script goes on - unless the mode changed
         if (r[A0] == 5) {  // call
             r[A0] = rd_long(c, r[A9]);
             r[A9] += 32;
-            if (!call(c, r[A0])) return false;
+            if (r[A0] == S2.chrg) helper(c, chrg);
+            else if (r[A0] == S2.chkrun) helper(c, chkrun);
+            else if (!call(c, r[A0])) return false;
             continue;
         }
         if (r[A0] == 6) {  // a random jump
-            if (!rndrng0(99)) return false;
+            random_range(c, 99);
             r[A1] = rd_word(c, r[A9]);
             r[A9] += 16;
             r[A2] = rd_long(c, r[A9]);
@@ -990,8 +1028,7 @@ cact:  // the script goes on - unless the mode changed
         hit(p_code);
         r[A0] -= 7;  // (the original's seven SUBKs)
         const uint32_t code = r[A9];
-        r[A9] = kGspBack;
-        if (!gsp_run_until(c, code, kGspBack)) return false;
+        if (!execute_script_code(c, code)) return false;
     }
 setbx:  // A0: buttons (low 5 bits) and stick (above, flipped when facing left); A3: ticks
     r[A1] = r[A0];
@@ -1055,7 +1092,6 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
     A = {s("process_ptrs"), s("PCNT"), s("CURRENT_LADDER"), s("LADDER"), s("round_tickcount"), s("atkcnt_t"),
          s("__blk186#getup_t"), s("__blk186#blkbase_t"), s("__blk186#blkatk_t"), s("sklhhdly_t"), s("sklhrdly_t"),
          s("__blk186#wnshort_t"), s("__blk186#wnmed_t"), s("__blk186#wnlong_t"),
-         s("DRONE::rnd"), s("DRONE::rndrng0"), s("drone_seekdirdist"), s("drone_seek"),
          s("slhtoss"), s("drn_enterring"), s("drn_opinair"), s("drn_oprun"), s("drn_roll"), s("drn_inair"),
          s("drn_ontb"), s("drn_run"), s("drn_combo"), s("drn_seekclose"), s("drn_oppdead"), s("M_shrtblkr"),
          s("M_shrtblkrdl"), s("drone_main")};
@@ -1065,25 +1101,68 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
     S2 = {s("__blk389#wres_t"), s("__blk412#wres_t"), s("__blk541#taunt_t"), s("DRONE::rnd"), s("DRONE::rndrng0"),
           s("drone_chrg"), s("drone_chkrun")};
     if (!error.empty()) return false;
-    // the scripts' code pieces: right after DS_CODE words (anchors checked)
-    if (s("__blk389#yok") + 0x30 != 0xFF88B060u || s("drn_combo") + 0x10 != 0xFF88B8C0u ||
-        s("drn_oppdead") + 0x10 != 0xFF88EEE0u || S2.chrg_wres_t != 0xFF88AD50u) {
-        error = "DRONE.ASM scripts are not laid out as expected";
-        return false;
-    }
-    const std::tuple<uint32_t, gsp_native_fn, const char *> code[] = {
-        {0xFF88B060u, cd_yok, "#yok"}, {0xFF88B150u, cd_fire<0xFF88B150u>, "#bam"},
-        {0xFF88B5E0u, cd_fire<0xFF88B5E0u>, "#dnk2"}, {0xFF88B730u, cd_run, "#run"},
-        {0xFF88B8C0u, cd_combo, "drn_combo"}, {0xFF88CC00u, cd_seek, "drn_seek"},
-        {0xFF88CD20u, cd_seekclose, "drn_seekclose"}, {0xFF88CEE0u, cd_retreat, "drn_retreat"},
-        {0xFF88CF60u, cd_retreat2, "drn_retreat 2"}, {0xFF88D450u, cd_drn_run, "drn_run"},
-        {0xFF88DD50u, cd_oprun, "drn_oprun"}, {0xFF88DF20u, cd_roll, "drn_roll"},
-        {0xFF88DF80u, cd_roll_strt, "drn_roll 2"}, {0xFF88E180u, cd_climbtb, "drn_climbtb"},
-        {0xFF88E220u, cd_ontb, "drn_ontb"}, {0xFF88E680u, cd_inair, "drn_inair"},
-        {0xFF88E720u, cd_opinair, "drn_opinair"}, {0xFF88E7C0u, cd_opinair2, "drn_opinair 2"},
-        {0xFF88E910u, cd_enterring, "drn_enterring"}, {0xFF88EB80u, cd_taunt, "drn_taunt"},
-        {0xFF88EEE0u, cd_oppdead, "drn_oppdead"}, {0xFF88EF80u, cd_oppdead2, "drn_oppdead 2"}};
-    for (const auto &[addr, fn, name] : code)
+    resume.yoko_charge = s("DRONE::__blk389.yok.resume");
+    resume.bam_charge = s("DRONE::__blk389.bam.resume");
+    resume.doink_charge = s("DRONE::__blk389.dnk2.resume");
+    resume.run_charge = s("DRONE::__blk389.rx.resume");
+    resume.seek_again = s("DRONE::__blk451.lp.resume");
+    resume.seek_exit = s("DRONE::__blk451.x.resume");
+    resume.seek_close_again = s("DRONE::__blk458.lp.resume");
+    resume.seek_close_exit = s("DRONE::__blk458.x.resume");
+    resume.retreat_again = s("DRONE::__blk465.lp.resume1");
+    resume.retreat_exit = s("DRONE::__blk465.lp.resume2");
+    resume.steer_run = s("DRONE::__blk475.rsk.resume");
+    resume.run_attack = s("DRONE::__blk475.nchrg.resume");
+    resume.abort_run = s("DRONE::__blk475.abrt.resume");
+    resume.break_run = s("DRONE::__blk475.brkrun.resume");
+    resume.enter_from_run = s("DRONE::__blk475.ering.resume");
+    resume.seek_from_run = s("DRONE::__blk475.brkseek.resume");
+    resume.ignore_runner = s("DRONE::__blk490.abrt.resume");
+    resume.chase_runner = s("DRONE::__blk490.run.resume");
+    resume.roll_again = s("DRONE::__blk496.lp.resume");
+    resume.roll_exit = s("DRONE::__blk496.x.resume");
+    resume.climb_again = s("DRONE::__blk504.lp.resume");
+    resume.climb_exit = s("DRONE::__blk504.x.resume");
+    resume.jump_down = s("DRONE::__blk504.jmp.resume");
+    resume.climb_down = s("DRONE::__blk504.dn.resume");
+    resume.climb_enter_ring = s("DRONE::__blk504.ering.resume");
+    resume.airborne_again = s("DRONE::__blk517.lp.resume");
+    resume.airborne_exit = s("DRONE::drn_inair.resume");
+    resume.opponent_airborne_again = s("DRONE::__blk524.lp.resume");
+    resume.opponent_airborne_exit = s("DRONE::__blk524.k.resume");
+    resume.opponent_airborne_run = s("DRONE::__blk524.run.resume");
+    resume.enter_again = s("DRONE::__blk533.lp.resume");
+    resume.enter_buttons = s("DRONE::__blk533.sk.resume");
+    resume.enter_exit = s("DRONE::__blk533.x.resume");
+    resume.taunt_exit = s("DRONE::__blk541.x.resume");
+    resume.approach_again = s("DRONE::__blk547.lp.resume");
+    resume.approach_exit = s("DRONE::__blk547.x.resume");
+    script_code = {{
+        {s("DRONE::__blk389.yok.code"), cd_yok, "#yok"},
+        {s("DRONE::__blk389.bam.code"), [](gsp_t *c) { return cd_fire(c, resume.bam_charge); }, "#bam"},
+        {s("DRONE::__blk389.dnk2.code"), [](gsp_t *c) { return cd_fire(c, resume.doink_charge); }, "#dnk2"},
+        {s("DRONE::__blk389.run.code"), cd_run, "#run"},
+        {s("DRONE::drn_combo.code"), cd_combo, "drn_combo"},
+        {s("DRONE::drn_seek.code"), cd_seek, "drn_seek"},
+        {s("DRONE::drn_seekclose.code"), cd_seekclose, "drn_seekclose"},
+        {s("DRONE::drn_retreat.code"), cd_retreat, "drn_retreat"},
+        {s("DRONE::__blk465.lp.code"), cd_retreat2, "drn_retreat 2"},
+        {s("DRONE::drn_run.code"), cd_drn_run, "drn_run"},
+        {s("DRONE::drn_oprun.code"), cd_oprun, "drn_oprun"},
+        {s("DRONE::drn_roll.code"), cd_roll, "drn_roll"},
+        {s("DRONE::__blk496.lp.code"), cd_roll_strt, "drn_roll 2"},
+        {s("DRONE::drn_climbtb.code"), cd_climbtb, "drn_climbtb"},
+        {s("DRONE::drn_ontb.code"), cd_ontb, "drn_ontb"},
+        {s("DRONE::drn_inair.code"), cd_inair, "drn_inair"},
+        {s("DRONE::drn_opinair.code"), cd_opinair, "drn_opinair"},
+        {s("DRONE::__blk524.lp.code"), cd_opinair2, "drn_opinair 2"},
+        {s("DRONE::drn_enterring.code"), cd_enterring, "drn_enterring"},
+        {s("DRONE::drn_taunt.code"), cd_taunt, "drn_taunt"},
+        {s("DRONE::drn_oppdead.code"), cd_oppdead, "drn_oppdead"},
+        {s("DRONE::__blk547.lp.code"), cd_oppdead2, "drn_oppdead 2"},
+    }};
+    if (!error.empty()) return false;
+    for (const auto &[addr, fn, name] : script_code)
         if (!gsp_native_register(addr, 1, fn, name)) {
             error = std::string("cannot register the drone script code ") + name;
             return false;

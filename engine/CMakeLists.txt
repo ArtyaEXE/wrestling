@@ -74,7 +74,7 @@ add_library(wwf_runtime OBJECT
   src/machine/images.cpp
   src/audio/player.cpp
   src/native/native.cpp
-  src/native/lifebar.cpp
+  src/game/health.cpp
   src/native/wrestle.cpp
   src/native/collis.cpp
   src/native/ropes.cpp

@@ -210,6 +210,7 @@ void square_root(gsp_t *c);
 struct Symbols;
 void bind_process_ptrs(const Symbols &s);
 enum class Teammates { any, living };
+void disable_hit_check(gsp_t *c);
 bool has_teammate(gsp_t *c, uint32_t wrestler, Teammates which);
 void bind_random(const Symbols &s);
 void rndrng0(gsp_t *c);

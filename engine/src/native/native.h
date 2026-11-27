@@ -242,7 +242,6 @@ inline uint32_t need(const SymbolLookup &sym, const char *name, std::string &err
 }
 
 // ---- per-module registration (src/native/<module>.cpp) ----
-bool register_lifebar(const SymbolLookup &sym, std::string &error);
 bool register_collis(const SymbolLookup &sym, std::string &error);
 bool register_crowd(const SymbolLookup &sym, std::string &error);
 bool register_bakgnd(const SymbolLookup &sym, std::string &error);

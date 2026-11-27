@@ -45,7 +45,7 @@ struct Addr {
         right_rproc, left_rproc, set_rope_z, rndrng0, reduce_bog, rope_command,
         move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds, existp,
         arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll,
-        royal_rumble, pstatus, final_ptr, kill_smove_procs, xxx_dead_anim, adjust_health,
+        royal_rumble, pstatus, final_ptr, kill_smove_procs, xxx_dead_anim,
         dam_mult, any_hits, bonus_mess, firstatt_mess, round_award, vln_left_rope, vln_right_rope,
         calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence;  // set after the rest
     uint32_t scatter_eyes, salt_bucket, arm_blood;
@@ -1174,11 +1174,11 @@ Next ani_waitroll(gsp_t *c)
                 r[A1] = rd_word(c, A.pstatus) - 1;
                 r[A0] = rd_long(c, A.process_ptrs + 32 * r[A1]);
                 if ((r[A14] = rd_word(c, r[A0] + P::PLYRMODE)) != P::MODE_DEAD &&
-                    !call(c, A.adjust_health, {{A0, 8}}))
+                    !call_cpp<adjust_health>(c, {{A0, 8}}))
                     return Next::Exit;
                 comes_back = true;
             } else if ((r[A14] = rd_word(c, A.royal_rumble)) != 0) {  // the rumble: the human team gets 4
-                if (!call(c, A.adjust_health, {{A0, 4}, {A1, 0}})) return Next::Exit;
+                if (!call_cpp<adjust_health>(c, {{A0, 4}, {A1, 0}})) return Next::Exit;
                 comes_back = true;
             }
         }
@@ -1329,7 +1329,7 @@ Next ani_damageopp(gsp_t *c)
     r[A1] = rd_word(c, r[A2] + P::PLYRNUM);
     push({A10, A13}, k2);
     r[A10] = r[A13];
-    const bool ok = call(c, A.adjust_health);
+    const bool ok = call_cpp<adjust_health>(c);
     pull({A10, A13}, k2);
     return ok ? Next::Cmd : Next::Exit;
 }
@@ -1414,7 +1414,7 @@ Next ani_damage(gsp_t *c)
 {
     uint32_t *r = c->r;
     r[A0] = 0u - arg_word(c);
-    if (!call(c, A.adjust_health, {{A1, field(c, P::PLYRNUM)}})) return Next::Exit;
+    if (!call_cpp<adjust_health>(c, {{A1, field(c, P::PLYRNUM)}})) return Next::Exit;
     save_pc(c);
     return Next::Cmd1;
 }
@@ -1757,6 +1757,7 @@ bool change_anim2a(gsp_t *c) { return start_script(c, P::ANIMODE2); }
 bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_health_adjustment(s);
     bind_ladder_match(s);
     bind_mat_sounds(s);
     bind_combo_counter(s);
@@ -1790,7 +1791,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
                                       {&A.royal_rumble, "royal_rumble"},
                                       {&A.pstatus, "PSTATUS"}, {&A.final_ptr, "FINAL_PTR"},
                                       {&A.kill_smove_procs, "kill_smove_procs"},
-                                      {&A.xxx_dead_anim, "xxx_dead_anim"}, {&A.adjust_health, "adjust_health"},
+                                      {&A.xxx_dead_anim, "xxx_dead_anim"},
                                       {&A.dam_mult, "DAM_MULT"}, {&A.any_hits, "any_hits"},
                                       {&A.bonus_mess, "BONUS_MESS"}, {&A.firstatt_mess, "FIRSTATT_MESS"},
                                       {&A.round_award, "round_award"}, {&A.vln_left_rope, "vln_left_rope"},

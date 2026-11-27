@@ -34,6 +34,7 @@ struct Addr {
 
 using native::Probe;
 using native::hit;
+Probe hit_disabled("wres_collis_off");
 Probe p_tick("hits (C++): checked"), p_odd("hits (C++): odd tick (backwards)"),
     p_attacker("hits (C++): a wrestler striking"), p_touch("hits (C++): boxes touch"),
     p_hit("hits (C++): a hit (wrestler_hit)"), p_dead_mates("hits (C++): on a dead one, teammates alive: no"),
@@ -323,6 +324,18 @@ int entry(gsp_t *c)
 }
 }  // namespace
 
+void disable_hit_check(gsp_t *c)
+{
+    native::hit(hit_disabled);
+    const auto address = c->r[A10] + P::ANIMODE;
+    const auto mode = rd_word(c, address);
+    GSP_NZ(c, mode);
+    c->v = 0;
+    c->r[A0] = mode & ~N::MODE_CHECKHIT;
+    c->z = c->r[A0] == 0;
+    gsp_st(c, address, 0, c->r[A0]);
+}
+
 bool register_hits(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
@@ -331,9 +344,11 @@ bool register_hits(const SymbolLookup &sym, std::string &error)
          s("x1"), s("x2"), s("y1"), s("y2"), s("z1"), s("z2"),
          s("wrestler_hit"), s("wrestler_hit_special"), s("special_hit"),
          s("check_collisions")};
+    const auto disable = s("wres_collis_off");
     if (!error.empty()) return false;
-    if (!gsp_native_register(A.entry, 1, entry, "check_collisions (C++)")) {
-        error = "cannot register check_collisions (C++)";
+    if (!gsp_native_register(disable, 1, [](gsp_t *c) { disable_hit_check(c); return returns(c); }, "wres_collis_off") ||
+        !gsp_native_register(A.entry, 1, entry, "check_collisions (C++)")) {
+        error = "cannot register collision checks";
         return false;
     }
     return true;

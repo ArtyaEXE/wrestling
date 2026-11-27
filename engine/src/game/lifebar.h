@@ -2,6 +2,9 @@
 #include "game/game.h"
 
 namespace wwf::game {
+void bind_health_adjustment(const Symbols &s);
+bool adjust_health(gsp_t *c);
+bool register_health_adjustment(const SymbolLookup &sym, std::string &error);
 void bind_life_data(const Symbols &s);
 void bind_combo_counter(const Symbols &s);
 bool add_combo_move(gsp_t *c);

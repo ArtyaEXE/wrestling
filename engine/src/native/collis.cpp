@@ -12,14 +12,14 @@ enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 }
 // Object / wrestler fields (bit offsets).
 constexpr uint32_t OBJ_XPOSINT = 0x110, OBJ_YPOSINT = 0x130, OBJ_ZPOSINT = 0x150, OBJ_BOXZOFF = 0x1A0;
 constexpr uint32_t OBJ_BOXDEPTH = 0x1D0, OBJ_COLLX1 = 0x1E0, OBJ_COLLX2 = 0x1F0, OBJ_COLLY1 = 0x200;
-constexpr uint32_t OBJ_COLLY2 = 0x210, OBJ_COLLZ1 = 0x220, OBJ_COLLZ2 = 0x230, PLYRMODE = 0x5C0, ANIMODE = 0x660;
+constexpr uint32_t OBJ_COLLY2 = 0x210, OBJ_COLLZ1 = 0x220, OBJ_COLLZ2 = 0x230, PLYRMODE = 0x5C0;
 constexpr uint32_t CUR_FRAME = 0x6C0, OBJ_CONTROL = 0x780;
 // Image header: the collision box (IANI3X/Y = its offsets, IANI3Z / IANI3ID = its width / height).
 constexpr uint32_t IANI3X = 0xB0, IANI3Y = 0xC0, IANI3Z = 0xD0, IANI3ID = 0xE0;
-constexpr uint32_t MODE_ONGROUND = 4, MODE_RUNNING = 1, MODE_CHECKHIT_MASK = 0xFFFFFFEFu;
+constexpr uint32_t MODE_ONGROUND = 4, MODE_RUNNING = 1;
 constexpr int B_FLIPH = 4;
 
-constexpr uint32_t SET_COLLISION_BOXES = 0xFFCC9210u, WRES_COLLIS_OFF = 0xFFCCAE10u;
+constexpr uint32_t SET_COLLISION_BOXES = 0xFFCC9210u;
 constexpr uint32_t OVERLAP_COLLISION = 0xFFCC8620u, OVERLAP_NEXT = 0xFFCC91E0u, OVERLAP_EXIT = 0xFFCC9200u;
 constexpr uint32_t ATTACH_PROC = 0x3E0, MOVE_DIR = 0x4B0, STATUS_FLAGS = 0xB50;
 constexpr uint32_t MODE_DEAD = 9, MODE_BOUNCING = 5, NUM_WRES = 7, MOVE_UP_DOWN = 3, MOVE_LEFT_RIGHT = 0xC;
@@ -48,25 +48,6 @@ constexpr uint32_t AMODE_FLYKICK = 3, AMODE_PUSH = 9, AMODE_PUPPET = 0x15, AMODE
 constexpr uint32_t MOVE_UP = 1, MOVE_DOWN = 2, MOVE_LEFT = 4, MOVE_RIGHT = 8;
 
 uint32_t wrestler_hit;
-
-Probe p_collis_off("wres_collis_off");
-
-}  // namespace
-
-namespace {
-
-// a10 = animation variables: stop checking hits (MODE_CHECKHIT off).
-bool wres_collis_off(gsp_t *c, Blocks &blk)
-{
-    hit(p_collis_off);
-    LEAF_BLK(WRES_COLLIS_OFF, 4);
-    c->r[A0] = mov_ld(c, c->r[A10] + ANIMODE, 0);
-    c->r[A0] &= MODE_CHECKHIT_MASK;
-    c->z = c->r[A0] == 0;
-    gsp_st(c, c->r[A10] + ANIMODE, 0, c->r[A0]);
-    leaf_rets(c);
-    return true;
-}
 
 // REACT5.ASM good_run_hit (a10 = the runner, a13 = the one he ran into): C set if the hit counts - z apart less
 // than 2 (Yokozuna, not getting up: less than 5).
@@ -149,7 +130,6 @@ bool register_collis(const SymbolLookup &sym, std::string &error)
     wrestler_hit = need(sym, "wrestler_hit", error);
     if (!error.empty()) return false;
     return register_leaves(sym, error, {
-        {"wres_collis_off", WRES_COLLIS_OFF, leaf_entry<wres_collis_off>},
         {"good_run_hit", GOOD_RUN_HIT, leaf_entry<good_run_hit>},
         {"wrestler_hit", WRESTLER_HIT_A, leaf_entry<wrestler_hit_start>},
     }) && gsp_native_register(WH_R_GRH, 1, leaf_entry<wrestler_hit_after>, "wrestler_hit@after good_run_hit");

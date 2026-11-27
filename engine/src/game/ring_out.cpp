@@ -8,6 +8,7 @@
 //
 // The registers are the original's (A9, A10 are the process's locals): the code works in the machine's (see
 // confine.cpp).
+#include "game/lifebar.h"
 #include "game/mproc.h"
 #include <string>
 #include <tuple>
@@ -29,7 +30,7 @@ constexpr uint32_t kDufusTime = kOutTime - 3 * D::TSEC;  // four seconds
 
 struct Addr {
     uint32_t halt, process_ptrs, ring_out_on, pcnt;
-    uint32_t adjust_health, kill_when_hit_ground, dufus_msg_on, create_disqual, announce_rnd_winner, prcslp, sucide;
+    uint32_t kill_when_hit_ground, dufus_msg_on, create_disqual, announce_rnd_winner, prcslp, sucide;
     uint32_t entry, killer_wake;
 } A;
 
@@ -94,7 +95,7 @@ bool ringout_dufus(gsp_t *c, Regs &r)
 bool out_too_long(gsp_t *c, Regs &r)
 {
     hit(p_hurt);
-    if (!call(c, A.adjust_health, {{A0, static_cast<uint32_t>(-1)}, {A1, rd_word(c, r.a13 + P::PLYRNUM)}, {A10, 0}}))
+    if (!call_cpp<adjust_health>(c, {{A0, static_cast<uint32_t>(-1)}, {A1, rd_word(c, r.a13 + P::PLYRNUM)}, {A10, 0}}))
         return false;
     if (!c->c) return true;  // still alive
     hit(p_died);
@@ -181,7 +182,7 @@ int killer(gsp_t *c)
     c->r[A11] = rd_word(c, w + P::OBJ_YPOSINT);
     if (c->r[A10] != c->r[A11]) return sleep(c, A.prcslp, 1, A.killer_wake);
     hit(p_landed);
-    if (!call(c, A.adjust_health, {{A0, static_cast<uint32_t>(-150)}, {A1, rd_word(c, w + P::PLYRNUM)}, {A10, 0}}))
+    if (!call_cpp<adjust_health>(c, {{A0, static_cast<uint32_t>(-150)}, {A1, rd_word(c, w + P::PLYRNUM)}, {A10, 0}}))
         return 1;
     return die(c, A.sucide);
 }
@@ -197,9 +198,10 @@ int entry(gsp_t *c)
 bool register_ring_out(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_health_adjustment(s);
     bind_process_lists(s);
     A = {s("HALT"), s("process_ptrs"), s("ring_out_on"), s("PCNT"),
-         s("adjust_health"), s("kill_when_hit_ground"), s("dufus_msg_on"), s("CREATE_DISQUAL"),
+         s("kill_when_hit_ground"), s("dufus_msg_on"), s("CREATE_DISQUAL"),
          s("announce_rnd_winner"), s("PRCSLP"), s("SUCIDE"),
          s("ARE_WE_IN_RING"), 0};
     // kill_when_hit_ground wakes after its SLEEPK 1, just before the JRUC back (16 bits) to #kill_him

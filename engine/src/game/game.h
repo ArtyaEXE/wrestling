@@ -184,6 +184,7 @@ int finish_ladder_scroll(gsp_t *c);     // called after its last wake
 bool setup_crowd_animation(gsp_t *c, uint32_t script);
 int start_crowd_animation(gsp_t *c, uint32_t parent);
 int resume_flash_parent(gsp_t *c, uint32_t parent);
+bool confine_attached_wrestlers(gsp_t *c);
 void confine_wrestler(gsp_t *c);  // confine.cpp
 void are_we_in_ring(gsp_t *c);    // ring_out.cpp
 void set_collision_boxes(gsp_t *c);  // collision.cpp
@@ -264,6 +265,7 @@ struct Symbols {
     uint32_t operator()(const char *name) const { return native::need(sym, name, error); }
 };
 
+void bind_wrestler_bounds(const Symbols &s);
 void bind_switch_events(const Symbols &s);
 bool drain_switch_events(gsp_t *c);
 

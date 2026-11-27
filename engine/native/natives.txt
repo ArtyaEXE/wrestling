@@ -173,12 +173,9 @@ WRESTLE2::__blk224.cont.wake
 WRESTLE2::__blk224.dont_bother.wake
 0xFF825650   # game loop: #loop
 0xFF825680   # game loop: return of calla check_collisions
-0xFF8256A0   # game loop: return of callr final_confine
 0xFF825810   # game loop: return of SLEEPK 1 (wake)
 0xFF825840   # game loop: return of calla read_switches
 0xFF825910   # game loop: return of calla scroll_world
-0xFF834010   # final_confine: return of calla set_collision_boxes
-0xFF834040   # final_confine: return of calla confine_wrestler
 sp_velocity_add
 sp_standard_bounce
 sp_update_pos

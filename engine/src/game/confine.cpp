@@ -36,11 +36,12 @@ struct Addr {
     uint32_t ck_climb_in_top, ck_climb_in_bot,
         ck_climb_in_side, change_wrestler,
         change_anim1a;
-    uint32_t entry;
+    uint32_t entry, roster;
 } A;
 
 using native::Probe;
 using native::hit;
+Probe attached("final_confine: attached: confined again"), unattended("final_confine: no attached wrestler");
 Probe p_in("confine (C++): in the ring"), p_out("confine (C++): outside"), p_free("confine (C++): not confined"),
     p_top("confine (C++): ring: past the top rope"), p_bot("confine (C++): ring: past the bottom rope"),
     p_left("confine (C++): ring: past the left rope"), p_right("confine (C++): ring: past the right rope"),
@@ -98,7 +99,7 @@ bool held_at_rope(gsp_t *c, Regs &r, int sign, uint32_t rope)
     hit(p_rope_held);
     r.a0 = rd_word(c, r.a13 + P::GROUND_Y);
     r.a1 = rd_word(c, r.a13 + P::OBJ_YPOSINT);
-    if (r.a0 == r.a1) return true;
+    if (gsp_sub(c, r.a1, r.a0, 0) == 0) return true;
     const uint32_t out = sign > 0 ? 0x40000u : static_cast<uint32_t>(-0x40000);
     bool set = false;
     r.a14 = rd_long(c, r.a13 + P::OBJ_XVEL);
@@ -188,11 +189,16 @@ bool in_ring(gsp_t *c, Regs &r)
         r.a14 = 0;
         wr_word(c, r.a13 + P::Z_BOUND, 0);
     }
+    // The last comparison also supplies the carry returned to the roster pass.
+    const auto reaches_rope = [&](uint32_t rope_x, bool left) {
+        gsp_sub(c, r.a5, rope_x, 0);
+        return left ? s32(r.a5) <= s32(rope_x) : s32(r.a5) >= s32(rope_x);
+    };
     // the left rope
     r.a5 = rd_word(c, r.a13 + P::OBJ_COLLX1);
     r.a6 = A.vln_left_rope;
     r.a0 = rd_word(c, r.a6);
-    if (s32(r.a5) <= s32(r.a0) && s32(r.a5) <= s32(line_x(c, r))) {
+    if (reaches_rope(r.a0, true) && reaches_rope(line_x(c, r), true)) {
         if (r.a5 != r.a0) {
             hit(p_left);
             if ((r.a14 = rd_long(c, r.a13 + P::ATTACH_PROC)) != 0) {
@@ -212,7 +218,7 @@ bool in_ring(gsp_t *c, Regs &r)
     r.a5 = rd_word(c, r.a13 + P::OBJ_COLLX2);
     r.a6 = A.vln_right_rope;
     r.a0 = rd_word(c, r.a6);
-    if (s32(r.a5) < s32(r.a0) || s32(r.a5) < s32(line_x(c, r))) return true;
+    if (!reaches_rope(r.a0, false) || !reaches_rope(line_x(c, r), false)) return true;
     if (r.a5 != r.a0) {
         hit(p_right);
         if ((r.a14 = rd_long(c, r.a13 + P::ATTACH_PROC)) != 0) {
@@ -337,7 +343,7 @@ bool after_outside(gsp_t *c, Regs &r)
 {
     wr_word(c, r.a13 + P::CAN_MOVE_DIR, r.a7);
     r.a0 = rd_word(c, r.a13 + P::PLYRMODE);
-    if (r.a0 == P::MODE_DEAD) {
+    if (gsp_sub(c, r.a0, P::MODE_DEAD, 0) == 0) {
         r.a7 &= G::MOVE_LEFT | G::MOVE_RIGHT;
         if (!r.a7) return true;
         r.a14 = rd_word(c, r.a13 + P::STATUS_FLAGS);
@@ -345,10 +351,10 @@ bool after_outside(gsp_t *c, Regs &r)
         hit(p_zombie);
         return call(c, A.change_wrestler, {{A0, 1}});
     }
-    if (r.a0 != P::MODE_RUNNING) return true;
+    if (gsp_sub(c, r.a0, P::MODE_RUNNING, 0) != 0) return true;
     r.a2 = 0x30000;
     if (!((r.a7 >> G::MOVE_LEFT_BIT) & 1)) {
-        r.a2 = static_cast<uint32_t>(-s32(r.a2));
+        r.a2 = gsp_sub(c, 0, r.a2, 0);
         if (!((r.a7 >> G::MOVE_RIGHT_BIT) & 1)) return true;
     }
     // running away from the gate it stands at: nothing
@@ -399,7 +405,7 @@ void confine_wrestler(gsp_t *c)
     Regs r(c);
     r.a7 = 0;
     bool confined = !(((r.a0 = rd_word(c, r.a13 + P::ANIMODE)) >> N::MODE_NOCONFINE_BIT) & 1) &&
-                    (r.a0 = rd_word(c, r.a13 + P::PLYRMODE)) != P::MODE_ATTACHED;
+                    gsp_sub(c, r.a0 = rd_word(c, r.a13 + P::PLYRMODE), P::MODE_ATTACHED, 0) != 0;
     if (!confined) {
         hit(p_free);
     } else if ((r.a0 = rd_word(c, r.a13 + P::INRING)) != 0) {
@@ -411,9 +417,29 @@ void confine_wrestler(gsp_t *c)
     wr_word(c, r.a13 + P::CAN_MOVE_DIR, r.a7);
 }
 
-bool register_confine(const SymbolLookup &sym, std::string &error)
+bool confine_attached_wrestlers(gsp_t *c)
 {
-    const Symbols s{sym, error};
+    auto &r=c->r;
+    r[A1]=G::NUM_WRES; r[A2]=A.roster;
+    save_register(c,r[A13]);
+    do {
+        r[A13]=gsp_ld(c,r[A2],1); r[A2]+=c->fs[1]; set_result_flags(c,r[A13]);
+        if (!r[A13]) continue;
+        r[A0]=gsp_ld(c,r[A13]+P::ATTACH_PROC,1); set_result_flags(c,r[A0]);
+        if (!r[A0]) { native::hit(unattended); continue; }
+        native::hit(attached);
+        gsp_push(c,r[A1]); gsp_push(c,r[A2]);
+        { const Frame frame(c); set_collision_boxes(c); }
+        { const Frame frame(c); confine_wrestler(c); }
+        if (c->stop) return false;
+        r[A2]=gsp_pop(c); r[A1]=gsp_pop(c);
+    } while (--r[A1]);
+    r[A13]=restore_register(c);
+    return true;
+}
+
+void bind_wrestler_bounds(const Symbols &s)
+{
     bind_rope_commands(s);
     bind_getup_control(s);
     bind_sound_effects(s);
@@ -423,9 +449,17 @@ bool register_confine(const SymbolLookup &sym, std::string &error)
          s("vln_left_matedge2"), s("vln_right_matedge2"), s("fall_back_tbl"), s("bncoff_gate"),
          s("ck_climb_in_top"),
          s("ck_climb_in_bot"), s("ck_climb_in_side"),
-         s("change_wrestler"), s("change_anim1a"), s("confine_wrestler")};
+         s("change_wrestler"), s("change_anim1a"), s("confine_wrestler"), s("process_ptrs")};
+}
+
+bool register_confine(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_wrestler_bounds(s);
+    const auto final=s("final_confine");
     if (!error.empty()) return false;
-    if (!gsp_native_register(A.entry, 1, entry, "confine_wrestler (C++)")) {
+    if (!gsp_native_register(final,1,[](gsp_t *c){return confine_attached_wrestlers(c) ? returns(c) : 1;},"final_confine") ||
+        !gsp_native_register(A.entry, 1, entry, "confine_wrestler (C++)")) {
         error = "cannot register confine_wrestler (C++)";
         return false;
     }

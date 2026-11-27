@@ -73,10 +73,10 @@ void set_collision_boxes(gsp_t *c)
     if ((rd_word(c, w + P::OBJ_CONTROL) >> D::B_FLIPH) & 1) {
         hit(p_box_flipped);
         wr_word(c, w + P::OBJ_COLLX2, x - xoff);
-        wr_word(c, w + P::OBJ_COLLX1, c->r[A0] = x - xoff - width);
+        wr_word(c, w + P::OBJ_COLLX1, c->r[A0] = gsp_sub(c, x - xoff, width, 0));
     } else {
         wr_word(c, w + P::OBJ_COLLX1, x + xoff);
-        wr_word(c, w + P::OBJ_COLLX2, c->r[A0] = x + xoff + width);
+        wr_word(c, w + P::OBJ_COLLX2, c->r[A0] = gsp_add(c, x + xoff, width, 0));
     }
 }
 

@@ -482,12 +482,9 @@ LOOP_ROUNDS_OFF
 0xFF999180   # LOOP_ROUNDS_OFF: return of SLEEPK 1
 0xFF999060   # LOOP_ROUNDS_ON: done: JSRP wait_on_butn
 0xFF9990E0   # LOOP_ROUNDS: back from wait_on_butn
-0xFF993250   # danger message: #lp
-0xFF993400   # danger message: return of SLEEPK 7
-0xFF993460   # danger message: return of pal_getf (red)
-0xFF9934C0   # danger message: return of SLEEPK 4
-0xFF993520   # danger message: return of pal_getf (white)
-0xFF993590   # danger message: return of DELOBJA8
+flash_obj
+LIFEBAR::__blk365.lp.wake1
+LIFEBAR::__blk365.lp.wake2
 0xFF995190   # match title: #onscr_loop
 0xFF9951D0   # match title: #onscr_loop: return of SLEEPK 1
 0xFF995220   # match title: #onscr_loop: return of #set_x

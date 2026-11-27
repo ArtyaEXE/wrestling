@@ -247,75 +247,6 @@ on_end:
 template <uint32_t A>
 bool rounds_entry(gsp_t *c, Blocks &blk) { return rounds_at(c, blk, A); }
 
-// The "danger" message's #lp (a10 = the player, a8 = the message): 20 times, while neither he nor his closest
-// opponent is dead: SLEEPK 7, red, SLEEPK 4, white. Then (or at a death) DELOBJA8 and DIE.
-constexpr uint32_t DG_LP = 0xFF993250u, DG_W1 = 0xFF993400u, DG_P1 = 0xFF993460u, DG_W2 = 0xFF9934C0u,
-                   DG_P2 = 0xFF993520u, DG_DEL = 0xFF993560u, DG_DIE = 0xFF993590u, PROCESS_PTRS = 0x010F2A60u,
-                   DELOBJA8_A = 0xFF803650u, SUCIDE_A = 0xFF8185E0u;
-Probe p_danger("danger message: a flash");
-bool danger_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    switch (at) {
-    case DG_LP: break;
-    case DG_W1: goto w1;
-    case DG_P1: goto p1;
-    case DG_W2: goto w2;
-    case DG_P2: goto p2;
-    case DG_DIE: goto die;
-    default: return false;
-    }
-    for (;;) {
-        hit(p_danger);
-        LEAF_BLK(DG_LP, 11);
-        c->r[A0] = mov(c, c->r[A10]);
-        c->r[A0] = gsp_sll(c, c->r[A0], 5);
-        c->r[A0] = gsp_add(c, c->r[A0], PROCESS_PTRS, 0);
-        c->r[A0] = mov_ld(c, c->r[A0], 1);
-        c->r[A14] = mov_ld(c, c->r[A0] + 0x3A0, 0);                 // CLOSEST_NUM
-        c->r[A14] = gsp_sll(c, c->r[A14], 5);
-        c->r[A14] = gsp_add(c, c->r[A14], PROCESS_PTRS, 0);
-        c->r[A14] = mov_ld(c, c->r[A14], 1);
-        c->r[A14] = mov_ld(c, c->r[A14] + 0x5C0, 0);                // PLYRMODE
-        gsp_sub(c, c->r[A14], 9, 0);                                // MODE_DEAD
-        if (c->z) break;
-        LEAF_BLK(0xFF993370u, 3);
-        c->r[A0] = mov_ld(c, c->r[A0] + 0x5C0, 0);
-        gsp_sub(c, c->r[A0], 9, 0);
-        if (c->z) break;
-        LEAF_BLK(0xFF9933C0u, 2);
-        c->r[A0] = 7;                                               // SLEEPK 7
-        call_original(c, PRCSLP_A, DG_W1);
-        return false;
-    w1:
-        LEAF_BLK(DG_W1, 2);
-        c->r[A0] = mov(c, 0xFFD0C4F0u);                             // WSF_R_P
-        if (!game::call_cpp<game::get_foreground_palette>(c)) return false;
-    p1:
-        LEAF_BLK(DG_P1, 3);
-        gsp_st(c, c->r[A8] + 0x150, 0, c->r[A0]);                   // OPAL
-        c->r[A0] = 4;                                               // SLEEPK 4
-        call_original(c, PRCSLP_A, DG_W2);
-        return false;
-    w2:
-        LEAF_BLK(DG_W2, 2);
-        c->r[A0] = mov(c, 0xFFD0C470u);                             // WSF_W_P
-        if (!game::call_cpp<game::get_foreground_palette>(c)) return false;
-    p2:
-        LEAF_BLK(DG_P2, 2);
-        gsp_st(c, c->r[A8] + 0x150, 0, c->r[A0]);
-        if (--c->r[A9] == 0) break;                                 // dsj a9
-    }
-    LEAF_BLK(DG_DEL, 1);                                            // #deldie
-    call_original(c, DELOBJA8_A, DG_DIE);
-    return false;
-die:
-    LEAF_BLK(DG_DIE, 1);
-    c->pc = SUCIDE_A;
-    return false;
-}
-template <uint32_t A>
-bool danger_entry(gsp_t *c, Blocks &blk) { return danger_at(c, blk, A); }
-
 // The match title's #onscr_loop (32 ticks toward x 200) and #offscr_loop (22 ticks toward -336): SLEEPK 1, then
 // every object on ram_lst 1/8 of the way (#set_x: the first one's distance). What follows: the original.
 constexpr uint32_t T_ON = 0xFF995190u, T_ON_WAKE = 0xFF9951D0u, T_ON_R = 0xFF995220u, T_ON_END = 0xFF995230u;
@@ -447,8 +378,8 @@ bool register_movers(const SymbolLookup &sym, std::string &error)
     const std::pair<const char *, uint32_t> syms[] = {
         {"MOVE_THIS_PART", MOVE_THIS_PART}, {"MOVE_BARS", MOVE_BARS}, {"MOVE_THIS", MOVE_THIS}, {"MOVE_IT_ON", ON},
         {"MOVE_IT_OFF", OFF}, {"MOVE_END_ON", END_ON}, {"PRCSLP", PRCSLP_A},
-        {"LOOP_ROUNDS_ON", R_ON}, {"LOOP_ROUNDS_OFF", R_OFF}, {"ZIP_ROUNDS_ON", ZIP_ROUNDS_ON}, {"DELOBJA8", DELOBJA8_A},
-        {"SUCIDE", SUCIDE_A}, {"process_ptrs", PROCESS_PTRS}, {"ram_lst", RAM_LST}};
+        {"LOOP_ROUNDS_ON", R_ON}, {"LOOP_ROUNDS_OFF", R_OFF}, {"ZIP_ROUNDS_ON", ZIP_ROUNDS_ON},
+        {"ram_lst", RAM_LST}};
     for (const auto &[name, addr] : syms)
         if (need(sym, name, error) != addr) {
             if (error.empty()) error = std::string("LIFEBAR.ASM (movers) is not laid out as expected: ") + name;
@@ -462,9 +393,6 @@ bool register_movers(const SymbolLookup &sym, std::string &error)
         {R_ON, leaf_entry<rounds_entry<R_ON>>},   {R_ON_WAKE, leaf_entry<rounds_entry<R_ON_WAKE>>},
         {R_OFF, leaf_entry<rounds_entry<R_OFF>>}, {R_OFF_WAKE, leaf_entry<rounds_entry<R_OFF_WAKE>>},
         {R_ON_END, leaf_entry<rounds_entry<R_ON_END>>}, {R_BETWEEN_RET, leaf_entry<rounds_entry<R_BETWEEN_RET>>},
-        {DG_LP, leaf_entry<danger_entry<DG_LP>>}, {DG_W1, leaf_entry<danger_entry<DG_W1>>},
-        {DG_P1, leaf_entry<danger_entry<DG_P1>>}, {DG_W2, leaf_entry<danger_entry<DG_W2>>},
-        {DG_P2, leaf_entry<danger_entry<DG_P2>>}, {DG_DIE, leaf_entry<danger_entry<DG_DIE>>},
         {T_ON, leaf_entry<title_entry<T_ON>>},    {T_ON_WAKE, leaf_entry<title_entry<T_ON_WAKE>>},
         {T_ON_R, leaf_entry<title_entry<T_ON_R>>}, {T_OFF, leaf_entry<title_entry<T_OFF>>},
         {T_OFF_WAKE, leaf_entry<title_entry<T_OFF_WAKE>>}, {T_OFF_R, leaf_entry<title_entry<T_OFF_R>>},

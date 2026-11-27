@@ -2,6 +2,7 @@
 #include "game/game.h"
 
 namespace wwf::game {
+constexpr uint32_t kLifebarNameZ = 203; // LIFEBAR.ASM name_z
 void bind_health_adjustment(const Symbols &s);
 bool adjust_health(gsp_t *c);
 bool register_health_adjustment(const SymbolLookup &sym, std::string &error);

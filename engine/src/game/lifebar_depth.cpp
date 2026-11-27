@@ -1,18 +1,18 @@
 // LIFEBAR.ASM: change the depth of the HUD sprites when the camera crosses ZFLIP_POS_VAR.
-#include "game/game.h"
+#include "game/lifebar.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
 struct { uint32_t camera, threshold, last, objects, loop, sleeper; } depth;
-constexpr uint32_t kBackgroundZ = 200, kNameZ = 203, kForward = 0x1800; // bak_z, name_z, Z_FORWARD
+constexpr uint32_t kBackgroundZ = 200, kForward = 0x1800; // bak_z, name_z, Z_FORWARD
 native::Probe forwarded("life bars: shifted forward"), restored("life bars: shifted back"),
               steady("life bars: unchanged"), shifted("life bars: sprite moved");
 
 void shift_sprites(gsp_t *c, bool forward)
 {
     c->r[A2] = kBackgroundZ + (forward ? 0 : kForward);
-    c->r[A3] = kNameZ + (forward ? 0 : kForward);
+    c->r[A3] = kLifebarNameZ + (forward ? 0 : kForward);
     c->r[A4] = kForward;
     c->r[A8] = rd_long(c, depth.objects);
     while (c->r[A8]) {

@@ -93,21 +93,21 @@ struct Spectator {
     uint32_t start, worker, wake, script[2], parent;
 };
 Spectator spectators[3];
+uint32_t map_flash, map_null;
 struct { uint32_t state, counter; } audience;
 native::Probe spectator_start("DO_*_CROWD: a crowd mover"), spectator_change("DO_*_CROWD_MOVE: a move");
 
-template<unsigned Index> int start_spectator(gsp_t *c)
+bool attach_spectator(gsp_t *c, const Spectator &actor)
 {
     if (!gsp_sub(c, rd_word(c, audience.state), eq::game::INPREGAME2, 0)) {
         native::hit(spectator_start);
-        const auto object = c->r[A0], a1 = c->r[A1], a7 = c->r[A7], a8 = c->r[A8];
-        if (!call_cpp<create_process>(c, {{A8, object}, {A1, 0}, {A7, spectators[Index].worker}}, 5)) return 1;
-        c->r[A0] = object;
-        c->r[A1] = a1;
-        c->r[A7] = a7;
-        c->r[A8] = a8;
+        auto &r = c->r;
+        for (int reg : {A0,A1,A7,A8}) gsp_push(c,r[reg]);
+        r[A8] = r[A0];
+        if (!create(c,0,actor.worker)) return false;
+        for (int reg : {A8,A7,A1,A0}) r[reg] = gsp_pop(c);
     }
-    return returns(c);
+    return true;
 }
 
 int wait_spectator(gsp_t *c, const Spectator &actor)
@@ -173,7 +173,7 @@ template<unsigned Index> int choose_script(gsp_t *c)
 template<unsigned Index> bool register_spectator(std::string &error)
 {
     const auto &actor = spectators[Index];
-    if (!gsp_native_register(actor.start, 1, start_spectator<Index>, actor.name) ||
+    if (!gsp_native_register(actor.start, 1, [](gsp_t *c){ return attach_spectator(c,spectators[Index]) ? returns(c) : 1; }, actor.name) ||
         !gsp_native_register(actor.worker, 1, [](gsp_t *c){ return wait_spectator(c, spectators[Index]); }, actor.name) ||
         !gsp_native_register(actor.wake, 1, choose_script<Index>, actor.name)) {
         error = std::string("cannot register ") + actor.name;
@@ -202,15 +202,11 @@ int start_crowd_animation(gsp_t *c, uint32_t parent)
     return next_tick(c);
 }
 
-bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
+void bind_background_actors(const Symbols &s)
 {
-    const Symbols s{sym, error};
-    bind_crowd_tracks(s);
-    bind_sound_effects(s);
-    bind_process_lists(s);
-    bind_palette_allocation(s);
-    combo = {s("COMBO_P"), s("COMBO_FLASH_ANIM"), s("LIFEBAR::DO_COMBO_FLASH_AGAIN.after_anim_crowd"),
-             s("LIFEBAR::DO_COMBO_FLASH_AGAIN.wake"), s("LIFEBAR::DO_COMBO_SOUND.wake"), s("SUCIDE")};
+    bind_arena_flashes(s);
+    map_flash = s("DO_FLASH");
+    map_null = s("bak_null");
     audience = {s("GAMSTATE"), s("dirqcnt")};
     spectators[0] = {"DO_JASON_CROWD", s("DO_JASON_CROWD"), s("DO_JASON_CROWD_MOVE"),
                      s("PROGRESS::DO_JASON_CROWD_MOVE.wake"), {s("JASON_CROWD_ANIM1"), s("JASON_CROWD_ANIM2")},
@@ -223,8 +219,29 @@ bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
                      s("VOGEL_CROWD_SET") + 144};
     for (const auto &actor : spectators) {
         // Each JSRP returns to the JAUC immediately preceding the first animation table.
-        if (actor.parent + 48 != actor.script[0]) error = std::string("unexpected JSRP layout in ") + actor.name;
+        if (actor.parent + 48 != actor.script[0]) s.error = std::string("unexpected JSRP layout in ") + actor.name;
     }
+}
+
+bool attach_background_actor(gsp_t *c, uint32_t callback)
+{
+    if (callback == map_null) return true;
+    if (callback == map_flash) return attach_crowd_flash(c);
+    for (const auto &actor : spectators)
+        if (callback == actor.start) return attach_spectator(c,actor);
+    return jump(c,callback);
+}
+
+bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_crowd_tracks(s);
+    bind_sound_effects(s);
+    bind_process_lists(s);
+    bind_palette_allocation(s);
+    combo = {s("COMBO_P"), s("COMBO_FLASH_ANIM"), s("LIFEBAR::DO_COMBO_FLASH_AGAIN.after_anim_crowd"),
+             s("LIFEBAR::DO_COMBO_FLASH_AGAIN.wake"), s("LIFEBAR::DO_COMBO_SOUND.wake"), s("SUCIDE")};
+    bind_background_actors(s);
     crowd = {s("ANIBOBJ_B"), s("PRCSLP"), s("PROGRESS::ANIM_CROWD.wake"), s("ERRORLOG")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {

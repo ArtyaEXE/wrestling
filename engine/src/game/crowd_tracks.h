@@ -2,6 +2,10 @@
 #include "game/game.h"
 
 namespace wwf::game {
+void bind_arena_flashes(const Symbols &s);
+void bind_background_actors(const Symbols &s);
+bool attach_crowd_flash(gsp_t *c);
+bool attach_background_actor(gsp_t *c, uint32_t callback);
 void bind_crowd_tracks(const Symbols &s);
 bool advance_crowd_track(gsp_t *c);
 bool register_crowd_tracks(const SymbolLookup &sym, std::string &error);

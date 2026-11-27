@@ -188,6 +188,7 @@ def guest_call_returns(asm):
     """Guest return addresses observed by hardware waits and error logging, without installing native hooks."""
     targets = {
         'main': {'dirq': 'switch_stack'},
+        'bakgnd': {'bgnd_addblk': 'getobj', '__blk26#trans': 'a14'},
         'crowd': {'__blk5#_code': 'a0'},
         'award': {'__blk325#lpa': 'anim_crowd'},
         'lifebar': {'__blk365#maxok': 'beginobj', '__blk365#maxok2': 'beginobj',
@@ -310,7 +311,7 @@ def equates_header(asm):
                     'ADJ_SIZE', 'ADJUSTORG', 'CREDITS', 'COIN_CKSUM_START', 'COIN_CKSUM_BYTES', 'COIN_CKSUM',
                     'COIN_SELECT', 'ADJUST_SELECT'):
                 continue
-            if f == 'bakgnd.asm' and name not in ('MAP_X', 'MAP_W', 'MAP_H', 'BLOCK_SIZE'):
+            if f == 'bakgnd.asm' and name not in ('MAP_X', 'MAP_W', 'MAP_H', 'MAP_HDR', 'MAP_CTRL', 'BLOCK_SIZE'):
                 continue
             if f == 'wrestle2.asm' and name not in ('GETUP_SIZE', 'ONSCR_X', 'OFFSCR_X', 'IPTR_FRAME', 'IPTR_GREEN', 'DISPLAY_VAL'):
                 continue

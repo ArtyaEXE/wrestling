@@ -1,11 +1,5 @@
-// BAKGND.ASM: the main background's display list, kept up with the scroll (BGND_UD1 every tick):
-//  - bgnd_delnonvis: blocks (objects on BAKLST) out of the window (the screen plus DISP_PAD) go back to the free list,
-//    their bit in BAKBITS cleared;
-//  - bgnd_scanmod: for each module of BAKMODS in the window, bgnd_addmod;
-//  - bgnd_addmod: the module's blocks (sorted by x; bgnd_get1stx finds the first by a binary search) in the window and
-//    not on the list yet get an object (bgnd_addblk: in the original, with native continuations at its returns).
+// BAKGND.ASM scans visible modules and asks the C++ background routines to maintain their sprites.
 #include "native/native.h"
-#include "game/palette.h"
 #include "game/background.h"
 
 #include <utility>
@@ -17,13 +11,11 @@ namespace {
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
 constexpr uint32_t BGND_UD1 = 0xFF819F80u, UD1_AFTER_SCAN = 0xFF81A180u,
-                   SCANMOD = 0xFF81A1B0u, SCAN_AFTER_ADDMOD = 0xFF81A380u, ADDMOD = 0xFF81A3E0u,
-                   ADDMOD_AFTER_ADD1 = 0xFF81A730u, ADDMOD_AFTER_ADD2 = 0xFF81A940u, ADDBLK = 0xFF81A980u;
+                   SCANMOD = 0xFF81A1B0u, SCAN_AFTER_ADDMOD = 0xFF81A380u, ADDMOD = 0xFF81A3E0u;
 constexpr uint32_t WORLDTL = 0x01000170u, SCRNTL = 0x01000190u, SCRNLR = 0x010001B0u, BAKLST = 0x010000A0u,
                    BAKMODS = 0x010F2110u, BAKBITS = 0x010EFA00u, OFREE = 0x01000080u;
 constexpr uint32_t DISP_PAD = 0x00200040u, WIDEST_BLOCK = 0xFA, BLOCK_SIZE = 0x40;
-constexpr uint32_t MAP_X = 0x10, MAP_Y = 0x20, MAP_HDR = 0x30, MAP_H = 0x10, OXPOS = 0x90, OYPOS = 0xB0,
-                   OIMG = 0x170, OPLINK = 0x1A0;
+constexpr uint32_t MAP_X = 0x10, MAP_Y = 0x20, MAP_HDR = 0x30, MAP_H = 0x10;
 
 Probe p_ud1("BGND_UD1"),
     p_scan_in("bgnd_scanmod: a module in the window"), p_scan_out("bgnd_scanmod: a module out of the window"),
@@ -38,26 +30,12 @@ inline void cmpxy(gsp_t *c, uint32_t rd, uint32_t rs)
     gsp_subxy(c, rd, rs);
 }
 
-// bgnd_addmod from `at` (its entry or the returns of callr bgnd_addblk).
+// Scan the sorted blocks of a single module.
 // a1 = block table, a2 = its end, a3 / a4 = window (module relative), a5 = headers, a7 = BAKBITS of the module,
 // a9 = module position, a10 = palettes.
 bool bgnd_addmod_at(gsp_t *c, Blocks &blk, uint32_t at)
 {
-    switch (at) {
-    case ADDMOD: break;
-    case ADDMOD_AFTER_ADD1:
-        LEAF_BLK(ADDMOD_AFTER_ADD1, 1);
-        if (!c->c) goto sclp1;
-        hit(p_add_full);
-        LEAF_BLK(0xFF81A740u, 1);
-        goto x;
-    case ADDMOD_AFTER_ADD2:
-        LEAF_BLK(ADDMOD_AFTER_ADD2, 1);
-        if (!c->c) goto sclp2;
-        hit(p_add_full);
-        goto x;
-    default: return false;
-    }
+    if (at != ADDMOD) return false;
     LEAF_BLK(ADDMOD, 5);
     push_regs(c, {A0, A6, A7});
     c->r[A0] = (c->r[A0] & 0xFFFF0000u) | (c->r[A3] & 0xFFFFu);     // movx a3,a0
@@ -75,7 +53,6 @@ bool bgnd_addmod_at(gsp_t *c, Blocks &blk, uint32_t at)
     c->r[A8] = gsp_sub(c, c->r[A8], 8, 0);
     c->r[A0] = gsp_sub(c, c->r[A0], c->r[A6], 0);
     c->r[A7] = mov(c, c->r[A0]);
-sclp1:
     for (;;) {                                                      // #sclp1
         LEAF_BLK(0xFF81A500u, 4);
         c->r[A8] = gsp_add(c, c->r[A8], 1, 0);
@@ -118,10 +95,9 @@ sclp1:
         if (c->c) continue;                                         // y + h < top
         hit(p_add_new);
         LEAF_BLK(0xFF81A710u, 1);
-        call_original(c, ADDBLK, ADDMOD_AFTER_ADD1);                // callr bgnd_addblk
-        return false;
+        if (!game::call_cpp<game::add_background_block>(c)) return false;
+        if (c->c) { hit(p_add_full); goto x; }
     }
-sclp2:
     for (;;) {                                                      // #sclp2
         LEAF_BLK(0xFF81A750u, 4);
         c->r[A8] = gsp_add(c, c->r[A8], 1, 0);
@@ -163,8 +139,8 @@ sclp2:
         }
         hit(p_add_new);
         LEAF_BLK(0xFF81A920u, 1);
-        call_original(c, ADDBLK, ADDMOD_AFTER_ADD2);                // callr bgnd_addblk
-        return false;
+        if (!game::call_cpp<game::add_background_block>(c)) return false;
+        if (c->c) { hit(p_add_full); goto x; }
     }
 x:
     LEAF_BLK(0xFF81A950u, 2);                                       // #x
@@ -266,177 +242,6 @@ after_scan:
     return true;
 }
 
-// bgnd_addblk: block a7 of a module (a5 headers, a9 position, a10 palettes) gets an object (GETOBJ; none: the
-// original's #x), its bakbit a8 set, position / z / palette (pal_getf) / image / control from the map; z 80..99:
-// a routine of z_t (the original's, a native continuation after it); z 100+: a fixed z from #ztbl; then INSOBJ
-// (special z) or INSBOBJ. C clear.
-constexpr uint32_t AB_R_GETOBJ = 0xFF81A9D0u, AB_R_PAL = 0xFF81AD90u, AB_R_ZT = 0xFF81B060u, AB_R_INSOBJ = 0xFF81B1F0u,
-                   AB_R_INSB = 0xFF81B260u, AB_X = 0xFF81B2A0u, GETOBJ_A = 0xFF803200u, PAL_GETF_A = 0xFF815100u,
-                   INSOBJ_A = 0xFF803470u, INSBOBJ_A = 0xFF803430u, Z_T = 0xFF81B430u, ZTBL = 0xFF81B2E0u;
-Probe p_ab("bgnd_addblk"), p_ab_special("bgnd_addblk: a special z"), p_ab_none("bgnd_addblk: no object (the original)");
-bool addblk_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    switch (at) {
-    case ADDBLK: break;
-    case AB_R_GETOBJ: goto r_getobj;
-    case AB_R_PAL: goto r_pal;
-    case AB_R_ZT: goto r_zt;
-    case AB_R_INSOBJ: goto r_insobj;
-    case AB_R_INSB: goto r_insb;
-    default: return false;
-    }
-    hit(p_ab);
-    LEAF_BLK(ADDBLK, 2);
-    push_regs(c, {A0, A2, A3, A4});
-    call_original(c, GETOBJ_A, AB_R_GETOBJ);
-    return false;
-r_getobj:
-    LEAF_BLK(AB_R_GETOBJ, 1);
-    if (c->z) {
-        hit(p_ab_none);
-        continue_original(c, AB_X);
-        return false;
-    }
-    LEAF_BLK(0xFF81A9F0u, 41);
-    c->r[A14] = mov(c, gsp_sext(gsp_rd(c, c->r[A8], 8), 8));        // the bakbit
-    c->r[A14] |= 0x80;
-    c->z = c->r[A14] == 0;
-    gsp_wr(c, c->r[A8], 8, c->r[A14]);
-    gsp_st(c, c->r[A0] + OPLINK, 1, c->r[A8]);
-    c->r[A1] = 0;
-    c->z = 1;
-    gsp_st(c, c->r[A0] + 0x190, 0, c->r[A1]);                       // OID
-    gsp_st(c, c->r[A0] + 0xE0, 0, c->r[A1]);                        // OFLAGS
-    gsp_st(c, c->r[A0] + 0x20, 1, c->r[A1]);                        // OXVEL
-    gsp_st(c, c->r[A0] + 0x40, 1, c->r[A1]);                        // OYVEL
-    c->r[A1] = mov(c, 0x01000100u);
-    gsp_st(c, c->r[A0] + 0x240, 1, c->r[A1]);                       // OSCALE
-    c->r[A1] = mov_ld(c, c->r[A7] + MAP_X, 1);
-    c->r[A1] = gsp_addxy(c, c->r[A1], c->r[A9]);
-    gsp_st(c, c->r[A0] + OXPOS, 0, c->r[A1]);
-    c->r[A1] = gsp_srl(c, c->r[A1], 16);
-    gsp_st(c, c->r[A0] + OYPOS, 0, c->r[A1]);
-    c->r[A4] = mov_ld(c, c->r[A7], 0);                              // map_z,8: map_flags,4: map_pal,4
-    c->r[A3] = mov(c, c->r[A4]);
-    c->r[A3] = gsp_zext(c->r[A3], c->fs[0]);
-    c->z = c->r[A3] == 0;
-    c->r[A3] = gsp_srl(c, c->r[A3], 8);
-    gsp_st(c, c->r[A0] + 0xD0, 0, c->r[A3]);                        // OZPOS
-    c->r[A1] = mov_ld(c, c->r[A7] + MAP_HDR, 0);
-    c->r[A14] = (c->r[A14] & 0xFFFF0000u) | (c->r[A1] & 0xFFFFu);   // movx
-    c->r[A14] = gsp_sll(c, c->r[A14], 16);
-    c->r[A14] = gsp_srl(c, c->r[A14], 28);
-    c->r[A14] = gsp_sll(c, c->r[A14], 9);
-    c->r[A1] = gsp_sll(c, c->r[A1], 20);
-    c->r[A1] = gsp_srl(c, c->r[A1], 16);
-    c->r[A3] = mov(c, c->r[A1]);
-    c->r[A1] = gsp_sll(c, c->r[A1], 2);
-    c->r[A1] = gsp_add(c, c->r[A1], c->r[A3], 0);
-    c->r[A1] = gsp_add(c, c->r[A1], c->r[A5], 0);                   // the image header
-    c->r[A3] = mov(c, c->r[A4]);
-    c->r[A4] = gsp_sll(c, c->r[A4], 28);
-    c->r[A4] = gsp_srl(c, c->r[A4], 23);
-    c->r[A4] = gsp_add(c, c->r[A4], c->r[A14], 0);
-    c->r[A4] = gsp_add(c, c->r[A4], c->r[A10], 0);
-    c->r[A2] = mov(c, c->r[A0]);
-    c->r[A0] = mov_ld(c, c->r[A4], 1);                              // the palette
-    c->r[A4] = mov(c, c->r[A1]);
-    if (!game::call_cpp<game::get_foreground_palette>(c)) return false;
-r_pal:
-    LEAF_BLK(AB_R_PAL, 1);
-    if (c->z) {
-        LEAF_BLK(0xFF81ADA0u, 1);
-        c->r[A0] = 0;
-        c->z = 1;
-    }
-    LEAF_BLK(0xFF81ADB0u, 10);                                      // bsetpal
-    c->r[A0] = gsp_zext(c->r[A0], c->fs[0]);
-    c->z = c->r[A0] == 0;
-    gsp_st(c, c->r[A2] + 0x150, 1, c->r[A0]);                       // OPAL
-    c->r[A0] = mov(c, c->r[A2]);
-    c->r[A1] = mov(c, c->r[A4]);
-    gsp_st(c, c->r[A0] + OIMG, 1, c->r[A1]);
-    c->r[A4] = mov_ld(c, c->r[A1] + 0x40, 0);                       // MAP_CTRL
-    c->r[A4] |= 0x8002;
-    c->z = c->r[A4] == 0;
-    c->r[A3] = gsp_srl(c, c->r[A3], 4);
-    c->r[A3] = gsp_sll(c, c->r[A3], 30);
-    if (!c->c) {
-        LEAF_BLK(0xFF81AEA0u, 1);
-        c->r[A4] = gsp_add(c, c->r[A4], 1, 0);
-    }
-    LEAF_BLK(0xFF81AEB0u, 11);                                      // #trans
-    c->r[A3] = gsp_srl(c, c->r[A3], 26);
-    c->r[A4] |= c->r[A3];
-    c->z = c->r[A4] == 0;
-    c->r[A2] = mov_ld(c, c->r[A1], 1);                              // ISIZE
-    c->r[A1] += c->fs[1];
-    c->r[A3] = mov_ld(c, c->r[A1], 1);                              // SAG
-    c->r[A4] = gsp_zext(c->r[A4], c->fs[0]);
-    c->z = c->r[A4] == 0;
-    c->r[A1] = mov(c, c->r[A0]);
-    c->r[A1] = gsp_add(c, c->r[A1], 0x150, 0);                      // OSIZE+32
-    for (int r : {A2, A3, A4}) {                                    // mmtm a1,a2,a3,a4
-        c->r[A1] -= 32;
-        gsp_wr(c, c->r[A1], 32, c->r[r]);
-    }
-    c->r[A4] = mov_ld(c, c->r[A0] + 0xD0, 0);                       // OZPOS
-    gsp_sub(c, c->r[A4], 80, 0);
-    if (is_lt(c)) {
-        LEAF_BLK(0xFF81B230u, 1);                                   // #normz
-        call_original(c, INSBOBJ_A, AB_R_INSB);
-        return false;
-    }
-    hit(p_ab_special);
-    LEAF_BLK(0xFF81AFA0u, 2);
-    gsp_sub(c, c->r[A4], 100, 0);
-    if (!is_ge(c)) {
-        LEAF_BLK(0xFF81AFD0u, 6);
-        c->r[A14] = mov(c, c->r[A4]);
-        c->r[A14] = gsp_sub(c, c->r[A14], 80, 0);
-        c->r[A14] = gsp_sll(c, c->r[A14], 5);
-        c->r[A14] = gsp_add(c, c->r[A14], Z_T, 0);
-        c->r[A14] = mov_ld(c, c->r[A14], 1);
-        call_original(c, c->r[A14], AB_R_ZT);                       // call a14
-        return false;
-    r_zt:
-        LEAF_BLK(AB_R_ZT, 1);                                       // jruc #end_clever_stuff
-    } else {
-        LEAF_BLK(0xFF81B070u, 5);                                   // no_call_routine
-        c->r[A4] = gsp_sub(c, c->r[A4], 100, 0);
-        c->r[A4] = gsp_sll(c, c->r[A4], 4);
-        c->r[A4] = gsp_add(c, c->r[A4], ZTBL, 0);
-        c->r[A4] = mov_ld(c, c->r[A4], 0);
-        gsp_st(c, c->r[A0] + 0xD0, 0, c->r[A4]);
-    }
-    LEAF_BLK(0xFF81B100u, 7);                                       // #end_clever_stuff
-    c->r[A4] = mov_ld(c, c->r[A0] + 0xE0, 0);
-    c->r[A4] |= 0x4000;                                             // M_BOBJ
-    c->z = c->r[A4] == 0;
-    gsp_st(c, c->r[A0] + 0xE0, 0, c->r[A4]);
-    c->r[A4] = 0;
-    c->z = 1;
-    gsp_st(c, c->r[A0] + 0x20, 1, c->r[A4]);
-    gsp_st(c, c->r[A0] + 0x40, 1, c->r[A4]);
-    call_original(c, INSOBJ_A, AB_R_INSOBJ);
-    return false;
-r_insobj:
-    LEAF_BLK(AB_R_INSOBJ, 3);
-    goto tail;
-r_insb:
-    LEAF_BLK(AB_R_INSB, 3);
-tail:
-    c->c = 0;                                                       // clrc
-    pop_regs(c, {A4, A3, A2, A0});
-    leaf_rets(c);
-    return true;
-}
-template <uint32_t A>
-bool addblk_entry(gsp_t *c, Blocks &blk)
-{
-    return addblk_at(c, blk, A);
-}
-
 template <uint32_t A>
 bool ud1_entry(gsp_t *c, Blocks &blk)
 {
@@ -457,12 +262,11 @@ bool addmod_entry(gsp_t *c, Blocks &blk)
 
 bool register_bakgnd(const SymbolLookup &sym, std::string &error)
 {
-    game::bind_palette_allocation({sym, error});
     game::bind_background_blocks({sym, error});
     if (!error.empty()) return false;
     const std::pair<const char *, uint32_t> syms[] = {
         {"WORLDTL", WORLDTL}, {"SCRNTL", SCRNTL}, {"SCRNLR", SCRNLR}, {"BAKLST", BAKLST}, {"BAKMODS", BAKMODS},
-        {"BAKBITS", BAKBITS}, {"OFREE", OFREE}, {"bgnd_addblk", ADDBLK}};
+        {"BAKBITS", BAKBITS}, {"OFREE", OFREE}};
     for (const auto &[name, addr] : syms)
         if (need(sym, name, error) != addr) {
             if (error.empty()) error = std::string("BAKGND.ASM is not laid out as expected: ") + name;
@@ -475,14 +279,6 @@ bool register_bakgnd(const SymbolLookup &sym, std::string &error)
     const std::pair<uint32_t, gsp_native_fn> conts[] = {
         {UD1_AFTER_SCAN, leaf_entry<ud1_entry<UD1_AFTER_SCAN>>},
         {SCAN_AFTER_ADDMOD, leaf_entry<scanmod_entry<SCAN_AFTER_ADDMOD>>},
-        {ADDMOD_AFTER_ADD1, leaf_entry<addmod_entry<ADDMOD_AFTER_ADD1>>},
-        {ADDMOD_AFTER_ADD2, leaf_entry<addmod_entry<ADDMOD_AFTER_ADD2>>},
-        {ADDBLK, leaf_entry<addblk_entry<ADDBLK>>},
-        {AB_R_GETOBJ, leaf_entry<addblk_entry<AB_R_GETOBJ>>},
-        {AB_R_PAL, leaf_entry<addblk_entry<AB_R_PAL>>},
-        {AB_R_ZT, leaf_entry<addblk_entry<AB_R_ZT>>},
-        {AB_R_INSOBJ, leaf_entry<addblk_entry<AB_R_INSOBJ>>},
-        {AB_R_INSB, leaf_entry<addblk_entry<AB_R_INSB>>},
     };
     for (const auto &[addr, fn] : conts)
         if (!gsp_native_register(addr, 1, fn, "BAKGND (a return: continued natively)")) {

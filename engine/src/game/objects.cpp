@@ -22,7 +22,17 @@ uint32_t take_slot(gsp_t *c)
     return slot;
 }
 
-int allocate_object(gsp_t *c)
+uint32_t release_slot(gsp_t *c, uint32_t slot)
+{
+    wr_long(c, slot, rd_long(c, pool.free));
+    // FREEOBJ's postincrement and SUBK leave flags visible to assembly callers.
+    const auto released = gsp_sub(c, slot + c->fs[1], 32, 0);
+    wr_long(c, pool.free, released);
+    return released;
+}
+} // namespace
+
+bool allocate_sprite_slot(gsp_t *c)
 {
     const auto slot = take_slot(c);
     c->r[A0] = slot;
@@ -33,22 +43,12 @@ int allocate_object(gsp_t *c)
         wr_long(c, slot + D::ODATA_p, 0);
     } else {
         native::hit(exhausted);
-        if (!report_error(c, pool.error, 3)) return 1;
+        if (!report_error(c, pool.error, 3)) return false;
     }
     GSP_NZ(c, slot);
     c->v = 0;
-    return returns(c);
+    return true;
 }
-
-uint32_t release_slot(gsp_t *c, uint32_t slot)
-{
-    wr_long(c, slot, rd_long(c, pool.free));
-    // FREEOBJ's postincrement and SUBK leave flags visible to assembly callers.
-    const auto released = gsp_sub(c, slot + c->fs[1], 32, 0);
-    wr_long(c, pool.free, released);
-    return released;
-}
-} // namespace
 
 void bind_object_lists(const Symbols &s)
 {
@@ -378,7 +378,7 @@ bool register_object_lists(const SymbolLookup &sym, std::string &error)
         {s("GANIOF"), [](gsp_t *c) { animation_offset(c); return returns(c); }},
         {s("BEGINOBJ"), sprite_entry<begin_object>}, {s("BEGINOBJP"), sprite_entry<begin_palette_object>},
         {s("BEGINOBJW"), sprite_entry<begin_world_object>}, {s("BEGINOBJWP"), sprite_entry<begin_world_palette_object>},
-        {s("GETOBJ"), allocate_object}, {s("FREEOBJ"), [](gsp_t *c) {
+        {s("GETOBJ"), sprite_entry<allocate_sprite_slot>}, {s("FREEOBJ"), [](gsp_t *c) {
             native::hit(freed); c->r[A0] = release_slot(c, c->r[A0]); return returns(c);
         }},
         {s("INSOBJ"), [](gsp_t *c) { insert_object(c, ObjectList::foreground); return returns(c); }},

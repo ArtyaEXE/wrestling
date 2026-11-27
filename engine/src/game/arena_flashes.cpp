@@ -1,6 +1,7 @@
 // PROGRESS.ASM: camera flash processes during matches and on the prematch screens.
 #include "game/sound_effects.h"
 #include "game/mproc.h"
+#include "game/crowd_tracks.h"
 #include "game/objects.h"
 #include "game/game.h"
 #include "xlat/eq.h"
@@ -161,25 +162,6 @@ int camera_flash(gsp_t *c)
     return start_crowd_animation(c, camera.discard);
 }
 
-int start_crowd_flash(gsp_t *c)
-{
-    c->r[A14] = rd_word(c, arena.reduce);
-    GSP_NZ(c, c->r[A14]);
-    c->v = 0;
-    if (c->r[A14]) return returns(c);
-    if (!gsp_sub(c, rd_word(c, camera.state), eq::game::INPREGAME2, 0)) {
-        native::hit(watcher);
-        const auto a0 = c->r[A0], a1 = c->r[A1], a7 = c->r[A7], a8 = c->r[A8];
-        c->r[A8] = c->r[A0];
-        if (!call_cpp<create_process>(c, {{A1, 0}, {A7, camera.process}}, 5)) return 1;
-        c->r[A0] = a0;
-        c->r[A1] = a1;
-        c->r[A7] = a7;
-        c->r[A8] = a8;
-    }
-    return returns(c);
-}
-
 int hide_crowd_flash(gsp_t *c)
 {
     native::hit(crowd_flash);
@@ -199,6 +181,22 @@ int show_crowd_flash(gsp_t *c)
 
 } // namespace
 
+bool attach_crowd_flash(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A14] = rd_word(c,arena.reduce);
+    set_result_flags(c,r[A14]);
+    if (r[A14]) return true;
+    if (!gsp_sub(c, rd_word(c, camera.state), eq::game::INPREGAME2, 0)) {
+        native::hit(watcher);
+        for (int reg : {A0,A1,A7,A8}) gsp_push(c,r[reg]);
+        r[A8] = r[A0];
+        if (!create(c,0,camera.process)) return false;
+        for (int reg : {A8,A7,A1,A0}) r[reg] = gsp_pop(c);
+    }
+    return true;
+}
+
 int resume_flash_parent(gsp_t *c, uint32_t parent)
 {
     if (parent == camera.repeat) return hide_crowd_flash(c);
@@ -210,9 +208,8 @@ int resume_flash_parent(gsp_t *c, uint32_t parent)
     return 1;
 }
 
-bool register_arena_flashes(const SymbolLookup &sym, std::string &error)
+void bind_arena_flashes(const Symbols &s)
 {
-    const Symbols s{sym, error};
     bind_sound_effects(s);
     bind_process_lists(s);
     bind_object_lists(s);
@@ -224,17 +221,23 @@ bool register_arena_flashes(const SymbolLookup &sym, std::string &error)
               s("DO_CROWD_FLASH"), s("CROWD_FLASH_ANIM"), s("PROGRESS::DO_CROWD_FLASH.wake"),
               s("dont_bother") - 48, s("ANIM_CROWD") - 48};
     if (camera.discard != s("__blk318#1") + 144 || camera.repeat != camera.wake + 288) {
-        error = "PROGRESS: flash process return moved";
-        return false;
+        s.error = "PROGRESS: flash process return moved";
+        return;
     }
     arena = {s("FLASH_FLAG"), s("reduce_bog"), s("WORLDTLY"), s("PSTATUS"), s("NUM_OPPS"), s("SET_GAME_FLASHES"),
              s("RANDOM_GAME_FLASHES"), s("PRCSLP"), s("SUCIDE")};
+}
+
+bool register_arena_flashes(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_arena_flashes(s);
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
         {s("maybe_do_flashes"), wait_for_high_camera, "maybe_do_flashes"},
         {camera_check_wake, check_high_camera, "maybe_do_flashes: check"},
         {camera_cooldown_wake, wait_for_high_camera, "maybe_do_flashes: cooldown"},
-        {s("DO_FLASH"), start_crowd_flash, "DO_FLASH"}, {camera.process, hide_crowd_flash, "DO_CROWD_FLASH"},
+        {s("DO_FLASH"), [](gsp_t *c){return attach_crowd_flash(c) ? returns(c) : 1;}, "DO_FLASH"}, {camera.process, hide_crowd_flash, "DO_CROWD_FLASH"},
         {camera.wake, show_crowd_flash, "DO_CROWD_FLASH: wake"},
         {arena.flash, camera_flash<true>, "RANDOM_GAME_FLASHES"}, {s("RANDOM_FLASHES"), camera_flash<false>, "RANDOM_FLASHES"},
         {s("START_FLASHES"), flash_request_entry<false>, "START_FLASHES"}, {s("START_HI_FLASHES"), flash_request_entry<true>, "START_HI_FLASHES"},

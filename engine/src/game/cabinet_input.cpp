@@ -1,4 +1,5 @@
 // WRESTLE.ASM switch queue and player start buttons, AUDIT.ASM coin drop timer.
+#include "game/lifebar.h"
 #include "game/cmos.h"
 #include "game/sound_effects.h"
 #include "game/sound_port.h"
@@ -17,14 +18,14 @@ native::Probe popped("switch_unstack: an event"), created("switch_unstack: a pro
 
 struct {
     uint32_t flags, counter, mode, fraction, sound_enable, slam;
-    uint32_t sound, audit, pricing, add_credit, update_msg, wake;
+    uint32_t sound, audit, pricing, add_credit, wake;
 } coin;
 
 int wait_for_coin(gsp_t *c) { return sleep(c, cabinet.sleep, 1, coin.wake); }
 
 int finish_credit(gsp_t *c)
 {
-    if (!call(c, coin.update_msg)) return 1;
+    if (!call_cpp<redraw_credit_panel>(c)) return 1;
     if (!rd_word(c, cabinet.players) && rd_word(c, cabinet.state) == eq::game::INAMODE)
         return start_credit_screen(c);
     return die(c, cabinet.suicide);
@@ -250,12 +251,13 @@ void bind_switch_events(const Symbols &s)
 bool register_cabinet_input(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_credit_panel(s);
     bind_sound_effects(s);
     bind_process_lists(s);
     bind_switch_events(s);
     coin = {s("C_FLAGS"), s("COINCNTR"), s("COUNTER_MODE"), s("C_FRAC"), s("SOUNDSUP"),
             s("SLAM_P"), s("getcoin"), s("AUD1"), s("GET_CSPT"), s("ADJUST_CREDITS"),
-            s("update_credit_msg"), s("AUDIT::COIN_LOOP.wake")};
+            s("AUDIT::COIN_LOOP.wake")};
     start = {{s("p1winstreak"), s("p2winstreak")}, {s("p1winstreakd"), s("p2winstreakd")},
              {s("p1ws_award"), s("p2ws_award")}, s("entered_inits"), s("process_ptrs"), s("MATCH_TIMERS"),
              s("OLD_PSTATUS"), s("rst_winstreak_awards"), s("reset_dufus_msgs"), s("clear_icon_total"),

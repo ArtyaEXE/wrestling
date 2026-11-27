@@ -61,6 +61,8 @@ CCCC
 GET_CREDITS
 CR_STRTP
 CR_CONTP
+start_credbox
+update_credit_msg
 civanic
 civani
 DIRQ

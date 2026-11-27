@@ -190,7 +190,7 @@ def guest_call_returns(asm):
         'main': {'dirq': 'switch_stack'},
         'crowd': {'__blk5#_code': 'a0'},
         'award': {'__blk325#lpa': 'anim_crowd'},
-        'lifebar': {'__blk233#flsh': 'anim_crowd', 'we_set_xpos': 'beginobj', 'we_have_numbers': 'beginobj',
+        'lifebar': {'__blk355#cont': 'beginobj', '__blk355#freep': 'beginobj', '__blk233#flsh': 'anim_crowd', 'we_set_xpos': 'beginobj', 'we_have_numbers': 'beginobj',
                     'no_repos_this_num': 'beginobj', 'bar_set': 'beginobj', 'move_it_off': 'delobja8',
                     'no_a10_3': 'delobja8', 'do_combo_flash_again': 'anim_crowd', '__blk365#p1': 'beginobj', '__blk365#deldie': 'delobja8',
                     '__blk375#begin_obj': 'beginobjp', 'loop_rounds_on': 'wait_on_butn',
@@ -308,7 +308,7 @@ def equates_header(asm):
                     'ADJ_SIZE', 'ADJUSTORG', 'CREDITS', 'COIN_CKSUM_START', 'COIN_CKSUM_BYTES', 'COIN_CKSUM',
                     'COIN_SELECT', 'ADJUST_SELECT'):
                 continue
-            if f == 'lifebar.asm' and name not in ('LIFE_MAX', 'PLT_LIFE', 'PLT_SIZE', 'PLT_COMBO_SIZE', 'MD_LINK', 'MD_LIFE', 'MD_NAME', 'MD_COMBO', 'MD_SIZE', 'PLT_CLIFE'):
+            if f == 'lifebar.asm' and name not in ('LIFE_MAX', 'PLT_LIFE', 'PLT_SIZE', 'PLT_COMBO_SIZE', 'MD_LINK', 'MD_LIFE', 'MD_NAME', 'MD_COMBO', 'MD_SIZE', 'PLT_CLIFE', 'P1CNTR', 'P2CNTR', 'P1STATE', 'P2STATE'):
                 continue
             if f == 'pal.asm' and name != 'FPALSZ':
                 continue

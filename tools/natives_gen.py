@@ -84,16 +84,6 @@ def modewait_lines():
     return out
 
 
-def secret_actions_lines():
-    inc = open(os.path.join(SRC, "secret_actions_tables.inc")).read()
-    out = []
-    for m in re.finditer(r'\{0x([0-9A-F]{8})u, 0x[0-9A-F]+u, \d+, 0x[0-9A-F]{8}u, 0x[0-9A-F]{8}u, 0x([0-9A-F]{8})u, '
-                         r'.*"(\w+ [^"]+)"\},', inc):
-        out.append(f"0x{m.group(1)}   # {m.group(3)}: secret action opening")
-        out.append(f"0x{m.group(2)}   # {m.group(3)}: secret action, return of get_opp_plyrmode")
-    return out
-
-
 def rets_blocks_lines(existing):
     inc = open(os.path.join(SRC, "rets_blocks_tables.inc")).read()
     out = []
@@ -111,9 +101,7 @@ def main():
           "(tables from tools/holds.py)\n" + "\n".join(holds_lines()) + "\n" +
           "\n# watchers.cpp: WAITSWITCH_DWN instances (tables from tools/watchers.py)\n" +
           "\n".join(watchers_lines()) + "\n" +
-          "\n# watchers.cpp: mode wait loops (tables from tools/modewait.py)\n" + "\n".join(modewait_lines()) + "\n" +
-          "\n# secret_actions.cpp: the opening of secret move actions (tables from tools/secret_actions.py)\n" +
-          "\n".join(secret_actions_lines()) + "\n")
+          "\n# watchers.cpp: mode wait loops (tables from tools/modewait.py)\n" + "\n".join(modewait_lines()) + "\n")
     # the generic rets entries only where nothing else is listed (rets_blocks.cpp registers last and skips those)
     existing = set()
     for line in t.splitlines():

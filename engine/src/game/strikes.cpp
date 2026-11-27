@@ -8,10 +8,11 @@
 // list of such steps here, read from the source with the values the assembler gives; a target the reader does not
 // take (any other code) is still the original's, called as it would be jumped to: at the same level.
 //
-// Every chain and move is reachable from the original's code (call a0 from a button table): each address has its
-// native entry. The registers and flags are the original's.
+// The eight secret-move tables supply the held-button conditions and actions. The game enters these through
+// the tables. Their internal branches and local calls share the move interpreter and its register state.
 #include "game/award_icons.h"
 #include "game/holds.h"
+#include "game/held_controls.h"
 #include "game/announcer_queue.h"
 #include "game/sound_effects.h"
 #include <string>
@@ -55,12 +56,13 @@ struct Prog {
     uint32_t addr;
     int w;
     int first, n;
+    bool external_entry;
 };
 
 #include "xlat/moves.inc"
 
 struct Addr {
-    uint32_t get_opp_plyrmode, round_award, hold_reversal;
+    uint32_t get_opp_plyrmode, round_award, hold_reversal, opponent, punch, power_punch, power_kick, ignore, endless;
 } A;
 
 std::unordered_map<uint32_t, const Chain *> chains;
@@ -114,7 +116,22 @@ bool call_move_routine(gsp_t *c, uint32_t address)
 {
     if (address == A.round_award) return call_cpp<add_round_icons>(c);
     if (address == A.hold_reversal) return call_cpp<check_hold_reversal>(c);
-    return call(c,address);
+    if (address == A.endless) return call_cpp<stop_endless_sound>(c);
+    if (progs.find(address) != progs.end()) {
+        const Frame frame(c);
+        return run_move(c,address);
+    }
+    void (*routine)(gsp_t *) = nullptr;
+    if (address == A.get_opp_plyrmode) routine = get_opp_plyrmode;
+    else if (address == A.opponent) routine = get_opp_process;
+    else if (address == A.punch) routine = get_punch_dtime;
+    else if (address == A.power_punch) routine = get_powerp_dtime;
+    else if (address == A.power_kick) routine = get_powerk_dtime;
+    else if (address == A.ignore) routine = ck_ignore;
+    if (!routine) return call(c,address);
+    const Frame frame(c);
+    routine(c);
+    return !c->stop;
 }
 
 enum class End { Rets, Jump, Stopped };
@@ -282,7 +299,7 @@ bool run_move(gsp_t *c, uint32_t addr)
         if (const auto ch = chains.find(addr); ch != chains.end()) {
             hit(p_chain);
             const Chain &k = *ch->second;
-            if (!call(c, A.get_opp_plyrmode)) return false;  // JJXM_INIT
+            { const Frame frame(c); get_opp_plyrmode(c); }  // JJXM_INIT
             c->r[A1] = rd_word(c, c->r[A13] + P::CLOSEST_XDIST);
             c->r[A2] = rd_word(c, c->r[A13] + P::CLOSEST_ZDIST);
             const JEntry *e = kJEntries + k.first, *end = e + k.n;
@@ -344,7 +361,11 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
     bind_sound_effects(s);
     bind_award_icons(s);
     bind_endless_sound(s);
-    A = {s("get_opp_plyrmode"),s("round_award"),s("bozo_check")};
+    bind_input_durations(s);
+    bind_process_ptrs(s);
+    bind_input_direction(s);
+    A = {s("get_opp_plyrmode"),s("round_award"),s("bozo_check"),s("get_opp_process"),
+         s("get_punch_dtime"),s("get_powerp_dtime"),s("get_powerk_dtime"),s("ck_ignore"),s("FIND_AND_KILL_ENDLESS")};
     if (!error.empty()) return false;
     for (const Chain &k : kChains) chains[k.addr] = &k;
     for (const Prog &p : kProgs) progs[p.addr] = &p;
@@ -354,7 +375,7 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
             return false;
         }
     for (const auto &[addr, p] : progs)  // (a handler written in C++ by hand - moves.cpp - has its address already)
-        if (!gsp_native_find(addr) && !gsp_native_register(addr, 1, entry, "a wrestler's move (C++)")) {
+        if (p->external_entry && !gsp_native_find(addr) && !gsp_native_register(addr, 1, entry, "a wrestler's move (C++)")) {
             error = "cannot register a wrestler's move";
             return false;
         }

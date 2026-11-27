@@ -174,6 +174,9 @@ void update_durations(gsp_t *c, uint32_t bits, uint32_t address, unsigned count)
 } // namespace
 
 void get_punch_dtime(gsp_t *c) { read_duration(c, durations.punch); }
+void get_powerp_dtime(gsp_t *c) { read_duration(c, durations.power_punch); }
+void get_powerk_dtime(gsp_t *c) { read_duration(c, durations.power_kick); }
+void bind_input_direction(const Symbols &s) { A.mv_tbl = s("mv_tbl"); }
 
 // Duration tables have one word per wrestler for each button or direction.
 void update_joy_dtime(gsp_t *c)
@@ -537,9 +540,9 @@ bool register_wrestle_leaves(const SymbolLookup &sym, std::string &error)
         {"get_process_ptr", entry<get_process_ptr>},
         {"update_joy_dtime", entry<update_joy_dtime>},
         {"get_block_dtime", [](gsp_t *c) { read_duration(c, durations.block); return returns(c); }},
-        {"get_powerp_dtime", [](gsp_t *c) { read_duration(c, durations.power_punch); return returns(c); }},
+        {"get_powerp_dtime", entry<get_powerp_dtime>},
         {"get_kick_dtime", [](gsp_t *c) { read_duration(c, durations.kick); return returns(c); }},
-        {"get_powerk_dtime", [](gsp_t *c) { read_duration(c, durations.power_kick); return returns(c); }},
+        {"get_powerk_dtime", entry<get_powerk_dtime>},
         {"get_punch_dtime", entry<get_punch_dtime>},
         {"get_start_cur", entry<get_start_cur>},
         {"get_start_down", entry<get_start_down>},

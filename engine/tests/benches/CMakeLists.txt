@@ -130,6 +130,7 @@ target_compile_definitions(bench_getup_meter PRIVATE WWF_BENCH_IMAGES="${bench_i
 module_bench(rare_animation state motion)
 target_sources(bench_rare_animation PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 
+module_bench(secret_actions actions)
 module_bench(powerup_codes codes players)
 add_dependencies(check_powerup_codes ladder_fixture)
 target_compile_definitions(bench_powerup_codes PRIVATE WWF_BENCH_IMAGES="${bench_images}")

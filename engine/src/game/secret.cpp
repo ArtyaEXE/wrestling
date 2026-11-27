@@ -1,7 +1,7 @@
 // The secret moves (WRESTLE.ASM check_secret_moves), rewritten in C++.
 //
-// a11 = the wrestler's secret move list: a condition routine (`call a0`: its carry set - no secret move this tick;
-// the wrestler module's own code, still the original's), then tables of joystick sequences, 0-terminated. Nothing
+// A11 points to the fighter's held-button condition followed by a zero-terminated list of input sequences.
+// A set carry from the condition skips the sequence scan for this tick. Nothing
 // while immobilized, dizzy, waiting for an animation or getting up. On a tick his switches changed, each table is
 // matched against the player's recent switch history (wrest_joystat: 8 entries of time:switches, newest first): a
 // table's first entry must be in the newest; each step skips history entries its mask hides; all steps found within
@@ -78,7 +78,7 @@ bool tables(gsp_t *c)
                 }
                 hit(p_move);
                 r[A0] = load(c, r[A2], 1);
-                return jump(c, r[A0]);
+                return run_move(c, r[A0]);
             }
             r[A1] = load(c, r[A2]);
             r[A2] += 16;
@@ -108,7 +108,10 @@ bool check_secret_moves(gsp_t *c)
     if ((r[A14] = load(c, r[A13] + P::GETUP_TIME)) != 0) return true;
     r[A0] = load(c, r[A11], 1);
     r[A11] += 32;
-    if (!call(c, r[A0])) return false;  // the wrestler's condition
+    {
+        const Frame frame(c);
+        if (!run_move(c, r[A0])) return false;
+    }
     if (c->c) {
         hit(p_cond_no);
         return true;

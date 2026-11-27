@@ -196,7 +196,6 @@ bool register_collis(const SymbolLookup &sym, std::string &error);
 bool register_game_loop(const SymbolLookup &sym, std::string &error);
 bool register_waits(const SymbolLookup &sym, std::string &error);
 bool register_watchers(const SymbolLookup &sym, std::string &error);
-bool register_secret_actions(const SymbolLookup &sym, std::string &error);
 bool register_rets_blocks(const SymbolLookup &sym, std::string &error);
 
 }  // namespace wwf::native

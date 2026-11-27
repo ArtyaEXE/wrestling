@@ -37,6 +37,7 @@ module_bench(arena_flashes shake shake_lifetime camera_flash crowd_flash flash h
 module_bench(attract_scenes attract_scene rotating_text button_wait)
 module_bench(cabinet_input switch_queue coin_chutes cabinet_input)
 module_bench(camera camera)
+module_bench(collision overlap)
 module_bench(channel_volume sound_port channel_volume)
 module_bench(cmos values power_on)
 module_bench(cabinet_credits accounting)

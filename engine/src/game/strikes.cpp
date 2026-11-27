@@ -76,15 +76,6 @@ Probe p_chain("strikes (C++): a JJXM chain"), p_near("strikes (C++): chain: near
 
 int32_t s32(uint32_t v) { return static_cast<int32_t>(v); }
 
-// JRUC into the original's code at our own level (see moves.cpp).
-bool jump(gsp_t *c, uint32_t addr)
-{
-    const uint32_t kept = rd_long(c, c->r[SP]);
-    const bool ok = call(c, addr, {}, 0);
-    wr_long(c, c->r[SP], kept);
-    return ok;
-}
-
 // The TMS34010's jump conditions (xisa.CONDS).
 bool cond(const gsp_t *c, uint8_t cc)
 {

@@ -38,15 +38,6 @@ uint32_t load(gsp_t *c, uint32_t addr, int field = 0)
     return v;
 }
 
-// JRUC / JUMP into the original's code at our own level: its RETS ends us.
-bool jump(gsp_t *c, uint32_t addr)
-{
-    const uint32_t kept = rd_long(c, c->r[SP]);
-    const bool ok = call(c, addr, {}, 0);
-    wr_long(c, c->r[SP], kept);
-    return ok;
-}
-
 // After the condition: the tables (false: the machine stopped).
 bool tables(gsp_t *c)
 {

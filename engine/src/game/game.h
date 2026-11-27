@@ -74,6 +74,16 @@ inline bool call(gsp_t *c, uint32_t addr, std::initializer_list<std::pair<int, u
     return ok;
 }
 
+// JRUC / JUMP lends the caller's return slot to a synchronous guest call at the same depth.
+inline bool jump(gsp_t *c, uint32_t addr)
+{
+    const auto slot = c->r[SP], saved = rd_long(c, slot);
+    const bool ok = call(c, addr, {}, 0);
+    wr_long(c, slot, saved);
+    if (!ok) c->r[SP] += 32; // The faulting target has not popped its return.
+    return ok;
+}
+
 // A direct call retains the original call depth for palette and diagnostic routines.
 template<bool (*Routine)(gsp_t *)>
 bool call_cpp(gsp_t *c, std::initializer_list<std::pair<int, uint32_t>> regs = {}, unsigned depth = 1)

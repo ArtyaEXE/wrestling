@@ -214,7 +214,6 @@ bool register_watchers(const SymbolLookup &sym, std::string &error);
 bool register_movers(const SymbolLookup &sym, std::string &error);
 bool register_secret_actions(const SymbolLookup &sym, std::string &error);
 bool register_rets_blocks(const SymbolLookup &sym, std::string &error);
-bool register_snd_update(const SymbolLookup &sym, std::string &error);
 bool register_ropes(const SymbolLookup &sym, std::string &error);
 bool register_anim_draw(const SymbolLookup &sym, std::string &error);
 bool register_sound(const SymbolLookup &sym, std::string &error);

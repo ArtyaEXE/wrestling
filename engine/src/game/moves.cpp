@@ -91,16 +91,6 @@ int32_t s32(uint32_t v) { return static_cast<int32_t>(v); }
 uint32_t my(gsp_t *c, uint32_t field) { return rd_word(c, c->r[A13] + field); }
 void set_my(gsp_t *c, uint32_t field, uint32_t v) { wr_word(c, c->r[A13] + field, v); }
 
-// JRUC into the original's code at the C++ routine's own level: its RETS ends the routine. (The slot of the return
-// address is lent to the call and given back.)
-bool jump(gsp_t *c, uint32_t addr)
-{
-    const uint32_t kept = rd_long(c, c->r[SP]);
-    const bool ok = call(c, addr, {}, 0);
-    wr_long(c, c->r[SP], kept);
-    return ok;
-}
-
 // SETMODE (MACROS.H): the mode, unless dead. A0 kept (PUSH / PULL).
 void setmode(gsp_t *c, uint32_t mode)
 {

@@ -38,6 +38,7 @@ module_bench(attract_scenes attract_scene rotating_text button_wait)
 module_bench(cabinet_input switch_queue coin_chutes cabinet_input)
 module_bench(camera camera)
 module_bench(channel_volume sound_port channel_volume)
+module_bench(sound_tick tune)
 module_bench(credit_screen credit_screen)
 module_bench(crowd_animation combo_flash combo_lifetime crowd_anim spectator)
 # Use the translated ATTRACT module with an ERRORLOG observation point in the benches that exercise it.

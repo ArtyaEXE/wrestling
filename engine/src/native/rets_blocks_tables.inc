@@ -46,7 +46,6 @@ const uint32_t rets_blocks[] = {
     0xFF874100u,  // SPECIAL: after calla GETPRC
     0xFF890B80u,  // AWARD: after callr rst_awards
     0xFF8ABC50u,  // DCSSOUND: after calla GETPRC
-    0xFF8ADE80u,  // DCSSOUND: after callr do_tune_commands
     0xFF8AF570u,  // DCSSOUND: after calla ADD_VOICE
     0xFF8AF8F0u,  // DCSSOUND: after calla ADD_VOICE
     0xFF8B2050u,  // DCSSOUND: after calla GETPRC

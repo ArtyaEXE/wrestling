@@ -200,9 +200,7 @@ pal_clean
 pal_find
 IGNORE_THIS_PAL
 snd_update
-0xFF8ADA60   # snd_update: return of callr do_tune_commands (chan 1)
-0xFF8ADBC0   # snd_update: return of callr do_tune_commands (chan 2)
-0xFF8ADD20   # snd_update: return of callr do_tune_commands (chan 3)
+do_tune_commands
 react_debris2
 SPECIAL::__blk1116.lp.wake
 0xFF81A180   # BGND_UD1: return of callr bgnd_scanmod
@@ -241,11 +239,6 @@ HSTD::no_need_for_timer.wake
 HSTD::select_set.wake
 clock_digits
 SELECT::__blk355.loop.wake
-0xFF8AD940   # snd_update: channel 1 (after the quantum ran out there)
-0xFF8ADAA0   # snd_update: sup2
-0xFF8ADC00   # snd_update: sup3
-0xFF8ADD60   # snd_update: sup4
-supexit
 WRESTLE::DO_SET_IMAGES.wake
 ATTRACT::MOVE_BACK_OFF_SCREEN.wake
 ck_octopus2
@@ -2202,7 +2195,6 @@ bozo_check
 0xFF874100   # rets block: SPECIAL: after calla GETPRC
 0xFF890B80   # rets block: AWARD: after callr rst_awards
 0xFF8ABC50   # rets block: DCSSOUND: after calla GETPRC
-0xFF8ADE80   # rets block: DCSSOUND: after callr do_tune_commands
 0xFF8AF570   # rets block: DCSSOUND: after calla ADD_VOICE
 0xFF8AF8F0   # rets block: DCSSOUND: after calla ADD_VOICE
 0xFF8B2050   # rets block: DCSSOUND: after calla GETPRC

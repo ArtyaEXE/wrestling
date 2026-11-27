@@ -1,5 +1,6 @@
 // MPROC.ASM: a sleeping process keeps its resume PC, four locals and its own stack pointer in its slot.
 #include "game/mproc.h"
+#include "game/sound_tick.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -20,7 +21,7 @@ native::Probe timer_tick("L_TIMER"), attract_tick("L_TIMER: attract: octopus che
 struct { uint32_t objects, wait; } queue;
 native::Probe dispatch("process_dispatch"), swapped("process_dispatch: sort: swap"),
     another_pass("process_dispatch: sort again"), display_wait("process_dispatch: waiting for the display interrupt");
-struct { uint32_t after_dispatch, random, sound, count; } main_loop;
+struct { uint32_t after_dispatch, random, count; } main_loop;
 native::Probe main_tick("mainlp: a tick"), main_error("mainlp: process pointer still set");
 enum class Allocation { after, before, special };
 
@@ -201,7 +202,7 @@ int finish_main_tick(gsp_t *c)
     random = gsp_rl(c, random, r[A14] & 31);
     r[A1] = gsp_add(c, random, r[SP], 0);
     wr_long(c, main_loop.random, r[A1]);
-    if (!call_cpp<drain_switch_events>(c) || !call(c, main_loop.sound)) return 1; // TODO(snd_update): call -> C++.
+    if (!call_cpp<drain_switch_events>(c) || !call_cpp<advance_sound_tick>(c)) return 1;
     r[A0] = gsp_add(c, rd_long(c, main_loop.count), 1, 0);
     wr_long(c, main_loop.count, r[A0]);
     return begin_main_loop(c);
@@ -388,7 +389,8 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_process_lists(s);
     bind_switch_events(s);
-    main_loop = {s("WRESTLE::mainlp.after_process_dispatch"), s("RAND"), s("snd_update"), s("PCNT")};
+    bind_sound_tick(s);
+    main_loop = {s("WRESTLE::mainlp.after_process_dispatch"), s("RAND"), s("PCNT")};
     queue = {s("OBJLST"), s("__blk2#lp2")};
     timer = {s("GAMSTATE"), s("_switch_addr"), s("OCT_FLG"), s("dirqtimer"), s("playtimer"), s("octopus_page"), s("audit_ud")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {

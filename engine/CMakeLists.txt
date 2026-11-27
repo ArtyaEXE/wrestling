@@ -98,7 +98,6 @@ add_library(wwf_runtime OBJECT
   src/native/movers.cpp
   src/native/secret_actions.cpp
   src/native/rets_blocks.cpp
-  src/native/snd_update.cpp
   src/game/match_timer.cpp
   src/game/wrestler.cpp
   src/game/confine.cpp
@@ -126,6 +125,7 @@ add_library(wwf_runtime OBJECT
   src/game/cabinet_input.cpp
   src/game/credit_screen.cpp
   src/game/sound_port.cpp
+  src/game/sound_tick.cpp
   src/game/channel_volume.cpp
   src/game/dcs_logo.cpp
   src/game/text_render.cpp

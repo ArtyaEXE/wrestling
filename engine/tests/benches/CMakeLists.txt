@@ -127,6 +127,7 @@ add_dependencies(check_getup_meter ladder_fixture)
 target_sources(bench_getup_meter PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 target_compile_definitions(bench_getup_meter PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 
+module_bench(animation_checks conditions)
 module_bench(rare_animation state motion)
 target_sources(bench_rare_animation PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 

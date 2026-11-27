@@ -11,6 +11,7 @@
 // original does. Either way the interpreter runs at the original's stack depth.
 #include "game/ropes.h"
 #include "game/animation_motion.h"
+#include "game/animation_checks.h"
 #include "game/sound_port.h"
 #include "game/held_controls.h"
 #include "game/award_icons.h"
@@ -328,7 +329,7 @@ struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 16> callbacks;
+std::array<AnimationCallback, 31> callbacks;
 
 template<bool (*F)(gsp_t *)> bool invoke_callback(gsp_t *c) { return call_cpp<F>(c); }
 
@@ -2249,6 +2250,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
          s("round_tickcount"),
          s("PCNT"), s("__blk480#ok"), s("__blk480#ok2")};
     bind_animation_motion(s);
+    bind_animation_checks(s);
     bind_held_controls(s);
     bind_process_lists(s);
     bind_process_ptrs(s);
@@ -2260,6 +2262,21 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         bool (*invoke)(gsp_t *);
         gsp_native_fn entry;
     } scripts[] = {
+        {"no_bk_xvel", invoke_callback<stop_backward_slide>, entry<stop_backward_slide>},
+        {"__blk231#no_bk_xvel", invoke_callback<stop_backward_motion>, entry<stop_backward_motion>},
+        {"halve_bk_xvel", invoke_callback<halve_backward_speed>, entry<halve_backward_speed>},
+        {"ckzpos", invoke_callback<drift_from_ropes>, entry<drift_from_ropes>},
+        {"set_xdrift", invoke_callback<drift_to_center>, entry<drift_to_center>},
+        {"check_xvel", invoke_callback<avoid_side_rope>, entry<avoid_side_rope>},
+        {"__blk1502#check_xvel", invoke_callback<drive_forward>, entry<drive_forward>},
+        {"skick_delay", invoke_callback<super_kick_delay>, entry<super_kick_delay>},
+        {"fling_delay", invoke_callback<fling_delay>, entry<fling_delay>},
+        {"hiptoss_delay", invoke_callback<hip_toss_delay>, entry<hip_toss_delay>},
+        {"am_I_dead", invoke_callback<check_dead_mode>, entry<check_dead_mode>},
+        {"__blk429#ko_if_drone", invoke_callback<knock_out_drone>, entry<knock_out_drone>},
+        {"__blk429#set_pinable_bit", invoke_callback<allow_pin>, entry<allow_pin>},
+        {"check_raisearm_bit", invoke_callback<check_victory_pose>, entry<check_victory_pose>},
+        {"clear_opp_counts", invoke_callback<clear_held_buttons>, entry<clear_held_buttons>},
         {"DO_EYES", invoke_callback<scatter_eyes>}, {"BROKEN_ARM_BLOOD", invoke_callback<broken_arm_blood>},
         {"create_bucket_salt", invoke_callback<request_salt_bucket>},
         {"HIT_THE_MAT", invoke_callback<play_heavy_landing>}, {"WALK_SOUND", invoke_callback<play_walking_step>},

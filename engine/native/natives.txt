@@ -2575,3 +2575,20 @@ RAZOR::__blk198.loop1.wake
 shn_charge_suplex
 SHAWN::__blk296.loop1.wake
 ck_ignore_a8
+
+# Motion, timing and status callbacks from the animation sequences.
+no_bk_xvel
+__blk231#no_bk_xvel
+halve_bk_xvel
+ckzpos
+set_xdrift
+check_xvel
+__blk1502#check_xvel
+skick_delay
+fling_delay
+hiptoss_delay
+am_I_dead
+__blk429#ko_if_drone
+__blk429#set_pinable_bit
+check_raisearm_bit
+clear_opp_counts

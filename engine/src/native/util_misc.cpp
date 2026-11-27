@@ -75,28 +75,6 @@ bool anyone_bucking(gsp_t *c, Blocks &blk)
     return true;
 }
 
-// DCSSOUND.ASM SMALL_RUN: one of 3 running sounds at random (RNDRNG0: the original's native entry, a continuation).
-constexpr uint32_t SMALL_RUN = 0xFF8B5BA0u, SR_R_RND = 0xFF8B5BE0u, SR_RETS = 0xFF8B5C60u;
-bool small_run_at(gsp_t *c, Blocks &blk, bool after)
-{
-    if (!after) {
-        LEAF_BLK(SMALL_RUN, 2);
-        c->r[A0] = 2;                                               // movk
-        call_original(c, 0xFF80FD40u, SR_R_RND);                    // calla RNDRNG0
-        return false;
-    }
-    LEAF_BLK(SR_R_RND, 4);
-    c->r[A0] = gsp_sll(c, c->r[A0], 4);
-    c->r[A0] = gsp_add(c, c->r[A0], 0xFF8B5CA0u, 0);                // small_run_sounds
-    c->r[A0] = mov_ld(c, c->r[A0], 0);
-    if (!call_leaf(c, SR_RETS, triple_sound)) return false;
-    LEAF_BLK(SR_RETS, 1);
-    leaf_rets(c);
-    return true;
-}
-bool small_run(gsp_t *c, Blocks &blk) { return small_run_at(c, blk, false); }
-bool small_run_after(gsp_t *c, Blocks &blk) { return small_run_at(c, blk, true); }
-
 // AWARD.ASM dufus_msg_off: a1 = message 1..32: its bit off in the player's dufus message flags (drones: nothing).
 // Registers kept.
 constexpr uint32_t DUFUS_MSG_OFF = 0xFF896520u, P1DUFUS = 0x01116C20u, P2DUFUS = 0x01116C40u;
@@ -491,7 +469,6 @@ bool register_util_misc(const SymbolLookup &sym, std::string &error)
     }
     return register_leaves(sym, error, {{"RNDPER", RNDPER, leaf_entry<rndper>},
                                         {"anyone_bucking", ANYONE_BUCKING, leaf_entry<anyone_bucking>},
-                                        {"SMALL_RUN", SMALL_RUN, leaf_entry<small_run>},
                                         {"dufus_msg_off", DUFUS_MSG_OFF, leaf_entry<dufus_msg_off>},
                                         {"free_toss_check", FREE_TOSS_CHECK, leaf_entry<free_toss_check>},
                                         {"WALK_SOUND", WALK_SOUND_A, leaf_entry<walk_sound>},
@@ -517,8 +494,7 @@ bool register_util_misc(const SymbolLookup &sym, std::string &error)
            gsp_native_register(0xFF856140u, 1, leaf_entry<rets_entry<0xFF856140u>>, "change_anim1a: rets") &&
            gsp_native_register(CD_WAKE, 1, leaf_entry<crowd_dummy_wake>, "CROWD_DUMMY@wake") &&
            gsp_native_register(SR_R_DUFUS, 1, leaf_entry<setup_run_entry<SR_R_DUFUS>>, "#setup_run@after dufus_msg_off") &&
-           gsp_native_register(SR_R_ANIM, 1, leaf_entry<setup_run_entry<SR_R_ANIM>>, "#setup_run@after change_anim1a") &&
-           gsp_native_register(SR_R_RND, 1, leaf_entry<small_run_after>, "SMALL_RUN@after RNDRNG0");
+           gsp_native_register(SR_R_ANIM, 1, leaf_entry<setup_run_entry<SR_R_ANIM>>, "#setup_run@after change_anim1a");
 }
 
 }  // namespace wwf::native

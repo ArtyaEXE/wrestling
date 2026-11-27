@@ -10,6 +10,7 @@
 // Command handlers: from C++ (animate_wrestler) a handler is CALLed - its return lands where the original's
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
+#include "game/mat_sounds.h"
 #include "game/mproc.h"
 #include "game/particles.h"
 #include <string>
@@ -37,7 +38,7 @@ struct Addr {
     uint32_t match_time, hyper_speed_on, commands, ani_zip;
     uint32_t animate_wrestler, animate_wrestler1, animate_wrestler2, animate, next_command, next_command1,
         change_anim1, change_anim1a, change_anim2, change_anim2a;
-    uint32_t round_tickcount, small_bounce, shaker2, add_to_combo_count, pcnt, triple_sound, wrtable_sound;
+    uint32_t round_tickcount, shaker2, add_to_combo_count, pcnt, triple_sound, wrtable_sound;
     uint32_t get_mpart_offsets, get_mpart_xsize, if_silent_add_voice, process_ptrs,
         right_rproc, left_rproc, set_rope_z, rndrng0, reduce_bog, rope_command,
         move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds, existp,
@@ -341,7 +342,7 @@ Next ani_waithitgnd(gsp_t *c)
         r[A1] = field(c, P::GROUND_Y);
         if (s32(r[A0]) > s32(r[A1])) goto wait;
     }
-    if (!call(c, A.small_bounce)) return Next::Exit;
+    if (!call_cpp<play_small_bounce>(c)) return Next::Exit;
     save_pc(c);
     return Next::Cmd1;
 wait:
@@ -1755,12 +1756,13 @@ bool change_anim2a(gsp_t *c) { return start_script(c, P::ANIMODE2); }
 bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_mat_sounds(s);
     bind_animation_particles(s);
     bind_sweat(s);
     A = {s("match_time"), s("hyper_speed_on"), s("__blk185#ani_commands"), s("_ani_zip"),
          s("animate_wrestler"), s("animate_wrestler1"), s("animate_wrestler2"), s("animate"), s("_next_command"),
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
-         s("round_tickcount"), s("SMALL_BOUNCE"), s("SHAKER2"),
+         s("round_tickcount"), s("SHAKER2"),
          s("ADD_TO_COMBO_COUNT"), s("PCNT"), s("triple_sound"), s("wrtable_sound")};
     A.scatter_eyes = s("DO_EYES");
     A.salt_bucket = s("create_bucket_salt");

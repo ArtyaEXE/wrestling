@@ -390,10 +390,10 @@ int adjust_health_after_teammates(gsp_t *c)
 
 constexpr uint32_t PLYRNUM = 0x580, PLT_COMBO_SIZE = 0x30;
 
-// ---- LIFEBAR.ASM ADD_TO_COMBO_COUNT, DCSSOUND.ASM SMALL_BOUNCE ------------------------------------------------------
+// LIFEBAR.ASM ADD_TO_COMBO_COUNT
 namespace combo {
 constexpr uint32_t ADD_TO_COMBO_COUNT = 0xFF98D540u, SET_FLASHING_COMBO_GOING = 0xFF98DAC0u,
-                   WHICH_SIZE_BAR = 0xFF98DCB0u, SMALL_BOUNCE = 0xFF8B5AD0u, SMALL_BOUNCE_SOUNDS = 0xFF8B5C70u;
+                   WHICH_SIZE_BAR = 0xFF98DCB0u;
 constexpr uint32_t COMBO_START = 0xB00, MD_SIZE = 0x90, MD_COMBO = 0x70,
                    IANIOFF = 0x20, ISAG = 0x40, ODOFF = 0x220, OSAG = 0x110;
 uint32_t meter_data, combo_flash_flag;
@@ -401,7 +401,6 @@ Probe p_ac("ADD_TO_COMBO_COUNT"), p_ac_first("ADD_TO_COMBO_COUNT: first time for
     p_ac_rumble("ADD_TO_COMBO_COUNT: rumble: the first player's meter"),
     p_ac_instant("ADD_TO_COMBO_COUNT: instant combos"), p_ac_full("ADD_TO_COMBO_COUNT: full: start the flashing (original)"),
     p_ac_flashing("ADD_TO_COMBO_COUNT: full, flashing already");
-Probe p_sb("SMALL_BOUNCE");
 }  // namespace combo
 
 // a7 = the move's bit, a13 = the wrestler: count the move into his side's combo meter (a repeated move adds 1, a new
@@ -496,34 +495,14 @@ bool add_to_combo_count(gsp_t *c, Blocks &blk)
     return true;
 }
 
-// A small bounce on the mat: one of three sounds at random.
-bool small_bounce(gsp_t *c, Blocks &blk)
-{
-    using namespace combo;
-    hit(p_sb);
-    LEAF_BLK(SMALL_BOUNCE, 2);
-    c->r[A0] = 2;                                                   // movk
-    if (!call_leaf(c, 0xFF8B5B10u, rndrng0)) return false;
-    LEAF_BLK(0xFF8B5B10u, 4);
-    c->r[A0] = gsp_sll(c, c->r[A0], 4);
-    c->r[A0] = gsp_add(c, c->r[A0], SMALL_BOUNCE_SOUNDS, 0);
-    c->r[A0] = mov_ld(c, c->r[A0], 0);
-    if (!call_leaf(c, 0xFF8B5B90u, triple_sound)) return false;
-    LEAF_BLK(0xFF8B5B90u, 1);
-    leaf_rets(c);
-    return true;
-}
-
 bool register_lifebar(const SymbolLookup &sym, std::string &error)
 {
     combo::meter_data = need(sym, "meter_data", error);
     combo::combo_flash_flag = need(sym, "COMBO_FLASH_FLAG", error);
     if (error.empty() && (need(sym, "ADD_TO_COMBO_COUNT", error) != combo::ADD_TO_COMBO_COUNT ||
-                          need(sym, "SMALL_BOUNCE", error) != combo::SMALL_BOUNCE ||
                           need(sym, "WHICH_SIZE_BAR", error) != combo::WHICH_SIZE_BAR ||
-                          need(sym, "SET_FLASHING_COMBO_GOING", error) != combo::SET_FLASHING_COMBO_GOING ||
-                          need(sym, "small_bounce_sounds", error) != combo::SMALL_BOUNCE_SOUNDS))
-        error = "ADD_TO_COMBO_COUNT / SMALL_BOUNCE moved";
+                          need(sym, "SET_FLASHING_COMBO_GOING", error) != combo::SET_FLASHING_COMBO_GOING))
+        error = "ADD_TO_COMBO_COUNT moved";
     life_data = need(sym, "life_data", error);
     process_ptrs = need(sym, "process_ptrs", error);
     royal_rumble = need(sym, "royal_rumble", error);
@@ -559,7 +538,6 @@ bool register_lifebar(const SymbolLookup &sym, std::string &error)
         {adjust_entry, adjust_health, "adjust_health"},
         {AFTER_TEAMMATES, adjust_health_after_teammates, "adjust_health@after_teammates"},
         {combo::ADD_TO_COMBO_COUNT, leaf_entry<add_to_combo_count>, "ADD_TO_COMBO_COUNT"},
-        {combo::SMALL_BOUNCE, leaf_entry<small_bounce>, "SMALL_BOUNCE"},
     };
     for (const auto &r : regs) {
         if (!gsp_native_register(r.addr, 1, r.fn, r.name)) {

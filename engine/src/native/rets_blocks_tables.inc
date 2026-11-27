@@ -70,8 +70,6 @@ const uint32_t rets_blocks[] = {
     0xFF8B5650u,  // DCSSOUND: after calla GETPRC
     0xFF8B5970u,  // DCSSOUND: after calla KILALL
     0xFF8B5A90u,  // DCSSOUND: after calla triple_sound
-    0xFF8B5B90u,  // DCSSOUND: after calla triple_sound
-    0xFF8B5C60u,  // DCSSOUND: after calla triple_sound
     0xFF8B5D90u,  // DCSSOUND: after calla triple_sound
     0xFF8B5E80u,  // DCSSOUND: after calla triple_sound
     0xFF8B61E0u,  // DCSSOUND: after calla triple_sound

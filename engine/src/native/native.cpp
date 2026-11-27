@@ -2,6 +2,7 @@
 #include "game/high_scores.h"
 #include "game/palette.h"
 #include "game/lifebar.h"
+#include "game/mat_sounds.h"
 #include "game/mproc.h"
 #include "game/particles.h"
 #include "game/objects.h"
@@ -145,7 +146,7 @@ bool register_all(const SymbolLookup &sym, std::string &error)
              game::register_particle_sweat(sym, error) && game::register_palette_queue(sym, error) &&
              game::register_palette_lists(sym, error) && game::register_palette_cycles(sym, error) &&
              game::register_palette_fades(sym, error) && game::register_palette_allocation(sym, error) &&
-             game::register_object_lists(sym, error) && register_shaker(sym, error) && register_waits(sym, error) && register_cmos(sym, error) && game::register_frame_interrupt(sym, error) && game::register_select_clock(sym, error) && register_watchers(sym, error) && game::register_score_attract(sym, error) && game::register_announcer_queue(sym, error) && game::register_shadow_trail(sym, error) && game::register_pin_prompt(sym, error) && game::register_award_options(sym, error) && game::register_life_data(sym, error) && game::register_lifebar_depth(sym, error) && register_util_misc(sym, error) && register_movers(sym, error) && register_secret_actions(sym, error) && register_snd_update(sym, error) && game::register_select_navigation(sym, error) && game::register_initials_entry(sym, error) && game::register_selection_wait(sym, error) && game::register_select_cursor(sym, error) && game::register_select_messages(sym, error) && game::register_text_render(sym, error) &&
+             game::register_object_lists(sym, error) && register_shaker(sym, error) && register_waits(sym, error) && register_cmos(sym, error) && game::register_frame_interrupt(sym, error) && game::register_select_clock(sym, error) && register_watchers(sym, error) && game::register_score_attract(sym, error) && game::register_announcer_queue(sym, error) && game::register_mat_sounds(sym, error) && game::register_shadow_trail(sym, error) && game::register_pin_prompt(sym, error) && game::register_award_options(sym, error) && game::register_life_data(sym, error) && game::register_lifebar_depth(sym, error) && register_util_misc(sym, error) && register_movers(sym, error) && register_secret_actions(sym, error) && register_snd_update(sym, error) && game::register_select_navigation(sym, error) && game::register_initials_entry(sym, error) && game::register_selection_wait(sym, error) && game::register_select_cursor(sym, error) && game::register_select_messages(sym, error) && game::register_text_render(sym, error) &&
            register_anim_draw(sym, error) &&
            register_strikes(sym, error) && register_holds(sym, error) && register_sound(sym, error) &&
            register_rets_blocks(sym, error);  // last: the generic rets entries fill in what is left

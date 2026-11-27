@@ -161,6 +161,15 @@ CORR = {
         ('face24 bit', 'c->z = !((c->r[A14] >> MOVE_UP_BIT) & 1);', 'c->z = !((c->r[A14] >> 1) & 1);'),
         ('sound default value', 'c->r[A0] = mov(c, v[4]);', 'c->r[A0] = mov(c, v[4] + 16);'),
     ],
+    'engine/src/game/mat_sounds.cpp': [
+        ('mat sample range', 'c->r[A0] = 2;', 'c->r[A0] = 1;', 'SMALL_BOUNCE'),
+        ('mat sample random depth', 'Frame random_call(c); rndrng0(c);', 'rndrng0(c);', 'SMALL_BOUNCE'),
+        ('mat sample word stride', 'c->r[A0] * 16', 'c->r[A0] * 32', 'SMALL_BOUNCE'),
+        ('mat sample word index', 'rd_word(c, address)', 'rd_word(c, address + 16)', 'SMALL_BOUNCE'),
+        ('mat sample landing table', 'choose_sound(c, bounce)', 'choose_sound(c, run)', 'SMALL_BOUNCE'),
+        ('mat sample running table', 'choose_sound(c, run)', 'choose_sound(c, bounce)', 'SMALL_RUN'),
+        ('mat sample board send', 'return call(c, send);', 'return true;', 'SMALL_BOUNCE'),
+    ],
     'engine/src/game/life_data.cpp': [
         ('life meter table stride', 'c->r[A1] * L::PLT_SIZE', 'c->r[A1] * (L::PLT_SIZE + 16)'),
         ('life meter field', 'address + L::PLT_LIFE', 'address + L::PLT_COMBO_SIZE'),
@@ -175,7 +184,6 @@ CORR = {
     ],
     'engine/src/native/lifebar.cpp': [
         ('combo threshold', '        c->r[A6] = 16;                                              // movk', '        c->r[A6] = 15;'),
-        ('small bounce range', '    c->r[A0] = 2;                                                   // movk' + NL + '    if (!call_leaf(c, 0xFF8B66B0u, rndrng0))', '    c->r[A0] = 1;' + NL + '    if (!call_leaf(c, 0xFF8B66B0u, rndrng0))'),
     ],
     'engine/src/native/wrestle.cpp': [
         ('secret held cmp', '    gsp_sub(c, c->r[A0], h.threshold, 0);', '    gsp_sub(c, c->r[A0], h.threshold + 20, 0);'),

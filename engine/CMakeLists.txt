@@ -138,6 +138,7 @@ add_library(wwf_runtime OBJECT
   src/game/lifebar_depth.cpp
   src/game/life_data.cpp
   src/game/announcer_queue.cpp
+  src/game/mat_sounds.cpp
   src/game/particle_debris.cpp
   src/game/particle_sweat.cpp
   src/game/particle_animation.cpp

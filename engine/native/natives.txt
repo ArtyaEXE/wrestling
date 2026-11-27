@@ -515,7 +515,6 @@ DO_COMBO_FLASH_AGAIN
 0xFF98CD00   # DO_COMBO_FLASH_AGAIN: back from ANIM_CROWD
 0xFF98CD40   # DO_COMBO_FLASH_AGAIN: return of SLEEPK 20
 SMALL_RUN
-0xFF8B5BE0   # SMALL_RUN: return of RNDRNG0
 dufus_msg_off
 0xFF8405D0   # start_run_anim #setup_run (ANI_CODE)
 0xFF840620   # #setup_run: return of dufus_msg_off
@@ -2246,8 +2245,6 @@ bozo_check
 0xFF8B5650   # rets block: DCSSOUND: after calla GETPRC
 0xFF8B5970   # rets block: DCSSOUND: after calla KILALL
 0xFF8B5A90   # rets block: DCSSOUND: after calla triple_sound
-0xFF8B5B90   # rets block: DCSSOUND: after calla triple_sound
-0xFF8B5C60   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B5D90   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B5E80   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B61E0   # rets block: DCSSOUND: after calla triple_sound

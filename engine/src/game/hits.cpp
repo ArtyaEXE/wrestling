@@ -28,7 +28,7 @@ namespace Sp = eq::special;
 
 struct Addr {
     uint32_t process_ptrs, round_tickcount, plyr1_objlist, plyr2_objlist, neutral_objlist, x1, x2, y1, y2, z1, z2;
-    uint32_t ck_live_teammates, wrestler_hit, wrestler_hit_special, special_hit;
+    uint32_t wrestler_hit, wrestler_hit_special, special_hit;
     uint32_t entry;
 } A;
 
@@ -215,8 +215,7 @@ bool check_collis(gsp_t *c)
     if ((r[A14] = a(P::COMBO_COUNT)) != 0)
         if ((r[A14] = rd_long(c, atk + P::WHOIHIT)) != vic) return true;
     if ((r[A0] = v(P::PLYRMODE)) == P::MODE_DEAD) {
-        if (!call(c, A.ck_live_teammates, {{A0, vic}})) return false;
-        if (c->c) {
+        if (has_teammate(c, vic, Teammates::living)) {
             hit(p_dead_mates);
             return true;
         }
@@ -327,9 +326,10 @@ int entry(gsp_t *c)
 bool register_hits(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_process_ptrs(s);
     A = {s("process_ptrs"), s("round_tickcount"), s("plyr1_objlist"), s("plyr2_objlist"), s("neutral_objlist"),
          s("x1"), s("x2"), s("y1"), s("y2"), s("z1"), s("z2"),
-         s("ck_live_teammates"), s("wrestler_hit"), s("wrestler_hit_special"), s("special_hit"),
+         s("wrestler_hit"), s("wrestler_hit_special"), s("special_hit"),
          s("check_collisions")};
     if (!error.empty()) return false;
     if (!gsp_native_register(A.entry, 1, entry, "check_collisions (C++)")) {

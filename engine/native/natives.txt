@@ -6,7 +6,6 @@
 # LIFEBAR.ASM
 get_health
 adjust_health
-0xFF990C20   # adjust_health: return address of calla ck_any_teammates (native continuation)
 
 ADD_TO_COMBO_COUNT
 SET_FLASHING
@@ -370,6 +369,8 @@ square_root
 get_opp_process
 get_opp_plyrmode
 get_process_ptr
+ck_any_teammates
+ck_live_teammates
 get_punch_dtime
 get_but_val_cur
 get_but_val_down

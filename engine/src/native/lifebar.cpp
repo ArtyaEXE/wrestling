@@ -34,7 +34,6 @@ constexpr uint32_t DRONE_SLOTS = 5;      // NUM_WRES - 2: process_ptrs entries a
 // adjust_health's layout at historicalsource 1280555.
 constexpr uint32_t ADJUST_HEALTH = 0xFF990040u;
 constexpr uint32_t DMG_OK = 0xFF990B10u;           // __blk314#dmg_ok
-constexpr uint32_t AFTER_TEAMMATES = 0xFF990C20u;  // return address of calla ck_any_teammates
 constexpr uint32_t CREATE_FLASH = 0xFF990C30u;     // CREATE FLASH_PID,flash_obj (still the original's)
 constexpr uint32_t NO_DANGER = 0xFF990CD0u;        // __blk314#no_danger_proc
 constexpr uint32_t DEATH = 0xFF990D00u;            // the wrestler is dead: still the original's
@@ -44,7 +43,7 @@ constexpr uint32_t DAMAGE_MOD_TABLE = 0xFF991DE0u; // __blk314#damage_mod_table
 
 // Addresses from the symbol table.
 uint32_t life_data, process_ptrs, royal_rumble, dam_mult, buddy_mode_on, pstatus, speed_adjustment, pcnt;
-uint32_t actual_plyrnum, ck_any_teammates, instant_combos_on;
+uint32_t actual_plyrnum, instant_combos_on;
 
 // Branches (native.h Probe): which of them the test sessions reach.
 Probe p_shared_bar("adjust_health/royal rumble: shared bar");
@@ -70,7 +69,7 @@ Probe p_clamp_max("adjust_health/clamped to LIFE_MAX");
 Probe p_spared("adjust_health/killing blow spared (5 left)");
 Probe p_dead("adjust_health/killing blow");
 Probe p_attract_alive("adjust_health/killing blow in attract: refilled");
-Probe p_danger("adjust_health/life fell to 30 or less: teammates checked (original call)");
+Probe p_danger("adjust_health/life fell to 30 or less: teammates checked");
 Probe p_flash("adjust_health/danger flash process created (original)");
 Probe p_survived("adjust_health/survived: returned natively");
 Probe p_death("adjust_health/death handling (original)");
@@ -363,24 +362,13 @@ int adjust_health(gsp_t *c)
         BLOCK(0xFF990BB0u, 2);
         gsp_sub(c, c->r[A3], DANGER_LIFE, 0);                       // cmpi 30,a3 (now at or below?)
         if (!(!(c->n ^ c->v) && !c->z)) {
-            // Only without teammates: ck_any_teammates is still the original's. adjust_health_after_teammates
-            // continues at its return address.
             hit(p_danger);
             BLOCK(0xFF990BE0u, 2);
-            c->r[A0] = mov(c, wrestler);
-            return call_original(c, ck_any_teammates, AFTER_TEAMMATES);
+            if (!game::has_teammate(c, wrestler, game::Teammates::any)) {
+                hit(p_flash);
+                return continue_original(c, CREATE_FLASH);
+            }
         }
-    }
-    return after_danger_check(c);
-}
-
-// The continuation of adjust_health after calla ck_any_teammates (carry set: he has teammates, no flash).
-int adjust_health_after_teammates(gsp_t *c)
-{
-    charge(c, 1);                                                   // AFTER_TEAMMATES (checked by GSP_NATIVE)
-    if (!c->c) {
-        hit(p_flash);
-        return continue_original(c, CREATE_FLASH);                  // CREATE FLASH_PID,flash_obj
     }
     return after_danger_check(c);
 }
@@ -389,6 +377,7 @@ int adjust_health_after_teammates(gsp_t *c)
 
 bool register_lifebar(const SymbolLookup &sym, std::string &error)
 {
+    game::bind_process_ptrs({sym, error});
     game::bind_ladder_match({sym, error});
     life_data = need(sym, "life_data", error);
     process_ptrs = need(sym, "process_ptrs", error);
@@ -398,7 +387,6 @@ bool register_lifebar(const SymbolLookup &sym, std::string &error)
     pstatus = need(sym, "PSTATUS", error);
     speed_adjustment = need(sym, "speed_adjustment", error);
     pcnt = need(sym, "PCNT", error);
-    ck_any_teammates = need(sym, "ck_any_teammates", error);
     actual_plyrnum = need(sym, "__blk314#actual_plyrnum", error);
     instant_combos_on = need(sym, "instant_combos_on", error);
     const uint32_t adjust_entry = need(sym, "adjust_health", error);
@@ -417,19 +405,9 @@ bool register_lifebar(const SymbolLookup &sym, std::string &error)
         return false;
     }
 
-    struct {
-        uint32_t addr;
-        gsp_native_fn fn;
-        const char *name;
-    } const regs[] = {
-        {adjust_entry, adjust_health, "adjust_health"},
-        {AFTER_TEAMMATES, adjust_health_after_teammates, "adjust_health@after_teammates"},
-    };
-    for (const auto &r : regs) {
-        if (!gsp_native_register(r.addr, 1, r.fn, r.name)) {
-            error = std::string("cannot register native ") + r.name;
-            return false;
-        }
+    if (!gsp_native_register(adjust_entry, 1, adjust_health, "adjust_health")) {
+        error = "cannot register native adjust_health";
+        return false;
     }
     return true;
 }

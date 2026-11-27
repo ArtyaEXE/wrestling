@@ -30,6 +30,7 @@ struct { uint32_t but_offs, but_offs2, joy_offs, switches_cur, status; } inputs;
 
 using native::Probe;
 using native::hit;
+Probe skipped_dead("ck_live_teammates: dead partner"), found("teammates: same side"), alone("teammates: none");
 Probe p_line_in("leaves (C++): calc_line_x: in range"), p_line_out("leaves (C++): calc_line_x: out of range"),
     p_rope_left("leaves (C++): get_rope_x: left rope"), p_ground_outside("leaves (C++): calc_ground_y: outside"),
     p_ground_mat("leaves (C++): calc_ground_y: climbing through: on the mat"),
@@ -105,6 +106,36 @@ void get_opp_plyrmode(gsp_t *c)
 }
 
 void bind_process_ptrs(const Symbols &s) { process_table = s("process_ptrs"); }
+
+// WRESTLE2.ASM searches all seven slots, including the last one after any holes.
+bool has_teammate(gsp_t *c, uint32_t wrestler, Teammates which)
+{
+    c->r[A0] = wrestler;
+    c->r[A1] = rd_word(c, wrestler + P::PLYR_SIDE);
+    for (unsigned i = 0; i < G::NUM_WRES; ++i) {
+        const auto candidate = load(c, process_table + i * c->fs[1], 1);
+        if (!candidate) continue;
+        gsp_sub(c, wrestler, candidate, 0);
+        if (c->z) continue;
+        c->r[A14] = rd_word(c, candidate + P::PLYR_SIDE);
+        gsp_sub(c, c->r[A1], c->r[A14], 0);
+        if (!c->z) continue;
+        if (which == Teammates::living) {
+            c->r[A14] = rd_word(c, candidate + P::PLYRMODE);
+            gsp_sub(c, c->r[A14], P::MODE_DEAD, 0);
+            if (c->z) {
+                hit(skipped_dead);
+                continue;
+            }
+        }
+        hit(found);
+        c->c = 1;
+        return true;
+    }
+    hit(alone);
+    c->c = 0;
+    return false;
+}
 
 // a1 = a wrestler's number -> a0 = his process (a1 kept).
 void get_process_ptr(gsp_t *c)
@@ -445,6 +476,8 @@ bool register_wrestle_leaves(const SymbolLookup &sym, std::string &error)
         {"get_all_buttons_cur2", [](gsp_t *c){ read_held(c, HeldControls::both_buttons); return returns(c); }},
         {"get_all_buttons_cur", [](gsp_t *c){ read_held(c, HeldControls::active_buttons); return returns(c); }},
         {"get_all_sticks_cur", [](gsp_t *c){ read_held(c, HeldControls::active_sticks); return returns(c); }},
+        {"ck_any_teammates", [](gsp_t *c) { has_teammate(c, c->r[A0], Teammates::any); return returns(c); }},
+        {"ck_live_teammates", [](gsp_t *c) { has_teammate(c, c->r[A0], Teammates::living); return returns(c); }},
         {"get_opp_plyrmode", entry<get_opp_plyrmode>},
         {"get_opp_process", entry<get_opp_process>},
         {"get_process_ptr", entry<get_process_ptr>},

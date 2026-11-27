@@ -1,4 +1,5 @@
 // SELECT.ASM: the selection-screen parent and the pin-time check after a match.
+#include "game/sound_port.h"
 #include "game/ladder_match.h"
 #include "game/mproc.h"
 #include "game/select_navigation.h"
@@ -11,7 +12,7 @@ struct {
     uint32_t sleep, waiting, active, old_players, exit_now;
     uint32_t status, saved_status, game_state, rumble, blank, unblank, display_on, speech, fade;
     uint32_t flip, modules, background, update, matches, tune, tiles, credits, timeout, rr_loss, cursor_count;
-    uint32_t cursor, first_cursor, blink, total, round, timers, low_table, scores, check, entered, sound;
+    uint32_t cursor, first_cursor, blink, total, round, timers, low_table, scores, check, entered;
     uint32_t wake_screen, wake_active, wake_final, wake_initials, screen_return, pin_return;
 } scene;
 native::Probe activeWait("select: main wait: a tick"), finalWait("select: main wait: the final 30 ticks"),
@@ -134,10 +135,10 @@ int check_pin(gsp_t *c)
     if (c->z) return finish_pin_check(c);
     const auto player = c->r[A10];
     if (!rd_long(c, scene.entered + player * 48)) {
-        if (!call(c, scene.sound, {{A3, 998}})) return 1;
+        if (!call_cpp<send_sound_word>(c, {{A3, 998}})) return 1;
         c->r[A0] = 2;
         { const Frame frame(c); rndrng0(c); }
-        if (!call(c, scene.sound, {{A3, c->r[A0] + 15}}) || !fade(c)) return 1;
+        if (!call_cpp<send_sound_word>(c, {{A3, c->r[A0] + 15}}) || !fade(c)) return 1;
         return begin_screen_wipe(c, WipeCaller::pin_time);
     }
     if (!qualify_pin_time(c)) return 1;
@@ -161,6 +162,7 @@ int pin_screen_wiped(gsp_t *c)
 bool register_selection_wait(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_port(s);
     bind_ladder_match(s);
     bind_process_lists(s);
     scene = {s("PRCSLP"), s("are_we_waiting_f"), s("active_flag"), s("OLD_PSTATUS"),
@@ -169,7 +171,7 @@ bool register_selection_wait(const SymbolLookup &sym, std::string &error)
              s("dpageflip"), s("BAKMODS"), s("__blk199#plyrsel_mod"), s("BGND_UD1"), s("match_cnt"), s("wmania_tune"),
              s("display_croutons"), s("start_credbox"), s("time_out"), s("rr_loss"), s("cursor_procs"), s("player_cursor"),
              s("kp_p1cursor"), s("blink_rndper"), s("total_matches"), s("current_round"), s("MATCH_TIMERS"),
-             s("FIND_LOW_TABLE_LEVEL"), s("PIN_SPEED_TAB"), s("CHECK_SCORE"), s("entered_inits"), s("SNDSND"),
+             s("FIND_LOW_TABLE_LEVEL"), s("PIN_SPEED_TAB"), s("CHECK_SCORE"), s("entered_inits"),
              s("SELECT::__blk199.not_rr.wake"), s("SELECT::waitloop.wake"), s("SELECT::__blk199.final_waitloop.wake"),
              s("SELECT::are_we_waiting3.wake"), s("display_croutons"), s("calc_match_time_1")};
     bind_screen_wipe(s, WipeCaller::select, "select_screen", "SELECT::select_screen.after_wipeout", select_wiped);

@@ -1,10 +1,11 @@
 // DCSSOUND.ASM: channel volume commands and the timed fade to silence.
+#include "game/sound_port.h"
 #include "game/game.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
-struct { uint32_t adjust, send, sleep, wake, suicide; } audio;
+struct { uint32_t adjust, sleep, wake, suicide; } audio;
 native::Probe volumeSent("SET_LOWER_VOL: a channel volume sent"), fadeStep("FADE_MASTER_VOL: a step"),
               invalid("FADE_MASTER_VOL: the operator's volume out of range (28)");
 
@@ -12,9 +13,9 @@ bool set_channel_volume(gsp_t *c, uint32_t channel, uint32_t value)
 {
     native::hit(volumeSent);
     // SNDSND preserves its inputs. The second command pairs the level with its one's complement.
-    if (!call(c, audio.send, {{A3, 0x55ab + channel}})) return false;
+    if (!call_cpp<send_sound_word>(c, {{A3, 0x55ab + channel}})) return false;
     c->r[A0] = value << 8;
-    return call(c, audio.send, {{A3, c->r[A0] | (~value & 0xffu)}});
+    return call_cpp<send_sound_word>(c, {{A3, c->r[A0] | (~value & 0xffu)}});
 }
 
 bool send_fade_volume(gsp_t *c, uint32_t value)
@@ -58,7 +59,8 @@ int resume_fade(gsp_t *c)
 bool register_channel_volume(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    audio = {s("GET_ADJ"), s("SNDSND"), s("PRCSLP"), s("DCSSOUND::NEXT_FADE.wake"), s("SUCIDE")};
+    bind_sound_port(s);
+    audio = {s("GET_ADJ"), s("PRCSLP"), s("DCSSOUND::NEXT_FADE.wake"), s("SUCIDE")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("SET_LOWER_VOL"), [](gsp_t *c){ return set_channel_volume(c, c->r[A1], c->r[A0]) ? returns(c) : 1; }},
         {s("FADE_MASTER_VOL"), start_fade}, {audio.wake, resume_fade}

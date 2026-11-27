@@ -1,4 +1,5 @@
 // WRESTLE.ASM switch queue and player start buttons, AUDIT.ASM coin drop timer.
+#include "game/sound_port.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
 
@@ -89,7 +90,7 @@ int coin_edge(gsp_t *c)
 
 struct {
     uint32_t wins[2], drone_wins[2], awards[2], initials, processes, timers, old_status, reset_awards, reset_msgs, reset_icons;
-    uint32_t start_price, continue_price, pay_start, pay_continue, audit, game_loop, interrupt, sound, triple;
+    uint32_t start_price, continue_price, pay_start, pay_continue, audit, game_loop, interrupt, triple;
     uint32_t kill_channels, reset_voice, volume, init_ladder, waiting, robo, no_pin, belt, matches, starts, game_time, sky, kill_aud;
     uint32_t regular, invalid_state;
 } start;
@@ -200,7 +201,7 @@ int start_pressed(gsp_t *c)
         break;
     case eq::game::INPREGAME:
         if (!pay_new_start(c) || !create(c, 0, start.game_loop) ||
-            !call(c, start.sound, {{A3, 0}}) || !reset_sound(c) || !call(c, start.sound, {{A3, 11}})) return 1;
+            !call_cpp<send_sound_word>(c, {{A3, 0}}) || !reset_sound(c) || !call_cpp<send_sound_word>(c, {{A3, 11}})) return 1;
         wr_word(c, start.waiting, 0);
         break;
     default:
@@ -247,6 +248,7 @@ void bind_switch_events(const Symbols &s)
 bool register_cabinet_input(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_port(s);
     bind_process_lists(s);
     bind_switch_events(s);
     coin = {s("C_FLAGS"), s("COINCNTR"), s("COUNTER_MODE"), s("C_FRAC"), s("SOUNDSUP"),
@@ -256,7 +258,7 @@ bool register_cabinet_input(const SymbolLookup &sym, std::string &error)
              {s("p1ws_award"), s("p2ws_award")}, s("entered_inits"), s("process_ptrs"), s("MATCH_TIMERS"),
              s("OLD_PSTATUS"), s("rst_winstreak_awards"), s("reset_dufus_msgs"), s("clear_icon_total"),
              s("CR_STRTP"), s("CR_CONTP"), s("P_START"), s("P_CONT"), s("AUD1"), s("game_loop"),
-             s("game_interrupt"), s("SNDSND"), s("triple_sound"), s("KILL_ALL_CHANNELS"), s("RESET_VOICE_QUEUE"),
+             s("game_interrupt"), s("triple_sound"), s("KILL_ALL_CHANNELS"), s("RESET_VOICE_QUEUE"),
              s("set_volume"), s("INIT_LADDER_TABLE"), s("are_we_waiting_f"), s("robo_icon_trigger"),
              s("no_pin_check"), s("belt_ask"), s("match_cnt"), s("PSTARTS"), s("THIS_GAME_TIME"),
              s("IRQSKYE"), s("KILL_AUD"), s("__blk300#reg"), s("__blk300#start_from_midgame") - 32};

@@ -1,4 +1,5 @@
 // DCSSOUND.ASM: the announcer queue and crowd response processes.
+#include "game/sound_port.h"
 #include "game/announcer_queue.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
@@ -6,7 +7,7 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t process, read, write, first, end, endless, channels, send, voice, effect;
+    uint32_t process, read, write, first, end, endless, channels, voice, effect;
     uint32_t sleep, loop, voice_wake, effect_wake;
 } queue;
 struct { uint32_t identify, max_clip; } clips;
@@ -40,7 +41,7 @@ bool stop_endless_sound(gsp_t *c)
         wr_long(c, c->r[A0], 0);
         c->r[A14] += 64;
         c->r[A3] = observed(c, rd_word(c, c->r[A14]));
-        if (!call(c, queue.send)) return false; // TODO(sound): direct SNDSND.
+        if (!call_cpp<send_sound_word>(c)) return false;
         c->r[A3] = 0;
         c->z = 1;
         wr_word(c, queue.endless, 0);
@@ -63,7 +64,7 @@ bool play_crowd_response(gsp_t *c)
         native::hit(crowd_start);
         r[A0] = r[A4];
         r[A3] = observed(c, rd_word(c, r[A0]));
-        if (!call(c, queue.send)) return false;
+        if (!call_cpp<send_sound_word>(c)) return false;
         r[A9] = rd_word(c, r[A0] + 16);
         observed(c, crowd.dummy);
         if (!create(c, eq::game::CROWD_SOUND_PID, crowd.dummy)) return false;
@@ -192,8 +193,9 @@ bool announce_rope_bounce(gsp_t *c)
 bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_port(s);
     queue = {s("ANNOUNCE_VOICE"), s("CURRENT_ANN_QUEUE"), s("NEXT_ANN_QUEUE"), s("ANNOUNCE_QUEUE"),
-             s("EOF_ANNOUNCE_QUEUE"), s("ENDLESS_SOUND"), s("WHICH_CHANNEL"), s("SNDSND"), s("announcer_sound"),
+             s("EOF_ANNOUNCE_QUEUE"), s("ENDLESS_SOUND"), s("WHICH_CHANNEL"), s("announcer_sound"),
              s("triple_sound"), s("PRCSLP"), s("PRCLSP"), s("DCSSOUND::NO_RESET_QUEUE2.wake"), s("DCSSOUND::DO_TRIPLE_SOUND.wake")};
     bind_voice_queue(s);
     bind_process_lists(s);

@@ -1,4 +1,5 @@
 #include "game/game.h"
+#include "xlat/eq.h"
 #include "machine/machine.h"
 #include <algorithm>
 #include <array>
@@ -23,10 +24,10 @@ int read_setting(gsp_t *c)
     return returns(c);
 }
 
-int record_command(gsp_t *c)
+void record_byte(void *user,int value)
 {
-    events.push_back({2, c->r[A3], c->r[SP]});
-    return returns(c);
+    const auto &c=*static_cast<gsp_t *>(user);
+    events.push_back({2,static_cast<uint32_t>(value),c.r[SP]});
 }
 } // namespace
 
@@ -37,6 +38,7 @@ int check_channel_volume()
     if (!m.init("../../xlat", error)) return 2;
     auto sym = [&](const char *s) { return m.symbol(s); };
     auto &c = m.cpu;
+    m.user=&c; m.sound_byte=record_byte;
     const auto blank = c;
     const auto fade = sym("FADE_MASTER_VOL"), volume = sym("SET_LOWER_VOL");
     const auto sleep = sym("PRCSLP"), die = sym("SUCIDE"), wake = sym("DCSSOUND::NEXT_FADE.wake");
@@ -49,12 +51,13 @@ int check_channel_volume()
                     for (bool cpp : {false, true}) {
                         gsp_native_clear();
                         if (cpp && !register_channel_volume(sym, error)) return 2;
-                        if (!gsp_native_register(sym("GET_ADJ"), 1, read_setting, "test adjustment") ||
-                            !gsp_native_register(sym("SNDSND"), 1, record_command, "test sound")) return 2;
+                        if (!gsp_native_register(sym("GET_ADJ"), 1, read_setting, "test adjustment")) return 2;
                         c = blank;
                         std::fill(m.ram.begin(), m.ram.end(), 0);
                         c.r[SP] = 0x01278000;
                         gsp_set_st(&c, 0xf0000030);
+                        wr_long(&c,sym("_sound_addr"),eq::sys::SOUND);
+                        wr_long(&c,sym("_soundirq_addr"),eq::sys::SOUNDIRQ);
                         gsp_push(&c, kGspBack);
                         c.r[A8] = length;
                         c.r[A11] = c.r[A1] = channel;

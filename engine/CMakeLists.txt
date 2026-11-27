@@ -125,6 +125,7 @@ add_library(wwf_runtime OBJECT
   src/game/attract_scenes.cpp
   src/game/cabinet_input.cpp
   src/game/credit_screen.cpp
+  src/game/sound_port.cpp
   src/game/channel_volume.cpp
   src/game/dcs_logo.cpp
   src/game/text_render.cpp

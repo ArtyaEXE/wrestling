@@ -1,4 +1,5 @@
 // LIFEBAR.ASM builds the match introduction, slides it across the screen and starts the round.
+#include "game/sound_port.h"
 #include "game/match_title.h"
 #include "game/decimal.h"
 #include "game/ladder_match.h"
@@ -17,7 +18,7 @@ enum { label = B0+3, ones, tens, hundreds, width, x };
 struct {
     uint32_t entry, status, halt, count, objects, foreground, time, start_time;
     uint32_t plate, name_plate, plate_palette, match_word, font, digits, captions, caption_palette;
-    uint32_t blink, rounds, bell, options, send, sound, enter_wake, exit_wake, wait_return, sleep, die;
+    uint32_t blink, rounds, bell, options, sound, enter_wake, exit_wake, wait_return, sleep, die;
     uint32_t caption_return, kill_return;
 } match;
 native::Probe attract("announce_match: attract mode"), championship("announce_match: championship caption"),
@@ -115,7 +116,7 @@ int introduce(gsp_t *c)
 {
     auto &r = c->r;
     r[A3] = native::mov(c,eq::sound::CROWD_CHEER_0);
-    if (!call(c,match.send)) return 1; // SNDSND still uses Blocks.
+    if (!call_cpp<send_sound_word>(c)) return 1;
     wr_long(c,r[A13]+eq::mproc::PDATA,0);
     r[A0] = native::mov_ld(c,match.status,0);
     if (!r[A0]) {
@@ -186,11 +187,12 @@ bool resume_match_button_wait(gsp_t *c, uint32_t parent)
 bool register_match_announcement(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym,error};
+    bind_sound_port(s);
     bind_ladder_match(s);
     bind_process_lists(s);
     match = {s("announce_match"),s("PSTATUS"),s("HALT"),s("match_cnt"),s("ram_lst"),s("OBJLST"),s("PCNT"),s("round_start_time"),
              s("MTCHPLT"),s("MNMEPLT"),s("MPLTPRPP"),s("MATCH"),s("WGFS_W_P"),s("__blk375#f_t"),s("WHICH_MATCH"),s("WSF_W_P"),
-             s("blink_font"),s("DO_ROUNDS"),s("ring_bell"),s("show_options"),s("SNDSND"),s("triple_sound"),
+             s("blink_font"),s("DO_ROUNDS"),s("ring_bell"),s("show_options"),s("triple_sound"),
              s("LIFEBAR::__blk375.onscr_loop.wake"),s("LIFEBAR::__blk375.offscr_loop.wake"),s("LIFEBAR::__blk375#skip_do_rounds.after_wait_on_butn"),
              s("PRCSLP"),s("SUCIDE"),s("LIFEBAR::__blk375#a3set.after_beginobjp"),s("LIFEBAR::__blk375#offscr_loop.after_kill")};
     if (!error.empty()) return false;

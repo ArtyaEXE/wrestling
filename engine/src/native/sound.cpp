@@ -4,6 +4,7 @@
 // The port accesses go through the same memory interface as the original's, in the same order and at the same
 // point of the time slice (the emulated board is always ready: poll_sirq ends on its first read).
 #include "native/native.h"
+#include "game/sound_port.h"
 
 #include <utility>
 
@@ -15,12 +16,11 @@ enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, 
 
 constexpr uint32_t TABLE_SOUND = 0xFF8A99F0u, TRIPLE_SOUND = 0xFF8ACE40u, SEND_RETS = 0xFF8AD390u,
                    TSND1 = 0xFF8AD3C0u, TSND2 = 0xFF8AD490u, TSND3 = 0xFF8AD570u, TSND4 = 0xFF8AD650u,
-                   TSND7 = 0xFF8AD720u, TSND9 = 0xFF8AD760u, SNDSND = 0xFF8AE680u, POLL_SIRQ = 0xFF8AE860u,
+                   TSND7 = 0xFF8AD720u, TSND9 = 0xFF8AD760u,
                    BLOCK_WOOSH = 0xFF8B6EC0u;
-constexpr uint32_t LOCKUP_CALL = 0x211, B_SIRQ_BYTE = 4, POLL_TRIES = 390 / 3;
+constexpr uint32_t LOCKUP_CALL = 0x211;
 
-uint32_t soundsup, chan_pri[4], chan_dur[4], chan_snd[4], sndtab, sndtab_end, random_sound_tables, sound_addr,
-    soundirq_addr;
+uint32_t soundsup, chan_pri[4], chan_dur[4], chan_snd[4], sndtab, sndtab_end, random_sound_tables;
 
 Probe p_ts_lockup("triple_sound: call 211h (LOCKUP, original)"), p_ts_off("triple_sound: sounds off");
 Probe p_ts_bad("triple_sound: index out of the table"), p_ts_skip("triple_sound: empty entry");
@@ -28,69 +28,7 @@ Probe p_ts_zcall("triple_sound: no channel 1 call"), p_ts_free("triple_sound: a 
 Probe p_ts_bump("triple_sound: bumps the lowest priority"), p_ts_lower("triple_sound: outranked, not played");
 Probe p_ts_ch[4] = {Probe("triple_sound: channel 1"), Probe("triple_sound: channel 2"),
                     Probe("triple_sound: channel 3"), Probe("triple_sound: channel 4")};
-Probe p_snd_off("SNDSND: sounds off"), p_snd_null("SNDSND: null call"), p_snd_wait("poll_sirq: board busy");
 Probe p_tbl_random("table_sound: random sound table");
-
-// poll_sirq: wait (at most 130 reads) for the board's ready bit.
-bool poll_sirq(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(POLL_SIRQ, 1);
-    c->r[A4] = mov(c, POLL_TRIES);
-    for (;;) {
-        LEAF_BLK(0xFF8AE880u, 4);                                   // #poll3
-        c->r[A1] = mov_ld(c, soundirq_addr, 1);
-        c->r[A1] = gsp_add(c, c->r[A1], B_SIRQ_BYTE, 0);
-        c->r[A1] = mov(c, gsp_sext(gsp_rd(c, c->r[A1], 8), 8));
-        if (c->n) break;
-        hit(p_snd_wait);
-        LEAF_BLK(0xFF8AE8F0u, 1);
-        if (--c->r[A4] == 0) break;                                 // dsj a4,#poll3
-    }
-    LEAF_BLK(0xFF8AE900u, 1);                                       // #poll9
-    leaf_rets(c);
-    return true;
-}
-
-// SNDSND: a3 = sound call -> high byte, low byte to the sound port. Registers kept.
-bool sndsnd(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(SNDSND, 3);
-    push_regs(c, {A0, A1, A2, A3, A4});
-    c->r[A0] = mov_ld(c, soundsup, 0);
-    if (!c->z) {
-        hit(p_snd_off);
-        goto sendx;
-    }
-    LEAF_BLK(0xFF8AE6E0u, 2);
-    c->r[A3] = mov(c, c->r[A3]);
-    if (c->n) {
-        hit(p_snd_null);
-        goto sendx;
-    }
-    LEAF_BLK(0xFF8AE700u, 6);
-    c->r[A0] = mov(c, c->r[A3]);
-    c->r[A3] = gsp_sll(c, c->r[A3], 16);
-    c->r[A3] = gsp_srl(c, c->r[A3], 24);                            // high byte
-    c->r[A4] = mov_ld(c, sound_addr, 1);
-    gsp_st(c, c->r[A4], 0, c->r[A3]);
-    c->r[A2] = 2;                                                   // movk
-    do {
-        LEAF_BLK(0xFF8AE780u, 1);                                   // dsj a2,$
-    } while (--c->r[A2] != 0);
-    LEAF_BLK(0xFF8AE790u, 1);
-    if (!call_leaf(c, 0xFF8AE7B0u, poll_sirq)) return false;
-    LEAF_BLK(0xFF8AE7B0u, 5);
-    c->r[A0] = gsp_sll(c, c->r[A0], 24);
-    c->r[A0] = gsp_srl(c, c->r[A0], 24);                            // low byte
-    c->r[A4] = mov_ld(c, sound_addr, 1);
-    gsp_st(c, c->r[A4], 0, c->r[A0]);
-    if (!call_leaf(c, 0xFF8AE830u, poll_sirq)) return false;
-sendx:
-    LEAF_BLK(0xFF8AE830u, 2);
-    pop_regs(c, {A4, A3, A2, A1, A0});
-    leaf_rets(c);
-    return true;
-}
 
 }  // namespace
 
@@ -208,7 +146,7 @@ tsnd:
         c->r[A2] = mov(c, (uint32_t)(ch + 1) << 16);
     }
     LEAF_BLK(TSND7, 1);
-    if (!call_leaf(c, 0xFF8AD740u, sndsnd)) return false;
+    if (!game::call_cpp<game::send_sound_word>(c)) return false;
     LEAF_BLK(0xFF8AD740u, 2);
     c->r[A2] = (c->r[A2] & 0xFFFF0000u) | (c->r[A4] & 0xFFFFu);     // movx a4,a2
     c->r[A14] = mov(c, c->r[A2]);
@@ -414,7 +352,7 @@ r_who:
     gsp_st(c, c->r[A2], 0, c->r[A3]);
     c->r[A0] = mov(c, c->r[A3]);
     c->r[A3] = mov(c, c->r[A5]);
-    if (!call_leaf(c, AS_R_SEND, sndsnd)) return false;
+    if (!game::call_cpp<game::send_sound_word>(c)) return false;
 r_send:
     LEAF_BLK(AS_R_SEND, 1);
     goto end;
@@ -468,8 +406,6 @@ bool register_sound(const SymbolLookup &sym, std::string &error)
     sndtab = need(sym, "triple_sndtab", error);
     sndtab_end = need(sym, "triple_end", error);
     random_sound_tables = need(sym, "__blk205#random_sound_tables", error);
-    sound_addr = need(sym, "_sound_addr", error);
-    soundirq_addr = need(sym, "_soundirq_addr", error);
     if (!error.empty()) return false;
     if (sym("tsnd1") != TSND1 || sym("tsnd7") != TSND7 || sym("tsnd9") != TSND9 || sym("send_rets") != SEND_RETS ||
         sym("tsnd4") != TSND4) {
@@ -479,7 +415,6 @@ bool register_sound(const SymbolLookup &sym, std::string &error)
     if (!register_leaves(sym, error,
                          {{"table_sound", TABLE_SOUND, leaf_entry<table_sound>},
                           {"triple_sound", TRIPLE_SOUND, leaf_entry<triple_sound>},
-                          {"SNDSND", SNDSND, leaf_entry<sndsnd>},
                           {"BLOCK_WOOSH", BLOCK_WOOSH, leaf_entry<block_woosh>},
                           {"WHO_IS_IT", WHO_IS_IT, leaf_entry<who_is_it>},
                           {"announcer_sound", ANNOUNCER_SOUND, leaf_entry<announcer_sound>}}))

@@ -210,3 +210,5 @@ add_dependencies(check_credit_screen ladder_fixture)
 target_compile_definitions(bench_dcs_logo PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 add_dependencies(check_dcs_logo ladder_fixture)
 module_bench(text_render text_render)
+
+include(anim_coverage/matches.cmake)

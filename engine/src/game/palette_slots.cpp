@@ -36,6 +36,8 @@ bool list_uses_palette(gsp_t *c, uint32_t list, uint32_t color_map)
     return false;
 }
 
+}
+
 void find_palette(gsp_t *c)
 {
     auto &r = c->r;
@@ -53,7 +55,6 @@ void find_palette(gsp_t *c)
     }
     r[A0] = 0;
     c->z = 1;
-}
 }
 
 void bind_palette_lists(const Symbols &s)

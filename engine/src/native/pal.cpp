@@ -114,74 +114,6 @@ bool pal_getf_entry(gsp_t *c, Blocks &blk)
     return pal_getf_at(c, blk, A);
 }
 
-// UTIL.ASM __blk45 #loop: a color cycle process (a9 = the current entry of its table, a10 = the table, a11 =
-// ticks between steps, PDATA = colors, PDATA+16 = the end mark): while the palette is still the one on the a12
-// stack, each step pal_set's this entry, sleeps a11, moves on (wraps at the end mark / a negative entry). The
-// palette gone (KILL_US): the original.
-namespace cc2 {
-constexpr uint32_t LOOP = 0xFF80E540u, SET = 0xFF80E5B0u, R_SET = 0xFF80E620u, WAKE = 0xFF80E660u,
-                   CHECK = 0xFF80E690u, RESTUFF = 0xFF80E6D0u, KILL_US = 0xFF80E6F0u, PRCSLP = 0xFF818480u;
-}
-Probe p_cc2("color cycle: a step");
-bool colcyc_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace cc2;
-    switch (at) {
-    case LOOP: break;
-    case SET: goto set;
-    case R_SET: goto r_set;
-    case WAKE: goto wake;
-    case CHECK: goto check;
-    case RESTUFF: goto restuff;
-    default: return false;
-    }
-    for (;;) {
-        hit(p_cc2);
-        LEAF_BLK(LOOP, 7);
-        c->r[A14] = mov_ld(c, c->r[12], 1);
-        c->r[12] += c->fs[1];
-        c->r[A1] = mov_ld(c, c->r[12], 1);
-        c->r[12] += c->fs[1];
-        c->r[12] -= c->fs[1];
-        gsp_st(c, c->r[12], 1, c->r[A1]);
-        c->r[12] -= c->fs[1];
-        gsp_st(c, c->r[12], 1, c->r[A14]);
-        c->r[A0] = mov_ld(c, c->r[A1], 1);
-        gsp_sub(c, c->r[A14], c->r[A0], 0);
-        if (!c->z) {
-            continue_original(c, KILL_US);
-            return false;
-        }
-    set:
-        LEAF_BLK(SET, 4);
-        c->r[A1] = mov(c, c->r[8]);
-        c->r[A0] = mov(c, c->r[9]);
-        c->r[A2] = mov_ld(c, c->r[13] + 0x100, 0);               // PDATA
-        if (!call_leaf(c, R_SET, pal_set)) return false;
-    r_set:
-        LEAF_BLK(R_SET, 2);
-        c->r[A0] = mov(c, c->r[11]);
-        call_original(c, PRCSLP, WAKE);
-        return false;
-    wake:
-        LEAF_BLK(WAKE, 3);
-        c->r[9] = gsp_add(c, c->r[9], 0x10, 0);
-        c->r[A0] = mov_ld(c, c->r[9], 0);
-        if (!c->n) {
-        check:
-            LEAF_BLK(CHECK, 3);
-            c->r[A1] = mov_ld(c, c->r[13] + 0x110, 0);           // PDATA+16
-            gsp_sub(c, c->r[A1], c->r[A0], 0);
-            if (!c->z) continue;
-        }
-    restuff:
-        LEAF_BLK(RESTUFF, 2);
-        c->r[9] = mov(c, c->r[10]);
-    }
-}
-template <uint32_t A>
-bool colcyc_entry(gsp_t *c, Blocks &blk) { return colcyc_at(c, blk, A); }
-
 // PAL.ASM fade_up / fade_down / fade_up_half / fade_down_half (a process; a10 = a 0-ended list of palettes left
 // alone, or 0; a11 = the step of the full fades, the half fades step 16): the brightness range (fade_start ->
 // fade_end, 256 = full) and step, then do_fade: each tick the sky color (IRQSKYE, from its value at the start) and
@@ -388,16 +320,6 @@ bool register_pal(const SymbolLookup &sym, std::string &error)
         error = "PAL.ASM is not laid out as expected (pal_clean / gfp4)";
         return false;
     }
-    for (const auto &[addr, fn] : {std::pair<uint32_t, gsp_native_fn>{cc2::LOOP, leaf_entry<colcyc_entry<cc2::LOOP>>},
-                                   {cc2::SET, leaf_entry<colcyc_entry<cc2::SET>>},
-                                   {cc2::R_SET, leaf_entry<colcyc_entry<cc2::R_SET>>},
-                                   {cc2::WAKE, leaf_entry<colcyc_entry<cc2::WAKE>>},
-                                   {cc2::CHECK, leaf_entry<colcyc_entry<cc2::CHECK>>},
-                                   {cc2::RESTUFF, leaf_entry<colcyc_entry<cc2::RESTUFF>>}})
-        if (!gsp_native_register(addr, 1, fn, "color cycle (__blk45 #loop)")) {
-            error = "cannot register native color cycle";
-            return false;
-        }
     if (!register_leaves(sym, error, {{"pal_getf", PAL_GETF, leaf_entry<pal_getf>}}))
         return false;
     const std::pair<uint32_t, gsp_native_fn> entries[] = {

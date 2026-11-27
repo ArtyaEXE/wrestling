@@ -190,12 +190,11 @@ GLOB_SWEAT
 GLOB_BLOOD
 SPECIAL::glob_loop.wake
 pal_set
-0xFF80E540   # color cycle (__blk45): #loop
-0xFF80E5B0   # color cycle (__blk45): pal_set call
-0xFF80E620   # color cycle (__blk45): return of pal_set
-0xFF80E660   # color cycle (__blk45): return of SLEEP
-0xFF80E690   # color cycle (__blk45): the end mark
-0xFF80E6D0   # color cycle (__blk45): RESTUFF
+COLCYC
+UTIL::COLCYC.wake
+UTIL::CCYCBSLP.wake
+CYCLE_TABLE
+UTIL::__blk45.loop.wake
 pal_getf
 pal_transfer
 gfp4

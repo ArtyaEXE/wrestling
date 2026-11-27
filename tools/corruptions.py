@@ -1064,9 +1064,7 @@ CORR = {
     'engine/src/native/movers.cpp': [
         ('meter latency', '    c->r[A1] = gsp_add(c, c->r[A1], 0x1A, 0);                       // LATENCY', '    c->r[A1] = gsp_add(c, c->r[A1], 0x19, 0);'),
         ('move on end sleep', '    c->r[A0] = mov(c, 50);', '    c->r[A0] = mov(c, 49);'),
-        ('danger sleep', '        c->r[A0] = 7;                                               // SLEEPK 7', '        c->r[A0] = 6;'),
         ('title eighth', '    c->r[A0] = gsp_sra(c, c->r[A0], 3);' + NL + '    for (;;) {', '    c->r[A0] = gsp_sra(c, c->r[A0], 2);' + NL + '    for (;;) {'),
-        ('movers eighth', '    c->r[A0] = gsp_sra(c, c->r[A0], 3);' + NL + '    if (!move_this_part', '    c->r[A0] = gsp_sra(c, c->r[A0], 2);' + NL + '    if (!move_this_part'),
     ],
     'engine/src/native/secret_actions.cpp': [
         ('sa compare', '        gsp_sub(c, c->r[A0], m.val, 0);', '        gsp_sub(c, c->r[A0], m.val + 1, 0);'),
@@ -1450,6 +1448,20 @@ CORR = {
         ('danger warning delete caller', 'gsp_push(c, warning.after_delete);', 'gsp_push(c, warning.after_new);'),
         ('danger warning pool empty caller', 'gsp_push(c, warning.after_new);', 'gsp_push(c, warning.after_delete);'),
         ('danger warning comeback award', '{ Frame frame(c); arm_comeback(c); }', 'c->r[A8] = 0;'),
+    ],
+    'engine/src/game/message_motion.cpp': [
+        ('message slide distance', 'gsp_sub(c, r[A0], r[A1], 0), 3', 'gsp_sub(c, r[A0], r[A1], 0), 2'),
+        ('message slide offset', 'gsp_add(c, gsp_ld(c, pos, 1), r[A0], 0)', 'gsp_sub(c, gsp_ld(c, pos, 1), r[A0], 0)'),
+        ('message slide fraction', 'gsp_st(c, pos, 1, r[A2]);', 'gsp_st(c, pos, 1, r[A2] & 0xffff0000u);'),
+        ('message slide leader', 'if (r[A9]) {', 'if (r[A9] || r[A10]) {'),
+        ('message slide last part', '{A9,A10,A11}', '{A9,A10,A10}'),
+        ('message slide x target', 'data + 0x120, 1', 'data + 0x100, 1'),
+        ('message slide optional target', 'std::pair{0x140u, A10}', 'std::pair{0x100u, A10}'),
+        ('message slide sprite', 'std::pair{0x100u, A9}', 'std::pair{0x100u, A8}'),
+        ('message slide duration', 'slide_ticks = 24', 'slide_ticks = 23'),
+        ('message slide sleep', 'motion.sleep, 1, motion.wake', 'motion.sleep, 2, motion.wake'),
+        ('message slide saved counter', 'gsp_st(c, r[A12], 1, r[A3]);', 'gsp_st(c, r[A12], 1, r[A3]+1);'),
+        ('message slide parent register', 'r[A7] = motion.after_return;', 'r[A7] = 0;'),
     ],
     'engine/src/game/match_title.cpp': [
         ('title blink red palette', 'red ? title.red : title.white', 'red ? title.white : title.red'),

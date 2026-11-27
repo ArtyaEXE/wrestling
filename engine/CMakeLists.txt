@@ -137,6 +137,7 @@ add_library(wwf_runtime OBJECT
   src/game/lifebar_depth.cpp
   src/game/life_data.cpp
   src/game/announcer_queue.cpp
+  src/game/message_motion.cpp
   src/game/life_warning.cpp
   src/game/match_title.cpp
   src/game/mat_sounds.cpp

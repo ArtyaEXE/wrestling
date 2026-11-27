@@ -1,10 +1,6 @@
-// LIFEBAR.ASM: messages sliding in and out (a tick at a time, each object 1/8 of the way to its x).
-//  - MOVE_THIS_PART (object a8's x += a0), MOVE_BARS (a8, a9, a10, a11: the objects there, a0 = the target x),
-//    MOVE_THIS (one object a8 toward a0);
-//  - the MOVE_IT_ON / MOVE_IT_OFF / MOVE_END_ON loops (a3 ticks on the a12 stack, SLEEPK 1); what follows each
-//    (the pause, the objects deleted, RETP): the original.
+// LIFEBAR.ASM legacy bonus slides, round and title displays, and meter monitoring.
 #include "native/native.h"
-#include "game/palette.h"
+#include "game/lifebar.h"
 
 #include <utility>
 
@@ -14,74 +10,12 @@ namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
-constexpr uint32_t MOVE_THIS_PART = 0xFF99CF50u, MOVE_BARS = 0xFF99CE00u, MOVE_THIS = 0xFF99E860u,
-                   PRCSLP_A = 0xFF818480u;
+constexpr uint32_t PRCSLP_A = 0xFF818480u;
 constexpr uint32_t ON = 0xFF99CAA0u, ON_R = 0xFF99CAE0u, ON_WAKE = 0xFF99CB30u, ON_END = 0xFF99CB50u;
 constexpr uint32_t OFF = 0xFF99CBC0u, OFF_R = 0xFF99CC10u, OFF_WAKE = 0xFF99CC60u, OFF_END = 0xFF99CC80u;
-constexpr uint32_t END_ON = 0xFF99E680u, END_WAKE = 0xFF99E810u, END_END = 0xFF99E830u;
 constexpr uint32_t OXVAL = 0x80;
 
-Probe p_mv_on("MOVE_IT_ON: a tick"), p_mv_off("MOVE_IT_OFF: a tick"), p_mv_end("MOVE_END_ON: a tick");
-
-// callr MOVE_THIS_PART from `ret`.
-bool move_this_part(gsp_t *c, Blocks &blk, uint32_t ret)
-{
-    gsp_push(c, ret);
-    LEAF_BLK(MOVE_THIS_PART, 4);
-    c->r[A2] = mov_ld(c, c->r[A8] + OXVAL, 1);
-    c->r[A2] = gsp_add(c, c->r[A2], c->r[A0], 0);
-    gsp_st(c, c->r[A8] + OXVAL, 1, c->r[A2]);
-    leaf_rets(c);
-    return true;
-}
-// callr MOVE_THIS from `ret`.
-bool move_this(gsp_t *c, Blocks &blk, uint32_t ret)
-{
-    gsp_push(c, ret);
-    LEAF_BLK(MOVE_THIS, 4);
-    c->r[A1] = mov_ld(c, c->r[A8] + OXVAL, 1);
-    c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1], 0);
-    c->r[A0] = gsp_sra(c, c->r[A0], 3);
-    LEAF_BLK(MOVE_THIS_PART, 4);                                    // jruc MOVE_THIS_PART
-    c->r[A2] = mov_ld(c, c->r[A8] + OXVAL, 1);
-    c->r[A2] = gsp_add(c, c->r[A2], c->r[A0], 0);
-    gsp_st(c, c->r[A8] + OXVAL, 1, c->r[A2]);
-    leaf_rets(c);
-    return true;
-}
-// callr MOVE_BARS from `ret`.
-bool move_bars(gsp_t *c, Blocks &blk, uint32_t ret)
-{
-    gsp_push(c, ret);
-    LEAF_BLK(MOVE_BARS, 5);
-    push_l(c, c->r[A8]);
-    c->r[A1] = mov_ld(c, c->r[A8] + OXVAL, 1);
-    c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1], 0);
-    c->r[A0] = gsp_sra(c, c->r[A0], 3);
-    if (!move_this_part(c, blk, 0xFF99CE70u)) return false;
-    LEAF_BLK(0xFF99CE70u, 2);
-    c->r[A8] = mov(c, c->r[A9]);
-    if (!c->z) {
-        LEAF_BLK(0xFF99CE90u, 1);
-        if (!move_this_part(c, blk, 0xFF99CEB0u)) return false;
-        LEAF_BLK(0xFF99CEB0u, 2);
-        c->r[A8] = mov(c, c->r[A10]);
-        if (!c->z) {
-            LEAF_BLK(0xFF99CED0u, 1);
-            if (!move_this_part(c, blk, 0xFF99CEF0u)) return false;
-        }
-        LEAF_BLK(0xFF99CEF0u, 2);                                   // NO_A10_PART
-        c->r[A8] = mov(c, c->r[A11]);
-        if (!c->z) {
-            LEAF_BLK(0xFF99CF10u, 1);
-            if (!move_this_part(c, blk, 0xFF99CF30u)) return false;
-        }
-    }
-    LEAF_BLK(0xFF99CF30u, 2);                                       // NO_A11_PART
-    c->r[A8] = pop_l(c);
-    leaf_rets(c);
-    return true;
-}
+Probe p_mv_on("MOVE_IT_ON: a tick"), p_mv_off("MOVE_IT_OFF: a tick");
 
 // SLEEPK 1 with a3 kept on the a12 stack, then (at the wake) a3 back: "move a3,-*a12,1 / movk 1,a0 / calla PRCSLP".
 bool sleep_a3(gsp_t *c, uint32_t wake)
@@ -111,7 +45,7 @@ bool move_on_at(gsp_t *c, Blocks &blk, uint32_t at)
         hit(p_mv_on);
         LEAF_BLK(ON, 2);
         c->r[A0] = mov_ld(c, c->r[A13] + 0x200, 1);                 // PDATA+100H
-        if (!move_bars(c, blk, ON_R)) return false;
+        if (!game::call_cpp<game::move_message_parts>(c)) return false;
         LEAF_BLK(ON_R, 3);
         return sleep_a3(c, ON_WAKE);
     wake:
@@ -136,7 +70,7 @@ bool move_off_at(gsp_t *c, Blocks &blk, uint32_t at)
         LEAF_BLK(OFF, 3);
         c->r[A0] = mov_ld(c, c->r[A13] + 0x220, 1);                 // PDATA+120H
         c->r[A0] = gsp_sla(c, c->r[A0], 1);
-        if (!move_bars(c, blk, OFF_R)) return false;
+        if (!game::call_cpp<game::move_message_parts>(c)) return false;
         LEAF_BLK(OFF_R, 3);
         return sleep_a3(c, OFF_WAKE);
     wake:
@@ -146,44 +80,6 @@ bool move_off_at(gsp_t *c, Blocks &blk, uint32_t at)
     continue_original(c, OFF_END);
     return false;
 }
-bool move_end_on_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    if (at == END_WAKE) goto wake;
-    for (;;) {
-        hit(p_mv_end);
-        LEAF_BLK(END_ON, 2);
-        c->r[A0] = mov_ld(c, c->r[A13] + 0x240, 1);                 // PDATA+140H
-        if (!c->z) {
-            LEAF_BLK(0xFF99E6B0u, 3);
-            push_l(c, c->r[A8]);
-            c->r[A8] = mov(c, c->r[A10]);
-            if (!move_this(c, blk, 0xFF99E6F0u)) return false;
-            LEAF_BLK(0xFF99E6F0u, 1);
-            c->r[A8] = pop_l(c);
-        }
-        LEAF_BLK(0xFF99E700u, 2);                                   // NOTHING_IN_A10
-        c->r[A0] = mov_ld(c, c->r[A13] + 0x200, 1);
-        if (!c->z) {
-            LEAF_BLK(0xFF99E730u, 3);
-            push_l(c, c->r[A8]);
-            c->r[A8] = mov(c, c->r[A9]);
-            if (!move_this(c, blk, 0xFF99E770u)) return false;
-            LEAF_BLK(0xFF99E770u, 1);
-            c->r[A8] = pop_l(c);
-        }
-        LEAF_BLK(0xFF99E780u, 2);                                   // NOTHING_IN_A9
-        c->r[A0] = mov_ld(c, c->r[A13] + 0x220, 1);
-        if (!move_this(c, blk, 0xFF99E7C0u)) return false;
-        LEAF_BLK(0xFF99E7C0u, 3);
-        return sleep_a3(c, END_WAKE);
-    wake:
-        LEAF_BLK(END_WAKE, 2);
-        if (!wake_a3(c)) break;
-    }
-    continue_original(c, END_END);
-    return false;
-}
-
 // The round number zipping in (LOOP_ROUNDS_ON: 20 ticks toward y 190) and out (LOOP_ROUNDS_OFF: toward 300), a8 / a9
 // the two objects, each tick 1/8 of the way (ZIP_ROUNDS_ON). What comes after each loop (the wait for a button,
 // the objects deleted): the original.
@@ -366,18 +262,14 @@ template <uint32_t A>
 bool on_entry(gsp_t *c, Blocks &blk) { return move_on_at(c, blk, A); }
 template <uint32_t A>
 bool off_entry(gsp_t *c, Blocks &blk) { return move_off_at(c, blk, A); }
-template <uint32_t A>
-bool end_entry(gsp_t *c, Blocks &blk) { return move_end_on_at(c, blk, A); }
 
 }  // namespace
 
 bool register_movers(const SymbolLookup &sym, std::string &error)
 {
-    game::bind_palette_allocation({sym, error});
-    if (!error.empty()) return false;
     const std::pair<const char *, uint32_t> syms[] = {
-        {"MOVE_THIS_PART", MOVE_THIS_PART}, {"MOVE_BARS", MOVE_BARS}, {"MOVE_THIS", MOVE_THIS}, {"MOVE_IT_ON", ON},
-        {"MOVE_IT_OFF", OFF}, {"MOVE_END_ON", END_ON}, {"PRCSLP", PRCSLP_A},
+        {"MOVE_IT_ON", ON},
+        {"MOVE_IT_OFF", OFF}, {"PRCSLP", PRCSLP_A},
         {"LOOP_ROUNDS_ON", R_ON}, {"LOOP_ROUNDS_OFF", R_OFF}, {"ZIP_ROUNDS_ON", ZIP_ROUNDS_ON},
         {"ram_lst", RAM_LST}};
     for (const auto &[name, addr] : syms)
@@ -389,7 +281,6 @@ bool register_movers(const SymbolLookup &sym, std::string &error)
         {ON, leaf_entry<on_entry<ON>>},           {ON_WAKE, leaf_entry<on_entry<ON_WAKE>>},
         {ON_END, leaf_entry<on_entry<ON_END>>},   {ON_END_WAKE, leaf_entry<on_entry<ON_END_WAKE>>},
         {OFF, leaf_entry<off_entry<OFF>>},        {OFF_WAKE, leaf_entry<off_entry<OFF_WAKE>>},
-        {END_ON, leaf_entry<end_entry<END_ON>>},  {END_WAKE, leaf_entry<end_entry<END_WAKE>>},
         {R_ON, leaf_entry<rounds_entry<R_ON>>},   {R_ON_WAKE, leaf_entry<rounds_entry<R_ON_WAKE>>},
         {R_OFF, leaf_entry<rounds_entry<R_OFF>>}, {R_OFF_WAKE, leaf_entry<rounds_entry<R_OFF_WAKE>>},
         {R_ON_END, leaf_entry<rounds_entry<R_ON_END>>}, {R_BETWEEN_RET, leaf_entry<rounds_entry<R_BETWEEN_RET>>},

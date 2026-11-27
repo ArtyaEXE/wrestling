@@ -4,8 +4,6 @@
 const SleepBlock sleep_blocks[] = {
     {0xFF838250u, 0, 1, 0xFF838290u},  // WRESTLE2
     {0xFF9933C0u, 0, 7, 0xFF993400u},  // LIFEBAR
-    {0xFF999010u, 0, 1, 0xFF999050u},  // LIFEBAR
-    {0xFF999140u, 0, 1, 0xFF999180u},  // LIFEBAR
     {0xFF9F91F0u, 0, 1, 0xFF9F9230u},  // BAM
     {0xFFA0BC30u, 0, 1, 0xFFA0BC70u},  // BRET
     {0xFFA0F150u, 0, 1, 0xFFA0F190u},  // BRET

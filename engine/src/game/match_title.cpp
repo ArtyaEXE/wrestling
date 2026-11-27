@@ -1,10 +1,16 @@
 // LIFEBAR.ASM: the match title alternates red and white while the announcer introduces the match.
 #include "game/palette.h"
+#include "game/objects.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
 struct { uint32_t objects, red, white, sleep, die, start_wake, red_wake, white_wake; } title;
+struct {
+    uint32_t entry, number, plate, plate_palette, digits[4], digit_palette, enter_wake, exit_wake, after_wait,
+             after_create, after_digit, after_plate;
+} round_display;
+native::Probe round_in("DO_ROUNDS: slide in"), round_out("DO_ROUNDS: slide out");
 native::Probe painted("blink_font: match title text"), skipped("blink_font: unrelated object"),
               finished("blink_font: last white phase");
 
@@ -40,17 +46,105 @@ int next_blink(gsp_t *c)
     native::hit(finished);
     return die(c, title.die);
 }
+// The same helper creates the text sprites in the match introduction and round-number displays.
+bool create_title_sprite(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A4] = eq::sys::DMAWNZ | eq::display::M_SCRNREL;
+    r[A5] = native::mov(c, eq::game::CLSNEUT | eq::game::TYPTEXT | eq::game::SUBTXT);
+    r[A6] = r[A7] = 0;
+    c->z = 1;
+    gsp_push(c, round_display.after_create);
+    if (!begin_palette_object(c)) return false;
+    gsp_pop(c);
+    return true;
+}
+
+int slide_round(gsp_t *c, bool entering)
+{
+    auto &r = c->r;
+    native::hit(entering ? round_in : round_out);
+    const auto target = (entering ? 190u : 300u) << 16;
+    r[A1] = gsp_ld(c, r[A8] + eq::display::OYVAL, 1);
+    r[A0] = gsp_sra(c, gsp_sub(c, target, r[A1], 0), 3);
+    for (auto sprite : {r[A8], r[A9]}) {
+        const auto pos = sprite + eq::display::OYVAL;
+        r[A2] = gsp_add(c, gsp_ld(c, pos, 1), r[A0], 0);
+        gsp_st(c, pos, 1, r[A2]);
+    }
+    return sleep(c, title.sleep, 1, entering ? round_display.enter_wake : round_display.exit_wake);
+}
+
+int start_round_display(gsp_t *c)
+{
+    auto &r = c->r;
+    auto sprite = [&](uint32_t image, uint32_t palette, uint32_t depth) {
+        r[A0] = 200u << 16;
+        r[A1] = 255u << 16;
+        r[A2] = image;
+        r[B0] = palette;
+        r[A3] = depth;
+        if (!call_cpp<create_title_sprite>(c)) return false;
+        r[A0] = 0;
+        c->z = 1;
+        gsp_st(c, r[A8] + eq::display::OID, 0, 0);
+        return true;
+    };
+    if (!sprite(round_display.plate, round_display.plate_palette, 0x1800)) return 1;
+    native::push_l(c, r[A8]);
+    const auto number = rd_word(c, round_display.number);
+    const auto index = number >= 1 && number <= 3 ? number-1 : 3;
+    if (!sprite(round_display.digits[index], round_display.digit_palette, 0x1801)) return 1;
+    r[A9] = native::pop_l(c);
+    r[A10] = 20;
+    return slide_round(c, true);
+}
+
+int continue_round_display(gsp_t *c, bool entering)
+{
+    auto &r = c->r;
+    if (--r[A10]) return slide_round(c, entering);
+    if (entering) {
+        r[A10] = 20;
+        return start_attract_button_wait(c, round_display.after_wait);
+    }
+    gsp_push(c, round_display.after_digit);
+    if (!delete_object(c, r[A8])) return 1;
+    gsp_pop(c);
+    r[A0] = native::mov(c, r[A9]);
+    gsp_push(c, round_display.after_plate);
+    if (!delete_object(c, r[A0])) return 1;
+    gsp_pop(c);
+    return die(c, title.die);
+}
 } // namespace
+
+bool resume_round_button_wait(gsp_t *c, uint32_t parent)
+{
+    if (parent != round_display.after_wait || !gsp_native_find(round_display.entry)) return false;
+    c->r[A10] = 20;
+    slide_round(c, false);
+    return true;
+}
 
 bool register_match_title(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    bind_palette_allocation(s);
+    bind_object_lists(s);
+    round_display = {s("DO_ROUNDS"), s("current_round"), s("RNDPLAT"), s("RNDPLT_P"),
+                     {s("RNDNUM_1"),s("RNDNUM_2"),s("RNDNUM_3"),s("RNDNUM_4")}, s("RNDNUM_P"),
+                     s("LIFEBAR::LOOP_ROUNDS_ON.wake"), s("LIFEBAR::LOOP_ROUNDS_OFF.wake"),
+                     s("LIFEBAR::LOOP_ROUNDS_ON.after_wait_on_butn"), s("LIFEBAR::__blk375#begin_obj.after_beginobjp"),
+                     s("LIFEBAR::LOOP_ROUNDS_OFF.after_delobja8"), s("LIFEBAR::LOOP_ROUNDS_OFF.after_delobj")};
     title = {s("ram_lst"), s("WSF_R_P"), s("WSF_W_P"), s("PRCSLP"), s("SUCIDE"), s("LIFEBAR::blink_font.wake"),
              s("LIFEBAR::__blk375.x2.wake"), s("LIFEBAR::__blk375.x3.wake")};
-    const auto blink = s("blink_font");
+    const auto blink = s("blink_font"), sprite = s("__blk375#begin_obj");
     if (!error.empty()) return false;
-    if (!gsp_native_register(blink, 1, [](gsp_t *c){ return sleep(c, title.sleep, 2, title.start_wake); }, "blink_font") ||
+    if (!gsp_native_register(round_display.entry,1,start_round_display,"DO_ROUNDS") ||
+        !gsp_native_register(round_display.enter_wake,1,[](gsp_t *c){ return continue_round_display(c,true); },"DO_ROUNDS: enter") ||
+        !gsp_native_register(round_display.exit_wake,1,[](gsp_t *c){ return continue_round_display(c,false); },"DO_ROUNDS: exit") ||
+        !gsp_native_register(sprite,1,[](gsp_t *c){ return create_title_sprite(c) ? returns(c) : 1; },"match title sprite") ||
+        !gsp_native_register(blink, 1, [](gsp_t *c){ return sleep(c, title.sleep, 2, title.start_wake); }, "blink_font") ||
         !gsp_native_register(title.start_wake, 1, begin_blinks, "blink_font: start") ||
         !gsp_native_register(title.red_wake, 1, [](gsp_t *c){ return show_title_color(c, false); }, "blink_font: white") ||
         !gsp_native_register(title.white_wake, 1, next_blink, "blink_font: next cycle")) {

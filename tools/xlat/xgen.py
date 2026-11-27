@@ -170,7 +170,9 @@ def guest_call_returns(asm):
     targets = {
         'main': {'dirq': 'switch_stack'},
         'award': {'__blk325#lpa': 'anim_crowd'},
-        'lifebar': {'do_combo_flash_again': 'anim_crowd', '__blk365#p1': 'beginobj', '__blk365#deldie': 'delobja8'},
+        'lifebar': {'do_combo_flash_again': 'anim_crowd', '__blk365#p1': 'beginobj', '__blk365#deldie': 'delobja8',
+                    '__blk375#begin_obj': 'beginobjp', 'loop_rounds_on': 'wait_on_butn',
+                    'loop_rounds_off': ('delobja8', 'delobj')},
         'special': {'__blk318#loop': 'special_ani', '__blk318#loop0': 'special_ani'},
         'wrestle': {'mainlp': 'process_dispatch'},
         'display': {'beginobj_tbl': 'beginobj', 'beginobjw_tbl': 'beginobjw'},

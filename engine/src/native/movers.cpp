@@ -80,69 +80,6 @@ bool move_off_at(gsp_t *c, Blocks &blk, uint32_t at)
     continue_original(c, OFF_END);
     return false;
 }
-// The round number zipping in (LOOP_ROUNDS_ON: 20 ticks toward y 190) and out (LOOP_ROUNDS_OFF: toward 300), a8 / a9
-// the two objects, each tick 1/8 of the way (ZIP_ROUNDS_ON). What comes after each loop (the wait for a button,
-// the objects deleted): the original.
-constexpr uint32_t R_ON = 0xFF998FC0u, R_ON_R = 0xFF999010u, R_ON_WAKE = 0xFF999050u, R_ON_END = 0xFF999060u;
-constexpr uint32_t R_OFF = 0xFF9990F0u, R_OFF_R = 0xFF999140u, R_OFF_WAKE = 0xFF999180u, R_OFF_END = 0xFF999190u;
-constexpr uint32_t ZIP_ROUNDS_ON = 0xFF999230u, OYVAL = 0xA0;
-Probe p_rounds("LOOP_ROUNDS_ON / OFF: a tick");
-bool zip_rounds_on(gsp_t *c, Blocks &blk, uint32_t ret)
-{
-    gsp_push(c, ret);
-    LEAF_BLK(ZIP_ROUNDS_ON, 10);
-    c->r[A1] = mov_ld(c, c->r[A8] + OYVAL, 1);
-    c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1], 0);
-    c->r[A0] = gsp_sra(c, c->r[A0], 3);
-    c->r[A2] = mov_ld(c, c->r[A8] + OYVAL, 1);
-    c->r[A2] = gsp_add(c, c->r[A2], c->r[A0], 0);
-    gsp_st(c, c->r[A8] + OYVAL, 1, c->r[A2]);
-    c->r[A2] = mov_ld(c, c->r[A9] + OYVAL, 1);
-    c->r[A2] = gsp_add(c, c->r[A2], c->r[A0], 0);
-    gsp_st(c, c->r[A9] + OYVAL, 1, c->r[A2]);
-    leaf_rets(c);
-    return true;
-}
-constexpr uint32_t R_BETWEEN_RET = 0xFF9990E0u, WAIT_ON_BUTN = 0xFF8D9770u;
-bool rounds_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    const bool on = at == R_ON || at == R_ON_WAKE || at == R_ON_END;
-    const uint32_t top = on ? R_ON : R_OFF, r = on ? R_ON_R : R_OFF_R, wake = on ? R_ON_WAKE : R_OFF_WAKE;
-    if (at == wake) goto w;
-    if (at == R_ON_END) goto on_end;
-    if (at == R_BETWEEN_RET) {                                      // back from wait_on_butn: movk 20,a10
-        LEAF_BLK(R_BETWEEN_RET, 1);
-        c->r[A10] = 20;
-    }
-    for (;;) {
-        hit(p_rounds);
-        LEAF_BLK(top, 2);
-        c->r[A0] = mov(c, on ? 0x00BE0000u : 0x012C0000u);
-        if (!zip_rounds_on(c, blk, r)) return false;
-        LEAF_BLK(r, 2);
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, PRCSLP_A, wake);
-        return false;
-    w:
-        LEAF_BLK(wake, 1);
-        if (--c->r[A10] == 0) break;                                // dsjs a10
-    }
-    if (!on) {
-        continue_original(c, R_OFF_END);
-        return false;
-    }
-on_end:
-    LEAF_BLK(R_ON_END, 5);                                          // movk 20,a10 / JSRP wait_on_butn
-    c->r[A10] = 20;
-    c->r[A7] = gsp_add(c, 0xFF999080u, 0x60, 0);                    // getpc a7 / addi 060h,a7
-    c->r[A12] -= c->fs[1];
-    gsp_st(c, c->r[A12], 1, c->r[A7]);
-    c->pc = WAIT_ON_BUTN;
-    return false;
-}
-template <uint32_t A>
-bool rounds_entry(gsp_t *c, Blocks &blk) { return rounds_at(c, blk, A); }
-
 // The match title's #onscr_loop (32 ticks toward x 200) and #offscr_loop (22 ticks toward -336): SLEEPK 1, then
 // every object on ram_lst 1/8 of the way (#set_x: the first one's distance). What follows: the original.
 constexpr uint32_t T_ON = 0xFF995190u, T_ON_WAKE = 0xFF9951D0u, T_ON_R = 0xFF995220u, T_ON_END = 0xFF995230u;
@@ -270,7 +207,6 @@ bool register_movers(const SymbolLookup &sym, std::string &error)
     const std::pair<const char *, uint32_t> syms[] = {
         {"MOVE_IT_ON", ON},
         {"MOVE_IT_OFF", OFF}, {"PRCSLP", PRCSLP_A},
-        {"LOOP_ROUNDS_ON", R_ON}, {"LOOP_ROUNDS_OFF", R_OFF}, {"ZIP_ROUNDS_ON", ZIP_ROUNDS_ON},
         {"ram_lst", RAM_LST}};
     for (const auto &[name, addr] : syms)
         if (need(sym, name, error) != addr) {
@@ -281,9 +217,6 @@ bool register_movers(const SymbolLookup &sym, std::string &error)
         {ON, leaf_entry<on_entry<ON>>},           {ON_WAKE, leaf_entry<on_entry<ON_WAKE>>},
         {ON_END, leaf_entry<on_entry<ON_END>>},   {ON_END_WAKE, leaf_entry<on_entry<ON_END_WAKE>>},
         {OFF, leaf_entry<off_entry<OFF>>},        {OFF_WAKE, leaf_entry<off_entry<OFF_WAKE>>},
-        {R_ON, leaf_entry<rounds_entry<R_ON>>},   {R_ON_WAKE, leaf_entry<rounds_entry<R_ON_WAKE>>},
-        {R_OFF, leaf_entry<rounds_entry<R_OFF>>}, {R_OFF_WAKE, leaf_entry<rounds_entry<R_OFF_WAKE>>},
-        {R_ON_END, leaf_entry<rounds_entry<R_ON_END>>}, {R_BETWEEN_RET, leaf_entry<rounds_entry<R_BETWEEN_RET>>},
         {T_ON, leaf_entry<title_entry<T_ON>>},    {T_ON_WAKE, leaf_entry<title_entry<T_ON_WAKE>>},
         {T_ON_R, leaf_entry<title_entry<T_ON_R>>}, {T_OFF, leaf_entry<title_entry<T_OFF>>},
         {T_OFF_WAKE, leaf_entry<title_entry<T_OFF_WAKE>>}, {T_OFF_R, leaf_entry<title_entry<T_OFF_R>>},

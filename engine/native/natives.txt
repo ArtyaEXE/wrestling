@@ -479,12 +479,10 @@ MOVE_THIS_PART
 0xFF99CBA0   # MOVE_IT_ON: the end: return of SLEEP (ZIP_SPEED)
 0xFF99CC60   # MOVE_IT_OFF: return of SLEEPK 1
 LIFEBAR::NOTHING_IN_A9.wake
-LOOP_ROUNDS_ON
-LOOP_ROUNDS_OFF
-0xFF999050   # LOOP_ROUNDS_ON: return of SLEEPK 1
-0xFF999180   # LOOP_ROUNDS_OFF: return of SLEEPK 1
-0xFF999060   # LOOP_ROUNDS_ON: done: JSRP wait_on_butn
-0xFF9990E0   # LOOP_ROUNDS: back from wait_on_butn
+DO_ROUNDS
+__blk375#begin_obj
+LIFEBAR::LOOP_ROUNDS_ON.wake
+LIFEBAR::LOOP_ROUNDS_OFF.wake
 flash_obj
 LIFEBAR::__blk365.lp.wake1
 LIFEBAR::__blk365.lp.wake2
@@ -2157,8 +2155,6 @@ bozo_check
 # rets_blocks.cpp: SLEEPK blocks waking native code (tables from tools/sleep_blocks.py)
 0xFF838250   # sleep block: WRESTLE2
 0xFF9933C0   # sleep block: LIFEBAR
-0xFF999010   # sleep block: LIFEBAR
-0xFF999140   # sleep block: LIFEBAR
 0xFF9F91F0   # sleep block: BAM
 0xFFA0BC30   # sleep block: BRET
 0xFFA0F150   # sleep block: BRET
@@ -2289,7 +2285,6 @@ bozo_check
 0xFF98DCA0   # rets block: LIFEBAR: after calla GETPRC
 0xFF992180   # rets block: LIFEBAR: after callr update_credit_msg
 0xFF993680   # rets block: LIFEBAR: after callr streak_2
-0xFF9994D0   # rets block: LIFEBAR: after calla BEGINOBJP
 0xFF99AC90   # rets block: LIFEBAR: after calla triple_sound
 0xFF99AE30   # rets block: LIFEBAR: after calla GETPRC
 0xFF9A5520   # rets block: LIFEBAR: after callr update_meter

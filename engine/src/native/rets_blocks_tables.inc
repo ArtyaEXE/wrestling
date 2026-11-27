@@ -121,7 +121,6 @@ const uint32_t rets_blocks[] = {
     0xFF98DCA0u,  // LIFEBAR: after calla GETPRC
     0xFF992180u,  // LIFEBAR: after callr update_credit_msg
     0xFF993680u,  // LIFEBAR: after callr streak_2
-    0xFF9994D0u,  // LIFEBAR: after calla BEGINOBJP
     0xFF99AC90u,  // LIFEBAR: after calla triple_sound
     0xFF99AE30u,  // LIFEBAR: after calla GETPRC
     0xFF9A5520u,  // LIFEBAR: after callr update_meter

@@ -5,6 +5,7 @@
 #include "xlat/eq.h"
 
 namespace wwf::game {
+bool resume_round_button_wait(gsp_t *c, uint32_t parent);
 bool resume_dcs_logo(gsp_t *c, uint32_t parent);
 namespace {
 struct {
@@ -61,7 +62,7 @@ int check_button(gsp_t *c)
     const auto parent = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = button_wait.after; // RETP leaves the following instruction in A7.
-    if (!resume_dcs_logo(c, parent) && !resume_score_button_wait(c, parent)) c->pc = parent;
+    if (!resume_dcs_logo(c, parent) && !resume_score_button_wait(c, parent) && !resume_round_button_wait(c, parent)) c->pc = parent;
     return 1;
 }
 

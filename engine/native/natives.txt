@@ -164,8 +164,8 @@ JUST_DISPLAY_THEM
 update_timer
 get_live_bits
 match_timer
-0xFF842F30   # match_timer: return of SLEEP TSEC*2 (src/game/match_timer.cpp)
-0xFF843320   # match_timer: return of #loop's SLEEPK 1 (wake; src/game/match_timer.cpp)
+WRESTLE2::match_timer.wake
+WRESTLE2::__blk446.loop.wake
 final_confine
 0xFF837FF0   # slide_offscr: #offscr_loop
 0xFF8381A0   # slide_offscr: return of calla get_health
@@ -2201,7 +2201,6 @@ bozo_check
 0xFF83D1F0   # rets block: WRESTLE2: after callr get_stick_val_down
 0xFF83D2A0   # rets block: WRESTLE2: after callr get_stick_val_up
 0xFF844280   # rets block: WRESTLE2: after calla triple_sound
-0xFF8444C0   # rets block: WRESTLE2: after calla change_image
 0xFF845690   # rets block: WRESTLE2: after calla ADD_VOICE
 0xFF8463C0   # rets block: WRESTLE2: after callr __blk484#audit_wrestler
 0xFF846490   # rets block: WRESTLE2: after callr __blk484#audit_wrestler

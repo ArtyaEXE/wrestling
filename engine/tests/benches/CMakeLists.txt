@@ -100,7 +100,7 @@ module_bench(award_options announcement match_lifetime rounds round_lifetime sli
 target_sources(bench_award_options PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 target_compile_definitions(bench_award_options PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 add_dependencies(check_award_options ladder_fixture)
-module_bench(lifebar warning warning_lifetime comeback roster health depth meters combo)
+module_bench(lifebar clock_helpers warning warning_lifetime comeback roster health depth meters combo)
 module_bench(mat_sounds samples)
 add_dependencies(check_mat_sounds ladder_fixture)
 target_sources(bench_lifebar PRIVATE $<TARGET_OBJECTS:bench_errorlog>)

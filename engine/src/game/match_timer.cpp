@@ -12,6 +12,7 @@
 
 #include "game/game.h"
 #include "game/objects.h"
+#include "xlat/eq.h"
 
 namespace wwf::game {
 
@@ -24,17 +25,16 @@ constexpr uint32_t kAnnouncePid = 0x12E;  // ANNC_PID
 constexpr uint32_t kTimerDigitType = 0x130;  // TYPTIMERDIGIT
 constexpr uint32_t kDigitDma = 0x8002 | 0x100 | 0x2000;  // DMAWNZ | M_3D | M_SCRNREL
 constexpr uint32_t kOctrl = 0xF0, kOpal = 0x150;    // object fields: DMA control, palette
-constexpr uint32_t kPlyrMode = 0x5C0, kPlyrSide = 0x5B0, kStatusFlags = 0xB50;  // wrestler process fields
-constexpr uint32_t kModeDead = 9, kZombieBit = 3, kWrestlers = 7;
 constexpr uint32_t kFraction = 0x20;  // match_time: tens, ones (10h), the fraction of a second (20h)
 
 // Where things are (resolved once, at registration).
 struct Addr {
     uint32_t match_time, halt, pcnt, royal_rumble, pstatus, num_opps, reduce_bog, crowd_process, wrestler_count,
         process_ptrs, digit_tbl, timer_table, last_dead, pin_timeout;
-    uint32_t prcslp, get_adj, change_image, triple_sound,
+    uint32_t prcslp, get_adj, triple_sound,
         pin_prompt, announce_winner;
     uint32_t pal_white, pal_yellow, pal_red, digit_9;
+    uint32_t tens_return, ones_return;
     uint32_t start, wake_started, wake_tick;  // the process's entry and the two places it wakes at
 } A;
 
@@ -54,13 +54,21 @@ uint32_t ones(gsp_t *c) { return rd_word(c, A.match_time + 0x10); }
 uint32_t live_teams(gsp_t *c)
 {
     uint32_t bits = 0;
-    for (uint32_t i = 0; i < kWrestlers; i++) {
-        const uint32_t w = rd_long(c, A.process_ptrs + 32 * i);
-        if (!w) continue;
-        const bool dead = rd_word(c, w + kPlyrMode) == kModeDead;
-        if (dead && !((rd_word(c, w + kStatusFlags) >> kZombieBit) & 1)) continue;
-        bits |= rd_word(c, w + kPlyrSide) == 0 ? 1u : 2u;
+    for (unsigned i = 0; i < eq::game::NUM_WRES; ++i) {
+        const auto player = rd_long(c,A.process_ptrs + c->fs[1]*i);
+        if (!player) continue;
+        auto &last = c->r[A14];
+        last = rd_word(c,player + eq::plyr::PLYRMODE);
+        if (!gsp_sub(c,last,eq::plyr::MODE_DEAD,0)) {
+            last = rd_word(c,player + eq::plyr::STATUS_FLAGS);
+            if (!(last & eq::plyr::M_ZOMBIE)) continue;
+            static Probe zombie("get_live_bits: dead wrestler with zombie flag");
+            hit(zombie);
+        }
+        last = rd_word(c,player + eq::plyr::PLYR_SIDE);
+        bits |= last ? 2u : 1u;
     }
+    c->r[A0] = native::mov(c,bits);
     return bits;
 }
 
@@ -73,15 +81,19 @@ bool digits_palette(gsp_t *c, const Process &p, uint32_t pal)
 }
 
 // The digit images from the clock.
-bool show_digits(gsp_t *c, const Process &p)
+bool show_digits(gsp_t *c)
 {
-    for (const auto &[digit, off] : {std::pair{tens(c), 0x20u}, std::pair{ones(c), 0u}}) {
-        const uint32_t obj = p.data_long(off);
-        if (!call(c, A.change_image, {{A0, rd_long(c, A.digit_tbl + 32 * digit)}, {A8, obj},
-                                      {A1, rd_word(c, obj + kOctrl)}}))
-            return false;
-    }
-    return true;
+    const Process p(c);
+    auto draw = [&](uint32_t digit, uint32_t offset, uint32_t caller) {
+        c->r[A0] = rd_long(c,A.digit_tbl + 32*digit);
+        c->r[A8] = p.data_long(offset);
+        c->r[A1] = rd_word(c,c->r[A8] + kOctrl);
+        gsp_push(c,caller); // A bad image records the respective tens or ones call site.
+        if (!change_image(c)) return false;
+        gsp_pop(c);
+        return true;
+    };
+    return draw(tens(c),32,A.tens_return) && draw(ones(c),0,A.ones_return);
 }
 
 // One tick of the clock at `speed` (the fraction of a second it takes away).
@@ -190,11 +202,12 @@ int tick(gsp_t *c)
     hit(p_tick);
     const Process p(c);
     if (rd_word(c, A.halt) == 0 && rd_long(c, A.match_time) != 0) {
-        const uint32_t live = live_teams(c);
+        uint32_t live;
+        { Frame roster(c); live = live_teams(c); }
         c->r[A3] = live;
         if (live == 3) {
             hit(p_count);
-            if (!count_down(c, p, c->r[A10]) || !show_digits(c, p)) return 1;
+            if (!count_down(c, p, c->r[A10]) || !call_cpp<show_digits>(c)) return 1;
         } else if (!team_dead(c, live)) {
             return 1;
         }
@@ -211,18 +224,22 @@ bool register_match_timer(const SymbolLookup &sym, std::string &error)
     bind_palette_allocation(s);
     bind_process_lists(s);
     bind_object_lists(s);
+    bind_image_change(s);
     A = {s("match_time"), s("HALT"), s("PCNT"), s("royal_rumble"), s("PSTATUS"), s("NUM_OPPS"), s("reduce_bog"),
          s("crowd_process"), s("wrestler_count"), s("process_ptrs"), s("digit_tbl"), s("timer_table"),
          s("__blk446#last_dead"), s("__blk446#pin_timeout"),
          s("PRCSLP"), s("GET_ADJ"),
-         s("change_image"), s("triple_sound"), s("pin_prompt"), s("announce_rnd_winner"),
+         s("triple_sound"), s("pin_prompt"), s("announce_rnd_winner"),
          s("WGFS_W_P"), s("WGSF_Y_P"), s("WGSF_R_P"), s("WGSF20_9"),
-         s("match_timer"), 0, 0};
+         s("WRESTLE2::update_timer.after_change_image"), s("WRESTLE2::__blk446#ok2.after_change_image"),
+         s("match_timer"),s("WRESTLE2::match_timer.wake"),s("WRESTLE2::__blk446.loop.wake")};
+    const auto live = s("get_live_bits"), digits = s("update_timer");
     if (!error.empty()) return false;
-    // where the process wakes: after SLEEP TSEC*2 (its code before that: 120h bits) and after #loop's SLEEPK 1
-    // (MOVK 16 + CALLA 48); natives.txt lists both, the natives_registered test checks they are entries
-    A.wake_started = A.start + 0x120;
-    A.wake_tick = s("__blk446#loop") + 0x40;
+    if (!gsp_native_register(live,1,[](gsp_t *c){live_teams(c); return returns(c);},"get_live_bits") ||
+        !gsp_native_register(digits,1,[](gsp_t *c){return show_digits(c) ? returns(c) : 1;},"update_timer")) {
+        error = "cannot register match clock roster and digits";
+        return false;
+    }
     for (const auto &[addr, fn, name] : {std::tuple{A.start, &start, "match_timer (C++)"},
                                          std::tuple{A.wake_started, &started, "match_timer (C++): started"},
                                          std::tuple{A.wake_tick, &tick, "match_timer (C++): tick"}})

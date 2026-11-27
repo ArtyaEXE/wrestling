@@ -176,6 +176,7 @@ def guest_call_returns(asm):
                     '__blk375#skip_do_rounds': 'wait_on_butn', '__blk375#offscr_loop': 'kill'},
         'special': {'__blk318#loop': 'special_ani', '__blk318#loop0': 'special_ani'},
         'wrestle': {'mainlp': 'process_dispatch'},
+        'wrestle2': {'update_timer': 'change_image', '__blk446#ok2': 'change_image'},
         'display': {'beginobj_tbl': 'beginobj', 'beginobjw_tbl': 'beginobjw'},
         'util': {'wipeout': 'dirq_wait', 'wipeout2': 'dirq_wait'},
         'select': {'select_screen': 'wipeout', 'pin_speed_in_case': 'wipeout'},

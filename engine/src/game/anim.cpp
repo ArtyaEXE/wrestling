@@ -55,7 +55,7 @@ struct Addr {
         arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll,
         royal_rumble, pstatus, num_opps, final_ptr, kill_smove_procs, xxx_dead_anim,
         dam_mult, any_hits, bonus_mess, firstatt_mess, vln_left_rope, vln_right_rope,
-        calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence, run_anims;  // set after the rest
+        calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence, run_anims, slowmo;  // set after the rest
 } A;
 
 using native::Probe;
@@ -1690,13 +1690,176 @@ Next ani_slide_back(gsp_t *c)
     return Next::Cmd;
 }
 
+// ANIM.ASM commands that select another script, hold its current frame or change wrestler state.
+Next ani_slowmo(gsp_t *c)
+{
+    c->r[A0] = arg_word(c);
+    wr_word(c, A.slowmo, c->r[A0]);
+    save_pc(c);
+    return Next::Cmd1;
+}
+
+Next ani_getup_wait(gsp_t *c)
+{
+    c->r[A0] = field(c, P::GETUP_TIME);
+    set_result_flags(c, c->r[A0]);
+    if (c->r[A0]) {
+        c->r[A0] = 1;
+        wr_word(c, c->r[A10] + kCount, 1);
+        return Next::Exit;
+    }
+    save_pc(c);
+    return Next::Cmd1;
+}
+
+Next ani_rot(gsp_t *c)
+{
+    c->r[A14] = 1;
+    wr_word(c, c->r[A10] + kCount, 1);
+    return Next::Exit;
+}
+
+Next ani_rndper(gsp_t *c)
+{
+    const auto chance = c->r[A0] = arg_word(c);
+    c->r[A2] = arg_long(c);
+    if (roll_chance(c, chance)) {
+        wr_long(c, c->r[A10] + kPc, c->r[A2]);
+        return Next::Cmd;
+    }
+    save_pc(c);
+    return Next::Cmd1;
+}
+
+Next ani_setoppfacing(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = rd_long(c, r[A13] + P::ATTACH_PROC);
+    if (r[A0] && (r[A14] = rd_long(c, r[A0] + P::ATTACH_PROC)) != 0) {
+        r[A14] = rd_word(c, r[A0] + P::NEW_FACING_DIR);
+        wr_word(c, r[A0] + P::FACING_DIR, r[A14]);
+    }
+    save_pc(c);
+    return Next::Cmd1;
+}
+
+uint32_t animation_opponent(gsp_t *c)
+{
+    const auto slot = field(c, P::CLOSEST_NUM);
+    return c->r[A11] = gsp_ld(c, gsp_add(c, slot * 32, A.process_ptrs, 0), 1);
+}
+
+Next ani_ifopp(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto other = animation_opponent(c);
+    r[A11] = rd_word(c, other + P::WRESTLERNUM);
+    set_field(c, P::ANIMODE, r[A0] = field(c, P::ANIMODE) & ~N::MODE_STATUS);
+    while (s32(r[A0] = arg_word(c)) >= 0) {
+        if (gsp_sub(c, r[A11], r[A0], 0)) continue;
+        set_field(c, P::ANIMODE, r[A0] = field(c, P::ANIMODE) | N::MODE_STATUS);
+        do { r[A14] = arg_word(c); } while (s32(r[A14]) >= 0);
+        break;
+    }
+    save_pc(c);
+    return Next::Cmd1;
+}
+
+Next ani_ringcheck(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A14] = gsp_add(c, r[A4], 32, 0);
+    const auto other = animation_opponent(c);
+    r[A0] = rd_word(c, other + P::INRING);
+    r[A1] = field(c, P::INRING);
+    const auto next = gsp_sub(c, r[A1], r[A0], 0) ? (r[A0] = rd_long(c, r[A4])) : r[A14];
+    wr_long(c, r[A10] + kPc, next);
+    return Next::Cmd;
+}
+
+Next ani_hmbwait(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A14] = gsp_add(c, r[A4], 48, 0);
+    wr_long(c, r[A10] + kPc, r[A14]);
+    r[A1] = field(c, P::HITBLOCKER);
+    set_result_flags(c, r[A1]);
+    unsigned offset = 32;
+    if (!r[A1]) {
+        r[A14] = field(c, P::ANIMODE);
+        set_result_flags(c, r[A14]);
+        c->z = !(r[A14] & N::MODE_STATUS);
+        offset = c->z ? 16 : 0;
+    }
+    // MOVE from script memory to ANICNT preserves Z from the hit/block test.
+    wr_word(c, r[A10] + kCount, rd_word(c, r[A4] + offset));
+    return c->z ? Next::Cmd : Next::Exit;
+}
+
+Next ani_changeanim_tbl(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto slot = field(c, P::WRESTLERNUM);
+    r[A14] = rd_long(c, r[A4]);
+    r[A0] = rd_long(c, gsp_add(c, slot * 32, r[A14], 0));
+    wr_long(c, r[A10] + kBase, r[A0]);
+    wr_long(c, r[A10] + kPc, r[A0]);
+    return Next::Cmd;
+}
+
+template<bool Less>
+Next compare_repeat_count(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto fallthrough = gsp_add(c, r[A4], 48, 0);
+    r[A14] = field(c, P::RPT_COUNT);
+    r[A0] = rd_word(c, r[A4]);
+    gsp_sub(c, r[A14], r[A0], 0);
+    const bool branch = bool(c->n ^ c->v) == Less;
+    wr_long(c, r[A10] + kPc, branch ? rd_long(c, r[A4] + 16) : fallthrough);
+    return Next::Cmd;
+}
+
+Next ani_opp_face(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = arg_word(c);
+    save_pc(c);
+    r[A11] = rd_long(c, r[A13] + P::ATTACH_PROC);
+    r[A14] = rd_long(c, r[A11] + P::ATTACH_PROC);
+    if (gsp_sub(c, r[A14], r[A13], 0) == 0) {
+        r[A14] = rd_word(c, r[A11] + P::OBJ_CONTROL);
+        if (r[A14] & D::M_FLIPH) r[A0] ^= G::MOVE_LEFT | G::MOVE_RIGHT;
+        wr_word(c, r[A11] + P::FACING_DIR, r[A0]);
+    }
+    return Next::Cmd;
+}
+
+Next ani_setflag(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A14] = rd_long(c, r[A13] + P::STATUS_FLAGS);
+    r[A0] = arg_long(c);
+    wr_long(c, r[A13] + P::STATUS_FLAGS, r[A14] |= r[A0]);
+    save_pc(c);
+    return Next::Cmd1;
+}
+
 using Command = Next (*)(gsp_t *);
 struct CommandEntry {
     Command fn;
     Probe *probe;
 };
-#define CMD(n, f) {n, CommandEntry{f, new Probe("anim (C++): command " #f)}}
+#define CMD_AS(n, name, fn) {n, CommandEntry{fn, new Probe("anim (C++): command " #name)}}
+#define CMD(n, f) CMD_AS(n, f, f)
 const std::pair<int, CommandEntry> kCommands[] = {
+    // THROW1 and the three MAX handlers in the shipped source only save the script PC.
+    CMD_AS(25, ani_throw1, ani_zip), CMD_AS(43, ani_zip_43, ani_zip),
+    CMD_AS(60, ani_max_x, ani_zip), CMD_AS(61, ani_max_z, ani_zip), CMD_AS(62, ani_max_y_vel, ani_zip),
+    CMD(19, ani_slowmo), CMD(53, ani_getup_wait), CMD(67, ani_rndper), CMD(85, ani_setoppfacing),
+    CMD(86, ani_ifopp), CMD(92, ani_ringcheck), CMD(103, ani_hmbwait), CMD(118, ani_changeanim_tbl),
+    CMD_AS(119, ani_if_rptcount_ge, compare_repeat_count<false>), CMD_AS(120, ani_if_rptcount_lt, compare_repeat_count<true>), CMD(126, ani_rot),
+    CMD(129, ani_opp_face), CMD(130, ani_setflag),
     CMD(0, ani_zip),          CMD(1, ani_repeat),    CMD(2, ani_setmode),   CMD(3, ani_zerovels),
     CMD(4, ani_setplyrmode),  CMD(5, ani_set_yvel),  CMD(6, ani_attack_on), CMD(7, ani_attack_off),
     CMD(12, ani_xflip),       CMD(15, ani_gravity_on), CMD(16, ani_gravity_off), CMD(17, ani_goto),
@@ -1727,6 +1890,7 @@ const std::pair<int, CommandEntry> kCommands[] = {
     CMD(77, ani_shakecorner), CMD(82, ani_oppoffset), CMD(46, ani_slide_back),
 };
 #undef CMD
+#undef CMD_AS
 CommandEntry command_table[256];
 void fill_commands()
 {
@@ -1914,6 +2078,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
          s("round_tickcount"),
          s("PCNT")};
+    A.slowmo = s("slowmo");
     A.run_anims = s("__blk373#run_anims");
     A.num_opps = s("NUM_OPPS");
     const struct {

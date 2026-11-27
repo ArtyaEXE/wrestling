@@ -89,7 +89,7 @@ int coin_edge(gsp_t *c)
 
 struct {
     uint32_t wins[2], drone_wins[2], awards[2], initials, processes, timers, old_status, reset_awards, reset_msgs, reset_icons;
-    uint32_t start_price, continue_price, pay_start, pay_continue, exists, audit, game_loop, interrupt, sound, triple;
+    uint32_t start_price, continue_price, pay_start, pay_continue, audit, game_loop, interrupt, sound, triple;
     uint32_t kill_channels, reset_voice, volume, init_ladder, waiting, robo, no_pin, belt, matches, starts, game_time, sky, kill_aud;
     uint32_t regular, invalid_state;
 } start;
@@ -187,8 +187,7 @@ int start_pressed(gsp_t *c)
         if (!begin_match(c, state)) return 1;
         break;
     case eq::game::INSELECT:
-        if (!call(c, start.exists, {{A0, eq::game::HI_INPUT_PID + Player}, {A1, ~0u}})) return 1;
-        if (!c->z) return die(c, cabinet.suicide);
+        if (find_other_process(c, eq::game::HI_INPUT_PID + Player, ~0u)) return die(c, cabinet.suicide);
         if (continuing) {
             if (!call(c, start.continue_price)) return 1;
             if (c->c) return die(c, cabinet.suicide);
@@ -256,7 +255,7 @@ bool register_cabinet_input(const SymbolLookup &sym, std::string &error)
     start = {{s("p1winstreak"), s("p2winstreak")}, {s("p1winstreakd"), s("p2winstreakd")},
              {s("p1ws_award"), s("p2ws_award")}, s("entered_inits"), s("process_ptrs"), s("MATCH_TIMERS"),
              s("OLD_PSTATUS"), s("rst_winstreak_awards"), s("reset_dufus_msgs"), s("clear_icon_total"),
-             s("CR_STRTP"), s("CR_CONTP"), s("P_START"), s("P_CONT"), s("EXISTP"), s("AUD1"), s("game_loop"),
+             s("CR_STRTP"), s("CR_CONTP"), s("P_START"), s("P_CONT"), s("AUD1"), s("game_loop"),
              s("game_interrupt"), s("SNDSND"), s("triple_sound"), s("KILL_ALL_CHANNELS"), s("RESET_VOICE_QUEUE"),
              s("set_volume"), s("INIT_LADDER_TABLE"), s("are_we_waiting_f"), s("robo_icon_trigger"),
              s("no_pin_check"), s("belt_ask"), s("match_cnt"), s("PSTARTS"), s("THIS_GAME_TIME"),

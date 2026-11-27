@@ -9,7 +9,7 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t sleep, exists, die, status, old_status, info, waiting, get_adj, setup, print, message_id;
+    uint32_t sleep, die, status, old_status, info, waiting, get_adj, setup, print, message_id;
     uint32_t digits, yellow, credits, continue_credits, image, insert, start;
     uint32_t bonuses, clear_total, del_icons, auto_init, auto_string, print_message, counter, buyin, rr_loss;
     uint32_t processes, active, blow_out, game_over, no_pin, cycle;
@@ -146,7 +146,7 @@ template<bool Continuing> int poll_join(gsp_t *c)
 
 bool has_process(gsp_t *c, uint32_t id)
 {
-    return call(c, screen.exists, {{A0, id}, {A1, ~0u}}) && !c->z;
+    return find_other_process(c, id, ~0u) != 0;
 }
 
 // HSTD's pin_speed_check and winstreak_check only create a process and return by A12.
@@ -280,7 +280,7 @@ bool register_select_messages(const SymbolLookup &sym, std::string &error)
     bind_palette_allocation(s);
     bind_process_lists(s);
     bind_object_lists(s);
-    screen = {s("PRCSLP"), s("EXISTP"), s("SUCIDE"), s("PSTATUS"), s("OLD_PSTATUS"), s("__blk260#info"),
+    screen = {s("PRCSLP"), s("SUCIDE"), s("PSTATUS"), s("OLD_PSTATUS"), s("__blk260#info"),
               s("are_we_waiting_f"), s("GET_ADJ"), s("setup_message"), s("print_string_C2"), s("mess_objid"),
               s("digits_tbl"), s("FNT9YEL_P"), s("CR_STRTP"), s("CR_CONTP"),
               s("civanic"), s("WF_INSERT"), s("WF_START"), s("show_bonus_icons"), s("clear_icon_total"),

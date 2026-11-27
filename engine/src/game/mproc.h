@@ -3,6 +3,7 @@
 
 namespace wwf::game {
 void bind_process_lists(const Symbols &s);
+uint32_t find_other_process(gsp_t *c, uint32_t id, uint32_t mask);
 bool create_process(gsp_t *c);
 inline bool create(gsp_t *c, uint32_t id, uint32_t start)
 {

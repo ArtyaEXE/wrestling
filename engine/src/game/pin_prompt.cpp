@@ -10,7 +10,7 @@ namespace P = eq::plyr;
 namespace G = eq::game;
 namespace D = eq::display;
 struct {
-    uint32_t rumble, remaining, exists, wrestlers, speech, sound, objects, panel, text, blue, red, pins[2];
+    uint32_t rumble, remaining, wrestlers, speech, sound, objects, panel, text, blue, red, pins[2];
     uint32_t flash, enter_wake, hold_wake, leave_wake, sleep, die, flash_script, after_animation;
 } prompt;
 native::Probe remain("pin prompt: opponents remaining"), duplicate("pin prompt: already present"),
@@ -202,8 +202,7 @@ int start_prompt(gsp_t *c)
         native::hit(remain);
         return die(c, prompt.die);
     }
-    if (!call(c, prompt.exists, {{A0,G::PINHIM_ANIM_PID},{A1,~0u}})) return 1;
-    if (!c->z) {
+    if (find_other_process(c, G::PINHIM_ANIM_PID, ~0u)) {
         native::hit(duplicate);
         return die(c, prompt.die);
     }
@@ -239,7 +238,7 @@ bool register_pin_prompt(const SymbolLookup &sym, std::string &error)
     bind_ladder_match(s);
     bind_object_lists(s);
     bind_process_lists(s);
-    prompt = {s("royal_rumble"), s("wrestler_count"), s("EXISTP"), s("process_ptrs"),
+    prompt = {s("royal_rumble"), s("wrestler_count"), s("process_ptrs"),
               s("END_MATCH_SPEECH"), s("triple_sound"), s("pin_objects"), s("CHOICBK"), s("PINHIM09"),
               s("DPLT_B_P"), s("DPLT_R_P"), {s("p1pins"),s("p2pins")}, s("__blk325#flash_pin_txt"),
               s("AWARD::__blk325.zin.wake"), s("AWARD::__blk325.zin_done.wake"), s("AWARD::__blk325.zout.wake"),

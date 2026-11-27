@@ -7,7 +7,7 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t sleep, exists, sound, blank, unblank, attract, suicide, update, background;
+    uint32_t sleep, sound, blank, unblank, attract, suicide, update, background;
     uint32_t show, flip, bounds, world_x, world_y, module, modules, display, sky, scale;
     uint32_t setup, color, reveal, refresh, begin, tick, extra_tick, restart;
 } credits;
@@ -44,8 +44,7 @@ int open_page(gsp_t *c)
 {
     wr_word(c, credits.show, 0);
     wr_word(c, c->r[A13] + eq::mproc::PROCID, eq::game::CP_PID1);
-    if (!call(c, credits.exists, {{A0, eq::game::CP_PID1}, {A1, 0xffff}})) return 1;
-    if (c->z) {
+    if (!find_other_process(c, eq::game::CP_PID1, 0xffff)) {
         if (!call(c, credits.blank)) return 1; // TODO(waits): direct display_blank.
         return begin_screen_wipe(c, WipeCaller::open_credits);
     }
@@ -104,7 +103,7 @@ bool register_credit_screen(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_held_controls(s);
     bind_process_lists(s);
-    credits = {s("PRCSLP"), s("EXISTP"), s("triple_sound"), s("display_blank"),
+    credits = {s("PRCSLP"), s("triple_sound"), s("display_blank"),
                s("display_unblank"), s("attract_mode"), s("SUCIDE"), s("crd_updatetxt"), s("BGND_UD1"),
                s("SHOW_CRD_FLAG"), s("dpageflip"), s("SCRNLR"), s("WORLDTLX"), s("WORLDTLY"), s("coinin_mod"),
                s("BAKMODS"), s("DISPLAYON"), s("IRQSKYE"), s("dtype"), s("AUDIT::CRD_SCRN2.wake1"),

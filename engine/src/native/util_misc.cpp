@@ -377,40 +377,6 @@ ok:
     return true;
 }
 
-// MPROC.ASM EXISTP: a0 = process id, a1 = mask -> a0 = the first active process (not a13) whose id matches under the
-// mask, or 0 (Z). a1, a2, a4 kept.
-constexpr uint32_t EXISTP = 0xFF819800u, ACTIVE = 0x01000000u;
-Probe p_existp_yes("EXISTP: found"), p_existp_no("EXISTP: none");
-bool existp(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(EXISTP, 4);
-    push_regs(c, {A1, A2, A4});
-    c->r[A0] = mov(c, gsp_sext(c->r[A0], c->fs[0]));
-    c->r[A0] &= c->r[A1];
-    c->z = c->r[A0] == 0;
-    c->r[A2] = mov(c, ACTIVE);
-    for (;;) {
-        LEAF_BLK(0xFF819870u, 2);                                   // #lp
-        c->r[A2] = mov_ld(c, c->r[A2], 1);
-        if (c->z) break;
-        LEAF_BLK(0xFF819890u, 4);
-        c->r[A4] = mov_ld(c, c->r[A2] + 0x20, 0);                   // PROCID
-        c->r[A4] &= c->r[A1];
-        c->z = c->r[A4] == 0;
-        gsp_sub(c, c->r[A4], c->r[A0], 0);
-        if (!c->z) continue;
-        LEAF_BLK(0xFF8198E0u, 2);
-        gsp_sub(c, c->r[A13], c->r[A2], 0);
-        if (!c->z) break;
-    }
-    hit(c->r[A2] ? p_existp_yes : p_existp_no);
-    LEAF_BLK(0xFF819900u, 3);                                       // #x
-    c->r[A0] = mov(c, c->r[A2]);
-    pop_regs(c, {A4, A2, A1});
-    leaf_rets(c);
-    return true;
-}
-
 // DCSSOUND.ASM CROWD_DUMMY: a process that only marks a crowd sound as playing (crowd_dummy_exists) for a9 ticks.
 constexpr uint32_t CROWD_DUMMY = 0xFF8B0E70u, CD_WAKE = 0xFF8B0EF0u, CROWD_DUMMY_EXISTS = 0x01117230u,
                    PRCSLP_U = 0xFF818480u, SUCIDE_U = 0xFF8185E0u;
@@ -441,7 +407,6 @@ bool register_util_misc(const SymbolLookup &sym, std::string &error)
                                         {"dufus_msg_off", DUFUS_MSG_OFF, leaf_entry<dufus_msg_off>},
                                         {"free_toss_check", FREE_TOSS_CHECK, leaf_entry<free_toss_check>},
                                         {"WALK_SOUND", WALK_SOUND_A, leaf_entry<walk_sound>},
-                                        {"EXISTP", EXISTP, leaf_entry<existp>},
                                         {"spunch_delay", SPUNCH_DELAY, leaf_entry<spunch_delay>},
                                         {"get_block_dtime", 0xFF82D250u, leaf_entry<get_dtime<0xFF82D250u, 0x0110A940u>>},
                                         {"get_powerp_dtime", 0xFF82D2B0u, leaf_entry<get_dtime<0xFF82D2B0u, 0x0110A9B0u>>},

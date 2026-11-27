@@ -10,6 +10,7 @@ native::Probe asleep("PRCSLP: a process sleeps"), waiting("prcd1: a process stil
     awake("prcd1: a process wakes (jump a7)"), end_of_list("prcd1: end of the list"),
     dying("SUCIDE: a process dies"), special("SUCIDE: a special process"), missing("SUCIDE: not found");
 
+native::Probe found_process("EXISTP: found"), missing_process("EXISTP: none");
 native::Probe created("GETPRC: a process"), exhausted("GETPRC: none free"), inserted_before("GETPRC_INSERT: before parent"),
     parent_missing("GETPRC_INSERT: parent missing"), transfer("XFERPROC"), large_stack("XFERPROC: a super process"),
     bad_wake("XFERPROC: wake below ROM");
@@ -124,7 +125,7 @@ bool remove_class(gsp_t *c, bool include_protected)
 {
     native::hit(kill_class);
     auto &r = c->r;
-    // MPROC saves the callerР Р†Р вЂљРІвЂћСћs two scratch registers in B0/B1 for the class walk.
+    // MPROC saves the callerР В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В РІР‚В Р В Р вЂ Р В РІР‚С™Р РЋРІР‚С”Р В Р Р‹Р РЋРІР‚С”s two scratch registers in B0/B1 for the class walk.
     r[B0] = r[A2];
     r[B0 + 1] = r[A3];
     if (include_protected) r[A0] = gsp_sext(r[A0], c->fs[0]);
@@ -148,7 +149,7 @@ bool remove_class(gsp_t *c, bool include_protected)
         }
         link = slot;
     }
-    GSP_NZ(c, r[A3]); // Restoring the callerР Р†Р вЂљРІвЂћСћs A3 sets the final flags.
+    GSP_NZ(c, r[A3]); // Restoring the callerР В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В РІР‚В Р В Р вЂ Р В РІР‚С™Р РЋРІР‚С”Р В Р Р‹Р РЋРІР‚С”s A3 sets the final flags.
     c->v = 0;
     return true;
 }
@@ -347,6 +348,26 @@ bool remove_process(gsp_t *c)
 bool remove_process_class(gsp_t *c) { c->r[A1] = 0; return remove_class(c, false); }
 bool remove_masked_processes(gsp_t *c) { c->r[A1] = ~c->r[A1]; return remove_class(c, false); }
 
+// EXISTP walks the active list in order and excludes the process making the query.
+uint32_t find_other_process(gsp_t *c, uint32_t id, uint32_t mask)
+{
+    c->r[A1] = mask;
+    const auto wanted = gsp_sext(id, c->fs[0]) & mask;
+    auto slot = lists.active;
+    while ((slot = gsp_ld(c, slot, 1)) != 0) {
+        const auto candidate = rd_word(c, slot + P::PROCID) & mask;
+        gsp_sub(c, candidate, wanted, 0);
+        if (!c->z) continue;
+        gsp_sub(c, c->r[A13], slot, 0);
+        if (!c->z) break;
+    }
+    native::hit(slot ? found_process : missing_process);
+    c->r[A0] = slot;
+    GSP_NZ(c, slot);
+    c->v = 0;
+    return slot;
+}
+
 bool create_process(gsp_t *c) { return allocate_process(c, Allocation::after); }
 
 bool transfer_process(gsp_t *c)
@@ -372,6 +393,7 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("mainlp"), begin_main_loop}, {s("process_dispatch"), begin_process_tick}, {queue.wait, resume_process_tick},
         {s("L_TIMER"), [](gsp_t *c) { return update_play_timer(c) ? returns(c) : 1; }},
+        {s("EXISTP"), [](gsp_t *c) { find_other_process(c, c->r[A0], c->r[A1]); return returns(c); }},
         {s("GETPRC"), [](gsp_t *c) { return create_process(c) ? returns(c) : 1; }},
         {s("GETPRC_INSERT"), [](gsp_t *c) { return allocate_process(c, Allocation::before) ? returns(c) : 1; }},
         {s("GETSPRC"), [](gsp_t *c) { return allocate_process(c, Allocation::special) ? returns(c) : 1; }},

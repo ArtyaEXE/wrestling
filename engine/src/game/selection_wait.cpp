@@ -8,7 +8,7 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t sleep, exists, waiting, active, old_players, exit_now;
+    uint32_t sleep, waiting, active, old_players, exit_now;
     uint32_t status, saved_status, game_state, rumble, blank, unblank, display_on, speech, fade;
     uint32_t flip, modules, background, update, matches, tune, tiles, credits, timeout, rr_loss, cursor_count;
     uint32_t cursor, first_cursor, blink, total, round, timers, low_table, scores, check, entered, sound;
@@ -103,8 +103,7 @@ int finish_pin_check(gsp_t *c)
     if (!create(c, eq::game::PCURSOR_PID, scene.cursor)) return 1;
     ++c->r[A10];
     wr_word(c, scene.active, rd_word(c, scene.active) | c->r[A10]);
-    if (!call(c, scene.exists, {{A0, eq::game::CLOCK_PID}, {A1, ~0u}})) return 1;
-    if (!c->z) {
+    if (find_other_process(c, eq::game::CLOCK_PID, ~0u)) {
         wr_word(c, c->r[A0] + eq::mproc::PA9, 15 * eq::display::TSEC);
         wr_word(c, scene.old_players, 0);
     }
@@ -164,7 +163,7 @@ bool register_selection_wait(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_ladder_match(s);
     bind_process_lists(s);
-    scene = {s("PRCSLP"), s("EXISTP"), s("are_we_waiting_f"), s("active_flag"), s("OLD_PSTATUS"),
+    scene = {s("PRCSLP"), s("are_we_waiting_f"), s("active_flag"), s("OLD_PSTATUS"),
              s("blow_out"), s("PSTATUS"), s("TEMP_PSTATUS"), s("GAMSTATE"), s("royal_rumble"), s("display_blank"),
              s("display_unblank"), s("DISPLAYON"), s("SPEECH_STARTED"), s("FADE_MASTER_VOL"),
              s("dpageflip"), s("BAKMODS"), s("__blk199#plyrsel_mod"), s("BGND_UD1"), s("match_cnt"), s("wmania_tune"),

@@ -43,7 +43,7 @@ struct Addr {
     uint32_t round_tickcount, shaker2, pcnt, triple_sound, wrtable_sound;
     uint32_t get_mpart_offsets, get_mpart_xsize, if_silent_add_voice, process_ptrs,
         right_rproc, left_rproc, set_rope_z, rndrng0, reduce_bog, rope_command,
-        move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds, existp,
+        move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds,
         arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll,
         royal_rumble, pstatus, final_ptr, kill_smove_procs, xxx_dead_anim,
         dam_mult, any_hits, bonus_mess, firstatt_mess, round_award, vln_left_rope, vln_right_rope,
@@ -1066,8 +1066,7 @@ Next ani_loop(gsp_t *c)
     uint32_t *r = c->r;
     if ((r[A0] = rd_word(c, A.p1rounds)) == 2 || (r[A0] = rd_word(c, A.p2rounds)) == 2) return ani_detach(c);
     if (((r[A14] = field(c, P::STATUS_FLAGS)) >> P::B_PINNED) & 1) {
-        if (!call(c, A.existp, {{A0, G::ANNC_PID}, {A1, 0xFFFFFFFFu}})) return Next::Exit;
-        if (c->z && (r[A14] = rd_long(c, r[A0] + M::PWAKE)) == A.arw_bwait) {
+        if (!find_other_process(c, G::ANNC_PID, ~0u) && (r[A14] = rd_long(c, r[A0] + M::PWAKE)) == A.arw_bwait) {
             hit(p_loop_wake);
             wr_word(c, r[A0] + M::PTIME, r[A14] = 1);
         }
@@ -1783,7 +1782,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
                                       {&A.move_name_annc, "MOVE_NAME_ANNC"}, {&A.allow_offscrn, "allow_offscrn"},
                                       {&A.get_opp_process, "get_opp_process"},
                                       {&A.set_target_offsets, "set_target_offsets"}, {&A.tgt_ground, "tgt_ground"},
-                                      {&A.p1rounds, "p1rounds"}, {&A.p2rounds, "p2rounds"}, {&A.existp, "EXISTP"},
+                                      {&A.p1rounds, "p1rounds"}, {&A.p2rounds, "p2rounds"},
                                       {&A.arw_bwait, "arw_bwait"}, {&A.no_debris, "no_debris"},
                                       {&A.react_debris, "react_debris"},
                                       {&A.shadow_gen, "shadow_gen"},

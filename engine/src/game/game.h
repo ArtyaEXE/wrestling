@@ -191,6 +191,7 @@ void set_collision_boxes(gsp_t *c);  // collision.cpp
 void overlap_collision(gsp_t *c);    // collision.cpp
 void check_collisions(gsp_t *c);     // hits.cpp
 bool animate_wrestler(gsp_t *c);     // anim.cpp (false: the machine stopped)
+void update_getup_timer(gsp_t *c);
 void wrestler_veladd(gsp_t *c);      // wrestler.cpp
 bool animate_wrestler1(gsp_t *c);
 bool animate_wrestler2(gsp_t *c);
@@ -253,6 +254,7 @@ bool roll_chance(gsp_t *c, uint32_t per_thousand);
 uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude);
 void bind_image_change(const Symbols &s);
 void bind_animation_geometry(const Symbols &s);
+void bind_ground_height(const Symbols &s);
 void bind_rope_edges(const Symbols &s);
 bool change_image(gsp_t *c);
 // climb.cpp

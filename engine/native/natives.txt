@@ -361,6 +361,7 @@ wres_get_but_val_down
 wres_get_stick_val_down
 wres_get_stick_val_up
 calc_ground_y
+keep_onscreen
 wrestler_veladd
 read_switches
 change_image

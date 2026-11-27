@@ -2567,6 +2567,7 @@ CORR = {
          '{A0, static_cast<uint32_t>(-s32(Dm::D_GATE_CRASH))}}'),
     ],
     'engine/src/game/wrestler.cpp': [
+        ('wrestler clock expired', 'if ((c->r[A14] = rd_long(c, A.match_time)) == 0) {', 'if (false) {', 'getting up: the match is over'),
         ('getup presses 2', 'left = s32(field(c, P::GETUP_TIME)) - 3;', 'left = s32(field(c, P::GETUP_TIME)) - 2;'),
         ('friction half', 'v > 0 ? v - friction : v + friction', 'v > 0 ? v - friction / 2 : v + friction'),
         ('delay buttons 39', 'set_field(c, P::DELAY_BUTNS, c->r[A0] = 40);', 'set_field(c, P::DELAY_BUTNS, c->r[A0] = 39);'),

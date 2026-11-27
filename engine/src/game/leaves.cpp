@@ -513,6 +513,13 @@ int entry(gsp_t *c)
 
 }  // namespace
 
+void bind_ground_height(const Symbols &s)
+{
+    A.vln_right_matedge = s("vln_right_matedge");
+    A.vln_left_matedge = s("vln_left_matedge");
+    A.gamstate = s("GAMSTATE");
+}
+
 void bind_rope_edges(const Symbols &s)
 {
     A.vln_right_rope = s("vln_right_rope");

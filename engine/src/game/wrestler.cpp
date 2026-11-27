@@ -38,8 +38,7 @@ struct Addr {
     uint32_t prcslp, reset_start, choose_pal, ani_init, init_smoves, set_collision_boxes,
         drone_calcskill, calc_closest, calc_closest2, are_we_in_ring, confine_wrestler, confine_wrestler_fix1,
         confine_wrestler_fix2, drone_main, update_joystat, count_button_presses, keep_onscreen, wrestler_veladd,
-        animate_wrestler, move_wrestler, overlap_collision, master_keep_attached, set_wrestler_xflip,
-        wres_get_but_val_down, wres_get_stick_val_down;
+        animate_wrestler, move_wrestler, overlap_collision, master_keep_attached, set_wrestler_xflip;
     uint32_t shadow_p, first_image;
     uint32_t start, wake_first, wake_tick;  // the entry and the two places the process wakes at
 } A;
@@ -63,9 +62,6 @@ struct Moving {
 struct OnScreen {
     uint32_t pstatus, worldtlx, allow_offscrn;
 } OS;
-struct Veladd {
-    uint32_t calc_ground_y, entry;
-} VA;
 
 using native::Probe;
 using native::hit;
@@ -425,7 +421,7 @@ void wrestler_veladd(gsp_t *c)
     set_field_long(c, P::OBJ_YPOS, c->r[A0] = static_cast<uint32_t>(above) + ground);
     {
         const Frame f(c);
-        if (!call(c, VA.calc_ground_y)) return;
+        calc_ground_y(c);
     }
     c->r[A0] = field_long(c, P::OBJ_YPOS);
     c->r[A2] = field(c, P::GROUND_Y) << 16;
@@ -459,9 +455,11 @@ void count_down(gsp_t *c, uint32_t f)
     if (c->r[A0]) set_field(c, f, --c->r[A0]);
 }
 
+}  // namespace
+
 // Getting up (GETUP_TIME): over when the clock has run out or a meter was up too recently; else a tick less, three
 // less on a tick with a button or the stick pressed (or the one after it). Up: no more dizziness, buttons held off.
-void getting_up(gsp_t *c)
+void update_getup_timer(gsp_t *c)
 {
     const int32_t getup = s32(c->r[A0] = field(c, P::GETUP_TIME));
     if (getup == 0) return;
@@ -479,9 +477,11 @@ void getting_up(gsp_t *c)
     int32_t left = getup - 1;
     set_field(c, P::GETUP_TIME, c->r[A0] = static_cast<uint32_t>(left));
     if (left != 0) {
-        if (!call(c, A.wres_get_but_val_down, {{A0, c->r[A13]}})) return;
+        c->r[A0] = c->r[A13];
+        { const Frame frame(c); wres_get_but_val_down(c); }
         c->r[A2] = c->r[A0];
-        if (!call(c, A.wres_get_stick_val_down, {{A0, c->r[A13]}})) return;
+        c->r[A0] = c->r[A13];
+        { const Frame frame(c); wres_get_stick_val_down(c); }
         c->r[A0] |= c->r[A2];
         const bool pressed = c->r[A0] != 0;
         const uint32_t flags = c->r[A1] = field(c, P::STATUS_FLAGS);
@@ -500,6 +500,7 @@ void getting_up(gsp_t *c)
     set_field(c, P::DELAY_BUTNS, c->r[A0] = 40);
 }
 
+namespace {
 // The tick up to the sleep: where the wrestler stands, the opponent's direction, the AI; then the sleep (a KO'd
 // wrestler sleeps until something wakes it).
 int before_sleep(gsp_t *c)
@@ -583,7 +584,7 @@ void after_sleep(gsp_t *c)
     for (uint32_t f : {P::DELAY_BUTNS, P::SAFE_TIME, P::DELAY_METER, P::IMMOBILIZE_TIME}) count_down(c, f);
     c->r[A0] = field(c, P::WALK_FAST);
     if (s32(c->r[A0]) > 0) set_field(c, P::WALK_FAST, --c->r[A0]);  // < 0: for good
-    getting_up(c);
+    update_getup_timer(c);
 }
 
 // The process starts (A8: the player type, A9: the side, A10: the player number, A11: the wrestler).
@@ -669,6 +670,8 @@ bool register_wrestler(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_getup_control(s);
     bind_input_durations(s);
+    bind_held_controls(s);
+    bind_ground_height(s);
     bind_life_data(s);
     bind_palette_allocation(s);
     bind_object_lists(s);
@@ -678,14 +681,13 @@ bool register_wrestler(const SymbolLookup &sym, std::string &error)
          s("ARE_WE_IN_RING"), s("confine_wrestler"), s("confine_wrestler_fix1"), s("confine_wrestler_fix2"),
          s("drone_main"), s("update_joystat"), s("count_button_presses"), s("keep_onscreen"), s("wrestler_veladd"),
          s("animate_wrestler"), s("move_wrestler"), s("overlap_collision"), s("master_keep_attached"),
-         s("set_wrestler_xflip"), s("wres_get_but_val_down"), s("wres_get_stick_val_down"),
+         s("set_wrestler_xflip"),
          s("shadow_p"), s("D2ST2B03"),
          s("wrestler_main"), 0, 0};
     J = {s("HALT"), s("round_tickcount"), s("wrest_joystat"), s("__blk555#xflip_table"), s("wres_get_stick_val_up"),
          s("wres_get_stick_val_down"), s("wres_get_but_val_down")};
     CC = {s("__blk524#biased_range"), s("square_root")};
     OS = {s("PSTATUS"), s("WORLDTLX"), s("allow_offscrn")};
-    VA = {s("calc_ground_y"), s("wrestler_veladd")};
     MW = {s("in_finish_move"), s("finish_completed"), s("royal_rumble"), s("change_anim1a"),
           s("__blk488#code_addr")};
     if (!error.empty()) return false;
@@ -698,7 +700,8 @@ bool register_wrestler(const SymbolLookup &sym, std::string &error)
     for (const auto &[addr, fn, name] : {std::tuple{A.start, &start, "wrestler (C++)"},
                                          std::tuple{A.wake_first, &first, "wrestler (C++): first tick"},
                                          std::tuple{A.wake_tick, &tick, "wrestler (C++): tick"},
-                                         std::tuple{VA.entry, &wrestler_veladd_entry, "wrestler_veladd (C++)"}})
+                                         std::tuple{A.keep_onscreen, +[](gsp_t *c) { keep_onscreen(c); return returns(c); }, "keep_onscreen (C++)"},
+                                         std::tuple{A.wrestler_veladd, &wrestler_veladd_entry, "wrestler_veladd (C++)"}})
         if (!gsp_native_register(addr, 1, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;

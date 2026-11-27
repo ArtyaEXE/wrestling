@@ -141,6 +141,7 @@ add_dependencies(check_charge_moves ladder_fixture)
 target_compile_definitions(bench_charge_moves PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 
 module_bench(wrestler_bounds attached)
+module_bench(wrestler physics)
 
 module_bench(running_contact separation)
 

@@ -253,6 +253,7 @@ bool roll_chance(gsp_t *c, uint32_t per_thousand);
 uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude);
 void bind_image_change(const Symbols &s);
 void bind_animation_geometry(const Symbols &s);
+void bind_rope_edges(const Symbols &s);
 bool change_image(gsp_t *c);
 // climb.cpp
 bool climb_turnbuckle(gsp_t *c);

@@ -1,0 +1,9 @@
+#pragma once
+#include "game/game.h"
+
+namespace wwf::game {
+void bind_animation_motion(const Symbols &s);
+void leap_at_opponent(gsp_t *c);
+void leap_at_position(gsp_t *c);
+void slide_at_opponent(gsp_t *c);
+}

@@ -11,6 +11,7 @@
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
 #include "game/ropes.h"
+#include "game/animation_motion.h"
 #include "game/sound_port.h"
 #include "game/held_controls.h"
 #include "game/award_icons.h"
@@ -2016,6 +2017,9 @@ const std::pair<int, CommandEntry> kCommands[] = {
     // THROW1 and the three MAX handlers in the shipped source only save the script PC.
     CMD_AS(25, ani_throw1, ani_zip), CMD_AS(43, ani_zip_43, ani_zip),
     CMD_AS(60, ani_max_x, ani_zip), CMD_AS(61, ani_max_z, ani_zip), CMD_AS(62, ani_max_y_vel, ani_zip),
+    CMD_AS(8, ani_leapatopp, [](gsp_t *c){ leap_at_opponent(c); return Next::Cmd; }),
+    CMD_AS(39, ani_leapatpos, [](gsp_t *c){ leap_at_position(c); return Next::Cmd1; }),
+    CMD_AS(96, ani_slideatopp, [](gsp_t *c){ slide_at_opponent(c); return Next::Cmd; }),
     CMD(36, ani_shakeropes), CMD(59, ani_set_target), CMD(63, ani_superslave), CMD(65, ani_rawsound),
     CMD(78, ani_singlestep), CMD(87, ani_snot), CMD(111, ani_waithitgnd2), CMD(112, ani_set_opp_xvel),
     CMD(121, ani_waithitany),
@@ -2241,7 +2245,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
          s("round_tickcount"),
          s("PCNT")};
-    bind_animation_geometry(s);
+    bind_animation_motion(s);
     bind_held_controls(s);
     bind_process_lists(s);
     bind_process_ptrs(s);

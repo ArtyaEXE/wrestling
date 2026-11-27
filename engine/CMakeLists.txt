@@ -114,6 +114,7 @@ add_library(wwf_runtime OBJECT
   src/game/ring_out.cpp
   src/game/collision.cpp
   src/game/hits.cpp
+  src/game/animation_motion.cpp
   src/game/anim.cpp
   src/game/drone.cpp
   src/game/moves.cpp

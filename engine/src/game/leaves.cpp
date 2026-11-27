@@ -510,14 +510,21 @@ int entry(gsp_t *c)
 
 }  // namespace
 
+void bind_rope_edges(const Symbols &s)
+{
+    A.vln_right_rope = s("vln_right_rope");
+    A.vln_left_rope = s("vln_left_rope");
+}
+
 bool register_wrestle_leaves(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_input_durations(s);
     bind_held_controls(s);
     bind_process_ptrs(s);
-    A = {s("switches_down"), s("switches_up"), s("mv_tbl"), s("vln_right_rope"), s("vln_left_rope"),
+    A = {s("switches_down"), s("switches_up"), s("mv_tbl"), 0, 0,
          s("vln_right_matedge"), s("vln_left_matedge"), s("__blk335#xflip_table"), s("GAMSTATE"), s("start_offs")};
+    bind_rope_edges(s);
     if (!error.empty()) return false;
     const std::tuple<const char *, gsp_native_fn> regs[] = {
         {"get_all_buttons_cur2", [](gsp_t *c){ read_held(c, HeldControls::both_buttons); return returns(c); }},

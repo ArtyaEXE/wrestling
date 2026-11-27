@@ -43,7 +43,6 @@ const uint32_t rets_blocks[] = {
     0xFF8463C0u,  // WRESTLE2: after callr __blk484#audit_wrestler
     0xFF846490u,  // WRESTLE2: after callr __blk484#audit_wrestler
     0xFF846650u,  // WRESTLE2: after calla AUD1
-    0xFF856140u,  // ANIM: after callr animate_wrestler1
     0xFF856290u,  // ANIM: after callr animate_wrestler2
     0xFF874100u,  // SPECIAL: after calla GETPRC
     0xFF890B80u,  // AWARD: after callr rst_awards

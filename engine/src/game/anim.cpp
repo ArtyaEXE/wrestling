@@ -13,6 +13,7 @@
 #include "game/announcer_queue.h"
 #include "game/ladder_match.h"
 #include "game/mat_sounds.h"
+#include "game/player_hints.h"
 #include "game/lifebar.h"
 #include "game/mproc.h"
 #include "game/particles.h"
@@ -50,7 +51,7 @@ struct Addr {
         arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll,
         royal_rumble, pstatus, num_opps, final_ptr, kill_smove_procs, xxx_dead_anim,
         dam_mult, any_hits, bonus_mess, firstatt_mess, round_award, vln_left_rope, vln_right_rope,
-        calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence;  // set after the rest
+        calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence, run_anims;  // set after the rest
 } A;
 
 using native::Probe;
@@ -189,6 +190,7 @@ Next ani_attack_off(gsp_t *c)
     return Next::Cmd1;
 }
 
+native::Probe run_turn("start_run_anim: reverse facing"), run_facing("start_run_anim: use facing");
 native::Probe far_toss("free_toss_check: check block at distance"), flip_left("fix_bnc_flip: left of center");
 native::Probe facing_up("choose_2or4: up"), fling_blocked("spunch_delay: repeat within two seconds");
 
@@ -276,11 +278,51 @@ bool face_ring_center(gsp_t *c)
     return true;
 }
 
+// WRESTLE2.ASM start_run_anim. The stick overrides horizontal facing, while a turn retains depth direction.
+bool start_running(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto w = r[A13];
+    native::push_l(c, r[A1]);
+    r[A1] = 1;
+    if (!call_cpp<disable_player_hint>(c)) return false;
+    r[A1] = native::pop_l(c);
+    constexpr auto horizontal = G::MOVE_LEFT | G::MOVE_RIGHT, vertical = G::MOVE_UP | G::MOVE_DOWN;
+    auto facing = rd_word(c, w + P::FACING_DIR);
+    auto direction = rd_word(c, w + P::STICK_VAL_CUR) & horizontal;
+    if (!direction) {
+        native::hit(run_facing);
+        direction = facing & horizontal;
+    }
+    if (direction != (facing & horizontal)) {
+        native::hit(run_turn);
+        facing = direction | (facing & vertical);
+        gsp_st(c, w + P::NEW_FACING_DIR, 0, facing);
+        gsp_st(c, w + P::FACING_DIR, 0, facing);
+    }
+    gsp_st(c, w + P::GETUP_TIME, 0, 0);
+    gsp_st(c, w + P::USR_VAR1, 0, 0);
+    gsp_st(c, w + P::RUN_TIME, 0, 0);
+    gsp_st(c, w + P::MOVE_DIR, 0, facing);
+    r[A1] = facing | (rd_word(c, w + P::NEW_FACING_DIR) & vertical);
+    gsp_st(c, w + P::FACING_DIR, 0, r[A1]);
+    const auto slot = gsp_add(c, rd_word(c, w + P::WRESTLERNUM) * 32, A.run_anims, 0);
+    r[A0] = native::mov_ld(c, slot, 1);
+    if (!call_cpp<change_anim1a>(c)) return false;
+    native::push_l(c, r[A0]);
+    if (gsp_sub(c, rd_word(c, r[A13] + P::PLYRMODE), P::MODE_DEAD, 0))
+        gsp_st(c, r[A13] + P::PLYRMODE, 0, P::MODE_RUNNING);
+    native::pop_l(c);
+    r[A0] = 1;
+    gsp_st(c, r[A13] + P::DELAY_BUTNS, 0, r[A0]);
+    return true;
+}
+
 struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 15> callbacks;
+std::array<AnimationCallback, 16> callbacks;
 
 template<bool (*F)(gsp_t *)> bool invoke_callback(gsp_t *c) { return call_cpp<F>(c); }
 
@@ -290,14 +332,12 @@ Next ani_code(gsp_t *c)
     uint32_t *r = c->r;
     r[A0] = arg_long(c);
     save_pc(c);
-    const uint32_t a10 = r[A10];
-    r[SP] -= 32;
+    native::push_l(c, r[A10]);
     const auto target = r[A0];
     const auto callback = std::find_if(callbacks.begin(), callbacks.end(),
         [target](const AnimationCallback &item) { return item.address == target; });
     const bool ok = callback == callbacks.end() ? call(c, target) : callback->invoke(c);
-    r[SP] += 32;
-    r[A10] = a10;
+    r[A10] = native::pop_l(c);
     return ok ? Next::Cmd : Next::Exit;
 }
 // 73: the animation ends (MODE_END).
@@ -1717,14 +1757,16 @@ Ran read_script(gsp_t *c)
             return Ran::Handler;
         }
         hit(p_frame);
-        r[A1] = r[A0] * rd_word(c, c->r[A13] + P::ANI_SPEED) >> 8;
+        r[A1] = rd_word(c, r[A13] + P::ANI_SPEED);
+        gsp_mpyu(c, A0, A1);
+        r[A1] = gsp_srl(c, r[A1], 8);
         r[A14] = rd_word(c, A.hyper_speed_on);
         // SRL A14,A1: a register's shift right is by its negation - hyper speed (1) shifts by 31: every frame 0 ticks
-        r[A1] >>= (0u - r[A14]) & 31;
+        r[A1] = gsp_srl(c, r[A1], (0u - r[A14]) & 31);
         wr_word(c, r[A10] + kCount, r[A1]);
         r[A0] = rd_long(c, r[A4]);  // the multi-image object
         r[A4] += 32;
-        r[A0] = rd_long(c, r[A0]);
+        r[A0] = native::mov_ld(c, r[A0], 1);
         wr_long(c, r[A10] + kFrame, r[A0]);
         wr_long(c, r[A10] + kPc, r[A4]);
         return Ran::Done;
@@ -1853,6 +1895,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_voice_queue(s);
+    bind_player_hints(s);
     bind_health_adjustment(s);
     bind_ladder_match(s);
     bind_mat_sounds(s);
@@ -1864,6 +1907,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
          s("round_tickcount"), s("SHAKER2"),
          s("PCNT"), s("triple_sound"), s("wrtable_sound")};
+    A.run_anims = s("__blk373#run_anims");
     A.num_opps = s("NUM_OPPS");
     const struct {
         const char *symbol;
@@ -1874,6 +1918,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"create_bucket_salt", invoke_callback<request_salt_bucket>},
         {"HIT_THE_MAT", invoke_callback<play_heavy_landing>}, {"WALK_SOUND", invoke_callback<play_walking_step>},
         {"SMALL_RUN", invoke_callback<play_running_step>}, {"SMALL_BOUNCE", invoke_callback<play_small_bounce>},
+        {"__blk373#setup_run", invoke_callback<start_running>, entry<start_running>},
         {"MAYBE_BOUNCE_ROPE", invoke_callback<announce_rope_bounce>},
         {"free_toss_check", invoke_callback<check_free_toss>, entry<check_free_toss>},
         {"fix_bnc_flip", invoke_callback<face_ring_center>, entry<face_ring_center>},

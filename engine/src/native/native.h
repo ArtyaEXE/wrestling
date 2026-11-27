@@ -253,7 +253,6 @@ bool register_shaker(const SymbolLookup &sym, std::string &error);
 bool register_waits(const SymbolLookup &sym, std::string &error);
 bool register_cmos(const SymbolLookup &sym, std::string &error);
 bool register_watchers(const SymbolLookup &sym, std::string &error);
-bool register_util_misc(const SymbolLookup &sym, std::string &error);
 bool register_movers(const SymbolLookup &sym, std::string &error);
 bool register_secret_actions(const SymbolLookup &sym, std::string &error);
 bool register_rets_blocks(const SymbolLookup &sym, std::string &error);

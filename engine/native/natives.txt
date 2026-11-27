@@ -525,9 +525,8 @@ DO_COMBO_FLASH_AGAIN
 0xFF98CD40   # DO_COMBO_FLASH_AGAIN: return of SLEEPK 20
 SMALL_RUN
 dufus_msg_off
-0xFF8405D0   # start_run_anim #setup_run (ANI_CODE)
-0xFF840620   # #setup_run: return of dufus_msg_off
-0xFF840C30   # #setup_run: return of change_anim1a
+reset_dufus_msgs
+__blk373#setup_run
 good_run_hit
 wrestler_hit
 DO_CROWD_ANYWAY

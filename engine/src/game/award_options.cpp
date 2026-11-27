@@ -1,9 +1,12 @@
 // AWARD.ASM: slide the selected player's powerup bars onto the screen.
 #include "game/objects.h"
+#include "game/player_hints.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
+uint32_t hints[2];
+native::Probe hint_disabled("dufus_msg_off: human"), hint_drone("dufus_msg_off: drone");
 struct { uint32_t objects, sleeper, wake, after_return; } bars;
 constexpr uint32_t left_id = eq::game::TYPVELALWAYS + 0x10, right_id = left_id + 1;
 constexpr uint32_t travel = 125, speed = 25; // PU_LEND_X, PU_BAR_VELOCITY
@@ -137,17 +140,56 @@ int check_close(gsp_t *c)
 }
 } // namespace
 
+void bind_player_hints(const Symbols &s)
+{
+    hints[0] = s("p1dufus_msg_flags");
+    hints[1] = s("p2dufus_msg_flags");
+}
+
+bool disable_player_hint(gsp_t *c)
+{
+    auto &r = c->r;
+    native::push_regs(c, {A0,A2,A3});
+    gsp_sub(c, rd_word(c, r[A13] + eq::plyr::PLYRNUM), 2, 0);
+    if (c->n ^ c->v) {
+        native::hit(hint_disabled);
+        const auto side = gsp_rd(c, r[A13] + eq::plyr::PLYR_SIDE, 8) != 0;
+        r[A1] = gsp_sub(c, r[A1], 1, 0);
+        const auto flags = native::mov_ld(c, hints[side], 1);
+        const auto bit = gsp_sll(c, 1, r[A1] & 31);
+        const auto active = flags & ~bit;
+        c->z = active == 0;
+        gsp_st(c, hints[side], 1, active);
+    } else native::hit(hint_drone);
+    native::pop_regs(c, {A3,A2,A0});
+    return true;
+}
+
+static int reset_player_hints(gsp_t *c)
+{
+    auto &r = c->r;
+    native::push_l(c, r[A0]);
+    native::push_l(c, r[A1]);
+    gsp_st(c, hints[r[A0] != 0], 1, 0xf);
+    r[A1] = native::pop_l(c);
+    r[A0] = native::pop_l(c);
+    return returns(c);
+}
+
 bool register_award_options(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_object_lists(s);
+    bind_player_hints(s);
     options = {s("PSTATUS"), s("in_finish_move"), s("p1powerup_request"), s("pu_bar_text"), s("BONUSBAR"),
                s("DPLT_B_P"), s("DPLT_R_P"), s("WINFONT"), s("show_options_die"), s("__blk526#wait_die"),
                s("AWARD::fini_wait.wake"), s("AWARD::__blk526.wait_die.wake"), s("SUCIDE")};
     bars = {s("OBJLST"), s("PRCSLP"), s("AWARD::__blk520.list_end.wake"), s("show_player_options")};
-    const auto start = s("move_pu_bars_on");
+    const auto start = s("move_pu_bars_on"), disable = s("dufus_msg_off"), reset = s("reset_dufus_msgs");
     if (!error.empty()) return false;
-    if (!gsp_native_register(bars.after_return, 1, start_options, "show_player_options") ||
+    if (!gsp_native_register(disable, 1, [](gsp_t *c){ disable_player_hint(c); return returns(c); }, "dufus_msg_off") ||
+        !gsp_native_register(reset, 1, reset_player_hints, "reset_dufus_msgs") ||
+        !gsp_native_register(bars.after_return, 1, start_options, "show_player_options") ||
         !gsp_native_register(options.finish_wake, 1, finish_move_check, "show_player_options: finisher") ||
         !gsp_native_register(options.close_wake, 1, check_close, "show_player_options: wait") ||
         !gsp_native_register(start, 1, start_bars, "move_pu_bars_on") ||

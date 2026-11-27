@@ -6,7 +6,6 @@
 #include "xlat/eq.h"
 
 namespace wwf::game {
-int start_attract_button_wait(gsp_t *c, uint32_t parent);
 namespace {
 struct { uint32_t palette, page, pixels; } logo;
 native::Probe paletteSetup("DCS logo: SET_UP_PAL"), spinning("DCS logo: a flying pixel group"),

@@ -175,7 +175,9 @@ def guest_call_returns(asm):
         'display': {'beginobj_tbl': 'beginobj', 'beginobjw_tbl': 'beginobjw'},
         'util': {'wipeout': 'dirq_wait', 'wipeout2': 'dirq_wait'},
         'select': {'select_screen': 'wipeout', 'pin_speed_in_case': 'wipeout'},
-        'attract': {'dcs_logo': 'wipeout'},
+        'attract': {'dcs_logo': 'wipeout', 'show_hstd': ('print_inter', 'blow_0_to_1'),
+                    'just_wait_i': ('wait_on_butn', 'print_beaten', 'blow_0_to_1'),
+                    'just_wait': ('wait_on_butn', 'print_tag', 'print_hscores', 'print_winstreaks', 'blow_0_to_1')},
         'audit': {'crd_scrn2': 'wipeout', 'kill_crd': 'wipeout'},
     }
     for mod in asm.modules:
@@ -183,16 +185,24 @@ def guest_call_returns(asm):
         if not calls:
             continue
         label = None
+        sites = collections.defaultdict(list)
         for st in mod.stmts:
             if st.kind == 'label':
                 label = st.arg
             elif label and st.kind == 'insn':
                 op, args = st.arg
-                # JSRP pushes the address following JAUC onto the process stack.
-                is_call = op in ('callr', 'calla') or (mod.name.lower() in ('special', 'award') and op == 'jauc')
-                if is_call and calls.get(label.lower()) == args[0].lower():
+                is_call = op in ('callr', 'calla') or (mod.name.lower() in ('special', 'award', 'attract') and op == 'jauc')
+                if not is_call:
+                    continue
+                selected = calls.get(label.lower(), ())
+                if isinstance(selected, str):
+                    selected = (selected,)
+                if args[0].lower() in selected:
                     name = f'{mod.name.upper()}::{label}.after_{args[0].lower()}'
-                    yield mod.pc_of(st) + st.size, name, mod.name
+                    sites[name].append(mod.pc_of(st) + st.size)
+        for name, addresses in sites.items():
+            for i, addr in enumerate(addresses, 1):
+                yield addr, name + (f'.{i}' if len(addresses) > 1 else ''), mod.name
 
 
 def natives(path, asm):

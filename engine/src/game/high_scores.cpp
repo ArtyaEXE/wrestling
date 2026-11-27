@@ -78,6 +78,8 @@ bool draw_row(gsp_t *c, Table table, const Page &page)
     return true;
 }
 
+bool draw_score_page(gsp_t *c, ScoreTable table);
+
 template<Table Kind> int print_page(gsp_t *c)
 {
     if (!draw_score_page(c, Kind)) return 1;
@@ -86,7 +88,6 @@ template<Table Kind> int print_page(gsp_t *c)
     c->r[A7] = scores.page[static_cast<unsigned>(Kind)].after;
     return 1;
 }
-} // namespace
 
 bool draw_score_page(gsp_t *c, ScoreTable table)
 {
@@ -130,6 +131,17 @@ bool draw_score_page(gsp_t *c, ScoreTable table)
         }
     }
     return table != Table::intercontinental || (call(c, scores.cycle) && call(c, scores.cycle2));
+}
+
+} // namespace
+
+bool show_score_page(gsp_t *c, ScoreTable table, uint32_t parent)
+{
+    push_process_return(c, parent);
+    if (!draw_score_page(c, table)) return false;
+    c->r[A12] += 32;
+    c->r[A7] = scores.page[static_cast<unsigned>(table)].after;
+    return true;
 }
 
 bool register_high_scores(const SymbolLookup &sym, std::string &error)

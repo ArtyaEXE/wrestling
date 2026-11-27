@@ -98,7 +98,6 @@ add_library(wwf_runtime OBJECT
   src/native/waits.cpp
   src/native/cmos.cpp
   src/native/watchers.cpp
-  src/native/idle_loops.cpp
   src/native/util_misc.cpp
   src/native/movers.cpp
   src/native/secret_actions.cpp
@@ -152,6 +151,7 @@ add_library(wwf_runtime OBJECT
   src/game/select_navigation.cpp
   src/game/ladder_scroll.cpp
   src/game/progress_screen.cpp
+  src/game/score_attract.cpp
   src/game/high_scores.cpp
   src/game/screen_transition.cpp
   src/game/secret.cpp

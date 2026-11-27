@@ -1,5 +1,6 @@
 // SCREEN.ASM: open or close the screen by starting one MOVE_LINE process per bar.
 #include "game/display.h"
+#include "game/high_scores.h"
 #include "game/held_controls.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
@@ -275,9 +276,10 @@ int finish_pixel_dissolve(gsp_t *c)
 {
     c->r[A0] = 1;
     wr_word(c, dissolve.display, 1);
-    c->pc = rd_long(c, c->r[A12]);
+    const auto parent = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = dissolve.child;
+    if (!resume_score_dissolve(c, parent)) c->pc = parent;
     return 1;
 }
 

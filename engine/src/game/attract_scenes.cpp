@@ -1,5 +1,6 @@
 // WRESTLE, ATTRACT and SPECIAL: screen processes used by attract mode and endings.
 #include "game/held_controls.h"
+#include "game/high_scores.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
 
@@ -60,7 +61,7 @@ int check_button(gsp_t *c)
     const auto parent = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = button_wait.after; // RETP leaves the following instruction in A7.
-    if (!resume_dcs_logo(c, parent)) c->pc = parent;
+    if (!resume_dcs_logo(c, parent) && !resume_score_button_wait(c, parent)) c->pc = parent;
     return 1;
 }
 
@@ -164,10 +165,7 @@ int rotate_step(gsp_t *c)
 
 int start_attract_button_wait(gsp_t *c, uint32_t parent)
 {
-    // JSRP stores its return on the process stack (A12), independently of SP.
-    c->r[A7] = gsp_add(c, parent - 0x60, 0x60, 0);
-    c->r[A12] -= c->fs[1];
-    gsp_st(c, c->r[A12], 1, c->r[A7]);
+    push_process_return(c, parent);
     return wait_for_button(c);
 }
 

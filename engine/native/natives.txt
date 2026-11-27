@@ -442,6 +442,25 @@ clear_objs
 ZERO_BITS
 SET_UP_PIXEL_WIPE
 RESET_FROM_PIXEL_WIPE
+show_hstd
+ATTRACT::show_hstd.wake1
+ATTRACT::show_hstd.wake2
+ATTRACT::WAIT_ON_THOSE_BUTS_I.wake1
+ATTRACT::WAIT_ON_THOSE_BUTS_I.wake2
+ATTRACT::JUST_WAIT_I.wake1
+ATTRACT::JUST_WAIT_I.wake2
+ATTRACT::WAIT_ON_THOSE_BUTS.wake1
+ATTRACT::WAIT_ON_THOSE_BUTS.wake2
+ATTRACT::JUST_WAIT.wake1
+ATTRACT::JUST_WAIT.wake2
+ATTRACT::JUST_WAIT.wake3
+ATTRACT::JUST_WAIT.wake4
+ATTRACT::JUST_WAIT.wake5
+ATTRACT::JUST_WAIT.wake6
+ATTRACT::DELAY_SCROLL_I.wake
+ATTRACT::DELAY_SCROLL.wake
+ATTRACT::MORE_WAITING_I.wake
+ATTRACT::MORE_WAITING.wake
 print_inter
 print_beaten
 print_tag
@@ -559,18 +578,6 @@ ANIM::shadow_proc.wake1
 ANIM::shadow_proc.wake2
 ck_climb_out_top
 ck_climb_out_bot
-WAIT_ON_THOSE_BUTS_I
-0xFF8CFFB0   # WAIT_ON_THOSE_BUTS_I: return of SLEEP 1
-0xFF8CFFE0   # WAIT_ON_THOSE_BUTS_I: return of get_all_buttons_cur2
-MORE_WAITING_I
-0xFF8D0340   # MORE_WAITING_I: return of SLEEP 1
-0xFF8D0370   # MORE_WAITING_I: return of get_all_buttons_cur2
-WAIT_ON_THOSE_BUTS
-0xFF8D0910   # WAIT_ON_THOSE_BUTS: return of SLEEP 1
-0xFF8D0940   # WAIT_ON_THOSE_BUTS: return of get_all_buttons_cur2
-MORE_WAITING
-0xFF8D0CA0   # MORE_WAITING: return of SLEEP 1
-0xFF8D0CD0   # MORE_WAITING: return of get_all_buttons_cur2
 DCS_LOGO
 ATTRACT::NO_BANG.wake
 ATTRACT::NEXT_X_PIXEL2.wake1

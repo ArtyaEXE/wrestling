@@ -98,6 +98,14 @@ inline int returns(gsp_t *c)
     return 1;
 }
 
+// JSRP saves its return on A12. GETPC followed by ADDI also leaves arithmetic flags.
+inline void push_process_return(gsp_t *c, uint32_t parent)
+{
+    c->r[A7] = gsp_add(c, parent - 0x60, 0x60, 0);
+    c->r[A12] -= c->fs[1];
+    gsp_st(c, c->r[A12], 1, c->r[A7]);
+}
+
 // The process sleeps `ticks` and wakes at `wake` (SLEEP / SLEEPK: a0 = ticks, CALLA PRCSLP). Ends the native entry:
 // its return value.
 inline int sleep(gsp_t *c, uint32_t prcslp, uint32_t ticks, uint32_t wake)
@@ -125,6 +133,10 @@ inline int die(gsp_t *c, uint32_t sucide)
 
 // Rewritten routines the other files call (a plain call: the caller holds the original's stack Frame).
 int start_credit_screen(gsp_t *c);
+int start_attract_button_wait(gsp_t *c, uint32_t parent);
+bool prepare_pixel_wipe(gsp_t *c);
+void finish_pixel_wipe(gsp_t *c);
+int begin_pixel_dissolve(gsp_t *c);
 bool print_left_text(gsp_t *c, uint32_t string);
 bool display_independent_choices(gsp_t *c);
 int start_independent_choice(gsp_t *c);

@@ -121,15 +121,9 @@ display_init
 0xFF802D00   # display_init: #lp
 0xFF810380   # display_blank: #lp
 0xFF810470   # display_unblank: #lp
-0xFF812BB0   # SHAKER2: #shaker (the process)
-0xFF812BF0   # SHAKER2: #shaker #loop
-0xFF812D70   # SHAKER2: #shaker: the sine table wraps
-0xFF812DA0   # SHAKER2: #shaker #table_ok
-0xFF812F10   # SHAKER2: #shaker: the end
 SHAKER2
-0xFF812A40   # SHAKER2: return of KIL1C
-0xFF812BA0   # SHAKER2: #done (return of GETPRC)
-0xFF812E50   # SHAKER2: #shaker: return of SLEEPK 1 (wake)
+__blk111#shaker
+UTIL::__blk111.table_ok.wake
 DELOBJ
 DELOBJA8
 INSOBJ

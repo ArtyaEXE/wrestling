@@ -13,6 +13,7 @@
 #include "game/announcer_queue.h"
 #include "game/ladder_match.h"
 #include "game/mat_sounds.h"
+#include "game/screen_shake.h"
 #include "game/player_hints.h"
 #include "game/lifebar.h"
 #include "game/mproc.h"
@@ -44,7 +45,7 @@ struct Addr {
     uint32_t match_time, hyper_speed_on, commands, ani_zip;
     uint32_t animate_wrestler, animate_wrestler1, animate_wrestler2, animate, next_command, next_command1,
         change_anim1, change_anim1a, change_anim2, change_anim2a;
-    uint32_t round_tickcount, shaker2, pcnt, triple_sound, wrtable_sound;
+    uint32_t round_tickcount, pcnt, triple_sound, wrtable_sound;
     uint32_t get_mpart_offsets, get_mpart_xsize, process_ptrs,
         right_rproc, left_rproc, set_rope_z, rndrng0, reduce_bog, rope_command,
         move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds,
@@ -617,13 +618,11 @@ Next ani_startattack(gsp_t *c)
 Next ani_shaker(gsp_t *c)
 {
     uint32_t *r = c->r;
-    const uint32_t a10 = r[A10];
-    r[SP] -= 32;
-    r[A10] = arg_word(c);
-    const bool ok = call(c, A.shaker2);
-    r[SP] += 32;
-    r[A10] = a10;
-    if (!ok) return Next::Exit;
+    native::push_l(c,r[A10]);
+    r[A10] = native::mov_ld(c,r[A4],0);
+    r[A4] += c->fs[0];
+    if (!call_cpp<start_screen_shake>(c)) return Next::Exit;
+    r[A10] = native::pop_l(c);
     save_pc(c);
     return Next::Cmd1;
 }
@@ -1899,13 +1898,14 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     bind_health_adjustment(s);
     bind_ladder_match(s);
     bind_mat_sounds(s);
+    bind_screen_shake(s);
     bind_combo_counter(s);
     bind_animation_particles(s);
     bind_sweat(s);
     A = {s("match_time"), s("hyper_speed_on"), s("__blk185#ani_commands"), s("_ani_zip"),
          s("animate_wrestler"), s("animate_wrestler1"), s("animate_wrestler2"), s("animate"), s("_next_command"),
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
-         s("round_tickcount"), s("SHAKER2"),
+         s("round_tickcount"),
          s("PCNT"), s("triple_sound"), s("wrtable_sound")};
     A.run_anims = s("__blk373#run_anims");
     A.num_opps = s("NUM_OPPS");

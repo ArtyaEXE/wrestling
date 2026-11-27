@@ -91,7 +91,7 @@ add_library(wwf_runtime OBJECT
   src/game/objects.cpp
   src/game/mproc.cpp
   src/game/dirq.cpp
-  src/native/shaker.cpp
+  src/game/screen_shake.cpp
   src/native/waits.cpp
   src/native/cmos.cpp
   src/native/watchers.cpp

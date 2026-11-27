@@ -31,7 +31,8 @@ int check_state()
     if (!orig.init("../../xlat",error) || !port.init("../../xlat",error)) return 2;
     const auto initial = orig.ram;
     unsigned cases = 0, waits = 0, branches = 0, bytes = 0, children = 0, video_landings = 0, missing_victims = 0;
-    for (unsigned id : {19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115})
+    unsigned pin_timer_writes = 0, skipped_announcers = 0;
+    for (unsigned id : {0,9,42,47,54,72,124,125,19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115})
     for (unsigned mask = 0; mask < 96; ++mask) {
         sound_bench::Output output[2];
         std::vector<Diagnostic> diagnostics[2];
@@ -73,6 +74,22 @@ int check_state()
             wr_long(&c,fighter + P::OBJ_YVEL,mask%3 == 0 ? 65536 : mask%3 == 1 ? 0 : -65536);
             wr_word(&c,fighter + P::GROUND_Y,9); wr_word(&c,fighter + P::OBJ_YPOSINT,5+mask%12);
             wr_word(&c,opponent + P::GROUND_Y,16); wr_word(&c,opponent + P::OBJ_YPOSINT,13+mask%8);
+            if (id == 42) {
+                const auto announcer = opponent + eq::mproc::SPRCSIZ;
+                wr_word(&c,fighter+P::STATUS_FLAGS,mask&1 ? 1u<<P::B_PINNED : 0);
+                wr_long(&c,sym("ACTIVE"),mask&2 ? announcer : 0);
+                wr_long(&c,announcer,0);
+                wr_word(&c,announcer+eq::mproc::PROCID,eq::game::ANNC_PID);
+                wr_long(&c,announcer+eq::mproc::PWAKE,sym("arw_bwait"));
+                wr_word(&c,announcer+eq::mproc::PTIME,37);
+                wr_word(&c,sym("p1rounds"),mask&8 ? 2 : 0);
+                wr_word(&c,sym("p2rounds"),mask&16 ? 2 : 0);
+                std::fill(m->fb.begin(),m->fb.end(),0);
+                wr_word(&c,eq::mproc::PTIME,37);
+                wr_long(&c,eq::mproc::PWAKE,mask&4 ? sym("arw_bwait") : 0);
+            }
+            wr_long(&c,fighter+P::ATTIMG_CUR_FRAME,image+512);
+            wr_word(&c,fighter+P::STARS_FLAG,31);
             if (id==115) {
                 std::fill(m->fb.begin(),m->fb.end(),0x5aa5);
                 wr_word(&c,fighter+P::COMBO_COUNT,mask&1);
@@ -97,6 +114,9 @@ int check_state()
             auto wide = [&](uint32_t value) { wr_long(&c,pos,value); pos += 32; };
             word(0x8000 | id);
             switch (id) {
+            case 9: wide(0xfe921357u + mask); break;
+            case 72: wide(alternate); break;
+            case 124: wide(image); wide(0xff528134u + mask); word(mask-32); break;
             case 36: word(mask%8); break;
             case 59: word(mask%5); break;
             case 63: {
@@ -141,6 +161,16 @@ int check_state()
                 return m==&orig ? 2 : 1;
             }
             if (m==&orig) {
+                if (id == 42 && (mask & 1) && !(mask & 24)) {
+                    if (mask & 2) {
+                        const auto announcer = opponent + eq::mproc::SPRCSIZ;
+                        if (rd_word(&c,announcer+eq::mproc::PTIME) != 37) return 2;
+                        ++skipped_announcers;
+                    } else if (mask & 4) {
+                        if (rd_word(&c,eq::mproc::PTIME) != 1) return 2;
+                        ++pin_timer_writes;
+                    }
+                }
                 children += id==87 && rd_long(&c,fighter)!=0;
                 if (id==111) video_landings += std::any_of(m->fb.begin(),m->fb.end(),[](uint16_t v){return v!=0x5aa5;});
                 waits += rd_long(&c,command_pc)==script;
@@ -149,7 +179,7 @@ int check_state()
         }
         bytes += unsigned(output[0].writes.size());
         missing_victims += unsigned(diagnostics[0].size());
-        if (!machine_comparison::same(orig,port) || output[0].writes!=output[1].writes || (diagnostics[0]!=diagnostics[1]) || ((id==111 || id==115) && orig.fb!=port.fb)) {
+        if (!machine_comparison::same(orig,port) || output[0].writes!=output[1].writes || (diagnostics[0]!=diagnostics[1]) || ((id==42 || id==111 || id==115) && orig.fb!=port.fb)) {
             std::fprintf(stderr,"animation %u mask %u status %08x/%08x\n",id,mask,gsp_get_st(&orig.cpu),gsp_get_st(&port.cpu));
             return 1;
         }
@@ -158,5 +188,6 @@ int check_state()
     std::printf("%u animation scripts matched, %u retained PCs and %u branch frames\n",cases,waits,branches);
     std::printf("%u children, %u sound bytes, %u landings writing bitmap memory\n",children,bytes,video_landings);
     std::printf("%u missing combo victims reached the diagnostic handler\n",missing_victims);
-    return waits && branches && children && bytes && video_landings && missing_victims ? 0 : 2;
+    std::printf("%u LOOP low-memory timer writes and %u active announcers skipped\n",pin_timer_writes,skipped_announcers);
+    return pin_timer_writes && skipped_announcers && waits && branches && children && bytes && video_landings && missing_victims ? 0 : 2;
 }

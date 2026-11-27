@@ -1211,9 +1211,18 @@ Next ani_pause(gsp_t *c)
 Next ani_loop(gsp_t *c)
 {
     uint32_t *r = c->r;
-    if ((r[A0] = rd_word(c, A.p1rounds)) == 2 || (r[A0] = rd_word(c, A.p2rounds)) == 2) return ani_detach(c);
-    if (((r[A14] = field(c, P::STATUS_FLAGS)) >> P::B_PINNED) & 1) {
-        if (!find_other_process(c, G::ANNC_PID, ~0u) && (r[A14] = rd_long(c, r[A0] + M::PWAKE)) == A.arw_bwait) {
+    for (const auto score : {A.p1rounds, A.p2rounds}) {
+        r[A0] = rd_word(c, score);
+        if (!gsp_sub(c, r[A0], 2, 0)) return ani_detach(c);
+    }
+    r[A14] = field(c, P::STATUS_FLAGS);
+    set_result_flags(c, r[A14]);
+    c->z = !(r[A14] & (1u << P::B_PINNED));
+    if (!c->z) {
+        const Frame search(c);
+        // The shipped JRNZ skips the wake test when EXISTP returns a process.
+        if (!find_other_process(c, G::ANNC_PID, ~0u) &&
+            !gsp_sub(c, r[A14] = rd_long(c, r[A0] + M::PWAKE), A.arw_bwait, 0)) {
             hit(p_loop_wake);
             wr_word(c, r[A0] + M::PTIME, r[A14] = 1);
         }

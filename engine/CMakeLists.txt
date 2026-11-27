@@ -86,7 +86,7 @@ add_library(wwf_runtime OBJECT
   src/native/bakgnd.cpp
   src/game/meter_process.cpp
   src/game/getup_control.cpp
-  src/native/getup_meter.cpp
+  src/game/getup_meter.cpp
   src/native/game_loop.cpp
   src/game/display.cpp
   src/game/objects.cpp

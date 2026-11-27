@@ -25,6 +25,7 @@ void bind_health_adjustment(const Symbols &s);
 bool adjust_health(gsp_t *c);
 bool register_health_adjustment(const SymbolLookup &sym, std::string &error);
 uint32_t wrestler_bucking(gsp_t *c);
+void get_health(gsp_t *c);
 void bind_life_data(const Symbols &s);
 void arm_comeback(gsp_t *c);
 void bind_combo_counter(const Symbols &s);

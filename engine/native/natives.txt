@@ -171,9 +171,11 @@ final_confine
 ditch_getup_meter
 ditch_getup_meter_a9
 inc_getup_time
-0xFF837FF0   # slide_offscr: #offscr_loop
-0xFF8381A0   # slide_offscr: return of calla get_health
-0xFF838290   # slide_offscr: return of SLEEPK 1 (wake)
+getup_meter
+slide_offscr
+WRESTLE2::__blk224.norum.wake
+WRESTLE2::__blk224.cont.wake
+WRESTLE2::__blk224.dont_bother.wake
 0xFF825650   # game loop: #loop
 0xFF825680   # game loop: return of calla check_collisions
 0xFF8256A0   # game loop: return of callr final_confine

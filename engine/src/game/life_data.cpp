@@ -14,6 +14,8 @@ native::Probe comeback_denied("arm_comeback_award: injured opponent"), comeback_
 native::Probe shared("CHECK_COMBO_GO: royal rumble, player 2 shares player 1's meter"),
               instant("CHECK_COMBO_GO: instant combos");
 
+} // namespace
+
 void get_health(gsp_t *c)
 {
     c->r[SP] -= c->fs[1];
@@ -24,7 +26,6 @@ void get_health(gsp_t *c)
     c->r[SP] += c->fs[1];
     GSP_NZ(c, c->r[A0]);
     c->v = 0;
-}
 }
 
 void bind_life_data(const Symbols &s)

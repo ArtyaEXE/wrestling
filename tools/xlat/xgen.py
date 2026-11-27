@@ -200,7 +200,7 @@ def guest_call_returns(asm):
                     '__blk375#skip_do_rounds': 'wait_on_butn', '__blk375#offscr_loop': 'kill'},
         'special': {'__blk318#loop': 'special_ani', '__blk318#loop0': 'special_ani'},
         'wrestle': {'mainlp': 'process_dispatch'},
-        'wrestle2': {'update_timer': 'change_image', '__blk446#ok2': 'change_image'},
+        'wrestle2': {'__blk224#begin_obj': 'beginobj', 'update_timer': 'change_image', '__blk446#ok2': 'change_image'},
         'display': {'beginobj_tbl': 'beginobj', 'beginobjw_tbl': 'beginobjw'},
         'util': {'wipeout': 'dirq_wait', 'wipeout2': 'dirq_wait'},
         'select': {'select_screen': 'wipeout', 'pin_speed_in_case': 'wipeout'},
@@ -292,7 +292,7 @@ class Ctx:
 
 # The source's equates the rewritten game uses (src/game): structure fields, ids, flags - one namespace per file.
 EQ_FILES = ('plyr.equ', 'mproc.equ', 'display.equ', 'game.equ', 'anim.equ', 'ring.equ', 'damage.equ', 'sound.equ',
-            'sys.equ', 'special.equ', 'sound.h', 'gsp.equ', 'audit.equ', 'link.equ', 'hstd.asm', 'progress.asm', 'pal.asm', 'lifebar.asm')
+            'sys.equ', 'special.equ', 'sound.h', 'gsp.equ', 'audit.equ', 'link.equ', 'hstd.asm', 'progress.asm', 'pal.asm', 'lifebar.asm', 'wrestle2.asm')
 
 
 def equates_header(asm):
@@ -309,6 +309,8 @@ def equates_header(asm):
                     'STREAK_TABLE_ORIGIN', 'STREAK_TABLE_SELECT', 'C_BYTE_SIZE', 'C_WORD_SIZE', 'C_LONG_SIZE',
                     'ADJ_SIZE', 'ADJUSTORG', 'CREDITS', 'COIN_CKSUM_START', 'COIN_CKSUM_BYTES', 'COIN_CKSUM',
                     'COIN_SELECT', 'ADJUST_SELECT'):
+                continue
+            if f == 'wrestle2.asm' and name not in ('GETUP_SIZE', 'ONSCR_X', 'OFFSCR_X', 'IPTR_FRAME', 'IPTR_GREEN', 'DISPLAY_VAL'):
                 continue
             if f == 'lifebar.asm' and name not in ('LIFE_MAX', 'PLT_LIFE', 'PLT_SIZE', 'PLT_COMBO_SIZE', 'MD_LINK', 'MD_LIFE', 'MD_LBAK', 'MD_NAME', 'MD_COMBO', 'MD_SIZE', 'PLT_CLIFE', 'P1CNTR', 'P2CNTR', 'P1STATE', 'P2STATE'):
                 continue

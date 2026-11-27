@@ -1,6 +1,7 @@
 // PROGRESS.ASM: stepping arena and crowd animations and updating their display objects.
 #include "game/sound_effects.h"
 #include "game/mproc.h"
+#include "game/crowd_tracks.h"
 #include "game/palette.h"
 #include "xlat/eq.h"
 
@@ -8,12 +9,12 @@ namespace wwf::game {
 bool resume_pin_flash(gsp_t *c, uint32_t parent);
 namespace {
 constexpr uint32_t kScriptTime = 32, kScriptFrame = 48;
-struct { uint32_t animate, image, sleep, wake, error; } crowd;
+struct { uint32_t image, sleep, wake, error; } crowd;
 struct { uint32_t palette, script, after, wake, sound_wake, die; } combo;
 native::Probe flash_again("FLASH_COMBO: restart animation"), flash_pause("FLASH_COMBO: pause between flashes"),
               combo_sound("DO_COMBO_SOUND: delayed sound");
 native::Probe tick("ANIM_CROWD: a tick"), frame("ANIM_CROWD: a new frame"),
-    end("ANIM_CROWD: the end (the original)"), applied("ANIBOBJ_B: image"), invalid("ANIBOBJ_B: invalid image");
+    end("ANIM_CROWD: the end"), applied("ANIBOBJ_B: image"), invalid("ANIBOBJ_B: invalid image");
 
 bool apply_image(gsp_t *c);
 int restart_spectator_or_flash(gsp_t *c, uint32_t parent);
@@ -35,7 +36,7 @@ int advance_animation(gsp_t *c)
 {
     native::hit(tick);
     c->r[A4] = c->r[A13] + eq::mproc::PDATA;
-    if (!call(c, crowd.animate)) return 1; // TODO(crowd): call -> C++
+    if (!call_cpp<advance_crowd_track>(c)) return 1;
     if (c->n) {
         native::hit(end);
         return end_animation(c);
@@ -186,7 +187,7 @@ bool setup_crowd_animation(gsp_t *c, uint32_t script)
     c->r[A4] = c->r[A13] + eq::mproc::PDATA;
     wr_long(c, c->r[A4], script);
     wr_word(c, c->r[A4] + kScriptTime, 1);
-    if (!call(c, crowd.animate, {{A1, 1}})) return false; // TODO(crowd): call -> C++
+    if (!call_cpp<advance_crowd_track>(c, {{A1, 1}})) return false;
     c->r[A0] = rd_long(c, c->r[A4] + kScriptFrame);
     return apply_image(c);
 }
@@ -202,6 +203,7 @@ int start_crowd_animation(gsp_t *c, uint32_t parent)
 bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_crowd_tracks(s);
     bind_sound_effects(s);
     bind_process_lists(s);
     bind_palette_allocation(s);
@@ -221,7 +223,7 @@ bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
         // Each JSRP returns to the JAUC immediately preceding the first animation table.
         if (actor.parent + 48 != actor.script[0]) error = std::string("unexpected JSRP layout in ") + actor.name;
     }
-    crowd = {s("animate_back"), s("ANIBOBJ_B"), s("PRCSLP"), s("PROGRESS::ANIM_CROWD.wake"), s("ERRORLOG")};
+    crowd = {s("ANIBOBJ_B"), s("PRCSLP"), s("PROGRESS::ANIM_CROWD.wake"), s("ERRORLOG")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
         {s("FLASH_COMBO"), start_combo_flash, "FLASH_COMBO"}, {combo.wake, repeat_combo_flash, "FLASH_COMBO: wake"},

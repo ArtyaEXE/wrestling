@@ -11,16 +11,6 @@ bool register_crowd_animation(const native::SymbolLookup &, std::string &);
 }
 namespace {
 std::vector<std::array<uint32_t,4>> history;
-uint32_t picture, status;
-
-int animate(gsp_t *c)
-{
-    history.push_back({c->r[4], gsp_rd(c,c->r[4],32), gsp_rd(c,c->r[4]+32,16), c->r[15]});
-    gsp_wr(c,c->r[4]+48,32,picture);
-    c->n = status >> 1;
-    c->z = status & 1u;
-    return wwf::game::returns(c);
-}
 int log_error(gsp_t *c)
 {
     history.push_back({c->r[0], c->r[1], c->r[2], c->r[15]});
@@ -47,7 +37,7 @@ int check_crowd_anim()
     auto mod = std::find_if(gsp_modules, gsp_modules + gsp_nmodules,
                             [&](auto &x) { return x.start <= apply && apply < x.end; });
     if (mod == gsp_modules + gsp_nmodules) return 2;
-    const auto animator = sym("animate_back"), errorlog = sym("ERRORLOG");
+    const auto errorlog = sym("ERRORLOG");
     unsigned count = 0;
     for (auto addr : {apply, setup})
         for (auto control : {0u, 0x3fu, 0x40u, 0x8080u, 0x7fbfu, 0xffffu})
@@ -70,17 +60,18 @@ int check_crowd_anim()
                         c.r[13] = 0x01210000;
                         gsp_wr(&c, c.r[8] + 0xf0, 16, control);
                         gsp_wr(&c, c.r[8] + 0xe0, 16, control ^ 0xf00f);
+                        const auto script = sym("ram_lst");
+                        c.r[1] = script;
+                        gsp_wr(&c, script, 16, 1 + pattern);
+                        gsp_wr(&c, script + 16, 32, pic);
                         c.pc = addr;
                         c.budget = 500000;
                         auto initial = c;
                         auto ram = m.ram;
-                        picture = pic;
-                        status = pattern;
                         auto run = [&](bool cpp) {
                             gsp_native_clear();
                             if (cpp && !game::register_crowd_animation(sym,error)) return false;
-                            if (!gsp_native_register(animator,1,animate,"test script step") ||
-                                ((pattern & 1) && !gsp_native_register(errorlog,1,log_error,"test error log"))) return false;
+                            if ((pattern & 1) && !gsp_native_register(errorlog,1,log_error,"test error log")) return false;
                             history.clear();
                             return gsp_run_until(&c,addr,kGspBack) != 0;
                         };

@@ -209,11 +209,10 @@ SPECIAL::__blk1116.lp.wake
 0xFF81A940   # bgnd_addmod: return of callr bgnd_addblk (quick scan)
 __blk2#lp2   # process_dispatch waits here for the display interrupt
 
-# CROWD.ASM (src/native/crowd.cpp)
+# CROWD.ASM
 animate_back
-0xFFCD3D80   # crowd #cd_loop (the per-tick loop over CROWDDATA)
-0xFFCD3CA0   # crowd #main_loop
-0xFFCD3D50   # crowd: return of calla PRCSLP (native continuation)
+crowd_anim
+CROWD::__blk5.slp.wake
 
 # PROGRESS.ASM
 is_8_on_1

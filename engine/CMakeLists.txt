@@ -82,7 +82,7 @@ add_library(wwf_runtime OBJECT
   src/game/sound_effects.cpp
   src/native/strikes.cpp
   src/native/holds.cpp
-  src/native/crowd.cpp
+  src/game/crowd_tracks.cpp
   src/native/bakgnd.cpp
   src/native/meters.cpp
   src/native/getup_meter.cpp

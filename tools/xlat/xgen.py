@@ -188,6 +188,7 @@ def guest_call_returns(asm):
     """Guest return addresses observed by hardware waits and error logging, without installing native hooks."""
     targets = {
         'main': {'dirq': 'switch_stack'},
+        'crowd': {'__blk5#_code': 'a0'},
         'award': {'__blk325#lpa': 'anim_crowd'},
         'lifebar': {'do_combo_flash_again': 'anim_crowd', '__blk365#p1': 'beginobj', '__blk365#deldie': 'delobja8',
                     '__blk375#begin_obj': 'beginobjp', 'loop_rounds_on': 'wait_on_butn',
@@ -215,7 +216,7 @@ def guest_call_returns(asm):
                 label = st.arg
             elif label and st.kind == 'insn':
                 op, args = st.arg
-                is_call = op in ('callr', 'calla') or (mod.name.lower() in ('special', 'award', 'attract', 'lifebar') and op == 'jauc')
+                is_call = op in ('call', 'callr', 'calla') or (mod.name.lower() in ('special', 'award', 'attract', 'lifebar') and op == 'jauc')
                 if not is_call:
                     continue
                 selected = calls.get(label.lower(), ())

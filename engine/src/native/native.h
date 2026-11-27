@@ -203,7 +203,6 @@ inline void pop_regs(gsp_t *c, std::initializer_list<int> regs)
 
 // ---- per-module registration (src/native/<module>.cpp) ----
 bool register_collis(const SymbolLookup &sym, std::string &error);
-bool register_crowd(const SymbolLookup &sym, std::string &error);
 bool register_bakgnd(const SymbolLookup &sym, std::string &error);
 bool register_meters(const SymbolLookup &sym, std::string &error);
 bool register_getup_meter(const SymbolLookup &sym, std::string &error);

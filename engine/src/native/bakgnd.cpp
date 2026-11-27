@@ -6,6 +6,7 @@
 //    not on the list yet get an object (bgnd_addblk: in the original, with native continuations at its returns).
 #include "native/native.h"
 #include "game/palette.h"
+#include "game/background.h"
 
 #include <utility>
 
@@ -15,19 +16,17 @@ namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
-constexpr uint32_t BGND_UD1 = 0xFF819F80u, UD1_AFTER_SCAN = 0xFF81A180u, GET1STX = 0xFF819CC0u,
+constexpr uint32_t BGND_UD1 = 0xFF819F80u, UD1_AFTER_SCAN = 0xFF81A180u,
                    SCANMOD = 0xFF81A1B0u, SCAN_AFTER_ADDMOD = 0xFF81A380u, ADDMOD = 0xFF81A3E0u,
-                   ADDMOD_AFTER_ADD1 = 0xFF81A730u, ADDMOD_AFTER_ADD2 = 0xFF81A940u, ADDBLK = 0xFF81A980u,
-                   DELNONVIS = 0xFF81BA40u;
+                   ADDMOD_AFTER_ADD1 = 0xFF81A730u, ADDMOD_AFTER_ADD2 = 0xFF81A940u, ADDBLK = 0xFF81A980u;
 constexpr uint32_t WORLDTL = 0x01000170u, SCRNTL = 0x01000190u, SCRNLR = 0x010001B0u, BAKLST = 0x010000A0u,
                    BAKMODS = 0x010F2110u, BAKBITS = 0x010EFA00u, OFREE = 0x01000080u;
 constexpr uint32_t DISP_PAD = 0x00200040u, WIDEST_BLOCK = 0xFA, BLOCK_SIZE = 0x40;
 constexpr uint32_t MAP_X = 0x10, MAP_Y = 0x20, MAP_HDR = 0x30, MAP_H = 0x10, OXPOS = 0x90, OYPOS = 0xB0,
                    OIMG = 0x170, OPLINK = 0x1A0;
 
-Probe p_ud1("BGND_UD1"), p_del("bgnd_delnonvis: a block off the window: freed"),
+Probe p_ud1("BGND_UD1"),
     p_scan_in("bgnd_scanmod: a module in the window"), p_scan_out("bgnd_scanmod: a module out of the window"),
-    p_1st_none("bgnd_get1stx: none"), p_1st_bin("bgnd_get1stx: a binary search step"),
     p_add_slow("bgnd_addmod: a block left of the window's left (slow check)"),
     p_add_fast("bgnd_addmod: a block (quick scan)"), p_add_on("bgnd_addmod: already on the list"),
     p_add_new("bgnd_addmod: a block in the window: add"), p_add_full("bgnd_addmod: no free object"),
@@ -37,128 +36,6 @@ Probe p_ud1("BGND_UD1"), p_del("bgnd_delnonvis: a block off the window: freed"),
 inline void cmpxy(gsp_t *c, uint32_t rd, uint32_t rs)
 {
     gsp_subxy(c, rd, rs);
-}
-
-// a3 = window top left, a4 = bottom right, a8 = BAKLST.
-bool bgnd_delnonvis(gsp_t *c, Blocks &blk)
-{
-    bool first = true;
-    for (;;) {
-        if (first) {
-            LEAF_BLK(DELNONVIS, 3);                                 // #lp
-            c->r[A9] = mov(c, c->r[A8]);
-            c->r[A8] = mov_ld(c, c->r[A8], 1);
-            if (c->z) break;
-        }
-        first = true;
-        LEAF_BLK(0xFF81BA70u, 3);                                   // #lp2
-        c->r[A7] = mov_ld(c, c->r[A8] + OXPOS, 0);
-        cmpxy(c, c->r[A4], c->r[A7]);
-        if (!c->v) {
-            LEAF_BLK(0xFF81BAB0u, 4);
-            c->r[A0] = mov_ld(c, c->r[A8] + OYPOS, 0);
-            c->r[A0] = gsp_sll(c, c->r[A0], 16);
-            cmpxy(c, c->r[A4], c->r[A0]);
-            if (!c->c) {
-                LEAF_BLK(0xFF81BB00u, 5);
-                c->r[A1] = mov_ld(c, c->r[A8] + OIMG, 1);
-                c->r[A6] = mov_ld(c, c->r[A1], 0);
-                c->r[A7] = gsp_add(c, c->r[A7], c->r[A6], 0);
-                cmpxy(c, c->r[A7], c->r[A3]);
-                if (!c->v) {
-                    LEAF_BLK(0xFF81BB60u, 5);
-                    c->r[A7] = mov_ld(c, c->r[A1] + MAP_H, 0);
-                    c->r[A7] = gsp_sll(c, c->r[A7], 16);
-                    c->r[A0] = gsp_add(c, c->r[A0], c->r[A7], 0);
-                    cmpxy(c, c->r[A0], c->r[A3]);
-                    if (!c->c) continue;                            // in the window: the next
-                }
-            }
-        }
-        hit(p_del);
-        LEAF_BLK(0xFF81BBC0u, 11);                                  // DEL_IT
-        c->r[A0] = mov_ld(c, c->r[A8] + OPLINK, 1);
-        c->r[A7] = mov(c, gsp_sext(gsp_rd(c, c->r[A0], 8), 8));
-        c->r[A7] = gsp_sll(c, c->r[A7], 25);
-        c->r[A7] = gsp_srl(c, c->r[A7], 25);
-        gsp_wr(c, c->r[A0], 8, c->r[A7]);
-        gsp_st(c, c->r[A9], 1, gsp_ld(c, c->r[A8], 1));             // unlink
-        c->r[A0] = mov_ld(c, OFREE, 1);
-        gsp_st(c, c->r[A8], 1, c->r[A0]);
-        gsp_st(c, OFREE, 1, c->r[A8]);
-        c->r[A8] = mov_ld(c, c->r[A9], 1);
-        if (c->z) break;
-        first = false;                                              // jrnz #lp2
-    }
-    LEAF_BLK(0xFF81BCC0u, 1);                                       // #x
-    leaf_rets(c);
-    return true;
-}
-
-// a0 = an x, a1 = the block table, a2 = its end -> a0 = the first block with x >= a0 (Z: none).
-bool bgnd_get1stx(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(GET1STX, 6);
-    push_regs(c, {A1, A2, A8, A9, A10});
-    c->r[A9] = 0;
-    c->z = 1;
-    c->r[A2] = gsp_sub(c, c->r[A2], c->r[A1], 0);
-    c->r[A2] = gsp_srl(c, c->r[A2], 6);
-    c->r[A1] = gsp_add(c, c->r[A1], MAP_X, 0);
-    c->r[A14] = 5;                                                  // movk
-    for (;;) {
-        LEAF_BLK(0xFF819D40u, 4);                                   // #lp: binary search down to 5
-        c->r[A10] = mov(c, c->r[A2]);
-        c->r[A10] = gsp_sub(c, c->r[A10], c->r[A9], 0);
-        gsp_sub(c, c->r[A10], c->r[A14], 0);
-        if (is_le(c)) break;
-        hit(p_1st_bin);
-        LEAF_BLK(0xFF819D80u, 8);
-        c->r[A10] = gsp_srl(c, c->r[A10], 1);
-        c->r[A10] = gsp_add(c, c->r[A10], c->r[A9], 0);
-        c->r[A8] = mov(c, c->r[A10]);
-        c->r[A8] = gsp_sll(c, c->r[A8], 6);
-        c->r[A8] = gsp_add(c, c->r[A8], c->r[A1], 0);
-        c->r[A8] = mov_ld(c, c->r[A8], 0);
-        gsp_sub(c, c->r[A8], c->r[A0], 0);
-        if (is_lt(c)) {
-            LEAF_BLK(0xFF819E20u, 2);                               // blow
-            c->r[A9] = mov(c, c->r[A10]);
-        } else {
-            LEAF_BLK(0xFF819E00u, 2);
-            c->r[A2] = mov(c, c->r[A10]);
-        }
-    }
-    LEAF_BLK(0xFF819E40u, 5);                                       // lsrch: linear from low to high
-    c->r[A9] = gsp_sll(c, c->r[A9], 6);
-    c->r[A2] = gsp_sll(c, c->r[A2], 6);
-    c->r[A9] = gsp_add(c, c->r[A9], c->r[A1], 0);
-    c->r[A2] = gsp_add(c, c->r[A2], c->r[A1], 0);
-    c->r[A8] = mov(c, BLOCK_SIZE);
-    for (;;) {
-        LEAF_BLK(0xFF819EA0u, 3);                                   // #linlp
-        c->r[A10] = mov_ld(c, c->r[A9], 0);
-        gsp_sub(c, c->r[A10], c->r[A0], 0);
-        if (is_ge(c)) {
-            LEAF_BLK(0xFF819F20u, 2);                               // GOTB
-            c->r[A0] = mov(c, c->r[A9]);
-            c->r[A0] = gsp_sub(c, c->r[A0], MAP_X, 0);
-            break;
-        }
-        LEAF_BLK(0xFF819ED0u, 3);
-        c->r[A9] = gsp_add(c, c->r[A9], c->r[A8], 0);
-        gsp_sub(c, c->r[A9], c->r[A2], 0);
-        if (is_le(c)) continue;
-        hit(p_1st_none);
-        LEAF_BLK(0xFF819F00u, 2);
-        c->r[A0] = 0;
-        c->z = 1;
-        break;
-    }
-    LEAF_BLK(0xFF819F50u, 2);                                       // #x
-    pop_regs(c, {A10, A9, A8, A2, A1});
-    leaf_rets(c);
-    return true;
 }
 
 // bgnd_addmod from `at` (its entry or the returns of callr bgnd_addblk).
@@ -186,7 +63,7 @@ bool bgnd_addmod_at(gsp_t *c, Blocks &blk, uint32_t at)
     c->r[A0] = (c->r[A0] & 0xFFFF0000u) | (c->r[A3] & 0xFFFFu);     // movx a3,a0
     c->r[A0] = mov(c, gsp_sext(c->r[A0], c->fs[0]));                // sext
     c->r[A0] = gsp_sub(c, c->r[A0], WIDEST_BLOCK, 0);
-    if (!call_leaf(c, 0xFF81A460u, bgnd_get1stx)) return false;
+    if (!game::call_cpp<game::first_background_block>(c)) return false;
     LEAF_BLK(0xFF81A460u, 1);
     if (c->z) goto x;
     LEAF_BLK(0xFF81A470u, 8);
@@ -376,7 +253,7 @@ bool bgnd_ud1_at(gsp_t *c, Blocks &blk, uint32_t at)
     c->r[A3] = gsp_subxy(c, c->r[A3], c->r[A0]);
     c->r[A4] = gsp_addxy(c, c->r[A4], c->r[A0]);
     c->r[A8] = mov(c, BAKLST);
-    if (!call_leaf(c, 0xFF81A100u, bgnd_delnonvis)) return false;
+    if (!game::call_cpp<game::discard_background_blocks>(c)) return false;
     LEAF_BLK(0xFF81A100u, 3);
     c->r[A0] = mov_ld(c, BAKMODS, 1);
     c->r[A7] = mov(c, BAKBITS);
@@ -581,6 +458,7 @@ bool addmod_entry(gsp_t *c, Blocks &blk)
 bool register_bakgnd(const SymbolLookup &sym, std::string &error)
 {
     game::bind_palette_allocation({sym, error});
+    game::bind_background_blocks({sym, error});
     if (!error.empty()) return false;
     const std::pair<const char *, uint32_t> syms[] = {
         {"WORLDTL", WORLDTL}, {"SCRNTL", SCRNTL}, {"SCRNLR", SCRNLR}, {"BAKLST", BAKLST}, {"BAKMODS", BAKMODS},
@@ -592,9 +470,7 @@ bool register_bakgnd(const SymbolLookup &sym, std::string &error)
         }
     if (!register_leaves(sym, error, {{"BGND_UD1", BGND_UD1, leaf_entry<ud1_entry<BGND_UD1>>},
                                       {"bgnd_scanmod", SCANMOD, leaf_entry<scanmod_entry<SCANMOD>>},
-                                      {"bgnd_addmod", ADDMOD, leaf_entry<addmod_entry<ADDMOD>>},
-                                      {"bgnd_get1stx", GET1STX, leaf_entry<bgnd_get1stx>},
-                                      {"bgnd_delnonvis", DELNONVIS, leaf_entry<bgnd_delnonvis>}}))
+                                      {"bgnd_addmod", ADDMOD, leaf_entry<addmod_entry<ADDMOD>>}}))
         return false;
     const std::pair<uint32_t, gsp_native_fn> conts[] = {
         {UD1_AFTER_SCAN, leaf_entry<ud1_entry<UD1_AFTER_SCAN>>},

@@ -127,6 +127,8 @@ add_dependencies(check_getup_meter ladder_fixture)
 target_sources(bench_getup_meter PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 target_compile_definitions(bench_getup_meter PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 
+module_bench(background blocks)
+
 module_bench(hold_reversal buttons)
 add_dependencies(check_hold_reversal ladder_fixture)
 

@@ -292,7 +292,7 @@ class Ctx:
 
 # The source's equates the rewritten game uses (src/game): structure fields, ids, flags - one namespace per file.
 EQ_FILES = ('plyr.equ', 'mproc.equ', 'display.equ', 'game.equ', 'anim.equ', 'ring.equ', 'damage.equ', 'sound.equ',
-            'sys.equ', 'special.equ', 'sound.h', 'gsp.equ', 'audit.equ', 'link.equ', 'hstd.asm', 'progress.asm', 'pal.asm', 'lifebar.asm', 'wrestle2.asm')
+            'sys.equ', 'special.equ', 'sound.h', 'gsp.equ', 'audit.equ', 'link.equ', 'hstd.asm', 'progress.asm', 'pal.asm', 'lifebar.asm', 'wrestle2.asm', 'bakgnd.asm')
 
 
 def equates_header(asm):
@@ -309,6 +309,8 @@ def equates_header(asm):
                     'STREAK_TABLE_ORIGIN', 'STREAK_TABLE_SELECT', 'C_BYTE_SIZE', 'C_WORD_SIZE', 'C_LONG_SIZE',
                     'ADJ_SIZE', 'ADJUSTORG', 'CREDITS', 'COIN_CKSUM_START', 'COIN_CKSUM_BYTES', 'COIN_CKSUM',
                     'COIN_SELECT', 'ADJUST_SELECT'):
+                continue
+            if f == 'bakgnd.asm' and name not in ('MAP_X', 'MAP_W', 'MAP_H', 'BLOCK_SIZE'):
                 continue
             if f == 'wrestle2.asm' and name not in ('GETUP_SIZE', 'ONSCR_X', 'OFFSCR_X', 'IPTR_FRAME', 'IPTR_GREEN', 'DISPLAY_VAL'):
                 continue

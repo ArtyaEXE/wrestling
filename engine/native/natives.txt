@@ -5,6 +5,7 @@
 
 # LIFEBAR.ASM
 get_health
+arm_comeback_award
 adjust_health
 
 ADD_TO_COMBO_COUNT

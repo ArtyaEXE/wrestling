@@ -7,9 +7,10 @@
 namespace wwf::game {
 namespace {
 namespace L = eq::lifebar_asm;
-struct { uint32_t table, rumble, instant, roster; } life;
+struct { uint32_t table, rumble, instant, roster, comeback; } life;
 native::Probe bucking("anyone_bucking: active buckoff"), denied("anyone_bucking: rumble"),
               protected_roster("set_all_buckoffs"), injured("is_perfect: injured teammate");
+native::Probe comeback_denied("arm_comeback_award: injured opponent"), comeback_armed("arm_comeback_award: armed");
 native::Probe shared("CHECK_COMBO_GO: royal rumble, player 2 shares player 1's meter"),
               instant("CHECK_COMBO_GO: instant combos");
 
@@ -28,7 +29,7 @@ void get_health(gsp_t *c)
 
 void bind_life_data(const Symbols &s)
 {
-    life = {s("life_data"), s("royal_rumble"), s("instant_combos_on"), s("process_ptrs")};
+    life = {s("life_data"), s("royal_rumble"), s("instant_combos_on"), s("process_ptrs"), s("pcomeback")};
 }
 
 namespace {
@@ -105,6 +106,36 @@ uint32_t wrestler_bucking(gsp_t *c)
     return 0;
 }
 
+// AWARD.ASM: a human can earn the comeback award if every active opponent has at least 80% health.
+void arm_comeback(gsp_t *c)
+{
+    auto &r = c->r;
+    gsp_sub(c, r[A10], 2, 0);
+    if (!(c->n ^ c->v)) return;
+    r[A8] = life.roster;
+    for (r[A9] = eq::game::NUM_WRES; r[A9]; --r[A9]) {
+        r[A0] = observe_load(c, r[A8], 1);
+        r[A8] += c->fs[1];
+        if (!r[A0]) continue;
+        r[A14] = rd_word(c, r[A0] + P::PLYR_SIDE);
+        if (!gsp_sub(c, r[A10], r[A14], 0)) continue;
+        r[A1] = rd_word(c, r[A0] + P::PLYRNUM);
+        { Frame health_call(c); get_health(c); }
+        gsp_sub(c, r[A0], L::LIFE_MAX * 80 / 100, 0);
+        if (c->n ^ c->v) {
+            native::hit(comeback_denied);
+            return;
+        }
+    }
+    native::hit(comeback_armed);
+    native::push_l(c, r[A0]);
+    native::push_l(c, r[A10]);
+    const auto slot = gsp_add(c, r[A10] * 32, life.comeback, 0);
+    gsp_st(c, slot, 1, 1);
+    r[A10] = native::pop_l(c);
+    r[A0] = native::pop_l(c);
+}
+
 void check_combo_meter(gsp_t *c)
 {
     auto player = rd_word(c, c->r[A8] + eq::plyr::PLYRNUM);
@@ -124,9 +155,10 @@ bool register_life_data(const SymbolLookup &sym, std::string &error)
     bind_life_data(s);
     bind_ladder_match(s);
     const auto buck = s("anyone_bucking"), prevent = s("set_all_buckoffs"), perfect = s("is_perfect");
-    const auto health = s("get_health"), combo = s("CHECK_COMBO_GO");
+    const auto health = s("get_health"), combo = s("CHECK_COMBO_GO"), arm = s("arm_comeback_award");
     if (!error.empty()) return false;
-    if (!gsp_native_register(buck, 1, [](gsp_t *c) { wrestler_bucking(c); return returns(c); }, "anyone_bucking") ||
+    if (!gsp_native_register(arm, 1, [](gsp_t *c){ arm_comeback(c); return returns(c); }, "arm_comeback_award") ||
+        !gsp_native_register(buck, 1, [](gsp_t *c) { wrestler_bucking(c); return returns(c); }, "anyone_bucking") ||
         !gsp_native_register(prevent, 1, [](gsp_t *c) { prevent_buckoffs(c); return returns(c); }, "set_all_buckoffs") ||
         !gsp_native_register(perfect, 1, [](gsp_t *c) { check_perfect_match(c); return returns(c); }, "is_perfect") ||
         !gsp_native_register(health, 1, [](gsp_t *c) { get_health(c); return returns(c); }, "get_health") ||

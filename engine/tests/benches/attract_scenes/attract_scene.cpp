@@ -12,14 +12,8 @@ bool register_attract_scenes(const SymbolLookup &, std::string &);
 namespace {
 using namespace wwf;
 using namespace game;
-using Tick = std::array<uint32_t, 13>;
-using Draw = std::array<uint32_t, 4>;
-std::vector<Draw> draws;
+using Tick = std::array<uint32_t, 14>;
 uint32_t x, y;
-int record_draw(gsp_t *c) {
-  draws.push_back({0, c->r[SP], rd_long(c, x), rd_long(c, y)});
-  return returns(c);
-}
 } // namespace
 int check_attract_scene() {
   machine::Machine m;
@@ -40,14 +34,10 @@ int check_attract_scene() {
     for (unsigned pattern : {0u, 1u, 2u, 3u, 4u})
       for (unsigned position : {0u, 0x10000u, 0xffff0000u, 0x7fff8000u}) {
         std::vector<Tick> wanted;
-        std::vector<Draw> wanted_draws;
         for (bool cpp : {false, true}) {
           gsp_native_clear();
           if (cpp && !register_attract_scenes(sym, error))
             return 2;
-          if (!gsp_native_register(sym("set_images"), 1, record_draw, "test images"))
-            return 2;
-          draws.clear();
           c = blank;
           std::fill(m.ram.begin(), m.ram.end(), 0);
           gsp_set_st(&c, 0x30);
@@ -68,6 +58,17 @@ int check_attract_scene() {
             gsp_wr(&c, bits, 8, 0xa5);
           };
           if (entry == slide) place_offscreen();
+          const auto shadow = sym("shadow");
+          if (entry == draw) {
+            const auto roster = sym("process_ptrs"), w = sym("SPRCSTR") + eq::mproc::SPRCSIZ;
+            const auto pieces = sym("SPRCSTR") + 512;
+            wr_long(&c, roster, w);
+            wr_long(&c, w + eq::plyr::OBJ_BASE, pieces);
+            wr_word(&c, w + eq::plyr::ANIMODE, 1u << eq::anim::MODE_INVISIBLE_BIT);
+            for (unsigned i=0; i<eq::game::MAX_PIECES; ++i)
+              wr_long(&c, pieces+32*i, object+i*eq::display::OBSIZ);
+            wr_long(&c, w+eq::plyr::ATTIMG_IMG, object+eq::game::MAX_PIECES*eq::display::OBSIZ);
+          }
           std::vector<uint32_t> presses;
           if (pattern != 4)
             presses.push_back(0xffff);
@@ -100,7 +101,11 @@ int check_attract_scene() {
                                c.r[A9], c.r[A10], c.r[A11], c.r[SP],
                                rd_long(&c, x), rd_long(&c, y),
                                rd_word(&c, sym("octopus2")), rd_long(&c, list),
-                               gsp_rd(&c, bits, 8), rd_long(&c, sym("OFREE"))});
+                               gsp_rd(&c, bits, 8), rd_long(&c, sym("OFREE")), rd_long(&c,object+eq::display::OIMG)});
+              if (entry == draw && target == loop) {
+                if (!cpp && ticks.back().back() != shadow) return 2;
+                wr_long(&c,object+eq::display::OIMG,0);
+              }
               if (entry == slide && target == loop) {
                 if (!cpp && (rd_long(&c, list) || rd_long(&c, sym("OFREE")) != object)) return 2;
                 place_offscreen();
@@ -126,9 +131,7 @@ int check_attract_scene() {
             return 1;
           if (!cpp) {
             wanted = std::move(ticks);
-            wanted_draws = draws;
-          } else if (!gsp_native_find(entry)->calls || wanted != ticks ||
-                     draws != wanted_draws) {
+          } else if (!gsp_native_find(entry)->calls || wanted != ticks) {
             std::fprintf(stderr,
                          "attract entry=%x pattern=%u pos=%x ticks=%zu/%zu\n",
                          entry, pattern, position, ticks.size(), wanted.size());
@@ -138,7 +141,7 @@ int check_attract_scene() {
         ++cases;
       }
   std::printf(
-      "%u attract processes match on image calls, scroll and ending input\n",
+      "%u attract processes match on displayed shadows, scrolling sprites and ending input\n",
       cases);
   return 0;
 }

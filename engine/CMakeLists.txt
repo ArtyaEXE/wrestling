@@ -77,7 +77,7 @@ add_library(wwf_runtime OBJECT
   src/game/health.cpp
   src/native/wrestle.cpp
   src/native/collis.cpp
-  src/native/anim_draw.cpp
+  src/game/wrestler_sprites.cpp
   src/game/sound_effects.cpp
   src/game/award_icons.cpp
   src/game/holds.cpp

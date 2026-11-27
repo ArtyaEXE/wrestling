@@ -174,7 +174,6 @@ WRESTLE2::__blk224.dont_bother.wake
 0xFF825650   # game loop: #loop
 0xFF825680   # game loop: return of calla check_collisions
 0xFF8256A0   # game loop: return of callr final_confine
-0xFF8256D0   # game loop: return of calla set_images
 0xFF825810   # game loop: return of SLEEPK 1 (wake)
 0xFF825840   # game loop: return of calla read_switches
 0xFF825910   # game loop: return of calla scroll_world
@@ -594,7 +593,7 @@ ROPES::__blk1.main_loop.wake
 rope_update
 fastanic
 
-# ANIM.ASM set_images (src/native/anim_draw.cpp)
+# ANIM.ASM set_images (src/game/wrestler_sprites.cpp)
 set_images
 
 # DRONE.ASM (src/game/drone.cpp); rnd/rndrng0 have copies in several modules: by address

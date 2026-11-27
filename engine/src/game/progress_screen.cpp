@@ -1,5 +1,6 @@
 // PROGRESS.ASM match ladder, SCREEN.ASM line transition and display queue.
 #include "game/background.h"
+#include "game/wrestler_sprites.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
 
@@ -323,7 +324,7 @@ int wake_line(gsp_t *c)
 
 // PROGRESS.ASM screen effects. SHAKE_TABLE alternates a packed XY offset and a delay in ticks.
 uint32_t shake_wake;
-uint32_t shake_table, set_images, flash_process, refresh;
+uint32_t shake_table, flash_process, refresh;
 Probe shake_step("SHAKE_MY_WORLD: a step"), shake_done("SHAKE_MY_WORLD: end"),
     refresh_tick("DO_SET_IMAGE_AND_FLASH: tick"), create_flash("SET_IMAGE_AND_FLASH: create flash"),
     skip_flash("SET_IMAGE_AND_FLASH: skip flash");
@@ -353,7 +354,7 @@ int shake_world(gsp_t *c)
 
 bool update_ladder_images(gsp_t *c)
 {
-    if (!call(c, set_images)) return false;
+    if (!call_cpp<layout_wrestler_sprites>(c)) return false;
     c->r[A0] = rd_word(c, eq::gsp::HCOUNT) & 3u;
     c->z = c->r[A0] == 0;
     if (!c->z) {
@@ -427,6 +428,7 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_background_scene(s);
+    bind_wrestler_sprites(s);
     bind_process_lists(s);
     move_bits_addr = s("MOVE_BITS");
     prclsp = s("PRCLSP");
@@ -447,7 +449,6 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     line_wake = s("SCREEN::NO_MOVE_LINE_X.wake");
     shake_wake = s("PROGRESS::SHAKE_IT_BABY.wake");
     shake_table = s("SHAKE_TABLE");
-    set_images = s("set_images");
     flash_process = s("RANDOM_FLASHES");
     refresh = s("PROGRESS::DO_SET_IMAGE_AND_FLASH.wake");
     line = {s("LINE_START"), s("LINE_1"), s("which_pal"), s("HORZTRN1"), s("HORZTRN2")};

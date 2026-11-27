@@ -1,5 +1,5 @@
-// HSTD.ASM: reading CMOS (one byte per 16-bit word at a7): RC_BYTE, RC_WORD (2 bytes, high first), RC_LONG
-// (2 words); the ...I versions step a7 past what they read.
+// AUDIT.ASM coin and adjustment routines still using the block dispatcher.
+#include "game/cmos.h"
 #include "native/native.h"
 
 namespace wwf::native {
@@ -7,89 +7,6 @@ namespace wwf::native {
 namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8 };
-
-constexpr uint32_t RC_BYTE = 0xFF966400u, RC_BYTEI = 0xFF966490u, RC_WORD = 0xFF9664F0u, RC_WORDI = 0xFF966610u,
-                   RC_LONG = 0xFF966670u, RC_LONGI = 0xFF966790u;
-
-bool rc_byte(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(RC_BYTE, 4);
-    c->r[A0] = mov(c, gsp_sext(gsp_rd(c, c->r[A7], 8), 8));         // movb *a7,a0
-    c->r[A0] = gsp_sll(c, c->r[A0], 24);
-    c->r[A0] = gsp_srl(c, c->r[A0], 24);
-    leaf_rets(c);
-    return true;
-}
-bool rc_bytei(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(RC_BYTEI, 1);
-    if (!call_leaf(c, 0xFF9664B0u, rc_byte)) return false;
-    LEAF_BLK(0xFF9664B0u, 3);
-    c->r[A7] = gsp_add(c, c->r[A7], 0x10, 0);                       // C_BYTE_SIZE
-    c->r[A0] = mov(c, c->r[A0]);
-    leaf_rets(c);
-    return true;
-}
-bool rc_word(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(RC_WORD, 2);
-    push_regs(c, {A1, A7});
-    if (!call_leaf(c, 0xFF966530u, rc_bytei)) return false;
-    LEAF_BLK(0xFF966530u, 4);
-    c->r[A1] = mov(c, c->r[A0]);
-    c->r[A1] &= 0xFF;
-    c->z = c->r[A1] == 0;
-    c->r[A1] = gsp_sll(c, c->r[A1], 8);
-    if (!call_leaf(c, 0xFF9665A0u, rc_byte)) return false;
-    LEAF_BLK(0xFF9665A0u, 4);
-    c->r[A0] &= 0xFF;
-    c->z = c->r[A0] == 0;
-    c->r[A0] |= c->r[A1];
-    c->z = c->r[A0] == 0;
-    pop_regs(c, {A7, A1});
-    leaf_rets(c);
-    return true;
-}
-bool rc_wordi(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(RC_WORDI, 1);
-    if (!call_leaf(c, 0xFF966630u, rc_word)) return false;
-    LEAF_BLK(0xFF966630u, 3);
-    c->r[A7] = gsp_add(c, c->r[A7], 0x20, 0);                       // C_WORD_SIZE
-    c->r[A0] = mov(c, c->r[A0]);
-    leaf_rets(c);
-    return true;
-}
-bool rc_long(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(RC_LONG, 2);
-    push_regs(c, {A1, A7});
-    if (!call_leaf(c, 0xFF9666B0u, rc_wordi)) return false;
-    LEAF_BLK(0xFF9666B0u, 4);
-    c->r[A1] = mov(c, c->r[A0]);
-    c->r[A1] &= 0xFFFF;
-    c->z = c->r[A1] == 0;
-    c->r[A1] = gsp_sll(c, c->r[A1], 16);
-    if (!call_leaf(c, 0xFF966720u, rc_word)) return false;
-    LEAF_BLK(0xFF966720u, 4);
-    c->r[A0] &= 0xFFFF;
-    c->z = c->r[A0] == 0;
-    c->r[A0] |= c->r[A1];
-    c->z = c->r[A0] == 0;
-    pop_regs(c, {A7, A1});
-    leaf_rets(c);
-    return true;
-}
-bool rc_longi(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(RC_LONGI, 1);
-    if (!call_leaf(c, 0xFF9667B0u, rc_long)) return false;
-    LEAF_BLK(0xFF9667B0u, 3);
-    c->r[A7] = gsp_add(c, c->r[A7], 0x40, 0);                       // C_LONG_SIZE
-    c->r[A0] = mov(c, c->r[A0]);
-    leaf_rets(c);
-    return true;
-}
 
 // ---- AUDIT.ASM / HSTD.ASM: adjustments and credits, read every tick on the select screen -------------------------
 // SET_PAGE / DEF_PAGE do nothing on this board (one CMOS page); ADJ_PAGE / COIN_PAG select it (a1 kept).
@@ -147,7 +64,7 @@ bool get_adj(gsp_t *c, Blocks &blk)
     push_l(c, c->r[A7]);
     if (!call_leaf(c, 0xFF90AEC0u, adjpoint)) return false;
     LEAF_BLK(0xFF90AEC0u, 1);
-    if (!call_leaf(c, 0xFF90AEF0u, rc_long)) return false;
+    { game::Frame frame(c); game::read_cmos(c, game::CmosSize::long_word, false); }
     LEAF_BLK(0xFF90AEF0u, 1);
     if (!call_leaf(c, 0xFF90AF10u, def_page)) return false;
     LEAF_BLK(0xFF90AF10u, 4);
@@ -170,7 +87,7 @@ bool form_coin_cksum(gsp_t *c, Blocks &blk)
     c->z = 1;
     do {
         LEAF_BLK(0xFF909A90u, 1);                                   // CN_SUM
-        if (!call_leaf(c, 0xFF909AC0u, rc_bytei)) return false;
+        { game::Frame frame(c); game::read_cmos(c, game::CmosSize::byte, true); }
         LEAF_BLK(0xFF909AC0u, 2);
         c->r[A1] = gsp_add(c, c->r[A1], c->r[A0], 0);
     } while (--c->r[A2] != 0);
@@ -180,7 +97,7 @@ bool form_coin_cksum(gsp_t *c, Blocks &blk)
     c->r[A1] = gsp_sll(c, c->r[A1], 24);
     c->r[A1] = gsp_srl(c, c->r[A1], 24);
     c->r[A7] = mov(c, COIN_CKSUM);
-    if (!call_leaf(c, 0xFF909B70u, rc_byte)) return false;
+    { game::Frame frame(c); game::read_cmos(c, game::CmosSize::byte, false); }
     LEAF_BLK(0xFF909B70u, 3);
     gsp_sub(c, c->r[A1], c->r[A0], 0);
     pop_regs(c, {A7, A2, A0});
@@ -212,7 +129,7 @@ bool get_credits(gsp_t *c, Blocks &blk)
     if (!call_leaf(c, 0xFF9062E0u, coin_pag)) return false;
     LEAF_BLK(0xFF9062E0u, 2);
     c->r[A7] = mov(c, CREDITS);
-    if (!call_leaf(c, 0xFF906340u, rc_byte)) return false;
+    { game::Frame frame(c); game::read_cmos(c, game::CmosSize::byte, false); }
     LEAF_BLK(0xFF906340u, 1);
     if (c->z) {
         LEAF_BLK(0xFF906350u, 3);
@@ -264,13 +181,7 @@ bool cr_strtp(gsp_t *c, Blocks &blk)
 
 bool register_cmos(const SymbolLookup &sym, std::string &error)
 {
-    return register_leaves(sym, error, {{"RC_BYTE", RC_BYTE, leaf_entry<rc_byte>},
-                                        {"RC_BYTEI", RC_BYTEI, leaf_entry<rc_bytei>},
-                                        {"RC_WORD", RC_WORD, leaf_entry<rc_word>},
-                                        {"RC_WORDI", RC_WORDI, leaf_entry<rc_wordi>},
-                                        {"RC_LONG", RC_LONG, leaf_entry<rc_long>},
-                                        {"RC_LONGI", RC_LONGI, leaf_entry<rc_longi>},
-                                        {"SET_PAGE", SET_PAGE, leaf_entry<set_page>},
+    return register_leaves(sym, error, {{"SET_PAGE", SET_PAGE, leaf_entry<set_page>},
                                         {"DEF_PAGE", DEF_PAGE, leaf_entry<def_page>},
                                         {"ADJ_PAGE", ADJ_PAGE, leaf_entry<adj_page>},
                                         {"COIN_PAG", COIN_PAG, leaf_entry<coin_pag>},

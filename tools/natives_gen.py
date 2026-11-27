@@ -94,15 +94,6 @@ def secret_actions_lines():
     return out
 
 
-def pupwait_lines():
-    inc = open(os.path.join(SRC, "pupwait_tables.inc")).read()
-    out = []
-    for m in re.finditer(r"\{" + r", ".join([r"0x([0-9A-F]{8})u"] * 6) + r", [^\n]*// (\w+)", inc):
-        for part, a in zip("ABCDEF", m.groups()[:6]):
-            out.append(f"0x{a}   # PUPWAITSWITCH {m.group(7)} {part}")
-    return out
-
-
 def rets_blocks_lines(existing):
     inc = open(os.path.join(SRC, "rets_blocks_tables.inc")).read()
     out = []
@@ -122,9 +113,7 @@ def main():
           "\n".join(watchers_lines()) + "\n" +
           "\n# watchers.cpp: mode wait loops (tables from tools/modewait.py)\n" + "\n".join(modewait_lines()) + "\n" +
           "\n# secret_actions.cpp: the opening of secret move actions (tables from tools/secret_actions.py)\n" +
-          "\n".join(secret_actions_lines()) + "\n" +
-          "\n# watchers.cpp: PUPWAITSWITCH instances (tables from tools/pupwait.py)\n" +
-          "\n".join(pupwait_lines()) + "\n")
+          "\n".join(secret_actions_lines()) + "\n")
     # the generic rets entries only where nothing else is listed (rets_blocks.cpp registers last and skips those)
     existing = set()
     for line in t.splitlines():

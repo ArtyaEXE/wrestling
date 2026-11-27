@@ -246,85 +246,6 @@ bool register_all_mw(std::index_sequence<K...>, std::string &error)
     return true;
 }
 
-// ---- AWARD.ASM PUPWAITSWITCH instances (tools/pupwait.py): the powerup code watchers. SLEEPK 1 (A); a11 runs out:
-// FAIL (B); the new buttons | the new stick << 5 of player a8 (C, D); nothing: A again (E); not exactly SW: A again,
-// else on at NEXT (F). FAIL and NEXT through the dispatcher.
-struct PupWait {
-    uint32_t a, b, c, d, e, f, fail, next, sw;
-};
-#include "native/pupwait_tables.inc"
-constexpr size_t N_PW = sizeof(pup_waits) / sizeof(pup_waits[0]);
-Probe p_pw_wait("PUPWAITSWITCH: a tick"), p_pw_fail("PUPWAITSWITCH: timed out"), p_pw_ok("PUPWAITSWITCH: the input");
-
-bool pw_at(gsp_t *c, Blocks &blk, const PupWait &w, int part)
-{
-    switch (part) {
-    case 0: break;
-    case 1: goto B;
-    case 2: goto C;
-    case 3: goto D;
-    case 4: goto E;
-    case 5: goto F;
-    default: return false;
-    }
-    for (;;) {
-        LEAF_BLK(w.a, 2);
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, PRCSLP_A, w.b);
-        return false;
-    B:
-        hit(p_pw_wait);
-        LEAF_BLK(w.b, 2);
-        c->r[A11] = gsp_sub(c, c->r[A11], 1, 0);                    // dec a11
-        if (c->z) {
-            hit(p_pw_fail);
-            c->pc = w.fail;
-            return false;
-        }
-    C:
-        LEAF_BLK(w.c, 2);
-        c->r[A0] = mov(c, c->r[A8]);
-        if (!call_leaf(c, w.d, get_but_val_down)) return false;
-    D:
-        LEAF_BLK(w.d, 3);
-        c->r[A1] = mov(c, c->r[A0]);
-        c->r[A0] = mov(c, c->r[A8]);
-        if (!call_leaf(c, w.e, get_stick_val_down)) return false;
-    E:
-        LEAF_BLK(w.e, 3);
-        c->r[A0] = gsp_sll(c, c->r[A0], 5);
-        c->r[A0] |= c->r[A1];
-        c->z = c->r[A0] == 0;
-        if (c->z) continue;
-    F:
-        LEAF_BLK(w.f, 2);
-        gsp_sub(c, c->r[A0], w.sw, 0);
-        if (!c->z) continue;
-        hit(p_pw_ok);
-        c->pc = w.next;
-        return false;
-    }
-}
-template <size_t K>
-bool pw_entry(gsp_t *c, Blocks &blk)
-{
-    return pw_at(c, blk, pup_waits[K / 6], K % 6);
-}
-template <size_t... K>
-bool register_all_pw(std::index_sequence<K...>, std::string &error)
-{
-    const gsp_native_fn fns[] = {leaf_entry<pw_entry<K>>...};
-    for (size_t k = 0; k < sizeof...(K); k++) {
-        const PupWait &w = pup_waits[k / 6];
-        const uint32_t addrs[6] = {w.a, w.b, w.c, w.d, w.e, w.f};
-        if (!register_unless_taken(addrs[k % 6], 1, fns[k], "PUPWAITSWITCH (a block of an instance)")) {
-            error = "cannot register native PUPWAITSWITCH";
-            return false;
-        }
-    }
-    return true;
-}
-
 }  // namespace
 
 bool register_watchers(const SymbolLookup &sym, std::string &error)
@@ -335,8 +256,7 @@ bool register_watchers(const SymbolLookup &sym, std::string &error)
     }
     return register_all_ws(std::make_index_sequence<N_WS * 5>{}, error) &&
            register_all_wsp(std::make_index_sequence<N_WSP>{}, error) &&
-           register_all_mw(std::make_index_sequence<N_MW + N_MWB>{}, error) &&
-           register_all_pw(std::make_index_sequence<N_PW * 6>{}, error);
+           register_all_mw(std::make_index_sequence<N_MW + N_MWB>{}, error);
 }
 
 }  // namespace wwf::native

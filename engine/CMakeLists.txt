@@ -79,6 +79,7 @@ add_library(wwf_runtime OBJECT
   src/native/collis.cpp
   src/game/wrestler_sprites.cpp
   src/game/charge_moves.cpp
+  src/game/powerup_codes.cpp
   src/game/sound_effects.cpp
   src/game/award_icons.cpp
   src/game/holds.cpp

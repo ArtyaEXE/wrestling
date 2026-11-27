@@ -95,7 +95,7 @@ bool rc_longi(gsp_t *c, Blocks &blk)
 // SET_PAGE / DEF_PAGE do nothing on this board (one CMOS page); ADJ_PAGE / COIN_PAG select it (a1 kept).
 constexpr uint32_t SET_PAGE = 0xFF965630u, DEF_PAGE = 0xFF90B350u, ADJ_PAGE = 0xFF90B2C0u, COIN_PAG = 0xFF909DD0u,
                    ADJPOINT = 0xFF90B020u, GET_ADJ = 0xFF90AE80u, FORM_COIN_CKSUM = 0xFF9099F0u, CCCC = 0xFF909C90u,
-                   GET_CREDITS = 0xFF9062B0u, CR_STRTP = 0xFF9051F0u, CIVANIC = 0xFF8148D0u, CIVANI = 0xFF8148F0u;
+                   GET_CREDITS = 0xFF9062B0u, CR_STRTP = 0xFF9051F0u;
 constexpr uint32_t ADJUSTORG = 0x01404000u, CREDITS = 0x01402940u, COIN_CKSUM = 0x014029B0u, ADJFREPL = 0x13,
                    ADJCSTRT = 0xC;
 Probe p_cccc_bad("CCCC: coin checksum bad (the original rewrites it)");
@@ -260,40 +260,6 @@ bool cr_strtp(gsp_t *c, Blocks &blk)
     return true;
 }
 
-// UTIL.ASM civanic / civani: object a8 gets image a0 (offsets, size, SAG, the image's z compression bits; a1 =
-// OCTRL, civanic: the object's own). Not a ROM image: ERRORLOG (the original).
-bool civani_at(gsp_t *c, Blocks &blk, bool own)
-{
-    if (own) {
-        LEAF_BLK(CIVANIC, 1);
-        c->r[A1] = mov_ld(c, c->r[A8] + 0xF0, 0);                   // OCTRL
-    }
-    LEAF_BLK(CIVANI, 2);
-    gsp_sub(c, c->r[A0], 0x07800000u, 0);                           // ROM
-    if (c->c) {
-        continue_original(c, 0xFF814AA0u);
-        return false;
-    }
-    LEAF_BLK(0xFF814930u, 10);
-    gsp_st(c, c->r[A8] + 0x220, 0, gsp_ld(c, c->r[A0] + 0x20, 0));
-    gsp_st(c, c->r[A8] + 0x230, 0, gsp_ld(c, c->r[A0] + 0x30, 0));
-    gsp_st(c, c->r[A8] + 0x170, 1, c->r[A0]);
-    gsp_st(c, c->r[A8] + 0x130, 1, gsp_ld(c, c->r[A0], 1));
-    gsp_st(c, c->r[A8] + 0x110, 1, gsp_ld(c, c->r[A0] + 0x40, 1));
-    c->fs[0] = 5;
-    c->fe[0] = 0;
-    gsp_st(c, c->r[A8] + 0xF7, 0, gsp_ld(c, c->r[A0] + 0x67, 0));
-    c->fs[0] = 6;
-    gsp_st(c, c->r[A8] + 0xF0, 0, c->r[A1]);
-    c->fs[0] = 16;
-    c->fe[0] = 1;
-    LEAF_BLK(0xFF814A90u, 1);
-    leaf_rets(c);
-    return true;
-}
-bool civanic(gsp_t *c, Blocks &blk) { return civani_at(c, blk, true); }
-bool civani(gsp_t *c, Blocks &blk) { return civani_at(c, blk, false); }
-
 }  // namespace
 
 bool register_cmos(const SymbolLookup &sym, std::string &error)
@@ -313,9 +279,7 @@ bool register_cmos(const SymbolLookup &sym, std::string &error)
                                         {"FORM_COIN_CKSUM", FORM_COIN_CKSUM, leaf_entry<form_coin_cksum>},
                                         {"CCCC", CCCC, leaf_entry<cccc>},
                                         {"GET_CREDITS", GET_CREDITS, leaf_entry<get_credits>},
-                                        {"CR_STRTP", CR_STRTP, leaf_entry<cr_strtp>},
-                                        {"civanic", CIVANIC, leaf_entry<civanic>},
-                                        {"civani", CIVANI, leaf_entry<civani>}});
+                                        {"CR_STRTP", CR_STRTP, leaf_entry<cr_strtp>}});
 }
 
 }  // namespace wwf::native

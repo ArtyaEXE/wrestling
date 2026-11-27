@@ -746,7 +746,22 @@ CORR = {
         ('score pages streak count', 'table == Table::streak ? 18 : 9', 'table == Table::streak ? 17 : 9', 'high scores: draw row'),
         ('score pages inter cycle', 'call(c, scores.cycle) && call(c, scores.cycle2)', 'call(c, scores.cycle)', 'high scores: draw row'),
     ],
+    'engine/src/game/game.h': [
+        ('diagnostic caller field', 'gsp_ld(c, c->r[SP] + saved * 32, 1)', 'rd_long(c, c->r[SP] + saved * 32)'),
+    ],
     'engine/src/game/objects.cpp': [
+        ('civani zbits', 'OCTRL + 7, 5, gsp_rd(c, image', 'OCTRL + 7, 4, gsp_rd(c, image', 'civani: set image'),
+        ('civani z destination', 'OCTRL + 7, 5, gsp_rd(c, image', 'OCTRL + 6, 5, gsp_rd(c, image', 'civani: set image'),
+        ('civani low bits', 'D::OCTRL, 6, c->r[A1]', 'D::OCTRL, 5, c->r[A1]', 'civani: set image'),
+        ('civani rom boundary', 'if (c->c) {\n        native::hit(invalid);', 'if (c->c || c->z) {\n        native::hit(invalid);', 'civani: set image'),
+        ('civani diagnostic source', 'pool.error, 2, 2', 'pool.error, 2, 1', 'civani: image below ROM'),
+        ('civani diagnostic code', 'pool.error, 2, 2', 'pool.error, 3, 2', 'civani: image below ROM'),
+        ('civani x offset', 'rd_word(c, image + eq::sys::IANIOFFX));', 'rd_word(c, image + eq::sys::IANIOFFY));', 'civani: set image'),
+        ('civani update size', 'D::OSIZE, 1, gsp_ld(c, image, 1)', 'D::OSIZE, 1, gsp_ld(c, image + 32, 1)', 'civani: set image'),
+        ('civani image field', 'D::OIMG, 1, image);', 'D::OIMG, 0, image);', 'civani: set image'),
+        ('civani address field', 'gsp_ld(c, image + eq::sys::ISAG, 1)', 'gsp_ld(c, image + eq::sys::ISAG, 0)', 'civani: set image'),
+        ('civani final field', 'c->fs[0] = 16; c->fe[0] = 1;', 'c->fs[0] = 16; c->fe[0] = 0;', 'civani: set image'),
+        ('civani retain control', 'rd_word(c, c->r[A8] + D::OCTRL);', 'rd_word(c, c->r[A8] + D::OFLAGS);', 'civani: set image'),
         ('score object stop velocity', 'wr_long(c, slot + D::OYVEL, 0);', 'wr_long(c, slot + D::OYVEL, 1);', 'score tables: stop motion'),
         ('score object scroll speed', 'c->r[A1] = 0xfffe0000u;', 'c->r[A1] = 0xffff0000u;', 'score tables: scroll row'),
         ('score object protected palette', 'gsp_sub(c, c->r[A0], c->r[A2], 0);\n        if (c->z)', 'gsp_sub(c, c->r[A0], c->r[A2], 0);\n        if (!c->z)', 'score tables: keep fixed object'),
@@ -822,7 +837,6 @@ CORR = {
     'engine/src/native/cmos.cpp': [
         ('adj size', '    c->r[A7] = mov(c, 0x40);                                        // ADJ_SIZE', '    c->r[A7] = mov(c, 0x20);'),
         ('cr_strtp cmp', '        gsp_sub(c, c->r[A1], c->r[A0], 0);' + NL + '    }' + NL + '    LEAF_BLK(0xFF906010u, 2);', '        gsp_sub(c, c->r[A0], c->r[A1], 0);' + NL + '    }' + NL + '    LEAF_BLK(0xFF906010u, 2);'),
-        ('civani zbits', '    c->fs[0] = 5;' + NL + '    c->fe[0] = 0;', '    c->fs[0] = 4;' + NL + '    c->fe[0] = 0;'),
         ('cmos word shift', '    c->r[A1] = gsp_sll(c, c->r[A1], 8);', '    c->r[A1] = gsp_sll(c, c->r[A1], 7);'),
         ('cmos byte step', 'c->r[A7] = gsp_add(c, c->r[A7], 0x10, 0);                       // C_BYTE_SIZE', 'c->r[A7] = gsp_add(c, c->r[A7], 0x20, 0);'),
     ],
@@ -878,6 +892,7 @@ CORR = {
         ('pin skips screen reset', 'if (!rd_long(c, scene.entered + player * 48))', 'if (false && !rd_long(c, scene.entered + player * 48))'),
     ],
     'engine/src/game/select_cursor.cpp': [
+        ('select name saves visible object', 'save_register(c, c->r[A8]);\n    save_register(c, c->r[A11]);', 'save_register(c, c->r[A11]);\n    save_register(c, c->r[A11]);'),
         ('picked flash', '^ eq::display::M_CONZER', '^ eq::display::M_WRNONZ', 'select: picked: a flash'),
         ('flashme color', 'wr_word(c, color, c->r[A9]);', 'wr_word(c, color, c->r[A9]+1);', 'FLASHME'),
         ('flashme busy', 'if (c->r[A0]) return die(c, cursor.end);', 'if (false) return die(c, cursor.end);', 'FLASHME'),

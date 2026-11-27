@@ -7,6 +7,7 @@ namespace wwf::game {
 namespace {
 namespace D = eq::display;
 struct { uint32_t free, foreground, background, error, world_x, world_y, after_table, after_world_table, ruby; } pool;
+native::Probe applied("civani: set image"), invalid("civani: image below ROM");
 native::Probe allocated("GETOBJ: allocated"), exhausted("GETOBJ: none free"), freed("FREEOBJ: returned"),
     foreground("INSOBJ: an object in"), background("INSBOBJ: a background object in"),
     deleted("DELOBJ: an object deleted"), missing("DELOBJ: not on the list");
@@ -334,6 +335,33 @@ bool clip_score_objects(gsp_t *c)
     return true;
 }
 
+// UTIL.ASM civani takes the six low control bits from A1. civanic retains the object's current low bits.
+bool set_sprite_image(gsp_t *c)
+{
+    const auto object = c->r[A8], image = c->r[A0];
+    gsp_sub(c, image, eq::sys::ROM, 0);
+    if (c->c) {
+        native::hit(invalid);
+        return report_error(c, pool.error, 2, 2);
+    }
+    native::hit(applied);
+    gsp_st(c, object + D::ODXOFF, 0, rd_word(c, image + eq::sys::IANIOFFX));
+    gsp_st(c, object + D::ODYOFF, 0, rd_word(c, image + eq::sys::IANIOFFY));
+    gsp_st(c, object + D::OIMG, 1, image);
+    gsp_st(c, object + D::OSIZE, 1, gsp_ld(c, image, 1));
+    gsp_st(c, object + D::OSAG, 1, gsp_ld(c, image + eq::sys::ISAG, 1));
+    gsp_wr(c, object + D::OCTRL + 7, 5, gsp_rd(c, image + eq::sys::ICTRL + 7, 5));
+    gsp_wr(c, object + D::OCTRL, 6, c->r[A1]);
+    c->fs[0] = 16; c->fe[0] = 1;
+    return true;
+}
+
+bool replace_sprite_image(gsp_t *c)
+{
+    c->r[A1] = rd_word(c, c->r[A8] + D::OCTRL);
+    return set_sprite_image(c);
+}
+
 bool register_object_lists(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
@@ -346,6 +374,7 @@ bool register_object_lists(const SymbolLookup &sym, std::string &error)
         {s("BEGINOBJW_TBL"), [](gsp_t *c) { return sprite_from_table(c, true) ? returns(c) : 1; }},
         {s("obj_del1c"), [](gsp_t *c) { delete_objects_by_id(c, c->r[A0]); return returns(c); }},
         {s("obj_delc"), [](gsp_t *c) { delete_matching(c, c->r[A0], c->r[A1]); return returns(c); }},
+        {s("civanic"), sprite_entry<replace_sprite_image>}, {s("civani"), sprite_entry<set_sprite_image>},
         {s("GANIOF"), [](gsp_t *c) { animation_offset(c); return returns(c); }},
         {s("BEGINOBJ"), sprite_entry<begin_object>}, {s("BEGINOBJP"), sprite_entry<begin_palette_object>},
         {s("BEGINOBJW"), sprite_entry<begin_world_object>}, {s("BEGINOBJWP"), sprite_entry<begin_world_palette_object>},

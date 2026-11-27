@@ -99,7 +99,7 @@ bool call_cpp(gsp_t *c, std::initializer_list<std::pair<int, uint32_t>> regs = {
 // CALLERR passes the word above any saved registers and restores its two scratch registers.
 inline bool report_error(gsp_t *c, uint32_t errorlog, unsigned code, unsigned saved = 0)
 {
-    const auto caller = rd_long(c, c->r[SP] + saved * 32);
+    const auto caller = gsp_ld(c, c->r[SP] + saved * 32, 1);
     const auto a1 = c->r[A1], a2 = c->r[A2];
     gsp_push(c, a1);
     gsp_push(c, a2);

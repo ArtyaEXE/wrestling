@@ -12,7 +12,7 @@ namespace D = eq::display;
 namespace I = eq::sys;
 struct {
     uint32_t meters, life, roster, instant, flash_flags, flash_process, palette, sizes;
-    uint32_t rumble, name_object, first, second, short_names, names, change_image;
+    uint32_t rumble, name_object, first, second, short_names, names;
 } display;
 native::Probe regular("rewire_meter: resize combo bar"), cancel("rewire_meter: remove combo flash"),
     full("rewire_meter: full combo bar"), start_flash("rewire_meter: create combo flash"),
@@ -87,7 +87,7 @@ bool place_short_name(gsp_t *c, bool right)
     const auto wrestler = rd_word(c, right ? display.second : display.first);
     r[A0] = gsp_ld(c, gsp_add(c, wrestler * 32, display.short_names, 0), 1);
     set_result_flags(c, r[A0]);
-    if (!call(c, display.change_image)) return false;
+    if (!call_cpp<replace_sprite_image>(c)) return false;
     const auto x = rd_word(c, r[A8] + D::OXPOS), width = rd_word(c, r[A0] + I::ISIZEX);
     r[A14] = rd_word(c, r[A0] + I::IANIOFFX);
     r[A1] = right ? gsp_sub(c, x + 8 + width, r[A14], 0) : gsp_add(c, x - 8 - width, r[A14], 0);
@@ -125,7 +125,7 @@ bool rewire_meter(gsp_t *c)
     r[A1] = gsp_add(c, r[A1] * 32, display.names, 0);
     r[A0] = gsp_ld(c, r[A1], 1);
     set_result_flags(c, r[A0]);
-    if (!call(c, display.change_image)) return false;
+    if (!call_cpp<replace_sprite_image>(c)) return false;
     for (int reg = A11; reg >= A2; --reg) r[reg] = gsp_pop(c);
     return true;
 }
@@ -137,7 +137,7 @@ void bind_meter_display(const Symbols &s)
     display = {s("meter_data"), s("life_data"), s("process_ptrs"), s("instant_combos_on"),
                s("COMBO_FLASH_FLAG"), s("FLASH_COMBO"), s("SUPER_P"), s("WHICH_SIZE_BAR"),
                s("royal_rumble"), s("lname"), s("index1"), s("index2"), s("shortname_tbl"),
-               s("LIFEBAR::name_tbl"), s("civanic")};
+               s("LIFEBAR::name_tbl")};
 }
 
 bool register_meter_display(const SymbolLookup &sym, std::string &error)

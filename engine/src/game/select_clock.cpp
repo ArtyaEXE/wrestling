@@ -98,7 +98,7 @@ int tick_digits(gsp_t *c)
 }
 
 struct {
-    uint32_t rumble_loss, cursors, active, exit_screen, audit, credits, image, nine, wake;
+    uint32_t rumble_loss, cursors, active, exit_screen, audit, credits, nine, wake;
 } buyin;
 constexpr auto kPlayer = eq::mproc::PDATA + 16;
 constexpr uint32_t kResetLimit = 25, kSecond = 2 * eq::display::TSEC;
@@ -189,7 +189,7 @@ int next_continue_digit(gsp_t *c)
     c->r[A10] = kSecond;
     const auto address = gsp_add(c, clock_data.digits, c->r[A11] * 32, 0);
     c->r[A14] = address;
-    if (!call(c, buyin.image, {{A0, rd_long(c, address)}})) return 1; // TODO(cmos): direct civanic.
+    if (!call_cpp<replace_sprite_image>(c, {{A0, rd_long(c, address)}})) return 1;
     c->r[A14] = c->r[A11];
     if (!call_cpp<clock_sound>(c)) return 1;
     return wait_for_continue(c);
@@ -256,7 +256,7 @@ bool register_select_clock(const SymbolLookup &sym, std::string &error)
                   s("SELECT::__blk355.waitloop.wake"), s("SELECT::__blk355.loop.wake"),
                   s("FNT9_5"), s("FNT9WHT_P"), s("digits_tbl")};
     buyin = {s("rr_loss"), s("cursor_procs"), s("active_flag"), s("blow_out"), s("AUD1"), s("GET_CREDITS"),
-             s("civanic"), s("FNT9_9"), s("SELECT::__blk370.loop.wake")};
+             s("FNT9_9"), s("SELECT::__blk370.loop.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("select_clock"), start_clock}, {clock_data.timer_wake, tick_clock},
         {s("clock_digits"), start_digits}, {clock_data.digit_wake, tick_digits},

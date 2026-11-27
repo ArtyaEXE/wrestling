@@ -3,6 +3,8 @@
 
 namespace wwf::game {
 enum class ObjectList { foreground, background };
+bool set_sprite_image(gsp_t *c);
+bool replace_sprite_image(gsp_t *c);
 bool begin_object(gsp_t *c);
 void stop_score_objects(gsp_t *c);
 bool scroll_score_objects(gsp_t *c);

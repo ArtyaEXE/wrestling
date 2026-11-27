@@ -7,7 +7,7 @@
 
 namespace wwf::game {
 namespace {
-struct { uint32_t slots, first_cursor, scramble, mugs, names, image, bonus; } selection;
+struct { uint32_t slots, first_cursor, scramble, mugs, names, bonus; } selection;
 constexpr uint32_t kHighlight = 0x100, kPlate = 0x120;
 native::Probe overlap("select: player two shares player one's slot");
 
@@ -43,15 +43,14 @@ constexpr uint32_t kName = kPlate + 32, kMugshots = kName + 32 + 16;
 
 bool update_name(gsp_t *c)
 {
-    const auto saved_object = c->r[A8], slot = c->r[A11];
-    const auto wrestler = rd_word(c, selection.scramble + slot * 16);
-    const auto image = rd_long(c, selection.names + wrestler * 32);
-    // TODO(anim_draw): call -> C++. Two saved registers precede civanic's return address.
-    if (!call(c, selection.image, {{A0, image}, {A8, rd_long(c, c->r[A13] + kName)}, {A11, wrestler}}, 3)) return false;
-    c->r[A8] = saved_object;
-    c->r[A11] = slot;
-    GSP_NZ(c, saved_object);
-    c->v = 0;
+    save_register(c, c->r[A8]);
+    save_register(c, c->r[A11]);
+    const auto wrestler = rd_word(c, selection.scramble + c->r[A11] * 16);
+    const auto image = gsp_ld(c, selection.names + wrestler * 32, 1);
+    if (!call_cpp<replace_sprite_image>(c, {{A0, image}, {A8, gsp_ld(c, c->r[A13] + kName, 1)}, {A11, wrestler}}))
+        return false;
+    c->r[A11] = restore_register(c);
+    c->r[A8] = restore_register(c);
     return true;
 }
 
@@ -288,7 +287,7 @@ bool register_select_cursor(const SymbolLookup &sym, std::string &error)
     bind_process_lists(s);
     bind_object_lists(s);
     selection = {s("crouton_pos_table"), s("kp_p1cursor"), s("scramble_table"), s("wrestler_mugs"), s("SELECT::name_tbl"),
-                 s("civanic"), s("show_bonus_icons")};
+                 s("show_bonus_icons")};
     const auto position = s("__blk260#place_cursor");
     const auto erase = s("__blk260#erase_mugshot"), draw = s("__blk260#draw_mugshot"), name = s("__blk260#update_name");
     cursor = {s("PRCSLP"), s("FLASHME"), s("time_out"), s("are_we_waiting_f"),

@@ -14,6 +14,7 @@ struct Caller {
     const char *entry;
     uint32_t marker;
     bool direct;
+    const char *repeat_wake = nullptr;
 };
 
 struct Scenario {
@@ -151,7 +152,8 @@ bool compare(Run &original, Run &native, int registered, const Scenario &test)
                 }
             }
         } else if (original.child) {
-            const auto wake = std::string("PROGRESS::") + test.caller.entry + ".wake";
+            const auto wake = test.caller.repeat_wake ? std::string(test.caller.repeat_wake) : std::string("PROGRESS::") + test.caller.entry + ".wake";
+            if (test.caller.repeat_wake && b.r[A0] != 20) return false;
             return test.caller.direct && b.r[A12] == native.a12 && native.next == native.m.symbol(wake);
         }
     }
@@ -172,7 +174,8 @@ int check_camera_flash()
         {"DO_TONY_CROWD_MOVE", 0xff9b2560, true}, {"DO_VOGEL_CROWD_MOVE", 0xff9b2c10, true},
         {"ANIMATE_OBJ", 0xff9c1670, false}, // TODO(anim_crowd): JSRP -> C++
         {"FLASH_THIS_BIT", 0xff9c3ea0, false}, // TODO(anim_crowd): JSRP -> C++
-        {"DO_COMBO_FLASH_AGAIN", 0xff98cd00, false}
+        {"FLASH_COMBO", native.m.symbol("LIFEBAR::DO_COMBO_FLASH_AGAIN.after_anim_crowd"), true,
+         "LIFEBAR::DO_COMBO_FLASH_AGAIN.wake"}
     };
     unsigned cases = 0;
     for (const auto &caller : callers) {

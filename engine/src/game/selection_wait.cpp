@@ -1,4 +1,5 @@
 // SELECT.ASM: the selection-screen parent and the pin-time check after a match.
+#include "game/ladder_match.h"
 #include "game/mproc.h"
 #include "game/select_navigation.h"
 #include "game/screen_wipe.h"
@@ -10,7 +11,7 @@ struct {
     uint32_t sleep, exists, waiting, active, old_players, exit_now;
     uint32_t status, saved_status, game_state, rumble, blank, unblank, display_on, speech, fade;
     uint32_t flip, modules, background, update, matches, tune, tiles, credits, timeout, rr_loss, cursor_count;
-    uint32_t cursor, first_cursor, blink, total, round, last_match, timers, low_table, scores, check, entered, sound;
+    uint32_t cursor, first_cursor, blink, total, round, timers, low_table, scores, check, entered, sound;
     uint32_t wake_screen, wake_active, wake_final, wake_initials, screen_return, pin_return;
 } scene;
 native::Probe activeWait("select: main wait: a tick"), finalWait("select: main wait: the final 30 ticks"),
@@ -123,8 +124,7 @@ int check_pin(gsp_t *c)
 {
     wr_word(c, scene.saved_status, rd_word(c, scene.status));
     if (!rd_word(c, scene.total) || rd_word(c, scene.round) == 3) return finish_pin_check(c);
-    if (!call(c, scene.last_match)) return 1;
-    if (c->c) return finish_pin_check(c);
+    if (final_ladder_match(c)) return finish_pin_check(c);
     wr_word(c, scene.game_state, eq::game::INSELECT);
     c->r[A8] = c->r[A10];
     c->r[A1] = c->r[A8];
@@ -162,13 +162,14 @@ int pin_screen_wiped(gsp_t *c)
 bool register_selection_wait(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_ladder_match(s);
     bind_process_lists(s);
     scene = {s("PRCSLP"), s("EXISTP"), s("are_we_waiting_f"), s("active_flag"), s("OLD_PSTATUS"),
              s("blow_out"), s("PSTATUS"), s("TEMP_PSTATUS"), s("GAMSTATE"), s("royal_rumble"), s("display_blank"),
              s("display_unblank"), s("DISPLAYON"), s("SPEECH_STARTED"), s("FADE_MASTER_VOL"),
              s("dpageflip"), s("BAKMODS"), s("__blk199#plyrsel_mod"), s("BGND_UD1"), s("match_cnt"), s("wmania_tune"),
              s("display_croutons"), s("start_credbox"), s("time_out"), s("rr_loss"), s("cursor_procs"), s("player_cursor"),
-             s("kp_p1cursor"), s("blink_rndper"), s("total_matches"), s("current_round"), s("is_final_match"), s("MATCH_TIMERS"),
+             s("kp_p1cursor"), s("blink_rndper"), s("total_matches"), s("current_round"), s("MATCH_TIMERS"),
              s("FIND_LOW_TABLE_LEVEL"), s("PIN_SPEED_TAB"), s("CHECK_SCORE"), s("entered_inits"), s("SNDSND"),
              s("SELECT::__blk199.not_rr.wake"), s("SELECT::waitloop.wake"), s("SELECT::__blk199.final_waitloop.wake"),
              s("SELECT::are_we_waiting3.wake"), s("display_croutons"), s("calc_match_time_1")};

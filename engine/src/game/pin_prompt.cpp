@@ -1,4 +1,5 @@
 // AWARD.ASM: tell a surviving human to pin the losing team.
+#include "game/ladder_match.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
@@ -9,7 +10,7 @@ namespace P = eq::plyr;
 namespace G = eq::game;
 namespace D = eq::display;
 struct {
-    uint32_t rumble, remaining, eight, exists, wrestlers, speech, sound, objects, panel, text, blue, red, pins[2];
+    uint32_t rumble, remaining, exists, wrestlers, speech, sound, objects, panel, text, blue, red, pins[2];
     uint32_t flash, enter_wake, hold_wake, leave_wake, sleep, die, flash_script, after_animation;
 } prompt;
 native::Probe remain("pin prompt: opponents remaining"), duplicate("pin prompt: already present"),
@@ -195,8 +196,7 @@ int start_prompt(gsp_t *c)
     c->r[A14] = observed(c, rd_word(c, prompt.rumble));
     bool check_count = c->r[A14] != 0;
     if (!check_count) {
-        if (!call(c, prompt.eight)) return 1;
-        check_count = c->c != 0;
+        check_count = eight_on_one(c);
     }
     if (check_count && (c->r[A14] = observed(c, rd_word(c, prompt.remaining)))) {
         native::hit(remain);
@@ -236,9 +236,10 @@ bool resume_pin_flash(gsp_t *c, uint32_t parent)
 bool register_pin_prompt(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_ladder_match(s);
     bind_object_lists(s);
     bind_process_lists(s);
-    prompt = {s("royal_rumble"), s("wrestler_count"), s("is_8_on_1"), s("EXISTP"), s("process_ptrs"),
+    prompt = {s("royal_rumble"), s("wrestler_count"), s("EXISTP"), s("process_ptrs"),
               s("END_MATCH_SPEECH"), s("triple_sound"), s("pin_objects"), s("CHOICBK"), s("PINHIM09"),
               s("DPLT_B_P"), s("DPLT_R_P"), {s("p1pins"),s("p2pins")}, s("__blk325#flash_pin_txt"),
               s("AWARD::__blk325.zin.wake"), s("AWARD::__blk325.zin_done.wake"), s("AWARD::__blk325.zout.wake"),

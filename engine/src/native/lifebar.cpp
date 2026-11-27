@@ -4,6 +4,7 @@
 // they appear there so the native code can be read side by side with it; register_lifebar checks that the symbol
 // table puts the routines where these addresses assume.
 #include "native/native.h"
+#include "game/ladder_match.h"
 
 namespace wwf::native {
 
@@ -170,8 +171,7 @@ int adjust_health(gsp_t *c)
             c->z = c->r[A14] == 0;
             if (c->z) {
                 BLOCK(0xFF990330u, 1);
-                const int final_8on1 = call_is_8_on_1(c, 0xFF990360u);
-                if (final_8on1 < 0) return 1;
+                const bool final_8on1 = game::eight_on_one(c);
                 BLOCK(0xFF990360u, 1);
                 if (final_8on1) {
                     hit(p_team_half);
@@ -233,8 +233,7 @@ int adjust_health(gsp_t *c)
         BLOCK(0xFF990580u, 3);
         push_regs(c, {A1, A2, A3});
         c->r[A3] = 4;                                               // 8-on-1
-        const int final_8on1 = call_is_8_on_1(c, 0xFF9905E0u);
-        if (final_8on1 < 0) return 1;
+        const bool final_8on1 = game::eight_on_one(c);
         BLOCK(0xFF9905E0u, 1);
         if (final_8on1) hit(p_mod_8on1);
         if (!final_8on1) {
@@ -390,6 +389,7 @@ int adjust_health_after_teammates(gsp_t *c)
 
 bool register_lifebar(const SymbolLookup &sym, std::string &error)
 {
+    game::bind_ladder_match({sym, error});
     life_data = need(sym, "life_data", error);
     process_ptrs = need(sym, "process_ptrs", error);
     royal_rumble = need(sym, "royal_rumble", error);

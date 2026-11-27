@@ -1,4 +1,5 @@
 // SELECT.ASM: join and continue prompts, score qualification and entry into wrestler selection.
+#include "game/ladder_match.h"
 #include "game/palette.h"
 #include "game/mproc.h"
 #include "game/select_navigation.h"
@@ -11,7 +12,7 @@ struct {
     uint32_t sleep, exists, die, status, old_status, info, waiting, get_adj, setup, print, message_id;
     uint32_t digits, yellow, credits, continue_credits, image, insert, start;
     uint32_t bonuses, clear_total, del_icons, auto_init, auto_string, print_message, counter, buyin, rr_loss;
-    uint32_t processes, active, blow_out, game_over, final_match, no_pin, cycle;
+    uint32_t processes, active, blow_out, game_over, no_pin, cycle;
     uint32_t match_round, timers, streaks, find_level[2], tables[2], entry[2], input[2];
     uint32_t clock, clock_digits, matches, howard, voice, randper;
     uint32_t wake_initials[2], wake_join[2], wake_active[2];
@@ -234,8 +235,7 @@ template<bool Active> int wait_initials(gsp_t *c, bool resume = false)
 int enter_active(gsp_t *c)
 {
     if (!rd_word(c, screen.no_pin)) {
-        if (!call(c, screen.final_match)) return 1;
-        if (!c->c) {
+        if (!final_ladder_match(c)) {
             if (!qualify_initials(c, true)) return 1;
             if (has_process(c, eq::game::HI_INPUT_PID + c->r[A10])) wr_word(c, screen.waiting, ~c->r[A10]);
         }
@@ -276,6 +276,7 @@ bool select_initials_pending(gsp_t *c, bool resume)
 bool register_select_messages(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_ladder_match(s);
     bind_palette_allocation(s);
     bind_process_lists(s);
     bind_object_lists(s);
@@ -284,7 +285,7 @@ bool register_select_messages(const SymbolLookup &sym, std::string &error)
               s("digits_tbl"), s("FNT9YEL_P"), s("CR_STRTP"), s("CR_CONTP"),
               s("civanic"), s("WF_INSERT"), s("WF_START"), s("show_bonus_icons"), s("clear_icon_total"),
               s("del_bonus_icons"), s("auto_init"), s("auto_str"), s("print_message"), s("buyin_counter"), s("buyin_text"),
-              s("rr_loss"), s("cursor_procs"), s("active_flag"), s("blow_out"), s("do_game_over"), s("is_final_match"),
+              s("rr_loss"), s("cursor_procs"), s("active_flag"), s("blow_out"), s("do_game_over"),
               s("no_pin_check"), s("do_that_cycle"), s("current_round"), s("MATCH_TIMERS"), s("p1oldwinstreak"),
               {s("FIND_HIGH_TABLE_LEVEL"), s("FIND_LOW_TABLE_LEVEL")}, {s("STREAK_TAB"), s("PIN_SPEED_TAB")},
               {s("enter_initials_streak"), s("enter_initials_top_20")}, {s("do_entry"), s("do_entry_time")},

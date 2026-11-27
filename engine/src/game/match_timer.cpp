@@ -4,6 +4,7 @@
 // runs (the operator's speed setting, slower in the royal rumble, in 1 on 3 and in the final battle). Then every tick:
 // while both teams have someone alive the clock counts down (the digits turn red at 0x, warning sounds under 15);
 // when a team is all dead, the losers' side gets five seconds to be pinned (PIN HIM), then the round is called.
+#include "game/ladder_match.h"
 #include "game/palette.h"
 #include "game/mproc.h"
 #include <string>
@@ -31,7 +32,7 @@ constexpr uint32_t kFraction = 0x20;  // match_time: tens, ones (10h), the fract
 struct Addr {
     uint32_t match_time, halt, pcnt, royal_rumble, pstatus, num_opps, reduce_bog, crowd_process, wrestler_count,
         process_ptrs, digit_tbl, timer_table, last_dead, pin_timeout;
-    uint32_t prcslp, get_adj, is_8_on_1, is_final_match, change_image, triple_sound,
+    uint32_t prcslp, get_adj, change_image, triple_sound,
         pin_prompt, announce_winner;
     uint32_t pal_white, pal_yellow, pal_red, digit_9;
     uint32_t start, wake_started, wake_tick;  // the process's entry and the two places it wakes at
@@ -44,7 +45,6 @@ Probe p_tick("match_timer (C++): a tick"), p_count("match_timer (C++): counting"
     p_called("match_timer (C++): the round called"), p_red("match_timer (C++): the digits turn red"),
     p_warn("match_timer (C++): warning sound"), p_rumble("match_timer (C++): a slower clock");
 
-bool carry_of(gsp_t *c, uint32_t routine) { return call(c, routine) && c->c; }
 
 // The clock: tens (low word), ones (high word) of match_time, the fraction of a second after them.
 uint32_t tens(gsp_t *c) { return rd_word(c, A.match_time); }
@@ -88,7 +88,7 @@ bool show_digits(gsp_t *c, const Process &p)
 bool count_down(gsp_t *c, const Process &p, uint32_t speed)
 {
     if (rd_long(c, A.match_time) == 0x00090009u)  // 99: the digits' own palette back
-        if (!digits_palette(c, p, carry_of(c, A.is_8_on_1) ? A.pal_yellow : A.pal_white)) return false;
+        if (!digits_palette(c, p, eight_on_one(c) ? A.pal_yellow : A.pal_white)) return false;
     const uint32_t fraction = rd_word(c, A.match_time + kFraction) & 0xFFFFu;
     wr_word(c, A.match_time + kFraction, fraction - speed);
     if (fraction >= speed) return true;  // the same second
@@ -123,7 +123,7 @@ bool team_dead(gsp_t *c, uint32_t live)
         bool wake_crowd = true;
         const bool rumble = rd_word(c, A.royal_rumble) != 0;
         const bool drones_down = rumble ? (live & 1) != 0
-                                        : carry_of(c, A.is_8_on_1) && (rd_word(c, A.pstatus) & live) != 0;
+                                        : eight_on_one(c) && (rd_word(c, A.pstatus) & live) != 0;
         if (drones_down && static_cast<int32_t>(rd_word(c, A.wrestler_count)) >= 1) wake_crowd = false;
         if (wake_crowd) {
             wr_word(c, A.reduce_bog, 0);
@@ -152,7 +152,7 @@ int start(gsp_t *c)
     wr_word(c, A.match_time, 9);
     wr_word(c, A.match_time + 0x10, 9);
     wr_word(c, A.match_time + kFraction, 0);
-    c->r[B0] = carry_of(c, A.is_8_on_1) ? A.pal_yellow : A.pal_white;
+    c->r[B0] = eight_on_one(c) ? A.pal_yellow : A.pal_white;
     const uint32_t pal = c->r[B0];
     if (!call_cpp<begin_palette_object>(c, {{A0, 186u << 16}, {A1, 21u << 16}, {A2, A.digit_9}, {A3, 200}, {A4, kDigitDma},
                                {A5, kTimerDigitType}, {A6, 0}, {A7, 0}}))
@@ -176,7 +176,7 @@ int started(gsp_t *c)
     if (rumble || (pstatus != 0 && pstatus != 3 && rd_word(c, A.num_opps) == 3)) {  // rumble, 1 on 3: 2/3
         hit(p_rumble);
         speed = speed * 0xAAAAu >> 16;
-        if (carry_of(c, A.is_final_match) || rumble) speed = static_cast<uint32_t>(static_cast<int32_t>(speed) >> 1);
+        if (final_ladder_match(c) || rumble) speed = static_cast<uint32_t>(static_cast<int32_t>(speed) >> 1);
     }
     c->r[A10] = speed;
     wr_word(c, A.last_dead, 0);
@@ -207,13 +207,14 @@ int tick(gsp_t *c)
 bool register_match_timer(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_ladder_match(s);
     bind_palette_allocation(s);
     bind_process_lists(s);
     bind_object_lists(s);
     A = {s("match_time"), s("HALT"), s("PCNT"), s("royal_rumble"), s("PSTATUS"), s("NUM_OPPS"), s("reduce_bog"),
          s("crowd_process"), s("wrestler_count"), s("process_ptrs"), s("digit_tbl"), s("timer_table"),
          s("__blk446#last_dead"), s("__blk446#pin_timeout"),
-         s("PRCSLP"), s("GET_ADJ"), s("is_8_on_1"), s("is_final_match"),
+         s("PRCSLP"), s("GET_ADJ"),
          s("change_image"), s("triple_sound"), s("pin_prompt"), s("announce_rnd_winner"),
          s("WGFS_W_P"), s("WGSF_Y_P"), s("WGSF_R_P"), s("WGSF20_9"),
          s("match_timer"), 0, 0};

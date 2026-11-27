@@ -243,7 +243,6 @@ inline uint32_t need(const SymbolLookup &sym, const char *name, std::string &err
 
 // ---- per-module registration (src/native/<module>.cpp) ----
 bool register_lifebar(const SymbolLookup &sym, std::string &error);
-bool register_progress(const SymbolLookup &sym, std::string &error);
 bool register_collis(const SymbolLookup &sym, std::string &error);
 bool register_crowd(const SymbolLookup &sym, std::string &error);
 bool register_bakgnd(const SymbolLookup &sym, std::string &error);
@@ -294,13 +293,7 @@ bool change_anim2a(gsp_t *c, Blocks &blk);
 bool announcer_sound(gsp_t *c, Blocks &blk);   // DCSSOUND: a0 = announcer call
 bool triple_sound(gsp_t *c, Blocks &blk);        // a0 = sound -> carry: sent
 bool table_sound(gsp_t *c, Blocks &blk);         // a0 = sound or random table (bit 12)
-bool block_woosh(gsp_t *c, Blocks &blk);         // the block sound      // LIFEBAR: a8 -> flags of (his combo meter - what a combo needs)
+bool block_woosh(gsp_t *c, Blocks &blk);         // the block sound
 bool set_collision_boxes(gsp_t *c, Blocks &blk); // COLLIS: a13's collision box from its image and mode
-
-// PROGRESS.ASM is_8_on_1 called from native code: CALLA (return address pushed), the routine, RETS. Returns the carry
-// it sets (1: the current battle is the 8-on-1 final), or -1 if it stopped at one of its blocks (see ENTER): then the
-// original goes on from there and returns to return_addr, and the caller must return 1 at once. Leaves a14 and the
-// flags as the original.
-int call_is_8_on_1(gsp_t *c, uint32_t return_addr);
 
 }  // namespace wwf::native

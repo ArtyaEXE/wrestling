@@ -75,7 +75,6 @@ add_library(wwf_runtime OBJECT
   src/audio/player.cpp
   src/native/native.cpp
   src/native/lifebar.cpp
-  src/native/progress.cpp
   src/native/wrestle.cpp
   src/native/collis.cpp
   src/native/ropes.cpp
@@ -119,6 +118,7 @@ add_library(wwf_runtime OBJECT
   src/game/climb.cpp
   src/game/camera.cpp
   src/game/ladder_blocks.cpp
+  src/game/ladder_match.cpp
   src/game/ladder_logos.cpp
   src/game/crowd_animation.cpp
   src/game/arena_flashes.cpp

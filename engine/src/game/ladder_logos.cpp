@@ -1,11 +1,12 @@
 // PROGRESS.ASM: place the player and opponent logos in the ladder's display blocks.
+#include "game/ladder_match.h"
 #include "game/game.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
 constexpr uint32_t kStride = 192, kDestination = 64, kLeft = uint32_t(-200), kRight = 400, kChallenge = 9;
-struct { uint32_t table, status, p1, p2, rumble, opponents, ladder, final_eight; } logos;
+struct { uint32_t table, status, p1, p2, rumble, opponents, ladder; } logos;
 native::Probe versus("SETUP_LOGOS: head to head"), rumble("SETUP_LOGOS: rumble pair"),
               ladder("SETUP_LOGOS: ladder opponents"), challenge("SETUP_LOGOS: final challenge");
 
@@ -45,8 +46,7 @@ bool setup_ladder_logos(gsp_t *c)
     const auto first = c->r[A2];
     c->r[A12] -= 32;
     wr_long(c, c->r[A12], first);
-    if (!call(c, logos.final_eight)) return false;
-    const bool final = c->c;
+    const bool final = eight_on_one(c);
     if (final) native::hit(challenge);
     const auto count = final ? 1u : rd_word(c, logos.opponents);
     auto indices = final ? kChallenge : rd_long(c, rd_long(c, logos.ladder));
@@ -76,8 +76,9 @@ bool setup_ladder_logos(gsp_t *c)
 bool register_ladder_logos(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_ladder_match(s);
     logos = {s("LOGO_IMAGE_TABLE"), s("PSTATUS"), s("index1"), s("index2"), s("royal_rumble"),
-             s("NUM_OPPS"), s("CURRENT_LADDER"), s("is_8_on_1")};
+             s("NUM_OPPS"), s("CURRENT_LADDER")};
     const auto entry = s("SETUP_LOGOS");
     if (!error.empty()) return false;
     if (!gsp_native_register(entry, 1, [](gsp_t *c){return setup_ladder_logos(c) ? returns(c) : 1;}, "SETUP_LOGOS")) {

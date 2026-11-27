@@ -222,6 +222,7 @@ animate_back
 
 # PROGRESS.ASM
 is_8_on_1
+is_final_match
 
 # ANIM.ASM: the interpreter (handlers return to _next_command / _next_command1, which are native again)
 animate

@@ -10,6 +10,7 @@
 // Command handlers: from C++ (animate_wrestler) a handler is CALLed - its return lands where the original's
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
+#include "game/ladder_match.h"
 #include "game/mat_sounds.h"
 #include "game/lifebar.h"
 #include "game/mproc.h"
@@ -43,7 +44,7 @@ struct Addr {
     uint32_t get_mpart_offsets, get_mpart_xsize, if_silent_add_voice, process_ptrs,
         right_rproc, left_rproc, set_rope_z, rndrng0, reduce_bog, rope_command,
         move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds, existp,
-        arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll, is_8_on_1,
+        arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll,
         royal_rumble, pstatus, final_ptr, kill_smove_procs, xxx_dead_anim, adjust_health,
         dam_mult, any_hits, bonus_mess, firstatt_mess, round_award, vln_left_rope, vln_right_rope,
         calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence;  // set after the rest
@@ -1169,8 +1170,7 @@ Next ani_waitroll(gsp_t *c)
         hit(p_roll_dead);
         bool comes_back = false;
         if ((r[A14] = field(c, P::PLYR_TYPE)) != P::PTYPE_PLAYER) {
-            if (!call(c, A.is_8_on_1)) return Next::Exit;
-            if (c->c) {  // the final match: the human gets 8 unless dead
+            if (eight_on_one(c)) {  // the final match: the human gets 8 unless dead
                 r[A1] = rd_word(c, A.pstatus) - 1;
                 r[A0] = rd_long(c, A.process_ptrs + 32 * r[A1]);
                 if ((r[A14] = rd_word(c, r[A0] + P::PLYRMODE)) != P::MODE_DEAD &&
@@ -1757,6 +1757,7 @@ bool change_anim2a(gsp_t *c) { return start_script(c, P::ANIMODE2); }
 bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_ladder_match(s);
     bind_mat_sounds(s);
     bind_combo_counter(s);
     bind_animation_particles(s);
@@ -1786,7 +1787,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
                                       {&A.react_debris, "react_debris"},
                                       {&A.shadow_gen, "shadow_gen"},
                                       {&A.clear_lifebar, "clear_lifebar"}, {&A.do_roll, "do_roll"},
-                                      {&A.is_8_on_1, "is_8_on_1"}, {&A.royal_rumble, "royal_rumble"},
+                                      {&A.royal_rumble, "royal_rumble"},
                                       {&A.pstatus, "PSTATUS"}, {&A.final_ptr, "FINAL_PTR"},
                                       {&A.kill_smove_procs, "kill_smove_procs"},
                                       {&A.xxx_dead_anim, "xxx_dead_anim"}, {&A.adjust_health, "adjust_health"},

@@ -7,6 +7,18 @@ import sys
 root = 'd:/Dev/WWF/arcade/'
 NL = '\n'
 CORR = {
+    'engine/src/game/ladder_match.cpp': [
+        ('belt low bit only', 'if (c->r[A14])', 'if (c->r[A14] & 1)'),
+        ('wrong belt', 'if (c->r[A14])', 'if (!c->r[A14])'),
+        ('slot', 'FINAL_BATTLE - 1', 'FINAL_BATTLE - 2'),
+        ('stride', ') * 32;', ') * 16;'),
+        ('field', 'gsp_ld(c, current, 1)', 'rd_long(c, current)'),
+        ('carry', 'c->c = c->z;', 'c->c = !c->z;'),
+        ('comparison', 'c->r[A14], last, 0', 'last, c->r[A14], 0'),
+        ('intercontinental carry', 'c->v = c->c = 0;', 'c->v = 0;'),
+        ('intercontinental zero', 'GSP_NZ(c, c->r[A14]);', 'c->n = c->z = 0;'),
+        ('intercontinental overflow', 'c->v = c->c = 0;', 'c->c = 0;'),
+    ],
     'engine/src/video/screen.cpp': [
         ('screen erase start', '    std::fill(bitmap.px + static_cast<size_t>(row) * bitmap.w,', '    std::fill(bitmap.px + static_cast<size_t>(row + 1) * bitmap.w,'),
         ('screen argb x', '        const uint16_t *src = bitmap.px + static_cast<size_t>(sy) * bitmap.w + kScreenX;', '        const uint16_t *src = bitmap.px + static_cast<size_t>(sy) * bitmap.w + kScreenX + 1;'),

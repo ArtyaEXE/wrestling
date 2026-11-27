@@ -283,7 +283,7 @@ def equates_header(asm):
                 continue
             if f == 'pal.asm' and name != 'FPALSZ':
                 continue
-            if f == 'progress.asm' and name not in ('P_WHICH_PAL', 'P_DMA_PAL_VAL', 'P_SIZE', 'NUM_PAL_BLOC'):
+            if f == 'progress.asm' and name not in ('P_WHICH_PAL', 'P_DMA_PAL_VAL', 'P_SIZE', 'NUM_PAL_BLOC', 'FINAL_BATTLE'):
                 continue
             if f == 'hstd.asm' and name not in ('INTER_TAB_ENTRIES', 'BEATEN_TAB_ENTRIES'):
                 continue

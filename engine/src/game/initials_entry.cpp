@@ -1,5 +1,6 @@
 // HSTD.ASM: the three high-score entry screens share one editor and two process sleeps.
 #include "game/announcer_queue.h"
+#include "game/decimal.h"
 #include "game/game.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
@@ -12,7 +13,7 @@ namespace
 struct {
     uint32_t sleep, input_wake, finish_wake, entered, characters, directions, random, player;
     uint32_t setup, id, line_spacing, spacing, x, x2, y, ascii, font, palette, ignore_width;
-    uint32_t timers, bcd, tenths, decimal, copy, buffer, print, print2, streak[2], colors[2];
+    uint32_t timers, tenths, decimal, copy, buffer, print, print2, streak[2], colors[2];
     uint32_t heading[2], prompt[4][2], time_suffix, grid, cursor[2], highlight[2];
     uint32_t position, print_initials, digits, five, white, sound, dirty;
 } a;
@@ -270,7 +271,7 @@ bool score(gsp_t *c, Screen screen, unsigned side)
     wr_long(c, a.palette, a.colors[side]);
     wr_word(c, a.y, 16);
     wr_word(c, a.x, side ? 270 : 35);
-    if (!call(c, a.bcd, {{A0, rd_long(c, a.timers + side * 32)}}) || !call(c, a.tenths)) return false;
+    if (!call_cpp<unpack_decimal>(c, {{A0, rd_long(c, a.timers + side * 32)}}) || !call(c, a.tenths)) return false;
     wr_word(c, a.ignore_width, 0);
     wr_word(c, a.spacing, 0);
     if (!print_left(c, a.buffer)) return false;
@@ -336,7 +337,6 @@ bool register_initials_entry(const SymbolLookup &sym, std::string &error)
          s("message_palette"),
          s("IGNORE_CHAR_WIDTH"),
          s("MATCH_TIMERS"),
-         s("BCDBIN"),
          s("val_to_dec_tenths_asc"),
          s("dec_to_asc"),
          s("copy_string"),

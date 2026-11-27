@@ -7,7 +7,7 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t flag, reduce, top, status, opponents, series, flash, percent, sleep, die;
+    uint32_t flag, reduce, top, status, opponents, series, flash, sleep, die;
 } arena;
 uint32_t series_wake, camera_check_wake, camera_cooldown_wake;
 native::Probe normal("START_FLASHES: normal"), high("START_HI_FLASHES: high"),
@@ -99,8 +99,7 @@ int check_match(gsp_t *c)
         native::hit(skip);
         return end_series(c);
     }
-    if (!call(c, arena.percent, {{A0, c->r[A9]}})) return 1;
-    return c->c || c->z ? end_series(c) : flash_tick(c);
+    return roll_chance(c, c->r[A9]) ? flash_tick(c) : end_series(c);
 }
 
 int wake_flash(gsp_t *c)
@@ -149,8 +148,7 @@ int camera_flash(gsp_t *c)
     if (!call_cpp<begin_world_object>(c, {{A0, x << 16}, {A1, y << 16}, {A2, camera.image}, {A3, 89},
                                 {A4, eq::sys::DMAWNZ}, {A5, 0}, {A6, 0}, {A7, 0}})) return 1;
     if (rd_word(c, camera.state) != eq::game::INGAME) {
-        if (!call(c, arena.percent, {{A0, 500}})) return 1;
-        if (!c->c && !c->z) {
+        if (roll_chance(c, 500)) {
             native::hit(shutter);
             const auto sound = 0x4a + roll(c, 2);
             if (!call(c, camera.sound, {{A0, sound}, {A3, sound}})) return 1;
@@ -214,6 +212,7 @@ int resume_flash_parent(gsp_t *c, uint32_t parent)
 bool register_arena_flashes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_random(s);
     bind_process_lists(s);
     bind_object_lists(s);
     series_wake = s("PROGRESS::NO_CREATE_RANDOM_G.wake");
@@ -228,7 +227,7 @@ bool register_arena_flashes(const SymbolLookup &sym, std::string &error)
         return false;
     }
     arena = {s("FLASH_FLAG"), s("reduce_bog"), s("WORLDTLY"), s("PSTATUS"), s("NUM_OPPS"), s("SET_GAME_FLASHES"),
-             s("RANDOM_GAME_FLASHES"), s("RNDPER"), s("PRCSLP"), s("SUCIDE")};
+             s("RANDOM_GAME_FLASHES"), s("PRCSLP"), s("SUCIDE")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
         {s("maybe_do_flashes"), wait_for_high_camera, "maybe_do_flashes"},

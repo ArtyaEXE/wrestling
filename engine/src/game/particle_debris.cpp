@@ -15,7 +15,7 @@ constexpr uint32_t rx = 48, ry = 64, rz = 80, vx = 96, vy = 128, vz = 160;
 constexpr uint32_t rvx = 192, rvy = 224, rvz = 256, gravity = 288, life = 320, random_life = 336;
 }
 struct {
-    uint32_t count, chance, sound, sound_table, presets, art, taker_pin, child, wake, sleeper, end;
+    uint32_t count, sound, sound_table, presets, art, taker_pin, child, wake, sleeper, end;
     uint32_t bounce, bat_bounce, child_wake;
 } debris;
 native::Probe rejected("react_debris: chance rejected"), crowded("react_debris: at capacity"),
@@ -87,8 +87,7 @@ bool reserve_debris_slot(gsp_t *c)
 int start_debris(gsp_t *c)
 {
     c->r[A0] = observed(c, rd_word(c, c->r[A8]));
-    if (!call(c, debris.chance)) return 1; // TODO(util): direct RNDPER.
-    if (c->c || c->z) {
+    if (!roll_chance(c, c->r[A0])) {
         native::hit(rejected);
         return die(c, debris.end);
     }
@@ -220,7 +219,7 @@ bool register_particle_debris(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_process_lists(s);
     bind_random(s);
-    debris = {s("debris_count"), s("RNDPER"), s("triple_sound"), s("WHICH_DEBRIS_SOUND"), s("__blk1089#debris_table"),
+    debris = {s("debris_count"), s("triple_sound"), s("WHICH_DEBRIS_SOUND"), s("__blk1089#debris_table"),
               s("debris_anims"), s("und_4_pin2_anim"), s("react_debris2"), s("__blk1089#skp"), s("PRCSLP"), s("SUCIDE"),
               s("sp_standard_bounce"), s("__blk703#bat_bounce"), s("SPECIAL::__blk1116.lp.wake")};
     const auto start = s("react_debris");

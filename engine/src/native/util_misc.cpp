@@ -7,32 +7,6 @@ namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, SP, B0 };
 
-constexpr uint32_t RNDPER = 0xFF80FE30u;
-constexpr uint32_t RAND_A = 0x0105C450u, HCOUNT_A = 0xC00001C0u;
-
-// RAND = rl(rl(RAND, RAND), HCOUNT) + sp, into register r.
-void stir(gsp_t *c, int r)
-{
-    c->r[r] = mov_ld(c, RAND_A, 1);
-    c->r[r] = gsp_rl(c, c->r[r], c->r[r] & 31);
-    c->r[A14] = in_word(c, kInHcount, HCOUNT_A);
-    c->r[r] = gsp_rl(c, c->r[r], c->r[A14] & 31);
-    c->r[r] = gsp_add(c, c->r[r], c->r[SP], 0);
-    gsp_st(c, RAND_A, 1, c->r[r]);
-}
-
-bool rndper(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(RNDPER, 11);
-    stir(c, A1);
-    c->r[A14] = mov(c, c->r[A0]);
-    c->r[A0] = mov(c, 1000);
-    gsp_mpyu(c, A1, A0);
-    gsp_sub(c, c->r[A14], c->r[A0], 0);                             // cmp a0,a14
-    leaf_rets(c);
-    return true;
-}
-
 // LIFEBAR.ASM anyone_bucking: a wrestler bucking off (B_DO_BUCKOFF, new or not done yet) -> a0 = him, Z clear; none
 // (or royal rumble): a0 = 0, Z set.
 constexpr uint32_t ANYONE_BUCKING = 0xFF99AFD0u, ROYAL_RUMBLE = 0x011B4690u, PROCESS_PTRS = 0x010F2A60u;
@@ -463,12 +437,7 @@ bool crowd_dummy_wake(gsp_t *c, Blocks &blk)
 
 bool register_util_misc(const SymbolLookup &sym, std::string &error)
 {
-    if (sym("RAND") != RAND_A) {
-        error = "unexpected RAND address for RNDPER";
-        return false;
-    }
-    return register_leaves(sym, error, {{"RNDPER", RNDPER, leaf_entry<rndper>},
-                                        {"anyone_bucking", ANYONE_BUCKING, leaf_entry<anyone_bucking>},
+    return register_leaves(sym, error, {{"anyone_bucking", ANYONE_BUCKING, leaf_entry<anyone_bucking>},
                                         {"dufus_msg_off", DUFUS_MSG_OFF, leaf_entry<dufus_msg_off>},
                                         {"free_toss_check", FREE_TOSS_CHECK, leaf_entry<free_toss_check>},
                                         {"WALK_SOUND", WALK_SOUND_A, leaf_entry<walk_sound>},

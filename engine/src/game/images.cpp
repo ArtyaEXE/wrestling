@@ -203,7 +203,7 @@ void square_root(gsp_t *c)
 void bind_random(const Symbols &s) { A.rand = s("RAND"); }
 
 namespace {
-native::Probe bounded("random range: inclusive"), symmetric("random range: symmetric");
+native::Probe rolled("RNDPER: random threshold"), bounded("random range: inclusive"), symmetric("random range: symmetric");
 
 void stir_random(gsp_t *c, int reg)
 {
@@ -213,7 +213,18 @@ void stir_random(gsp_t *c, int reg)
     c->r[A14] = load(c, kHcount);
     value = gsp_rl(c, value, c->r[A14] & 31);
     value = gsp_add(c, value, c->r[SP], 0);
-    wr_long(c, A.rand, value);
+    gsp_st(c, A.rand, 1, value);
+}
+
+void rndper(gsp_t *c)
+{
+    native::hit(rolled);
+    const auto threshold = c->r[A0];
+    stir_random(c, A1);
+    c->r[A14] = threshold;
+    c->r[A0] = 1000;
+    gsp_mpyu(c, A1, A0);
+    gsp_sub(c, threshold, c->r[A0], 0);
 }
 
 void rndrng(gsp_t *c)
@@ -235,6 +246,14 @@ void rndrngs(gsp_t *c)
     rndrng(c); // Fall-through to RNDRNG, with the same stack depth.
 }
 } // namespace
+
+bool roll_chance(gsp_t *c, uint32_t per_thousand)
+{
+    Frame call_frame(c);
+    c->r[A0] = per_thousand;
+    rndper(c);
+    return !c->c && !c->z;
+}
 
 uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude)
 {
@@ -316,7 +335,7 @@ bool register_images(const SymbolLookup &sym, std::string &error)
         {"get_mpart_offsets", entry<get_mpart_offsets>}, {"get_mpart_xsize", entry<get_mpart_xsize>},
         {"do_roll", entry<do_roll>},                     {"tgt_ground", entry<tgt_ground>},
         {"set_target_offsets", entry<set_target_offsets>}, {"square_root", entry<square_root>},
-        {"RNDRNG", entry<rndrng>}, {"RNDRNGS", entry<rndrngs>},
+        {"RNDPER", entry<rndper>}, {"RNDRNG", entry<rndrng>}, {"RNDRNGS", entry<rndrngs>},
         {"RNDRNG0", entry<rndrng0>},                     {"change_image", entry_image},
     };
     for (const auto &[name, fn] : regs) {

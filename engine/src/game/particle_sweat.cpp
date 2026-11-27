@@ -11,7 +11,7 @@ namespace P = eq::special;
 namespace W = eq::plyr;
 namespace D = eq::display;
 struct {
-    uint32_t reduce, disabled, opponents, chance, glob, blood, blood_glob, sprite, palette;
+    uint32_t reduce, disabled, opponents, glob, blood, blood_glob, sprite, palette;
     uint32_t effects, arm_offsets, arm_blood, reverse_spray, cough, spit, rolling, wake, sleeper, end;
 } spray;
 native::Probe blocked("CREATE_SWEAT: rejected"), made("CREATE_SWEAT: spray emitted"),
@@ -117,8 +117,7 @@ int request_sweat(gsp_t *c)
         return die(c, spray.end);
     }
     c->r[A0] = observed(c, rd_word(c, c->r[A8] + 16));
-    if (!call(c, spray.chance)) return 1;
-    if (c->c || c->z) {
+    if (!roll_chance(c, c->r[A0])) {
         native::hit(blocked);
         return die(c, spray.end);
     }
@@ -313,8 +312,9 @@ bool broken_arm_blood(gsp_t *c)
 
 void bind_sweat(const Symbols &s)
 {
+    bind_random(s);
     bind_palette_allocation(s);
-    spray = {s("reduce_bog"), s("no_debris"), s("NUM_OPPS"), s("RNDPER"), s("GLOB_SWEAT"),
+    spray = {s("reduce_bog"), s("no_debris"), s("NUM_OPPS"), s("GLOB_SWEAT"),
              s("DO_BLOOD_1"), s("GLOB_BLOOD"), s("SPITUP01"), s("SPITPUS_P"),
              s("WHICH_SWEAT"), s("ARM_TBL"), s("ARM_BLOOD"), s("SPRAYB"), s("COUGH"), s("SPITAN"),
              s("ROLLING_COUNT"), s("SPECIAL::__blk1166.lp2.wake"), s("PRCSLP"), s("SUCIDE")};
@@ -324,7 +324,6 @@ bool register_particle_sweat(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_sweat(s);
-    bind_random(s);
     drops = {s("SPECIAL_GLOB_SWEAT"), s("SPIN_SWEAT_ORIG"), s("WHICH_GLOB"), s("SPLASH_A"), s("SPLASH_B"),
              s("SPECIAL::glob_loop.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {

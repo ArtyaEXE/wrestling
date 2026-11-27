@@ -15,17 +15,7 @@ using namespace wwf::game;
 struct Events {
     std::vector<process_bench::Child> created;
     std::vector<uint32_t> waits;
-    std::vector<uint32_t> rolls;
-    unsigned chance;
 };
-Events *events;
-int percent_stub(gsp_t *c)
-{
-    events->rolls.push_back(c->r[A0]);
-    c->c = events->chance == 1;
-    c->z = events->chance == 2;
-    return returns(c);
-}
 } // namespace
 
 int check_flash()
@@ -47,15 +37,13 @@ int check_flash()
         for (unsigned pos : {0x19bfffu, 0x19c000u, 0x19c001u})
             for (unsigned status : {1u, 3u}) for (unsigned gate : {0u, 1u, 2u})
                 for (unsigned speed : {500u, 1000u}) for (unsigned opponents : {1u, 2u})
-                    for (unsigned chance : {0u, 1u, 2u}) for (unsigned seed : {42u, 93u}) {
+                    for (unsigned rng : {0u, 0x12345678u, ~0u}) for (unsigned seed : {42u, 93u}) {
                         Events expected{};
-                        uint32_t expected_flag{}, expected_random{}, expected_end{};
+                        uint32_t expected_flag{}, expected_random{}, expected_beam{}, expected_end{};
                         for (bool cpp : {false, true}) {
-                            Events observed{{}, {}, {}, chance};
-                            events = &observed;
+                            Events observed{};
                             gsp_native_clear();
                             if (cpp && !game::register_arena_flashes(sym, error)) return 2;
-                            if (!gsp_native_register(percent, 1, percent_stub, "controlled RNDPER")) return 2;
                             c = blank;
                             process_bench::reset(&c, sym("PRCSTR"), sym("FREE"), sym("ACTIVE"));
                             c.r[game::SP] = 0x01278000;
@@ -68,6 +56,7 @@ int check_flash()
                             game::wr_word(&c, sym("FLASH_FLAG"), gate == 1);
                             game::wr_word(&c, sym("reduce_bog"), gate == 2);
                             game::wr_word(&c, sym("NUM_OPPS"), opponents);
+                            game::wr_long(&c, sym("RAND"), rng);
                             m.hcount_seed = seed;
                             c.pc = addr;
                             c.budget = 10000;
@@ -77,7 +66,9 @@ int check_flash()
                                     c.pc = gsp_pop(&c);
                                 } else if (c.pc == getprc) {
                                     if (!gsp_run_until(&c, getprc, rd_long(&c, c.r[SP]))) return 2;
-                                } else if (c.pc == percent) percent_stub(&c);
+                                } else if (c.pc == percent) {
+                                    if (!gsp_run_until(&c, percent, rd_long(&c, c.r[SP]))) return 2;
+                                }
                                 else if (mod->start <= c.pc && c.pc < mod->end) mod->fn(&c);
                                 else return 2;
                             }
@@ -87,14 +78,15 @@ int check_flash()
                             if (!cpp) {
                                 expected = std::move(observed);
                                 expected_flag = flag;
-                                expected_random = m.hcount_seed;
+                                expected_beam = m.hcount_seed;
+                                expected_random = rd_long(&c, sym("RAND"));
                                 expected_end = c.pc;
                             } else if (!gsp_native_find(addr)->calls || observed.created != expected.created ||
-                                       observed.waits != expected.waits || observed.rolls != expected.rolls ||
-                                       m.hcount_seed != expected_random ||
+                                       observed.waits != expected.waits || rd_long(&c, sym("RAND")) != expected_random ||
+                                       m.hcount_seed != expected_beam ||
                                        flag != expected_flag || c.pc != expected_end) {
-                                std::fprintf(stderr, "flash series mismatch: entry=%x pos=%x status=%u gate=%u chance=%u seed=%u\n",
-                                             addr, pos, status, gate, chance, seed);
+                                std::fprintf(stderr, "flash series mismatch: entry=%x pos=%x status=%u gate=%u RAND=%x seed=%u\n",
+                                             addr, pos, status, gate, rng, seed);
                                 return 1;
                             }
                         }

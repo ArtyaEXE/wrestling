@@ -83,7 +83,7 @@ target_compile_definitions(bench_palette PRIVATE WWF_BENCH_IMAGES="${bench_image
 add_dependencies(check_palette ladder_fixture)
 module_bench(high_scores pages)
 add_dependencies(check_high_scores ladder_fixture)
-module_bench(images ranges)
+module_bench(images chance ranges)
 module_bench(leaves hit_check teammates start_button held)
 module_bench(match_choice two_choice)
 module_bench(match_prompt box cursor palette_pair prompt)

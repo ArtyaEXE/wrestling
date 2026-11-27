@@ -1,5 +1,6 @@
 // DCSSOUND.ASM: pull the next call from the circular announcer queue once the last call has finished.
-#include "game/game.h"
+#include "game/mproc.h"
+#include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
@@ -7,6 +8,9 @@ struct {
     uint32_t process, read, write, first, end, endless, channels, send, voice, effect;
     uint32_t sleep, loop, voice_wake, effect_wake;
 } queue;
+struct { uint32_t flag, dummy, wake, die, cheer; } crowd;
+native::Probe crowd_start("DO_CROWD_ANYWAY: play crowd clip"), crowd_busy("DO_CROWD_ANYWAY: crowd clip still playing"),
+              crowd_marker("CROWD_DUMMY: timed marker"), marker_done("CROWD_DUMMY: marker expired");
 native::Probe idle("ANNOUNCE_VOICE: nothing queued"), skip("ANNOUNCE_VOICE: negative queue entry"),
               wrapped("ANNOUNCE_VOICE: queue wrapped"), voice("ANNOUNCE_VOICE: an announcer call"),
               effect("ANNOUNCE_VOICE: a sound effect"), stopped("FIND_AND_KILL_ENDLESS: killed"),
@@ -41,6 +45,49 @@ bool stop_endless_sound(gsp_t *c)
     }
     for (auto reg : {A14, A3, A1, A0}) c->r[reg] = gsp_pop(c);
     return true;
+}
+
+bool play_crowd_response(gsp_t *c)
+{
+    auto &r = c->r;
+    native::push_regs(c, {A0,A1,A3,A5});
+    r[A0] = rd_word(c, r[A3] - 16);
+    { Frame draw(c); rndrng0(c); }
+    r[A4] = gsp_add(c, r[A0] * 64, r[A3], 0);
+    r[A0] = observed(c, rd_word(c, crowd.flag));
+    if (!r[A0]) {
+        native::hit(crowd_start);
+        r[A0] = r[A4];
+        r[A3] = observed(c, rd_word(c, r[A0]));
+        if (!call(c, queue.send)) return false;
+        r[A9] = rd_word(c, r[A0] + 16);
+        observed(c, crowd.dummy);
+        if (!create(c, eq::game::CROWD_SOUND_PID, crowd.dummy)) return false;
+    } else native::hit(crowd_busy);
+    r[A0] = r[A4];
+    r[A3] = observed(c, rd_word(c, r[A0] + 32));
+    c->z = (r[A3] & eq::game::C_RANDOM) == 0;
+    if (!c->z) r[A4] = observed(c, rd_word(c, r[A0] + 48));
+    if (!call(c, crowd.cheer)) return false;
+    native::pop_regs(c, {A5,A3,A1,A0});
+    return true;
+}
+
+int mark_crowd_clip(gsp_t *c)
+{
+    native::hit(crowd_marker);
+    gsp_st(c, crowd.flag, 0, 1);
+    observed(c, c->r[A9]);
+    return sleep(c, queue.sleep, c->r[A9], crowd.wake);
+}
+
+int end_crowd_clip(gsp_t *c)
+{
+    native::hit(marker_done);
+    c->r[A0] = 0;
+    c->z = 1;
+    gsp_st(c, crowd.flag, 0, 0);
+    return die(c, crowd.die);
 }
 
 int poll_next_tick(gsp_t *c)
@@ -83,7 +130,10 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
     queue = {s("ANNOUNCE_VOICE"), s("CURRENT_ANN_QUEUE"), s("NEXT_ANN_QUEUE"), s("ANNOUNCE_QUEUE"),
              s("EOF_ANNOUNCE_QUEUE"), s("ENDLESS_SOUND"), s("WHICH_CHANNEL"), s("SNDSND"), s("announcer_sound"),
              s("triple_sound"), s("PRCSLP"), s("PRCLSP"), s("DCSSOUND::NO_RESET_QUEUE2.wake"), s("DCSSOUND::DO_TRIPLE_SOUND.wake")};
-    const auto stop = s("FIND_AND_KILL_ENDLESS");
+    bind_random(s);
+    bind_process_lists(s);
+    crowd = {s("crowd_dummy_exists"), s("CROWD_DUMMY"), s("DCSSOUND::CROWD_DUMMY.wake"), s("SUCIDE"), s("crowd_cheer")};
+    const auto response = s("DO_CROWD_ANYWAY"), stop = s("FIND_AND_KILL_ENDLESS");
     if (!error.empty()) return false;
     for (auto addr : {queue.process, queue.voice_wake, queue.effect_wake}) {
         if (!gsp_native_register(addr, 1, announce, "ANNOUNCE_VOICE")) {
@@ -91,8 +141,11 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
             return false;
         }
     }
-    if (!gsp_native_register(stop, 1, [](gsp_t *c){ return stop_endless_sound(c) ? returns(c) : 1; }, "FIND_AND_KILL_ENDLESS")) {
-        error = "cannot register endless sound stop";
+    if (!gsp_native_register(crowd.dummy, 1, mark_crowd_clip, "CROWD_DUMMY") ||
+        !gsp_native_register(crowd.wake, 1, end_crowd_clip, "CROWD_DUMMY wake") ||
+        !gsp_native_register(response, 1, [](gsp_t *c) { return play_crowd_response(c) ? returns(c) : 1; }, "DO_CROWD_ANYWAY") ||
+        !gsp_native_register(stop, 1, [](gsp_t *c){ return stop_endless_sound(c) ? returns(c) : 1; }, "FIND_AND_KILL_ENDLESS")) {
+        error = "cannot register crowd or endless sound routines";
         return false;
     }
     return true;

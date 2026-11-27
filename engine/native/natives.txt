@@ -542,10 +542,8 @@ get_kick_dtime
 get_powerk_dtime
 fix_bnc_flip
 HIT_THE_MAT
-0xFFB6AD10   # choose_2or4 (HRTSEQ4)
-0xFFBF1050   # choose_2or4 (RZRSEQ4)
-0xFFC352F0   # choose_2or4 (SHNSEQ4)
-0xFFCBDD50   # choose_2or4 (YOKSEQ4)
+choose_2or4  # HRTSEQ4, RZRSEQ4 and SHNSEQ4 use the same label
+__blk517#choose_2or4
 MAYBE_BOUNCE_ROPE
 0xFF8B7C20   # MAYBE_BOUNCE_ROPE: return of RNDRNG0
 0xFF8B7C90   # MAYBE_BOUNCE_ROPE: rets

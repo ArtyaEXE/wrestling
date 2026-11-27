@@ -47,7 +47,7 @@ struct Addr {
         right_rproc, left_rproc, set_rope_z, rndrng0, reduce_bog, rope_command,
         move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds,
         arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll,
-        royal_rumble, pstatus, final_ptr, kill_smove_procs, xxx_dead_anim,
+        royal_rumble, pstatus, num_opps, final_ptr, kill_smove_procs, xxx_dead_anim,
         dam_mult, any_hits, bonus_mess, firstatt_mess, round_award, vln_left_rope, vln_right_rope,
         calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence;  // set after the rest
 } A;
@@ -188,11 +188,56 @@ Next ani_attack_off(gsp_t *c)
     return Next::Cmd1;
 }
 
+native::Probe facing_up("choose_2or4: up"), fling_blocked("spunch_delay: repeat within two seconds");
+
+// Four wrestlers' throw scripts select the animation branch with MODE_STATUS.
+bool select_throw_direction(gsp_t *c)
+{
+    const auto mode = c->r[A13] + P::ANIMODE;
+    c->r[A0] = rd_word(c, mode) & ~N::MODE_STATUS;
+    c->r[A14] = rd_word(c, c->r[A13] + P::NEW_FACING_DIR);
+    GSP_NZ(c, c->r[A14]);
+    c->v = c->z = 0;
+    if (c->r[A14] & (1u << G::MOVE_UP_BIT)) native::hit(facing_up);
+    else c->r[A0] |= N::MODE_STATUS;
+    gsp_st(c, mode, 0, c->r[A0]);
+    return true;
+}
+
+// DNKSEQ3.ASM: remember the 32-bit tick of a super punch in a match that permits Doink's fling.
+bool check_fling_delay(gsp_t *c)
+{
+    auto &r = c->r;
+    bool recent = false;
+    r[A0] = rd_word(c, A.royal_rumble);
+    if (!r[A0]) {
+        r[A0] = gsp_sub(c, rd_word(c, A.pstatus), 3, 0);
+        if (!r[A0] || !(r[A0] = gsp_sub(c, rd_word(c, A.num_opps), 1, 0))) {
+            const auto saved = r[A13] + P::LAST_SPUNCH;
+            r[A14] = gsp_ld(c, saved, 1);
+            const auto tick = gsp_ld(c, A.pcnt, 1);
+            gsp_st(c, saved, 1, tick);
+            r[A0] = tick - r[A14];
+            gsp_sub(c, r[A0], 120, 0);
+            recent = (c->n ^ c->v) != 0;
+        }
+    }
+    const auto address = r[A13] + P::ANIMODE;
+    const auto mode = rd_word(c, address);
+    GSP_NZ(c, mode);
+    c->v = 0;
+    if (recent) native::hit(fling_blocked);
+    r[A1] = recent ? mode | N::MODE_STATUS : mode & ~N::MODE_STATUS;
+    c->z = r[A1] == 0;
+    gsp_st(c, address, 0, r[A1]);
+    return true;
+}
+
 struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 7> callbacks;
+std::array<AnimationCallback, 12> callbacks;
 
 template<bool (*F)(gsp_t *)> bool invoke_callback(gsp_t *c) { return call_cpp<F>(c); }
 
@@ -1775,13 +1820,32 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
          s("round_tickcount"), s("SHAKER2"),
          s("PCNT"), s("triple_sound"), s("wrtable_sound")};
-    callbacks = {{{s("DO_EYES"), invoke_callback<scatter_eyes>},
-                  {s("BROKEN_ARM_BLOOD"), invoke_callback<broken_arm_blood>},
-                  {s("create_bucket_salt"), invoke_callback<request_salt_bucket>},
-                  {s("HIT_THE_MAT"), invoke_callback<play_heavy_landing>},
-                  {s("WALK_SOUND"), invoke_callback<play_walking_step>},
-                  {s("SMALL_RUN"), invoke_callback<play_running_step>},
-                  {s("SMALL_BOUNCE"), invoke_callback<play_small_bounce>}}};
+    A.num_opps = s("NUM_OPPS");
+    const struct {
+        const char *symbol;
+        bool (*invoke)(gsp_t *);
+        gsp_native_fn entry;
+    } scripts[] = {
+        {"DO_EYES", invoke_callback<scatter_eyes>}, {"BROKEN_ARM_BLOOD", invoke_callback<broken_arm_blood>},
+        {"create_bucket_salt", invoke_callback<request_salt_bucket>},
+        {"HIT_THE_MAT", invoke_callback<play_heavy_landing>}, {"WALK_SOUND", invoke_callback<play_walking_step>},
+        {"SMALL_RUN", invoke_callback<play_running_step>}, {"SMALL_BOUNCE", invoke_callback<play_small_bounce>},
+        {"spunch_delay", invoke_callback<check_fling_delay>, entry<check_fling_delay>},
+        {"HRTSEQ4::choose_2or4", invoke_callback<select_throw_direction>, entry<select_throw_direction>},
+        {"RZRSEQ4::choose_2or4", invoke_callback<select_throw_direction>, entry<select_throw_direction>},
+        {"SHNSEQ4::choose_2or4", invoke_callback<select_throw_direction>, entry<select_throw_direction>},
+        {"__blk517#choose_2or4", invoke_callback<select_throw_direction>, entry<select_throw_direction>}
+    };
+    static_assert(std::size(scripts) == std::tuple_size_v<decltype(callbacks)>);
+    for (unsigned i = 0; i < callbacks.size(); ++i) {
+        const auto address = s(scripts[i].symbol);
+        if (!error.empty()) return false;
+        callbacks[i] = {address, scripts[i].invoke};
+        if (scripts[i].entry && !gsp_native_register(address, 1, scripts[i].entry, scripts[i].symbol)) {
+            error = std::string("cannot register animation callback ") + scripts[i].symbol;
+            return false;
+        }
+    }
     A.get_mpart_offsets = s("get_mpart_offsets");
     A.get_mpart_xsize = s("get_mpart_xsize");
     A.if_silent_add_voice = s("IF_SILENT_ADD_VOICE");

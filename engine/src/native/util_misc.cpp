@@ -7,7 +7,7 @@ namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, SP, B0 };
 
-constexpr uint32_t ROYAL_RUMBLE = 0x011B4690u, PROCESS_PTRS = 0x010F2A60u;
+constexpr uint32_t PROCESS_PTRS = 0x010F2A60u;
 
 
 // AWARD.ASM dufus_msg_off: a1 = message 1..32: its bit off in the player's dufus message flags (drones: nothing).
@@ -217,68 +217,6 @@ bool plain_rets(gsp_t *c, Blocks &blk, uint32_t a)
 template <uint32_t A>
 bool rets_entry(gsp_t *c, Blocks &blk) { return plain_rets(c, blk, A); }
 
-// choose_2or4 (ANI_CODE in HRTSEQ4 / RZRSEQ4 / SHNSEQ4 / YOKSEQ4, laid out alike): MODE_STATUS on unless facing up.
-template <uint32_t B>
-bool choose_2or4(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(B, 5);
-    c->r[A0] = mov_ld(c, c->r[A13] + 0x660, 0);                     // ANIMODE
-    c->r[A0] &= ~0x200u;                                            // MODE_STATUS
-    c->z = c->r[A0] == 0;
-    c->r[A14] = mov_ld(c, c->r[A13] + 0x4D0, 0);                    // NEW_FACING_DIR
-    c->z = !(c->r[A14] & 1);                                        // MOVE_UP_BIT
-    if (c->z) {
-        LEAF_BLK(B + 0x90, 1);
-        c->r[A0] |= 0x200;
-        c->z = c->r[A0] == 0;
-    }
-    LEAF_BLK(B + 0xC0, 2);
-    gsp_st(c, c->r[A13] + 0x660, 0, c->r[A0]);
-    leaf_rets(c);
-    return true;
-}
-
-// DNKSEQ3.ASM spunch_delay (ANI_CODE): two super punches within 2 seconds (in a 1-on-1 match, or 3 humans) keep
-// MODE_STATUS on; else off. LAST_SPUNCH = now.
-constexpr uint32_t SPUNCH_DELAY = 0xFFB27EC0u;
-bool spunch_delay(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(SPUNCH_DELAY, 2);
-    c->r[A0] = mov_ld(c, ROYAL_RUMBLE, 0);
-    if (!c->z) goto ok;
-    LEAF_BLK(0xFFB27F00u, 3);
-    c->r[A0] = mov_ld(c, 0x010F2260u, 0);                           // PSTATUS
-    c->r[A0] = gsp_sub(c, c->r[A0], 3, 0);
-    if (!c->z) {
-        LEAF_BLK(0xFFB27F50u, 3);
-        c->r[A0] = mov_ld(c, 0x011B46E0u, 0);                       // NUM_OPPS
-        c->r[A0] = gsp_sub(c, c->r[A0], 1, 0);
-        if (!c->z) goto ok;
-    }
-    LEAF_BLK(0xFFB27FA0u, 6);                                       // #cont
-    c->r[A14] = mov_ld(c, c->r[A13] + 0xE10, 1);                    // LAST_SPUNCH
-    c->r[A0] = mov_ld(c, 0x010F22A0u, 1);                           // PCNT
-    gsp_st(c, c->r[A13] + 0xE10, 1, c->r[A0]);
-    c->r[A0] = gsp_sub(c, c->r[A0], c->r[A14], 0);
-    gsp_sub(c, c->r[A0], 120, 0);
-    if (is_ge(c)) goto ok;
-    LEAF_BLK(0xFFB28050u, 4);
-    c->r[A1] = mov_ld(c, c->r[A13] + 0x660, 0);
-    c->r[A1] |= 0x200;
-    c->z = c->r[A1] == 0;
-    gsp_st(c, c->r[A13] + 0x660, 0, c->r[A1]);
-    leaf_rets(c);
-    return true;
-ok:
-    LEAF_BLK(0xFFB280D0u, 4);
-    c->r[A1] = mov_ld(c, c->r[A13] + 0x660, 0);
-    c->r[A1] &= ~0x200u;
-    c->z = c->r[A1] == 0;
-    gsp_st(c, c->r[A13] + 0x660, 0, c->r[A1]);
-    leaf_rets(c);
-    return true;
-}
-
 // DCSSOUND.ASM CROWD_DUMMY: a process that only marks a crowd sound as playing (crowd_dummy_exists) for a9 ticks.
 constexpr uint32_t CROWD_DUMMY = 0xFF8B0E70u, CD_WAKE = 0xFF8B0EF0u, CROWD_DUMMY_EXISTS = 0x01117230u,
                    PRCSLP_U = 0xFF818480u, SUCIDE_U = 0xFF8185E0u;
@@ -307,15 +245,10 @@ bool register_util_misc(const SymbolLookup &sym, std::string &error)
 {
     return register_leaves(sym, error, {{"dufus_msg_off", DUFUS_MSG_OFF, leaf_entry<dufus_msg_off>},
                                         {"free_toss_check", FREE_TOSS_CHECK, leaf_entry<free_toss_check>},
-                                        {"spunch_delay", SPUNCH_DELAY, leaf_entry<spunch_delay>},
                                         {"fix_bnc_flip", FIX_BNC_FLIP, leaf_entry<fix_bnc_flip>},
                                         {"MAYBE_BOUNCE_ROPE", MAYBE_BOUNCE_ROPE, leaf_entry<maybe_bounce_rope>},
                                         {"__blk373#setup_run", SETUP_RUN, leaf_entry<setup_run_entry<SETUP_RUN>>}}) &&
            gsp_native_register(CROWD_DUMMY, 1, leaf_entry<crowd_dummy>, "CROWD_DUMMY") &&
-           gsp_native_register(0xFFB6AD10u, 1, leaf_entry<choose_2or4<0xFFB6AD10u>>, "choose_2or4 (HRTSEQ4)") &&
-           gsp_native_register(0xFFBF1050u, 1, leaf_entry<choose_2or4<0xFFBF1050u>>, "choose_2or4 (RZRSEQ4)") &&
-           gsp_native_register(0xFFC352F0u, 1, leaf_entry<choose_2or4<0xFFC352F0u>>, "choose_2or4 (SHNSEQ4)") &&
-           gsp_native_register(0xFFCBDD50u, 1, leaf_entry<choose_2or4<0xFFCBDD50u>>, "choose_2or4 (YOKSEQ4)") &&
            gsp_native_register(MBR_R_RND, 1, leaf_entry<maybe_bounce_rope_after>, "MAYBE_BOUNCE_ROPE@after RNDRNG0") &&
            gsp_native_register(MBR_DONE, 1, leaf_entry<rets_entry<MBR_DONE>>, "MAYBE_BOUNCE_ROPE: rets") &&
            gsp_native_register(0xFF856140u, 1, leaf_entry<rets_entry<0xFF856140u>>, "change_anim1a: rets") &&

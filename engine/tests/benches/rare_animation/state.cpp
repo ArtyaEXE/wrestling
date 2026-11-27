@@ -32,7 +32,7 @@ int check_state()
     const auto initial = orig.ram;
     unsigned cases = 0, waits = 0, branches = 0, bytes = 0, children = 0, video_landings = 0, missing_victims = 0;
     unsigned pin_timer_writes = 0, skipped_announcers = 0;
-    for (unsigned id : {0,9,42,47,54,72,124,125,19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115})
+    for (unsigned id : {26,55,105,66,0,9,42,47,54,72,124,125,19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115})
     for (unsigned mask = 0; mask < 96; ++mask) {
         sound_bench::Output output[2];
         std::vector<Diagnostic> diagnostics[2];
@@ -74,6 +74,38 @@ int check_state()
             wr_long(&c,fighter + P::OBJ_YVEL,mask%3 == 0 ? 65536 : mask%3 == 1 ? 0 : -65536);
             wr_word(&c,fighter + P::GROUND_Y,9); wr_word(&c,fighter + P::OBJ_YPOSINT,5+mask%12);
             wr_word(&c,opponent + P::GROUND_Y,16); wr_word(&c,opponent + P::OBJ_YPOSINT,13+mask%8);
+            if (id == 26) {
+                const int elapsed[] = {-13,-12,-11,0,10,11,12,13};
+                wr_word(&c,sym("PCNT"),129);
+                wr_word(&c,fighter+P::FOOT_PCNT,129-elapsed[mask%8]);
+            }
+            if (id == 55) {
+                wr_word(&c,sym("reduce_bog"),mask&8);
+                for (unsigned side=0;side<4;++side)
+                    wr_long(&c,sym("front_rproc")+32*side,opponent+(side+1)*eq::mproc::SPRCSIZ);
+            }
+            if (id == 105)
+                wr_word(&c,opponent+P::PLYRMODE,mask&4 ? P::MODE_DEAD : P::MODE_NORMAL);
+            if (id == 66) {
+                // A single target and no first-hit award isolate the two damage-selection windows.
+                wr_word(&c,fighter+P::PLYRNUM,0);
+                wr_word(&c,opponent+P::PLYRNUM,1);
+                wr_word(&c,opponent+P::PLYR_SIDE,1);
+                wr_word(&c,opponent+P::PLYRMODE,P::MODE_NORMAL);
+                wr_long(&c,sym("process_ptrs"),fighter);
+                wr_long(&c,sym("process_ptrs")+32,opponent);
+                wr_long(&c,sym("process_ptrs")+64,0);
+                wr_long(&c,fighter+P::WHOIHIT,opponent);
+                wr_long(&c,opponent+P::WHOHITME,fighter);
+                wr_long(&c,sym("speed_adjustment"),65536);
+                wr_word(&c,sym("any_hits"),1);
+                wr_word(&c,sym("life_data")+eq::lifebar_asm::PLT_SIZE+eq::lifebar_asm::PLT_LIFE,96);
+                wr_long(&c,sym("PCNT"),301);
+                const unsigned elapsed[] = {0,20,21,29,30,31};
+                wr_word(&c,opponent+P::LAST_DAMAGE,mask&32 ? 0 : 301-elapsed[mask%6]);
+                wr_word(&c,fighter+P::NEXT_DAMAGE,mask&8 ? 13 : 0);
+                wr_long(&c,fighter+P::SPECIAL_DAMAGE_TIME,300+mask%3);
+            }
             if (id == 42) {
                 const auto announcer = opponent + eq::mproc::SPRCSIZ;
                 wr_word(&c,fighter+P::STATUS_FLAGS,mask&1 ? 1u<<P::B_PINNED : 0);
@@ -114,6 +146,10 @@ int check_state()
             auto wide = [&](uint32_t value) { wr_long(&c,pos,value); pos += 32; };
             word(0x8000 | id);
             switch (id) {
+            case 26: word(eq::sound_h::run_snd); break;
+            case 55: word(4+(mask>>1)); break;
+            case 105: word(P::MODE_RUNNING); break;
+            case 66: word(9); word(3); break;
             case 9: wide(0xfe921357u + mask); break;
             case 72: wide(alternate); break;
             case 124: wide(image); wide(0xff528134u + mask); word(mask-32); break;

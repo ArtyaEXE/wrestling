@@ -518,6 +518,8 @@ CORR = {
         ('meter process announcer type', 'create(c,eq::game::ANNC_PID,hud.announcer)', 'create(c,eq::game::ANNC_PID+1,hud.announcer)', 'meters: initialize sprites'),
     ],
     'engine/src/game/match_timer.cpp': [
+        ('clock wake early', 'if (drones_down && static_cast<int32_t>(rd_word(c, A.wrestler_count)) >= 1)', 'if (drones_down && static_cast<int32_t>(rd_word(c, A.wrestler_count)) > 1)'),
+        ('clock inverse live team', '(rd_word(c, A.pstatus) & live) != 0', '(rd_word(c, A.pstatus) & live) == 0'),
         ('clock helpers last roster slot', 'i < eq::game::NUM_WRES', 'i+1 < eq::game::NUM_WRES'),
         ('clock helpers roster stride', 'A.process_ptrs + c->fs[1]*i', 'A.process_ptrs + 16*i'),
         ('clock helpers dead mode', 'last,eq::plyr::MODE_DEAD,0', 'last,eq::plyr::MODE_DEAD+1,0'),
@@ -2442,7 +2444,7 @@ CORR = {
         ('cmd5 set_attach one way', '    wr_long(c, r[A0] + P::ATTACH_PROC, r[A13]);\n', '', 'command ani_set_attach'),
         ('cmd5 bounce << 15', 'c->r[A0] = arg_word(c) << 16);', 'c->r[A0] = arg_word(c) << 15);', 'command ani_bounce'),
         ('cmd6 shakeall 3 ropes', 'for (uint32_t rope : {G::ROPE_BACK, G::ROPE_LEFT, G::ROPE_RIGHT, G::ROPE_FRONT})', 'for (uint32_t rope : {G::ROPE_BACK, G::ROPE_LEFT, G::ROPE_RIGHT})', 'shakeall: the ropes shake'),
-        ('cmd6 shakeall no mask', '    r[A2] &= 3;\n', '', 'shakeall: the ropes shake'),
+        ('cmd6 shakeall no mask', '    hit(p_shakeall);\n    r[A2] &= 3;', '    hit(p_shakeall);', 'shakeall: the ropes shake'),
         ('cmd6 siderope release ignored', '    if (s32(r[A2]) < 0) r[A1] = action_released;\n', '', 'command ani_bouncerope'),
         ('cmd6 bendrope sound', 'return side_rope(c, G::ROPE_DOWNS, G::ROPE_DOWNSR, false);', 'return side_rope(c, G::ROPE_DOWNS, G::ROPE_DOWNSR, true);', 'command ani_bendrope'),
         ('cmd6 draw_name no name', '    wr_long(c, r[A0] + M::PA10, r[A14]);\n', '', 'command ani_draw_name'),
@@ -2500,6 +2502,8 @@ CORR = {
         ('anim: no Frame in start', '    const Frame f2(c);  // CALLR animate_wrestler1/2\n', ''),
     ],
     'engine/src/game/hits.cpp': [
+        ('contacts puppet immunity', 'r[A14] == P::AMODE_PUPPET || r[A14] == P::AMODE_PUPPET2', 'r[A14] == P::AMODE_PUPPET2'),
+        ('contacts projectile edge', 's32(r[A14] = rd_word(c, b + x1f)) <= s32(r[A1])', 's32(r[A14] = rd_word(c, b + x1f)) < s32(r[A1])'),
         ('running contact axis', 'runner+P::OBJ_ZPOS,1', 'runner+P::OBJ_XPOS,1', 'good_run_hit: no'),
         ('running contact victim', 'r[A13]+P::OBJ_ZPOS,1', 'r[A10]+P::OBJ_ZPOS,1', 'good_run_hit: yes'),
         ('running contact negative', '0u-delta : delta', 'delta : delta', 'good_run_hit: no'),

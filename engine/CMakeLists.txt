@@ -83,8 +83,8 @@ add_library(wwf_runtime OBJECT
   src/game/award_icons.cpp
   src/game/holds.cpp
   src/game/crowd_tracks.cpp
-  src/native/bakgnd.cpp
   src/game/background.cpp
+  src/game/background_scene.cpp
   src/game/meter_process.cpp
   src/game/getup_control.cpp
   src/game/getup_meter.cpp

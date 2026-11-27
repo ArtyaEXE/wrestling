@@ -1,4 +1,5 @@
 // SCREEN.ASM: open or close the screen by starting one MOVE_LINE process per bar.
+#include "game/background.h"
 #include "game/sound_effects.h"
 #include "game/display.h"
 #include "game/high_scores.h"
@@ -16,7 +17,7 @@ struct {
 } screen;
 
 struct {
-    uint32_t halt, dtype, sky, special, x, y, bounds, flip, page, backgrounds, draw_background, bits;
+    uint32_t halt, dtype, sky, special, x, y, bounds, flip, page, backgrounds, bits;
 } pixel;
 native::Probe wipe_setup("SET_UP_PIXEL_WIPE: draw background"), wipe_reset("RESET_FROM_PIXEL_WIPE: enable page flip");
 
@@ -310,10 +311,7 @@ bool prepare_pixel_wipe(gsp_t *c)
     c->v = 0;
     wr_long(c, pixel.backgrounds, c->r[A0]);
     // JAUC BGND_UD1 shares this routine's stack frame.
-    const auto parent = gsp_pop(c);
-    if (!call(c, pixel.draw_background)) return false;
-    gsp_push(c, parent);
-    return true;
+    return update_main_background(c);
 }
 
 void finish_pixel_wipe(gsp_t *c)
@@ -334,6 +332,7 @@ int begin_pixel_dissolve(gsp_t *c)
 bool register_screen_transition(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_background_scene(s);
     bind_sound_effects(s);
     bind_palette_allocation(s);
     bind_random(s);
@@ -345,7 +344,7 @@ bool register_screen_transition(const SymbolLookup &sym, std::string &error)
     bind_process_lists(s);
     if (!bind_display_dma(s)) return false;
     pixel = {s("HALT"), s("dtype"), s("IRQSKYE"), s("special_screen"), s("WORLDTLX"), s("WORLDTLY"),
-             s("SCRNLR"), s("dpageflip"), s("dpage"), s("BAKMODS"), s("BGND_UD1"), s("BAKBITS")};
+             s("SCRNLR"), s("dpageflip"), s("dpage"), s("BAKMODS"), s("BAKBITS")};
     screen = {s("GAMSTATE"), s("WHAT_SPEED"), s("WHICH_WAY"), s("LINE_1"), s("LINE_START"), s("TOP_LEFT"),
               s("BOT_RIGHT"), s("WHICH_SCREEN"), s("which_pal"), s("HORZTRN1P"),
               s("PRCSLP"), s("MOVE_LINE"),

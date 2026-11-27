@@ -1,4 +1,5 @@
 // PROGRESS.ASM match ladder, SCREEN.ASM line transition and display queue.
+#include "game/background.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
 
@@ -322,7 +323,7 @@ int wake_line(gsp_t *c)
 
 // PROGRESS.ASM screen effects. SHAKE_TABLE alternates a packed XY offset and a delay in ticks.
 uint32_t shake_wake;
-uint32_t shake_table, set_images, flash_process, refresh, update_background;
+uint32_t shake_table, set_images, flash_process, refresh;
 Probe shake_step("SHAKE_MY_WORLD: a step"), shake_done("SHAKE_MY_WORLD: end"),
     refresh_tick("DO_SET_IMAGE_AND_FLASH: tick"), create_flash("SET_IMAGE_AND_FLASH: create flash"),
     skip_flash("SET_IMAGE_AND_FLASH: skip flash");
@@ -367,7 +368,7 @@ namespace {
 int refresh_images(gsp_t *c)
 {
     hit(refresh_tick);
-    if (!call(c, update_background)) return 1;
+    if (!call_cpp<update_main_background>(c)) return 1;
     {
         const Frame frame(c);
         if (!update_ladder_images(c)) return 1;
@@ -425,6 +426,7 @@ int palette_wake(gsp_t *c)
 bool register_ladder(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_background_scene(s);
     bind_process_lists(s);
     move_bits_addr = s("MOVE_BITS");
     prclsp = s("PRCLSP");
@@ -448,7 +450,6 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     set_images = s("set_images");
     flash_process = s("RANDOM_FLASHES");
     refresh = s("PROGRESS::DO_SET_IMAGE_AND_FLASH.wake");
-    update_background = s("BGND_UD1");
     line = {s("LINE_START"), s("LINE_1"), s("which_pal"), s("HORZTRN1"), s("HORZTRN2")};
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"CREATE_BITS", [](gsp_t *c) { return create_ladder_chips(c) ? returns(c) : 1; }}, {"MOVE_BITS", move_bits}, {"BLAST_OUT_PROGRESS_TRANS", blast_progress},

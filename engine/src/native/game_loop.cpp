@@ -5,6 +5,7 @@
 //  (the original's). Every call goes through the dispatcher (most of them are native there), with a native
 //  continuation at its return.
 #include "native/native.h"
+#include "game/background.h"
 
 #include <utility>
 
@@ -15,10 +16,10 @@ namespace {
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
 constexpr uint32_t LOOP = 0xFF825650u, R_COLL = 0xFF825680u, R_FINAL = 0xFF8256A0u, R_IMAGES = 0xFF8256D0u,
-                   R_BGND = 0xFF825790u, R_SLEEP = 0xFF825810u, R_SWITCHES = 0xFF825840u, MATCH_OVER_BLK = 0xFF825880u,
+                   R_SLEEP = 0xFF825810u, R_SWITCHES = 0xFF825840u, MATCH_OVER_BLK = 0xFF825880u,
                    R_SCROLL = 0xFF825910u, TIME_OUT_BLK = 0xFF8259C0u;
 constexpr uint32_t FINAL_CONFINE = 0xFF833F10u, FC_R_SCB = 0xFF834010u, FC_R_CONF = 0xFF834040u;
-constexpr uint32_t CHECK_COLLISIONS = 0xFFCC97A0u, SET_IMAGES = 0xFF856420u, BGND_UD1 = 0xFF819F80u,
+constexpr uint32_t CHECK_COLLISIONS = 0xFFCC97A0u, SET_IMAGES = 0xFF856420u,
                    PRCSLP_A = 0xFF818480u, READ_SWITCHES = 0xFF83DB60u, SCROLL_WORLD = 0xFF8399B0u,
                    SET_COLLISION_BOXES = 0xFFCC9210u, CONFINE_WRESTLER = 0xFF829870u;
 constexpr uint32_t BGND_CNTR = 0x010F4410u, AUDIT_UD_FLAG = 0x01162AE0u, MATCH_OVER = 0x010F4280u,
@@ -81,7 +82,6 @@ bool game_loop_at(gsp_t *c, Blocks &blk, uint32_t at)
     case R_COLL: goto r_coll;
     case R_FINAL: goto r_final;
     case R_IMAGES: goto r_images;
-    case R_BGND: goto r_bgnd;
     case R_SLEEP: goto r_sleep;
     case R_SWITCHES: goto r_switches;
     case R_SCROLL: goto r_scroll;
@@ -112,10 +112,7 @@ r_images:
         } else {
             hit(p_gl_bg);
             LEAF_BLK(0xFF825760u, 1);
-            call_original(c, BGND_UD1, R_BGND);
-            return false;
-        r_bgnd:
-            LEAF_BLK(R_BGND, 1);
+            if (!game::call_cpp<game::update_main_background>(c)) return false;
             c->r[A2] = 8;                                           // movk
         }
     }
@@ -166,9 +163,11 @@ bool final_confine_entry(gsp_t *c, Blocks &blk)
 
 bool register_game_loop(const SymbolLookup &sym, std::string &error)
 {
+    game::bind_background_scene({sym,error});
+    if (!error.empty()) return false;
     const std::pair<const char *, uint32_t> syms[] = {
         {"__blk363#loop", LOOP}, {"__blk363#not_over", 0xFF8258E0u}, {"final_confine", FINAL_CONFINE},
-        {"check_collisions", CHECK_COLLISIONS}, {"set_images", SET_IMAGES}, {"BGND_UD1", BGND_UD1},
+        {"check_collisions", CHECK_COLLISIONS}, {"set_images", SET_IMAGES},
         {"PRCSLP", PRCSLP_A}, {"read_switches", READ_SWITCHES}, {"scroll_world", SCROLL_WORLD},
         {"set_collision_boxes", SET_COLLISION_BOXES}, {"confine_wrestler", CONFINE_WRESTLER},
         {"bgnd_cntr", BGND_CNTR}, {"audit_ud_flag", AUDIT_UD_FLAG}, {"match_over", MATCH_OVER},
@@ -183,7 +182,6 @@ bool register_game_loop(const SymbolLookup &sym, std::string &error)
         {R_COLL, leaf_entry<game_loop_entry<R_COLL>>},
         {R_FINAL, leaf_entry<game_loop_entry<R_FINAL>>},
         {R_IMAGES, leaf_entry<game_loop_entry<R_IMAGES>>},
-        {R_BGND, leaf_entry<game_loop_entry<R_BGND>>},
         {R_SLEEP, leaf_entry<game_loop_entry<R_SLEEP>>},
         {R_SWITCHES, leaf_entry<game_loop_entry<R_SWITCHES>>},
         {R_SCROLL, leaf_entry<game_loop_entry<R_SCROLL>>},

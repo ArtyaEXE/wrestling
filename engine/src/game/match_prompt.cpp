@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the pre-match title and play-mode prompts.
+#include "game/background.h"
 #include "game/sound_effects.h"
 #include "game/palette.h"
 #include "game/held_controls.h"
@@ -12,7 +13,7 @@ namespace {
 struct {
     uint32_t objects, sleep, top_plate, white_plate, yellow_text, white_text;
     uint32_t cursors, suicide, palette_cycle;
-    uint32_t world_y, background_update, question_type;
+    uint32_t world_y, question_type;
 } prompt;
 uint32_t text_dim, text_next, after_flash_return;
 native::Probe highlighted("hilight: choice"), blink("flash_it: a flash");
@@ -220,7 +221,7 @@ int scroll_prompt(gsp_t *c)
     const auto next = rd_long(c, prompt.world_y) + (24u << 16);
     const bool placed = static_cast<int32_t>(next) >= (252 << 16);
     wr_long(c, prompt.world_y, placed ? 255u << 16 : next);
-    if (!call(c, prompt.background_update)) return 1;
+    if (!call_cpp<update_main_background>(c)) return 1;
     return sleep(c, prompt.sleep, 1, placed ? question.placed_wake : question.scroll_wake);
 }
 
@@ -360,6 +361,7 @@ int return_from_independent_choice(gsp_t *c, uint32_t parent)
 bool register_match_prompt(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_background_scene(s);
     bind_sound_effects(s);
     bind_palette_allocation(s);
     bind_held_controls(s);
@@ -372,7 +374,7 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
     cursor_next = s("PROGRESS::__blk462.fp_loop.wake2");
     palette_wake = s("PROGRESS::__blk423.pc_loop.wake");
     prompt = {s("sel_objects"), s("PRCSLP"), s("DPLT_P2P"), s("DPLT_W_P"), s("WSF_Y_P"), s("WSF_W_P"),
-              s("pcurs_obj"), s("SUCIDE"), s("palette_cycle"), s("WORLDTLY"), s("BGND_UD1"),
+              s("pcurs_obj"), s("SUCIDE"), s("palette_cycle"), s("WORLDTLY"),
               s("question_type")};
     question = {s("belt_type"), s("royal_rumble"), s("MVEBAR_R"), s("SHADOW01"),
                 s("DPLT_P_P"), s("JUDDER_SHADOW"), s("hscore_colcyc"), s("setup_message"), s("print_string_C2"),

@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the ladder's horizontal scroll and wrestler animations.
+#include "game/background.h"
 #include "game/palette.h"
 #include "game/held_controls.h"
 #include "game/game.h"
@@ -71,7 +72,7 @@ bool set_scroll_speed(gsp_t *c)
     return true;
 }
 struct {
-    uint32_t bg, sleep, clever, taunt, after_scroll, delete_icon, moving_wake, still_wake;
+    uint32_t sleep, clever, taunt, after_scroll, delete_icon, moving_wake, still_wake;
 } progress;
 Probe moving("progress screen: scrolling tick"), idle_tick("progress screen: still tick"),
     cleanup("progress screen: remove icons after closing"),
@@ -94,7 +95,7 @@ bool update_and_poll(gsp_t *c, bool scrolling)
 int move_progress(gsp_t *c)
 {
     hit(moving);
-    if (!call(c, progress.bg) || !update_and_poll(c, true)) return 1;
+    if (!call_cpp<update_main_background>(c) || !update_and_poll(c, true)) return 1;
     if (c->r[A0]) {
         hit(skip);
         return close_ladder_from_scroll(c);
@@ -303,6 +304,7 @@ int finish_ladder_scroll(gsp_t *c)
 bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_background_scene(s);
     bind_palette_allocation(s);
     bind_held_controls(s);
     bind_object_lists(s);
@@ -312,7 +314,7 @@ bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)
               s("WHICH_ZPOS_TABLE_D"), s("waiting_addr"), s("dead_addr"), s("PROGRESS::__blk462.loop.wake"),
               s("PROGRESS::__blk462.loop1.wake"), s("PROGRESS::__blk462.loop2.wake")};
     ladder = {s("WORLDTLX"), s("TEMP_SPEED"), s("process_ptrs"), s("standing_addr"), s("start_them_doing_stuff")};
-    progress = {s("BGND_UD1"), s("PRCSLP"), s("clever_addr"), s("taunting_addr"), s("WHICH_MUSIC"),
+    progress = {s("PRCSLP"), s("clever_addr"), s("taunting_addr"), s("WHICH_MUSIC"),
                 s("del_progress_icon"), s("PROGRESS::MOVE_PROGRESS.wake"), s("PROGRESS::STILL_PROGRESS.wake")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {

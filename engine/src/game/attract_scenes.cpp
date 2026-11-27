@@ -1,4 +1,5 @@
 // WRESTLE, ATTRACT and SPECIAL: screen processes used by attract mode and endings.
+#include "game/background.h"
 #include "game/cmos.h"
 #include "game/sound_effects.h"
 #include "game/held_controls.h"
@@ -12,7 +13,7 @@ bool resume_round_button_wait(gsp_t *c, uint32_t parent);
 bool resume_dcs_logo(gsp_t *c, uint32_t parent);
 namespace {
 struct {
-    uint32_t draw, slide, images, background, loop_sleep, sleep, suicide, x, y, switches, sequence, octopus;
+    uint32_t draw, slide, images, loop_sleep, sleep, suicide, x, y, switches, sequence, octopus;
     uint32_t objects, sines, code_wake, text_wake;
 } scene;
 native::Probe drew("DO_SET_IMAGES: a tick"), slid("MOVE_BACK_OFF_SCREEN: a tick"),
@@ -83,8 +84,7 @@ int slide_background(gsp_t *c)
     native::hit(slid);
     wr_long(c, scene.x, rd_long(c, scene.x) - (2u << 16));
     wr_long(c, scene.y, rd_long(c, scene.y) + (2u << 16));
-    // TODO(bakgnd): BGND_UD1 still has a machine entry.
-    if (!call(c, scene.background)) return 1;
+    if (!call_cpp<update_main_background>(c)) return 1;
     return sleep(c, LoopSleep{scene.loop_sleep}, 1, scene.slide);
 }
 
@@ -177,12 +177,13 @@ int start_attract_button_wait(gsp_t *c, uint32_t parent)
 bool register_attract_scenes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_background_scene(s);
     bind_sound_effects(s);
     bind_object_lists(s);
     bind_held_controls(s);
     button_wait = {s("ATTRACT::__blk215.lp.wake"), s("SOUNDSUP"), s("TEMP"),
                    s("set_volume"), s("DCS_LOGO")};
-    scene = {s("WRESTLE::DO_SET_IMAGES.wake"), s("ATTRACT::MOVE_BACK_OFF_SCREEN.wake"), s("set_images"), s("BGND_UD1"),
+    scene = {s("WRESTLE::DO_SET_IMAGES.wake"), s("ATTRACT::MOVE_BACK_OFF_SCREEN.wake"), s("set_images"),
              s("PRCLSP"), s("PRCSLP"), s("SUCIDE"), s("WORLDTLX"), s("WORLDTLY"), s("_switch_addr"), s("butn_lst"),
              s("octopus2"), s("OBJLST"), s("SIN_TABLE"), s("SPECIAL::__blk1141.lp.wake"),
              s("SPECIAL::ROTATE_TEXT.wake")};

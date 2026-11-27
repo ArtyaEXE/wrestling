@@ -311,7 +311,7 @@ def equates_header(asm):
                     'ADJ_SIZE', 'ADJUSTORG', 'CREDITS', 'COIN_CKSUM_START', 'COIN_CKSUM_BYTES', 'COIN_CKSUM',
                     'COIN_SELECT', 'ADJUST_SELECT'):
                 continue
-            if f == 'bakgnd.asm' and name not in ('MAP_X', 'MAP_W', 'MAP_H', 'MAP_HDR', 'MAP_CTRL', 'BLOCK_SIZE'):
+            if f == 'bakgnd.asm' and name not in ('MAP_X', 'MAP_W', 'MAP_H', 'MAP_HDR', 'MAP_CTRL', 'BLOCK_SIZE', 'MAP_Y', 'DISP_PAD', 'WIDEST_BLOCK'):
                 continue
             if f == 'wrestle2.asm' and name not in ('GETUP_SIZE', 'ONSCR_X', 'OFFSCR_X', 'IPTR_FRAME', 'IPTR_GREEN', 'DISPLAY_VAL'):
                 continue

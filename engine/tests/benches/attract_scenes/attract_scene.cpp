@@ -1,4 +1,5 @@
 #include "game/game.h"
+#include "xlat/eq.h"
 #include "machine/machine.h"
 #include <algorithm>
 #include <array>
@@ -11,12 +12,12 @@ bool register_attract_scenes(const SymbolLookup &, std::string &);
 namespace {
 using namespace wwf;
 using namespace game;
-using Tick = std::array<uint32_t, 10>;
+using Tick = std::array<uint32_t, 13>;
 using Draw = std::array<uint32_t, 4>;
 std::vector<Draw> draws;
 uint32_t x, y;
-template <unsigned Kind> int record_draw(gsp_t *c) {
-  draws.push_back({Kind, c->r[SP], rd_long(c, x), rd_long(c, y)});
+int record_draw(gsp_t *c) {
+  draws.push_back({0, c->r[SP], rd_long(c, x), rd_long(c, y)});
   return returns(c);
 }
 } // namespace
@@ -44,10 +45,7 @@ int check_attract_scene() {
           gsp_native_clear();
           if (cpp && !register_attract_scenes(sym, error))
             return 2;
-          if (!gsp_native_register(sym("set_images"), 1, record_draw<0>,
-                                   "test images") ||
-              !gsp_native_register(sym("BGND_UD1"), 1, record_draw<1>,
-                                   "test background"))
+          if (!gsp_native_register(sym("set_images"), 1, record_draw, "test images"))
             return 2;
           draws.clear();
           c = blank;
@@ -59,6 +57,17 @@ int check_attract_scene() {
           wr_long(&c, x, position);
           wr_long(&c, y, position + 0x10000);
           wr_long(&c, sym("_switch_addr"), port);
+          const auto list = sym("BAKLST"), bits = sym("BAKBITS"), object = sym("OBJSTR");
+          wr_long(&c, sym("BAKMODS"), sym("SPRCSTR")); // an empty module table
+          auto place_offscreen = [&] {
+            wr_long(&c, sym("OFREE"), 0);
+            wr_long(&c, list, object);
+            wr_long(&c, object, 0);
+            wr_word(&c, object + eq::display::OXPOS, 1600);
+            wr_long(&c, object + eq::display::OPLINK, bits);
+            gsp_wr(&c, bits, 8, 0xa5);
+          };
+          if (entry == slide) place_offscreen();
           std::vector<uint32_t> presses;
           if (pattern != 4)
             presses.push_back(0xffff);
@@ -90,7 +99,12 @@ int check_attract_scene() {
               ticks.push_back({target, next, target == die ? 0 : c.r[A0],
                                c.r[A9], c.r[A10], c.r[A11], c.r[SP],
                                rd_long(&c, x), rd_long(&c, y),
-                               rd_word(&c, sym("octopus2"))});
+                               rd_word(&c, sym("octopus2")), rd_long(&c, list),
+                               gsp_rd(&c, bits, 8), rd_long(&c, sym("OFREE"))});
+              if (entry == slide && target == loop) {
+                if (!cpp && (rd_long(&c, list) || rd_long(&c, sym("OFREE")) != object)) return 2;
+                place_offscreen();
+              }
               if (target == die || (target == loop && ticks.size() == 4) ||
                   next_press == presses.size())
                 break;

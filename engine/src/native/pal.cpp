@@ -2,6 +2,7 @@
 // holds the pointers of the NUMPAL loaded ones) -> its color map (number * 0x101). A palette not loaded yet
 // (a spare slot, pal_clean, pal_set) goes on in the original.
 #include "native/native.h"
+#include "game/palette.h"
 
 #include <utility>
 
@@ -9,45 +10,15 @@ namespace wwf::native {
 
 namespace {
 
-enum PsReg { PS_A0 = 0, PS_A1, PS_A2, PS_A3, PS_A14 = 14, PS_B0 = 16, PS_B1 = 17 };
-constexpr uint32_t PALTRAM_PS = 0x0105DE20u, NUMPALT_PS = 0x3C;
-// PAL.ASM pal_set: a0 = palette, a1 = (slot << 8), a2 = colors -> the first free PALTRAM transfer slot gets them; Z
-// (from b0) clear if one was free. a3 kept.
-bool pal_set(gsp_t *c, Blocks &blk)
+bool pal_set(gsp_t *c, Blocks &)
 {
-    LEAF_BLK(0xFF815490u, 3);
-    c->r[PS_B1] = mov(c, c->r[PS_A3]);
-    c->r[PS_A3] = mov(c, PALTRAM_PS);
-    c->r[PS_B0] = mov(c, NUMPALT_PS);
-    for (;;) {
-        LEAF_BLK(0xFF8154F0u, 2);                                   // #lp
-        c->r[PS_A14] = mov_ld(c, c->r[PS_A3], 0);
-        c->r[PS_A3] += c->fs[0];
-        if (c->z) {
-            LEAF_BLK(0xFF815550u, 3);                               // #set
-            gsp_st(c, c->r[PS_A3], 1, c->r[PS_A0]);
-            c->r[PS_A3] += c->fs[1];
-            gsp_st(c, c->r[PS_A3], 0, c->r[PS_A1]);
-            gsp_st(c, c->r[PS_A3] - 48, 0, c->r[PS_A2]);
-            break;
-        }
-        LEAF_BLK(0xFF815510u, 2);
-        c->r[PS_A3] = gsp_add(c, c->r[PS_A3], 0x30, 0);             // PALTSIZ-16
-        if (--c->r[PS_B0] == 0) {
-            LEAF_BLK(0xFF815540u, 1);                               // jruc #x
-            break;
-        }
-    }
-    LEAF_BLK(0xFF815590u, 3);                                       // #x
-    c->r[PS_A3] = mov(c, c->r[PS_B1]);
-    c->r[PS_B0] = mov(c, c->r[PS_B0]);
+    game::queue_palette(c);
     leaf_rets(c);
     return true;
 }
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, SP, B0, B1 };
 
-constexpr uint32_t PAL_TRANSFER = 0xFF8155C0u, PALTRAM = 0x0105DE20u, NUMPALT = 0x3C, COLRAM = 0x01880000u;
 constexpr uint32_t PAL_GETF = 0xFF815100u, LOAD_NEW = 0xFF8151B0u, PALRAM = 0x0105D420u, NUMPAL = 0x50;
 
 Probe p_found("pal_getf: loaded (now)"), p_new("pal_getf: not loaded yet"), p_load("pal_getf: loaded into a spare slot"),
@@ -236,83 +207,6 @@ bool pal_clean_entry(gsp_t *c, Blocks &blk)
     return pal_clean_at(c, blk, A);
 }
 
-// pal_transfer (DIRQ, each frame): every queued palette transfer in PALTRAM (count, source, color map) copied into
-// color RAM and its slot cleared; the copy is 1 word, 1 long, 2 longs, then 4 longs at a time.
-Probe p_pt("pal_transfer: a palette copied");
-bool pal_transfer(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(PAL_TRANSFER, 4);
-    c->r[A0] = mov(c, PALTRAM);
-    c->r[A3] = mov(c, NUMPALT);
-    c->r[A6] = 0;
-    c->z = 1;
-    c->r[A7] = mov(c, COLRAM);
-    video::Screen *scr = screen();
-    auto copy = [c, scr](int f) {                                   // move *a1+,*a2+[,L]
-        const uint32_t t = gsp_ld(c, c->r[A1], f);
-        c->r[A1] += c->fs[f];
-        const uint32_t a = c->r[A2];
-        if (scr && a >= COLRAM && a < COLRAM + 0x80000u && (a & 15) == 0 && (c->fs[f] == 16 || c->fs[f] == 32)) {
-            scr->set_color((a - COLRAM) >> 4, static_cast<uint16_t>(t));   // the engine's color RAM
-            if (c->fs[f] == 32) scr->set_color(((a - COLRAM) >> 4) + 1, static_cast<uint16_t>(t >> 16));
-        } else {
-            gsp_st(c, a, f, t);
-        }
-        c->r[A2] += c->fs[f];
-    };
-    for (;;) {
-        LEAF_BLK(0xFF815650u, 2);                                   // #lp
-        c->r[A4] = mov_ld(c, c->r[A0], 0);
-        if (c->z) break;
-        hit(p_pt);
-        LEAF_BLK(0xFF815670u, 9);
-        gsp_st(c, c->r[A0], 0, c->r[A6]);
-        c->r[A0] += c->fs[0];
-        c->r[A1] = mov_ld(c, c->r[A0], 1);
-        c->r[A0] += c->fs[1];
-        c->r[A2] = mov_ld(c, c->r[A0], 0);
-        c->r[A0] += c->fs[0];
-        c->r[A2] = gsp_zext(c->r[A2], c->fs[0]);
-        c->z = c->r[A2] == 0;
-        c->r[A2] = gsp_sll(c, c->r[A2], 4);
-        c->r[A2] = gsp_add(c, c->r[A2], c->r[A7], 0);
-        c->r[A4] = gsp_sll(c, c->r[A4], 23);
-        c->r[A4] = gsp_srl(c, c->r[A4], 24);
-        if (c->c) {
-            LEAF_BLK(0xFF815700u, 1);
-            copy(0);
-        }
-        LEAF_BLK(0xFF815710u, 2);                                   // #1
-        c->r[A4] = gsp_srl(c, c->r[A4], 1);
-        if (c->c) {
-            LEAF_BLK(0xFF815730u, 1);
-            copy(1);
-        }
-        LEAF_BLK(0xFF815740u, 2);                                   // #2
-        c->r[A4] = gsp_srl(c, c->r[A4], 1);
-        if (c->c) {
-            LEAF_BLK(0xFF815760u, 2);
-            copy(1);
-            copy(1);
-        }
-        LEAF_BLK(0xFF815780u, 1);                                   // #3
-        if (!c->z) {
-            do {
-                LEAF_BLK(0xFF815790u, 5);                           // #4
-                copy(1);
-                copy(1);
-                copy(1);
-                copy(1);
-            } while (--c->r[A4] != 0);
-        }
-        LEAF_BLK(0xFF8157E0u, 1);                                   // #5
-        if (--c->r[A3] == 0) break;
-    }
-    LEAF_BLK(0xFF8157F0u, 1);                                       // #x
-    leaf_rets(c);
-    return true;
-}
-
 // UTIL.ASM __blk45 #loop: a color cycle process (a9 = the current entry of its table, a10 = the table, a11 =
 // ticks between steps, PDATA = colors, PDATA+16 = the end mark): while the palette is still the one on the a12
 // stack, each step pal_set's this entry, sleeps a11, moves on (wraps at the end mark / a negative entry). The
@@ -337,40 +231,40 @@ bool colcyc_at(gsp_t *c, Blocks &blk, uint32_t at)
     for (;;) {
         hit(p_cc2);
         LEAF_BLK(LOOP, 7);
-        c->r[PS_A14] = mov_ld(c, c->r[12], 1);
+        c->r[A14] = mov_ld(c, c->r[12], 1);
         c->r[12] += c->fs[1];
-        c->r[PS_A1] = mov_ld(c, c->r[12], 1);
+        c->r[A1] = mov_ld(c, c->r[12], 1);
         c->r[12] += c->fs[1];
         c->r[12] -= c->fs[1];
-        gsp_st(c, c->r[12], 1, c->r[PS_A1]);
+        gsp_st(c, c->r[12], 1, c->r[A1]);
         c->r[12] -= c->fs[1];
-        gsp_st(c, c->r[12], 1, c->r[PS_A14]);
-        c->r[PS_A0] = mov_ld(c, c->r[PS_A1], 1);
-        gsp_sub(c, c->r[PS_A14], c->r[PS_A0], 0);
+        gsp_st(c, c->r[12], 1, c->r[A14]);
+        c->r[A0] = mov_ld(c, c->r[A1], 1);
+        gsp_sub(c, c->r[A14], c->r[A0], 0);
         if (!c->z) {
             continue_original(c, KILL_US);
             return false;
         }
     set:
         LEAF_BLK(SET, 4);
-        c->r[PS_A1] = mov(c, c->r[8]);
-        c->r[PS_A0] = mov(c, c->r[9]);
-        c->r[PS_A2] = mov_ld(c, c->r[13] + 0x100, 0);               // PDATA
+        c->r[A1] = mov(c, c->r[8]);
+        c->r[A0] = mov(c, c->r[9]);
+        c->r[A2] = mov_ld(c, c->r[13] + 0x100, 0);               // PDATA
         if (!call_leaf(c, R_SET, pal_set)) return false;
     r_set:
         LEAF_BLK(R_SET, 2);
-        c->r[PS_A0] = mov(c, c->r[11]);
+        c->r[A0] = mov(c, c->r[11]);
         call_original(c, PRCSLP, WAKE);
         return false;
     wake:
         LEAF_BLK(WAKE, 3);
         c->r[9] = gsp_add(c, c->r[9], 0x10, 0);
-        c->r[PS_A0] = mov_ld(c, c->r[9], 0);
+        c->r[A0] = mov_ld(c, c->r[9], 0);
         if (!c->n) {
         check:
             LEAF_BLK(CHECK, 3);
-            c->r[PS_A1] = mov_ld(c, c->r[13] + 0x110, 0);           // PDATA+16
-            gsp_sub(c, c->r[PS_A1], c->r[PS_A0], 0);
+            c->r[A1] = mov_ld(c, c->r[13] + 0x110, 0);           // PDATA+16
+            gsp_sub(c, c->r[A1], c->r[A0], 0);
             if (!c->z) continue;
         }
     restuff:
@@ -581,10 +475,8 @@ bool register_pal(const SymbolLookup &sym, std::string &error)
         error = "PAL.ASM is not laid out as expected (pal_getf)";
         return false;
     }
-    if (sym("PALTRAM") != PALTRAM) {
-        error = "PAL.ASM is not laid out as expected (pal_transfer)";
-        return false;
-    }
+    game::bind_palette_queue({sym, error});
+    if (!error.empty()) return false;
     if (sym("pal_clean") != PC_ENTRY || sym("IGNORE_THIS_PAL") != IGNORE_THIS_PAL || sym("gfp4") != GFP4) {
         error = "PAL.ASM is not laid out as expected (pal_clean / gfp4)";
         return false;
@@ -599,9 +491,7 @@ bool register_pal(const SymbolLookup &sym, std::string &error)
             error = "cannot register native color cycle";
             return false;
         }
-    if (!register_leaves(sym, error, {{"pal_set", 0xFF815490u, leaf_entry<pal_set>},
-                                      {"pal_getf", PAL_GETF, leaf_entry<pal_getf>},
-                                      {"pal_transfer", PAL_TRANSFER, leaf_entry<pal_transfer>}}))
+    if (!register_leaves(sym, error, {{"pal_getf", PAL_GETF, leaf_entry<pal_getf>}}))
         return false;
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {fd::UP, leaf_entry<fade_entry<fd::UP>>},

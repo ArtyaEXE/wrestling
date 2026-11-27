@@ -1,6 +1,7 @@
 // MAIN.ASM: frame interrupt and the cabinet switch samples taken at its start.
 #include "game/dirq.h"
 #include "game/display.h"
+#include "game/palette.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -12,7 +13,7 @@ native::Probe new_switch("switch_stack: a switch newly closed"), full_stack("swi
 namespace hw = eq::gsp;
 namespace D = eq::display;
 struct {
-    uint32_t rolling, drawing, elapsed, count, flip, page, sky, palette, dma_wait, switch_entry, after_switch;
+    uint32_t rolling, drawing, elapsed, count, flip, page, sky, dma_wait, switch_entry, after_switch;
     uint32_t clock_phase, seconds, acquire, read_clock, alarm;
     uint32_t raw, current, old, down, up;
     uint32_t counters, fraction, pulses, coin_output, watchdog, bog, restart;
@@ -183,7 +184,10 @@ bool update_video(gsp_t *c, uint32_t saved_mode)
     if (!can_draw) return true;
     native::hit(draw);
     c->st_rest |= GSP_ST_IE;
-    if (!call(c, frame.palette)) return false; // TODO(pal): call -> C++.
+    {
+        Frame palette_call(c);
+        transfer_palettes(c);
+    }
     const auto sky = rd_word(c, frame.sky);
     if (auto *screen = native::screen()) screen->set_color(0, static_cast<uint16_t>(sky));
     else wr_word(c, eq::sys::ERASELOC, sky);
@@ -272,11 +276,12 @@ int frame_interrupt(gsp_t *c)
 bool register_frame_interrupt(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_palette_queue(s);
     if (!bind_display_dma(s)) return false;
     switches = {s("GAMSTATE"), s("_dipswitch_addr"), s("_coin_addr"), s("_switch_addr"), s("_switch2_addr"),
                 s("swtemp1"), s("swtemp2"), s("swstack_p"), s("swstackbot")};
     frame = {s("ROLLING_COUNT"), s("dirqdraw"), s("dirqtimer"), s("dirqcnt"), s("dpageflip"), s("dpage"), s("IRQSKYE"),
-             s("pal_transfer"), s("__blk44#dqwait"), s("switch_stack"), s("MAIN::DIRQ.after_switch_stack"),
+             s("__blk44#dqwait"), s("switch_stack"), s("MAIN::DIRQ.after_switch_stack"),
              s("_clk_rd"), s("_tseconds"), s("_aquire_time"), s("_get_time"),
              s("_AlarmClock"), s("FSWITCH"), s("switches_cur"), s("switches_old"), s("switches_down"), s("switches_up"),
              s("C_FLAGS"), s("C_FRAC"), s("COINCNTR"), s("_coin_counter_addr"), s("_watchdog_addr"), s("dma_bog"), s("init_prog")};

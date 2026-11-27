@@ -132,141 +132,9 @@ bool rope_main_entry(gsp_t *c, Blocks &blk)
 
 }  // namespace
 
-// ---- MPROC.ASM XFERPROC, ROPES.ASM rope_command ---------------------------------------------------------------------
-namespace rc {
-constexpr uint32_t ROPE_COMMAND = 0xFF97D210u,
-                   COMMAND_TABLE = 0xFF97D690u, SSPRING = 0xFF97DB10u, DSPRING = 0xFF97DF70u,
-                   NEW_COMMAND_WAKE = 0xFF97B330u, ROPE_DONE = 0xFF97D660u;
-constexpr uint32_t ROPE_COMMANDS = 6,
-                   ROPE_BOUNCEUD = 0, ROPE_ACTION = 0x100, PROCID = 0x20, PA8 = 0xC0, PA9 = 0xA0, PA10 = 0x80,
-                   PA11 = 0x60;
-uint32_t front_rproc;
-Probe p_rc("rope_command"), p_rc_invalid("rope_command: no script for it"), p_rc_noproc("rope_command: no rope process");
-Probe p_rc_spring("rope_command: side spring"), p_rc_updown("rope_command: up-down shake");
-
-// mmtm Rp,list (in list order, pre-decrement), mmfm Rp,list (reverse order, post-increment): no flags
-void mmtm(gsp_t *c, int rp, std::initializer_list<int> regs)
-{
-    for (int r : regs) {
-        c->r[rp] -= 32;
-        gsp_wr(c, c->r[rp], 32, c->r[r]);
-    }
-}
-void mmfm(gsp_t *c, int rp, std::initializer_list<int> regs)
-{
-    for (auto it = std::rbegin(regs); it != std::rend(regs); ++it) {
-        c->r[*it] = gsp_rd(c, c->r[rp], 32);
-        c->r[rp] += 32;
-    }
-}
-}  // namespace rc
-
-// a0 = process, a1 = new PID, a7 = wake address, a8-a11 for it: the process wakes there next tick. A14, B0 trashed.
-bool xferproc(gsp_t *c, Blocks &)
-{
-    if (!game::transfer_process(c)) return false;
-    leaf_rets(c);
-    return true;
-}
-
-bool getprc(gsp_t *c, Blocks &)
-{
-    if (!game::create_process(c)) return false;
-    leaf_rets(c);
-    return true;
-}
-
-// a0 = rope bank, a1 = command, a2 = its variant, a3 = position (side springs): start that rope script on the rope's
-// process (XFERPROC to new_command_wake). Registers kept.
-bool rope_command(gsp_t *c, Blocks &blk)
-{
-    using namespace rc;
-    hit(p_rc);
-    LEAF_BLK(ROPE_COMMAND, 12);
-    mmtm(c, GSP_SP, {A0, A1, A2, A3, A4, A7, A10});
-    c->r[A5] = mov(c, c->r[A0]);
-    c->r[A5] = gsp_sll(c, c->r[A5], 5);
-    c->r[A14] = ROPE_COMMANDS;                                      // movk
-    gsp_mpyu(c, A14, A5);
-    c->r[A4] = mov(c, c->r[A5]);
-    c->r[A4] = gsp_add(c, c->r[A4], COMMAND_TABLE, 0);
-    c->r[A14] = mov(c, c->r[A1]);
-    c->r[A14] = gsp_sll(c, c->r[A14], 5);
-    c->r[A4] = gsp_add(c, c->r[A4], c->r[A14], 0);
-    c->r[A4] = mov_ld(c, c->r[A4], 1);
-    if (c->z) {
-        hit(p_rc_invalid);
-        goto done;
-    }
-    LEAF_BLK(0xFF97D300u, 5);
-    c->r[A5] = mov(c, c->r[A0]);
-    c->r[A5] = gsp_sll(c, c->r[A5], 5);
-    c->r[A5] = gsp_add(c, c->r[A5], front_rproc, 0);
-    c->r[A5] = mov_ld(c, c->r[A5], 1);
-    if (c->z) {
-        hit(p_rc_noproc);
-        goto done;
-    }
-    {
-        LEAF_BLK(0xFF97D370u, 2);
-        gsp_sub(c, c->r[A4], SSPRING, 0);
-        bool spring = c->z;
-        if (!spring) {
-            LEAF_BLK(0xFF97D3B0u, 2);
-            gsp_sub(c, c->r[A4], DSPRING, 0);
-            spring = c->z;
-        }
-        if (spring) {                                               // which side spring: by position
-            hit(p_rc_spring);
-            for (;;) {
-                LEAF_BLK(0xFF97D400u, 3);                           // #sloop
-                c->r[A14] = mov_ld(c, c->r[A4], 1);
-                c->r[A4] += c->fs[1];
-                gsp_sub(c, c->r[A3], c->r[A14], 0);
-                if (is_lt(c)) break;
-                LEAF_BLK(0xFF97D430u, 2);
-                c->r[A4] = gsp_add(c, c->r[A4], 0xC0, 0);           // addi 20h*6,a4
-            }
-            LEAF_BLK(0xFF97D460u, 5);                               // #sfound
-            c->r[A14] = mov(c, c->r[A2]);
-            c->r[A14] = gsp_sll(c, c->r[A14], 5);
-            c->r[A4] = gsp_add(c, c->r[A4], c->r[A14], 0);
-            c->r[A4] = mov_ld(c, c->r[A4], 1);
-        } else {
-            LEAF_BLK(0xFF97D3F0u, 1);                               // jruc #no_spring
-            LEAF_BLK(0xFF97D4B0u, 2);
-            gsp_sub(c, c->r[A1], ROPE_BOUNCEUD, 0);
-            if (c->z) {
-                hit(p_rc_updown);
-                LEAF_BLK(0xFF97D4E0u, 5);
-                c->r[A14] = mov(c, c->r[A2]);
-                c->r[A14] = gsp_sll(c, c->r[A14], 5);
-                c->r[A4] = gsp_add(c, c->r[A4], c->r[A14], 0);
-                c->r[A4] = mov_ld(c, c->r[A4], 1);
-            }
-        }
-    }
-    LEAF_BLK(0xFF97D530u, 9);                                       // #script_set
-    gsp_st(c, c->r[A5] + ROPE_ACTION, 1, c->r[A4]);
-    c->r[A1] = mov_ld(c, c->r[A5] + PROCID, 0);
-    c->r[A7] = mov(c, NEW_COMMAND_WAKE);
-    c->r[A8] = mov_ld(c, c->r[A5] + PA8, 1);
-    c->r[A9] = mov_ld(c, c->r[A5] + PA9, 1);
-    c->r[A10] = mov_ld(c, c->r[A5] + PA10, 1);
-    c->r[A11] = mov_ld(c, c->r[A5] + PA11, 1);
-    c->r[A0] = mov(c, c->r[A5]);
-    if (!call_leaf(c, ROPE_DONE, xferproc)) return false;
-done:
-    LEAF_BLK(ROPE_DONE, 2);
-    mmfm(c, GSP_SP, {A0, A1, A2, A3, A4, A7, A10});
-    leaf_rets(c);
-    return true;
-}
-
 bool register_ropes(const SymbolLookup &sym, std::string &error)
 {
     game::bind_rope_animation({sym,error});
-    rc::front_rproc = need(sym, "front_rproc", error);
     if (!error.empty()) return false;
     if (sym("__blk1#main_loop") != MAIN_LOOP || sym("__blk1#tightloop") != TIGHTLOOP) {
         error = "ROPES.ASM is not laid out as expected (#main_loop / #tightloop)";
@@ -274,7 +142,6 @@ bool register_ropes(const SymbolLookup &sym, std::string &error)
     }
     return register_leaves(sym, error, {
         {"__blk1#tightloop", TIGHTLOOP, leaf_entry<tightloop>},
-        {"rope_command", rc::ROPE_COMMAND, leaf_entry<rope_command>},
         {"new_command_wake", NCW, leaf_entry<new_command_wake>},
     }) && gsp_native_register(MAIN_LOOP, 1, leaf_entry<rope_main_entry<MAIN_LOOP>>, "ropes #main_loop") &&
            gsp_native_register(MAIN_WAKE, 1, leaf_entry<rope_main_entry<MAIN_WAKE>>, "ropes #main_loop: wake");

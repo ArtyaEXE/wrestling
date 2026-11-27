@@ -312,7 +312,7 @@ def equates_header(asm):
                     'ADJ_SIZE', 'ADJUSTORG', 'CREDITS', 'COIN_CKSUM_START', 'COIN_CKSUM_BYTES', 'COIN_CKSUM',
                     'COIN_SELECT', 'ADJUST_SELECT'):
                 continue
-            if f == 'ropes.asm' and name not in ('PD_OBJ2', 'PD_SCPTR', 'PD_SCCNT', 'PD_SQPTR', 'PD_SQCNT'):
+            if f == 'ropes.asm' and name not in ('PD_OBJ2', 'PD_SCPTR', 'PD_SCCNT', 'PD_SQPTR', 'PD_SQCNT', 'PD_PRIORITY', 'PDBLKSIZ', 'PDBLKSTART'):
                 continue
             if f == 'bakgnd.asm' and name not in ('MAP_X', 'MAP_W', 'MAP_H', 'MAP_HDR', 'MAP_CTRL', 'BLOCK_SIZE', 'MAP_Y', 'DISP_PAD', 'WIDEST_BLOCK'):
                 continue

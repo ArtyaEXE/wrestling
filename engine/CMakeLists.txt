@@ -84,6 +84,7 @@ add_library(wwf_runtime OBJECT
   src/game/holds.cpp
   src/game/crowd_tracks.cpp
   src/game/background.cpp
+  src/game/rope_commands.cpp
   src/game/ropes.cpp
   src/game/background_scene.cpp
   src/game/meter_process.cpp

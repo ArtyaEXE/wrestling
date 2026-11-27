@@ -10,6 +10,7 @@
 // Command handlers: from C++ (animate_wrestler) a handler is CALLed - its return lands where the original's
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
+#include "game/ropes.h"
 #include "game/award_icons.h"
 #include "game/sound_effects.h"
 #include "game/announcer_queue.h"
@@ -49,7 +50,7 @@ struct Addr {
         change_anim1, change_anim1a, change_anim2, change_anim2a;
     uint32_t round_tickcount, pcnt;
     uint32_t get_mpart_offsets, get_mpart_xsize, process_ptrs,
-        right_rproc, left_rproc, set_rope_z, rndrng0, reduce_bog, rope_command,
+        right_rproc, left_rproc, rndrng0, reduce_bog,
         move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds,
         arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll,
         royal_rumble, pstatus, num_opps, final_ptr, kill_smove_procs, xxx_dead_anim,
@@ -1024,7 +1025,7 @@ Next ani_rope_z(gsp_t *c)
     if (s32(r[A14] = rd_long(c, r[A13] + P::OBJ_XPOS)) <= s32(R::RING_X_CENTER << 16)) r[A0] = rd_long(c, A.left_rproc);
     r[A1] = arg_word(c);
     r[A2] = arg_word(c);
-    if (!call(c, A.set_rope_z)) return Next::Exit;
+    if (!call_cpp<set_rope_depth>(c)) return Next::Exit;
     save_pc(c);
     return Next::Cmd1;
 }
@@ -1089,7 +1090,7 @@ Next ani_shakeall(gsp_t *c)
     hit(p_shakeall);
     r[A2] &= 3;
     for (uint32_t rope : {G::ROPE_BACK, G::ROPE_LEFT, G::ROPE_RIGHT, G::ROPE_FRONT})
-        if (!call(c, A.rope_command, {{A0, rope}})) return Next::Exit;
+        if (!call_cpp<send_rope_command>(c, {{A0, rope}})) return Next::Exit;
     return call_cpp<play_sound_effect>(c, {{A0, 0x3C}}) ? Next::Cmd : Next::Exit;
 }
 // 35 / 37 (strength; negative: let go): the near side rope bounces sideways / bends down at the wrestler's z.
@@ -1103,7 +1104,7 @@ Next side_rope(gsp_t *c, uint32_t action, uint32_t action_released, bool sound)
     r[A2] = arg_word(c);
     save_pc(c);
     if (s32(r[A2]) < 0) r[A1] = action_released;
-    if (!call(c, A.rope_command)) return Next::Exit;
+    if (!call_cpp<send_rope_command>(c)) return Next::Exit;
     if (sound && !call_cpp<play_sound_effect>(c, {{A0, 0x3C}})) return Next::Exit;
     return Next::Cmd;
 }
@@ -1538,10 +1539,10 @@ Next ani_oppoffset(gsp_t *c)
 Next ani_shakecorner(gsp_t *c)
 {
     uint32_t *r = c->r;
-    if (!call(c, A.rope_command, {{A2, 1}, {A1, G::ROPE_BOUNCEUD}, {A0, G::ROPE_BACK}})) return Next::Exit;
+    if (!call_cpp<send_rope_command>(c, {{A2, 1}, {A1, G::ROPE_BOUNCEUD}, {A0, G::ROPE_BACK}})) return Next::Exit;
     r[A0] = G::ROPE_LEFT;
     if (s32(r[A14] = field(c, P::OBJ_XPOSINT)) > s32(R::RING_X_CENTER)) r[A0] = G::ROPE_RIGHT;
-    if (!call(c, A.rope_command, {{A1, G::ROPE_BOUNCEUD}})) return Next::Exit;
+    if (!call_cpp<send_rope_command>(c, {{A1, G::ROPE_BOUNCEUD}})) return Next::Exit;
     save_pc(c);
     return Next::Cmd1;
 }
@@ -1896,6 +1897,7 @@ bool change_anim2a(gsp_t *c) { return start_script(c, P::ANIMODE2); }
 bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_rope_commands(s);
     bind_sound_effects(s);
     bind_award_icons(s);
     bind_voice_queue(s);
@@ -1948,9 +1950,8 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     A.process_ptrs = s("process_ptrs");
     A.right_rproc = s("right_rproc");
     A.left_rproc = s("left_rproc");
-    A.set_rope_z = s("set_rope_z");
     A.rndrng0 = s("RNDRNG0");
-    for (const auto &[field, name] : {std::pair{&A.reduce_bog, "reduce_bog"}, {&A.rope_command, "rope_command"},
+    for (const auto &[field, name] : {std::pair{&A.reduce_bog, "reduce_bog"},
                                       {&A.move_name_annc, "MOVE_NAME_ANNC"}, {&A.allow_offscrn, "allow_offscrn"},
                                       {&A.get_opp_process, "get_opp_process"},
                                       {&A.set_target_offsets, "set_target_offsets"}, {&A.tgt_ground, "tgt_ground"},

@@ -207,6 +207,23 @@ CORR = {
     'engine/src/native/native.cpp': [
         ('in_word sign', '    return mov(c, c->fe[0] ? static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(w))) : (w & 0xFFFFu));', '    return mov(c, w & 0xFFFFu);'),
     ],
+    'engine/src/game/rope_commands.cpp': [
+        ('rope command bank stride', 'bank*32*G::ROPE_COMMANDS', 'bank*32*(G::ROPE_COMMANDS-1)', 'rope_command: no script for it'),
+        ('rope command command index', 'r[A14]=command*32', 'r[A14]=(command&3)*32', 'rope_command: no script for it'),
+        ('rope command rope bank', 'bank*32,commands.banks', '(bank&1)*32,commands.banks', 'rope_command: no rope process'),
+        ('rope command sides', 'r[A4]==commands.double_spring', 'false', 'rope_command: side spring'),
+        ('rope command lane boundary', 'if (c->n ^ c->v) break;', 'if ((c->n ^ c->v) || c->z) break;', 'rope_command: side spring'),
+        ('rope command lane variant', 'r[A4],r[A2]*32,0),1);\n    } else', 'r[A4],(r[A2]&3)*32,0),1);\n    } else', 'rope_command: side spring'),
+        ('rope command updown', 'command==G::ROPE_BOUNCEUD', 'false', 'rope_command: up-down shake'),
+        ('rope command script', 'P::PDATA,1,r[A4]', 'P::PDATA,1,r[A5]', 'rope_command: transfer'),
+        ('rope command process id', 'r[A5]+P::PROCID', 'r[A5]+P::PTIME', 'rope_command: transfer'),
+        ('rope command saved register', 'r[A5]+P::PA9,1', 'r[A5]+P::PA8,1', 'rope_command: transfer'),
+        ('rope command wake', 'r[A7]=commands.wake;', 'r[A7]=commands.wake+16;', 'rope_command: transfer'),
+        ('rope command depth index', 'r[A14]=R::PDBLKSIZ', 'r[A14]=R::PDBLKSIZ-16', 'set_rope_z: normal'),
+        ('rope command upper half', 'r[A3]=gsp_ld(c,r[A0],1)', 'r[A3]=gsp_ld(c,r[A0]+R::PD_OBJ2,1)', 'set_rope_z: normal'),
+        ('rope command high depth', 'r[A0]=0x15a9', 'r[A0]=0x15a8', 'set_rope_z: high'),
+        ('rope command depth condition', 'if (!c->z) { native::hit(normal);', 'if (c->z) { native::hit(normal);', 'set_rope_z: normal'),
+    ],
     'engine/src/game/ropes.cpp': [
         ('rope animation valid threshold', 'if (c->c) {\n        native::hit(bad);', 'if (c->c || c->z) {\n        native::hit(bad);', 'fastanic: bad image'),
         ('rope animation diagnostic depth', 'rope.error,2,2', 'rope.error,2,1', 'fastanic: bad image'),
@@ -232,7 +249,6 @@ CORR = {
     'engine/src/native/ropes.cpp': [
         ('ncw sqcnt', '        c->r[A2] = 1;                                               // movk' + NL + '        gsp_st(c, c->r[A13] + base + 0x50', '        c->r[A2] = 2;' + NL + '        gsp_st(c, c->r[A13] + base + 0x50'),
         ('rope main red obj', 'c->r[A5] = gsp_add(c, c->r[A5], 0x120, 0);', 'c->r[A5] = gsp_add(c, c->r[A5], 0x110, 0);'),
-        ('rope spring stride', 'c->r[A4] = gsp_add(c, c->r[A4], 0xC0, 0);', 'c->r[A4] = gsp_add(c, c->r[A4], 0xA0, 0);'),
     ],
     'engine/src/native/moveprog.cpp': [
         ('victim mask', 'c->r[A14] &= v[1];', 'c->r[A14] &= v[1] & ~1u;'),

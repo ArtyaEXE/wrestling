@@ -399,6 +399,7 @@ wrestler_main
 
 XFERPROC
 rope_command
+set_rope_z
 GETPRC
 GETPRC_INSERT
 GETSPRC

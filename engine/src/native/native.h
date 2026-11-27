@@ -245,7 +245,6 @@ bool change_anim1a(gsp_t *c, Blocks &blk);       // a13, a0 = script: switch and
 bool change_anim2(gsp_t *c, Blocks &blk);
 bool change_anim2a(gsp_t *c, Blocks &blk);
 // DCSSOUND (sound.cpp)
-bool announcer_sound(gsp_t *c, Blocks &blk);   // DCSSOUND: a0 = announcer call
 bool triple_sound(gsp_t *c, Blocks &blk);        // a0 = sound -> carry: sent
 bool table_sound(gsp_t *c, Blocks &blk);         // a0 = sound or random table (bit 12)
 bool block_woosh(gsp_t *c, Blocks &blk);         // the block sound

@@ -372,8 +372,9 @@ CORR = {
         ('bar depth sleep', 'LoopSleep{depth.sleeper}, 4', 'LoopSleep{depth.sleeper}, 3', 'life bars: shifted forward'),
     ],
     'engine/src/game/announcer_queue.cpp': [
-        ('enqueue limit equality', 'r[A0] <= clips.max_clip', 'r[A0] < clips.max_clip'),
-        ('enqueue negative', 'static_cast<int32_t>(r[A0]) >= 0 && r[A0] <= clips.max_clip', 'static_cast<int32_t>(r[A0]) <= static_cast<int32_t>(clips.max_clip)'),
+        ('endless channel stride', '(c->r[A0] - 1) * 128', '(c->r[A0] - 1) * 64', 'FIND_AND_KILL_ENDLESS: killed'),
+        ('enqueue limit equality', 'r[A0] <= max_clip', 'r[A0] < max_clip'),
+        ('enqueue negative', 'static_cast<int32_t>(r[A0]) >= 0 && r[A0] <= max_clip', 'static_cast<int32_t>(r[A0]) <= static_cast<int32_t>(max_clip)'),
         ('enqueue wrong clip', 'gsp_st(c, r[A1], 0, r[A0]);', 'gsp_st(c, r[A1], 0, r[A0] + 1);'),
         ('enqueue size', 'r[A1] += c->fs[0];', 'r[A1] += 16;'),
         ('enqueue wrap', 'r[A1] = queue.first;', 'r[A1] = queue.first + 16;'),
@@ -1121,10 +1122,22 @@ CORR = {
     'engine/src/native/rets_blocks.cpp': [
         ('sleep block k', '    c->r[0] = b.k;                                                  // movk', '    c->r[0] = b.k + 1;'),
     ],
-    'engine/src/native/sound.cpp': [
-        ('fake channel', '    c->r[A14] = gsp_sll(c, c->r[A14], 7);', '    c->r[A14] = gsp_sll(c, c->r[A14], 6);'),
-        ('who randy', '    chan = 0x01116E90u;', '    chan = 0x01116E70u;'),
-        ('announcer pri', '        gsp_st(c, chan_pri[ch], 0, c->r[A4]);', '        gsp_st(c, chan_pri[ch], 0, c->r[A4] + 1);'),
+    'engine/src/game/announcer_voice.cpp': [
+        ('announcer voice table stride', 'r[A0] * 32;\n    const auto row', 'r[A0] * 16;\n    const auto row', 'WHO_IS_IT: Vince'),
+        ('announcer voice first clip', 'if (before(voices.first))', 'if (before(voices.first + 32))', 'WHO_IS_IT: not an announcer clip'),
+        ('announcer voice Vince last', 'if (before(voices.vince_end))', 'if (before(voices.vince_end + 32))', 'WHO_IS_IT: Randy or Jerry'),
+        ('announcer voice Randy last', 'if (before(voices.randy_end))', 'if (before(voices.randy_end + 32))', 'WHO_IS_IT: Howard'),
+        ('announcer voice Howard channel', 'speaker = &voices.howard;', 'speaker = &voices.vince;', 'WHO_IS_IT: Howard'),
+        ('announcer voice Jerry start', 'if (before(voices.more_jerry))', 'if (before(voices.more_jerry + 32))', 'WHO_IS_IT: Randy or Jerry'),
+        ('announcer voice low rejection carry', '    c->c = 1;\n    return true;', '    c->c = 0;\n    return true;', 'WHO_IS_IT: not an announcer clip'),
+        ('announcer voice duration field', 'r[A14] = rd_word(c, r[A2]);', 'r[A14] = rd_long(c, r[A2]);', 'WHO_IS_IT: Vince'),
+        ('announcer voice channel four', 'track > voices.tracks.size()', 'track >= voices.tracks.size()', 'announcer_sound: cuts his own call off'),
+        ('announcer voice speaker priority', 'gsp_st(c, target.priority, 0, r[A4]);', 'gsp_st(c, target.priority, 0, r[A4] + 1);', 'announcer_sound: cuts his own call off'),
+        ('announcer voice speaker duration', 'gsp_st(c, r[A2], 0, r[A3]);', 'gsp_st(c, r[A2], 0, r[A3] + 1);', 'announcer_sound: cuts his own call off'),
+        ('announcer voice track call', 'r[A5] += track - 1;', 'r[A5] += track;', 'announcer_sound: cuts his own call off'),
+        ('announcer voice invalid track result', 'native::hit(bad_track);\n        gsp_sub', 'native::hit(bad_track);\n        r[A14] = 0;\n        gsp_sub', 'announcer_sound: invalid speaker channel'),
+        ('announcer voice new line duration', 'r[A0] = r[A14] & 0xffu;', 'r[A0] = 1 + (r[A14] & 0xffu);', 'announcer_sound: a new call'),
+        ('announcer voice speaker channel word', 'gsp_st(c, r[A1], 0, r[A14]);', 'gsp_st(c, r[A1], 0, 0);', 'announcer_sound: a new call'),
     ],
     'engine/src/native/modes.cpp': [
         ('zdrift down value', 'c->r[A1] = mov(c, r.zdrift_down);', 'c->r[A1] = mov(c, r.zdrift_up);'),

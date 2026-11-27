@@ -1,5 +1,6 @@
 // DCSSOUND.ASM: the announcer queue and crowd response processes.
 #include "game/sound_port.h"
+#include "game/announcer_voice.h"
 #include "game/announcer_queue.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
@@ -7,10 +8,10 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t process, read, write, first, end, endless, channels, voice, effect;
+    uint32_t process, read, write, first, end, endless, channels, effect;
     uint32_t sleep, loop, voice_wake, effect_wake;
 } queue;
-struct { uint32_t identify, max_clip; } clips;
+uint32_t max_clip;
 native::Probe voice_busy("IF_SILENT_ADD_VOICE: waiting or speaking"), invalid_clip("ADD_VOICE: out of range"),
               final_slot("ADD_VOICE: wrap write pointer"), rope_clip("MAYBE_BOUNCE_ROPE: request voice");
 struct { uint32_t flag, dummy, wake, die, cheer; } crowd;
@@ -124,7 +125,7 @@ int announce(gsp_t *c)
     const bool spoken = !(c->n ^ c->v);
     native::hit(spoken ? voice : effect);
     if (!call_cpp<stop_endless_sound>(c)) return 1;
-    if (!call(c, spoken ? queue.voice : queue.effect)) return 1; // TODO(sound): direct sound channel routines.
+    if (!(spoken ? call_cpp<play_announcer_voice>(c) : call(c, queue.effect))) return 1;
     return sleep(c, queue.sleep, c->r[A0], spoken ? queue.voice_wake : queue.effect_wake);
 }
 } // namespace
@@ -135,7 +136,8 @@ void bind_voice_queue(const Symbols &s)
     queue.end = s("EOF_ANNOUNCE_QUEUE");
     queue.read = s("CURRENT_ANN_QUEUE");
     queue.write = s("NEXT_ANN_QUEUE");
-    clips = {s("WHO_IS_IT"), (s("triple_end") - s("triple_sndtab")) / 32};
+    bind_announcer_voice(s);
+    max_clip = (s("triple_end") - s("triple_sndtab")) / 32;
     bind_random(s);
 }
 
@@ -145,8 +147,8 @@ bool add_voice(gsp_t *c)
     r[SP] -= c->fs[1];
     gsp_st(c, r[SP], 1, r[A1]);
     r[A1] = gsp_ld(c, queue.write, 1);
-    gsp_sub(c, r[A0], clips.max_clip, 0);
-    const bool valid = static_cast<int32_t>(r[A0]) >= 0 && r[A0] <= clips.max_clip;
+    gsp_sub(c, r[A0], max_clip, 0);
+    const bool valid = static_cast<int32_t>(r[A0]) >= 0 && r[A0] <= max_clip;
     if (valid) {
         gsp_st(c, r[A1], 0, r[A0]);
         r[A1] += c->fs[0];
@@ -170,7 +172,7 @@ bool add_voice_if_silent(gsp_t *c)
     r[A2] = gsp_ld(c, queue.read, 1);
     bool ready = !gsp_sub(c, r[A2], r[A1], 0);
     if (ready) {
-        if (!call(c, clips.identify)) return false;
+        if (!call_cpp<identify_announcer>(c)) return false;
         ready = c->c || c->z;
     }
     for (int reg : {A2,A1}) c->r[reg]=gsp_pop(c);
@@ -195,7 +197,7 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_sound_port(s);
     queue = {s("ANNOUNCE_VOICE"), s("CURRENT_ANN_QUEUE"), s("NEXT_ANN_QUEUE"), s("ANNOUNCE_QUEUE"),
-             s("EOF_ANNOUNCE_QUEUE"), s("ENDLESS_SOUND"), s("WHICH_CHANNEL"), s("announcer_sound"),
+             s("EOF_ANNOUNCE_QUEUE"), s("ENDLESS_SOUND"), s("WHICH_CHANNEL"),
              s("triple_sound"), s("PRCSLP"), s("PRCLSP"), s("DCSSOUND::NO_RESET_QUEUE2.wake"), s("DCSSOUND::DO_TRIPLE_SOUND.wake")};
     bind_voice_queue(s);
     bind_process_lists(s);

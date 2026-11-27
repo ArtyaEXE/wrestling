@@ -344,10 +344,6 @@ UTIL::FLASHME.wake
 FIND_AND_KILL_ENDLESS
 WHO_IS_IT
 announcer_sound
-0xFF8AC7B0   # announcer_sound: return of WHO_IS_IT
-0xFF8ACB70   # announcer_sound: return of SNDSND
-0xFF8ACBE0   # announcer_sound: return of triple_sound
-0xFF8ACC50   # announcer_sound: #end
 # WRESTLE / WRESTLE2 / TABLES / SQUARE leaves (src/native/wrestle.cpp)
 calc_line_x
 get_rope_x

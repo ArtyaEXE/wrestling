@@ -9,9 +9,10 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t process, read, write, first, end, endless, channels;
+    uint32_t process, read, write, first, end;
     uint32_t sleep, loop, voice_wake, effect_wake;
 } queue;
+struct { uint32_t number, channels; } endless;
 uint32_t max_clip;
 native::Probe voice_busy("IF_SILENT_ADD_VOICE: waiting or speaking"), invalid_clip("ADD_VOICE: out of range"),
               final_slot("ADD_VOICE: wrap write pointer"), rope_clip("MAYBE_BOUNCE_ROPE: request voice");
@@ -30,13 +31,21 @@ uint32_t observed(gsp_t *c, uint32_t value)
     return value;
 }
 
+} // namespace
+
+void bind_endless_sound(const Symbols &s)
+{
+    bind_sound_port(s);
+    endless = {s("ENDLESS_SOUND"),s("WHICH_CHANNEL")};
+}
+
 bool stop_endless_sound(gsp_t *c)
 {
     for (auto reg : {A0, A1, A3, A14}) gsp_push(c, c->r[reg]);
-    c->r[A0] = observed(c, rd_word(c, queue.endless));
+    c->r[A0] = observed(c, rd_word(c, endless.number));
     if (c->r[A0]) {
         native::hit(stopped);
-        c->r[A14] = gsp_add(c, queue.channels, (c->r[A0] - 1) * 128, 0);
+        c->r[A14] = gsp_add(c, endless.channels, (c->r[A0] - 1) * 128, 0);
         c->r[A1] = 0;
         wr_long(c, rd_long(c, c->r[A14]), 0);
         c->r[A0] = rd_long(c, c->r[A14] + 32);
@@ -46,7 +55,7 @@ bool stop_endless_sound(gsp_t *c)
         if (!call_cpp<send_sound_word>(c)) return false;
         c->r[A3] = 0;
         c->z = 1;
-        wr_word(c, queue.endless, 0);
+        wr_word(c, endless.number, 0);
     } else {
         native::hit(quiet);
     }
@@ -54,6 +63,7 @@ bool stop_endless_sound(gsp_t *c)
     return true;
 }
 
+namespace {
 bool play_crowd_response(gsp_t *c)
 {
     auto &r = c->r;
@@ -196,9 +206,9 @@ bool announce_rope_bounce(gsp_t *c)
 bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    bind_sound_port(s);
+    bind_endless_sound(s);
     queue = {s("ANNOUNCE_VOICE"), s("CURRENT_ANN_QUEUE"), s("NEXT_ANN_QUEUE"), s("ANNOUNCE_QUEUE"),
-             s("EOF_ANNOUNCE_QUEUE"), s("ENDLESS_SOUND"), s("WHICH_CHANNEL"),
+             s("EOF_ANNOUNCE_QUEUE"),
              s("PRCSLP"), s("PRCLSP"), s("DCSSOUND::NO_RESET_QUEUE2.wake"), s("DCSSOUND::DO_TRIPLE_SOUND.wake")};
     bind_voice_queue(s);
     bind_process_lists(s);

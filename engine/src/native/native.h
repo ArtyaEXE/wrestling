@@ -211,9 +211,6 @@ bool register_secret_actions(const SymbolLookup &sym, std::string &error);
 bool register_rets_blocks(const SymbolLookup &sym, std::string &error);
 bool register_ropes(const SymbolLookup &sym, std::string &error);
 bool register_anim_draw(const SymbolLookup &sym, std::string &error);
-// holds.cpp: DOINK bozo_check (leaf: C=1 a reversal).
-bool bozo_check(gsp_t *c, Blocks &blk);
-bool register_holds(const SymbolLookup &sym, std::string &error);
 
 // Leaf routines that are native (src/native/wrestle.cpp), for call_leaf. Registers in and out as the original.
 bool get_opp_plyrmode(gsp_t *c, Blocks &blk);    // WRESTLE: a13 -> a0 = closest opponent's PLYRMODE

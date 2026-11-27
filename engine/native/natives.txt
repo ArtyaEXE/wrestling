@@ -679,7 +679,6 @@ match_award
 
 # holds.cpp: bozo_check
 bozo_check
-0xFFA35110   # bozo_check: return of calla FIND_AND_KILL_ENDLESS (native continuation)
 
 # watchers.cpp: WAITSWITCH_DWN instances (tables from tools/watchers.py)
 0xFF9F64C0   # BAM WAITSWITCH_DWN A

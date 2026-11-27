@@ -2,6 +2,8 @@
 #include "game/game.h"
 
 namespace wwf::game {
+void bind_endless_sound(const Symbols &s);
+bool stop_endless_sound(gsp_t *c);
 void bind_voice_queue(const Symbols &s);
 bool add_voice(gsp_t *c);
 bool add_voice_if_silent(gsp_t *c);

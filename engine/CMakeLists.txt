@@ -81,7 +81,7 @@ add_library(wwf_runtime OBJECT
   src/native/anim_draw.cpp
   src/game/sound_effects.cpp
   src/game/award_icons.cpp
-  src/native/holds.cpp
+  src/game/holds.cpp
   src/game/crowd_tracks.cpp
   src/native/bakgnd.cpp
   src/game/meter_process.cpp

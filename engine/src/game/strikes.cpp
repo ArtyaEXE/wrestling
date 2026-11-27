@@ -11,6 +11,8 @@
 // Every chain and move is reachable from the original's code (call a0 from a button table): each address has its
 // native entry. The registers and flags are the original's.
 #include "game/award_icons.h"
+#include "game/holds.h"
+#include "game/announcer_queue.h"
 #include "game/sound_effects.h"
 #include <string>
 #include <unordered_map>
@@ -58,7 +60,7 @@ struct Prog {
 #include "xlat/moves.inc"
 
 struct Addr {
-    uint32_t get_opp_plyrmode, round_award;
+    uint32_t get_opp_plyrmode, round_award, hold_reversal;
 } A;
 
 std::unordered_map<uint32_t, const Chain *> chains;
@@ -108,6 +110,13 @@ void nz(gsp_t *c, uint32_t v)
     c->v = 0;
 }
 
+bool call_move_routine(gsp_t *c, uint32_t address)
+{
+    if (address == A.round_award) return call_cpp<add_round_icons>(c);
+    if (address == A.hold_reversal) return call_cpp<check_hold_reversal>(c);
+    return call(c,address);
+}
+
 enum class End { Rets, Jump, Stopped };
 
 // The move's steps from `p`; on Jump, `addr` is where it goes.
@@ -133,9 +142,7 @@ End run_prog(gsp_t *c, const Prog &p, uint32_t &addr)
             break;
         case CALL:
             hit(p_call);
-            if (s->a == A.round_award) {
-                if (!call_cpp<add_round_icons>(c)) return End::Stopped;
-            } else if (!call(c,s->a)) return End::Stopped;
+            if (!call_move_routine(c,s->a)) return End::Stopped;
             break;
         case ANIM: {
             if (s->b) {  // FACE24
@@ -256,7 +263,7 @@ End run_prog(gsp_t *c, const Prog &p, uint32_t &addr)
         }
         case CALLR:  // call aN
             hit(p_call);
-            if (!call(c, r[s->r])) return End::Stopped;
+            if (!call_move_routine(c,r[s->r])) return End::Stopped;
             break;
         case CLRC: c->c = 0; break;
         case SETC: c->c = 1; break;
@@ -336,7 +343,8 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_sound_effects(s);
     bind_award_icons(s);
-    A = {s("get_opp_plyrmode"),s("round_award")};
+    bind_endless_sound(s);
+    A = {s("get_opp_plyrmode"),s("round_award"),s("bozo_check")};
     if (!error.empty()) return false;
     for (const Chain &k : kChains) chains[k.addr] = &k;
     for (const Prog &p : kProgs) progs[p.addr] = &p;

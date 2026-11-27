@@ -12,7 +12,7 @@ int check_animation_callbacks()
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
     for (const char *target : {"DO_EYES", "create_bucket_salt", "BROKEN_ARM_BLOOD", "HIT_THE_MAT", "WALK_SOUND", "SMALL_RUN", "SMALL_BOUNCE",
-                               "spunch_delay", "HRTSEQ4::choose_2or4", "RZRSEQ4::choose_2or4",
+                               "free_toss_check", "fix_bnc_flip", "spunch_delay", "HRTSEQ4::choose_2or4", "RZRSEQ4::choose_2or4",
                                "SHNSEQ4::choose_2or4", "__blk517#choose_2or4"}) for (bool disabled : {false, true}) {
         for (auto *m : {&a, &b}) {
             auto sym = [&](const char *name) { return m->symbol(name); };

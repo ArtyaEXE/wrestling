@@ -188,6 +188,7 @@ Next ani_attack_off(gsp_t *c)
     return Next::Cmd1;
 }
 
+native::Probe far_toss("free_toss_check: check block at distance"), flip_left("fix_bnc_flip: left of center");
 native::Probe facing_up("choose_2or4: up"), fling_blocked("spunch_delay: repeat within two seconds");
 
 // Four wrestlers' throw scripts select the animation branch with MODE_STATUS.
@@ -233,11 +234,52 @@ bool check_fling_delay(gsp_t *c)
     return true;
 }
 
+// A nearby opponent can be tossed. At greater depth separation the block button alone permits it.
+bool check_free_toss(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto w = r[A13];
+    r[A0] = rd_word(c, w + P::ANIMODE) | N::MODE_STATUS;
+    const auto opponent = gsp_ld(c, A.process_ptrs + rd_word(c, w + P::CLOSEST_NUM) * 32, 1);
+    r[A1] = gsp_ld(c, w + P::OBJ_ZPOS, 1);
+    const auto delta = gsp_ld(c, opponent + P::OBJ_ZPOS, 1) - r[A1];
+    r[A14] = (static_cast<int32_t>(delta) < 0 ? 0u - delta : delta) >> 16;
+    gsp_sub(c, r[A14], 15, 0);
+    if (r[A14] >= 15) {
+        native::hit(far_toss);
+        r[A14] = rd_word(c, w + P::BUT_VAL_CUR);
+        gsp_sub(c, r[A14], G::PLAYER_BLOCK_VAL, 0);
+        if (!c->z) {
+            r[A0] &= ~N::MODE_STATUS;
+            c->z = r[A0] == 0;
+        }
+    }
+    gsp_st(c, w + P::ANIMODE, 0, r[A0]);
+    return true;
+}
+
+// Doink faces the middle of the ring on the bounce.
+bool face_ring_center(gsp_t *c)
+{
+    const auto w = c->r[A13];
+    const auto x = rd_word(c, w + P::OBJ_XPOSINT);
+    gsp_sub(c, x, eq::ring::RING_X_CENTER, 0);
+    const bool left = (c->n ^ c->v) != 0;
+    const auto control = rd_word(c, w + P::OBJ_CONTROL);
+    GSP_NZ(c, control);
+    c->v = 0;
+    if (left) native::hit(flip_left);
+    c->r[A14] = left ? control | eq::display::M_FLIPH : control & ~eq::display::M_FLIPH;
+    c->z = c->r[A14] == 0;
+    gsp_st(c, w + P::OBJ_CONTROL, 0, c->r[A14]);
+    return true;
+}
+
 struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 12> callbacks;
+std::array<AnimationCallback, 14> callbacks;
 
 template<bool (*F)(gsp_t *)> bool invoke_callback(gsp_t *c) { return call_cpp<F>(c); }
 
@@ -1830,6 +1872,8 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"create_bucket_salt", invoke_callback<request_salt_bucket>},
         {"HIT_THE_MAT", invoke_callback<play_heavy_landing>}, {"WALK_SOUND", invoke_callback<play_walking_step>},
         {"SMALL_RUN", invoke_callback<play_running_step>}, {"SMALL_BOUNCE", invoke_callback<play_small_bounce>},
+        {"free_toss_check", invoke_callback<check_free_toss>, entry<check_free_toss>},
+        {"fix_bnc_flip", invoke_callback<face_ring_center>, entry<face_ring_center>},
         {"spunch_delay", invoke_callback<check_fling_delay>, entry<check_fling_delay>},
         {"HRTSEQ4::choose_2or4", invoke_callback<select_throw_direction>, entry<select_throw_direction>},
         {"RZRSEQ4::choose_2or4", invoke_callback<select_throw_direction>, entry<select_throw_direction>},

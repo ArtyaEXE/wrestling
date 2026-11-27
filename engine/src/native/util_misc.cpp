@@ -7,7 +7,6 @@ namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, SP, B0 };
 
-constexpr uint32_t PROCESS_PTRS = 0x010F2A60u;
 
 
 // AWARD.ASM dufus_msg_off: a1 = message 1..32: its bit off in the player's dufus message flags (drones: nothing).
@@ -129,61 +128,6 @@ r_anim:
 template <uint32_t A>
 bool setup_run_entry(gsp_t *c, Blocks &blk) { return setup_run_at(c, blk, A); }
 
-// WRESTLE2.ASM free_toss_check (ANI_CODE): MODE_STATUS on in ANIMODE when the closest opponent is less than 15 apart
-// in z, or the block button is held; else off.
-constexpr uint32_t FREE_TOSS_CHECK = 0xFF846B20u;
-bool free_toss_check(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(FREE_TOSS_CHECK, 13);
-    c->r[A0] = mov_ld(c, c->r[A13] + 0x660, 0);                     // ANIMODE
-    c->r[A0] |= 0x200;                                              // MODE_STATUS
-    c->z = c->r[A0] == 0;
-    c->r[A14] = mov_ld(c, c->r[A13] + 0x3A0, 0);                    // CLOSEST_NUM
-    c->r[A14] = gsp_sll(c, c->r[A14], 5);
-    c->r[A14] = gsp_add(c, c->r[A14], PROCESS_PTRS, 0);
-    c->r[A14] = mov_ld(c, c->r[A14], 1);
-    c->r[A14] = mov_ld(c, c->r[A14] + 0x140, 1);                    // OBJ_ZPOS
-    c->r[A1] = mov_ld(c, c->r[A13] + 0x140, 1);
-    c->r[A14] = gsp_sub(c, c->r[A14], c->r[A1], 0);
-    c->r[A14] = abs_(c, c->r[A14]);
-    c->r[A14] = gsp_srl(c, c->r[A14], 16);
-    gsp_sub(c, c->r[A14], 15, 0);
-    if (!is_lt(c)) {
-        LEAF_BLK(0xFF846C80u, 3);
-        c->r[A14] = mov_ld(c, c->r[A13] + 0xB90, 0);                // BUT_VAL_CUR
-        gsp_sub(c, c->r[A14], 2, 0);                                // PLAYER_BLOCK_VAL
-        if (!c->z) {
-            LEAF_BLK(0xFF846CD0u, 1);
-            c->r[A0] &= ~0x200u;
-            c->z = c->r[A0] == 0;
-        }
-    }
-    LEAF_BLK(0xFF846D00u, 2);                                       // #set
-    gsp_st(c, c->r[A13] + 0x660, 0, c->r[A0]);
-    leaf_rets(c);
-    return true;
-}
-
-// DNKSEQ1.ASM fix_bnc_flip (ANI_CODE): face the middle of the ring (flipped on its left half).
-constexpr uint32_t FIX_BNC_FLIP = 0xFFAF1560u;
-bool fix_bnc_flip(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(FIX_BNC_FLIP, 3);
-    c->r[A14] = mov_ld(c, c->r[A13] + 0x110, 0);                    // OBJ_XPOSINT
-    gsp_sub(c, c->r[A14], 0x432, 0);                                // RING_X_CENTER
-    const bool left = is_lt(c);
-    LEAF_BLK(left ? 0xFFAF1630u : 0xFFAF15B0u, 4);
-    c->r[A14] = mov_ld(c, c->r[A13] + 0x780, 0);                    // OBJ_CONTROL
-    if (left)
-        c->r[A14] |= 0x10;                                          // M_FLIPH
-    else
-        c->r[A14] &= ~0x10u;
-    c->z = c->r[A14] == 0;
-    gsp_st(c, c->r[A13] + 0x780, 0, c->r[A14]);
-    leaf_rets(c);
-    return true;
-}
-
 // DCSSOUND.ASM MAYBE_BOUNCE_ROPE (ANI_CODE): one time in 11, "into the ropes" (IF_SILENT_ADD_VOICE: the original's).
 constexpr uint32_t MAYBE_BOUNCE_ROPE = 0xFF8B7BE0u, MBR_R_RND = 0xFF8B7C20u, MBR_DONE = 0xFF8B7C90u,
                    IF_SILENT_ADD_VOICE = 0xFF8AFAC0u;
@@ -222,8 +166,6 @@ bool rets_entry(gsp_t *c, Blocks &blk) { return plain_rets(c, blk, A); }
 bool register_util_misc(const SymbolLookup &sym, std::string &error)
 {
     return register_leaves(sym, error, {{"dufus_msg_off", DUFUS_MSG_OFF, leaf_entry<dufus_msg_off>},
-                                        {"free_toss_check", FREE_TOSS_CHECK, leaf_entry<free_toss_check>},
-                                        {"fix_bnc_flip", FIX_BNC_FLIP, leaf_entry<fix_bnc_flip>},
                                         {"MAYBE_BOUNCE_ROPE", MAYBE_BOUNCE_ROPE, leaf_entry<maybe_bounce_rope>},
                                         {"__blk373#setup_run", SETUP_RUN, leaf_entry<setup_run_entry<SETUP_RUN>>}}) &&
            gsp_native_register(MBR_R_RND, 1, leaf_entry<maybe_bounce_rope_after>, "MAYBE_BOUNCE_ROPE@after RNDRNG0") &&

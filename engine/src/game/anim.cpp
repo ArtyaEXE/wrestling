@@ -10,6 +10,7 @@
 // Command handlers: from C++ (animate_wrestler) a handler is CALLed - its return lands where the original's
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
+#include "game/sound_effects.h"
 #include "game/announcer_queue.h"
 #include "game/ladder_match.h"
 #include "game/mat_sounds.h"
@@ -45,7 +46,7 @@ struct Addr {
     uint32_t match_time, hyper_speed_on, commands, ani_zip;
     uint32_t animate_wrestler, animate_wrestler1, animate_wrestler2, animate, next_command, next_command1,
         change_anim1, change_anim1a, change_anim2, change_anim2a;
-    uint32_t round_tickcount, pcnt, triple_sound, wrtable_sound;
+    uint32_t round_tickcount, pcnt;
     uint32_t get_mpart_offsets, get_mpart_xsize, process_ptrs,
         right_rproc, left_rproc, set_rope_z, rndrng0, reduce_bog, rope_command,
         move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds,
@@ -657,10 +658,10 @@ Next ani_sound(gsp_t *c)
         r[A14] = static_cast<uint32_t>(since < 0 ? -since : since);
         if (s32(r[A14]) >= 12) {
             set_field(c, P::FOOT_PCNT, r[A1] = rd_word(c, A.pcnt));
-            ok = call(c, A.triple_sound);
+            ok = call_cpp<play_sound_effect>(c);
         }
     } else {
-        ok = call(c, s32(r[A0]) < 0 ? A.wrtable_sound : A.triple_sound);
+        ok = s32(r[A0]) < 0 ? call_cpp<play_wrestler_sound>(c) : call_cpp<play_sound_effect>(c);
     }
     if (!ok) return Next::Exit;
     save_pc(c);
@@ -1088,7 +1089,7 @@ Next ani_shakeall(gsp_t *c)
     r[A2] &= 3;
     for (uint32_t rope : {G::ROPE_BACK, G::ROPE_LEFT, G::ROPE_RIGHT, G::ROPE_FRONT})
         if (!call(c, A.rope_command, {{A0, rope}})) return Next::Exit;
-    return call(c, A.triple_sound, {{A0, 0x3C}}) ? Next::Cmd : Next::Exit;
+    return call_cpp<play_sound_effect>(c, {{A0, 0x3C}}) ? Next::Cmd : Next::Exit;
 }
 // 35 / 37 (strength; negative: let go): the near side rope bounces sideways / bends down at the wrestler's z.
 Next side_rope(gsp_t *c, uint32_t action, uint32_t action_released, bool sound)
@@ -1102,7 +1103,7 @@ Next side_rope(gsp_t *c, uint32_t action, uint32_t action_released, bool sound)
     save_pc(c);
     if (s32(r[A2]) < 0) r[A1] = action_released;
     if (!call(c, A.rope_command)) return Next::Exit;
-    if (sound && !call(c, A.triple_sound, {{A0, 0x3C}})) return Next::Exit;
+    if (sound && !call_cpp<play_sound_effect>(c, {{A0, 0x3C}})) return Next::Exit;
     return Next::Cmd;
 }
 Next ani_bouncerope(gsp_t *c) { return side_rope(c, G::ROPE_SIDES, G::ROPE_SIDESR, true); }
@@ -1894,6 +1895,7 @@ bool change_anim2a(gsp_t *c) { return start_script(c, P::ANIMODE2); }
 bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_effects(s);
     bind_voice_queue(s);
     bind_player_hints(s);
     bind_health_adjustment(s);
@@ -1907,7 +1909,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
          s("animate_wrestler"), s("animate_wrestler1"), s("animate_wrestler2"), s("animate"), s("_next_command"),
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
          s("round_tickcount"),
-         s("PCNT"), s("triple_sound"), s("wrtable_sound")};
+         s("PCNT")};
     A.run_anims = s("__blk373#run_anims");
     A.num_opps = s("NUM_OPPS");
     const struct {

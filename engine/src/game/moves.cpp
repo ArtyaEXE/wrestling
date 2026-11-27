@@ -9,6 +9,7 @@
 // the original's, called.
 //
 // The registers are the original's (A8, A11 are the process's locals): the code works in the machine's.
+#include "game/sound_effects.h"
 #include "game/ladder_match.h"
 #include "game/lifebar.h"
 #include <string>
@@ -57,7 +58,7 @@ W ws[] = {
 };
 
 struct Addr {
-    uint32_t check_secret_moves, keep_attached, master_keep_attached, get_opp_plyrmode, table_sound,
+    uint32_t check_secret_moves, keep_attached, master_keep_attached, get_opp_plyrmode,
         master_sound_table, default_sound_table, pcnt, stand_tbl, royal_rumble, p1rounds,
         p2rounds, in_finish_move, finish_completed, change_wrestler, worldtlx, start_run_anim, run_speeds, dobuck;
     uint32_t puppet, inair2, dead;
@@ -116,7 +117,7 @@ bool wrsnd(gsp_t *c, const W &w, uint32_t snd)
             return true;
         }
     }
-    return call(c, A.table_sound);
+    return call_cpp<play_table_sound>(c);
 }
 
 // Held by someone (attached to him): follow him; once he lets go, mode normal.
@@ -402,10 +403,11 @@ bool register_all(const Symbols &s, std::string &error, std::integer_sequence<in
 bool register_moves(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_effects(s);
     bind_ladder_match(s);
     bind_life_data(s);
     A = {s("check_secret_moves"), s("keep_attached"), s("master_keep_attached"), s("get_opp_plyrmode"),
-         s("table_sound"), s("MASTER_SOUND_TABLE"), s("DEFAULT_SOUND_TABLE"), s("PCNT"), s("__blk634#stand_tbl"),
+         s("MASTER_SOUND_TABLE"), s("DEFAULT_SOUND_TABLE"), s("PCNT"), s("__blk634#stand_tbl"),
          s("royal_rumble"), s("p1rounds"), s("p2rounds"), s("in_finish_move"),
          s("finish_completed"), s("change_wrestler"), s("WORLDTLX"), s("start_run_anim"), s("__blk592#run_speeds"),
          s("__blk592#dobuck"), s("DOINK::mode_puppet"), s("DOINK::mode_inair2"), s("DOINK::mode_dead")};

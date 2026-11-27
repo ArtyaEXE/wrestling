@@ -1,4 +1,5 @@
 // LIFEBAR.ASM flash_obj: the danger sound and flashing warning at low health.
+#include "game/sound_effects.h"
 #include "game/sound_port.h"
 #include "game/ladder_match.h"
 #include "game/lifebar.h"
@@ -10,7 +11,7 @@ namespace wwf::game {
 namespace {
 namespace P = eq::plyr;
 struct {
-    uint32_t roster, rumble, music, sample, picture, red, white, sleep, die, red_wake, white_wake, after_new, after_delete;
+    uint32_t roster, rumble, music, picture, red, white, sleep, die, red_wake, white_wake, after_new, after_delete;
 } warning;
 native::Probe partner("flash_obj: drone with a teammate"), sound_only("flash_obj: sound only"),
               normal_music("flash_obj: alternate danger music"), end_early("flash_obj: wrestler dead"),
@@ -80,7 +81,7 @@ int start_warning(gsp_t *c)
     }
     { Frame frame(c); arm_comeback(c); }
     r[A0] = 0xb9; // danger_snd
-    if (!call(c, warning.sample)) return 1;
+    if (!call_cpp<play_sound_effect>(c)) return 1;
     bool final;
     { Frame frame(c); final = eight_on_one(c); }
     if (!final) {
@@ -118,12 +119,12 @@ int start_warning(gsp_t *c)
 bool register_life_warning(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym,error};
-    bind_sound_port(s);
+    bind_sound_effects(s);
     bind_life_data(s);
     bind_ladder_match(s);
     bind_process_ptrs(s);
     bind_object_lists(s);
-    warning = {s("process_ptrs"), s("royal_rumble"), s("temp_music"), s("triple_sound"), s("danger"),
+    warning = {s("process_ptrs"), s("royal_rumble"), s("temp_music"), s("danger"),
                s("WSF_R_P"), s("WSF_W_P"), s("PRCSLP"), s("SUCIDE"), s("LIFEBAR::__blk365.lp.wake1"),
                s("LIFEBAR::__blk365.lp.wake2"), s("LIFEBAR::__blk365#p1.after_beginobj"), s("LIFEBAR::__blk365#deldie.after_delobja8")};
     const auto start = s("flash_obj");

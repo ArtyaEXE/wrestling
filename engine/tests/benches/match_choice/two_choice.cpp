@@ -1,5 +1,6 @@
 #include "../match_prompt/palette_calls.h"
 #include "../process_pool.h"
+#include "../sound_writes.h"
 #include "xlat/eq.h"
 
 #include <algorithm>
@@ -38,7 +39,9 @@ int check_two_choice()
     auto sym = [&](const char *s) { return m.symbol(s); };
     auto &c = m.cpu;
     const auto blank = c;
-    unsigned cases = 0;
+    unsigned cases = 0, board_writes = 0;
+    sound_bench::Output sound;
+    sound.attach(m);
     for (unsigned buttons : {0u, 1u, 2u, 3u})
         for (unsigned lower : {0u, 1u, 2u, 3u})
             for (unsigned change : {0u, 1u, 2u, 3u})
@@ -46,17 +49,16 @@ int check_two_choice()
                     std::vector<Tick> original;
                     std::vector<process_bench::Child> wanted_children;
                     palette_fixture::State wanted_palettes{};
-                    decltype(prompt_bench::sounds) wanted_sounds;
+                    decltype(sound.writes) wanted_sounds;
                     std::vector<uint8_t> expected_ram;
                     for (bool cpp : {false, true}) {
                         gsp_native_clear();
                         if (cpp && (!register_wrestle_leaves(sym, error) || !register_match_prompt(sym, error) ||
                                     !register_match_choice(sym, error)))
                             return 2;
-                        if (!gsp_native_register(sym("triple_sound"), 1, prompt_bench::sound<true>, "test sound"))
-                            return 2;
                         c = blank;
                         std::fill(m.ram.begin(), m.ram.end(), 0);
+                        sound_bench::prepare(m);
                         c.r[SP] = 0x01278000;
                         c.r[A12] = 0x01270000;
                         c.r[A8] = 0x41167434;
@@ -68,7 +70,7 @@ int check_two_choice()
                         for (unsigned i = 0; i < 4; ++i)
                             wr_long(&c, sym("pcurs_obj") + 32 * i, 0x01240000 + i * 0x400);
                         process_bench::reset(&c, sym("PRCSTR"), sym("FREE"), sym("ACTIVE"));
-                        prompt_bench::sounds.clear();
+                        sound.writes.clear();
                         std::vector<Tick> ticks;
                         auto next = sym("ind_select");
                         for (unsigned frame = 0; next != kGspBack && frame < 680; ++frame) {
@@ -120,11 +122,15 @@ int check_two_choice()
                             wanted_children = children;
                             expected_ram = m.ram;
                             wanted_palettes = palette_fixture::state(m);
-                            wanted_sounds = prompt_bench::sounds;
+                            wanted_sounds = sound.writes;
+                            board_writes += unsigned(wanted_sounds.size());
                         } else if (ticks != original || children != wanted_children ||
                                    wanted_palettes != palette_fixture::state(m) ||
-                                   wanted_sounds != prompt_bench::sounds ||
-                                   !prompt_bench::same_ram(m.ram, expected_ram, c.r[SP])) {
+                                   wanted_sounds != sound.writes ||
+                                   !prompt_bench::same_ram(m.ram, expected_ram, c.r[SP], wanted_sounds)) {
+                            std::fprintf(stderr, "ticks %d children %d palettes %d sound %d\n", ticks == original,
+                                         children == wanted_children, wanted_palettes == palette_fixture::state(m),
+                                         wanted_sounds == sound.writes);
                             std::fprintf(
                                 stderr,
                                 "two-choice buttons=%u lower=%u change=%u short=%d ticks=%zu/%zu children=%zu/%zu\n",
@@ -136,5 +142,5 @@ int check_two_choice()
                     ++cases;
                 }
     std::printf("%u independent match choices agree through all confirmations, cursor flashes and timeout\n", cases);
-    return 0;
+    return board_writes ? 0 : 2;
 }

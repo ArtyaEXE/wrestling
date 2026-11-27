@@ -1,4 +1,5 @@
 // SELECT.ASM: countdown during wrestler selection and the digit displayed in its last seconds.
+#include "game/sound_effects.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
 
@@ -6,7 +7,7 @@ namespace wwf::game {
 namespace {
 struct {
     uint32_t sleeper, end, status, old_status, expired, timer_wake, digit_wake;
-    uint32_t initial_digit, white, digits, sound;
+    uint32_t initial_digit, white, digits;
 } clock_data;
 
 native::Probe timer_tick("select timer: a tick"), digit_tick("select timer digit: a tick"),
@@ -52,7 +53,7 @@ bool clock_sound(gsp_t *c)
     c->r[A0] = 0x0a;
     GSP_NZ(c, c->r[A0]);
     c->v = 0;
-    return call(c, clock_data.sound); // TODO(sound): direct triple_sound.
+    return call_cpp<play_sound_effect>(c);
 }
 
 int start_digits(gsp_t *c)
@@ -249,10 +250,11 @@ int tick_continue(gsp_t *c)
 bool register_select_clock(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_effects(s);
     bind_object_lists(s);
     clock_data = {s("PRCSLP"), s("SUCIDE"), s("PSTATUS"), s("OLD_PSTATUS"), s("time_out"),
                   s("SELECT::__blk355.waitloop.wake"), s("SELECT::__blk355.loop.wake"),
-                  s("FNT9_5"), s("FNT9WHT_P"), s("digits_tbl"), s("triple_sound")};
+                  s("FNT9_5"), s("FNT9WHT_P"), s("digits_tbl")};
     buyin = {s("rr_loss"), s("cursor_procs"), s("active_flag"), s("blow_out"), s("AUD1"), s("GET_CREDITS"),
              s("civanic"), s("FNT9_9"), s("SELECT::__blk370.loop.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {

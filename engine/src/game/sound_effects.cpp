@@ -1,0 +1,190 @@
+// DCSSOUND.ASM allocates a track for a sound effect or replaces the first track with the lowest priority.
+#include "game/sound_effects.h"
+#include "game/sound_port.h"
+#include "xlat/eq.h"
+#include <array>
+
+namespace wwf::game {
+namespace {
+struct Track { uint32_t priority, duration, sound, entry; };
+struct {
+    uint32_t suppressed, table, end, random_tables, defaults, wrestlers, after_trap;
+    std::array<Track, 4> tracks;
+} effects;
+native::Probe trapped("triple_sound: diagnostic trap 29"), muted("triple_sound: sounds off"),
+    invalid("triple_sound: index out of the table"), empty("triple_sound: empty entry"),
+    silent("triple_sound: no channel 1 call"), free_track("triple_sound: a free channel"),
+    preempt("triple_sound: bumps the lowest priority"), outranked("triple_sound: outranked, not played"),
+    random_table("table_sound: random sound table"), default_effect("wrtable_sound: use default"),
+    no_effect("wrtable_sound: silent move");
+native::Probe selected[] = {native::Probe("triple_sound: channel 1"), native::Probe("triple_sound: channel 2"),
+                            native::Probe("triple_sound: channel 3"), native::Probe("triple_sound: channel 4")};
+
+unsigned choose_track(gsp_t *c)
+{
+    auto &r = c->r;
+    for (unsigned i = 0; i < effects.tracks.size(); ++i) {
+        r[A0] = rd_word(c, effects.tracks[i].priority);
+        if (!r[A0]) {
+            native::hit(free_track);
+            return i;
+        }
+    }
+    unsigned lowest = 0;
+    r[A5] = rd_word(c, effects.tracks[0].priority);
+    for (unsigned i = 1; i < effects.tracks.size(); ++i) {
+        r[A14] = rd_word(c, effects.tracks[i].priority);
+        if (static_cast<int32_t>(r[A14]) < static_cast<int32_t>(r[A5])) {
+            lowest = i;
+            r[A5] = r[A14];
+        }
+    }
+    r[A6] = effects.tracks[lowest].entry;
+    gsp_sub(c, r[A1], r[A5], 0);
+    if (c->n ^ c->v) {
+        native::hit(outranked);
+        return unsigned(effects.tracks.size());
+    }
+    native::hit(preempt);
+    return lowest;
+}
+
+bool allocate_effect(gsp_t *c, bool &accepted)
+{
+    auto &r = c->r;
+    set_result_flags(c, r[A0]);
+    if (c->n) { native::hit(invalid); return true; }
+    const auto row = effects.table + r[A0] * 32;
+    gsp_sub(c, row, effects.end, 0);
+    if (!c->c) { native::hit(invalid); return true; }
+
+    const auto settings = rd_word(c, row);
+    set_result_flags(c, settings);
+    if (!settings) { native::hit(empty); return true; }
+    r[A1] = settings >> 8;
+    r[A4] = settings & 0xffu;
+    r[A3] = rd_word(c, row + c->fs[0]);
+    set_result_flags(c, r[A3]);
+    if (!r[A3]) { native::hit(silent); return true; }
+    const auto index = choose_track(c);
+    if (index == effects.tracks.size()) { accepted = false; return true; }
+
+    native::hit(selected[index]);
+    const auto &track = effects.tracks[index];
+    gsp_st(c, track.priority, 0, r[A1]);
+    gsp_st(c, track.duration, 0, r[A4]);
+    if (index) r[A3] = gsp_add(c, r[A3], index, 0);
+    gsp_st(c, track.sound, 0, r[A3]);
+    r[A2] = (index + 1) << 16;
+    set_result_flags(c, r[A2]);
+    if (!call_cpp<send_sound_word>(c)) return false;
+    r[A14] = (r[A2] & 0xffff0000u) | (r[A4] & 0xffffu);
+    set_result_flags(c, r[A14]);
+    return true;
+}
+
+bool block_woosh(gsp_t *c)
+{
+    c->r[A0] = 0x16;
+    set_result_flags(c, c->r[A0]);
+    return call_cpp<play_sound_effect>(c);
+}
+}
+
+bool play_sound_effect(gsp_t *c)
+{
+    auto &r = c->r;
+    if (!gsp_sub(c, r[A3], 0x211, 0)) {
+        native::hit(trapped);
+        gsp_trap(c, 29, effects.after_trap);
+        if (!gsp_run_until(c, c->pc, effects.after_trap)) return false;
+    }
+    // B3 is the original's visible sound-disable word.
+    r[B0 + 3] = rd_word(c, effects.suppressed);
+    set_result_flags(c, r[B0 + 3]);
+    bool accepted = false;
+    if (r[B0 + 3]) {
+        native::hit(muted);
+    } else {
+        accepted = true;
+        r[A14] = 0;
+        for (int reg : {A0, A1, A2, A3, A4, A5, A6}) gsp_push(c, r[reg]);
+        if (!allocate_effect(c, accepted)) return false;
+        for (int reg : {A6, A5, A4, A3, A2, A1, A0}) r[reg] = gsp_pop(c);
+    }
+    if (!accepted) { r[A14] = 0; c->z = 1; }
+    c->c = accepted;
+    return true;
+}
+
+bool play_table_sound(gsp_t *c)
+{
+    auto &r = c->r;
+    if (r[A0] & 0x1000u) {
+        native::hit(random_table);
+        save_register(c, r[A2]);
+        const auto row = effects.random_tables + (r[A0] ^ 0x1000u) * 32;
+        r[A2] = gsp_ld(c, row, 1);
+        r[A0] = rd_word(c, r[A2]);
+        r[A2] += c->fs[0];
+        { Frame draw(c); rndrng0(c); }
+        r[A0] = rd_word(c, r[A2] + r[A0] * 16);
+        r[A2] = restore_register(c);
+    }
+    return play_sound_effect(c);
+}
+
+bool play_wrestler_sound(gsp_t *c)
+{
+    auto &r = c->r;
+    save_register(c, r[A1]);
+    save_register(c, r[A4]);
+    const auto offset = (r[A0] & 0x7fffu) * 16;
+    const auto wrestler = rd_word(c, r[A10] + eq::plyr::WRESTLERNUM);
+    r[A2] = effects.wrestlers - effects.defaults;
+    const auto row = gsp_add(c, wrestler * gsp_zext(r[A2], c->fs[1]) + offset, effects.wrestlers, 0);
+    r[A0] = rd_word(c, row);
+    if (static_cast<int32_t>(r[A0]) < 0) {
+        native::hit(default_effect);
+        r[A0] = rd_word(c, gsp_add(c, effects.defaults, offset, 0));
+    }
+    r[A1] = r[A0];
+    set_result_flags(c, r[A0]);
+    if (r[A0]) {
+        if (!call_cpp<play_sound_effect>(c)) return false;
+    } else native::hit(no_effect);
+    r[A4] = restore_register(c);
+    r[A1] = restore_register(c);
+    return true;
+}
+
+void bind_sound_effects(const Symbols &s)
+{
+    bind_sound_port(s);
+    bind_random(s);
+    effects = {s("SOUNDSUP"), s("triple_sndtab"), s("triple_end"), s("__blk205#random_sound_tables"),
+               s("DEFAULT_SOUND_TABLE"), s("MASTER_SOUND_TABLE"), s("__blk261#okx"),
+               {{{s("chan1pri"), s("chan1dur"), s("chan1snd"), s("tsnd1")},
+                 {s("chan2pri"), s("chan2dur"), s("chan2snd"), s("tsnd2")},
+                 {s("chan3pri"), s("chan3dur"), s("chan3snd"), s("tsnd3")},
+                 {s("chan4pri"), s("chan4dur"), s("chan4snd"), s("tsnd4")}}}};
+}
+
+bool register_sound_effects(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_sound_effects(s);
+    const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("triple_sound"), [](gsp_t *c) { return play_sound_effect(c) ? returns(c) : 1; }},
+        {s("table_sound"), [](gsp_t *c) { return play_table_sound(c) ? returns(c) : 1; }},
+        {s("wrtable_sound"), [](gsp_t *c) { return play_wrestler_sound(c) ? returns(c) : 1; }},
+        {s("BLOCK_WOOSH"), [](gsp_t *c) { return block_woosh(c) ? returns(c) : 1; }}
+    };
+    if (!error.empty()) return false;
+    for (const auto &[address, handler] : entries) if (!gsp_native_register(address, 1, handler, "sound effect")) {
+        error = "cannot register sound effects";
+        return false;
+    }
+    return true;
+}
+} // namespace wwf::game

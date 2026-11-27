@@ -1,4 +1,5 @@
 // SELECT.ASM: position the frame and backing plate over the selected wrestler.
+#include "game/sound_effects.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/select_navigation.h"
@@ -90,7 +91,7 @@ bool draw_mugshot(gsp_t *c)
     return call(c, selection.bonus);
 }
 struct {
-    uint32_t sleeper, flash, timeout, waiting, sound;
+    uint32_t sleeper, flash, timeout, waiting;
     uint32_t preferred, which_player, speech, active, pcnt;
     uint32_t input_wake, sync_wake, flash_wake, picked_wake, color_wake, end;
 } cursor;
@@ -149,7 +150,7 @@ int display_selection(gsp_t *c, bool moved)
     if (moved) {
         const auto sound = static_cast<int32_t>(rd_word(c, c->r[A13] + kSelectDestination)) < 0
                                ? rd_word(c, c->r[A9] + 0xe0) : 0xddu;
-        if (!call(c, cursor.sound, {{A0, sound}})) return 1;
+        if (!call_cpp<play_sound_effect>(c, {{A0, sound}})) return 1;
         const Frame frame(c);
         if (!erase_mugshot(c)) return 1;
     }
@@ -222,7 +223,7 @@ int confirm(gsp_t *c)
     wr_word(c, c->r[A8], wrestler);
     wr_word(c, cursor.which_player + player * 16, wrestler);
     if (!create(c, eq::game::SEL_SPCH_PID1 + player, cursor.speech) ||
-        !call(c, cursor.sound, {{A0, rd_word(c, c->r[A9] + 0xf0)}})) return 1;
+        !call_cpp<play_sound_effect>(c, {{A0, rd_word(c, c->r[A9] + 0xf0)}})) return 1;
     wr_word(c, cursor.active, rd_word(c, cursor.active) & ~(player + 1));
     if (rd_word(c, cursor.pcnt) & 1) return start_pick_flash(c);
     return sleep(c, cursor.sleeper, 1, cursor.sync_wake);
@@ -283,13 +284,14 @@ int display_initial_selection(gsp_t *c) { return display_selection(c, false); }
 bool register_select_cursor(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_effects(s);
     bind_process_lists(s);
     bind_object_lists(s);
     selection = {s("crouton_pos_table"), s("kp_p1cursor"), s("scramble_table"), s("wrestler_mugs"), s("SELECT::name_tbl"),
                  s("civanic"), s("show_bonus_icons")};
     const auto position = s("__blk260#place_cursor");
     const auto erase = s("__blk260#erase_mugshot"), draw = s("__blk260#draw_mugshot"), name = s("__blk260#update_name");
-    cursor = {s("PRCSLP"), s("FLASHME"), s("time_out"), s("are_we_waiting_f"), s("triple_sound"),
+    cursor = {s("PRCSLP"), s("FLASHME"), s("time_out"), s("are_we_waiting_f"),
               s("player_pal_pref"), s("which_player"), s("call_wrestler_name"), s("active_flag"), s("PCNT"),
               s("SELECT::__blk260.waitloop.wake"), s("SELECT::__blk260.p1c.wake"), s("SELECT::__blk260.flashloop.wake"),
               s("SELECT::__blk260.lp.wake"), s("UTIL::FLASHME.wake"), s("SUCIDE")};

@@ -1,4 +1,5 @@
 // PROGRESS.ASM: camera flash processes during matches and on the prematch screens.
+#include "game/sound_effects.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/game.h"
@@ -107,7 +108,7 @@ int wake_flash(gsp_t *c)
     return --c->r[A8] ? flash_tick(c) : end_series(c);
 }
 struct {
-    uint32_t left, state, image, sound, first, second;
+    uint32_t left, state, image, first, second;
     uint32_t process, script, wake, discard, repeat;
 } camera;
 native::Probe game_flash("RANDOM_GAME_FLASHES"), ladder_flash("RANDOM_FLASHES"),
@@ -151,7 +152,7 @@ int camera_flash(gsp_t *c)
         if (roll_chance(c, 500)) {
             native::hit(shutter);
             const auto sound = 0x4a + roll(c, 2);
-            if (!call(c, camera.sound, {{A0, sound}, {A3, sound}})) return 1;
+            if (!call_cpp<play_sound_effect>(c, {{A0, sound}, {A3, sound}})) return 1;
         }
     }
     const auto script = rd_word(c, eq::gsp::HCOUNT) & 1u ? camera.second : camera.first;
@@ -212,13 +213,13 @@ int resume_flash_parent(gsp_t *c, uint32_t parent)
 bool register_arena_flashes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    bind_random(s);
+    bind_sound_effects(s);
     bind_process_lists(s);
     bind_object_lists(s);
     series_wake = s("PROGRESS::NO_CREATE_RANDOM_G.wake");
     camera_check_wake = s("WRESTLE2::__blk463.top.wake1");
     camera_cooldown_wake = s("WRESTLE2::__blk463.top.wake2");
-    camera = {s("WORLDTLX"), s("GAMSTATE"), s("flash1"), s("triple_sound"),
+    camera = {s("WORLDTLX"), s("GAMSTATE"), s("flash1"),
               s("FLASH_TYPE_1"), s("FLASH_TYPE_2"),
               s("DO_CROWD_FLASH"), s("CROWD_FLASH_ANIM"), s("PROGRESS::DO_CROWD_FLASH.wake"),
               s("dont_bother") - 48, s("ANIM_CROWD") - 48};

@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the match ladder doors, block images, palettes and scrolling.
+#include "game/sound_effects.h"
 #include "game/palette.h"
 #include "game/held_controls.h"
 #include "game/mproc.h"
@@ -205,7 +206,7 @@ bool init_blocks(gsp_t *c)
     return true;
 }
 struct {
-    uint32_t sound, speed, delay, display, idle, renderer, ignore, shake, watch_pal, powerup,
+    uint32_t speed, delay, display, idle, renderer, ignore, shake, watch_pal, powerup,
              shaker, close, powers, slide_wake, finish_wake, scroll_return;
 } door;
 constexpr uint32_t kNormalDelay = 20, kFastDelay = 200 / kNormalDelay;
@@ -224,7 +225,7 @@ int reset_renderer(gsp_t *c)
 int open_screen(gsp_t *c)
 {
     hit(start_open);
-    if (!call(c, door.sound, {{A0, 16}})) return 1;
+    if (!call_cpp<play_sound_effect>(c, {{A0, 16}})) return 1;
     c->r[A8] = rd_word(c, door.delay);
     c->r[A9] = 0u - rd_word(c, door.speed);
     return open_slide(c);
@@ -275,7 +276,7 @@ int close_screen(gsp_t *c)
         const Frame frame(c);
         if (!setup_ladder_logos(c)) return 1;
     }
-    if (!call(c, door.sound, {{A0, 0x35}})) return 1;
+    if (!call_cpp<play_sound_effect>(c, {{A0, 0x35}})) return 1;
     poll_held_controls(c);
     const bool accelerated = c->r[A0] != 0;
     if (accelerated) hit(fast);
@@ -294,7 +295,7 @@ int wait_for_powers(gsp_t *c)
 int close_slide_wake(gsp_t *c)
 {
     if (--c->r[A8]) return close_slide(c);
-    if (!call(c, door.sound, {{A0, 0xa5}})) return 1;
+    if (!call_cpp<play_sound_effect>(c, {{A0, 0xa5}})) return 1;
     if (rd_word(c, door.delay) == kFastDelay) return wait_for_powers(c);
     hit(impact);
     {
@@ -325,10 +326,11 @@ int close_ladder_from_scroll(gsp_t *c)
 bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_effects(s);
     bind_palette_allocation(s);
     bind_held_controls(s);
     bind_process_lists(s);
-    door = {s("triple_sound"), s("WHAT_SPEED"), s("WHAT_DELAY"), s("WHICH_SCREEN"), s("DUMRETS"),
+    door = {s("WHAT_SPEED"), s("WHAT_DELAY"), s("WHICH_SCREEN"), s("DUMRETS"),
             s("BLAST_OUT_PROGRESS_TRANS"), s("IGNORE_SPECIAL"), s("SCREEN_SHAKE"), s("LOOK_FOR_PALS"),
             s("powerup_check"),
             s("SHAKE_MY_WORLD"), s("CLOSE_PROGRESS_SCREEN"), s("JUST_LOOK_FOR_POWERS"),

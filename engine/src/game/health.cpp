@@ -1,4 +1,5 @@
 // LIFEBAR.ASM: damage scaling, shared health and a wrestler's death.
+#include "game/sound_effects.h"
 #include "game/lifebar.h"
 #include "game/display.h"
 #include "game/ladder_match.h"
@@ -12,7 +13,7 @@ namespace P = eq::plyr;
 namespace L = eq::lifebar_asm;
 struct {
     uint32_t meters, roster, rumble, multiplier, buddy, status, speed, clock, actual, modifiers;
-    uint32_t flash, remaining, counter, sound, convulsions, falls;
+    uint32_t flash, remaining, counter, convulsions, falls;
 } health;
 native::Probe shared("adjust_health: shared meter"), friendly("adjust_health: teammate damage"),
     combo_hit("adjust_health: combo damage"), amplified("adjust_health: damage multiplier"),
@@ -122,7 +123,7 @@ bool finish_death(gsp_t *c)
         gsp_st(c, r[A13] + P::I_WILL_DIE, 0, 1);
         return true;
     }
-    if (!call(c, health.sound, {{A0, 0x34}})) return false;
+    if (!call_cpp<play_sound_effect>(c, {{A0, 0x34}})) return false;
     const auto victim = r[A13];
     gsp_st(c, victim + P::ROLL_POS, 0, 0);
     r[A10] = gsp_ld(c, victim + P::WHOHITME, 1);
@@ -168,6 +169,7 @@ bool finish_death(gsp_t *c)
 
 void bind_health_adjustment(const Symbols &s)
 {
+    bind_sound_effects(s);
     bind_ladder_match(s);
     bind_life_data(s);
     bind_process_lists(s);
@@ -175,7 +177,7 @@ void bind_health_adjustment(const Symbols &s)
     bind_display_dma(s);
     health = {s("life_data"), s("process_ptrs"), s("royal_rumble"), s("DAM_MULT"), s("buddy_mode_on"), s("PSTATUS"),
         s("speed_adjustment"), s("PCNT"), s("__blk314#actual_plyrnum"), s("__blk314#damage_mod_table"), s("flash_obj"),
-        s("wrestler_count"), s("wrestler_count_proc"), s("triple_sound"), s("convulse_t"), s("fallbacks_t")};
+        s("wrestler_count"), s("wrestler_count_proc"), s("convulse_t"), s("fallbacks_t")};
 }
 
 bool adjust_health(gsp_t *c)

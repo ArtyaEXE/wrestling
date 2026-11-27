@@ -1,5 +1,6 @@
 #include "machine/machine.h"
 #include "palette_calls.h"
+#include "../sound_writes.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -24,7 +25,9 @@ int check_cursor()
     if (mod == gsp_modules + gsp_nmodules) return 2;
     const auto sl = sym("PRCSLP"), snd = sym("triple_sound"), suicide = sym("SUCIDE");
     using State = std::array<uint32_t, 35>;
-    unsigned count = 0;
+    unsigned count = 0, board_writes = 0;
+    sound_bench::Output sound;
+    sound.attach(m);
     for (auto addr : {hi, flash})
         for (unsigned choice : {0u, 1u, 2u, 3u, 0xfffffffdu})
             for (unsigned picked : {0u, 1u})
@@ -50,6 +53,7 @@ int check_cursor()
                                     gsp_wr(&c, sprite + 0xf0, 16, (i % 2) ? 0x8000 : 0x4192);
                                     gsp_wr(&c, sprite + 0xb0, 16, (pair & (1u << (i / 2))) ? 440 : 349);
                                 }
+                                sound_bench::prepare(m);
                                 c.pc = addr;
                                 c.budget = 500000;
                                 auto initial = c;
@@ -62,7 +66,8 @@ int check_cursor()
                                             continue;
                                         }
                                         if (c.pc == snd) {
-                                            prompt_bench::sound<true>(&c);
+                                            const auto back = gsp_rd(&c, c.r[15], 32);
+                                            if (!gsp_run_until(&c, snd, back)) return false;
                                             continue;
                                         }
                                         State e{};
@@ -84,24 +89,29 @@ int check_cursor()
                                 };
                                 std::vector<State> actual, want;
                                 gsp_native_clear();
-                                prompt_bench::sounds.clear();
+                                sound.writes.clear();
                                 if (!run(want)) return 2;
-                                const auto sounds = prompt_bench::sounds;
-                                prompt_bench::sounds.clear();
+                                const auto sounds = sound.writes;
+                                board_writes += unsigned(sounds.size());
+                                sound.writes.clear();
                                 auto expected = m.ram;
                                 auto wanted = c;
                                 std::copy(ram.begin(), ram.end(), m.ram.begin());
                                 c = initial;
                                 if (!game::register_match_prompt(sym, error)) return 2;
-                                if (!gsp_native_register(snd, 1, prompt_bench::sound<true>, "bench sound")) return 2;
+                                sound_bench::prepare(m);
                                 if (!run(actual)) return 2;
-                                if (!gsp_native_find(addr)->calls || actual != want || sounds != prompt_bench::sounds || !prompt_bench::same_ram(m.ram, expected, std::min(initial.r[15], c.r[15])) ||
+                                if (!gsp_native_find(addr)->calls || actual != want || sounds != sound.writes || !prompt_bench::same_ram(m.ram, expected, std::min(initial.r[15], c.r[15]), sounds) ||
                                     std::memcmp(c.r, wanted.r, sizeof c.r) ||
                                     gsp_get_st(&c) != gsp_get_st(&wanted)) {
                                     printf("mismatch addr=%x status=%u button=%u ticks=%u RAM=%d events=%zu/%zu "
                                            "final st=%x/%x\n",
                                            addr, choice, shared, pair, m.ram == expected, actual.size(),
                                            want.size(), gsp_get_st(&c), gsp_get_st(&wanted));
+                                    for (unsigned j = 0; j < 32; ++j) if (c.r[j] != wanted.r[j])
+                                        std::fprintf(stderr, "cursor register %u %08x/%08x\n", j, c.r[j], wanted.r[j]);
+                                    if (sound.writes != sounds) std::fprintf(stderr, "cursor board writes differ: %zu/%zu\n",
+                                                                             sound.writes.size(), sounds.size());
                                     for (size_t j = 0; j < std::min(actual.size(), want.size()); j++)
                                         if (actual[j] != want[j]) {
                                             printf("event %zu target %08x expected %08x\n", j, actual[j][0],
@@ -116,5 +126,5 @@ int check_cursor()
                                 count++;
                             }
     printf("%u complete flows match external calls, registers, flags, RAM and process return\n", count);
-    return 0;
+    return board_writes ? 0 : 2;
 }

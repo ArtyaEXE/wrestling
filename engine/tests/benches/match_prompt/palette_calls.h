@@ -1,5 +1,6 @@
 #pragma once
 #include "../palette_fixture.h"
+#include "../sound_writes.h"
 #include "game/game.h"
 #include "machine/machine.h"
 #include <algorithm>
@@ -8,21 +9,14 @@
 
 namespace prompt_bench {
 
-
-inline std::vector<std::array<uint32_t, 2>> sounds;
-template<bool Clobber>
-int sound(gsp_t *c)
+inline bool same_ram(const std::vector<uint8_t> &ram, const std::vector<uint8_t> &other, uint32_t live_sp,
+                     const std::vector<sound_bench::Write> &writes = {})
 {
-    sounds.push_back({c->r[wwf::game::A0], c->r[wwf::game::SP]});
-    if (Clobber) {
-        c->r[wwf::game::A0] = 0xa5a5;
-        c->r[wwf::game::A1] = 0x5a5a;
-    }
-    return wwf::game::returns(c);
-}
-
-inline bool same_ram(const std::vector<uint8_t> &ram, const std::vector<uint8_t> &other, uint32_t live_sp)
-{
-    return palette_fixture::same_live_ram(ram, other, live_sp);
+    auto bottom = live_sp - 64 * 8;
+    // After each observed write SNDSND pushes one more return word to call poll_sirq.
+    for (const auto &event : writes) bottom = std::min(bottom, event[1] - 32);
+    const auto first = (bottom - wwf::machine::kRamBase) / 8, top = (live_sp - wwf::machine::kRamBase) / 8;
+    return std::equal(ram.begin(), ram.begin() + first, other.begin()) &&
+           std::equal(ram.begin() + top, ram.end(), other.begin() + top);
 }
 } // namespace prompt_bench

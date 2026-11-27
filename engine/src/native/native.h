@@ -216,7 +216,6 @@ bool register_secret_actions(const SymbolLookup &sym, std::string &error);
 bool register_rets_blocks(const SymbolLookup &sym, std::string &error);
 bool register_ropes(const SymbolLookup &sym, std::string &error);
 bool register_anim_draw(const SymbolLookup &sym, std::string &error);
-bool register_sound(const SymbolLookup &sym, std::string &error);
 // holds.cpp: DOINK bozo_check (leaf: C=1 a reversal).
 bool bozo_check(gsp_t *c, Blocks &blk);
 bool register_holds(const SymbolLookup &sym, std::string &error);
@@ -245,9 +244,6 @@ bool change_anim1a(gsp_t *c, Blocks &blk);       // a13, a0 = script: switch and
 bool change_anim2(gsp_t *c, Blocks &blk);
 bool change_anim2a(gsp_t *c, Blocks &blk);
 // DCSSOUND (sound.cpp)
-bool triple_sound(gsp_t *c, Blocks &blk);        // a0 = sound -> carry: sent
-bool table_sound(gsp_t *c, Blocks &blk);         // a0 = sound or random table (bit 12)
-bool block_woosh(gsp_t *c, Blocks &blk);         // the block sound
 bool set_collision_boxes(gsp_t *c, Blocks &blk); // COLLIS: a13's collision box from its image and mode
 
 }  // namespace wwf::native

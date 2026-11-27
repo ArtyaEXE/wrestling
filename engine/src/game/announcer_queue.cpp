@@ -1,4 +1,5 @@
 // DCSSOUND.ASM: the announcer queue and crowd response processes.
+#include "game/sound_effects.h"
 #include "game/sound_port.h"
 #include "game/announcer_voice.h"
 #include "game/announcer_queue.h"
@@ -8,7 +9,7 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t process, read, write, first, end, endless, channels, effect;
+    uint32_t process, read, write, first, end, endless, channels;
     uint32_t sleep, loop, voice_wake, effect_wake;
 } queue;
 uint32_t max_clip;
@@ -125,7 +126,7 @@ int announce(gsp_t *c)
     const bool spoken = !(c->n ^ c->v);
     native::hit(spoken ? voice : effect);
     if (!call_cpp<stop_endless_sound>(c)) return 1;
-    if (!(spoken ? call_cpp<play_announcer_voice>(c) : call(c, queue.effect))) return 1;
+    if (!(spoken ? call_cpp<play_announcer_voice>(c) : call_cpp<play_sound_effect>(c))) return 1;
     return sleep(c, queue.sleep, c->r[A0], spoken ? queue.voice_wake : queue.effect_wake);
 }
 } // namespace
@@ -198,7 +199,7 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
     bind_sound_port(s);
     queue = {s("ANNOUNCE_VOICE"), s("CURRENT_ANN_QUEUE"), s("NEXT_ANN_QUEUE"), s("ANNOUNCE_QUEUE"),
              s("EOF_ANNOUNCE_QUEUE"), s("ENDLESS_SOUND"), s("WHICH_CHANNEL"),
-             s("triple_sound"), s("PRCSLP"), s("PRCLSP"), s("DCSSOUND::NO_RESET_QUEUE2.wake"), s("DCSSOUND::DO_TRIPLE_SOUND.wake")};
+             s("PRCSLP"), s("PRCLSP"), s("DCSSOUND::NO_RESET_QUEUE2.wake"), s("DCSSOUND::DO_TRIPLE_SOUND.wake")};
     bind_voice_queue(s);
     bind_process_lists(s);
     crowd = {s("crowd_dummy_exists"), s("CROWD_DUMMY"), s("DCSSOUND::CROWD_DUMMY.wake"), s("SUCIDE"), s("crowd_cheer")};

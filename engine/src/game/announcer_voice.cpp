@@ -1,4 +1,5 @@
 // DCSSOUND.ASM chooses the announcer for a clip and lets a new line interrupt the same speaker.
+#include "game/sound_effects.h"
 #include "game/announcer_voice.h"
 #include "game/sound_port.h"
 #include <array>
@@ -8,7 +9,7 @@ namespace {
 struct Speaker { uint32_t channel, duration; };
 struct Track { uint32_t priority, duration; };
 struct {
-    uint32_t table, first, vince_end, randy_end, howard_end, more_jerry, end, triple_sound;
+    uint32_t table, first, vince_end, randy_end, howard_end, more_jerry, end;
     Speaker vince, randy, howard;
     std::array<Track, 4> tracks;
 } voices;
@@ -96,7 +97,7 @@ bool play_announcer_voice(gsp_t *c)
         if (!replace_voice(c)) return false;
     } else {
         native::hit(fresh);
-        if (!call(c, voices.triple_sound)) return false;
+        if (!call_cpp<play_sound_effect>(c)) return false;
         gsp_st(c, r[A2], 0, r[A14]);
         set_result_flags(c, r[A14]);
         r[A0] = r[A14] & 0xffu;
@@ -109,9 +110,9 @@ bool play_announcer_voice(gsp_t *c)
 
 void bind_announcer_voice(const Symbols &s)
 {
-    bind_sound_port(s);
+    bind_sound_effects(s);
     voices = {s("triple_sndtab"), s("announcer_start"), s("vince_end"), s("randy_end"), s("howards_end"),
-              s("more_jerry"), s("triple_end"), s("triple_sound"), {s("vincechan"), s("vincedur")},
+              s("more_jerry"), s("triple_end"), {s("vincechan"), s("vincedur")},
               {s("randychan"), s("randydur")}, {s("howardchan"), s("howarddur")},
               {{{s("chan1pri"), s("chan1dur")}, {s("chan2pri"), s("chan2dur")},
                 {s("chan3pri"), s("chan3dur")}, {s("chan4pri"), s("chan4dur")}}}};

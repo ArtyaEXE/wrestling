@@ -1,4 +1,5 @@
 // PROGRESS.ASM: stepping arena and crowd animations and updating their display objects.
+#include "game/sound_effects.h"
 #include "game/mproc.h"
 #include "game/palette.h"
 #include "xlat/eq.h"
@@ -8,7 +9,7 @@ bool resume_pin_flash(gsp_t *c, uint32_t parent);
 namespace {
 constexpr uint32_t kScriptTime = 32, kScriptFrame = 48;
 struct { uint32_t animate, image, sleep, wake, error; } crowd;
-struct { uint32_t palette, script, after, wake, sound_wake, sound, die; } combo;
+struct { uint32_t palette, script, after, wake, sound_wake, die; } combo;
 native::Probe flash_again("FLASH_COMBO: restart animation"), flash_pause("FLASH_COMBO: pause between flashes"),
               combo_sound("DO_COMBO_SOUND: delayed sound");
 native::Probe tick("ANIM_CROWD: a tick"), frame("ANIM_CROWD: a new frame"),
@@ -141,7 +142,7 @@ int play_combo_sound(gsp_t *c)
 {
     native::hit(combo_sound);
     c->r[A0] = 3;
-    if (!call(c, combo.sound)) return 1;
+    if (!call_cpp<play_sound_effect>(c)) return 1;
     return die(c, combo.die);
 }
 
@@ -201,10 +202,11 @@ int start_crowd_animation(gsp_t *c, uint32_t parent)
 bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_effects(s);
     bind_process_lists(s);
     bind_palette_allocation(s);
     combo = {s("COMBO_P"), s("COMBO_FLASH_ANIM"), s("LIFEBAR::DO_COMBO_FLASH_AGAIN.after_anim_crowd"),
-             s("LIFEBAR::DO_COMBO_FLASH_AGAIN.wake"), s("LIFEBAR::DO_COMBO_SOUND.wake"), s("triple_sound"), s("SUCIDE")};
+             s("LIFEBAR::DO_COMBO_FLASH_AGAIN.wake"), s("LIFEBAR::DO_COMBO_SOUND.wake"), s("SUCIDE")};
     audience = {s("GAMSTATE"), s("dirqcnt")};
     spectators[0] = {"DO_JASON_CROWD", s("DO_JASON_CROWD"), s("DO_JASON_CROWD_MOVE"),
                      s("PROGRESS::DO_JASON_CROWD_MOVE.wake"), {s("JASON_CROWD_ANIM1"), s("JASON_CROWD_ANIM2")},

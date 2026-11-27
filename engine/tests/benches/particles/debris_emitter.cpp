@@ -1,14 +1,7 @@
 #include "effect_bench.h"
+#include "../sound_writes.h"
 #include <vector>
 
-namespace {
-std::vector<uint32_t> sounds;
-int observe_sound(gsp_t *c)
-{
-    sounds.push_back(c->r[wwf::game::A0]);
-    return 0; // Continue through the real sound routine after recording its argument.
-}
-}
 int check_debris_emitter()
 {
     using namespace particle_bench;
@@ -18,11 +11,13 @@ int check_debris_emitter()
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
     const auto owner = a.symbol("SPRCSTR"), parent = owner + 2 * eq::mproc::SPRCSIZ;
     const auto start = a.symbol("react_debris"), wake = a.symbol("__blk1089#skp");
+    unsigned board_writes = 0;
     for (unsigned preset = 0; preset < 8; ++preset) for (unsigned gate : {0u, 1u, 2u, 3u, 4u}) {
         const unsigned count = gate == 2 ? 30 : (gate == 3 ? 29 : 1);
         const unsigned wrestler[] = {0, 1, 2, 3, 4, 5, 6, 8};
         for (auto *m : {&a, &b}) {
             if (!m->load_state("ladder.state") || !hooks(*m, false)) return 2;
+            sound_bench::prepare(*m);
             auto &c = m->cpu;
             c.st_rest &= ~GSP_ST_IE;
             c.r[A11] = owner;
@@ -50,17 +45,17 @@ int check_debris_emitter()
         auto entry = start;
         for (unsigned tick = 0; ; ++tick) {
             uint32_t next[2]{};
-            std::vector<uint32_t> expected_sounds;
+            std::vector<sound_bench::Write> expected_sounds;
             for (auto *m : {&a, &b}) {
                 auto sym = [&](const char *name) { return m->symbol(name); };
-                if (!hooks(*m, false) || (m == &b && !register_particle_debris(sym, error)) ||
-                    !gsp_native_register(sym("triple_sound"), 1, observe_sound, "observe sound")) return 2;
-                sounds.clear();
+                if (!hooks(*m, false) || (m == &b && !register_particle_debris(sym, error))) return 2;
+                sound_bench::Output sound;
+                sound.attach(*m);
                 auto &c = m->cpu;
                 if (!gsp_run_until(&c, entry, kGspBack)) return m == &a ? 2 : 1;
                 next[m == &b] = slept ? gsp_pop(&c) : 0u;
-                if (m == &a) expected_sounds = sounds;
-                else if (sounds != expected_sounds) return 1;
+                if (m == &a) { expected_sounds = sound.writes; board_writes += unsigned(sound.writes.size()); }
+                else if (sound.writes != expected_sounds) return 1;
                 if (m == &b && (!gsp_native_find(entry) || !gsp_native_find(entry)->calls)) return 2;
             }
             if (next[0] != next[1] || !same(a, b)) {
@@ -73,5 +68,5 @@ int check_debris_emitter()
             entry = wake;
         }
     }
-    return 0;
+    return board_writes ? 0 : 2;
 }

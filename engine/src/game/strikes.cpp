@@ -10,6 +10,7 @@
 //
 // Every chain and move is reachable from the original's code (call a0 from a button table): each address has its
 // native entry. The registers and flags are the original's.
+#include "game/sound_effects.h"
 #include <string>
 #include <unordered_map>
 
@@ -56,7 +57,7 @@ struct Prog {
 #include "xlat/moves.inc"
 
 struct Addr {
-    uint32_t get_opp_plyrmode, table_sound;
+    uint32_t get_opp_plyrmode;
 } A;
 
 std::unordered_map<uint32_t, const Chain *> chains;
@@ -164,7 +165,7 @@ End run_prog(gsp_t *c, const Prog &p, uint32_t &addr)
                     break;
                 }
             }
-            if (!call(c, A.table_sound)) return End::Stopped;
+            if (!call_cpp<play_table_sound>(c)) return End::Stopped;
             break;
         case SETMODE:  // a0 kept (PUSH / PULL)
             hit(p_setmode);
@@ -330,7 +331,8 @@ int entry(gsp_t *c)
 bool register_strikes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    A = {s("get_opp_plyrmode"), s("table_sound")};
+    bind_sound_effects(s);
+    A = {s("get_opp_plyrmode")};
     if (!error.empty()) return false;
     for (const Chain &k : kChains) chains[k.addr] = &k;
     for (const Prog &p : kProgs) progs[p.addr] = &p;

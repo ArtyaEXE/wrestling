@@ -1,4 +1,5 @@
 // SPECIAL.ASM: hit reactions scatter fragments with their own motion, animation and shadows.
+#include "game/sound_effects.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/particles.h"
@@ -15,7 +16,7 @@ constexpr uint32_t rx = 48, ry = 64, rz = 80, vx = 96, vy = 128, vz = 160;
 constexpr uint32_t rvx = 192, rvy = 224, rvz = 256, gravity = 288, life = 320, random_life = 336;
 }
 struct {
-    uint32_t count, sound, sound_table, presets, art, taker_pin, child, wake, sleeper, end;
+    uint32_t count, sound_table, presets, art, taker_pin, child, wake, sleeper, end;
     uint32_t bounce, bat_bounce, child_wake;
 } debris;
 native::Probe rejected("react_debris: chance rejected"), crowded("react_debris: at capacity"),
@@ -40,7 +41,7 @@ bool emit_fragment(gsp_t *c)
         if (c->r[A1] == debris.taker_pin) {
             native::hit(bat);
             for (auto reg : {A1,A2,A3,A4,A5,A6,A7,A8,A9,A10,A14}) gsp_push(c, c->r[reg]);
-            if (!call(c, debris.sound, {{A0, 0xcf}})) return false;
+            if (!call_cpp<play_sound_effect>(c, {{A0, 0xcf}})) return false;
             for (auto reg : {A14,A10,A9,A8,A7,A6,A5,A4,A3,A2,A1}) c->r[reg] = gsp_pop(c);
             index = 8 * 32;
         }
@@ -102,7 +103,7 @@ int start_debris(gsp_t *c)
     if (c->r[A0]) {
         c->r[A10] += particle_random(c, c->r[A0]) * 16;
         c->r[A0] = observed(c, rd_word(c, c->r[A10]));
-        if (c->r[A0] && !call(c, debris.sound)) return 1;
+        if (c->r[A0] && !call_cpp<play_sound_effect>(c)) return 1;
     }
     c->r[A10] = rd_long(c, debris.presets + 32 * rd_word(c, c->r[A8] + 16));
     c->r[A8] += 32;
@@ -217,9 +218,10 @@ int start_fragment(gsp_t *c)
 bool register_particle_debris(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_effects(s);
     bind_process_lists(s);
     bind_random(s);
-    debris = {s("debris_count"), s("triple_sound"), s("WHICH_DEBRIS_SOUND"), s("__blk1089#debris_table"),
+    debris = {s("debris_count"), s("WHICH_DEBRIS_SOUND"), s("__blk1089#debris_table"),
               s("debris_anims"), s("und_4_pin2_anim"), s("react_debris2"), s("__blk1089#skp"), s("PRCSLP"), s("SUCIDE"),
               s("sp_standard_bounce"), s("__blk703#bat_bounce"), s("SPECIAL::__blk1116.lp.wake")};
     const auto start = s("react_debris");

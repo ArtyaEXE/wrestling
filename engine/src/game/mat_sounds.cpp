@@ -1,10 +1,11 @@
 // DCSSOUND.ASM chooses the sound-board commands for walking, running and landing.
+#include "game/sound_effects.h"
 #include "game/mat_sounds.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
-uint32_t bounce, run, heavy, send;
+uint32_t bounce, run, heavy;
 native::Probe landed("SMALL_BOUNCE"), stepped("SMALL_RUN"), impact("HIT_THE_MAT"), walking("WALK_SOUND");
 
 bool choose_sound(gsp_t *c, uint32_t table)
@@ -15,7 +16,7 @@ bool choose_sound(gsp_t *c, uint32_t table)
     c->r[A0] = rd_word(c, address);
     GSP_NZ(c, c->r[A0]);
     c->v = 0;
-    return call(c, send); // triple_sound still has a Blocks entry.
+    return call_cpp<play_sound_effect>(c);
 }
 
 } // namespace
@@ -38,7 +39,7 @@ bool play_heavy_landing(gsp_t *c)
     c->r[A0] = 0xc1;
     GSP_NZ(c, c->r[A0]);
     c->v = 0;
-    if (!call(c, send)) return false;
+    if (!call_cpp<play_sound_effect>(c)) return false;
     return choose_sound(c, heavy);
 }
 
@@ -55,7 +56,7 @@ bool play_walking_step(gsp_t *c)
         GSP_NZ(c, c->r[A0]);
         c->v = 0;
     }
-    return call(c, send);
+    return call_cpp<play_sound_effect>(c);
 }
 
 void bind_mat_sounds(const Symbols &s)
@@ -64,7 +65,7 @@ void bind_mat_sounds(const Symbols &s)
     bounce = s("small_bounce_sounds");
     run = s("small_run_sounds");
     heavy = s("MAT_HITS");
-    send = s("triple_sound");
+    bind_sound_effects(s);
 }
 
 bool register_mat_sounds(const SymbolLookup &sym, std::string &error)

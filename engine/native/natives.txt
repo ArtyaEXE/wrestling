@@ -653,10 +653,10 @@ animate_wrestler2
 
 # DCSSOUND (src/native/sound.cpp)
 table_sound
+wrtable_sound
 triple_sound
 SNDSND
 BLOCK_WOOSH
-0xFF8AD740   # triple_sound: return of callr SNDSND
 
 # wrestlers' button handlers: src/game/strikes.cpp (the addresses come from tools/xlat/xmoves.py); round_award
 round_award
@@ -2214,7 +2214,6 @@ bozo_check
 0xFF8B6450   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B6610   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B6E80   # rets block: DCSSOUND: after calla triple_sound
-0xFF8B6F10   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B70D0   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B7230   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B7430   # rets block: DCSSOUND: after calla triple_sound

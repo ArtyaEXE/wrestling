@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the pre-match title and play-mode prompts.
+#include "game/sound_effects.h"
 #include "game/palette.h"
 #include "game/held_controls.h"
 #include "game/mproc.h"
@@ -10,7 +11,7 @@ namespace wwf::game {
 namespace {
 struct {
     uint32_t objects, sleep, top_plate, white_plate, yellow_text, white_text;
-    uint32_t cursors, sound, suicide, palette_cycle;
+    uint32_t cursors, suicide, palette_cycle;
     uint32_t world_y, background_update, question_type;
 } prompt;
 uint32_t text_dim, text_next, after_flash_return;
@@ -98,7 +99,7 @@ bool position_cursors(gsp_t *c)
         c->r[A2] = rd_word(c, cursor + eq::display::OYPOS);
         if (c->r[A2] != row) {
             native::hit(cursorMoved);
-            if (!call(c, prompt.sound, {{A0, 0xc7}}, 3)) return false;
+            if (!call_cpp<play_sound_effect>(c, {{A0, 0xc7}}, 3)) return false;
         }
         wr_word(c, cursor + eq::display::OYPOS, row);
         c->r[A0] = rd_long(c, c->r[A8]);
@@ -138,7 +139,7 @@ int start_cursor_flash(gsp_t *c)
     }
     c->r[A10] = prompt.cursors;
     if (c->r[A11]) c->r[A10] = gsp_add(c, c->r[A10], 64, 0);
-    if (!call(c, prompt.sound, {{A0, 0xcb}})) return 1;
+    if (!call_cpp<play_sound_effect>(c, {{A0, 0xcb}})) return 1;
     c->r[A9] = rd_long(c, c->r[A10]);
     c->r[A14] = 0x0101;
     gsp_st(c, c->r[A9] + eq::display::OCONST, 0, c->r[A14]);
@@ -228,14 +229,14 @@ int show_question(gsp_t *c)
     c->r[A9] = rd_word(c, prompt.question_type);
     if (c->r[A9] && !call(c, question.make_cursors)) return 1;
     c->r[A9] = c->r[A10] = 0;
-    if (!call(c, question.screen_relative_off) || !call(c, prompt.sound, {{A0, 18}})) return 1;
+    if (!call(c, question.screen_relative_off) || !call_cpp<play_sound_effect>(c, {{A0, 18}})) return 1;
     return scroll_prompt(c);
 }
 
 int wait_choice(gsp_t *c)
 {
     if (c->r[A10] != c->r[A9]) {
-        if (!call(c, prompt.sound, {{A0, 0xc7}})) return 1;
+        if (!call_cpp<play_sound_effect>(c, {{A0, 0xc7}})) return 1;
         c->r[A10] = c->r[A9];
         Frame highlight_frame(c);
         if (!highlight_prompt(c)) return 1;
@@ -261,7 +262,7 @@ int record_choice(gsp_t *c)
     wr_word(c, two_players ? question.rumble : question.belt, c->r[A9]);
     const auto audit = two_players ? (c->r[A9] ? eq::audit::AUD_ROYALRUM : eq::audit::AUD_HEADTOHEAD)
                                   : (c->r[A9] ? eq::audit::AUD_WWF : eq::audit::AUD_INTERCON);
-    if (!call(c, question.audit, {{A0, audit}}) || !call(c, prompt.sound, {{A0, 0xcb}})) return 1;
+    if (!call(c, question.audit, {{A0, audit}}) || !call_cpp<play_sound_effect>(c, {{A0, 0xcb}})) return 1;
     c->r[A12] -= 32;
     wr_long(c, c->r[A12], after_pick);
     return start_flash(c);
@@ -359,6 +360,7 @@ int return_from_independent_choice(gsp_t *c, uint32_t parent)
 bool register_match_prompt(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_effects(s);
     bind_palette_allocation(s);
     bind_held_controls(s);
     bind_process_lists(s);
@@ -370,7 +372,7 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
     cursor_next = s("PROGRESS::__blk462.fp_loop.wake2");
     palette_wake = s("PROGRESS::__blk423.pc_loop.wake");
     prompt = {s("sel_objects"), s("PRCSLP"), s("DPLT_P2P"), s("DPLT_W_P"), s("WSF_Y_P"), s("WSF_W_P"),
-              s("pcurs_obj"), s("triple_sound"), s("SUCIDE"), s("palette_cycle"), s("WORLDTLY"), s("BGND_UD1"),
+              s("pcurs_obj"), s("SUCIDE"), s("palette_cycle"), s("WORLDTLY"), s("BGND_UD1"),
               s("question_type")};
     question = {s("belt_type"), s("royal_rumble"), s("MVEBAR_R"), s("SHADOW01"),
                 s("DPLT_P_P"), s("JUDDER_SHADOW"), s("hscore_colcyc"), s("setup_message"), s("print_string_C2"),

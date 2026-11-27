@@ -10,6 +10,7 @@
 // works in the machine's registers too (`a0`.. below are them), as the original leaves them; also after the routines
 // it calls (original or native), which change them as they do there. The original's quirks stay: after a first
 // bounce off a rope A7 (the blocked directions) holds the new x velocity, ORed with the rope's bit.
+#include "game/sound_effects.h"
 #include <string>
 
 #include "game/lifebar.h"
@@ -31,7 +32,7 @@ struct Addr {
     uint32_t pcnt, vln_left_rope, vln_right_rope, vln_left_fence, vln_right_fence, vln_left_matedge2,
         vln_right_matedge2, fall_back_tbl, bncoff_gate;
     uint32_t ck_climb_in_top, ck_climb_in_bot,
-        ck_climb_in_side, rope_command, triple_sound, ditch_getup_meter, change_wrestler,
+        ck_climb_in_side, rope_command, ditch_getup_meter, change_wrestler,
         change_anim1a;
     uint32_t entry;
 } A;
@@ -82,7 +83,7 @@ bool wobble(gsp_t *c, Regs &r, uint32_t rope, bool keep)
     const uint32_t a0 = r.a0, a5 = r.a5, saved = keep ? 64 : 0;
     c->r[SP] -= saved;
     bool ok = call(c, A.rope_command, {{A0, rope}, {A2, 1}, {A1, G::ROPE_BOUNCEIO}}) &&
-              call(c, A.triple_sound, {{A0, 0x3C}});
+              call_cpp<play_sound_effect>(c, {{A0, 0x3C}});
     c->r[SP] += saved;
     if (keep) r.a0 = a0, r.a5 = a5;
     return ok;
@@ -374,7 +375,7 @@ bool after_outside(gsp_t *c, Regs &r)
         if (!((r.a14 >> G::MOVE_UP_BIT) & 1)) r.a0 += 32;
         r.a0 = rd_long(c, A.bncoff_gate + r.a0);
     }
-    if (!call(c, A.change_anim1a) || !call(c, A.triple_sound, {{A0, 0xC5}})) return false;
+    if (!call(c, A.change_anim1a) || !call_cpp<play_sound_effect>(c, {{A0, 0xC5}})) return false;
     r.a14 = rd_long(c, A.pcnt);
     wr_long(c, r.a13 + P::HIT_GATE_TIME, r.a14);
     if (!call_cpp<adjust_health>(c,
@@ -411,12 +412,13 @@ void confine_wrestler(gsp_t *c)
 bool register_confine(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_effects(s);
     bind_health_adjustment(s);
     bind_climb_exits(s);
     A = {s("PCNT"), s("vln_left_rope"), s("vln_right_rope"), s("vln_left_fence"), s("vln_right_fence"),
          s("vln_left_matedge2"), s("vln_right_matedge2"), s("fall_back_tbl"), s("bncoff_gate"),
          s("ck_climb_in_top"),
-         s("ck_climb_in_bot"), s("ck_climb_in_side"), s("rope_command"), s("triple_sound"),
+         s("ck_climb_in_bot"), s("ck_climb_in_side"), s("rope_command"),
          s("ditch_getup_meter"), s("change_wrestler"), s("change_anim1a"), s("confine_wrestler")};
     if (!error.empty()) return false;
     if (!gsp_native_register(A.entry, 1, entry, "confine_wrestler (C++)")) {

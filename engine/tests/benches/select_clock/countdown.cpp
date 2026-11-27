@@ -1,4 +1,5 @@
 #include "game/game.h"
+#include "../sound_writes.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include <algorithm>
@@ -15,18 +16,11 @@ using namespace game;
 
 enum class Stop { none, sleep, die };
 Stop stopped;
-std::vector<uint32_t> sound;
 int at_sleep(gsp_t *c) { stopped = Stop::sleep; c->pc = kGspBack; return 1; }
 int at_die(gsp_t *c) { stopped = Stop::die; c->pc = kGspBack; return 1; }
-int at_sound(gsp_t *c)
-{
-    sound.insert(sound.end(), {c->r[A0], c->r[A14], c->r[SP]});
-    return returns(c);
-}
-
 struct Result {
     std::vector<std::array<uint32_t, 38>> ticks;
-    std::vector<uint32_t> sounds;
+    std::vector<sound_bench::Write> sounds;
     std::vector<uint8_t> ram;
     std::vector<uint16_t> palette;
 };
@@ -47,9 +41,10 @@ bool run(machine::Machine &m, bool digits, bool cpp, Result &out)
         return false;
     }
     if (!gsp_native_register(sym("PRCSLP"), 1, at_sleep, "bench sleep") ||
-        !gsp_native_register(sym("SUCIDE"), 1, at_die, "bench die") ||
-        !gsp_native_register(sym("triple_sound"), 1, at_sound, "bench sound")) return false;
-    sound.clear();
+        !gsp_native_register(sym("SUCIDE"), 1, at_die, "bench die")) return false;
+    sound_bench::Output sound;
+    sound.attach(m);
+    sound_bench::prepare(m);
     c.st_rest &= ~GSP_ST_IE;
     c.r[A10] = process;
     wr_word(&c, old_status, 0);
@@ -84,7 +79,7 @@ bool run(machine::Machine &m, bool digits, bool cpp, Result &out)
             tick[35] = rd_long(&c, c.r[A8] + eq::display::OIMG);
             tick[36] = rd_long(&c, c.r[A8] + eq::display::OYVAL);
         }
-        tick[37] = unsigned(sound.size());
+        tick[37] = unsigned(sound.writes.size());
         out.ticks.push_back(tick);
         if (stopped == Stop::die || continuation != wake) break;
         entry = continuation;
@@ -92,11 +87,11 @@ bool run(machine::Machine &m, bool digits, bool cpp, Result &out)
     if (cpp && (!gsp_native_find(start)->calls || !gsp_native_find(wake)->calls)) return false;
     out.ram = m.ram;
     out.palette = m.colram;
-    out.sounds = sound;
+    out.sounds = sound.writes;
     // Calls leave unused return addresses below the restored system stack.
     auto top = out.ram.begin() + (base_sp - machine::kRamBase) / 8;
     std::fill(top - 256, top, 0);
-    if (!cpp && (out.ticks.size() != last + 1 || stopped != Stop::die || (digits && sound.empty()))) {
+    if (!cpp && (out.ticks.size() != last + 1 || stopped != Stop::die || (digits && sound.writes.empty()))) {
         std::fprintf(stderr, "original clock did not complete the scenario\n");
         return false;
     }
@@ -114,8 +109,8 @@ int check_countdown()
         if (!run(m, digits, false, original) || !run(m, digits, true, actual)) return 2;
         if (original.ticks != actual.ticks || original.sounds != actual.sounds ||
             original.ram != actual.ram || original.palette != actual.palette) {
-            std::fprintf(stderr, "%s: %zu/%zu ticks, %zu/%zu sound calls\n", digits ? "digits" : "timer",
-                         original.ticks.size(), actual.ticks.size(), original.sounds.size()/3, actual.sounds.size()/3);
+            std::fprintf(stderr, "%s: %zu/%zu ticks, %zu/%zu sound bytes\n", digits ? "digits" : "timer",
+                         original.ticks.size(), actual.ticks.size(), original.sounds.size(), actual.sounds.size());
             for (size_t i = 0; i < std::min(original.ticks.size(), actual.ticks.size()); ++i) {
                 if (original.ticks[i] == actual.ticks[i]) continue;
                 for (size_t j = 0; j < original.ticks[i].size(); ++j)

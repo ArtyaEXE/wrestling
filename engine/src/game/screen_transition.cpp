@@ -1,4 +1,5 @@
 // SCREEN.ASM: open or close the screen by starting one MOVE_LINE process per bar.
+#include "game/sound_effects.h"
 #include "game/display.h"
 #include "game/high_scores.h"
 #include "game/held_controls.h"
@@ -10,7 +11,7 @@ namespace wwf::game {
 namespace {
 struct {
     uint32_t state, speed, direction, first, start, top, bottom, which_screen, which_pal;
-    uint32_t palette, sound, sleep, move, lines, init, idle;
+    uint32_t palette, sleep, move, lines, init, idle;
     uint32_t top_wake, bottom_wake, finish_wake;
 } screen;
 
@@ -66,7 +67,7 @@ template<bool TopDown> int emit_bars(gsp_t *c)
         hit(bar);
         if (rd_word(c, screen.state) != eq::game::INAMODE) {
             hit(sounded);
-            if (!call(c, screen.sound, {{A0, 18}})) return 1;
+            if (!call_cpp<play_sound_effect>(c, {{A0, 18}})) return 1;
         }
         if (!create(c, 0, screen.move)) return 1;
         if (c->r[A9]) {
@@ -333,6 +334,7 @@ int begin_pixel_dissolve(gsp_t *c)
 bool register_screen_transition(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_effects(s);
     bind_palette_allocation(s);
     bind_random(s);
     bind_held_controls(s);
@@ -346,7 +348,7 @@ bool register_screen_transition(const SymbolLookup &sym, std::string &error)
              s("SCRNLR"), s("dpageflip"), s("dpage"), s("BAKMODS"), s("BGND_UD1"), s("BAKBITS")};
     screen = {s("GAMSTATE"), s("WHAT_SPEED"), s("WHICH_WAY"), s("LINE_1"), s("LINE_START"), s("TOP_LEFT"),
               s("BOT_RIGHT"), s("WHICH_SCREEN"), s("which_pal"), s("HORZTRN1P"),
-              s("triple_sound"), s("PRCSLP"), s("MOVE_LINE"),
+              s("PRCSLP"), s("MOVE_LINE"),
               s("LINES"), s("SET_INITIAL_LINES"), s("DUMRETS"), s("SCREEN::NO_SOUNDS.wake"), s("SCREEN::NO_SOUNDS2.wake"), s("SCREEN::EXIT_CLOSE_LINE.wake")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {

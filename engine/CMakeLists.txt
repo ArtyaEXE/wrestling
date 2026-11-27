@@ -79,7 +79,7 @@ add_library(wwf_runtime OBJECT
   src/native/collis.cpp
   src/native/ropes.cpp
   src/native/anim_draw.cpp
-  src/native/sound.cpp
+  src/game/sound_effects.cpp
   src/native/strikes.cpp
   src/native/holds.cpp
   src/native/crowd.cpp

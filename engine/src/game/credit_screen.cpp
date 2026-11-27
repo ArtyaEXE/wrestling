@@ -1,4 +1,5 @@
 // AUDIT.ASM: the players-per-credit page, from the coin process to attract mode.
+#include "game/sound_effects.h"
 #include "game/held_controls.h"
 #include "game/mproc.h"
 #include "game/screen_wipe.h"
@@ -7,7 +8,7 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t sleep, sound, blank, unblank, attract, suicide, update, background;
+    uint32_t sleep, blank, unblank, attract, suicide, update, background;
     uint32_t show, flip, bounds, world_x, world_y, module, modules, display, sky, scale;
     uint32_t setup, color, reveal, refresh, begin, tick, extra_tick, restart;
 } credits;
@@ -79,7 +80,7 @@ int wait_input(gsp_t *c)
     poll_held_controls(c);
     if (!c->z) {
         native::hit(pressed);
-        if (!call(c, credits.sound, {{A0, eq::sound_h::bounce_snd}})) return 1;
+        if (!call_cpp<play_sound_effect>(c, {{A0, eq::sound_h::bounce_snd}})) return 1;
         if (!Extra && c->r[A10]) return resume_caller(c);
         return close_page(c);
     }
@@ -101,9 +102,10 @@ int start_credit_screen(gsp_t *c)
 bool register_credit_screen(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_effects(s);
     bind_held_controls(s);
     bind_process_lists(s);
-    credits = {s("PRCSLP"), s("triple_sound"), s("display_blank"),
+    credits = {s("PRCSLP"), s("display_blank"),
                s("display_unblank"), s("attract_mode"), s("SUCIDE"), s("crd_updatetxt"), s("BGND_UD1"),
                s("SHOW_CRD_FLAG"), s("dpageflip"), s("SCRNLR"), s("WORLDTLX"), s("WORLDTLY"), s("coinin_mod"),
                s("BAKMODS"), s("DISPLAYON"), s("IRQSKYE"), s("dtype"), s("AUDIT::CRD_SCRN2.wake1"),

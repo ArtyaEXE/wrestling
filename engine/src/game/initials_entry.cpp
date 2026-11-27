@@ -1,4 +1,5 @@
 // HSTD.ASM: the three high-score entry screens share one editor and two process sleeps.
+#include "game/sound_effects.h"
 #include "game/announcer_queue.h"
 #include "game/decimal.h"
 #include "game/game.h"
@@ -15,7 +16,7 @@ struct {
     uint32_t setup, id, line_spacing, spacing, x, x2, y, ascii, font, palette, ignore_width;
     uint32_t timers, tenths, decimal, copy, buffer, print, print2, streak[2], colors[2];
     uint32_t heading[2], prompt[4][2], time_suffix, grid, cursor[2], highlight[2];
-    uint32_t position, print_initials, digits, five, white, sound, dirty;
+    uint32_t position, print_initials, digits, five, white, dirty;
 } a;
 
 constexpr uint32_t text_id = eq::game::CLSNEUT | eq::game::TYPTEXT | 0xa3;
@@ -51,7 +52,7 @@ struct Editor {
 bool play(gsp_t *c, uint32_t sound, int depth = 3)
 {
     // The assembly saves both timer registers on the system stack before calling triple_sound.
-    return call(c, a.sound, {{A0, sound}}, depth);
+    return call_cpp<play_sound_effect>(c, {{A0, sound}}, depth);
 }
 
 bool show_timer(gsp_t *c, Editor &editor)
@@ -315,6 +316,7 @@ template <Screen screen> int begin(gsp_t *c)
 bool register_initials_entry(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_effects(s);
     bind_voice_queue(s);
     bind_object_lists(s);
     a = {s("PRCSLP"),
@@ -359,7 +361,6 @@ bool register_initials_entry(const SymbolLookup &sym, std::string &error)
          s("digits_tbl"),
          s("FNT9_5"),
          s("FNT9WHT_P"),
-         s("triple_sound"),
          s("are_inits_dirty")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {{s("enter_initials_beaten"), begin<Screen::beaten>},
                                                           {s("enter_initials_streak"), begin<Screen::streak>},

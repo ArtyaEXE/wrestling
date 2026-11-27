@@ -1,0 +1,10 @@
+#pragma once
+#include "game/game.h"
+
+namespace wwf::game {
+void bind_sound_effects(const Symbols &s);
+bool play_sound_effect(gsp_t *c);
+bool play_table_sound(gsp_t *c);
+bool play_wrestler_sound(gsp_t *c);
+bool register_sound_effects(const SymbolLookup &sym, std::string &error);
+}

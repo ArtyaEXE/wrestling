@@ -4,6 +4,7 @@
 // runs (the operator's speed setting, slower in the royal rumble, in 1 on 3 and in the final battle). Then every tick:
 // while both teams have someone alive the clock counts down (the digits turn red at 0x, warning sounds under 15);
 // when a team is all dead, the losers' side gets five seconds to be pinned (PIN HIM), then the round is called.
+#include "game/sound_effects.h"
 #include "game/ladder_match.h"
 #include "game/palette.h"
 #include "game/mproc.h"
@@ -31,7 +32,7 @@ constexpr uint32_t kFraction = 0x20;  // match_time: tens, ones (10h), the fract
 struct Addr {
     uint32_t match_time, halt, pcnt, royal_rumble, pstatus, num_opps, reduce_bog, crowd_process, wrestler_count,
         process_ptrs, digit_tbl, timer_table, last_dead, pin_timeout;
-    uint32_t prcslp, get_adj, triple_sound,
+    uint32_t prcslp, get_adj,
         pin_prompt, announce_winner;
     uint32_t pal_white, pal_yellow, pal_red, digit_9;
     uint32_t tens_return, ones_return;
@@ -118,7 +119,7 @@ bool count_down(gsp_t *c, const Process &p, uint32_t speed)
     const int32_t bcd = static_cast<int32_t>(ones(c) | (tens(c) & 0xF) << 4);
     if (bcd <= 0x10) {  // 10 seconds left or less
         hit(p_warn);
-        if (!call(c, A.triple_sound, {{A0, 10}})) return false;
+        if (!call_cpp<play_sound_effect>(c, {{A0, 10}})) return false;
     }
     return true;
 }
@@ -221,6 +222,7 @@ int tick(gsp_t *c)
 bool register_match_timer(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_effects(s);
     bind_ladder_match(s);
     bind_palette_allocation(s);
     bind_process_lists(s);
@@ -230,7 +232,7 @@ bool register_match_timer(const SymbolLookup &sym, std::string &error)
          s("crowd_process"), s("wrestler_count"), s("process_ptrs"), s("digit_tbl"), s("timer_table"),
          s("__blk446#last_dead"), s("__blk446#pin_timeout"),
          s("PRCSLP"), s("GET_ADJ"),
-         s("triple_sound"), s("pin_prompt"), s("announce_rnd_winner"),
+         s("pin_prompt"), s("announce_rnd_winner"),
          s("WGFS_W_P"), s("WGSF_Y_P"), s("WGSF_R_P"), s("WGSF20_9"),
          s("WRESTLE2::update_timer.after_change_image"), s("WRESTLE2::__blk446#ok2.after_change_image"),
          s("match_timer"),s("WRESTLE2::match_timer.wake"),s("WRESTLE2::__blk446.loop.wake")};

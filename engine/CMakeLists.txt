@@ -80,7 +80,7 @@ add_library(wwf_runtime OBJECT
   src/native/ropes.cpp
   src/native/anim_draw.cpp
   src/game/sound_effects.cpp
-  src/native/strikes.cpp
+  src/game/award_icons.cpp
   src/native/holds.cpp
   src/game/crowd_tracks.cpp
   src/native/bakgnd.cpp

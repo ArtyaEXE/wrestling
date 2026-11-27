@@ -10,6 +10,7 @@
 //
 // Every chain and move is reachable from the original's code (call a0 from a button table): each address has its
 // native entry. The registers and flags are the original's.
+#include "game/award_icons.h"
 #include "game/sound_effects.h"
 #include <string>
 #include <unordered_map>
@@ -57,7 +58,7 @@ struct Prog {
 #include "xlat/moves.inc"
 
 struct Addr {
-    uint32_t get_opp_plyrmode;
+    uint32_t get_opp_plyrmode, round_award;
 } A;
 
 std::unordered_map<uint32_t, const Chain *> chains;
@@ -132,7 +133,9 @@ End run_prog(gsp_t *c, const Prog &p, uint32_t &addr)
             break;
         case CALL:
             hit(p_call);
-            if (!call(c, s->a)) return End::Stopped;
+            if (s->a == A.round_award) {
+                if (!call_cpp<add_round_icons>(c)) return End::Stopped;
+            } else if (!call(c,s->a)) return End::Stopped;
             break;
         case ANIM: {
             if (s->b) {  // FACE24
@@ -332,7 +335,8 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_sound_effects(s);
-    A = {s("get_opp_plyrmode")};
+    bind_award_icons(s);
+    A = {s("get_opp_plyrmode"),s("round_award")};
     if (!error.empty()) return false;
     for (const Chain &k : kChains) chains[k.addr] = &k;
     for (const Prog &p : kProgs) progs[p.addr] = &p;

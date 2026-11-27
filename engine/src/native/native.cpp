@@ -1,3 +1,4 @@
+#include "game/award_icons.h"
 #include "native/native.h"
 #include "game/high_scores.h"
 #include "game/decimal.h"
@@ -160,7 +161,7 @@ bool register_all(const SymbolLookup &sym, std::string &error)
              game::register_palette_fades(sym, error) && game::register_palette_allocation(sym, error) &&
              game::register_object_lists(sym, error) && game::register_screen_shake(sym, error) && register_waits(sym, error) && game::register_cmos_access(sym, error) && game::register_cabinet_credits(sym, error) && game::register_credit_panel(sym, error) && game::register_win_streaks(sym, error) && game::register_frame_interrupt(sym, error) && game::register_select_clock(sym, error) && register_watchers(sym, error) && game::register_score_attract(sym, error) && game::register_announcer_voice(sym, error) && game::register_announcer_queue(sym, error) && game::register_mat_sounds(sym, error) && game::register_shadow_trail(sym, error) && game::register_decimal(sym, error) && game::register_message_motion(sym, error) && game::register_life_warning(sym, error) && game::register_match_title(sym, error) && game::register_pin_prompt(sym, error) && game::register_award_options(sym, error) && game::register_life_data(sym, error) && game::register_combo_counter(sym, error) && game::register_lifebar_depth(sym, error) && game::register_meter_display(sym, error) && game::register_meter_watch(sym, error) && game::register_bonus_message(sym, error) && register_secret_actions(sym, error) && game::register_sound_tick(sym, error) && game::register_select_navigation(sym, error) && game::register_initials_entry(sym, error) && game::register_selection_wait(sym, error) && game::register_select_cursor(sym, error) && game::register_select_messages(sym, error) && game::register_text_render(sym, error) &&
            register_anim_draw(sym, error) &&
-           register_strikes(sym, error) && register_holds(sym, error) && game::register_sound_port(sym, error) && game::register_sound_effects(sym, error) &&
+           game::register_award_icons(sym, error) && register_holds(sym, error) && game::register_sound_port(sym, error) && game::register_sound_effects(sym, error) &&
            register_rets_blocks(sym, error);  // last: the generic rets entries fill in what is left
 }
 

@@ -668,8 +668,9 @@ triple_sound
 SNDSND
 BLOCK_WOOSH
 
-# wrestlers' button handlers: src/game/strikes.cpp (the addresses come from tools/xlat/xmoves.py); round_award
+# wrestlers' button handlers: src/game/strikes.cpp (the addresses come from tools/xlat/xmoves.py)
 round_award
+match_award
 
 # wrestler modes written by hand (src/game/moves.cpp): also in xmoves.py's list; mode_puppet, mode_inair2, mode_dead (DOINK)
 0xFFA36DA0   # mode_puppet

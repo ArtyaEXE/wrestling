@@ -10,6 +10,7 @@
 // Command handlers: from C++ (animate_wrestler) a handler is CALLed - its return lands where the original's
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
+#include "game/award_icons.h"
 #include "game/sound_effects.h"
 #include "game/announcer_queue.h"
 #include "game/ladder_match.h"
@@ -52,7 +53,7 @@ struct Addr {
         move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds,
         arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll,
         royal_rumble, pstatus, num_opps, final_ptr, kill_smove_procs, xxx_dead_anim,
-        dam_mult, any_hits, bonus_mess, firstatt_mess, round_award, vln_left_rope, vln_right_rope,
+        dam_mult, any_hits, bonus_mess, firstatt_mess, vln_left_rope, vln_right_rope,
         calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence, run_anims;  // set after the rest
 } A;
 
@@ -1447,7 +1448,7 @@ Next ani_damageopp(gsp_t *c)
                    (r[A14] = rd_word(c, r[A2] + P::PLYRMODE)) != P::MODE_BLOCK) {  // the match's first hit
             hit(p_dmg_first);
             push({A0, A10}, k2);  // RND_AWARD
-            const bool ok = call(c, A.round_award, {{A0, r[A13]}, {A10, G::FIRST_HIT_AWD}});
+            const bool ok = call_cpp<add_round_icons>(c, {{A0, r[A13]}, {A10, G::FIRST_HIT_AWD}});
             pull({A0, A10}, k2);
             if (!ok) return Next::Exit;
             push({A10}, k1);
@@ -1896,6 +1897,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_sound_effects(s);
+    bind_award_icons(s);
     bind_voice_queue(s);
     bind_player_hints(s);
     bind_health_adjustment(s);
@@ -1963,7 +1965,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
                                       {&A.xxx_dead_anim, "xxx_dead_anim"},
                                       {&A.dam_mult, "DAM_MULT"}, {&A.any_hits, "any_hits"},
                                       {&A.bonus_mess, "BONUS_MESS"}, {&A.firstatt_mess, "FIRSTATT_MESS"},
-                                      {&A.round_award, "round_award"}, {&A.vln_left_rope, "vln_left_rope"},
+                                      {&A.vln_left_rope, "vln_left_rope"},
                                       {&A.vln_right_rope, "vln_right_rope"}, {&A.calc_line_x, "calc_line_x"},
                                       {&A.vln_left_matedge, "vln_left_matedge"},
                                       {&A.vln_right_matedge, "vln_right_matedge"},

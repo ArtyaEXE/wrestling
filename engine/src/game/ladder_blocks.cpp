@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the match ladder doors, block images, palettes and scrolling.
+#include "game/palette.h"
 #include "game/held_controls.h"
 #include "game/mproc.h"
 #include <utility>
@@ -113,7 +114,7 @@ int slide_wake(gsp_t *c)
     return sleep(c, prcslp, 1, opening_finish);
 }
 constexpr uint32_t kBlockPalette = 128;
-uint32_t initial_table, palette_slots, get_palette;
+uint32_t initial_table, palette_slots;
 Probe layout("INIT_BLOC: layout"), image_block("INIT_BLOC_STUFF: image"), new_slot("GET_PAL_BLOC: new palette"),
     existing_slot("GET_PAL_BLOC: reuse"), full_slots("GET_PAL_BLOC: full table");
 
@@ -133,7 +134,7 @@ bool get_ladder_palette_slot(gsp_t *c)
             c->r[A1] = 0;
             c->r[A3] = eq::progress_asm::NUM_PAL_BLOC - index;
             c->r[A4] = slot;
-            if (!call(c, get_palette, {}, 4)) return false;
+            if (!call_cpp<get_foreground_palette>(c, {}, 4)) return false;
             wr_word(c, slot + eq::progress_asm::P_DMA_PAL_VAL, c->r[A0]);
             c->r[A1] = a1;
             c->r[A3] = a3;
@@ -324,6 +325,7 @@ int close_ladder_from_scroll(gsp_t *c)
 bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_palette_allocation(s);
     bind_held_controls(s);
     bind_process_lists(s);
     door = {s("triple_sound"), s("WHAT_SPEED"), s("WHAT_DELAY"), s("WHICH_SCREEN"), s("DUMRETS"),
@@ -339,7 +341,7 @@ bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
     initial_table = s("INIT_BLOC_TAB");
     opening_tick = s("PROGRESS::OPEN_NEXT_BLOC.wake1");
     opening_finish = s("PROGRESS::OPEN_NEXT_BLOC.wake2");
-    palette_slots = s("PAL_BLOC_START"); get_palette = s("pal_getf");
+    palette_slots = s("PAL_BLOC_START");
     first_block = s("PROG_BLOC_START");
     move_entry = s("MOVE_BLOC");
     top = s("TOP_LEFT"); bottom = s("BOT_RIGHT");

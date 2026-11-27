@@ -5,6 +5,7 @@
 //  - bgnd_addmod: the module's blocks (sorted by x; bgnd_get1stx finds the first by a binary search) in the window and
 //    not on the list yet get an object (bgnd_addblk: in the original, with native continuations at its returns).
 #include "native/native.h"
+#include "game/palette.h"
 
 #include <utility>
 
@@ -463,7 +464,7 @@ r_getobj:
     c->r[A2] = mov(c, c->r[A0]);
     c->r[A0] = mov_ld(c, c->r[A4], 1);                              // the palette
     c->r[A4] = mov(c, c->r[A1]);
-    if (!call_leaf(c, AB_R_PAL, pal_getf_leaf)) return false;
+    if (!game::call_cpp<game::get_foreground_palette>(c)) return false;
 r_pal:
     LEAF_BLK(AB_R_PAL, 1);
     if (c->z) {
@@ -579,6 +580,8 @@ bool addmod_entry(gsp_t *c, Blocks &blk)
 
 bool register_bakgnd(const SymbolLookup &sym, std::string &error)
 {
+    game::bind_palette_allocation({sym, error});
+    if (!error.empty()) return false;
     const std::pair<const char *, uint32_t> syms[] = {
         {"WORLDTL", WORLDTL}, {"SCRNTL", SCRNTL}, {"SCRNLR", SCRNLR}, {"BAKLST", BAKLST}, {"BAKMODS", BAKMODS},
         {"BAKBITS", BAKBITS}, {"OFREE", OFREE}, {"bgnd_addblk", ADDBLK}};

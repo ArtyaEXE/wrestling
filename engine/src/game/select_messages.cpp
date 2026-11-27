@@ -1,4 +1,5 @@
 // SELECT.ASM: join and continue prompts, score qualification and entry into wrestler selection.
+#include "game/palette.h"
 #include "game/mproc.h"
 #include "game/select_navigation.h"
 #include "game/objects.h"
@@ -19,13 +20,13 @@ struct {
 constexpr uint32_t kName = 0x140, kMugshots = 0x170, kCounter = 0x2f0;
 native::Probe waiting("select: player not in yet: a tick"), joined("select: player joined"),
               switched("blink_rndper: a message switched");
-struct { uint32_t lookup, red, white, list, to_white, to_red; } blink;
+struct { uint32_t red, white, list, to_white, to_red; } blink;
 
 template<bool Red> int color_messages(gsp_t *c)
 {
-    if (!call(c, blink.lookup, {{A0, blink.red}})) return 1; // TODO(pal): call -> C++
+    if (!call_cpp<get_foreground_palette>(c, {{A0, blink.red}})) return 1;
     c->r[A9] = c->r[A0];
-    if (!call(c, blink.lookup, {{A0, blink.white}})) return 1; // TODO(pal): call -> C++
+    if (!call_cpp<get_foreground_palette>(c, {{A0, blink.white}})) return 1;
     const auto from = Red ? c->r[A0] : c->r[A9], to = Red ? c->r[A9] : c->r[A0];
     for (auto obj = rd_long(c, blink.list); obj; obj = rd_long(c, obj)) {
         c->r[A2] = rd_word(c, obj + eq::display::OPAL);
@@ -275,6 +276,7 @@ bool select_initials_pending(gsp_t *c, bool resume)
 bool register_select_messages(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_palette_allocation(s);
     bind_process_lists(s);
     bind_object_lists(s);
     screen = {s("PRCSLP"), s("EXISTP"), s("SUCIDE"), s("PSTATUS"), s("OLD_PSTATUS"), s("__blk260#info"),
@@ -296,7 +298,7 @@ bool register_select_messages(const SymbolLookup &sym, std::string &error)
                {s("__blk260#ln2_setupx"), s("__blk260#ln2_setupxb")}},
               {s("__blk260#str_text0"), s("__blk260#str_text"), s("__blk260#str_text2"), s("__blk260#str_text3"),
                s("__blk260#str_text3b"), s("__blk260#str_text4")}};
-    blink = {s("pal_getf"), s("FNT9RED_P"), s("FNT9WHT_P"), s("OBJLST"), s("SELECT::__blk260.x.wake"), s("SELECT::__blk260.x2.wake")};
+    blink = {s("FNT9RED_P"), s("FNT9WHT_P"), s("OBJLST"), s("SELECT::__blk260.x.wake"), s("SELECT::__blk260.x2.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("player_cursor"), player_cursor}, {screen.wake_active[0], enter_active}, {screen.wake_active[1], enter_active},
         {screen.wake_join[0], poll_join<false>}, {screen.wake_join[1], poll_join<true>},

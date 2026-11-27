@@ -446,6 +446,22 @@ CORR = {
         ('palette cycle removed palette', 'if (gsp_sub(c, r[A14], r[A0], 0))', 'if (!gsp_sub(c, r[A14], r[A0], 0))', 'color cycle: a step'),
         ('palette cycle table rate', 'r[A11], cycle.table_step', 'r[A11] + 1, cycle.table_step', 'color cycle: a step'),
     ],
+    'engine/src/game/palette_allocate.cpp': [
+        ('palette allocation last slot', 'match_source ? P::NUMPAL : P::NMFPAL', 'match_source ? P::NUMPAL - 1 : P::NMFPAL - 1', 'pal_getf: loaded (now)'),
+        ('palette allocation match pointer', 'gsp_sub(c, r[A2], r[A0], 0)', 'gsp_sub(c, r[A2], r[A0] + 32, 0)', 'pal_getf: loaded (now)'),
+        ('palette allocation reuse freed', 'if (!find_slot(c, false)) return false;', 'return false;', 'pal_getf: not loaded yet'),
+        ('palette allocation slot bank', 'P::NUMPAL - r[A3], 8', 'P::NUMPAL - r[A3], 7', 'pal_getf: not loaded yet'),
+        ('palette allocation source header', 'r[A0] += c->fs[0];', 'r[A0] += 2 * c->fs[0];', 'pal_getf: not loaded yet'),
+        ('palette allocation queue result', 'if (c->z) return false;', 'if (!c->z) return false;', 'pal_getf: not loaded yet'),
+        ('palette allocation publish pointer', 'gsp_st(c, r[A1], 1, r[A0]);', 'gsp_st(c, r[A1], 1, r[A0] + 16);', 'pal_getf: not loaded yet'),
+        ('palette allocation slot cursor', 'r[A1] -= c->fs[1];', 'r[A1] -= c->fs[0];', 'pal_getf: not loaded yet'),
+        ('palette allocation map number', 'index * 0x101', 'index * 0x100', 'pal_getf: loaded (now)'),
+        ('palette allocation return cursor', 'r[A1], 1, 0', 'r[A1], 2, 0', 'pal_getf: loaded (now)'),
+        ('palette allocation error flags', 'GSP_NZ(c, r[A2]); // PULL', 'GSP_NZ(c, 0); // PULL', 'pal_getf: allocation failed'),
+        ('palette allocation clear maps', 'P::NUMPAL / 16', 'P::NUMPAL / 16 - 1', 'pal_getf: not loaded yet'),
+        ('palette allocation clear transfers', 'P::NUMPALT / 16', 'P::NUMPALT / 16 - 1', 'pal_getf: not loaded yet'),
+        ('palette allocation diagnostic source', '{{A0, pool.diagnostic}}', '{{A0, pool.diagnostic + 16}}', 'pal_getf: not loaded yet'),
+    ],
     'engine/src/game/palette_slots.cpp': [
         ('palette slots last reservation', 'i < L::NUM_PAL_BLOC', 'i + 1 < L::NUM_PAL_BLOC'),
         ('palette slots reservation offset', 'slot + L::P_WHICH_PAL', 'slot + L::P_DMA_PAL_VAL'),
@@ -482,10 +498,6 @@ CORR = {
         ('palette queue burst', 'i < 4; ++i', 'i < 3; ++i', 'pal_transfer: a palette copied'),
         ('palette queue upper color', 'static_cast<uint16_t>(value >> 16)', 'static_cast<uint16_t>(value)', 'pal_transfer: a palette copied'),
         ('palette queue boundary', '16u * video::kColors - width', '16u * video::kColors - 16', 'pal_transfer: a palette copied'),
-    ],
-    'engine/src/native/pal.cpp': [
-        ('pal cmap', 'c->r[A3] = gsp_sll(c, c->r[A3], 8);', 'c->r[A3] = gsp_sll(c, c->r[A3], 7);'),
-        ('pal a1', 'c->r[A1] = gsp_add(c, c->r[A1], 1, 0);', 'c->r[A1] = gsp_add(c, c->r[A1], 2, 0);'),
     ],
     'engine/src/native/snd_update.cpp': [
         ('snd chan step', 'CHAN_STEP = 0x50,', 'CHAN_STEP = 0x40,'),

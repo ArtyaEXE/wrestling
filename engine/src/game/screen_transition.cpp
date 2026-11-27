@@ -10,7 +10,7 @@ namespace wwf::game {
 namespace {
 struct {
     uint32_t state, speed, direction, first, start, top, bottom, which_screen, which_pal;
-    uint32_t palette, get_palette, sound, sleep, move, lines, init, idle;
+    uint32_t palette, sound, sleep, move, lines, init, idle;
     uint32_t top_wake, bottom_wake, finish_wake;
 } screen;
 
@@ -104,7 +104,7 @@ template<bool Opening> int start_transition(gsp_t *c)
         } else hit(normal);
         wr_word(c, screen.speed, r[A8]);
     }
-    if (!call(c, screen.get_palette, {{A0, screen.palette}})) return 1; // TODO(pal): call -> C++
+    if (!call_cpp<get_foreground_palette>(c, {{A0, screen.palette}})) return 1;
     wr_word(c, screen.which_pal, r[A0]);
     wr_long(c, screen.start, screen.first + (Opening ? 64u : 0u));
     r[A3] = 0;
@@ -333,9 +333,9 @@ int begin_pixel_dissolve(gsp_t *c)
 bool register_screen_transition(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_palette_allocation(s);
     bind_random(s);
     bind_held_controls(s);
-    bind_palette_lists(s);
     dissolve = {s("ARRAYS"), s("SYSCOPY"), s("DISPLAYON"), s("DISPLAY_ARRAY"), s("SUCIDE"),
                 s("SCREEN::BLOW_0_TO_1.wake1"), s("SCREEN::BLOW_0_TO_1.wake2"), s("SCREEN::BLOW_0_TO_1.wake3"),
                 s("SCREEN::BLOW_0_TO_1.wake4"), s("SCREEN::DO_NEXT_BLOCK.wake1"), s("SCREEN::DO_NEXT_BLOCK.wake2"),
@@ -345,7 +345,7 @@ bool register_screen_transition(const SymbolLookup &sym, std::string &error)
     pixel = {s("HALT"), s("dtype"), s("IRQSKYE"), s("special_screen"), s("WORLDTLX"), s("WORLDTLY"),
              s("SCRNLR"), s("dpageflip"), s("dpage"), s("BAKMODS"), s("BGND_UD1"), s("BAKBITS")};
     screen = {s("GAMSTATE"), s("WHAT_SPEED"), s("WHICH_WAY"), s("LINE_1"), s("LINE_START"), s("TOP_LEFT"),
-              s("BOT_RIGHT"), s("WHICH_SCREEN"), s("which_pal"), s("HORZTRN1P"), s("pal_getf"),
+              s("BOT_RIGHT"), s("WHICH_SCREEN"), s("which_pal"), s("HORZTRN1P"),
               s("triple_sound"), s("PRCSLP"), s("MOVE_LINE"),
               s("LINES"), s("SET_INITIAL_LINES"), s("DUMRETS"), s("SCREEN::NO_SOUNDS.wake"), s("SCREEN::NO_SOUNDS2.wake"), s("SCREEN::EXIT_CLOSE_LINE.wake")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };

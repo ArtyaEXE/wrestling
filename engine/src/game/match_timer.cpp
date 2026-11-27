@@ -4,6 +4,7 @@
 // runs (the operator's speed setting, slower in the royal rumble, in 1 on 3 and in the final battle). Then every tick:
 // while both teams have someone alive the clock counts down (the digits turn red at 0x, warning sounds under 15);
 // when a team is all dead, the losers' side gets five seconds to be pinned (PIN HIM), then the round is called.
+#include "game/palette.h"
 #include "game/mproc.h"
 #include <string>
 #include <tuple>
@@ -30,7 +31,7 @@ constexpr uint32_t kFraction = 0x20;  // match_time: tens, ones (10h), the fract
 struct Addr {
     uint32_t match_time, halt, pcnt, royal_rumble, pstatus, num_opps, reduce_bog, crowd_process, wrestler_count,
         process_ptrs, digit_tbl, timer_table, last_dead, pin_timeout;
-    uint32_t prcslp, get_adj, is_8_on_1, is_final_match, pal_getf, change_image, triple_sound,
+    uint32_t prcslp, get_adj, is_8_on_1, is_final_match, change_image, triple_sound,
         pin_prompt, announce_winner;
     uint32_t pal_white, pal_yellow, pal_red, digit_9;
     uint32_t start, wake_started, wake_tick;  // the process's entry and the two places it wakes at
@@ -66,7 +67,7 @@ uint32_t live_teams(gsp_t *c)
 // Both digit objects take palette `pal` (loaded into a slot first).
 bool digits_palette(gsp_t *c, const Process &p, uint32_t pal)
 {
-    if (!call(c, A.pal_getf, {{A0, pal}})) return false;
+    if (!call_cpp<get_foreground_palette>(c, {{A0, pal}})) return false;
     for (uint32_t off : {0x20u, 0u}) wr_word(c, p.data_long(off) + kOpal, c->r[A0]);
     return true;
 }
@@ -206,12 +207,13 @@ int tick(gsp_t *c)
 bool register_match_timer(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_palette_allocation(s);
     bind_process_lists(s);
     bind_object_lists(s);
     A = {s("match_time"), s("HALT"), s("PCNT"), s("royal_rumble"), s("PSTATUS"), s("NUM_OPPS"), s("reduce_bog"),
          s("crowd_process"), s("wrestler_count"), s("process_ptrs"), s("digit_tbl"), s("timer_table"),
          s("__blk446#last_dead"), s("__blk446#pin_timeout"),
-         s("PRCSLP"), s("GET_ADJ"), s("is_8_on_1"), s("is_final_match"), s("pal_getf"),
+         s("PRCSLP"), s("GET_ADJ"), s("is_8_on_1"), s("is_final_match"),
          s("change_image"), s("triple_sound"), s("pin_prompt"), s("announce_rnd_winner"),
          s("WGFS_W_P"), s("WGSF_Y_P"), s("WGSF_R_P"), s("WGSF20_9"),
          s("match_timer"), 0, 0};

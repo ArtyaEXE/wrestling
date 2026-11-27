@@ -1,3 +1,4 @@
+#include "../palette_fixture.h"
 #include "machine/machine.h"
 #include "game/game.h"
 #include <algorithm>
@@ -9,17 +10,6 @@ namespace wwf::game
 {
 bool register_select_messages(const native::SymbolLookup &, std::string &);
 }
-namespace {
-uint32_t red_symbol, red_index, white_index;
-std::vector<std::array<uint32_t, 2>> requests;
-int palette(gsp_t *c)
-{
-    requests.push_back({c->r[0], c->r[15]});
-    c->r[0] = wwf::native::mov(c, c->r[0] == red_symbol ? red_index : white_index);
-    return wwf::game::returns(c);
-}
-}
-
 int check_select_blink()
 {
     using namespace wwf;
@@ -43,6 +33,7 @@ int check_select_blink()
                     if (mod == gsp_modules + gsp_nmodules) return 2;
                     c = blank;
                     std::fill(m.ram.begin(), m.ram.end(), 0x55);
+                    palette_fixture::reset(m);
                     for (int r = 0; r < 32; r++)
                         c.r[r] = 0x98765u + r * 17u;
                     c.r[15] = 0x01278000;
@@ -50,7 +41,18 @@ int check_select_blink()
                     gsp_push(&c, kGspBack);
                     const unsigned base = 0x01240000;
                     gsp_wr(&c, sym("OBJLST"), 32, n ? base : 0);
-                    const uint32_t rpal = (mode & 1) ? 0u : 0x110u, wpal = (mode & 2) ? 0x110u : 0x220u;
+                    // Real color maps: slot zero, two distinct slots, or both requests denied by a full queue.
+                    const auto maps = sym("PALRAM"), transfers = sym("PALTRAM");
+                    const uint32_t rslot = mode & 1 ? 0 : 1, wslot = mode & 2 ? 3 : 2;
+                    const auto rpal = mode == 3 ? 0 : rslot * 0x101;
+                    const auto wpal = mode == 3 ? 0 : wslot * 0x101;
+                    if (mode == 3) {
+                        for (unsigned i = 0; i < eq::sys::NUMPALT; ++i)
+                            gsp_wr(&c, transfers + i * eq::sys::PALTSIZ, 16, 1);
+                    } else {
+                        gsp_wr(&c, maps + rslot * eq::sys::PALRSIZ, 32, red);
+                        gsp_wr(&c, maps + wslot * eq::sys::PALRSIZ, 32, sym("FNT9WHT_P"));
+                    }
                     for (unsigned i = 0; i < 10; i++) {
                         const auto entry = base + i * 0x300;
                         gsp_wr(&c, entry, 32, i + 1 < n ? entry + 0x300 : 0);
@@ -58,9 +60,6 @@ int check_select_blink()
                         gsp_wr(&c, entry + 0x150, 16, (i % 3 == 0) ? rpal : (i % 3 == 1) ? wpal : 0x700);
                     }
                     c.r[14] = base;
-                    red_symbol = red;
-                    red_index = rpal;
-                    white_index = wpal;
                     c.r[2] = 0x702 + mode % 2;
                     c.r[0] = wpal;
                     c.r[9] = rpal;
@@ -75,7 +74,10 @@ int check_select_blink()
                                 mod->fn(&c);
                                 continue;
                             }
-                            if (c.pc == lookup) { palette(&c); continue; }
+                            if (c.pc == lookup) {
+                                if (!palette_fixture::finish_original_call(&c)) return false;
+                                continue;
+                            }
                             State e{};
                             e[0] = c.pc;
                             e[1] = gsp_get_st(&c);
@@ -92,19 +94,16 @@ int check_select_blink()
                     };
                     std::vector<State> actual, want;
                     gsp_native_clear();
-                    requests.clear();
                     if (!run(want)) return 2;
                     auto expected = m.ram;
-                    const auto wanted_requests = requests;
-                    requests.clear();
                     auto wanted = c;
                     std::copy(ram.begin(), ram.end(), m.ram.begin());
                     c = initial;
-                    if (!game::register_select_messages(sym, error) || !gsp_native_register(lookup, 1, palette, "bench palette") || !run(actual)) {
+                    if (!game::register_select_messages(sym, error) || !run(actual)) {
                         printf("run: %s pc=%x\n", error.c_str(), c.pc);
                         return 2;
                     }
-                    if (!gsp_native_find(addr)->calls || actual != want || requests != wanted_requests || m.ram != expected ||
+                    if (!gsp_native_find(addr)->calls || actual != want || !palette_fixture::same_live_ram(m.ram, expected, initial.r[15]) ||
                         std::memcmp(c.r, wanted.r, sizeof c.r) || gsp_get_st(&c) != gsp_get_st(&wanted)) {
                         printf("mismatch addr=%x list=%u mode=%u flags=%x RAM=%d events=%zu/%zu final st=%x/%x\n",
                                addr, n, mode, flags, m.ram == expected, actual.size(), want.size(), gsp_get_st(&c),

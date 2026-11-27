@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the pre-match title and play-mode prompts.
+#include "game/palette.h"
 #include "game/held_controls.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -8,7 +9,7 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t objects, palette, sleep, top_plate, white_plate, yellow_text, white_text;
+    uint32_t objects, sleep, top_plate, white_plate, yellow_text, white_text;
     uint32_t cursors, sound, suicide, palette_cycle;
     uint32_t world_y, background_update, question_type;
 } prompt;
@@ -31,7 +32,7 @@ bool highlight_prompt(gsp_t *c)
         const bool selected = (choice == 0) == (index < 2);
         const auto palette = (index & 1) ? (selected ? prompt.yellow_text : prompt.white_text)
                                          : (selected ? prompt.top_plate : prompt.white_plate);
-        if (!call(c, prompt.palette, {{A0, palette}}, 5)) return false; // TODO(pal): call -> C++
+        if (!call_cpp<get_foreground_palette>(c, {{A0, palette}}, 5)) return false;
         const auto object = rd_long(c, prompt.objects + 32 * (8 + index));
         wr_word(c, object + eq::display::OPAL, c->r[A0]);
         GSP_NZ(c, object);
@@ -198,7 +199,7 @@ int start_question(gsp_t *c)
     }
     unsigned slot = 8;
     for (auto palette : {prompt.top_plate, prompt.yellow_text, prompt.white_plate, prompt.white_text}) {
-        if (!call(c, prompt.palette, {{A0, palette}})) return 1; // TODO(pal): call -> C++
+        if (!call_cpp<get_foreground_palette>(c, {{A0, palette}})) return 1;
         wr_word(c, rd_long(c, prompt.objects + 32 * slot++) + eq::display::OPAL, c->r[A0]);
     }
     c->r[A10] = prompt.objects;
@@ -319,7 +320,7 @@ int next_prompt_palette(gsp_t *c)
     }
     c->r[A10] += 32;
     native::hit(paletteStep);
-    if (!call(c, prompt.palette, {{A0, palette}})) return 1; // TODO(pal): call -> C++
+    if (!call_cpp<get_foreground_palette>(c, {{A0, palette}})) return 1;
     for (const auto offset : {0u, 32u}) {
         c->r[A14] = rd_long(c, c->r[A11] + offset);
         wr_word(c, c->r[A14] + eq::display::OPAL, c->r[A0]);
@@ -358,6 +359,7 @@ int return_from_independent_choice(gsp_t *c, uint32_t parent)
 bool register_match_prompt(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_palette_allocation(s);
     bind_held_controls(s);
     bind_process_lists(s);
     bind_object_lists(s);
@@ -367,7 +369,7 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
     cursor_dim = s("PROGRESS::__blk462.fp_loop.wake1");
     cursor_next = s("PROGRESS::__blk462.fp_loop.wake2");
     palette_wake = s("PROGRESS::__blk423.pc_loop.wake");
-    prompt = {s("sel_objects"), s("pal_getf"), s("PRCSLP"), s("DPLT_P2P"), s("DPLT_W_P"), s("WSF_Y_P"), s("WSF_W_P"),
+    prompt = {s("sel_objects"), s("PRCSLP"), s("DPLT_P2P"), s("DPLT_W_P"), s("WSF_Y_P"), s("WSF_W_P"),
               s("pcurs_obj"), s("triple_sound"), s("SUCIDE"), s("palette_cycle"), s("WORLDTLY"), s("BGND_UD1"),
               s("question_type")};
     question = {s("belt_type"), s("royal_rumble"), s("MVEBAR_R"), s("SHADOW01"),

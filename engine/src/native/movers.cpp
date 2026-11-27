@@ -4,6 +4,7 @@
 //  - the MOVE_IT_ON / MOVE_IT_OFF / MOVE_END_ON loops (a3 ticks on the a12 stack, SLEEPK 1); what follows each
 //    (the pause, the objects deleted, RETP): the original.
 #include "native/native.h"
+#include "game/palette.h"
 
 #include <utility>
 
@@ -288,7 +289,7 @@ bool danger_at(gsp_t *c, Blocks &blk, uint32_t at)
     w1:
         LEAF_BLK(DG_W1, 2);
         c->r[A0] = mov(c, 0xFFD0C4F0u);                             // WSF_R_P
-        if (!call_leaf(c, DG_P1, pal_getf_leaf)) return false;
+        if (!game::call_cpp<game::get_foreground_palette>(c)) return false;
     p1:
         LEAF_BLK(DG_P1, 3);
         gsp_st(c, c->r[A8] + 0x150, 0, c->r[A0]);                   // OPAL
@@ -298,7 +299,7 @@ bool danger_at(gsp_t *c, Blocks &blk, uint32_t at)
     w2:
         LEAF_BLK(DG_W2, 2);
         c->r[A0] = mov(c, 0xFFD0C470u);                             // WSF_W_P
-        if (!call_leaf(c, DG_P2, pal_getf_leaf)) return false;
+        if (!game::call_cpp<game::get_foreground_palette>(c)) return false;
     p2:
         LEAF_BLK(DG_P2, 2);
         gsp_st(c, c->r[A8] + 0x150, 0, c->r[A0]);
@@ -388,7 +389,7 @@ bool combo_flash_at(gsp_t *c, Blocks &blk, uint32_t at)
     }
     LEAF_BLK(FLASH_COMBO, 2);
     c->r[A0] = mov(c, 0xFFD20F10u);                                 // COMBO_P
-    if (!call_leaf(c, FC_R_PAL, pal_getf_leaf)) return false;
+    if (!game::call_cpp<game::get_foreground_palette>(c)) return false;
 r_pal:
     LEAF_BLK(FC_R_PAL, 4);
     gsp_st(c, c->r[A8] + 0x150, 0, c->r[A0]);                       // OPAL
@@ -481,7 +482,7 @@ w0:
         hit(p_bf);
         LEAF_BLK(TOP, 2);
         c->r[A0] = mov(c, 0xFFD0C4F0u);                             // WSF_R_P
-        if (!call_leaf(c, R_PAL1, pal_getf_leaf)) return false;
+        if (!game::call_cpp<game::get_foreground_palette>(c)) return false;
     r_pal1:
         LEAF_BLK(R_PAL1, 1);
         c->r[A11] = mov(c, RAM_LST);
@@ -496,7 +497,7 @@ w0:
     w2:
         LEAF_BLK(W2, 2);
         c->r[A0] = mov(c, 0xFFD0C470u);                             // WSF_W_P
-        if (!call_leaf(c, R_PAL2, pal_getf_leaf)) return false;
+        if (!game::call_cpp<game::get_foreground_palette>(c)) return false;
     r_pal2:
         LEAF_BLK(R_PAL2, 1);
         c->r[A11] = mov(c, RAM_LST);
@@ -592,6 +593,8 @@ bool end_entry(gsp_t *c, Blocks &blk) { return move_end_on_at(c, blk, A); }
 
 bool register_movers(const SymbolLookup &sym, std::string &error)
 {
+    game::bind_palette_allocation({sym, error});
+    if (!error.empty()) return false;
     const std::pair<const char *, uint32_t> syms[] = {
         {"MOVE_THIS_PART", MOVE_THIS_PART}, {"MOVE_BARS", MOVE_BARS}, {"MOVE_THIS", MOVE_THIS}, {"MOVE_IT_ON", ON},
         {"MOVE_IT_OFF", OFF}, {"MOVE_END_ON", END_ON}, {"PRCSLP", PRCSLP_A},

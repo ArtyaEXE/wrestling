@@ -32,6 +32,7 @@ int check_palette_pair()
                     for (unsigned flags : {0x30u, 0xf0000030u}) {
                         c = blank;
                         std::fill(m.ram.begin(), m.ram.end(), 0x55);
+                        palette_fixture::reset(m);
                         for (int r = 0; r < 32; r++)
                             c.r[r] = 0x98765u + r * 17u;
                         c.r[12] = 0x01270000;
@@ -59,7 +60,10 @@ int check_palette_pair()
                                     mod->fn(&c);
                                     continue;
                                 }
-                                if (c.pc == pal) { prompt_bench::palette(&c); continue; }
+                                if (c.pc == pal) {
+                                    if (!palette_fixture::finish_original_call(&c)) return false;
+                                    continue;
+                                }
                                 State e{};
                                 e[0] = c.pc;
                                 e[1] = gsp_get_st(&c);
@@ -79,18 +83,15 @@ int check_palette_pair()
                         };
                         std::vector<State> actual, want;
                         gsp_native_clear();
-                        prompt_bench::palette_calls.clear();
                         if (!run(want)) return 2;
-                        const auto palettes = prompt_bench::palette_calls;
-                        prompt_bench::palette_calls.clear();
+                        const auto palettes = palette_fixture::state(m);
                         auto expected = m.ram;
                         auto wanted = c;
                         std::copy(ram.begin(), ram.end(), m.ram.begin());
                         c = initial;
                         if (!game::register_match_prompt(sym, error)) return 2;
-                        if (!gsp_native_register(pal, 1, prompt_bench::palette, "bench palette")) return 2;
                         if (!run(actual)) return 2;
-                        if (!gsp_native_find(addr)->calls || actual != want || palettes != prompt_bench::palette_calls ||
+                        if (!gsp_native_find(addr)->calls || actual != want || palettes != palette_fixture::state(m) ||
                             !prompt_bench::same_ram(m.ram, expected, std::min(initial.r[15], c.r[15])) ||
                             std::memcmp(c.r, wanted.r, sizeof c.r) || gsp_get_st(&c) != gsp_get_st(&wanted)) {
                             printf("mismatch addr=%x status=%u button=%u ticks=%u RAM=%d events=%zu/%zu final "

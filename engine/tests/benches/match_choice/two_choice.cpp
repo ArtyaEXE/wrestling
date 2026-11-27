@@ -45,15 +45,15 @@ int check_two_choice()
                 for (bool short_timer : {false, true}) {
                     std::vector<Tick> original;
                     std::vector<process_bench::Child> wanted_children;
-                    decltype(prompt_bench::palette_calls) wanted_palettes, wanted_sounds;
+                    palette_fixture::State wanted_palettes{};
+                    decltype(prompt_bench::sounds) wanted_sounds;
                     std::vector<uint8_t> expected_ram;
                     for (bool cpp : {false, true}) {
                         gsp_native_clear();
                         if (cpp && (!register_wrestle_leaves(sym, error) || !register_match_prompt(sym, error) ||
                                     !register_match_choice(sym, error)))
                             return 2;
-                        if (!gsp_native_register(sym("pal_getf"), 1, prompt_bench::palette, "test palette") ||
-                            !gsp_native_register(sym("triple_sound"), 1, prompt_bench::sound<true>, "test sound"))
+                        if (!gsp_native_register(sym("triple_sound"), 1, prompt_bench::sound<true>, "test sound"))
                             return 2;
                         c = blank;
                         std::fill(m.ram.begin(), m.ram.end(), 0);
@@ -68,7 +68,6 @@ int check_two_choice()
                         for (unsigned i = 0; i < 4; ++i)
                             wr_long(&c, sym("pcurs_obj") + 32 * i, 0x01240000 + i * 0x400);
                         process_bench::reset(&c, sym("PRCSTR"), sym("FREE"), sym("ACTIVE"));
-                        prompt_bench::palette_calls.clear();
                         prompt_bench::sounds.clear();
                         std::vector<Tick> ticks;
                         auto next = sym("ind_select");
@@ -120,10 +119,10 @@ int check_two_choice()
                             original = std::move(ticks);
                             wanted_children = children;
                             expected_ram = m.ram;
-                            wanted_palettes = prompt_bench::palette_calls;
+                            wanted_palettes = palette_fixture::state(m);
                             wanted_sounds = prompt_bench::sounds;
                         } else if (ticks != original || children != wanted_children ||
-                                   wanted_palettes != prompt_bench::palette_calls ||
+                                   wanted_palettes != palette_fixture::state(m) ||
                                    wanted_sounds != prompt_bench::sounds ||
                                    !prompt_bench::same_ram(m.ram, expected_ram, c.r[SP])) {
                             std::fprintf(

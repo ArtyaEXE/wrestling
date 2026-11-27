@@ -6,7 +6,6 @@ const uint32_t rets_blocks[] = {
     0xFF8120D0u,  // UTIL: after calla GETPRC
     0xFF812BA0u,  // UTIL: after calla GETPRC
     0xFF813670u,  // UTIL: after calla GETPRC
-    0xFF814CA0u,  // PAL: after callr pal_getf
     0xFF8159F0u,  // PAL: after calla GETPRC
     0xFF815EB0u,  // PAL: after calla GETPRC
     0xFF827F60u,  // WRESTLE: after callr init_reduce_bog

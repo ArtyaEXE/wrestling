@@ -1,4 +1,5 @@
 // SPECIAL.ASM: spray and sweat emitted by a wrestler's hit animations.
+#include "game/palette.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/particles.h"
@@ -10,7 +11,7 @@ namespace P = eq::special;
 namespace W = eq::plyr;
 namespace D = eq::display;
 struct {
-    uint32_t reduce, disabled, opponents, chance, glob, blood, blood_glob, sprite, palette, palette_get;
+    uint32_t reduce, disabled, opponents, chance, glob, blood, blood_glob, sprite, palette;
     uint32_t effects, arm_offsets, arm_blood, reverse_spray, cough, spit, rolling, wake, sleeper, end;
 } spray;
 native::Probe blocked("CREATE_SWEAT: rejected"), made("CREATE_SWEAT: spray emitted"),
@@ -128,7 +129,7 @@ int start_arm_spray(gsp_t *c)
 {
     const auto p = c->r[A13], owner = c->r[A11];
     gsp_push(c, c->r[A9]);
-    if (!create_spray_sprite(c) || !call(c, spray.palette_get, {{A0, spray.palette}})) return 1;
+    if (!create_spray_sprite(c) || !call_cpp<get_foreground_palette>(c, {{A0, spray.palette}})) return 1;
     wr_word(c, c->r[A8] + D::OPAL, c->r[A0]);
     c->r[A10] = 64 * rd_word(c, owner + W::WRESTLERNUM);
     c->r[A7] = spray.arm_offsets + c->r[A10];
@@ -204,7 +205,7 @@ int start_glob(gsp_t *c)
     if (!create_spray_sprite(c)) return 1;
     const auto sprite = c->r[A8];
     if constexpr (kind == Drop::blood) {
-        if (!call(c, spray.palette_get, {{A0, spray.palette}})) return 1;
+        if (!call_cpp<get_foreground_palette>(c, {{A0, spray.palette}})) return 1;
         wr_word(c, sprite + D::OPAL, c->r[A0]);
     }
     const auto control = rd_word(c, owner + W::OBJ_CONTROL);
@@ -312,8 +313,9 @@ bool broken_arm_blood(gsp_t *c)
 
 void bind_sweat(const Symbols &s)
 {
+    bind_palette_allocation(s);
     spray = {s("reduce_bog"), s("no_debris"), s("NUM_OPPS"), s("RNDPER"), s("GLOB_SWEAT"),
-             s("DO_BLOOD_1"), s("GLOB_BLOOD"), s("SPITUP01"), s("SPITPUS_P"), s("pal_getf"),
+             s("DO_BLOOD_1"), s("GLOB_BLOOD"), s("SPITUP01"), s("SPITPUS_P"),
              s("WHICH_SWEAT"), s("ARM_TBL"), s("ARM_BLOOD"), s("SPRAYB"), s("COUGH"), s("SPITAN"),
              s("ROLLING_COUNT"), s("SPECIAL::__blk1166.lp2.wake"), s("PRCSLP"), s("SUCIDE")};
 }

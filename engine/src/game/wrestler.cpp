@@ -9,6 +9,7 @@
 // The big routines (confinement, animation, collisions, the AI, movement) are still the original's (or the old native
 // code's), called synchronously; the small ones are here. The process's registers A8-A11 are its locals over a sleep:
 // the code keeps them as the original leaves them (A10: the closest opponent, from update_newfacing).
+#include "game/palette.h"
 #include <string>
 #include <tuple>
 
@@ -31,7 +32,7 @@ namespace S = eq::sys;
 struct Addr {
     uint32_t match_timers, process_ptrs, wrestler_x, wrestler_y, wrestler_z, punch_dtime1, up_dtime1, pcnt,
         match_time;
-    uint32_t prcslp, reset_start, choose_pal, pal_getf, ani_init, init_smoves, set_collision_boxes,
+    uint32_t prcslp, reset_start, choose_pal, ani_init, init_smoves, set_collision_boxes,
         drone_calcskill, calc_closest, calc_closest2, are_we_in_ring, confine_wrestler, confine_wrestler_fix1,
         confine_wrestler_fix2, drone_main, update_joystat, count_button_presses, keep_onscreen, wrestler_veladd,
         animate_wrestler, move_wrestler, overlap_collision, master_keep_attached, set_wrestler_xflip,
@@ -642,7 +643,7 @@ int start(gsp_t *c)
     const uint32_t pal = rd_word(c, c->r[A8] + D::OPAL);
     set_field(c, P::OBJ_PAL, pal);
     set_field(c, P::MY_PAL, pal);
-    if (!call(c, A.pal_getf, {{A0, A.shadow_p}})) return 1;
+    if (!call_cpp<get_foreground_palette>(c, {{A0, A.shadow_p}})) return 1;
     c->r[A8] = rd_long(c, field_long(c, P::OBJ_BASE));
     wr_word(c, c->r[A8] + D::OPAL, c->r[A0]);
     set_field(c, P::GROUND_Y, R::MAT_Y);
@@ -681,10 +682,11 @@ int tick(gsp_t *c)
 bool register_wrestler(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_palette_allocation(s);
     bind_object_lists(s);
     A = {s("MATCH_TIMERS"), s("process_ptrs"), s("wrestler_x"), s("wrestler_y"), s("wrestler_z"), s("punch_dtime1"),
          s("up_dtime1"), s("PCNT"), s("match_time"),
-         s("PRCSLP"), s("reset_start"), s("choose_pal"), s("pal_getf"), s("ani_init"),
+         s("PRCSLP"), s("reset_start"), s("choose_pal"), s("ani_init"),
          s("init_smoves"), s("set_collision_boxes"), s("drone_calcskill"), s("calc_closest"), s("calc_closest2"),
          s("ARE_WE_IN_RING"), s("confine_wrestler"), s("confine_wrestler_fix1"), s("confine_wrestler_fix2"),
          s("drone_main"), s("update_joystat"), s("count_button_presses"), s("keep_onscreen"), s("wrestler_veladd"),

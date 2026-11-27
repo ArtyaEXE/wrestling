@@ -1,3 +1,4 @@
+#include "../palette_fixture.h"
 #include "game/game.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -14,11 +15,9 @@ using namespace wwf;
 using namespace game;
 using Glyph = std::array<uint32_t, 10>;
 std::vector<Glyph> glyphs;
-int glyph_palette(gsp_t *c) {
+void observe_glyph(gsp_t *c) {
   glyphs.push_back({c->r[A9], c->r[A10], c->r[A2], c->r[A3], c->r[A4], c->r[A5],
                     c->r[A6], c->r[A7], c->r[A0], c->r[SP]});
-  c->r[A0] = 0x3456;
-  return returns(c);
 }
 } // namespace
 
@@ -31,7 +30,7 @@ int check_text_render() {
   auto sym = [&](const char *s) { return m.symbol(s); };
   auto &c = m.cpu;
   const auto blank = c;
-  const auto palette = sym("pal_getf"), other = sym("__blk24#right_justify"),
+  const auto other = sym("__blk24#right_justify"),
              left = sym("__blk28#left_justify");
   const std::vector<std::vector<unsigned>> samples = {
       {},
@@ -40,7 +39,7 @@ int check_text_render() {
       {65},
       {0x80, 0xff, 0xc1, 65, 66},
       {1, 65, 32, 0xff, 1, 1, 66, 32, 65}};
-  unsigned count = 0;
+  unsigned count = 0, palette_reads = 0;
   for (auto addr :
        {sym("print_string"), sym("print_string2"), sym("print_string2b"), left})
     for (unsigned idx = 0; idx < samples.size(); idx++)
@@ -48,6 +47,15 @@ int check_text_render() {
         for (unsigned flags : {0x30u, 0xf0000030u}) {
           c = blank;
           std::fill(m.ram.begin(), m.ram.end(), 0x55);
+          palette_fixture::reset(m);
+          // Queue saturation makes every glyph read the palette count again.
+          if (mode & 1)
+            for (unsigned i = 0; i < eq::sys::NUMPALT; ++i)
+              gsp_wr(&c, sym("PALTRAM") + i * eq::sys::PALTSIZ, 16, 1);
+          m.user = &c;
+          m.vram_read = [](void *cpu, uint32_t, uint32_t addr, int bits) {
+            if (addr == 0x81000 && bits == 16) observe_glyph(static_cast<gsp_t *>(cpu));
+          };
           for (int r = 0; r < 32; r++)
             c.r[r] = 0x98765u + r * 17u;
           gsp_set_st(&c, flags);
@@ -71,7 +79,7 @@ int check_text_render() {
           word("IGNORE_CHAR_WIDTH", mode & 1);
           word("mess_objid", mode & 2 ? 0xf987 : 0x0702);
           longs("mess_justify", mode & 2 ? other : left);
-          longs("message_palette", 0x12345678);
+          longs("message_palette", 0x81000);
           longs("message_ascii", 0x01220000);
           const auto first = sym("OBJSTR");
           longs("OBJLST", 0);
@@ -100,9 +108,6 @@ int check_text_render() {
             gsp_native_clear();
             if (cpp && !game::register_text_render(sym, error))
               return 2;
-            if (!gsp_native_register(palette, 1, glyph_palette,
-                                     "record glyph palette lookup"))
-              return 2;
             glyphs.clear();
             if (!gsp_run_until(&c, addr, kGspBack))
               return 1;
@@ -111,6 +116,7 @@ int check_text_render() {
             if (!cpp) {
               registers = result;
               wanted = glyphs;
+              palette_reads += static_cast<unsigned>(glyphs.size());
               expected = m.ram;
             } else {
               const auto sp = (c.r[15] - machine::kRamBase) / 8;
@@ -131,6 +137,7 @@ int check_text_render() {
           }
           count++;
         }
+  if (!palette_reads) return 2;
   printf("%u complete string flows match call boundaries, RAM, registers and "
          "flags\n",
          count);

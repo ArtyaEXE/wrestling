@@ -1,3 +1,4 @@
+#include "../palette_fixture.h"
 #include "game/objects.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -22,12 +23,6 @@ void observe(gsp_t *c, Boundary &point)
     ++point.calls;
     std::copy_n(c->r, 32, point.regs.begin());
     point.flags = gsp_get_st(c);
-}
-int get_palette(gsp_t *c)
-{
-    observe(c, palette);
-    c->r[A0] = 0x12340000u | (c->r[A0] >> 16);
-    return returns(c);
 }
 int log_error(gsp_t *c)
 {
@@ -58,9 +53,14 @@ int check_sprites()
                     for (bool cpp : {false, true}) {
                         c = blank;
                         std::fill(m.ram.begin(), m.ram.end(), 0xab);
+                        palette_fixture::reset(m);
+                        m.user = &c;
+                        m.vram_read = [](void *cpu, uint32_t, uint32_t addr, int bits) {
+                            if (bits == 16 && (addr == 0x81000 || addr == 0x82000))
+                                observe(static_cast<gsp_t *>(cpu), palette);
+                        };
                         gsp_native_clear();
                         if ((cpp && !register_object_lists(sym, err)) ||
-                            !gsp_native_register(sym("pal_getf"), 1, get_palette, "sprite palette") ||
                             !gsp_native_register(sym("ERRORLOG"), 1, log_error, "sprite error")) return 2;
                         for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x12340000u + i * 33;
                         c.r[SP] = sp;
@@ -68,7 +68,8 @@ int check_sprites()
                         const auto size = (23u << 16) | 17u;
                         wr_long(&c, image, size);
                         wr_long(&c, image + eq::sys::IANIOFF, offset);
-                        wr_long(&c, image + eq::sys::ICMAP, 0xfe110000);
+                        wr_long(&c, image + eq::sys::ICMAP, 0x81000);
+                        c.r[B0] = 0x82000;
                         wr_long(&c, image + eq::sys::ISAG, 0x543210);
                         wr_word(&c, image + eq::sys::ICTRL, mode & 1 ? 0x100 : 0x8100);
                         wr_long(&c, sym("WORLDTLX"), 0x80030006u);
@@ -102,6 +103,7 @@ int check_sprites()
                         // Drop only discarded call/save slots below the returned stack pointer.
                         auto end = m.ram.begin() + (sp - machine::kRamBase) / 8;
                         std::fill(end - 128, end, 0);
+                        if (palette.calls != unsigned(name != "GANIOF")) return cpp ? 1 : 2;
                         if (!cpp) {
                             want = got;
                             want_palette = palette;

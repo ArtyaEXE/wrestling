@@ -251,7 +251,6 @@ bool register_meters(const SymbolLookup &sym, std::string &error);
 bool register_timer(const SymbolLookup &sym, std::string &error);
 bool register_getup_meter(const SymbolLookup &sym, std::string &error);
 bool register_game_loop(const SymbolLookup &sym, std::string &error);
-bool register_pal(const SymbolLookup &sym, std::string &error);
 bool register_shaker(const SymbolLookup &sym, std::string &error);
 bool register_waits(const SymbolLookup &sym, std::string &error);
 bool register_cmos(const SymbolLookup &sym, std::string &error);
@@ -260,7 +259,6 @@ bool register_util_misc(const SymbolLookup &sym, std::string &error);
 bool register_movers(const SymbolLookup &sym, std::string &error);
 bool register_secret_actions(const SymbolLookup &sym, std::string &error);
 bool register_rets_blocks(const SymbolLookup &sym, std::string &error);
-bool pal_getf_leaf(gsp_t *c, Blocks &blk);  // PAL: a0 = palette -> a0 = its color map (native when loaded)
 bool register_snd_update(const SymbolLookup &sym, std::string &error);
 bool register_ropes(const SymbolLookup &sym, std::string &error);
 bool register_anim_draw(const SymbolLookup &sym, std::string &error);

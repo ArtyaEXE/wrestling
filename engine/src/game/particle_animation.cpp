@@ -1,5 +1,6 @@
 // SPECIAL.ASM particle scripts. A frame consists of a duration and an image address.
 // Commands can update the process and redirect the script before a frame or a wait is reached.
+#include "game/palette.h"
 #include "game/particles.h"
 #include "xlat/eq.h"
 
@@ -8,7 +9,7 @@ namespace {
 namespace P = eq::special;
 namespace D = eq::display;
 struct {
-    uint32_t commands, palette, bat, flip, bat_y, bone, salt_x, salt_splash, bat_up, bone_left;
+    uint32_t commands, bat, flip, bat_y, bone, salt_x, salt_splash, bat_up, bone_left;
 } script;
 native::Probe frame("sp_animate: a frame"), dying("sp_animate: dying"), recolor("sp_animate: a new palette"),
               command("sp_animate: a command"), waiting("sp_animate: waits (y velocity / ground)"),
@@ -34,7 +35,7 @@ bool show_frame(gsp_t *c, uint32_t duration)
     if (gsp_sub(c, c->r[A1], c->r[A0], 0)) {
         native::hit(recolor);
         observed(c, c->r[A0]);
-        if (!call(c, script.palette)) return false; // TODO(pal): direct pal_getf.
+        if (!call_cpp<get_foreground_palette>(c)) return false;
         wr_long(c, sprite + D::OPAL, c->r[A0]);
     }
     const auto image = c->r[A2];
@@ -223,8 +224,9 @@ bool change_particle_animation(gsp_t *c)
 bool register_particle_animation(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_palette_allocation(s);
     bind_random(s);
-    script = {s("__blk574#ani_commands"), s("pal_getf"), s("__blk703#choose_anim"),
+    script = {s("__blk574#ani_commands"), s("__blk703#choose_anim"),
               s("__blk703#fliponx"), s("__blk703#set_yvel"), s("__blk727#choose_anim"), s("__blk787#set_xv"),
               s("__blk787#adjust_vels"), s("batU_anim"), s("boneL_anim")};
     const auto animate = s("sp_animate"), change = s("sp_change_anim");

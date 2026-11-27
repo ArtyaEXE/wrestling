@@ -1,11 +1,12 @@
 // DISPLAY.ASM: the links in each object slot are also the links of the free list.
+#include "game/palette.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
 namespace D = eq::display;
-struct { uint32_t free, foreground, background, error, palette, world_x, world_y, after_table, after_world_table, ruby; } pool;
+struct { uint32_t free, foreground, background, error, world_x, world_y, after_table, after_world_table, ruby; } pool;
 native::Probe allocated("GETOBJ: allocated"), exhausted("GETOBJ: none free"), freed("FREEOBJ: returned"),
     foreground("INSOBJ: an object in"), background("INSBOBJ: a background object in"),
     deleted("DELOBJ: an object deleted"), missing("DELOBJ: not on the list");
@@ -50,7 +51,8 @@ uint32_t release_slot(gsp_t *c, uint32_t slot)
 
 void bind_object_lists(const Symbols &s)
 {
-    pool = {s("OFREE"), s("OBJLST"), s("BAKLST"), s("ERRORLOG"), s("pal_getf"), s("WORLDTLX"), s("WORLDTLY"),
+    bind_palette_allocation(s);
+    pool = {s("OFREE"), s("OBJLST"), s("BAKLST"), s("ERRORLOG"), s("WORLDTLX"), s("WORLDTLY"),
             s("DISPLAY::BEGINOBJ_TBL.after_beginobj"), s("DISPLAY::BEGINOBJW_TBL.after_beginobjw"), s("RUBYPAL")};
 }
 
@@ -143,7 +145,7 @@ bool make_sprite(gsp_t *c, bool explicit_palette)
     r[A0] = explicit_palette ? r[B0] : rd_long(c, r[A2] + eq::sys::ICMAP);
     GSP_NZ(c, r[A0]);
     c->v = 0;
-    if (!call(c, pool.palette)) return false; // TODO(pal): call -> C++.
+    if (!call_cpp<get_foreground_palette>(c)) return false;
     const auto sprite = take_slot(c);
     r[A8] = sprite;
     if (sprite) {
@@ -286,7 +288,7 @@ bool scroll_score_objects(gsp_t *c)
     c->r[A8] = pool.foreground;
     GSP_NZ(c, pool.ruby);
     c->v = 0;
-    if (!call(c, pool.palette, {{A0, pool.ruby}})) return false;
+    if (!call_cpp<get_foreground_palette>(c, {{A0, pool.ruby}})) return false;
     c->r[A1] = 0xfffe0000u; // two pixels upward per tick
     for (auto slot = next_score_sprite(c, c->r[A8]); slot; slot = next_score_sprite(c, slot)) {
         c->r[A2] = rd_word(c, slot + D::OPAL);

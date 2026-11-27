@@ -1,3 +1,4 @@
+#include "../palette_fixture.h"
 #include "machine/machine.h"
 #include "game/game.h"
 #include "xlat/eq.h"
@@ -17,22 +18,8 @@ int check_layout()
     auto sym = [&](const char *s) { return m.symbol(s); };
     auto &c = m.cpu;
     const auto blank = c;
-    auto *mod = std::find_if(gsp_modules, gsp_modules + gsp_nmodules,
-                             [&](auto &x) { return x.start <= sym("INIT_BLOC") && sym("INIT_BLOC") < x.end; });
-    if (mod == gsp_modules + gsp_nmodules) return 2;
-    const auto slots = sym("PAL_BLOC_START"), table = sym("INIT_BLOC_TAB"), alloc = sym("pal_getf");
-    auto run = [&] {
-        for (unsigned i = 0; i < 1200 && c.pc != kGspBack && !c.stop; ++i) {
-            if (c.pc == alloc) {
-                c.r[0] = native::mov(&c, 0x700u + ((c.r[0] >> 5) & 0x7ffu));
-                c.pc = gsp_pop(&c);
-            } else if (mod->start <= c.pc && c.pc < mod->end)
-                mod->fn(&c);
-            else
-                return false;
-        }
-        return c.pc == kGspBack && !c.stop;
-    };
+    const auto slots = sym("PAL_BLOC_START"), table = sym("INIT_BLOC_TAB");
+    auto run = [&] { return gsp_run_until(&c, c.pc, kGspBack) != 0; };
     unsigned count = 0;
     for (auto addr : {sym("INIT_BLOC"), sym("INIT_BLOC_STUFF"), sym("GET_PAL_BLOC")})
         for (unsigned pos : {0u, 1u, 13u, 25u, 26u})
@@ -41,6 +28,7 @@ int check_layout()
                     for (unsigned flag : {0x30u, 0xf0000030u}) {
                         c = blank;
                         std::fill(m.ram.begin(), m.ram.end(), 0x5a);
+                        palette_fixture::reset(m);
                         for (int r = 0; r < 32; r++)
                             c.r[r] = 0x1234056u + r * 17u;
                         const auto image = gsp_rd(&c, table + 64 * pic, 32);
@@ -72,10 +60,6 @@ int check_layout()
                             puts(error.c_str());
                             return 2;
                         }
-                        if (!gsp_native_register(alloc, 1, [](gsp_t *cpu) {
-                            cpu->r[0] = native::mov(cpu, 0x700u + ((cpu->r[0] >> 5) & 0x7ffu));
-                            return game::returns(cpu);
-                        }, "test palette allocation")) return 2;
                         if (!run()) return 2;
                         // Compare all live memory. Discarded call slots contain different return addresses.
                         const auto sp = (initial.r[game::SP] - machine::kRamBase) / 8;

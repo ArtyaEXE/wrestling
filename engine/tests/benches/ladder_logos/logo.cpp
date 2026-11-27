@@ -1,3 +1,4 @@
+#include "../palette_fixture.h"
 #include "game/game.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -10,14 +11,6 @@ namespace wwf::game {
 bool register_ladder_logos(const native::SymbolLookup &, std::string &);
 bool register_ladder_blocks(const native::SymbolLookup &, std::string &);
 } // namespace wwf::game
-namespace {
-std::vector<std::array<uint32_t, 2>> palettes;
-int palette(gsp_t *c) {
-  palettes.push_back({c->r[0], c->r[15]});
-  c->r[0] = 0x700u + ((c->r[0] >> 5) & 0x7ffu);
-  return wwf::game::returns(c);
-}
-} // namespace
 int check_logo() {
   using namespace wwf;
   machine::Machine m;
@@ -27,12 +20,8 @@ int check_logo() {
   auto sym = [&](const char *s) { return m.symbol(s); };
   auto &c = m.cpu;
   const auto blank = c;
-  const auto slots = sym("PAL_BLOC_START"), alloc = sym("pal_getf");
-  auto run = [&] {
-    palettes.clear();
-    return gsp_native_register(alloc, 1, palette, "test logo palette") &&
-           gsp_run_until(&c, c.pc, kGspBack);
-  };
+  const auto slots = sym("PAL_BLOC_START");
+  auto run = [&] { return gsp_run_until(&c, c.pc, kGspBack) != 0; };
   unsigned count = 0;
   const auto addr = sym("SETUP_LOGOS");
   for (unsigned pos = 0; pos < 4; pos++)
@@ -44,6 +33,7 @@ int check_logo() {
               for (unsigned flag : {0x30u, 0xf0000030u}) {
                 c = blank;
                 std::fill(m.ram.begin(), m.ram.end(), 0x5a);
+                palette_fixture::reset(m);
                 for (int r = 0; r < 32; r++)
                   c.r[r] = 0x1234056u + r * 17u;
                 const auto match = sym("LADDER") + (last ? 6 : 3) * 32;
@@ -70,7 +60,7 @@ int check_logo() {
                 if (!run())
                   return 2;
                 auto wanted = c;
-                const auto wanted_palettes = palettes;
+                const auto wanted_palettes = palette_fixture::state(m);
                 auto expected = m.ram;
                 std::copy(ram.begin(), ram.end(), m.ram.begin());
                 c = initial;
@@ -84,7 +74,7 @@ int check_logo() {
                   return 2;
                 const auto sp = (initial.r[15] - machine::kRamBase) / 8;
                 if (!gsp_native_find(addr)->calls || c.r[2] != wanted.r[2] ||
-                    c.r[12] != wanted.r[12] || palettes != wanted_palettes ||
+                    c.r[12] != wanted.r[12] || palette_fixture::state(m) != wanted_palettes ||
                     c.r[15] != wanted.r[15] ||
                     !std::equal(m.ram.begin(), m.ram.begin() + sp - 64,
                                 expected.begin()) ||
@@ -94,13 +84,13 @@ int check_logo() {
                                "ladder logos status=%u rumble=%u opponents=%u "
                                "belt=%u last=%u palette=%d\n",
                                pos, kind, n, belt, last,
-                               palettes == wanted_palettes);
+                               palette_fixture::state(m) == wanted_palettes);
                   return 1;
                 }
                 ++count;
               }
   printf(
-      "%u complete calls match RAM, all blocks, palette calls and return PC\n",
+      "%u complete calls match RAM, all blocks, palette queues and return PC\n",
       count);
   return 0;
 }

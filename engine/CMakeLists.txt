@@ -89,7 +89,6 @@ add_library(wwf_runtime OBJECT
   src/native/timer.cpp
   src/native/getup_meter.cpp
   src/native/game_loop.cpp
-  src/native/pal.cpp
   src/game/display.cpp
   src/game/objects.cpp
   src/game/mproc.cpp
@@ -155,6 +154,7 @@ add_library(wwf_runtime OBJECT
   src/game/high_scores.cpp
   src/game/palette.cpp
   src/game/palette_slots.cpp
+  src/game/palette_allocate.cpp
   src/game/palette_cycles.cpp
   src/game/palette_fade.cpp
   src/game/screen_transition.cpp

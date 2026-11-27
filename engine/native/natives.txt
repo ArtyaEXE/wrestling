@@ -195,10 +195,9 @@ UTIL::COLCYC.wake
 UTIL::CCYCBSLP.wake
 CYCLE_TABLE
 UTIL::__blk45.loop.wake
+pal_init
 pal_getf
 pal_transfer
-gfp4
-0xFF8151A0   # pal_getf: gfp4 dsj
 pal_clean
 pal_find
 IGNORE_THIS_PAL
@@ -2188,7 +2187,6 @@ bozo_check
 0xFF80DA00   # rets block: UTIL: after calla pal_init
 0xFF8120D0   # rets block: UTIL: after calla GETPRC
 0xFF813670   # rets block: UTIL: after calla GETPRC
-0xFF814CA0   # rets block: PAL: after callr pal_getf
 0xFF8159F0   # rets block: PAL: after calla GETPRC
 0xFF815EB0   # rets block: PAL: after calla GETPRC
 0xFF827F60   # rets block: WRESTLE: after callr init_reduce_bog

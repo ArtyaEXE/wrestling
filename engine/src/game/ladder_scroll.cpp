@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the ladder's horizontal scroll and wrestler animations.
+#include "game/palette.h"
 #include "game/held_controls.h"
 #include "game/game.h"
 #include "game/objects.h"
@@ -222,7 +223,7 @@ int place_wrestler(gsp_t *c)
 }
 
 struct {
-    uint32_t set_ptr, objects, first_image, palettes, get_palette, shadow;
+    uint32_t set_ptr, objects, first_image, palettes, shadow;
 } pieces;
 Probe new_wrestler("CREATE_TEMP_WRESTLER: process"), new_piece("CREATE_TEMP_WRESTLER: body piece"),
     spare_slot("SORT_OUT_WRESTLER_NUM: skip spare");
@@ -273,7 +274,7 @@ int create_temp_wrestler(gsp_t *c)
     wr_long(c, player + eq::plyr::ATTIMG_CUR_FRAME, 0);
     wr_long(c, player + eq::plyr::ATTIMG_LAST_FRAME, 0);
     wr_word(c, player + eq::plyr::OBJ_PAL, rd_word(c, r[A8] + eq::display::OPAL));
-    if (!call(c, pieces.get_palette, {{A0, pieces.shadow}})) return 1;
+    if (!call_cpp<get_foreground_palette>(c, {{A0, pieces.shadow}})) return 1;
     r[A8] = rd_long(c, rd_long(c, player + eq::plyr::OBJ_BASE));
     wr_word(c, r[A8] + eq::display::OPAL, r[A0]);
     wr_word(c, player + eq::plyr::GROUND_Y, 0);
@@ -302,10 +303,11 @@ int finish_ladder_scroll(gsp_t *c)
 bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_palette_allocation(s);
     bind_held_controls(s);
     bind_object_lists(s);
     pieces = {s("set_process_ptr"), s("obj_look"), s("D2ST2B03"), s("__blk462#wrestler_pal"),
-              s("pal_getf"), s("shadow_p")};
+              s("shadow_p")};
     lineup = {{s("PRCLSP")}, s("PCNT"), s("NUM_OPPS"), s("NUM_OLD_OPPS"), s("WHICH_ZPOS_TABLE"),
               s("WHICH_ZPOS_TABLE_D"), s("waiting_addr"), s("dead_addr"), s("PROGRESS::__blk462.loop.wake"),
               s("PROGRESS::__blk462.loop1.wake"), s("PROGRESS::__blk462.loop2.wake")};

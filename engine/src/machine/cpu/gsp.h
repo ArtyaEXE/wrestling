@@ -54,6 +54,7 @@ typedef struct gsp {
 
     void (*trace)(struct gsp *c, void *user);  /* called at every dispatch, if set */
     void *trace_user;
+    uint64_t *original_blocks;  /* Optional visit counts, one per instruction word in the program ROM. */
 } gsp_t;
 
 /* ---- memory: the machine's map (machine.cpp) ---- */
@@ -301,12 +302,15 @@ static inline int gsp_irq_ready(const gsp_t *c)
 }
 
 /* a block's start: back to the dispatcher when the slice is used up or an interrupt waits */
+#define GSP_CODE_BASE 0xFF000000u
+#define GSP_CODE_WORDS 0x100000u
 #define GSP_ENTER(c, addr, ninsn)                                                                                       \
     do {                                                                                                               \
         if ((c)->budget <= 0 || gsp_irq_ready(c)) {                                                                    \
             (c)->pc = (addr);                                                                                          \
             return;                                                                                                    \
         }                                                                                                              \
+        if ((c)->original_blocks) ++(c)->original_blocks[((addr) - GSP_CODE_BASE) >> 4];                             \
         (c)->budget -= (ninsn);                                                                                        \
     } while (0)
 

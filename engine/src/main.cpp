@@ -45,6 +45,7 @@ struct Options {
     long squeeze_at = -1;    // --squeeze FRAME N: from FRAME on, N CPU instructions per frame (test aid)
     int32_t squeeze_insns = 0;
     std::string report_path;   // --report FILE: native runs and branch coverage at the end (headless)
+    std::string original_blocks_path;
     std::string profile_path;  // --dispatch-profile FILE (headless)
     std::string frame_report_path;  // --frame-report FILE: per frame, what the original still ran (headless)
     std::string blit_report_path;  // --blit-report FILE: the kinds of blits drawn (Core::blit_features, headless)
@@ -113,6 +114,7 @@ bool parse_args(int argc, char **argv, Options &o)
         else if (a == "--trace-game") o.trace_game = true;
         else if (a == "--compare-trace" && has1) o.compare_trace_path = argv[++i];
         else if (a == "--report" && has1) o.report_path = argv[++i];
+        else if (a == "--original-blocks" && has1) o.original_blocks_path = argv[++i];
         else if (a == "--dispatch-profile" && has1) o.profile_path = argv[++i];
         else if (a == "--frame-report" && has1) o.frame_report_path = argv[++i];
         else if (a == "--combos" && has2) {
@@ -292,6 +294,7 @@ int run_headless(const Options &o, wwf::Core &core)
     const bool sound = !o.audio_out.empty() && audio.open(o);
     std::vector<int16_t> pcm;
     FILE *slog = o.sound_log.empty() ? nullptr : std::fopen(o.sound_log.c_str(), "w");
+    if (!o.original_blocks_path.empty()) core.enable_original_block_profile();
     if (!o.profile_path.empty() || !o.frame_report_path.empty()) core.enable_dispatch_profile();
     FILE *frep = o.frame_report_path.empty() ? nullptr : std::fopen(o.frame_report_path.c_str(), "w");
     if (!o.frame_report_path.empty() && !frep) {
@@ -435,6 +438,10 @@ int run_headless(const Options &o, wwf::Core &core)
         for (const auto &[st, n] : frames_by_state)
             std::fprintf(frep, "# GAMSTATE %d: %ld frames, %ld run natively only\n", st, n.first, n.second);
         std::fclose(frep);
+    }
+    if (!o.original_blocks_path.empty() && !core.write_original_block_profile(o.original_blocks_path)) {
+        std::fprintf(stderr, "cannot write original block profile %s\n", o.original_blocks_path.c_str());
+        return 2;
     }
     if (!o.profile_path.empty() && !core.write_dispatch_profile(o.profile_path))
         std::fprintf(stderr, "cannot write %s\n", o.profile_path.c_str());

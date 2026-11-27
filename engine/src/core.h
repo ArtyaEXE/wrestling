@@ -67,6 +67,9 @@ public:
     // Test aid: counts every dispatch (calls, returns, indirect jumps) by target address; write_dispatch_profile
     // lists them with their symbols, most frequent first.
     void enable_dispatch_profile();
+    // Count translated blocks that actually ran, including synchronous calls from the native port.
+    void enable_original_block_profile();
+    bool write_original_block_profile(const std::string &path) const;
     bool write_dispatch_profile(const std::string &path) const;
     // With the dispatch profile on: the instructions the original (not native code) ran since the last call, and the
     // dispatch target (a label) that ran most of them. Counted per dispatch, so a frame boundary inside a dispatch

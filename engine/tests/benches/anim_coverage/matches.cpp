@@ -40,7 +40,8 @@ int main(int argc, char **argv)
         const auto table = core.symbol("__blk185#ani_commands"), roster = core.symbol("process_ptrs");
         const auto players = core.symbol("PSTATUS"), cooperative = core.symbol("royal_rumble");
         if (!table || !roster || !players || !cooperative) return 2;
-        if (!native) {
+        if (native) core.enable_original_block_profile();
+        else {
             for (unsigned id = 0; id < handlers.size(); ++id) handlers[id] = core.peek32(table + 32*id);
             core.enable_dispatch_profile();
             trace.reserve(frames);
@@ -64,6 +65,7 @@ int main(int argc, char **argv)
                 }
             }
         }
+        if (native && !core.write_original_block_profile(label + ".original-blocks")) return 2;
         if (!native && !core.write_dispatch_profile(profile)) return 2;
     }
     if (matched < 500) {

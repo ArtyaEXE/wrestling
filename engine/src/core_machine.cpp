@@ -65,6 +65,7 @@ struct Core::Impl {
     machine::ImageRom images;
     bool ready = false;
     std::vector<uint32_t> argb;
+    std::vector<uint64_t> original_blocks;
     struct Prof {
         std::map<uint32_t, std::array<uint64_t, 3>> by_pc;
         uint32_t last_pc = 0;
@@ -624,6 +625,30 @@ std::string Core::blit_features() const
 }
 int Core::game_state() const { return impl_->gamstate; }
 void Core::set_frame_insns(int32_t n) { impl_->m.frame_insns = n; }
+
+void Core::enable_original_block_profile()
+{
+    static_assert(machine::kRomBase == GSP_CODE_BASE);
+    impl_->original_blocks.assign(GSP_CODE_WORDS, 0);
+    impl_->m.cpu.original_blocks = impl_->original_blocks.data();
+}
+
+bool Core::write_original_block_profile(const std::string &path) const
+{
+    std::FILE *file = std::fopen(path.c_str(), "w");
+    if (!file) return false;
+    for (unsigned word = 0; word < impl_->original_blocks.size(); ++word) {
+        const auto visits = impl_->original_blocks[word];
+        if (!visits) continue;
+        const auto address = GSP_CODE_BASE + 16 * word;
+        uint32_t offset = 0;
+        const auto name = impl_->symbol_at(address, offset);
+        std::fprintf(file, "%08X %llu %s+0x%X\n", address, static_cast<unsigned long long>(visits),
+                     name ? name : "?", offset);
+    }
+    const bool ok = !std::ferror(file);
+    return std::fclose(file) == 0 && ok;
+}
 
 void Core::enable_dispatch_profile()
 {

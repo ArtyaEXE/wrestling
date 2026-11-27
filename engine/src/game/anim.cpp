@@ -1,5 +1,4 @@
-// The animation interpreter (ANIM.ASM), being rewritten in C++. So far: its core - animate_wrestler(1/2), animate,
-// _next_command(1), change_anim1(a)/2(a). The commands are still the original's handlers.
+// ANIM.ASM animation interpreter and the handlers for all 131 command slots.
 //
 // A wrestler has two animations (ANIMODE.. and ANIMODE2..: mode, script base, script pc, tick count, current frame).
 // Each tick an animation counts its frame's ticks down; at 0 it reads its script: a positive word is a frame (how
@@ -51,7 +50,7 @@ struct Addr {
     uint32_t match_time, hyper_speed_on, commands, ani_zip;
     uint32_t animate_wrestler, animate_wrestler1, animate_wrestler2, animate, next_command, next_command1,
         change_anim1, change_anim1a, change_anim2, change_anim2a;
-    uint32_t round_tickcount, pcnt;
+    uint32_t round_tickcount, pcnt, combo_end_resume, combo_start_resume;
     uint32_t get_mpart_offsets, get_mpart_xsize, process_ptrs,
         right_rproc, left_rproc, rndrng0, reduce_bog,
         move_name_annc, allow_offscrn, p1rounds, p2rounds,
@@ -97,7 +96,7 @@ enum class Ran { Done, Handler };  // the script reached a frame (or returned) /
 // ---- the commands rewritten here: each reads its arguments from A4 and says how the script goes on -------------
 // _next_command1 (on from A4), _next_command (from the saved pc), RETS; or the original's handler does it
 // (nothing done yet: A0 its address, A4 after the command)
-enum class Next { Cmd1, Cmd, Exit, Original };
+enum class Next { Cmd1, Cmd, Exit };
 
 void save_pc(gsp_t *c) { wr_long(c, c->r[A10] + kPc, c->r[A4]); }
 uint32_t arg_word(gsp_t *c)
@@ -984,14 +983,19 @@ Next ani_start_dizzy(gsp_t *c)
 
 // 115: the combo is over - or, none running, one starts: the victim (the one held, or the one hit) gets no getup
 // meter for 10 s, can't move (80 ticks, at a start; else no longer) and can't be comboed again for a while.
-// Neither there: the original's LOCKUP (handed to it, nothing done yet).
+// Both missing-victim paths issue LOCKUP before applying the victim fields.
 Next ani_clear_combo_count(gsp_t *c)
 {
     uint32_t *r = c->r;
-    if (!rd_long(c, r[A13] + P::ATTACH_PROC) && !rd_long(c, r[A13] + P::WHOIHIT)) return Next::Original;
     const bool start = (r[A0] = field(c, P::COMBO_COUNT)) == 0;
     set_field(c, P::COMBO_COUNT, r[A0] = 0);
     if ((r[A0] = rd_long(c, r[A13] + P::ATTACH_PROC)) == 0) r[A0] = rd_long(c, r[A13] + P::WHOIHIT);
+    if (!r[A0]) {
+        set_result_flags(c,0);
+        const auto resume = start ? A.combo_start_resume : A.combo_end_resume;
+        gsp_trap(c,29,resume);
+        if (!gsp_run_until(c,c->pc,resume)) return Next::Exit;
+    }
     const uint32_t v = r[A0];
     if (start) {
         hit(p_combo_start);
@@ -2083,7 +2087,6 @@ Ran read_script(gsp_t *c)
                 case Next::Cmd1: continue;
                 case Next::Cmd: r[A4] = rd_long(c, r[A10] + kPc); continue;
                 case Next::Exit: return Ran::Done;
-                case Next::Original: return Ran::Handler;
                 }
             }
             hit(r[A0] == 0 ? p_zip : p_command);
@@ -2244,7 +2247,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
          s("animate_wrestler"), s("animate_wrestler1"), s("animate_wrestler2"), s("animate"), s("_next_command"),
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
          s("round_tickcount"),
-         s("PCNT")};
+         s("PCNT"), s("__blk480#ok"), s("__blk480#ok2")};
     bind_animation_motion(s);
     bind_held_controls(s);
     bind_process_lists(s);

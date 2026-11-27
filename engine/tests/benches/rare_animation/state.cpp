@@ -2,8 +2,18 @@
 #include "../sound_writes.h"
 #include "xlat/eq.h"
 #include <cstdio>
+#include <array>
+#include <vector>
 namespace wwf::game { bool register_anim(const SymbolLookup &,std::string &); }
 namespace {
+using Diagnostic=std::array<uint32_t,5>;
+std::vector<Diagnostic> *log_entries;
+int diagnostic(gsp_t *c) {
+    using namespace wwf::game;
+    log_entries->push_back({c->r[A1],c->r[A2],c->r[SP],rd_long(c,c->r[SP]+128),
+                            rd_word(c,c->r[A13]+wwf::eq::plyr::COMBO_COUNT)});
+    return 0;
+}
 uint32_t handler;
 unsigned visits;
 int finish(gsp_t *c) { c->budget = 0; return 1; }
@@ -20,10 +30,11 @@ int check_state()
     std::string error;
     if (!orig.init("../../xlat",error) || !port.init("../../xlat",error)) return 2;
     const auto initial = orig.ram;
-    unsigned cases = 0, waits = 0, branches = 0, bytes = 0, children = 0, video_landings = 0;
-    for (unsigned id : {19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121})
+    unsigned cases = 0, waits = 0, branches = 0, bytes = 0, children = 0, video_landings = 0, missing_victims = 0;
+    for (unsigned id : {19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115})
     for (unsigned mask = 0; mask < 96; ++mask) {
         sound_bench::Output output[2];
+        std::vector<Diagnostic> diagnostics[2];
         for (auto *m : {&orig,&port}) {
             m->ram = initial; gsp_ram = m->ram.data(); gsp_native_clear();
             auto &c = m->cpu;
@@ -62,6 +73,14 @@ int check_state()
             wr_long(&c,fighter + P::OBJ_YVEL,mask%3 == 0 ? 65536 : mask%3 == 1 ? 0 : -65536);
             wr_word(&c,fighter + P::GROUND_Y,9); wr_word(&c,fighter + P::OBJ_YPOSINT,5+mask%12);
             wr_word(&c,opponent + P::GROUND_Y,16); wr_word(&c,opponent + P::OBJ_YPOSINT,13+mask%8);
+            if (id==115) {
+                std::fill(m->fb.begin(),m->fb.end(),0x5aa5);
+                wr_word(&c,fighter+P::COMBO_COUNT,mask&1);
+                wr_long(&c,fighter+P::WHOIHIT,mask&4 ? opponent : 0);
+                wr_word(&c,sym("PCNT"),0x4627+mask);
+                log_entries=&diagnostics[m==&port];
+                if (!gsp_native_register(sym("ERRORLOG"),1,diagnostic,"missing combo victim")) return 2;
+            }
             if (id==111) {
                 std::fill(m->fb.begin(),m->fb.end(),0x5aa5);
                 wr_word(&c,fighter+P::ANIMODE,(mask&1) ? 1u<<N::MODE_KEEPATTACHED_BIT : 0);
@@ -129,7 +148,8 @@ int check_state()
             }
         }
         bytes += unsigned(output[0].writes.size());
-        if (!machine_comparison::same(orig,port) || output[0].writes!=output[1].writes || (id==111 && orig.fb!=port.fb)) {
+        missing_victims += unsigned(diagnostics[0].size());
+        if (!machine_comparison::same(orig,port) || output[0].writes!=output[1].writes || (diagnostics[0]!=diagnostics[1]) || ((id==111 || id==115) && orig.fb!=port.fb)) {
             std::fprintf(stderr,"animation %u mask %u status %08x/%08x\n",id,mask,gsp_get_st(&orig.cpu),gsp_get_st(&port.cpu));
             return 1;
         }
@@ -137,5 +157,6 @@ int check_state()
     }
     std::printf("%u animation scripts matched, %u retained PCs and %u branch frames\n",cases,waits,branches);
     std::printf("%u children, %u sound bytes, %u landings writing bitmap memory\n",children,bytes,video_landings);
-    return waits && branches && children && bytes && video_landings ? 0 : 2;
+    std::printf("%u missing combo victims reached the diagnostic handler\n",missing_victims);
+    return waits && branches && children && bytes && video_landings && missing_victims ? 0 : 2;
 }

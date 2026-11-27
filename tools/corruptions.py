@@ -2272,6 +2272,11 @@ CORR = {
         ('animation motion position vertical offset', 'r[A13]+P::OBJ_YPOS)-r[A14]', 'r[A13]+P::OBJ_YPOS)+r[A14]'),
     ],
     'engine/src/game/anim.cpp': [
+        ('combo diagnostic trap resume', 'start ? A.combo_start_resume : A.combo_end_resume', 'start ? A.combo_end_resume : A.combo_start_resume'),
+        ('combo diagnostic flags', 'set_result_flags(c,0);\n        const auto resume', 'set_result_flags(c,1);\n        const auto resume'),
+        ('combo diagnostic error path', 'if (!r[A0]) {\n        set_result_flags(c,0);', 'if (false) {\n        set_result_flags(c,0);'),
+        ('combo diagnostic reset count', 'set_field(c, P::COMBO_COUNT, r[A0] = 0);', 'set_field(c, P::COMBO_COUNT, r[A0] = 1);'),
+        ('combo diagnostic source victim', 'r[A0] = rd_long(c, r[A13] + P::WHOIHIT);\n    if (!r[A0])', 'r[A0] = 0;\n    if (!r[A0])'),
         ('rare effects back rope', 'if (!call_cpp<send_rope_command>(c, {{A0, G::ROPE_BACK}})) return Next::Exit;', 'if (!call_cpp<send_rope_command>(c, {{A0, G::ROPE_FRONT}})) return Next::Exit;'),
         ('rare effects side rope', 'r[A14] & D::M_FLIPH ? G::ROPE_LEFT : G::ROPE_RIGHT', 'r[A14] & D::M_FLIPH ? G::ROPE_RIGHT : G::ROPE_LEFT'),
         ('rare effects target', 'const Frame frame(c);\n    set_target_offsets(c);', 'const Frame frame(c);'),

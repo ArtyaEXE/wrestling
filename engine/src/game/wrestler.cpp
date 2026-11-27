@@ -10,6 +10,7 @@
 // code's), called synchronously; the small ones are here. The process's registers A8-A11 are its locals over a sleep:
 // the code keeps them as the original leaves them (A10: the closest opponent, from update_newfacing).
 #include "game/palette.h"
+#include "game/held_controls.h"
 #include <string>
 #include <tuple>
 
@@ -30,7 +31,7 @@ namespace S = eq::sys;
 
 // Where things are (resolved once, at registration).
 struct Addr {
-    uint32_t match_timers, process_ptrs, wrestler_x, wrestler_y, wrestler_z, punch_dtime1, up_dtime1, pcnt,
+    uint32_t match_timers, process_ptrs, wrestler_x, wrestler_y, wrestler_z, pcnt,
         match_time;
     uint32_t prcslp, reset_start, choose_pal, ani_init, init_smoves, set_collision_boxes,
         drone_calcskill, calc_closest, calc_closest2, are_we_in_ring, confine_wrestler, confine_wrestler_fix1,
@@ -148,24 +149,6 @@ void update_links(gsp_t *c)
     set_field_long(c, P::ATTACH_PROC, 0);
 }
 
-// How long each button (5) and stick direction (4) has been held, in ticks: tables of NUM_WRES words per button.
-void update_joy_dtime(gsp_t *c)
-{
-    const uint32_t i = field(c, P::PLYRNUM) * 16;
-    const auto count = [&](uint32_t bits, uint32_t table, int n) {
-        uint32_t held = 0;
-        for (int k = 0; k < n; k++, bits >>= 1) {
-            const uint32_t a = table + i + static_cast<uint32_t>(k) * 16 * G::NUM_WRES;
-            held = (bits & 1) ? rd_word(c, a) + 1 : 0;
-            wr_word(c, a, held);
-        }
-        left_as(c, {{A0, bits}, {A1, held}, {A2, table + i + static_cast<uint32_t>(n) * 16 * G::NUM_WRES}, {A3, 0}});
-    };
-    count(field(c, P::BUT_VAL_CUR), A.punch_dtime1, 5);
-    count(field(c, P::STICK_VAL_CUR), A.up_dtime1, 4);
-}
-
-// A timer field down to 0.
 // The controls' history for the secret moves: per wrestler the last 16 events (newest first), each a long of the
 // round's tick (high word) and the stick (low 4 bits: up, down, toward, away - flipped when facing left; bits 10-11:
 // the real left/right) plus at most one button (bits 4-8). An event is recorded when the stick changes, and for each
@@ -682,10 +665,10 @@ int tick(gsp_t *c)
 bool register_wrestler(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_input_durations(s);
     bind_palette_allocation(s);
     bind_object_lists(s);
-    A = {s("MATCH_TIMERS"), s("process_ptrs"), s("wrestler_x"), s("wrestler_y"), s("wrestler_z"), s("punch_dtime1"),
-         s("up_dtime1"), s("PCNT"), s("match_time"),
+    A = {s("MATCH_TIMERS"), s("process_ptrs"), s("wrestler_x"), s("wrestler_y"), s("wrestler_z"), s("PCNT"), s("match_time"),
          s("PRCSLP"), s("reset_start"), s("choose_pal"), s("ani_init"),
          s("init_smoves"), s("set_collision_boxes"), s("drone_calcskill"), s("calc_closest"), s("calc_closest2"),
          s("ARE_WE_IN_RING"), s("confine_wrestler"), s("confine_wrestler_fix1"), s("confine_wrestler_fix2"),

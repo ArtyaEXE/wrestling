@@ -14,7 +14,6 @@ const uint32_t rets_blocks[] = {
     0xFF82C5D0u,  // WRESTLE: after calla ditch_getup_meter
     0xFF82C6C0u,  // WRESTLE: after calla change_wrestler
     0xFF82CD40u,  // WRESTLE: after call a0
-    0xFF82D4B0u,  // WRESTLE: after callr __blk520#update_stick
     0xFF8307D0u,  // WRESTLE: after calla change_anim1
     0xFF831590u,  // WRESTLE: after call a0
     0xFF8318E0u,  // WRESTLE: after calla change_anim1

@@ -22,14 +22,16 @@ namespace R = eq::ring;
 namespace N = eq::anim;
 
 struct Addr {
-    uint32_t punch_dtime1, switches_down, switches_up,
+    uint32_t switches_down, switches_up,
         mv_tbl, vln_right_rope, vln_left_rope, vln_right_matedge, vln_left_matedge, xflip_table, gamstate, start_offs;
 } A;
 uint32_t process_table;
+struct { uint32_t punch, block, power_punch, kick, power_kick, up; } durations;
 struct { uint32_t but_offs, but_offs2, joy_offs, switches_cur, status; } inputs;
 
 using native::Probe;
 using native::hit;
+Probe held_count("update_joy_dtime: held input"), released_count("update_joy_dtime: released input");
 Probe skipped_dead("ck_live_teammates: dead partner"), found("teammates: same side"), alone("teammates: none");
 Probe p_line_in("leaves (C++): calc_line_x: in range"), p_line_out("leaves (C++): calc_line_x: out of range"),
     p_rope_left("leaves (C++): get_rope_x: left rope"), p_ground_outside("leaves (C++): calc_ground_y: outside"),
@@ -143,8 +145,45 @@ void get_process_ptr(gsp_t *c)
     c->r[A0] = load(c, gsp_add(c, gsp_sll(c, c->r[A1], 5), process_table, 0), 1);
 }
 
-// a0 = player -> a0 = ticks since his last punch press.
-void get_punch_dtime(gsp_t *c) { c->r[A0] = load(c, gsp_add(c, gsp_sll(c, c->r[A0], 4), A.punch_dtime1, 0)); }
+void bind_input_durations(const Symbols &s)
+{
+    durations = {s("punch_dtime1"), s("block_dtime1"), s("powerp_dtime1"), s("kick_dtime1"),
+                 s("powerk_dtime1"), s("up_dtime1")};
+}
+
+namespace {
+void read_duration(gsp_t *c, uint32_t table)
+{
+    const auto address = gsp_add(c, table, c->r[A0] * 16, 0);
+    c->r[A0] = load(c, address);
+}
+
+void update_durations(gsp_t *c, uint32_t bits, uint32_t address, unsigned count)
+{
+    auto &r = c->r;
+    for (unsigned i = 0; i < count; ++i, bits >>= 1) {
+        hit(bits & 1 ? held_count : released_count);
+        r[A1] = bits & 1 ? rd_word(c, address) + 1 : 0;
+        gsp_st(c, address, 0, r[A1]);
+        address = gsp_add(c, address, 16 * G::NUM_WRES, 0);
+    }
+    r[A0] = bits;
+    r[A2] = address;
+    r[A3] = 0;
+}
+} // namespace
+
+void get_punch_dtime(gsp_t *c) { read_duration(c, durations.punch); }
+
+// Duration tables have one word per wrestler for each button or direction.
+void update_joy_dtime(gsp_t *c)
+{
+    const auto w = c->r[A13];
+    const auto button_index = rd_word(c, w + P::PLYRNUM) * 16;
+    update_durations(c, rd_word(c, w + P::BUT_VAL_CUR), durations.punch + button_index, 5);
+    const auto stick_index = rd_word(c, w + P::PLYRNUM) * 16;
+    update_durations(c, rd_word(c, w + P::STICK_VAL_CUR), durations.up + stick_index, 4);
+}
 
 void get_start_cur(gsp_t *c) { start_cur(c); }
 void get_start_down(gsp_t *c) { switch_bits(c, A.switches_down, A.start_offs, 1); }
@@ -467,9 +506,10 @@ int entry(gsp_t *c)
 bool register_wrestle_leaves(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_input_durations(s);
     bind_held_controls(s);
     bind_process_ptrs(s);
-    A = {s("punch_dtime1"), s("switches_down"), s("switches_up"), s("mv_tbl"), s("vln_right_rope"), s("vln_left_rope"),
+    A = {s("switches_down"), s("switches_up"), s("mv_tbl"), s("vln_right_rope"), s("vln_left_rope"),
          s("vln_right_matedge"), s("vln_left_matedge"), s("__blk335#xflip_table"), s("GAMSTATE"), s("start_offs")};
     if (!error.empty()) return false;
     const std::tuple<const char *, gsp_native_fn> regs[] = {
@@ -481,6 +521,11 @@ bool register_wrestle_leaves(const SymbolLookup &sym, std::string &error)
         {"get_opp_plyrmode", entry<get_opp_plyrmode>},
         {"get_opp_process", entry<get_opp_process>},
         {"get_process_ptr", entry<get_process_ptr>},
+        {"update_joy_dtime", entry<update_joy_dtime>},
+        {"get_block_dtime", [](gsp_t *c) { read_duration(c, durations.block); return returns(c); }},
+        {"get_powerp_dtime", [](gsp_t *c) { read_duration(c, durations.power_punch); return returns(c); }},
+        {"get_kick_dtime", [](gsp_t *c) { read_duration(c, durations.kick); return returns(c); }},
+        {"get_powerk_dtime", [](gsp_t *c) { read_duration(c, durations.power_kick); return returns(c); }},
         {"get_punch_dtime", entry<get_punch_dtime>},
         {"get_start_cur", entry<get_start_cur>},
         {"get_start_down", entry<get_start_down>},

@@ -375,6 +375,7 @@ get_process_ptr
 ck_any_teammates
 ck_live_teammates
 get_punch_dtime
+update_joy_dtime
 get_but_val_cur
 get_but_val_down
 get_stick_val_cur
@@ -2197,7 +2198,6 @@ bozo_check
 0xFF827F60   # rets block: WRESTLE: after callr init_reduce_bog
 0xFF828F30   # rets block: WRESTLE: after calla drone_calcskill
 0xFF8291A0   # rets block: WRESTLE: after call a0
-0xFF82D4B0   # rets block: WRESTLE: after callr __blk520#update_stick
 0xFF8307D0   # rets block: WRESTLE: after calla change_anim1
 0xFF831590   # rets block: WRESTLE: after call a0
 0xFF8318E0   # rets block: WRESTLE: after calla change_anim1

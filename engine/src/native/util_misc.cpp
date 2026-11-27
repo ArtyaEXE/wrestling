@@ -324,18 +324,6 @@ bool walk_sound(gsp_t *c, Blocks &blk)
     return true;
 }
 
-// WRESTLE.ASM get_<button>_dtime: a0 = player -> a0 = how long that button was held (its table, a word per player).
-template <uint32_t ENTRY, uint32_t TABLE>
-bool get_dtime(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(ENTRY, 4);
-    c->r[A0] = gsp_sll(c, c->r[A0], 4);
-    c->r[A0] = gsp_add(c, c->r[A0], TABLE, 0);
-    c->r[A0] = mov_ld(c, c->r[A0], 0);
-    leaf_rets(c);
-    return true;
-}
-
 // DNKSEQ3.ASM spunch_delay (ANI_CODE): two super punches within 2 seconds (in a 1-on-1 match, or 3 humans) keep
 // MODE_STATUS on; else off. LAST_SPUNCH = now.
 constexpr uint32_t SPUNCH_DELAY = 0xFFB27EC0u;
@@ -408,10 +396,6 @@ bool register_util_misc(const SymbolLookup &sym, std::string &error)
                                         {"free_toss_check", FREE_TOSS_CHECK, leaf_entry<free_toss_check>},
                                         {"WALK_SOUND", WALK_SOUND_A, leaf_entry<walk_sound>},
                                         {"spunch_delay", SPUNCH_DELAY, leaf_entry<spunch_delay>},
-                                        {"get_block_dtime", 0xFF82D250u, leaf_entry<get_dtime<0xFF82D250u, 0x0110A940u>>},
-                                        {"get_powerp_dtime", 0xFF82D2B0u, leaf_entry<get_dtime<0xFF82D2B0u, 0x0110A9B0u>>},
-                                        {"get_kick_dtime", 0xFF82D370u, leaf_entry<get_dtime<0xFF82D370u, 0x0110AA20u>>},
-                                        {"get_powerk_dtime", 0xFF82D3D0u, leaf_entry<get_dtime<0xFF82D3D0u, 0x0110AA90u>>},
                                         {"fix_bnc_flip", FIX_BNC_FLIP, leaf_entry<fix_bnc_flip>},
                                         {"MAYBE_BOUNCE_ROPE", MAYBE_BOUNCE_ROPE, leaf_entry<maybe_bounce_rope>},
                                         {"__blk373#setup_run", SETUP_RUN, leaf_entry<setup_run_entry<SETUP_RUN>>}}) &&

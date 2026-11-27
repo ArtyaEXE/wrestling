@@ -9,6 +9,7 @@
 // the original's, called.
 //
 // The registers are the original's (A8, A11 are the process's locals): the code works in the machine's.
+#include "game/lifebar.h"
 #include <string>
 #include <tuple>
 #include <vector>
@@ -56,7 +57,7 @@ W ws[] = {
 
 struct Addr {
     uint32_t check_secret_moves, keep_attached, master_keep_attached, get_opp_plyrmode, table_sound,
-        master_sound_table, default_sound_table, pcnt, stand_tbl, is_8_on_1, check_combo_go, royal_rumble, p1rounds,
+        master_sound_table, default_sound_table, pcnt, stand_tbl, is_8_on_1, royal_rumble, p1rounds,
         p2rounds, in_finish_move, finish_completed, change_wrestler, worldtlx, start_run_anim, run_speeds, dobuck;
     uint32_t puppet, inair2, dead;
 } A;
@@ -302,7 +303,7 @@ bool mode_dead(gsp_t *c, const W &)
         }
         if (buck) {
             r[A8] = r[A13];
-            if (!call(c, A.check_combo_go)) return false;
+            { Frame frame(c); check_combo_meter(c); }
             buck = !native::is_lt(c) && (r[A14] = my(c, P::INRING)) == 0 &&
                    (r[A14] = rd_word(c, A.in_finish_move)) == 0 && (r[A14] = rd_word(c, A.finish_completed)) == 0;
         }
@@ -411,9 +412,10 @@ bool register_all(const Symbols &s, std::string &error, std::integer_sequence<in
 bool register_moves(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_life_data(s);
     A = {s("check_secret_moves"), s("keep_attached"), s("master_keep_attached"), s("get_opp_plyrmode"),
          s("table_sound"), s("MASTER_SOUND_TABLE"), s("DEFAULT_SOUND_TABLE"), s("PCNT"), s("__blk634#stand_tbl"),
-         s("is_8_on_1"), s("CHECK_COMBO_GO"), s("royal_rumble"), s("p1rounds"), s("p2rounds"), s("in_finish_move"),
+         s("is_8_on_1"), s("royal_rumble"), s("p1rounds"), s("p2rounds"), s("in_finish_move"),
          s("finish_completed"), s("change_wrestler"), s("WORLDTLX"), s("start_run_anim"), s("__blk592#run_speeds"),
          s("__blk592#dobuck"), s("DOINK::mode_puppet"), s("DOINK::mode_inair2"), s("DOINK::mode_dead")};
     if (!error.empty()) return false;

@@ -11,6 +11,7 @@
 // The original works in its registers (A6/A7 the old controls, A8 the opponent, A10 the skill x16, B2 the team
 // ranking, B3 how many alive on the team, B6/B7 the modes) and the scripts read them: the code here works in the
 // machine's registers, its labels the original's.
+#include "game/lifebar.h"
 #include <string>
 #include <tuple>
 
@@ -33,7 +34,7 @@ constexpr uint32_t kDown = G::MOVE_DOWN << 5, kLeft = G::MOVE_LEFT << 5;        
 struct Addr {
     uint32_t process_ptrs, pcnt, current_ladder, ladder, round_tickcount, atkcnt_t, getup_t, blkbase_t, blkatk_t,
         sklhhdly_t, sklhrdly_t, wnshort_t, wnmed_t, wnlong_t;
-    uint32_t rnd, rndrng0, drone_seekdirdist, drone_seek, check_combo_go;
+    uint32_t rnd, rndrng0, drone_seekdirdist, drone_seek;
     uint32_t slhtoss, drn_enterring, drn_opinair, drn_oprun, drn_roll, drn_inair, drn_ontb, drn_run, drn_combo,
         drn_seekclose, drn_oppdead, m_shrtblkr, m_shrtblkrdl;
     uint32_t entry;
@@ -836,7 +837,7 @@ doact:
         set_my(P::DRN_BUTCHRG, r[A0] = 0);
         r[A3] = r[A8];
         r[A8] = me;
-        if (!call(c, A.check_combo_go)) return false;
+        { Frame frame(c); check_combo_meter(c); }
         const bool cant = c->n != c->v;
         r[A8] = r[A3];
         if (!cant) {
@@ -1050,10 +1051,11 @@ int leaf(gsp_t *c)
 bool register_drone_ai(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_life_data(s);
     A = {s("process_ptrs"), s("PCNT"), s("CURRENT_LADDER"), s("LADDER"), s("round_tickcount"), s("atkcnt_t"),
          s("__blk186#getup_t"), s("__blk186#blkbase_t"), s("__blk186#blkatk_t"), s("sklhhdly_t"), s("sklhrdly_t"),
          s("__blk186#wnshort_t"), s("__blk186#wnmed_t"), s("__blk186#wnlong_t"),
-         s("DRONE::rnd"), s("DRONE::rndrng0"), s("drone_seekdirdist"), s("drone_seek"), s("CHECK_COMBO_GO"),
+         s("DRONE::rnd"), s("DRONE::rndrng0"), s("drone_seekdirdist"), s("drone_seek"),
          s("slhtoss"), s("drn_enterring"), s("drn_opinair"), s("drn_oprun"), s("drn_roll"), s("drn_inair"),
          s("drn_ontb"), s("drn_run"), s("drn_combo"), s("drn_seekclose"), s("drn_oppdead"), s("M_shrtblkr"),
          s("M_shrtblkrdl"), s("drone_main")};

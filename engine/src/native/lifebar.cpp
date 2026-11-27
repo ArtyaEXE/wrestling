@@ -75,27 +75,6 @@ Probe p_survived("adjust_health/survived: returned natively");
 Probe p_death("adjust_health/death handling (original)");
 Probe p_stopped("adjust_health/stopped at a block, original went on");
 
-// get_health: a0 = remaining life of player a1 (PLYRNUM); Z set when none is left. a1 is preserved.
-//
-//   PUSH a1 / X64 a1 / addi life_data,a1 / move *a1(PLT_LIFE),a0 / PULL a1 / TEST a0 / rets
-int get_health(gsp_t *c)
-{
-    charge(c, 7);
-    // PUSH a1 (a field-1 store below SP; kept so the stack memory matches the original's)
-    c->r[GSP_SP] -= c->fs[1];
-    gsp_st(c, c->r[GSP_SP], 1, c->r[A1]);
-    // entry address; the shift and add leave C and V as the original does
-    const uint32_t entry = gsp_add(c, gsp_sll(c, c->r[A1], PLT_SIZE_SHIFT), life_data, 0);
-    const uint32_t life = gsp_ld(c, entry + PLT_LIFE, 0);
-    // PULL a1
-    c->r[A1] = gsp_ld(c, c->r[GSP_SP], 1);
-    c->r[GSP_SP] += c->fs[1];
-    // TEST a0: N and Z from the life, V cleared (C stays from the add)
-    c->r[A0] = mov(c, life);
-    c->pc = gsp_pop(c);
-    return 1;
-}
-
 // ENTER that also counts where native code handed over (for the coverage report).
 #define BLOCK(addr, n)                          \
     do {                                        \
@@ -409,46 +388,7 @@ int adjust_health_after_teammates(gsp_t *c)
 
 }  // namespace
 
-// CHECK_COMBO_GO: a8 = wrestler -> flags of (combo meter - the size a combo needs: 16, or 0 with instant combos).
-// JRLT after it: no combo yet.
-Probe p_ccg_rumble("CHECK_COMBO_GO: royal rumble, player 2 shares player 1's meter");
-Probe p_ccg_instant("CHECK_COMBO_GO: instant combos");
-constexpr uint32_t CHECK_COMBO_GO = 0xFF98D3B0u, PLYRNUM = 0x580, PLT_COMBO_SIZE = 0x30;
-
-bool check_combo_go(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(CHECK_COMBO_GO, 3);
-    c->r[A1] = mov_ld(c, c->r[A8] + PLYRNUM, 0);
-    c->r[A14] = mov_ld(c, royal_rumble, 0);
-    if (!c->z) {
-        LEAF_BLK(0xFF98D410u, 2);
-        gsp_sub(c, c->r[A1], 1, 0);
-        if (c->z) {
-            hit(p_ccg_rumble);
-            LEAF_BLK(0xFF98D440u, 1);
-            c->r[A1] = 0;
-            c->z = 1;
-        }
-    }
-    LEAF_BLK(0xFF98D450u, 5);                                       // #norum0
-    c->r[A1] = gsp_sll(c, c->r[A1], PLT_SIZE_SHIFT);
-    c->r[A1] = gsp_add(c, c->r[A1], life_data, 0);
-    c->r[A14] = mov_ld(c, c->r[A1] + PLT_COMBO_SIZE, 0);
-    c->r[A1] = mov_ld(c, instant_combos_on, 0);
-    if (c->z) {
-        LEAF_BLK(0xFF98D4F0u, 2);
-        c->r[A1] = 16;                                              // movk
-    } else {
-        hit(p_ccg_instant);
-        LEAF_BLK(0xFF98D510u, 1);
-        c->r[A1] = 0;
-        c->z = 1;
-    }
-    LEAF_BLK(0xFF98D520u, 2);                                       // #combo_check
-    gsp_sub(c, c->r[A14], c->r[A1], 0);
-    leaf_rets(c);
-    return true;
-}
+constexpr uint32_t PLYRNUM = 0x580, PLT_COMBO_SIZE = 0x30;
 
 // ---- LIFEBAR.ASM ADD_TO_COMBO_COUNT, DCSSOUND.ASM SMALL_BOUNCE ------------------------------------------------------
 namespace combo {
@@ -596,7 +536,6 @@ bool register_lifebar(const SymbolLookup &sym, std::string &error)
     actual_plyrnum = need(sym, "__blk314#actual_plyrnum", error);
     instant_combos_on = need(sym, "instant_combos_on", error);
     const uint32_t adjust_entry = need(sym, "adjust_health", error);
-    const uint32_t get_health_entry = need(sym, "get_health", error);
     const uint32_t dmg_ok = need(sym, "__blk314#dmg_ok", error);
     const uint32_t already_dead = need(sym, "__blk314#already_dead", error);
     const uint32_t not_dead = need(sym, "__blk314#not_dead", error);
@@ -617,7 +556,6 @@ bool register_lifebar(const SymbolLookup &sym, std::string &error)
         gsp_native_fn fn;
         const char *name;
     } const regs[] = {
-        {get_health_entry, get_health, "get_health"},
         {adjust_entry, adjust_health, "adjust_health"},
         {AFTER_TEAMMATES, adjust_health_after_teammates, "adjust_health@after_teammates"},
         {combo::ADD_TO_COMBO_COUNT, leaf_entry<add_to_combo_count>, "ADD_TO_COMBO_COUNT"},
@@ -629,7 +567,7 @@ bool register_lifebar(const SymbolLookup &sym, std::string &error)
             return false;
         }
     }
-    return register_leaves(sym, error, {{"CHECK_COMBO_GO", CHECK_COMBO_GO, leaf_entry<check_combo_go>}});
+    return true;
 }
 
 }  // namespace wwf::native

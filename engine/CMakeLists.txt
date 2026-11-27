@@ -136,6 +136,7 @@ add_library(wwf_runtime OBJECT
   src/game/pin_prompt.cpp
   src/game/award_options.cpp
   src/game/lifebar_depth.cpp
+  src/game/life_data.cpp
   src/game/announcer_queue.cpp
   src/game/particle_debris.cpp
   src/game/particle_sweat.cpp

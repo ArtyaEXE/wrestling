@@ -161,6 +161,18 @@ CORR = {
         ('face24 bit', 'c->z = !((c->r[A14] >> MOVE_UP_BIT) & 1);', 'c->z = !((c->r[A14] >> 1) & 1);'),
         ('sound default value', 'c->r[A0] = mov(c, v[4]);', 'c->r[A0] = mov(c, v[4] + 16);'),
     ],
+    'engine/src/game/life_data.cpp': [
+        ('life meter table stride', 'c->r[A1] * L::PLT_SIZE', 'c->r[A1] * (L::PLT_SIZE + 16)'),
+        ('life meter field', 'address + L::PLT_LIFE', 'address + L::PLT_COMBO_SIZE'),
+        ('life meter health flags', 'GSP_NZ(c, c->r[A0]);', 'GSP_NZ(c, c->r[A1]);'),
+        ('life meter saved width', 'gsp_ld(c, c->r[SP], 1)', 'gsp_ld(c, c->r[SP], 0)'),
+        ('life meter player field', 'c->r[A8] + eq::plyr::PLYRNUM', 'c->r[A8] + eq::plyr::PLYR_SIDE'),
+        ('life meter rumble rider', '&& player == 1', '&& player == 2'),
+        ('life meter shared slot', 'player = 0;', 'player = 1;'),
+        ('life meter meter field', 'player * L::PLT_SIZE + L::PLT_COMBO_SIZE', 'player * L::PLT_SIZE + L::PLT_LIFE'),
+        ('life meter threshold', '? 0u : 16u', '? 0u : 15u'),
+        ('life meter comparison', 'r[A14], c->r[A1], 0', 'r[A1], c->r[A14], 0'),
+    ],
     'engine/src/native/lifebar.cpp': [
         ('combo threshold', '        c->r[A6] = 16;                                              // movk', '        c->r[A6] = 15;'),
         ('small bounce range', '    c->r[A0] = 2;                                                   // movk' + NL + '    if (!call_leaf(c, 0xFF8B66B0u, rndrng0))', '    c->r[A0] = 1;' + NL + '    if (!call_leaf(c, 0xFF8B66B0u, rndrng0))'),

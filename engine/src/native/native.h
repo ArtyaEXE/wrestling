@@ -283,7 +283,6 @@ bool keep_onscreen(gsp_t *c, Blocks &blk);       // WRESTLE2: 2 players: neither
 bool check_collisions(gsp_t *c, Blocks &blk);    // COLLIS: the tick's hit checks (hits: the original's)
 bool getprc(gsp_t *c, Blocks &blk);              // MPROC: GETPRC (ropes.cpp): a1 = id, a7 = wake -> a0 = the process
 bool rndrng0(gsp_t *c, Blocks &blk);             // UTIL: a0 = range -> a0 = random 0..range
-bool check_combo_go(gsp_t *c, Blocks &blk);
 // ANIM (src/game/anim.cpp), call_leaf-able: the whole call runs (the return comes now).
 bool animate_wrestler1(gsp_t *c, Blocks &blk);   // a13's first animation
 bool animate_wrestler2(gsp_t *c, Blocks &blk);   // a13's second animation

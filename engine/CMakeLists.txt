@@ -97,7 +97,7 @@ add_library(wwf_runtime OBJECT
   src/native/watchers.cpp
   src/game/meter_watch.cpp
   src/game/meter_display.cpp
-  src/native/movers.cpp
+  src/game/bonus_message.cpp
   src/native/secret_actions.cpp
   src/native/rets_blocks.cpp
   src/game/match_timer.cpp

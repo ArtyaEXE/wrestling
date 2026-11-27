@@ -1,4 +1,5 @@
 // PROGRESS.ASM: stepping arena and crowd animations and updating their display objects.
+#include "game/lifebar.h"
 #include "game/sound_effects.h"
 #include "game/mproc.h"
 #include "game/crowd_tracks.h"
@@ -155,6 +156,7 @@ int restart_spectator_or_flash(gsp_t *c, uint32_t parent)
         native::hit(flash_pause);
         return sleep(c, crowd.sleep, 20, combo.wake);
     }
+    if (resume_second_wind(c, parent)) return 1;
     if (resume_pin_flash(c, parent)) return 1;
     return resume_flash_parent(c, parent);
 }

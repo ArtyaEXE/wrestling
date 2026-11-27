@@ -452,16 +452,16 @@ obj_delc
 anyone_bucking
 set_all_buckoffs
 is_perfect
-MOVE_IT_ON
-MOVE_IT_OFF
+SPECIAL_MESSAGE
+flash_2ndwind
+LIFEBAR::__blk233.flsh.wake
+LIFEBAR::MOVE_IT_ON.wake1
+LIFEBAR::MOVE_IT_ON.wake2
+LIFEBAR::MOVE_IT_OFF.wake
 ZIP_HIM_ON
 MOVE_BARS
 MOVE_THIS
 MOVE_THIS_PART
-0xFF99CB30   # MOVE_IT_ON: return of SLEEPK 1
-0xFF99CB50   # MOVE_IT_ON: the end (SLEEP 50)
-0xFF99CBA0   # MOVE_IT_ON: the end: return of SLEEP (ZIP_SPEED)
-0xFF99CC60   # MOVE_IT_OFF: return of SLEEPK 1
 LIFEBAR::NOTHING_IN_A9.wake
 DO_ROUNDS
 __blk375#begin_obj

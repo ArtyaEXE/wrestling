@@ -4,6 +4,8 @@
 namespace wwf::game {
 using DmaDrawFn = void (*)(void *, const uint16_t regs[12]);
 void set_dma_draw(DmaDrawFn draw, void *user);
+enum class FlashColor { red, white };
+void flash_wrestling_screen(gsp_t *c, FlashColor color);
 void clear_display_objects(gsp_t *c);
 void clear_background_bits(gsp_t *c, uint32_t bits);
 void disable_page_flip(gsp_t *c, uint32_t flip, uint32_t page);

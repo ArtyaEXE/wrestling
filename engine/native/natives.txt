@@ -15,6 +15,9 @@ SMALL_BOUNCE
 DISPLAY
 vel_add
 dma_irq
+QDMAN
+flash_red
+flash_white
 dpageflip_off
 dma_objlst2d
 dma_background
@@ -2218,8 +2221,6 @@ bozo_check
 0xFF83CBE0   # rets block: WRESTLE2: after callr get_stick_val_cur
 0xFF83D1F0   # rets block: WRESTLE2: after callr get_stick_val_down
 0xFF83D2A0   # rets block: WRESTLE2: after callr get_stick_val_up
-0xFF840F40   # rets block: WRESTLE2: after calla QDMAN
-0xFF841030   # rets block: WRESTLE2: after calla QDMAN
 0xFF844280   # rets block: WRESTLE2: after calla triple_sound
 0xFF8444C0   # rets block: WRESTLE2: after calla change_image
 0xFF845690   # rets block: WRESTLE2: after calla ADD_VOICE

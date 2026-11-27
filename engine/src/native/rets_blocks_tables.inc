@@ -38,8 +38,6 @@ const uint32_t rets_blocks[] = {
     0xFF83CBE0u,  // WRESTLE2: after callr get_stick_val_cur
     0xFF83D1F0u,  // WRESTLE2: after callr get_stick_val_down
     0xFF83D2A0u,  // WRESTLE2: after callr get_stick_val_up
-    0xFF840F40u,  // WRESTLE2: after calla QDMAN
-    0xFF841030u,  // WRESTLE2: after calla QDMAN
     0xFF844280u,  // WRESTLE2: after calla triple_sound
     0xFF8444C0u,  // WRESTLE2: after calla change_image
     0xFF845690u,  // WRESTLE2: after calla ADD_VOICE

@@ -218,6 +218,7 @@ struct {
     uint32_t background, objects, present, which_screen, after_screen, after_manual, halt;
 } frame;
 struct { uint32_t scroll_x, scroll_y, callback, first, free, bits; } reset;
+native::Probe manual_full("QDMAN: manual queue full"), manual_append("QDMAN: unscaled command queued");
 native::Probe clear_slots("clear_objs: initialize object pool"), clear_bits("ZERO_BITS: clear background bitmap");
 native::Probe frame_draw("DISPLAY"), display_off("DISPLAY: display off"), special_page("DISPLAY: special screen (page 1)"),
     page_one("DISPLAY: page 1"), manual("DISPLAY: manual DMA queue copied"), manual_start("DISPLAY: manual DMA: trap 1"),
@@ -243,6 +244,27 @@ void advance_positions(gsp_t *c)
     }
     GSP_NZ(c, 0u);
     c->v = 0;
+}
+
+// QDMAN pushes a six-long draw command onto the descending manual display queue.
+void queue_unscaled_draw(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A14] = gsp_ld(c, frame.manual_cursor, 1);
+    gsp_sub(c, r[A14], frame.main_top, 0);
+    if (r[A14] <= frame.main_top) {
+        native::hit(manual_full);
+        return;
+    }
+    native::hit(manual_append);
+    r[A0] = xy(0x100, 0x100);
+    r[A5] = gsp_rl(c, r[A5], 16);
+    for (unsigned reg = A0; reg <= A5; ++reg) {
+        r[A14] -= 32;
+        wr_long(c, r[A14], r[reg]);
+    }
+    r[A5] = gsp_rl(c, r[A5], 16);
+    gsp_st(c, frame.manual_cursor, 1, r[A14]);
 }
 
 bool copy_manual_queue(gsp_t *c)
@@ -343,6 +365,16 @@ bool draw_display_frame(gsp_t *c)
     return true;
 }
 
+// WRESTLE2.ASM enqueues a solid rectangle over the whole game screen.
+void flash_wrestling_screen(gsp_t *c, FlashColor color)
+{
+    c->r[A1] = color == FlashColor::red ? 0x1b1b0000u : 0x11110000u;
+    c->r[A2] = xy(400, 256);
+    c->r[A3] = c->r[A4] = 0;
+    c->r[A5] = eq::sys::DMACAL;
+    queue_unscaled_draw(c);
+}
+
 void clear_display_objects(gsp_t *c)
 {
     native::hit(clear_slots);
@@ -408,9 +440,13 @@ bool register_display_dma(const SymbolLookup &sym, std::string &error)
     if (!bind_display_dma(s)) return false;
     const auto display = s("DISPLAY"), motion = s("vel_add"), disable_flip = s("dpageflip_off");
     const auto objects = s("dma_objlst2d"), background = s("dma_background");
+    const auto enqueue = s("QDMAN"), red = s("flash_red"), white = s("flash_white");
     const auto clear = s("clear_objs"), zero = s("ZERO_BITS");
     if (!error.empty()) return false;
-    if (!gsp_native_register(clear, 1, [](gsp_t *c) { clear_display_objects(c); return returns(c); }, "clear_objs") ||
+    if (!gsp_native_register(enqueue, 1, [](gsp_t *c) { queue_unscaled_draw(c); return returns(c); }, "QDMAN") ||
+        !gsp_native_register(red, 1, [](gsp_t *c) { flash_wrestling_screen(c, FlashColor::red); return returns(c); }, "flash_red") ||
+        !gsp_native_register(white, 1, [](gsp_t *c) { flash_wrestling_screen(c, FlashColor::white); return returns(c); }, "flash_white") ||
+        !gsp_native_register(clear, 1, [](gsp_t *c) { clear_display_objects(c); return returns(c); }, "clear_objs") ||
         !gsp_native_register(zero, 1, [](gsp_t *c) { clear_background_bits(c, reset.bits); return returns(c); }, "ZERO_BITS") ||
         !gsp_native_register(display, 1, [](gsp_t *c) { return draw_display_frame(c) ? returns(c) : 1; }, "DISPLAY") ||
         !gsp_native_register(motion, 1, [](gsp_t *c) { advance_positions(c); return returns(c); }, "vel_add") ||

@@ -13,6 +13,7 @@ int begin_process_tick(gsp_t *c);
 bool update_play_timer(gsp_t *c);
 bool remove_process(gsp_t *c);
 bool remove_process_class(gsp_t *c);
+bool remove_including_protected(gsp_t *c);
 bool remove_masked_processes(gsp_t *c);
 bool transfer_process(gsp_t *c);
 // True when dispatch returns to its caller, false when the next process takes control.

@@ -488,13 +488,9 @@ LIFEBAR::LOOP_ROUNDS_OFF.wake
 flash_obj
 LIFEBAR::__blk365.lp.wake1
 LIFEBAR::__blk365.lp.wake2
-0xFF995190   # match title: #onscr_loop
-0xFF9951D0   # match title: #onscr_loop: return of SLEEPK 1
-0xFF995220   # match title: #onscr_loop: return of #set_x
-0xFF995540   # match title: #offscr_loop
-0xFF995580   # match title: #offscr_loop: return of SLEEPK 1
-0xFF9955D0   # match title: #offscr_loop: return of #set_x
-0xFF999320   # LIFEBAR #set_x (ram_lst)
+announce_match
+LIFEBAR::__blk375.onscr_loop.wake
+LIFEBAR::__blk375.offscr_loop.wake
 0xFF98E110   # meter watcher: #loop
 0xFF98E150   # meter watcher: return of get_process_ptr (1)
 0xFF98E1A0   # meter watcher: the shown one

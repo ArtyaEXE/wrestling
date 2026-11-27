@@ -346,6 +346,7 @@ bool remove_process(gsp_t *c)
 }
 
 bool remove_process_class(gsp_t *c) { c->r[A1] = 0; return remove_class(c, false); }
+bool remove_including_protected(gsp_t *c) { c->r[A1] = 0; return remove_class(c, true); }
 bool remove_masked_processes(gsp_t *c) { c->r[A1] = ~c->r[A1]; return remove_class(c, false); }
 
 // EXISTP walks the active list in order and excludes the process making the query.
@@ -405,7 +406,7 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
         {s("KIL1C"), [](gsp_t *c) { remove_process_class(c); return returns(c); }},
         {s("KILALL"), [](gsp_t *c) { remove_masked_processes(c); return returns(c); }},
         {s("KILALLN"), [](gsp_t *c) { remove_class(c, false); return returns(c); }},
-        {s("IKIL1C"), [](gsp_t *c) { c->r[A1] = 0; remove_class(c, true); return returns(c); }},
+        {s("IKIL1C"), [](gsp_t *c) { remove_including_protected(c); return returns(c); }},
         {s("IKILALLN"), [](gsp_t *c) { remove_class(c, true); return returns(c); }}
     };
     if (!error.empty()) return false;

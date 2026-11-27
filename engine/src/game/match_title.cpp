@@ -1,4 +1,5 @@
 // LIFEBAR.ASM: the match title alternates red and white while the announcer introduces the match.
+#include "game/match_title.h"
 #include "game/palette.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
@@ -46,20 +47,6 @@ int next_blink(gsp_t *c)
     native::hit(finished);
     return die(c, title.die);
 }
-// The same helper creates the text sprites in the match introduction and round-number displays.
-bool create_title_sprite(gsp_t *c)
-{
-    auto &r = c->r;
-    r[A4] = eq::sys::DMAWNZ | eq::display::M_SCRNREL;
-    r[A5] = native::mov(c, eq::game::CLSNEUT | eq::game::TYPTEXT | eq::game::SUBTXT);
-    r[A6] = r[A7] = 0;
-    c->z = 1;
-    gsp_push(c, round_display.after_create);
-    if (!begin_palette_object(c)) return false;
-    gsp_pop(c);
-    return true;
-}
-
 int slide_round(gsp_t *c, bool entering)
 {
     auto &r = c->r;
@@ -119,6 +106,20 @@ int continue_round_display(gsp_t *c, bool entering)
 }
 } // namespace
 
+// The same helper creates the text sprites in the match introduction and round-number displays.
+bool create_title_sprite(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A4] = eq::sys::DMAWNZ | eq::display::M_SCRNREL;
+    r[A5] = native::mov(c, eq::game::CLSNEUT | eq::game::TYPTEXT | eq::game::SUBTXT);
+    r[A6] = r[A7] = 0;
+    c->z = 1;
+    gsp_push(c, round_display.after_create);
+    if (!begin_palette_object(c)) return false;
+    gsp_pop(c);
+    return true;
+}
+
 bool resume_round_button_wait(gsp_t *c, uint32_t parent)
 {
     if (parent != round_display.after_wait || !gsp_native_find(round_display.entry)) return false;
@@ -151,6 +152,6 @@ bool register_match_title(const SymbolLookup &sym, std::string &error)
         error = "cannot register match title color process";
         return false;
     }
-    return true;
+    return register_match_announcement(sym,error);
 }
 } // namespace wwf::game

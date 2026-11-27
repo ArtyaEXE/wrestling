@@ -1,4 +1,4 @@
-// LIFEBAR.ASM legacy bonus slides, round and title displays, and meter monitoring.
+// LIFEBAR.ASM legacy bonus slides and meter monitoring.
 #include "native/native.h"
 #include "game/lifebar.h"
 
@@ -13,7 +13,6 @@ enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 }
 constexpr uint32_t PRCSLP_A = 0xFF818480u;
 constexpr uint32_t ON = 0xFF99CAA0u, ON_R = 0xFF99CAE0u, ON_WAKE = 0xFF99CB30u, ON_END = 0xFF99CB50u;
 constexpr uint32_t OFF = 0xFF99CBC0u, OFF_R = 0xFF99CC10u, OFF_WAKE = 0xFF99CC60u, OFF_END = 0xFF99CC80u;
-constexpr uint32_t OXVAL = 0x80;
 
 Probe p_mv_on("MOVE_IT_ON: a tick"), p_mv_off("MOVE_IT_OFF: a tick");
 
@@ -80,60 +79,6 @@ bool move_off_at(gsp_t *c, Blocks &blk, uint32_t at)
     continue_original(c, OFF_END);
     return false;
 }
-// The match title's #onscr_loop (32 ticks toward x 200) and #offscr_loop (22 ticks toward -336): SLEEPK 1, then
-// every object on ram_lst 1/8 of the way (#set_x: the first one's distance). What follows: the original.
-constexpr uint32_t T_ON = 0xFF995190u, T_ON_WAKE = 0xFF9951D0u, T_ON_R = 0xFF995220u, T_ON_END = 0xFF995230u;
-constexpr uint32_t T_OFF = 0xFF995540u, T_OFF_WAKE = 0xFF995580u, T_OFF_R = 0xFF9955D0u, T_OFF_END = 0xFF9955E0u;
-constexpr uint32_t SET_X_RAM = 0xFF999320u, RAM_LST = 0x01163940u;
-Probe p_title("match title: a tick");
-bool set_x_ram(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(SET_X_RAM, 5);
-    c->r[A11] = mov(c, RAM_LST);
-    c->r[A8] = mov_ld(c, c->r[A11], 1);
-    c->r[A1] = mov_ld(c, c->r[A8] + OXVAL, 1);
-    c->r[A0] = gsp_sub(c, c->r[A0], c->r[A1], 0);
-    c->r[A0] = gsp_sra(c, c->r[A0], 3);
-    for (;;) {
-        LEAF_BLK(0xFF9993A0u, 2);                                   // #lp5
-        c->r[A8] = mov_ld(c, c->r[A11], 1);
-        c->r[A11] += c->fs[1];
-        if (c->z) break;
-        LEAF_BLK(0xFF9993C0u, 4);
-        c->r[A2] = mov_ld(c, c->r[A8] + OXVAL, 1);
-        c->r[A2] = gsp_add(c, c->r[A2], c->r[A0], 0);
-        gsp_st(c, c->r[A8] + OXVAL, 1, c->r[A2]);
-    }
-    LEAF_BLK(0xFF999420u, 1);                                       // #x4
-    leaf_rets(c);
-    return true;
-}
-bool title_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    const bool on = at == T_ON || at == T_ON_WAKE || at == T_ON_R;
-    const uint32_t top = on ? T_ON : T_OFF, wake = on ? T_ON_WAKE : T_OFF_WAKE, r = on ? T_ON_R : T_OFF_R;
-    if (at == wake) goto w;
-    if (at == r) goto back;
-    for (;;) {
-        LEAF_BLK(top, 2);
-        c->r[A0] = 1;                                               // SLEEPK 1
-        call_original(c, PRCSLP_A, wake);
-        return false;
-    w:
-        hit(p_title);
-        LEAF_BLK(wake, 2);
-        c->r[A0] = mov(c, on ? 0x00C80000u : 0xFEB00000u);
-        if (!call_leaf(c, r, set_x_ram)) return false;
-    back:
-        LEAF_BLK(r, 1);
-        if (--c->r[A10] == 0) break;                                // dsj a10
-    }
-    continue_original(c, on ? T_ON_END : T_OFF_END);
-    return false;
-}
-template <uint32_t A>
-bool title_entry(gsp_t *c, Blocks &blk) { return title_at(c, blk, A); }
-
 // The meter watcher's #loop (a10 = player, a11 = the opponent the meter shows): every 10 ticks (SLOOP), if his closest
 // opponent changed and the shown one is dead or LATENCY ticks passed since the last rewire: #rewire (rewire_meter:
 // the original). Otherwise #no: sleep again.
@@ -206,8 +151,7 @@ bool register_movers(const SymbolLookup &sym, std::string &error)
 {
     const std::pair<const char *, uint32_t> syms[] = {
         {"MOVE_IT_ON", ON},
-        {"MOVE_IT_OFF", OFF}, {"PRCSLP", PRCSLP_A},
-        {"ram_lst", RAM_LST}};
+        {"MOVE_IT_OFF", OFF}, {"PRCSLP", PRCSLP_A}};
     for (const auto &[name, addr] : syms)
         if (need(sym, name, error) != addr) {
             if (error.empty()) error = std::string("LIFEBAR.ASM (movers) is not laid out as expected: ") + name;
@@ -217,10 +161,6 @@ bool register_movers(const SymbolLookup &sym, std::string &error)
         {ON, leaf_entry<on_entry<ON>>},           {ON_WAKE, leaf_entry<on_entry<ON_WAKE>>},
         {ON_END, leaf_entry<on_entry<ON_END>>},   {ON_END_WAKE, leaf_entry<on_entry<ON_END_WAKE>>},
         {OFF, leaf_entry<off_entry<OFF>>},        {OFF_WAKE, leaf_entry<off_entry<OFF_WAKE>>},
-        {T_ON, leaf_entry<title_entry<T_ON>>},    {T_ON_WAKE, leaf_entry<title_entry<T_ON_WAKE>>},
-        {T_ON_R, leaf_entry<title_entry<T_ON_R>>}, {T_OFF, leaf_entry<title_entry<T_OFF>>},
-        {T_OFF_WAKE, leaf_entry<title_entry<T_OFF_WAKE>>}, {T_OFF_R, leaf_entry<title_entry<T_OFF_R>>},
-        {SET_X_RAM, leaf_entry<set_x_ram>},
         {mw::LOOP, leaf_entry<meter_watch_entry<mw::LOOP>>}, {mw::R1, leaf_entry<meter_watch_entry<mw::R1>>},
         {mw::B2, leaf_entry<meter_watch_entry<mw::B2>>}, {mw::R2, leaf_entry<meter_watch_entry<mw::R2>>},
         {mw::B3, leaf_entry<meter_watch_entry<mw::B3>>}, {mw::NO, leaf_entry<meter_watch_entry<mw::NO>>},

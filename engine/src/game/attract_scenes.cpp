@@ -2,6 +2,7 @@
 #include "game/held_controls.h"
 #include "game/high_scores.h"
 #include "game/objects.h"
+#include "game/match_title.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -62,7 +63,8 @@ int check_button(gsp_t *c)
     const auto parent = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = button_wait.after; // RETP leaves the following instruction in A7.
-    if (!resume_dcs_logo(c, parent) && !resume_score_button_wait(c, parent) && !resume_round_button_wait(c, parent)) c->pc = parent;
+    if (!resume_dcs_logo(c, parent) && !resume_score_button_wait(c, parent) &&
+        !resume_round_button_wait(c, parent) && !resume_match_button_wait(c, parent)) c->pc = parent;
     return 1;
 }
 

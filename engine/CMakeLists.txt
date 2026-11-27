@@ -93,7 +93,7 @@ add_library(wwf_runtime OBJECT
   src/game/dirq.cpp
   src/game/screen_shake.cpp
   src/native/waits.cpp
-  src/native/cmos.cpp
+  src/game/cabinet_credits.cpp
   src/game/cmos.cpp
   src/native/watchers.cpp
   src/game/meter_watch.cpp

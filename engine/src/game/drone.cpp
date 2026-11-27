@@ -10,6 +10,7 @@
 // The original works in its registers (A6/A7 the old controls, A8 the opponent, A10 the skill x16, B2 the team
 // ranking, B3 how many alive on the team, B6/B7 the modes) and the scripts read them: the code here works in the
 // machine's registers, its labels the original's.
+#include "game/cmos.h"
 #include "game/lifebar.h"
 #include <array>
 #include <string>
@@ -59,7 +60,7 @@ int32_t s32(uint32_t v) { return static_cast<int32_t>(v); }
 
 // The helpers' addresses.
 struct Helpers {
-    uint32_t sine_t, current_round, pstatus, p1winstreakd, p1rounds, get_adj;
+    uint32_t sine_t, current_round, pstatus, p1winstreakd, p1rounds;
     uint32_t seek, seek2, seekxz, seekdirdist, calcskill, rand;
 } H;
 struct Scripts {
@@ -238,7 +239,7 @@ bool calcskill(gsp_t *c)
     r[A5] += r[A0];
     r[A5] += r[A0] <<= 1;
     r[A5] -= r[A3] <<= 1;
-    if (!call(c, H.get_adj, {{A0, kAdjDiff}})) return false;
+    if (!call_cpp<read_adjustment>(c, {{A0, kAdjDiff}})) return false;
     r[A0] = (r[A0] - 2) << 1;
     if (s32(r[A5] += r[A0]) < 0) r[A5] = 0;
     if (s32(r[A5]) > 29) r[A5] = 29;
@@ -1096,7 +1097,7 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
          s("drn_ontb"), s("drn_run"), s("drn_combo"), s("drn_seekclose"), s("drn_oppdead"), s("M_shrtblkr"),
          s("M_shrtblkrdl"), s("drone_main")};
     if (!error.empty()) return false;
-    H = {s("__blk554#sine_t"), s("current_round"), s("PSTATUS"), s("p1winstreakd"), s("p1rounds"), s("GET_ADJ"),
+    H = {s("__blk554#sine_t"), s("current_round"), s("PSTATUS"), s("p1winstreakd"), s("p1rounds"),
          s("drone_seek"), s("drone_seek2"), s("drone_seekxz"), s("drone_seekdirdist"), s("drone_calcskill"), s("RAND")};
     S2 = {s("__blk389#wres_t"), s("__blk412#wres_t"), s("__blk541#taunt_t"), s("DRONE::rnd"), s("DRONE::rndrng0"),
           s("drone_chrg"), s("drone_chkrun")};

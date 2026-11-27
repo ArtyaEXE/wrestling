@@ -304,7 +304,9 @@ def equates_header(asm):
             if f == 'link.equ' and name not in (
                     'HS_SIZE', 'INTER_TAB_ORIGIN', 'INTER_TAB_SELECT', 'BEATEN_TAB_ORIGIN', 'BEATEN_TAB_SELECT',
                     'TAG_TAB_ORIGIN', 'TAG_TAB_SELECT', 'PIN_SPEED_TAB_ORIGIN', 'PIN_SPEED_TAB_SELECT',
-                    'STREAK_TABLE_ORIGIN', 'STREAK_TABLE_SELECT', 'C_BYTE_SIZE', 'C_WORD_SIZE', 'C_LONG_SIZE'):
+                    'STREAK_TABLE_ORIGIN', 'STREAK_TABLE_SELECT', 'C_BYTE_SIZE', 'C_WORD_SIZE', 'C_LONG_SIZE',
+                    'ADJ_SIZE', 'ADJUSTORG', 'CREDITS', 'COIN_CKSUM_START', 'COIN_CKSUM_BYTES', 'COIN_CKSUM',
+                    'COIN_SELECT', 'ADJUST_SELECT'):
                 continue
             if f == 'lifebar.asm' and name not in ('LIFE_MAX', 'PLT_LIFE', 'PLT_SIZE', 'PLT_COMBO_SIZE', 'MD_LINK', 'MD_NAME', 'MD_COMBO', 'MD_SIZE'):
                 continue

@@ -1,3 +1,4 @@
+#include "../cmos_fixture.h"
 #include "game/game.h"
 #include "xlat/eq.h"
 #include "machine/machine.h"
@@ -15,15 +16,6 @@ using namespace wwf;
 using namespace game;
 using Event = std::array<uint32_t, 7>;
 std::vector<Event> events;
-uint32_t setting;
-
-int read_setting(gsp_t *c)
-{
-    events.push_back({1, c->r[A0], c->r[SP]});
-    c->r[A0] = setting;
-    return returns(c);
-}
-
 void record_byte(void *user,int value)
 {
     const auto &c=*static_cast<gsp_t *>(user);
@@ -51,7 +43,6 @@ int check_channel_volume()
                     for (bool cpp : {false, true}) {
                         gsp_native_clear();
                         if (cpp && !register_channel_volume(sym, error)) return 2;
-                        if (!gsp_native_register(sym("GET_ADJ"), 1, read_setting, "test adjustment")) return 2;
                         c = blank;
                         std::fill(m.ram.begin(), m.ram.end(), 0);
                         c.r[SP] = 0x01278000;
@@ -61,7 +52,8 @@ int check_channel_volume()
                         gsp_push(&c, kGspBack);
                         c.r[A8] = length;
                         c.r[A11] = c.r[A1] = channel;
-                        c.r[A0] = setting = level;
+                        c.r[A0] = level;
+                        cabinet_fixture::adjustment(&c, eq::audit::ADJVOLUME, level);
                         events.clear();
                         c.pc = entry;
                         unsigned ticks = 0;

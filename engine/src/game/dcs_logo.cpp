@@ -1,4 +1,5 @@
 // ATTRACT.ASM: draw the DCS logo's rotating and falling groups into the current display page.
+#include "game/cmos.h"
 #include "game/sound_port.h"
 #include "game/held_controls.h"
 #include "game/mproc.h"
@@ -53,7 +54,7 @@ void copy_third_row(gsp_t *c)
 }
 
 struct {
-    uint32_t entry, blank, unblank, flip, sky, image, fade, display, loops, adjust, screen;
+    uint32_t entry, blank, unblank, flip, sky, image, fade, display, loops, screen;
     uint32_t spin, fall, noop, stop, after, sleep, build_spin, hide, begin_poll, poll, build_fall, black, next_flash, wait;
 } scene;
 native::Probe rotating_table("DCS logo: prepare rotating groups"), falling_table("DCS logo: prepare falling groups"),
@@ -98,7 +99,7 @@ int show_logo(gsp_t *c)
         c->r[A0] = eq::audit::ADJMUSIC;
         GSP_NZ(c, c->r[A0]);
         c->v = 0;
-        if (!call(c, scene.adjust)) return 1;
+        if (!call_cpp<read_adjustment>(c)) return 1;
         if (c->z) {
             native::hit(music);
             c->r[A3] = 1005;
@@ -335,7 +336,7 @@ bool register_dcs_logo(const SymbolLookup &sym, std::string &error)
     bind_held_controls(s);
     bind_screen_wipe(s, WipeCaller::dcs_logo, "DCS_LOGO", "ATTRACT::DCS_LOGO.after_wipeout", show_logo);
     scene = {s("DCS_LOGO"), s("display_blank"), s("display_unblank"), s("dpageflip"), s("IRQSKYE"), s("dcslogo"),
-             s("fade_up"), s("DISPLAYON"), s("AMODE_LOOPS"), s("GET_ADJ"), s("WHICH_SCREEN"),
+             s("fade_up"), s("DISPLAYON"), s("AMODE_LOOPS"), s("WHICH_SCREEN"),
              s("ADD_PIXEL_ROT"), s("ADD_PIXEL_VEL"), s("DUMRETS"), s("nobutn1"), s("SETUP_ALL_PIX2"), s("PRCSLP"),
              s("ATTRACT::NO_BANG.wake"), s("ATTRACT::NEXT_X_PIXEL2.wake1"), s("ATTRACT::NEXT_X_PIXEL2.wake2"),
              s("ATTRACT::loop_it.wake1"), s("ATTRACT::loop_it.wake2"), s("ATTRACT::FLASH_WHITE.wake1"),

@@ -15,10 +15,8 @@ namespace {
 using namespace wwf;
 using namespace game;
 bool asleep;
-unsigned credits;
 int sleep_gate(gsp_t *c) { asleep = true; c->pc = kGspBack; return 1; }
 int die_gate(gsp_t *c) { asleep = false; c->pc = kGspBack; return 1; }
-int read_credits(gsp_t *c) { c->r[A0] = credits; return returns(c); }
 
 struct Result {
     std::vector<std::array<uint32_t, 43>> states;
@@ -35,8 +33,7 @@ bool run(machine::Machine &m, bool cpp, unsigned player, int cursors, bool join,
     gsp_native_clear();
     if (cpp && (!register_select_clock(sym, error) || !register_wrestle_leaves(sym, error))) return false;
     if (!gsp_native_register(sym("PRCSLP"), 1, sleep_gate, "bench sleep") ||
-        !gsp_native_register(sym("SUCIDE"), 1, die_gate, "bench die") ||
-        !gsp_native_register(sym("GET_CREDITS"), 1, read_credits, "bench coin input")) return false;
+        !gsp_native_register(sym("SUCIDE"), 1, die_gate, "bench die")) return false;
     auto &c = m.cpu;
     c.st_rest &= ~GSP_ST_IE;
     const auto process = sym("PRCSTR"), sp = c.r[SP];
@@ -53,7 +50,7 @@ bool run(machine::Machine &m, bool cpp, unsigned player, int cursors, bool join,
     wr_word(&c, status, 1u << (player ^ 1u));
     wr_word(&c, active, 3);
     wr_word(&c, exit, 7);
-    credits = 2;
+    gsp_wr(&c, eq::link::CREDITS, 8, 2);
     m.user = &out.sound;
     m.sound_byte = [](void *user, int byte) { static_cast<std::vector<int> *>(user)->push_back(byte); };
     const auto start = sym("buyin_counter"), wake = sym("SELECT::__blk370.loop.wake");
@@ -67,7 +64,7 @@ bool run(machine::Machine &m, bool cpp, unsigned player, int cursors, bool join,
             // Spend all 25 start resets, try once more, then add credit and press the other start again.
             if ((frame >= 1 && frame <= 26) || frame == 28)
                 gsp_wr(&c, down + rd_word(&c, start_bits + 16 * (player ^ (frame & 1))), 1, 1);
-            if (frame == 27) ++credits;
+            if (frame == 27) gsp_wr(&c, eq::link::CREDITS, 8, 3);
             if (frame >= 30 && frame <= 37)
                 gsp_wr(&c, current + rd_word(&c, button_bits + 16 * player), 1, 1);
             if (frame >= 38)

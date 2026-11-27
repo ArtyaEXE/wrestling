@@ -1,4 +1,5 @@
 // HSTD.ASM builds the five pages shown during attract mode and after a match.
+#include "game/cmos.h"
 #include "game/high_scores.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -13,7 +14,7 @@ struct Page {
 };
 struct {
     std::array<Page,5> page;
-    uint32_t bar, shadow, judder, print, audit, bank, gold, blue, starting, copy, copy_streak;
+    uint32_t bar, shadow, judder, print, audit, gold, blue, starting, copy, copy_streak;
     uint32_t sec, wins, cycle, cycle2;
 } scores;
 native::Probe page_start("high scores: page title"), row("high scores: draw row"),
@@ -66,7 +67,7 @@ bool draw_row(gsp_t *c, Table table, const Page &page)
     }
     for (auto reg : {A3,A7,A8,A9,A10,A11}) gsp_push(c,c->r[reg]);
     move_value(c, A1, page.bank);
-    if (!call(c, scores.bank)) return false;
+    if (!call_cpp<select_cmos_page>(c)) return false;
     move_value(c, A5, table == Table::streak ? scores.copy_streak : scores.copy);
     if (!scroll) {
         c->r[A2] = table == Table::streak ? scores.wins : scores.sec;
@@ -161,7 +162,7 @@ bool register_high_scores(const SymbolLookup &sym, std::string &error)
         {streak_title,L::STREAK_TABLE_ORIGIN,L::STREAK_TABLE_SELECT,eq::audit::AUD_WINSTREAK,s("draw_winstreak_table_entry"),streak_title}
     }};
     scores.bar=s("MVEBAR_R"); scores.shadow=s("SHADOW01"); scores.judder=judder;
-    scores.print=s("print_message"); scores.audit=s("GET_AUD"); scores.bank=s("SET_PAGE");
+    scores.print=s("print_message"); scores.audit=s("GET_AUD");
     scores.gold=s("GOLD"); scores.blue=s("BLUE"); scores.starting=s("starting_num");
     scores.copy=s("special_copy"); scores.copy_streak=s("copy_string"); scores.sec=s("SEC"); scores.wins=s("WINS");
     scores.cycle=s("hscore_colcyc"); scores.cycle2=s("hscore_colcyc2");

@@ -4,6 +4,7 @@
 // runs (the operator's speed setting, slower in the royal rumble, in 1 on 3 and in the final battle). Then every tick:
 // while both teams have someone alive the clock counts down (the digits turn red at 0x, warning sounds under 15);
 // when a team is all dead, the losers' side gets five seconds to be pinned (PIN HIM), then the round is called.
+#include "game/cmos.h"
 #include "game/sound_effects.h"
 #include "game/ladder_match.h"
 #include "game/palette.h"
@@ -32,7 +33,7 @@ constexpr uint32_t kFraction = 0x20;  // match_time: tens, ones (10h), the fract
 struct Addr {
     uint32_t match_time, halt, pcnt, royal_rumble, pstatus, num_opps, reduce_bog, crowd_process, wrestler_count,
         process_ptrs, digit_tbl, timer_table, last_dead, pin_timeout;
-    uint32_t prcslp, get_adj,
+    uint32_t prcslp,
         pin_prompt, announce_winner;
     uint32_t pal_white, pal_yellow, pal_red, digit_9;
     uint32_t tens_return, ones_return;
@@ -181,7 +182,7 @@ int start(gsp_t *c)
 // Two seconds later: the clock's speed (into A10, the process's local), then the ticks.
 int started(gsp_t *c)
 {
-    if (!call(c, A.get_adj, {{A0, kAdjSpeed}})) return 1;
+    if (!call_cpp<read_adjustment>(c, {{A0, kAdjSpeed}})) return 1;
     int32_t setting = static_cast<int32_t>(c->r[A0]);
     if (setting < 1 || setting > 5) setting = 3;
     uint32_t speed = rd_word(c, A.timer_table + 16 * static_cast<uint32_t>(setting - 1));
@@ -231,7 +232,7 @@ bool register_match_timer(const SymbolLookup &sym, std::string &error)
     A = {s("match_time"), s("HALT"), s("PCNT"), s("royal_rumble"), s("PSTATUS"), s("NUM_OPPS"), s("reduce_bog"),
          s("crowd_process"), s("wrestler_count"), s("process_ptrs"), s("digit_tbl"), s("timer_table"),
          s("__blk446#last_dead"), s("__blk446#pin_timeout"),
-         s("PRCSLP"), s("GET_ADJ"),
+         s("PRCSLP"),
          s("pin_prompt"), s("announce_rnd_winner"),
          s("WGFS_W_P"), s("WGSF_Y_P"), s("WGSF_R_P"), s("WGSF20_9"),
          s("WRESTLE2::update_timer.after_change_image"), s("WRESTLE2::__blk446#ok2.after_change_image"),

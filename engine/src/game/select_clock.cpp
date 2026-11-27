@@ -1,4 +1,5 @@
 // SELECT.ASM: countdown during wrestler selection and the digit displayed in its last seconds.
+#include "game/cmos.h"
 #include "game/sound_effects.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
@@ -98,7 +99,7 @@ int tick_digits(gsp_t *c)
 }
 
 struct {
-    uint32_t rumble_loss, cursors, active, exit_screen, audit, credits, nine, wake;
+    uint32_t rumble_loss, cursors, active, exit_screen, audit, nine, wake;
 } buyin;
 constexpr auto kPlayer = eq::mproc::PDATA + 16;
 constexpr uint32_t kResetLimit = 25, kSecond = 2 * eq::display::TSEC;
@@ -116,7 +117,7 @@ int wait_for_continue(gsp_t *c)
 
 int show_continue_digit(gsp_t *c)
 {
-    if (!call(c, buyin.credits)) return 1; // TODO(cmos): direct GET_CREDITS.
+    if (!call_cpp<available_credits>(c)) return 1;
     gsp_push(c, c->r[A0]);
     gsp_push(c, c->r[A7]);
     const auto player = rd_word(c, c->r[A13] + kPlayer);
@@ -215,7 +216,7 @@ int tick_continue(gsp_t *c)
         native::hit(continue_event);
         return finish_continue(c, true);
     }
-    if (!call(c, buyin.credits)) return 1;
+    if (!call_cpp<available_credits>(c)) return 1;
     if (gsp_sub(c, c->r[A6], c->r[A0], 0)) {
         native::hit(continue_event);
         return reset_continue(c, kResetLimit);
@@ -255,7 +256,7 @@ bool register_select_clock(const SymbolLookup &sym, std::string &error)
     clock_data = {s("PRCSLP"), s("SUCIDE"), s("PSTATUS"), s("OLD_PSTATUS"), s("time_out"),
                   s("SELECT::__blk355.waitloop.wake"), s("SELECT::__blk355.loop.wake"),
                   s("FNT9_5"), s("FNT9WHT_P"), s("digits_tbl")};
-    buyin = {s("rr_loss"), s("cursor_procs"), s("active_flag"), s("blow_out"), s("AUD1"), s("GET_CREDITS"),
+    buyin = {s("rr_loss"), s("cursor_procs"), s("active_flag"), s("blow_out"), s("AUD1"),
              s("FNT9_9"), s("SELECT::__blk370.loop.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("select_clock"), start_clock}, {clock_data.timer_wake, tick_clock},

@@ -1,11 +1,12 @@
 // DCSSOUND.ASM: channel volume commands and the timed fade to silence.
+#include "game/cmos.h"
 #include "game/sound_port.h"
 #include "game/game.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
-struct { uint32_t adjust, sleep, wake, suicide; } audio;
+struct { uint32_t sleep, wake, suicide; } audio;
 native::Probe volumeSent("SET_LOWER_VOL: a channel volume sent"), fadeStep("FADE_MASTER_VOL: a step"),
               invalid("FADE_MASTER_VOL: the operator's volume out of range (28)");
 
@@ -36,7 +37,7 @@ int next_fade_step(gsp_t *c)
 
 int start_fade(gsp_t *c)
 {
-    if (!call(c, audio.adjust, {{A0, eq::audit::ADJVOLUME}})) return 1;
+    if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJVOLUME}})) return 1;
     auto level = c->r[A0];
     if (level > 255) {
         native::hit(invalid);
@@ -60,7 +61,7 @@ bool register_channel_volume(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_sound_port(s);
-    audio = {s("GET_ADJ"), s("PRCSLP"), s("DCSSOUND::NEXT_FADE.wake"), s("SUCIDE")};
+    audio = {s("PRCSLP"), s("DCSSOUND::NEXT_FADE.wake"), s("SUCIDE")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("SET_LOWER_VOL"), [](gsp_t *c){ return set_channel_volume(c, c->r[A1], c->r[A0]) ? returns(c) : 1; }},
         {s("FADE_MASTER_VOL"), start_fade}, {audio.wake, resume_fade}

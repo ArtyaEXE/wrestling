@@ -1,4 +1,5 @@
 // SELECT.ASM: join and continue prompts, score qualification and entry into wrestler selection.
+#include "game/cmos.h"
 #include "game/announcer_queue.h"
 #include "game/ladder_match.h"
 #include "game/palette.h"
@@ -10,8 +11,8 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t sleep, die, status, old_status, info, waiting, get_adj, setup, print, message_id;
-    uint32_t digits, yellow, credits, continue_credits, insert, start;
+    uint32_t sleep, die, status, old_status, info, waiting, setup, print, message_id;
+    uint32_t digits, yellow, insert, start;
     uint32_t bonuses, clear_total, del_icons, auto_init, auto_string, print_message, counter, buyin, rr_loss;
     uint32_t processes, active, blow_out, game_over, no_pin, cycle;
     uint32_t match_round, timers, streaks, find_level[2], tables[2], entry[2], input[2];
@@ -87,12 +88,12 @@ int check_credit(gsp_t *c, bool continuing);
 
 int show_join_text(gsp_t *c)
 {
-    if (!ensure_name(c) || !call(c, screen.get_adj, {{A0, eq::audit::ADJFREPL}})) return 1;
+    if (!ensure_name(c) || !call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJFREPL}})) return 1;
     if (!c->z) {
         if (!text_line(c, 0, 0) || !text_line(c, 1, 1) || !text_line(c, 2, 2)) return 1;
     } else {
         const auto name = c->r[A8];
-        if (!call(c, screen.get_adj, {{A0, eq::audit::ADJCSTRT}}, 2)) return 1;
+        if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJCSTRT}}, 2)) return 1;
         const auto cost = c->r[A0];
         const auto digit = static_cast<int32_t>(cost) < 10 ? cost : 9u;
         const uint32_t x = (c->r[A10] ? 0x122u : 50u) + (cost == 1 ? 4u : 0u);
@@ -102,7 +103,7 @@ int show_join_text(gsp_t *c)
         c->r[A8] = name;
         if (!call(c, screen.setup, {{A2, screen.layouts[3][c->r[A10] != 0]}})) return 1;
         wr_word(c, screen.message_id, prompt_id(c));
-        if (!call(c, screen.get_adj, {{A0, eq::audit::ADJCSTRT}}) ||
+        if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJCSTRT}}) ||
             !call(c, screen.print, {{A4, screen.text[c->r[A0] == 1 ? 4 : 3]}}) ||
             !text_line(c, 4, 5) || !text_line(c, 5, 1) || !text_line(c, 6, 2)) return 1;
     }
@@ -111,7 +112,7 @@ int show_join_text(gsp_t *c)
 
 int check_credit(gsp_t *c, bool continuing)
 {
-    if (!call(c, continuing ? screen.continue_credits : screen.credits)) return 1;
+    if (!(continuing ? call_cpp<can_continue_with_credits>(c) : call_cpp<can_start_with_credits>(c))) return 1;
     if (!call_cpp<replace_sprite_image>(c, {{A0, c->c ? screen.insert : screen.start}, {A8, rd_long(c, c->r[A13] + kName)}})) return 1;
     const auto player = c->r[A10], mask = 1u << player;
     if (continuing && !(rd_word(c, screen.old_status) & mask) && !(rd_word(c, screen.status) & mask)) {
@@ -283,8 +284,8 @@ bool register_select_messages(const SymbolLookup &sym, std::string &error)
     bind_process_lists(s);
     bind_object_lists(s);
     screen = {s("PRCSLP"), s("SUCIDE"), s("PSTATUS"), s("OLD_PSTATUS"), s("__blk260#info"),
-              s("are_we_waiting_f"), s("GET_ADJ"), s("setup_message"), s("print_string_C2"), s("mess_objid"),
-              s("digits_tbl"), s("FNT9YEL_P"), s("CR_STRTP"), s("CR_CONTP"),
+              s("are_we_waiting_f"), s("setup_message"), s("print_string_C2"), s("mess_objid"),
+              s("digits_tbl"), s("FNT9YEL_P"),
               s("WF_INSERT"), s("WF_START"), s("show_bonus_icons"), s("clear_icon_total"),
               s("del_bonus_icons"), s("auto_init"), s("auto_str"), s("print_message"), s("buyin_counter"), s("buyin_text"),
               s("rr_loss"), s("cursor_procs"), s("active_flag"), s("blow_out"), s("do_game_over"),

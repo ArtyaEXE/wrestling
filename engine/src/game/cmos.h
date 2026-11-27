@@ -5,5 +5,11 @@ namespace wwf::game {
 enum class CmosSize : unsigned { byte = 1, word = 2, long_word = 4 };
 void read_cmos(gsp_t *c, CmosSize size, bool advance = false);
 void write_cmos(gsp_t *c, CmosSize size, bool advance = false);
+bool read_adjustment(gsp_t *c);
+bool available_credits(gsp_t *c);
+bool can_start_with_credits(gsp_t *c);
+bool can_continue_with_credits(gsp_t *c);
+bool select_cmos_page(gsp_t *c);
+bool register_cabinet_credits(const SymbolLookup &sym, std::string &error);
 bool register_cmos_access(const SymbolLookup &sym, std::string &error);
 }

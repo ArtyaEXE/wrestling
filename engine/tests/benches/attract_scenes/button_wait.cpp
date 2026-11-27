@@ -1,3 +1,4 @@
+#include "../cmos_fixture.h"
 #include "../machine_compare.h"
 #include "xlat/eq.h"
 #include <vector>
@@ -8,14 +9,8 @@ bool register_attract_scenes(const SymbolLookup &, std::string &);
 namespace {
 using namespace wwf;
 using namespace game;
-uint32_t resume, volume;
+uint32_t resume;
 int pause(gsp_t *c) { resume = gsp_pop(c); c->pc = kGspBack; return 1; }
-int adjust(gsp_t *c)
-{
-    if (c->r[A0] != eq::audit::ADJVOLUME) { c->stop = 1; return 1; }
-    c->r[A0] = volume;
-    return returns(c);
-}
 } // namespace
 
 int check_button_wait()
@@ -36,6 +31,7 @@ int check_button_wait()
                 c.r[A10] = 3;
                 c.r[A12] = c.r[SP] - 0x1200;
                 wr_long(&c, c.r[A12], kGspBack);
+                if (level != use_cmos) cabinet_fixture::adjustment(&c, eq::audit::ADJVOLUME, level);
                 wr_word(&c, m->symbol("SOUNDSUP"), suppressed);
                 wr_word(&c, m->symbol("PSTATUS"), 0); // Attract accepts inputs even before a player joins.
                 wr_word(&c, m->symbol("TEMP"), 0x1357);
@@ -51,13 +47,11 @@ int check_button_wait()
                     auto &c = m->cpu;
                     auto sym = [&](const char *name){ return m->symbol(name); };
                     if ((m == &b && !register_attract_scenes(sym, error)) ||
-                        !gsp_native_register(sym("PRCSLP"), 1, pause, "pause") ||
-                        (level != use_cmos && !gsp_native_register(sym("GET_ADJ"), 1, adjust, "test volume"))) return 2;
+                        !gsp_native_register(sym("PRCSLP"), 1, pause, "pause")) return 2;
                     const auto sw = sym("switches_cur");
                     for (unsigned bank = 0; bank < 4; ++bank) wr_word(&c, sw + 16*bank, 0);
                     if (tick == press) wr_word(&c, sw + rd_word(&c, sym("but_offs") + player*16), 1);
                     resume = 0;
-                    volume = level;
                     if (!gsp_run_until(&c, entry, kGspBack)) return m == &a ? 2 : 1;
                     if (m == &a) expected = resume;
                     else if (resume != expected || !gsp_native_find(entry) || !gsp_native_find(entry)->calls) return 1;

@@ -84,7 +84,7 @@ add_library(wwf_runtime OBJECT
   src/native/holds.cpp
   src/game/crowd_tracks.cpp
   src/native/bakgnd.cpp
-  src/native/meters.cpp
+  src/game/meter_process.cpp
   src/native/getup_meter.cpp
   src/native/game_loop.cpp
   src/game/display.cpp

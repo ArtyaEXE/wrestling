@@ -15,6 +15,7 @@ void bind_credit_panel(const Symbols &s);
 bool redraw_credit_panel(gsp_t *c);
 bool start_credit_panel(gsp_t *c);
 bool register_credit_panel(const SymbolLookup &sym, std::string &error);
+bool register_meter_process(const SymbolLookup &sym, std::string &error);
 bool register_meter_watch(const SymbolLookup &sym, std::string &error);
 bool move_message_parts(gsp_t *c);
 bool resume_second_wind(gsp_t *c, uint32_t parent);

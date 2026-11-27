@@ -160,16 +160,8 @@ bgnd_addblk
 0xFF81B260   # bgnd_addblk: return of calla INSBOBJ
 inc_life
 update_meter
-JUST_DISPLAY_THEM
-0xFF98B320   # meters: #main_loop
-0xFF98B330   # meters: #maint_loop
-0xFF98B6E0   # meters: return of calla CR_STRTP (P1)
-0xFF98B750   # meters: return of calla civanic (P1 message)
-0xFF98B930   # meters: #p2, return of calla civanic (P1 name)
-0xFF98BBD0   # meters: return of calla CR_STRTP (P2)
-0xFF98BC40   # meters: return of calla civanic (P2 message)
-0xFF98BE20   # meters: #ok, return of calla civanic (P2 name)
-0xFF98BE60   # meters: return of SLEEPK 1 (wake)
+meters
+LIFEBAR::__blk211.ok.wake
 update_timer
 get_live_bits
 match_timer

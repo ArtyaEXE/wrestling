@@ -310,7 +310,7 @@ def equates_header(asm):
                     'ADJ_SIZE', 'ADJUSTORG', 'CREDITS', 'COIN_CKSUM_START', 'COIN_CKSUM_BYTES', 'COIN_CKSUM',
                     'COIN_SELECT', 'ADJUST_SELECT'):
                 continue
-            if f == 'lifebar.asm' and name not in ('LIFE_MAX', 'PLT_LIFE', 'PLT_SIZE', 'PLT_COMBO_SIZE', 'MD_LINK', 'MD_LIFE', 'MD_NAME', 'MD_COMBO', 'MD_SIZE', 'PLT_CLIFE', 'P1CNTR', 'P2CNTR', 'P1STATE', 'P2STATE'):
+            if f == 'lifebar.asm' and name not in ('LIFE_MAX', 'PLT_LIFE', 'PLT_SIZE', 'PLT_COMBO_SIZE', 'MD_LINK', 'MD_LIFE', 'MD_LBAK', 'MD_NAME', 'MD_COMBO', 'MD_SIZE', 'PLT_CLIFE', 'P1CNTR', 'P2CNTR', 'P1STATE', 'P2STATE'):
                 continue
             if f == 'pal.asm' and name != 'FPALSZ':
                 continue

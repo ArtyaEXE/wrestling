@@ -501,21 +501,9 @@ LOOP_ROUNDS_OFF
 0xFF98E230   # meter watcher: latency
 0xFF98E410   # meter watcher: #no
 blink_font
-0xFF9959E0   # blink_font: return of SLEEPK 2
-0xFF995A00   # blink_font: #top
-0xFF995A60   # blink_font: return of pal_getf (red)
-0xFF995A90   # blink_font: #lp3
-0xFF995AB0   # blink_font: #lp3: OID
-0xFF995B00   # blink_font: #lp3: OPAL
-0xFF995B30   # blink_font: #x2
-0xFF995B70   # blink_font: return of SLEEPK 4
-0xFF995BD0   # blink_font: return of pal_getf (white)
-0xFF995C00   # blink_font: #lp4
-0xFF995C20   # blink_font: #lp4: OID
-0xFF995C70   # blink_font: #lp4: OPAL
-0xFF995CA0   # blink_font: #x3
-0xFF995CE0   # blink_font: return of SLEEPK 7
-0xFF995D00   # blink_font: announcing_being_done (SUCIDE)
+LIFEBAR::blink_font.wake
+LIFEBAR::__blk375.x2.wake
+LIFEBAR::__blk375.x3.wake
 FLASH_COMBO
 setup_back_anim
 LIFEBAR::DO_COMBO_FLASH_AGAIN.wake

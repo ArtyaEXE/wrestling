@@ -370,104 +370,6 @@ bool title_at(gsp_t *c, Blocks &blk, uint32_t at)
 template <uint32_t A>
 bool title_entry(gsp_t *c, Blocks &blk) { return title_at(c, blk, A); }
 
-// blink_font (the match title): 20 times red (WSF_R_P), 4 ticks, white (WSF_W_P), 7 ticks; the palette goes on every
-// SUBMES1 object of ram_lst. Every block is an entry.
-namespace bf {
-constexpr uint32_t START = 0xFF9959A0u, W0 = 0xFF9959E0u, TOP = 0xFF995A00u, R_PAL1 = 0xFF995A60u, LP3 = 0xFF995A90u,
-                   LP3B = 0xFF995AB0u, LP3C = 0xFF995B00u, X2 = 0xFF995B30u, W2 = 0xFF995B70u, R_PAL2 = 0xFF995BD0u,
-                   LP4 = 0xFF995C00u, LP4B = 0xFF995C20u, LP4C = 0xFF995C70u, X3 = 0xFF995CA0u, W3 = 0xFF995CE0u,
-                   DIE = 0xFF995D00u, SUBMES1 = 0x702;
-}  // namespace bf
-Probe p_bf("blink_font: a blink");
-// The palette a0 onto every SUBMES1 object of ram_lst, from `at` (the loop top, its OID test, or the store).
-bool bf_paint(gsp_t *c, Blocks &blk, uint32_t lp, uint32_t at)
-{
-    if (at == lp + 0x20) goto test;
-    if (at == lp + 0x70) goto store;
-    for (;;) {
-        LEAF_BLK(lp, 2);
-        c->r[A8] = mov_ld(c, c->r[A11], 1);
-        c->r[A11] += c->fs[1];
-        if (c->z) return true;
-    test:
-        LEAF_BLK(lp + 0x20, 3);
-        c->r[A14] = mov_ld(c, c->r[A8] + 0x190, 0);                 // OID
-        gsp_sub(c, c->r[A14], bf::SUBMES1, 0);
-        if (!c->z) continue;
-    store:
-        LEAF_BLK(lp + 0x70, 2);
-        gsp_st(c, c->r[A8] + 0x150, 0, c->r[A0]);                   // OPAL
-    }
-}
-bool blink_font_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    using namespace bf;
-    switch (at) {
-    case START: break;
-    case W0: goto w0;
-    case TOP: goto top;
-    case R_PAL1: goto r_pal1;
-    case LP3: case LP3B: case LP3C: goto lp3;
-    case X2: goto x2;
-    case W2: goto w2;
-    case R_PAL2: goto r_pal2;
-    case LP4: case LP4B: case LP4C: goto lp4;
-    case X3: goto x3;
-    case W3: goto w3;
-    case DIE: goto die;
-    default: return false;
-    }
-    LEAF_BLK(START, 2);
-    c->r[A0] = 2;                                                   // SLEEPK 2
-    call_original(c, PRCSLP_A, W0);
-    return false;
-w0:
-    LEAF_BLK(W0, 1);
-    c->r[A10] = mov(c, 20);
-    for (;;) {
-    top:
-        hit(p_bf);
-        LEAF_BLK(TOP, 2);
-        c->r[A0] = mov(c, 0xFFD0C4F0u);                             // WSF_R_P
-        if (!game::call_cpp<game::get_foreground_palette>(c)) return false;
-    r_pal1:
-        LEAF_BLK(R_PAL1, 1);
-        c->r[A11] = mov(c, RAM_LST);
-        at = LP3;
-    lp3:
-        if (!bf_paint(c, blk, LP3, at)) return false;
-    x2:
-        LEAF_BLK(X2, 2);
-        c->r[A0] = 4;                                               // SLEEPK 4
-        call_original(c, PRCSLP_A, W2);
-        return false;
-    w2:
-        LEAF_BLK(W2, 2);
-        c->r[A0] = mov(c, 0xFFD0C470u);                             // WSF_W_P
-        if (!game::call_cpp<game::get_foreground_palette>(c)) return false;
-    r_pal2:
-        LEAF_BLK(R_PAL2, 1);
-        c->r[A11] = mov(c, RAM_LST);
-        at = LP4;
-    lp4:
-        if (!bf_paint(c, blk, LP4, at)) return false;
-    x3:
-        LEAF_BLK(X3, 2);
-        c->r[A0] = 7;                                               // SLEEPK 7
-        call_original(c, PRCSLP_A, W3);
-        return false;
-    w3:
-        LEAF_BLK(W3, 1);
-        if (--c->r[A10] == 0) break;                                // dsj a10,#top
-    }
-die:
-    LEAF_BLK(DIE, 1);
-    c->pc = SUCIDE_A;
-    return false;
-}
-template <uint32_t A>
-bool blink_font_entry(gsp_t *c, Blocks &blk) { return blink_font_at(c, blk, A); }
-
 // The meter watcher's #loop (a10 = player, a11 = the opponent the meter shows): every 10 ticks (SLOOP), if his closest
 // opponent changed and the shown one is dead or LATENCY ticks passed since the last rewire: #rewire (rewire_meter:
 // the original). Otherwise #no: sleep again.
@@ -546,7 +448,7 @@ bool register_movers(const SymbolLookup &sym, std::string &error)
         {"MOVE_THIS_PART", MOVE_THIS_PART}, {"MOVE_BARS", MOVE_BARS}, {"MOVE_THIS", MOVE_THIS}, {"MOVE_IT_ON", ON},
         {"MOVE_IT_OFF", OFF}, {"MOVE_END_ON", END_ON}, {"PRCSLP", PRCSLP_A},
         {"LOOP_ROUNDS_ON", R_ON}, {"LOOP_ROUNDS_OFF", R_OFF}, {"ZIP_ROUNDS_ON", ZIP_ROUNDS_ON}, {"DELOBJA8", DELOBJA8_A},
-        {"SUCIDE", SUCIDE_A}, {"process_ptrs", PROCESS_PTRS}, {"ram_lst", RAM_LST}, {"blink_font", bf::START}};
+        {"SUCIDE", SUCIDE_A}, {"process_ptrs", PROCESS_PTRS}, {"ram_lst", RAM_LST}};
     for (const auto &[name, addr] : syms)
         if (need(sym, name, error) != addr) {
             if (error.empty()) error = std::string("LIFEBAR.ASM (movers) is not laid out as expected: ") + name;
@@ -570,14 +472,6 @@ bool register_movers(const SymbolLookup &sym, std::string &error)
         {mw::LOOP, leaf_entry<meter_watch_entry<mw::LOOP>>}, {mw::R1, leaf_entry<meter_watch_entry<mw::R1>>},
         {mw::B2, leaf_entry<meter_watch_entry<mw::B2>>}, {mw::R2, leaf_entry<meter_watch_entry<mw::R2>>},
         {mw::B3, leaf_entry<meter_watch_entry<mw::B3>>}, {mw::NO, leaf_entry<meter_watch_entry<mw::NO>>},
-        {bf::START, leaf_entry<blink_font_entry<bf::START>>}, {bf::W0, leaf_entry<blink_font_entry<bf::W0>>},
-        {bf::TOP, leaf_entry<blink_font_entry<bf::TOP>>}, {bf::R_PAL1, leaf_entry<blink_font_entry<bf::R_PAL1>>},
-        {bf::LP3, leaf_entry<blink_font_entry<bf::LP3>>}, {bf::LP3B, leaf_entry<blink_font_entry<bf::LP3B>>},
-        {bf::LP3C, leaf_entry<blink_font_entry<bf::LP3C>>}, {bf::X2, leaf_entry<blink_font_entry<bf::X2>>},
-        {bf::W2, leaf_entry<blink_font_entry<bf::W2>>}, {bf::R_PAL2, leaf_entry<blink_font_entry<bf::R_PAL2>>},
-        {bf::LP4, leaf_entry<blink_font_entry<bf::LP4>>}, {bf::LP4B, leaf_entry<blink_font_entry<bf::LP4B>>},
-        {bf::LP4C, leaf_entry<blink_font_entry<bf::LP4C>>}, {bf::X3, leaf_entry<blink_font_entry<bf::X3>>},
-        {bf::W3, leaf_entry<blink_font_entry<bf::W3>>}, {bf::DIE, leaf_entry<blink_font_entry<bf::DIE>>},
     };
     for (const auto &[addr, fn] : entries)
         if (!gsp_native_register(addr, 1, fn, "LIFEBAR movers (a loop or its wake)")) {

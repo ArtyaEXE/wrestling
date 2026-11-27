@@ -1,4 +1,5 @@
 // SELECT.ASM: join and continue prompts, score qualification and entry into wrestler selection.
+#include "game/announcer_queue.h"
 #include "game/ladder_match.h"
 #include "game/palette.h"
 #include "game/mproc.h"
@@ -14,7 +15,7 @@ struct {
     uint32_t bonuses, clear_total, del_icons, auto_init, auto_string, print_message, counter, buyin, rr_loss;
     uint32_t processes, active, blow_out, game_over, no_pin, cycle;
     uint32_t match_round, timers, streaks, find_level[2], tables[2], entry[2], input[2];
-    uint32_t clock, clock_digits, matches, howard, voice;
+    uint32_t clock, clock_digits, matches, howard;
     uint32_t wake_initials[2], wake_join[2], wake_active[2];
     uint32_t layouts[7][2], text[6];
 } screen;
@@ -199,8 +200,8 @@ int begin_grid(gsp_t *c)
         if (announce) {
             if (first) {
                 for (auto clip : {0x1fbu, 0x1fcu, 0x1fdu})
-                    if (!call(c, screen.voice, {{A0, clip}})) return 1;
-            } else if (!call(c, screen.voice, {{A0, 0x1ff}})) return 1;
+                    if (!call_cpp<add_voice>(c, {{A0, clip}})) return 1;
+            } else if (!call_cpp<add_voice>(c, {{A0, 0x1ff}})) return 1;
             wr_word(c, screen.howard, 1);
         }
     }
@@ -275,6 +276,7 @@ bool select_initials_pending(gsp_t *c, bool resume)
 bool register_select_messages(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_voice_queue(s);
     bind_ladder_match(s);
     bind_random(s);
     bind_palette_allocation(s);
@@ -289,7 +291,7 @@ bool register_select_messages(const SymbolLookup &sym, std::string &error)
               s("no_pin_check"), s("do_that_cycle"), s("current_round"), s("MATCH_TIMERS"), s("p1oldwinstreak"),
               {s("FIND_HIGH_TABLE_LEVEL"), s("FIND_LOW_TABLE_LEVEL")}, {s("STREAK_TAB"), s("PIN_SPEED_TAB")},
               {s("enter_initials_streak"), s("enter_initials_top_20")}, {s("do_entry"), s("do_entry_time")},
-              s("select_clock"), s("clock_digits"), s("total_matches"), s("DONE_HOWARD"), s("ADD_VOICE"),
+              s("select_clock"), s("clock_digits"), s("total_matches"), s("DONE_HOWARD"),
               {s("SELECT::are_we_waiting.wake"), s("SELECT::are_we_waiting2.wake")},
               {s("SELECT::__blk260.start_waitloop.wake1"), s("SELECT::__blk260.okz.wake1")},
               {s("SELECT::__blk260.start_waitloop.wake2"), s("SELECT::__blk260.okz.wake2")},

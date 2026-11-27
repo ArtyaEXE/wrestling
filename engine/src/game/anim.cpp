@@ -10,6 +10,7 @@
 // Command handlers: from C++ (animate_wrestler) a handler is CALLed - its return lands where the original's
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
+#include "game/announcer_queue.h"
 #include "game/ladder_match.h"
 #include "game/mat_sounds.h"
 #include "game/lifebar.h"
@@ -43,7 +44,7 @@ struct Addr {
     uint32_t animate_wrestler, animate_wrestler1, animate_wrestler2, animate, next_command, next_command1,
         change_anim1, change_anim1a, change_anim2, change_anim2a;
     uint32_t round_tickcount, shaker2, pcnt, triple_sound, wrtable_sound;
-    uint32_t get_mpart_offsets, get_mpart_xsize, if_silent_add_voice, process_ptrs,
+    uint32_t get_mpart_offsets, get_mpart_xsize, process_ptrs,
         right_rproc, left_rproc, set_rope_z, rndrng0, reduce_bog, rope_command,
         move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds,
         arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll,
@@ -279,7 +280,7 @@ struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 14> callbacks;
+std::array<AnimationCallback, 15> callbacks;
 
 template<bool (*F)(gsp_t *)> bool invoke_callback(gsp_t *c) { return call_cpp<F>(c); }
 
@@ -705,7 +706,7 @@ Next ani_inc_combo_count(gsp_t *c)
 {
     uint32_t *r = c->r;
     set_field(c, P::COMBO_COUNT, r[A0] = field(c, P::COMBO_COUNT) + 1);
-    if (r[A0] == 8 && !call(c, A.if_silent_add_voice, {{A0, S::HES_JUST_GONE_BERSERK}}))
+    if (r[A0] == 8 && !call_cpp<add_voice_if_silent>(c, {{A0, S::HES_JUST_GONE_BERSERK}}))
         return Next::Exit;
     if ((r[A0] = rd_long(c, r[A13] + P::WHOIHIT)) != 0) wr_word(c, r[A0] + P::IMMOBILIZE_TIME, r[A14] = 30);
     save_pc(c);
@@ -1851,6 +1852,7 @@ bool change_anim2a(gsp_t *c) { return start_script(c, P::ANIMODE2); }
 bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_voice_queue(s);
     bind_health_adjustment(s);
     bind_ladder_match(s);
     bind_mat_sounds(s);
@@ -1872,6 +1874,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"create_bucket_salt", invoke_callback<request_salt_bucket>},
         {"HIT_THE_MAT", invoke_callback<play_heavy_landing>}, {"WALK_SOUND", invoke_callback<play_walking_step>},
         {"SMALL_RUN", invoke_callback<play_running_step>}, {"SMALL_BOUNCE", invoke_callback<play_small_bounce>},
+        {"MAYBE_BOUNCE_ROPE", invoke_callback<announce_rope_bounce>},
         {"free_toss_check", invoke_callback<check_free_toss>, entry<check_free_toss>},
         {"fix_bnc_flip", invoke_callback<face_ring_center>, entry<face_ring_center>},
         {"spunch_delay", invoke_callback<check_fling_delay>, entry<check_fling_delay>},
@@ -1892,7 +1895,6 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     }
     A.get_mpart_offsets = s("get_mpart_offsets");
     A.get_mpart_xsize = s("get_mpart_xsize");
-    A.if_silent_add_voice = s("IF_SILENT_ADD_VOICE");
     A.process_ptrs = s("process_ptrs");
     A.right_rproc = s("right_rproc");
     A.left_rproc = s("left_rproc");

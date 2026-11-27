@@ -1,4 +1,5 @@
-// DCSSOUND.ASM: pull the next call from the circular announcer queue once the last call has finished.
+// DCSSOUND.ASM: the announcer queue and crowd response processes.
+#include "game/announcer_queue.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
 
@@ -8,6 +9,9 @@ struct {
     uint32_t process, read, write, first, end, endless, channels, send, voice, effect;
     uint32_t sleep, loop, voice_wake, effect_wake;
 } queue;
+struct { uint32_t identify, max_clip; } clips;
+native::Probe voice_busy("IF_SILENT_ADD_VOICE: waiting or speaking"), invalid_clip("ADD_VOICE: out of range"),
+              final_slot("ADD_VOICE: wrap write pointer"), rope_clip("MAYBE_BOUNCE_ROPE: request voice");
 struct { uint32_t flag, dummy, wake, die, cheer; } crowd;
 native::Probe crowd_start("DO_CROWD_ANYWAY: play crowd clip"), crowd_busy("DO_CROWD_ANYWAY: crowd clip still playing"),
               crowd_marker("CROWD_DUMMY: timed marker"), marker_done("CROWD_DUMMY: marker expired");
@@ -124,16 +128,78 @@ int announce(gsp_t *c)
 }
 } // namespace
 
+void bind_voice_queue(const Symbols &s)
+{
+    queue.first = s("ANNOUNCE_QUEUE");
+    queue.end = s("EOF_ANNOUNCE_QUEUE");
+    queue.read = s("CURRENT_ANN_QUEUE");
+    queue.write = s("NEXT_ANN_QUEUE");
+    clips = {s("WHO_IS_IT"), (s("triple_end") - s("triple_sndtab")) / 32};
+    bind_random(s);
+}
+
+bool add_voice(gsp_t *c)
+{
+    auto &r = c->r;
+    r[SP] -= c->fs[1];
+    gsp_st(c, r[SP], 1, r[A1]);
+    r[A1] = gsp_ld(c, queue.write, 1);
+    gsp_sub(c, r[A0], clips.max_clip, 0);
+    const bool valid = static_cast<int32_t>(r[A0]) >= 0 && r[A0] <= clips.max_clip;
+    if (valid) {
+        gsp_st(c, r[A1], 0, r[A0]);
+        r[A1] += c->fs[0];
+        if (!gsp_sub(c, r[A1], queue.end, 0)) {
+            native::hit(final_slot);
+            r[A1] = queue.first;
+        }
+        gsp_st(c, queue.write, 1, r[A1]);
+    } else native::hit(invalid_clip);
+    r[A1] = gsp_ld(c, r[SP], 1);
+    r[SP] += c->fs[1];
+    r[A0] = observed(c, valid ? 0 : ~0u);
+    return true;
+}
+
+bool add_voice_if_silent(gsp_t *c)
+{
+    auto &r = c->r;
+    native::push_regs(c, {A1,A2});
+    r[A1] = gsp_ld(c, queue.write, 1);
+    r[A2] = gsp_ld(c, queue.read, 1);
+    bool ready = !gsp_sub(c, r[A2], r[A1], 0);
+    if (ready) {
+        if (!call(c, clips.identify)) return false;
+        ready = c->c || c->z;
+    }
+    native::pop_regs(c, {A2,A1});
+    if (ready) return add_voice(c); // The original falls through to ADD_VOICE.
+    native::hit(voice_busy);
+    r[A0] = observed(c, ~0u);
+    return true;
+}
+
+bool announce_rope_bounce(gsp_t *c)
+{
+    c->r[A0] = 10;
+    { Frame draw(c); rndrng0(c); }
+    if (observed(c, c->r[A0])) return true;
+    native::hit(rope_clip);
+    c->r[A0] = observed(c, eq::sound::INTO_THE_ROPES);
+    return call_cpp<add_voice_if_silent>(c);
+}
+
 bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     queue = {s("ANNOUNCE_VOICE"), s("CURRENT_ANN_QUEUE"), s("NEXT_ANN_QUEUE"), s("ANNOUNCE_QUEUE"),
              s("EOF_ANNOUNCE_QUEUE"), s("ENDLESS_SOUND"), s("WHICH_CHANNEL"), s("SNDSND"), s("announcer_sound"),
              s("triple_sound"), s("PRCSLP"), s("PRCLSP"), s("DCSSOUND::NO_RESET_QUEUE2.wake"), s("DCSSOUND::DO_TRIPLE_SOUND.wake")};
-    bind_random(s);
+    bind_voice_queue(s);
     bind_process_lists(s);
     crowd = {s("crowd_dummy_exists"), s("CROWD_DUMMY"), s("DCSSOUND::CROWD_DUMMY.wake"), s("SUCIDE"), s("crowd_cheer")};
     const auto response = s("DO_CROWD_ANYWAY"), stop = s("FIND_AND_KILL_ENDLESS");
+    const auto add = s("ADD_VOICE"), silent = s("IF_SILENT_ADD_VOICE"), ropes = s("MAYBE_BOUNCE_ROPE");
     if (!error.empty()) return false;
     for (auto addr : {queue.process, queue.voice_wake, queue.effect_wake}) {
         if (!gsp_native_register(addr, 1, announce, "ANNOUNCE_VOICE")) {
@@ -141,7 +207,10 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
             return false;
         }
     }
-    if (!gsp_native_register(crowd.dummy, 1, mark_crowd_clip, "CROWD_DUMMY") ||
+    if (!gsp_native_register(add, 1, [](gsp_t *c){ return add_voice(c) ? returns(c) : 1; }, "ADD_VOICE") ||
+        !gsp_native_register(silent, 1, [](gsp_t *c){ return add_voice_if_silent(c) ? returns(c) : 1; }, "IF_SILENT_ADD_VOICE") ||
+        !gsp_native_register(ropes, 1, [](gsp_t *c){ return announce_rope_bounce(c) ? returns(c) : 1; }, "MAYBE_BOUNCE_ROPE") ||
+        !gsp_native_register(crowd.dummy, 1, mark_crowd_clip, "CROWD_DUMMY") ||
         !gsp_native_register(crowd.wake, 1, end_crowd_clip, "CROWD_DUMMY wake") ||
         !gsp_native_register(response, 1, [](gsp_t *c) { return play_crowd_response(c) ? returns(c) : 1; }, "DO_CROWD_ANYWAY") ||
         !gsp_native_register(stop, 1, [](gsp_t *c){ return stop_endless_sound(c) ? returns(c) : 1; }, "FIND_AND_KILL_ENDLESS")) {

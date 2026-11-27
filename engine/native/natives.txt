@@ -547,8 +547,8 @@ HIT_THE_MAT
 choose_2or4  # HRTSEQ4, RZRSEQ4 and SHNSEQ4 use the same label
 __blk517#choose_2or4
 MAYBE_BOUNCE_ROPE
-0xFF8B7C20   # MAYBE_BOUNCE_ROPE: return of RNDRNG0
-0xFF8B7C90   # MAYBE_BOUNCE_ROPE: rets
+ADD_VOICE
+IF_SILENT_ADD_VOICE
 get_all_buttons_cur2
 get_all_buttons_cur
 get_all_sticks_cur

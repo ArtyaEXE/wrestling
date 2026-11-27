@@ -1,4 +1,5 @@
 // HSTD.ASM: the three high-score entry screens share one editor and two process sleeps.
+#include "game/announcer_queue.h"
 #include "game/game.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
@@ -13,7 +14,7 @@ struct {
     uint32_t setup, id, line_spacing, spacing, x, x2, y, ascii, font, palette, ignore_width;
     uint32_t timers, bcd, tenths, decimal, copy, buffer, print, print2, streak[2], colors[2];
     uint32_t heading[2], prompt[4][2], time_suffix, grid, cursor[2], highlight[2];
-    uint32_t position, print_initials, digits, five, white, sound, dirty, voice;
+    uint32_t position, print_initials, digits, five, white, sound, dirty;
 } a;
 
 constexpr uint32_t text_id = eq::game::CLSNEUT | eq::game::TYPTEXT | 0xa3;
@@ -115,9 +116,9 @@ int close_entry(gsp_t *c, bool replace)
     delete_objects_by_id(c, text_id + 2 + player(c));
     delete_objects_by_id(c, text_id + player(c));
     if (value == ('T' << 16 | 'J' << 8 | 'M')) {
-        if (!call(c, a.voice, {{A0, 0x129u + (rd_word(c, eq::gsp::HCOUNT) & 1)}}, 2)) return 1;
+        if (!call_cpp<add_voice>(c, {{A0, 0x129u + (rd_word(c, eq::gsp::HCOUNT) & 1)}}, 2)) return 1;
     } else if (value == ('S' << 16 | 'M' << 8 | 'J')) {
-        if (!call(c, a.voice, {{A0, 0x214}}, 2)) return 1;
+        if (!call_cpp<add_voice>(c, {{A0, 0x214}}, 2)) return 1;
     }
     r[A0] = value;
     if (r[A6] - r[A4] == 24) {
@@ -313,6 +314,7 @@ template <Screen screen> int begin(gsp_t *c)
 bool register_initials_entry(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_voice_queue(s);
     bind_object_lists(s);
     a = {s("PRCSLP"),
          s("HSTD::no_need_for_timer.wake"),
@@ -358,8 +360,7 @@ bool register_initials_entry(const SymbolLookup &sym, std::string &error)
          s("FNT9_5"),
          s("FNT9WHT_P"),
          s("triple_sound"),
-         s("are_inits_dirty"),
-         s("ADD_VOICE")};
+         s("are_inits_dirty")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {{s("enter_initials_beaten"), begin<Screen::beaten>},
                                                           {s("enter_initials_streak"), begin<Screen::streak>},
                                                           {s("enter_initials_top_20"), begin<Screen::fastest_pin>},

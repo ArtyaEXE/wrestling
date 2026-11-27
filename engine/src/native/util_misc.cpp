@@ -128,30 +128,6 @@ r_anim:
 template <uint32_t A>
 bool setup_run_entry(gsp_t *c, Blocks &blk) { return setup_run_at(c, blk, A); }
 
-// DCSSOUND.ASM MAYBE_BOUNCE_ROPE (ANI_CODE): one time in 11, "into the ropes" (IF_SILENT_ADD_VOICE: the original's).
-constexpr uint32_t MAYBE_BOUNCE_ROPE = 0xFF8B7BE0u, MBR_R_RND = 0xFF8B7C20u, MBR_DONE = 0xFF8B7C90u,
-                   IF_SILENT_ADD_VOICE = 0xFF8AFAC0u;
-bool maybe_bounce_rope_at(gsp_t *c, Blocks &blk, bool after)
-{
-    if (!after) {
-        LEAF_BLK(MAYBE_BOUNCE_ROPE, 2);
-        c->r[A0] = 10;                                              // movk
-        if (!call_leaf(c, MBR_R_RND, rndrng0)) return false;
-    }
-    LEAF_BLK(MBR_R_RND, 2);
-    c->r[A0] = mov(c, c->r[A0]);
-    if (c->z) {
-        LEAF_BLK(0xFF8B7C40u, 2);
-        c->r[A0] = mov(c, 0x15B);                                   // INTO_THE_ROPES
-        call_original(c, IF_SILENT_ADD_VOICE, MBR_DONE);
-        return false;
-    }
-    LEAF_BLK(MBR_DONE, 1);
-    leaf_rets(c);
-    return true;
-}
-bool maybe_bounce_rope(gsp_t *c, Blocks &blk) { return maybe_bounce_rope_at(c, blk, false); }
-bool maybe_bounce_rope_after(gsp_t *c, Blocks &blk) { return maybe_bounce_rope_at(c, blk, true); }
 bool plain_rets(gsp_t *c, Blocks &blk, uint32_t a)
 {
     LEAF_BLK(a, 1);
@@ -166,10 +142,7 @@ bool rets_entry(gsp_t *c, Blocks &blk) { return plain_rets(c, blk, A); }
 bool register_util_misc(const SymbolLookup &sym, std::string &error)
 {
     return register_leaves(sym, error, {{"dufus_msg_off", DUFUS_MSG_OFF, leaf_entry<dufus_msg_off>},
-                                        {"MAYBE_BOUNCE_ROPE", MAYBE_BOUNCE_ROPE, leaf_entry<maybe_bounce_rope>},
                                         {"__blk373#setup_run", SETUP_RUN, leaf_entry<setup_run_entry<SETUP_RUN>>}}) &&
-           gsp_native_register(MBR_R_RND, 1, leaf_entry<maybe_bounce_rope_after>, "MAYBE_BOUNCE_ROPE@after RNDRNG0") &&
-           gsp_native_register(MBR_DONE, 1, leaf_entry<rets_entry<MBR_DONE>>, "MAYBE_BOUNCE_ROPE: rets") &&
            gsp_native_register(0xFF856140u, 1, leaf_entry<rets_entry<0xFF856140u>>, "change_anim1a: rets") &&
            gsp_native_register(SR_R_DUFUS, 1, leaf_entry<setup_run_entry<SR_R_DUFUS>>, "#setup_run@after dufus_msg_off") &&
            gsp_native_register(SR_R_ANIM, 1, leaf_entry<setup_run_entry<SR_R_ANIM>>, "#setup_run@after change_anim1a");

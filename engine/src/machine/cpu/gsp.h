@@ -329,13 +329,14 @@ void gsp_native_clear(void);
 gsp_native *gsp_native_find(uint32_t addr);
 const gsp_native *gsp_native_list(int *n);
 
-#define GSP_NATIVE(c, addr)                                                                                             \
+#define GSP_NATIVE_TIMED(c, addr, cost)                                                                                \
     do {                                                                                                               \
         if (gsp_native_count) {                                                                                        \
             gsp_native *nv_ = gsp_native_find(addr);                                                                   \
             if (nv_) {                                                                                                 \
                 (c)->pc = (addr); /* the native sees its entry in pc (reached by a goto, pc is the last jump's) */     \
-                if ((c)->budget >= nv_->max_insns && !gsp_irq_ready(c) && nv_->fn(c)) {                                \
+                if ((c)->budget >= nv_->max_insns && (c)->budget >= (cost) && !gsp_irq_ready(c) && nv_->fn(c)) {       \
+                    (c)->budget -= (cost);                                                                             \
                     nv_->calls++;                                                                                      \
                     return;                                                                                            \
                 }                                                                                                      \
@@ -343,6 +344,8 @@ const gsp_native *gsp_native_list(int *n);
             }                                                                                                          \
         }                                                                                                              \
     } while (0)
+
+#define GSP_NATIVE(c, addr) GSP_NATIVE_TIMED(c, addr, 0)
 
 #ifdef __cplusplus
 }

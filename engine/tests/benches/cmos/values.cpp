@@ -33,6 +33,7 @@ int check_values()
             for (uint32_t value : {0u, 0xffu, 0x81542367u, 0xffff0000u})
                 for (unsigned mode = 0; mode < 4; ++mode) {
                     Observation logs[2]{{&a.cpu,{}},{&b.cpu,{}}};
+                    uint64_t elapsed[2];
                     for (auto *m : {&a,&b}) {
                         auto &c = m->cpu; gsp_native_clear(); gsp_ram = m->ram.data();
                         auto sym = [&](const char *n){return m->symbol(n);};
@@ -52,13 +53,16 @@ int check_values()
                         wr_long(&c, eq::sys::CMOSWE, 0xadbc27e3);
                         m->user = &logs[m == &b]; m->sound_byte = observe_byte;
                         if (m == &b && !register_cmos_access(sym,error)) return 2;
+                        const auto before = c.executed;
                         if (!call(&c,sym(name))) return m == &a ? 2 : 1;
+                        elapsed[m == &b] = c.executed - before;
                         if (m == &b && !gsp_native_find(sym(name))->calls) return 2;
                     }
                     if (!machine_comparison::same(a,b) || a.cmos != b.cmos || a.fb != b.fb ||
-                        logs[0].writes != logs[1].writes) {
-                        std::fprintf(stderr,"%s at %08x value %08x mode %u ST %08x/%08x bus %zu/%zu\n",
-                                     name,address,value,mode,gsp_get_st(&a.cpu),gsp_get_st(&b.cpu),logs[0].writes.size(),logs[1].writes.size());
+                        elapsed[0] != elapsed[1] || logs[0].writes != logs[1].writes) {
+                        std::fprintf(stderr,"%s at %08x value %08x mode %u ST %08x/%08x bus %zu/%zu instructions %llu/%llu\n",
+                                     name,address,value,mode,gsp_get_st(&a.cpu),gsp_get_st(&b.cpu),logs[0].writes.size(),logs[1].writes.size(),
+                                     static_cast<unsigned long long>(elapsed[0]),static_cast<unsigned long long>(elapsed[1]));
                         return 1;
                     }
                     observed_bytes += unsigned(logs[0].writes.size()); ++cases;

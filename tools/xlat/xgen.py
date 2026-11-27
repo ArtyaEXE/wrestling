@@ -125,7 +125,7 @@ def check_entries(ref_dir, blk, at):
     ref = {}
     for f in os.listdir(ref_dir):
         if f.startswith('gsp_') and f.endswith('.c'):
-            for m in re.finditer(r'case 0x([0-9A-F]+)u: L_[0-9A-F]+: (?:GSP_NATIVE\(c, 0x[0-9A-F]+u\); )?'
+            for m in re.finditer(r'case 0x([0-9A-F]+)u: L_[0-9A-F]+: (?:GSP_NATIVE(?:_TIMED)?\(c, 0x[0-9A-F]+u(?:, \d+)?\); )?'
                                  r'GSP_ENTER\(c, 0x[0-9A-F]+u, (\d+)\);', open(os.path.join(ref_dir, f)).read()):
                 ref[int(m.group(1), 16)] = int(m.group(2))
     only_ours = sorted(set(blk) - set(ref))
@@ -348,9 +348,47 @@ def write_if_changed(path, text):
             f.write(text)
 
 
+def startup_cmos_costs(by_mod, at):
+    """Original instruction counts for fixed-path CMOS calls made before the first display wait.
+
+    The power-on video RAM test spans frames while interrupts are disabled. Earlier CMOS calls consume
+    part of its first frame. Include every nested call and RETS in the original instruction budget.
+    """
+    names = {'HSTD': {'SET_PAGE', *(f'{operation}_{size}{suffix}' for operation in ('RC', 'WC')
+                                    for size in ('BYTE', 'WORD', 'LONG') for suffix in ('', 'I'))},
+             'AUDIT': {'DEF_PAGE'}}
+    costs = {}
+
+    def count(address, active):
+        if address in costs:
+            return costs[address]
+        if address in active:
+            raise ValueError(f'recursive startup CMOS call at {address:08X}')
+        pc, total = address, 0
+        while True:
+            mod, st = at[pc]
+            op = st.arg[0]
+            total += 1
+            if op == 'rets':
+                break
+            if op in ('callr', 'calla'):
+                total += count(target(mod, st, pc), active | {address})
+            elif TRANSFER.match(op):
+                raise ValueError(f'startup CMOS timing requires a fixed path at {st.loc}: {op}')
+            pc += st.size
+        costs[address] = total
+        return total
+
+    for mod in by_mod:
+        for label in names.get(mod.name.upper(), ()):
+            count(mod.label_value(label), set())
+    return costs
+
+
 def generate(asm, out_dir, native_set, entry_names=()):
     import xsem
     by_mod, at = code_of(asm)
+    boot_costs = startup_cmos_costs(by_mod, at)
     alias = padding_aliases(asm, at)
     ent = entries(asm, by_mod, at, alias)
     blk = blocks(by_mod, ent)
@@ -390,6 +428,8 @@ def generate(asm, out_dir, native_set, entry_names=()):
                 for nm in names_at.get(a, []):
                     lines.append(f'    /* {nm} */')
                 nat = f'GSP_NATIVE(c, 0x{a:08X}u); ' if a in native_set else ''
+                if a in native_set and a in boot_costs:
+                    nat = f'GSP_NATIVE_TIMED(c, 0x{a:08X}u, {boot_costs[a]}); '
                 label = f'    case 0x{a:08X}u: L_{a:08X}:'
                 if name == 'ATTRACT' and 'ERRORLOG' in names_at.get(a, ()):
                     # Only the diagnostic benches compile this observation point.

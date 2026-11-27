@@ -7,6 +7,12 @@ import sys
 root = 'd:/Dev/WWF/arcade/'
 NL = '\n'
 CORR = {
+    'tools/xlat/xgen.py': [
+        ('boot CMOS missing page return', "'AUDIT': {'DEF_PAGE'}", "'AUDIT': set()", 'CMOS: read value'),
+        ('boot CMOS missing call instruction', 'total += count(target(mod, st, pc), active | {address})',
+         'total += count(target(mod, st, pc), active | {address}) - 1', 'CMOS: advance pointer'),
+        ('boot CMOS return cost', 'costs[address] = total', 'costs[address] = total + 1', 'CMOS: write value'),
+    ],
     'engine/src/game/health.cpp': [
         ('damage shared meter', 'r[A1] == 1 && rd_word(c, health.rumble)', 'r[A1] == 2 && rd_word(c, health.rumble)'),
         ('damage already dead', 'const bool already_dead = signed_value(r[A0]) < 0', 'const bool already_dead = signed_value(r[A0]) <= 0'),

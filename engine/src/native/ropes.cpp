@@ -6,6 +6,7 @@
 // `exgpc a14` (a1 holds its address) and leaves with `jump a14`. The native code runs them in place: an exchange
 // with the expected routine just goes on into its native body, a jump back goes on at the return block.
 #include "native/native.h"
+#include "game/ropes.h"
 #include "game/mproc.h"
 
 #include <initializer_list>
@@ -17,24 +18,11 @@ namespace {
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14 };
 
-// Rope data (a5): object, second object, script pointer and count, sequence pointer and count.
-constexpr uint32_t PD_OBJ2 = 0x20, PD_SCPTR = 0x40, PD_SCCNT = 0x60, PD_SQPTR = 0x70, PD_SQCNT = 0x90;
-constexpr uint32_t OID = 0x190;
-constexpr int SUBHORZ_BIT = 4;
-// Objects and image headers (as in change_image).
-constexpr uint32_t OCTRL = 0xF0, OSAG = 0x110, OSIZE = 0x130, OIMG = 0x170, ODOFF = 0x220;
-constexpr uint32_t ISIZE = 0x00, IANIOFF = 0x20, ISAG = 0x40, ICTRL = 0x60, ROM = 0x07800000u;
-
 constexpr uint32_t TIGHTLOOP = 0xFF97C9C0u, TIGHT_NEXT = 0xFF97C9E0u, TIGHT_END = 0xFF97CA00u,
                    MAIN_LOOP = 0xFF97C8F0u, MAIN_WAKE = 0xFF97C930u, ROPE_UPDATE = 0xFF97CA10u, FASTANIC = 0xFF97CEA0u;
 
-Probe p_rope_idle("rope_update: no script / no object"), p_rope_hold("rope_update: holds the frame");
-Probe p_rope_frame("rope_update: next frame"), p_rope_seq_goto("rope_update: sequence goto");
-Probe p_rope_repeat("rope_update: sequence repeated"), p_rope_next_seq("rope_update: next sequence");
-Probe p_rope_script_goto("rope_update: script goto"), p_rope_script_end("rope_update: end of script");
-Probe p_rope_fb("rope_update: front/back rope (one image)"), p_rope_side("rope_update: side rope (two images)");
 Probe p_rope_tick("ropes #main_loop: a tick");
-Probe p_fastanic_error("fastanic: bad image (original logs it)"), p_tight_other("ropes #tightloop: a9 not rope_update");
+Probe p_tight_other("ropes #tightloop: a9 not rope_update");
 
 // EXGPC Rn: Rn = return_addr, go to the old Rn. If that is `expected` the native body runs on (true); otherwise pc
 // is set and the native code gives up (false).
@@ -45,144 +33,6 @@ bool exgpc(gsp_t *c, int reg, uint32_t return_addr, uint32_t expected)
     c->pc = to;
     return to == expected;
 }
-
-}  // namespace
-
-// a0 = image, a8 = object: the object shows it (offset, image, size, sprite data, pixel size). Leaves by jump a14.
-bool fastanic(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(FASTANIC, 2);
-    gsp_sub(c, c->r[A0], ROM, 0);
-    if (c->c) {
-        hit(p_fastanic_error);
-        continue_original(c, 0xFF97CFF0u);                          // #anierr: ERRORLOG
-        return false;
-    }
-    LEAF_BLK(0xFF97CEE0u, 7);
-    gsp_st(c, c->r[A8] + ODOFF, 1, gsp_ld(c, c->r[A0] + IANIOFF, 1));
-    gsp_st(c, c->r[A8] + OIMG, 1, c->r[A0]);
-    gsp_st(c, c->r[A8] + OSIZE, 1, gsp_ld(c, c->r[A0] + ISIZE, 1));
-    gsp_st(c, c->r[A8] + OSAG, 1, gsp_ld(c, c->r[A0] + ISAG, 1));
-    c->fs[0] = 5;                                                   // setf 5,0,0
-    c->fe[0] = 0;
-    gsp_st(c, c->r[A8] + OCTRL + 7, 0, gsp_ld(c, c->r[A0] + ICTRL + 7, 0));
-    c->fs[0] = 16;                                                  // setf 16,1,0
-    c->fe[0] = 1;
-    LEAF_BLK(0xFF97CFE0u, 1);
-    c->pc = c->r[A14];                                              // jump a14
-    return true;
-}
-
-// a5 = one rope's data, a1 = fastanic. Leaves by jump a10 (pc set, true).
-bool rope_update(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(ROPE_UPDATE, 2);
-    c->r[A6] = mov_ld(c, c->r[A5] + PD_SQCNT, 0);
-    if (c->z) goto idle;
-    LEAF_BLK(0xFF97CA40u, 2);
-    c->r[A8] = mov_ld(c, c->r[A5], 1);                              // PD_OBJ
-    if (c->z) goto idle;
-    LEAF_BLK(0xFF97CA60u, 2);
-    c->r[A6] = gsp_sub(c, c->r[A6], 1, 0);
-    if (!c->z) {                                                    // #hold_current_frame
-        hit(p_rope_hold);
-        LEAF_BLK(0xFF97CC20u, 2);
-        gsp_st(c, c->r[A5] + PD_SQCNT, 0, c->r[A6]);
-        c->pc = c->r[A10];
-        return true;
-    }
-new_sequence_frame:
-    LEAF_BLK(0xFF97CA80u, 3);
-    c->r[A6] = mov_ld(c, c->r[A5] + PD_SQPTR, 1);
-    c->r[A7] = mov_ld(c, c->r[A6], 0);                              // ticks (>0), goto (<0), end (0)
-    c->r[A6] += c->fs[0];
-    if (is_p(c)) goto next_frame;
-    LEAF_BLK(0xFF97CAC0u, 1);
-    if (c->n) {                                                     // #sequence_goto
-        hit(p_rope_seq_goto);
-        LEAF_BLK(0xFF97CBE0u, 2);
-        gsp_st(c, c->r[A5] + PD_SQPTR, 1, gsp_ld(c, c->r[A6], 1));
-        goto new_sequence_frame;
-    }
-    LEAF_BLK(0xFF97CAD0u, 3);                                       // #end_of_sequence
-    c->r[A6] = mov_ld(c, c->r[A5] + PD_SCCNT, 0);
-    c->r[A6] = gsp_sub(c, c->r[A6], 1, 0);
-    if (!c->z) goto repeat_sequence;
-new_sequence:
-    hit(p_rope_next_seq);
-    LEAF_BLK(0xFF97CB10u, 5);
-    c->r[A6] = mov_ld(c, c->r[A5] + PD_SCPTR, 1);
-    c->r[A6] = gsp_add(c, c->r[A6], 0x30, 0);
-    gsp_st(c, c->r[A5] + PD_SCPTR, 1, c->r[A6]);
-    c->r[A6] = mov_ld(c, c->r[A6], 0);                              // repetitions (>0), goto (<0), end (0)
-    if (is_p(c)) goto repeat_sequence;
-    LEAF_BLK(0xFF97CB90u, 1);
-    if (c->n) {                                                     // #script_goto
-        hit(p_rope_script_goto);
-        LEAF_BLK(0xFF97CDB0u, 3);
-        c->r[A6] = mov_ld(c, c->r[A5] + PD_SCPTR, 1);
-        gsp_st(c, c->r[A5] + PD_SCPTR, 1, gsp_ld(c, c->r[A6] + 0x10, 1));
-        goto new_sequence;
-    }
-    hit(p_rope_script_end);                                         // #end_of_script: the rope stops
-    LEAF_BLK(0xFF97CBA0u, 2);
-    c->r[A14] = 0;
-    c->z = 1;
-    gsp_st(c, c->r[A5] + PD_SQCNT, 1, 0);
-    goto done;
-idle:
-    hit(p_rope_idle);
-done:
-    LEAF_BLK(0xFF97CBD0u, 1);
-    c->pc = c->r[A10];
-    return true;
-
-repeat_sequence:
-    hit(p_rope_repeat);
-    LEAF_BLK(0xFF97CE10u, 6);
-    gsp_st(c, c->r[A5] + PD_SCCNT, 0, c->r[A6]);
-    c->r[A6] = mov_ld(c, c->r[A5] + PD_SCPTR, 1);
-    c->r[A6] = gsp_add(c, c->r[A6], 0x10, 0);
-    c->r[A6] = mov_ld(c, c->r[A6], 1);
-    gsp_st(c, c->r[A5] + PD_SQPTR, 1, c->r[A6]);
-    goto new_sequence_frame;
-
-next_frame:                                                         // a7 = ticks to hold it, a6 -> its images
-    hit(p_rope_frame);
-    LEAF_BLK(0xFF97CC50u, 4);
-    c->r[A14] = mov_ld(c, c->r[A8] + OID, 0);
-    gsp_st(c, c->r[A5] + PD_SQCNT, 0, c->r[A7]);
-    c->z = !((c->r[A14] >> SUBHORZ_BIT) & 1);
-    if (c->z) {                                                     // side rope: the frame names two images
-        hit(p_rope_side);
-        LEAF_BLK(0xFF97CCB0u, 3);
-        c->r[A7] = mov_ld(c, c->r[A6], 1);
-        c->r[A6] += c->fs[1];
-        c->r[A0] = mov_ld(c, c->r[A7], 1);
-        c->r[A7] += c->fs[1];
-        c->r[A4] = mov_ld(c, c->r[A7], 1);
-    } else {                                                        // front/back rope: one image for both
-        hit(p_rope_fb);
-        LEAF_BLK(0xFF97CD80u, 3);
-        c->r[A0] = mov_ld(c, c->r[A6], 1);
-        c->r[A6] += c->fs[1];
-        c->r[A4] = mov(c, c->r[A0]);
-    }
-    LEAF_BLK(0xFF97CCE0u, 2);                                       // #rope_common: both objects
-    c->r[A14] = mov(c, c->r[A1]);
-    if (!exgpc(c, A14, 0xFF97CD00u, FASTANIC) || !fastanic(c, blk)) return false;
-    LEAF_BLK(0xFF97CD00u, 4);
-    c->r[A8] = mov_ld(c, c->r[A5] + PD_OBJ2, 1);
-    c->r[A0] = mov(c, c->r[A4]);
-    c->r[A14] = mov(c, c->r[A1]);
-    if (!exgpc(c, A14, 0xFF97CD50u, FASTANIC) || !fastanic(c, blk)) return false;
-    LEAF_BLK(0xFF97CD50u, 2);
-    gsp_st(c, c->r[A5] + PD_SQPTR, 1, c->r[A6]);
-    c->pc = c->r[A10];
-    return true;
-}
-
-namespace {
 
 bool rope_main_at(gsp_t *c, Blocks &blk, uint32_t at);
 
@@ -196,7 +46,7 @@ bool tightloop(gsp_t *c, Blocks &blk)
             hit(p_tight_other);
             return false;
         }
-        if (!rope_update(c, blk)) return false;
+        if (!game::update_rope(c)) return false;
         LEAF_BLK(TIGHT_NEXT, 2);
         c->r[A5] = gsp_add(c, c->r[A5], c->r[A3], 0);
     } while (--c->r[A2] != 0);                                      // dsjs
@@ -415,6 +265,7 @@ done:
 
 bool register_ropes(const SymbolLookup &sym, std::string &error)
 {
+    game::bind_rope_animation({sym,error});
     rc::front_rproc = need(sym, "front_rproc", error);
     if (!error.empty()) return false;
     if (sym("__blk1#main_loop") != MAIN_LOOP || sym("__blk1#tightloop") != TIGHTLOOP) {
@@ -422,8 +273,6 @@ bool register_ropes(const SymbolLookup &sym, std::string &error)
         return false;
     }
     return register_leaves(sym, error, {
-        {"rope_update", ROPE_UPDATE, leaf_entry<rope_update>},
-        {"fastanic", FASTANIC, leaf_entry<fastanic>},
         {"__blk1#tightloop", TIGHTLOOP, leaf_entry<tightloop>},
         {"rope_command", rc::ROPE_COMMAND, leaf_entry<rope_command>},
         {"new_command_wake", NCW, leaf_entry<new_command_wake>},

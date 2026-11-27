@@ -188,6 +188,7 @@ def guest_call_returns(asm):
     """Guest return addresses observed by hardware waits and error logging, without installing native hooks."""
     targets = {
         'main': {'dirq': 'switch_stack'},
+        'ropes': {'__blk64#rope_common': 'a14'},
         'bakgnd': {'bgnd_addblk': 'getobj', '__blk26#trans': 'a14'},
         'crowd': {'__blk5#_code': 'a0'},
         'award': {'__blk325#lpa': 'anim_crowd'},
@@ -222,7 +223,7 @@ def guest_call_returns(asm):
             elif label and st.kind == 'insn':
                 op, args = st.arg
                 is_call = op in ('call', 'callr', 'calla') or (mod.name.lower() in ('special', 'award', 'attract', 'lifebar') and op == 'jauc')
-                if not is_call:
+                if not is_call and not (mod.name.lower() == 'ropes' and op == 'exgpc'):
                     continue
                 selected = calls.get(label.lower(), ())
                 if isinstance(selected, str):
@@ -293,7 +294,7 @@ class Ctx:
 
 # The source's equates the rewritten game uses (src/game): structure fields, ids, flags - one namespace per file.
 EQ_FILES = ('plyr.equ', 'mproc.equ', 'display.equ', 'game.equ', 'anim.equ', 'ring.equ', 'damage.equ', 'sound.equ',
-            'sys.equ', 'special.equ', 'sound.h', 'gsp.equ', 'audit.equ', 'link.equ', 'hstd.asm', 'progress.asm', 'pal.asm', 'lifebar.asm', 'wrestle2.asm', 'bakgnd.asm')
+            'sys.equ', 'special.equ', 'sound.h', 'gsp.equ', 'audit.equ', 'link.equ', 'hstd.asm', 'progress.asm', 'pal.asm', 'lifebar.asm', 'wrestle2.asm', 'bakgnd.asm', 'ropes.asm')
 
 
 def equates_header(asm):
@@ -310,6 +311,8 @@ def equates_header(asm):
                     'STREAK_TABLE_ORIGIN', 'STREAK_TABLE_SELECT', 'C_BYTE_SIZE', 'C_WORD_SIZE', 'C_LONG_SIZE',
                     'ADJ_SIZE', 'ADJUSTORG', 'CREDITS', 'COIN_CKSUM_START', 'COIN_CKSUM_BYTES', 'COIN_CKSUM',
                     'COIN_SELECT', 'ADJUST_SELECT'):
+                continue
+            if f == 'ropes.asm' and name not in ('PD_OBJ2', 'PD_SCPTR', 'PD_SCCNT', 'PD_SQPTR', 'PD_SQCNT'):
                 continue
             if f == 'bakgnd.asm' and name not in ('MAP_X', 'MAP_W', 'MAP_H', 'MAP_HDR', 'MAP_CTRL', 'BLOCK_SIZE', 'MAP_Y', 'DISP_PAD', 'WIDEST_BLOCK'):
                 continue

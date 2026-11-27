@@ -9,6 +9,7 @@ adjust_health
 0xFF990C20   # adjust_health: return address of calla ck_any_teammates (native continuation)
 
 ADD_TO_COMBO_COUNT
+SET_FLASHING
 SMALL_BOUNCE
 
 # DISPLAY.ASM: the DMA queue (src/native/display.cpp)

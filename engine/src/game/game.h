@@ -208,6 +208,7 @@ void tgt_ground(gsp_t *c);
 void set_target_offsets(gsp_t *c);
 void square_root(gsp_t *c);
 struct Symbols;
+void bind_process_ptrs(const Symbols &s);
 void bind_random(const Symbols &s);
 void rndrng0(gsp_t *c);
 uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude);

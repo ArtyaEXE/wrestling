@@ -388,121 +388,8 @@ int adjust_health_after_teammates(gsp_t *c)
 
 }  // namespace
 
-constexpr uint32_t PLYRNUM = 0x580, PLT_COMBO_SIZE = 0x30;
-
-// LIFEBAR.ASM ADD_TO_COMBO_COUNT
-namespace combo {
-constexpr uint32_t ADD_TO_COMBO_COUNT = 0xFF98D540u, SET_FLASHING_COMBO_GOING = 0xFF98DAC0u,
-                   WHICH_SIZE_BAR = 0xFF98DCB0u;
-constexpr uint32_t COMBO_START = 0xB00, MD_SIZE = 0x90, MD_COMBO = 0x70,
-                   IANIOFF = 0x20, ISAG = 0x40, ODOFF = 0x220, OSAG = 0x110;
-uint32_t meter_data, combo_flash_flag;
-Probe p_ac("ADD_TO_COMBO_COUNT"), p_ac_first("ADD_TO_COMBO_COUNT: first time for this move"),
-    p_ac_rumble("ADD_TO_COMBO_COUNT: rumble: the first player's meter"),
-    p_ac_instant("ADD_TO_COMBO_COUNT: instant combos"), p_ac_full("ADD_TO_COMBO_COUNT: full: start the flashing (original)"),
-    p_ac_flashing("ADD_TO_COMBO_COUNT: full, flashing already");
-}  // namespace combo
-
-// a7 = the move's bit, a13 = the wrestler: count the move into his side's combo meter (a repeated move adds 1, a new
-// one 1 too - "adds first value each time"), and size the meter's bar; full (16, or any with instant combos): the
-// flashing (processes: the original's).
-bool add_to_combo_count(gsp_t *c, Blocks &blk)
-{
-    using namespace combo;
-    hit(p_ac);
-    LEAF_BLK(ADD_TO_COMBO_COUNT, 6);
-    c->r[A2] = mov(c, c->r[A7]);
-    c->r[A5] = 1;                                                   // movk
-    c->r[A3] = 1;
-    c->r[A1] = mov_ld(c, c->r[A13] + COMBO_START, 0);
-    c->r[A2] &= c->r[A1];
-    c->z = c->r[A2] == 0;
-    if (c->z) {
-        hit(p_ac_first);
-        LEAF_BLK(0xFF98D5B0u, 4);
-        c->r[A3] = mov(c, c->r[A5]);
-        c->r[A1] = mov_ld(c, c->r[A13] + COMBO_START, 0);
-        c->r[A1] |= c->r[A7];
-        c->z = c->r[A1] == 0;
-        gsp_st(c, c->r[A13] + COMBO_START, 0, c->r[A1]);
-    }
-    LEAF_BLK(0xFF98D610u, 3);                                       // ALREADY_ADDED_ONCE
-    push_l(c, c->r[A13]);
-    c->r[A14] = mov_ld(c, royal_rumble, 0);
-    if (!c->z) {
-        LEAF_BLK(0xFF98D660u, 3);
-        c->r[A14] = mov_ld(c, c->r[A13] + PLYRNUM, 0);
-        gsp_sub(c, c->r[A14], 1, 0);
-        if (!is_gt(c)) {
-            hit(p_ac_rumble);
-            LEAF_BLK(0xFF98D6B0u, 2);
-            c->r[A1] = 0;
-            c->z = 1;
-            if (!call_leaf(c, 0xFF98D6F0u, get_process_ptr)) return false;
-            LEAF_BLK(0xFF98D6F0u, 1);
-            c->r[A13] = mov(c, c->r[A0]);
-        }
-    }
-    LEAF_BLK(0xFF98D700u, 15);                                      // #norum
-    c->r[A1] = mov_ld(c, c->r[A13] + PLYR_SIDE, 0);
-    c->r[A11] = mov_ld(c, c->r[A13] + PLYRNUM, 0);
-    c->r[A13] = pop_l(c);
-    c->r[A9] = mov(c, MD_SIZE);
-    gsp_mpyu(c, A1, A9);
-    c->r[A9] = gsp_add(c, c->r[A9], meter_data, 0);
-    c->r[A8] = mov_ld(c, c->r[A9] + MD_COMBO, 1);
-    c->r[A5] = mov(c, c->r[A11]);
-    c->r[A5] = gsp_sll(c, c->r[A5], 6);
-    c->r[A5] = gsp_add(c, c->r[A5], life_data, 0);
-    c->r[A2] = mov_ld(c, c->r[A5] + PLT_COMBO_SIZE, 0);
-    c->r[A2] = gsp_add(c, c->r[A2], c->r[A3], 0);
-    gsp_st(c, c->r[A5] + PLT_COMBO_SIZE, 0, c->r[A2]);
-    c->r[A6] = mov_ld(c, instant_combos_on, 0);
-    if (!c->z) {
-        hit(p_ac_instant);
-        LEAF_BLK(0xFF98D8B0u, 2);
-        c->r[A6] = 0;
-        c->z = 1;
-    } else {
-        LEAF_BLK(0xFF98D8D0u, 1);                                   // #norm_combos
-        c->r[A6] = 16;                                              // movk
-    }
-    LEAF_BLK(0xFF98D8E0u, 2);                                       // #do_check
-    gsp_sub(c, c->r[A2], c->r[A6], 0);
-    if (is_ge(c)) {                                                 // SET_FLASHING_COMBO_GOING (a1 = side)
-        LEAF_BLK(SET_FLASHING_COMBO_GOING, 5);
-        c->r[A0] = mov(c, c->r[A1]);
-        c->r[A0] = gsp_sll(c, c->r[A0], 4);
-        c->r[A0] = gsp_add(c, c->r[A0], combo_flash_flag, 0);
-        c->r[A0] = mov_ld(c, c->r[A0], 0);
-        if (!c->z) {                                                // COMBO_ALREADY_STARTED
-            hit(p_ac_flashing);
-            LEAF_BLK(0xFF98DCA0u, 1);
-            leaf_rets(c);
-            return true;
-        }
-        hit(p_ac_full);
-        continue_original(c, 0xFF98DB30u);                          // the flashing and its sound (processes)
-        return false;
-    }
-    LEAF_BLK(0xFF98D900u, 6);                                       // the bar for this size
-    c->r[A2] = gsp_sll(c, c->r[A2], 5);
-    c->r[A2] = gsp_add(c, c->r[A2], WHICH_SIZE_BAR, 0);
-    c->r[A0] = mov_ld(c, c->r[A2], 1);
-    gsp_st(c, c->r[A8] + ODOFF, 1, gsp_ld(c, c->r[A0] + IANIOFF, 1));
-    gsp_st(c, c->r[A8] + OSAG, 1, gsp_ld(c, c->r[A0] + ISAG, 1));
-    leaf_rets(c);
-    return true;
-}
-
 bool register_lifebar(const SymbolLookup &sym, std::string &error)
 {
-    combo::meter_data = need(sym, "meter_data", error);
-    combo::combo_flash_flag = need(sym, "COMBO_FLASH_FLAG", error);
-    if (error.empty() && (need(sym, "ADD_TO_COMBO_COUNT", error) != combo::ADD_TO_COMBO_COUNT ||
-                          need(sym, "WHICH_SIZE_BAR", error) != combo::WHICH_SIZE_BAR ||
-                          need(sym, "SET_FLASHING_COMBO_GOING", error) != combo::SET_FLASHING_COMBO_GOING))
-        error = "ADD_TO_COMBO_COUNT moved";
     life_data = need(sym, "life_data", error);
     process_ptrs = need(sym, "process_ptrs", error);
     royal_rumble = need(sym, "royal_rumble", error);
@@ -537,7 +424,6 @@ bool register_lifebar(const SymbolLookup &sym, std::string &error)
     } const regs[] = {
         {adjust_entry, adjust_health, "adjust_health"},
         {AFTER_TEAMMATES, adjust_health_after_teammates, "adjust_health@after_teammates"},
-        {combo::ADD_TO_COMBO_COUNT, leaf_entry<add_to_combo_count>, "ADD_TO_COMBO_COUNT"},
     };
     for (const auto &r : regs) {
         if (!gsp_native_register(r.addr, 1, r.fn, r.name)) {

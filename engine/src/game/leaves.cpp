@@ -22,9 +22,10 @@ namespace R = eq::ring;
 namespace N = eq::anim;
 
 struct Addr {
-    uint32_t process_ptrs, punch_dtime1, switches_down, switches_up,
+    uint32_t punch_dtime1, switches_down, switches_up,
         mv_tbl, vln_right_rope, vln_left_rope, vln_right_matedge, vln_left_matedge, xflip_table, gamstate, start_offs;
 } A;
+uint32_t process_table;
 struct { uint32_t but_offs, but_offs2, joy_offs, switches_cur, status; } inputs;
 
 using native::Probe;
@@ -93,7 +94,7 @@ void wres_val(gsp_t *c, void (*human)(gsp_t *), uint32_t drone_field)
 void get_opp_process(gsp_t *c)
 {
     uint32_t *r = c->r;
-    r[A0] = load(c, gsp_add(c, gsp_sll(c, load(c, r[A13] + P::CLOSEST_NUM), 5), A.process_ptrs, 0), 1);
+    r[A0] = load(c, gsp_add(c, gsp_sll(c, load(c, r[A13] + P::CLOSEST_NUM), 5), process_table, 0), 1);
 }
 
 // a13's closest opponent -> a0 = his PLYRMODE.
@@ -103,10 +104,12 @@ void get_opp_plyrmode(gsp_t *c)
     c->r[A0] = load(c, c->r[A0] + P::PLYRMODE);
 }
 
+void bind_process_ptrs(const Symbols &s) { process_table = s("process_ptrs"); }
+
 // a1 = a wrestler's number -> a0 = his process (a1 kept).
 void get_process_ptr(gsp_t *c)
 {
-    c->r[A0] = load(c, gsp_add(c, gsp_sll(c, c->r[A1], 5), A.process_ptrs, 0), 1);
+    c->r[A0] = load(c, gsp_add(c, gsp_sll(c, c->r[A1], 5), process_table, 0), 1);
 }
 
 // a0 = player -> a0 = ticks since his last punch press.
@@ -301,7 +304,7 @@ void read_switches(gsp_t *c)
             r[A0] = load(c, gsp_add(c, gsp_sll(c, r[A0], 4), A.xflip_table, 0));
         }
     };
-    r[A9] = A.process_ptrs;
+    r[A9] = process_table;
     for (r[A11] = G::NUM_WRES; r[A11] != 0; r[A11]--) {
         r[A10] = load(c, r[A9], 1);
         r[A9] += 32;
@@ -434,7 +437,8 @@ bool register_wrestle_leaves(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_held_controls(s);
-    A = {s("process_ptrs"), s("punch_dtime1"), s("switches_down"), s("switches_up"), s("mv_tbl"), s("vln_right_rope"), s("vln_left_rope"),
+    bind_process_ptrs(s);
+    A = {s("punch_dtime1"), s("switches_down"), s("switches_up"), s("mv_tbl"), s("vln_right_rope"), s("vln_left_rope"),
          s("vln_right_matedge"), s("vln_left_matedge"), s("__blk335#xflip_table"), s("GAMSTATE"), s("start_offs")};
     if (!error.empty()) return false;
     const std::tuple<const char *, gsp_native_fn> regs[] = {

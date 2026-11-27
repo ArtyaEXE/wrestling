@@ -11,6 +11,7 @@
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
 #include "game/mat_sounds.h"
+#include "game/lifebar.h"
 #include "game/mproc.h"
 #include "game/particles.h"
 #include <string>
@@ -38,7 +39,7 @@ struct Addr {
     uint32_t match_time, hyper_speed_on, commands, ani_zip;
     uint32_t animate_wrestler, animate_wrestler1, animate_wrestler2, animate, next_command, next_command1,
         change_anim1, change_anim1a, change_anim2, change_anim2a;
-    uint32_t round_tickcount, shaker2, add_to_combo_count, pcnt, triple_sound, wrtable_sound;
+    uint32_t round_tickcount, shaker2, pcnt, triple_sound, wrtable_sound;
     uint32_t get_mpart_offsets, get_mpart_xsize, if_silent_add_voice, process_ptrs,
         right_rproc, left_rproc, set_rope_z, rndrng0, reduce_bog, rope_command,
         move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds, existp,
@@ -500,7 +501,7 @@ Next ani_add_move(gsp_t *c)
     if ((r[A14] = rd_word(c, r[A0] + P::PLYRMODE)) != P::MODE_DEAD) {
         const uint32_t kept[] = {r[A0], r[A4], r[A8], r[A10]};  // MMTM SP,A0,A4,A8,A10
         r[SP] -= 4 * 32;
-        const bool ok = call(c, A.add_to_combo_count);
+        const bool ok = call_cpp<add_combo_move>(c);
         r[SP] += 4 * 32;
         r[A0] = kept[0], r[A4] = kept[1], r[A8] = kept[2], r[A10] = kept[3];
         if (!ok) return Next::Exit;
@@ -1757,13 +1758,14 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_mat_sounds(s);
+    bind_combo_counter(s);
     bind_animation_particles(s);
     bind_sweat(s);
     A = {s("match_time"), s("hyper_speed_on"), s("__blk185#ani_commands"), s("_ani_zip"),
          s("animate_wrestler"), s("animate_wrestler1"), s("animate_wrestler2"), s("animate"), s("_next_command"),
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
          s("round_tickcount"), s("SHAKER2"),
-         s("ADD_TO_COMBO_COUNT"), s("PCNT"), s("triple_sound"), s("wrtable_sound")};
+         s("PCNT"), s("triple_sound"), s("wrtable_sound")};
     A.scatter_eyes = s("DO_EYES");
     A.salt_bucket = s("create_bucket_salt");
     A.arm_blood = s("BROKEN_ARM_BLOOD");

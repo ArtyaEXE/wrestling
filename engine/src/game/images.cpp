@@ -18,18 +18,18 @@ namespace G = eq::game;
 constexpr uint32_t kIpcount = 0xFFFFFFF0u, kIsizex = 0x00, kIanioffx = 0x20, kIanioffy = 0x30, kIcbz = 0xF0,
                    kIcpbz = 0x70;  // a multi-part image: its header, then its parts
 constexpr uint32_t kOctrl = 0xF0, kOsag = 0x110, kOsize = 0x130, kOimg = 0x170, kOdxoff = 0x220, kOdyoff = 0x230,
-                   kIsize = 0x00, kIsag = 0x40, kIctrl = 0x60, kRom = 0x07800000u;
-constexpr uint32_t kHcount = 0xC00001C0u;
+                   kIsize = 0x00, kIsag = 0x40, kIctrl = 0x60;
+constexpr uint32_t kHcount = eq::gsp::HCOUNT;
 
 struct Addr {
-    uint32_t roll_table, target_mode_table, sqroot_tab, rand, anierr;
+    uint32_t roll_table, target_mode_table, sqroot_tab, rand, image_error;
 } A;
 
 using native::Probe;
 using native::hit;
 Probe p_roll("images (C++): do_roll: rolls"), p_noroll("images (C++): do_roll: no roll"),
     p_parts("images (C++): a multi-part image: more parts"), p_sqrt_big("images (C++): square_root: large"),
-    p_image_error("images (C++): change_image: bad image (original)");
+    p_image_error("images (C++): change_image: invalid image header");
 
 uint32_t load(gsp_t *c, uint32_t addr, int field = 0)
 {
@@ -200,6 +200,7 @@ void square_root(gsp_t *c)
 
 // a0 = range -> a0 = 0..range (the high half of RAND * (range+1)). RAND is stirred with itself, the video beam
 // position (HCOUNT) and SP.
+void bind_image_change(const Symbols &s) { A.image_error = s("ERRORLOG"); }
 void bind_random(const Symbols &s) { A.rand = s("RAND"); }
 
 namespace {
@@ -271,41 +272,35 @@ void rndrng0(gsp_t *c)
 }
 
 // a8 = an object, a0 = an image header, a1 = a control word: the object shows that image. An image below ROM is a
-// bad pointer: the original logs it (#anierr) - that path is its.
+// bad pointer, reported with the address of the caller.
 bool change_image(gsp_t *c)
 {
     uint32_t *r = c->r;
-    const uint32_t a2 = r[A2], a3 = r[A3];
-    gsp_sub(c, r[A0], kRom, 0);
+    native::push_l(c,r[A2]);
+    native::push_l(c,r[A3]);
+    gsp_sub(c, r[A0], eq::sys::ROM, 0);
     if (c->c) {
         hit(p_image_error);
-        // On at #anierr as the original is there: the return slot, then PUSH a2,a3 (#anierr pulls them, RETS).
-        const uint32_t slot = r[SP], kept = rd_long(c, slot);
-        wr_long(c, slot, kGspBack);
-        wr_long(c, slot - 32, a2);
-        wr_long(c, slot - 64, a3);
-        r[SP] = slot - 64;
-        const bool ok = gsp_run_until(c, A.anierr, kGspBack) != 0;
-        r[SP] = slot;
-        wr_long(c, slot, kept);
-        return ok;
+        if (!report_error(c, A.image_error, 2, 2)) return false;
+    } else {
+        r[A2] = r[A0];
+        r[A3] = native::mov(c,r[A1]);
+        gsp_st(c, r[A8] + kOimg, 1, r[A2]);
+        gsp_st(c, r[A8] + kOsize, 1, gsp_ld(c, r[A2] + kIsize, 1));
+        gsp_st(c, r[A8] + kOsag, 1, gsp_ld(c, r[A2] + kIsag, 1));
+        gsp_st(c, r[A8] + kOdxoff, 0, gsp_ld(c, r[A2] + kIanioffx, 0));
+        gsp_st(c, r[A8] + kOdyoff, 0, gsp_ld(c, r[A2] + kIanioffy, 0));
+        c->fs[0] = 5;  // setf 5,0,0: the image's pixel size bits
+        c->fe[0] = 0;
+        gsp_st(c, r[A8] + kOctrl + 7, 0, gsp_ld(c, r[A2] + kIctrl + 7, 0));
+        c->fs[0] = 6;  // setf 6,0,0: the control word's flip bits
+        c->fe[0] = 0;
+        gsp_st(c, r[A8] + kOctrl, 0, r[A3]);
+        c->fs[0] = 16;  // setf 16,1,0
+        c->fe[0] = 1;
     }
-    r[A2] = r[A0];
-    r[A3] = r[A1];
-    gsp_st(c, r[A8] + kOimg, 1, r[A2]);
-    gsp_st(c, r[A8] + kOsize, 1, gsp_ld(c, r[A2] + kIsize, 1));
-    gsp_st(c, r[A8] + kOsag, 1, gsp_ld(c, r[A2] + kIsag, 1));
-    gsp_st(c, r[A8] + kOdxoff, 0, gsp_ld(c, r[A2] + kIanioffx, 0));
-    gsp_st(c, r[A8] + kOdyoff, 0, gsp_ld(c, r[A2] + kIanioffy, 0));
-    c->fs[0] = 5;  // setf 5,0,0: the image's pixel size bits
-    c->fe[0] = 0;
-    gsp_st(c, r[A8] + kOctrl + 7, 0, gsp_ld(c, r[A2] + kIctrl + 7, 0));
-    c->fs[0] = 6;  // setf 6,0,0: the control word's flip bits
-    c->fe[0] = 0;
-    gsp_st(c, r[A8] + kOctrl, 0, r[A3]);
-    c->fs[0] = 16;  // setf 16,1,0
-    c->fe[0] = 1;
-    r[A2] = a2, r[A3] = a3;
+    r[A3] = native::pop_l(c);
+    r[A2] = native::pop_l(c);
     return true;
 }
 
@@ -329,7 +324,7 @@ bool register_images(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     A = {s("__blk256#roll_table"), s("__blk185#mode_table"), s("__blk1#sqroot_tab"), s("RAND"), 0};
-    A.anierr = s("change_image") + 0x210;  // #anierr (0xFF82CB00: after the 0x210 bits before it)
+    bind_image_change(s);
     if (!error.empty()) return false;
     const std::tuple<const char *, gsp_native_fn> regs[] = {
         {"get_mpart_offsets", entry<get_mpart_offsets>}, {"get_mpart_xsize", entry<get_mpart_xsize>},

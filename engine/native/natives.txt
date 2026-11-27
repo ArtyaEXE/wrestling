@@ -542,8 +542,6 @@ get_kick_dtime
 get_powerk_dtime
 fix_bnc_flip
 HIT_THE_MAT
-0xFF8B59D0   # HIT_THE_MAT: return of triple_sound
-0xFF8B5A10   # HIT_THE_MAT: return of RNDRNG0
 0xFFB6AD10   # choose_2or4 (HRTSEQ4)
 0xFFBF1050   # choose_2or4 (RZRSEQ4)
 0xFFC352F0   # choose_2or4 (SHNSEQ4)
@@ -2250,7 +2248,6 @@ bozo_check
 0xFF8B4B70   # rets block: DCSSOUND: after calla GETPRC
 0xFF8B5650   # rets block: DCSSOUND: after calla GETPRC
 0xFF8B5970   # rets block: DCSSOUND: after calla KILALL
-0xFF8B5A90   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B5D90   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B5E80   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B61E0   # rets block: DCSSOUND: after calla triple_sound
@@ -2258,7 +2255,6 @@ bozo_check
 0xFF8B6610   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B6E80   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B6F10   # rets block: DCSSOUND: after calla triple_sound
-0xFF8B6FE0   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B70D0   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B7230   # rets block: DCSSOUND: after calla triple_sound
 0xFF8B7430   # rets block: DCSSOUND: after calla triple_sound

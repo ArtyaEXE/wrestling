@@ -17,6 +17,8 @@
 #include "game/particles.h"
 #include <string>
 #include <tuple>
+#include <array>
+#include <algorithm>
 
 #include "game/game.h"
 #include "xlat/eq.h"
@@ -48,7 +50,6 @@ struct Addr {
         royal_rumble, pstatus, final_ptr, kill_smove_procs, xxx_dead_anim,
         dam_mult, any_hits, bonus_mess, firstatt_mess, round_award, vln_left_rope, vln_right_rope,
         calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence;  // set after the rest
-    uint32_t scatter_eyes, salt_bucket, arm_blood;
 } A;
 
 using native::Probe;
@@ -187,6 +188,14 @@ Next ani_attack_off(gsp_t *c)
     return Next::Cmd1;
 }
 
+struct AnimationCallback {
+    uint32_t address;
+    bool (*invoke)(gsp_t *);
+};
+std::array<AnimationCallback, 7> callbacks;
+
+template<bool (*F)(gsp_t *)> bool invoke_callback(gsp_t *c) { return call_cpp<F>(c); }
+
 // 30 (code): calls code (A10 kept on the stack meanwhile); on from the saved pc.
 Next ani_code(gsp_t *c)
 {
@@ -195,11 +204,10 @@ Next ani_code(gsp_t *c)
     save_pc(c);
     const uint32_t a10 = r[A10];
     r[SP] -= 32;
-    bool ok;
-    if (r[A0] == A.scatter_eyes) ok = call_cpp<scatter_eyes>(c);
-    else if (r[A0] == A.arm_blood) ok = call_cpp<broken_arm_blood>(c);
-    else if (r[A0] == A.salt_bucket) ok = call_cpp<request_salt_bucket>(c);
-    else ok = call(c, r[A0]);
+    const auto target = r[A0];
+    const auto callback = std::find_if(callbacks.begin(), callbacks.end(),
+        [target](const AnimationCallback &item) { return item.address == target; });
+    const bool ok = callback == callbacks.end() ? call(c, target) : callback->invoke(c);
     r[SP] += 32;
     r[A10] = a10;
     return ok ? Next::Cmd : Next::Exit;
@@ -1767,9 +1775,13 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
          s("round_tickcount"), s("SHAKER2"),
          s("PCNT"), s("triple_sound"), s("wrtable_sound")};
-    A.scatter_eyes = s("DO_EYES");
-    A.salt_bucket = s("create_bucket_salt");
-    A.arm_blood = s("BROKEN_ARM_BLOOD");
+    callbacks = {{{s("DO_EYES"), invoke_callback<scatter_eyes>},
+                  {s("BROKEN_ARM_BLOOD"), invoke_callback<broken_arm_blood>},
+                  {s("create_bucket_salt"), invoke_callback<request_salt_bucket>},
+                  {s("HIT_THE_MAT"), invoke_callback<play_heavy_landing>},
+                  {s("WALK_SOUND"), invoke_callback<play_walking_step>},
+                  {s("SMALL_RUN"), invoke_callback<play_running_step>},
+                  {s("SMALL_BOUNCE"), invoke_callback<play_small_bounce>}}};
     A.get_mpart_offsets = s("get_mpart_offsets");
     A.get_mpart_xsize = s("get_mpart_xsize");
     A.if_silent_add_voice = s("IF_SILENT_ADD_VOICE");

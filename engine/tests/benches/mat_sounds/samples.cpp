@@ -14,7 +14,7 @@ int check_samples()
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
     unsigned cases = 0, written = 0;
-    for (const char *entry : {"SMALL_BOUNCE", "SMALL_RUN"}) {
+    for (const char *entry : {"SMALL_BOUNCE", "SMALL_RUN", "HIT_THE_MAT", "WALK_SOUND"}) {
         std::set<uint32_t> sounds;
         for (unsigned seed = 0; seed < 24; ++seed) for (unsigned mode = 0; mode < 4; ++mode) {
             std::vector<int> ports[2];
@@ -47,8 +47,16 @@ int check_samples()
             written += static_cast<unsigned>(ports[0].size());
             ++cases;
         }
-        if (sounds != (std::string(entry) == "SMALL_BOUNCE" ? std::set<uint32_t>{0xc0,0xc2,0xd} :
-                                                             std::set<uint32_t>{0xc0,0xc2})) return 2;
+        const std::string routine(entry);
+        std::set<uint32_t> expected;
+        if (routine == "SMALL_BOUNCE") expected = {0xc0,0xc2,0xd};
+        if (routine == "SMALL_RUN") expected = {0xc0,0xc2};
+        if (routine == "HIT_THE_MAT") expected = {0x76,0x77,0x78};
+        if (routine == "WALK_SOUND") expected = {0x46,0x47};
+        if (sounds != expected) {
+            std::fprintf(stderr,"%s observed %zu of %zu distinct sounds\n",entry,sounds.size(),expected.size());
+            return 2;
+        }
     }
     if (!written) return 2;
     std::printf("%u landing and running sounds matched RNG, registers, game RAM and %u sound-board writes\n",cases,written);

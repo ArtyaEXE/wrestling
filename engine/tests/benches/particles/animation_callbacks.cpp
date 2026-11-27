@@ -1,4 +1,5 @@
 #include "effect_bench.h"
+#include "game/mat_sounds.h"
 
 namespace wwf::game {
 bool register_anim(const SymbolLookup &, std::string &);
@@ -10,11 +11,11 @@ int check_animation_callbacks()
     machine::Machine a, b;
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
-    for (const char *target : {"DO_EYES", "create_bucket_salt", "BROKEN_ARM_BLOOD"}) for (bool disabled : {false, true}) {
+    for (const char *target : {"DO_EYES", "create_bucket_salt", "BROKEN_ARM_BLOOD", "HIT_THE_MAT", "WALK_SOUND", "SMALL_RUN", "SMALL_BOUNCE"}) for (bool disabled : {false, true}) {
         for (auto *m : {&a, &b}) {
             auto sym = [&](const char *name) { return m->symbol(name); };
             if (!m->load_state("ladder.state") || !hooks(*m, m == &b) ||
-                (m == &b && (!register_anim(sym, error) || !register_particle_sweat(sym, error)))) return 2;
+                (m == &b && (!register_anim(sym, error) || !register_particle_sweat(sym, error) || !register_mat_sounds(sym, error)))) return 2;
             auto &c = m->cpu;
             c.st_rest &= ~GSP_ST_IE;
             const auto script = c.r[SP] - 0x2000;

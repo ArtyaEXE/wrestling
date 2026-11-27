@@ -238,53 +238,6 @@ bool choose_2or4(gsp_t *c, Blocks &blk)
     return true;
 }
 
-// DCSSOUND.ASM HIT_THE_MAT (ANI_CODE): the thud (0C1h), then one of 3 mat sounds at random (MAT_HITS).
-constexpr uint32_t HIT_THE_MAT = 0xFF8B5980u, HM_R1 = 0xFF8B59D0u, HM_R_RND = 0xFF8B5A10u, HM_RETS = 0xFF8B5A90u,
-                   MAT_HITS = 0xFF8B5AA0u;
-bool hit_the_mat_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    if (at == HM_R1) goto r1;
-    if (at == HM_R_RND) goto r_rnd;
-    LEAF_BLK(HIT_THE_MAT, 2);
-    c->r[A0] = mov(c, 0xC1);
-    if (!call_leaf(c, HM_R1, triple_sound)) return false;
-r1:
-    LEAF_BLK(HM_R1, 2);
-    c->r[A0] = 2;                                                   // movk
-    if (!call_leaf(c, HM_R_RND, rndrng0)) return false;
-r_rnd:
-    LEAF_BLK(HM_R_RND, 3);
-    c->r[A0] = gsp_sll(c, c->r[A0], 4);
-    c->r[A0] = gsp_add(c, c->r[A0], MAT_HITS, 0);
-    c->r[A0] = mov_ld(c, c->r[A0], 0);
-    LEAF_BLK(0xFF8B5A60u, 1);                                       // #hm_snd
-    if (!call_leaf(c, HM_RETS, triple_sound)) return false;
-    LEAF_BLK(HM_RETS, 1);
-    leaf_rets(c);
-    return true;
-}
-template <uint32_t A>
-bool hit_the_mat_entry(gsp_t *c, Blocks &blk) { return hit_the_mat_at(c, blk, A); }
-
-// DCSSOUND.ASM WALK_SOUND: step sound 46h or 47h (HCOUNT's low bit).
-constexpr uint32_t WALK_SOUND_A = 0xFF8B6F20u, WS_RETS = 0xFF8B6FE0u;
-bool walk_sound(gsp_t *c, Blocks &blk)
-{
-    LEAF_BLK(WALK_SOUND_A, 4);
-    c->r[A0] = mov(c, 0x46);
-    c->r[A1] = in_word(c, kInHcount, 0xC00001C0u);                           // HCOUNT
-    c->r[A1] = gsp_srl(c, c->r[A1], 1);
-    if (c->c) {
-        LEAF_BLK(0xFF8B6F90u, 1);
-        c->r[A0] = mov(c, 0x47);
-    }
-    LEAF_BLK(0xFF8B6FB0u, 1);                                       // WALK_SET
-    if (!call_leaf(c, WS_RETS, triple_sound)) return false;
-    LEAF_BLK(WS_RETS, 1);
-    leaf_rets(c);
-    return true;
-}
-
 // DNKSEQ3.ASM spunch_delay (ANI_CODE): two super punches within 2 seconds (in a 1-on-1 match, or 3 humans) keep
 // MODE_STATUS on; else off. LAST_SPUNCH = now.
 constexpr uint32_t SPUNCH_DELAY = 0xFFB27EC0u;
@@ -354,15 +307,11 @@ bool register_util_misc(const SymbolLookup &sym, std::string &error)
 {
     return register_leaves(sym, error, {{"dufus_msg_off", DUFUS_MSG_OFF, leaf_entry<dufus_msg_off>},
                                         {"free_toss_check", FREE_TOSS_CHECK, leaf_entry<free_toss_check>},
-                                        {"WALK_SOUND", WALK_SOUND_A, leaf_entry<walk_sound>},
                                         {"spunch_delay", SPUNCH_DELAY, leaf_entry<spunch_delay>},
                                         {"fix_bnc_flip", FIX_BNC_FLIP, leaf_entry<fix_bnc_flip>},
                                         {"MAYBE_BOUNCE_ROPE", MAYBE_BOUNCE_ROPE, leaf_entry<maybe_bounce_rope>},
                                         {"__blk373#setup_run", SETUP_RUN, leaf_entry<setup_run_entry<SETUP_RUN>>}}) &&
            gsp_native_register(CROWD_DUMMY, 1, leaf_entry<crowd_dummy>, "CROWD_DUMMY") &&
-           gsp_native_register(HIT_THE_MAT, 1, leaf_entry<hit_the_mat_entry<HIT_THE_MAT>>, "HIT_THE_MAT") &&
-           gsp_native_register(HM_R1, 1, leaf_entry<hit_the_mat_entry<HM_R1>>, "HIT_THE_MAT@after triple_sound") &&
-           gsp_native_register(HM_R_RND, 1, leaf_entry<hit_the_mat_entry<HM_R_RND>>, "HIT_THE_MAT@after RNDRNG0") &&
            gsp_native_register(0xFFB6AD10u, 1, leaf_entry<choose_2or4<0xFFB6AD10u>>, "choose_2or4 (HRTSEQ4)") &&
            gsp_native_register(0xFFBF1050u, 1, leaf_entry<choose_2or4<0xFFBF1050u>>, "choose_2or4 (RZRSEQ4)") &&
            gsp_native_register(0xFFC352F0u, 1, leaf_entry<choose_2or4<0xFFC352F0u>>, "choose_2or4 (SHNSEQ4)") &&

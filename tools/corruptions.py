@@ -229,6 +229,14 @@ CORR = {
         ('sound default value', 'c->r[A0] = mov(c, v[4]);', 'c->r[A0] = mov(c, v[4] + 16);'),
     ],
     'engine/src/game/mat_sounds.cpp': [
+        ('mat and walk initial impact', 'c->r[A0] = 0xc1;', 'c->r[A0] = 0xc0;'),
+        ('mat and walk skip impact', '    if (!call(c, send)) return false;\n    return choose_sound(c, heavy);', '    return choose_sound(c, heavy);'),
+        ('mat and walk mat table', 'return choose_sound(c, heavy);', 'return choose_sound(c, bounce);'),
+        ('mat and walk walk base', 'c->r[A0] = 0x46;', 'c->r[A0] = 0x45;'),
+        ('mat and walk walk odd', 'c->r[A0] = 0x47;', 'c->r[A0] = 0x48;'),
+        ('mat and walk beam', 'rd_word(c, eq::gsp::HCOUNT)', 'rd_word(c, eq::gsp::VCOUNT)'),
+        ('mat and walk walk low bit', 'gsp_srl(c, c->r[A1], 1)', 'gsp_srl(c, c->r[A1], 2)'),
+        ('mat and walk walk sense', '    if (c->c) {', '    if (!c->c) {'),
         ('mat sample range', 'c->r[A0] = 2;', 'c->r[A0] = 1;', 'SMALL_BOUNCE'),
         ('mat sample random depth', 'Frame random_call(c); rndrng0(c);', 'rndrng0(c);', 'SMALL_BOUNCE'),
         ('mat sample word stride', 'c->r[A0] * 16', 'c->r[A0] * 32', 'SMALL_BOUNCE'),
@@ -1637,6 +1645,8 @@ CORR = {
         ('cl carry clear', "    setmode(c, P::MODE_WAITANIM);\n    c->c = 1;", "    setmode(c, P::MODE_WAITANIM);\n    c->c = 0;", 'turns first'),
     ],
     'engine/src/game/anim.cpp': [
+        ('mat and walk indirect callback', 'callback == callbacks.end() ? call(c, target) : callback->invoke(c)', 'call(c, target)'),
+        ('mat and walk wrong heavy callback', '{s("HIT_THE_MAT"), invoke_callback<play_heavy_landing>}', '{s("HIT_THE_MAT"), invoke_callback<play_running_step>}'),
         ('rope exit animation flags', 'GSP_NZ(c, a4); // Last MOVE', 'GSP_NZ(c, a10); // Last MOVE', 'rope exit: started'),
         ('direct arm spray callback', 'if (r[A0] == A.arm_blood)', 'if (false && r[A0] == A.arm_blood)', 'BROKEN_ARM_BLOOD: emitted'),
         ('direct eye callback', 'if (r[A0] == A.scatter_eyes)', 'if (false && r[A0] == A.scatter_eyes)', 'DO_EYES: created eyes'),

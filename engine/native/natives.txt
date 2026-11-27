@@ -260,12 +260,7 @@ fade_down
 fade_up_half
 fade_down_half
 do_fade
-0xFF817890   # do_fade: #fade_loop
-0xFF817A70   # do_fade: #next_pal
-0xFF817B50   # do_fade: #copy_loop
-0xFF817D20   # do_fade: return of pal_set
-0xFF817D40   # do_fade: #done / #empty_pal
-0xFF817DC0   # do_fade: return of SLEEPK 1
+PAL::__blk76.empty_pal.wake
 LCOIN
 RCOIN
 CCOIN

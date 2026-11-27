@@ -3,6 +3,7 @@
 
 namespace wwf::game {
 void bind_palette_lists(const Symbols &s);
+bool register_palette_fades(const SymbolLookup &sym, std::string &error);
 bool register_palette_cycles(const SymbolLookup &sym, std::string &error);
 void find_palette(gsp_t *c);
 void clean_palettes(gsp_t *c);

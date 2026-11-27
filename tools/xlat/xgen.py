@@ -263,7 +263,7 @@ class Ctx:
 
 # The source's equates the rewritten game uses (src/game): structure fields, ids, flags - one namespace per file.
 EQ_FILES = ('plyr.equ', 'mproc.equ', 'display.equ', 'game.equ', 'anim.equ', 'ring.equ', 'damage.equ', 'sound.equ',
-            'sys.equ', 'special.equ', 'sound.h', 'gsp.equ', 'audit.equ', 'link.equ', 'hstd.asm', 'progress.asm')
+            'sys.equ', 'special.equ', 'sound.h', 'gsp.equ', 'audit.equ', 'link.equ', 'hstd.asm', 'progress.asm', 'pal.asm')
 
 
 def equates_header(asm):
@@ -278,6 +278,8 @@ def equates_header(asm):
                     'HS_SIZE', 'INTER_TAB_ORIGIN', 'INTER_TAB_SELECT', 'BEATEN_TAB_ORIGIN', 'BEATEN_TAB_SELECT',
                     'TAG_TAB_ORIGIN', 'TAG_TAB_SELECT', 'PIN_SPEED_TAB_ORIGIN', 'PIN_SPEED_TAB_SELECT',
                     'STREAK_TABLE_ORIGIN', 'STREAK_TABLE_SELECT'):
+                continue
+            if f == 'pal.asm' and name != 'FPALSZ':
                 continue
             if f == 'progress.asm' and name not in ('P_WHICH_PAL', 'P_DMA_PAL_VAL', 'P_SIZE', 'NUM_PAL_BLOC'):
                 continue

@@ -194,10 +194,10 @@ namespace {
 native::Probe combined("held controls: both players"), active_buttons("held controls: active buttons"),
               active_sticks("held controls: active sticks");
 
-void read_held(gsp_t *c, HeldControls mode)
+void read_held(gsp_t *c, HeldControls mode, bool pressed = false)
 {
     const bool both = mode == HeldControls::both_buttons;
-    native::hit(both ? combined : (mode == HeldControls::active_buttons ? active_buttons : active_sticks));
+    if (!pressed) native::hit(both ? combined : (mode == HeldControls::active_buttons ? active_buttons : active_sticks));
     const auto players = both ? 3u : (c->r[A2] = rd_word(c, inputs.status));
     c->r[A1] = 0;
     for (unsigned player = 0; player < 2; ++player) {
@@ -205,6 +205,7 @@ void read_held(gsp_t *c, HeldControls mode)
         c->r[A0] = player;
         Frame frame(c);
         if (mode == HeldControls::active_sticks) get_stick_val_cur(c);
+        else if (pressed) get_but_val_down(c);
         else get_but_val_cur(c);
         c->r[A1] |= c->r[A0];
     }
@@ -220,8 +221,14 @@ void poll_held_controls(gsp_t *c, HeldControls mode)
     read_held(c, mode);
 }
 
+void read_pressed_buttons(gsp_t *c)
+{
+    read_held(c, HeldControls::active_buttons, true);
+}
+
 void bind_held_controls(const Symbols &s)
 {
+    A.switches_down = s("switches_down");
     inputs = {s("but_offs"), s("but_offs2"), s("joy_offs"), s("switches_cur"), s("PSTATUS")};
 }
 
@@ -531,6 +538,7 @@ bool register_wrestle_leaves(const SymbolLookup &sym, std::string &error)
         {"get_start_down", entry<get_start_down>},
         {"get_but_val_cur", entry<get_but_val_cur>},
         {"get_but_val_down", entry<get_but_val_down>},
+        {"get_all_buttons_down", entry<read_pressed_buttons>},
         {"get_stick_val_cur", entry<get_stick_val_cur>},
         {"get_stick_val_down", entry<get_stick_val_down>},
         {"get_stick_val_up", entry<get_stick_val_up>},

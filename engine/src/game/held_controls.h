@@ -5,6 +5,7 @@ namespace wwf::game {
 enum class HeldControls { both_buttons, active_buttons, active_sticks };
 void bind_input_durations(const Symbols &s);
 void update_joy_dtime(gsp_t *c);
+void read_pressed_buttons(gsp_t *c);
 void bind_held_controls(const Symbols &s);
 void poll_held_controls(gsp_t *c, HeldControls mode = HeldControls::both_buttons);
 } // namespace wwf::game

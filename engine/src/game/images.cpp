@@ -201,6 +201,11 @@ void square_root(gsp_t *c)
 
 // a0 = range -> a0 = 0..range (the high half of RAND * (range+1)). RAND is stirred with itself, the video beam
 // position (HCOUNT) and SP.
+void bind_animation_geometry(const Symbols &s)
+{
+    A.target_mode_table = s("__blk185#mode_table");
+    A.sqroot_tab = s("__blk1#sqroot_tab");
+}
 void bind_image_change(const Symbols &s) { A.image_error = s("ERRORLOG"); }
 void bind_random(const Symbols &s) { A.rand = s("RAND"); }
 
@@ -324,7 +329,9 @@ int entry_image(gsp_t *c)
 bool register_images(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    A = {s("__blk256#roll_table"), s("__blk185#mode_table"), s("__blk1#sqroot_tab"), s("RAND"), 0};
+    A.roll_table = s("__blk256#roll_table");
+    bind_animation_geometry(s);
+    bind_random(s);
     bind_image_change(s);
     if (!error.empty()) return false;
     const std::tuple<const char *, gsp_native_fn> regs[] = {

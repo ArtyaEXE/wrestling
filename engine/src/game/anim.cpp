@@ -11,6 +11,8 @@
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
 #include "game/ropes.h"
+#include "game/sound_port.h"
+#include "game/held_controls.h"
 #include "game/award_icons.h"
 #include "game/sound_effects.h"
 #include "game/announcer_queue.h"
@@ -51,7 +53,7 @@ struct Addr {
     uint32_t round_tickcount, pcnt;
     uint32_t get_mpart_offsets, get_mpart_xsize, process_ptrs,
         right_rproc, left_rproc, rndrng0, reduce_bog,
-        move_name_annc, allow_offscrn, get_opp_process, set_target_offsets, tgt_ground, p1rounds, p2rounds,
+        move_name_annc, allow_offscrn, p1rounds, p2rounds,
         arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll,
         royal_rumble, pstatus, num_opps, final_ptr, kill_smove_procs, xxx_dead_anim,
         dam_mult, any_hits, bonus_mess, firstatt_mess, vln_left_rope, vln_right_rope,
@@ -1144,7 +1146,7 @@ Next ani_target(gsp_t *c)
     uint32_t *r = c->r;
     const uint32_t args = r[A4];
     wr_long(c, r[A10] + kPc, r[A14] = args + 48);
-    if (!call(c, A.get_opp_process)) return Next::Exit;
+    { const Frame frame(c); get_opp_process(c); }
     r[A11] = r[A0];
     r[A1] = rd_word(c, r[A11] + P::OBJ_CONTROL);
     r[A0] = field(c, P::OBJ_CONTROL) ^ r[A1];
@@ -1154,7 +1156,8 @@ Next ani_target(gsp_t *c)
     r[A1] = rd_word(c, args + 16);
     const bool highest = head != closest;
     if (highest ? s32(r[A0]) < s32(r[A1]) : s32(r[A0]) > s32(r[A1])) r[A0] = r[A1];
-    if (!call(c, A.set_target_offsets) || !call(c, A.tgt_ground)) return Next::Exit;
+    { const Frame frame(c); set_target_offsets(c); }
+    { const Frame frame(c); tgt_ground(c); }
     return Next::Cmd;
 }
 // 109 (table per wrestler): the held one's image flips if the table says so for him.
@@ -1845,6 +1848,163 @@ Next ani_setflag(gsp_t *c)
     return Next::Cmd1;
 }
 
+Next ani_shakeropes(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A1] = G::ROPE_BOUNCEUD; r[A2] = arg_word(c);
+    save_pc(c);
+    if ((r[A14] = field(c, P::INRING)) != 0) return Next::Cmd;
+    r[A2] &= 3;
+    if (!call_cpp<send_rope_command>(c, {{A0, G::ROPE_BACK}})) return Next::Exit;
+    r[A14] = field(c, P::OBJ_CONTROL);
+    const auto side = r[A14] & D::M_FLIPH ? G::ROPE_LEFT : G::ROPE_RIGHT;
+    if (!call_cpp<send_rope_command>(c, {{A0, side}})) return Next::Exit;
+    return call_cpp<play_sound_effect>(c, {{A0, 0x3c}}) ? Next::Cmd : Next::Exit;
+}
+
+Next ani_set_target(gsp_t *c)
+{
+    c->r[A0] = arg_word(c);
+    save_pc(c);
+    const Frame frame(c);
+    set_target_offsets(c);
+    return Next::Cmd;
+}
+
+Next ani_superslave(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A5] = arg_long(c); r[A6] = arg_word(c);
+    save_pc(c);
+    r[A11] = rd_long(c, r[A13] + P::ATTACH_PROC);
+    r[A0] = rd_long(c, r[A11] + P::ATTACH_PROC);
+    if (gsp_sub(c, r[A0], r[A13], 0) != 0) return Next::Cmd;
+    const auto slot = rd_word(c, r[A11] + P::WRESTLERNUM);
+    r[A5] = rd_long(c, r[A5] + slot*32);
+    r[A1] = 80;
+    gsp_mpyu(c, A6, A1);
+    r[A5] += r[A1];
+    r[A0] = rd_long(c, rd_long(c, r[A5])); r[A5] += 32;
+    wr_long(c, r[A11] + P::CUR_FRAME, r[A0]);
+    for (auto offset : {P::ATTACH_XOFF, P::ATTACH_YOFF}) {
+        r[A0] = rd_word(c, r[A5]); r[A5] += 16;
+        set_field(c, offset, r[A0]);
+    }
+    r[A3] = rd_word(c, r[A11] + P::OBJ_CONTROL);
+    r[A14] = field(c, P::FACING_DIR);
+    if (r[A14] & (1u << G::PLAYER_RIGHT_BIT)) r[A3] |= D::M_FLIPH;
+    else r[A3] &= ~D::M_FLIPH;
+    r[A0] = rd_word(c, r[A5]); r[A5] += 16;
+    if (r[A0]) r[A3] ^= D::M_FLIPH;
+    wr_word(c, r[A11] + P::OBJ_CONTROL, r[A3]);
+    return Next::Cmd;
+}
+
+Next ani_rawsound(gsp_t *c)
+{
+    c->r[A3] = arg_word(c);
+    set_result_flags(c, c->r[A3]);
+    if (!call_cpp<send_sound_word>(c)) return Next::Exit;
+    save_pc(c);
+    return Next::Cmd1;
+}
+
+Next ani_singlestep(gsp_t *c)
+{
+    { const Frame frame(c); read_pressed_buttons(c); }
+    set_result_flags(c, c->r[A0]);
+    if (!c->r[A0]) {
+        wr_word(c, c->r[A10] + kCount, c->r[A1]);
+        return Next::Exit;
+    }
+    save_pc(c);
+    return Next::Cmd1;
+}
+
+Next ani_snot(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = gsp_add(c, r[A4], 96, 0);
+    wr_long(c, r[A10] + kPc, r[A0]);
+    save_register(c,r[A10]);
+    r[A1] = 0; r[A7] = arg_long(c); r[A8] = r[A4]; r[A11] = r[A13];
+    set_result_flags(c, r[A11]);
+    if (!call_cpp<create_process>(c)) return Next::Exit;
+    r[A10] = restore_register(c);
+    return Next::Cmd;
+}
+
+Next ani_waithitgnd2(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = rd_long(c, r[A13] + P::OBJ_YVEL);
+    set_result_flags(c, r[A0]);
+    bool landed = false;
+    if (s32(r[A0]) <= 0) {
+        r[A14] = field(c, P::ANIMODE);
+        if ((r[A14] & (1u << N::MODE_KEEPATTACHED_BIT)) &&
+            (r[A0] = rd_long(c, r[A13] + P::ATTACH_PROC)) &&
+            (r[A14] = rd_long(c, r[A0] + P::ATTACH_PROC)) == r[A13] &&
+            !((r[A14] = rd_word(c, r[A0] + P::ANIMODE)) & (1u << N::MODE_GHOST_BIT))) {
+            r[A1] = rd_word(c, r[A0] + P::OBJ_YPOSINT);
+            r[A14] = rd_word(c, r[A4]);
+            r[A2] = rd_word(c, r[A0] + P::GROUND_Y) + r[A14];
+            landed = s32(r[A1]) <= s32(r[A2]);
+        }
+        if (!landed) {
+            r[A0] = field(c, P::OBJ_YPOSINT);
+            r[A14] = rd_word(c, r[A4]);
+            r[A2] = field(c, P::GROUND_Y) + r[A14];
+            gsp_sub(c, r[A0], r[A2], 0);
+            landed = s32(r[A0]) <= s32(r[A2]);
+        }
+    }
+    if (!landed) {
+        r[A0] = 1; wr_word(c, r[A10] + kCount, 1);
+        return Next::Exit;
+    }
+    // A0 is the attached object on its landing path and the Y coordinate on the other path.
+    r[A2] = gsp_sll(c, r[A2], 16);
+    wr_long(c, r[A0] + P::OBJ_YPOS, r[A2]);
+    if (!call_cpp<play_small_bounce>(c)) return Next::Exit;
+    wr_long(c, r[A10] + kPc, r[A14] = gsp_add(c, r[A4], 16, 0));
+    return Next::Cmd;
+}
+
+Next ani_set_opp_xvel(gsp_t *c)
+{
+    auto &r = c->r;
+    wr_long(c, r[A10] + kPc, r[A14] = gsp_add(c, r[A4], 48, 0));
+    r[A11] = rd_long(c, r[A13] + P::ATTACH_PROC);
+    r[A14] = rd_long(c, r[A11] + P::ATTACH_PROC);
+    if (gsp_sub(c, r[A14], r[A13], 0)) return Next::Cmd;
+    r[A0] = arg_long(c); r[A1] = arg_word(c);
+    if (r[A1]) {
+        uint32_t dir = P::FACING_DIR;
+        if (--r[A1]) dir = --r[A1] ? P::NEW_FACING_DIR : P::PLYR_HIT_SIDE;
+        r[A0] = signed_by(c, r[A0], dir, G::MOVE_RIGHT_BIT);
+    }
+    wr_long(c, r[A11] + P::OBJ_XVEL, r[A0]);
+    return Next::Cmd;
+}
+
+Next ani_waithitany(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = field(c, P::OBJ_YPOSINT);
+    r[A1] = field(c, P::GROUND_Y);
+    gsp_sub(c, r[A0], r[A1], 0);
+    if (s32(r[A0]) <= s32(r[A1])) {
+        if (!call_cpp<play_small_bounce>(c)) return Next::Exit;
+    } else {
+        r[A14] = field(c, P::ANIMODE);
+        set_result_flags(c, r[A14]); c->z = !(r[A14] & N::MODE_STATUS);
+        if (c->z) { r[A0] = 1; wr_word(c, r[A10] + kCount, 1); return Next::Exit; }
+    }
+    save_pc(c);
+    return Next::Cmd1;
+}
+
 using Command = Next (*)(gsp_t *);
 struct CommandEntry {
     Command fn;
@@ -1856,6 +2016,9 @@ const std::pair<int, CommandEntry> kCommands[] = {
     // THROW1 and the three MAX handlers in the shipped source only save the script PC.
     CMD_AS(25, ani_throw1, ani_zip), CMD_AS(43, ani_zip_43, ani_zip),
     CMD_AS(60, ani_max_x, ani_zip), CMD_AS(61, ani_max_z, ani_zip), CMD_AS(62, ani_max_y_vel, ani_zip),
+    CMD(36, ani_shakeropes), CMD(59, ani_set_target), CMD(63, ani_superslave), CMD(65, ani_rawsound),
+    CMD(78, ani_singlestep), CMD(87, ani_snot), CMD(111, ani_waithitgnd2), CMD(112, ani_set_opp_xvel),
+    CMD(121, ani_waithitany),
     CMD(19, ani_slowmo), CMD(53, ani_getup_wait), CMD(67, ani_rndper), CMD(85, ani_setoppfacing),
     CMD(86, ani_ifopp), CMD(92, ani_ringcheck), CMD(103, ani_hmbwait), CMD(118, ani_changeanim_tbl),
     CMD_AS(119, ani_if_rptcount_ge, compare_repeat_count<false>), CMD_AS(120, ani_if_rptcount_lt, compare_repeat_count<true>), CMD(126, ani_rot),
@@ -2078,6 +2241,10 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
          s("round_tickcount"),
          s("PCNT")};
+    bind_animation_geometry(s);
+    bind_held_controls(s);
+    bind_process_lists(s);
+    bind_process_ptrs(s);
     A.slowmo = s("slowmo");
     A.run_anims = s("__blk373#run_anims");
     A.num_opps = s("NUM_OPPS");
@@ -2118,8 +2285,6 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     A.rndrng0 = s("RNDRNG0");
     for (const auto &[field, name] : {std::pair{&A.reduce_bog, "reduce_bog"},
                                       {&A.move_name_annc, "MOVE_NAME_ANNC"}, {&A.allow_offscrn, "allow_offscrn"},
-                                      {&A.get_opp_process, "get_opp_process"},
-                                      {&A.set_target_offsets, "set_target_offsets"}, {&A.tgt_ground, "tgt_ground"},
                                       {&A.p1rounds, "p1rounds"}, {&A.p2rounds, "p2rounds"},
                                       {&A.arw_bwait, "arw_bwait"}, {&A.no_debris, "no_debris"},
                                       {&A.react_debris, "react_debris"},

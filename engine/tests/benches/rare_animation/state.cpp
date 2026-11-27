@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "../sound_writes.h"
 #include "xlat/eq.h"
 #include <cstdio>
 namespace wwf::game { bool register_anim(const SymbolLookup &,std::string &); }
@@ -19,9 +20,10 @@ int check_state()
     std::string error;
     if (!orig.init("../../xlat",error) || !port.init("../../xlat",error)) return 2;
     const auto initial = orig.ram;
-    unsigned cases = 0, waits = 0, branches = 0;
-    for (unsigned id : {19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130})
+    unsigned cases = 0, waits = 0, branches = 0, bytes = 0, children = 0, video_landings = 0;
+    for (unsigned id : {19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121})
     for (unsigned mask = 0; mask < 96; ++mask) {
+        sound_bench::Output output[2];
         for (auto *m : {&orig,&port}) {
             m->ram = initial; gsp_ram = m->ram.data(); gsp_native_clear();
             auto &c = m->cpu;
@@ -47,11 +49,49 @@ int check_state()
             wr_long(&c,fighter+P::STATUS_FLAGS,0x10014002);
             wr_long(&c,sym("RAND"),0x45eace71u*mask);
             wr_long(&c,table+32*(mask%9),alternate); wr_long(&c,image,0x12345678);
+            output[m == &port].attach(*m);
+            sound_bench::prepare(*m);
+            if (mask&16) wr_word(&c,sym("SOUNDSUP"),1);
+            c.r[A12] = fighter + eq::mproc::SPRCSIZ - 192;
+            c.r[A11] = opponent;
+            wr_word(&c,opponent + P::PLYRMODE,mask%5);
+            wr_word(&c,fighter + P::FACING_DIR,mask%2 ? 8 : 4);
+            wr_word(&c,fighter + P::NEW_FACING_DIR,mask&2 ? 8 : 4);
+            wr_word(&c,fighter + P::PLYR_HIT_SIDE,mask&4 ? 8 : 4);
+            wr_word(&c,fighter + P::OBJ_CONTROL,mask&8 ? eq::display::M_FLIPH : 0);
+            wr_long(&c,fighter + P::OBJ_YVEL,mask%3 == 0 ? 65536 : mask%3 == 1 ? 0 : -65536);
+            wr_word(&c,fighter + P::GROUND_Y,9); wr_word(&c,fighter + P::OBJ_YPOSINT,5+mask%12);
+            wr_word(&c,opponent + P::GROUND_Y,16); wr_word(&c,opponent + P::OBJ_YPOSINT,13+mask%8);
+            if (id==111) {
+                std::fill(m->fb.begin(),m->fb.end(),0x5aa5);
+                wr_word(&c,fighter+P::ANIMODE,(mask&1) ? 1u<<N::MODE_KEEPATTACHED_BIT : 0);
+                wr_word(&c,opponent+P::ANIMODE,(mask&8) ? 1u<<N::MODE_GHOST_BIT : 0);
+            }
+            wr_word(&c,sym("PSTATUS"),mask%4);
+            wr_long(&c,sym("switches_down"),mask&4 ? 0xfedc3217u : 0);
+            wr_long(&c,sym("switches_down")+32,mask&8 ? 0x5132712fu : 0);
+            if (id==87) wr_long(&c,sym("FREE"),opponent+eq::mproc::SPRCSIZ);
+            if (id==36 && (mask&2)) for (unsigned side=0;side<4;++side)
+                wr_long(&c,sym("front_rproc")+32*side,opponent+(side+1)*eq::mproc::SPRCSIZ);
             unsigned pos = script;
             auto word = [&](uint32_t value) { wr_word(&c,pos,value); pos += 16; };
             auto wide = [&](uint32_t value) { wr_long(&c,pos,value); pos += 32; };
             word(0x8000 | id);
             switch (id) {
+            case 36: word(mask%8); break;
+            case 59: word(mask%5); break;
+            case 63: {
+                const auto row = table + 640, held_image = row + 640;
+                wr_long(&c,table+32*(mask%9),row);
+                const auto sample = row + 80*(mask%3);
+                wr_long(&c,sample,held_image); wr_long(&c,held_image,0x28173042);
+                wr_word(&c,sample+32,mask-40); wr_word(&c,sample+48,40-mask); wr_word(&c,sample+64,mask&1);
+                wide(table); word(mask%3); break;
+            }
+            case 65: word(0x723e + mask); break;
+            case 87: wide(sym("SUCIDE")); for (unsigned i=0;i<4;++i) word(mask+i); break;
+            case 111: word(mask%5 - 2); break;
+            case 112: wide(0x0abc1234); word(mask%4); break;
             case 19: case 129: word(mask%3 ? mask : -4); break;
             case 67: word(mask%3 == 0 ? 0 : mask%3 == 1 ? 500 : 1000); wide(alternate); break;
             case 86:
@@ -82,16 +122,20 @@ int check_state()
                 return m==&orig ? 2 : 1;
             }
             if (m==&orig) {
+                children += id==87 && rd_long(&c,fighter)!=0;
+                if (id==111) video_landings += std::any_of(m->fb.begin(),m->fb.end(),[](uint16_t v){return v!=0x5aa5;});
                 waits += rd_long(&c,command_pc)==script;
                 branches += rd_long(&c,command_pc)==alternate+48;
             }
         }
-        if (!machine_comparison::same(orig,port)) {
+        bytes += unsigned(output[0].writes.size());
+        if (!machine_comparison::same(orig,port) || output[0].writes!=output[1].writes || (id==111 && orig.fb!=port.fb)) {
             std::fprintf(stderr,"animation %u mask %u status %08x/%08x\n",id,mask,gsp_get_st(&orig.cpu),gsp_get_st(&port.cpu));
             return 1;
         }
         ++cases;
     }
     std::printf("%u animation scripts matched, %u retained PCs and %u branch frames\n",cases,waits,branches);
-    return waits && branches ? 0 : 2;
+    std::printf("%u children, %u sound bytes, %u landings writing bitmap memory\n",children,bytes,video_landings);
+    return waits && branches && children && bytes && video_landings ? 0 : 2;
 }

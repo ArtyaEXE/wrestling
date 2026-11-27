@@ -353,6 +353,7 @@ get_punch_dtime
 update_joy_dtime
 get_but_val_cur
 get_but_val_down
+get_all_buttons_down
 get_stick_val_cur
 get_stick_val_down
 get_stick_val_up

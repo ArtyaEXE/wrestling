@@ -473,12 +473,10 @@ LIFEBAR::__blk365.lp.wake2
 announce_match
 LIFEBAR::__blk375.onscr_loop.wake
 LIFEBAR::__blk375.offscr_loop.wake
-0xFF98E110   # meter watcher: #loop
-0xFF98E150   # meter watcher: return of get_process_ptr (1)
-0xFF98E1A0   # meter watcher: the shown one
-0xFF98E1E0   # meter watcher: return of get_process_ptr (2)
-0xFF98E230   # meter watcher: latency
-0xFF98E410   # meter watcher: #no
+rewire_monitor
+__blk276#loop
+__blk276#rloop
+__blk276#bloop
 blink_font
 LIFEBAR::blink_font.wake
 LIFEBAR::__blk375.x2.wake

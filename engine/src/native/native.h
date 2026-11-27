@@ -72,7 +72,7 @@ inline bool enter(gsp_t *c, uint32_t block, int32_t n)
 
 // Block entry with the first block's rule built in, for code written as `if (!blk(addr, n)) return ...;`:
 //  - the native entry of a routine (first = true): GSP_NATIVE checked the first block, it is only charged;
-//  - a routine called from native code (first = false, see call_leaf): every block is ENTERed.
+//  - subsequent blocks check the instruction budget and pending interrupts.
 // A false return means the original goes on from that block (pc is set).
 extern Probe p_native_stopped;
 struct Blocks {
@@ -95,16 +95,6 @@ struct Blocks {
 // A native routine body: runs from its entry block to its RETS (c->pc = the popped return address); false if it
 // stopped at a block.
 using LeafFn = bool (*)(gsp_t *c, Blocks &blk);
-
-// CALLA of a native routine from native code: the return address is pushed and the routine runs right here. True:
-// it returned (pc = return_addr, which the caller now ENTERs as its next block). False: it stopped at one of its
-// blocks; the original finishes it and returns to return_addr - the caller must give up at once.
-inline bool call_leaf(gsp_t *c, uint32_t return_addr, LeafFn body)
-{
-    gsp_push(c, return_addr);
-    Blocks blk{c, false};
-    return body(c, blk);
-}
 
 // CALLA from native code into a routine that is still the original's: the return address goes on the stack and the
 // routine runs; what follows the call runs at return_addr, either as the original or as a native continuation
@@ -208,29 +198,5 @@ bool register_waits(const SymbolLookup &sym, std::string &error);
 bool register_watchers(const SymbolLookup &sym, std::string &error);
 bool register_secret_actions(const SymbolLookup &sym, std::string &error);
 bool register_rets_blocks(const SymbolLookup &sym, std::string &error);
-
-// Leaf routines that are native (src/native/wrestle.cpp), for call_leaf. Registers in and out as the original.
-bool get_opp_plyrmode(gsp_t *c, Blocks &blk);    // WRESTLE: a13 -> a0 = closest opponent's PLYRMODE
-bool get_process_ptr(gsp_t *c, Blocks &blk);     // WRESTLE: a1 = wrestler number -> a0 = process
-bool get_but_val_cur(gsp_t *c, Blocks &blk);     // WRESTLE2: a0 = player -> a0 = buttons held
-bool get_but_val_down(gsp_t *c, Blocks &blk);    // WRESTLE2: a0 = player -> a0 = buttons pressed
-bool get_stick_val_cur(gsp_t *c, Blocks &blk);   // WRESTLE2: a0 = player -> a0 = stick held
-bool get_stick_val_down(gsp_t *c, Blocks &blk);  // WRESTLE2: a0 = player -> a0 = stick pressed
-bool update_joystat(gsp_t *c, Blocks &blk);           // WRESTLE: the joystick history for the secret moves
-bool wrestler_veladd(gsp_t *c, Blocks &blk);     // WRESTLE2: one tick of a13's motion and gravity
-bool overlap_collision(gsp_t *c, Blocks &blk);   // COLLIS: push a13 out of a wrestler he walked into
-bool change_image(gsp_t *c, Blocks &blk);        // WRESTLE: a8 shows image a0 with control a1
-bool keep_onscreen(gsp_t *c, Blocks &blk);       // WRESTLE2: 2 players: neither walks out of the view
-bool check_collisions(gsp_t *c, Blocks &blk);    // COLLIS: the tick's hit checks (hits: the original's)
-bool rndrng0(gsp_t *c, Blocks &blk);             // UTIL: a0 = range -> a0 = random 0..range
-// ANIM (src/game/anim.cpp), call_leaf-able: the whole call runs (the return comes now).
-bool animate_wrestler1(gsp_t *c, Blocks &blk);   // a13's first animation
-bool animate_wrestler2(gsp_t *c, Blocks &blk);   // a13's second animation
-bool change_anim1(gsp_t *c, Blocks &blk);        // a13, a0 = script: switch unless it is the one running
-bool change_anim1a(gsp_t *c, Blocks &blk);       // a13, a0 = script: switch and run its first tick
-bool change_anim2(gsp_t *c, Blocks &blk);
-bool change_anim2a(gsp_t *c, Blocks &blk);
-// DCSSOUND (sound.cpp)
-bool set_collision_boxes(gsp_t *c, Blocks &blk); // COLLIS: a13's collision box from its image and mode
 
 }  // namespace wwf::native

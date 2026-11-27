@@ -75,7 +75,6 @@ add_library(wwf_runtime OBJECT
   src/audio/player.cpp
   src/native/native.cpp
   src/game/health.cpp
-  src/native/wrestle.cpp
   src/native/collis.cpp
   src/game/wrestler_sprites.cpp
   src/game/charge_moves.cpp

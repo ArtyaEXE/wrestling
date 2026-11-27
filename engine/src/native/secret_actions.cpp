@@ -7,6 +7,7 @@
 // A branch to a plain rets returns natively; to anything else, the original goes on there. Entries: U and the
 // return of get_opp_plyrmode (a resume after the call stopped).
 #include "native/native.h"
+#include "game/game.h"
 
 #include <string>
 #include <utility>
@@ -58,7 +59,8 @@ bool sa_at(gsp_t *c, Blocks &blk, const SecretAction &s, bool after_call)
             return sa_rets(c, blk, s.out);
         }
         LEAF_BLK(s.call, 1);
-        if (!call_leaf(c, s.ret, get_opp_plyrmode)) return false;
+        const game::Frame frame(c);
+        game::get_opp_plyrmode(c);
     }
     for (int k = 0; k < s.ncmp; k++) {
         const SaCmp &m = s.cmp[k];

@@ -77,13 +77,13 @@ add_library(wwf_runtime OBJECT
   src/game/health.cpp
   src/native/wrestle.cpp
   src/native/collis.cpp
-  src/native/ropes.cpp
   src/native/anim_draw.cpp
   src/game/sound_effects.cpp
   src/game/award_icons.cpp
   src/game/holds.cpp
   src/game/crowd_tracks.cpp
   src/game/background.cpp
+  src/game/rope_process.cpp
   src/game/rope_commands.cpp
   src/game/ropes.cpp
   src/game/background_scene.cpp

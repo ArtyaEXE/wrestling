@@ -208,7 +208,6 @@ bool register_waits(const SymbolLookup &sym, std::string &error);
 bool register_watchers(const SymbolLookup &sym, std::string &error);
 bool register_secret_actions(const SymbolLookup &sym, std::string &error);
 bool register_rets_blocks(const SymbolLookup &sym, std::string &error);
-bool register_ropes(const SymbolLookup &sym, std::string &error);
 bool register_anim_draw(const SymbolLookup &sym, std::string &error);
 
 // Leaf routines that are native (src/native/wrestle.cpp), for call_leaf. Registers in and out as the original.

@@ -188,7 +188,8 @@ def guest_call_returns(asm):
     """Guest return addresses observed by hardware waits and error logging, without installing native hooks."""
     targets = {
         'main': {'dirq': 'switch_stack'},
-        'ropes': {'__blk64#rope_common': 'a14'},
+        'ropes': {'__blk64#rope_common': 'a14', '__blk1#tightloop': 'a10',
+                  '__blk1#no_flip': 'beginobj', '__blk1#no_flip2': 'beginobj'},
         'bakgnd': {'bgnd_addblk': 'getobj', '__blk26#trans': 'a14'},
         'crowd': {'__blk5#_code': 'a0'},
         'award': {'__blk325#lpa': 'anim_crowd'},

@@ -180,8 +180,6 @@ WRESTLE2::__blk224.dont_bother.wake
 0xFF825910   # game loop: return of calla scroll_world
 0xFF834010   # final_confine: return of calla set_collision_boxes
 0xFF834040   # final_confine: return of calla confine_wrestler
-0xFF97C8F0   # ropes: #main_loop
-0xFF97C930   # ropes: #main_loop: return of SLEEPK 1 (wake)
 sp_velocity_add
 sp_standard_bounce
 sp_update_pos
@@ -589,10 +587,12 @@ wres_collis_off
 overlap_collision
 check_collisions
 
-# ROPES.ASM (src/native/ropes.cpp)
+# ROPES.ASM (src/game/ropes.cpp, rope_commands.cpp, rope_process.cpp)
+rope
+ROPES::__blk1.create_done.wake
+ROPES::__blk1.main_loop.wake
 rope_update
 fastanic
-0xFF97C9C0   # #tightloop of the rope process
 
 # ANIM.ASM set_images (src/native/anim_draw.cpp)
 set_images

@@ -473,6 +473,7 @@ LIFEBAR::__blk365.lp.wake2
 announce_match
 LIFEBAR::__blk375.onscr_loop.wake
 LIFEBAR::__blk375.offscr_loop.wake
+rewire_meter
 rewire_monitor
 __blk276#loop
 __blk276#rloop

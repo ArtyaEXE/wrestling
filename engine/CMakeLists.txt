@@ -96,6 +96,7 @@ add_library(wwf_runtime OBJECT
   src/native/cmos.cpp
   src/native/watchers.cpp
   src/game/meter_watch.cpp
+  src/game/meter_display.cpp
   src/native/movers.cpp
   src/native/secret_actions.cpp
   src/native/rets_blocks.cpp

@@ -304,7 +304,7 @@ def equates_header(asm):
                     'TAG_TAB_ORIGIN', 'TAG_TAB_SELECT', 'PIN_SPEED_TAB_ORIGIN', 'PIN_SPEED_TAB_SELECT',
                     'STREAK_TABLE_ORIGIN', 'STREAK_TABLE_SELECT'):
                 continue
-            if f == 'lifebar.asm' and name not in ('LIFE_MAX', 'PLT_LIFE', 'PLT_SIZE', 'PLT_COMBO_SIZE', 'MD_COMBO', 'MD_SIZE'):
+            if f == 'lifebar.asm' and name not in ('LIFE_MAX', 'PLT_LIFE', 'PLT_SIZE', 'PLT_COMBO_SIZE', 'MD_LINK', 'MD_NAME', 'MD_COMBO', 'MD_SIZE'):
                 continue
             if f == 'pal.asm' and name != 'FPALSZ':
                 continue

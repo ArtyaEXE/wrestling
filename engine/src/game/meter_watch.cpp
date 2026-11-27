@@ -7,7 +7,7 @@ namespace {
 namespace P = eq::plyr;
 constexpr uint32_t poll_ticks = 10;
 struct {
-    uint32_t buddy, rumble, players, opponents, roster, clock, last_change, rewire;
+    uint32_t buddy, rumble, players, opponents, roster, clock, last_change;
     uint32_t sleep_loop, die, normal_tick, rumble_tick, buddy_tick;
 } watch;
 native::Probe normal("meter watcher: a check"), changed("meter watcher: new opponent"),
@@ -56,7 +56,7 @@ int check_opponent(gsp_t *c)
     r[A0] = rd_word(c, r[A7] + P::PLYR_SIDE);
     r[A1] = rd_word(c, r[A7] + P::PLYRNUM);
     set_result_flags(c, r[A1]);
-    if (!call(c, watch.rewire)) return 1;
+    if (!call_cpp<rewire_meter>(c)) return 1;
     r[A14] = gsp_ld(c, watch.clock, 1);
     gsp_st(c, watch.last_change, 1, r[A14]);
     r[A11] = rd_word(c, r[A6] + P::CLOSEST_NUM);
@@ -72,7 +72,7 @@ int toggle_rumble(gsp_t *c)
         native::hit(rumble_change);
         r[A9] = r[A1];
         set_result_flags(c, r[A9]);
-        if (!call(c, watch.rewire, {{A0, 1}})) return 1;
+        if (!call_cpp<rewire_meter>(c, {{A0, 1}})) return 1;
         r[A8] = eq::display::TSEC * 4 / poll_ticks;
     }
     return next_check(c, watch.rumble_tick);
@@ -97,7 +97,7 @@ int check_buddies(gsp_t *c)
         native::hit(buddy_change);
         displayed = selected;
         set_result_flags(c, selected);
-        if (!call(c, watch.rewire, {{A0, side}, {A1, selected}})) return 1;
+        if (!call_cpp<rewire_meter>(c, {{A0, side}, {A1, selected}})) return 1;
     }
     return next_check(c, watch.buddy_tick);
 }
@@ -136,8 +136,9 @@ bool register_meter_watch(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_process_ptrs(s);
+    bind_meter_display(s);
     watch = {s("buddy_mode_on"), s("royal_rumble"), s("PSTATUS"), s("NUM_OPPS"), s("process_ptrs"),
-             s("PCNT"), s("__blk276#LAST_REWIRE"), s("rewire_meter"), s("PRCLSP"), s("SUCIDE"),
+             s("PCNT"), s("__blk276#LAST_REWIRE"), s("PRCLSP"), s("SUCIDE"),
              s("__blk276#loop"), s("__blk276#rloop"), s("__blk276#bloop")};
     const auto start = s("rewire_monitor");
     if (!error.empty()) return false;

@@ -53,7 +53,7 @@ int check_modes()
                 const auto meter = sym("meter_data");
                 for (unsigned side = 0; side < 2; ++side) {
                     auto name = sym("OBJSTR") + (8 + side * 2) * eq::display::OBSIZ;
-                    wr_long(&c, meter + side * L::MD_SIZE + L::MD_COMBO - 32, name);
+                    wr_long(&c, meter + side * L::MD_SIZE + L::MD_NAME, name);
                     wr_long(&c, meter + side * L::MD_SIZE + L::MD_COMBO, name + eq::display::OBSIZ);
                     wr_word(&c, meter + side * L::MD_SIZE, 0xff);
                     wr_word(&c, sym("COMBO_FLASH_FLAG") + side * 16, 0);

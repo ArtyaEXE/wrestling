@@ -12,8 +12,11 @@ namespace D = eq::display;
 namespace I = eq::sys;
 struct {
     uint32_t meters, life, roster, instant, flash_flags, flash_process, palette, sizes;
-    uint32_t rumble, name_object, first, second, short_names, names;
+    uint32_t rumble, name_object, first, second, short_names, names, screen, match, rolling;
 } display;
+native::Probe grows("inc_life: grows"), shrinks("inc_life: shrinks"), overshoot("inc_life: overshot: set"),
+    full_life("update_meter: full bar: shown"), alone("update_meter: outside alone: blinks"),
+    hidden("update_meter: hidden (drone, not the match screen)"), visible("update_meter: shown");
 native::Probe regular("rewire_meter: resize combo bar"), cancel("rewire_meter: remove combo flash"),
     full("rewire_meter: full combo bar"), start_flash("rewire_meter: create combo flash"),
     pair_names("rewire_meter: paired rumble names"), name("rewire_meter: wrestler name");
@@ -130,6 +133,77 @@ bool rewire_meter(gsp_t *c)
     return true;
 }
 
+bool advance_displayed_life(gsp_t *c)
+{
+    auto &r = c->r;
+    constexpr uint32_t pixels = 2;
+    r[A1] = gsp_add(c, r[A0] * L::PLT_SIZE, display.life, 0);
+    r[A2] = rd_word(c, r[A1] + L::PLT_LIFE);
+    r[A3] = rd_word(c, r[A1] + L::PLT_CLIFE);
+    if (!gsp_sub(c, r[A3], r[A2], 0)) return true;
+    if (c->n ^ c->v) {
+        native::hit(grows);
+        r[A3] += pixels;
+        gsp_sub(c, r[A2], r[A3], 0);
+    } else {
+        native::hit(shrinks);
+        r[A3] -= pixels;
+        gsp_sub(c, r[A3], r[A2], 0);
+    }
+    if (c->n ^ c->v) {
+        native::hit(overshoot);
+        r[A3] = r[A2]; set_result_flags(c, r[A3]);
+    }
+    gsp_st(c, r[A1] + L::PLT_CLIFE, 0, r[A3]);
+    return true;
+}
+
+bool update_health_sprite(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A1] = L::MD_SIZE;
+    gsp_mpyu(c, A0, A1);
+    r[A1] += display.meters;
+    r[A2] = rd_word(c, r[A1] + L::MD_LINK);
+    r[A3] = display.life + r[A2] * L::PLT_SIZE;
+    r[A8] = gsp_ld(c, r[A1] + L::MD_LIFE, 1);
+    r[A14] = gsp_add(c, 0u - rd_word(c, r[A3] + L::PLT_CLIFE), L::LIFE_MAX, 0);
+    gsp_st(c, r[A8] + D::OFSET, 0, r[A14]);
+    bool hide = false;
+    if (!r[A14]) native::hit(full_life);
+    else {
+        gsp_sub(c, r[A2], 2, 0);
+        if (c->n ^ c->v) {
+            r[A6] = gsp_ld(c, gsp_add(c, r[A2] * 32, display.roster, 0), 1);
+            r[A1] = rd_word(c, r[A6] + eq::plyr::OUTSIDE_ALONE);
+            if (r[A1]) {
+                native::hit(alone);
+                r[A0] = rd_word(c, display.rolling);
+                set_result_flags(c, r[A0]);
+                r[A0] = gsp_sll(c, r[A0], 31);
+                if (!r[A0]) {
+                    const auto flags = rd_word(c, r[A8] + D::OFLAGS);
+                    r[A1] = flags ^ D::M_NODISP;
+                    set_result_flags(c, r[A1]);
+                    c->n = static_cast<uint8_t>(flags >> 31);
+                    gsp_st(c, r[A8] + D::OFLAGS, 0, r[A1]);
+                }
+                return true;
+            }
+        }
+        r[A1] = gsp_ld(c, display.screen, 1);
+        hide = gsp_sub(c, r[A1], display.match, 0) != 0;
+    }
+    native::hit(hide ? hidden : visible);
+    r[A1] = rd_word(c, r[A8] + D::OFLAGS);
+    set_result_flags(c, r[A1]);
+    if (hide) r[A1] |= D::M_NODISP;
+    else r[A1] &= 0xffffu & ~D::M_NODISP;
+    c->z = r[A1] == 0;
+    gsp_st(c, r[A8] + D::OFLAGS, 0, r[A1]);
+    return true;
+}
+
 void bind_meter_display(const Symbols &s)
 {
     bind_object_lists(s);
@@ -137,16 +211,18 @@ void bind_meter_display(const Symbols &s)
     display = {s("meter_data"), s("life_data"), s("process_ptrs"), s("instant_combos_on"),
                s("COMBO_FLASH_FLAG"), s("FLASH_COMBO"), s("SUPER_P"), s("WHICH_SIZE_BAR"),
                s("royal_rumble"), s("lname"), s("index1"), s("index2"), s("shortname_tbl"),
-               s("LIFEBAR::name_tbl")};
+               s("LIFEBAR::name_tbl"), s("WHICH_SCREEN"), s("DUMRETS"), s("ROLLING_COUNT")};
 }
 
 bool register_meter_display(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_meter_display(s);
-    const auto entry = s("rewire_meter");
+    const auto entry = s("rewire_meter"), life = s("inc_life"), sprite = s("update_meter");
     if (!error.empty()) return false;
-    if (!gsp_native_register(entry, 1, [](gsp_t *c){ return rewire_meter(c) ? returns(c) : 1; }, "rewire_meter")) {
+    if (!gsp_native_register(entry, 1, [](gsp_t *c){ return rewire_meter(c) ? returns(c) : 1; }, "rewire_meter") ||
+        !gsp_native_register(life, 1, [](gsp_t *c){ advance_displayed_life(c); return returns(c); }, "inc_life") ||
+        !gsp_native_register(sprite, 1, [](gsp_t *c){ update_health_sprite(c); return returns(c); }, "update_meter")) {
         error = "cannot register meter display";
         return false;
     }

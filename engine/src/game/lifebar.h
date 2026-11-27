@@ -4,6 +4,8 @@
 namespace wwf::game {
 constexpr uint32_t kLifebarNameZ = 203; // LIFEBAR.ASM name_z
 void bind_meter_display(const Symbols &s);
+bool advance_displayed_life(gsp_t *c);
+bool update_health_sprite(gsp_t *c);
 bool rewire_meter(gsp_t *c);
 bool register_meter_display(const SymbolLookup &sym, std::string &error);
 bool register_meter_watch(const SymbolLookup &sym, std::string &error);

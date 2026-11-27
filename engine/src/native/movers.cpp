@@ -370,59 +370,6 @@ bool title_at(gsp_t *c, Blocks &blk, uint32_t at)
 template <uint32_t A>
 bool title_entry(gsp_t *c, Blocks &blk) { return title_at(c, blk, A); }
 
-// FLASH_COMBO (a8 = the "combo" message): the combo palette, unflipped; then DO_COMBO_FLASH_AGAIN forever: the
-// flash animation set up behind it (setup_back_anim), played (JSRP ANIM_CROWD), 20 ticks, again.
-constexpr uint32_t FLASH_COMBO = 0xFF98CB40u, FC_R_PAL = 0xFF98CBA0u, FC_AGAIN = 0xFF98CC30u, FC_R_SETUP = 0xFF98CC90u,
-                   FC_R_ANIM = 0xFF98CD00u, FC_WAKE = 0xFF98CD40u, SETUP_BACK_ANIM = 0xFF9B1210u,
-                   ANIM_CROWD_A = 0xFF9B16A0u, COMBO_FLASH_ANIM = 0xFF98CE10u;
-Probe p_fc("DO_COMBO_FLASH_AGAIN: a flash");
-bool combo_flash_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    switch (at) {
-    case FLASH_COMBO: break;
-    case FC_R_PAL: goto r_pal;
-    case FC_AGAIN: goto again;
-    case FC_R_SETUP: goto r_setup;
-    case FC_R_ANIM: goto r_anim;
-    case FC_WAKE: goto wake;
-    default: return false;
-    }
-    LEAF_BLK(FLASH_COMBO, 2);
-    c->r[A0] = mov(c, 0xFFD20F10u);                                 // COMBO_P
-    if (!game::call_cpp<game::get_foreground_palette>(c)) return false;
-r_pal:
-    LEAF_BLK(FC_R_PAL, 4);
-    gsp_st(c, c->r[A8] + 0x150, 0, c->r[A0]);                       // OPAL
-    c->r[A1] = mov_ld(c, c->r[A8] + 0xF0, 0);                       // OCTRL
-    c->r[A1] &= ~0x10u;                                             // M_FLIPH
-    c->z = c->r[A1] == 0;
-    gsp_st(c, c->r[A8] + 0xF0, 0, c->r[A1]);
-    for (;;) {
-    again:
-        hit(p_fc);
-        LEAF_BLK(FC_AGAIN, 2);
-        c->r[A1] = mov(c, COMBO_FLASH_ANIM);
-        call_original(c, SETUP_BACK_ANIM, FC_R_SETUP);
-        return false;
-    r_setup:
-        LEAF_BLK(FC_R_SETUP, 4);                                    // JSRP ANIM_CROWD
-        c->r[A7] = gsp_add(c, 0xFF98CCA0u, 0x60, 0);
-        c->r[A12] -= c->fs[1];
-        gsp_st(c, c->r[A12], 1, c->r[A7]);
-        c->pc = ANIM_CROWD_A;
-        return false;
-    r_anim:
-        LEAF_BLK(FC_R_ANIM, 2);
-        c->r[A0] = 20;                                              // SLEEPK 20
-        call_original(c, PRCSLP_A, FC_WAKE);
-        return false;
-    wake:
-        LEAF_BLK(FC_WAKE, 1);                                       // jruc DO_COMBO_FLASH_AGAIN
-    }
-}
-template <uint32_t A>
-bool combo_flash_entry(gsp_t *c, Blocks &blk) { return combo_flash_at(c, blk, A); }
-
 // blink_font (the match title): 20 times red (WSF_R_P), 4 ticks, white (WSF_W_P), 7 ticks; the palette goes on every
 // SUBMES1 object of ram_lst. Every block is an entry.
 namespace bf {
@@ -599,9 +546,7 @@ bool register_movers(const SymbolLookup &sym, std::string &error)
         {"MOVE_THIS_PART", MOVE_THIS_PART}, {"MOVE_BARS", MOVE_BARS}, {"MOVE_THIS", MOVE_THIS}, {"MOVE_IT_ON", ON},
         {"MOVE_IT_OFF", OFF}, {"MOVE_END_ON", END_ON}, {"PRCSLP", PRCSLP_A},
         {"LOOP_ROUNDS_ON", R_ON}, {"LOOP_ROUNDS_OFF", R_OFF}, {"ZIP_ROUNDS_ON", ZIP_ROUNDS_ON}, {"DELOBJA8", DELOBJA8_A},
-        {"SUCIDE", SUCIDE_A}, {"process_ptrs", PROCESS_PTRS}, {"ram_lst", RAM_LST}, {"blink_font", bf::START},
-        {"FLASH_COMBO", FLASH_COMBO}, {"DO_COMBO_FLASH_AGAIN", FC_AGAIN}, {"setup_back_anim", SETUP_BACK_ANIM},
-        {"ANIM_CROWD", ANIM_CROWD_A}};
+        {"SUCIDE", SUCIDE_A}, {"process_ptrs", PROCESS_PTRS}, {"ram_lst", RAM_LST}, {"blink_font", bf::START}};
     for (const auto &[name, addr] : syms)
         if (need(sym, name, error) != addr) {
             if (error.empty()) error = std::string("LIFEBAR.ASM (movers) is not laid out as expected: ") + name;
@@ -633,9 +578,6 @@ bool register_movers(const SymbolLookup &sym, std::string &error)
         {bf::LP4, leaf_entry<blink_font_entry<bf::LP4>>}, {bf::LP4B, leaf_entry<blink_font_entry<bf::LP4B>>},
         {bf::LP4C, leaf_entry<blink_font_entry<bf::LP4C>>}, {bf::X3, leaf_entry<blink_font_entry<bf::X3>>},
         {bf::W3, leaf_entry<blink_font_entry<bf::W3>>}, {bf::DIE, leaf_entry<blink_font_entry<bf::DIE>>},
-        {FLASH_COMBO, leaf_entry<combo_flash_entry<FLASH_COMBO>>}, {FC_R_PAL, leaf_entry<combo_flash_entry<FC_R_PAL>>},
-        {FC_AGAIN, leaf_entry<combo_flash_entry<FC_AGAIN>>}, {FC_R_SETUP, leaf_entry<combo_flash_entry<FC_R_SETUP>>},
-        {FC_R_ANIM, leaf_entry<combo_flash_entry<FC_R_ANIM>>}, {FC_WAKE, leaf_entry<combo_flash_entry<FC_WAKE>>},
     };
     for (const auto &[addr, fn] : entries)
         if (!gsp_native_register(addr, 1, fn, "LIFEBAR movers (a loop or its wake)")) {

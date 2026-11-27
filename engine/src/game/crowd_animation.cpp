@@ -1,5 +1,6 @@
 // PROGRESS.ASM: stepping arena and crowd animations and updating their display objects.
 #include "game/mproc.h"
+#include "game/palette.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -7,6 +8,9 @@ bool resume_pin_flash(gsp_t *c, uint32_t parent);
 namespace {
 constexpr uint32_t kScriptTime = 32, kScriptFrame = 48;
 struct { uint32_t animate, image, sleep, wake, error; } crowd;
+struct { uint32_t palette, script, after, wake, sound_wake, sound, die; } combo;
+native::Probe flash_again("FLASH_COMBO: restart animation"), flash_pause("FLASH_COMBO: pause between flashes"),
+              combo_sound("DO_COMBO_SOUND: delayed sound");
 native::Probe tick("ANIM_CROWD: a tick"), frame("ANIM_CROWD: a new frame"),
     end("ANIM_CROWD: the end (the original)"), applied("ANIBOBJ_B: image"), invalid("ANIBOBJ_B: invalid image");
 
@@ -110,10 +114,43 @@ int wait_spectator(gsp_t *c, const Spectator &actor)
     return sleep(c, crowd.sleep, c->r[A0] + 1, actor.wake);
 }
 
+int repeat_combo_flash(gsp_t *c)
+{
+    native::hit(flash_again);
+    c->r[A1] = native::mov(c, combo.script);
+    { const Frame frame(c); if (!setup_crowd_animation(c, combo.script)) return 1; }
+    gsp_add(c, combo.after - 0x60, 0x60, 0); // JSRP leaves the flags from computing its return address.
+    return start_crowd_animation(c, combo.after);
+}
+
+int start_combo_flash(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = native::mov(c, combo.palette);
+    if (!call_cpp<get_foreground_palette>(c)) return 1;
+    gsp_st(c, r[A8] + eq::display::OPAL, 0, r[A0]);
+    r[A1] = native::mov_ld(c, r[A8] + eq::display::OCTRL, 0) & ~eq::display::M_FLIPH;
+    c->z = r[A1] == 0;
+    gsp_st(c, r[A8] + eq::display::OCTRL, 0, r[A1]);
+    return repeat_combo_flash(c);
+}
+
+int play_combo_sound(gsp_t *c)
+{
+    native::hit(combo_sound);
+    c->r[A0] = native::mov(c, 3);
+    if (!call(c, combo.sound)) return 1;
+    return die(c, combo.die);
+}
+
 int restart_spectator_or_flash(gsp_t *c, uint32_t parent)
 {
     for (const auto &actor : spectators)
         if (actor.parent == parent) return wait_spectator(c, actor);
+    if (parent == combo.after) {
+        native::hit(flash_pause);
+        return sleep(c, crowd.sleep, 20, combo.wake);
+    }
     if (resume_pin_flash(c, parent)) return 1;
     return resume_flash_parent(c, parent);
 }
@@ -163,6 +200,9 @@ bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_process_lists(s);
+    bind_palette_allocation(s);
+    combo = {s("COMBO_P"), s("COMBO_FLASH_ANIM"), s("LIFEBAR::DO_COMBO_FLASH_AGAIN.after_anim_crowd"),
+             s("LIFEBAR::DO_COMBO_FLASH_AGAIN.wake"), s("LIFEBAR::DO_COMBO_SOUND.wake"), s("triple_sound"), s("SUCIDE")};
     audience = {s("GAMSTATE"), s("dirqcnt")};
     spectators[0] = {"DO_JASON_CROWD", s("DO_JASON_CROWD"), s("DO_JASON_CROWD_MOVE"),
                      s("PROGRESS::DO_JASON_CROWD_MOVE.wake"), {s("JASON_CROWD_ANIM1"), s("JASON_CROWD_ANIM2")},
@@ -180,6 +220,9 @@ bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
     crowd = {s("animate_back"), s("ANIBOBJ_B"), s("PRCSLP"), s("PROGRESS::ANIM_CROWD.wake"), s("ERRORLOG")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
+        {s("FLASH_COMBO"), start_combo_flash, "FLASH_COMBO"}, {combo.wake, repeat_combo_flash, "FLASH_COMBO: wake"},
+        {s("DO_COMBO_SOUND"), [](gsp_t *c){ return sleep(c, crowd.sleep, 25, combo.sound_wake); }, "DO_COMBO_SOUND"},
+        {combo.sound_wake, play_combo_sound, "DO_COMBO_SOUND: wake"},
         {s("setup_back_anim"), [](gsp_t *c){ return setup_crowd_animation(c, c->r[A1]) ? returns(c) : 1; }, "setup_back_anim"},
         {s("ANIM_CROWD"), next_tick, "ANIM_CROWD"}, {crowd.wake, advance_animation, "ANIM_CROWD: wake"},
         {crowd.image, [](gsp_t *c){ return apply_image(c) ? returns(c) : 1; }, "ANIBOBJ_B"}

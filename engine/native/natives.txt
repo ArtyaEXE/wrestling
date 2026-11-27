@@ -518,11 +518,9 @@ blink_font
 0xFF995D00   # blink_font: announcing_being_done (SUCIDE)
 FLASH_COMBO
 setup_back_anim
-0xFF98CBA0   # FLASH_COMBO: return of pal_getf
-DO_COMBO_FLASH_AGAIN
-0xFF98CC90   # DO_COMBO_FLASH_AGAIN: return of setup_back_anim
-0xFF98CD00   # DO_COMBO_FLASH_AGAIN: back from ANIM_CROWD
-0xFF98CD40   # DO_COMBO_FLASH_AGAIN: return of SLEEPK 20
+LIFEBAR::DO_COMBO_FLASH_AGAIN.wake
+DO_COMBO_SOUND
+LIFEBAR::DO_COMBO_SOUND.wake
 SMALL_RUN
 dufus_msg_off
 reset_dufus_msgs

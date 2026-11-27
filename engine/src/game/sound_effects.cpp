@@ -17,6 +17,7 @@ native::Probe trapped("triple_sound: diagnostic trap 29"), muted("triple_sound: 
     preempt("triple_sound: bumps the lowest priority"), outranked("triple_sound: outranked, not played"),
     random_table("table_sound: random sound table"), default_effect("wrtable_sound: use default"),
     no_effect("wrtable_sound: silent move");
+native::Probe p_snd_default("moves (C++): WRSND: the default sound"), p_snd_none("moves (C++): WRSND: no sound");
 native::Probe selected[] = {native::Probe("triple_sound: channel 1"), native::Probe("triple_sound: channel 2"),
                             native::Probe("triple_sound: channel 3"), native::Probe("triple_sound: channel 4")};
 
@@ -132,6 +133,25 @@ bool play_table_sound(gsp_t *c)
         r[A2] = restore_register(c);
     }
     return play_sound_effect(c);
+}
+
+// WRSND resolves a fixed wrestler and sound. A zero in the fallback row suppresses the call.
+bool play_move_sound(gsp_t *c, uint32_t wrestler, uint32_t sound)
+{
+    const auto row = effects.wrestlers + wrestler * 16 * (eq::sound_h::LAST_MOVE + 1);
+    auto &value = c->r[A0];
+    value = rd_word(c, row + sound * 16);
+    set_result_flags(c, value);
+    if (c->n) {
+        native::hit(p_snd_default);
+        value = rd_word(c, effects.defaults + sound * 16);
+        set_result_flags(c, value);
+        if (value == 0) {
+            native::hit(p_snd_none);
+            return true;
+        }
+    }
+    return call_cpp<play_table_sound>(c);
 }
 
 bool play_wrestler_sound(gsp_t *c)

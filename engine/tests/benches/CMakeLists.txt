@@ -127,6 +127,10 @@ add_dependencies(check_getup_meter ladder_fixture)
 target_sources(bench_getup_meter PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 target_compile_definitions(bench_getup_meter PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 
+module_bench(charge_moves release duration)
+add_dependencies(check_charge_moves ladder_fixture)
+target_compile_definitions(bench_charge_moves PRIVATE WWF_BENCH_IMAGES="${bench_images}")
+
 module_bench(wrestler_bounds attached)
 
 module_bench(running_contact separation)

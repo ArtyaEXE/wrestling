@@ -103,16 +103,6 @@ def pupwait_lines():
     return out
 
 
-def charge_lines(existing):
-    inc = open(os.path.join(SRC, "charge_tables.inc")).read()
-    out = []
-    for m in re.finditer(r"\{" + r", ".join([r"0x([0-9A-F]{8})u"] * 6) + r", [^\n]*\"(\w+ [^\"]+)\"\}", inc):
-        for part, a in zip(["#start_over", "#loop1", "wake", "jruc", "#p1"], m.groups()[:5]):
-            if int(a, 16) not in existing:
-                out.append(f"0x{a}   # {m.group(7)}: charge process {part}")
-    return out
-
-
 def rets_blocks_lines(existing):
     inc = open(os.path.join(SRC, "rets_blocks_tables.inc")).read()
     out = []
@@ -141,10 +131,6 @@ def main():
         m = re.match(r"0x([0-9A-Fa-f]{8})", line)
         if m:
             existing.add(int(m.group(1), 16))
-    chg = charge_lines(existing)
-    t += "\n# watchers.cpp: charge processes (tables from tools/charge.py)\n" + "\n".join(chg) + "\n"
-    for line in chg:
-        existing.add(int(line[2:10], 16))
     sleeps = []
     for a, note in re.findall(r"\{0x([0-9A-F]{8})u, \d, \d+, 0x[0-9A-F]{8}u\},  // (\w+)",
                               open(os.path.join(SRC, "sleep_blocks_tables.inc")).read()):

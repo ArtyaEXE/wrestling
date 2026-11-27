@@ -59,7 +59,7 @@ W ws[] = {
 
 struct Addr {
     uint32_t check_secret_moves, keep_attached, master_keep_attached, get_opp_plyrmode,
-        master_sound_table, default_sound_table, pcnt, stand_tbl, royal_rumble, p1rounds,
+        pcnt, stand_tbl, royal_rumble, p1rounds,
         p2rounds, in_finish_move, finish_completed, change_wrestler, worldtlx, start_run_anim, run_speeds, dobuck;
     uint32_t puppet, inair2, dead;
 } A;
@@ -76,7 +76,6 @@ Probe p_move("moves (C++): move_<wrestler>"), p_rets("moves (C++): empty handler
     p_punchblock("moves (C++): mode_block: push him off (#punchblock)"),
     p_block_button("moves (C++): mode_block: a button"),
     p_block_release("moves (C++): mode_block: block let go: mode_normal"),
-    p_snd_default("moves (C++): WRSND: the default sound"), p_snd_none("moves (C++): WRSND: no sound"),
     p_pp("moves (C++): mode_puppet"), p_pp_held("moves (C++): mode_puppet: held by him"),
     p_pp_new("moves (C++): mode_puppet: new arrival"), p_pp_timeout("moves (C++): mode_puppet: let go too long"),
     p_pp_face("moves (C++): mode_puppet: stand up facing down"), p_ia2("moves (C++): mode_inair2"),
@@ -104,20 +103,6 @@ bool anim1a(gsp_t *c, uint32_t script)
     c->r[A0] = script;
     const Frame f(c);
     return change_anim1a(c);
-}
-
-// WRSND (SOUND.H), one sound: the wrestler's own from MASTER_SOUND_TABLE, else the default (none if that is 0).
-bool wrsnd(gsp_t *c, const W &w, uint32_t snd)
-{
-    c->r[A0] = rd_word(c, A.master_sound_table + w.wsnd * 16 * (S::LAST_MOVE + 1) + snd * 16);
-    if (s32(c->r[A0]) < 0) {
-        hit(p_snd_default);
-        if ((c->r[A0] = rd_word(c, A.default_sound_table + snd * 16)) == 0) {
-            hit(p_snd_none);
-            return true;
-        }
-    }
-    return call_cpp<play_table_sound>(c);
 }
 
 // Held by someone (attached to him): follow him; once he lets go, mode normal.
@@ -171,7 +156,7 @@ bool punchblock(gsp_t *c, const W &w)
 {
     hit(p_punchblock);
     setmode(c, P::MODE_NORMAL);
-    return anim1a(c, w.push_anim) && wrsnd(c, w, S::PUSH_T1) && wrsnd(c, w, S::PUSH_T2);
+    return anim1a(c, w.push_anim) && play_move_sound(c, w.wsnd, S::PUSH_T1) && play_move_sound(c, w.wsnd, S::PUSH_T2);
 }
 
 // Blocking: held long with him blocking too, close: push him off. A button: the block's own table (push), unless the
@@ -407,7 +392,7 @@ bool register_moves(const SymbolLookup &sym, std::string &error)
     bind_ladder_match(s);
     bind_life_data(s);
     A = {s("check_secret_moves"), s("keep_attached"), s("master_keep_attached"), s("get_opp_plyrmode"),
-         s("MASTER_SOUND_TABLE"), s("DEFAULT_SOUND_TABLE"), s("PCNT"), s("__blk634#stand_tbl"),
+         s("PCNT"), s("__blk634#stand_tbl"),
          s("royal_rumble"), s("p1rounds"), s("p2rounds"), s("in_finish_move"),
          s("finish_completed"), s("change_wrestler"), s("WORLDTLX"), s("start_run_anim"), s("__blk592#run_speeds"),
          s("__blk592#dobuck"), s("DOINK::mode_puppet"), s("DOINK::mode_inair2"), s("DOINK::mode_dead")};

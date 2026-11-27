@@ -123,10 +123,6 @@ PROGRESS::DO_JASON_CROWD_MOVE.wake
 PROGRESS::DO_TONY_CROWD_MOVE.wake
 PROGRESS::DO_VOGEL_CROWD_MOVE.wake
 PROGRESS::ANIM_CROWD.wake
-dnk_charge_flykick
-0xFFA25DB0   # dnk_charge_flykick: #loop1
-0xFFA25DF0   # dnk_charge_flykick: return of SLEEPK 1 (wake)
-0xFFA25E90   # dnk_charge_flykick: #p1
 dirq_wait
 dirqwlp
 display_blank
@@ -2100,34 +2096,6 @@ bozo_check
 0xFF89B810   # PUPWAITSWITCH BLOCK E
 0xFF89B840   # PUPWAITSWITCH BLOCK F
 
-# watchers.cpp: charge processes (tables from tools/charge.py)
-0xFF9F6F40   # BAM __blk210#loop1: charge process #start_over
-0xFF9F6F70   # BAM __blk210#loop1: charge process #loop1
-0xFF9F6FB0   # BAM __blk210#loop1: charge process wake
-0xFF9F7040   # BAM __blk210#loop1: charge process jruc
-0xFF9F7050   # BAM __blk210#loop1: charge process #p1
-0xFFA0B0F0   # BRET __blk196#loop1: charge process #start_over
-0xFFA0B120   # BRET __blk196#loop1: charge process #loop1
-0xFFA0B160   # BRET __blk196#loop1: charge process wake
-0xFFA0B1F0   # BRET __blk196#loop1: charge process jruc
-0xFFA0B200   # BRET __blk196#loop1: charge process #p1
-0xFFA0B780   # BRET __blk201#loop1: charge process #start_over
-0xFFA0B7B0   # BRET __blk201#loop1: charge process #loop1
-0xFFA0B7F0   # BRET __blk201#loop1: charge process wake
-0xFFA0B880   # BRET __blk201#loop1: charge process jruc
-0xFFA0B890   # BRET __blk201#loop1: charge process #p1
-0xFFA25D80   # DOINK __blk329#loop1: charge process #start_over
-0xFFA25E80   # DOINK __blk329#loop1: charge process jruc
-0xFFA3A200   # RAZOR __blk198#loop1: charge process #start_over
-0xFFA3A230   # RAZOR __blk198#loop1: charge process #loop1
-0xFFA3A270   # RAZOR __blk198#loop1: charge process wake
-0xFFA3A300   # RAZOR __blk198#loop1: charge process jruc
-0xFFA3A310   # RAZOR __blk198#loop1: charge process #p1
-0xFFA69770   # SHAWN __blk296#loop1: charge process #start_over
-0xFFA697A0   # SHAWN __blk296#loop1: charge process #loop1
-0xFFA697E0   # SHAWN __blk296#loop1: charge process wake
-0xFFA69870   # SHAWN __blk296#loop1: charge process jruc
-0xFFA69880   # SHAWN __blk296#loop1: charge process #p1
 
 # rets_blocks.cpp: SLEEPK blocks waking native code (tables from tools/sleep_blocks.py)
 0xFF838250   # sleep block: WRESTLE2
@@ -2804,3 +2772,19 @@ __blk28#left_justify
 print_string
 print_string2
 print_string2b
+
+# Charge processes: public start, tick wake and neckbreaker cooldown.
+bam_charge_neckbreaker
+BAM::__blk210.loop1.wake
+BAM::DONE2?212.wake
+hrt_charge_flying_kick
+BRET::__blk196.loop1.wake
+hrt_charge_face_rake
+BRET::__blk201.loop1.wake
+dnk_charge_flykick
+DOINK::__blk329.loop1.wake
+rzr_charge_slashes
+RAZOR::__blk198.loop1.wake
+shn_charge_suplex
+SHAWN::__blk296.loop1.wake
+ck_ignore_a8

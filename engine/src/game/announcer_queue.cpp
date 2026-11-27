@@ -55,7 +55,7 @@ bool stop_endless_sound(gsp_t *c)
 bool play_crowd_response(gsp_t *c)
 {
     auto &r = c->r;
-    native::push_regs(c, {A0,A1,A3,A5});
+    for (int reg : {A0,A1,A3,A5}) gsp_push(c,c->r[reg]);
     r[A0] = rd_word(c, r[A3] - 16);
     { Frame draw(c); rndrng0(c); }
     r[A4] = gsp_add(c, r[A0] * 64, r[A3], 0);
@@ -74,7 +74,7 @@ bool play_crowd_response(gsp_t *c)
     c->z = (r[A3] & eq::game::C_RANDOM) == 0;
     if (!c->z) r[A4] = observed(c, rd_word(c, r[A0] + 48));
     if (!call(c, crowd.cheer)) return false;
-    native::pop_regs(c, {A5,A3,A1,A0});
+    for (int reg : {A5,A3,A1,A0}) c->r[reg]=gsp_pop(c);
     return true;
 }
 
@@ -165,7 +165,7 @@ bool add_voice(gsp_t *c)
 bool add_voice_if_silent(gsp_t *c)
 {
     auto &r = c->r;
-    native::push_regs(c, {A1,A2});
+    for (int reg : {A1,A2}) gsp_push(c,c->r[reg]);
     r[A1] = gsp_ld(c, queue.write, 1);
     r[A2] = gsp_ld(c, queue.read, 1);
     bool ready = !gsp_sub(c, r[A2], r[A1], 0);
@@ -173,7 +173,7 @@ bool add_voice_if_silent(gsp_t *c)
         if (!call(c, clips.identify)) return false;
         ready = c->c || c->z;
     }
-    native::pop_regs(c, {A2,A1});
+    for (int reg : {A2,A1}) c->r[reg]=gsp_pop(c);
     if (ready) return add_voice(c); // The original falls through to ADD_VOICE.
     native::hit(voice_busy);
     r[A0] = observed(c, ~0u);

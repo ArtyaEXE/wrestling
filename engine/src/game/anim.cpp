@@ -284,10 +284,10 @@ bool start_running(gsp_t *c)
 {
     auto &r = c->r;
     const auto w = r[A13];
-    native::push_l(c, r[A1]);
+    save_register(c, r[A1]);
     r[A1] = 1;
     if (!call_cpp<disable_player_hint>(c)) return false;
-    r[A1] = native::pop_l(c);
+    r[A1] = restore_register(c);
     constexpr auto horizontal = G::MOVE_LEFT | G::MOVE_RIGHT, vertical = G::MOVE_UP | G::MOVE_DOWN;
     auto facing = rd_word(c, w + P::FACING_DIR);
     auto direction = rd_word(c, w + P::STICK_VAL_CUR) & horizontal;
@@ -308,12 +308,12 @@ bool start_running(gsp_t *c)
     r[A1] = facing | (rd_word(c, w + P::NEW_FACING_DIR) & vertical);
     gsp_st(c, w + P::FACING_DIR, 0, r[A1]);
     const auto slot = gsp_add(c, rd_word(c, w + P::WRESTLERNUM) * 32, A.run_anims, 0);
-    r[A0] = native::mov_ld(c, slot, 1);
+    r[A0] = gsp_ld(c, slot, 1);
     if (!call_cpp<change_anim1a>(c)) return false;
-    native::push_l(c, r[A0]);
+    save_register(c, r[A0]);
     if (gsp_sub(c, rd_word(c, r[A13] + P::PLYRMODE), P::MODE_DEAD, 0))
         gsp_st(c, r[A13] + P::PLYRMODE, 0, P::MODE_RUNNING);
-    native::pop_l(c);
+    restore_register(c);
     r[A0] = 1;
     gsp_st(c, r[A13] + P::DELAY_BUTNS, 0, r[A0]);
     return true;
@@ -333,12 +333,12 @@ Next ani_code(gsp_t *c)
     uint32_t *r = c->r;
     r[A0] = arg_long(c);
     save_pc(c);
-    native::push_l(c, r[A10]);
+    save_register(c, r[A10]);
     const auto target = r[A0];
     const auto callback = std::find_if(callbacks.begin(), callbacks.end(),
         [target](const AnimationCallback &item) { return item.address == target; });
     const bool ok = callback == callbacks.end() ? call(c, target) : callback->invoke(c);
-    r[A10] = native::pop_l(c);
+    r[A10] = restore_register(c);
     return ok ? Next::Cmd : Next::Exit;
 }
 // 73: the animation ends (MODE_END).
@@ -618,11 +618,11 @@ Next ani_startattack(gsp_t *c)
 Next ani_shaker(gsp_t *c)
 {
     uint32_t *r = c->r;
-    native::push_l(c,r[A10]);
-    r[A10] = native::mov_ld(c,r[A4],0);
+    save_register(c,r[A10]);
+    r[A10] = rd_word(c,r[A4]);
     r[A4] += c->fs[0];
     if (!call_cpp<start_screen_shake>(c)) return Next::Exit;
-    r[A10] = native::pop_l(c);
+    r[A10] = restore_register(c);
     save_pc(c);
     return Next::Cmd1;
 }
@@ -1765,7 +1765,8 @@ Ran read_script(gsp_t *c)
         wr_word(c, r[A10] + kCount, r[A1]);
         r[A0] = rd_long(c, r[A4]);  // the multi-image object
         r[A4] += 32;
-        r[A0] = native::mov_ld(c, r[A0], 1);
+        r[A0] = gsp_ld(c,r[A0],1);
+        set_result_flags(c,r[A0]);
         wr_long(c, r[A10] + kFrame, r[A0]);
         wr_long(c, r[A10] + kPc, r[A4]);
         return Ran::Done;
@@ -1987,22 +1988,3 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
 }
 
 }  // namespace wwf::game
-
-// The old native code's API (call_leaf: the return address pushed, the routine pops it): adapters to the above.
-namespace wwf::native {
-namespace {
-template <bool (*F)(gsp_t *)>
-bool leaf(gsp_t *c, Blocks &)
-{
-    if (!F(c) || c->stop) return false;
-    leaf_rets(c);
-    return true;
-}
-}  // namespace
-bool animate_wrestler1(gsp_t *c, Blocks &blk) { return leaf<game::animate_wrestler1>(c, blk); }
-bool animate_wrestler2(gsp_t *c, Blocks &blk) { return leaf<game::animate_wrestler2>(c, blk); }
-bool change_anim1(gsp_t *c, Blocks &blk) { return leaf<game::change_anim1>(c, blk); }
-bool change_anim1a(gsp_t *c, Blocks &blk) { return leaf<game::change_anim1a>(c, blk); }
-bool change_anim2(gsp_t *c, Blocks &blk) { return leaf<game::change_anim2>(c, blk); }
-bool change_anim2a(gsp_t *c, Blocks &blk) { return leaf<game::change_anim2a>(c, blk); }
-}  // namespace wwf::native

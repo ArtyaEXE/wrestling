@@ -149,30 +149,31 @@ void bind_player_hints(const Symbols &s)
 bool disable_player_hint(gsp_t *c)
 {
     auto &r = c->r;
-    native::push_regs(c, {A0,A2,A3});
+    for (int reg : {A0,A2,A3}) gsp_push(c,c->r[reg]);
     gsp_sub(c, rd_word(c, r[A13] + eq::plyr::PLYRNUM), 2, 0);
     if (c->n ^ c->v) {
         native::hit(hint_disabled);
         const auto side = gsp_rd(c, r[A13] + eq::plyr::PLYR_SIDE, 8) != 0;
         r[A1] = gsp_sub(c, r[A1], 1, 0);
-        const auto flags = native::mov_ld(c, hints[side], 1);
+        const auto flags = gsp_ld(c, hints[side], 1);
+        set_result_flags(c,flags);
         const auto bit = gsp_sll(c, 1, r[A1] & 31);
         const auto active = flags & ~bit;
         c->z = active == 0;
         gsp_st(c, hints[side], 1, active);
     } else native::hit(hint_drone);
-    native::pop_regs(c, {A3,A2,A0});
+    for (int reg : {A3,A2,A0}) c->r[reg]=gsp_pop(c);
     return true;
 }
 
 static int reset_player_hints(gsp_t *c)
 {
     auto &r = c->r;
-    native::push_l(c, r[A0]);
-    native::push_l(c, r[A1]);
+    save_register(c, r[A0]);
+    save_register(c, r[A1]);
     gsp_st(c, hints[r[A0] != 0], 1, 0xf);
-    r[A1] = native::pop_l(c);
-    r[A0] = native::pop_l(c);
+    r[A1] = restore_register(c);
+    r[A0] = restore_register(c);
     return returns(c);
 }
 

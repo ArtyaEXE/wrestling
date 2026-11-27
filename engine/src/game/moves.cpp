@@ -304,7 +304,7 @@ bool mode_dead(gsp_t *c, const W &)
         if (buck) {
             r[A8] = r[A13];
             { Frame frame(c); check_combo_meter(c); }
-            buck = !native::is_lt(c) && (r[A14] = my(c, P::INRING)) == 0 &&
+            buck = !(c->n ^ c->v) && (r[A14] = my(c, P::INRING)) == 0 &&
                    (r[A14] = rd_word(c, A.in_finish_move)) == 0 && (r[A14] = rd_word(c, A.finish_completed)) == 0;
         }
         if (!buck) {

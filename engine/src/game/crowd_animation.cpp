@@ -117,7 +117,7 @@ int wait_spectator(gsp_t *c, const Spectator &actor)
 int repeat_combo_flash(gsp_t *c)
 {
     native::hit(flash_again);
-    c->r[A1] = native::mov(c, combo.script);
+    c->r[A1] = combo.script;
     { const Frame frame(c); if (!setup_crowd_animation(c, combo.script)) return 1; }
     gsp_add(c, combo.after - 0x60, 0x60, 0); // JSRP leaves the flags from computing its return address.
     return start_crowd_animation(c, combo.after);
@@ -126,10 +126,12 @@ int repeat_combo_flash(gsp_t *c)
 int start_combo_flash(gsp_t *c)
 {
     auto &r = c->r;
-    r[A0] = native::mov(c, combo.palette);
+    r[A0] = combo.palette;
     if (!call_cpp<get_foreground_palette>(c)) return 1;
     gsp_st(c, r[A8] + eq::display::OPAL, 0, r[A0]);
-    r[A1] = native::mov_ld(c, r[A8] + eq::display::OCTRL, 0) & ~eq::display::M_FLIPH;
+    r[A1] = rd_word(c,r[A8] + eq::display::OCTRL);
+    set_result_flags(c,r[A1]);
+    r[A1] &= ~eq::display::M_FLIPH;
     c->z = r[A1] == 0;
     gsp_st(c, r[A8] + eq::display::OCTRL, 0, r[A1]);
     return repeat_combo_flash(c);
@@ -138,7 +140,7 @@ int start_combo_flash(gsp_t *c)
 int play_combo_sound(gsp_t *c)
 {
     native::hit(combo_sound);
-    c->r[A0] = native::mov(c, 3);
+    c->r[A0] = 3;
     if (!call(c, combo.sound)) return 1;
     return die(c, combo.die);
 }

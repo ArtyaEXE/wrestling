@@ -181,7 +181,7 @@ void bind_health_adjustment(const Symbols &s)
 bool adjust_health(gsp_t *c)
 {
     auto &r = c->r;
-    native::push_regs(c, {A1, A3, A4, A5, A8, A10, A13});
+    for (int reg : {A1, A3, A4, A5, A8, A10, A13}) gsp_push(c,c->r[reg]);
     gsp_st(c, health.actual, 0, r[A1]);
     if (r[A1] == 1 && rd_word(c, health.rumble)) {
         native::hit(shared);
@@ -222,7 +222,7 @@ bool adjust_health(gsp_t *c)
         native::hit(killed);
         flash_wrestling_screen(c, FlashColor::red);
     }
-    native::pop_regs(c, {A13, A10, A8, A5, A4, A3, A1});
+    for (int reg : {A13, A10, A8, A5, A4, A3, A1}) c->r[reg]=gsp_pop(c);
     c->c = dead;
     return true;
 }

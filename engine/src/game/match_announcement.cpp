@@ -14,6 +14,7 @@ namespace D = eq::display;
 namespace G = eq::game;
 constexpr auto text_id = G::CLSNEUT | G::TYPTEXT | G::SUBTXT;
 constexpr auto caption_id = G::CLSNEUT | G::TYPTEXT | G::SUBMES1;
+// The title and digit pointers and layout measurements survive in the original process context.
 enum { label = B0+3, ones, tens, hundreds, width, x };
 struct {
     uint32_t entry, status, halt, count, objects, foreground, time, start_time;
@@ -88,7 +89,8 @@ bool make_caption(gsp_t *c)
     if (final) native::hit(championship);
     r[A2] = rd_long(c,match.captions + (final ? 32 : 0));
     r[B0] = match.caption_palette; r[A3] = 0x1801; r[A4] = eq::sys::DMAWNZ | D::M_SCRNREL;
-    r[A5] = native::mov(c,caption_id);
+    r[A5] = caption_id;
+    set_result_flags(c,r[A5]);
     r[A6] = r[A7] = 0; c->z = 1;
     gsp_push(c,match.caption_return);
     if (!begin_palette_object(c)) return false;
@@ -96,29 +98,32 @@ bool make_caption(gsp_t *c)
     r[A14] = match.foreground;
     r[A0] = text_id;
     r[A2] = caption_id;
-    while ((r[A14] = native::mov_ld(c,r[A14],1)) != 0) {
+    while ((r[A14] = gsp_ld(c,r[A14],1)) != 0) {
         r[A1] = rd_word(c,r[A14] + D::OID);
         if (gsp_sub(c,r[A1],caption_id,0) && gsp_sub(c,r[A1],text_id,0)) continue;
         wr_long(c,r[A11],r[A14]); r[A11] += c->fs[1];
     }
+    set_result_flags(c,r[A14]);
     return true;
 }
 
 int start_slide(gsp_t *c, bool entering)
 {
-    c->r[A0] = native::mov(c,0xb6);
+    c->r[A0] = 0xb6;
     if (!call(c,match.sound)) return 1; // triple_sound still uses Blocks.
-    c->r[A10] = native::mov(c, entering ? 32 : 22);
+    c->r[A10] = entering ? 32 : 22;
+    set_result_flags(c,c->r[A10]);
     return sleep(c,match.sleep,1,entering ? match.enter_wake : match.exit_wake);
 }
 
 int introduce(gsp_t *c)
 {
     auto &r = c->r;
-    r[A3] = native::mov(c,eq::sound::CROWD_CHEER_0);
+    r[A3] = eq::sound::CROWD_CHEER_0;
     if (!call_cpp<send_sound_word>(c)) return 1;
     wr_long(c,r[A13]+eq::mproc::PDATA,0);
-    r[A0] = native::mov_ld(c,match.status,0);
+    r[A0] = rd_word(c,match.status);
+    set_result_flags(c,r[A0]);
     if (!r[A0]) {
         native::hit(attract);
         wr_word(c,match.halt,0);
@@ -145,7 +150,8 @@ int scroll(gsp_t *c, bool entering)
     const auto target = (entering ? 200u : 0xfeb0u) << 16;
     r[A0] = gsp_sra(c,gsp_sub(c,target,r[A1],0),3);
     for (;;) {
-        r[A8] = native::mov_ld(c,r[A11],1);
+        r[A8] = gsp_ld(c,r[A11],1);
+        set_result_flags(c,r[A8]);
         r[A11] += c->fs[1];
         if (!r[A8]) break;
         const auto pos = r[A8] + D::OXVAL;
@@ -161,17 +167,18 @@ int scroll(gsp_t *c, bool entering)
         if (!create(c,G::SOUND_PID,match.bell)) return 1;
         if (!call_cpp<remove_including_protected>(c,{{A0,G::PU_CHECK_PID}}) ||
             !create(c,0,match.options)) return 1;
-        r[A10] = native::mov(c,80);
+        r[A10] = 80;
         return start_attract_button_wait(c,match.wait_return);
     }
-    r[A0] = native::mov_ld(c,r[A13]+eq::mproc::PDATA,1);
+    r[A0] = gsp_ld(c,r[A13]+eq::mproc::PDATA,1);
     gsp_push(c,match.kill_return);
     if (!remove_process(c)) return 1;
     gsp_pop(c);
     wr_word(c,match.halt,0);
     { Frame remove(c); delete_objects_by_id(c,text_id); }
     { Frame remove(c); delete_objects_by_id(c,caption_id); }
-    r[A14] = native::mov_ld(c,match.time,1);
+    r[A14] = gsp_ld(c,match.time,1);
+    set_result_flags(c,r[A14]);
     wr_long(c,match.start_time,r[A14]);
     return die(c,match.die);
 }

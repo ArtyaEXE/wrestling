@@ -14,7 +14,8 @@ void wait_for_sound_board(gsp_t *c)
     r[A4] = 130;
     do {
         const auto address=gsp_add(c,rd_long(c,port.status),eq::sys::B_SIRQ-7,0);
-        r[A1]=native::mov(c,gsp_sext(gsp_rd(c,address,8),8));
+        r[A1]=gsp_sext(gsp_rd(c,address,8),8);
+        set_result_flags(c,r[A1]);
         if (c->n) return;
         native::hit(busy);
     } while (--r[A4]);
@@ -27,18 +28,24 @@ bool send_sound_word(gsp_t *c)
     auto &r=c->r;
     for (int reg : {A0,A1,A2,A3,A4}) gsp_push(c,r[reg]);
     const auto command=r[A3];
-    r[A0]=native::mov_ld(c,port.muted,0);
-    if (r[A0]) native::hit(suppressed);
-    else if (native::mov(c,command) & 0x80000000u) native::hit(negative);
-    else {
+    r[A0]=rd_word(c,port.muted);
+    if (r[A0]) {
+        native::hit(suppressed);
+        set_result_flags(c,r[A0]);
+    } else if (command & 0x80000000u) {
+        native::hit(negative);
+        set_result_flags(c,command);
+    } else {
         r[A0]=command;
         r[A3]=gsp_srl(c,gsp_sll(c,command,16),24);
-        r[A4]=native::mov_ld(c,port.output,1);
+        r[A4]=gsp_ld(c,port.output,1);
+        set_result_flags(c,r[A4]);
         gsp_st(c,r[A4],0,r[A3]);
         r[A2]=0;
         { Frame poll(c); wait_for_sound_board(c); }
         r[A0]=gsp_srl(c,gsp_sll(c,r[A0],24),24);
-        r[A4]=native::mov_ld(c,port.output,1);
+        r[A4]=gsp_ld(c,port.output,1);
+        set_result_flags(c,r[A4]);
         gsp_st(c,r[A4],0,r[A0]);
         { Frame poll(c); wait_for_sound_board(c); }
     }

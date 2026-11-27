@@ -128,12 +128,12 @@ void arm_comeback(gsp_t *c)
         }
     }
     native::hit(comeback_armed);
-    native::push_l(c, r[A0]);
-    native::push_l(c, r[A10]);
+    save_register(c, r[A0]);
+    save_register(c, r[A10]);
     const auto slot = gsp_add(c, r[A10] * 32, life.comeback, 0);
     gsp_st(c, slot, 1, 1);
-    r[A10] = native::pop_l(c);
-    r[A0] = native::pop_l(c);
+    r[A10] = restore_register(c);
+    r[A0] = restore_register(c);
 }
 
 void check_combo_meter(gsp_t *c)

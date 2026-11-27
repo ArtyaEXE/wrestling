@@ -103,7 +103,8 @@ void do_roll(gsp_t *c)
     r[A0] = load(c, r[A13] + P::OBJ_ZPOSINT);
     bool roll = true;
     if ((r[A14] = load(c, r[A13] + P::Z_BOUND)) != 0) {
-        r[A14] = native::abs_(c, gsp_sub(c, r[A14], r[A0], 0));
+        const auto distance = r[A14] - r[A0];
+        r[A14] = (distance >> 31) ? 0u-distance : distance;
         if (gsp_sub(c, r[A14], 6, 0), le(c)) roll = false;
     }
     if (roll) {
@@ -276,15 +277,15 @@ void rndrng0(gsp_t *c)
 bool change_image(gsp_t *c)
 {
     uint32_t *r = c->r;
-    native::push_l(c,r[A2]);
-    native::push_l(c,r[A3]);
+    save_register(c,r[A2]);
+    save_register(c,r[A3]);
     gsp_sub(c, r[A0], eq::sys::ROM, 0);
     if (c->c) {
         hit(p_image_error);
         if (!report_error(c, A.image_error, 2, 2)) return false;
     } else {
         r[A2] = r[A0];
-        r[A3] = native::mov(c,r[A1]);
+        r[A3] = r[A1];
         gsp_st(c, r[A8] + kOimg, 1, r[A2]);
         gsp_st(c, r[A8] + kOsize, 1, gsp_ld(c, r[A2] + kIsize, 1));
         gsp_st(c, r[A8] + kOsag, 1, gsp_ld(c, r[A2] + kIsag, 1));
@@ -299,8 +300,8 @@ bool change_image(gsp_t *c)
         c->fs[0] = 16;  // setf 16,1,0
         c->fe[0] = 1;
     }
-    r[A3] = native::pop_l(c);
-    r[A2] = native::pop_l(c);
+    r[A3] = restore_register(c);
+    r[A2] = restore_register(c);
     return true;
 }
 

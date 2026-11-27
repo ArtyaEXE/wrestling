@@ -155,9 +155,10 @@ void overlap_collision(gsp_t *c)
 
 bool register_collision(const SymbolLookup &sym, std::string &error)
 {
-    entry_addr = native::need(sym, "set_collision_boxes", error);
-    OV.entry = native::need(sym, "overlap_collision", error);
-    OV.process_ptrs = native::need(sym, "process_ptrs", error);
+    const Symbols s{sym,error};
+    entry_addr = s("set_collision_boxes");
+    OV.entry = s("overlap_collision");
+    OV.process_ptrs = s("process_ptrs");
     if (!error.empty()) return false;
     if (!gsp_native_register(entry_addr, 1, entry, "set_collision_boxes (C++)") ||
         !gsp_native_register(OV.entry, 1, overlap_entry, "overlap_collision (C++)")) {

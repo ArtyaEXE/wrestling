@@ -68,7 +68,8 @@ uint32_t live_teams(gsp_t *c)
         last = rd_word(c,player + eq::plyr::PLYR_SIDE);
         bits |= last ? 2u : 1u;
     }
-    c->r[A0] = native::mov(c,bits);
+    c->r[A0] = bits;
+    set_result_flags(c,bits);
     return bits;
 }
 

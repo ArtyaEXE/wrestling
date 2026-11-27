@@ -1,5 +1,6 @@
 // Adapters used by legacy call_leaf callers of the rewritten game routines.
 #include "game/game.h"
+#include "native/native.h"
 
 namespace wwf::native {
 namespace {
@@ -31,5 +32,12 @@ bool cpp_leaf_b(gsp_t *c)
 
 bool rndrng0(gsp_t *c, Blocks &) { return cpp_leaf<game::rndrng0>(c); }
 bool change_image(gsp_t *c, Blocks &) { return cpp_leaf_b<game::change_image>(c); }
+
+bool animate_wrestler1(gsp_t *c, Blocks &) { return cpp_leaf_b<game::animate_wrestler1>(c); }
+bool animate_wrestler2(gsp_t *c, Blocks &) { return cpp_leaf_b<game::animate_wrestler2>(c); }
+bool change_anim1(gsp_t *c, Blocks &) { return cpp_leaf_b<game::change_anim1>(c); }
+bool change_anim1a(gsp_t *c, Blocks &) { return cpp_leaf_b<game::change_anim1a>(c); }
+bool change_anim2(gsp_t *c, Blocks &) { return cpp_leaf_b<game::change_anim2>(c); }
+bool change_anim2a(gsp_t *c, Blocks &) { return cpp_leaf_b<game::change_anim2a>(c); }
 
 }  // namespace wwf::native

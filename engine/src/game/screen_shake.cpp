@@ -56,12 +56,12 @@ int wake(gsp_t *c)
 bool start_screen_shake(gsp_t *c)
 {
     auto &r = c->r;
-    native::mov(c,r[A10]);
-    if (c->n || c->z) {
+    if (static_cast<int32_t>(r[A10]) <= 0) {
+        set_result_flags(c,r[A10]);
         native::hit(ignored);
         return true;
     }
-    r[A0] = native::mov_ld(c,shake.active,0);
+    r[A0] = rd_word(c,shake.active);
     if (r[A0]) {
         native::hit(replaced);
         if (!call_cpp<remove_process_class>(c,{{A0,eq::game::SHAKE_PID}})) return false;

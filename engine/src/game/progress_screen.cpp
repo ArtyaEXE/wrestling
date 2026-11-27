@@ -137,7 +137,7 @@ bool submit_dma(gsp_t *c)
         wr_long(c, c->r[A4], c->r[r]);
     }
     c->r[kQueued] = gsp_add(c, c->r[kQueued], 1, 0);
-    if (native::is_gt(c)) {
+    if (!(c->n ^ c->v) && !c->z) {
         hit(queued);
         return true;
     }

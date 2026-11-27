@@ -36,12 +36,12 @@ int slide_end_objects(gsp_t *c)
     auto &r = c->r;
     const auto data = r[A13] + eq::mproc::PDATA;
     for (auto [offset, reg] : {std::pair{0x140u, A10}, std::pair{0x100u, A9}}) {
-        r[A0] = native::mov_ld(c, data + offset, 1);
+        r[A0] = gsp_ld(c,data + offset,1);
         if (!r[A0]) { native::hit(no_extra); continue; }
-        native::push_l(c, r[A8]);
+        save_register(c, r[A8]);
         r[A8] = r[reg];
         { Frame call(c); approach_target(c); }
-        r[A8] = native::pop_l(c);
+        r[A8] = restore_register(c);
     }
     r[A0] = gsp_ld(c, data + 0x120, 1);
     { Frame call(c); approach_target(c); }
@@ -53,7 +53,8 @@ int slide_end_objects(gsp_t *c)
 int continue_end_slide(gsp_t *c)
 {
     auto &r = c->r;
-    r[A3] = native::mov_ld(c, r[A12], 1);
+    r[A3] = gsp_ld(c,r[A12],1);
+    set_result_flags(c,r[A3]);
     r[A12] += c->fs[1];
     if (--r[A3]) return slide_end_objects(c);
     native::hit(slide_complete);
@@ -67,7 +68,7 @@ int continue_end_slide(gsp_t *c)
 bool move_message_parts(gsp_t *c)
 {
     auto &r = c->r;
-    native::push_l(c, r[A8]);
+    save_register(c, r[A8]);
     distance_step(c);
     offset_sprite(c);
     // Without a second sprite the original skips all optional parts.
@@ -77,7 +78,7 @@ bool move_message_parts(gsp_t *c)
             if (r[A8]) { native::hit(group_part); offset_sprite(c); }
         }
     }
-    r[A8] = native::pop_l(c);
+    r[A8] = restore_register(c);
     return true;
 }
 
@@ -87,7 +88,7 @@ bool register_message_motion(const SymbolLookup &sym, std::string &error)
     motion = {s("PRCSLP"), s("LIFEBAR::NOTHING_IN_A9.wake"), s("MOVE_THIS")};
     const auto start = s("ZIP_HIM_ON"), bars = s("MOVE_BARS"), part = s("MOVE_THIS_PART");
     if (!error.empty()) return false;
-    if (!gsp_native_register(start,1,[](gsp_t *c){ c->r[A3] = native::mov(c, slide_ticks); return slide_end_objects(c); },"ZIP_HIM_ON") ||
+    if (!gsp_native_register(start,1,[](gsp_t *c){ c->r[A3] = slide_ticks; return slide_end_objects(c); },"ZIP_HIM_ON") ||
         !gsp_native_register(motion.wake,1,continue_end_slide,"ZIP_HIM_ON: next tick") ||
         !gsp_native_register(motion.after_return,1,[](gsp_t *c){ approach_target(c); return returns(c); },"MOVE_THIS") ||
         !gsp_native_register(bars,1,[](gsp_t *c){ move_message_parts(c); return returns(c); },"MOVE_BARS") ||

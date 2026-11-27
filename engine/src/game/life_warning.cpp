@@ -41,7 +41,7 @@ int check_wrestlers(gsp_t *c)
 
 int paint_warning(gsp_t *c, bool red)
 {
-    c->r[A0] = native::mov(c, red ? warning.red : warning.white);
+    c->r[A0] = red ? warning.red : warning.white;
     if (!call_cpp<get_foreground_palette>(c)) return 1;
     gsp_st(c, c->r[A8] + eq::display::OPAL, 0, c->r[A0]);
     if (red) return sleep(c, warning.sleep, 4, warning.white_wake);
@@ -60,7 +60,8 @@ bool drone_has_teammate(gsp_t *c)
     r[A4] = rd_word(c, r[A0] + P::PLYR_SIDE);
     r[A1] = warning.roster + 2*32;
     for (r[A2] = eq::game::NUM_WRES-2; r[A2]; --r[A2]) {
-        r[A3] = native::mov_ld(c, r[A1], 1);
+        r[A3] = gsp_ld(c,r[A1],1);
+        set_result_flags(c,r[A3]);
         r[A1] += c->fs[1];
         if (!r[A3]) return false;
         if (!gsp_sub(c, r[A3], r[A0], 0)) continue;
@@ -78,11 +79,15 @@ int start_warning(gsp_t *c)
         return die(c, warning.die);
     }
     { Frame frame(c); arm_comeback(c); }
-    r[A0] = native::mov(c, 0xb9); // danger_snd
+    r[A0] = 0xb9; // danger_snd
     if (!call(c, warning.sample)) return 1;
     bool final;
     { Frame frame(c); final = eight_on_one(c); }
-    if (final || (r[A14] = native::mov_ld(c, warning.rumble, 0))) {
+    if (!final) {
+        r[A14] = rd_word(c,warning.rumble);
+        set_result_flags(c,r[A14]);
+    }
+    if (final || r[A14]) {
         native::hit(sound_only);
         return die(c, warning.die);
     }
@@ -99,7 +104,8 @@ int start_warning(gsp_t *c)
     r[A1] = 0x18u << 16;
     r[A3] = kLifebarNameZ;
     r[A4] = eq::sys::DMAWNZ | eq::display::M_3D | eq::display::M_SCRNREL;
-    r[A5] = native::mov(c, eq::game::CLSDEAD);
+    r[A5] = eq::game::CLSDEAD;
+    set_result_flags(c,r[A5]);
     r[A6] = r[A7] = 0; c->z = 1;
     gsp_push(c, warning.after_new);
     if (!begin_object(c)) return 1;

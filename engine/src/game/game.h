@@ -13,7 +13,7 @@
 #include <utility>
 
 #include "cpu/gsp.h"
-#include "native/native.h"
+#include "native/interface.h"
 
 namespace wwf::game {
 
@@ -26,6 +26,27 @@ inline uint32_t rd_word(gsp_t *c, uint32_t a) { return gsp_ld(c, a, 0); }
 inline uint32_t rd_long(gsp_t *c, uint32_t a) { return gsp_rd(c, a, 32); }
 inline void wr_word(gsp_t *c, uint32_t a, uint32_t v) { gsp_wr(c, a, 16, v & 0xFFFFu); }
 inline void wr_long(gsp_t *c, uint32_t a, uint32_t v) { gsp_wr(c, a, 32, v); }
+
+// Some synchronous callers and process wakes consume these result flags. Carry survives.
+inline void set_result_flags(gsp_t *c, uint32_t value)
+{
+    GSP_NZ(c, value);
+    c->v = 0;
+}
+
+// Single-register saves use field 1, whose width can differ from a 32-bit call frame.
+inline void save_register(gsp_t *c, uint32_t value)
+{
+    c->r[SP] -= c->fs[1];
+    gsp_st(c, c->r[SP], 1, value);
+}
+inline uint32_t restore_register(gsp_t *c)
+{
+    const auto value = gsp_ld(c, c->r[SP], 1);
+    c->r[SP] += c->fs[1];
+    set_result_flags(c, value);
+    return value;
+}
 
 // The process running now (A13) and its fields (MPROC.EQU).
 struct Process {
@@ -111,7 +132,9 @@ inline void push_process_return(gsp_t *c, uint32_t parent)
 inline int sleep(gsp_t *c, uint32_t prcslp, uint32_t ticks, uint32_t wake)
 {
     c->r[A0] = ticks;
-    return native::call_original(c, prcslp, wake);
+    gsp_push(c, wake);
+    c->pc = prcslp;
+    return 1;
 }
 
 // SLOOP jumps to PRCLSP with its wake address in A7. No return address is pushed.

@@ -18,12 +18,13 @@ native::Probe painted("blink_font: match title text"), skipped("blink_font: unre
 int show_title_color(gsp_t *c, bool red)
 {
     auto &r = c->r;
-    r[A0] = native::mov(c, red ? title.red : title.white);
+    r[A0] = red ? title.red : title.white;
     if (!call_cpp<get_foreground_palette>(c)) return 1;
     constexpr auto text = eq::game::CLSNEUT | eq::game::TYPTEXT | eq::game::SUBMES1;
     r[A11] = title.objects;
     for (;;) {
-        r[A8] = native::mov_ld(c, r[A11], 1);
+        r[A8] = gsp_ld(c,r[A11],1);
+        set_result_flags(c,r[A8]);
         r[A11] += c->fs[1];
         if (!r[A8]) break;
         r[A14] = rd_word(c, r[A8] + eq::display::OID);
@@ -37,7 +38,7 @@ int show_title_color(gsp_t *c, bool red)
 
 int begin_blinks(gsp_t *c)
 {
-    c->r[A10] = native::mov(c, 20);
+    c->r[A10] = 20;
     return show_title_color(c, true);
 }
 
@@ -78,11 +79,11 @@ int start_round_display(gsp_t *c)
         return true;
     };
     if (!sprite(round_display.plate, round_display.plate_palette, 0x1800)) return 1;
-    native::push_l(c, r[A8]);
+    save_register(c, r[A8]);
     const auto number = rd_word(c, round_display.number);
     const auto index = number >= 1 && number <= 3 ? number-1 : 3;
     if (!sprite(round_display.digits[index], round_display.digit_palette, 0x1801)) return 1;
-    r[A9] = native::pop_l(c);
+    r[A9] = restore_register(c);
     r[A10] = 20;
     return slide_round(c, true);
 }
@@ -98,7 +99,7 @@ int continue_round_display(gsp_t *c, bool entering)
     gsp_push(c, round_display.after_digit);
     if (!delete_object(c, r[A8])) return 1;
     gsp_pop(c);
-    r[A0] = native::mov(c, r[A9]);
+    r[A0] = r[A9];
     gsp_push(c, round_display.after_plate);
     if (!delete_object(c, r[A0])) return 1;
     gsp_pop(c);
@@ -111,7 +112,8 @@ bool create_title_sprite(gsp_t *c)
 {
     auto &r = c->r;
     r[A4] = eq::sys::DMAWNZ | eq::display::M_SCRNREL;
-    r[A5] = native::mov(c, eq::game::CLSNEUT | eq::game::TYPTEXT | eq::game::SUBTXT);
+    r[A5] = eq::game::CLSNEUT | eq::game::TYPTEXT | eq::game::SUBTXT;
+    set_result_flags(c,r[A5]);
     r[A6] = r[A7] = 0;
     c->z = 1;
     gsp_push(c, round_display.after_create);

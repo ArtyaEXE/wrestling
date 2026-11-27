@@ -154,6 +154,7 @@ add_library(wwf_runtime OBJECT
   src/game/score_attract.cpp
   src/game/high_scores.cpp
   src/game/palette.cpp
+  src/game/palette_slots.cpp
   src/game/screen_transition.cpp
   src/game/secret.cpp
   ${WWF_XLAT_DIR}/eq.h

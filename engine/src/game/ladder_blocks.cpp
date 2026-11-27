@@ -112,7 +112,7 @@ int slide_wake(gsp_t *c)
     if (--c->r[A8]) return open_slide(c);
     return sleep(c, prcslp, 1, opening_finish);
 }
-constexpr uint32_t kBlockPalette = 128, kPaletteStride = 64, kDmaPalette = 32;
+constexpr uint32_t kBlockPalette = 128;
 uint32_t initial_table, palette_slots, get_palette;
 Probe layout("INIT_BLOC: layout"), image_block("INIT_BLOC_STUFF: image"), new_slot("GET_PAL_BLOC: new palette"),
     existing_slot("GET_PAL_BLOC: reuse"), full_slots("GET_PAL_BLOC: full table");
@@ -122,8 +122,8 @@ Probe layout("INIT_BLOC: layout"), image_block("INIT_BLOC_STUFF: image"), new_sl
 bool get_ladder_palette_slot(gsp_t *c)
 {
     const auto requested = c->r[A0];
-    for (unsigned index = 0; index < 26; ++index) {
-        const auto slot = palette_slots + index * kPaletteStride;
+    for (unsigned index = 0; index < eq::progress_asm::NUM_PAL_BLOC; ++index) {
+        const auto slot = palette_slots + index * eq::progress_asm::P_SIZE;
         const auto palette = rd_long(c, slot);
         if (!palette) {
             hit(new_slot);
@@ -131,10 +131,10 @@ bool get_ladder_palette_slot(gsp_t *c)
             // GET_PAL_BLOC saves A1, A3 and A4. The palette allocator sees three extra stack slots.
             const auto a1 = c->r[A1], a3 = c->r[A3], a4 = c->r[A4];
             c->r[A1] = 0;
-            c->r[A3] = 26 - index;
+            c->r[A3] = eq::progress_asm::NUM_PAL_BLOC - index;
             c->r[A4] = slot;
             if (!call(c, get_palette, {}, 4)) return false;
-            wr_word(c, slot + kDmaPalette, c->r[A0]);
+            wr_word(c, slot + eq::progress_asm::P_DMA_PAL_VAL, c->r[A0]);
             c->r[A1] = a1;
             c->r[A3] = a3;
             c->r[A4] = a4;
@@ -142,7 +142,7 @@ bool get_ladder_palette_slot(gsp_t *c)
             hit(existing_slot);
             c->c = 0;
         } else {
-            gsp_add(c, slot, kPaletteStride, 0);
+            gsp_add(c, slot, eq::progress_asm::P_SIZE, 0);
             continue;
         }
         c->r[A0] = slot;
@@ -263,7 +263,7 @@ int close_screen(gsp_t *c)
         !create(c, eq::game::PU_CHECK_PID, door.powerup)) return 1;
     wr_long(c, door.shake, 0);
     wr_long(c, door.display, door.renderer);
-    for (unsigned i = 0; i < 26; ++i) wr_long(c, palette_slots + i * kPaletteStride, 0);
+    for (unsigned i = 0; i < eq::progress_asm::NUM_PAL_BLOC; ++i) wr_long(c, palette_slots + i * eq::progress_asm::P_SIZE, 0);
     wr_word(c, door.ignore, 1);
     // INIT_BLOC returns the first logo slot in A2.
     {

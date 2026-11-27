@@ -114,99 +114,6 @@ bool pal_getf_entry(gsp_t *c, Blocks &blk)
     return pal_getf_at(c, blk, A);
 }
 
-// pal_clean: every palette slot (but the first) no object (OBJLST, BAKLST) uses is freed - unless IGNORE_SPECIAL and
-// IGNORE_THIS_PAL (the original's, with a native continuation) keep it. Every loop block is an entry.
-constexpr uint32_t PC_ENTRY = 0xFF814CB0u, PC_LP = 0xFF814D40u, PC_CP20 = 0xFF814D80u, PC_NEXT1 = 0xFF814DC0u,
-                   PC_CP30 = 0xFF814DE0u, PC_CP50 = 0xFF814E20u, PC_NEXT2 = 0xFF814E60u, PC_CP60 = 0xFF814E80u,
-                   PC_R_IGNORE = 0xFF814F00u, PC_CP70A = 0xFF814F10u, PC_CP80 = 0xFF814F30u, PC_CP90 = 0xFF814F50u,
-                   IGNORE_THIS_PAL = 0xFF9AA710u, OBJLST_A = 0x01000060u, BAKLST_A = 0x010000A0u,
-                   IGNORE_SPECIAL = 0x011B47F0u;
-Probe p_pc("pal_clean"), p_pc_free("pal_clean: a palette freed"), p_pc_ign("pal_clean: IGNORE_THIS_PAL (the original)");
-bool pal_clean_at(gsp_t *c, Blocks &blk, uint32_t at)
-{
-    switch (at) {
-    case PC_ENTRY: break;
-    case PC_LP: goto lp;
-    case PC_CP20: goto cp20;
-    case PC_NEXT1: goto next1;
-    case PC_CP30: goto cp30;
-    case PC_CP50: goto cp50;
-    case PC_NEXT2: goto next2;
-    case PC_CP60: goto cp60;
-    case PC_R_IGNORE: goto r_ignore;
-    case PC_CP70A: goto cp70a;
-    case PC_CP80: goto cp80;
-    case PC_CP90: goto cp90;
-    default: return false;
-    }
-    hit(p_pc);
-    LEAF_BLK(PC_ENTRY, 4);
-    push_regs(c, {A0, A2, A3, A4});
-    c->r[A2] = mov(c, PALRAM + 0x20);                               // PALRAM+PALRSIZ
-    c->r[A3] = mov(c, NUMPAL - 1);
-    c->r[A4] = mov(c, 0x101);
-lp:
-    LEAF_BLK(PC_LP, 2);
-    c->r[A0] = mov_ld(c, OBJLST_A, 1);
-    if (c->z) goto cp30;
-cp20:
-    LEAF_BLK(PC_CP20, 3);
-    c->r[A14] = mov_ld(c, c->r[A0] + 0x150, 0);                     // OPAL
-    gsp_sub(c, c->r[A4], c->r[A14], 0);                             // cmp a14,a4
-    if (c->z) goto cp80;
-next1:
-    LEAF_BLK(PC_NEXT1, 2);
-    c->r[A0] = mov_ld(c, c->r[A0], 1);
-    if (!c->z) goto cp20;
-cp30:
-    LEAF_BLK(PC_CP30, 2);
-    c->r[A0] = mov_ld(c, BAKLST_A, 1);
-    if (c->z) goto cp60;
-cp50:
-    LEAF_BLK(PC_CP50, 3);
-    c->r[A14] = mov_ld(c, c->r[A0] + 0x150, 0);
-    gsp_sub(c, c->r[A4], c->r[A14], 0);                             // cmp a14,a4
-    if (c->z) goto cp80;
-next2:
-    LEAF_BLK(PC_NEXT2, 2);
-    c->r[A0] = mov_ld(c, c->r[A0], 1);
-    if (!c->z) goto cp50;
-cp60:
-    LEAF_BLK(PC_CP60, 2);
-    c->r[A14] = mov_ld(c, IGNORE_SPECIAL, 0);
-    if (c->z) goto cp70a;
-    hit(p_pc_ign);
-    LEAF_BLK(0xFF814EC0u, 2);
-    c->r[A0] = mov_ld(c, c->r[A2], 1);
-    call_original(c, IGNORE_THIS_PAL, PC_R_IGNORE);
-    return false;
-r_ignore:
-    LEAF_BLK(PC_R_IGNORE, 1);
-    if (c->c) goto cp80;
-cp70a:
-    hit(p_pc_free);
-    LEAF_BLK(PC_CP70A, 2);
-    c->r[A0] = 0;
-    c->z = 1;
-    gsp_st(c, c->r[A2], 1, c->r[A0]);
-cp80:
-    LEAF_BLK(PC_CP80, 1);
-    c->r[A4] = gsp_add(c, c->r[A4], 0x101, 0);
-cp90:
-    LEAF_BLK(PC_CP90, 2);
-    c->r[A2] = gsp_add(c, c->r[A2], 0x20, 0);                       // PALRSIZ
-    if (--c->r[A3] != 0) goto lp;
-    LEAF_BLK(0xFF814F80u, 2);
-    pop_regs(c, {A4, A3, A2, A0});
-    leaf_rets(c);
-    return true;
-}
-template <uint32_t A>
-bool pal_clean_entry(gsp_t *c, Blocks &blk)
-{
-    return pal_clean_at(c, blk, A);
-}
-
 // UTIL.ASM __blk45 #loop: a color cycle process (a9 = the current entry of its table, a10 = the table, a11 =
 // ticks between steps, PDATA = colors, PDATA+16 = the end mark): while the palette is still the one on the a12
 // stack, each step pal_set's this entry, sleeps a11, moves on (wraps at the end mark / a negative entry). The
@@ -477,7 +384,7 @@ bool register_pal(const SymbolLookup &sym, std::string &error)
     }
     game::bind_palette_queue({sym, error});
     if (!error.empty()) return false;
-    if (sym("pal_clean") != PC_ENTRY || sym("IGNORE_THIS_PAL") != IGNORE_THIS_PAL || sym("gfp4") != GFP4) {
+    if (sym("gfp4") != GFP4) {
         error = "PAL.ASM is not laid out as expected (pal_clean / gfp4)";
         return false;
     }
@@ -506,17 +413,10 @@ bool register_pal(const SymbolLookup &sym, std::string &error)
         {fd::DONE, leaf_entry<fade_entry<fd::DONE>>},
         {fd::WAKE, leaf_entry<fade_entry<fd::WAKE>>},
         {GFP4, leaf_entry<pal_getf_entry<GFP4>>},          {GFP4_DSJ, leaf_entry<pal_getf_entry<GFP4_DSJ>>},
-        {PC_ENTRY, leaf_entry<pal_clean_entry<PC_ENTRY>>}, {PC_LP, leaf_entry<pal_clean_entry<PC_LP>>},
-        {PC_CP20, leaf_entry<pal_clean_entry<PC_CP20>>},   {PC_NEXT1, leaf_entry<pal_clean_entry<PC_NEXT1>>},
-        {PC_CP30, leaf_entry<pal_clean_entry<PC_CP30>>},   {PC_CP50, leaf_entry<pal_clean_entry<PC_CP50>>},
-        {PC_NEXT2, leaf_entry<pal_clean_entry<PC_NEXT2>>}, {PC_CP60, leaf_entry<pal_clean_entry<PC_CP60>>},
-        {PC_R_IGNORE, leaf_entry<pal_clean_entry<PC_R_IGNORE>>},
-        {PC_CP70A, leaf_entry<pal_clean_entry<PC_CP70A>>}, {PC_CP80, leaf_entry<pal_clean_entry<PC_CP80>>},
-        {PC_CP90, leaf_entry<pal_clean_entry<PC_CP90>>},
     };
     for (const auto &[addr, fn] : entries)
-        if (!gsp_native_register(addr, 1, fn, "pal_getf / pal_clean (an entry or a loop block)")) {
-            error = "cannot register native pal_clean entries";
+        if (!gsp_native_register(addr, 1, fn, "palette fade / pal_getf")) {
+            error = "cannot register legacy palette entries";
             return false;
         }
     return true;

@@ -201,17 +201,8 @@ pal_transfer
 gfp4
 0xFF8151A0   # pal_getf: gfp4 dsj
 pal_clean
-0xFF814D40   # pal_clean: a loop block
-0xFF814D80   # pal_clean: a loop block
-0xFF814DC0   # pal_clean: a loop block
-0xFF814DE0   # pal_clean: a loop block
-0xFF814E20   # pal_clean: a loop block
-0xFF814E60   # pal_clean: a loop block
-0xFF814E80   # pal_clean: a loop block
-0xFF814F00   # pal_clean: a loop block
-0xFF814F10   # pal_clean: a loop block
-0xFF814F30   # pal_clean: a loop block
-0xFF814F50   # pal_clean: a loop block
+pal_find
+IGNORE_THIS_PAL
 snd_update
 0xFF8ADA60   # snd_update: return of callr do_tune_commands (chan 1)
 0xFF8ADBC0   # snd_update: return of callr do_tune_commands (chan 2)

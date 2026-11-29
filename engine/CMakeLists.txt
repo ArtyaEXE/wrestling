@@ -104,6 +104,7 @@ add_library(wwf_runtime OBJECT
   src/game/cmos.cpp
   src/game/hold_combos.cpp
   src/game/headhold_moves.cpp
+  src/game/sliding_moves.cpp
   src/game/grab_toss.cpp
   src/game/roll_uppercut.cpp
   src/native/watchers.cpp

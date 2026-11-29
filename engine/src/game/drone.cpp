@@ -220,7 +220,9 @@ bool calcskill(gsp_t *c)
 {
     constexpr uint32_t kAdjDiff = eq::audit::ADJDIFF;
     uint32_t *r = c->r;
-    if ((r[A0] = rd_word(c, r[A13] + P::PLYR_TYPE)) == 0) return true;  // a human
+    r[A0] = rd_word(c, r[A13] + P::PLYR_TYPE);
+    set_result_flags(c,r[A0]);
+    if (!r[A0]) return true;  // a human
     hit(p_skill);
     r[A0] = rd_word(c, r[A13] + P::DRN_SKILLRNDM);
     r[A3] = rd_word(c, H.current_round) - 1;
@@ -242,10 +244,12 @@ bool calcskill(gsp_t *c)
     if (!call_cpp<read_adjustment>(c, {{A0, kAdjDiff}})) return false;
     r[A0] = (r[A0] - 2) << 1;
     if (s32(r[A5] += r[A0]) < 0) r[A5] = 0;
-    if (s32(r[A5]) > 29) r[A5] = 29;
+    gsp_sub(c,r[A5],29,0);
+    if (!(c->n ^ c->v) && !c->z) r[A5] = 29;
     wr_word(c, r[A13] + P::DRN_SKILL, r[A5]);
     r[A0] = 0;
     r[A1] = A.atkcnt_t;
+    set_result_flags(c,Dm::AT_NUM * G::NUM_WRES);
     for (r[B0] = Dm::AT_NUM * G::NUM_WRES; r[B0] != 0; r[B0]--, r[A1] += 16) wr_word(c, r[A1], 0);
     return true;
 }
@@ -1085,6 +1089,8 @@ int leaf(gsp_t *c)
 }
 
 }  // namespace
+
+bool calculate_drone_skill(gsp_t *c) { return calcskill(c); }
 
 bool register_drone_ai(const SymbolLookup &sym, std::string &error)
 {

@@ -3,6 +3,7 @@
 // wrestler_hit picks the reaction from the attack mode's table. A reaction checks the victim's mode (a block turns
 // the hit into a flail), plays the wrestler's sounds (WRSNDX), sets his animation by wrestler (FACETBL), and his
 // fall or push velocities away from the attacker. hit_damage_pending can be cancelled here.
+#include "game/ropes.h"
 #include "game/reactions.h"
 
 #include <string>
@@ -30,7 +31,7 @@ struct {
         do_scream, triple_sound;
     uint32_t fall_back_tbl, hitonground_tbl, knockdwn_tbl, losebal_tbl;
     uint32_t rndper, call_face_hit, call_drop_kick, call_mid_hit, call_nasty_move, call_average_move,
-        shake_all_ropes, shaker2, head_hit2_tbl, knee_hit_tbl, quick_knee_tbl, knockdwn4_tbl, spin_head_tbl,
+        shaker2, head_hit2_tbl, knee_hit_tbl, quick_knee_tbl, knockdwn4_tbl, spin_head_tbl,
         jump_head_tbl, fall_back2_tbl, shn_combo_run_stomp, shn_run_stomp, dnk_belly, und_flying_butt_drop,
         lex_flying_ground_punch;
     uint32_t new_victim_movedir, xferproc, slide_offscr, wres_slave_anim, pcnt, run_losebal_tbl, bncoff_tbl,
@@ -443,7 +444,7 @@ bool stomp_bounce(gsp_t *c)
     wr_long(c, r[A10] + P::OBJ_ZVEL, r[A0] = 0x00010000u);
     wr_long(c, r[A10] + P::OBJ_XVEL, r[A0] = 0);
     c->z = 1;
-    if (!call(c, a.shake_all_ropes)) return false;
+    if (!call_cpp<shake_all_ropes>(c)) return false;
     const uint32_t a10 = r[A10];
     r[SP] -= 32;  // PUSH a10
     wr_long(c, r[SP], a10);
@@ -1437,7 +1438,7 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     a.call_mid_hit = s("CALL_MID_HIT");
     a.call_nasty_move = s("CALL_NASTY_MOVE");
     a.call_average_move = s("CALL_AVERAGE_MOVE");
-    a.shake_all_ropes = s("shake_all_ropes");
+    bind_rope_commands(s);
     a.shaker2 = s("SHAKER2");
     a.head_hit2_tbl = s("head_hit2_tbl");
     a.knee_hit_tbl = s("knee_hit_tbl");

@@ -390,6 +390,17 @@ bool register_all(const Symbols &s, std::string &error, std::integer_sequence<in
 
 }  // namespace
 
+bool execute_fighter_move(gsp_t *c)
+{
+    for (const auto &w : ws) {
+        if (w.move && w.move == c->r[A0]) {
+            move_w(c,w);
+            return !c->stop;
+        }
+    }
+    return jump(c,c->r[A0]);
+}
+
 bool register_moves(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};

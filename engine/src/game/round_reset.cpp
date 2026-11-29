@@ -1,0 +1,216 @@
+// WRESTLE.ASM: between-round positioning, timers and process tables.
+#include "game/round_reset.h"
+#include "xlat/eq.h"
+
+namespace wwf::game {
+namespace {
+namespace P = eq::plyr;
+namespace M = eq::mproc;
+namespace G = eq::game;
+namespace R = eq::ring;
+struct {
+    uint32_t players, pieces, object_lists, starts[2], animations, hyper, tick, active;
+    uint32_t round, life, time, hits, announced, reduce, opponents, left, top;
+} data;
+
+template<bool (*F)(gsp_t *)> int entry(gsp_t *c) { return F(c) ? returns(c) : 1; }
+
+bool clear_processes(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = 0;
+    auto clear = [&](uint32_t address, unsigned count) {
+        r[A1] = address;
+        set_result_flags(c,count);
+        for (r[A2] = count; r[A2]; --r[A2], r[A1] += 32) wr_long(c,r[A1],0);
+    };
+    clear(data.pieces,G::NUM_WRES*G::MAX_PIECES);
+    clear(data.players,G::NUM_WRES);
+    return true;
+}
+
+template<bool created>
+bool set_player_pointer(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto slot = r[created ? A10 : A1], p = r[created ? A0 : A13];
+    wr_long(c,gsp_add(c,slot << 5,data.players,0),p);
+    set_result_flags(c,slot);
+    if (created) {
+        wr_word(c,p+P::PLYR_SIDE,r[A9]);
+        wr_word(c,p+P::PLYRNUM,slot);
+        wr_word(c,p+P::WRESTLERNUM,r[A11]);
+    }
+    return true;
+}
+
+bool count_extra_wrestlers(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = data.players;
+    r[A2] = 0;
+    for (r[A1] = G::NUM_WRES; r[A1]; --r[A1]) {
+        r[A14] = rd_long(c,r[A0]);
+        r[A0] += 32;
+        if (r[A14]) ++r[A2];
+    }
+    r[A2] = gsp_sub(c,r[A2],2,0);
+    wr_word(c,data.reduce,r[A2]);
+    return true;
+}
+
+bool position_scroller(gsp_t *c)
+{
+    wr_long(c,data.left,(R::RING_X_CENTER-200) << 16);
+    c->r[A14] = rd_word(c,data.opponents);
+    c->r[A0] = 0xffe50000u;
+    if (!gsp_sub(c,c->r[A14],2,0)) {
+        c->r[A0] = 0xffe90000u;
+        set_result_flags(c,c->r[A0]);
+    }
+    wr_long(c,data.top,c->r[A0]);
+    return true;
+}
+
+bool reset_special_watchdogs(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = data.active;
+    r[A1] = 1;
+    while ((r[A0] = rd_long(c,r[A0])) != 0) {
+        r[A14] = rd_word(c,r[A0]+M::PROCID);
+        if (gsp_sub(c,r[A14],G::SMOVE_PID,0)) continue;
+        wr_long(c,r[A0]+M::PWAKE,rd_long(c,r[A0]+P::SM_RESET_ADDRESS));
+        wr_word(c,r[A0]+M::PTIME,1);
+    }
+    set_result_flags(c,0);
+    return true;
+}
+
+template<bool second>
+bool reset_wrestler(gsp_t *c)
+{
+    auto &r = c->r;
+    { const Frame f(c); get_process_ptr(c); }
+    const auto p = r[A13] = r[A0];
+    set_result_flags(c,p);
+    if (!p) return true;
+    if (!call_cpp<restore_human_control>(c)) return false;
+    wr_word(c,p+P::PLYR_DIZZY_CNT,0);
+    r[A10] = rd_word(c,p+P::PLYRNUM);
+    if (!second) {
+        wr_word(c,p+P::DELAY_METER,14*60);
+        return place_starting_wrestler(c);
+    }
+    wr_word(c,p+P::IMMOBILIZE_TIME,30);
+    for (auto f : {P::GETUP_TIME,P::AUTO_PIN_CNTDOWN,P::CONSECUTIVE_HITS}) wr_word(c,p+f,0);
+    for (auto f : {P::SPECIAL_MOVE_ADDR,P::LAST_HIT_TIME,P::LAST_FLING_ATTEMPT,P::HIT_GATE_TIME,
+                   P::LAST_HEADHOLD,P::LAST_SPUNCH,P::LAST_SKICK,P::LAST_FLING,P::LAST_HIPTOSS,P::LAST_DAMAGE})
+        wr_long(c,p+f,0);
+    wr_long(c,p+P::STATUS_FLAGS,rd_long(c,p+P::STATUS_FLAGS) & P::SF_RESET_MASK);
+    wr_word(c,p+M::PTIME,r[A14] = 1);
+    return refresh_round_wrestler(c);
+}
+
+template<bool second>
+bool reset_round(gsp_t *c)
+{
+    auto &r = c->r;
+    save_register(c,r[A13]);
+    if (second) wr_word(c,data.announced,r[A14] = 0);
+    for (r[A1] = 0; r[A1] < G::NUM_WRES; ) {
+        save_register(c,r[A1]);
+        if (!call_cpp<reset_wrestler<second>>(c)) return false;
+        r[A1] = restore_register(c)+1;
+        gsp_sub(c,r[A1],G::NUM_WRES,0);
+    }
+    r[A13] = restore_register(c);
+    if (second) return true;
+    r[A0] = gsp_add(c,rd_word(c,data.round),1,0);
+    wr_word(c,data.round,r[A0]);
+    if (!call(c,data.life) || !call_cpp<reset_special_watchdogs>(c)) return false;
+    wr_word(c,data.time,9);
+    wr_word(c,data.time+16,9);
+    wr_word(c,data.time+32,0);
+    wr_word(c,data.hits,0);
+    return call_cpp<count_extra_wrestlers>(c);
+}
+}
+
+bool set_current_player_pointer(gsp_t *c) { return set_player_pointer<false>(c); }
+
+bool init_wrestler_animation(gsp_t *c)
+{
+    const auto p = c->r[A13];
+    wr_word(c,p+P::ANI_SPEED,256);
+    wr_word(c,p+P::I_WILL_DIE,0);
+    c->r[A14] = rd_word(c,data.hyper);
+    wr_word(c,p+P::WALK_FAST,c->r[A14]);
+    wr_long(c,p+P::ATTIMG_CUR_FRAME,0);
+    const auto slot = rd_word(c,p+P::WRESTLERNUM);
+    c->r[A0] = rd_long(c,gsp_add(c,slot*32,data.animations,0));
+    set_result_flags(c,c->r[A0]);
+    return call(c,c->r[A0]); // Per-character initialization scripts.
+}
+
+bool place_starting_wrestler(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto p = r[A13], side = rd_word(c,p+P::PLYR_SIDE);
+    unsigned teammates = 0;
+    for (auto link = data.players; ; link += 32) {
+        const auto other = rd_long(c,link);
+        if (other == p) break;
+        if (other && rd_word(c,other+P::PLYR_SIDE) == side) ++teammates;
+    }
+    const auto row = data.starts[side != 0]+teammates*64;
+    wr_long(c,p+P::OBJ_XPOS,rd_word(c,row) << 16);
+    wr_long(c,p+P::OBJ_ZPOS,rd_word(c,row+16) << 16);
+    wr_word(c,p+P::GROUND_Y,R::MAT_Y);
+    r[A2] = rd_word(c,p+P::GROUND_Y) << 16;
+    r[A1] = rd_long(c,p+P::OBJ_YVEL);
+    const auto height = r[A1]-r[A2];
+    wr_long(c,p+P::OBJ_YPOS,r[A2]+(static_cast<int32_t>(height)<0 ? 0 : height));
+    const auto objects = rd_long(c,data.object_lists+r[A10]*32);
+    wr_long(c,p+P::OBJ_BASE,objects);
+    r[A10] = gsp_add(c,objects,G::MAX_PIECES*32,0);
+    r[A9] = row+48;
+    const auto facing = rd_word(c,row+32);
+    wr_word(c,p+P::NEW_FACING_DIR,facing);
+    wr_word(c,p+P::FACING_DIR,facing);
+    for (auto f : {P::PLYRMODE,P::PLYR_DIZZY,P::ANIMODE,P::ANIMODE2,P::INRING}) wr_word(c,p+f,0);
+    for (auto f : {P::OBJ_XVEL,P::OBJ_YVEL,P::OBJ_ZVEL}) wr_long(c,p+f,0);
+    if (!call_cpp<init_wrestler_animation>(c)) return false;
+    r[A14] = rd_word(c,data.tick);
+    wr_word(c,p+P::FOOT_PCNT,r[A14]);
+    set_result_flags(c,r[A14]);
+    return true;
+}
+
+void bind_round_reset(const Symbols &s)
+{
+    bind_process_ptrs(s);
+    data = {s("process_ptrs"),s("wres0_objs"),s("obj_look"),{s("__blk432#team1_starts"),s("__blk432#team2_starts")},
+            s("__blk443#init_addr"),s("hyper_speed_on"),s("PCNT"),s("ACTIVE"),s("current_round"),s("init_rnd_life_data"),
+            s("match_time"),s("any_hits"),s("annc_rnd_winner_done"),s("reduce_bog"),s("NUM_OPPS"),s("WORLDTLX"),s("WORLDTLY")};
+}
+
+bool register_round_reset(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym,error};
+    bind_round_reset(s);
+    const std::pair<uint32_t,gsp_native_fn> routines[] = {
+        {s("CLEAR_PROCESSES"),entry<clear_processes>}, {s("set_process_ptr"),entry<set_player_pointer<false>>},
+        {s("set_process_ptr2"),entry<set_player_pointer<true>>}, {s("init_reduce_bog"),entry<count_extra_wrestlers>},
+        {s("init_scroller"),entry<position_scroller>}, {s("reset_smoves"),entry<reset_special_watchdogs>},
+        {s("ani_init"),entry<init_wrestler_animation>}, {s("reset_start"),entry<place_starting_wrestler>},
+        {s("reset_wrestle"),entry<reset_wrestler<false>>}, {s("reset_wrestle2"),entry<reset_wrestler<true>>},
+        {s("reset_for_round"),entry<reset_round<false>>}, {s("reset_for_round2"),entry<reset_round<true>>},
+        {s("reset_start2"),entry<refresh_round_wrestler>}
+    };
+    if (!error.empty()) return false;
+    for (auto [pc,fn] : routines)
+        if (!gsp_native_register(pc,1,fn,"WRESTLE: round setup")) { error="cannot register round setup"; return false; }
+    return true;
+}
+}

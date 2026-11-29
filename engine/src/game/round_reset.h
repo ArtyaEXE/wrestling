@@ -1,0 +1,14 @@
+#pragma once
+#include "game/game.h"
+
+namespace wwf::game {
+void bind_round_reset(const Symbols &s);
+bool set_current_player_pointer(gsp_t *c);
+bool place_starting_wrestler(gsp_t *c);
+bool init_wrestler_animation(gsp_t *c);
+bool refresh_round_wrestler(gsp_t *c);
+bool restore_human_control(gsp_t *c);
+bool calculate_drone_skill(gsp_t *c);
+bool execute_fighter_move(gsp_t *c);
+bool register_round_reset(const SymbolLookup &sym, std::string &error);
+}

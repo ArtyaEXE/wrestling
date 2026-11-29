@@ -389,6 +389,8 @@ bool mark_raised_arm(gsp_t *c)
     return true;
 }
 
+} // namespace
+
 bool restore_human_control(gsp_t *c)
 {
     c->r[A14] = rd_word(c, c->r[A13] + P::PLYRNUM);
@@ -400,6 +402,8 @@ bool restore_human_control(gsp_t *c)
     }
     return true;
 }
+
+namespace {
 
 bool start_running(gsp_t *c)
 {

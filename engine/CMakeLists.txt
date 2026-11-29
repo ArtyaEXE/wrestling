@@ -135,6 +135,7 @@ add_library(wwf_runtime OBJECT
   src/game/walk.cpp
   src/game/pins.cpp
   src/game/images.cpp
+  src/game/round_reset.cpp
   src/game/match_roster.cpp
   src/game/climb.cpp
   src/game/camera.cpp

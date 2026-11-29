@@ -7,6 +7,21 @@ import sys
 root = 'd:/Dev/WWF/arcade/'
 NL = '\n'
 CORR = {
+    'engine/src/game/round_reset.cpp': [
+        ('round preparation shadow slots', 'G::NUM_WRES*G::MAX_PIECES', 'G::NUM_WRES*G::MAX_PIECES-1'),
+        ('round preparation process index', 'slot << 5,data.players', 'slot << 4,data.players'),
+        ('round preparation two baseline wrestlers', 'gsp_sub(c,r[A2],2,0)', 'gsp_sub(c,r[A2],1,0)'),
+        ('round preparation camera opponent count', 'gsp_sub(c,c->r[A14],2,0)', 'gsp_sub(c,c->r[A14],3,0)'),
+        ('round preparation watchdog wake', 'r[A0]+M::PTIME,1', 'r[A0]+M::PTIME,2'),
+        ('round preparation charge delay', '14*60', '13*60'),
+        ('round preparation immobilize', 'P::IMMOBILIZE_TIME,30', 'P::IMMOBILIZE_TIME,31'),
+        ('round preparation flags between rounds', '& P::SF_RESET_MASK', '& ~P::SF_RESET_MASK'),
+        ('round preparation time units', 'data.time+16,9', 'data.time+16,8'),
+        ('round preparation active teammate', '== side) ++teammates', '!= side) ++teammates'),
+        ('round preparation sprite order', 'G::MAX_PIECES*32,0', '(G::MAX_PIECES-1)*32,0'),
+        ('round preparation foot tick', 'P::FOOT_PCNT,r[A14]', 'P::FOOT_PCNT,r[A14]+1'),
+        ('round preparation normal animation speed', 'P::ANI_SPEED,256', 'P::ANI_SPEED,128'),
+    ],
     'engine/src/game/match_roster.cpp': [
         ('match roster exhausted digit caller', '0x17e, roster.eight, roster.after_digit', '0x17e, roster.eight, roster.after_label'),
         ('match roster team spare', 'character == 7 ? 6 : character', 'character == 7 ? 5 : character'),
@@ -226,6 +241,7 @@ CORR = {
         ('in_word sign', '    return mov(c, c->fe[0] ? static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(w))) : (w & 0xFFFFu));', '    return mov(c, w & 0xFFFFu);'),
     ],
     'engine/src/game/rope_commands.cpp': [
+        ('round preparation last rope', 'G::ROPE_LEFT,G::ROPE_RIGHT', 'G::ROPE_LEFT,G::ROPE_BACK'),
         ('rope command bank stride', 'bank*32*G::ROPE_COMMANDS', 'bank*32*(G::ROPE_COMMANDS-1)', 'rope_command: no script for it'),
         ('rope command command index', 'r[A14]=command*32', 'r[A14]=(command&3)*32', 'rope_command: no script for it'),
         ('rope command rope bank', 'bank*32,commands.banks', '(bank&1)*32,commands.banks', 'rope_command: no rope process'),
@@ -2959,6 +2975,13 @@ CORR = {
          '{A0, static_cast<uint32_t>(-s32(Dm::D_GATE_CRASH))}}'),
     ],
     'engine/src/game/wrestler.cpp': [
+        ('round preparation ground height', 'y < 0 ? 0 : static_cast<uint32_t>(y)', 'y < 0 ? 1 : static_cast<uint32_t>(y)'),
+        ('round preparation friction reversal', 'gsp_add(c,r[A1],r[A0],0)', 'gsp_sub(c,r[A1],r[A0],0)'),
+        ('round preparation one sided link', 'if (!gsp_sub(c,c->r[A13],c->r[A0],0)) return;', 'if (gsp_sub(c,c->r[A13],c->r[A0],0)) return;'),
+        ('round preparation closest z bias', 'biased += a8 << 1', 'biased += a8 << 2'),
+        ('round preparation closest cadence', 'rd_word(c, A.pcnt) & 3', 'rd_word(c, A.pcnt) & 1'),
+        ('round preparation pin threshold', 'gsp_sub(c,r[A14],3*D::TSEC,0)', 'gsp_sub(c,r[A14],3*D::TSEC+1,0)'),
+        ('round preparation leap fallback', 'r[A0] = mode | N::MODE_STATUS;', 'r[A0] = mode;'),
         ('wrestler clock expired', 'if ((c->r[A14] = rd_long(c, A.match_time)) == 0) {', 'if (false) {', 'getting up: the match is over'),
         ('getup presses 2', 'left = s32(field(c, P::GETUP_TIME)) - 3;', 'left = s32(field(c, P::GETUP_TIME)) - 2;'),
         ('friction half', 'v > 0 ? v - friction : v + friction', 'v > 0 ? v - friction / 2 : v + friction'),

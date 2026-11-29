@@ -1296,3 +1296,27 @@ choose_buddies
 loser_snd
 wrestler_counter
 WRESTLE2::__blk459.wc_loop.wake
+
+# WRESTLE round preparation and wrestler updates
+CLEAR_PROCESSES
+set_process_ptr
+set_process_ptr2
+init_reduce_bog
+init_scroller
+reset_smoves
+ani_init
+reset_start
+reset_wrestle
+reset_wrestle2
+reset_for_round
+reset_for_round2
+reset_start2
+update_positions
+update_links
+calc_closest
+calc_closest2
+move_wrestler
+auto_pin_check
+wrestler_friction
+get_leap
+shake_all_ropes

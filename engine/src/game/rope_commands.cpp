@@ -61,6 +61,16 @@ bool send_rope_command(gsp_t *c)
     return true;
 }
 
+bool shake_all_ropes(gsp_t *c)
+{
+    c->r[A1] = G::ROPE_BOUNCEUD;
+    c->r[A2] = 2;
+    set_result_flags(c,G::ROPE_FRONT);
+    for (auto bank : {G::ROPE_FRONT,G::ROPE_BACK,G::ROPE_LEFT,G::ROPE_RIGHT})
+        if (!call_cpp<send_rope_command>(c,{{A0,bank}})) return false;
+    return true;
+}
+
 bool set_rope_depth(gsp_t *c)
 {
     auto &r=c->r;
@@ -90,9 +100,10 @@ bool register_rope_commands(const SymbolLookup &sym,std::string &error)
 {
     const Symbols s{sym,error};
     bind_rope_commands(s);
-    const auto cmd=s("rope_command"), z=s("set_rope_z");
+    const auto cmd=s("rope_command"), z=s("set_rope_z"), shake=s("shake_all_ropes");
     if (!error.empty()) return false;
-    if (!gsp_native_register(cmd,1,[](gsp_t *c){return send_rope_command(c) ? returns(c) : 1;},"rope_command") ||
+    if (!gsp_native_register(shake,1,[](gsp_t *c){return shake_all_ropes(c) ? returns(c) : 1;},"shake_all_ropes") ||
+        !gsp_native_register(cmd,1,[](gsp_t *c){return send_rope_command(c) ? returns(c) : 1;},"rope_command") ||
         !gsp_native_register(z,1,[](gsp_t *c){set_rope_depth(c); return returns(c);},"set_rope_z")) {
         error="cannot register rope commands";
         return false;

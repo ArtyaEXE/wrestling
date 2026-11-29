@@ -2576,7 +2576,6 @@ CORR = {
         ('rc cline z not set', "    wr_long(c, r[A13] + P::OBJ_ZPOS, r[A0]);\n    wr_word(c, r[A13] + P::ROLL_POS, r[A0]);", "    wr_word(c, r[A13] + P::ROLL_POS, r[A0]);", 'reactions: still alive'),
         ('rc cline dir inverted', "    if (!(!c->n && !c->z)) r[A2] = gsp_sub(c, 0, r[A2], 0);  // jrp", "    if (!c->n && !c->z) r[A2] = gsp_sub(c, 0, r[A2], 0);  // jrp", 'reactions: still alive'),
         ('rc spin no average', "    if (!call(c, a.triple_sound, {{A0, 0x43}}) || !call(c, a.call_average_move)) return false;", "    if (!call(c, a.triple_sound, {{A0, 0x43}})) return false;", 'reactions: still alive'),
-        ('rc run good always', "    c->c = (c->n ^ c->v) || c->z;  // jrgt #bad", "    c->c = 1;  // jrgt #bad", 'reactions: Yokozuna'),
         ('rc run yvel 2', "    wr_long(c, r[A10] + P::OBJ_YVEL, r[A0] = 0x00030000u);\n    wr_word(c, r[A10] + P::PLYRMODE, r[A0] = P::MODE_NORMAL);", "    wr_long(c, r[A10] + P::OBJ_YVEL, r[A0] = 0x00020000u);\n    wr_word(c, r[A10] + P::PLYRMODE, r[A0] = P::MODE_NORMAL);", 'reactions: Yokozuna'),
         ('rc run back same way', "    if (!(c->n ^ c->v)) r[A2] = gsp_sub(c, 0, r[A2], 0);  // jrlt #right", "    if (c->n ^ c->v) r[A2] = gsp_sub(c, 0, r[A2], 0);  // jrlt #right", 'reactions: Yokozuna'),
         ('rc run yoko damage kept', "            wr_word(c, a.damage_pending, r[A0] = 0u - eq::damage::D_GUTPUSH);", "            r[A0] = 0u - eq::damage::D_GUTPUSH;", 'Yokozuna'),

@@ -14,6 +14,7 @@
 #include <string>
 
 #include "game/game.h"
+#include "game/reactions.h"
 #include "game/wrestler_hit.h"
 #include "xlat/eq.h"
 
@@ -29,7 +30,7 @@ namespace Sp = eq::special;
 
 struct Addr {
     uint32_t process_ptrs, round_tickcount, plyr1_objlist, plyr2_objlist, neutral_objlist, x1, x2, y1, y2, z1, z2;
-    uint32_t wrestler_hit_special, special_hit;
+    uint32_t special_hit;
     uint32_t entry;
 } A;
 
@@ -142,7 +143,7 @@ bool objlist2player(gsp_t *c)
             if (touches(c, r[A13], P::OBJ_COLLX1, P::OBJ_COLLX2, P::OBJ_COLLY1, P::OBJ_COLLY2, P::OBJ_COLLZ1,
                         P::OBJ_COLLZ2)) {
                 hit(p_obj_wrestler);
-                return call(c, A.wrestler_hit_special);
+                return call_cpp<react_special>(c);
             }
         }
     }
@@ -370,7 +371,7 @@ bool register_hits(const SymbolLookup &sym, std::string &error)
     bind_process_ptrs(s);
     A = {s("process_ptrs"), s("round_tickcount"), s("plyr1_objlist"), s("plyr2_objlist"), s("neutral_objlist"),
          s("x1"), s("x2"), s("y1"), s("y2"), s("z1"), s("z2"),
-         s("wrestler_hit_special"), s("special_hit"),
+         s("special_hit"),
          s("check_collisions")};
     const auto disable = s("wres_collis_off"), run = s("good_run_hit");
     if (!error.empty()) return false;

@@ -3,13 +3,14 @@
 #include "game/award_icons.h"
 #include "game/lifebar.h"
 #include "game/mproc.h"
+#include "game/reactions.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
 namespace P = eq::plyr;
 struct {
-    uint32_t clock, cleanup, values, offense, defense, pending, move_dir;
+    uint32_t clock, values, offense, defense, pending, move_dir;
     uint32_t reactions, turnbuckle, any_hits, multiplier, bonus, first_attack;
 } a;
 native::Probe rejected("wrestler_hit: rejected run"), accepted("wrestler_hit: accepted"),
@@ -83,13 +84,13 @@ bool react(gsp_t *c, uint32_t mode)
             gsp_sub(c, mode, P::AMODE_HITCHECK, 0);
             r[A1] = a.turnbuckle;
             set_result_flags(c, r[A1]);
-            return call(c, r[A1]); // TODO(react): call the turnbuckle reaction directly.
+            return call_cpp<react_ontbukl>(c);
         }
     }
     r[A0] = mode;
     r[A1] = rd_long(c, gsp_add(c, mode * 32, a.reactions, 0));
     set_result_flags(c, r[A1]);
-    return call(c, r[A1]); // TODO(react): dispatch to the ported reaction table.
+    return react_dispatch(c, r[A1]);
 }
 
 bool first_hit_award(gsp_t *c)
@@ -123,7 +124,7 @@ bool wrestler_hit(gsp_t *c)
     native::hit(accepted);
     wr_long(c, victim + P::WHOHITME, attacker);
     wr_long(c, attacker + P::WHOIHIT, victim);
-    if (!call(c, a.cleanup)) return false; // TODO(react): call hit_stuff directly.
+    if (!call_cpp<react_hit_stuff>(c)) return false;
     wr_long(c, attacker + P::LAST_HIT_TIME, rd_long(c, a.clock));
     wr_word(c, a.move_dir, 0);
     const auto mode = rd_word(c, attacker + P::ATTACK_MODE);
@@ -157,7 +158,7 @@ bool register_wrestler_hit(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_award_icons(s);
     bind_health_adjustment(s);
-    a = {s("PCNT"), s("hit_stuff"), s("damage_values"), s("offense_mods"), s("defense_mods"),
+    a = {s("PCNT"), s("damage_values"), s("offense_mods"), s("defense_mods"),
          s("hit_damage_pending"), s("new_victim_movedir"), s("__blk256#hit_table"), s("hit_ontbukl"),
          s("any_hits"), s("DAM_MULT"), s("BONUS_MESS"), s("FIRSTATT_MESS")};
     const auto entry = s("wrestler_hit");

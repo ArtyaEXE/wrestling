@@ -7,6 +7,7 @@
 
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 #include "game/lifebar.h"
@@ -616,29 +617,6 @@ uint32_t abs_flags(gsp_t *c, uint32_t t)
 }
 
 
-// A running hit counts only close in z (Yokozuna's from further, unless he is getting up). Carry set: good.
-bool good_run_hit(gsp_t *c)
-{
-    auto &r = c->r;
-    r[A0] = rd_long(c, r[A13] + P::OBJ_ZPOS);
-    r[A1] = rd_long(c, r[A10] + P::OBJ_ZPOS);
-    r[A1] = gsp_srl(c, abs_flags(c, gsp_sub(c, r[A1], r[A0], 0)), 16);
-    r[A0] = rd_word(c, r[A10] + P::WRESTLERNUM);
-    if (gsp_sub(c, r[A0], 3, 0), c->z) {
-        if ((r[A0] = rd_word(c, r[A10] + P::GETUP_TIME)) != 0) {
-            c->c = 0;
-            return true;
-        }
-        if (gsp_sub(c, r[A1], 5, 0), c->n ^ c->v) {
-            c->c = 1;
-            return true;
-        }
-    }
-    gsp_sub(c, r[A1], 2, 0);
-    c->c = (c->n ^ c->v) || c->z;  // jrgt #bad
-    return true;
-}
-
 // Swap the victim and the attacker registers (SWAP a10,a13).
 void swap_a10_a13(gsp_t *c) { std::swap(c->r[A10], c->r[A13]); }
 
@@ -649,7 +627,7 @@ bool hit_run(gsp_t *c)
     auto &r = c->r;
     {
         const Frame f(c);
-        if (!good_run_hit(c)) return false;
+        if (!check_running_hit(c)) return false;
     }
     if (!c->c) {
         native::hit(p_run_miss);
@@ -1428,6 +1406,15 @@ int entry(gsp_t *c)
     return c->stop ? 1 : returns(c);
 }
 
+// A reaction: its native entry and the routine itself for wrestler_hit's direct dispatch.
+struct Reaction {
+    gsp_native_fn native;
+    bool (*fn)(gsp_t *);
+};
+template <bool (*F)(gsp_t *)>
+constexpr Reaction rx{entry<F>, F};
+std::unordered_map<uint32_t, bool (*)(gsp_t *)> by_address;
+
 }  // namespace
 
 bool register_reactions(const SymbolLookup &sym, std::string &error)
@@ -1487,47 +1474,64 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     obj = {s("delete_special_objlist"), s("sp_change_anim"), s("saltsplat_anim"), s("__blk235#splat_tbl"),
            s("__blk235#splat_tbl_end"), s("head_hit2_sand_tbl"), s("body_hit2_tbl")};
     if (!error.empty()) return false;
-    const std::tuple<const char *, gsp_native_fn> regs[] = {
-        {"hit_uprcut", entry<hit_uprcut>},       {"hit_combo_uprcut", entry<hit_combo_uprcut>},
-        {"hit_lbowdrop", entry<hit_lbowdrop>},   {"hit_blbowdrop", entry<hit_blbowdrop>},
-        {"hit_grabhold", entry<hit_rets>},       {"hit_grabfling", entry<hit_rets>},
-        {"hit_gutpush", entry<hit_gutpush>},     {"hit_push", entry<hit_push>},
-        {"hit_bigboot", entry<hit_bigboot>},     {"hit_knee", entry<hit_knee>},
-        {"hit_headknees", entry<hit_headknees>}, {"hit_boxpunch", entry<hit_boxpunch>},
-        {"hit_buttstomp", entry<hit_buttstomp>}, {"hit_bstomp", entry<hit_bstomp>},
-        {"hit_bstomp2", entry<hit_bstomp2>},     {"hit_hammer", entry<hit_hammer>},
-        {"hit_spinkick", entry<hit_spinkick>},   {"hit_cline", entry<hit_cline>},
-        {"hit_headhold", entry<hit_rets>},       {"hit_jumpkick", entry<hit_jumpkick>},
-        {"good_run_hit", entry<good_run_hit>},   {"hit_run", entry<hit_run>},
-        {"hit_puppet", entry<hit_puppet>},       {"hit_puppet_even_if_dead", entry<hit_puppet_even_if_dead>},
-        {"hit_puppet_noflail", entry<hit_puppet_noflail>}, {"hit_puppet2", entry<hit_puppet2>},
-        {"hit_puppet_hdgrab", entry<hit_puppet_hdgrab>},   {"hit_puppet_toss", entry<hit_puppet_toss>},
-        {"hit_backhand", entry<hit_backhand>},   {"hit_earslap", entry<hit_earslap>},
-        {"hit_buzz", entry<hit_buzz>},           {"hit_haymaker", entry<hit_haymaker>},
-        {"hit_stuff", entry<hit_stuff>},         {"block_hit", entry<block_hit_r>},
-        {"block_hit_flail", entry<block_hit_flail_r>}, {"hit_punch", entry<hit_punch>},
-        {"hit_hdbutt", entry<hit_hdbutt>},       {"hit_hdbutt2", entry<hit_hdbutt2>},
-        {"hit_urn", entry<hit_urn>},             {"hit_hdbutt_stay", entry<hit_hdbutt_stay>},
-        {"hit_tomb", entry<hit_tomb>},           {"hit_super_kick", entry<hit_super_kick>},
-        {"hit_kick", entry<hit_kick>},           {"hit_flykick", entry<hit_flykick_r>},
-        {"hit_bigknee", entry<hit_bigknee>},     {"hit_grabthrow", entry<hit_rets>},
-        {"hit_ontbukl", entry<hit_ontbukl>},     {"hit_shnbfkik", entry<hit_flykick_r>},
-        {"hit_shnspdkik", entry<hit_shnspdkik>}, {"hit_shnspdkik2", entry<hit_shnspdkik2>},
-        {"hit_hitcheck", entry<hit_hitcheck>},   {"hit_flyelbow", entry<hit_flyelbow>},
-        {"hit_rslash", entry<hit_rslash>},       {"hit_headdslash", entry<hit_headdslash>},
-        {"hit_headuslash", entry<hit_headuslash>}, {"hit_napalm", entry<hit_napalm>},
-        {"wrestler_hit_special", entry<wrestler_hit_special>}, {"__blk503#dead_or_dying", entry<dead_or_dying>},
+    const std::tuple<const char *, Reaction> regs[] = {
+        {"hit_uprcut", rx<hit_uprcut>},       {"hit_combo_uprcut", rx<hit_combo_uprcut>},
+        {"hit_lbowdrop", rx<hit_lbowdrop>},   {"hit_blbowdrop", rx<hit_blbowdrop>},
+        {"hit_grabhold", rx<hit_rets>},       {"hit_grabfling", rx<hit_rets>},
+        {"hit_gutpush", rx<hit_gutpush>},     {"hit_push", rx<hit_push>},
+        {"hit_bigboot", rx<hit_bigboot>},     {"hit_knee", rx<hit_knee>},
+        {"hit_headknees", rx<hit_headknees>}, {"hit_boxpunch", rx<hit_boxpunch>},
+        {"hit_buttstomp", rx<hit_buttstomp>}, {"hit_bstomp", rx<hit_bstomp>},
+        {"hit_bstomp2", rx<hit_bstomp2>},     {"hit_hammer", rx<hit_hammer>},
+        {"hit_spinkick", rx<hit_spinkick>},   {"hit_cline", rx<hit_cline>},
+        {"hit_headhold", rx<hit_rets>},       {"hit_jumpkick", rx<hit_jumpkick>},
+        {"hit_run", rx<hit_run>},
+        {"hit_puppet", rx<hit_puppet>},       {"hit_puppet_even_if_dead", rx<hit_puppet_even_if_dead>},
+        {"hit_puppet_noflail", rx<hit_puppet_noflail>}, {"hit_puppet2", rx<hit_puppet2>},
+        {"hit_puppet_hdgrab", rx<hit_puppet_hdgrab>},   {"hit_puppet_toss", rx<hit_puppet_toss>},
+        {"hit_backhand", rx<hit_backhand>},   {"hit_earslap", rx<hit_earslap>},
+        {"hit_buzz", rx<hit_buzz>},           {"hit_haymaker", rx<hit_haymaker>},
+        {"hit_stuff", rx<hit_stuff>},         {"block_hit", rx<block_hit_r>},
+        {"block_hit_flail", rx<block_hit_flail_r>}, {"hit_punch", rx<hit_punch>},
+        {"hit_hdbutt", rx<hit_hdbutt>},       {"hit_hdbutt2", rx<hit_hdbutt2>},
+        {"hit_urn", rx<hit_urn>},             {"hit_hdbutt_stay", rx<hit_hdbutt_stay>},
+        {"hit_tomb", rx<hit_tomb>},           {"hit_super_kick", rx<hit_super_kick>},
+        {"hit_kick", rx<hit_kick>},           {"hit_flykick", rx<hit_flykick_r>},
+        {"hit_bigknee", rx<hit_bigknee>},     {"hit_grabthrow", rx<hit_rets>},
+        {"hit_ontbukl", rx<hit_ontbukl>},     {"hit_shnbfkik", rx<hit_flykick_r>},
+        {"hit_shnspdkik", rx<hit_shnspdkik>}, {"hit_shnspdkik2", rx<hit_shnspdkik2>},
+        {"hit_hitcheck", rx<hit_hitcheck>},   {"hit_flyelbow", rx<hit_flyelbow>},
+        {"hit_rslash", rx<hit_rslash>},       {"hit_headdslash", rx<hit_headdslash>},
+        {"hit_headuslash", rx<hit_headuslash>}, {"hit_napalm", rx<hit_napalm>},
+        {"wrestler_hit_special", rx<wrestler_hit_special>}, {"__blk503#dead_or_dying", rx<dead_or_dying>},
     };
-    for (const auto &[name, fn] : regs) {
+    by_address.clear();
+    for (const auto &[name, reaction] : regs) {
         const uint32_t addr = s(name);
         if (!error.empty()) return false;
+        by_address[addr] = reaction.fn;
         if (gsp_native_find(addr)) continue;  // two labels on one routine (hit_grabhold, hit_grabfling)
-        if (!gsp_native_register(addr, 1, fn, name)) {
+        if (!gsp_native_register(addr, 1, reaction.native, name)) {
             error = std::string("cannot register reaction ") + name;
             return false;
         }
     }
     return true;
+}
+
+bool react_hit_stuff(gsp_t *c) { return hit_stuff(c); }
+bool react_ontbukl(gsp_t *c) { return hit_ontbukl(c); }
+bool react_special(gsp_t *c) { return wrestler_hit_special(c); }
+
+bool react_dispatch(gsp_t *c, uint32_t routine)
+{
+    const auto it = by_address.find(routine);
+    if (it == by_address.end()) return call(c, routine);  // REACT6/7 (no scenario reaches them): the original
+    const auto sp = c->r[SP];
+    gsp_push(c, kGspBack);
+    const bool ok = it->second(c);
+    if (ok) c->r[SP] = sp;
+    return ok;
 }
 
 }  // namespace wwf::game

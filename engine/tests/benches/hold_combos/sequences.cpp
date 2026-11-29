@@ -2,6 +2,7 @@
 #include "../process_pool.h"
 #include "../sound_writes.h"
 #include "game/hold_combos.h"
+#include <algorithm>
 
 namespace {
 using namespace wwf;
@@ -23,6 +24,28 @@ enum Case { clean, last_tick, expired, extra_direction, extra_button, special_pe
             immobilized, choke, held, low_meter, reversal, dying, cases };
 uint32_t wake;
 int sleep_boundary(gsp_t *c) { wake = gsp_pop(c); c->pc = kGspBack; return 1; }
+
+// Doink stops the active sound before assigning SMART_TARGET. Both orders have
+// the same final RAM, so observe that field at the actual board writes.
+struct ComboSound {
+    sound_bench::Output output;
+    decltype(machine::Machine::sound_byte) record;
+    uint32_t fighter;
+    std::vector<uint32_t> targets;
+
+    void attach(machine::Machine &m, uint32_t wrestler)
+    {
+        output.attach(m);
+        record = m.sound_byte;
+        fighter = wrestler;
+        m.user = this;
+        m.sound_byte = [](void *user, int byte) {
+            auto &sound = *static_cast<ComboSound *>(user);
+            sound.targets.push_back(rd_long(sound.output.cpu, sound.fighter + P::SMART_TARGET));
+            sound.record(&sound.output, byte);
+        };
+    }
+};
 }
 
 int check_sequences()
@@ -38,7 +61,7 @@ int check_sequences()
         const auto opponent = fighter + eq::mproc::SPRCSIZ;
         const auto entry = orig.symbol(move.name);
         uint32_t next[] = {entry, entry};
-        sound_bench::Output sound[2];
+        ComboSound sound[2];
         const int press = scenario == expired ? 62 : scenario == last_tick ? 61 : 5;
         for (int tick = 0; tick <= press + 1; ++tick) {
             for (auto *m : {&orig,&port}) {
@@ -57,10 +80,11 @@ int check_sequences()
                     wr_word(&c, fighter + P::PLYR_SIDE, id % 2);
                     wr_word(&c, fighter + P::PLYRMODE, P::MODE_HEADHOLD);
                     wr_long(&c, fighter + P::WHOIHIT, opponent);
-                    wr_long(&c, fighter + P::WHOHITME, opponent);
+                    wr_long(&c, fighter + P::WHOHITME, opponent + eq::mproc::SPRCSIZ);
                     wr_word(&c, sym("instant_combos_on"), scenario != low_meter && scenario != reversal && scenario != dying);
-                    sound[native].attach(*m);
+                    sound[native].attach(*m, fighter);
                     sound_bench::prepare(*m);
+                    if (id == 5 && scenario == clean) wr_word(&c, sym("ENDLESS_SOUND"), 1);
                 }
                 unsigned stick = (tick == 2 || tick == 3) ? G::J_TOWARD : 0;
                 unsigned buttons = 0;
@@ -100,14 +124,26 @@ int check_sequences()
                     attacks += ran;
                 }
             }
-            if (next[0] != next[1] || !machine_comparison::same(orig,port) || sound[0].writes != sound[1].writes) {
+            if (sound[0].output.writes == sound[1].output.writes && sound[0].targets != sound[1].targets) {
+                const auto diff = std::mismatch(sound[0].targets.begin(), sound[0].targets.end(), sound[1].targets.begin());
+                std::fprintf(stderr, "hold mismatch %s case %d tick %d target at sound write %zu: %08x/%08x\n",
+                    move.name, scenario, tick, size_t(diff.first - sound[0].targets.begin()), *diff.first, *diff.second);
+                return 1;
+            }
+            if (next[0] != next[1] || !machine_comparison::same(orig,port) ||
+                sound[0].output.writes != sound[1].output.writes) {
                 std::fprintf(stderr,"hold mismatch %s case %d tick %d wake %08x/%08x ST %08x/%08x sound %zu/%zu\n",
                     move.name,scenario,tick,next[0],next[1],gsp_get_st(&orig.cpu),gsp_get_st(&port.cpu),
-                    sound[0].writes.size(),sound[1].writes.size()); return 1;
+                    sound[0].output.writes.size(),sound[1].output.writes.size()); return 1;
             }
             ++sleeps;
         }
-        sound_bytes += unsigned(sound[0].writes.size());
+        const auto &targets = sound[0].targets;
+        if (scenario == clean && id == 5 &&
+            (targets.empty() || std::any_of(targets.begin(), targets.end(), [](uint32_t v){ return v != 0; }))) return 2;
+        // Neither of Bret's headhold combos requests a move sound in BRET.ASM.
+        if (scenario == clean && id / 2 == 1 && !targets.empty()) return 2;
+        sound_bytes += unsigned(targets.size());
     }
     std::printf("%u sequences, %u sleeps, %u accepted attacks, %u sound bytes matched\n",
                 unsigned(std::size(moves))*cases,sleeps,attacks,sound_bytes);

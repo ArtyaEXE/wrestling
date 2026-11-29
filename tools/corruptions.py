@@ -2529,6 +2529,14 @@ CORR = {
         ('secret skip action', 'return run_move(c, r[A0]);', 'return true;', 'secret (C++): the move'),
     ],
     'engine/src/game/climb.cpp': [
+        ('ring transition side tolerance', 'gsp_sub(c, c->r[A0], 10, 0)', 'gsp_sub(c, c->r[A0], 9, 0)'),
+        ('ring transition bottom edge', 'R::MAT_BOT + 5', 'R::MAT_BOT + 4'),
+        ('ring transition depth limit', 'side ? 216', 'side ? 218'),
+        ('ring transition side facing', 'left ? G::MOVE_DOWN_RIGHT : G::MOVE_DOWN_LEFT', 'left ? G::MOVE_DOWN_LEFT : G::MOVE_DOWN_RIGHT'),
+        ('ring transition entry progress', 'wr_word(c, p + P::CLIMBING_THRU, c->r[A0] = 2);\n    return true;\n}\n\nbool confine_turnbuckle', 'wr_word(c, p + P::CLIMBING_THRU, c->r[A0] = 1);\n    return true;\n}\n\nbool confine_turnbuckle'),
+        ('ring transition opponent outside', 'if (rd_word(c, opp + P::INRING))', 'if (!rd_word(c, opp + P::INRING))'),
+        ('ring transition return height', 'wr_word(c, p + P::GROUND_Y, R::MAT_Y);', 'wr_word(c, p + P::GROUND_Y, 0);'),
+
         ('rope exit skip last opponent', 'c->r[A1] = G::NUM_WRES;', 'c->r[A1] = G::NUM_WRES - 1;', 'any_opp_outside: yes'),
         ('rope exit allow teammates', 'if (c->r[A14] == c->r[A2]) continue;', 'if (false) continue;', 'any_opp_outside: no'),
         ('rope exit allow dead opponent', 'if (c->r[A14] == P::MODE_DEAD) continue;', 'if (false) continue;', 'any_opp_outside: no'),
@@ -2661,6 +2669,14 @@ CORR = {
         ('rc dying ignores will die', '    r[A14] = my(c, P::I_WILL_DIE);', '    r[A14] = 0;', 'dead or dying'),
     ],
     'engine/src/game/anim.cpp': [
+        ('ring transition flung velocity', 'gsp_sra(c, rd_long(c, p + P::OBJ_XVEL), 1)', 'gsp_sra(c, rd_long(c, p + P::OBJ_XVEL), 2)'),
+        ('ring transition flung facing', 'facing ^ (G::MOVE_LEFT | G::MOVE_RIGHT)', 'facing ^ G::MOVE_LEFT'),
+        ('ring transition air mode', '? P::MODE_INAIR2 : P::MODE_INAIR;', '? P::MODE_INAIR : P::MODE_INAIR2;'),
+        ('ring transition immobilize', 'P::IMMOBILIZE_TIME, 20', 'P::IMMOBILIZE_TIME, 19'),
+        ('ring transition pin target', 'victim + P::WHOPINNEDME, p', 'victim + P::WHOPINNEDME, victim'),
+        ('ring transition raised flag', 'flags | P::M_DID_RAISEARM', 'flags | P::M_SMART_ATTACK'),
+        ('ring transition human slot', 'c->r[A14], 2, 0);\n    if (c->n ^ c->v)', 'c->r[A14], 1, 0);\n    if (c->n ^ c->v)'),
+
         ('combo diagnostic trap resume', 'start ? A.combo_start_resume : A.combo_end_resume', 'start ? A.combo_end_resume : A.combo_start_resume'),
         ('combo diagnostic flags', 'set_result_flags(c,0);\n        const auto resume', 'set_result_flags(c,1);\n        const auto resume'),
         ('combo diagnostic error path', 'if (!r[A0]) {\n        set_result_flags(c,0);', 'if (false) {\n        set_result_flags(c,0);'),
@@ -2706,7 +2722,7 @@ CORR = {
         ('running user', 'gsp_st(c, w + P::USR_VAR1, 0, 0);', 'gsp_st(c, w + P::USR_VAR1, 0, 1);'),
         ('running counter', 'gsp_st(c, w + P::RUN_TIME, 0, 0);', 'gsp_st(c, w + P::RUN_TIME, 0, 1);'),
         ('running mode running', '0, P::MODE_RUNNING);', '0, P::MODE_WAITANIM);'),
-        ('running dead', 'P::PLYRMODE), P::MODE_DEAD, 0))', 'P::PLYRMODE), P::MODE_RUNNING, 0))'),
+        ('running dead', 'r[A13] + P::PLYRMODE), P::MODE_DEAD, 0))', 'r[A13] + P::PLYRMODE), P::MODE_RUNNING, 0))'),
         ('running script', '* 32, A.run_anims', '* 0, A.run_anims'),
         ('running button delay', 'gsp_st(c, r[A13] + P::DELAY_BUTNS, 0, r[A0]);', 'gsp_st(c, r[A13] + P::DELAY_BUTNS, 0, 2);'),
         ('running move direction', 'gsp_st(c, w + P::MOVE_DIR, 0, facing);', 'gsp_st(c, w + P::MOVE_DIR, 0, direction);'),

@@ -153,6 +153,60 @@ int check_exits()
             }
         }
     }
+    for (Edge edge : {Edge::top, Edge::bottom, Edge::left, Edge::right}) {
+        const bool side = edge == Edge::left || edge == Edge::right, top = edge == Edge::top;
+        const char *name = side ? "ck_climb_in_side" : top ? "ck_climb_in_top" : "ck_climb_in_bot";
+        for (unsigned variant = 0; variant < 18; ++variant) {
+            int result = compare(a,b,name,++index,[&](auto &m) {
+                configure(m, edge, Case::button, 0);
+                auto *c = &m.cpu;
+                const auto p = c->r[A13];
+                const uint32_t modes[] = {P::MODE_RUNNING,P::MODE_ATTACHED,P::MODE_DEAD,P::MODE_HEADHELD,
+                                          P::MODE_INAIR,P::MODE_INAIR2,P::MODE_OPPOVERHEAD};
+                wr_word(c,p+P::PLYRMODE,variant<7 ? modes[variant] : P::MODE_NORMAL);
+                wr_word(c,p+P::ANIMODE,variant==7 ? 1u << eq::anim::MODE_UNINT_BIT : 0);
+                wr_word(c,p+P::CLIMBING_THRU,variant==8);
+                const auto z = side ? R::RING_Z_CENTER + (variant==9 ? 217 : 0) : (top ? R::MAT_TOP-5 : R::MAT_BOT+5);
+                wr_long(c,p+P::OBJ_ZPOS,(z<<16)+(variant==10));
+                const bool left = edge==Edge::left;
+                if (side) {
+                    const auto line=m.symbol(left ? "vln_left_matedge2" : "vln_right_matedge2");
+                    const auto x=rd_word(c,line+64+16*(z-rd_word(c,line+16)));
+                    wr_word(c,p+(left ? P::OBJ_COLLX2 : P::OBJ_COLLX1),x+(variant==11 ? 11 : 10));
+                }
+                wr_word(c,p+P::MOVE_DIR,variant==12 ? 0 : side ? (left ? G::MOVE_RIGHT : G::MOVE_LEFT) :
+                        (top ? G::MOVE_DOWN : G::MOVE_UP));
+                wr_word(c,p+P::BUT_VAL_CUR,variant==13 || variant==14 ? 0 : 1);
+                wr_word(c,p+P::CLIMB_LAST, variant==14 ? 99 : 90);
+                wr_word(c,p+P::FACING_DIR,variant==15 ? G::MOVE_UP : (left ? G::MOVE_DOWN_RIGHT : G::MOVE_DOWN_LEFT));
+            });
+            if (result) return result;
+        }
+    }
+    for (const char *name : {"set_tbukl_confine","__blk209#jump_in","set_tbukl_airmode","setup_freetoss",
+            "target_whoihit","hit_nearest","set_raisearm_bit","drone_change_back","__blk373#ok2","__blk373#x_flip",
+            "__blk373#dorun_flung"}) {
+        for (unsigned v=0; v<12; ++v) {
+            int result=compare(a,b,name,++index,[&](auto &m){
+                configure(m,Edge::top,Case::button,0);
+                auto *c=&m.cpu;
+                const auto p=c->r[A13], opp=p+eq::mproc::SPRCSIZ;
+                wr_word(c,p+P::WRESTLERNUM,v==1 ? 3 : 0);
+                wr_word(c,p+P::CLOSEST_NUM,0);
+                wr_long(c,p+P::WHOIHIT,opp);
+                wr_long(c,p+P::OBJ_XVEL,0xfffe0003);
+                wr_word(c,p+P::PLYRNUM,v%4);
+                wr_word(c,p+P::PLYRMODE,v&1 ? P::MODE_DEAD : P::MODE_NORMAL);
+                wr_word(c,opp+P::PLYRMODE,v&2 ? P::MODE_DEAD : P::MODE_NORMAL);
+                wr_word(c,opp+P::INRING,v&1);
+                wr_word(c,p+P::INRING,v%3);
+                wr_word(c,p+P::OBJ_XPOSINT,R::RING_X_CENTER+(v&4 ? 500 : -500));
+                wr_word(c,p+P::OBJ_ZPOSINT,R::RING_TOP-20);
+                wr_long(c,p+P::STATUS_FLAGS,0xf00f8000);
+            });
+            if (result) return result;
+        }
+    }
     std::printf("%d original/native comparisons\n", index);
     return 0;
 }

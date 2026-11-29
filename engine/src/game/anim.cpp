@@ -12,6 +12,7 @@
 #include "game/ropes.h"
 #include "game/animation_motion.h"
 #include "game/animation_checks.h"
+#include "game/climb.h"
 #include "game/sound_port.h"
 #include "game/held_controls.h"
 #include "game/award_icons.h"
@@ -58,7 +59,7 @@ struct Addr {
         arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll,
         royal_rumble, pstatus, num_opps, final_ptr, kill_smove_procs, xxx_dead_anim,
         dam_mult, any_hits, bonus_mess, firstatt_mess, vln_left_rope, vln_right_rope,
-        calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence, run_anims, slowmo;  // set after the rest
+        calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence, run_anims, flung_run, slowmo;  // set after the rest
 } A;
 
 using native::Probe;
@@ -286,6 +287,119 @@ bool face_ring_center(gsp_t *c)
 }
 
 // WRESTLE2.ASM start_run_anim. The stick overrides horizontal facing, while a turn retains depth direction.
+bool finish_run(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto w = r[A13], facing = rd_word(c, w + P::FACING_DIR);
+    constexpr auto vertical = G::MOVE_UP | G::MOVE_DOWN;
+    gsp_st(c, w + P::USR_VAR1, 0, 0);
+    gsp_st(c, w + P::RUN_TIME, 0, 0);
+    gsp_st(c, w + P::MOVE_DIR, 0, facing);
+    r[A1] = facing | (rd_word(c, w + P::NEW_FACING_DIR) & vertical);
+    gsp_st(c, w + P::FACING_DIR, 0, r[A1]);
+    const auto slot = gsp_add(c, rd_word(c, w + P::WRESTLERNUM) * 32, A.run_anims, 0);
+    r[A0] = gsp_ld(c, slot, 1);
+    if (!call_cpp<change_anim1a>(c)) return false;
+    save_register(c, r[A0]);
+    if (gsp_sub(c, rd_word(c, r[A13] + P::PLYRMODE), P::MODE_DEAD, 0))
+        gsp_st(c, r[A13] + P::PLYRMODE, 0, P::MODE_RUNNING);
+    restore_register(c);
+    r[A0] = 1;
+    gsp_st(c, r[A13] + P::DELAY_BUTNS, 0, r[A0]);
+    return true;
+}
+
+bool prepare_flung_run(gsp_t *c)
+{
+    const auto p = c->r[A13];
+    wr_word(c, p + P::DELAY_METER, 0);
+    wr_long(c, p + P::CODE_ADDR, A.flung_run);
+    if (gsp_sub(c, rd_word(c, p + P::PLYRMODE), P::MODE_DEAD, 0)) wr_word(c, p + P::PLYRMODE, P::MODE_WAITANIM);
+    c->r[A0] = gsp_sra(c, rd_long(c, p + P::OBJ_XVEL), 1);
+    wr_long(c, p + P::OBJ_XVEL, c->r[A0]);
+    c->r[A0] = 0;
+    c->z = 1;
+    wr_long(c, p + P::OBJ_ZVEL, 0);
+    return true;
+}
+
+bool flip_flung_facing(gsp_t *c)
+{
+    const auto p = c->r[A13];
+    const auto facing = rd_word(c, p + P::FACING_DIR);
+    set_result_flags(c, facing);
+    c->r[A14] = facing ^ (G::MOVE_LEFT | G::MOVE_RIGHT);
+    c->z = !c->r[A14];
+    wr_word(c, p + P::FACING_DIR, c->r[A14]);
+    return true;
+}
+
+bool set_air_mode(gsp_t *c)
+{
+    { Frame frame(c); get_opp_plyrmode(c); }
+    c->r[A0] = gsp_sub(c, c->r[A0], P::MODE_DEAD, 0) ? P::MODE_INAIR2 : P::MODE_INAIR;
+    set_result_flags(c, c->r[A0]);
+    wr_word(c, c->r[A13] + P::PLYRMODE, c->r[A0]);
+    return true;
+}
+
+bool target_hit_wrestler(gsp_t *c)
+{
+    const auto p = c->r[A13], flags = rd_word(c, p + P::STATUS_FLAGS);
+    set_result_flags(c, flags);
+    c->r[A14] = flags | P::M_SMART_ATTACK;
+    c->z = 0;
+    wr_word(c, p + P::STATUS_FLAGS, c->r[A14]);
+    wr_long(c, p + P::SMART_TARGET, rd_long(c, p + P::WHOIHIT));
+    return true;
+}
+
+bool prepare_free_toss(gsp_t *c)
+{
+    const auto p = c->r[A13];
+    if (gsp_sub(c, rd_word(c, p + P::PLYRMODE), P::MODE_DEAD, 0)) wr_word(c, p + P::PLYRMODE, P::MODE_NORMAL);
+    c->r[A0] = rd_long(c, p + P::WHOIHIT);
+    wr_word(c, c->r[A0] + P::IMMOBILIZE_TIME, 20);
+    return target_hit_wrestler(c);
+}
+
+bool pin_nearest(gsp_t *c)
+{
+    const auto p = c->r[A13];
+    const auto slot = gsp_add(c, rd_word(c, p + P::CLOSEST_NUM) * 32, A.process_ptrs, 0);
+    const auto victim = c->r[A0] = rd_long(c, slot);
+    wr_long(c, p + P::WHOIHIT, victim);
+    wr_long(c, victim + P::WHOPINNEDME, p);
+    const auto flags = rd_word(c, victim + P::STATUS_FLAGS);
+    set_result_flags(c, flags);
+    c->r[A14] = flags | P::M_PINNED;
+    c->z = 0;
+    wr_word(c, victim + P::STATUS_FLAGS, c->r[A14]);
+    return true;
+}
+
+bool mark_raised_arm(gsp_t *c)
+{
+    const auto addr = c->r[A13] + P::STATUS_FLAGS, flags = rd_long(c, addr);
+    set_result_flags(c, flags);
+    c->r[A14] = flags | P::M_DID_RAISEARM;
+    c->z = 0;
+    wr_long(c, addr, c->r[A14]);
+    return true;
+}
+
+bool restore_human_control(gsp_t *c)
+{
+    c->r[A14] = rd_word(c, c->r[A13] + P::PLYRNUM);
+    gsp_sub(c, c->r[A14], 2, 0);
+    if (c->n ^ c->v) {
+        c->r[A14] = P::PTYPE_PLAYER;
+        set_result_flags(c, c->r[A14]);
+        wr_word(c, c->r[A13] + P::PLYR_TYPE, c->r[A14]);
+    }
+    return true;
+}
+
 bool start_running(gsp_t *c)
 {
     auto &r = c->r;
@@ -308,28 +422,14 @@ bool start_running(gsp_t *c)
         gsp_st(c, w + P::FACING_DIR, 0, facing);
     }
     gsp_st(c, w + P::GETUP_TIME, 0, 0);
-    gsp_st(c, w + P::USR_VAR1, 0, 0);
-    gsp_st(c, w + P::RUN_TIME, 0, 0);
-    gsp_st(c, w + P::MOVE_DIR, 0, facing);
-    r[A1] = facing | (rd_word(c, w + P::NEW_FACING_DIR) & vertical);
-    gsp_st(c, w + P::FACING_DIR, 0, r[A1]);
-    const auto slot = gsp_add(c, rd_word(c, w + P::WRESTLERNUM) * 32, A.run_anims, 0);
-    r[A0] = gsp_ld(c, slot, 1);
-    if (!call_cpp<change_anim1a>(c)) return false;
-    save_register(c, r[A0]);
-    if (gsp_sub(c, rd_word(c, r[A13] + P::PLYRMODE), P::MODE_DEAD, 0))
-        gsp_st(c, r[A13] + P::PLYRMODE, 0, P::MODE_RUNNING);
-    restore_register(c);
-    r[A0] = 1;
-    gsp_st(c, r[A13] + P::DELAY_BUTNS, 0, r[A0]);
-    return true;
+    return finish_flung_run(c);
 }
 
 struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 38> callbacks;
+std::array<AnimationCallback, 47> callbacks;
 
 template<bool (*F)(gsp_t *)> bool invoke_callback(gsp_t *c) { return call_cpp<F>(c); }
 
@@ -2220,6 +2320,8 @@ int entry(gsp_t *c)
 
 }  // namespace
 
+bool finish_flung_run(gsp_t *c) { return finish_run(c); }
+
 bool animate_wrestler(gsp_t *c)
 {
     const Keep4_10 keep(c);
@@ -2264,6 +2366,8 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     bind_process_lists(s);
     bind_process_ptrs(s);
     A.slowmo = s("slowmo");
+    bind_climb_exits(s);
+    A.flung_run = s("__blk373#dorun_flung");
     A.run_anims = s("__blk373#run_anims");
     A.num_opps = s("NUM_OPPS");
     const struct {
@@ -2297,6 +2401,15 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"create_bucket_salt", invoke_callback<request_salt_bucket>},
         {"HIT_THE_MAT", invoke_callback<play_heavy_landing>}, {"WALK_SOUND", invoke_callback<play_walking_step>},
         {"SMALL_RUN", invoke_callback<play_running_step>}, {"SMALL_BOUNCE", invoke_callback<play_small_bounce>},
+        {"__blk373#ok2", invoke_callback<prepare_flung_run>, entry<prepare_flung_run>},
+        {"__blk373#x_flip", invoke_callback<flip_flung_facing>, entry<flip_flung_facing>},
+        {"set_tbukl_airmode", invoke_callback<set_air_mode>, entry<set_air_mode>},
+        {"target_whoihit", invoke_callback<target_hit_wrestler>, entry<target_hit_wrestler>},
+        {"setup_freetoss", invoke_callback<prepare_free_toss>, entry<prepare_free_toss>},
+        {"hit_nearest", invoke_callback<pin_nearest>, entry<pin_nearest>},
+        {"set_raisearm_bit", invoke_callback<mark_raised_arm>, entry<mark_raised_arm>},
+        {"drone_change_back", invoke_callback<restore_human_control>, entry<restore_human_control>},
+        {"set_tbukl_confine", invoke_callback<confine_turnbuckle>},
         {"__blk373#setup_run", invoke_callback<start_running>, entry<start_running>},
         {"MAYBE_BOUNCE_ROPE", invoke_callback<announce_rope_bounce>},
         {"free_toss_check", invoke_callback<check_free_toss>, entry<check_free_toss>},
@@ -2345,7 +2458,8 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     if (!error.empty()) return false;
     fill_commands();
     for (const auto &[addr, fn, name] :
-         {std::tuple{A.animate_wrestler, &entry<animate_wrestler>, "animate_wrestler (C++)"},
+         {std::tuple{A.flung_run, &entry<finish_run>, "flung run"},
+          std::tuple{A.animate_wrestler, &entry<animate_wrestler>, "animate_wrestler (C++)"},
           std::tuple{A.animate_wrestler1, &entry<animate_wrestler1>, "animate_wrestler1 (C++)"},
           std::tuple{A.animate_wrestler2, &entry<animate_wrestler2>, "animate_wrestler2 (C++)"},
           std::tuple{A.change_anim1, &entry<change_anim1>, "change_anim1 (C++)"},

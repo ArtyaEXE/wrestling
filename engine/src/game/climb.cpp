@@ -231,9 +231,158 @@ bool face_side_rope(gsp_t *c)
 }
 } // namespace
 
+namespace {
+struct { uint32_t top, bottom, side, jump, left_edge, right_edge, left_rope, right_rope; } entrances;
+native::Probe enter("rope entry: climb"), turn_in("rope entry: turn first"), escape("turnbuckle: outside opponent");
+
+bool jump_in(gsp_t *c)
+{
+    exit_script(c, entrances.side);
+    if (!anim1a(c)) return false;
+    setmode(c, P::MODE_NORMAL);
+    wr_word(c, c->r[A13] + P::CLIMBING_THRU, c->r[A0] = 1);
+    return true;
+}
+
+bool enter_from_side(gsp_t *c)
+{
+    const auto p = c->r[A13];
+    const bool left = static_cast<int32_t>(rd_word(c, p + P::OBJ_XPOSINT)) < int(R::RING_X_CENTER);
+    c->r[A2] = left ? G::MOVE_RIGHT_BIT : G::MOVE_LEFT_BIT;
+    c->r[A6] = left ? entrances.left_edge : entrances.right_edge;
+    c->r[A7] = left ? G::MOVE_DOWN_RIGHT : G::MOVE_DOWN_LEFT;
+    c->r[A14] = rd_word(c, p + (left ? P::OBJ_COLLX2 : P::OBJ_COLLX1));
+    c->r[A0] = rd_word(c, p + P::PLYRMODE);
+    const bool running = !gsp_sub(c, c->r[A0], P::MODE_RUNNING, 0);
+    if (running) {
+        if ((c->r[A0] = load(c, p + P::GETUP_TIME))) return true;
+    } else {
+        c->r[A0] = load(c, p + P::ANIMODE);
+        c->z = !(c->r[A0] & (1u << eq::anim::MODE_UNINT_BIT));
+        if (!c->z) return true;
+        c->r[A0] = rd_word(c, p + P::PLYRMODE);
+        for (auto mode : {P::MODE_HEADHELD, P::MODE_HEADHOLD, P::MODE_INAIR, P::MODE_INAIR2})
+            if (!gsp_sub(c, c->r[A0], mode, 0)) return true;
+    }
+    { Frame frame(c); calc_line_x(c); }
+    const auto delta = c->r[A0] - c->r[A14];
+    c->r[A0] = static_cast<int32_t>(delta) < 0 ? 0u - delta : delta;
+    gsp_sub(c, c->r[A0], 10, 0);
+    if (gt(c)) return true;
+    c->r[A0] = load(c, p + P::MOVE_DIR);
+    c->z = !(c->r[A0] & (1u << c->r[A2]));
+    if (c->z) return true;
+    held_at_rope(c);
+    if (!c->c) {
+        c->r[A0] = rd_word(c, p + P::PLYRMODE);
+        if (gsp_sub(c, c->r[A0], P::MODE_RUNNING, 0) && !(c->r[A0] = load(c, p + P::BUT_VAL_CUR))) return true;
+    }
+    hit(enter);
+    c->r[A1] = rd_word(c, p + P::FACING_DIR);
+    if (!gsp_sub(c, c->r[A1], c->r[A7], 0)) return jump_in(c);
+    hit(turn_in);
+    wr_word(c, p + P::NEW_FACING_DIR, c->r[A7]);
+    { Frame frame(c); set_rotate_anim(c); }
+    if (!anim1a(c)) return false;
+    wr_long(c, p + P::CODE_ADDR, c->r[A0] = entrances.jump);
+    setmode(c, P::MODE_WAITANIM);
+    wr_word(c, p + P::CLIMBING_THRU, c->r[A0] = 1);
+    return true;
+}
+} // namespace
+
+bool finish_ring_entry(gsp_t *c) { return jump_in(c); }
+
+bool climb_in(gsp_t *c, ExitRope rope)
+{
+    const auto p = c->r[A13];
+    const bool side = rope == ExitRope::side, top = rope == ExitRope::top;
+    const auto mode = c->r[A14] = rd_word(c, p + P::PLYRMODE);
+    for (auto blocked : {P::MODE_ATTACHED, P::MODE_DEAD})
+        if (!gsp_sub(c, mode, blocked, 0)) return true;
+    if (!side)
+        for (auto blocked : {P::MODE_RUNNING, P::MODE_INAIR, P::MODE_INAIR2})
+            if (!gsp_sub(c, mode, blocked, 0)) return true;
+    if (!gsp_sub(c, mode, P::MODE_OPPOVERHEAD, 0)) return true;
+    if ((c->r[A0] = load(c, p + P::CLIMBING_THRU))) return true;
+    const auto delta = side ? rd_word(c, p + P::OBJ_ZPOSINT) - R::RING_Z_CENTER
+                            : rd_word(c, p + P::OBJ_XPOSINT) - R::RING_X_CENTER;
+    c->r[A0] = static_cast<int32_t>(delta) < 0 ? 0u - delta : delta;
+    gsp_sub(c, c->r[A0], side ? 216 : (top ? 192 : 269), 0);
+    if (gt(c)) return true;
+    if (side) return enter_from_side(c);
+    c->r[A0] = load(c, p + P::ANIMODE);
+    c->z = !(c->r[A0] & (1u << eq::anim::MODE_UNINT_BIT));
+    if (!c->z) return true;
+    c->r[A0] = rd_long(c, p + P::OBJ_ZPOS);
+    if (gsp_sub(c, c->r[A0], (top ? R::MAT_TOP - 5 : R::MAT_BOT + 5) << 16, 0)) return true;
+    c->r[A0] = load(c, p + P::MOVE_DIR);
+    c->z = !(c->r[A0] & (top ? G::MOVE_DOWN : G::MOVE_UP));
+    if (c->z) return true;
+    held_at_rope(c);
+    if (!c->c && !(c->r[A0] = load(c, p + P::BUT_VAL_CUR))) return true;
+    hit(enter);
+    exit_script(c, top ? entrances.top : entrances.bottom);
+    if (!anim1a(c)) return false;
+    wr_word(c, p + P::CLIMBING_THRU, c->r[A0] = 2);
+    return true;
+}
+
+bool confine_turnbuckle(gsp_t *c)
+{
+    const auto p = c->r[A13];
+    c->r[A14] = rd_word(c, p + P::WRESTLERNUM);
+    if (gsp_sub(c, c->r[A14], eq::sound_h::W_YOKO, 0)) {
+        c->r[A1] = rd_word(c, p + P::CLOSEST_NUM);
+        { Frame frame(c); get_process_ptr(c); }
+        c->r[A3] = !gsp_sub(c, rd_word(c, c->r[A0] + P::PLYRMODE), P::MODE_DEAD, 0);
+        c->r[A2] = rd_word(c, p + P::PLYR_SIDE);
+        c->r[A0] = A.process_ptrs;
+        for (c->r[A10] = G::NUM_WRES; c->r[A10]; --c->r[A10]) {
+            const auto opp = c->r[A1] = load(c, c->r[A0], 1);
+            c->r[A0] += 32;
+            if (!opp || !gsp_sub(c, p, opp, 0)) continue;
+            c->r[A14] = rd_word(c, opp + P::PLYR_SIDE);
+            if (!gsp_sub(c, c->r[A2], c->r[A14], 0)) continue;
+            if (!c->r[A3]) {
+                c->r[A14] = rd_word(c, opp + P::PLYRMODE);
+                if (!gsp_sub(c, c->r[A14], P::MODE_DEAD, 0)) continue;
+            }
+            if (rd_word(c, opp + P::INRING)) {
+                hit(escape);
+                c->r[A14] = load(c, p + P::ANIMODE) | eq::anim::MODE_NOCONFINE;
+                c->z = !c->r[A14];
+                wr_word(c, p + P::ANIMODE, c->r[A14]);
+                return true;
+            }
+        }
+    }
+    if (rd_word(c, p + P::INRING)) {
+        wr_word(c, p + P::INRING, 0);
+        wr_word(c, p + P::GROUND_Y, R::MAT_Y);
+        if (static_cast<int32_t>(rd_word(c, p + P::OBJ_ZPOSINT)) < int(R::RING_TOP))
+            wr_word(c, p + P::OBJ_ZPOSINT, R::RING_TOP);
+        c->r[A2] = rd_word(c, p + P::OBJ_XPOSINT);
+        const bool right = static_cast<int32_t>(c->r[A2]) > int(R::RING_X_CENTER);
+        c->r[A6] = right ? entrances.right_rope : entrances.left_rope;
+        { Frame frame(c); calc_line_x(c); }
+        if (!c->z) {
+            gsp_sub(c, c->r[A2], c->r[A0], 0);
+            if (right ? gt(c) : lt(c)) wr_word(c, p + P::OBJ_XPOSINT, c->r[A0]);
+        }
+    }
+    c->r[A14] = load(c, p + P::ANIMODE) & ~eq::anim::MODE_NOCONFINE;
+    c->z = !c->r[A14];
+    wr_word(c, p + P::ANIMODE, c->r[A14]);
+    return true;
+}
+
 void bind_climb_exits(const Symbols &s)
 {
+    bind_process_ptrs(s);
     A.process_ptrs = s("process_ptrs");
+    entrances = {s("climbin_top_anims"), s("climbin_bot_anims"), s("climbin_side_anims"), s("__blk209#jump_in"),
+                 s("vln_left_matedge2"), s("vln_right_matedge2"), s("vln_left_rope"), s("vln_right_rope")};
     exits = {s("PCNT"), s("climbthru_top_anims"), s("climbthru_bot_anims"), s("climbthru_side_anims"),
              s("rollthru_top_anims"), s("__blk204#climb")};
 }
@@ -328,6 +477,11 @@ bool register_climb(const SymbolLookup &sym, std::string &error)
     bind_climb_exits(s);
     const uint32_t entry_addr = s("climb_turnbuckle");
     const std::pair<uint32_t, gsp_native_fn> added[] = {
+        {s("ck_climb_in_top"), [](gsp_t *c){ return climb_in(c, ExitRope::top) ? returns(c) : 1; }},
+        {s("ck_climb_in_bot"), [](gsp_t *c){ return climb_in(c, ExitRope::bottom) ? returns(c) : 1; }},
+        {s("ck_climb_in_side"), [](gsp_t *c){ return climb_in(c, ExitRope::side) ? returns(c) : 1; }},
+        {entrances.jump, entry<jump_in>},
+        {s("set_tbukl_confine"), entry<confine_turnbuckle>},
         {s("any_opp_outside"), [](gsp_t *c){ find_outside_opponent(c); return returns(c); }},
         {s("idiot_check"), [](gsp_t *c){ held_at_rope(c); return returns(c); }},
         {s("ck_climb_out_side"), [](gsp_t *c){ return climb_out(c, ExitRope::side) ? returns(c) : 1; }},

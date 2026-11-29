@@ -33,8 +33,7 @@ namespace D = eq::display;
 struct Addr {
     uint32_t pcnt, vln_left_rope, vln_right_rope, vln_left_fence, vln_right_fence, vln_left_matedge2,
         vln_right_matedge2, fall_back_tbl, bncoff_gate;
-    uint32_t ck_climb_in_top, ck_climb_in_bot,
-        ck_climb_in_side, change_wrestler,
+    uint32_t change_wrestler,
         change_anim1a;
     uint32_t entry, roster;
 } A;
@@ -307,24 +306,25 @@ bool outside(gsp_t *c, Regs &r)
     if (s32(r.a8) < 0) return true;  // not on it
     r.a4 = rd_word(c, r.a13 + P::OBJ_ZPOSINT);
     bool side;
-    uint32_t climb = 0;
-    if (s32(r.a4) <= s32(R::RING_Z_CENTER)) {
+    const bool top = s32(r.a4) <= s32(R::RING_Z_CENTER);
+    if (top) {
         r.a0 = rd_word(c, r.a6 + 0x10);
         r.a9 = r.a4 - r.a0;
         side = s32(r.a9) > s32(r.a8);
-        if (!side) r.a4 -= r.a9, climb = A.ck_climb_in_top;
+        if (!side) r.a4 -= r.a9;
     } else {
         r.a9 = rd_word(c, r.a6 + 0x30) - r.a4;
         side = s32(r.a9) > s32(r.a8);
-        if (!side) r.a4 += r.a9, climb = A.ck_climb_in_bot;
+        if (!side) r.a4 += r.a9;
     }
     if (!side) {
         hit(p_apron_z);
         wr_word(c, r.a13 + P::Z_BOUND, r.a4);
         r.a4 <<= 16;
         wr_long(c, r.a13 + P::OBJ_ZPOS, r.a4);
-        r.a7 |= climb == A.ck_climb_in_top ? G::MOVE_DOWN : G::MOVE_UP;
-        return call(c, climb);
+        r.a7 |= top ? G::MOVE_DOWN : G::MOVE_UP;
+        Frame frame(c);
+        return climb_in(c, top ? ExitRope::top : ExitRope::bottom);
     }
     hit(p_apron_x);
     r.a5 = right ? r.a5 + r.a8 : r.a5 - r.a8;
@@ -335,7 +335,8 @@ bool outside(gsp_t *c, Regs &r)
     if ((r.a0 = rd_long(c, r.a13 + P::ATTACH_PROC)) != 0)
         wr_word(c, r.a0 + P::OBJ_XPOSINT,
                 r.a14 = right ? rd_word(c, r.a0 + P::OBJ_XPOSINT) + r.a8 : rd_word(c, r.a0 + P::OBJ_XPOSINT) - r.a8);
-    return call(c, A.ck_climb_in_side);
+    Frame frame(c);
+    return climb_in(c, ExitRope::side);
 }
 
 // Outside, after the edges: a runner into a gate, a zombie at the edge.
@@ -447,8 +448,6 @@ void bind_wrestler_bounds(const Symbols &s)
     bind_climb_exits(s);
     A = {s("PCNT"), s("vln_left_rope"), s("vln_right_rope"), s("vln_left_fence"), s("vln_right_fence"),
          s("vln_left_matedge2"), s("vln_right_matedge2"), s("fall_back_tbl"), s("bncoff_gate"),
-         s("ck_climb_in_top"),
-         s("ck_climb_in_bot"), s("ck_climb_in_side"),
          s("change_wrestler"), s("change_anim1a"), s("confine_wrestler"), s("process_ptrs")};
 }
 

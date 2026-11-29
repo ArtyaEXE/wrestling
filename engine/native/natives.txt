@@ -1270,3 +1270,19 @@ hit_headuslash
 hit_napalm
 wrestler_hit_special
 __blk503#dead_or_dying
+
+# WRESTLE2 ring entry and animation callbacks
+ck_climb_in_top
+ck_climb_in_bot
+ck_climb_in_side
+__blk209#jump_in
+set_tbukl_confine
+__blk373#ok2
+__blk373#x_flip
+__blk373#dorun_flung
+set_tbukl_airmode
+setup_freetoss
+target_whoihit
+hit_nearest
+set_raisearm_bit
+drone_change_back

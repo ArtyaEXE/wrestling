@@ -77,6 +77,7 @@ add_library(wwf_runtime OBJECT
   src/game/health.cpp
   src/game/wrestler_hit.cpp
   src/game/reactions.cpp
+  src/game/lifebar_messages.cpp
   src/game/wrestler_sprites.cpp
   src/game/charge_moves.cpp
   src/game/powerup_codes.cpp

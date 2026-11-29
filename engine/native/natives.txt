@@ -1369,3 +1369,23 @@ auto_pin_check
 wrestler_friction
 get_leap
 shake_all_ropes
+
+# LIFEBAR life data, combo meter and messages (src/game/lifebar_messages.cpp)
+init_life_data
+init_wres_life_data
+init_rnd_life_data
+clear_lifebar
+is_there_one_already
+MOVE_NAME_ANNC
+BONUS_MESS
+FIRSTATT_MESS
+LIFEBAR::__blk375.tag.wake
+LIFEBAR::__blk375.common.wake
+LIFEBAR::__blk375.inhere.wake
+DO_REVERSAL_MESS
+CREATE_REVERSAL_MESS
+DO_COMBO_MESS
+zero_combo_meter
+draw_combo_meter
+clear_combo_meter
+halve_combo_meter

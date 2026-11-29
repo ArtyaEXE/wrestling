@@ -1389,3 +1389,10 @@ zero_combo_meter
 draw_combo_meter
 clear_combo_meter
 halve_combo_meter
+CREATE_TIMEOUT
+CREATE_DISQUAL
+LIFEBAR::CREATE_TIMEOUT.wake1
+LIFEBAR::CREATE_DISQUAL.wake
+LIFEBAR::CREATE_TIMEOUT.wake2
+LIFEBAR::LOOK_FOR_IT.wake
+HAVE_TO_MOVE_IT_TO

@@ -4,6 +4,7 @@
 #include "game/cmos.h"
 #include "game/lifebar.h"
 #include "game/mproc.h"
+#include "game/objects.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
 
@@ -24,7 +25,7 @@ struct {
     uint32_t high_risk, damage, first_attack, reversal, combo, second_wind;
     uint32_t special_message, maybe_high_risk, reversal_message, round_award, pal_getf, civanic, audit, prcslp,
         sucide;
-    uint32_t tag_wake, common_wake, inhere_wake;
+    uint32_t tag_wake, common_wake, inhere_wake, prclsp_loop;
 } a;
 
 native::Probe p_speed_bad("init_life_data: speed adjustment out of range"),
@@ -541,12 +542,152 @@ bool clear_life(gsp_t *c)
     return call_cpp<update_health_sprite>(c);
 }
 
+// ---- CREATE_TIMEOUT, CREATE_DISQUAL: the banner rises, flashes four times and stays until the next round ----
+
+struct {
+    uint32_t image[2], dissolve[2], flash[2], made[2], after_flash[2], start_wake[2];
+    uint32_t copy_up, move_up, match_time, deleted, stopped_wake, look_wake;
+} b;  // [0] time out, [1] disqualification
+native::Probe p_banner("banner: rises"), p_banner_flash("banner: flash"), p_banner_next_round("banner: next round"),
+    p_banner_wait("banner: waits for the next round"), p_banner_gone("banner: removed");
+
+// BEGINOBJ / DELOBJA8 log their caller's address: the original's return is on the stack while they run.
+bool begin_object_from(gsp_t *c, uint32_t back)
+{
+    gsp_push(c, back);
+    const bool ok = begin_object(c);
+    gsp_pop(c);
+    return ok;
+}
+
+int banner_gone(gsp_t *c)
+{
+    native::hit(p_banner_gone);
+    gsp_push(c, b.deleted);
+    const bool ok = delete_object(c, c->r[A8]);
+    gsp_pop(c);
+    return ok ? die(c, a.sucide) : 1;
+}
+
+bool next_round(gsp_t *c)
+{
+    auto &r = c->r;
+    set_result_flags(c, r[A0] = rd_long(c, b.match_time));
+    return !gsp_sub(c, r[A0], 0x90009, 0);
+}
+
+// LOOK_FOR_IT: every 2 ticks, a9 times, until the clock is reset for the next round.
+int look_for_round(gsp_t *c)
+{
+    native::hit(p_banner_wait);
+    return sleep_for(c, 2, b.look_wake);
+}
+int banner_look(gsp_t *c)
+{
+    if (next_round(c)) {
+        native::hit(p_banner_next_round);
+        return banner_gone(c);
+    }
+    if (--c->r[A9]) return look_for_round(c);
+    return banner_gone(c);
+}
+
+// LOOP_TIMEOUT / LOOP_DISQUAL: PUSHP a4, the flash animation (setup_back_anim, JSRP ANIM_CROWD).
+int banner_flash(gsp_t *c, unsigned kind)
+{
+    auto &r = c->r;
+    native::hit(p_banner_flash);
+    push_local(c, r[A4]);
+    r[A1] = b.flash[kind];
+    {
+        const Frame f(c);
+        if (!setup_crowd_animation(c, b.flash[kind])) return 1;
+    }
+    gsp_add(c, b.after_flash[kind] - 0x60, 0x60, 0);
+    return start_crowd_animation(c, b.after_flash[kind]);
+}
+
+// The banner stops; the effects die (KILALL FX_PID).
+int banner_stopped(gsp_t *c, unsigned kind)
+{
+    auto &r = c->r;
+    r[A0] = 0;
+    c->z = 1;
+    wr_long(c, r[A8] + D::OYVEL, 0);
+    r[A0] = G::FX_PID;
+    r[A1] = 0;
+    set_result_flags(c, r[A1] = ~r[A1]);
+    if (!call_cpp<remove_masked_processes>(c)) return 1;
+    if (kind == 0) return sleep_for(c, 10, b.stopped_wake);
+    r[A4] = 4;
+    return banner_flash(c, kind);
+}
+
+// CREATE_TIMEOUT / CREATE_DISQUAL (process): the sound, the banner object moving up with its dissolving copy (the
+// time out's carried up by HAVE_TO_MOVE_IT_TO too).
+int banner(gsp_t *c, unsigned kind)
+{
+    auto &r = c->r;
+    native::hit(p_banner);
+    if (!call_cpp<play_sound_effect>(c, {{A0, 0xC4}})) return 1;
+    r[A0] = 0x00C80000u;  // [200,0]
+    r[A1] = 0x012C0000u;  // [300,0]
+    r[A2] = b.image[kind];
+    r[A3] = 0x1799;
+    r[A4] = S::DMAWNZ | D::M_3D | D::M_SCRNREL;
+    r[A5] = r[A6] = r[A7] = 0;
+    c->z = 1;
+    if (!begin_object_from(c, b.made[kind])) return 1;
+    r[A0] = gsp_sub(c, 0, 0x00040000u, 0);  // MOVI YSPEED / NEG
+    wr_long(c, r[A8] + D::OYVEL, r[A0]);
+    r[A9] = b.dissolve[kind];
+    r[A11] = 12;
+    r[A10] = b.image[kind];
+    if (!create(c, G::FX_PID, b.copy_up)) return 1;
+    if (kind == 0 && !create(c, G::FX_PID, b.move_up)) return 1;
+    return sleep_for(c, 50, b.start_wake[kind]);
+}
+
+// HAVE_TO_MOVE_IT_TO (process, a8 the object): its y velocity added every tick (SLOOP 1).
+int move_up(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A1] = rd_long(c, r[A8] + D::OYVEL);
+    r[A2] = gsp_add(c, rd_long(c, r[A8] + D::OYVAL), r[A1], 0);
+    wr_long(c, r[A8] + D::OYVAL, r[A2]);
+    return sleep(c, LoopSleep{a.prclsp_loop}, 1, b.move_up);
+}
+
 template <bool (*F)(gsp_t *)>
 int entry(gsp_t *c)
 {
     return F(c) && !c->stop ? returns(c) : 1;
 }
 }  // namespace
+
+// The end of a banner's flash (ANIM_CROWD's RETP): PULLP a4, four flashes unless the next round has begun, then
+// LOOK_FOR_IT with a9 = 110-(3*18).
+bool resume_banner(gsp_t *c, uint32_t parent)
+{
+    auto &r = c->r;
+    unsigned kind = 0;
+    if (!b.after_flash[0]) return false;
+    if (parent == b.after_flash[1]) kind = 1;
+    else if (parent != b.after_flash[0]) return false;
+    if (next_round(c)) {
+        native::hit(p_banner_next_round);
+        banner_gone(c);
+        return true;
+    }
+    r[A4] = pull_local(c);
+    if (--r[A4]) {
+        banner_flash(c, kind);
+        return true;
+    }
+    set_result_flags(c, r[A9] = 110 - 3 * 18);
+    look_for_round(c);
+    return true;
+}
 
 bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
 {
@@ -589,6 +730,19 @@ bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
     a.tag_wake = s("LIFEBAR::__blk375.tag.wake");
     a.common_wake = s("LIFEBAR::__blk375.common.wake");
     a.inhere_wake = s("LIFEBAR::__blk375.inhere.wake");
+    a.prclsp_loop = s("PRCLSP");
+    b = {{s("TIMEEX09"), s("DISQUA09")},
+         {s("TIMEOUT_DISSOLVE_ANIM"), s("DISQUAL_DISSOLVE_ANIM")},
+         {s("TIMEOUT_FLASH_ANIM"), s("DISQUAL_FLASH_ANIM")},
+         {s("LIFEBAR::CREATE_TIMEOUT.after_beginobj"), s("LIFEBAR::CREATE_DISQUAL.after_beginobj")},
+         {s("LIFEBAR::LOOP_TIMEOUT.after_anim_crowd"), s("LIFEBAR::LOOP_DISQUAL.after_anim_crowd")},
+         {s("LIFEBAR::CREATE_TIMEOUT.wake1"), s("LIFEBAR::CREATE_DISQUAL.wake")},
+         s("COPY_OBJ_AND_MOVE_UP"),
+         s("HAVE_TO_MOVE_IT_TO"),
+         s("match_time"),
+         s("LIFEBAR::JUMP_OUT.after_delobja8"),
+         s("LIFEBAR::CREATE_TIMEOUT.wake2"),
+         s("LIFEBAR::LOOK_FOR_IT.wake")};
     if (!error.empty()) return false;
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"init_life_data", entry<init_life>},
@@ -609,6 +763,13 @@ bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
         {"draw_combo_meter", entry<draw_combo>},
         {"clear_combo_meter", entry<clear_combo>},
         {"halve_combo_meter", entry<halve_combo>},
+        {"CREATE_TIMEOUT", [](gsp_t *c) { return banner(c, 0); }},
+        {"CREATE_DISQUAL", [](gsp_t *c) { return banner(c, 1); }},
+        {"LIFEBAR::CREATE_TIMEOUT.wake1", [](gsp_t *c) { return banner_stopped(c, 0); }},
+        {"LIFEBAR::CREATE_DISQUAL.wake", [](gsp_t *c) { return banner_stopped(c, 1); }},
+        {"LIFEBAR::CREATE_TIMEOUT.wake2", [](gsp_t *c) { c->r[A4] = 4; return banner_flash(c, 0); }},
+        {"LIFEBAR::LOOK_FOR_IT.wake", banner_look},
+        {"HAVE_TO_MOVE_IT_TO", move_up},
     };
     for (const auto &[name, fn] : entries) {
         const auto address = s(name);

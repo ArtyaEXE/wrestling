@@ -342,9 +342,6 @@ bool run_move(gsp_t *c, uint32_t addr)
     }
 }
 
-// Whether the code at `addr` is ours (the old native code hands it over).
-bool moves_has(uint32_t addr) { return chains.count(addr) || progs.count(addr); }
-
 namespace {
 
 int entry(gsp_t *c)

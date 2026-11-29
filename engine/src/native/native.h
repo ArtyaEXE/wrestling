@@ -1,39 +1,10 @@
-// Native replacements of routines of the original game.
-//
-// Each replacement is registered at the routine's address (from the symbol table) and runs instead of the
-// translated original whenever the routine is entered (gsp.h GSP_NATIVE). During the transition a replacement keeps the
-// original's calling convention exactly: arguments and results in the registers the ASM uses, the flags its callers
-// test, its stack and memory side effects, and the instruction budget it charges (so the machine state stays byte
-// for byte the same as with the original code, which the natives_* tests check).
+// Instruction accounting and block boundaries for the board display waits (HANDOFF §6.3).
+// The engine also uses the instruction count and the register-load flags for diagnostics and board inputs.
 #pragma once
 #include "native/interface.h"
 #include <cstdint>
-#include <initializer_list>
-#include <string>
-
-extern "C" {
-#include "cpu/gsp.h"
-}
-
-namespace wwf::game {
-bool moves_has(uint32_t addr);  // src/game/strikes.cpp: a chain or move the C++ runs
-}
 
 namespace wwf::native {
-
-// Registration of old native code at an address the rewritten C++ (src/game) may have taken already: then nothing.
-inline int register_unless_taken(uint32_t addr, int32_t max_insns, gsp_native_fn fn, const char *name)
-{
-    return gsp_native_find(addr) ? 1 : gsp_native_register(addr, max_insns, fn, name);
-}
-
-struct Registration {
-    const char *label;     // the routine's label in the original source
-    int32_t max_insns;     // instructions on its longest path (see gsp.h)
-    gsp_native_fn fn;
-};
-
-// ---- helpers: the original's common instructions, with the same flags --------------------------------------------
 
 // The instructions of the original path that the native code stands for (see gsp.h: GSP_ENTER charges per block).
 // Instructions of the original that native code stood for (charge / enter): the native share of what ran.
@@ -65,11 +36,6 @@ inline bool enter(gsp_t *c, uint32_t block, int32_t n)
     native_insns += (uint64_t)n;
     return true;
 }
-#define ENTER(c, block, n)                                   \
-    do {                                                     \
-        if (!::wwf::native::enter((c), (block), (n))) return 1; \
-    } while (0)
-
 // Block entry with the first block's rule built in, for code written as `if (!blk(addr, n)) return ...;`:
 //  - the native entry of a routine (first = true): GSP_NATIVE checked the first block, it is only charged;
 //  - subsequent blocks check the instruction budget and pending interrupts.
@@ -96,23 +62,6 @@ struct Blocks {
 // stopped at a block.
 using LeafFn = bool (*)(gsp_t *c, Blocks &blk);
 
-// CALLA from native code into a routine that is still the original's: the return address goes on the stack and the
-// routine runs; what follows the call runs at return_addr, either as the original or as a native continuation
-// registered at that address (natives.txt lists it as 0x...). The native function returns this value.
-inline int call_original(gsp_t *c, uint32_t target, uint32_t return_addr)
-{
-    gsp_push(c, return_addr);
-    c->pc = target;
-    return 1;
-}
-
-// The rest of the routine is not native (yet): the original goes on from `block` (its GSP_ENTER charges it).
-inline int continue_original(gsp_t *c, uint32_t block)
-{
-    c->pc = block;
-    return 1;
-}
-
 // MOVE to a register (from memory or a register): N and Z from the value, V cleared, C kept.
 inline uint32_t mov(gsp_t *c, uint32_t value)
 {
@@ -135,65 +84,8 @@ int leaf_entry(gsp_t *c)
     F(c, blk);
     return 1;
 }
-struct LeafReg {
-    const char *label;  // checked against the symbol table: the native code is written for that address
-    uint32_t addr;
-    gsp_native_fn fn;
-};
-// Registers leaf entries (max_insns 1); false with a message if a label is elsewhere or registration fails.
-bool register_leaves(const SymbolLookup &sym, std::string &error, std::initializer_list<LeafReg> leaves);
-
-
-// Stack moves of the original: MOVE Rs,-*SP,1 and MOVE *SP+,Rd,1 (the latter sets N/Z, clears V).
-inline void push_l(gsp_t *c, uint32_t v)
-{
-    c->r[GSP_SP] -= c->fs[1];
-    gsp_st(c, c->r[GSP_SP], 1, v);
-}
-inline uint32_t pop_l(gsp_t *c)
-{
-    const uint32_t v = gsp_ld(c, c->r[GSP_SP], 1);
-    c->r[GSP_SP] += c->fs[1];
-    return mov(c, v);
-}
-// ABS Rd: N from the operand, Z from the result, V on 0x80000000.
-inline uint32_t abs_(gsp_t *c, uint32_t t)
-{
-    c->n = (uint8_t)(t >> 31);
-    const uint32_t r = (t >> 31) ? 0u - t : t;
-    c->z = r == 0;
-    c->v = t == 0x80000000u;
-    return r;
-}
-// Signed conditions after CMP/SUB (the jump instructions of the original).
-inline bool is_gt(const gsp_t *c) { return !(c->n ^ c->v) && !c->z; }
-inline bool is_ge(const gsp_t *c) { return !(c->n ^ c->v); }
 inline bool is_lt(const gsp_t *c) { return c->n ^ c->v; }
-inline bool is_le(const gsp_t *c) { return (c->n ^ c->v) || c->z; }
-inline bool is_p(const gsp_t *c) { return !c->n && !c->z; }  // JRP
-
-// MMTM SP,... / MMFM SP,... for a list of registers, in the order the generated code uses.
-inline void push_regs(gsp_t *c, std::initializer_list<int> regs)
-{
-    for (int r : regs) {
-        c->r[GSP_SP] -= 32;
-        gsp_wr(c, c->r[GSP_SP], 32, c->r[r]);
-    }
-}
-inline void pop_regs(gsp_t *c, std::initializer_list<int> regs)
-{
-    for (int r : regs) {
-        c->r[r] = gsp_rd(c, c->r[GSP_SP], 32);
-        c->r[GSP_SP] += 32;
-    }
-}
-
-// A label's address, or 0 with a message.
-
-
-// ---- per-module registration (src/native/<module>.cpp) ----
 
 bool register_waits(const SymbolLookup &sym, std::string &error);
-bool register_rets_blocks(const SymbolLookup &sym, std::string &error);
 
 }  // namespace wwf::native

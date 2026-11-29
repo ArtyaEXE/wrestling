@@ -1760,9 +1760,6 @@ CORR = {
     'engine/src/native/secret_actions.cpp': [
         ('sa compare', '        gsp_sub(c, c->r[A0], m.val, 0);', '        gsp_sub(c, c->r[A0], m.val + 1, 0);'),
     ],
-    'engine/src/native/rets_blocks.cpp': [
-        ('sleep block k', '    c->r[0] = b.k;                                                  // movk', '    c->r[0] = b.k + 1;'),
-    ],
     'engine/src/game/announcer_voice.cpp': [
         ('announcer voice table stride', 'r[A0] * 32;\n    const auto row', 'r[A0] * 16;\n    const auto row', 'WHO_IS_IT: Vince'),
         ('announcer voice first clip', 'if (before(voices.first))', 'if (before(voices.first + 32))', 'WHO_IS_IT: not an announcer clip'),

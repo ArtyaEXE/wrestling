@@ -2,6 +2,162 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="rets-phase-profile"></a>
+
+## 2026-11-29 — Codex, §6.2, возвраты и профиль пяти фаз
+
+- По ревью `801b287` пометил экран аудита и `postgame_audits` как `TODO(6.3): cut, cabinet`. Четыре метки `TODO(6.3): engine display op` обозначают замену операций вывода. Убрал общий обработчик возвратов, две таблицы и их генераторы. Проверил все 681 адрес таблицы по текущей трансляции: каждый по-прежнему исполняет `RETS` в режиме оригинала, а у 56 сохранился отдельный вход C++ из таблиц приёмов. Возврат из оставшихся машинных вызовов теперь учитывается профилем оригинала. Игровые ожидания на один и семь тиков уже выполняют `getup_meter.cpp` и `life_warning.cpp`.
+- В `natives.txt` число строк с числовыми адресами сократилось с 646 до 13 (с 1 842 в начале §6.2). Осталось четыре строки у дисплея и девять у ранее перенесённых игровых обработчиков. Удалил старый API продолжений и бесхозную `secret_tables.inc`. В `src/native/` остались четыре файла: `interface.h` задаёт контракт регистрации, ввода и вывода, `native.cpp` регистрирует входы, связывает ввод и экран с машиной и собирает счётчики, `native.h` сохраняет учёт инструкций и границ блоков для аппаратных ожиданий, `waits.cpp` содержит четыре операции дисплея до §6.3.
+- Release-сборка прошла 214/214 тестов CTest за 913,34 с и все 85 модульных стендов. Все 41/41 трассы совпали побайтно с оригиналом и по SHA-256 с закреплёнными эталонами, всего 833 400 кадров от включения. Все записи `natives.txt` зарегистрированы.
+- В пяти выборках исполнено 2 050 различных блоков оригинала по объединению адресов. В матче больше всего исполнений пришлось на `CROWD::crowd_cheer` (5 495), а самый посещаемый вход — `SCREEN::DISPLAY_VERT_LINE` (232). При выборе бойца лидировали вычисление и обслуживание контрольных сумм аудита. Загрузку и самотест, сервис, монеты, кредиты, операторский учёт и хранение настроек в CMOS предстоит вырезать. Для аттракта, рекордов и инициалов действует решение владельца о сохранении. Результаты переданы на ревью перед следующей партией игрового кода.
+
+<details>
+<summary>Пять фаз, модули ASM и топ-20 подпрограмм</summary>
+
+[Скрипт замера](../../tools/phase_profile.py) запускается из корня проекта командой `python tools/phase_profile.py` после Release-сборки. Он создаёт собственный CMOS и снимки. В каждой фазе счётчик `--original-blocks` начинает с нуля. Сервис открыт кнопкой `test`; на остальных участках использован записанный ввод `fight`. Загрузка включает ожидание кнопки после проверки CMOS до кадра 1500. Для игровых окон и сервиса значение `GAMSTATE` проверено на каждом кадре. Три окна аттракта и предматчевых экранов объединены по адресам. Выборка матча — одиночный бой с записанным вводом.
+
+Левый рейтинг суммирует входы в машинные блоки подпрограммы. Принадлежность определяется по ближайшей предшествующей точке входа в том же ASM-модуле по порядку адресов (объявления, экспортированные метки, цели вызовов и создания процессов). Правый рейтинг считает исполнения самого входного блока. Переход на вход через цикл тоже увеличивает этот счётчик. Единица измерения — исполнение блока, длительность в миллисекундах не измерялась.
+
+SHA-256 Release-сборки — `45103a3ed559fb6a5582af30a22997743f47cdbe7b7260b0832730006f2ad168`.
+
+### Загрузка и самотест
+
+Кадры 0–1499, различных блоков 501, исполнений блоков 1185536717.
+
+Модули (различные блоки / исполнения) — TEST (14/758031795), DIAG (288/427493265), AUDIT (106/11337), WRESTLE (10/109), MAIN (13/100), STRING (32/66), ADJUST (21/21), MENU (7/14), HSTD (10/10).
+
+| Подпрограмма | Исполнения её блоков | Подпрограмма | Исполнения её входа |
+|---|---:|---|---:|
+| `TEST::fudge_switches` | 758031781 | `TEST::fudge_switches` | 189507946 |
+| `DIAG::POWERCMOS` | 379535943 | `DIAG::HVLINE` | 416 |
+| `DIAG::ROMCHECK` | 35652317 | `AUDIT::POINT_AT_AUDIT` | 332 |
+| `DIAG::RAMCHECK` | 11085002 | `AUDIT::AUDIT_PAGE` | 332 |
+| `DIAG::SNDCHECK` | 1000058 | `DIAG::STRING` | 118 |
+| `DIAG::DSCRCLR` | 196617 | `AUDIT::FORM_AUD_CKSUM` | 111 |
+| `DIAG::HVLINE` | 17177 | `AUDIT::STORE_AUD_CKSUM` | 110 |
+| `AUDIT::FORM_ADC` | 3552 | `AUDIT::STORE_AUDIT` | 110 |
+| `AUDIT::form_crc32` | 3544 | `DIAG::CHIPOUT` | 100 |
+| `DIAG::STRING` | 2397 | `DIAG::POINT` | 100 |
+| `DIAG::DMACHECK` | 1350 | `DIAG::RECTANGLE` | 46 |
+| `AUDIT::FORM_AUD_CKSUM` | 1332 | `DIAG::STRINGCENTER` | 9 |
+| `DIAG::CHIPOUT` | 1100 | `AUDIT::FORM_ADC` | 8 |
+| `AUDIT::POINT_AT_AUDIT` | 664 | `AUDIT::form_crc32` | 8 |
+| `AUDIT::AUDIT_PAGE` | 664 | `AUDIT::F_ADC_S` | 6 |
+| `AUDIT::STORE_AUD_CKSUM` | 660 | `MAIN::InitAddresses` | 4 |
+| `DIAG::STRINGCENTER` | 445 | `DIAG::_pic_bin2bcd` | 3 |
+| `AUDIT::STORE_AUDIT` | 330 | `DIAG::RAMCHECK` | 3 |
+| `AUDIT::CLR_AUDR` | 220 | `DIAG::ROMCHECK` | 3 |
+| `DIAG::CHIPPLOT` | 183 | `DIAG::READ_DIP` | 3 |
+
+### Сервисное меню
+
+Кадры 1740–2049, различных блоков 410, исполнений блоков 86197.
+
+Модули (различные блоки / исполнения) — UTIL (47/69592), TEST (193/7779), DIAG (5/7254), AUDIT (45/1106), MENU (118/464), HSTD (2/2).
+
+| Подпрограмма | Исполнения её блоков | Подпрограмма | Исполнения её входа |
+|---|---:|---|---:|
+| `UTIL::CLR_SCRN` | 65283 | `TEST::PC_TRANSFER` | 310 |
+| `DIAG::READ_DIP` | 7254 | `TEST::FORM_SWS` | 289 |
+| `UTIL::STRLNRMO_1` | 2924 | `TEST::fudge_switches` | 289 |
+| `TEST::GETSTICK` | 1964 | `TEST::GETSTICK` | 279 |
+| `TEST::B_MENU` | 1886 | `DIAG::READ_DIP` | 279 |
+| `UTIL::STRNGLEN` | 1218 | `AUDIT::POINT_AT_AUDIT` | 76 |
+| `TEST::fudge_switches` | 1156 | `AUDIT::AUDIT_PAGE` | 76 |
+| `TEST::TABDRIVE` | 1064 | `TEST::LFLASH` | 39 |
+| `TEST::PC_TRANSFER` | 620 | `AUDIT::FORM_AUD_CKSUM` | 32 |
+| `TEST::FORM_SWS` | 578 | `UTIL::STRNGLEN` | 26 |
+| `AUDIT::FORM_AUD_CKSUM` | 384 | `AUDIT::LM_FINIS` | 25 |
+| `AUDIT::POINT_AT_AUDIT` | 152 | `AUDIT::LM_SETUP` | 22 |
+| `AUDIT::AUDIT_PAGE` | 152 | `TEST::PM_ENTRY` | 22 |
+| `TEST::LFLASH` | 116 | `AUDIT::SLAM_SW` | 20 |
+| `AUDIT::GET_AUD` | 100 | `AUDIT::GET_AUD` | 20 |
+| `AUDIT::STRCAT` | 81 | `TEST::GET_MENU_DATA` | 20 |
+| `UTIL::HEXTOASC` | 77 | `MENU::TURN_RED_IF_NEC` | 20 |
+| `AUDIT::STORE_AUD_CKSUM` | 72 | `MENU::SET_FOR_Y` | 20 |
+| `MENU::RIGHT_FINISH` | 60 | `UTIL::FILLAREA` | 17 |
+| `AUDIT::SLAM_SW` | 58 | `TEST::GET_ENTRY_Y` | 14 |
+
+### Аттракт и экраны
+
+Кадры 1501–1902, 2332–2612, 2614–2915, различных блоков 482, исполнений блоков 51822.
+
+Модули (различные блоки / исполнения) — HSTD (145/38334), DCSSOUND (23/6027), AUDIT (173/4030), STRING (66/2814), PROGRESS (36/520), AWARD (5/35), UTIL (11/21), MENU (7/21), ATTRACT (6/6), ADJUST (2/6), SELECT (5/5), DISPLAY (2/2), WRESTLE (1/1).
+
+| Подпрограмма | Исполнения её блоков | Подпрограмма | Исполнения её входа |
+|---|---:|---|---:|
+| `HSTD::COPY_ENTRY` | 15844 | `HSTD::PT_ENTRY` | 1647 |
+| `DCSSOUND::QSNDRST` | 6009 | `HSTD::VERIFY_LETTER` | 525 |
+| `HSTD::FORM_HS_CKSUM` | 5610 | `HSTD::COPY_ENTRY` | 466 |
+| `HSTD::CHECK_ENTRY` | 3646 | `HSTD::FORM_HS_CKSUM` | 255 |
+| `HSTD::VERIFY_LETTER` | 3554 | `HSTD::GET_HSCR` | 205 |
+| `HSTD::PT_ENTRY` | 3294 | `AUDIT::POINT_AT_AUDIT` | 156 |
+| `HSTD::INIT_TB` | 2440 | `AUDIT::AUDIT_PAGE` | 156 |
+| `HSTD::REMOVE_ENTRY` | 1918 | `HSTD::FORM_HS_CKSUM_AND_STORE` | 130 |
+| `STRING::get_string_len2` | 1865 | `HSTD::CHECK_ENTRY` | 125 |
+| `AUDIT::FORM_ADC` | 888 | `AUDIT::FORM_AUD_CKSUM` | 59 |
+| `AUDIT::form_crc32` | 886 | `AUDIT::STORE_AUD_CKSUM` | 38 |
+| `AUDIT::FORM_AUD_CKSUM` | 708 | `AUDIT::STORE_AUDIT` | 38 |
+| `HSTD::GET_HSCR` | 615 | `AUDIT::KILL_AUD` | 23 |
+| `HSTD::FORM_HS_CKSUM_AND_STORE` | 520 | `PROGRESS::FETCH_NEXT_OPPONENT` | 22 |
+| `HSTD::DO_VALIDATE` | 445 | `AUDIT::GET_AUD` | 21 |
+| `STRING::print_string_with_zb` | 352 | `HSTD::REMOVE_ENTRY` | 20 |
+| `HSTD::draw_beaten_table_entry` | 336 | `STRING::get_string_len2` | 17 |
+| `AUDIT::POINT_AT_AUDIT` | 312 | `STRING::__blk19#center_justify` | 17 |
+| `AUDIT::AUDIT_PAGE` | 312 | `STRING::dec_to_asc_new_entry` | 15 |
+| `PROGRESS::scrn_rel_off` | 260 | `AUDIT::AUD` | 15 |
+
+### Выбор бойца
+
+Кадры 1904–2330, различных блоков 53, исполнений блоков 420. В выборке встретились 11 подпрограмм, все приведены ниже.
+
+Модули (различные блоки / исполнения) — AUDIT (43/410), SELECT (8/8), DCSSOUND (2/2).
+
+| Подпрограмма | Исполнения её блоков | Подпрограмма | Исполнения её входа |
+|---|---:|---|---:|
+| `AUDIT::FORM_AUD_CKSUM` | 144 | `AUDIT::POINT_AT_AUDIT` | 30 |
+| `AUDIT::POINT_AT_AUDIT` | 60 | `AUDIT::AUDIT_PAGE` | 30 |
+| `AUDIT::AUDIT_PAGE` | 60 | `AUDIT::FORM_AUD_CKSUM` | 12 |
+| `AUDIT::STORE_AUD_CKSUM` | 36 | `AUDIT::STORE_AUD_CKSUM` | 6 |
+| `AUDIT::GET_AUD` | 30 | `AUDIT::GET_AUD` | 6 |
+| `AUDIT::audit_ud` | 26 | `AUDIT::STORE_AUDIT` | 6 |
+| `AUDIT::AUD` | 24 | `AUDIT::AUD` | 6 |
+| `AUDIT::STORE_AUDIT` | 18 | `AUDIT::AUD1` | 6 |
+| `AUDIT::AUD1` | 12 | `AUDIT::audit_ud` | 2 |
+| `SELECT::call_wrestler_name` | 8 | `SELECT::call_wrestler_name` | 1 |
+| `DCSSOUND::wmania_tune` | 2 | `—` | 0 |
+
+### Матч
+
+Кадры 3000–5199, различных блоков 840, исполнений блоков 13279.
+
+Модули (различные блоки / исполнения) — CROWD (19/5496), AUDIT (59/3424), SCREEN (43/2267), DCSSOUND (123/689), WRESTLE (124/502), LIFEBAR (172/251), REACT1 (92/245), AWARD (47/138), REACT2 (31/62), REACT5 (53/60), SPECIAL (12/33), SHNSEQ2 (14/21), WRESTLE2 (7/19), DOINK (8/16), DNKSEQ2 (10/16), SHNSEQ3 (6/11), SHAWN (5/10), SELECT (8/8), REACT8 (2/4), DNKSEQ3 (2/4), GETUP (3/3).
+
+| Подпрограмма | Исполнения её блоков | Подпрограмма | Исполнения её входа |
+|---|---:|---|---:|
+| `CROWD::crowd_cheer` | 5495 | `SCREEN::DISPLAY_VERT_LINE` | 232 |
+| `SCREEN::DISPLAY_VERT_LINE` | 1372 | `AUDIT::POINT_AT_AUDIT` | 120 |
+| `AUDIT::FORM_ADC` | 888 | `AUDIT::AUDIT_PAGE` | 120 |
+| `AUDIT::form_crc32` | 886 | `AUDIT::FORM_AUD_CKSUM` | 48 |
+| `AUDIT::FORM_AUD_CKSUM` | 576 | `SCREEN::LINES_VERT` | 29 |
+| `SCREEN::LINES_VERT` | 522 | `AUDIT::STORE_AUD_CKSUM` | 24 |
+| `DCSSOUND::ADD_IF_SILENT` | 379 | `AUDIT::GET_AUD` | 24 |
+| `SCREEN::MOVE_LINE_VERT` | 296 | `AUDIT::STORE_AUDIT` | 24 |
+| `AUDIT::POINT_AT_AUDIT` | 240 | `AUDIT::AUD` | 24 |
+| `AUDIT::AUDIT_PAGE` | 240 | `AUDIT::AUD1` | 24 |
+| `AUDIT::STORE_AUD_CKSUM` | 144 | `CROWD::crowd_cheer` | 22 |
+| `WRESTLE::calc_closest` | 132 | `DCSSOUND::ADD_IF_SILENT` | 21 |
+| `REACT1::hit_stuff` | 128 | `REACT1::hit_stuff` | 17 |
+| `AUDIT::GET_AUD` | 120 | `SCREEN::MOVE_LINE_VERT` | 16 |
+| `DCSSOUND::ARE_WE_REPEATING` | 110 | `DCSSOUND::ARE_WE_REPEATING` | 11 |
+| `AUDIT::audit_ud` | 104 | `DCSSOUND::ADD_SPEECH_TO_LIST` | 11 |
+| `WRESTLE::reset_smoves` | 100 | `DCSSOUND::CALL_MISSES` | 9 |
+| `AUDIT::AUD` | 96 | `DCSSOUND::PROC_MISSES` | 9 |
+| `REACT1::block_hit_flail` | 90 | `LIFEBAR::is_there_one_already` | 9 |
+| `AUDIT::STORE_AUDIT` | 72 | `AUDIT::audit_ud` | 8 |
+
+</details>
+
 ## 2026-11-29 — Claude (Opus): ревью `1c7b32f`
 
 - **Принято.** `game_loop.cpp` соответствует §6.0, старый `native/game_loop.cpp` удалён. Метки `TODO(react)` (3) и `TODO(6.3)` для аудита автомата (2) на месте.

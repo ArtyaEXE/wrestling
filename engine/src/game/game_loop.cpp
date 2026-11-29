@@ -32,7 +32,7 @@ int tick(gsp_t *c)
     set_result_flags(c, remaining);
     if (--remaining == 0) {
         c->r[A2] = gsp_add(c, remaining, 1, 0);
-        c->r[A14] = rd_word(c, match.audit_display); // TODO(6.3): cabinet audit overlay
+        c->r[A14] = rd_word(c, match.audit_display); // TODO(6.3): cut, cabinet audit overlay
         set_result_flags(c, c->r[A14]);
         if (c->r[A14]) {
             hit(audit_delay);
@@ -74,7 +74,7 @@ int after_tick(gsp_t *c)
     set_result_flags(c, c->r[A0]);
     if (c->r[A0]) {
         hit(finished);
-        if (!call(c, match.audits)) return 1; // TODO(6.3): cabinet postgame accounting
+        if (!call(c, match.audits)) return 1; // TODO(6.3): cut, cabinet postgame accounting
         c->pc = rd_long(c, c->r[A12]);
         c->r[A12] += 32;
         c->r[A7] = match.after_return;

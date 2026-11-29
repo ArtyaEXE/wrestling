@@ -118,7 +118,6 @@ add_library(wwf_runtime OBJECT
   src/game/meter_watch.cpp
   src/game/meter_display.cpp
   src/game/bonus_message.cpp
-  src/native/rets_blocks.cpp
   src/game/match_timer.cpp
   src/game/wrestler.cpp
   src/game/confine.cpp

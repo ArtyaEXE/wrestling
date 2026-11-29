@@ -1,7 +1,11 @@
 #include "../machine_compare.h"
 #include "../process_pool.h"
 #include "../sound_writes.h"
+#include "game/reactions.h"
 #include "game/wrestler_hit.h"
+#include "game/lifebar.h"
+
+namespace wwf::game { bool register_anim(const SymbolLookup &, std::string &); }
 
 namespace {
 using namespace wwf;
@@ -9,31 +13,36 @@ using namespace game;
 namespace P = eq::plyr;
 namespace L = eq::lifebar_asm;
 struct Observation {
+    // the original's REACT1 only (the candidate's cleanup and reactions are C++)
     unsigned cleanups = 0, turnbuckles = 0, punches = 0;
+    // both machines: original routines the cleanup and every reaction still call
+    unsigned ditches = 0, reaction_ends = 0;
     bool links_valid = true;
     bool separate_after_contact = false;
     uint32_t pending = 0;
 };
 Observation *obs;
-uint32_t cleanup, turnbuckle, punch, damage;
+uint32_t cleanup, turnbuckle, punch, ditch, collis_off, damage;
 }
 
-// The same translated routines run on both machines. Inspect links before cleanup
-// touches the victim, and inspect pending damage before the reaction can cancel it.
+// Translated REACT1, COLLIS and WRESTLE2 report their instructions. On the original the cleanup and the reactions
+// are REACT1; on the candidate they are C++, so the links, the pending damage and the late rejection are observed
+// where both machines still run the original: ditch_getup_meter (the cleanup's, for a running victim) and
+// wres_collis_off (the last call of every reaction here).
 extern "C" void gsp_trace_insn(gsp_t *c, uint32_t pc)
 {
-    if (pc != cleanup && pc != turnbuckle && pc != punch) return;
+    if (pc != cleanup && pc != turnbuckle && pc != punch && pc != ditch && pc != collis_off) return;
     const auto attacker = c->r[A10], victim = c->r[A13];
     obs->links_valid &= rd_long(c, attacker + P::WHOIHIT) == victim && rd_long(c, victim + P::WHOHITME) == attacker;
-    if (pc == cleanup) {
-        ++obs->cleanups;
-        // Force the second distance check, inside the real hit_run reaction, to reject.
+    if (pc == cleanup) ++obs->cleanups;
+    else if (pc == turnbuckle) ++obs->turnbuckles;
+    else if (pc == punch) ++obs->punches;
+    else if (pc == ditch) {
+        ++obs->ditches;
+        // Force the second distance check, inside the hit_run reaction, to reject.
         if (obs->separate_after_contact) wr_word(c, victim + P::OBJ_ZPOSINT, 6);
-    } else {
-        if (pc == turnbuckle) ++obs->turnbuckles;
-        else ++obs->punches;
+    } else if (!obs->reaction_ends++)
         obs->pending = rd_word(c, damage);
-    }
 }
 
 int check_resolution()
@@ -43,6 +52,7 @@ int check_resolution()
     if (!original.init("../../xlat", error) || !candidate.init("../../xlat", error)) return 2;
     auto sym = [&](const char *name){ return original.symbol(name); };
     cleanup = sym("hit_stuff"); turnbuckle = sym("hit_ontbukl"); punch = sym("hit_punch");
+    ditch = sym("ditch_getup_meter"); collis_off = sym("wres_collis_off");
     damage = sym("hit_damage_pending");
     const auto initial = original.ram;
     enum Trial { normal, run_hit, run_miss, guard, stomp, elbow, corner, puppet, puppet2, head_grab, hitcheck,
@@ -85,7 +95,9 @@ int check_resolution()
             unsigned risk = 0, next_damage = 0, last_damage = 0, separation = 0;
             switch (t) {
             case run_miss: separation = 6; [[fallthrough]];
-            case run_hit: case no_life_run: case separate_after_contact: attack = P::AMODE_RUN; break;
+            case run_hit: case no_life_run: attack = P::AMODE_RUN; break;
+            // a running victim: the cleanup ditches his getup meter (none here), where the bench moves him away
+            case separate_after_contact: attack = P::AMODE_RUN; mode = P::MODE_RUNNING; break;
             case guard: mode = P::MODE_BLOCK; break;
             case stomp: mode = P::MODE_BLOCK; attack = P::AMODE_BSTOMP; break;
             case elbow: mode = P::MODE_BLOCK; attack = P::AMODE_BLBOWDROP; break;
@@ -113,7 +125,10 @@ int check_resolution()
             obs = &observations[port];
             obs->separate_after_contact = t == separate_after_contact;
             const auto entry = sym("wrestler_hit");
-            if (port && !register_wrestler_hit(sym, error)) { std::fprintf(stderr,"%s\n",error.c_str()); return 2; }
+            if (port && (!register_wrestler_hit(sym, error) || !register_anim(sym, error) ||
+                         !register_life_data(sym, error) || !register_reactions(sym, error))) {
+                std::fprintf(stderr,"%s\n",error.c_str()); return 2;
+            }
             if (!call(&c, entry) || (port && !gsp_native_find(entry)->calls)) {
                 std::fprintf(stderr,"wrestler_hit stopped, trial %d pc %08x\n", t, c.pc);
                 return port ? 1 : 2;
@@ -121,6 +136,7 @@ int check_resolution()
             if (!port) {
                 const bool rejected = t == run_miss;
                 if (!obs->links_valid || obs->cleanups != unsigned(!rejected) || obs->turnbuckles != unsigned(t == corner) ||
+                    obs->ditches != unsigned(t == separate_after_contact) ||
                     (rejected && (rd_long(&c, attacker + P::WHOIHIT) != attacker || rd_long(&c, victim + P::WHOHITME) != victim)) ||
                     (!rejected && rd_long(&c, attacker + P::LAST_HIT_TIME) != clock) ||
                     (t == separate_after_contact && rd_word(&c, victim + P::MOVE_DIR) != eq::game::MOVE_UP)) {
@@ -130,7 +146,7 @@ int check_resolution()
             }
         }
         const auto &a = observations[0], &b = observations[1];
-        if (!b.links_valid || a.cleanups != b.cleanups || a.turnbuckles != b.turnbuckles || a.punches != b.punches ||
+        if (!b.links_valid || a.ditches != b.ditches || a.reaction_ends != b.reaction_ends ||
             a.pending != b.pending || !machine_comparison::same(original,candidate) || sound[0].writes != sound[1].writes) {
             std::fprintf(stderr,"wrestler_hit mismatch side %u id %u trial %d pending %08x/%08x\n", side,id,t,a.pending,b.pending);
             return 1;

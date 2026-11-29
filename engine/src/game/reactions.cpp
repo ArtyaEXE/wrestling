@@ -1273,14 +1273,19 @@ bool wrestler_hit_special(gsp_t *c)
 bool dead_or_dying(gsp_t *c)
 {
     auto &r = c->r;
-    wr_word(c, r[A13] + P::ANIMODE, r[A14] = my(c, P::ANIMODE) & ~N::MODE_STATUS);
-    r[A14] = my(c, P::I_WILL_DIE);
+    r[A14] = my(c, P::ANIMODE) & ~N::MODE_STATUS;  // ANDNI: Z only
+    c->z = r[A14] == 0;
+    wr_word(c, r[A13] + P::ANIMODE, r[A14]);
+    set_result_flags(c, r[A14] = my(c, P::I_WILL_DIE));
     if (!r[A14]) {
         if (!getlife(c)) return false;
         if (!c->z) return true;
     }
     native::hit(p_dying);
-    wr_word(c, r[A13] + P::ANIMODE, r[A14] = my(c, P::ANIMODE) | N::MODE_STATUS);
+    set_result_flags(c, r[A14] = my(c, P::ANIMODE));
+    r[A14] |= N::MODE_STATUS;  // ORI: Z only (clear: the bit is set)
+    c->z = r[A14] == 0;
+    wr_word(c, r[A13] + P::ANIMODE, r[A14]);
     return true;
 }
 

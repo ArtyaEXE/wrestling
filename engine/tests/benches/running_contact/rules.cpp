@@ -4,7 +4,10 @@
 #include <algorithm>
 #include <cstdio>
 
-namespace wwf::game { bool register_hits(const SymbolLookup &, std::string &); }
+namespace wwf::game {
+bool register_hits(const SymbolLookup &, std::string &);
+bool register_reactions(const SymbolLookup &, std::string &);
+}
 
 int check_rules()
 {
@@ -67,7 +70,7 @@ int check_rules()
                     wr_word(&c,me+P::COMBO_COUNT,rule==combo || rule==combo_target);
                     wr_long(&c,me+P::WHOIHIT,rule==combo_target ? other : me);
                 }
-                if (m==&port && !register_hits(sym,error)) return 2;
+                if (m==&port && (!register_hits(sym,error) || !register_reactions(sym,error))) return 2;
                 const auto target=sym("check_collisions");
                 if (!target || !call(&c,target)) return m==&original ? 2 : 1;
                 if (m==&port && !gsp_native_find(target)->calls) return 2;

@@ -169,9 +169,12 @@ module_bench(wrestler physics)
 
 module_bench(ring_out landing)
 module_bench(running_contact separation rules)
+module_bench(reactions dead_or_dying)
 module_bench(wrestler_hit resolution)
-# Observe the partner links on entry to the original REACT1 cleanup and reactions.
-add_library(bench_react1 OBJECT "${WWF_XLAT_DIR}/gsp_REACT1.c")
+# Observe the partner links on entry to the original REACT1 cleanup and reactions, and on both machines at the
+# original routines they call (WRESTLE2's ditch_getup_meter, COLLIS's wres_collis_off).
+add_library(bench_react1 OBJECT "${WWF_XLAT_DIR}/gsp_REACT1.c" "${WWF_XLAT_DIR}/gsp_COLLIS.c"
+            "${WWF_XLAT_DIR}/gsp_WRESTLE2.c")
 target_include_directories(bench_react1 PRIVATE "${PROJECT_SOURCE_DIR}/src/machine")
 target_compile_definitions(bench_react1 PRIVATE GSP_TRACE)
 target_sources(bench_wrestler_hit PRIVATE $<TARGET_OBJECTS:bench_react1>)

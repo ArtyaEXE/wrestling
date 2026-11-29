@@ -51,12 +51,12 @@ void gsp_reset(gsp_t *c)
     gsp_hw *hw = c->hw;
     auto *trace = c->trace;
     void *trace_user = c->trace_user;
-    auto *original_blocks = c->original_blocks;
+    auto *profile = c->block_profile;
     std::memset(c, 0, sizeof *c);
     c->hw = hw;
     c->trace = trace;
     c->trace_user = trace_user;
-    c->original_blocks = original_blocks;
+    c->block_profile = profile;
     c->fs[0] = c->fs[1] = 32;
     c->pc = gsp_rd(c, vector(0), 32);
 }

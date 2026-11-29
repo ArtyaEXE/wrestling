@@ -2,6 +2,7 @@
 // (tools/xlat, docs/TRANSLATOR.md). Its checks (--video-crosscheck): the input words against the board's registers,
 // the shown page against the display start register.
 #include "core.h"
+#include "xlat/eq.h"
 #include "game/dirq.h"
 #include "game/display.h"
 
@@ -66,6 +67,10 @@ struct Core::Impl {
     bool ready = false;
     std::vector<uint32_t> argb;
     std::vector<uint64_t> original_blocks;
+    gsp_block_profile block_profile{};
+    std::vector<uint8_t> gameplay_blocks;
+    uint32_t attract_entry = 0, power_test = 0, service_entry = 0;
+    bool entering_attract = false;
     struct Prof {
         std::map<uint32_t, std::array<uint64_t, 3>> by_pc;
         uint32_t last_pc = 0;
@@ -630,7 +635,56 @@ void Core::enable_original_block_profile()
 {
     static_assert(machine::kRomBase == GSP_CODE_BASE);
     impl_->original_blocks.assign(GSP_CODE_WORDS, 0);
-    impl_->m.cpu.original_blocks = impl_->original_blocks.data();
+    impl_->block_profile.counts = impl_->original_blocks.data();
+    impl_->m.cpu.block_profile = &impl_->block_profile;
+}
+
+bool Core::enable_gameplay_block_profile()
+{
+    auto &i = *impl_;
+    i.attract_entry = symbol("attract_mode");
+    i.power_test = symbol("POWERTST");
+    i.service_entry = symbol("DIAGSP");
+    if (!i.attract_entry || !i.power_test || !i.service_entry || !i.gamstate_addr) return false;
+    i.gameplay_blocks.assign(GSP_CODE_WORDS, 0);
+    i.block_profile.start = i.attract_entry;
+    i.block_profile.user = &i;
+    i.block_profile.observe = [](void *user, uint32_t address) {
+        auto &i = *static_cast<Impl *>(user);
+        if (address == i.power_test || address == i.service_entry) {
+            i.block_profile.start = i.attract_entry;
+            return;
+        }
+        if (address == i.attract_entry) {
+            i.block_profile.start = 0;
+            i.entering_attract = true;
+        }
+        namespace G = eq::game;
+        const auto state = gsp_rd(&i.m.cpu, i.gamstate_addr, 16);
+        if (state == G::INAMODE) i.entering_attract = false;
+        // attract_mode blanks the screen and sleeps before writing its first GAMSTATE.
+        unsigned phase = 1;
+        if (!i.entering_attract) {
+            if (state == G::INSELECT) phase = 2;
+            else if (state == G::INGAME) phase = 4;
+            else if (state < G::INAMODE || state > G::INPREGAME2) return;
+        }
+        i.gameplay_blocks[(address - GSP_CODE_BASE) >> 4] |= phase;
+    };
+    i.m.cpu.block_profile = &i.block_profile;
+    return true;
+}
+
+bool Core::write_gameplay_block_profile(const std::string &path) const
+{
+    auto *file = std::fopen(path.c_str(), "w");
+    if (!file) return false;
+    for (unsigned word = 0; word < impl_->gameplay_blocks.size(); ++word) {
+        if (const auto phases = impl_->gameplay_blocks[word])
+            std::fprintf(file, "%08X %u\n", GSP_CODE_BASE + word * 16, unsigned(phases));
+    }
+    const bool ok = !std::ferror(file);
+    return std::fclose(file) == 0 && ok;
 }
 
 bool Core::write_original_block_profile(const std::string &path) const

@@ -53,7 +53,7 @@ def measure(exe, out):
                 raise ValueError(f'{name}: game state changed inside the measured window')
 
 
-def routine_index(xlat):
+def routine_index(xlat, extra_entries=()):
     # Use callable/process entries, not each named inner loop as a separate routine.
     # Keep the spelling from the linker, including scoped assembly labels.
     entries = collections.defaultdict(dict)
@@ -61,7 +61,7 @@ def routine_index(xlat):
     for line in (xlat / 'symbols.txt').read_text().splitlines():
         address, name = line.split()
         symbols[name.lower()].append((int(address, 16), name))
-    wanted = set()
+    wanted = {name.lower() for name in extra_entries}
     for source in (ROOT / 'third_party/orig').glob('*.ASM'):
         for line in source.read_text(encoding='latin1').splitlines():
             line = line.split(';')[0]

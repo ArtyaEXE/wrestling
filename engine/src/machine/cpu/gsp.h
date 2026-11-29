@@ -54,7 +54,7 @@ typedef struct gsp {
 
     void (*trace)(struct gsp *c, void *user);  /* called at every dispatch, if set */
     void *trace_user;
-    uint64_t *original_blocks;  /* Optional visit counts, one per instruction word in the program ROM. */
+    struct gsp_block_profile *block_profile;
 } gsp_t;
 
 /* ---- memory: the machine's map (machine.cpp) ---- */
@@ -304,13 +304,28 @@ static inline int gsp_irq_ready(const gsp_t *c)
 /* a block's start: back to the dispatcher when the slice is used up or an interrupt waits */
 #define GSP_CODE_BASE 0xFF000000u
 #define GSP_CODE_WORDS 0x100000u
+/* Optional diagnostics. A gated observer starts at a real program entry, even inside a frame. */
+struct gsp_block_profile {
+    uint64_t *counts;
+    uint32_t start;
+    void *user;
+    void (*observe)(void *user, uint32_t addr);
+};
+static inline void gsp_profile_block(gsp_t *c, uint32_t addr)
+{
+    struct gsp_block_profile *p = c->block_profile;
+    if (!p) return;
+    if (p->counts) ++p->counts[(addr - GSP_CODE_BASE) >> 4];
+    if (p->observe && (!p->start || addr == p->start)) p->observe(p->user, addr);
+}
+
 #define GSP_ENTER(c, addr, ninsn)                                                                                       \
     do {                                                                                                               \
         if ((c)->budget <= 0 || gsp_irq_ready(c)) {                                                                    \
             (c)->pc = (addr);                                                                                          \
             return;                                                                                                    \
         }                                                                                                              \
-        if ((c)->original_blocks) ++(c)->original_blocks[((addr) - GSP_CODE_BASE) >> 4];                             \
+        gsp_profile_block((c), (addr));                                                                              \
         (c)->budget -= (ninsn);                                                                                        \
     } while (0)
 

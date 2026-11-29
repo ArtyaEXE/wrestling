@@ -69,6 +69,9 @@ public:
     void enable_dispatch_profile();
     // Count translated blocks that actually ran, including synchronous calls from the native port.
     void enable_original_block_profile();
+    // Profiles from power-on: each block records screens (1), selection (2) and/or match (4).
+    bool enable_gameplay_block_profile();
+    bool write_gameplay_block_profile(const std::string &path) const;
     bool write_original_block_profile(const std::string &path) const;
     bool write_dispatch_profile(const std::string &path) const;
     // With the dispatch profile on: the instructions the original (not native code) ran since the last call, and the

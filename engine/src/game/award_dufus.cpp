@@ -459,6 +459,89 @@ int dufus_done(gsp_t *c)
     return die(c, a.sucide);
 }
 
+// show_options (process, before a match with codes entered): both players' powerup bars for 1 to 3 seconds (a
+// button ends it after the first); with instant combos the combo meters start flashing.
+struct {
+    uint32_t show, die, instant, player_options, get_powerups, set_flashing, delete_class, buffer;
+    uint32_t shown_wake, wait_wake;
+} o;
+native::Probe p_options("show_options"), p_options_off("show_options: not asked"),
+    p_options_instant("show_options: instant combos"), p_options_button("show_options: a button");
+
+int show_options(gsp_t *c)
+{
+    auto &r = c->r;
+    if (zero(c, r[A9] = rd_word(c, o.show))) {
+        native::hit(p_options_off);
+        return die(c, a.sucide);
+    }
+    native::hit(p_options);
+    if (!call(c, o.get_powerups)) return 1;
+    r[A8] = 0;
+    c->z = 1;
+    wr_word(c, o.die, 0);
+    if (!create(c, 0, o.player_options)) return 1;
+    r[A8] = 1;
+    if (!create(c, 0, o.player_options)) return 1;
+    if (!zero(c, r[A14] = rd_word(c, o.instant))) {
+        native::hit(p_options_instant);
+        for (uint32_t side : {0u, 1u}) {
+            r[A10] = side;
+            if (!call(c, o.set_flashing)) return 1;
+        }
+    }
+    set_result_flags(c, D::TSEC);
+    return sleep_ticks(c, D::TSEC, o.shown_wake);
+}
+
+int options_wait(gsp_t *c) { return sleep_ticks(c, 1, o.wait_wake); }
+
+int options_shown(gsp_t *c)
+{
+    set_result_flags(c, c->r[A9] = D::TSEC * 2);
+    return options_wait(c);
+}
+
+int options_tick(gsp_t *c)
+{
+    auto &r = c->r;
+    if (!call(c, a.buttons)) return 1;
+    if (!c->z) native::hit(p_options_button);
+    else if (--r[A9]) return options_wait(c);
+    r[A8] = 1;
+    wr_word(c, o.die, 1);
+    for (uint32_t id : {G::TYPVELALWAYS + 0x11, G::TYPVELALWAYS + 0x10}) {  // RPUBAROID, LPUBAROID
+        if (!call(c, o.delete_class, {{A0, id}})) return 1;
+    }
+    r[A8] = 0;
+    c->z = 1;
+    wr_word(c, o.show, 0);
+    return die(c, a.sucide);
+}
+
+// decompress_string (a0 the string, 6 bits a character, 0 the end): message_buffer gets it in bytes (+1Fh), 0
+// ended. The status is kept round it (PUSHST / POPST); a0 0.
+bool decompress(gsp_t *c)
+{
+    auto &r = c->r;
+    const Saved keep(c, {A1, A2});
+    r[A1] = o.buffer;
+    const auto st = gsp_get_st(c);
+    for (;;) {
+        r[A2] = gsp_rd(c, r[A0], 6);
+        r[A0] += 6;
+        if (zero(c, r[A2])) break;
+        r[A2] = gsp_add(c, r[A2], 0x1F, 0);
+        gsp_wr(c, r[A1], 8, r[A2]);
+        r[A1] = gsp_add(c, r[A1], 8, 0);
+    }
+    gsp_set_st(c, st);
+    r[A0] = 0;
+    c->z = 1;
+    gsp_wr(c, r[A1], 8, 0);
+    return true;
+}
+
 template <bool (*F)(gsp_t *)>
 int entry(gsp_t *c)
 {
@@ -516,8 +599,15 @@ bool register_award_dufus(const SymbolLookup &sym, std::string &error)
     a.flash_wake[0] = s("AWARD::__blk325.dufus_flash.wake1");
     a.flash_wake[1] = s("AWARD::__blk325.dufus_flash.wake2");
     a.done_wake = s("AWARD::__blk325.dufus_done.wake");
+    o = {s("do_show_options"), s("show_options_die"), s("instant_combos_on"), s("show_player_options"),
+         s("get_powerups"), s("SET_FLASHING"), s("obj_del1c"), s("message_buffer"),
+         s("AWARD::__blk510.no.wake"), s("AWARD::__blk510.show_opt_wait.wake")};
     if (!error.empty()) return false;
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("show_options"), show_options},
+        {o.shown_wake, options_shown},
+        {o.wait_wake, options_tick},
+        {s("decompress_string"), entry<decompress>},
         {s("show_bonus_icons"), entry<bonus_icons>},
         {s("del_bonus_icons"), entry<delete_bonus_icons>},
         {s("show_progress_bicons"), entry<progress_icons>},

@@ -1450,3 +1450,7 @@ AWARD::__blk325.dufus_wait.wake
 AWARD::__blk325.dufus_flash.wake1
 AWARD::__blk325.dufus_flash.wake2
 AWARD::__blk325.dufus_done.wake
+show_options
+AWARD::__blk510.no.wake
+AWARD::__blk510.show_opt_wait.wake
+decompress_string

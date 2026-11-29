@@ -2871,6 +2871,13 @@ CORR = {
         ('df zoom start', '    r[A3] = 0x02000200u;', '    r[A3] = 0x01000100u;', 'display_dufus_message: a box'),
         ('df corner', '        r[A7] = gsp_sll(c, rd_word(c, r[A3] + (vertical ? 16 : 0)), 15);', '        r[A7] = gsp_sll(c, rd_word(c, r[A3] + (vertical ? 16 : 0)), 14);', 'display_dufus_message: a box'),
         ('df flash sound', '{{A0, 0xAA}}', '{{A0, 0xAB}}', 'display_dufus_message: full size'),
+        ('so first wait', '    return sleep_ticks(c, D::TSEC, o.shown_wake);', '    return sleep_ticks(c, D::TSEC - 1, o.shown_wake);', 'show_options'),
+        ('so more wait', '    set_result_flags(c, c->r[A9] = D::TSEC * 2);', '    set_result_flags(c, c->r[A9] = D::TSEC * 2 - 1);', 'show_options'),
+        ('so die flag', '    wr_word(c, o.die, 1);', '    wr_word(c, o.die, 0);', 'show_options'),
+        ('so bars kept', '        if (!call(c, o.delete_class, {{A0, id}})) return 1;\n', '', 'show_options'),
+        ('so flashing', '            r[A10] = side;\n', '            r[A10] = 1 - side;\n', 'show_options: instant'),
+        ('ds offset', '        r[A2] = gsp_add(c, r[A2], 0x1F, 0);', '        r[A2] = gsp_add(c, r[A2], 0x20, 0);', 'dufus messages'),
+        ('ds end', '    gsp_wr(c, r[A1], 8, 0);\n    return true;', '    return true;', 'dufus messages'),
     ],
     'engine/src/game/anim.cpp': [
         ('ring transition flung velocity', 'gsp_sra(c, rd_long(c, p + P::OBJ_XVEL), 1)', 'gsp_sra(c, rd_long(c, p + P::OBJ_XVEL), 2)'),

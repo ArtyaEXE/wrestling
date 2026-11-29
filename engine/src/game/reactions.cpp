@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "game/getup_meter.h"
 #include "game/lifebar.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
@@ -25,7 +26,7 @@ namespace G = eq::game;
 
 struct {
     uint32_t master, defaults, damage_pending;
-    uint32_t block_hit, block_hit_flail, flash_white, set_getup_time, wres_collis_off, ck_live_teammates,
+    uint32_t block_hit, block_hit_flail, flash_white, wres_collis_off, ck_live_teammates,
         do_scream, triple_sound;
     uint32_t fall_back_tbl, hitonground_tbl, knockdwn_tbl, losebal_tbl;
     uint32_t rndper, call_face_hit, call_drop_kick, call_mid_hit, call_nasty_move, call_average_move,
@@ -172,7 +173,7 @@ bool uppercut_fall(gsp_t *c)
     if (!anim1a(c) || !call(c, a.flash_white)) return false;
     wr_word(c, r[A13] + P::ROLL_POS, r[A0] = 0);
     c->z = 1;
-    return call(c, a.set_getup_time);
+    return call_cpp<set_getup_time>(c);
 }
 
 // AMODE_UPRCUT: knocked back and up (higher for Yokozuna's and the Undertaker's victims; with no live teammates,
@@ -259,7 +260,7 @@ bool hit_blbowdrop(gsp_t *c)
     r[A14] = gsp_sub(c, r[A14], r[A0], 0);
     if (gsp_sub(c, r[A14], 20, 0), c->n ^ c->v) {
         native::hit(p_knockdown);
-        if (!call(c, a.set_getup_time)) return false;
+        if (!call_cpp<set_getup_time>(c)) return false;
         facetbl(c, a.knockdwn_tbl);
         return anim1a(c) && collis_off(c);
     }
@@ -382,7 +383,7 @@ bool hit_bigboot(gsp_t *c)
     if (!normal_if_alive(c)) return false;
     wr_word(c, r[A13] + P::ROLL_POS, r[A0] = 0);
     c->z = 1;
-    if (!call(c, a.set_getup_time)) return false;
+    if (!call_cpp<set_getup_time>(c)) return false;
     facetbl(c, a.fall_back_tbl);
     if (!anim1a(c)) return false;
     away_x(c, 0x00030000u);
@@ -502,7 +503,7 @@ bool hit_bstomp(gsp_t *c)
         facetbl(c, a.hitonground_tbl);
         return anim1a(c) && collis_off(c);
     }
-    if (!call(c, a.do_scream) || !call(c, a.triple_sound, {{A0, 0x43}}) || !call(c, a.set_getup_time)) return false;
+    if (!call(c, a.do_scream) || !call(c, a.triple_sound, {{A0, 0x43}}) || !call_cpp<set_getup_time>(c)) return false;
     setmode(c, P::MODE_NORMAL);
     bool down = !high_up(c);
     if (!down) {
@@ -537,7 +538,7 @@ bool hit_bstomp2(gsp_t *c)
     } else if ((gsp_sub(c, r[A0], P::MODE_ONGROUND, 0), c->z) || (gsp_sub(c, r[A0], P::MODE_DEAD, 0), c->z)) {
         return collis_off(c);
     }
-    if (!call(c, a.set_getup_time) || !call(c, a.do_scream) || !call(c, a.triple_sound, {{A0, 0x43}}) ||
+    if (!call_cpp<set_getup_time>(c) || !call(c, a.do_scream) || !call(c, a.triple_sound, {{A0, 0x43}}) ||
         !call(c, a.call_nasty_move))
         return false;
     facetbl(c, a.knockdwn4_tbl);
@@ -593,7 +594,7 @@ bool hit_cline(gsp_t *c)
     r[A0] = gsp_sub(c, rd_long(c, r[A10] + P::OBJ_ZPOS), 0x00010000u, 0);
     wr_long(c, r[A13] + P::OBJ_ZPOS, r[A0]);
     wr_word(c, r[A13] + P::ROLL_POS, r[A0]);
-    if (!call(c, a.set_getup_time)) return false;
+    if (!call_cpp<set_getup_time>(c)) return false;
     facetbl(c, a.fall_back2_tbl);
     if (!anim1a(c)) return false;
     r[A2] = 0x00030000u;
@@ -1092,7 +1093,7 @@ bool hit_flykick_r(gsp_t *c)
     if (!call(c, mid ? a.call_mid_hit : a.call_drop_kick)) return false;
     if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !normal_if_alive(c)) return false;
     wr_word(c, r[A13] + P::ROLL_POS, r[A0] = 0);
-    if (!call(c, a.set_getup_time)) return false;
+    if (!call_cpp<set_getup_time>(c)) return false;
     facetbl(c, a.fall_back_tbl);
     if (!anim1a(c)) return false;
     away_x(c, 0x00020000u);
@@ -1108,7 +1109,7 @@ bool hit_bigknee(gsp_t *c)
     if (!call(c, a.call_drop_kick) || !wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !normal_if_alive(c))
         return false;
     wr_word(c, r[A13] + P::ROLL_POS, r[A0] = 0);
-    if (!call(c, a.set_getup_time)) return false;
+    if (!call_cpp<set_getup_time>(c)) return false;
     facetbl(c, a.fall_back_tbl);
     if (!anim1a(c)) return false;
     away_x(c, 0x00040000u);
@@ -1311,7 +1312,7 @@ bool hit_shnspdkik2(gsp_t *c)
     if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !normal_if_alive(c)) return false;
     wr_long(c, r[A10] + P::OBJ_ZVEL, r[A0] = 0);
     wr_word(c, r[A13] + P::ROLL_POS, r[A0]);
-    if (!call(c, a.set_getup_time)) return false;
+    if (!call_cpp<set_getup_time>(c)) return false;
     facetbl(c, a.spdkik2_fall_tbl);
     if (!anim1a(c)) return false;
     away_x(c, 0x00040000u);
@@ -1425,8 +1426,9 @@ std::unordered_map<uint32_t, bool (*)(gsp_t *)> by_address;
 bool register_reactions(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_getup_time(s);
     a = {s("MASTER_SOUND_TABLE"), s("DEFAULT_SOUND_TABLE"), s("hit_damage_pending"), s("block_hit"),
-         s("block_hit_flail"), s("flash_white"), s("set_getup_time"), s("wres_collis_off"), s("ck_live_teammates"),
+         s("block_hit_flail"), s("flash_white"), s("wres_collis_off"), s("ck_live_teammates"),
          s("DO_SCREAM"), s("triple_sound"), s("fall_back_tbl"), s("hitonground_tbl"), s("__blk229#knockdwn"),
          s("__blk259#losebal")};
     a.rndper = s("RNDPER");

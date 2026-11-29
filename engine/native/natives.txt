@@ -162,6 +162,7 @@ final_confine
 ditch_getup_meter
 ditch_getup_meter_a9
 inc_getup_time
+set_getup_time
 getup_meter
 slide_offscr
 WRESTLE2::__blk224.norum.wake

@@ -197,7 +197,7 @@ add_dependencies(check_hold_reversal ladder_fixture)
 module_bench(award_icons counters)
 add_dependencies(check_award_icons ladder_fixture)
 
-module_bench(getup_control transfer)
+module_bench(getup_control transfer timing)
 add_dependencies(check_getup_control ladder_fixture)
 
 module_bench(meter_process ticks lifetime)

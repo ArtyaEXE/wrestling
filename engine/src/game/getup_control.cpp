@@ -1,4 +1,4 @@
-// WRESTLE2.ASM diverts an active recovery meter to slide_offscr.
+// GETUP.ASM selects a wrestler's recovery time. WRESTLE2.ASM controls the running recovery meter.
 #include "game/getup_meter.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
@@ -6,7 +6,9 @@
 namespace wwf::game {
 namespace {
 namespace P = eq::plyr;
-uint32_t slide_offscreen;
+uint32_t slide_offscreen, recovery_table;
+native::Probe already_set("getup time: existing timer"), delayed("getup time: delayed meter"),
+    speech("getup time: speech callback"), silent("getup time: silent attack");
 native::Probe idle("getup control: no recovery time"), dizzy("getup control: dizzy"), absent("getup control: no meter"),
     transferred("getup control: transfer"), extended("getup control: extend recovery"), early("getup control: below threshold");
 
@@ -28,6 +30,45 @@ bool extend_recovery(gsp_t *c)
 }
 template<bool (*Routine)(gsp_t *)>
 int entry(gsp_t *c) { return Routine(c) ? returns(c) : 1; }
+}
+
+// Each attack row contains a pointer to the durations by victim and an optional sound routine.
+bool set_getup_time(gsp_t *c)
+{
+    auto &r = c->r;
+    for (int reg : {A0, A1, A8}) gsp_push(c, r[reg]);
+    r[A14] = rd_word(c, r[A13] + P::GETUP_TIME);
+    set_result_flags(c, r[A14]);
+    if (r[A14]) {
+        native::hit(already_set);
+    } else {
+        const auto attack = rd_word(c, r[A10] + P::ATTACK_MODE);
+        r[A8] = recovery_table + attack * 64;
+        const auto durations = gsp_ld(c, r[A8], 1);
+        r[A1] = rd_word(c, r[A13] + P::WRESTLERNUM) * 16;
+        const auto time = rd_word(c, gsp_add(c, durations, r[A1], 0));
+        wr_word(c, r[A13] + P::GETUP_TIME, time);
+
+        r[A0] = rd_word(c, r[A13] + P::DELAY_METER);
+        set_result_flags(c, r[A0]);
+        if (r[A0]) {
+            native::hit(delayed);
+        } else {
+            r[A0] = gsp_ld(c, r[A8] + 32, 1);
+            set_result_flags(c, r[A0]);
+            if (r[A0]) {
+                native::hit(speech);
+                if (!call(c, r[A0])) return false;  // TODO(6.3): engine audio op
+            } else native::hit(silent);
+        }
+    }
+    for (int reg : {A8, A1, A0}) r[reg] = gsp_pop(c);
+    return true;
+}
+
+void bind_getup_time(const Symbols &s)
+{
+    recovery_table = s("__blk185#hit_table");
 }
 
 bool hide_getup_meter(gsp_t *c)
@@ -76,9 +117,12 @@ bool register_getup_control(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym,error};
     bind_getup_control(s);
+    bind_getup_time(s);
+    const auto start = s("set_getup_time");
     const auto hide = s("ditch_getup_meter"), other = s("ditch_getup_meter_a9"), extend = s("inc_getup_time");
     if (!error.empty()) return false;
-    if (!gsp_native_register(hide,1,entry<hide_getup_meter>,"ditch_getup_meter") ||
+    if (!gsp_native_register(start,1,entry<set_getup_time>,"set_getup_time") ||
+        !gsp_native_register(hide,1,entry<hide_getup_meter>,"ditch_getup_meter") ||
         !gsp_native_register(other,1,entry<hide_other_getup_meter>,"ditch_getup_meter_a9") ||
         !gsp_native_register(extend,1,entry<extend_recovery>,"inc_getup_time")) {
         error = "cannot register getup meter control";

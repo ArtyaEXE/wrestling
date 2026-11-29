@@ -165,14 +165,13 @@ bool qualify_initials(gsp_t *c, bool active)
     } else score = rd_word(c, screen.streaks + player * 16);
     const auto delay = c->r[A6], moves = c->r[A7], old_a9 = c->r[A9], old_a11 = c->r[A11];
     const auto audit = active ? eq::audit::AUD_PINSPEED : eq::audit::AUD_WINSTREAK;
-    if (!call_cpp<create_process>(c, {{A1, eq::game::HI_INPUT_PID + player}, {A3, audit}, {A5, screen.tables[active]},
-              {A7, screen.input[active]}, {A9, score}, {A10, screen.entry[active]}, {A11, screen.find_level[active]}}, 7)) return false;
-    const auto child = c->r[A0];
-    wr_long(c, child + 0x150, screen.tables[active]);
-    wr_word(c, child + 0x140, player);
-    wr_long(c, child + 0x170, screen.entry[active]);
-    wr_long(c, child + 0x190, screen.find_level[active]);
-    wr_word(c, child + 0x1b0, audit);
+    c->r[A3] = audit;
+    c->r[A5] = screen.tables[active];
+    c->r[A7] = screen.input[active];
+    c->r[A9] = score;
+    c->r[A10] = screen.entry[active];
+    c->r[A11] = screen.find_level[active];
+    if (!create_score_input(c,7)) return false;
     c->r[A6] = delay;
     c->r[A7] = moves;
     c->r[A9] = old_a9;
@@ -257,6 +256,20 @@ int player_cursor(gsp_t *c)
     return qualify_initials(c, false) ? wait_initials<false>(c) : 1;
 }
 } // namespace
+
+// HSTD::create_initial_input publishes the score table and handlers in the new process.
+bool create_score_input(gsp_t *c, unsigned depth)
+{
+    auto &r = c->r;
+    if (!call_cpp<create_process>(c,{{A1,eq::game::HI_INPUT_PID+r[A8]}},depth)) return false;
+    const auto child = r[A0];
+    wr_long(c,child+0x150,r[A5]);
+    wr_word(c,child+0x140,r[A8]);
+    wr_long(c,child+0x170,r[A10]);
+    wr_long(c,child+0x190,r[A11]);
+    wr_word(c,child+0x1b0,r[A3]);
+    return true;
+}
 
 bool qualify_pin_time(gsp_t *c) { return qualify_initials(c, true); }
 

@@ -1,4 +1,5 @@
 // SPECIAL.ASM: ending credit lines and the ring apron palette processes.
+#include "game/match_flow.h"
 #include "game/background.h"
 #include "game/display.h"
 #include "game/mproc.h"
@@ -45,7 +46,7 @@ int show_line(gsp_t *c)
         c->pc = rd_long(c, c->r[A12]);
         c->r[A12] += 32;
         c->r[A7] = credits.clear; // Instruction after RETP.
-        return 1;
+        return resume_game_flow(c);
     }
     native::hit(credit_line);
     --c->r[A4];
@@ -184,6 +185,12 @@ int retry_skirts(gsp_t *c)
 }
 } // namespace
 
+int start_ending_credits(gsp_t *c)
+{
+    push_process_return(c,credits.after_display);
+    return blank_backdrop(c);
+}
+
 bool register_special_screens(const Symbols &s)
 {
     bind_process_lists(s);
@@ -200,7 +207,7 @@ bool register_special_screens(const Symbols &s)
     skirts = {s("WHICH_SKIRT_PAL"), s("SKIRTS"), s("SKIRTS_DEST"), s("CHANGE_NUMBERS"), s("SPECIAL::DO_PAL_AGAIN.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("GENERIC_DISPLAY"), blank_backdrop}, {credits.display_wake[0], build_backdrop}, {credits.display_wake[1], open_backdrop},
-        {s("CREATE_TEXT_LINE"), [](gsp_t *c){ push_process_return(c, credits.after_display); return blank_backdrop(c); }},
+        {s("CREATE_TEXT_LINE"), start_ending_credits},
         {credits.line_wake, [](gsp_t *c){ ++c->r[A10]; return show_line(c); }},
         {credits.clear, [](gsp_t *c){ return replace_background(c) ? returns(c) : 1; }},
         {s("INIT_SKIRTS"), [](gsp_t *c){ return init_skirts(c) ? returns(c) : 1; }},

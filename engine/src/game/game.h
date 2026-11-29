@@ -191,6 +191,7 @@ void set_collision_boxes(gsp_t *c);  // collision.cpp
 void overlap_collision(gsp_t *c);    // collision.cpp
 bool check_collisions(gsp_t *c);     // hits.cpp
 void scroll_world(gsp_t *c);         // camera.cpp
+bool register_match_results(const SymbolLookup &sym, std::string &error);
 bool register_game_loop(const SymbolLookup &sym, std::string &error);
 bool animate_wrestler(gsp_t *c);     // anim.cpp (false: the machine stopped)
 void update_getup_timer(gsp_t *c);

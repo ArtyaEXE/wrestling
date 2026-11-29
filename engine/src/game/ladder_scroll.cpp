@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the ladder's horizontal scroll and wrestler animations.
+#include "game/match_flow.h"
 #include "game/round_reset.h"
 #include "game/background.h"
 #include "game/palette.h"
@@ -301,7 +302,7 @@ int finish_ladder_scroll(gsp_t *c)
     c->pc = rd_long(c, c->r[A12]); // RETP to the parent of PUT_UP_PROGRESS.
     c->r[A12] += 32;
     c->r[A7] = progress.after_scroll;
-    return 1;
+    return resume_game_flow(c);
 }
 
 bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)

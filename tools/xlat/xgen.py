@@ -204,12 +204,23 @@ def guest_call_returns(asm):
                     '__blk375#skip_do_rounds': 'wait_on_butn', '__blk375#offscr_loop': 'kill'},
         'special': {'create_text_line': 'generic_display', '__blk318#loop': 'special_ani', '__blk318#loop0': 'special_ani'},
         'wrestle': {'mainlp': 'process_dispatch', 'start_match': 'special_wipeout',
-                    'meter_pointers_set': 'open_progress_screen'},
+                    'meter_pointers_set': 'open_progress_screen', 'game_loop': 'select_screen',
+                    'not_finished_game': 'pregame_show', '__blk314#game': ('start_match', 'pin_speed_in_case'),
+                    '__blk314#human_won': 'buyin_select', '__blk314#rr_cpuwon': 'buyin_select',
+                    '__blk314#finished_rumble': ('show_most_damage', 'do_fireworks', 'game_beaten'),
+                    'finished_game': ('do_fireworks', 'show_wrestler_end_story'),
+                    '__blk314#no_stories': ('game_beaten', 'create_text_line')},
         'wrestle2': {'__blk224#begin_obj': 'beginobj', 'update_timer': 'change_image', '__blk446#ok2': 'change_image',
                      '__blk459#no_adj': 'beginobjp', '__blk459#wc_loop': 'change_image', '__blk459#wc_exit': 'delobja8'},
         'display': {'beginobj_tbl': 'beginobj', 'beginobjw_tbl': 'beginobjw'},
         'util': {'special_wipeout': 'wipeout2', 'wipeout': 'dirq_wait', 'wipeout2': 'dirq_wait'},
-        'select': {'select_screen': 'wipeout', 'pin_speed_in_case': 'wipeout'},
+        'stories': {'show_wrestler_end_story': 'wipeout', '#mug_done': 'print_story'},
+        'select': {'select_screen': 'wipeout', 'pin_speed_in_case': 'wipeout', 'pregame_show': 'ask_belt_question',
+                   '__blk361#type_set': 'close_progress_screen', '__blk361#oneplyrgm': 'ask_belt_question',
+                   '__blk361#belt_is_set': ('close_screen_line', 'special_wipeout'), 'game_beaten': 'wipeout',
+                   'which_playr_set': 'do_beaten_game', 'no_need_for_inputb': 'wipeout',
+                   'no_problem2': 'print_inter', 'display_right_table': 'print_beaten',
+                   '__blk199#time_ok': 'do_tag_game', 'no_need_for_inputc': ('wipeout', 'print_tag')},
         'attract': {'generic_display': 'wipeout', 'dcs_logo': 'wipeout', 'show_hstd': ('print_inter', 'blow_0_to_1'),
                     'just_wait_i': ('wait_on_butn', 'print_beaten', 'blow_0_to_1'),
                     'just_wait': ('wait_on_butn', 'print_tag', 'print_hscores', 'print_winstreaks', 'blow_0_to_1')},
@@ -226,7 +237,7 @@ def guest_call_returns(asm):
                 label = st.arg
             elif label and st.kind == 'insn':
                 op, args = st.arg
-                is_call = op in ('call', 'callr', 'calla') or (mod.name.lower() in ('special', 'award', 'attract', 'lifebar', 'taker', 'wrestle') and op == 'jauc')
+                is_call = op in ('call', 'callr', 'calla') or (mod.name.lower() in ('special', 'award', 'attract', 'lifebar', 'taker', 'wrestle', 'stories', 'select') and op == 'jauc')
                 if not is_call and not (mod.name.lower() == 'ropes' and op == 'exgpc'):
                     continue
                 selected = calls.get(label.lower(), ())

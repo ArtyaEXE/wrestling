@@ -1,4 +1,5 @@
 // SCREEN.ASM: open or close the screen by starting one MOVE_LINE process per bar.
+#include "game/match_flow.h"
 #include "game/background.h"
 #include "game/sound_effects.h"
 #include "game/display.h"
@@ -59,7 +60,7 @@ int finish_transition(gsp_t *c)
     c->pc = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = screen.init; // The label following RETP.
-    return 1;
+    return resume_game_flow(c);
 }
 
 template<bool TopDown> int emit_bars(gsp_t *c)
@@ -328,6 +329,8 @@ int begin_pixel_dissolve(gsp_t *c)
     { Frame frame(c); init_pixel_tables(c); }
     return dissolve_delay(c, 1, dissolve.shuffle_a);
 }
+
+int close_screen_lines(gsp_t *c) { return start_transition<false>(c); }
 
 bool register_screen_transition(const SymbolLookup &sym, std::string &error)
 {

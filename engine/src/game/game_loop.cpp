@@ -1,4 +1,5 @@
 // WRESTLE.ASM, from the first match tick through the game process's RETP.
+#include "game/match_flow.h"
 #include "game/background.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -78,7 +79,7 @@ int after_tick(gsp_t *c)
         c->pc = rd_long(c, c->r[A12]);
         c->r[A12] += 32;
         c->r[A7] = match.after_return;
-        return 1;
+        return resume_game_flow(c);
     }
     for (;;) {
         scroll_world(c);

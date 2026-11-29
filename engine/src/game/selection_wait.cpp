@@ -1,4 +1,5 @@
 // SELECT.ASM: the selection-screen parent and the pin-time check after a match.
+#include "game/match_flow.h"
 #include "game/background.h"
 #include "game/sound_port.h"
 #include "game/ladder_match.h"
@@ -24,7 +25,7 @@ int finish(gsp_t *c, uint32_t following)
     c->pc = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = following;
-    return 1;
+    return resume_game_flow(c);
 }
 
 int wait_active(gsp_t *c) { return sleep(c, scene.sleep, 1, scene.wake_active); }
@@ -160,6 +161,14 @@ int pin_screen_wiped(gsp_t *c)
 }
 } // namespace
 
+int start_match_selection(gsp_t *c, bool buyin)
+{
+    if (buyin) wr_word(c,scene.game_state,eq::game::INWAITCONT);
+    return start_select(c);
+}
+
+int check_match_pin_time(gsp_t *c) { return check_pin(c); }
+
 bool register_selection_wait(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
@@ -179,9 +188,7 @@ bool register_selection_wait(const SymbolLookup &sym, std::string &error)
     bind_screen_wipe(s, WipeCaller::select, "select_screen", "SELECT::select_screen.after_wipeout", select_wiped);
     bind_screen_wipe(s, WipeCaller::pin_time, "pin_speed_in_case", "SELECT::pin_speed_in_case.after_wipeout", pin_screen_wiped);
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {s("select_screen"), start_select}, {s("buyin_select"), [](gsp_t *c) {
-            wr_word(c, scene.game_state, eq::game::INWAITCONT); return start_select(c);
-        }}, {s("pin_speed_in_case"), check_pin}, {scene.wake_initials, [](gsp_t *c){ return wait_pin_check(c, true); }},
+        {s("select_screen"), start_select}, {s("buyin_select"), [](gsp_t *c) { return start_match_selection(c,true); }}, {s("pin_speed_in_case"), check_pin}, {scene.wake_initials, [](gsp_t *c){ return wait_pin_check(c, true); }},
         {scene.wake_screen, show_select}, {scene.wake_active, active_wake}, {scene.wake_final, final_wake}
     };
     if (!error.empty()) return false;

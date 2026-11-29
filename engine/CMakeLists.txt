@@ -137,6 +137,10 @@ add_library(wwf_runtime OBJECT
   src/game/images.cpp
   src/game/round_reset.cpp
   src/game/match_setup.cpp
+  src/game/match_results.cpp
+  src/game/match_flow.cpp
+  src/game/celebration.cpp
+  src/game/champion_screen.cpp
   src/game/match_roster.cpp
   src/game/climb.cpp
   src/game/camera.cpp

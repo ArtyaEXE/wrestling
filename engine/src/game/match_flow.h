@@ -1,0 +1,59 @@
+#pragma once
+#include "game/game.h"
+
+namespace wwf::game
+{
+int start_game_flow(gsp_t *c);
+int resume_game_flow(gsp_t *c);
+int start_match_selection(gsp_t *c, bool buyin);
+int check_match_pin_time(gsp_t *c);
+int start_match_bout(gsp_t *c);
+int show_match_damage(gsp_t *c);
+bool loser_voice(gsp_t *c);
+int start_belt_prompt(gsp_t *c);
+int close_ladder_screen(gsp_t *c);
+int close_screen_lines(gsp_t *c);
+int start_ending_credits(gsp_t *c);
+int start_fireworks(gsp_t *c);
+int start_winner_story(gsp_t *c);
+int start_champion_screen(gsp_t *c);
+int finish_pregame_wipe(gsp_t *c);
+bool register_game_flow(const SymbolLookup &sym, std::string &error);
+bool register_celebration(const SymbolLookup &sym, std::string &error);
+bool register_champion_screen(const SymbolLookup &sym, std::string &error);
+
+// PUSHP/PULLP of a register list uses full longs on the process stack.
+inline void save_process_registers(gsp_t *c, std::initializer_list<Reg> registers)
+{
+    if (registers.size() == 1) {
+        c->r[A12] -= c->fs[1];
+        gsp_st(c, c->r[A12], 1, c->r[*registers.begin()]);
+        return;
+    }
+    for (auto reg : registers) {
+        c->r[A12] -= 32;
+        wr_long(c, c->r[A12], c->r[reg]);
+    }
+}
+inline void restore_process_registers(gsp_t *c, std::initializer_list<Reg> reverse_order)
+{
+    if (reverse_order.size() == 1) {
+        auto &value = c->r[*reverse_order.begin()];
+        value = gsp_ld(c, c->r[A12], 1);
+        c->r[A12] += c->fs[1];
+        set_result_flags(c, value);
+        return;
+    }
+    for (auto reg : reverse_order) {
+        c->r[reg] = rd_long(c, c->r[A12]);
+        c->r[A12] += 32;
+    }
+}
+inline int return_to_match_flow(gsp_t *c, uint32_t following_pc)
+{
+    c->pc = rd_long(c, c->r[A12]);
+    c->r[A12] += 32;
+    c->r[A7] = following_pc;
+    return resume_game_flow(c);
+}
+} // namespace wwf::game

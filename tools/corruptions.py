@@ -7,6 +7,44 @@ import sys
 root = 'd:/Dev/WWF/arcade/'
 NL = '\n'
 CORR = {
+    'engine/src/game/match_results.cpp': [
+        ('match screens match_results old streaks', 'result.previous[side], rd_word(c, result.streak[side])', 'result.previous[side], 0'),
+        ('match screens match_results streak increment', 'rd_word(c, result.streak[side]), 1, 0', 'rd_word(c, result.streak[side]), 2, 0'),
+        ('match screens match_results signed cpu loss', 'wr_word(c, result.cpu_streak + 16, r[A14]);', 'wr_word(c, result.cpu_streak + 16, 0);'),
+        ('match screens match_results tied damage', 'static_cast<int32_t>(left) > static_cast<int32_t>(right)', 'static_cast<int32_t>(left) >= static_cast<int32_t>(right)'),
+        ('match screens match_results percentage', 'r[A10] = 100;', 'r[A10] = 90;'),
+        ('match screens match_results minimum time', 'result.sleep, eq::display::TSEC, result.min_wake', 'result.sleep, eq::display::TSEC+1, result.min_wake'),
+        ('match screens match_results challenger pause', '3 * 60, 0', '2 * 60, 0'),
+        ('match screens match_results ladder correction', 'rd_long(c, result.ladder) - 32', 'rd_long(c, result.ladder) - 64'),
+    ],
+    'engine/src/game/celebration.cpp': [
+        ('match screens celebration flare row', 'xy(798, 128)', 'xy(797, 128)'),
+        ('match screens celebration burst interval', 'c->r[A0] = 6;', 'c->r[A0] = 5;'),
+        ('match screens celebration pan duration', '6 * D::TSEC', '5 * D::TSEC'),
+        ('match screens celebration flare shutdown', 'wr_word(c, fire.fizzle, 1);', 'wr_word(c, fire.fizzle, 0);'),
+        ('match screens celebration portrait', '378, 175, r[A2]', '377, 175, r[A2]'),
+        ('match screens celebration belt position', '316, 198, story.belt', '316, 197, story.belt'),
+        ('match screens celebration story lines', 'r[A3] += 12', 'r[A3] += 11'),
+        ('match screens celebration last page', 'D::TSEC / 2, story.page_end', 'D::TSEC / 3, story.page_end'),
+    ],
+    'engine/src/game/champion_screen.cpp': [
+        ('match screens champion_screen solo cursor', 'r[A10] = !r[A10];', 'r[A10] = r[A10];'),
+        ('match screens champion_screen champion queue', 'world ? champ.world : champ.inter', 'world ? champ.inter : champ.world'),
+        ('match screens champion_screen tag score', 'r[A9] = rd_long(c, champ.timers);', 'r[A9] = rd_long(c, champ.timers+32);'),
+        ('match screens champion_screen audit id', 'team ? A::AUD_TAG :', 'team ? A::AUD_INTER :'),
+        ('match screens champion_screen title audio', '{{A3, 998}}', '{{A3, 999}}'),
+        ('match screens champion_screen fallback timer', 'r[A9] = 12340;', 'r[A9] = 12341;'),
+        ('match screens champion_screen fade duration', 'c->r[A8] = 32;', 'c->r[A8] = 31;'),
+    ],
+    'engine/src/game/match_flow.cpp': [
+        ('match screens match_flow initial opponent', 'wr_word(c, flow.num, 1);', 'wr_word(c, flow.num, 2);'),
+        ('match screens match_flow select delay', 'wr_word(c, flow.wait, 60);', 'wr_word(c, flow.wait, 59);'),
+        ('match screens match_flow solo shutter', 'c->r[A8] = 10;', 'c->r[A8] = 11;'),
+        ('match screens match_flow second player question', 'wr_word(c, flow.question, 1);', 'wr_word(c, flow.question, 0);'),
+        ('match screens match_flow rumble loser', 'wr_word(c, flow.loss, 3);', 'wr_word(c, flow.loss, 1);'),
+        ('match screens match_flow human loss', 'rd_long(c, flow.current) - 32', 'rd_long(c, flow.current) - 64'),
+        ('match screens match_flow display options', 'wr_word(c, flow.opts, 1);', 'wr_word(c, flow.opts, 0);'),
+    ],
     'engine/src/game/match_setup.cpp': [
         ('match setup second controller', 'const unsigned slot = (r[A0] & 1) ? 0 : 1;', 'const unsigned slot = 0;'),
         ('match setup opponent side', 'r[A9] = (r[A14] & 1) ? P::PSIDE_PLYR2 : P::PSIDE_PLYR1;', 'r[A9] = P::PSIDE_PLYR2;'),

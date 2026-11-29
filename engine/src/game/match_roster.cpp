@@ -56,7 +56,6 @@ bool choose_buddies(gsp_t *c)
     return true;
 }
 
-namespace {
 bool loser_voice(gsp_t *c)
 {
     auto &r = c->r;
@@ -73,6 +72,7 @@ bool loser_voice(gsp_t *c)
     return call_cpp<add_voice>(c);
 }
 
+namespace {
 int wait_for_count(gsp_t *c)
 {
     constexpr unsigned ticks = 0x7fff;

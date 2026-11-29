@@ -1,5 +1,6 @@
 // UTIL.ASM: WIPEOUT runs across two changes of dirqtimer. dirq_wait services the normal frame boundary.
 #include "game/match_setup.h"
+#include "game/match_flow.h"
 #include "game/palette.h"
 #include "game/screen_wipe.h"
 #include "game/display.h"
@@ -15,7 +16,7 @@ struct {
     uint32_t first, last, timer, wait, display_init, clear_bits, flip, page, speed, sound, sky, syscopy;
     std::array<uint32_t,7> clear;
 } wipe;
-struct { uint32_t start, parent, clear_return, display; } match_wipe;
+struct { uint32_t start, parent, pregame, pregame_parent, clear_return, display; } match_wipe;
 
 int wait_for_display(gsp_t *c, uint32_t return_pc)
 {
@@ -69,12 +70,13 @@ void bind_screen_wipe(const Symbols &s, WipeCaller caller, const char *entry, co
 void bind_match_wipe(const Symbols &s)
 {
     match_wipe = {s("start_match"), s("WRESTLE::start_match.after_special_wipeout"),
+                  s("pregame_show"),s("SELECT::__blk361#belt_is_set.after_special_wipeout"),
                   s("UTIL::SPECIAL_WIPEOUT.after_wipeout2"), s("SPECIAL_DISPLAY_INIT")};
 }
 
-int begin_match_wipe(gsp_t *c)
+int begin_match_wipe(gsp_t *c,bool pregame)
 {
-    gsp_push(c,match_wipe.parent);
+    gsp_push(c,pregame ? match_wipe.pregame_parent : match_wipe.parent);
     gsp_push(c,match_wipe.clear_return);
     clear_world(c);
     return 1;
@@ -92,13 +94,16 @@ bool resume_screen_wipe(gsp_t *c)
     const auto phase = rd_long(c, c->r[SP]);
     if (phase != wipe.first && phase != wipe.last) return false;
     const auto parent = rd_long(c, c->r[SP] + 32);
-    if (phase == wipe.last && parent == match_wipe.clear_return &&
-        rd_long(c,c->r[SP]+64) == match_wipe.parent && gsp_native_find(match_wipe.start)) {
+    const auto caller_pc = rd_long(c,c->r[SP]+64);
+    const bool pregame = caller_pc == match_wipe.pregame_parent;
+    if (phase == wipe.last && parent == match_wipe.clear_return && (pregame || caller_pc == match_wipe.parent) &&
+        gsp_native_find(pregame ? match_wipe.pregame : match_wipe.start)) {
         gsp_pop(c); // dirq_wait
         gsp_pop(c); // WIPEOUT2
         if (jump(c,match_wipe.display)) {
             gsp_pop(c); // SPECIAL_DISPLAY_INIT shares SPECIAL_WIPEOUT's return.
-            finish_match_wipe(c);
+            if (pregame) finish_pregame_wipe(c);
+            else finish_match_wipe(c);
         }
         return true;
     }

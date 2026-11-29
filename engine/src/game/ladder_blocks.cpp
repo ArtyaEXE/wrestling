@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the match ladder doors, block images, palettes and scrolling.
+#include "game/match_flow.h"
 #include "game/sound_effects.h"
 #include "game/match_setup.h"
 #include "game/palette.h"
@@ -317,10 +318,12 @@ int finish_close(gsp_t *c)
     // RETP uses the caller stored on this process's A12, including in older snapshots.
     return_to_process(c, door.shaker);
     if (c->pc == door.scroll_return) return finish_ladder_scroll(c);
-    return 1; // attract and select have their own process callers
+    return resume_game_flow(c);
 }
 
 }  // namespace
+
+int close_ladder_screen(gsp_t *c) { return close_screen(c); }
 
 int close_ladder_from_scroll(gsp_t *c)
 {

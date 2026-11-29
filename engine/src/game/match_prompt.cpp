@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the pre-match title and play-mode prompts.
+#include "game/match_flow.h"
 #include "game/background.h"
 #include "game/sound_effects.h"
 #include "game/palette.h"
@@ -305,7 +306,7 @@ int finish_question(gsp_t *c)
     c->pc = rd_long(c, c->r[A12] + 64);
     c->r[A12] += 96;
     c->r[A7] = question.after_return;
-    return 1;
+    return resume_game_flow(c);
 }
 
 uint32_t palette_wake;
@@ -357,6 +358,8 @@ int return_from_independent_choice(gsp_t *c, uint32_t parent)
     c->pc = parent;
     return 1;
 }
+
+int start_belt_prompt(gsp_t *c) { return start_question(c); }
 
 bool register_match_prompt(const SymbolLookup &sym, std::string &error)
 {

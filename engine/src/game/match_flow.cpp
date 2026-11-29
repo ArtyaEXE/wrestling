@@ -1,0 +1,284 @@
+// WRESTLE.ASM and SELECT.ASM: a game process keeps its caller on A12 while a screen sleeps.
+#include "game/match_flow.h"
+#include "game/ladder_match.h"
+#include "game/mproc.h"
+#include "game/screen_wipe.h"
+#include "xlat/eq.h"
+
+namespace wwf::game
+{
+namespace
+{
+namespace G = eq::game;
+struct {
+    uint32_t entry, pregame, status, count, num, total_time, starts;
+    uint32_t winner, state, pin, opts, rnd1, rnd2, finishing;
+    uint32_t round, ticks, started, audit, add_audit, howard, wait;
+    uint32_t rumble, old, current, wins1, wins2, old1, old2;
+    uint32_t image, entered, loss, over, beaten, question, ask;
+    uint32_t reset_ladder, ladder, pregame_end, select_done, pregame_done, bout_done, pin_done;
+    uint32_t buyin_done, damage_done, rumble_fire, rumble_title, rumble_buyin, title_fire, title_story;
+    uint32_t title_award, credits_done, question_two, question_one, door_done, lines_done;
+} flow;
+native::Probe cpu_win("match result: CPU advances to buy-in"), keep_playing("match result: human continues"),
+    rumble_win("Royal Rumble: human win"), rumble_lose("Royal Rumble: both players lost"),
+    title("game flow: final ladder celebration");
+
+int enter_screen(gsp_t *c, uint32_t parent, gsp_native_fn screen)
+{
+    push_process_return(c, parent);
+    return screen(c);
+}
+
+int two_player_panels(gsp_t *c) { return enter_screen(c, flow.door_done, close_ladder_screen); }
+int one_player_panels(gsp_t *c)
+{
+    c->r[A8] = 10;
+    c->r[A9] = 2;
+    return enter_screen(c, flow.lines_done, close_screen_lines);
+}
+
+int pregame_show(gsp_t *c)
+{
+    if (rd_word(c, flow.status) == 3) {
+        if (eq::sys::RR_AWARD && rd_word(c, flow.rumble)) {
+            wr_word(c, flow.rumble, 0);
+            return two_player_panels(c);
+        }
+        wr_word(c, flow.question, 1);
+        return enter_screen(c, flow.question_two, start_belt_prompt);
+    }
+    if (!rd_word(c, flow.ask)) return one_player_panels(c);
+    wr_word(c, flow.question, 0);
+    return enter_screen(c, flow.question_one, start_belt_prompt);
+}
+
+int celebrate_title(gsp_t *c)
+{
+    native::hit(title);
+    wr_word(c, flow.state, G::INPARTY);
+    if (!call(c, flow.add_audit, {{A0, eq::audit::AUD_CREDLEN}, {A1, rd_word(c, flow.total_time)}}) ||
+        !call(c, flow.audit, {{A0, eq::audit::AUD_CREDLENNUM}}))
+        return 1;
+    wr_word(c, flow.total_time, 0);
+    wr_word(c, flow.starts, 0);
+    if (!create(c, G::SET_IMAGES_PID, flow.image)) return 1;
+    save_process_registers(c, {A0});
+    return enter_screen(c, flow.title_fire, start_fireworks);
+}
+
+int prepare_next_bout(gsp_t *c)
+{
+    wr_word(c, flow.winner, 0);
+    wr_word(c, flow.state, G::INPREGAME);
+    wr_word(c, c->r[A13] + eq::mproc::PROCID, G::PREGAME_PID);
+    wr_word(c, flow.count, rd_word(c, flow.count) + 1);
+    if (rd_word(c, flow.status) != 3 && final_ladder_match(c)) return celebrate_title(c);
+    c->r[A14] = 1;
+    wr_word(c, flow.opts, 1);
+    return enter_screen(c, flow.pregame_done, pregame_show);
+}
+
+int fight(gsp_t *c)
+{
+    wr_word(c, flow.state, G::INGAME);
+    wr_word(c, c->r[A13] + eq::mproc::PROCID, G::GAME_PID);
+    for (auto address : {flow.rnd1, flow.rnd2, flow.finishing})
+        wr_word(c, address, 0);
+    wr_word(c, flow.round, 1);
+    c->r[A14] = rd_long(c, flow.ticks);
+    wr_long(c, flow.started, c->r[A14]);
+    return enter_screen(c, flow.bout_done, start_match_bout);
+}
+
+int finish_bout(gsp_t *c)
+{
+    if (!call(c, flow.audit, {{A0, eq::audit::AUD_TOTALGAMES}})) return 1;
+    wr_word(c, flow.howard, 0);
+    wr_word(c, flow.wait, 60);
+    if (rd_word(c, flow.rumble)) {
+        if (!create(c, G::SET_IMAGES_PID, flow.image)) return 1;
+        save_process_registers(c, {A0});
+        return enter_screen(c, flow.damage_done, show_match_damage);
+    }
+    const auto status = rd_word(c, flow.status), winner = rd_word(c, flow.winner);
+    if (!(status & ~winner)) {
+        native::hit(keep_playing);
+        c->r[A10] = gsp_sub(c, winner, 1, 0);
+        return enter_screen(c, flow.pin_done, check_match_pin_time);
+    }
+    if (!call_cpp<loser_voice>(c)) return 1;
+    wr_word(c, flow.old, status);
+    if (!(status & winner)) {
+        native::hit(cpu_win);
+        wr_word(c, flow.winner, 0);
+        wr_long(c, flow.current, rd_long(c, flow.current) - 32);
+    }
+    wr_word(c, flow.status, rd_word(c, flow.winner));
+    if (final_ladder_match(c)) return celebrate_title(c);
+    push_process_return(c, flow.buyin_done);
+    return start_match_selection(c, true);
+}
+
+int rumble_loss(gsp_t *c)
+{
+    wr_word(c, flow.status, 0);
+    wr_word(c, flow.old, 3);
+    wr_word(c, flow.loss, 3);
+    push_process_return(c, flow.rumble_buyin);
+    return start_match_selection(c, true);
+}
+
+int finish_rumble(gsp_t *c)
+{
+    wr_word(c, flow.old, 1);
+    const auto wins = rd_word(c, flow.wins1);
+    for (auto address : {flow.wins1, flow.wins2, flow.old1, flow.old2})
+        wr_word(c, address, 0);
+    if (!wins) {
+        native::hit(rumble_lose);
+        return rumble_loss(c);
+    }
+    native::hit(rumble_win);
+    wr_word(c, flow.state, G::INPARTY);
+    return enter_screen(c, flow.rumble_fire, start_fireworks);
+}
+} // namespace
+
+int start_game_flow(gsp_t *c)
+{
+    wr_word(c, flow.num, 1);
+    push_process_return(c, flow.select_done);
+    return start_match_selection(c, false);
+}
+
+int finish_pregame_wipe(gsp_t *c)
+{
+    // PUT_UP_PROGRESS tail-calls the native ladder scroll, which returns directly to the game.
+    c->pc = flow.ladder;
+    return 1;
+}
+
+int resume_game_flow(gsp_t *c)
+{
+    const auto pc = c->pc;
+    if (flow.pregame && gsp_native_find(flow.pregame)) {
+        if (pc == flow.question_two) return two_player_panels(c);
+        if (pc == flow.question_one) {
+            if (!call(c, flow.reset_ladder)) return 1;
+            c->r[A8] = 0;
+            wr_word(c, flow.ask, 0);
+            return one_player_panels(c);
+        }
+        if (pc == flow.door_done) return return_to_match_flow(c, flow.pregame_end);
+        if (pc == flow.lines_done) return begin_match_wipe(c, true);
+    }
+    if (!flow.entry || !gsp_native_find(flow.entry)) return 1;
+    if (pc == flow.select_done) {
+        wr_word(c, flow.pin, 0);
+        return prepare_next_bout(c);
+    }
+    if (pc == flow.pregame_done) return fight(c);
+    if (pc == flow.bout_done) return finish_bout(c);
+    if (pc == flow.pin_done) return prepare_next_bout(c);
+    if (pc == flow.buyin_done) {
+        wr_word(c, rd_word(c, flow.winner) == 1 ? flow.wins2 : flow.wins1, 0);
+        return prepare_next_bout(c);
+    }
+    if (pc == flow.damage_done) return finish_rumble(c);
+    if (pc == flow.rumble_buyin) {
+        wr_word(c, flow.loss, 0);
+        wr_word(c, flow.rumble, 0);
+        if (rd_word(c, flow.status)) return prepare_next_bout(c);
+        c->pc = flow.over;
+        return 1;
+    }
+    if (pc == flow.rumble_fire || pc == flow.title_fire) {
+        restore_process_registers(c, {A0});
+        if (!call_cpp<remove_process>(c)) return 1;
+        if (pc == flow.rumble_fire) {
+            if (!call(c, flow.audit, {{A0, eq::audit::AUD_RRWINS}})) return 1;
+            return enter_screen(c, flow.rumble_title, start_champion_screen);
+        }
+        if (eight_on_one(c)) return enter_screen(c, flow.title_story, start_winner_story);
+        return enter_screen(c, flow.title_award, start_champion_screen);
+    }
+    if (pc == flow.rumble_title) {
+        if (!eq::sys::RR_AWARD) return rumble_loss(c);
+        for (unsigned i = 0; i < 3; ++i)
+            wr_long(c, flow.entered + i * 32, 0);
+        return prepare_next_bout(c);
+    }
+    if (pc == flow.title_story) return enter_screen(c, flow.title_award, start_champion_screen);
+    if (pc == flow.title_award) return enter_screen(c, flow.credits_done, start_ending_credits);
+    if (pc == flow.credits_done) c->pc = flow.beaten;
+    return 1;
+}
+
+bool register_game_flow(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    flow = {s("game_loop"),
+            s("pregame_show"),
+            s("PSTATUS"),
+            s("match_cnt"),
+            s("NUM_OPPS"),
+            s("THIS_GAME_TIME"),
+            s("PSTARTS"),
+            s("match_winner"),
+            s("GAMSTATE"),
+            s("no_pin_check"),
+            s("do_show_options"),
+            s("p1rounds"),
+            s("p2rounds"),
+            s("in_finish_move"),
+            s("current_round"),
+            s("PCNT"),
+            s("match_start_time"),
+            s("AUD1"),
+            s("AUD"),
+            s("DONE_HOWARD"),
+            s("are_we_waiting_f"),
+            s("royal_rumble"),
+            s("OLD_PSTATUS"),
+            s("CURRENT_LADDER"),
+            s("p1winstreak"),
+            s("p2winstreak"),
+            s("p1oldwinstreak"),
+            s("p2oldwinstreak"),
+            s("DO_SET_IMAGES"),
+            s("entered_inits"),
+            s("rr_loss"),
+            s("do_game_over"),
+            s("THIS_GAME_IS_BEATEN"),
+            s("question_type"),
+            s("belt_ask"),
+            s("INIT_LADDER_TABLE"),
+            s("PUT_UP_PROGRESS"),
+            s("__blk361#oneplyrgm"),
+            s("WRESTLE::game_loop.after_select_screen"),
+            s("WRESTLE::NOT_FINISHED_GAME.after_pregame_show"),
+            s("WRESTLE::__blk314#game.after_start_match"),
+            s("WRESTLE::__blk314#game.after_pin_speed_in_case"),
+            s("WRESTLE::__blk314#human_won.after_buyin_select"),
+            s("WRESTLE::__blk314#finished_rumble.after_show_most_damage"),
+            s("WRESTLE::__blk314#finished_rumble.after_do_fireworks"),
+            s("WRESTLE::__blk314#finished_rumble.after_game_beaten"),
+            s("WRESTLE::__blk314#rr_cpuwon.after_buyin_select"),
+            s("WRESTLE::finished_game.after_do_fireworks"),
+            s("WRESTLE::finished_game.after_show_wrestler_end_story"),
+            s("WRESTLE::__blk314#no_stories.after_game_beaten"),
+            s("WRESTLE::__blk314#no_stories.after_create_text_line"),
+            s("SELECT::pregame_show.after_ask_belt_question"),
+            s("SELECT::__blk361#oneplyrgm.after_ask_belt_question"),
+            s("SELECT::__blk361#type_set.after_close_progress_screen"),
+            s("SELECT::__blk361#belt_is_set.after_close_screen_line")};
+    if (!error.empty()) return false;
+    if (!gsp_native_register(flow.entry, 1, start_game_flow, "WRESTLE: game process") ||
+        !gsp_native_register(flow.pregame, 1, pregame_show, "SELECT: pregame")) {
+        error = "cannot register game process";
+        return false;
+    }
+    return true;
+}
+} // namespace wwf::game

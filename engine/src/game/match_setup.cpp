@@ -1,4 +1,5 @@
 // WRESTLE.ASM: create the match, cue the introduction and open the ring.
+#include "game/match_flow.h"
 #include "game/match_setup.h"
 #include "game/announcer_queue.h"
 #include "game/background.h"
@@ -235,6 +236,8 @@ int open_ring(gsp_t *c)
     return open_ladder_screen(c);
 }
 } // namespace
+
+int start_match_bout(gsp_t *c) { return start_match(c); }
 
 int finish_match_wipe(gsp_t *c)
 {

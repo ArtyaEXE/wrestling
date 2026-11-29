@@ -27,6 +27,8 @@ def blocks(path, ported_gates=None):
     for line in open(path, encoding="utf-8", errors="replace"):
         if re.fullmatch(r"\s*/\* \w+_hdhold_combo[12] \*/\s*", line):
             gate_offset = 1  # Headhold watchers retry the mode check after the sleep.
+        elif re.fullmatch(r"\s*/\* \w+_grab_toss_air \*/\s*", line):
+            gate_offset = 1  # Toss watchers rearm directly after their entry sleep.
         elif line.strip() == "/* hrt_roll_uppercut */":
             gate_offset = 0  # Bret retries from the initial sleep itself.
         m = CASE.search(line)

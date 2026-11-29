@@ -4,16 +4,8 @@
 const SleepBlock sleep_blocks[] = {
     {0xFF838250u, 0, 1, 0xFF838290u},  // WRESTLE2
     {0xFF9933C0u, 0, 7, 0xFF993400u},  // LIFEBAR
-    {0xFF9F91F0u, 0, 1, 0xFF9F9230u},  // BAM
-    {0xFFA0F150u, 0, 1, 0xFFA0F190u},  // BRET
-    {0xFFA22940u, 0, 1, 0xFFA22980u},  // DOINK
     {0xFFA3A5E0u, 0, 1, 0xFFA3A620u},  // RAZOR
-    {0xFFA3DCF0u, 0, 1, 0xFFA3DD30u},  // RAZOR
-    {0xFFA50CC0u, 0, 1, 0xFFA50D00u},  // LEX
-    {0xFFA65E00u, 0, 1, 0xFFA65E40u},  // SHAWN
     {0xFFA69CA0u, 0, 1, 0xFFA69CE0u},  // SHAWN
     {0xFFA7CCF0u, 1, 1, 0xFFA7CD40u},  // TAKER
     {0xFFA7FA00u, 0, 1, 0xFFA7FA40u},  // TAKER
-    {0xFFA81170u, 0, 1, 0xFFA811B0u},  // TAKER
-    {0xFFA95460u, 0, 1, 0xFFA954A0u},  // YOKO
 };

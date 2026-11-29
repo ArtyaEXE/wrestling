@@ -8,6 +8,7 @@
 #include "game/palette.h"
 #include "game/screen_wipe.h"
 #include "game/sound_port.h"
+#include "game/award_icons.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -16,7 +17,7 @@ namespace G = eq::game;
 namespace P = eq::plyr;
 struct {
     uint32_t start, sleep, wake_background, wake_voice, wake_meters, open_return;
-    uint32_t status, total, pins[2], finish, awards[2], reset_awards, page_flip, halt;
+    uint32_t status, total, pins[2], finish, awards[2], page_flip, halt;
     uint32_t final_lineup, final_ptr, flip_height, ring, backgrounds, message, messages, flash, combo_flash;
     uint32_t crowd, timer, shift, flashes, counter_slot, rumble, counter, rope, rope_slots[4];
     uint32_t reset_words[7], wins_obj, audit, init_life, wrestler, getup, current, opponents, index[2];
@@ -243,7 +244,7 @@ int finish_match_wipe(gsp_t *c)
 {
     c->r[A14] = 0;
     for (auto address : {setup.pins[0],setup.pins[1],setup.finish}) wr_word(c,address,0);
-    for (auto award : setup.awards) if (!call(c,setup.reset_awards,{{A14,award}})) return 1;
+    for (auto award : setup.awards) if (!call_cpp<reset_round_awards>(c,{{A14,award}})) return 1;
     return prepare_ring(c);
 }
 
@@ -272,11 +273,12 @@ bool resume_match_after_open(gsp_t *c)
 bool register_match_setup(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym,error};
+    bind_award_totals(s);
     bind_match_wipe(s);
     setup = {s("start_match"),s("PRCSLP"),s("WRESTLE::__blk363.marked_snd.wake1"),s("WRESTLE::__blk363.marked_snd.wake2"),
              s("WRESTLE::INTRO_DONE.wake"),s("WRESTLE::meter_pointers_set.after_open_progress_screen"),
              s("PSTATUS"),s("total_matches"),{s("p1pins"),s("p2pins")},s("finish_completed"),
-             {s("p1mtch_award"),s("p1rnd_award")},s("rst_awards"),s("dpageflip"),s("HALT"),s("FINAL_BATTLE_LINEUP"),
+             {s("p1mtch_award"),s("p1rnd_award")},s("dpageflip"),s("HALT"),s("FINAL_BATTLE_LINEUP"),
              s("FINAL_PTR"),s("ZFLIP_POS_VAR"),s("ring_mod"),s("BAKMODS"),s("message_flag"),s("MESSAGE_FLAGS"),
              s("FLASH_FLAG"),s("COMBO_FLASH_FLAG"),s("crowd_anim"),s("match_timer"),s("SHIFT_BARS_IN_Z"),
              s("maybe_do_flashes"),s("wrestler_count_proc"),s("royal_rumble"),s("wrestler_counter"),s("rope"),

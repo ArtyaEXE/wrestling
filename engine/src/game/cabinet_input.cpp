@@ -4,6 +4,7 @@
 #include "game/sound_effects.h"
 #include "game/sound_port.h"
 #include "game/mproc.h"
+#include "game/award_icons.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -92,7 +93,7 @@ int coin_edge(gsp_t *c)
 }
 
 struct {
-    uint32_t wins[2], drone_wins[2], awards[2], initials, processes, timers, old_status, reset_awards, reset_msgs, reset_icons;
+    uint32_t wins[2], drone_wins[2], awards[2], initials, processes, timers, old_status, reset_msgs;
     uint32_t pay_start, pay_continue, audit, game_loop, interrupt;
     uint32_t kill_channels, reset_voice, volume, init_ladder, waiting, robo, no_pin, belt, matches, starts, game_time, sky, kill_aud;
     uint32_t regular, invalid_state;
@@ -102,9 +103,9 @@ bool reset_player(gsp_t *c, unsigned player)
 {
     const auto wins = start.wins[player], initials = start.initials + player * 48, proc = start.processes + player * 32;
     const auto timer = start.timers + player * 32, drones = start.drone_wins[player];
-    if (!call(c, start.reset_awards, {{A0, wins}, {A1, initials}, {A2, proc}, {A3, timer}, {A4, drones},
+    if (!call_cpp<reset_streak_awards>(c, {{A0, wins}, {A1, initials}, {A2, proc}, {A3, timer}, {A4, drones},
                                      {A14, start.awards[player]}}, 2) ||
-        !call(c, start.reset_msgs, {{A0, player}}, 3) || !call(c, start.reset_icons, {{A0, player}}, 3)) return false;
+        !call(c, start.reset_msgs, {{A0, player}}, 3) || !call_cpp<clear_icon_total>(c, {{A0, player}}, 3)) return false;
     c->r[A8] = player;
     wr_word(c, wins, 0);
     wr_long(c, initials, 0);
@@ -251,6 +252,7 @@ void bind_switch_events(const Symbols &s)
 bool register_cabinet_input(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_award_totals(s);
     bind_credit_panel(s);
     bind_sound_effects(s);
     bind_process_lists(s);
@@ -260,7 +262,7 @@ bool register_cabinet_input(const SymbolLookup &sym, std::string &error)
             s("AUDIT::COIN_LOOP.wake")};
     start = {{s("p1winstreak"), s("p2winstreak")}, {s("p1winstreakd"), s("p2winstreakd")},
              {s("p1ws_award"), s("p2ws_award")}, s("entered_inits"), s("process_ptrs"), s("MATCH_TIMERS"),
-             s("OLD_PSTATUS"), s("rst_winstreak_awards"), s("reset_dufus_msgs"), s("clear_icon_total"),
+             s("OLD_PSTATUS"), s("reset_dufus_msgs"),
              s("P_START"), s("P_CONT"), s("AUD1"), s("game_loop"),
              s("game_interrupt"), s("KILL_ALL_CHANNELS"), s("RESET_VOICE_QUEUE"),
              s("set_volume"), s("INIT_LADDER_TABLE"), s("are_we_waiting_f"), s("robo_icon_trigger"),

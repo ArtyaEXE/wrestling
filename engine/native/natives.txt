@@ -727,6 +727,21 @@ SNDSND
 BLOCK_WOOSH
 
 # wrestlers' button handlers: src/game/strikes.cpp (the addresses come from tools/xlat/xmoves.py)
+get_num_awards
+adjust_text_position
+get_bonus_icons
+get_powerups
+rst_awards
+rst_winstreak_awards
+accumulate_awards
+adjust_perfects
+total_icons
+clear_icon_total
+is_it_a_really_quick_win
+give_award_if_opponent_is_human
+check_for_award_for_big_comeback
+arm_winstreak_award
+check_for_award_for_winstreak
 round_award
 match_award
 

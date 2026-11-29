@@ -214,7 +214,7 @@ target_sources(bench_background PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 module_bench(hold_reversal buttons)
 add_dependencies(check_hold_reversal ladder_fixture)
 
-module_bench(award_icons counters)
+module_bench(award_icons totals layout counters)
 add_dependencies(check_award_icons ladder_fixture)
 
 module_bench(getup_control transfer timing)

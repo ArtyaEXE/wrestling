@@ -7,6 +7,34 @@ import sys
 root = 'd:/Dev/WWF/arcade/'
 NL = '\n'
 CORR = {
+    'engine/src/game/award_totals.cpp': [
+        ('award family round last byte', 'i < G::NUM_AWARDS * 2', 'i <= G::NUM_AWARDS * 2'),
+        ('award family streak last word', 'i < G::NUM_AWARDS;', 'i <= G::NUM_AWARDS;'),
+        ('award family rumble excluded', 'if (r[A14]) return true;', 'if (!r[A14]) return true;'),
+        ('award family block credit', 'r[A0], 8) ? 0 : 2', 'r[A0], 8) ? 2 : 0'),
+        ('award family round slot count', 'r[A2] = G::NUM_RND_AWARDS', 'r[A2] = G::NUM_RND_AWARDS - 1'),
+        ('award family double perfect priority', '        break;', '        continue;'),
+        ('award family double block threshold', 'signed_byte(c, blocks), 4', 'signed_byte(c, blocks), 5'),
+        ('award family unsigned icon total', 'r[A14] = gsp_rd(c, r[A9], 8);', 'r[A14] = signed_byte(c, r[A9]);'),
+        ('award family quick boundary', 'r[A1] > 69', 'r[A1] > 70'),
+        ('award family human opponent side', '(right ? 1 : 2)', '(right ? 2 : 1)'),
+        ('award family comeback side', 'awards.comeback + 32 * right', 'awards.comeback + 32 * !right'),
+        ('award family fifth win', 'r[A1] % 5 == 0', 'r[A1] % 4 == 0'),
+        ('award family redemption consumes arm', 'gsp_st(c, r[A10], 1, 0);', 'gsp_st(c, r[A10], 1, 1);'),
+        ('award family player total reset', 'awards.totals[right], 1, 0', 'awards.totals[!right], 1, 0'),
+    ],
+    'engine/src/game/award_display_data.cpp': [
+        ('award family row limit', 'std::min(count, 6u)', 'std::min(count, 5u)'),
+        ('award family row icon threshold', 'static_cast<int32_t>(value) >= 5', 'static_cast<int32_t>(value) >= 20'),
+        ('award family reserved title', 'cursor = c->r[A9] + 32', 'cursor = c->r[A9]'),
+        ('award family centering width', 'gsp_srl(c, width, 1)', 'gsp_srl(c, width, 2)'),
+        ('award family hundred icon', 'append(data.hundred);', 'append(gsp_ld(c, data.icons, 1));'),
+        ('award family text side', 'if (!r[A8]) r[A14]', 'if (r[A8]) r[A14]'),
+        ('award family both requests', 'r[A9] & r[A10] & G::BOTH_P_MASK', '(r[A9] | r[A10]) & G::BOTH_P_MASK'),
+        ('award family shared meter', 'r[A8] = r[A10] & G::D_METERS_ON', 'r[A8] = r[A9] & G::D_METERS_ON'),
+        ('award family block button bits', '? 0x2020 : 0', '? 0x20 : 0'),
+        ('award family ten point offset', '32 * (1 + points / 10)', '32 * (points / 10)'),
+    ],
     'engine/src/game/match_results.cpp': [
         ('match screens match_results old streaks', 'result.previous[side], rd_word(c, result.streak[side])', 'result.previous[side], 0'),
         ('match screens match_results streak increment', 'rd_word(c, result.streak[side]), 1, 0', 'rd_word(c, result.streak[side]), 2, 0'),

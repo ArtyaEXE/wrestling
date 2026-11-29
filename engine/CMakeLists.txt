@@ -82,6 +82,8 @@ add_library(wwf_runtime OBJECT
   src/game/powerup_codes.cpp
   src/game/sound_effects.cpp
   src/game/award_icons.cpp
+  src/game/award_totals.cpp
+  src/game/award_display_data.cpp
   src/game/holds.cpp
   src/game/crowd_tracks.cpp
   src/game/background.cpp

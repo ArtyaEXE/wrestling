@@ -6,6 +6,7 @@
 #include "game/mproc.h"
 #include "game/select_navigation.h"
 #include "game/objects.h"
+#include "game/award_icons.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -13,7 +14,7 @@ namespace {
 struct {
     uint32_t sleep, die, status, old_status, info, waiting, setup, print, message_id;
     uint32_t digits, yellow, insert, start;
-    uint32_t bonuses, clear_total, del_icons, auto_init, auto_string, print_message, counter, buyin, rr_loss;
+    uint32_t bonuses, del_icons, auto_init, auto_string, print_message, counter, buyin, rr_loss;
     uint32_t processes, active, blow_out, game_over, no_pin, cycle;
     uint32_t match_round, timers, streaks, find_level[2], tables[2], entry[2], input[2];
     uint32_t clock, clock_digits, matches, howard;
@@ -116,7 +117,7 @@ int check_credit(gsp_t *c, bool continuing)
     if (!call_cpp<replace_sprite_image>(c, {{A0, c->c ? screen.insert : screen.start}, {A8, rd_long(c, c->r[A13] + kName)}})) return 1;
     const auto player = c->r[A10], mask = 1u << player;
     if (continuing && !(rd_word(c, screen.old_status) & mask) && !(rd_word(c, screen.status) & mask)) {
-        if (!call(c, screen.clear_total, {{A8, player}}) || !call(c, screen.del_icons)) return 1;
+        if (!call_cpp<clear_icon_total>(c, {{A8, player}}) || !call(c, screen.del_icons)) return 1;
         if (!rd_word(c, screen.status)) {
             if (!rd_word(c, screen.rr_loss) || !rd_word(c, screen.processes)) {
                 c->r[A0] = 0;
@@ -290,6 +291,7 @@ bool select_initials_pending(gsp_t *c, bool resume)
 bool register_select_messages(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_award_totals(s);
     bind_voice_queue(s);
     bind_ladder_match(s);
     bind_random(s);
@@ -299,7 +301,7 @@ bool register_select_messages(const SymbolLookup &sym, std::string &error)
     screen = {s("PRCSLP"), s("SUCIDE"), s("PSTATUS"), s("OLD_PSTATUS"), s("__blk260#info"),
               s("are_we_waiting_f"), s("setup_message"), s("print_string_C2"), s("mess_objid"),
               s("digits_tbl"), s("FNT9YEL_P"),
-              s("WF_INSERT"), s("WF_START"), s("show_bonus_icons"), s("clear_icon_total"),
+              s("WF_INSERT"), s("WF_START"), s("show_bonus_icons"),
               s("del_bonus_icons"), s("auto_init"), s("auto_str"), s("print_message"), s("buyin_counter"), s("buyin_text"),
               s("rr_loss"), s("cursor_procs"), s("active_flag"), s("blow_out"), s("do_game_over"),
               s("no_pin_check"), s("do_that_cycle"), s("current_round"), s("MATCH_TIMERS"), s("p1oldwinstreak"),

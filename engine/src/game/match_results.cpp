@@ -6,6 +6,7 @@
 #include "game/objects.h"
 #include "game/palette.h"
 #include "game/sound_port.h"
+#include "game/award_icons.h"
 #include "xlat/eq.h"
 
 namespace wwf::game
@@ -16,7 +17,7 @@ namespace G = eq::game;
 namespace P = eq::plyr;
 namespace M = eq::mproc;
 struct {
-    uint32_t players, status, winner, streak[2], previous[2], cpu_streak, awards[2], arm, reset, inc;
+    uint32_t players, status, winner, streak[2], previous[2], cpu_streak, awards[2], inc;
     uint32_t damage, message_id, message_setup, print, decimal, copy_rom, copy, append, append_rom;
     uint32_t line[2], player_text, inflicted, percent, buffer, cycle, sleep, min_wake, button_wake;
     uint32_t ladder, halt, active, challenger_lines[2], challenger_text[2], images, fade_list, fade, interrupt_wake;
@@ -36,12 +37,12 @@ bool increment_streaks(gsp_t *c)
         if (!(r[A0] & (1u << side))) r[A1] = 0;
         r[A12] -= c->fs[1];
         gsp_st(c, r[A12], 1, r[A2]);
-        if (!call(c, result.arm, {{A2, side}})) return false;
+        if (!call_cpp<arm_streak_award>(c, {{A2, side}})) return false;
         r[A2] = gsp_ld(c, r[A12], 1);
         r[A12] += c->fs[1];
         wr_word(c, result.streak[side], r[A1]);
         set_result_flags(c, r[A1]);
-        if (!r[A1] && !call(c, result.reset, {{A14, result.awards[side]}})) return false;
+        if (!r[A1] && !call_cpp<reset_streak_awards>(c, {{A14, result.awards[side]}})) return false;
     }
     r[A14] = rd_word(c, result.status);
     if (!gsp_sub(c, r[A14], 3, 0)) return true;
@@ -188,6 +189,7 @@ int show_match_damage(gsp_t *c) { return damage_summary(c); }
 bool register_match_results(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_award_totals(s);
     result = {s("process_ptrs"),
               s("PSTATUS"),
               s("match_winner"),
@@ -195,8 +197,6 @@ bool register_match_results(const SymbolLookup &sym, std::string &error)
               {s("p1oldwinstreak"), s("p2oldwinstreak")},
               s("p1winstreakd"),
               {s("p1ws_award"), s("p2ws_award")},
-              s("arm_winstreak_award"),
-              s("rst_winstreak_awards"),
               s("increment_wincount"),
               s("plyr_dmg_given"),
               s("mess_objid"),

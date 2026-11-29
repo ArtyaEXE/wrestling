@@ -7,6 +7,7 @@
 
 #include <string>
 #include <tuple>
+#include <utility>
 
 #include "game/lifebar.h"
 #include "game/sound_effects.h"
@@ -27,6 +28,8 @@ struct {
         shake_all_ropes, shaker2, head_hit2_tbl, knee_hit_tbl, quick_knee_tbl, knockdwn4_tbl, spin_head_tbl,
         jump_head_tbl, fall_back2_tbl, shn_combo_run_stomp, shn_run_stomp, dnk_belly, und_flying_butt_drop,
         lex_flying_ground_punch;
+    uint32_t new_victim_movedir, xferproc, slide_offscr, wres_slave_anim, pcnt, run_losebal_tbl, bncoff_tbl,
+        bncoff_dizzy_tbl, backhand_head_tbl, earslap_head_tbl, get_buzz_tbl, haymaker_fall_tbl;
 } a;
 
 native::Probe p_blocked("reactions: blocked: flail"), p_alive("reactions: still alive: mode normal"),
@@ -37,7 +40,10 @@ native::Probe p_blocked("reactions: blocked: flail"), p_alive("reactions: still 
     p_push_block("reactions: gut push into a block"), p_last_point("reactions: push on the last point: no damage"),
     p_repeat("reactions: combo uppercut repeated"), p_face("reactions: face hit"),
     p_drop_kick("reactions: drop kick knocks back"), p_bounce("reactions: a dive bounces off the body"),
-    p_combo_stomp("reactions: combo stomp turns him round");
+    p_combo_stomp("reactions: combo stomp turns him round"), p_run_miss("reactions: running hit misses in z"),
+    p_run_yoko("reactions: Yokozuna's run knocks down"), p_run_dizzy("reactions: dizzy runner staggers back"),
+    p_run_meter("reactions: runner's getup meter slides away"), p_puppet("reactions: held as a puppet"),
+    p_puppet_out("reactions: puppet2 with no getup time"), p_toss_block("reactions: toss blocked");
 
 uint32_t my(gsp_t *c, uint32_t field) { return rd_word(c, c->r[A13] + field); }
 
@@ -567,6 +573,268 @@ bool hit_cline(gsp_t *c)
     return collis_off(c);
 }
 
+// ---- REACT5 ----
+
+// ABS Rd: N from the value before, Z and V from the result.
+uint32_t abs_flags(gsp_t *c, uint32_t t)
+{
+    c->n = static_cast<uint8_t>(t >> 31);
+    const uint32_t v = (t >> 31) ? 0u - t : t;
+    c->z = v == 0;
+    c->v = t == 0x80000000u;
+    return v;
+}
+
+
+// A running hit counts only close in z (Yokozuna's from further, unless he is getting up). Carry set: good.
+bool good_run_hit(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = rd_long(c, r[A13] + P::OBJ_ZPOS);
+    r[A1] = rd_long(c, r[A10] + P::OBJ_ZPOS);
+    r[A1] = gsp_srl(c, abs_flags(c, gsp_sub(c, r[A1], r[A0], 0)), 16);
+    r[A0] = rd_word(c, r[A10] + P::WRESTLERNUM);
+    if (gsp_sub(c, r[A0], 3, 0), c->z) {
+        if ((r[A0] = rd_word(c, r[A10] + P::GETUP_TIME)) != 0) {
+            c->c = 0;
+            return true;
+        }
+        if (gsp_sub(c, r[A1], 5, 0), c->n ^ c->v) {
+            c->c = 1;
+            return true;
+        }
+    }
+    gsp_sub(c, r[A1], 2, 0);
+    c->c = (c->n ^ c->v) || c->z;  // jrgt #bad
+    return true;
+}
+
+// Swap the victim and the attacker registers (SWAP a10,a13).
+void swap_a10_a13(gsp_t *c) { std::swap(c->r[A10], c->r[A13]); }
+
+// AMODE_RUN: the runner hits - a near miss passes him by; a blocker flails; else he loses his balance (Yokozuna's
+// knocks him down and back). Either way the runner bounces off - or, dizzy, staggers - and goes back the other way.
+bool hit_run(gsp_t *c)
+{
+    auto &r = c->r;
+    {
+        const Frame f(c);
+        if (!good_run_hit(c)) return false;
+    }
+    if (!c->c) {
+        native::hit(p_run_miss);
+        wr_word(c, a.new_victim_movedir, r[A14] = my(c, P::MOVE_DIR));
+        return collis_off(c);
+    }
+    r[A1] = my(c, P::PLYRMODE);
+    if ((gsp_sub(c, r[A1], P::MODE_INAIR, 0), c->z) || (gsp_sub(c, r[A1], P::MODE_INAIR2, 0), c->z))
+        return collis_off(c);
+    if (gsp_sub(c, r[A1], P::MODE_BLOCK, 0), c->z) {
+        native::hit(p_blocked);
+        if (!call(c, a.block_hit_flail)) return false;
+        wr_long(c, r[A13] + P::OBJ_YVEL, r[A0] = 0x00030000u);
+    } else {
+        r[A0] = my(c, P::PLYRMODE);
+        if (gsp_sub(c, r[A0], P::MODE_ONGROUND, 0), c->z) return collis_off(c);
+        if (!getlife(c)) return false;
+        if (c->z) return collis_off(c);
+        if (!wrsndx(c, S::LBOWDROP_L1) || !wrsndx(c, S::LBOWDROP_L2)) return false;
+        setmode(c, P::MODE_NORMAL);
+        facetbl(c, a.run_losebal_tbl);
+        r[A1] = rd_word(c, r[A10] + P::WRESTLERNUM);
+        if (gsp_sub(c, r[A1], 3, 0), c->z) {
+            native::hit(p_run_yoko);
+            facetbl(c, a.fall_back_tbl);
+            if (!anim1a(c)) return false;
+            wr_word(c, a.damage_pending, r[A0] = 0u - eq::damage::D_GUTPUSH);
+            away_x(c, 0x00030000u);
+        } else if (!anim1a(c)) {
+            return false;
+        }
+    }
+    if (!collis_off(c)) return false;  // #gotblk
+    wr_long(c, r[A10] + P::OBJ_YVEL, r[A0] = 0x00030000u);
+    wr_word(c, r[A10] + P::PLYRMODE, r[A0] = P::MODE_NORMAL);
+    if ((r[A0] = rd_word(c, r[A10] + P::PLYR_DIZZY)) != 0) {
+        native::hit(p_run_dizzy);
+        wr_word(c, r[A10] + P::RUN_TIME, r[A0] = 0);
+        swap_a10_a13(c);
+        facetbl(c, a.bncoff_dizzy_tbl);
+    } else {
+        if ((r[A0] = rd_word(c, r[A10] + P::GETUP_TIME)) != 0 && (r[A0] = rd_long(c, r[A10] + P::METER_PROC)) != 0) {
+            native::hit(p_run_meter);  // his getup meter slides away
+            const uint32_t a8 = r[A8], a9 = r[A9], a10 = r[A10];
+            r[SP] -= 96;  // PUSH a8,a9,a10
+            r[A8] = rd_long(c, r[A0] + eq::mproc::PA8);
+            r[A9] = rd_long(c, r[A0] + eq::mproc::PA9);
+            r[A10] = rd_long(c, r[A0] + eq::mproc::PA10);
+            const bool ok = call(c, a.xferproc, {{A1, eq::game::GETUP_PID}, {A7, a.slide_offscr}});
+            r[SP] += 96;
+            r[A8] = a8, r[A9] = a9, r[A10] = a10;
+            if (!ok) return false;
+        }
+        wr_word(c, r[A10] + P::RUN_TIME, r[A0] = 0);
+        wr_word(c, r[A13] + P::RUN_TIME, 0);
+        wr_word(c, r[A10] + P::GETUP_TIME, 0);
+        swap_a10_a13(c);
+        face24tbl(c, a.bncoff_tbl);
+    }
+    if (!anim1a(c)) return false;  // the runner's bounce
+    swap_a10_a13(c);
+    r[A2] = 0x00030000u;
+    r[A0] = rd_word(c, r[A10] + P::OBJ_XPOSINT);
+    r[A1] = my(c, P::OBJ_XPOSINT);
+    gsp_sub(c, r[A1], r[A0], 0);
+    if (!(c->n ^ c->v)) r[A2] = gsp_sub(c, 0, r[A2], 0);  // jrlt #right
+    wr_long(c, r[A10] + P::OBJ_XVEL, r[A2]);
+    return collis_off(c);
+}
+
+// Held as the attacker's puppet: attached both ways, the slave animation, no getup time.
+bool become_puppet(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(p_puppet);
+    setmode(c, P::MODE_PUPPET);
+    wr_long(c, r[A13] + P::ATTACH_PROC, r[A10]);
+    wr_long(c, r[A10] + P::ATTACH_PROC, r[A13]);
+    r[A0] = a.wres_slave_anim;
+    if (!anim1a(c)) return false;
+    wr_word(c, r[A13] + P::GETUP_TIME, r[A0] = 0);
+    c->z = 1;
+    return collis_off(c);
+}
+
+bool is_dead(gsp_t *c)
+{
+    c->r[A14] = my(c, P::PLYRMODE);
+    gsp_sub(c, c->r[A14], P::MODE_DEAD, 0);
+    return c->z;
+}
+
+bool hit_puppet_even_if_dead(gsp_t *c) { return become_puppet(c); }
+
+bool hit_puppet(gsp_t *c)
+{
+    if (blocked(c)) return call(c, a.block_hit);
+    return become_puppet(c);
+}
+
+bool hit_puppet_noflail(gsp_t *c)
+{
+    if (blocked(c)) return call(c, a.block_hit);
+    if (is_dead(c)) return collis_off(c);
+    return become_puppet(c);
+}
+
+bool hit_puppet2(gsp_t *c)
+{
+    auto &r = c->r;
+    if ((r[A0] = my(c, P::GETUP_TIME)) == 0) {
+        native::hit(p_puppet_out);
+        r[A1] = rd_word(c, r[A10] + P::ANIMODE) & ~N::MODE_STATUS;
+        c->z = r[A1] == 0;
+        wr_word(c, r[A10] + P::ANIMODE, r[A1]);
+        return collis_off(c);
+    }
+    if (is_dead(c)) return collis_off(c);
+    return become_puppet(c);
+}
+
+bool hit_puppet_hdgrab(gsp_t *c)
+{
+    auto &r = c->r;
+    if ((r[A0] = my(c, P::SAFE_TIME)) != 0 && blocked(c)) return call(c, a.block_hit_flail);
+    if (is_dead(c)) return collis_off(c);
+    wr_word(c, r[A10] + P::HITBLOCKER, r[A14] = 0);
+    wr_word(c, r[A13] + P::HEAD_GRAB_TIME, r[A14] = rd_word(c, a.pcnt));
+    return become_puppet(c);
+}
+
+// The toss: a safe blocker blocks it; one blocking with the stick down and away from his facing too.
+bool hit_puppet_toss(gsp_t *c)
+{
+    auto &r = c->r;
+    bool block = false;
+    if ((r[A0] = my(c, P::SAFE_TIME)) != 0) {
+        block = blocked(c);
+    } else if (blocked(c)) {
+        r[A14] = my(c, P::STICK_VAL_CUR) & 0xC;
+        if (r[A14]) {
+            r[A1] = my(c, P::NEW_FACING_DIR) & 0xC;
+            if (gsp_sub(c, r[A1], r[A14], 0), !c->z) {
+                r[A14] = my(c, P::STICK_VAL_CUR);
+                block = (r[A14] >> 1) & 1;
+            }
+        }
+    }
+    if (block) {
+        native::hit(p_toss_block);
+        return call(c, a.block_hit);
+    }
+    wr_word(c, r[A10] + P::HITBLOCKER, r[A14] = 0);
+    return become_puppet(c);
+}
+
+// The backhand: Shawn's sounds differ; a head hit, or from high up a fall back.
+bool hit_backhand(gsp_t *c)
+{
+    auto &r = c->r;
+    if (blocked(c)) return call(c, a.block_hit_flail);
+    r[A0] = 0x33;
+    r[A14] = gsp_sub(c, rd_word(c, r[A10] + P::WRESTLERNUM), S::W_SHAWN, 0);
+    if (!c->z) r[A0] = 0x43;
+    if (!call(c, a.triple_sound) || !call(c, a.call_average_move) || !getlife(c)) return false;
+    if (c->z) return collis_off(c);
+    if (!wrsndx(c, S::UPRCUT_L2)) return false;
+    setmode(c, P::MODE_NORMAL);
+    if (!high_up(c)) {
+        face24tbl(c, a.backhand_head_tbl);
+        return anim1a(c) && collis_off(c);
+    }
+    native::hit(p_fall_back);
+    facetbl(c, a.fall_back_tbl);
+    if (!anim1a(c) || !collis_off(c)) return false;
+    away_x(c, 0x00030000u);
+    return true;
+}
+
+bool hit_earslap(gsp_t *c)
+{
+    if (blocked(c)) return call(c, a.block_hit);
+    if (!call(c, a.triple_sound, {{A0, 0x43}}) || !getlife(c)) return false;
+    if (!c->z) {
+        if (!wrsndx(c, S::HDBUTT_L2)) return false;
+        setmode(c, P::MODE_NORMAL);
+        facetbl(c, a.earslap_head_tbl);
+        if (!anim1a(c)) return false;
+    }
+    return collis_off(c);
+}
+
+// Doink's buzzer: held to the attacker for the buzz animation.
+bool hit_buzz(gsp_t *c)
+{
+    auto &r = c->r;
+    if (blocked(c)) return call(c, a.block_hit);
+    if (!normal_if_alive(c)) return false;
+    wr_long(c, r[A13] + P::ATTACH_PROC, r[A10]);
+    wr_long(c, r[A10] + P::ATTACH_PROC, r[A13]);
+    if (!wrsndx(c, S::PUNCH_L1) || !wrsndx(c, S::PUNCH_L2)) return false;
+    facetbl(c, a.get_buzz_tbl);
+    return anim1a(c) && collis_off(c);
+}
+
+bool hit_haymaker(gsp_t *c)
+{
+    if (blocked(c)) return call(c, a.block_hit_flail);
+    if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !normal_if_alive(c)) return false;
+    facetbl(c, a.haymaker_fall_tbl);
+    if (!anim1a(c)) return false;
+    away_x(c, 0x00040000u);
+    return collis_off(c);
+}
+
 template <bool (*F)(gsp_t *)>
 int entry(gsp_t *c)
 {
@@ -603,6 +871,18 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     a.dnk_belly = s("dnk_belly_anim");
     a.und_flying_butt_drop = s("und_flying_butt_drop_anim");
     a.lex_flying_ground_punch = s("lex_flying_ground_punch_anim");
+    a.new_victim_movedir = s("new_victim_movedir");
+    a.xferproc = s("XFERPROC");
+    a.slide_offscr = s("slide_offscr");
+    a.wres_slave_anim = s("wres_slave_anim");
+    a.pcnt = s("PCNT");
+    a.run_losebal_tbl = s("__blk186#losebal");
+    a.bncoff_tbl = s("bncoff");
+    a.bncoff_dizzy_tbl = s("__blk186#bncoff_dizzy");
+    a.backhand_head_tbl = s("__blk231#head_hit2");
+    a.earslap_head_tbl = s("__blk244#head_hit2");
+    a.get_buzz_tbl = s("__blk255#get_buzz");
+    a.haymaker_fall_tbl = s("__blk270#fall_back");
     if (!error.empty()) return false;
     const std::tuple<const char *, gsp_native_fn> regs[] = {
         {"hit_uprcut", entry<hit_uprcut>},       {"hit_combo_uprcut", entry<hit_combo_uprcut>},
@@ -615,6 +895,12 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
         {"hit_bstomp2", entry<hit_bstomp2>},     {"hit_hammer", entry<hit_hammer>},
         {"hit_spinkick", entry<hit_spinkick>},   {"hit_cline", entry<hit_cline>},
         {"hit_headhold", entry<hit_rets>},       {"hit_jumpkick", entry<hit_jumpkick>},
+        {"good_run_hit", entry<good_run_hit>},   {"hit_run", entry<hit_run>},
+        {"hit_puppet", entry<hit_puppet>},       {"hit_puppet_even_if_dead", entry<hit_puppet_even_if_dead>},
+        {"hit_puppet_noflail", entry<hit_puppet_noflail>}, {"hit_puppet2", entry<hit_puppet2>},
+        {"hit_puppet_hdgrab", entry<hit_puppet_hdgrab>},   {"hit_puppet_toss", entry<hit_puppet_toss>},
+        {"hit_backhand", entry<hit_backhand>},   {"hit_earslap", entry<hit_earslap>},
+        {"hit_buzz", entry<hit_buzz>},           {"hit_haymaker", entry<hit_haymaker>},
     };
     for (const auto &[name, fn] : regs) {
         const uint32_t addr = s(name);

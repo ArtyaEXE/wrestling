@@ -34,4 +34,7 @@ bool register_combo_counter(const SymbolLookup &sym, std::string &error);
 void check_combo_meter(gsp_t *c);
 bool register_life_data(const SymbolLookup &sym, std::string &error);
 bool register_lifebar_messages(const SymbolLookup &sym, std::string &error);
+bool register_lifebar_sparkles(const SymbolLookup &sym, std::string &error);
+int start_end_slide(gsp_t *c);  // message_motion.cpp: JSRP ZIP_HIM_ON
+int look_for_next_round(gsp_t *c);  // lifebar_messages.cpp: JRUC LOOK_FOR_IT
 }

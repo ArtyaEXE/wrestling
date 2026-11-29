@@ -665,6 +665,9 @@ int entry(gsp_t *c)
 }
 }  // namespace
 
+// JRUC LOOK_FOR_IT (a9 set): CREATE_PERFECT and CREATE_DOUBLE end as the banners do.
+int look_for_next_round(gsp_t *c) { return look_for_round(c); }
+
 // The end of a banner's flash (ANIM_CROWD's RETP): PULLP a4, four flashes unless the next round has begun, then
 // LOOK_FOR_IT with a9 = 110-(3*18).
 bool resume_banner(gsp_t *c, uint32_t parent)

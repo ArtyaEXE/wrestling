@@ -3,6 +3,7 @@
 #include "xlat/eq.h"
 
 namespace wwf::game {
+bool resume_end_round_slide(gsp_t *c, uint32_t parent);  // lifebar_sparkles.cpp
 namespace {
 constexpr unsigned slide_ticks = 24; // ZIP_SPEED
 struct { uint32_t sleep, wake, after_return; } motion;
@@ -58,12 +59,21 @@ int continue_end_slide(gsp_t *c)
     r[A12] += c->fs[1];
     if (--r[A3]) return slide_end_objects(c);
     native::hit(slide_complete);
-    c->pc = rd_long(c, r[A12]);
+    const auto parent = rd_long(c, r[A12]);
     r[A12] += 32;
     r[A7] = motion.after_return;
+    if (resume_end_round_slide(c, parent)) return 1;
+    c->pc = parent;
     return 1;
 }
 } // namespace
+
+// JSRP ZIP_HIM_ON from a rewritten end-of-round process (its return already on A12).
+int start_end_slide(gsp_t *c)
+{
+    c->r[A3] = slide_ticks;
+    return slide_end_objects(c);
+}
 
 bool move_message_parts(gsp_t *c)
 {

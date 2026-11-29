@@ -1286,3 +1286,13 @@ target_whoihit
 hit_nearest
 set_raisearm_bit
 drone_change_back
+
+# WRESTLE2 roster and remaining-wrestlers display
+choose_pal
+init_smoves
+kill_smove_procs
+change_wrestler
+choose_buddies
+loser_snd
+wrestler_counter
+WRESTLE2::__blk459.wc_loop.wake

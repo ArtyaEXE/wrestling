@@ -9,6 +9,7 @@
 // Command handlers: from C++ (animate_wrestler) a handler is CALLed - its return lands where the original's
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
+#include "game/match_roster.h"
 #include "game/ropes.h"
 #include "game/animation_motion.h"
 #include "game/animation_checks.h"
@@ -57,7 +58,7 @@ struct Addr {
         right_rproc, left_rproc, rndrng0, reduce_bog,
         move_name_annc, allow_offscrn, p1rounds, p2rounds,
         arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll,
-        royal_rumble, pstatus, num_opps, final_ptr, kill_smove_procs, xxx_dead_anim,
+        royal_rumble, pstatus, num_opps, final_ptr, xxx_dead_anim,
         dam_mult, any_hits, bonus_mess, firstatt_mess, vln_left_rope, vln_right_rope,
         calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence, run_anims, flung_run, slowmo;  // set after the rest
 } A;
@@ -1447,7 +1448,7 @@ Next ani_waitroll(gsp_t *c)
                 set_field(c, P::NEW_WRESTLERNUM, r[A1]);
                 set_field(c, P::STATUS_FLAGS, r[A14] = field(c, P::STATUS_FLAGS) | P::M_ZOMBIE);
                 set_field(c, P::ZOMBIE_TIME, r[A14] = 0);
-                if (!call(c, A.kill_smove_procs)) return Next::Exit;
+                if (!call_cpp<kill_special_moves>(c)) return Next::Exit;
                 r[A14] = field(c, P::OBJ_ZPOSINT);
                 if (s32(r[A14]) <= s32(R::RING_TOP + 7))
                     set_field(c, P::OBJ_ZPOSINT, r[A14] += 7);
@@ -2343,6 +2344,7 @@ bool change_anim2a(gsp_t *c) { return start_script(c, P::ANIMODE2); }
 bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_match_roster(s);
     bind_rope_commands(s);
     bind_sound_effects(s);
     bind_award_icons(s);
@@ -2445,7 +2447,6 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
                                       {&A.clear_lifebar, "clear_lifebar"}, {&A.do_roll, "do_roll"},
                                       {&A.royal_rumble, "royal_rumble"},
                                       {&A.pstatus, "PSTATUS"}, {&A.final_ptr, "FINAL_PTR"},
-                                      {&A.kill_smove_procs, "kill_smove_procs"},
                                       {&A.xxx_dead_anim, "xxx_dead_anim"},
                                       {&A.dam_mult, "DAM_MULT"}, {&A.any_hits, "any_hits"},
                                       {&A.bonus_mess, "BONUS_MESS"}, {&A.firstatt_mess, "FIRSTATT_MESS"},

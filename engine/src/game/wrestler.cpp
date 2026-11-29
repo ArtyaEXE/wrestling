@@ -9,6 +9,7 @@
 // The big routines (confinement, animation, collisions, the AI, movement) are still the original's (or the old native
 // code's), called synchronously; the small ones are here. The process's registers A8-A11 are its locals over a sleep:
 // the code keeps them as the original leaves them (A10: the closest opponent, from update_newfacing).
+#include "game/match_roster.h"
 #include "game/palette.h"
 #include "game/held_controls.h"
 #include "game/lifebar.h"
@@ -35,7 +36,7 @@ namespace S = eq::sys;
 struct Addr {
     uint32_t match_timers, process_ptrs, wrestler_x, wrestler_y, wrestler_z, pcnt,
         match_time;
-    uint32_t prcslp, reset_start, choose_pal, ani_init, init_smoves, set_collision_boxes,
+    uint32_t prcslp, reset_start, ani_init,
         drone_calcskill, calc_closest, calc_closest2, are_we_in_ring, confine_wrestler, confine_wrestler_fix1,
         confine_wrestler_fix2, drone_main, keep_onscreen, wrestler_veladd,
         animate_wrestler, move_wrestler, overlap_collision, master_keep_attached, set_wrestler_xflip;
@@ -625,7 +626,7 @@ int start(gsp_t *c)
     if (s32(c->r[A10]) < 2) wr_long(c, A.match_timers + 32 * c->r[A10], 0);  // the players' (not drones')
     set_field(c, P::OBJ_PRIORITY, 112);
     // the start position, OBJ_BASE (A10: the end of its object list), the default animation
-    if (!call(c, A.reset_start) || !call(c, A.choose_pal)) return 1;  // the palette: B0
+    if (!call(c, A.reset_start) || !call_cpp<choose_wrestler_palette>(c)) return 1;  // the palette: B0
     // the pieces (MAX_PIECES objects, listed from the end: priorities reversed), then the attack image's
     c->r[A1] = 0;
     c->r[A2] = A.first_image;
@@ -670,8 +671,9 @@ int start(gsp_t *c)
     c->r[A0] = 0;
     if (!call(c, A.ani_init)) return 1;
     set_field(c, P::FOOT_PCNT, rd_word(c, A.pcnt));
-    for (uint32_t r : {A.init_smoves, A.set_collision_boxes, A.drone_calcskill})
-        if (!call(c, r)) return 1;
+    if (!call_cpp<init_special_moves>(c)) return 1;
+    { const Frame f(c); set_collision_boxes(c); }
+    if (!call(c, A.drone_calcskill)) return 1;
     return sleep(c, A.prcslp, 1, A.wake_first);
 }
 
@@ -695,6 +697,7 @@ int tick(gsp_t *c)
 bool register_wrestler(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_match_roster(s);
     bind_getup_control(s);
     bind_input_durations(s);
     bind_held_controls(s);
@@ -703,8 +706,8 @@ bool register_wrestler(const SymbolLookup &sym, std::string &error)
     bind_palette_allocation(s);
     bind_object_lists(s);
     A = {s("MATCH_TIMERS"), s("process_ptrs"), s("wrestler_x"), s("wrestler_y"), s("wrestler_z"), s("PCNT"), s("match_time"),
-         s("PRCSLP"), s("reset_start"), s("choose_pal"), s("ani_init"),
-         s("init_smoves"), s("set_collision_boxes"), s("drone_calcskill"), s("calc_closest"), s("calc_closest2"),
+         s("PRCSLP"), s("reset_start"), s("ani_init"),
+         s("drone_calcskill"), s("calc_closest"), s("calc_closest2"),
          s("ARE_WE_IN_RING"), s("confine_wrestler"), s("confine_wrestler_fix1"), s("confine_wrestler_fix2"),
          s("drone_main"), s("keep_onscreen"), s("wrestler_veladd"),
          s("animate_wrestler"), s("move_wrestler"), s("overlap_collision"), s("master_keep_attached"),

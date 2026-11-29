@@ -9,6 +9,7 @@
 // the original's, called.
 //
 // The registers are the original's (A8, A11 are the process's locals): the code works in the machine's.
+#include "game/match_roster.h"
 #include "game/sound_effects.h"
 #include "game/ladder_match.h"
 #include "game/lifebar.h"
@@ -61,7 +62,7 @@ W ws[] = {
 struct Addr {
     uint32_t check_secret_moves, keep_attached, master_keep_attached, get_opp_plyrmode,
         pcnt, stand_tbl, royal_rumble, p1rounds,
-        p2rounds, in_finish_move, finish_completed, change_wrestler, worldtlx, start_run_anim, run_speeds, dobuck;
+        p2rounds, in_finish_move, finish_completed, worldtlx, start_run_anim, run_speeds, dobuck;
     uint32_t puppet, inair2, dead;
 } A;
 
@@ -251,7 +252,7 @@ bool mode_dead(gsp_t *c, const W &)
         set_my(c, P::ZOMBIE_TIME, r[A14] = my(c, P::ZOMBIE_TIME) + 1);
         if (s32(r[A14]) >= s32(10 * D::TSEC)) {
             hit(p_dd_zombie_change);
-            return call(c, A.change_wrestler);
+            return call_cpp<replace_wrestler>(c);
         }
         if (!(((r[A14] = my(c, P::ANIMODE)) >> N::MODE_END_BIT) & 1)) return true;
         hit(p_dd_zombie_run);
@@ -392,6 +393,7 @@ bool register_all(const Symbols &s, std::string &error, std::integer_sequence<in
 bool register_moves(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_match_roster(s);
     bind_sound_effects(s);
     wait_jump_in = s("__blk209#jump_in");
     wait_flung = s("__blk373#dorun_flung");
@@ -401,7 +403,7 @@ bool register_moves(const SymbolLookup &sym, std::string &error)
     A = {s("check_secret_moves"), s("keep_attached"), s("master_keep_attached"), s("get_opp_plyrmode"),
          s("PCNT"), s("__blk634#stand_tbl"),
          s("royal_rumble"), s("p1rounds"), s("p2rounds"), s("in_finish_move"),
-         s("finish_completed"), s("change_wrestler"), s("WORLDTLX"), s("start_run_anim"), s("__blk592#run_speeds"),
+         s("finish_completed"), s("WORLDTLX"), s("start_run_anim"), s("__blk592#run_speeds"),
          s("__blk592#dobuck"), s("DOINK::mode_puppet"), s("DOINK::mode_inair2"), s("DOINK::mode_dead")};
     if (!error.empty()) return false;
     for (const auto &[addr, fn, name] :

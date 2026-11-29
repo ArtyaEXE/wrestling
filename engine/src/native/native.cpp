@@ -1,3 +1,4 @@
+#include "game/match_roster.h"
 #include "game/reactions.h"
 #include "game/award_icons.h"
 #include "game/holds.h"
@@ -167,7 +168,7 @@ void blk_check(uint32_t block, int32_t n, uint32_t pc)
 bool register_all(const SymbolLookup &sym, std::string &error)
 {
     gsp_native_clear();
-    return game::register_ladder_match(sym, error) && game::register_health_adjustment(sym, error) && game::register_anim(sym, error) && game::register_drone_ai(sym, error) && game::register_moves(sym, error) && game::register_strikes(sym, error) && game::register_wrestle_leaves(sym, error) && game::register_walk(sym, error) && game::register_pins(sym, error) && game::register_images(sym, error) && game::register_climb(sym, error) && game::register_secret(sym, error) &&
+    return game::register_ladder_match(sym, error) && game::register_health_adjustment(sym, error) && game::register_anim(sym, error) && game::register_drone_ai(sym, error) && game::register_moves(sym, error) && game::register_strikes(sym, error) && game::register_wrestle_leaves(sym, error) && game::register_walk(sym, error) && game::register_pins(sym, error) && game::register_images(sym, error) && game::register_climb(sym, error) && game::register_match_roster(sym, error) && game::register_secret(sym, error) &&
            game::register_camera(sym, error) && game::register_ladder(sym, error) && game::register_ladder_scroll(sym, error) && game::register_ladder_blocks(sym, error) &&
            game::register_ladder_logos(sym, error) && game::register_crowd_animation(sym, error) && game::register_arena_flashes(sym, error) &&
            game::register_dcs_logo(sym, error) && game::register_channel_volume(sym, error) && game::register_credit_screen(sym, error) && game::register_cabinet_input(sym, error) &&

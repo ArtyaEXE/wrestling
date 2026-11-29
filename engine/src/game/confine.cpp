@@ -10,6 +10,7 @@
 // works in the machine's registers too (`a0`.. below are them), as the original leaves them; also after the routines
 // it calls (original or native), which change them as they do there. The original's quirks stay: after a first
 // bounce off a rope A7 (the blocked directions) holds the new x velocity, ORed with the rope's bit.
+#include "game/match_roster.h"
 #include "game/ropes.h"
 #include "game/sound_effects.h"
 #include <string>
@@ -33,8 +34,7 @@ namespace D = eq::display;
 struct Addr {
     uint32_t pcnt, vln_left_rope, vln_right_rope, vln_left_fence, vln_right_fence, vln_left_matedge2,
         vln_right_matedge2, fall_back_tbl, bncoff_gate;
-    uint32_t change_wrestler,
-        change_anim1a;
+    uint32_t change_anim1a;
     uint32_t entry, roster;
 } A;
 
@@ -350,7 +350,7 @@ bool after_outside(gsp_t *c, Regs &r)
         r.a14 = rd_word(c, r.a13 + P::STATUS_FLAGS);
         if (!((r.a14 >> P::B_ZOMBIE) & 1) || !((r.a14 >> P::B_CAN_XFORM) & 1)) return true;
         hit(p_zombie);
-        return call(c, A.change_wrestler, {{A0, 1}});
+        return call_cpp<replace_wrestler>(c, {{A0, 1}});
     }
     if (gsp_sub(c, r.a0, P::MODE_RUNNING, 0) != 0) return true;
     r.a2 = 0x30000;
@@ -441,6 +441,7 @@ bool confine_attached_wrestlers(gsp_t *c)
 
 void bind_wrestler_bounds(const Symbols &s)
 {
+    bind_match_roster(s);
     bind_rope_commands(s);
     bind_getup_control(s);
     bind_sound_effects(s);
@@ -448,7 +449,7 @@ void bind_wrestler_bounds(const Symbols &s)
     bind_climb_exits(s);
     A = {s("PCNT"), s("vln_left_rope"), s("vln_right_rope"), s("vln_left_fence"), s("vln_right_fence"),
          s("vln_left_matedge2"), s("vln_right_matedge2"), s("fall_back_tbl"), s("bncoff_gate"),
-         s("change_wrestler"), s("change_anim1a"), s("confine_wrestler"), s("process_ptrs")};
+         s("change_anim1a"), s("confine_wrestler"), s("process_ptrs")};
 }
 
 bool register_confine(const SymbolLookup &sym, std::string &error)

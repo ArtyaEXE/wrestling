@@ -7,6 +7,24 @@ import sys
 root = 'd:/Dev/WWF/arcade/'
 NL = '\n'
 CORR = {
+    'engine/src/game/match_roster.cpp': [
+        ('match roster exhausted digit caller', '0x17e, roster.eight, roster.after_digit', '0x17e, roster.eight, roster.after_label'),
+        ('match roster team spare', 'character == 7 ? 6 : character', 'character == 7 ? 5 : character'),
+        ('match roster twins', 'preference == 7 ? 2 : preference', 'preference == 7 ? 1 : preference'),
+        ('match roster drone doink', 'character == eq::sound_h::W_DOINK ? 2 : slot', 'character == eq::sound_h::W_DOINK ? 3 : slot'),
+        ('match roster inactive slot', 'if (!r[A3]) break;', 'if (!r[A3]) { r[A2] = ~r[A14]; break; }'),
+        ('match roster owner filter', 'gsp_sub(c, r[A13], r[A14], 0)', 'gsp_sub(c, r[A14], r[A14], 0)'),
+        ('match roster insert order', 'call_cpp<insert_process_before>', 'call_cpp<create_process>'),
+        ('match roster reset script', 'wr_long(c, r[A0] + P::SM_RESET_ADDRESS, rd_long(c, r[A0] + M::PWAKE));', 'wr_long(c, r[A0] + P::SM_RESET_ADDRESS, 0);'),
+        ('match roster exclude partner', 'r[A7] |= r[A14];', 'r[A7] ^= 1;'),
+        ('match roster loser voice', 'if (!r[A1]) return true;', 'if (r[A1]) return true;'),
+        ('match roster label side', 'r[A14] != 3 && (r[A14] & 2)', 'r[A14] != 3 && (r[A14] & 1)'),
+        ('match roster digit image', 'r[A9] << 5, roster.digits', 'r[A9] << 4, roster.digits'),
+        ('match roster counter removal', 'wr_long(c, roster.counter, 0);', 'wr_long(c, roster.counter, r[A13]);'),
+        ('match roster piece palette', 'rd_long(c, p + P::OBJ_BASE) + 32', 'rd_long(c, p + P::OBJ_BASE)'),
+        ('match roster spawn threshold', 'roster.left), 16), 30, 0', 'roster.left), 16), 31, 0'),
+        ('match roster velocity', 'P::OBJ_YVEL, P::OBJ_ZVEL', 'P::OBJ_YVEL, P::OBJ_XVEL'),
+    ],
     'tools/xlat/xgen.py': [
         ('boot CMOS missing page return', "'AUDIT': {'DEF_PAGE'}", "'AUDIT': set()", 'CMOS: read value'),
         ('boot CMOS missing call instruction', 'total += count(target(mod, st, pc), active | {address})',

@@ -1061,23 +1061,19 @@ TAKER::lp?272.wake
 TAKER::lp?274.wake1
 TAKER::lp?274.wake2
 
+# coffin_finish process entries and sleep wakes
+shake_world
+TAKER::__blk202.sw_loop.wake
+TAKER::__blk206.mv_loop.wake
+und_finish_move1
+TAKER::__blk213.reset.wake
+TAKER::lp?216.wake
+TAKER::lp?218.wake
+TAKER::lp?220.wake
+TAKER::__blk213.is_p1.wake
+TAKER::__blk213.fdone_wait.wake
+
 # watchers.cpp: WAITSWITCH_DWN instances (tables from tools/watchers.py)
-0xFFA7CD40   # TAKER WAITSWITCH_DWN A
-0xFFA7CD80   # TAKER WAITSWITCH_DWN B
-0xFFA7CDA0   # TAKER WAITSWITCH_DWN C
-0xFFA7CDD0   # TAKER WAITSWITCH_DWN D
-0xFFA7CE70   # TAKER WAITSWITCH_DWN E
-0xFFA7CEC0   # TAKER WAITSWITCH_DWN A
-0xFFA7CF00   # TAKER WAITSWITCH_DWN B
-0xFFA7CF20   # TAKER WAITSWITCH_DWN C
-0xFFA7CF50   # TAKER WAITSWITCH_DWN D
-0xFFA7CFF0   # TAKER WAITSWITCH_DWN E
-0xFFA7D020   # TAKER WAITSWITCH_DWN A
-0xFFA7D060   # TAKER WAITSWITCH_DWN B
-0xFFA7D080   # TAKER WAITSWITCH_DWN C
-0xFFA7D0B0   # TAKER WAITSWITCH_DWN D
-0xFFA7D150   # TAKER WAITSWITCH_DWN E
-0xFFA7CEA0   # WAITSWITCH_DWN: the a11 setup before it
 
 # watchers.cpp: mode wait loops (tables from tools/modewait.py)
 
@@ -1123,7 +1119,6 @@ AWARD::lp?490.wake
 # rets_blocks.cpp: SLEEPK blocks waking native code (tables from tools/sleep_blocks.py)
 0xFF838250   # sleep block: WRESTLE2
 0xFF9933C0   # sleep block: LIFEBAR
-0xFFA7CCF0   # sleep block: TAKER
 
 # rets_blocks.cpp: rets right after a call (tables from tools/rets_blocks.py)
 0xFF80D500   # rets block: UTIL: after callr dirq_wait

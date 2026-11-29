@@ -112,9 +112,9 @@ add_library(wwf_runtime OBJECT
   src/game/swirl_kick.cpp
   src/game/flip_slam.cpp
   src/game/choke_slide.cpp
+  src/game/coffin_finish.cpp
   src/game/grab_toss.cpp
   src/game/roll_uppercut.cpp
-  src/native/watchers.cpp
   src/game/meter_watch.cpp
   src/game/meter_display.cpp
   src/game/bonus_message.cpp

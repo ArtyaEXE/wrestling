@@ -1229,3 +1229,5 @@ hit_rslash
 hit_headdslash
 hit_headuslash
 hit_napalm
+wrestler_hit_special
+__blk503#dead_or_dying

@@ -18,6 +18,9 @@ namespace {
 namespace P = eq::plyr;
 namespace N = eq::anim;
 namespace S = eq::sound_h;
+namespace Sp = eq::special;
+namespace D = eq::damage;
+namespace G = eq::game;
 
 struct {
     uint32_t master, defaults, damage_pending;
@@ -35,6 +38,12 @@ struct {
         spdkik_head_tbl, spdkik2_fall_tbl, burn_tbl;
 } a;
 
+// wrestler_hit_special
+struct {
+    uint32_t delete_special_objlist, sp_change_anim, saltsplat_anim, splat_tbl, splat_tbl_end, head_hit2_sand_tbl,
+        body_hit2_tbl;
+} obj;
+
 native::Probe p_blocked("reactions: blocked: flail"), p_alive("reactions: still alive: mode normal"),
     p_dead("reactions: no life left"), p_teammates("reactions: undertaker lifted by teammates check"),
     p_flight("reactions: no live teammates: sent up"), p_left("reactions: falls left"),
@@ -50,7 +59,11 @@ native::Probe p_blocked("reactions: blocked: flail"), p_alive("reactions: still 
     p_kod("reactions: knocked out: wakes"), p_let_go("reactions: lets go of the one he holds"),
     p_ditch_meter("reactions: runner's getup meter ditched"), p_block_hit("reactions: block_hit"),
     p_block_flail("reactions: block_hit_flail"), p_sixth("reactions: sixth punch in a row"),
-    p_turnbuckle("reactions: hit on a turnbuckle"), p_burn("reactions: napalm burns him");
+    p_turnbuckle("reactions: hit on a turnbuckle"), p_burn("reactions: napalm burns him"),
+    p_salt("reactions: salt hits him"), p_salt_blocked("reactions: salt blocked: Yokozuna told"),
+    p_reaper("reactions: reaper damage"), p_spirit("reactions: spirit immobilizes"),
+    p_pulled("reactions: spirit pulls him in"), p_pulled_far("reactions: pulled from far: pushed back"),
+    p_dying("reactions: aborted attach: dead or dying");
 
 uint32_t my(gsp_t *c, uint32_t field) { return rd_word(c, c->r[A13] + field); }
 
@@ -540,7 +553,6 @@ bool hit_hammer(gsp_t *c)
 // A head hit, or - from high up - a fall back and away.
 bool head_or_fall(gsp_t *c, uint32_t head_table)
 {
-    auto &r = c->r;
     if (!getlife(c)) return false;
     if (c->z) return collis_off(c);
     if (!wrsndx(c, S::KICK_L1) || !wrsndx(c, S::KICK_L2)) return false;
@@ -1140,6 +1152,160 @@ bool hit_ontbukl(gsp_t *c)
     return collis_off(c);
 }
 
+// The special object (a10) turns into its splat animation (PUSH a13 / a13 = a10 / PULL a13).
+bool splat(gsp_t *c, bool delete_from_list)
+{
+    auto &r = c->r;
+    const uint32_t a13 = r[A13];
+    r[SP] -= 32;
+    wr_long(c, r[SP], a13);
+    r[A13] = r[A10];
+    if (delete_from_list) {
+        r[A0] = r[A13];
+        if (!call(c, obj.delete_special_objlist)) return false;
+        r[A14] = (rd_word(c, r[A13] + Sp::SP_ID) << 5) + obj.splat_tbl;
+        if (static_cast<int32_t>(r[A14]) >= static_cast<int32_t>(obj.splat_tbl_end)) r[A14] = obj.splat_tbl;
+        r[A0] = rd_long(c, r[A14]);
+    } else
+        r[A0] = obj.saltsplat_anim;
+    const bool ok = call(c, obj.sp_change_anim);
+    r[A13] = rd_long(c, r[SP]);
+    r[SP] += 32;
+    return ok;
+}
+
+// A blocked special object slides him away from it: the block sound, the block animation.
+bool special_blocked(gsp_t *c, uint32_t speed)
+{
+    away_x(c, speed);
+    if (!call(c, a.do_block_snd)) return false;
+    facetbl(c, a.hitblock_tbl);
+    return anim1a(c);
+}
+
+// Knocked back to just in front of the thrower (his z less one), USR_VAR1 cleared.
+bool special_knock(gsp_t *c, uint32_t table)
+{
+    auto &r = c->r;
+    setmode(c, P::MODE_NORMAL);
+    r[A0] = rd_long(c, r[A10] + Sp::SP_WRESPROC);
+    wr_long(c, r[A13] + P::OBJ_ZPOS, r[A0] = rd_long(c, r[A0] + P::OBJ_ZPOS) - 0x00010000u);
+    facetbl(c, table);
+    if (!anim1a(c)) return false;
+    wr_word(c, r[A13] + P::USR_VAR1, r[A0] = 0);
+    return true;
+}
+
+// a0 to the way he faces: kept facing right, negated facing left.
+void facing_x(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A14] = my(c, P::FACING_DIR);
+    if (!((r[A14] >> G::MOVE_RIGHT_BIT) & 1)) r[A0] = 0u - r[A0];
+}
+
+// A special object (a10: the Undertaker's spirit or reaper, Yokozuna's salt) hits a13. Salt hurts unless blocked
+// (Yokozuna learns it failed) and knocks him back sanded; a spirit pulls him in without damage (immobilized, dizzy
+// at the end, set up for an uppercut); a reaper does 3 damage and pushes him away. In the air no knock.
+bool wrestler_hit_special(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A14] = rd_long(c, a.pcnt);
+    r[A0] = rd_long(c, r[A10] + Sp::SP_WRESPROC);
+    wr_long(c, r[A0] + P::LAST_HIT_TIME, r[A14]);
+    if (!direct<hit_stuff>(c)) return false;
+    r[A14] = rd_word(c, r[A10] + Sp::SP_ID);
+    if (gsp_sub(c, r[A14], 2, 0), c->z) {
+        native::hit(p_salt);
+        r[A14] = my(c, P::PLYRMODE);
+        if (gsp_sub(c, r[A14], P::MODE_BLOCK, 0), c->z) {
+            native::hit(p_salt_blocked);
+            r[A0] = rd_long(c, r[A10] + Sp::SP_WRESPROC);
+            r[A14] = 1;
+            wr_word(c, r[A0] + P::USR_VAR2, r[A4]);  // (a4, not a14: as in the original)
+        } else {
+            if (!call(c, a.do_scream)) return false;
+            r[A0] = 0u - D::D_SALT;
+            r[A1] = my(c, P::PLYRNUM);
+            if (!call_cpp<adjust_health>(c)) return false;
+        }
+        if (!splat(c, false)) return false;
+        r[A1] = my(c, P::PLYRMODE);
+        if (gsp_sub(c, r[A1], P::MODE_BLOCK, 0), c->z) return special_blocked(c, 0x00030000u);
+        if (!getlife(c)) return false;
+        if (c->z) return true;
+        if (!special_knock(c, obj.head_hit2_sand_tbl)) return false;
+        wr_word(c, r[A13] + P::DELAY_METER, r[A14] = 8 * 60);
+        r[A0] = 0xFFFF0000u;  // -[1,0]
+        facing_x(c);
+        wr_long(c, r[A13] + P::OBJ_XVEL, r[A0]);
+        wr_long(c, r[A13] + P::OBJ_YVEL, r[A0] = 0x00030000u);
+        wr_long(c, r[A13] + P::OBJ_ZVEL, r[A0] = 0x7000u);
+        wr_long(c, r[A10] + Sp::SP_OBJ_ZVEL, r[A0]);
+        r[A0] = static_cast<uint32_t>(static_cast<int32_t>(rd_long(c, r[A10] + Sp::SP_OBJ_XVEL)) >> 1);
+        wr_long(c, r[A10] + Sp::SP_OBJ_XVEL, r[A0]);
+        return true;
+    }
+    r[A14] = my(c, P::PLYRMODE);
+    if (gsp_sub(c, r[A14], P::MODE_BLOCK, 0), !c->z) {
+        r[A14] = rd_word(c, r[A10] + Sp::SP_ID);
+        if (r[A14]) {
+            native::hit(p_reaper);
+            r[A0] = 0u - 3;
+            r[A1] = my(c, P::PLYRNUM);
+            if (!call_cpp<adjust_health>(c)) return false;
+        } else {
+            native::hit(p_spirit);
+            wr_word(c, r[A13] + P::IMMOBILIZE_TIME, r[A0] = 60);
+        }
+    }
+    if (!splat(c, true)) return false;
+    r[A1] = my(c, P::PLYRMODE);
+    if (gsp_sub(c, r[A1], P::MODE_BLOCK, 0), c->z) return special_blocked(c, 0x00020000u);
+    r[A14] = my(c, P::PLYRMODE);
+    if (gsp_sub(c, r[A14], P::MODE_INAIR, 0), c->z) return true;
+    if (!getlife(c)) return false;
+    if (c->z) return true;
+    if (!special_knock(c, obj.body_hit2_tbl)) return false;
+    r[A0] = 0xFFFD0000u;  // -[3,0]
+    r[A14] = rd_word(c, r[A10] + Sp::SP_ID);
+    if (r[A14]) facing_x(c);
+    else {
+        native::hit(p_pulled);
+        wr_word(c, r[A13] + P::USR_VAR1, r[A0] = 1);
+        wr_word(c, r[A13] + P::DELAY_METER, r[A14] = 10 * 60);
+        r[A0] = rd_long(c, r[A10] + Sp::SP_WRESPROC);
+        r[A14] = rd_word(c, r[A0] + P::OBJ_XPOSINT);
+        r[A0] = my(c, P::OBJ_XPOSINT);
+        r[A14] = abs_flags(c, r[A14] - r[A0]);
+        r[A0] = 0;
+        if (gsp_sub(c, r[A14], 0x5C, 0), !(c->n ^ c->v)) {  // not jrlt: far enough to push back
+            native::hit(p_pulled_far);
+            r[A0] = 0x00040000u;
+            facing_x(c);
+        }
+    }
+    wr_long(c, r[A13] + P::OBJ_XVEL, r[A0]);
+    wr_long(c, r[A13] + P::OBJ_YVEL, r[A0] = 0x00030000u);
+    wr_long(c, r[A13] + P::OBJ_ZVEL, r[A0] = 0);
+    return call(c, a.do_scream);
+}
+
+// ANI_CODE of xxx_aborted_attach_anim: the status bit set if he is dead or bound to die.
+bool dead_or_dying(gsp_t *c)
+{
+    auto &r = c->r;
+    wr_word(c, r[A13] + P::ANIMODE, r[A14] = my(c, P::ANIMODE) & ~N::MODE_STATUS);
+    r[A14] = my(c, P::I_WILL_DIE);
+    if (!r[A14]) {
+        if (!getlife(c)) return false;
+        if (!c->z) return true;
+    }
+    native::hit(p_dying);
+    wr_word(c, r[A13] + P::ANIMODE, r[A14] = my(c, P::ANIMODE) | N::MODE_STATUS);
+    return true;
+}
+
 // ---- REACT8 ----
 
 bool hit_shnspdkik(gsp_t *c)
@@ -1318,6 +1484,8 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     a.spdkik_head_tbl = s("__blk188#head_hit");
     a.spdkik2_fall_tbl = s("__blk203#fall_back");
     a.burn_tbl = s("burn_tbl");
+    obj = {s("delete_special_objlist"), s("sp_change_anim"), s("saltsplat_anim"), s("__blk235#splat_tbl"),
+           s("__blk235#splat_tbl_end"), s("head_hit2_sand_tbl"), s("body_hit2_tbl")};
     if (!error.empty()) return false;
     const std::tuple<const char *, gsp_native_fn> regs[] = {
         {"hit_uprcut", entry<hit_uprcut>},       {"hit_combo_uprcut", entry<hit_combo_uprcut>},
@@ -1348,6 +1516,7 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
         {"hit_hitcheck", entry<hit_hitcheck>},   {"hit_flyelbow", entry<hit_flyelbow>},
         {"hit_rslash", entry<hit_rslash>},       {"hit_headdslash", entry<hit_headdslash>},
         {"hit_headuslash", entry<hit_headuslash>}, {"hit_napalm", entry<hit_napalm>},
+        {"wrestler_hit_special", entry<wrestler_hit_special>}, {"__blk503#dead_or_dying", entry<dead_or_dying>},
     };
     for (const auto &[name, fn] : regs) {
         const uint32_t addr = s(name);

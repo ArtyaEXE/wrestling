@@ -1433,3 +1433,20 @@ create_end_rnd_awards
 AWARD::__blk281.state_loop1.wake
 AWARD::__blk281.quick_states.wake
 AWARD::__blk281.wait.wake
+# AWARD bonus icons and dufus messages (src/game/award_dufus.cpp)
+show_bonus_icons
+del_bonus_icons
+show_progress_bicons
+del_progress_icon
+suspend_all
+show_dufus_messages
+AWARD::f_wait.wake
+AWARD::f_done.wake
+dufus_msg_on
+AWARD::__blk325.min_time_loop.wake
+AWARD::__blk325.wait_die_loop.wake
+display_dufus_message
+AWARD::__blk325.dufus_wait.wake
+AWARD::__blk325.dufus_flash.wake1
+AWARD::__blk325.dufus_flash.wake2
+AWARD::__blk325.dufus_done.wake

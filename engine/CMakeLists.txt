@@ -80,6 +80,7 @@ add_library(wwf_runtime OBJECT
   src/game/lifebar_messages.cpp
   src/game/lifebar_sparkles.cpp
   src/game/award_bars.cpp
+  src/game/award_dufus.cpp
   src/game/wrestler_sprites.cpp
   src/game/charge_moves.cpp
   src/game/powerup_codes.cpp

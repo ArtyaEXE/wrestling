@@ -62,22 +62,28 @@ bool deleted(gsp_t *c, uint32_t back)
     return ok;
 }
 
-// PUSH (MMTM SP) of `regs`, restored by the returned guard.
+// MMTM and MMFM always use 32-bit slots. The two-register PUSH macro
+// instead uses field 1 and sets the result flags when restoring each register.
+enum class RegisterSave { multiple, field };
+
+template<Reg... Registers>
 struct Saved {
+    static constexpr Reg regs[] = {Registers...};
     gsp_t *c;
-    std::initializer_list<int> regs;
-    uint32_t keep[16];
-    Saved(gsp_t *cpu, std::initializer_list<int> list) : c(cpu), regs(list)
+    RegisterSave mode;
+
+    explicit Saved(gsp_t *cpu, RegisterSave kind = RegisterSave::multiple) : c(cpu), mode(kind)
     {
-        int i = 0;
-        for (int reg : regs) keep[i++] = c->r[reg];
-        c->r[SP] -= 32 * static_cast<uint32_t>(regs.size());
+        for (auto reg : regs) {
+            if (mode == RegisterSave::field) save_register(c, c->r[reg]);
+            else gsp_push(c, c->r[reg]);
+        }
     }
     ~Saved()
     {
-        c->r[SP] += 32 * static_cast<uint32_t>(regs.size());
-        int i = 0;
-        for (int reg : regs) c->r[reg] = keep[i++];
+        if (c->stop) return;
+        for (unsigned i = sizeof...(Registers); i > 0; --i)
+            c->r[regs[i - 1]] = mode == RegisterSave::field ? restore_register(c) : gsp_pop(c);
     }
 };
 
@@ -106,7 +112,7 @@ bool icon_row(gsp_t *c, uint32_t y, uint32_t back, int width_reg)
 bool bonus_icons(gsp_t *c)
 {
     auto &r = c->r;
-    const Saved keep(c, {A0, A1, A2, A3, A4, A5, A6, A7, A9, A11});
+    const Saved<A0, A1, A2, A3, A4, A5, A6, A7, A9, A11> keep(c);
     const unsigned p = !zero(c, r[A10]);
     r[A0] = pos(81);
     r[A9] = a.bicons[p];
@@ -159,7 +165,7 @@ bool delete_list(gsp_t *c, uint32_t back)
 bool delete_bonus_icons(gsp_t *c)
 {
     auto &r = c->r;
-    const Saved keep(c, {A0, A2});
+    const Saved<A0, A2> keep(c, RegisterSave::field);
     r[A2] = a.bicons[!zero(c, r[A10])];
     return delete_list(c, a.bonus_deleted);
 }
@@ -168,7 +174,7 @@ bool delete_bonus_icons(gsp_t *c)
 bool progress_icons(gsp_t *c)
 {
     auto &r = c->r;
-    const Saved keep(c, {A0, A1, A2, A3, A4, A5, A6, A9, A10});
+    const Saved<A0, A1, A2, A3, A4, A5, A6, A6, A9, A10> keep(c);
     if (zero(c, r[A1] = rd_long(c, a.totals[1])) && zero(c, r[A1] = rd_long(c, a.totals[0]))) {
         native::hit(p_progress_none);
     } else {
@@ -188,15 +194,15 @@ bool progress_icons(gsp_t *c)
     }
     r[A6] = 0;
     c->z = 1;
-    wr_long(c, r[A9], 0);
+    gsp_st(c, r[A9], 1, 0);
     return true;
 }
 
 bool delete_progress_icons(gsp_t *c)
 {
     auto &r = c->r;
-    const Saved keep(c, {A0, A2});
-    r[A2] = a.progress + 32;
+    const Saved<A0, A2> keep(c, RegisterSave::field);
+    r[A2] = gsp_add(c, a.progress, 32, 0);
     return delete_list(c, a.progress_deleted);
 }
 
@@ -328,7 +334,7 @@ int dufus_more(gsp_t *c)
 void adjust_corner(gsp_t *c)
 {
     auto &r = c->r;
-    const Saved keep(c, {A2, A7, A10});
+    const Saved<A2, A7, A10> keep(c);
     r[A2] = gsp_srl(c, r[A2], 8);
     r[A2] &= ~0xFFu;
     c->z = r[A2] == 0;
@@ -409,7 +415,7 @@ int display_dufus(gsp_t *c)
     r[A6] = r[A7] = 0;
     c->z = 1;
     {
-        const Saved keep(c, {A0, A1});
+        const Saved<A0, A1> keep(c);
         if (!made(c, a.text_made)) return 1;
     }
     wr_long(c, r[A11], r[A8]);
@@ -527,7 +533,7 @@ int options_tick(gsp_t *c)
 bool decompress(gsp_t *c)
 {
     auto &r = c->r;
-    const Saved keep(c, {A1, A2});
+    const Saved<A1, A2> keep(c, RegisterSave::field);
     r[A1] = o.buffer;
     const auto st = gsp_get_st(c);
     for (;;) {

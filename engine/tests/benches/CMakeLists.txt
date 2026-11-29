@@ -166,7 +166,7 @@ module_bench(award_options announcement match_lifetime rounds round_lifetime sli
 target_sources(bench_award_options PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 target_compile_definitions(bench_award_options PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 add_dependencies(check_award_options ladder_fixture)
-module_bench(lifebar clock_helpers warning warning_lifetime comeback roster health depth meters combo)
+module_bench(lifebar timeout_winner clock_helpers warning warning_lifetime comeback roster health depth meters combo)
 module_bench(getup_meter stages lifetime)
 add_dependencies(check_getup_meter ladder_fixture)
 target_sources(bench_getup_meter PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
@@ -214,7 +214,7 @@ target_sources(bench_background PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 module_bench(hold_reversal buttons)
 add_dependencies(check_hold_reversal ladder_fixture)
 
-module_bench(award_icons totals layout counters)
+module_bench(award_icons registers totals layout counters)
 add_dependencies(check_award_icons ladder_fixture)
 
 module_bench(getup_control transfer timing)

@@ -88,16 +88,6 @@ bool total_match_icons(gsp_t *c)
     return true;
 }
 
-template<bool (*Add)(gsp_t *)>
-void credit_wrestler(gsp_t *c, uint32_t wrestler, uint32_t award)
-{
-    save_register(c, c->r[A0]);
-    save_register(c, c->r[A10]);
-    call_cpp<Add>(c, {{A0, wrestler}, {A10, award}});
-    c->r[A10] = restore_register(c);
-    c->r[A0] = restore_register(c);
-}
-
 bool quick_victory(gsp_t *c)
 {
     auto &r = c->r;

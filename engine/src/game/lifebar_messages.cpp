@@ -3,6 +3,7 @@
 #include "game/announcer_queue.h"
 #include "game/cmos.h"
 #include "game/lifebar.h"
+#include "game/award_icons.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/sound_effects.h"
@@ -23,7 +24,7 @@ struct {
         flash_flags;
     uint32_t message_flags, shown, move_names, powerups, no_debris, reduce_bog, damage_mult, combo_audited;
     uint32_t high_risk, damage, first_attack, reversal, combo, second_wind;
-    uint32_t special_message, maybe_high_risk, reversal_message, round_award, pal_getf, civanic, audit, prcslp,
+    uint32_t special_message, maybe_high_risk, reversal_message, pal_getf, civanic, audit, prcslp,
         sucide;
     uint32_t tag_wake, common_wake, inhere_wake, prclsp_loop;
 } a;
@@ -58,18 +59,6 @@ uint32_t pull_local(gsp_t *c)
     return value;
 }
 
-// RND_AWARD who,award: PUSH a0,a10 / CALLA round_award / PULL a0,a10.
-bool round_award(gsp_t *c, uint32_t who, uint32_t award)
-{
-    auto &r = c->r;
-    const auto a0 = r[A0], a10 = r[A10];
-    r[SP] -= 64;
-    const bool ok = call(c, a.round_award, {{A0, who}, {A10, award}});
-    r[SP] += 64;
-    r[A10] = a10;
-    r[A0] = a0;
-    return ok;
-}
 
 // is_there_one_already: a0 = the message flag of side a9's other plate (Z: none showing).
 void message_showing(gsp_t *c)
@@ -203,7 +192,7 @@ int high_risk(gsp_t *c, bool taunt)
     auto &r = c->r;
     push_local(c, r[A14]);
     if (!taunt) wr_word(c, a.damage_mult, r[A1] = 2);
-    if (!round_award(c, r[A8], G::HIGH_RISK_AWD)) return 1;
+    if (!credit_wrestler<add_round_icons>(c, r[A8], G::HIGH_RISK_AWD)) return 1;
     r[A9] = rd_word(c, r[A8] + P::PLYR_SIDE);
     r[A8] = a.high_risk;
     r[A10] = 0;
@@ -302,7 +291,7 @@ bool reversal(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(p_reversal);
-    if (!round_award(c, r[A8], G::REVERSAL_AWD)) return false;
+    if (!credit_wrestler<add_round_icons>(c, r[A8], G::REVERSAL_AWD)) return false;
     if (!call_cpp<add_voice>(c, {{A0, 0x15C}})) return false;
     r[A9] = rd_word(c, r[A8] + P::PLYR_SIDE);
     return create(c, G::MESSAGE_PID, a.reversal_message);
@@ -418,7 +407,7 @@ bool combo_message(gsp_t *c)
         gsp_sub(c, r[A10], 10, 0);
         const bool ultra = !(c->n ^ c->v);
         if (ultra) native::hit(p_ultra);
-        if (!round_award(c, r[A13], ultra ? G::UCOMBOS_AWD : G::COMBOS_AWD)) return false;
+        if (!credit_wrestler<add_round_icons>(c, r[A13], ultra ? G::UCOMBOS_AWD : G::COMBOS_AWD)) return false;
         if (!call_cpp<play_sound_effect>(c, {{A0, 0xBA}}) || !call_cpp<add_voice>(c, {{A0, 0x1A4}})) return false;
         gsp_sub(c, r[A10], 5, 0);
         if (!((c->n ^ c->v) || c->z)) {
@@ -724,7 +713,7 @@ bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
     a.special_message = s("SPECIAL_MESSAGE");
     a.maybe_high_risk = s("MAYBE_HIGH_RISK");
     a.reversal_message = s("CREATE_REVERSAL_MESS");
-    a.round_award = s("round_award");
+    bind_award_icons(s);
     a.pal_getf = s("pal_getf");
     a.civanic = s("civanic");
     a.audit = s("AUD1");

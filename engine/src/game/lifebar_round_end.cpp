@@ -3,6 +3,7 @@
 // award bars and the winner's music, else the dufus hints, the screen closing and opening on vertical lines
 // (SCREEN.ASM OPEN/CLOSE_VERT_SCREEN_LINE) and the next round's start.
 #include "game/lifebar.h"
+#include "game/award_icons.h"
 #include "game/mproc.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
@@ -23,7 +24,7 @@ struct {
     uint32_t prcslp, sucide, pcnt, process_ptrs, finishing, winner_done, round_end, zflip, rumble, p1rounds, p2rounds,
         match_time, match_winner, music, ok_to_die, streaks[2], match_count, match_over, halt, boxes_on, pstatus,
         current_round, which_screen, round_start, damage_mult, tunes;
-    uint32_t exists, bucking, live_bits, set_all_buckoffs, sndsnd, calc_time[2], is_8_on_1, match_award, is_perfect,
+    uint32_t exists, bucking, live_bits, set_all_buckoffs, sndsnd, calc_time[2], is_8_on_1, is_perfect,
         match_over_call, increment_wins, replace_wins, buttons2, quick_win, beat_human, comeback, accumulate,
         clear_speech, winstreak, kill_channels, del_class, reset_round[2], update_timer, pal_getf, scroller, skirts,
         background, vince, game_over, perfect, round_top, round_bot, round_icon, end_awards, right_music,
@@ -83,18 +84,6 @@ bool kill_announcer(gsp_t *c)  // KILALL ANNC_PID
 
 bool sound(gsp_t *c, uint32_t snd) { return call(c, a.sndsnd, {{A3, snd}}); }
 
-// MATCH_AWARD reg,award: PUSH a0,a10 / CALLA match_award / PULL a0,a10.
-bool match_award(gsp_t *c, uint32_t who, uint32_t award)
-{
-    auto &r = c->r;
-    const auto a0 = r[A0], a10 = r[A10];
-    r[SP] -= 64;
-    const bool ok = call(c, a.match_award, {{A0, who}, {A10, award}});
-    r[SP] += 64;
-    r[A10] = a10;
-    r[A0] = a0;
-    return ok;
-}
 
 bool two(gsp_t *c, uint32_t rounds_word)  // MOVE @pNrounds,REG / CMPI 2,REG: Z
 {
@@ -428,7 +417,7 @@ int round_ends(gsp_t *c)
             if (!call(c, a.is_8_on_1)) return 1;
             if (!c->c) {
                 native::hit(p_two_round);
-                if (!match_award(c, r[A10], G::TWO_RND_AWD)) return 1;
+                if (!credit_wrestler<add_match_icons>(c, r[A10], G::TWO_RND_AWD)) return 1;
             }
         }
         if (!call(c, a.calc_time[1])) return 1;
@@ -436,7 +425,7 @@ int round_ends(gsp_t *c)
     if (!call(c, a.is_perfect)) return 1;
     if (c->c) {
         native::hit(p_perfect);
-        if (!match_award(c, r[A10], G::PERFECT_AWD)) return 1;
+        if (!credit_wrestler<add_match_icons>(c, r[A10], G::PERFECT_AWD)) return 1;
         if (!create(c, G::ADD_INIT_PID, a.perfect)) return 1;
         return sleep_for(c, 55 + 50, a.perfect_wake);
     }
@@ -786,7 +775,7 @@ bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
     a.calc_time[0] = s("calc_match_time_1");
     a.calc_time[1] = s("calc_match_time_2");
     a.is_8_on_1 = s("is_8_on_1");
-    a.match_award = s("match_award");
+    bind_award_icons(s);
     a.is_perfect = s("is_perfect");
     a.match_over_call = s("CALL_MATCH_OVER");
     a.increment_wins = s("increment_wincount");

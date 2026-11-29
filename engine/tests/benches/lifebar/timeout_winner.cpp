@@ -1,0 +1,82 @@
+#include "../machine_compare.h"
+#include "game/lifebar.h"
+#include "game/ladder_match.h"
+#include "xlat/eq.h"
+
+int check_timeout_winner()
+{
+    using namespace wwf;
+    using namespace game;
+    namespace P = eq::plyr;
+    namespace L = eq::lifebar_asm;
+    struct Scenario {
+        unsigned life[3], last_hit[3], dead_mask, special;
+        int expected_slot;
+    };
+    const Scenario paths[] = {
+        {{80, 60, 65}, {}, 0, 0, 0},       // Two versus one: average 70 beats 65.
+        {{80, 40, 65}, {}, 0, 0, 2},       // The larger total still loses on average.
+        {{60, 61, 60}, {0, 0, 9}, 0, 0, 2}, // Integer division ties; last hit decides.
+        {{60, 60, 60}, {4, 9, 8}, 1, 0, 1},
+        {{60, 60, 60}, {0, 9, 9}, 0, 0, 0}, // Same timestamp: first recorded side.
+        {{60, 60, 60}, {}, 0, 0, -1},
+        {{80, 40, 65}, {}, 4, 0, 0},      // No live winner on that side: first active.
+        {{80, 60, 65}, {}, 0, 1, 2},      // Rumble and final ladder timeouts award the CPU.
+        {{80, 60, 65}, {}, 0, 2, 2},
+    };
+    machine::Machine original, port;
+    std::string error;
+    for (auto *m : {&original, &port})
+        if (!m->init("../../xlat", error) || !m->load_state("ladder.state")) return 2;
+    const auto baseline = original.ram;
+    unsigned cases = 0;
+    for (const auto &path : paths) {
+        for (auto *m : {&original, &port}) {
+            m->ram = baseline;
+            gsp_ram = m->ram.data();
+            gsp_native_clear();
+            auto &c = m->cpu;
+            auto sym = [&](const char *name) { return m->symbol(name); };
+            gsp_set_st(&c, 0x30);
+            c.r[SP] = eq::sys::STCKST;
+            c.r[A13] = sym("SPRCSTR");
+            wr_long(&c, sym("match_time"), 0);
+            wr_word(&c, sym("royal_rumble"), path.special == 1);
+            wr_word(&c, sym("belt_type"), path.special == 2);
+            wr_long(&c, sym("CURRENT_LADDER"), sym("LADDER") + (eq::progress_asm::FINAL_BATTLE - 1) * 32);
+            wr_word(&c, sym("p1rounds"), path.special ? 0 : 1);
+            wr_word(&c, sym("p2rounds"), path.special ? 0 : 1);
+            wr_word(&c, sym("match_winner"), 0);
+            for (unsigned slot = 0; slot < eq::game::NUM_WRES; ++slot) {
+                const auto wrestler = sym("SPRCSTR") + (slot + 1) * eq::mproc::SPRCSIZ;
+                wr_long(&c, sym("process_ptrs") + slot * 32, slot < 3 ? wrestler : 0);
+                if (slot >= 3) continue;
+                wr_word(&c, wrestler + P::PLYRNUM, slot);
+                wr_word(&c, wrestler + P::PLYR_SIDE, slot == 2);
+                wr_word(&c, wrestler + P::PLYRMODE, (path.dead_mask >> slot) & 1 ? P::MODE_DEAD : P::MODE_NORMAL);
+                wr_long(&c, wrestler + P::LAST_HIT_TIME, path.last_hit[slot]);
+                wr_word(&c, sym("life_data") + slot * L::PLT_SIZE + L::PLT_LIFE, path.life[slot]);
+            }
+            if (m == &port) {
+                bind_life_data({sym, error});
+                if (!register_ladder_match(sym, error) || !register_lifebar_round_end(sym, error)) return 2;
+            }
+            const auto pc = sym("set_winner");
+            if (!call(&c, pc)) return 1;
+            if (m == &port && !gsp_native_find(pc)->calls) return 2;
+            const auto side = path.expected_slot < 0 ? 0u : path.expected_slot == 2 ? 2u : 1u;
+            if (m == &original && (rd_word(&c, sym("match_winner")) != side ||
+                (path.expected_slot < 0 ? c.r[A2] != UINT32_MAX : c.r[A3] != unsigned(path.expected_slot)))) {
+                std::fprintf(stderr, "original timeout fixture %u returned %08x/%u\n", cases, c.r[A2], c.r[A3]);
+                return 2;
+            }
+        }
+        if (!machine_comparison::same(original, port)) {
+            std::fprintf(stderr, "timeout case %u ST %08x/%08x\n", cases, gsp_get_st(&original.cpu), gsp_get_st(&port.cpu));
+            return 1;
+        }
+        ++cases;
+    }
+    std::printf("%u timeout winner comparisons matched\n", cases);
+    return 0;
+}

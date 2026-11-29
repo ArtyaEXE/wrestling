@@ -2855,6 +2855,9 @@ CORR = {
         ('ab done value', '    r[A8] = 3;\n    wr_long(c, a.ok_to_die, 3);', '    r[A8] = 3;\n    wr_long(c, a.ok_to_die, 2);', 'create_end_rnd_awards'),
     ],
     'engine/src/game/award_dufus.cpp': [
+        ('award review register width', 'const Saved<A1, A2> keep(c, RegisterSave::field);', 'const Saved<A1, A2> keep(c);'),
+        ('award review list carry', 'gsp_add(c, a.progress, 32, 0)', 'a.progress + 32'),
+        ('award review list terminator', 'gsp_st(c, r[A9], 1, 0);', 'wr_long(c, r[A9], 0);'),
         ('df bonus x', '        if (p) r[A0] = pos(321);', '        if (p) r[A0] = pos(322);', 'show_bonus_icons'),
         ('df bonus z', '        r[A3] = 104 + 200;', '        r[A3] = 104 + 201;', 'show_bonus_icons'),
         ('df icon y', '        if (!icon_row(c, 198 + 22, a.icon_made, A11)) return false;', '        if (!icon_row(c, 198 + 21, a.icon_made, A11)) return false;', 'show_bonus_icons'),
@@ -2880,6 +2883,9 @@ CORR = {
         ('ds end', '    gsp_wr(c, r[A1], 8, 0);\n    return true;', '    return true;', 'dufus messages'),
     ],
     'engine/src/game/lifebar_round_end.cpp': [
+        ('award review team average', 'gsp_divu(c, A4, A5);', ''),
+        ('award review equal last hit', 'if ((c->n ^ c->v) || c->z) continue;', 'if (c->n ^ c->v) continue;'),
+        ('award review rumble timeout', 'if (c->c || !zero(c, r[A14] = word(c, a.rumble)))', 'if (c->c)'),
         ('re fini wait', '        return sleep_ticks(c, 10, a.fini_wake);', '        return sleep_ticks(c, 9, a.fini_wake);', 'announce_rnd_winner: a finishing'),
         ('re buckoff wait', '    return sleep_for(c, 90, a.arw_bwait);', '    return sleep_for(c, 89, a.arw_bwait);', 'announce_rnd_winner: a buckoff'),
         ('re slow flags', '        r[A14] = (rd_long(c, r[A2] + P::STATUS_FLAGS) & ~P::M_DO_BUCKOFF) | P::M_NO_BUCKOFF;', '        r[A14] = rd_long(c, r[A2] + P::STATUS_FLAGS) | P::M_NO_BUCKOFF;', 'arw_bwait: too slow'),

@@ -1172,7 +1172,7 @@ __blk429#set_pinable_bit
 check_raisearm_bit
 clear_opp_counts
 
-# REACT2-5.ASM reactions (src/game/reactions.cpp)
+# REACT1-5, 8, 9 reactions (src/game/reactions.cpp)
 hit_uprcut
 hit_combo_uprcut
 hit_lbowdrop
@@ -1205,3 +1205,27 @@ hit_backhand
 hit_earslap
 hit_buzz
 hit_haymaker
+hit_stuff
+block_hit
+block_hit_flail
+hit_punch
+hit_hdbutt
+hit_hdbutt2
+hit_urn
+hit_hdbutt_stay
+hit_tomb
+hit_super_kick
+hit_kick
+hit_flykick
+hit_bigknee
+hit_grabthrow
+hit_ontbukl
+hit_shnbfkik
+hit_shnspdkik
+hit_shnspdkik2
+hit_hitcheck
+hit_flyelbow
+hit_rslash
+hit_headdslash
+hit_headuslash
+hit_napalm

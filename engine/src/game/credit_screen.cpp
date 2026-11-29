@@ -25,7 +25,7 @@ int resume_caller(gsp_t *c)
 
 int close_page(gsp_t *c)
 {
-    if (!call(c, credits.blank)) return 1; // TODO(waits): direct display_blank.
+    if (!call(c, credits.blank)) return 1;
     return begin_screen_wipe(c, WipeCaller::close_credits);
 }
 
@@ -47,7 +47,7 @@ int open_page(gsp_t *c)
     wr_word(c, credits.show, 0);
     wr_word(c, c->r[A13] + eq::mproc::PROCID, eq::game::CP_PID1);
     if (!find_other_process(c, eq::game::CP_PID1, 0xffff)) {
-        if (!call(c, credits.blank)) return 1; // TODO(waits): direct display_blank.
+        if (!call(c, credits.blank)) return 1;
         return begin_screen_wipe(c, WipeCaller::open_credits);
     }
     if (rd_word(c, eq::gsp::HEBLNK) != eq::display::HEBLNKINIT ||
@@ -124,7 +124,7 @@ bool register_credit_screen(const SymbolLookup &sym, std::string &error)
             wr_word(c, credits.sky, (4u << 10) | (4u << 5) | 7u);
             return sleep(c, credits.sleep, 2, credits.reveal);
         }}, {credits.reveal, [](gsp_t *c) {
-            return call(c, credits.unblank) ? refresh_page(c) : 1; // TODO(waits): direct display_unblank.
+            return call(c, credits.unblank) ? refresh_page(c) : 1;
         }}, {credits.refresh, refresh_page}, {credits.begin, [](gsp_t *c) {
             c->r[A11] = 4 * eq::display::TSEC;
             return sleep(c, credits.sleep, 1, credits.tick);

@@ -1,4 +1,6 @@
-// UTIL.ASM: screen-change helpers that wait on the hardware or clear tables.
+// Display hardware boundary (HANDOFF §6.2). These four routines stay in the machine layer until §6.3.
+// The engine will handle frame boundaries, output blanking and display initialization there.
+// UTIL.ASM and DISPLAY.ASM:
 //  - dirq_wait: until dirqtimer changes (the display interrupt ran);
 //  - display_blank / display_unblank: interrupts off, until VCOUNT reaches EOSINT, then HEBLNK = HSBLNK / HEBLNKINIT.
 // Every loop block is an entry of its own: a stop there (the budget, an interrupt) comes back natively.

@@ -30,6 +30,7 @@ int check_special_screens()
     machine::Machine a,b;
     std::string error;
     if (!a.init("../../xlat",error) || !b.init("../../xlat",error)) return 2;
+    unsigned cases = 0;
     const auto queue = a.symbol("PALTRAM");
     for (const char *name : {"INIT_SKIRTS", "CHANGE_SKIRTS", "CHANGE_SKIRTS2"}) {
         const auto entry = a.symbol(name);
@@ -55,6 +56,7 @@ int check_special_screens()
                 std::fprintf(stderr, "%s test %u status %08x/%08x\n", name, test, gsp_get_st(&a.cpu), gsp_get_st(&b.cpu));
                 return 1;
             }
+            ++cases;
             if (!next[0]) continue;
             if (next[0] != a.symbol("SPECIAL::DO_PAL_AGAIN.wake")) return 1;
             for (auto *m : {&a,&b}) {
@@ -96,6 +98,8 @@ int check_special_screens()
             std::fprintf(stderr, "ending line %u status %08x/%08x\n",test,gsp_get_st(&a.cpu),gsp_get_st(&b.cpu));
             return 1;
         }
+        ++cases;
     }
+    std::printf("%u ending credit and skirt palette cases match\n", cases);
     return 0;
 }

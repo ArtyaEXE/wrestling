@@ -10,6 +10,7 @@ int check_emitters()
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
     const auto owner = a.symbol("SPRCSTR"), target = owner + M::SPRCSIZ;
     const auto proc = owner + 2 * M::SPRCSIZ;
+    unsigned cases = 0;
     auto prepare = [&](machine::Machine &m, unsigned seed) {
         if (!m.load_state("ladder.state") || !hooks(m, &m == &b)) return false;
         auto &c = m.cpu;
@@ -47,6 +48,7 @@ int check_emitters()
                 if (m == &b && (!gsp_native_find(entry) || !gsp_native_find(entry)->calls)) return 2;
             }
             if (!same(a,b)) { std::fprintf(stderr, "%s seed %u\n", name, seed); return 1; }
+            ++cases;
         }
     }
     for (const auto *name : {"__blk318#explosions", "__blk318#explosions2", "explosions_salt",
@@ -72,7 +74,9 @@ int check_emitters()
                 }
                 entry = next[0];
             }
+            ++cases;
         }
     }
+    std::printf("%u impact emitter cases match\n", cases);
     return 0;
 }

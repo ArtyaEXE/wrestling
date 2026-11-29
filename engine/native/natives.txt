@@ -574,7 +574,7 @@ ARE_WE_IN_RING
 kill_when_hit_ground
 0xFF8736F0   # kill_when_hit_ground: after SLEEPK 1 (src/game/ring_out.cpp)
 
-# COLLIS.ASM (src/native/collis.cpp)
+# COLLIS.ASM (src/game/collision.cpp and hits.cpp)
 set_collision_boxes
 wres_collis_off
 overlap_collision

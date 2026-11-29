@@ -2,7 +2,7 @@
 //
 // Every tick the match's loop checks, for each wrestler whose animation is in a striking frame (MODE_CHECKHIT), its
 // attack box against every other wrestler's collision box - forwards on even ticks, backwards on odd - until one
-// hits (MODE_STATUS): then wrestler_hit, the original's, takes over. A hit doesn't count on a wrestler who can't be
+// hits (MODE_STATUS): wrestler_hit then resolves the strike. A hit doesn't count on a wrestler who can't be
 // hit (no collisions, a zombie, pinned unless the attacker pins, a dead one with teammates alive or by a puppet move,
 // one doing a push against anything but a flying attack, a flyer against a push), nor on the wrong one (a smart attack's
 // target, a combo's victim), nor across the ropes. Before that, the special objects (thrown things: per-side lists and
@@ -14,6 +14,7 @@
 #include <string>
 
 #include "game/game.h"
+#include "game/wrestler_hit.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -28,7 +29,7 @@ namespace Sp = eq::special;
 
 struct Addr {
     uint32_t process_ptrs, round_tickcount, plyr1_objlist, plyr2_objlist, neutral_objlist, x1, x2, y1, y2, z1, z2;
-    uint32_t wrestler_hit, wrestler_hit_special, special_hit;
+    uint32_t wrestler_hit_special, special_hit;
     uint32_t entry;
 } A;
 
@@ -272,7 +273,7 @@ bool check_collis(gsp_t *c)
     wr_word(c, atk + P::PLYR_HIT_SIDE, r[A0]);
     wr_word(c, atk + P::ANIMODE, r[A0] = a(P::ANIMODE) | N::MODE_STATUS);
     hit(p_hit);
-    return call(c, A.wrestler_hit);
+    return call_cpp<wrestler_hit>(c);
 }
 
 }  // namespace
@@ -365,10 +366,11 @@ void disable_hit_check(gsp_t *c)
 bool register_hits(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    if (!register_wrestler_hit(sym, error)) return false;
     bind_process_ptrs(s);
     A = {s("process_ptrs"), s("round_tickcount"), s("plyr1_objlist"), s("plyr2_objlist"), s("neutral_objlist"),
          s("x1"), s("x2"), s("y1"), s("y2"), s("z1"), s("z2"),
-         s("wrestler_hit"), s("wrestler_hit_special"), s("special_hit"),
+         s("wrestler_hit_special"), s("special_hit"),
          s("check_collisions")};
     const auto disable = s("wres_collis_off"), run = s("good_run_hit");
     if (!error.empty()) return false;

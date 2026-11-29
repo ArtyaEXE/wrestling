@@ -25,7 +25,7 @@ int wait_for_display(gsp_t *c, uint32_t return_pc)
 
 void reset_display(gsp_t *c)
 {
-    if (!call(c, wipe.display_init)) return;
+    if (!call(c, wipe.display_init)) return; // TODO(6.3): engine display op
     gsp_push(c, gsp_get_st(c));
     c->st_rest &= ~GSP_ST_IE;
     if (!call_cpp<init_palettes>(c)) return;

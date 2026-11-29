@@ -159,6 +159,12 @@ module_bench(wrestler physics)
 
 module_bench(ring_out landing)
 module_bench(running_contact separation rules)
+module_bench(wrestler_hit resolution)
+# Observe the partner links on entry to the original REACT1 cleanup and reactions.
+add_library(bench_react1 OBJECT "${WWF_XLAT_DIR}/gsp_REACT1.c")
+target_include_directories(bench_react1 PRIVATE "${PROJECT_SOURCE_DIR}/src/machine")
+target_compile_definitions(bench_react1 PRIVATE GSP_TRACE)
+target_sources(bench_wrestler_hit PRIVATE $<TARGET_OBJECTS:bench_react1>)
 
 module_bench(wrestler_sprites layout)
 target_sources(bench_wrestler_sprites PRIVATE $<TARGET_OBJECTS:bench_errorlog>)

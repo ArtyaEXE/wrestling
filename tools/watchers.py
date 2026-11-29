@@ -27,6 +27,8 @@ def blocks(path, ported_gates=None):
     for line in open(path, encoding="utf-8", errors="replace"):
         if re.fullmatch(r"\s*/\* \w+_hdhold_combo[12] \*/\s*", line):
             gate_offset = 1  # Headhold watchers retry the mode check after the sleep.
+        elif re.fullmatch(r"\s*/\* (?!dnk_hdhold_buzz )\w+_hdhold_\w+ \*/\s*", line):
+            gate_offset = 1
         elif re.fullmatch(r"\s*/\* \w+_grab_toss_air \*/\s*", line):
             gate_offset = 1  # Toss watchers rearm directly after their entry sleep.
         elif line.strip() == "/* hrt_roll_uppercut */":

@@ -1,6 +1,7 @@
 // The two headhold combo processes in each wrestler module. A8 is the wrestler
 // and A11 is the shared input deadline. Both survive calls to PRCSLP.
 #include "game/hold_combos.h"
+#include "game/headhold_moves.h"
 #include "game/announcer_queue.h"
 #include "game/lifebar.h"
 #include "game/mproc.h"
@@ -104,15 +105,6 @@ int check_mode(gsp_t *c, const Combo &move)
     return sleep(c, prcslp, 1, move.wakes[first_toward]);
 }
 
-void smart_target(gsp_t *c, uint32_t source)
-{
-    auto &flags = c->r[A14];
-    flags = load_word(c, P::STATUS_FLAGS, A14) | P::M_SMART_ATTACK;
-    c->z = flags == 0;
-    wr_word(c, c->r[A8] + P::STATUS_FLAGS, flags);
-    wr_long(c, c->r[A8] + P::SMART_TARGET, rd_long(c, c->r[A8] + source));
-}
-
 int finish_input(gsp_t *c, const Combo &move)
 {
     const bool try_arm = move.style == Style::arm_break && !can_combo(c);
@@ -134,16 +126,16 @@ int finish_input(gsp_t *c, const Combo &move)
             if (!create(c, G::MESSAGE_PID, bonus_message)) return 1;
         }
         const auto target = held ? P::WHOHITME : P::WHOIHIT;
-        smart_target(c, target);
+        set_hold_target(c, target);
         c->r[A0] = rd_long(c, c->r[A8] + target);
         set_result_flags(c, c->r[A0]);
         c->r[A14] = 32;
         wr_word(c, c->r[A0] + P::IMMOBILIZE_TIME, 32);
     } else if (move.style != Style::razor && move.style != Style::stop_first) {
-        smart_target(c, P::WHOIHIT);
+        set_hold_target(c, P::WHOIHIT);
     }
     if (!call_cpp<stop_endless_sound>(c)) return 1;
-    if (move.style == Style::stop_first) smart_target(c, P::WHOIHIT);
+    if (move.style == Style::stop_first) set_hold_target(c, P::WHOIHIT);
     c->r[A14] = try_arm ? break_arm : move.animation;
     set_result_flags(c, c->r[A14]);
     wr_long(c, c->r[A8] + P::SPECIAL_MOVE_ADDR, c->r[A14]);
@@ -158,19 +150,12 @@ int finish_input(gsp_t *c, const Combo &move)
 int read_input(gsp_t *c, const Combo &move, Wake step)
 {
     auto &r = c->r;
-    r[A11] = gsp_sub(c, r[A11], 1, 0);
-    if (!r[A11]) { native::hit(timeout); return check_mode(c, move); }
-    r[A0] = rd_long(c, r[A8] + P::SPECIAL_MOVE_ADDR);
-    set_result_flags(c, r[A0]);
-    if (r[A0]) { native::hit(busy); return check_mode(c, move); }
-
-    r[A0] = new_wrestler_switches(c) & ~(step == button ? move.ignored : 0u);
-    c->z = r[A0] == 0;
-    if (!r[A0]) { native::hit(waiting); return sleep(c, prcslp, 1, move.wakes[step]); }
-    if (gsp_sub(c, r[A0], step == button ? move.button_value : G::J_TOWARD, 0)) {
-        native::hit(wrong);
-        return check_mode(c, move);
-    }
+    const auto result = read_switch_edge(c, step == button ? move.button_value : G::J_TOWARD,
+                                         step == button ? move.ignored : 0u);
+    if (result == SwitchEdge::expired) { native::hit(timeout); return check_mode(c, move); }
+    if (result == SwitchEdge::pending) { native::hit(busy); return check_mode(c, move); }
+    if (result == SwitchEdge::waiting) { native::hit(waiting); return sleep(c, prcslp, 1, move.wakes[step]); }
+    if (result == SwitchEdge::wrong) { native::hit(wrong); return check_mode(c, move); }
     native::hit(accepted);
     if (step == button) return finish_input(c, move);
     if (step == first_toward) {

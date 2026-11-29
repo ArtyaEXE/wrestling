@@ -1171,3 +1171,13 @@ __blk429#ko_if_drone
 __blk429#set_pinable_bit
 check_raisearm_bit
 clear_opp_counts
+
+# REACT2.ASM reactions (src/game/reactions.cpp)
+hit_uprcut
+hit_combo_uprcut
+hit_lbowdrop
+hit_blbowdrop
+hit_grabhold
+hit_grabfling
+hit_gutpush
+hit_push

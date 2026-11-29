@@ -10,7 +10,8 @@ namespace P = eq::special;
 namespace W = eq::plyr;
 namespace D = eq::display;
 struct {
-    uint32_t list[3], shadow_image, salt_grow, salt_anim, salt_wake, world_x, sleeper, end;
+    uint32_t list[3], shadow_image, world_x, sleeper, end;
+    struct Projectile { uint32_t x, speed, height, gravity, rise, start, loop, wake; } projectiles[3];
 } effects;
 native::Probe salt_tick("yok_salt_spray: a tick"), salt_end("yok_salt_spray: the end"),
               linked("special object: added to collision list"), unlinked("special object: removed from collision list");
@@ -61,18 +62,20 @@ bool create_particle_sprite(gsp_t *c)
     return true;
 }
 
-int move_salt(gsp_t *c)
+int move_projectile(gsp_t *c, uint32_t wake)
 {
     native::hit(salt_tick);
     advance_particle(c);
     place_particle(c);
-    return sleep(c, effects.sleeper, 1, effects.salt_wake);
+    return sleep(c, effects.sleeper, 1, wake);
 }
 
-int start_salt(gsp_t *c)
+template<unsigned Id>
+int start_projectile(gsp_t *c)
 {
     const auto p = c->r[A13], wrestler = c->r[A11];
-    wr_word(c, p + P::SP_ID, 2);
+    const auto &shot = effects.projectiles[Id];
+    wr_word(c, p + P::SP_ID, Id);
     wr_long(c, p + P::SP_WRESPROC, wrestler);
     wr_word(c, p + P::SP_PLYR_SIDE, rd_word(c, wrestler + W::PLYR_SIDE));
     c->r[A0] = p;
@@ -80,47 +83,49 @@ int start_salt(gsp_t *c)
     if (!call_cpp<create_particle_sprite<false>>(c)) return 1;
     const bool flipped = (rd_word(c, wrestler + W::OBJ_CONTROL) & D::M_FLIPH) != 0;
     if (flipped) wr_word(c, p + P::SP_OBJCONTROL, rd_word(c, p + P::SP_OBJCONTROL) | D::M_FLIPH);
-    wr_long(c, p + P::SP_OBJ_XPOS, rd_long(c, wrestler + W::OBJ_XPOS) + ((flipped ? -54u : 54u) << 16));
-    wr_long(c, p + P::SP_OBJ_XVEL, (flipped ? -7u : 7u) << 16);
+    wr_long(c, p + P::SP_OBJ_XPOS, rd_long(c, wrestler + W::OBJ_XPOS) + ((flipped ? 0u - shot.x : shot.x) << 16));
+    wr_long(c, p + P::SP_OBJ_XVEL, (flipped ? 0u - shot.speed : shot.speed) << 16);
     wr_long(c, p + P::SP_OBJ_ZPOS, rd_long(c, wrestler + W::OBJ_ZPOS));
-    c->r[A3] = 91u << 16;
+    c->r[A3] = shot.height << 16;
     wr_long(c, p + P::SP_OBJ_YPOS, rd_long(c, wrestler + W::OBJ_YPOS) + c->r[A3]);
     wr_word(c, p + P::SP_INRING, rd_word(c, wrestler + W::INRING));
     wr_long(c, p + P::SP_GROUND_Y, rd_word(c, wrestler + W::GROUND_Y) << 16);
-    wr_long(c, p + P::SP_GRAVITY, 0x4800);
-    wr_long(c, p + P::SP_OBJ_YVEL, 0x30000);
+    wr_long(c, p + P::SP_GRAVITY, shot.gravity);
+    wr_long(c, p + P::SP_OBJ_YVEL, shot.rise);
     wr_long(c, p + P::SP_OBJ_ZVEL, 0);
     wr_word(c, p + P::SP_DIE, 0);
-    c->r[A9] = effects.salt_anim;
-    if (!call_cpp<change_particle_animation>(c, {{A0, effects.salt_grow}})) return 1;
-    return move_salt(c);
+    c->r[A4] = shot.start;
+    c->r[A9] = shot.loop;
+    if (!call_cpp<change_particle_animation>(c, {{A0, shot.start}})) return 1;
+    return move_projectile(c, shot.wake);
 }
 
-int wake_salt(gsp_t *c)
+template<bool Salt>
+int wake_projectile(gsp_t *c)
 {
     if (!call_cpp<animate_particle>(c, {{A0, c->r[A9]}})) return 1;
     const auto process = c->r[A13];
-    if (!rd_word(c, process + P::SP_DIE)) {
+    const auto dead = rd_word(c, process + P::SP_DIE);
+    if (!dead) {
         const auto center = rd_word(c, effects.world_x + 16) + 200;
         c->r[A1] = rd_word(c, process + P::SP_OBJ_XPOSINT);
         const auto delta = static_cast<int32_t>(center - c->r[A1]);
-        if (delta > -256 && delta < 256) return move_salt(c);
+        if (delta > -256 && delta < 256) return move_projectile(c, effects.projectiles[Salt ? 2 : 0].wake);
         // CMP 256 follows ABS before unlinking and may supply carry to the empty-list return.
         const auto distance = delta < 0 ? 0u - uint32_t(delta) : uint32_t(delta);
         gsp_sub(c, distance, 256, 0);
     }
     native::hit(salt_end);
-    c->r[A0] = process;
-    remove_collision_object(c);
+    // Combat unlinks a spirit before marking it dead. Off-screen spirits unlink themselves.
+    if (Salt || !dead) {
+        c->r[A0] = process;
+        remove_collision_object(c);
+    }
     if (!call_cpp<remove_foreground_object>(c, {{A0, rd_long(c, process + P::SP_OBJ)}})) return 1;
     return die(c, effects.end);
 }
 
-// Process-local fields from SPECIAL.ASM's STRUCTPD for impact and dizziness effects.
-constexpr uint32_t kX = eq::mproc::PDATA + 32, kY = kX + 32, kZ = kY + 32;
-constexpr uint32_t kOwner = kZ + 96, kStarTable = kOwner + 64;
-constexpr uint32_t kAnim = eq::mproc::PDATA, kXVelocity = kZ + 16, kYVelocity = kXVelocity + 32;
-constexpr uint32_t kFlags = kYVelocity + 32, kPalette = kOwner + 32;
+using namespace impact_fields;
 struct {
     uint32_t wake[2], after_tick[2], after_return;
 } impact;
@@ -224,24 +229,7 @@ int sprinkle_salt(gsp_t *c)
     c->r[A9] = child;
     wr_long(c, child + kAnim, rd_long(c, bucket.images + 32 * particle_random(c, 3)));
     wr_long(c, child + kPalette, bucket.palette);
-    const auto x = rd_word(c, owner + W::OBJ_XPOSINT), dx = rd_word(c, owner + W::DEBRIS_X);
-    const bool flip = rd_word(c, owner + W::OBJ_CONTROL) & D::M_FLIPH;
-    c->r[A4] = eq::sys::DMAWNZ | D::M_3D | (flip ? D::M_FLIPH : 0);
-    wr_long(c, child + kX, (flip ? x - dx : x + dx) << 16);
-    wr_word(c, child + kFlags, c->r[A4]);
-    const auto z = rd_word(c, owner + W::OBJ_ZPOSINT);
-    const auto y = rd_word(c, owner + W::OBJ_YPOSINT) + rd_word(c, owner + W::DEBRIS_Y);
-    c->r[A3] = z * eq::ring::Y_SCALE_MULTIPLIER - (y << 16);
-    wr_long(c, child + kY, c->r[A3]);
-    // The original compares the unshifted depth against a 16.16 limit, then writes its low word.
-    c->r[A2] = z | 0x1000;
-    if (rd_word(c, owner + W::INRING) && static_cast<int32_t>(c->r[A2]) <= (0x15ac << 16))
-        c->r[A2] -= 0x1e5u << 16;
-    if (rd_word(c, eq::gsp::HCOUNT) & 1) c->r[A2] += 5;
-    wr_word(c, child + kZ, c->r[A2]);
-    wr_long(c, child + kXVelocity, particle_random(c, 0x20000) - 0x10000);
-    c->r[A0] = gsp_sub(c, particle_random(c, 0x20000), 0x10000, 0);
-    wr_long(c, child + kYVelocity, c->r[A0]);
+    place_fountain_particle(c, child, owner);
     return sleep(c, effects.sleeper, 2, bucket.wake);
 }
 
@@ -298,6 +286,33 @@ int tick_stars(gsp_t *c)
 }
 } // namespace
 
+void write_impact_depth(gsp_t *c, uint32_t child, uint32_t owner, uint32_t z)
+{
+    // The original compares the unshifted depth against a 16.16 limit, then writes its low word.
+    c->r[A2] = z | 0x1000;
+    if (rd_word(c, owner + W::INRING) && static_cast<int32_t>(c->r[A2]) <= (0x15ac << 16))
+        c->r[A2] -= 0x1e5u << 16;
+    if (rd_word(c, eq::gsp::HCOUNT) & 1) c->r[A2] += 5;
+    wr_word(c, child + kZ, c->r[A2]);
+}
+
+void place_fountain_particle(gsp_t *c, uint32_t child, uint32_t owner)
+{
+    const auto x = rd_word(c, owner + W::OBJ_XPOSINT), dx = rd_word(c, owner + W::DEBRIS_X);
+    const bool flip = rd_word(c, owner + W::OBJ_CONTROL) & D::M_FLIPH;
+    c->r[A4] = eq::sys::DMAWNZ | D::M_3D | (flip ? D::M_FLIPH : 0);
+    wr_long(c, child + kX, (flip ? x - dx : x + dx) << 16);
+    wr_word(c, child + kFlags, c->r[A4]);
+    const auto z = rd_word(c, owner + W::OBJ_ZPOSINT);
+    const auto y = rd_word(c, owner + W::OBJ_YPOSINT) + rd_word(c, owner + W::DEBRIS_Y);
+    c->r[A3] = z * eq::ring::Y_SCALE_MULTIPLIER - (y << 16);
+    wr_long(c, child + kY, c->r[A3]);
+    write_impact_depth(c, child, owner, z);
+    wr_long(c, child + kXVelocity, particle_random(c, 0x20000) - 0x10000);
+    c->r[A0] = gsp_sub(c, particle_random(c, 0x20000), 0x10000, 0);
+    wr_long(c, child + kYVelocity, c->r[A0]);
+}
+
 bool create_particle_object(gsp_t *c) { return create_particle_sprite<false>(c); }
 bool create_particle_shadow(gsp_t *c) { return create_particle_sprite<true>(c); }
 
@@ -321,6 +336,7 @@ void bind_animation_particles(const Symbols &s)
     bind_process_lists(s);
     bind_random(s);
     bind_eye_particles(s);
+    bind_impact_emitters(s);
     bucket = {s("no_debris"), s("reduce_bog"), s("__blk318#salt_from_bucket"), s("impact_proc2"),
               s("__blk318#salt_exp_tbl"), s("SALTTR_P"), s("SPECIAL::__blk318.ok2s.wake")};
     stars = {s("dizzy_proc"), s("__blk249#dizzy_offsets"), s("__blk254#star_art"), s("SPECIAL::__blk254.loop.wake")};
@@ -360,7 +376,10 @@ bool register_particle_effects(const SymbolLookup &sym, std::string &error)
     bind_object_lists(s);
     bind_animation_particles(s);
     effects = {{s("plyr1_objlist"), s("plyr2_objlist"), s("neutral_objlist")}, s("PINSHAD1"),
-               s("salt_grow"), s("salt_anim"), s("SPECIAL::__blk546.inring.wake"), s("WORLDTLX"), s("PRCSLP"), s("SUCIDE")};
+               s("WORLDTLX"), s("PRCSLP"), s("SUCIDE"),
+               {{32, 7, 54, 0, 0, s("spirit_anim"), s("spirit_anim"), s("SPECIAL::__blk541.inring.wake")},
+                {2, 4, 46, 0, 0, s("reaper_grow"), s("reaper_anim"), s("SPECIAL::__blk541.inring.wake")},
+                {54, 7, 91, 0x4800, 0x30000, s("salt_grow"), s("salt_anim"), s("SPECIAL::__blk546.inring.wake")}}};
     impact = {{s("SPECIAL::__blk318.loop0.wake"), s("SPECIAL::__blk318.loop.wake")},
               {s("SPECIAL::__blk318#loop0.after_special_ani"), s("SPECIAL::__blk318#loop.after_special_ani")},
               s("__blk522#die")};
@@ -376,9 +395,17 @@ bool register_particle_effects(const SymbolLookup &sym, std::string &error)
         {s("delete_special_objlist"), [](gsp_t *c){ remove_collision_object(c); return returns(c); }},
         {s("sp_create_obj"), [](gsp_t *c){ return create_particle_sprite<false>(c) ? returns(c) : 1; }},
         {s("sp_create_shadow"), [](gsp_t *c){ return create_particle_sprite<true>(c) ? returns(c) : 1; }},
-        {s("yok_salt_spray"), start_salt}, {effects.salt_wake, wake_salt}
+        {s("init_special_objlist"), [](gsp_t *c){
+            c->r[A0] = 0;
+            c->z = 1;
+            for (auto list : effects.list) wr_long(c, list, 0);
+            return returns(c);
+        }},
+        {s("SPECIAL::und_spirit_pull"), start_projectile<0>}, {s("SPECIAL::und_spirit_push"), start_projectile<1>},
+        {effects.projectiles[0].wake, wake_projectile<false>},
+        {s("yok_salt_spray"), start_projectile<2>}, {effects.projectiles[2].wake, wake_projectile<true>}
     };
-    if (!error.empty()) return false;
+    if (!error.empty() || !register_impact_emitters(s)) return false;
     for (auto [address, fn] : entries) {
         if (!gsp_native_register(address, 1, fn, "SPECIAL: particle effects")) {
             error = "cannot register particle effects";

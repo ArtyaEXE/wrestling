@@ -329,7 +329,7 @@ struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 31> callbacks;
+std::array<AnimationCallback, 38> callbacks;
 
 template<bool (*F)(gsp_t *)> bool invoke_callback(gsp_t *c) { return call_cpp<F>(c); }
 
@@ -2287,6 +2287,13 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"check_raisearm_bit", invoke_callback<check_victory_pose>, entry<check_victory_pose>},
         {"clear_opp_counts", invoke_callback<clear_held_buttons>, entry<clear_held_buttons>},
         {"DO_EYES", invoke_callback<scatter_eyes>}, {"BROKEN_ARM_BLOOD", invoke_callback<broken_arm_blood>},
+        {"create_impact", invoke_callback<request_impact<ImpactKind::regular>>},
+        {"create_impact2", invoke_callback<request_impact<ImpactKind::fire_kick>>},
+        {"create_impact3", invoke_callback<request_impact<ImpactKind::fire_punch>>},
+        {"create_impact4", invoke_callback<request_impact<ImpactKind::uppercut>>},
+        {"create_impact5", invoke_callback<request_impact<ImpactKind::pin>>},
+        {"create_impact_salt", invoke_callback<request_impact<ImpactKind::salt>>},
+        {"create_impact_flykick", invoke_callback<request_impact<ImpactKind::flying_kick>>},
         {"create_bucket_salt", invoke_callback<request_salt_bucket>},
         {"HIT_THE_MAT", invoke_callback<play_heavy_landing>}, {"WALK_SOUND", invoke_callback<play_walking_step>},
         {"SMALL_RUN", invoke_callback<play_running_step>}, {"SMALL_BOUNCE", invoke_callback<play_small_bounce>},

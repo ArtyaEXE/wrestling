@@ -1,7 +1,24 @@
 #pragma once
 #include "game/game.h"
+#include "xlat/eq.h"
 
 namespace wwf::game {
+namespace impact_fields {
+// Process-local fields from SPECIAL.ASM's STRUCTPD for impact and dizziness effects.
+constexpr uint32_t kX = eq::mproc::PDATA + 32, kY = kX + 32, kZ = kY + 32;
+constexpr uint32_t kOwner = kZ + 96, kStarTable = kOwner + 64;
+constexpr uint32_t kAnim = eq::mproc::PDATA, kXVelocity = kZ + 16, kYVelocity = kXVelocity + 32;
+constexpr uint32_t kFlags = kYVelocity + 32, kPalette = kOwner + 32;
+}
+
+enum class ImpactKind { regular, fire_kick, fire_punch, uppercut, pin, salt, flying_kick };
+bool request_impact(gsp_t *c, ImpactKind kind);
+template<ImpactKind Kind> bool request_impact(gsp_t *c) { return request_impact(c, Kind); }
+void bind_impact_emitters(const Symbols &s);
+bool register_impact_emitters(const Symbols &s);
+void place_fountain_particle(gsp_t *c, uint32_t child, uint32_t owner);
+void write_impact_depth(gsp_t *c, uint32_t child, uint32_t owner, uint32_t z);
+
 void bind_sweat(const Symbols &s);
 void bind_animation_particles(const Symbols &s);
 void bind_eye_particles(const Symbols &s);

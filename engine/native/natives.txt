@@ -573,6 +573,31 @@ SPECIAL::__blk254.loop.wake
 create_bucket_salt
 __blk318#salt_from_bucket
 SPECIAL::__blk318.ok2s.wake
+create_impact
+create_impact2
+create_impact3
+create_impact4
+create_impact5
+create_impact_salt
+create_impact_flykick
+__blk318#head_fountain
+__blk318#head_fountain_kick
+SPECIAL::__blk318.cont.wake
+SPECIAL::__blk318.cont_k.wake
+__blk318#explosions
+__blk318#explosions2
+SPECIAL::__blk318.ok.wake
+explosions_salt
+SPECIAL::explosions_salt.wake
+SPECIAL::__blk497.ok.wake
+und_tombbits
+und_tombbits2
+SPECIAL::__blk1120.lp.wake
+SPECIAL::__blk1120.lp2.wake
+und_spirit_pull
+und_spirit_push
+SPECIAL::__blk541.inring.wake
+init_special_objlist
 
 # SPECIAL.ASM (src/native/special.cpp)
 ARE_WE_IN_RING

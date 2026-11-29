@@ -35,11 +35,12 @@ int check_salt()
     machine::Machine a, b;
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    for (const auto *shot : {"yok_salt_spray", "SPECIAL::und_spirit_pull", "SPECIAL::und_spirit_push"})
     for (int side : {-1, 0, 1}) for (bool flip : {false, true})
         for (int boundary : {-256, -255, 255, 256, 0}) {
             if (!prepare(a, side, flip) || !prepare(b, side, flip)) return 2;
-            auto entry = a.symbol("yok_salt_spray");
-            const auto wake = a.symbol("SPECIAL::__blk546.inring.wake");
+            auto entry = a.symbol(shot);
+            const auto wake = a.symbol(std::string(shot) == "yok_salt_spray" ? "SPECIAL::__blk546.inring.wake" : "SPECIAL::__blk541.inring.wake");
             for (unsigned frame = 0; frame < 150; ++frame) {
                 uint32_t next[] = {0, 0};
                 for (auto *m : {&a, &b}) {

@@ -1432,6 +1432,13 @@ CORR = {
         ('charge move cooldown', '3 * eq::display::TSEC', '2 * eq::display::TSEC'),
         ('charge move short cooldown', 'return sleep(c, prcslp, cooldown, cooldown_wake);', 'return sleep(c, prcslp, cooldown, move.wake);'),
     ],
+    'engine/src/game/hold_combos.cpp': [
+        ('hold window', 'r[A11] = 60;', 'r[A11] = 1;', 'hold combo: accepted input'),
+        ('hold final button', 'step == button ? move.button_value : G::J_TOWARD',
+         'step == button ? G::B_BLOCK : G::J_TOWARD', 'hold combo: queued attack'),
+        ('hold queued attack', 'wr_long(c, c->r[A8] + P::SPECIAL_MOVE_ADDR, c->r[A14]);',
+         'wr_long(c, c->r[A8] + P::SPECIAL_MOVE_ADDR, 0);', 'hold combo: queued attack'),
+    ],
     'engine/src/native/watchers.cpp': [
         ('pupwait none', '        c->r[A0] = gsp_sll(c, c->r[A0], 5);' + NL + '        c->r[A0] |= c->r[A1];', '        c->r[A0] = gsp_sll(c, c->r[A0], 4);' + NL + '        c->r[A0] |= c->r[A1];'),
         ('ws prefix val', '        c->r[A11] = mov(c, p.val);', '        c->r[A11] = mov(c, p.val + 1);'),

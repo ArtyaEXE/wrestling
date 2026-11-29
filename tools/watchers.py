@@ -21,11 +21,19 @@ INSN = re.compile(r"GSP_TRACE_INSN\(c, 0x[0-9A-F]+u\); (.*?)\s*/\* (.+?) \*/\s*$
 MODULES = ["BAM", "BRET", "DNK", "DOINK", "LEX", "RAZOR", "SHAWN", "TAKER", "YOKO"]
 
 
-def blocks(path):
+def blocks(path, hold_combo_gates=None):
     out = []
+    at_hold_combo = False
     for line in open(path, encoding="utf-8", errors="replace"):
+        if re.fullmatch(r"\s*/\* \w+_hdhold_combo[12] \*/\s*", line):
+            at_hold_combo = True
         m = CASE.search(line)
         if m:
+            if at_hold_combo and hold_combo_gates is not None:
+                # Each process begins with SLEEPK 1. Its return is the mode gate
+                # and the failure destination of all three WAITSWITCH_DWN steps.
+                hold_combo_gates.add(len(out) + 1)
+            at_hold_combo = False
             out.append([int(m.group(1), 16), int(m.group(2)), []])
             continue
         m = INSN.search(line)
@@ -95,11 +103,13 @@ def main():
         path = os.path.join(gen, f"gsp_{mod}.c")
         if not os.path.exists(path):
             continue
-        bs = blocks(path)
+        gate_indices = set()
+        bs = blocks(path, gate_indices)
+        ported = {bs[i][0] for i in gate_indices}
         n = 0
         for k in range(len(bs)):
             r = match(bs, k)
-            if r:
+            if r and r[6] not in ported:
                 pre = prefix(bs, k)
                 if pre:
                     pres.append((pre, len(rows)))

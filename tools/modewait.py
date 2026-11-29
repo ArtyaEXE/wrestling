@@ -71,7 +71,10 @@ def main():
         path = os.path.join(gen, f"gsp_{mod}.c")
         if not os.path.exists(path):
             continue
-        found = chains(blocks(path))
+        gate_indices = set()
+        bs = blocks(path, gate_indices)
+        ported = {bs[i][0] for i in gate_indices}
+        found = [r for r in chains(bs) if r[1] not in ported]
         rows += [(mod, r) for r in found]
         print(f"{mod}: {len(found)} wait loops")
     ops, blks, lines = [], [], []

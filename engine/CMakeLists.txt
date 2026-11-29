@@ -102,6 +102,7 @@ add_library(wwf_runtime OBJECT
   src/game/credit_panel.cpp
   src/game/win_streak.cpp
   src/game/cmos.cpp
+  src/game/hold_combos.cpp
   src/native/watchers.cpp
   src/game/meter_watch.cpp
   src/game/meter_display.cpp

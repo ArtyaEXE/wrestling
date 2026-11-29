@@ -370,6 +370,14 @@ bool create_dizzy_process(gsp_t *c)
     return true;
 }
 
+bool init_special_collision_lists(gsp_t *c)
+{
+    c->r[A0] = 0;
+    c->z = 1;
+    for (auto list : effects.list) wr_long(c,list,0);
+    return true;
+}
+
 bool register_particle_effects(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
@@ -395,12 +403,7 @@ bool register_particle_effects(const SymbolLookup &sym, std::string &error)
         {s("delete_special_objlist"), [](gsp_t *c){ remove_collision_object(c); return returns(c); }},
         {s("sp_create_obj"), [](gsp_t *c){ return create_particle_sprite<false>(c) ? returns(c) : 1; }},
         {s("sp_create_shadow"), [](gsp_t *c){ return create_particle_sprite<true>(c) ? returns(c) : 1; }},
-        {s("init_special_objlist"), [](gsp_t *c){
-            c->r[A0] = 0;
-            c->z = 1;
-            for (auto list : effects.list) wr_long(c, list, 0);
-            return returns(c);
-        }},
+        {s("init_special_objlist"), [](gsp_t *c){ init_special_collision_lists(c); return returns(c); }},
         {s("SPECIAL::und_spirit_pull"), start_projectile<0>}, {s("SPECIAL::und_spirit_push"), start_projectile<1>},
         {effects.projectiles[0].wake, wake_projectile<false>},
         {s("yok_salt_spray"), start_projectile<2>}, {effects.projectiles[2].wake, wake_projectile<true>}

@@ -1,5 +1,6 @@
 // PROGRESS.ASM: the match ladder doors, block images, palettes and scrolling.
 #include "game/sound_effects.h"
+#include "game/match_setup.h"
 #include "game/palette.h"
 #include "game/held_controls.h"
 #include "game/mproc.h"
@@ -213,16 +214,18 @@ constexpr uint32_t kNormalDelay = 20, kFastDelay = 200 / kNormalDelay;
 Probe start_open("OPEN_PROGRESS_SCREEN: open"), start_close("CLOSE_PROGRESS_SCREEN: close"),
     fast("CLOSE_PROGRESS_SCREEN: fast"), impact("CLOSE_PROGRESS_SCREEN: chips and shake");
 
-int reset_renderer(gsp_t *c)
+} // namespace
+
+bool reset_ladder_renderer(gsp_t *c)
 {
     c->r[A0] = door.renderer;
     c->n = c->r[A0] >> 31;
     c->z = c->v = 0;
     wr_long(c, door.display, c->r[A0]);
-    return returns(c);
+    return true;
 }
 
-int open_screen(gsp_t *c)
+int open_ladder_screen(gsp_t *c)
 {
     hit(start_open);
     if (!call_cpp<play_sound_effect>(c, {{A0, 16}})) return 1;
@@ -231,6 +234,7 @@ int open_screen(gsp_t *c)
     return open_slide(c);
 }
 
+namespace {
 int return_to_process(gsp_t *c, uint32_t following_pc)
 {
     c->pc = rd_long(c, c->r[A12]);
@@ -248,7 +252,9 @@ int finish_open(gsp_t *c)
     wr_long(c, top, 0);
     wr_long(c, bottom, 0);
     wr_word(c, door.ignore, 0);
-    return return_to_process(c, door.close);
+    return_to_process(c, door.close);
+    resume_match_after_open(c);
+    return 1;
 }
 
 // A8 and A9 are the slide count and speed retained by the scheduler across each tick.
@@ -351,8 +357,8 @@ bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
     prcslp = s("PRCSLP");
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
-        {s("RESETUP_PROGRESS"), reset_renderer, "RESETUP_PROGRESS"},
-        {s("OPEN_PROGRESS_SCREEN"), open_screen, "OPEN_PROGRESS_SCREEN"}, {door.close, close_screen, "CLOSE_PROGRESS_SCREEN"},
+        {s("RESETUP_PROGRESS"), [](gsp_t *c){ reset_ladder_renderer(c); return returns(c); }, "RESETUP_PROGRESS"},
+        {s("OPEN_PROGRESS_SCREEN"), open_ladder_screen, "OPEN_PROGRESS_SCREEN"}, {door.close, close_screen, "CLOSE_PROGRESS_SCREEN"},
         {opening_tick, slide_wake, "OPEN_PROGRESS_SCREEN: slide wake"},
         {opening_finish, finish_open, "OPEN_PROGRESS_SCREEN: return"},
         {door.slide_wake, close_slide_wake, "CLOSE_PROGRESS_SCREEN: slide wake"},

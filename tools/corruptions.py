@@ -7,6 +7,25 @@ import sys
 root = 'd:/Dev/WWF/arcade/'
 NL = '\n'
 CORR = {
+    'engine/src/game/match_setup.cpp': [
+        ('match setup second controller', 'const unsigned slot = (r[A0] & 1) ? 0 : 1;', 'const unsigned slot = 0;'),
+        ('match setup opponent side', 'r[A9] = (r[A14] & 1) ? P::PSIDE_PLYR2 : P::PSIDE_PLYR1;', 'r[A9] = P::PSIDE_PLYR2;'),
+        ('match setup demo lineup', 'r[A9] = P::PSIDE_PLYR2;\n            r[A4]', 'r[A9] = P::PSIDE_PLYR1;\n            r[A4]'),
+        ('match setup partner flag', 'wr_word(c,setup.buddy_checked,1);', 'wr_word(c,setup.buddy_checked,0);'),
+        ('match setup partner order', 'save_register(c,r[A0]);\n        save_register(c,r[A1]);', 'save_register(c,r[A1]);\n        save_register(c,r[A0]);'),
+        ('match setup rumble team', 'P::PSIDE_PLYR2-r[A14]', 'P::PSIDE_PLYR2'),
+        ('match setup rumble next', 'setup.final_ptr,r[A0]+16', 'setup.final_ptr,r[A0]+8'),
+        ('match setup last ladder', 'setup.final_lineup+24', 'setup.final_lineup+8'),
+        ('match setup crowd audio', '0x55ab+5,0xff00,2065', '0x55ab+5,0xff00,2066'),
+        ('match setup first intro', '{{A0,0x1fa}}', '{{A0,0x1fb}}'),
+        ('match setup wrestler counter', 'if (c->r[A14] || eight_on_one(c))', 'if (c->r[A14])'),
+        ('match setup rope order', 'G::ROPE_LEFT,G::ROPE_RIGHT', 'G::ROPE_RIGHT,G::ROPE_LEFT'),
+        ('match setup no finish reset', 'setup.pins[1],setup.finish', 'setup.pins[1],setup.pins[0]'),
+        ('match setup message flash', 'setup.messages,setup.combo_flash', 'setup.messages,setup.message'),
+        ('match setup meter delay', '(side ? 14 : 10)*60', '(side ? 13 : 10)*60'),
+        ('match setup demo meters', 'r[A9] = 3;', 'r[A9] = 2;'),
+        ('match setup intro pause', 'sleep(c,setup.sleep,2,setup.wake_meters)', 'sleep(c,setup.sleep,3,setup.wake_meters)'),
+    ],
     'engine/src/game/round_reset.cpp': [
         ('round preparation shadow slots', 'G::NUM_WRES*G::MAX_PIECES', 'G::NUM_WRES*G::MAX_PIECES-1'),
         ('round preparation process index', 'slot << 5,data.players', 'slot << 4,data.players'),

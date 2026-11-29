@@ -32,6 +32,8 @@ bool counter_call(gsp_t *c, uint32_t caller)
     return true;
 }
 
+} // namespace
+
 bool choose_buddies(gsp_t *c)
 {
     auto &r = c->r;
@@ -54,6 +56,7 @@ bool choose_buddies(gsp_t *c)
     return true;
 }
 
+namespace {
 bool loser_voice(gsp_t *c)
 {
     auto &r = c->r;

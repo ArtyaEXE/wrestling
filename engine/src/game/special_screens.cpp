@@ -111,6 +111,8 @@ int open_backdrop(gsp_t *c)
     return 1;
 }
 
+} // namespace
+
 bool init_skirts(gsp_t *c)
 {
     c->r[A9] = skirts.destinations;
@@ -122,6 +124,7 @@ bool init_skirts(gsp_t *c)
     return true;
 }
 
+namespace {
 int apply_skirts(gsp_t *c, bool retry)
 {
     do {

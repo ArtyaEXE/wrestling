@@ -1,4 +1,5 @@
 // UTIL.ASM: WIPEOUT runs across two changes of dirqtimer. dirq_wait services the normal frame boundary.
+#include "game/match_setup.h"
 #include "game/palette.h"
 #include "game/screen_wipe.h"
 #include "game/display.h"
@@ -14,6 +15,7 @@ struct {
     uint32_t first, last, timer, wait, display_init, clear_bits, flip, page, speed, sound, sky, syscopy;
     std::array<uint32_t,7> clear;
 } wipe;
+struct { uint32_t start, parent, clear_return, display; } match_wipe;
 
 int wait_for_display(gsp_t *c, uint32_t return_pc)
 {
@@ -23,13 +25,8 @@ int wait_for_display(gsp_t *c, uint32_t return_pc)
     return 1;
 }
 
-void reset_display(gsp_t *c)
+void clear_world(gsp_t *c)
 {
-    if (!call(c, wipe.display_init)) return; // TODO(6.3): engine display op
-    gsp_push(c, gsp_get_st(c));
-    c->st_rest &= ~GSP_ST_IE;
-    if (!call_cpp<init_palettes>(c)) return;
-    gsp_set_st(c, gsp_pop(c));
     for (auto address : wipe.clear) wr_word(c, address, 0);
     wr_word(c, wipe.speed, eq::display::OWSPD);
     if (!call_cpp<remove_masked_processes>(c, {{A0, 0}, {A1, 0}})) return;
@@ -45,6 +42,16 @@ void reset_display(gsp_t *c)
     c->st_rest |= enabled;
     wait_for_display(c, wipe.last);
 }
+
+void reset_display(gsp_t *c)
+{
+    if (!call(c, wipe.display_init)) return; // TODO(6.3): engine display op
+    gsp_push(c, gsp_get_st(c));
+    c->st_rest &= ~GSP_ST_IE;
+    if (!call_cpp<init_palettes>(c)) return;
+    gsp_set_st(c, gsp_pop(c));
+    clear_world(c);
+}
 } // namespace
 
 void bind_screen_wipe(const Symbols &s, WipeCaller caller, const char *entry, const char *return_symbol, gsp_native_fn resume)
@@ -59,6 +66,20 @@ void bind_screen_wipe(const Symbols &s, WipeCaller caller, const char *entry, co
     callers[static_cast<unsigned>(caller)] = {s(return_symbol), s(entry), resume};
 }
 
+void bind_match_wipe(const Symbols &s)
+{
+    match_wipe = {s("start_match"), s("WRESTLE::start_match.after_special_wipeout"),
+                  s("UTIL::SPECIAL_WIPEOUT.after_wipeout2"), s("SPECIAL_DISPLAY_INIT")};
+}
+
+int begin_match_wipe(gsp_t *c)
+{
+    gsp_push(c,match_wipe.parent);
+    gsp_push(c,match_wipe.clear_return);
+    clear_world(c);
+    return 1;
+}
+
 int begin_screen_wipe(gsp_t *c, WipeCaller caller)
 {
     gsp_push(c, callers[static_cast<unsigned>(caller)].pc);
@@ -71,6 +92,16 @@ bool resume_screen_wipe(gsp_t *c)
     const auto phase = rd_long(c, c->r[SP]);
     if (phase != wipe.first && phase != wipe.last) return false;
     const auto parent = rd_long(c, c->r[SP] + 32);
+    if (phase == wipe.last && parent == match_wipe.clear_return &&
+        rd_long(c,c->r[SP]+64) == match_wipe.parent && gsp_native_find(match_wipe.start)) {
+        gsp_pop(c); // dirq_wait
+        gsp_pop(c); // WIPEOUT2
+        if (jump(c,match_wipe.display)) {
+            gsp_pop(c); // SPECIAL_DISPLAY_INIT shares SPECIAL_WIPEOUT's return.
+            finish_match_wipe(c);
+        }
+        return true;
+    }
     for (const auto &caller : callers) {
         if (caller.pc != parent || !caller.fn || !gsp_native_find(caller.entry)) continue;
         gsp_pop(c); // dirq_wait returned after the actual display interrupt.

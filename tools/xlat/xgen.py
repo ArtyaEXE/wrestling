@@ -203,11 +203,12 @@ def guest_call_returns(asm):
                     'loop_rounds_off': ('delobja8', 'delobj'), '__blk375#a3set': 'beginobjp',
                     '__blk375#skip_do_rounds': 'wait_on_butn', '__blk375#offscr_loop': 'kill'},
         'special': {'create_text_line': 'generic_display', '__blk318#loop': 'special_ani', '__blk318#loop0': 'special_ani'},
-        'wrestle': {'mainlp': 'process_dispatch'},
+        'wrestle': {'mainlp': 'process_dispatch', 'start_match': 'special_wipeout',
+                    'meter_pointers_set': 'open_progress_screen'},
         'wrestle2': {'__blk224#begin_obj': 'beginobj', 'update_timer': 'change_image', '__blk446#ok2': 'change_image',
                      '__blk459#no_adj': 'beginobjp', '__blk459#wc_loop': 'change_image', '__blk459#wc_exit': 'delobja8'},
         'display': {'beginobj_tbl': 'beginobj', 'beginobjw_tbl': 'beginobjw'},
-        'util': {'wipeout': 'dirq_wait', 'wipeout2': 'dirq_wait'},
+        'util': {'special_wipeout': 'wipeout2', 'wipeout': 'dirq_wait', 'wipeout2': 'dirq_wait'},
         'select': {'select_screen': 'wipeout', 'pin_speed_in_case': 'wipeout'},
         'attract': {'generic_display': 'wipeout', 'dcs_logo': 'wipeout', 'show_hstd': ('print_inter', 'blow_0_to_1'),
                     'just_wait_i': ('wait_on_butn', 'print_beaten', 'blow_0_to_1'),
@@ -225,7 +226,7 @@ def guest_call_returns(asm):
                 label = st.arg
             elif label and st.kind == 'insn':
                 op, args = st.arg
-                is_call = op in ('call', 'callr', 'calla') or (mod.name.lower() in ('special', 'award', 'attract', 'lifebar', 'taker') and op == 'jauc')
+                is_call = op in ('call', 'callr', 'calla') or (mod.name.lower() in ('special', 'award', 'attract', 'lifebar', 'taker', 'wrestle') and op == 'jauc')
                 if not is_call and not (mod.name.lower() == 'ropes' and op == 'exgpc'):
                     continue
                 selected = calls.get(label.lower(), ())

@@ -168,6 +168,10 @@ slide_offscr
 WRESTLE2::__blk224.norum.wake
 WRESTLE2::__blk224.cont.wake
 WRESTLE2::__blk224.dont_bother.wake
+start_match
+WRESTLE::__blk363.marked_snd.wake1
+WRESTLE::__blk363.marked_snd.wake2
+WRESTLE::INTRO_DONE.wake
 __blk363#loop
 WRESTLE::__blk363.no_bg.wake
 WRESTLE::__blk363.wait.wake

@@ -372,6 +372,8 @@ uint32_t find_other_process(gsp_t *c, uint32_t id, uint32_t mask)
 
 bool insert_process_before(gsp_t *c) { return allocate_process(c, Allocation::before); }
 
+bool create_special_process(gsp_t *c) { return allocate_process(c, Allocation::special); }
+
 bool create_process(gsp_t *c) { return allocate_process(c, Allocation::after); }
 
 bool transfer_process(gsp_t *c)
@@ -401,7 +403,7 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
         {s("EXISTP"), [](gsp_t *c) { find_other_process(c, c->r[A0], c->r[A1]); return returns(c); }},
         {s("GETPRC"), [](gsp_t *c) { return create_process(c) ? returns(c) : 1; }},
         {s("GETPRC_INSERT"), [](gsp_t *c) { return insert_process_before(c) ? returns(c) : 1; }},
-        {s("GETSPRC"), [](gsp_t *c) { return allocate_process(c, Allocation::special) ? returns(c) : 1; }},
+        {s("GETSPRC"), [](gsp_t *c) { return create_special_process(c) ? returns(c) : 1; }},
         {s("XFERPROC"), [](gsp_t *c) { return transfer_process(c) ? returns(c) : 1; }},
         {s("PRCSLP"), [](gsp_t *c) { c->r[A7] = gsp_pop(c); return save_sleep(c); }},
         {s("PRCLSP"), save_sleep}, {s("prcd1"), [](gsp_t *c) { dispatch_next(c); return 1; }},

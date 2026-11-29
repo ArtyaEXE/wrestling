@@ -230,16 +230,18 @@ struct {
 Probe new_wrestler("CREATE_TEMP_WRESTLER: process"), new_piece("CREATE_TEMP_WRESTLER: body piece"),
     spare_slot("SORT_OUT_WRESTLER_NUM: skip spare");
 
-int roster_number(gsp_t *c)
+} // namespace
+
+void choose_lineup_wrestler(gsp_t *c)
 {
     c->r[A11] = c->r[A4] & 0xff;
     if (!gsp_sub(c, c->r[A11], 7, 0)) {
         hit(spare_slot);
         c->r[A11] = gsp_add(c, c->r[A11], 1, 0);
     }
-    return returns(c);
 }
 
+namespace {
 int create_temp_wrestler(gsp_t *c)
 {
     hit(new_wrestler);
@@ -320,7 +322,7 @@ bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)
                 s("del_progress_icon"), s("PROGRESS::MOVE_PROGRESS.wake"), s("PROGRESS::STILL_PROGRESS.wake")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
-        {s("SORT_OUT_WRESTLER_NUM"), roster_number, "SORT_OUT_WRESTLER_NUM"},
+        {s("SORT_OUT_WRESTLER_NUM"), [](gsp_t *c){ choose_lineup_wrestler(c); return returns(c); }, "SORT_OUT_WRESTLER_NUM"},
         {s("CREATE_TEMP_WRESTLER"), create_temp_wrestler, "CREATE_TEMP_WRESTLER"},
         {s("RUNNING_MAN"), place_wrestler<Role::Runner>, "RUNNING_MAN"},
         {s("DEAD_BODIES"), place_wrestler<Role::Defeated>, "DEAD_BODIES"},

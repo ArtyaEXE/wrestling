@@ -153,6 +153,8 @@ void update_links(gsp_t *c)
     set_field_long(c, P::ATTACH_PROC, 0);
 }
 
+} // namespace
+
 void init_joystat(gsp_t *c)
 {
     wr_word(c, J.round_tickcount, 0);
@@ -170,6 +172,7 @@ void init_joy_dtime(gsp_t *c)
     set_result_flags(c, entries);
 }
 
+namespace {
 // The controls' history for the secret moves: per wrestler the last 16 events (newest first), each a long of the
 // round's tick (high word) and the stick (low 4 bits: up, down, toward, away - flipped when facing left; bits 10-11:
 // the real left/right) plus at most one button (bits 4-8). An event is recorded when the stick changes, and for each

@@ -148,6 +148,8 @@ int wait_for_announcer(gsp_t *c)
 }
 } // namespace
 
+int first_match_tick(gsp_t *c) { return tick(c); }
+
 bool register_game_loop(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};

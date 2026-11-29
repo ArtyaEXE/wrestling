@@ -44,6 +44,8 @@ bool set_player_pointer(gsp_t *c)
     return true;
 }
 
+} // namespace
+
 bool count_extra_wrestlers(gsp_t *c)
 {
     auto &r = c->r;
@@ -59,7 +61,7 @@ bool count_extra_wrestlers(gsp_t *c)
     return true;
 }
 
-bool position_scroller(gsp_t *c)
+bool position_match_camera(gsp_t *c)
 {
     wr_long(c,data.left,(R::RING_X_CENTER-200) << 16);
     c->r[A14] = rd_word(c,data.opponents);
@@ -72,6 +74,7 @@ bool position_scroller(gsp_t *c)
     return true;
 }
 
+namespace {
 bool reset_special_watchdogs(gsp_t *c)
 {
     auto &r = c->r;
@@ -136,6 +139,9 @@ bool reset_round(gsp_t *c)
     return call_cpp<count_extra_wrestlers>(c);
 }
 }
+
+bool clear_match_processes(gsp_t *c) { return clear_processes(c); }
+bool publish_created_player(gsp_t *c) { return set_player_pointer<true>(c); }
 
 bool set_current_player_pointer(gsp_t *c) { return set_player_pointer<false>(c); }
 
@@ -202,7 +208,7 @@ bool register_round_reset(const SymbolLookup &sym, std::string &error)
     const std::pair<uint32_t,gsp_native_fn> routines[] = {
         {s("CLEAR_PROCESSES"),entry<clear_processes>}, {s("set_process_ptr"),entry<set_player_pointer<false>>},
         {s("set_process_ptr2"),entry<set_player_pointer<true>>}, {s("init_reduce_bog"),entry<count_extra_wrestlers>},
-        {s("init_scroller"),entry<position_scroller>}, {s("reset_smoves"),entry<reset_special_watchdogs>},
+        {s("init_scroller"),entry<position_match_camera>}, {s("reset_smoves"),entry<reset_special_watchdogs>},
         {s("ani_init"),entry<init_wrestler_animation>}, {s("reset_start"),entry<place_starting_wrestler>},
         {s("reset_wrestle"),entry<reset_wrestler<false>>}, {s("reset_wrestle2"),entry<reset_wrestler<true>>},
         {s("reset_for_round"),entry<reset_round<false>>}, {s("reset_for_round2"),entry<reset_round<true>>},

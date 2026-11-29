@@ -1073,10 +1073,6 @@ TAKER::lp?220.wake
 TAKER::__blk213.is_p1.wake
 TAKER::__blk213.fdone_wait.wake
 
-# watchers.cpp: WAITSWITCH_DWN instances (tables from tools/watchers.py)
-
-# watchers.cpp: mode wait loops (tables from tools/modewait.py)
-
 # AWARD powerup processes and their input waits.
 powerup_check
 player_powerup_checker

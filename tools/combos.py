@@ -18,7 +18,6 @@ import collections
 import os
 import re
 import sys
-import watchers
 from pathlib import Path
 
 WRESTLERS = {'BAM': 'BAM.ASM', 'BRET': 'BRET.ASM', 'DOINK': 'DOINK.ASM', 'LEX': 'LEX.ASM', 'RAZOR': 'RAZOR.ASM',
@@ -90,25 +89,34 @@ def secret_tables(path):
     return combos
 
 
+# Read the expanded WAITSWITCH_DWN macro in the original program. Its three
+# failure branches share the process's retry label, which groups its steps.
+SWITCH_STEP = re.compile(
+    r'^movk 1,a0\ncalla PRCSLP\ndec a11\njrz (?P<retry>[^\n]+)\n'
+    r'move \*a8\(SPECIAL_MOVE_ADDR\),a0,L\njrnz (?P=retry)\n'
+    r'move \*a8\(BUT_VAL_DOWN\),a0\nsll 4,a0\nmove \*a8\(STICK_REL_NEW\),a1\n'
+    r'or a1,a0\nandni [^\n]+,a0\njrz [^\n]+\ncmpi (?P<buttons>[^,\n]+),a0\njrne (?P=retry)$',
+    re.MULTILINE)
+
+
 def watcher_combos(gen):
     groups = collections.OrderedDict()
-    # Keep accepting a full watcher table exported by earlier versions. The
-    # in-tree table now covers only the remaining legacy handlers.
     source = Path(gen)
+    root = Path(__file__).resolve().parents[1]
+    # Older build commands pass the path where the partial runtime table lived.
+    if source.resolve() == root / 'engine/src/native/watchers_tables.inc':
+        source = root / 'build/engine/xlat'
     if source.is_file():
-        if source.resolve() == (Path(__file__).resolve().parents[1] / 'engine/src/native/watchers_tables.inc'):
-            gen = Path(__file__).resolve().parents[1] / 'build/engine/xlat'
-        else:
-            pattern = r'\{(?:0x[0-9A-F]+u, ){6}0x([0-9A-F]+)u, 0x[0-9A-F]+u, 0x([0-9A-F]+)u, "(\w+)"\}'
-            for fail, value, mod in re.findall(pattern, source.read_text()):
-                groups.setdefault((mod, fail), []).append(int(value, 16))
-            return group_steps(groups)
-    for mod in WRESTLERS:
-        blocks = watchers.blocks(os.path.join(gen, f'gsp_{mod}.c'))
-        for index in range(len(blocks)):
-            row = watchers.match(blocks, index)
-            if row:
-                groups.setdefault((mod, row[6]), []).append(row[8])
+        # Support full tables previously exported by this toolchain.
+        pattern = r'\{(?:0x[0-9A-F]+u, ){6}0x([0-9A-F]+)u, 0x[0-9A-F]+u, 0x([0-9A-F]+)u, "(\w+)"\}'
+        for fail, value, mod in re.findall(pattern, source.read_text()):
+            groups.setdefault((mod, fail), []).append(int(value, 16))
+    else:
+        for mod in WRESTLERS:
+            text = (source / f'gsp_{mod}.c').read_text(encoding='utf-8')
+            asm = '\n'.join(re.findall(r'GSP_TRACE_INSN[^\n]*?/\* (.*?) \*/', text))
+            for match in SWITCH_STEP.finditer(asm):
+                groups.setdefault((mod, match['retry']), []).append(ev(match['buttons']))
     return group_steps(groups)
 
 

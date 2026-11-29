@@ -1655,13 +1655,6 @@ CORR = {
         ('Shawn reverses while dying', 'try_arm && held && load_word(c, P::I_WILL_DIE, A14)',
          'try_arm && held && load_word(c, P::IMMOBILIZE_TIME, A14)', 'shn_hdhold_combo1'),
     ],
-    'engine/src/native/watchers.cpp': [
-        ('pupwait none', '        c->r[A0] = gsp_sll(c, c->r[A0], 5);' + NL + '        c->r[A0] |= c->r[A1];', '        c->r[A0] = gsp_sll(c, c->r[A0], 4);' + NL + '        c->r[A0] |= c->r[A1];'),
-        ('ws prefix val', '        c->r[A11] = mov(c, p.val);', '        c->r[A11] = mov(c, p.val + 1);'),
-        ('ws shift', '    c->r[A0] = gsp_sll(c, c->r[A0], 4);' + NL + '    c->r[A1] = mov_ld(c, c->r[A8] + STICK_REL_NEW, 0);', '    c->r[A0] = gsp_sll(c, c->r[A0], 3);' + NL + '    c->r[A1] = mov_ld(c, c->r[A8] + STICK_REL_NEW, 0);'),
-        ('ws timeout', '    c->r[A11] = gsp_sub(c, c->r[A11], 1, 0);                        // dec a11', '    c->r[A11] = gsp_sub(c, c->r[A11], 2, 0);'),
-        ('mw jz', '                if (c->z) target = o.x;', '                if (!c->z) target = o.x;'),
-    ],
     'engine/src/native/anim.cpp': [
         ('waitrel flip', '        c->r[A14] |= 0x10;                                          // M_FLIPH', '        c->r[A14] |= 0x20;'),
     ],

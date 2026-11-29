@@ -10,6 +10,7 @@
 #include "xlat/eq.h"
 
 namespace wwf::game {
+bool register_special_screens(const Symbols &s);
 bool resume_round_button_wait(gsp_t *c, uint32_t parent);
 bool resume_dcs_logo(gsp_t *c, uint32_t parent);
 namespace {
@@ -193,7 +194,7 @@ bool register_attract_scenes(const SymbolLookup &sym, std::string &error)
         {scene.draw, draw_wrestlers}, {scene.slide, slide_background}, {s("ck_octopus2"), start_code},
         {scene.code_wake, check_code}, {s("MAKE_TEXT_MOVE"), make_text_move}, {scene.text_wake, rotate_step}
     };
-    if (!error.empty()) return false;
+    if (!error.empty() || !register_special_screens(s)) return false;
     for (const auto &[addr, fn] : entries)
         if (!gsp_native_register(addr, 1, fn, "attract screen process")) {
             error = "cannot register attract screen process";

@@ -144,6 +144,7 @@ add_library(wwf_runtime OBJECT
   src/game/arena_flashes.cpp
   src/game/match_prompt.cpp
   src/game/match_choice.cpp
+  src/game/special_screens.cpp
   src/game/attract_scenes.cpp
   src/game/cabinet_input.cpp
   src/game/credit_screen.cpp

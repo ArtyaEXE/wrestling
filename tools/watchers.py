@@ -33,6 +33,8 @@ def blocks(path, ported_gates=None):
             gate_offset = 1  # Toss watchers rearm directly after their entry sleep.
         elif line.strip() in ("/* rzr_sliding_rug */", "/* shn_sliding_kicktoss */",):
             gate_offset = 1
+        elif line.strip() in ("/* und_spirit_push */", "/* und_spirit_pull */",):
+            gate_offset = 1
         elif line.strip() == "/* hrt_roll_uppercut */":
             gate_offset = 0  # Bret retries from the initial sleep itself.
         m = CASE.search(line)

@@ -232,6 +232,7 @@ void read_pressed_buttons(gsp_t *c)
 void bind_held_controls(const Symbols &s)
 {
     A.switches_down = s("switches_down");
+    A.switches_up = s("switches_up");
     inputs = {s("but_offs"), s("but_offs2"), s("joy_offs"), s("switches_cur"), s("PSTATUS")};
 }
 

@@ -350,6 +350,10 @@ get_process_ptr
 ck_any_teammates
 ck_live_teammates
 get_punch_dtime
+init_joy_dtime
+init_joystat
+update_joystat
+count_button_presses
 update_joy_dtime
 get_but_val_cur
 get_but_val_down

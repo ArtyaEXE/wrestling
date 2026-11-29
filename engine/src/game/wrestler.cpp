@@ -37,7 +37,7 @@ struct Addr {
         match_time;
     uint32_t prcslp, reset_start, choose_pal, ani_init, init_smoves, set_collision_boxes,
         drone_calcskill, calc_closest, calc_closest2, are_we_in_ring, confine_wrestler, confine_wrestler_fix1,
-        confine_wrestler_fix2, drone_main, update_joystat, count_button_presses, keep_onscreen, wrestler_veladd,
+        confine_wrestler_fix2, drone_main, keep_onscreen, wrestler_veladd,
         animate_wrestler, move_wrestler, overlap_collision, master_keep_attached, set_wrestler_xflip;
     uint32_t shadow_p, first_image;
     uint32_t start, wake_first, wake_tick;  // the entry and the two places the process wakes at
@@ -45,7 +45,7 @@ struct Addr {
 
 // The controls' history (update_joystat).
 struct Joy {
-    uint32_t halt, round_tickcount, wrest_joystat, xflip_table, get_stick_up, get_stick_down, get_buttons_down;
+    uint32_t halt, round_tickcount, wrest_joystat, xflip_table, durations;
 } J;
 
 // Choosing the opponent (calc_closest).
@@ -147,6 +147,23 @@ void update_links(gsp_t *c)
     set_field_long(c, P::ATTACH_PROC, 0);
 }
 
+void init_joystat(gsp_t *c)
+{
+    wr_word(c, J.round_tickcount, 0);
+    constexpr uint32_t entries = 16 * G::NUM_WRES;
+    for (uint32_t i = 0; i < entries; ++i) wr_long(c, J.wrest_joystat + 32 * i, 0);
+    left_as(c, {{A0, 0}, {A1, J.wrest_joystat + 32 * entries}, {A2, 0}});
+    set_result_flags(c, entries);
+}
+
+void init_joy_dtime(gsp_t *c)
+{
+    constexpr uint32_t entries = 9 * G::NUM_WRES;
+    for (uint32_t i = 0; i < entries; ++i) wr_word(c, J.durations + 16 * i, 0);
+    left_as(c, {{A0, 0}, {A1, J.durations + 16 * entries}, {A2, 0}});
+    set_result_flags(c, entries);
+}
+
 // The controls' history for the secret moves: per wrestler the last 16 events (newest first), each a long of the
 // round's tick (high word) and the stick (low 4 bits: up, down, toward, away - flipped when facing left; bits 10-11:
 // the real left/right) plus at most one button (bits 4-8). An event is recorded when the stick changes, and for each
@@ -157,32 +174,41 @@ void record_control(gsp_t *c, uint32_t event)
     const uint32_t list = J.wrest_joystat + field(c, P::PLYRNUM) * 32 * 16;
     for (uint32_t k = 15; k > 0; k--) wr_long(c, list + 32 * k, rd_long(c, list + 32 * (k - 1)));
     wr_long(c, list, event);
+    gsp_add(c, list + 15 * 32, 32, 0);  // last flag-setting instruction before the copy
     left_as(c, {{A0, list}, {A1, list + 32}, {A2, 0}, {A4, event}});
 }
 
 void update_joystat(gsp_t *c)
 {
-    if ((c->r[A0] = rd_word(c, J.halt)) != 0) {
+    set_result_flags(c, c->r[A0] = rd_word(c, J.halt));
+    if (c->r[A0]) {
         hit(p_joy_halt);
         return;
     }
     uint32_t stick = field(c, P::STICK_VAL_CUR);
-    const uint32_t real_lr = (stick & 0xC) << 8;
+    const uint32_t real_lr = gsp_sll(c, stick & 0xC, 8);
     if ((field(c, P::FACING_DIR) >> G::MOVE_LEFT_BIT) & 1) {
         hit(p_joy_flip);
         stick = rd_word(c, J.xflip_table + 16 * stick);
     }
     const uint32_t now = c->r[A8] = real_lr | stick;  // A8: the process's local; the original leaves it so
-    if (!call(c, J.get_stick_up, {{A0, c->r[A13]}}, 2)) return;
+    c->r[A0] = c->r[A13];
+    { const Frame f(c); wres_get_stick_val_up(c); }
     c->r[A4] = c->r[A0];
-    if (!call(c, J.get_stick_down, {{A0, c->r[A13]}}, 2)) return;
+    c->r[A0] = c->r[A13];
+    { const Frame f(c); wres_get_stick_val_down(c); }
     c->r[A0] |= c->r[A4];
-    if (c->r[A0] != 0 && now != 0) {
-        hit(p_joy_stick);
-        record_control(c, now);
+    if (c->r[A0] != 0) {
+        c->r[A4] = now;
+        if (now) {
+            hit(p_joy_stick);
+            record_control(c, now);
+        }
     }
-    if (!call(c, J.get_buttons_down, {{A0, c->r[A13]}}, 2)) return;
+    c->r[A0] = c->r[A13];
+    { const Frame f(c); wres_get_but_val_down(c); }
     const uint32_t buttons = c->r[A6] = c->r[A0];
+    set_result_flags(c, buttons);
     if (!buttons) return;
     c->r[A6] = buttons << 4;
     for (uint32_t bit = 0x10; bit != 0x200; bit <<= 1) {
@@ -192,20 +218,22 @@ void update_joystat(gsp_t *c)
             record_control(c, c->r[A0] | now);
         }
     }
-    left_as(c, {{A5, 0}, {A7, 0x200}});
+    left_as(c, {{A5, 0}, {A7, gsp_sll(c, 0x100, 1)}});
 }
 
 // How many times each button (punch, block, super punch, kick, super kick) has been pressed.
 void count_button_presses(gsp_t *c)
 {
-    if (!call(c, J.get_buttons_down, {{A0, c->r[A13]}}, 2)) return;
+    c->r[A0] = c->r[A13];
+    { const Frame f(c); wres_get_but_val_down(c); }
     uint32_t buttons = c->r[A0];
+    set_result_flags(c, buttons);
     if (!buttons) return;
     hit(p_presses);
     const uint32_t counts = c->r[A13] + P::PUNCHB_COUNT;
     for (uint32_t k = 0; k < 5; k++, buttons >>= 1)
         if (buttons & 1) wr_word(c, counts + 16 * k, c->r[A14] = rd_word(c, counts + 16 * k) + 1);
-    left_as(c, {{A0, buttons}, {A1, 0}, {A2, counts + 16 * 5}});
+    left_as(c, {{A0, buttons}, {A1, 0}, {A2, gsp_add(c, counts + 16 * 4, 16, 0)}});
 }
 
 // Is wrestler `w` behind us (by x, against the way we face)? A wrestler level with us is on our left.
@@ -542,9 +570,8 @@ void after_sleep(gsp_t *c)
         if (!(left & 0x7FFF)) hit(p_risk_over);
         c->r[A0] = left & 0x7FFF;
     }
-    update_joystat(c);
-    if (c->stop) return;
-    count_button_presses(c);
+    { const Frame f(c); update_joystat(c); }
+    { const Frame f(c); count_button_presses(c); }
     {
         const Frame f(c);
         keep_onscreen(c);
@@ -679,18 +706,29 @@ bool register_wrestler(const SymbolLookup &sym, std::string &error)
          s("PRCSLP"), s("reset_start"), s("choose_pal"), s("ani_init"),
          s("init_smoves"), s("set_collision_boxes"), s("drone_calcskill"), s("calc_closest"), s("calc_closest2"),
          s("ARE_WE_IN_RING"), s("confine_wrestler"), s("confine_wrestler_fix1"), s("confine_wrestler_fix2"),
-         s("drone_main"), s("update_joystat"), s("count_button_presses"), s("keep_onscreen"), s("wrestler_veladd"),
+         s("drone_main"), s("keep_onscreen"), s("wrestler_veladd"),
          s("animate_wrestler"), s("move_wrestler"), s("overlap_collision"), s("master_keep_attached"),
          s("set_wrestler_xflip"),
          s("shadow_p"), s("D2ST2B03"),
          s("wrestler_main"), 0, 0};
-    J = {s("HALT"), s("round_tickcount"), s("wrest_joystat"), s("__blk555#xflip_table"), s("wres_get_stick_val_up"),
-         s("wres_get_stick_val_down"), s("wres_get_but_val_down")};
+    J = {s("HALT"), s("round_tickcount"), s("wrest_joystat"), s("__blk555#xflip_table"), s("up_dtime1")};
     CC = {s("__blk524#biased_range"), s("square_root")};
     OS = {s("PSTATUS"), s("WORLDTLX"), s("allow_offscrn")};
     MW = {s("in_finish_move"), s("finish_completed"), s("royal_rumble"), s("change_anim1a"),
           s("__blk488#code_addr")};
     if (!error.empty()) return false;
+    for (const auto &[name, fn] : {
+             std::pair{"init_joystat", +[](gsp_t *c) { init_joystat(c); return returns(c); }},
+             std::pair{"init_joy_dtime", +[](gsp_t *c) { init_joy_dtime(c); return returns(c); }},
+             std::pair{"update_joystat", +[](gsp_t *c) { update_joystat(c); return returns(c); }},
+             std::pair{"count_button_presses", +[](gsp_t *c) { count_button_presses(c); return returns(c); }}}) {
+        const auto address = s(name);
+        if (!error.empty()) return false;
+        if (!gsp_native_register(address, 1, fn, name)) {
+            error = std::string("cannot register ") + name;
+            return false;
+        }
+    }
     // where the process wakes: after SLEEPK 1, before CALLR calc_closest (32 bits) and #loop; after #slp's
     // SLEEPR a0 (MOVE 16 + CALLA 48). natives.txt lists both, the natives_registered test checks they are entries.
     const uint32_t loop = s("__blk418#loop"), slp = s("__blk418#slp");

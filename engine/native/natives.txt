@@ -1419,3 +1419,17 @@ LIFEBAR::RANDOM_SPARKLE.wake
 SPRINKLE_GLINTS
 NEXT_SPARKLE
 START_SPARKLE
+# AWARD end-of-match award bars (src/game/award_bars.cpp)
+get_bbicons
+create_player_awards
+zip_award_bar
+AWARD::zip_award_bar.wake
+AWARD::__blk239.zout_done.wake
+AWARD::__blk239.wait_2nd_state.wake
+AWARD::__blk239.zip_in.wake
+AWARD::__blk239.zin_done.wake
+AWARD::__blk239.no_zip_in_wait.wake
+create_end_rnd_awards
+AWARD::__blk281.state_loop1.wake
+AWARD::__blk281.quick_states.wake
+AWARD::__blk281.wait.wake

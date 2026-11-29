@@ -141,111 +141,6 @@ bool register_all_ws(std::index_sequence<K...>, std::string &error)
     return true;
 }
 
-// ---- the mode wait loops (tools/modewait.py): SLEEPK 1 at LP0, then a chain of field tests from LP ----------------
-enum MwKind : uint8_t { OP_LD, OP_CMPI, OP_JZ, OP_JNZ };
-struct MwOp {
-    MwKind kind;
-    uint32_t x;    // OP_LD: the field offset; OP_CMPI: the constant; OP_JZ / OP_JNZ: the target
-    uint32_t y;    // OP_LD: the field size (0 word, 1 long)
-};
-struct MwBlock {
-    uint32_t addr;
-    int32_t n;
-    uint16_t first, count;
-};
-struct ModeWait {
-    uint32_t lp0, lp, end;
-    uint16_t first, count;
-    const char *mod;
-    uint32_t sleep;
-};
-#include "native/modewait_tables.inc"
-constexpr size_t N_MW = sizeof(mode_waits) / sizeof(mode_waits[0]);
-constexpr size_t N_MWB = sizeof(mw_blocks) / sizeof(mw_blocks[0]);
-
-Probe p_mw_wait("mode wait: still waiting"), p_mw_out("mode wait: on (handed over)");
-
-// Wait loop w from LP0 (block < 0) or from its chain block `block`.
-bool mw_at(gsp_t *c, Blocks &blk, const ModeWait &w, int block)
-{
-    for (;;) {
-        if (block < 0) {
-            LEAF_BLK(w.lp0, 2);                                     // SLEEPK n
-            c->r[A0] = w.sleep;                                     // movk
-            call_original(c, PRCSLP_A, w.lp);
-            return false;
-        }
-        const MwBlock &b = mw_blocks[w.first + block];
-        LEAF_BLK(b.addr, b.n);
-        uint32_t target = 0;
-        for (int k = 0; k < b.count && !target; k++) {
-            const MwOp &o = mw_ops[b.first + k];
-            switch (o.kind) {
-            case OP_LD: c->r[A0] = mov_ld(c, c->r[A8] + o.x, static_cast<int>(o.y)); break;
-            case OP_CMPI: gsp_sub(c, c->r[A0], o.x, 0); break;
-            case OP_JZ:
-                if (c->z) target = o.x;
-                break;
-            case OP_JNZ:
-                if (!c->z) target = o.x;
-                break;
-            }
-        }
-        if (!target) {                                              // falls through
-            if (block + 1 < w.count) {
-                block++;
-                continue;
-            }
-            target = w.end;
-        }
-        if (target == w.lp0) {
-            hit(p_mw_wait);
-            block = -1;
-            continue;
-        }
-        int next = -1;
-        for (int k = 0; k < w.count; k++)
-            if (mw_blocks[w.first + k].addr == target) next = k;
-        if (next < 0) {
-            hit(p_mw_out);
-            c->pc = target;
-            return false;
-        }
-        block = next;
-    }
-}
-
-int mw_wait_of_block(size_t b)
-{
-    for (size_t w = 0; w < N_MW; w++)
-        if (b >= mode_waits[w].first && b < static_cast<size_t>(mode_waits[w].first + mode_waits[w].count))
-            return static_cast<int>(w);
-    return -1;
-}
-
-template <size_t K>
-bool mw_entry_leaf(gsp_t *c, Blocks &blk)
-{
-    if (K < N_MW) return mw_at(c, blk, mode_waits[K], -1);
-    const size_t b = K - N_MW;
-    const ModeWait &w = mode_waits[mw_wait_of_block(b)];
-    return mw_at(c, blk, w, static_cast<int>(b - w.first));
-}
-
-template <size_t... K>
-bool register_all_mw(std::index_sequence<K...>, std::string &error)
-{
-    const gsp_native_fn fns[] = {leaf_entry<mw_entry_leaf<K>>...};
-    for (size_t k = 0; k < sizeof...(K); k++) {
-        const uint32_t addr = k < N_MW ? mode_waits[k].lp0 : mw_blocks[k - N_MW].addr;
-        if (!register_unless_taken(addr, 1, fns[k], "mode wait loop (LP0 or a chain block)")) {
-            error = "cannot register native mode wait loops";
-            return false;
-        }
-    }
-    return true;
-}
-
 }  // namespace
 
 bool register_watchers(const SymbolLookup &sym, std::string &error)
@@ -255,8 +150,7 @@ bool register_watchers(const SymbolLookup &sym, std::string &error)
         return false;
     }
     return register_all_ws(std::make_index_sequence<N_WS * 5>{}, error) &&
-           register_all_wsp(std::make_index_sequence<N_WSP>{}, error) &&
-           register_all_mw(std::make_index_sequence<N_MW + N_MWB>{}, error);
+           register_all_wsp(std::make_index_sequence<N_WSP>{}, error);
 }
 
 }  // namespace wwf::native

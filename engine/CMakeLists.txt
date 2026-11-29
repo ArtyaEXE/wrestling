@@ -110,6 +110,7 @@ add_library(wwf_runtime OBJECT
   src/game/fast_walk.cpp
   src/game/taunt.cpp
   src/game/swirl_kick.cpp
+  src/game/flip_slam.cpp
   src/game/grab_toss.cpp
   src/game/roll_uppercut.cpp
   src/native/watchers.cpp

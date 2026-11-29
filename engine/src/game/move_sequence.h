@@ -20,7 +20,7 @@ struct MoveSequence {
     int recover(gsp_t *c, unsigned ticks) const { return sleep(c, prcslp, ticks, wakes[4]); }
 };
 
-template<auto &move, auto gate, auto finish>
+template<auto &move, auto gate, auto finish, bool window_sets_flags = true>
 struct ThreeEdgeInput {
     template<unsigned index>
     static int input(gsp_t *c)
@@ -33,12 +33,15 @@ struct ThreeEdgeInput {
         case SwitchEdge::waiting: return sleep(c, seq.prcslp, 1, seq.wakes[index + 1]);
         case SwitchEdge::matched: break;
         }
-        if constexpr (index == 2) return finish(c, move);
-        if constexpr (index == 0) {
-            c->r[A11] = seq.window;
-            set_result_flags(c, c->r[A11]);
+        if constexpr (index == 2) {
+            return finish(c, move);
+        } else {
+            if constexpr (index == 0) {
+                c->r[A11] = seq.window;
+                if constexpr (window_sets_flags) set_result_flags(c, c->r[A11]);
+            }
+            return sleep(c, seq.prcslp, 1, seq.wakes[index + 2]);
         }
-        return sleep(c, seq.prcslp, 1, seq.wakes[index + 2]);
     }
 
     static bool bind(const Symbols &s)

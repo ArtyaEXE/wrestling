@@ -5,6 +5,7 @@
 #include "game/lifebar.h"
 #include "game/mproc.h"
 #include "game/sound_effects.h"
+#include "game/switch_input.h"
 #include "xlat/eq.h"
 
 #include <array>
@@ -163,9 +164,7 @@ int read_input(gsp_t *c, const Combo &move, Wake step)
     set_result_flags(c, r[A0]);
     if (r[A0]) { native::hit(busy); return check_mode(c, move); }
 
-    const auto buttons = gsp_sll(c, load_word(c, P::BUT_VAL_DOWN, A0), 4);
-    const auto stick = load_word(c, P::STICK_REL_NEW, A1);
-    r[A0] = (buttons | stick) & ~(step == button ? move.ignored : 0u);
+    r[A0] = new_wrestler_switches(c) & ~(step == button ? move.ignored : 0u);
     c->z = r[A0] == 0;
     if (!r[A0]) { native::hit(waiting); return sleep(c, prcslp, 1, move.wakes[step]); }
     if (gsp_sub(c, r[A0], step == button ? move.button_value : G::J_TOWARD, 0)) {

@@ -21,19 +21,19 @@ INSN = re.compile(r"GSP_TRACE_INSN\(c, 0x[0-9A-F]+u\); (.*?)\s*/\* (.+?) \*/\s*$
 MODULES = ["BAM", "BRET", "DNK", "DOINK", "LEX", "RAZOR", "SHAWN", "TAKER", "YOKO"]
 
 
-def blocks(path, hold_combo_gates=None):
+def blocks(path, ported_gates=None):
     out = []
-    at_hold_combo = False
+    gate_offset = None
     for line in open(path, encoding="utf-8", errors="replace"):
         if re.fullmatch(r"\s*/\* \w+_hdhold_combo[12] \*/\s*", line):
-            at_hold_combo = True
+            gate_offset = 1  # Headhold watchers retry the mode check after the sleep.
+        elif line.strip() == "/* hrt_roll_uppercut */":
+            gate_offset = 0  # Bret retries from the initial sleep itself.
         m = CASE.search(line)
         if m:
-            if at_hold_combo and hold_combo_gates is not None:
-                # Each process begins with SLEEPK 1. Its return is the mode gate
-                # and the failure destination of all three WAITSWITCH_DWN steps.
-                hold_combo_gates.add(len(out) + 1)
-            at_hold_combo = False
+            if gate_offset is not None and ported_gates is not None:
+                ported_gates.add(len(out) + gate_offset)
+            gate_offset = None
             out.append([int(m.group(1), 16), int(m.group(2)), []])
             continue
         m = INSN.search(line)

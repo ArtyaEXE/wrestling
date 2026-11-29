@@ -10,6 +10,7 @@
 #include <utility>
 
 namespace wwf::game {
+bool resume_round_end(gsp_t *c, uint32_t parent);  // lifebar_round_end.cpp
 namespace {
 namespace D = eq::display;
 namespace G = eq::game;
@@ -251,9 +252,11 @@ int dufus_shown(gsp_t *c)
         r[reg] = gsp_ld(c, r[A12], 1);
         r[A12] += c->fs[1];
     }
-    c->pc = rd_long(c, r[A12]);
+    const auto parent = rd_long(c, r[A12]);
     r[A12] += 32;
     r[A7] = a.after_retp;
+    if (resume_round_end(c, parent)) return 1;
+    c->pc = parent;
     return 1;
 }
 
@@ -548,6 +551,9 @@ int entry(gsp_t *c)
     return F(c) && !c->stop ? returns(c) : 1;
 }
 }  // namespace
+
+// JSRP show_dufus_messages from the rewritten announce_rnd_winner (its return already on A12).
+int start_dufus_messages(gsp_t *c) { return show_dufus(c); }
 
 bool register_award_dufus(const SymbolLookup &sym, std::string &error)
 {

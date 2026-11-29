@@ -37,6 +37,16 @@ module_bench(arena_flashes shake shake_lifetime camera_flash crowd_flash flash h
 module_bench(attract_scenes attract_scene rotating_text button_wait)
 module_bench(cabinet_input switch_queue coin_chutes cabinet_input)
 module_bench(camera camera)
+module_bench(game_loop round)
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/match_loop.state"
+    COMMAND ${CMAKE_COMMAND} -E rm -f match_loop.cmos
+    COMMAND $<TARGET_FILE:wwf_engine> --no-natives --arcade-boot --headless 3601
+            ${SCN_fight_INPUT} --cmos match_loop.cmos --save-state 3600 match_loop.state
+    DEPENDS "${WWF_XLAT_DIR}/rom.bin" "${PROJECT_SOURCE_DIR}/src/machine/machine.cpp"
+            "${PROJECT_SOURCE_DIR}/src/core_machine.cpp" "${PROJECT_SOURCE_DIR}/CMakeLists.txt"
+    VERBATIM)
+add_custom_target(match_loop_fixture DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/match_loop.state")
+add_dependencies(check_game_loop match_loop_fixture)
 module_bench(collision overlap)
 module_bench(hold_combos sequences)
 module_bench(roll_uppercut input)

@@ -83,13 +83,13 @@ bool react(gsp_t *c, uint32_t mode)
             gsp_sub(c, mode, P::AMODE_HITCHECK, 0);
             r[A1] = a.turnbuckle;
             set_result_flags(c, r[A1]);
-            return call(c, r[A1]);
+            return call(c, r[A1]); // TODO(react): call the turnbuckle reaction directly.
         }
     }
     r[A0] = mode;
     r[A1] = rd_long(c, gsp_add(c, mode * 32, a.reactions, 0));
     set_result_flags(c, r[A1]);
-    return call(c, r[A1]);
+    return call(c, r[A1]); // TODO(react): dispatch to the ported reaction table.
 }
 
 bool first_hit_award(gsp_t *c)
@@ -123,7 +123,7 @@ bool wrestler_hit(gsp_t *c)
     native::hit(accepted);
     wr_long(c, victim + P::WHOHITME, attacker);
     wr_long(c, attacker + P::WHOIHIT, victim);
-    if (!call(c, a.cleanup)) return false;
+    if (!call(c, a.cleanup)) return false; // TODO(react): call hit_stuff directly.
     wr_long(c, attacker + P::LAST_HIT_TIME, rd_long(c, a.clock));
     wr_word(c, a.move_dir, 0);
     const auto mode = rd_word(c, attacker + P::ATTACK_MODE);

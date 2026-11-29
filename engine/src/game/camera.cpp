@@ -173,17 +173,17 @@ void follow_y(gsp_t *c, uint32_t target)
     wr_long(c, A.top, next);
 }
 
-int scroll_world(gsp_t *c)
+}  // namespace
+
+void scroll_world(gsp_t *c)
 {
-    if (rd_word(c, A.finish)) { hit(p_finish); return returns(c); }
-    if (rd_word(c, A.halt)) { hit(p_halt); return returns(c); }
+    if (rd_word(c, A.finish)) { hit(p_finish); return; }
+    if (rd_word(c, A.halt)) { hit(p_halt); return; }
     const Targets pair = targets(c);
     const Position sum = position(c, pair.first) + position(c, pair.second);
     follow_x(c, asr(sum.x, 1));
     follow_y(c, asr(sum.z, 17) * eq::ring::Y_SCALE_MULTIPLIER - asr(sum.y, 1) - pixels(0xd8));
-    return returns(c);
 }
-}  // namespace
 
 bool register_camera(const SymbolLookup &sym, std::string &error)
 {
@@ -192,7 +192,7 @@ bool register_camera(const SymbolLookup &sym, std::string &error)
          s("wrestler_x"), s("wrestler_y"), s("wrestler_z"), s("WORLDTLX"), s("WORLDTLY")};
     const uint32_t entry = s("scroll_world");
     if (!error.empty()) return false;
-    if (!gsp_native_register(entry, 1, scroll_world, "scroll_world (C++)")) {
+    if (!gsp_native_register(entry, 1, [](gsp_t *c){ scroll_world(c); return returns(c); }, "scroll_world (C++)")) {
         error = "cannot register scroll_world";
         return false;
     }

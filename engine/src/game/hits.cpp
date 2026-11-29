@@ -279,13 +279,13 @@ bool check_collis(gsp_t *c)
 }  // namespace
 
 // The tick's hits (see above).
-void check_collisions(gsp_t *c)
+bool check_collisions(gsp_t *c)
 {
     uint32_t *r = c->r;
     hit(p_tick);
     {
         const Frame f(c);
-        if (!object_collisions(c)) return;
+        if (!object_collisions(c)) return false;
     }
     const Pushed keep(c, {A13});
     const bool odd = ((r[A0] = rd_word(c, A.round_tickcount)) & 1) != 0;
@@ -311,18 +311,18 @@ void check_collisions(gsp_t *c)
             {
                 const Pushed inner(c, {A4, A5});
                 const Frame f(c);
-                if (!check_collis(c)) return;
+                if (!check_collis(c)) return false;
             }
-            if (((r[A0] = rd_word(c, r[A10] + P::ANIMODE)) >> N::MODE_STATUS_BIT) & 1) return;  // hit someone
+            if (((r[A0] = rd_word(c, r[A10] + P::ANIMODE)) >> N::MODE_STATUS_BIT) & 1) return true;  // hit someone
         }
     }
+    return true;
 }
 
 namespace {
 int entry(gsp_t *c)
 {
-    check_collisions(c);
-    return c->stop ? 1 : returns(c);
+    return check_collisions(c) && !c->stop ? returns(c) : 1;
 }
 }  // namespace
 

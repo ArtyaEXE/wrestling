@@ -192,7 +192,7 @@ inline void pop_regs(gsp_t *c, std::initializer_list<int> regs)
 
 
 // ---- per-module registration (src/native/<module>.cpp) ----
-bool register_game_loop(const SymbolLookup &sym, std::string &error);
+
 bool register_waits(const SymbolLookup &sym, std::string &error);
 bool register_rets_blocks(const SymbolLookup &sym, std::string &error);
 

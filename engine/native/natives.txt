@@ -167,11 +167,11 @@ slide_offscr
 WRESTLE2::__blk224.norum.wake
 WRESTLE2::__blk224.cont.wake
 WRESTLE2::__blk224.dont_bother.wake
-0xFF825650   # game loop: #loop
-0xFF825680   # game loop: return of calla check_collisions
-0xFF825810   # game loop: return of SLEEPK 1 (wake)
-0xFF825840   # game loop: return of calla read_switches
-0xFF825910   # game loop: return of calla scroll_world
+__blk363#loop
+WRESTLE::__blk363.no_bg.wake
+WRESTLE::__blk363.wait.wake
+WRESTLE::__blk363.wait1.wake
+WRESTLE::__blk363.wait2.wake
 sp_velocity_add
 sp_standard_bounce
 sp_update_pos

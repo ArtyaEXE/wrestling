@@ -1434,6 +1434,18 @@ CORR = {
         ('charge move cooldown', '3 * eq::display::TSEC', '2 * eq::display::TSEC'),
         ('charge move short cooldown', 'return sleep(c, prcslp, cooldown, cooldown_wake);', 'return sleep(c, prcslp, cooldown, move.wake);'),
     ],
+    "engine/src/game/taunt.cpp": [
+        ("taunt ignore drone", "if (c->r[A14]) { native::hit(drone);", "if (false) { native::hit(drone);", "taunt: drone"),
+        ("taunt require normal mode", "P::PLYRMODE), P::MODE_BLOCK", "P::PLYRMODE), P::MODE_NORMAL", "taunt: block mode"),
+        ("taunt wrong circle start", "{G::J_UP,G::J_UP_TOWARD", "{G::J_DOWN,G::J_UP_TOWARD", "taunt: played"),
+        ("taunt wrong final edge", "G::J_AWAY,G::J_UP_AWAY}", "G::J_AWAY,G::J_DOWN_AWAY}", "taunt: played"),
+        ("taunt do not ignore block", "G::B_BLOCK, {\"DOINK", "0, {\"DOINK", "taunt: played"),
+        ("taunt skip held check", "return !c->z;", "return true;", "taunt: block released"),
+        ("taunt allow opponent death", "r[A0], P::MODE_DEAD, 0", "r[A0], P::MODE_ONGROUND, 0", "taunt: dead opponent"),
+        ("taunt use first taunt", "gsp_sll(c, rd_word(c, r[A13] + P::WRESTLERNUM), 5)", "0", "taunt: played"),
+        ("taunt wrong risk", "0x8000 + 12 * 60", "0x8000 + 11 * 60", "taunt: played"),
+        ("taunt drop final block mode", "!held(c) || !blocking(c)", "!held(c)", "taunt: played"),
+    ],
     "engine/src/game/fast_walk.cpp": [
         ("fast walk wrong initial direction", "{G::J_AWAY, G::J_DOWN_AWAY", "{G::J_TOWARD, G::J_DOWN_AWAY", "fast walk: started"),
         ("fast walk ignore extra buttons", "G::J_UP, G::J_UP_AWAY}, 0", "G::J_UP, G::J_UP_AWAY}, G::B_BLOCK", "fast walk: started"),

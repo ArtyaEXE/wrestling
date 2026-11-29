@@ -108,6 +108,7 @@ add_library(wwf_runtime OBJECT
   src/game/spirit_moves.cpp
   src/game/hold_specials.cpp
   src/game/fast_walk.cpp
+  src/game/taunt.cpp
   src/game/grab_toss.cpp
   src/game/roll_uppercut.cpp
   src/native/watchers.cpp

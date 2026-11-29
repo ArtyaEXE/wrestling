@@ -23,6 +23,7 @@ struct Instance {
 using Register = bool (*)(const SymbolLookup &, std::string &);
 inline uint32_t wake;
 inline int boundary(gsp_t *c) { wake = gsp_pop(c); c->pc = kGspBack; return 1; }
+inline int termination(gsp_t *c) { wake = kGspBack; c->pc = kGspBack; return 1; }
 
 struct Pair {
     machine::Machine original, candidate;
@@ -39,7 +40,8 @@ struct Pair {
     // Feed each machine the same edges at game ticks. Long sleeps skip ticks,
     // and the wake following the final action can be observed explicitly.
     template<class Input, class Expect>
-    int compare(const char *name, unsigned side, unsigned trial, unsigned last, Register bind, Input inputs, Expect expect)
+    int compare(const char *name, unsigned side, unsigned trial, unsigned last, Register bind, Input inputs, Expect expect,
+                bool observe_exit = false)
     {
         const auto entry = original.symbol(name);
         const auto process = original.symbol("SPRCSTR");
@@ -74,12 +76,13 @@ struct Pair {
                 }
                 inputs(state, tick);
                 std::string error;
-                if ((native && !bind(sym, error)) || !gsp_native_register(sym("PRCSLP"), 1, boundary, "observe sleep")) {
+                if ((native && !bind(sym, error)) || !gsp_native_register(sym("PRCSLP"), 1, boundary, "observe sleep") ||
+                    (observe_exit && !gsp_native_register(sym("SUCIDE"), 1, termination, "observe process exit"))) {
                     std::fprintf(stderr, "registration %s\n", error.c_str()); return 2;
                 }
                 const auto from = next[native];
                 wake = 0;
-                if (!gsp_run_until(&c, from, kGspBack) || !wake || !c.r[A0] ||
+                if (!gsp_run_until(&c, from, kGspBack) || !wake || (!c.r[A0] && wake != kGspBack) ||
                     (native && (!gsp_native_find(from) || !gsp_native_find(from)->calls))) {
                     std::fprintf(stderr, "%s stopped at tick %u\n", name, tick); return native ? 1 : 2;
                 }
@@ -95,6 +98,7 @@ struct Pair {
                 return 1;
             }
             ++sleeps;
+            if (next[0] == kGspBack) break;
             tick += original.cpu.r[A0];
         }
         ++runs;

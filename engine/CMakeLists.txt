@@ -111,6 +111,7 @@ add_library(wwf_runtime OBJECT
   src/game/taunt.cpp
   src/game/swirl_kick.cpp
   src/game/flip_slam.cpp
+  src/game/choke_slide.cpp
   src/game/grab_toss.cpp
   src/game/roll_uppercut.cpp
   src/native/watchers.cpp

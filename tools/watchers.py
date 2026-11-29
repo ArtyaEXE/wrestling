@@ -45,6 +45,8 @@ def blocks(path, ported_gates=None):
             gate_offset = 1
         elif line.strip() in ("/* shn_flipslam */",):
             gate_offset = 1
+        elif line.strip() in ("/* und_choke_slide */",):
+            gate_offset = 1
         elif line.strip() == "/* hrt_roll_uppercut */":
             gate_offset = 0  # Bret retries from the initial sleep itself.
         m = CASE.search(line)

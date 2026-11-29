@@ -5,5 +5,4 @@ const SleepBlock sleep_blocks[] = {
     {0xFF838250u, 0, 1, 0xFF838290u},  // WRESTLE2
     {0xFF9933C0u, 0, 7, 0xFF993400u},  // LIFEBAR
     {0xFFA7CCF0u, 1, 1, 0xFFA7CD40u},  // TAKER
-    {0xFFA7FA00u, 0, 1, 0xFFA7FA40u},  // TAKER
 };

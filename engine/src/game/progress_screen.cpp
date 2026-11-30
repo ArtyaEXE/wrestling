@@ -267,6 +267,131 @@ int lines(gsp_t *c)
     return returns(c);
 }
 
+// LINES_VERT / DISPLAY_VERT_LINE: eight vertical bars 50 wide from the LINE_1 table ([x,y] position, height
+// 16.16), the odd ones from VERTTRN2, the even ones' source moved on past the hidden rows.
+struct {
+    uint32_t image1, image2, top_left, bot_right, wake, prcslp, sucide;
+} vline;
+Probe vline_frame("LINES_VERT: eight bars"), vbar_empty("DISPLAY_VERT_LINE: no height"),
+    vbar_draw("DISPLAY_VERT_LINE: submitted"), vbar_shift("DISPLAY_VERT_LINE: advance source"),
+    vbar_keep("DISPLAY_VERT_LINE: odd bar"), vmove("MOVE_LINE_VERT"), vmove_top("MOVE_LINE_VERT: top left"),
+    vmove_moves("MOVE_LINE_VERT: position moves"), vmove_closed("MOVE_LINE_VERT: closed"),
+    vmove_opened("MOVE_LINE_VERT: opened");
+
+bool draw_vertical_line(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A11] = gsp_ld(c, vline.image1 + eq::sys::ISAG, 1);
+    r[A0] = gsp_srl(c, r[A2], 1);
+    if (c->c) r[A11] = gsp_ld(c, vline.image2 + eq::sys::ISAG, 1);
+    r[A10] = gsp_srl(c, r[A14], 16);
+    r[A0] = gsp_ld(c, r[A3], 1);
+    r[A3] += c->fs[1];
+    r[A10] = (r[A0] & 0xFFFF0000u) | (r[A10] & 0xFFFFu);
+    r[A0] = gsp_ld(c, r[A3], 1);
+    r[A3] += c->fs[1];
+    r[A0] = gsp_sra(c, r[A0], 16);
+    if (c->z || c->n) hit(vbar_empty);
+    else {
+        hit(vbar_draw);
+        r[A1] = r[A0];
+        r[A0] = gsp_sll(c, r[A0], 16);
+        r[A9] = (r[A0] & 0xFFFF0000u) | (r[A9] & 0xFFFFu);
+        r[A6] = gsp_srl(c, r[A2], 1);
+        if (c->c) hit(vbar_keep);
+        else {
+            hit(vbar_shift);
+            r[A6] = gsp_sub(c, 256, r[A1], 0);
+            r[A1] = 50 * gsp_zext(r[A6], c->fs[1]);
+            set_result_flags(c, r[A1]);
+            r[A6] = r[A1];
+            r[A1] = gsp_sll(c, r[A1], 2);
+            r[A1] = gsp_add(c, r[A1], r[A6], 0);
+            r[A11] = gsp_add(c, r[A11], r[A1], 0);
+        }
+        const Frame dma_frame(c);
+        if (!submit_dma(c)) return false;
+    }
+    r[A14] = gsp_add(c, r[A14], 50u << 16, 0);
+    return true;
+}
+
+int vertical_lines(gsp_t *c)
+{
+    hit(vline_frame);
+    auto &r = c->r;
+    r[A5] = 0x01000100u;
+    r[A8] = rd_word(c, line.palette);
+    r[A9] = (256u << 16) | 50u;
+    r[A12] = 0xd0020000u;
+    r[A14] = 0;
+    r[A3] = line.first;
+    r[A2] = 8;
+    do {
+        const Frame display_frame(c);
+        if (!draw_vertical_line(c)) return 1;
+    } while (--r[A2]);
+    return returns(c);
+}
+
+// MOVE_LINE_VERT (a process): bar a10 of LINE_1 grows by a11 (16.16; opening when negative) for a8 ticks, its
+// position moving the other way on odd bars; then solid or gone, the clip edge moved.
+int vertical_line_tick(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = gsp_srl(c, r[A10], 1);
+    if (c->c) {
+        hit(vmove_moves);
+        r[A0] = gsp_sub(c, gsp_ld(c, r[A9], 1), r[A11], 0);
+        gsp_st(c, r[A9], 1, r[A0]);
+    }
+    r[A0] = gsp_add(c, gsp_ld(c, r[A9] + 0x20, 1), r[A11], 0);
+    gsp_st(c, r[A9] + 0x20, 1, r[A0]);
+    return sleep(c, vline.prcslp, 1, vline.wake);
+}
+
+int vertical_line_wake(gsp_t *c)
+{
+    auto &r = c->r;
+    if (--r[A8]) return vertical_line_tick(c);
+    set_result_flags(c, r[A11]);
+    if (!c->n) {
+        hit(vmove_closed);
+        r[A0] = 0x100u << 16;
+        gsp_st(c, r[A9] + 0x20, 1, r[A0]);
+        r[A0] = 0;
+        gsp_st(c, r[A9], 1, 0);
+        r[A1] = gsp_sub(c, 9, r[A10], 0);
+        r[A3] = 50;
+        r[A1] = r[A1] * 50;
+        r[A1] = gsp_sub(c, 0, r[A1], 0);
+        wr_word(c, vline.bot_right, r[A1]);
+    } else {
+        hit(vmove_opened);
+        r[A0] = 0;
+        gsp_st(c, r[A9] + 0x20, 1, 0);
+        r[A0] = 0x100u << 16;
+        gsp_st(c, r[A9], 1, r[A0]);
+    }
+    return die(c, vline.sucide);
+}
+
+int move_vertical_line(gsp_t *c)
+{
+    auto &r = c->r;
+    hit(vmove);
+    set_result_flags(c, r[A11]);
+    if (c->n) {
+        hit(vmove_top);
+        r[A3] = 50;
+        r[A1] = r[A10] * 50;
+        set_result_flags(c, r[A1]);
+        wr_word(c, vline.top_left, r[A1]);
+    }
+    r[A9] = gsp_add(c, gsp_sll(c, r[A10], 6), line.first, 0);
+    return vertical_line_tick(c);
+}
+
 // MOVE_LINE keeps the remaining ticks, table cursor, bar index and signed 16.16 step in A8..A11.
 uint32_t line_wake, which_way, top_left, bot_right, prcslp;
 Probe moving_bar("MOVE_LINE: a bar"), moving_edge("MOVE_LINE: start edge"), solid_bar("MOVE_LINE: the bar solid"),
@@ -452,10 +577,15 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     flash_process = s("RANDOM_FLASHES");
     refresh = s("PROGRESS::DO_SET_IMAGE_AND_FLASH.wake");
     line = {s("LINE_START"), s("LINE_1"), s("which_pal"), s("HORZTRN1"), s("HORZTRN2")};
+    vline = {s("VERTTRN1"), s("VERTTRN2"), s("TOP_LEFT"), s("BOT_RIGHT"), s("SCREEN::YOU_STAY_HERE.wake"), s("PRCSLP"), s("SUCIDE")};
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"CREATE_BITS", [](gsp_t *c) { return create_ladder_chips(c) ? returns(c) : 1; }}, {"MOVE_BITS", move_bits}, {"BLAST_OUT_PROGRESS_TRANS", blast_progress},
         {"dma_it_out", [](gsp_t *c) { return submit_dma(c) ? returns(c) : 1; }}, {"DUMRETS", returns},
         {"LINES", lines},
+        {"LINES_VERT", vertical_lines},
+        {"DISPLAY_VERT_LINE", [](gsp_t *c) { return draw_vertical_line(c) ? returns(c) : 1; }},
+        {"MOVE_LINE_VERT", move_vertical_line},
+        {"SCREEN::YOU_STAY_HERE.wake", vertical_line_wake},
         {"MOVE_LINE", move_line},
         {"SHAKE_MY_WORLD", shake_world},
         {"SET_IMAGE_AND_FLASH", [](gsp_t *c) { return update_ladder_images(c) ? returns(c) : 1; }}, {"DO_SET_IMAGE_AND_FLASH", refresh_images},

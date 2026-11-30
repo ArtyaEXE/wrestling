@@ -170,6 +170,9 @@ add_library(wwf_runtime OBJECT
   src/game/channel_volume.cpp
   src/game/dcs_logo.cpp
   src/game/text_render.cpp
+  src/game/object_animation.cpp
+  src/game/object_strings.cpp
+  src/game/screen_scale.cpp
   src/game/impact_emitters.cpp
   src/game/particle_effects.cpp
   src/game/particle_eyes.cpp

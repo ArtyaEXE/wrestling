@@ -81,6 +81,9 @@ bool register_select_cursor(const native::SymbolLookup &sym, std::string &error)
 bool register_select_clock(const native::SymbolLookup &sym, std::string &error);
 bool register_select_messages(const native::SymbolLookup &sym, std::string &error);
 bool register_text_render(const native::SymbolLookup &sym, std::string &error);
+bool register_object_animation(const native::SymbolLookup &sym, std::string &error);
+bool register_object_strings(const native::SymbolLookup &sym, std::string &error);
+bool register_screen_scale(const native::SymbolLookup &sym, std::string &error);
 bool register_dcs_logo(const native::SymbolLookup &sym, std::string &error);
 bool register_channel_volume(const native::SymbolLookup &sym, std::string &error);
 bool register_credit_screen(const native::SymbolLookup &sym, std::string &error);
@@ -190,7 +193,7 @@ game::register_rope_commands(sym, error) && game::register_rope_animation(sym, e
              game::register_flip_slam(sym, error) && game::register_choke_slide(sym, error) &&
              game::register_coffin_finish(sym, error) && game::register_grab_toss(sym, error) &&
              game::register_headhold_moves(sym, error) &&
-             game::register_score_attract(sym, error) && game::register_announcer_voice(sym, error) && game::register_announcer_queue(sym, error) && game::register_mat_sounds(sym, error) && game::register_shadow_trail(sym, error) && game::register_decimal(sym, error) && game::register_message_motion(sym, error) && game::register_life_warning(sym, error) && game::register_match_title(sym, error) && game::register_pin_prompt(sym, error) && game::register_award_options(sym, error) && game::register_life_data(sym, error) && game::register_combo_counter(sym, error) && game::register_lifebar_depth(sym, error) && game::register_meter_display(sym, error) && game::register_meter_watch(sym, error) && game::register_bonus_message(sym, error) && game::register_sound_tick(sym, error) && game::register_select_navigation(sym, error) && game::register_initials_entry(sym, error) && game::register_selection_wait(sym, error) && game::register_select_cursor(sym, error) && game::register_select_messages(sym, error) && game::register_text_render(sym, error) &&
+             game::register_score_attract(sym, error) && game::register_announcer_voice(sym, error) && game::register_announcer_queue(sym, error) && game::register_mat_sounds(sym, error) && game::register_shadow_trail(sym, error) && game::register_decimal(sym, error) && game::register_message_motion(sym, error) && game::register_life_warning(sym, error) && game::register_match_title(sym, error) && game::register_pin_prompt(sym, error) && game::register_award_options(sym, error) && game::register_life_data(sym, error) && game::register_combo_counter(sym, error) && game::register_lifebar_depth(sym, error) && game::register_meter_display(sym, error) && game::register_meter_watch(sym, error) && game::register_bonus_message(sym, error) && game::register_sound_tick(sym, error) && game::register_select_navigation(sym, error) && game::register_initials_entry(sym, error) && game::register_selection_wait(sym, error) && game::register_select_cursor(sym, error) && game::register_select_messages(sym, error) && game::register_text_render(sym, error) && game::register_object_animation(sym, error) && game::register_object_strings(sym, error) && game::register_screen_scale(sym, error) &&
            game::register_wrestler_sprites(sym, error) &&
            game::register_award_icons(sym, error) && game::register_award_totals(sym, error) && game::register_award_display_data(sym, error) && game::register_hold_reversal(sym, error) && game::register_sound_port(sym, error) && game::register_sound_effects(sym, error);
 }

@@ -201,6 +201,89 @@ bool advance_crowd_track(gsp_t *c)
     }
 }
 
+namespace {
+struct {
+    uint32_t side1, side2, side3, dave, rndper, flashes;
+} cheer;
+native::Probe cheering("crowd_cheer"), random_people("crowd_cheer: random people"), left_out("crowd_cheer: not this one"),
+    busy("crowd_cheer: already cheering"), overridden("crowd_cheer: override"), long_cheer("crowd_cheer: long"),
+    side_crowd("crowd_cheer: the side crowd at once");
+
+// crowd_cheer: the crowd's cheer scripts started (a3 bit 0 long, bit 1 over a cheer already going, bit 2 only a4
+// percent of them); the side crowd's parts together; then START_FLASHES.
+bool crowd_cheer(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(cheering);
+    r[A7] = 0;
+    c->z = 1;
+    if ((r[A3] >> eq::game::B_RANDOM) & 1) {
+        native::hit(random_people);
+        r[A7] = r[A4];
+        set_result_flags(c, r[A7]);
+    }
+    r[A4] = crowd.list;
+    r[A5] = track_count;
+    r[A6] = 1;
+    const auto start = [&](uint32_t entry) {
+        gsp_st(c, entry, 1, gsp_ld(c, entry + first_cheer, 1));
+        wr_word(c, entry + time_left, r[A6]);
+    };
+    do {
+        r[A1] = gsp_ld(c, r[A4] + first_cheer, 1);
+        if (r[A1] == cheer.side2 || r[A1] == cheer.side3 || r[A1] == cheer.dave) {
+            // the side crowd's other parts go with side 1; Dave never cheers
+        } else {
+            r[A0] = r[A7];
+            set_result_flags(c, r[A0]);
+            bool skip = false;
+            if (!c->z) {
+                if (!call(c, cheer.rndper)) return false;
+                skip = c->c || c->z;
+                if (skip) native::hit(left_out);
+            }
+            if (!skip && !((r[A3] >> eq::game::B_OVERRIDE) & 1)) {
+                r[A8] = gsp_ld(c, r[A4] + first_cheer, 1);
+                r[A9] = gsp_ld(c, r[A4], 1);
+                gsp_sub(c, r[A9], r[A8], 0);
+                skip = !(c->n ^ c->v);
+                if (skip) native::hit(busy);
+            } else if (!skip)
+                native::hit(overridden);
+            if (!skip) {
+                gsp_st(c, r[A4], 1, gsp_ld(c, r[A4] + first_cheer, 1));
+                if ((r[A3] >> eq::game::B_L_OR_S) & 1) {
+                    native::hit(long_cheer);
+                    gsp_st(c, r[A4], 1, gsp_ld(c, r[A4] + second_cheer, 1));
+                }
+                wr_word(c, r[A4] + time_left, r[A6]);
+                r[A1] = gsp_ld(c, r[A4] + first_cheer, 1);
+                gsp_sub(c, r[A1], cheer.side1, 0);
+                if (c->z) {
+                    native::hit(side_crowd);
+                    for (uint32_t step : {1u, 1u, 2u}) {
+                        r[A4] += step * track_size;
+                        start(r[A4]);
+                    }
+                    r[A5] = gsp_sub(c, r[A5], 4, 0);
+                }
+            }
+        }
+        r[A4] = gsp_add(c, r[A4], track_size, 0);
+    } while (--r[A5]);
+    return call(c, cheer.flashes);
+}
+
+// DO_CROWD_CHEER: a long cheer of everyone, over what is going on.
+bool cheer_everyone(gsp_t *c)
+{
+    c->r[A3] = eq::game::C_OVERIDE | eq::game::C_LONG;
+    c->r[A4] = 0;
+    c->z = 1;
+    return crowd_cheer(c);
+}
+}  // namespace
+
 void bind_crowd_tracks(const Symbols &s)
 {
     bind_random(s);
@@ -215,7 +298,17 @@ bool register_crowd_tracks(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_crowd_tracks(s);
     const auto start = s("crowd_anim"), advance = s("animate_back");
+    cheer = {s("__blk5#side1_cheer1"), s("__blk5#side2_cheer1"), s("__blk5#side3_cheer1"), s("__blk5#dave_cheer1"),
+             s("RNDPER"), s("START_FLASHES")};
+    const auto cheer_entry = s("crowd_cheer"), everyone = s("DO_CROWD_CHEER");
     if (!error.empty()) return false;
+    if (!gsp_native_register(cheer_entry, 1, [](gsp_t *c) { return crowd_cheer(c) && !c->stop ? returns(c) : 1; },
+                             "crowd_cheer") ||
+        !gsp_native_register(everyone, 1, [](gsp_t *c) { return cheer_everyone(c) && !c->stop ? returns(c) : 1; },
+                             "DO_CROWD_CHEER")) {
+        error = "cannot register crowd_cheer";
+        return false;
+    }
     if (!gsp_native_register(start, 1, start_crowd, "crowd_anim") ||
         !gsp_native_register(crowd.wake, 1, update_crowd, "crowd_anim: tick") ||
         !gsp_native_register(advance, 1, [](gsp_t *c) { return advance_crowd_track(c) ? returns(c) : 1; }, "animate_back")) {

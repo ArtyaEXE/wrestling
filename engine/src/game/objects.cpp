@@ -362,6 +362,11 @@ bool replace_sprite_image(gsp_t *c)
     return set_sprite_image(c);
 }
 
+void image_offset(gsp_t *c)
+{
+    animation_offset(c);
+}
+
 bool register_object_lists(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};

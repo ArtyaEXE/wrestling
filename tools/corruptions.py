@@ -7,6 +7,43 @@ import sys
 root = 'd:/Dev/WWF/arcade/'
 NL = '\n'
 CORR = {
+    'engine/src/game/screen_scale.cpp': [
+        ('scale start', '    r[A0] = 0x160;', '    r[A0] = 0x170;', 'scrn_scaleout'),
+        ('scale step', '    r[A0] = gsp_srl(c, r[A5], 3);', '    r[A0] = gsp_srl(c, r[A5], 2);', 'scrn_scaleout'),
+        ('scale end', '    gsp_sub(c, r[A5], 0x7000, 0);', '    gsp_sub(c, r[A5], 0x6000, 0);', 'scaled out'),
+        ('scale ground', '    wr_word(c, a.gndstat, r[A0]);\n    r[A0] = pull_process(c);', '    r[A0] = pull_process(c);', 'scaled out'),
+        ('scale dtype', '    r[A0] = 0xFFFFFFFFu;', '    r[A0] = 0xFFFFFFFEu;', 'scrn_scaleout'),
+    ],
+    'engine/src/game/object_strings.cpp': [
+        ('width space', '            r[A7] = gsp_add(c, r[A7], 5, 0);', '            r[A7] = gsp_add(c, r[A7], 6, 0);', 'STRNGLEN: a space'),
+        ('width spacing', '        r[A7] = gsp_addxy(c, r[A7], r[A10]);\n    }', '    }', 'STRNGLEN: a character'),
+        ('centre half', '            r[A7] = gsp_srl(c, r[A7], 1);', '            r[A7] = gsp_srl(c, r[A7], 2);', 'STRINGER: centred'),
+        ('str space', '            r[A9] = gsp_add(c, r[A9], 5, 0);', '            r[A9] = gsp_add(c, r[A9], 4, 0);', 'STRINGER: a space'),
+        ('str z', 'gsp_add(c, rd_word(c, a.lowz), 20000, 0)', 'gsp_add(c, rd_word(c, a.lowz), 20001, 0)', 'STRINGER: a character object'),
+        ('str id', 'eq::game::CLSNEUT | eq::game::TYPTEXT | eq::game::SUBTXT', 'eq::game::CLSNEUT | eq::game::TYPTEXT', 'STRINGER: a character object'),
+        ('str scale', 'r[A1] = 0x01000100u;', 'r[A1] = 0x01000101u;', 'STRINGER: a character object'),
+        ('str world', '            if (c->z) {\n                native::hit(in_world);', '            if (!c->z) {\n                native::hit(in_world);', 'STRINGER: put in the world'),
+        ('str advance', '    r[A9] = gsp_addxy(c, r[A9], r[A1]);', '    r[A9] = gsp_addxy(c, r[A9], r[A1] + 1);', 'STRINGER: a character object'),
+        ('str palette', '    r[A5] = r[A6];\n    if (!Palette)', '    r[A5] = r[A6] + 1;\n    if (!Palette)', 'STRINGER: centred'),
+        ('str lowz', '    wr_word(c, a.lowz, 0);', '', 'STRINGER: the end'),
+        ('str a8', '    r[A8] = gsp_add(c, r[A8], 8, 0);\n    pull_process', '    pull_process', 'STRINGER: the end'),
+    ],
+    'engine/src/game/object_animation.cpp': [
+        ('ani old offset', '    r[A2] = rd_long(c, r[A8] + D::OSIZE);\n    offset_of(c);', '    r[A2] = rd_long(c, r[A8] + D::OSIZE) + 0x10000;\n    offset_of(c);', 'ANI: a new image'),
+        ('ani flags kept', '    r[A4] |= r[A5];', '    r[A4] |= r[A5] ^ 0x10;', 'ANI: a new image'),
+        ('ani x move', '    r[A0] = gsp_sub(c, r[A0], r[A6], 0);', '    r[A0] = gsp_sub(c, r[A6], r[A0], 0);', 'ANI: a new image'),
+        ('ani size', '    wr_long(c, r[A8] + D::OCTRL + 0x40, r[A2]);', '    wr_long(c, r[A8] + D::OCTRL + 0x40, r[A2] + 1);', 'ANI: a new image'),
+        ('aniq y', '        r[A3] = gsp_sub(c, r[A3], r[A1], 0);', '        r[A3] = gsp_sub(c, r[A1], r[A3], 0);', 'obj_aniq'),
+        ('aniq low bits', 'gsp_wr(c, r[A8] + D::OCTRL, 6, r[A3]);', 'gsp_wr(c, r[A8] + D::OCTRL, 6, r[A3] ^ 1);', 'obj_aniq'),
+        ('aniq z bits', 'gsp_wr(c, r[A8] + D::OCTRL + 7, 5,', 'gsp_wr(c, r[A8] + D::OCTRL + 8, 5,', 'obj_aniq'),
+        ('sag corner', '    r[A2] = gsp_sub(c, r[A2], r[A7], 0);\n    wr_long(c, r[A0] + D::OXVAL, r[A3]);', '    wr_long(c, r[A0] + D::OXVAL, r[A3]);', 'GANISAG'),
+        ('sag ctrl', '    r[A4] &= 0x803Fu;\n    r[A4] |= r[A1];', '    r[A4] |= r[A1];', 'GANISAG'),
+        ('world y', '    r[A14] = rd_long(c, a.world_y);', '    r[A14] = rd_long(c, a.world_x);', 'obj_addworldxy'),
+        ('list palette', '            if (!c->z) wr_word(c, r[A8] + D::OPAL, r[A0]);', '            if (!c->z) wr_word(c, r[A8] + D::OPAL, r[A0] + 1);', 'FRANIMQ: new palette'),
+        ('list sleep bits', 'r[A0] = gsp_srl(c, gsp_sll(c, r[A0], 24), 24);', 'r[A0] = gsp_srl(c, gsp_sll(c, r[A0], 25), 25);', 'FRANIMQ: new palette'),
+        ('list sleep', 'return sleep(c, a.prcslp, r[A0], a.frq70_wake);', 'return sleep(c, a.prcslp, r[A0] + 1, a.frq70_wake);', 'FRANIMQ: a frame'),
+        ('delete die', '    if (!delete_object(c, c->r[A8])) return 1;', '', 'DELOBJDIE'),
+    ],
     'engine/src/game/award_totals.cpp': [
         ('award family round last byte', 'i < G::NUM_AWARDS * 2', 'i <= G::NUM_AWARDS * 2'),
         ('award family streak last word', 'i < G::NUM_AWARDS;', 'i <= G::NUM_AWARDS;'),
@@ -275,6 +312,13 @@ CORR = {
         ('crowd repeat source', 'r[A4] + repeat_start, 1, r[A5]', 'r[A4] + repeat_start, 1, r[A5] + 16', 'animate_back: random repeat count'),
         ('crowd random delay', 'r[A4] + time_left, 0, r[A0]', 'r[A4] + time_left, 0, r[A0] + 1', 'animate_back: random wait'),
         ('crowd invalid target', 'return jump(c, r[A14]);', 'return true;', 'animate_back: indirect target outside command table'),
+        ('cheer random', '        r[A7] = r[A4];\n        set_result_flags(c, r[A7]);', '        r[A7] = r[A4] + 10;\n        set_result_flags(c, r[A7]);', 'crowd_cheer: random people'),
+        ('cheer dave', 'r[A1] == cheer.side3 || r[A1] == cheer.dave)', 'r[A1] == cheer.side3)', 'crowd_cheer'),
+        ('cheer busy', '                skip = !(c->n ^ c->v);', '                skip = (c->n ^ c->v);', 'crowd_cheer: already cheering'),
+        ('cheer long', '                    gsp_st(c, r[A4], 1, gsp_ld(c, r[A4] + second_cheer, 1));', '', 'crowd_cheer: long'),
+        ('cheer time', '                wr_word(c, r[A4] + time_left, r[A6]);', '                wr_word(c, r[A4] + time_left, 2);', 'crowd_cheer'),
+        ('cheer side', '                    r[A5] = gsp_sub(c, r[A5], 4, 0);', '                    r[A5] = gsp_sub(c, r[A5], 3, 0);', 'crowd_cheer: the side crowd at once'),
+        ('cheer flashes', '    return call(c, cheer.flashes);', '    return true;', 'crowd_cheer'),
     ],
     'engine/src/game/display.cpp': [
         ('manual DMA full boundary', 'if (r[A14] <= frame.main_top)', 'if (r[A14] < frame.main_top)'),
@@ -1396,13 +1440,7 @@ CORR = {
         ('center half', 'if (Center) r[A2] = gsp_srl(c, r[A2], 1);', 'if (Center) r[A2] = gsp_srl(c, r[A2], 2);', '#center_justify'),
         ('right full', 'if (Center) r[A2] = gsp_srl(c, r[A2], 1);', 'r[A2] = gsp_srl(c, r[A2], 1);', '#right_justify'),
         ('newline justify', '    if (routine == text.left || routine == text.left_z) align_left(c);', '    if (routine == text.left || routine == text.left_z || routine == text.center) align_left(c);', 'a new line'),
-        ('dec cap', '        r[A0] = r[A1];
-        set_result_flags(c, r[A0]);
-    }
-    if (!call_cpp', '        r[A0] = r[A1] - 1;
-        set_result_flags(c, r[A0]);
-    }
-    if (!call_cpp', 'capped'),
+        ('dec cap', '        r[A0] = r[A1];\n        set_result_flags(c, r[A0]);\n    }\n    if (!call_cpp', '        r[A0] = r[A1] - 1;\n        set_result_flags(c, r[A0]);\n    }\n    if (!call_cpp', 'capped'),
         ('dec leading zero', '            if (c->z) {\n                native::hit(leading_zero);', '            if (!c->z) {\n                native::hit(leading_zero);', 'leading zero'),
         ('dec last digit', "r[A0] = gsp_add(c, r[A0] & 0xF, '0', 0);", "r[A0] = gsp_add(c, r[A0] & 0x7, '0', 0);", 'leading zero'),
         ('concat start', '    if (Join) find_end(c, A2);', '    if (Join) r[A2] = text.buffer - 8;', 'print_message'),
@@ -2643,6 +2681,14 @@ CORR = {
         ('DMA swaps extents and destination', '{A5, A8, A9, A10, A11, A12}', '{A5, A8, A10, A9, A11, A12}', 'dma_it_out'),
         ('DMA shifts source', 'wr_long(c, c->r[A4], c->r[r]);', 'wr_long(c, c->r[A4], c->r[r] + (r == A11 ? 8 : 0));', 'dma_it_out'),
         ('DMA omits idle start', 'gsp_trap(c, 1, dma_resume);', 'c->st_rest |= GSP_ST_IE; return true;', 'dma_it_out: DMA started (trap 1)'),
+        ('vline odd image', '    if (c->c) r[A11] = gsp_ld(c, vline.image2', '    if (!c->c) r[A11] = gsp_ld(c, vline.image2', 'DISPLAY_VERT_LINE: submitted'),
+        ('vline step', '    r[A14] = gsp_add(c, r[A14], 50u << 16, 0);', '    r[A14] = gsp_add(c, r[A14], 51u << 16, 0);', 'LINES_VERT'),
+        ('vline shift', '            r[A6] = gsp_sub(c, 256, r[A1], 0);', '            r[A6] = gsp_sub(c, 255, r[A1], 0);', 'DISPLAY_VERT_LINE: advance source'),
+        ('vline width', '    r[A9] = (256u << 16) | 50u;', '    r[A9] = (256u << 16) | 49u;', 'LINES_VERT'),
+        ('vmove top', '        r[A1] = r[A10] * 50;\n        set_result_flags', '        r[A1] = r[A10] * 51;\n        set_result_flags', 'MOVE_LINE_VERT: top left'),
+        ('vmove moves', '        r[A0] = gsp_sub(c, gsp_ld(c, r[A9], 1), r[A11], 0);', '        r[A0] = gsp_add(c, gsp_ld(c, r[A9], 1), r[A11], 0);', 'MOVE_LINE_VERT: position moves'),
+        ('vmove closed edge', '        r[A1] = gsp_sub(c, 9, r[A10], 0);', '        r[A1] = gsp_sub(c, 8, r[A10], 0);', 'MOVE_LINE_VERT: closed'),
+        ('vmove opened', '        gsp_st(c, r[A9], 1, r[A0]);\n    }\n    return die(c, vline.sucide);', '    }\n    return die(c, vline.sucide);', 'MOVE_LINE_VERT: opened'),
     ],
     'engine/src/game/camera.cpp': [
         ('camera duel follows human twice', 'return {number, 2};', 'return {number, number};', 'camera: duel'),

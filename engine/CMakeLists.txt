@@ -181,6 +181,8 @@ add_library(wwf_runtime OBJECT
   src/game/select_misc.cpp
   src/game/fireworks.cpp
   src/game/coffin_rise.cpp
+  src/game/attract_screens.cpp
+  src/game/attract_bios.cpp
   src/game/impact_emitters.cpp
   src/game/particle_effects.cpp
   src/game/particle_eyes.cpp

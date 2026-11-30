@@ -29,5 +29,6 @@ void place_by_anipt(gsp_t *c);
 void add_world_position(gsp_t *c);
 bool register_object_animation(const SymbolLookup &sym, std::string &error);
 bool register_object_strings(const SymbolLookup &sym, std::string &error);
+bool centred_string_now(gsp_t *c, bool multi);  // JSRP STRCNRMO_2 / _1 with a0 = 0
 bool register_screen_scale(const SymbolLookup &sym, std::string &error);
 }

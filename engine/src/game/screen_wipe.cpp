@@ -53,9 +53,7 @@ void reset_display(gsp_t *c)
     gsp_set_st(c, gsp_pop(c));
     clear_world(c);
 }
-} // namespace
-
-void bind_screen_wipe(const Symbols &s, WipeCaller caller, const char *entry, const char *return_symbol, gsp_native_fn resume)
+void bind_wipe(const Symbols &s)
 {
     bind_palette_allocation(s);
     bind_process_lists(s);
@@ -64,6 +62,12 @@ void bind_screen_wipe(const Symbols &s, WipeCaller caller, const char *entry, co
             s("SOUNDSUP"), s("IRQSKYE"), s("SYSCOPY"),
             {s("gndstat"), s("dtype"), s("are_we_waiting_f"), s("IGNORE_CHAR_WIDTH"), s("ENDLESS_SOUND"),
              s("debris_count"), s("WFLG")}};
+}
+} // namespace
+
+void bind_screen_wipe(const Symbols &s, WipeCaller caller, const char *entry, const char *return_symbol, gsp_native_fn resume)
+{
+    bind_wipe(s);
     callers[static_cast<unsigned>(caller)] = {s(return_symbol), s(entry), resume};
 }
 
@@ -118,5 +122,46 @@ bool resume_screen_wipe(gsp_t *c)
         return true;
     }
     return false;
+}
+
+// UTIL.ASM WIPEOUT / WIPEOUT2 / SPECIAL_WIPEOUT for the original's other callers: the same steps as above, the
+// display waits in dirq_wait; where it comes back (the after_dirq_wait returns) the wipe goes on here.
+bool register_screen_wipe(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_wipe(s);
+    const auto entry = s("WIPEOUT"), entry2 = s("WIPEOUT2"), special = s("SPECIAL_WIPEOUT"),
+               special_back = s("UTIL::SPECIAL_WIPEOUT.after_wipeout2"), display = s("SPECIAL_DISPLAY_INIT");
+    static uint32_t special_display;
+    special_display = display;
+    const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {entry, [](gsp_t *c) { return wait_for_display(c, wipe.first); }},
+        {wipe.first, [](gsp_t *c) {
+             reset_display(c);
+             return 1;
+         }},
+        {entry2, [](gsp_t *c) {
+             clear_world(c);
+             return 1;
+         }},
+        {wipe.last, returns},
+        {special, [](gsp_t *c) {
+             gsp_push(c, match_wipe.clear_return);
+             clear_world(c);
+             return 1;
+         }},
+        {special_back, [](gsp_t *c) {  // JAUC SPECIAL_DISPLAY_INIT (TODO(6.3): hardware)
+             c->pc = special_display;
+             return 1;
+         }},
+    };
+    match_wipe.clear_return = special_back;
+    if (!error.empty()) return false;
+    for (const auto &[address, fn] : entries)
+        if (!gsp_native_register(address, 1, fn, "WIPEOUT")) {
+            error = "cannot register WIPEOUT";
+            return false;
+        }
+    return true;
 }
 } // namespace wwf::game

@@ -239,6 +239,15 @@ int stringer(gsp_t *c)
 }
 } // namespace
 
+// JSRP STRCNRMO_2 (or _1, Multi) run through its RETP at once: a0 = 0, so it never sleeps between characters. a12
+// back where it was, a7 the address after its RETP, as after the JSRP.
+bool centred_string_now(gsp_t *c, bool multi)
+{
+    push_process_return(c, a.after_retp);
+    (multi ? string_entry<S::DMAWNZ, 0x10001, true> : string_entry<S::DMACNZ, 0x10001, true>)(c);
+    return !c->stop && c->pc == a.after_retp;
+}
+
 bool register_object_strings(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};

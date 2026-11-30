@@ -1,0 +1,687 @@
+// ATTRACT.ASM: the wrestler bios and special moves (show_bios, show_bios_tips, show_wres_tips, MAKE_UP_LOGO), the
+// designers' hints (DO_HINTS, PUT_UP_BAR, PUT_UP_TIP_NAME) and the bouncing balls behind an operator message
+// (dan_test, DISPATCH, ONE_BALL).
+#include "game/game.h"
+#include "game/mproc.h"
+#include "game/objects.h"
+#include "xlat/eq.h"
+#include <string>
+#include <unordered_map>
+
+namespace wwf::game {
+namespace {
+namespace D = eq::display;
+namespace G = eq::game;
+constexpr uint32_t kBioCenter = 100, kBioY = 106, kHints = 10, kBallPid = 1, kBallId = 2;
+
+struct {
+    uint32_t prcslp, pixel_wipe, pixel_reset, blow, wait_button, next_bio, logos, mugs, att_txt, att_meter,
+        attributes, attbars, bios_type, bio_data, bio_setup, pounds, feet, inches, setup, print2, print, print_c2,
+        dec_to_asc, copy, copy_rom, print_message, ascii, x, x2, y, line_spacing, wsf10, wsf14, tips_title, tips,
+        tips_line, loops, get_adj, tunes, sndsnd, after_bios_retp, close_lines, open_lines, special_wipeout, halt,
+        dtype, sky, pageflip, scrnlr, world_x, world_y, bakmods, hstd_mod, bgnd, top_left, bot_right, last_hint,
+        hints, numbers, mvebar, shadow01, tip_pal, mugbak, mugfrnt, setup_line1, setup_line, colcyc2, after_hints_retp,
+        blank, unblank, wipeout, logo_mod, fade_up, displayon, dispatch, colcyc, after_dan_retp, one_ball, sucide,
+        ball, pcnt, judder;
+} a;
+std::unordered_map<std::string, uint32_t> named;
+uint32_t at(const char *name) { return named.at(name); }
+
+native::Probe bios("show_bios_tips"), bio_wrap("show_bios_tips: back to the first"), wres_tips("show_wres_tips"),
+    bio_text("show_bios_tips: the bio"), tune("show_bios_tips: his tune"), logo("MAKE_UP_LOGO"), hints("DO_HINTS"),
+    hint_wrap("DO_HINTS: back to the first hint"), dan("dan_test"), ball("ONE_BALL"), bounce_x("ONE_BALL: bounce x"),
+    bounce_y("ONE_BALL: bounce y");
+
+uint32_t ld(gsp_t *c, uint32_t at_) { return gsp_ld(c, at_, 1); }
+void st(gsp_t *c, uint32_t at_, uint32_t v) { gsp_st(c, at_, 1, v); }
+
+int jsrp(gsp_t *c, uint32_t target, const char *back)
+{
+    push_process_return(c, at(back));
+    c->pc = target;
+    return 1;
+}
+int guest_call(gsp_t *c, uint32_t target, const char *back)
+{
+    gsp_push(c, at(back));
+    c->pc = target;
+    return 1;
+}
+int nap(gsp_t *c, uint32_t ticks, const char *wake)
+{
+    return sleep(c, a.prcslp, ticks, at(wake));
+}
+int retp(gsp_t *c, uint32_t after)
+{
+    const auto back = rd_long(c, c->r[A12]);
+    c->r[A12] += 32;
+    c->r[A7] = after;
+    c->pc = back;
+    return 1;
+}
+
+// BEGINOBJ with a0, a1, a3-a7 kept (PUSH a0,a1,a3,a4,a5,a6,a7 / PULL).
+bool object_kept(gsp_t *c, bool palette = false)
+{
+    auto &r = c->r;
+    uint32_t keep[] = {r[A0], r[A1], r[A3], r[A4], r[A5], r[A6], r[A7]};
+    r[SP] -= 7 * 32;
+    if (!(palette ? call_cpp<begin_palette_object>(c) : call_cpp<begin_object>(c))) return false;
+    r[SP] += 7 * 32;
+    int i = 0;
+    for (int reg : {A0, A1, A3, A4, A5, A6, A7}) r[reg] = keep[i++];
+    return true;
+}
+} // namespace
+
+// MAKE_UP_LOGO: the logo a10 of table a5 (image list, x, y) at its place moved by a3 / a4, screen relative.
+bool make_up_logo(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(logo);
+    r[A10] = (r[A10] << 6) + r[A5];
+    r[A9] = ld(c, r[A10]);
+    r[A10] += 32;
+    r[A0] = rd_word(c, r[A10]);
+    r[A10] += 16;
+    r[A1] = rd_word(c, r[A10]);
+    r[A0] = gsp_add(c, r[A0], r[A3], 0) << 16;
+    r[A1] = gsp_add(c, r[A1], r[A4], 0) << 16;
+    r[A2] = ld(c, r[A9]);
+    r[A9] += 32;
+    r[A3] = 0;
+    r[A4] = eq::sys::DMAWNZ | D::M_SCRNREL;
+    r[A5] = G::CLSNEUT;
+    r[A6] = 0;
+    do {
+        r[A10] = r[A8];
+        if (!object_kept(c)) return false;
+        r[A2] = ld(c, r[A9]);
+        r[A9] += 32;
+    } while (r[A2]);
+    return true;
+}
+
+namespace {
+// ---- show_bios (a0 the bio backdrop) / show_bios_tips (a0 the story backdrop) ----
+
+bool number(gsp_t *c, uint32_t value)
+{
+    c->r[A0] = value;
+    return call(c, a.dec_to_asc, {{A1, 999}}) && call(c, a.copy) && call(c, a.print);
+}
+// A unit (" LBS." ...) after the number, small, from where the number ended.
+bool unit(gsp_t *c, uint32_t text, uint32_t y)
+{
+    auto &r = c->r;
+    st(c, a.ascii, a.wsf10);
+    r[A4] = text;
+    wr_word(c, a.y, y);
+    r[A0] = rd_word(c, a.x2);
+    wr_word(c, a.x, r[A0]);
+    return call(c, a.print2);
+}
+
+int bios_rest(gsp_t *c);
+
+int bios_tips(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(bios);
+    if (!call(c, a.pixel_wipe)) return 1;
+    r[A10] = gsp_sext(gsp_rd(c, a.next_bio, 8), 8) & 0x0F;
+    r[A10] = gsp_add(c, r[A10], 1, 0);
+    gsp_sub(c, r[A10], 8, 0);
+    if (!(c->n ^ c->v)) {
+        native::hit(bio_wrap);
+        r[A10] = 0;
+    }
+    save_register(c, r[A10]);
+    gsp_wr(c, a.next_bio, 8, r[A10]);
+    r[A3] = 0x18;
+    r[A4] = 0x0B;
+    r[A5] = a.logos;
+    r[A7] = 0;
+    {
+        const Frame f(c);
+        if (!make_up_logo(c)) return 1;
+    }
+    r[A10] = restore_register(c);
+    save_register(c, r[A10]);
+    r[A9] = ld(c, (r[A10] << 5) + a.mugs);
+    r[A0] = 0x17Au << 16;
+    r[A1] = 0xAFu << 16;
+    r[A2] = ld(c, r[A9]);
+    r[A9] += 32;
+    r[A3] = 0;
+    r[A4] = eq::sys::DMAWNZ | D::M_FLIPH;
+    r[A5] = G::CLSNEUT;
+    r[A6] = r[A7] = 0;
+    do {
+        if (!object_kept(c)) return 1;
+        r[A2] = ld(c, r[A9]);
+        r[A9] += 32;
+    } while (r[A2]);
+    r[A0] = 0xFFu << 16;
+    r[A1] = 0xAEu << 16;
+    r[A4] = eq::sys::DMAWNZ;
+    r[A5] = G::CLSNEUT;
+    r[A6] = r[A7] = 0;
+    r[A2] = a.att_txt;
+    r[A3] = 11;
+    save_register(c, r[A0]);
+    save_register(c, r[A1]);
+    if (!call_cpp<begin_object>(c)) return 1;
+    r[A1] = restore_register(c);
+    r[A0] = restore_register(c);
+    r[A10] = restore_register(c);
+    save_register(c, r[A10]);
+    r[A0] = gsp_add(c, r[A0], 61u << 16, 0);
+    r[A1] = gsp_add(c, r[A1], 12u << 16, 0);
+    r[A2] = a.att_meter;
+    r[A3] = 11;
+    r[A4] = eq::sys::DMAWNZ;
+    r[A5] = G::CLSNEUT;
+    r[A6] = r[A7] = 0;
+    r[A9] = 4;
+    r[A10] = (r[A10] << 6) + a.attributes;
+    do {
+        uint32_t keep[] = {r[A0], r[A1], r[A3], r[A4], r[A5], r[A6], r[A7]};
+        r[SP] -= 7 * 32;
+        r[A2] = rd_word(c, r[A10]);
+        r[A10] += 16;
+        r[A2] = ld(c, (r[A2] << 5) + a.attbars);
+        if (!call_cpp<begin_object>(c)) return 1;
+        r[SP] += 7 * 32;
+        int i = 0;
+        for (int reg : {A0, A1, A3, A4, A5, A6, A7}) r[reg] = keep[i++];
+        r[A1] = gsp_add(c, r[A1], 8u << 16, 0);
+    } while (--r[A9]);
+    r[A14] = rd_word(c, a.bios_type);
+    if (r[A14]) {
+        // show_wres_tips (a10 still pushed): his special moves
+        native::hit(wres_tips);
+        if (!call(c, a.print_message, {{A2, a.tips_title}})) return 1;
+        r[A10] = restore_register(c);
+        r[A1] = ld(c, (r[A10] << 5) + a.tips);
+        r[A3] = 120;
+        for (;;) {
+            r[A4] = ld(c, r[A1]);
+            r[A1] += 32;
+            if (!r[A4]) break;
+            for (int reg : {A1, A3}) {
+                r[A12] -= c->fs[1];
+                gsp_st(c, r[A12], 1, r[reg]);
+            }
+            if (!call(c, a.copy_rom) || !call(c, a.setup, {{A2, a.tips_line}})) return 1;
+            wr_word(c, a.y, r[A3]);
+            if (!call(c, a.print)) return 1;
+            for (int reg : {A3, A1}) {
+                r[reg] = gsp_ld(c, r[A12], 1);
+                r[A12] += c->fs[1];
+            }
+            r[A3] = gsp_add(c, r[A3], 15, 0);
+        }
+        return bios_rest(c);
+    }
+    native::hit(bio_text);
+    r[A10] = restore_register(c);
+    save_register(c, r[A10]);
+    r[A10] = ld(c, (r[A10] << 5) + a.bio_data);
+    r[A11] = rd_word(c, r[A10]);
+    r[A10] += 16;
+    r[A14] = 20;
+    wr_word(c, a.line_spacing, 20);
+    if (!call(c, a.setup, {{A2, a.bio_setup}})) return 1;
+    wr_word(c, a.y, kBioY);
+    wr_word(c, a.x, kBioCenter);
+    r[A4] = ld(c, r[A10]);
+    r[A10] += 32;
+    if (!call(c, a.print2)) return 1;
+    // weight
+    wr_word(c, a.y, kBioY + 50);
+    wr_word(c, a.x, kBioCenter + 16);
+    const auto weight = rd_word(c, r[A10]);
+    r[A10] += 16;
+    if (!number(c, weight) || !unit(c, a.pounds, kBioY + 54)) return 1;
+    // height
+    wr_word(c, a.y, kBioY + 25);
+    wr_word(c, a.x, kBioCenter + 8);
+    st(c, a.ascii, a.wsf14);
+    const auto feet = rd_word(c, r[A10]);
+    r[A10] += 16;
+    if (!number(c, feet) || !unit(c, a.feet, kBioY + 29)) return 1;
+    st(c, a.ascii, a.wsf14);
+    r[A0] = rd_word(c, r[A10]);
+    r[A10] += 16;
+    if (!call(c, a.dec_to_asc, {{A1, 999}}) || !call(c, a.copy)) return 1;
+    wr_word(c, a.y, kBioY + 25);
+    r[A0] = rd_word(c, a.x2);
+    wr_word(c, a.x, r[A0]);
+    if (!call(c, a.print) || !unit(c, a.inches, kBioY + 29)) return 1;
+    // the quote
+    wr_word(c, a.y, kBioY + 96 + 4);
+    wr_word(c, a.x, kBioCenter + 15);
+    r[A14] = 14;
+    wr_word(c, a.line_spacing, 14);
+    r[A4] = ld(c, r[A10]);
+    r[A10] += 32;
+    if (!call(c, a.print_c2)) return 1;
+    r[A10] = restore_register(c);
+    return bios_rest(c);
+}
+
+// no_attr: his tune (the first two passes, music on), then the page wiped in (JSRP BLOW_0_TO_1).
+int bios_rest(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = rd_word(c, a.loops);
+    gsp_sub(c, r[A0], 2, 0);
+    if (c->n ^ c->v) {
+        if (!call(c, a.get_adj, {{A0, eq::audit::ADJMUSIC}})) return 1;
+        if (c->z) {
+            native::hit(tune);
+            r[A10] = (r[A10] << 4) + a.tunes;
+            r[A3] = ld(c, r[A10]);
+            if (!call(c, a.sndsnd)) return 1;
+        }
+    }
+    return jsrp(c, a.blow, "ATTRACT::NO_MUSIC.after_blow_0_to_1");
+}
+int bios_blown(gsp_t *c)
+{
+    if (!call(c, a.pixel_reset)) return 1;
+    return nap(c, 2 * D::TSEC, "ATTRACT::NO_MUSIC.wake");
+}
+int bios_wait(gsp_t *c)
+{
+    c->r[A10] = 6 * D::TSEC;
+    return jsrp(c, a.wait_button, "ATTRACT::NO_MUSIC.after_wait_on_butn");
+}
+int bios_done(gsp_t *c)
+{
+    return retp(c, a.tips_line);
+}
+int bios_start(gsp_t *c)
+{
+    c->r[A0] = named.at("__blk215#bio_mod");
+    return bios_tips(c);
+}
+
+// ---- DO_HINTS: a designer's hint ----
+
+// PUT_UP_BAR: the title bar and its shadow, juddering (JUDDER_SHADOW).
+bool put_up_bar(gsp_t *c)
+{
+    for (bool shadow : {false, true})
+        if (!call_cpp<begin_object>(c, {{A0, (shadow ? 13u : 10u) << 16}, {A1, (shadow ? 30u : 21u) << 16},
+                                        {A2, shadow ? a.shadow01 : a.mvebar}, {A3, 0x1799},
+                                        {A4, eq::sys::DMAWNZ}, {A5, G::CLSNEUT}, {A6, 0}, {A7, 0}}))
+            return false;
+    return create(c, G::FLASH_PID, a.judder);
+}
+// PUT_UP_TIP_NAME: the hint's name (image a2) in the bar.
+bool put_up_tip_name(gsp_t *c)
+{
+    c->r[B0] = a.tip_pal;
+    return call_cpp<begin_palette_object>(c, {{A0, 190u << 16}, {A1, 21u << 16}, {A3, 0x1800},
+                                              {A4, eq::sys::DMAWNZ}, {A5, G::CLSNEUT}, {A6, 0}, {A7, 0}});
+}
+
+int hints_start(gsp_t *c)
+{
+    native::hit(hints);
+    c->r[A8] = 18;
+    c->r[A9] = 6;
+    return jsrp(c, a.close_lines, "ATTRACT::DO_HINTS.after_close_screen_line");
+}
+int hints_closed(gsp_t *c)
+{
+    return guest_call(c, a.special_wipeout, "ATTRACT::DO_HINTS.after_special_wipeout");
+}
+int hints_page(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = 0;
+    for (auto at_ : {a.halt, a.dtype, a.sky}) wr_word(c, at_, 0);
+    wr_word(c, a.pageflip, 1);
+    st(c, a.scrnlr, D::SCRNEND);
+    st(c, a.world_x, 0);
+    st(c, a.world_y, 0);
+    st(c, a.bakmods, a.hstd_mod);
+    if (!call(c, a.bgnd)) return 1;
+    r[A1] = 0;
+    st(c, a.top_left, 0);
+    st(c, a.bot_right, 0);
+    r[A0] = rd_word(c, a.last_hint);
+    bool reset = r[A0] >> 31;
+    if (!reset) {
+        r[A0] = gsp_add(c, r[A0], 1, 0);
+        gsp_sub(c, r[A0], kHints, 0);
+        reset = !(c->n ^ c->v);
+    }
+    if (reset) {
+        native::hit(hint_wrap);
+        r[A0] = 0;
+    }
+    wr_word(c, a.last_hint, r[A0]);
+    r[A12] -= c->fs[1];
+    gsp_st(c, r[A12], 1, r[A0]);
+    r[A0] = (r[A0] << 7) + a.hints;
+    r[A4] = ld(c, r[A0]);
+    r[A0] += 32;
+    r[A5] = ld(c, r[A0]);
+    r[A0] += 32;
+    save_register(c, r[A5]);
+    save_register(c, r[A4]);
+    save_register(c, r[A0]);
+    {
+        const Frame f(c);
+        if (!put_up_bar(c)) return 1;
+    }
+    r[A0] = restore_register(c);
+    r[A2] = ld(c, r[A0]);
+    r[A0] += 32;
+    save_register(c, r[A0]);
+    {
+        const Frame f(c);
+        if (!put_up_tip_name(c)) return 1;
+    }
+    r[A2] = gsp_ld(c, r[A12], 1);
+    r[A12] += c->fs[1];
+    r[A2] = ld(c, (r[A2] << 5) + a.numbers);
+    r[A0] = ((rd_word(c, r[A8] + D::OSIZEX) >> 1) + 200) << 16;
+    r[B0] = a.tip_pal;
+    if (!call_cpp<begin_palette_object>(c, {{A1, 9u << 16}, {A3, 0x1800}, {A4, eq::sys::DMAWNZ},
+                                            {A5, G::CLSNEUT}, {A6, 0}, {A7, 0}}))
+        return 1;
+    for (auto [image, z] : {std::pair{a.mugbak, 0x17FFu}, std::pair{a.mugfrnt, 0x1801u}})
+        if (!call_cpp<begin_object>(c, {{A0, 400u << 16}, {A1, 254u << 16}, {A2, image}, {A3, z},
+                                        {A4, eq::sys::DMAWNZ}, {A5, G::CLSNEUT}, {A6, 0}, {A7, 0}}))
+            return 1;
+    r[A0] = restore_register(c);
+    r[A2] = ld(c, r[A0]);
+    r[A0] += 32;
+    if (!call_cpp<begin_object>(c, {{A0, 400u << 16}, {A1, 254u << 16}, {A3, 0x1800}, {A4, eq::sys::DMAWNZ},
+                                    {A5, G::CLSNEUT}, {A6, 0}, {A7, 0}}))
+        return 1;
+    // GEN_TIP_BACK_IN_HERE: the hint's title, then its lines
+    if (!call(c, a.setup, {{A2, a.setup_line1}}) || !call(c, a.colcyc2)) return 1;
+    r[A4] = restore_register(c);
+    if (!call(c, a.print_c2)) return 1;
+    r[A4] = restore_register(c);
+    r[A12] -= c->fs[1];
+    gsp_st(c, r[A12], 1, r[A4]);
+    if (!call(c, a.setup, {{A2, a.setup_line}})) return 1;
+    r[A0] = 15;
+    wr_word(c, a.line_spacing, 15);
+    r[A4] = gsp_ld(c, r[A12], 1);
+    r[A12] += c->fs[1];
+    r[A10] = r[A4];
+    r[A9] = ld(c, r[A10]);
+    r[A10] += 32;
+    do {
+        r[A4] = ld(c, r[A10]);
+        r[A10] += 32;
+        if (!call(c, a.print_c2)) return 1;
+        r[A0] = gsp_add(c, rd_word(c, a.y), 15, 0);
+        wr_word(c, a.y, r[A0]);
+    } while (--r[A9]);
+    r[A8] = 18;
+    r[A9] = 6;
+    return jsrp(c, a.open_lines, "ATTRACT::NEXT_HINT.after_open_screen_line");
+}
+int hints_opened(gsp_t *c)
+{
+    return nap(c, 80, "ATTRACT::NEXT_HINT.wake");
+}
+int hints_wait(gsp_t *c)
+{
+    c->r[A10] = 15 * D::TSEC;
+    return jsrp(c, a.wait_button, "ATTRACT::NEXT_HINT.after_wait_on_butn");
+}
+int hints_done(gsp_t *c)
+{
+    if (!call_cpp<remove_masked_processes>(c, {{A0, G::FLASH_PID}, {A1, 0xFFFFFFFFu}})) return 1;
+    return retp(c, a.after_hints_retp);
+}
+
+// ---- dan_test: a backdrop with bouncing balls ----
+
+int dan_start(gsp_t *c)
+{
+    native::hit(dan);
+    if (!call(c, a.blank)) return 1;
+    return guest_call(c, a.wipeout, "ATTRACT::dan_test.after_wipeout");
+}
+int dan_wiped(gsp_t *c)
+{
+    c->r[A0] = 0;
+    for (auto at_ : {a.halt, a.dtype, a.sky}) wr_word(c, at_, 0);
+    wr_word(c, a.pageflip, 1);
+    return nap(c, 2, "ATTRACT::dan_test.wake1");
+}
+int dan_backdrop(gsp_t *c)
+{
+    st(c, a.scrnlr, D::SCRNEND);
+    c->r[A0] = 0;
+    st(c, a.world_x, 0);
+    st(c, a.world_y, 0);
+    st(c, a.bakmods, a.logo_mod);
+    if (!call(c, a.bgnd)) return 1;
+    return nap(c, 1, "ATTRACT::dan_test.wake2");
+}
+int dan_balls(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A10] = 0;
+    r[A11] = 4;
+    if (!create(c, G::FADE_PID, a.fade_up)) return 1;
+    r[A0] = 1;
+    wr_word(c, a.displayon, 1);
+    if (!call(c, a.unblank) || !create(c, kBallPid, a.dispatch)) return 1;
+    return nap(c, 32, "ATTRACT::dan_test.wake3");
+}
+int dan_done(gsp_t *c)
+{
+    if (!call(c, a.colcyc)) return 1;
+    return retp(c, a.after_dan_retp);
+}
+
+// DISPATCH (a process): 32 balls, a tick apart.
+int dispatch_next(gsp_t *c)
+{
+    if (!create(c, kBallPid, a.one_ball)) return 1;
+    return nap(c, 1, "ATTRACT::__blk334.lpx.wake");
+}
+int dispatch_wake(gsp_t *c)
+{
+    if (--c->r[A9]) return dispatch_next(c);
+    return die(c, a.sucide);
+}
+int dispatch_start(gsp_t *c)
+{
+    c->r[A9] = 32;
+    return dispatch_next(c);
+}
+
+uint32_t random_below(gsp_t *c, uint32_t range)
+{
+    c->r[A0] = range;
+    const Frame f(c);
+    rndrng0(c);
+    return c->r[A0];
+}
+
+// ONE_BALL (a process): a ball at random with a random velocity, bouncing off the screen's edges.
+int ball_start(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(ball);
+    r[A6] = gsp_sub(c, random_below(c, 0x80000), 0x40000, 0);
+    r[A7] = gsp_sub(c, random_below(c, 0x60000), 0x30000, 0);
+    r[A1] = random_below(c, 255u << 16);
+    save_register(c, r[A1]);
+    random_below(c, 400u << 16);
+    r[A1] = restore_register(c);
+    r[A2] = a.ball;
+    r[A3] = rd_word(c, a.pcnt) & 0x7FFF;
+    r[A4] = eq::sys::DMAWNZ;
+    r[A5] = kBallId;
+    if (!call_cpp<begin_world_object>(c)) return 1;
+    return nap(c, 1, "ATTRACT::__blk334.lp.wake1");
+}
+int ball_check_y(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A1] = ld(c, r[A8] + D::OYVEL);
+    r[A0] = rd_word(c, r[A8] + D::OYPOS);
+    gsp_sub(c, r[A0], 255, 0);
+    if (!c->c) {
+        native::hit(bounce_y);
+        r[A1] = gsp_sub(c, 0, r[A1], 0);
+        st(c, r[A8] + D::OYVEL, r[A1]);
+        return nap(c, 2, "ATTRACT::__blk334.xok.wake");
+    }
+    return nap(c, 1, "ATTRACT::__blk334.lp.wake1");
+}
+int ball_tick(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A1] = ld(c, r[A8] + D::OXVEL);
+    r[A0] = rd_word(c, r[A8] + D::OXPOS);
+    gsp_sub(c, r[A0], 400, 0);
+    if (!c->c) {
+        native::hit(bounce_x);
+        r[A1] = gsp_sub(c, 0, r[A1], 0);
+        st(c, r[A8] + D::OXVEL, r[A1]);
+        return nap(c, 2, "ATTRACT::__blk334.lp.wake2");
+    }
+    return ball_check_y(c);
+}
+} // namespace
+
+bool register_attract_bios(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_object_lists(s);
+    bind_process_lists(s);
+    a.prcslp = s("PRCSLP");
+    a.pixel_wipe = s("SET_UP_PIXEL_WIPE");
+    a.pixel_reset = s("RESET_FROM_PIXEL_WIPE");
+    a.blow = s("BLOW_0_TO_1");
+    a.wait_button = s("wait_on_butn");
+    a.next_bio = s("next_bio");
+    a.logos = s("__blk215#bio_logos");
+    a.mugs = s("wrestler_mugs2");
+    a.att_txt = s("ATT_TXT");
+    a.att_meter = s("ATTMTR_0");
+    a.attributes = s("wrestler_attributes");
+    a.attbars = s("attbars");
+    a.bios_type = s("bios_type");
+    a.bio_data = s("__blk215#bio_data");
+    a.bio_setup = s("__blk215#bio_setup1");
+    a.pounds = s("__blk215#pounds");
+    a.feet = s("__blk215#feet");
+    a.inches = s("__blk215#inches");
+    a.setup = s("setup_message");
+    a.print2 = s("print_string2");
+    a.print = s("print_string");
+    a.print_c2 = s("print_string_C2");
+    a.dec_to_asc = s("dec_to_asc");
+    a.copy = s("copy_string");
+    a.copy_rom = s("copy_rom_string");
+    a.print_message = s("print_message");
+    a.ascii = s("message_ascii");
+    a.x = s("mess_cursx");
+    a.x2 = s("mess_cursx2");
+    a.y = s("mess_cursy");
+    a.line_spacing = s("mess_line_spacing");
+    a.wsf10 = s("wsf10_ascii");
+    a.wsf14 = s("wsf14_ascii");
+    a.tips_title = s("wt_title_setup");
+    a.tips = s("wrestler_tips");
+    a.tips_line = s("wt_line1_setup");
+    a.loops = s("AMODE_LOOPS");
+    a.get_adj = s("GET_ADJ");
+    a.tunes = s("__blk215#wrestler_tunes");
+    a.sndsnd = s("SNDSND");
+    a.close_lines = s("CLOSE_SCREEN_LINE");
+    a.open_lines = s("OPEN_SCREEN_LINE");
+    a.special_wipeout = s("SPECIAL_WIPEOUT");
+    a.halt = s("HALT");
+    a.dtype = s("dtype");
+    a.sky = s("IRQSKYE");
+    a.pageflip = s("dpageflip");
+    a.scrnlr = s("SCRNLR");
+    a.world_x = s("WORLDTLX");
+    a.world_y = s("WORLDTLY");
+    a.bakmods = s("BAKMODS");
+    a.hstd_mod = s("ATTRACT::hstd_mod");
+    a.bgnd = s("BGND_UD1");
+    a.top_left = s("TOP_LEFT");
+    a.bot_right = s("BOT_RIGHT");
+    a.last_hint = s("last_hint");
+    a.hints = s("WHICH_HINT");
+    a.numbers = s("WHICH_22_NUM");
+    a.mvebar = s("MVEBAR_R");
+    a.shadow01 = s("SHADOW01");
+    a.tip_pal = s("WGFS_W_P");
+    a.mugbak = s("MUGBAK");
+    a.mugfrnt = s("MUGFRNT");
+    a.setup_line1 = s("__blk267#SETUP_LINE_1");
+    a.setup_line = s("__blk267#SETUP_LINE");
+    a.colcyc2 = s("hscore_colcyc2");
+    a.after_hints_retp = s("PUT_UP_TIP_NAME");
+    a.blank = s("display_blank");
+    a.unblank = s("display_unblank");
+    a.wipeout = s("WIPEOUT");
+    a.logo_mod = s("logo_mod");
+    a.fade_up = s("fade_up");
+    a.displayon = s("DISPLAYON");
+    a.dispatch = s("DISPATCH");
+    a.colcyc = s("hscore_colcyc");
+    a.after_dan_retp = a.dispatch;  // BALL_PID / BALL_ID are equates: DISPATCH follows the RETP
+    a.one_ball = s("ONE_BALL");
+    a.sucide = s("SUCIDE");
+    a.ball = s("BALLD05A");
+    a.pcnt = s("PCNT");
+    a.judder = s("JUDDER_SHADOW");
+    named["__blk215#bio_mod"] = s("__blk215#bio_mod");
+    const std::pair<const char *, gsp_native_fn> hooks[] = {
+        {"show_bios", bios_start},
+        {"show_bios_tips", bios_tips},
+        {"ATTRACT::NO_MUSIC.after_blow_0_to_1", bios_blown},
+        {"ATTRACT::NO_MUSIC.wake", bios_wait},
+        {"ATTRACT::NO_MUSIC.after_wait_on_butn", bios_done},
+        {"MAKE_UP_LOGO", [](gsp_t *c) { return make_up_logo(c) && !c->stop ? returns(c) : 1; }},
+        {"PUT_UP_BAR", [](gsp_t *c) { return put_up_bar(c) && !c->stop ? returns(c) : 1; }},
+        {"PUT_UP_TIP_NAME", [](gsp_t *c) { return put_up_tip_name(c) && !c->stop ? returns(c) : 1; }},
+        {"DO_HINTS", hints_start},
+        {"ATTRACT::DO_HINTS.after_close_screen_line", hints_closed},
+        {"ATTRACT::DO_HINTS.after_special_wipeout", hints_page},
+        {"ATTRACT::NEXT_HINT.after_open_screen_line", hints_opened},
+        {"ATTRACT::NEXT_HINT.wake", hints_wait},
+        {"ATTRACT::NEXT_HINT.after_wait_on_butn", hints_done},
+        {"dan_test", dan_start},
+        {"ATTRACT::dan_test.after_wipeout", dan_wiped},
+        {"ATTRACT::dan_test.wake1", dan_backdrop},
+        {"ATTRACT::dan_test.wake2", dan_balls},
+        {"ATTRACT::dan_test.wake3", dan_done},
+        {"DISPATCH", dispatch_start},
+        {"ATTRACT::__blk334.lpx.wake", dispatch_wake},
+        {"ONE_BALL", ball_start},
+        {"ATTRACT::__blk334.lp.wake1", ball_tick},
+        {"ATTRACT::__blk334.lp.wake2", ball_check_y},
+        {"ATTRACT::__blk334.xok.wake", [](gsp_t *c) { return nap(c, 1, "ATTRACT::__blk334.lp.wake1"); }},
+    };
+    for (const auto &[name, fn] : hooks) named[name] = s(name);
+    if (!error.empty()) return false;
+    for (const auto &[name, fn] : hooks)
+        if (!gsp_native_register(named[name], 1, fn, name)) {
+            error = std::string("cannot register ") + name;
+            return false;
+        }
+    return true;
+}
+} // namespace wwf::game

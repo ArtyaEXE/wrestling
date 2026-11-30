@@ -9,4 +9,5 @@ void bind_match_wipe(const Symbols &s);
 int begin_match_wipe(gsp_t *c,bool pregame = false);
 int begin_screen_wipe(gsp_t *c, WipeCaller caller);
 bool resume_screen_wipe(gsp_t *c);
+bool register_screen_wipe(const SymbolLookup &sym, std::string &error);
 }

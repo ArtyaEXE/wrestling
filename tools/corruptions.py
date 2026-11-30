@@ -7,6 +7,77 @@ import sys
 root = 'd:/Dev/WWF/arcade/'
 NL = '\n'
 CORR = {
+    'engine/src/game/attract_bios.cpp': [
+        ('ab weight x', '    wr_word(c, a.x, kBioCenter + 16);', '    wr_word(c, a.x, kBioCenter + 17);', 'show_bios_tips: the bio'),
+        ('ab bars', '        r[A1] = gsp_add(c, r[A1], 8u << 16, 0);', '        r[A1] = gsp_add(c, r[A1], 9u << 16, 0);', 'show_bios_tips'),
+        ('ab hint num', '    r[A0] = ((rd_word(c, r[A8] + D::OSIZEX) >> 1) + 200) << 16;', '    r[A0] = ((rd_word(c, r[A8] + D::OSIZEX) >> 1) + 201) << 16;', 'DO_HINTS'),
+        ('ab hint lines', '        r[A0] = gsp_add(c, rd_word(c, a.y), 15, 0);', '        r[A0] = gsp_add(c, rd_word(c, a.y), 14, 0);', 'DO_HINTS'),
+        ('ab logo', '    r[A3] = 0x18;\n    r[A4] = 0x0B;', '    r[A3] = 0x19;\n    r[A4] = 0x0B;', 'MAKE_UP_LOGO'),
+        ('ab judder', '    return create(c, G::FLASH_PID, a.judder);', '    return true;', 'DO_HINTS'),
+    ],
+    'engine/src/game/attract_screens.cpp': [
+        ('at loops', '    if (r[A0] & 1) return loop_top(c);', '    if (!(r[A0] & 1)) return loop_top(c);', 'attract_mode: a pass'),
+        ('at grad', 'r[A3] = gsp_add(c, r[A3], 0x00840000u, 0);', 'r[A3] = gsp_add(c, r[A3], 0x00860000u, 0);', 'do_the_grad_thang'),
+        ('at copyright y', '50 + 60 + 12 * i, 200', '50 + 60 + 13 * i, 200', 'show_copyright'),
+        ('at freeze', '        r[A14] = gsp_add(c, rd_word(c, r[A3] + eq::mproc::PTIME), 3 * 60, 0);', '        r[A14] = gsp_add(c, rd_word(c, r[A3] + eq::mproc::PTIME), 3 * 60 + 1, 0);', 'show_gameplay'),
+        ('at tips step', '        r[A3] = gsp_add(c, r[A3], 15, 0);', '        r[A3] = gsp_add(c, r[A3], 16, 0);', 'print_gen_tips'),
+        ('at logo y', '    r[A1] = 118u << 16;', '    r[A1] = 119u << 16;', 'show_sports_logo'),
+        ('at lava', '    return nap(c, 5, "ATTRACT::__blk197.x.wake");', '    return nap(c, 6, "ATTRACT::__blk197.x.wake");', 'show_title'),
+    ],
+    'engine/src/game/coffin_rise.cpp': [
+        ('cf step', 'kCoffinStep = 4,', 'kCoffinStep = 3,', 'do_up_coffin'),
+        ('cf door z', 'wr_word(c, r[A8] + D::OZPOS, kDoorCloseZ);', 'wr_word(c, r[A8] + D::OZPOS, kDoorCloseZ + 1);', 'do_up_coffin: front piece off'),
+        ('cf speeds', '    r[A2] = kMoveTicks;\n    r[A1] = gsp_sll(c, r[A1], 16);\n    gsp_divs(c, A2, A1);\n    st(c, r[A13] + P::OBJ_XVEL', '    r[A2] = kMoveTicks + 1;\n    r[A1] = gsp_sll(c, r[A1], 16);\n    gsp_divs(c, A2, A1);\n    st(c, r[A13] + P::OBJ_XVEL', 'set_speeds'),
+        ('cf puffs', 'kPuffs = 25,', 'kPuffs = 24,', 'do_up_coffin'),
+    ],
+    'engine/src/game/fireworks.cpp': [
+        ('fw fall', '    r[A9] = gsp_add(c, r[A9], 4, 0);', '    r[A9] = gsp_add(c, r[A9], 3, 0);', 'animate_fwexp'),
+        ('fw near', '        gsp_sub(c, r[A14], 3, 0);', '        gsp_sub(c, r[A14], 4, 0);', 'check_camera_position'),
+        ('fw congrats', '        r[A4] = eq::game::CLSMK3;', '        r[A4] = eq::game::CLSMK3 + 1;', 'print_congrats'),
+    ],
+    'engine/src/game/select_misc.cpp': [
+        ('sm over y', '    r[A0] = G::AMODE_PID;', '    r[A0] = G::AMODE_PID + 1;', 'do_game_over'),
+        ('sm time', '    r[A14] = (100 << 8) / 55;', '    r[A14] = (100 << 8) / 56;', 'calc_match_time'),
+        ('sm croutons z', '{A3, 4}, {A4, eq::sys::DMAWNZ}', '{A3, 5}, {A4, eq::sys::DMAWNZ}', 'display_croutons'),
+    ],
+    'engine/src/game/progress_page.cpp': [
+        ('pp match time', '    wr_word(c, a.match_time, 10);', '    wr_word(c, a.match_time, 11);', 'PUT_UP_PROGRESS'),
+        ('pp speed', '    r[A0] = 4u << 16;\n    gsp_st(c, a.temp_speed', '    r[A0] = 5u << 16;\n    gsp_st(c, a.temp_speed', 'PUT_UP_PROGRESS: opened'),
+        ('pp ticks', '    r[A8] = 100;\n    c->pc = a.move_progress;', '    r[A8] = 99;\n    c->pc = a.move_progress;', 'PUT_UP_PROGRESS: opened'),
+    ],
+    'engine/src/game/progress_effects.cpp': [
+        ('pe body z', '    r[A3] = gsp_sub(c, r[A3], 1, 0) | 0x1000;', '    r[A3] = gsp_sub(c, r[A3], 2, 0) | 0x1000;', 'CREATE_OTHER_BODIES'),
+        ('pe cursor pal', '    if (!colour(a.white, {0, 64}) || !colour(a.red, {32})) return false;', '    if (!colour(a.white, {0, 32}) || !colour(a.red, {64})) return false;', 'mk_pcurs'),
+        ('pe urn y', '(Hand ? 0xC0u : 0x5Au) << 16', '(Hand ? 0xC0u : 0x5Bu) << 16', 'CREATE_URN'),
+    ],
+    'engine/src/game/progress_ladder.cpp': [
+        ('pl shuffle', '        r[A10] = gsp_sub(c, r[A10], 1, 0);\n    } while (!c->n);', '        r[A10] = gsp_sub(c, r[A10], 2, 0);\n    } while (!c->n);', 'INIT_LADDER_TABLE'),
+        ('pl shawn', '        if (r[A1] == 4) {', '        if (r[A1] == 5) {', 'NEXT_IN_LADDER'),
+        ('pl royal', '            r[A3] = (r[A3] << 16) | (r[A3] >> 16);', '            r[A3] = (r[A3] << 8) | (r[A3] >> 24);', 'get_royal_lineup'),
+        ('pl bits count', '    r[A10] = gsp_srl(c, ld(c, a.current) - (a.ladder - 0x20), 5);', '    r[A10] = gsp_srl(c, ld(c, a.current) - (a.ladder - 0x40), 5);', 'DO_LADDER_BITS'),
+        ('pl games cap', '        r[A0] = 999;', '        r[A0] = 998;', 'DO_LADDER_BITS: 999 games'),
+        ('pl rel off', '& ~D::M_SCRNREL;', '& ~0u;', 'scrn_rel_off'),
+    ],
+    'engine/src/game/score_tables.cpp': [
+        ('st grid row', 'r[A6] = r[A10] % 5;', 'r[A6] = r[A10] % 6;', 'draw_letter_grid'),
+        ('st cursor x', '    r[A1] = r[A9] % 5;', '    r[A1] = r[A9] % 6;', 'new_cursor_pos'),
+        ('st level low', 'if (High ? !(c->n ^ c->v) : c->c) {', 'if (High ? !(c->n ^ c->v) : !c->c) {', 'FIND_LOW_TABLE_LEVEL'),
+        ('st visible', '        if (!c->c) {\n            native::hit(score_last);', '        if (c->c) {\n            native::hit(score_last);', 'CHECK_SCORE'),
+        ('st icons', '        r[A1] = gsp_srl(c, r[A1], 3);', '        r[A1] = gsp_srl(c, r[A1], 2);', 'TEST_NUM_ICON'),
+        ('st blank initial', '            r[A0] = kSpace;\n        }\n        if (!call(c, a.wc_bytei))', '            r[A0] = 0x2E;\n        }\n        if (!call(c, a.wc_bytei))', 'ADD_ENTRY'),
+        ('st init string id', 'eq::game::CLSNEUT | eq::game::TYPTEXT | 0xA5, 0);\n    wr_word', 'eq::game::CLSNEUT | eq::game::TYPTEXT | 0xA4, 0);\n    wr_word', 'print_init_string'),
+        ('st dirty', 'r[A2] = gsp_sub(c, r[A2], 0x40, 0) & 0x1F;', 'r[A2] = gsp_sub(c, r[A2], 0x41, 0) & 0x1F;', 'are_inits_dirty'),
+    ],
+    'engine/src/game/high_score_rows.cpp': [
+        ('hs rank', 'return rank_text(c, 10 - r[A7], true) && print_rank(c, 0);\n}\n\n// draw_pinspeed', 'return rank_text(c, 11 - r[A7], true) && print_rank(c, 0);\n}\n\n// draw_pinspeed', 'draw_tag_table_entry'),
+        ('hs strip', '        r[A0] = gsp_add(c, r[A0], 8, 0);\n    }\n    for (;;) {', '        r[A0] = gsp_add(c, r[A0], 16, 0);\n    }\n    for (;;) {', 'strip_white'),
+        ('hs tenths', '    r[A1] = r[A0] / 10;\n    r[A0] = r[A1];', '    r[A1] = r[A0] / 9;\n    r[A0] = r[A1];', 'val_to_dec_tenths_asc'),
+        ('hs spear', 'a.spear, 0x1000) &&', 'a.spear, 0x1002) &&', 'draw_tag_table_entry'),
+        ('hs icons', '        r[A9] = gsp_srl(c, r[A9], 3);', '        r[A9] = gsp_srl(c, r[A9], 2);', 'draw_beaten_table_entry'),
+        ('hs dots', 'r[A0] = gsp_add(c, r[A0], 10u << 16, 0);', 'r[A0] = gsp_add(c, r[A0], 11u << 16, 0);', 'dots for the rest'),
+        ('hs blue', '        r[A11] = a.blue;\n    }\n    r[A1] = Inter', '    }\n    r[A1] = Inter', 'draw_each_*_table_entry: the current entry blue'),
+        ('hs pin name', '302u << 16', '303u << 16', 'draw_pinspeed_table_entry'),
+    ],
     'engine/src/game/screen_scale.cpp': [
         ('scale start', '    r[A0] = 0x160;', '    r[A0] = 0x170;', 'scrn_scaleout'),
         ('scale step', '    r[A0] = gsp_srl(c, r[A5], 3);', '    r[A0] = gsp_srl(c, r[A5], 2);', 'scrn_scaleout'),

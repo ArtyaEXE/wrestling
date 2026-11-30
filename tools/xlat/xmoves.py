@@ -22,6 +22,11 @@ import xasm  # noqa: E402
 import xisa  # noqa: E402
 
 MODULES = ['BAM', 'BRET', 'DOINK', 'LEX', 'RAZOR', 'SHAWN', 'TAKER', 'YOKO']
+# The wrestlers' sequence modules (their animation scripts): the code their ANI_CODE steps call, where it is made of
+# the same steps, is taken over as well. FINISEQ (the finishing moves' screens) is not a wrestler's.
+SEQ_OWNER = {'BAM': 'BAM', 'HRT': 'BRET', 'DNK': 'DOINK', 'LEX': 'LEX', 'RZR': 'RAZOR', 'SHN': 'SHAWN', 'UND': 'TAKER',
+             'YOK': 'YOKO'}
+ANI_CODE = 30 + 0x8000  # ANIM.EQU
 
 # step kinds (src/game/strikes.cpp: enum Op)
 KINDS = ['RETS', 'JUMP', 'JCC', 'CALL', 'ANIM', 'SOUND', 'SETMODE', 'LD', 'ST', 'LDABS', 'STABS', 'CLR', 'MOVI',
@@ -336,7 +341,50 @@ def find(asm):
             if p:
                 out[a] = ('prog', w, p)
                 todo += jump_targets(p)
+    sequence_programs(asm, sym, out)
     return out
+
+
+def ani_code_targets(mod):
+    """The code addresses after ANI_CODE (WL ANI_CODE,label) in a module's scripts."""
+    out, after_code = [], False
+    for st in mod.stmts:
+        if st.kind != 'data':
+            after_code = False
+            continue
+        directive, operands = st.arg
+        for operand in operands:
+            try:
+                value = mod.eval_expr(operand, st.idx) & 0xffffffff
+            except Exception:
+                value = None
+            if after_code and directive == '.long' and value:
+                out.append(value)
+            after_code = directive == '.word' and value == ANI_CODE
+    return out
+
+
+def sequence_programs(asm, sym, out):
+    """Add the sequence modules' ANI_CODE handlers made of steps (and what they lead to) to `out`."""
+    for mod in asm.modules:
+        name = mod.name.upper()
+        owner = SEQ_OWNER.get(name[:3]) if 'SEQ' in name and name != 'FINISEQ' else None
+        if owner is None:
+            continue
+        w = MODULES.index(owner)
+        code = Code(mod)
+        todo = [a for a in ani_code_targets(mod) if a in code.index]
+        seen = set()
+        while todo:
+            a = todo.pop()
+            if a in seen or a in out:
+                continue
+            seen.add(a)
+            p = program(code, code.index[a], sym)
+            if p:
+                out[a] = ('prog', w, p)
+                todo += jump_targets(p)
+                todo += [s[4] for s in p if s[0] == K['CALL'] and s[4] in code.index]
 
 
 def secret_entries(mod):

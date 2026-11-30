@@ -54,6 +54,8 @@ if(TRUE)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/xlat/xgen.py ${WWF_XLAT_ARGS}
     DEPENDS ${WWF_XLAT_TOOLS} ${WWF_NATIVES_FILE} ${WWF_EXTRAS} ${WWF_GEN_DIR}/imgrom.txt
     COMMENT "Translating the original source (tools/xlat)")
+  # strikes.cpp includes the generated moves.inc: rebuilt after xgen, in the same build
+  set_source_files_properties(src/game/strikes.cpp PROPERTIES OBJECT_DEPENDS ${WWF_XLAT_DIR}/moves.inc)
   if(TRUE)
     add_library(wwf_xgame STATIC ${WWF_XLAT_SOURCES} src/machine/cpu.cpp src/machine/machine.cpp)
     target_include_directories(wwf_xgame PUBLIC src/machine PRIVATE src)

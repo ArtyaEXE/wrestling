@@ -491,13 +491,6 @@ int leaf(gsp_t *c)
 }
 } // namespace
 
-// FLASH_THIS_BIT's JSRP ANIM_CROWD came back (its JRUC): again.
-bool resume_ladder_flash(gsp_t *c, uint32_t parent)
-{
-    if (!a.flash_parent || parent != a.flash_parent) return false;
-    flash_bit(c);
-    return true;
-}
 
 bool register_progress_ladder(const SymbolLookup &sym, std::string &error)
 {
@@ -569,6 +562,7 @@ bool register_progress_ladder(const SymbolLookup &sym, std::string &error)
         {"MAKE_NEXT_BIT", entry<make_bits>},
         {"CREATE_PART", entry<create_part>},
         {"FLASH_THIS_BIT", flash_bit},
+        {"PROGRESS::FLASH_THIS_BIT.after_anim_crowd", flash_bit},  // JSRP back: JRUC FLASH_THIS_BIT
     };
     a.num_opps = s("NUM_OPPS");
     if (!error.empty()) return false;

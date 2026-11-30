@@ -298,13 +298,6 @@ int entry(gsp_t *c)
 }
 } // namespace
 
-// ANIMATE_OBJ's JSRP ANIM_CROWD came back: DIE.
-bool resume_progress_animation(gsp_t *c, uint32_t parent)
-{
-    if (!a.anim_parent || parent != a.anim_parent) return false;
-    die(c, a.sucide);
-    return true;
-}
 
 bool register_progress_effects(const SymbolLookup &sym, std::string &error)
 {
@@ -361,6 +354,7 @@ bool register_progress_effects(const SymbolLookup &sym, std::string &error)
         {"CREATE_FUJI", entry<create_fuji>},
         {"DO_FUJI", entry<animate_fuji>},
         {"PROGRESS::start_smoke", entry<start_smoke>},
+        {"PROGRESS::ANIMATE_OBJ.after_anim_crowd", [](gsp_t *c) { return die(c, a.sucide); }},  // JSRP back: DIE
     };
     if (!error.empty()) return false;
     for (const auto &[name, fn] : entries) {

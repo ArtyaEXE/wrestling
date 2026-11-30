@@ -1623,6 +1623,7 @@ DO_LADDER_BITS
 MAKE_NEXT_BIT
 CREATE_PART
 FLASH_THIS_BIT
+PROGRESS::FLASH_THIS_BIT.after_anim_crowd
 
 # group 5: PROGRESS actors and props
 mk_pcurs
@@ -1641,6 +1642,7 @@ WATER_SOUND
 CREATE_FUJI
 DO_FUJI
 PROGRESS::start_smoke
+PROGRESS::ANIMATE_OBJ.after_anim_crowd
 
 # group 5: PUT_UP_PROGRESS (and where its guest calls come back)
 PUT_UP_PROGRESS

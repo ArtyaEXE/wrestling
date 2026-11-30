@@ -193,6 +193,7 @@ bool check_collisions(gsp_t *c);     // hits.cpp
 void scroll_world(gsp_t *c);         // camera.cpp
 bool register_match_results(const SymbolLookup &sym, std::string &error);
 bool register_game_loop(const SymbolLookup &sym, std::string &error);
+bool register_sequence_handlers(const SymbolLookup &sym, std::string &error);  // sequence_handlers.cpp
 bool animate_wrestler(gsp_t *c);     // anim.cpp (false: the machine stopped)
 void update_getup_timer(gsp_t *c);
 void wrestler_veladd(gsp_t *c);      // wrestler.cpp

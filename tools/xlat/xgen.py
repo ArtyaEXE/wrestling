@@ -219,6 +219,7 @@ def guest_call_returns(asm):
                     'start_sparkle': ('beginobj', 'anim_crowd', 'delobja8'),
                     '__blk375#not_end': 'show_dufus_messages', 'no_lower': 'close_vert_screen_line',
                     'dont_update_clock': 'open_vert_screen_line'},
+        'dnkseq3': {'__blk1046#no_flip': 'beginobj', '__blk1091#no_flip': 'beginobj'},
         'special': {'create_text_line': 'generic_display', '__blk318#loop': 'special_ani', '__blk318#loop0': 'special_ani'},
         'wrestle': {'mainlp': 'process_dispatch', 'start_match': 'special_wipeout',
                     'meter_pointers_set': 'open_progress_screen', 'game_loop': 'select_screen',

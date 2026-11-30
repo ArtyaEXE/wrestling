@@ -310,6 +310,8 @@ struct gsp_block_profile {
     uint32_t start;
     void *user;
     void (*observe)(void *user, uint32_t addr);
+    /* native code took over the start block: observe it as reached (no block of the original ran there) */
+    void (*started)(void *user);
 };
 static inline void gsp_profile_block(gsp_t *c, uint32_t addr)
 {
@@ -352,7 +354,7 @@ const gsp_native *gsp_native_list(int *n);
     do {                                                                                                               \
         if (gsp_native_count) {                                                                                        \
             gsp_native *nv_ = gsp_native_find(addr);                                                                   \
-            if (nv_) {                                                                                                 \
+            if (nv_) {                                                                                                                 if ((c)->block_profile && (c)->block_profile->start == (addr) && (c)->block_profile->started)                              (c)->block_profile->started((c)->block_profile->user);                                             \
                 (c)->pc = (addr); /* the native sees its entry in pc (reached by a goto, pc is the last jump's) */     \
                 if ((c)->budget >= nv_->max_insns && (c)->budget >= (cost) && !gsp_irq_ready(c) && nv_->fn(c)) {       \
                     (c)->budget -= (cost);                                                                             \

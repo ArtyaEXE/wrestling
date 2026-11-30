@@ -649,6 +649,11 @@ bool Core::enable_gameplay_block_profile()
     i.gameplay_blocks.assign(GSP_CODE_WORDS, 0);
     i.block_profile.start = i.attract_entry;
     i.block_profile.user = &i;
+    i.block_profile.started = [](void *user) {  // attract_mode is native code
+        auto &i = *static_cast<Impl *>(user);
+        i.block_profile.start = 0;
+        i.entering_attract = true;
+    };
     i.block_profile.observe = [](void *user, uint32_t address) {
         auto &i = *static_cast<Impl *>(user);
         if (address == i.power_test || address == i.service_entry) {

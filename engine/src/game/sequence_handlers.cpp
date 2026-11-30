@@ -22,6 +22,8 @@ struct {
     uint32_t body_smoke, smokepuff, hand_sparks, one_spark, smoke_lists, x_tbl, y_tbl, smoke_image, spark_image,
         spark_list;
     uint32_t smoke_made, spark_made, body_wake, puff_wake, hands_wake, spark_wake;
+    uint32_t pal_getf, blue, announce, kill_pin, move_name, opp_process, ropes[2], opp_xvel[2], spirit_pull,
+        spirit_push, salt;
 } a;
 
 // ---- sounds ----
@@ -57,7 +59,8 @@ template <bool HeadButt>
 bool impact_sound(gsp_t *c)
 {
     auto &r = c->r;
-    if (HeadButt && (!wrsndx(c, A13, S::HDBUTT_L1) || !wrsndx(c, A13, S::HDBUTT_L2))) return false;
+    if constexpr (HeadButt)
+        if (!wrsndx(c, A13, S::HDBUTT_L1) || !wrsndx(c, A13, S::HDBUTT_L2)) return false;
     set_result_flags(c, r[A0] = rd_long(c, r[A13] + P::ATTACH_PROC));
     if (c->z) {
         native::hit(p_none);
@@ -293,6 +296,140 @@ bool palette(gsp_t *c)
     return true;
 }
 
+// ---- the rest ----
+
+native::Probe p_new_position("BAMSEQ2 #usea0: reappears"), p_burn("BAMSEQ2 #set_pal: burnt blue"),
+    p_win("win_announce"), p_ddt("draw_ddt_name"), p_zvel("HRTSEQ3 #set_zvel"), p_tbukl_right("tgt_tbukl: right"),
+    p_tbukl_left("tgt_tbukl: left"), p_merge("merge_xvels"), p_spirit("UNDSEQ4 #fireball"), p_salt("YOKSEQ3 #do_salt");
+
+// BAMSEQ2 #usea0 (the end of #set_new_position; a0 the entry): he reappears there.
+bool new_position(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(p_new_position);
+    wr_word(c, r[A13] + P::OBJ_XPOSINT, rd_word(c, r[A0]));
+    wr_word(c, r[A13] + P::OBJ_ZPOSINT, rd_word(c, r[A0] + 16));
+    wr_word(c, r[A13] + P::OBJ_YPOSINT, rd_word(c, r[A0] + 32));
+    wr_word(c, r[A13] + P::GROUND_Y, rd_word(c, r[A0] + 32));
+    wr_word(c, r[A13] + P::INRING, rd_word(c, r[A0] + 48));
+    return true;
+}
+
+// BAMSEQ2 #hit_ground: down on the ground at once; #set_pal / #restore_pal: burnt blue (TEMP_PAL) and back.
+bool snap_to_ground(gsp_t *c)
+{
+    wr_word(c, c->r[A13] + P::OBJ_YPOSINT, rd_word(c, c->r[A13] + P::GROUND_Y));
+    return true;
+}
+template <bool Burn>
+bool burn_palette(gsp_t *c)
+{
+    auto &r = c->r;
+    if (Burn) {
+        native::hit(p_burn);
+        if (!call(c, a.pal_getf, {{A0, a.blue}})) return false;
+        wr_word(c, r[A13] + P::MY_PAL, rd_word(c, r[A13] + P::OBJ_PAL));
+        wr_word(c, r[A13] + P::OBJ_PAL, r[A0]);
+    } else
+        wr_word(c, r[A13] + P::OBJ_PAL, rd_word(c, r[A13] + P::MY_PAL));
+    r[A14] = rd_word(c, r[A13] + P::STATUS_FLAGS);
+    r[A14] = Burn ? r[A14] | P::M_TEMP_PAL : r[A14] & ~P::M_TEMP_PAL;
+    c->z = r[A14] == 0;
+    wr_word(c, r[A13] + P::STATUS_FLAGS, r[A14]);
+    return true;
+}
+
+// DNKSEQ2 win_announce: announce_rnd_winner now (its a10 him); KILL_PIN_HIM.
+bool win_announce(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(p_win);
+    save_register(c, r[A10]);
+    r[A10] = r[A13];
+    if (!create(c, G::ANNC_PID, a.announce) || !call(c, a.kill_pin)) return false;
+    r[A10] = restore_register(c);
+    return true;
+}
+
+// HRTSEQ3 draw_ddt_name: the move name 16 (DDT) for him.
+bool ddt_name(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(p_ddt);
+    if (!create(c, G::MESSAGE_PID, a.move_name)) return false;
+    wr_long(c, r[A0] + eq::mproc::PA8, r[A13]);
+    r[A14] = 16;
+    wr_long(c, r[A0] + eq::mproc::PA10, r[A14]);
+    return true;
+}
+
+// HRTSEQ3 #set_zvel: the z velocity to reach the opponent in the time the x distance takes at 7 pixels a tick.
+bool zvel_to_opponent(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(p_zvel);
+    if (!call(c, a.opp_process)) return false;
+    r[A14] = rd_word(c, r[A0] + P::OBJ_XPOSINT);
+    const auto t = gsp_sub(c, rd_word(c, r[A13] + P::OBJ_XPOSINT), r[A14], 0);
+    c->n = t >> 31;  // ABS: N from the source, Z and V from the result
+    r[A1] = c->n ? 0u - t : t;
+    c->z = r[A1] == 0;
+    c->v = t == 0x80000000u;
+    r[A14] = 0x10000 / 7;
+    r[A1] = gsp_srl(c, r[A1] * gsp_zext(r[A14], c->fs[1]), 16);
+    r[A14] = rd_word(c, r[A13] + P::OBJ_ZPOSINT);
+    r[A3] = gsp_sub(c, rd_word(c, r[A0] + P::OBJ_ZPOSINT), r[A14], 0);
+    gsp_divs(c, A1, A3);
+    r[A3] = gsp_sll(c, r[A3], 16);
+    wr_long(c, r[A13] + P::OBJ_ZVEL, r[A3]);
+    return true;
+}
+
+// SHNSEQ2 tgt_tbukl: the corner post to climb (by which half of the ring he is in) as his target.
+bool target_turnbuckle(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = a.ropes[0];
+    r[A14] = rd_word(c, r[A13] + P::OBJ_XPOSINT);
+    gsp_sub(c, r[A14], eq::ring::RING_X_CENTER, 0);
+    if ((c->n ^ c->v) || c->z) {
+        native::hit(p_tbukl_left);
+        r[A0] = a.ropes[1];
+    } else
+        native::hit(p_tbukl_right);
+    r[A1] = rd_word(c, r[A0]);
+    r[A2] = rd_word(c, r[A0] + 16);
+    r[A0] += 32;
+    r[A2] = gsp_sub(c, r[A2], 16, 0);
+    r[A3] = eq::ring::MAT_Y + 80;
+    wr_word(c, r[A13] + P::TGT_XOFF, r[A1]);
+    wr_word(c, r[A13] + P::TGT_ZOFF, r[A2]);
+    wr_word(c, r[A13] + P::TGT_YOFF, r[A3]);
+    return true;
+}
+
+// SHNSEQ3 / YOKSEQ3 #merge_xvels: his x velocity mixed with the opponent's saved one, quartered.
+template <unsigned Module>
+bool merge_xvels(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(p_merge);
+    r[A0] = rd_long(c, a.opp_xvel[Module]);
+    r[A1] = rd_long(c, r[A13] + P::OBJ_XVEL);
+    r[A0] = gsp_sra(c, gsp_add(c, r[A0], r[A1], 0), 2);
+    wr_long(c, r[A13] + P::OBJ_XVEL, r[A0]);
+    return true;
+}
+
+// UNDSEQ4 #fireball (the spirits pull or push), YOKSEQ3 #do_salt: the special object's process for him.
+template <int Which>
+bool special_process(gsp_t *c)
+{
+    native::hit(Which == 2 ? p_salt : p_spirit);
+    set_result_flags(c, c->r[A11] = c->r[A13]);
+    return create(c, 0, Which == 0 ? a.spirit_pull : Which == 1 ? a.spirit_push : a.salt);
+}
+
 template <bool (*F)(gsp_t *)>
 int entry(gsp_t *c)
 {
@@ -330,6 +467,19 @@ bool register_sequence_handlers(const SymbolLookup &sym, std::string &error)
     a.puff_wake = s("DNKSEQ3::__blk1046.no_flip.wake");
     a.hands_wake = s("DNKSEQ3::__blk1085.lp.wake");
     a.spark_wake = s("DNKSEQ3::__blk1091.noani.wake");
+    a.pal_getf = s("pal_getf");
+    a.blue = s("BAMBLU_P");
+    a.announce = s("announce_rnd_winner");
+    a.kill_pin = s("KILL_PIN_HIM");
+    a.move_name = s("MOVE_NAME_ANNC");
+    a.opp_process = s("get_opp_process");
+    a.ropes[0] = s("vln_right_rope");
+    a.ropes[1] = s("vln_left_rope");
+    a.opp_xvel[0] = s("__blk367#opp_xvel");
+    a.opp_xvel[1] = s("__blk1445#opp_xvel");
+    a.spirit_pull = s("SPECIAL::und_spirit_pull");
+    a.spirit_push = s("SPECIAL::und_spirit_push");
+    a.salt = s("yok_salt_spray");
     if (!error.empty()) return false;
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"HRTSEQ4::impact_sound", entry<impact_sound<false>>},
@@ -349,6 +499,19 @@ bool register_sequence_handlers(const SymbolLookup &sym, std::string &error)
         {"SET_OPTIMAL_POSITION", entry<optimal_position>},
         {"set_skeleton_pal", entry<palette<true>>},
         {"set_my_pal", entry<palette<false>>},
+        {"__blk576#usea0", entry<new_position>},
+        {"__blk624#hit_ground", entry<snap_to_ground>},
+        {"__blk624#set_pal", entry<burn_palette<true>>},
+        {"__blk624#restore_pal", entry<burn_palette<false>>},
+        {"win_announce", entry<win_announce>},
+        {"draw_ddt_name", entry<ddt_name>},
+        {"__blk1214#set_zvel", entry<zvel_to_opponent>},
+        {"tgt_tbukl", entry<target_turnbuckle>},
+        {"__blk367#merge_xvels", entry<merge_xvels<0>>},
+        {"__blk1445#merge_xvels", entry<merge_xvels<1>>},
+        {"__blk240#fireball", entry<special_process<0>>},
+        {"__blk264#fireball", entry<special_process<1>>},
+        {"__blk1588#do_salt", entry<special_process<2>>},
     };
     for (const auto &[name, fn] : entries) {
         const auto address = s(name);

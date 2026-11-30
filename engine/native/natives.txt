@@ -1509,3 +1509,16 @@ DNKSEQ3::__blk1091.noani.wake
 SET_OPTIMAL_POSITION
 set_skeleton_pal
 set_my_pal
+__blk576#usea0
+__blk624#hit_ground
+__blk624#set_pal
+__blk624#restore_pal
+win_announce
+draw_ddt_name
+__blk1214#set_zvel
+tgt_tbukl
+__blk367#merge_xvels
+__blk1445#merge_xvels
+__blk240#fireball
+__blk264#fireball
+__blk1588#do_salt

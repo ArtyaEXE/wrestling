@@ -106,6 +106,13 @@ CORR = {
         ('round preparation sprite order', 'G::MAX_PIECES*32,0', '(G::MAX_PIECES-1)*32,0'),
         ('round preparation foot tick', 'P::FOOT_PCNT,r[A14]', 'P::FOOT_PCNT,r[A14]+1'),
         ('round preparation normal animation speed', 'P::ANI_SPEED,256', 'P::ANI_SPEED,128'),
+        ('rr stance side', '(1u << G::PLAYER_RIGHT_BIT)) != 0;', '(1u << G::PLAYER_RIGHT_BIT)) == 0;'),
+        ('rr taker clear', '        wr_long(c, r[A13] + P::ATTIMG_CUR_FRAME, 0);\n', ''),
+        ('rr torso', '{{A0, right ? stance.torso2 : stance.torso4}}', '{{A0, right ? stance.torso2 : stance.torso2}}'),
+        ('rr taunt pid', 'if (!create(c, G::TAUNT_PID, intro.taunt))', 'if (!create(c, G::TAUNT_PID + 1, intro.taunt))'),
+        ('rr drone chance', 'roll_chance(c, 250)', 'roll_chance(c, 251)'),
+        ('rr human block', 'std::pair{P::BUT_VAL_CUR, G::PLAYER_BLOCK_BIT}', 'std::pair{P::BUT_VAL_CUR, G::MOVE_UP_BIT}'),
+        ('rr taunt script', 'rd_long(c, gsp_add(c, slot << 5, intro.scripts, 0))', 'rd_long(c, gsp_add(c, (slot ^ 1) << 5, intro.scripts, 0))'),
     ],
     'engine/src/game/match_roster.cpp': [
         ('match roster exhausted digit caller', '0x17e, roster.eight, roster.after_digit', '0x17e, roster.eight, roster.after_label'),
@@ -2044,6 +2051,9 @@ CORR = {
         ('mv zombie right', '        const bool left = s32(r[A14]) >= s32(R::RING_X_CENTER - 200);', '        const bool left = false;', 'zombie runs left'),
         ('mv zombie speed', '        if (left) r[A14] = 0u - r[A14];', '', 'zombie runs left'),
         ('mv attached no animode', '    set_my(c, P::ANIMODE, c->r[A0] = N::MODE_NORMAL);', '    c->r[A0] = N::MODE_NORMAL;', 'mode_attached: let go'),
+        ('mv escape health', 'call_cpp<adjust_health>(c, {{A0, 2}})', 'call_cpp<adjust_health>(c, {{A0, 3}})'),
+        ('mv escape message', "r[A10] = 41; // MOVE_NAME_ANNC's escape message", 'r[A10] = 40;'),
+        ('mv escape announcer', 'wr_word(c, announcer + eq::mproc::PTIME, r[A14] = 1);', 'wr_word(c, announcer + eq::mproc::PTIME, r[A14] = 2);'),
     ],
     'engine/src/game/strikes.cpp': [
         ('secret action opponent mode', 'routine = get_opp_plyrmode;', 'routine = get_opp_process;'),

@@ -31,6 +31,7 @@ void arm_comeback(gsp_t *c);
 void bind_combo_counter(const Symbols &s);
 bool add_combo_move(gsp_t *c);
 bool register_combo_counter(const SymbolLookup &sym, std::string &error);
+bool clear_wrestler_combo(gsp_t *c);
 void check_combo_meter(gsp_t *c);
 bool register_life_data(const SymbolLookup &sym, std::string &error);
 bool register_lifebar_messages(const SymbolLookup &sym, std::string &error);

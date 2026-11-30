@@ -10,6 +10,8 @@
 //
 // The registers are the original's (A8, A11 are the process's locals): the code works in the machine's.
 #include "game/match_roster.h"
+#include "game/match_setup.h"
+#include "game/mproc.h"
 #include "game/sound_effects.h"
 #include "game/ladder_match.h"
 #include "game/lifebar.h"
@@ -62,7 +64,7 @@ W ws[] = {
 struct Addr {
     uint32_t check_secret_moves, keep_attached, master_keep_attached, get_opp_plyrmode,
         pcnt, stand_tbl, royal_rumble, p1rounds,
-        p2rounds, in_finish_move, finish_completed, worldtlx, start_run_anim, run_speeds, dobuck;
+        p2rounds, in_finish_move, finish_completed, worldtlx, start_run_anim, run_speeds, buckoff_anim, hit_ground, players, message, announcer_wait;
     uint32_t puppet, inair2, dead;
 } A;
 
@@ -85,7 +87,7 @@ Probe p_move("moves (C++): move_<wrestler>"), p_rets("moves (C++): empty handler
     p_dd("moves (C++): mode_dead"), p_dd_decided("moves (C++): mode_dead: buck off decided already"),
     p_dd_count("moves (C++): mode_dead: count presses"), p_dd_no("moves (C++): mode_dead: no buck off"),
     p_dd_yes("moves (C++): mode_dead: may buck off"), p_dd_8on1("moves (C++): mode_dead: 8-on-1"),
-    p_dd_buck("moves (C++): mode_dead: 50 presses: buck off (original)"), p_dd_zombie("moves (C++): mode_dead: zombie"),
+    p_dd_buck("moves (C++): mode_dead: 50 presses: buck off"), p_dd_zombie("moves (C++): mode_dead: zombie"),
     p_dd_zombie_change("moves (C++): mode_dead: zombie replaced"),
     p_dd_zombie_run("moves (C++): mode_dead: zombie runs off"), p_dd_run_left("moves (C++): mode_dead: zombie runs left");
 
@@ -238,9 +240,70 @@ bool mode_inair2(gsp_t *c, const W &)
     return true;
 }
 
+// Finish the escape on the same tick as the fiftieth press.
+bool escape_pin(gsp_t *c)
+{
+    auto &r = c->r;
+    if (!call_cpp<clear_wrestler_combo>(c)) return false;
+
+    uint32_t pinner = 0;
+    for (unsigned i = 0; i < G::NUM_WRES; ++i) {
+        r[A2] = rd_long(c, A.players + i * 32);
+        if (r[A2] && (rd_long(c, r[A2] + P::STATUS_FLAGS) & P::M_DID_PIN)) {
+            pinner = r[A2];
+            break;
+        }
+    }
+    const auto flags = rd_word(c, pinner + P::STATUS_FLAGS) & ~P::M_DID_PIN;
+    wr_word(c, pinner + P::STATUS_FLAGS, flags);
+    if (!(flags & P::M_DID_RAISEARM)) {
+        r[A8] = pinner;
+        const auto slot = rd_word(c, pinner + P::WRESTLERNUM);
+        wr_long(c, pinner + P::SPECIAL_MOVE_ADDR, rd_long(c, A.buckoff_anim + slot * 32));
+    }
+
+    set_my(c, P::PLYRMODE, P::MODE_ONGROUND);
+    r[A1] = my(c, P::PLYRNUM);
+    set_result_flags(c, r[A1]);
+    if (!call_cpp<adjust_health>(c, {{A0, 2}})) return false;
+    for (auto field : {P::GETUP_TIME, P::DELAY_METER, P::I_WILL_DIE}) set_my(c, field, 0);
+    set_my(c, P::OBJ_PAL, my(c, P::MY_PAL));
+    r[A8] = r[A13];
+    r[A10] = 41; // MOVE_NAME_ANNC's escape message
+    set_result_flags(c, A.message);
+    if (!create(c, G::MESSAGE_PID, A.message)) return false;
+    const auto status = r[A13] + P::STATUS_FLAGS;
+    wr_long(c, status, (rd_long(c, status) | P::M_DID_BUCKOFF | P::M_NEW_BUCKOFF) &
+                       ~(P::M_DO_BUCKOFF | P::M_PINNED | P::M_PINABLE));
+    if (!anim1a(c, rd_long(c, A.hit_ground + my(c, P::WRESTLERNUM) * 32))) return false;
+    set_my(c, P::ANIMODE, my(c, P::ANIMODE) | N::MODE_NOCOLLIS);
+
+    for (unsigned i = 0; i < G::NUM_WRES; ++i) {
+        r[A2] = rd_long(c, A.players + i * 32);
+        if (!r[A2]) continue;
+        const auto at = r[A2] + P::STATUS_FLAGS;
+        const auto state = rd_long(c, at);
+        if (state & P::M_DID_RAISEARM) wr_long(c, at, state & ~P::M_DID_RAISEARM);
+    }
+    r[A14] = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        const auto player = rd_long(c, A.players + i * 32);
+        if (player) wr_word(c, player + P::PLYR_TYPE, 0);
+    }
+    if (!call_cpp<count_extra_wrestlers>(c)) return false;
+    uint32_t announcer;
+    { Frame frame(c); announcer = find_other_process(c, G::ANNC_PID, ~0u); }
+    if (announcer) {
+        r[A14] = rd_long(c, announcer + eq::mproc::PWAKE);
+        if (!gsp_sub(c, r[A14], A.announcer_wait, 0))
+            wr_word(c, announcer + eq::mproc::PTIME, r[A14] = 1);
+    }
+    return true;
+}
+
 // Down for good: once per fall decide whether he may "buck off" (a player who has won a round - or the player of the
 // 8-on-1 -, his combo meter lit, inside the ring, no finishing move going on): then count his button presses, 50 and
-// he gets up (#dobuck: the original's). A zombie (8-on-1) runs off after its animation, replaced after 10 seconds.
+// he gets up (#dobuck). A zombie (8-on-1) runs off after its animation, replaced after 10 seconds.
 bool mode_dead(gsp_t *c, const W &)
 {
     hit(p_dd);
@@ -305,7 +368,7 @@ bool mode_dead(gsp_t *c, const W &)
     set_my(c, P::BUCKOFF_COUNT, r[A0] = my(c, P::BUCKOFF_COUNT) + r[A1]);
     if (s32(r[A0]) < s32(kBuckoffPresses)) return true;
     hit(p_dd_buck);
-    return jump(c, A.dobuck);
+    return escape_pin(c);
 }
 
 // move_<name>: the secret moves, then the mode's handler.
@@ -415,7 +478,7 @@ bool register_moves(const SymbolLookup &sym, std::string &error)
          s("PCNT"), s("__blk634#stand_tbl"),
          s("royal_rumble"), s("p1rounds"), s("p2rounds"), s("in_finish_move"),
          s("finish_completed"), s("WORLDTLX"), s("start_run_anim"), s("__blk592#run_speeds"),
-         s("__blk592#dobuck"), s("DOINK::mode_puppet"), s("DOINK::mode_inair2"), s("DOINK::mode_dead")};
+         s("__blk592#buckoff_tbl"), s("hitonground_tbl"), s("process_ptrs"), s("MOVE_NAME_ANNC"), s("arw_bwait"), s("DOINK::mode_puppet"), s("DOINK::mode_inair2"), s("DOINK::mode_dead")};
     if (!error.empty()) return false;
     for (const auto &[addr, fn, name] :
          {std::tuple{A.puppet, &mode_entry<2, mode_puppet>, "mode_puppet (C++)"},

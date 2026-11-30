@@ -655,6 +655,8 @@ int entry(gsp_t *c)
 }  // namespace
 
 // JRUC LOOK_FOR_IT (a9 set): CREATE_PERFECT and CREATE_DOUBLE end as the banners do.
+bool clear_wrestler_combo(gsp_t *c) { return clear_combo(c); }
+
 int look_for_next_round(gsp_t *c) { return look_for_round(c); }
 
 // The end of a banner's flash (ANIM_CROWD's RETP): PULLP a4, four flashes unless the next round has begun, then

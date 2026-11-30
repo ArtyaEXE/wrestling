@@ -1354,6 +1354,15 @@ init_reduce_bog
 init_scroller
 reset_smoves
 ani_init
+bret_ani_init
+razor_ani_init
+taker_ani_init
+yoko_ani_init
+shawn_ani_init
+bam_ani_init
+doink_ani_init
+lex_ani_init
+do_taunt
 reset_start
 reset_wrestle
 reset_wrestle2

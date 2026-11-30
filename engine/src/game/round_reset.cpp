@@ -1,5 +1,6 @@
 // WRESTLE.ASM: between-round positioning, timers and process tables.
 #include "game/round_reset.h"
+#include "game/mproc.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -14,6 +15,74 @@ struct {
 } data;
 
 template<bool (*F)(gsp_t *)> int entry(gsp_t *c) { return F(c) ? returns(c) : 1; }
+
+// *_ani_init: the same code for all eight (TAKER.ASM's clears ATTIMG_CUR_FRAME first).
+struct Stance {
+    uint32_t entry, stand2, torso2, stand4, torso4;
+    bool clear_attached_frame = false;
+};
+Stance stances[8];
+struct { uint32_t taunt, scripts, halt, die; } intro;
+
+bool start_stance(gsp_t *c, const Stance &stance)
+{
+    auto &r = c->r;
+    if (stance.clear_attached_frame) {
+        r[A0] = 0;
+        c->z = 1;
+        wr_long(c, r[A13] + P::ATTIMG_CUR_FRAME, 0);
+    }
+    const bool right = (rd_word(c, r[A13] + P::FACING_DIR) & (1u << G::PLAYER_RIGHT_BIT)) != 0;
+    if (!call_cpp<change_anim1a>(c, {{A0, right ? stance.stand2 : stance.stand4}}) ||
+        !call_cpp<change_anim2a>(c, {{A0, right ? stance.torso2 : stance.torso4}})) return false;
+    if (!right) {
+        save_register(c, r[A10]);
+        r[A10] = r[A13];
+        set_result_flags(c, intro.taunt);
+        if (!create(c, G::TAUNT_PID, intro.taunt)) return false;
+        r[A10] = restore_register(c);
+    }
+    return true;
+}
+
+int stance_entry(gsp_t *c)
+{
+    for (const auto &stance : stances)
+        if (stance.entry == c->pc) return start_stance(c, stance) ? returns(c) : 1;
+    return 0;
+}
+
+int round_taunt(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = rd_word(c, intro.halt);
+    set_result_flags(c, r[A0]);
+    if (!r[A0]) return die(c, intro.die);
+    save_register(c, r[A10]);
+    { Frame frame(c); read_switches(c); }
+    r[A10] = restore_register(c);
+    r[A0] = rd_word(c, r[A13] + P::PLYR_TYPE);
+    set_result_flags(c, r[A0]);
+    if (r[A0]) {
+        if (!roll_chance(c, 250)) return die(c, intro.die);
+    } else {
+        for (const auto [field, bit] : {std::pair{P::STICK_VAL_CUR, G::MOVE_UP_BIT},
+                                        std::pair{P::BUT_VAL_CUR, G::PLAYER_BLOCK_BIT}}) {
+            r[A0] = rd_word(c, r[A10] + field);
+            set_result_flags(c, r[A0]);
+            c->z = !(r[A0] & (1u << bit));
+            if (c->z) return die(c, intro.die);
+        }
+    }
+    save_register(c, r[A13]);
+    r[A13] = r[A10];
+    const auto slot = rd_word(c, r[A13] + P::WRESTLERNUM);
+    r[A0] = rd_long(c, gsp_add(c, slot << 5, intro.scripts, 0));
+    set_result_flags(c, r[A0]);
+    if (!call_cpp<change_anim1a>(c)) return 1;
+    r[A13] = restore_register(c);
+    return die(c, intro.die);
+}
 
 bool clear_processes(gsp_t *c)
 {
@@ -156,7 +225,13 @@ bool init_wrestler_animation(gsp_t *c)
     const auto slot = rd_word(c,p+P::WRESTLERNUM);
     c->r[A0] = rd_long(c,gsp_add(c,slot*32,data.animations,0));
     set_result_flags(c,c->r[A0]);
-    return call(c,c->r[A0]); // Per-character initialization scripts.
+    for (const auto &stance : stances) {
+        if (stance.entry == c->r[A0]) {
+            const Frame frame(c);
+            return start_stance(c, stance);
+        }
+    }
+    return call(c, c->r[A0]); // Preserve the indirect call for other table entries.
 }
 
 bool place_starting_wrestler(gsp_t *c)
@@ -196,6 +271,17 @@ bool place_starting_wrestler(gsp_t *c)
 void bind_round_reset(const Symbols &s)
 {
     bind_process_ptrs(s);
+    bind_process_lists(s);
+    bind_random(s);
+    intro = {s("do_taunt"), s("__blk345#taunt_t"), s("HALT"), s("SUCIDE")};
+    stances[0] = {s("bret_ani_init"), s("hrt_stand2_anim"), s("hrt_torso2_anim"), s("hrt_stand4_anim"), s("hrt_torso4_anim")};
+    stances[1] = {s("razor_ani_init"), s("rzr_stand2_anim"), s("rzr_torso2_anim"), s("rzr_stand4_anim"), s("rzr_torso4_anim")};
+    stances[2] = {s("taker_ani_init"), s("und_stand2_anim"), s("und_torso2_anim"), s("und_stand4_anim"), s("und_torso4_anim"), true};
+    stances[3] = {s("yoko_ani_init"), s("yok_stand2_anim"), s("yok_torso2_anim"), s("yok_stand4_anim"), s("yok_torso4_anim")};
+    stances[4] = {s("shawn_ani_init"), s("shn_stand2_anim"), s("shn_torso2_anim"), s("shn_stand4_anim"), s("shn_torso4_anim")};
+    stances[5] = {s("bam_ani_init"), s("bam_stand2_anim"), s("bam_torso2_anim"), s("bam_stand4_anim"), s("bam_torso4_anim")};
+    stances[6] = {s("doink_ani_init"), s("dnk_stand2_anim"), s("dnk_torso2_anim"), s("dnk_stand4_anim"), s("dnk_torso4_anim")};
+    stances[7] = {s("lex_ani_init"), s("lex_stand2_anim"), s("lex_torso2_anim"), s("lex_stand4_anim"), s("lex_torso4_anim")};
     data = {s("process_ptrs"),s("wres0_objs"),s("obj_look"),{s("__blk432#team1_starts"),s("__blk432#team2_starts")},
             s("__blk443#init_addr"),s("hyper_speed_on"),s("PCNT"),s("ACTIVE"),s("current_round"),s("init_rnd_life_data"),
             s("match_time"),s("any_hits"),s("annc_rnd_winner_done"),s("reduce_bog"),s("NUM_OPPS"),s("WORLDTLX"),s("WORLDTLY")};
@@ -206,7 +292,7 @@ bool register_round_reset(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym,error};
     bind_round_reset(s);
     const std::pair<uint32_t,gsp_native_fn> routines[] = {
-        {s("CLEAR_PROCESSES"),entry<clear_processes>}, {s("set_process_ptr"),entry<set_player_pointer<false>>},
+        {intro.taunt,round_taunt}, {s("CLEAR_PROCESSES"),entry<clear_processes>}, {s("set_process_ptr"),entry<set_player_pointer<false>>},
         {s("set_process_ptr2"),entry<set_player_pointer<true>>}, {s("init_reduce_bog"),entry<count_extra_wrestlers>},
         {s("init_scroller"),entry<position_match_camera>}, {s("reset_smoves"),entry<reset_special_watchdogs>},
         {s("ani_init"),entry<init_wrestler_animation>}, {s("reset_start"),entry<place_starting_wrestler>},
@@ -215,6 +301,8 @@ bool register_round_reset(const SymbolLookup &sym, std::string &error)
         {s("reset_start2"),entry<refresh_round_wrestler>}
     };
     if (!error.empty()) return false;
+    for (const auto &stance : stances)
+        if (!gsp_native_register(stance.entry,1,stance_entry,"fighter starting stance")) { error="cannot register fighter stance"; return false; }
     for (auto [pc,fn] : routines)
         if (!gsp_native_register(pc,1,fn,"WRESTLE: round setup")) { error="cannot register round setup"; return false; }
     return true;

@@ -173,6 +173,9 @@ add_library(wwf_runtime OBJECT
   src/game/object_animation.cpp
   src/game/object_strings.cpp
   src/game/screen_scale.cpp
+  src/game/high_score_rows.cpp
+  src/game/score_tables.cpp
+  src/game/progress_ladder.cpp
   src/game/impact_emitters.cpp
   src/game/particle_effects.cpp
   src/game/particle_eyes.cpp

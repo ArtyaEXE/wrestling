@@ -10,6 +10,7 @@ namespace wwf::game {
 bool resume_pin_flash(gsp_t *c, uint32_t parent);
 bool resume_banner(gsp_t *c, uint32_t parent);  // lifebar_messages.cpp
 bool resume_lifebar_sparkle(gsp_t *c, uint32_t parent);  // lifebar_sparkles.cpp
+bool resume_ladder_flash(gsp_t *c, uint32_t parent);  // progress_ladder.cpp
 namespace {
 constexpr uint32_t kScriptTime = 32, kScriptFrame = 48;
 struct { uint32_t image, sleep, wake, error; } crowd;
@@ -162,6 +163,7 @@ int restart_spectator_or_flash(gsp_t *c, uint32_t parent)
     if (resume_pin_flash(c, parent)) return 1;
     if (resume_banner(c, parent)) return 1;
     if (resume_lifebar_sparkle(c, parent)) return 1;
+    if (resume_ladder_flash(c, parent)) return 1;
     return resume_flash_parent(c, parent);
 }
 

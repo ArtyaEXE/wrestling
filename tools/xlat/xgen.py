@@ -243,6 +243,8 @@ def guest_call_returns(asm):
                     'just_wait_i': ('wait_on_butn', 'print_beaten', 'blow_0_to_1'),
                     'just_wait': ('wait_on_butn', 'print_tag', 'print_hscores', 'print_winstreaks', 'blow_0_to_1')},
         'audit': {'crd_scrn2': 'wipeout', 'kill_crd': 'wipeout'},
+        'hstd': {'special_entry': 'a1', 'judder_shadow': 'anim_crowd'},
+        'progress': {'flash_this_bit': 'anim_crowd'},
     }
     for mod in asm.modules:
         calls = targets.get(mod.name.lower())
@@ -255,7 +257,9 @@ def guest_call_returns(asm):
                 label = st.arg
             elif label and st.kind == 'insn':
                 op, args = st.arg
-                is_call = op in ('call', 'callr', 'calla') or (mod.name.lower() in ('special', 'award', 'attract', 'lifebar', 'taker', 'wrestle', 'stories', 'select') and op == 'jauc')
+                is_call = op in ('call', 'callr', 'calla') or (mod.name.lower() in ('special', 'award', 'attract', 'lifebar', 'taker', 'wrestle', 'stories', 'select', 'hstd', 'progress') and op == 'jauc')
+                # HSTD SPECIAL_ENTRY: GETPC / ADDI / MOVE A7,-*A12 / JUMP A1, a JSRP to the entry screen
+                is_call = is_call or (mod.name.lower() == 'hstd' and op == 'jump')
                 if not is_call and not (mod.name.lower() == 'ropes' and op == 'exgpc'):
                     continue
                 selected = calls.get(label.lower(), ())

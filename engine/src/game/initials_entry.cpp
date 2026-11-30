@@ -8,6 +8,8 @@
 
 namespace wwf::game
 {
+bool resume_score_entry(gsp_t *c, uint32_t parent);  // score_tables.cpp
+
 namespace
 {
 
@@ -129,6 +131,7 @@ int close_entry(gsp_t *c, bool replace)
     }
     c->pc = restore(c); // HSTD's RETP returns on the process stack.
     r[A7] = a.random;   // instruction following EXGPC
+    resume_score_entry(c, c->pc);
     return 1;
 }
 

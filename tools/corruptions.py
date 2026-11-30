@@ -1383,14 +1383,33 @@ CORR = {
         ('select skips rumble restart', '!rd_word(c, screen.rr_loss) ||', 'rd_word(c, screen.rr_loss) ||'),
     ],
     'engine/src/game/text_render.cpp': [
-        ('ps char z', 'A3, 20000', 'A3, 20001'),
-        ('ps spacing', 'width + rd_word(c, text.spacing)', 'width'),
-        ('text ignores width', 'rd_word(c, text.ignore_width) ?', '!rd_word(c, text.ignore_width) ?'),
-        ('text wrong space width', 'rd_word(c, text.space);', 'rd_word(c, text.spacing);'),
-        ('text wrong line height', 'rd_word(c, text.line_height);', 'rd_word(c, text.space);'),
-        ('text high glyph aliases', 'ch * 32', '(ch & 0x7fu) * 32'),
-        ('text cursor loses sign', 'rd_word(c, text.x) << 16', '(rd_word(c, text.x) & 0x7fffu) << 16'),
-        ('text allocates at wrong depth', '{A6, 0}, {A7, 0}}, 3', '{A6, 0}, {A7, 0}}, 2'),
+        ('ps char z', 'at_mess_z ? gsp_ld(c, text.z, 1) : 20000', 'at_mess_z ? gsp_ld(c, text.z, 1) : 20001', 'a character object'),
+        ('ps mess z', 'at_mess_z ? gsp_ld(c, text.z, 1) : 20000', 'at_mess_z ? 20000 : 20000', 'mess_z'),
+        ('ps spacing', '    r[A0] = load_word(c, text.spacing);\n    r[A1] = gsp_add(c, r[A1], r[A0], 0);', '    r[A0] = load_word(c, text.spacing);', 'a character object'),
+        ('text wrong space width', '            r[A0] = load_word(c, text.space);\n            r[A1]', '            r[A0] = load_word(c, text.spacing);\n            r[A1]', 'print_string: a space'),
+        ('text wrong line height', 'r[A0] = load_word(c, text.line_height);', 'r[A0] = load_word(c, text.space);', 'a new line'),
+        ('text cursor loses sign', '{A0, rd_word(c, text.x) << 16}', '{A0, (rd_word(c, text.x) & 0x7fffu) << 16}', 'a character object'),
+        ('text allocates at wrong depth', '{A6, 0}, {A7, 0}},\n            3', '{A6, 0}, {A7, 0}},\n            2', 'a character object'),
+        ('len space', '            r[A2] = gsp_add(c, r[A2], r[A0], 0);\n            continue;', '            continue;', 'get_string_len2: a space'),
+        ('len last spacing', '    r[A2] = gsp_sub(c, r[A2], r[A0], 0);\n}', '}', 'get_string_len2: a character'),
+        ('len width', '            r[A0] = load_word(c, r[A1]);', '            r[A0] = load_word(c, r[A1]) + 1;', 'get_string_len2: a character'),
+        ('center half', 'if (Center) r[A2] = gsp_srl(c, r[A2], 1);', 'if (Center) r[A2] = gsp_srl(c, r[A2], 2);', '#center_justify'),
+        ('right full', 'if (Center) r[A2] = gsp_srl(c, r[A2], 1);', 'r[A2] = gsp_srl(c, r[A2], 1);', '#right_justify'),
+        ('newline justify', '    if (routine == text.left || routine == text.left_z) align_left(c);', '    if (routine == text.left || routine == text.left_z || routine == text.center) align_left(c);', 'a new line'),
+        ('dec cap', '        r[A0] = r[A1];
+        set_result_flags(c, r[A0]);
+    }
+    if (!call_cpp', '        r[A0] = r[A1] - 1;
+        set_result_flags(c, r[A0]);
+    }
+    if (!call_cpp', 'capped'),
+        ('dec leading zero', '            if (c->z) {\n                native::hit(leading_zero);', '            if (!c->z) {\n                native::hit(leading_zero);', 'leading zero'),
+        ('dec last digit', "r[A0] = gsp_add(c, r[A0] & 0xF, '0', 0);", "r[A0] = gsp_add(c, r[A0] & 0x7, '0', 0);", 'leading zero'),
+        ('concat start', '    if (Join) find_end(c, A2);', '    if (Join) r[A2] = text.buffer - 8;', 'print_message'),
+        ('rom concat start', '    if (Join) find_end(c, A1);', '    if (Join) r[A1] = text.buffer - 8;', 'print_message'),
+        ('header order', '    word(text.origin_x);\n    word(text.y);', '    word(text.y);\n    word(text.origin_x);', 'setup_message'),
+        ('setup justify', '    c->r[A0] = text.no_justify;', '    c->r[A0] = text.left;', 'setup_message'),
+        ('message keeps', '        r[reg] = rd_long(c, r[SP]);', '        rd_long(c, r[SP]);', 'print_message'),
     ],
     'engine/src/game/dcs_logo.cpp': [
         ('dcs sequence wait width', 'rd_long(c, c->r[B0 + 1])', 'rd_word(c, c->r[B0 + 1])', 'DCS logo: prepare rotating groups'),

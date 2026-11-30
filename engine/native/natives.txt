@@ -1227,6 +1227,26 @@ __blk28#left_justify
 print_string
 print_string2
 print_string2b
+__blk32#left_justify
+__blk19#center_justify
+__blk24#right_justify
+__blk37#rets
+print_string_with_zb
+print_string_with_z
+print_string_C
+print_string_C2
+print_string_Z2
+print_string_R
+print_string_R2
+get_string_len2
+dec_to_asc
+dec_to_asc_new_entry
+copy_string
+concat_string
+copy_rom_string
+concat_rom_string
+setup_message
+print_message
 
 # Charge processes: public start, tick wake and neckbreaker cooldown.
 bam_charge_neckbreaker

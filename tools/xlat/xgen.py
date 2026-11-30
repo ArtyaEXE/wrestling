@@ -244,7 +244,8 @@ def guest_call_returns(asm):
                     'just_wait': ('wait_on_butn', 'print_tag', 'print_hscores', 'print_winstreaks', 'blow_0_to_1')},
         'audit': {'crd_scrn2': 'wipeout', 'kill_crd': 'wipeout'},
         'hstd': {'special_entry': 'a1', 'judder_shadow': 'anim_crowd'},
-        'progress': {'flash_this_bit': 'anim_crowd'},
+        'progress': {'flash_this_bit': 'anim_crowd', 'animate_obj': 'anim_crowd',
+                     'put_up_progress': 'special_wipeout', 'no_it_is_not_8_on_1': 'open_screen_line'},
     }
     for mod in asm.modules:
         calls = targets.get(mod.name.lower())
@@ -284,6 +285,9 @@ def natives(path, asm):
             names.setdefault(name, set()).add(mod.label_value(name))
             # MODULE::label: that module only (a label used in several)
             names.setdefault(f'{mod.name.upper()}::{name}', set()).add(mod.label_value(name))
+    # a named return of a guest call (MODULE::label.after_x): native code takes over where the call comes back
+    for addr, name, _ in guest_call_returns(asm):
+        names.setdefault(name, set()).add(addr)
     out, used_entries, bad = set(), [], []
     for raw in open(path, encoding='utf-8'):
         fields = raw.split()

@@ -1,0 +1,376 @@
+// PROGRESS.ASM: the ladder page's actors and props - the cursors of the head-to-head choice (mk_pcurs), the beaten
+// wrestlers lying there (CREATE_OTHER_BODIES) and the animation code of their poses: Fuji, the urn (also Taker's in a match), Doink's water, Bam Bam's smoke, ANIMATE_OBJ.
+#include "game/game.h"
+#include "game/mproc.h"
+#include "game/objects.h"
+#include "xlat/eq.h"
+
+namespace wwf::game {
+namespace {
+namespace D = eq::display;
+namespace P = eq::plyr;
+constexpr uint32_t kUnused = eq::mproc::PDATA + 0x70;  // PDATA+UNUSED: the player whose water it is
+
+struct {
+    uint32_t cursors, cursor_table, table_object, pal_getf, blue, white, red, wrestler_pal, images, places, shadow,
+        animate_process, anim_parent, sucide, fuji_obj, fuji_image, fuji_anim, num_opps, urn_image,
+        urn_anim, water_image, water_anim, getprc, move_water, prclsp, triple_sound, rndper, body_smoke;
+} a;
+
+native::Probe cursors("mk_pcurs"), bodies("CREATE_OTHER_BODIES"), lex_body("CREATE_OTHER_BODIES: Lex"),
+    animated("ANIMATE_OBJ"), fuji("CREATE_FUJI"), no_fuji("CREATE_FUJI: not one on one"),
+    fuji_anim("DO_FUJI"), urn("CREATE_URN"), urn_flipped("CREATE_URN2: flipped"), water("CREATE_WATER"),
+    water_start("START_WATER"), water_stop("STOP_WATER"), water_kill("KILL_WATER"), sound("progress sound"),
+    smoke("start_smoke: smoke"), no_smoke("start_smoke: none");
+
+template <int... Regs>
+void push_sp(gsp_t *c)
+{
+    for (int reg : {Regs...}) {
+        c->r[SP] -= 32;
+        wr_long(c, c->r[SP], c->r[reg]);
+    }
+}
+template <int... Regs>
+void pull_sp(gsp_t *c)
+{
+    constexpr int regs[] = {Regs...};
+    for (int i = static_cast<int>(sizeof...(Regs)) - 1; i >= 0; --i) {
+        c->r[regs[i]] = rd_long(c, c->r[SP]);
+        c->r[SP] += 32;
+    }
+}
+#define KEEP_ALL A0, A1, A2, A4, A5, A6, A7, A8, A9, A10, A11, A14
+
+uint32_t ld(gsp_t *c, uint32_t at) { return gsp_ld(c, at, 1); }
+
+// BEGINOBJ of image a2 at a0 / a1, z a3, DMAWNZ (plus flags), still, no id.
+bool still_object(gsp_t *c, uint32_t flags = 0)
+{
+    auto &r = c->r;
+    r[A4] = eq::sys::DMAWNZ | flags;
+    r[A5] = r[A6] = r[A7] = 0;
+    return call_cpp<begin_object>(c);
+}
+
+// mk_pcurs: the two players' cursors and their digits (BEGINOBJ_TBL), blue / white / red.
+bool make_cursors(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(cursors);
+    push_sp<A8, A9, A10, A11>(c);
+    r[A9] = a.cursors;
+    r[A10] = a.cursor_table;
+    for (;;) {
+        r[A0] = ld(c, r[A10]);
+        r[A10] += 32;
+        if (!r[A0]) break;
+        if (!call(c, a.table_object)) return false;
+        gsp_st(c, r[A9], 1, r[A8]);
+        r[A9] += 32;
+    }
+    r[A9] = a.cursors;
+    const auto colour = [&](uint32_t palette, std::initializer_list<uint32_t> slots) {
+        if (!call(c, a.pal_getf, {{A0, palette}})) return false;
+        for (auto slot : slots) {
+            r[A10] = ld(c, r[A9] + slot);
+            wr_long(c, r[A10] + D::OPAL, r[A0]);
+        }
+        return true;
+    };
+    if (!colour(a.blue, {0})) return false;
+    r[A9] += 32;
+    if (!colour(a.white, {0, 64}) || !colour(a.red, {32})) return false;
+    pull_sp<A8, A9, A10, A11>(c);
+    return true;
+}
+
+// CREATE_OTHER_BODIES: wrestler a2 lying at place a11 (8-on-1): a shadow, then him flipped.
+bool other_body(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(bodies);
+    push_sp<KEEP_ALL>(c);
+    save_register(c, r[B0]);
+    r[A3] = r[A2];
+    if (r[A3] == 7) {
+        native::hit(lex_body);
+        r[A3] = 8;
+    }
+    r[A3] <<= 5;
+    r[B0] = ld(c, r[A3] + a.wrestler_pal);
+    r[A3] += a.images;
+    r[A4] = ld(c, r[A3]);
+    r[A3] += 32;
+    save_register(c, r[A4]);
+    save_register(c, r[B0]);
+    r[A4] = (r[A11] << 7) + a.places;
+    r[A0] = ld(c, r[A4]);
+    r[A4] += 32;
+    save_register(c, r[A0]);
+    r[A3] = ld(c, r[A4]);
+    r[A4] += 32;
+    save_register(c, r[A3]);
+    r[A3] |= 0x1000;
+    r[A1] = ld(c, r[A4]);
+    save_register(c, r[A1]);
+    r[A2] = a.shadow;
+    if (!still_object(c)) return false;
+    r[A1] = restore_register(c);
+    r[A3] = restore_register(c);
+    r[A3] = gsp_sub(c, r[A3], 1, 0) | 0x1000;
+    r[A0] = restore_register(c);
+    r[B0] = restore_register(c);
+    r[A2] = restore_register(c);
+    r[A4] = eq::sys::DMAWNZ | D::M_FLIPH;
+    r[A5] = r[A6] = r[A7] = 0;
+    if (!call_cpp<begin_palette_object>(c)) return false;
+    r[B0] = restore_register(c);
+    pull_sp<KEEP_ALL>(c);
+    return true;
+}
+
+// ANIMATE_OBJ (a process): object a8 through script a9 (setup_back_anim, JSRP ANIM_CROWD), then DIE.
+int animate_object_process(gsp_t *c)
+{
+    native::hit(animated);
+    c->r[A1] = c->r[A9];
+    {
+        const Frame f(c);
+        if (!setup_crowd_animation(c, c->r[A1])) return 1;
+    }
+    return start_crowd_animation(c, a.anim_parent);
+}
+
+// A prop at a0 / y z-scaled less dy, just in front of the wrestler, animated by a process (CREATE0 ANIMATE_OBJ).
+bool prop(gsp_t *c, uint32_t dy, uint32_t image, uint32_t script)
+{
+    auto &r = c->r;
+    r[A3] = eq::ring::Y_SCALE_MULTIPLIER;
+    r[A1] = rd_word(c, r[A13] + P::OBJ_ZPOSINT) * r[A3];
+    r[A1] = gsp_sub(c, r[A1], dy, 0);
+    r[A3] = gsp_srl(c, ld(c, r[A13] + P::OBJ_ZPOS), 16);
+    r[A3] = gsp_add(c, r[A3], 1, 0) | 0x1000;
+    r[A2] = image;
+    if (!still_object(c)) return false;
+    r[A9] = script;
+    return create(c, 0, a.animate_process);
+}
+
+// CREATE_URN / CREATE_URN2: the urn by the wrestler (the second in front of his hand, by his facing).
+template <bool Hand>
+bool create_urn(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(urn);
+    push_sp<KEEP_ALL>(c);
+    r[A0] = ld(c, r[A13] + P::OBJ_XPOS);
+    if (Hand) {
+        r[A1] = 0x26u << 16;
+        r[A3] = rd_word(c, r[A13] + P::OBJ_CONTROL) & D::M_FLIPH;
+        if (r[A3]) native::hit(urn_flipped);
+        else r[A1] = gsp_sub(c, 0, r[A1], 0);
+        r[A0] = gsp_add(c, r[A0], r[A1], 0);
+    }
+    if (!prop(c, (Hand ? 0xC0u : 0x5Au) << 16, a.urn_image, a.urn_anim)) return false;
+    pull_sp<KEEP_ALL>(c);
+    return true;
+}
+
+// CREATE_WATER: Doink's water, its process told whose (PDATA+UNUSED).
+bool create_water(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(water);
+    push_sp<KEEP_ALL>(c);
+    r[A0] = gsp_sub(c, ld(c, r[A13] + P::OBJ_XPOS), 10u << 16, 0);
+    if (!prop(c, 0x58u << 16, a.water_image, a.water_anim)) return false;
+    wr_word(c, r[A0] + kUnused, rd_word(c, r[A13] + P::PLYRNUM));
+    pull_sp<KEEP_ALL>(c);
+    return true;
+}
+
+// CREATE_FUJI: one on one, the wrestler steps aside for Fuji and his shadow (FUJI_OBJ; 0 if none).
+bool create_fuji(gsp_t *c)
+{
+    auto &r = c->r;
+    push_sp<KEEP_ALL>(c);
+    r[A8] = 0;
+    r[A1] = gsp_sub(c, rd_word(c, a.num_opps), 1, 0);
+    if (!c->z) native::hit(no_fuji);
+    else {
+        native::hit(fuji);
+        r[A0] = gsp_add(c, ld(c, r[A13] + P::OBJ_XPOS), 30u << 16, 0);
+        gsp_st(c, r[A13] + P::OBJ_XPOS, 1, r[A0]);
+        for (bool shadow : {true, false}) {
+            r[A0] = gsp_sub(c, ld(c, r[A13] + P::OBJ_XPOS), 80u << 16, 0);
+            r[A1] = 240u << 16;
+            r[A3] = gsp_srl(c, ld(c, r[A13] + P::OBJ_ZPOS), 16);
+            if (shadow) r[A3] = gsp_sub(c, r[A3], 1, 0);
+            r[A3] |= 0x1000;
+            r[A2] = shadow ? a.shadow : a.fuji_image;
+            if (!still_object(c)) return false;
+        }
+    }
+    gsp_st(c, a.fuji_obj, 1, r[A8]);
+    pull_sp<KEEP_ALL>(c);
+    return true;
+}
+
+// DO_FUJI: Fuji's animation, if he is there.
+bool animate_fuji(gsp_t *c)
+{
+    auto &r = c->r;
+    push_sp<A1, A7, A8, A9>(c);
+    r[A8] = ld(c, a.fuji_obj);
+    set_result_flags(c, r[A8]);
+    if (!c->z) {
+        native::hit(fuji_anim);
+        r[A9] = a.fuji_anim;
+        if (!create(c, 0, a.animate_process)) return false;
+    }
+    pull_sp<A1, A7, A8, A9>(c);
+    return true;
+}
+
+// The water's process ids: WATER_PID + its player - 1.
+uint32_t water_pid(gsp_t *c)
+{
+    return gsp_add(c, eq::game::WATER_PID, gsp_sub(c, rd_word(c, c->r[A13] + kUnused), 1, 0), 0);
+}
+
+// START_WATER (CANI_CODE): the water object moves left 1/15 of its way off a tick (MOVE_WATER, JAUC GETPRC).
+bool start_water(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(water_start);
+    r[A1] = water_pid(c);
+    r[A7] = a.move_water;
+    r[A9] = gsp_sub(c, ld(c, r[A8] + D::OXVAL), 0x240u << 16, 0);
+    r[A5] = 15;
+    gsp_divs(c, A5, A9);
+    return jump(c, a.getprc);
+}
+
+// MOVE_WATER (a process, SLOOP 1): a8 moved left by a9.
+int move_water(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A1] = gsp_sub(c, ld(c, r[A8] + D::OXVAL), r[A9], 0);
+    gsp_st(c, r[A8] + D::OXVAL, 1, r[A1]);
+    return sleep(c, LoopSleep{a.prclsp}, 1, a.move_water);
+}
+
+// STOP_WATER: its mover killed.
+bool stop_water(gsp_t *c)
+{
+    native::hit(water_stop);
+    c->r[A0] = water_pid(c);
+    c->r[A1] = c->r[A0];
+    return call_cpp<remove_masked_processes>(c);
+}
+
+template <uint32_t Sound>
+bool play(gsp_t *c)
+{
+    native::hit(sound);
+    return call(c, a.triple_sound, {{A0, Sound}});
+}
+
+// start_smoke: smoke on Bam Bam (RNDPER 100).
+bool start_smoke(gsp_t *c)
+{
+    auto &r = c->r;
+    if (!call(c, a.rndper, {{A0, 100}})) return false;
+    if (c->c || c->z) {
+        native::hit(no_smoke);
+        return true;
+    }
+    native::hit(smoke);
+    r[A10] = r[A13];
+    return create(c, 0, a.body_smoke);
+}
+
+template <bool (*F)(gsp_t *)>
+int entry(gsp_t *c)
+{
+    return F(c) && !c->stop ? returns(c) : 1;
+}
+} // namespace
+
+// ANIMATE_OBJ's JSRP ANIM_CROWD came back: DIE.
+bool resume_progress_animation(gsp_t *c, uint32_t parent)
+{
+    if (!a.anim_parent || parent != a.anim_parent) return false;
+    die(c, a.sucide);
+    return true;
+}
+
+bool register_progress_effects(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_object_lists(s);
+    bind_process_lists(s);
+    a.cursors = s("pcurs_obj");
+    a.cursor_table = s("pcurs_tbl");
+    a.table_object = s("BEGINOBJ_TBL");
+    a.pal_getf = s("pal_getf");
+    a.blue = s("DPLT_B_P");
+    a.white = s("WSF_W_P");
+    a.red = s("DPLT_R_P");
+    a.wrestler_pal = s("__blk462#wrestler_pal");
+    a.images = s("WHICH_WRESTLER_IMAGE");
+    a.places = s("WHERE_TEMP_WRESTLER");
+    a.shadow = s("shadow");
+    a.animate_process = s("ANIMATE_OBJ");
+    a.anim_parent = s("PROGRESS::ANIMATE_OBJ.after_anim_crowd");
+    a.sucide = s("SUCIDE");
+    a.fuji_obj = s("FUJI_OBJ");
+    a.fuji_image = s("FUJI01");
+    a.fuji_anim = s("FUJI_ANIM");
+    a.num_opps = s("NUM_OPPS");
+    a.urn_image = s("BLUURN01");
+    a.urn_anim = s("URN_ANIM");
+    a.water_image = s("WATER01");
+    a.water_anim = s("WATER_ANIM");
+    a.getprc = s("GETPRC");
+    a.move_water = s("MOVE_WATER");
+    a.prclsp = s("PRCLSP");
+    a.triple_sound = s("triple_sound");
+    a.rndper = s("RNDPER");
+    a.body_smoke = s("PROGRESS::body_smoke");
+    const std::pair<const char *, gsp_native_fn> entries[] = {
+        {"mk_pcurs", entry<make_cursors>},
+        {"CREATE_OTHER_BODIES", entry<other_body>},
+        {"BAM_RISE_SOUND", entry<play<0x41>>},
+        {"ANIMATE_OBJ", animate_object_process},
+        {"CREATE_URN", entry<create_urn<false>>},
+        {"CREATE_URN2", entry<create_urn<true>>},
+        {"URN_SOUND", entry<play<0x40>>},
+        {"CREATE_WATER", entry<create_water>},
+        {"KILL_WATER", [](gsp_t *c) {
+             native::hit(water_kill);
+             c->r[A1] = 0xFFFFFFFFu - 399;
+             wr_word(c, c->r[A8] + D::OXPOS, c->r[A1]);
+             return returns(c);
+         }},
+        {"START_WATER", [](gsp_t *c) { return start_water(c) && !c->stop ? returns(c) : 1; }},
+        {"MOVE_WATER", move_water},
+        {"STOP_WATER", entry<stop_water>},
+        {"WATER_SOUND", entry<play<0x3F>>},
+        {"CREATE_FUJI", entry<create_fuji>},
+        {"DO_FUJI", entry<animate_fuji>},
+        {"PROGRESS::start_smoke", entry<start_smoke>},
+    };
+    if (!error.empty()) return false;
+    for (const auto &[name, fn] : entries) {
+        const auto address = s(name);
+        if (!error.empty()) return false;
+        if (!gsp_native_register(address, 1, fn, name)) {
+            error = std::string("cannot register ") + name;
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace wwf::game

@@ -83,7 +83,9 @@ def collect(build, out, jobs):
 
 # Classify the responsibility of the original routine. Calls into a different
 # subsystem have their own block addresses. Keep mixed game orchestrators in game.
-MODULE_CLASSES = {'AUDIT': 'cabinet', 'ADJUST': 'cabinet', 'DCSSOUND': 'hardware'}
+MODULE_CLASSES = {'AUDIT': 'cabinet', 'ADJUST': 'cabinet', 'DCSSOUND': 'hardware',
+                  # the service menu and the power-up and service self-tests
+                  'MENU': 'cabinet', 'TEST': 'cabinet', 'DIAG': 'cabinet'}
 CABINET = {
     'ATTRACT': {'TURN_SOUNDS_OFF_IF_NEED', 'show_operatormsg', 'creditscreen', 'show_time_date'},
     'AWARD': {'audit_icons'},

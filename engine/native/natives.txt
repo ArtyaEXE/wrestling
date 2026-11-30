@@ -1496,11 +1496,11 @@ SCREEN::.NEXT_LINE2B.wake2
 # The wrestlers' sequence modules: handlers not made of move steps (src/game/sequence_handlers.cpp)
 impact_sound
 DO_GRUNT
-start_smoke
+DNKSEQ3::start_smoke
 start_sparks
-body_smoke
+DNKSEQ3::body_smoke
 DNKSEQ3::__blk1041.lp.wake
-smokepuff
+DNKSEQ3::smokepuff
 DNKSEQ3::__blk1046.no_flip.wake
 hand_sparks
 DNKSEQ3::__blk1085.lp.wake

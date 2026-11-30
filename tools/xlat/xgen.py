@@ -278,6 +278,8 @@ def natives(path, asm):
     for mod in asm.modules:
         for name in mod.labels:
             names.setdefault(name, set()).add(mod.label_value(name))
+            # MODULE::label: that module only (a label used in several)
+            names.setdefault(f'{mod.name.upper()}::{name}', set()).add(mod.label_value(name))
     out, used_entries, bad = set(), [], []
     for raw in open(path, encoding='utf-8'):
         fields = raw.split()

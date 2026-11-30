@@ -178,6 +178,9 @@ add_library(wwf_runtime OBJECT
   src/game/progress_ladder.cpp
   src/game/progress_effects.cpp
   src/game/progress_page.cpp
+  src/game/select_misc.cpp
+  src/game/fireworks.cpp
+  src/game/coffin_rise.cpp
   src/game/impact_emitters.cpp
   src/game/particle_effects.cpp
   src/game/particle_eyes.cpp

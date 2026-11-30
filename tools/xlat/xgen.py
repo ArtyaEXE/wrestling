@@ -233,7 +233,7 @@ def guest_call_returns(asm):
         'display': {'beginobj_tbl': 'beginobj', 'beginobjw_tbl': 'beginobjw'},
         'util': {'special_wipeout': 'wipeout2', 'wipeout': 'dirq_wait', 'wipeout2': 'dirq_wait'},
         'stories': {'show_wrestler_end_story': 'wipeout', '#mug_done': 'print_story'},
-        'select': {'select_screen': 'wipeout', 'pin_speed_in_case': 'wipeout', 'pregame_show': 'ask_belt_question',
+        'select': {'do_game_over': ('wipeout', 'generic_display'), 'select_screen': 'wipeout', 'pin_speed_in_case': 'wipeout', 'pregame_show': 'ask_belt_question',
                    '__blk361#type_set': 'close_progress_screen', '__blk361#oneplyrgm': 'ask_belt_question',
                    '__blk361#belt_is_set': ('close_screen_line', 'special_wipeout'), 'game_beaten': 'wipeout',
                    'which_playr_set': 'do_beaten_game', 'no_need_for_inputb': 'wipeout',

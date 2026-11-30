@@ -4,7 +4,7 @@ import collections
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 words = collections.Counter()
 defs = collections.Counter()
 for src in (ROOT / 'third_party/orig').glob('*.ASM'):

@@ -87,8 +87,13 @@ Machine *machine_of(gsp_t *c) { return reinterpret_cast<Machine *>(c->hw); }
 bool Machine::init(const std::string &prog_dir, std::string &error)
 {
     {
-        std::ifstream f(prog_dir + "/rom.bin", std::ios::binary);
-        rom.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+        std::ifstream f(prog_dir + "/rom.bin", std::ios::binary | std::ios::ate);
+        rom.clear();
+        if (f) {
+            rom.resize(static_cast<size_t>(f.tellg()));
+            f.seekg(0);
+            if (!f.read(reinterpret_cast<char *>(rom.data()), static_cast<std::streamsize>(rom.size()))) rom.clear();
+        }
         if (rom.size() != kRomBytes) {
             error = prog_dir + "/rom.bin: missing or not " + std::to_string(kRomBytes) + " bytes";
             return false;

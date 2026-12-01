@@ -1,6 +1,7 @@
 #include "video/blitter.h"
 
 #include <algorithm>
+#include <vector>
 
 namespace wwf::video {
 
@@ -69,19 +70,42 @@ void blit(const Surface &dst, const Window &win, const Blit &b)
     const int on_pixel = (b.ctrl & kConstNonZero) ? 2 : (b.ctrl & kWriteNonZero) ? 1 : 0;
     if (!on_zero && !on_pixel) return;
     const uint8_t *base = b.src.pixels + static_cast<size_t>(sy) * b.src.stride + sx;
+    const uint8_t mask = b.src.mask;
+    const int n = r.x1 - r.x0 + 1;
+    // the source column of each destination column: the same for every row (unscaled and unflipped: consecutive)
+    const bool straight = step_x == 0x10000u && !flip_h;
+    thread_local std::vector<int> cols;
+    if (!straight) {
+        cols.resize(static_cast<size_t>(n));
+        for (int i = 0; i < n; i++) {
+            int col = sample(r.x0 + i - b.x, step_x, sw);
+            if (flip_h) col = sw - 1 - col;
+            cols[static_cast<size_t>(i)] = col;
+        }
+    }
+    const int first = r.x0 - b.x;  // straight: the source column of r.x0
 
     for (int y = r.y0; y <= r.y1; y++) {
         int row = sample(y - b.y, step_y, sh);
         if (flip_v) row = sh - 1 - row;
         const uint8_t *src = base + static_cast<size_t>(row) * b.src.stride;
-        uint16_t *out = dst.px + static_cast<size_t>(y) * dst.w;
-        for (int x = r.x0; x <= r.x1; x++) {
-            int col = sample(x - b.x, step_x, sw);
-            if (flip_h) col = sw - 1 - col;
-            const uint8_t p = src[col] & b.src.mask;
+        uint16_t *out = dst.px + static_cast<size_t>(y) * dst.w + r.x0;
+        if (on_zero == 0 && on_pixel == 1) {  // the usual sprite: zero is transparent
+            if (straight) {
+                const uint8_t *s = src + first;
+                for (int i = 0; i < n; i++)
+                    if (const uint8_t p = s[i] & mask) out[i] = static_cast<uint16_t>(pal | p);
+            } else {
+                for (int i = 0; i < n; i++)
+                    if (const uint8_t p = src[cols[static_cast<size_t>(i)]] & mask) out[i] = static_cast<uint16_t>(pal | p);
+            }
+            continue;
+        }
+        for (int i = 0; i < n; i++) {
+            const uint8_t p = src[straight ? first + i : cols[static_cast<size_t>(i)]] & mask;
             const int mode = p ? on_pixel : on_zero;
-            if (mode == 1) out[x] = static_cast<uint16_t>(pal | p);
-            else if (mode == 2) out[x] = cval;
+            if (mode == 1) out[i] = static_cast<uint16_t>(pal | p);
+            else if (mode == 2) out[i] = cval;
         }
     }
 }

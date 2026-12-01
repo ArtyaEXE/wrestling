@@ -83,7 +83,13 @@ struct Core::Impl {
     video::Screen screen;
     std::string video_error;
     uint64_t blits = 0, unmapped = 0;
-    std::map<std::string, uint64_t> features;
+    std::map<std::string, uint64_t> features;  // the rare ones (VRAM reads, masks); the per-blit ones in blit_counts
+    enum BlitFeature {
+        kScaleXShrink, kScaleXGrow, kScaleYShrink, kScaleYGrow, kFlipH, kFlipV, kFlipHScaled, kFlipVScaled,
+        kWriteZero, kWriteNonZero, kConstZero, kConstNonZero, kPartX, kPartY, kNothingDrawn, kClippedX, kClippedY,
+        kPage0, kPage1, kSkipStart, kSkipEnd, kBlitFeatures
+    };
+    uint64_t blit_counts[kBlitFeatures] = {};
     std::vector<int> sound_bytes;
     uint64_t sound_hash = 0xCBF29CE484222325ull;
     ArcadeInput input;
@@ -95,6 +101,9 @@ struct Core::Impl {
     bool frame_until_idle = true;
     uint64_t stretched = 0;  // chunks the frames were stretched by
     bool idle(uint32_t pc) const { return pc == idle_lp2 || pc == idle_dirqw; }
+    // the power-on's "press a button" wait (DIAG CTMP1 and the fudge_switches it calls): run_frame skips its periods
+    uint32_t poll_lo = 0, poll_hi = 0, fudge_lo = 0, fudge_hi = 0;
+    bool polling(uint32_t pc) const { return (pc >= poll_lo && pc < poll_hi) || (pc >= fudge_lo && pc < fudge_hi); }
     std::vector<std::pair<size_t, size_t>> game_skip;  // RAM byte ranges game_hash leaves out, sorted
     uint64_t dirq_taken = 0;
     std::string cmos_path;
@@ -129,36 +138,68 @@ struct Core::Impl {
 
 namespace {
 
+// The original's waits for the display interrupt spin to the frame's end once they wait, changing nothing but the
+// budget: process_dispatch #lp2 (move @dirqtimer,a0; jrz) until dirqtimer is not 0, dirqwlp (move @dirqtimer,a1;
+// cmp a0,a1; jreq) until it is not a0. In a run without native code these blocks are entries that repeat in closed
+// form: the registers, flags and budget the spin would end with (the block profiled once). When the wait is over
+// they decline and the generated block runs and leaves.
+uint32_t g_dirqtimer = 0, g_lp2 = 0, g_dirqw = 0;
+int spin_lp2(gsp_t *c)
+{
+    const uint32_t t = gsp_ld(c, g_dirqtimer, 0);
+    if (t != 0) return 0;
+    gsp_profile_block(c, g_lp2);
+    c->r[0] = t;
+    GSP_NZ(c, t);
+    c->v = 0;
+    c->budget -= 2 * ((c->budget + 1) / 2);
+    c->pc = g_lp2;
+    return 1;
+}
+int spin_dirqw(gsp_t *c)
+{
+    const uint32_t t = gsp_ld(c, g_dirqtimer, 0);
+    if (t != c->r[0]) return 0;
+    gsp_profile_block(c, g_dirqw);
+    c->r[1] = t;
+    GSP_NZ(c, t);
+    c->v = 0;
+    gsp_sub(c, c->r[1], c->r[0], 0);
+    c->budget -= 3 * ((c->budget + 2) / 3);
+    c->pc = g_dirqw;
+    return 1;
+}
+
 void account(Core::Impl &impl, const video::Blit &vb, const video::Surface &surf, const video::Window &win, int iw,
              int ih)
 {
     impl.blits++;
-    auto &f = impl.features;
+    uint64_t *f = impl.blit_counts;
     const uint16_t sx = vb.scale_x ? vb.scale_x : video::kScale1x, sy = vb.scale_y ? vb.scale_y : video::kScale1x;
-    if (sx > video::kScale1x) f["scale_x_shrink"]++;
-    if (sx < video::kScale1x) f["scale_x_grow"]++;
-    if (sy > video::kScale1x) f["scale_y_shrink"]++;
-    if (sy < video::kScale1x) f["scale_y_grow"]++;
-    if (vb.ctrl & video::kFlipH) f["flip_h"]++;
-    if (vb.ctrl & video::kFlipV) f["flip_v"]++;
-    if ((vb.ctrl & video::kFlipH) && sx != video::kScale1x) f["flip_h_scaled"]++;
-    if ((vb.ctrl & video::kFlipV) && sy != video::kScale1x) f["flip_v_scaled"]++;
-    if (vb.ctrl & video::kWriteZero) f["write_zero"]++;
-    if (vb.ctrl & video::kWriteNonZero) f["write_nonzero"]++;
-    if (vb.ctrl & video::kConstZero) f["const_zero"]++;
-    if (vb.ctrl & video::kConstNonZero) f["const_nonzero"]++;
-    if (vb.src.mask != 0xFF) f["mask_" + std::to_string(vb.src.mask)]++;
+    if (sx > video::kScale1x) f[Core::Impl::kScaleXShrink]++;
+    if (sx < video::kScale1x) f[Core::Impl::kScaleXGrow]++;
+    if (sy > video::kScale1x) f[Core::Impl::kScaleYShrink]++;
+    if (sy < video::kScale1x) f[Core::Impl::kScaleYGrow]++;
+    if (vb.ctrl & video::kFlipH) f[Core::Impl::kFlipH]++;
+    if (vb.ctrl & video::kFlipV) f[Core::Impl::kFlipV]++;
+    if ((vb.ctrl & video::kFlipH) && sx != video::kScale1x) f[Core::Impl::kFlipHScaled]++;
+    if ((vb.ctrl & video::kFlipV) && sy != video::kScale1x) f[Core::Impl::kFlipVScaled]++;
+    if (vb.ctrl & video::kWriteZero) f[Core::Impl::kWriteZero]++;
+    if (vb.ctrl & video::kWriteNonZero) f[Core::Impl::kWriteNonZero]++;
+    if (vb.ctrl & video::kConstZero) f[Core::Impl::kConstZero]++;
+    if (vb.ctrl & video::kConstNonZero) f[Core::Impl::kConstNonZero]++;
+    if (vb.src.mask != 0xFF) impl.features["mask_" + std::to_string(vb.src.mask)]++;
     const bool part = vb.src_w > 0 && vb.src_h > 0;
-    if (part && (vb.src_x > 0 || vb.src_w < iw)) f["part_x"]++;
-    if (part && (vb.src_y > 0 || vb.src_h < ih)) f["part_y"]++;
+    if (part && (vb.src_x > 0 || vb.src_w < iw)) f[Core::Impl::kPartX]++;
+    if (part && (vb.src_y > 0 || vb.src_h < ih)) f[Core::Impl::kPartY]++;
     const int uw = video::scaled_size(part ? vb.src_w : iw, sx);
     const int uh = video::scaled_size(part ? vb.src_h : ih, sy);
     const video::Rect r = video::blit_rect(surf, win, vb);
-    if (r.empty()) f["nothing_drawn"]++;
-    else if (r.x0 > vb.x || r.x1 < vb.x + uw - 1) f["clipped_x"]++;
-    if (!r.empty() && (r.y0 > vb.y || r.y1 < vb.y + uh - 1)) f["clipped_y"]++;
-    if (vb.y >= 256) f["page_1"]++;
-    else f["page_0"]++;
+    if (r.empty()) f[Core::Impl::kNothingDrawn]++;
+    else if (r.x0 > vb.x || r.x1 < vb.x + uw - 1) f[Core::Impl::kClippedX]++;
+    if (!r.empty() && (r.y0 > vb.y || r.y1 < vb.y + uh - 1)) f[Core::Impl::kClippedY]++;
+    if (vb.y >= 256) f[Core::Impl::kPage1]++;
+    else f[Core::Impl::kPage0]++;
 }
 
 // The board's input words (active low) from the engine's input.
@@ -259,8 +300,8 @@ void draw_dma(void *user, const uint16_t regs[12])
         start_skip = regs[0] & 0xFF;
         end_skip = regs[0] >> 8;
     }
-    if (start_skip) impl->features["skip_start"]++;
-    if (end_skip) impl->features["skip_end"]++;
+    if (start_skip) impl->blit_counts[Core::Impl::kSkipStart]++;
+    if (end_skip) impl->blit_counts[Core::Impl::kSkipEnd]++;
     hs -= end_skip;
     sx += start_skip;
     hs -= start_skip;
@@ -370,12 +411,65 @@ bool run_frame(Core::Impl &impl)
     if (c->stop) return false;
     if (!impl.idle(c->pc)) {  // (interrupts off too: start-up, the self-test - the interrupt waits for them)
         const int32_t chunk = kStretchChunk;
+        // The power-on's "press a button" wait (CMOS_WAIT: DIAG CTMP1 calling fudge_switches) polls the switches with
+        // interrupts off, so each of its frames runs to kStretchMax. The loop writes nothing but the watchdog and
+        // its call's return address (the same each time) and reads switches fixed for the frame: once the CPU at a
+        // chunk's end is as it was some chunks before, those chunks repeat to the frame's end. Whole periods of them
+        // are skipped with what they do to the budget, VCOUNT and the counters; the machine ends exactly as if run.
+        struct Point {
+            uint32_t r[32], pc, st;
+            uint8_t f[8];
+            int32_t budget;
+            bool operator==(const Point &o) const { return std::memcmp(this, &o, sizeof *this) == 0; }
+        };
+        std::vector<Point> seen;
+        auto point = [c] {
+            Point p;
+            std::memset(&p, 0, sizeof p);
+            std::memcpy(p.r, c->r, sizeof p.r);
+            p.pc = c->pc;
+            p.st = c->st_rest;
+            const uint8_t f[8] = {c->n, c->c, c->z, c->v, c->fs[0], c->fs[1], c->fe[0], c->fe[1]};
+            std::memcpy(p.f, f, sizeof f);
+            p.budget = c->budget;
+            return p;
+        };
         for (int64_t spent = 0; spent < kStretchMax && !impl.idle(c->pc); spent += chunk) {
             const int64_t used = static_cast<int64_t>(m.frame_insns) - c->budget + m.vcount_base;
             m.vcount_base = static_cast<int32_t>(used - (m.frame_insns - chunk));
             impl.stretched++;
             gsp_run(c, chunk);
             if (c->stop) return false;
+            if (!impl.polling(c->pc) || (c->io[0x11] & c->io[0x12])) {
+                seen.clear();
+                continue;
+            }
+            const Point now = point();
+            size_t period = 0;
+            for (size_t i = seen.size(); i-- > 0;)
+                if (seen[i] == now) {
+                    period = seen.size() - i;
+                    break;
+                }
+            if (!period) {
+                seen.push_back(now);
+                continue;
+            }
+            // the period's chunks (the last `period` points end them: their budgets left)
+            const int64_t left = (kStretchMax - (spent + chunk) + chunk - 1) / chunk;  // chunks still to run
+            const int64_t skip = left / static_cast<int64_t>(period);
+            if (skip == 0) continue;  // less than a period to go: run it
+            int64_t per_vcount = 0, per_exec = 0;
+            for (size_t k = seen.size() - period + 1; k <= seen.size(); k++) {
+                const int32_t end = k < seen.size() ? seen[k].budget : now.budget;
+                per_vcount += chunk - end;
+                per_exec += chunk - end;
+            }
+            m.vcount_base = static_cast<int32_t>(m.vcount_base + skip * per_vcount);
+            c->executed += static_cast<uint64_t>(skip * per_exec);
+            impl.stretched += static_cast<uint64_t>(skip * static_cast<int64_t>(period));
+            spent += skip * static_cast<int64_t>(period) * chunk;
+            seen.clear();
         }
     }
     m.vcount_base = 0;
@@ -490,6 +584,11 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
                 impl.idle_lp2 = a;
                 break;
             }
+    impl.poll_lo = m.symbol("CTMP1");
+    impl.poll_hi = m.symbol("CTMP0");
+    impl.fudge_lo = m.symbol("fudge_switches");
+    impl.fudge_hi = m.symbol("fudge_switches_diag");
+    if (!(impl.poll_lo < impl.poll_hi && impl.fudge_lo < impl.fudge_hi)) impl.poll_lo = impl.poll_hi = impl.fudge_lo = impl.fudge_hi = 0;
     if (impl.frame_until_idle && (!impl.idle_lp2 || !impl.idle_dirqw)) {
         error = "the game's wait for the display interrupt (process_dispatch #lp2, dirqwlp) is not in the symbols";
         return false;
@@ -510,6 +609,15 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
         if (!native::register_all([mp](const char *name) { return mp->symbol(name); }, error)) return false;
     } else {
         gsp_native_clear();
+        g_dirqtimer = m.symbol("dirqtimer");
+        g_lp2 = impl.idle_lp2;
+        g_dirqw = impl.idle_dirqw;
+        if (g_dirqtimer && g_lp2 && g_dirqw &&
+            !(gsp_native_register(g_lp2, 1, spin_lp2, "the display interrupt's wait (closed form)") &&
+              gsp_native_register(g_dirqw, 1, spin_dirqw, "the display interrupt's wait (closed form)"))) {
+            error = "cannot register the closed-form waits";
+            return false;
+        }
     }
     impl.argb.assign(static_cast<size_t>(kScreenW) * kScreenH, 0xFF000000u);
     return true;
@@ -623,8 +731,15 @@ std::vector<int> Core::take_sound_bytes()
 }
 std::string Core::blit_features() const
 {
+    static const char *const names[Impl::kBlitFeatures] = {
+        "scale_x_shrink", "scale_x_grow", "scale_y_shrink", "scale_y_grow", "flip_h", "flip_v", "flip_h_scaled",
+        "flip_v_scaled", "write_zero", "write_nonzero", "const_zero", "const_nonzero", "part_x", "part_y",
+        "nothing_drawn", "clipped_x", "clipped_y", "page_0", "page_1", "skip_start", "skip_end"};
+    std::map<std::string, uint64_t> all = impl_->features;
+    for (int i = 0; i < Impl::kBlitFeatures; i++)
+        if (impl_->blit_counts[i]) all[names[i]] += impl_->blit_counts[i];
     std::string out;
-    for (const auto &[name, n] : impl_->features) out += name + " " + std::to_string(n) + "\n";
+    for (const auto &[name, n] : all) out += name + " " + std::to_string(n) + "\n";
     if (impl_->dirq_addr) out += "dirq_taken_by_engine " + std::to_string(impl_->dirq_taken) + "\n";
     return out;
 }

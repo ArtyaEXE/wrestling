@@ -37,6 +37,8 @@ bool dirq_wait_at(gsp_t *c, Blocks &blk, uint32_t at)
         gsp_sub(c, c->r[A1], c->r[A0], 0);
         if (!c->z) break;
         hit(p_dw);
+        // still waiting: nothing changes before the interrupt, so the block repeats to the budget's end (closed form)
+        if (c->budget > 0 && !gsp_irq_ready(c)) charge(c, 3 * ((c->budget + 2) / 3));
     }
     if (game::resume_screen_wipe(c)) return false;
     LEAF_BLK(DW_RETS, 1);

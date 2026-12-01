@@ -33,6 +33,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -95,9 +96,20 @@ def core_key():
     return h.hexdigest()[:16]
 
 
+RUNNING = set()  # the engine processes running now (stop_at_first kills them once one differs)
+ABORT = threading.Event()
+
+
 def run(argv, cwd=BUILD):
-    p = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, errors='replace')
-    return p.returncode, (p.stderr or '')[-400:]
+    if ABORT.is_set():
+        return -1, 'stopped'
+    p = subprocess.Popen(argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors='replace')
+    RUNNING.add(p)
+    try:
+        _, err = p.communicate()
+    finally:
+        RUNNING.discard(p)
+    return p.returncode, (err or '')[-400:]
 
 
 def original(scn, cmd, key):
@@ -158,6 +170,8 @@ def native(scn, cmd, trace, state):
                                    '--report', os.path.join(BUILD, 'test_tmp', scn + '.report')] +
                   (['--start-state', str(start_frame(cmd)), snap] if snap else []))
     dt = time.time() - t0
+    if rc != 3 and (rc == -1 or ABORT.is_set()):  # killed: another scenario already differs
+        return None, 'stopped'
     if rc == 3:
         m = re.search(r'at frame (\d+)', err)
         return False, f'differs at frame {m.group(1) if m else "?"} ({dt:.0f} s)'
@@ -169,13 +183,20 @@ def native(scn, cmd, trace, state):
 
 
 def check(scns, cmds, jobs, stop_at_first=False):
-    """Original (cached) + native for each scenario, `jobs` at a time; with stop_at_first, in waves, stopping after the
-    wave where one differs. Returns [(scn, ok, msg)]."""
+    """Original (cached) + native for each scenario, `jobs` at a time; with stop_at_first, the first one that differs
+    stops the others (killed, not reported). Returns [(scn, ok, msg)]."""
     key = core_key()
     results = []
 
     def one(scn):
-        trace, state, made = original(scn, cmds[scn], key)
+        if ABORT.is_set():
+            return scn, None, 'stopped'
+        try:
+            trace, state, made = original(scn, cmds[scn], key)
+        except RuntimeError:
+            if ABORT.is_set():  # killed while the original was being made (not cached: made again next time)
+                return scn, None, 'stopped'
+            raise
         ok, msg = native(scn, cmds[scn], trace, state)
         return scn, ok, msg + (' [original run made]' if made else '')
 
@@ -185,13 +206,21 @@ def check(scns, cmds, jobs, stop_at_first=False):
                 print(f'  {r[0]:24s} {"ok  " if r[1] else "FAIL"} {r[2]}', flush=True)
                 results.append(r)
         else:
-            for i in range(0, len(scns), jobs):
-                wave = list(ex.map(one, scns[i:i + jobs]))
-                for r in wave:
+            ABORT.clear()
+            futures = [ex.submit(one, scn) for scn in scns]  # shortest first: they start first
+            try:
+                for f in concurrent.futures.as_completed(futures):
+                    r = f.result()
+                    if r[1] is None:
+                        continue
                     print(f'  {r[0]:24s} {"ok  " if r[1] else "DIFF"} {r[2]}', flush=True)
-                results += wave
-                if any(not r[1] for r in wave):
-                    break
+                    results.append(r)
+                    if not r[1]:
+                        ABORT.set()
+                        for p in list(RUNNING):
+                            p.kill()
+            finally:
+                ABORT.clear()
     return results
 
 
@@ -209,8 +238,26 @@ def affected(text):
     return out
 
 
+VCVARS = (r'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build'
+          r'\vcvars64.bat')
+NINJA_DIR = (r'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions'
+             r'\Microsoft\CMake\Ninja')
+_build_env = None
+
+
 def build():
-    r = subprocess.run(['cmd', '/c', os.path.join(ROOT, 'tools', 'build_engine.cmd'), 'notest'], cwd=ROOT,
+    """The engine rebuilt by ninja in the compiler's environment, read once from vcvars (ninja reruns cmake itself
+    when the CMake files change). The first build goes through tools/build_engine.cmd (configure, SDL2.dll)."""
+    global _build_env
+    if _build_env is None:
+        r = subprocess.run(['cmd', '/c', os.path.join(ROOT, 'tools', 'build_engine.cmd'), 'notest'], cwd=ROOT,
+                           capture_output=True, text=True, errors='replace')
+        if r.returncode != 0:
+            return False, r.stdout[-600:]
+        env = subprocess.run(f'"{VCVARS}" >nul && set', shell=True, capture_output=True, text=True, errors='replace')
+        _build_env = dict(line.split('=', 1) for line in env.stdout.splitlines() if '=' in line)
+        return True, r.stdout[-600:]
+    r = subprocess.run([os.path.join(NINJA_DIR, 'ninja.exe'), '-C', BUILD, 'wwf_engine'], env=_build_env,
                        capture_output=True, text=True, errors='replace')
     return r.returncode == 0, r.stdout[-600:]
 
@@ -247,7 +294,7 @@ def main(argv):
         ns = {}
         exec(compile(src.split('def main')[0], 'corrupt.py', 'exec'), ns)
         path = os.path.join(ROOT, rel)
-        orig = open(path, encoding='utf-8').read()
+        orig = open(path, encoding='utf-8', newline='').read()
         missed = 0
         try:
             for entry in ns['CORR'][rel]:
@@ -267,7 +314,7 @@ def main(argv):
                     print(f'{name}: the corruption does not apply ({orig.count(old)} matches)', flush=True)
                     missed += 1
                     continue
-                open(path, 'w', encoding='utf-8').write(orig.replace(old, new))
+                open(path, 'w', encoding='utf-8', newline='').write(orig.replace(old, new))
                 ok, log = build()
                 if not ok:
                     print(f'{name}: BUILD FAILED\n{log}', flush=True)
@@ -282,7 +329,7 @@ def main(argv):
                     print(f'{name}: 0 of {len(res)} failed - NOT CAUGHT ({time.time() - t0:.0f} s)', flush=True)
                     missed += 1
         finally:
-            open(path, 'w', encoding='utf-8').write(orig)
+            open(path, 'w', encoding='utf-8', newline='').write(orig)
             build()
         return 1 if missed else 0
     t0 = time.time()

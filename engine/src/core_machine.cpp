@@ -2,6 +2,7 @@
 // (tools/xlat, docs/TRANSLATOR.md). Its checks (--video-crosscheck): the input words against the board's registers,
 // the shown page against the display start register.
 #include "core.h"
+#include "cmos_settings.h"
 #include "xlat/eq.h"
 #include "game/dirq.h"
 #include "game/game.h"
@@ -627,7 +628,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
 namespace {
 // Cold start of the free-play edition. Both execution backends use the same game data setup.
 // The board reset vector, diagnostic screens and service switches belong to --arcade-boot.
-bool start_free_play(machine::Machine &m, std::string &error)
+bool start_free_play(Core &core, machine::Machine &m, bool natives, std::string &error)
 {
     namespace S = eq::sys;
     namespace G = eq::game;
@@ -664,8 +665,13 @@ bool start_free_play(machine::Machine &m, std::string &error)
     bind_ports();
     constexpr uint32_t serial = 123456;  // identity provided by Machine's arcade PIC
     write_long("_serial_number", serial);
-    if (!run("CMOS_VAL")) return false;
-    if (!c->z) {
+    if (natives) {
+        if (!initialize_free_play_cmos(core, c->r[A1], error)) return false;
+        set_result_flags(c, 0);
+        c->c = 0;
+    } else if (!run("CMOS_VAL")) {
+        return false;
+    } else if (!c->z) {
         c->r[A0] = 0;
         if (!run("FAC_SET") || !run("CLR_AUD") || !run("CMOS_VAL")) return false;
         if (!c->z) {
@@ -725,7 +731,7 @@ bool Core::step(const ArcadeInput &in)
     m.coin_bits = b.coins;
     impl.input = in;
     if (m.frames == 0 && m.skip_selftest && m.free_play && m.cpu.pc == m.symbol("init_prog")) {
-        if (!start_free_play(m, error_)) {
+        if (!start_free_play(*this, m, impl.natives, error_)) {
             impl.ready = false;  // keep the on-disk settings if startup failed partway
             return false;
         }

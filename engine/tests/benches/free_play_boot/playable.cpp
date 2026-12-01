@@ -40,7 +40,8 @@ int check_playable()
         ran.insert(addr);
     }
     if (!file.eof()) return 2;
-    for (const char *name : {"init_prog", "POWERTST", "POWERCMOS", "WARMSET", "InitPIC", "init_all", "SecFuncCheck", "CKDIAG"}) {
+    for (const char *name : {"init_prog", "POWERTST", "POWERCMOS", "WARMSET", "InitPIC", "init_all", "SecFuncCheck",
+                             "CKDIAG", "CMOS_VAL", "FAC_SET", "CLR_AUD"}) {
         if (!core.symbol(name) || ran.count(core.symbol(name))) {
             std::fprintf(stderr, "unexpected cabinet entry %s\n", name);
             return 1;

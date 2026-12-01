@@ -3,24 +3,27 @@
 #include "cmos_settings.h"
 
 #include "core.h"
+#include "xlat/eq.h"
 
 namespace wwf {
 
 namespace {
 
-constexpr uint32_t kAdjustOrg = 0x01404000u;                   // ADJUSTORG = CMOS + HALF_PAGE
-constexpr int kAdjusts = 35;                                   // N_ADJUSTS
-constexpr uint32_t kByte = 0x10;                               // C_BYTE_SIZE
+constexpr uint32_t kAdjustOrg = eq::link::ADJUSTORG;
+constexpr int kAdjusts = eq::audit::LAST_ADJUST + 1;
+constexpr uint32_t kByte = eq::link::C_BYTE_SIZE;
 constexpr uint32_t kMessage = kAdjustOrg + kAdjusts * 4 * kByte;   // CUSTOM_MESSAGE
 constexpr int kMsgChars = 26, kMsgLines = 3;                   // CMESS_CHARS, CMESS_LINES
 constexpr uint32_t kValid = kMessage + kMsgChars * kMsgLines * kByte;   // VALID_CUSTOM (word)
 constexpr uint32_t kEndCk = kValid + 2 * kByte;                // END_CK_REGION
 constexpr uint32_t kCksum = kEndCk;                            // ADJ_CKSUM (word)
-constexpr uint32_t kCrc32 = kCksum + 2 * kByte + 30 * kByte;   // ADJ_CRC32 = END_ADJ (after NAME_REV, 30 bytes)
+constexpr uint32_t kName = kCksum + 2 * kByte;
+constexpr unsigned kNameBytes = 30;
+constexpr uint32_t kCrc32 = kName + kNameBytes * kByte;
 constexpr int kCheckBytes = static_cast<int>((kEndCk - kAdjustOrg) / kByte);   // ADJ_BYTES_TO_CHECK
 
 uint8_t rd(const Core &c, uint32_t a) { return static_cast<uint8_t>(c.peek32(a) & 0xFF); }
-void wr(Core &c, uint32_t a, uint8_t v) { c.poke32(a, (c.peek32(a) & 0xFFFF0000u) | v); }
+void wr(Core &c, uint32_t a, uint8_t v) { c.poke32(a, (c.peek32(a) & 0xFFFFFF00u) | v); }
 uint32_t rd_bytes(const Core &c, uint32_t a, int n)
 {
     uint32_t v = 0;
@@ -66,6 +69,84 @@ void seal(Core &c)                                             // F_ADC_S
 }
 
 }  // namespace
+
+bool initialize_free_play_cmos(Core &core, uint32_t &checksum, std::string &error)
+{
+    namespace A = eq::audit;
+    namespace L = eq::link;
+    const auto rom_name = core.symbol("ROM_NAME");
+    if (!rom_name) {
+        error = "free-play CMOS: missing ROM_NAME";
+        return false;
+    }
+    const auto valid = [&] {
+        uint32_t crc;
+        sums(core, checksum, crc);
+        if (rd_bytes(core, kCrc32, 4) != crc || rd_bytes(core, kCksum, 2) != checksum) return false;
+        for (unsigned i = 0; i < kNameBytes; ++i) {
+            const auto ch = rd(core, rom_name + i * 8);
+            if (rd(core, kName + i * kByte) != ch) return false;
+            if (!ch) break;
+        }
+        return true;
+    };
+    if (valid()) return true;
+
+    const auto factory = core.symbol("FACTORY_TABLE"), prices = core.symbol("CSELCT");
+    const auto bad_audit = core.symbol("BAD_AUD");
+    const auto prices_end = core.symbol("USADIP");  // first table following CSELCT
+    constexpr unsigned price_stride = 17 * 16 + 5 * 32 + 16 + 32;  // MENU.EQU CS_SIZE
+    if (!factory || !bad_audit || !prices || prices_end <= prices || (prices_end - prices) % price_stride) {
+        error = "free-play CMOS: missing factory data or inconsistent CSELCT bounds";
+        return false;
+    }
+    // TEST::opmsg_clr advances once in WC_BYTEI and once by CMESS_LINE_SIZE.
+    for (int line = 0; line < kMsgLines; ++line)
+        wr(core, kMessage + line * (kMsgChars + 1) * kByte, 0);
+    wr_bytes(core, kValid, 2, 0);
+
+    // NO_CREDS deliberately invalidates the coin checksum for the subsequent CRED_P.
+    unsigned coins = 0;
+    for (unsigned i = 0; i < L::COIN_CKSUM_BYTES; ++i) coins += rd(core, L::COIN_CKSUM_START + i * kByte);
+    wr(core, L::COIN_CKSUM, static_cast<uint8_t>(0u - coins));
+
+    const auto set_adjustment = [&](unsigned n, uint32_t value) {
+        wr_bytes(core, kAdjustOrg + n * L::ADJ_SIZE, 4, value);
+    };
+    for (unsigned i = 0; i < kAdjusts; ++i)
+        set_adjustment(i, core.peek32(factory + i * 16) & 0xffff);
+    const auto price = rd_bytes(core, kAdjustOrg + A::ADJPRICE * L::ADJ_SIZE, 4);
+    auto row = prices;
+    if (price && price <= (prices_end - prices) / price_stride) row += (price - 1) * price_stride;
+    for (unsigned index : {A::ADJLMULT, A::ADJCMULT, A::ADJRMULT, A::ADJXMULT, A::ADJDBVMULT,
+                           A::ADJCUNIT, A::ADJBUNIT, A::ADJMUNIT, A::ADJCSTRT, A::ADJCCONT,
+                           A::ADJCDIV, A::ADJFRAC, A::ADJLTOTMULT, A::ADJCTOTMULT, A::ADJRTOTMULT,
+                           A::ADJXTOTMULT, A::ADJBTOTMULT}) {
+        set_adjustment(index, static_cast<int16_t>(core.peek32(row)));
+        row += 16;
+    }
+    set_adjustment(A::ADJVIRGIN, 1);
+    set_adjustment(A::ADJ1ST6, 1);
+    seal(core);
+    for (unsigned i = 0; i < kNameBytes; ++i) {
+        const auto ch = rd(core, rom_name + i * 8);
+        wr(core, kName + i * kByte, ch);
+        if (!ch) break;
+    }
+    // CLR_AUD clears audit numbers 1 through N_AUDITS-1, including each record's checksum.
+    core.poke32(bad_audit, core.peek32(bad_audit) & 0xffff0000u);
+    for (unsigned audit = 1; audit < 110; ++audit) {
+        const auto record = eq::sys::CMOS + audit * 6 * kByte;
+        wr_bytes(core, record, 4, 0);
+        wr_bytes(core, record + 4 * kByte, 2, 0xffff);
+    }
+    // The board maps the write-enable latch to the last word of the persisted CMOS image.
+    const auto latch_pair = eq::sys::CMOSWE - 16;
+    core.poke32(latch_pair, core.peek32(latch_pair) | 0xffff0000u);
+    if (valid()) return true;
+    error = "free-play startup: factory adjustments did not validate";
+    return false;
+}
 
 bool cmos_set_adjust(Core &core, int n, uint32_t value, std::string &error)
 {

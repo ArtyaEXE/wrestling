@@ -8,6 +8,9 @@
 namespace wwf {
 
 class Core;
+// Cold boot validates adjustments and ROM identity, repairing factory settings and audits when necessary.
+// The caller passes the resulting 16-bit adjustment checksum to the credit startup routine in A1.
+bool initialize_free_play_cmos(Core &core, uint32_t &checksum, std::string &error);
 
 // Adjustment n (AUDIT.EQU ADJ...: 14 difficulty, 19 free play, ...) = value. Fails (message in error) if the CMOS
 // does not hold a valid adjustment block where expected (checked before writing).

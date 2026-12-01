@@ -120,6 +120,7 @@ def original(scn, cmd, key):
     trace, state = os.path.join(d, 'orig.trace'), os.path.join(d, 'orig.bin')
     snap = snapshot_of(trace, cmd)
     if os.path.exists(trace) and os.path.exists(state) and (not snap or os.path.exists(snap)):
+        os.utime(d)  # used now: prune_cache keeps the recently used
         return trace, state, False
     os.makedirs(d, exist_ok=True)
     last = cmd['frames'] - 1
@@ -133,6 +134,23 @@ def original(scn, cmd, key):
     os.replace(trace + '.tmp', trace)
     os.replace(state + '.tmp', state)
     return trace, state, True
+
+
+KEEP_CACHED = 2  # per scenario: the original runs of the last two builds of the core (now and the one before)
+
+
+def prune_cache():
+    """Every change of the core makes new original runs (another key); the older ones are removed: per scenario the
+    KEEP_CACHED most recently used stay."""
+    if not os.path.isdir(CACHE):
+        return
+    for scn in os.listdir(CACHE):
+        d = os.path.join(CACHE, scn)
+        if not os.path.isdir(d):
+            continue
+        runs = sorted((os.path.join(d, k) for k in os.listdir(d)), key=os.path.getmtime, reverse=True)
+        for old in runs[KEEP_CACHED:]:
+            shutil.rmtree(old, ignore_errors=True)
 
 
 FROM = 0  # --from FRAME: the native runs start from the original's state at that frame (no boot and attract)
@@ -186,6 +204,7 @@ def check(scns, cmds, jobs, stop_at_first=False):
     """Original (cached) + native for each scenario, `jobs` at a time; with stop_at_first, the first one that differs
     stops the others (killed, not reported). Returns [(scn, ok, msg)]."""
     key = core_key()
+    prune_cache()
     results = []
 
     def one(scn):

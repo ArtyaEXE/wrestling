@@ -1,0 +1,112 @@
+site	source	instruction	register	origin	table	declared_slots	distinct_values
+FF801800	DISPLAY.ASM:863	call	a0	unresolved		0	0
+FF806350	DISPLAY.ASM:2463	jump	a0	unresolved		0	0
+FF808AA0	MAIN.ASM:177	call	a0	unresolved		0	0
+FF809EA0	MAIN.ASM:336	call	a0	unresolved		0	0
+FF80CDE0	MAIN.ASM:1118	call	a1	indexed_longs	_SecurityFunctions	1	1
+FF8185C0	MPROC.ASM:239	jump	a7	unresolved		0	0
+FF81B050	BAKGND.ASM:674	call	a14	indexed_longs	z_t	42	5
+FF829190	WRESTLE.ASM:2923	call	a0	indexed_longs	__blk443#init_addr	10	9
+FF82CD30	WRESTLE.ASM:3864	call	a0	indexed_longs	__blk488#code_addr	9	9
+FF82FEC0	WRESTLE.ASM:4867	call	a0	source_table_family	secret_condition	8	8
+FF8302B0	WRESTLE.ASM:4938	jump	a0	source_table_family	secret_action	57	49
+FF831580	WRESTLE.ASM:5241	call	a0	indexed_longs	__blk591#walk_table	16	9
+FF8473C0	ANIM.ASM:212	jump	a0	indexed_longs	__blk185#ani_commands	131	130
+FF84B600	ANIM.ASM:1282	call	a0	source_table_family	ani_code	2345	260
+FF8636A0	SPECIAL.ASM:2277	jump	a0	indexed_longs	__blk574#ani_commands	15	15
+FF863E50	SPECIAL.ASM:2413	call	a0	unresolved		0	0
+FF86D610	SPECIAL.ASM:3737	call	a0	unresolved		0	0
+FF87E210	GETUP.ASM:51	call	a0	unresolved		0	0
+FF881E60	DRONE.ASM:895	call	a0	unresolved		0	0
+FF88B940	DRONE.ASM:2101	jump	a1	unresolved		0	0
+FF8AD360	DCSSOUND.ASM:2176	jump	a6	unresolved		0	0
+FF8ADF90	DCSSOUND.ASM:2393	jump	a2	indexed_longs	tune_commands	5	5
+FF8F0F20	STRING.ASM:525	call	a0	unresolved		0	0
+FF8F1690	STRING.ASM:603	call	a0	unresolved		0	0
+FF8F1F70	STRING.ASM:708	call	a0	unresolved		0	0
+FF8FE740	ADJUST.ASM:139	jump	a0	unresolved		0	0
+FF902C60	ADJUST.ASM:1243	jump	a0	unresolved		0	0
+FF90BED0	AUDIT.ASM:2664	jump	a1	unresolved		0	0
+FF90BF70	AUDIT.ASM:2689	jump	a1	unresolved		0	0
+FF910720	TEST.ASM:519	jump	a9	unresolved		0	0
+FF911090	TEST.ASM:710	jump	a1	unresolved		0	0
+FF915380	TEST.ASM:1625	jump	a1	unresolved		0	0
+FF918360	TEST.ASM:2761	jump	a0	unresolved		0	0
+FF942880	MENU.ASM:2364	jump	a0	unresolved		0	0
+FF944EC0	MENU.ASM:2642	jump	a0	unresolved		0	0
+FF950BB0	MENU.ASM:4111	jump	a4	unresolved		0	0
+FF95A3A0	HSTD.ASM:1355	call	a5	unresolved		0	0
+FF95E4A0	HSTD.ASM:1973	jump	a1	unresolved		0	0
+FF95EC70	HSTD.ASM:2076	call	a0	unresolved		0	0
+FF95EE30	HSTD.ASM:2097	call	a0	unresolved		0	0
+FF95F370	HSTD.ASM:2144	call	a0	unresolved		0	0
+FF95FB10	HSTD.ASM:2211	call	a0	unresolved		0	0
+FF95FC30	HSTD.ASM:2226	call	a0	unresolved		0	0
+FF964030	HSTD.ASM:3068	call	a10	unresolved		0	0
+FF97CBD0	ROPES.ASM:480	jump	a10	unresolved		0	0
+FF97CC40	ROPES.ASM:492	jump	a10	unresolved		0	0
+FF97CD70	ROPES.ASM:523	jump	a10	unresolved		0	0
+FF97CFE0	ROPES.ASM:574	jump	a14	unresolved		0	0
+FF9DBCD0	REACT1.ASM:589	call	a1	unresolved		0	0
+FF9FA170	BAM.ASM:1246	call	a0	indexed_longs	__blk269#mode_table	26	23
+FF9FAE40	BAM.ASM:1401	call	a0	indexed_longs	__blk271#action_table	32	8
+FFA01BC0	BAM.ASM:1941	call	a0	indexed_longs	__blk404#action_table	32	4
+FFA04150	BAM.ASM:2256	call	a0	indexed_longs	__blk470#action_table	32	2
+FFA04BA0	BAM.ASM:2338	call	a0	indexed_longs	__blk475#action_table	32	2
+FFA058D0	BAM.ASM:2462	call	a0	indexed_longs	__blk481#action_table	32	3
+FFA06230	BAM.ASM:2532	call	a0	field_writer_candidates	CODE_ADDR	4	4
+FFA066D0	BAM.ASM:2610	call	a0	indexed_longs	__blk491#action_table	32	5
+FFA100D0	BRET.ASM:1292	call	a0	indexed_longs	__blk296#mode_table	26	23
+FFA10DA0	BRET.ASM:1444	call	a0	indexed_longs	__blk298#action_table	32	8
+FFA18290	BRET.ASM:2007	call	a0	indexed_longs	__blk434#action_table	32	4
+FFA1A2C0	BRET.ASM:2293	call	a0	indexed_longs	__blk498#action_table	32	2
+FFA1AD10	BRET.ASM:2387	call	a0	indexed_longs	__blk503#action_table	32	2
+FFA1B560	BRET.ASM:2560	call	a0	field_writer_candidates	CODE_ADDR	4	4
+FFA1BA00	BRET.ASM:2623	call	a0	indexed_longs	__blk515#action_table	32	6
+FFA272F0	DOINK.ASM:1666	call	a0	indexed_longs	__blk366#mode_table	26	23
+FFA27FC0	DOINK.ASM:1819	call	a0	indexed_longs	__blk368#action_table	32	8
+FFA2F7C0	DOINK.ASM:2405	call	a0	indexed_longs	__blk509#action_table	32	4
+FFA32060	DOINK.ASM:2735	call	a0	indexed_longs	__blk577#action_table	32	4
+FFA33060	DOINK.ASM:2860	call	a0	indexed_longs	__blk586#action_table	32	2
+FFA34E90	DOINK.ASM:3289	call	a0	field_writer_candidates	CODE_ADDR	4	4
+FFA35560	DOINK.ASM:3388	call	a0	indexed_longs	__blk619#action_table	32	5
+FFA3ED80	RAZOR.ASM:1140	call	a0	indexed_longs	__blk294#mode_table	26	23
+FFA3FA50	RAZOR.ASM:1293	call	a0	indexed_longs	__blk299#action_table	32	7
+FFA47510	RAZOR.ASM:1855	call	a0	indexed_longs	__blk439#action_table	32	4
+FFA499D0	RAZOR.ASM:2142	call	a0	indexed_longs	__blk506#action_table	32	2
+FFA4A420	RAZOR.ASM:2235	call	a0	indexed_longs	__blk511#action_table	32	2
+FFA4AC70	RAZOR.ASM:2317	call	a0	field_writer_candidates	CODE_ADDR	4	4
+FFA4B110	RAZOR.ASM:2380	call	a0	indexed_longs	__blk523#action_table	32	5
+FFA538E0	LEX.ASM:1113	call	a0	indexed_longs	__blk281#mode_table	26	23
+FFA545B0	LEX.ASM:1266	call	a0	indexed_longs	__blk283#action_table	32	8
+FFA5B830	LEX.ASM:1793	call	a0	indexed_longs	__blk416#action_table	32	4
+FFA5D6E0	LEX.ASM:2064	call	a0	indexed_longs	__blk479#action_table	32	2
+FFA5E130	LEX.ASM:2157	call	a0	indexed_longs	__blk484#action_table	32	2
+FFA5EE60	LEX.ASM:2282	call	a0	indexed_longs	__blk490#action_table	32	4
+FFA5FA40	LEX.ASM:2370	call	a0	field_writer_candidates	CODE_ADDR	4	4
+FFA5FEE0	LEX.ASM:2434	call	a0	indexed_longs	__blk501#action_table	32	5
+FFA6C290	SHAWN.ASM:1732	call	a0	indexed_longs	__blk346#mode_table	26	23
+FFA6CF60	SHAWN.ASM:1885	call	a0	indexed_longs	__blk349#action_table	32	8
+FFA73A90	SHAWN.ASM:2401	call	a0	indexed_longs	__blk486#action_table	32	6
+FFA76760	SHAWN.ASM:2755	call	a0	indexed_longs	__blk599#action_table	32	3
+FFA77470	SHAWN.ASM:2857	call	a0	indexed_longs	__blk606#action_table	32	2
+FFA77CC0	SHAWN.ASM:2939	call	a0	field_writer_candidates	CODE_ADDR	4	4
+FFA78160	SHAWN.ASM:3002	call	a0	indexed_longs	__blk618#action_table	32	5
+FFA83010	TAKER.ASM:1460	call	a0	indexed_longs	__blk345#mode_table	26	23
+FFA83D80	TAKER.ASM:1632	call	a0	indexed_longs	__blk347#action_table	32	8
+FFA8B800	TAKER.ASM:2215	call	a0	indexed_longs	__blk488#action_table	32	4
+FFA8DC30	TAKER.ASM:2500	call	a0	indexed_longs	__blk556#action_table	32	2
+FFA8E680	TAKER.ASM:2582	call	a0	indexed_longs	__blk561#action_table	32	2
+FFA8EED0	TAKER.ASM:2666	call	a0	field_writer_candidates	CODE_ADDR	4	4
+FFA8F470	TAKER.ASM:2739	call	a0	indexed_longs	__blk573#action_table	32	5
+FFA90670	TAKER.ASM:2963	call	a0	indexed_longs	__blk583#action_table	32	5
+FFA994E0	YOKO.ASM:1091	call	a0	indexed_longs	__blk283#mode_table	26	23
+FFA9A1B0	YOKO.ASM:1245	call	a0	indexed_longs	__blk288#action_table	32	8
+FFAA1570	YOKO.ASM:1809	call	a0	indexed_longs	__blk427#action_table	32	4
+FFAA3610	YOKO.ASM:2075	call	a0	indexed_longs	__blk493#action_table	32	2
+FFAA4060	YOKO.ASM:2169	call	a0	indexed_longs	__blk498#action_table	32	2
+FFAA4D90	YOKO.ASM:2291	call	a0	indexed_longs	__blk504#action_table	32	3
+FFAA5910	YOKO.ASM:2370	call	a0	field_writer_candidates	CODE_ADDR	4	4
+FFAA5DB0	YOKO.ASM:2449	call	a0	indexed_longs	__blk515#action_table	32	5
+FFCD3FE0	CROWD.ASM:155	jump	a14	indexed_longs	__blk5#cani_commands	6	6
+FFCD40E0	CROWD.ASM:169	call	a0	unresolved		0	0

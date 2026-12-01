@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 
 from autonomy_audit import ROOT, executable
+from indirect_map import write_indirect_map
 from xlat import xgen
 
 xasm = xgen.xasm
@@ -263,6 +264,7 @@ def main():
         staging = Path(tmp)
         write_map(asm, build, staging)
         write_indexes(staging, rom)
+        write_indirect_map(asm, build, staging)
         (staging / 'hashes.txt').write_text(
             f'rom.bin {hashlib.sha256(rom).hexdigest()}\n'
             f'wwf_engine {hashlib.sha256(executable(build).read_bytes()).hexdigest()}\n')

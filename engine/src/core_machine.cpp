@@ -3,7 +3,6 @@
 // the shown page against the display start register.
 #include "core.h"
 #include "cmos_settings.h"
-#include "game/cmos.h"
 #include "xlat/eq.h"
 #include "game/dirq.h"
 #include "game/game.h"
@@ -505,6 +504,22 @@ uint64_t mix(uint64_t h, const void *data, size_t n)
 Core::Core() : impl_(new Impl) {}
 Core::~Core() = default;
 
+namespace {
+// A Start or Continue in the free-play edition refreshes the HUD without touching the coin ledger
+// or the cabinet's high-score expiry counter. Both translated and C++ callers enter here.
+int free_player_entry(gsp_t *c)
+{
+    auto &m = *machine::machine_of(c);
+    if (!m.skip_selftest || !m.free_play) return 0;
+    gsp_push(c, c->r[game::A0]);
+    gsp_push(c, c->r[game::A1]);
+    if (!game::call(c, m.symbol("update_credit_msg"))) return 1;
+    c->r[game::A1] = gsp_pop(c);
+    c->r[game::A0] = gsp_pop(c);
+    return game::returns(c);
+}
+}
+
 bool Core::init(const CoreConfig &cfg, std::string &error)
 {
     Impl &impl = *impl_;
@@ -622,6 +637,15 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
             return false;
         }
     }
+    if (cfg.natives || (cfg.skip_selftest && cfg.free_play)) {
+        const auto start = m.symbol("P_START"), cont = m.symbol("P_CONT");
+        if (!start || !cont || !m.symbol("update_credit_msg") ||
+            !gsp_native_register(start, 1, free_player_entry, "free-play start") ||
+            !gsp_native_register(cont, 1, free_player_entry, "free-play continue")) {
+            error = "cannot bind free-play player entry";
+            return false;
+        }
+    }
     impl.argb.assign(static_cast<size_t>(kScreenW) * kScreenH, 0xFF000000u);
     return true;
 }
@@ -670,7 +694,6 @@ bool start_free_play(Core &core, machine::Machine &m, bool natives, std::string 
         if (!initialize_free_play_cmos(core, c->r[A1], error)) return false;
         set_result_flags(c, 0);
         c->c = 0;
-        if (!call_cpp<checked_credits>(c)) return false;
     } else {
         if (!run("CMOS_VAL")) return false;
         if (!c->z) {
@@ -681,9 +704,9 @@ bool start_free_play(Core &core, machine::Machine &m, bool natives, std::string 
                 return false;
             }
         }
-        if (!run("CRED_P")) return false;
     }
-    if (!run("SET_DIP_COINAGE")) return false;
+    // Selection, Start and Continue all read this adjustment. The free-play edition owns it.
+    if (!cmos_set_adjust(core, eq::audit::ADJFREPL, 1, error)) return false;
 
     // MAIN::init_all clears the CMOS routines' scratch data before building the game's lists.
     constexpr size_t scratch_bytes = (0x18000 - 20) * sizeof(uint32_t);

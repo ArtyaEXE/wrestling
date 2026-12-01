@@ -105,7 +105,7 @@ bool initialize_free_play_cmos(Core &core, uint32_t &checksum, std::string &erro
         wr(core, kMessage + line * (kMsgChars + 1) * kByte, 0);
     wr_bytes(core, kValid, 2, 0);
 
-    // NO_CREDS deliberately invalidates the coin checksum for the subsequent CRED_P.
+    // Preserve the factory image's NO_CREDS marker for compatibility with arcade saves.
     unsigned coins = 0;
     for (unsigned i = 0; i < L::COIN_CKSUM_BYTES; ++i) coins += rd(core, L::COIN_CKSUM_START + i * kByte);
     wr(core, L::COIN_CKSUM, static_cast<uint8_t>(0u - coins));

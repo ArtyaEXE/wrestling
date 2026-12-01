@@ -7,7 +7,7 @@
 namespace machine_comparison {
 using namespace wwf;
 using game::SP;
-inline bool same(const machine::Machine &a, const machine::Machine &b)
+inline bool same(const machine::Machine &a, const machine::Machine &b, size_t discarded_stack_bytes = 256)
 {
     const auto &c = a.cpu;
     const auto top = (c.r[SP] - machine::kRamBase) / 8;
@@ -22,6 +22,6 @@ inline bool same(const machine::Machine &a, const machine::Machine &b)
         return false;
     }
     return gsp_get_st(&c) == gsp_get_st(&b.cpu) && a.colram == b.colram && a.hcount_seed == b.hcount_seed &&
-           range(0, top - 256) && range(top, a.ram.size());
+           range(0, top - discarded_stack_bytes) && range(top, a.ram.size());
 }
 } // namespace machine_comparison

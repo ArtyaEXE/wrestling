@@ -728,7 +728,9 @@ bool start_free_play(Core &core, machine::Machine &m, bool natives, std::string 
     }
     for (uint32_t off = 0; off < end - io; off += 16)
         wr_word(c, machine::kGspIoBase + off, rd_word(c, io + off));
-    if (!run("display_init") || !run("process_init")) return false;
+    if (natives) initialize_game_display(c);
+    else if (!run("display_init")) return false;
+    if (!run("process_init")) return false;
     write_word("GAMSTATE", G::INAMODE);
     write_long("RAND", 0x81261a8c);
     write_long("swstack_p", sym("swstacktop"));

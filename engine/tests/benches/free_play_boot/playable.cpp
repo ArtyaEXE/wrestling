@@ -1,4 +1,5 @@
 #include "core.h"
+#include "cpu/gsp.h"
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
@@ -22,6 +23,13 @@ int check_playable()
         if (f >= 300 && f < 305) input.player[0] = BTN_START;
         for (int at : {700, 1000, 1300}) if (f >= at && f < at + 5) input.player[0] = BTN_PUNCH;
         if (!core.step(input)) { std::fprintf(stderr, "%s\n", core.error().c_str()); return 1; }
+        if (f == 0) {
+            const auto *entry = gsp_native_find(core.symbol("display_init"));
+            if (entry && entry->calls) {
+                std::fprintf(stderr, "cold start dispatched display_init\n");
+                return 1;
+            }
+        }
         if (visible < 0) {
             const auto *pixels = core.frame_argb();
             if (std::any_of(pixels + 1, pixels + kScreenW * kScreenH, [&](uint32_t px) { return px != pixels[0]; }))
@@ -43,7 +51,7 @@ int check_playable()
     for (const char *name : {"init_prog", "POWERTST", "POWERCMOS", "WARMSET", "InitPIC", "init_all", "SecFuncCheck",
                              "CKDIAG", "CMOS_VAL", "FAC_SET", "CLR_AUD", "CRED_P", "SET_DIP_COINAGE",
                              "P_START", "P_CONT", "REMOVE_CREDITS", "set_up_line_tables", "setup_each_right_table",
-                             "setup_each_left_table"}) {
+                             "setup_each_left_table", "display_init"}) {
         if (!core.symbol(name) || ran.count(core.symbol(name))) {
             std::fprintf(stderr, "unexpected translated entry %s\n", name);
             return 1;

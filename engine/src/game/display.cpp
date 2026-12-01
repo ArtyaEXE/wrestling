@@ -217,7 +217,7 @@ struct {
     uint32_t world_x, world_y, world, min_corner, max_corner, top_left, bottom_right;
     uint32_t background, objects, present, which_screen, after_screen, after_manual, halt;
 } frame;
-struct { uint32_t scroll_x, scroll_y, callback, first, free, bits; } reset;
+struct { uint32_t scroll_x, scroll_y, callback, first, free, bits, idle_screen; } reset;
 native::Probe manual_full("QDMAN: manual queue full"), manual_append("QDMAN: unscaled command queued");
 native::Probe clear_slots("clear_objs: initialize object pool"), clear_bits("ZERO_BITS: clear background bitmap");
 native::Probe frame_draw("DISPLAY"), display_off("DISPLAY: display off"), special_page("DISPLAY: special screen (page 1)"),
@@ -395,6 +395,39 @@ void clear_display_objects(gsp_t *c)
     wr_long(c, c->r[A14], 0);
 }
 
+void initialize_game_display(gsp_t *c)
+{
+    namespace S = eq::sys;
+    const auto status = gsp_get_st(c);
+    c->st_rest &= ~GSP_ST_IE;
+    wr_word(c, eq::gsp::INTENB, GSP_INT_DI | GSP_INT_X2);
+    wr_word(c, S::DMACTRL, 0);
+    wr_word(c, S::DMACTRL, 0);
+    wr_word(c, S::CMAPSEL, 0);
+    wr_word(c, S::DMATEST, 0);
+
+    // The clip registers hold horizontal limits first, then vertical limits.
+    constexpr unsigned width = machine::kBitmapW;
+    constexpr unsigned rows = S::SCRNE / (8 * width);
+    constexpr unsigned draw_rows = rows - 2;
+    wr_word(c, S::DMACONF, 0);
+    wr_long(c, S::DMAWINDOW, xy(0, width - 1));
+    wr_word(c, S::DMACONF, 0x30);
+    wr_long(c, S::DMAWINDOW, xy(0, draw_rows - 1));
+    wr_long(c, S::DMASCALEX, xy(0x100, 0x100));
+    c->r[B0 + 13] = UINT32_MAX;
+
+    constexpr unsigned erase_start = draw_rows * width * 8;
+    for (unsigned addr = 0; addr < erase_start; addr += 32) wr_long(c, addr, 0);
+    for (unsigned addr = erase_start; addr < S::SCRNE; addr += 16) wr_word(c, addr, S::ERASECOL);
+    wr_long(c, frame.which_screen, reset.idle_screen);
+    wr_long(c, frame.top_left, 0);
+    wr_long(c, frame.bottom_right, 0);
+    wr_word(c, frame.special, 0);
+    clear_display_objects(c);
+    gsp_set_st(c, status);
+}
+
 void clear_background_bits(gsp_t *c, uint32_t bits)
 {
     native::hit(clear_bits);
@@ -429,7 +462,7 @@ bool bind_display_dma(const Symbols &s)
              s("DMAQCUR"), s("DMAQ") + D::NOBJ * D::BQCELL, s("WORLDTLX"), s("WORLDTLY"), s("WORLDTL"),
              s("SCRNTL"), s("SCRNLR"), s("TOP_LEFT"), s("BOT_RIGHT"), s("BAKLST"), s("OBJLST"), s("present_pos"),
              s("WHICH_SCREEN"), s("__blk210#doff"), s("__blk210#noman"), s("HALT")};
-    reset = {s("SCROLLX"), s("SCROLLY"), s("dcode_p"), s("OBJSTR"), s("OFREE"), s("BAKBITS")};
+    reset = {s("SCROLLX"), s("SCROLLY"), s("dcode_p"), s("OBJSTR"), s("OFREE"), s("BAKBITS"), s("DUMRETS")};
     if (frame.manual_end != s("gndstat")) { s.error = "unexpected size of the manual DMA queue"; return false; }
     return s.error.empty();
 }

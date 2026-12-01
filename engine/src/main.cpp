@@ -6,7 +6,8 @@
 // Window keys: P1 Enter start, W A S D + G H J / V B N; P2 keypad Enter start, arrows + keypad 7 8 9 / 4 5 6
 // (src/input.cpp); 5/6 coins;
 // Esc quit, F11 full screen,
-// F9 aspect 4:3 / square pixels, F10 sharp / smooth scaling, F7 quick save, F8 quick load, Tab (hold) fast forward.
+// F9 aspect 4:3 / square pixels, F10 scaling (sharp / pixel perfect / smooth), F5 scanlines, F7 quick save,
+// F8 quick load, Tab (hold) fast forward. The display choices are kept in display.txt.
 #include <SDL.h>
 
 #include <cctype>
@@ -488,7 +489,7 @@ int run_window(const Options &o, wwf::Core &core)
 {
     wwf::Renderer ren;
     std::string err;
-    if (!ren.open("WWF WrestleMania - engine", wwf::kScreenW, wwf::kScreenH, 1280, 960, err)) {
+    if (!ren.open("WWF WrestleMania - engine", wwf::kScreenW, wwf::kScreenH, 1280, 960, err, "display.txt")) {
         std::fprintf(stderr, "%s\n", err.c_str());
         return 1;
     }
@@ -530,6 +531,7 @@ int run_window(const Options &o, wwf::Core &core)
                     break;
                 case SDLK_F9: ren.toggle_aspect(); break;
                 case SDLK_F10: ren.cycle_filter(); break;
+                case SDLK_F5: ren.toggle_scanlines(); break;
                 case SDLK_F7: std::printf("quick save: %s\n", core.save_state("quick.state") ? "ok" : "failed"); break;
                 case SDLK_F8: std::printf("quick load: %s\n", core.load_state("quick.state") ? "ok" : "failed"); break;
                 default: break;

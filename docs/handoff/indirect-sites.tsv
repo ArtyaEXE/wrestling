@@ -17,7 +17,7 @@ FF8636A0	SPECIAL.ASM:2277	jump	a0	indexed_longs	__blk574#ani_commands	15	15
 FF863E50	SPECIAL.ASM:2413	call	a0	unresolved		0	0
 FF86D610	SPECIAL.ASM:3737	call	a0	unresolved		0	0
 FF87E210	GETUP.ASM:51	call	a0	unresolved		0	0
-FF881E60	DRONE.ASM:895	call	a0	unresolved		0	0
+FF881E60	DRONE.ASM:895	call	a0	source_table_family	DS_CALL	3	2
 FF88B940	DRONE.ASM:2101	jump	a1	unresolved		0	0
 FF8AD360	DCSSOUND.ASM:2176	jump	a6	unresolved		0	0
 FF8ADF90	DCSSOUND.ASM:2393	jump	a2	indexed_longs	tune_commands	5	5

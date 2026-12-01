@@ -4,6 +4,7 @@
 #include "core.h"
 #include "xlat/eq.h"
 #include "game/dirq.h"
+#include "game/game.h"
 #include "game/display.h"
 
 #include "machine/images.h"
@@ -623,6 +624,95 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     return true;
 }
 
+namespace {
+// Cold start of the free-play edition. Both execution backends use the same game data setup.
+// The board reset vector, diagnostic screens and service switches belong to --arcade-boot.
+bool start_free_play(machine::Machine &m, std::string &error)
+{
+    namespace S = eq::sys;
+    namespace G = eq::game;
+    using namespace game;
+    auto *c = &m.cpu;
+    const SymbolLookup lookup = [&](const char *name) { return m.symbol(name); };
+    const Symbols sym{lookup, error};
+    const auto write_long = [&](const char *name, uint32_t value) {
+        if (const auto address = sym(name)) wr_long(c, address, value);
+    };
+    const auto write_word = [&](const char *name, uint32_t value) {
+        if (const auto address = sym(name)) wr_word(c, address, value);
+    };
+    const auto run = [&](const char *name) {
+        const auto address = sym(name);
+        if (!address || !error.empty()) return false;
+        if (call(c, address)) return true;
+        char pc[16];
+        std::snprintf(pc, sizeof pc, "%08X", c->fault_pc);
+        error = std::string("free-play startup at ") + name + " (PC " + pc + "): " +
+                (c->fault ? c->fault : "machine stopped");
+        return false;
+    };
+    gsp_set_st(c, 0x30);  // signed words and unsigned longs, interrupts disabled during setup
+    c->r[SP] = S::STCKST;
+    // The game still reads these addresses when sampling controls and sending sound.
+    const auto bind_ports = [&] {
+        for (const auto &[name, value] : {
+                 std::pair{"_coin_addr", S::COINS}, {"_switch_addr", S::SWITCH}, {"_switch2_addr", S::SWITCH2},
+                 {"_watchdog_addr", S::WATCHDOG}, {"_dipswitch_addr", S::DIPSWITCH}, {"_sound_addr", S::SOUND},
+                 {"_soundirq_addr", S::SOUNDIRQ}, {"_coin_counter_addr", S::COIN_COUNTERS}})
+            write_long(name, value);
+    };
+    bind_ports();
+    constexpr uint32_t serial = 123456;  // identity provided by Machine's arcade PIC
+    write_long("_serial_number", serial);
+    if (!run("CMOS_VAL")) return false;
+    if (!c->z) {
+        c->r[A0] = 0;
+        if (!run("FAC_SET") || !run("CLR_AUD") || !run("CMOS_VAL")) return false;
+        if (!c->z) {
+            error = "free-play startup: factory adjustments did not validate";
+            return false;
+        }
+    }
+    if (!run("CRED_P") || !run("SET_DIP_COINAGE")) return false;
+
+    // MAIN::init_all clears the CMOS routines' scratch data before building the game's lists.
+    constexpr size_t scratch_bytes = (0x18000 - 20) * sizeof(uint32_t);
+    static_assert(scratch_bytes <= machine::kRamBytes);
+    std::fill_n(m.ram.begin(), scratch_bytes, uint8_t{0});
+    bind_ports();
+    write_long("_serial_number", serial);
+    if (!run("set_up_line_tables")) return false;
+    write_long("_clk_rd", 0xffffffff);
+    write_long("WDOGRAM", S::WDOGNUM);
+    wr_word(c, machine::kSysctrl, S::SYSCINIT | S::WPIROM);
+    write_word("SYSCOPY", S::SYSCINIT | S::WPIROM);
+    const auto io = sym("gspioinit_t"), end = sym("giiend");
+    if (!error.empty() || end <= io || end - io > machine::kGspIoEnd - machine::kGspIoBase) {
+        error = "free-play startup: invalid display register table";
+        return false;
+    }
+    for (uint32_t off = 0; off < end - io; off += 16)
+        wr_word(c, machine::kGspIoBase + off, rd_word(c, io + off));
+    if (!run("display_init") || !run("process_init")) return false;
+    write_word("GAMSTATE", G::INAMODE);
+    write_long("RAND", 0x81261a8c);
+    write_long("swstack_p", sym("swstacktop"));
+    if (!run("dip_init")) return false;
+    const auto spawn = [&](uint32_t pid, const char *entry) {
+        c->r[A1] = pid;
+        c->r[A7] = sym(entry);
+        return run("GETPRC");
+    };
+    if (!spawn(G::QSNDRST_PID, "qsndrst_proc") || !run("RESET_VOICE_QUEUE") ||
+        !spawn(G::VOICE_PID, "ANNOUNCE_VOICE")) return false;
+    write_word("DISPLAYON", 1);
+    if (!run("INIT_TAB") || !spawn(G::AMODE_PID, "attract_mode")) return false;
+    c->pc = sym("mainlp");
+    c->st_rest |= GSP_ST_IE;
+    return error.empty();
+}
+} // namespace
+
 bool Core::step(const ArcadeInput &in)
 {
     Impl &impl = *impl_;
@@ -634,6 +724,12 @@ bool Core::step(const ArcadeInput &in)
     m.player[3] = 0;
     m.coin_bits = b.coins;
     impl.input = in;
+    if (m.frames == 0 && m.skip_selftest && m.free_play && m.cpu.pc == m.symbol("init_prog")) {
+        if (!start_free_play(m, error_)) {
+            impl.ready = false;  // keep the on-disk settings if startup failed partway
+            return false;
+        }
+    }
     const bool ran = run_frame(impl);
     // the page shown: in a native run the display interrupt told the engine (Screen::show), else the register says
     const int reg_row = video::Screen::row_of(m.cpu.io[0x09]);

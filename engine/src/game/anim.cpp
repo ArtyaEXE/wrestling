@@ -434,7 +434,32 @@ struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 47> callbacks;
+std::array<AnimationCallback, 48> callbacks;
+
+struct {
+    uint32_t child, wake, sleep_entry, suicide;
+} spin_slam;
+
+bool defer_spin_slam_immobilization(gsp_t *c)
+{
+    save_register(c, c->r[A9]);
+    c->r[A9] = rd_long(c, c->r[A13] + P::WHOIHIT);
+    if (!create(c, 0, spin_slam.child)) return false;
+    c->r[A9] = restore_register(c);
+    return true;
+}
+
+int wait_spin_slam(gsp_t *c)
+{
+    return sleep(c, spin_slam.sleep_entry, 10, spin_slam.wake);
+}
+
+int finish_spin_slam(gsp_t *c)
+{
+    set_result_flags(c, c->r[A0] = 60);
+    gsp_st(c, c->r[A9] + P::IMMOBILIZE_TIME, 0, c->r[A0]);
+    return die(c, spin_slam.suicide);
+}
 
 template<bool (*F)(gsp_t *)> bool invoke_callback(gsp_t *c) { return call_cpp<F>(c); }
 
@@ -2376,11 +2401,13 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     A.flung_run = s("__blk373#dorun_flung");
     A.run_anims = s("__blk373#run_anims");
     A.num_opps = s("NUM_OPPS");
+    spin_slam = {s("__blk1002#keep_ongrnd"), s("YOKSEQ3::__blk1002.keep_ongrnd.wake"), s("PRCSLP"), s("SUCIDE")};
     const struct {
         const char *symbol;
         bool (*invoke)(gsp_t *);
         gsp_native_fn entry;
     } scripts[] = {
+        {"__blk1002#set_immob", invoke_callback<defer_spin_slam_immobilization>, entry<defer_spin_slam_immobilization>},
         {"no_bk_xvel", invoke_callback<stop_backward_slide>, entry<stop_backward_slide>},
         {"__blk231#no_bk_xvel", invoke_callback<stop_backward_motion>, entry<stop_backward_motion>},
         {"halve_bk_xvel", invoke_callback<halve_backward_speed>, entry<halve_backward_speed>},
@@ -2463,7 +2490,9 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     if (!error.empty()) return false;
     fill_commands();
     for (const auto &[addr, fn, name] :
-         {std::tuple{A.flung_run, &entry<finish_run>, "flung run"},
+         {std::tuple{spin_slam.child, &wait_spin_slam, "spin slam delay"},
+          std::tuple{spin_slam.wake, &finish_spin_slam, "spin slam immobilize"},
+          std::tuple{A.flung_run, &entry<finish_run>, "flung run"},
           std::tuple{A.animate_wrestler, &entry<animate_wrestler>, "animate_wrestler (C++)"},
           std::tuple{A.animate_wrestler1, &entry<animate_wrestler1>, "animate_wrestler1 (C++)"},
           std::tuple{A.animate_wrestler2, &entry<animate_wrestler2>, "animate_wrestler2 (C++)"},

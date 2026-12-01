@@ -24,7 +24,6 @@ ani_code	FF8B72D0	dcssound	16	MAKE_HIM_SCREAM	DNKSEQ2.ASM:4256>wl:2
 ani_code	FF8B7320	dcssound	8	DO_SCREAM	BAMSEQ4.ASM:182>wl:2
 ani_code	FF8B7680	dcssound	2	GOUGE_SOUND	HRTSEQ3.ASM:2410>wl:2
 ani_code	FF8B7990	dcssound	11	CALL_BONE_BREAK	BAMSEQ3.ASM:253>wl:2
-ani_code	FFCAAAA0	yokseq3	1	__blk1002#set_immob	YOKSEQ3.ASM:2260>wl:2
 code_pointer	FF808B10	main	5	RemapIO	MAIN.ASM:132>alarm_mac:5
 code_pointer	FF808C60	main	1	InitAddresses	MAIN.ASM:320
 code_pointer	FF808FC0	main	1	AddressSet1	MAIN.ASM:320

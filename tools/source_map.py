@@ -264,7 +264,7 @@ def main():
         staging = Path(tmp)
         write_map(asm, build, staging)
         write_indexes(staging, rom)
-        write_indirect_map(asm, build, staging)
+        write_indirect_map(asm, build, staging, rom)
         (staging / 'hashes.txt').write_text(
             f'rom.bin {hashlib.sha256(rom).hexdigest()}\n'
             f'wwf_engine {hashlib.sha256(executable(build).read_bytes()).hexdigest()}\n')

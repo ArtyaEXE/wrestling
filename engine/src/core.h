@@ -21,8 +21,7 @@ struct CoreConfig {
     std::string img_dir;    // orig/IMG
     std::string prog_dir;   // the translator's program image and symbols (rom.bin, symbols.txt: the engine's machine)
     std::string cmos_path;  // operator settings / high scores, saved on shutdown ("" = not saved)
-    // The start (the port's own by default): no power-on self-test and free play - the game sets its free play
-    // adjustment from the coinage switches at power-on (DIAG.ASM SET_DIP_COINAGE), so no coins are ever needed.
+    // Free-play cold start prepares settings, display, processes and sound directly before the game loop.
     // Both off = the arcade board's own power-on (--arcade-boot: what the reference scenarios are timed against).
     bool skip_selftest = true;
     bool free_play = true;

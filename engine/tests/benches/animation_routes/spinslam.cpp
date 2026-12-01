@@ -4,7 +4,7 @@
 #include <cstdio>
 
 namespace {
-bool check_opponent(unsigned opponent_id, unsigned combo, bool native_enabled)
+bool check_opponent(unsigned opponent_id, unsigned combo, bool swapped, bool native_enabled)
 {
     using namespace wwf;
     using namespace game;
@@ -23,13 +23,22 @@ bool check_opponent(unsigned opponent_id, unsigned combo, bool native_enabled)
         return false;
     }
     auto &c = machine.cpu;
-    const auto fighter = sym("SPRCSTR"), victim = fighter + M::SPRCSIZ;
+    const auto fighter = sym("SPRCSTR") + swapped * M::SPRCSIZ;
+    const auto victim = sym("SPRCSTR") + !swapped * M::SPRCSIZ;
     const auto script = sym("yok_combo_spinslam_anim"), start = sym("_next_command1");
     const auto callback = sym("__blk1002#set_immob"), child_entry = sym("__blk1002#keep_ongrnd");
     if (!script || !start || !callback || !child_entry) return false;
-    unsigned original_entries = 0;
-    gsp_block_profile profile{nullptr, callback, &original_entries,
-        [](void *count, uint32_t) { ++*static_cast<unsigned *>(count); }, nullptr};
+    const auto wake = sym("YOKSEQ3::__blk1002.keep_ongrnd.wake");
+    if (!wake) return false;
+    struct Visits {
+        std::array<uint32_t, 3> addresses;
+        std::array<unsigned, 3> counts{};
+    } visits{{callback, child_entry, wake}};
+    gsp_block_profile profile{nullptr, 0, &visits, [](void *data, uint32_t pc) {
+        auto &v = *static_cast<Visits *>(data);
+        for (size_t i = 0; i < v.addresses.size(); ++i)
+            if (v.addresses[i] == pc) ++v.counts[i];
+    }, nullptr};
     c.block_profile = &profile;
     gsp_set_st(&c, 0x30);
     process_bench::reset(&c, sym("PRCSTR"), sym("FREE"), sym("ACTIVE"));
@@ -43,8 +52,9 @@ bool check_opponent(unsigned opponent_id, unsigned combo, bool native_enabled)
     wr_word(&c, fighter + P::COMBO_COUNT, combo);
     wr_word(&c, victim + P::WRESTLERNUM, opponent_id);
     wr_word(&c, victim + P::IMMOBILIZE_TIME, 17);
-    wr_word(&c, fighter + P::CLOSEST_NUM, 1);
-    wr_long(&c, sym("process_ptrs") + 32, victim);
+    wr_word(&c, fighter + P::CLOSEST_NUM, !swapped);
+    wr_long(&c, sym("process_ptrs") + 32 * !swapped, victim);
+    wr_long(&c, sym("process_ptrs") + 32 * swapped, fighter);
     wr_long(&c, fighter + P::WHOIHIT, victim);
     wr_long(&c, victim + P::WHOHITME, fighter);
     wr_word(&c, sym("combo_audit_done"), 1);
@@ -61,10 +71,8 @@ bool check_opponent(unsigned opponent_id, unsigned combo, bool native_enabled)
     const auto immob = std::count_if(children.begin(), children.end(), [&](const auto &child) {
         return child[1] == child_entry && child[3] == victim;
     });
-    if (immob != int(special) || (!special && original_entries) ||
-        (!native_enabled && original_entries != unsigned(special))) {
-        std::fprintf(stderr, "%zu children, %d immobilizers, %u translated entries\n",
-                     children.size(), int(immob), original_entries);
+    if (immob != int(special)) {
+        std::fprintf(stderr, "%zu children, %d immobilizers\n", children.size(), int(immob));
         return false;
     }
     if (special) {
@@ -84,9 +92,11 @@ bool check_opponent(unsigned opponent_id, unsigned combo, bool native_enabled)
         }
     }
     if (!special && rd_word(&c, victim + P::IMMOBILIZE_TIME) != 17) return false;
-    std::printf("opponent %u, combo %u, native %u, translated callback entries %u, immobilize %u\n",
-                opponent_id, combo, unsigned(native_enabled), original_entries, rd_word(&c, victim + P::IMMOBILIZE_TIME));
-    return true;
+    std::printf("opponent %u, combo %u, side %u, native %u, translated blocks %u/%u/%u, immobilize %u\n",
+                opponent_id, combo, unsigned(swapped), unsigned(native_enabled), visits.counts[0], visits.counts[1],
+                visits.counts[2], rd_word(&c, victim + P::IMMOBILIZE_TIME));
+    return std::all_of(visits.counts.begin(), visits.counts.end(),
+                       [&](unsigned count) { return count == unsigned(special && !native_enabled); });
 }
 } // namespace
 
@@ -95,7 +105,7 @@ int check_spinslam()
     for (const auto id : {wwf::eq::sound_h::W_DOINK, wwf::eq::sound_h::W_RAZOR, wwf::eq::sound_h::W_BRET}) {
         for (unsigned combo : {0u, 3u}) {
             for (bool cpp : {false, true}) {
-                if (!check_opponent(id, combo, cpp)) {
+                if (!check_opponent(id, combo, false, cpp) || !check_opponent(id, combo, true, cpp)) {
                     std::fprintf(stderr, "spin slam failed for opponent %u, combo %u, native %u\n", id, combo, unsigned(cpp));
                     return 1;
                 }

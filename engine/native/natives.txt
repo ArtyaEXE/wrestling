@@ -1834,3 +1834,8 @@ SPECIAL_WIPEOUT
 UTIL::WIPEOUT.after_dirq_wait
 UTIL::WIPEOUT2.after_dirq_wait
 UTIL::SPECIAL_WIPEOUT.after_wipeout2
+
+# Yokozuna's deferred spin-slam immobilization
+__blk1002#set_immob
+__blk1002#keep_ongrnd
+YOKSEQ3::__blk1002.keep_ongrnd.wake

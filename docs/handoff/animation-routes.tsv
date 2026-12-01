@@ -237,7 +237,7 @@ FFC98730	yokseq3	__blk185#make_black	3	machine_native_hook	YOKSEQ3.ASM:171>wl:2
 FFC98D70	yokseq3	__blk243#inc_loop	1	machine_native_hook	YOKSEQ3.ASM:236>wl:2
 FFC9B500	yokseq3	__blk361#inc_loop	1	machine_native_hook	YOKSEQ3.ASM:597>wl:2
 FFCA7550	yokseq3	impact_sound	34	machine_native_hook	BAMSEQ2.ASM:1519>wl:2
-FFCAAAA0	yokseq3	__blk1002#set_immob	1	translated_entry	YOKSEQ3.ASM:2260>wl:2
+FFCAAAA0	yokseq3	__blk1002#set_immob	1	direct_cpp	YOKSEQ3.ASM:2260>wl:2
 FFCB5C00	yokseq3	__blk1445#stop_dmg	1	machine_native_hook	YOKSEQ3.ASM:3280>wl:2
 FFCB6190	yokseq3	__blk1445#merge_xvels	2	machine_native_hook	YOKSEQ3.ASM:3106>wl:2
 FFCB6230	yokseq3	__blk1445#store_opp_xvel	2	machine_native_hook	YOKSEQ3.ASM:3091>wl:2

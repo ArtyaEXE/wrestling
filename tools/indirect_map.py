@@ -2,6 +2,10 @@
 import collections
 import csv
 import re
+import struct
+
+from xlat import xgen
+from autonomy_audit import ROOT
 
 
 def read_rows(path):
@@ -93,12 +97,63 @@ def code_addr_writers(asm, out):
     return candidates
 
 
-def write_indirect_map(asm, build, out):
+def drone_routes(asm, build, out, rom):
+    """Read the expanded commands and their linked operands before consulting C++."""
+    mod = next(m for m in asm.modules if m.name == 'drone')
+    code = (ROOT / 'engine/src/game/drone.cpp').read_text(encoding='utf-8')
+    bindings = code.split('script_code = {{', 1)[1].split('}};', 1)[0]
+    bound = set(re.findall(r'\{s\("(DRONE::[^"]+)"\)', bindings))
+    declared = {address: name for address, name, _ in xgen.drone_script_sites(asm, 'ds_code')}
+    report = (out / 'registry.report').read_text()
+    registered = set(re.findall(r'^native .* at ([0-9A-F]{8})$', report, re.M))
+    symbols = {}
+    for line in (build / 'xlat/symbols.txt').read_text().splitlines():
+        address, name = line.split()
+        symbols.setdefault(name, int(address, 16))
+    direct_calls = {name for name in ('chrg', 'chkrun') if f'S2.{name}) helper(c, {name})' in code}
+    rows, calls = [], []
+    for st in mod.stmts:
+        macro = re.search(r'>(ds_call|ds_code):1$', str(st.loc), re.I)
+        if not macro:
+            if st.kind == 'data' and st.arg[0] == '.word':
+                for _, _, word in xgen.xasm.data_bytes(mod, st):
+                    if word in (0x8005, 0x8000):
+                        raise ValueError(f'{st.loc}: inspect unclassified drone call/code word')
+            continue
+        site = mod.pc_of(st)
+        offset = (site - xgen.xasm.IMAGE_BASE) // 8
+        command = macro[1].lower()
+        opcode, = struct.unpack_from('<H', rom, offset)
+        if opcode != (0x8005 if command == 'ds_call' else 0x8000):
+            raise ValueError(f'{st.loc}: unexpected drone opcode {opcode:04X}')
+        if command == 'ds_call':
+            target, = struct.unpack_from('<I', rom, offset + 2)
+            operand = mod.stmts[st.idx + 1]
+            if operand.kind != 'data' or operand.arg[0] != '.long':
+                raise ValueError(f'{st.loc}: missing drone call operand')
+            name, = operand.arg[1]
+            calls.append((target, name))
+            direct = name in {'drone_' + leaf for leaf in direct_calls}
+        else:
+            target = site + st.size
+            name = declared[target]
+            direct = name in bound
+        if symbols.get(name) != target:
+            raise ValueError(f'{st.loc}: build symbol differs from linked source')
+        route = 'direct_cpp' if direct else 'machine_dispatch'
+        rows.append((st.loc.split('>')[0], f'{site:08X}', command, name, f'{target:08X}', route,
+                     int(f'{target:08X}' in registered)))
+    write_rows(out / 'drone-routes.tsv', ('source', 'site', 'command', 'operand', 'target', 'route', 'registered'), rows)
+    return calls
+
+
+def write_indirect_map(asm, build, out, rom):
     tables = read_rows(out / 'tables.tsv')
     kinds = collections.defaultdict(list)
     for row in tables:
         kinds[row['kind']].append(row)
     write_callback_routes(build, out, kinds['ani_code'])
+    drone_calls = drone_routes(asm, build, out, rom)
     field_candidates = code_addr_writers(asm, out)
     modules = {m.name: m for m in asm.modules}
     instructions = {(m.name, f'{m.pc_of(st):08X}'): st for m in asm.modules for st in m.stmts if st.kind == 'insn'}
@@ -135,6 +190,8 @@ def write_indirect_map(asm, build, out):
                 kind = 'secret_action'
             elif load == ['*a13(code_addr)', reg, 'l']:
                 source, table, slots = 'field_writer_candidates', 'CODE_ADDR', field_candidates
+            elif module == 'drone' and owner.endswith('#naib') and load == ['*a9+', reg, 'l']:
+                source, table, slots = 'source_table_family', 'DS_CALL', drone_calls
             if kind:
                 source, table = 'source_table_family', kind
                 slots = [(int(r['target'], 16), r['operand']) for r in kinds[kind]]

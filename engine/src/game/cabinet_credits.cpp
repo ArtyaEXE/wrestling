@@ -144,6 +144,12 @@ bool available_credits(gsp_t *c)
     return true;
 }
 
+bool checked_credits(gsp_t *c)
+{
+    // CRED_P calls CCCC, then falls through into GET_CREDITS in the caller's stack frame.
+    return call_cpp<check_coin_data>(c) && available_credits(c);
+}
+
 bool can_start_with_credits(gsp_t *c) { return check_price(c, eq::audit::ADJCSTRT); }
 bool can_continue_with_credits(gsp_t *c) { return check_price(c, eq::audit::ADJCCONT); }
 
@@ -156,7 +162,8 @@ bool register_cabinet_credits(const SymbolLookup &sym, std::string &error)
         {s("ADJ_PAGE"),[](gsp_t *c){ select_page(c,L::ADJUST_SELECT); return returns(c); }},
         {s("ADJPOINT"),entry<adjustment_address>}, {s("GET_ADJ"),entry<read_adjustment>}, {s("PUT_ADJ"),entry<write_adjustment>},
         {s("FORM_COIN_CKSUM"),entry<coin_checksum>}, {s("FORM_COIN_CKSUM_AND_STORE"),entry<store_checksum>},
-        {s("CCCC"),entry<check_coin_data>}, {s("GET_CREDITS"),entry<available_credits>},
+        {s("CCCC"),entry<check_coin_data>}, {s("CRED_P"),entry<checked_credits>},
+        {s("GET_CREDITS"),entry<available_credits>},
         {s("CR_STRTP"),entry<can_start_with_credits>}, {s("CR_CONTP"),entry<can_continue_with_credits>}
     };
     if (!error.empty()) return false;

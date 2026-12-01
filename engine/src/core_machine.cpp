@@ -3,6 +3,7 @@
 // the shown page against the display start register.
 #include "core.h"
 #include "cmos_settings.h"
+#include "game/cmos.h"
 #include "xlat/eq.h"
 #include "game/dirq.h"
 #include "game/game.h"
@@ -669,17 +670,20 @@ bool start_free_play(Core &core, machine::Machine &m, bool natives, std::string 
         if (!initialize_free_play_cmos(core, c->r[A1], error)) return false;
         set_result_flags(c, 0);
         c->c = 0;
-    } else if (!run("CMOS_VAL")) {
-        return false;
-    } else if (!c->z) {
-        c->r[A0] = 0;
-        if (!run("FAC_SET") || !run("CLR_AUD") || !run("CMOS_VAL")) return false;
+        if (!call_cpp<checked_credits>(c)) return false;
+    } else {
+        if (!run("CMOS_VAL")) return false;
         if (!c->z) {
-            error = "free-play startup: factory adjustments did not validate";
-            return false;
+            c->r[A0] = 0;
+            if (!run("FAC_SET") || !run("CLR_AUD") || !run("CMOS_VAL")) return false;
+            if (!c->z) {
+                error = "free-play startup: factory adjustments did not validate";
+                return false;
+            }
         }
+        if (!run("CRED_P")) return false;
     }
-    if (!run("CRED_P") || !run("SET_DIP_COINAGE")) return false;
+    if (!run("SET_DIP_COINAGE")) return false;
 
     // MAIN::init_all clears the CMOS routines' scratch data before building the game's lists.
     constexpr size_t scratch_bytes = (0x18000 - 20) * sizeof(uint32_t);

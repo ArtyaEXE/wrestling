@@ -7,6 +7,7 @@ void read_cmos(gsp_t *c, CmosSize size, bool advance = false);
 void write_cmos(gsp_t *c, CmosSize size, bool advance = false);
 bool read_adjustment(gsp_t *c);
 bool available_credits(gsp_t *c);
+bool checked_credits(gsp_t *c);
 bool can_start_with_credits(gsp_t *c);
 bool can_continue_with_credits(gsp_t *c);
 bool select_cmos_page(gsp_t *c);

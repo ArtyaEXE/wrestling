@@ -41,7 +41,7 @@ int check_playable()
     }
     if (!file.eof()) return 2;
     for (const char *name : {"init_prog", "POWERTST", "POWERCMOS", "WARMSET", "InitPIC", "init_all", "SecFuncCheck",
-                             "CKDIAG", "CMOS_VAL", "FAC_SET", "CLR_AUD"}) {
+                             "CKDIAG", "CMOS_VAL", "FAC_SET", "CLR_AUD", "CRED_P"}) {
         if (!core.symbol(name) || ran.count(core.symbol(name))) {
             std::fprintf(stderr, "unexpected cabinet entry %s\n", name);
             return 1;

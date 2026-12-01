@@ -714,7 +714,9 @@ bool start_free_play(Core &core, machine::Machine &m, bool natives, std::string 
     std::fill_n(m.ram.begin(), scratch_bytes, uint8_t{0});
     bind_ports();
     write_long("_serial_number", serial);
-    if (!run("set_up_line_tables")) return false;
+    if (natives) {
+        if (!initialize_ring_lines(c, sym)) return false;
+    } else if (!run("set_up_line_tables")) return false;
     write_long("_clk_rd", 0xffffffff);
     write_long("WDOGRAM", S::WDOGNUM);
     wr_word(c, machine::kSysctrl, S::SYSCINIT | S::WPIROM);

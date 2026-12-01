@@ -401,6 +401,45 @@ int entry(gsp_t *c)  // final_confine calls it too
 
 }  // namespace
 
+bool initialize_ring_lines(gsp_t *c, const Symbols &symbols)
+{
+    // RING.EQU endpoints in world coordinates. Each side has its own slope.
+    struct Line {
+        const char *table;
+        int top_x, top_z, bottom_x, bottom_z;
+    };
+    constexpr Line lines[] = {
+        {"vln_right_rope", R::RING_TOP_RIGHT, R::RING_TOP, R::RING_BOT_RIGHT, R::RING_BOT},
+        {"vln_left_rope", R::RING_TOP_LEFT, R::RING_TOP, R::RING_BOT_LEFT, R::RING_BOT},
+        {"vln_right_matedge", R::MAT_TOP_RIGHT, R::MAT_TOP, R::MAT_BOT_RIGHT, R::MAT_BOT},
+        {"vln_left_matedge", R::MAT_TOP_LEFT, R::MAT_TOP, R::MAT_BOT_LEFT, R::MAT_BOT},
+        {"vln_right_matedge2", R::MAT2_TOP_RIGHT, R::MAT2_TOP, R::MAT2_BOT_RIGHT, R::MAT2_BOT},
+        {"vln_left_matedge2", R::MAT2_TOP_LEFT, R::MAT2_TOP, R::MAT2_BOT_LEFT, R::MAT2_BOT},
+        {"vln_right_fence", R::ARENA_TOP_RIGHT, R::ARENA_TOP, R::ARENA_BOT_RIGHT, R::ARENA_BOT},
+        {"vln_left_fence", R::ARENA_TOP_LEFT, R::ARENA_TOP, R::ARENA_BOT_LEFT, R::ARENA_BOT},
+    };
+    for (const auto &line : lines) {
+        auto address = symbols(line.table);
+        if (!address) return false;
+        for (int coordinate : {line.top_x, line.top_z, line.bottom_x, line.bottom_z}) {
+            gsp_wr(c, address, 16, coordinate);
+            address += 16;
+        }
+        // WRESTLE::set_up_line_tables truncates the 16.16 increment once and advances
+        // before storing even the first sample. Both ends of the Z range are indexed.
+        constexpr int unit = 1 << 16;
+        const int samples = line.bottom_z - line.top_z + 1;
+        const int step = (line.bottom_x - line.top_x) * unit / samples;
+        int x = line.top_x * unit;
+        for (int i = 0; i < samples; ++i) {
+            x += step;
+            gsp_wr(c, address, 16, static_cast<uint32_t>(x) >> 16);
+            address += 16;
+        }
+    }
+    return true;
+}
+
 void confine_wrestler(gsp_t *c)
 {
     Regs r(c);

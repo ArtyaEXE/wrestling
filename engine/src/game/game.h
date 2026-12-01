@@ -247,6 +247,7 @@ void tgt_ground(gsp_t *c);
 void set_target_offsets(gsp_t *c);
 void square_root(gsp_t *c);
 struct Symbols;
+bool initialize_ring_lines(gsp_t *c, const Symbols &symbols);
 void bind_process_ptrs(const Symbols &s);
 enum class Teammates { any, living };
 void disable_hit_check(gsp_t *c);

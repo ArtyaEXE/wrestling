@@ -45,3 +45,15 @@ foreach(settings fresh saved corrupt)
     message(FATAL_ERROR "${settings} CMOS: unexpected empty-registry result (${status}): ${diagnostic}")
   endif()
 endforeach()
+
+# Isolate the first game process after the cabinet uptime task. The normal runs above keep their own timer.
+file(REMOVE no_modules/attract.cmos)
+execute_process(COMMAND "${PROBE}" --headless 2 --poke 1 playtimer 2 --cmos attract.cmos
+                WORKING_DIRECTORY no_modules RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE diagnostic)
+if(status STREQUAL "0")
+  message(STATUS "Diagnostic attract startup completed two frames")
+elseif(status STREQUAL "1" AND diagnostic MATCHES "core fault at frame 1: jump to an address outside the game's code \\(pc [0-9A-F]+ display_blank\\+0x0\\)")
+  message(STATUS "Diagnostic attract startup reached display_blank on frame 1")
+else()
+  message(FATAL_ERROR "Unexpected diagnostic attract startup result (${status}): ${diagnostic}")
+endif()

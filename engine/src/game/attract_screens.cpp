@@ -806,8 +806,8 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     for (const char *n : {"do_the_grad_thang", "hstd_mod", "print_gen_tips", "TURN_SOUNDS_OFF_IF_NEED",
                           "LOGO_CREATLOOP", "show_title2"})
         named[n] = s(std::string(n) == "hstd_mod" ? "ATTRACT::hstd_mod" : n);
+    const auto attract_entry = s("attract_mode");
     const Hook hooks[] = {
-        {"attract_mode", attract_start},
         {"ATTRACT::attract_mode.after_wipeout", attract_wiped},
         {"ATTRACT::attract_mode.wake", attract_ready},
         {kBack[0], loop_next<0>},
@@ -883,6 +883,10 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     };
     for (const auto &hook : hooks) named[hook.name] = s(hook.name);
     if (!error.empty()) return false;
+    if (!gsp_native_register_entry(attract_entry, attract_start, "attract_mode")) {
+        error = "cannot register attract_mode";
+        return false;
+    }
     for (const auto &hook : hooks)
         if (!gsp_native_register(named[hook.name], 1, hook.fn, hook.name)) {
             error = std::string("cannot register ") + hook.name;

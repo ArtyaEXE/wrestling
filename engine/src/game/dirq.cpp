@@ -3,6 +3,7 @@
 #include "game/display.h"
 #include "game/palette.h"
 #include "xlat/eq.h"
+#include <array>
 
 namespace wwf::game {
 namespace {
@@ -166,7 +167,7 @@ bool update_video(gsp_t *c, uint32_t saved_mode)
         const auto initial = c->r[B0 + 13];
         native::hit(queue_wait);
         // Only a DMA interrupt can move the queue pointer while the processor is polling it.
-        if (!gsp_service_interrupt(c, frame.dma_wait)) return false;
+        if (!service_display_interrupts(c, frame.dma_wait)) return false;
         if (c->r[B0 + 13] == initial) {
             native::hit(queue_stopped);
             wr_word(c, eq::sys::DMACTRL, 0);
@@ -245,11 +246,15 @@ void sample_switch_stack(gsp_t *c)
     wr_long(c, switches.cursor, cursor);
 }
 
-bool handle_frame_interrupt(gsp_t *c)
+namespace {
+constexpr std::array<int, 24> saved_regs = {
+    B0, B0+1, B0+2, B0+3, B0+4, B0+5, B0+6, B0+7, B0+11,
+    A0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14
+};
+native::Probe direct_irq("frame: display interrupt returned directly");
+bool display_tick(gsp_t *c)
 {
     native::hit(interrupt);
-    for (unsigned i : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 11u}) gsp_push(c, c->r[B0 + i]);
-    for (int i = A0; i <= A14; ++i) gsp_push(c, c->r[i]);
     gsp_wr(c, hw::INTPEND + hw::DIP, 1, c->r[SP]);
     gsp_wr(c, hw::INTENB + hw::DIP, 1, c->r[SP]);
     c->st_rest |= GSP_ST_IE;
@@ -262,12 +267,50 @@ bool handle_frame_interrupt(gsp_t *c)
     wr_word(c, hw::DPYCTL, hw::NIL | hw::DXV | hw::SRT | 16u);
     c->r[A2] = gsp_rd(c, 510u * eq::sys::SCRN_PTCH, 8); // Restart shift-register transfer at the erase line.
     gsp_push(c, frame.after_switch);
-    if (!gsp_service_interrupt(c, frame.switch_entry)) return false;
+    if (!service_display_interrupts(c, frame.switch_entry)) return false;
     sample_switch_stack(c);
     gsp_pop(c);
-    if (!update_video(c, mode) || !tick_60hz(c)) return false;
-    for (int i = A14; i >= A0; --i) c->r[i] = gsp_pop(c);
-    for (unsigned i : {11u, 7u, 6u, 5u, 4u, 3u, 2u, 1u, 0u}) c->r[B0 + i] = gsp_pop(c);
+    return update_video(c, mode) && tick_60hz(c);
+}
+} // namespace
+
+bool display_interrupt_ready(const gsp_t *c)
+{
+    const unsigned pending = c->io[0x11] & c->io[0x12];
+    return (c->st_rest & GSP_ST_IE) && (pending & GSP_INT_DI) && !(pending & GSP_INT_HI);
+}
+
+bool deliver_display_tick(gsp_t *c, uint32_t entry)
+{
+    const auto pc = c->pc, status = gsp_get_st(c), sp = c->r[SP];
+    std::array<uint32_t, saved_regs.size()> saved;
+    for (size_t i = 0; i < saved.size(); ++i) saved[i] = c->r[saved_regs[i]];
+    // Nested board services still observe the interrupted stack depth.
+    c->r[SP] -= 32u * (2u + static_cast<uint32_t>(saved.size()));
+    c->pc = entry;
+    c->st_rest &= ~(GSP_ST_IE | GSP_ST_PBX);
+    if (!display_tick(c)) {
+        // Restart or a suspended board service takes ownership of the live interrupt.
+        // Materialize only its reserved slots, leaving nested frames and their SP intact.
+        uint32_t slot = sp;
+        wr_long(c, slot -= 32, pc);
+        wr_long(c, slot -= 32, status);
+        for (auto value : saved) wr_long(c, slot -= 32, value);
+        return false;
+    }
+    for (size_t i = 0; i < saved.size(); ++i) c->r[saved_regs[i]] = saved[i];
+    c->r[SP] = sp;
+    gsp_set_st(c, status);
+    c->pc = pc;
+    native::hit(direct_irq);
+    return true;
+}
+
+bool handle_frame_interrupt(gsp_t *c)
+{
+    for (auto reg : saved_regs) gsp_push(c, c->r[reg]);
+    if (!display_tick(c)) return false;
+    for (auto i = saved_regs.rbegin(); i != saved_regs.rend(); ++i) c->r[*i] = gsp_pop(c);
     gsp_set_st(c, gsp_pop(c));
     c->pc = gsp_pop(c);
     return true;

@@ -27,7 +27,7 @@ native::Probe p_bg("dma_background: a block"), p_bg_vflip("dma_background: verti
 native::Probe next_entry("dma_irq: next queue entry to the blitter"), empty("dma_irq: queue empty: DMA interrupt off"),
     direct("dma_irq: the entry straight to the engine's blitter"), bus("dma_irq: register writes");
 
-int consume_entry(gsp_t *c)
+void consume_dma(gsp_t *c)
 {
     // B12, B13 and B14 are the display queue's persistent destination, pending count minus one and read cursor.
     auto &destination = c->r[B0 + 12], &remaining = c->r[B0 + 13], &cursor = c->r[B0 + 14];
@@ -61,6 +61,11 @@ int consume_entry(gsp_t *c)
     } else {
         native::hit(next_entry);
     }
+}
+
+int consume_entry(gsp_t *c)
+{
+    consume_dma(c);
     gsp_set_st(c, gsp_pop(c));
     c->pc = gsp_pop(c);
     return 1;
@@ -203,8 +208,48 @@ void set_dma_draw(DmaDrawFn draw, void *user)
     draw_user = user;
 }
 
+namespace {
+native::Probe direct_dma_irq("frame: DMA interrupt returned directly");
+
+} // namespace
+
+bool deliver_dma(gsp_t *c, uint32_t return_pc)
+{
+    const auto cursor = c->r[B0 + 14], sp = c->r[SP];
+    if (machine::machine_of(c)->process_frame.phase == ProcessFrame::disabled ||
+        c->trace || c->block_profile || c->fs[1] != 32 || c->r[B0 + 12] != eq::sys::DMAREGS ||
+        cursor < machine::kRamBase + DmaEntry::bits || cursor > machine::kRamEnd ||
+        (cursor > sp - 64 && cursor - DmaEntry::bits < sp) ||
+        gsp_rd(c, 0xffffffc0u, 32) != dma_irq) return false;
+    const auto *entry = gsp_native_find_entry(dma_irq);
+    if (!entry || entry->fn != consume_entry) return false;
+    const auto status = gsp_get_st(c);
+    c->pc = dma_irq;
+    c->st_rest &= ~(GSP_ST_IE | GSP_ST_PBX);
+    c->r[SP] -= 64;
+    consume_dma(c);
+    c->r[SP] = sp;
+    gsp_set_st(c, status);
+    c->pc = return_pc;
+    native::hit(direct_dma_irq);
+    return true;
+}
+
+bool service_display_interrupts(gsp_t *c, uint32_t return_pc)
+{
+    while (gsp_irq_ready(c)) {
+        const auto pending = c->io[0x11] & c->io[0x12];
+        if ((pending & (GSP_INT_HI | GSP_INT_DI | GSP_INT_WV)) || !(pending & GSP_INT_X1) ||
+            !deliver_dma(c, return_pc))
+            return gsp_service_interrupt(c, return_pc) != 0;
+        if (c->stop) return false;
+    }
+    return true;
+}
+
 bool start_dma_interrupt(gsp_t *c, uint32_t return_pc)
 {
+    if (deliver_dma(c, return_pc)) return true;
     gsp_trap(c, 1, return_pc);
     if (c->pc != dma_irq) return false;
     consume_entry(c);
@@ -355,7 +400,13 @@ bool draw_display_frame(gsp_t *c)
     gsp_push(c, frame.after_screen);
     if (r[A0] == reset.idle_screen) {
         // The default callback only returns. DMA can interrupt it with its return address still on the stack.
-        if (!gsp_service_interrupt(c, reset.idle_screen)) return false;
+        if (!service_display_interrupts(c, reset.idle_screen)) return false;
+        c->pc = gsp_pop(c);
+    } else if (const auto draw = find_display_overlay(r[A0]); draw && !c->trace && !c->block_profile) {
+        const auto address = r[A0];
+        if (!service_display_interrupts(c, address)) return false;
+        c->pc = address;
+        if (!draw(c)) return false;
         c->pc = gsp_pop(c);
     } else if (!gsp_run_until(c, r[A0], frame.after_screen)) return false;
     if (!copy_manual_queue(c)) return false;
@@ -398,6 +449,25 @@ void clear_display_objects(gsp_t *c)
         wr_long(c, c->r[A14], c->r[A1]);
     }
     wr_long(c, c->r[A14], 0);
+}
+
+bool set_game_display_blank(gsp_t *c, bool blank)
+{
+    auto &machine = *machine::machine_of(c);
+    if (machine.process_frame.phase == ProcessFrame::disabled || c->trace || c->block_profile ||
+        c->fs[0] != 16 || gsp_irq_ready(c))
+        return call(c, machine.symbol(blank ? "display_blank" : "display_unblank"));
+
+    // Free play presents one completed image per game tick. The board routine polls
+    // VCOUNT to EOSINT with interrupts masked; only its final blanking write is visible.
+    c->st_rest &= ~GSP_ST_IE;
+    constexpr uint32_t start_of_horizontal_blank = 0xc0000020u; // HSBLNK
+    c->r[A0] = blank ? gsp_ld(c, start_of_horizontal_blank, 0) : D::HEBLNKINIT;
+    c->c = 0;
+    set_result_flags(c, c->r[A0]);
+    gsp_st(c, eq::gsp::HEBLNK, 0, c->r[A0]);
+    c->st_rest |= GSP_ST_IE;
+    return true;
 }
 
 void initialize_game_display(gsp_t *c, DisplayPixels pixels)

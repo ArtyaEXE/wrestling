@@ -28,7 +28,7 @@ def link_map(build, player):
     archive = bool(re.search(r'\swwf_xgame:[^\r\n]+\.obj\s*$', report, re.M | re.I))
     print(f'{player}: {len(modules)} translated modules, translated archive linked: {archive}, '
           f'CPU functions: {len(cpu)}, gsp_run linked: {"gsp_run" in cpu}')
-    return modules, archive
+    return modules, archive, cpu
 
 
 # Direct source references supplement symbols which can disappear through inlining.
@@ -88,12 +88,19 @@ def inventory(build, out):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('build', type=Path, help='MSVC Ninja build with /MAP and compile_commands.json')
+    parser.add_argument('--require-no-cpu', action='store_true',
+                        help='fail milestone acceptance if the player still links the virtual CPU')
     args = parser.parse_args()
-    reference, archive = link_map(args.build, 'wwf_engine')
-    game, game_archive = link_map(args.build, 'wwf_game')
+    reference, archive, reference_cpu = link_map(args.build, 'wwf_engine')
+    game, game_archive, player_cpu = link_map(args.build, 'wwf_game')
     if not reference or not archive or game or game_archive:
         parser.error('translated code must be present only in the reference player')
     inventory(args.build, args.build / 'player-linkage.tsv')
+    if args.require_no_cpu:
+        if 'gsp_run' not in reference_cpu:
+            parser.error('reference map does not identify the expected CPU dispatcher')
+        if player_cpu:
+            parser.error('game still links CPU functions: ' + ', '.join(sorted(player_cpu)))
 
 
 if __name__ == '__main__':

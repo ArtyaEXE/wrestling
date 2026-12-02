@@ -1,5 +1,6 @@
 // LIFEBAR.ASM: the life data a match and a round start with, the combo meter's size, and the messages that slide in
 // over a side's meters - move names, high risk and its damage multiplier, reversals, combos.
+#include "game/palette.h"
 #include "game/announcer_queue.h"
 #include "game/cmos.h"
 #include "game/lifebar.h"
@@ -24,7 +25,7 @@ struct {
         flash_flags;
     uint32_t message_flags, shown, move_names, powerups, no_debris, reduce_bog, damage_mult, combo_audited;
     uint32_t high_risk, damage, first_attack, reversal, combo, second_wind;
-    uint32_t special_message, maybe_high_risk, reversal_message, pal_getf, civanic, bad_audit, prcslp,
+    uint32_t special_message, maybe_high_risk, reversal_message, civanic, bad_audit, prcslp,
         sucide;
     uint32_t tag_wake, common_wake, inhere_wake, prclsp_loop;
 } a;
@@ -342,7 +343,7 @@ bool draw_combo(gsp_t *c)
     r[A14] = rd_word(c, r[A0] + S::ICTRL) | r[A1] | 0x8000u | S::DMAWNZ;
     c->z = r[A14] == 0;
     wr_word(c, r[A8] + D::OCTRL, r[A14]);
-    if (!call(c, a.pal_getf, {{A0, a.super_palette}})) return false;
+    if (!call_cpp<get_foreground_palette>(c, {{A0, a.super_palette}})) return false;
     wr_word(c, r[A8] + D::OPAL, r[A0]);
     return true;
 }
@@ -505,7 +506,7 @@ bool init_round_life(gsp_t *c)
         wr_word(c, r[A1] + L::PLT_CLIFE, r[A2]);
         r[A1] = gsp_add(c, r[A1], L::PLT_SIZE, 0);
     }
-    if (!call(c, a.pal_getf, {{A0, a.red_bar}})) return false;
+    if (!call_cpp<get_foreground_palette>(c, {{A0, a.red_bar}})) return false;
     r[A1] = a.meters;
     for (const auto rounds : {a.p2rounds, a.p1rounds}) {
         set_result_flags(c, r[A14] = rd_word(c, rounds));
@@ -695,6 +696,7 @@ void bind_starting_health(const Symbols &s)
 bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_palette_allocation(s);
     bind_starting_health(s);
     a.meters = s("meter_data");
     a.names = s("LIFEBAR::name_tbl");
@@ -723,7 +725,6 @@ bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
     a.maybe_high_risk = s("MAYBE_HIGH_RISK");
     a.reversal_message = s("CREATE_REVERSAL_MESS");
     bind_award_icons(s);
-    a.pal_getf = s("pal_getf");
     a.civanic = s("civanic");
     a.bad_audit = s("BAD_AUD");
     a.prcslp = s("PRCSLP");

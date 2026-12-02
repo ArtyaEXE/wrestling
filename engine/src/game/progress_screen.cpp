@@ -1,5 +1,6 @@
 // PROGRESS.ASM match ladder, SCREEN.ASM line transition and display queue.
 #include "game/background.h"
+#include "game/display.h"
 #include "game/wrestler_sprites.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
@@ -163,14 +164,16 @@ bool submit_dma(gsp_t *c)
         hit(drained);
     } else {
         hit(started);
-        gsp_trap(c, 1, dma_resume);
-        if (!gsp_run_until(c, c->pc, dma_resume)) return false;
+        if (!deliver_dma(c, dma_resume)) {
+            gsp_trap(c, 1, dma_resume);
+            if (!gsp_run_until(c, c->pc, dma_resume)) return false;
+        }
     }
     c->st_rest |= GSP_ST_IE;
     return true;
 }
 
-int blast_progress(gsp_t *c)
+bool blast_progress(gsp_t *c)
 {
     c->r[A0] = 14 + 40; // Fixed ladder blocks followed by flying chips.
     c->r[A5] = 0x01000100u;
@@ -195,10 +198,10 @@ int blast_progress(gsp_t *c)
             c->r[A10] = gsp_add(c, c->r[A10], c->r[A1], 0);
             c->r[A8] = rd_word(c, c->r[A8] + 32);
             Frame dma_frame(c);
-            if (!submit_dma(c)) return 1;
+            if (!submit_dma(c)) return false;
         }
     } while (--c->r[A0]);
-    return returns(c);
+    return true;
 }
 
 // SCREEN.ASM line transition. Each table entry holds a 16.16 X position and visible width.
@@ -248,7 +251,7 @@ bool draw_line(gsp_t *c)
     return submit_dma(c);
 }
 
-int lines(gsp_t *c)
+bool lines(gsp_t *c)
 {
     hit(line_frame);
     auto &r = c->r;
@@ -261,10 +264,10 @@ int lines(gsp_t *c)
     r[A2] = 6;
     do {
         Frame display_frame(c);
-        if (!draw_line(c)) return 1;
+        if (!draw_line(c)) return false;
         c->r[A14] = gsp_add(c, c->r[A14], kLineHeight << 16, 0);
     } while (--r[A2]);
-    return returns(c);
+    return true;
 }
 
 // LINES_VERT / DISPLAY_VERT_LINE: eight vertical bars 50 wide from the LINE_1 table ([x,y] position, height
@@ -316,7 +319,7 @@ bool draw_vertical_line(gsp_t *c)
     return true;
 }
 
-int vertical_lines(gsp_t *c)
+bool vertical_lines(gsp_t *c)
 {
     hit(vline_frame);
     auto &r = c->r;
@@ -329,9 +332,9 @@ int vertical_lines(gsp_t *c)
     r[A2] = 8;
     do {
         const Frame display_frame(c);
-        if (!draw_vertical_line(c)) return 1;
+        if (!draw_vertical_line(c)) return false;
     } while (--r[A2]);
-    return returns(c);
+    return true;
 }
 
 // MOVE_LINE_VERT (a process): bar a10 of LINE_1 grows by a11 (16.16; opening when negative) for a8 ticks, its
@@ -547,11 +550,37 @@ int palette_wake(gsp_t *c)
     return wait_for_button(c, high);
 }
 
-}  // namespace
+template<DisplayOverlay Draw>
+int overlay_entry(gsp_t *c) { return Draw(c) ? returns(c) : 1; }
+
+struct Overlay {
+    const char *name;
+    DisplayOverlay draw;
+    gsp_native_fn entry;
+    uint32_t address;
+};
+Overlay overlays[] = {
+    {"BLAST_OUT_PROGRESS_TRANS", blast_progress, overlay_entry<blast_progress>, 0},
+    {"LINES", lines, overlay_entry<lines>, 0},
+    {"LINES_VERT", vertical_lines, overlay_entry<vertical_lines>, 0}
+};
+} // namespace
+
+DisplayOverlay find_display_overlay(uint32_t address)
+{
+    for (const auto &overlay : overlays) {
+        if (address == overlay.address && address) {
+            auto *entry = gsp_native_find_entry(address);
+            if (entry && entry->fn == overlay.entry) return overlay.draw;
+        }
+    }
+    return nullptr;
+}
 
 bool register_ladder(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    if (!bind_display_dma(s)) return false;
     bind_background_scene(s);
     bind_wrestler_sprites(s);
     bind_process_lists(s);
@@ -579,10 +608,8 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     line = {s("LINE_START"), s("LINE_1"), s("which_pal"), s("HORZTRN1"), s("HORZTRN2")};
     vline = {s("VERTTRN1"), s("VERTTRN2"), s("TOP_LEFT"), s("BOT_RIGHT"), s("SCREEN::YOU_STAY_HERE.wake"), s("PRCSLP"), s("SUCIDE")};
     const std::pair<const char *, gsp_native_fn> entries[] = {
-        {"CREATE_BITS", [](gsp_t *c) { return create_ladder_chips(c) ? returns(c) : 1; }}, {"MOVE_BITS", move_bits}, {"BLAST_OUT_PROGRESS_TRANS", blast_progress},
+        {"CREATE_BITS", [](gsp_t *c) { return create_ladder_chips(c) ? returns(c) : 1; }}, {"MOVE_BITS", move_bits},
         {"dma_it_out", [](gsp_t *c) { return submit_dma(c) ? returns(c) : 1; }}, {"DUMRETS", returns},
-        {"LINES", lines},
-        {"LINES_VERT", vertical_lines},
         {"DISPLAY_VERT_LINE", [](gsp_t *c) { return draw_vertical_line(c) ? returns(c) : 1; }},
         {"MOVE_LINE_VERT", move_vertical_line},
         {"SCREEN::YOU_STAY_HERE.wake", vertical_line_wake},
@@ -592,6 +619,14 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
         {"LOOK_FOR_PALS", look_for_pals}
     };
     if (!error.empty()) return false;
+    for (auto &overlay : overlays) {
+        overlay.address = s(overlay.name);
+        if (!error.empty()) return false;
+        if (!gsp_native_register_entry(overlay.address, overlay.entry, overlay.name)) {
+            error = std::string("cannot register ") + overlay.name;
+            return false;
+        }
+    }
     for (const auto &[name, fn] : entries) {
         const uint32_t address = s(name);
         if (!error.empty()) return false;

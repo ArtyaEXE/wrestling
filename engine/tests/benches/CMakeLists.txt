@@ -18,6 +18,9 @@ if(MSVC AND CMAKE_GENERATOR STREQUAL "Ninja" AND CMAKE_EXPORT_COMPILE_COMMANDS)
   add_custom_target(check_player_linkage
     COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/../tools/player_linkage.py" "${CMAKE_BINARY_DIR}"
     DEPENDS wwf_engine wwf_game VERBATIM)
+  add_custom_target(check_player_without_cpu
+    COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/../tools/player_linkage.py" "${CMAKE_BINARY_DIR}" --require-no-cpu
+    DEPENDS wwf_engine wwf_game VERBATIM)
   add_dependencies(check_benches check_player_linkage)
 endif()
 

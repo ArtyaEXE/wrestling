@@ -470,10 +470,15 @@ int entry(gsp_t *c)
 
 }  // namespace
 
+void bind_turnbuckle(const Symbols &s)
+{
+    A = {s("process_ptrs"), s("__blk185#face_turnbuckle"), s("__blk185#climb_anims"), s("__blk185#climb")};
+}
+
 bool register_climb(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    A = {s("process_ptrs"), s("__blk185#face_turnbuckle"), s("__blk185#climb_anims"), s("__blk185#climb")};
+    bind_turnbuckle(s);
     bind_climb_exits(s);
     const uint32_t entry_addr = s("climb_turnbuckle");
     const std::pair<uint32_t, gsp_native_fn> added[] = {

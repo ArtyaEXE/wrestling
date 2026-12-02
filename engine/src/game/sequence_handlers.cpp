@@ -1,5 +1,6 @@
 // The wrestlers' sequence modules (*SEQ*.ASM): the ANI_CODE handlers their scripts call that are not made of the
 // move steps (xmoves) - sounds for another wrestler, the smoke and sparks of Doink, and the like.
+#include "game/palette.h"
 #include "game/game.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -22,7 +23,7 @@ struct {
     uint32_t body_smoke, smokepuff, hand_sparks, one_spark, smoke_lists, x_tbl, y_tbl, smoke_image, spark_image,
         spark_list;
     uint32_t smoke_made, spark_made, body_wake, puff_wake, hands_wake, spark_wake;
-    uint32_t pal_getf, blue, announce, kill_pin, move_name, opp_process, ropes[2], opp_xvel[2], spirit_pull,
+    uint32_t blue, announce, kill_pin, move_name, opp_process, ropes[2], opp_xvel[2], spirit_pull,
         spirit_push, salt;
 } a;
 
@@ -327,7 +328,7 @@ bool burn_palette(gsp_t *c)
     auto &r = c->r;
     if (Burn) {
         native::hit(p_burn);
-        if (!call(c, a.pal_getf, {{A0, a.blue}})) return false;
+        if (!call_cpp<get_foreground_palette>(c, {{A0, a.blue}})) return false;
         wr_word(c, r[A13] + P::MY_PAL, rd_word(c, r[A13] + P::OBJ_PAL));
         wr_word(c, r[A13] + P::OBJ_PAL, r[A0]);
     } else
@@ -440,6 +441,7 @@ int entry(gsp_t *c)
 bool register_sequence_handlers(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_palette_allocation(s);
     a.master = s("MASTER_SOUND_TABLE");
     a.defaults = s("DEFAULT_SOUND_TABLE");
     a.prcslp = s("PRCSLP");
@@ -467,7 +469,6 @@ bool register_sequence_handlers(const SymbolLookup &sym, std::string &error)
     a.puff_wake = s("DNKSEQ3::__blk1046.no_flip.wake");
     a.hands_wake = s("DNKSEQ3::__blk1085.lp.wake");
     a.spark_wake = s("DNKSEQ3::__blk1091.noani.wake");
-    a.pal_getf = s("pal_getf");
     a.blue = s("BAMBLU_P");
     a.announce = s("announce_rnd_winner");
     a.kill_pin = s("KILL_PIN_HIM");

@@ -1,4 +1,5 @@
 // AUDIT.ASM: the players-per-credit page, from the coin process to attract mode.
+#include "game/display.h"
 #include "game/background.h"
 #include "game/palette.h"
 #include "game/cmos.h"
@@ -13,7 +14,7 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t sleep, blank, unblank, attract, suicide;
+    uint32_t sleep, attract, suicide;
     uint32_t show, flip, bounds, world_x, world_y, module, modules, display, sky, scale;
     uint32_t after_page, next_routine;
     uint32_t setup, color, reveal, refresh, begin, tick, extra_tick, restart;
@@ -33,7 +34,7 @@ int resume_caller(gsp_t *c)
 
 int close_page(gsp_t *c)
 {
-    if (!call(c, credits.blank)) return 1; // TODO(6.3): engine display op
+    if (!set_game_display_blank(c, true)) return 1;
     return begin_screen_wipe(c, WipeCaller::close_credits);
 }
 
@@ -79,7 +80,7 @@ int open_page(gsp_t *c)
     wr_word(c, credits.show, 0);
     wr_word(c, c->r[A13] + eq::mproc::PROCID, eq::game::CP_PID1);
     if (!find_other_process(c, eq::game::CP_PID1, 0xffff)) {
-        if (!call(c, credits.blank)) return 1; // TODO(6.3): engine display op
+        if (!set_game_display_blank(c, true)) return 1;
         return begin_screen_wipe(c, WipeCaller::open_credits);
     }
     if (rd_word(c, eq::gsp::HEBLNK) != eq::display::HEBLNKINIT ||
@@ -141,8 +142,7 @@ bool register_credit_screen(const SymbolLookup &sym, std::string &error)
     bind_process_lists(s);
     pricing = {s("_dipswitch_addr"), s("dollar_mes"), s("LN3x_setup"), s("mess_line_spacing"),
                s("__blk34#str_freeply"), s("__blk34#not_freeply")};
-    credits = {s("PRCSLP"), s("display_blank"),
-               s("display_unblank"), s("attract_mode"), s("SUCIDE"),
+    credits = {s("PRCSLP"), s("attract_mode"), s("SUCIDE"),
                s("SHOW_CRD_FLAG"), s("dpageflip"), s("SCRNLR"), s("WORLDTLX"), s("WORLDTLY"), s("coinin_mod"),
                s("BAKMODS"), s("DISPLAYON"), s("IRQSKYE"), s("dtype"), s("ATTRACT::creditscreen.after_crd_scrn2"), s("show_time_date"), s("AUDIT::CRD_SCRN2.wake1"),
                s("AUDIT::CRD_SCRN2.wake2"), s("AUDIT::CRD_SCRN2.wake3"), s("AUDIT::__blk8.notinscl.wake"),
@@ -171,7 +171,7 @@ bool register_credit_screen(const SymbolLookup &sym, std::string &error)
             wr_word(c, credits.sky, (4u << 10) | (4u << 5) | 7u);
             return sleep(c, credits.sleep, 2, credits.reveal);
         }}, {credits.reveal, [](gsp_t *c) {
-            return call(c, credits.unblank) ? refresh_page(c) : 1; // TODO(6.3): engine display op
+            return set_game_display_blank(c, false) ? refresh_page(c) : 1;
         }}, {credits.refresh, refresh_page}, {credits.begin, [](gsp_t *c) {
             c->r[A11] = 4 * eq::display::TSEC;
             return sleep(c, credits.sleep, 1, credits.tick);

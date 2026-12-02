@@ -1,6 +1,7 @@
 // FINISEQ.ASM: the Undertaker's coffin finish - the mat opening over the hole, the coffin rising, opening,
 // hovering, closing on the beaten wrestler and sinking, the puffs of smoke, the tombstone; and the animation code
 // that drives the beaten wrestler (raised, pushed in, made to disappear) and the state flags between them.
+#include "game/sound_port.h"
 #include "game/game.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -17,7 +18,7 @@ constexpr uint32_t kHoleX = 1250, kHoleY = 197, kMatBackZ = (eq::ring::RING_Z_CE
 constexpr uint32_t kData = eq::mproc::PDATA;  // the process's own words (*a13(256...))
 
 struct {
-    uint32_t prcslp, sucide, sndsnd, triple, kill, puffs, close_door, close_floor, finish, guy_up, guy_in, dead,
+    uint32_t prcslp, sucide, triple, kill, puffs, close_door, close_floor, finish, guy_up, guy_in, dead,
         mat_anim, mat_anim2, cof_anim1, cof_anim2, stone, matcof_a, matcof_b, coffin01, coffin02, coffin05, coffin6a,
         puff_process, coffin_process, hover_process, change_anim, raise_anim, push_anim, disappear, do_roll,
         stand_table, dizzy_table, wakes[19];
@@ -104,7 +105,7 @@ int puff_made(gsp_t *c)
     if (!call_cpp<begin_object>(c, {{A0, rd_word(c, data) << 16}, {A1, rd_word(c, data + 16) << 16},
                                     {A3, rd_word(c, data + 32)}, {A4, eq::sys::DMAWNZ | D::M_3D},
                                     {A5, eq::game::CLSFRWK}, {A6, 0}, {A7, 0}}) ||
-        !call(c, a.sndsnd, {{A3, 1252}}))
+        !call_cpp<send_sound_word>(c, {{A3, 1252}}))
         return 1;
     return nap(c, 3, W_PUFF);
 }
@@ -509,11 +510,11 @@ int leaf(gsp_t *c)
 bool register_coffin_rise(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_port(s);
     bind_object_lists(s);
     bind_process_lists(s);
     a.prcslp = s("PRCSLP");
     a.sucide = s("SUCIDE");
-    a.sndsnd = s("SNDSND");
     a.triple = s("triple_sound");
     a.kill = s("KILL");
     a.puffs = s("__blk207#ltl_puff");

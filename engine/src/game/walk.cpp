@@ -326,14 +326,19 @@ int entry_b(gsp_t *c)
 
 }  // namespace
 
-bool register_walk(const SymbolLookup &sym, std::string &error)
+void bind_walk(const Symbols &s)
 {
-    const Symbols s{sym, error};
     bind_mat_sounds(s);
     A = {s("PCNT"), s("__blk548#convert_table"), s("__blk573#wres_torso_anims"),
          s("__blk573#wres_leg_anims"), s("__blk581#wres_rotate_anims"), s("__blk594#wres_velocity_tables"),
          s("__blk591#walk_table"), s("__blk591#zip"), s("__blk586#bounce_xoffsets"), s("__blk586#bounce_anims"),
          s("vln_left_rope"), s("vln_right_rope")};
+}
+
+bool register_walk(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_walk(s);
     if (!error.empty()) return false;
     const std::tuple<const char *, gsp_native_fn> regs[] = {
         {"convert_facing", entry<convert_facing>},     {"set_rotate_anim", entry<set_rotate_anim>},

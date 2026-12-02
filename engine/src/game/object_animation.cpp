@@ -1,6 +1,7 @@
 // DISPLAY.ASM / UTIL.ASM: an object's image changes (ANI, obj_aniq and its anipt), placing a new object by its anipt
 // (GANISAG), world coordinates (obj_addworldxy), the quick animation list process (FRANIMQ) and the object that
 // deletes itself and dies (FRQDELDIE, DELOBJDIE).
+#include "game/palette.h"
 #include "game/game.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
@@ -11,7 +12,7 @@ namespace D = eq::display;
 namespace S = eq::sys;
 
 struct {
-    uint32_t world_x, world_y, errorlog, pal_getf, prcslp, sucide, delobjdie, frq70_wake, after_retp;
+    uint32_t world_x, world_y, errorlog, prcslp, sucide, delobjdie, frq70_wake, after_retp;
 } a;
 
 native::Probe same_image("ANI: the same image and flags"), new_image("ANI: a new image"), bad_image("ANI: not a ROM image"),
@@ -250,7 +251,7 @@ int animation_list(gsp_t *c)
             r[A3] = r[A1];
             r[A0] = rd_long(c, r[A9]);
             r[A9] += 32;
-            if (!call(c, a.pal_getf)) return 1;
+            if (!call_cpp<get_foreground_palette>(c)) return 1;
             if (!c->z) wr_word(c, r[A8] + D::OPAL, r[A0]);
             else native::hit(list_no_palette);
             r[A0] = r[A2];
@@ -316,7 +317,8 @@ int leaf(gsp_t *c)
 bool register_object_animation(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    a = {s("WORLDTLX"), s("WORLDTLY"), s("ERRORLOG"), s("pal_getf"), s("PRCSLP"), s("SUCIDE"), s("DELOBJDIE"),
+    bind_palette_allocation(s);
+    a = {s("WORLDTLX"), s("WORLDTLY"), s("ERRORLOG"), s("PRCSLP"), s("SUCIDE"), s("DELOBJDIE"),
          s("UTIL::frq70.wake"), s("security_chk")};
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"ANI", entry<animate_object>},

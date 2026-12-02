@@ -208,6 +208,8 @@ int resume_flash_parent(gsp_t *c, uint32_t parent)
     return 1;
 }
 
+bool start_arena_flashes(gsp_t *c) { return request_flashes<false>(c); }
+
 void bind_arena_flashes(const Symbols &s)
 {
     bind_sound_effects(s);

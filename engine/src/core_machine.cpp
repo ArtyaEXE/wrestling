@@ -370,8 +370,7 @@ bool run_frame_fixed(Core::Impl &impl, int di_line)
     impl.gamstate = impl.gamstate_addr ? static_cast<int>(gsp_rd(c, impl.gamstate_addr, 16)) : -1;
     c->io[0x12] |= GSP_INT_DI;
     int32_t rest = m.frame_insns - first;
-    if (impl.dirq_addr && rest > 0 && (c->st_rest & GSP_ST_IE) && (c->io[0x11] & GSP_INT_DI) &&
-        !(c->io[0x11] & c->io[0x12] & GSP_INT_HI)) {
+    if (impl.dirq_addr && rest > 0 && game::display_interrupt_ready(c)) {
         c->budget = rest;
         gsp_trap(c, 10, c->pc);
         if (c->pc == impl.dirq_addr) {
@@ -418,13 +417,20 @@ bool run_frame(Core::Impl &impl)
     frame.display_timer.reset();
     bool irq_returned = false;
     int32_t budget = m.frame_insns;
-    if (impl.dirq_addr && (c->st_rest & GSP_ST_IE) && (c->io[0x11] & GSP_INT_DI) &&
-        !(c->io[0x11] & c->io[0x12] & GSP_INT_HI)) {
+    if (impl.dirq_addr && game::display_interrupt_ready(c)) {
         c->budget = budget;
-        gsp_trap(c, 10, c->pc);
-        if (c->pc == impl.dirq_addr) {
+        constexpr uint32_t display_vector = 0xffffffe0u - 10u * 32u;
+        if (frame.phase != game::ProcessFrame::disabled && !c->trace && !c->block_profile &&
+            !(c->r[game::SP] & 31u) && c->r[game::SP] >= machine::kRamBase + 26 * 32 &&
+            c->r[game::SP] <= machine::kRamEnd && gsp_rd(c, display_vector, 32) == impl.dirq_addr) {
             impl.dirq_taken++;
-            irq_returned = game::handle_frame_interrupt(c);
+            irq_returned = game::deliver_display_tick(c, impl.dirq_addr);
+        } else {
+            gsp_trap(c, 10, c->pc);
+            if (c->pc == impl.dirq_addr) {
+                impl.dirq_taken++;
+                irq_returned = game::handle_frame_interrupt(c);
+            }
         }
         c->executed += static_cast<uint64_t>(budget - c->budget);
         budget = c->budget;

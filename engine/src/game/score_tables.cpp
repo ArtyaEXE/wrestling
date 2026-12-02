@@ -2,6 +2,9 @@
 // score lands (CHECK_SCORE, FIND_*_TABLE_LEVEL), adding an entry, the beaten wrestlers' table (sorted by icons,
 // one entry per player's initials), then the entry process (do_entry ... SPECIAL_ENTRY). The CMOS table access
 // uses the same row format and validation as the startup score screen.
+#include "game/text_render.h"
+#include "game/palette.h"
+#include "game/sound_effects.h"
 #include "game/high_scores.h"
 #include "game/cmos.h"
 #include "game/mproc.h"
@@ -16,9 +19,9 @@ constexpr uint32_t kInits = 64, kNumInits = 5, kVisible = 48, kSpace = 0x20, kBl
 constexpr uint32_t kCursor = 0, kHilite = 32, kStick = 64, kTable = 80, kEntry = 112, kLevel = 144, kAudit = 176;
 
 struct {
-    uint32_t dirty_words, grid_letters, font9, dot, yellow, where, pal_getf, setup, objid, print_c2,
+    uint32_t dirty_words, grid_letters, font9, dot, yellow, where, objid,
         current[2], bad_audit,
-        beaten, inter, tag, auto_init, entered, howard, triple_sound, red, white, red_table,
+        beaten, inter, tag, auto_init, entered, howard, red, white, red_table,
         white_table, cycle, after_entry, sucide, binbcd;
 } a;
 
@@ -247,7 +250,7 @@ bool cursor_position(gsp_t *c)
     r[A0] = letter_image(c, gsp_add(c, gsp_sla(c, r[A9], 3), a.grid_letters, 0), none);
     if (none) native::hit(cursor_dot);
     r[A8] = pdata(c, kHilite, false);
-    if (!call_cpp<replace_sprite_image>(c) || !call(c, a.pal_getf, {{A0, a.yellow}})) return false;
+    if (!call_cpp<replace_sprite_image>(c) || !call_cpp<get_foreground_palette>(c, {{A0, a.yellow}})) return false;
     wr_word(c, r[A8] + D::OPAL, r[A0]);
     centre_in_box(c);
     return true;
@@ -272,11 +275,11 @@ bool initials_string(gsp_t *c)
     r[A3] = pdata(c, kStick, true);
     set_result_flags(c, r[A3]);
     if (!c->z) r[A2] = a.current[1];
-    if (!call(c, a.setup)) return false;
+    if (!call_cpp<setup_message>(c)) return false;
     r[A0] = gsp_add(c, pdata(c, kStick, true), eq::game::CLSNEUT | eq::game::TYPTEXT | 0xA5, 0);
     wr_word(c, a.objid, r[A0]);
     r[A4] = restore_register(c);
-    if (!call(c, a.print_c2)) return false;
+    if (!call_cpp<print_centered_text>(c)) return false;
     pull_sp<A0, A1, A2, A3, A4, A5, A6, A7, A8>(c);
     r[B0 + 3] = restore_register(c);
     r[B0 + 5] = restore_register(c);
@@ -288,7 +291,7 @@ bool letter_grid(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(grid);
-    if (!call(c, a.pal_getf, {{A0, a.yellow}})) return false;
+    if (!call_cpp<get_foreground_palette>(c, {{A0, a.yellow}})) return false;
     r[A11] = r[A0];
     r[A1] = gsp_add(c, gsp_sll(c, pdata(c, kStick, true), 6), a.where, 0);
     r[A0] = gsp_ld(c, r[A1], 1);
@@ -781,7 +784,7 @@ bool resume_score_entry(gsp_t *c, uint32_t parent)
     r[A9] = gsp_ld(c, r[A12], 1);
     r[A12] += c->fs[1];
     set_result_flags(c, r[A9]);
-    if (!call(c, a.triple_sound, {{A0, 0xB8}})) return true;
+    if (!call_cpp<play_sound_effect>(c, {{A0, 0xB8}})) return true;
     r[A1] = entered_initials(c);
     if (add_to_table(c)) return true;
     entry_done(c);
@@ -805,6 +808,9 @@ int leaf(gsp_t *c)
 bool register_score_tables(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_text_render(s);
+    bind_palette_allocation(s);
+    bind_sound_effects(s);
     bind_process_lists(s);
     bind_object_lists(s);
     a.bad_audit = s("BAD_AUD");
@@ -814,10 +820,7 @@ bool register_score_tables(const SymbolLookup &sym, std::string &error)
     a.dot = s("OSGEMD_DOT");
     a.yellow = s("FNT9YEL_P");
     a.where = s("WHERE_BLOCK");
-    a.pal_getf = s("pal_getf");
-    a.setup = s("setup_message");
     a.objid = s("mess_objid");
-    a.print_c2 = s("print_string_C2");
     a.current[0] = s("__blk301#currentinit1_mes");
     a.current[1] = s("__blk301#currentinit2_mes");
     // TODO(6.3): cut, cabinet - the CMOS table access below stays the original's
@@ -827,7 +830,6 @@ bool register_score_tables(const SymbolLookup &sym, std::string &error)
     a.auto_init = s("auto_init");
     a.entered = s("entered_inits");
     a.howard = s("howard_wins");
-    a.triple_sound = s("triple_sound");
     a.red = s("FNT9RED_P");
     a.white = s("FNT9WHT2P");
     a.red_table = s("fnt9_red_white");

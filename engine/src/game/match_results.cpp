@@ -21,7 +21,7 @@ struct {
     uint32_t damage, message_id, message_setup, print, decimal, copy_rom, copy, append, append_rom;
     uint32_t line[2], player_text, inflicted, percent, buffer, cycle, sleep, min_wake, button_wake;
     uint32_t ladder, halt, active, challenger_lines[2], challenger_text[2], images, fade_list, fade, interrupt_wake;
-    uint32_t stop_audio, reset_voice, volume, no_pin;
+    uint32_t stop_audio, reset_voice, no_pin;
 } result;
 struct {
     uint32_t start, tick, elapsed, rumble, winner, players, starts, played, round;
@@ -180,7 +180,7 @@ int restart_after_challenger(gsp_t *c)
         !call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJVOLUME}}))
         return 1;
     if (c->r[A0] > 255) c->r[A0] = 28;
-    if (!call(c, result.volume)) return 1;
+    if (!call_cpp<set_master_volume>(c)) return 1;
     c->r[A0] = 1;
     wr_word(c, result.no_pin, 1);
     if (!call_cpp<send_sound_word>(c, {{A3, 11}})) return 1;
@@ -256,6 +256,7 @@ void record_match_result(gsp_t *c)
 bool register_match_results(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_port(s);
     stats = {s("match_start_time"), s("PCNT"), s("match_realtime"), s("royal_rumble"), s("match_winner"),
              s("PSTATUS"), s("PSTARTS"), s("THIS_GAME_TIME"), s("current_round"), s("NUM_OPPS"),
              s("CURRENT_LADDER"), s("wrestler_audits"), {s("index1"), s("index2")}, s("BAD_AUD")};
@@ -297,7 +298,6 @@ bool register_match_results(const SymbolLookup &sym, std::string &error)
               s("WRESTLE::__blk314.x.wake"),
               s("KILL_ALL_CHANNELS"),
               s("RESET_VOICE_QUEUE"),
-              s("set_volume"),
               s("no_pin_check")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {result.inc, [](gsp_t *c) { return increment_streaks(c) ? returns(c) : 1; }},

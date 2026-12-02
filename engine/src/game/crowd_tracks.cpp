@@ -203,11 +203,13 @@ bool advance_crowd_track(gsp_t *c)
 
 namespace {
 struct {
-    uint32_t side1, side2, side3, dave, flashes;
+    uint32_t side1, side2, side3, dave;
 } cheer;
 native::Probe cheering("crowd_cheer"), random_people("crowd_cheer: random people"), left_out("crowd_cheer: not this one"),
     busy("crowd_cheer: already cheering"), overridden("crowd_cheer: override"), long_cheer("crowd_cheer: long"),
     side_crowd("crowd_cheer: the side crowd at once");
+
+} // namespace
 
 // crowd_cheer: the crowd's cheer scripts started (a3 bit 0 long, bit 1 over a cheer already going, bit 2 only a4
 // percent of them); the side crowd's parts together; then START_FLASHES.
@@ -270,7 +272,7 @@ bool crowd_cheer(gsp_t *c)
         }
         r[A4] = gsp_add(c, r[A4], track_size, 0);
     } while (--r[A5]);
-    return call(c, cheer.flashes);
+    return call_cpp<start_arena_flashes>(c);
 }
 
 // DO_CROWD_CHEER: a long cheer of everyone, over what is going on.
@@ -281,7 +283,6 @@ bool cheer_everyone(gsp_t *c)
     c->z = 1;
     return crowd_cheer(c);
 }
-}  // namespace
 
 void bind_crowd_tracks(const Symbols &s)
 {
@@ -292,13 +293,18 @@ void bind_crowd_tracks(const Symbols &s)
              s("__blk5#_SHOULD_WE_WE_REPEAT"), s("CROWD::__blk5#_CODE.after_a0")};
 }
 
+void bind_crowd_cheer(const Symbols &s)
+{
+    bind_crowd_tracks(s);
+    bind_arena_flashes(s);
+    cheer = {s("__blk5#side1_cheer1"), s("__blk5#side2_cheer1"), s("__blk5#side3_cheer1"), s("__blk5#dave_cheer1")};
+}
+
 bool register_crowd_tracks(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    bind_crowd_tracks(s);
+    bind_crowd_cheer(s);
     const auto start = s("crowd_anim"), advance = s("animate_back");
-    cheer = {s("__blk5#side1_cheer1"), s("__blk5#side2_cheer1"), s("__blk5#side3_cheer1"), s("__blk5#dave_cheer1"),
-             s("START_FLASHES")};
     const auto cheer_entry = s("crowd_cheer"), everyone = s("DO_CROWD_CHEER");
     if (!error.empty()) return false;
     if (!gsp_native_register_entry(cheer_entry, [](gsp_t *c) { return crowd_cheer(c) && !c->stop ? returns(c) : 1; },

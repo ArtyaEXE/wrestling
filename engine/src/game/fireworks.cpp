@@ -1,5 +1,9 @@
 // FIREWORK.ASM: the title celebration's explosions and flares, the drones knocked out, and the camera's pan around
 // the fireworks with the congratulations (calc_dxdy, move_camera, check_camera_position, print_congrats).
+#include "game/text_render.h"
+#include "game/background.h"
+#include "game/crowd_tracks.h"
+#include "game/sound_port.h"
 #include "game/game.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
@@ -10,9 +14,9 @@ namespace D = eq::display;
 constexpr uint32_t kExplosionY = static_cast<uint32_t>(-260 - 48), kExplosionSound = 1252;
 
 struct {
-    uint32_t prcslp, sucide, sndsnd, tables, palettes, flare, flare2, fizzle, wakes[4], processes, world_x, world_y,
-        ticks, dx, dy, targ_x, targ_y, final_x, final_y, p1x, p2x, p1y, p2y, pan_status, pan_down, points, bgnd,
-        cheer, rumble, is_8_on_1, setups, strings, setup, objid, print_c2, pan_wakes[5];
+    uint32_t prcslp, sucide, tables, palettes, flare, flare2, fizzle, wakes[4], processes, world_x, world_y,
+        ticks, dx, dy, targ_x, targ_y, final_x, final_y, p1x, p2x, p1y, p2y, pan_status, pan_down, points,
+        rumble, is_8_on_1, setups, strings, objid, pan_wakes[5];
 } a;
 
 native::Probe explosion("animate_fwexp"), explosion_end("animate_fwexp: done"), flare("firework_flare"),
@@ -66,7 +70,7 @@ int explode(gsp_t *c)
     r[B0] = ld(c, (random_below(c, 4) << 5) + a.palettes);
     r[A1] = r[A9] << 16;
     r[A0] = r[A10] << 16;
-    if (!call_cpp<begin_palette_object>(c) || !call(c, a.sndsnd, {{A3, kExplosionSound}})) return 1;
+    if (!call_cpp<begin_palette_object>(c) || !call_cpp<send_sound_word>(c, {{A3, kExplosionSound}})) return 1;
     r[A10] = rd_word(c, r[A8] + D::OCTRL);
     r[A9] = rd_word(c, r[A8] + D::OYPOS);
     return sleep(c, a.prcslp, 1, a.wakes[0]);
@@ -224,11 +228,11 @@ bool print_congrats(gsp_t *c)
         if (!r[A8]) break;
         r[A11] = ld(c, r[A10]);
         r[A10] += 32;
-        if (!call(c, a.setup, {{A2, r[A8]}})) return false;
+        if (!call_cpp<setup_message>(c, {{A2, r[A8]}})) return false;
         r[A4] = eq::game::CLSMK3;
         wr_word(c, a.objid, r[A4]);
         r[A4] = r[A11];
-        if (!call(c, a.print_c2)) return false;
+        if (!call_cpp<print_centered_text>(c)) return false;
     }
     r[SP] += 4 * 32;
     r[A8] = keep[0];
@@ -245,7 +249,7 @@ int camera_tick(gsp_t *c, uint32_t wake)
         const Frame f(c);
         camera_move(c);
     }
-    if (!call(c, a.bgnd)) return 1;
+    if (!call_cpp<update_main_background>(c)) return 1;
     return sleep(c, a.prcslp, 1, wake);
 }
 
@@ -257,7 +261,7 @@ bool camera_cheered(gsp_t *c, bool &stopped)
     for (int i = 0; i < 10; ++i) keep[i] = r[A0 + i];
     r[SP] -= 10 * 32;
     r[A3] = 1;
-    if (!call(c, a.cheer)) return false;
+    if (!call_cpp<crowd_cheer>(c)) return false;
     r[SP] += 10 * 32;
     for (int i = 0; i < 10; ++i) r[A0 + i] = keep[i];
     {
@@ -392,10 +396,13 @@ int pan_down_moved(gsp_t *c)
 bool register_fireworks(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_text_render(s);
+    bind_background_scene(s);
+    bind_crowd_cheer(s);
+    bind_sound_port(s);
     bind_object_lists(s);
     a.prcslp = s("PRCSLP");
     a.sucide = s("SUCIDE");
-    a.sndsnd = s("SNDSND");
     a.tables = s("__blk185#fwexp_tbl");
     a.palettes = s("__blk185#fw_pals");
     a.flare = s("__blk185#flare_anim");
@@ -422,15 +429,11 @@ bool register_fireworks(const SymbolLookup &sym, std::string &error)
     a.pan_status = s("pan_status");
     a.pan_down = s("pan_down");
     a.points = s("panning_points");
-    a.bgnd = s("BGND_UD1");
-    a.cheer = s("crowd_cheer");
     a.rumble = s("royal_rumble");
     a.is_8_on_1 = s("is_8_on_1");
     a.setups = s("__blk251#congrats_setup_tbl");
     a.strings = s("__blk251#congrats_str_tbl");
-    a.setup = s("setup_message");
     a.objid = s("mess_objid");
-    a.print_c2 = s("print_string_C2");
     a.pan_wakes[0] = s("FIREWORK::pan_around.wake");
     a.pan_wakes[1] = s("FIREWORK::__blk237.next_move.wake1");
     a.pan_wakes[2] = s("FIREWORK::__blk237.next_move.wake2");

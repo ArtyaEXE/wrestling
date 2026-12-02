@@ -1,4 +1,5 @@
 // WRESTLE.ASM, from the first match tick through the game process's RETP.
+#include "game/crowd_tracks.h"
 #include "game/match_flow.h"
 #include "game/background.h"
 #include "game/mproc.h"
@@ -14,7 +15,7 @@ namespace P = eq::plyr;
 struct {
     uint32_t tick, sleep, next_tick, timeout_wake, winner_wake, announcer_wake, after_return;
     uint32_t bg_count, audit_display, match_over, round_tick, time, players, halt, timers, rounds[2];
-    uint32_t cheer, timeout_message, winner;
+    uint32_t timeout_message, winner;
 } match;
 
 using native::hit;
@@ -62,7 +63,7 @@ int start_timeout(gsp_t *c)
     }
     c->r[A1] = ~0u;
     set_result_flags(c, c->r[A1]);
-    if (!call(c, match.cheer) || !create(c, G::CYCPID, match.timeout_message)) return 1;
+    if (!call_cpp<cheer_everyone>(c) || !create(c, G::CYCPID, match.timeout_message)) return 1;
     c->r[A9] = 55; // Process local: refresh shadows each tick before announcing the winner.
     set_result_flags(c, c->r[A9]);
     return sleep(c, match.sleep, 1, match.timeout_wake);
@@ -154,10 +155,11 @@ int first_match_tick(gsp_t *c) { return tick(c); }
 bool register_game_loop(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_crowd_cheer(s);
     match = {s("__blk363#loop"), s("PRCSLP"), s("WRESTLE::__blk363.no_bg.wake"), s("WRESTLE::__blk363.wait.wake"),
              s("WRESTLE::__blk363.wait1.wake"), s("WRESTLE::__blk363.wait2.wake"), s("__blk363#not_over"),
              s("bgnd_cntr"), s("audit_ud_flag"), s("match_over"), s("round_tickcount"), s("match_time"), s("PSTATUS"),
-             s("HALT"), s("MATCH_TIMERS"), {s("p1rounds"), s("p2rounds")}, s("DO_CROWD_CHEER"),
+             s("HALT"), s("MATCH_TIMERS"), {s("p1rounds"), s("p2rounds")},
              s("CREATE_TIMEOUT"), s("announce_rnd_winner")};
     if (!error.empty()) return false;
     const std::pair<uint32_t, gsp_native_fn> entries[] = {{match.tick, tick}, {match.next_tick, after_tick},

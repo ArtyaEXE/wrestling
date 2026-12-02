@@ -1,5 +1,6 @@
 // PROGRESS.ASM: the ladder page's actors and props - the cursors of the head-to-head choice (mk_pcurs), the beaten
 // wrestlers lying there (CREATE_OTHER_BODIES) and the animation code of their poses: Fuji, the urn (also Taker's in a match), Doink's water, Bam Bam's smoke, ANIMATE_OBJ.
+#include "game/sound_effects.h"
 #include "game/game.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -15,7 +16,7 @@ constexpr uint32_t kUnused = eq::mproc::PDATA + 0x70;  // PDATA+UNUSED: the play
 struct {
     uint32_t cursors, cursor_table, blue, white, red, wrestler_pal, images, places, shadow,
         animate_process, anim_parent, sucide, fuji_obj, fuji_image, fuji_anim, num_opps, urn_image,
-        urn_anim, water_image, water_anim, getprc, move_water, prclsp, triple_sound, rndper, body_smoke;
+        urn_anim, water_image, water_anim, getprc, move_water, prclsp, rndper, body_smoke;
 } a;
 
 native::Probe cursors("mk_pcurs"), bodies("CREATE_OTHER_BODIES"), lex_body("CREATE_OTHER_BODIES: Lex"),
@@ -275,7 +276,7 @@ template <uint32_t Sound>
 bool play(gsp_t *c)
 {
     native::hit(sound);
-    return call(c, a.triple_sound, {{A0, Sound}});
+    return call_cpp<play_sound_effect>(c, {{A0, Sound}});
 }
 
 // start_smoke: smoke on Bam Bam (RNDPER 100).
@@ -303,6 +304,7 @@ int entry(gsp_t *c)
 bool register_progress_effects(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_effects(s);
     bind_object_lists(s);
     bind_process_lists(s);
     a.cursors = s("pcurs_obj");
@@ -329,7 +331,6 @@ bool register_progress_effects(const SymbolLookup &sym, std::string &error)
     a.getprc = s("GETPRC");
     a.move_water = s("MOVE_WATER");
     a.prclsp = s("PRCLSP");
-    a.triple_sound = s("triple_sound");
     a.rndper = s("RNDPER");
     a.body_smoke = s("PROGRESS::body_smoke");
     const std::pair<const char *, gsp_native_fn> entries[] = {

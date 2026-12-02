@@ -1,4 +1,5 @@
 // WRESTLE, ATTRACT and SPECIAL: screen processes used by attract mode and endings.
+#include "game/sound_port.h"
 #include "game/background.h"
 #include "game/wrestler_sprites.h"
 #include "game/cmos.h"
@@ -22,7 +23,7 @@ native::Probe drew("DO_SET_IMAGES: a tick"), slid("MOVE_BACK_OFF_SCREEN: a tick"
               sampled("ending: secret button code: a tick"), matched("ending: secret button code: the next button"),
               finished("ending: secret button code: entered");
 
-struct { uint32_t wake, suppression, saved, volume, after; } button_wait;
+struct { uint32_t wake, suppression, saved, after; } button_wait;
 native::Probe polling("wait_on_butn: a tick"), button("wait_on_butn: pressed"),
               fallback("wait_on_butn: invalid volume"), timeout("wait_on_butn: timed out");
 
@@ -55,7 +56,7 @@ int check_button(gsp_t *c)
             GSP_NZ(c, c->r[A0]);
             c->v = 0;
         }
-        if (!call(c, button_wait.volume)) return 1;
+        if (!call_cpp<set_master_volume>(c)) return 1;
         c->r[A0] = 0xb6;
         GSP_NZ(c, c->r[A0]);
         c->v = 0;
@@ -178,13 +179,14 @@ int start_attract_button_wait(gsp_t *c, uint32_t parent)
 bool register_attract_scenes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_port(s);
     bind_background_scene(s);
     bind_wrestler_sprites(s);
     bind_sound_effects(s);
     bind_object_lists(s);
     bind_held_controls(s);
     button_wait = {s("ATTRACT::__blk215.lp.wake"), s("SOUNDSUP"), s("TEMP"),
-                   s("set_volume"), s("DCS_LOGO")};
+                   s("DCS_LOGO")};
     scene = {s("WRESTLE::DO_SET_IMAGES.wake"), s("ATTRACT::MOVE_BACK_OFF_SCREEN.wake"),
              s("PRCLSP"), s("PRCSLP"), s("SUCIDE"), s("WORLDTLX"), s("WORLDTLY"), s("_switch_addr"), s("butn_lst"),
              s("octopus2"), s("OBJLST"), s("SIN_TABLE"), s("SPECIAL::__blk1141.lp.wake"),

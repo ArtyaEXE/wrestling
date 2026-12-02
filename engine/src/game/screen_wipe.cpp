@@ -16,7 +16,7 @@ native::Probe screen_resume("frame: resumed screen after display tick");
 struct Return { uint32_t pc, entry; gsp_native_fn fn; };
 std::array<Return,static_cast<unsigned>(WipeCaller::count)> callers{};
 struct {
-    uint32_t first, last, timer, wait, display_init, clear_bits, flip, page, speed, sound, sky, syscopy;
+    uint32_t first, last, timer, wait, clear_bits, flip, page, speed, sound, sky, syscopy;
     std::array<uint32_t,7> clear;
 } wipe;
 struct { uint32_t start, parent, pregame, pregame_parent, clear_return; } match_wipe;
@@ -50,7 +50,7 @@ void clear_world(gsp_t *c)
 
 void reset_display(gsp_t *c)
 {
-    if (!call(c, wipe.display_init)) return; // TODO(6.3): engine display op
+    { Frame frame(c); initialize_game_display(c); }
     gsp_push(c, gsp_get_st(c));
     c->st_rest &= ~GSP_ST_IE;
     if (!call_cpp<init_palettes>(c)) return;
@@ -63,7 +63,7 @@ void bind_wipe(const Symbols &s)
     bind_palette_allocation(s);
     bind_process_lists(s);
     wipe = {s("UTIL::WIPEOUT.after_dirq_wait"), s("UTIL::WIPEOUT2.after_dirq_wait"), s("dirqtimer"), s("dirqwlp"),
-            s("display_init"), s("BAKBITS"), s("dpageflip"), s("dpage"), s("WSPEED"),
+            s("BAKBITS"), s("dpageflip"), s("dpage"), s("WSPEED"),
             s("SOUNDSUP"), s("IRQSKYE"), s("SYSCOPY"),
             {s("gndstat"), s("dtype"), s("are_we_waiting_f"), s("IGNORE_CHAR_WIDTH"), s("ENDLESS_SOUND"),
              s("debris_count"), s("WFLG")}};

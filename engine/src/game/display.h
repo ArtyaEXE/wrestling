@@ -8,12 +8,17 @@ enum class FlashColor { red, white };
 void flash_wrestling_screen(gsp_t *c, FlashColor color);
 void clear_display_objects(gsp_t *c);
 enum class DisplayPixels { clear, preserve };
+bool set_game_display_blank(gsp_t *c, bool blank);
 void initialize_game_display(gsp_t *c, DisplayPixels pixels = DisplayPixels::clear);
 void clear_background_bits(gsp_t *c, uint32_t bits);
 void disable_page_flip(gsp_t *c, uint32_t flip, uint32_t page);
 bool bind_display_dma(const Symbols &s);
+using DisplayOverlay = bool (*)(gsp_t *);
+DisplayOverlay find_display_overlay(uint32_t address);
 bool draw_display_frame(gsp_t *c);
 bool queue_display_list(gsp_t *c, bool background);
+bool deliver_dma(gsp_t *c, uint32_t return_pc);
+bool service_display_interrupts(gsp_t *c, uint32_t return_pc);
 bool start_dma_interrupt(gsp_t *c, uint32_t return_pc);
 bool register_display_dma(const SymbolLookup &sym, std::string &error);
 }

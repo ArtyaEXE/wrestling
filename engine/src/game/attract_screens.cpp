@@ -1,6 +1,10 @@
 // ATTRACT.ASM: the attract mode loop (attract_mode) and its screens: the AAMA advisory, the copyright, the gameplay
 // demo, the sports logo, the lava title, the general tips. Each screen is a JSRP'd process routine: the original's
 // calls that wait (WIPEOUT, other screens, wait_on_butn) come back at named returns (xgen guest_call_returns).
+#include "game/text_render.h"
+#include "game/display.h"
+#include "game/background.h"
+#include "game/palette.h"
 #include "game/game.h"
 #include "game/cmos.h"
 #include "game/progress_ladder.h"
@@ -23,11 +27,11 @@ struct Hook {
 };
 
 struct {
-    uint32_t prcslp, blank, unblank, wipeout, special_wipeout, sndsnd, gamstate, total_matches, loops, music_hap,
-        dman, pageflip, halt, dtype, sky, scrnlr, world_x, world_y, displayon, bakmods, bgnd, fade_up, fade_down, kil1c,
-        wait_button, print_message, pal_getf, qdman, close_progress, start_match, tough, set_images,
+    uint32_t prcslp, wipeout, special_wipeout, sndsnd, gamstate, total_matches, loops, music_hap,
+        dman, pageflip, halt, dtype, sky, scrnlr, world_x, world_y, displayon, bakmods, fade_up, fade_down, kil1c,
+        wait_button, qdman, close_progress, start_match, tough, set_images,
         active, soundsup, round, match_cnt, rounds[2], index1, belt, ladder, current,
-        num_opps, show_crd, setup, copy_rom, print_c, cursy, colcyc, pixel_wipe, pixel_reset, blow, judder, mvebar,
+        num_opps, show_crd, copy_rom, print_c, cursy, colcyc, pixel_wipe, pixel_reset, blow, judder, mvebar,
         shadow01, rd7font, smwwf2, logo_mod, logo_list, rule_str, title_mod, cycle_lava, cyc_t,
         sparkles, glints, random_sparkle, move_back, bios_type, next_bio, nb_save, story_bgnd, remap, baklst;
     uint32_t screens[16];  // the JSRP targets of the loop, see kLoop
@@ -204,7 +208,7 @@ int loop_top(gsp_t *c)
 
 int attract_start(gsp_t *c)
 {
-    if (!call(c, a.blank)) return 1;
+    if (!set_game_display_blank(c, true)) return 1;
     return guest_call(c, a.wipeout, "ATTRACT::attract_mode.after_wipeout");
 }
 int attract_wiped(gsp_t *c)
@@ -223,7 +227,7 @@ int attract_ready(gsp_t *c)
     wr_word(c, a.music_hap, 0);
     r[A0] = 1;
     wr_word(c, a.pageflip, 1);
-    if (!call(c, a.unblank)) return 1;
+    if (!set_game_display_blank(c, false)) return 1;
     return loop_top(c);
 }
 // After show_bios: the story tips of the bio before (bios_type 1), then the operator's message.
@@ -289,7 +293,7 @@ int after_aama(gsp_t *c)
 int aama_start(gsp_t *c)
 {
     native::hit(aama);
-    if (!call(c, a.blank)) return 1;
+    if (!set_game_display_blank(c, true)) return 1;
     return guest_call(c, a.wipeout, "ATTRACT::aama_message.after_wipeout");
 }
 int aama_wiped(gsp_t *c)
@@ -324,7 +328,7 @@ int aama_text(gsp_t *c)
 }
 int aama_shown(gsp_t *c)
 {
-    if (!call(c, a.unblank)) return 1;
+    if (!set_game_display_blank(c, false)) return 1;
     return nap(c, 20, "ATTRACT::aama_message.wake3");
 }
 int aama_wait(gsp_t *c)
@@ -342,7 +346,7 @@ int aama_done(gsp_t *c)
 int grad_start(gsp_t *c)
 {
     native::hit(grad);
-    if (!call(c, a.pal_getf)) return 1;
+    if (!call_cpp<get_foreground_palette>(c)) return 1;
     return nap(c, 2, "ATTRACT::do_the_grad_thang.wake");
 }
 int grad_draw(gsp_t *c)
@@ -461,7 +465,7 @@ int gameplay_fade(gsp_t *c)
 }
 int gameplay_done(gsp_t *c)
 {
-    if (!call(c, a.blank)) return 1;
+    if (!set_game_display_blank(c, true)) return 1;
     c->r[A0] = 0;
     wr_word(c, a.show_crd, 0);
     if (!call_cpp<silence_demo_sound>(c)) return 1;
@@ -473,7 +477,7 @@ int gameplay_done(gsp_t *c)
 int copyright_start(gsp_t *c)
 {
     native::hit(copyright);
-    if (!call(c, a.blank)) return 1;
+    if (!set_game_display_blank(c, true)) return 1;
     return guest_call(c, a.wipeout, "ATTRACT::show_copyright.after_wipeout");
 }
 int copyright_wiped(gsp_t *c)
@@ -511,7 +515,7 @@ int copyright_first(gsp_t *c)
 }
 int copyright_shown(gsp_t *c)
 {
-    if (!call(c, a.unblank)) return 1;
+    if (!set_game_display_blank(c, false)) return 1;
     return nap(c, 20, "ATTRACT::show_copyright.wake3");
 }
 int copyright_wait1(gsp_t *c)
@@ -545,7 +549,7 @@ int gen_tips_print(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(gen_tips);
-    if (!call(c, a.print_message, {{A2, a.gen_mes}})) return 1;
+    if (!call_cpp<print_message>(c, {{A2, a.gen_mes}})) return 1;
     for (bool shadow : {false, true})
         if (!call_cpp<begin_object>(c, {{A0, (shadow ? 13u : 10u) << 16}, {A1, (shadow ? 30u : 21u) << 16},
                                         {A2, shadow ? a.shadow01 : a.mvebar}, {A3, 0x1799},
@@ -562,7 +566,7 @@ int gen_tips_print(gsp_t *c)
             r[A12] -= c->fs[1];
             gsp_st(c, r[A12], 1, r[reg]);
         }
-        if (!call(c, a.copy_rom) || !call(c, a.setup, {{A2, a.gen_setup}})) return 1;
+        if (!call(c, a.copy_rom) || !call_cpp<setup_message>(c, {{A2, a.gen_setup}})) return 1;
         wr_word(c, a.cursy, r[A3]);
         if (!call(c, a.print_c)) return 1;
         for (int reg : {A3, A1}) {
@@ -628,7 +632,7 @@ bool logo_pieces(gsp_t *c)
 int sports_start(gsp_t *c)
 {
     native::hit(sports);
-    if (!call(c, a.blank)) return 1;
+    if (!set_game_display_blank(c, true)) return 1;
     return guest_call(c, a.wipeout, "ATTRACT::show_sports_logo.after_wipeout");
 }
 int sports_wiped(gsp_t *c)
@@ -641,7 +645,7 @@ int sports_build(gsp_t *c)
     auto &r = c->r;
     screen_origin(c);
     st(c, a.bakmods, a.logo_mod);
-    if (!call(c, a.bgnd) || !call(c, a.print_message, {{A2, a.rule_str}})) return 1;
+    if (!call_cpp<update_main_background>(c) || !call_cpp<print_message>(c, {{A2, a.rule_str}})) return 1;
     r[A9] = a.logo_list;
     r[A0] = 200u << 16;
     r[A1] = 118u << 16;
@@ -662,7 +666,7 @@ int sports_fade(gsp_t *c)
     if (!fade(c, true)) return 1;
     c->r[A0] = 1;
     wr_word(c, a.displayon, 1);
-    if (!call(c, a.unblank)) return 1;
+    if (!set_game_display_blank(c, false)) return 1;
     return nap(c, 32, "ATTRACT::show_sports_logo.wake3");
 }
 int sports_move(gsp_t *c)
@@ -686,7 +690,7 @@ int sports_done(gsp_t *c)
 int title_start(gsp_t *c)
 {
     native::hit(title);
-    if (!call(c, a.blank)) return 1;
+    if (!set_game_display_blank(c, true)) return 1;
     return guest_call(c, a.wipeout, "ATTRACT::show_title.after_wipeout");
 }
 int title_wiped(gsp_t *c)
@@ -698,13 +702,13 @@ int title_build(gsp_t *c)
 {
     screen_origin(c);
     st(c, a.bakmods, a.title_mod);
-    if (!call(c, a.bgnd)) return 1;
+    if (!call_cpp<update_main_background>(c)) return 1;
     return nap(c, 2, "ATTRACT::show_title.wake2");
 }
 int title_shown(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call(c, a.unblank) || !create(c, G::CYCPID, a.cycle_lava)) return 1;
+    if (!set_game_display_blank(c, false) || !create(c, G::CYCPID, a.cycle_lava)) return 1;
     r[A8] = (102u << 16) | 7;
     r[A10] = a.sparkles;
     r[A9] = 4;
@@ -740,7 +744,7 @@ int title2_fade(gsp_t *c)
 }
 int title2_done(gsp_t *c)
 {
-    if (!call(c, a.blank)) return 1;
+    if (!set_game_display_blank(c, true)) return 1;
     return retp(c, a.title_mod);
 }
 
@@ -751,13 +755,13 @@ int lava_step(gsp_t *c)
     for (;;) {
         r[A0] = ld(c, r[A9]);
         r[A9] += 32;
-        if (!call(c, a.pal_getf)) return 1;
+        if (!call_cpp<get_foreground_palette>(c)) return 1;
         r[A8] = r[A0];
         r[A0] = ld(c, r[A9]);
         if (r[A0]) break;
         r[A9] = a.cyc_t;
     }
-    if (!call(c, a.pal_getf)) return 1;
+    if (!call_cpp<get_foreground_palette>(c)) return 1;
     r[A11] = r[A0];
     r[A14] = a.baklst;
     for (;;) {
@@ -780,13 +784,14 @@ int lava_start(gsp_t *c)
 bool register_attract_screens(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_text_render(s);
+    bind_background_scene(s);
+    bind_palette_allocation(s);
     bind_object_lists(s);
     bind_process_lists(s);
     bind_sound_port(s);
     for (int i = 0; i < 16; ++i) a.screens[i] = s(kTargets[i]);
     a.prcslp = s("PRCSLP");
-    a.blank = s("display_blank");
-    a.unblank = s("display_unblank");
     a.wipeout = s("WIPEOUT");
     a.special_wipeout = s("SPECIAL_WIPEOUT");
     a.sndsnd = s("SNDSND");
@@ -803,13 +808,10 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     a.world_y = s("WORLDTLY");
     a.displayon = s("DISPLAYON");
     a.bakmods = s("BAKMODS");
-    a.bgnd = s("BGND_UD1");
     a.fade_up = s("fade_up");
     a.fade_down = s("fade_down");
     a.kil1c = s("KIL1C");
     a.wait_button = s("wait_on_butn");
-    a.print_message = s("print_message");
-    a.pal_getf = s("pal_getf");
     a.qdman = s("QDMAN");
     a.dman = s("dman");
     a.close_progress = s("CLOSE_PROGRESS_SCREEN");
@@ -828,7 +830,6 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     a.current = s("CURRENT_LADDER");
     a.num_opps = s("NUM_OPPS");
     a.show_crd = s("SHOW_CRD_FLAG");
-    a.setup = s("setup_message");
     a.copy_rom = s("copy_rom_string");
     a.print_c = s("print_string_C");
     a.cursy = s("mess_cursy");
@@ -895,7 +896,7 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
             return jsrp(c, secret.generic, "ATTRACT::octopus_page.after_generic_display");
         }},
         {"ATTRACT::octopus_page.after_generic_display", [](gsp_t *c) {
-            if (!call(c, a.unblank)) return 1;
+            if (!set_game_display_blank(c, false)) return 1;
             c->r[A10] = 10 * D::TSEC;
             return start_sequence(c);
         }},

@@ -35,6 +35,15 @@ int check_frame()
     if (!m.init("../../xlat", error)) return 2;
     const auto sym = [&](const char *s) { return m.symbol(s); };
     auto &c = m.cpu;
+    c.st_rest |= GSP_ST_IE;
+    c.io[0x12] = GSP_INT_DI | GSP_INT_HI | GSP_INT_X1;
+    for (const unsigned enabled : {GSP_INT_DI, GSP_INT_DI | GSP_INT_X1, GSP_INT_DI | GSP_INT_HI, GSP_INT_HI}) {
+        c.io[0x11] = static_cast<uint16_t>(enabled);
+        if (display_interrupt_ready(&c) != ((enabled & GSP_INT_DI) && !(enabled & GSP_INT_HI))) return 1;
+    }
+    c.io[0x11] = GSP_INT_DI;
+    c.st_rest &= ~GSP_ST_IE;
+    if (display_interrupt_ready(&c)) return 1;
     enum Video { drawing, unfinished_tick, queued, no_flip, page0, page1, no_erase, nested_dma, consecutive_dma, restart };
     unsigned count = 0;
     for (auto video : {drawing, unfinished_tick, queued, no_flip, page0, page1, no_erase, nested_dma, consecutive_dma, restart})
@@ -42,8 +51,10 @@ int check_frame()
             for (auto ticks : {0u, 7u})
                 for (auto seed : {0u, 1u, 2u}) {
                     Result reference{};
-                    for (bool cpp : {false, true}) {
+                    for (int backend = 0; backend < 3; ++backend) {
+                        const bool cpp = backend != 0;
                         if (!m.load_state("ladder.state")) return 2;
+                        m.process_frame.phase = backend == 2 ? ProcessFrame::external : ProcessFrame::disabled;
                         gsp_native_clear();
                         if (cpp && (!register_display_dma(sym, error) || !register_frame_interrupt(sym, error))) return 2;
                         video::Screen screen;
@@ -104,9 +115,15 @@ int check_frame()
                         wr_word(&c, color, 0x3456);
                         std::fill(m.fb.begin(), m.fb.end(), 0x7e3u);
                         gsp_set_st(&c, GSP_ST_IE | 0x30);
-                        gsp_trap(&c, 10, kGspBack);
                         const auto stop = video == restart && ticks == 7 ? sym("init_prog") : kGspBack;
-                        if (!gsp_run_until(&c, c.pc, stop)) {
+                        if (backend == 2) {
+                            c.pc = kGspBack;
+                            const bool returned = deliver_display_tick(&c, sym("DIRQ"));
+                            if (returned != (stop == kGspBack) || c.pc != stop || c.stop) return 2;
+                        } else {
+                            gsp_trap(&c, 10, kGspBack);
+                        }
+                        if (backend != 2 && !gsp_run_until(&c, c.pc, stop)) {
                             std::fprintf(stderr, "DIRQ video=%u clock=%x ticks=%u native=%d fault=%s pc=%x\n",
                                          video, clock, ticks, cpp, c.fault ? c.fault : "", c.pc);
                             return 2;

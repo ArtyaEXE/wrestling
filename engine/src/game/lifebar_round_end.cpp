@@ -2,6 +2,9 @@
 // winner (set_winner), counts the round, shows PERFECT, the plates and the icon; after the match's last round the
 // award bars and the winner's music, else the dufus hints, the screen closing and opening on vertical lines
 // (SCREEN.ASM OPEN/CLOSE_VERT_SCREEN_LINE) and the next round's start.
+#include "game/background.h"
+#include "game/palette.h"
+#include "game/sound_port.h"
 #include "game/lifebar.h"
 #include "game/held_controls.h"
 #include "game/objects.h"
@@ -26,10 +29,10 @@ struct {
     uint32_t prcslp, sucide, pcnt, process_ptrs, finishing, winner_done, round_end, zflip, rumble, p1rounds, p2rounds,
         match_time, match_winner, music, ok_to_die, streaks[2], match_count, match_over, halt, boxes_on, pstatus,
         current_round, which_screen, round_start, damage_mult, tunes;
-    uint32_t exists, bucking, live_bits, set_all_buckoffs, sndsnd, calc_time[2], is_8_on_1, is_perfect,
+    uint32_t exists, bucking, live_bits, set_all_buckoffs, calc_time[2], is_8_on_1, is_perfect,
         match_over_call, increment_wins, replace_wins, quick_win, beat_human, comeback, accumulate,
-        clear_speech, winstreak, kill_channels, reset_round[2], update_timer, pal_getf, scroller, skirts,
-        background, vince, game_over, perfect, round_top, round_bot, round_icon, end_awards, right_music,
+        clear_speech, winstreak, kill_channels, reset_round[2], update_timer, scroller, skirts,
+        vince, game_over, perfect, round_top, round_bot, round_icon, end_awards, right_music,
         right_music2, tip, bell, change_skirts, do_rounds, timer_palette;
     uint32_t arw_bwait, fini_wake, perfect_wake, np_wake[2], wl0_wake, won_wake[3], awards_wake, wl1_wake, tip_wake,
         wl2_wake, dbox_wake, clock_wake[5];
@@ -84,7 +87,7 @@ bool kill_announcer(gsp_t *c)  // KILALL ANNC_PID
     return call_cpp<remove_masked_processes>(c, {{A0, G::ANNC_PID}});
 }
 
-bool sound(gsp_t *c, uint32_t snd) { return call(c, a.sndsnd, {{A3, snd}}); }
+bool sound(gsp_t *c, uint32_t snd) { return call_cpp<send_sound_word>(c, {{A3, snd}}); }
 
 
 bool two(gsp_t *c, uint32_t rounds_word)  // MOVE @pNrounds,REG / CMPI 2,REG: Z
@@ -288,7 +291,7 @@ int lines_start(gsp_t *c, bool opening)
         }
         wr_word(c, a.what_speed, r[A8]);
     }
-    if (!call(c, a.pal_getf, {{A0, a.line_palette}})) return 1;
+    if (!call_cpp<get_foreground_palette>(c, {{A0, a.line_palette}})) return 1;
     wr_word(c, a.which_pal, r[A0]);
     r[A1] = opening ? 400u : 0u;  // [0,400]
     wr_long(c, a.top_left, r[A1]);
@@ -634,7 +637,7 @@ int death_ok(gsp_t *c)
     r[A1] = word(c, a.current_round);
     r[A3] = 16;
     if (gsp_sub(c, r[A1], 2, 0)) r[A3] = 17;
-    if (!call(c, a.sndsnd)) return 1;
+    if (!call_cpp<send_sound_word>(c)) return 1;
     return jsrp_lines(c, false, a.after_close);
 }
 
@@ -655,7 +658,7 @@ int screen_closed(gsp_t *c)
         const auto a13 = r[A13];
         r[SP] -= 64;
         r[A13] = r[A0];
-        const bool ok = call(c, a.update_timer) && call(c, a.pal_getf, {{A0, a.timer_palette}});
+        const bool ok = call(c, a.update_timer) && call_cpp<get_foreground_palette>(c, {{A0, a.timer_palette}});
         if (!ok) return 1;
         for (const uint32_t digit : {0x20u, 0u}) {
             r[A8] = rd_long(c, r[A13] + M::PDATA + digit);
@@ -669,8 +672,7 @@ int screen_closed(gsp_t *c)
     c->z = 1;
     wr_word(c, a.damage_mult, 0);
     if (!call_cpp<update_health_sprite>(c, {{A0, 0}}) || !call_cpp<update_health_sprite>(c, {{A0, 1}})) return 1;
-    for (const auto routine : {a.scroller, a.skirts, a.background})
-        if (!call(c, routine)) return 1;
+    if (!call(c, a.scroller) || !call(c, a.skirts) || !call_cpp<update_main_background>(c)) return 1;
     if (!create(c, G::SOUND_PID, a.bell)) return 1;
     r[A0] = 1;
     wr_word(c, a.halt, 1);
@@ -679,12 +681,12 @@ int screen_closed(gsp_t *c)
 
 int clock_1(gsp_t *c)
 {
-    if (!call(c, a.background) || !create(c, G::SKIRT_PID, a.change_skirts)) return 1;
+    if (!call_cpp<update_main_background>(c) || !create(c, G::SKIRT_PID, a.change_skirts)) return 1;
     return sleep_ticks(c, 1, a.clock_wake[1]);
 }
 int clock_2(gsp_t *c)
 {
-    if (!call(c, a.background)) return 1;
+    if (!call_cpp<update_main_background>(c)) return 1;
     return sleep_ticks(c, 1, a.clock_wake[2]);
 }
 int clock_3(gsp_t *c) { return jsrp_lines(c, true, a.after_open); }
@@ -721,7 +723,7 @@ int right_music2(gsp_t *c)
     wr_word(c, a.music, 1);
     r[A11] = gsp_add(c, gsp_sll(c, word(c, r[A10] + P::WRESTLERNUM), 4), a.tunes, 0);
     r[A3] = word(c, r[A11]);
-    if (!call(c, a.sndsnd)) return 1;
+    if (!call_cpp<send_sound_word>(c)) return 1;
     return die(c, a.sucide);
 }
 
@@ -742,6 +744,9 @@ bool resume_round_end(gsp_t *c, uint32_t parent) { return resume_round_end_impl(
 bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_background_scene(s);
+    bind_palette_allocation(s);
+    bind_sound_port(s);
     a.prcslp = s("PRCSLP");
     a.sucide = s("SUCIDE");
     a.pcnt = s("PCNT");
@@ -773,7 +778,6 @@ bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
     a.bucking = s("anyone_bucking");
     a.live_bits = s("get_live_bits");
     a.set_all_buckoffs = s("set_all_buckoffs");
-    a.sndsnd = s("SNDSND");
     a.calc_time[0] = s("calc_match_time_1");
     a.calc_time[1] = s("calc_match_time_2");
     a.is_8_on_1 = s("is_8_on_1");
@@ -794,10 +798,8 @@ bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
     a.reset_round[0] = s("reset_for_round");
     a.reset_round[1] = s("reset_for_round2");
     a.update_timer = s("update_timer");
-    a.pal_getf = s("pal_getf");
     a.scroller = s("init_scroller");
     a.skirts = s("INIT_SKIRTS");
-    a.background = s("BGND_UD1");
     a.vince = s("VINCE_START_ROUND2_3");
     a.game_over = s("do_game_over");
     a.perfect = s("CREATE_PERFECT");

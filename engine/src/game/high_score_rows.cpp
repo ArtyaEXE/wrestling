@@ -17,7 +17,7 @@ constexpr uint32_t kInits = 64;  // HS_INITS: after the long score
 
 struct {
     uint32_t buffer, work, ascii, space, spacing, ignore, x, y, palette, z, starting, not_blank;
-    uint32_t dec_to_asc, copy, copy_special, concat, concat_rom, print_r, print_c, bad_audit;
+    uint32_t copy_special, concat, concat_rom, print_r, print_c, bad_audit;
     uint32_t font18, osgemd, wsf14, score_pal, rank_pal, gold, blue, spear, initials_and, barbutt, bar_pal, dot,
         names, croutons, icon_dot, dot_text, zero_text, shadow, setup_back, cycle, cycpid, blue_cycle, ruby,
         cycle_table[2], shadow_parent;
@@ -173,7 +173,7 @@ bool tenths_to_text(gsp_t *c)
     set_result_flags(c, r[A3]);
     save_register(c, r[A3]);
     r[A0] = r[A1];
-    bool ok = call(c, a.dec_to_asc, {{A1, 1000}}) && call(c, a.copy) && call(c, a.concat_rom, {{A4, a.dot_text}});
+    bool ok = call_cpp<format_decimal_text>(c, {{A1, 1000}}) && call_cpp<copy_formatted_text>(c) && call(c, a.concat_rom, {{A4, a.dot_text}});
     if (ok) {
         r[A3] = restore_register(c);
         r[A0] = r[A3];
@@ -182,7 +182,7 @@ bool tenths_to_text(gsp_t *c)
             native::hit(tenths_zero);
             ok = call(c, a.concat_rom, {{A4, a.zero_text}});
         } else
-            ok = call(c, a.dec_to_asc, {{A1, 10}}) && call(c, a.concat);
+            ok = call_cpp<format_decimal_text>(c, {{A1, 10}}) && call(c, a.concat);
     }
     if (!ok) return false;
     r[SP] += 6 * 32;
@@ -292,7 +292,7 @@ bool streak_entry(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(streak_row);
-    if (!score_label(c) || !call(c, a.dec_to_asc, {{A1, 9999999}})) return false;
+    if (!score_label(c) || !call_cpp<format_decimal_text>(c, {{A1, 9999999}})) return false;
     r[A0] = 0;
     wr_word(c, a.spacing, 0);
     if (!call(c, r[A5])) return false;
@@ -491,8 +491,6 @@ void bind_score_rows(const Symbols &s)
     a.z = s("mess_z");
     a.starting = s("starting_num");
     a.not_blank = s("not_blank");
-    a.dec_to_asc = s("dec_to_asc");
-    a.copy = s("copy_string");
     a.copy_special = s("special_copy");
     a.concat = s("concat_string");
     a.concat_rom = s("concat_rom_string");

@@ -1,6 +1,7 @@
 // SPECIAL.ASM: ending credit lines and the ring apron palette processes.
 #include "game/match_flow.h"
 #include "game/background.h"
+#include "game/text_render.h"
 #include "game/display.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -12,8 +13,8 @@ namespace wwf::game {
 namespace {
 struct {
     uint32_t sleep, end, mode, sky, halt, flip, bounds, world_x, world_y, modules, backdrop, bits, back_list;
-    uint32_t blank, unblank, display_wake[2], after_display, after_return;
-    uint32_t lines, setup, message, print, id, color, gold, ruby, code, rotate, line_wake, clear;
+    uint32_t display_wake[2], after_display, after_return;
+    uint32_t lines, setup, id, color, gold, ruby, code, rotate, line_wake, clear;
 } credits;
 struct { uint32_t choice, sources, destinations, ranges, retry; } skirts;
 native::Probe credit_line("ending credits: line"), new_back("ending credits: replace background"),
@@ -57,7 +58,7 @@ int show_line(gsp_t *c)
     c->r[A3] = c->z ? credits.ruby : credits.gold;
     if (c->z) set_result_flags(c, c->r[A3]);
     wr_long(c, credits.color, c->r[A3]);
-    if (!call(c, credits.print)) return 1;
+    if (!call_cpp<print_centered_text>(c)) return 1;
     c->r[A9] = 179;
     if (!create(c, eq::game::MESSAGE_PID, credits.rotate)) return 1;
     c->r[A5] = rd_long(c, c->r[A8]);
@@ -73,13 +74,13 @@ int begin_lines(gsp_t *c)
 {
     c->r[A8] = credits.lines;
     c->r[A10] = eq::game::TYPTEXT + 1;
-    if (!create(c, 0, credits.code) || !call(c, credits.message, {{A2, credits.setup}})) return 1;
+    if (!create(c, 0, credits.code) || !call_cpp<setup_message>(c, {{A2, credits.setup}})) return 1;
     return show_line(c);
 }
 
 int blank_backdrop(gsp_t *c)
 {
-    if (!call(c, credits.blank)) return 1;
+    if (!set_game_display_blank(c, true)) return 1;
     return begin_screen_wipe(c, WipeCaller::generic_display);
 }
 int backdrop_wiped(gsp_t *c)
@@ -103,7 +104,7 @@ int build_backdrop(gsp_t *c)
 }
 int open_backdrop(gsp_t *c)
 {
-    if (!call(c, credits.unblank)) return 1;
+    if (!set_game_display_blank(c, false)) return 1;
     const auto parent = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = credits.after_return;
@@ -193,6 +194,7 @@ int start_ending_credits(gsp_t *c)
 
 bool register_special_screens(const Symbols &s)
 {
+    bind_text_render(s);
     bind_process_lists(s);
     bind_object_lists(s);
     bind_background_scene(s);
@@ -200,9 +202,9 @@ bool register_special_screens(const Symbols &s)
     bind_screen_wipe(s, WipeCaller::generic_display, "GENERIC_DISPLAY", "ATTRACT::GENERIC_DISPLAY.after_wipeout", backdrop_wiped);
     credits = {s("PRCSLP"), s("SUCIDE"), s("dtype"), s("IRQSKYE"), s("HALT"), s("dpageflip"),
                s("SCRNLR"), s("WORLDTLX"), s("WORLDTLY"), s("BAKMODS"), s("hstd_mod"), s("BAKBITS"), s("BAKLST"),
-               s("display_blank"), s("display_unblank"), {s("ATTRACT::GENERIC_DISPLAY.wake1"), s("ATTRACT::GENERIC_DISPLAY.wake2")},
+               {s("ATTRACT::GENERIC_DISPLAY.wake1"), s("ATTRACT::GENERIC_DISPLAY.wake2")},
                s("SPECIAL::CREATE_TEXT_LINE.after_generic_display"), s("ERRORLOG"), s("TEXT_LIST"), s("__blk1130#SETUP_LINE"),
-               s("setup_message"), s("print_string_C2"), s("mess_objid"), s("message_palette"), s("GOLD"), s("RUBYPAL"),
+               s("mess_objid"), s("message_palette"), s("GOLD"), s("RUBYPAL"),
                s("ck_octopus2"), s("MAKE_TEXT_MOVE"), s("SPECIAL::NO_NEW_BACK.wake"), s("CLEAR_BAKGROUND_OBJ")};
     skirts = {s("WHICH_SKIRT_PAL"), s("SKIRTS"), s("SKIRTS_DEST"), s("CHANGE_NUMBERS"), s("SPECIAL::DO_PAL_AGAIN.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {

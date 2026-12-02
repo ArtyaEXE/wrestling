@@ -203,6 +203,7 @@ bool change_anim1(gsp_t *c);         // A0: the script
 bool change_anim1a(gsp_t *c);
 bool change_anim2(gsp_t *c);
 bool change_anim2a(gsp_t *c);
+bool is_move_handler(uint32_t address);
 bool run_move(gsp_t *c, uint32_t addr);  // strikes.cpp: a wrestler's handler or move at its own level
 // leaves.cpp (WRESTLE / WRESTLE2 small routines; registers and flags as the original's).
 void get_opp_process(gsp_t *c);
@@ -247,6 +248,8 @@ void tgt_ground(gsp_t *c);
 void set_target_offsets(gsp_t *c);
 void square_root(gsp_t *c);
 struct Symbols;
+void bind_walk(const Symbols &s);
+void bind_turnbuckle(const Symbols &s);
 bool initialize_ring_lines(gsp_t *c, const Symbols &symbols);
 void bind_process_ptrs(const Symbols &s);
 enum class Teammates { any, living };

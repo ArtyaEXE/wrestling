@@ -54,7 +54,7 @@ struct Addr {
     uint32_t animate_wrestler, animate_wrestler1, animate_wrestler2, animate, next_command, next_command1,
         change_anim1, change_anim1a, change_anim2, change_anim2a;
     uint32_t round_tickcount, pcnt, combo_end_resume, combo_start_resume;
-    uint32_t get_mpart_offsets, get_mpart_xsize, process_ptrs,
+    uint32_t process_ptrs,
         right_rproc, left_rproc, rndrng0, reduce_bog,
         move_name_annc, allow_offscrn, p1rounds, p2rounds,
         arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll,
@@ -473,7 +473,12 @@ Next ani_code(gsp_t *c)
     const auto target = r[A0];
     const auto callback = std::find_if(callbacks.begin(), callbacks.end(),
         [target](const AnimationCallback &item) { return item.address == target; });
-    const bool ok = callback == callbacks.end() ? call(c, target) : callback->invoke(c);
+    bool ok;
+    if (callback != callbacks.end()) ok = callback->invoke(c);
+    else if (is_move_handler(target)) {
+        const Frame depth(c);
+        ok = run_move(c, target);
+    } else ok = call(c, target);
     r[A10] = restore_register(c);
     return ok ? Next::Cmd : Next::Exit;
 }
@@ -826,15 +831,16 @@ Next ani_superslave2(gsp_t *c)
     r[A5] += r[A1];  // the table's entry: frame, x offset (20h), y offset (30h), flip (40h)
     r[A0] = rd_long(c, rd_long(c, r[A5]));
     wr_long(c, r[A11] + P::CUR_FRAME, r[A0]);
-    const auto part = [&](uint32_t who, uint32_t routine, int into) {
+    const auto part = [&](uint32_t who, void (*measure)(gsp_t *), int into) {
         r[A0] = rd_long(c, who + P::CUR_FRAME);
-        if (!call(c, routine)) return false;
+        const Frame depth(c);
+        measure(c);
         r[into] = r[A0];
-        return true;
     };
-    if (!part(r[A13], A.get_mpart_offsets, A8) || !part(r[A11], A.get_mpart_offsets, A9) ||
-        !part(r[A13], A.get_mpart_xsize, A6) || !part(r[A11], A.get_mpart_xsize, A7))
-        return Next::Exit;
+    part(r[A13], get_mpart_offsets, A8);
+    part(r[A11], get_mpart_offsets, A9);
+    part(r[A13], get_mpart_xsize, A6);
+    part(r[A11], get_mpart_xsize, A7);
     r[A1] = rd_word(c, r[A5] + 0x30) - static_cast<uint32_t>(s32(r[A9]) >> 16) +
             static_cast<uint32_t>(s32(r[A8]) >> 16);
     r[A14] = static_cast<uint32_t>(s32(r[A8]) >> 16);
@@ -2463,8 +2469,6 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
             return false;
         }
     }
-    A.get_mpart_offsets = s("get_mpart_offsets");
-    A.get_mpart_xsize = s("get_mpart_xsize");
     A.process_ptrs = s("process_ptrs");
     A.right_rproc = s("right_rproc");
     A.left_rproc = s("left_rproc");

@@ -30,7 +30,7 @@ namespace G = eq::game;
 
 struct {
     uint32_t master, defaults, damage_pending;
-    uint32_t block_hit, block_hit_flail, do_scream, triple_sound;
+    uint32_t block_hit, block_hit_flail, do_scream;
     uint32_t fall_back_tbl, hitonground_tbl, knockdwn_tbl, losebal_tbl;
     uint32_t rndper, face_hit_process, call_drop_kick, call_mid_hit, call_nasty_move, call_average_move,
         shaker2, head_hit2_tbl, knee_hit_tbl, quick_knee_tbl, knockdwn4_tbl, spin_head_tbl,
@@ -261,7 +261,7 @@ bool hit_lbowdrop(gsp_t *c)
         return collis_off(c);
     }
     if (!wrsndx(c, S::LBOWDROP_L1) || !wrsndx(c, S::LBOWDROP_L2)) return false;
-    if (!call(c, a.triple_sound, {{A0, 0x33}}) || !collis_off(c)) return false;
+    if (!call_cpp<play_sound_effect>(c, {{A0, 0x33}}) || !collis_off(c)) return false;
     facetbl(c, a.hitonground_tbl);
     return anim1a(c) && collis_off(c);
 }
@@ -292,7 +292,7 @@ bool hit_blbowdrop(gsp_t *c)
         return anim1a(c) && collis_off(c);
     }
     native::hit(p_fall_back);
-    if (!call(c, a.triple_sound, {{A0, 0x43}})) return false;
+    if (!call_cpp<play_sound_effect>(c, {{A0, 0x43}})) return false;
     facetbl(c, a.fall_back_tbl);
     if (!anim1a(c) || !collis_off(c)) return false;
     away_x(c, 0x00030000u);
@@ -503,7 +503,7 @@ bool hit_buttstomp(gsp_t *c)
     r[A0] = rd_long(c, r[A10] + P::ANIBASE);
     if (r[A0] == a.shn_combo_run_stomp || r[A0] == a.shn_run_stomp) {
         if (!call(c, a.do_scream)) return false;
-    } else if (!wrsndx(c, S::LBOWDROP_L1) || !wrsndx(c, S::LBOWDROP_L2) || !call(c, a.triple_sound, {{A0, 0x43}})) {
+    } else if (!wrsndx(c, S::LBOWDROP_L1) || !wrsndx(c, S::LBOWDROP_L2) || !call_cpp<play_sound_effect>(c, {{A0, 0x43}})) {
         return false;
     }
     r[A0] = rd_long(c, r[A10] + P::ANIBASE);
@@ -530,7 +530,7 @@ bool hit_bstomp(gsp_t *c)
         facetbl(c, a.hitonground_tbl);
         return anim1a(c) && collis_off(c);
     }
-    if (!call(c, a.do_scream) || !call(c, a.triple_sound, {{A0, 0x43}}) || !call_cpp<set_getup_time>(c)) return false;
+    if (!call(c, a.do_scream) || !call_cpp<play_sound_effect>(c, {{A0, 0x43}}) || !call_cpp<set_getup_time>(c)) return false;
     setmode(c, P::MODE_NORMAL);
     bool down = !high_up(c);
     if (!down) {
@@ -565,7 +565,7 @@ bool hit_bstomp2(gsp_t *c)
     } else if ((gsp_sub(c, r[A0], P::MODE_ONGROUND, 0), c->z) || (gsp_sub(c, r[A0], P::MODE_DEAD, 0), c->z)) {
         return collis_off(c);
     }
-    if (!call_cpp<set_getup_time>(c) || !call(c, a.do_scream) || !call(c, a.triple_sound, {{A0, 0x43}}) ||
+    if (!call_cpp<set_getup_time>(c) || !call(c, a.do_scream) || !call_cpp<play_sound_effect>(c, {{A0, 0x43}}) ||
         !call(c, a.call_nasty_move))
         return false;
     facetbl(c, a.knockdwn4_tbl);
@@ -574,7 +574,7 @@ bool hit_bstomp2(gsp_t *c)
 
 bool hit_hammer(gsp_t *c)
 {
-    if (!call(c, a.triple_sound, {{A0, 0x45}}) || !call(c, a.call_nasty_move)) return false;
+    if (!call_cpp<play_sound_effect>(c, {{A0, 0x45}}) || !call(c, a.call_nasty_move)) return false;
     if (blocked(c)) return direct<block_hit_r>(c);
     return hit_bstomp(c);  // jruc
 }
@@ -600,7 +600,7 @@ bool head_or_fall(gsp_t *c, uint32_t head_table)
 bool hit_spinkick(gsp_t *c)
 {
     if (blocked(c)) return direct<block_hit_flail_r>(c);
-    if (!call(c, a.triple_sound, {{A0, 0x43}}) || !call(c, a.call_average_move)) return false;
+    if (!call_cpp<play_sound_effect>(c, {{A0, 0x43}}) || !call(c, a.call_average_move)) return false;
     return head_or_fall(c, a.spin_head_tbl);
 }
 
@@ -820,7 +820,7 @@ bool hit_backhand(gsp_t *c)
     r[A0] = 0x33;
     r[A14] = gsp_sub(c, rd_word(c, r[A10] + P::WRESTLERNUM), S::W_SHAWN, 0);
     if (!c->z) r[A0] = 0x43;
-    if (!call(c, a.triple_sound) || !call(c, a.call_average_move) || !getlife(c)) return false;
+    if (!call_cpp<play_sound_effect>(c) || !call(c, a.call_average_move) || !getlife(c)) return false;
     if (c->z) return collis_off(c);
     if (!wrsndx(c, S::UPRCUT_L2)) return false;
     setmode(c, P::MODE_NORMAL);
@@ -838,7 +838,7 @@ bool hit_backhand(gsp_t *c)
 bool hit_earslap(gsp_t *c)
 {
     if (blocked(c)) return direct<block_hit_r>(c);
-    if (!call(c, a.triple_sound, {{A0, 0x43}}) || !getlife(c)) return false;
+    if (!call_cpp<play_sound_effect>(c, {{A0, 0x43}}) || !getlife(c)) return false;
     if (!c->z) {
         if (!wrsndx(c, S::HDBUTT_L2)) return false;
         setmode(c, P::MODE_NORMAL);
@@ -1432,7 +1432,7 @@ bool hit_napalm(gsp_t *c)
         facetbl(c, a.burn_tbl);
         if (!anim1a(c)) return false;
         wr_long(c, r[A13] + P::STATUS_FLAGS, r[A14] = rd_long(c, r[A13] + P::STATUS_FLAGS) | P::M_DEAD_ANIM);
-        if (!wrsndx(c, S::LBOWDROP_L1) || !wrsndx(c, S::LBOWDROP_L2) || !call(c, a.triple_sound, {{A0, 0x43}}))
+        if (!wrsndx(c, S::LBOWDROP_L1) || !wrsndx(c, S::LBOWDROP_L2) || !call_cpp<play_sound_effect>(c, {{A0, 0x43}}))
             return false;
     }
     return collis_off(c);
@@ -1459,10 +1459,11 @@ std::unordered_map<uint32_t, bool (*)(gsp_t *)> by_address;
 bool register_reactions(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_sound_effects(s);
     bind_getup_time(s);
     a = {s("MASTER_SOUND_TABLE"), s("DEFAULT_SOUND_TABLE"), s("hit_damage_pending"), s("block_hit"),
          s("block_hit_flail"),
-         s("DO_SCREAM"), s("triple_sound"), s("fall_back_tbl"), s("hitonground_tbl"), s("__blk229#knockdwn"),
+         s("DO_SCREAM"), s("fall_back_tbl"), s("hitonground_tbl"), s("__blk229#knockdwn"),
          s("__blk259#losebal")};
     a.rndper = s("RNDPER");
     bind_process_lists(s);

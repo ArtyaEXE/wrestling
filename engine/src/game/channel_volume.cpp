@@ -112,6 +112,14 @@ bool apply_master_volume(gsp_t *c, uint32_t level)
     return true;
 }
 
+bool set_master_volume(gsp_t *c)
+{
+    const auto original = c->r[A0];
+    if (!apply_master_volume(c, original & 255)) return false;
+    c->r[A0] = original;
+    return true;
+}
+
 bool register_channel_volume(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
@@ -124,10 +132,7 @@ bool register_channel_volume(const SymbolLookup &sym, std::string &error)
     if (!error.empty()) return false;
     const auto master = s("set_volume");
     if (!gsp_native_register_entry(master, [](gsp_t *c) {
-            const auto original = c->r[A0];
-            if (!apply_master_volume(c, original & 255)) return 1;
-            c->r[A0] = original;
-            return returns(c);
+            return set_master_volume(c) ? returns(c) : 1;
         }, "set_volume") ||
         !gsp_native_register_entry(title, play_theme_part<11>, "wmania_tune") ||
         !gsp_native_register_entry(theme.first, play_theme_part<14>, "wmania_tune: first repeat") ||

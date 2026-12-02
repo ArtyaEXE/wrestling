@@ -1,4 +1,5 @@
 // SELECT.ASM: the selection-screen parent and the pin-time check after a match.
+#include "game/display.h"
 #include "game/match_flow.h"
 #include "game/background.h"
 #include "game/sound_port.h"
@@ -13,7 +14,7 @@ namespace wwf::game {
 namespace {
 struct {
     uint32_t sleep, waiting, active, old_players, exit_now;
-    uint32_t status, saved_status, game_state, rumble, blank, unblank, display_on, speech, fade;
+    uint32_t status, saved_status, game_state, rumble, display_on, speech, fade;
     uint32_t flip, modules, background, matches, tune, tiles, timeout, rr_loss, cursor_count;
     uint32_t cursor, first_cursor, blink, total, round, timers, low_table, scores, check, entered;
     uint32_t wake_screen, wake_active, wake_final, wake_initials, screen_return, pin_return;
@@ -67,7 +68,7 @@ bool setup_background(gsp_t *c)
 int start_select(gsp_t *c)
 {
     wr_word(c, scene.rumble, 0);
-    if (!call(c, scene.blank)) return 1;
+    if (!set_game_display_blank(c, true)) return 1;
     wr_word(c, scene.speech, 0);
     return begin_screen_wipe(c, WipeCaller::select);
 }
@@ -97,7 +98,8 @@ int select_wiped(gsp_t *c)
 int show_select(gsp_t *c)
 {
     wr_word(c, scene.display_on, 1);
-    return call(c, scene.unblank, {{A0, 1}}) ? wait_active(c) : 1;
+    c->r[A0] = 1;
+    return set_game_display_blank(c, false) ? wait_active(c) : 1;
 }
 
 int finish_pin_check(gsp_t *c)
@@ -179,8 +181,7 @@ bool register_selection_wait(const SymbolLookup &sym, std::string &error)
     bind_ladder_match(s);
     bind_process_lists(s);
     scene = {s("PRCSLP"), s("are_we_waiting_f"), s("active_flag"), s("OLD_PSTATUS"),
-             s("blow_out"), s("PSTATUS"), s("TEMP_PSTATUS"), s("GAMSTATE"), s("royal_rumble"), s("display_blank"),
-             s("display_unblank"), s("DISPLAYON"), s("SPEECH_STARTED"), s("FADE_MASTER_VOL"),
+             s("blow_out"), s("PSTATUS"), s("TEMP_PSTATUS"), s("GAMSTATE"), s("royal_rumble"), s("DISPLAYON"), s("SPEECH_STARTED"), s("FADE_MASTER_VOL"),
              s("dpageflip"), s("BAKMODS"), s("__blk199#plyrsel_mod"), s("match_cnt"), s("wmania_tune"),
              s("display_croutons"), s("time_out"), s("rr_loss"), s("cursor_procs"), s("player_cursor"),
              s("kp_p1cursor"), s("blink_rndper"), s("total_matches"), s("current_round"), s("MATCH_TIMERS"),

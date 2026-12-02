@@ -1,4 +1,5 @@
 // ATTRACT.ASM: draw the DCS logo's rotating and falling groups into the current display page.
+#include "game/display.h"
 #include "game/cmos.h"
 #include "game/sound_port.h"
 #include "game/held_controls.h"
@@ -54,7 +55,7 @@ void copy_third_row(gsp_t *c)
 }
 
 struct {
-    uint32_t entry, blank, unblank, flip, sky, image, fade, display, loops, screen;
+    uint32_t entry, flip, sky, image, fade, display, loops, screen;
     uint32_t spin, fall, noop, stop, after, sleep, build_spin, hide, begin_poll, poll, build_fall, black, next_flash, wait;
 } scene;
 native::Probe rotating_table("DCS logo: prepare rotating groups"), falling_table("DCS logo: prepare falling groups"),
@@ -70,7 +71,7 @@ int delay(gsp_t *c, unsigned ticks, uint32_t wake)
 
 int open_logo(gsp_t *c)
 {
-    if (!call(c, scene.blank)) return 1;
+    if (!set_game_display_blank(c, true)) return 1;
     return begin_screen_wipe(c, WipeCaller::dcs_logo);
 }
 
@@ -92,7 +93,7 @@ int show_logo(gsp_t *c)
     if (!create(c, eq::game::FADE_PID, scene.fade)) return 1;
     c->r[A0] = 1;
     wr_word(c, scene.display, 1);
-    if (!call(c, scene.unblank)) return 1;
+    if (!set_game_display_blank(c, false)) return 1;
     c->r[A0] = rd_word(c, scene.loops);
     gsp_sub(c, c->r[A0], 2, 0);
     if (c->n ^ c->v) {
@@ -335,7 +336,7 @@ bool register_dcs_logo(const SymbolLookup &sym, std::string &error)
     bind_object_lists(s);
     bind_held_controls(s);
     bind_screen_wipe(s, WipeCaller::dcs_logo, "DCS_LOGO", "ATTRACT::DCS_LOGO.after_wipeout", show_logo);
-    scene = {s("DCS_LOGO"), s("display_blank"), s("display_unblank"), s("dpageflip"), s("IRQSKYE"), s("dcslogo"),
+    scene = {s("DCS_LOGO"), s("dpageflip"), s("IRQSKYE"), s("dcslogo"),
              s("fade_up"), s("DISPLAYON"), s("AMODE_LOOPS"), s("WHICH_SCREEN"),
              s("ADD_PIXEL_ROT"), s("ADD_PIXEL_VEL"), s("DUMRETS"), s("nobutn1"), s("SETUP_ALL_PIX2"), s("PRCSLP"),
              s("ATTRACT::NO_BANG.wake"), s("ATTRACT::NEXT_X_PIXEL2.wake1"), s("ATTRACT::NEXT_X_PIXEL2.wake2"),

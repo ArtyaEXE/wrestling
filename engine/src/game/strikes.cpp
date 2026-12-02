@@ -63,6 +63,7 @@ struct Prog {
 
 struct Addr {
     uint32_t get_opp_plyrmode, round_award, hold_reversal, opponent, punch, power_punch, power_kick, ignore, endless;
+    uint32_t walk, climb, bounce;
 } A;
 
 std::unordered_map<uint32_t, const Chain *> chains;
@@ -114,10 +115,13 @@ void nz(gsp_t *c, uint32_t v)
 
 bool call_move_routine(gsp_t *c, uint32_t address)
 {
+    if (address == A.walk) return call_cpp<execute_walk>(c);
+    if (address == A.climb) return call_cpp<climb_turnbuckle>(c);
+    if (address == A.bounce) return call_cpp<bounce_off_ropes>(c);
     if (address == A.round_award) return call_cpp<add_round_icons>(c);
     if (address == A.hold_reversal) return call_cpp<check_hold_reversal>(c);
     if (address == A.endless) return call_cpp<stop_endless_sound>(c);
-    if (progs.find(address) != progs.end()) {
+    if (progs.find(address) != progs.end() || chains.find(address) != chains.end()) {
         const Frame frame(c);
         return run_move(c,address);
     }
@@ -352,9 +356,17 @@ int entry(gsp_t *c)
 
 }  // namespace
 
+bool is_move_handler(uint32_t address)
+{
+    const auto *handler = gsp_native_find_entry(address);
+    return handler && handler->fn == entry;
+}
+
 bool register_strikes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_walk(s);
+    bind_turnbuckle(s);
     bind_sound_effects(s);
     bind_award_icons(s);
     bind_endless_sound(s);
@@ -362,7 +374,8 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
     bind_process_ptrs(s);
     bind_input_direction(s);
     A = {s("get_opp_plyrmode"),s("round_award"),s("bozo_check"),s("get_opp_process"),
-         s("get_punch_dtime"),s("get_powerp_dtime"),s("get_powerk_dtime"),s("ck_ignore"),s("FIND_AND_KILL_ENDLESS")};
+         s("get_punch_dtime"),s("get_powerp_dtime"),s("get_powerk_dtime"),s("ck_ignore"),s("FIND_AND_KILL_ENDLESS"),
+         s("execute_walk"),s("climb_turnbuckle"),s("bounce_off_ropes")};
     if (!error.empty()) return false;
     for (const Chain &k : kChains) chains[k.addr] = &k;
     for (const Prog &p : kProgs) progs[p.addr] = &p;

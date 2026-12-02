@@ -1,4 +1,5 @@
 // FIREWORK.ASM and STORIES.ASM: the title celebration and the winner's illustrated story.
+#include "game/crowd_tracks.h"
 #include "game/match_flow.h"
 #include "game/background.h"
 #include "game/display.h"
@@ -17,7 +18,7 @@ namespace G = eq::game;
 namespace D = eq::display;
 struct {
     uint32_t fade, up, knock, fizzle, bog, crowd, flare;
-    uint32_t pan, camera, burst, cheer, sleep, after, dark;
+    uint32_t pan, camera, burst, sleep, after, dark;
     uint32_t white, pan_wake, burst_wake, cheer_wake, end_wake;
 } fire;
 struct {
@@ -113,7 +114,7 @@ int cheer_crowd(gsp_t *c)
     }
     for (int reg = A0; reg <= A9; ++reg)
         gsp_push(c, c->r[reg]);
-    if (!call(c, fire.cheer, {{A3, 1}})) return 1;
+    if (!call_cpp<crowd_cheer>(c, {{A3, 1}})) return 1;
     for (int reg = A9; reg >= A0; --reg)
         c->r[reg] = gsp_pop(c);
     return sleep(c, fire.sleep, 15, fire.cheer_wake);
@@ -294,6 +295,7 @@ int start_winner_story(gsp_t *c)
 bool register_celebration(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_crowd_cheer(s);
     fire = {s("fade_down"),
             s("fade_up"),
             s("knockout_drones"),
@@ -304,7 +306,6 @@ bool register_celebration(const SymbolLookup &sym, std::string &error)
             s("pan_down"),
             s("pan_around"),
             s("__blk185#animate_fwexp"),
-            s("crowd_cheer"),
             s("PRCSLP"),
             s("panning_points"),
             s("FIREWORK::do_fireworks.wake"),

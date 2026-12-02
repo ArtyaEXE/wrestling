@@ -1,5 +1,7 @@
 // SELECT.ASM: the match time for the pin speed table (calc_match_time_*), Howard's line when initials are entered
 // (howard_wins), the wrestler's name called on the select screen, the croutons, and GAME OVER (do_game_over).
+#include "game/text_render.h"
+#include "game/display.h"
 #include "game/decimal.h"
 #include "game/cmos.h"
 #include "game/sound_port.h"
@@ -17,8 +19,8 @@ namespace P = eq::plyr;
 struct {
     uint32_t match_time, end_time, start_time, timers, speech, is_final, winners, congrats, prcslp, sucide,
         next_queue, current_queue, which_speech, howard_wake, name_wake[3], positions, pictures, init_ladder, rr_loss,
-        pstatus, gamstate, blank, wipeout, after_wipeout, generic, after_generic, setup, objid, print_c2, lines[2],
-        words[2], over_wake[2], fade, unblank, fraction, icons, attract;
+        pstatus, gamstate, wipeout, after_wipeout, generic, after_generic, objid, lines[2],
+        words[2], over_wake[2], fade, fraction, icons, attract;
 } a;
 
 native::Probe time_drone("calc_match_time_2: a drone"), time_slow("calc_match_time_2: too slow for the table"),
@@ -207,7 +209,7 @@ int game_over(gsp_t *c)
     wr_word(c, a.gamstate, r[A14]);
     r[A14] = G::GAMEOVER_PID;
     wr_word(c, r[A13] + eq::mproc::PROCID, r[A14]);
-    if (!call(c, a.blank)) return 1;
+    if (!set_game_display_blank(c, true)) return 1;
     gsp_push(c, a.after_wipeout);
     c->pc = a.wipeout;
     return 1;
@@ -224,11 +226,11 @@ int game_over_shown(gsp_t *c)
 {
     auto &r = c->r;
     for (int i = 0; i < 2; ++i) {
-        if (!call(c, a.setup, {{A2, a.lines[i]}})) return 1;
+        if (!call_cpp<setup_message>(c, {{A2, a.lines[i]}})) return 1;
         r[A0] = G::CLSNEUT | G::TYPTEXT | G::SUBMES1;
         wr_word(c, a.objid, r[A0]);
         r[A4] = a.words[i];
-        if (!call(c, a.print_c2)) return 1;
+        if (!call_cpp<print_centered_text>(c)) return 1;
     }
     return sleep(c, a.prcslp, 1, a.over_wake[0]);
 }
@@ -238,7 +240,7 @@ int game_over_fade(gsp_t *c)
     auto &r = c->r;
     r[A11] = 0xFFFFFFFFu;
     r[A8] = 100;
-    if (!create(c, G::FADE_PID, a.fade) || !call(c, a.unblank)) return 1;
+    if (!create(c, G::FADE_PID, a.fade) || !set_game_display_blank(c, false)) return 1;
     return sleep(c, a.prcslp, eq::display::TSEC * 4, a.over_wake[1]);
 }
 
@@ -293,6 +295,7 @@ int entry(gsp_t *c)
 bool register_select_misc(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_text_render(s);
     bind_object_lists(s);
     bind_process_lists(s);
     a.match_time = s("match_time");
@@ -319,14 +322,11 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
     a.rr_loss = s("rr_loss");
     a.pstatus = s("PSTATUS");
     a.gamstate = s("GAMSTATE");
-    a.blank = s("display_blank");
     a.wipeout = s("WIPEOUT");
     a.after_wipeout = s("SELECT::do_game_over.after_wipeout");
     a.generic = s("GENERIC_DISPLAY");
     a.after_generic = s("SELECT::do_game_over.after_generic_display");
-    a.setup = s("setup_message");
     a.objid = s("mess_objid");
-    a.print_c2 = s("print_string_C2");
     a.lines[0] = s("SELECT::LN1b_setup");
     a.lines[1] = s("SELECT::LN2b_setup");
     a.words[0] = s("__blk260#str_game");
@@ -334,7 +334,6 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
     a.over_wake[0] = s("SELECT::do_game_over.wake1");
     a.over_wake[1] = s("SELECT::do_game_over.wake2");
     a.fade = s("FADE_MASTER_VOL");
-    a.unblank = s("display_unblank");
     a.fraction = s("C_FRAC");
     a.icons = s("clear_icon_total");
     a.attract = s("attract_mode");

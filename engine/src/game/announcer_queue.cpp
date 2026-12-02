@@ -1,4 +1,5 @@
 // DCSSOUND.ASM: the announcer queue and crowd response processes.
+#include "game/crowd_tracks.h"
 #include "game/sound_effects.h"
 #include "game/sound_port.h"
 #include "game/announcer_voice.h"
@@ -37,7 +38,7 @@ Commentary events[] = {
 };
 native::Probe voice_busy("IF_SILENT_ADD_VOICE: waiting or speaking"), invalid_clip("ADD_VOICE: out of range"),
               final_slot("ADD_VOICE: wrap write pointer"), rope_clip("MAYBE_BOUNCE_ROPE: request voice");
-struct { uint32_t flag, dummy, wake, die, cheer; } crowd;
+struct { uint32_t flag, dummy, wake, die; } crowd;
 native::Probe crowd_start("DO_CROWD_ANYWAY: play crowd clip"), crowd_busy("DO_CROWD_ANYWAY: crowd clip still playing"),
               crowd_marker("CROWD_DUMMY: timed marker"), marker_done("CROWD_DUMMY: marker expired");
 native::Probe idle("ANNOUNCE_VOICE: nothing queued"), skip("ANNOUNCE_VOICE: negative queue entry"),
@@ -106,7 +107,7 @@ bool play_crowd_response(gsp_t *c)
     r[A3] = observed(c, rd_word(c, r[A0] + 32));
     c->z = (r[A3] & eq::game::C_RANDOM) == 0;
     if (!c->z) r[A4] = observed(c, rd_word(c, r[A0] + 48));
-    if (!call(c, crowd.cheer)) return false;
+    if (!call_cpp<crowd_cheer>(c)) return false;
     for (int reg : {A5,A3,A1,A0}) c->r[reg]=gsp_pop(c);
     return true;
 }
@@ -498,7 +499,8 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
              s("PRCSLP"), s("PRCLSP"), s("DCSSOUND::NO_RESET_QUEUE2.wake"), s("DCSSOUND::DO_TRIPLE_SOUND.wake")};
     bind_voice_queue(s);
     bind_process_lists(s);
-    crowd = {s("crowd_dummy_exists"), s("CROWD_DUMMY"), s("DCSSOUND::CROWD_DUMMY.wake"), s("SUCIDE"), s("crowd_cheer")};
+    bind_crowd_cheer(s);
+    crowd = {s("crowd_dummy_exists"), s("CROWD_DUMMY"), s("DCSSOUND::CROWD_DUMMY.wake"), s("SUCIDE")};
     lineup = {s("MATCHUP_TAB"), s("SQUARED_TAB"), s("VERSUS_TAB"), s("WHICH_WRESTLER"),
               s("index1"), s("index2"), s("PSTATUS"), s("process_ptrs")};
     const auto intro = s("VINCE_START_GAME");

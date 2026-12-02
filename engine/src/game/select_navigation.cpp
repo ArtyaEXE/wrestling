@@ -1,10 +1,11 @@
 // SELECT.ASM: manual and random navigation on the four-row, two-column wrestler grid.
+#include "game/text_render.h"
 #include "game/select_navigation.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
-struct { uint32_t setup, print, object_id, message, layout[2]; } grid;
+struct { uint32_t object_id, message, layout[2]; } grid;
 native::Probe edge("select: cursor blocked at grid edge"), homing("select: random cursor seeks its target");
 
 uint32_t roll(gsp_t *c, uint32_t maximum)
@@ -63,10 +64,10 @@ CursorAction step_random_cursor(gsp_t *c)
 bool begin_random_selection(gsp_t *c)
 {
     const bool second = c->r[A10] != 0;
-    if (!call(c, grid.setup, {{A2, grid.layout[second]}})) return false;
+    if (!call_cpp<setup_message>(c, {{A2, grid.layout[second]}})) return false;
     const auto id = eq::game::TYPTEXT | (second ? eq::game::SUBMES2 : eq::game::SUBMES1);
     wr_word(c, grid.object_id, id);
-    if (!call(c, grid.print, {{A0, id}, {A4, grid.message}})) return false;
+    if (!call_cpp<print_centered_text>(c, {{A0, id}, {A4, grid.message}})) return false;
     wr_word(c, c->r[A13] + kSelectDestination, roll(c, 7));
     c->r[A6] = 5;
     c->r[A7] = 14;
@@ -76,7 +77,8 @@ bool begin_random_selection(gsp_t *c)
 bool register_select_navigation(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    grid = {s("setup_message"), s("print_string_C2"), s("mess_objid"), s("__blk260#message_string"),
+    bind_text_render(s);
+    grid = {s("mess_objid"), s("__blk260#message_string"),
             {s("__blk260#message_setup"), s("__blk260#message_setup2")}};
     return error.empty();
 }

@@ -13,6 +13,7 @@
 #include "game/ropes.h"
 #include "game/animation_motion.h"
 #include "game/animation_checks.h"
+#include "game/sequence_handlers.h"
 #include "game/climb.h"
 #include "game/sound_port.h"
 #include "game/held_controls.h"
@@ -434,7 +435,7 @@ struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 52> callbacks;
+std::array<AnimationCallback, 54> callbacks;
 
 struct {
     uint32_t child, wake, sleep_entry, suicide;
@@ -478,7 +479,8 @@ Next ani_code(gsp_t *c)
     else if (is_move_handler(target)) {
         const Frame depth(c);
         ok = run_move(c, target);
-    } else ok = call(c, target);
+    } else if (const auto sequence = sequence_callback(target)) ok = sequence(c);
+    else ok = call(c, target);
     r[A10] = restore_register(c);
     return ok ? Next::Cmd : Next::Exit;
 }
@@ -2382,6 +2384,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     bind_match_roster(s);
     bind_rope_commands(s);
     bind_block_sounds(s);
+    bind_wrestler_screams(s);
     bind_move_comments(s);
     bind_award_icons(s);
     bind_voice_queue(s);
@@ -2400,6 +2403,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
          s("PCNT"), s("__blk480#ok"), s("__blk480#ok2")};
     bind_animation_motion(s);
     bind_animation_checks(s);
+    bind_sequence_callbacks(s);
     bind_held_controls(s);
     bind_process_lists(s);
     bind_process_ptrs(s);
@@ -2442,6 +2446,8 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"HIT_THE_MAT", invoke_callback<play_heavy_landing>}, {"WALK_SOUND", invoke_callback<play_walking_step>},
         {"CALL_MISSES", invoke_callback<move_comment<MoveComment::miss>>},
         {"CALL_ANI_AVERAGE_MOVE", invoke_callback<announce_animation_move>},
+        {"DO_SCREAM", invoke_callback<play_wrestler_scream>},
+        {"MAKE_HIM_SCREAM", invoke_callback<play_opponent_scream>},
         {"DO_BLOCKED", invoke_callback<play_block_voice>},
         {"DO_FLAME_SND", invoke_callback<play_flame_sound>, entry<play_flame_sound>},
         {"SMALL_RUN", invoke_callback<play_running_step>}, {"SMALL_BOUNCE", invoke_callback<play_small_bounce>},

@@ -141,10 +141,18 @@ int check_resolution()
                          !register_life_data(sym, error) || !register_reactions(sym, error))) {
                 std::fprintf(stderr,"%s\n",error.c_str()); return 2;
             }
+            gsp_block_profile meter_entry{};
+            if (port) {
+                meter_entry.start = ditch;
+                meter_entry.user = &c;
+                meter_entry.started = [](void *user) { gsp_trace_insn(static_cast<gsp_t *>(user), ditch); };
+                c.block_profile = &meter_entry;
+            }
             if (!call(&c, entry) || (port && !gsp_native_find(entry)->calls)) {
                 std::fprintf(stderr,"wrestler_hit stopped, trial %d pc %08x\n", t, c.pc);
                 return port ? 1 : 2;
             }
+            c.block_profile = nullptr;
             if (port) {
                 const auto &reference = observations[0];
                 const bool disabled = (rd_word(&c, attacker + P::ANIMODE) & eq::anim::MODE_CHECKHIT) == 0;

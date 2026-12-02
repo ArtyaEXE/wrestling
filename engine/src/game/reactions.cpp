@@ -31,7 +31,7 @@ namespace G = eq::game;
 
 struct {
     uint32_t master, defaults, damage_pending;
-    uint32_t block_hit, block_hit_flail, do_scream;
+    uint32_t block_hit, block_hit_flail;
     uint32_t fall_back_tbl, hitonground_tbl, knockdwn_tbl, losebal_tbl;
     uint32_t rndper, face_hit_process,
         shaker2, head_hit2_tbl, knee_hit_tbl, quick_knee_tbl, knockdwn4_tbl, spin_head_tbl,
@@ -39,7 +39,7 @@ struct {
         lex_flying_ground_punch;
     uint32_t new_victim_movedir, xferproc, slide_offscr, wres_slave_anim, pcnt, run_losebal_tbl, bncoff_tbl,
         bncoff_dizzy_tbl, backhand_head_tbl, earslap_head_tbl, get_buzz_tbl, haymaker_fall_tbl;
-    uint32_t ditch_getup_meter, goto_stand_anim, aborted_attach_anim, hitblock_tbl, hitblock_flail_tbl,
+    uint32_t ditch_meter_entry, goto_stand_anim, aborted_attach_anim, hitblock_tbl, hitblock_flail_tbl,
         head_hit_tbl, body_hit_tbl, fall_back_tbukl_tbl, punch_losebal_tbl, lex_flying_kick, lex_super_kick,
         spdkik_head_tbl, spdkik2_fall_tbl, burn_tbl;
 } a;
@@ -272,7 +272,7 @@ bool hit_lbowdrop(gsp_t *c)
 bool hit_blbowdrop(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call(c, a.do_scream)) return false;
+    if (!call_cpp<play_wrestler_scream>(c)) return false;
     if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !wrsndx(c, S::LBOWDROP_L1) ||
         !wrsndx(c, S::LBOWDROP_L2) || !collis_off(c))
         return false;
@@ -399,7 +399,7 @@ bool hit_bigboot(gsp_t *c)
         native::hit(p_face);
         if (!call_cpp<queue_face_hit>(c) || !getlife(c)) return false;
         if (!c->z) {
-            if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !call(c, a.do_scream)) return false;
+            if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !call_cpp<play_wrestler_scream>(c)) return false;
             setmode(c, P::MODE_NORMAL);
             face24tbl(c, a.head_hit2_tbl);
             if (!anim1a(c)) return false;
@@ -503,7 +503,7 @@ bool hit_buttstomp(gsp_t *c)
     if (!anim1a(c)) return false;
     r[A0] = rd_long(c, r[A10] + P::ANIBASE);
     if (r[A0] == a.shn_combo_run_stomp || r[A0] == a.shn_run_stomp) {
-        if (!call(c, a.do_scream)) return false;
+        if (!call_cpp<play_wrestler_scream>(c)) return false;
     } else if (!wrsndx(c, S::LBOWDROP_L1) || !wrsndx(c, S::LBOWDROP_L2) || !call_cpp<play_sound_effect>(c, {{A0, 0x43}})) {
         return false;
     }
@@ -524,14 +524,14 @@ bool hit_buttstomp(gsp_t *c)
 bool hit_bstomp(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call(c, a.do_scream) || !collis_off(c)) return false;
+    if (!call_cpp<play_wrestler_scream>(c) || !collis_off(c)) return false;
     r[A0] = my(c, P::PLYRMODE);
     if ((gsp_sub(c, r[A0], P::MODE_ONGROUND, 0), c->z) || (gsp_sub(c, r[A0], P::MODE_DEAD, 0), c->z)) {
         native::hit(p_ground);
         facetbl(c, a.hitonground_tbl);
         return anim1a(c) && collis_off(c);
     }
-    if (!call(c, a.do_scream) || !call_cpp<play_sound_effect>(c, {{A0, 0x43}}) || !call_cpp<set_getup_time>(c)) return false;
+    if (!call_cpp<play_wrestler_scream>(c) || !call_cpp<play_sound_effect>(c, {{A0, 0x43}}) || !call_cpp<set_getup_time>(c)) return false;
     setmode(c, P::MODE_NORMAL);
     bool down = !high_up(c);
     if (!down) {
@@ -566,7 +566,7 @@ bool hit_bstomp2(gsp_t *c)
     } else if ((gsp_sub(c, r[A0], P::MODE_ONGROUND, 0), c->z) || (gsp_sub(c, r[A0], P::MODE_DEAD, 0), c->z)) {
         return collis_off(c);
     }
-    if (!call_cpp<set_getup_time>(c) || !call(c, a.do_scream) || !call_cpp<play_sound_effect>(c, {{A0, 0x43}}) ||
+    if (!call_cpp<set_getup_time>(c) || !call_cpp<play_wrestler_scream>(c) || !call_cpp<play_sound_effect>(c, {{A0, 0x43}}) ||
         !call_cpp<move_comment<MoveComment::nasty>>(c))
         return false;
     facetbl(c, a.knockdwn4_tbl);
@@ -944,7 +944,10 @@ bool hit_stuff(gsp_t *c)
     r[A0] = my(c, P::PLYRMODE);
     if ((gsp_sub(c, r[A0], P::MODE_BOUNCING, 0), c->z) || (gsp_sub(c, r[A0], P::MODE_RUNNING, 0), c->z)) {
         native::hit(p_ditch_meter);
-        if (!call(c, a.ditch_getup_meter)) return false;
+        // A gated trace can start at this entry even when the CPU never dispatches it.
+        const auto *profile = c->block_profile;
+        if (profile && profile->start == a.ditch_meter_entry && profile->started) profile->started(profile->user);
+        if (!call_cpp<hide_getup_meter>(c)) return false;
     }
     wr_word(c, r[A13] + P::RUN_TIME, r[A0] = 0);
     if ((r[A0] = rd_long(c, r[A13] + P::ATTACH_PROC)) == 0) {
@@ -1070,7 +1073,7 @@ bool hit_tomb(gsp_t *c)
     if (blocked(c)) return direct<block_hit_flail_r>(c);
     if (!call_cpp<queue_face_hit>(c) || !getlife(c)) return false;
     if (c->z) return collis_off(c);
-    if (!call(c, a.do_scream)) return false;
+    if (!call_cpp<play_wrestler_scream>(c)) return false;
     r[A14] = my(c, P::PLYRMODE);
     if ((gsp_sub(c, r[A14], P::MODE_ONGROUND, 0), c->z) || (gsp_sub(c, r[A14], P::MODE_DEAD, 0), c->z)) {
         native::hit(p_ground);
@@ -1240,7 +1243,7 @@ bool wrestler_hit_special(gsp_t *c)
             r[A14] = 1;
             wr_word(c, r[A0] + P::USR_VAR2, r[A4]);  // (a4, not a14: as in the original)
         } else {
-            if (!call(c, a.do_scream)) return false;
+            if (!call_cpp<play_wrestler_scream>(c)) return false;
             r[A0] = 0u - D::D_SALT;
             r[A1] = my(c, P::PLYRNUM);
             if (!call_cpp<adjust_health>(c)) return false;
@@ -1304,7 +1307,7 @@ bool wrestler_hit_special(gsp_t *c)
     wr_long(c, r[A13] + P::OBJ_XVEL, r[A0]);
     wr_long(c, r[A13] + P::OBJ_YVEL, r[A0] = 0x00030000u);
     wr_long(c, r[A13] + P::OBJ_ZVEL, r[A0] = 0);
-    return call(c, a.do_scream);
+    return call_cpp<play_wrestler_scream>(c);
 }
 
 // ANI_CODE of xxx_aborted_attach_anim: the status bit set if he is dead or bound to die.
@@ -1464,11 +1467,13 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_block_sounds(s);
+    bind_wrestler_screams(s);
     bind_move_comments(s);
     bind_getup_time(s);
+    bind_getup_control(s);
     a = {s("MASTER_SOUND_TABLE"), s("DEFAULT_SOUND_TABLE"), s("hit_damage_pending"), s("block_hit"),
          s("block_hit_flail"),
-         s("DO_SCREAM"), s("fall_back_tbl"), s("hitonground_tbl"), s("__blk229#knockdwn"),
+         s("fall_back_tbl"), s("hitonground_tbl"), s("__blk229#knockdwn"),
          s("__blk259#losebal")};
     a.rndper = s("RNDPER");
     bind_process_lists(s);
@@ -1499,7 +1504,7 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     a.earslap_head_tbl = s("__blk244#head_hit2");
     a.get_buzz_tbl = s("__blk255#get_buzz");
     a.haymaker_fall_tbl = s("__blk270#fall_back");
-    a.ditch_getup_meter = s("ditch_getup_meter");
+    a.ditch_meter_entry = s("ditch_getup_meter");
     a.goto_stand_anim = s("xxx_goto_stand_anim");
     a.aborted_attach_anim = s("xxx_aborted_attach_anim");
     a.hitblock_tbl = s("hitblock_tbl");

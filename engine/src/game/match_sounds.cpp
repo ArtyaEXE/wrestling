@@ -18,15 +18,15 @@ int wail(gsp_t *c)
     return call_cpp<play_sound_effect>(c, {{A0, rd_word(c, c->r[A1])}}) ? returns(c) : 1;
 }
 
-int scream(gsp_t *c, uint32_t wrestler_process)
+bool scream(gsp_t *c, uint32_t wrestler_process)
 {
     auto &r = c->r;
     r[A3] = sounds.scream + rd_word(c, wrestler_process + eq::plyr::WRESTLERNUM) * 64;
     r[A3] += draw_zero_to(c, 3) * 16;
     r[A0] = rd_word(c, r[A3]);
     set_result_flags(c, r[A0]);
-    if (r[A0] && !call_cpp<play_sound_effect>(c)) return 1;
-    return returns(c);
+    if (r[A0] && !call_cpp<play_sound_effect>(c)) return false;
+    return true;
 }
 
 int endless_voice(gsp_t *c, uint32_t process, uint32_t clips)
@@ -130,10 +130,30 @@ int chance_comment(gsp_t *c)
 }
 } // namespace
 
+bool cancel_pin_prompt(gsp_t *c)
+{
+    return call_cpp<remove_masked_processes>(c, {{A0, eq::game::PIN_HIM_PID}, {A1, ~0u}});
+}
+
 void bind_next_round_voice(const Symbols &s)
 {
     sounds.round = s("RAND_START_2_3");
     bind_voice_queue(s);
+}
+
+void bind_wrestler_screams(const Symbols &s)
+{
+    sounds.scream = s("WHICH_SCREAM");
+    bind_random(s);
+    bind_sound_effects(s);
+}
+
+bool play_wrestler_scream(gsp_t *c) { return scream(c, c->r[A13]); }
+
+bool play_opponent_scream(gsp_t *c)
+{
+    c->r[A4] = rd_long(c, c->r[A13] + eq::plyr::WHOIHIT);
+    return scream(c, c->r[A4]);
 }
 
 void bind_block_sounds(const Symbols &s)
@@ -190,11 +210,8 @@ bool register_match_sounds(const Symbols &s)
         {"DO_NONO", [](gsp_t *c) {
             return endless_voice(c, rd_long(c, c->r[A13] + eq::plyr::ATTACH_PROC), sounds.no);
         }},
-        {"DO_SCREAM", [](gsp_t *c) { return scream(c, c->r[A13]); }},
-        {"MAKE_HIM_SCREAM", [](gsp_t *c) {
-            c->r[A4] = rd_long(c, c->r[A13] + eq::plyr::WHOIHIT);
-            return scream(c, c->r[A4]);
-        }},
+        {"DO_SCREAM", [](gsp_t *c) { return play_wrestler_scream(c) ? returns(c) : 1; }},
+        {"MAKE_HIM_SCREAM", [](gsp_t *c) { return play_opponent_scream(c) ? returns(c) : 1; }},
         {"DO_WAIL", wail},
         {"GOUGE_SOUND", [](gsp_t *c) {
             return call_cpp<play_sound_effect>(c, {{A0, 0xa9}}) ? returns(c) : 1;
@@ -231,7 +248,7 @@ bool register_match_sounds(const Symbols &s)
             return die(c, sounds.die);
         }},
         {"KILL_PIN_HIM", [](gsp_t *c) {
-            return call_cpp<remove_masked_processes>(c, {{A0, eq::game::PIN_HIM_PID}, {A1, ~0u}}) ? returns(c) : 1;
+            return cancel_pin_prompt(c) ? returns(c) : 1;
         }},
         {"KILL_ALL_CHANNELS", [](gsp_t *c) { return stop_sound_channels(c) ? returns(c) : 1; }}
     };

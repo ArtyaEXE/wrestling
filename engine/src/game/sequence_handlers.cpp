@@ -1,7 +1,7 @@
 // The wrestlers' sequence modules (*SEQ*.ASM): the ANI_CODE handlers their scripts call that are not made of the
 // move steps (xmoves) - sounds for another wrestler, the smoke and sparks of Doink, and the like.
 #include "game/palette.h"
-#include "game/game.h"
+#include "game/sequence_handlers.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/sound_effects.h"
@@ -23,7 +23,7 @@ struct {
     uint32_t body_smoke, smokepuff, hand_sparks, one_spark, smoke_lists, x_tbl, y_tbl, smoke_image, spark_image,
         spark_list;
     uint32_t smoke_made, spark_made, body_wake, puff_wake, hands_wake, spark_wake;
-    uint32_t blue, announce, kill_pin, move_name, opp_process, ropes[2], opp_xvel[2], spirit_pull,
+    uint32_t blue, announce, move_name, ropes[2], opp_xvel[2], spirit_pull,
         spirit_push, salt;
 } a;
 
@@ -348,7 +348,7 @@ bool win_announce(gsp_t *c)
     native::hit(p_win);
     save_register(c, r[A10]);
     r[A10] = r[A13];
-    if (!create(c, G::ANNC_PID, a.announce) || !call(c, a.kill_pin)) return false;
+    if (!create(c, G::ANNC_PID, a.announce) || !call_cpp<cancel_pin_prompt>(c)) return false;
     r[A10] = restore_register(c);
     return true;
 }
@@ -370,7 +370,7 @@ bool zvel_to_opponent(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(p_zvel);
-    if (!call(c, a.opp_process)) return false;
+    get_opp_process(c);
     r[A14] = rd_word(c, r[A0] + P::OBJ_XPOSINT);
     const auto t = gsp_sub(c, rd_word(c, r[A13] + P::OBJ_XPOSINT), r[A14], 0);
     c->n = t >> 31;  // ABS: N from the source, Z and V from the result
@@ -437,11 +437,64 @@ int entry(gsp_t *c)
 {
     return F(c) && !c->stop ? returns(c) : 1;
 }
+struct ScriptHandler {
+    const char *name;
+    SequenceCallback invoke;
+    gsp_native_fn legacy_entry;
+    uint32_t address;
+};
+
+template <bool (*Routine)(gsp_t *)>
+bool run_script_handler(gsp_t *c)
+{
+    return Routine(c) && !c->stop;
+}
+
+template <bool (*Routine)(gsp_t *)>
+constexpr ScriptHandler script_handler(const char *name)
+{
+    return {name, [](gsp_t *c) { return call_cpp<run_script_handler<Routine>>(c); }, entry<Routine>, 0};
+}
+
+ScriptHandler handlers[] = {
+    script_handler<impact_sound<false>>("HRTSEQ4::impact_sound"),
+    script_handler<impact_sound<false>>("RZRSEQ3::impact_sound"),
+    script_handler<impact_sound<true>>("YOKSEQ3::impact_sound"),
+    script_handler<grunt>("SHNSEQ2::DO_GRUNT"),
+    script_handler<start_smoke>("DNKSEQ3::start_smoke"),
+    script_handler<start_sparks>("start_sparks"),
+    script_handler<optimal_position>("SET_OPTIMAL_POSITION"),
+    script_handler<palette<true>>("set_skeleton_pal"),
+    script_handler<palette<false>>("set_my_pal"),
+    script_handler<new_position>("__blk576#usea0"),
+    script_handler<snap_to_ground>("__blk624#hit_ground"),
+    script_handler<burn_palette<true>>("__blk624#set_pal"),
+    script_handler<burn_palette<false>>("__blk624#restore_pal"),
+    script_handler<win_announce>("win_announce"),
+    script_handler<ddt_name>("draw_ddt_name"),
+    script_handler<zvel_to_opponent>("__blk1214#set_zvel"),
+    script_handler<target_turnbuckle>("tgt_tbukl"),
+    script_handler<merge_xvels<0>>("__blk367#merge_xvels"),
+    script_handler<merge_xvels<1>>("__blk1445#merge_xvels"),
+    script_handler<special_process<0>>("__blk240#fireball"),
+    script_handler<special_process<1>>("__blk264#fireball"),
+    script_handler<special_process<2>>("__blk1588#do_salt"),
+};
 }  // namespace
 
-bool register_sequence_handlers(const SymbolLookup &sym, std::string &error)
+SequenceCallback sequence_callback(uint32_t address)
 {
-    const Symbols s{sym, error};
+    if (address)
+        for (const auto &handler : handlers)
+            if (handler.address == address) return handler.invoke;
+    return nullptr;
+}
+
+void bind_sequence_callbacks(const Symbols &s)
+{
+    bind_process_lists(s);
+    bind_process_ptrs(s);
+    bind_sound_effects(s);
     bind_palette_allocation(s);
     a.master = s("MASTER_SOUND_TABLE");
     a.defaults = s("DEFAULT_SOUND_TABLE");
@@ -472,9 +525,7 @@ bool register_sequence_handlers(const SymbolLookup &sym, std::string &error)
     a.spark_wake = s("DNKSEQ3::__blk1091.noani.wake");
     a.blue = s("BAMBLU_P");
     a.announce = s("announce_rnd_winner");
-    a.kill_pin = s("KILL_PIN_HIM");
     a.move_name = s("MOVE_NAME_ANNC");
-    a.opp_process = s("get_opp_process");
     a.ropes[0] = s("vln_right_rope");
     a.ropes[1] = s("vln_left_rope");
     a.opp_xvel[0] = s("__blk367#opp_xvel");
@@ -482,14 +533,21 @@ bool register_sequence_handlers(const SymbolLookup &sym, std::string &error)
     a.spirit_pull = s("SPECIAL::und_spirit_pull");
     a.spirit_push = s("SPECIAL::und_spirit_push");
     a.salt = s("yok_salt_spray");
+    for (auto &handler : handlers) handler.address = s(handler.name);
+}
+
+bool register_sequence_handlers(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_sequence_callbacks(s);
     if (!error.empty()) return false;
+    for (const auto &handler : handlers) {
+        if (!gsp_native_register_entry(handler.address, handler.legacy_entry, handler.name)) {
+            error = std::string("cannot register ") + handler.name;
+            return false;
+        }
+    }
     const std::pair<const char *, gsp_native_fn> entries[] = {
-        {"HRTSEQ4::impact_sound", entry<impact_sound<false>>},
-        {"RZRSEQ3::impact_sound", entry<impact_sound<false>>},
-        {"YOKSEQ3::impact_sound", entry<impact_sound<true>>},
-        {"SHNSEQ2::DO_GRUNT", entry<grunt>},
-        {"DNKSEQ3::start_smoke", entry<start_smoke>},
-        {"start_sparks", entry<start_sparks>},
         {"DNKSEQ3::body_smoke", body_smoke},
         {"DNKSEQ3::__blk1041.lp.wake", body_smoke_wake},
         {"DNKSEQ3::smokepuff", smokepuff},
@@ -498,22 +556,6 @@ bool register_sequence_handlers(const SymbolLookup &sym, std::string &error)
         {"DNKSEQ3::__blk1085.lp.wake", hand_sparks_wake},
         {"one_spark", one_spark},
         {"DNKSEQ3::__blk1091.noani.wake", spark_wake},
-        {"SET_OPTIMAL_POSITION", entry<optimal_position>},
-        {"set_skeleton_pal", entry<palette<true>>},
-        {"set_my_pal", entry<palette<false>>},
-        {"__blk576#usea0", entry<new_position>},
-        {"__blk624#hit_ground", entry<snap_to_ground>},
-        {"__blk624#set_pal", entry<burn_palette<true>>},
-        {"__blk624#restore_pal", entry<burn_palette<false>>},
-        {"win_announce", entry<win_announce>},
-        {"draw_ddt_name", entry<ddt_name>},
-        {"__blk1214#set_zvel", entry<zvel_to_opponent>},
-        {"tgt_tbukl", entry<target_turnbuckle>},
-        {"__blk367#merge_xvels", entry<merge_xvels<0>>},
-        {"__blk1445#merge_xvels", entry<merge_xvels<1>>},
-        {"__blk240#fireball", entry<special_process<0>>},
-        {"__blk264#fireball", entry<special_process<1>>},
-        {"__blk1588#do_salt", entry<special_process<2>>},
     };
     for (const auto &[name, fn] : entries) {
         const auto address = s(name);

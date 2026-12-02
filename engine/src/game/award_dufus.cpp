@@ -25,7 +25,7 @@ struct {
     uint32_t prcslp, sucide, active, pstatus, finishing, ok_to_die, boxes_on;
     uint32_t bicons[2], streaks[2], totals[2], progress, width, skill, flags[2], objects[2], messages, box,
         palettes[2];
-    uint32_t get_bonus_icons, audit_icons, display, flash;
+    uint32_t audit_icons, display, flash;
     uint32_t bonus_made, icon_made, bonus_deleted, progress_made, progress_deleted, text_made, box_made,
         box_deleted[2], after_retp;
     uint32_t finish_wake, created_wake, min_wake, wait_wake, zoom_wake, flash_wake[2], done_wake;
@@ -128,7 +128,7 @@ bool bonus_icons(gsp_t *c)
         native::hit(p_bonus);
         if (!call(c, a.audit_icons)) return false;  // TODO(6.3): cut, cabinet audit (AUD_PnICONMAX)
         if (p) r[A0] = pos(321);
-        if (!call(c, a.get_bonus_icons)) return false;
+        if (!call_cpp<prepare_icon_strip>(c)) return false;
         r[A1] = pos(198);
         r[A2] = a.skill;
         r[A3] = 104 + 200;
@@ -181,7 +181,7 @@ bool progress_icons(gsp_t *c)
     } else {
         native::hit(p_progress);
         r[A9] = a.progress;
-        if (!call(c, a.get_bonus_icons)) return false;
+        if (!call_cpp<prepare_icon_strip>(c)) return false;
         r[A1] = gsp_sll(c, rd_long(c, a.width), 16);
         r[A0] = gsp_sub(c, pos(56), r[A1], 0);
         r[A2] = rd_long(c, r[A9]);
@@ -581,7 +581,6 @@ void bind_bonus_icons(const Symbols &s)
     a.progress_made = s("AWARD::__blk325#dopicon_loop.after_beginobj");
     a.width = s("icon_string_width");
     a.skill = s("SKILBON");
-    a.get_bonus_icons = s("get_bonus_icons");
     a.audit_icons = s("audit_icons");
     a.bonus_made = s("AWARD::__blk325#do_bonus.after_beginobj");
     a.icon_made = s("AWARD::__blk325#dobicon_loop.after_beginobj");

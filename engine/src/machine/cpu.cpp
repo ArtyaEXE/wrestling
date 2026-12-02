@@ -67,11 +67,13 @@ void gsp_reset(gsp_t *c)
     auto *trace = c->trace;
     void *trace_user = c->trace_user;
     auto *profile = c->block_profile;
+    auto *call_profile = c->call_profile;
     std::memset(c, 0, sizeof *c);
     c->hw = hw;
     c->trace = trace;
     c->trace_user = trace_user;
     c->block_profile = profile;
+    c->call_profile = call_profile;
     c->fs[0] = c->fs[1] = 32;
     c->pc = gsp_rd(c, vector(0), 32);
 }
@@ -152,6 +154,7 @@ int gsp_service_interrupt(gsp_t *c, uint32_t return_pc)
 int gsp_call(gsp_t *c, uint32_t addr)
 {
     ++c->sync_calls;
+    if (c->call_profile) c->call_profile->record(c->call_profile->user, addr);
     gsp_push(c, kGspBack);  // a return address no code has: the routine's RETS lands there
     return gsp_run_until(c, addr, kGspBack);
 }

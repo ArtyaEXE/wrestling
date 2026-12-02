@@ -31,6 +31,10 @@ extern "C" {
 #define GSP_ST_PBX (1u << 25)
 
 struct gsp_hw;
+typedef struct gsp_call_profile {
+    void *user;
+    void (*record)(void *user, uint32_t address);
+} gsp_call_profile;
 
 typedef enum gsp_slice {
     GSP_SYNC_CALL, GSP_FRAME_SLICE, GSP_DIRECT_TASK
@@ -62,6 +66,7 @@ typedef struct gsp {
     struct gsp_block_profile *block_profile;
     /* Diagnostics since reset. Excluded from game state and snapshots. */
     uint64_t frame_dispatches, sync_dispatches, sync_calls, traps;
+    gsp_call_profile *call_profile;
 } gsp_t;
 
 /* ---- memory: the machine's map (machine.cpp) ---- */

@@ -39,6 +39,8 @@ bool accumulate_player(gsp_t *c)
     return true;
 }
 
+} // namespace
+
 bool accumulate_round(gsp_t *c)
 {
     auto &r = c->r;
@@ -139,7 +141,6 @@ bool redeem_streak(gsp_t *c)
     for (auto reg : {A10, A9, A0}) r[reg] = gsp_pop(c);
     return true;
 }
-} // namespace
 
 bool reset_round_awards(gsp_t *c)
 {

@@ -72,6 +72,8 @@ public:
     bool enable_gameplay_block_profile();
     bool write_gameplay_block_profile(const std::string &path) const;
     bool write_original_block_profile(const std::string &path) const;
+    void enable_sync_call_profile();
+    bool write_sync_call_profile(const std::string &path) const;
     bool write_dispatch_profile(const std::string &path) const;
     // With the dispatch profile on: the instructions the original (not native code) ran since the last call, and the
     // dispatch target (a label) that ran most of them. Counted per dispatch, so a frame boundary inside a dispatch

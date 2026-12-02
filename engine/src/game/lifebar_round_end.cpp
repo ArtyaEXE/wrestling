@@ -3,12 +3,15 @@
 // award bars and the winner's music, else the dufus hints, the screen closing and opening on vertical lines
 // (SCREEN.ASM OPEN/CLOSE_VERT_SCREEN_LINE) and the next round's start.
 #include "game/background.h"
+#include "game/ladder_match.h"
+#include "game/round_reset.h"
 #include "game/palette.h"
 #include "game/sound_port.h"
 #include "game/lifebar.h"
 #include "game/held_controls.h"
 #include "game/objects.h"
 #include "game/award_icons.h"
+#include "game/announcer_queue.h"
 #include "game/mproc.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
@@ -29,9 +32,9 @@ struct {
     uint32_t prcslp, sucide, pcnt, process_ptrs, finishing, winner_done, round_end, zflip, rumble, p1rounds, p2rounds,
         match_time, match_winner, music, ok_to_die, streaks[2], match_count, match_over, halt, boxes_on, pstatus,
         current_round, which_screen, round_start, damage_mult, tunes;
-    uint32_t exists, bucking, live_bits, set_all_buckoffs, calc_time[2], is_8_on_1, is_perfect,
-        match_over_call, increment_wins, replace_wins, quick_win, beat_human, comeback, accumulate,
-        clear_speech, winstreak, kill_channels, reset_round[2], update_timer, scroller, skirts,
+    uint32_t bucking, live_bits, set_all_buckoffs, calc_time[2], is_perfect,
+        match_over_call, increment_wins, replace_wins,
+        update_timer, scroller, skirts,
         vince, game_over, perfect, round_top, round_bot, round_icon, end_awards, right_music,
         right_music2, tip, bell, change_skirts, do_rounds, timer_palette;
     uint32_t arw_bwait, fini_wake, perfect_wake, np_wake[2], wl0_wake, won_wake[3], awards_wake, wl1_wake, tip_wake,
@@ -72,12 +75,13 @@ int sleep_for(gsp_t *c, uint32_t ticks, uint32_t wake)                          
 }
 
 // CALLA EXISTP (a0 the id, a1 the mask): a0 the process, Z: none.
-bool exists(gsp_t *c, uint32_t id)
+void find_round_process(gsp_t *c, uint32_t id)
 {
     c->r[A1] = 0;
     c->z = 1;
     set_result_flags(c, c->r[A1] = ~c->r[A1]);
-    return call(c, a.exists, {{A0, id}});
+    const Frame frame(c);
+    find_other_process(c, id, c->r[A1]);
 }
 
 bool kill_announcer(gsp_t *c)  // KILALL ANNC_PID
@@ -109,7 +113,7 @@ bool award_round(gsp_t *c)
         r[A1] = 2;
     }
     r[A4] = gsp_add(c, word(c, r[A0]), 2, 0);
-    if (!call(c, a.is_8_on_1)) return false;
+    { const Frame frame(c); eight_on_one(c); }
     if (c->c) native::hit(p_final);
     else if (zero(c, r[A14] = word(c, a.rumble))) r[A4] = gsp_sub(c, r[A4], 1, 0);
     wr_word(c, r[A0], r[A4]);
@@ -164,7 +168,7 @@ bool set_winner(gsp_t *c)
     }
     native::hit(p_timeout);
     r[A2] = rd_long(c, a.process_ptrs + 0x40);
-    if (!call(c, a.is_8_on_1)) return false;
+    { const Frame frame(c); eight_on_one(c); }
     if (c->c || !zero(c, r[A14] = word(c, a.rumble))) {
         native::hit(p_drones);
         return award_round(c);
@@ -336,7 +340,7 @@ int announce(gsp_t *c)
         native::hit(p_fini);
         return sleep_ticks(c, 10, a.fini_wake);
     }
-    if (!exists(c, G::ANNC_PID)) return 1;
+    find_round_process(c, G::ANNC_PID);
     if (!c->z || !zero(c, r[A14] = word(c, a.winner_done))) {
         native::hit(p_announced);
         return die(c, a.sucide);
@@ -419,7 +423,7 @@ int round_ends(gsp_t *c)
         r[A0] = word(c, a.p1rounds);
         r[A3] = word(c, a.p2rounds) | r[A0];
         if (!gsp_sub(c, r[A3], 2, 0)) {
-            if (!call(c, a.is_8_on_1)) return 1;
+            { const Frame frame(c); eight_on_one(c); }
             if (!c->c) {
                 native::hit(p_two_round);
                 if (!credit_wrestler<add_match_icons>(c, r[A10], G::TWO_RND_AWD)) return 1;
@@ -496,11 +500,12 @@ int last_round_wait(gsp_t *c);
 int round_awards(gsp_t *c)
 {
     auto &r = c->r;
-    for (const auto routine : {a.quick_win, a.beat_human, a.comeback, a.accumulate, a.clear_speech})
-        if (!call(c, routine)) return 1;
+    if (!call_cpp<quick_victory>(c) || !call_cpp<defeated_human>(c) ||
+        !call_cpp<comeback_victory>(c) || !call_cpp<accumulate_round>(c)) return 1;
+    { const Frame frame(c); clear_speech_history(c); }
     if (!two(c, a.p1rounds) && !two(c, a.p2rounds)) return not_end(c);
     native::hit(p_last);
-    if (!call(c, a.winstreak)) return 1;
+    if (!call_cpp<redeem_streak>(c)) return 1;
     r[A0] = 0;
     c->z = 1;
     wr_long(c, a.ok_to_die, 0);
@@ -562,7 +567,7 @@ int match_end(gsp_t *c)
     if (zero(c, r[A0] = word(c, a.music)) && !create(c, G::SOUND_PID, a.right_music2)) return 1;
     r[A0] = 2;
     wr_word(c, a.match_over, 2);
-    if (!call(c, a.kill_channels)) return 1;
+    if (!call_cpp<stop_sound_channels>(c)) return 1;
     if (!call_cpp<play_sound_effect>(c, {{A0, 0x4D}})) return 1;
     r[A0] = 0;
     c->z = 1;
@@ -633,7 +638,7 @@ int death_ok(gsp_t *c)
         native::hit(p_cpu_won);
         r[A5] = gsp_sub(c, gsp_srl(c, gsp_sll(c, ~r[A5], 30), 30), 1, 0);
     }
-    if (!call(c, a.clear_speech)) return 1;
+    { const Frame frame(c); clear_speech_history(c); }
     r[A1] = word(c, a.current_round);
     r[A3] = 16;
     if (gsp_sub(c, r[A1], 2, 0)) r[A3] = 17;
@@ -648,10 +653,10 @@ int screen_closed(gsp_t *c)
     wr_long(c, a.which_screen, r[A1]);
     delete_objects_by_id(c, G::CLSNEUT | G::TYPTEXT | G::SUBMES1);
     wr_long(c, a.zflip, r[A0] = G::ZFLIP_POS);
-    if (!call(c, a.reset_round[0]) || !call(c, a.reset_round[1])) return 1;
+    if (!reset_next_round(c)) return 1;
     r[A0] = G::TIMER_PID;
     r[A1] = 0xFFFFFFFFu;
-    if (!call(c, a.exists)) return 1;
+    { const Frame frame(c); find_other_process(c, r[A0], r[A1]); }
     if (!c->z) {
         native::hit(p_timer);
         const auto st = gsp_get_st(c);  // PUSHST / DINT / PUSH A13
@@ -774,29 +779,22 @@ bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
     a.round_start = s("round_start_time");
     a.damage_mult = s("DAM_MULT");
     a.tunes = s("__blk375#wrestler_tunes");
-    a.exists = s("EXISTP");
     a.bucking = s("anyone_bucking");
     a.live_bits = s("get_live_bits");
     a.set_all_buckoffs = s("set_all_buckoffs");
     a.calc_time[0] = s("calc_match_time_1");
     a.calc_time[1] = s("calc_match_time_2");
-    a.is_8_on_1 = s("is_8_on_1");
     bind_award_icons(s);
+    bind_award_totals(s);
+    bind_voice_queue(s);
     a.is_perfect = s("is_perfect");
     a.match_over_call = s("CALL_MATCH_OVER");
     a.increment_wins = s("increment_wincount");
     a.replace_wins = s("replace_wins");
     bind_held_controls(s);
-    a.quick_win = s("is_it_a_really_quick_win");
-    a.beat_human = s("give_award_if_opponent_is_human");
-    a.comeback = s("check_for_award_for_big_comeback");
-    a.accumulate = s("accumulate_awards");
-    a.clear_speech = s("CLEAR_SPEECH_REPEAT");
-    a.winstreak = s("check_for_award_for_winstreak");
-    a.kill_channels = s("KILL_ALL_CHANNELS");
     bind_object_lists(s);
-    a.reset_round[0] = s("reset_for_round");
-    a.reset_round[1] = s("reset_for_round2");
+    bind_ladder_match(s);
+    bind_round_reset(s);
     a.update_timer = s("update_timer");
     a.scroller = s("init_scroller");
     a.skirts = s("INIT_SKIRTS");

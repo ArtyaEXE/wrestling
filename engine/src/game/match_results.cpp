@@ -1,5 +1,9 @@
 // WRESTLE.ASM: win streaks, the Royal Rumble damage result and a new challenger.
 #include "game/match_flow.h"
+#include "game/text_render.h"
+#include "game/high_scores.h"
+#include "game/sound_effects.h"
+#include "game/announcer_queue.h"
 #include "game/cmos.h"
 #include "game/held_controls.h"
 #include "game/mproc.h"
@@ -18,10 +22,10 @@ namespace P = eq::plyr;
 namespace M = eq::mproc;
 struct {
     uint32_t players, status, winner, streak[2], previous[2], cpu_streak, awards[2], inc;
-    uint32_t damage, message_id, message_setup, print, decimal, copy_rom, copy, append, append_rom;
-    uint32_t line[2], player_text, inflicted, percent, buffer, cycle, sleep, min_wake, button_wake;
+    uint32_t damage, message_id;
+    uint32_t line[2], player_text, inflicted, percent, buffer, sleep, min_wake, button_wake;
     uint32_t ladder, halt, active, challenger_lines[2], challenger_text[2], images, fade_list, fade, interrupt_wake;
-    uint32_t stop_audio, reset_voice, no_pin;
+    uint32_t no_pin;
 } result;
 struct {
     uint32_t start, tick, elapsed, rumble, winner, players, starts, played, round;
@@ -91,19 +95,19 @@ int damage_summary(gsp_t *c)
     gsp_mpyu(c, A10, A9);
     gsp_divu(c, A1, A9); // The board leaves the dividend in place on a zero total.
     for (unsigned i = 0; i < 2; ++i) {
-        if (!call(c, result.message_setup, {{A2, result.line[i]}})) return 1;
+        if (!call_cpp<setup_message>(c, {{A2, result.line[i]}})) return 1;
         r[A4] = G::CLSDEAD;
         wr_word(c, result.message_id, r[A4]);
-        if (!call(c, result.decimal, {{A0, i ? r[A9] : r[A11]}, {A1, i ? 100u : 2u}})) return 1;
+        if (!call_cpp<format_decimal_text>(c, {{A0, i ? r[A9] : r[A11]}, {A1, i ? 100u : 2u}})) return 1;
         if (i) {
-            if (!call(c, result.copy)) return 1;
-        } else if (!call(c, result.copy_rom, {{A4, result.player_text}}) || !call(c, result.append))
+            if (!call_cpp<copy_formatted_text>(c)) return 1;
+        } else if (!call_cpp<copy_rom_text>(c, {{A4, result.player_text}}) || !call_cpp<append_formatted_text>(c))
             return 1;
-        if (!call(c, result.append_rom, {{A4, i ? result.percent : result.inflicted}}) ||
-            !call(c, result.print, {{A4, result.buffer}}))
+        if (!call_cpp<append_rom_text>(c, {{A4, i ? result.percent : result.inflicted}}) ||
+            !call_cpp<print_centered_text>(c, {{A4, result.buffer}}))
             return 1;
     }
-    if (!call(c, result.cycle)) return 1;
+    if (!call_cpp<colour_cycle_blue>(c)) return 1;
     r[A8] = r[A0];
     set_result_flags(c, eq::display::TSEC);
     return sleep(c, result.sleep, eq::display::TSEC, result.min_wake);
@@ -152,10 +156,10 @@ int challenger(gsp_t *c)
         delete_objects_by_id(c, text | id);
     }
     for (unsigned i = 0; i < 2; ++i) {
-        if (!call(c, result.message_setup, {{A2, result.challenger_lines[i]}})) return 1;
+        if (!call_cpp<setup_message>(c, {{A2, result.challenger_lines[i]}})) return 1;
         r[A0] = text | G::SUBMES1;
         wr_word(c, result.message_id, r[A0]);
-        if (!call(c, result.print, {{A4, result.challenger_text[i]}})) return 1;
+        if (!call_cpp<print_centered_text>(c, {{A4, result.challenger_text[i]}})) return 1;
     }
     {
         Frame f(c);
@@ -176,9 +180,9 @@ int challenger(gsp_t *c)
 
 int restart_after_challenger(gsp_t *c)
 {
-    if (!call(c, result.stop_audio) || !call(c, result.reset_voice) ||
-        !call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJVOLUME}}))
-        return 1;
+    if (!call_cpp<stop_sound_channels>(c)) return 1;
+    { const Frame frame(c); reset_voice_queue(c); }
+    if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJVOLUME}})) return 1;
     if (c->r[A0] > 255) c->r[A0] = 28;
     if (!call_cpp<set_master_volume>(c)) return 1;
     c->r[A0] = 1;
@@ -256,7 +260,10 @@ void record_match_result(gsp_t *c)
 bool register_match_results(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    bind_sound_port(s);
+    bind_sound_effects(s);
+    bind_voice_queue(s);
+    bind_text_render(s);
+    bind_score_rows(s);
     stats = {s("match_start_time"), s("PCNT"), s("match_realtime"), s("royal_rumble"), s("match_winner"),
              s("PSTATUS"), s("PSTARTS"), s("THIS_GAME_TIME"), s("current_round"), s("NUM_OPPS"),
              s("CURRENT_LADDER"), s("wrestler_audits"), {s("index1"), s("index2")}, s("BAD_AUD")};
@@ -271,19 +278,11 @@ bool register_match_results(const SymbolLookup &sym, std::string &error)
               s("increment_wincount"),
               s("plyr_dmg_given"),
               s("mess_objid"),
-              s("setup_message"),
-              s("print_string_C2"),
-              s("dec_to_asc"),
-              s("copy_rom_string"),
-              s("copy_string"),
-              s("concat_string"),
-              s("concat_rom_string"),
               {s("pprompt_setup"), s("pct_damage_setup")},
               s("pprompt"),
               s("ydid_prompt"),
               s("pct_damage"),
               s("message_buffer"),
-              s("hscore_colcyc"),
               s("PRCSLP"),
               s("WRESTLE::__blk347.p1_most.wake"),
               s("WRESTLE::__blk347.wait_lp.wake"),
@@ -296,8 +295,6 @@ bool register_match_results(const SymbolLookup &sym, std::string &error)
               s("__blk314#no_fade"),
               s("fade_down_half"),
               s("WRESTLE::__blk314.x.wake"),
-              s("KILL_ALL_CHANNELS"),
-              s("RESET_VOICE_QUEUE"),
               s("no_pin_check")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {result.inc, [](gsp_t *c) { return increment_streaks(c) ? returns(c) : 1; }},

@@ -2,6 +2,16 @@
 #include "game/game.h"
 
 namespace wwf::game {
+bool prepare_award_rows(gsp_t *c);
+bool offset_bonus_text(gsp_t *c);
+bool prepare_icon_strip(gsp_t *c);
+bool accumulate_round(gsp_t *c);
+bool combine_match_awards(gsp_t *c);
+bool total_match_icons(gsp_t *c);
+bool quick_victory(gsp_t *c);
+bool defeated_human(gsp_t *c);
+bool comeback_victory(gsp_t *c);
+bool redeem_streak(gsp_t *c);
 void bind_award_totals(const Symbols &s);
 void bind_award_display_data(const Symbols &s);
 void apply_match_powerups(gsp_t *c);

@@ -10,7 +10,12 @@ struct {
     uint32_t labels, icons, hundred, width, requests[2], block, combo, ring_out, no_ring, hyper, meters;
 } data;
 
-int prepare_award_rows(gsp_t *c)
+template<bool (*Prepare)(gsp_t *)>
+int award_entry(gsp_t *c) { return Prepare(c) ? returns(c) : 1; }
+
+} // namespace
+
+bool prepare_award_rows(gsp_t *c)
 {
     // Each nonzero award gets a record even when only six bars can be shown.
     auto row = c->r[A7];
@@ -28,10 +33,10 @@ int prepare_award_rows(gsp_t *c)
     }
     gsp_sub(c, count, 6, 0);
     c->r[A10] = std::min(count, 6u);
-    return returns(c);
+    return true;
 }
 
-int offset_bonus_text(gsp_t *c)
+bool offset_bonus_text(gsp_t *c)
 {
     auto &r = c->r;
     save_register(c, r[A9]);
@@ -45,10 +50,10 @@ int offset_bonus_text(gsp_t *c)
         r[A9] = gsp_add(c, r[A9], 32, 0);
     }
     r[A9] = restore_register(c);
-    return returns(c);
+    return true;
 }
 
-int prepare_icon_strip(gsp_t *c)
+bool prepare_icon_strip(gsp_t *c)
 {
     auto cursor = c->r[A9] + 32; // The first slot is reserved for the title.
     uint32_t width = 0;
@@ -74,10 +79,9 @@ int prepare_icon_strip(gsp_t *c)
     gsp_st(c, data.width, 1, gsp_srl(c, width, 1));
     c->z = 1;
     gsp_st(c, cursor, 1, 0);
-    return returns(c);
+    return true;
 }
 
-} // namespace
 
 void apply_match_powerups(gsp_t *c)
 {
@@ -113,8 +117,12 @@ bool register_award_display_data(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_award_display_data(s);
     struct Entry { const char *name; gsp_native_fn run; };
-    const Entry entries[] = {{"get_num_awards", prepare_award_rows}, {"adjust_text_position", offset_bonus_text},
-                             {"get_bonus_icons", prepare_icon_strip}, {"get_powerups", [](gsp_t *c) { apply_match_powerups(c); return returns(c); }}};
+    const Entry entries[] = {
+        {"get_num_awards", award_entry<prepare_award_rows>},
+        {"adjust_text_position", award_entry<offset_bonus_text>},
+        {"get_bonus_icons", award_entry<prepare_icon_strip>},
+        {"get_powerups", [](gsp_t *c) { apply_match_powerups(c); return returns(c); }}
+    };
     for (const auto &entry : entries) {
         const auto address = s(entry.name);
         if (!error.empty()) return false;

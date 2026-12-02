@@ -2,6 +2,7 @@
 #include "game/game.h"
 
 namespace wwf::game {
+bool reset_next_round(gsp_t *c);
 void bind_round_reset(const Symbols &s);
 bool set_current_player_pointer(gsp_t *c);
 bool place_starting_wrestler(gsp_t *c);

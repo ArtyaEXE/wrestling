@@ -268,6 +268,11 @@ bool place_starting_wrestler(gsp_t *c)
     return true;
 }
 
+bool reset_next_round(gsp_t *c)
+{
+    return call_cpp<reset_round<false>>(c) && call_cpp<reset_round<true>>(c);
+}
+
 void bind_round_reset(const Symbols &s)
 {
     bind_process_ptrs(s);

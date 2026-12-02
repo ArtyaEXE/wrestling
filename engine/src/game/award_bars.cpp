@@ -1,6 +1,7 @@
 // AWARD.ASM: the bars of awards won in the match, shown after its last round - one bar per award, its text and up
 // to three icons, sliding in and out side by side as a state machine advances (create_end_rnd_awards).
 #include "game/mproc.h"
+#include "game/award_icons.h"
 #include "game/held_controls.h"
 #include "game/objects.h"
 #include "game/sound_effects.h"
@@ -27,7 +28,7 @@ constexpr uint32_t pos(int32_t whole) { return static_cast<uint32_t>(whole) << 1
 struct {
     uint32_t prcslp, sucide, rumble, bars, state, ok_to_die, icons, awards[2], bar_image, palettes[2], icon_1, icon_5,
         icon_10;
-    uint32_t get_num_awards, adjust_text, total_icons, adjust_perfects, zip;
+    uint32_t zip;
     uint32_t made[5], deleted[5];
     uint32_t zip_wait, zout_wake, second_wake, zin_start_wake, zin_wake, hold_wake;
     uint32_t state_wake, end_wake, quick_wake;
@@ -132,7 +133,7 @@ bool player_awards(gsp_t *c)
         r[A7] = gsp_add(c, r[A7], kBars * 3 * 32, 0);
         r[A10] = a.awards[1];
     }
-    if (!call(c, a.get_num_awards)) return false;
+    if (!call_cpp<prepare_award_rows>(c)) return false;
     if (zero(c, r[A10])) {
         native::hit(p_none);
         r[A9] = gsp_add(c, rd_long(c, a.ok_to_die), 1, 0);
@@ -210,7 +211,7 @@ bool player_awards(gsp_t *c)
         c->z = 1;
         wr_word(c, r[A9], 0);
         r[A9] += 16;
-        if (!call(c, a.adjust_text)) return false;
+        if (!call_cpp<offset_bonus_text>(c)) return false;
         const auto a1 = r[A1], a7 = r[A7];
         r[SP] -= 64;  // MMTM SP,a1,a7
         const bool ok = create(c, G::AWARD_PID, a.zip);
@@ -373,7 +374,7 @@ int state_check(gsp_t *c)
     native::hit(p_done);
     for (uint32_t player : {0u, 1u}) {
         r[A8] = player;
-        if (!call(c, a.total_icons)) return 1;
+        if (!call_cpp<total_match_icons>(c)) return 1;
     }
     r[A8] = D::TSEC / 2;
     return sleep_ticks(c, 1, a.end_wake);
@@ -421,7 +422,7 @@ int end_round_awards(gsp_t *c)
         native::hit(p_rumble);
         return die(c, a.sucide);
     }
-    if (!call(c, a.adjust_perfects)) return 1;
+    if (!call_cpp<combine_match_awards>(c)) return 1;
     r[A9] = a.bars;
     r[A11] = 0;
     for (r[A8] = kBars * kRecord * 2; r[A8]; --r[A8]) {
@@ -466,11 +467,9 @@ bool register_award_bars(const SymbolLookup &sym, std::string &error)
     a.icon_1 = s("BICON_1");
     a.icon_5 = s("BICON_5");
     a.icon_10 = s("BICON_10");
-    a.get_num_awards = s("get_num_awards");
-    a.adjust_text = s("adjust_text_position");
-    a.total_icons = s("total_icons");
-    a.adjust_perfects = s("adjust_perfects");
     bind_held_controls(s);
+    bind_award_display_data(s);
+    bind_award_totals(s);
     a.zip = s("zip_award_bar");
     a.made[0] = s("AWARD::__blk262#do_bar.after_beginobjp");
     a.made[1] = s("AWARD::__blk262#do_text.after_beginobj");

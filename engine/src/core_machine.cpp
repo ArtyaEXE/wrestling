@@ -73,6 +73,8 @@ struct Core::Impl {
     std::vector<uint32_t> argb;
     std::vector<uint64_t> original_blocks;
     gsp_block_profile block_profile{};
+    gsp_call_profile call_profile{};
+    std::map<uint32_t, uint64_t> sync_calls;
     std::vector<uint8_t> gameplay_blocks;
     uint32_t attract_entry = 0, power_test = 0, service_entry = 0;
     bool entering_attract = false;
@@ -1001,6 +1003,31 @@ bool Core::enable_gameplay_block_profile()
     };
     i.m.cpu.block_profile = &i.block_profile;
     return true;
+}
+
+void Core::enable_sync_call_profile()
+{
+    auto &i = *impl_;
+    i.sync_calls.clear();
+    i.call_profile = {&i, [](void *user, uint32_t address) {
+        ++static_cast<Impl *>(user)->sync_calls[address];
+    }};
+    i.m.cpu.call_profile = &i.call_profile;
+}
+
+bool Core::write_sync_call_profile(const std::string &path) const
+{
+    auto *file = std::fopen(path.c_str(), "w");
+    if (!file) return false;
+    std::fputs("address\tcalls\tsymbol\n", file);
+    for (const auto &[address, calls] : impl_->sync_calls) {
+        uint32_t offset = 0;
+        const char *name = impl_->symbol_at(address, offset);
+        std::fprintf(file, "%08X\t%llu\t%s\n", address, static_cast<unsigned long long>(calls),
+                     name && !offset ? name : "");
+    }
+    const bool ok = !std::ferror(file);
+    return std::fclose(file) == 0 && ok;
 }
 
 bool Core::write_gameplay_block_profile(const std::string &path) const

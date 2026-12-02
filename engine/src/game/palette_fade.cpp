@@ -127,7 +127,7 @@ bool register_palette_fades(const SymbolLookup &sym, std::string &error)
                              {s("do_fade"), begin_fade, "do_fade"}, {fade.wake, advance_fade, "do_fade: wake"}};
     if (!error.empty()) return false;
     for (const auto &entry : entries)
-        if (!gsp_native_register(entry.address, 1, entry.body, entry.name)) {
+        if (!gsp_native_register_entry(entry.address, entry.body, entry.name)) {
             error = "cannot register palette fades";
             return false;
         }

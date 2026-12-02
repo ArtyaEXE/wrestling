@@ -7,8 +7,8 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t wail, scream, no, endless, round, sleep, die, swear, dummy, wake;
-    uint32_t push[4], block, flame, blocked, pin_clips, pin_proc, pin_wake;
+    uint32_t wail, scream, no, choke, endless, round, sleep, die, swear, dummy, wake;
+    uint32_t push[5], shocking_wake, block, flame, blocked, pin_clips, pin_proc, pin_wake;
 } sounds;
 
 uint32_t draw(gsp_t *c, uint32_t last)
@@ -25,10 +25,10 @@ int wail(gsp_t *c)
     return call_cpp<play_sound_effect>(c, {{A0, rd_word(c, c->r[A1])}}) ? returns(c) : 1;
 }
 
-int scream(gsp_t *c)
+int scream(gsp_t *c, uint32_t wrestler_process)
 {
     auto &r = c->r;
-    r[A3] = sounds.scream + rd_word(c, r[A13] + eq::plyr::WRESTLERNUM) * 64;
+    r[A3] = sounds.scream + rd_word(c, wrestler_process + eq::plyr::WRESTLERNUM) * 64;
     r[A3] += draw(c, 3) * 16;
     r[A0] = rd_word(c, r[A3]);
     set_result_flags(c, r[A0]);
@@ -36,12 +36,11 @@ int scream(gsp_t *c)
     return returns(c);
 }
 
-int no_no(gsp_t *c)
+int endless_voice(gsp_t *c, uint32_t process, uint32_t clips)
 {
     if (!call_cpp<stop_endless_sound>(c)) return 1;
-    const auto attached = rd_long(c, c->r[A13] + eq::plyr::ATTACH_PROC);
-    const auto wrestler = rd_word(c, attached + eq::plyr::WRESTLERNUM);
-    if (!call_cpp<play_sound_effect>(c, {{A0, rd_word(c, sounds.no + wrestler * 16)}})) return 1;
+    const auto wrestler = rd_word(c, process + eq::plyr::WRESTLERNUM);
+    if (!call_cpp<play_sound_effect>(c, {{A0, rd_word(c, clips + wrestler * 16)}})) return 1;
     c->r[A14] = gsp_srl(c, c->r[A14], 16);
     wr_word(c, sounds.endless, c->r[A14]);
     return returns(c);
@@ -111,10 +110,11 @@ int chance_comment(gsp_t *c)
 
 bool register_match_sounds(const Symbols &s)
 {
-    sounds = {s("WHICH_WAIL"), s("WHICH_SCREAM"), s("WHICH_NONO"), s("ENDLESS_SOUND"),
+    sounds = {s("WHICH_WAIL"), s("WHICH_SCREAM"), s("WHICH_NONO"), s("WHICH_CHOKE"), s("ENDLESS_SOUND"),
               s("RAND_START_2_3"), s("PRCSLP"), s("SUCIDE"), s("razor_swear_exists"),
               s("DUMMY_WAIT"), s("DCSSOUND::DUMMY_WAIT.wake"),
-              {s("BRET_WHICH"), s("DOINK_WHICH"), s("SHAWN_WHICH"), s("RAZOR_WHICH")}, s("BLOCK_SOUNDS"), s("FLAME_HIT_SOUNDS"), s("WHICH_BLOCK_SPEECH"),
+              {s("BRET_WHICH"), s("DOINK_WHICH"), s("SHAWN_WHICH"), s("RAZOR_WHICH"), s("LEX_WHICH")},
+              s("DCSSOUND::MAYBE_SHOCKING.wake"), s("BLOCK_SOUNDS"), s("FLAME_HIT_SOUNDS"), s("WHICH_BLOCK_SPEECH"),
               s("WHICH_PIN_HIM"), s("PIN_HIM_PROC"), s("DCSSOUND::NO_NEED_TO_DO_NEXT_ONE.wake")};
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"DO_BLOCK_SND", hit_effect<false>}, {"DO_FLAME_HIT_SND", hit_effect<true>},
@@ -139,9 +139,30 @@ bool register_match_sounds(const Symbols &s)
         {"DCSSOUND::NO_NEED_TO_DO_NEXT_ONE.wake", [](gsp_t *c) {
             return --c->r[A11] ? pin_prompt(c) : die(c, sounds.die);
         }},
-        {"DO_NONO", no_no}, {"DO_SCREAM", scream}, {"DO_WAIL", wail},
+        {"DO_CHOKE", [](gsp_t *c) { return endless_voice(c, c->r[A13], sounds.choke); }},
+        {"DO_OTHERNONO", [](gsp_t *c) { return endless_voice(c, c->r[A13], sounds.no); }},
+        {"DO_NONO", [](gsp_t *c) {
+            return endless_voice(c, rd_long(c, c->r[A13] + eq::plyr::ATTACH_PROC), sounds.no);
+        }},
+        {"DO_SCREAM", [](gsp_t *c) { return scream(c, c->r[A13]); }},
+        {"MAKE_HIM_SCREAM", [](gsp_t *c) {
+            c->r[A4] = rd_long(c, c->r[A13] + eq::plyr::WHOIHIT);
+            return scream(c, c->r[A4]);
+        }},
+        {"DO_WAIL", wail},
         {"DO_BRET_PUSH", push_speech<0>}, {"DO_DOINK_PUSH", push_speech<1>},
         {"DO_SHAWN_PUSH", push_speech<2>}, {"DO_RAZOR_PUSH", push_speech<3>},
+        {"DO_LEX_PUSH", push_speech<4>},
+        {"MAYBE_SHOCKING", [](gsp_t *c) {
+            if (!call_cpp<play_sound_effect>(c, {{A0, 0x3e}})) return 1;
+            return sleep(c, sounds.sleep, 92, sounds.shocking_wake);
+        }},
+        {"DCSSOUND::MAYBE_SHOCKING.wake", [](gsp_t *c) {
+            const auto n = draw(c, 4);
+            set_result_flags(c, n);
+            if (!n && !call_cpp<add_voice_if_silent>(c, {{A0, eq::sound::SHOCKING}})) return 1;
+            return die(c, sounds.die);
+        }},
         {"VINCE_START_ROUND2_3", next_round}, {"MAYBE_HIGH_RISK", chance_comment<true>},
         {"MAYBE_TOUGH_ENOUGH", chance_comment<false>},
         {"DUMMY_WAIT", [](gsp_t *c) {

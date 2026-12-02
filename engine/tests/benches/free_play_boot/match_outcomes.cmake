@@ -1,8 +1,15 @@
 cmake_minimum_required(VERSION 3.16)
 file(MAKE_DIRECTORY match_outcomes)
 
-foreach(outcome win continue expire)
-  if(outcome STREQUAL "win")
+if(CHAMPIONSHIP)
+  set(outcomes championship)
+else()
+  set(outcomes win continue expire)
+endif()
+foreach(outcome IN LISTS outcomes)
+  if(outcome STREQUAL "championship")
+    include("${CMAKE_CURRENT_LIST_DIR}/championship.cmake")
+  elseif(outcome STREQUAL "win")
     set(frames 3450)
     # Doink, Intercontinental. Two falls against Bam Bam, then a new fight against Undertaker.
     set(input 300,5,start1 400,5,punch1 500,4,punch1 850,4,punch1
@@ -42,7 +49,7 @@ foreach(outcome win continue expire)
     file(REMOVE "match_outcomes/${outcome}-${side}.cmos")
     execute_process(COMMAND ${command} --headless ${frames} --trace-game ${buttons} --cmos "${outcome}-${side}.cmos"
                     --watch GAMSTATE --watch PSTATUS --watch p1rounds --watch match_winner
-                    --watch index1 --watch CURRENT_LADDER --watch SPRCSTR+0x1910
+                    --watch index1 --watch CURRENT_LADDER --watch SPRCSTR+0x1910 ${extra_watches}
                     WORKING_DIRECTORY match_outcomes RESULT_VARIABLE status OUTPUT_VARIABLE log ERROR_VARIABLE err)
     if(NOT status STREQUAL "0")
       message(FATAL_ERROR "${outcome} ${side}: ${err}")

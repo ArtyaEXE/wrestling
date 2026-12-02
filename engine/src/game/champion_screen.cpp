@@ -1,6 +1,9 @@
 // SELECT.ASM GAME_BEATEN: initials and score tables following the last match.
 #include "game/match_flow.h"
 #include "game/background.h"
+#include "game/cmos.h"
+#include "game/lifebar.h"
+#include "game/progress_ladder.h"
 #include "game/high_scores.h"
 #include "game/select_navigation.h"
 #include "game/mproc.h"
@@ -16,11 +19,11 @@ namespace
 namespace G = eq::game;
 namespace A = eq::audit;
 struct {
-    uint32_t entry, reset, state, fade, flip, credits, bg;
+    uint32_t entry, state, fade, flip, bg;
     uint32_t select_bg, score_bg, timeout, tiles, rumble, status, entered;
     uint32_t cursor, timers, which, or_table, low, tag, world;
     uint32_t inter, belt, input, special, timed, cycle, cycle1;
-    uint32_t cycle2, audit, sleep, solo_wait, team_wait, int_end, world_end;
+    uint32_t cycle2, bad_audit, sleep, solo_wait, team_wait, int_end, world_end;
     uint32_t team_end, next_int, next_world, next_team, score_int, score_world, score_team;
     uint32_t solo_submit, tag_first, tag_second;
 } champ;
@@ -70,7 +73,8 @@ int show_solo_scores(gsp_t *c)
     wr_word(c, champ.flip, 1);
     if (!backdrop(c, champ.score_bg)) return 1;
     const bool world = rd_word(c, champ.belt) != 0;
-    if (!call(c, champ.audit, {{A0, world ? A::AUD_BEATEN : A::AUD_INTER}})) return 1;
+    c->r[A0] = world ? A::AUD_BEATEN : A::AUD_INTER;
+    c->r[A1] = read_game_counter(c, c->r[A0], champ.bad_audit);
     c->r[A1] = std::clamp(static_cast<int32_t>(c->r[A1] - 1), 1, 48);
     c->r[A5] = c->r[A1];
     if (!show_score_page(c, world ? ScoreTable::world : ScoreTable::intercontinental,
@@ -124,7 +128,7 @@ int enter_initials(gsp_t *c)
     auto &r = c->r;
     r[A0] = 1;
     wr_word(c, champ.flip, 1);
-    if (!call(c, champ.credits) || !backdrop(c, champ.select_bg)) return 1;
+    if (!call_cpp<start_credit_panel>(c) || !backdrop(c, champ.select_bg)) return 1;
     wr_word(c, champ.timeout, 0);
     if (!create(c, G::CROUTON_PID, champ.tiles)) return 1;
     r[A10] = rd_word(c, champ.rumble);
@@ -164,7 +168,7 @@ int enter_initials(gsp_t *c)
 
 int start_champion_screen(gsp_t *c)
 {
-    if (!call(c, champ.reset)) return 1;
+    if (!call_cpp<init_ladder_table>(c)) return 1;
     c->r[A0] = G::INPARTY;
     wr_word(c, champ.state, c->r[A0]);
     if (!call_cpp<send_sound_word>(c, {{A3, 998}})) return 1;
@@ -184,11 +188,9 @@ bool register_champion_screen(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     champ = {s("GAME_BEATEN"),
-             s("INIT_LADDER_TABLE"),
              s("GAMSTATE"),
              s("FADE_MASTER_VOL"),
              s("dpageflip"),
-             s("start_credbox"),
              s("BAKMODS"),
              s("__blk199#plyrsel_mod"),
              s("SELECT::hstd_mod"),
@@ -212,7 +214,7 @@ bool register_champion_screen(const SymbolLookup &sym, std::string &error)
              s("do_that_cycle"),
              s("hscore_colcyc"),
              s("hscore_colcyc2"),
-             s("GET_AUD"),
+             s("BAD_AUD"),
              s("PRCSLP"),
              s("SELECT::are_we_waiting4.wake"),
              s("SELECT::are_we_waiting5.wake"),
@@ -252,7 +254,7 @@ bool register_champion_screen(const SymbolLookup &sym, std::string &error)
         {champ.team_end, [](gsp_t *c) { return return_to_match_flow(c, champ.next_team); }}};
     if (!error.empty()) return false;
     for (auto [pc, fn] : entries)
-        if (!gsp_native_register(pc, 1, fn, "SELECT: champion screen")) {
+        if (!gsp_native_register_entry(pc, fn, "SELECT: champion screen")) {
             error = "cannot register champion screen";
             return false;
         }

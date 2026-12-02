@@ -12,6 +12,8 @@
 #include <unordered_map>
 #include <utility>
 
+#include "game/display.h"
+#include "game/particles.h"
 #include "game/getup_meter.h"
 #include "game/lifebar.h"
 #include "game/sound_effects.h"
@@ -28,8 +30,7 @@ namespace G = eq::game;
 
 struct {
     uint32_t master, defaults, damage_pending;
-    uint32_t block_hit, block_hit_flail, flash_white, ck_live_teammates,
-        do_scream, triple_sound;
+    uint32_t block_hit, block_hit_flail, do_scream, triple_sound;
     uint32_t fall_back_tbl, hitonground_tbl, knockdwn_tbl, losebal_tbl;
     uint32_t rndper, face_hit_process, call_drop_kick, call_mid_hit, call_nasty_move, call_average_move,
         shaker2, head_hit2_tbl, knee_hit_tbl, quick_knee_tbl, knockdwn4_tbl, spin_head_tbl,
@@ -51,7 +52,7 @@ bool queue_face_hit(gsp_t *c)
 
 // wrestler_hit_special
 struct {
-    uint32_t delete_special_objlist, sp_change_anim, saltsplat_anim, splat_tbl, splat_tbl_end, head_hit2_sand_tbl,
+    uint32_t delete_special_objlist, saltsplat_anim, splat_tbl, splat_tbl_end, head_hit2_sand_tbl,
         body_hit2_tbl;
 } obj;
 
@@ -184,7 +185,11 @@ bool uppercut_fall(gsp_t *c)
     }
     if (!wrsndx(c, S::UPRCUT_L1) || !wrsndx(c, S::UPRCUT_L2)) return false;
     facetbl(c, a.fall_back_tbl);
-    if (!anim1a(c) || !call(c, a.flash_white)) return false;
+    if (!anim1a(c)) return false;
+    {
+        Frame frame(c);
+        flash_wrestling_screen(c, FlashColor::white);
+    }
     wr_word(c, r[A13] + P::ROLL_POS, r[A0] = 0);
     c->z = 1;
     return call_cpp<set_getup_time>(c);
@@ -203,8 +208,10 @@ bool hit_uprcut(gsp_t *c)
         r[A0] = 0x000D0000u;
         if (gsp_sub(c, r[A14], 2, 0), c->z) {
             native::hit(p_teammates);
-            r[A0] = r[A13];
-            if (!call(c, a.ck_live_teammates)) return false;
+            {
+                Frame frame(c);
+                has_teammate(c, r[A13], Teammates::living);
+            }
             r[A0] = 0x000B0000u;
             if (!c->c) {
                 native::hit(p_flight);
@@ -1161,7 +1168,7 @@ bool splat(gsp_t *c, bool delete_from_list)
         r[A0] = rd_long(c, r[A14]);
     } else
         r[A0] = obj.saltsplat_anim;
-    const bool ok = call(c, obj.sp_change_anim);
+    const bool ok = call_cpp<change_particle_animation>(c);
     r[A13] = rd_long(c, r[SP]);
     r[SP] += 32;
     return ok;
@@ -1442,7 +1449,7 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_getup_time(s);
     a = {s("MASTER_SOUND_TABLE"), s("DEFAULT_SOUND_TABLE"), s("hit_damage_pending"), s("block_hit"),
-         s("block_hit_flail"), s("flash_white"), s("ck_live_teammates"),
+         s("block_hit_flail"),
          s("DO_SCREAM"), s("triple_sound"), s("fall_back_tbl"), s("hitonground_tbl"), s("__blk229#knockdwn"),
          s("__blk259#losebal")};
     a.rndper = s("RNDPER");
@@ -1493,7 +1500,7 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     a.spdkik_head_tbl = s("__blk188#head_hit");
     a.spdkik2_fall_tbl = s("__blk203#fall_back");
     a.burn_tbl = s("burn_tbl");
-    obj = {s("delete_special_objlist"), s("sp_change_anim"), s("saltsplat_anim"), s("__blk235#splat_tbl"),
+    obj = {s("delete_special_objlist"), s("saltsplat_anim"), s("__blk235#splat_tbl"),
            s("__blk235#splat_tbl_end"), s("head_hit2_sand_tbl"), s("body_hit2_tbl")};
     if (!error.empty()) return false;
     const std::tuple<const char *, Reaction> regs[] = {

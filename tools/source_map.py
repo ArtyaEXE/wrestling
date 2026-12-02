@@ -83,11 +83,19 @@ def animation_dispatch(build, report):
         symbols.setdefault(name, int(address, 16))  # Machine::init keeps the first spelling
     scripts = source.split('} scripts[] = {', 1)[1].split('};', 1)[0]
     callbacks = {}
-    bindings = re.findall(r'\{"([^"]+)",\s*invoke_callback<([^},]+)>', scripts)
+    bindings = re.findall(r'\{"([^"]+)",\s*invoke_(?:callback|leaf)<([^},]+)>', scripts)
     for symbol, routine in bindings:
-        callbacks.setdefault(symbols[symbol], routine)
+        callbacks.setdefault(symbols[symbol], 'anim.cpp: ' + routine)
     if len(re.findall(r'\{"', scripts)) != len(bindings):
         raise ValueError('unrecognized animation callback binding')
+    sequences = (ROOT / 'engine/src/game/sequence_handlers.cpp').read_text(encoding='utf-8')
+    table = sequences.split('ScriptHandler handlers[] = {', 1)[1].split('};', 1)[0]
+    for row in table.strip().splitlines():
+        match = re.fullmatch(r'\s*script_handler<([^()]+)>\("([^"]+)"\),', row)
+        if not match:
+            raise ValueError('unrecognized wrestler sequence binding: ' + row)
+        routine, symbol = match.groups()
+        callbacks.setdefault(symbols[symbol], 'sequence_handlers.cpp: ' + routine)
     return commands, callbacks
 
 
@@ -113,7 +121,7 @@ def write_map(asm, build, out):
         if kind == 'anim_opcode' and slot in commands:
             status, entry = 'opcode_cpp', f'anim.cpp: command_table[{slot}] ({commands[slot]})'
         elif kind == 'ani_code' and target in callbacks:
-            status, entry = 'callback_cpp', 'anim.cpp: ' + callbacks[target]
+            status, entry = 'callback_cpp', callbacks[target]
         elif resolved in registered:
             status, entry = 'registered', registered[resolved]
         elif resolved in programs:

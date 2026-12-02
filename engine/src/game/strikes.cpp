@@ -4,6 +4,7 @@
 #include <optional>
 #include "game/award_icons.h"
 #include "game/holds.h"
+#include "game/round_reset.h"
 #include "game/held_controls.h"
 #include "game/announcer_queue.h"
 #include "game/sound_effects.h"
@@ -69,6 +70,7 @@ struct Prog {
 struct Addr {
     uint32_t get_opp_plyrmode, round_award, hold_reversal, opponent, punch, power_punch, power_kick, ignore, endless;
     uint32_t walk, climb, bounce, woosh, teammate_pin, raise_arm, pin;
+    uint32_t offsets, ground_target, restore_control, restart_animation;
 } A;
 
 std::unordered_map<uint32_t, const Chain *> chains;
@@ -126,6 +128,8 @@ bool call_move_routine(gsp_t *c, uint32_t address)
     if (address == A.bounce) return call_cpp<bounce_off_ropes>(c);
     if (address == A.round_award) return call_cpp<add_round_icons>(c);
     if (address == A.hold_reversal) return call_cpp<check_hold_reversal>(c);
+    if (address == A.restore_control) return restore_human_control(c);
+    if (address == A.restart_animation) return call_cpp<change_anim1a>(c);
     if (address == A.endless) return call_cpp<stop_endless_sound>(c);
     if (progs.find(address) != progs.end() || chains.find(address) != chains.end()) {
         const Frame frame(c);
@@ -141,6 +145,8 @@ bool call_move_routine(gsp_t *c, uint32_t address)
     else if (address == A.teammate_pin) routine = ck_teammate_pin;
     else if (address == A.raise_arm) routine = raisearm_check;
     else if (address == A.pin) routine = can_pin;
+    else if (address == A.offsets) routine = set_target_offsets;
+    else if (address == A.ground_target) routine = tgt_ground;
     if (!routine) return call(c,address);
     const Frame frame(c);
     routine(c);
@@ -420,10 +426,12 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
     bind_input_durations(s);
     bind_process_ptrs(s);
     bind_input_direction(s);
+    bind_animation_geometry(s);
     A = {s("get_opp_plyrmode"),s("round_award"),s("bozo_check"),s("get_opp_process"),
          s("get_punch_dtime"),s("get_powerp_dtime"),s("get_powerk_dtime"),s("ck_ignore"),s("FIND_AND_KILL_ENDLESS"),
          s("execute_walk"),s("climb_turnbuckle"),s("bounce_off_ropes"),s("BLOCK_WOOSH"),
-         s("ck_teammate_pin"),s("raisearm_check"),s("can_pin")};
+         s("ck_teammate_pin"),s("raisearm_check"),s("can_pin"),
+         s("set_target_offsets"),s("tgt_ground"),s("drone_change_back"),s("change_anim1a")};
     if (!error.empty()) return false;
     for (const Chain &k : kChains) chains[k.addr] = &k;
     for (const Prog &p : kProgs) progs[p.addr] = &p;

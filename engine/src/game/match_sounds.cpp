@@ -130,6 +130,18 @@ int chance_comment(gsp_t *c)
 }
 } // namespace
 
+void bind_pin_commentary(const Symbols &s)
+{
+    sounds.pin_proc = s("PIN_HIM_PROC");
+    bind_process_lists(s);
+}
+
+bool start_pin_commentary(gsp_t *c)
+{
+    c->r[A9] = 0;
+    return create(c, eq::game::PIN_HIM_PID, sounds.pin_proc);
+}
+
 bool cancel_pin_prompt(gsp_t *c)
 {
     return call_cpp<remove_masked_processes>(c, {{A0, eq::game::PIN_HIM_PID}, {A1, ~0u}});
@@ -159,11 +171,13 @@ bool play_opponent_scream(gsp_t *c)
 void bind_block_sounds(const Symbols &s)
 {
     sounds.block = s("BLOCK_SOUNDS");
+    sounds.flame = s("FLAME_HIT_SOUNDS");
     sounds.blocked = s("WHICH_BLOCK_SPEECH");
     bind_sound_effects(s);
 }
 
 bool play_block_impact(gsp_t *c) { return hit_effect<false>(c); }
+bool play_flame_impact(gsp_t *c) { return hit_effect<true>(c); }
 
 bool play_block_voice(gsp_t *c)
 {
@@ -191,12 +205,9 @@ bool register_match_sounds(const Symbols &s)
               s("BONE_BREAK_SOUNDS"), s("DID_YOU_HEAR_THAT_PROC"), s("DCSSOUND::DID_YOU_HEAR_THAT_PROC.wake"),
               s("DOINK_WHICH_SLAM"), s("RAZOR_RUG_TABLE"), s("FLAME_SOUNDS")};
     const std::pair<const char *, gsp_native_fn> entries[] = {
-        {"DO_BLOCK_SND", sound_entry<play_block_impact>}, {"DO_FLAME_HIT_SND", sound_entry<hit_effect<true>>},
+        {"DO_BLOCK_SND", sound_entry<play_block_impact>}, {"DO_FLAME_HIT_SND", sound_entry<play_flame_impact>},
         {"DO_BLOCKED", sound_entry<play_block_voice>},
-        {"END_MATCH_SPEECH", [](gsp_t *c) {
-            c->r[A9] = 0;
-            return create(c, eq::game::PIN_HIM_PID, sounds.pin_proc) ? returns(c) : 1;
-        }},
+        {"END_MATCH_SPEECH", sound_entry<start_pin_commentary>},
         {"PIN_HIM_PROC", [](gsp_t *c) {
             if (!roll_chance(c, 150)) return die(c, sounds.die);
             c->r[A11] = 8;

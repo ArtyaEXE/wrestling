@@ -769,7 +769,8 @@ bool start_free_play(Core &core, Core::Impl &impl, std::string &error)
     else if (!run("RESET_VOICE_QUEUE")) return false;
     if (!spawn(G::VOICE_PID, "ANNOUNCE_VOICE")) return false;
     write_word("DISPLAYON", 1);
-    if (!run("INIT_TAB") || !spawn(G::AMODE_PID, "attract_mode")) return false;
+    if (!natives && !run("INIT_TAB")) return false; // HSTD's startup hook is an empty return.
+    if (!spawn(G::AMODE_PID, "attract_mode")) return false;
     c->pc = sym("mainlp");
     c->st_rest |= GSP_ST_IE;
     return error.empty();

@@ -51,7 +51,7 @@ int check_playable()
     for (const char *name : {"init_prog", "POWERTST", "POWERCMOS", "WARMSET", "InitPIC", "init_all", "SecFuncCheck",
                              "CKDIAG", "CMOS_VAL", "FAC_SET", "CLR_AUD", "CRED_P", "SET_DIP_COINAGE",
                              "P_START", "P_CONT", "REMOVE_CREDITS", "set_up_line_tables", "setup_each_right_table",
-                             "setup_each_left_table", "display_init", "process_init", "dip_init"}) {
+                             "setup_each_left_table", "display_init", "process_init", "dip_init", "INIT_TAB"}) {
         if (!core.symbol(name) || ran.count(core.symbol(name))) {
             std::fprintf(stderr, "unexpected translated entry %s\n", name);
             return 1;

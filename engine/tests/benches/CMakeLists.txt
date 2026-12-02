@@ -98,6 +98,15 @@ module_bench(ladder_blocks block door layout close)
 file(RELATIVE_PATH bench_images "${CMAKE_CURRENT_BINARY_DIR}" "${WWF_ORIG_DIR}/IMG")
 module_bench(free_play_boot ring_lines display_start process_lists startup_options startup_tasks playable admission)
 target_compile_definitions(bench_free_play_boot PRIVATE WWF_BENCH_IMAGES="${bench_images}")
+# Use the player CLI with an empty module registry so any translated dispatch stops at its actual target.
+add_executable(bench_free_play_no_modules "${PROJECT_SOURCE_DIR}/src/main.cpp" free_play_boot/empty_modules.cpp)
+target_compile_definitions(bench_free_play_no_modules PRIVATE SDL_MAIN_HANDLED)
+target_link_libraries(bench_free_play_no_modules PRIVATE wwf_runtime)
+add_custom_target(check_free_play_no_modules
+  COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:bench_free_play_no_modules>
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/no_modules.cmake"
+  DEPENDS wwf_engine bench_free_play_no_modules VERBATIM)
+add_dependencies(check_benches check_free_play_no_modules)
 target_compile_definitions(bench_cmos PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 target_compile_definitions(bench_ladder_blocks PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ladder.state"

@@ -346,6 +346,9 @@ typedef struct {
 
 extern int gsp_native_count;
 int gsp_native_register(uint32_t addr, int32_t max_insns, gsp_native_fn fn, const char *name);
+/* A C++ entry that handles every invocation and accounts for its own slice (untimed GSP_NATIVE).
+ * Dispatch may enter it directly, including when its translated module is absent. */
+int gsp_native_register_entry(uint32_t addr, gsp_native_fn fn, const char *name);
 void gsp_native_clear(void);
 gsp_native *gsp_native_find(uint32_t addr);
 const gsp_native *gsp_native_list(int *n);

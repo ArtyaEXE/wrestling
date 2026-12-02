@@ -3,6 +3,7 @@
 #include "cpu/gsp.h"
 
 #include <cstring>
+#include <unordered_set>
 
 namespace {
 
@@ -36,6 +37,20 @@ int pending_trap(const gsp_t *c)
 
 constexpr int kMaxNatives = 4096;
 gsp_native natives[kMaxNatives];  // by address
+std::unordered_set<uint32_t> direct_entries;
+
+void dispatch(gsp_t *c)
+{
+    const uint32_t pc = c->pc;
+    if (direct_entries.count(pc)) {
+        if (gsp_irq_ready(c)) return;
+        GSP_NATIVE(c, pc);
+        gsp_unimplemented(c, pc, "direct C++ entry declined");
+        return;
+    }
+    if (const auto *m = module_at(pc)) m->fn(c);
+    else gsp_unimplemented(c, pc, "jump to an address outside the game's code");
+}
 
 bool is_pair(int r) { return (r & 1) == 0; }  // an even register: the pair r:r+1
 
@@ -84,15 +99,8 @@ void gsp_run(gsp_t *c, int32_t budget)
         if (t >= 0) gsp_trap(c, t, c->pc);
         c->hist[c->hist_pos++ & 63] = c->pc;
         if (c->trace) c->trace(c, c->trace_user);
-        const gsp_module *m = module_at(c->pc);
-        if (!m) {
-            c->fault = "jump to an address outside the game's code";
-            c->fault_pc = c->pc;
-            c->stop = 1;
-            break;
-        }
         const int32_t before = c->budget;
-        m->fn(c);
+        dispatch(c);
         c->executed += static_cast<uint64_t>(before - c->budget);
     }
 }
@@ -112,15 +120,8 @@ static int run_until(gsp_t *c, uint32_t addr, uint32_t stop, bool service_pendin
         }
         const int t = pending_trap(c);
         if (t >= 0) gsp_trap(c, t, c->pc);
-        const gsp_module *m = module_at(c->pc);
-        if (!m) {
-            c->fault = "jump to an address outside the game's code";
-            c->fault_pc = c->pc;
-            c->stop = 1;
-            break;
-        }
         const int32_t before = c->budget;
-        m->fn(c);
+        dispatch(c);
         c->executed += static_cast<uint64_t>(before - c->budget);
     }
     c->budget = saved;
@@ -157,7 +158,18 @@ int gsp_native_register(uint32_t addr, int32_t max_insns, gsp_native_fn fn, cons
     return 1;
 }
 
-void gsp_native_clear(void) { gsp_native_count = 0; }
+int gsp_native_register_entry(uint32_t addr, gsp_native_fn fn, const char *name)
+{
+    if (!gsp_native_register(addr, 1, fn, name)) return 0;
+    direct_entries.insert(addr);
+    return 1;
+}
+
+void gsp_native_clear(void)
+{
+    gsp_native_count = 0;
+    direct_entries.clear();
+}
 
 gsp_native *gsp_native_find(uint32_t addr)
 {

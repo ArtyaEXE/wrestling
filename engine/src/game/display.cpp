@@ -353,7 +353,12 @@ bool draw_display_frame(gsp_t *c)
     GSP_NZ(c, r[A0]);
     c->v = 0;
     gsp_push(c, frame.after_screen);
-    if (!gsp_run_until(c, r[A0], frame.after_screen) || !copy_manual_queue(c)) return false;
+    if (r[A0] == reset.idle_screen) {
+        // The default callback only returns. DMA can interrupt it with its return address still on the stack.
+        if (!gsp_service_interrupt(c, reset.idle_screen)) return false;
+        c->pc = gsp_pop(c);
+    } else if (!gsp_run_until(c, r[A0], frame.after_screen)) return false;
+    if (!copy_manual_queue(c)) return false;
     r[A0] = rd_word(c, frame.halt);
     GSP_NZ(c, r[A0]);
     c->v = 0;

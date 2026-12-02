@@ -418,7 +418,7 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
     queue = {s("OBJLST"), s("__blk2#lp2")};
     timer = {s("GAMSTATE"), s("_switch_addr"), s("OCT_FLG"), s("dirqtimer"), s("playtimer"), s("octopus_page"), s("audit_ud")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {s("mainlp"), begin_main_loop}, {s("process_dispatch"), begin_process_tick}, {queue.wait, resume_process_tick},
+        {s("process_dispatch"), begin_process_tick},
         {s("L_TIMER"), [](gsp_t *c) { return update_play_timer(c) ? returns(c) : 1; }},
         {s("EXISTP"), [](gsp_t *c) { find_other_process(c, c->r[A0], c->r[A1]); return returns(c); }},
         {s("GETPRC"), [](gsp_t *c) { return create_process(c) ? returns(c) : 1; }},
@@ -435,7 +435,13 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
         {s("IKIL1C"), [](gsp_t *c) { remove_including_protected(c); return returns(c); }},
         {s("IKILALLN"), [](gsp_t *c) { remove_class(c, true); return returns(c); }}
     };
+    const auto main = s("mainlp");
     if (!error.empty()) return false;
+    if (!gsp_native_register_entry(main, begin_main_loop, "process lifecycle") ||
+        !gsp_native_register_entry(queue.wait, resume_process_tick, "process lifecycle")) {
+        error = "cannot register scheduler entries";
+        return false;
+    }
     for (const auto &[address, fn] : entries)
         if (!gsp_native_register(address, 1, fn, "process lifecycle")) { error = "cannot register process lifecycle"; return false; }
     return true;

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -38,7 +39,7 @@ int check_frame()
     };
     unsigned cases = 0;
     for (const char *name : {"DISPLAY", "vel_add", "dpageflip_off"})
-        for (unsigned options = 0; options < 32; ++options)
+        for (unsigned options = 0; options < (std::string_view(name) == "DISPLAY" ? 64u : 32u); ++options)
             for (unsigned manual : {0u, 1u, 3u}) {
                 Snapshot expected;
                 for (bool cpp : {false, true}) {
@@ -63,7 +64,8 @@ int check_frame()
                     wr_long(&c, sym("SCRNLR"), 0x00f00120u);
                     wr_long(&c, sym("TOP_LEFT"), 0x00020003u);
                     wr_long(&c, sym("BOT_RIGHT"), 0xfffdfffeu);
-                    wr_long(&c, sym("WHICH_SCREEN"), sym(options & 2 ? "dpageflip_off" : "__blk210#novel"));
+                    const char *screen = options & 2 ? "dpageflip_off" : "__blk210#novel";
+                    wr_long(&c, sym("WHICH_SCREEN"), sym(options & 32 ? "DUMRETS" : screen));
                     wr_long(&c, sym("DMAQCUR"), manual_end - manual * D::BQCELL);
                     for (unsigned i = 0; i < manual * 6; ++i)
                         wr_long(&c, manual_end - (i + 1) * 32, 0x81120023u + i * 0x1023u);

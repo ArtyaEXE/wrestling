@@ -122,7 +122,14 @@ bool register_channel_volume(const SymbolLookup &sym, std::string &error)
     reset = {s("qsndrst_proc"), s("DCSSOUND::qsndrst_proc.after_qsndrst"), s("DCSSOUND::__here216.wake1"),
              s("DCSSOUND::__here216.wake2"), s("doing_dcs_reset"), s("_coin_counter_addr"), s("_sound_addr")};
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(title, play_theme_part<11>, "wmania_tune") ||
+    const auto master = s("set_volume");
+    if (!gsp_native_register_entry(master, [](gsp_t *c) {
+            const auto original = c->r[A0];
+            if (!apply_master_volume(c, original & 255)) return 1;
+            c->r[A0] = original;
+            return returns(c);
+        }, "set_volume") ||
+        !gsp_native_register_entry(title, play_theme_part<11>, "wmania_tune") ||
         !gsp_native_register_entry(theme.first, play_theme_part<14>, "wmania_tune: first repeat") ||
         !gsp_native_register_entry(theme.second, play_theme_part<13>, "wmania_tune: second repeat") ||
         !gsp_native_register_entry(fade, start_fade, "FADE_MASTER_VOL") ||

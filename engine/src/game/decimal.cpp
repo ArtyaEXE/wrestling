@@ -51,8 +51,8 @@ bool register_decimal(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym,error};
     const auto pack = s("BINBCD"), unpack = s("BCDBIN");
     if (!error.empty()) return false;
-    if (!gsp_native_register(pack,1,[](gsp_t *c){ pack_decimal(c); return returns(c); },"BINBCD") ||
-        !gsp_native_register(unpack,1,[](gsp_t *c){ unpack_decimal(c); return returns(c); },"BCDBIN")) {
+    if (!gsp_native_register_entry(pack,[](gsp_t *c){ pack_decimal(c); return returns(c); },"BINBCD") ||
+        !gsp_native_register_entry(unpack,[](gsp_t *c){ unpack_decimal(c); return returns(c); },"BCDBIN")) {
         error = "cannot register decimal conversions";
         return false;
     }

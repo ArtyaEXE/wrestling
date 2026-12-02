@@ -23,6 +23,10 @@ struct {
     uint32_t ladder, halt, active, challenger_lines[2], challenger_text[2], images, fade_list, fade, interrupt_wake;
     uint32_t stop_audio, reset_voice, volume, no_pin;
 } result;
+struct {
+    uint32_t start, tick, elapsed, rumble, winner, players, starts, played, round;
+    uint32_t opponents, ladder, wrestler_table, selected[2], bad;
+} stats;
 native::Probe damage_tie("damage summary: tied damage"), interrupted_loss("challenger: human already lost");
 
 bool increment_streaks(gsp_t *c)
@@ -186,9 +190,75 @@ int restart_after_challenger(gsp_t *c)
 
 int show_match_damage(gsp_t *c) { return damage_summary(c); }
 
+// The game uses elapsed match time and wrestler records on the result and high-score screens.
+void record_match_result(gsp_t *c)
+{
+    namespace A = eq::audit;
+    auto &r = c->r;
+    r[A1] = (rd_long(c, stats.tick) - rd_long(c, stats.start)) / 55;
+    wr_word(c, stats.elapsed, r[A1]);
+    r[A14] = rd_word(c, stats.rumble);
+    if (r[A14]) return;
+    const auto players = rd_word(c, stats.players), winner = rd_word(c, stats.winner);
+    const bool versus = players == 3, human_won = (winner & players) != 0;
+    const auto elapsed = rd_word(c, stats.elapsed);
+    auto add = [&](unsigned id, uint32_t amount) {
+        add_game_counter(c, id, amount, stats.bad);
+    };
+    add(versus ? A::AUD_VSHUMF : A::AUD_VSCPUF, 1);
+    if (!versus && !human_won) {
+        if (rd_word(c, stats.starts)) {
+            add(A::AUD_CREDLEN, rd_word(c, stats.played));
+            add(A::AUD_CREDLENNUM, 1);
+            wr_word(c, stats.played, 0);
+            wr_word(c, stats.starts, 0);
+        }
+        add(A::AUD_CPUWIN, 1);
+    }
+    add(versus ? A::AUD_2PBTIME : human_won ? A::AUD_CPULOSETIME : A::AUD_CPUWINTIME, elapsed);
+    const auto fastest = versus ? A::AUD_FASTHDH : human_won ? A::AUD_FASTHDC : A::AUD_FASTCDH;
+    r[A0] = fastest;
+    r[A1] = read_game_counter(c, fastest, stats.bad);
+    if (!r[A1] || static_cast<int32_t>(elapsed) < static_cast<int32_t>(r[A1])) {
+        r[A1] = elapsed;
+        store_game_counter(c, fastest, elapsed, rd_word(c, stats.bad));
+    }
+    r[A0] = rd_word(c, stats.round);
+    if (r[A0] == 3) return;
+
+    auto record = [&](unsigned side, uint32_t wrestler) {
+        r[A1] = side;
+        r[A2] = wrestler;
+        if (static_cast<int32_t>(wrestler) < 0) return;
+        r[A2] = stats.wrestler_table + wrestler * 64 + ((players & (1u << side)) ? 0 : 32);
+        add(rd_word(c, r[A2]), 1);
+        r[A2] += 16;
+        r[A0] = winner;
+        c->z = !(winner & (1u << side));
+        if (!c->z) {
+            add(rd_word(c, r[A2]), 1);
+            r[A2] += 16;
+        }
+    };
+    if (versus) {
+        for (unsigned side : {0u,1u}) record(side, rd_word(c, stats.selected[side]));
+    } else {
+        const unsigned human = players & 1 ? 0 : 1;
+        record(human, rd_word(c, stats.selected[human]));
+        r[A14] = rd_word(c, stats.opponents);
+        if (r[A14] == 1) {
+            auto cpu = rd_long(c, rd_long(c, stats.ladder)) & 255;
+            record(1 - human, cpu == 7 ? 8 : cpu);
+        }
+    }
+}
+
 bool register_match_results(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    stats = {s("match_start_time"), s("PCNT"), s("match_realtime"), s("royal_rumble"), s("match_winner"),
+             s("PSTATUS"), s("PSTARTS"), s("THIS_GAME_TIME"), s("current_round"), s("NUM_OPPS"),
+             s("CURRENT_LADDER"), s("wrestler_audits"), {s("index1"), s("index2")}, s("BAD_AUD")};
     bind_award_totals(s);
     result = {s("process_ptrs"),
               s("PSTATUS"),
@@ -238,7 +308,7 @@ bool register_match_results(const SymbolLookup &sym, std::string &error)
         {result.interrupt_wake, restart_after_challenger}};
     if (!error.empty()) return false;
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register(address, 1, fn, "WRESTLE: match results")) {
+        if (!gsp_native_register_entry(address, fn, "WRESTLE: match results")) {
             error = "cannot register match results";
             return false;
         }

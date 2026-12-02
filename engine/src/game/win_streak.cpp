@@ -126,10 +126,10 @@ bool register_win_streaks(const SymbolLookup &sym, std::string &error)
     bind_win_streaks(s);
     const auto both = s("do_win_streaks"), first = s("streak_1"), second = s("streak_2"), replace = s("replace_wins");
     if (!error.empty()) return false;
-    if (!gsp_native_register(both,1,subroutine<draw_win_streaks>,"do_win_streaks") ||
-        !gsp_native_register(first,1,subroutine<draw_left>,"streak_1") ||
-        !gsp_native_register(second,1,subroutine<draw_right>,"streak_2") ||
-        !gsp_native_register(replace,1,subroutine<replace_wins>,"replace_wins")) {
+    if (!gsp_native_register_entry(both,subroutine<draw_win_streaks>,"do_win_streaks") ||
+        !gsp_native_register_entry(first,subroutine<draw_left>,"streak_1") ||
+        !gsp_native_register_entry(second,subroutine<draw_right>,"streak_2") ||
+        !gsp_native_register_entry(replace,subroutine<replace_wins>,"replace_wins")) {
         error = "cannot register win streaks";
         return false;
     }

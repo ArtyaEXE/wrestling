@@ -510,7 +510,7 @@ bool register_award_bars(const SymbolLookup &sym, std::string &error)
         {a.end_wake, end_wake},
     };
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register(address, 1, fn, "award bars")) {
+        if (!gsp_native_register_entry(address, fn, "award bars")) {
             error = "cannot register the award bars";
             return false;
         }

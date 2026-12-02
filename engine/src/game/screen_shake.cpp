@@ -88,8 +88,8 @@ bool register_screen_shake(const SymbolLookup &sym, std::string &error)
     bind_screen_shake(s);
     const auto entry=s("SHAKER2");
     if (!error.empty()) return false;
-    if (!gsp_native_register(entry,1,[](gsp_t *c){ return start_screen_shake(c) ? returns(c) : 1; },"SHAKER2") ||
-        !gsp_native_register(shake.child,1,begin_wave,"shaker") || !gsp_native_register(shake.wake,1,wake,"shaker: wake")) {
+    if (!gsp_native_register_entry(entry,[](gsp_t *c){ return start_screen_shake(c) ? returns(c) : 1; },"SHAKER2") ||
+        !gsp_native_register_entry(shake.child,begin_wave,"shaker") || !gsp_native_register_entry(shake.wake,wake,"shaker: wake")) {
         error="cannot register screen shake";
         return false;
     }

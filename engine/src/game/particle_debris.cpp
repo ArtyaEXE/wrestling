@@ -226,11 +226,11 @@ bool register_particle_debris(const SymbolLookup &sym, std::string &error)
               s("sp_standard_bounce"), s("__blk703#bat_bounce"), s("SPECIAL::__blk1116.lp.wake")};
     const auto start = s("react_debris");
     if (!error.empty()) return false;
-    if (!gsp_native_register(start, 1, start_debris, "react_debris") ||
-        !gsp_native_register(debris.wake, 1, resume_debris, "react_debris wake") ||
-        !gsp_native_register(debris.child, 1, start_fragment, "react_debris2") ||
-        !gsp_native_register(debris.child_wake, 1, wake_fragment, "react_debris2 wake") ||
-        !gsp_native_register(debris.bat_bounce, 1, [](gsp_t *c){ stop_bat_at_ground(c); return returns(c); }, "bat_bounce")) {
+    if (!gsp_native_register_entry(start, start_debris, "react_debris") ||
+        !gsp_native_register_entry(debris.wake, resume_debris, "react_debris wake") ||
+        !gsp_native_register_entry(debris.child, start_fragment, "react_debris2") ||
+        !gsp_native_register_entry(debris.child_wake, wake_fragment, "react_debris2 wake") ||
+        !gsp_native_register_entry(debris.bat_bounce, [](gsp_t *c){ stop_bat_at_ground(c); return returns(c); }, "bat_bounce")) {
         error = "cannot register debris processes";
         return false;
     }

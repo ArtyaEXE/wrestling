@@ -14,7 +14,7 @@ namespace P = eq::plyr;
 struct {
     uint32_t tick, sleep, next_tick, timeout_wake, winner_wake, announcer_wake, after_return;
     uint32_t bg_count, audit_display, match_over, round_tick, time, players, halt, timers, rounds[2];
-    uint32_t audits, cheer, timeout_message, winner;
+    uint32_t cheer, timeout_message, winner;
 } match;
 
 using native::hit;
@@ -75,7 +75,7 @@ int after_tick(gsp_t *c)
     set_result_flags(c, c->r[A0]);
     if (c->r[A0]) {
         hit(finished);
-        if (!call(c, match.audits)) return 1; // TODO(6.3): cut, cabinet postgame accounting
+        record_match_result(c);
         c->pc = rd_long(c, c->r[A12]);
         c->r[A12] += 32;
         c->r[A7] = match.after_return;
@@ -157,7 +157,7 @@ bool register_game_loop(const SymbolLookup &sym, std::string &error)
     match = {s("__blk363#loop"), s("PRCSLP"), s("WRESTLE::__blk363.no_bg.wake"), s("WRESTLE::__blk363.wait.wake"),
              s("WRESTLE::__blk363.wait1.wake"), s("WRESTLE::__blk363.wait2.wake"), s("__blk363#not_over"),
              s("bgnd_cntr"), s("audit_ud_flag"), s("match_over"), s("round_tickcount"), s("match_time"), s("PSTATUS"),
-             s("HALT"), s("MATCH_TIMERS"), {s("p1rounds"), s("p2rounds")}, s("postgame_audits"), s("DO_CROWD_CHEER"),
+             s("HALT"), s("MATCH_TIMERS"), {s("p1rounds"), s("p2rounds")}, s("DO_CROWD_CHEER"),
              s("CREATE_TIMEOUT"), s("announce_rnd_winner")};
     if (!error.empty()) return false;
     const std::pair<uint32_t, gsp_native_fn> entries[] = {{match.tick, tick}, {match.next_tick, after_tick},

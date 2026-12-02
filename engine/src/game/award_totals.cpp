@@ -228,7 +228,7 @@ bool register_award_totals(const SymbolLookup &sym, std::string &error)
     for (const auto &entry : entries) {
         const auto address = s(entry.name);
         if (!error.empty()) return false;
-        if (!gsp_native_register(address, 1, entry.run, entry.name)) {
+        if (!gsp_native_register_entry(address, entry.run, entry.name)) {
             error = std::string("cannot register ") + entry.name;
             return false;
         }

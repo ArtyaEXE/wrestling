@@ -75,10 +75,10 @@ bool register_mat_sounds(const SymbolLookup &sym, std::string &error)
     const auto landing = s("SMALL_BOUNCE"), step = s("SMALL_RUN");
     const auto impact_entry = s("HIT_THE_MAT"), walk_entry = s("WALK_SOUND");
     if (!error.empty()) return false;
-    if (!gsp_native_register(impact_entry, 1, [](gsp_t *c) { return play_heavy_landing(c) ? returns(c) : 1; }, "HIT_THE_MAT") ||
-        !gsp_native_register(walk_entry, 1, [](gsp_t *c) { return play_walking_step(c) ? returns(c) : 1; }, "WALK_SOUND") ||
-        !gsp_native_register(landing, 1, [](gsp_t *c) { return play_small_bounce(c) ? returns(c) : 1; }, "SMALL_BOUNCE") ||
-        !gsp_native_register(step, 1, [](gsp_t *c) { return play_running_step(c) ? returns(c) : 1; }, "SMALL_RUN")) {
+    if (!gsp_native_register_entry(impact_entry, [](gsp_t *c) { return play_heavy_landing(c) ? returns(c) : 1; }, "HIT_THE_MAT") ||
+        !gsp_native_register_entry(walk_entry, [](gsp_t *c) { return play_walking_step(c) ? returns(c) : 1; }, "WALK_SOUND") ||
+        !gsp_native_register_entry(landing, [](gsp_t *c) { return play_small_bounce(c) ? returns(c) : 1; }, "SMALL_BOUNCE") ||
+        !gsp_native_register_entry(step, [](gsp_t *c) { return play_running_step(c) ? returns(c) : 1; }, "SMALL_RUN")) {
         error = "cannot register landing and running sounds";
         return false;
     }

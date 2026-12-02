@@ -10,5 +10,6 @@ void reset_voice_queue(gsp_t *c);
 bool add_voice(gsp_t *c);
 bool add_voice_if_silent(gsp_t *c);
 bool announce_rope_bounce(gsp_t *c);
+bool register_match_sounds(const Symbols &s);
 bool register_announcer_queue(const SymbolLookup &sym, std::string &error);
 }

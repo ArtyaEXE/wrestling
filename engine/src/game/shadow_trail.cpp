@@ -100,7 +100,7 @@ bool register_shadow_trail(const SymbolLookup &sym, std::string &error)
         {shadow.create_wake, display_piece}, {shadow.end_wake, expire_piece}
     };
     if (!error.empty()) return false;
-    for (auto [addr, fn] : entries) if (!gsp_native_register(addr, 1, fn, "ANIM: shadow trail")) {
+    for (auto [addr, fn] : entries) if (!gsp_native_register_entry(addr, fn, "ANIM: shadow trail")) {
         error = "cannot register shadow trail";
         return false;
     }

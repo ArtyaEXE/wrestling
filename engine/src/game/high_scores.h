@@ -9,6 +9,7 @@ bool append_inter_row(gsp_t *c);
 bool append_world_row(gsp_t *c);
 bool colour_cycle_blue(gsp_t *c);
 bool colour_cycle_ruby(gsp_t *c);
+uint32_t store_score_checksum(gsp_t *c, uint32_t row);
 void validate_score_table(gsp_t *c, uint32_t descriptor, uint32_t bad_audit);
 bool show_score_page(gsp_t *c, ScoreTable table, uint32_t parent);
 bool resume_score_button_wait(gsp_t *c, uint32_t parent);

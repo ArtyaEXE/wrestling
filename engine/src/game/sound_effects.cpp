@@ -255,7 +255,7 @@ bool register_sound_effects(const SymbolLookup &sym, std::string &error)
         error = "cannot register ring bell";
         return false;
     }
-    for (const auto &[address, handler] : entries) if (!gsp_native_register(address, 1, handler, "sound effect")) {
+    for (const auto &[address, handler] : entries) if (!gsp_native_register_entry(address, handler, "sound effect")) {
         error = "cannot register sound effects";
         return false;
     }

@@ -40,8 +40,8 @@ bool register_ladder_match(const SymbolLookup &sym, std::string &error)
     bind_ladder_match(s);
     const auto final = s("is_final_match"), eight = s("is_8_on_1");
     if (!error.empty()) return false;
-    if (!gsp_native_register(final, 1, [](gsp_t *c) { final_ladder_match(c); return returns(c); }, "is_final_match") ||
-        !gsp_native_register(eight, 1, [](gsp_t *c) { eight_on_one(c); return returns(c); }, "is_8_on_1")) {
+    if (!gsp_native_register_entry(final, [](gsp_t *c) { final_ladder_match(c); return returns(c); }, "is_final_match") ||
+        !gsp_native_register_entry(eight, [](gsp_t *c) { eight_on_one(c); return returns(c); }, "is_8_on_1")) {
         error = "cannot register ladder match queries";
         return false;
     }

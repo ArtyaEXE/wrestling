@@ -251,7 +251,7 @@ bool register_pin_prompt(const SymbolLookup &sym, std::string &error)
         {prompt.leave_wake, [](gsp_t *c){ restore_step(c); return slide(c, false); }}
     };
     if (!error.empty()) return false;
-    for (auto [addr,fn] : entries) if (!gsp_native_register(addr, 1, fn, "AWARD: pin prompt")) {
+    for (auto [addr,fn] : entries) if (!gsp_native_register_entry(addr, fn, "AWARD: pin prompt")) {
         error = "cannot register pin prompt";
         return false;
     }

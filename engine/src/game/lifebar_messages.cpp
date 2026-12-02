@@ -24,7 +24,7 @@ struct {
         flash_flags;
     uint32_t message_flags, shown, move_names, powerups, no_debris, reduce_bog, damage_mult, combo_audited;
     uint32_t high_risk, damage, first_attack, reversal, combo, second_wind;
-    uint32_t special_message, maybe_high_risk, reversal_message, pal_getf, civanic, audit, prcslp,
+    uint32_t special_message, maybe_high_risk, reversal_message, pal_getf, civanic, bad_audit, prcslp,
         sucide;
     uint32_t tag_wake, common_wake, inhere_wake, prclsp_loop;
 } a;
@@ -388,7 +388,7 @@ bool combo_message(gsp_t *c)
     set_result_flags(c, r[A0] = rd_word(c, a.combo_audited));
     if (!r[A0]) {
         native::hit(p_audit);
-        if (!call(c, a.audit, {{A0, eq::audit::AUD_COMBO}})) return false;  // TODO(6.3): cut, cabinet audit
+        increment_game_counter(c, eq::audit::AUD_COMBO, a.bad_audit);
         wr_word(c, a.combo_audited, r[A0] = 1);
     }
     r[A14] = rd_long(c, r[A13] + P::STATUS_FLAGS);
@@ -725,7 +725,7 @@ bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
     bind_award_icons(s);
     a.pal_getf = s("pal_getf");
     a.civanic = s("civanic");
-    a.audit = s("AUD1");
+    a.bad_audit = s("BAD_AUD");
     a.prcslp = s("PRCSLP");
     a.sucide = s("SUCIDE");
     a.tag_wake = s("LIFEBAR::__blk375.tag.wake");

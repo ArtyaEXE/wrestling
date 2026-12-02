@@ -20,7 +20,7 @@ struct {
     uint32_t match_round, timers, streaks, find_level[2], tables[2], entry[2], input[2];
     uint32_t clock, clock_digits, matches, howard;
     uint32_t wake_initials[2], wake_join[2], wake_active[2];
-    uint32_t layouts[7][2], text[6];
+    uint32_t layouts[7][2], text[6], continue_layouts[3][2], continue_text[3];
 } screen;
 constexpr uint32_t kName = 0x140, kMugshots = 0x170, kCounter = 0x2f0;
 native::Probe waiting("select: player not in yet: a tick"), joined("select: player joined"),
@@ -78,12 +78,17 @@ bool ensure_name(gsp_t *c)
     return true;
 }
 
-bool text_line(gsp_t *c, unsigned layout, unsigned text)
+bool prompt_line(gsp_t *c, const uint32_t (&layout)[2], uint32_t text)
 {
-    if (!call_cpp<setup_message>(c, {{A2, screen.layouts[layout][c->r[A10] != 0]}})) return false;
+    if (!call_cpp<setup_message>(c, {{A2, layout[c->r[A10] != 0]}})) return false;
     const auto id = prompt_id(c);
     wr_word(c, screen.message_id, id);
-    return call_cpp<print_centered_text>(c, {{A0, id}, {A4, screen.text[text]}});
+    return call_cpp<print_centered_text>(c, {{A0, id}, {A4, text}});
+}
+
+bool text_line(gsp_t *c, unsigned layout, unsigned text)
+{
+    return prompt_line(c, screen.layouts[layout], screen.text[text]);
 }
 
 int check_credit(gsp_t *c, bool continuing);
@@ -230,7 +235,15 @@ template<bool Active> int wait_initials(gsp_t *c, bool resume = false)
     if (!call_cpp<draw_bonus_icons>(c) ||
         !call_cpp<begin_table_object>(c, {{A0, rd_long(c, c->r[A9] + 0x80)}})) return 1;
     wr_long(c, c->r[A13] + kName, c->r[A8]);
-    if (!create(c, 0, screen.counter) || !call(c, screen.buyin)) return 1;
+    if (!create(c, 0, screen.counter)) return 1;
+    {
+        Frame prompt(c);
+        if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJFREPL}})) return 1;
+        if (!c->z) {
+            for (unsigned line = 0; line < 3; ++line)
+                if (!prompt_line(c, screen.continue_layouts[line], screen.continue_text[line])) return 1;
+        } else if (!jump(c, screen.buyin)) return 1;
+    }
     return check_credit(c, true);
 }
 
@@ -318,7 +331,10 @@ bool register_select_messages(const SymbolLookup &sym, std::string &error)
                {s("__blk260#ln4_setup"), s("__blk260#ln4_setupb")}, {s("__blk260#ln1_setupx"), s("__blk260#ln1_setupxb")},
                {s("__blk260#ln2_setupx"), s("__blk260#ln2_setupxb")}},
               {s("__blk260#str_text0"), s("__blk260#str_text"), s("__blk260#str_text2"), s("__blk260#str_text3"),
-               s("__blk260#str_text3b"), s("__blk260#str_text4")}};
+               s("__blk260#str_text3b"), s("__blk260#str_text4")},
+              {{s("__blk370#ln0_setup"), s("__blk370#ln0_setupb")}, {s("__blk370#ln1_setup"), s("__blk370#ln1_setupb")},
+               {s("__blk370#ln2_setup"), s("__blk370#ln2_setupb")}},
+              {s("__blk370#str_text0"), s("__blk370#str_text"), s("__blk370#str_text2")}};
     blink = {s("FNT9RED_P"), s("FNT9WHT_P"), s("OBJLST"), s("SELECT::__blk260.x.wake"), s("SELECT::__blk260.x2.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("player_cursor"), player_cursor}, {screen.wake_active[0], enter_active}, {screen.wake_active[1], enter_active},

@@ -4,6 +4,7 @@
 #include "game/announcer_voice.h"
 #include "game/announcer_queue.h"
 #include "game/mproc.h"
+#include "game/lifebar.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -14,8 +15,26 @@ struct {
 } queue;
 struct { uint32_t number, channels; } endless;
 struct { uint32_t matchup, squared, versus, names, p1, p2, players, roster; } lineup;
-uint32_t max_clip, last_voice, last_voice_cursor;
-struct { uint32_t wake, table, add_if_silent; } face_hit;
+uint32_t max_clip, last_voice, last_voice_cursor, average_move;
+struct Commentary {
+    const char *event, *process, *table;
+    int speaker;
+    unsigned delay, chance;
+    uint32_t start{}, wake{}, clips{}, entry{};
+};
+Commentary events[] = {
+    {"CALL_FACE_HIT", "PROC_FACE_HIT", "FACE_HIT", A10, 8, 200},
+    {"CALL_MID_HIT", "PROC_MID_HIT", "MID_HIT", A10, 8, 200},
+    {"CALL_DROP_KICK", "PROC_DROP_KICK", "DROP_KICK", A10, 15, 400},
+    {"CALL_AVERAGE_MOVE", "PROC_AVERAGE_MOVE", "AVERAGE_MOVE", A10, 10, 500},
+    {"CALL_SPECIAL_MOVE", "PROC_SPECIAL_MOVE", "SPECIAL_MOVE", A13, 10, 550},
+    {"CALL_THROWN_OUT", "PROC_THROWN_OUT", "THROWN_OUT", A13, 10, 500},
+    {"CALL_OTHER_AVERAGE", "PROC_OTHER_AVERAGE", "OTHER_AVERAGE", A13, 10, 500},
+    {"CALL_NASTY_MOVE", "PROC_NASTY_MOVE", "NASTY_MOVE", A13, 10, 500},
+    {"CALL_SETUP", "PROC_SETUP_MOVE", "SETUP_MOVE", A13, 5, 500},
+    {"CALL_MISSES", "PROC_MISSES", "MISSES", -1, 5, 350},
+    {"CALL_MISS_YOKO", "PROC_MISS_YOKO", "MISS_YOKO", -1, 10, 400}
+};
 native::Probe voice_busy("IF_SILENT_ADD_VOICE: waiting or speaking"), invalid_clip("ADD_VOICE: out of range"),
               final_slot("ADD_VOICE: wrap write pointer"), rope_clip("MAYBE_BOUNCE_ROPE: request voice");
 struct { uint32_t flag, dummy, wake, die, cheer; } crowd;
@@ -227,11 +246,199 @@ bool announce_rope_bounce(gsp_t *c)
 }
 
 namespace {
-int announce_face_hit(gsp_t *c)
+struct {
+    uint32_t table, first_choice, repeat, last_stuff, names[7], repeat_dummy, repeat_wake, repeat_exists;
+    uint32_t get_up, get_up_wake, result, result_wake, win, lose, finishing_names, streak;
+} speech;
+
+// Pick one row of a ROM speech table. Row length and row count precede the table.
+void pick_speech(gsp_t *c, bool remember)
 {
-    c->r[A5] = c->r[A9];
-    if (!call(c, face_hit.add_if_silent, {{A0, 200}, {A2, face_hit.table}})) return 1;
+    auto &r = c->r;
+    r[A3] = rd_word(c, r[A2] - 16);
+    r[A0] = rd_word(c, r[A2] - 32);
+    { Frame draw(c); rndrng0(c); }
+    if (remember) wr_word(c, speech.first_choice, r[A0]);
+    gsp_mpyu(c, A3, A0);
+    r[A1] = gsp_add(c, r[A1], r[A2], 0);
+}
+
+bool heard_recently(gsp_t *c, uint32_t clip)
+{
+    for (unsigned i = 0; i < 4; ++i)
+        if (rd_word(c, last_voice + i * 16) == clip) return true;
+    return false;
+}
+
+void remember_speech(gsp_t *c)
+{
+    auto cursor = rd_long(c, last_voice_cursor) + 16;
+    if (cursor == last_voice_cursor) cursor = last_voice;
+    wr_long(c, last_voice_cursor, cursor);
+    wr_word(c, cursor, c->r[A0]);
+}
+
+bool personal_speech(gsp_t *c)
+{
+    auto &r = c->r;
+    save_register(c, r[A1]);
+    r[A5] *= 16;
+    const auto index = ~r[A0]; // -1 through -7 select the wrestler-specific phrase tables.
+    r[A1] = speech.names[index];
+    if (index == 6) {
+        r[A0] = rd_word(c, speech.repeat);
+        if (!r[A0]) {
+            r[A9] = 80;
+            if (!create(c, eq::game::REPEAT_MODE_PID, speech.repeat_dummy)) return false;
+            r[A0] = 4;
+        }
+        wr_word(c, speech.repeat, --r[A0]);
+        r[A5] = r[A5] * 4 + r[A0] * 16;
+        r[A1] = speech.names[6];
+        r[A0] = rd_word(c, speech.repeat_exists);
+        if (r[A0]) wr_word(c, r[A0] + eq::mproc::PTIME, 80);
+    }
+    r[A0] = rd_word(c, r[A1] + r[A5]);
+    r[A1] = restore_register(c);
+    return true;
+}
+
+bool choose_speech(gsp_t *c)
+{
+    namespace S = eq::sound;
+    auto &r = c->r;
+    r[A4] = rd_word(c, speech.repeat);
+    const bool repeating = r[A4] != 0;
+    if (repeating) {
+        r[A0] = S::REPEAT_MODE;
+        r[A3] = 16;
+    } else {
+        if (!roll_chance(c, r[A0])) return true;
+        pick_speech(c, true);
+    }
+    for (;;) {
+        if (!repeating) {
+            r[A0] = rd_word(c, r[A1]);
+            r[A1] += 16;
+        }
+        if (r[A0] == S::END_GAME_STUFF) {
+            bool low = false;
+            {   // The two saved words affect the stack seen by get_health.
+                save_register(c, r[A1]);
+                for (unsigned slot = eq::game::NUM_WRES; slot > 0 && !low; --slot) {
+                    save_register(c, slot);
+                    r[A1] = slot - 1;
+                    { Frame frame(c); get_health(c); }
+                    r[A1] = restore_register(c);
+                    low = static_cast<int32_t>(r[A0]) < 40;
+                }
+                r[A1] = restore_register(c);
+            }
+            if (!low) { r[A1] += r[A3] - 16; continue; }
+            r[A2] = speech.last_stuff;
+            pick_speech(c, false);
+            r[A0] = rd_word(c, r[A1]);
+            r[A1] += 16;
+            if (heard_recently(c, r[A0])) return true;
+            r[A4] = 0;
+            wr_word(c, speech.repeat, 0);
+        }
+        const bool personal = r[A0] >= S::REPEAT_MODE && r[A0] != S::END_GAME_STUFF;
+        if (personal && !call_cpp<personal_speech>(c)) return false;
+        if (!heard_recently(c, r[A0])) break;
+        if (personal) return true;
+        r[A1] += r[A3] - 16;
+    }
+    remember_speech(c);
+    if (!(r[B0 + 3] ? call_cpp<add_voice>(c) : call_cpp<add_voice_if_silent>(c))) return false;
+    if (static_cast<int32_t>(r[A0]) < 0) return true;
+    while ((r[A3] = gsp_sub(c, r[A3], 16, 0)) != 0) {
+        r[A0] = rd_word(c, r[A1]);
+        r[A1] += 16;
+        if (!r[A0]) break;
+        if (!call_cpp<add_voice>(c)) return false;
+    }
+    return true;
+}
+
+bool request_speech(gsp_t *c)
+{
+    auto &r = c->r;
+    wr_long(c, speech.table, r[A2]);
+    for (int reg : {A0,A1,A2,A3}) gsp_push(c, r[reg]);
+    if (rd_word(c, r[A2] - 80)) wr_word(c, speech.repeat, 0);
+    r[A3] = rd_long(c, r[A2] - 64);
+    if (r[A3] && !call_cpp<play_crowd_response>(c)) return false;
+    if (!choose_speech(c)) return false;
+    for (int reg : {A3,A2,A1,A0}) r[reg] = gsp_pop(c);
+    return true;
+}
+
+bool request_if_silent(gsp_t *c)
+{
+    c->r[B0 + 3] = 0;
+    return request_speech(c);
+}
+
+int get_up_voice(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = 2;
+    { Frame frame(c); rndrng0(c); }
+    if (r[A0]) r[A0] += 156;
+    else {
+        r[A5] = r[A9];
+        if (!call_cpp<personal_speech>(c, {{A0, eq::sound::GIDDUP_MODE}})) return 1;
+        remember_speech(c);
+    }
+    if (!call_cpp<add_voice_if_silent>(c)) return 1;
     return die(c, crowd.die);
+}
+
+bool queue_speech(gsp_t *c)
+{
+    c->r[B0 + 3] = ~0u;
+    return request_speech(c);
+}
+
+int match_result_voice(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A9] ^= r[A8];
+    r[A2] = r[A9] ? speech.lose : speech.win;
+    r[A5] = rd_word(c, r[A10] + eq::plyr::WRESTLERNUM);
+    if (roll_chance(c, 200)) {
+        r[A5] = speech.finishing_names + r[A5] * 32;
+        r[A2] = rd_long(c, r[A5]);
+    } else {
+        auto side = rd_word(c, r[A10] + eq::plyr::PLYRNUM);
+        r[A0] = rd_word(c, speech.streak + side * 16);
+        if (static_cast<int32_t>(r[A0]) >= 4 && roll_chance(c, 200)) {
+            roll_chance(c, 500);
+            r[A2] = c->c ? eq::sound::CAN_ANYBODY_STOP_HIM : eq::sound::L_NO_ONE_CAN_TOUCH;
+            if (!call_cpp<add_voice>(c, {{A0, r[A2]}})) return 1;
+            return die(c, crowd.die);
+        }
+    }
+    if (!call_cpp<queue_speech>(c, {{A0, 1000}})) return 1;
+    return die(c, crowd.die);
+}
+
+int handle_commentary(gsp_t *c)
+{
+    for (const auto &event : events) {
+        if (c->pc == event.entry) {
+            if (event.speaker >= 0) c->r[A9] = rd_word(c, c->r[event.speaker] + eq::plyr::WRESTLERNUM);
+            return create(c, eq::game::SOUND_PID, event.start) ? returns(c) : 1;
+        }
+        if (c->pc == event.start) return sleep(c, queue.sleep, event.delay, event.wake);
+        if (c->pc == event.wake) {
+            if (event.speaker >= 0) c->r[A5] = c->r[A9];
+            if (!call_cpp<request_if_silent>(c, {{A0, event.chance}, {A2, event.clips}})) return 1;
+            return die(c, crowd.die);
+        }
+    }
+    return 0;
 }
 
 int announce_lineup(gsp_t *c)
@@ -279,27 +486,83 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
     crowd = {s("crowd_dummy_exists"), s("CROWD_DUMMY"), s("DCSSOUND::CROWD_DUMMY.wake"), s("SUCIDE"), s("crowd_cheer")};
     lineup = {s("MATCHUP_TAB"), s("SQUARED_TAB"), s("VERSUS_TAB"), s("WHICH_WRESTLER"),
               s("index1"), s("index2"), s("PSTATUS"), s("process_ptrs")};
-    const auto intro = s("VINCE_START_GAME"), face = s("PROC_FACE_HIT");
-    face_hit = {s("DCSSOUND::PROC_FACE_HIT.wake"), s("FACE_HIT"), s("ADD_IF_SILENT")};
+    const auto intro = s("VINCE_START_GAME");
+    average_move = s("PROC_AVERAGE_MOVE");
+    const auto average_animation = s("CALL_ANI_AVERAGE_MOVE");
+    for (auto &event : events) {
+        event.entry = s(event.event);
+        event.start = s(event.process);
+        event.wake = s((std::string("DCSSOUND::") + event.process + ".wake").c_str());
+        event.clips = s(event.table);
+    }
+    speech = {s("which_table"), s("which_one_first"), s("REPEAT_STATE"), s("SPECIAL_LAST_STUFF"),
+              {s("GIVE_CREDIT_TO"), s("VERY_IMPRESSIVE_MOVE"), 0, s("IT_DOESNT_LOOK_GOOD_FOR"),
+               s("VERY_IMPRESSIVE_MOVE_R"), s("GIDDUP_ALL"), s("ASCENDING_TABLE")},
+              s("REPEAT_DUMMY"), s("DCSSOUND::REPEAT_DUMMY.wake"), s("repeat_mode_exists"),
+              s("MAYBE_GIDDUP_PROC"), s("DCSSOUND::MAYBE_GIDDUP_PROC.wake"), s("PROC_MATCH_OVER"),
+              s("DCSSOUND::PROC_MATCH_OVER.wake"), s("MATCH_OVER_DL"), s("MATCH_OVER"), s("WHICH_WRESTLER_TALKS"), s("p1winstreak")};
+    bind_life_data(s);
+    if (!register_match_sounds(s)) return false;
+    const auto conditional = s("ADD_IF_SILENT"), always = s("ADD_TO_QUEUE");
     const auto response = s("DO_CROWD_ANYWAY"), stop = s("FIND_AND_KILL_ENDLESS");
     const auto add = s("ADD_VOICE"), silent = s("IF_SILENT_ADD_VOICE"), ropes = s("MAYBE_BOUNCE_ROPE");
     if (!error.empty()) return false;
+    for (const auto &event : events)
+        for (auto address : {event.entry, event.start, event.wake})
+            if (!gsp_native_register_entry(address, handle_commentary, event.process)) {
+                error = "cannot register delayed commentary";
+                return false;
+            }
     for (auto addr : {queue.process, queue.voice_wake, queue.effect_wake}) {
         if (!gsp_native_register_entry(addr, announce, "ANNOUNCE_VOICE")) {
             error = "cannot register announcer process";
             return false;
         }
     }
-    if (!gsp_native_register_entry(face, [](gsp_t *c) { return sleep(c, queue.sleep, 8, face_hit.wake); }, "PROC_FACE_HIT") ||
-        !gsp_native_register_entry(face_hit.wake, announce_face_hit, "PROC_FACE_HIT: voice") ||
+    const std::pair<const char *, gsp_native_fn> calls[] = {
+        {"MAYBE_GIDDUP", [](gsp_t *c) {
+            c->r[A9] = rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM);
+            return create(c, 0, speech.get_up) ? returns(c) : 1;
+        }},
+        {"MAYBE_GIDDUP_PROC", [](gsp_t *c) { return sleep(c, queue.sleep, 40, speech.get_up_wake); }},
+        {"DCSSOUND::MAYBE_GIDDUP_PROC.wake", get_up_voice},
+        {"REPEAT_DUMMY", [](gsp_t *c) {
+            wr_word(c, speech.repeat_exists, c->r[A14] = 1);
+            return sleep(c, queue.sleep, c->r[A9], speech.repeat_wake);
+        }},
+        {"DCSSOUND::REPEAT_DUMMY.wake", [](gsp_t *c) {
+            wr_word(c, speech.repeat, c->r[A0] = 0);
+            wr_word(c, speech.repeat_exists, c->r[A14] = 0);
+            c->z = 1;
+            return die(c, crowd.die);
+        }},
+        {"CLEAR_SPEECH_REPEAT", [](gsp_t *c) { clear_speech_history(c); return returns(c); }},
+        {"CALL_MATCH_OVER", [](gsp_t *c) {
+            c->r[A8] = 1u << (c->r[A0] & 31);
+            c->r[A9] = rd_word(c, lineup.players);
+            return create(c, eq::game::SOUND_PID, speech.result) ? returns(c) : 1;
+        }},
+        {"PROC_MATCH_OVER", [](gsp_t *c) { return sleep(c, queue.sleep, 5, speech.result_wake); }},
+        {"DCSSOUND::PROC_MATCH_OVER.wake", match_result_voice}
+    };
+    for (auto [name, fn] : calls)
+        if (!gsp_native_register_entry(s(name), fn, name)) { error = name; return false; }
+    if (!gsp_native_register_entry(conditional, [](gsp_t *c) { return request_if_silent(c) ? returns(c) : 1; }, "ADD_IF_SILENT") ||
+        !gsp_native_register_entry(always, [](gsp_t *c) {
+            return queue_speech(c) ? returns(c) : 1;
+        }, "ADD_TO_QUEUE") ||
+        !gsp_native_register_entry(average_animation, [](gsp_t *c) {
+            c->r[A9] = rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM);
+            return create(c, eq::game::SOUND_PID, average_move) ? returns(c) : 1;
+        }, "CALL_ANI_AVERAGE_MOVE") ||
         !gsp_native_register_entry(intro, announce_lineup, "VINCE_START_GAME") ||
-        !gsp_native_register(add, 1, [](gsp_t *c){ return add_voice(c) ? returns(c) : 1; }, "ADD_VOICE") ||
-        !gsp_native_register(silent, 1, [](gsp_t *c){ return add_voice_if_silent(c) ? returns(c) : 1; }, "IF_SILENT_ADD_VOICE") ||
-        !gsp_native_register(ropes, 1, [](gsp_t *c){ return announce_rope_bounce(c) ? returns(c) : 1; }, "MAYBE_BOUNCE_ROPE") ||
-        !gsp_native_register(crowd.dummy, 1, mark_crowd_clip, "CROWD_DUMMY") ||
-        !gsp_native_register(crowd.wake, 1, end_crowd_clip, "CROWD_DUMMY wake") ||
-        !gsp_native_register(response, 1, [](gsp_t *c) { return play_crowd_response(c) ? returns(c) : 1; }, "DO_CROWD_ANYWAY") ||
-        !gsp_native_register(stop, 1, [](gsp_t *c){ return stop_endless_sound(c) ? returns(c) : 1; }, "FIND_AND_KILL_ENDLESS")) {
+        !gsp_native_register_entry(add, [](gsp_t *c){ return add_voice(c) ? returns(c) : 1; }, "ADD_VOICE") ||
+        !gsp_native_register_entry(silent, [](gsp_t *c){ return add_voice_if_silent(c) ? returns(c) : 1; }, "IF_SILENT_ADD_VOICE") ||
+        !gsp_native_register_entry(ropes, [](gsp_t *c){ return announce_rope_bounce(c) ? returns(c) : 1; }, "MAYBE_BOUNCE_ROPE") ||
+        !gsp_native_register_entry(crowd.dummy, mark_crowd_clip, "CROWD_DUMMY") ||
+        !gsp_native_register_entry(crowd.wake, end_crowd_clip, "CROWD_DUMMY wake") ||
+        !gsp_native_register_entry(response, [](gsp_t *c) { return play_crowd_response(c) ? returns(c) : 1; }, "DO_CROWD_ANYWAY") ||
+        !gsp_native_register_entry(stop, [](gsp_t *c){ return stop_endless_sound(c) ? returns(c) : 1; }, "FIND_AND_KILL_ENDLESS")) {
         error = "cannot register crowd or endless sound routines";
         return false;
     }

@@ -1,0 +1,169 @@
+// DCSSOUND.ASM: crowd calls and wrestler sound effects during a round.
+#include "game/announcer_queue.h"
+#include "game/mproc.h"
+#include "game/sound_effects.h"
+#include "xlat/eq.h"
+
+namespace wwf::game {
+namespace {
+struct {
+    uint32_t wail, scream, no, endless, round, sleep, die, swear, dummy, wake;
+    uint32_t push[4], block, flame, blocked, pin_clips, pin_proc, pin_wake;
+} sounds;
+
+uint32_t draw(gsp_t *c, uint32_t last)
+{
+    c->r[A0] = last;
+    Frame frame(c);
+    rndrng0(c);
+    return c->r[A0];
+}
+
+int wail(gsp_t *c)
+{
+    c->r[A1] = sounds.wail + rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM) * 16;
+    return call_cpp<play_sound_effect>(c, {{A0, rd_word(c, c->r[A1])}}) ? returns(c) : 1;
+}
+
+int scream(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A3] = sounds.scream + rd_word(c, r[A13] + eq::plyr::WRESTLERNUM) * 64;
+    r[A3] += draw(c, 3) * 16;
+    r[A0] = rd_word(c, r[A3]);
+    set_result_flags(c, r[A0]);
+    if (r[A0] && !call_cpp<play_sound_effect>(c)) return 1;
+    return returns(c);
+}
+
+int no_no(gsp_t *c)
+{
+    if (!call_cpp<stop_endless_sound>(c)) return 1;
+    const auto attached = rd_long(c, c->r[A13] + eq::plyr::ATTACH_PROC);
+    const auto wrestler = rd_word(c, attached + eq::plyr::WRESTLERNUM);
+    if (!call_cpp<play_sound_effect>(c, {{A0, rd_word(c, sounds.no + wrestler * 16)}})) return 1;
+    c->r[A14] = gsp_srl(c, c->r[A14], 16);
+    wr_word(c, sounds.endless, c->r[A14]);
+    return returns(c);
+}
+
+template<unsigned Index>
+int push_speech(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A10] = sounds.push[Index];
+    if (roll_chance(c, 500)) {
+        r[A14] = rd_word(c, sounds.swear);
+        set_result_flags(c, r[A14]);
+        if (!r[A14]) {
+            if (!create(c, eq::game::RAZOR_SWEAR_PID, sounds.dummy)) return 1;
+            auto index = draw(c, rd_word(c, r[A10] - 16));
+            if (!call_cpp<play_sound_effect>(c, {{A0, rd_word(c, r[A10] + index * 16)}})) return 1;
+        }
+    }
+    return returns(c);
+}
+
+int next_round(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A1] = sounds.round + draw(c, 8) * 32;
+    r[A0] = rd_word(c, r[A1]);
+    r[A1] += 16;
+    if (!call_cpp<add_voice>(c)) return 1;
+    r[A0] = rd_word(c, r[A1]);
+    set_result_flags(c, r[A0]);
+    if (r[A0] && !call_cpp<add_voice>(c)) return 1;
+    return returns(c);
+}
+
+int pin_prompt(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A1] = sounds.pin_clips + draw(c, 3) * 16;
+    r[A0] = rd_word(c, r[A1]);
+    if (r[A9] == r[A0]) r[A0] = rd_word(c, r[A1] + 16);
+    r[A9] = r[A0];
+    if (!call_cpp<play_sound_effect>(c)) return 1;
+    return sleep(c, sounds.sleep, (r[A14] & 0xffffu) - 20, sounds.pin_wake);
+}
+
+template<bool Flame>
+int hit_effect(gsp_t *c)
+{
+    const auto n = draw(c, Flame ? 4 : 2);
+    c->r[A0] = rd_word(c, (Flame ? sounds.flame : sounds.block) + n * 16);
+    return call_cpp<play_sound_effect>(c) ? returns(c) : 1;
+}
+
+template<bool Risk>
+int chance_comment(gsp_t *c)
+{
+    const auto value = draw(c, 4);
+    set_result_flags(c, value);
+    if (!value) {
+        c->r[A0] = Risk ? eq::sound::HIGH_RISK_MANUEVER : eq::sound::ARE_YOU_TOUGH_ENOUGH;
+        if (!(Risk ? call_cpp<add_voice_if_silent>(c) : call_cpp<add_voice>(c))) return 1;
+    }
+    return Risk ? die(c, sounds.die) : returns(c);
+}
+} // namespace
+
+bool register_match_sounds(const Symbols &s)
+{
+    sounds = {s("WHICH_WAIL"), s("WHICH_SCREAM"), s("WHICH_NONO"), s("ENDLESS_SOUND"),
+              s("RAND_START_2_3"), s("PRCSLP"), s("SUCIDE"), s("razor_swear_exists"),
+              s("DUMMY_WAIT"), s("DCSSOUND::DUMMY_WAIT.wake"),
+              {s("BRET_WHICH"), s("DOINK_WHICH"), s("SHAWN_WHICH"), s("RAZOR_WHICH")}, s("BLOCK_SOUNDS"), s("FLAME_HIT_SOUNDS"), s("WHICH_BLOCK_SPEECH"),
+              s("WHICH_PIN_HIM"), s("PIN_HIM_PROC"), s("DCSSOUND::NO_NEED_TO_DO_NEXT_ONE.wake")};
+    const std::pair<const char *, gsp_native_fn> entries[] = {
+        {"DO_BLOCK_SND", hit_effect<false>}, {"DO_FLAME_HIT_SND", hit_effect<true>},
+        {"DO_BLOCKED", [](gsp_t *c) {
+            if (roll_chance(c, 50)) {
+                c->r[A1] = sounds.blocked + rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM) * 16;
+                c->r[A0] = rd_word(c, c->r[A1]);
+                set_result_flags(c, c->r[A0]);
+                if (c->r[A0] && !call_cpp<play_sound_effect>(c)) return 1;
+            }
+            return returns(c);
+        }},
+        {"END_MATCH_SPEECH", [](gsp_t *c) {
+            c->r[A9] = 0;
+            return create(c, eq::game::PIN_HIM_PID, sounds.pin_proc) ? returns(c) : 1;
+        }},
+        {"PIN_HIM_PROC", [](gsp_t *c) {
+            if (!roll_chance(c, 150)) return die(c, sounds.die);
+            c->r[A11] = 8;
+            return pin_prompt(c);
+        }},
+        {"DCSSOUND::NO_NEED_TO_DO_NEXT_ONE.wake", [](gsp_t *c) {
+            return --c->r[A11] ? pin_prompt(c) : die(c, sounds.die);
+        }},
+        {"DO_NONO", no_no}, {"DO_SCREAM", scream}, {"DO_WAIL", wail},
+        {"DO_BRET_PUSH", push_speech<0>}, {"DO_DOINK_PUSH", push_speech<1>},
+        {"DO_SHAWN_PUSH", push_speech<2>}, {"DO_RAZOR_PUSH", push_speech<3>},
+        {"VINCE_START_ROUND2_3", next_round}, {"MAYBE_HIGH_RISK", chance_comment<true>},
+        {"MAYBE_TOUGH_ENOUGH", chance_comment<false>},
+        {"DUMMY_WAIT", [](gsp_t *c) {
+            wr_word(c, sounds.swear, c->r[A14] = 1);
+            return sleep(c, sounds.sleep, 60, sounds.wake);
+        }},
+        {"DCSSOUND::DUMMY_WAIT.wake", [](gsp_t *c) {
+            wr_word(c, sounds.swear, c->r[A14] = 0);
+            c->z = 1;
+            return die(c, sounds.die);
+        }},
+        {"KILL_PIN_HIM", [](gsp_t *c) {
+            return call_cpp<remove_masked_processes>(c, {{A0, eq::game::PIN_HIM_PID}, {A1, ~0u}}) ? returns(c) : 1;
+        }},
+        {"KILL_ALL_CHANNELS", [](gsp_t *c) { return stop_sound_channels(c) ? returns(c) : 1; }}
+    };
+    for (auto [name, fn] : entries) {
+        if (!gsp_native_register_entry(s(name), fn, name)) {
+            s.error = std::string("cannot register ") + name;
+            return false;
+        }
+    }
+    return s.error.empty();
+}
+}

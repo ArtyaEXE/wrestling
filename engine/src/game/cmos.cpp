@@ -88,11 +88,16 @@ void store_game_counter(gsp_t *c, unsigned id, uint32_t value, unsigned bad)
     c->r[A7] = saved_a7;
 }
 
-void increment_game_counter(gsp_t *c, unsigned id, uint32_t bad_audit)
+void add_game_counter(gsp_t *c, unsigned id, uint32_t amount, uint32_t bad_audit)
 {
     wr_word(c, bad_audit, 0);
     const auto value = read_game_counter(c, id, bad_audit);
-    store_game_counter(c, id, value + 1, rd_word(c, bad_audit));
+    store_game_counter(c, id, value + amount, rd_word(c, bad_audit));
+}
+
+void increment_game_counter(gsp_t *c, unsigned id, uint32_t bad_audit)
+{
+    add_game_counter(c, id, 1, bad_audit);
 }
 
 bool register_cmos_access(const SymbolLookup &sym, std::string &error)

@@ -372,7 +372,7 @@ bool register_initials_entry(const SymbolLookup &sym, std::string &error)
                                                           {a.finish_wake, finish_wake}};
     if (!error.empty()) return false;
     for (const auto &[address, function] : entries) {
-        if (!gsp_native_register(address, 1, function, "high score: initials entry")) {
+        if (!gsp_native_register_entry(address, function, "high score: initials entry")) {
             error = "cannot register high-score initials entry";
             return false;
         }

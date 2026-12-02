@@ -64,6 +64,13 @@ void reset_score_audits(gsp_t *c, uint32_t bad_audit)
 }
 }
 
+uint32_t store_score_checksum(gsp_t *c, uint32_t row)
+{
+    const auto value = checksum(c, row);
+    write_byte(c, row + check_offset, value);
+    return value;
+}
+
 void validate_score_table(gsp_t *c, uint32_t descriptor, uint32_t bad_audit)
 {
     // ROM_PTRS and the HSTD descriptor use bit addresses.

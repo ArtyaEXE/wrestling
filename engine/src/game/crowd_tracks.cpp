@@ -203,7 +203,7 @@ bool advance_crowd_track(gsp_t *c)
 
 namespace {
 struct {
-    uint32_t side1, side2, side3, dave, rndper, flashes;
+    uint32_t side1, side2, side3, dave, flashes;
 } cheer;
 native::Probe cheering("crowd_cheer"), random_people("crowd_cheer: random people"), left_out("crowd_cheer: not this one"),
     busy("crowd_cheer: already cheering"), overridden("crowd_cheer: override"), long_cheer("crowd_cheer: long"),
@@ -238,8 +238,7 @@ bool crowd_cheer(gsp_t *c)
             set_result_flags(c, r[A0]);
             bool skip = false;
             if (!c->z) {
-                if (!call(c, cheer.rndper)) return false;
-                skip = c->c || c->z;
+                skip = !roll_chance(c, r[A0]);
                 if (skip) native::hit(left_out);
             }
             if (!skip && !((r[A3] >> eq::game::B_OVERRIDE) & 1)) {
@@ -299,7 +298,7 @@ bool register_crowd_tracks(const SymbolLookup &sym, std::string &error)
     bind_crowd_tracks(s);
     const auto start = s("crowd_anim"), advance = s("animate_back");
     cheer = {s("__blk5#side1_cheer1"), s("__blk5#side2_cheer1"), s("__blk5#side3_cheer1"), s("__blk5#dave_cheer1"),
-             s("RNDPER"), s("START_FLASHES")};
+             s("START_FLASHES")};
     const auto cheer_entry = s("crowd_cheer"), everyone = s("DO_CROWD_CHEER");
     if (!error.empty()) return false;
     if (!gsp_native_register_entry(cheer_entry, [](gsp_t *c) { return crowd_cheer(c) && !c->stop ? returns(c) : 1; },

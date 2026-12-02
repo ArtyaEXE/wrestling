@@ -366,7 +366,7 @@ bool register_celebration(const SymbolLookup &sym, std::string &error)
         {story.leave, finish_story}};
     if (!error.empty()) return false;
     for (auto [pc, fn] : entries)
-        if (!gsp_native_register(pc, 1, fn, "title celebration")) {
+        if (!gsp_native_register_entry(pc, fn, "title celebration")) {
             error = "cannot register title celebration";
             return false;
         }

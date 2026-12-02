@@ -106,7 +106,11 @@ add_custom_target(check_free_play_no_modules
   COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:bench_free_play_no_modules>
           -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/no_modules.cmake"
   DEPENDS wwf_engine bench_free_play_no_modules VERBATIM)
-add_dependencies(check_benches check_free_play_no_modules)
+add_custom_target(check_match_outcomes_no_modules
+  COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:bench_free_play_no_modules>
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/match_outcomes.cmake"
+  DEPENDS wwf_engine bench_free_play_no_modules VERBATIM)
+add_dependencies(check_benches check_free_play_no_modules check_match_outcomes_no_modules)
 target_compile_definitions(bench_cmos PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 target_compile_definitions(bench_ladder_blocks PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ladder.state"

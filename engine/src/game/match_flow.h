@@ -9,6 +9,7 @@ int start_match_selection(gsp_t *c, bool buyin);
 int check_match_pin_time(gsp_t *c);
 int start_match_bout(gsp_t *c);
 int show_match_damage(gsp_t *c);
+void record_match_result(gsp_t *c);
 bool loser_voice(gsp_t *c);
 int start_belt_prompt(gsp_t *c);
 int close_ladder_screen(gsp_t *c);

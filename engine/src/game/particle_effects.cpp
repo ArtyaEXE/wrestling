@@ -410,7 +410,7 @@ bool register_particle_effects(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty() || !register_impact_emitters(s)) return false;
     for (auto [address, fn] : entries) {
-        if (!gsp_native_register(address, 1, fn, "SPECIAL: particle effects")) {
+        if (!gsp_native_register_entry(address, fn, "SPECIAL: particle effects")) {
             error = "cannot register particle effects";
             return false;
         }

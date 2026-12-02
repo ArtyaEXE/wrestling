@@ -99,7 +99,7 @@ int tick_digits(gsp_t *c)
 }
 
 struct {
-    uint32_t rumble_loss, cursors, active, exit_screen, audit, nine, wake;
+    uint32_t rumble_loss, cursors, active, exit_screen, bad_audit, nine, wake;
 } buyin;
 constexpr auto kPlayer = eq::mproc::PDATA + 16;
 constexpr uint32_t kResetLimit = 25, kSecond = 2 * eq::display::TSEC;
@@ -141,7 +141,7 @@ int start_continue(gsp_t *c)
     if (rd_word(c, buyin.rumble_loss))
         wr_word(c, buyin.cursors, gsp_add(c, rd_word(c, buyin.cursors), 1, 0));
     wr_word(c, c->r[A13] + kPlayer, c->r[A10]);
-    if (!call(c, buyin.audit, {{A0, eq::audit::AUD_CONTOFF}})) return 1; // TODO(audit): direct AUD1.
+    increment_game_counter(c, eq::audit::AUD_CONTOFF, buyin.bad_audit);
     c->r[A7] = kResetLimit;
     return show_continue_digit(c);
 }
@@ -256,7 +256,7 @@ bool register_select_clock(const SymbolLookup &sym, std::string &error)
     clock_data = {s("PRCSLP"), s("SUCIDE"), s("PSTATUS"), s("OLD_PSTATUS"), s("time_out"),
                   s("SELECT::__blk355.waitloop.wake"), s("SELECT::__blk355.loop.wake"),
                   s("FNT9_5"), s("FNT9WHT_P"), s("digits_tbl")};
-    buyin = {s("rr_loss"), s("cursor_procs"), s("active_flag"), s("blow_out"), s("AUD1"),
+    buyin = {s("rr_loss"), s("cursor_procs"), s("active_flag"), s("blow_out"), s("BAD_AUD"),
              s("FNT9_9"), s("SELECT::__blk370.loop.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("select_clock"), start_clock}, {clock_data.timer_wake, tick_clock},

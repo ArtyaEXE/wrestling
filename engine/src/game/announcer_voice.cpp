@@ -124,8 +124,8 @@ bool register_announcer_voice(const SymbolLookup &sym, std::string &error)
     bind_announcer_voice(s);
     const auto identify = s("WHO_IS_IT"), play = s("announcer_sound");
     if (!error.empty()) return false;
-    if (!gsp_native_register(identify, 1, [](gsp_t *c) { identify_announcer(c); return returns(c); }, "WHO_IS_IT") ||
-        !gsp_native_register(play, 1, [](gsp_t *c) { return play_announcer_voice(c) ? returns(c) : 1; }, "announcer_sound")) {
+    if (!gsp_native_register_entry(identify, [](gsp_t *c) { identify_announcer(c); return returns(c); }, "WHO_IS_IT") ||
+        !gsp_native_register_entry(play, [](gsp_t *c) { return play_announcer_voice(c) ? returns(c) : 1; }, "announcer_sound")) {
         error = "cannot register announcer voice routines";
         return false;
     }

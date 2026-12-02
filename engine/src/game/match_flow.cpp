@@ -1,5 +1,6 @@
 // WRESTLE.ASM and SELECT.ASM: a game process keeps its caller on A12 while a screen sleeps.
 #include "game/match_flow.h"
+#include "game/cmos.h"
 #include "game/progress_ladder.h"
 #include "game/ladder_match.h"
 #include "game/mproc.h"
@@ -14,7 +15,7 @@ namespace G = eq::game;
 struct {
     uint32_t entry, pregame, status, count, num, total_time, starts;
     uint32_t winner, state, pin, opts, rnd1, rnd2, finishing;
-    uint32_t round, ticks, started, audit, add_audit, howard, wait;
+    uint32_t round, ticks, started, bad_audit, howard, wait;
     uint32_t rumble, old, current, wins1, wins2, old1, old2;
     uint32_t image, entered, loss, over, beaten, question, ask;
     uint32_t pregame_end, select_done, pregame_done, bout_done, pin_done;
@@ -58,9 +59,9 @@ int celebrate_title(gsp_t *c)
 {
     native::hit(title);
     wr_word(c, flow.state, G::INPARTY);
-    if (!call(c, flow.add_audit, {{A0, eq::audit::AUD_CREDLEN}, {A1, rd_word(c, flow.total_time)}}) ||
-        !call(c, flow.audit, {{A0, eq::audit::AUD_CREDLENNUM}}))
-        return 1;
+    c->r[A1] = rd_word(c, flow.total_time);
+    add_game_counter(c, eq::audit::AUD_CREDLEN, c->r[A1], flow.bad_audit);
+    increment_game_counter(c, eq::audit::AUD_CREDLENNUM, flow.bad_audit);
     wr_word(c, flow.total_time, 0);
     wr_word(c, flow.starts, 0);
     if (!create(c, G::SET_IMAGES_PID, flow.image)) return 1;
@@ -94,7 +95,7 @@ int fight(gsp_t *c)
 
 int finish_bout(gsp_t *c)
 {
-    if (!call(c, flow.audit, {{A0, eq::audit::AUD_TOTALGAMES}})) return 1;
+    increment_game_counter(c, eq::audit::AUD_TOTALGAMES, flow.bad_audit);
     wr_word(c, flow.howard, 0);
     wr_word(c, flow.wait, 60);
     if (rd_word(c, flow.rumble)) {
@@ -197,7 +198,7 @@ int resume_game_flow(gsp_t *c)
         restore_process_registers(c, {A0});
         if (!call_cpp<remove_process>(c)) return 1;
         if (pc == flow.rumble_fire) {
-            if (!call(c, flow.audit, {{A0, eq::audit::AUD_RRWINS}})) return 1;
+            increment_game_counter(c, eq::audit::AUD_RRWINS, flow.bad_audit);
             return enter_screen(c, flow.rumble_title, start_champion_screen);
         }
         if (eight_on_one(c)) return enter_screen(c, flow.title_story, start_winner_story);
@@ -236,8 +237,7 @@ bool register_game_flow(const SymbolLookup &sym, std::string &error)
             s("current_round"),
             s("PCNT"),
             s("match_start_time"),
-            s("AUD1"),
-            s("AUD"),
+            s("BAD_AUD"),
             s("DONE_HOWARD"),
             s("are_we_waiting_f"),
             s("royal_rumble"),

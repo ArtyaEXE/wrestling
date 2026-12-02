@@ -486,7 +486,7 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
     for (const auto &[address, fn] : direct)
         if (!gsp_native_register_entry(address, fn, "process lifecycle")) { error = "cannot register scheduler entries"; return false; }
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register(address, 1, fn, "process lifecycle")) { error = "cannot register process lifecycle"; return false; }
+        if (!gsp_native_register_entry(address, fn, "process lifecycle")) { error = "cannot register process lifecycle"; return false; }
     return true;
 }
 } // namespace wwf::game

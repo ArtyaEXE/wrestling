@@ -64,7 +64,7 @@ bool register_sound_port(const SymbolLookup &sym,std::string &error)
     bind_sound_port(s);
     const auto entry=s("SNDSND");
     if (!error.empty()) return false;
-    if (!gsp_native_register(entry,1,[](gsp_t *c){ send_sound_word(c); return returns(c); },"SNDSND")) {
+    if (!gsp_native_register_entry(entry,[](gsp_t *c){ send_sound_word(c); return returns(c); },"SNDSND")) {
         error="cannot register sound board output";
         return false;
     }

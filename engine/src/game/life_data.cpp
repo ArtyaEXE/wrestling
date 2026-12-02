@@ -158,12 +158,12 @@ bool register_life_data(const SymbolLookup &sym, std::string &error)
     const auto buck = s("anyone_bucking"), prevent = s("set_all_buckoffs"), perfect = s("is_perfect");
     const auto health = s("get_health"), combo = s("CHECK_COMBO_GO"), arm = s("arm_comeback_award");
     if (!error.empty()) return false;
-    if (!gsp_native_register(arm, 1, [](gsp_t *c){ arm_comeback(c); return returns(c); }, "arm_comeback_award") ||
-        !gsp_native_register(buck, 1, [](gsp_t *c) { wrestler_bucking(c); return returns(c); }, "anyone_bucking") ||
-        !gsp_native_register(prevent, 1, [](gsp_t *c) { prevent_buckoffs(c); return returns(c); }, "set_all_buckoffs") ||
-        !gsp_native_register(perfect, 1, [](gsp_t *c) { check_perfect_match(c); return returns(c); }, "is_perfect") ||
-        !gsp_native_register(health, 1, [](gsp_t *c) { get_health(c); return returns(c); }, "get_health") ||
-        !gsp_native_register(combo, 1, [](gsp_t *c) { check_combo_meter(c); return returns(c); }, "CHECK_COMBO_GO")) {
+    if (!gsp_native_register_entry(arm, [](gsp_t *c){ arm_comeback(c); return returns(c); }, "arm_comeback_award") ||
+        !gsp_native_register_entry(buck, [](gsp_t *c) { wrestler_bucking(c); return returns(c); }, "anyone_bucking") ||
+        !gsp_native_register_entry(prevent, [](gsp_t *c) { prevent_buckoffs(c); return returns(c); }, "set_all_buckoffs") ||
+        !gsp_native_register_entry(perfect, [](gsp_t *c) { check_perfect_match(c); return returns(c); }, "is_perfect") ||
+        !gsp_native_register_entry(health, [](gsp_t *c) { get_health(c); return returns(c); }, "get_health") ||
+        !gsp_native_register_entry(combo, [](gsp_t *c) { check_combo_meter(c); return returns(c); }, "CHECK_COMBO_GO")) {
         error = "cannot register health and combo meter queries";
         return false;
     }
@@ -275,8 +275,8 @@ bool register_combo_counter(const SymbolLookup &sym, std::string &error)
     bind_combo_counter(s);
     const auto count = s("ADD_TO_COMBO_COUNT"), flash = s("SET_FLASHING");
     if (!error.empty()) return false;
-    if (!gsp_native_register(count, 1, [](gsp_t *c) { return add_combo_move(c) ? returns(c) : 1; }, "ADD_TO_COMBO_COUNT") ||
-        !gsp_native_register(flash, 1, [](gsp_t *c) { return flash_player_meter(c) ? returns(c) : 1; }, "SET_FLASHING")) {
+    if (!gsp_native_register_entry(count, [](gsp_t *c) { return add_combo_move(c) ? returns(c) : 1; }, "ADD_TO_COMBO_COUNT") ||
+        !gsp_native_register_entry(flash, [](gsp_t *c) { return flash_player_meter(c) ? returns(c) : 1; }, "SET_FLASHING")) {
         error = "cannot register combo meter growth and flashing";
         return false;
     }

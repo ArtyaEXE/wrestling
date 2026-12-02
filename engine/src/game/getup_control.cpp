@@ -121,10 +121,10 @@ bool register_getup_control(const SymbolLookup &sym, std::string &error)
     const auto start = s("set_getup_time");
     const auto hide = s("ditch_getup_meter"), other = s("ditch_getup_meter_a9"), extend = s("inc_getup_time");
     if (!error.empty()) return false;
-    if (!gsp_native_register(start,1,entry<set_getup_time>,"set_getup_time") ||
-        !gsp_native_register(hide,1,entry<hide_getup_meter>,"ditch_getup_meter") ||
-        !gsp_native_register(other,1,entry<hide_other_getup_meter>,"ditch_getup_meter_a9") ||
-        !gsp_native_register(extend,1,entry<extend_recovery>,"inc_getup_time")) {
+    if (!gsp_native_register_entry(start,entry<set_getup_time>,"set_getup_time") ||
+        !gsp_native_register_entry(hide,entry<hide_getup_meter>,"ditch_getup_meter") ||
+        !gsp_native_register_entry(other,entry<hide_other_getup_meter>,"ditch_getup_meter_a9") ||
+        !gsp_native_register_entry(extend,entry<extend_recovery>,"inc_getup_time")) {
         error = "cannot register getup meter control";
         return false;
     }

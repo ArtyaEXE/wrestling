@@ -138,8 +138,8 @@ bool register_sound_tick(const SymbolLookup &sym, std::string &error)
     bind_sound_tick(s);
     const auto tick = s("snd_update"), commands = s("do_tune_commands");
     if (!error.empty()) return false;
-    if (!gsp_native_register(tick, 1, [](gsp_t *c) { return advance_sound_tick(c) ? returns(c) : 1; }, "snd_update") ||
-        !gsp_native_register(commands, 1, [](gsp_t *c) { return run_tune(c) ? returns(c) : 1; }, "do_tune_commands")) {
+    if (!gsp_native_register_entry(tick, [](gsp_t *c) { return advance_sound_tick(c) ? returns(c) : 1; }, "snd_update") ||
+        !gsp_native_register_entry(commands, [](gsp_t *c) { return run_tune(c) ? returns(c) : 1; }, "do_tune_commands")) {
         error = "cannot register sound update and tune commands";
         return false;
     }

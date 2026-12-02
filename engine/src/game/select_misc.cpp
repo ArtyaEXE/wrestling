@@ -1,6 +1,8 @@
 // SELECT.ASM: the match time for the pin speed table (calc_match_time_*), Howard's line when initials are entered
 // (howard_wins), the wrestler's name called on the select screen, the croutons, and GAME OVER (do_game_over).
 #include "game/decimal.h"
+#include "game/cmos.h"
+#include "game/sound_port.h"
 #include "game/announcer_queue.h"
 #include "game/game.h"
 #include "game/mproc.h"
@@ -16,7 +18,7 @@ struct {
     uint32_t match_time, end_time, start_time, timers, speech, is_final, winners, congrats, prcslp, sucide,
         next_queue, current_queue, which_speech, howard_wake, name_wake[3], positions, pictures, init_ladder, rr_loss,
         pstatus, gamstate, blank, wipeout, after_wipeout, generic, after_generic, setup, objid, print_c2, lines[2],
-        words[2], over_wake[2], fade, unblank, unit_clr, sndsnd, get_adj, set_volume, icons, attract;
+        words[2], over_wake[2], fade, unblank, fraction, icons, attract;
 } a;
 
 native::Probe time_drone("calc_match_time_2: a drone"), time_slow("calc_match_time_2: too slow for the table"),
@@ -243,11 +245,11 @@ int game_over_fade(gsp_t *c)
 int game_over_end(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call(c, a.unit_clr)) return 1;
+    finish_credit_session(c, a.fraction);
     r[A0] = G::AMODE_PID;
     wr_word(c, r[A13] + eq::mproc::PROCID, r[A0]);
     r[A3] = 0;
-    if (!call(c, a.sndsnd) || !call(c, a.get_adj, {{A0, eq::audit::ADJVOLUME}})) return 1;
+    if (!call_cpp<send_sound_word>(c) || !call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJVOLUME}})) return 1;
     gsp_sub(c, r[A0], 0, 0);
     bool bad = c->n ^ c->v;
     if (!bad) {
@@ -258,7 +260,7 @@ int game_over_end(gsp_t *c)
         native::hit(bad_volume);
         r[A0] = 28;
     }
-    if (!call(c, a.set_volume)) return 1;
+    if (!apply_master_volume(c, r[A0])) return 1;
     for (uint32_t player : {0u, 1u}) {
         r[A8] = player;
         if (!call(c, a.icons)) return 1;
@@ -333,10 +335,7 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
     a.over_wake[1] = s("SELECT::do_game_over.wake2");
     a.fade = s("FADE_MASTER_VOL");
     a.unblank = s("display_unblank");
-    a.unit_clr = s("UNIT_CLR");
-    a.sndsnd = s("SNDSND");
-    a.get_adj = s("GET_ADJ");
-    a.set_volume = s("set_volume");
+    a.fraction = s("C_FRAC");
     a.icons = s("clear_icon_total");
     a.attract = s("attract_mode");
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
@@ -364,7 +363,7 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
             return false;
         }
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register(address, 1, fn, "select")) {
+        if (!gsp_native_register_entry(address, fn, "select")) {
             error = "cannot register the select screen's routines";
             return false;
         }

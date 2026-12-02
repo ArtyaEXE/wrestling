@@ -210,7 +210,7 @@ bool register_impact_emitters(const Symbols &s)
     };
     if (!s.error.empty()) return false;
     for (auto [addr, fn] : entries)
-        if (!gsp_native_register(addr, 1, fn, "SPECIAL: impact emitter")) {
+        if (!gsp_native_register_entry(addr, fn, "SPECIAL: impact emitter")) {
             s.error = "cannot register impact emitter";
             return false;
         }

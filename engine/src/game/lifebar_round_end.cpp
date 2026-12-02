@@ -3,6 +3,8 @@
 // award bars and the winner's music, else the dufus hints, the screen closing and opening on vertical lines
 // (SCREEN.ASM OPEN/CLOSE_VERT_SCREEN_LINE) and the next round's start.
 #include "game/lifebar.h"
+#include "game/held_controls.h"
+#include "game/objects.h"
 #include "game/award_icons.h"
 #include "game/mproc.h"
 #include "game/sound_effects.h"
@@ -25,8 +27,8 @@ struct {
         match_time, match_winner, music, ok_to_die, streaks[2], match_count, match_over, halt, boxes_on, pstatus,
         current_round, which_screen, round_start, damage_mult, tunes;
     uint32_t exists, bucking, live_bits, set_all_buckoffs, sndsnd, calc_time[2], is_8_on_1, is_perfect,
-        match_over_call, increment_wins, replace_wins, buttons2, quick_win, beat_human, comeback, accumulate,
-        clear_speech, winstreak, kill_channels, del_class, reset_round[2], update_timer, pal_getf, scroller, skirts,
+        match_over_call, increment_wins, replace_wins, quick_win, beat_human, comeback, accumulate,
+        clear_speech, winstreak, kill_channels, reset_round[2], update_timer, pal_getf, scroller, skirts,
         background, vince, game_over, perfect, round_top, round_bot, round_icon, end_awards, right_music,
         right_music2, tip, bell, change_skirts, do_rounds, timer_palette;
     uint32_t arw_bwait, fini_wake, perfect_wake, np_wake[2], wl0_wake, won_wake[3], awards_wake, wl1_wake, tip_wake,
@@ -279,7 +281,7 @@ int lines_start(gsp_t *c, bool opening)
     auto &r = c->r;
     if (opening) r[A8] = word(c, a.what_speed);
     else {
-        if (!call(c, a.buttons2)) return 1;
+        poll_held_controls(c);
         if (!c->z) {
             native::hit(p_close_fast);
             r[A8] = gsp_srl(c, r[A8], 1);
@@ -457,7 +459,7 @@ int plates(gsp_t *c)
 int wait_press(gsp_t *c)  // #wl0
 {
     auto &r = c->r;
-    if (!call(c, a.buttons2)) return 1;
+    poll_held_controls(c);
     if (!c->z || !--r[A9]) return plates(c);
     return sleep_ticks(c, 1, a.wl0_wake);
 }
@@ -524,7 +526,7 @@ int match_end(gsp_t *c);
 int last_round_tick(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call(c, a.buttons2)) return 1;
+    poll_held_controls(c);
     if (c->z && --r[A9]) return sleep_ticks(c, 1, a.wl1_wake);
     r[A0] = 4;
     wr_long(c, a.ok_to_die, 4);
@@ -589,7 +591,7 @@ int death_ok(gsp_t *c);
 int between_rounds_tick(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call(c, a.buttons2)) return 1;
+    poll_held_controls(c);
     if (c->z && --r[A9]) return sleep_ticks(c, 1, a.wl2_wake);
     if (!zero(c, r[A0] = rd_long(c, a.boxes_on))) {
         gsp_sub(c, r[A9], 50, 0);
@@ -641,7 +643,7 @@ int screen_closed(gsp_t *c)
     auto &r = c->r;
     r[A1] = a.lines_vert;
     wr_long(c, a.which_screen, r[A1]);
-    if (!call(c, a.del_class, {{A0, G::CLSNEUT | G::TYPTEXT | G::SUBMES1}})) return 1;
+    delete_objects_by_id(c, G::CLSNEUT | G::TYPTEXT | G::SUBMES1);
     wr_long(c, a.zflip, r[A0] = G::ZFLIP_POS);
     if (!call(c, a.reset_round[0]) || !call(c, a.reset_round[1])) return 1;
     r[A0] = G::TIMER_PID;
@@ -702,7 +704,7 @@ int clock_5(gsp_t *c)
 {
     auto &r = c->r;
     for (const uint32_t cls : {G::CLSNEUT | G::TYPTEXT | G::SUBMES1, G::CLSNEUT | G::TYPTEXT | G::SUBTXT})
-        if (!call(c, a.del_class, {{A0, cls}})) return 1;
+        delete_objects_by_id(c, cls);
     r[A0] = 0;
     c->z = 1;
     wr_word(c, a.halt, 0);
@@ -780,7 +782,7 @@ bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
     a.match_over_call = s("CALL_MATCH_OVER");
     a.increment_wins = s("increment_wincount");
     a.replace_wins = s("replace_wins");
-    a.buttons2 = s("get_all_buttons_cur2");
+    bind_held_controls(s);
     a.quick_win = s("is_it_a_really_quick_win");
     a.beat_human = s("give_award_if_opponent_is_human");
     a.comeback = s("check_for_award_for_big_comeback");
@@ -788,7 +790,7 @@ bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
     a.clear_speech = s("CLEAR_SPEECH_REPEAT");
     a.winstreak = s("check_for_award_for_winstreak");
     a.kill_channels = s("KILL_ALL_CHANNELS");
-    a.del_class = s("obj_del1c");
+    bind_object_lists(s);
     a.reset_round[0] = s("reset_for_round");
     a.reset_round[1] = s("reset_for_round2");
     a.update_timer = s("update_timer");
@@ -879,7 +881,7 @@ bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
         {s("set_winner"), [](gsp_t *c) { return set_winner(c) && !c->stop ? returns(c) : 1; }},
     };
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register(address, 1, fn, "end of round")) {
+        if (!gsp_native_register_entry(address, fn, "end of round")) {
             error = "cannot register the end of the round";
             return false;
         }

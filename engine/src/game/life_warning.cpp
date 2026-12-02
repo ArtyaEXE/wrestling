@@ -129,9 +129,9 @@ bool register_life_warning(const SymbolLookup &sym, std::string &error)
                s("LIFEBAR::__blk365.lp.wake2"), s("LIFEBAR::__blk365#p1.after_beginobj"), s("LIFEBAR::__blk365#deldie.after_delobja8")};
     const auto start = s("flash_obj");
     if (!error.empty()) return false;
-    if (!gsp_native_register(start,1,start_warning,"flash_obj") ||
-        !gsp_native_register(warning.red_wake,1,[](gsp_t *c){ return paint_warning(c,true); },"flash_obj: red") ||
-        !gsp_native_register(warning.white_wake,1,[](gsp_t *c){ return paint_warning(c,false); },"flash_obj: white")) {
+    if (!gsp_native_register_entry(start,start_warning,"flash_obj") ||
+        !gsp_native_register_entry(warning.red_wake,[](gsp_t *c){ return paint_warning(c,true); },"flash_obj: red") ||
+        !gsp_native_register_entry(warning.white_wake,[](gsp_t *c){ return paint_warning(c,false); },"flash_obj: white")) {
         error = "cannot register low health warning";
         return false;
     }

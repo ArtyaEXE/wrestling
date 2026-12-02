@@ -1,8 +1,9 @@
 // HSTD.ASM: the initials entry's letter grid and cursor, the dirty word check, and the high score tables: where a
 // score lands (CHECK_SCORE, FIND_*_TABLE_LEVEL), adding an entry, the beaten wrestlers' table (sorted by icons,
 // one entry per player's initials), then the entry process (do_entry ... SPECIAL_ENTRY). The CMOS table access
-// (ROM_PTRS, VAL_TAB, PT_ENTRY, GET_HSCR, COPY_ENTRY, PUT_SCORE_FOR_ENTRY, the checksum) stays cabinet code.
+// uses the same row format and validation as the startup score screen.
 #include "game/high_scores.h"
+#include "game/cmos.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
@@ -15,9 +16,9 @@ constexpr uint32_t kInits = 64, kNumInits = 5, kVisible = 48, kSpace = 0x20, kBl
 constexpr uint32_t kCursor = 0, kHilite = 32, kStick = 64, kTable = 80, kEntry = 112, kLevel = 144, kAudit = 176;
 
 struct {
-    uint32_t dirty_words, grid_letters, font9, dot, yellow, where, civanic, pal_getf, setup, objid, print_c2,
-        current[2], rom_ptrs, val_tab, get_hscr, pt_entry, rc_bytei, wc_bytei, copy_entry, put_score, checksum,
-        get_aud, kill_aud, aud, beaten, inter, tag, auto_init, entered, howard, triple_sound, red, white, red_table,
+    uint32_t dirty_words, grid_letters, font9, dot, yellow, where, pal_getf, setup, objid, print_c2,
+        current[2], bad_audit,
+        beaten, inter, tag, auto_init, entered, howard, triple_sound, red, white, red_table,
         white_table, cycle, after_entry, sucide, binbcd;
 } a;
 
@@ -36,6 +37,84 @@ native::Probe dirty("are_inits_dirty: a dirty word"), clean("are_inits_dirty: cl
     entering("SPECIAL_ENTRY: enter initials"), entered_already("SPECIAL_ENTRY: initials already entered"),
     added_special("SPECIAL_ENTRY: beaten table"), added_tag("SPECIAL_ENTRY: tag table"),
     added_normal("SPECIAL_ENTRY: other tables");
+
+bool read_descriptor(gsp_t *c)
+{
+    c->r[A9] = rd_long(c, c->r[A8]);
+    c->r[A10] = rd_word(c, c->r[A8] + 32);
+    set_result_flags(c, rd_word(c, c->r[A8] + 64));
+    return true;
+}
+
+bool validate_rows(gsp_t *c)
+{
+    validate_score_table(c, c->r[A8], a.bad_audit);
+    return true;
+}
+
+uint32_t score_row(gsp_t *c, uint32_t index)
+{
+    return c->r[A9] + (index <= c->r[A10] ? index * eq::link::HS_SIZE : 0);
+}
+
+bool point_at_score(gsp_t *c)
+{
+    c->r[A7] = score_row(c, c->r[A0]);
+    set_result_flags(c, c->r[A7]);
+    c->c = 0;
+    return true;
+}
+
+template<bool Write> bool score_value(gsp_t *c)
+{
+    const auto index = c->r[A0], saved = c->r[A7];
+    c->r[A7] = score_row(c, index);
+    if constexpr (Write) {
+        c->r[A0] = c->r[A4];
+        write_cmos(c, CmosSize::long_word);
+    } else {
+        read_cmos(c, CmosSize::long_word);
+        c->r[A1] = c->r[A0];
+        set_result_flags(c, c->r[A1]);
+    }
+    c->r[A0] = index;
+    c->r[A7] = saved;
+    return true;
+}
+
+bool copy_score_row(gsp_t *c)
+{
+    const auto from = score_row(c, c->r[A2]), to = score_row(c, c->r[A3]);
+    for (unsigned offset = 0; offset < eq::link::HS_SIZE; offset += eq::link::C_BYTE_SIZE) {
+        const auto value = gsp_rd(c, from + offset, 8);
+        wr_word(c, eq::sys::CMOSWE, value);
+        gsp_wr(c, to + offset, 8, value);
+    }
+    set_result_flags(c, to + eq::link::HS_SIZE);
+    c->c = 0;
+    return true;
+}
+
+bool finish_score_row(gsp_t *c)
+{
+    const auto row = score_row(c, c->r[A0]);
+    c->r[A1] = store_score_checksum(c, row);
+    set_result_flags(c, c->r[A1]);
+    return true;
+}
+
+bool fetch_placing(gsp_t *c)
+{
+    c->r[A1] = read_game_counter(c, c->r[A0], a.bad_audit);
+    return true;
+}
+
+bool set_placing(gsp_t *c)
+{
+    wr_word(c, a.bad_audit, 0);
+    store_game_counter(c, c->r[A0], c->r[A1], 0);
+    return true;
+}
 
 uint32_t pdata(gsp_t *c, uint32_t field, bool word)
 {
@@ -168,7 +247,7 @@ bool cursor_position(gsp_t *c)
     r[A0] = letter_image(c, gsp_add(c, gsp_sla(c, r[A9], 3), a.grid_letters, 0), none);
     if (none) native::hit(cursor_dot);
     r[A8] = pdata(c, kHilite, false);
-    if (!call(c, a.civanic) || !call(c, a.pal_getf, {{A0, a.yellow}})) return false;
+    if (!call_cpp<replace_sprite_image>(c) || !call(c, a.pal_getf, {{A0, a.yellow}})) return false;
     wr_word(c, r[A8] + D::OPAL, r[A0]);
     centre_in_box(c);
     return true;
@@ -256,14 +335,14 @@ bool table_level(gsp_t *c)
     auto &r = c->r;
     native::hit(High ? level_high : level_low);
     push_sp<A1, A2, A3>(c);
-    if (!call(c, a.rom_ptrs) || !call(c, a.val_tab)) return false;
+    if (!call_cpp<read_descriptor>(c) || !call_cpp<validate_rows>(c)) return false;
     bool found = false;
     if (c->c) native::hit(level_bad);
     else {
         r[A2] = r[A0];
         r[A0] = 1;
         for (;;) {
-            if (!call(c, a.get_hscr)) return false;
+            if (!call_cpp<score_value<false>>(c)) return false;
             gsp_sub(c, r[A2], r[A1], 0);
             if (High ? !(c->n ^ c->v) : c->c) {
                 found = true;
@@ -312,7 +391,7 @@ bool count_icons(gsp_t *c)
     auto &r = c->r;
     native::hit(icons);
     save_register(c, r[A1]);
-    if (!call(c, a.get_hscr)) return false;
+    if (!call_cpp<score_value<false>>(c)) return false;
     r[A3] = 0;
     r[A4] = 8;
     do {
@@ -329,7 +408,7 @@ bool audit_place(gsp_t *c)
     auto &r = c->r;
     r[A1] = r[A0];
     r[A0] = pdata(c, kAudit, true);
-    return call(c, a.kill_aud) && call(c, a.aud);
+    return set_placing(c);
 }
 
 // COPY_DONE ... DIDNT_MAKE_IT: score a4 and the initials at a1 into entry a0, its checksum; carry clear. Then the
@@ -337,7 +416,7 @@ bool audit_place(gsp_t *c)
 bool store_entry(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call(c, a.put_score) || !call(c, a.pt_entry)) return false;
+    if (!call_cpp<score_value<true>>(c) || !call_cpp<point_at_score>(c)) return false;
     r[A7] = gsp_add(c, r[A7], kInits, 0);
     r[A2] = kNumInits;
     push_sp<A0>(c);
@@ -348,11 +427,11 @@ bool store_entry(gsp_t *c)
             native::hit(blank_initial);
             r[A0] = kSpace;
         }
-        if (!call(c, a.wc_bytei)) return false;
+        write_cmos(c, CmosSize::byte, true);
         r[A1] = gsp_add(c, r[A1], 8, 0);
     } while (--r[A2]);
     pull_sp<A0>(c);
-    if (!call(c, a.checksum)) return false;
+    if (!call_cpp<finish_score_row>(c)) return false;
     c->c = 0;
     pull_sp<A0, A1, A2, A3, A4, A7, A9, A10>(c);
     return true;
@@ -367,7 +446,7 @@ bool copy_down(gsp_t *c)
         gsp_sub(c, r[A2], r[A0], 0);
         if (c->c) break;
         native::hit(copied);
-        if (!call(c, a.copy_entry)) return false;
+        if (!call_cpp<copy_score_row>(c)) return false;
         r[A3] = gsp_sub(c, r[A3], 1, 0);
     }
     return store_entry(c);
@@ -380,11 +459,11 @@ bool compare_inits(gsp_t *c)
     auto &r = c->r;
     save_register(c, r[A0]);
     r[A6] = r[A1];
-    if (!call(c, a.pt_entry)) return false;
+    if (!call_cpp<point_at_score>(c)) return false;
     r[A7] = gsp_add(c, r[A7], kInits, 0);
     r[A2] = kNumInits;
     do {
-        if (!call(c, a.rc_bytei)) return false;
+        read_cmos(c, CmosSize::byte, true);
         r[A5] = r[A0];
         set_result_flags(c, r[A5]);
         if (c->z) r[A5] = kSpace;
@@ -404,7 +483,7 @@ bool compare_inits(gsp_t *c)
     } while (--r[A2]);
     native::hit(compare_match);
     r[A0] = restore_register(c);
-    if (!call(c, a.get_hscr)) return false;
+    if (!call_cpp<score_value<false>>(c)) return false;
     r[A4] |= r[A1];
     set_result_flags(c, r[A4]);
     c->c = 0;
@@ -417,7 +496,7 @@ bool compare_initials(gsp_t *c)
     auto &r = c->r;
     native::hit(compare);
     r[A0] = 1;
-    if (!call(c, a.val_tab)) return false;
+    if (!call_cpp<validate_rows>(c)) return false;
     if (c->c) {
         native::hit(compare_bad);
         r[A0] = 0xFFFFFFFFu;
@@ -449,7 +528,7 @@ bool add_entry(gsp_t *c)
     auto &r = c->r;
     native::hit(Tag ? tag_add : add);
     push_sp<A0, A1, A2, A3, A4, A7, A9, A10>(c);
-    if (!call(c, a.rom_ptrs)) return false;
+    if (!call_cpp<read_descriptor>(c)) return false;
     r[A4] = r[A0];
     r[A2] = 0;
     {
@@ -477,7 +556,7 @@ bool special_add_entry(gsp_t *c)
     auto &r = c->r;
     native::hit(special_add);
     push_sp<A0, A1, A2, A3, A4, A7, A9, A10>(c);
-    if (!call(c, a.rom_ptrs)) return false;
+    if (!call_cpp<read_descriptor>(c)) return false;
     r[A4] = r[A0];
     save_register(c, r[A1]);
     {
@@ -509,7 +588,7 @@ bool sort_beaten(gsp_t *c)
     native::hit(sort);
     save_register(c, r[A1]);
     r[A8] = pdata(c, kTable, false);
-    if (!call(c, a.rom_ptrs) || !call(c, a.get_aud, {{A0, pdata(c, kAudit, true)}})) return false;
+    if (!call_cpp<read_descriptor>(c) || !call_cpp<fetch_placing>(c, {{A0, pdata(c, kAudit, true)}})) return false;
     r[A0] = r[A1];
     r[A1] = restore_register(c);
     r[A6] = r[A0];
@@ -536,12 +615,12 @@ bool sort_beaten(gsp_t *c)
     r[A10] = r[A6];
     r[A3] = r[A10];
     r[A8] = pdata(c, kTable, false);
-    if (!call(c, a.rom_ptrs)) return false;
+    if (!call_cpp<read_descriptor>(c)) return false;
     save_register(c, r[A0]);
     save_register(c, r[A1]);
-    if (!call(c, a.get_aud, {{A0, pdata(c, kAudit, true)}})) return false;
+    if (!call_cpp<fetch_placing>(c, {{A0, pdata(c, kAudit, true)}})) return false;
     r[A0] = r[A1];
-    if (!call(c, a.get_hscr)) return false;
+    if (!call_cpp<score_value<false>>(c)) return false;
     r[A4] = r[A1];
     r[A1] = restore_register(c);
     r[A0] = restore_register(c);
@@ -549,7 +628,7 @@ bool sort_beaten(gsp_t *c)
     save_register(c, r[A1]);
     r[A1] = r[A0];
     r[A0] = pdata(c, kAudit, true);
-    if (!call(c, a.kill_aud) || !call(c, a.aud)) return false;
+    set_placing(c);
     r[A1] = restore_register(c);
     r[A0] = restore_register(c);
     push_sp<A0, A1, A2, A3, A4, A7, A9, A10>(c);
@@ -728,13 +807,13 @@ bool register_score_tables(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_process_lists(s);
     bind_object_lists(s);
+    a.bad_audit = s("BAD_AUD");
     a.dirty_words = s("__blk301#dw_table");
     a.grid_letters = s("__blk301#init_table1");
     a.font9 = s("font9_ascii");
     a.dot = s("OSGEMD_DOT");
     a.yellow = s("FNT9YEL_P");
     a.where = s("WHERE_BLOCK");
-    a.civanic = s("civanic");
     a.pal_getf = s("pal_getf");
     a.setup = s("setup_message");
     a.objid = s("mess_objid");
@@ -742,18 +821,6 @@ bool register_score_tables(const SymbolLookup &sym, std::string &error)
     a.current[0] = s("__blk301#currentinit1_mes");
     a.current[1] = s("__blk301#currentinit2_mes");
     // TODO(6.3): cut, cabinet - the CMOS table access below stays the original's
-    a.rom_ptrs = s("ROM_PTRS");
-    a.val_tab = s("VAL_TAB");
-    a.get_hscr = s("GET_HSCR");
-    a.pt_entry = s("PT_ENTRY");
-    a.rc_bytei = s("RC_BYTEI");
-    a.wc_bytei = s("WC_BYTEI");
-    a.copy_entry = s("COPY_ENTRY");
-    a.put_score = s("PUT_SCORE_FOR_ENTRY");
-    a.checksum = s("FORM_HS_CKSUM_AND_STORE");
-    a.get_aud = s("GET_AUD");
-    a.kill_aud = s("KILL_AUD");
-    a.aud = s("AUD");
     a.beaten = s("BEATEN_TAB");
     a.inter = s("INTER_TAB");
     a.tag = s("TAG_TAB");
@@ -794,7 +861,7 @@ bool register_score_tables(const SymbolLookup &sym, std::string &error)
     for (const auto &[name, fn] : entries) {
         const auto address = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register(address, 1, fn, name)) {
+        if (!gsp_native_register_entry(address, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

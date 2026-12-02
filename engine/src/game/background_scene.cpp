@@ -140,9 +140,9 @@ bool register_background_scene(const SymbolLookup &sym,std::string &error)
     bind_background_scene(s);
     const auto main=s("BGND_UD1"), scan=s("bgnd_scanmod"), add=s("bgnd_addmod");
     if (!error.empty()) return false;
-    if (!gsp_native_register(main,1,scene_entry<update_main_background>,"BGND_UD1") ||
-        !gsp_native_register(scan,1,scene_entry<scan_modules>,"bgnd_scanmod") ||
-        !gsp_native_register(add,1,scene_entry<add_module>,"bgnd_addmod")) {
+    if (!gsp_native_register_entry(main,scene_entry<update_main_background>,"BGND_UD1") ||
+        !gsp_native_register_entry(scan,scene_entry<scan_modules>,"bgnd_scanmod") ||
+        !gsp_native_register_entry(add,scene_entry<add_module>,"bgnd_addmod")) {
         error="cannot register background module scan";
         return false;
     }

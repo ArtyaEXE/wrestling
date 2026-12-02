@@ -127,6 +127,21 @@ bool read_adjustment(gsp_t *c)
     return true;
 }
 
+void finish_credit_session(gsp_t *c, uint32_t fraction)
+{
+    if (rd_word(c, fraction)) return;
+    check_coin_data(c);
+    const auto saved_a0 = c->r[A0], saved_a7 = c->r[A7];
+    c->r[A7] = L::CREDITS + L::C_BYTE_SIZE;
+    c->r[A0] = 0;
+    write_cmos(c, CmosSize::word, true);
+    write_cmos(c, CmosSize::word, true);
+    write_cmos(c, CmosSize::word);
+    c->r[A0] = saved_a0;
+    c->r[A7] = saved_a7;
+    store_checksum(c);
+}
+
 bool available_credits(gsp_t *c)
 {
     auto &r = c->r;

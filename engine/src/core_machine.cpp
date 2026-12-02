@@ -4,6 +4,7 @@
 #include "core.h"
 #include "cmos_settings.h"
 #include "xlat/eq.h"
+#include "game/announcer_queue.h"
 #include "game/dirq.h"
 #include "game/game.h"
 #include "game/display.h"
@@ -763,8 +764,10 @@ bool start_free_play(Core &core, Core::Impl &impl, std::string &error)
         c->r[A7] = start;
         return run("GETPRC");
     };
-    if (!spawn(G::QSNDRST_PID, "qsndrst_proc") || !run("RESET_VOICE_QUEUE") ||
-        !spawn(G::VOICE_PID, "ANNOUNCE_VOICE")) return false;
+    if (!spawn(G::QSNDRST_PID, "qsndrst_proc")) return false;
+    if (natives) reset_voice_queue(c);
+    else if (!run("RESET_VOICE_QUEUE")) return false;
+    if (!spawn(G::VOICE_PID, "ANNOUNCE_VOICE")) return false;
     write_word("DISPLAYON", 1);
     if (!run("INIT_TAB") || !spawn(G::AMODE_PID, "attract_mode")) return false;
     c->pc = sym("mainlp");

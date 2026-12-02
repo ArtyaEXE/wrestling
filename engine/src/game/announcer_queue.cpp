@@ -152,6 +152,13 @@ void bind_voice_queue(const Symbols &s)
     bind_random(s);
 }
 
+void reset_voice_queue(gsp_t *c)
+{
+    c->r[A1] = observed(c, queue.first);
+    wr_long(c, queue.write, queue.first);
+    wr_long(c, queue.read, queue.first);
+}
+
 bool add_voice(gsp_t *c)
 {
     auto &r = c->r;

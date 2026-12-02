@@ -5,6 +5,7 @@ namespace wwf::game {
 void bind_endless_sound(const Symbols &s);
 bool stop_endless_sound(gsp_t *c);
 void bind_voice_queue(const Symbols &s);
+void reset_voice_queue(gsp_t *c);
 bool add_voice(gsp_t *c);
 bool add_voice_if_silent(gsp_t *c);
 bool announce_rope_bounce(gsp_t *c);

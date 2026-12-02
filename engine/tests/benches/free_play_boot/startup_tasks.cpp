@@ -21,6 +21,12 @@ int check_startup_tasks()
         // Finish cold start but keep the scheduler from running the newly created tasks.
         core.set_frame_insns(1);
         if (!core.step({})) { std::fprintf(stderr, "%s\n", core.error().c_str()); return 2; }
+        const auto queue = core.symbol("ANNOUNCE_QUEUE");
+        if (!queue || core.peek32(core.symbol("NEXT_ANN_QUEUE")) != queue ||
+            core.peek32(core.symbol("CURRENT_ANN_QUEUE")) != queue) {
+            std::fprintf(stderr, "announcer queue is not at its initial position\n");
+            return 1;
+        }
         const auto first = core.symbol("PRCSTR");
         auto slot = core.peek32(core.symbol("ACTIVE"));
         // GETPRC inserts at the head. Allocation order is sound reset, voice, attract.

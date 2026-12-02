@@ -752,8 +752,15 @@ bool start_free_play(Core &core, Core::Impl &impl, std::string &error)
         if (!error.empty()) return false;
     } else if (!run("dip_init")) return false;
     const auto spawn = [&](uint32_t pid, const char *entry) {
+        const auto start = sym(entry);
+        if (!start || !error.empty()) return false;
+        if (natives) {
+            if (create(c, pid, start)) return true;
+            error = std::string("free-play startup: could not create ") + entry;
+            return false;
+        }
         c->r[A1] = pid;
-        c->r[A7] = sym(entry);
+        c->r[A7] = start;
         return run("GETPRC");
     };
     if (!spawn(G::QSNDRST_PID, "qsndrst_proc") || !run("RESET_VOICE_QUEUE") ||

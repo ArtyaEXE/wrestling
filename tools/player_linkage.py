@@ -28,7 +28,22 @@ def link_map(build, player):
     archive = bool(re.search(r'\swwf_xgame:[^\r\n]+\.obj\s*$', report, re.M | re.I))
     print(f'{player}: {len(modules)} translated modules, translated archive linked: {archive}, '
           f'CPU functions: {len(cpu)}, gsp_run linked: {"gsp_run" in cpu}')
-    return modules, archive, cpu
+    uses_move_steps = bool(re.search(r'\?kSteps@[^\n]+\bstrikes\.cpp\.obj\s*$', report, re.M))
+    return modules, archive, cpu, uses_move_steps
+
+
+def move_programs(build):
+    source = (build / 'xlat' / 'moves.inc').read_text(encoding='utf8')
+    table = re.search(r'const Prog kProgs\[\] = \{(.*?)\};', source, re.S)
+    if not table:
+        raise ValueError('linked move interpreter has no generated program table')
+    rows = re.findall(r'\{0x[0-9a-fA-F]+u, \d+, \d+, (\d+), (?:true|false)(?:, \d+)?\}', table[1])
+    if not rows or len(rows) != table[1].count('{'):
+        raise ValueError('unrecognized move program record')
+    lengths = [int(value) for value in rows]
+    remaining = sum(n != 0 for n in lengths)
+    print(f'wwf_game moves: {len(rows) - remaining} direct, {remaining} using {sum(lengths)} instruction steps')
+    return remaining
 
 
 # Direct source references supplement symbols which can disappear through inlining.
@@ -91,16 +106,22 @@ def main():
     parser.add_argument('--require-no-cpu', action='store_true',
                         help='fail milestone acceptance if the player still links the virtual CPU')
     args = parser.parse_args()
-    reference, archive, reference_cpu = link_map(args.build, 'wwf_engine')
-    game, game_archive, player_cpu = link_map(args.build, 'wwf_game')
+    reference, archive, reference_cpu, _ = link_map(args.build, 'wwf_engine')
+    game, game_archive, player_cpu, uses_move_steps = link_map(args.build, 'wwf_game')
     if not reference or not archive or game or game_archive:
         parser.error('translated code must be present only in the reference player')
     inventory(args.build, args.build / 'player-linkage.tsv')
+    remaining_moves = move_programs(args.build) if uses_move_steps else 0
     if args.require_no_cpu:
         if 'gsp_run' not in reference_cpu:
             parser.error('reference map does not identify the expected CPU dispatcher')
+        problems = []
         if player_cpu:
-            parser.error('game still links CPU functions: ' + ', '.join(sorted(player_cpu)))
+            problems.append('game still links CPU functions: ' + ', '.join(sorted(player_cpu)))
+        if remaining_moves:
+            problems.append(f'{remaining_moves} move programs still use the linked instruction interpreter')
+        if problems:
+            parser.error('. '.join(problems))
 
 
 if __name__ == '__main__':

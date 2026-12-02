@@ -78,6 +78,38 @@ int check_wakes()
     reset();
     c.r[A13] = head;
     if (!gsp_run_until(&c, dispatch, wake) || !order.empty() || c.pc != wake) return 1;
+    // A normal timed sleep publishes the wake to the C++ scheduler. A pending interrupt
+    // needs the legacy continuation until it returns, exactly as at the original boundary.
+    for (bool interrupt : {false, true}) {
+        reset();
+        const auto stack = c.r[SP], next_wake = wake + 16;
+        if (!next_wake || gsp_native_find_entry(next_wake)) return 2;
+        wr_long(&c, first + P::PRCSIZ + P::PWAKE, next_wake);
+        m.process_frame.phase = ProcessFrame::dispatching;
+        m.process_frame.return_slot = stack;
+        c.pc = wake;
+        c.r[A13] = first;
+        c.running_slice = GSP_DIRECT_TASK;
+        c.budget = 1000;
+        constexpr uint32_t marker = 0x12345678;
+        wr_long(&c, stack - 32, marker);
+        sleep(&c, sleep_call, 3, wake);
+        if (c.r[SP] != stack || c.pc != wake || rd_long(&c, stack - 32) != marker) return 1;
+        if (interrupt) {
+            c.st_rest |= GSP_ST_IE;
+            c.io[0x11] = c.io[0x12] = GSP_INT_DI;
+        }
+        c.running_slice = GSP_FRAME_SLICE;
+        continue_after_task_yield(&c);
+        if (m.process_frame.requested_wake) return 1;
+        if (interrupt) {
+            if (c.pc != sleep_call || c.r[SP] != stack - 32 || rd_long(&c, stack - 32) != wake) return 1;
+        } else {
+            if (c.pc != next_wake || c.r[SP] != stack || rd_long(&c, stack - 32) != marker ||
+                rd_word(&c, first + P::PTIME) != 3 || rd_long(&c, first + P::PWAKE) != wake) return 1;
+        }
+        m.process_frame = {};
+    }
     // An IRQ pending at the actual transfer must run before the selected task.
     reset();
     c.running_slice = GSP_FRAME_SLICE;

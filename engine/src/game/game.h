@@ -139,9 +139,11 @@ inline void push_process_return(gsp_t *c, uint32_t parent)
 
 // The process sleeps `ticks` and wakes at `wake` (SLEEP / SLEEPK: a0 = ticks, CALLA PRCSLP). Ends the native entry:
 // its return value.
+bool request_task_sleep(gsp_t *c, uint32_t prcslp, uint32_t wake);
 inline int sleep(gsp_t *c, uint32_t prcslp, uint32_t ticks, uint32_t wake)
 {
     c->r[A0] = ticks;
+    if (c->running_slice == GSP_DIRECT_TASK && request_task_sleep(c, prcslp, wake)) return 1;
     gsp_push(c, wake);
     c->pc = prcslp;
     return 1;

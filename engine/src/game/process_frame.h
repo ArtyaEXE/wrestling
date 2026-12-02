@@ -24,6 +24,8 @@ struct ProcessFrame {
     // A screen can wait inside a running process while the main queue still owns its stack slot.
     std::optional<uint32_t> display_timer;
     std::optional<ScreenTransition> transition;
+    // Only live between a directly invoked task returning sleep and its scheduler consuming it.
+    std::optional<uint32_t> requested_wake;
 
     bool owns_queue() const { return phase == dispatching || phase == waiting; }
 };

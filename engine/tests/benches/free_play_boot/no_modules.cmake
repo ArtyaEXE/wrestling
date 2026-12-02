@@ -151,11 +151,17 @@ foreach(action idle walk punch)
   endforeach()
   if(action STREQUAL "punch")
     execute_process(COMMAND "${PROBE}" --start-state 1035 before-punch.state --headless 1052 ${input}
-                            --trace-game --compare-trace "${name}.trace" --cmos resumed.cmos
+                            --trace-game --trace resumed.trace --compare-trace "${name}.trace" --cmos resumed.cmos
                     WORKING_DIRECTORY no_modules RESULT_VARIABLE status OUTPUT_VARIABLE log ERROR_VARIABLE diagnostic)
     if(NOT status STREQUAL "0" OR NOT log MATCHES "scheduler: direct C[+][+] process wake +[1-9][0-9]*" OR
        NOT log MATCHES "scheduler: wake via CPU dispatch +0 ")
       message(FATAL_ERROR "Restored first-hit snapshot did not run through the task queue: ${diagnostic}")
+    endif()
+    execute_process(COMMAND "${PROBE}" --start-state 1035 before-punch.state --headless 1052 ${input}
+                            --trace-game --compare-trace resumed.trace --cmos resumed.cmos
+                    WORKING_DIRECTORY no_modules RESULT_VARIABLE status ERROR_VARIABLE diagnostic OUTPUT_QUIET)
+    if(NOT status STREQUAL "0")
+      message(FATAL_ERROR "Trace beginning at the snapshot frame could not be replayed: ${diagnostic}")
     endif()
   endif()
   message(STATUS "${name}: 1052 frames matched without translated modules")

@@ -317,6 +317,7 @@ int run_headless(const Options &o, wwf::Core &core)
         std::fprintf(stderr, "cannot write %s\n", o.trace_path.c_str());
         return 1;
     }
+    long first_ref_frame = 0;
     std::vector<unsigned long long> ref_hashes;  // --compare-trace: the reference's hash per frame
     if (!o.compare_trace_path.empty()) {
         FILE *rf = std::fopen(o.compare_trace_path.c_str(), "r");
@@ -327,7 +328,8 @@ int run_headless(const Options &o, wwf::Core &core)
         long fr;
         unsigned long long h;
         while (std::fscanf(rf, "%ld %llx", &fr, &h) == 2) {
-            if (fr != static_cast<long>(ref_hashes.size())) break;
+            if (ref_hashes.empty()) first_ref_frame = fr;
+            if (fr < 0 || fr - first_ref_frame != static_cast<long>(ref_hashes.size())) break;
             ref_hashes.push_back(h);
         }
         std::fclose(rf);
@@ -418,7 +420,8 @@ int run_headless(const Options &o, wwf::Core &core)
         if (!o.compare_trace_path.empty()) {
             const unsigned long long h =
                 o.trace_game ? core.game_hash() : o.trace_visible ? core.visible_hash() : core.state_hash();
-            if (static_cast<size_t>(f) >= ref_hashes.size() || ref_hashes[static_cast<size_t>(f)] != h) {
+            const auto index = static_cast<size_t>(f - first_ref_frame);
+            if (f < first_ref_frame || index >= ref_hashes.size() || ref_hashes[index] != h) {
                 std::fprintf(stderr, "trace differs from %s at frame %ld\n", o.compare_trace_path.c_str(), f);
                 if (trace) std::fclose(trace);
                 return 3;

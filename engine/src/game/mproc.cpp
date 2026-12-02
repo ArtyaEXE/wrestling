@@ -26,6 +26,7 @@ native::Probe dispatch("process_dispatch"), swapped("process_dispatch: sort: swa
 struct { uint32_t after_dispatch, random, count; } main_loop;
 native::Probe main_tick("mainlp: a tick"), main_error("mainlp: process pointer still set");
 native::Probe direct_wake("scheduler: direct C++ process wake"), deferred_wake("scheduler: wake via CPU dispatch");
+native::Probe native_sleep_request("scheduler: task returned its wake without the CPU stack");
 native::Probe direct_sleep("scheduler: task slept directly"), direct_end("scheduler: task ended directly");
 bool can_resume_task(const gsp_t *c)
 {
@@ -207,22 +208,37 @@ int end_process(gsp_t *c)
     if (unlink_current_process(c)) dispatch_next(c);
     return 1;
 }
-// A task returns the original sleep or end address for compatibility. Consume those
-// yields in the queue loop if the corresponding lifecycle handler belongs to this scheduler.
+void materialize_requested_wake(gsp_t *c, uint32_t wake)
+{
+    gsp_push(c, wake);
+    c->pc = queue.sleep;
+}
+
 bool finish_task_yield(gsp_t *c)
 {
-    const auto yield = c->pc;
-    if ((yield != queue.sleep && yield != queue.loop_sleep && yield != queue.die) || !can_resume_task(c)) return false;
+    auto &frame = machine::machine_of(c)->process_frame;
+    const auto wake = frame.requested_wake;
+    frame.requested_wake.reset();
+    const auto yield = wake ? queue.sleep : c->pc;
+    if (yield != queue.sleep && yield != queue.loop_sleep && yield != queue.die) return false;
     const auto handler = yield == queue.die ? end_process : (yield == queue.sleep ? sleep_after_call : save_sleep);
-    auto *entry = gsp_native_find_entry(yield);
-    if (!entry || entry->fn != handler) return false;
+    auto *entry = can_resume_task(c) ? gsp_native_find_entry(yield) : nullptr;
+    if (!entry || entry->fn != handler) {
+        if (wake) materialize_requested_wake(c, *wake);
+        return false;
+    }
     c->hist[c->hist_pos++ & 63] = yield;
     ++entry->calls;
     if (yield == queue.die) {
         native::hit(direct_end);
         return unlink_current_process(c);
     }
-    if (yield == queue.sleep) c->r[A7] = gsp_pop(c);
+    if (wake) {
+        native::hit(native_sleep_request);
+        c->r[A7] = *wake;
+    } else if (yield == queue.sleep) {
+        c->r[A7] = gsp_pop(c);
+    }
     store_sleep(c);
     native::hit(direct_sleep);
     return true;
@@ -246,6 +262,11 @@ bool resume_task(gsp_t *c, uint32_t wake)
     const bool handled = entry->fn(c) != 0;
     c->running_slice = GSP_FRAME_SLICE;
     if (!handled) {
+        auto &requested = machine::machine_of(c)->process_frame.requested_wake;
+        if (requested) {
+            materialize_requested_wake(c, *requested);
+            requested.reset();
+        }
         ++entry->declined;
         gsp_unimplemented(c, wake, "direct C++ process wake declined");
         return false;
@@ -382,6 +403,14 @@ int resume_process_tick(gsp_t *c)
     return 1;
 }
 } // namespace
+
+bool request_task_sleep(gsp_t *c, uint32_t prcslp, uint32_t wake)
+{
+    auto &frame = machine::machine_of(c)->process_frame;
+    if (prcslp != queue.sleep || !frame.owns_queue() || c->r[SP] != frame.return_slot) return false;
+    frame.requested_wake = wake;
+    return true;
+}
 
 void start_frame_queue(gsp_t *c)
 {

@@ -1852,3 +1852,13 @@ qsndrst_proc
 DCSSOUND::__here216.wake1
 DCSSOUND::__here216.wake2
 DCSSOUND::qsndrst_proc.after_qsndrst
+
+# Match progress timers and the three strikes of the bell.
+AUDIT::NO_NEED_TO_DO_ANYTHING.wake1
+0xFF904530   # AUDIT #skip, return from the second PRCSLP in the play-time counter
+DCSSOUND::ring_bell.wake1
+DCSSOUND::ring_bell.wake2
+VINCE_START_GAME
+ring_bell
+PROC_FACE_HIT
+DCSSOUND::PROC_FACE_HIT.wake

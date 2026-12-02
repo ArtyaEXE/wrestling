@@ -227,10 +227,10 @@ bool bind(const Symbols &s)
         [](gsp_t *c){ return input(c, moves[I], second); }, [](gsp_t *c){ return input(c, moves[I], button); },
         [](gsp_t *c){ return arm(c, moves[I]); }
     };
-    bool ok = entry && gsp_native_register(entry, 1, [](gsp_t *c){ return await_mode(c, moves[I]); }, move.entry);
+    bool ok = entry && gsp_native_register_entry(entry, [](gsp_t *c){ return await_mode(c, moves[I]); }, move.entry);
     for (unsigned k = 0; ok && k < wake_count; ++k) {
         move.wakes[k] = s(move.names[k]);
-        ok = move.wakes[k] && gsp_native_register(move.wakes[k], 1, handlers[k], move.entry);
+        ok = move.wakes[k] && gsp_native_register_entry(move.wakes[k], handlers[k], move.entry);
     }
     if (!ok && s.error.empty()) s.error = std::string("cannot register ") + move.entry;
     return ok && s.error.empty();

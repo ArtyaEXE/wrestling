@@ -127,13 +127,6 @@ bool reset_sound(gsp_t *c)
     return true;
 }
 
-void count_start(gsp_t *c, unsigned id)
-{
-    wr_word(c, start.bad_audit, 0);
-    const auto value = read_game_counter(c, id, start.bad_audit);
-    store_game_counter(c, id, value + 1, rd_word(c, start.bad_audit));
-}
-
 bool admit_player(gsp_t *c, uint32_t cabinet_payment)
 {
     if (!start.free_play_entry) return call(c, cabinet_payment);
@@ -148,7 +141,7 @@ bool admit_player(gsp_t *c, uint32_t cabinet_payment)
 
 bool pay_new_start(gsp_t *c)
 {
-    count_start(c, eq::audit::AUD_TOTSTARTS);
+    increment_game_counter(c, eq::audit::AUD_TOTSTARTS, start.bad_audit);
     return admit_player(c, start.pay_start);
 }
 
@@ -162,7 +155,7 @@ bool begin_match(gsp_t *c, uint32_t state)
     wr_word(c, start.robo, 25);
     wr_word(c, start.no_pin, 1);
     wr_word(c, start.belt, 1);
-    count_start(c, eq::audit::AUD_PRESTARTS);
+    increment_game_counter(c, eq::audit::AUD_PRESTARTS, start.bad_audit);
     if (!pay_new_start(c) || !reset_sound(c) ||
         !call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJVOLUME}})) return false;
     if (!apply_master_volume(c, c->r[A0] <= 255 ? c->r[A0] : 28u)) return false;
@@ -226,7 +219,7 @@ int start_pressed(gsp_t *c)
             if (!call_cpp<can_continue_with_credits>(c)) return 1;
             if (c->c) return die(c, cabinet.suicide);
             if (!admit_player(c, start.pay_continue)) return 1;
-            count_start(c, eq::audit::AUD_CONTTAKN);
+            increment_game_counter(c, eq::audit::AUD_CONTTAKN, start.bad_audit);
         } else if (!pay_new_start(c)) return 1;
         break;
     case eq::game::INPREGAME2:

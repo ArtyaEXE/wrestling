@@ -60,7 +60,7 @@ struct Addr {
         arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll,
         royal_rumble, pstatus, num_opps, final_ptr, xxx_dead_anim,
         dam_mult, any_hits, bonus_mess, firstatt_mess, vln_left_rope, vln_right_rope,
-        calc_line_x, vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence, run_anims, flung_run, slowmo;  // set after the rest
+        vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence, run_anims, flung_run, slowmo;  // set after the rest
 } A;
 
 using native::Probe;
@@ -1642,7 +1642,7 @@ Next if_rope(gsp_t *c, uint32_t a11)
         right = s32(r[A1] = rd_word(c, r[A9] + P::OBJ_XPOSINT)) > s32(R::RING_X_CENTER);
     }
     r[A6] = right ? A.vln_right_rope : A.vln_left_rope;
-    if (!call(c, A.calc_line_x)) return Next::Exit;  // (at our z)
+    { Frame frame(c); calc_line_x(c); }
     r[A1] = rd_word(c, r[A9] + P::OBJ_XPOSINT) - r[A0];
     if (s32(r[A1]) < 0) r[A1] = 0u - r[A1];
     r[A0] = rd_word(c, args + 0x10);
@@ -1794,10 +1794,9 @@ Next ani_slide_back(gsp_t *c)
         r[SP] -= his ? 64 : 32;
         if (his) r[A13] = r[A6];
         r[A6] = line;
-        const bool ok = call(c, A.calc_line_x);
+        { Frame frame(c); calc_line_x(c); }
         r[SP] += his ? 64 : 32;
         r[A6] = a6, r[A13] = a13;
-        return ok;
     };
     const auto near = [&] {  // |line - his x| within the range
         r[A1] = rd_word(c, r[A6] + P::OBJ_XPOSINT);
@@ -1805,12 +1804,12 @@ Next ani_slide_back(gsp_t *c)
         if (s32(r[A0]) < 0) r[A0] = 0u - r[A0];
         return s32(r[A0]) <= s32(r[A8]);
     };
-    bool slide;
+    bool slide = false;
     if ((r[A0] = field(c, P::INRING)) == 0) {  // the rope behind him
-        if (!line_x(from_right ? A.vln_left_rope : A.vln_right_rope, true)) return Next::Exit;
+        line_x(from_right ? A.vln_left_rope : A.vln_right_rope, true);
         slide = near();
     } else {  // outside: the apron's edge, else the fence
-        if (!line_x(from_right ? A.vln_right_matedge : A.vln_left_matedge, false)) return Next::Exit;
+        line_x(from_right ? A.vln_right_matedge : A.vln_left_matedge, false);
         bool fence = r[A0] == 0;
         if (!fence) {
             r[A1] = rd_word(c, r[A6] + P::OBJ_XPOSINT);
@@ -1825,7 +1824,7 @@ Next ani_slide_back(gsp_t *c)
             }
         }
         if (fence) {
-            if (!line_x(from_right ? A.vln_left_fence : A.vln_right_fence, true)) return Next::Exit;
+            line_x(from_right ? A.vln_left_fence : A.vln_right_fence, true);
             slide = near();
         }
     }
@@ -2482,7 +2481,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
                                       {&A.dam_mult, "DAM_MULT"}, {&A.any_hits, "any_hits"},
                                       {&A.bonus_mess, "BONUS_MESS"}, {&A.firstatt_mess, "FIRSTATT_MESS"},
                                       {&A.vln_left_rope, "vln_left_rope"},
-                                      {&A.vln_right_rope, "vln_right_rope"}, {&A.calc_line_x, "calc_line_x"},
+                                      {&A.vln_right_rope, "vln_right_rope"},
                                       {&A.vln_left_matedge, "vln_left_matedge"},
                                       {&A.vln_right_matedge, "vln_right_matedge"},
                                       {&A.vln_left_fence, "vln_left_fence"}, {&A.vln_right_fence, "vln_right_fence"}})

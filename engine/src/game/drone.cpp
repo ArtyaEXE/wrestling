@@ -1090,6 +1090,8 @@ int leaf(gsp_t *c)
 
 }  // namespace
 
+bool advance_drone_ai(gsp_t *c) { return run(c); }
+
 bool calculate_drone_skill(gsp_t *c) { return calcskill(c); }
 
 bool register_drone_ai(const SymbolLookup &sym, std::string &error)

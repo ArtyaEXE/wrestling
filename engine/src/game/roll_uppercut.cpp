@@ -95,7 +95,7 @@ bool register_roll_uppercut(const SymbolLookup &sym, std::string &error)
     for (const auto &[addr, fn] : std::initializer_list<std::pair<uint32_t, gsp_native_fn>>{
              {entry, restart}, {arm_wake, arm}, {steps[down].wake, read_input<down>},
              {steps[toward].wake, read_input<toward>}, {steps[punch].wake, read_input<punch>}}) {
-        if (!gsp_native_register(addr, 1, fn, "hrt_roll_uppercut")) {
+        if (!gsp_native_register_entry(addr, fn, "hrt_roll_uppercut")) {
             error = "cannot register Bret's roll uppercut";
             return false;
         }

@@ -4,6 +4,7 @@
 namespace wwf::game {
 enum class CmosSize : unsigned { byte = 1, word = 2, long_word = 4 };
 void read_cmos(gsp_t *c, CmosSize size, bool advance = false);
+void increment_game_counter(gsp_t *c, unsigned id, uint32_t bad_audit);
 uint32_t audit_checksum(uint32_t value);
 uint32_t read_game_counter(gsp_t *c, unsigned id, uint32_t bad_audit);
 void store_game_counter(gsp_t *c, unsigned id, uint32_t value, unsigned bad);

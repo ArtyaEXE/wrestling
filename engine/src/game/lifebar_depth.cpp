@@ -62,8 +62,8 @@ bool register_lifebar_depth(const SymbolLookup &sym, std::string &error)
     depth = {s("WORLDTLY"), s("ZFLIP_POS_VAR"), s("LAST_FLIP"), s("OBJLST"), s("SHIFT_BARS_IN_Z_MOTION"), s("PRCLSP")};
     const auto start = s("SHIFT_BARS_IN_Z");
     if (!error.empty()) return false;
-    if (!gsp_native_register(start, 1, start_depth, "SHIFT_BARS_IN_Z") ||
-        !gsp_native_register(depth.loop, 1, check_camera, "SHIFT_BARS_IN_Z_MOTION")) {
+    if (!gsp_native_register_entry(start, start_depth, "SHIFT_BARS_IN_Z") ||
+        !gsp_native_register_entry(depth.loop, check_camera, "SHIFT_BARS_IN_Z_MOTION")) {
         error = "cannot register life bar depth";
         return false;
     }

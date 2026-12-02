@@ -367,12 +367,12 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
     for (const Chain &k : kChains) chains[k.addr] = &k;
     for (const Prog &p : kProgs) progs[p.addr] = &p;
     for (const auto &[addr, k] : chains)
-        if (!gsp_native_register(addr, 1, entry, "a JJXM chain (C++)")) {
+        if (!gsp_native_register_entry(addr, entry, "a JJXM chain (C++)")) {
             error = "cannot register a JJXM chain";
             return false;
         }
     for (const auto &[addr, p] : progs)  // (a handler written in C++ by hand - moves.cpp - has its address already)
-        if (p->external_entry && !gsp_native_find(addr) && !gsp_native_register(addr, 1, entry, "a wrestler's move (C++)")) {
+        if (p->external_entry && !gsp_native_find(addr) && !gsp_native_register_entry(addr, entry, "a wrestler's move (C++)")) {
             error = "cannot register a wrestler's move";
             return false;
         }

@@ -1,5 +1,7 @@
 // PROGRESS.ASM: the ladder's horizontal scroll and wrestler animations.
 #include "game/match_flow.h"
+#include "game/award_icons.h"
+#include "game/progress_ladder.h"
 #include "game/round_reset.h"
 #include "game/background.h"
 #include "game/palette.h"
@@ -74,7 +76,7 @@ bool set_scroll_speed(gsp_t *c)
     return true;
 }
 struct {
-    uint32_t sleep, clever, taunt, after_scroll, delete_icon, moving_wake, still_wake;
+    uint32_t sleep, clever, taunt, after_scroll, moving_wake, still_wake;
 } progress;
 Probe moving("progress screen: scrolling tick"), idle_tick("progress screen: still tick"),
     cleanup("progress screen: remove icons after closing"),
@@ -295,10 +297,13 @@ int create_temp_wrestler(gsp_t *c)
 
 }  // namespace
 
+bool start_ladder_animation(gsp_t *c) { return start_pair(c); }
+int start_ladder_scroll(gsp_t *c) { return move_progress(c); }
+
 int finish_ladder_scroll(gsp_t *c)
 {
     hit(cleanup);
-    if (!call(c, progress.delete_icon)) return 1;
+    if (!call_cpp<remove_progress_icons>(c)) return 1;
     c->pc = rd_long(c, c->r[A12]); // RETP to the parent of PUT_UP_PROGRESS.
     c->r[A12] += 32;
     c->r[A7] = progress.after_scroll;
@@ -309,6 +314,7 @@ bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_background_scene(s);
+    bind_bonus_icons(s);
     bind_palette_allocation(s);
     bind_held_controls(s);
     bind_object_lists(s);
@@ -320,7 +326,7 @@ bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)
               s("PROGRESS::__blk462.loop1.wake"), s("PROGRESS::__blk462.loop2.wake")};
     ladder = {s("WORLDTLX"), s("TEMP_SPEED"), s("process_ptrs"), s("standing_addr"), s("start_them_doing_stuff")};
     progress = {s("PRCSLP"), s("clever_addr"), s("taunting_addr"), s("WHICH_MUSIC"),
-                s("del_progress_icon"), s("PROGRESS::MOVE_PROGRESS.wake"), s("PROGRESS::STILL_PROGRESS.wake")};
+                s("PROGRESS::MOVE_PROGRESS.wake"), s("PROGRESS::STILL_PROGRESS.wake")};
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
         {s("SORT_OUT_WRESTLER_NUM"), [](gsp_t *c){ choose_lineup_wrestler(c); return returns(c); }, "SORT_OUT_WRESTLER_NUM"},
@@ -340,7 +346,7 @@ bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[addr, fn, name] : entries) {
-        if (!gsp_native_register(addr, 1, fn, name)) {
+        if (!gsp_native_register_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

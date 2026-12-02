@@ -256,7 +256,7 @@ bool register_bonus_message(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[address, entry] : entries)
-        if (!gsp_native_register(address, 1, entry, "bonus message")) { error = "cannot register bonus message"; return false; }
+        if (!gsp_native_register_entry(address, entry, "bonus message")) { error = "cannot register bonus message"; return false; }
     return true;
 }
 }

@@ -188,13 +188,13 @@ bool register_award_options(const SymbolLookup &sym, std::string &error)
     bars = {s("OBJLST"), s("PRCSLP"), s("AWARD::__blk520.list_end.wake"), s("show_player_options")};
     const auto start = s("move_pu_bars_on"), disable = s("dufus_msg_off"), reset = s("reset_dufus_msgs");
     if (!error.empty()) return false;
-    if (!gsp_native_register(disable, 1, [](gsp_t *c){ disable_player_hint(c); return returns(c); }, "dufus_msg_off") ||
-        !gsp_native_register(reset, 1, [](gsp_t *c){ reset_player_hints(c); return returns(c); }, "reset_dufus_msgs") ||
-        !gsp_native_register(bars.after_return, 1, start_options, "show_player_options") ||
-        !gsp_native_register(options.finish_wake, 1, finish_move_check, "show_player_options: finisher") ||
-        !gsp_native_register(options.close_wake, 1, check_close, "show_player_options: wait") ||
-        !gsp_native_register(start, 1, start_bars, "move_pu_bars_on") ||
-        !gsp_native_register(bars.wake, 1, resume_bars, "move_pu_bars_on: wake")) {
+    if (!gsp_native_register_entry(disable, [](gsp_t *c){ disable_player_hint(c); return returns(c); }, "dufus_msg_off") ||
+        !gsp_native_register_entry(reset, [](gsp_t *c){ reset_player_hints(c); return returns(c); }, "reset_dufus_msgs") ||
+        !gsp_native_register_entry(bars.after_return, start_options, "show_player_options") ||
+        !gsp_native_register_entry(options.finish_wake, finish_move_check, "show_player_options: finisher") ||
+        !gsp_native_register_entry(options.close_wake, check_close, "show_player_options: wait") ||
+        !gsp_native_register_entry(start, start_bars, "move_pu_bars_on") ||
+        !gsp_native_register_entry(bars.wake, resume_bars, "move_pu_bars_on: wake")) {
         error = "cannot register powerup bars";
         return false;
     }

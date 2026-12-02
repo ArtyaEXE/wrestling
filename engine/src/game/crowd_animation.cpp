@@ -178,8 +178,8 @@ template<unsigned Index> bool register_spectator(std::string &error)
 {
     const auto &actor = spectators[Index];
     if (!gsp_native_register(actor.start, 1, [](gsp_t *c){ return attach_spectator(c,spectators[Index]) ? returns(c) : 1; }, actor.name) ||
-        !gsp_native_register(actor.worker, 1, [](gsp_t *c){ return wait_spectator(c, spectators[Index]); }, actor.name) ||
-        !gsp_native_register(actor.wake, 1, choose_script<Index>, actor.name)) {
+        !gsp_native_register_entry(actor.worker, [](gsp_t *c){ return wait_spectator(c, spectators[Index]); }, actor.name) ||
+        !gsp_native_register_entry(actor.wake, choose_script<Index>, actor.name)) {
         error = std::string("cannot register ") + actor.name;
         return false;
     }
@@ -262,7 +262,7 @@ bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
         return false;
     }
     for (const auto &[addr, fn, name] : entries) {
-        if (!gsp_native_register(addr, 1, fn, name)) {
+        if (!gsp_native_register_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

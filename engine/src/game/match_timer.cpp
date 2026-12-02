@@ -239,15 +239,15 @@ bool register_match_timer(const SymbolLookup &sym, std::string &error)
          s("match_timer"),s("WRESTLE2::match_timer.wake"),s("WRESTLE2::__blk446.loop.wake")};
     const auto live = s("get_live_bits"), digits = s("update_timer");
     if (!error.empty()) return false;
-    if (!gsp_native_register(live,1,[](gsp_t *c){live_teams(c); return returns(c);},"get_live_bits") ||
-        !gsp_native_register(digits,1,[](gsp_t *c){return show_digits(c) ? returns(c) : 1;},"update_timer")) {
+    if (!gsp_native_register_entry(live, [](gsp_t *c){live_teams(c); return returns(c);},"get_live_bits") ||
+        !gsp_native_register_entry(digits, [](gsp_t *c){return show_digits(c) ? returns(c) : 1;},"update_timer")) {
         error = "cannot register match clock roster and digits";
         return false;
     }
     for (const auto &[addr, fn, name] : {std::tuple{A.start, &start, "match_timer (C++)"},
                                          std::tuple{A.wake_started, &started, "match_timer (C++): started"},
                                          std::tuple{A.wake_tick, &tick, "match_timer (C++): tick"}})
-        if (!gsp_native_register(addr, 1, fn, name)) {
+        if (!gsp_native_register_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

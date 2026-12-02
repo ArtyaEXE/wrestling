@@ -490,12 +490,12 @@ bool register_climb(const SymbolLookup &sym, std::string &error)
         {exits.after_turn, [](gsp_t *c){ return start_exit(c, ExitRope::side) ? returns(c) : 1; }}
     };
     if (!error.empty()) return false;
-    for (auto [addr, fn] : added) if (!gsp_native_register(addr, 1, fn, "WRESTLE2: climb out")) {
+    for (auto [addr, fn] : added) if (!gsp_native_register_entry(addr, fn, "WRESTLE2: climb out")) {
         error = "cannot register climb out";
         return false;
     }
-    if (!gsp_native_register(entry_addr, 1, entry<climb_turnbuckle>, "climb_turnbuckle (C++)") ||
-        !gsp_native_register(A.climb, 1, entry<climb_start>, "climb_turnbuckle #climb (C++)")) {
+    if (!gsp_native_register_entry(entry_addr, entry<climb_turnbuckle>, "climb_turnbuckle (C++)") ||
+        !gsp_native_register_entry(A.climb, entry<climb_start>, "climb_turnbuckle #climb (C++)")) {
         error = "cannot register climb_turnbuckle (C++)";
         return false;
     }

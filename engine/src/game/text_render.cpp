@@ -363,6 +363,10 @@ void read_message_header(gsp_t *c)
 
 } // namespace
 
+bool print_centered_buffer_with_z(gsp_t *c) { return print_buffer_justified<true, true>(c); }
+bool format_decimal_text(gsp_t *c) { return decimal_to_ascii(c); }
+bool copy_formatted_text(gsp_t *c) { return copy_buffer2<false>(c); }
+
 bool print_centered_text(gsp_t *c) { return print_justified<true, false>(c); }
 
 // setup_message: the header at a2; no justification.

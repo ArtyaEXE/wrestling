@@ -3,6 +3,8 @@
 #include "game/match_setup.h"
 #include "game/announcer_queue.h"
 #include "game/background.h"
+#include "game/cmos.h"
+#include "game/lifebar.h"
 #include "game/ladder_match.h"
 #include "game/mproc.h"
 #include "game/palette.h"
@@ -20,8 +22,8 @@ struct {
     uint32_t status, total, pins[2], finish, awards[2], page_flip, halt;
     uint32_t final_lineup, final_ptr, flip_height, ring, backgrounds, message, messages, flash, combo_flash;
     uint32_t crowd, timer, shift, flashes, counter_slot, rumble, counter, rope, rope_slots[4];
-    uint32_t reset_words[7], wins_obj, audit, init_life, wrestler, getup, current, opponents, index[2];
-    uint32_t buddy_checked, buddy, requests[2], royal_lineup, rewire, music, speech, over, skirts;
+    uint32_t reset_words[7], wins_obj, bad_audit, wrestler, getup, current, opponents, index[2];
+    uint32_t buddy_checked, buddy, requests[2], royal_lineup, rewire, music, over, skirts;
     uint32_t meters, display, sky, images, idle_renderer, renderer, bg_count, announced;
 } setup;
 
@@ -147,8 +149,8 @@ int prepare_ring(gsp_t *c)
     for (unsigned i = 0; i < 3; ++i) wr_long(c,setup.wins_obj+i*32,0);
     r[A14] = rd_word(c,setup.status);
     r[A0] = r[A14] == 3 || !r[A14] ? eq::audit::AUD_VSHUMS : eq::audit::AUD_VSCPUS;
-    if (r[A14] && !call(c,setup.audit)) return 1;
-    if (!call_cpp<clear_match_processes>(c) || !call(c,setup.init_life) || !create_teams(c) ||
+    if (r[A14]) increment_game_counter(c, r[A0], setup.bad_audit);
+    if (!call_cpp<clear_match_processes>(c) || !call_cpp<initialize_match_health>(c) || !create_teams(c) ||
         !create(c,G::REWIRE_PID,setup.rewire)) return 1;
 
     r[A3] = 16;
@@ -161,7 +163,7 @@ int prepare_ring(gsp_t *c)
     if (!call_cpp<send_sound_word>(c)) return 1;
     for (auto sound : {0x55ab+5,0xff00,2065})
         if (!call_cpp<send_sound_word>(c,{{A3,static_cast<uint32_t>(sound)}})) return 1;
-    if (!call(c,setup.speech)) return 1;
+    clear_speech_history(c);
     { Frame frame(c); init_joystat(c); }
     { Frame frame(c); init_joy_dtime(c); }
     if (!call_cpp<count_extra_wrestlers>(c) || !call_cpp<init_special_collision_lists>(c)) return 1;
@@ -275,6 +277,8 @@ bool register_match_setup(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym,error};
     bind_award_totals(s);
     bind_match_wipe(s);
+    bind_starting_health(s);
+    bind_voice_queue(s);
     setup = {s("start_match"),s("PRCSLP"),s("WRESTLE::__blk363.marked_snd.wake1"),s("WRESTLE::__blk363.marked_snd.wake2"),
              s("WRESTLE::INTRO_DONE.wake"),s("WRESTLE::meter_pointers_set.after_open_progress_screen"),
              s("PSTATUS"),s("total_matches"),{s("p1pins"),s("p2pins")},s("finish_completed"),
@@ -284,16 +288,16 @@ bool register_match_setup(const SymbolLookup &sym, std::string &error)
              s("maybe_do_flashes"),s("wrestler_count_proc"),s("royal_rumble"),s("wrestler_counter"),s("rope"),
              {s("front_rproc"),s("back_rproc"),s("left_rproc"),s("right_rproc")},
              {s("match_winner"),s("DAM_MULT"),s("combo_audit_done"),s("no_debris"),s("any_hits"),s("PERFECT_WINS"),s("MUSIC_HAP")},
-             s("WINS_OBJ"),s("AUD1"),s("init_life_data"),s("wrestler_main"),s("getup_meter"),s("CURRENT_LADDER"),
+             s("WINS_OBJ"),s("BAD_AUD"),s("wrestler_main"),s("getup_meter"),s("CURRENT_LADDER"),
              s("NUM_OPPS"),{s("index1"),s("index2")},s("buddy_mode_checked"),s("buddy_mode_on"),
              {s("p1powerup_request"),s("p2powerup_request")},s("get_royal_lineup"),s("rewire_monitor"),
-             s("temp_music"),s("CLEAR_SPEECH_REPEAT"),s("match_over"),s("CHANGE_SKIRTS"),s("meters"),
+             s("temp_music"),s("match_over"),s("CHANGE_SKIRTS"),s("meters"),
              s("DISPLAYON"),s("IRQSKYE"),s("DO_SET_IMAGES"),s("DUMRETS"),s("WHICH_SCREEN"),s("bgnd_cntr"),s("annc_rnd_winner_done")};
     if (!error.empty()) return false;
     const std::pair<uint32_t,gsp_native_fn> entries[] = {{setup.start,start_match},{setup.wake_background,refresh_background},
         {setup.wake_voice,introduce_match},{setup.wake_meters,open_ring}};
     for (const auto &[pc,fn] : entries)
-        if (!gsp_native_register(pc,1,fn,"WRESTLE: match setup")) { error="cannot register match setup"; return false; }
+        if (!gsp_native_register_entry(pc,fn,"WRESTLE: match setup")) { error="cannot register match setup"; return false; }
     return true;
 }
 }

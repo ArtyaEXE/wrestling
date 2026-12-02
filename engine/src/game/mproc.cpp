@@ -182,43 +182,44 @@ int end_process(gsp_t *c)
     dispatch_next(c);
     return 1;
 }
-struct { uint32_t flag, players, active_time, bad; } uptime;
+struct { uint32_t flag, players, starts, game_time, bad, played_wake, uptime_wake; } uptime;
 
-// The idle cabinet updates only uptime. Active players continue at AUDIT's per-player accounting branch.
-int update_uptime(gsp_t *c)
+int finish_uptime(gsp_t *c)
 {
-    wr_word(c, uptime.flag, 1);
-    c->r[A14] = rd_word(c, timer.state);
-    if (static_cast<int32_t>(c->r[A14]) >= 0) {
-        c->r[A14] = rd_word(c, uptime.players);
-        if (c->r[A14]) {
-            gsp_sub(c, c->r[A14], 3, 0);
-            c->r[A0] = c->z ? eq::audit::AUD_2PLAYTIME : eq::audit::AUD_1PLAYTIME;
-            if (c->z) set_result_flags(c, c->r[A0]);
-            c->pc = uptime.active_time;
-            return 1;
-        }
-    }
-    constexpr auto stride = eq::link::C_BYTE_SIZE;
-    constexpr auto record = eq::sys::CMOS + eq::audit::AUD_UPTIME * 6 * stride;
-    const auto saved = c->r[A7];
-    c->r[A7] = record;
-    read_cmos(c, CmosSize::long_word, true);
-    const auto value = c->r[A0];
-    read_cmos(c, CmosSize::word);
-    const auto bad = c->r[A0] != audit_checksum(value);
-    wr_word(c, uptime.bad, bad);
-    c->r[A7] = record;
-    c->r[A0] = value + 1;
-    write_cmos(c, CmosSize::long_word, true);
-    c->r[A0] = audit_checksum(value + 1) ^ bad;
-    write_cmos(c, CmosSize::word);
-    c->r[A7] = saved;
-    c->r[A0] = eq::audit::AUD_UPTIME;
+    increment_game_counter(c, eq::audit::AUD_UPTIME, uptime.bad);
     c->r[A14] = 0;
     c->z = 1;
     wr_word(c, uptime.flag, 0);
     return end_process(c);
+}
+
+int wait_one_audit_tick(gsp_t *c, uint32_t wake)
+{
+    c->r[A0] = 1;
+    c->r[A7] = wake;
+    return save_sleep(c);
+}
+
+int count_played_time(gsp_t *c)
+{
+    increment_game_counter(c, eq::audit::AUD_PLTIME, uptime.bad);
+    return wait_one_audit_tick(c, uptime.uptime_wake);
+}
+
+int update_uptime(gsp_t *c)
+{
+    wr_word(c, uptime.flag, 1);
+    const auto players = rd_word(c, uptime.players);
+    if (static_cast<int32_t>(rd_word(c, timer.state)) < 0 || !players) return finish_uptime(c);
+
+    increment_game_counter(c, players == 3 ? eq::audit::AUD_2PLAYTIME : eq::audit::AUD_1PLAYTIME, uptime.bad);
+    if (players == 3) {
+        wr_word(c, uptime.starts, 0);
+        wr_word(c, uptime.game_time, 0);
+    } else if (rd_word(c, uptime.starts)) {
+        wr_word(c, uptime.game_time, rd_word(c, uptime.game_time) + 1);
+    }
+    return wait_one_audit_tick(c, uptime.played_wake);
 }
 
 int begin_main_loop(gsp_t *c)
@@ -473,9 +474,10 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
         {s("IKIL1C"), [](gsp_t *c) { remove_including_protected(c); return returns(c); }},
         {s("IKILALLN"), [](gsp_t *c) { remove_class(c, true); return returns(c); }}
     };
-    uptime = {s("audit_ud_flag"), s("PSTATUS"), s("#1pmode"), s("BAD_AUD")};
+    uptime = {s("audit_ud_flag"), s("PSTATUS"), s("PSTARTS"), s("THIS_GAME_TIME"), s("BAD_AUD"),
+              s("AUDIT::NO_NEED_TO_DO_ANYTHING.wake1"), s("#skip")};
     const std::pair<uint32_t, gsp_native_fn> direct[] = {
-        {timer.audit, update_uptime},
+        {timer.audit, update_uptime}, {uptime.played_wake, count_played_time}, {uptime.uptime_wake, finish_uptime},
         {s("mainlp"), begin_main_loop}, {queue.wait, resume_process_tick},
         {s("PRCSLP"), [](gsp_t *c) { c->r[A7] = gsp_pop(c); return save_sleep(c); }},
         {s("PRCLSP"), save_sleep}, {s("SUCIDE"), end_process}

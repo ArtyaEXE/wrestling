@@ -334,7 +334,7 @@ bool register_particle_sweat(const SymbolLookup &sym, std::string &error)
         {spray.wake, wake_spray}
     };
     if (!error.empty()) return false;
-    for (auto [addr, fn] : entries) if (!gsp_native_register(addr, 1, fn, "SPECIAL: sweat spray")) {
+    for (auto [addr, fn] : entries) if (!gsp_native_register_entry(addr, fn, "SPECIAL: sweat spray")) {
         error = "cannot register sweat spray";
         return false;
     }

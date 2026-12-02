@@ -144,14 +144,14 @@ bool register_charge_moves(const SymbolLookup &sym, std::string &error)
     if (!error.empty()) return false;
     for (unsigned i = 0; i < count; ++i) {
         const auto &entry = entries[i];
-        if (!gsp_native_register(s(entry.name), 1, entry.start, entry.name) ||
-            !gsp_native_register(moves[i].wake, 1, entry.tick, entry.name)) {
+        if (!gsp_native_register_entry(s(entry.name), entry.start, entry.name) ||
+            !gsp_native_register_entry(moves[i].wake, entry.tick, entry.name)) {
             error = std::string("cannot register charge process ") + entry.name;
             return false;
         }
     }
-    if (!gsp_native_register(cooldown_wake, 1, reset_charge<neckbreaker>, "neckbreaker cooldown") ||
-        !gsp_native_register(direction, 1, [](gsp_t *c) { moving_away(c); return returns(c); }, "ck_ignore_a8")) {
+    if (!gsp_native_register_entry(cooldown_wake, reset_charge<neckbreaker>, "neckbreaker cooldown") ||
+        !gsp_native_register_entry(direction, [](gsp_t *c) { moving_away(c); return returns(c); }, "ck_ignore_a8")) {
         error = "cannot register charge recovery or direction check";
         return false;
     }

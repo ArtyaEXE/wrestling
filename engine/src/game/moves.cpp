@@ -62,8 +62,7 @@ W ws[] = {
 };
 
 struct Addr {
-    uint32_t check_secret_moves, keep_attached, master_keep_attached, get_opp_plyrmode,
-        pcnt, stand_tbl, royal_rumble, p1rounds,
+    uint32_t pcnt, stand_tbl, royal_rumble, p1rounds,
         p2rounds, in_finish_move, finish_completed, worldtlx, start_run_anim, run_speeds, buckoff_anim, hit_ground, players, message, announcer_wait;
     uint32_t puppet, inair2, dead;
 } A;
@@ -113,7 +112,7 @@ bool anim1a(gsp_t *c, uint32_t script)
 bool mode_attached(gsp_t *c, const W &)
 {
     hit(p_att);
-    if (!call(c, A.keep_attached)) return false;
+    { Frame frame(c); keep_attached(c); }
     if (!c->z) return true;
     hit(p_att_off);
     wr_long(c, c->r[A13] + P::ATTACH_PROC, c->r[A0] = 0);
@@ -139,7 +138,9 @@ bool mode_waitanim(gsp_t *c, const W &)
 bool mode_master(gsp_t *c, const W &)
 {
     hit(p_master);
-    return call(c, A.master_keep_attached);
+    Frame frame(c);
+    master_keep_attached(c);
+    return true;
 }
 
 // Bouncing off the ropes: stopped; when the bounce is over, turn round and run back.
@@ -176,7 +177,7 @@ bool mode_block(gsp_t *c, const W &w)
     set_my(c, P::BLOCK_TIME, c->r[A0] = my(c, P::BLOCK_TIME) + 1);
     if (s32(c->r[A0]) >= 160) {
         hit(p_block_long);
-        if (!call(c, A.get_opp_plyrmode)) return false;
+        { Frame frame(c); get_opp_plyrmode(c); }
         if (c->r[A0] == P::MODE_BLOCK && s32(c->r[A0] = my(c, P::CLOSEST_XDIST)) < 0x61 && s32(c->r[A0]) >= 45) {
             hit(p_block_opp);
             if (s32(c->r[A0] = my(c, P::CLOSEST_ZDIST)) < 30) return punchblock(c, w);  // JRLT: its RETS is ours
@@ -376,7 +377,7 @@ void move_w(gsp_t *c, const W &w)
 {
     hit(p_move);
     c->r[A11] = w.secret_moves;
-    if (!call(c, A.check_secret_moves)) return;
+    if (!call_cpp<check_secret_moves>(c)) return;
     c->r[A0] = rd_long(c, w.mode_table + (my(c, P::PLYRMODE) << 5));
     for (const auto &[addr, fn] : w.handlers)
         if (addr == c->r[A0]) {
@@ -474,8 +475,8 @@ bool register_moves(const SymbolLookup &sym, std::string &error)
     bind_climb_exits(s);
     bind_ladder_match(s);
     bind_life_data(s);
-    A = {s("check_secret_moves"), s("keep_attached"), s("master_keep_attached"), s("get_opp_plyrmode"),
-         s("PCNT"), s("__blk634#stand_tbl"),
+    bind_secret_moves(s);
+    A = {s("PCNT"), s("__blk634#stand_tbl"),
          s("royal_rumble"), s("p1rounds"), s("p2rounds"), s("in_finish_move"),
          s("finish_completed"), s("WORLDTLX"), s("start_run_anim"), s("__blk592#run_speeds"),
          s("__blk592#buckoff_tbl"), s("hitonground_tbl"), s("process_ptrs"), s("MOVE_NAME_ANNC"), s("arw_bwait"), s("DOINK::mode_puppet"), s("DOINK::mode_inair2"), s("DOINK::mode_dead")};

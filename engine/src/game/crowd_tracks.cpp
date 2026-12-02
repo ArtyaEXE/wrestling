@@ -302,16 +302,16 @@ bool register_crowd_tracks(const SymbolLookup &sym, std::string &error)
              s("RNDPER"), s("START_FLASHES")};
     const auto cheer_entry = s("crowd_cheer"), everyone = s("DO_CROWD_CHEER");
     if (!error.empty()) return false;
-    if (!gsp_native_register(cheer_entry, 1, [](gsp_t *c) { return crowd_cheer(c) && !c->stop ? returns(c) : 1; },
+    if (!gsp_native_register_entry(cheer_entry, [](gsp_t *c) { return crowd_cheer(c) && !c->stop ? returns(c) : 1; },
                              "crowd_cheer") ||
-        !gsp_native_register(everyone, 1, [](gsp_t *c) { return cheer_everyone(c) && !c->stop ? returns(c) : 1; },
+        !gsp_native_register_entry(everyone, [](gsp_t *c) { return cheer_everyone(c) && !c->stop ? returns(c) : 1; },
                              "DO_CROWD_CHEER")) {
         error = "cannot register crowd_cheer";
         return false;
     }
-    if (!gsp_native_register(start, 1, start_crowd, "crowd_anim") ||
-        !gsp_native_register(crowd.wake, 1, update_crowd, "crowd_anim: tick") ||
-        !gsp_native_register(advance, 1, [](gsp_t *c) { return advance_crowd_track(c) ? returns(c) : 1; }, "animate_back")) {
+    if (!gsp_native_register_entry(start, start_crowd, "crowd_anim") ||
+        !gsp_native_register_entry(crowd.wake, update_crowd, "crowd_anim: tick") ||
+        !gsp_native_register_entry(advance, [](gsp_t *c) { return advance_crowd_track(c) ? returns(c) : 1; }, "animate_back")) {
         error = "cannot register crowd tracks";
         return false;
     }

@@ -16,7 +16,7 @@ struct {
     uint32_t first, last, timer, wait, display_init, clear_bits, flip, page, speed, sound, sky, syscopy;
     std::array<uint32_t,7> clear;
 } wipe;
-struct { uint32_t start, parent, pregame, pregame_parent, clear_return, display; } match_wipe;
+struct { uint32_t start, parent, pregame, pregame_parent, clear_return; } match_wipe;
 
 int wait_for_display(gsp_t *c, uint32_t return_pc)
 {
@@ -55,6 +55,7 @@ void reset_display(gsp_t *c)
 }
 void bind_wipe(const Symbols &s)
 {
+    bind_display_dma(s);
     bind_palette_allocation(s);
     bind_process_lists(s);
     wipe = {s("UTIL::WIPEOUT.after_dirq_wait"), s("UTIL::WIPEOUT2.after_dirq_wait"), s("dirqtimer"), s("dirqwlp"),
@@ -75,7 +76,7 @@ void bind_match_wipe(const Symbols &s)
 {
     match_wipe = {s("start_match"), s("WRESTLE::start_match.after_special_wipeout"),
                   s("pregame_show"),s("SELECT::__blk361#belt_is_set.after_special_wipeout"),
-                  s("UTIL::SPECIAL_WIPEOUT.after_wipeout2"), s("SPECIAL_DISPLAY_INIT")};
+                  s("UTIL::SPECIAL_WIPEOUT.after_wipeout2")};
 }
 
 int begin_match_wipe(gsp_t *c,bool pregame)
@@ -104,11 +105,10 @@ bool resume_screen_wipe(gsp_t *c)
         gsp_native_find(pregame ? match_wipe.pregame : match_wipe.start)) {
         gsp_pop(c); // dirq_wait
         gsp_pop(c); // WIPEOUT2
-        if (jump(c,match_wipe.display)) {
-            gsp_pop(c); // SPECIAL_DISPLAY_INIT shares SPECIAL_WIPEOUT's return.
-            if (pregame) finish_pregame_wipe(c);
-            else finish_match_wipe(c);
-        }
+        initialize_game_display(c, DisplayPixels::preserve);
+        gsp_pop(c); // SPECIAL_DISPLAY_INIT shares SPECIAL_WIPEOUT's return.
+        if (pregame) finish_pregame_wipe(c);
+        else finish_match_wipe(c);
         return true;
     }
     for (const auto &caller : callers) {
@@ -131,9 +131,7 @@ bool register_screen_wipe(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_wipe(s);
     const auto entry = s("WIPEOUT"), entry2 = s("WIPEOUT2"), special = s("SPECIAL_WIPEOUT"),
-               special_back = s("UTIL::SPECIAL_WIPEOUT.after_wipeout2"), display = s("SPECIAL_DISPLAY_INIT");
-    static uint32_t special_display;
-    special_display = display;
+               special_back = s("UTIL::SPECIAL_WIPEOUT.after_wipeout2");
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {entry, [](gsp_t *c) { return wait_for_display(c, wipe.first); }},
         {wipe.first, [](gsp_t *c) {
@@ -150,9 +148,9 @@ bool register_screen_wipe(const SymbolLookup &sym, std::string &error)
              clear_world(c);
              return 1;
          }},
-        {special_back, [](gsp_t *c) {  // JAUC SPECIAL_DISPLAY_INIT (TODO(6.3): hardware)
-             c->pc = special_display;
-             return 1;
+        {special_back, [](gsp_t *c) {
+             initialize_game_display(c, DisplayPixels::preserve);
+             return returns(c);
          }},
     };
     match_wipe.clear_return = special_back;

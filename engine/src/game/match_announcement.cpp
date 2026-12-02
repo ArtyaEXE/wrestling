@@ -204,9 +204,9 @@ bool register_match_announcement(const SymbolLookup &sym, std::string &error)
              s("LIFEBAR::__blk375.onscr_loop.wake"),s("LIFEBAR::__blk375.offscr_loop.wake"),s("LIFEBAR::__blk375#skip_do_rounds.after_wait_on_butn"),
              s("PRCSLP"),s("SUCIDE"),s("LIFEBAR::__blk375#a3set.after_beginobjp"),s("LIFEBAR::__blk375#offscr_loop.after_kill")};
     if (!error.empty()) return false;
-    if (!gsp_native_register(match.entry,1,introduce,"announce_match") ||
-        !gsp_native_register(match.enter_wake,1,[](gsp_t *c){return scroll(c,true);},"announce_match: slide in") ||
-        !gsp_native_register(match.exit_wake,1,[](gsp_t *c){return scroll(c,false);},"announce_match: slide out")) {
+    if (!gsp_native_register_entry(match.entry, introduce,"announce_match") ||
+        !gsp_native_register_entry(match.enter_wake, [](gsp_t *c){return scroll(c,true);},"announce_match: slide in") ||
+        !gsp_native_register_entry(match.exit_wake, [](gsp_t *c){return scroll(c,false);},"announce_match: slide out")) {
         error = "cannot register match announcement";
         return false;
     }

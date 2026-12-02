@@ -2,6 +2,7 @@
 // hints (run, get up, out of the ring) that zoom in for a human player who seems not to know them.
 #include "game/award_icons.h"
 #include "game/mproc.h"
+#include "game/held_controls.h"
 #include "game/objects.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
@@ -24,7 +25,7 @@ struct {
     uint32_t prcslp, sucide, active, pstatus, finishing, ok_to_die, boxes_on;
     uint32_t bicons[2], streaks[2], totals[2], progress, width, skill, flags[2], objects[2], messages, box,
         palettes[2];
-    uint32_t get_bonus_icons, audit_icons, buttons, display, flash;
+    uint32_t get_bonus_icons, audit_icons, display, flash;
     uint32_t bonus_made, icon_made, bonus_deleted, progress_made, progress_deleted, text_made, box_made,
         box_deleted[2], after_retp;
     uint32_t finish_wake, created_wake, min_wake, wait_wake, zoom_wake, flash_wake[2], done_wake;
@@ -322,7 +323,7 @@ int dufus_more(gsp_t *c)
         const Frame f(c);
         suspend_all(c);
     }
-    if (!call(c, a.buttons)) return 1;
+    poll_held_controls(c, HeldControls::active_buttons);
     if (!c->z) native::hit(p_on_abort);
     else if (--r[A10]) return sleep_ticks(c, 1, a.wait_wake);
     r[A9] = 1;
@@ -471,7 +472,7 @@ int dufus_done(gsp_t *c)
 // show_options (process, before a match with codes entered): both players' powerup bars for 1 to 3 seconds (a
 // button ends it after the first); with instant combos the combo meters start flashing.
 struct {
-    uint32_t show, die, instant, player_options, get_powerups, set_flashing, delete_class, buffer;
+    uint32_t show, die, instant, player_options, set_flashing, buffer;
     uint32_t shown_wake, wait_wake;
 } o;
 native::Probe p_options("show_options"), p_options_off("show_options: not asked"),
@@ -485,7 +486,7 @@ int show_options(gsp_t *c)
         return die(c, a.sucide);
     }
     native::hit(p_options);
-    if (!call(c, o.get_powerups)) return 1;
+    apply_match_powerups(c);
     r[A8] = 0;
     c->z = 1;
     wr_word(c, o.die, 0);
@@ -514,13 +515,14 @@ int options_shown(gsp_t *c)
 int options_tick(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call(c, a.buttons)) return 1;
+    poll_held_controls(c, HeldControls::active_buttons);
     if (!c->z) native::hit(p_options_button);
     else if (--r[A9]) return options_wait(c);
     r[A8] = 1;
     wr_word(c, o.die, 1);
     for (uint32_t id : {G::TYPVELALWAYS + 0x11, G::TYPVELALWAYS + 0x10}) {  // RPUBAROID, LPUBAROID
-        if (!call(c, o.delete_class, {{A0, id}})) return 1;
+        Frame frame(c);
+        delete_objects_by_id(c, id);
     }
     r[A8] = 0;
     c->z = 1;
@@ -561,6 +563,9 @@ int entry(gsp_t *c)
 // JSRP show_dufus_messages from the rewritten announce_rnd_winner (its return already on A12).
 int start_dufus_messages(gsp_t *c) { return show_dufus(c); }
 
+bool remove_progress_icons(gsp_t *c) { return delete_progress_icons(c); }
+bool draw_progress_icons(gsp_t *c) { return progress_icons(c); }
+
 bool draw_bonus_icons(gsp_t *c) { return bonus_icons(c); }
 
 void bind_bonus_icons(const Symbols &s)
@@ -572,6 +577,8 @@ void bind_bonus_icons(const Symbols &s)
     a.totals[0] = s("p1icon_total");
     a.totals[1] = s("p2icon_total");
     a.progress = s("progress_icons");
+    a.progress_deleted = s("AWARD::__blk325#del_picon.after_delobj");
+    a.progress_made = s("AWARD::__blk325#dopicon_loop.after_beginobj");
     a.width = s("icon_string_width");
     a.skill = s("SKILBON");
     a.get_bonus_icons = s("get_bonus_icons");
@@ -600,11 +607,10 @@ bool register_award_dufus(const SymbolLookup &sym, std::string &error)
     a.box = s("INFOBOX");
     a.palettes[0] = s("DPLT_B_P");
     a.palettes[1] = s("DPLT_R_P");
-    a.buttons = s("get_all_buttons_cur");
+    bind_held_controls(s);
+    bind_award_display_data(s);
     a.display = s("display_dufus_message");
     a.flash = s("FLASHME");
-    a.progress_made = s("AWARD::__blk325#dopicon_loop.after_beginobj");
-    a.progress_deleted = s("AWARD::__blk325#del_picon.after_delobj");
     a.text_made = s("AWARD::__blk325#dufus_msg_box.after_beginobj");
     a.box_made = s("AWARD::__blk325#p1_dufus_box_pal.after_beginobjp");
     a.box_deleted[0] = s("AWARD::__blk325#dufus_done.after_delobj.1");
@@ -619,7 +625,7 @@ bool register_award_dufus(const SymbolLookup &sym, std::string &error)
     a.flash_wake[1] = s("AWARD::__blk325.dufus_flash.wake2");
     a.done_wake = s("AWARD::__blk325.dufus_done.wake");
     o = {s("do_show_options"), s("show_options_die"), s("instant_combos_on"), s("show_player_options"),
-         s("get_powerups"), s("SET_FLASHING"), s("obj_del1c"), s("message_buffer"),
+         s("SET_FLASHING"), s("message_buffer"),
          s("AWARD::__blk510.no.wake"), s("AWARD::__blk510.show_opt_wait.wake")};
     if (!error.empty()) return false;
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
@@ -649,7 +655,7 @@ bool register_award_dufus(const SymbolLookup &sym, std::string &error)
         {a.done_wake, dufus_done},
     };
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register(address, 1, fn, "dufus messages")) {
+        if (!gsp_native_register_entry(address, fn, "dufus messages")) {
             error = "cannot register the bonus icons and dufus messages";
             return false;
         }

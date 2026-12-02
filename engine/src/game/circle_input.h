@@ -36,9 +36,9 @@ struct CircleInput {
         for (unsigned i = 0; i < 9; ++i) seq.wakes[i] = s(seq.names[i]);
         if (!s.error.empty()) return false;
         const gsp_native_fn handlers[] = {gate, read<I>...};
-        bool ok = gsp_native_register(entry, 1, start, seq.entry);
+        bool ok = gsp_native_register_entry(entry, start, seq.entry);
         for (unsigned i = 0; ok && i < 9; ++i)
-            ok = gsp_native_register(seq.wakes[i], 1, handlers[i], seq.entry);
+            ok = gsp_native_register_entry(seq.wakes[i], handlers[i], seq.entry);
         if (!ok) s.error = std::string("cannot register ") + seq.entry;
         return ok;
     }

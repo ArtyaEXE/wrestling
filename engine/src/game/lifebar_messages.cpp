@@ -683,12 +683,19 @@ bool resume_banner(gsp_t *c, uint32_t parent)
     return true;
 }
 
-bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
+bool initialize_match_health(gsp_t *c) { return init_life(c); }
+
+void bind_starting_health(const Symbols &s)
 {
-    const Symbols s{sym, error};
     a.life = s("life_data");
     a.speed = s("speed_adjustment");
     a.timers = s("__blk201#timer_table");
+}
+
+bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_starting_health(s);
     a.meters = s("meter_data");
     a.names = s("LIFEBAR::name_tbl");
     a.rumble = s("royal_rumble");
@@ -768,7 +775,7 @@ bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
     for (const auto &[name, fn] : entries) {
         const auto address = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register(address, 1, fn, name)) {
+        if (!gsp_native_register_entry(address, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

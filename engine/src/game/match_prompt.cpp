@@ -1,5 +1,9 @@
 // PROGRESS.ASM: the pre-match title and play-mode prompts.
 #include "game/match_flow.h"
+#include "game/high_scores.h"
+#include "game/text_render.h"
+#include "game/cmos.h"
+#include "game/progress_ladder.h"
 #include "game/background.h"
 #include "game/sound_effects.h"
 #include "game/palette.h"
@@ -157,8 +161,8 @@ int finish_cursor_blink(gsp_t *c)
 
 struct {
     uint32_t belt, rumble, bar, shadow, bar_palette, shadow_process;
-    uint32_t colors, message, print, id, title, mode, plates, title_labels, mode_labels, top, bottom;
-    uint32_t make_cursors, screen_relative_off, audit, after_return;
+    uint32_t id, title, mode, plates, title_labels, mode_labels, top, bottom;
+    uint32_t make_cursors, object_list, bad_audit, after_return;
     uint32_t setup_wake, scroll_wake, placed_wake, input_wake, cleanup_wake;
 } question;
 native::Probe scrollTick("get ready: the question box comes down: a tick"), independent("get ready: the question box: ind_select"),
@@ -179,9 +183,9 @@ int start_question(gsp_t *c)
     if (!call_cpp<begin_object>(c, {{A0, 13u << 16}, {A1, 295u << 16}, {A2, question.shadow}, {A3, 0x1fff},
              {A4, eq::sys::DMAWNZ}, {A5, 0}, {A6, 0}, {A7, 0}})) return 1;
     if (!create(c, eq::game::FLASH_PID, question.shadow_process) ||
-        !call(c, question.colors) || !call(c, question.message, {{A2, after_flash_return}})) return 1;
+        !call_cpp<colour_cycle_blue>(c) || !call_cpp<setup_message>(c, {{A2, after_flash_return}})) return 1;
     wr_word(c, question.id, eq::game::TYPTEXT | eq::game::SUBOVRHED);
-    if (!call(c, question.print, {{A0, rd_word(c, prompt.question_type)}, {A4, two_players ? question.mode : question.title}})) return 1;
+    if (!call_cpp<print_centered_text>(c, {{A0, rd_word(c, prompt.question_type)}, {A4, two_players ? question.mode : question.title}})) return 1;
     for (unsigned slot = 0; slot < 12; ++slot) {
         const bool label = slot >= 8;
         const unsigned index = label ? slot - 8 : slot;
@@ -231,7 +235,8 @@ int show_question(gsp_t *c)
     c->r[A9] = rd_word(c, prompt.question_type);
     if (c->r[A9] && !call(c, question.make_cursors)) return 1;
     c->r[A9] = c->r[A10] = 0;
-    if (!call(c, question.screen_relative_off) || !call_cpp<play_sound_effect>(c, {{A0, 18}})) return 1;
+    { Frame f(c); screen_relative_off(c, question.object_list); }
+    if (!call_cpp<play_sound_effect>(c, {{A0, 18}})) return 1;
     return scroll_prompt(c);
 }
 
@@ -264,7 +269,8 @@ int record_choice(gsp_t *c)
     wr_word(c, two_players ? question.rumble : question.belt, c->r[A9]);
     const auto audit = two_players ? (c->r[A9] ? eq::audit::AUD_ROYALRUM : eq::audit::AUD_HEADTOHEAD)
                                   : (c->r[A9] ? eq::audit::AUD_WWF : eq::audit::AUD_INTERCON);
-    if (!call(c, question.audit, {{A0, audit}}) || !call_cpp<play_sound_effect>(c, {{A0, 0xcb}})) return 1;
+    increment_game_counter(c, audit, question.bad_audit);
+    if (!call_cpp<play_sound_effect>(c, {{A0, 0xcb}})) return 1;
     c->r[A12] -= 32;
     wr_long(c, c->r[A12], after_pick);
     return start_flash(c);
@@ -369,7 +375,7 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
     bind_palette_allocation(s);
     bind_held_controls(s);
     bind_process_lists(s);
-    bind_object_lists(s);
+    bind_score_rows(s);
     text_dim = s("PROGRESS::__blk423.flash_it_loop.wake1");
     text_next = s("PROGRESS::__blk423.flash_it_loop.wake2");
     after_flash_return = s("belt_prompt_setup");
@@ -380,10 +386,10 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
               s("pcurs_obj"), s("SUCIDE"), s("palette_cycle"), s("WORLDTLY"),
               s("question_type")};
     question = {s("belt_type"), s("royal_rumble"), s("MVEBAR_R"), s("SHADOW01"),
-                s("DPLT_P_P"), s("JUDDER_SHADOW"), s("hscore_colcyc"), s("setup_message"), s("print_string_C2"),
+                s("DPLT_P_P"), s("JUDDER_SHADOW"),
                 s("mess_objid"), s("belt_prompt_string"), s("rr_prompt_string"), s("sel_obj_tbl_t"), s("sel_obj_tbl_t1"),
-                s("sel_obj_tbl_t2"), s("TopPalette"), s("BottomPalette"), s("mk_pcurs"), s("scrn_rel_off"),
-                s("AUD1"), s("p1curs"), s("PROGRESS::__blk423.top1.wake"),
+                s("sel_obj_tbl_t2"), s("TopPalette"), s("BottomPalette"), s("mk_pcurs"), s("OBJLST"),
+                s("BAD_AUD"), s("p1curs"), s("PROGRESS::__blk423.top1.wake"),
                 s("PROGRESS::__blk423.move_on_loop.wake"), s("PROGRESS::__blk423.move_done.wake"),
                 s("PROGRESS::__blk423.no_change.wake"), s("PROGRESS::__blk423.rr_aud_bypass.wake")};
     after_choice = s("__blk423#norm") - 16;
@@ -406,7 +412,7 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[addr, fn, name] : entries) {
-        if (!gsp_native_register(addr, 1, fn, name)) {
+        if (!gsp_native_register_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

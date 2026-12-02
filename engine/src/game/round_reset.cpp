@@ -302,9 +302,9 @@ bool register_round_reset(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &stance : stances)
-        if (!gsp_native_register(stance.entry,1,stance_entry,"fighter starting stance")) { error="cannot register fighter stance"; return false; }
+        if (!gsp_native_register_entry(stance.entry,stance_entry,"fighter starting stance")) { error="cannot register fighter stance"; return false; }
     for (auto [pc,fn] : routines)
-        if (!gsp_native_register(pc,1,fn,"WRESTLE: round setup")) { error="cannot register round setup"; return false; }
+        if (!gsp_native_register_entry(pc,fn,"WRESTLE: round setup")) { error="cannot register round setup"; return false; }
     return true;
 }
 }

@@ -1,5 +1,6 @@
 // WRESTLE.ASM and SELECT.ASM: a game process keeps its caller on A12 while a screen sleeps.
 #include "game/match_flow.h"
+#include "game/progress_ladder.h"
 #include "game/ladder_match.h"
 #include "game/mproc.h"
 #include "game/screen_wipe.h"
@@ -16,7 +17,7 @@ struct {
     uint32_t round, ticks, started, audit, add_audit, howard, wait;
     uint32_t rumble, old, current, wins1, wins2, old1, old2;
     uint32_t image, entered, loss, over, beaten, question, ask;
-    uint32_t reset_ladder, ladder, pregame_end, select_done, pregame_done, bout_done, pin_done;
+    uint32_t pregame_end, select_done, pregame_done, bout_done, pin_done;
     uint32_t buyin_done, damage_done, rumble_fire, rumble_title, rumble_buyin, title_fire, title_story;
     uint32_t title_award, credits_done, question_two, question_one, door_done, lines_done;
 } flow;
@@ -155,8 +156,7 @@ int start_game_flow(gsp_t *c)
 int finish_pregame_wipe(gsp_t *c)
 {
     // PUT_UP_PROGRESS tail-calls the native ladder scroll, which returns directly to the game.
-    c->pc = flow.ladder;
-    return 1;
+    return start_progress_page(c);
 }
 
 int resume_game_flow(gsp_t *c)
@@ -165,7 +165,7 @@ int resume_game_flow(gsp_t *c)
     if (flow.pregame && gsp_native_find(flow.pregame)) {
         if (pc == flow.question_two) return two_player_panels(c);
         if (pc == flow.question_one) {
-            if (!call(c, flow.reset_ladder)) return 1;
+            if (!call_cpp<init_ladder_table>(c)) return 1;
             c->r[A8] = 0;
             wr_word(c, flow.ask, 0);
             return one_player_panels(c);
@@ -218,6 +218,7 @@ int resume_game_flow(gsp_t *c)
 bool register_game_flow(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_ladder_table(s);
     flow = {s("game_loop"),
             s("pregame_show"),
             s("PSTATUS"),
@@ -253,8 +254,6 @@ bool register_game_flow(const SymbolLookup &sym, std::string &error)
             s("THIS_GAME_IS_BEATEN"),
             s("question_type"),
             s("belt_ask"),
-            s("INIT_LADDER_TABLE"),
-            s("PUT_UP_PROGRESS"),
             s("__blk361#oneplyrgm"),
             s("WRESTLE::game_loop.after_select_screen"),
             s("WRESTLE::NOT_FINISHED_GAME.after_pregame_show"),

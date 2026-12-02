@@ -77,7 +77,9 @@ int prepare_icon_strip(gsp_t *c)
     return returns(c);
 }
 
-int apply_powerups(gsp_t *c)
+} // namespace
+
+void apply_match_powerups(gsp_t *c)
 {
     auto &r = c->r;
     r[A9] = gsp_ld(c, data.requests[0], 1);
@@ -97,19 +99,22 @@ int apply_powerups(gsp_t *c)
     r[A8] = r[A10] & G::D_METERS_ON;
     c->z = r[A8] == 0;
     gsp_st(c, data.meters, 0, r[A8]);
-    return returns(c);
 }
-} // namespace
+
+void bind_award_display_data(const Symbols &s)
+{
+    data = {s("award_text"), s("bbicon_table"), s("BICON_100A"), s("icon_string_width"),
+            {s("p1powerup_request"), s("p2powerup_request")}, s("blocking_off"), s("instant_combos_on"),
+            s("ring_out_on"), s("no_ring_on"), s("hyper_speed_on"), s("drone_meters_on")};
+}
 
 bool register_award_display_data(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    data = {s("award_text"), s("bbicon_table"), s("BICON_100A"), s("icon_string_width"),
-            {s("p1powerup_request"), s("p2powerup_request")}, s("blocking_off"), s("instant_combos_on"),
-            s("ring_out_on"), s("no_ring_on"), s("hyper_speed_on"), s("drone_meters_on")};
+    bind_award_display_data(s);
     struct Entry { const char *name; gsp_native_fn run; };
     const Entry entries[] = {{"get_num_awards", prepare_award_rows}, {"adjust_text_position", offset_bonus_text},
-                             {"get_bonus_icons", prepare_icon_strip}, {"get_powerups", apply_powerups}};
+                             {"get_bonus_icons", prepare_icon_strip}, {"get_powerups", [](gsp_t *c) { apply_match_powerups(c); return returns(c); }}};
     for (const auto &entry : entries) {
         const auto address = s(entry.name);
         if (!error.empty()) return false;

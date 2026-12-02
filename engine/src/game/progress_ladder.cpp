@@ -4,6 +4,8 @@
 #include "game/progress_ladder.h"
 #include "game/mproc.h"
 #include "game/objects.h"
+#include "game/cmos.h"
+#include "game/text_render.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -14,8 +16,8 @@ constexpr uint32_t kEntries = 15;
 struct {
     uint32_t ladder, current, temp, temp_end, final_lineup, final_ptr, belt, index1, index2, pstatus, pcnt,
         table_icont, table_champ, bits[2], flash_bits[2], genb, flash_anim, flash_parent, match_cnt, streak[2],
-        dec_to_asc, copy, print, print_z2, spacing, ascii, space, x, y, palette, z, buffer, win_ascii, win_font,
-        wsf14, yellow, rc_bytei, origin[2], objects, flash_process, num_opps;
+        spacing, ascii, space, x, y, palette, z, buffer, win_ascii, win_font,
+        wsf14, yellow, origin[2], objects, flash_process, num_opps;
 } a;
 
 native::Probe next_entry("NEXT_IN_LADDER"), next_single("NEXT_IN_LADDER: one opponent"),
@@ -354,11 +356,13 @@ void royal_lineup(gsp_t *c)
 }
 
 // scrn_rel_off: every object but the credits off the screen-relative list.
-void screen_relative_off(gsp_t *c)
+} // namespace
+
+void screen_relative_off(gsp_t *c, uint32_t object_list)
 {
     auto &r = c->r;
     native::hit(rel_off);
-    r[A14] = a.objects;
+    r[A14] = object_list;
     for (;;) {
         r[A14] = ld(c, r[A14]);
         if (!r[A14]) break;
@@ -369,6 +373,7 @@ void screen_relative_off(gsp_t *c)
     }
 }
 
+namespace {
 // CREATE_PART: the part at a9 (x, y, z, palette) with image a2, screen relative (LBAR_GENB flipped).
 bool create_part(gsp_t *c)
 {
@@ -441,10 +446,10 @@ bool ladder_bits(gsp_t *c)
     }
     const auto count = [&](uint32_t value, uint32_t x, uint32_t y, bool font) {
         r[A0] = value;
-        if (!call(c, a.dec_to_asc, {{A1, 9999999}})) return false;
+        if (!call_cpp<format_decimal_text>(c, {{A1, 9999999}})) return false;
         r[A0] = 2;
         wr_word(c, a.spacing, 2);
-        if (!call(c, a.copy)) return false;
+        if (!call_cpp<copy_formatted_text>(c)) return false;
         if (font) {
             gsp_st(c, a.ascii, 1, a.win_ascii);
             wr_word(c, a.space, 3);
@@ -455,7 +460,8 @@ bool ladder_bits(gsp_t *c)
             r[A11] = a.win_font;
             gsp_st(c, a.palette, 1, r[A11]);
         }
-        return call(c, a.print);
+        Frame frame(c);
+        return print_left_text(c, a.buffer);
     };
     if (!count(r[A0], 5 + 76, 30 + 19 + 3 + 2, true)) return false;
     r[A0] = rd_word(c, a.streak[0]);
@@ -468,7 +474,7 @@ bool ladder_bits(gsp_t *c)
     r[A1] = a.buffer;
     r[A2] = 5;
     do {
-        if (!call(c, a.rc_bytei)) return false;
+        read_cmos(c, CmosSize::byte, true);
         gsp_wr(c, r[A1], 8, r[A0]);
         r[A1] += 8;
     } while (--r[A2]);
@@ -480,7 +486,7 @@ bool ladder_bits(gsp_t *c)
     gsp_st(c, a.z, 1, 0x1901);
     r[A11] = a.yellow;
     gsp_st(c, a.palette, 1, r[A11]);
-    return call(c, a.print_z2);
+    return call_cpp<print_centered_buffer_with_z>(c);
 }
 
 template <bool (*F)(gsp_t *)>
@@ -497,6 +503,14 @@ int leaf(gsp_t *c)
 } // namespace
 
 
+void count_ladder_opponents(gsp_t *c)
+{
+    c->r[A3] = gsp_srl(c, c->r[A1], 24);
+    wr_word(c, a.num_opps, c->r[A3]);
+}
+
+void advance_ladder(gsp_t *c) { next_in_ladder(c); }
+
 void bind_ladder_table(const Symbols &s)
 {
     bind_random(s);
@@ -509,9 +523,11 @@ void bind_ladder_table(const Symbols &s)
     a.table_champ = s("LADDER_TABLE_WCHAMP");
 }
 
-bool register_progress_ladder(const SymbolLookup &sym, std::string &error)
+bool draw_ladder_bits(gsp_t *c) { return ladder_bits(c); }
+
+void bind_ladder_display(const Symbols &s)
 {
-    const Symbols s{sym, error};
+    bind_text_render(s);
     bind_ladder_table(s);
     bind_object_lists(s);
     bind_process_lists(s);
@@ -532,10 +548,6 @@ bool register_progress_ladder(const SymbolLookup &sym, std::string &error)
     a.match_cnt = s("match_cnt");
     a.streak[0] = s("p1winstreak");
     a.streak[1] = s("p2winstreak");
-    a.dec_to_asc = s("dec_to_asc");
-    a.copy = s("copy_string");
-    a.print = s("print_string");
-    a.print_z2 = s("print_string_Z2");
     a.spacing = s("mess_spacing");
     a.ascii = s("message_ascii");
     a.space = s("mess_space_width");
@@ -548,17 +560,19 @@ bool register_progress_ladder(const SymbolLookup &sym, std::string &error)
     a.win_font = s("WINFONT");
     a.wsf14 = s("wsf14_ascii");
     a.yellow = s("WSF_Y_P");
-    a.rc_bytei = s("RC_BYTEI");
     a.origin[0] = eq::link::INTER_TAB_ORIGIN;
     a.origin[1] = eq::link::BEATEN_TAB_ORIGIN;
+    a.num_opps = s("NUM_OPPS");
     a.objects = s("OBJLST");
+}
+
+bool register_progress_ladder(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_ladder_display(s);
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"NEXT_IN_LADDER", leaf<next_in_ladder>},
-        {"NUM_OF_OPPS", [](gsp_t *c) {
-             c->r[A3] = gsp_srl(c, c->r[A1], 24);
-             wr_word(c, a.num_opps, c->r[A3]);
-             return returns(c);
-         }},
+        {"NUM_OF_OPPS", leaf<count_ladder_opponents>},
         {"get_royal_lineup", leaf<royal_lineup>},
         {"get_final_lineup", leaf<final_lineup>},
         {"INIT_LADDER_TABLE", [](gsp_t *c) { init_ladder_table(c); return returns(c); }},
@@ -568,19 +582,18 @@ bool register_progress_ladder(const SymbolLookup &sym, std::string &error)
         {"RANDOMIZE_ORDER", leaf<shuffle>},
         {"scramble_table_entry", leaf<scramble_entry>},
         {"get_rnd_wrestler", leaf<random_wrestler>},
-        {"scrn_rel_off", leaf<screen_relative_off>},
+        {"scrn_rel_off", [](gsp_t *c){ screen_relative_off(c, a.objects); return returns(c); }},
         {"DO_LADDER_BITS", entry<ladder_bits>},
         {"MAKE_NEXT_BIT", entry<make_bits>},
         {"CREATE_PART", entry<create_part>},
         {"FLASH_THIS_BIT", flash_bit},
         {"PROGRESS::FLASH_THIS_BIT.after_anim_crowd", flash_bit},  // JSRP back: JRUC FLASH_THIS_BIT
     };
-    a.num_opps = s("NUM_OPPS");
     if (!error.empty()) return false;
     for (const auto &[name, fn] : entries) {
         const auto address = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register(address, 1, fn, name)) {
+        if (!gsp_native_register_entry(address, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

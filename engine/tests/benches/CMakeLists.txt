@@ -204,7 +204,7 @@ module_bench(running_contact separation rules)
 module_bench(reactions dead_or_dying)
 module_bench(wrestler_hit resolution)
 # Observe the partner links on entry to the original REACT1 cleanup and reactions, and on both machines at the
-# original routines they call (WRESTLE2's ditch_getup_meter, COLLIS's wres_collis_off).
+# WRESTLE2's ditch_getup_meter. COLLIS supplies the reference observation before collision is disabled.
 add_library(bench_react1 OBJECT "${WWF_XLAT_DIR}/gsp_REACT1.c" "${WWF_XLAT_DIR}/gsp_COLLIS.c"
             "${WWF_XLAT_DIR}/gsp_WRESTLE2.c")
 target_include_directories(bench_react1 PRIVATE "${PROJECT_SOURCE_DIR}/src/machine")

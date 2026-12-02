@@ -101,7 +101,7 @@ bool register_fast_walk(const SymbolLookup &sym, std::string &error)
     for (unsigned i = 0; i < std::size(wakes); ++i) {
         wakes[i] = s(phase_names[i]);
         if (!error.empty()) return false;
-        if (!gsp_native_register(wakes[i], 1, handlers[i], circle.entry)) { error = "cannot register fast walk"; return false; }
+        if (!gsp_native_register_entry(wakes[i], handlers[i], circle.entry)) { error = "cannot register fast walk"; return false; }
     }
     return true;
 }

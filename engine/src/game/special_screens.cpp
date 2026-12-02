@@ -215,7 +215,7 @@ bool register_special_screens(const Symbols &s)
     };
     if (!s.error.empty()) return false;
     for (auto [addr, fn] : entries)
-        if (!gsp_native_register(addr, 1, fn, "SPECIAL: credits and ring skirts")) {
+        if (!gsp_native_register_entry(addr, fn, "SPECIAL: credits and ring skirts")) {
             s.error = "cannot register credits and ring skirts";
             return false;
         }

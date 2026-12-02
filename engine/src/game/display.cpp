@@ -400,7 +400,7 @@ void clear_display_objects(gsp_t *c)
     wr_long(c, c->r[A14], 0);
 }
 
-void initialize_game_display(gsp_t *c)
+void initialize_game_display(gsp_t *c, DisplayPixels pixels)
 {
     namespace S = eq::sys;
     const auto status = gsp_get_st(c);
@@ -422,9 +422,11 @@ void initialize_game_display(gsp_t *c)
     wr_long(c, S::DMASCALEX, xy(0x100, 0x100));
     c->r[B0 + 13] = UINT32_MAX;
 
-    constexpr unsigned erase_start = draw_rows * width * 8;
-    for (unsigned addr = 0; addr < erase_start; addr += 32) wr_long(c, addr, 0);
-    for (unsigned addr = erase_start; addr < S::SCRNE; addr += 16) wr_word(c, addr, S::ERASECOL);
+    if (pixels == DisplayPixels::clear) {
+        constexpr unsigned erase_start = draw_rows * width * 8;
+        for (unsigned addr = 0; addr < erase_start; addr += 32) wr_long(c, addr, 0);
+        for (unsigned addr = erase_start; addr < S::SCRNE; addr += 16) wr_word(c, addr, S::ERASECOL);
+    }
     wr_long(c, frame.which_screen, reset.idle_screen);
     wr_long(c, frame.top_left, 0);
     wr_long(c, frame.bottom_right, 0);
@@ -489,7 +491,7 @@ bool register_display_dma(const SymbolLookup &sym, std::string &error)
         !gsp_native_register(display, 1, [](gsp_t *c) { return draw_display_frame(c) ? returns(c) : 1; }, "DISPLAY") ||
         !gsp_native_register(motion, 1, [](gsp_t *c) { advance_positions(c); return returns(c); }, "vel_add") ||
         !gsp_native_register(disable_flip, 1, [](gsp_t *c) { disable_page_flip(c, frame.flip, frame.page); return returns(c); }, "dpageflip_off") ||
-        !gsp_native_register(dma_irq, 1, consume_entry, "dma_irq") ||
+        !gsp_native_register_entry(dma_irq, consume_entry, "dma_irq") ||
         !gsp_native_register(objects, 1, [](gsp_t *c) { return queue_display_list(c, false) ? returns(c) : 1; }, "dma_objlst2d") ||
         !gsp_native_register(background, 1, [](gsp_t *c) { return queue_display_list(c, true) ? returns(c) : 1; }, "dma_background")) {
         error = "cannot register display DMA";

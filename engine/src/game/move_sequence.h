@@ -53,8 +53,8 @@ struct ThreeEdgeInput {
         if (!s.error.empty()) return false;
         const gsp_native_fn check = [](gsp_t *c){ return gate(c, move); };
         const gsp_native_fn handlers[] = {check, input<0>, input<1>, input<2>, check};
-        bool ok = gsp_native_register(entry, 1, [](gsp_t *c){ return move.sequence.restart(c); }, seq.entry);
-        for (unsigned i = 0; ok && i < 5; ++i) ok = gsp_native_register(seq.wakes[i], 1, handlers[i], seq.entry);
+        bool ok = gsp_native_register_entry(entry, [](gsp_t *c){ return move.sequence.restart(c); }, seq.entry);
+        for (unsigned i = 0; ok && i < 5; ++i) ok = gsp_native_register_entry(seq.wakes[i], handlers[i], seq.entry);
         if (!ok) s.error = std::string("cannot register ") + seq.entry;
         return ok;
     }

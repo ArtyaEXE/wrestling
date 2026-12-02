@@ -196,7 +196,7 @@ bool register_attract_scenes(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty() || !register_special_screens(s)) return false;
     for (const auto &[addr, fn] : entries)
-        if (!gsp_native_register(addr, 1, fn, "attract screen process")) {
+        if (!gsp_native_register_entry(addr, fn, "attract screen process")) {
             error = "cannot register attract screen process";
             return false;
         }

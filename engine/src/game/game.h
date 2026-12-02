@@ -265,6 +265,7 @@ bool change_image(gsp_t *c);
 // climb.cpp
 bool climb_turnbuckle(gsp_t *c);
 // secret.cpp
+void bind_secret_moves(const Symbols &s);
 bool check_secret_moves(gsp_t *c);
 
 // Symbols at registration: every name must be there.

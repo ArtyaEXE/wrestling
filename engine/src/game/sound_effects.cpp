@@ -84,6 +84,39 @@ bool allocate_effect(gsp_t *c, bool &accepted)
     return true;
 }
 
+struct { uint32_t sleep, second, third, die; } bell;
+constexpr unsigned bell_sound = 0xb1;
+
+int start_bell(gsp_t *c)
+{
+    if (!call_cpp<play_sound_effect>(c, {{A0, bell_sound}})) return 1;
+    c->r[A14] = gsp_sra(c, c->r[A14], 16);
+    wr_word(c, c->r[A13] + eq::mproc::PDATA, c->r[A14]);
+    return sleep(c, bell.sleep, eq::display::TSEC / 3, bell.second);
+}
+
+template<bool Last> int repeat_bell(gsp_t *c)
+{
+    // channel_sound reuses the first strike's channel, including its priority and timeout.
+    const auto channel = rd_word(c, c->r[A13] + eq::mproc::PDATA);
+    c->r[A0] = bell_sound;
+    c->r[A1] = channel;
+    if (channel >= 1 && channel <= effects.tracks.size()) {
+        const auto &track = effects.tracks[channel - 1];
+        const auto row = effects.table + bell_sound * 32;
+        const auto parameters = rd_word(c, row);
+        const auto command = rd_word(c, row + 16) + channel - 1;
+        wr_word(c, track.duration, parameters & 0xff);
+        wr_word(c, track.priority, parameters >> 8);
+        wr_word(c, track.sound, command);
+        const auto saved = c->r[A3];
+        if (!call_cpp<send_sound_word>(c, {{A3, command}})) return 1;
+        c->r[A3] = saved;
+    }
+    if (Last) return die(c, bell.die);
+    return sleep(c, bell.sleep, eq::display::TSEC / 3, bell.third);
+}
+
 bool block_woosh(gsp_t *c)
 {
     c->r[A0] = 0x16;
@@ -207,6 +240,8 @@ bool register_sound_effects(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_sound_effects(s);
+    const auto first = s("ring_bell");
+    bell = {s("PRCSLP"), s("DCSSOUND::ring_bell.wake1"), s("DCSSOUND::ring_bell.wake2"), s("SUCIDE")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("triple_sound"), [](gsp_t *c) { return play_sound_effect(c) ? returns(c) : 1; }},
         {s("table_sound"), [](gsp_t *c) { return play_table_sound(c) ? returns(c) : 1; }},
@@ -214,6 +249,12 @@ bool register_sound_effects(const SymbolLookup &sym, std::string &error)
         {s("BLOCK_WOOSH"), [](gsp_t *c) { return block_woosh(c) ? returns(c) : 1; }}
     };
     if (!error.empty()) return false;
+    if (!gsp_native_register_entry(first, start_bell, "ring_bell") ||
+        !gsp_native_register_entry(bell.second, repeat_bell<false>, "ring_bell: second strike") ||
+        !gsp_native_register_entry(bell.third, repeat_bell<true>, "ring_bell: third strike")) {
+        error = "cannot register ring bell";
+        return false;
+    }
     for (const auto &[address, handler] : entries) if (!gsp_native_register(address, 1, handler, "sound effect")) {
         error = "cannot register sound effects";
         return false;

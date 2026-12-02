@@ -42,7 +42,7 @@ std::unordered_set<uint32_t> direct_entries;
 void dispatch(gsp_t *c)
 {
     const uint32_t pc = c->pc;
-    if (direct_entries.count(pc)) {
+    if (gsp_native_count && direct_entries.count(pc)) {
         if (gsp_irq_ready(c)) return;
         GSP_NATIVE(c, pc);
         gsp_unimplemented(c, pc, "direct C++ entry declined");

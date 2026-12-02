@@ -177,7 +177,7 @@ bool register_coffin_finish(const SymbolLookup &sym, std::string &error)
         {a.entry,start}, {a.reset,[](gsp_t *c){ return sleep(c,a.prcslp,1,a.input[0]); }},
         {a.input[0],input<0>},{a.input[1],input<1>},{a.input[2],input<2>},{a.camera_wake,camera_wake},
         {a.settle,settle},{a.completion,completion},{a.shake,shake_start},{a.shake_wake,shake_step}}) {
-        if (!gsp_native_register(addr,1,fn,"coffin finish")) { error = "cannot register coffin finish"; return false; }
+        if (!gsp_native_register_entry(addr, fn,"coffin finish")) { error = "cannot register coffin finish"; return false; }
     }
     return true;
 }

@@ -13,6 +13,7 @@
 #include <tuple>
 
 #include "game/game.h"
+#include "game/mat_sounds.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -27,7 +28,7 @@ namespace D = eq::display;
 constexpr uint32_t kMult = 256 * 90 / 100, kGrndMult = 256 * 150 / 100;  // MULT, GRND_MULT
 
 struct Addr {
-    uint32_t pcnt, walk_sound, convert_table, torso_anims, leg_anims, rotate_anims, velocity_tables, walk_table, zip,
+    uint32_t pcnt, convert_table, torso_anims, leg_anims, rotate_anims, velocity_tables, walk_table, zip,
         bounce_xoffsets, bounce_anims, vln_left_rope, vln_right_rope;
 } A;
 
@@ -242,7 +243,7 @@ bool execute_walk(gsp_t *c)
         c->z = r[A0] == 0;
         if (c->z) {
             hit(p_sound);
-            if (!call(c, A.walk_sound)) return false;
+            if (!call_cpp<play_walking_step>(c)) return false;
         }
     }
     c->z = !(((r[A14] = my(c, P::ANIMODE)) >> N::MODE_INTURN_BIT) & 1);
@@ -328,7 +329,8 @@ int entry_b(gsp_t *c)
 bool register_walk(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    A = {s("PCNT"), s("WALK_SOUND"), s("__blk548#convert_table"), s("__blk573#wres_torso_anims"),
+    bind_mat_sounds(s);
+    A = {s("PCNT"), s("__blk548#convert_table"), s("__blk573#wres_torso_anims"),
          s("__blk573#wres_leg_anims"), s("__blk581#wres_rotate_anims"), s("__blk594#wres_velocity_tables"),
          s("__blk591#walk_table"), s("__blk591#zip"), s("__blk586#bounce_xoffsets"), s("__blk586#bounce_anims"),
          s("vln_left_rope"), s("vln_right_rope")};
@@ -341,7 +343,7 @@ bool register_walk(const SymbolLookup &sym, std::string &error)
     for (const auto &[name, fn] : regs) {
         const uint32_t addr = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register(addr, 1, fn, name)) {
+        if (!gsp_native_register_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name + " (C++)";
             return false;
         }

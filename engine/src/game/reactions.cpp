@@ -4,6 +4,7 @@
 // the hit into a flail), plays the wrestler's sounds (WRSNDX), sets his animation by wrestler (FACETBL), and his
 // fall or push velocities away from the attacker. hit_damage_pending can be cancelled here.
 #include "game/ropes.h"
+#include "game/mproc.h"
 #include "game/reactions.h"
 
 #include <string>
@@ -27,10 +28,10 @@ namespace G = eq::game;
 
 struct {
     uint32_t master, defaults, damage_pending;
-    uint32_t block_hit, block_hit_flail, flash_white, wres_collis_off, ck_live_teammates,
+    uint32_t block_hit, block_hit_flail, flash_white, ck_live_teammates,
         do_scream, triple_sound;
     uint32_t fall_back_tbl, hitonground_tbl, knockdwn_tbl, losebal_tbl;
-    uint32_t rndper, call_face_hit, call_drop_kick, call_mid_hit, call_nasty_move, call_average_move,
+    uint32_t rndper, face_hit_process, call_drop_kick, call_mid_hit, call_nasty_move, call_average_move,
         shaker2, head_hit2_tbl, knee_hit_tbl, quick_knee_tbl, knockdwn4_tbl, spin_head_tbl,
         jump_head_tbl, fall_back2_tbl, shn_combo_run_stomp, shn_run_stomp, dnk_belly, und_flying_butt_drop,
         lex_flying_ground_punch;
@@ -40,6 +41,13 @@ struct {
         head_hit_tbl, body_hit_tbl, fall_back_tbukl_tbl, punch_losebal_tbl, lex_flying_kick, lex_super_kick,
         spdkik_head_tbl, spdkik2_fall_tbl, burn_tbl;
 } a;
+
+bool queue_face_hit(gsp_t *c)
+{
+    c->r[A9] = rd_word(c, c->r[A10] + eq::plyr::WRESTLERNUM);
+    return create(c, eq::game::SOUND_PID, a.face_hit_process);
+}
+
 
 // wrestler_hit_special
 struct {
@@ -136,7 +144,12 @@ void away_x(gsp_t *c, uint32_t speed)
     wr_long(c, r[A13] + P::OBJ_XVEL, r[A2]);
 }
 
-bool collis_off(gsp_t *c) { return call(c, a.wres_collis_off); }
+bool collis_off(gsp_t *c)
+{
+    Frame frame(c);
+    disable_hit_check(c);
+    return true;
+}
 
 bool block_hit_r(gsp_t *c);
 bool block_hit_flail_r(gsp_t *c);
@@ -370,7 +383,7 @@ bool hit_bigboot(gsp_t *c)
     }
     if (!drop) {
         native::hit(p_face);
-        if (!call(c, a.call_face_hit) || !getlife(c)) return false;
+        if (!call_cpp<queue_face_hit>(c) || !getlife(c)) return false;
         if (!c->z) {
             if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !call(c, a.do_scream)) return false;
             setmode(c, P::MODE_NORMAL);
@@ -423,7 +436,7 @@ bool hit_boxpunch(gsp_t *c)
 {
     auto &r = c->r;
     if (blocked(c)) return direct<block_hit_flail_r>(c);
-    if (!call(c, a.call_face_hit) || !wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2)) return false;
+    if (!call_cpp<queue_face_hit>(c) || !wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2)) return false;
     if (!normal_if_alive(c)) return false;
     wr_word(c, r[A13] + P::GETUP_TIME, r[A0] = 5 * eq::display::TSEC);
     facetbl(c, a.fall_back_tbl);
@@ -963,7 +976,7 @@ bool hit_punch(gsp_t *c)
 {
     auto &r = c->r;
     if (blocked(c)) return direct<block_hit_r>(c);
-    if (!call(c, a.call_face_hit) || !getlife(c)) return false;
+    if (!call_cpp<queue_face_hit>(c) || !getlife(c)) return false;
     if (c->z) return collis_off(c);
     if (!wrsndx(c, S::PUNCH_L1) || !wrsndx(c, S::PUNCH_L2)) return false;
     setmode(c, P::MODE_NORMAL);
@@ -986,7 +999,7 @@ bool hit_punch(gsp_t *c)
 bool hit_hdbutt(gsp_t *c)
 {
     if (blocked(c)) return direct<block_hit_r>(c);
-    if (!call(c, a.call_face_hit) || !getlife(c)) return false;
+    if (!call_cpp<queue_face_hit>(c) || !getlife(c)) return false;
     if (!c->z) {
         if (!wrsndx(c, S::HDBUTT_L1) || !wrsndx(c, S::HDBUTT_L2)) return false;
         setmode(c, P::MODE_NORMAL);
@@ -999,7 +1012,7 @@ bool hit_hdbutt(gsp_t *c)
 bool hit_hdbutt2(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call(c, a.call_face_hit) || !wrsndx(c, S::HDBUTT_L1) || !wrsndx(c, S::HDBUTT_L2)) return false;
+    if (!call_cpp<queue_face_hit>(c) || !wrsndx(c, S::HDBUTT_L1) || !wrsndx(c, S::HDBUTT_L2)) return false;
     face24tbl(c, a.head_hit2_tbl);
     if (!anim1a(c)) return false;
     wr_long(c, r[A13] + P::OBJ_YVEL, r[A0] = 0x0003C000u);
@@ -1011,7 +1024,7 @@ bool hit_hdbutt2(gsp_t *c)
 bool hit_urn(gsp_t *c)
 {
     if (blocked(c)) return direct<block_hit_flail_r>(c);
-    if (!call(c, a.call_face_hit) || !getlife(c)) return false;
+    if (!call_cpp<queue_face_hit>(c) || !getlife(c)) return false;
     if (c->z) return collis_off(c);
     if (!wrsndx(c, S::HDBUTT_L1) || !wrsndx(c, S::HDBUTT_L2)) return false;
     setmode(c, P::MODE_NORMAL);
@@ -1025,7 +1038,7 @@ bool hit_hdbutt_stay(gsp_t *c)
 {
     auto &r = c->r;
     if (blocked(c)) return direct<block_hit_flail_r>(c);
-    if (!call(c, a.call_face_hit)) return false;
+    if (!call_cpp<queue_face_hit>(c)) return false;
     setmode(c, P::MODE_NORMAL);
     if (!wrsndx(c, S::HDBUTT_L1) || !wrsndx(c, S::HDBUTT_L2)) return false;
     face24tbl(c, a.head_hit2_tbl);
@@ -1041,7 +1054,7 @@ bool hit_tomb(gsp_t *c)
 {
     auto &r = c->r;
     if (blocked(c)) return direct<block_hit_flail_r>(c);
-    if (!call(c, a.call_face_hit) || !getlife(c)) return false;
+    if (!call_cpp<queue_face_hit>(c) || !getlife(c)) return false;
     if (c->z) return collis_off(c);
     if (!call(c, a.do_scream)) return false;
     r[A14] = my(c, P::PLYRMODE);
@@ -1342,7 +1355,7 @@ bool hit_flyelbow(gsp_t *c)
 bool hit_rslash(gsp_t *c)
 {
     if (blocked(c)) return direct<block_hit_flail_r>(c);
-    if (!call(c, a.call_face_hit) || !getlife(c)) return false;
+    if (!call_cpp<queue_face_hit>(c) || !getlife(c)) return false;
     if (c->z) return collis_off(c);
     if (!wrsndx(c, S::RSLASH_L1) || !wrsndx(c, S::RSLASH_L2)) return false;
     setmode(c, P::MODE_NORMAL);
@@ -1429,11 +1442,12 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_getup_time(s);
     a = {s("MASTER_SOUND_TABLE"), s("DEFAULT_SOUND_TABLE"), s("hit_damage_pending"), s("block_hit"),
-         s("block_hit_flail"), s("flash_white"), s("wres_collis_off"), s("ck_live_teammates"),
+         s("block_hit_flail"), s("flash_white"), s("ck_live_teammates"),
          s("DO_SCREAM"), s("triple_sound"), s("fall_back_tbl"), s("hitonground_tbl"), s("__blk229#knockdwn"),
          s("__blk259#losebal")};
     a.rndper = s("RNDPER");
-    a.call_face_hit = s("CALL_FACE_HIT");
+    bind_process_lists(s);
+    a.face_hit_process = s("PROC_FACE_HIT");
     a.call_drop_kick = s("CALL_DROP_KICK");
     a.call_mid_hit = s("CALL_MID_HIT");
     a.call_nasty_move = s("CALL_NASTY_MOVE");

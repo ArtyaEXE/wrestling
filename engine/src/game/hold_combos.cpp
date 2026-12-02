@@ -180,9 +180,9 @@ bool bind_combo(const Symbols &s)
         [](gsp_t *c) { return read_input(c, combos[I], second_toward); },
         [](gsp_t *c) { return read_input(c, combos[I], button); }, check, check
     };
-    bool ok = gsp_native_register(entry, 1, [](gsp_t *c) { return wait_for_mode(c, combos[I]); }, move.entry_name);
+    bool ok = gsp_native_register_entry(entry, [](gsp_t *c) { return wait_for_mode(c, combos[I]); }, move.entry_name);
     for (unsigned k = 0; ok && k < wake_count && move.wake_names[k]; ++k)
-        ok = gsp_native_register(move.wakes[k], 1, handlers[k], move.entry_name);
+        ok = gsp_native_register_entry(move.wakes[k], handlers[k], move.entry_name);
     if (!ok) s.error = std::string("cannot register headhold combo ") + move.entry_name;
     return ok;
 }

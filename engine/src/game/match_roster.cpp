@@ -297,7 +297,7 @@ bool register_match_roster(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[pc, fn] : entries)
-        if (!gsp_native_register(pc, 1, fn, "WRESTLE2: match roster")) { error = "cannot register match roster"; return false; }
+        if (!gsp_native_register_entry(pc, fn, "WRESTLE2: match roster")) { error = "cannot register match roster"; return false; }
     return true;
 }
 }

@@ -330,6 +330,7 @@ int begin_pixel_dissolve(gsp_t *c)
     return dissolve_delay(c, 1, dissolve.shuffle_a);
 }
 
+int open_screen_lines(gsp_t *c) { return start_transition<true>(c); }
 int close_screen_lines(gsp_t *c) { return start_transition<false>(c); }
 
 bool register_screen_transition(const SymbolLookup &sym, std::string &error)
@@ -363,11 +364,11 @@ bool register_screen_transition(const SymbolLookup &sym, std::string &error)
         {s("RESET_FROM_PIXEL_WIPE"), [](gsp_t *c) { finish_pixel_wipe(c); return returns(c); }, "RESET_FROM_PIXEL_WIPE"},
         {s("RANDOMIZE_TABLES"), [](gsp_t *c) { shuffle_table(c); return returns(c); }, "RANDOMIZE_TABLES"}, {s("OPEN_SCREEN_LINE"), start_transition<true>, "OPEN_SCREEN_LINE"},
         {s("CLOSE_SCREEN_LINE"), start_transition<false>, "CLOSE_SCREEN_LINE"},
-        {screen.init, [](gsp_t *c){ initial_lines(c); return returns(c); }, "SET_INITIAL_LINES"},
-        {screen.top_wake, next_bar<true>, "DO_LINES: next top down"}, {screen.bottom_wake, next_bar<false>, "DO_LINES: next bottom up"},
-        {screen.finish_wake, finish_transition, "EXIT_CLOSE_LINE: wake"}
+        {screen.init, [](gsp_t *c){ initial_lines(c); return returns(c); }, "SET_INITIAL_LINES"}
     };
-    const Entry dissolve_processes[] = {
+    const Entry processes[] = {
+        {screen.top_wake, next_bar<true>, "DO_LINES: next top down"}, {screen.bottom_wake, next_bar<false>, "DO_LINES: next bottom up"},
+        {screen.finish_wake, finish_transition, "EXIT_CLOSE_LINE: wake"},
         {dissolve.child, display_pixel_array, "DISPLAY_ARRAY"},
         {dissolve.child_wake, continue_pixel_array, "DISPLAY_ARRAY: wake"},
         {dissolve.shuffle_a, shuffle_pixel_array<false>, "BLOW_0_TO_1: shuffle first table"},
@@ -386,7 +387,7 @@ bool register_screen_transition(const SymbolLookup &sym, std::string &error)
         {dissolve.finish, finish_pixel_dissolve, "BLOW_0_TO_1: return"}
     };
     if (!error.empty()) return false;
-    for (const auto &[addr, fn, name] : dissolve_processes) {
+    for (const auto &[addr, fn, name] : processes) {
         if (!gsp_native_register_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;

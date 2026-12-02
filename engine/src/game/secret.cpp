@@ -129,10 +129,15 @@ int entry(gsp_t *c)
 
 }  // namespace
 
+void bind_secret_moves(const Symbols &s)
+{
+    A = {s("wrest_joystat"), s("round_tickcount"), s("check_secret_moves")};
+}
+
 bool register_secret(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    A = {s("wrest_joystat"), s("round_tickcount"), s("check_secret_moves")};
+    bind_secret_moves(s);
     if (!error.empty()) return false;
     if (!gsp_native_register(A.entry, 1, entry, "check_secret_moves (C++)")) {
         error = "cannot register check_secret_moves (C++)";

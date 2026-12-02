@@ -137,8 +137,8 @@ bool register_meter_process(const SymbolLookup &sym, std::string &error)
            s("PRCSLP"),s("LIFEBAR::__blk211.ok.wake")};
     const auto entry = s("meters");
     if (!error.empty()) return false;
-    if (!gsp_native_register(entry,1,start_meters,"meters") ||
-        !gsp_native_register(hud.wake,1,update_meters,"meters: wake")) {
+    if (!gsp_native_register_entry(entry, start_meters,"meters") ||
+        !gsp_native_register_entry(hud.wake, update_meters,"meters: wake")) {
         error = "cannot register meter process";
         return false;
     }

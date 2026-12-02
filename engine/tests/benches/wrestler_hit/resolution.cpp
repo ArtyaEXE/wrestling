@@ -15,7 +15,7 @@ namespace L = eq::lifebar_asm;
 struct Observation {
     // the original's REACT1 only (the candidate's cleanup and reactions are C++)
     unsigned cleanups = 0, turnbuckles = 0, punches = 0;
-    // both machines: original routines the cleanup and every reaction still call
+    // Ditch is observed on both machines. The reference also reports the first collision disable.
     unsigned ditches = 0, reaction_ends = 0;
     bool links_valid = true;
     bool separate_after_contact = false;
@@ -25,10 +25,8 @@ Observation *obs;
 uint32_t cleanup, turnbuckle, punch, ditch, collis_off, damage;
 }
 
-// Translated REACT1, COLLIS and WRESTLE2 report their instructions. On the original the cleanup and the reactions
-// are REACT1; on the candidate they are C++, so the links, the pending damage and the late rejection are observed
-// where both machines still run the original: ditch_getup_meter (the cleanup's, for a running victim) and
-// wres_collis_off (the last call of every reaction here).
+// The reference exposes its reaction entries through the instruction trace. The candidate's
+// direct C++ collision disable is observable in the attacker's MODE_CHECKHIT bit.
 extern "C" void gsp_trace_insn(gsp_t *c, uint32_t pc)
 {
     if (pc != cleanup && pc != turnbuckle && pc != punch && pc != ditch && pc != collis_off) return;
@@ -113,6 +111,7 @@ int check_resolution()
             case ordinary_risk: risk = 9; break;
             case taunt: risk = 0x8100; break;
             }
+            wr_word(&c, attacker + P::ANIMODE, eq::anim::MODE_CHECKHIT);
             wr_word(&c, attacker + P::RISK, risk);
             wr_word(&c, attacker + P::ATTACK_MODE, attack);
             wr_word(&c, victim + P::PLYRMODE, mode);
@@ -133,7 +132,15 @@ int check_resolution()
                 std::fprintf(stderr,"wrestler_hit stopped, trial %d pc %08x\n", t, c.pc);
                 return port ? 1 : 2;
             }
-            if (!port) {
+            if (port) {
+                const auto &reference = observations[0];
+                const bool disabled = (rd_word(&c, attacker + P::ANIMODE) & eq::anim::MODE_CHECKHIT) == 0;
+                if (reference.reaction_ends && (!disabled || rd_word(&c, damage) != reference.pending ||
+                    rd_long(&c, attacker + P::WHOIHIT) != victim || rd_long(&c, victim + P::WHOHITME) != attacker)) {
+                    std::fprintf(stderr, "reaction effects differ, side %u id %u trial %d\n", side, id, t);
+                    return 1;
+                }
+            } else {
                 const bool rejected = t == run_miss;
                 if (!obs->links_valid || obs->cleanups != unsigned(!rejected) || obs->turnbuckles != unsigned(t == corner) ||
                     obs->ditches != unsigned(t == separate_after_contact) ||
@@ -146,9 +153,8 @@ int check_resolution()
             }
         }
         const auto &a = observations[0], &b = observations[1];
-        if (!b.links_valid || a.ditches != b.ditches || a.reaction_ends != b.reaction_ends ||
-            a.pending != b.pending || !machine_comparison::same(original,candidate) || sound[0].writes != sound[1].writes) {
-            std::fprintf(stderr,"wrestler_hit mismatch side %u id %u trial %d pending %08x/%08x\n", side,id,t,a.pending,b.pending);
+        if (!b.links_valid || a.ditches != b.ditches || !machine_comparison::same(original,candidate) || sound[0].writes != sound[1].writes) {
+            std::fprintf(stderr,"wrestler_hit mismatch side %u id %u trial %d\n", side,id,t);
             return 1;
         }
         ++cases;

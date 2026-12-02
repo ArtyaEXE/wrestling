@@ -13,7 +13,9 @@ struct {
     uint32_t sleep, loop, voice_wake, effect_wake;
 } queue;
 struct { uint32_t number, channels; } endless;
-uint32_t max_clip;
+struct { uint32_t matchup, squared, versus, names, p1, p2, players, roster; } lineup;
+uint32_t max_clip, last_voice, last_voice_cursor;
+struct { uint32_t wake, table, add_if_silent; } face_hit;
 native::Probe voice_busy("IF_SILENT_ADD_VOICE: waiting or speaking"), invalid_clip("ADD_VOICE: out of range"),
               final_slot("ADD_VOICE: wrap write pointer"), rope_clip("MAYBE_BOUNCE_ROPE: request voice");
 struct { uint32_t flag, dummy, wake, die, cheer; } crowd;
@@ -143,6 +145,8 @@ int announce(gsp_t *c)
 
 void bind_voice_queue(const Symbols &s)
 {
+    last_voice = s("LAST_VOICE");
+    last_voice_cursor = s("WHICH_LAST_VOICE");
     queue.first = s("ANNOUNCE_QUEUE");
     queue.end = s("EOF_ANNOUNCE_QUEUE");
     queue.read = s("CURRENT_ANN_QUEUE");
@@ -150,6 +154,18 @@ void bind_voice_queue(const Symbols &s)
     bind_announcer_voice(s);
     max_clip = (s("triple_end") - s("triple_sndtab")) / 32;
     bind_random(s);
+}
+
+void clear_speech_history(gsp_t *c)
+{
+    c->r[A1] = last_voice;
+    wr_long(c, last_voice_cursor, last_voice);
+    c->r[A0] = 0;
+    c->z = 1;
+    for (unsigned i = 0; i < 2; ++i) {
+        gsp_st(c, c->r[A1], 1, 0);
+        c->r[A1] += c->fs[1];
+    }
 }
 
 void reset_voice_queue(gsp_t *c)
@@ -210,6 +226,47 @@ bool announce_rope_bounce(gsp_t *c)
     return call_cpp<add_voice_if_silent>(c);
 }
 
+namespace {
+int announce_face_hit(gsp_t *c)
+{
+    c->r[A5] = c->r[A9];
+    if (!call(c, face_hit.add_if_silent, {{A0, 200}, {A2, face_hit.table}})) return 1;
+    return die(c, crowd.die);
+}
+
+int announce_lineup(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A2] = (rd_word(c, eq::gsp::HCOUNT) & 1) ? lineup.squared : lineup.matchup;
+    r[A3] = lineup.p1;
+    r[A8] = lineup.p2;
+    const auto players = rd_word(c, lineup.players);
+    const auto name = [&](uint32_t slot, uint32_t table) {
+        Frame frame(c);
+        r[A4] = slot;
+        r[A2] = table;
+        r[A1] = table + rd_word(c, slot) * 16;
+        return call_cpp<add_voice>(c, {{A0, rd_word(c, r[A1])}});
+    };
+    if (!name(players & 1 ? lineup.p1 : lineup.p2, r[A2])) return 1;
+    if (players == 3) {
+        if (!name(lineup.p2, lineup.versus)) return 1;
+    } else {
+        const auto wrestler = [&](unsigned slot) { return rd_long(c, lineup.roster + slot * 32); };
+        if (!name(wrestler(1) + eq::plyr::WRESTLERNUM, lineup.versus)) return 1;
+        for (unsigned slot = 2; slot <= 3; ++slot) {
+            r[A4] = wrestler(slot);
+            if (!r[A4]) break;
+            if (slot == 3 || !wrestler(3)) {
+                if (!call_cpp<add_voice>(c, {{A0, 0x133}})) return 1;
+            }
+            if (!name(r[A4] + eq::plyr::WRESTLERNUM, lineup.names)) return 1;
+        }
+    }
+    return die(c, crowd.die);
+}
+} // namespace
+
 bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
@@ -220,6 +277,10 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
     bind_voice_queue(s);
     bind_process_lists(s);
     crowd = {s("crowd_dummy_exists"), s("CROWD_DUMMY"), s("DCSSOUND::CROWD_DUMMY.wake"), s("SUCIDE"), s("crowd_cheer")};
+    lineup = {s("MATCHUP_TAB"), s("SQUARED_TAB"), s("VERSUS_TAB"), s("WHICH_WRESTLER"),
+              s("index1"), s("index2"), s("PSTATUS"), s("process_ptrs")};
+    const auto intro = s("VINCE_START_GAME"), face = s("PROC_FACE_HIT");
+    face_hit = {s("DCSSOUND::PROC_FACE_HIT.wake"), s("FACE_HIT"), s("ADD_IF_SILENT")};
     const auto response = s("DO_CROWD_ANYWAY"), stop = s("FIND_AND_KILL_ENDLESS");
     const auto add = s("ADD_VOICE"), silent = s("IF_SILENT_ADD_VOICE"), ropes = s("MAYBE_BOUNCE_ROPE");
     if (!error.empty()) return false;
@@ -229,7 +290,10 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
             return false;
         }
     }
-    if (!gsp_native_register(add, 1, [](gsp_t *c){ return add_voice(c) ? returns(c) : 1; }, "ADD_VOICE") ||
+    if (!gsp_native_register_entry(face, [](gsp_t *c) { return sleep(c, queue.sleep, 8, face_hit.wake); }, "PROC_FACE_HIT") ||
+        !gsp_native_register_entry(face_hit.wake, announce_face_hit, "PROC_FACE_HIT: voice") ||
+        !gsp_native_register_entry(intro, announce_lineup, "VINCE_START_GAME") ||
+        !gsp_native_register(add, 1, [](gsp_t *c){ return add_voice(c) ? returns(c) : 1; }, "ADD_VOICE") ||
         !gsp_native_register(silent, 1, [](gsp_t *c){ return add_voice_if_silent(c) ? returns(c) : 1; }, "IF_SILENT_ADD_VOICE") ||
         !gsp_native_register(ropes, 1, [](gsp_t *c){ return announce_rope_bounce(c) ? returns(c) : 1; }, "MAYBE_BOUNCE_ROPE") ||
         !gsp_native_register(crowd.dummy, 1, mark_crowd_clip, "CROWD_DUMMY") ||

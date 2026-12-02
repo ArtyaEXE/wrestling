@@ -134,9 +134,9 @@ bool register_rope_process(const SymbolLookup &sym,std::string &error)
           {s("ROPES::__blk1#no_flip.after_beginobj"),s("ROPES::__blk1#no_flip2.after_beginobj")}};
     const auto start=s("rope"), change=s("new_command_wake");
     if (!error.empty()) return false;
-    if (!gsp_native_register(start,1,start_rope_bank,"rope") || !gsp_native_register(change,1,take_command,"new_command_wake") ||
-        !gsp_native_register(bank.ready,1,after_creation,"rope: creation wake") ||
-        !gsp_native_register(bank.tick,1,run_bank,"rope: tick")) {
+    if (!gsp_native_register_entry(start, start_rope_bank,"rope") || !gsp_native_register_entry(change, take_command,"new_command_wake") ||
+        !gsp_native_register_entry(bank.ready, after_creation,"rope: creation wake") ||
+        !gsp_native_register_entry(bank.tick, run_bank,"rope: tick")) {
         error="cannot register rope bank process";
         return false;
     }

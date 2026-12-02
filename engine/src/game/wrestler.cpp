@@ -6,9 +6,8 @@
 // animates, collides, flips to face the opponent, and counts its timers down (button delay, safe time, meter delay,
 // immobilized, fast walk, getting up - which hammering the buttons speeds up).
 //
-// The big routines (confinement, animation, collisions, the AI, movement) are still the original's (or the old native
-// code's), called synchronously; the small ones are here. The process's registers A8-A11 are its locals over a sleep:
-// the code keeps them as the original leaves them (A10: the closest opponent, from update_newfacing).
+// Movement, AI, collision and animation share the wrestler's process data. Registers A8-A11
+// retain local state across sleep. After update_newfacing, A10 points to the closest opponent.
 #include "game/round_reset.h"
 #include "game/match_roster.h"
 #include "game/palette.h"
@@ -38,8 +37,8 @@ struct Addr {
     uint32_t match_timers, process_ptrs, wrestler_x, wrestler_y, wrestler_z, pcnt,
         match_time;
     uint32_t prcslp, calc_closest, calc_closest2, are_we_in_ring, confine_wrestler, confine_wrestler_fix1,
-        confine_wrestler_fix2, drone_main, keep_onscreen, wrestler_veladd,
-        animate_wrestler, move_wrestler, overlap_collision, master_keep_attached, set_wrestler_xflip;
+        confine_wrestler_fix2, keep_onscreen, wrestler_veladd,
+        move_wrestler, overlap_collision;
     uint32_t shadow_p, first_image;
     uint32_t start, wake_first, wake_tick;  // the entry and the two places the process wakes at
 } A;
@@ -605,7 +604,7 @@ int before_sleep(gsp_t *c)
     update_positions(c);
     if ((c->r[A0] = field(c, P::PLYR_TYPE)) != 0 && !(((c->r[A14] = field(c, P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1)) {
         hit(p_drone);
-        if (!call(c, A.drone_main)) return 1;
+        if (!call_cpp<advance_drone_ai>(c)) return 1;
     }
     const bool kod = (field(c, P::STATUS_FLAGS) >> P::B_KOD) & 1;
     if (kod) hit(p_kod);
@@ -635,7 +634,7 @@ void after_sleep(gsp_t *c)
     }
     if (c->stop) return;
     wrestler_friction(c);
-    if (!call(c, A.animate_wrestler)) return;
+    if (!call_cpp<animate_wrestler>(c)) return;
     set_collision_boxes(c);
     {
         const Frame f(c);
@@ -652,10 +651,13 @@ void after_sleep(gsp_t *c)
     overlap_collision(c);
     if (((c->r[A0] = field(c, P::ANIMODE)) >> N::MODE_KEEPATTACHED_BIT) & 1) {
         hit(p_attach);
-        if (!call(c, A.master_keep_attached)) return;
+        Frame frame(c);
+        master_keep_attached(c);
     }
     if (!(((c->r[A0] = field(c, P::ANIMODE)) >> N::MODE_NOAUTOFLIP_BIT) & 1)) {
-        if (!call(c, A.set_wrestler_xflip, {{A0, c->r[A13]}})) return;
+        c->r[A0] = c->r[A13];
+        Frame frame(c);
+        set_wrestler_xflip(c);
     } else {
         hit(p_noflip);
     }
@@ -783,9 +785,8 @@ bool register_wrestler(const SymbolLookup &sym, std::string &error)
     A = {s("MATCH_TIMERS"), s("process_ptrs"), s("wrestler_x"), s("wrestler_y"), s("wrestler_z"), s("PCNT"), s("match_time"),
          s("PRCSLP"), s("calc_closest"), s("calc_closest2"),
          s("ARE_WE_IN_RING"), s("confine_wrestler"), s("confine_wrestler_fix1"), s("confine_wrestler_fix2"),
-         s("drone_main"), s("keep_onscreen"), s("wrestler_veladd"),
-         s("animate_wrestler"), s("move_wrestler"), s("overlap_collision"), s("master_keep_attached"),
-         s("set_wrestler_xflip"),
+         s("keep_onscreen"), s("wrestler_veladd"),
+         s("move_wrestler"), s("overlap_collision"),
          s("shadow_p"), s("D2ST2B03"),
          s("wrestler_main"), 0, 0};
     J = {s("HALT"), s("round_tickcount"), s("wrest_joystat"), s("__blk555#xflip_table"), s("up_dtime1")};
@@ -808,7 +809,7 @@ bool register_wrestler(const SymbolLookup &sym, std::string &error)
              std::pair{"count_button_presses", +[](gsp_t *c) { count_button_presses(c); return returns(c); }}}) {
         const auto address = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register(address, 1, fn, name)) {
+        if (!gsp_native_register_entry(address, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }
@@ -824,7 +825,7 @@ bool register_wrestler(const SymbolLookup &sym, std::string &error)
                                          std::tuple{A.wake_tick, &tick, "wrestler (C++): tick"},
                                          std::tuple{A.keep_onscreen, +[](gsp_t *c) { keep_onscreen(c); return returns(c); }, "keep_onscreen (C++)"},
                                          std::tuple{A.wrestler_veladd, &wrestler_veladd_entry, "wrestler_veladd (C++)"}})
-        if (!gsp_native_register(addr, 1, fn, name)) {
+        if (!gsp_native_register_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

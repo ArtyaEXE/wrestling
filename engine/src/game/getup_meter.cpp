@@ -262,7 +262,7 @@ bool register_recovery_meter(const SymbolLookup &sym, std::string &error)
         {meter.hidden_wake,hidden_tick},{meter.visible_wake,wake_visible}
     };
     if (!error.empty()) return false;
-    for (auto [addr,fn] : entries) if (!gsp_native_register(addr,1,fn,"getup meter")) {
+    for (auto [addr,fn] : entries) if (!gsp_native_register_entry(addr, fn,"getup meter")) {
         error = "cannot register recovery meter";
         return false;
     }

@@ -3,6 +3,8 @@
 
 namespace wwf::game {
 void bind_award_totals(const Symbols &s);
+void bind_award_display_data(const Symbols &s);
+void apply_match_powerups(gsp_t *c);
 bool register_award_display_data(const SymbolLookup &sym, std::string &error);
 bool register_award_totals(const SymbolLookup &sym, std::string &error);
 bool reset_round_awards(gsp_t *c);
@@ -27,6 +29,8 @@ bool credit_wrestler(gsp_t *c, uint32_t wrestler, uint32_t award)
 bool register_award_icons(const SymbolLookup &sym, std::string &error);
 bool register_award_bars(const SymbolLookup &sym, std::string &error);
 void bind_bonus_icons(const Symbols &s);
+bool remove_progress_icons(gsp_t *c);
+bool draw_progress_icons(gsp_t *c);
 bool draw_bonus_icons(gsp_t *c);
 bool register_award_dufus(const SymbolLookup &sym, std::string &error);
 }

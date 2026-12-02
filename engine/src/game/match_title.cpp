@@ -143,14 +143,14 @@ bool register_match_title(const SymbolLookup &sym, std::string &error)
              s("LIFEBAR::__blk375.x2.wake"), s("LIFEBAR::__blk375.x3.wake")};
     const auto blink = s("blink_font"), sprite = s("__blk375#begin_obj");
     if (!error.empty()) return false;
-    if (!gsp_native_register(round_display.entry,1,start_round_display,"DO_ROUNDS") ||
-        !gsp_native_register(round_display.enter_wake,1,[](gsp_t *c){ return continue_round_display(c,true); },"DO_ROUNDS: enter") ||
-        !gsp_native_register(round_display.exit_wake,1,[](gsp_t *c){ return continue_round_display(c,false); },"DO_ROUNDS: exit") ||
-        !gsp_native_register(sprite,1,[](gsp_t *c){ return create_title_sprite(c) ? returns(c) : 1; },"match title sprite") ||
-        !gsp_native_register(blink, 1, [](gsp_t *c){ return sleep(c, title.sleep, 2, title.start_wake); }, "blink_font") ||
-        !gsp_native_register(title.start_wake, 1, begin_blinks, "blink_font: start") ||
-        !gsp_native_register(title.red_wake, 1, [](gsp_t *c){ return show_title_color(c, false); }, "blink_font: white") ||
-        !gsp_native_register(title.white_wake, 1, next_blink, "blink_font: next cycle")) {
+    if (!gsp_native_register_entry(round_display.entry, start_round_display,"DO_ROUNDS") ||
+        !gsp_native_register_entry(round_display.enter_wake, [](gsp_t *c){ return continue_round_display(c,true); },"DO_ROUNDS: enter") ||
+        !gsp_native_register_entry(round_display.exit_wake, [](gsp_t *c){ return continue_round_display(c,false); },"DO_ROUNDS: exit") ||
+        !gsp_native_register_entry(sprite, [](gsp_t *c){ return create_title_sprite(c) ? returns(c) : 1; },"match title sprite") ||
+        !gsp_native_register_entry(blink, [](gsp_t *c){ return sleep(c, title.sleep, 2, title.start_wake); }, "blink_font") ||
+        !gsp_native_register_entry(title.start_wake, begin_blinks, "blink_font: start") ||
+        !gsp_native_register_entry(title.red_wake, [](gsp_t *c){ return show_title_color(c, false); }, "blink_font: white") ||
+        !gsp_native_register_entry(title.white_wake, next_blink, "blink_font: next cycle")) {
         error = "cannot register match title color process";
         return false;
     }

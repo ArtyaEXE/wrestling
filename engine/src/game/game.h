@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "cpu/gsp.h"
+#include "game/process_frame.h"
 #include "native/interface.h"
 
 namespace wwf::game {
@@ -139,11 +140,11 @@ inline void push_process_return(gsp_t *c, uint32_t parent)
 
 // The process sleeps `ticks` and wakes at `wake` (SLEEP / SLEEPK: a0 = ticks, CALLA PRCSLP). Ends the native entry:
 // its return value.
-bool request_task_sleep(gsp_t *c, uint32_t prcslp, uint32_t wake);
+bool publish_task_yield(gsp_t *c, TaskExit kind, uint32_t legacy_target, uint32_t wake = 0);
 inline int sleep(gsp_t *c, uint32_t prcslp, uint32_t ticks, uint32_t wake)
 {
     c->r[A0] = ticks;
-    if (c->running_slice == GSP_DIRECT_TASK && request_task_sleep(c, prcslp, wake)) return 1;
+    if (c->running_slice == GSP_DIRECT_TASK && publish_task_yield(c, TaskExit::sleep, prcslp, wake)) return 1;
     gsp_push(c, wake);
     c->pc = prcslp;
     return 1;
@@ -154,6 +155,7 @@ struct LoopSleep { uint32_t prclsp; };
 inline int sleep(gsp_t *c, LoopSleep loop, uint32_t ticks, uint32_t wake)
 {
     c->r[A0] = ticks;
+    if (c->running_slice == GSP_DIRECT_TASK && publish_task_yield(c, TaskExit::loop_sleep, loop.prclsp, wake)) return 1;
     c->r[A7] = wake;
     c->pc = loop.prclsp;
     return 1;
@@ -162,6 +164,7 @@ inline int sleep(gsp_t *c, LoopSleep loop, uint32_t ticks, uint32_t wake)
 // The process ends (DIE: JAUC SUCIDE). Ends the native entry: its return value.
 inline int die(gsp_t *c, uint32_t sucide)
 {
+    if (c->running_slice == GSP_DIRECT_TASK && publish_task_yield(c, TaskExit::end, sucide)) return 1;
     c->pc = sucide;
     return 1;
 }

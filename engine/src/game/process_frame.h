@@ -15,6 +15,12 @@ struct ScreenTransition {
     uint32_t wait_slot;
 };
 
+enum class TaskExit { sleep, loop_sleep, end };
+struct TaskYield {
+    TaskExit kind;
+    uint32_t wake;
+};
+
 // Current owner of the main process pass. RAM stack depth remains visible to the RNG.
 struct ProcessFrame {
     enum Phase { disabled, external, starting, dispatching, waiting };
@@ -24,8 +30,8 @@ struct ProcessFrame {
     // A screen can wait inside a running process while the main queue still owns its stack slot.
     std::optional<uint32_t> display_timer;
     std::optional<ScreenTransition> transition;
-    // Only live between a directly invoked task returning sleep and its scheduler consuming it.
-    std::optional<uint32_t> requested_wake;
+    // Only live while a directly invoked task hands control back to its scheduler.
+    std::optional<TaskYield> yielded;
 
     bool owns_queue() const { return phase == dispatching || phase == waiting; }
 };

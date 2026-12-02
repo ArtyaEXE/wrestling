@@ -3,6 +3,7 @@
 
 namespace wwf::game {
 void bind_process_lists(const Symbols &s);
+void initialize_process_lists(gsp_t *c);
 uint32_t find_other_process(gsp_t *c, uint32_t id, uint32_t mask);
 bool insert_process_before(gsp_t *c);
 bool create_special_process(gsp_t *c);

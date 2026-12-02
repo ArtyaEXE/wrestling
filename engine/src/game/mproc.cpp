@@ -6,7 +6,7 @@
 namespace wwf::game {
 namespace {
 namespace P = eq::mproc;
-struct { uint32_t active, free, special_free, special_start, error; } lists;
+struct { uint32_t active, free, special_free, normal_start, special_start, error; } lists;
 native::Probe asleep("PRCSLP: a process sleeps"), waiting("prcd1: a process still asleep"),
     awake("prcd1: a process wakes (jump a7)"), end_of_list("prcd1: end of the list"),
     dying("SUCIDE: a process dies"), special("SUCIDE: a special process"), missing("SUCIDE: not found");
@@ -383,9 +383,29 @@ bool transfer_process(gsp_t *c)
     return initialize_process(c) && restore_creator_stack(c);
 }
 
+void initialize_process_lists(gsp_t *c)
+{
+    const auto link_pool = [c](uint32_t head, uint32_t slot, unsigned count, uint32_t stride) {
+        wr_long(c, head, slot);
+        for (unsigned i = 1; i < count; ++i) {
+            wr_long(c, slot, slot + stride);
+            slot += stride;
+        }
+        wr_long(c, slot, 0);
+        return slot;
+    };
+
+    c->r[A13] = lists.active;  // The first tasks are inserted after this list head.
+    wr_long(c, lists.active, 0);
+    link_pool(lists.free, lists.normal_start, P::NPROC, P::PRCSIZ);
+    c->r[A14] = link_pool(lists.special_free, lists.special_start, P::SNPROC, P::SPRCSIZ);
+    c->r[A1] = gsp_add(c, c->r[A14], P::SPRCSIZ, 0);
+    c->r[A0] = c->r[B0] = 0;
+}
+
 void bind_process_lists(const Symbols &s)
 {
-    lists = {s("ACTIVE"), s("FREE"), s("SFREE"), s("SPRCSTR"), s("ERRORLOG")};
+    lists = {s("ACTIVE"), s("FREE"), s("SFREE"), s("PRCSTR"), s("SPRCSTR"), s("ERRORLOG")};
 }
 
 bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)

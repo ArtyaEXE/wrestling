@@ -131,14 +131,20 @@ bool getlife(gsp_t *c)
 }
 
 // Away from the attacker: a2 to the right if the attacker is on his left, else negated (cmp a0,a1 / jrgt).
+bool victim_is_right(gsp_t *c)
+{
+    auto &r = c->r;
+    r[A0] = rd_word(c, r[A10] + P::OBJ_XPOSINT);
+    r[A1] = my(c, P::OBJ_XPOSINT);
+    gsp_sub(c, r[A1], r[A0], 0);
+    return !(c->n ^ c->v) && !c->z;
+}
+
 void away_x(gsp_t *c, uint32_t speed)
 {
     auto &r = c->r;
     r[A2] = speed;
-    r[A0] = rd_word(c, r[A10] + P::OBJ_XPOSINT);
-    r[A1] = my(c, P::OBJ_XPOSINT);
-    gsp_sub(c, r[A1], r[A0], 0);
-    if (!(!(c->n ^ c->v) && !c->z)) {
+    if (!victim_is_right(c)) {
         native::hit(p_left);
         r[A2] = gsp_sub(c, 0, r[A2], 0);
     }
@@ -1147,7 +1153,13 @@ bool hit_ontbukl(gsp_t *c)
     if (!anim1a(c)) return false;
     setmode(c, P::MODE_INAIR);
     wr_word(c, r[A13] + P::STATUS_FLAGS, r[A14] = my(c, P::STATUS_FLAGS) | P::M_DEAD_ANIM);
-    away_x(c, 0x00040000u);
+    // REACT1 loads both velocities as immediates, preserving carry from the position comparison.
+    r[A2] = 0x00040000u;
+    if (!victim_is_right(c)) {
+        native::hit(p_left);
+        r[A2] = 0xfffc0000u;
+    }
+    wr_long(c, r[A13] + P::OBJ_XVEL, r[A2]);
     wr_long(c, r[A13] + P::OBJ_YVEL, r[A2] = 0x00060000u);
     return collis_off(c);
 }

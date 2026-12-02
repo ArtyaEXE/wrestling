@@ -114,6 +114,8 @@ add_custom_target(check_championship_no_modules
   COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:bench_free_play_no_modules>
           -DCHAMPIONSHIP=ON -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/match_outcomes.cmake"
   DEPENDS wwf_engine bench_free_play_no_modules VERBATIM)
+add_subdirectory(indirect_routes)
+
 # Reuse the championship controller route, then enter a score and reopen each side's own CMOS.
 function(add_record_and_screens_bench)
   include("${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/championship.cmake")
@@ -224,7 +226,7 @@ module_bench(wrestler_hit resolution)
 # Observe the partner links on entry to the original REACT1 cleanup and reactions, and on both machines at the
 # WRESTLE2's ditch_getup_meter. COLLIS supplies the reference observation before collision is disabled.
 add_library(bench_react1 OBJECT "${WWF_XLAT_DIR}/gsp_REACT1.c" "${WWF_XLAT_DIR}/gsp_COLLIS.c"
-            "${WWF_XLAT_DIR}/gsp_WRESTLE2.c")
+            "${WWF_XLAT_DIR}/gsp_WRESTLE2.c" "${WWF_XLAT_DIR}/gsp_GETUP.c")
 target_include_directories(bench_react1 PRIVATE "${PROJECT_SOURCE_DIR}/src/machine")
 target_compile_definitions(bench_react1 PRIVATE GSP_TRACE)
 target_sources(bench_wrestler_hit PRIVATE $<TARGET_OBJECTS:bench_react1>)

@@ -14,7 +14,7 @@ namespace P = eq::plyr;
 namespace L = eq::lifebar_asm;
 struct Observation {
     // the original's REACT1 only (the candidate's cleanup and reactions are C++)
-    unsigned cleanups = 0, turnbuckles = 0, punches = 0;
+    unsigned cleanups = 0, turnbuckles = 0, punches = 0, recoveries = 0;
     // Ditch is observed on both machines. The reference also reports the first collision disable.
     unsigned ditches = 0, reaction_ends = 0;
     bool links_valid = true;
@@ -22,13 +22,14 @@ struct Observation {
     uint32_t pending = 0;
 };
 Observation *obs;
-uint32_t cleanup, turnbuckle, punch, ditch, collis_off, damage;
+uint32_t cleanup, turnbuckle, punch, ditch, collis_off, damage, getup;
 }
 
 // The reference exposes its reaction entries through the instruction trace. The candidate's
 // direct C++ collision disable is observable in the attacker's MODE_CHECKHIT bit.
 extern "C" void gsp_trace_insn(gsp_t *c, uint32_t pc)
 {
+    if (pc == getup) { ++obs->recoveries; return; }
     if (pc != cleanup && pc != turnbuckle && pc != punch && pc != ditch && pc != collis_off) return;
     const auto attacker = c->r[A10], victim = c->r[A13];
     obs->links_valid &= rd_long(c, attacker + P::WHOIHIT) == victim && rd_long(c, victim + P::WHOHITME) == attacker;
@@ -52,10 +53,17 @@ int check_resolution()
     cleanup = sym("hit_stuff"); turnbuckle = sym("hit_ontbukl"); punch = sym("hit_punch");
     ditch = sym("ditch_getup_meter"); collis_off = sym("wres_collis_off");
     damage = sym("hit_damage_pending");
+    getup = sym("set_getup_time");
     const auto initial = original.ram;
     enum Trial { normal, run_hit, run_miss, guard, stomp, elbow, corner, puppet, puppet2, head_grab, hitcheck,
                  recent_50, recent_51, special, expired, large_special, ordinary_risk, taunt, already_hit,
-                 no_life_run, separate_after_contact, count };
+                 no_life_run, separate_after_contact, flykick, high_attack_cases };
+    // The recovery table ends at 47. The optional long for attack 53, 54 or 55
+    // would be non-code. Exercise the actual hit dispatch and observe the GETUP entry.
+    const uint32_t high_attacks[] = {P::AMODE_PUPPET_NOFLAIL, P::AMODE_PUPPET_TOSS, P::AMODE_NAPALM};
+    const uint32_t victim_modes[] = {P::MODE_NORMAL, P::MODE_BLOCK, P::MODE_ONTURNBKL, P::MODE_ONGROUND, P::MODE_DEAD};
+    constexpr int mode_count = sizeof(victim_modes) / sizeof(victim_modes[0]);
+    constexpr int count = high_attack_cases + mode_count * (sizeof(high_attacks) / sizeof(high_attacks[0]));
     unsigned cases = 0;
     for (unsigned side : {0u, 1u}) for (unsigned id : {0u, 2u, 3u, 8u}) for (int t = 0; t < count; ++t) {
         Observation observations[2];
@@ -96,6 +104,7 @@ int check_resolution()
             case run_hit: case no_life_run: attack = P::AMODE_RUN; break;
             // a running victim: the cleanup ditches his getup meter (none here), where the bench moves him away
             case separate_after_contact: attack = P::AMODE_RUN; mode = P::MODE_RUNNING; break;
+            case flykick: attack = P::AMODE_FLYKICK; break;
             case guard: mode = P::MODE_BLOCK; break;
             case stomp: mode = P::MODE_BLOCK; attack = P::AMODE_BSTOMP; break;
             case elbow: mode = P::MODE_BLOCK; attack = P::AMODE_BLBOWDROP; break;
@@ -113,6 +122,10 @@ int check_resolution()
             }
             wr_word(&c, attacker + P::ANIMODE, eq::anim::MODE_CHECKHIT);
             wr_word(&c, attacker + P::RISK, risk);
+            if (t >= high_attack_cases) {
+                attack = high_attacks[(t - high_attack_cases) / mode_count];
+                mode = victim_modes[(t - high_attack_cases) % mode_count];
+            }
             wr_word(&c, attacker + P::ATTACK_MODE, attack);
             wr_word(&c, victim + P::PLYRMODE, mode);
             wr_word(&c, victim + P::OBJ_ZPOSINT, separation);
@@ -142,7 +155,15 @@ int check_resolution()
                 }
             } else {
                 const bool rejected = t == run_miss;
-                if (!obs->links_valid || obs->cleanups != unsigned(!rejected) || obs->turnbuckles != unsigned(t == corner) ||
+                if (t == flykick && !obs->recoveries) {
+                    std::fprintf(stderr, "flykick positive control missed GETUP (side %u, id %u)\n", side, id);
+                    return 1;
+                }
+                if (t >= high_attack_cases && obs->recoveries) {
+                    std::fprintf(stderr, "attack %u, victim mode %u entered GETUP\n", attack, mode);
+                    return 1;
+                }
+                if (!obs->links_valid || obs->cleanups != unsigned(!rejected) || obs->turnbuckles != unsigned(t == corner || (t >= high_attack_cases && mode == P::MODE_ONTURNBKL)) ||
                     obs->ditches != unsigned(t == separate_after_contact) ||
                     (rejected && (rd_long(&c, attacker + P::WHOIHIT) != attacker || rd_long(&c, victim + P::WHOHITME) != victim)) ||
                     (!rejected && rd_long(&c, attacker + P::LAST_HIT_TIME) != clock) ||
@@ -154,7 +175,9 @@ int check_resolution()
         }
         const auto &a = observations[0], &b = observations[1];
         if (!b.links_valid || a.ditches != b.ditches || !machine_comparison::same(original,candidate) || sound[0].writes != sound[1].writes) {
-            std::fprintf(stderr,"wrestler_hit mismatch side %u id %u trial %d\n", side,id,t);
+            std::fprintf(stderr,"wrestler_hit mismatch side %u id %u trial %d: ST %08x/%08x, links %d, ditches %u/%u, sounds %zu/%zu, clock %u/%u\n",
+                         side, id, t, gsp_get_st(&original.cpu), gsp_get_st(&candidate.cpu), b.links_valid,
+                         a.ditches, b.ditches, sound[0].writes.size(), sound[1].writes.size(), original.hcount_seed, candidate.hcount_seed);
             return 1;
         }
         ++cases;

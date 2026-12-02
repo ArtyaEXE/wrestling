@@ -2,6 +2,7 @@
 
 Run after building wwf_engine. No match, input script or saved profile is required.
 """
+import argparse
 import collections
 import csv
 import hashlib
@@ -169,8 +170,8 @@ def write_map(asm, build, out):
                 if st.kind != 'data':
                     continue
                 directive, operands = st.arg
-                if directive == '.word' and 'SEQ' in mod.name.upper():
-                    if operands and mod.eval_expr(operands[-1], st.idx) & 0xffff == xmoves.ANI_CODE:
+                if directive == '.word' and operands and ('SEQ' in mod.name.upper() or operands[-1].upper() == 'ANI_CODE'):
+                    if mod.eval_expr(operands[-1], st.idx) & 0xffff == xmoves.ANI_CODE:
                         callback_at = pc + st.size
                 if directive != '.long':
                     continue
@@ -253,8 +254,11 @@ def write_indexes(out, rom):
 
 
 def main():
-    build = ROOT / 'build/engine'
-    out = ROOT / 'build/source-map'
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--build', type=Path, default=ROOT / 'build/engine')
+    parser.add_argument('--out', type=Path, default=ROOT / 'build/source-map')
+    args = parser.parse_args()
+    build, out = args.build.resolve(), args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     asm = xasm.assemble(extras=str(ROOT / 'tools/xlat/fixes.txt'))
     rom, _ = xasm.image(asm)

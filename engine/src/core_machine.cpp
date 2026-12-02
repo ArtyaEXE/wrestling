@@ -105,7 +105,11 @@ struct Core::Impl {
     uint32_t idle_lp2 = 0, idle_dirqw = 0;
     bool frame_until_idle = true;
     uint64_t stretched = 0;  // chunks the frames were stretched by
-    bool idle(uint32_t pc) const { return pc == idle_lp2 || pc == idle_dirqw; }
+    bool idle() const
+    {
+        if (m.process_frame.phase == game::ProcessFrame::waiting) return true;
+        return m.cpu.pc == idle_lp2 || m.cpu.pc == idle_dirqw;
+    }
     // the power-on's "press a button" wait (DIAG CTMP1 and the fudge_switches it calls): run_frame skips its periods
     uint32_t poll_lo = 0, poll_hi = 0, fudge_lo = 0, fudge_hi = 0;
     bool polling(uint32_t pc) const { return (pc >= poll_lo && pc < poll_hi) || (pc >= fudge_lo && pc < fudge_hi); }
@@ -406,6 +410,10 @@ bool run_frame(Core::Impl &impl)
         for (const uint32_t a : {impl.pu1_addr, impl.pu2_addr}) gsp_wr(c, a, 32, gsp_rd(c, a, 32) | impl.powerup_flags);
     m.vcount_base = static_cast<int32_t>(static_cast<int64_t>(m.frame_insns) * di_line / machine::kLinesPerFrame);
     c->io[0x12] |= GSP_INT_DI;
+    auto &frame = m.process_frame;
+    const bool queue_waited = frame.phase == game::ProcessFrame::waiting;
+    if (queue_waited) frame.phase = game::ProcessFrame::dispatching;
+    bool irq_returned = false;
     int32_t budget = m.frame_insns;
     if (impl.dirq_addr && (c->st_rest & GSP_ST_IE) && (c->io[0x11] & GSP_INT_DI) &&
         !(c->io[0x11] & c->io[0x12] & GSP_INT_HI)) {
@@ -413,14 +421,20 @@ bool run_frame(Core::Impl &impl)
         gsp_trap(c, 10, c->pc);
         if (c->pc == impl.dirq_addr) {
             impl.dirq_taken++;
-            game::frame_interrupt(c);
+            irq_returned = game::handle_frame_interrupt(c);
         }
+        c->executed += static_cast<uint64_t>(budget - c->budget);
+        budget = c->budget;
+    }
+    if (queue_waited && irq_returned && budget > 0 && !c->stop && !gsp_irq_ready(c) && !c->trace && !c->block_profile) {
+        c->budget = budget;
+        game::resume_frame_queue(c);
         c->executed += static_cast<uint64_t>(budget - c->budget);
         budget = c->budget;
     }
     if (budget > 0) gsp_run(c, budget);
     if (c->stop) return false;
-    if (!impl.idle(c->pc)) {  // (interrupts off too: start-up, the self-test - the interrupt waits for them)
+    if (!impl.idle()) {  // (interrupts off too: start-up, the self-test - the interrupt waits for them)
         const int32_t chunk = kStretchChunk;
         // The power-on's "press a button" wait (CMOS_WAIT: DIAG CTMP1 calling fudge_switches) polls the switches with
         // interrupts off, so each of its frames runs to kStretchMax. The loop writes nothing but the watchdog and
@@ -445,7 +459,7 @@ bool run_frame(Core::Impl &impl)
             p.budget = c->budget;
             return p;
         };
-        for (int64_t spent = 0; spent < kStretchMax && !impl.idle(c->pc); spent += chunk) {
+        for (int64_t spent = 0; spent < kStretchMax && !impl.idle(); spent += chunk) {
             const int64_t used = static_cast<int64_t>(m.frame_insns) - c->budget + m.vcount_base;
             m.vcount_base = static_cast<int32_t>(used - (m.frame_insns - chunk));
             impl.stretched++;
@@ -603,6 +617,12 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
         std::sort(impl.game_skip.begin(), impl.game_skip.end());
     }
     impl.frame_until_idle = !cfg.fixed_frame;
+    m.process_frame = {};
+    if (cfg.natives && cfg.free_play && cfg.skip_selftest && impl.frame_until_idle) {
+        m.process_frame.phase = game::ProcessFrame::external;
+        m.process_frame.legacy_return = m.symbol("WRESTLE::mainlp.after_process_dispatch");
+        if (!m.process_frame.legacy_return) { error = "missing main process continuation"; return false; }
+    }
     impl.idle_dirqw = m.symbol("dirqwlp");
     if (const uint32_t pd = m.symbol("process_dispatch"))
         for (const auto &[a, name] : impl.by_addr)
@@ -834,7 +854,7 @@ uint64_t Core::state_hash() const
     const machine::Machine &m = impl_->m;
     const gsp_t &c = m.cpu;
     uint64_t h = 0xCBF29CE484222325ull;
-    h = mix(h, m.ram.data(), machine::kRamBytes);
+    m.visit_snapshot_ram([&](const void *bytes, size_t n) { h = mix(h, bytes, n); });
     h = mix(h, m.cmos.data(), machine::kCmosBytes);
     h = mix(h, c.r, sizeof c.r);
     h = mix(h, &c.pc, sizeof c.pc);
@@ -1083,7 +1103,17 @@ bool Core::load_state(const std::string &path)
         return false;
     impl_->sound_bytes.resize(n);
     if (!get(impl_->sound_bytes.data(), n * sizeof(int))) return false;
-    const auto &m = impl_->m;
+    auto &m = impl_->m;
+    auto &frame = m.process_frame;
+    if (frame.phase != game::ProcessFrame::disabled) {
+        frame.phase = game::ProcessFrame::external;
+        const auto slot = m.cpu.r[game::SP];
+        if (m.cpu.pc == impl_->idle_lp2 && slot >= machine::kRamBase && slot <= machine::kRamEnd - 32 &&
+            !(slot & 31) && game::rd_long(&m.cpu, slot) == frame.legacy_return) {
+            frame.phase = game::ProcessFrame::waiting;
+            frame.return_slot = slot;
+        }
+    }
     // A free-play save at the process scheduler's frame wait has already left board startup.
     if (m.free_play && m.skip_selftest && impl_->idle_lp2 && m.cpu.pc == impl_->idle_lp2)
         finish_intro_trace(*impl_);

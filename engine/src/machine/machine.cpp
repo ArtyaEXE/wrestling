@@ -323,7 +323,7 @@ bool Machine::save_state(const std::string &path, const std::string &extra) cons
     put(&pic_out, 1);
     put(&frames, 8);
     put(&hcount_seed, 4);
-    put(ram.data(), ram.size());
+    visit_snapshot_ram(put);
     put(fb.data(), fb.size() * 2);
     put(colram.data(), colram.size() * 2);
     put(cmos.data(), cmos.size());

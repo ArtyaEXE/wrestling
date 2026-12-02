@@ -245,7 +245,7 @@ void sample_switch_stack(gsp_t *c)
     wr_long(c, switches.cursor, cursor);
 }
 
-int frame_interrupt(gsp_t *c)
+bool handle_frame_interrupt(gsp_t *c)
 {
     native::hit(interrupt);
     for (unsigned i : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 11u}) gsp_push(c, c->r[B0 + i]);
@@ -262,14 +262,20 @@ int frame_interrupt(gsp_t *c)
     wr_word(c, hw::DPYCTL, hw::NIL | hw::DXV | hw::SRT | 16u);
     c->r[A2] = gsp_rd(c, 510u * eq::sys::SCRN_PTCH, 8); // Restart shift-register transfer at the erase line.
     gsp_push(c, frame.after_switch);
-    if (!gsp_service_interrupt(c, frame.switch_entry)) return 1;
+    if (!gsp_service_interrupt(c, frame.switch_entry)) return false;
     sample_switch_stack(c);
     gsp_pop(c);
-    if (!update_video(c, mode) || !tick_60hz(c)) return 1;
+    if (!update_video(c, mode) || !tick_60hz(c)) return false;
     for (int i = A14; i >= A0; --i) c->r[i] = gsp_pop(c);
     for (unsigned i : {11u, 7u, 6u, 5u, 4u, 3u, 2u, 1u, 0u}) c->r[B0 + i] = gsp_pop(c);
     gsp_set_st(c, gsp_pop(c));
     c->pc = gsp_pop(c);
+    return true;
+}
+
+int frame_interrupt(gsp_t *c)
+{
+    handle_frame_interrupt(c);
     return 1;
 }
 

@@ -26,6 +26,57 @@ CoreConfig config(bool cpp)
     cfg.natives = cpp;
     return cfg;
 }
+
+bool check_free_play_frame()
+{
+    constexpr unsigned ticks = 35;
+    constexpr uint32_t poison = 0x13579bdf;
+    std::array<uint64_t, ticks> expected{};
+    std::array<const char *, 2> snapshots = {"frame_reference.state", "frame_player.state"};
+    unsigned saved = ticks;
+    for (bool cpp : {false, true}) {
+        machine::Machine inspect;
+        std::string error;
+        Core game;
+        auto cfg = config(cpp);
+        cfg.free_play = cfg.skip_selftest = true;
+        if (!inspect.init("../../xlat", error) || !game.init(cfg, error)) return false;
+        for (unsigned f = 0; f < ticks; ++f) {
+            if (!game.step(input(f))) return false;
+            if (cpp && expected[f] != game.game_hash()) return false;
+            expected[f] = game.game_hash();
+            if (f < 12 || (cpp ? f != saved : saved < ticks)) continue;
+            const auto file = snapshots[cpp];
+            if (!game.save_state(file) || !inspect.load_state(file)) return false;
+            if (inspect.cpu.pc != game.symbol("__blk2#lp2")) {
+                if (cpp) return false;
+                continue;
+            }
+            saved = f;
+            const auto slot = inspect.cpu.r[game::SP];
+            if (cpp) {
+                const auto full_hash = game.state_hash();
+                game.poke32(slot, poison);
+                if (game.state_hash() != full_hash || !game.save_state(file) || game.peek32(slot) != poison) return false;
+            }
+        }
+    }
+    if (saved >= ticks - 1) return false;
+    for (auto file : snapshots) {
+        for (bool cpp : {false, true}) {
+            Core game;
+            auto cfg = config(cpp);
+            cfg.free_play = cfg.skip_selftest = true;
+            std::string error;
+            if (!game.init(cfg, error) || !game.load_state(file)) return false;
+            for (unsigned f = saved + 1; f < ticks; ++f)
+                if (!game.step(input(f)) || game.game_hash() != expected[f]) return false;
+        }
+        std::remove(file);
+    }
+    std::printf("Free-play queue ignored the overwritten return word; saves from frame %u resumed on both players\n", saved);
+    return true;
+}
 }
 
 int check_main_loop()
@@ -83,5 +134,5 @@ int check_main_loop()
         std::remove(snapshot);
     }
     std::puts("Main loop returned through the saved dispatch frame in all four combinations; twelve ticks matched");
-    return 0;
+    return check_free_play_frame() ? 0 : 1;
 }

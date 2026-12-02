@@ -4,11 +4,13 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <string>
 #include <vector>
 
 #include "cpu/gsp.h"
+#include "game/process_frame.h"
 
 namespace wwf::machine {
 
@@ -29,6 +31,7 @@ constexpr int kLinesPerFrame = 289;          // the arcade's frame (MAME midwuni
 
 struct Machine {
     gsp_t cpu{};
+    game::ProcessFrame process_frame;
     std::vector<uint8_t> rom, ram, cmos;
     std::vector<uint16_t> fb;       // the bitmap: palette << 8 | color index
     std::vector<uint16_t> colram;   // xRRRRRGGGGGBBBBB
@@ -85,6 +88,24 @@ struct Machine {
     // ROM image and symbols from prog_dir (rom.bin, symbols.txt: the translator's output). False + error.
     bool init(const std::string &prog_dir, std::string &error);
     uint32_t symbol(const std::string &name) const;
+    // Keep the historical RAM image for snapshots and full-state hashes. Eight-byte
+    // boundaries also preserve the hash's word grouping without copying the RAM.
+    template<class Write> void visit_snapshot_ram(Write write) const
+    {
+        if (!process_frame.owns_queue()) {
+            write(ram.data(), ram.size());
+            return;
+        }
+        const size_t offset = (process_frame.return_slot - kRamBase) / 8;
+        const size_t base = offset & ~size_t(7);
+        uint8_t word[8];
+        std::memcpy(word, ram.data() + base, sizeof word);
+        for (unsigned i = 0; i < 4; ++i)
+            word[offset - base + i] = uint8_t(process_frame.legacy_return >> (8 * i));
+        write(ram.data(), base);
+        write(word, sizeof word);
+        write(ram.data() + base + sizeof word, ram.size() - base - sizeof word);
+    }
     // `extra`: the caller's own state, after the machine's
     bool save_state(const std::string &path, const std::string &extra = {}) const;
     bool load_state(const std::string &path, std::string *extra = nullptr);

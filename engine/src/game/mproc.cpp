@@ -1,5 +1,6 @@
 // MPROC.ASM: a sleeping process keeps its resume PC, four locals and its own stack pointer in its slot.
 #include "game/mproc.h"
+#include "machine/machine.h"
 #include "game/cmos.h"
 #include "game/sound_tick.h"
 #include "xlat/eq.h"
@@ -31,6 +32,7 @@ bool can_resume_task(const gsp_t *c)
     return c->running_slice && c->budget > 0 && !c->stop && !gsp_irq_ready(c) && !c->trace && !c->block_profile;
 }
 
+native::Probe frame_end("frame: process queue completed directly"), frame_resume("frame: resumed queue after display interrupt");
 enum class Allocation { after, before, special };
 
 void save_context(gsp_t *c, uint32_t slot)
@@ -293,8 +295,17 @@ int update_uptime(gsp_t *c)
 int begin_main_loop(gsp_t *c)
 {
     native::hit(main_tick);
-    // This guest return word survives any number of process sleeps and is part of existing snapshots.
-    gsp_push(c, main_loop.after_dispatch);
+    auto &frame = machine::machine_of(c)->process_frame;
+    const auto sp = c->r[SP];
+    if (frame.phase != ProcessFrame::disabled && sp >= machine::kRamBase + 32 &&
+        sp <= machine::kRamEnd && !(sp & 31)) {
+        frame.phase = ProcessFrame::dispatching;
+        c->r[SP] -= 32;
+        frame.return_slot = c->r[SP];
+    } else {
+        if (frame.owns_queue()) frame.phase = ProcessFrame::external;
+        gsp_push(c, main_loop.after_dispatch);
+    }
     return begin_process_tick(c);
 }
 
@@ -336,6 +347,14 @@ bool dispatch_next(gsp_t *c)
     native::hit(end_of_list);
     GSP_NZ(c, slot);
     c->v = 0;
+    auto &frame = machine::machine_of(c)->process_frame;
+    if (frame.owns_queue() && c->r[SP] == frame.return_slot) {
+        frame.phase = ProcessFrame::external;
+        c->r[SP] += 32;
+        native::hit(frame_end);
+        finish_main_tick(c);
+        return false;
+    }
     returns(c);
     if (c->pc == main_loop.after_dispatch) {
         finish_main_tick(c);
@@ -347,11 +366,15 @@ bool dispatch_next(gsp_t *c)
 namespace {
 int resume_process_tick(gsp_t *c)
 {
+    auto &frame = machine::machine_of(c)->process_frame;
+    if (frame.phase == ProcessFrame::waiting) frame.phase = ProcessFrame::dispatching;
     c->r[A0] = rd_word(c, timer.elapsed);
     GSP_NZ(c, c->r[A0]);
     c->v = 0;
     if (!c->r[A0]) {
         native::hit(display_wait);
+        if (frame.phase == ProcessFrame::dispatching && c->r[SP] == frame.return_slot)
+            frame.phase = ProcessFrame::waiting;
         gsp_wait_for_interrupt(c, queue.wait);
         return 1;
     }
@@ -359,6 +382,16 @@ int resume_process_tick(gsp_t *c)
     return 1;
 }
 } // namespace
+
+void resume_frame_queue(gsp_t *c)
+{
+    native::hit(frame_resume);
+    c->hist[c->hist_pos++ & 63] = queue.wait;
+    const int previous_slice = c->running_slice;
+    c->running_slice = 1;
+    resume_process_tick(c);
+    c->running_slice = previous_slice;
+}
 
 int begin_process_tick(gsp_t *c)
 {

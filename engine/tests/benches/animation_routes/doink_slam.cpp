@@ -36,7 +36,9 @@ int check_doink_slam()
             wr_word(&c, script + 48, 0x8049);
             if (!call(&c, start)) return 1;
             const auto *handler = gsp_native_find(start);
-            if ((cpp && (!handler || !handler->calls)) || (!cpp && visits != 1)) return 1;
+            const auto *voice = gsp_native_find(callback);
+            if (cpp && (!handler || !handler->calls || !voice || !voice->calls || visits)) return 1;
+            if (!cpp && visits != 1) return 1;
             std::printf("Doink repeat %u, native %u, translated callback entries %u, sound writes %zu\n",
                         repeat, unsigned(cpp), visits, outputs[cpp].writes.size());
         }

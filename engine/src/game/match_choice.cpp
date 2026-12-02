@@ -72,8 +72,8 @@ bool register_match_choice(const SymbolLookup &sym, std::string &error)
     choice = {{s("p1sel"), s("p2sel")}, s("PRCSLP"), s("flash_pcurs"), s("PROGRESS::__blk462.do_hi.wake")};
     const auto entry = s("ind_select");
     if (!error.empty()) return false;
-    if (!gsp_native_register(entry, 1, start_independent_choice, "ind_select") ||
-        !gsp_native_register(choice.wake, 1, poll_choices, "ind_select: read choices")) {
+    if (!gsp_native_register_entry(entry, start_independent_choice, "ind_select") ||
+        !gsp_native_register_entry(choice.wake, poll_choices, "ind_select: read choices")) {
         error = "cannot register independent match selection";
         return false;
     }

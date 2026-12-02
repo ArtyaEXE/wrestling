@@ -484,8 +484,8 @@ bool register_display_dma(const SymbolLookup &sym, std::string &error)
     const auto clear = s("clear_objs"), zero = s("ZERO_BITS");
     if (!error.empty()) return false;
     if (!gsp_native_register(enqueue, 1, [](gsp_t *c) { queue_unscaled_draw(c); return returns(c); }, "QDMAN") ||
-        !gsp_native_register(red, 1, [](gsp_t *c) { flash_wrestling_screen(c, FlashColor::red); return returns(c); }, "flash_red") ||
-        !gsp_native_register(white, 1, [](gsp_t *c) { flash_wrestling_screen(c, FlashColor::white); return returns(c); }, "flash_white") ||
+        !gsp_native_register_entry(red, [](gsp_t *c) { flash_wrestling_screen(c, FlashColor::red); return returns(c); }, "flash_red") ||
+        !gsp_native_register_entry(white, [](gsp_t *c) { flash_wrestling_screen(c, FlashColor::white); return returns(c); }, "flash_white") ||
         !gsp_native_register(clear, 1, [](gsp_t *c) { clear_display_objects(c); return returns(c); }, "clear_objs") ||
         !gsp_native_register(zero, 1, [](gsp_t *c) { clear_background_bits(c, reset.bits); return returns(c); }, "ZERO_BITS") ||
         !gsp_native_register(display, 1, [](gsp_t *c) { return draw_display_frame(c) ? returns(c) : 1; }, "DISPLAY") ||

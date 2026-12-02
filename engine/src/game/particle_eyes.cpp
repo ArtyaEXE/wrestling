@@ -104,8 +104,8 @@ bool register_particle_eyes(const SymbolLookup &sym, std::string &error)
     const auto start = s("DO_EYES");
     if (!error.empty()) return false;
     if (!gsp_native_register(start, 1, [](gsp_t *c){ return scatter_eyes(c) ? returns(c) : 1; }, "DO_EYES") ||
-        !gsp_native_register(eyes.child, 1, start_eye, "CREATE_EYES") ||
-        !gsp_native_register(eyes.wake, 1, tick_eye, "CREATE_EYES wake")) {
+        !gsp_native_register_entry(eyes.child, start_eye, "CREATE_EYES") ||
+        !gsp_native_register_entry(eyes.wake, tick_eye, "CREATE_EYES wake")) {
         error = "cannot register eye particles";
         return false;
     }

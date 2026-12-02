@@ -102,9 +102,9 @@ bool register_rope_commands(const SymbolLookup &sym,std::string &error)
     bind_rope_commands(s);
     const auto cmd=s("rope_command"), z=s("set_rope_z"), shake=s("shake_all_ropes");
     if (!error.empty()) return false;
-    if (!gsp_native_register(shake,1,[](gsp_t *c){return shake_all_ropes(c) ? returns(c) : 1;},"shake_all_ropes") ||
-        !gsp_native_register(cmd,1,[](gsp_t *c){return send_rope_command(c) ? returns(c) : 1;},"rope_command") ||
-        !gsp_native_register(z,1,[](gsp_t *c){set_rope_depth(c); return returns(c);},"set_rope_z")) {
+    if (!gsp_native_register_entry(shake,[](gsp_t *c){return shake_all_ropes(c) ? returns(c) : 1;},"shake_all_ropes") ||
+        !gsp_native_register_entry(cmd,[](gsp_t *c){return send_rope_command(c) ? returns(c) : 1;},"rope_command") ||
+        !gsp_native_register_entry(z,[](gsp_t *c){set_rope_depth(c); return returns(c);},"set_rope_z")) {
         error="cannot register rope commands";
         return false;
     }

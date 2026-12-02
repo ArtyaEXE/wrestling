@@ -9,6 +9,7 @@ namespace {
 struct {
     uint32_t wail, scream, no, choke, endless, round, sleep, die, swear, dummy, wake;
     uint32_t push[5], shocking_wake, block, flame, blocked, pin_clips, pin_proc, pin_wake;
+    uint32_t bone_clips, heard_proc, heard_wake, slam, rug;
 } sounds;
 
 uint32_t draw(gsp_t *c, uint32_t last)
@@ -95,6 +96,29 @@ int hit_effect(gsp_t *c)
     return call_cpp<play_sound_effect>(c) ? returns(c) : 1;
 }
 
+int bone_break(gsp_t *c)
+{
+    const auto clip = rd_word(c, sounds.bone_clips + 16 * draw(c, 2));
+    if (!call_cpp<play_sound_effect>(c, {{A0, clip}})) return 1;
+    if (c->c && !create(c, 0, sounds.heard_proc)) return 1;
+    return returns(c);
+}
+
+int repeated_hit_voice(gsp_t *c, bool doink)
+{
+    auto &r = c->r;
+    r[A14] = rd_word(c, r[A13] + eq::plyr::RPT_COUNT);
+    if (doink && r[A14] <= 1) {
+        r[A14] = 0;
+        return call_cpp<play_sound_effect>(c, {{A0, 0x218}}) ? returns(c) : 1;
+    }
+    r[A14] = gsp_sub(c, r[A14], 1, 0);
+    gsp_sub(c, r[A14], 4, 0);
+    if (c->n == c->v) return returns(c);
+    r[A14] = (doink ? sounds.slam : sounds.rug) + r[A14] * 16;
+    return call_cpp<play_sound_effect>(c, {{A0, rd_word(c, r[A14])}}) ? returns(c) : 1;
+}
+
 template<bool Risk>
 int chance_comment(gsp_t *c)
 {
@@ -115,7 +139,9 @@ bool register_match_sounds(const Symbols &s)
               s("DUMMY_WAIT"), s("DCSSOUND::DUMMY_WAIT.wake"),
               {s("BRET_WHICH"), s("DOINK_WHICH"), s("SHAWN_WHICH"), s("RAZOR_WHICH"), s("LEX_WHICH")},
               s("DCSSOUND::MAYBE_SHOCKING.wake"), s("BLOCK_SOUNDS"), s("FLAME_HIT_SOUNDS"), s("WHICH_BLOCK_SPEECH"),
-              s("WHICH_PIN_HIM"), s("PIN_HIM_PROC"), s("DCSSOUND::NO_NEED_TO_DO_NEXT_ONE.wake")};
+              s("WHICH_PIN_HIM"), s("PIN_HIM_PROC"), s("DCSSOUND::NO_NEED_TO_DO_NEXT_ONE.wake"),
+              s("BONE_BREAK_SOUNDS"), s("DID_YOU_HEAR_THAT_PROC"), s("DCSSOUND::DID_YOU_HEAR_THAT_PROC.wake"),
+              s("DOINK_WHICH_SLAM"), s("RAZOR_RUG_TABLE")};
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"DO_BLOCK_SND", hit_effect<false>}, {"DO_FLAME_HIT_SND", hit_effect<true>},
         {"DO_BLOCKED", [](gsp_t *c) {
@@ -150,6 +176,16 @@ bool register_match_sounds(const Symbols &s)
             return scream(c, c->r[A4]);
         }},
         {"DO_WAIL", wail},
+        {"GOUGE_SOUND", [](gsp_t *c) {
+            return call_cpp<play_sound_effect>(c, {{A0, 0xa9}}) ? returns(c) : 1;
+        }},
+        {"DO_RAZOR_RUG_SPEECH", [](gsp_t *c) { return repeated_hit_voice(c, false); }},
+        {"DO_DOINK_SLAM", [](gsp_t *c) { return repeated_hit_voice(c, true); }},
+        {"CALL_BONE_BREAK", bone_break},
+        {"DID_YOU_HEAR_THAT_PROC", [](gsp_t *c) { return sleep(c, sounds.sleep, 50, sounds.heard_wake); }},
+        {"DCSSOUND::DID_YOU_HEAR_THAT_PROC.wake", [](gsp_t *c) {
+            return call_cpp<add_voice_if_silent>(c, {{A0, eq::sound::DID_YOU_HEAR_THAT}}) ? die(c, sounds.die) : 1;
+        }},
         {"DO_BRET_PUSH", push_speech<0>}, {"DO_DOINK_PUSH", push_speech<1>},
         {"DO_SHAWN_PUSH", push_speech<2>}, {"DO_RAZOR_PUSH", push_speech<3>},
         {"DO_LEX_PUSH", push_speech<4>},

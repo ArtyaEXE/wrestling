@@ -15,7 +15,7 @@ struct {
 } queue;
 struct { uint32_t number, channels; } endless;
 struct { uint32_t matchup, squared, versus, names, p1, p2, players, roster; } lineup;
-uint32_t max_clip, last_voice, last_voice_cursor, average_move;
+uint32_t max_clip, last_voice, last_voice_cursor, average_move, reversal_table;
 struct Commentary {
     const char *event, *process, *table;
     int speaker;
@@ -380,6 +380,21 @@ bool request_if_silent(gsp_t *c)
     return request_speech(c);
 }
 
+int announce_reversal(gsp_t *c)
+{
+    auto &r = c->r;
+    if (!call_cpp<stop_endless_sound>(c)) return 1;
+    save_register(c, r[A8]);
+    r[A5] = observed(c, rd_word(c, r[A8] + eq::plyr::WRESTLERNUM));
+    // The original skips the pull as well as the voice for an invalid slot.
+    if (c->n || !gsp_sub(c, r[A5], 7, 0)) return returns(c);
+    gsp_sub(c, r[A5], 8, 0);
+    if (!(c->z || (c->n ^ c->v))) return returns(c);
+    if (!call_cpp<request_if_silent>(c, {{A2, reversal_table}, {A0, 500}})) return 1;
+    r[A8] = restore_register(c);
+    return returns(c);
+}
+
 int get_up_voice(gsp_t *c)
 {
     auto &r = c->r;
@@ -488,6 +503,7 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
               s("index1"), s("index2"), s("PSTATUS"), s("process_ptrs")};
     const auto intro = s("VINCE_START_GAME");
     average_move = s("PROC_AVERAGE_MOVE");
+    reversal_table = s("REVERSAL");
     const auto average_animation = s("CALL_ANI_AVERAGE_MOVE");
     for (auto &event : events) {
         event.entry = s(event.event);
@@ -520,6 +536,7 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
         }
     }
     const std::pair<const char *, gsp_native_fn> calls[] = {
+        {"DO_REVERSAL", announce_reversal},
         {"MAYBE_GIDDUP", [](gsp_t *c) {
             c->r[A9] = rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM);
             return create(c, 0, speech.get_up) ? returns(c) : 1;

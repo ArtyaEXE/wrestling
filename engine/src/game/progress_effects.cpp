@@ -3,6 +3,7 @@
 #include "game/game.h"
 #include "game/mproc.h"
 #include "game/objects.h"
+#include "game/palette.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -12,7 +13,7 @@ namespace P = eq::plyr;
 constexpr uint32_t kUnused = eq::mproc::PDATA + 0x70;  // PDATA+UNUSED: the player whose water it is
 
 struct {
-    uint32_t cursors, cursor_table, table_object, pal_getf, blue, white, red, wrestler_pal, images, places, shadow,
+    uint32_t cursors, cursor_table, blue, white, red, wrestler_pal, images, places, shadow,
         animate_process, anim_parent, sucide, fuji_obj, fuji_image, fuji_anim, num_opps, urn_image,
         urn_anim, water_image, water_anim, getprc, move_water, prclsp, triple_sound, rndper, body_smoke;
 } a;
@@ -65,13 +66,13 @@ bool make_cursors(gsp_t *c)
         r[A0] = ld(c, r[A10]);
         r[A10] += 32;
         if (!r[A0]) break;
-        if (!call(c, a.table_object)) return false;
+        if (!call_cpp<begin_table_object>(c)) return false;
         gsp_st(c, r[A9], 1, r[A8]);
         r[A9] += 32;
     }
     r[A9] = a.cursors;
     const auto colour = [&](uint32_t palette, std::initializer_list<uint32_t> slots) {
-        if (!call(c, a.pal_getf, {{A0, palette}})) return false;
+        if (!call_cpp<get_foreground_palette>(c, {{A0, palette}})) return false;
         for (auto slot : slots) {
             r[A10] = ld(c, r[A9] + slot);
             wr_long(c, r[A10] + D::OPAL, r[A0]);
@@ -306,8 +307,7 @@ bool register_progress_effects(const SymbolLookup &sym, std::string &error)
     bind_process_lists(s);
     a.cursors = s("pcurs_obj");
     a.cursor_table = s("pcurs_tbl");
-    a.table_object = s("BEGINOBJ_TBL");
-    a.pal_getf = s("pal_getf");
+    bind_palette_allocation(s);
     a.blue = s("DPLT_B_P");
     a.white = s("WSF_W_P");
     a.red = s("DPLT_R_P");

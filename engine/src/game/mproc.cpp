@@ -387,10 +387,7 @@ void resume_frame_queue(gsp_t *c)
 {
     native::hit(frame_resume);
     c->hist[c->hist_pos++ & 63] = queue.wait;
-    const int previous_slice = c->running_slice;
-    c->running_slice = 1;
     resume_process_tick(c);
-    c->running_slice = previous_slice;
 }
 
 int begin_process_tick(gsp_t *c)

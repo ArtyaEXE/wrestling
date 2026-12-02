@@ -5,6 +5,16 @@
 #include <cstdio>
 
 namespace {
+wwf::CoreConfig config(bool native)
+{
+    wwf::CoreConfig cfg;
+    cfg.prog_dir = "../../xlat";
+    cfg.gen_dir = "../../xlat/gen";
+    cfg.img_dir = WWF_BENCH_IMAGES;
+    cfg.natives = native;
+    return cfg;
+}
+
 // Exercise carry, wraparound, a damaged audit checksum and the sound reset's invalid-volume fallback.
 int check_startup_settings()
 {
@@ -16,11 +26,7 @@ int check_startup_settings()
         std::array<uint64_t, 10> expected{};
         for (bool native : {false, true}) {
             Core core;
-            CoreConfig cfg;
-            cfg.prog_dir = "../../xlat";
-            cfg.gen_dir = "../../xlat/gen";
-            cfg.img_dir = WWF_BENCH_IMAGES;
-            cfg.natives = native;
+            const auto cfg = config(native);
             std::string error;
             if (!core.init(cfg, error) || !core.step({})) return 2;
             for (unsigned i = 0; i < 4; ++i) {
@@ -48,15 +54,14 @@ int check_attract_startup()
 {
     using namespace wwf;
     namespace P = eq::mproc;
+    const char *snapshots[2][2] = {{"wipe_first_ref.state", "wipe_first_cpp.state"},
+                                   {"wipe_last_ref.state", "wipe_last_cpp.state"}};
+    std::array<uint64_t, 12> expected{};
     for (bool native : {false, true}) {
         std::string error;
         machine::Machine inspect;
         Core core;
-        CoreConfig cfg;
-        cfg.prog_dir = "../../xlat";
-        cfg.gen_dir = "../../xlat/gen";
-        cfg.img_dir = WWF_BENCH_IMAGES;
-        cfg.natives = native;
+        const auto cfg = config(native);
         if (!inspect.init(cfg.prog_dir, error) || !core.init(cfg, error)) return 2;
         uint32_t slot = 0;
         const auto parent = core.symbol("ATTRACT::attract_mode.after_wipeout");
@@ -65,9 +70,12 @@ int check_attract_startup()
                                                core.symbol("UTIL::WIPEOUT2.after_dirq_wait")};
         for (int f = 0; f <= 11; ++f) {
             if (!core.step({})) return 1;
+            if (!native) expected[f] = core.game_hash();
+            else if (core.game_hash() != expected[f]) return 1;
             if (f == 0) slot = core.peek32(core.symbol("ACTIVE"));
             if (f == 1 || f == 2) {
-                if (!core.save_state("attract_boot.state") || !inspect.load_state("attract_boot.state")) return 2;
+                const auto file = snapshots[f-1][native];
+                if (!core.save_state(file) || !inspect.load_state(file)) return 2;
                 const auto sp = inspect.cpu.r[15];
                 if (inspect.cpu.pc != core.symbol("dirqwlp") || core.peek32(sp) != waits[f-1] ||
                     core.peek32(sp + 32) != parent) {
@@ -85,6 +93,40 @@ int check_attract_startup()
             if (f == 11 && core.game_state() != 1) return 1;
         }
     }
-    std::puts("Attract wipe returned through both display ticks and woke after eight ticks in both builds");
+    for (int phase = 0; phase < 2; ++phase) {
+        for (const auto file : snapshots[phase]) {
+            for (bool native : {false, true}) {
+                const auto cfg = config(native);
+                std::string error;
+                machine::Machine inspect;
+                Core core;
+                if (!inspect.init(cfg.prog_dir, error) || !core.init(cfg, error) || !core.load_state(file)) return 2;
+                for (unsigned f = phase + 2; f < expected.size(); ++f) {
+                    if (!core.step({}) || core.game_hash() != expected[f]) {
+                        std::fprintf(stderr, "wipe replay %s native=%d diverged at frame %u\n", file, native, f);
+                        return 1;
+                    }
+                }
+                // Offset the ISR's next increment. A delivered interrupt with the same
+                // timer must leave the caller in exactly the same phase for another frame.
+                if (!core.load_state(file) || !inspect.load_state(file)) return 2;
+                const auto timer = core.symbol("dirqtimer"), sp = inspect.cpu.r[15];
+                const auto before = core.peek32(timer), continuation = core.peek32(sp);
+                core.poke32(timer, (before & 0xffff0000u) | ((before - 1) & 0xffff));
+                if (!core.step({}) || !core.save_state("wipe_held.state") || !inspect.load_state("wipe_held.state")) return 2;
+                if (inspect.cpu.pc != core.symbol("dirqwlp") || inspect.cpu.r[15] != sp ||
+                    core.peek32(sp) != continuation || ((core.peek32(timer) ^ before) & 0xffff)) {
+                    std::fprintf(stderr, "wipe %s native=%d advanced with an unchanged timer\n", file, native);
+                    return 1;
+                }
+                if (!core.step({}) || !core.save_state("wipe_held.state") || !inspect.load_state("wipe_held.state")) return 2;
+                if (inspect.cpu.pc == core.symbol("dirqwlp") && inspect.cpu.r[15] == sp &&
+                    core.peek32(sp) == continuation) return 1;
+            }
+            std::remove(file);
+        }
+    }
+    std::remove("wipe_held.state");
+    std::puts("Both wipe phases replayed on both builds; an unchanged timer postponed each transition by one frame");
     return check_startup_settings();
 }

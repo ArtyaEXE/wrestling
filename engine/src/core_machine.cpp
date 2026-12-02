@@ -9,6 +9,7 @@
 #include "game/game.h"
 #include "game/display.h"
 #include "game/mproc.h"
+#include "game/screen_wipe.h"
 
 #include "machine/images.h"
 #include "machine/machine.h"
@@ -107,7 +108,7 @@ struct Core::Impl {
     uint64_t stretched = 0;  // chunks the frames were stretched by
     bool idle() const
     {
-        if (m.process_frame.phase == game::ProcessFrame::waiting) return true;
+        if (m.process_frame.phase == game::ProcessFrame::waiting || m.process_frame.display_timer) return true;
         return m.cpu.pc == idle_lp2 || m.cpu.pc == idle_dirqw;
     }
     // the power-on's "press a button" wait (DIAG CTMP1 and the fudge_switches it calls): run_frame skips its periods
@@ -413,6 +414,8 @@ bool run_frame(Core::Impl &impl)
     auto &frame = m.process_frame;
     const bool queue_waited = frame.phase == game::ProcessFrame::waiting;
     if (queue_waited) frame.phase = game::ProcessFrame::dispatching;
+    const auto display_timer = frame.display_timer;
+    frame.display_timer.reset();
     bool irq_returned = false;
     int32_t budget = m.frame_insns;
     if (impl.dirq_addr && (c->st_rest & GSP_ST_IE) && (c->io[0x11] & GSP_INT_DI) &&
@@ -426,9 +429,14 @@ bool run_frame(Core::Impl &impl)
         c->executed += static_cast<uint64_t>(budget - c->budget);
         budget = c->budget;
     }
-    if (queue_waited && irq_returned && budget > 0 && !c->stop && !gsp_irq_ready(c) && !c->trace && !c->block_profile) {
+    if ((display_timer || queue_waited) && irq_returned && budget > 0 && !c->stop &&
+        !gsp_irq_ready(c) && !c->trace && !c->block_profile) {
         c->budget = budget;
-        game::resume_frame_queue(c);
+        const int previous_slice = c->running_slice;
+        c->running_slice = 1;
+        if (display_timer) game::resume_display_wait(c, *display_timer);
+        else game::resume_frame_queue(c);
+        c->running_slice = previous_slice;
         c->executed += static_cast<uint64_t>(budget - c->budget);
         budget = c->budget;
     }
@@ -1107,6 +1115,8 @@ bool Core::load_state(const std::string &path)
     auto &frame = m.process_frame;
     if (frame.phase != game::ProcessFrame::disabled) {
         frame.phase = game::ProcessFrame::external;
+        frame.display_timer.reset();
+        if (m.cpu.pc == impl_->idle_dirqw) frame.display_timer = m.cpu.r[game::A0];
         const auto slot = m.cpu.r[game::SP];
         if (m.cpu.pc == impl_->idle_lp2 && slot >= machine::kRamBase && slot <= machine::kRamEnd - 32 &&
             !(slot & 31) && game::rd_long(&m.cpu, slot) == frame.legacy_return) {
@@ -1114,8 +1124,8 @@ bool Core::load_state(const std::string &path)
             frame.return_slot = slot;
         }
     }
-    // A free-play save at the process scheduler's frame wait has already left board startup.
-    if (m.free_play && m.skip_selftest && impl_->idle_lp2 && m.cpu.pc == impl_->idle_lp2)
+    // Either game frame wait in a free-play save is past board startup.
+    if (m.free_play && m.skip_selftest && (m.cpu.pc == impl_->idle_lp2 || m.cpu.pc == impl_->idle_dirqw))
         finish_intro_trace(*impl_);
     return true;
 }

@@ -5,11 +5,14 @@
 #include "game/screen_wipe.h"
 #include "game/display.h"
 #include "game/mproc.h"
+#include "machine/machine.h"
 #include "xlat/eq.h"
 #include <array>
 
 namespace wwf::game {
 namespace {
+native::Probe screen_resume("frame: resumed screen after display tick");
+
 struct Return { uint32_t pc, entry; gsp_native_fn fn; };
 std::array<Return,static_cast<unsigned>(WipeCaller::count)> callers{};
 struct {
@@ -23,6 +26,7 @@ int wait_for_display(gsp_t *c, uint32_t return_pc)
     gsp_push(c, return_pc);
     c->r[A0] = rd_word(c, wipe.timer);
     c->pc = wipe.wait;
+    park_display_wait(c);
     return 1;
 }
 
@@ -65,6 +69,32 @@ void bind_wipe(const Symbols &s)
              s("debris_count"), s("WFLG")}};
 }
 } // namespace
+
+bool park_display_wait(gsp_t *c)
+{
+    auto &frame = machine::machine_of(c)->process_frame;
+    if (frame.phase == ProcessFrame::disabled || !c->running_slice || c->stop || c->budget <= 0 ||
+        c->trace || c->block_profile || gsp_irq_ready(c)) return false;
+
+    frame.display_timer = c->r[A0];
+    c->r[A1] = c->r[A0];
+    gsp_sub(c, c->r[A1], c->r[A0], 0);
+    gsp_wait_for_interrupt(c, wipe.wait);
+    return true;
+}
+
+void resume_display_wait(gsp_t *c, uint32_t previous_timer)
+{
+    c->hist[c->hist_pos++ & 63] = wipe.wait;
+    c->r[A1] = rd_word(c, wipe.timer);
+    gsp_sub(c, c->r[A1], previous_timer, 0);
+    if (c->z) {
+        park_display_wait(c);
+        return;
+    }
+    native::hit(screen_resume);
+    if (!resume_screen_wipe(c)) returns(c);
+}
 
 void bind_screen_wipe(const Symbols &s, WipeCaller caller, const char *entry, const char *return_symbol, gsp_native_fn resume)
 {

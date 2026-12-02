@@ -8,6 +8,9 @@ void bind_screen_wipe(const Symbols &s, WipeCaller caller, const char *entry, co
 void bind_match_wipe(const Symbols &s);
 int begin_match_wipe(gsp_t *c,bool pregame = false);
 int begin_screen_wipe(gsp_t *c, WipeCaller caller);
+// Called with the timer value captured by dirq_wait in A0.
+bool park_display_wait(gsp_t *c);
+void resume_display_wait(gsp_t *c, uint32_t previous_timer);
 bool resume_screen_wipe(gsp_t *c);
 bool register_screen_wipe(const SymbolLookup &sym, std::string &error);
 }

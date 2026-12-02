@@ -65,6 +65,8 @@ bool draw_side(gsp_t *c, unsigned player)
 bool draw_left(gsp_t *c) { return draw_side(c, 0); }
 bool draw_right(gsp_t *c) { return draw_side(c, 1); }
 
+} // namespace
+
 bool replace_wins(gsp_t *c)
 {
     auto &r = c->r;
@@ -93,6 +95,7 @@ bool replace_wins(gsp_t *c)
     r[A10] = restore_register(c);
     return true;
 }
+namespace {
 template<bool (*Routine)(gsp_t *)>
 int subroutine(gsp_t *c) { return Routine(c) ? returns(c) : 1; }
 } // namespace

@@ -114,6 +114,11 @@ int open_backdrop(gsp_t *c)
 
 } // namespace
 
+void bind_skirts(const Symbols &s)
+{
+    skirts = {s("WHICH_SKIRT_PAL"), s("SKIRTS"), s("SKIRTS_DEST"), s("CHANGE_NUMBERS"), s("SPECIAL::DO_PAL_AGAIN.wake")};
+}
+
 bool init_skirts(gsp_t *c)
 {
     c->r[A9] = skirts.destinations;
@@ -211,7 +216,7 @@ bool register_special_screens(const Symbols &s)
                s("SPECIAL::CREATE_TEXT_LINE.after_generic_display"), s("ERRORLOG"), s("TEXT_LIST"), s("__blk1130#SETUP_LINE"),
                s("mess_objid"), s("message_palette"), s("GOLD"), s("RUBYPAL"),
                s("ck_octopus2"), s("MAKE_TEXT_MOVE"), s("SPECIAL::NO_NEW_BACK.wake"), s("CLEAR_BAKGROUND_OBJ")};
-    skirts = {s("WHICH_SKIRT_PAL"), s("SKIRTS"), s("SKIRTS_DEST"), s("CHANGE_NUMBERS"), s("SPECIAL::DO_PAL_AGAIN.wake")};
+    bind_skirts(s);
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("GENERIC_DISPLAY"), blank_backdrop}, {credits.display_wake[0], build_backdrop}, {credits.display_wake[1], open_backdrop},
         {s("CREATE_TEXT_LINE"), start_ending_credits},

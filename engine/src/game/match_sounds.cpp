@@ -56,19 +56,22 @@ int push_speech(gsp_t *c)
     return returns(c);
 }
 
-int next_round(gsp_t *c)
+} // namespace
+
+bool announce_next_round(gsp_t *c)
 {
     auto &r = c->r;
     r[A1] = sounds.round + draw_zero_to(c, 8) * 32;
     r[A0] = rd_word(c, r[A1]);
     r[A1] += 16;
-    if (!call_cpp<add_voice>(c)) return 1;
+    if (!call_cpp<add_voice>(c)) return false;
     r[A0] = rd_word(c, r[A1]);
     set_result_flags(c, r[A0]);
-    if (r[A0] && !call_cpp<add_voice>(c)) return 1;
-    return returns(c);
+    if (r[A0] && !call_cpp<add_voice>(c)) return false;
+    return true;
 }
 
+namespace {
 int pin_prompt(gsp_t *c)
 {
     auto &r = c->r;
@@ -126,6 +129,12 @@ int chance_comment(gsp_t *c)
     return Risk ? die(c, sounds.die) : returns(c);
 }
 } // namespace
+
+void bind_next_round_voice(const Symbols &s)
+{
+    sounds.round = s("RAND_START_2_3");
+    bind_voice_queue(s);
+}
 
 void bind_block_sounds(const Symbols &s)
 {
@@ -210,7 +219,7 @@ bool register_match_sounds(const Symbols &s)
             if (!n && !call_cpp<add_voice_if_silent>(c, {{A0, eq::sound::SHOCKING}})) return 1;
             return die(c, sounds.die);
         }},
-        {"VINCE_START_ROUND2_3", next_round}, {"MAYBE_HIGH_RISK", chance_comment<true>},
+        {"VINCE_START_ROUND2_3", [](gsp_t *c) { return announce_next_round(c) ? returns(c) : 1; }}, {"MAYBE_HIGH_RISK", chance_comment<true>},
         {"MAYBE_TOUGH_ENOUGH", chance_comment<false>},
         {"DUMMY_WAIT", [](gsp_t *c) {
             wr_word(c, sounds.swear, c->r[A14] = 1);

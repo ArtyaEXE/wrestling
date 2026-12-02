@@ -5,6 +5,7 @@
 // while both teams have someone alive the clock counts down (the digits turn red at 0x, warning sounds under 15);
 // when a team is all dead, the losers' side gets five seconds to be pinned (PIN HIM), then the round is called.
 #include "game/cmos.h"
+#include "game/lifebar.h"
 #include "game/sound_effects.h"
 #include "game/ladder_match.h"
 #include "game/palette.h"
@@ -52,6 +53,8 @@ Probe p_tick("match_timer (C++): a tick"), p_count("match_timer (C++): counting"
 uint32_t tens(gsp_t *c) { return rd_word(c, A.match_time); }
 uint32_t ones(gsp_t *c) { return rd_word(c, A.match_time + 0x10); }
 
+} // namespace
+
 // Teams with a member alive (a zombie counts): bit 0 team 0, bit 1 team 1.
 uint32_t live_teams(gsp_t *c)
 {
@@ -75,6 +78,7 @@ uint32_t live_teams(gsp_t *c)
     return bits;
 }
 
+namespace {
 // Both digit objects take palette `pal` (loaded into a slot first).
 bool digits_palette(gsp_t *c, const Process &p, uint32_t pal)
 {
@@ -83,8 +87,10 @@ bool digits_palette(gsp_t *c, const Process &p, uint32_t pal)
     return true;
 }
 
+} // namespace
+
 // The digit images from the clock.
-bool show_digits(gsp_t *c)
+bool update_match_digits(gsp_t *c)
 {
     const Process p(c);
     auto draw = [&](uint32_t digit, uint32_t offset, uint32_t caller) {
@@ -99,6 +105,7 @@ bool show_digits(gsp_t *c)
     return draw(tens(c),32,A.tens_return) && draw(ones(c),0,A.ones_return);
 }
 
+namespace {
 // One tick of the clock at `speed` (the fraction of a second it takes away).
 bool count_down(gsp_t *c, const Process &p, uint32_t speed)
 {
@@ -210,7 +217,7 @@ int tick(gsp_t *c)
         c->r[A3] = live;
         if (live == 3) {
             hit(p_count);
-            if (!count_down(c, p, c->r[A10]) || !call_cpp<show_digits>(c)) return 1;
+            if (!count_down(c, p, c->r[A10]) || !call_cpp<update_match_digits>(c)) return 1;
         } else if (!team_dead(c, live)) {
             return 1;
         }
@@ -220,9 +227,8 @@ int tick(gsp_t *c)
 
 }  // namespace
 
-bool register_match_timer(const SymbolLookup &sym, std::string &error)
+void bind_match_timer(const Symbols &s)
 {
-    const Symbols s{sym, error};
     bind_sound_effects(s);
     bind_ladder_match(s);
     bind_palette_allocation(s);
@@ -237,10 +243,16 @@ bool register_match_timer(const SymbolLookup &sym, std::string &error)
          s("WGFS_W_P"), s("WGSF_Y_P"), s("WGSF_R_P"), s("WGSF20_9"),
          s("WRESTLE2::update_timer.after_change_image"), s("WRESTLE2::__blk446#ok2.after_change_image"),
          s("match_timer"),s("WRESTLE2::match_timer.wake"),s("WRESTLE2::__blk446.loop.wake")};
+}
+
+bool register_match_timer(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_match_timer(s);
     const auto live = s("get_live_bits"), digits = s("update_timer");
     if (!error.empty()) return false;
     if (!gsp_native_register_entry(live, [](gsp_t *c){live_teams(c); return returns(c);},"get_live_bits") ||
-        !gsp_native_register_entry(digits, [](gsp_t *c){return show_digits(c) ? returns(c) : 1;},"update_timer")) {
+        !gsp_native_register_entry(digits, [](gsp_t *c){return update_match_digits(c) ? returns(c) : 1;},"update_timer")) {
         error = "cannot register match clock roster and digits";
         return false;
     }

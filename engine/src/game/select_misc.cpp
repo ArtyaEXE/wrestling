@@ -72,7 +72,9 @@ void store_time(gsp_t *c)
     gsp_st(c, a.timers + (r[A0] << 5), 1, r[A1]);
 }
 
-bool time_1(gsp_t *c)
+} // namespace
+
+bool store_round_time(gsp_t *c)
 {
     {
         const Frame f(c);
@@ -83,7 +85,7 @@ bool time_1(gsp_t *c)
 }
 
 // calc_match_time_2: the player's time so far plus this round, BCD for the table (-1 if 50000 or more).
-bool time_2(gsp_t *c)
+bool store_total_match_time(gsp_t *c)
 {
     auto &r = c->r;
     {
@@ -109,6 +111,7 @@ bool time_2(gsp_t *c)
     return true;
 }
 
+namespace {
 // howard_wins (a process): Howard's line (the last match: congratulations), unless he is talking.
 int howard_wins(gsp_t *c)
 {
@@ -316,16 +319,21 @@ int finish_championship(gsp_t *c)
     return entry && entry->fn == game_beaten ? game_beaten(c) : 1;
 }
 
+void bind_round_times(const Symbols &s)
+{
+    a.match_time = s("match_time");
+    a.end_time = s("round_end_time");
+    a.start_time = s("round_start_time");
+    a.timers = s("MATCH_TIMERS");
+}
+
 bool register_select_misc(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_text_render(s);
     bind_object_lists(s);
     bind_process_lists(s);
-    a.match_time = s("match_time");
-    a.end_time = s("round_end_time");
-    a.start_time = s("round_start_time");
-    a.timers = s("MATCH_TIMERS");
+    bind_round_times(s);
     a.speech = s("SPEECH_STARTED");
     a.is_final = s("is_final_match");
     a.winners = s("NORMAL_WINNERS");
@@ -362,8 +370,8 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
     a.fraction = s("C_FRAC");
     bind_award_totals(s);
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {s("calc_match_time_1"), entry<time_1>},
-        {s("calc_match_time_2"), entry<time_2>},
+        {s("calc_match_time_1"), entry<store_round_time>},
+        {s("calc_match_time_2"), entry<store_total_match_time>},
         {s("work_out_match_time"), entry<match_time>},
         {s("STORE_MATCH_TIME"), [](gsp_t *c) { store_time(c); return returns(c); }},
         {s("howard_wins"), howard_wins},

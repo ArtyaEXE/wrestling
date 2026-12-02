@@ -33,6 +33,8 @@ struct {
 } stats;
 native::Probe damage_tie("damage summary: tied damage"), interrupted_loss("challenger: human already lost");
 
+} // namespace
+
 bool increment_streaks(gsp_t *c)
 {
     auto &r = c->r;
@@ -69,6 +71,7 @@ bool increment_streaks(gsp_t *c)
     return true;
 }
 
+namespace {
 int damage_summary(gsp_t *c)
 {
     auto &r = c->r;
@@ -257,17 +260,8 @@ void record_match_result(gsp_t *c)
     }
 }
 
-bool register_match_results(const SymbolLookup &sym, std::string &error)
+void bind_match_results(const Symbols &s)
 {
-    const Symbols s{sym, error};
-    bind_sound_effects(s);
-    bind_voice_queue(s);
-    bind_text_render(s);
-    bind_score_rows(s);
-    stats = {s("match_start_time"), s("PCNT"), s("match_realtime"), s("royal_rumble"), s("match_winner"),
-             s("PSTATUS"), s("PSTARTS"), s("THIS_GAME_TIME"), s("current_round"), s("NUM_OPPS"),
-             s("CURRENT_LADDER"), s("wrestler_audits"), {s("index1"), s("index2")}, s("BAD_AUD")};
-    bind_award_totals(s);
     result = {s("process_ptrs"),
               s("PSTATUS"),
               s("match_winner"),
@@ -296,6 +290,20 @@ bool register_match_results(const SymbolLookup &sym, std::string &error)
               s("fade_down_half"),
               s("WRESTLE::__blk314.x.wake"),
               s("no_pin_check")};
+}
+
+bool register_match_results(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_sound_effects(s);
+    bind_voice_queue(s);
+    bind_text_render(s);
+    bind_score_rows(s);
+    stats = {s("match_start_time"), s("PCNT"), s("match_realtime"), s("royal_rumble"), s("match_winner"),
+             s("PSTATUS"), s("PSTARTS"), s("THIS_GAME_TIME"), s("current_round"), s("NUM_OPPS"),
+             s("CURRENT_LADDER"), s("wrestler_audits"), {s("index1"), s("index2")}, s("BAD_AUD")};
+    bind_award_totals(s);
+    bind_match_results(s);
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {result.inc, [](gsp_t *c) { return increment_streaks(c) ? returns(c) : 1; }},
         {s("show_most_damage"), damage_summary},

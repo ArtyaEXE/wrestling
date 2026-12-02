@@ -11,6 +11,7 @@ void choose_lineup_wrestler(gsp_t *c);
 void init_joystat(gsp_t *c);
 void init_joy_dtime(gsp_t *c);
 bool init_special_collision_lists(gsp_t *c);
+void bind_skirts(const Symbols &s);
 bool init_skirts(gsp_t *c);
 bool reset_ladder_renderer(gsp_t *c);
 int open_ladder_screen(gsp_t *c);

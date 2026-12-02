@@ -30,6 +30,8 @@ Probe opened("OPEN_SCREEN_LINE"), closed("CLOSE_SCREEN_LINE"), bar("DO_LINES: a 
     down("DO_LINES: top down"), up("DO_LINES: bottom up"), sounded("DO_LINES: line sound"),
     delayed("DO_LINES: sleep between bars"), immediate("DO_LINES: no delay"), cleaned("OPEN_SCREEN_LINE: palettes cleaned");
 
+} // namespace
+
 void initial_lines(gsp_t *c)
 {
     auto at = screen.first;
@@ -46,6 +48,7 @@ void initial_lines(gsp_t *c)
     wr_long(c, screen.which_screen, screen.lines);
 }
 
+namespace {
 int finish_transition(gsp_t *c)
 {
     wr_long(c, screen.which_screen, screen.idle);
@@ -334,6 +337,14 @@ int begin_pixel_dissolve(gsp_t *c)
 int open_screen_lines(gsp_t *c) { return start_transition<true>(c); }
 int close_screen_lines(gsp_t *c) { return start_transition<false>(c); }
 
+void bind_screen_lines(const Symbols &s)
+{
+    screen = {s("GAMSTATE"), s("WHAT_SPEED"), s("WHICH_WAY"), s("LINE_1"), s("LINE_START"), s("TOP_LEFT"),
+              s("BOT_RIGHT"), s("WHICH_SCREEN"), s("which_pal"), s("HORZTRN1P"),
+              s("PRCSLP"), s("MOVE_LINE"),
+              s("LINES"), s("SET_INITIAL_LINES"), s("DUMRETS"), s("SCREEN::NO_SOUNDS.wake"), s("SCREEN::NO_SOUNDS2.wake"), s("SCREEN::EXIT_CLOSE_LINE.wake")};
+}
+
 bool register_screen_transition(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
@@ -350,10 +361,7 @@ bool register_screen_transition(const SymbolLookup &sym, std::string &error)
     if (!bind_display_dma(s)) return false;
     pixel = {s("HALT"), s("dtype"), s("IRQSKYE"), s("special_screen"), s("WORLDTLX"), s("WORLDTLY"),
              s("SCRNLR"), s("dpageflip"), s("dpage"), s("BAKMODS"), s("BAKBITS")};
-    screen = {s("GAMSTATE"), s("WHAT_SPEED"), s("WHICH_WAY"), s("LINE_1"), s("LINE_START"), s("TOP_LEFT"),
-              s("BOT_RIGHT"), s("WHICH_SCREEN"), s("which_pal"), s("HORZTRN1P"),
-              s("PRCSLP"), s("MOVE_LINE"),
-              s("LINES"), s("SET_INITIAL_LINES"), s("DUMRETS"), s("SCREEN::NO_SOUNDS.wake"), s("SCREEN::NO_SOUNDS2.wake"), s("SCREEN::EXIT_CLOSE_LINE.wake")};
+    bind_screen_lines(s);
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
         {s("BLOW_0_TO_1"), begin_pixel_dissolve, "BLOW_0_TO_1"},

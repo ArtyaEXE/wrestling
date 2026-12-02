@@ -517,6 +517,21 @@ int announce_lineup(gsp_t *c)
 }
 } // namespace
 
+void bind_round_commentary(const Symbols &s)
+{
+    bind_voice_queue(s);
+    bind_process_lists(s);
+    lineup.players = s("PSTATUS");
+    speech.result = s("PROC_MATCH_OVER");
+}
+
+bool announce_match_result(gsp_t *c)
+{
+    c->r[A8] = 1u << (c->r[A0] & 31);
+    c->r[A9] = rd_word(c, lineup.players);
+    return create(c, eq::game::SOUND_PID, speech.result);
+}
+
 bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
@@ -578,9 +593,7 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
         }},
         {"CLEAR_SPEECH_REPEAT", [](gsp_t *c) { clear_speech_history(c); return returns(c); }},
         {"CALL_MATCH_OVER", [](gsp_t *c) {
-            c->r[A8] = 1u << (c->r[A0] & 31);
-            c->r[A9] = rd_word(c, lineup.players);
-            return create(c, eq::game::SOUND_PID, speech.result) ? returns(c) : 1;
+            return announce_match_result(c) ? returns(c) : 1;
         }},
         {"PROC_MATCH_OVER", [](gsp_t *c) { return sleep(c, queue.sleep, 5, speech.result_wake); }},
         {"DCSSOUND::PROC_MATCH_OVER.wake", match_result_voice}

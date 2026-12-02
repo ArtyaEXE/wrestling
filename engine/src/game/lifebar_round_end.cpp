@@ -8,6 +8,8 @@
 #include "game/palette.h"
 #include "game/sound_port.h"
 #include "game/lifebar.h"
+#include "game/match_flow.h"
+#include "game/match_setup.h"
 #include "game/held_controls.h"
 #include "game/objects.h"
 #include "game/award_icons.h"
@@ -32,16 +34,13 @@ struct {
     uint32_t prcslp, sucide, pcnt, process_ptrs, finishing, winner_done, round_end, zflip, rumble, p1rounds, p2rounds,
         match_time, match_winner, music, ok_to_die, streaks[2], match_count, match_over, halt, boxes_on, pstatus,
         current_round, which_screen, round_start, damage_mult, tunes;
-    uint32_t bucking, live_bits, set_all_buckoffs, calc_time[2], is_perfect,
-        match_over_call, increment_wins, replace_wins,
-        update_timer, scroller, skirts,
-        vince, game_over, perfect, round_top, round_bot, round_icon, end_awards, right_music,
+    uint32_t game_over, perfect, round_top, round_bot, round_icon, end_awards, right_music,
         right_music2, tip, bell, change_skirts, do_rounds, timer_palette;
     uint32_t arw_bwait, fini_wake, perfect_wake, np_wake[2], wl0_wake, won_wake[3], awards_wake, wl1_wake, tip_wake,
         wl2_wake, dbox_wake, clock_wake[5];
     uint32_t after_dufus, after_close, after_open;
     // SCREEN.ASM vertical lines
-    uint32_t what_speed, which_pal, top_left, bot_right, lines_vert, dumrets, line_palette, set_initial_lines,
+    uint32_t what_speed, which_pal, top_left, bot_right, lines_vert, dumrets, line_palette,
         move_line, close_wake[2], open_wake[2], close_next, open_next;
 } a;
 
@@ -309,7 +308,7 @@ int lines_start(gsp_t *c, bool opening)
         r[A1] = 256u << 16;
     }
     r[A3] = 0;
-    if (!call(c, a.set_initial_lines)) return 1;
+    initial_lines(c);
     r[A1] = a.lines_vert;
     wr_long(c, a.which_screen, r[A1]);
     r[A11] = 255u << 16;
@@ -351,7 +350,7 @@ int announce(gsp_t *c)
 int any_buckoff(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call(c, a.bucking)) return 1;
+    wrestler_bucking(c);
     if (zero(c, r[A0])) return round_ends(c);
     native::hit(p_bucking);
     return sleep_for(c, 90, a.arw_bwait);
@@ -374,7 +373,7 @@ int arw_bwait(gsp_t *c)
         wr_long(c, r[A2] + P::STATUS_FLAGS, r[A14]);
         r[A3] = gsp_add(c, r[A3], 1, 0);
     }
-    if (!call(c, a.live_bits)) return 1;
+    live_teams(c);
     if (!gsp_sub(c, r[A0], 3, 0)) {
         native::hit(p_alive);
         return die(c, a.sucide);
@@ -405,7 +404,7 @@ int round_ends(gsp_t *c)
     set_result_flags(c, r[A0] = rd_long(c, a.pcnt));
     wr_long(c, a.round_end, r[A0]);
     wr_word(c, a.winner_done, r[A14] = 1);
-    if (!call(c, a.set_all_buckoffs)) return 1;
+    prevent_buckoffs(c);
     wr_long(c, a.zflip, r[A0] = G::ZFLIP_FOR_SURE);
     if (!sound(c, Snd::CROWD_VICTORY_LOOP)) return 1;
     {
@@ -429,9 +428,9 @@ int round_ends(gsp_t *c)
                 if (!credit_wrestler<add_match_icons>(c, r[A10], G::TWO_RND_AWD)) return 1;
             }
         }
-        if (!call(c, a.calc_time[1])) return 1;
-    } else if (!call(c, a.calc_time[0])) return 1;
-    if (!call(c, a.is_perfect)) return 1;
+        if (!call_cpp<store_total_match_time>(c)) return 1;
+    } else if (!call_cpp<store_round_time>(c)) return 1;
+    check_perfect_match(c);
     if (c->c) {
         native::hit(p_perfect);
         if (!credit_wrestler<add_match_icons>(c, r[A10], G::PERFECT_AWD)) return 1;
@@ -446,7 +445,7 @@ int not_perfect(gsp_t *c) { return sleep_ticks(c, 30, a.np_wake[0]); }
 int match_over_call(gsp_t *c)
 {
     if (!sound(c, 27)) return 1;
-    if (!call(c, a.match_over_call, {{A0, word(c, c->r[A10] + P::PLYR_SIDE)}})) return 1;
+    if (!call_cpp<announce_match_result>(c, {{A0, word(c, c->r[A10] + P::PLYR_SIDE)}})) return 1;
     return sleep_ticks(c, 20, a.np_wake[1]);
 }
 
@@ -479,8 +478,8 @@ int after_match_over(gsp_t *c)
     r[A0] = 0;
     c->z = 1;
     wr_word(c, a.music, 0);
-    if (!call(c, a.increment_wins)) return 1;
-    if (zero(c, r[A14] = word(c, a.rumble)) && !call(c, a.replace_wins)) return 1;
+    if (!call_cpp<increment_streaks>(c)) return 1;
+    if (zero(c, r[A14] = word(c, a.rumble)) && !call_cpp<replace_wins>(c)) return 1;
     set_result_flags(c, r[A9] = D::TSEC);
     return sleep_ticks(c, 1, a.wl0_wake);
 }
@@ -663,7 +662,7 @@ int screen_closed(gsp_t *c)
         const auto a13 = r[A13];
         r[SP] -= 64;
         r[A13] = r[A0];
-        const bool ok = call(c, a.update_timer) && call_cpp<get_foreground_palette>(c, {{A0, a.timer_palette}});
+        const bool ok = call_cpp<update_match_digits>(c) && call_cpp<get_foreground_palette>(c, {{A0, a.timer_palette}});
         if (!ok) return 1;
         for (const uint32_t digit : {0x20u, 0u}) {
             r[A8] = rd_long(c, r[A13] + M::PDATA + digit);
@@ -677,7 +676,7 @@ int screen_closed(gsp_t *c)
     c->z = 1;
     wr_word(c, a.damage_mult, 0);
     if (!call_cpp<update_health_sprite>(c, {{A0, 0}}) || !call_cpp<update_health_sprite>(c, {{A0, 1}})) return 1;
-    if (!call(c, a.scroller) || !call(c, a.skirts) || !call_cpp<update_main_background>(c)) return 1;
+    if (!call_cpp<position_match_camera>(c) || !call_cpp<init_skirts>(c) || !call_cpp<update_main_background>(c)) return 1;
     if (!create(c, G::SOUND_PID, a.bell)) return 1;
     r[A0] = 1;
     wr_word(c, a.halt, 1);
@@ -702,7 +701,7 @@ int screen_opened(gsp_t *c)
 }
 int clock_4(gsp_t *c)
 {
-    if (!call(c, a.vince)) return 1;
+    if (!call_cpp<announce_next_round>(c)) return 1;
     c->r[A0] = 0;
     wr_word(c, a.halt, 0);
     return sleep_for(c, 40, a.clock_wake[4]);
@@ -779,26 +778,21 @@ bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
     a.round_start = s("round_start_time");
     a.damage_mult = s("DAM_MULT");
     a.tunes = s("__blk375#wrestler_tunes");
-    a.bucking = s("anyone_bucking");
-    a.live_bits = s("get_live_bits");
-    a.set_all_buckoffs = s("set_all_buckoffs");
-    a.calc_time[0] = s("calc_match_time_1");
-    a.calc_time[1] = s("calc_match_time_2");
     bind_award_icons(s);
     bind_award_totals(s);
-    bind_voice_queue(s);
-    a.is_perfect = s("is_perfect");
-    a.match_over_call = s("CALL_MATCH_OVER");
-    a.increment_wins = s("increment_wincount");
-    a.replace_wins = s("replace_wins");
+    bind_round_commentary(s);
+    bind_next_round_voice(s);
+    bind_round_times(s);
+    bind_match_results(s);
+    bind_screen_lines(s);
     bind_held_controls(s);
     bind_object_lists(s);
     bind_ladder_match(s);
     bind_round_reset(s);
-    a.update_timer = s("update_timer");
-    a.scroller = s("init_scroller");
-    a.skirts = s("INIT_SKIRTS");
-    a.vince = s("VINCE_START_ROUND2_3");
+    bind_life_data(s);
+    bind_match_timer(s);
+    bind_skirts(s);
+    bind_win_streaks(s);
     a.game_over = s("do_game_over");
     a.perfect = s("CREATE_PERFECT");
     a.round_top = s("CREATE_END_ROUND_TOP");
@@ -838,7 +832,6 @@ bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
     a.lines_vert = s("LINES_VERT");
     a.dumrets = s("DUMRETS");
     a.line_palette = s("HORZTRN1P");
-    a.set_initial_lines = s("SET_INITIAL_LINES");
     a.move_line = s("MOVE_LINE_VERT");
     a.close_wake[0] = s("SCREEN::.NEXT_LINE2A.wake1");
     a.close_wake[1] = s("SCREEN::.NEXT_LINE2A.wake2");

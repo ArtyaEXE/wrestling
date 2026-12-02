@@ -43,6 +43,8 @@ uint32_t observe_load(gsp_t *c, uint32_t address, int field)
     return value;
 }
 
+} // namespace
+
 void prevent_buckoffs(gsp_t *c)
 {
     native::hit(protected_roster);
@@ -80,7 +82,6 @@ void check_perfect_match(gsp_t *c)
     }
     c->c = 1;
 }
-} // namespace
 
 uint32_t wrestler_bucking(gsp_t *c)
 {

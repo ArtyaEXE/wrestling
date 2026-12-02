@@ -3,6 +3,13 @@
 
 namespace wwf::game
 {
+void bind_round_times(const Symbols &s);
+bool store_round_time(gsp_t *c);
+bool store_total_match_time(gsp_t *c);
+void bind_match_results(const Symbols &s);
+bool increment_streaks(gsp_t *c);
+void bind_screen_lines(const Symbols &s);
+void initial_lines(gsp_t *c);
 int start_game_flow(gsp_t *c);
 int resume_game_flow(gsp_t *c);
 int start_match_selection(gsp_t *c, bool buyin);

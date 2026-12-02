@@ -360,7 +360,7 @@ bool register_dcs_logo(const SymbolLookup &sym, std::string &error)
         {s("SETUP_ALL_PIX2"), [](gsp_t *c){ copy_third_row(c); return returns(c); }}
     };
     if (!error.empty()) return false;
-    for (auto [addr, fn] : entries) if (!gsp_native_register(addr, 1, fn, "DCS logo")) {
+    for (auto [addr, fn] : entries) if (!gsp_native_register_entry(addr, fn, "DCS logo")) {
         error = "cannot register DCS logo";
         return false;
     }

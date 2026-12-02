@@ -1733,6 +1733,21 @@ FINISEQ::__blk214.mv_dn_lp.wake
 FINISEQ::__blk249.do_agin.wake
 FINISEQ::raise_dead.wake
 
+# Attract credit page and the hidden button sequence.
+creditscreen
+ATTRACT::creditscreen.after_crd_scrn2
+octopus_page
+ATTRACT::octopus_page.after_special_wipeout
+ATTRACT::octopus_page.wake
+ATTRACT::octopus_page.after_generic_display
+ATTRACT::__blk312.wait_but.wake
+ATTRACT::__blk312#octo_init.after___blk312#wait_but.1
+ATTRACT::__blk312#octo_init.after___blk312#wait_but.2
+ATTRACT::__blk312#octo_init.after___blk312#wait_but.3
+ATTRACT::__blk312#octo_init.after___blk312#wait_but.4
+ATTRACT::__blk312#octo_init.after___blk312#wait_but.5
+ATTRACT::__blk312#octo_init.after___blk312#wait_but.6
+
 # group 5: ATTRACT screens (and where their guest calls come back)
 ATTRACT::#no_bleedin_announcer.after_show_hstd
 ATTRACT::#no_bleedin_announcer.after_dcs_logo

@@ -678,7 +678,7 @@ bool register_attract_bios(const SymbolLookup &sym, std::string &error)
     for (const auto &[name, fn] : hooks) named[name] = s(name);
     if (!error.empty()) return false;
     for (const auto &[name, fn] : hooks)
-        if (!gsp_native_register(named[name], 1, fn, name)) {
+        if (!gsp_native_register_entry(named[name], fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

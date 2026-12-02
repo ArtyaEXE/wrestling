@@ -2,10 +2,13 @@
 // demo, the sports logo, the lava title, the general tips. Each screen is a JSRP'd process routine: the original's
 // calls that wait (WIPEOUT, other screens, wait_on_butn) come back at named returns (xgen guest_call_returns).
 #include "game/game.h"
+#include "game/cmos.h"
+#include "game/progress_ladder.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/sound_port.h"
 #include "xlat/eq.h"
+#include <array>
 #include <string>
 #include <unordered_map>
 
@@ -23,7 +26,7 @@ struct {
     uint32_t prcslp, blank, unblank, wipeout, special_wipeout, sndsnd, gamstate, total_matches, loops, music_hap,
         dman, pageflip, halt, dtype, sky, scrnlr, world_x, world_y, displayon, bakmods, bgnd, fade_up, fade_down, kil1c,
         wait_button, print_message, pal_getf, qdman, close_progress, start_match, tough, set_images,
-        active, nosounds, get_adj, soundsup, round, match_cnt, rounds[2], index1, belt, init_ladder, ladder, current,
+        active, soundsup, round, match_cnt, rounds[2], index1, belt, ladder, current,
         num_opps, show_crd, setup, copy_rom, print_c, cursy, colcyc, pixel_wipe, pixel_reset, blow, judder, mvebar,
         shadow01, rd7font, smwwf2, logo_mod, logo_list, rule_str, title_mod, cycle_lava, cyc_t,
         sparkles, glints, random_sparkle, move_back, bios_type, next_bio, nb_save, story_bgnd, remap, baklst;
@@ -107,6 +110,65 @@ bool fade(gsp_t *c, bool up)
     c->r[A10] = 0;
     c->r[A11] = up ? 8 : 16;
     return create(c, G::FADE_PID, up ? a.fade_up : a.fade_down);
+}
+
+// ATTRACT.ASM octopus_page. The sleeping process keeps the current OCTOBTN
+// return on its process stack, so snapshots resume at the same button.
+struct {
+    uint32_t switches, switches2, generic, attract, diagnostic, hidden, suicide, after_match, after_timeout;
+    std::array<uint32_t, 6> returns;
+} secret;
+constexpr std::array<uint32_t, 6> secret_masks = {
+    0xfffeffff, 0xffffffdf, 0xffffffbf, 0xffffffef, 0xffffffdf, 0xfffdffff
+};
+
+int poll_secret(gsp_t *c)
+{
+    const auto low = native::in_word(c, native::kInSwitch, rd_long(c, secret.switches));
+    const auto high = native::in_word(c, native::kInSwitch2, rd_long(c, secret.switches2));
+    c->r[A1] = gsp_rl(c, gsp_sext(high, 16), 16);
+    c->r[A0] = gsp_sext(low, 16) & c->r[A1];
+    gsp_sub(c, c->r[A8], c->r[A0], 0);
+    if (!c->z) return nap(c, 1, "ATTRACT::__blk312.wait_but.wake");
+    c->c = 0;
+    return retp(c, secret.after_match);
+}
+
+int wait_secret_button(gsp_t *c, unsigned step)
+{
+    c->r[A8] = secret_masks[step];
+    c->r[A9] = D::TSEC / 3;
+    push_process_return(c, secret.returns[step]);
+    return poll_secret(c);
+}
+
+int start_sequence(gsp_t *c)
+{
+    if (static_cast<int32_t>(c->r[A10]) < 0) {
+        c->pc = secret.attract;
+        return 1;
+    }
+    return wait_secret_button(c, 0);
+}
+
+template<unsigned Step>
+int next_secret_button(gsp_t *c)
+{
+    if (c->c) return start_sequence(c);
+    if constexpr (Step < secret_masks.size()) return wait_secret_button(c, Step);
+    c->r[A14] = secret.diagnostic;
+    set_result_flags(c, c->r[A14]);
+    wr_word(c, c->r[A13] + eq::mproc::PROCID, c->r[A14]);
+    c->pc = secret.hidden;
+    return 1;
+}
+
+int secret_tick(gsp_t *c)
+{
+    c->r[A10] = gsp_sub(c, c->r[A10], 1, 0);
+    if (--c->r[A9]) return poll_secret(c);
+    c->c = 1;
+    return retp(c, secret.after_timeout);
 }
 
 // ---- attract_mode ----
@@ -309,7 +371,7 @@ int grad_done(gsp_t *c)
 bool sounds_check(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call(c, a.get_adj, {{A0, eq::audit::ADJMUSIC}})) return false;
+    if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJMUSIC}})) return false;
     if (c->z) {
         r[A0] = rd_word(c, a.loops);
         gsp_sub(c, r[A0], 2, 0);
@@ -339,7 +401,7 @@ int gameplay_start(gsp_t *c)
     wr_word(c, a.index1, r[A0]);
     r[A14] = 0;
     wr_word(c, a.belt, 0);
-    if (!call(c, a.init_ladder)) return 1;
+    if (!call_cpp<init_ladder_table>(c)) return 1;
     r[A0] = 5;
     {
         const Frame f(c);
@@ -402,7 +464,7 @@ int gameplay_done(gsp_t *c)
     if (!call(c, a.blank)) return 1;
     c->r[A0] = 0;
     wr_word(c, a.show_crd, 0);
-    if (!call(c, a.nosounds)) return 1;
+    if (!call_cpp<silence_demo_sound>(c)) return 1;
     return retp(c, named.at("TURN_SOUNDS_OFF_IF_NEED"));
 }
 
@@ -755,8 +817,6 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     a.tough = s("MAYBE_TOUGH_ENOUGH");
     a.set_images = s("DO_SET_IMAGES");
     a.active = s("ACTIVE");
-    a.nosounds = s("nosounds");
-    a.get_adj = s("GET_ADJ");
     a.soundsup = s("SOUNDSUP");
     a.round = s("current_round");
     a.match_cnt = s("match_cnt");
@@ -764,7 +824,6 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     a.rounds[1] = s("p2rounds");
     a.index1 = s("index1");
     a.belt = s("belt_type");
-    a.init_ladder = s("INIT_LADDER_TABLE");
     a.ladder = s("LADDER");
     a.current = s("CURRENT_LADDER");
     a.num_opps = s("NUM_OPPS");
@@ -808,7 +867,39 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     for (const char *n : {"do_the_grad_thang", "hstd_mod", "print_gen_tips", "TURN_SOUNDS_OFF_IF_NEED",
                           "LOGO_CREATLOOP", "show_title2"})
         named[n] = s(std::string(n) == "hstd_mod" ? "ATTRACT::hstd_mod" : n);
+    secret = {s("_switch_addr"), s("_switch2_addr"), s("GENERIC_DISPLAY"), s("attract_mode"),
+              s("DIAGP"), s("HID_P"), s("SUCIDE"), s("__blk312#mk_a0"), s("__blk312#gotit"), {}};
+    for (unsigned i = 0; i < secret.returns.size(); ++i)
+        secret.returns[i] = s(("ATTRACT::__blk312#octo_init.after___blk312#wait_but." + std::to_string(i + 1)).c_str());
+    const gsp_native_fn sequence_steps[] = {next_secret_button<1>, next_secret_button<2>, next_secret_button<3>,
+                                            next_secret_button<4>, next_secret_button<5>, next_secret_button<6>};
+    if (!error.empty()) return false;
+    for (unsigned i = 0; i < secret.returns.size(); ++i)
+        if (!gsp_native_register_entry(secret.returns[i], sequence_steps[i], "octopus button result")) {
+            error = "cannot register octopus button result";
+            return false;
+        }
     const Hook hooks[] = {
+        {"attract_mode", attract_start}, {"ATTRACT::attract_mode.after_wipeout", attract_wiped},
+        {"ATTRACT::attract_mode.wake", attract_ready},
+        {"octopus_page", [](gsp_t *c) {
+            c->r[A14] = rd_word(c, a.gamstate);
+            if (c->r[A14] != G::INAMODE) return die(c, secret.suicide);
+            return guest_call(c, a.special_wipeout, "ATTRACT::octopus_page.after_special_wipeout");
+        }},
+        {"ATTRACT::octopus_page.after_special_wipeout", [](gsp_t *c) {
+            return nap(c, 8, "ATTRACT::octopus_page.wake");
+        }},
+        {"ATTRACT::octopus_page.wake", [](gsp_t *c) {
+            if (!call_cpp<send_sound_word>(c, {{A3, 0}})) return 1;
+            return jsrp(c, secret.generic, "ATTRACT::octopus_page.after_generic_display");
+        }},
+        {"ATTRACT::octopus_page.after_generic_display", [](gsp_t *c) {
+            if (!call(c, a.unblank)) return 1;
+            c->r[A10] = 10 * D::TSEC;
+            return start_sequence(c);
+        }},
+        {"ATTRACT::__blk312.wait_but.wake", secret_tick},
         {kBack[0], loop_next<0>},
         {kBack[1], loop_next<1>},
         {kBack[2], loop_next<2>},
@@ -882,19 +973,8 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     };
     for (const auto &hook : hooks) named[hook.name] = s(hook.name);
     if (!error.empty()) return false;
-    const Hook direct[] = {{"attract_mode", attract_start}, {"ATTRACT::attract_mode.after_wipeout", attract_wiped},
-                           {"ATTRACT::attract_mode.wake", attract_ready}};
-    for (const auto &hook : direct) {
-        const auto address = s(hook.name);
-        if (!error.empty()) return false;
-        named[hook.name] = address;
-        if (!gsp_native_register_entry(address, hook.fn, hook.name)) {
-            error = std::string("cannot register ") + hook.name;
-            return false;
-        }
-    }
     for (const auto &hook : hooks)
-        if (!gsp_native_register(named[hook.name], 1, hook.fn, hook.name)) {
+        if (!gsp_native_register_entry(named[hook.name], hook.fn, hook.name)) {
             error = std::string("cannot register ") + hook.name;
             return false;
         }

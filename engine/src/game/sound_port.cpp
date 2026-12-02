@@ -4,7 +4,7 @@
 
 namespace wwf::game {
 namespace {
-struct { uint32_t muted, output, status; } port;
+struct { uint32_t muted, output, status, first_channel, channels_end; } port;
 native::Probe suppressed("SNDSND: sounds off"), negative("SNDSND: negative call"),
               busy("poll_sirq: board busy"), timeout("poll_sirq: timeout");
 
@@ -53,9 +53,22 @@ bool send_sound_word(gsp_t *c)
     return true;
 }
 
+bool silence_demo_sound(gsp_t *c)
+{
+    gsp_push(c, c->r[A0]);
+    gsp_push(c, c->r[A1]);
+    if (!call_cpp<send_sound_word>(c, {{A3, 0}})) return false;
+    for (uint32_t slot = port.first_channel; slot < port.channels_end; slot += 16)
+        wr_word(c, slot, 0);
+    gsp_sub(c, port.channels_end, port.channels_end, 0); // Final CMPI in clear_sound_ram.
+    c->r[A1] = gsp_pop(c);
+    c->r[A0] = gsp_pop(c);
+    return true;
+}
+
 void bind_sound_port(const Symbols &s)
 {
-    port={s("SOUNDSUP"),s("_sound_addr"),s("_soundirq_addr")};
+    port={s("SOUNDSUP"),s("_sound_addr"),s("_soundirq_addr"),s("chan1ram"),s("chan4scp")+32};
 }
 
 bool register_sound_port(const SymbolLookup &sym,std::string &error)

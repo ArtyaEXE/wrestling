@@ -114,6 +114,16 @@ add_custom_target(check_championship_no_modules
   COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:bench_free_play_no_modules>
           -DCHAMPIONSHIP=ON -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/match_outcomes.cmake"
   DEPENDS wwf_engine bench_free_play_no_modules VERBATIM)
+# Reuse the championship controller route, then enter a score and reopen each side's own CMOS.
+function(add_record_and_screens_bench)
+  include("${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/championship.cmake")
+  add_custom_target(check_record_and_screens_no_modules
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/record_and_screens.py"
+            $<TARGET_FILE:wwf_engine> $<TARGET_FILE:bench_free_play_no_modules> "${WWF_XLAT_DIR}/symbols.txt" ${input}
+    DEPENDS wwf_engine bench_free_play_no_modules VERBATIM)
+endfunction()
+add_record_and_screens_bench()
+add_dependencies(check_benches check_record_and_screens_no_modules)
 add_dependencies(check_benches check_free_play_no_modules check_match_outcomes_no_modules check_championship_no_modules)
 target_compile_definitions(bench_cmos PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 target_compile_definitions(bench_ladder_blocks PRIVATE WWF_BENCH_IMAGES="${bench_images}")

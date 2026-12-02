@@ -1,5 +1,9 @@
 // AUDIT.ASM: the players-per-credit page, from the coin process to attract mode.
 #include "game/background.h"
+#include "game/palette.h"
+#include "game/cmos.h"
+#include "game/objects.h"
+#include "game/text_render.h"
 #include "game/sound_effects.h"
 #include "game/held_controls.h"
 #include "game/mproc.h"
@@ -9,10 +13,14 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t sleep, blank, unblank, attract, suicide, update;
+    uint32_t sleep, blank, unblank, attract, suicide;
     uint32_t show, flip, bounds, world_x, world_y, module, modules, display, sky, scale;
+    uint32_t after_page, next_routine;
     uint32_t setup, color, reveal, refresh, begin, tick, extra_tick, restart;
 } credits;
+struct {
+    uint32_t dip, dollar, layout, spacing, free_play, paid;
+} pricing;
 native::Probe tick("credits screen: a tick"), pressed("credits screen: a button"), extended("credits screen: 10 s more");
 
 int resume_caller(gsp_t *c)
@@ -35,9 +43,33 @@ int restart_attract(gsp_t *c)
     return die(c, credits.suicide);
 }
 
+// AUDIT.ASM crd_updatetxt / credits_string. The paid tariff formatter belongs
+// to the cabinet path. Both modes share the page, process cleanup and DIP message.
+bool format_pricing(gsp_t *c)
+{
+    if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJFREPL}})) return false;
+    if (c->z) return call(c, pricing.paid);
+    if (!call_cpp<setup_message>(c, {{A2, pricing.layout}})) return false;
+    c->r[A0] = 40;
+    wr_word(c, pricing.spacing, 40);
+    return call_cpp<print_centered_text>(c, {{A4, pricing.free_play}});
+}
+
+bool refresh_credit_text(gsp_t *c)
+{
+    if (!call_cpp<remove_masked_processes>(c, {{A0, eq::game::CP_PID1}, {A1, 0xffff}})) return false;
+    delete_objects_by_id(c, eq::game::TYPTEXT);
+    if (!(native::in_word(c, native::kInDip, rd_long(c, pricing.dip)) & 0x40) &&
+        !call_cpp<print_message>(c, {{A2, pricing.dollar}})) return false;
+    gsp_push(c, c->r[A10]);
+    if (!call_cpp<format_pricing>(c)) return false;
+    c->r[A10] = gsp_pop(c);
+    return true;
+}
+
 int refresh_page(gsp_t *c)
 {
-    if (!call(c, credits.update)) return 1;
+    if (!call_cpp<refresh_credit_text>(c)) return 1;
     wr_word(c, eq::gsp::HEBLNK, eq::display::HEBLNKINIT);
     return sleep(c, credits.sleep, eq::display::TSEC, credits.begin);
 }
@@ -70,7 +102,7 @@ int setup_page(gsp_t *c)
     wr_long(c, credits.modules, credits.module);
     if (!call_cpp<update_main_background>(c, {{A0, credits.module}})) return 1;
     wr_word(c, credits.display, 1);
-    if (!call(c, credits.update, {{A0, 1}})) return 1;
+    if (!call_cpp<refresh_credit_text>(c, {{A0, 1}})) return 1;
     return sleep(c, credits.sleep, 2, credits.color);
 }
 
@@ -107,10 +139,12 @@ bool register_credit_screen(const SymbolLookup &sym, std::string &error)
     bind_sound_effects(s);
     bind_held_controls(s);
     bind_process_lists(s);
+    pricing = {s("_dipswitch_addr"), s("dollar_mes"), s("LN3x_setup"), s("mess_line_spacing"),
+               s("__blk34#str_freeply"), s("__blk34#not_freeply")};
     credits = {s("PRCSLP"), s("display_blank"),
-               s("display_unblank"), s("attract_mode"), s("SUCIDE"), s("crd_updatetxt"),
+               s("display_unblank"), s("attract_mode"), s("SUCIDE"),
                s("SHOW_CRD_FLAG"), s("dpageflip"), s("SCRNLR"), s("WORLDTLX"), s("WORLDTLY"), s("coinin_mod"),
-               s("BAKMODS"), s("DISPLAYON"), s("IRQSKYE"), s("dtype"), s("AUDIT::CRD_SCRN2.wake1"),
+               s("BAKMODS"), s("DISPLAYON"), s("IRQSKYE"), s("dtype"), s("ATTRACT::creditscreen.after_crd_scrn2"), s("show_time_date"), s("AUDIT::CRD_SCRN2.wake1"),
                s("AUDIT::CRD_SCRN2.wake2"), s("AUDIT::CRD_SCRN2.wake3"), s("AUDIT::__blk8.notinscl.wake"),
                s("AUDIT::__blk8.cont.wake"), s("AUDIT::__blk8.lp.wake"), s("AUDIT::__blk8.lp1.wake"),
                s("AUDIT::KILL_CRD.wake")};
@@ -119,7 +153,20 @@ bool register_credit_screen(const SymbolLookup &sym, std::string &error)
         return sleep(c, credits.sleep, 1, credits.restart);
     });
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {s("CRD_SCRN"), start_credit_screen}, {s("CRD_SCRN2"), open_page},
+        {s("creditscreen"), [](gsp_t *c) {
+            { Frame frame(c); clean_palettes(c); }
+            c->r[A10] = 1;
+            push_process_return(c, credits.after_page);
+            return open_page(c);
+        }}, {credits.after_page, [](gsp_t *c) {
+            c->r[A0] = eq::game::AMODE_PID;
+            set_result_flags(c, c->r[A0]);
+            wr_word(c, c->r[A13] + eq::mproc::PROCID, c->r[A0]);
+            c->pc = rd_long(c, c->r[A12]);
+            c->r[A12] += 32;
+            c->r[A7] = credits.next_routine;
+            return 1;
+        }}, {s("CRD_SCRN"), start_credit_screen}, {s("CRD_SCRN2"), open_page},
         {credits.setup, setup_page}, {credits.color, [](gsp_t *c) {
             wr_word(c, credits.sky, (4u << 10) | (4u << 5) | 7u);
             return sleep(c, credits.sleep, 2, credits.reveal);
@@ -132,7 +179,7 @@ bool register_credit_screen(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[addr, fn] : entries) {
-        if (!gsp_native_register(addr, 1, fn, "credits screen")) {
+        if (!gsp_native_register_entry(addr, fn, "credits screen")) {
             error = "cannot register credits screen";
             return false;
         }

@@ -20,6 +20,7 @@ int start_fireworks(gsp_t *c);
 int start_winner_story(gsp_t *c);
 int start_champion_screen(gsp_t *c);
 bool resume_ladder_opening(gsp_t *c, uint32_t parent);
+int start_game_over(gsp_t *c);
 int start_game_over_backdrop(gsp_t *c);
 int finish_game_over_backdrop(gsp_t *c, uint32_t parent);
 int finish_championship(gsp_t *c);

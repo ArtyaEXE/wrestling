@@ -17,6 +17,7 @@
 #include "game/getup_meter.h"
 #include "game/lifebar.h"
 #include "game/sound_effects.h"
+#include "game/announcer_queue.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -32,7 +33,7 @@ struct {
     uint32_t master, defaults, damage_pending;
     uint32_t block_hit, block_hit_flail, do_scream;
     uint32_t fall_back_tbl, hitonground_tbl, knockdwn_tbl, losebal_tbl;
-    uint32_t rndper, face_hit_process, call_drop_kick, call_mid_hit, call_nasty_move, call_average_move,
+    uint32_t rndper, face_hit_process,
         shaker2, head_hit2_tbl, knee_hit_tbl, quick_knee_tbl, knockdwn4_tbl, spin_head_tbl,
         jump_head_tbl, fall_back2_tbl, shn_combo_run_stomp, shn_run_stomp, dnk_belly, und_flying_butt_drop,
         lex_flying_ground_punch;
@@ -406,7 +407,7 @@ bool hit_bigboot(gsp_t *c)
         return collis_off(c);
     }
     native::hit(p_drop_kick);
-    if (!call(c, a.call_drop_kick) || !wrsndx(c, S::LBOWDROP_L1) || !wrsndx(c, S::LBOWDROP_L2)) return false;
+    if (!call_cpp<move_comment<MoveComment::drop_kick>>(c) || !wrsndx(c, S::LBOWDROP_L1) || !wrsndx(c, S::LBOWDROP_L2)) return false;
     if (!normal_if_alive(c)) return false;
     wr_word(c, r[A13] + P::ROLL_POS, r[A0] = 0);
     c->z = 1;
@@ -422,7 +423,7 @@ bool hit_knee(gsp_t *c)
 {
     auto &r = c->r;
     if (blocked(c)) return direct<block_hit_r>(c);
-    if (!call(c, a.call_mid_hit) || !getlife(c)) return false;
+    if (!call_cpp<move_comment<MoveComment::mid_hit>>(c) || !getlife(c)) return false;
     if (!c->z) {
         if (!wrsndx(c, S::KICK_L1) || !wrsndx(c, S::KICK_L2)) return false;
         setmode(c, P::MODE_NORMAL);
@@ -566,7 +567,7 @@ bool hit_bstomp2(gsp_t *c)
         return collis_off(c);
     }
     if (!call_cpp<set_getup_time>(c) || !call(c, a.do_scream) || !call_cpp<play_sound_effect>(c, {{A0, 0x43}}) ||
-        !call(c, a.call_nasty_move))
+        !call_cpp<move_comment<MoveComment::nasty>>(c))
         return false;
     facetbl(c, a.knockdwn4_tbl);
     return anim1a(c) && collis_off(c);
@@ -574,7 +575,7 @@ bool hit_bstomp2(gsp_t *c)
 
 bool hit_hammer(gsp_t *c)
 {
-    if (!call_cpp<play_sound_effect>(c, {{A0, 0x45}}) || !call(c, a.call_nasty_move)) return false;
+    if (!call_cpp<play_sound_effect>(c, {{A0, 0x45}}) || !call_cpp<move_comment<MoveComment::nasty>>(c)) return false;
     if (blocked(c)) return direct<block_hit_r>(c);
     return hit_bstomp(c);  // jruc
 }
@@ -600,7 +601,7 @@ bool head_or_fall(gsp_t *c, uint32_t head_table)
 bool hit_spinkick(gsp_t *c)
 {
     if (blocked(c)) return direct<block_hit_flail_r>(c);
-    if (!call_cpp<play_sound_effect>(c, {{A0, 0x43}}) || !call(c, a.call_average_move)) return false;
+    if (!call_cpp<play_sound_effect>(c, {{A0, 0x43}}) || !call_cpp<move_comment<MoveComment::average>>(c)) return false;
     return head_or_fall(c, a.spin_head_tbl);
 }
 
@@ -615,7 +616,7 @@ bool hit_cline(gsp_t *c)
 {
     auto &r = c->r;
     if (blocked(c)) return direct<block_hit_flail_r>(c);
-    if (!call(c, a.call_drop_kick) || !wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2)) return false;
+    if (!call_cpp<move_comment<MoveComment::drop_kick>>(c) || !wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2)) return false;
     if (!normal_if_alive(c)) return false;
     wr_long(c, r[A10] + P::OBJ_ZVEL, r[A0] = 0);
     r[A0] = gsp_sub(c, rd_long(c, r[A10] + P::OBJ_ZPOS), 0x00010000u, 0);
@@ -820,7 +821,7 @@ bool hit_backhand(gsp_t *c)
     r[A0] = 0x33;
     r[A14] = gsp_sub(c, rd_word(c, r[A10] + P::WRESTLERNUM), S::W_SHAWN, 0);
     if (!c->z) r[A0] = 0x43;
-    if (!call_cpp<play_sound_effect>(c) || !call(c, a.call_average_move) || !getlife(c)) return false;
+    if (!call_cpp<play_sound_effect>(c) || !call_cpp<move_comment<MoveComment::average>>(c) || !getlife(c)) return false;
     if (c->z) return collis_off(c);
     if (!wrsndx(c, S::UPRCUT_L2)) return false;
     setmode(c, P::MODE_NORMAL);
@@ -1085,7 +1086,7 @@ bool hit_tomb(gsp_t *c)
 bool kick_body(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call(c, a.call_mid_hit) || !getlife(c)) return false;
+    if (!call_cpp<move_comment<MoveComment::mid_hit>>(c) || !getlife(c)) return false;
     if (!c->z) {
         if (!wrsndx(c, S::KICK_L1) || !wrsndx(c, S::KICK_L2)) return false;
         setmode(c, P::MODE_NORMAL);
@@ -1117,7 +1118,10 @@ bool hit_flykick_r(gsp_t *c)
     }
     r[A14] = rd_long(c, r[A10] + P::ANIBASE);
     const bool mid = r[A14] == a.lex_flying_kick || r[A14] == a.lex_super_kick;
-    if (!call(c, mid ? a.call_mid_hit : a.call_drop_kick)) return false;
+    {
+        const Frame frame(c);
+        if (!request_move_comment(c, mid ? MoveComment::mid_hit : MoveComment::drop_kick)) return false;
+    }
     if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !normal_if_alive(c)) return false;
     wr_word(c, r[A13] + P::ROLL_POS, r[A0] = 0);
     if (!call_cpp<set_getup_time>(c)) return false;
@@ -1133,7 +1137,7 @@ bool hit_bigknee(gsp_t *c)
 {
     auto &r = c->r;
     if (blocked(c)) return direct<block_hit_flail_r>(c);
-    if (!call(c, a.call_drop_kick) || !wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !normal_if_alive(c))
+    if (!call_cpp<move_comment<MoveComment::drop_kick>>(c) || !wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !normal_if_alive(c))
         return false;
     wr_word(c, r[A13] + P::ROLL_POS, r[A0] = 0);
     if (!call_cpp<set_getup_time>(c)) return false;
@@ -1460,6 +1464,7 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_block_sounds(s);
+    bind_move_comments(s);
     bind_getup_time(s);
     a = {s("MASTER_SOUND_TABLE"), s("DEFAULT_SOUND_TABLE"), s("hit_damage_pending"), s("block_hit"),
          s("block_hit_flail"),
@@ -1468,10 +1473,6 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     a.rndper = s("RNDPER");
     bind_process_lists(s);
     a.face_hit_process = s("PROC_FACE_HIT");
-    a.call_drop_kick = s("CALL_DROP_KICK");
-    a.call_mid_hit = s("CALL_MID_HIT");
-    a.call_nasty_move = s("CALL_NASTY_MOVE");
-    a.call_average_move = s("CALL_AVERAGE_MOVE");
     bind_rope_commands(s);
     a.shaker2 = s("SHAKER2");
     a.head_hit2_tbl = s("head_hit2_tbl");

@@ -55,7 +55,7 @@ struct Addr {
         change_anim1, change_anim1a, change_anim2, change_anim2a;
     uint32_t round_tickcount, pcnt, combo_end_resume, combo_start_resume;
     uint32_t process_ptrs,
-        right_rproc, left_rproc, rndrng0, reduce_bog,
+        right_rproc, left_rproc, reduce_bog,
         move_name_annc, allow_offscrn, p1rounds, p2rounds,
         arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar,
         royal_rumble, pstatus, num_opps, final_ptr, xxx_dead_anim,
@@ -434,7 +434,7 @@ struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 50> callbacks;
+std::array<AnimationCallback, 52> callbacks;
 
 struct {
     uint32_t child, wake, sleep_entry, suicide;
@@ -1179,7 +1179,7 @@ Next ani_set_rptcount(gsp_t *c)
     uint32_t *r = c->r;
     if (s32(r[A0] = arg_word(c)) < 0) {
         r[A0] = 0u - r[A0];
-        if (!call(c, A.rndrng0)) return Next::Exit;
+        draw_zero_to(c, r[A0]);
     }
     set_field(c, P::RPT_COUNT, r[A0]);
     save_pc(c);
@@ -2382,6 +2382,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     bind_match_roster(s);
     bind_rope_commands(s);
     bind_block_sounds(s);
+    bind_move_comments(s);
     bind_award_icons(s);
     bind_voice_queue(s);
     bind_player_hints(s);
@@ -2439,6 +2440,8 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"create_impact_flykick", invoke_callback<request_impact<ImpactKind::flying_kick>>},
         {"create_bucket_salt", invoke_callback<request_salt_bucket>},
         {"HIT_THE_MAT", invoke_callback<play_heavy_landing>}, {"WALK_SOUND", invoke_callback<play_walking_step>},
+        {"CALL_MISSES", invoke_callback<move_comment<MoveComment::miss>>},
+        {"CALL_ANI_AVERAGE_MOVE", invoke_callback<announce_animation_move>},
         {"DO_BLOCKED", invoke_callback<play_block_voice>},
         {"DO_FLAME_SND", invoke_callback<play_flame_sound>, entry<play_flame_sound>},
         {"SMALL_RUN", invoke_callback<play_running_step>}, {"SMALL_BOUNCE", invoke_callback<play_small_bounce>},
@@ -2474,7 +2477,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     A.process_ptrs = s("process_ptrs");
     A.right_rproc = s("right_rproc");
     A.left_rproc = s("left_rproc");
-    A.rndrng0 = s("RNDRNG0");
+    bind_random(s);
     for (const auto &[field, name] : {std::pair{&A.reduce_bog, "reduce_bog"},
                                       {&A.move_name_annc, "MOVE_NAME_ANNC"}, {&A.allow_offscrn, "allow_offscrn"},
                                       {&A.p1rounds, "p1rounds"}, {&A.p2rounds, "p2rounds"},

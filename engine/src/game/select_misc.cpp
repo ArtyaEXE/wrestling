@@ -1,6 +1,8 @@
 // SELECT.ASM: the match time for the pin speed table (calc_match_time_*), Howard's line when initials are entered
 // (howard_wins), the wrestler's name called on the select screen, the croutons, and GAME OVER (do_game_over).
 #include "game/match_flow.h"
+#include "game/award_icons.h"
+#include "game/progress_ladder.h"
 #include "game/screen_wipe.h"
 #include "game/text_render.h"
 #include "game/display.h"
@@ -20,9 +22,9 @@ namespace P = eq::plyr;
 
 struct {
     uint32_t match_time, end_time, start_time, timers, speech, is_final, winners, congrats, prcslp, sucide,
-        next_queue, current_queue, which_speech, howard_wake, name_wake[3], positions, pictures, init_ladder, rr_loss,
+        next_queue, current_queue, which_speech, howard_wake, name_wake[3], positions, pictures, rr_loss,
         pstatus, gamstate, after_wipeout, generic, after_generic, objid, lines[2],
-        words[2], over_wake[2], fade, fraction, icons, attract;
+        words[2], over_wake[2], fade, fraction, attract;
 } a;
 
 native::Probe time_drone("calc_match_time_2: a drone"), time_slow("calc_match_time_2: too slow for the table"),
@@ -203,7 +205,7 @@ int game_over(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(over);
-    if (!call(c, a.init_ladder)) return 1;
+    if (!call_cpp<init_ladder_table>(c)) return 1;
     r[A14] = 0;
     wr_word(c, a.rr_loss, 0);
     wr_word(c, a.pstatus, 0);
@@ -265,7 +267,7 @@ int game_over_end(gsp_t *c)
     if (!apply_master_volume(c, r[A0])) return 1;
     for (uint32_t player : {0u, 1u}) {
         r[A8] = player;
-        if (!call(c, a.icons)) return 1;
+        if (!call_cpp<clear_icon_total>(c)) return 1;
     }
     c->pc = a.attract;
     return enter_attract_mode(c);
@@ -302,6 +304,12 @@ int finish_game_over_backdrop(gsp_t *c, uint32_t parent)
     return 1;
 }
 
+int start_game_over(gsp_t *c)
+{
+    const auto *entry = gsp_native_find_entry(c->pc);
+    return entry && entry->fn == game_over ? game_over(c) : 1;
+}
+
 int finish_championship(gsp_t *c)
 {
     const auto *entry = gsp_native_find_entry(c->pc);
@@ -334,7 +342,7 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
     a.name_wake[2] = s("SELECT::__blk199.wait.wake2");
     a.positions = s("crouton_pos_table");
     a.pictures = s("__blk199#crouton_pic_table");
-    a.init_ladder = s("INIT_LADDER_TABLE");
+    bind_ladder_table(s);
     a.rr_loss = s("rr_loss");
     a.pstatus = s("PSTATUS");
     a.gamstate = s("GAMSTATE");
@@ -352,7 +360,7 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
     a.over_wake[1] = s("SELECT::do_game_over.wake2");
     a.fade = s("FADE_MASTER_VOL");
     a.fraction = s("C_FRAC");
-    a.icons = s("clear_icon_total");
+    bind_award_totals(s);
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("calc_match_time_1"), entry<time_1>},
         {s("calc_match_time_2"), entry<time_2>},

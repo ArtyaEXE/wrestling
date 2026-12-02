@@ -188,10 +188,15 @@ int entry(gsp_t *c)
 
 }  // namespace
 
+void bind_pins(const Symbols &s)
+{
+    A = {s("process_ptrs"), s("royal_rumble"), s("FINAL_PTR")};
+}
+
 bool register_pins(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    A = {s("process_ptrs"), s("royal_rumble"), s("FINAL_PTR")};
+    bind_pins(s);
     if (!error.empty()) return false;
     for (const auto &[name, fn] : {std::tuple{"ck_teammate_pin", &entry<ck_teammate_pin>},
                                    std::tuple{"raisearm_check", &entry<raisearm_check>},

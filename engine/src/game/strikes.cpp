@@ -63,7 +63,7 @@ struct Prog {
 
 struct Addr {
     uint32_t get_opp_plyrmode, round_award, hold_reversal, opponent, punch, power_punch, power_kick, ignore, endless;
-    uint32_t walk, climb, bounce, woosh;
+    uint32_t walk, climb, bounce, woosh, teammate_pin, raise_arm, pin;
 } A;
 
 std::unordered_map<uint32_t, const Chain *> chains;
@@ -133,6 +133,9 @@ bool call_move_routine(gsp_t *c, uint32_t address)
     else if (address == A.power_punch) routine = get_powerp_dtime;
     else if (address == A.power_kick) routine = get_powerk_dtime;
     else if (address == A.ignore) routine = ck_ignore;
+    else if (address == A.teammate_pin) routine = ck_teammate_pin;
+    else if (address == A.raise_arm) routine = raisearm_check;
+    else if (address == A.pin) routine = can_pin;
     if (!routine) return call(c,address);
     const Frame frame(c);
     routine(c);
@@ -367,6 +370,7 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_walk(s);
+    bind_pins(s);
     bind_turnbuckle(s);
     bind_sound_effects(s);
     bind_award_icons(s);
@@ -376,7 +380,8 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
     bind_input_direction(s);
     A = {s("get_opp_plyrmode"),s("round_award"),s("bozo_check"),s("get_opp_process"),
          s("get_punch_dtime"),s("get_powerp_dtime"),s("get_powerk_dtime"),s("ck_ignore"),s("FIND_AND_KILL_ENDLESS"),
-         s("execute_walk"),s("climb_turnbuckle"),s("bounce_off_ropes"),s("BLOCK_WOOSH")};
+         s("execute_walk"),s("climb_turnbuckle"),s("bounce_off_ropes"),s("BLOCK_WOOSH"),
+         s("ck_teammate_pin"),s("raisearm_check"),s("can_pin")};
     if (!error.empty()) return false;
     for (const Chain &k : kChains) chains[k.addr] = &k;
     for (const Prog &p : kProgs) progs[p.addr] = &p;

@@ -279,6 +279,14 @@ void rndrng0(gsp_t *c)
     gsp_mpyu(c, A1, A0);
 }
 
+uint32_t draw_zero_to(gsp_t *c, uint32_t maximum)
+{
+    c->r[A0] = maximum;
+    const Frame frame(c);
+    rndrng0(c);
+    return c->r[A0];
+}
+
 // a8 = an object, a0 = an image header, a1 = a control word: the object shows that image. An image below ROM is a
 // bad pointer, reported with the address of the caller.
 bool change_image(gsp_t *c)

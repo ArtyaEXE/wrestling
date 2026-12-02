@@ -188,7 +188,7 @@ bool mode_block(gsp_t *c, const W &w)
     if (!(((c->r[A0] = my(c, P::BUT_VAL_CUR)) >> G::PLAYER_BLOCK_BIT) & 1)) {
         hit(p_block_release);
         setmode(c, P::MODE_NORMAL);
-        return jump(c, w.mode_normal);
+        return is_move_handler(w.mode_normal) ? run_move(c, w.mode_normal) : jump(c, w.mode_normal);
     }
     hit(p_block_button);
     c->r[A0] = rd_long(c, b + 0x3B0 + (c->r[A2] << 5));  // #action_table

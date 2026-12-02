@@ -1,4 +1,5 @@
 // SELECT.ASM: join and continue prompts, score qualification and entry into wrestler selection.
+#include "game/match_flow.h"
 #include "game/cmos.h"
 #include "game/text_render.h"
 #include "game/announcer_queue.h"
@@ -128,7 +129,7 @@ int check_credit(gsp_t *c, bool continuing)
             if (!rd_word(c, screen.rr_loss) || !rd_word(c, screen.processes)) {
                 c->r[A0] = 0;
                 c->pc = screen.game_over; // do_game_over takes ownership of this process.
-                return 1;
+                return start_game_over(c);
             }
             wr_word(c, screen.active, rd_word(c, screen.active) | (player + 1));
         }

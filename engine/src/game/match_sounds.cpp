@@ -12,14 +12,6 @@ struct {
     uint32_t bone_clips, heard_proc, heard_wake, slam, rug, flame_clips;
 } sounds;
 
-uint32_t draw(gsp_t *c, uint32_t last)
-{
-    c->r[A0] = last;
-    Frame frame(c);
-    rndrng0(c);
-    return c->r[A0];
-}
-
 int wail(gsp_t *c)
 {
     c->r[A1] = sounds.wail + rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM) * 16;
@@ -30,7 +22,7 @@ int scream(gsp_t *c, uint32_t wrestler_process)
 {
     auto &r = c->r;
     r[A3] = sounds.scream + rd_word(c, wrestler_process + eq::plyr::WRESTLERNUM) * 64;
-    r[A3] += draw(c, 3) * 16;
+    r[A3] += draw_zero_to(c, 3) * 16;
     r[A0] = rd_word(c, r[A3]);
     set_result_flags(c, r[A0]);
     if (r[A0] && !call_cpp<play_sound_effect>(c)) return 1;
@@ -57,7 +49,7 @@ int push_speech(gsp_t *c)
         set_result_flags(c, r[A14]);
         if (!r[A14]) {
             if (!create(c, eq::game::RAZOR_SWEAR_PID, sounds.dummy)) return 1;
-            auto index = draw(c, rd_word(c, r[A10] - 16));
+            auto index = draw_zero_to(c, rd_word(c, r[A10] - 16));
             if (!call_cpp<play_sound_effect>(c, {{A0, rd_word(c, r[A10] + index * 16)}})) return 1;
         }
     }
@@ -67,7 +59,7 @@ int push_speech(gsp_t *c)
 int next_round(gsp_t *c)
 {
     auto &r = c->r;
-    r[A1] = sounds.round + draw(c, 8) * 32;
+    r[A1] = sounds.round + draw_zero_to(c, 8) * 32;
     r[A0] = rd_word(c, r[A1]);
     r[A1] += 16;
     if (!call_cpp<add_voice>(c)) return 1;
@@ -80,7 +72,7 @@ int next_round(gsp_t *c)
 int pin_prompt(gsp_t *c)
 {
     auto &r = c->r;
-    r[A1] = sounds.pin_clips + draw(c, 3) * 16;
+    r[A1] = sounds.pin_clips + draw_zero_to(c, 3) * 16;
     r[A0] = rd_word(c, r[A1]);
     if (r[A9] == r[A0]) r[A0] = rd_word(c, r[A1] + 16);
     r[A9] = r[A0];
@@ -94,14 +86,14 @@ int sound_entry(gsp_t *c) { return Play(c) ? returns(c) : 1; }
 template<bool Flame>
 bool hit_effect(gsp_t *c)
 {
-    const auto n = draw(c, Flame ? 4 : 2);
+    const auto n = draw_zero_to(c, Flame ? 4 : 2);
     c->r[A0] = rd_word(c, (Flame ? sounds.flame : sounds.block) + n * 16);
     return call_cpp<play_sound_effect>(c);
 }
 
 int bone_break(gsp_t *c)
 {
-    const auto clip = rd_word(c, sounds.bone_clips + 16 * draw(c, 2));
+    const auto clip = rd_word(c, sounds.bone_clips + 16 * draw_zero_to(c, 2));
     if (!call_cpp<play_sound_effect>(c, {{A0, clip}})) return 1;
     if (c->c && !create(c, 0, sounds.heard_proc)) return 1;
     return returns(c);
@@ -125,7 +117,7 @@ int repeated_hit_voice(gsp_t *c, bool doink)
 template<bool Risk>
 int chance_comment(gsp_t *c)
 {
-    const auto value = draw(c, 4);
+    const auto value = draw_zero_to(c, 4);
     set_result_flags(c, value);
     if (!value) {
         c->r[A0] = Risk ? eq::sound::HIGH_RISK_MANUEVER : eq::sound::ARE_YOU_TOUGH_ENOUGH;
@@ -155,7 +147,7 @@ bool play_block_voice(gsp_t *c)
 
 bool play_flame_sound(gsp_t *c)
 {
-    const auto clip = rd_word(c, sounds.flame_clips + 16 * draw(c, 1));
+    const auto clip = rd_word(c, sounds.flame_clips + 16 * draw_zero_to(c, 1));
     return call_cpp<play_sound_effect>(c, {{A0, clip}});
 }
 
@@ -213,7 +205,7 @@ bool register_match_sounds(const Symbols &s)
             return sleep(c, sounds.sleep, 92, sounds.shocking_wake);
         }},
         {"DCSSOUND::MAYBE_SHOCKING.wake", [](gsp_t *c) {
-            const auto n = draw(c, 4);
+            const auto n = draw_zero_to(c, 4);
             set_result_flags(c, n);
             if (!n && !call_cpp<add_voice_if_silent>(c, {{A0, eq::sound::SHOCKING}})) return 1;
             return die(c, sounds.die);

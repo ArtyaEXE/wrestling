@@ -192,7 +192,7 @@ int resume_game_flow(gsp_t *c)
         wr_word(c, flow.rumble, 0);
         if (rd_word(c, flow.status)) return prepare_next_bout(c);
         c->pc = flow.over;
-        return 1;
+        return start_game_over(c);
     }
     if (pc == flow.rumble_fire || pc == flow.title_fire) {
         restore_process_registers(c, {A0});

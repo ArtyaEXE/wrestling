@@ -1,6 +1,7 @@
 // AWARD.ASM: the bars of awards won in the match, shown after its last round - one bar per award, its text and up
 // to three icons, sliding in and out side by side as a state machine advances (create_end_rnd_awards).
 #include "game/mproc.h"
+#include "game/held_controls.h"
 #include "game/objects.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
@@ -26,7 +27,7 @@ constexpr uint32_t pos(int32_t whole) { return static_cast<uint32_t>(whole) << 1
 struct {
     uint32_t prcslp, sucide, rumble, bars, state, ok_to_die, icons, awards[2], bar_image, palettes[2], icon_1, icon_5,
         icon_10;
-    uint32_t get_num_awards, adjust_text, total_icons, adjust_perfects, buttons, zip;
+    uint32_t get_num_awards, adjust_text, total_icons, adjust_perfects, zip;
     uint32_t made[5], deleted[5];
     uint32_t zip_wait, zout_wake, second_wake, zin_start_wake, zin_wake, hold_wake;
     uint32_t state_wake, end_wake, quick_wake;
@@ -378,16 +379,10 @@ int state_check(gsp_t *c)
     return sleep_ticks(c, 1, a.end_wake);
 }
 
-bool button_down(gsp_t *c)
-{
-    if (!call(c, a.buttons)) return false;
-    return true;
-}
-
 int state_wake(gsp_t *c)
 {
     auto &r = c->r;
-    if (!button_down(c)) return 1;
+    poll_held_controls(c, HeldControls::active_buttons);
     if (!c->z) {
         native::hit(p_quick);
         return sleep_ticks(c, 5, a.quick_wake);
@@ -411,7 +406,7 @@ int quick_wake(gsp_t *c)
 int end_wake(gsp_t *c)
 {
     auto &r = c->r;
-    if (!button_down(c)) return 1;
+    poll_held_controls(c, HeldControls::active_buttons);
     if (!c->z) native::hit(p_abort);
     else if (--r[A8]) return sleep_ticks(c, 1, a.end_wake);
     r[A8] = 3;
@@ -475,7 +470,7 @@ bool register_award_bars(const SymbolLookup &sym, std::string &error)
     a.adjust_text = s("adjust_text_position");
     a.total_icons = s("total_icons");
     a.adjust_perfects = s("adjust_perfects");
-    a.buttons = s("get_all_buttons_cur");
+    bind_held_controls(s);
     a.zip = s("zip_award_bar");
     a.made[0] = s("AWARD::__blk262#do_bar.after_beginobjp");
     a.made[1] = s("AWARD::__blk262#do_text.after_beginobj");

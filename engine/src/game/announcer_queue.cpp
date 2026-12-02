@@ -16,7 +16,7 @@ struct {
 } queue;
 struct { uint32_t number, channels; } endless;
 struct { uint32_t matchup, squared, versus, names, p1, p2, players, roster; } lineup;
-uint32_t max_clip, last_voice, last_voice_cursor, average_move, reversal_table;
+uint32_t max_clip, last_voice, last_voice_cursor, reversal_table;
 struct Commentary {
     const char *event, *process, *table;
     int speaker;
@@ -161,7 +161,37 @@ int announce(gsp_t *c)
     if (!(spoken ? call_cpp<play_announcer_voice>(c) : call_cpp<play_sound_effect>(c))) return 1;
     return sleep(c, queue.sleep, c->r[A0], spoken ? queue.voice_wake : queue.effect_wake);
 }
+static_assert(std::size(events) == static_cast<unsigned>(MoveComment::count));
+
+bool create_comment(gsp_t *c, const Commentary &event)
+{
+    if (event.speaker >= 0) c->r[A9] = rd_word(c, c->r[event.speaker] + eq::plyr::WRESTLERNUM);
+    return create(c, eq::game::SOUND_PID, event.start);
+}
+
 } // namespace
+
+void bind_move_comments(const Symbols &s)
+{
+    bind_process_lists(s);
+    for (auto &event : events) {
+        event.entry = s(event.event);
+        event.start = s(event.process);
+        event.wake = s((std::string("DCSSOUND::") + event.process + ".wake").c_str());
+        event.clips = s(event.table);
+    }
+}
+
+bool request_move_comment(gsp_t *c, MoveComment kind)
+{
+    return create_comment(c, events[static_cast<unsigned>(kind)]);
+}
+
+bool announce_animation_move(gsp_t *c)
+{
+    c->r[A9] = rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM);
+    return create(c, eq::game::SOUND_PID, events[static_cast<unsigned>(MoveComment::average)].start);
+}
 
 void bind_voice_queue(const Symbols &s)
 {
@@ -443,10 +473,7 @@ int match_result_voice(gsp_t *c)
 int handle_commentary(gsp_t *c)
 {
     for (const auto &event : events) {
-        if (c->pc == event.entry) {
-            if (event.speaker >= 0) c->r[A9] = rd_word(c, c->r[event.speaker] + eq::plyr::WRESTLERNUM);
-            return create(c, eq::game::SOUND_PID, event.start) ? returns(c) : 1;
-        }
+        if (c->pc == event.entry) return create_comment(c, event) ? returns(c) : 1;
         if (c->pc == event.start) return sleep(c, queue.sleep, event.delay, event.wake);
         if (c->pc == event.wake) {
             if (event.speaker >= 0) c->r[A5] = c->r[A9];
@@ -504,15 +531,9 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
     lineup = {s("MATCHUP_TAB"), s("SQUARED_TAB"), s("VERSUS_TAB"), s("WHICH_WRESTLER"),
               s("index1"), s("index2"), s("PSTATUS"), s("process_ptrs")};
     const auto intro = s("VINCE_START_GAME");
-    average_move = s("PROC_AVERAGE_MOVE");
     reversal_table = s("REVERSAL");
     const auto average_animation = s("CALL_ANI_AVERAGE_MOVE");
-    for (auto &event : events) {
-        event.entry = s(event.event);
-        event.start = s(event.process);
-        event.wake = s((std::string("DCSSOUND::") + event.process + ".wake").c_str());
-        event.clips = s(event.table);
-    }
+    bind_move_comments(s);
     speech = {s("which_table"), s("which_one_first"), s("REPEAT_STATE"), s("SPECIAL_LAST_STUFF"),
               {s("GIVE_CREDIT_TO"), s("VERY_IMPRESSIVE_MOVE"), 0, s("IT_DOESNT_LOOK_GOOD_FOR"),
                s("VERY_IMPRESSIVE_MOVE_R"), s("GIDDUP_ALL"), s("ASCENDING_TABLE")},
@@ -571,8 +592,7 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
             return queue_speech(c) ? returns(c) : 1;
         }, "ADD_TO_QUEUE") ||
         !gsp_native_register_entry(average_animation, [](gsp_t *c) {
-            c->r[A9] = rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM);
-            return create(c, eq::game::SOUND_PID, average_move) ? returns(c) : 1;
+            return announce_animation_move(c) ? returns(c) : 1;
         }, "CALL_ANI_AVERAGE_MOVE") ||
         !gsp_native_register_entry(intro, announce_lineup, "VINCE_START_GAME") ||
         !gsp_native_register_entry(add, [](gsp_t *c){ return add_voice(c) ? returns(c) : 1; }, "ADD_VOICE") ||

@@ -20,7 +20,7 @@ constexpr uint32_t kPlates = G::CLSNEUT | G::TYPTEXT | G::SUBMES1;
 constexpr uint32_t pos(int32_t whole) { return static_cast<uint32_t>(whole) << 16; }  // [n,0]
 
 struct {
-    uint32_t prcslp, prclsp, sucide, rndrng0, reduce_bog, worldtly, zflip, p1rounds, p2rounds, perfect_wins;
+    uint32_t prcslp, prclsp, sucide, reduce_bog, worldtly, zflip, p1rounds, p2rounds, perfect_wins;
     uint32_t count_proc, count, rounds, names;
     uint32_t mvebar_r, mvebar_b, plate_r, plate_b, logo_r, logo_b, name_palette, icon, icon_anim;
     uint32_t sparkle_image, where_sparkle, which_sparkle, perfect, perfect_dissolve, perfect_flash, doubled,
@@ -67,7 +67,6 @@ int sleep_for(gsp_t *c, uint32_t ticks, uint32_t wake)  // SLEEP (MOVI)
 }
 
 // CALLA RNDRNG0: a0 = a random number 0..a0.
-bool random_to(gsp_t *c, uint32_t top) { return call(c, a.rndrng0, {{A0, top}}); }
 
 // CALLA EXISTP with a0 = id, a1 = mask: a0 the process (Z: none).
 void exists(gsp_t *c, uint32_t id, uint32_t mask)
@@ -363,7 +362,7 @@ int maybe_sparkle(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(p_maybe);
-    if (!random_to(c, 120)) return 1;
+    draw_zero_to(c, 120);
     r[A0] = gsp_add(c, r[A0], 50, 0);
     return sleep(c, a.prcslp, r[A0], a.maybe_wake);
 }
@@ -383,7 +382,7 @@ int icon_sparkle(gsp_t *c)
         return die(c, a.sucide);
     }
     native::hit(p_sparkle);
-    if (!random_to(c, 6)) return 1;
+    draw_zero_to(c, 6);
     r[A2] = r[A0] = gsp_add(c, gsp_sll(c, r[A0], 5), a.where_sparkle, 0);
     r[A14] = rd_word(c, r[A2]);
     r[A0] = gsp_add(c, rd_word(c, r[A8] + D::OXPOS), r[A14], 0);
@@ -398,7 +397,7 @@ int icon_sparkle(gsp_t *c)
     r[A6] = r[A7] = 0;
     c->z = 1;
     if (!make_object(c, a.sparkle_made, 0)) return 1;
-    if (!random_to(c, 2)) return 1;
+    draw_zero_to(c, 2);
     r[A0] = gsp_add(c, gsp_sll(c, r[A0], 5), a.which_sparkle, 0);
     return flash(c, rd_long(c, r[A0]), a.sparkle_flashed);
 }
@@ -576,7 +575,7 @@ int random_wake(gsp_t *c)
         return random_sparkle(c);
     }
     native::hit(p_random);
-    if (!random_to(c, 39)) return 1;
+    draw_zero_to(c, 39);
     r[A9] = r[A0];
     r[A8] = 0x00660007u;  // [102,7]
     r[A10] = a.mania_glints;
@@ -627,7 +626,7 @@ int start_sparkle(gsp_t *c)
     r[A5] = r[A6] = r[A7] = 0;
     c->z = 1;
     if (!make_object(c, a.start_made, 0)) return 1;
-    if (!random_to(c, r[A9])) return 1;
+    draw_zero_to(c, r[A9]);
     r[A0] = gsp_add(c, gsp_sll(c, r[A0], 5), a.which_sparkle, 0);
     return flash(c, rd_long(c, r[A0]), a.start_flashed);
 }
@@ -680,7 +679,7 @@ bool register_lifebar_sparkles(const SymbolLookup &sym, std::string &error)
     a.prcslp = s("PRCSLP");
     a.prclsp = s("PRCLSP");
     a.sucide = s("SUCIDE");
-    a.rndrng0 = s("RNDRNG0");
+    bind_random(s);
     a.reduce_bog = s("reduce_bog");
     a.worldtly = s("WORLDTLY");
     a.zflip = s("ZFLIP_POS_VAR");

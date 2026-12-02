@@ -2,6 +2,11 @@
 #include "game/game.h"
 
 namespace wwf::game {
+enum class MoveComment { face_hit, mid_hit, drop_kick, average, special, thrown_out, other_average, nasty, setup, miss, miss_yoko, count };
+void bind_move_comments(const Symbols &s);
+bool request_move_comment(gsp_t *c, MoveComment kind);
+template<MoveComment kind> bool move_comment(gsp_t *c) { return request_move_comment(c, kind); }
+bool announce_animation_move(gsp_t *c);
 void bind_endless_sound(const Symbols &s);
 bool stop_endless_sound(gsp_t *c);
 void bind_voice_queue(const Symbols &s);

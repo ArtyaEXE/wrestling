@@ -19,7 +19,7 @@ namespace S = eq::sound_h;
 
 struct {
     uint32_t master, defaults;
-    uint32_t prcslp, sucide, no_debris, reduce_bog, rndrng0, aniq, frqdeldie, delobjdie, shocking;
+    uint32_t prcslp, sucide, no_debris, reduce_bog, aniq, frqdeldie, delobjdie, shocking;
     uint32_t body_smoke, smokepuff, hand_sparks, one_spark, smoke_lists, x_tbl, y_tbl, smoke_image, spark_image,
         spark_list;
     uint32_t smoke_made, spark_made, body_wake, puff_wake, hands_wake, spark_wake;
@@ -83,7 +83,6 @@ constexpr uint32_t kGrav = 0x4000;  // DNKSEQ3 GRAV
 constexpr uint32_t kEffect = eq::sys::DMAWNZ | D::M_3D | D::M_NOCOLL;
 
 int sleep_ticks(gsp_t *c, uint32_t ticks, uint32_t wake) { return sleep(c, a.prcslp, ticks, wake); }  // SLEEPK
-bool random_to(gsp_t *c, uint32_t top) { return call(c, a.rndrng0, {{A0, top}}); }                   // RNDRNG0
 
 // start_smoke (ANI_CODE): no_debris, then reduce_bog; else the smoke trail process for him.
 bool start_smoke(gsp_t *c)
@@ -139,7 +138,7 @@ bool effect_z(gsp_t *c)
 {
     auto &r = c->r;
     r[A3] = rd_word(c, r[A10] + P::OBJ_ZPOSINT);
-    if (!random_to(c, 3)) return false;
+    draw_zero_to(c, 3);
     r[A0] = gsp_sub(c, r[A0], 2, 0);
     r[A3] = gsp_add(c, gsp_add(c, r[A3], r[A0], 0), 16, 0);
     r[A3] |= 0x1000;
@@ -176,7 +175,8 @@ int smokepuff(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(p_puff);
-    if (!effect_z(c) || !random_to(c, 3)) return 1;
+    if (!effect_z(c)) return 1;
+    draw_zero_to(c, 3);
     r[A0] = gsp_add(c, gsp_sll(c, r[A0], 5), a.smoke_lists, 0);
     r[A9] = rd_long(c, r[A0]);
     r[A6] = 0x00018000u;  // [1,8000h]
@@ -246,9 +246,9 @@ int one_spark(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(p_spark);
-    if (!random_to(c, 0xA)) return 1;
+    draw_zero_to(c, 0xA);
     r[A6] = r[A0] = gsp_sll(c, gsp_sub(c, r[A0], 5, 0), 14);
-    if (!random_to(c, 3)) return 1;
+    draw_zero_to(c, 3);
     r[A7] = r[A0] = gsp_sub(c, 0, gsp_sll(c, gsp_add(c, r[A0], 1, 0), 16), 0);
     if (!effect_z(c)) return 1;
     r[A1] = 0x40;
@@ -261,7 +261,8 @@ int one_spark(gsp_t *c)
     r[A2] = a.spark_image;
     r[A4] = kEffect;
     r[A5] = G::CLSDEAD;
-    if (!effect_object(c, a.spark_made) || !random_to(c, 0xF)) return 1;
+    if (!effect_object(c, a.spark_made)) return 1;
+    draw_zero_to(c, 0xF);
     r[A0] = gsp_sll(c, gsp_sub(c, r[A0], 7, 0), 14);
     wr_long(c, r[A8] + D::OZVEL, r[A0]);
     r[A9] = a.spark_list;
@@ -448,7 +449,7 @@ bool register_sequence_handlers(const SymbolLookup &sym, std::string &error)
     a.sucide = s("SUCIDE");
     a.no_debris = s("no_debris");
     a.reduce_bog = s("reduce_bog");
-    a.rndrng0 = s("RNDRNG0");
+    bind_random(s);
     a.aniq = s("obj_aniq");
     a.frqdeldie = s("FRQDELDIE");
     a.delobjdie = s("DELOBJDIE");

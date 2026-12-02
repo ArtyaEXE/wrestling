@@ -34,13 +34,13 @@ foreach(settings fresh saved corrupt)
     message(FATAL_ERROR "${settings} CMOS: startup frames with an empty module registry failed (${status})")
   endif()
 
-  # The first scene starts within frame 11, after the last completed frame hash.
+  # The score tables have been checked when the first title is sent to print_message in frame 11.
   execute_process(COMMAND "${PROBE}" --headless 12 --cmos ${settings}-frontier.cmos WORKING_DIRECTORY no_modules
                   RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE diagnostic)
   if(status STREQUAL "0")
     message(STATUS "${settings} CMOS: twelve frames completed without translated modules")
-  elseif(status STREQUAL "1" AND diagnostic MATCHES "core fault at frame 11: jump to an address outside the game's code \\(pc [0-9A-F]+ show_hstd\\+0x0\\)")
-    message(STATUS "${settings} CMOS: frames 0..10 match the reference, frame 11 reached show_hstd without translated modules")
+  elseif(status STREQUAL "1" AND diagnostic MATCHES "core fault at frame 11: jump to an address outside the game's code \\(pc [0-9A-F]+ print_message\\+0x0\\)")
+    message(STATUS "${settings} CMOS: frames 0..10 match the reference, frame 11 reached print_message without translated modules")
   else()
     message(FATAL_ERROR "${settings} CMOS: unexpected empty-registry result (${status}): ${diagnostic}")
   endif()

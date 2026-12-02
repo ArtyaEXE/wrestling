@@ -16,7 +16,8 @@ struct Scroll {
     uint32_t poll, clipped, stop, pause, draw, entries;
 };
 struct {
-    uint32_t entry, module, cmos_check, sleep, starting, filled;
+    uint32_t entry, module, bad_audit, sleep, starting, filled;
+    std::array<uint32_t,5> tables;
     std::array<Page,5> pages;
     std::array<Scroll,2> scrolling;
 } show;
@@ -46,7 +47,7 @@ int open_page(gsp_t *c, Table table)
 
 int begin(gsp_t *c)
 {
-    if (!call(c, show.cmos_check)) return 1;
+    for (const auto descriptor : show.tables) validate_score_table(c, descriptor, show.bad_audit);
     return open_page(c, Table::intercontinental);
 }
 
@@ -182,7 +183,8 @@ bool register_score_attract(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym,error};
     bind_held_controls(s);
-    show.entry=s("show_hstd"); show.module=s("ATTRACT::hstd_mod"); show.cmos_check=s("table_cmos_check");
+    show.entry=s("show_hstd"); show.module=s("ATTRACT::hstd_mod"); show.bad_audit=s("BAD_AUD");
+    show.tables={s("PIN_SPEED_TAB"),s("STREAK_TAB"),s("BEATEN_TAB"),s("INTER_TAB"),s("TAG_TAB")};
     show.sleep=s("PRCSLP"); show.starting=s("starting_num"); show.filled=s("not_blank");
     show.pages = {{
         {s("ATTRACT::show_hstd.after_print_inter"),s("ATTRACT::show_hstd.wake1"),s("ATTRACT::show_hstd.after_blow_0_to_1"),
@@ -205,7 +207,7 @@ bool register_score_attract(const SymbolLookup &sym, std::string &error)
     const auto &stages=show.pages;
     const auto &inter=show.scrolling[0], &world=show.scrolling[1];
     const std::pair<uint32_t,gsp_native_fn> entries[]{
-        {show.entry,begin},{stages[0].reveal,reveal_page<Table::intercontinental>},{stages[0].ready,page_ready<Table::intercontinental>},
+        {stages[0].reveal,reveal_page<Table::intercontinental>},{stages[0].ready,page_ready<Table::intercontinental>},
         {stages[1].reveal,reveal_page<Table::world>},{stages[1].ready,page_ready<Table::world>},
         {stages[2].reveal,reveal_page<Table::tag>},{stages[2].ready,page_ready<Table::tag>},
         {stages[3].reveal,reveal_page<Table::pin>},{stages[3].ready,page_ready<Table::pin>},
@@ -216,6 +218,9 @@ bool register_score_attract(const SymbolLookup &sym, std::string &error)
         {world.stop,stop_rows<Table::world>},{world.pause,poll_pause<Table::world>}
     };
     if (!error.empty()) return false;
+    if (!gsp_native_register_entry(show.entry, begin, "show_hstd")) {
+        error="cannot register show_hstd"; return false;
+    }
     for (auto [address,fn] : entries) if (!gsp_native_register(address,1,fn,"attract high-score tables")) {
         error="cannot register score display";
         return false;

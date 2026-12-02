@@ -213,6 +213,7 @@ add_library(wwf_runtime OBJECT
   src/game/ladder_scroll.cpp
   src/game/progress_screen.cpp
   src/game/score_attract.cpp
+  src/game/score_validation.cpp
   src/game/high_scores.cpp
   src/game/palette.cpp
   src/game/palette_slots.cpp

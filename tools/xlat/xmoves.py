@@ -292,10 +292,18 @@ def action_tables(mod):
     return out
 
 
+SHARED_ACTIONS = {
+    'change_anim1a': 'restart_move_animation',
+    'execute_walk': 'walk_move',
+    'master_keep_attached': 'keep_move_hold',
+    'flash_white': 'flash_move_screen',
+}
+
+
 def move_symbols(asm):
     sym = {}
     for mod in asm.modules:
-        for n in ('get_opp_plyrmode', 'table_sound', 'change_anim1a', 'change_anim1'):
+        for n in ('get_opp_plyrmode', 'table_sound', 'change_anim1', *SHARED_ACTIONS):
             if n in mod.labels and n not in sym and mod.labels[n].sect == '.text':
                 sym[n] = mod.label_value(n)
     return sym
@@ -488,6 +496,8 @@ def header(asm):
     entries, chains, progs, steps = [], [], [], []
     playbacks, cues = [], []
     playback_indices = {}
+    symbols = move_symbols(asm)
+    shared_actions = {symbols[name]: handler for name, handler in SHARED_ACTIONS.items() if name in symbols}
     for a in sorted(found):
         f = found[a]
         if f[0] == 'chain':
@@ -499,7 +509,13 @@ def header(asm):
                     entries.append(f'{{0x{mode:X}u, false, 0x{dx:X}u, 0x{dz:X}u, 0x{less:08X}u, 0x{more:08X}u}}')
             chains.append(f'{{0x{a:08X}u, {f[1]}, {first}, {len(f[2])}, 0x{f[3]:08X}u}}')
         else:
-            playback = move_playback(f[2])
+            body = f[2]
+            if len(body) == 2 and body[0][0] == K['CALL'] and body[1][0] == K['RETS']:
+                handler = shared_actions.get(body[0][4])
+                if handler:
+                    progs.append(f'{{0x{a:08X}u, {f[1]}, 0, 0, {str(a in public).lower()}, -1, {handler}}}')
+                    continue
+            playback = move_playback(body)
             if playback is not None:
                 mode, animation, before_animation, sounds = playback
                 mode_value = 'std::nullopt' if mode is None else f'0x{mode:X}u'

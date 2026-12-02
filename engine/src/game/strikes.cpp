@@ -4,6 +4,7 @@
 #include <optional>
 #include "game/award_icons.h"
 #include "game/holds.h"
+#include "game/display.h"
 #include "game/round_reset.h"
 #include "game/held_controls.h"
 #include "game/announcer_queue.h"
@@ -63,7 +64,23 @@ struct Prog {
     int first, n;
     bool external_entry;
     int playback = -1;
+    bool (*shared_action)(gsp_t *) = nullptr;
 };
+
+bool restart_move_animation(gsp_t *c) { return call_cpp<change_anim1a>(c); }
+bool walk_move(gsp_t *c) { return call_cpp<execute_walk>(c); }
+bool keep_move_hold(gsp_t *c)
+{
+    const Frame frame(c);
+    master_keep_attached(c);
+    return !c->stop;
+}
+bool flash_move_screen(gsp_t *c)
+{
+    const Frame frame(c);
+    flash_wrestling_screen(c, FlashColor::white);
+    return !c->stop;
+}
 
 #include "xlat/moves.inc"
 
@@ -212,6 +229,7 @@ bool play_move(gsp_t *c, const MovePlayback &move)
     return true;
 }
 
+native::Probe shared_move("moves: shared action");
 native::Probe playback_move("moves: data-driven playback"), step_move("moves: instruction program");
 
 enum class End { Rets, Jump, Stopped };
@@ -220,6 +238,10 @@ enum class End { Rets, Jump, Stopped };
 End run_prog(gsp_t *c, const Prog &p, uint32_t &addr)
 {
     hit(p_prog);
+    if (p.shared_action) {
+        hit(shared_move);
+        return p.shared_action(c) ? End::Rets : End::Stopped;
+    }
     if (p.playback >= 0) {
         hit(playback_move);
         return play_move(c, kMovePlaybacks[p.playback]) ? End::Rets : End::Stopped;
@@ -427,6 +449,7 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
     bind_process_ptrs(s);
     bind_input_direction(s);
     bind_animation_geometry(s);
+    bind_manual_draw_queue(s);
     A = {s("get_opp_plyrmode"),s("round_award"),s("bozo_check"),s("get_opp_process"),
          s("get_punch_dtime"),s("get_powerp_dtime"),s("get_powerk_dtime"),s("ck_ignore"),s("FIND_AND_KILL_ENDLESS"),
          s("execute_walk"),s("climb_turnbuckle"),s("bounce_off_ropes"),s("BLOCK_WOOSH"),

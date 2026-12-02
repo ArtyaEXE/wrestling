@@ -418,6 +418,12 @@ bool draw_display_frame(gsp_t *c)
 }
 
 // WRESTLE2.ASM enqueues a solid rectangle over the whole game screen.
+void bind_manual_draw_queue(const Symbols &s)
+{
+    frame.main_top = s("DMAQ");
+    frame.manual_cursor = s("DMAQCUR");
+}
+
 void flash_wrestling_screen(gsp_t *c, FlashColor color)
 {
     c->r[A1] = color == FlashColor::red ? 0x1b1b0000u : 0x11110000u;

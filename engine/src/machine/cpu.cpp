@@ -93,6 +93,8 @@ void gsp_unimplemented(gsp_t *c, uint32_t pc, const char *what)
 
 void gsp_run(gsp_t *c, int32_t budget)
 {
+    const int outer_slice = c->running_slice;
+    c->running_slice = 1;
     c->budget = budget;
     while (c->budget > 0 && !c->stop) {
         const int t = pending_trap(c);
@@ -103,11 +105,14 @@ void gsp_run(gsp_t *c, int32_t budget)
         dispatch(c);
         c->executed += static_cast<uint64_t>(before - c->budget);
     }
+    c->running_slice = outer_slice;
 }
 
 static int run_until(gsp_t *c, uint32_t addr, uint32_t stop, bool service_pending)
 {
     constexpr int32_t kLimit = 20000000;  // code that does not get there (a sleep, a loop): the machine stops
+    const int outer_slice = c->running_slice;
+    c->running_slice = 0;  // The caller may need to stop exactly at a saved process continuation.
     const int32_t saved = c->budget;
     c->pc = addr;
     c->budget = kLimit;
@@ -125,6 +130,7 @@ static int run_until(gsp_t *c, uint32_t addr, uint32_t stop, bool service_pendin
         c->executed += static_cast<uint64_t>(before - c->budget);
     }
     c->budget = saved;
+    c->running_slice = outer_slice;
     return c->stop ? 0 : 1;
 }
 
@@ -181,6 +187,11 @@ gsp_native *gsp_native_find(uint32_t addr)
         else return &natives[mid];
     }
     return nullptr;
+}
+
+gsp_native *gsp_native_find_entry(uint32_t addr)
+{
+    return direct_entries.count(addr) ? gsp_native_find(addr) : nullptr;
 }
 
 const gsp_native *gsp_native_list(int *n)

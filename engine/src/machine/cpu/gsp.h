@@ -41,6 +41,7 @@ typedef struct gsp {
     uint32_t st_rest;         /* the other status bits (IE, PBX...) */
 
     int32_t budget;           /* instructions left in this slice */
+    int running_slice;        /* transient: normal execution, outside synchronous calls and direct task resumes */
     uint64_t executed;
     int stop;                 /* nonzero: leave gsp_run */
     const char *fault;
@@ -351,6 +352,8 @@ int gsp_native_register(uint32_t addr, int32_t max_insns, gsp_native_fn fn, cons
 int gsp_native_register_entry(uint32_t addr, gsp_native_fn fn, const char *name);
 void gsp_native_clear(void);
 gsp_native *gsp_native_find(uint32_t addr);
+/* Unconditional C++ entries only. Timed hooks can decline back to translated code. */
+gsp_native *gsp_native_find_entry(uint32_t addr);
 const gsp_native *gsp_native_list(int *n);
 
 #define GSP_NATIVE_TIMED(c, addr, cost)                                                                                \

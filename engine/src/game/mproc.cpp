@@ -19,11 +19,18 @@ native::Probe created("GETPRC: a process"), exhausted("GETPRC: none free"), inse
 struct { uint32_t state, switches, octopus_window, elapsed, countdown, octopus, audit; } timer;
 native::Probe timer_tick("L_TIMER"), attract_tick("L_TIMER: attract: octopus check"),
     octopus_page("L_TIMER: create octopus page"), audit_update("L_TIMER: create audit update");
-struct { uint32_t objects, wait; } queue;
+struct { uint32_t objects, wait, sleep, loop_sleep, die; } queue;
 native::Probe dispatch("process_dispatch"), swapped("process_dispatch: sort: swap"),
     another_pass("process_dispatch: sort again"), display_wait("process_dispatch: waiting for the display interrupt");
 struct { uint32_t after_dispatch, random, count; } main_loop;
 native::Probe main_tick("mainlp: a tick"), main_error("mainlp: process pointer still set");
+native::Probe direct_wake("scheduler: direct C++ process wake"), deferred_wake("scheduler: wake via CPU dispatch");
+native::Probe direct_sleep("scheduler: task slept directly"), direct_end("scheduler: task ended directly");
+bool can_resume_task(const gsp_t *c)
+{
+    return c->running_slice && c->budget > 0 && !c->stop && !gsp_irq_ready(c) && !c->trace && !c->block_profile;
+}
+
 enum class Allocation { after, before, special };
 
 void save_context(gsp_t *c, uint32_t slot)
@@ -95,7 +102,7 @@ bool allocate_process(gsp_t *c, Allocation kind)
     return initialize_process(c) && restore_creator_stack(c);
 }
 
-int save_sleep(gsp_t *c)
+void store_sleep(gsp_t *c)
 {
     native::hit(asleep);
     const auto slot = c->r[A13];
@@ -103,8 +110,19 @@ int save_sleep(gsp_t *c)
     save_context(c, slot);
     c->r[A1] = end - 6 * 32 - c->fs[0];
     gsp_st(c, c->r[A1], 0, c->r[A0]);
+}
+
+int save_sleep(gsp_t *c)
+{
+    store_sleep(c);
     dispatch_next(c);
     return 1;
+}
+
+int sleep_after_call(gsp_t *c)
+{
+    c->r[A7] = gsp_pop(c);
+    return save_sleep(c);
 }
 
 native::Probe kill_one("KILL: one process"), kill_absent("KILL: process not found"),
@@ -127,7 +145,7 @@ bool remove_class(gsp_t *c, bool include_protected)
 {
     native::hit(kill_class);
     auto &r = c->r;
-    // MPROC saves the callerР В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В РІР‚В Р В Р вЂ Р В РІР‚С™Р РЋРІР‚С”Р В Р Р‹Р РЋРІР‚С”s two scratch registers in B0/B1 for the class walk.
+    // MPROC saves the callerР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†РІР‚С›РЎС›Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†Р вЂљРЎвЂќР В Р’В Р В Р вЂ№Р В Р Р‹Р Р†Р вЂљРЎвЂќs two scratch registers in B0/B1 for the class walk.
     r[B0] = r[A2];
     r[B0 + 1] = r[A3];
     if (include_protected) r[A0] = gsp_sext(r[A0], c->fs[0]);
@@ -151,12 +169,12 @@ bool remove_class(gsp_t *c, bool include_protected)
         }
         link = slot;
     }
-    GSP_NZ(c, r[A3]); // Restoring the callerР В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В РІР‚В Р В Р вЂ Р В РІР‚С™Р РЋРІР‚С”Р В Р Р‹Р РЋРІР‚С”s A3 sets the final flags.
+    GSP_NZ(c, r[A3]); // Restoring the callerР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†РІР‚С›РЎС›Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†Р вЂљРЎвЂќР В Р’В Р В Р вЂ№Р В Р Р‹Р Р†Р вЂљРЎвЂќs A3 sets the final flags.
     c->v = 0;
     return true;
 }
 
-int end_process(gsp_t *c)
+bool unlink_current_process(gsp_t *c)
 {
     native::hit(dying);
     const auto current = c->r[A13];
@@ -167,7 +185,7 @@ int end_process(gsp_t *c)
         c->r[A1] = slot;
         if (!slot) {
             native::hit(missing);
-            if (!report_error(c, lists.error, 5)) return 1;
+            if (!report_error(c, lists.error, 5)) return false;
             c->r[A13] = lists.active;
             break;
         }
@@ -179,9 +197,61 @@ int end_process(gsp_t *c)
         }
         link = slot;
     }
-    dispatch_next(c);
+    return true;
+}
+
+int end_process(gsp_t *c)
+{
+    if (unlink_current_process(c)) dispatch_next(c);
     return 1;
 }
+// A task returns the original sleep or end address for compatibility. Consume those
+// yields in the queue loop if the corresponding lifecycle handler belongs to this scheduler.
+bool finish_task_yield(gsp_t *c)
+{
+    const auto yield = c->pc;
+    if ((yield != queue.sleep && yield != queue.loop_sleep && yield != queue.die) || !can_resume_task(c)) return false;
+    const auto handler = yield == queue.die ? end_process : (yield == queue.sleep ? sleep_after_call : save_sleep);
+    auto *entry = gsp_native_find_entry(yield);
+    if (!entry || entry->fn != handler) return false;
+    c->hist[c->hist_pos++ & 63] = yield;
+    ++entry->calls;
+    if (yield == queue.die) {
+        native::hit(direct_end);
+        return unlink_current_process(c);
+    }
+    if (yield == queue.sleep) c->r[A7] = gsp_pop(c);
+    store_sleep(c);
+    native::hit(direct_sleep);
+    return true;
+}
+
+// True when the scheduler can advance to the next slot immediately.
+bool resume_task(gsp_t *c, uint32_t wake)
+{
+    c->pc = wake;  // Legacy task bodies, interrupts and snapshots can observe this address.
+    auto *entry = can_resume_task(c) ? gsp_native_find_entry(wake) : nullptr;
+    if (!entry) {
+        native::hit(deferred_wake);
+        return false;
+    }
+
+    native::hit(direct_wake);
+    c->hist[c->hist_pos++ & 63] = wake;
+    // A task can end or sleep by calling dispatch_next itself. Leave a nested wake to
+    // the outer run loop rather than nesting another task's C++ stack frame.
+    c->running_slice = 0;
+    const bool handled = entry->fn(c) != 0;
+    c->running_slice = 1;
+    if (!handled) {
+        ++entry->declined;
+        gsp_unimplemented(c, wake, "direct C++ process wake declined");
+        return false;
+    }
+    ++entry->calls;
+    return finish_task_yield(c);
+}
+
 struct { uint32_t flag, players, starts, game_time, bad, played_wake, uptime_wake; } uptime;
 
 int finish_uptime(gsp_t *c)
@@ -190,14 +260,12 @@ int finish_uptime(gsp_t *c)
     c->r[A14] = 0;
     c->z = 1;
     wr_word(c, uptime.flag, 0);
-    return end_process(c);
+    return die(c, queue.die);
 }
 
 int wait_one_audit_tick(gsp_t *c, uint32_t wake)
 {
-    c->r[A0] = 1;
-    c->r[A7] = wake;
-    return save_sleep(c);
+    return sleep(c, LoopSleep{queue.loop_sleep}, 1, wake);
 }
 
 int count_played_time(gsp_t *c)
@@ -263,8 +331,7 @@ bool dispatch_next(gsp_t *c)
             c->r[reg] = rd_long(c, c->r[A1]);
             c->r[A1] += 32;
         }
-        c->pc = c->r[A7];
-        return false;
+        if (!resume_task(c, c->r[A7])) return false;
     }
     native::hit(end_of_list);
     GSP_NZ(c, slot);
@@ -456,7 +523,7 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
     bind_switch_events(s);
     bind_sound_tick(s);
     main_loop = {s("WRESTLE::mainlp.after_process_dispatch"), s("RAND"), s("PCNT")};
-    queue = {s("OBJLST"), s("__blk2#lp2")};
+    queue = {s("OBJLST"), s("__blk2#lp2"), s("PRCSLP"), s("PRCLSP"), s("SUCIDE")};
     timer = {s("GAMSTATE"), s("_switch_addr"), s("OCT_FLG"), s("dirqtimer"), s("playtimer"), s("octopus_page"), s("audit_ud")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("process_dispatch"), begin_process_tick},
@@ -479,8 +546,8 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
     const std::pair<uint32_t, gsp_native_fn> direct[] = {
         {timer.audit, update_uptime}, {uptime.played_wake, count_played_time}, {uptime.uptime_wake, finish_uptime},
         {s("mainlp"), begin_main_loop}, {queue.wait, resume_process_tick},
-        {s("PRCSLP"), [](gsp_t *c) { c->r[A7] = gsp_pop(c); return save_sleep(c); }},
-        {s("PRCLSP"), save_sleep}, {s("SUCIDE"), end_process}
+        {queue.sleep, sleep_after_call},
+        {queue.loop_sleep, save_sleep}, {queue.die, end_process}
     };
     if (!error.empty()) return false;
     for (const auto &[address, fn] : direct)

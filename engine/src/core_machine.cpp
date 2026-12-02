@@ -382,6 +382,12 @@ bool run_frame_fixed(Core::Impl &impl, int di_line)
     return true;
 }
 
+void finish_intro_trace(Core::Impl &impl)
+{
+    if (impl.m.cpu.trace == impl.intro_trace) impl.m.cpu.trace = nullptr;
+    if (impl.dispatches.prev == impl.intro_trace) impl.dispatches.prev = nullptr;
+}
+
 bool run_frame(Core::Impl &impl)
 {
     machine::Machine &m = impl.m;
@@ -481,10 +487,7 @@ bool run_frame(Core::Impl &impl)
     crash_fix(impl);
     impl.gamstate = impl.gamstate_addr ? static_cast<int>(gsp_rd(c, impl.gamstate_addr, 16)) : -1;
     m.frames++;
-    if (impl.intro_trace && m.frames > 1500) {  // booted: the self-test skip is not needed any more
-        if (c->trace == impl.intro_trace) c->trace = nullptr;
-        if (impl.dispatches.prev == impl.intro_trace) impl.dispatches.prev = nullptr;
-    }
+    if (impl.intro_trace && m.frames > 1500) finish_intro_trace(impl);
     return true;
 }
 
@@ -774,6 +777,7 @@ bool start_free_play(Core &core, Core::Impl &impl, std::string &error)
     if (!spawn(G::AMODE_PID, "attract_mode")) return false;
     c->pc = sym("mainlp");
     c->st_rest |= GSP_ST_IE;
+    finish_intro_trace(impl);  // Free play has bypassed both diagnostic waits.
     return error.empty();
 }
 } // namespace
@@ -1078,7 +1082,12 @@ bool Core::load_state(const std::string &path)
         !get(&impl_->screen.start_row, sizeof impl_->screen.start_row) || !get(&n, 4))
         return false;
     impl_->sound_bytes.resize(n);
-    return get(impl_->sound_bytes.data(), n * sizeof(int));
+    if (!get(impl_->sound_bytes.data(), n * sizeof(int))) return false;
+    const auto &m = impl_->m;
+    // A free-play save at the process scheduler's frame wait has already left board startup.
+    if (m.free_play && m.skip_selftest && impl_->idle_lp2 && m.cpu.pc == impl_->idle_lp2)
+        finish_intro_trace(*impl_);
+    return true;
 }
 
 }  // namespace wwf

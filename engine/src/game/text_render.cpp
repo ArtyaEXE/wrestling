@@ -1,7 +1,7 @@
 // STRING.ASM: the message buffers (decimal numbers, copies, joins), string widths and printing a byte string as one
 // screen-relative sprite per available glyph, left / centre / right justified.
 #include "game/decimal.h"
-#include "game/game.h"
+#include "game/text_render.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
 
@@ -9,7 +9,7 @@ namespace wwf::game {
 namespace {
 struct {
     uint32_t buffer, buffer2, font, palette, origin_x, x, y, space, spacing, line_height, object_id, justify,
-        ignore_width, z, left, left_z, center, right, no_justify;
+        ignore_width, z, left, left_z, center, right, no_justify, print_centered;
 } text;
 native::Probe glyph("print_string: a character object"), space("print_string: a space"),
     newline("print_string: a new line"), missing("print_string: a character with no image"),
@@ -217,6 +217,8 @@ bool print_buffer_justified(gsp_t *c)
 }
 
 // print_string_with_z: message_buffer from mess_cursx, left justified, at mess_z.
+} // namespace
+
 bool print_buffer_with_z(gsp_t *c)
 {
     auto &r = c->r;
@@ -264,6 +266,7 @@ void decimal_digits(gsp_t *c)
 }
 
 // dec_to_asc: a0 (at most a1) as decimal ASCII in message_buffer2.
+namespace {
 bool decimal_to_ascii(gsp_t *c)
 {
     auto &r = c->r;
@@ -358,6 +361,10 @@ void read_message_header(gsp_t *c)
     field1(text.palette);
 }
 
+} // namespace
+
+bool print_centered_text(gsp_t *c) { return print_justified<true, false>(c); }
+
 // setup_message: the header at a2; no justification.
 bool setup_message(gsp_t *c)
 {
@@ -369,7 +376,7 @@ bool setup_message(gsp_t *c)
     return true;
 }
 
-// print_message: the header at a2, then its print routine with the string after it (a4..a11 kept, MMTM / MMFM).
+// The print routine in a JAM_STR header receives the inline string in A4.
 bool print_message(gsp_t *c)
 {
     auto &r = c->r;
@@ -383,7 +390,9 @@ bool print_message(gsp_t *c)
     r[A2] += c->fs[1];
     r[A4] = r[A2];
     set_result_flags(c, r[A4]);
-    if (!call(c, r[A0])) return false;
+    if (r[A0] == text.print_centered) {
+        if (!call_cpp<print_centered_text>(c)) return false;
+    } else if (!call(c, r[A0])) return false;
     for (int reg = A11; reg >= A4; --reg) {
         r[reg] = rd_long(c, r[SP]);
         r[SP] += 32;
@@ -391,6 +400,7 @@ bool print_message(gsp_t *c)
     return true;
 }
 
+namespace {
 template <bool (*F)(gsp_t *)>
 int entry(gsp_t *c)
 {
@@ -413,14 +423,20 @@ bool print_left_text(gsp_t *c, uint32_t string)
     return print_line(c, false);
 }
 
-bool register_text_render(const SymbolLookup &sym, std::string &error)
+void bind_text_render(const Symbols &s)
 {
-    const Symbols s{sym, error};
     bind_object_lists(s);
     text = {s("message_buffer"), s("message_buffer2"), s("message_ascii"), s("message_palette"), s("mess_cursx"),
             s("mess_cursx2"), s("mess_cursy"), s("mess_space_width"), s("mess_spacing"), s("mess_line_spacing"),
             s("mess_objid"), s("mess_justify"), s("IGNORE_CHAR_WIDTH"), s("mess_z"), s("__blk28#left_justify"),
-            s("__blk32#left_justify"), s("__blk19#center_justify"), s("__blk24#right_justify"), s("__blk37#rets")};
+            s("__blk32#left_justify"), s("__blk19#center_justify"), s("__blk24#right_justify"), s("__blk37#rets"),
+            s("print_string_C2")};
+}
+
+bool register_text_render(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_text_render(s);
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"__blk28#left_justify", leaf<align_left>},
         {"__blk32#left_justify", leaf<align_left>},

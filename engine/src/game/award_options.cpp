@@ -166,7 +166,7 @@ bool disable_player_hint(gsp_t *c)
     return true;
 }
 
-static int reset_player_hints(gsp_t *c)
+bool reset_player_hints(gsp_t *c)
 {
     auto &r = c->r;
     save_register(c, r[A0]);
@@ -174,7 +174,7 @@ static int reset_player_hints(gsp_t *c)
     gsp_st(c, hints[r[A0] != 0], 1, 0xf);
     r[A1] = restore_register(c);
     r[A0] = restore_register(c);
-    return returns(c);
+    return true;
 }
 
 bool register_award_options(const SymbolLookup &sym, std::string &error)
@@ -189,7 +189,7 @@ bool register_award_options(const SymbolLookup &sym, std::string &error)
     const auto start = s("move_pu_bars_on"), disable = s("dufus_msg_off"), reset = s("reset_dufus_msgs");
     if (!error.empty()) return false;
     if (!gsp_native_register(disable, 1, [](gsp_t *c){ disable_player_hint(c); return returns(c); }, "dufus_msg_off") ||
-        !gsp_native_register(reset, 1, reset_player_hints, "reset_dufus_msgs") ||
+        !gsp_native_register(reset, 1, [](gsp_t *c){ reset_player_hints(c); return returns(c); }, "reset_dufus_msgs") ||
         !gsp_native_register(bars.after_return, 1, start_options, "show_player_options") ||
         !gsp_native_register(options.finish_wake, 1, finish_move_check, "show_player_options: finisher") ||
         !gsp_native_register(options.close_wake, 1, check_close, "show_player_options: wait") ||

@@ -36,6 +36,27 @@ void read_cmos(gsp_t *c, CmosSize size, bool advance)
     }
 }
 
+uint32_t audit_checksum(uint32_t value)
+{
+    return ~((value >> 24) + ((value >> 16) & 255) + ((value >> 8) & 255) + (value & 255)) & 0xffffu;
+}
+
+uint32_t read_game_counter(gsp_t *c, unsigned id, uint32_t bad_audit)
+{
+    const auto base = eq::sys::CMOS + id * 6 * stride;
+    const auto saved_a0 = c->r[A0], saved_a7 = c->r[A7];
+    c->r[A7] = base;
+    read_cmos(c, CmosSize::long_word, true);
+    const auto value = c->r[A0];
+    read_cmos(c, CmosSize::word);
+    if (c->r[A0] != audit_checksum(value)) wr_word(c, bad_audit, 1);
+    c->r[A7] = saved_a7;
+    c->r[A0] = saved_a0;
+    c->c = 0;
+    set_result_flags(c, value);
+    return value;
+}
+
 void write_cmos(gsp_t *c, CmosSize size, bool advance)
 {
     native::hit(write);
@@ -53,6 +74,18 @@ void write_cmos(gsp_t *c, CmosSize size, bool advance)
         gsp_add(c, base + (count - 2) * stride, stride, 0);
         set_result_flags(c, value);
     }
+}
+
+void store_game_counter(gsp_t *c, unsigned id, uint32_t value, unsigned bad)
+{
+    const auto saved_a7 = c->r[A7];
+    c->r[A7] = eq::sys::CMOS + id * 6 * stride;
+    c->r[A0] = value;
+    write_cmos(c, CmosSize::long_word, true);
+    c->r[A0] = audit_checksum(value) ^ bad;
+    write_cmos(c, CmosSize::word);
+    c->r[A0] = id;
+    c->r[A7] = saved_a7;
 }
 
 bool register_cmos_access(const SymbolLookup &sym, std::string &error)

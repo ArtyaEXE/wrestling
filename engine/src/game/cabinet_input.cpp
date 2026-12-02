@@ -1,10 +1,14 @@
 // WRESTLE.ASM switch queue and player start buttons, AUDIT.ASM coin drop timer.
 #include "game/lifebar.h"
+#include "game/cabinet_input.h"
 #include "game/cmos.h"
 #include "game/sound_effects.h"
 #include "game/sound_port.h"
 #include "game/mproc.h"
 #include "game/award_icons.h"
+#include "game/announcer_queue.h"
+#include "game/player_hints.h"
+#include "game/progress_ladder.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -93,10 +97,11 @@ int coin_edge(gsp_t *c)
 }
 
 struct {
-    uint32_t wins[2], drone_wins[2], awards[2], initials, processes, timers, old_status, reset_msgs;
-    uint32_t pay_start, pay_continue, audit, game_loop, interrupt;
-    uint32_t kill_channels, reset_voice, volume, init_ladder, waiting, robo, no_pin, belt, matches, starts, game_time, sky, kill_aud;
+    uint32_t wins[2], drone_wins[2], awards[2], initials, processes, timers, old_status;
+    uint32_t pay_start, pay_continue, bad_audit, game_loop, interrupt;
+    uint32_t waiting, robo, no_pin, belt, matches, starts, game_time, sky;
     uint32_t regular, invalid_state;
+    bool free_play_entry;
 } start;
 
 bool reset_player(gsp_t *c, unsigned player)
@@ -105,7 +110,7 @@ bool reset_player(gsp_t *c, unsigned player)
     const auto timer = start.timers + player * 32, drones = start.drone_wins[player];
     if (!call_cpp<reset_streak_awards>(c, {{A0, wins}, {A1, initials}, {A2, proc}, {A3, timer}, {A4, drones},
                                      {A14, start.awards[player]}}, 2) ||
-        !call(c, start.reset_msgs, {{A0, player}}, 3) || !call_cpp<clear_icon_total>(c, {{A0, player}}, 3)) return false;
+        !call_cpp<reset_player_hints>(c, {{A0, player}}, 3) || !call_cpp<clear_icon_total>(c, {{A0, player}}, 3)) return false;
     c->r[A8] = player;
     wr_word(c, wins, 0);
     wr_long(c, initials, 0);
@@ -117,12 +122,34 @@ bool reset_player(gsp_t *c, unsigned player)
 
 bool reset_sound(gsp_t *c)
 {
-    return call(c, start.kill_channels) && call(c, start.reset_voice);
+    if (!call_cpp<stop_sound_channels>(c)) return false;
+    reset_voice_queue(c);
+    return true;
+}
+
+void count_start(gsp_t *c, unsigned id)
+{
+    wr_word(c, start.bad_audit, 0);
+    const auto value = read_game_counter(c, id, start.bad_audit);
+    store_game_counter(c, id, value + 1, rd_word(c, start.bad_audit));
+}
+
+bool admit_player(gsp_t *c, uint32_t cabinet_payment)
+{
+    if (!start.free_play_entry) return call(c, cabinet_payment);
+    const Frame entry(c);
+    gsp_push(c, c->r[A0]);
+    gsp_push(c, c->r[A1]);
+    if (!call_cpp<redraw_credit_panel>(c)) return false;
+    c->r[A1] = gsp_pop(c);
+    c->r[A0] = gsp_pop(c);
+    return true;
 }
 
 bool pay_new_start(gsp_t *c)
 {
-    return call(c, start.audit, {{A0, eq::audit::AUD_TOTSTARTS}}) && call(c, start.pay_start);
+    count_start(c, eq::audit::AUD_TOTSTARTS);
+    return admit_player(c, start.pay_start);
 }
 
 bool begin_match(gsp_t *c, uint32_t state)
@@ -130,14 +157,15 @@ bool begin_match(gsp_t *c, uint32_t state)
     if (state == eq::game::INAMODE) {
         wr_word(c, start.waiting, 0);
         wr_word(c, start.old_status, 0);
-        if (!call(c, start.init_ladder)) return false;
+        if (!call_cpp<init_ladder_table>(c)) return false;
     }
     wr_word(c, start.robo, 25);
     wr_word(c, start.no_pin, 1);
     wr_word(c, start.belt, 1);
-    if (!call(c, start.audit, {{A0, eq::audit::AUD_PRESTARTS}}) || !pay_new_start(c) || !reset_sound(c) ||
+    count_start(c, eq::audit::AUD_PRESTARTS);
+    if (!pay_new_start(c) || !reset_sound(c) ||
         !call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJVOLUME}})) return false;
-    if (!call(c, start.volume, {{A0, c->r[A0] <= 255 ? c->r[A0] : 28u}})) return false;
+    if (!apply_master_volume(c, c->r[A0] <= 255 ? c->r[A0] : 28u)) return false;
     wr_word(c, start.matches, 0);
     return create(c, 0, start.game_loop);
 }
@@ -150,8 +178,9 @@ int finish_start(gsp_t *c, unsigned player)
     wr_word(c, start.game_time, 0);
     if (!call_cpp<play_sound_effect>(c, {{A0, 0x49}})) return 1;
     wr_word(c, start.sky, 0);
+    wr_word(c, start.bad_audit, 0);
     for (const auto audit : {eq::audit::AUD_WINSTREAK, eq::audit::AUD_PINSPEED, eq::audit::AUD_BEATEN})
-        if (!call(c, start.kill_aud, {{A0, audit}})) return 1;
+        store_game_counter(c, audit, 0, 0);
     return die(c, cabinet.suicide);
 }
 
@@ -196,7 +225,8 @@ int start_pressed(gsp_t *c)
         if (continuing) {
             if (!call_cpp<can_continue_with_credits>(c)) return 1;
             if (c->c) return die(c, cabinet.suicide);
-            if (!call(c, start.pay_continue) || !call(c, start.audit, {{A0, eq::audit::AUD_CONTTAKN}})) return 1;
+            if (!admit_player(c, start.pay_continue)) return 1;
+            count_start(c, eq::audit::AUD_CONTTAKN);
         } else if (!pay_new_start(c)) return 1;
         break;
     case eq::game::INPREGAME2:
@@ -249,10 +279,13 @@ void bind_switch_events(const Symbols &s)
                s("GAMSTATE"), s("PSTATUS"), s("SUCIDE")};
 }
 
-bool register_cabinet_input(const SymbolLookup &sym, std::string &error)
+bool register_cabinet_input(const SymbolLookup &sym, std::string &error, bool free_play_entry)
 {
     const Symbols s{sym, error};
     bind_award_totals(s);
+    bind_player_hints(s);
+    bind_voice_queue(s);
+    bind_ladder_table(s);
     bind_credit_panel(s);
     bind_sound_effects(s);
     bind_process_lists(s);
@@ -262,12 +295,11 @@ bool register_cabinet_input(const SymbolLookup &sym, std::string &error)
             s("AUDIT::COIN_LOOP.wake")};
     start = {{s("p1winstreak"), s("p2winstreak")}, {s("p1winstreakd"), s("p2winstreakd")},
              {s("p1ws_award"), s("p2ws_award")}, s("entered_inits"), s("process_ptrs"), s("MATCH_TIMERS"),
-             s("OLD_PSTATUS"), s("reset_dufus_msgs"),
-             s("P_START"), s("P_CONT"), s("AUD1"), s("game_loop"),
-             s("game_interrupt"), s("KILL_ALL_CHANNELS"), s("RESET_VOICE_QUEUE"),
-             s("set_volume"), s("INIT_LADDER_TABLE"), s("are_we_waiting_f"), s("robo_icon_trigger"),
+             s("OLD_PSTATUS"),
+             s("P_START"), s("P_CONT"), s("BAD_AUD"), s("game_loop"),
+             s("game_interrupt"), s("are_we_waiting_f"), s("robo_icon_trigger"),
              s("no_pin_check"), s("belt_ask"), s("match_cnt"), s("PSTARTS"), s("THIS_GAME_TIME"),
-             s("IRQSKYE"), s("KILL_AUD"), s("__blk300#reg"), s("__blk300#start_from_midgame") - 32};
+             s("IRQSKYE"), s("__blk300#reg"), s("__blk300#start_from_midgame") - 32, free_play_entry};
     // After the second LOCKUP the original branches to #die, one JRUC before #start_from_midgame.
     if (error.empty() && start.invalid_state != start.regular + 0x1d0) error = "unexpected player start trap layout";
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
@@ -278,10 +310,15 @@ bool register_cabinet_input(const SymbolLookup &sym, std::string &error)
         {s("CCOIN"), coin_edge<eq::audit::ADJCMULT, 2, eq::audit::AUDCCOIN>, "center coin"},
         {s("XCOIN"), coin_edge<eq::audit::ADJXMULT, 3, eq::audit::AUDXCOIN>, "fourth coin"},
         {s("DBV"), coin_edge<eq::audit::ADJDBVMULT, 4, eq::audit::AUD_DBV>, "bill validator"},
-        {coin.wake, check_coin, "coin debounce"}, {s("CREDSP"), finish_credit, "credit display"},
-        {s("plyr_strtb1"), start_pressed<0>, "plyr_strtb1"}, {s("plyr_strtb2"), start_pressed<1>, "plyr_strtb2"}
+        {coin.wake, check_coin, "coin debounce"}, {s("CREDSP"), finish_credit, "credit display"}
     };
+    const auto p1 = s("plyr_strtb1"), p2 = s("plyr_strtb2");
     if (!error.empty()) return false;
+    if (!gsp_native_register_entry(p1, start_pressed<0>, "plyr_strtb1") ||
+        !gsp_native_register_entry(p2, start_pressed<1>, "plyr_strtb2")) {
+        error = "cannot register player Start handlers";
+        return false;
+    }
     for (const auto &[addr, fn, name] : entries) {
         if (!gsp_native_register(addr, 1, fn, name)) {
             error = std::string("cannot register ") + name;

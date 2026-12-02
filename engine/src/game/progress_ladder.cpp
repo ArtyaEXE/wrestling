@@ -1,7 +1,7 @@
 // PROGRESS.ASM: the ladder of opponents (built at random for each game, the multi-wrestler matches scrambled,
 // the final battle and royal rumble lineups), and the ladder page's bits: the chips climbed, the flashing one,
 // the games / streak counts and the best initials.
-#include "game/game.h"
+#include "game/progress_ladder.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
@@ -110,8 +110,10 @@ void clear_ladder(gsp_t *c)
     } while (--r[A1]);
 }
 
+} // namespace
+
 // INIT_LADDER_TABLE: the ladder from the belt's table (runs of entries with 1-3 opponents) and the shuffled eight.
-void init_ladder_table(gsp_t *c)
+bool init_ladder_table(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(table);
@@ -155,7 +157,10 @@ void init_ladder_table(gsp_t *c)
         } while (--r[A8]);
     }
     pull_sp<A0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A14>(c);
+    return true;
 }
+
+namespace {
 
 // get_rnd_wrestler: a0 a random one of the wrestlers not in mask a7 (a8 of them excluded).
 void random_wrestler(gsp_t *c)
@@ -492,24 +497,30 @@ int leaf(gsp_t *c)
 } // namespace
 
 
-bool register_progress_ladder(const SymbolLookup &sym, std::string &error)
+void bind_ladder_table(const Symbols &s)
 {
-    const Symbols s{sym, error};
-    bind_object_lists(s);
-    bind_process_lists(s);
+    bind_random(s);
     a.ladder = s("LADDER");
     a.current = s("CURRENT_LADDER");
     a.temp = s("TEMP_LADDER");
     a.temp_end = s("TEMP_LADDER_END");
+    a.belt = s("belt_type");
+    a.table_icont = s("LADDER_TABLE_ICONT");
+    a.table_champ = s("LADDER_TABLE_WCHAMP");
+}
+
+bool register_progress_ladder(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_ladder_table(s);
+    bind_object_lists(s);
+    bind_process_lists(s);
     a.final_lineup = s("FINAL_BATTLE_LINEUP");
     a.final_ptr = s("FINAL_PTR");
-    a.belt = s("belt_type");
     a.index1 = s("index1");
     a.index2 = s("index2");
     a.pstatus = s("PSTATUS");
     a.pcnt = s("PCNT");
-    a.table_icont = s("LADDER_TABLE_ICONT");
-    a.table_champ = s("LADDER_TABLE_WCHAMP");
     a.bits[0] = s("INTER_BITS_LIST");
     a.bits[1] = s("CHAMP_BITS_LIST");
     a.flash_bits[0] = s("INTER_FLASH_BITS");
@@ -550,7 +561,7 @@ bool register_progress_ladder(const SymbolLookup &sym, std::string &error)
          }},
         {"get_royal_lineup", leaf<royal_lineup>},
         {"get_final_lineup", leaf<final_lineup>},
-        {"INIT_LADDER_TABLE", leaf<init_ladder_table>},
+        {"INIT_LADDER_TABLE", [](gsp_t *c) { init_ladder_table(c); return returns(c); }},
         {"FETCH_NEXT_OPPONENT", leaf<next_opponent>},
         {"INIT_LADDER", leaf<clear_ladder>},
         {"INIT_TEMP_TABLE", leaf<init_temp>},

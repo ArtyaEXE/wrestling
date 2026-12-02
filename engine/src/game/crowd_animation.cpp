@@ -253,10 +253,14 @@ bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
         {s("DO_COMBO_SOUND"), [](gsp_t *c){ return sleep(c, crowd.sleep, 25, combo.sound_wake); }, "DO_COMBO_SOUND"},
         {combo.sound_wake, play_combo_sound, "DO_COMBO_SOUND: wake"},
         {s("setup_back_anim"), [](gsp_t *c){ return setup_crowd_animation(c, c->r[A1]) ? returns(c) : 1; }, "setup_back_anim"},
-        {s("ANIM_CROWD"), next_tick, "ANIM_CROWD"}, {crowd.wake, advance_animation, "ANIM_CROWD: wake"},
+        {s("ANIM_CROWD"), next_tick, "ANIM_CROWD"},
         {crowd.image, [](gsp_t *c){ return apply_image(c) ? returns(c) : 1; }, "ANIBOBJ_B"}
     };
     if (!error.empty()) return false;
+    if (!gsp_native_register_entry(crowd.wake, advance_animation, "ANIM_CROWD: wake")) {
+        error = "cannot register crowd animation wake";
+        return false;
+    }
     for (const auto &[addr, fn, name] : entries) {
         if (!gsp_native_register(addr, 1, fn, name)) {
             error = std::string("cannot register ") + name;

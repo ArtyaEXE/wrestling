@@ -1,6 +1,7 @@
 // SELECT.ASM: the match time for the pin speed table (calc_match_time_*), Howard's line when initials are entered
 // (howard_wins), the wrestler's name called on the select screen, the croutons, and GAME OVER (do_game_over).
 #include "game/decimal.h"
+#include "game/announcer_queue.h"
 #include "game/game.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -12,7 +13,7 @@ namespace G = eq::game;
 namespace P = eq::plyr;
 
 struct {
-    uint32_t match_time, end_time, start_time, timers, speech, is_final, winners, congrats, add_voice, prcslp, sucide,
+    uint32_t match_time, end_time, start_time, timers, speech, is_final, winners, congrats, prcslp, sucide,
         next_queue, current_queue, which_speech, howard_wake, name_wake[3], positions, pictures, init_ladder, rr_loss,
         pstatus, gamstate, blank, wipeout, after_wipeout, generic, after_generic, setup, objid, print_c2, lines[2],
         words[2], over_wake[2], fade, unblank, unit_clr, sndsnd, get_adj, set_volume, icons, attract;
@@ -122,7 +123,7 @@ int howard_wins(gsp_t *c)
         rndrng0(c);
     }
     r[A0] = rd_word(c, (r[A0] << 4) + r[A2]);
-    if (!call(c, a.add_voice)) return 1;
+    if (!call_cpp<add_voice>(c)) return 1;
     r[A0] = 2;
     wr_word(c, a.speech, 2);
     return sleep(c, a.prcslp, 80, a.howard_wake);
@@ -160,7 +161,7 @@ int name_check(gsp_t *c)
     wr_word(c, a.speech, 1);
     r[A9] = (rd_word(c, r[A8]) << 5) + a.which_speech;
     r[A0] = rd_word(c, r[A9]);
-    if (!call(c, a.add_voice)) return 1;
+    if (!call_cpp<add_voice>(c)) return 1;
     return sleep(c, a.prcslp, rd_word(c, r[A8] + 0x10), a.name_wake[2]);
 }
 
@@ -300,7 +301,7 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
     a.is_final = s("is_final_match");
     a.winners = s("NORMAL_WINNERS");
     a.congrats = s("SPECIAL_CONGRATS");
-    a.add_voice = s("ADD_VOICE");
+    bind_voice_queue(s);
     a.prcslp = s("PRCSLP");
     a.sucide = s("SUCIDE");
     a.next_queue = s("NEXT_ANN_QUEUE");
@@ -345,11 +346,6 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
         {s("STORE_MATCH_TIME"), [](gsp_t *c) { store_time(c); return returns(c); }},
         {s("howard_wins"), howard_wins},
         {a.howard_wake, speech_done},
-        {s("call_wrestler_name"), name_start},
-        {a.name_wake[0], name_wait},
-        {a.name_wake[1], name_check},
-        {a.name_wake[2], speech_done},
-        {s("display_croutons"), show_croutons},
         {s("THIS_GAME_IS_BEATEN"), game_beaten},
         {s("do_game_over"), game_over},
         {a.after_wipeout, game_over_wiped},
@@ -357,7 +353,16 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
         {a.over_wake[0], game_over_fade},
         {a.over_wake[1], game_over_end},
     };
+    const std::pair<uint32_t, gsp_native_fn> selection_processes[] = {
+        {s("display_croutons"), show_croutons}, {s("call_wrestler_name"), name_start},
+        {a.name_wake[0], name_wait}, {a.name_wake[1], name_check}, {a.name_wake[2], speech_done}
+    };
     if (!error.empty()) return false;
+    for (const auto &[address, fn] : selection_processes)
+        if (!gsp_native_register_entry(address, fn, "select: portraits and wrestler name")) {
+            error = "cannot register selection processes";
+            return false;
+        }
     for (const auto &[address, fn] : entries)
         if (!gsp_native_register(address, 1, fn, "select")) {
             error = "cannot register the select screen's routines";

@@ -178,6 +178,19 @@ bool play_wrestler_sound(gsp_t *c)
     return true;
 }
 
+bool stop_sound_channels(gsp_t *c)
+{
+    c->r[A0] = 0;
+    c->z = 1;
+    unsigned command = 994;
+    for (const auto &track : effects.tracks) {
+        wr_word(c, track.duration, 0);
+        wr_word(c, track.priority, 0);
+        if (!call_cpp<send_sound_word>(c, {{A3, command++}})) return false;
+    }
+    return true;
+}
+
 void bind_sound_effects(const Symbols &s)
 {
     bind_sound_port(s);

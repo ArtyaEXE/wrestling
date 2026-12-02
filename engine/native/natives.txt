@@ -1216,6 +1216,9 @@ AUDIT::__blk8.lp1.wake
 AUDIT::KILL_CRD.wake
 FADE_MASTER_VOL
 DCSSOUND::NEXT_FADE.wake
+wmania_tune
+DCSSOUND::__blk226.loop.wake1
+DCSSOUND::__blk226.loop.wake2
 SET_LOWER_VOL
 ADD_PIXEL_VEL
 SETUP_TWO_PIX

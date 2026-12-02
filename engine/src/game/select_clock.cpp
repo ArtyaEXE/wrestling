@@ -265,7 +265,7 @@ bool register_select_clock(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[address, fn] : entries) {
-        if (!gsp_native_register(address, 1, fn, "select: clock and digits")) {
+        if (!gsp_native_register_entry(address, fn, "select: clock and digits")) {
             error = "cannot register selection clock";
             return false;
         }

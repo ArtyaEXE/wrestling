@@ -1,5 +1,6 @@
 // SELECT.ASM: join and continue prompts, score qualification and entry into wrestler selection.
 #include "game/cmos.h"
+#include "game/text_render.h"
 #include "game/announcer_queue.h"
 #include "game/ladder_match.h"
 #include "game/palette.h"
@@ -12,9 +13,9 @@
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t sleep, die, status, old_status, info, waiting, setup, print, message_id;
+    uint32_t sleep, die, status, old_status, info, waiting, message_id;
     uint32_t digits, yellow, insert, start;
-    uint32_t bonuses, del_icons, auto_init, auto_string, print_message, counter, buyin, rr_loss;
+    uint32_t del_icons, auto_init, auto_string, counter, buyin, rr_loss;
     uint32_t processes, active, blow_out, game_over, no_pin, cycle;
     uint32_t match_round, timers, streaks, find_level[2], tables[2], entry[2], input[2];
     uint32_t clock, clock_digits, matches, howard;
@@ -79,10 +80,10 @@ bool ensure_name(gsp_t *c)
 
 bool text_line(gsp_t *c, unsigned layout, unsigned text)
 {
-    if (!call(c, screen.setup, {{A2, screen.layouts[layout][c->r[A10] != 0]}})) return false;
+    if (!call_cpp<setup_message>(c, {{A2, screen.layouts[layout][c->r[A10] != 0]}})) return false;
     const auto id = prompt_id(c);
     wr_word(c, screen.message_id, id);
-    return call(c, screen.print, {{A0, id}, {A4, screen.text[text]}});
+    return call_cpp<print_centered_text>(c, {{A0, id}, {A4, screen.text[text]}});
 }
 
 int check_credit(gsp_t *c, bool continuing);
@@ -102,10 +103,10 @@ int show_join_text(gsp_t *c)
                   {A3, 304}, {A4, eq::sys::DMAWNZ | eq::display::M_SCRNREL}, {A5, prompt_id(c)}, {A6, 0}, {A7, 0},
                   {B0, screen.yellow}}, 2)) return 1;
         c->r[A8] = name;
-        if (!call(c, screen.setup, {{A2, screen.layouts[3][c->r[A10] != 0]}})) return 1;
+        if (!call_cpp<setup_message>(c, {{A2, screen.layouts[3][c->r[A10] != 0]}})) return 1;
         wr_word(c, screen.message_id, prompt_id(c));
         if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJCSTRT}}) ||
-            !call(c, screen.print, {{A4, screen.text[c->r[A0] == 1 ? 4 : 3]}}) ||
+            !call_cpp<print_centered_text>(c, {{A4, screen.text[c->r[A0] == 1 ? 4 : 3]}}) ||
             !text_line(c, 4, 5) || !text_line(c, 5, 1) || !text_line(c, 6, 2)) return 1;
     }
     return check_credit(c, false);
@@ -223,10 +224,10 @@ template<bool Active> int wait_initials(gsp_t *c, bool resume = false)
     if (c->stop) return 1;
     if constexpr (Active) return begin_grid(c);
     if (rd_word(c, screen.auto_init)) {
-        if (!call(c, screen.print_message, {{A2, screen.auto_string}})) return 1;
+        if (!call_cpp<print_message>(c, {{A2, screen.auto_string}})) return 1;
         wr_word(c, screen.auto_init, 0);
     }
-    if (!call(c, screen.bonuses) ||
+    if (!call_cpp<draw_bonus_icons>(c) ||
         !call_cpp<begin_table_object>(c, {{A0, rd_long(c, c->r[A9] + 0x80)}})) return 1;
     wr_long(c, c->r[A13] + kName, c->r[A8]);
     if (!create(c, 0, screen.counter) || !call(c, screen.buyin)) return 1;
@@ -297,12 +298,13 @@ bool register_select_messages(const SymbolLookup &sym, std::string &error)
     bind_random(s);
     bind_palette_allocation(s);
     bind_process_lists(s);
-    bind_object_lists(s);
+    bind_bonus_icons(s);
+    bind_text_render(s);
     screen = {s("PRCSLP"), s("SUCIDE"), s("PSTATUS"), s("OLD_PSTATUS"), s("__blk260#info"),
-              s("are_we_waiting_f"), s("setup_message"), s("print_string_C2"), s("mess_objid"),
+              s("are_we_waiting_f"), s("mess_objid"),
               s("digits_tbl"), s("FNT9YEL_P"),
-              s("WF_INSERT"), s("WF_START"), s("show_bonus_icons"),
-              s("del_bonus_icons"), s("auto_init"), s("auto_str"), s("print_message"), s("buyin_counter"), s("buyin_text"),
+              s("WF_INSERT"), s("WF_START"),
+              s("del_bonus_icons"), s("auto_init"), s("auto_str"), s("buyin_counter"), s("buyin_text"),
               s("rr_loss"), s("cursor_procs"), s("active_flag"), s("blow_out"), s("do_game_over"),
               s("no_pin_check"), s("do_that_cycle"), s("current_round"), s("MATCH_TIMERS"), s("p1oldwinstreak"),
               {s("FIND_HIGH_TABLE_LEVEL"), s("FIND_LOW_TABLE_LEVEL")}, {s("STREAK_TAB"), s("PIN_SPEED_TAB")},
@@ -326,7 +328,7 @@ bool register_select_messages(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[addr, fn] : entries) {
-        if (!gsp_native_register(addr, 1, fn, "select: player and messages")) {
+        if (!gsp_native_register_entry(addr, fn, "select: player and messages")) {
             error = "cannot register selection process";
             return false;
         }

@@ -274,7 +274,7 @@ bool register_game_flow(const SymbolLookup &sym, std::string &error)
             s("SELECT::__blk361#type_set.after_close_progress_screen"),
             s("SELECT::__blk361#belt_is_set.after_close_screen_line")};
     if (!error.empty()) return false;
-    if (!gsp_native_register(flow.entry, 1, start_game_flow, "WRESTLE: game process") ||
+    if (!gsp_native_register_entry(flow.entry, start_game_flow, "WRESTLE: game process") ||
         !gsp_native_register(flow.pregame, 1, pregame_show, "SELECT: pregame")) {
         error = "cannot register game process";
         return false;

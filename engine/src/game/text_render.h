@@ -1,0 +1,11 @@
+#pragma once
+#include "game/game.h"
+
+namespace wwf::game {
+void bind_text_render(const Symbols &s);
+bool print_message(gsp_t *c);
+bool setup_message(gsp_t *c);
+bool print_centered_text(gsp_t *c);
+bool print_buffer_with_z(gsp_t *c);
+void decimal_digits(gsp_t *c);
+}

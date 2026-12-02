@@ -1,4 +1,4 @@
-#include "game/game.h"
+#include "game/cabinet_input.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include <algorithm>
@@ -8,7 +8,6 @@
 
 namespace wwf::game {
 bool register_credit_screen(const SymbolLookup &, std::string &);
-bool register_cabinet_input(const SymbolLookup &, std::string &);
 }
 namespace {
 using namespace wwf;

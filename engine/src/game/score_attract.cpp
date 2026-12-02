@@ -13,7 +13,7 @@ struct Page {
     uint32_t after_print, reveal, after_reveal, ready, after_input;
 };
 struct Scroll {
-    uint32_t poll, clipped, stop, pause, draw, entries;
+    uint32_t poll, clipped, stop, pause, entries;
 };
 struct {
     uint32_t entry, module, bad_audit, sleep, starting, filled;
@@ -89,7 +89,8 @@ int append_row(gsp_t *c, Table table)
     c->r[A9] = gsp_add(c, c->r[A9], 1, 0);
     wr_word(c, show.starting, c->r[A9]);
     gsp_push(c, c->r[A11]);
-    if (!call(c, scroll(table).draw) || !call_cpp<scroll_score_objects>(c)) return 1;
+    const bool drawn = table == Table::intercontinental ? call_cpp<append_inter_row>(c) : call_cpp<append_world_row>(c);
+    if (!drawn || !call_cpp<scroll_score_objects>(c)) return 1;
     c->r[A11] = gsp_pop(c);
     c->r[A10] = 34;
     return delay(c, 1, scroll(table).poll);
@@ -200,9 +201,9 @@ bool register_score_attract(const SymbolLookup &sym, std::string &error)
     }};
     show.scrolling = {{
         {s("ATTRACT::WAIT_ON_THOSE_BUTS_I.wake1"),s("ATTRACT::WAIT_ON_THOSE_BUTS_I.wake2"),
-         s("ATTRACT::DELAY_SCROLL_I.wake"),s("ATTRACT::MORE_WAITING_I.wake"),s("draw_each_inter_table_entry"),eq::hstd_asm::INTER_TAB_ENTRIES},
+         s("ATTRACT::DELAY_SCROLL_I.wake"),s("ATTRACT::MORE_WAITING_I.wake"),eq::hstd_asm::INTER_TAB_ENTRIES},
         {s("ATTRACT::WAIT_ON_THOSE_BUTS.wake1"),s("ATTRACT::WAIT_ON_THOSE_BUTS.wake2"),
-         s("ATTRACT::DELAY_SCROLL.wake"),s("ATTRACT::MORE_WAITING.wake"),s("draw_each_beaten_table_entry"),eq::hstd_asm::BEATEN_TAB_ENTRIES}
+         s("ATTRACT::DELAY_SCROLL.wake"),s("ATTRACT::MORE_WAITING.wake"),eq::hstd_asm::BEATEN_TAB_ENTRIES}
     }};
     const auto &stages=show.pages;
     const auto &inter=show.scrolling[0], &world=show.scrolling[1];
@@ -221,7 +222,7 @@ bool register_score_attract(const SymbolLookup &sym, std::string &error)
     if (!gsp_native_register_entry(show.entry, begin, "show_hstd")) {
         error="cannot register show_hstd"; return false;
     }
-    for (auto [address,fn] : entries) if (!gsp_native_register(address,1,fn,"attract high-score tables")) {
+    for (auto [address,fn] : entries) if (!gsp_native_register_entry(address,fn,"attract high-score tables")) {
         error="cannot register score display";
         return false;
     }

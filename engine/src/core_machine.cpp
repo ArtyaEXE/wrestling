@@ -629,7 +629,8 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     native::set_input_words(cfg.natives ? engine_input : nullptr, &impl);
     if (cfg.natives) {
         const machine::Machine *mp = &m;
-        if (!native::register_all([mp](const char *name) { return mp->symbol(name); }, error)) return false;
+        if (!native::register_all([mp](const char *name) { return mp->symbol(name); }, error,
+                                  cfg.skip_selftest && cfg.free_play)) return false;
     } else {
         gsp_native_clear();
         g_dirqtimer = m.symbol("dirqtimer");

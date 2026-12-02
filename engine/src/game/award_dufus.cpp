@@ -561,16 +561,10 @@ int entry(gsp_t *c)
 // JSRP show_dufus_messages from the rewritten announce_rnd_winner (its return already on A12).
 int start_dufus_messages(gsp_t *c) { return show_dufus(c); }
 
-bool register_award_dufus(const SymbolLookup &sym, std::string &error)
+bool draw_bonus_icons(gsp_t *c) { return bonus_icons(c); }
+
+void bind_bonus_icons(const Symbols &s)
 {
-    const Symbols s{sym, error};
-    a.prcslp = s("PRCSLP");
-    a.sucide = s("SUCIDE");
-    a.active = s("ACTIVE");
-    a.pstatus = s("PSTATUS");
-    a.finishing = s("in_finish_move");
-    a.ok_to_die = s("award_ok_to_die");
-    a.boxes_on = s("dboxes_on");
     a.bicons[0] = s("p1bicon");
     a.bicons[1] = s("p2bicon");
     a.streaks[0] = s("p1winstreak");
@@ -580,6 +574,24 @@ bool register_award_dufus(const SymbolLookup &sym, std::string &error)
     a.progress = s("progress_icons");
     a.width = s("icon_string_width");
     a.skill = s("SKILBON");
+    a.get_bonus_icons = s("get_bonus_icons");
+    a.audit_icons = s("audit_icons");
+    a.bonus_made = s("AWARD::__blk325#do_bonus.after_beginobj");
+    a.icon_made = s("AWARD::__blk325#dobicon_loop.after_beginobj");
+    a.bonus_deleted = s("AWARD::__blk325#del_bicon.after_delobj");
+}
+
+bool register_award_dufus(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_bonus_icons(s);
+    a.prcslp = s("PRCSLP");
+    a.sucide = s("SUCIDE");
+    a.active = s("ACTIVE");
+    a.pstatus = s("PSTATUS");
+    a.finishing = s("in_finish_move");
+    a.ok_to_die = s("award_ok_to_die");
+    a.boxes_on = s("dboxes_on");
     a.flags[0] = s("p1dufus_msg_flags");
     a.flags[1] = s("p2dufus_msg_flags");
     a.objects[0] = s("p1dufus_obj");
@@ -588,14 +600,9 @@ bool register_award_dufus(const SymbolLookup &sym, std::string &error)
     a.box = s("INFOBOX");
     a.palettes[0] = s("DPLT_B_P");
     a.palettes[1] = s("DPLT_R_P");
-    a.get_bonus_icons = s("get_bonus_icons");
-    a.audit_icons = s("audit_icons");
     a.buttons = s("get_all_buttons_cur");
     a.display = s("display_dufus_message");
     a.flash = s("FLASHME");
-    a.bonus_made = s("AWARD::__blk325#do_bonus.after_beginobj");
-    a.icon_made = s("AWARD::__blk325#dobicon_loop.after_beginobj");
-    a.bonus_deleted = s("AWARD::__blk325#del_bicon.after_delobj");
     a.progress_made = s("AWARD::__blk325#dopicon_loop.after_beginobj");
     a.progress_deleted = s("AWARD::__blk325#del_picon.after_delobj");
     a.text_made = s("AWARD::__blk325#dufus_msg_box.after_beginobj");

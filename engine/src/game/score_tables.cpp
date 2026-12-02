@@ -2,15 +2,12 @@
 // score lands (CHECK_SCORE, FIND_*_TABLE_LEVEL), adding an entry, the beaten wrestlers' table (sorted by icons,
 // one entry per player's initials), then the entry process (do_entry ... SPECIAL_ENTRY). The CMOS table access
 // (ROM_PTRS, VAL_TAB, PT_ENTRY, GET_HSCR, COPY_ENTRY, PUT_SCORE_FOR_ENTRY, the checksum) stays cabinet code.
-#include "game/game.h"
+#include "game/high_scores.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
-bool colour_cycle_blue(gsp_t *c);  // high_score_rows.cpp
-bool colour_cycle_ruby(gsp_t *c);
-
 namespace {
 namespace D = eq::display;
 constexpr uint32_t kInits = 64, kNumInits = 5, kVisible = 48, kSpace = 0x20, kBlock = 18;

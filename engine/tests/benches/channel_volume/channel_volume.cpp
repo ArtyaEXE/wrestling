@@ -34,6 +34,31 @@ int check_channel_volume()
     const auto blank = c;
     const auto fade = sym("FADE_MASTER_VOL"), volume = sym("SET_LOWER_VOL");
     const auto sleep = sym("PRCSLP"), die = sym("SUCIDE"), wake = sym("DCSSOUND::NEXT_FADE.wake");
+    // The pick tests end before the theme's first repeat. Compare two full repeats here,
+    // including sound-port writes, sleep duration, resume address, stack depth and flags.
+    std::vector<Event> theme;
+    for (bool cpp : {false, true}) {
+        c = blank;
+        std::fill(m.ram.begin(), m.ram.end(), 0);
+        gsp_native_clear();
+        if (cpp && !register_channel_volume(sym, error)) return 2;
+        c.r[SP] = 0x01278000;
+        gsp_set_st(&c, 0xf0000030);
+        wr_long(&c, sym("_sound_addr"), eq::sys::SOUND);
+        wr_long(&c, sym("_soundirq_addr"), eq::sys::SOUNDIRQ);
+        auto resume = sym("wmania_tune");
+        events.clear();
+        for (unsigned tick = 0; tick < 5; ++tick) {
+            if (!gsp_run_until(&c, resume, sleep) || c.r[A0] != 8 * eq::display::TSEC) return 1;
+            resume = gsp_pop(&c);
+            events.push_back({3, resume, c.r[A0], c.r[A3], c.r[SP], gsp_get_st(&c)});
+        }
+        if (!cpp) theme = events;
+        else if (events != theme || !gsp_native_find(sym("wmania_tune"))->calls) {
+            std::fprintf(stderr, "selection theme diverged from original audio or sleep state\n");
+            return 1;
+        }
+    }
     unsigned count = 0;
     for (auto entry : {fade, volume})
         for (auto level : {0u, 1u, 28u, 127u, 254u, 255u, 256u, ~0u, 0x80000000u})

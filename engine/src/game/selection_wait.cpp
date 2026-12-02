@@ -6,6 +6,7 @@
 #include "game/mproc.h"
 #include "game/select_navigation.h"
 #include "game/screen_wipe.h"
+#include "game/lifebar.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -13,7 +14,7 @@ namespace {
 struct {
     uint32_t sleep, waiting, active, old_players, exit_now;
     uint32_t status, saved_status, game_state, rumble, blank, unblank, display_on, speech, fade;
-    uint32_t flip, modules, background, matches, tune, tiles, credits, timeout, rr_loss, cursor_count;
+    uint32_t flip, modules, background, matches, tune, tiles, timeout, rr_loss, cursor_count;
     uint32_t cursor, first_cursor, blink, total, round, timers, low_table, scores, check, entered;
     uint32_t wake_screen, wake_active, wake_final, wake_initials, screen_return, pin_return;
 } scene;
@@ -80,7 +81,7 @@ int select_wiped(gsp_t *c)
     wr_word(c, scene.flip, 1);
     if (!setup_background(c)) return 1;
     if (!rd_word(c, scene.matches) && !create(c, 0, scene.tune)) return 1;
-    if (!create(c, eq::game::CROUTON_PID, scene.tiles) || !call(c, scene.credits)) return 1;
+    if (!create(c, eq::game::CROUTON_PID, scene.tiles) || !call_cpp<start_credit_panel>(c)) return 1;
     wr_word(c, scene.active, rd_word(c, scene.status));
     wr_word(c, scene.timeout, 0);
     c->r[A10] = 0;
@@ -150,7 +151,7 @@ int pin_screen_wiped(gsp_t *c)
 {
     const auto player = c->r[A10];
     wr_word(c, scene.flip, 1);
-    if (!call(c, scene.credits, {{A0, 1}}) || !setup_background(c)) return 1;
+    if (!call_cpp<start_credit_panel>(c, {{A0, 1}}) || !setup_background(c)) return 1;
     wr_word(c, scene.timeout, 0);
     if (!create(c, eq::game::CROUTON_PID, scene.tiles)) return 1;
     c->r[A10] = !player;
@@ -173,6 +174,7 @@ bool register_selection_wait(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_background_scene(s);
+    bind_credit_panel(s);
     bind_sound_port(s);
     bind_ladder_match(s);
     bind_process_lists(s);
@@ -180,7 +182,7 @@ bool register_selection_wait(const SymbolLookup &sym, std::string &error)
              s("blow_out"), s("PSTATUS"), s("TEMP_PSTATUS"), s("GAMSTATE"), s("royal_rumble"), s("display_blank"),
              s("display_unblank"), s("DISPLAYON"), s("SPEECH_STARTED"), s("FADE_MASTER_VOL"),
              s("dpageflip"), s("BAKMODS"), s("__blk199#plyrsel_mod"), s("match_cnt"), s("wmania_tune"),
-             s("display_croutons"), s("start_credbox"), s("time_out"), s("rr_loss"), s("cursor_procs"), s("player_cursor"),
+             s("display_croutons"), s("time_out"), s("rr_loss"), s("cursor_procs"), s("player_cursor"),
              s("kp_p1cursor"), s("blink_rndper"), s("total_matches"), s("current_round"), s("MATCH_TIMERS"),
              s("FIND_LOW_TABLE_LEVEL"), s("PIN_SPEED_TAB"), s("CHECK_SCORE"), s("entered_inits"),
              s("SELECT::__blk199.not_rr.wake"), s("SELECT::waitloop.wake"), s("SELECT::__blk199.final_waitloop.wake"),
@@ -193,7 +195,7 @@ bool register_selection_wait(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[address, fn] : entries) {
-        if (!gsp_native_register(address, 1, fn, "select: screen or pin check")) {
+        if (!gsp_native_register_entry(address, fn, "select: screen or pin check")) {
             error = "cannot register selection screen";
             return false;
         }

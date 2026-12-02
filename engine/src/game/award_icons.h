@@ -26,5 +26,7 @@ bool credit_wrestler(gsp_t *c, uint32_t wrestler, uint32_t award)
 
 bool register_award_icons(const SymbolLookup &sym, std::string &error);
 bool register_award_bars(const SymbolLookup &sym, std::string &error);
+void bind_bonus_icons(const Symbols &s);
+bool draw_bonus_icons(gsp_t *c);
 bool register_award_dufus(const SymbolLookup &sym, std::string &error);
 }

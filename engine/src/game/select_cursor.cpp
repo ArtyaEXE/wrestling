@@ -1,5 +1,6 @@
 // SELECT.ASM: position the frame and backing plate over the selected wrestler.
 #include "game/sound_effects.h"
+#include "game/award_icons.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/select_navigation.h"
@@ -7,7 +8,7 @@
 
 namespace wwf::game {
 namespace {
-struct { uint32_t slots, first_cursor, scramble, mugs, names, bonus; } selection;
+struct { uint32_t slots, first_cursor, scramble, mugs, names; } selection;
 constexpr uint32_t kHighlight = 0x100, kPlate = 0x120;
 native::Probe overlap("select: player two shares player one's slot");
 
@@ -87,7 +88,7 @@ bool draw_mugshot(gsp_t *c)
     c->r[A8] = saved_object;
     c->r[A10] = saved_a10;
     c->r[A11] = slot;
-    return call(c, selection.bonus);
+    return call_cpp<draw_bonus_icons>(c);
 }
 struct {
     uint32_t sleeper, flash, timeout, waiting;
@@ -284,10 +285,10 @@ bool register_select_cursor(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_sound_effects(s);
+    bind_bonus_icons(s);
     bind_process_lists(s);
     bind_object_lists(s);
-    selection = {s("crouton_pos_table"), s("kp_p1cursor"), s("scramble_table"), s("wrestler_mugs"), s("SELECT::name_tbl"),
-                 s("show_bonus_icons")};
+    selection = {s("crouton_pos_table"), s("kp_p1cursor"), s("scramble_table"), s("wrestler_mugs"), s("SELECT::name_tbl")};
     const auto position = s("__blk260#place_cursor");
     const auto erase = s("__blk260#erase_mugshot"), draw = s("__blk260#draw_mugshot"), name = s("__blk260#update_name");
     cursor = {s("PRCSLP"), s("FLASHME"), s("time_out"), s("are_we_waiting_f"),
@@ -305,7 +306,7 @@ bool register_select_cursor(const SymbolLookup &sym, std::string &error)
         {draw, [](gsp_t *c){ return draw_mugshot(c) ? returns(c) : 1; }}
     };
     for (auto [addr, fn] : display) {
-        if (!gsp_native_register(addr, 1, fn, "select: cursor display")) {
+        if (!gsp_native_register_entry(addr, fn, "select: cursor display")) {
             error = "cannot register wrestler select display";
             return false;
         }

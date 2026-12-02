@@ -127,7 +127,7 @@ bool register_palette_cycles(const SymbolLookup &sym, std::string &error)
                              {cycle.buffer_step, rotate_buffer, "COLCYC: rotate"}, {cycle.table_find, start_table, "CYCLE_TABLE"},
                              {cycle.table_step, advance_table, "CYCLE_TABLE: advance"}};
     for (const auto &entry : entries)
-        if (!gsp_native_register(entry.address, 1, entry.run, entry.name)) {
+        if (!gsp_native_register_entry(entry.address, entry.run, entry.name)) {
             error = "cannot register palette cycles";
             return false;
         }

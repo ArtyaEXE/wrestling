@@ -17,7 +17,7 @@ inline uint32_t need(const SymbolLookup &sym, const char *name, std::string &err
 }
 
 // Registers every replacement. Returns false (with a message) if a label or data symbol is missing.
-bool register_all(const SymbolLookup &sym, std::string &error);
+bool register_all(const SymbolLookup &sym, std::string &error, bool free_play_entry = false);
 
 // One line per replacement: label, native runs, declined (original ran).
 std::string report(uint64_t executed = 0);  // executed: all instructions run (gsp_t::executed)

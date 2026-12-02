@@ -3,6 +3,12 @@
 
 namespace wwf::game {
 enum class ScoreTable { intercontinental, world, tag, pin, streak };
+void bind_score_rows(const Symbols &s);
+bool draw_championship_row(gsp_t *c);
+bool append_inter_row(gsp_t *c);
+bool append_world_row(gsp_t *c);
+bool colour_cycle_blue(gsp_t *c);
+bool colour_cycle_ruby(gsp_t *c);
 void validate_score_table(gsp_t *c, uint32_t descriptor, uint32_t bad_audit);
 bool show_score_page(gsp_t *c, ScoreTable table, uint32_t parent);
 bool resume_score_button_wait(gsp_t *c, uint32_t parent);

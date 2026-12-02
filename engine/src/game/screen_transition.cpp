@@ -359,6 +359,15 @@ bool register_screen_transition(const SymbolLookup &sym, std::string &error)
         {s("INIT_ARRAY"), [](gsp_t *c) { init_pixel_array(c); return returns(c); }, "INIT_ARRAY"},
         {s("PAL_RAM_OFF"), [](gsp_t *c) { normal_pixel_plane(c); return returns(c); }, "PAL_RAM_OFF"},
         {s("COPY_ARRAY"), [](gsp_t *c) { copy_pixel_array(c); return returns(c); }, "COPY_ARRAY"},
+        {s("SET_UP_PIXEL_WIPE"), [](gsp_t *c) { return prepare_pixel_wipe(c) ? returns(c) : 1; }, "SET_UP_PIXEL_WIPE"},
+        {s("RESET_FROM_PIXEL_WIPE"), [](gsp_t *c) { finish_pixel_wipe(c); return returns(c); }, "RESET_FROM_PIXEL_WIPE"},
+        {s("RANDOMIZE_TABLES"), [](gsp_t *c) { shuffle_table(c); return returns(c); }, "RANDOMIZE_TABLES"}, {s("OPEN_SCREEN_LINE"), start_transition<true>, "OPEN_SCREEN_LINE"},
+        {s("CLOSE_SCREEN_LINE"), start_transition<false>, "CLOSE_SCREEN_LINE"},
+        {screen.init, [](gsp_t *c){ initial_lines(c); return returns(c); }, "SET_INITIAL_LINES"},
+        {screen.top_wake, next_bar<true>, "DO_LINES: next top down"}, {screen.bottom_wake, next_bar<false>, "DO_LINES: next bottom up"},
+        {screen.finish_wake, finish_transition, "EXIT_CLOSE_LINE: wake"}
+    };
+    const Entry dissolve_processes[] = {
         {dissolve.child, display_pixel_array, "DISPLAY_ARRAY"},
         {dissolve.child_wake, continue_pixel_array, "DISPLAY_ARRAY: wake"},
         {dissolve.shuffle_a, shuffle_pixel_array<false>, "BLOW_0_TO_1: shuffle first table"},
@@ -374,16 +383,15 @@ bool register_screen_transition(const SymbolLookup &sym, std::string &error)
         }, "BLOW_0_TO_1: start drawing"},
         {dissolve.draw_a, launch_pixel_array<false>, "DO_NEXT_BLOCK: first array"},
         {dissolve.draw_b, launch_pixel_array<true>, "DO_NEXT_BLOCK: second array"},
-        {dissolve.finish, finish_pixel_dissolve, "BLOW_0_TO_1: return"},
-        {s("SET_UP_PIXEL_WIPE"), [](gsp_t *c) { return prepare_pixel_wipe(c) ? returns(c) : 1; }, "SET_UP_PIXEL_WIPE"},
-        {s("RESET_FROM_PIXEL_WIPE"), [](gsp_t *c) { finish_pixel_wipe(c); return returns(c); }, "RESET_FROM_PIXEL_WIPE"},
-        {s("RANDOMIZE_TABLES"), [](gsp_t *c) { shuffle_table(c); return returns(c); }, "RANDOMIZE_TABLES"}, {s("OPEN_SCREEN_LINE"), start_transition<true>, "OPEN_SCREEN_LINE"},
-        {s("CLOSE_SCREEN_LINE"), start_transition<false>, "CLOSE_SCREEN_LINE"},
-        {screen.init, [](gsp_t *c){ initial_lines(c); return returns(c); }, "SET_INITIAL_LINES"},
-        {screen.top_wake, next_bar<true>, "DO_LINES: next top down"}, {screen.bottom_wake, next_bar<false>, "DO_LINES: next bottom up"},
-        {screen.finish_wake, finish_transition, "EXIT_CLOSE_LINE: wake"}
+        {dissolve.finish, finish_pixel_dissolve, "BLOW_0_TO_1: return"}
     };
     if (!error.empty()) return false;
+    for (const auto &[addr, fn, name] : dissolve_processes) {
+        if (!gsp_native_register_entry(addr, fn, name)) {
+            error = std::string("cannot register ") + name;
+            return false;
+        }
+    }
     for (const auto &[addr, fn, name] : entries) {
         if (!gsp_native_register(addr, 1, fn, name)) {
             error = std::string("cannot register ") + name;

@@ -3,7 +3,8 @@
 // cyclers.
 #include "game/cmos.h"
 #include "game/decimal.h"
-#include "game/game.h"
+#include "game/high_scores.h"
+#include "game/text_render.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
@@ -16,7 +17,7 @@ constexpr uint32_t kInits = 64;  // HS_INITS: after the long score
 
 struct {
     uint32_t buffer, work, ascii, space, spacing, ignore, x, y, palette, z, starting, not_blank;
-    uint32_t rc_long, rc_bytei, dec_to_asc, new_entry, copy, copy_special, concat, concat_rom, print_r, print_c, print_z, get_aud;
+    uint32_t dec_to_asc, copy, copy_special, concat, concat_rom, print_r, print_c, bad_audit;
     uint32_t font18, osgemd, wsf14, score_pal, rank_pal, gold, blue, spear, initials_and, barbutt, bar_pal, dot,
         names, croutons, icon_dot, dot_text, zero_text, shadow, setup_back, cycle, cycpid, blue_cycle, ruby,
         cycle_table[2], shadow_parent;
@@ -65,18 +66,17 @@ bool spears(gsp_t *c)
 }
 
 // The initials of entry a8 (+ offset) read from CMOS into `to`, `count` of them (a1 left after them).
-bool read_initials(gsp_t *c, uint32_t to, uint32_t offset, uint32_t count)
+void read_initials(gsp_t *c, uint32_t to, uint32_t offset, uint32_t count)
 {
     auto &r = c->r;
     r[A1] = to;
     r[A7] = r[A8] + offset;
     r[A2] = count;
     do {
-        if (!call(c, a.rc_bytei)) return false;
+        read_cmos(c, CmosSize::byte, true);
         gsp_wr(c, r[A1], 8, r[A0]);
         r[A1] = gsp_add(c, r[A1], 8, 0);
     } while (--r[A2]);
-    return true;
 }
 
 // "#n" (n decimal) in message_buffer, or just n from message_buffer when `hash` is false.
@@ -91,7 +91,7 @@ bool rank_text(gsp_t *c, uint32_t number, bool hash)
     if (!call_cpp<pack_decimal>(c)) return false;
     r[A1] = r[A0];
     r[A2] = a.buffer + (hash ? 8 : 0);
-    if (!call(c, a.new_entry)) return false;
+    decimal_digits(c);
     r[A0] = 0;
     wr_word(c, r[A2], 0);
     r[A2] += 16;
@@ -105,7 +105,7 @@ bool print_rank(gsp_t *c, int dx)
     set_cursor(c, low(low(c->r[A9]) + dx), c->r[A9] >> 16);
     gsp_st(c, a.palette, 1, a.rank_pal);
     gsp_st(c, a.z, 1, 0x1003);
-    return call(c, a.print_z);
+    return call_cpp<print_buffer_with_z>(c);
 }
 } // namespace
 
@@ -205,7 +205,8 @@ bool score_label(gsp_t *c)
     r[A5] = restore_register(c);
     r[A8] = restore_register(c);
     r[A7] = r[A8];
-    return call(c, a.rc_long) && call_cpp<unpack_decimal>(c);
+    read_cmos(c, CmosSize::long_word);
+    return call_cpp<unpack_decimal>(c);
 }
 
 bool print_score(gsp_t *c, uint32_t print)
@@ -245,14 +246,16 @@ bool tag_entry(gsp_t *c)
     }
     wr_word(c, a.spacing, 2);
     if (!print_score(c, a.print_r)) return false;
-    if (!read_initials(c, a.work, kInits, 5) || !print_initials(c, low(low(r[A10]) + 30), 5, true)) return false;
+    read_initials(c, a.work, kInits, 5);
+    if (!print_initials(c, low(low(r[A10]) + 30), 5, true)) return false;
     save_register(c, r[A8]);
     r[B0] = r[A11];
     if (!call_cpp<begin_palette_object>(c, {{A0, gsp_add(c, r[A10] << 16, 0x52u << 16, 0)}, {A1, row(r[A10])},
             {A2, a.initials_and}, {A3, 0x1799}, {A4, S::DMAWNZ}, {A5, eq::game::CLSNEUT}, {A6, 0}, {A7, 0}}))
         return false;
     r[A8] = restore_register(c);
-    if (!read_initials(c, a.work, kInits + L::HS_SIZE, 5) || !print_initials(c, low(low(r[A10]) + 155), 5, true) ||
+    read_initials(c, a.work, kInits + L::HS_SIZE, 5);
+    if (!print_initials(c, low(low(r[A10]) + 155), 5, true) ||
         !spears(c))
         return false;
     r[A7] = restore_register(c);
@@ -271,7 +274,8 @@ bool pin_entry(gsp_t *c)
     }
     wr_word(c, a.spacing, 2);
     if (!print_score(c, a.print_r)) return false;
-    if (!read_initials(c, a.buffer, kInits, 3) || !call(c, a.rc_bytei)) return false;
+    read_initials(c, a.buffer, kInits, 3);
+    read_cmos(c, CmosSize::byte, true);
     save_register(c, r[A0]);
     if (!print_initials(c, low(low(r[A10]) + 0x17), 3, false) || !spears(c)) return false;
     r[A0] = restore_register(c);
@@ -298,7 +302,8 @@ bool streak_entry(gsp_t *c)
     set_cursor(c, low(low(r[A10]) + r[A6]), r[A10] >> 16);
     gsp_st(c, a.palette, 1, a.score_pal);
     if (!call(c, a.print_c)) return false;
-    if (!read_initials(c, a.work, kInits, 3) || !print_initials(c, low(low(r[A10]) + 0x17), 3, true)) return false;
+    read_initials(c, a.work, kInits, 3);
+    if (!print_initials(c, low(low(r[A10]) + 0x17), 3, true)) return false;
     const auto y = row(r[A9]) + (2u << 16);
     if (!world_object(c, gsp_sub(c, r[A9] << 16, 8u << 16, 0), y, a.spear, 0x1000)) return false;
     r[B0] = a.bar_pal;
@@ -319,7 +324,7 @@ bool beaten_entry(gsp_t *c)
     save_register(c, r[A9]);
     save_register(c, r[A10]);
     r[A7] = r[A8];
-    if (!call(c, a.rc_long)) return false;
+    read_cmos(c, CmosSize::long_word);
     r[A9] = r[A0];
     set_result_flags(c, r[A9]);
     if (c->z) {
@@ -384,14 +389,14 @@ bool beaten_entry(gsp_t *c)
     }
     r[A10] = restore_register(c);
     r[A9] = restore_register(c);
-    if (!read_initials(c, a.buffer, kInits, 5)) return false;
+    read_initials(c, a.buffer, kInits, 5);
     r[A0] = 0;
     gsp_wr(c, r[A1], 8, 0);
     set_font(c, a.osgemd, 10, 0);
     set_cursor(c, low(low(r[A9]) + 50), r[A9] >> 16);
     gsp_st(c, a.palette, 1, r[A11]);
     gsp_st(c, a.z, 1, 0x1003);
-    if (!call(c, a.print_z)) return false;
+    if (!call_cpp<print_buffer_with_z>(c)) return false;
     save_register(c, r[A1]);
     if (!spears(c)) return false;
     r[A1] = restore_register(c);
@@ -413,7 +418,8 @@ bool each_entry(gsp_t *c)
     r[A9] = (0x126u << 16) | 8;
     r[A10] = (0x13Bu << 16) | 10;
     r[A11] = a.gold;
-    if (!call(c, a.get_aud, {{A0, Inter ? eq::audit::AUD_INTER : eq::audit::AUD_BEATEN}})) return false;
+    r[A0] = Inter ? eq::audit::AUD_INTER : eq::audit::AUD_BEATEN;
+    r[A1] = read_game_counter(c, r[A0], a.bad_audit);
     r[A5] = rd_word(c, a.starting);
     gsp_sub(c, r[A5], r[A1], 0);
     if (c->z) {
@@ -465,11 +471,13 @@ int entry(gsp_t *c)
 
 bool colour_cycle_blue(gsp_t *c) { return colour_cycle<0>(c); }
 bool colour_cycle_ruby(gsp_t *c) { return colour_cycle<1>(c); }
+bool draw_championship_row(gsp_t *c) { return beaten_entry(c); }
+bool append_inter_row(gsp_t *c) { return each_entry<true>(c); }
+bool append_world_row(gsp_t *c) { return each_entry<false>(c); }
 
-bool register_high_score_rows(const SymbolLookup &sym, std::string &error)
+void bind_score_rows(const Symbols &s)
 {
-    const Symbols s{sym, error};
-    bind_object_lists(s);
+    bind_text_render(s);
     bind_process_lists(s);
     a.buffer = s("message_buffer");
     a.work = s("work_buffer");
@@ -483,18 +491,14 @@ bool register_high_score_rows(const SymbolLookup &sym, std::string &error)
     a.z = s("mess_z");
     a.starting = s("starting_num");
     a.not_blank = s("not_blank");
-    a.rc_long = s("RC_LONG");
-    a.rc_bytei = s("RC_BYTEI");
     a.dec_to_asc = s("dec_to_asc");
-    a.new_entry = s("dec_to_asc_new_entry");
     a.copy = s("copy_string");
     a.copy_special = s("special_copy");
     a.concat = s("concat_string");
     a.concat_rom = s("concat_rom_string");
     a.print_r = s("print_string_R");
     a.print_c = s("print_string_C");
-    a.print_z = s("print_string_with_z");
-    a.get_aud = s("GET_AUD");
+    a.bad_audit = s("BAD_AUD");
     a.font18 = s("font18_ascii");
     a.osgemd = s("osgemd_ascii");
     a.wsf14 = s("wsf14_ascii");
@@ -518,6 +522,12 @@ bool register_high_score_rows(const SymbolLookup &sym, std::string &error)
     a.ruby = s("RUBYPAL");
     a.cycle_table[0] = s("COLTAB2");
     a.cycle_table[1] = s("COLTAB3");
+}
+
+bool register_high_score_rows(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_score_rows(s);
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"strip_white", [](gsp_t *c) { strip_white(c); return returns(c); }},
         {"val_to_dec_tenths_asc", entry<tenths_to_text>},
@@ -527,11 +537,15 @@ bool register_high_score_rows(const SymbolLookup &sym, std::string &error)
         {"draw_beaten_table_entry", entry<beaten_entry>},
         {"draw_each_inter_table_entry", entry<each_entry<true>>},
         {"draw_each_beaten_table_entry", entry<each_entry<false>>},
-        {"JUDDER_SHADOW", judder_shadow},
         {"hscore_colcyc", entry<colour_cycle<0>>},
         {"hscore_colcyc2", entry<colour_cycle<1>>},
     };
+    const auto shadow = s("JUDDER_SHADOW");
     if (!error.empty()) return false;
+    if (!gsp_native_register_entry(shadow, judder_shadow, "JUDDER_SHADOW")) {
+        error = "cannot register JUDDER_SHADOW";
+        return false;
+    }
     for (const auto &[name, fn] : entries) {
         const auto address = s(name);
         if (!error.empty()) return false;

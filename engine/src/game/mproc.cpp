@@ -202,19 +202,16 @@ int update_uptime(gsp_t *c)
     constexpr auto stride = eq::link::C_BYTE_SIZE;
     constexpr auto record = eq::sys::CMOS + eq::audit::AUD_UPTIME * 6 * stride;
     const auto saved = c->r[A7];
-    const auto checksum = [](uint32_t value) {
-        return (~((value >> 24) + ((value >> 16) & 255) + ((value >> 8) & 255) + (value & 255))) & 0xffffu;
-    };
     c->r[A7] = record;
     read_cmos(c, CmosSize::long_word, true);
     const auto value = c->r[A0];
     read_cmos(c, CmosSize::word);
-    const auto bad = c->r[A0] != checksum(value);
+    const auto bad = c->r[A0] != audit_checksum(value);
     wr_word(c, uptime.bad, bad);
     c->r[A7] = record;
     c->r[A0] = value + 1;
     write_cmos(c, CmosSize::long_word, true);
-    c->r[A0] = checksum(value + 1) ^ bad;
+    c->r[A0] = audit_checksum(value + 1) ^ bad;
     write_cmos(c, CmosSize::word);
     c->r[A7] = saved;
     c->r[A0] = eq::audit::AUD_UPTIME;

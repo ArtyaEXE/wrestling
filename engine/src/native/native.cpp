@@ -1,4 +1,5 @@
 #include "game/round_reset.h"
+#include "game/cabinet_input.h"
 #include "game/match_setup.h"
 #include "game/match_flow.h"
 #include "game/match_roster.h"
@@ -98,7 +99,6 @@ bool register_screen_wipe(const native::SymbolLookup &sym, std::string &error);
 bool register_dcs_logo(const native::SymbolLookup &sym, std::string &error);
 bool register_channel_volume(const native::SymbolLookup &sym, std::string &error);
 bool register_credit_screen(const native::SymbolLookup &sym, std::string &error);
-bool register_cabinet_input(const native::SymbolLookup &sym, std::string &error);
 bool register_attract_scenes(const native::SymbolLookup &sym, std::string &error);
 bool register_match_choice(const native::SymbolLookup &sym, std::string &error);
 bool register_match_prompt(const native::SymbolLookup &sym, std::string &error);
@@ -182,13 +182,13 @@ void blk_check(uint32_t block, int32_t n, uint32_t pc)
     if (f != stderr) std::fclose(f);
 }
 
-bool register_all(const SymbolLookup &sym, std::string &error)
+bool register_all(const SymbolLookup &sym, std::string &error, bool free_play_entry)
 {
     gsp_native_clear();
     return game::register_ladder_match(sym, error) && game::register_health_adjustment(sym, error) && game::register_anim(sym, error) && game::register_drone_ai(sym, error) && game::register_moves(sym, error) && game::register_strikes(sym, error) && game::register_wrestle_leaves(sym, error) && game::register_walk(sym, error) && game::register_pins(sym, error) && game::register_images(sym, error) && game::register_climb(sym, error) && game::register_match_roster(sym, error) && game::register_round_reset(sym, error) && game::register_match_setup(sym, error) && game::register_match_results(sym, error) && game::register_game_flow(sym,error) && game::register_celebration(sym,error) && game::register_champion_screen(sym,error) && game::register_secret(sym, error) &&
            game::register_camera(sym, error) && game::register_ladder(sym, error) && game::register_ladder_scroll(sym, error) && game::register_ladder_blocks(sym, error) &&
            game::register_ladder_logos(sym, error) && game::register_crowd_animation(sym, error) && game::register_arena_flashes(sym, error) &&
-           game::register_dcs_logo(sym, error) && game::register_channel_volume(sym, error) && game::register_credit_screen(sym, error) && game::register_cabinet_input(sym, error) &&
+           game::register_dcs_logo(sym, error) && game::register_channel_volume(sym, error) && game::register_credit_screen(sym, error) && game::register_cabinet_input(sym, error, free_play_entry) &&
            game::register_attract_scenes(sym, error) && game::register_match_choice(sym, error) &&
            game::register_match_prompt(sym, error) && game::register_high_scores(sym, error) && game::register_screen_transition(sym, error) &&
 game::register_rope_commands(sym, error) && game::register_rope_animation(sym, error) && game::register_rope_process(sym, error) && game::register_display_dma(sym, error) && game::register_crowd_tracks(sym, error) && game::register_process_lifecycle(sym, error) && game::register_background_blocks(sym, error) && game::register_background_scene(sym, error) && game::register_meter_process(sym, error) && game::register_match_timer(sym, error) && game::register_wrestler(sym, error) && game::register_confine(sym, error) && game::register_ring_out(sym, error) && game::register_collision(sym, error) && game::register_hits(sym, error) && game::register_getup_control(sym, error) && game::register_recovery_meter(sym, error) && game::register_game_loop(sym, error) && game::register_reactions(sym, error) && game::register_lifebar_messages(sym, error) && game::register_lifebar_sparkles(sym, error) && game::register_award_bars(sym, error) && game::register_award_dufus(sym, error) && game::register_lifebar_round_end(sym, error) && game::register_sequence_handlers(sym, error) && game::register_particle_motion(sym, error) &&

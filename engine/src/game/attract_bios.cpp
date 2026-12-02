@@ -1,6 +1,7 @@
 // ATTRACT.ASM: the wrestler bios and special moves (show_bios, show_bios_tips, show_wres_tips, MAKE_UP_LOGO), the
 // designers' hints (DO_HINTS, PUT_UP_BAR, PUT_UP_TIP_NAME) and the bouncing balls behind an operator message
 // (dan_test, DISPATCH, ONE_BALL).
+#include "game/screen_wipe.h"
 #include "game/text_render.h"
 #include "game/display.h"
 #include "game/background.h"
@@ -22,10 +23,10 @@ struct {
     uint32_t prcslp, pixel_wipe, pixel_reset, blow, wait_button, next_bio, logos, mugs, att_txt, att_meter,
         attributes, attbars, bios_type, bio_data, bio_setup, pounds, feet, inches, print2, print,
         copy_rom, ascii, x, x2, y, line_spacing, wsf10, wsf14, tips_title, tips,
-        tips_line, loops, get_adj, tunes, after_bios_retp, close_lines, open_lines, special_wipeout, halt,
+        tips_line, loops, get_adj, tunes, after_bios_retp, close_lines, open_lines, halt,
         dtype, sky, pageflip, scrnlr, world_x, world_y, bakmods, hstd_mod, top_left, bot_right, last_hint,
         hints, numbers, mvebar, shadow01, tip_pal, mugbak, mugfrnt, setup_line1, setup_line, colcyc2, after_hints_retp,
-        wipeout, logo_mod, fade_up, displayon, dispatch, colcyc, after_dan_retp, one_ball, sucide,
+        logo_mod, fade_up, displayon, dispatch, colcyc, after_dan_retp, one_ball, sucide,
         ball, pcnt, judder;
 } a;
 std::unordered_map<std::string, uint32_t> named;
@@ -42,12 +43,6 @@ void st(gsp_t *c, uint32_t at_, uint32_t v) { gsp_st(c, at_, 1, v); }
 int jsrp(gsp_t *c, uint32_t target, const char *back)
 {
     push_process_return(c, at(back));
-    c->pc = target;
-    return 1;
-}
-int guest_call(gsp_t *c, uint32_t target, const char *back)
-{
-    gsp_push(c, at(back));
     c->pc = target;
     return 1;
 }
@@ -341,7 +336,7 @@ int hints_start(gsp_t *c)
 }
 int hints_closed(gsp_t *c)
 {
-    return guest_call(c, a.special_wipeout, "ATTRACT::DO_HINTS.after_special_wipeout");
+    return begin_special_wipe(c, WipeCaller::hints);
 }
 int hints_page(gsp_t *c)
 {
@@ -456,7 +451,7 @@ int dan_start(gsp_t *c)
 {
     native::hit(dan);
     if (!set_game_display_blank(c, true)) return 1;
-    return guest_call(c, a.wipeout, "ATTRACT::dan_test.after_wipeout");
+    return begin_screen_wipe(c, WipeCaller::dan);
 }
 int dan_wiped(gsp_t *c)
 {
@@ -568,6 +563,8 @@ int ball_tick(gsp_t *c)
 bool register_attract_bios(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_screen_wipe(s, WipeCaller::dan, "dan_test", "ATTRACT::dan_test.after_wipeout", dan_wiped);
+    bind_screen_wipe(s, WipeCaller::hints, "DO_HINTS", "ATTRACT::DO_HINTS.after_special_wipeout", hints_page);
     bind_text_render(s);
     bind_background_scene(s);
     bind_sound_port(s);
@@ -609,7 +606,6 @@ bool register_attract_bios(const SymbolLookup &sym, std::string &error)
     a.tunes = s("__blk215#wrestler_tunes");
     a.close_lines = s("CLOSE_SCREEN_LINE");
     a.open_lines = s("OPEN_SCREEN_LINE");
-    a.special_wipeout = s("SPECIAL_WIPEOUT");
     a.halt = s("HALT");
     a.dtype = s("dtype");
     a.sky = s("IRQSKYE");
@@ -633,7 +629,6 @@ bool register_attract_bios(const SymbolLookup &sym, std::string &error)
     a.setup_line = s("__blk267#SETUP_LINE");
     a.colcyc2 = s("hscore_colcyc2");
     a.after_hints_retp = s("PUT_UP_TIP_NAME");
-    a.wipeout = s("WIPEOUT");
     a.logo_mod = s("logo_mod");
     a.fade_up = s("fade_up");
     a.displayon = s("DISPLAYON");

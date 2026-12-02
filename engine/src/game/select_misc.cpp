@@ -1,5 +1,7 @@
 // SELECT.ASM: the match time for the pin speed table (calc_match_time_*), Howard's line when initials are entered
 // (howard_wins), the wrestler's name called on the select screen, the croutons, and GAME OVER (do_game_over).
+#include "game/match_flow.h"
+#include "game/screen_wipe.h"
 #include "game/text_render.h"
 #include "game/display.h"
 #include "game/decimal.h"
@@ -19,7 +21,7 @@ namespace P = eq::plyr;
 struct {
     uint32_t match_time, end_time, start_time, timers, speech, is_final, winners, congrats, prcslp, sucide,
         next_queue, current_queue, which_speech, howard_wake, name_wake[3], positions, pictures, init_ladder, rr_loss,
-        pstatus, gamstate, wipeout, after_wipeout, generic, after_generic, objid, lines[2],
+        pstatus, gamstate, after_wipeout, generic, after_generic, objid, lines[2],
         words[2], over_wake[2], fade, fraction, icons, attract;
 } a;
 
@@ -210,16 +212,14 @@ int game_over(gsp_t *c)
     r[A14] = G::GAMEOVER_PID;
     wr_word(c, r[A13] + eq::mproc::PROCID, r[A14]);
     if (!set_game_display_blank(c, true)) return 1;
-    gsp_push(c, a.after_wipeout);
-    c->pc = a.wipeout;
-    return 1;
+    return begin_screen_wipe(c, WipeCaller::game_over);
 }
 
 int game_over_wiped(gsp_t *c)
 {
     push_process_return(c, a.after_generic);
     c->pc = a.generic;
-    return 1;
+    return start_game_over_backdrop(c);
 }
 
 int game_over_shown(gsp_t *c)
@@ -268,7 +268,7 @@ int game_over_end(gsp_t *c)
         if (!call(c, a.icons)) return 1;
     }
     c->pc = a.attract;
-    return 1;
+    return enter_attract_mode(c);
 }
 
 // THIS_GAME_IS_BEATEN: game over (the ladder beaten).
@@ -291,6 +291,22 @@ int entry(gsp_t *c)
     return F(c) && !c->stop ? returns(c) : 1;
 }
 } // namespace
+
+int finish_game_over_backdrop(gsp_t *c, uint32_t parent)
+{
+    c->pc = parent;
+    if (parent == a.after_generic && parent) {
+        const auto *entry = gsp_native_find_entry(parent);
+        if (entry && entry->fn == game_over_shown) return game_over_shown(c);
+    }
+    return 1;
+}
+
+int finish_championship(gsp_t *c)
+{
+    const auto *entry = gsp_native_find_entry(c->pc);
+    return entry && entry->fn == game_beaten ? game_beaten(c) : 1;
+}
 
 bool register_select_misc(const SymbolLookup &sym, std::string &error)
 {
@@ -322,9 +338,10 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
     a.rr_loss = s("rr_loss");
     a.pstatus = s("PSTATUS");
     a.gamstate = s("GAMSTATE");
-    a.wipeout = s("WIPEOUT");
+    bind_screen_wipe(s, WipeCaller::game_over, "do_game_over", "SELECT::do_game_over.after_wipeout", game_over_wiped);
     a.after_wipeout = s("SELECT::do_game_over.after_wipeout");
     a.generic = s("GENERIC_DISPLAY");
+    a.attract = s("attract_mode");
     a.after_generic = s("SELECT::do_game_over.after_generic_display");
     a.objid = s("mess_objid");
     a.lines[0] = s("SELECT::LN1b_setup");
@@ -336,7 +353,6 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
     a.fade = s("FADE_MASTER_VOL");
     a.fraction = s("C_FRAC");
     a.icons = s("clear_icon_total");
-    a.attract = s("attract_mode");
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("calc_match_time_1"), entry<time_1>},
         {s("calc_match_time_2"), entry<time_2>},

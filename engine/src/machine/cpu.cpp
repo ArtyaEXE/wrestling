@@ -78,6 +78,7 @@ void gsp_reset(gsp_t *c)
 
 void gsp_trap(gsp_t *c, int n, uint32_t return_pc)
 {
+    ++c->traps;
     gsp_push(c, return_pc);
     gsp_push(c, gsp_get_st(c));
     c->st_rest &= ~(GSP_ST_IE | GSP_ST_PBX);
@@ -93,8 +94,8 @@ void gsp_unimplemented(gsp_t *c, uint32_t pc, const char *what)
 
 void gsp_run(gsp_t *c, int32_t budget)
 {
-    const int outer_slice = c->running_slice;
-    c->running_slice = 1;
+    const auto outer_slice = c->running_slice;
+    c->running_slice = GSP_FRAME_SLICE;
     c->budget = budget;
     while (c->budget > 0 && !c->stop) {
         const int t = pending_trap(c);
@@ -102,6 +103,7 @@ void gsp_run(gsp_t *c, int32_t budget)
         c->hist[c->hist_pos++ & 63] = c->pc;
         if (c->trace) c->trace(c, c->trace_user);
         const int32_t before = c->budget;
+        ++c->frame_dispatches;
         dispatch(c);
         c->executed += static_cast<uint64_t>(before - c->budget);
     }
@@ -111,8 +113,8 @@ void gsp_run(gsp_t *c, int32_t budget)
 static int run_until(gsp_t *c, uint32_t addr, uint32_t stop, bool service_pending)
 {
     constexpr int32_t kLimit = 20000000;  // code that does not get there (a sleep, a loop): the machine stops
-    const int outer_slice = c->running_slice;
-    c->running_slice = 0;  // The caller may need to stop exactly at a saved process continuation.
+    const auto outer_slice = c->running_slice;
+    c->running_slice = GSP_SYNC_CALL;  // The caller may need to stop exactly at a saved process continuation.
     const int32_t saved = c->budget;
     c->pc = addr;
     c->budget = kLimit;
@@ -126,6 +128,7 @@ static int run_until(gsp_t *c, uint32_t addr, uint32_t stop, bool service_pendin
         const int t = pending_trap(c);
         if (t >= 0) gsp_trap(c, t, c->pc);
         const int32_t before = c->budget;
+        ++c->sync_dispatches;
         dispatch(c);
         c->executed += static_cast<uint64_t>(before - c->budget);
     }
@@ -148,6 +151,7 @@ int gsp_service_interrupt(gsp_t *c, uint32_t return_pc)
 
 int gsp_call(gsp_t *c, uint32_t addr)
 {
+    ++c->sync_calls;
     gsp_push(c, kGspBack);  // a return address no code has: the routine's RETS lands there
     return gsp_run_until(c, addr, kGspBack);
 }

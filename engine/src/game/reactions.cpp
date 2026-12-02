@@ -38,7 +38,7 @@ struct {
         lex_flying_ground_punch;
     uint32_t new_victim_movedir, xferproc, slide_offscr, wres_slave_anim, pcnt, run_losebal_tbl, bncoff_tbl,
         bncoff_dizzy_tbl, backhand_head_tbl, earslap_head_tbl, get_buzz_tbl, haymaker_fall_tbl;
-    uint32_t ditch_getup_meter, do_block_snd, goto_stand_anim, aborted_attach_anim, hitblock_tbl, hitblock_flail_tbl,
+    uint32_t ditch_getup_meter, goto_stand_anim, aborted_attach_anim, hitblock_tbl, hitblock_flail_tbl,
         head_hit_tbl, body_hit_tbl, fall_back_tbukl_tbl, punch_losebal_tbl, lex_flying_kick, lex_super_kick,
         spdkik_head_tbl, spdkik2_fall_tbl, burn_tbl;
 } a;
@@ -959,7 +959,7 @@ bool hit_stuff(gsp_t *c)
 bool block_push(gsp_t *c, uint32_t speed, uint32_t table)
 {
     away_x(c, speed);
-    if (!call(c, a.do_block_snd)) return false;
+    if (!call_cpp<play_block_impact>(c)) return false;
     facetbl(c, table);
     return anim1a(c) && collis_off(c);
 }
@@ -1190,7 +1190,7 @@ bool splat(gsp_t *c, bool delete_from_list)
 bool special_blocked(gsp_t *c, uint32_t speed)
 {
     away_x(c, speed);
-    if (!call(c, a.do_block_snd)) return false;
+    if (!call_cpp<play_block_impact>(c)) return false;
     facetbl(c, a.hitblock_tbl);
     return anim1a(c);
 }
@@ -1459,7 +1459,7 @@ std::unordered_map<uint32_t, bool (*)(gsp_t *)> by_address;
 bool register_reactions(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    bind_sound_effects(s);
+    bind_block_sounds(s);
     bind_getup_time(s);
     a = {s("MASTER_SOUND_TABLE"), s("DEFAULT_SOUND_TABLE"), s("hit_damage_pending"), s("block_hit"),
          s("block_hit_flail"),
@@ -1499,7 +1499,6 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     a.get_buzz_tbl = s("__blk255#get_buzz");
     a.haymaker_fall_tbl = s("__blk270#fall_back");
     a.ditch_getup_meter = s("ditch_getup_meter");
-    a.do_block_snd = s("DO_BLOCK_SND");
     a.goto_stand_anim = s("xxx_goto_stand_anim");
     a.aborted_attach_anim = s("xxx_aborted_attach_anim");
     a.hitblock_tbl = s("hitblock_tbl");

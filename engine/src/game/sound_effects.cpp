@@ -117,12 +117,13 @@ template<bool Last> int repeat_bell(gsp_t *c)
     return sleep(c, bell.sleep, eq::display::TSEC / 3, bell.third);
 }
 
-bool block_woosh(gsp_t *c)
+} // namespace
+
+bool play_block_woosh(gsp_t *c)
 {
     c->r[A0] = 0x16;
     set_result_flags(c, c->r[A0]);
     return call_cpp<play_sound_effect>(c);
-}
 }
 
 bool play_sound_effect(gsp_t *c)
@@ -246,7 +247,7 @@ bool register_sound_effects(const SymbolLookup &sym, std::string &error)
         {s("triple_sound"), [](gsp_t *c) { return play_sound_effect(c) ? returns(c) : 1; }},
         {s("table_sound"), [](gsp_t *c) { return play_table_sound(c) ? returns(c) : 1; }},
         {s("wrtable_sound"), [](gsp_t *c) { return play_wrestler_sound(c) ? returns(c) : 1; }},
-        {s("BLOCK_WOOSH"), [](gsp_t *c) { return block_woosh(c) ? returns(c) : 1; }}
+        {s("BLOCK_WOOSH"), [](gsp_t *c) { return play_block_woosh(c) ? returns(c) : 1; }}
     };
     if (!error.empty()) return false;
     if (!gsp_native_register_entry(first, start_bell, "ring_bell") ||

@@ -2,6 +2,7 @@
 #include "game/dirq.h"
 #include "game/display.h"
 #include "game/palette.h"
+#include "machine/machine.h"
 #include "xlat/eq.h"
 #include <array>
 
@@ -278,6 +279,15 @@ bool display_interrupt_ready(const gsp_t *c)
 {
     const unsigned pending = c->io[0x11] & c->io[0x12];
     return (c->st_rest & GSP_ST_IE) && (pending & GSP_INT_DI) && !(pending & GSP_INT_HI);
+}
+
+bool can_deliver_display_tick(gsp_t *c, uint32_t entry)
+{
+    constexpr uint32_t display_vector = 0xffffffe0u - 10u * 32u;
+    constexpr auto frame_bits = (saved_regs.size() + 2) * 32;
+    const auto sp = c->r[SP];
+    return !c->trace && !c->block_profile && !(sp & 31) && sp >= machine::kRamBase + frame_bits &&
+           sp <= machine::kRamEnd && gsp_rd(c, display_vector, 32) == entry;
 }
 
 bool deliver_display_tick(gsp_t *c, uint32_t entry)

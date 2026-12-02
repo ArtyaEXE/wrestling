@@ -107,6 +107,18 @@ int check_attract_startup()
                         return 1;
                     }
                 }
+                if (native) {
+                    if (!core.load_state(file) || !inspect.load_state(file)) return 2;
+                    const auto sp = inspect.cpu.r[15];
+                    core.poke32(sp, 0);
+                    core.poke32(sp + 32, 0);
+                    for (unsigned f = phase + 2; f < expected.size(); ++f) {
+                        if (!core.step({}) || core.game_hash() != expected[f]) {
+                            std::fprintf(stderr, "wipe depends on guest return words in %s at frame %u\n", file, f);
+                            return 1;
+                        }
+                    }
+                }
                 // Offset the ISR's next increment. A delivered interrupt with the same
                 // timer must leave the caller in exactly the same phase for another frame.
                 if (!core.load_state(file) || !inspect.load_state(file)) return 2;

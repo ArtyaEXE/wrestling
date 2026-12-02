@@ -52,6 +52,7 @@ int finish_sound_reset(gsp_t *c)
     c->pc = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = reset.process;
+    if (c->pc == reset.done) return die(c, audio.suicide);
     return 1;
 }
 

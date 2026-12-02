@@ -12,6 +12,7 @@
 #include "game/round_reset.h"
 #include "game/sound_port.h"
 #include "game/text_render.h"
+#include "game/screen_wipe.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
 
@@ -20,7 +21,7 @@ namespace {
 namespace G = eq::game;
 
 struct {
-    uint32_t wipe, after_wipe, vince, halt, dtype, sky, world_x, world_y, flash_flag, pageflip, scrnlr,
+    uint32_t after_wipe, vince, halt, dtype, sky, world_x, world_y, flash_flag, pageflip, scrnlr,
         bakmods, bmod, objid, matchup, tonite, type_setup, wwf_belt,
         inter_belt, belt_setup, belt_str, belt, match_time, current, ladder, num_opps, old_opps,
         temp_wrestler, gamstate, index[2], pstatus, music_hap, music, init_temp, temp,
@@ -155,9 +156,7 @@ int build_page(gsp_t *c)
 int put_up_progress(gsp_t *c)
 {
     native::hit(start);
-    gsp_push(c, a.after_wipe);
-    c->pc = a.wipe;
-    return 1;
+    return begin_special_wipe(c, WipeCaller::ladder);
 }
 
 // OPEN_SCREEN_LINE came back: PULLP a0 (the image process) killed; the runner off at RUN_SPEED; MOVE_PROGRESS.
@@ -180,6 +179,15 @@ int opened_page(gsp_t *c)
 }
 } // namespace
 
+bool resume_ladder_opening(gsp_t *c, uint32_t parent)
+{
+    if (!a.after_open || parent != a.after_open) return false;
+    const auto *entry = gsp_native_find_entry(parent);
+    if (!entry || entry->fn != opened_page) return false;
+    opened_page(c);
+    return true;
+}
+
 int start_progress_page(gsp_t *c) { return put_up_progress(c); }
 
 bool register_progress_page(const SymbolLookup &sym, std::string &error)
@@ -194,7 +202,7 @@ bool register_progress_page(const SymbolLookup &sym, std::string &error)
     bind_sound_port(s);
     bind_ladder_display(s);
     bind_ladder_match(s);
-    a.wipe = s("SPECIAL_WIPEOUT");
+    bind_screen_wipe(s, WipeCaller::ladder, "PUT_UP_PROGRESS", "PROGRESS::PUT_UP_PROGRESS.after_special_wipeout", build_page);
     a.after_wipe = s("PROGRESS::PUT_UP_PROGRESS.after_special_wipeout");
     a.vince = s("VINCE_START_GAME");
     a.halt = s("HALT");

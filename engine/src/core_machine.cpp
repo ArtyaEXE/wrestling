@@ -411,6 +411,8 @@ bool run_frame(Core::Impl &impl)
     m.vcount_base = static_cast<int32_t>(static_cast<int64_t>(m.frame_insns) * di_line / machine::kLinesPerFrame);
     c->io[0x12] |= GSP_INT_DI;
     auto &frame = m.process_frame;
+    const bool first_tick = frame.phase == game::ProcessFrame::starting;
+    if (first_tick) frame.phase = game::ProcessFrame::external;
     const bool queue_waited = frame.phase == game::ProcessFrame::waiting;
     if (queue_waited) frame.phase = game::ProcessFrame::dispatching;
     const auto display_timer = frame.display_timer;
@@ -419,10 +421,7 @@ bool run_frame(Core::Impl &impl)
     int32_t budget = m.frame_insns;
     if (impl.dirq_addr && game::display_interrupt_ready(c)) {
         c->budget = budget;
-        constexpr uint32_t display_vector = 0xffffffe0u - 10u * 32u;
-        if (frame.phase != game::ProcessFrame::disabled && !c->trace && !c->block_profile &&
-            !(c->r[game::SP] & 31u) && c->r[game::SP] >= machine::kRamBase + 26 * 32 &&
-            c->r[game::SP] <= machine::kRamEnd && gsp_rd(c, display_vector, 32) == impl.dirq_addr) {
+        if (frame.phase != game::ProcessFrame::disabled && game::can_deliver_display_tick(c, impl.dirq_addr)) {
             impl.dirq_taken++;
             irq_returned = game::deliver_display_tick(c, impl.dirq_addr);
         } else {
@@ -435,12 +434,13 @@ bool run_frame(Core::Impl &impl)
         c->executed += static_cast<uint64_t>(budget - c->budget);
         budget = c->budget;
     }
-    if ((display_timer || queue_waited) && irq_returned && budget > 0 && !c->stop &&
+    if ((first_tick || display_timer || queue_waited) && irq_returned && budget > 0 && !c->stop &&
         !gsp_irq_ready(c) && !c->trace && !c->block_profile) {
         c->budget = budget;
-        const int previous_slice = c->running_slice;
-        c->running_slice = 1;
-        if (display_timer) game::resume_display_wait(c, *display_timer);
+        const auto previous_slice = c->running_slice;
+        c->running_slice = GSP_FRAME_SLICE;
+        if (first_tick) game::start_frame_queue(c);
+        else if (display_timer) game::resume_display_wait(c, *display_timer);
         else game::resume_frame_queue(c);
         c->running_slice = previous_slice;
         c->executed += static_cast<uint64_t>(budget - c->budget);
@@ -810,6 +810,7 @@ bool start_free_play(Core &core, Core::Impl &impl, std::string &error)
     if (!natives && !run("INIT_TAB")) return false; // HSTD's startup hook is an empty return.
     if (!spawn(G::AMODE_PID, "attract_mode")) return false;
     c->pc = sym("mainlp");
+    if (m.process_frame.phase == ProcessFrame::external) m.process_frame.phase = ProcessFrame::starting;
     c->st_rest |= GSP_ST_IE;
     finish_intro_trace(impl);  // Free play has bypassed both diagnostic waits.
     return error.empty();
@@ -916,7 +917,15 @@ uint64_t Core::visible_hash() const
     return h;
 }
 
-std::string Core::native_report() const { return native::report(impl_->m.cpu.executed); }
+std::string Core::native_report() const
+{
+    const auto &cpu = impl_->m.cpu;
+    return native::report(cpu.executed) +
+           "CPU frame dispatches " + std::to_string(cpu.frame_dispatches) +
+           "\nCPU synchronous dispatches " + std::to_string(cpu.sync_dispatches) +
+           "\nCPU synchronous calls " + std::to_string(cpu.sync_calls) +
+           "\nCPU traps " + std::to_string(cpu.traps) + "\n";
+}
 uint32_t Core::symbol(const char *name) const { return impl_->m.symbol(name); }
 void Core::poke32(uint32_t addr, uint32_t value) { gsp_wr(&impl_->m.cpu, addr, 32, value); }
 uint32_t Core::peek32(uint32_t addr) const { return gsp_rd(&impl_->m.cpu, addr, 32); }
@@ -1122,7 +1131,11 @@ bool Core::load_state(const std::string &path)
     if (frame.phase != game::ProcessFrame::disabled) {
         frame.phase = game::ProcessFrame::external;
         frame.display_timer.reset();
-        if (m.cpu.pc == impl_->idle_dirqw) frame.display_timer = m.cpu.r[game::A0];
+        frame.transition.reset();
+        if (m.cpu.pc == impl_->idle_dirqw) {
+            frame.display_timer = m.cpu.r[game::A0];
+            game::restore_screen_transition(&m.cpu);
+        }
         const auto slot = m.cpu.r[game::SP];
         if (m.cpu.pc == impl_->idle_lp2 && slot >= machine::kRamBase && slot <= machine::kRamEnd - 32 &&
             !(slot & 31) && game::rd_long(&m.cpu, slot) == frame.legacy_return) {

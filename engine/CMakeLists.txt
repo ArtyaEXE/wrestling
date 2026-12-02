@@ -57,6 +57,8 @@ if(TRUE)
   # strikes.cpp includes the generated moves.inc: rebuilt after xgen, in the same build
   set_source_files_properties(src/game/strikes.cpp PROPERTIES OBJECT_DEPENDS ${WWF_XLAT_DIR}/moves.inc)
   if(TRUE)
+    # Generated C and the C++ runtime share the entire gsp_t layout.
+    set_property(SOURCE ${WWF_XLAT_SOURCES} APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/machine/cpu/gsp.h")
     add_library(wwf_xgame STATIC ${WWF_XLAT_SOURCES})
     target_include_directories(wwf_xgame PUBLIC src/machine PRIVATE src)
     if(MSVC)

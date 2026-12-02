@@ -1,6 +1,8 @@
 // ATTRACT.ASM: the attract mode loop (attract_mode) and its screens: the AAMA advisory, the copyright, the gameplay
 // demo, the sports logo, the lava title, the general tips. Each screen is a JSRP'd process routine: the original's
 // calls that wait (WIPEOUT, other screens, wait_on_butn) come back at named returns (xgen guest_call_returns).
+#include "game/high_scores.h"
+#include "game/screen_wipe.h"
 #include "game/text_render.h"
 #include "game/display.h"
 #include "game/background.h"
@@ -27,7 +29,7 @@ struct Hook {
 };
 
 struct {
-    uint32_t prcslp, wipeout, special_wipeout, sndsnd, gamstate, total_matches, loops, music_hap,
+    uint32_t prcslp, sndsnd, gamstate, total_matches, loops, music_hap,
         dman, pageflip, halt, dtype, sky, scrnlr, world_x, world_y, displayon, bakmods, fade_up, fade_down, kil1c,
         wait_button, qdman, close_progress, start_match, tough, set_images,
         active, soundsup, round, match_cnt, rounds[2], index1, belt, ladder, current,
@@ -50,13 +52,6 @@ native::Probe loop_pass("attract_mode: a pass"), loop_long("attract_mode: the lo
 int jsrp(gsp_t *c, uint32_t target, const char *back)
 {
     push_process_return(c, at(back));
-    c->pc = target;
-    return 1;
-}
-// CALLA of the original's routine that waits for the display (WIPEOUT): it comes back at `back`.
-int guest_call(gsp_t *c, uint32_t target, const char *back)
-{
-    gsp_push(c, at(back));
     c->pc = target;
     return 1;
 }
@@ -192,7 +187,9 @@ const char *const kTargets[] = {"show_hstd", "DCS_LOGO", "show_sports_logo", "sh
 
 int loop_step(gsp_t *c, unsigned i)
 {
-    return jsrp(c, a.screens[i], kBack[i]);
+    jsrp(c, a.screens[i], kBack[i]);
+    if (i == 0) return start_score_attract(c);
+    return 1;
 }
 template <unsigned I>
 int loop_next(gsp_t *c)
@@ -209,7 +206,7 @@ int loop_top(gsp_t *c)
 int attract_start(gsp_t *c)
 {
     if (!set_game_display_blank(c, true)) return 1;
-    return guest_call(c, a.wipeout, "ATTRACT::attract_mode.after_wipeout");
+    return begin_screen_wipe(c, WipeCaller::attract);
 }
 int attract_wiped(gsp_t *c)
 {
@@ -294,7 +291,7 @@ int aama_start(gsp_t *c)
 {
     native::hit(aama);
     if (!set_game_display_blank(c, true)) return 1;
-    return guest_call(c, a.wipeout, "ATTRACT::aama_message.after_wipeout");
+    return begin_screen_wipe(c, WipeCaller::aama);
 }
 int aama_wiped(gsp_t *c)
 {
@@ -423,7 +420,7 @@ int gameplay_start(gsp_t *c)
 }
 int gameplay_closed(gsp_t *c)
 {
-    return guest_call(c, a.special_wipeout, "ATTRACT::__blk39#bug.after_special_wipeout");
+    return begin_special_wipe(c, WipeCaller::gameplay);
 }
 int gameplay_wiped(gsp_t *c)
 {
@@ -478,7 +475,7 @@ int copyright_start(gsp_t *c)
 {
     native::hit(copyright);
     if (!set_game_display_blank(c, true)) return 1;
-    return guest_call(c, a.wipeout, "ATTRACT::show_copyright.after_wipeout");
+    return begin_screen_wipe(c, WipeCaller::copyright);
 }
 int copyright_wiped(gsp_t *c)
 {
@@ -633,7 +630,7 @@ int sports_start(gsp_t *c)
 {
     native::hit(sports);
     if (!set_game_display_blank(c, true)) return 1;
-    return guest_call(c, a.wipeout, "ATTRACT::show_sports_logo.after_wipeout");
+    return begin_screen_wipe(c, WipeCaller::sports);
 }
 int sports_wiped(gsp_t *c)
 {
@@ -691,7 +688,7 @@ int title_start(gsp_t *c)
 {
     native::hit(title);
     if (!set_game_display_blank(c, true)) return 1;
-    return guest_call(c, a.wipeout, "ATTRACT::show_title.after_wipeout");
+    return begin_screen_wipe(c, WipeCaller::title);
 }
 int title_wiped(gsp_t *c)
 {
@@ -779,11 +776,25 @@ int lava_start(gsp_t *c)
     c->r[A9] = a.cyc_t;
     return lava_step(c);
 }
+int secret_wiped(gsp_t *c) { return nap(c, 8, "ATTRACT::octopus_page.wake"); }
 } // namespace
+
+int enter_attract_mode(gsp_t *c)
+{
+    const auto *entry = gsp_native_find_entry(c->pc);
+    return entry && entry->fn == attract_start ? attract_start(c) : 1;
+}
 
 bool register_attract_screens(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_screen_wipe(s, WipeCaller::attract, "attract_mode", "ATTRACT::attract_mode.after_wipeout", attract_wiped);
+    bind_screen_wipe(s, WipeCaller::aama, "aama_message", "ATTRACT::aama_message.after_wipeout", aama_wiped);
+    bind_screen_wipe(s, WipeCaller::copyright, "show_copyright", "ATTRACT::show_copyright.after_wipeout", copyright_wiped);
+    bind_screen_wipe(s, WipeCaller::sports, "show_sports_logo", "ATTRACT::show_sports_logo.after_wipeout", sports_wiped);
+    bind_screen_wipe(s, WipeCaller::title, "show_title", "ATTRACT::show_title.after_wipeout", title_wiped);
+    bind_screen_wipe(s, WipeCaller::gameplay, "show_gameplay", "ATTRACT::__blk39#bug.after_special_wipeout", gameplay_wiped);
+    bind_screen_wipe(s, WipeCaller::secret, "octopus_page", "ATTRACT::octopus_page.after_special_wipeout", secret_wiped);
     bind_text_render(s);
     bind_background_scene(s);
     bind_palette_allocation(s);
@@ -792,8 +803,6 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     bind_sound_port(s);
     for (int i = 0; i < 16; ++i) a.screens[i] = s(kTargets[i]);
     a.prcslp = s("PRCSLP");
-    a.wipeout = s("WIPEOUT");
-    a.special_wipeout = s("SPECIAL_WIPEOUT");
     a.sndsnd = s("SNDSND");
     a.gamstate = s("GAMSTATE");
     a.total_matches = s("total_matches");
@@ -886,11 +895,9 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
         {"octopus_page", [](gsp_t *c) {
             c->r[A14] = rd_word(c, a.gamstate);
             if (c->r[A14] != G::INAMODE) return die(c, secret.suicide);
-            return guest_call(c, a.special_wipeout, "ATTRACT::octopus_page.after_special_wipeout");
+            return begin_special_wipe(c, WipeCaller::secret);
         }},
-        {"ATTRACT::octopus_page.after_special_wipeout", [](gsp_t *c) {
-            return nap(c, 8, "ATTRACT::octopus_page.wake");
-        }},
+        {"ATTRACT::octopus_page.after_special_wipeout", secret_wiped},
         {"ATTRACT::octopus_page.wake", [](gsp_t *c) {
             if (!call_cpp<send_sound_word>(c, {{A3, 0}})) return 1;
             return jsrp(c, secret.generic, "ATTRACT::octopus_page.after_generic_display");

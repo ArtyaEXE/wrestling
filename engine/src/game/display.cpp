@@ -15,6 +15,7 @@ struct DmaEntry {
 DmaDrawFn draw_entry;
 void *draw_user;
 uint32_t dma_irq, object_trap_return, background_trap_return;
+native::Probe direct_dma_irq("frame: DMA interrupt returned directly");
 native::Probe p_ol("dma_objlst2d: an object"), p_ol_nodisp("dma_objlst2d: not displayed"),
     p_ol_world("dma_objlst2d: world relative"), p_ol_bobj("dma_objlst2d: background object"),
     p_ol_flip("dma_objlst2d: flipped"), p_ol_clip("dma_objlst2d: clipped"), p_ol_out("dma_objlst2d: clipped away"),
@@ -207,11 +208,6 @@ void set_dma_draw(DmaDrawFn draw, void *user)
     draw_entry = draw;
     draw_user = user;
 }
-
-namespace {
-native::Probe direct_dma_irq("frame: DMA interrupt returned directly");
-
-} // namespace
 
 bool deliver_dma(gsp_t *c, uint32_t return_pc)
 {

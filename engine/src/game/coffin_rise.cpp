@@ -20,7 +20,7 @@ constexpr uint32_t kData = eq::mproc::PDATA;  // the process's own words (*a13(2
 struct {
     uint32_t prcslp, sucide, triple, kill, puffs, close_door, close_floor, finish, guy_up, guy_in, dead,
         mat_anim, mat_anim2, cof_anim1, cof_anim2, stone, matcof_a, matcof_b, coffin01, coffin02, coffin05, coffin6a,
-        puff_process, coffin_process, hover_process, change_anim, raise_anim, push_anim, disappear, do_roll,
+        puff_process, coffin_process, hover_process, change_anim, raise_anim, push_anim, disappear,
         stand_table, dizzy_table, wakes[19];
 } a;
 enum Wake {
@@ -441,7 +441,7 @@ bool check_roll(gsp_t *c)
         r[A1] = rd_word(c, r[A13] + P::STICK_VAL_CUR) | eq::game::MOVE_DOWN;
         wr_word(c, r[A13] + P::STICK_VAL_CUR, r[A1]);
         save_register(c, r[A0]);
-        if (!call(c, a.do_roll)) return false;
+        { Frame frame(c); do_roll(c); }
         r[A0] = restore_register(c);
         r[A0] |= eq::anim::MODE_STATUS;
     }
@@ -510,6 +510,7 @@ int leaf(gsp_t *c)
 bool register_coffin_rise(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_roll(s);
     bind_sound_port(s);
     bind_object_lists(s);
     bind_process_lists(s);
@@ -542,7 +543,6 @@ bool register_coffin_rise(const SymbolLookup &sym, std::string &error)
     a.raise_anim = s("raise_dead_anim");
     a.push_anim = s("push_in_anim");
     a.disappear = s("disappear_wrestler");
-    a.do_roll = s("do_roll");
     a.stand_table = s("stand_table");
     a.dizzy_table = s("dizzy_table");
     const char *wakes[] = {"FINISEQ::ltl_exp.wake", "FINISEQ::__blk207.puff_lp.wake", "FINISEQ::und_coffin_up.wake",

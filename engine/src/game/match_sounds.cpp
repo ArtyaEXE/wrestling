@@ -88,12 +88,15 @@ int pin_prompt(gsp_t *c)
     return sleep(c, sounds.sleep, (r[A14] & 0xffffu) - 20, sounds.pin_wake);
 }
 
+template<bool (*Play)(gsp_t *)>
+int sound_entry(gsp_t *c) { return Play(c) ? returns(c) : 1; }
+
 template<bool Flame>
-int hit_effect(gsp_t *c)
+bool hit_effect(gsp_t *c)
 {
     const auto n = draw(c, Flame ? 4 : 2);
     c->r[A0] = rd_word(c, (Flame ? sounds.flame : sounds.block) + n * 16);
-    return call_cpp<play_sound_effect>(c) ? returns(c) : 1;
+    return call_cpp<play_sound_effect>(c);
 }
 
 int bone_break(gsp_t *c)
@@ -132,6 +135,24 @@ int chance_comment(gsp_t *c)
 }
 } // namespace
 
+void bind_block_sounds(const Symbols &s)
+{
+    sounds.block = s("BLOCK_SOUNDS");
+    sounds.blocked = s("WHICH_BLOCK_SPEECH");
+    bind_sound_effects(s);
+}
+
+bool play_block_impact(gsp_t *c) { return hit_effect<false>(c); }
+
+bool play_block_voice(gsp_t *c)
+{
+    if (!roll_chance(c, 50)) return true;
+    c->r[A1] = sounds.blocked + rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM) * 16;
+    c->r[A0] = rd_word(c, c->r[A1]);
+    set_result_flags(c, c->r[A0]);
+    return !c->r[A0] || call_cpp<play_sound_effect>(c);
+}
+
 bool play_flame_sound(gsp_t *c)
 {
     const auto clip = rd_word(c, sounds.flame_clips + 16 * draw(c, 1));
@@ -149,16 +170,8 @@ bool register_match_sounds(const Symbols &s)
               s("BONE_BREAK_SOUNDS"), s("DID_YOU_HEAR_THAT_PROC"), s("DCSSOUND::DID_YOU_HEAR_THAT_PROC.wake"),
               s("DOINK_WHICH_SLAM"), s("RAZOR_RUG_TABLE"), s("FLAME_SOUNDS")};
     const std::pair<const char *, gsp_native_fn> entries[] = {
-        {"DO_BLOCK_SND", hit_effect<false>}, {"DO_FLAME_HIT_SND", hit_effect<true>},
-        {"DO_BLOCKED", [](gsp_t *c) {
-            if (roll_chance(c, 50)) {
-                c->r[A1] = sounds.blocked + rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM) * 16;
-                c->r[A0] = rd_word(c, c->r[A1]);
-                set_result_flags(c, c->r[A0]);
-                if (c->r[A0] && !call_cpp<play_sound_effect>(c)) return 1;
-            }
-            return returns(c);
-        }},
+        {"DO_BLOCK_SND", sound_entry<play_block_impact>}, {"DO_FLAME_HIT_SND", sound_entry<hit_effect<true>>},
+        {"DO_BLOCKED", sound_entry<play_block_voice>},
         {"END_MATCH_SPEECH", [](gsp_t *c) {
             c->r[A9] = 0;
             return create(c, eq::game::PIN_HIM_PID, sounds.pin_proc) ? returns(c) : 1;

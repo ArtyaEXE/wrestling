@@ -57,7 +57,7 @@ struct Addr {
     uint32_t process_ptrs,
         right_rproc, left_rproc, rndrng0, reduce_bog,
         move_name_annc, allow_offscrn, p1rounds, p2rounds,
-        arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar, do_roll,
+        arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar,
         royal_rumble, pstatus, num_opps, final_ptr, xxx_dead_anim,
         dam_mult, any_hits, bonus_mess, firstatt_mess, vln_left_rope, vln_right_rope,
         vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence, run_anims, flung_run, slowmo;  // set after the rest
@@ -434,7 +434,7 @@ struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 49> callbacks;
+std::array<AnimationCallback, 50> callbacks;
 
 struct {
     uint32_t child, wake, sleep_entry, suicide;
@@ -1506,7 +1506,7 @@ Next ani_waitroll(gsp_t *c)
     }
     if (to == Roll) {
         set_field(c, P::STARS_FLAG, r[A0] = 0);
-        if (!call(c, A.do_roll)) return Next::Exit;
+        { Frame frame(c); do_roll(c); }
         if (c->z) {  // up
             hit(p_roll_up);
             save_pc(c);
@@ -2378,9 +2378,10 @@ bool change_anim2a(gsp_t *c) { return start_script(c, P::ANIMODE2); }
 bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_roll(s);
     bind_match_roster(s);
     bind_rope_commands(s);
-    bind_sound_effects(s);
+    bind_block_sounds(s);
     bind_award_icons(s);
     bind_voice_queue(s);
     bind_player_hints(s);
@@ -2438,6 +2439,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"create_impact_flykick", invoke_callback<request_impact<ImpactKind::flying_kick>>},
         {"create_bucket_salt", invoke_callback<request_salt_bucket>},
         {"HIT_THE_MAT", invoke_callback<play_heavy_landing>}, {"WALK_SOUND", invoke_callback<play_walking_step>},
+        {"DO_BLOCKED", invoke_callback<play_block_voice>},
         {"DO_FLAME_SND", invoke_callback<play_flame_sound>, entry<play_flame_sound>},
         {"SMALL_RUN", invoke_callback<play_running_step>}, {"SMALL_BOUNCE", invoke_callback<play_small_bounce>},
         {"__blk373#ok2", invoke_callback<prepare_flung_run>, entry<prepare_flung_run>},
@@ -2479,7 +2481,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
                                       {&A.arw_bwait, "arw_bwait"}, {&A.no_debris, "no_debris"},
                                       {&A.react_debris, "react_debris"},
                                       {&A.shadow_gen, "shadow_gen"},
-                                      {&A.clear_lifebar, "clear_lifebar"}, {&A.do_roll, "do_roll"},
+                                      {&A.clear_lifebar, "clear_lifebar"},
                                       {&A.royal_rumble, "royal_rumble"},
                                       {&A.pstatus, "PSTATUS"}, {&A.final_ptr, "FINAL_PTR"},
                                       {&A.xxx_dead_anim, "xxx_dead_anim"},

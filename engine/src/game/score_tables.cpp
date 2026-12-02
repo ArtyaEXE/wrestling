@@ -721,8 +721,7 @@ int special_entry(gsp_t *c)
     r[A7] = a.after_entry;
     r[A12] -= 32;
     wr_long(c, r[A12], r[A7]);
-    c->pc = r[A1];
-    return 1;
+    return enter_score_initials(c, r[A1]);
 }
 
 // do_entry_time: score a9 against the process's table; made it: the audit, then SPECIAL_ENTRY.

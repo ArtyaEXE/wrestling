@@ -63,7 +63,7 @@ struct Prog {
 
 struct Addr {
     uint32_t get_opp_plyrmode, round_award, hold_reversal, opponent, punch, power_punch, power_kick, ignore, endless;
-    uint32_t walk, climb, bounce;
+    uint32_t walk, climb, bounce, woosh;
 } A;
 
 std::unordered_map<uint32_t, const Chain *> chains;
@@ -115,6 +115,7 @@ void nz(gsp_t *c, uint32_t v)
 
 bool call_move_routine(gsp_t *c, uint32_t address)
 {
+    if (address == A.woosh) return call_cpp<play_block_woosh>(c);
     if (address == A.walk) return call_cpp<execute_walk>(c);
     if (address == A.climb) return call_cpp<climb_turnbuckle>(c);
     if (address == A.bounce) return call_cpp<bounce_off_ropes>(c);
@@ -375,7 +376,7 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
     bind_input_direction(s);
     A = {s("get_opp_plyrmode"),s("round_award"),s("bozo_check"),s("get_opp_process"),
          s("get_punch_dtime"),s("get_powerp_dtime"),s("get_powerk_dtime"),s("ck_ignore"),s("FIND_AND_KILL_ENDLESS"),
-         s("execute_walk"),s("climb_turnbuckle"),s("bounce_off_ropes")};
+         s("execute_walk"),s("climb_turnbuckle"),s("bounce_off_ropes"),s("BLOCK_WOOSH")};
     if (!error.empty()) return false;
     for (const Chain &k : kChains) chains[k.addr] = &k;
     for (const Prog &p : kProgs) progs[p.addr] = &p;

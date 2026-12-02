@@ -3,14 +3,27 @@
 #include <optional>
 
 namespace wwf::game {
+enum class WipeCaller {
+    select, pin_time, open_credits, close_credits, dcs_logo, generic_display, story,
+    champion_intro, champion_solo, champion_team, attract, aama, copyright, sports,
+    title, dan, hints, gameplay, secret, ladder, game_over, match, pregame, count
+};
+enum class WipeStage { before_reset, before_return, special_return };
+struct ScreenTransition {
+    WipeCaller caller;
+    WipeStage stage;
+    uint32_t wait_slot;
+};
+
 // Current owner of the main process pass. RAM stack depth remains visible to the RNG.
 struct ProcessFrame {
-    enum Phase { disabled, external, dispatching, waiting };
+    enum Phase { disabled, external, starting, dispatching, waiting };
     Phase phase = disabled;
     uint32_t return_slot = 0;
     uint32_t legacy_return = 0;
     // A screen can wait inside a running process while the main queue still owns its stack slot.
     std::optional<uint32_t> display_timer;
+    std::optional<ScreenTransition> transition;
 
     bool owns_queue() const { return phase == dispatching || phase == waiting; }
 };

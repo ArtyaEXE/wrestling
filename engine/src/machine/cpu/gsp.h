@@ -32,6 +32,10 @@ extern "C" {
 
 struct gsp_hw;
 
+typedef enum gsp_slice {
+    GSP_SYNC_CALL, GSP_FRAME_SLICE, GSP_DIRECT_TASK
+} gsp_slice;
+
 typedef struct gsp {
     uint32_t r[32];
     uint32_t pc;
@@ -41,7 +45,7 @@ typedef struct gsp {
     uint32_t st_rest;         /* the other status bits (IE, PBX...) */
 
     int32_t budget;           /* instructions left in this slice */
-    int running_slice;        /* transient: normal execution, outside synchronous calls and direct task resumes */
+    gsp_slice running_slice;  /* transient owner of the active execution slice */
     uint64_t executed;
     int stop;                 /* nonzero: leave gsp_run */
     const char *fault;
@@ -56,6 +60,8 @@ typedef struct gsp {
     void (*trace)(struct gsp *c, void *user);  /* called at every dispatch, if set */
     void *trace_user;
     struct gsp_block_profile *block_profile;
+    /* Diagnostics since reset. Excluded from game state and snapshots. */
+    uint64_t frame_dispatches, sync_dispatches, sync_calls, traps;
 } gsp_t;
 
 /* ---- memory: the machine's map (machine.cpp) ---- */

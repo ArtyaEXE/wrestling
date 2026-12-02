@@ -212,7 +212,10 @@ int resume_game_flow(gsp_t *c)
     }
     if (pc == flow.title_story) return enter_screen(c, flow.title_award, start_champion_screen);
     if (pc == flow.title_award) return enter_screen(c, flow.credits_done, start_ending_credits);
-    if (pc == flow.credits_done) c->pc = flow.beaten;
+    if (pc == flow.credits_done) {
+        c->pc = flow.beaten;
+        return finish_championship(c);
+    }
     return 1;
 }
 

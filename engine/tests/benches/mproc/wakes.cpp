@@ -80,7 +80,7 @@ int check_wakes()
     if (!gsp_run_until(&c, dispatch, wake) || !order.empty() || c.pc != wake) return 1;
     // An IRQ pending at the actual transfer must run before the selected task.
     reset();
-    c.running_slice = 1;
+    c.running_slice = GSP_FRAME_SLICE;
     c.r[A13] = head;
     c.budget = 1000;
     c.st_rest |= GSP_ST_IE;

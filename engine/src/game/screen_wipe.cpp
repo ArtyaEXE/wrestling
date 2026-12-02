@@ -57,6 +57,13 @@ void reset_display(gsp_t *c)
     gsp_set_st(c, gsp_pop(c));
     clear_world(c);
 }
+void remember_transition(gsp_t *c, WipeCaller caller, WipeStage stage, uint32_t wait_slot)
+{
+    auto &frame = machine::machine_of(c)->process_frame;
+    if (frame.phase != ProcessFrame::disabled && !c->trace && !c->block_profile)
+        frame.transition = ScreenTransition{caller, stage, wait_slot};
+}
+
 void bind_wipe(const Symbols &s)
 {
     bind_display_dma(s);
@@ -73,7 +80,7 @@ void bind_wipe(const Symbols &s)
 bool park_display_wait(gsp_t *c)
 {
     auto &frame = machine::machine_of(c)->process_frame;
-    if (frame.phase == ProcessFrame::disabled || !c->running_slice || c->stop || c->budget <= 0 ||
+    if (frame.phase == ProcessFrame::disabled || c->running_slice == GSP_SYNC_CALL || c->stop || c->budget <= 0 ||
         c->trace || c->block_profile || gsp_irq_ready(c)) return false;
 
     frame.display_timer = c->r[A0];
@@ -94,11 +101,13 @@ void resume_display_wait(gsp_t *c, uint32_t previous_timer)
     }
     native::hit(screen_resume);
     if (!resume_screen_wipe(c)) returns(c);
+    continue_after_task_yield(c);
 }
 
 void bind_screen_wipe(const Symbols &s, WipeCaller caller, const char *entry, const char *return_symbol, gsp_native_fn resume)
 {
     bind_wipe(s);
+    match_wipe.clear_return = s("UTIL::SPECIAL_WIPEOUT.after_wipeout2");
     callers[static_cast<unsigned>(caller)] = {s(return_symbol), s(entry), resume};
 }
 
@@ -111,6 +120,7 @@ void bind_match_wipe(const Symbols &s)
 
 int begin_match_wipe(gsp_t *c,bool pregame)
 {
+    remember_transition(c, pregame ? WipeCaller::pregame : WipeCaller::match, WipeStage::special_return, c->r[SP] - 96);
     gsp_push(c,pregame ? match_wipe.pregame_parent : match_wipe.parent);
     gsp_push(c,match_wipe.clear_return);
     clear_world(c);
@@ -119,39 +129,76 @@ int begin_match_wipe(gsp_t *c,bool pregame)
 
 int begin_screen_wipe(gsp_t *c, WipeCaller caller)
 {
+    remember_transition(c, caller, WipeStage::before_reset, c->r[SP] - 64);
     gsp_push(c, callers[static_cast<unsigned>(caller)].pc);
     return wait_for_display(c, wipe.first);
 }
 
+int begin_special_wipe(gsp_t *c, WipeCaller caller)
+{
+    remember_transition(c, caller, WipeStage::special_return, c->r[SP] - 96);
+    gsp_push(c, callers[static_cast<unsigned>(caller)].pc);
+    gsp_push(c, match_wipe.clear_return);
+    clear_world(c);
+    return 1;
+}
+
+namespace {
+std::optional<ScreenTransition> read_saved_transition(gsp_t *c)
+{
+    const auto sp = c->r[SP];
+    if (!wipe.first || (sp & 31) || sp < machine::kRamBase || sp > machine::kRamEnd - 64) return {};
+    const auto phase = rd_long(c, sp);
+    if (phase != wipe.first && phase != wipe.last) return {};
+    auto parent = rd_long(c, sp + 32);
+    auto stage = phase == wipe.first ? WipeStage::before_reset : WipeStage::before_return;
+    if (phase == wipe.last && parent == match_wipe.clear_return) {
+        if (sp > machine::kRamEnd - 96) return {};
+        stage = WipeStage::special_return;
+        parent = rd_long(c, sp + 64);
+        if (parent == match_wipe.pregame_parent && gsp_native_find(match_wipe.pregame))
+            return ScreenTransition{WipeCaller::pregame, stage, sp};
+        if (parent == match_wipe.parent && gsp_native_find(match_wipe.start))
+            return ScreenTransition{WipeCaller::match, stage, sp};
+    }
+    for (unsigned i = 0; i < callers.size(); ++i) {
+        const auto &caller = callers[i];
+        if (caller.pc == parent && caller.fn && gsp_native_find(caller.entry))
+            return ScreenTransition{static_cast<WipeCaller>(i), stage, sp};
+    }
+    return {};
+}
+} // namespace
+
+void restore_screen_transition(gsp_t *c)
+{
+    machine::machine_of(c)->process_frame.transition = read_saved_transition(c);
+}
+
 bool resume_screen_wipe(gsp_t *c)
 {
-    if (!wipe.first) return false;
-    const auto phase = rd_long(c, c->r[SP]);
-    if (phase != wipe.first && phase != wipe.last) return false;
-    const auto parent = rd_long(c, c->r[SP] + 32);
-    const auto caller_pc = rd_long(c,c->r[SP]+64);
-    const bool pregame = caller_pc == match_wipe.pregame_parent;
-    if (phase == wipe.last && parent == match_wipe.clear_return && (pregame || caller_pc == match_wipe.parent) &&
-        gsp_native_find(pregame ? match_wipe.pregame : match_wipe.start)) {
-        gsp_pop(c); // dirq_wait
-        gsp_pop(c); // WIPEOUT2
+    auto &frame = machine::machine_of(c)->process_frame;
+    auto transition = frame.transition;
+    frame.transition.reset();
+    if (!transition || transition->wait_slot != c->r[SP]) transition = read_saved_transition(c);
+    if (!transition) return false;
+
+    const auto [caller, stage, slot] = *transition;
+    c->r[SP] += 32;
+    if (stage == WipeStage::before_reset) {
+        remember_transition(c, caller, WipeStage::before_return, slot);
+        reset_display(c);
+        return true;
+    }
+    c->r[SP] += 32;
+    if (stage == WipeStage::special_return) {
         initialize_game_display(c, DisplayPixels::preserve);
-        gsp_pop(c); // SPECIAL_DISPLAY_INIT shares SPECIAL_WIPEOUT's return.
-        if (pregame) finish_pregame_wipe(c);
-        else finish_match_wipe(c);
-        return true;
+        c->r[SP] += 32;
     }
-    for (const auto &caller : callers) {
-        if (caller.pc != parent || !caller.fn || !gsp_native_find(caller.entry)) continue;
-        gsp_pop(c); // dirq_wait returned after the actual display interrupt.
-        if (phase == wipe.first) reset_display(c);
-        else {
-            gsp_pop(c); // WIPEOUT's caller is resumed directly at its own stack depth.
-            caller.fn(c);
-        }
-        return true;
-    }
-    return false;
+    if (caller == WipeCaller::pregame) finish_pregame_wipe(c);
+    else if (caller == WipeCaller::match) finish_match_wipe(c);
+    else callers[static_cast<unsigned>(caller)].fn(c);
+    return true;
 }
 
 // UTIL.ASM WIPEOUT / WIPEOUT2 / SPECIAL_WIPEOUT for the original's other callers: the same steps as above, the

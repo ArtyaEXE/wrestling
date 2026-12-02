@@ -109,8 +109,7 @@ int open_backdrop(gsp_t *c)
     c->r[A12] += 32;
     c->r[A7] = credits.after_return;
     if (parent == credits.after_display) return begin_lines(c);
-    c->pc = parent;
-    return 1;
+    return finish_game_over_backdrop(c, parent);
 }
 
 } // namespace
@@ -185,6 +184,12 @@ int retry_skirts(gsp_t *c)
     return apply_skirts(c, true);
 }
 } // namespace
+
+int start_game_over_backdrop(gsp_t *c)
+{
+    const auto *entry = gsp_native_find_entry(c->pc);
+    return entry && entry->fn == blank_backdrop ? blank_backdrop(c) : 1;
+}
 
 int start_ending_credits(gsp_t *c)
 {

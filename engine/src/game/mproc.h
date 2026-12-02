@@ -12,7 +12,9 @@ inline bool create(gsp_t *c, uint32_t id, uint32_t start)
 {
     return call_cpp<create_process>(c, {{A1, id}, {A7, start}});
 }
+void continue_after_task_yield(gsp_t *c);
 void resume_frame_queue(gsp_t *c);
+void start_frame_queue(gsp_t *c);
 int begin_process_tick(gsp_t *c);
 bool update_play_timer(gsp_t *c);
 bool remove_process(gsp_t *c);

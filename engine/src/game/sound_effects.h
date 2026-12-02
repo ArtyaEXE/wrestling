@@ -5,6 +5,10 @@ namespace wwf::game {
 void bind_sound_effects(const Symbols &s);
 bool stop_sound_channels(gsp_t *c);
 bool play_sound_effect(gsp_t *c);
+bool play_block_woosh(gsp_t *c);
+bool play_block_impact(gsp_t *c);
+bool play_block_voice(gsp_t *c);
+void bind_block_sounds(const Symbols &s);
 bool play_flame_sound(gsp_t *c);
 bool play_move_sound(gsp_t *c, uint32_t wrestler, uint32_t sound);
 bool play_table_sound(gsp_t *c);

@@ -180,6 +180,12 @@ bool resume_score_button_wait(gsp_t *c, uint32_t parent)
     return false;
 }
 
+int start_score_attract(gsp_t *c)
+{
+    const auto *entry = gsp_native_find_entry(c->pc);
+    return entry && entry->fn == begin ? begin(c) : 1;
+}
+
 bool register_score_attract(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym,error};

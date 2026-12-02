@@ -29,7 +29,7 @@ native::Probe direct_wake("scheduler: direct C++ process wake"), deferred_wake("
 native::Probe direct_sleep("scheduler: task slept directly"), direct_end("scheduler: task ended directly");
 bool can_resume_task(const gsp_t *c)
 {
-    return c->running_slice && c->budget > 0 && !c->stop && !gsp_irq_ready(c) && !c->trace && !c->block_profile;
+    return c->running_slice == GSP_FRAME_SLICE && c->budget > 0 && !c->stop && !gsp_irq_ready(c) && !c->trace && !c->block_profile;
 }
 
 native::Probe frame_end("frame: process queue completed directly"), frame_resume("frame: resumed queue after display interrupt");
@@ -147,7 +147,7 @@ bool remove_class(gsp_t *c, bool include_protected)
 {
     native::hit(kill_class);
     auto &r = c->r;
-    // MPROC saves the callerР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†РІР‚С›РЎС›Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†Р вЂљРЎвЂќР В Р’В Р В Р вЂ№Р В Р Р‹Р Р†Р вЂљРЎвЂќs two scratch registers in B0/B1 for the class walk.
+    // MPROC saves the callerР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В Р вЂ№Р В Р вЂ Р Р†Р вЂљРЎвЂєР РЋРЎвЂєР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В Р вЂ№Р В Р вЂ Р В РІР‚С™Р РЋРІР‚СњР В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В Р вЂ№Р В Р вЂ Р В РІР‚С™Р РЋРІР‚Сњs two scratch registers in B0/B1 for the class walk.
     r[B0] = r[A2];
     r[B0 + 1] = r[A3];
     if (include_protected) r[A0] = gsp_sext(r[A0], c->fs[0]);
@@ -171,7 +171,7 @@ bool remove_class(gsp_t *c, bool include_protected)
         }
         link = slot;
     }
-    GSP_NZ(c, r[A3]); // Restoring the callerР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†РІР‚С›РЎС›Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В Р Р‹Р Р†Р вЂљРЎвЂќР В Р’В Р В Р вЂ№Р В Р Р‹Р Р†Р вЂљРЎвЂќs A3 sets the final flags.
+    GSP_NZ(c, r[A3]); // Restoring the callerР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р В РІР‚В Р В Р’В Р Р†Р вЂљРЎв„ўР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р Р†Р вЂљРІвЂћСћР В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В Р вЂ№Р В Р вЂ Р Р†Р вЂљРЎвЂєР РЋРЎвЂєР В Р’В Р вЂ™Р’В Р В РІР‚в„ўР вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р вЂ™Р’В Р В Р’В Р вЂ™Р’В Р В Р’В Р Р†Р вЂљР’В Р В Р’В Р вЂ™Р’В Р В Р вЂ Р В РІР‚С™Р РЋРІвЂћСћР В Р’В Р В Р вЂ№Р В Р вЂ Р В РІР‚С™Р РЋРІР‚СњР В Р’В Р вЂ™Р’В Р В Р’В Р В РІР‚в„–Р В Р’В Р В Р вЂ№Р В Р вЂ Р В РІР‚С™Р РЋРІР‚Сњs A3 sets the final flags.
     c->v = 0;
     return true;
 }
@@ -242,9 +242,9 @@ bool resume_task(gsp_t *c, uint32_t wake)
     c->hist[c->hist_pos++ & 63] = wake;
     // A task can end or sleep by calling dispatch_next itself. Leave a nested wake to
     // the outer run loop rather than nesting another task's C++ stack frame.
-    c->running_slice = 0;
+    c->running_slice = GSP_DIRECT_TASK;
     const bool handled = entry->fn(c) != 0;
-    c->running_slice = 1;
+    c->running_slice = GSP_FRAME_SLICE;
     if (!handled) {
         ++entry->declined;
         gsp_unimplemented(c, wake, "direct C++ process wake declined");
@@ -382,6 +382,17 @@ int resume_process_tick(gsp_t *c)
     return 1;
 }
 } // namespace
+
+void start_frame_queue(gsp_t *c)
+{
+    c->hist[c->hist_pos++ & 63] = c->pc;
+    begin_main_loop(c);
+}
+
+void continue_after_task_yield(gsp_t *c)
+{
+    if (finish_task_yield(c)) dispatch_next(c);
+}
 
 void resume_frame_queue(gsp_t *c)
 {

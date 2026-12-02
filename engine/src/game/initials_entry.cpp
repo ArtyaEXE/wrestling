@@ -3,6 +3,7 @@
 #include "game/announcer_queue.h"
 #include "game/decimal.h"
 #include "game/game.h"
+#include "game/high_scores.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
 
@@ -315,6 +316,17 @@ template <Screen screen> int begin(gsp_t *c)
     return tick(c, {0, 1792});
 }
 } // namespace
+
+int enter_score_initials(gsp_t *c, uint32_t address)
+{
+    c->pc = address;
+    const auto *entry = gsp_native_find_entry(address);
+    if (!entry) return 1;
+    if (entry->fn == begin<Screen::beaten>) return begin<Screen::beaten>(c);
+    if (entry->fn == begin<Screen::streak>) return begin<Screen::streak>(c);
+    if (entry->fn == begin<Screen::fastest_pin>) return begin<Screen::fastest_pin>(c);
+    return 1;
+}
 
 bool register_initials_entry(const SymbolLookup &sym, std::string &error)
 {

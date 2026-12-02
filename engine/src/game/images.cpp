@@ -97,6 +97,8 @@ void get_mpart_xsize(gsp_t *c)
 
 // Lying on the mat, a13 rolls up or down with the stick (not when held within 6 of Z_BOUND): z velocity and the
 // rolling image from his roll table. Z set (a0 = 0) if he doesn't roll.
+void bind_roll(const Symbols &s) { A.roll_table = s("__blk256#roll_table"); }
+
 void do_roll(gsp_t *c)
 {
     uint32_t *r = c->r;
@@ -329,7 +331,7 @@ int entry_image(gsp_t *c)
 bool register_images(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    A.roll_table = s("__blk256#roll_table");
+    bind_roll(s);
     bind_animation_geometry(s);
     bind_random(s);
     bind_image_change(s);

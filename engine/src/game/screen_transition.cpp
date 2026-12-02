@@ -60,6 +60,7 @@ int finish_transition(gsp_t *c)
     c->pc = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = screen.init; // The label following RETP.
+    if (resume_ladder_opening(c, c->pc)) return 1;
     return resume_game_flow(c);
 }
 

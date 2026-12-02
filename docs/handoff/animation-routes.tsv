@@ -34,7 +34,7 @@ FF8B4680	dcssound	CALL_SETUP	20	machine_native_hook	BAMSEQ2.ASM:2631>wl:2
 FF8B5980	dcssound	HIT_THE_MAT	339	direct_cpp	BAMSEQ2.ASM:821>wl:2
 FF8B5AD0	dcssound	SMALL_BOUNCE	111	direct_cpp	BAMSEQ2.ASM:1022>wl:2
 FF8B5BA0	dcssound	SMALL_RUN	32	direct_cpp	BAMSEQ1.ASM:511>wl:2
-FF8B5CD0	dcssound	DO_FLAME_SND	6	translated_entry	BAMSEQ2.ASM:304>wl:2
+FF8B5CD0	dcssound	DO_FLAME_SND	6	direct_cpp	BAMSEQ2.ASM:304>wl:2
 FF8B5DC0	dcssound	DO_FLAME_HIT_SND	20	machine_native_hook	BAMSEQ2.ASM:110>wl:2
 FF8B5EE0	dcssound	DO_LEX_PUSH	1	machine_native_hook	LEXSEQ2.ASM:303>wl:2
 FF8B5F20	dcssound	DO_BRET_PUSH	1	machine_native_hook	HRTSEQ4.ASM:1307>wl:2

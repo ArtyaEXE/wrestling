@@ -434,7 +434,7 @@ struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 48> callbacks;
+std::array<AnimationCallback, 49> callbacks;
 
 struct {
     uint32_t child, wake, sleep_entry, suicide;
@@ -2432,6 +2432,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"create_impact_flykick", invoke_callback<request_impact<ImpactKind::flying_kick>>},
         {"create_bucket_salt", invoke_callback<request_salt_bucket>},
         {"HIT_THE_MAT", invoke_callback<play_heavy_landing>}, {"WALK_SOUND", invoke_callback<play_walking_step>},
+        {"DO_FLAME_SND", invoke_callback<play_flame_sound>, entry<play_flame_sound>},
         {"SMALL_RUN", invoke_callback<play_running_step>}, {"SMALL_BOUNCE", invoke_callback<play_small_bounce>},
         {"__blk373#ok2", invoke_callback<prepare_flung_run>, entry<prepare_flung_run>},
         {"__blk373#x_flip", invoke_callback<flip_flung_facing>, entry<flip_flung_facing>},

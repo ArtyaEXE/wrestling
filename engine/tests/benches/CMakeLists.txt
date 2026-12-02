@@ -1,6 +1,6 @@
 # Standalone comparisons use the runtime and translation of this build.
 add_executable(bench_initials_entry initials_entry/compare.cpp)
-target_link_libraries(bench_initials_entry PRIVATE wwf_runtime)
+target_link_libraries(bench_initials_entry PRIVATE wwf_runtime wwf_xgame)
 set(initials_state "${CMAKE_CURRENT_BINARY_DIR}/initials.state")
 add_custom_command(OUTPUT "${initials_state}"
   COMMAND ${CMAKE_COMMAND} -E remove -f initials.cmos
@@ -14,6 +14,12 @@ add_custom_target(check_initials_entry
   DEPENDS bench_initials_entry "${initials_state}"
   VERBATIM)
 add_custom_target(check_benches DEPENDS check_initials_entry)
+if(MSVC AND CMAKE_GENERATOR STREQUAL "Ninja" AND CMAKE_EXPORT_COMPILE_COMMANDS)
+  add_custom_target(check_player_linkage
+    COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/../tools/player_linkage.py" "${CMAKE_BINARY_DIR}"
+    DEPENDS wwf_engine wwf_game VERBATIM)
+  add_dependencies(check_benches check_player_linkage)
+endif()
 
 # A module has a single executable, including all its direct comparison cases.
 function(module_bench module)
@@ -28,7 +34,7 @@ function(module_bench module)
   set(driver "${CMAKE_CURRENT_BINARY_DIR}/${module}_main.cpp")
   configure_file(main.cpp.in "${driver}" @ONLY)
   add_executable(bench_${module} "${driver}" ${cases})
-  target_link_libraries(bench_${module} PRIVATE wwf_runtime)
+  target_link_libraries(bench_${module} PRIVATE wwf_runtime wwf_xgame)
   add_custom_target(check_${module} COMMAND $<TARGET_FILE:bench_${module}> DEPENDS bench_${module} VERBATIM)
   add_dependencies(check_benches check_${module})
 endfunction()
@@ -99,21 +105,21 @@ file(RELATIVE_PATH bench_images "${CMAKE_CURRENT_BINARY_DIR}" "${WWF_ORIG_DIR}/I
 module_bench(free_play_boot ring_lines display_start process_lists startup_options startup_tasks attract_startup playable admission)
 target_compile_definitions(bench_free_play_boot PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 # Use the player CLI with an empty module registry so any translated dispatch stops at its actual target.
-add_executable(bench_free_play_no_modules "${PROJECT_SOURCE_DIR}/src/main.cpp" free_play_boot/empty_modules.cpp)
+add_executable(bench_free_play_no_modules "${PROJECT_SOURCE_DIR}/src/main.cpp" "${PROJECT_SOURCE_DIR}/src/machine/no_translated_modules.cpp")
 target_compile_definitions(bench_free_play_no_modules PRIVATE SDL_MAIN_HANDLED)
 target_link_libraries(bench_free_play_no_modules PRIVATE wwf_runtime)
 add_custom_target(check_free_play_no_modules
-  COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:bench_free_play_no_modules>
+  COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:wwf_game>
           -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/no_modules.cmake"
-  DEPENDS wwf_engine bench_free_play_no_modules VERBATIM)
+  DEPENDS wwf_engine wwf_game VERBATIM)
 add_custom_target(check_match_outcomes_no_modules
-  COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:bench_free_play_no_modules>
+  COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:wwf_game>
           -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/match_outcomes.cmake"
-  DEPENDS wwf_engine bench_free_play_no_modules VERBATIM)
+  DEPENDS wwf_engine wwf_game VERBATIM)
 add_custom_target(check_championship_no_modules
-  COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:bench_free_play_no_modules>
+  COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:wwf_game>
           -DCHAMPIONSHIP=ON -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/match_outcomes.cmake"
-  DEPENDS wwf_engine bench_free_play_no_modules VERBATIM)
+  DEPENDS wwf_engine wwf_game VERBATIM)
 add_subdirectory(indirect_routes)
 
 # Reuse the championship controller route, then enter a score and reopen each side's own CMOS.
@@ -121,8 +127,8 @@ function(add_record_and_screens_bench)
   include("${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/championship.cmake")
   add_custom_target(check_record_and_screens_no_modules
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/record_and_screens.py"
-            $<TARGET_FILE:wwf_engine> $<TARGET_FILE:bench_free_play_no_modules> "${WWF_XLAT_DIR}/symbols.txt" ${input}
-    DEPENDS wwf_engine bench_free_play_no_modules VERBATIM)
+            $<TARGET_FILE:wwf_engine> $<TARGET_FILE:wwf_game> "${WWF_XLAT_DIR}/symbols.txt" ${input}
+    DEPENDS wwf_engine wwf_game VERBATIM)
 endfunction()
 add_record_and_screens_bench()
 add_dependencies(check_benches check_record_and_screens_no_modules)
@@ -205,7 +211,7 @@ target_compile_definitions(bench_getup_meter PRIVATE WWF_BENCH_IMAGES="${bench_i
 
 module_bench(animation_checks conditions)
 module_bench(rare_animation state motion)
-module_bench(animation_routes spinslam doink_slam)
+module_bench(animation_routes spinslam callback_sounds)
 target_sources(bench_rare_animation PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 
 module_bench(secret_actions actions)

@@ -1,6 +1,6 @@
 # A separate coverage pass exercises each selectable wrestler with deterministic cabinet input.
 add_executable(bench_anim_coverage anim_coverage/matches.cpp)
-target_link_libraries(bench_anim_coverage PRIVATE wwf_runtime)
+target_link_libraries(bench_anim_coverage PRIVATE wwf_runtime wwf_xgame)
 file(RELATIVE_PATH bench_combos "${CMAKE_CURRENT_BINARY_DIR}" "${COMBOS}")
 target_compile_definitions(bench_anim_coverage PRIVATE WWF_BENCH_IMAGES="${bench_images}" WWF_BENCH_COMBOS="${bench_combos}")
 add_custom_target(check_anim_coverage
@@ -11,7 +11,8 @@ foreach(side reference native)
   target_link_libraries(bench_roster_${side} PRIVATE wwf_runtime)
   target_compile_definitions(bench_roster_${side} PRIVATE WWF_BENCH_IMAGES="${bench_images}" WWF_BENCH_COMBOS="${bench_combos}")
 endforeach()
-target_sources(bench_roster_native PRIVATE free_play_boot/empty_modules.cpp)
+target_link_libraries(bench_roster_reference PRIVATE wwf_xgame)
+target_sources(bench_roster_native PRIVATE "${PROJECT_SOURCE_DIR}/src/machine/no_translated_modules.cpp")
 target_compile_definitions(bench_roster_reference PRIVATE WWF_ROSTER_REFERENCE)
 add_custom_target(check_roster_no_modules)
 add_dependencies(check_benches check_roster_no_modules)

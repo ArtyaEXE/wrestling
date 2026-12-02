@@ -57,7 +57,7 @@ if(TRUE)
   # strikes.cpp includes the generated moves.inc: rebuilt after xgen, in the same build
   set_source_files_properties(src/game/strikes.cpp PROPERTIES OBJECT_DEPENDS ${WWF_XLAT_DIR}/moves.inc)
   if(TRUE)
-    add_library(wwf_xgame STATIC ${WWF_XLAT_SOURCES} src/machine/cpu.cpp src/machine/machine.cpp)
+    add_library(wwf_xgame STATIC ${WWF_XLAT_SOURCES})
     target_include_directories(wwf_xgame PUBLIC src/machine PRIVATE src)
     if(MSVC)
       target_compile_options(wwf_xgame PRIVATE /wd4102 /wd4065)
@@ -67,6 +67,8 @@ endif()
 
 add_library(wwf_runtime OBJECT
   src/core_machine.cpp
+  src/machine/cpu.cpp
+  src/machine/machine.cpp
   src/cmos_settings.cpp
   src/input.cpp
   src/renderer.cpp
@@ -226,20 +228,32 @@ add_library(wwf_runtime OBJECT
   ${WWF_XLAT_DIR}/eq.h
 )
 # src/game uses the source's equates: #include "xlat/eq.h" (tools/xlat/xgen.py)
-target_include_directories(wwf_runtime PUBLIC src ${CMAKE_BINARY_DIR})
-target_link_libraries(wwf_runtime PUBLIC wwf_xgame SDL2::SDL2)
+target_include_directories(wwf_runtime PUBLIC src src/machine ${CMAKE_BINARY_DIR})
+target_link_libraries(wwf_runtime PUBLIC SDL2::SDL2)
+# Reference player includes translated code. The migration target runs with only the C++ entries.
 add_executable(wwf_engine src/main.cpp)
+add_executable(wwf_game EXCLUDE_FROM_ALL src/main.cpp src/machine/no_translated_modules.cpp)
+target_link_libraries(wwf_game PRIVATE wwf_runtime)
+if(WIN32)
+  add_custom_command(TARGET wwf_game POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:wwf_game>
+    VERBATIM)
+endif()
 option(WWF_HEADLESS_TESTS "Use a console entry point and load SDL on demand for headless runs on Windows" OFF)
 if(WWF_HEADLESS_TESTS AND MSVC)
   target_compile_definitions(wwf_engine PRIVATE SDL_MAIN_HANDLED)
+  target_compile_definitions(wwf_game PRIVATE SDL_MAIN_HANDLED)
   target_link_options(wwf_runtime INTERFACE /DELAYLOAD:SDL2.dll)
   target_link_libraries(wwf_runtime INTERFACE delayimp)
 elseif(TARGET SDL2::SDL2main)
   target_link_libraries(wwf_engine PRIVATE SDL2::SDL2main)
+  target_link_libraries(wwf_game PRIVATE SDL2::SDL2main)
 endif()
-target_link_libraries(wwf_engine PRIVATE wwf_runtime)
+target_link_libraries(wwf_engine PRIVATE wwf_runtime wwf_xgame)
 if(MSVC)
   target_compile_options(wwf_runtime PUBLIC /W4 /utf-8)
+  target_link_options(wwf_engine PRIVATE /MAP)
+  target_link_options(wwf_game PRIVATE /MAP)
   set_property(TARGET wwf_engine PROPERTY WIN32_EXECUTABLE FALSE)
 else()
   target_compile_options(wwf_runtime PUBLIC -Wall -Wextra -Wpedantic)

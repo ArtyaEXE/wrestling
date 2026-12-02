@@ -9,7 +9,7 @@ namespace {
 struct {
     uint32_t wail, scream, no, choke, endless, round, sleep, die, swear, dummy, wake;
     uint32_t push[5], shocking_wake, block, flame, blocked, pin_clips, pin_proc, pin_wake;
-    uint32_t bone_clips, heard_proc, heard_wake, slam, rug;
+    uint32_t bone_clips, heard_proc, heard_wake, slam, rug, flame_clips;
 } sounds;
 
 uint32_t draw(gsp_t *c, uint32_t last)
@@ -132,6 +132,12 @@ int chance_comment(gsp_t *c)
 }
 } // namespace
 
+bool play_flame_sound(gsp_t *c)
+{
+    const auto clip = rd_word(c, sounds.flame_clips + 16 * draw(c, 1));
+    return call_cpp<play_sound_effect>(c, {{A0, clip}});
+}
+
 bool register_match_sounds(const Symbols &s)
 {
     sounds = {s("WHICH_WAIL"), s("WHICH_SCREAM"), s("WHICH_NONO"), s("WHICH_CHOKE"), s("ENDLESS_SOUND"),
@@ -141,7 +147,7 @@ bool register_match_sounds(const Symbols &s)
               s("DCSSOUND::MAYBE_SHOCKING.wake"), s("BLOCK_SOUNDS"), s("FLAME_HIT_SOUNDS"), s("WHICH_BLOCK_SPEECH"),
               s("WHICH_PIN_HIM"), s("PIN_HIM_PROC"), s("DCSSOUND::NO_NEED_TO_DO_NEXT_ONE.wake"),
               s("BONE_BREAK_SOUNDS"), s("DID_YOU_HEAR_THAT_PROC"), s("DCSSOUND::DID_YOU_HEAR_THAT_PROC.wake"),
-              s("DOINK_WHICH_SLAM"), s("RAZOR_RUG_TABLE")};
+              s("DOINK_WHICH_SLAM"), s("RAZOR_RUG_TABLE"), s("FLAME_SOUNDS")};
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"DO_BLOCK_SND", hit_effect<false>}, {"DO_FLAME_HIT_SND", hit_effect<true>},
         {"DO_BLOCKED", [](gsp_t *c) {

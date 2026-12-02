@@ -15,7 +15,7 @@ add_custom_command(OUTPUT ${copies}
   VERBATIM)
 add_executable(bench_indirect_routes EXCLUDE_FROM_ALL "${PROJECT_SOURCE_DIR}/src/main.cpp" ${copies})
 target_compile_definitions(bench_indirect_routes PRIVATE SDL_MAIN_HANDLED)
-target_link_libraries(bench_indirect_routes PRIVATE wwf_runtime)
+target_link_libraries(bench_indirect_routes PRIVATE wwf_runtime wwf_xgame)
 if(MSVC)
   target_compile_options(bench_indirect_routes PRIVATE /wd4102 /wd4065)
 endif()

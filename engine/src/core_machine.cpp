@@ -83,6 +83,7 @@ struct Core::Impl {
         void *prev_user = nullptr;
     } dispatches;
     bool crosscheck = false, natives = false;
+    uint16_t dip_on = 0;  // CoreConfig options in game bit order
     video::Screen screen;
     std::string video_error;
     uint64_t blits = 0, unmapped = 0;
@@ -537,6 +538,8 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
         }
     m.skip_selftest = cfg.skip_selftest;
     m.free_play = cfg.free_play;
+    impl.dip_on = cfg.dip_on;
+    m.dip = 0xffff;
     for (int b = 0; b < 16; b++)
         if (cfg.dip_on & (1u << b)) m.dip = static_cast<uint16_t>(m.dip & ~(1u << ((b & 8) | (7 - (b & 7)))));
     // the game's secret options: bit 7 (buddy mode) is a computer buddy for player 1, bit 8 one for player 2; both
@@ -654,11 +657,13 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
 namespace {
 // Cold start of the free-play edition. Both execution backends use the same game data setup.
 // The board reset vector, diagnostic screens and service switches belong to --arcade-boot.
-bool start_free_play(Core &core, machine::Machine &m, bool natives, std::string &error)
+bool start_free_play(Core &core, Core::Impl &impl, std::string &error)
 {
     namespace S = eq::sys;
     namespace G = eq::game;
     using namespace game;
+    auto &m = impl.m;
+    const bool natives = impl.natives;
     auto *c = &m.cpu;
     const SymbolLookup lookup = [&](const char *name) { return m.symbol(name); };
     const Symbols sym{lookup, error};
@@ -736,7 +741,16 @@ bool start_free_play(Core &core, machine::Machine &m, bool natives, std::string 
     write_word("GAMSTATE", G::INAMODE);
     write_long("RAND", 0x81261a8c);
     write_long("swstack_p", sym("swstacktop"));
-    if (!run("dip_init")) return false;
+    if (natives) {
+        // MAIN::dip_init's four startup words, from the configured options before board encoding.
+        const unsigned two_players = impl.dip_on & 1u;
+        constexpr unsigned counter_modes[] = {2, 3, 1, 2};
+        write_word("NPLAYERS", two_players ? 2 : 4);
+        write_word("TWOPLAYERS", two_players);
+        write_word("COUNTER_MODE", counter_modes[impl.dip_on >> 14]);
+        write_word("VALIDATOR", (impl.dip_on >> 1) & 1u);
+        if (!error.empty()) return false;
+    } else if (!run("dip_init")) return false;
     const auto spawn = [&](uint32_t pid, const char *entry) {
         c->r[A1] = pid;
         c->r[A7] = sym(entry);
@@ -764,7 +778,7 @@ bool Core::step(const ArcadeInput &in)
     m.coin_bits = b.coins;
     impl.input = in;
     if (m.frames == 0 && m.skip_selftest && m.free_play && m.cpu.pc == m.symbol("init_prog")) {
-        if (!start_free_play(*this, m, impl.natives, error_)) {
+        if (!start_free_play(*this, impl, error_)) {
             impl.ready = false;  // keep the on-disk settings if startup failed partway
             return false;
         }

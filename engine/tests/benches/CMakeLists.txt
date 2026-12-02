@@ -96,7 +96,7 @@ module_bench(objects pool sprites palette score_scroll sprite_image)
 target_sources(bench_objects PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 module_bench(ladder_blocks block door layout close)
 file(RELATIVE_PATH bench_images "${CMAKE_CURRENT_BINARY_DIR}" "${WWF_ORIG_DIR}/IMG")
-module_bench(free_play_boot ring_lines display_start process_lists startup_options startup_tasks playable admission)
+module_bench(free_play_boot ring_lines display_start process_lists startup_options startup_tasks attract_startup playable admission)
 target_compile_definitions(bench_free_play_boot PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 # Use the player CLI with an empty module registry so any translated dispatch stops at its actual target.
 add_executable(bench_free_play_no_modules "${PROJECT_SOURCE_DIR}/src/main.cpp" free_play_boot/empty_modules.cpp)

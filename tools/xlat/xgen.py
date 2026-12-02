@@ -239,6 +239,7 @@ def guest_call_returns(asm):
                    'which_playr_set': 'do_beaten_game', 'no_need_for_inputb': 'wipeout',
                    'no_problem2': 'print_inter', 'display_right_table': 'print_beaten',
                    '__blk199#time_ok': 'do_tag_game', 'no_need_for_inputc': ('wipeout', 'print_tag')},
+        'dcssound': {'qsndrst_proc': 'qsndrst'},
         'attract': {'attract_mode': 'wipeout',
                     '#no_bleedin_announcer': ('show_hstd', 'dcs_logo', 'show_sports_logo', 'show_gameplay',
                                               'creditscreen', 'show_title', 'do_hints', 'show_gen_tips',
@@ -273,6 +274,7 @@ def guest_call_returns(asm):
             elif label and st.kind == 'insn':
                 op, args = st.arg
                 is_call = op in ('call', 'callr', 'calla') or (mod.name.lower() in ('special', 'award', 'attract', 'lifebar', 'taker', 'wrestle', 'stories', 'select', 'hstd', 'progress') and op == 'jauc')
+                is_call = is_call or (mod.name.lower() == 'dcssound' and op == 'jauc')
                 # HSTD SPECIAL_ENTRY: GETPC / ADDI / MOVE A7,-*A12 / JUMP A1, a JSRP to the entry screen
                 is_call = is_call or (mod.name.lower() == 'hstd' and op == 'jump')
                 if not is_call and not (mod.name.lower() == 'ropes' and op == 'exgpc'):

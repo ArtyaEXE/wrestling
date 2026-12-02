@@ -158,7 +158,7 @@ bool register_screen_wipe(const SymbolLookup &sym, std::string &error)
     match_wipe.clear_return = special_back;
     if (!error.empty()) return false;
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register(address, 1, fn, "WIPEOUT")) {
+        if (!gsp_native_register_entry(address, fn, "WIPEOUT")) {
             error = "cannot register WIPEOUT";
             return false;
         }

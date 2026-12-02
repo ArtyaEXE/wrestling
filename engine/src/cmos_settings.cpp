@@ -3,6 +3,7 @@
 #include "cmos_settings.h"
 
 #include "core.h"
+#include "game/cmos.h"
 #include "xlat/eq.h"
 
 namespace wwf {
@@ -36,17 +37,23 @@ void wr_bytes(Core &c, uint32_t a, int n, uint32_t v)
 }
 
 // FORM_ADC: the bytes summed, complemented, 16 bits. form_crc32: each byte xored in, then rotated left by 1.
-void sums(const Core &c, uint32_t &cksum, uint32_t &crc)
+template<class ReadByte>
+void adjustment_sums(ReadByte read_byte, uint32_t &cksum, uint32_t &crc)
 {
     uint32_t s = 0, r = 0;
     for (int i = 0; i < kCheckBytes; i++) {
-        const uint8_t b = rd(c, kAdjustOrg + static_cast<uint32_t>(i) * kByte);
+        const uint8_t b = read_byte(kAdjustOrg + static_cast<uint32_t>(i) * kByte);
         s += b;
         r ^= b;
         r = r << 1 | r >> 31;
     }
     cksum = ~s & 0xFFFF;
     crc = r;
+}
+
+void sums(const Core &c, uint32_t &cksum, uint32_t &crc)
+{
+    adjustment_sums([&](uint32_t addr) { return rd(c, addr); }, cksum, crc);
 }
 
 bool check(const Core &c, std::string &error)
@@ -69,6 +76,24 @@ void seal(Core &c)                                             // F_ADC_S
 }
 
 }  // namespace
+
+void game::store_master_volume(gsp_t *c, uint32_t level)
+{
+    const auto saved = c->r[A7];
+    c->r[A7] = kAdjustOrg + eq::audit::ADJVOLUME * eq::link::ADJ_SIZE;
+    c->r[A0] = level;
+    write_cmos(c, CmosSize::long_word);
+    uint32_t sum, crc;
+    adjustment_sums([c](uint32_t addr) { return gsp_rd(c, addr, 8); }, sum, crc);
+    c->r[A7] = kCksum;
+    c->r[A0] = sum;
+    write_cmos(c, CmosSize::word);
+    c->r[A7] = kCrc32;
+    c->r[A0] = crc;
+    write_cmos(c, CmosSize::long_word);
+    c->r[A0] = level;
+    c->r[A7] = saved;
+}
 
 bool initialize_free_play_cmos(Core &core, uint32_t &checksum, std::string &error)
 {

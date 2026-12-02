@@ -1,5 +1,6 @@
 // MPROC.ASM: a sleeping process keeps its resume PC, four locals and its own stack pointer in its slot.
 #include "game/mproc.h"
+#include "game/cmos.h"
 #include "game/sound_tick.h"
 #include "xlat/eq.h"
 
@@ -181,6 +182,48 @@ int end_process(gsp_t *c)
     dispatch_next(c);
     return 1;
 }
+struct { uint32_t flag, players, active_time, bad; } uptime;
+
+// The idle cabinet updates only uptime. Active players continue at AUDIT's per-player accounting branch.
+int update_uptime(gsp_t *c)
+{
+    wr_word(c, uptime.flag, 1);
+    c->r[A14] = rd_word(c, timer.state);
+    if (static_cast<int32_t>(c->r[A14]) >= 0) {
+        c->r[A14] = rd_word(c, uptime.players);
+        if (c->r[A14]) {
+            gsp_sub(c, c->r[A14], 3, 0);
+            c->r[A0] = c->z ? eq::audit::AUD_2PLAYTIME : eq::audit::AUD_1PLAYTIME;
+            if (c->z) set_result_flags(c, c->r[A0]);
+            c->pc = uptime.active_time;
+            return 1;
+        }
+    }
+    constexpr auto stride = eq::link::C_BYTE_SIZE;
+    constexpr auto record = eq::sys::CMOS + eq::audit::AUD_UPTIME * 6 * stride;
+    const auto saved = c->r[A7];
+    const auto checksum = [](uint32_t value) {
+        return (~((value >> 24) + ((value >> 16) & 255) + ((value >> 8) & 255) + (value & 255))) & 0xffffu;
+    };
+    c->r[A7] = record;
+    read_cmos(c, CmosSize::long_word, true);
+    const auto value = c->r[A0];
+    read_cmos(c, CmosSize::word);
+    const auto bad = c->r[A0] != checksum(value);
+    wr_word(c, uptime.bad, bad);
+    c->r[A7] = record;
+    c->r[A0] = value + 1;
+    write_cmos(c, CmosSize::long_word, true);
+    c->r[A0] = checksum(value + 1) ^ bad;
+    write_cmos(c, CmosSize::word);
+    c->r[A7] = saved;
+    c->r[A0] = eq::audit::AUD_UPTIME;
+    c->r[A14] = 0;
+    c->z = 1;
+    wr_word(c, uptime.flag, 0);
+    return end_process(c);
+}
+
 int begin_main_loop(gsp_t *c)
 {
     native::hit(main_tick);
@@ -425,9 +468,7 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
         {s("GETPRC_INSERT"), [](gsp_t *c) { return insert_process_before(c) ? returns(c) : 1; }},
         {s("GETSPRC"), [](gsp_t *c) { return create_special_process(c) ? returns(c) : 1; }},
         {s("XFERPROC"), [](gsp_t *c) { return transfer_process(c) ? returns(c) : 1; }},
-        {s("PRCSLP"), [](gsp_t *c) { c->r[A7] = gsp_pop(c); return save_sleep(c); }},
-        {s("PRCLSP"), save_sleep}, {s("prcd1"), [](gsp_t *c) { dispatch_next(c); return 1; }},
-        {s("SUCIDE"), end_process},
+        {s("prcd1"), [](gsp_t *c) { dispatch_next(c); return 1; }},
         {s("KILL"), [](gsp_t *c) { return remove_process(c) ? returns(c) : 1; }},
         {s("KIL1C"), [](gsp_t *c) { remove_process_class(c); return returns(c); }},
         {s("KILALL"), [](gsp_t *c) { remove_masked_processes(c); return returns(c); }},
@@ -435,13 +476,16 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
         {s("IKIL1C"), [](gsp_t *c) { remove_including_protected(c); return returns(c); }},
         {s("IKILALLN"), [](gsp_t *c) { remove_class(c, true); return returns(c); }}
     };
-    const auto main = s("mainlp");
+    uptime = {s("audit_ud_flag"), s("PSTATUS"), s("#1pmode"), s("BAD_AUD")};
+    const std::pair<uint32_t, gsp_native_fn> direct[] = {
+        {timer.audit, update_uptime},
+        {s("mainlp"), begin_main_loop}, {queue.wait, resume_process_tick},
+        {s("PRCSLP"), [](gsp_t *c) { c->r[A7] = gsp_pop(c); return save_sleep(c); }},
+        {s("PRCLSP"), save_sleep}, {s("SUCIDE"), end_process}
+    };
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(main, begin_main_loop, "process lifecycle") ||
-        !gsp_native_register_entry(queue.wait, resume_process_tick, "process lifecycle")) {
-        error = "cannot register scheduler entries";
-        return false;
-    }
+    for (const auto &[address, fn] : direct)
+        if (!gsp_native_register_entry(address, fn, "process lifecycle")) { error = "cannot register scheduler entries"; return false; }
     for (const auto &[address, fn] : entries)
         if (!gsp_native_register(address, 1, fn, "process lifecycle")) { error = "cannot register process lifecycle"; return false; }
     return true;

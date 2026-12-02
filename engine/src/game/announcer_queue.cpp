@@ -224,7 +224,7 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
     const auto add = s("ADD_VOICE"), silent = s("IF_SILENT_ADD_VOICE"), ropes = s("MAYBE_BOUNCE_ROPE");
     if (!error.empty()) return false;
     for (auto addr : {queue.process, queue.voice_wake, queue.effect_wake}) {
-        if (!gsp_native_register(addr, 1, announce, "ANNOUNCE_VOICE")) {
+        if (!gsp_native_register_entry(addr, announce, "ANNOUNCE_VOICE")) {
             error = "cannot register announcer process";
             return false;
         }

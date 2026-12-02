@@ -4,6 +4,7 @@
 #include "game/game.h"
 #include "game/mproc.h"
 #include "game/objects.h"
+#include "game/sound_port.h"
 #include "xlat/eq.h"
 #include <string>
 #include <unordered_map>
@@ -151,7 +152,7 @@ int attract_wiped(gsp_t *c)
 int attract_ready(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call(c, a.sndsnd, {{A3, 0}})) return 1;
+    if (!call_cpp<send_sound_word>(c, {{A3, 0}})) return 1;
     r[A14] = G::INAMODE;
     wr_word(c, a.gamstate, r[A14]);
     r[A0] = 0;
@@ -719,6 +720,7 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_object_lists(s);
     bind_process_lists(s);
+    bind_sound_port(s);
     for (int i = 0; i < 16; ++i) a.screens[i] = s(kTargets[i]);
     a.prcslp = s("PRCSLP");
     a.blank = s("display_blank");
@@ -806,10 +808,7 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     for (const char *n : {"do_the_grad_thang", "hstd_mod", "print_gen_tips", "TURN_SOUNDS_OFF_IF_NEED",
                           "LOGO_CREATLOOP", "show_title2"})
         named[n] = s(std::string(n) == "hstd_mod" ? "ATTRACT::hstd_mod" : n);
-    const auto attract_entry = s("attract_mode");
     const Hook hooks[] = {
-        {"ATTRACT::attract_mode.after_wipeout", attract_wiped},
-        {"ATTRACT::attract_mode.wake", attract_ready},
         {kBack[0], loop_next<0>},
         {kBack[1], loop_next<1>},
         {kBack[2], loop_next<2>},
@@ -883,9 +882,16 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     };
     for (const auto &hook : hooks) named[hook.name] = s(hook.name);
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(attract_entry, attract_start, "attract_mode")) {
-        error = "cannot register attract_mode";
-        return false;
+    const Hook direct[] = {{"attract_mode", attract_start}, {"ATTRACT::attract_mode.after_wipeout", attract_wiped},
+                           {"ATTRACT::attract_mode.wake", attract_ready}};
+    for (const auto &hook : direct) {
+        const auto address = s(hook.name);
+        if (!error.empty()) return false;
+        named[hook.name] = address;
+        if (!gsp_native_register_entry(address, hook.fn, hook.name)) {
+            error = std::string("cannot register ") + hook.name;
+            return false;
+        }
     }
     for (const auto &hook : hooks)
         if (!gsp_native_register(named[hook.name], 1, hook.fn, hook.name)) {

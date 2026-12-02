@@ -6,6 +6,7 @@ enum class CmosSize : unsigned { byte = 1, word = 2, long_word = 4 };
 void read_cmos(gsp_t *c, CmosSize size, bool advance = false);
 void write_cmos(gsp_t *c, CmosSize size, bool advance = false);
 bool read_adjustment(gsp_t *c);
+void store_master_volume(gsp_t *c, uint32_t level);
 bool available_credits(gsp_t *c);
 bool checked_credits(gsp_t *c);
 bool can_start_with_credits(gsp_t *c);

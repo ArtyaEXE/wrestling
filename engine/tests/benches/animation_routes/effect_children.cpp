@@ -28,7 +28,7 @@ int check_effect_children()
     const auto empty_ram = original.ram;
     unsigned cases = 0, spawned = 0, diagnostics = 0;
     enum class Gate { open, disabled, reduced, in_ring, no_partner, one_way, full_pool };
-    for (auto opcode : {N::ANI_DEBRIS, N::ANI_DEBRISAT, N::ANI_CREATEPROC})
+    for (auto opcode : {N::ANI_DEBRIS, N::ANI_DEBRISAT, N::ANI_CREATEPROC, N::ANI_SNOT})
         for (auto gate : {Gate::open, Gate::disabled, Gate::reduced, Gate::in_ring,
                           Gate::no_partner, Gate::one_way, Gate::full_pool})
             for (auto track : {P::ANIMODE, P::ANIMODE2}) {
@@ -54,13 +54,12 @@ int check_effect_children()
                     wr_word(&c, fighter + P::INRING, gate == Gate::in_ring);
                     wr_word(&c, script, opcode);
                     const bool generic = opcode == N::ANI_CREATEPROC;
-                    const auto args = script + (generic ? 64 : 16);
-                    const auto next = args + (generic ? 3 : 5) * 16;
-                    const auto wake = sym(generic ? "CREATE_SWEAT" : "react_debris");
-                    if (generic) {
-                        wr_long(&c, script + 16, wake);
-                        wr_word(&c, script + 48, 0x45);
-                    }
+                    const bool snot = opcode == N::ANI_SNOT;
+                    const auto args = script + (generic ? 64 : snot ? 48 : 16);
+                    const auto next = args + (generic ? 3 : snot ? 4 : 5) * 16;
+                    const auto wake = sym(generic ? "CREATE_SWEAT" : snot ? "SUCIDE" : "react_debris");
+                    if (generic || snot) wr_long(&c, script + 16, wake);
+                    if (generic) wr_word(&c, script + 48, 0x45);
                     wr_word(&c, next, N::ANI_END);
                     c.r[A13] = fighter;
                     c.r[A10] = slot;
@@ -70,7 +69,7 @@ int check_effect_children()
                         !gsp_native_register(sym("ERRORLOG"), 1, diagnostic, "effect allocation diagnostic")) return 2;
                     errors.clear();
                     if (!call(&c, sym("_next_command1"))) return 2;
-                    const bool allowed = generic || (gate != Gate::disabled && gate != Gate::reduced && gate != Gate::in_ring &&
+                    const bool allowed = generic || snot || (gate != Gate::disabled && gate != Gate::reduced && gate != Gate::in_ring &&
                         (opcode != N::ANI_DEBRISAT || (gate != Gate::no_partner && gate != Gate::one_way)));
                     const bool full = gate == Gate::full_pool;
                     const auto child = rd_long(&c, fighter);

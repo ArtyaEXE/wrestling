@@ -129,6 +129,7 @@ def witnesses(report,obs,edges):
                                (105, 'ani_setopp_plyrmode'), (113, 'ani_set_attach')],
         'attack_cursors': [(6, 'ani_attack_on'), (7, 'ani_attack_off'), (14, 'ani_attack_on_z'),
                            (99, 'ani_dec_rptcount'), (117, 'ani_startattack')],
+        'effect_cursors': [(19, 'ani_slowmo')],
     }
     for group, commands in groups.items():
         for code, cmd in commands:

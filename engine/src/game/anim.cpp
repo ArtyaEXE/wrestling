@@ -177,6 +177,18 @@ bool call_animation_effect(gsp_t *c, const AnimationCursor &anim,
     return call_cpp<Effect>(c, regs);
 }
 
+// These effects take their argument in the track register and save the track on the guest stack.
+template <bool (*Effect)(gsp_t *)>
+bool call_animation_track_effect(gsp_t *c, const AnimationCursor &anim, uint32_t argument)
+{
+    const AnimationEffectDepth depth(c, anim);
+    set_animation_effect_context(c, anim);
+    save_register(c, anim.slot);
+    if (!call_cpp<Effect>(c, {{A10, argument}})) return false;
+    c->r[A10] = restore_register(c);
+    return true;
+}
+
 void save_pc(gsp_t *c) { wr_long(c, c->r[A10] + kPc, c->r[A4]); }
 uint32_t arg_word(gsp_t *c)
 {
@@ -873,16 +885,11 @@ bool ani_startattack(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 31 (mode): the screen shakes (SHAKER2; A10 kept on the stack meanwhile).
-Next ani_shaker(gsp_t *c)
+bool ani_shaker(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    save_register(c,r[A10]);
-    r[A10] = rd_word(c,r[A4]);
-    r[A4] += c->fs[0];
-    if (!call_cpp<start_screen_shake>(c)) return Next::Exit;
-    r[A10] = restore_register(c);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto mode = rd_word(c, anim.pc);
+    anim.pc += c->fs[0];
+    return call_animation_track_effect<start_screen_shake>(c, anim, mode);
 }
 // 116 (three words: A7, A5, A6): a move counted into the combo (ADD_TO_COMBO_COUNT) - unless its victim is dead.
 Next ani_add_move(gsp_t *c)
@@ -904,25 +911,26 @@ Next ani_add_move(gsp_t *c)
     return Next::Cmd1;
 }
 // 26 (sound): a sound - footsteps (run_snd) at most every 12 ticks; a negative one from the wrestler's table.
-Next ani_sound(gsp_t *c)
+bool ani_sound(gsp_t *c, AnimationCursor &anim)
 {
-    constexpr uint32_t kRunSnd = 0xC0;  // SOUND.H run_snd
-    uint32_t *r = c->r;
-    r[A0] = arg_word(c);
-    bool ok = true;
-    if (r[A0] == kRunSnd) {
-        const int32_t since = s32((rd_word(c, A.pcnt) & 0xFFFF) - (r[A1] = field(c, P::FOOT_PCNT)));
-        r[A14] = static_cast<uint32_t>(since < 0 ? -since : since);
-        if (s32(r[A14]) >= 12) {
-            set_field(c, P::FOOT_PCNT, r[A1] = rd_word(c, A.pcnt));
-            ok = call_cpp<play_sound_effect>(c);
-        }
-    } else {
-        ok = s32(r[A0]) < 0 ? call_cpp<play_wrestler_sound>(c) : call_cpp<play_sound_effect>(c);
+    const auto sound = anim.word(c);
+    if (sound == eq::sound_h::run_snd) {
+        const auto foot_timer = anim.wrestler + P::FOOT_PCNT;
+        const auto last = rd_word(c, foot_timer);
+        const auto elapsed = s32((rd_word(c, A.pcnt) & 0xffffu) - last);
+        const auto distance = static_cast<uint32_t>(elapsed < 0 ? -elapsed : elapsed);
+        c->r[A1] = last;
+        c->r[A14] = distance;
+        if (distance < 12) return true;
+
+        const auto now = rd_word(c, A.pcnt);
+        c->r[A1] = now;
+        wr_word(c, foot_timer, now);
     }
-    if (!ok) return Next::Exit;
-    save_pc(c);
-    return Next::Cmd1;
+
+    set_animation_effect_context(c, anim);
+    if (s32(sound) < 0) return call_animation_effect<play_wrestler_sound>(c, anim, {{A0, sound}});
+    return call_animation_effect<play_sound_effect>(c, anim, {{A0, sound}});
 }
 
 // 79 (ticks, attacker's image, table per wrestler, index): a hold - this frame for the holder, the table's frame for
@@ -1197,18 +1205,10 @@ bool ani_ifoppmode(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 57 (where): dizziness stars (create_dizzy_proc; A10 kept on the stack meanwhile).
-Next ani_start_dizzy(gsp_t *c)
+bool ani_start_dizzy(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    const uint32_t a10 = r[A10];
-    r[SP] -= 32;
-    r[A10] = arg_word(c);
-    const bool ok = call_cpp<create_dizzy_process>(c);
-    r[SP] += 32;
-    r[A10] = a10;
-    if (!ok) return Next::Exit;
-    save_pc(c);
-    return Next::Cmd1;
+    const auto where = anim.word(c);
+    return call_animation_track_effect<create_dizzy_process>(c, anim, where);
 }
 
 // 115: the combo is over - or, none running, one starts: the victim (the one held, or the one hit) gets no getup
@@ -1369,15 +1369,16 @@ bool ani_bendrope(gsp_t *c, AnimationCursor &anim)
     return side_rope(c, anim, G::ROPE_DOWNS, G::ROPE_DOWNSR, false);
 }
 // 122 (name): the move's name on the screen (MOVE_NAME_ANNC; A8: this wrestler, its PA10: the name).
-Next ani_draw_name(gsp_t *c)
+bool ani_draw_name(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A8] = r[A13];
-    if (!create(c, G::MESSAGE_PID, A.move_name_annc)) return Next::Exit;
-    r[A14] = arg_word(c);
-    wr_long(c, r[A0] + M::PA10, r[A14]);
-    save_pc(c);
-    return Next::Cmd1;
+    set_animation_effect_context(c, anim);
+    if (!call_animation_effect<create_process>(c, anim, {{A1, G::MESSAGE_PID}, {A7, A.move_name_annc},
+                                                        {A8, anim.wrestler}}))
+        return false;
+    const auto name = anim.word(c);
+    c->r[A14] = name;
+    wr_long(c, c->r[A0] + M::PA10, name);
+    return true;
 }
 // 127 (y, negative: kept): the scroll follows the wrestler's SCROLL_Y (M_SCROLL_CTRL).
 bool ani_scroll_ctrl(gsp_t *c, AnimationCursor &anim)
@@ -1521,33 +1522,46 @@ bool ani_debris(gsp_t *c, AnimationCursor &anim) { return animation_debris(c, an
 bool ani_debrisat(gsp_t *c, AnimationCursor &anim) { return animation_debris(c, anim, true); }
 // 100 (palette, rate, lifespan; or 0: off): a trail of ghost images (the shadow_gen process: A8 the arguments, A11 the
 // wrestler; one already there takes them over) - not while the game cuts back.
-Next ani_shadowtrail(gsp_t *c)
+bool ani_shadowtrail(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    if ((r[A0] = rd_word(c, r[A4])) == 0) {
-        r[A4] += 16;
-        save_pc(c);
-        if ((r[A0] = rd_long(c, r[A13] + P::SHADTRAIL_PROC)) != 0) {
-            if (!call_cpp<remove_process>(c)) return Next::Exit;
-            wr_long(c, r[A13] + P::SHADTRAIL_PROC, r[A0] = 0);
-        }
-        return Next::Cmd;
+    const auto trail = anim.wrestler + P::SHADTRAIL_PROC;
+    const auto args = anim.pc;
+    const auto enabled = gsp_rd(c, args, 16) != 0;
+    anim.pc += enabled ? 64 : 16;
+    wr_long(c, anim.slot + kPc, anim.pc);
+
+    if (!enabled) {
+        const auto process = rd_long(c, trail);
+        if (!process) return true;
+        set_animation_effect_context(c, anim);
+        if (!call_animation_effect<remove_process>(c, anim, {{A0, process}})) return false;
+        wr_long(c, trail, 0);
+        return true;
     }
-    wr_long(c, r[A10] + kPc, r[A14] = r[A4] + 0x40);
-    if ((r[A14] = rd_word(c, A.reduce_bog)) != 0) return Next::Cmd;
+
+    const auto reduced = rd_word(c, A.reduce_bog);
+    c->r[A14] = reduced;
+    if (reduced) return true;
     hit(p_shadowtrail);
-    const uint32_t a10 = r[A10];
-    r[SP] -= 32;
-    r[A8] = r[A4];
-    r[A11] = r[A13];
-    const bool running = (r[A0] = rd_long(c, r[A13] + P::SHADTRAIL_PROC)) != 0;
-    r[A1] = field(c, P::PLYRNUM) | G::SHADGEN_PID;
-    r[A7] = A.shadow_gen;
-    bool ok = (running ? call_cpp<transfer_process>(c) : call_cpp<create_process>(c));
-    if (ok && !running) wr_long(c, r[A13] + P::SHADTRAIL_PROC, r[A0]);
-    r[SP] += 32;
-    r[A10] = a10;
-    return ok ? Next::Cmd : Next::Exit;
+    const auto process = rd_long(c, trail);
+    const auto id = rd_word(c, anim.wrestler + P::PLYRNUM) | G::SHADGEN_PID;
+    c->r[A4] = args;
+    if (!process) {
+        const AnimationChild child{anim.wrestler, anim.slot, anim.wrestler, args, id, A.shadow_gen};
+        if (!create_animation_child(c, child, anim.callback_slots)) return false;
+        wr_long(c, trail, c->r[A0]);
+        return true;
+    }
+
+    const AnimationEffectDepth depth(c, anim);
+    c->r[A10] = anim.slot;
+    c->r[A13] = anim.wrestler;
+    save_register(c, anim.slot);
+    if (!call_cpp<transfer_process>(c, {{A0, process}, {A1, id}, {A7, A.shadow_gen},
+                                        {A8, args}, {A11, anim.wrestler}}))
+        return false;
+    c->r[A10] = restore_register(c);
+    return true;
 }
 // 84: lying on the mat until it can get up - then rolls (do_roll; Z: up, the script goes on) - or it is dead: a human
 // stays dead (xxx_dead_anim); a drone dead in the final match or the rumble (the humans get some life: 8 / 4) comes
@@ -2000,12 +2014,10 @@ Next ani_slide_back(gsp_t *c)
 }
 
 // ANIM.ASM commands that select another script, hold its current frame or change wrestler state.
-Next ani_slowmo(gsp_t *c)
+bool ani_slowmo(gsp_t *c, AnimationCursor &anim)
 {
-    c->r[A0] = arg_word(c);
-    wr_word(c, A.slowmo, c->r[A0]);
-    save_pc(c);
-    return Next::Cmd1;
+    wr_word(c, A.slowmo, anim.unsigned_word(c));
+    return true;
 }
 
 Next ani_getup_wait(gsp_t *c)
@@ -2203,13 +2215,12 @@ Next ani_superslave(gsp_t *c)
     return Next::Cmd;
 }
 
-Next ani_rawsound(gsp_t *c)
+bool ani_rawsound(gsp_t *c, AnimationCursor &anim)
 {
-    c->r[A3] = arg_word(c);
-    set_result_flags(c, c->r[A3]);
-    if (!call_cpp<send_sound_word>(c)) return Next::Exit;
-    save_pc(c);
-    return Next::Cmd1;
+    const auto sound = anim.word(c);
+    set_animation_effect_context(c, anim);
+    set_result_flags(c, sound);
+    return call_animation_effect<send_sound_word>(c, anim, {{A3, sound}});
 }
 
 bool ani_singlestep(gsp_t *c, AnimationCursor &anim)
@@ -2222,17 +2233,12 @@ bool ani_singlestep(gsp_t *c, AnimationCursor &anim)
     return false;
 }
 
-Next ani_snot(gsp_t *c)
+bool ani_snot(gsp_t *c, AnimationCursor &anim)
 {
-    auto &r = c->r;
-    r[A0] = gsp_add(c, r[A4], 96, 0);
-    wr_long(c, r[A10] + kPc, r[A0]);
-    save_register(c,r[A10]);
-    r[A1] = 0; r[A7] = arg_long(c); r[A8] = r[A4]; r[A11] = r[A13];
-    set_result_flags(c, r[A11]);
-    if (!call_cpp<create_process>(c)) return Next::Exit;
-    r[A10] = restore_register(c);
-    return Next::Cmd;
+    const auto wake = anim.addr(c);
+    const auto args = anim.pc;
+    anim.pc += 4 * 16;
+    return spawn_animation_child(c, anim, anim.wrestler, args, 0, wake);
 }
 
 bool ani_waithitgnd2(gsp_t *c, AnimationCursor &anim)

@@ -37,6 +37,7 @@ int check_state()
     namespace N = eq::anim;
     namespace L = eq::lifebar_asm;
     namespace G = eq::game;
+    namespace M = eq::mproc;
     namespace R = eq::ring;
     namespace RP = eq::ropes_asm;
     machine::Machine orig, port;
@@ -55,7 +56,7 @@ int check_state()
     for (unsigned id : {26,55,105,66,0,9,42,47,54,72,124,125,19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115,
                         5,12,15,16,21,49,51,58,97,104,107,127,128,29,45,70,83,88,89,90,91,1,17,32,
                         33,34,50,82,106,109,10,18,68,80,81,113,11,20,28,73,84,
-                        4,6,7,14,98,99,114,117,35,37,41,74,75,77})
+                        4,6,7,14,98,99,114,117,35,37,41,74,75,77,31,57,100,122})
     for (unsigned mask = 0; mask < 96; ++mask) {
         const bool continuation = std::find(std::begin(continuations), std::end(continuations), id)
                                   != std::end(continuations);
@@ -119,6 +120,7 @@ int check_state()
                 const int elapsed[] = {-13,-12,-11,0,10,11,12,13};
                 wr_word(&c,sym("PCNT"),129);
                 wr_word(&c,fighter+P::FOOT_PCNT,129-elapsed[mask%8]);
+                if (mask >= 64) wr_word(&c, c.r[A10] + P::WRESTLERNUM, mask % 8);
             }
             if (id == 55)
                 wr_word(&c,sym("reduce_bog"),mask&8);
@@ -318,6 +320,28 @@ int check_state()
                     }
                 }
             }
+            const auto effect_process = sym("PRCSTR"), new_process = effect_process + M::PRCSIZ;
+            const auto name = mask & 4 ? 0xffedu : 12u;
+            const auto shake_ticks = mask & 4 ? 9u : mask & 8 ? 0xffffu : 0u;
+            const auto trail_case = mask / 16;
+            const bool existing_trail = trail_case == 1 || trail_case == 3 || trail_case == 5;
+            if (id == 31 || id == 57 || id == 100 || id == 122) {
+                wr_long(&c, sym("ACTIVE"), fighter);
+                wr_long(&c, fighter, 0);
+                wr_long(&c, sym("FREE"), new_process);
+                wr_long(&c, new_process, 0);
+            }
+            if (id == 57)
+                wr_word(&c, fighter + P::STARS_FLAG, mask & 4 ? 31 : 0);
+            if (id == 100) {
+                const auto trail = fighter + P::SHADTRAIL_PROC;
+                wr_long(&c, fighter, existing_trail ? effect_process : 0);
+                wr_long(&c, effect_process, 0);
+                wr_long(&c, trail, existing_trail ? effect_process : 0);
+                wr_word(&c, sym("reduce_bog"), trail_case >= 4);
+                wr_word(&c, fighter + P::PLYRNUM, mask % 4);
+                wr_long(&c, effect_process + M::PWAKE, sym("PRCSLP"));
+            }
             constexpr int16_t attack_durations[] = {0, -1, -32768, 1, 94, 32767};
             const auto duration = attack_durations[mask / 16];
             unsigned pos = script;
@@ -349,7 +373,10 @@ int check_state()
                 word(mask & 16 ? command_pc - fighter : field_offset);
                 wide(mask & 16 ? alternate : 0x6789abcdu);
                 break;
-            case 26: word(eq::sound_h::run_snd); break;
+            case 26:
+                word(mask < 32 ? eq::sound_h::run_snd : mask < 64 ? 0x3cu : 0x8000u | (mask % 16));
+                break;
+            case 31: word(shake_ticks); break;
             case 55: word(4+(mask>>1)); break;
             case 105: word(P::MODE_RUNNING); break;
             case 80: case 81: word(N::MODE_FRICTION | N::MODE_NOGRAVITY); break;
@@ -360,6 +387,7 @@ int check_state()
             case 28: word(mask * 11); break;
             case 35: case 37: word(mask & 16 ? 0xffffu : 3u); break;
             case 41: word(rope_index); word(rope_depth); break;
+            case 57: word((mask >> 2) & 3); break;
             case 74: case 75: {
                 const auto direction = mask % 3;
                 const bool use_opponent = mask & 4;
@@ -385,7 +413,12 @@ int check_state()
                 break;
             }
             case 98: word(repeat); break;
+            case 100:
+                if (trail_case < 2) word(0);
+                else { wide(0x9186734d); word(2 + mask % 5); word(20 + mask % 5); }
+                break;
             case 117: word(word_value); word(static_cast<uint16_t>(duration)); break;
+            case 122: word(name); break;
             case 29: case 45:
                 wide(alternate);
                 expected_branch = ((mask & 4) != 0) == (id == 29);
@@ -551,6 +584,31 @@ int check_state()
                     if (rd_word(&c, object + eq::display::OZPOS) != expected) return 1;
                 }
             }
+            if (id == 31 || id == 57) {
+                const bool starts = id == 31 ? shake_ticks == 9 : !(mask & 4);
+                const auto wake = sym(id == 31 ? "__blk111#shaker" : "dizzy_proc");
+                if (rd_long(&c, fighter) != (starts ? new_process : 0) ||
+                    (starts && rd_long(&c, new_process + M::PWAKE) != wake))
+                    return 1;
+            }
+            if (id == 100) {
+                const auto trail = rd_long(&c, fighter + P::SHADTRAIL_PROC);
+                const auto expected = trail_case == 2 ? new_process : (trail_case == 3 || trail_case == 5) ? effect_process : 0;
+                if (trail != expected || rd_long(&c, fighter) != expected) return 1;
+                if (trail) {
+                    const auto wake = sym(trail_case == 5 ? "PRCSLP" : "shadow_gen");
+                    if (rd_long(&c, trail + M::PWAKE) != wake) return 1;
+                    if (trail_case != 5 && (rd_long(&c, trail + M::PA8) != script + 16 ||
+                                            rd_long(&c, trail + M::PA10) != c.r[A10] ||
+                                            rd_long(&c, trail + M::PA11) != fighter))
+                        return 1;
+                }
+            }
+            if (id == 122 && (rd_long(&c, fighter) != new_process ||
+                              rd_long(&c, new_process + M::PWAKE) != sym("MOVE_NAME_ANNC") ||
+                              rd_long(&c, new_process + M::PA8) != fighter ||
+                              rd_long(&c, new_process + M::PA10) != gsp_sext(name, 16)))
+                return 1;
             if (has_ropes && id != 41 && !(mask & 64)) {
                 const auto side = (rope_x >> 16) > R::RING_X_CENTER ? G::ROPE_RIGHT : G::ROPE_LEFT;
                 unsigned expected = 1u << side;

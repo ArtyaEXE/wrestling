@@ -22,7 +22,7 @@ struct {
     uint32_t dirty_words, grid_letters, font9, dot, yellow, where, objid,
         current[2], bad_audit,
         beaten, inter, tag, auto_init, entered, howard, red, white, red_table,
-        white_table, cycle, after_entry, sucide, binbcd;
+        white_table, cycle, high_level, low_level, after_entry, sucide, binbcd;
 } a;
 
 native::Probe dirty("are_inits_dirty: a dirty word"), clean("are_inits_dirty: clean"), cursor("new_cursor_pos"),
@@ -373,7 +373,11 @@ bool check_score(gsp_t *c)
     push_sp<A1, A3, A9, A10>(c);
     r[A3] = r[A0];
     r[A10] = pdata(c, kLevel, false);
-    if (!call(c, r[A10])) return false;
+    bool ok;
+    if (r[A10] == a.low_level) ok = call_cpp<table_level<false>>(c);
+    else if (r[A10] == a.high_level) ok = call_cpp<table_level<true>>(c);
+    else ok = call(c, r[A10]);
+    if (!ok) return false;
     if (!c->z) {
         r[A1] = rd_word(c, r[A8] + kVisible);
         gsp_sub(c, r[A0], r[A1], 0);
@@ -758,6 +762,8 @@ int entry_score(gsp_t *c)
     return entry_time(c);
 }
 
+} // namespace
+
 // do_that_cycle: the entry screen's colour cyclers.
 bool cycle_colours(gsp_t *c)
 {
@@ -773,7 +779,6 @@ bool cycle_colours(gsp_t *c)
     const Frame f(c);
     return colour_cycle_blue(c) && colour_cycle_ruby(c);
 }
-} // namespace
 
 // The entry screen's RETP into SPECIAL_ENTRY: PULLP a9, the sound, then the table.
 bool resume_score_entry(gsp_t *c, uint32_t parent)
@@ -804,13 +809,11 @@ int leaf(gsp_t *c)
 }
 } // namespace
 
-bool register_score_tables(const SymbolLookup &sym, std::string &error)
+void bind_score_tables(const Symbols &s)
 {
-    const Symbols s{sym, error};
-    bind_text_render(s);
+    bind_score_rows(s);
     bind_palette_allocation(s);
     bind_sound_effects(s);
-    bind_process_lists(s);
     bind_object_lists(s);
     a.bad_audit = s("BAD_AUD");
     a.dirty_words = s("__blk301#dw_table");
@@ -837,6 +840,14 @@ bool register_score_tables(const SymbolLookup &sym, std::string &error)
     a.after_entry = s("HSTD::SPECIAL_ENTRY.after_a1");
     a.sucide = s("SUCIDE");
     a.binbcd = s("BINBCD");
+    a.high_level = s("FIND_HIGH_TABLE_LEVEL");
+    a.low_level = s("FIND_LOW_TABLE_LEVEL");
+}
+
+bool register_score_tables(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_score_tables(s);
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"are_inits_dirty", leaf<inits_dirty>},
         {"new_cursor_pos", entry<cursor_position>},

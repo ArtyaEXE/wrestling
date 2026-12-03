@@ -10,9 +10,10 @@ namespace P = eq::special;
 namespace W = eq::plyr;
 namespace D = eq::display;
 struct {
-    uint32_t list[3], shadow_image, world_x, sleeper, end;
+    uint32_t shadow_image, world_x, sleeper, end;
     struct Projectile { uint32_t x, speed, height, gravity, rise, start, loop, wake; } projectiles[3];
 } effects;
+uint32_t collision_lists[3];
 native::Probe salt_tick("yok_salt_spray: a tick"), salt_end("yok_salt_spray: the end"),
               linked("special object: added to collision list"), unlinked("special object: removed from collision list");
 
@@ -20,7 +21,7 @@ uint32_t collision_list(gsp_t *c, uint32_t process)
 {
     c->r[A14] = rd_word(c, process + P::SP_PLYR_SIDE);
     const bool neutral = static_cast<int32_t>(c->r[A14]) < 0;
-    c->r[A1] = effects.list[neutral ? 2 : unsigned(c->r[A14] != 0)];
+    c->r[A1] = collision_lists[neutral ? 2 : unsigned(c->r[A14] != 0)];
     GSP_NZ(c, !neutral && c->r[A14] ? c->r[A1] : c->r[A14]);
     c->v = 0;
     return c->r[A1];
@@ -32,6 +33,15 @@ void insert_collision_object(gsp_t *c)
     const auto head = collision_list(c, c->r[A13]);
     wr_long(c, c->r[A0] + P::SP_NEXT, rd_long(c, head));
     wr_long(c, head, c->r[A0]);
+}
+
+} // namespace
+
+void bind_special_collision_lists(const Symbols &s)
+{
+    collision_lists[0] = s("plyr1_objlist");
+    collision_lists[1] = s("plyr2_objlist");
+    collision_lists[2] = s("neutral_objlist");
 }
 
 void remove_collision_object(gsp_t *c)
@@ -52,6 +62,7 @@ void remove_collision_object(gsp_t *c)
     }
 }
 
+namespace {
 template<bool Shadow>
 bool create_particle_sprite(gsp_t *c)
 {
@@ -374,7 +385,7 @@ bool init_special_collision_lists(gsp_t *c)
 {
     c->r[A0] = 0;
     c->z = 1;
-    for (auto list : effects.list) wr_long(c,list,0);
+    for (auto list : collision_lists) wr_long(c,list,0);
     return true;
 }
 
@@ -383,7 +394,8 @@ bool register_particle_effects(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_object_lists(s);
     bind_animation_particles(s);
-    effects = {{s("plyr1_objlist"), s("plyr2_objlist"), s("neutral_objlist")}, s("PINSHAD1"),
+    bind_special_collision_lists(s);
+    effects = { s("PINSHAD1"),
                s("WORLDTLX"), s("PRCSLP"), s("SUCIDE"),
                {{32, 7, 54, 0, 0, s("spirit_anim"), s("spirit_anim"), s("SPECIAL::__blk541.inring.wake")},
                 {2, 4, 46, 0, 0, s("reaper_grow"), s("reaper_anim"), s("SPECIAL::__blk541.inring.wake")},

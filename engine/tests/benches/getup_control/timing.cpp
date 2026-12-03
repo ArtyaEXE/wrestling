@@ -36,8 +36,9 @@ int check_timing()
                 wr_word(&c, victim + P::GETUP_TIME, previous);
                 wr_word(&c, victim + P::DELAY_METER, delay);
                 if (m == &candidate && !register_getup_control(sym, error)) return 2;
+                const auto sync_calls = c.sync_calls;
                 if (!call(&c, start)) return m == &original ? 2 : 1;
-                if (m == &candidate && !gsp_native_find(start)->calls) return 2;
+                if (m == &candidate && (!gsp_native_find(start)->calls || c.sync_calls != sync_calls + 1)) return 1;
                 if (m == &original) {
                     const bool knockdown = attack == 3 || attack == 10 || attack == 11 || attack == 34;
                     const auto expected = previous ? previous : (knockdown ? eq::game::STAY_TIME : 0u);

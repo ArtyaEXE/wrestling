@@ -11,6 +11,9 @@ constexpr uint32_t kAnim = eq::mproc::PDATA, kXVelocity = kZ + 16, kYVelocity = 
 constexpr uint32_t kFlags = kYVelocity + 32, kPalette = kOwner + 32;
 }
 
+void bind_special_collision_lists(const Symbols &s);
+void remove_collision_object(gsp_t *c);
+
 enum class ImpactKind { regular, fire_kick, fire_punch, uppercut, pin, salt, flying_kick };
 bool request_impact(gsp_t *c, ImpactKind kind);
 template<ImpactKind Kind> bool request_impact(gsp_t *c) { return request_impact(c, Kind); }

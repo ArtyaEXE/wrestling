@@ -122,7 +122,7 @@ bool mode_attached(gsp_t *c, const W &)
 }
 
 // Waiting for an animation: when it ends, call CODE_ADDR.
-uint32_t wait_jump_in, wait_flung;
+uint32_t wait_jump_in, wait_flung, wait_climb;
 bool mode_waitanim(gsp_t *c, const W &)
 {
     hit(p_wait);
@@ -130,6 +130,7 @@ bool mode_waitanim(gsp_t *c, const W &)
     hit(p_wait_end);
     c->r[A0] = rd_long(c, c->r[A13] + P::CODE_ADDR);
     if (c->r[A0] == wait_jump_in) return call_cpp<finish_ring_entry>(c);
+    if (c->r[A0] == wait_climb) return call_cpp<climb_start>(c);
     if (c->r[A0] == wait_flung) return call_cpp<finish_flung_run>(c);
     return call(c, c->r[A0]);
 }
@@ -470,6 +471,8 @@ bool register_moves(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_match_roster(s);
     bind_sound_effects(s);
+    bind_turnbuckle(s);
+    wait_climb = s("__blk185#climb");
     wait_jump_in = s("__blk209#jump_in");
     wait_flung = s("__blk373#dorun_flung");
     bind_climb_exits(s);

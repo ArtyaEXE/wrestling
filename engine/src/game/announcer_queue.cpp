@@ -552,6 +552,18 @@ void bind_round_commentary(const Symbols &s)
     match_voice.result = s("PROC_MATCH_OVER");
 }
 
+bool start_getup_comment(gsp_t *c)
+{
+    c->r[A9] = rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM);
+    return create(c, 0, match_voice.get_up);
+}
+
+void bind_getup_comment(const Symbols &s)
+{
+    match_voice.get_up = s("MAYBE_GIDDUP_PROC");
+    bind_process_lists(s);
+}
+
 bool announce_match_result(gsp_t *c)
 {
     c->r[A8] = 1u << (c->r[A0] & 31);
@@ -595,8 +607,7 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
     const std::pair<const char *, gsp_native_fn> calls[] = {
         {"DO_REVERSAL", announce_reversal},
         {"MAYBE_GIDDUP", [](gsp_t *c) {
-            c->r[A9] = rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM);
-            return create(c, 0, match_voice.get_up) ? returns(c) : 1;
+            return start_getup_comment(c) ? returns(c) : 1;
         }},
         {"MAYBE_GIDDUP_PROC", [](gsp_t *c) { return sleep(c, queue.sleep, 40, match_voice.get_up_wake); }},
         {"DCSSOUND::MAYBE_GIDDUP_PROC.wake", get_up_voice},

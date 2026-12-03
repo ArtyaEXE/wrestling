@@ -1,4 +1,5 @@
 // HSTD.ASM: the three high-score entry screens share one editor and two process sleeps.
+#include "game/text_render.h"
 #include "game/sound_effects.h"
 #include "game/announcer_queue.h"
 #include "game/decimal.h"
@@ -16,10 +17,10 @@ namespace
 
 struct {
     uint32_t sleep, input_wake, finish_wake, entered, characters, directions, random, player;
-    uint32_t setup, id, line_spacing, spacing, x, x2, y, ascii, font, palette, ignore_width;
-    uint32_t timers, tenths, decimal, copy, buffer, print, print2, streak[2], colors[2];
-    uint32_t heading[2], prompt[4][2], time_suffix, grid, cursor[2], highlight[2];
-    uint32_t position, print_initials, digits, five, white, dirty;
+    uint32_t id, line_spacing, spacing, x, x2, y, ascii, font, palette, ignore_width;
+    uint32_t timers, buffer, print, print2, centered, streak[2], colors[2];
+    uint32_t heading[2], prompt[4][2], time_suffix, cursor[2], highlight[2];
+    uint32_t digits, five, white;
 } a;
 
 constexpr uint32_t text_id = eq::game::CLSNEUT | eq::game::TYPTEXT | 0xa3;
@@ -146,7 +147,7 @@ int finish_wake(gsp_t *c)
 int finish(gsp_t *c)
 {
     native::hit(finished);
-    if (!call(c, a.dirty)) return 1;
+    inits_dirty(c);
     if (!c->z) return close_entry(c, true);
     if (!play(c, 0xcb + (player(c) != 0))) return 1;
     save(c, c->r[A4]);
@@ -180,16 +181,16 @@ bool press(gsp_t *c)
         native::hit(erased);
         r[A5] -= 8;
         gsp_wr(c, r[A5], 8, 0);
-        return call(c, a.print_initials);
+        return call_cpp<initials_string>(c);
     }
     if (r[A5] == r[A6]) return true;
     native::hit(typed);
     preview(c);
     r[A5] += 8;
-    if (!play(c, 0xb1) || !call(c, a.print_initials)) return false;
+    if (!play(c, 0xb1) || !call_cpp<initials_string>(c)) return false;
     if (r[A5] != r[A6]) return true;
     r[A9] = end_key;
-    return call(c, a.position);
+    return call_cpp<cursor_position>(c);
 }
 
 bool move(gsp_t *c, uint32_t stick)
@@ -201,14 +202,14 @@ bool move(gsp_t *c, uint32_t stick)
         native::hit(moved);
         if (!play(c, 0xc7 + (player(c) != 0))) return false;
     }
-    if (!call(c, a.position)) return false;
+    if (!call_cpp<cursor_position>(c)) return false;
     if (r[A9] == backspace || r[A9] == end_key)
         gsp_wr(c, r[A5], 8, 0);
     else if (r[A5] == r[A6])
         return true;
     else
         preview(c);
-    return call(c, a.print_initials);
+    return call_cpp<initials_string>(c);
 }
 
 int input_wake(gsp_t *c)
@@ -249,7 +250,7 @@ bool print_left(gsp_t *c, uint32_t string)
 
 bool message(gsp_t *c, uint32_t description)
 {
-    if (!call(c, a.setup, {{A2, description}})) return false;
+    if (!call_cpp<setup_message>(c, {{A2, description}})) return false;
     wr_word(c, a.id, text_id + player(c));
     const auto method = rd_long(c, c->r[A2]);
     const auto string = c->r[A2] + 32;
@@ -257,6 +258,7 @@ bool message(gsp_t *c, uint32_t description)
         c->r[A2] = string;
         return print_left(c, method == a.print ? a.buffer : string);
     }
+    if (method == a.centered) return call_cpp<print_centered_text>(c, {{A0, method}, {A2, string}, {A4, string}});
     return call(c, method, {{A0, method}, {A2, string}, {A4, string}});
 }
 
@@ -268,7 +270,7 @@ bool score(gsp_t *c, Screen screen, unsigned side)
         if (!message(c, a.prompt[3][side])) return false;
         wr_word(c, a.x, rd_word(c, a.x2) + 8);
         wr_word(c, a.spacing, 2);
-        return call(c, a.decimal, {{A0, rd_word(c, a.streak[side])}, {A1, 9999999}}) && call(c, a.copy) &&
+        return call_cpp<format_decimal_text>(c, {{A0, rd_word(c, a.streak[side])}, {A1, 9999999}}) && call_cpp<copy_formatted_text>(c) &&
                print_left(c, a.buffer);
     }
     wr_long(c, a.ascii, a.font);
@@ -276,7 +278,7 @@ bool score(gsp_t *c, Screen screen, unsigned side)
     wr_long(c, a.palette, a.colors[side]);
     wr_word(c, a.y, 16);
     wr_word(c, a.x, side ? 270 : 35);
-    if (!call_cpp<unpack_decimal>(c, {{A0, rd_long(c, a.timers + side * 32)}}) || !call(c, a.tenths)) return false;
+    if (!call_cpp<unpack_decimal>(c, {{A0, rd_long(c, a.timers + side * 32)}}) || !call_cpp<tenths_to_text>(c)) return false;
     wr_word(c, a.ignore_width, 0);
     wr_word(c, a.spacing, 0);
     if (!print_left(c, a.buffer)) return false;
@@ -295,7 +297,7 @@ template <Screen screen> int begin(gsp_t *c)
     wr_word(c, first + 24, 0);
     if (!message(c, a.heading[side])) return 1;
     wr_word(c, a.line_spacing, 13);
-    if (!message(c, a.prompt[static_cast<unsigned>(screen)][side]) || !call(c, a.grid) ||
+    if (!message(c, a.prompt[static_cast<unsigned>(screen)][side]) || !call_cpp<letter_grid>(c) ||
         !call_cpp<begin_table_object>(c, {{A0, a.cursor[side]}}))
         return 1;
     auto obj = r[A8];
@@ -307,11 +309,11 @@ template <Screen screen> int begin(gsp_t *c)
     if (!call_cpp<begin_table_object>(c, {{A0, a.highlight[side]}})) return 1;
     wr_long(c, r[A13] + eq::mproc::PDATA + 32, r[A8]);
     r[A9] = 0;
-    if (!call(c, a.position)) return 1;
+    if (!call_cpp<cursor_position>(c)) return 1;
     r[A4] = r[A5] = first;
     r[A6] = limit;
     wr_word(c, first, 'A');
-    if (!call(c, a.print_initials)) return 1;
+    if (!call_cpp<initials_string>(c)) return 1;
     r[A11] = 0;
     return tick(c, {0, 1792});
 }
@@ -334,6 +336,7 @@ bool register_initials_entry(const SymbolLookup &sym, std::string &error)
     bind_sound_effects(s);
     bind_voice_queue(s);
     bind_object_lists(s);
+    bind_score_tables(s);
     a = {s("PRCSLP"),
          s("HSTD::no_need_for_timer.wake"),
          s("HSTD::select_set.wake"),
@@ -342,7 +345,6 @@ bool register_initials_entry(const SymbolLookup &sym, std::string &error)
          s("__blk301#joytab"),
          s("__blk301#random_initials"),
          s("which_player"),
-         s("setup_message"),
          s("mess_objid"),
          s("mess_line_spacing"),
          s("mess_spacing"),
@@ -354,12 +356,10 @@ bool register_initials_entry(const SymbolLookup &sym, std::string &error)
          s("message_palette"),
          s("IGNORE_CHAR_WIDTH"),
          s("MATCH_TIMERS"),
-         s("val_to_dec_tenths_asc"),
-         s("dec_to_asc"),
-         s("copy_string"),
          s("message_buffer"),
          s("print_string"),
          s("print_string2"),
+         s("print_string_C2"),
          {s("p1oldwinstreak"), s("p2oldwinstreak")},
          {s("FNT9WHT2P"), s("FNT9RED_P")},
          {s("__blk301#enterinita_mess"), s("__blk301#enterinitb_mess")},
@@ -368,15 +368,11 @@ bool register_initials_entry(const SymbolLookup &sym, std::string &error)
           {s("__blk301#enterinit3_mes"), s("__blk301#enterinit4_mes")},
           {s("__blk301#enterinit7_mes"), s("__blk301#enterinit8_mes")}},
          s("__blk301#enterinit9_mes"),
-         s("draw_letter_grid"),
          {s("__blk301#cursor"), s("__blk301#cursor2")},
          {s("__blk301#hilite1"), s("__blk301#hilite2")},
-         s("new_cursor_pos"),
-         s("print_init_string"),
          s("digits_tbl"),
          s("FNT9_5"),
-         s("FNT9WHT_P"),
-         s("are_inits_dirty")};
+         s("FNT9WHT_P")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {{s("enter_initials_beaten"), begin<Screen::beaten>},
                                                           {s("enter_initials_streak"), begin<Screen::streak>},
                                                           {s("enter_initials_top_20"), begin<Screen::fastest_pin>},

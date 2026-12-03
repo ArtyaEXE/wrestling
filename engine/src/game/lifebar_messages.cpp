@@ -495,6 +495,8 @@ bool init_wrestler_life(gsp_t *c)
     return call(c, a.civanic);
 }
 
+} // namespace
+
 // init_rnd_life_data: life full again; the bar of a side that has won a round red.
 bool init_round_life(gsp_t *c)
 {
@@ -520,6 +522,7 @@ bool init_round_life(gsp_t *c)
     return true;
 }
 
+namespace {
 // clear_lifebar (a13): his life gone, the meter redrawn.
 bool clear_life(gsp_t *c)
 {
@@ -693,17 +696,22 @@ void bind_starting_health(const Symbols &s)
     a.timers = s("__blk201#timer_table");
 }
 
-bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
+void bind_round_life(const Symbols &s)
 {
-    const Symbols s{sym, error};
     bind_palette_allocation(s);
     bind_starting_health(s);
     a.meters = s("meter_data");
-    a.names = s("LIFEBAR::name_tbl");
-    a.rumble = s("royal_rumble");
     a.p1rounds = s("p1rounds");
     a.p2rounds = s("p2rounds");
     a.red_bar = s("FYL2RD_P");
+}
+
+bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_round_life(s);
+    a.names = s("LIFEBAR::name_tbl");
+    a.rumble = s("royal_rumble");
     a.super_palette = s("SUPER_P");
     a.size_bars = s("WHICH_SIZE_BAR");
     a.flash_flags = s("COMBO_FLASH_FLAG");

@@ -1,5 +1,7 @@
 // FIREWORK.ASM: the title celebration's explosions and flares, the drones knocked out, and the camera's pan around
 // the fireworks with the congratulations (calc_dxdy, move_camera, check_camera_position, print_congrats).
+#include "game/match_flow.h"
+#include "game/ladder_match.h"
 #include "game/text_render.h"
 #include "game/background.h"
 #include "game/crowd_tracks.h"
@@ -16,7 +18,7 @@ constexpr uint32_t kExplosionY = static_cast<uint32_t>(-260 - 48), kExplosionSou
 struct {
     uint32_t prcslp, sucide, tables, palettes, flare, flare2, fizzle, wakes[4], processes, world_x, world_y,
         ticks, dx, dy, targ_x, targ_y, final_x, final_y, p1x, p2x, p1y, p2y, pan_status, pan_down, points,
-        rumble, is_8_on_1, setups, strings, objid, pan_wakes[5];
+        rumble, setups, strings, objid, pan_wakes[5];
 } a;
 
 native::Probe explosion("animate_fwexp"), explosion_end("animate_fwexp: done"), flare("firework_flare"),
@@ -142,11 +144,14 @@ int flare_fizzle(gsp_t *c)
     return sleep(c, a.prcslp, 4, a.wakes[3]);
 }
 
+} // namespace
+
 // knockout_drones: the drone wrestlers' processes put to sleep for good.
-void knockout(gsp_t *c)
+
+void knockout_drones(gsp_t *c, uint32_t processes)
 {
     auto &r = c->r;
-    r[A9] = a.processes;
+    r[A9] = processes;
     for (;;) {
         r[A8] = ld(c, r[A9]);
         r[A9] += 32;
@@ -158,7 +163,6 @@ void knockout(gsp_t *c)
         wr_word(c, r[A8] + eq::mproc::PTIME, r[A14]);
     }
 }
-} // namespace
 
 // calc_dxdy: the camera's step a tick from p1 to p2 in `ticks` (a8-a11 kept).
 void camera_steps(gsp_t *c)
@@ -349,8 +353,7 @@ int pan_congratulate(gsp_t *c)
         native::hit(pan_rumble);
         r[A14] = 2;
     } else {
-        if (!call(c, a.is_8_on_1)) return 1;
-        if (c->c) native::hit(pan_8);
+        if (eight_on_one(c)) native::hit(pan_8);
         r[A14] = c->c ? 1 : 0;
     }
     {
@@ -430,7 +433,7 @@ bool register_fireworks(const SymbolLookup &sym, std::string &error)
     a.pan_down = s("pan_down");
     a.points = s("panning_points");
     a.rumble = s("royal_rumble");
-    a.is_8_on_1 = s("is_8_on_1");
+    bind_ladder_match(s);
     a.setups = s("__blk251#congrats_setup_tbl");
     a.strings = s("__blk251#congrats_str_tbl");
     a.objid = s("mess_objid");
@@ -446,7 +449,7 @@ bool register_fireworks(const SymbolLookup &sym, std::string &error)
         {a.wakes[1], flare_lit},
         {a.wakes[2], flare_frames},
         {a.wakes[3], flare_fizzle},
-        {s("knockout_drones"), [](gsp_t *c) { knockout(c); return returns(c); }},
+        {s("knockout_drones"), [](gsp_t *c) { knockout_drones(c, a.processes); return returns(c); }},
         {s("calc_dxdy"), [](gsp_t *c) { camera_steps(c); return returns(c); }},
         {s("move_camera"), [](gsp_t *c) { camera_move(c); return returns(c); }},
         {s("check_camera_position"), [](gsp_t *c) { camera_check(c); return returns(c); }},

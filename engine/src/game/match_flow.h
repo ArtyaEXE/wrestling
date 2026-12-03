@@ -3,6 +3,7 @@
 
 namespace wwf::game
 {
+void knockout_drones(gsp_t *c, uint32_t processes);
 void bind_round_times(const Symbols &s);
 bool store_round_time(gsp_t *c);
 bool store_total_match_time(gsp_t *c);

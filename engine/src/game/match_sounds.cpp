@@ -3,19 +3,24 @@
 #include "game/mproc.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
+#include <array>
 
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t wail, scream, no, choke, endless, round, sleep, die, swear, dummy, wake;
-    uint32_t push[5], shocking_wake, block, flame, blocked, pin_clips, pin_proc, pin_wake;
+    uint32_t wail, no, choke, endless, swear, dummy;
+    std::array<uint32_t, 5> push;
+} attacks;
+struct {
+    uint32_t scream, round, sleep, die, wake;
+    uint32_t shocking_wake, block, flame, blocked, pin_clips, pin_proc, pin_wake;
     uint32_t bone_clips, heard_proc, heard_wake, slam, rug, flame_clips;
 } sounds;
 
-int wail(gsp_t *c)
+bool wail(gsp_t *c)
 {
-    c->r[A1] = sounds.wail + rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM) * 16;
-    return call_cpp<play_sound_effect>(c, {{A0, rd_word(c, c->r[A1])}}) ? returns(c) : 1;
+    c->r[A1] = attacks.wail + rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM) * 16;
+    return call_cpp<play_sound_effect>(c, {{A0, rd_word(c, c->r[A1])}});
 }
 
 bool scream(gsp_t *c, uint32_t wrestler_process)
@@ -29,31 +34,31 @@ bool scream(gsp_t *c, uint32_t wrestler_process)
     return true;
 }
 
-int endless_voice(gsp_t *c, uint32_t process, uint32_t clips)
+bool endless_voice(gsp_t *c, uint32_t process, uint32_t clips)
 {
-    if (!call_cpp<stop_endless_sound>(c)) return 1;
+    if (!call_cpp<stop_endless_sound>(c)) return false;
     const auto wrestler = rd_word(c, process + eq::plyr::WRESTLERNUM);
-    if (!call_cpp<play_sound_effect>(c, {{A0, rd_word(c, clips + wrestler * 16)}})) return 1;
+    if (!call_cpp<play_sound_effect>(c, {{A0, rd_word(c, clips + wrestler * 16)}})) return false;
     c->r[A14] = gsp_srl(c, c->r[A14], 16);
-    wr_word(c, sounds.endless, c->r[A14]);
-    return returns(c);
+    wr_word(c, attacks.endless, c->r[A14]);
+    return true;
 }
 
 template<unsigned Index>
-int push_speech(gsp_t *c)
+bool push_speech(gsp_t *c)
 {
     auto &r = c->r;
-    r[A10] = sounds.push[Index];
+    r[A10] = attacks.push[Index];
     if (roll_chance(c, 500)) {
-        r[A14] = rd_word(c, sounds.swear);
+        r[A14] = rd_word(c, attacks.swear);
         set_result_flags(c, r[A14]);
         if (!r[A14]) {
-            if (!create(c, eq::game::RAZOR_SWEAR_PID, sounds.dummy)) return 1;
+            if (!create(c, eq::game::RAZOR_SWEAR_PID, attacks.dummy)) return false;
             auto index = draw_zero_to(c, rd_word(c, r[A10] - 16));
-            if (!call_cpp<play_sound_effect>(c, {{A0, rd_word(c, r[A10] + index * 16)}})) return 1;
+            if (!call_cpp<play_sound_effect>(c, {{A0, rd_word(c, r[A10] + index * 16)}})) return false;
         }
     }
-    return returns(c);
+    return true;
 }
 
 } // namespace
@@ -194,16 +199,62 @@ bool play_flame_sound(gsp_t *c)
     return call_cpp<play_sound_effect>(c, {{A0, clip}});
 }
 
+namespace {
+struct SoundAction {
+    const char *name;
+    MatchSoundAction play;
+    uint32_t address{};
+};
+SoundAction actions[] = {
+    {"DO_WAIL", wail},
+    {"DO_CHOKE", [](gsp_t *c) { return endless_voice(c, c->r[A13], attacks.choke); }},
+    {"DO_OTHERNONO", [](gsp_t *c) { return endless_voice(c, c->r[A13], attacks.no); }},
+    {"DO_NONO", [](gsp_t *c) { return endless_voice(c, rd_long(c, c->r[A13] + eq::plyr::ATTACH_PROC), attacks.no); }},
+    {"DO_BRET_PUSH", push_speech<0>}, {"DO_DOINK_PUSH", push_speech<1>}, {"DO_SHAWN_PUSH", push_speech<2>},
+    {"DO_RAZOR_PUSH", push_speech<3>}, {"DO_LEX_PUSH", push_speech<4>},
+};
+}
+
+MatchSoundAction match_sound_action(uint32_t target)
+{
+    for (const auto &action : actions)
+        if (action.address && action.address == target) return action.play;
+    return nullptr;
+}
+
+void bind_match_sound_actions(const Symbols &s)
+{
+    attacks.wail = s("WHICH_WAIL");
+    attacks.no = s("WHICH_NONO");
+    attacks.choke = s("WHICH_CHOKE");
+    attacks.endless = s("ENDLESS_SOUND");
+    attacks.swear = s("razor_swear_exists");
+    attacks.dummy = s("DUMMY_WAIT");
+    attacks.push = {s("BRET_WHICH"), s("DOINK_WHICH"), s("SHAWN_WHICH"), s("RAZOR_WHICH"), s("LEX_WHICH")};
+    for (auto &action : actions) action.address = s(action.name);
+    bind_sound_effects(s);
+    bind_endless_sound(s);
+    bind_process_lists(s);
+}
+
 bool register_match_sounds(const Symbols &s)
 {
-    sounds = {s("WHICH_WAIL"), s("WHICH_SCREAM"), s("WHICH_NONO"), s("WHICH_CHOKE"), s("ENDLESS_SOUND"),
-              s("RAND_START_2_3"), s("PRCSLP"), s("SUCIDE"), s("razor_swear_exists"),
-              s("DUMMY_WAIT"), s("DCSSOUND::DUMMY_WAIT.wake"),
-              {s("BRET_WHICH"), s("DOINK_WHICH"), s("SHAWN_WHICH"), s("RAZOR_WHICH"), s("LEX_WHICH")},
+    sounds = {s("WHICH_SCREAM"), s("RAND_START_2_3"), s("PRCSLP"), s("SUCIDE"), s("DCSSOUND::DUMMY_WAIT.wake"),
               s("DCSSOUND::MAYBE_SHOCKING.wake"), s("BLOCK_SOUNDS"), s("FLAME_HIT_SOUNDS"), s("WHICH_BLOCK_SPEECH"),
               s("WHICH_PIN_HIM"), s("PIN_HIM_PROC"), s("DCSSOUND::NO_NEED_TO_DO_NEXT_ONE.wake"),
               s("BONE_BREAK_SOUNDS"), s("DID_YOU_HEAR_THAT_PROC"), s("DCSSOUND::DID_YOU_HEAR_THAT_PROC.wake"),
               s("DOINK_WHICH_SLAM"), s("RAZOR_RUG_TABLE"), s("FLAME_SOUNDS")};
+    bind_match_sound_actions(s);
+    if (!s.error.empty()) return false;
+    for (const auto &action : actions) {
+        if (!gsp_native_register_entry(action.address, [](gsp_t *c) {
+                const auto play = match_sound_action(c->pc);
+                return play && play(c) ? returns(c) : 1;
+            }, action.name)) {
+            s.error = action.name;
+            return false;
+        }
+    }
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"DO_BLOCK_SND", sound_entry<play_block_impact>}, {"DO_FLAME_HIT_SND", sound_entry<play_flame_impact>},
         {"DO_BLOCKED", sound_entry<play_block_voice>},
@@ -216,14 +267,8 @@ bool register_match_sounds(const Symbols &s)
         {"DCSSOUND::NO_NEED_TO_DO_NEXT_ONE.wake", [](gsp_t *c) {
             return --c->r[A11] ? pin_prompt(c) : die(c, sounds.die);
         }},
-        {"DO_CHOKE", [](gsp_t *c) { return endless_voice(c, c->r[A13], sounds.choke); }},
-        {"DO_OTHERNONO", [](gsp_t *c) { return endless_voice(c, c->r[A13], sounds.no); }},
-        {"DO_NONO", [](gsp_t *c) {
-            return endless_voice(c, rd_long(c, c->r[A13] + eq::plyr::ATTACH_PROC), sounds.no);
-        }},
         {"DO_SCREAM", [](gsp_t *c) { return play_wrestler_scream(c) ? returns(c) : 1; }},
         {"MAKE_HIM_SCREAM", [](gsp_t *c) { return play_opponent_scream(c) ? returns(c) : 1; }},
-        {"DO_WAIL", wail},
         {"GOUGE_SOUND", [](gsp_t *c) {
             return call_cpp<play_sound_effect>(c, {{A0, 0xa9}}) ? returns(c) : 1;
         }},
@@ -234,9 +279,6 @@ bool register_match_sounds(const Symbols &s)
         {"DCSSOUND::DID_YOU_HEAR_THAT_PROC.wake", [](gsp_t *c) {
             return call_cpp<add_voice_if_silent>(c, {{A0, eq::sound::DID_YOU_HEAR_THAT}}) ? die(c, sounds.die) : 1;
         }},
-        {"DO_BRET_PUSH", push_speech<0>}, {"DO_DOINK_PUSH", push_speech<1>},
-        {"DO_SHAWN_PUSH", push_speech<2>}, {"DO_RAZOR_PUSH", push_speech<3>},
-        {"DO_LEX_PUSH", push_speech<4>},
         {"MAYBE_SHOCKING", [](gsp_t *c) {
             if (!call_cpp<play_sound_effect>(c, {{A0, 0x3e}})) return 1;
             return sleep(c, sounds.sleep, 92, sounds.shocking_wake);
@@ -250,11 +292,11 @@ bool register_match_sounds(const Symbols &s)
         {"VINCE_START_ROUND2_3", [](gsp_t *c) { return announce_next_round(c) ? returns(c) : 1; }}, {"MAYBE_HIGH_RISK", chance_comment<true>},
         {"MAYBE_TOUGH_ENOUGH", chance_comment<false>},
         {"DUMMY_WAIT", [](gsp_t *c) {
-            wr_word(c, sounds.swear, c->r[A14] = 1);
+            wr_word(c, attacks.swear, c->r[A14] = 1);
             return sleep(c, sounds.sleep, 60, sounds.wake);
         }},
         {"DCSSOUND::DUMMY_WAIT.wake", [](gsp_t *c) {
-            wr_word(c, sounds.swear, c->r[A14] = 0);
+            wr_word(c, attacks.swear, c->r[A14] = 0);
             c->z = 1;
             return die(c, sounds.die);
         }},

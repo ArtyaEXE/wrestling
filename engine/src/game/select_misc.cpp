@@ -1,5 +1,6 @@
 // SELECT.ASM: the match time for the pin speed table (calc_match_time_*), Howard's line when initials are entered
 // (howard_wins), the wrestler's name called on the select screen, the croutons, and GAME OVER (do_game_over).
+#include "game/ladder_match.h"
 #include "game/match_flow.h"
 #include "game/award_icons.h"
 #include "game/progress_ladder.h"
@@ -21,7 +22,7 @@ namespace G = eq::game;
 namespace P = eq::plyr;
 
 struct {
-    uint32_t match_time, end_time, start_time, timers, speech, is_final, winners, congrats, prcslp, sucide,
+    uint32_t match_time, end_time, start_time, timers, speech, winners, congrats, prcslp, sucide,
         next_queue, current_queue, which_speech, howard_wake, name_wake[3], positions, pictures, rr_loss,
         pstatus, gamstate, after_wipeout, generic, after_generic, objid, lines[2],
         words[2], over_wake[2], fade, fraction, attract;
@@ -123,8 +124,7 @@ int howard_wins(gsp_t *c)
     }
     native::hit(howard);
     r[A2] = a.winners;
-    if (!call(c, a.is_final)) return 1;
-    if (c->c) {
+    if (final_ladder_match(c)) {
         native::hit(howard_final);
         r[A2] = a.congrats;
     }
@@ -335,7 +335,7 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
     bind_process_lists(s);
     bind_round_times(s);
     a.speech = s("SPEECH_STARTED");
-    a.is_final = s("is_final_match");
+    bind_ladder_match(s);
     a.winners = s("NORMAL_WINNERS");
     a.congrats = s("SPECIAL_CONGRATS");
     bind_voice_queue(s);

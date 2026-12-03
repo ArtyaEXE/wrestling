@@ -34,7 +34,7 @@ struct {
     uint32_t master, defaults, damage_pending;
     uint32_t block_hit, block_hit_flail;
     uint32_t fall_back_tbl, hitonground_tbl, knockdwn_tbl, losebal_tbl;
-    uint32_t rndper, face_hit_process,
+    uint32_t face_hit_process,
         shaker2, head_hit2_tbl, knee_hit_tbl, quick_knee_tbl, knockdwn4_tbl, spin_head_tbl,
         jump_head_tbl, fall_back2_tbl, shn_combo_run_stomp, shn_run_stomp, dnk_belly, und_flying_butt_drop,
         lex_flying_ground_punch;
@@ -54,7 +54,7 @@ bool queue_face_hit(gsp_t *c)
 
 // wrestler_hit_special
 struct {
-    uint32_t delete_special_objlist, saltsplat_anim, splat_tbl, splat_tbl_end, head_hit2_sand_tbl,
+    uint32_t saltsplat_anim, splat_tbl, splat_tbl_end, head_hit2_sand_tbl,
         body_hit2_tbl;
 } obj;
 
@@ -395,8 +395,7 @@ bool hit_bigboot(gsp_t *c)
     r[A1] = my(c, P::PLYRMODE);
     bool drop = false;
     if (gsp_sub(c, r[A1], P::MODE_RUNNING, 0), c->z) {
-        if (!call(c, a.rndper, {{A0, 100}})) return false;
-        drop = !(!c->c && !c->z);  // jrhi #face
+        drop = !roll_chance(c, 100);  // jrhi #face
     } else if (gsp_sub(c, r[A1], P::MODE_INAIR, 0), c->z) {
         drop = true;
     }
@@ -1199,7 +1198,7 @@ bool splat(gsp_t *c, bool delete_from_list)
     r[A13] = r[A10];
     if (delete_from_list) {
         r[A0] = r[A13];
-        if (!call(c, obj.delete_special_objlist)) return false;
+        remove_collision_object(c);
         r[A14] = (rd_word(c, r[A13] + Sp::SP_ID) << 5) + obj.splat_tbl;
         if (static_cast<int32_t>(r[A14]) >= static_cast<int32_t>(obj.splat_tbl_end)) r[A14] = obj.splat_tbl;
         r[A0] = rd_long(c, r[A14]);
@@ -1493,7 +1492,8 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
          s("block_hit_flail"),
          s("fall_back_tbl"), s("hitonground_tbl"), s("__blk229#knockdwn"),
          s("__blk259#losebal")};
-    a.rndper = s("RNDPER");
+    bind_random(s);
+    bind_special_collision_lists(s);
     bind_process_lists(s);
     a.face_hit_process = s("PROC_FACE_HIT");
     bind_rope_commands(s);
@@ -1536,7 +1536,7 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     a.spdkik_head_tbl = s("__blk188#head_hit");
     a.spdkik2_fall_tbl = s("__blk203#fall_back");
     a.burn_tbl = s("burn_tbl");
-    obj = {s("delete_special_objlist"), s("saltsplat_anim"), s("__blk235#splat_tbl"),
+    obj = {s("saltsplat_anim"), s("__blk235#splat_tbl"),
            s("__blk235#splat_tbl_end"), s("head_hit2_sand_tbl"), s("body_hit2_tbl")};
     if (!error.empty()) return false;
     const std::tuple<const char *, Reaction> regs[] = {

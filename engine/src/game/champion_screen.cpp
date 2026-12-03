@@ -107,7 +107,7 @@ int wait_solo(gsp_t *c)
             return begin_screen_wipe(c, WipeCaller::champion_solo);
         for (auto reg : {A8, A9, A10})
             gsp_push(c, c->r[reg]);
-        if (!call(c, champ.cycle)) return 1;
+        if (!call_cpp<cycle_colours>(c)) return 1;
         for (auto reg : {A10, A9, A8})
             c->r[reg] = gsp_pop(c);
     }
@@ -116,7 +116,7 @@ int wait_solo(gsp_t *c)
 
 int wait_team(gsp_t *c)
 {
-    if (!find_other_process(c, G::CYCPID, ~0u) && !call(c, champ.cycle)) return 1;
+    if (!find_other_process(c, G::CYCPID, ~0u) && !call_cpp<cycle_colours>(c)) return 1;
     if (find_other_process(c, G::HI_INPUT_PID, ~0u) || find_other_process(c, G::HI_INPUT_PID + 1, ~0u))
         return sleep(c, champ.sleep, 1, champ.team_wait);
     if (eq::sys::RR_AWARD && rd_word(c, champ.rumble)) return return_to_match_flow(c, champ.next_team);
@@ -187,6 +187,7 @@ int start_champion_screen(gsp_t *c)
 bool register_champion_screen(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_score_tables(s);
     champ = {s("GAME_BEATEN"),
              s("GAMSTATE"),
              s("FADE_MASTER_VOL"),

@@ -17,7 +17,8 @@ int check_animation_callbacks()
     for (const char *target : {"DO_EYES", "create_bucket_salt", "BROKEN_ARM_BLOOD", "HIT_THE_MAT", "WALK_SOUND", "SMALL_RUN", "SMALL_BOUNCE",
                                "__blk373#setup_run", "MAYBE_BOUNCE_ROPE", "free_toss_check", "fix_bnc_flip", "spunch_delay", "HRTSEQ4::choose_2or4", "RZRSEQ4::choose_2or4",
                                "SHNSEQ4::choose_2or4", "__blk517#choose_2or4", "BAM_RISE_SOUND", "PROGRESS::start_smoke", "CREATE_FUJI",
-                               "DO_FUJI", "CREATE_URN", "CREATE_WATER"}) for (bool disabled : {false, true}) {
+                               "DO_FUJI", "CREATE_URN", "CREATE_WATER", "DO_WAIL", "DO_CHOKE", "DO_NONO", "DO_OTHERNONO",
+                               "DO_BRET_PUSH", "DO_DOINK_PUSH", "DO_SHAWN_PUSH", "DO_RAZOR_PUSH", "DO_LEX_PUSH"}) for (bool disabled : {false, true}) {
         sound_bench::Output sounds[2];
         for (auto *m : {&a, &b}) {
             auto sym = [&](const char *name) { return m->symbol(name); };
@@ -34,6 +35,8 @@ int check_animation_callbacks()
             c.r[A4] = script;
             wr_word(&c, c.r[A10], disabled ? 0x8000 : 0);
             wr_long(&c, c.r[A13] + eq::plyr::WHOIHIT, c.r[A13] + eq::mproc::SPRCSIZ);
+            if (std::string(target) == "DO_NONO")
+                wr_long(&c, c.r[A13] + eq::plyr::ATTACH_PROC, c.r[A13] + eq::mproc::SPRCSIZ);
             wr_word(&c, sym("no_debris"), disabled);
             wr_word(&c, sym("reduce_bog"), 0);
             wr_word(&c, script, eq::anim::ANI_CODE);

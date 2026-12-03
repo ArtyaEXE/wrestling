@@ -1,4 +1,5 @@
 // WRESTLE.ASM: between-round positioning, timers and process tables.
+#include "game/lifebar.h"
 #include "game/round_reset.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
@@ -11,7 +12,7 @@ namespace G = eq::game;
 namespace R = eq::ring;
 struct {
     uint32_t players, pieces, object_lists, starts[2], animations, hyper, tick, active;
-    uint32_t round, life, time, hits, announced, reduce, opponents, left, top;
+    uint32_t round, time, hits, announced, reduce, opponents, left, top;
 } data;
 
 template<bool (*F)(gsp_t *)> int entry(gsp_t *c) { return F(c) ? returns(c) : 1; }
@@ -200,7 +201,7 @@ bool reset_round(gsp_t *c)
     if (second) return true;
     r[A0] = gsp_add(c,rd_word(c,data.round),1,0);
     wr_word(c,data.round,r[A0]);
-    if (!call(c,data.life) || !call_cpp<reset_special_watchdogs>(c)) return false;
+    if (!call_cpp<init_round_life>(c) || !call_cpp<reset_special_watchdogs>(c)) return false;
     wr_word(c,data.time,9);
     wr_word(c,data.time+16,9);
     wr_word(c,data.time+32,0);
@@ -278,6 +279,7 @@ void bind_round_reset(const Symbols &s)
     bind_process_ptrs(s);
     bind_process_lists(s);
     bind_random(s);
+    bind_round_life(s);
     intro = {s("do_taunt"), s("__blk345#taunt_t"), s("HALT"), s("SUCIDE")};
     stances[0] = {s("bret_ani_init"), s("hrt_stand2_anim"), s("hrt_torso2_anim"), s("hrt_stand4_anim"), s("hrt_torso4_anim")};
     stances[1] = {s("razor_ani_init"), s("rzr_stand2_anim"), s("rzr_torso2_anim"), s("rzr_stand4_anim"), s("rzr_torso4_anim")};
@@ -288,7 +290,7 @@ void bind_round_reset(const Symbols &s)
     stances[6] = {s("doink_ani_init"), s("dnk_stand2_anim"), s("dnk_torso2_anim"), s("dnk_stand4_anim"), s("dnk_torso4_anim")};
     stances[7] = {s("lex_ani_init"), s("lex_stand2_anim"), s("lex_torso2_anim"), s("lex_stand4_anim"), s("lex_torso4_anim")};
     data = {s("process_ptrs"),s("wres0_objs"),s("obj_look"),{s("__blk432#team1_starts"),s("__blk432#team2_starts")},
-            s("__blk443#init_addr"),s("hyper_speed_on"),s("PCNT"),s("ACTIVE"),s("current_round"),s("init_rnd_life_data"),
+            s("__blk443#init_addr"),s("hyper_speed_on"),s("PCNT"),s("ACTIVE"),s("current_round"),
             s("match_time"),s("any_hits"),s("annc_rnd_winner_done"),s("reduce_bog"),s("NUM_OPPS"),s("WORLDTLX"),s("WORLDTLY")};
 }
 

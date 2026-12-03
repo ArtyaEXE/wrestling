@@ -1,4 +1,5 @@
 // FIREWORK.ASM and STORIES.ASM: the title celebration and the winner's illustrated story.
+#include "game/text_render.h"
 #include "game/crowd_tracks.h"
 #include "game/match_flow.h"
 #include "game/background.h"
@@ -17,13 +18,13 @@ namespace
 namespace G = eq::game;
 namespace D = eq::display;
 struct {
-    uint32_t fade, up, knock, fizzle, bog, crowd, flare;
+    uint32_t fade, up, processes, fizzle, bog, crowd, flare;
     uint32_t pan, camera, burst, sleep, after, dark;
     uint32_t white, pan_wake, burst_wake, cheer_wake, end_wake;
 } fire;
 struct {
     uint32_t status, choice, fade, flip, bg, mods, mugs;
-    uint32_t logos, belt, pages, style, setup, expand, buffer;
+    uint32_t logos, belt, pages, style, expand, buffer;
     uint32_t y, id, sleep, story, parent, after, print_after;
     uint32_t wipe_wake, leave, page_min, page_input, page_end;
 } story;
@@ -47,7 +48,7 @@ int light_flares(gsp_t *c)
                     G::PINHIM_ANIM_PID, G::REWIRE_PID, G::ZSHIFT_PID, G::GETUP_PID, G::FLASH_COMBO_PID,
                     G::FLASH_COMBO_PID + 1, G::CYCPID, G::FX_PID, G::ADD_INIT_PID, G::OVRHED_PID})
         if (!call_cpp<remove_process_class>(c, {{A0, id}})) return 1;
-    if (!call(c, fire.knock)) return 1;
+    knockout_drones(c, fire.processes);
     for (auto id : {G::CLSNEUT | G::TYPTEXT | G::SUBMES1, G::CLSNEUT | G::TYPNEUT | G::SUBMFRAME,
                     G::CLSNEUT | G::TYPNEUT | G::SUBLBAR, G::TYPTIMERDIGIT, G::TYPWWFICON, G::CLSDEAD, G::TYPPINHIM,
                     G::TYPPERFECT}) {
@@ -178,7 +179,7 @@ int draw_page(gsp_t *c)
         r[A0] = rd_long(c, r[A1]);
         r[A1] += 32;
         if (!r[A0]) return end_pages(c);
-        if (!call(c, story.expand) || !call(c, story.setup, {{A2, story.style}})) return 1;
+        if (!call(c, story.expand) || !call_cpp<setup_message>(c, {{A2, story.style}})) return 1;
         wr_word(c, story.y, r[A3]);
         r[A14] = G::TYPWCCOUNT;
         wr_word(c, story.id, r[A14]);
@@ -296,9 +297,10 @@ bool register_celebration(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_crowd_cheer(s);
+    bind_text_render(s);
     fire = {s("fade_down"),
             s("fade_up"),
-            s("knockout_drones"),
+            s("process_ptrs"),
             s("fizzle_flare"),
             s("reduce_bog"),
             s("crowd_process"),
@@ -325,7 +327,6 @@ bool register_celebration(const SymbolLookup &sym, std::string &error)
              s("SWWFBLT"),
              s("#wrestler_stories_table"),
              s("#story_line1_setup"),
-             s("setup_message"),
              s("decompress_string"),
              s("message_buffer"),
              s("mess_cursy"),

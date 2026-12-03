@@ -505,7 +505,10 @@ Next ani_code(gsp_t *c)
         ok = run_move(c, target);
     } else if (const auto sequence = sequence_callback(target)) ok = sequence(c);
     else if (const auto pose = ladder_pose_callback(target)) ok = pose(c);
-    else ok = call(c, target);
+    else if (const auto sound = match_sound_action(target)) {
+        const Frame frame(c);
+        ok = sound(c);
+    } else ok = call(c, target);
     r[A10] = restore_register(c);
     return ok ? Next::Cmd : Next::Exit;
 }
@@ -2457,6 +2460,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     bind_animation_checks(s);
     bind_sequence_callbacks(s);
     bind_ladder_pose_effects(s);
+    bind_match_sound_actions(s);
     bind_held_controls(s);
     bind_process_lists(s);
     bind_process_ptrs(s);

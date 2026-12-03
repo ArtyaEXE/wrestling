@@ -1,4 +1,5 @@
 // SELECT.ASM: join and continue prompts, score qualification and entry into wrestler selection.
+#include "game/high_scores.h"
 #include "game/match_flow.h"
 #include "game/cmos.h"
 #include "game/text_render.h"
@@ -17,7 +18,7 @@ struct {
     uint32_t sleep, die, status, old_status, info, waiting, message_id;
     uint32_t digits, yellow, insert, start;
     uint32_t del_icons, auto_init, auto_string, counter, buyin, rr_loss;
-    uint32_t processes, active, blow_out, game_over, no_pin, cycle;
+    uint32_t processes, active, blow_out, game_over, no_pin;
     uint32_t match_round, timers, streaks, find_level[2], tables[2], entry[2], input[2];
     uint32_t clock, clock_digits, matches, howard;
     uint32_t wake_initials[2], wake_join[2], wake_active[2];
@@ -295,7 +296,7 @@ bool select_initials_pending(gsp_t *c, bool resume)
     if (resume && !has_process(c, eq::game::CYCPID)) {
         if (c->stop || !has_process(c, id)) return false;
         const auto object = c->r[A8], info = c->r[A9], player = c->r[A10];
-        if (!call(c, screen.cycle, {}, 4)) return false;
+        if (!call_cpp<cycle_colours>(c, {}, 4)) return false;
         c->r[A8] = object;
         c->r[A9] = info;
         c->r[A10] = player;
@@ -306,6 +307,7 @@ bool select_initials_pending(gsp_t *c, bool resume)
 bool register_select_messages(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_score_tables(s);
     bind_award_totals(s);
     bind_voice_queue(s);
     bind_ladder_match(s);
@@ -320,7 +322,7 @@ bool register_select_messages(const SymbolLookup &sym, std::string &error)
               s("WF_INSERT"), s("WF_START"),
               s("del_bonus_icons"), s("auto_init"), s("auto_str"), s("buyin_counter"), s("buyin_text"),
               s("rr_loss"), s("cursor_procs"), s("active_flag"), s("blow_out"), s("do_game_over"),
-              s("no_pin_check"), s("do_that_cycle"), s("current_round"), s("MATCH_TIMERS"), s("p1oldwinstreak"),
+              s("no_pin_check"), s("current_round"), s("MATCH_TIMERS"), s("p1oldwinstreak"),
               {s("FIND_HIGH_TABLE_LEVEL"), s("FIND_LOW_TABLE_LEVEL")}, {s("STREAK_TAB"), s("PIN_SPEED_TAB")},
               {s("enter_initials_streak"), s("enter_initials_top_20")}, {s("do_entry"), s("do_entry_time")},
               s("select_clock"), s("clock_digits"), s("total_matches"), s("DONE_HOWARD"),

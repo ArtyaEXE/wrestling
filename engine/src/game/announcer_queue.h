@@ -22,6 +22,11 @@ void reset_voice_queue(gsp_t *c);
 bool add_voice(gsp_t *c);
 bool add_voice_if_silent(gsp_t *c);
 bool announce_rope_bounce(gsp_t *c);
+bool start_getup_comment(gsp_t *c);
+void bind_getup_comment(const Symbols &s);
+using MatchSoundAction = bool (*)(gsp_t *);
+MatchSoundAction match_sound_action(uint32_t target);
+void bind_match_sound_actions(const Symbols &s);
 bool register_match_sounds(const Symbols &s);
 bool register_announcer_queue(const SymbolLookup &sym, std::string &error);
 }

@@ -1,4 +1,5 @@
 // GETUP.ASM selects a wrestler's recovery time. WRESTLE2.ASM controls the running recovery meter.
+#include "game/announcer_queue.h"
 #include "game/getup_meter.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
@@ -6,7 +7,7 @@
 namespace wwf::game {
 namespace {
 namespace P = eq::plyr;
-uint32_t slide_offscreen, recovery_table;
+uint32_t slide_offscreen, recovery_table, getup_comment;
 native::Probe already_set("getup time: existing timer"), delayed("getup time: delayed meter"),
     speech("getup time: speech callback"), silent("getup time: silent attack");
 native::Probe idle("getup control: no recovery time"), dizzy("getup control: dizzy"), absent("getup control: no meter"),
@@ -58,7 +59,9 @@ bool set_getup_time(gsp_t *c)
             set_result_flags(c, r[A0]);
             if (r[A0]) {
                 native::hit(speech);
-                if (!call(c, r[A0])) return false;  // TODO(6.3): engine audio op
+                if (r[A0] == getup_comment) {
+                    if (!call_cpp<start_getup_comment>(c)) return false;
+                } else if (!call(c, r[A0])) return false;
             } else native::hit(silent);
         }
     }
@@ -68,6 +71,8 @@ bool set_getup_time(gsp_t *c)
 
 void bind_getup_time(const Symbols &s)
 {
+    bind_getup_comment(s);
+    getup_comment = s("MAYBE_GIDDUP");
     recovery_table = s("__blk185#hit_table");
 }
 

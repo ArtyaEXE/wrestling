@@ -2876,7 +2876,7 @@ CORR = {
         ('rc push last kept', "        wr_word(c, a.damage_pending, r[A0] = 0);\n        c->z = 1;\n    }\n    return collis_off(c);", "        r[A0] = 0;\n        c->z = 1;\n    }\n    return collis_off(c);", 'push on the last point'),
         ('rc push speed 7', "    away_x(c, 0x00080000u);", "    away_x(c, 0x00070000u);", 'push on the last point'),
         ('rc push attacker moves', "    wr_long(c, r[A10] + P::OBJ_XVEL, r[A0] = 0);  // the attacker stops", "    r[A0] = 0;", 'push on the last point'),
-        ('rc boot run always drop', "        drop = !(!c->c && !c->z);  // jrhi #face", "        drop = true;  // jrhi #face", 'reactions: face hit'),
+        ('rc boot run always drop', "        drop = !roll_chance(c, 100);  // jrhi #face", "        roll_chance(c, 100);\n        drop = true;  // jrhi #face", 'reactions: face hit'),
         ('rc boot no scream', "            if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !call(c, a.do_scream)) return false;", "            if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2)) return false;", 'reactions: face hit'),
         ('rc drop speed 2', "    away_x(c, 0x00030000u);\n    return collis_off(c);\n}\n\n// AMODE knee", "    away_x(c, 0x00020000u);\n    return collis_off(c);\n}\n\n// AMODE knee", 'drop kick knocks back'),
         ('rc knee no slow', "        wr_long(c, r[A10] + P::OBJ_XVEL, r[A0]);\n    }\n    return collis_off(c);\n}\n\n// Knees", "    }\n    return collis_off(c);\n}\n\n// Knees", 'reactions: still alive'),

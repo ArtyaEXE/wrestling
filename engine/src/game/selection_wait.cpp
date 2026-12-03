@@ -1,4 +1,5 @@
 // SELECT.ASM: the selection-screen parent and the pin-time check after a match.
+#include "game/high_scores.h"
 #include "game/display.h"
 #include "game/match_flow.h"
 #include "game/background.h"
@@ -16,7 +17,7 @@ struct {
     uint32_t sleep, waiting, active, old_players, exit_now;
     uint32_t status, saved_status, game_state, rumble, display_on, speech, fade;
     uint32_t flip, modules, background, matches, tune, tiles, timeout, rr_loss, cursor_count;
-    uint32_t cursor, first_cursor, blink, total, round, timers, low_table, scores, check, entered;
+    uint32_t cursor, first_cursor, blink, total, round, timers, low_table, scores, entered;
     uint32_t wake_screen, wake_active, wake_final, wake_initials, screen_return, pin_return;
 } scene;
 native::Probe activeWait("select: main wait: a tick"), finalWait("select: main wait: the final 30 ticks"),
@@ -136,7 +137,7 @@ int check_pin(gsp_t *c)
     get_process_ptr(c);
     c->r[A11] = scene.low_table;
     wr_long(c, c->r[A13] + 0x190, scene.low_table);
-    if (!call(c, scene.check, {{A0, rd_long(c, scene.timers + c->r[A8] * 32)}, {A3, 0}, {A8, scene.scores}})) return 1;
+    if (!call_cpp<check_score>(c, {{A0, rd_long(c, scene.timers + c->r[A8] * 32)}, {A3, 0}, {A8, scene.scores}})) return 1;
     if (c->z) return finish_pin_check(c);
     const auto player = c->r[A10];
     if (!rd_long(c, scene.entered + player * 48)) {
@@ -175,6 +176,7 @@ int check_match_pin_time(gsp_t *c) { return check_pin(c); }
 bool register_selection_wait(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_score_tables(s);
     bind_background_scene(s);
     bind_credit_panel(s);
     bind_sound_port(s);
@@ -185,7 +187,7 @@ bool register_selection_wait(const SymbolLookup &sym, std::string &error)
              s("dpageflip"), s("BAKMODS"), s("__blk199#plyrsel_mod"), s("match_cnt"), s("wmania_tune"),
              s("display_croutons"), s("time_out"), s("rr_loss"), s("cursor_procs"), s("player_cursor"),
              s("kp_p1cursor"), s("blink_rndper"), s("total_matches"), s("current_round"), s("MATCH_TIMERS"),
-             s("FIND_LOW_TABLE_LEVEL"), s("PIN_SPEED_TAB"), s("CHECK_SCORE"), s("entered_inits"),
+             s("FIND_LOW_TABLE_LEVEL"), s("PIN_SPEED_TAB"), s("entered_inits"),
              s("SELECT::__blk199.not_rr.wake"), s("SELECT::waitloop.wake"), s("SELECT::__blk199.final_waitloop.wake"),
              s("SELECT::are_we_waiting3.wake"), s("display_croutons"), s("calc_match_time_1")};
     bind_screen_wipe(s, WipeCaller::select, "select_screen", "SELECT::select_screen.after_wipeout", select_wiped);

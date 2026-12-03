@@ -17,7 +17,7 @@ constexpr uint32_t kInits = 64;  // HS_INITS: after the long score
 
 struct {
     uint32_t buffer, work, ascii, space, spacing, ignore, x, y, palette, z, starting, not_blank;
-    uint32_t copy_special, concat, concat_rom, print_r, print_c, bad_audit;
+    uint32_t copy_special, print_r, print_c, bad_audit;
     uint32_t font18, osgemd, wsf14, score_pal, rank_pal, gold, blue, spear, initials_and, barbutt, bar_pal, dot,
         names, croutons, icon_dot, dot_text, zero_text, shadow, setup_back, cycle, cycpid, blue_cycle, ruby,
         cycle_table[2], shadow_parent;
@@ -173,16 +173,16 @@ bool tenths_to_text(gsp_t *c)
     set_result_flags(c, r[A3]);
     save_register(c, r[A3]);
     r[A0] = r[A1];
-    bool ok = call_cpp<format_decimal_text>(c, {{A1, 1000}}) && call_cpp<copy_formatted_text>(c) && call(c, a.concat_rom, {{A4, a.dot_text}});
+    bool ok = call_cpp<format_decimal_text>(c, {{A1, 1000}}) && call_cpp<copy_formatted_text>(c) && call_cpp<append_rom_text>(c, {{A4, a.dot_text}});
     if (ok) {
         r[A3] = restore_register(c);
         r[A0] = r[A3];
         set_result_flags(c, r[A0]);
         if (c->z) {
             native::hit(tenths_zero);
-            ok = call(c, a.concat_rom, {{A4, a.zero_text}});
+            ok = call_cpp<append_rom_text>(c, {{A4, a.zero_text}});
         } else
-            ok = call_cpp<format_decimal_text>(c, {{A1, 10}}) && call(c, a.concat);
+            ok = call_cpp<format_decimal_text>(c, {{A1, 10}}) && call_cpp<append_formatted_text>(c);
     }
     if (!ok) return false;
     r[SP] += 6 * 32;
@@ -492,8 +492,6 @@ void bind_score_rows(const Symbols &s)
     a.starting = s("starting_num");
     a.not_blank = s("not_blank");
     a.copy_special = s("special_copy");
-    a.concat = s("concat_string");
-    a.concat_rom = s("concat_rom_string");
     a.print_r = s("print_string_R");
     a.print_c = s("print_string_C");
     a.bad_audit = s("BAD_AUD");

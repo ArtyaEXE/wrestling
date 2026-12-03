@@ -84,7 +84,7 @@ bool flash_move_screen(gsp_t *c)
 struct Addr {
     uint32_t get_opp_plyrmode, round_award, hold_reversal, opponent, punch, power_punch, power_kick, ignore, endless;
     uint32_t walk, climb, bounce, woosh, teammate_pin, raise_arm, pin;
-    uint32_t offsets, ground_target, restore_control, restart_animation;
+    uint32_t offsets, ground_target, restore_control, restart_animation, setup_comment;
 } A;
 
 std::unordered_map<uint32_t, const Chain *> chains;
@@ -136,6 +136,7 @@ void nz(gsp_t *c, uint32_t v)
 
 bool call_move_routine(gsp_t *c, uint32_t address)
 {
+    if (address == A.setup_comment) return call_cpp<move_comment<MoveComment::setup>>(c);
     if (address == A.woosh) return call_cpp<play_block_woosh>(c);
     if (address == A.walk) return call_cpp<execute_walk>(c);
     if (address == A.climb) return call_cpp<climb_turnbuckle>(c);
@@ -441,6 +442,7 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
     bind_pins(s);
     bind_turnbuckle(s);
     bind_rope_commentary(s);
+    bind_move_comments(s);
     bind_award_icons(s);
     bind_endless_sound(s);
     bind_input_durations(s);
@@ -452,7 +454,8 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
          s("get_punch_dtime"),s("get_powerp_dtime"),s("get_powerk_dtime"),s("ck_ignore"),s("FIND_AND_KILL_ENDLESS"),
          s("execute_walk"),s("climb_turnbuckle"),s("bounce_off_ropes"),s("BLOCK_WOOSH"),
          s("ck_teammate_pin"),s("raisearm_check"),s("can_pin"),
-         s("set_target_offsets"),s("tgt_ground"),s("drone_change_back"),s("change_anim1a")};
+         s("set_target_offsets"),s("tgt_ground"),s("drone_change_back"),s("change_anim1a"),
+         s("CALL_SETUP")};
     if (!error.empty()) return false;
     for (const Chain &k : kChains) chains[k.addr] = &k;
     for (const Prog &p : kProgs) progs[p.addr] = &p;

@@ -124,6 +124,9 @@ def witnesses(report,obs,edges):
         'orientation_cursors': [(33, 'ani_faceup'), (34, 'ani_facedown'), (50, 'ani_face'),
                                 (82, 'ani_oppoffset'), (85, 'ani_setoppfacing'), (106, 'ani_xflip_opp'),
                                 (109, 'ani_xflip_tbl'), (112, 'ani_set_opp_xvel'), (129, 'ani_opp_face')],
+        'attachment_cursors': [(9, 'ani_attach'), (10, 'ani_detach'), (18, 'ani_attachz'),
+                               (68, 'ani_waithitopp'), (80, 'ani_setoppmode'), (81, 'ani_clroppmode'),
+                               (105, 'ani_setopp_plyrmode'), (113, 'ani_set_attach')],
     }
     for group, commands in groups.items():
         for code, cmd in commands:

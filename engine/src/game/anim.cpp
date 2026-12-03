@@ -760,20 +760,31 @@ bool ani_if_butcount_lt(gsp_t *c, AnimationCursor &anim)
     return branch_on_button_count(c, anim, true);
 }
 // 10: the link (both ways) undone; the one held, if a puppet or attached, falls to the ground.
-Next ani_detach(gsp_t *c)
+struct DetachedWrestler {
+    uint32_t held, backlink, mode;
+};
+
+DetachedWrestler detach_wrestler(gsp_t *c, uint32_t wrestler)
 {
-    uint32_t *r = c->r;
-    if ((r[A1] = rd_long(c, r[A13] + P::ATTACH_PROC)) != 0) {
-        wr_long(c, r[A13] + P::ATTACH_PROC, r[A0] = 0);
-        if ((r[A2] = rd_long(c, r[A1] + P::ATTACH_PROC)) == r[A13]) {
-            wr_long(c, r[A1] + P::ATTACH_PROC, 0);
-            r[A14] = rd_word(c, r[A1] + P::PLYRMODE);
-            if (r[A14] == P::MODE_PUPPET || r[A14] == P::MODE_PUPPET2 || r[A14] == P::MODE_ATTACHED)
-                wr_word(c, r[A1] + P::PLYRMODE, r[A14] = P::MODE_ONGROUND);
-        }
+    const auto held = rd_long(c, wrestler + P::ATTACH_PROC);
+    if (!held) return {};
+    wr_long(c, wrestler + P::ATTACH_PROC, 0);
+    const auto backlink = rd_long(c, held + P::ATTACH_PROC);
+    if (backlink != wrestler) return {held, backlink, 0};
+
+    wr_long(c, held + P::ATTACH_PROC, 0);
+    auto mode = gsp_rd(c, held + P::PLYRMODE, 16);
+    if (mode == P::MODE_PUPPET || mode == P::MODE_PUPPET2 || mode == P::MODE_ATTACHED) {
+        mode = P::MODE_ONGROUND;
+        wr_word(c, held + P::PLYRMODE, mode);
     }
-    save_pc(c);
-    return Next::Cmd1;
+    return {held, backlink, mode};
+}
+
+bool ani_detach(gsp_t *c, AnimationCursor &anim)
+{
+    detach_wrestler(c, anim.wrestler);
+    return true;
 }
 
 // 117 (attack type, ticks): an attack is started (its type; it lasts so many ticks, 30 if none given).
@@ -930,19 +941,18 @@ Next ani_inc_combo_count(gsp_t *c)
     return Next::Cmd1;
 }
 // 18 (x and y offset, z offset): where the one held is.
-Next ani_attachz(gsp_t *c)
+bool ani_attachz(gsp_t *c, AnimationCursor &anim)
 {
-    wr_long(c, c->r[A13] + P::ATTACH_XOFF, c->r[A0] = arg_long(c));
-    set_field(c, P::ATTACH_ZOFF, c->r[A0] = arg_word(c));
-    save_pc(c);
-    return Next::Cmd1;
+    wr_long(c, anim.wrestler + P::ATTACH_XOFF, anim.addr(c));
+    wr_word(c, anim.wrestler + P::ATTACH_ZOFF, anim.unsigned_word(c));
+    return true;
 }
 // 68: the animation waits for its hit (MODE_WAITHITOPP).
-Next ani_waithitopp(gsp_t *c)
+bool ani_waithitopp(gsp_t *c, AnimationCursor &anim)
 {
-    set_field(c, P::ANIMODE, c->r[A14] = field(c, P::ANIMODE) | N::MODE_WAITHITOPP);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto mode = anim.wrestler + P::ANIMODE;
+    wr_word(c, mode, gsp_rd(c, mode, 16) | N::MODE_WAITHITOPP);
+    return true;
 }
 // 110 (x, y, z velocities): the one held (or else the one hit) thrown: y as is, x and z by our facing.
 bool ani_setoppvels(gsp_t *c, AnimationCursor &anim)
@@ -1051,20 +1061,21 @@ bool ani_ifnohitblock(gsp_t *c, AnimationCursor &anim)
     return branch_on_word(c, anim, P::HITBLOCKER, 0xffffu, false);
 }
 // 80 / 81 (mode bits): bits of the held one's animation mode set / cleared (if anyone is held, holding anyone).
-Next opp_mode(gsp_t *c, bool set)
+bool opp_mode(gsp_t *c, AnimationCursor &anim, bool set)
 {
-    uint32_t *r = c->r;
-    wr_long(c, r[A10] + kPc, r[A14] = r[A4] + 16);
-    if ((r[A0] = rd_long(c, r[A13] + P::ATTACH_PROC)) == 0) return Next::Cmd;
-    if ((r[A14] = rd_long(c, r[A0] + P::ATTACH_PROC)) == 0) return Next::Cmd;
-    r[A1] = rd_word(c, r[A0] + P::ANIMODE);
-    r[A14] = rd_word(c, r[A4]);
-    r[A1] = set ? r[A1] | r[A14] : r[A1] & ~r[A14];
-    wr_word(c, r[A0] + P::ANIMODE, r[A1]);
-    return Next::Cmd;
+    const auto args = anim.pc;
+    anim.pc += 16;
+    wr_long(c, anim.slot + kPc, anim.pc);
+    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
+    if (!held || !rd_long(c, held + P::ATTACH_PROC)) return true;
+    const auto address = held + P::ANIMODE;
+    const auto mode = gsp_rd(c, address, 16);
+    const auto mask = gsp_rd(c, args, 16);
+    wr_word(c, address, set ? mode | mask : mode & ~mask);
+    return true;
 }
-Next ani_setoppmode(gsp_t *c) { return opp_mode(c, true); }
-Next ani_clroppmode(gsp_t *c) { return opp_mode(c, false); }
+bool ani_setoppmode(gsp_t *c, AnimationCursor &anim) { return opp_mode(c, anim, true); }
+bool ani_clroppmode(gsp_t *c, AnimationCursor &anim) { return opp_mode(c, anim, false); }
 // 106: the held one's image flips (linked both ways).
 bool ani_xflip_opp(gsp_t *c, AnimationCursor &anim)
 {
@@ -1217,14 +1228,12 @@ bool ani_ifnot_rptcount(gsp_t *c, AnimationCursor &anim)
     return if_rptcount(c, anim, false);
 }
 // 113: linked both ways to the one hit.
-Next ani_set_attach(gsp_t *c)
+bool ani_set_attach(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A0] = rd_long(c, r[A13] + P::WHOIHIT);
-    wr_long(c, r[A13] + P::ATTACH_PROC, r[A0]);
-    wr_long(c, r[A0] + P::ATTACH_PROC, r[A13]);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto victim = rd_long(c, anim.wrestler + P::WHOIHIT);
+    wr_long(c, anim.wrestler + P::ATTACH_PROC, victim);
+    wr_long(c, victim + P::ATTACH_PROC, anim.wrestler);
+    return true;
 }
 // 13 (y speed): bounces up.
 bool ani_bounce(gsp_t *c, AnimationCursor &anim)
@@ -1328,23 +1337,21 @@ bool ani_xflip_tbl(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 105 (mode): the held one's mode (not a dead one's).
-Next ani_setopp_plyrmode(gsp_t *c)
+bool ani_setopp_plyrmode(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A0] = arg_word(c);
-    save_pc(c);
-    r[A11] = rd_long(c, r[A13] + P::ATTACH_PROC);
-    if ((r[A14] = rd_long(c, r[A11] + P::ATTACH_PROC)) != r[A13]) return Next::Cmd;
-    if ((r[A14] = rd_word(c, r[A11] + P::PLYRMODE)) == P::MODE_DEAD) return Next::Cmd;
-    wr_word(c, r[A11] + P::PLYRMODE, r[A0]);
-    return Next::Cmd;
+    const auto requested = anim.unsigned_word(c);
+    wr_long(c, anim.slot + kPc, anim.pc);
+    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
+    if (rd_long(c, held + P::ATTACH_PROC) == anim.wrestler &&
+        gsp_rd(c, held + P::PLYRMODE, 16) != P::MODE_DEAD)
+        wr_word(c, held + P::PLYRMODE, requested);
+    return true;
 }
 // 9 (x and y offset): where the one held is.
-Next ani_attach(gsp_t *c)
+bool ani_attach(gsp_t *c, AnimationCursor &anim)
 {
-    wr_long(c, c->r[A13] + P::ATTACH_XOFF, c->r[A0] = arg_long(c));
-    save_pc(c);
-    return Next::Cmd1;
+    wr_long(c, anim.wrestler + P::ATTACH_XOFF, anim.addr(c));
+    return true;
 }
 // 28 (ticks): the frame holds so long.
 Next ani_pause(gsp_t *c)
@@ -1361,7 +1368,18 @@ Next ani_loop(gsp_t *c)
     uint32_t *r = c->r;
     for (const auto score : {A.p1rounds, A.p2rounds}) {
         r[A0] = rd_word(c, score);
-        if (!gsp_sub(c, r[A0], 2, 0)) return ani_detach(c);
+        if (gsp_sub(c, r[A0], 2, 0)) continue;
+        const auto detached = detach_wrestler(c, r[A13]);
+        // The legacy loop still publishes the detach routine's scratch values.
+        r[A1] = detached.held;
+        if (detached.held) {
+            r[A0] = 0;
+            r[A2] = detached.backlink;
+            if (detached.backlink == r[A13])
+                r[A14] = c->fe[0] ? gsp_sext(detached.mode, c->fs[0]) : detached.mode;
+        }
+        save_pc(c);
+        return Next::Cmd1;
     }
     r[A14] = field(c, P::STATUS_FLAGS);
     set_result_flags(c, r[A14]);

@@ -863,10 +863,6 @@ std::vector<CallbackOrigin> write_origins(CXCursor c, const std::vector<CXCursor
     if (c.kind == CXCursor_CallExpr) {
         const auto n = name(ref);
         const auto num_args = clang_Cursor_getNumArguments(c);
-        if (source == "engine/src/game/anim.cpp" && owner == "ani_superslave2" &&
-            n == "operator()" && num_args == 4 && clang_Cursor_getNumArguments(ref) == 3 &&
-            name(clang_getCursorReferenced(unwrap(clang_Cursor_getArgument(c, 0)))) == "part")
-            append("measure-pose", clang_Cursor_getArgument(c, 2), clang_getCursorType(clang_Cursor_getArgument(ref, 1)));
         if (n == "bind_screen_wipe" && num_args == 5 &&
             id(ref).rfind("c:@N@wwf@N@game@F@bind_screen_wipe#", 0) == 0)
             append("wipe-return", clang_Cursor_getArgument(c, 4), clang_getCursorType(clang_Cursor_getArgument(ref, 4)));

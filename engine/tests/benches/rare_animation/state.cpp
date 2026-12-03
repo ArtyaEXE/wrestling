@@ -24,7 +24,7 @@ constexpr struct { int16_t count, threshold; } comparisons[] = {
     {-32768, 32767}, {32767, -32768}, {-32768, -32768}, {32767, 32767},
     {-10, -10}, {-9, -10}, {-11, -10}, {-1, 0}, {0, -1}, {0, 0}, {1, 1}, {21, 22},
 };
-constexpr unsigned conditional_branches[] = {29, 45, 70, 72, 74, 75, 83, 88, 89, 90, 91, 119, 120};
+constexpr unsigned conditional_branches[] = {29, 45, 46, 70, 72, 74, 75, 83, 88, 89, 90, 91, 119, 120};
 constexpr unsigned continuations[] = {0, 1, 17, 25, 32, 43, 47, 60, 61, 62, 118};
 constexpr unsigned held_orientation[] = {82, 85, 106, 109, 112, 129};
 }
@@ -56,14 +56,14 @@ int check_state()
     for (unsigned id : {26,55,105,66,0,9,42,47,54,72,124,125,19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115,
                         5,12,15,16,21,49,51,58,97,104,107,127,128,29,45,70,83,88,89,90,91,1,17,32,
                         33,34,50,82,106,109,10,18,68,80,81,113,11,20,28,73,84,
-                        4,6,7,14,98,99,114,117,35,37,41,74,75,77,31,57,100,122})
+                        4,6,7,14,98,99,114,117,35,37,41,74,75,77,31,57,100,122,46,64,69,79,102})
     for (unsigned mask = 0; mask < 96; ++mask) {
         const bool continuation = std::find(std::begin(continuations), std::end(continuations), id)
                                   != std::end(continuations);
         const bool uses_held = std::find(std::begin(held_orientation), std::end(held_orientation), id)
                                != std::end(held_orientation);
-        const bool uses_link = uses_held || id == 10 || id == 11 || id == 80 || id == 81 ||
-                               id == 105 || id == 111 || id == 113;
+        const bool uses_link = uses_held || id == 10 || id == 11 || id == 63 || id == 64 || id == 79 ||
+                               id == 80 || id == 81 || id == 105 || id == 111 || id == 113;
         uint32_t scratch = 0;
         if (id == 70 || id == 105 || id == 106 || id == 109 || id == 112 || id == 129) scratch = 1u << A11;
         if (id == 10) scratch = 1u << A2;
@@ -200,6 +200,8 @@ int check_state()
                 const auto third = opponent + eq::mproc::SPRCSIZ;
                 wr_long(&c, fighter + P::ATTACH_PROC, link == 0 ? 0u : opponent);
                 wr_long(&c, opponent + P::ATTACH_PROC, link == 2 ? fighter : link == 3 ? third : 0u);
+                if ((id == 64 || id == 79) && link == 0)
+                    wr_long(&c, P::ATTACH_PROC, 0);  // The backlink read for a null address lands in video RAM.
             }
             if (id == 11 || id == 111) {
                 wr_word(&c, fighter + P::ANIMODE, mask & 64 ? 0 : 1u << N::MODE_KEEPATTACHED_BIT);
@@ -349,6 +351,10 @@ int check_state()
             auto wide = [&](uint32_t value) { wr_long(&c,pos,value); pos += 32; };
             const bool literal_zero = id == 0 && (mask & 1);
             word(literal_zero ? 0u : 0x8000u | id);
+            const auto pose_ticks = mask & 32 ? 19u : 7u;
+            const bool mutual_link = ((mask / 4) % 4) == 2;
+            const auto secondary_script = table + 640;
+            constexpr uint32_t slide_speed = 0x0003f027u;
             std::optional<bool> expected_branch;
             switch (id) {
             case 4: word(mask & 8 ? P::MODE_HEADHOLD : P::MODE_RUNNING); break;
@@ -361,6 +367,31 @@ int check_state()
                 wide(0x003c0019u + mask);
                 break;
             case 17: case 32: wide(alternate); break;
+            case 46: {
+                const auto trial = mask / 16;
+                const bool from_right = mask & 4;
+                const bool apron = trial == 3 || trial == 4;
+                const bool fence = trial == 5;
+                const auto line = sym(apron ? (from_right ? "vln_right_matedge" : "vln_left_matedge")
+                                            : fence ? (from_right ? "vln_left_fence" : "vln_right_fence")
+                                                    : (from_right ? "vln_left_rope" : "vln_right_rope"));
+                const auto z = rd_word(&c, line + 16) + 10;
+                const auto line_x = rd_word(&c, line + 64 + 16 * 10);
+                const auto delta = (trial == 2 || trial == 4) ? 31u : 5u;
+                const auto target_x = apron && !from_right ? line_x - delta : line_x + delta;
+                const auto range = trial == 4 && !from_right ? 16000u : 12u;
+                wr_word(&c, fighter + P::ANIMODE, trial == 0 ? 0 : N::MODE_STATUS);
+                wr_word(&c, fighter + P::INRING, apron || fence);
+                wr_word(&c, fighter + P::OBJ_ZPOSINT, fence ? 0 : z);
+                wr_word(&c, opponent + P::OBJ_ZPOSINT, z);
+                wr_word(&c, opponent + P::OBJ_XPOSINT, target_x);
+                wr_word(&c, fighter + P::OBJ_XPOSINT, from_right ? target_x + 90 : target_x - 90);
+                wr_long(&c, fighter + P::WHOIHIT, opponent);
+                wr_long(&c, fighter + P::OBJ_XVEL, 0x6543);
+                word(range); wide(slide_speed); wide(alternate);
+                expected_branch = trial == 0 || trial == 2 || trial == 4;
+                break;
+            }
             case 21:
                 word(word_value);
                 word(mask & 8 ? 0xfff8u : 11u);
@@ -457,20 +488,61 @@ int check_state()
                 wide(alternate);
                 expected_branch = ((mask & 4) == 0) == (id == 90);
                 break;
-            case 124: wide(image); wide(0xff528134u + mask); word(mask-32); break;
+            case 69: wide(mask & 16 ? 0 : image); word(mask-32); break;
+            case 124: wide(mask & 16 ? 0 : image); wide(0xff528134u + mask); word(mask-32); break;
             case 36: word(mask%8); break;
             case 59: word(mask%5); break;
-            case 63: {
-                const auto row = table + 640, held_image = row + 640;
-                wr_long(&c,table+32*(mask%9),row);
-                const auto sample = row + 80*(mask%3);
-                wr_long(&c,sample,held_image); wr_long(&c,held_image,0x28173042);
+            case 63: case 79: {
+                const auto row = table + 640, held_image = image + 1536;
+                const auto holder_image = image + 512, holder_primary = image + 1024;
+                const auto speed = mask & 16 ? 320u : 192u;
+                wr_long(&c, table + 32 * (mask % 9), row);
+                const auto sample = row + 80 * (mask % 3);
+                wr_long(&c, sample, image + 64);
+                wr_long(&c, image + 64, held_image);
                 wr_word(&c,sample+32,mask-40); wr_word(&c,sample+48,40-mask); wr_word(&c,sample+64,mask&1);
+                wr_word(&c, fighter + P::ANI_SPEED, speed);
+                wr_word(&c, fighter + P::OBJ_CONTROL, mask & 32 ? eq::display::M_FLIPH : 0);
+                wr_word(&c, fighter + P::FACING_DIR, mask & 16 ? G::MOVE_RIGHT : G::MOVE_LEFT);
+                if (id == 79) {
+                    wr_long(&c, image, holder_image);
+                    wr_long(&c, fighter + P::CUR_FRAME, holder_primary);
+                    wr_long(&c, opponent + P::CUR_FRAME, 0x28173042);
+                    for (auto frame : {holder_image, holder_primary, held_image}) {
+                        wr_word(&c, frame - 16, mask & 1 ? 2 : 1);
+                        wr_word(&c, frame, 112 + (frame - image) / 64);
+                        wr_word(&c, frame + 32, frame == held_image ? 9u : 0xfffau);
+                        wr_word(&c, frame + 48, 4 + (frame - image) / 256);
+                        wr_word(&c, frame + 0xf0, 136);
+                        wr_word(&c, frame + 0xf0 + 32, frame == holder_image ? 13 : 5);
+                        wr_word(&c, frame + 0xf0 + 48, 0xfffbu);
+                    }
+                    word(pose_ticks); wide(image);
+                }
                 wide(table); word(mask%3); break;
+            }
+            case 64: {
+                wr_long(&c, table + 32 * (mask % 9), mask & 16 ? 0 : secondary_script);
+                unsigned child_frame = secondary_script;
+                if (mask & 32) {
+                    wr_word(&c, child_frame, 0x8000u | 98u);
+                    wr_word(&c, child_frame + 16, 0xffecu);
+                    child_frame += 32;
+                }
+                wr_word(&c, child_frame, 5);
+                wr_long(&c, child_frame + 16, image);
+                wr_long(&c, opponent + P::CUR_FRAME, 0x24681357);
+                wide(table);
+                break;
             }
             case 65: word(0x723e + mask); break;
             case 87: wide(sym("SUCIDE")); for (unsigned i=0;i<4;++i) word(mask+i); break;
             case 111: word(mask%5 - 2); break;
+            case 102:
+                wr_word(&c, fighter + P::OBJ_CONTROL, mask & 16 ? eq::display::M_FLIPH : 0);
+                word(mask % 5); word(4 - mask % 5);
+                word(mask & 4 ? N::ATM_CLOSEST : 1u - N::ATM_CLOSEST);
+                break;
             case 50: case 19: case 129: word(mask%3 ? mask : -4); break;
             case 82: {
                 const auto row = table + 32 * (mask % 9);
@@ -523,7 +595,8 @@ int check_state()
             // A literal zero jumps to the empty handler within the interpreter block.
             const unsigned expected_visits = m == &orig && !literal_zero ? 1u : 0u;
             if (!ok || visits != expected_visits) {
-                std::fprintf(stderr,"animation %u mask %u visits %u fault %08x\n",id,mask,visits,c.fault_pc);
+                std::fprintf(stderr, "animation %u mask %u visits %u stop %d pc %08x sp %08x fault %08x\n",
+                             id, mask, visits, c.stop, c.pc, c.r[SP], c.fault_pc);
                 return m==&orig ? 2 : 1;
             }
             if ((id == 107 || id == 51) && (mask & 16)) {
@@ -557,6 +630,21 @@ int check_state()
                 return 1;
             if (id == 84 && mask >= 80 && rd_word(&c, sym("life_data") + L::PLT_LIFE) != 0)
                 return 1;
+            if (id == 46) {
+                const auto velocity = *expected_branch ? 0x6543u : mask & 4 ? 0u - slide_speed : slide_speed;
+                if (rd_long(&c, fighter + P::OBJ_XVEL) != velocity) return 1;
+            }
+            if (id == 64) {
+                const auto frame = mutual_link && !(mask & 16) ? 0x12345678u : 0x24681357u;
+                if (rd_long(&c, opponent + P::CUR_FRAME) != frame) return 1;
+            }
+            if (id == 79) {
+                const auto ticks = mutual_link ? (pose_ticks * (mask & 16 ? 320u : 192u)) >> 8 : 0x6a73u;
+                const auto frame = mutual_link ? image + 1536 : 0x28173042u;
+                if (rd_long(&c, command_pc) != script + 112 || rd_word(&c, count) != ticks ||
+                    rd_long(&c, opponent + P::CUR_FRAME) != frame)
+                    return 1;
+            }
             if (id == 98) {
                 const auto bound = static_cast<int16_t>(repeat);
                 const auto chosen = gsp_rd(&c, fighter + P::RPT_COUNT, 16);

@@ -3,6 +3,8 @@ from build_env import ROOT, run
 from moves import classify, group, tables, xmoves
 from linked_moves import compare
 from evidence import bind_return_dispatch, indirect_summary, potential_paths
+from flows import Flow, code_lines, flow_signature, prove_storage_flows
+from dataclasses import replace
 import shutil
 import hashlib
 
@@ -302,6 +304,31 @@ def check_return_paths():
                                                      template_patterns_with_indexed_calls=0)
 
 
+def check_storage_paths():
+    path = 'engine/src/test.cpp'
+    flow = Flow((path,), r'\bslot\b', '', 'reviewed setter and invocation',
+                (('hook', path, 'run', 'slot'),))
+    files = {path: code_lines('void run() { slot(); }\nvoid set() { slot = first; }')}
+    flow = replace(flow, signature=flow_signature(flow, files)[0])
+
+    def prove(sources, missing=(), code=files):
+        site = dict(family='indirect-call', usr='main', owner='run', operand='slot', location=path+':1:14',
+                    status='unknown')
+        report = dict(link=dict(missing_compile_commands=[]), units=[dict(ast_ok=True)], sites=[site], gaps=[],
+                      callback_sources={'hook': sources},
+                      open_callback_sources={'hook': missing} if missing else {})
+        prove_storage_flows((flow,), code, report)
+        potential_paths(report, {'main'}, {})
+        return site['status'], report['potential_indirect_edges']
+
+    source = (path+':2:14', 'first')
+    assert prove([source]) == ('possible', {'first': path+':1:14'})
+    assert prove([source, (path+':2:14', 'new_target')])[0] == 'possible'
+    assert prove([source], missing=(path+':2:14',)) == ('unknown', {})
+    assert prove([source], code={path: [*files[path], 'void replace() { slot = other; }']}) == ('unknown', {})
+    assert prove([source], code={path: [*files[path], *code_lines('// slot = ignored;')]})[0] == 'possible'
+
+
 def tests(build, env, report):
     assert classify('SOUND',{'SOUND'}, {'SOUND'})=='game-command'
     assert classify('NEW',{'NEW'},{'NEW'})=='unknown'
@@ -314,6 +341,7 @@ def tests(build, env, report):
     check_ast(build, env)
     check_registration_paths()
     check_return_paths()
+    check_storage_paths()
     programs=tables((build/'xlat/moves.inc').read_text())
     address=next(iter(programs))
     owner,rep,body,offset=programs[address]

@@ -777,6 +777,144 @@ bool CallbackSources::resolve(CXCursor expression, CallbackTargets &targets, CXT
     return false;
 }
 
+// Sources of callback values that are copied into mutable storage. The audit
+// joins these typed values to consumers only after checking the storage flow.
+struct CallbackOrigin {
+    string group;
+    CXCursor value;
+    CXType type;
+};
+
+void append_field(std::vector<CallbackOrigin> &origins, const string &group, CXCursor row, CXType record_type,
+                  const string &field_name)
+{
+    const auto fields = aggregate_fields(clang_getTypeDeclaration(record_type));
+    for (size_t i = 0; i < fields.size(); ++i) {
+        if (name(fields[i]) != field_name) continue;
+        const auto type = clang_getCanonicalType(clang_getCursorType(fields[i]));
+        auto value = column_value(row, i, fields.size(), false);
+        if (clang_Cursor_isNull(value) && aggregate_initializer(row).kind == CXCursor_InitListExpr &&
+            children(aggregate_initializer(row)).size() <= i) {
+            const auto defaults = children(fields[i]);
+            const auto init = std::find_if(defaults.begin(), defaults.end(),
+                                          [](CXCursor c) { return clang_isExpression(c.kind); });
+            if (init != defaults.end()) value = *init;
+            else return;  // Empty aggregate field is value-initialized to null.
+        }
+        origins.push_back({group, value, type});
+        return;
+    }
+    origins.push_back({group, clang_getNullCursor(), {}});
+}
+
+std::vector<CallbackOrigin> table_origins(CXCursor declaration, const string &source)
+{
+    const auto n = name(declaration);
+    string group, field;
+    if (source == "engine/src/game/anim.cpp" && n == "scripts") group = "animation-callbacks", field = "invoke";
+    if (source == "engine/src/game/anim.cpp" && n == "kCommands") group = "animation-commands";
+    if (source == "engine/src/game/drone.cpp" && n == "bindings") group = "drone-script", field = "handler";
+    if (source == "engine/src/game/match_sounds.cpp" && n == "actions") group = "match-sound", field = "play";
+    if (source == "engine/src/game/reactions.cpp" && n == "regs") group = "reactions", field = "fn";
+    if (source.rfind("build/", 0) == 0 && fs::path(source).filename() == "moves.inc" && n == "kProgs")
+        group = "generated-move", field = "shared_action";
+    if (group.empty()) return {};
+
+    const auto type = clang_getCanonicalType(clang_getCursorType(declaration));
+    const auto element = clang_getArrayElementType(type);
+    const auto initializer = unwrap(clang_Cursor_getVarDeclInitializer(declaration));
+    const auto rows = children(initializer);
+    if (type.kind != CXType_ConstantArray || initializer.kind != CXCursor_InitListExpr ||
+        static_cast<long long>(rows.size()) != clang_getArraySize(type))
+        return {{group, clang_getNullCursor(), {}}};
+
+    std::vector<CallbackOrigin> origins;
+    for (auto row : rows) {
+        if (group == "animation-commands") {
+            const auto entry = unwrap(column_value(row, 1, 2, true));
+            const auto ctor = clang_getCursorReferenced(entry);
+            if (ctor.kind != CXCursor_Constructor || name(clang_getCursorSemanticParent(ctor)) != "CommandEntry" ||
+                clang_Cursor_getNumArguments(ctor) != 2) {
+                origins.push_back({group, clang_getNullCursor(), {}});
+                continue;
+            }
+            const auto param = clang_Cursor_getArgument(ctor, 0);
+            const auto callback = clang_getCanonicalType(clang_getCursorType(param));
+            const auto args = clang_getPointeeType(callback);
+            const auto slot = clang_getNumArgTypes(args) == 1 ? "animation-legacy" : "animation-direct";
+            origins.push_back({slot, clang_Cursor_getArgument(entry, 0), callback});
+        } else if (group == "reactions") {
+            const auto value = column_value(row, 1, 2, true);
+            append_field(origins, group, value, clang_getCanonicalType(clang_getCursorType(value)), field);
+        } else {
+            append_field(origins, group, row, element, field);
+        }
+    }
+    return origins;
+}
+
+std::vector<CallbackOrigin> write_origins(CXCursor c, const std::vector<CXCursor> &children, CXCursor ref,
+                                         const string &source, const string &owner)
+{
+    std::vector<CallbackOrigin> origins;
+    auto append = [&](const string &group, CXCursor value, CXType type) {
+        origins.push_back({group, value, clang_getCanonicalType(type)});
+    };
+    if (c.kind == CXCursor_CallExpr) {
+        const auto n = name(ref);
+        const auto num_args = clang_Cursor_getNumArguments(c);
+        if (source == "engine/src/game/anim.cpp" && owner == "ani_superslave2" &&
+            n == "operator()" && num_args == 4 && clang_Cursor_getNumArguments(ref) == 3 &&
+            name(clang_getCursorReferenced(unwrap(clang_Cursor_getArgument(c, 0)))) == "part")
+            append("measure-pose", clang_Cursor_getArgument(c, 2), clang_getCursorType(clang_Cursor_getArgument(ref, 1)));
+        if (n == "bind_screen_wipe" && num_args == 5 &&
+            id(ref).rfind("c:@N@wwf@N@game@F@bind_screen_wipe#", 0) == 0)
+            append("wipe-return", clang_Cursor_getArgument(c, 4), clang_getCursorType(clang_Cursor_getArgument(ref, 4)));
+        if (source == "engine/src/core_machine.cpp" && num_args == 2) {
+            if (n == "set_dma_draw" && id(ref).rfind("c:@N@wwf@N@game@F@set_dma_draw#", 0) == 0)
+                append("display-dma", clang_Cursor_getArgument(c, 0), clang_getCursorType(clang_Cursor_getArgument(ref, 0)));
+            if (n == "set_input_words" && id(ref).rfind("c:@N@wwf@N@native@F@set_input_words#", 0) == 0)
+                append("board-input", clang_Cursor_getArgument(c, 0), clang_getCursorType(clang_Cursor_getArgument(ref, 0)));
+        }
+        if (source == "engine/src/core_machine.cpp" && n == "operator=" && num_args == 2) {
+            const auto lhs = unwrap(clang_Cursor_getArgument(c, 0));
+            const auto type = clang_getCanonicalType(clang_getCursorType(lhs));
+            if (name(clang_getTypeDeclaration(type)) == "gsp_call_profile" &&
+                name(clang_getCursorReferenced(lhs)) == "call_profile") {
+                const auto rhs = clang_Cursor_getArgument(c, 1);
+                append_field(origins, "profile-record", rhs, type, "record");
+            }
+        }
+        if (source == "engine/src/game/moves.cpp" && owner == "register_w" && n == "operator=" && num_args == 2) {
+            const auto lhs = unwrap(clang_Cursor_getArgument(c, 0));
+            if (name(clang_getCursorReferenced(lhs)) == "handlers") {
+                const auto rhs = clang_Cursor_getArgument(c, 1);
+                const auto list = clang_getCanonicalType(clang_getCursorType(rhs));
+                const auto pair = clang_Type_getTemplateArgumentAsType(list, 0);
+                const auto pointer = clang_Type_getTemplateArgumentAsType(pair, 1);
+                const auto rows = initializer_list_rows(rhs, pair);
+                if (rows.empty()) origins.push_back({"fighter-mode", clang_getNullCursor(), {}});
+                for (const auto row : rows) append("fighter-mode", column_value(row, 1, 2, true), pointer);
+            }
+        }
+    }
+    if (c.kind == CXCursor_BinaryOperator && children.size() == 2 &&
+        clang_getCursorBinaryOperatorKind(c) == CXBinaryOperator_Assign) {
+        const auto lhs = unwrap(children.front());
+        const auto member = clang_getCursorReferenced(lhs);
+        const auto n = name(member);
+        const auto record = name(clang_getCursorSemanticParent(member));
+        if (member.kind == CXCursor_FieldDecl && function_pointer(clang_getCanonicalType(clang_getCursorType(member)))) {
+            string group;
+            if (record == "Machine" && (n == "dma_draw" || n == "sound_byte" || n == "vram_read")) group = n;
+            if (record == "gsp_block_profile" && (n == "started" || n == "observe")) group = "profile-" + n;
+            if (record == "gsp" && n == "trace" && owner != "gsp_reset") group = "cpu-trace";
+            if (!group.empty()) append(group, children[1], clang_getCursorType(member));
+        }
+    }
+    return origins;
+}
+
 struct Scan {
     fs::path root;
     std::map<CXFile,string> paths;
@@ -879,6 +1017,21 @@ struct Scan {
             emit(reg==15 ? "stack-register" : "register-index", constant ? std::to_string(reg) : "dynamic");
         }
         auto ref = clang_getCursorReferenced(c);
+        if (!template_pattern) {
+            const auto origins = c.kind == CXCursor_VarDecl ? table_origins(c, source) :
+                                 write_origins(c, v, ref, source, owner);
+            for (const auto &origin : origins) {
+                CallbackTargets targets;
+                const bool complete = function_pointer(origin.type) &&
+                                      callbacks.resolve(origin.value, targets, origin.type);
+                for (const auto &[target, function] : targets) {
+                    emit("callback-source", origin.group, target);
+                    if (!clang_Cursor_isNull(function.lambda)) walk_lambda_body(function.lambda, target);
+                    walk_specialization(function.function);
+                }
+                if (!complete) emit("callback-source-open", origin.group);
+            }
+        }
         if (c.kind == CXCursor_MemberRefExpr && name(clang_getCursorSemanticParent(ref))=="gsp") {
             string n=name(ref);
             if (n=="r") emit("register-file",n);

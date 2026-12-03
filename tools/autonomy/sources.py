@@ -93,6 +93,9 @@ def analyze(build, env, report):
     report['units'] = []
     known_tables = {'kSteps','kProgs','kChains','kJEntries','kMovePlaybacks','kMoveSounds'}
     generated = set()
+    project_files = set()
+    callback_sources = defaultdict(set)
+    open_callback_sources = defaultdict(set)
     edges = defaultdict(set)
     concrete_calls = defaultdict(set)
     with ThreadPoolExecutor(max_workers=6) as pool:
@@ -111,6 +114,14 @@ def analyze(build, env, report):
                 path, ln, col, owner, key, kind, detail, target = line.split('\t')
                 if kind=='include':
                     if path.startswith('build/'): generated.add(path)
+                    if path.startswith('engine/'): project_files.add(path)
+                    continue
+                if kind in ('callback-source', 'callback-source-open'):
+                    location = f'{path}:{ln}:{col}'
+                    if kind == 'callback-source':
+                        callback_sources[detail].add((location, target))
+                    else:
+                        open_callback_sources[detail].add(location)
                     continue
                 family = kind
                 if kind == 'concrete-template-call':
@@ -155,6 +166,9 @@ def analyze(build, env, report):
                 if family == 'forwarded-registration':
                     unique[site]['evidence'] = 'callback argument forwarded unchanged from the registry wrapper'
     report['generated_includes']=sorted(generated)
+    report['linked_project_files']=sorted(project_files | {u['source'] for u in report['units']})
+    report['callback_sources']={group: sorted(rows) for group,rows in callback_sources.items()}
+    report['open_callback_sources']={group: sorted(rows) for group,rows in open_callback_sources.items()}
     for p in sorted(generated):
         if not p.endswith(('/moves.inc','/eq.h')):
             gaps.append(dict(location=p,reason='generated include; table semantics require classification'))

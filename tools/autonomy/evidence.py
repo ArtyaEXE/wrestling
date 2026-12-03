@@ -176,6 +176,9 @@ def potential_paths(report, roots, edges):
         if site['family'] == 'return-indirect-call' and 'target_set' in site:
             for target in report['return_dispatch_targets'][site['target_set']]:
                 indirect[site['usr']].append(dict(site, family='resolved-indirect-call', callee_usr=target))
+        if 'storage_flow' in site:
+            for target in report['storage_dispatch_targets'][site['storage_flow']]:
+                indirect[site['usr']].append(dict(site, family='resolved-indirect-call', callee_usr=target))
     parents={r:None for r in roots}
     queue=deque(sorted(roots))
     while queue:

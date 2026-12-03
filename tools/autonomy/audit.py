@@ -9,6 +9,7 @@ import tempfile
 
 from build_env import ROOT, build, environment, run
 import evidence
+from flows import bind_storage_flows
 import moves
 import plan
 import sources
@@ -48,6 +49,7 @@ def audit(folder, out, check_only=False):
     edges=sources.analyze(folder,env,report)
     evidence.bind_registry_dispatch(report)
     evidence.bind_return_dispatch(report)
+    bind_storage_flows(report)
     report['cpp_indirect_summary']=evidence.indirect_summary(report['sites'])
     evidence.witnesses(report,obs,edges)
     asm=moves.analyze(folder,report,obs)

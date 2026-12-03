@@ -13,6 +13,7 @@
 #include "game/match_roster.h"
 #include "game/ropes.h"
 #include "game/animation_motion.h"
+#include "game/lockup.h"
 #include "game/progress_ladder.h"
 #include "game/animation_checks.h"
 #include "game/sequence_handlers.h"
@@ -67,6 +68,7 @@ struct Addr {
         royal_rumble, pstatus, num_opps, final_ptr, xxx_dead_anim,
         dam_mult, any_hits, bonus_mess, firstatt_mess, vln_left_rope, vln_right_rope,
         vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence, run_anims, flung_run, slowmo;  // set after the rest
+    LockupHandlers lockup;
 } A;
 
 using native::Probe;
@@ -1257,8 +1259,7 @@ bool ani_clear_combo_count(gsp_t *c, AnimationCursor &anim)
         c->r[A0] = 0;
         set_result_flags(c, 0);
         const auto resume = start ? A.combo_start_resume : A.combo_end_resume;
-        gsp_trap(c, 29, resume);
-        if (!gsp_run_until(c, c->pc, resume)) return false;
+        if (!try_complete_lockup(c, A.lockup, resume) && !run_legacy_lockup(c, resume)) return false;
         victim = c->r[A0];
     }
     if (start) {
@@ -2661,6 +2662,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
          s("round_tickcount"),
          s("PCNT"), s("__blk480#ok"), s("__blk480#ok2")};
     bind_animation_motion(s);
+    A.lockup = bind_lockup(s);
     bind_animation_checks(s);
     bind_sequence_callbacks(s);
     bind_ladder_pose_effects(s);

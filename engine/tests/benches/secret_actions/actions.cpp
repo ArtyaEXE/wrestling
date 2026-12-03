@@ -208,7 +208,7 @@ int check_actions()
                     accepted+=entry==rd_long(&c,table) && c.c;
                 }
             }
-            if (control && (explicit_leap_calls() - leap_calls_before != (projected_diagnostic ? 1u : 2u) ||
+            if (control && (explicit_leap_calls() - leap_calls_before != (trap_hook ? 1u : 2u) ||
                             (trap_hook && port.cpu.r[A3] != 0x212))) {
                 std::fprintf(stderr, "Bret control %u did not pass the leap height or preserve the trap's change\n", scenario);
                 return 1;

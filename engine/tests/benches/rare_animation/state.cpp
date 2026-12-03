@@ -54,7 +54,7 @@ int check_state()
     if (!initialize_ring_lines(&orig.cpu, {lookup, error})) return 2;
     const auto initial = orig.ram;
     unsigned cases = 0, waits = 0, branches = 0, bytes = 0, children = 0, video_landings = 0, missing_victims = 0;
-    unsigned pin_timer_writes = 0, skipped_announcers = 0;
+    unsigned pin_timer_writes = 0, skipped_announcers = 0, direct_lockups = 0;
     unsigned mismatches = 0;
     unsigned branch_outcomes[131][2]{};
     unsigned wait_outcomes[131][2]{};
@@ -185,7 +185,7 @@ int check_state()
                 wr_long(&c,fighter+P::WHOIHIT,mask&4 ? opponent : 0);
                 wr_word(&c,sym("PCNT"),0x4627+mask);
                 log_entries=&diagnostics[m==&port];
-                if (!gsp_native_register(sym("ERRORLOG"),1,diagnostic,"missing combo victim")) return 2;
+                if (!(mask & 32) && !gsp_native_register(sym("ERRORLOG"),1,diagnostic,"missing combo victim")) return 2;
             }
             if (id==111)
                 std::fill(m->fb.begin(),m->fb.end(),0x5aa5);
@@ -693,7 +693,16 @@ int check_state()
             if (id == 30) c.call_profile = &profile;
             c.pc = entry;
             gsp_push(&c,done);
+            const auto traps = c.traps, dispatches = c.sync_dispatches;
             gsp_run(&c,20000);
+            if (id == 115) {
+                const bool missing = mask % 3 == 0 && !(mask & 4);
+                if (c.traps != traps + missing) return 1;
+                if (m == &port && missing && (mask & 32)) {
+                    if (c.sync_dispatches != dispatches) return 1;
+                    ++direct_lockups;
+                }
+            }
             c.call_profile = nullptr;
             const bool ok = !c.stop && c.pc == done && gsp_native_find(done)->calls == 1;
             c.trace = nullptr;
@@ -940,7 +949,8 @@ int check_state()
     }
     std::printf("%u animation scripts matched, %u retained PCs and %u branch frames\n",cases,waits,branches);
     std::printf("%u children, %u sound bytes, %u landings writing bitmap memory\n",children,bytes,video_landings);
-    std::printf("%u missing combo victims reached the diagnostic handler\n",missing_victims);
+    std::printf("%u missing combo victims used the diagnostic hook and %u completed directly\n", missing_victims, direct_lockups);
     std::printf("%u LOOP low-memory timer writes and %u active announcers skipped\n",pin_timer_writes,skipped_announcers);
-    return pin_timer_writes && skipped_announcers && waits && branches && children && bytes && video_landings && missing_victims ? 0 : 2;
+    return pin_timer_writes && skipped_announcers && waits && branches && children && bytes && video_landings &&
+           missing_victims && direct_lockups ? 0 : 2;
 }

@@ -4,6 +4,7 @@
 #include <optional>
 #include "game/combat_rules.h"
 #include "game/animation_motion.h"
+#include "game/lockup.h"
 #include "game/award_icons.h"
 #include "game/climb.h"
 #include "game/holds.h"
@@ -138,7 +139,8 @@ struct Addr {
     uint32_t offsets, ground_target, restore_control, restart_animation, setup_comment, mark_arm;
     uint32_t flip, health, adjust_health, upper_animation, fire_punch, pin_victim, palette, rope, sound;
     uint32_t replace, salt, puppet, chance, combo, eight, attached, reversal, reversal_message, bam_position;
-    uint32_t pin_escape, bad_trap, bad_trap_29, error_log;
+    uint32_t pin_escape;
+    LockupHandlers lockup;
 } A;
 
 std::unordered_map<uint32_t, const Chain *> chains;
@@ -270,14 +272,8 @@ bool select_button_action(gsp_t *c, const Step &step)
 bool report_missing_chain_mode(gsp_t *c, uint32_t end)
 {
     hit(p_lockup);
-    // The release ROM's badtrap29 restores the saved registers and status after a no-op ERRORLOG.
-    // A debugger hook, replacement vector or pending interrupt can observe the original trap frame.
-    constexpr uint32_t trap_29_vector = 0xffffffe0u - 29 * 32;
-    if (gsp_rd(c, trap_29_vector, 32) != A.bad_trap_29 || gsp_irq_ready(c) ||
-        gsp_native_find(A.bad_trap_29) || gsp_native_find(A.bad_trap) || gsp_native_find(A.error_log))
-        return jump(c, end);
-    ++c->traps;
-    return true;
+    // The fallback executes the original TRAP and the chain's tail RETS.
+    return try_complete_lockup(c, A.lockup, c->pc) || jump(c, end);
 }
 
 void set_move_mode(gsp_t *c, uint32_t mode)
@@ -604,7 +600,7 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
          s("hit_nearest"), s("pal_getf"), s("rope_command"), s("triple_sound"),
          s("change_wrestler"), s("create_bucket_salt"), s("hit_puppet_even_if_dead"), s("RNDPER"),
          s("CHECK_COMBO_GO"), s("is_8_on_1"), s("keep_attached"), s("DO_REVERSAL"), s("DO_REVERSAL_MESS"),
-         s("__blk576#usea0"), s("__blk592#end0"), s("badtrap"), s("badtrap29"), s("ERRORLOG")};
+         s("__blk576#usea0"), s("__blk592#end0"), bind_lockup(s)};
     if (!error.empty()) return false;
     for (const Chain &k : kChains) chains[k.addr] = &k;
     for (const Prog &p : kProgs) progs[p.addr] = &p;

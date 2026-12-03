@@ -1,6 +1,7 @@
 // DCSSOUND.ASM allocates a track for a sound effect or replaces the first track with the lowest priority.
 #include "game/sound_effects.h"
 #include "game/animation_motion.h"
+#include "game/lockup.h"
 #include "game/sound_port.h"
 #include "xlat/eq.h"
 #include <array>
@@ -11,6 +12,7 @@ struct Track { uint32_t priority, duration, sound, entry; };
 struct {
     uint32_t suppressed, table, end, random_tables, defaults, wrestlers, after_trap;
     std::array<Track, 4> tracks;
+    LockupHandlers lockup;
 } effects;
 native::Probe trapped("triple_sound: diagnostic trap 29"), muted("triple_sound: sounds off"),
     invalid("triple_sound: index out of the table"), empty("triple_sound: empty entry"),
@@ -123,11 +125,12 @@ bool play_effect(gsp_t *c, uint32_t diagnostic, LeapHeight *leap_height = nullpt
 {
     auto &r = c->r;
     if (!gsp_sub(c, diagnostic, 0x211, 0)) {
-        // The guest trap may inspect or change A3 before the next sound.
-        if (leap_height) publish_leap_height(c, *leap_height);
         native::hit(trapped);
-        gsp_trap(c, 29, effects.after_trap);
-        if (!gsp_run_until(c, c->pc, effects.after_trap)) return false;
+        if (!try_complete_lockup(c, effects.lockup, effects.after_trap)) {
+            // A guest handler may inspect or change A3 before the next sound.
+            if (leap_height) publish_leap_height(c, *leap_height);
+            if (!run_legacy_lockup(c, effects.after_trap)) return false;
+        }
     }
     // B3 is the original's visible sound-disable word.
     r[B0 + 3] = rd_word(c, effects.suppressed);
@@ -258,7 +261,7 @@ void bind_sound_effects(const Symbols &s)
                {{{s("chan1pri"), s("chan1dur"), s("chan1snd"), s("tsnd1")},
                  {s("chan2pri"), s("chan2dur"), s("chan2snd"), s("tsnd2")},
                  {s("chan3pri"), s("chan3dur"), s("chan3snd"), s("tsnd3")},
-                 {s("chan4pri"), s("chan4dur"), s("chan4snd"), s("tsnd4")}}}};
+                 {s("chan4pri"), s("chan4dur"), s("chan4snd"), s("tsnd4")}}}, bind_lockup(s)};
 }
 
 bool register_sound_effects(const SymbolLookup &sym, std::string &error)

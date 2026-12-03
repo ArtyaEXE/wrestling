@@ -42,7 +42,8 @@ int check_allocation()
     if (!playable) return 2;
     const uint32_t priority = gsp_rd(&a.cpu, table + 32 * playable, 16) >> 8;
     unsigned cases = 0, writes = 0, diagnostics = 0;
-    auto compare = [&](const char *name, uint32_t id, unsigned mode, const Priorities &priorities, unsigned seed) {
+    auto compare = [&](const char *name, uint32_t id, unsigned mode, const Priorities &priorities, unsigned seed,
+                       bool hook = true) {
         Events events[2];
         for (auto *m : {&a, &b}) {
             auto sym = [&](const char *s) { return m->symbol(s); };
@@ -62,10 +63,12 @@ int check_allocation()
                 wr_word(&c, sym(key), priorities[index++]);
             observed = &events[m == &b]; m->user = &c; m->sound_byte = sound;
             if (m == &b && !register_sound_effects(sym, error)) return 2;
-            if (!gsp_native_register(sym("ERRORLOG"), 1, diagnostic, "capture trap 29")) return 2;
+            if (hook && !gsp_native_register(sym("ERRORLOG"), 1, diagnostic, "capture trap 29")) return 2;
             const auto entry = sym(name);
+            const auto traps = c.traps, dispatches = c.sync_dispatches;
             if (!call(&c, entry)) return m == &a ? 2 : 1;
             if (m == &b && !gsp_native_find(entry)->calls) return 2;
+            if (!hook && (c.traps != traps + 1 || (m == &b && c.sync_dispatches != dispatches + 1))) return 1;
         }
         if (!machine_comparison::same(a, b) || events[0].writes != events[1].writes ||
             events[0].errors != events[1].errors || a.cmos != b.cmos ||
@@ -79,7 +82,7 @@ int check_allocation()
         if (id == playable && !(mode & 34) && priorities == Priorities{priority, priority, priority, priority}) {
             if (events[0].writes.size() != 2 || a.cpu.r[A14] >> 16 != 1) return 2;
         }
-        if (mode & 4) {
+        if ((mode & 4) && hook) {
             if (events[0].errors.size() != 1 || events[0].errors[0][1] != 9 ||
                 events[0].errors[0][3] != a.symbol("__blk261#okx")) return 2;
         }
@@ -116,6 +119,8 @@ int check_allocation()
     for (auto name : {"table_sound", "BLOCK_WOOSH"})
         for (unsigned mode = 0; mode < 8; ++mode)
             if (int rc = compare(name, playable, mode, {}, 3)) return rc;
+    for (unsigned mode : {4u, 5u, 6u, 7u})
+        if (int rc = compare("triple_sound", playable, mode, {}, 0, false)) return rc;
     std::printf("%u effect calls, %u sound board writes and %u diagnostic traps matched\n", cases, writes, diagnostics);
     return writes && diagnostics ? 0 : 2;
 }

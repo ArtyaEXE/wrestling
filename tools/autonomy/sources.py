@@ -134,11 +134,13 @@ def analyze(build, env, report):
                                                 'unresolved-registration') else 'possible'
                 unique[site] = dict(location=source, owner=owner, usr=key, family=family, operand=detail,
                                     status=status, evidence=f'typed AST in selected object {obj}; path to this site unresolved')
-                if family in ('compatibility-call-or-jump','dispatch-or-fallback','indirect-call',
+                if family in ('compatibility-call-or-jump','dispatch-or-fallback','indirect-call','resolved-indirect-call',
                               'registered-callback','forwarded-registration','unresolved-registration'):
                     unique[site]['callee_usr']=target
                 if family == 'registered-callback':
                     unique[site]['evidence'] = 'typed function pointer passed to native registration'
+                if family == 'resolved-indirect-call':
+                    unique[site]['evidence'] = 'candidate inferred from the typed callee expression and its initializer'
                 if family == 'unresolved-registration':
                     unique[site]['evidence'] = 'native registration target needs additional data-flow analysis'
                 if family == 'forwarded-registration':

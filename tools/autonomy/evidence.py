@@ -105,29 +105,30 @@ def witnesses(report,obs,edges):
 
 
 def potential_paths(report, roots, edges):
-    registrations = defaultdict(list)
+    indirect = defaultdict(list)
+    via = {'registered-callback': {}, 'resolved-indirect-call': {}}
     for site in report['sites']:
-        if site['family'] == 'registered-callback':
-            registrations[site['usr']].append(site)
+        if site['family'] in via:
+            indirect[site['usr']].append(site)
     parents={r:None for r in roots}
-    registration_edges = {}
     queue=deque(sorted(roots))
     while queue:
         key=queue.popleft()
         for target,_ in sorted(edges.get(key,())):
             if target not in parents: parents[target]=key; queue.append(target)
-        for site in registrations[key]:
+        for site in indirect[key]:
             target = site['callee_usr']
             if target in parents:
                 continue
             parents[target] = key
-            registration_edges[target] = site['location']
+            via[site['family']][target] = site['location']
             queue.append(target)
     report['potential_call_parents']=parents
-    report['potential_registration_edges'] = registration_edges
+    report['potential_registration_edges'] = via['registered-callback']
+    report['potential_indirect_edges'] = via['resolved-indirect-call']
     for site in report['sites']:
         if site['usr'] in parents and site['status'] == 'possible':
-            site['path_basis'] = 'potential_call_parents; potential_registration_edges mark indirect entry via the registry'
+            site['path_basis'] = 'potential_call_parents; indirect entries marked in potential_registration_edges and potential_indirect_edges'
 
 
 def indirect(report,obs,asm,build):

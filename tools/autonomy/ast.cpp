@@ -120,6 +120,13 @@ int registration_argument(CXCursor call)
     return -1;
 }
 
+bool function_pointer(CXType type)
+{
+    if (type.kind != CXType_Pointer) return false;
+    const auto pointee = clang_getCanonicalType(clang_getPointeeType(type));
+    return pointee.kind == CXType_FunctionProto || pointee.kind == CXType_FunctionNoProto;
+}
+
 bool is_binding_read(CXCursor expression, CXCursor binding)
 {
     expression = unwrap(expression);
@@ -127,19 +134,40 @@ bool is_binding_read(CXCursor expression, CXCursor binding)
            clang_equalCursors(clang_getCursorReferenced(expression), binding);
 }
 
-// A by-value binding can change. Accept it only when every use is the
-// by-value callback argument of the registry, with no aliases or captures.
-bool registry_reads_only(CXCursor expression, CXCursor binding)
+// Inspect every use of an automatic variable. When writes are requested,
+// collect all assignments as an upper bound. Reject aliases and captures.
+bool callback_uses(CXCursor expression, CXCursor binding, bool allow_calls, std::vector<CXCursor> *writes = nullptr,
+                   CXCursorKind parent = CXCursor_InvalidFile)
 {
+    const auto parts = children(expression);
+    if (parts.size() == 1 && is_binding_read(parts.front(), binding) &&
+        ((expression.kind == CXCursor_UnaryOperator &&
+          clang_getCursorUnaryOperatorKind(expression) == CXUnaryOperator_LNot) ||
+         (expression.kind == CXCursor_UnexposedExpr &&
+          clang_getCanonicalType(clang_getCursorType(expression)).kind == CXType_Bool))) return true;
+    // An assignment expression can expose the pointer itself as an lvalue.
+    // Handle discarded assignments and direct if branches only.
+    if (writes && (parent == CXCursor_CompoundStmt || parent == CXCursor_IfStmt) &&
+        expression.kind == CXCursor_BinaryOperator && parts.size() == 2 &&
+        clang_getCursorBinaryOperatorKind(expression) == CXBinaryOperator_Assign &&
+        is_binding_read(parts.front(), binding)) {
+        if (!callback_uses(parts[1], binding, allow_calls, writes, expression.kind)) return false;
+        writes->push_back(parts[1]);
+        return true;
+    }
     if (is_binding_read(expression, binding) ||
         (expression.kind == CXCursor_VariableRef &&
          clang_equalCursors(clang_getCursorReferenced(expression), binding))) return false;
     const int argument = registration_argument(expression);
     const auto callback = argument < 0 ? clang_getNullCursor() : clang_Cursor_getArgument(expression, argument);
-    for (const auto child : children(expression)) {
+    for (size_t i = 0; i < parts.size(); ++i) {
+        const auto child = parts[i];
         if (!clang_Cursor_isNull(callback) && clang_equalCursors(child, callback) &&
             is_binding_read(child, binding)) continue;
-        if (!registry_reads_only(child, binding)) return false;
+        if (allow_calls && expression.kind == CXCursor_CallExpr && i == 0 &&
+            function_pointer(clang_getCanonicalType(clang_getCursorType(child))) &&
+            is_binding_read(child, binding)) continue;
+        if (!callback_uses(child, binding, allow_calls, writes, expression.kind)) return false;
     }
     return true;
 }
@@ -434,7 +462,7 @@ struct CallbackSources {
             if (!tuple && clang_CXXField_isMutable(fields[column])) continue;
             const auto kind = clang_getCanonicalType(declared).kind;
             if ((kind != CXType_Pointer && !(by_reference && kind == CXType_Record)) ||
-                (!by_reference && !registry_reads_only(loop[2], binding))) continue;
+                (!by_reference && !callback_uses(loop[2], binding, true))) continue;
             if (const auto key = id(binding); !key.empty())
                 ranges.emplace(key, RangeBinding{rows, static_cast<int>(column), bindings.size(), tuple});
         }
@@ -520,11 +548,17 @@ bool CallbackSources::resolve(CXCursor expression, CallbackTargets &targets, CXT
             return table_targets(bound->second.rows, bound->second.column, bound->second.columns,
                                  targets, callback, depth, bound->second.tuple);
         auto type = clang_getCanonicalType(clang_getCursorType(declaration));
-        if (declaration.kind == CXCursor_VarDecl && type.kind == CXType_Pointer &&
-            clang_isConstQualifiedType(type) && !clang_isVolatileQualifiedType(type)) {
-            auto definition = clang_getCursorDefinition(declaration);
-            if (definition.kind == CXCursor_VarDecl)
-                return resolve(clang_Cursor_getVarDeclInitializer(definition), targets, callback, depth + 1);
+        if (declaration.kind == CXCursor_VarDecl && function_pointer(type) && !clang_isVolatileQualifiedType(type)) {
+            const auto definition = clang_getCursorDefinition(declaration);
+            if (definition.kind != CXCursor_VarDecl) return false;
+            const auto initializer = clang_Cursor_getVarDeclInitializer(definition);
+            if (clang_Cursor_isNull(initializer)) return false;
+            if (clang_isConstQualifiedType(type)) return resolve(initializer, targets, callback, depth + 1);
+            const auto owner = clang_getCursorSemanticParent(declaration);
+            std::vector<CXCursor> values{initializer};
+            if (clang_Cursor_hasVarDeclGlobalStorage(declaration) == 0 && owner.kind == CXCursor_FunctionDecl &&
+                callback_uses(owner, declaration, true, &values))
+                return table_targets(values, -1, 0, targets, callback, depth);
         }
         return false;
     }
@@ -677,7 +711,22 @@ struct Scan {
             bool direct=k==CXCursor_FunctionDecl || k==CXCursor_FunctionTemplate || k==CXCursor_CXXMethod ||
                         k==CXCursor_Constructor || k==CXCursor_Destructor || k==CXCursor_ConversionFunction;
             if (k==CXCursor_CXXMethod && clang_CXXMethod_isVirtual(ref)) direct=false;
-            emit(direct ? "call" : "indirect-call", name(ref), id(ref));
+            if (direct) {
+                emit("call", name(ref), id(ref));
+            } else {
+                CallbackTargets targets;
+                bool complete = false;
+                if (!v.empty() && k != CXCursor_CXXMethod) {
+                    const auto type = clang_getCanonicalType(clang_getCursorType(v.front()));
+                    if (function_pointer(type)) complete = callbacks.resolve(v.front(), targets, type);
+                }
+                for (const auto &[target, function] : targets) {
+                    emit("resolved-indirect-call", function.name, target);
+                    if (!clang_Cursor_isNull(function.lambda)) walk_lambda_body(function.lambda, target);
+                    walk_specialization(function.function);
+                }
+                if (!complete || targets.empty()) emit("indirect-call", name(ref), id(ref));
+            }
             if (in_specialization && direct) walk_specialization(ref);
             const int argument = registration_argument(c);
             if (argument >= 0 && clang_Cursor_getNumArguments(c) > argument) {
@@ -695,7 +744,7 @@ struct Scan {
                                            !clang_Cursor_isNull(forwarding_wrapper)
                                            ? clang_Cursor_getArgument(forwarding_wrapper, 1) : clang_getNullCursor();
                     if (!clang_Cursor_isNull(parameter) && is_binding_read(callback, parameter) &&
-                        registry_reads_only(forwarding_wrapper, parameter)) {
+                        callback_uses(forwarding_wrapper, parameter, false)) {
                         emit("forwarded-registration", name(ref), id(ref));
                     } else {
                         emit("unresolved-registration", name(ref));

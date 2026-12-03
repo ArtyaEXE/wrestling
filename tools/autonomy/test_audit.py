@@ -14,7 +14,7 @@ struct gsp { int r[32]; }; struct Image { int r[32]; };
 int read(gsp *c, Image *image) { auto &regs=c->r; return regs[15]+image->r[4]; }
 const char *text="c->r[SP]"; // gsp_call(c, address)
 using Callback = int (*)(gsp *);
-int first(gsp *); int second(gsp *);
+int first(gsp *); int second(gsp *); void replace(Callback &);
 extern "C" int gsp_native_register_entry(unsigned, Callback, const char *);
 extern "C" int gsp_native_register(unsigned, int, Callback, const char *);
 namespace other { int gsp_native_register_entry(unsigned, Callback, const char *); }
@@ -22,7 +22,7 @@ void install(bool choose, Callback incoming) {
     gsp_native_register_entry(0, first, "direct");
     Callback const fixed = choose ? &first : second;
     gsp_native_register(1, 1, fixed, "both");
-    Callback mutable_slot = first;
+    Callback mutable_slot = first; replace(mutable_slot);
     gsp_native_register_entry(2, mutable_slot, "mutable");
     gsp_native_register_entry(3, choose ? first : incoming, "unknown branch");
     other::gsp_native_register_entry(4, second, "unrelated");
@@ -130,6 +130,20 @@ void install_unsigned(unsigned i) {
 int gsp_native_register_entry(unsigned addr, Callback fn, const char *name) {
     return gsp_native_register(addr, 1, fn, name);
 }
+struct Base { virtual int run(gsp *); };
+int indirect(gsp *c, Base &base, unsigned i, Callback incoming) {
+    Callback const fixed = i ? first : second;
+    Callback read_once = &first;
+    const Callback table[] = {first, incoming};
+    Callback changed = first;
+    if (i) changed = second;
+    Callback escaped = first;
+    replace(escaped);
+    Callback captured = first;
+    Callback &alias = (captured = second);
+    replace(alias);
+    return fixed(c) + read_once(c) + table[i](c) + changed(c) + escaped(c) + captured(c) + base.run(c);
+}
 """, encoding='utf8')
     out=run([build/'autonomy-ast.exe', ROOT, shutil.which('clang-cl',path=env['PATH']), '/std:c++17', '/TP', fixture],
             capture_output=True,text=True,env=env).stdout
@@ -180,6 +194,19 @@ int gsp_native_register_entry(unsigned addr, Callback fn, const char *name) {
     assert len(high) == 2 and {reg for key, reg in reads if key in high} == {'1','2'}
     forwarded, = [row for row in rows if row[5] == 'forwarded-registration']
     assert forwarded[3] == 'gsp_native_register_entry' and forwarded[6] == 'gsp_native_register'
+    indirect_rows = [row for row in rows if row[3] == 'indirect' and row[5] in ('resolved-indirect-call', 'indirect-call')]
+    by_column = {}
+    for row in indirect_rows:
+        by_column.setdefault(row[2], []).append((row[5], row[6]))
+    assert list(by_column.values()) == [
+        [('resolved-indirect-call', 'first'), ('resolved-indirect-call', 'second')],
+        [('resolved-indirect-call', 'first')],
+        [('resolved-indirect-call', 'first'), ('indirect-call', '')],
+        [('resolved-indirect-call', 'first'), ('resolved-indirect-call', 'second')],
+        [('indirect-call', 'escaped')],
+        [('indirect-call', 'captured')],
+        [('indirect-call', 'run')],
+    ], indirect_rows
 
 
 def check_registration_paths():
@@ -190,11 +217,14 @@ def check_registration_paths():
              status='unknown'),
         dict(family='registered-callback', usr='unused_installer', callee_usr='unused', location='test.cpp:12',
              status='possible'),
+        dict(family='resolved-indirect-call', usr='leaf', callee_usr='effect', location='test.cpp:15',
+             status='possible'),
     ]}
     potential_paths(report, {'main'}, {'main': {('install', 'install')}, 'callback': {('leaf', 'leaf')}})
     assert report['potential_registration_edges'] == {'callback': 'test.cpp:8'}
+    assert report['potential_indirect_edges'] == {'effect': 'test.cpp:15'}
     assert report['potential_call_parents'] == {'main': None, 'install': 'main',
-                                               'callback': 'install', 'leaf': 'callback'}
+                                               'callback': 'install', 'leaf': 'callback', 'effect': 'leaf'}
     assert report['sites'][1]['status'] == 'unknown'
 
 

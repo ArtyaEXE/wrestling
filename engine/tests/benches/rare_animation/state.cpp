@@ -56,7 +56,8 @@ int check_state()
     for (unsigned id : {26,55,105,66,0,9,42,47,54,72,124,125,19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115,
                         5,12,15,16,21,49,51,58,97,104,107,127,128,29,45,70,83,88,89,90,91,1,17,32,
                         33,34,50,82,106,109,10,18,68,80,81,113,11,20,28,73,84,
-                        4,6,7,14,98,99,114,117,35,37,41,74,75,77,31,57,100,122,46,64,69,79,102})
+                        4,6,7,14,98,99,114,117,35,37,41,74,75,77,31,57,100,122,46,64,69,79,102,
+                        52,53,56,76,108,116})
     for (unsigned mask = 0; mask < 96; ++mask) {
         const bool continuation = std::find(std::begin(continuations), std::end(continuations), id)
                                   != std::end(continuations);
@@ -124,11 +125,11 @@ int check_state()
             }
             if (id == 55)
                 wr_word(&c,sym("reduce_bog"),mask&8);
-            if (id == 66) {
-                // A single target and no first-hit award isolate the two damage-selection windows.
+            if (id == 56 || id == 66) {
                 wr_word(&c,fighter+P::PLYRNUM,0);
                 wr_word(&c,opponent+P::PLYRNUM,1);
                 wr_word(&c,opponent+P::PLYR_SIDE,1);
+                wr_word(&c,fighter+P::PLYRMODE,P::MODE_NORMAL);
                 wr_word(&c,opponent+P::PLYRMODE,P::MODE_NORMAL);
                 wr_long(&c,sym("process_ptrs"),fighter);
                 wr_long(&c,sym("process_ptrs")+32,opponent);
@@ -137,12 +138,24 @@ int check_state()
                 wr_long(&c,opponent+P::WHOHITME,fighter);
                 wr_long(&c,sym("speed_adjustment"),65536);
                 wr_word(&c,sym("any_hits"),1);
+                wr_word(&c,sym("life_data")+L::PLT_LIFE,96);
                 wr_word(&c,sym("life_data")+eq::lifebar_asm::PLT_SIZE+eq::lifebar_asm::PLT_LIFE,96);
                 wr_long(&c,sym("PCNT"),301);
                 const unsigned elapsed[] = {0,20,21,29,30,31};
                 wr_word(&c,opponent+P::LAST_DAMAGE,mask&32 ? 0 : 301-elapsed[mask%6]);
                 wr_word(&c,fighter+P::NEXT_DAMAGE,mask&8 ? 13 : 0);
                 wr_long(&c,fighter+P::SPECIAL_DAMAGE_TIME,300+mask%3);
+            }
+            const auto damage_profile = mask / 16;
+            const auto health_child = sym("PRCSTR");
+            if (id == 66 && damage_profile >= 3) {
+                wr_long(&c, sym("ACTIVE"), fighter);
+                wr_long(&c, fighter, 0);
+                wr_long(&c, sym("FREE"), health_child);
+                wr_long(&c, health_child, 0);
+                wr_word(&c, sym("any_hits"), 0);
+                wr_word(&c, fighter + P::RISK, damage_profile == 4 ? (mask & 4 ? 0x8000u : 1u) : 0);
+                if (damage_profile == 5) wr_word(&c, opponent + P::PLYRMODE, P::MODE_BLOCK);
             }
             if (id == 42) {
                 const auto announcer = opponent + eq::mproc::SPRCSIZ;
@@ -170,6 +183,49 @@ int check_state()
             }
             if (id==111)
                 std::fill(m->fb.begin(),m->fb.end(),0x5aa5);
+            const auto recovery_ticks = mask & 8 ? 0x8000u : mask & 4 ? 0xfff8u : 120u;
+            const auto recovery_target = mask & 16 ? 0u : mask & 4 ? opponent : opponent + M::SPRCSIZ;
+            const auto heal_amount = mask & 4 ? 9u : mask & 8 ? 0xfff7u : 0u;
+            if (id == 52 || id == 53) {
+                wr_word(&c, fighter + P::PLYR_DIZZY, mask & 4);
+                wr_word(&c, fighter + P::GETUP_TIME, id == 52 ? 77 : mask & 4 ? 9 : mask & 8 ? 0xffffu : 0);
+            }
+            if (id == 76) {
+                const auto third = opponent + M::SPRCSIZ;
+                wr_long(&c, fighter + P::ATTACH_PROC, mask & 4 && recovery_target ? opponent : 0);
+                wr_long(&c, fighter + P::WHOIHIT, recovery_target ? third : 0);
+                for (auto who : {opponent, third}) {
+                    wr_word(&c, who + P::GETUP_TIME, 77);
+                    wr_word(&c, who + P::DELAY_METER, 400);
+                    wr_word(&c, who + P::PLYR_DIZZY, mask & 32);
+                }
+            }
+            if (id == 108) {
+                std::fill(m->fb.begin(), m->fb.end(), 0x5aa5);
+                const auto victim = mask & 32 ? 0u : opponent;
+                wr_word(&c, fighter + P::PLYR_DIZZY, mask & 4);
+                wr_long(&c, fighter + P::WHOIHIT, victim);
+                wr_word(&c, victim + P::PLYRMODE, mask & 16 ? P::MODE_BLOCK : P::MODE_NORMAL);
+                wr_word(&c, victim + P::IMMOBILIZE_TIME, 77);
+                for (auto offset : {P::OBJ_XVEL, P::OBJ_YVEL, P::OBJ_ZVEL})
+                    wr_long(&c, victim + offset, 0x12345678u);
+            }
+            if (id == 116) {
+                const auto victim = mask & 32 ? 0u : opponent;
+                wr_word(&c, victim + P::PLYRMODE, mask & 16 ? P::MODE_DEAD : P::MODE_NORMAL);
+                wr_long(&c, fighter + P::WHOIHIT, victim);
+                wr_word(&c, fighter + P::PLYRNUM, 0);
+                wr_word(&c, fighter + P::PLYR_SIDE, 0);
+                wr_word(&c, fighter + P::COMBO_START, mask & 1);
+                wr_word(&c, sym("life_data") + L::PLT_COMBO_SIZE, mask & 8 ? 15 : 5);
+                wr_long(&c, sym("meter_data") + L::MD_COMBO, image + 512);
+                const auto second = health_child + M::PRCSIZ;
+                wr_long(&c, sym("ACTIVE"), fighter);
+                wr_long(&c, fighter, 0);
+                wr_long(&c, sym("FREE"), health_child);
+                wr_long(&c, health_child, second);
+                wr_long(&c, second, 0);
+            }
             wr_word(&c,sym("PSTATUS"),mask%4);
             wr_long(&c,sym("switches_down"),mask&4 ? 0xfedc3217u : 0);
             wr_long(&c,sym("switches_down")+32,mask&8 ? 0x5132712fu : 0);
@@ -408,6 +464,8 @@ int check_state()
                 word(mask < 32 ? eq::sound_h::run_snd : mask < 64 ? 0x3cu : 0x8000u | (mask % 16));
                 break;
             case 31: word(shake_ticks); break;
+            case 52: case 76: case 108: word(recovery_ticks); break;
+            case 56: word(heal_amount); break;
             case 55: word(4+(mask>>1)); break;
             case 105: word(P::MODE_RUNNING); break;
             case 80: case 81: word(N::MODE_FRICTION | N::MODE_NOGRAVITY); break;
@@ -449,6 +507,7 @@ int check_state()
                 else { wide(0x9186734d); word(2 + mask % 5); word(20 + mask % 5); }
                 break;
             case 117: word(word_value); word(static_cast<uint16_t>(duration)); break;
+            case 116: word(1); word(mask); word(mask ^ 15u); break;
             case 122: word(name); break;
             case 29: case 45:
                 wide(alternate);
@@ -630,6 +689,50 @@ int check_state()
                 return 1;
             if (id == 84 && mask >= 80 && rd_word(&c, sym("life_data") + L::PLT_LIFE) != 0)
                 return 1;
+            const auto differs = [&](uint32_t actual, uint32_t expected, const char *field) {
+                if (actual == expected) return false;
+                std::fprintf(stderr, "animation %u mask %u %s original=%d got %08x expected %08x\n",
+                             id, mask, field, m == &orig, actual, expected);
+                return true;
+            };
+            if (id == 52 && differs(gsp_rd(&c, fighter + P::GETUP_TIME, 16), mask & 4 ? 77u : recovery_ticks, "getup time"))
+                return 1;
+            if (id == 56) {
+                const auto life = rd_word(&c, sym("life_data") + L::PLT_LIFE);
+                if (heal_amount == 9 ? life >= 96 : heal_amount ? life <= 96 : life != 96) {
+                    std::fprintf(stderr, "animation 56 mask %u original=%d health %u after amount %04x\n",
+                                 mask, m == &orig, life, heal_amount);
+                    return 1;
+                }
+            }
+            if (id == 66 && damage_profile >= 3) {
+                const auto wake = damage_profile == 3 ? sym("FIRSTATT_MESS")
+                                : damage_profile == 4 && (mask & 4) ? sym("BONUS_MESS") : 0;
+                if (differs(rd_long(&c, fighter), wake ? health_child : 0, "award child") ||
+                    (wake && differs(rd_long(&c, health_child + M::PWAKE), wake, "award wake")) ||
+                    differs(rd_word(&c, sym("any_hits")), damage_profile == 5 ? 0u : 1u, "first hit")) return 1;
+            }
+            if (id == 76) {
+                for (auto who : {opponent, opponent + M::SPRCSIZ}) {
+                    const auto ticks = static_cast<int16_t>(recovery_ticks);
+                    const bool chosen = who == recovery_target;
+                    const auto expected = chosen && !(mask & 32) ? static_cast<unsigned>(ticks < 0 ? -ticks : ticks) : 77u;
+                    if (differs(gsp_rd(&c, who + P::GETUP_TIME, 16), expected, "target getup time") ||
+                        differs(rd_word(&c, who + P::DELAY_METER), chosen && ticks < 0 ? 0u : 400u, "target meter delay"))
+                        return 1;
+                }
+            }
+            if (id == 108) {
+                const auto victim = mask & 32 ? 0u : opponent;
+                const bool immobilized = !(mask & 20);
+                if (differs(gsp_rd(&c, victim + P::IMMOBILIZE_TIME, 16), immobilized ? recovery_ticks : 77u, "immobilize time"))
+                    return 1;
+            }
+            if (id == 116) {
+                const auto initial_combo = mask & 8 ? 15u : 5u;
+                if (differs(rd_word(&c, sym("life_data") + L::PLT_COMBO_SIZE), initial_combo + !(mask & 16), "combo meter"))
+                    return 1;
+            }
             if (id == 46) {
                 const auto velocity = *expected_branch ? 0x6543u : mask & 4 ? 0u - slide_speed : slide_speed;
                 if (rd_long(&c, fighter + P::OBJ_XVEL) != velocity) return 1;
@@ -742,8 +845,15 @@ int check_state()
             }
         }
         if (!machine_comparison::same(orig,port,256,scratch) || output[0].writes!=output[1].writes ||
-            diagnostics[0]!=diagnostics[1] || ((id==42 || id==111 || id==113 || id==115) && orig.fb!=port.fb)) {
+            diagnostics[0]!=diagnostics[1] || ((id==42 || id==108 || id==111 || id==113 || id==115) && orig.fb!=port.fb)) {
             std::fprintf(stderr,"animation %u mask %u status %08x/%08x\n",id,mask,gsp_get_st(&orig.cpu),gsp_get_st(&port.cpu));
+            if (diagnostics[0] != diagnostics[1]) {
+                for (const auto &log : diagnostics) {
+                    for (const auto &entry : log)
+                        std::fprintf(stderr, "diagnostic %08x %08x %08x %08x %08x\n",
+                                     entry[0], entry[1], entry[2], entry[3], entry[4]);
+                }
+            }
             ++mismatches;
         }
         ++cases;
@@ -755,7 +865,7 @@ int check_state()
             return 2;
         }
     }
-    for (unsigned id : {11,20,78,84,111,121}) {
+    for (unsigned id : {11,20,53,78,84,111,121}) {
         if (wait_outcomes[id][0] != 3 || wait_outcomes[id][1] != 3) {
             std::fprintf(stderr, "animation %u did not wait and resume in both slots\n", id);
             return 2;

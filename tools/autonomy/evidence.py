@@ -131,6 +131,7 @@ def witnesses(report,obs,edges):
                            (99, 'ani_dec_rptcount'), (117, 'ani_startattack')],
         'effect_cursors': [(19, 'ani_slowmo')],
         'attached_image_cursors': [(69, 'ani_attchimage'), (124, 'ani_attchimage2')],
+        'recovery_cursors': [(52, 'ani_getup'), (76, 'ani_opp_getup'), (108, 'ani_immobilize')],
     }
     for group, commands in groups.items():
         for code, cmd in commands:

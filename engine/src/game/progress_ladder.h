@@ -4,6 +4,9 @@
 namespace wwf::game {
 void bind_ladder_table(const Symbols &s);
 void screen_relative_off(gsp_t *c, uint32_t object_list);
+using LadderPoseCallback = bool (*)(gsp_t *);
+void bind_ladder_pose_effects(const Symbols &s);
+LadderPoseCallback ladder_pose_callback(uint32_t address);
 void bind_ladder_display(const Symbols &s);
 bool draw_ladder_bits(gsp_t *c);
 bool start_ladder_animation(gsp_t *c);

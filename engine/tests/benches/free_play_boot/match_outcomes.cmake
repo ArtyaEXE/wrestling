@@ -10,11 +10,11 @@ foreach(outcome IN LISTS outcomes)
   if(outcome STREQUAL "championship")
     include("${CMAKE_CURRENT_LIST_DIR}/championship.cmake")
     set(direct_ticks 36540)
-    set(sync_limit 133)
+    set(sync_limit 128)
   elseif(outcome STREQUAL "win")
     set(frames 3450)
     set(direct_ticks 3437)
-    set(sync_limit 28)
+    set(sync_limit 25)
     # Doink, Intercontinental. Two falls against Bam Bam, then a new fight against Undertaker.
     set(input 300,5,start1 400,5,punch1 500,4,punch1 850,4,punch1
               1000,2450,punch1,8 1002,2450,spunch1,8 1000,2450,right1)

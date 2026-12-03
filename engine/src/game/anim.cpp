@@ -12,6 +12,7 @@
 #include "game/match_roster.h"
 #include "game/ropes.h"
 #include "game/animation_motion.h"
+#include "game/progress_ladder.h"
 #include "game/animation_checks.h"
 #include "game/sequence_handlers.h"
 #include "game/climb.h"
@@ -503,6 +504,7 @@ Next ani_code(gsp_t *c)
         const Frame depth(c);
         ok = run_move(c, target);
     } else if (const auto sequence = sequence_callback(target)) ok = sequence(c);
+    else if (const auto pose = ladder_pose_callback(target)) ok = pose(c);
     else ok = call(c, target);
     r[A10] = restore_register(c);
     return ok ? Next::Cmd : Next::Exit;
@@ -2454,6 +2456,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     bind_animation_motion(s);
     bind_animation_checks(s);
     bind_sequence_callbacks(s);
+    bind_ladder_pose_effects(s);
     bind_held_controls(s);
     bind_process_lists(s);
     bind_process_ptrs(s);

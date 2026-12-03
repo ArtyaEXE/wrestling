@@ -1,9 +1,11 @@
 #include "effect_bench.h"
+#include "../sound_writes.h"
 #include "game/mat_sounds.h"
 #include "game/announcer_queue.h"
 
 namespace wwf::game {
 bool register_anim(const SymbolLookup &, std::string &);
+bool register_progress_effects(const SymbolLookup &, std::string &);
 }
 
 int check_animation_callbacks()
@@ -14,12 +16,17 @@ int check_animation_callbacks()
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
     for (const char *target : {"DO_EYES", "create_bucket_salt", "BROKEN_ARM_BLOOD", "HIT_THE_MAT", "WALK_SOUND", "SMALL_RUN", "SMALL_BOUNCE",
                                "__blk373#setup_run", "MAYBE_BOUNCE_ROPE", "free_toss_check", "fix_bnc_flip", "spunch_delay", "HRTSEQ4::choose_2or4", "RZRSEQ4::choose_2or4",
-                               "SHNSEQ4::choose_2or4", "__blk517#choose_2or4"}) for (bool disabled : {false, true}) {
+                               "SHNSEQ4::choose_2or4", "__blk517#choose_2or4", "BAM_RISE_SOUND", "PROGRESS::start_smoke", "CREATE_FUJI",
+                               "DO_FUJI", "CREATE_URN", "CREATE_WATER"}) for (bool disabled : {false, true}) {
+        sound_bench::Output sounds[2];
         for (auto *m : {&a, &b}) {
             auto sym = [&](const char *name) { return m->symbol(name); };
             if (!m->load_state("ladder.state") || !hooks(*m, m == &b) ||
-                (m == &b && (!register_anim(sym, error) || !register_announcer_queue(sym, error) || !register_particle_sweat(sym, error) || !register_mat_sounds(sym, error)))) return 2;
+                (m == &b && (!register_anim(sym, error) || !register_progress_effects(sym, error) || !register_announcer_queue(sym, error) || !register_particle_sweat(sym, error) || !register_mat_sounds(sym, error)))) return 2;
+            sounds[m == &b].attach(*m);
             auto &c = m->cpu;
+            if (std::string(target) == "CREATE_FUJI") wr_word(&c, sym("NUM_OPPS"), disabled ? 2 : 1);
+            if (std::string(target) == "DO_FUJI") wr_long(&c, sym("FUJI_OBJ"), disabled ? 0 : sym("OBJSTR"));
             c.st_rest &= ~GSP_ST_IE;
             const auto script = c.r[SP] - 0x2000;
             c.r[A13] = sym("SPRCSTR");
@@ -39,7 +46,7 @@ int check_animation_callbacks()
                 if (!entry || !entry->calls || !callback || callback->calls) return 1;
             }
         }
-        if (!same(a, b)) {
+        if (!same(a, b) || sounds[0].writes != sounds[1].writes) {
             std::fprintf(stderr, "ANI_CODE %s disabled %d status %08x/%08x\n", target, disabled,
                          gsp_get_st(&a.cpu), gsp_get_st(&b.cpu));
             return 1;

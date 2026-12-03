@@ -1,7 +1,7 @@
 // PROGRESS.ASM: the ladder page's actors and props - the cursors of the head-to-head choice (mk_pcurs), the beaten
 // wrestlers lying there (CREATE_OTHER_BODIES) and the animation code of their poses: Fuji, the urn (also Taker's in a match), Doink's water, Bam Bam's smoke, ANIMATE_OBJ.
 #include "game/sound_effects.h"
-#include "game/game.h"
+#include "game/progress_ladder.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/palette.h"
@@ -16,7 +16,7 @@ constexpr uint32_t kUnused = eq::mproc::PDATA + 0x70;  // PDATA+UNUSED: the play
 struct {
     uint32_t cursors, cursor_table, blue, white, red, wrestler_pal, images, places, shadow,
         animate_process, anim_parent, sucide, fuji_obj, fuji_image, fuji_anim, num_opps, urn_image,
-        urn_anim, water_image, water_anim, getprc, move_water, prclsp, rndper, body_smoke;
+        urn_anim, water_image, water_anim, getprc, move_water, prclsp, body_smoke;
 } a;
 
 native::Probe cursors("mk_pcurs"), bodies("CREATE_OTHER_BODIES"), lex_body("CREATE_OTHER_BODIES: Lex"),
@@ -283,8 +283,7 @@ bool play(gsp_t *c)
 bool start_smoke(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call(c, a.rndper, {{A0, 100}})) return false;
-    if (c->c || c->z) {
+    if (!roll_chance(c, 100)) {
         native::hit(no_smoke);
         return true;
     }
@@ -298,15 +297,56 @@ int entry(gsp_t *c)
 {
     return F(c) && !c->stop ? returns(c) : 1;
 }
+// ANI_CODE uses the same implementations as callers entering from the machine.
+struct PoseEffect {
+    const char *symbol;
+    LadderPoseCallback invoke;
+    gsp_native_fn machine_entry;
+    uint32_t address = 0;
+};
+template<bool (*F)(gsp_t *)>
+PoseEffect pose(const char *name)
+{
+    return {name, [](gsp_t *c) { return call_cpp<F>(c); }, entry<F>};
+}
+PoseEffect poses[] = {
+    pose<play<0x41>>("BAM_RISE_SOUND"), pose<start_smoke>("PROGRESS::start_smoke"),
+    pose<create_fuji>("CREATE_FUJI"), pose<animate_fuji>("DO_FUJI"),
+    pose<create_urn<false>>("CREATE_URN"), pose<create_water>("CREATE_WATER"),
+};
 } // namespace
 
+LadderPoseCallback ladder_pose_callback(uint32_t address)
+{
+    for (const auto &effect : poses)
+        if (address && effect.address == address) return effect.invoke;
+    return nullptr;
+}
+
+void bind_ladder_pose_effects(const Symbols &s)
+{
+    for (auto &effect : poses) effect.address = s(effect.symbol);
+    bind_sound_effects(s);
+    bind_object_lists(s);
+    bind_process_lists(s);
+    a.shadow = s("shadow");
+    a.animate_process = s("ANIMATE_OBJ");
+    a.fuji_obj = s("FUJI_OBJ");
+    a.fuji_image = s("FUJI01");
+    a.fuji_anim = s("FUJI_ANIM");
+    a.num_opps = s("NUM_OPPS");
+    a.urn_image = s("BLUURN01");
+    a.urn_anim = s("URN_ANIM");
+    a.water_image = s("WATER01");
+    a.water_anim = s("WATER_ANIM");
+    bind_random(s);
+    a.body_smoke = s("PROGRESS::body_smoke");
+}
 
 bool register_progress_effects(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    bind_sound_effects(s);
-    bind_object_lists(s);
-    bind_process_lists(s);
+    bind_ladder_pose_effects(s);
     a.cursors = s("pcurs_obj");
     a.cursor_table = s("pcurs_tbl");
     bind_palette_allocation(s);
@@ -316,32 +356,24 @@ bool register_progress_effects(const SymbolLookup &sym, std::string &error)
     a.wrestler_pal = s("__blk462#wrestler_pal");
     a.images = s("WHICH_WRESTLER_IMAGE");
     a.places = s("WHERE_TEMP_WRESTLER");
-    a.shadow = s("shadow");
-    a.animate_process = s("ANIMATE_OBJ");
     a.anim_parent = s("PROGRESS::ANIMATE_OBJ.after_anim_crowd");
     a.sucide = s("SUCIDE");
-    a.fuji_obj = s("FUJI_OBJ");
-    a.fuji_image = s("FUJI01");
-    a.fuji_anim = s("FUJI_ANIM");
-    a.num_opps = s("NUM_OPPS");
-    a.urn_image = s("BLUURN01");
-    a.urn_anim = s("URN_ANIM");
-    a.water_image = s("WATER01");
-    a.water_anim = s("WATER_ANIM");
     a.getprc = s("GETPRC");
     a.move_water = s("MOVE_WATER");
     a.prclsp = s("PRCLSP");
-    a.rndper = s("RNDPER");
-    a.body_smoke = s("PROGRESS::body_smoke");
+    if (!error.empty()) return false;
+    for (const auto &effect : poses) {
+        if (!gsp_native_register_entry(effect.address, effect.machine_entry, effect.symbol)) {
+            error = std::string("cannot register ") + effect.symbol;
+            return false;
+        }
+    }
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"mk_pcurs", entry<make_cursors>},
         {"CREATE_OTHER_BODIES", entry<other_body>},
-        {"BAM_RISE_SOUND", entry<play<0x41>>},
         {"ANIMATE_OBJ", animate_object_process},
-        {"CREATE_URN", entry<create_urn<false>>},
         {"CREATE_URN2", entry<create_urn<true>>},
         {"URN_SOUND", entry<play<0x40>>},
-        {"CREATE_WATER", entry<create_water>},
         {"KILL_WATER", [](gsp_t *c) {
              native::hit(water_kill);
              c->r[A1] = 0xFFFFFFFFu - 399;
@@ -352,9 +384,6 @@ bool register_progress_effects(const SymbolLookup &sym, std::string &error)
         {"MOVE_WATER", move_water},
         {"STOP_WATER", entry<stop_water>},
         {"WATER_SOUND", entry<play<0x3F>>},
-        {"CREATE_FUJI", entry<create_fuji>},
-        {"DO_FUJI", entry<animate_fuji>},
-        {"PROGRESS::start_smoke", entry<start_smoke>},
         {"PROGRESS::ANIMATE_OBJ.after_anim_crowd", [](gsp_t *c) { return die(c, a.sucide); }},  // JSRP back: DIE
     };
     if (!error.empty()) return false;

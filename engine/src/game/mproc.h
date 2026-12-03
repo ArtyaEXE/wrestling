@@ -8,6 +8,10 @@ uint32_t find_other_process(gsp_t *c, uint32_t id, uint32_t mask);
 bool insert_process_before(gsp_t *c);
 bool create_special_process(gsp_t *c);
 bool create_process(gsp_t *c);
+struct AnimationChild {
+    uint32_t parent, track, owner, arguments, id, wake;
+};
+bool create_animation_child(gsp_t *c, const AnimationChild &child, unsigned callback_slots);
 inline bool create(gsp_t *c, uint32_t id, uint32_t start)
 {
     return call_cpp<create_process>(c, {{A1, id}, {A7, start}});

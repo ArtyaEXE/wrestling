@@ -40,6 +40,8 @@ int check_fighter_start()
                 wr_word(&c, fighter + P::ANIMODE, trial == Trial::ended ? eq::anim::MODE_END : 0);
                 wr_word(&c, sym("hyper_speed_on"), hyper);
                 c.r[SP] = eq::sys::STCKST;
+                for (unsigned i = 1; i <= 12; ++i) wr_long(&c, c.r[SP] - 32 * i, 0xcafe0000 + i);
+                c.r[A9] = 0xabcdef01;
                 c.r[A4] = c.r[A10] = caller;
                 if (m == &reference) {
                     c.r[A13] = fighter;
@@ -53,6 +55,26 @@ int check_fighter_start()
                     if (!register_anim(sym, error)) return 2;
                     const auto start = trial == Trial::restart ? AnimationStart::restart : AnimationStart::if_changed;
                     if (!start_fighter_animation(&c, fighter, script, start)) return 1;
+                    for (unsigned i = 1; i <= 12; ++i) {
+                        if (rd_long(&c, eq::sys::STCKST - 32 * i) != 0xcafe0000 + i) {
+                            std::fprintf(stderr, "%s wrote guest stack word %u at startup\n", name, i);
+                            return 1;
+                        }
+                    }
+                }
+                // Shawn's head-hit2 starts both emitters before its first frame. Each
+                // new process is inserted immediately after its creator, in reverse start order.
+                if (std::string(name).find("head_hit2") != std::string::npos && trial != Trial::same) {
+                    const auto sweat = rd_long(&c, fighter);
+                    const auto debris = rd_long(&c, sweat);
+                    if (!sweat || !debris || rd_long(&c, debris) ||
+                        rd_long(&c, sweat + eq::mproc::PWAKE) != sym("CREATE_SWEAT") ||
+                        rd_long(&c, debris + eq::mproc::PWAKE) != sym("react_debris")) return 1;
+                    for (auto effect : {sweat, debris}) {
+                        if (rd_long(&c, effect + eq::mproc::PA9) != 0xabcdef01 ||
+                            rd_long(&c, effect + eq::mproc::PA10) != fighter + P::ANIMODE ||
+                            rd_long(&c, effect + eq::mproc::PA11) != fighter) return 1;
+                    }
                 }
                 const auto frame = rd_long(&c, fighter + P::CUR_FRAME);
                 if ((trial == Trial::same) != (frame == old_frame) || !frame) {

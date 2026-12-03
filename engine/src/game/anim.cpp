@@ -106,6 +106,7 @@ enum class Next { Cmd1, Cmd, Exit };
 // Cursor in the game's bit-addressed animation data. Commands can advance it or branch.
 struct AnimationCursor {
     uint32_t wrestler, slot, pc;
+    unsigned callback_slots = 0;
 
     uint32_t word(gsp_t *c)
     {
@@ -151,7 +152,7 @@ Next ani_repeat(gsp_t *c)
     return Next::Cmd1;
 }
 // 2 (mode bits): the animation's mode; some status flags cleared; a wrestler asleep (KO'd) is woken.
-void ani_setmode(gsp_t *c, AnimationCursor &anim)
+bool ani_setmode(gsp_t *c, AnimationCursor &anim)
 {
     const auto mode = anim.word(c);
     wr_word(c, anim.slot + kMode, mode);
@@ -161,12 +162,14 @@ void ani_setmode(gsp_t *c, AnimationCursor &anim)
     if (asleep) wr_word(c, anim.wrestler + M::PTIME, 1);
     c->r[A0] = mode;
     c->r[A14] = asleep ? 1 : 0;
+    return true;
 }
 // 3: no velocity.
-void ani_zerovels(gsp_t *c, AnimationCursor &anim)
+bool ani_zerovels(gsp_t *c, AnimationCursor &anim)
 {
     for (auto offset : {P::OBJ_XVEL, P::OBJ_YVEL, P::OBJ_ZVEL}) wr_long(c, anim.wrestler + offset, 0);
     c->r[A0] = 0;
+    return true;
 }
 // 4 (mode): the wrestler's mode (not a dead one's); into a head hold, no getup meter for 9 s (unless it is held off
 // longer already).
@@ -514,11 +517,12 @@ Next ani_end(gsp_t *c)
     return Next::Exit;
 }
 // 38 (speed): ANI_SPEED (100h normal).
-void ani_setspeed(gsp_t *c, AnimationCursor &anim)
+bool ani_setspeed(gsp_t *c, AnimationCursor &anim)
 {
     const auto speed = anim.word(c);
     wr_word(c, anim.wrestler + P::ANI_SPEED, speed);
     c->r[A0] = speed;
+    return true;
 }
 // 12: the image flips.
 Next ani_xflip(gsp_t *c)
@@ -548,21 +552,20 @@ uint32_t signed_by(gsp_t *c, uint32_t v, uint32_t dir_field, uint32_t bit)
     return ((c->r[A14] = field(c, dir_field)) >> bit) & 1 ? v : 0u - v;
 }
 // 44 (velocity, how): the x velocity - as is (0), by the facing (1), away from the hit (2), toward the opponent.
-Next ani_set_xvel(gsp_t *c)
+bool ani_set_xvel(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A0] = arg_long(c);
-    r[A1] = arg_word(c);
-    if (r[A1] != 0 && --r[A1] == 0) {
-        r[A0] = signed_by(c, r[A0], P::FACING_DIR, G::MOVE_RIGHT_BIT);
-    } else if (r[A1] != 0 && --r[A1] == 0) {
-        r[A0] = signed_by(c, r[A0], P::PLYR_HIT_SIDE, G::MOVE_RIGHT_BIT);
-    } else if (r[A1] != 0) {
-        r[A0] = signed_by(c, r[A0], P::NEW_FACING_DIR, G::MOVE_RIGHT_BIT);
+    auto velocity = anim.addr(c);
+    const auto relative = anim.word(c);
+    if (relative) {
+        const auto field = relative == 1 ? P::FACING_DIR : relative == 2 ? P::PLYR_HIT_SIDE : P::NEW_FACING_DIR;
+        const auto direction = rd_word(c, anim.wrestler + field);
+        if (!(direction & (1u << G::MOVE_RIGHT_BIT))) velocity = 0u - velocity;
+        c->r[A14] = direction;
     }
-    wr_long(c, r[A13] + P::OBJ_XVEL, r[A0]);
-    save_pc(c);
-    return Next::Cmd1;
+    wr_long(c, anim.wrestler + P::OBJ_XVEL, velocity);
+    c->r[A0] = velocity;
+    c->r[A1] = relative > 2 ? relative - 2 : 0;
+    return true;
 }
 // 48 (velocity, how): the z velocity - as is (0), by the facing (1), away from the hit.
 Next ani_set_zvel(gsp_t *c)
@@ -600,12 +603,13 @@ Next if_status(gsp_t *c, bool want)
 Next ani_ifstatus(gsp_t *c) { return if_status(c, true); }
 Next ani_ifnotstatus(gsp_t *c) { return if_status(c, false); }
 // 22 (friction): friction on.
-Next ani_friction(gsp_t *c)
+bool ani_friction(gsp_t *c, AnimationCursor &anim)
 {
-    set_field(c, P::OBJ_FRICTION, c->r[A0] = arg_word(c));
-    set_field(c, P::ANIMODE, c->r[A0] = field(c, P::ANIMODE) | N::MODE_FRICTION);
-    save_pc(c);
-    return Next::Cmd1;
+    wr_word(c, anim.wrestler + P::OBJ_FRICTION, anim.word(c));
+    const auto mode = rd_word(c, anim.wrestler + P::ANIMODE) | N::MODE_FRICTION;
+    wr_word(c, anim.wrestler + P::ANIMODE, mode);
+    c->r[A0] = mode;
+    return true;
 }
 // 15 / 16: gravity on / off.
 Next ani_gravity_on(gsp_t *c)
@@ -667,11 +671,12 @@ Next ani_offset(gsp_t *c)
     return Next::Cmd1;
 }
 // 27: faces the opponent's way (NEW_FACING_DIR).
-void ani_setfacing(gsp_t *c, AnimationCursor &anim)
+bool ani_setfacing(gsp_t *c, AnimationCursor &anim)
 {
     const auto facing = rd_word(c, anim.wrestler + P::NEW_FACING_DIR);
     wr_word(c, anim.wrestler + P::FACING_DIR, facing);
     c->r[A0] = facing;
+    return true;
 }
 // 33 / 34: faces up / down, left or right as the image is flipped.
 Next face(gsp_t *c, uint32_t right, uint32_t left)
@@ -685,16 +690,17 @@ Next face(gsp_t *c, uint32_t right, uint32_t left)
 Next ani_faceup(gsp_t *c) { return face(c, G::MOVE_UP_RIGHT, G::MOVE_UP_LEFT); }
 Next ani_facedown(gsp_t *c) { return face(c, G::MOVE_DOWN_RIGHT, G::MOVE_DOWN_LEFT); }
 // 95: the image flipped unless it faces right.
-void ani_set_wrestler_xflip(gsp_t *c, AnimationCursor &anim)
+bool ani_set_wrestler_xflip(gsp_t *c, AnimationCursor &anim)
 {
     const auto right = rd_word(c, anim.wrestler + P::FACING_DIR) & (1u << G::PLAYER_RIGHT_BIT);
     const auto flags = rd_word(c, anim.wrestler + P::OBJ_CONTROL);
     const auto flipped = right ? flags & ~D::M_FLIPH : flags | D::M_FLIPH;
     wr_word(c, anim.wrestler + P::OBJ_CONTROL, flipped);
     c->r[A14] = flipped;
+    return true;
 }
 // 71 (buttons, script): there if all those buttons are down.
-void ani_ifbuttons(gsp_t *c, AnimationCursor &anim)
+bool ani_ifbuttons(gsp_t *c, AnimationCursor &anim)
 {
     const auto mask = anim.word(c);
     const auto target = anim.addr(c);
@@ -703,6 +709,7 @@ void ani_ifbuttons(gsp_t *c, AnimationCursor &anim)
     c->r[A0] = pressed;
     c->r[A1] = mask;
     c->r[A2] = target;
+    return true;
 }
 // 107 (field, long): a long into one of the wrestler's fields.
 Next ani_setlong(gsp_t *c)
@@ -887,21 +894,23 @@ Next ani_superslave2(gsp_t *c)
 }
 
 // 101 (code, process id, three words): a process started there (GETPRC; A8: the words, A11: this wrestler).
-Next ani_createproc(gsp_t *c)
+bool spawn_animation_child(gsp_t *c, AnimationCursor &anim, uint32_t owner,
+                           uint32_t arguments, uint32_t id, uint32_t wake)
 {
-    uint32_t *r = c->r;
-    const uint32_t args = r[A4];
-    wr_long(c, r[A10] + kPc, r[A14] = args + 0x60);
-    r[A11] = r[A13];
-    const uint32_t a10 = r[A10];
-    r[SP] -= 32;
-    r[A1] = rd_word(c, args + 0x20);
-    r[A7] = rd_long(c, args);
-    r[A8] = r[A4] = args + 0x30;
-    const bool ok = call_cpp<create_process>(c);
-    r[SP] += 32;
-    r[A10] = a10;
-    return ok ? Next::Cmd : Next::Exit;
+    // A diagnostic can stop here. The saved script PC must already follow the operands.
+    wr_long(c, anim.slot + kPc, anim.pc);
+    c->r[A4] = arguments;
+    return create_animation_child(c, {anim.wrestler, anim.slot, owner, arguments, id, wake}, anim.callback_slots);
+}
+
+bool ani_createproc(gsp_t *c, AnimationCursor &anim)
+{
+    const auto wake = anim.addr(c);
+    const auto id = anim.word(c);
+    const auto arguments = anim.pc;
+    anim.pc += 3 * 16;
+    c->r[A14] = anim.pc;
+    return spawn_animation_child(c, anim, anim.wrestler, arguments, id, wake);
 }
 // 114: one more in the combo (at 8: "he's just gone berserk"); its victim held still 30 ticks.
 Next ani_inc_combo_count(gsp_t *c)
@@ -1390,38 +1399,28 @@ Next ani_loop(gsp_t *c)
 
 // Debris (react_debris, a process: A8 its five words, A11 the wrestler) - not in the ring, nor with debris off or the
 // game cutting back.
-Next debris_for(gsp_t *c)
+bool animation_debris(gsp_t *c, AnimationCursor &anim, bool attached)
 {
-    uint32_t *r = c->r;
-    r[A1] = rd_word(c, A.no_debris);
+    const auto arguments = anim.pc;
+    anim.pc += 5 * 16;
+    auto &r = c->r;
+    r[A14] = anim.pc;
+    const auto owner = attached ? rd_long(c, anim.wrestler + P::ATTACH_PROC) : anim.wrestler;
+    r[A11] = owner;
+    if (attached && (!owner || (r[A14] = rd_long(c, owner + P::ATTACH_PROC)) != anim.wrestler)) return true;
+
     r[A14] = rd_word(c, A.reduce_bog);
-    if ((r[A1] |= r[A14]) != 0) return Next::Cmd;
-    if ((r[A1] = field(c, P::INRING)) != 0) return Next::Cmd;
+    r[A1] = rd_word(c, A.no_debris) | r[A14];
+    if (r[A1]) return true;
+    r[A1] = rd_word(c, anim.wrestler + P::INRING);
+    if (r[A1]) return true;
     hit(p_debris);
-    const uint32_t a10 = r[A10];
-    r[SP] -= 32;
-    r[A8] = r[A4];
-    const bool ok = create(c, 0, A.react_debris);
-    r[SP] += 32;
-    r[A10] = a10;
-    return ok ? Next::Cmd : Next::Exit;
+    return spawn_animation_child(c, anim, owner, arguments, 0, A.react_debris);
 }
-// 94 (five words): debris off this wrestler.
-Next ani_debris(gsp_t *c)
-{
-    wr_long(c, c->r[A10] + kPc, c->r[A14] = c->r[A4] + 5 * 16);
-    c->r[A11] = c->r[A13];
-    return debris_for(c);
-}
-// 93 (five words): debris off the one held (linked both ways).
-Next ani_debrisat(gsp_t *c)
-{
-    uint32_t *r = c->r;
-    wr_long(c, r[A10] + kPc, r[A14] = r[A4] + 5 * 16);
-    if ((r[A11] = rd_long(c, r[A13] + P::ATTACH_PROC)) == 0) return Next::Cmd;
-    if ((r[A14] = rd_long(c, r[A11] + P::ATTACH_PROC)) != r[A13]) return Next::Cmd;
-    return debris_for(c);
-}
+
+// 94 scatters debris from the active wrestler. 93 uses the wrestler held by that process.
+bool ani_debris(gsp_t *c, AnimationCursor &anim) { return animation_debris(c, anim, false); }
+bool ani_debrisat(gsp_t *c, AnimationCursor &anim) { return animation_debris(c, anim, true); }
 // 100 (palette, rate, lifespan; or 0: off): a trail of ghost images (the shadow_gen process: A8 the arguments, A11 the
 // wrestler; one already there takes them over) - not while the game cuts back.
 Next ani_shadowtrail(gsp_t *c)
@@ -2178,7 +2177,7 @@ Next ani_waithitany(gsp_t *c)
 
 using Command = Next (*)(gsp_t *);
 struct CommandEntry {
-    using CursorCommand = void (*)(gsp_t *, AnimationCursor &);
+    using CursorCommand = bool (*)(gsp_t *, AnimationCursor &);
     Command fn = nullptr;
     CursorCommand direct = nullptr;
     Probe *probe = nullptr;
@@ -2242,7 +2241,7 @@ void fill_commands()
 
 // The cursor drives the stream. Remaining register-based effects receive their original
 // call depth only while they run (random draws and process creation can observe SP).
-Ran read_script(gsp_t *c, AnimationCursor anim, unsigned callback_slots = 0)
+Ran read_script(gsp_t *c, AnimationCursor anim)
 {
     auto &r = c->r;
     for (;;) {
@@ -2252,7 +2251,7 @@ Ran read_script(gsp_t *c, AnimationCursor anim, unsigned callback_slots = 0)
             const auto &entry = command_table[n];
             if (entry.direct) {
                 hit(*entry.probe);
-                entry.direct(c, anim);
+                if (!entry.direct(c, anim)) return Ran::Done;
                 wr_long(c, anim.slot + kPc, anim.pc);
                 continue;
             }
@@ -2267,11 +2266,13 @@ Ran read_script(gsp_t *c, AnimationCursor anim, unsigned callback_slots = 0)
                 return Ran::Handler;
             }
             hit(*entry.probe);
-            r[SP] -= callback_slots * 32;
+            r[SP] -= anim.callback_slots * 32;
             const auto next = entry.fn(c);
-            r[SP] += callback_slots * 32;
+            r[SP] += anim.callback_slots * 32;
             if (next == Next::Exit) return Ran::Done;
-            anim = {r[A13], r[A10], next == Next::Cmd ? rd_long(c, r[A10] + kPc) : r[A4]};
+            anim.wrestler = r[A13];
+            anim.slot = r[A10];
+            anim.pc = next == Next::Cmd ? rd_long(c, anim.slot + kPc) : r[A4];
             continue;
         }
 
@@ -2379,7 +2380,7 @@ bool begin_animation(gsp_t *c, uint32_t wrestler, uint32_t field, uint32_t scrip
     const auto a4 = r[A4], a10 = r[A10];
     // animate_wrestler, its two saved registers and animate's own call.
     const unsigned slots = caller_slots + 4;
-    const auto ran = read_script(c, {wrestler, slot, script}, slots);
+    const auto ran = read_script(c, {wrestler, slot, script, slots});
     const bool ok = ran == Ran::Done ? !c->stop : call(c, handler_of(c), {}, slots);
     r[A4] = a4;
     r[A10] = a10;

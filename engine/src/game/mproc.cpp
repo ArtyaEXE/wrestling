@@ -16,7 +16,7 @@ native::Probe asleep("PRCSLP: a process sleeps"), waiting("prcd1: a process stil
 native::Probe found_process("EXISTP: found"), missing_process("EXISTP: none");
 native::Probe created("GETPRC: a process"), exhausted("GETPRC: none free"), inserted_before("GETPRC_INSERT: before parent"),
     parent_missing("GETPRC_INSERT: parent missing"), transfer("XFERPROC"), large_stack("XFERPROC: a super process"),
-    bad_wake("XFERPROC: wake below ROM");
+    bad_wake("XFERPROC: wake below ROM"), animation_child("animation: child created without a CPU stack frame");
 struct { uint32_t state, switches, octopus_window, elapsed, countdown, octopus, audit; } timer;
 native::Probe timer_tick("L_TIMER"), attract_tick("L_TIMER: attract: octopus check"),
     octopus_page("L_TIMER: create octopus page"), audit_update("L_TIMER: create audit update");
@@ -43,25 +43,45 @@ void save_context(gsp_t *c, uint32_t slot)
         wr_long(c, slot + P::PWAKE - 32 * (reg - A7), c->r[reg]);
 }
 
+struct ChildContext {
+    uint32_t wake, a8, a9, a10, a11;
+};
+
+void write_child_context(gsp_t *c, uint32_t slot, uint32_t id, const ChildContext &child)
+{
+    auto &r = c->r;
+    auto stack = slot + P::SPRCSIZ;
+    gsp_sub(c, slot, lists.special_start, 0);
+    if (c->n ^ c->v) stack = gsp_add(c, stack, P::PRCSIZ - P::SPRCSIZ, 0);
+    else native::hit(large_stack);
+    wr_long(c, slot + P::PWAKE, child.wake);
+    wr_long(c, slot + P::PA8, child.a8);
+    wr_long(c, slot + P::PA9, child.a9);
+    wr_long(c, slot + P::PA10, child.a10);
+    wr_long(c, slot + P::PA11, child.a11);
+    wr_long(c, slot + P::PSPTR, stack);
+    r[A14] = slot + P::PSPTR - c->fs[0];
+    gsp_st(c, r[A14], 0, 1);
+    r[A14] -= c->fs[0];
+    gsp_st(c, r[A14], 0, id);
+}
+
 bool initialize_process(gsp_t *c)
 {
     auto &r = c->r;
-    const auto slot = r[A0];
     gsp_sub(c, r[A7], eq::sys::ROM, 0);
     if (c->c) {
         native::hit(bad_wake);
         return report_error(c, lists.error, 7);
     }
-    r[A12] = slot + P::SPRCSIZ;
-    gsp_sub(c, slot, lists.special_start, 0);
-    if (c->n ^ c->v) r[A12] = gsp_add(c, r[A12], P::PRCSIZ - P::SPRCSIZ, 0);
-    else native::hit(large_stack);
-    save_context(c, slot);
-    r[A14] = slot + P::PSPTR - c->fs[0];
-    gsp_st(c, r[A14], 0, 1);
-    r[A14] -= c->fs[0];
-    gsp_st(c, r[A14], 0, r[A1]);
+    write_child_context(c, r[A0], r[A1], {r[A7], r[A8], r[A9], r[A10], r[A11]});
     return true;
+}
+
+void link_child(gsp_t *c, uint32_t previous, uint32_t slot)
+{
+    wr_long(c, slot, rd_long(c, previous));
+    wr_long(c, previous, slot);
 }
 
 bool restore_creator_stack(gsp_t *c)
@@ -101,8 +121,7 @@ bool allocate_process(gsp_t *c, Allocation kind)
         }
         native::hit(inserted_before);
     }
-    wr_long(c, slot, rd_long(c, previous));
-    wr_long(c, previous, slot);
+    link_child(c, previous, slot);
     return initialize_process(c) && restore_creator_stack(c);
 }
 
@@ -567,6 +586,37 @@ bool insert_process_before(gsp_t *c) { return allocate_process(c, Allocation::be
 bool create_special_process(gsp_t *c) { return allocate_process(c, Allocation::special); }
 
 bool create_process(gsp_t *c) { return allocate_process(c, Allocation::after); }
+
+bool create_animation_child(gsp_t *c, const AnimationChild &child, unsigned callback_slots)
+{
+    auto &r = c->r;
+    r[A1] = child.id;
+    r[A7] = child.wake;
+    r[A8] = child.arguments;
+    r[A11] = child.owner;
+    const auto slot = rd_long(c, lists.free);
+    if (!slot || child.wake < eq::sys::ROM) {
+        // GETPRC diagnostics can inspect the caller. Recreate the command's saved
+        // track and call depth only here, retaining the allocator's error semantics.
+        const auto skipped = (callback_slots + 1) * 32;
+        r[A10] = child.track;
+        r[A13] = child.parent;
+        r[SP] -= callback_slots * 32;
+        gsp_push(c, child.track);
+        const bool ok = call_cpp<create_process>(c);
+        r[SP] += skipped;
+        return ok;
+    }
+
+    native::hit(created);
+    native::hit(animation_child);
+    r[B0] = r[A12];
+    wr_long(c, lists.free, rd_long(c, slot));
+    link_child(c, child.parent, slot);
+    write_child_context(c, slot, child.id, {child.wake, child.arguments, r[A9], child.track, child.owner});
+    r[A0] = slot;
+    return restore_creator_stack(c);
+}
 
 bool transfer_process(gsp_t *c)
 {

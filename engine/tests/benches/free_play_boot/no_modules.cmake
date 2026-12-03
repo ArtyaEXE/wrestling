@@ -177,8 +177,9 @@ foreach(action idle walk punch far_punch missed_punch)
     if(NOT status STREQUAL "0" OR NOT log MATCHES "scheduler: direct C[+][+] process wake +[1-9][0-9]*" OR
        NOT log MATCHES "scheduler: wake via CPU dispatch +0 " OR
        NOT log MATCHES "reactions: standing headbutt to the face +[1-9][0-9]*" OR
+       NOT log MATCHES "animation: child created without a CPU stack frame +[1-9][0-9]*" OR
        NOT log MATCHES "adjust_health: strike without a CPU stack frame +[1-9][0-9]*")
-      message(FATAL_ERROR "Restored first-hit snapshot did not run through the task queue: ${diagnostic}")
+      message(FATAL_ERROR "Restored first-hit snapshot missed a scheduler, reaction, effect or damage check: ${diagnostic}")
     endif()
     execute_process(COMMAND "${PROBE}" --start-state 1035 before-punch.state --headless 1052 ${input}
                             --trace-game --compare-trace resumed.trace --cmos resumed.cmos

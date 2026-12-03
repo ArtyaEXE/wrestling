@@ -139,6 +139,44 @@ bool has_teammate(gsp_t *c, uint32_t wrestler, Teammates which)
     return false;
 }
 
+bool choose_leap(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto wrestler = r[A13];
+    const auto mode = rd_word(c, wrestler + P::ANIMODE) & ~N::MODE_STATUS;
+    wr_word(c, wrestler + P::ANIMODE, r[A1] = mode);
+    r[A14] = rd_long(c, wrestler + P::OBJ_XVEL);
+    r[A0] = rd_long(c, wrestler + P::OBJ_ZVEL) | r[A14];
+    if (r[A0]) {
+        r[A1] = rd_word(c, wrestler + P::MOVE_DIR);
+        const auto facing = rd_word(c, wrestler + P::NEW_FACING_DIR);
+        r[A0] = rd_long(c, gsp_add(c, facing * 32, A.mv_tbl, 0));
+        set_result_flags(c, r[A0]);
+        c->z = !((r[A1] >> (r[A0] & 31)) & 1);
+        if (c->z) return true;
+    }
+    set_result_flags(c, mode);
+    r[A0] = mode | N::MODE_STATUS;
+    c->z = 0;
+    wr_word(c, wrestler + P::ANIMODE, r[A0]);
+    return true;
+}
+
+bool pin_nearest(gsp_t *c)
+{
+    const auto p = c->r[A13];
+    const auto slot = gsp_add(c, rd_word(c, p + P::CLOSEST_NUM) * 32, process_table, 0);
+    const auto victim = c->r[A0] = rd_long(c, slot);
+    wr_long(c, p + P::WHOIHIT, victim);
+    wr_long(c, victim + P::WHOPINNEDME, p);
+    const auto flags = rd_word(c, victim + P::STATUS_FLAGS);
+    set_result_flags(c, flags);
+    c->r[A14] = flags | P::M_PINNED;
+    c->z = 0;
+    wr_word(c, victim + P::STATUS_FLAGS, c->r[A14]);
+    return true;
+}
+
 // a1 = a wrestler's number -> a0 = his process (a1 kept).
 void get_process_ptr(gsp_t *c)
 {

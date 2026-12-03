@@ -934,6 +934,11 @@ uint32_t Core::peek32(uint32_t addr) const { return gsp_rd(&impl_->m.cpu, addr, 
 uint64_t Core::frame_count() const { return impl_->m.frames; }
 uint64_t Core::blit_count() const { return impl_->blits; }
 uint64_t Core::frame_dispatches() const { return impl_->m.cpu.frame_dispatches; }
+bool Core::used_virtual_cpu() const
+{
+    const auto &cpu = impl_->m.cpu;
+    return cpu.frame_dispatches || cpu.sync_dispatches || cpu.sync_calls || cpu.traps;
+}
 std::vector<int> Core::take_sound_bytes()
 {
     std::vector<int> out;

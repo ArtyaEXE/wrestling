@@ -258,6 +258,8 @@ struct Symbols;
 void bind_walk(const Symbols &s);
 void bind_turnbuckle(const Symbols &s);
 bool initialize_ring_lines(gsp_t *c, const Symbols &symbols);
+bool pin_nearest(gsp_t *c);
+bool choose_leap(gsp_t *c);
 void bind_process_ptrs(const Symbols &s);
 enum class Teammates { any, living };
 void disable_hit_check(gsp_t *c);

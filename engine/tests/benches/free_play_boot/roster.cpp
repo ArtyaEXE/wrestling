@@ -40,6 +40,7 @@ int main(int argc, char **argv)
     cfg.natives = !reference;
     Core core;
     if (!core.init(cfg, error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 2; }
+    const auto call_report = "roster_" + label + "_calls.tsv";
     if (!reference) core.enable_sync_call_profile();
     const auto roster = core.symbol("process_ptrs"), players = core.symbol("PSTATUS");
     const auto cooperative = core.symbol("royal_rumble"), result = core.symbol("match_winner");
@@ -52,8 +53,10 @@ int main(int argc, char **argv)
         ArcadeInput input{};
         script.apply(frame, input);
         if (!core.step(input)) { std::fprintf(stderr, "%s frame %u: %s\n", label.c_str(), frame, core.error().c_str()); return 1; }
-        if (!reference && core.frame_dispatches()) {
-            std::fprintf(stderr, "%s used the CPU frame dispatcher at frame %u\n", label.c_str(), frame);
+        if (!reference && core.used_virtual_cpu()) {
+            if (!core.write_sync_call_profile(call_report)) return 2;
+            std::fprintf(stderr, "%s used the virtual CPU at frame %u (see %s)\n",
+                         label.c_str(), frame, call_report.c_str());
             return 1;
         }
         const auto hash = core.game_hash();
@@ -78,7 +81,7 @@ int main(int argc, char **argv)
                 std::fprintf(stderr, "%s unexpected result %u after %u verified combat frames\n", label.c_str(), winner, matched);
                 return 1;
             }
-            if (!reference && !core.write_sync_call_profile("roster_" + label + "_calls.tsv")) return 2;
+            if (!reference && !core.write_sync_call_profile(call_report)) return 2;
             if (!reference) std::printf("%s: %u frames matched to first result, winner %u, %u roster/mode frames\n",
                                         label.c_str(), frame + 1, winner, matched);
             return 0;

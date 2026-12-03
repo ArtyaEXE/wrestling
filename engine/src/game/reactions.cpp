@@ -4,6 +4,7 @@
 // the hit into a flail), plays the wrestler's sounds (WRSNDX), sets his animation by wrestler (FACETBL), and his
 // fall or push velocities away from the attacker. hit_damage_pending can be cancelled here.
 #include "game/ropes.h"
+#include "game/screen_shake.h"
 #include "game/mproc.h"
 #include "game/reactions.h"
 #include "game/combat_rules.h"
@@ -35,10 +36,10 @@ struct {
     uint32_t block_hit, block_hit_flail;
     uint32_t fall_back_tbl, hitonground_tbl, knockdwn_tbl, losebal_tbl;
     uint32_t face_hit_process,
-        shaker2, head_hit2_tbl, knee_hit_tbl, quick_knee_tbl, knockdwn4_tbl, spin_head_tbl,
+        head_hit2_tbl, knee_hit_tbl, quick_knee_tbl, knockdwn4_tbl, spin_head_tbl,
         jump_head_tbl, fall_back2_tbl, shn_combo_run_stomp, shn_run_stomp, dnk_belly, und_flying_butt_drop,
         lex_flying_ground_punch;
-    uint32_t new_victim_movedir, xferproc, slide_offscr, wres_slave_anim, pcnt, run_losebal_tbl, bncoff_tbl,
+    uint32_t new_victim_movedir, slide_offscr, wres_slave_anim, pcnt, run_losebal_tbl, bncoff_tbl,
         bncoff_dizzy_tbl, backhand_head_tbl, earslap_head_tbl, get_buzz_tbl, haymaker_fall_tbl;
     uint32_t ditch_meter_entry, goto_stand_anim, aborted_attach_anim, hitblock_tbl, hitblock_flail_tbl,
         head_hit_tbl, body_hit_tbl, fall_back_tbukl_tbl, punch_losebal_tbl, lex_flying_kick, lex_super_kick,
@@ -479,7 +480,7 @@ bool stomp_bounce(gsp_t *c)
     const uint32_t a10 = r[A10];
     r[SP] -= 32;  // PUSH a10
     wr_long(c, r[SP], a10);
-    const bool ok = call(c, a.shaker2, {{A10, 8}});
+    const bool ok = call_cpp<start_screen_shake>(c, {{A10, 8}});
     r[SP] += 32;  // PULL a10
     r[A10] = a10;
     set_result_flags(c, r[A10]);
@@ -709,7 +710,7 @@ bool hit_run(gsp_t *c)
             r[A8] = rd_long(c, r[A0] + eq::mproc::PA8);
             r[A9] = rd_long(c, r[A0] + eq::mproc::PA9);
             r[A10] = rd_long(c, r[A0] + eq::mproc::PA10);
-            const bool ok = call(c, a.xferproc, {{A1, eq::game::GETUP_PID}, {A7, a.slide_offscr}});
+            const bool ok = call_cpp<transfer_process>(c, {{A1, eq::game::GETUP_PID}, {A7, a.slide_offscr}});
             r[SP] += 96;
             r[A8] = a8, r[A9] = a9, r[A10] = a10;
             if (!ok) return false;
@@ -1497,7 +1498,7 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     bind_process_lists(s);
     a.face_hit_process = s("PROC_FACE_HIT");
     bind_rope_commands(s);
-    a.shaker2 = s("SHAKER2");
+    bind_screen_shake(s);
     a.head_hit2_tbl = s("head_hit2_tbl");
     a.knee_hit_tbl = s("knee_hit_tbl");
     a.quick_knee_tbl = s("__blk230#knee_hit");
@@ -1511,7 +1512,6 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     a.und_flying_butt_drop = s("und_flying_butt_drop_anim");
     a.lex_flying_ground_punch = s("lex_flying_ground_punch_anim");
     a.new_victim_movedir = s("new_victim_movedir");
-    a.xferproc = s("XFERPROC");
     a.slide_offscr = s("slide_offscr");
     a.wres_slave_anim = s("wres_slave_anim");
     a.pcnt = s("PCNT");

@@ -25,7 +25,7 @@ struct {
         flash_flags;
     uint32_t message_flags, shown, move_names, powerups, no_debris, reduce_bog, damage_mult, combo_audited;
     uint32_t high_risk, damage, first_attack, reversal, combo, second_wind;
-    uint32_t special_message, maybe_high_risk, reversal_message, civanic, bad_audit, prcslp,
+    uint32_t special_message, maybe_high_risk, reversal_message, bad_audit, prcslp,
         sucide;
     uint32_t tag_wake, common_wake, inhere_wake, prclsp_loop;
 } a;
@@ -381,6 +381,42 @@ bool halve_combo(gsp_t *c)
     return draw_combo(c);
 }
 
+
+// init_life_data: the damage speed from the game's setting (1-5, else 3), everyone's life and turbo full.
+bool init_life(gsp_t *c)
+{
+    auto &r = c->r;
+    if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJSPEED}})) return false;
+    gsp_sub(c, r[A0], 1, 0);
+    bool bad = c->n ^ c->v;
+    if (!bad) {
+        gsp_sub(c, r[A0], 5, 0);
+        bad = !((c->n ^ c->v) || c->z);
+    }
+    if (bad) {
+        native::hit(p_speed_bad);
+        set_result_flags(c, r[A0] = 3);
+    }
+    r[A0] = gsp_add(c, gsp_sll(c, r[A0], 5), a.timers - 0x20, 0);
+    r[A1] = rd_long(c, r[A0]);
+    wr_long(c, a.speed, r[A1]);
+    r[A1] = a.life;
+    r[A2] = L::LIFE_MAX;
+    r[A3] = TURBO_MAX;
+    r[A4] = 0;
+    for (r[A0] = G::NUM_WRES; r[A0]; --r[A0]) {
+        wr_word(c, r[A1] + L::PLT_LIFE, r[A2]);
+        wr_word(c, r[A1] + PLT_TURBO, r[A3]);
+        wr_word(c, r[A1] + L::PLT_CLIFE, r[A4]);
+        wr_word(c, r[A1] + L::PLT_COMBO_SIZE, r[A4]);
+        r[A1] = gsp_add(c, r[A1], L::PLT_SIZE, 0);
+    }
+    return true;
+}
+
+
+} // namespace
+
 // DO_COMBO_MESS (a13 the wrestler whose combo ended): the combo plate with its count (shown 2 more over 5), the
 // award, the announcer; then his combo meter goes empty (in the rumble player 2 empties player 1's).
 bool combo_message(gsp_t *c)
@@ -435,38 +471,6 @@ bool combo_message(gsp_t *c)
     return zero_combo(c);
 }
 
-// init_life_data: the damage speed from the game's setting (1-5, else 3), everyone's life and turbo full.
-bool init_life(gsp_t *c)
-{
-    auto &r = c->r;
-    if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJSPEED}})) return false;
-    gsp_sub(c, r[A0], 1, 0);
-    bool bad = c->n ^ c->v;
-    if (!bad) {
-        gsp_sub(c, r[A0], 5, 0);
-        bad = !((c->n ^ c->v) || c->z);
-    }
-    if (bad) {
-        native::hit(p_speed_bad);
-        set_result_flags(c, r[A0] = 3);
-    }
-    r[A0] = gsp_add(c, gsp_sll(c, r[A0], 5), a.timers - 0x20, 0);
-    r[A1] = rd_long(c, r[A0]);
-    wr_long(c, a.speed, r[A1]);
-    r[A1] = a.life;
-    r[A2] = L::LIFE_MAX;
-    r[A3] = TURBO_MAX;
-    r[A4] = 0;
-    for (r[A0] = G::NUM_WRES; r[A0]; --r[A0]) {
-        wr_word(c, r[A1] + L::PLT_LIFE, r[A2]);
-        wr_word(c, r[A1] + PLT_TURBO, r[A3]);
-        wr_word(c, r[A1] + L::PLT_CLIFE, r[A4]);
-        wr_word(c, r[A1] + L::PLT_COMBO_SIZE, r[A4]);
-        r[A1] = gsp_add(c, r[A1], L::PLT_SIZE, 0);
-    }
-    return true;
-}
-
 // init_wres_life_data (a13, a wrestler coming in): his life, turbo and combo; his name on a meter aimed at him.
 bool init_wrestler_life(gsp_t *c)
 {
@@ -492,10 +496,8 @@ bool init_wrestler_life(gsp_t *c)
     r[A1] = gsp_add(c, gsp_sll(c, r[A1], 5), a.names, 0);
     r[A0] = rd_long(c, r[A1]);
     r[A8] = rd_long(c, r[A5] + L::MD_NAME);
-    return call(c, a.civanic);
+    return call_cpp<replace_sprite_image>(c);
 }
-
-} // namespace
 
 // init_rnd_life_data: life full again; the bar of a side that has won a round red.
 bool init_round_life(gsp_t *c)
@@ -706,35 +708,50 @@ void bind_round_life(const Symbols &s)
     a.red_bar = s("FYL2RD_P");
 }
 
-bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
+void bind_combo_message(const Symbols &s)
 {
-    const Symbols s{sym, error};
+    bind_process_lists(s);
     bind_round_life(s);
-    a.names = s("LIFEBAR::name_tbl");
+    bind_award_icons(s);
+    bind_sound_effects(s);
+    bind_voice_queue(s);
     a.rumble = s("royal_rumble");
     a.super_palette = s("SUPER_P");
     a.size_bars = s("WHICH_SIZE_BAR");
     a.flash_flags = s("COMBO_FLASH_FLAG");
     a.message_flags = s("MESSAGE_FLAGS");
+    a.combo_audited = s("combo_audit_done");
+    a.combo = s("HITCOMBO");
+    a.special_message = s("SPECIAL_MESSAGE");
+    a.bad_audit = s("BAD_AUD");
+}
+
+void bind_wrestler_life(const Symbols &s)
+{
+    a.life = s("life_data");
+    a.meters = s("meter_data");
+    a.names = s("LIFEBAR::name_tbl");
+    bind_image_change(s);
+}
+
+bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_combo_message(s);
+    bind_wrestler_life(s);
     a.shown = s("message_flag");
     a.move_names = s("__blk375#message_tbl");
     a.powerups = s("p1powerup_request");
     a.no_debris = s("no_debris");
     a.reduce_bog = s("reduce_bog");
     a.damage_mult = s("DAM_MULT");
-    a.combo_audited = s("combo_audit_done");
     a.high_risk = s("HIGHRISK");
     a.damage = s("xDAMAGE");
     a.first_attack = s("FIRSTATT");
     a.reversal = s("REVERS");
-    a.combo = s("HITCOMBO");
     a.second_wind = s("SECWND09");
-    a.special_message = s("SPECIAL_MESSAGE");
     a.maybe_high_risk = s("MAYBE_HIGH_RISK");
     a.reversal_message = s("CREATE_REVERSAL_MESS");
-    bind_award_icons(s);
-    a.civanic = s("civanic");
-    a.bad_audit = s("BAD_AUD");
     a.prcslp = s("PRCSLP");
     a.sucide = s("SUCIDE");
     a.tag_wake = s("LIFEBAR::__blk375.tag.wake");

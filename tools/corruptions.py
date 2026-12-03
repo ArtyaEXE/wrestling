@@ -2229,6 +2229,8 @@ CORR = {
         ('st mw rets as call', '    if (gsp_rd(c, c->r[A0], 16) == kRets) {', '    if (false) {', 'a move'),
     ],
     'engine/src/game/leaves.cpp': [
+        ('ring transition pin target', 'victim + P::WHOPINNEDME, p', 'victim + P::WHOPINNEDME, victim'),
+        ('round preparation leap fallback', 'r[A0] = mode | N::MODE_STATUS;', 'r[A0] = mode;'),
         ('input duration player stride', 'table, c->r[A0] * 16, 0', 'table, c->r[A0] * 32, 0'),
         ('input duration button table', 'durations.punch + button_index', 'durations.block + button_index'),
         ('input duration sticks table', 'durations.up + stick_index', 'durations.punch + stick_index'),
@@ -3086,7 +3088,6 @@ CORR = {
         ('ring transition flung facing', 'facing ^ (G::MOVE_LEFT | G::MOVE_RIGHT)', 'facing ^ G::MOVE_LEFT'),
         ('ring transition air mode', '? P::MODE_INAIR2 : P::MODE_INAIR;', '? P::MODE_INAIR : P::MODE_INAIR2;'),
         ('ring transition immobilize', 'P::IMMOBILIZE_TIME, 20', 'P::IMMOBILIZE_TIME, 19'),
-        ('ring transition pin target', 'victim + P::WHOPINNEDME, p', 'victim + P::WHOPINNEDME, victim'),
         ('ring transition raised flag', 'flags | P::M_DID_RAISEARM', 'flags | P::M_SMART_ATTACK'),
         ('ring transition human slot', 'c->r[A14], 2, 0);\n    if (c->n ^ c->v)', 'c->r[A14], 1, 0);\n    if (c->n ^ c->v)'),
 
@@ -3360,7 +3361,6 @@ CORR = {
         ('round preparation closest z bias', 'biased += a8 << 1', 'biased += a8 << 2'),
         ('round preparation closest cadence', 'rd_word(c, A.pcnt) & 3', 'rd_word(c, A.pcnt) & 1'),
         ('round preparation pin threshold', 'gsp_sub(c,r[A14],3*D::TSEC,0)', 'gsp_sub(c,r[A14],3*D::TSEC+1,0)'),
-        ('round preparation leap fallback', 'r[A0] = mode | N::MODE_STATUS;', 'r[A0] = mode;'),
         ('wrestler clock expired', 'if ((c->r[A14] = rd_long(c, A.match_time)) == 0) {', 'if (false) {', 'getting up: the match is over'),
         ('getup presses 2', 'left = s32(field(c, P::GETUP_TIME)) - 3;', 'left = s32(field(c, P::GETUP_TIME)) - 2;'),
         ('friction half', 'v > 0 ? v - friction : v + friction', 'v > 0 ? v - friction / 2 : v + friction'),

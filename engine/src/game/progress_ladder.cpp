@@ -324,6 +324,9 @@ void next_in_ladder(gsp_t *c)
     pull_sp<A2, A3, A4, A14>(c);
 }
 
+
+} // namespace
+
 // get_royal_lineup: a new final lineup with the humans' wrestlers out of the first pair (swapped with the second,
 // or rotated).
 void royal_lineup(gsp_t *c)
@@ -356,8 +359,6 @@ void royal_lineup(gsp_t *c)
 }
 
 // scrn_rel_off: every object but the credits off the screen-relative list.
-} // namespace
-
 void screen_relative_off(gsp_t *c, uint32_t object_list)
 {
     auto &r = c->r;
@@ -521,6 +522,10 @@ void bind_ladder_table(const Symbols &s)
     a.belt = s("belt_type");
     a.table_icont = s("LADDER_TABLE_ICONT");
     a.table_champ = s("LADDER_TABLE_WCHAMP");
+    a.final_lineup = s("FINAL_BATTLE_LINEUP");
+    a.final_ptr = s("FINAL_PTR");
+    a.index1 = s("index1");
+    a.index2 = s("index2");
 }
 
 bool draw_ladder_bits(gsp_t *c) { return ladder_bits(c); }
@@ -531,10 +536,6 @@ void bind_ladder_display(const Symbols &s)
     bind_ladder_table(s);
     bind_object_lists(s);
     bind_process_lists(s);
-    a.final_lineup = s("FINAL_BATTLE_LINEUP");
-    a.final_ptr = s("FINAL_PTR");
-    a.index1 = s("index1");
-    a.index2 = s("index2");
     a.pstatus = s("PSTATUS");
     a.pcnt = s("PCNT");
     a.bits[0] = s("INTER_BITS_LIST");

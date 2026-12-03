@@ -162,7 +162,7 @@ int finish_cursor_blink(gsp_t *c)
 struct {
     uint32_t belt, rumble, bar, shadow, bar_palette, shadow_process;
     uint32_t id, title, mode, plates, title_labels, mode_labels, top, bottom;
-    uint32_t make_cursors, object_list, bad_audit, after_return;
+    uint32_t object_list, bad_audit, after_return;
     uint32_t setup_wake, scroll_wake, placed_wake, input_wake, cleanup_wake;
 } question;
 native::Probe scrollTick("get ready: the question box comes down: a tick"), independent("get ready: the question box: ind_select"),
@@ -233,7 +233,7 @@ int scroll_prompt(gsp_t *c)
 int show_question(gsp_t *c)
 {
     c->r[A9] = rd_word(c, prompt.question_type);
-    if (c->r[A9] && !call(c, question.make_cursors)) return 1;
+    if (c->r[A9] && !call_cpp<make_cursors>(c)) return 1;
     c->r[A9] = c->r[A10] = 0;
     { Frame f(c); screen_relative_off(c, question.object_list); }
     if (!call_cpp<play_sound_effect>(c, {{A0, 18}})) return 1;
@@ -376,6 +376,7 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
     bind_held_controls(s);
     bind_process_lists(s);
     bind_score_rows(s);
+    bind_question_cursors(s);
     text_dim = s("PROGRESS::__blk423.flash_it_loop.wake1");
     text_next = s("PROGRESS::__blk423.flash_it_loop.wake2");
     after_flash_return = s("belt_prompt_setup");
@@ -388,7 +389,7 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
     question = {s("belt_type"), s("royal_rumble"), s("MVEBAR_R"), s("SHADOW01"),
                 s("DPLT_P_P"), s("JUDDER_SHADOW"),
                 s("mess_objid"), s("belt_prompt_string"), s("rr_prompt_string"), s("sel_obj_tbl_t"), s("sel_obj_tbl_t1"),
-                s("sel_obj_tbl_t2"), s("TopPalette"), s("BottomPalette"), s("mk_pcurs"), s("OBJLST"),
+                s("sel_obj_tbl_t2"), s("TopPalette"), s("BottomPalette"), s("OBJLST"),
                 s("BAD_AUD"), s("p1curs"), s("PROGRESS::__blk423.top1.wake"),
                 s("PROGRESS::__blk423.move_on_loop.wake"), s("PROGRESS::__blk423.move_done.wake"),
                 s("PROGRESS::__blk423.no_change.wake"), s("PROGRESS::__blk423.rr_aud_bypass.wake")};

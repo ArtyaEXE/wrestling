@@ -388,20 +388,6 @@ bool prepare_free_toss(gsp_t *c)
     return target_hit_wrestler(c);
 }
 
-bool pin_nearest(gsp_t *c)
-{
-    const auto p = c->r[A13];
-    const auto slot = gsp_add(c, rd_word(c, p + P::CLOSEST_NUM) * 32, A.process_ptrs, 0);
-    const auto victim = c->r[A0] = rd_long(c, slot);
-    wr_long(c, p + P::WHOIHIT, victim);
-    wr_long(c, victim + P::WHOPINNEDME, p);
-    const auto flags = rd_word(c, victim + P::STATUS_FLAGS);
-    set_result_flags(c, flags);
-    c->r[A14] = flags | P::M_PINNED;
-    c->z = 0;
-    wr_word(c, victim + P::STATUS_FLAGS, c->r[A14]);
-    return true;
-}
 
 } // namespace
 
@@ -458,7 +444,7 @@ struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 64> callbacks;
+std::array<AnimationCallback, 67> callbacks;
 
 struct {
     uint32_t child, wake, sleep_entry, suicide;
@@ -2450,6 +2436,8 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     bind_mat_sounds(s);
     bind_screen_shake(s);
     bind_combo_counter(s);
+    bind_combo_message(s);
+    bind_input_direction(s);
     bind_animation_particles(s);
     bind_sweat(s);
     A = {s("match_time"), s("hyper_speed_on"), s("__blk185#ani_commands"), s("_ani_zip"),
@@ -2524,6 +2512,9 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"set_tbukl_airmode", invoke_callback<set_air_mode>, entry<set_air_mode>},
         {"target_whoihit", invoke_callback<target_hit_wrestler>, entry<target_hit_wrestler>},
         {"setup_freetoss", invoke_callback<prepare_free_toss>, entry<prepare_free_toss>},
+        {"get_leap", invoke_callback<choose_leap>},
+        {"shake_all_ropes", invoke_callback<shake_all_ropes>},
+        {"DO_COMBO_MESS", invoke_callback<combo_message>},
         {"hit_nearest", invoke_callback<pin_nearest>, entry<pin_nearest>},
         {"set_raisearm_bit", invoke_callback<mark_raised_arm>, entry<mark_raised_arm>},
         {"drone_change_back", invoke_callback<restore_human_control>, entry<restore_human_control>},

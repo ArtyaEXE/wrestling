@@ -56,37 +56,6 @@ bool still_object(gsp_t *c, uint32_t flags = 0)
     return call_cpp<begin_object>(c);
 }
 
-// mk_pcurs: the two players' cursors and their digits (BEGINOBJ_TBL), blue / white / red.
-bool make_cursors(gsp_t *c)
-{
-    auto &r = c->r;
-    native::hit(cursors);
-    push_sp<A8, A9, A10, A11>(c);
-    r[A9] = a.cursors;
-    r[A10] = a.cursor_table;
-    for (;;) {
-        r[A0] = ld(c, r[A10]);
-        r[A10] += 32;
-        if (!r[A0]) break;
-        if (!call_cpp<begin_table_object>(c)) return false;
-        gsp_st(c, r[A9], 1, r[A8]);
-        r[A9] += 32;
-    }
-    r[A9] = a.cursors;
-    const auto colour = [&](uint32_t palette, std::initializer_list<uint32_t> slots) {
-        if (!call_cpp<get_foreground_palette>(c, {{A0, palette}})) return false;
-        for (auto slot : slots) {
-            r[A10] = ld(c, r[A9] + slot);
-            wr_long(c, r[A10] + D::OPAL, r[A0]);
-        }
-        return true;
-    };
-    if (!colour(a.blue, {0})) return false;
-    r[A9] += 32;
-    if (!colour(a.white, {0, 64}) || !colour(a.red, {32})) return false;
-    pull_sp<A8, A9, A10, A11>(c);
-    return true;
-}
 
 // CREATE_OTHER_BODIES: wrestler a2 lying at place a11 (8-on-1): a shadow, then him flipped.
 bool other_body(gsp_t *c)
@@ -317,6 +286,38 @@ PoseEffect poses[] = {
 };
 } // namespace
 
+// mk_pcurs: the two players' cursors and their digits (BEGINOBJ_TBL), blue / white / red.
+bool make_cursors(gsp_t *c)
+{
+    auto &r = c->r;
+    native::hit(cursors);
+    push_sp<A8, A9, A10, A11>(c);
+    r[A9] = a.cursors;
+    r[A10] = a.cursor_table;
+    for (;;) {
+        r[A0] = ld(c, r[A10]);
+        r[A10] += 32;
+        if (!r[A0]) break;
+        if (!call_cpp<begin_table_object>(c)) return false;
+        gsp_st(c, r[A9], 1, r[A8]);
+        r[A9] += 32;
+    }
+    r[A9] = a.cursors;
+    const auto colour = [&](uint32_t palette, std::initializer_list<uint32_t> slots) {
+        if (!call_cpp<get_foreground_palette>(c, {{A0, palette}})) return false;
+        for (auto slot : slots) {
+            r[A10] = ld(c, r[A9] + slot);
+            wr_long(c, r[A10] + D::OPAL, r[A0]);
+        }
+        return true;
+    };
+    if (!colour(a.blue, {0})) return false;
+    r[A9] += 32;
+    if (!colour(a.white, {0, 64}) || !colour(a.red, {32})) return false;
+    pull_sp<A8, A9, A10, A11>(c);
+    return true;
+}
+
 LadderPoseCallback ladder_pose_callback(uint32_t address)
 {
     for (const auto &effect : poses)
@@ -344,16 +345,21 @@ void bind_ladder_pose_effects(const Symbols &s)
     a.body_smoke = s("PROGRESS::body_smoke");
 }
 
+void bind_question_cursors(const Symbols &s)
+{
+    bind_object_lists(s);
+    a.cursors = s("pcurs_obj");
+    a.cursor_table = s("pcurs_tbl");
+    a.blue = s("DPLT_B_P");
+    a.white = s("WSF_W_P");
+    a.red = s("DPLT_R_P");
+}
+
 bool register_progress_effects(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_ladder_pose_effects(s);
-    a.cursors = s("pcurs_obj");
-    a.cursor_table = s("pcurs_tbl");
-    bind_palette_allocation(s);
-    a.blue = s("DPLT_B_P");
-    a.white = s("WSF_W_P");
-    a.red = s("DPLT_R_P");
+    bind_question_cursors(s);
     a.wrestler_pal = s("__blk462#wrestler_pal");
     a.images = s("WHICH_WRESTLER_IMAGE");
     a.places = s("WHERE_TEMP_WRESTLER");

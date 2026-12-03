@@ -5,6 +5,10 @@
 #include "game/combat_rules.h"
 #include "game/award_icons.h"
 #include "game/holds.h"
+#include "game/lifebar.h"
+#include "game/particles.h"
+#include "game/palette.h"
+#include "game/ropes.h"
 #include "game/display.h"
 #include "game/round_reset.h"
 #include "game/held_controls.h"
@@ -85,6 +89,7 @@ struct Addr {
     uint32_t get_opp_plyrmode, round_award, hold_reversal, opponent, punch, power_punch, power_kick, ignore, endless;
     uint32_t walk, climb, bounce, woosh, teammate_pin, raise_arm, pin;
     uint32_t offsets, ground_target, restore_control, restart_animation, setup_comment, mark_arm;
+    uint32_t flip, health, adjust_health, upper_animation, fire_punch, pin_victim, palette, rope, sound;
 } A;
 
 std::unordered_map<uint32_t, const Chain *> chains;
@@ -136,6 +141,13 @@ void nz(gsp_t *c, uint32_t v)
 
 bool call_move_routine(gsp_t *c, uint32_t address)
 {
+    if (address == A.adjust_health) return call_cpp<adjust_health>(c);
+    if (address == A.upper_animation) return call_cpp<change_anim2>(c);
+    if (address == A.fire_punch) return call_cpp<request_impact<ImpactKind::fire_punch>>(c);
+    if (address == A.pin_victim) return call_cpp<pin_nearest>(c);
+    if (address == A.palette) return call_cpp<get_foreground_palette>(c);
+    if (address == A.rope) return call_cpp<send_rope_command>(c);
+    if (address == A.sound) return call_cpp<play_sound_effect>(c);
     if (address == A.mark_arm) return call_cpp<mark_raised_arm>(c);
     if (address == A.setup_comment) return call_cpp<move_comment<MoveComment::setup>>(c);
     if (address == A.woosh) return call_cpp<play_block_woosh>(c);
@@ -152,7 +164,9 @@ bool call_move_routine(gsp_t *c, uint32_t address)
         return run_move(c,address);
     }
     void (*routine)(gsp_t *) = nullptr;
-    if (address == A.get_opp_plyrmode) routine = get_opp_plyrmode;
+    if (address == A.flip) routine = set_wrestler_xflip;
+    else if (address == A.health) routine = get_health;
+    else if (address == A.get_opp_plyrmode) routine = get_opp_plyrmode;
     else if (address == A.opponent) routine = get_opp_process;
     else if (address == A.punch) routine = get_punch_dtime;
     else if (address == A.power_punch) routine = get_powerp_dtime;
@@ -439,6 +453,10 @@ bool is_move_handler(uint32_t address)
 bool register_strikes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_health_adjustment(s);
+    bind_impact_emitters(s);
+    bind_rope_commands(s);
+    bind_palette_allocation(s);
     bind_walk(s);
     bind_pins(s);
     bind_turnbuckle(s);
@@ -456,7 +474,9 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
          s("execute_walk"),s("climb_turnbuckle"),s("bounce_off_ropes"),s("BLOCK_WOOSH"),
          s("ck_teammate_pin"),s("raisearm_check"),s("can_pin"),
          s("set_target_offsets"),s("tgt_ground"),s("drone_change_back"),s("change_anim1a"),
-         s("CALL_SETUP"),s("set_raisearm_bit")};
+         s("CALL_SETUP"),s("set_raisearm_bit"),
+         s("set_wrestler_xflip"), s("get_health"), s("adjust_health"), s("change_anim2"), s("create_impact3"),
+         s("hit_nearest"), s("pal_getf"), s("rope_command"), s("triple_sound")};
     if (!error.empty()) return false;
     for (const Chain &k : kChains) chains[k.addr] = &k;
     for (const Prog &p : kProgs) progs[p.addr] = &p;

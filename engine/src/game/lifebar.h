@@ -3,6 +3,10 @@
 
 namespace wwf::game {
 constexpr uint32_t kLifebarNameZ = 203; // LIFEBAR.ASM name_z
+void bind_wrestler_life(const Symbols &s);
+bool init_wrestler_life(gsp_t *c);
+void bind_combo_message(const Symbols &s);
+bool combo_message(gsp_t *c);
 bool init_round_life(gsp_t *c);
 void bind_round_life(const Symbols &s);
 void bind_starting_health(const Symbols &s);

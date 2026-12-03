@@ -9,12 +9,13 @@ namespace wwf::game {
 namespace {
 struct {
     uint32_t wail, no, choke, endless, swear, dummy;
+    uint32_t bone_clips, heard_proc, rug, slam;
     std::array<uint32_t, 5> push;
 } attacks;
 struct {
     uint32_t scream, round, sleep, die, wake;
     uint32_t shocking_wake, block, flame, blocked, pin_clips, pin_proc, pin_wake;
-    uint32_t bone_clips, heard_proc, heard_wake, slam, rug, flame_clips;
+    uint32_t heard_wake, flame_clips;
 } sounds;
 
 bool wail(gsp_t *c)
@@ -99,27 +100,28 @@ bool hit_effect(gsp_t *c)
     return call_cpp<play_sound_effect>(c);
 }
 
-int bone_break(gsp_t *c)
+bool bone_break(gsp_t *c)
 {
-    const auto clip = rd_word(c, sounds.bone_clips + 16 * draw_zero_to(c, 2));
-    if (!call_cpp<play_sound_effect>(c, {{A0, clip}})) return 1;
-    if (c->c && !create(c, 0, sounds.heard_proc)) return 1;
-    return returns(c);
+    const auto clip = rd_word(c, attacks.bone_clips + 16 * draw_zero_to(c, 2));
+    if (!call_cpp<play_sound_effect>(c, {{A0, clip}})) return false;
+    if (c->c && !create(c, 0, attacks.heard_proc)) return false;
+    return true;
 }
 
-int repeated_hit_voice(gsp_t *c, bool doink)
+template<bool Doink>
+bool repeated_hit_voice(gsp_t *c)
 {
     auto &r = c->r;
     r[A14] = rd_word(c, r[A13] + eq::plyr::RPT_COUNT);
-    if (doink && r[A14] <= 1) {
+    if (Doink && r[A14] <= 1) {
         r[A14] = 0;
-        return call_cpp<play_sound_effect>(c, {{A0, 0x218}}) ? returns(c) : 1;
+        return call_cpp<play_sound_effect>(c, {{A0, 0x218}});
     }
     r[A14] = gsp_sub(c, r[A14], 1, 0);
     gsp_sub(c, r[A14], 4, 0);
-    if (c->n == c->v) return returns(c);
-    r[A14] = (doink ? sounds.slam : sounds.rug) + r[A14] * 16;
-    return call_cpp<play_sound_effect>(c, {{A0, rd_word(c, r[A14])}}) ? returns(c) : 1;
+    if (c->n == c->v) return true;
+    r[A14] = (Doink ? attacks.slam : attacks.rug) + r[A14] * 16;
+    return call_cpp<play_sound_effect>(c, {{A0, rd_word(c, r[A14])}});
 }
 
 template<bool Risk>
@@ -207,6 +209,9 @@ struct SoundAction {
 };
 SoundAction actions[] = {
     {"DO_WAIL", wail},
+    {"GOUGE_SOUND", [](gsp_t *c) { return call_cpp<play_sound_effect>(c, {{A0, 0xa9}}); }},
+    {"CALL_BONE_BREAK", bone_break}, {"DO_RAZOR_RUG_SPEECH", repeated_hit_voice<false>},
+    {"DO_DOINK_SLAM", repeated_hit_voice<true>},
     {"DO_CHOKE", [](gsp_t *c) { return endless_voice(c, c->r[A13], attacks.choke); }},
     {"DO_OTHERNONO", [](gsp_t *c) { return endless_voice(c, c->r[A13], attacks.no); }},
     {"DO_NONO", [](gsp_t *c) { return endless_voice(c, rd_long(c, c->r[A13] + eq::plyr::ATTACH_PROC), attacks.no); }},
@@ -224,6 +229,11 @@ MatchSoundAction match_sound_action(uint32_t target)
 
 void bind_match_sound_actions(const Symbols &s)
 {
+    attacks.bone_clips = s("BONE_BREAK_SOUNDS");
+    attacks.heard_proc = s("DID_YOU_HEAR_THAT_PROC");
+    attacks.slam = s("DOINK_WHICH_SLAM");
+    attacks.rug = s("RAZOR_RUG_TABLE");
+    bind_random(s);
     attacks.wail = s("WHICH_WAIL");
     attacks.no = s("WHICH_NONO");
     attacks.choke = s("WHICH_CHOKE");
@@ -242,8 +252,7 @@ bool register_match_sounds(const Symbols &s)
     sounds = {s("WHICH_SCREAM"), s("RAND_START_2_3"), s("PRCSLP"), s("SUCIDE"), s("DCSSOUND::DUMMY_WAIT.wake"),
               s("DCSSOUND::MAYBE_SHOCKING.wake"), s("BLOCK_SOUNDS"), s("FLAME_HIT_SOUNDS"), s("WHICH_BLOCK_SPEECH"),
               s("WHICH_PIN_HIM"), s("PIN_HIM_PROC"), s("DCSSOUND::NO_NEED_TO_DO_NEXT_ONE.wake"),
-              s("BONE_BREAK_SOUNDS"), s("DID_YOU_HEAR_THAT_PROC"), s("DCSSOUND::DID_YOU_HEAR_THAT_PROC.wake"),
-              s("DOINK_WHICH_SLAM"), s("RAZOR_RUG_TABLE"), s("FLAME_SOUNDS")};
+              s("DCSSOUND::DID_YOU_HEAR_THAT_PROC.wake"), s("FLAME_SOUNDS")};
     bind_match_sound_actions(s);
     if (!s.error.empty()) return false;
     for (const auto &action : actions) {
@@ -269,12 +278,6 @@ bool register_match_sounds(const Symbols &s)
         }},
         {"DO_SCREAM", [](gsp_t *c) { return play_wrestler_scream(c) ? returns(c) : 1; }},
         {"MAKE_HIM_SCREAM", [](gsp_t *c) { return play_opponent_scream(c) ? returns(c) : 1; }},
-        {"GOUGE_SOUND", [](gsp_t *c) {
-            return call_cpp<play_sound_effect>(c, {{A0, 0xa9}}) ? returns(c) : 1;
-        }},
-        {"DO_RAZOR_RUG_SPEECH", [](gsp_t *c) { return repeated_hit_voice(c, false); }},
-        {"DO_DOINK_SLAM", [](gsp_t *c) { return repeated_hit_voice(c, true); }},
-        {"CALL_BONE_BREAK", bone_break},
         {"DID_YOU_HEAR_THAT_PROC", [](gsp_t *c) { return sleep(c, sounds.sleep, 50, sounds.heard_wake); }},
         {"DCSSOUND::DID_YOU_HEAR_THAT_PROC.wake", [](gsp_t *c) {
             return call_cpp<add_voice_if_silent>(c, {{A0, eq::sound::DID_YOU_HEAR_THAT}}) ? die(c, sounds.die) : 1;

@@ -11,7 +11,7 @@ struct Result {
     uint32_t random = 0, command = 0;
 };
 
-int run(const char *name, bool direct, unsigned repeat, uint32_t seed, bool muted, bool cpp, Result &out)
+int run(const char *name, unsigned repeat, uint32_t seed, bool muted, bool cpp, Result &out)
 {
     machine::Machine machine;
     std::string error;
@@ -44,18 +44,18 @@ int run(const char *name, bool direct, unsigned repeat, uint32_t seed, bool mute
     if (!call(&c, start)) return 1;
     const auto *handler = gsp_native_find(start);
     const auto *voice = gsp_native_find(callback);
-    if (cpp && (!handler || !handler->calls || !voice || (voice->calls != unsigned(!direct)) || visits)) return 1;
+    if (cpp && (!handler || !handler->calls || !voice || voice->calls || visits)) return 1;
     if (!cpp && visits != 1) return 1;
     out.random = rd_long(&c, sym("RAND"));
     out.command = rd_word(&c, sym("chan1snd"));
     return 0;
 }
 
-bool compare(const char *name, bool direct, unsigned repeat, uint32_t seed, bool muted, Result &reference)
+bool compare(const char *name, unsigned repeat, uint32_t seed, bool muted, Result &reference)
 {
     Result candidate;
-    return !run(name, direct, repeat, seed, muted, false, reference)
-        && !run(name, direct, repeat, seed, muted, true, candidate)
+    return !run(name, repeat, seed, muted, false, reference)
+        && !run(name, repeat, seed, muted, true, candidate)
         && reference.sound.writes == candidate.sound.writes
         && reference.random == candidate.random && reference.command == candidate.command;
 }
@@ -65,17 +65,28 @@ int check_callback_sounds()
 {
     for (unsigned repeat = 0; repeat < 6; ++repeat) {
         Result out;
-        if (!compare("DO_DOINK_SLAM", false, repeat, 0, false, out)) {
+        if (!compare("DO_DOINK_SLAM", repeat, 0, false, out)) {
             std::fprintf(stderr, "slam differs at repeat %u\n", repeat);
             return 1;
         }
         if ((repeat == 0 && out.sound.writes.empty()) || (repeat == 5 && !out.sound.writes.empty())) return 1;
     }
+    for (const char *name : {"GOUGE_SOUND", "DO_RAZOR_RUG_SPEECH", "CALL_BONE_BREAK"}) {
+        for (unsigned repeat : {0u, 1u, 4u, 5u}) {
+            for (bool muted : {false, true}) {
+                Result out;
+                if (!compare(name, repeat, 0x55555555u, muted, out)) {
+                    std::fprintf(stderr, "%s differs at repeat %u, muted %d\n", name, repeat, muted);
+                    return 1;
+                }
+            }
+        }
+    }
     std::set<uint32_t> commands;
     for (auto seed : {0u, 0x55555555u, 0x55555554u, 0xffffffffu}) {
         for (bool muted : {false, true}) {
             Result out;
-            if (!compare("DO_FLAME_SND", true, 0, seed, muted, out) || out.sound.writes.empty() != muted) {
+            if (!compare("DO_FLAME_SND", 0, seed, muted, out) || out.sound.writes.empty() != muted) {
                 std::fprintf(stderr, "flame sound differs at seed %08x, muted %d\n", seed, muted);
                 return 1;
             }

@@ -6,6 +6,7 @@
 #include "game/cmos.h"
 #include "game/lifebar.h"
 #include "game/ladder_match.h"
+#include "game/progress_ladder.h"
 #include "game/mproc.h"
 #include "game/palette.h"
 #include "game/screen_wipe.h"
@@ -23,7 +24,7 @@ struct {
     uint32_t final_lineup, final_ptr, flip_height, ring, backgrounds, message, messages, flash, combo_flash;
     uint32_t crowd, timer, shift, flashes, counter_slot, rumble, counter, rope, rope_slots[4];
     uint32_t reset_words[7], wins_obj, bad_audit, wrestler, getup, current, opponents, index[2];
-    uint32_t buddy_checked, buddy, requests[2], royal_lineup, rewire, music, over, skirts;
+    uint32_t buddy_checked, buddy, requests[2], rewire, music, over, skirts;
     uint32_t meters, display, sky, images, idle_renderer, renderer, bg_count, announced;
 } setup;
 
@@ -100,7 +101,7 @@ bool create_teams(gsp_t *c)
     }
     r[A14] = rd_word(c,setup.rumble);
     if (!r[A14]) return true;
-    if (!call(c,setup.royal_lineup)) return false;
+    { const Frame frame(c); royal_lineup(c); }
     r[A0] = setup.final_lineup;
     r[A1] = (rd_long(c,r[A0]) & 0xffffu) | 0x02000000u;
     wr_long(c,rd_long(c,setup.current),r[A1]);
@@ -278,6 +279,7 @@ bool register_match_setup(const SymbolLookup &sym, std::string &error)
     bind_award_totals(s);
     bind_match_wipe(s);
     bind_starting_health(s);
+    bind_ladder_table(s);
     bind_voice_queue(s);
     setup = {s("start_match"),s("PRCSLP"),s("WRESTLE::__blk363.marked_snd.wake1"),s("WRESTLE::__blk363.marked_snd.wake2"),
              s("WRESTLE::INTRO_DONE.wake"),s("WRESTLE::meter_pointers_set.after_open_progress_screen"),
@@ -290,7 +292,7 @@ bool register_match_setup(const SymbolLookup &sym, std::string &error)
              {s("match_winner"),s("DAM_MULT"),s("combo_audit_done"),s("no_debris"),s("any_hits"),s("PERFECT_WINS"),s("MUSIC_HAP")},
              s("WINS_OBJ"),s("BAD_AUD"),s("wrestler_main"),s("getup_meter"),s("CURRENT_LADDER"),
              s("NUM_OPPS"),{s("index1"),s("index2")},s("buddy_mode_checked"),s("buddy_mode_on"),
-             {s("p1powerup_request"),s("p2powerup_request")},s("get_royal_lineup"),s("rewire_monitor"),
+             {s("p1powerup_request"),s("p2powerup_request")},s("rewire_monitor"),
              s("temp_music"),s("match_over"),s("CHANGE_SKIRTS"),s("meters"),
              s("DISPLAYON"),s("IRQSKYE"),s("DO_SET_IMAGES"),s("DUMRETS"),s("WHICH_SCREEN"),s("bgnd_cntr"),s("annc_rnd_winner_done")};
     if (!error.empty()) return false;

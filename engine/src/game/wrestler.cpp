@@ -55,7 +55,7 @@ struct Closest {
 
 // Moving (move_wrestler).
 struct Moving {
-    uint32_t in_finish_move, finish_completed, royal_rumble, move_of, leap_directions;
+    uint32_t in_finish_move, finish_completed, royal_rumble, move_of;
 } MW;
 
 // Keeping on the screen, moving (keep_onscreen, wrestler_veladd).
@@ -378,26 +378,6 @@ void auto_pin_check(gsp_t *c)
     hit(p_autopin_drone);
     set_field(c,P::PLYR_TYPE,r[A14] = P::PTYPE_DRONE);
     set_result_flags(c,r[A14]);
-}
-
-void choose_leap(gsp_t *c)
-{
-    auto &r = c->r;
-    const auto mode = field(c,P::ANIMODE) & ~N::MODE_STATUS;
-    set_field(c,P::ANIMODE,r[A1] = mode);
-    r[A14] = field_long(c,P::OBJ_XVEL);
-    r[A0] = field_long(c,P::OBJ_ZVEL) | r[A14];
-    if (r[A0]) {
-        r[A1] = field(c,P::MOVE_DIR);
-        r[A0] = rd_long(c,gsp_add(c,field(c,P::NEW_FACING_DIR)*32,MW.leap_directions,0));
-        set_result_flags(c,r[A0]);
-        c->z = !((r[A1] >> (r[A0] & 31)) & 1);
-        if (c->z) return;
-    }
-    set_result_flags(c,mode);
-    r[A0] = mode | N::MODE_STATUS;
-    c->z = 0;
-    set_field(c,P::ANIMODE,r[A0]);
 }
 
 // The wrestler's own moves (move_<name>, per wrestler), or a special move a watchdog has queued.
@@ -792,7 +772,8 @@ bool register_wrestler(const SymbolLookup &sym, std::string &error)
     J = {s("HALT"), s("round_tickcount"), s("wrest_joystat"), s("__blk555#xflip_table"), s("up_dtime1")};
     CC = {s("__blk524#biased_range")};
     OS = {s("PSTATUS"), s("WORLDTLX"), s("allow_offscrn")};
-    MW = {s("in_finish_move"), s("finish_completed"), s("royal_rumble"), s("__blk488#code_addr"), s("mv_tbl")};
+    MW = {s("in_finish_move"), s("finish_completed"), s("royal_rumble"), s("__blk488#code_addr")};
+    bind_input_direction(s);
     if (!error.empty()) return false;
     for (const auto &[name, fn] : {
              std::pair{"update_positions", +[](gsp_t *c) { update_positions(c); return c->stop ? 1 : returns(c); }},

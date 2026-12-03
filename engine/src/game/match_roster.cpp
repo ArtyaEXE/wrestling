@@ -1,5 +1,6 @@
 // WRESTLE2.ASM: assemble the match roster and replace eliminated wrestlers.
 #include "game/match_roster.h"
+#include "game/lifebar.h"
 #include "game/announcer_queue.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -16,7 +17,7 @@ template<bool (*Routine)(gsp_t *)>
 int entry(gsp_t *c) { return Routine(c) ? returns(c) : 1; }
 
 struct {
-    uint32_t status, buddy, prefs, players, palettes, team_palettes, active, moves, animations, positions, left, life;
+    uint32_t status, buddy, prefs, players, palettes, team_palettes, active, moves, animations, positions, left;
     uint32_t first, second, pick, winner, streak, speech;
     uint32_t count, counter, label, eight, digits, yellow, sleeper, wake, delete_and_die;
     uint32_t after_label, after_digit, after_image, after_remove;
@@ -241,7 +242,7 @@ bool replace_wrestler(gsp_t *c)
     if (!call_cpp<change_anim2a>(c)) return false;
     wr_long(c, p + P::STATUS_FLAGS, r[A14] = 0);
     c->z = 1;
-    if (!call(c, roster.life)) return false;
+    if (!call_cpp<init_wrestler_life>(c)) return false;
     wr_word(c, p + P::I_WILL_DIE, r[A14] = 0);
 
     for (r[A0] = roster.positions; ; r[A0] = gsp_add(c, r[A0], 64, 0)) {
@@ -272,12 +273,12 @@ void bind_match_roster(const Symbols &s)
 {
     bind_process_lists(s);
     bind_object_lists(s);
-    bind_image_change(s);
+    bind_wrestler_life(s);
     bind_voice_queue(s);
     roster = {s("PSTATUS"), s("buddy_mode_on"), s("player_pal_pref"), s("process_ptrs"),
               s("__blk356#wrestler_pal_table"), s("__blk356#buddy_mode_pals"), s("ACTIVE"),
               s("__blk435#special_moves"), s("__blk405#init_anims"), s("__blk405#init_positions"), s("WORLDTLX"),
-              s("init_wres_life_data"), s("index1"), s("index2"), s("get_rnd_wrestler"), s("match_winner"),
+              s("index1"), s("index2"), s("get_rnd_wrestler"), s("match_winner"),
               s("p1oldwinstreak"), s("__blk481#speech"), s("wrestler_count"), s("wrestler_count_proc"),
               s("remaining"), s("WSF10_8"), s("__blk459#digit10_tbl"), s("WSF_Y_P"), s("PRCSLP"),
               s("WRESTLE2::__blk459.wc_loop.wake"), s("DELOBJDIE"),

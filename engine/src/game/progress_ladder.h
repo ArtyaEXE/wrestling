@@ -2,6 +2,9 @@
 #include "game/game.h"
 
 namespace wwf::game {
+void bind_question_cursors(const Symbols &s);
+bool make_cursors(gsp_t *c);
+void royal_lineup(gsp_t *c);
 void bind_ladder_table(const Symbols &s);
 void screen_relative_off(gsp_t *c, uint32_t object_list);
 using LadderPoseCallback = bool (*)(gsp_t *);

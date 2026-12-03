@@ -587,17 +587,20 @@ bool ani_zero_xzvels(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 29 / 45 (script): there if a hit has (not) landed (MODE_STATUS).
-Next if_status(gsp_t *c, bool want)
+bool branch_on_word(gsp_t *c, AnimationCursor &anim, uint32_t field, uint32_t mask, bool want)
 {
-    uint32_t *r = c->r;
-    r[A0] = arg_long(c);
-    r[A1] = field(c, P::ANIMODE);
-    if ((((r[A1] >> N::MODE_STATUS_BIT) & 1) != 0) == want) r[A4] = r[A0];
-    save_pc(c);
-    return Next::Cmd1;
+    const auto destination = anim.addr(c);
+    if (((gsp_rd(c, anim.wrestler + field, 16) & mask) != 0) == want) anim.pc = destination;
+    return true;
 }
-Next ani_ifstatus(gsp_t *c) { return if_status(c, true); }
-Next ani_ifnotstatus(gsp_t *c) { return if_status(c, false); }
+bool ani_ifstatus(gsp_t *c, AnimationCursor &anim)
+{
+    return branch_on_word(c, anim, P::ANIMODE, N::MODE_STATUS, true);
+}
+bool ani_ifnotstatus(gsp_t *c, AnimationCursor &anim)
+{
+    return branch_on_word(c, anim, P::ANIMODE, N::MODE_STATUS, false);
+}
 // 22 (friction): friction on.
 bool ani_friction(gsp_t *c, AnimationCursor &anim)
 {
@@ -725,13 +728,9 @@ bool ani_setlong(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 83 (script): there if the last hit was blocked.
-Next ani_ifblocked(gsp_t *c)
+bool ani_ifblocked(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A0] = arg_long(c);
-    if ((r[A1] = field(c, P::HITBLOCKER)) != 0) r[A4] = r[A0];
-    save_pc(c);
-    return Next::Cmd1;
+    return branch_on_word(c, anim, P::HITBLOCKER, 0xffffu, true);
 }
 // 97: the button press counts cleared.
 bool ani_clr_butcount(gsp_t *c, AnimationCursor &anim)
@@ -742,16 +741,21 @@ bool ani_clr_butcount(gsp_t *c, AnimationCursor &anim)
     wr_word(c, anim.wrestler + P::SKICKB_COUNT, 0);
     return true;
 }
-// 89 (button count field, count, script): there if that button was pressed fewer times.
-Next ani_if_butcount_lt(gsp_t *c)
+// 88/89 (button count field, count, script): branch on the signed count.
+bool branch_on_button_count(gsp_t *c, AnimationCursor &anim, bool less)
 {
-    uint32_t *r = c->r;
-    r[A14] = r[A4] + 64;
-    wr_long(c, r[A10] + kPc, r[A14]);
-    r[A14] = rd_word(c, r[A13] + rd_word(c, r[A4]));
-    r[A0] = rd_word(c, r[A4] + 16);
-    if (s32(r[A14]) < s32(r[A0])) wr_long(c, r[A10] + kPc, rd_long(c, r[A4] + 32));
-    return Next::Cmd;
+    const auto args = anim.pc;
+    anim.pc += 64;
+    wr_long(c, anim.slot + kPc, anim.pc);
+    const auto offset = static_cast<int16_t>(gsp_rd(c, args, 16));
+    const auto count = static_cast<int16_t>(gsp_rd(c, anim.wrestler + offset, 16));
+    const auto threshold = static_cast<int16_t>(gsp_rd(c, args + 16, 16));
+    if ((count < threshold) == less) anim.pc = rd_long(c, args + 32);
+    return true;
+}
+bool ani_if_butcount_lt(gsp_t *c, AnimationCursor &anim)
+{
+    return branch_on_button_count(c, anim, true);
 }
 // 10: the link (both ways) undone; the one held, if a puppet or attached, falls to the ground.
 Next ani_detach(gsp_t *c)
@@ -1048,13 +1052,9 @@ bool ani_setword(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 72 (script): there if the last hit was not blocked.
-Next ani_ifnohitblock(gsp_t *c)
+bool ani_ifnohitblock(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A0] = arg_long(c);
-    if ((r[A14] = field(c, P::HITBLOCKER)) == 0) r[A4] = r[A0];
-    save_pc(c);
-    return Next::Cmd1;
+    return branch_on_word(c, anim, P::HITBLOCKER, 0xffffu, false);
 }
 // 80 / 81 (mode bits): bits of the held one's animation mode set / cleared (if anyone is held, holding anyone).
 Next opp_mode(gsp_t *c, bool set)
@@ -1099,33 +1099,23 @@ Next ani_immobilize(gsp_t *c)
     return Next::Cmd1;
 }
 // 88 (button count field, count, script): there if that button was pressed so many times or more.
-Next ani_if_butcount_ge(gsp_t *c)
+bool ani_if_butcount_ge(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A14] = r[A4] + 64;
-    wr_long(c, r[A10] + kPc, r[A14]);
-    r[A14] = rd_word(c, r[A13] + rd_word(c, r[A4]));
-    r[A0] = rd_word(c, r[A4] + 16);
-    if (s32(r[A14]) >= s32(r[A0])) wr_long(c, r[A10] + kPc, rd_long(c, r[A4] + 32));
-    return Next::Cmd;
+    return branch_on_button_count(c, anim, false);
 }
 // 70 (mode, script): there if the opponent is in that mode (a negative one, ~mode: if he is not).
-Next ani_ifoppmode(gsp_t *c)
+bool ani_ifoppmode(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    wr_long(c, r[A10] + kPc, r[A14] = r[A4] + 48);
-    r[A11] = rd_long(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM));
-    r[A14] = rd_word(c, r[A11] + P::PLYRMODE);
-    r[A0] = rd_word(c, r[A4]);
-    bool branch;
-    if (s32(r[A0]) < 0) {
-        r[A0] = ~r[A0];
-        branch = r[A14] != r[A0];
-    } else {
-        branch = r[A14] == r[A0];
-    }
-    if (branch) wr_long(c, r[A10] + kPc, r[A0] = rd_long(c, r[A4] + 16));
-    return Next::Cmd;
+    const auto args = anim.pc;
+    anim.pc += 48;
+    wr_long(c, anim.slot + kPc, anim.pc);
+    const auto closest = static_cast<int16_t>(gsp_rd(c, anim.wrestler + P::CLOSEST_NUM, 16));
+    const auto opponent = rd_long(c, A.process_ptrs + 32 * closest);
+    const auto current = static_cast<int16_t>(gsp_rd(c, opponent + P::PLYRMODE, 16));
+    const auto requested = static_cast<int16_t>(gsp_rd(c, args, 16));
+    const bool branch = requested < 0 ? current != ~requested : current == requested;
+    if (branch) anim.pc = rd_long(c, args + 16);
+    return true;
 }
 // 57 (where): dizziness stars (create_dizzy_proc; A10 kept on the stack meanwhile).
 Next ani_start_dizzy(gsp_t *c)
@@ -1219,15 +1209,22 @@ Next ani_dec_rptcount(gsp_t *c)
     return Next::Cmd1;
 }
 // 90 / 91 (script): there if the repeat count is not 0 / is 0.
-Next if_rptcount(gsp_t *c, bool want)
+bool if_rptcount(gsp_t *c, AnimationCursor &anim, bool want)
 {
-    uint32_t *r = c->r;
-    wr_long(c, r[A10] + kPc, r[A14] = r[A4] + 32);
-    if (((r[A14] = field(c, P::RPT_COUNT)) != 0) == want) wr_long(c, r[A10] + kPc, rd_long(c, r[A4]));
-    return Next::Cmd;
+    const auto args = anim.pc;
+    anim.pc += 32;
+    wr_long(c, anim.slot + kPc, anim.pc);
+    if ((gsp_rd(c, anim.wrestler + P::RPT_COUNT, 16) != 0) == want) anim.pc = rd_long(c, args);
+    return true;
 }
-Next ani_if_rptcount(gsp_t *c) { return if_rptcount(c, true); }
-Next ani_ifnot_rptcount(gsp_t *c) { return if_rptcount(c, false); }
+bool ani_if_rptcount(gsp_t *c, AnimationCursor &anim)
+{
+    return if_rptcount(c, anim, true);
+}
+bool ani_ifnot_rptcount(gsp_t *c, AnimationCursor &anim)
+{
+    return if_rptcount(c, anim, false);
+}
 // 113: linked both ways to the one hit.
 Next ani_set_attach(gsp_t *c)
 {
@@ -1973,17 +1970,20 @@ Next ani_changeanim_tbl(gsp_t *c)
     return Next::Cmd;
 }
 
-template<bool Less>
-Next compare_repeat_count(gsp_t *c)
+bool compare_repeat_count(gsp_t *c, AnimationCursor &anim, bool less)
 {
-    auto &r = c->r;
-    const auto fallthrough = gsp_add(c, r[A4], 48, 0);
-    r[A14] = field(c, P::RPT_COUNT);
-    r[A0] = rd_word(c, r[A4]);
-    gsp_sub(c, r[A14], r[A0], 0);
-    const bool branch = bool(c->n ^ c->v) == Less;
-    wr_long(c, r[A10] + kPc, branch ? rd_long(c, r[A4] + 16) : fallthrough);
-    return Next::Cmd;
+    const auto count = static_cast<int16_t>(gsp_rd(c, anim.wrestler + P::RPT_COUNT, 16));
+    const auto threshold = static_cast<int16_t>(anim.unsigned_word(c));
+    anim.pc = (count < threshold) == less ? rd_long(c, anim.pc) : anim.pc + 32;
+    return true;
+}
+bool ani_if_rptcount_ge(gsp_t *c, AnimationCursor &anim)
+{
+    return compare_repeat_count(c, anim, false);
+}
+bool ani_if_rptcount_lt(gsp_t *c, AnimationCursor &anim)
+{
+    return compare_repeat_count(c, anim, true);
 }
 
 Next ani_opp_face(gsp_t *c)
@@ -2217,7 +2217,7 @@ const std::pair<int, CommandEntry> kCommands[] = {
     CMD(121, ani_waithitany),
     CMD(19, ani_slowmo), CMD(53, ani_getup_wait), CMD(67, ani_rndper), CMD(85, ani_setoppfacing),
     CMD(86, ani_ifopp), CMD(92, ani_ringcheck), CMD(103, ani_hmbwait), CMD(118, ani_changeanim_tbl),
-    CMD_AS(119, ani_if_rptcount_ge, compare_repeat_count<false>), CMD_AS(120, ani_if_rptcount_lt, compare_repeat_count<true>), CMD(126, ani_rot),
+    CMD(119, ani_if_rptcount_ge), CMD(120, ani_if_rptcount_lt), CMD(126, ani_rot),
     CMD(129, ani_opp_face), CMD(130, ani_setflag),
     CMD(0, ani_zip),          CMD(1, ani_repeat),    CMD(2, ani_setmode),   CMD(3, ani_zerovels),
     CMD(4, ani_setplyrmode),  CMD(5, ani_set_yvel),  CMD(6, ani_attack_on), CMD(7, ani_attack_off),

@@ -111,12 +111,20 @@ def witnesses(report,obs,edges):
                           (21, 'ani_offset'), (49, 'ani_checkword'), (51, 'ani_setword'), (54, 'ani_clr_stars'),
                           (58, 'ani_clr_status'), (97, 'ani_clr_butcount'), (104, 'ani_safe_time'), (107, 'ani_setlong'),
                           (125, 'ani_ground'), (127, 'ani_scroll_ctrl'), (128, 'ani_clear_climb'), (130, 'ani_setflag')],
+        'branch_cursors': [(29, 'ani_ifstatus'), (45, 'ani_ifnotstatus'), (70, 'ani_ifoppmode'),
+                           (72, 'ani_ifnohitblock'), (83, 'ani_ifblocked'), (88, 'ani_if_butcount_ge'),
+                           (89, 'ani_if_butcount_lt'), (90, 'ani_if_rptcount'), (91, 'ani_ifnot_rptcount'),
+                           (119, 'ani_if_rptcount_ge'), (120, 'ani_if_rptcount_lt')],
     }
     for group, commands in groups.items():
         for code, cmd in commands:
             if f'CMD({code}, {cmd})' not in anim:
                 continue
-            memory = ('gsp_wr',) if code in (40, 54, 97, 128) else ('gsp_rd', 'gsp_wr')
+            memory = ('gsp_rd', 'gsp_wr')
+            if code in (40, 54, 97, 128):
+                memory = ('gsp_wr',)
+            elif code in (29, 45, 72, 83, 119, 120):
+                memory = ('gsp_rd',)
             try:
                 evidence = cursor_memory_route(report, cmd, obs['commands'].get(cmd, []), edges, memory)
                 report.setdefault(group, {})[cmd] = evidence

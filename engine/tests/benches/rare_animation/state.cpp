@@ -3,6 +3,7 @@
 #include "xlat/eq.h"
 #include <cstdio>
 #include <array>
+#include <optional>
 #include <vector>
 namespace wwf::game { bool register_anim(const SymbolLookup &,std::string &); }
 namespace {
@@ -18,6 +19,12 @@ uint32_t handler;
 unsigned visits;
 int finish(gsp_t *c) { c->budget = 0; return 1; }
 void observe(gsp_t *c, void *) { if (c->pc == handler) ++visits; }
+
+constexpr struct { int16_t count, threshold; } comparisons[] = {
+    {-32768, 32767}, {32767, -32768}, {-32768, -32768}, {32767, 32767},
+    {-10, -10}, {-9, -10}, {-11, -10}, {-1, 0}, {0, -1}, {0, 0}, {1, 1}, {21, 22},
+};
+constexpr unsigned conditional_branches[] = {29, 45, 70, 72, 83, 88, 89, 90, 91, 119, 120};
 }
 
 int check_state()
@@ -32,8 +39,10 @@ int check_state()
     const auto initial = orig.ram;
     unsigned cases = 0, waits = 0, branches = 0, bytes = 0, children = 0, video_landings = 0, missing_victims = 0;
     unsigned pin_timer_writes = 0, skipped_announcers = 0;
+    unsigned branch_outcomes[131][2]{};
+    constexpr uint32_t register_seed = 0x765a1230;
     for (unsigned id : {26,55,105,66,0,9,42,47,54,72,124,125,19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115,
-                        5,12,15,16,21,49,51,58,97,104,107,127,128})
+                        5,12,15,16,21,49,51,58,97,104,107,127,128,29,45,70,83,88,89,90,91})
     for (unsigned mask = 0; mask < 96; ++mask) {
         sound_bench::Output output[2];
         std::vector<Diagnostic> diagnostics[2];
@@ -42,7 +51,7 @@ int check_state()
             auto &c = m->cpu;
             auto sym = [&](const char *name) { return m->symbol(name); };
             gsp_set_st(&c,mask&1 ? 0xf0000030 : 0x30);
-            for (unsigned reg = 0; reg < 32; ++reg) c.r[reg] = 0x765a1230 + reg;
+            for (unsigned reg = 0; reg < 32; ++reg) c.r[reg] = register_seed + reg;
             c.r[SP] = eq::sys::STCKST; m->hcount_seed = 123 + mask;
             const auto fighter = sym("SPRCSTR"), opponent = fighter + eq::mproc::SPRCSIZ;
             c.r[A13] = fighter; c.r[A10] = fighter + (mask&2 ? P::ANIMODE : P::ANIMODE2);
@@ -66,7 +75,7 @@ int check_state()
             sound_bench::prepare(*m);
             if (mask&16) wr_word(&c,sym("SOUNDSUP"),1);
             c.r[A12] = fighter + eq::mproc::SPRCSIZ - 192;
-            c.r[A11] = opponent;
+            if (id != 70) c.r[A11] = opponent;
             wr_word(&c,opponent + P::PLYRMODE,mask%5);
             wr_word(&c,fighter + P::FACING_DIR,mask%2 ? 8 : 4);
             wr_word(&c,fighter + P::NEW_FACING_DIR,mask&2 ? 8 : 4);
@@ -167,6 +176,7 @@ int check_state()
             auto word = [&](uint32_t value) { wr_word(&c,pos,value); pos += 16; };
             auto wide = [&](uint32_t value) { wr_long(&c,pos,value); pos += 32; };
             word(0x8000 | id);
+            std::optional<bool> expected_branch;
             switch (id) {
             case 5: wide(mask & 4 ? 0x80002468u : 0x00031a82u); break;
             case 21:
@@ -186,7 +196,44 @@ int check_state()
             case 105: word(P::MODE_RUNNING); break;
             case 66: word(9); word(3); break;
             case 9: wide(0xfe921357u + mask); break;
-            case 72: wide(alternate); break;
+            case 29: case 45:
+                wide(alternate);
+                expected_branch = ((mask & 4) != 0) == (id == 29);
+                break;
+            case 70: {
+                const auto current = mask % 5;
+                const auto requested = mask & 8 ? current : (current + 1) % 5;
+                word(mask & 4 ? ~requested : requested);
+                wide(alternate);
+                expected_branch = (current == requested) != ((mask & 4) != 0);
+                break;
+            }
+            case 72: case 83:
+                wide(alternate);
+                expected_branch = ((mask & 1) != 0) == (id == 83);
+                break;
+            case 88: case 89: {
+                auto [presses, threshold] = comparisons[(mask / 4) % std::size(comparisons)];
+                auto offset = field_offset;
+                if (mask & 32) {
+                    // The saved continuation is also the value being compared.
+                    offset = command_pc - fighter;
+                    presses = static_cast<int16_t>(pos + 64);
+                    threshold = static_cast<int16_t>(presses + int(mask % 3) - 1);
+                } else {
+                    wr_word(&c, fighter + offset, static_cast<uint16_t>(presses));
+                }
+                word(offset);
+                word(static_cast<uint16_t>(threshold));
+                wide(alternate);
+                expected_branch = (presses < threshold) == (id == 89);
+                break;
+            }
+            case 90: case 91:
+                wr_word(&c, fighter + P::RPT_COUNT, mask & 4 ? 0 : mask & 8 ? 0xffffu : 3u);
+                wide(alternate);
+                expected_branch = ((mask & 4) == 0) == (id == 90);
+                break;
             case 124: wide(image); wide(0xff528134u + mask); word(mask-32); break;
             case 36: word(mask%8); break;
             case 59: word(mask%5); break;
@@ -210,8 +257,14 @@ int check_state()
             case 92: wide(alternate); break;
             case 103: word(mask%3); word(1+mask%2); word(mask%2); break;
             case 118: wide(table); break;
-            case 119: case 120:
-                wr_word(&c,fighter+P::RPT_COUNT,mask%5 - 2); word(mask%3 - 1); wide(alternate); break;
+            case 119: case 120: {
+                const auto [repeats, threshold] = comparisons[(mask / 4) % std::size(comparisons)];
+                wr_word(&c, fighter + P::RPT_COUNT, static_cast<uint16_t>(repeats));
+                word(static_cast<uint16_t>(threshold));
+                wide(alternate);
+                expected_branch = (repeats < threshold) == (id == 120);
+                break;
+            }
             case 130: wide(0x80010187u^(mask<<16)); break;
             }
             const auto after_frame = pos + 48;
@@ -239,6 +292,15 @@ int check_state()
                     return 1;
                 }
             }
+            if (expected_branch.has_value()) {
+                const auto expected = *expected_branch ? alternate + 48 : after_frame;
+                if (rd_long(&c, command_pc) != expected) {
+                    std::fprintf(stderr, "animation %u mask %u took the wrong branch: original=%d\n",
+                                 id, mask, m == &orig);
+                    return 1;
+                }
+                if (m == &orig) branch_outcomes[id][(mask & 2) != 0] |= *expected_branch ? 2u : 1u;
+            }
             if (m==&orig) {
                 if (id == 42 && (mask & 1) && !(mask & 24)) {
                     if (mask & 2) {
@@ -258,11 +320,19 @@ int check_state()
         }
         bytes += unsigned(output[0].writes.size());
         missing_victims += unsigned(diagnostics[0].size());
-        if (!machine_comparison::same(orig,port) || output[0].writes!=output[1].writes || (diagnostics[0]!=diagnostics[1]) || ((id==42 || id==111 || id==115) && orig.fb!=port.fb)) {
+        const uint32_t scratch = id == 70 ? 1u << A11 : 0u;
+        if ((scratch && port.cpu.r[A11] != register_seed + A11) ||
+            !machine_comparison::same(orig,port,256,scratch) || output[0].writes!=output[1].writes || (diagnostics[0]!=diagnostics[1]) || ((id==42 || id==111 || id==115) && orig.fb!=port.fb)) {
             std::fprintf(stderr,"animation %u mask %u status %08x/%08x\n",id,mask,gsp_get_st(&orig.cpu),gsp_get_st(&port.cpu));
             return 1;
         }
         ++cases;
+    }
+    for (unsigned id : conditional_branches) {
+        if (branch_outcomes[id][0] != 3 || branch_outcomes[id][1] != 3) {
+            std::fprintf(stderr, "animation %u did not exercise both branches in both slots\n", id);
+            return 2;
+        }
     }
     std::printf("%u animation scripts matched, %u retained PCs and %u branch frames\n",cases,waits,branches);
     std::printf("%u children, %u sound bytes, %u landings writing bitmap memory\n",children,bytes,video_landings);

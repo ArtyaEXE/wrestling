@@ -33,7 +33,7 @@ KINDS = ['RETS', 'JUMP', 'JCC', 'CALL', 'ANIM', 'SOUND', 'SETMODE', 'LD', 'ST', 
          'MOVK', 'MOVR', 'CMPI', 'CMP', 'ADDI', 'SUB', 'AND', 'ANDI', 'ORI', 'BTSTK', 'BTSTR', 'SLL', 'SRL', 'SRA',
          'ABS', 'NEG', 'INC', 'DEC', 'ANDNI', 'XORI', 'OR', 'PUSHM', 'PULLM', 'CLRC', 'SETC', 'PUSH1',
          'PULL1', 'SLLR', 'SRLR', 'SRAR', 'CALLR', 'SUBI',
-         'LMO', 'RL', 'RLR', 'SLA']
+         'LMO', 'RL', 'RLR', 'SLA', 'CLIMB_COMMENT', 'JUMP_COMMENT']
 K = {k: i for i, k in enumerate(KINDS)}
 MAX_STEPS = 120
 
@@ -222,6 +222,13 @@ def program(code, i, sym):
     steps = []
     while len(steps) < MAX_STEPS and code.at(i) is not None:
         m, _, ops, _, _ = code.at(i)
+        if code.is_(i + 2, 'movi', '1000', 'a0') and code.is_(i + 3, 'calla', 'add_if_silent'):
+            climb = code.is_(i, 'move', '*a13(wrestlernum)', 'a5') and code.is_(i + 1, 'movi', 'climb_ropes', 'a2')
+            jump = code.is_(i, 'move', '*a13(plyrnum)', 'a5') and code.is_(i + 1, 'movi', 'jump_ropes', 'a2')
+            if climb or jump:
+                steps.append((K['CLIMB_COMMENT' if climb else 'JUMP_COMMENT'], 0, 0, 0, 0, 0))
+                i += 4
+                continue
         mode = setmode(code, i)
         if mode is not None:
             steps.append((K['SETMODE'], 0, 0, 0, mode, 0))

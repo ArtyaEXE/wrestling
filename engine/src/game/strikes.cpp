@@ -33,7 +33,7 @@ struct Chain {
 enum Op : uint8_t {
     RETS, JUMP, JCC, CALL, ANIM, SOUND, SETMODE, LD, ST, LDABS, STABS, CLR, MOVI, MOVK, MOVR, CMPI, CMP, ADDI, SUB,
     AND, ANDI, ORI, BTSTK, BTSTR, SLL, SRL, SRA, ABS, NEG, INC, DEC, ANDNI, XORI, OR, PUSHM, PULLM, CLRC, SETC, PUSH1,
-    PULL1, SLLR, SRLR, SRAR, CALLR, SUBI, LMO, RL, RLR, SLA
+    PULL1, SLLR, SRLR, SRAR, CALLR, SUBI, LMO, RL, RLR, SLA, CLIMB_COMMENT, JUMP_COMMENT
 };
 // r: the register (rd), s: the second (rs, or a load's / store's base), fld: the field (1: long) or ANIM's 1a;
 // a, b: the values (JUMP / JCC / CALL: the target, r = JCC's condition; ANIM: the "2" and the "4" animation (0: no
@@ -265,6 +265,11 @@ End run_prog(gsp_t *c, const Prog &p, uint32_t &addr)
             hit(p_call);
             if (!call_move_routine(c,s->a)) return End::Stopped;
             break;
+        case CLIMB_COMMENT:
+        case JUMP_COMMENT:
+            if (!request_rope_comment(c, r[A13], s->k == CLIMB_COMMENT ? RopeComment::climb : RopeComment::jump))
+                return End::Stopped;
+            break;
         case ANIM:
             if (!start_move_animation(c, {s->a, s->b, s->fld != 0})) return End::Stopped;
             break;
@@ -435,7 +440,7 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
     bind_walk(s);
     bind_pins(s);
     bind_turnbuckle(s);
-    bind_sound_effects(s);
+    bind_rope_commentary(s);
     bind_award_icons(s);
     bind_endless_sound(s);
     bind_input_durations(s);

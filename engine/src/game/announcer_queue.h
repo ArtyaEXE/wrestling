@@ -9,6 +9,9 @@ template<MoveComment kind> bool move_comment(gsp_t *c) { return request_move_com
 bool announce_animation_move(gsp_t *c);
 void bind_endless_sound(const Symbols &s);
 bool stop_endless_sound(gsp_t *c);
+enum class RopeComment { climb, jump };
+void bind_rope_commentary(const Symbols &s);
+bool request_rope_comment(gsp_t *c, uint32_t wrestler, RopeComment action);
 void bind_voice_queue(const Symbols &s);
 void bind_round_commentary(const Symbols &s);
 bool announce_match_result(gsp_t *c);

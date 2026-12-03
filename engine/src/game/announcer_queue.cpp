@@ -16,6 +16,7 @@ struct {
 } queue;
 struct { uint32_t number, channels; } endless;
 struct { uint32_t matchup, squared, versus, names, p1, p2, players, roster; } lineup;
+uint32_t climb_clips, jump_clips;
 uint32_t max_clip, last_voice, last_voice_cursor, reversal_table;
 struct Commentary {
     const char *event, *process, *table;
@@ -279,8 +280,10 @@ bool announce_rope_bounce(gsp_t *c)
 namespace {
 struct {
     uint32_t table, first_choice, repeat, last_stuff, names[7], repeat_dummy, repeat_wake, repeat_exists;
-    uint32_t get_up, get_up_wake, result, result_wake, win, lose, finishing_names, streak;
 } speech;
+struct {
+    uint32_t get_up, get_up_wake, result, result_wake, win, lose, finishing_names, streak;
+} match_voice;
 
 // Pick one row of a ROM speech table. Row length and row count precede the table.
 void pick_speech(gsp_t *c, bool remember)
@@ -384,7 +387,7 @@ bool choose_speech(gsp_t *c)
     if (!(r[B0 + 3] ? call_cpp<add_voice>(c) : call_cpp<add_voice_if_silent>(c))) return false;
     if (static_cast<int32_t>(r[A0]) < 0) return true;
     while ((r[A3] = gsp_sub(c, r[A3], 16, 0)) != 0) {
-        r[A0] = rd_word(c, r[A1]);
+        r[A0] = observed(c, rd_word(c, r[A1]));
         r[A1] += 16;
         if (!r[A0]) break;
         if (!call_cpp<add_voice>(c)) return false;
@@ -451,14 +454,14 @@ int match_result_voice(gsp_t *c)
 {
     auto &r = c->r;
     r[A9] ^= r[A8];
-    r[A2] = r[A9] ? speech.lose : speech.win;
+    r[A2] = r[A9] ? match_voice.lose : match_voice.win;
     r[A5] = rd_word(c, r[A10] + eq::plyr::WRESTLERNUM);
     if (roll_chance(c, 200)) {
-        r[A5] = speech.finishing_names + r[A5] * 32;
+        r[A5] = match_voice.finishing_names + r[A5] * 32;
         r[A2] = rd_long(c, r[A5]);
     } else {
         auto side = rd_word(c, r[A10] + eq::plyr::PLYRNUM);
-        r[A0] = rd_word(c, speech.streak + side * 16);
+        r[A0] = rd_word(c, match_voice.streak + side * 16);
         if (static_cast<int32_t>(r[A0]) >= 4 && roll_chance(c, 200)) {
             roll_chance(c, 500);
             r[A2] = c->c ? eq::sound::CAN_ANYBODY_STOP_HIM : eq::sound::L_NO_ONE_CAN_TOUCH;
@@ -517,19 +520,43 @@ int announce_lineup(gsp_t *c)
 }
 } // namespace
 
+void bind_rope_commentary(const Symbols &s)
+{
+    climb_clips = s("CLIMB_ROPES");
+    jump_clips = s("JUMP_ROPES");
+    bind_voice_queue(s);
+    bind_process_lists(s);
+    bind_crowd_cheer(s);
+    crowd = {s("crowd_dummy_exists"), s("CROWD_DUMMY"), s("DCSSOUND::CROWD_DUMMY.wake"), s("SUCIDE")};
+    speech = {s("which_table"), s("which_one_first"), s("REPEAT_STATE"), s("SPECIAL_LAST_STUFF"),
+              {s("GIVE_CREDIT_TO"), s("VERY_IMPRESSIVE_MOVE"), 0, s("IT_DOESNT_LOOK_GOOD_FOR"),
+               s("VERY_IMPRESSIVE_MOVE_R"), s("GIDDUP_ALL"), s("ASCENDING_TABLE")},
+              s("REPEAT_DUMMY"), s("DCSSOUND::REPEAT_DUMMY.wake"), s("repeat_mode_exists")};
+    bind_life_data(s);
+}
+
+bool request_rope_comment(gsp_t *c, uint32_t wrestler, RopeComment action)
+{
+    const bool climb = action == RopeComment::climb;
+    c->r[A5] = rd_word(c, wrestler + (climb ? eq::plyr::WRESTLERNUM : eq::plyr::PLYRNUM));
+    c->r[A2] = climb ? climb_clips : jump_clips;
+    c->r[A0] = observed(c, 1000);
+    return call_cpp<request_if_silent>(c);
+}
+
 void bind_round_commentary(const Symbols &s)
 {
     bind_voice_queue(s);
     bind_process_lists(s);
     lineup.players = s("PSTATUS");
-    speech.result = s("PROC_MATCH_OVER");
+    match_voice.result = s("PROC_MATCH_OVER");
 }
 
 bool announce_match_result(gsp_t *c)
 {
     c->r[A8] = 1u << (c->r[A0] & 31);
     c->r[A9] = rd_word(c, lineup.players);
-    return create(c, eq::game::SOUND_PID, speech.result);
+    return create(c, eq::game::SOUND_PID, match_voice.result);
 }
 
 bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
@@ -539,23 +566,15 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
     queue = {s("ANNOUNCE_VOICE"), s("CURRENT_ANN_QUEUE"), s("NEXT_ANN_QUEUE"), s("ANNOUNCE_QUEUE"),
              s("EOF_ANNOUNCE_QUEUE"),
              s("PRCSLP"), s("PRCLSP"), s("DCSSOUND::NO_RESET_QUEUE2.wake"), s("DCSSOUND::DO_TRIPLE_SOUND.wake")};
-    bind_voice_queue(s);
-    bind_process_lists(s);
-    bind_crowd_cheer(s);
-    crowd = {s("crowd_dummy_exists"), s("CROWD_DUMMY"), s("DCSSOUND::CROWD_DUMMY.wake"), s("SUCIDE")};
+    bind_rope_commentary(s);
     lineup = {s("MATCHUP_TAB"), s("SQUARED_TAB"), s("VERSUS_TAB"), s("WHICH_WRESTLER"),
               s("index1"), s("index2"), s("PSTATUS"), s("process_ptrs")};
     const auto intro = s("VINCE_START_GAME");
+    match_voice = {s("MAYBE_GIDDUP_PROC"), s("DCSSOUND::MAYBE_GIDDUP_PROC.wake"), s("PROC_MATCH_OVER"),
+                   s("DCSSOUND::PROC_MATCH_OVER.wake"), s("MATCH_OVER_DL"), s("MATCH_OVER"), s("WHICH_WRESTLER_TALKS"), s("p1winstreak")};
     reversal_table = s("REVERSAL");
     const auto average_animation = s("CALL_ANI_AVERAGE_MOVE");
     bind_move_comments(s);
-    speech = {s("which_table"), s("which_one_first"), s("REPEAT_STATE"), s("SPECIAL_LAST_STUFF"),
-              {s("GIVE_CREDIT_TO"), s("VERY_IMPRESSIVE_MOVE"), 0, s("IT_DOESNT_LOOK_GOOD_FOR"),
-               s("VERY_IMPRESSIVE_MOVE_R"), s("GIDDUP_ALL"), s("ASCENDING_TABLE")},
-              s("REPEAT_DUMMY"), s("DCSSOUND::REPEAT_DUMMY.wake"), s("repeat_mode_exists"),
-              s("MAYBE_GIDDUP_PROC"), s("DCSSOUND::MAYBE_GIDDUP_PROC.wake"), s("PROC_MATCH_OVER"),
-              s("DCSSOUND::PROC_MATCH_OVER.wake"), s("MATCH_OVER_DL"), s("MATCH_OVER"), s("WHICH_WRESTLER_TALKS"), s("p1winstreak")};
-    bind_life_data(s);
     if (!register_match_sounds(s)) return false;
     const auto conditional = s("ADD_IF_SILENT"), always = s("ADD_TO_QUEUE");
     const auto response = s("DO_CROWD_ANYWAY"), stop = s("FIND_AND_KILL_ENDLESS");
@@ -577,9 +596,9 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
         {"DO_REVERSAL", announce_reversal},
         {"MAYBE_GIDDUP", [](gsp_t *c) {
             c->r[A9] = rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM);
-            return create(c, 0, speech.get_up) ? returns(c) : 1;
+            return create(c, 0, match_voice.get_up) ? returns(c) : 1;
         }},
-        {"MAYBE_GIDDUP_PROC", [](gsp_t *c) { return sleep(c, queue.sleep, 40, speech.get_up_wake); }},
+        {"MAYBE_GIDDUP_PROC", [](gsp_t *c) { return sleep(c, queue.sleep, 40, match_voice.get_up_wake); }},
         {"DCSSOUND::MAYBE_GIDDUP_PROC.wake", get_up_voice},
         {"REPEAT_DUMMY", [](gsp_t *c) {
             wr_word(c, speech.repeat_exists, c->r[A14] = 1);
@@ -595,7 +614,7 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
         {"CALL_MATCH_OVER", [](gsp_t *c) {
             return announce_match_result(c) ? returns(c) : 1;
         }},
-        {"PROC_MATCH_OVER", [](gsp_t *c) { return sleep(c, queue.sleep, 5, speech.result_wake); }},
+        {"PROC_MATCH_OVER", [](gsp_t *c) { return sleep(c, queue.sleep, 5, match_voice.result_wake); }},
         {"DCSSOUND::PROC_MATCH_OVER.wake", match_result_voice}
     };
     for (auto [name, fn] : calls)

@@ -81,10 +81,11 @@ int check_motion()
                 stationary+=id==96 && rd_long(&c,fighter+P::OBJ_XVEL)==shooter && (mode&8);
             }
         }
-        // At the frame return, legacy motion scratch remains visible only to the
-        // emulator. The direct cursor must leave those registers untouched.
+        // LEAPATOPP publishes the projected height in A3 for the sound diagnostic.
+        // The other motion scratch registers stay untouched by the direct cursor.
         uint32_t scratch = 0;
         for (unsigned reg : {A2, A3, A5, A6, A7, A8, A9, A11}) {
+            if (id == 8 && reg == A3) continue;
             if (port.cpu.r[reg] != register_seed + reg) {
                 std::fprintf(stderr, "motion %u mode %u pose %u wrote scratch register %u\n", id, mode, pose, reg);
                 return 1;

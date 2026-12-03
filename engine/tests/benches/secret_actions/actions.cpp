@@ -1,10 +1,12 @@
 #include "../machine_compare.h"
 #include "../sound_writes.h"
+#include <array>
 #include <map>
 namespace wwf::game {
 bool register_secret(const SymbolLookup &,std::string &);
 bool register_strikes(const SymbolLookup &,std::string &);
 bool register_anim(const SymbolLookup &,std::string &);
+bool register_moves(const SymbolLookup &,std::string &);
 }
 namespace {
 using namespace wwf;
@@ -13,6 +15,43 @@ namespace P=eq::plyr;
 struct Fighter { const char *table; unsigned slot; };
 constexpr Fighter roster[]={{"bret_secret_moves",0},{"razor_secret_moves",1},{"und_secret_moves",2},
     {"yok_secret_moves",3},{"shn_secret_moves",4},{"bam_secret_moves",5},{"doink_secret_moves",6},{"lex_secret_moves",8}};
+
+struct ScratchProjection {
+    struct Command { uint32_t entry, scratch; };
+    gsp_t &cpu;
+    uint32_t next, next_in_place;
+    std::array<Command, 3> commands;
+    std::array<uint32_t, 16> saved{};
+    uint32_t pending{}, restored{};
+    bool ordered = true;
+
+    explicit ScratchProjection(machine::Machine &m)
+        : cpu(m.cpu), next(m.symbol("_next_command")), next_in_place(m.symbol("_next_command1")),
+          commands{{{m.symbol("_ani_leapatopp"), (1u << A2) | (1u << A5) | (1u << A6) |
+                         (1u << A7) | (1u << A8) | (1u << A9) | (1u << A11)},
+                    {m.symbol("_ani_detach"), 1u << A2},
+                    {m.symbol("_ani_ifoppmode"), (1u << A2) | (1u << A11)}}}
+    {}
+
+    static void observe(void *user, uint32_t address)
+    {
+        auto &s = *static_cast<ScratchProjection *>(user);
+        if (s.pending && (address == s.next || address == s.next_in_place)) {
+            // Restore only the outgoing scratch values after the original command
+            // has consumed them. Leave flags and the projected height in A3 intact.
+            for (unsigned i = 0; i < s.saved.size(); ++i)
+                if (s.pending & (1u << i)) s.cpu.r[i] = s.saved[i];
+            s.restored |= s.pending;
+            s.pending = 0;
+        }
+        for (const auto &command : s.commands) {
+            if (address != command.entry) continue;
+            s.ordered = s.ordered && !s.pending;
+            std::copy_n(s.cpu.r, s.saved.size(), s.saved.begin());
+            s.pending = command.scratch;
+        }
+    }
+};
 
 std::map<uint32_t,uint32_t> actions(gsp_t *c,uint32_t table)
 {
@@ -36,20 +75,35 @@ std::map<uint32_t,uint32_t> actions(gsp_t *c,uint32_t table)
 
 int check_actions()
 {
-    machine::Machine orig,port;
+    machine::Machine orig,projected,port;
     std::string error;
-    if (!orig.init("../../xlat",error) || !port.init("../../xlat",error)) return 2;
+    const std::array<machine::Machine *, 3> builds{&orig, &projected, &port};
+    for (auto *m : builds) if (!m->init("../../xlat",error)) return 2;
     const auto initial=orig.ram;
+    const auto supercut = orig.symbol("__blk185#scrt_cut");
+    if (!supercut) return 2;
     unsigned cases=0,decisions=0,scripts=0,bytes=0,accepted=0,matches=0,expired=0;
+    unsigned scratch_cases = 0, sound_controls = 0, fighter_calls = 0;
     for (const auto &fighter : roster) {
         const auto table=orig.symbol(fighter.table);
         gsp_ram=orig.ram.data();
         const auto entries=actions(&orig.cpu,table);
         if (entries.empty()) return 2;
         decisions+=unsigned(entries.size());
-        for (const auto &[entry,pattern] : entries) for (unsigned mode=0;mode<(pattern ? 68u : 64u);++mode) {
-            sound_bench::Output out[2];
-            for (auto *m : {&orig,&port}) {
+        for (const auto &[entry,pattern] : entries) {
+          const unsigned ordinary = pattern ? 68 : 64;
+          const unsigned extra = fighter.slot == 0 && entry == supercut ? 6 : 0;
+          for (unsigned scenario = 0; scenario < ordinary + extra; ++scenario) {
+            const bool control = scenario >= ordinary;
+            const bool through_fighter = control && scenario - ordinary >= 4;
+            const bool stale_diagnostic = control && !through_fighter && scenario - ordinary < 2;
+            const bool projected_diagnostic = control && !through_fighter && !stale_diagnostic;
+            const unsigned mode = control ? ((scenario & 1) | (through_fighter ? 64 : 0)) : scenario;
+            std::array<sound_bench::Output, 3> out;
+            std::array<uint64_t, 3> traps{};
+            uint32_t scratch = 0;
+            for (unsigned variant = 0; variant < builds.size(); ++variant) {
+                auto *m = builds[variant];
                 m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
                 auto &c=m->cpu; auto sym=[&](const char *n){return m->symbol(n);};
                 for (unsigned reg=0;reg<32;++reg) c.r[reg]=0x27450100+reg;
@@ -82,7 +136,9 @@ int check_actions()
                 wr_word(&c,sym("powerk_dtime1")+pad_offset,mode&16 ? 180 : 20);
                 wr_word(&c,own+P::MOVE_DIR,mode&16 ? eq::game::MOVE_LEFT : eq::game::MOVE_RIGHT);
                 wr_word(&c,sym("round_tickcount"),400);
-                out[m==&port].attach(*m); sound_bench::prepare(*m);
+                if (stale_diagnostic) c.r[A3] = 0x211;
+                if (projected_diagnostic) wr_long(&c, other + P::OBJ_YPOS, 0x211);
+                out[variant].attach(*m); sound_bench::prepare(*m);
                 auto start=entry;
                 if (mode>=64) {
                     start=sym("check_secret_moves");
@@ -102,30 +158,58 @@ int check_actions()
                         wr_word(&c,history+(steps-1)*32+16,400-window-(mode>=66));
                     }
                 }
+                if (through_fighter) {
+                    start = sym("move_bret");
+                    if (m == &port && !register_moves(sym, error)) return 2;
+                }
                 if (m==&port && (!register_anim(sym,error) || !register_strikes(sym,error) || !register_secret(sym,error))) return 2;
-                if (!call(&c,start)) {
+                ScratchProjection projection(*m);
+                gsp_block_profile profile{nullptr, 0, &projection, ScratchProjection::observe, nullptr};
+                if (m == &projected) c.block_profile = &profile;
+                const auto before = c.traps;
+                const bool ok = call(&c,start);
+                c.block_profile = nullptr;
+                if (!ok) {
                     std::fprintf(stderr,"%s %08x mode %u fault %08x %s\n",fighter.table,entry,mode,c.fault_pc,c.fault);
                     return m==&orig ? 2 : 1;
                 }
+                if (!projection.ordered || projection.pending || c.pc != kGspBack || c.r[SP] != eq::sys::STCKST) return 1;
+                const bool animated = rd_long(&c, own + P::ANIPC) != 0;
+                if (control && !animated) {
+                    std::fprintf(stderr, "Bret control %u did not start an animation in build %u\n", scenario, variant);
+                    return 1;
+                }
+                traps[variant] = c.traps - before;
+                scratch |= projection.restored;
                 if (m==&port && (!gsp_native_find(start) || !gsp_native_find(start)->calls)) return 1;
-                if (m==&orig) {
-                    const bool animated=rd_long(&c,own+P::ANIPC)!=0;
+                if (m==&orig && !control) {
                     scripts+=animated;
                     matches+=mode>=64 && mode<66 && animated;
                     expired+=mode>=66 && !animated;
                     accepted+=entry==rd_long(&c,table) && c.c;
                 }
             }
-            if (!machine_comparison::same(orig,port) || out[0].writes!=out[1].writes) {
-                std::fprintf(stderr,"%s %08x mode %u flags %08x/%08x sounds %zu/%zu\n",fighter.table,entry,mode,
-                    gsp_get_st(&orig.cpu),gsp_get_st(&port.cpu),out[0].writes.size(),out[1].writes.size());
+            if (!machine_comparison::same(orig,projected,256,scratch) || !machine_comparison::same(projected,port) ||
+                out[0].writes != out[1].writes || out[1].writes != out[2].writes ||
+                traps[0] != traps[1] || traps[1] != traps[2] ||
+                ((stale_diagnostic || projected_diagnostic) && traps[0] != (projected_diagnostic ? 2u : 0u))) {
+                std::fprintf(stderr,"%s %08x scenario %u flags %08x/%08x sounds %zu/%zu traps %llu/%llu/%llu\n",fighter.table,entry,scenario,
+                    gsp_get_st(&orig.cpu),gsp_get_st(&port.cpu),out[0].writes.size(),out[2].writes.size(),
+                    static_cast<unsigned long long>(traps[0]), static_cast<unsigned long long>(traps[1]),
+                    static_cast<unsigned long long>(traps[2]));
                 return 1;
             }
-            ++cases; bytes+=unsigned(out[0].writes.size());
+            scratch_cases += scratch != 0;
+            sound_controls += stale_diagnostic || projected_diagnostic;
+            fighter_calls += through_fighter;
+            if (!control) { ++cases; bytes+=unsigned(out[0].writes.size()); }
+          }
         }
     }
     std::printf("%u secret action cases from %u table entries, %u scripts, %u held-button matches, %u sound bytes\n",
                 cases,decisions,scripts,accepted,bytes);
     std::printf("%u animations at the input deadline, %u late inputs without an animation\n",matches,expired);
-    return scripts && accepted && bytes && matches && expired ? 0 : 2;
+    std::printf("%u live continuations matched after replacing animation scratch values; %u sound diagnostics and %u fighter calls checked\n",
+                scratch_cases, sound_controls, fighter_calls);
+    return scripts && accepted && bytes && matches && expired && scratch_cases && sound_controls == 4 && fighter_calls == 2 ? 0 : 2;
 }

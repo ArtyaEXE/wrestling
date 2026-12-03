@@ -2361,7 +2361,8 @@ bool ani_leapatopp(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     anim.pc += 10 * 16;
     wr_long(c, anim.slot + kPc, anim.pc);
-    leap_at_opponent(c, anim.wrestler, args);
+    // WRSND can reach triple_sound before another command rewrites A3.
+    c->r[A3] = leap_at_opponent(c, anim.wrestler, args);
     return true;
 }
 

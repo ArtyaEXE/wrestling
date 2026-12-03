@@ -39,7 +39,7 @@ uint32_t unsigned_ratio(uint32_t value, uint32_t divisor)
     return divisor ? value / divisor : value;
 }
 
-void predict_leap(gsp_t *c, uint32_t wrestler, uint32_t opponent, uint32_t remaining)
+uint32_t predict_leap(gsp_t *c, uint32_t wrestler, uint32_t opponent, uint32_t remaining)
 {
     const auto dx = rd_long(c, opponent + P::OBJ_XVEL);
     const auto dz = rd_long(c, opponent + P::OBJ_ZVEL);
@@ -67,7 +67,9 @@ void predict_leap(gsp_t *c, uint32_t wrestler, uint32_t opponent, uint32_t remai
     } while (--remaining);
     wr_long(c, target.x, x);
     wr_long(c, target.z, z);
-    wr_long(c, target.y, y - height_bias);
+    const auto predicted_y = y - height_bias;
+    wr_long(c, target.y, predicted_y);
+    return predicted_y;
 }
 
 uint32_t clamp_axis(uint32_t delta, uint32_t limit)
@@ -133,12 +135,12 @@ void slide_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t ticks, uint32_t vel
     wr_long(c, wrestler + P::OBJ_XVEL, facing & (1u << G::MOVE_RIGHT_BIT) ? velocity : 0u - velocity);
 }
 
-void leap_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t args)
+uint32_t leap_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t args)
 {
     const auto closest = signed_word(c, wrestler + P::CLOSEST_NUM);
     const auto opponent = rd_long(c, target.opponents + 32 * closest);
     const auto ticks = argument(c, args, 0);
-    predict_leap(c, wrestler, opponent, ticks);
+    const auto predicted_y = predict_leap(c, wrestler, opponent, ticks);
 
     const auto area = argument(c, args, 6);
     if (signed_value(area) >= 0) {
@@ -158,7 +160,7 @@ void leap_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t args)
     const auto maximum = argument(c, args, 1);
     if (signed_value(maximum) >= 0) limit_distance(c, wrestler, dx, dz, maximum);
 
-    const auto target_y = rd_long(c, target.y) + (signed_word(c, wrestler + P::TGT_YOFF) << 16);
+    const auto target_y = predicted_y + (signed_word(c, wrestler + P::TGT_YOFF) << 16);
     const auto fighter_y = rd_long(c, wrestler + P::OBJ_YPOS) + (argument(c, args, 8) << 16);
     const auto rise = gravity_term(c, wrestler, ticks) + target_y - fighter_y;
     uint32_t y_velocity = 0;
@@ -169,15 +171,16 @@ void leap_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t args)
     }
     wr_long(c, wrestler + P::OBJ_YVEL, y_velocity);
 
-    if (gsp_rd(c, wrestler + P::INRING, 16) == gsp_rd(c, opponent + P::INRING, 16)) return;
+    if (gsp_rd(c, wrestler + P::INRING, 16) == gsp_rd(c, opponent + P::INRING, 16)) return predicted_y;
     if (gsp_rd(c, wrestler + P::ANIMODE, 16) & (1u << N::MODE_NOGRAVITY_BIT)) {
         const auto height = signed_word(c, wrestler + P::OBJ_YPOSINT);
         const auto ground = signed_word(c, wrestler + P::GROUND_Y);
-        if (signed_value(height - ground - 80) >= 0) return;
+        if (signed_value(height - ground - 80) >= 0) return predicted_y;
     }
     wr_long(c, wrestler + P::OBJ_XVEL, 0);
     wr_long(c, wrestler + P::OBJ_ZVEL, 0);
     wr_long(c, wrestler + P::OBJ_YVEL, 5u << 16);
+    return predicted_y;
 }
 
 void leap_at_position(gsp_t *c, uint32_t wrestler, uint32_t args)

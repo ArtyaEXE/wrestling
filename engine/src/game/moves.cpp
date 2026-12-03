@@ -381,7 +381,10 @@ void move_w(gsp_t *c, const W &w)
     hit(p_move);
     c->r[A11] = w.secret_moves;
     if (!call_cpp<check_secret_moves>(c)) return;
-    c->r[A0] = rd_long(c, w.mode_table + (my(c, P::PLYRMODE) << 5));
+    const auto offset = gsp_sll(c, my(c, P::PLYRMODE), 5);
+    c->r[A0] = rd_long(c, gsp_add(c, offset, w.mode_table, 0));
+    // A mode handler can return with the dispatch calculation's carry.
+    set_result_flags(c, c->r[A0]);
     for (const auto &[addr, fn] : w.handlers)
         if (addr == c->r[A0]) {
             const Frame f(c);

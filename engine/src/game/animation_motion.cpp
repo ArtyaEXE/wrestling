@@ -28,25 +28,23 @@ uint32_t x_offset(gsp_t *c, uint32_t offset, uint32_t who)
     return c->r[A14] & eq::display::M_FLIPH ? 0u-offset : offset;
 }
 
-void predict_opponent(gsp_t *c, bool leap)
+void predict_leap(gsp_t *c)
 {
     auto &r=c->r;
     const auto other=r[A11];
     r[A5]=rd_long(c,other+P::OBJ_XVEL);
-    if (leap) {
-        r[A14]=rd_word(c,other+P::PLYRMODE);
-        // The original tests the incoming A0 before consulting the closest side rope.
-        if (r[A14]==P::MODE_RUNNING && !r[A0]) {
+    r[A14]=rd_word(c,other+P::PLYRMODE);
+    // The original tests the incoming A0 before consulting the closest side rope.
+    if (r[A14]==P::MODE_RUNNING && !r[A0]) {
+        r[A1]=rd_word(c,other+P::OBJ_XPOSINT);
+        const bool towards_rope = signed_value(r[A5]) > 0 ? signed_value(r[A1]) >= int(eq::ring::RING_X_CENTER)
+                                                           : signed_value(r[A1]) <= int(eq::ring::RING_X_CENTER);
+        if (towards_rope) {
+            save_register(c,r[A13]); r[A13]=other;
+            { const Frame frame(c); get_rope_x(c); }
+            r[A13]=restore_register(c);
             r[A1]=rd_word(c,other+P::OBJ_XPOSINT);
-            const bool towards_rope = signed_value(r[A5]) > 0 ? signed_value(r[A1]) >= int(eq::ring::RING_X_CENTER)
-                                                               : signed_value(r[A1]) <= int(eq::ring::RING_X_CENTER);
-            if (towards_rope) {
-                save_register(c,r[A13]); r[A13]=other;
-                { const Frame frame(c); get_rope_x(c); }
-                r[A13]=restore_register(c);
-                r[A1]=rd_word(c,other+P::OBJ_XPOSINT);
-                if (magnitude(r[A0]-r[A1])<=70) r[A5]=0;
-            }
+            if (magnitude(r[A0]-r[A1])<=70) r[A5]=0;
         }
     }
     r[A6]=rd_long(c,other+P::OBJ_ZVEL); r[A7]=rd_long(c,other+P::OBJ_YVEL);
@@ -54,7 +52,7 @@ void predict_opponent(gsp_t *c, bool leap)
     r[A1]=rd_long(c,other+P::OBJ_XPOS); r[A2]=rd_long(c,other+P::OBJ_ZPOS);
     r[A3]=rd_long(c,other+P::OBJ_YPOS)+height_bias;
     r[A0]=argument(c,0);
-    if (leap) r[A14]=rd_long(c,r[A13]+P::OBJ_GRAVITY);
+    r[A14]=rd_long(c,r[A13]+P::OBJ_GRAVITY);
     do {
         // With zero vertical speed the remaining ticks are pure fixed-point translation.
         if (!r[A7]) {
@@ -62,7 +60,7 @@ void predict_opponent(gsp_t *c, bool leap)
             break;
         }
         r[A1]+=r[A5]; r[A2]+=r[A6]; r[A3]+=r[A7];
-        if (leap) r[A7]-=r[A14];
+        r[A7]-=r[A14];
         if (signed_value(r[A8])<=signed_value(r[A3])) { r[A3]=r[A8]; break; }
     } while (--r[A0]);
     r[A3]-=height_bias;
@@ -140,19 +138,33 @@ void bind_animation_motion(const Symbols &s)
     bind_rope_edges(s);
 }
 
-void slide_at_opponent(gsp_t *c)
+void slide_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t ticks, uint32_t velocity, int16_t target_area)
 {
-    auto &r=c->r;
-    wr_long(c,r[A10]+script_pc,r[A14]=r[A4]+128);
-    select_opponent(c);
-    r[A0]=rd_word(c,r[A11]+P::INRING); r[A1]=body(c,P::INRING);
-    if (gsp_sub(c,r[A1],r[A0],0)) return;
-    predict_opponent(c,false);
-    choose_target(c,4,false);
-    horizontal_points(c,5);
-    r[A0]=rd_long(c,r[A4]+16); r[A14]=body(c,P::FACING_DIR);
-    if (!(r[A14]&(1u<<G::MOVE_RIGHT_BIT))) r[A0]=0u-r[A0];
-    wr_long(c,r[A13]+P::OBJ_XVEL,r[A0]);
+    const auto closest = gsp_rd(c, wrestler + P::CLOSEST_NUM, 16);
+    const auto opponent = rd_long(c, target.opponents + 32 * closest);
+    if (gsp_rd(c, wrestler + P::INRING, 16) != gsp_rd(c, opponent + P::INRING, 16)) return;
+
+    auto y = rd_long(c, opponent + P::OBJ_YPOS) + height_bias;
+    const auto dy = rd_long(c, opponent + P::OBJ_YVEL);
+    if (dy) {
+        const auto ground = (gsp_rd(c, opponent + P::GROUND_Y, 16) << 16) + height_bias;
+        uint32_t remaining = ticks;
+        do {
+            y += dy;
+            if (signed_value(y) >= signed_value(ground)) {
+                ticks = ticks - remaining + 1;
+                y = ground;
+                break;
+            }
+        } while (--remaining);
+    }
+    wr_long(c, target.x, rd_long(c, opponent + P::OBJ_XPOS) + ticks * rd_long(c, opponent + P::OBJ_XVEL));
+    wr_long(c, target.z, rd_long(c, opponent + P::OBJ_ZPOS) + ticks * rd_long(c, opponent + P::OBJ_ZVEL));
+    wr_long(c, target.y, y - height_bias);
+    if (target_area >= 0) apply_target_area(c, wrestler, opponent, target_area);
+
+    const auto facing = gsp_rd(c, wrestler + P::FACING_DIR, 16);
+    wr_long(c, wrestler + P::OBJ_XVEL, facing & (1u << G::MOVE_RIGHT_BIT) ? velocity : 0u - velocity);
 }
 
 void leap_at_opponent(gsp_t *c)
@@ -160,7 +172,7 @@ void leap_at_opponent(gsp_t *c)
     auto &r=c->r;
     wr_long(c,r[A10]+script_pc,r[A14]=r[A4]+160);
     select_opponent(c);
-    predict_opponent(c,true);
+    predict_leap(c);
     choose_target(c,6,true);
     horizontal_points(c,7);
     r[A1]-=r[A2]; limit_axis(c,2,A5,P::OBJ_XVEL);

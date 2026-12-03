@@ -35,6 +35,11 @@ def render(r):
     for w in r['witnesses']:
         examples=', '.join(f'{s} × {v}' for s,v in w['hits'][:3])
         lines.append(f"- {' → '.join(w['path'])}. `{w['location']}`. Маршрутов с вызовом {len(w['hits'])}. {examples}.")
+    if 'slide_cursor' in r:
+        slide = r['slide_cursor']
+        lines.append(f"- Команда 96 прошла через курсор на {len(slide['hits'])} маршрутах "
+                     f"({sum(n for _,n in slide['hits'])} вызовов). Проверенный граф обработчика до границы "
+                     "чтения и записи игровой памяти свободен от обращений к виртуальным регистрам и стеку.")
     lines+=['','## Семейства работ','',
             '| Семейство | Мест в исходниках / адресов | Сценарии с доказательством для места |',
             '|---|---:|---|']

@@ -2168,6 +2168,16 @@ Next ani_waithitany(gsp_t *c)
 }
 
 using Command = Next (*)(gsp_t *);
+bool ani_slideatopp(gsp_t *c, AnimationCursor &anim)
+{
+    const auto args = anim.pc;
+    // Eight words: ticks, long velocity, Z limit, target area and three box offsets.
+    anim.pc += 8 * 16;
+    slide_at_opponent(c, anim.wrestler, gsp_rd(c, args, 16), rd_long(c, args + 16),
+                      static_cast<int16_t>(gsp_rd(c, args + 4 * 16, 16)));
+    return true;
+}
+
 struct CommandEntry {
     using CursorCommand = bool (*)(gsp_t *, AnimationCursor &);
     Command fn = nullptr;
@@ -2186,7 +2196,7 @@ const std::pair<int, CommandEntry> kCommands[] = {
     CMD_AS(60, ani_max_x, ani_zip), CMD_AS(61, ani_max_z, ani_zip), CMD_AS(62, ani_max_y_vel, ani_zip),
     CMD_AS(8, ani_leapatopp, [](gsp_t *c){ leap_at_opponent(c); return Next::Cmd; }),
     CMD_AS(39, ani_leapatpos, [](gsp_t *c){ leap_at_position(c); return Next::Cmd1; }),
-    CMD_AS(96, ani_slideatopp, [](gsp_t *c){ slide_at_opponent(c); return Next::Cmd; }),
+    CMD(96, ani_slideatopp),
     CMD(36, ani_shakeropes), CMD(59, ani_set_target), CMD(63, ani_superslave), CMD(65, ani_rawsound),
     CMD(78, ani_singlestep), CMD(87, ani_snot), CMD(111, ani_waithitgnd2), CMD(112, ani_set_opp_xvel),
     CMD(121, ani_waithitany),

@@ -21,6 +21,7 @@ constexpr uint32_t kIpcount = 0xFFFFFFF0u, kIsizex = 0x00, kIanioffx = 0x20, kIa
 constexpr uint32_t kOctrl = 0xF0, kOsag = 0x110, kOsize = 0x130, kOimg = 0x170, kOdxoff = 0x220, kOdyoff = 0x230,
                    kIsize = 0x00, kIsag = 0x40, kIctrl = 0x60;
 constexpr uint32_t kHcount = eq::gsp::HCOUNT;
+constexpr unsigned kTargetAreasPerFighter = 5, kTargetOffsetBits = 3 * 16;
 
 struct Addr {
     uint32_t roll_table, target_mode_table, sqroot_tab, rand, image_error;
@@ -160,10 +161,10 @@ void set_target_offsets(gsp_t *c)
 {
     uint32_t *r = c->r;
     r[A14] = load(c, r[A11] + P::WRESTLERNUM);
-    r[A1] = 5;
+    r[A1] = kTargetAreasPerFighter;
     r[A1] = low_product(c, r[A1], r[A14]);
     r[A1] = gsp_add(c, r[A1], r[A0], 0);
-    r[A0] = 3 * 16;
+    r[A0] = kTargetOffsetBits;
     r[A1] = low_product(c, r[A1], r[A0]);
     r[A0] = load(c, gsp_add(c, gsp_sll(c, load(c, r[A11] + P::PLYRMODE), 5), A.target_mode_table, 0), 1);
     r[A1] = gsp_add(c, r[A1], r[A0], 0);
@@ -172,6 +173,18 @@ void set_target_offsets(gsp_t *c)
     gsp_st(c, r[A13] + P::TGT_YOFF, 0, r[A0] = load(c, r[A1]));
     r[A1] += 16;
     gsp_st(c, r[A13] + P::TGT_ZOFF, 0, r[A0] = load(c, r[A1]));
+}
+
+void apply_target_area(gsp_t *c, uint32_t wrestler, uint32_t opponent, unsigned area)
+{
+    const auto mode = gsp_rd(c, opponent + P::PLYRMODE, 16);
+    const auto fighter = gsp_rd(c, opponent + P::WRESTLERNUM, 16);
+    const auto mode_table = rd_long(c, A.target_mode_table + mode * 32);
+    auto source = mode_table + (fighter * kTargetAreasPerFighter + area) * kTargetOffsetBits;
+    for (const auto field : {P::TGT_XOFF, P::TGT_YOFF, P::TGT_ZOFF}) {
+        wr_word(c, wrestler + field, gsp_rd(c, source, 16));
+        source += 16;
+    }
 }
 
 // a0 -> its square root, by table: a0 / 32 brought into the table's 10 bits, looked up, scaled back.

@@ -35,23 +35,27 @@ int check_state()
     using namespace game;
     namespace P = eq::plyr;
     namespace N = eq::anim;
+    namespace L = eq::lifebar_asm;
     machine::Machine orig, port;
     std::string error;
     if (!orig.init("../../xlat",error) || !port.init("../../xlat",error)) return 2;
     const auto initial = orig.ram;
     unsigned cases = 0, waits = 0, branches = 0, bytes = 0, children = 0, video_landings = 0, missing_victims = 0;
     unsigned pin_timer_writes = 0, skipped_announcers = 0;
+    unsigned mismatches = 0;
     unsigned branch_outcomes[131][2]{};
+    unsigned wait_outcomes[131][2]{};
     constexpr uint32_t register_seed = 0x765a1230;
     for (unsigned id : {26,55,105,66,0,9,42,47,54,72,124,125,19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115,
                         5,12,15,16,21,49,51,58,97,104,107,127,128,29,45,70,83,88,89,90,91,1,17,32,
-                        33,34,50,82,106,109,10,18,68,80,81,113})
+                        33,34,50,82,106,109,10,18,68,80,81,113,11,20,28,73,84})
     for (unsigned mask = 0; mask < 96; ++mask) {
         const bool continuation = std::find(std::begin(continuations), std::end(continuations), id)
                                   != std::end(continuations);
         const bool uses_held = std::find(std::begin(held_orientation), std::end(held_orientation), id)
                                != std::end(held_orientation);
-        const bool uses_link = uses_held || id == 10 || id == 80 || id == 81 || id == 105 || id == 113;
+        const bool uses_link = uses_held || id == 10 || id == 11 || id == 80 || id == 81 ||
+                               id == 105 || id == 111 || id == 113;
         uint32_t scratch = 0;
         if (id == 70 || id == 105 || id == 106 || id == 109 || id == 112 || id == 129) scratch = 1u << A11;
         if (id == 10) scratch = 1u << A2;
@@ -158,11 +162,8 @@ int check_state()
                 log_entries=&diagnostics[m==&port];
                 if (!gsp_native_register(sym("ERRORLOG"),1,diagnostic,"missing combo victim")) return 2;
             }
-            if (id==111) {
+            if (id==111)
                 std::fill(m->fb.begin(),m->fb.end(),0x5aa5);
-                wr_word(&c,fighter+P::ANIMODE,(mask&1) ? 1u<<N::MODE_KEEPATTACHED_BIT : 0);
-                wr_word(&c,opponent+P::ANIMODE,(mask&8) ? 1u<<N::MODE_GHOST_BIT : 0);
-            }
             wr_word(&c,sym("PSTATUS"),mask%4);
             wr_long(&c,sym("switches_down"),mask&4 ? 0xfedc3217u : 0);
             wr_long(&c,sym("switches_down")+32,mask&8 ? 0x5132712fu : 0);
@@ -196,6 +197,10 @@ int check_state()
                 wr_long(&c, fighter + P::ATTACH_PROC, link == 0 ? 0u : opponent);
                 wr_long(&c, opponent + P::ATTACH_PROC, link == 2 ? fighter : link == 3 ? third : 0u);
             }
+            if (id == 11 || id == 111) {
+                wr_word(&c, fighter + P::ANIMODE, mask & 64 ? 0 : 1u << N::MODE_KEEPATTACHED_BIT);
+                wr_word(&c, opponent + P::ANIMODE, mask & 16 ? 1u << N::MODE_GHOST_BIT : 0);
+            }
             if (uses_held) {
                 wr_word(&c, fighter + P::FACING_DIR, mask & 1 ? eq::game::MOVE_RIGHT : eq::game::MOVE_LEFT);
                 wr_word(&c, fighter + P::PLYR_HIT_SIDE, mask & 32 ? eq::game::MOVE_RIGHT : eq::game::MOVE_LEFT);
@@ -227,6 +232,27 @@ int check_state()
                 wr_long(&c, fighter + P::WHOIHIT, victim);
                 std::fill(m->fb.begin(), m->fb.end(), 0x5aa5);
             }
+            if (id == 20) {
+                wr_word(&c, fighter + P::BUT_VAL_CUR, mask & 16 ? 4 : 0);
+                wr_word(&c, fighter + P::NEW_FACING_DIR, mask & 4 ? eq::game::MOVE_RIGHT : eq::game::MOVE_LEFT);
+            }
+            if (id == 84) {
+                const unsigned situation = mask / 16;
+                wr_long(&c, fighter + P::STATUS_FLAGS, situation == 3 && (mask & 4) ? P::M_ZOMBIE : 0);
+                wr_word(&c, fighter + P::PLYRMODE, situation == 4 ? P::MODE_DEAD : P::MODE_NORMAL);
+                wr_word(&c, fighter + P::PLYR_TYPE, P::PTYPE_PLAYER);
+                wr_word(&c, fighter + P::IMMOBILIZE_TIME, situation == 0 ? 6 : 0);
+                wr_word(&c, fighter + P::GETUP_TIME, situation == 1 ? 8 : 0);
+                wr_word(&c, fighter + P::I_WILL_DIE, situation == 5 ? 1 : 0);
+                wr_word(&c, fighter + P::STICK_VAL_CUR, situation == 3 ? eq::game::MOVE_DOWN : 0);
+                wr_word(&c, fighter + P::OBJ_ZPOSINT, 220);
+                wr_word(&c, fighter + P::Z_BOUND, situation == 3 && (mask & 8) ? 222 : 0);
+                wr_word(&c, fighter + P::PLYRNUM, 0);
+                wr_word(&c, fighter + P::PLYR_SIDE, 0);
+                wr_word(&c, sym("life_data") + L::PLT_LIFE, 133);
+                wr_word(&c, sym("life_data") + L::PLT_CLIFE, L::LIFE_MAX);
+                wr_long(&c, sym("meter_data") + L::MD_LIFE, image + 768);
+            }
             unsigned pos = script;
             auto word = [&](uint32_t value) { wr_word(&c,pos,value); pos += 16; };
             auto wide = [&](uint32_t value) { wr_long(&c,pos,value); pos += 32; };
@@ -255,6 +281,8 @@ int check_state()
             case 66: word(9); word(3); break;
             case 9: wide(0xfe921357u + mask); break;
             case 18: wide(0x79ca1234u + mask); word(mask & 16 ? 0xfffau : 8u); break;
+            case 20: word(mask & 32 ? 34 : 2); break;
+            case 28: word(mask * 11); break;
             case 29: case 45:
                 wide(alternate);
                 expected_branch = ((mask & 4) != 0) == (id == 29);
@@ -387,7 +415,16 @@ int check_state()
                     return 1;
                 }
             }
+            if (id == 28 && (rd_long(&c, command_pc) != script + 32 || rd_word(&c, count) != mask * 11))
+                return 1;
+            if (id == 73 && (rd_long(&c, command_pc) != script || !(rd_word(&c, c.r[A10]) & N::MODE_END)))
+                return 1;
+            if (id == 84 && mask >= 80 && rd_word(&c, sym("life_data") + L::PLT_LIFE) != 0)
+                return 1;
             if (m==&orig) {
+                const auto saved = rd_long(&c, command_pc);
+                if (saved == script) wait_outcomes[id][(mask & 2) != 0] |= 1;
+                if (saved == after_frame) wait_outcomes[id][(mask & 2) != 0] |= 2;
                 if (id == 42 && (mask & 1) && !(mask & 24)) {
                     if (mask & 2) {
                         const auto announcer = opponent + eq::mproc::SPRCSIZ;
@@ -415,13 +452,20 @@ int check_state()
         if (!machine_comparison::same(orig,port,256,scratch) || output[0].writes!=output[1].writes ||
             diagnostics[0]!=diagnostics[1] || ((id==42 || id==111 || id==113 || id==115) && orig.fb!=port.fb)) {
             std::fprintf(stderr,"animation %u mask %u status %08x/%08x\n",id,mask,gsp_get_st(&orig.cpu),gsp_get_st(&port.cpu));
-            return 1;
+            ++mismatches;
         }
         ++cases;
     }
+    if (mismatches) return 1;
     for (unsigned id : conditional_branches) {
         if (branch_outcomes[id][0] != 3 || branch_outcomes[id][1] != 3) {
             std::fprintf(stderr, "animation %u did not exercise both branches in both slots\n", id);
+            return 2;
+        }
+    }
+    for (unsigned id : {11,20,78,84,111,121}) {
+        if (wait_outcomes[id][0] != 3 || wait_outcomes[id][1] != 3) {
+            std::fprintf(stderr, "animation %u did not wait and resume in both slots\n", id);
             return 2;
         }
     }

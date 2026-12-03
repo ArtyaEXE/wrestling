@@ -61,7 +61,7 @@ struct Addr {
     uint32_t process_ptrs,
         right_rproc, left_rproc, reduce_bog,
         move_name_annc, allow_offscrn, p1rounds, p2rounds,
-        arw_bwait, no_debris, react_debris, shadow_gen, clear_lifebar,
+        arw_bwait, no_debris, react_debris, shadow_gen,
         royal_rumble, pstatus, num_opps, final_ptr, xxx_dead_anim,
         dam_mult, any_hits, bonus_mess, firstatt_mess, vln_left_rope, vln_right_rope,
         vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence, run_anims, flung_run, slowmo;  // set after the rest
@@ -130,6 +130,36 @@ struct AnimationCursor {
         return value;
     }
 };
+
+// Waiting commands can return directly to a machine caller. Publish the original
+// command-entry state for that caller and effects that still use its ABI.
+void prepare_wait_command(gsp_t *c, const AnimationCursor &anim, unsigned command)
+{
+    const auto handler = rd_long(c, gsp_add(c, A.commands, 32 * command, 0));
+    c->r[A0] = handler;
+    set_result_flags(c, handler);
+    c->r[A4] = anim.pc;
+    c->r[A10] = anim.slot;
+    c->r[A13] = anim.wrestler;
+}
+
+bool wait_one_tick(gsp_t *c, const AnimationCursor &anim)
+{
+    wr_word(c, anim.slot + kCount, 1);
+    c->r[A0] = 1;
+    return false;
+}
+
+template <bool (*Effect)(gsp_t *)>
+bool call_wait_effect(gsp_t *c, const AnimationCursor &anim,
+                      std::initializer_list<std::pair<int, uint32_t>> regs = {})
+{
+    const auto offset = anim.callback_slots * 32;
+    c->r[SP] -= offset;
+    const bool ok = call_cpp<Effect>(c, regs);
+    c->r[SP] += offset;
+    return ok;
+}
 
 void save_pc(gsp_t *c) { wr_long(c, c->r[A10] + kPc, c->r[A4]); }
 uint32_t arg_word(gsp_t *c)
@@ -504,13 +534,16 @@ Next ani_code(gsp_t *c)
     return ok ? Next::Cmd : Next::Exit;
 }
 // 73: the animation ends (MODE_END).
-Next ani_end(gsp_t *c)
+bool ani_end(gsp_t *c, AnimationCursor &anim)
 {
-    c->r[A0] = rd_word(c, c->r[A10] + kMode) | N::MODE_END;
-    GSP_NZ(c, c->r[A0]);
-    c->v = 0;
-    wr_word(c, c->r[A10] + kMode, c->r[A0]);
-    return Next::Exit;
+    prepare_wait_command(c, anim, 73);
+    const auto previous = rd_word(c, anim.slot + kMode);
+    const auto mode = previous | N::MODE_END;
+    c->r[A0] = mode;
+    set_result_flags(c, previous);
+    c->z = mode == 0;
+    wr_word(c, anim.slot + kMode, mode);
+    return false;
 }
 // 38 (speed): ANI_SPEED (100h normal).
 bool ani_setspeed(gsp_t *c, AnimationCursor &anim)
@@ -621,35 +654,42 @@ bool ani_gravity_off(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 
-// 11: wait for the ground - falling and down on it (or, kept attached, the one held is: unless a ghost): a small
-// bounce, on; else the frame holds a tick more.
-Next ani_waithitgnd(gsp_t *c)
+uint32_t landing_partner(gsp_t *c, const AnimationCursor &anim, uint32_t &scratch)
 {
-    uint32_t *r = c->r;
-    bool landed = false, checked_held = false;
-    if (s32(r[A0] = rd_long(c, r[A13] + P::OBJ_YVEL)) > 0) goto wait;  // going up
-    if (((r[A14] = field(c, P::ANIMODE)) >> N::MODE_KEEPATTACHED_BIT) & 1) {
-        if ((r[A0] = rd_long(c, r[A13] + P::ATTACH_PROC)) != 0 &&
-            (r[A14] = rd_long(c, r[A0] + P::ATTACH_PROC)) != 0 && r[A14] == r[A13] &&
-            !(((r[A14] = rd_word(c, r[A0] + P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1)) {
-            r[A1] = rd_word(c, r[A0] + P::OBJ_YPOSINT);
-            r[A2] = rd_word(c, r[A0] + P::GROUND_Y) - r[A1];
-            landed = s32(r[A2]) >= 0;
-            checked_held = true;
+    scratch = rd_word(c, anim.wrestler + P::ANIMODE);
+    if (!(scratch & (1u << N::MODE_KEEPATTACHED_BIT))) return 0;
+    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
+    if (!held) return 0;
+    scratch = rd_long(c, held + P::ATTACH_PROC);
+    if (scratch != anim.wrestler) return 0;
+    scratch = rd_word(c, held + P::ANIMODE);
+    return scratch & (1u << N::MODE_GHOST_BIT) ? 0 : held;
+}
+
+// 11: continue after the wrestler or the partner they are holding lands.
+bool ani_waithitgnd(gsp_t *c, AnimationCursor &anim)
+{
+    prepare_wait_command(c, anim, 11);
+    const auto speed = rd_long(c, anim.wrestler + P::OBJ_YVEL);
+    set_result_flags(c, speed);
+    if (s32(speed) > 0) return wait_one_tick(c, anim);
+    if (const auto held = landing_partner(c, anim, c->r[A14])) {
+        const auto y = rd_word(c, held + P::OBJ_YPOSINT);
+        const auto distance = gsp_sub(c, rd_word(c, held + P::GROUND_Y), y, 0);
+        c->r[A1] = y;
+        c->r[A2] = distance;
+        if (s32(distance) >= 0) {
+            c->r[A0] = held;
+            return call_wait_effect<play_small_bounce>(c, anim);
         }
     }
-    if (!landed) {
-        (void)checked_held;
-        r[A0] = field(c, P::OBJ_YPOSINT);
-        r[A1] = field(c, P::GROUND_Y);
-        if (s32(r[A0]) > s32(r[A1])) goto wait;
-    }
-    if (!call_cpp<play_small_bounce>(c)) return Next::Exit;
-    save_pc(c);
-    return Next::Cmd1;
-wait:
-    wr_word(c, r[A10] + kCount, r[A0] = 1);
-    return Next::Exit;
+    const auto y = rd_word(c, anim.wrestler + P::OBJ_YPOSINT);
+    const auto ground = rd_word(c, anim.wrestler + P::GROUND_Y);
+    c->r[A0] = y;
+    c->r[A1] = ground;
+    gsp_sub(c, y, ground, 0);
+    if (s32(y) > s32(ground)) return wait_one_tick(c, anim);
+    return call_wait_effect<play_small_bounce>(c, anim);
 }
 // 21 (x, y, z): moved by an offset (x by the facing; the scroll follows y).
 bool ani_offset(gsp_t *c, AnimationCursor &anim)
@@ -1354,12 +1394,16 @@ bool ani_attach(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 28 (ticks): the frame holds so long.
-Next ani_pause(gsp_t *c)
+bool ani_pause(gsp_t *c, AnimationCursor &anim)
 {
-    c->r[A14] = arg_word(c);
-    save_pc(c);
-    wr_word(c, c->r[A10] + kCount, c->r[A14]);
-    return Next::Exit;
+    prepare_wait_command(c, anim, 28);
+    const auto ticks = anim.word(c);
+    wr_long(c, anim.slot + kPc, anim.pc);
+    wr_word(c, anim.slot + kCount, ticks);
+    c->r[A4] = anim.pc;
+    c->r[A14] = ticks;
+    set_result_flags(c, ticks);
+    return false;
 }
 // 42: the frame holds (a pinned wrestler wakes the announcer waiting for the pin) - until a side has won two rounds:
 // then ANI_DETACH.
@@ -1454,88 +1498,127 @@ Next ani_shadowtrail(gsp_t *c)
 // 84: lying on the mat until it can get up - then rolls (do_roll; Z: up, the script goes on) - or it is dead: a human
 // stays dead (xxx_dead_anim); a drone dead in the final match or the rumble (the humans get some life: 8 / 4) comes
 // back as the next one of the final's line-up (FINAL_PTR; a zombie at first), else stays dead.
-Next ani_waitroll(gsp_t *c)
+bool ani_waitroll(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
+    prepare_wait_command(c, anim, 84);
+    auto &r = c->r;
+    const auto wrestler = anim.wrestler;
     enum { Zombie, Dead, Repeat, Roll } to;
-    if (((r[A14] = field(c, P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1) {
+    const auto status = rd_word(c, wrestler + P::STATUS_FLAGS);
+    r[A14] = status;
+    if (status & P::M_ZOMBIE) {
         to = Zombie;
-    } else if ((r[A14] = field(c, P::PLYRMODE)) == P::MODE_DEAD) {
-        to = Dead;
-    } else if ((r[A14] = field(c, P::I_WILL_DIE)) != 0) {
-        if ((r[A14] = field(c, P::IMMOBILIZE_TIME)) != 0) {
-            to = Repeat;
-        } else {  // dies now
-            hit(p_roll_dies);
-            set_field(c, P::IMMOBILIZE_TIME, r[A14] = 0);
-            set_field(c, P::I_WILL_DIE, 0);
-            if (field(c, P::PLYRMODE) != P::MODE_DEAD) set_field(c, P::PLYRMODE, P::MODE_DEAD);  // SETMODE DEAD
-            if (!call(c, A.clear_lifebar)) return Next::Exit;
+    } else {
+        const auto mode = rd_word(c, wrestler + P::PLYRMODE);
+        r[A14] = mode;
+        gsp_sub(c, mode, P::MODE_DEAD, 0);
+        if (mode == P::MODE_DEAD) {
             to = Dead;
+        } else {
+            const auto will_die = rd_word(c, wrestler + P::I_WILL_DIE);
+            r[A14] = will_die;
+            set_result_flags(c, will_die);
+            const auto immobilized = rd_word(c, wrestler + P::IMMOBILIZE_TIME);
+            if (will_die) {
+                r[A14] = immobilized;
+                set_result_flags(c, immobilized);
+                if (immobilized) {
+                    to = Repeat;
+                } else {
+                    hit(p_roll_dies);
+                    wr_word(c, wrestler + P::IMMOBILIZE_TIME, 0);
+                    wr_word(c, wrestler + P::I_WILL_DIE, 0);
+                    wr_word(c, wrestler + P::PLYRMODE, P::MODE_DEAD);
+                    if (!call_wait_effect<clear_wrestler_lifebar>(c, anim)) return false;
+                    to = Dead;
+                }
+            } else {
+                wr_word(c, wrestler + P::PLYRMODE, P::MODE_ONGROUND);
+                r[A14] = P::MODE_ONGROUND;
+                const auto wait = immobilized ? immobilized : rd_word(c, wrestler + P::GETUP_TIME);
+                r[A0] = wait;
+                set_result_flags(c, wait);
+                to = wait ? Repeat : Roll;
+            }
         }
-    } else {  // not dead: on the ground, to be safe
-        set_field(c, P::PLYRMODE, r[A14] = P::MODE_ONGROUND);
-        to = (r[A0] = field(c, P::IMMOBILIZE_TIME)) != 0 || (r[A0] = field(c, P::GETUP_TIME)) != 0 ? Repeat : Roll;
     }
     if (to == Dead) {
         hit(p_roll_dead);
         bool comes_back = false;
-        if ((r[A14] = field(c, P::PLYR_TYPE)) != P::PTYPE_PLAYER) {
+        const auto type = rd_word(c, wrestler + P::PLYR_TYPE);
+        r[A14] = type;
+        if (type != P::PTYPE_PLAYER) {
             if (eight_on_one(c)) {  // the final match: the human gets 8 unless dead
-                r[A1] = rd_word(c, A.pstatus) - 1;
-                r[A0] = rd_long(c, A.process_ptrs + 32 * r[A1]);
-                if ((r[A14] = rd_word(c, r[A0] + P::PLYRMODE)) != P::MODE_DEAD &&
-                    !call_cpp<adjust_health>(c, {{A0, 8}}))
-                    return Next::Exit;
+                const auto player = rd_word(c, A.pstatus) - 1;
+                const auto human = rd_long(c, A.process_ptrs + 32 * player);
+                const auto mode = rd_word(c, human + P::PLYRMODE);
+                r[A0] = human;
+                r[A1] = player;
+                r[A14] = mode;
+                if (mode != P::MODE_DEAD &&
+                    !call_wait_effect<adjust_health>(c, anim, {{A0, 8}}))
+                    return false;
                 comes_back = true;
-            } else if ((r[A14] = rd_word(c, A.royal_rumble)) != 0) {  // the rumble: the human team gets 4
-                if (!call_cpp<adjust_health>(c, {{A0, 4}, {A1, 0}})) return Next::Exit;
-                comes_back = true;
+            } else {
+                const auto rumble = rd_word(c, A.royal_rumble);
+                r[A14] = rumble;
+                if (rumble) {  // the rumble: the human team gets 4
+                    if (!call_wait_effect<adjust_health>(c, anim, {{A0, 4}, {A1, 0}})) return false;
+                    comes_back = true;
+                }
             }
         }
         if (comes_back) {
-            r[A0] = rd_long(c, A.final_ptr);
-            r[A1] = static_cast<uint32_t>(static_cast<int8_t>(gsp_rd(c, r[A0], 8)));
-            if (s32(r[A1]) >= 0) {  // the next one of the line-up
+            const auto line_up = rd_long(c, A.final_ptr);
+            const auto next = static_cast<int8_t>(gsp_rd(c, line_up, 8));
+            r[A0] = line_up;
+            r[A1] = static_cast<uint32_t>(next);
+            if (next >= 0) {
                 hit(p_roll_next);
-                wr_long(c, A.final_ptr, r[A0] += 8);
-                if (r[A1] == 7) r[A1] = 8;
-                set_field(c, P::NEW_WRESTLERNUM, r[A1]);
-                set_field(c, P::STATUS_FLAGS, r[A14] = field(c, P::STATUS_FLAGS) | P::M_ZOMBIE);
-                set_field(c, P::ZOMBIE_TIME, r[A14] = 0);
-                if (!call_cpp<kill_special_moves>(c)) return Next::Exit;
-                r[A14] = field(c, P::OBJ_ZPOSINT);
-                if (s32(r[A14]) <= s32(R::RING_TOP + 7))
-                    set_field(c, P::OBJ_ZPOSINT, r[A14] += 7);
-                else if (s32(r[A14]) > s32(R::RING_BOT - 7))
-                    set_field(c, P::OBJ_ZPOSINT, r[A14] -= 7);
+                wr_long(c, A.final_ptr, line_up + 8);
+                const auto incoming = next == 7 ? 8u : static_cast<uint32_t>(next);
+                r[A0] = line_up + 8;
+                r[A1] = incoming;
+                wr_word(c, wrestler + P::NEW_WRESTLERNUM, incoming);
+                wr_word(c, wrestler + P::STATUS_FLAGS, rd_word(c, wrestler + P::STATUS_FLAGS) | P::M_ZOMBIE);
+                wr_word(c, wrestler + P::ZOMBIE_TIME, 0);
+                r[A14] = 0;
+                if (!call_wait_effect<kill_special_moves>(c, anim)) return false;
+                const auto z = s32(rd_word(c, wrestler + P::OBJ_ZPOSINT));
+                auto new_z = z;
+                if (z <= s32(R::RING_TOP + 7)) new_z += 7;
+                else if (z > s32(R::RING_BOT - 7)) new_z -= 7;
+                if (new_z != z) wr_word(c, wrestler + P::OBJ_ZPOSINT, static_cast<uint32_t>(new_z));
+                r[A14] = static_cast<uint32_t>(new_z);
                 to = Zombie;
             }
         }
         if (to == Dead) {  // stays dead
-            r[A14] = A.xxx_dead_anim;
-            wr_long(c, r[A10] + kBase, r[A14]);
-            wr_long(c, r[A10] + kPc, r[A14]);
-            return Next::Cmd;
+            anim.pc = A.xxx_dead_anim;
+            r[A14] = anim.pc;
+            wr_long(c, anim.slot + kBase, anim.pc);
+            return true;
         }
     }
     if (to == Zombie) {  // a zombie pushes up
-        set_field(c, P::DRN_JOY, r[A14] = G::J_UP);
-        set_field(c, P::STICK_VAL_CUR, r[A14]);
+        wr_word(c, wrestler + P::DRN_JOY, G::J_UP);
+        wr_word(c, wrestler + P::STICK_VAL_CUR, G::J_UP);
+        r[A14] = G::J_UP;
         to = Roll;
     }
     if (to == Roll) {
-        set_field(c, P::STARS_FLAG, r[A0] = 0);
-        { Frame frame(c); do_roll(c); }
-        if (c->z) {  // up
+        wr_word(c, wrestler + P::STARS_FLAG, 0);
+        r[A0] = 0;
+        c->z = 1;
+        const Frame frame(c);
+        if (do_roll(c)) {
             hit(p_roll_up);
-            save_pc(c);
-            return Next::Cmd1;
+            return true;
         }
     }
-    set_field(c, P::Z_BOUND, r[A0] = 0);  // again next tick
-    wr_word(c, r[A10] + kCount, r[A0] = 1);
-    return Next::Exit;
+    wr_word(c, wrestler + P::Z_BOUND, 0);
+    c->z = 1;
+    return wait_one_tick(c, anim);
 }
 
 // The attached image's new frame (A0: its multi-image) - its last one kept.
@@ -1755,21 +1838,25 @@ Next ani_opp_getup(gsp_t *c)
     return Next::Cmd;
 }
 // 20 (button bit): while that button is held, the frame holds, facing the opponent; on when it is let go.
-Next ani_waitrelease(gsp_t *c)
+bool ani_waitrelease(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A0] = field(c, P::BUT_VAL_CUR);
-    r[A1] = arg_word(c);
-    if (!((r[A0] >> (r[A1] & 31)) & 1)) {
-        save_pc(c);
-        return Next::Cmd1;
-    }
-    set_field(c, P::FACING_DIR, field(c, P::NEW_FACING_DIR));
-    const bool right = ((r[A14] = field(c, P::NEW_FACING_DIR)) >> G::PLAYER_RIGHT_BIT) & 1;
-    r[A14] = field(c, P::OBJ_CONTROL);
-    set_field(c, P::OBJ_CONTROL, r[A14] = right ? r[A14] & ~D::M_FLIPH : r[A14] | D::M_FLIPH);
-    wr_word(c, r[A10] + kCount, r[A0] = 1);
-    return Next::Exit;
+    prepare_wait_command(c, anim, 20);
+    const auto buttons = rd_word(c, anim.wrestler + P::BUT_VAL_CUR);
+    const auto bit = anim.word(c);
+    c->r[A1] = bit;
+    if (!((buttons >> (bit & 31)) & 1)) return true;
+
+    const auto facing = rd_word(c, anim.wrestler + P::NEW_FACING_DIR);
+    wr_word(c, anim.wrestler + P::FACING_DIR, facing);
+    const bool right = (facing >> G::PLAYER_RIGHT_BIT) & 1;
+    const auto control = rd_word(c, anim.wrestler + P::OBJ_CONTROL);
+    const auto orientation = right ? control & ~D::M_FLIPH : control | D::M_FLIPH;
+    wr_word(c, anim.wrestler + P::OBJ_CONTROL, orientation);
+    c->r[A4] = anim.pc;
+    c->r[A14] = orientation;
+    set_result_flags(c, control);
+    c->z = orientation == 0;
+    return wait_one_tick(c, anim);
 }
 // 24 (x, y, z velocities): the one held (holding anyone) gets them, x by our facing.
 bool ani_attachvel(gsp_t *c, AnimationCursor &anim)
@@ -2069,16 +2156,14 @@ Next ani_rawsound(gsp_t *c)
     return Next::Cmd1;
 }
 
-Next ani_singlestep(gsp_t *c)
+bool ani_singlestep(gsp_t *c, AnimationCursor &anim)
 {
-    { const Frame frame(c); read_pressed_buttons(c); }
-    set_result_flags(c, c->r[A0]);
-    if (!c->r[A0]) {
-        wr_word(c, c->r[A10] + kCount, c->r[A1]);
-        return Next::Exit;
-    }
-    save_pc(c);
-    return Next::Cmd1;
+    prepare_wait_command(c, anim, 78);
+    const Frame frame(c);
+    const auto pressed = read_pressed_buttons(c);
+    if (pressed) return true;
+    wr_word(c, anim.slot + kCount, 0);
+    return false;
 }
 
 Next ani_snot(gsp_t *c)
@@ -2094,41 +2179,44 @@ Next ani_snot(gsp_t *c)
     return Next::Cmd;
 }
 
-Next ani_waithitgnd2(gsp_t *c)
+bool ani_waithitgnd2(gsp_t *c, AnimationCursor &anim)
 {
-    auto &r = c->r;
-    r[A0] = rd_long(c, r[A13] + P::OBJ_YVEL);
-    set_result_flags(c, r[A0]);
-    bool landed = false;
-    if (s32(r[A0]) <= 0) {
-        r[A14] = field(c, P::ANIMODE);
-        if ((r[A14] & (1u << N::MODE_KEEPATTACHED_BIT)) &&
-            (r[A0] = rd_long(c, r[A13] + P::ATTACH_PROC)) &&
-            (r[A14] = rd_long(c, r[A0] + P::ATTACH_PROC)) == r[A13] &&
-            !((r[A14] = rd_word(c, r[A0] + P::ANIMODE)) & (1u << N::MODE_GHOST_BIT))) {
-            r[A1] = rd_word(c, r[A0] + P::OBJ_YPOSINT);
-            r[A14] = rd_word(c, r[A4]);
-            r[A2] = rd_word(c, r[A0] + P::GROUND_Y) + r[A14];
-            landed = s32(r[A1]) <= s32(r[A2]);
-        }
-        if (!landed) {
-            r[A0] = field(c, P::OBJ_YPOSINT);
-            r[A14] = rd_word(c, r[A4]);
-            r[A2] = field(c, P::GROUND_Y) + r[A14];
-            gsp_sub(c, r[A0], r[A2], 0);
-            landed = s32(r[A0]) <= s32(r[A2]);
-        }
+    prepare_wait_command(c, anim, 111);
+    const auto speed = rd_long(c, anim.wrestler + P::OBJ_YVEL);
+    set_result_flags(c, speed);
+    if (s32(speed) > 0) return wait_one_tick(c, anim);
+
+    // On the self-landing path the original's write base is Y, not the wrestler address.
+    auto write_base = landing_partner(c, anim, c->r[A14]);
+    uint32_t ground = 0;
+    bool partner_landed = false;
+    if (write_base) {
+        const auto y = rd_word(c, write_base + P::OBJ_YPOSINT);
+        const auto offset = rd_word(c, anim.pc);
+        ground = rd_word(c, write_base + P::GROUND_Y) + offset;
+        c->r[A1] = y;
+        c->r[A14] = offset;
+        gsp_sub(c, y, ground, 0);
+        partner_landed = s32(y) <= s32(ground);
     }
-    if (!landed) {
-        r[A0] = 1; wr_word(c, r[A10] + kCount, 1);
-        return Next::Exit;
+    if (!partner_landed) {
+        const auto y = rd_word(c, anim.wrestler + P::OBJ_YPOSINT);
+        const auto offset = rd_word(c, anim.pc);
+        ground = rd_word(c, anim.wrestler + P::GROUND_Y) + offset;
+        c->r[A14] = offset;
+        c->r[A2] = ground;
+        gsp_sub(c, y, ground, 0);
+        if (s32(y) > s32(ground)) return wait_one_tick(c, anim);
+        write_base = y;
     }
-    // A0 is the attached object on its landing path and the Y coordinate on the other path.
-    r[A2] = gsp_sll(c, r[A2], 16);
-    wr_long(c, r[A0] + P::OBJ_YPOS, r[A2]);
-    if (!call_cpp<play_small_bounce>(c)) return Next::Exit;
-    wr_long(c, r[A10] + kPc, r[A14] = gsp_add(c, r[A4], 16, 0));
-    return Next::Cmd;
+    c->r[A0] = write_base;
+    const auto height = gsp_sll(c, ground, 16);
+    c->r[A2] = height;
+    wr_long(c, write_base + P::OBJ_YPOS, height);
+    if (!call_wait_effect<play_small_bounce>(c, anim)) return false;
+    anim.pc = gsp_add(c, anim.pc, 16, 0);
+    c->r[A14] = anim.pc;
+    return true;
 }
 
 bool ani_set_opp_xvel(gsp_t *c, AnimationCursor &anim)
@@ -2148,21 +2236,22 @@ bool ani_set_opp_xvel(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 
-Next ani_waithitany(gsp_t *c)
+bool ani_waithitany(gsp_t *c, AnimationCursor &anim)
 {
-    auto &r = c->r;
-    r[A0] = field(c, P::OBJ_YPOSINT);
-    r[A1] = field(c, P::GROUND_Y);
-    gsp_sub(c, r[A0], r[A1], 0);
-    if (s32(r[A0]) <= s32(r[A1])) {
-        if (!call_cpp<play_small_bounce>(c)) return Next::Exit;
-    } else {
-        r[A14] = field(c, P::ANIMODE);
-        set_result_flags(c, r[A14]); c->z = !(r[A14] & N::MODE_STATUS);
-        if (c->z) { r[A0] = 1; wr_word(c, r[A10] + kCount, 1); return Next::Exit; }
-    }
-    save_pc(c);
-    return Next::Cmd1;
+    prepare_wait_command(c, anim, 121);
+    const auto y = rd_word(c, anim.wrestler + P::OBJ_YPOSINT);
+    const auto ground = rd_word(c, anim.wrestler + P::GROUND_Y);
+    c->r[A0] = y;
+    c->r[A1] = ground;
+    gsp_sub(c, y, ground, 0);
+    if (s32(y) <= s32(ground)) return call_wait_effect<play_small_bounce>(c, anim);
+
+    const auto mode = rd_word(c, anim.wrestler + P::ANIMODE);
+    const bool stalled = !(mode & N::MODE_STATUS);
+    c->r[A14] = mode;
+    set_result_flags(c, mode);
+    c->z = stalled;
+    return stalled ? wait_one_tick(c, anim) : true;
 }
 
 using Command = Next (*)(gsp_t *);
@@ -2456,6 +2545,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     bind_voice_queue(s);
     bind_player_hints(s);
     bind_health_adjustment(s);
+    bind_meter_display(s);
     bind_ladder_match(s);
     bind_mat_sounds(s);
     bind_screen_shake(s);
@@ -2573,7 +2663,6 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
                                       {&A.arw_bwait, "arw_bwait"}, {&A.no_debris, "no_debris"},
                                       {&A.react_debris, "react_debris"},
                                       {&A.shadow_gen, "shadow_gen"},
-                                      {&A.clear_lifebar, "clear_lifebar"},
                                       {&A.royal_rumble, "royal_rumble"},
                                       {&A.pstatus, "PSTATUS"}, {&A.final_ptr, "FINAL_PTR"},
                                       {&A.xxx_dead_anim, "xxx_dead_anim"},

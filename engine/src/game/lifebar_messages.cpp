@@ -690,6 +690,7 @@ bool resume_banner(gsp_t *c, uint32_t parent)
 }
 
 bool initialize_match_health(gsp_t *c) { return init_life(c); }
+bool clear_wrestler_lifebar(gsp_t *c) { return clear_life(c); }
 
 void bind_starting_health(const Symbols &s)
 {

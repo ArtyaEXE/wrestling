@@ -235,7 +235,7 @@ namespace {
 native::Probe combined("held controls: both players"), active_buttons("held controls: active buttons"),
               active_sticks("held controls: active sticks");
 
-void read_held(gsp_t *c, HeldControls mode, bool pressed = false)
+uint32_t read_held(gsp_t *c, HeldControls mode, bool pressed = false)
 {
     const bool both = mode == HeldControls::both_buttons;
     if (!pressed) native::hit(both ? combined : (mode == HeldControls::active_buttons ? active_buttons : active_sticks));
@@ -253,6 +253,7 @@ void read_held(gsp_t *c, HeldControls mode, bool pressed = false)
     c->r[A0] = c->r[A1];
     GSP_NZ(c, c->r[A0]);
     c->v = 0;
+    return c->r[A0];
 }
 } // namespace
 
@@ -262,9 +263,9 @@ void poll_held_controls(gsp_t *c, HeldControls mode)
     read_held(c, mode);
 }
 
-void read_pressed_buttons(gsp_t *c)
+uint32_t read_pressed_buttons(gsp_t *c)
 {
-    read_held(c, HeldControls::active_buttons, true);
+    return read_held(c, HeldControls::active_buttons, true);
 }
 
 void bind_held_controls(const Symbols &s)
@@ -594,7 +595,7 @@ bool register_wrestle_leaves(const SymbolLookup &sym, std::string &error)
         {"get_start_down", entry<get_start_down>},
         {"get_but_val_cur", entry<get_but_val_cur>},
         {"get_but_val_down", entry<get_but_val_down>},
-        {"get_all_buttons_down", entry<read_pressed_buttons>},
+        {"get_all_buttons_down", [](gsp_t *c) { read_pressed_buttons(c); return c->stop ? 1 : returns(c); }},
         {"get_stick_val_cur", entry<get_stick_val_cur>},
         {"get_stick_val_down", entry<get_stick_val_down>},
         {"get_stick_val_up", entry<get_stick_val_up>},

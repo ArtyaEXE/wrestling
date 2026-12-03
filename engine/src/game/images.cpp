@@ -106,10 +106,10 @@ void get_mpart_xsize(gsp_t *c)
 }
 
 // Lying on the mat, a13 rolls up or down with the stick (not when held within 6 of Z_BOUND): z velocity and the
-// rolling image from his roll table. Z set (a0 = 0) if he doesn't roll.
+// rolling image from his roll table. Also returns the original Z flag.
 void bind_roll(const Symbols &s) { A.roll_table = s("__blk256#roll_table"); }
 
-void do_roll(gsp_t *c)
+bool do_roll(gsp_t *c)
 {
     uint32_t *r = c->r;
     r[A0] = load(c, r[A13] + P::OBJ_ZPOSINT);
@@ -129,7 +129,7 @@ void do_roll(gsp_t *c)
         r[A0] = 0;
         c->z = 1;
         gsp_st(c, r[A13] + P::OBJ_ZVEL, 1, 0);
-        return;
+        return true;
     }
     hit(p_roll);
     r[A14] = load(c, gsp_add(c, gsp_sll(c, load(c, r[A13] + P::WRESTLERNUM), 5), A.roll_table, 0), 1);
@@ -154,6 +154,7 @@ void do_roll(gsp_t *c)
     r[A14] = gsp_add(c, r[A14], r[A1], 0);
     r[A0] = load(c, load(c, r[A14], 1), 1);
     gsp_st(c, r[A13] + P::CUR_FRAME, 1, r[A0]);
+    return c->z;
 }
 
 void tgt_ground(gsp_t *c)
@@ -376,7 +377,8 @@ bool register_images(const SymbolLookup &sym, std::string &error)
     if (!error.empty()) return false;
     const std::tuple<const char *, gsp_native_fn> regs[] = {
         {"get_mpart_offsets", entry<get_mpart_offsets>}, {"get_mpart_xsize", entry<get_mpart_xsize>},
-        {"do_roll", entry<do_roll>},                     {"tgt_ground", entry<tgt_ground>},
+        {"do_roll", [](gsp_t *c) { do_roll(c); return c->stop ? 1 : returns(c); }},
+        {"tgt_ground", entry<tgt_ground>},
         {"set_target_offsets", entry<set_target_offsets>}, {"square_root", entry<square_root>},
         {"RNDPER", entry<rndper>}, {"RNDRNG", entry<rndrng>}, {"RNDRNGS", entry<rndrngs>},
         {"RNDRNG0", entry<rndrng0>},                     {"change_image", entry_image},

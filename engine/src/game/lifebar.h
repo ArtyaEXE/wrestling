@@ -14,6 +14,7 @@ bool initialize_match_health(gsp_t *c);
 void bind_meter_display(const Symbols &s);
 bool advance_displayed_life(gsp_t *c);
 bool update_health_sprite(gsp_t *c);
+bool clear_wrestler_lifebar(gsp_t *c);
 bool rewire_meter(gsp_t *c);
 bool register_meter_display(const SymbolLookup &sym, std::string &error);
 void bind_win_streaks(const Symbols &s);

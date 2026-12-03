@@ -137,6 +137,7 @@ struct Addr {
     uint32_t offsets, ground_target, restore_control, restart_animation, setup_comment, mark_arm;
     uint32_t flip, health, adjust_health, upper_animation, fire_punch, pin_victim, palette, rope, sound;
     uint32_t replace, salt, puppet, chance, combo, eight, attached, reversal, reversal_message, bam_position;
+    uint32_t pin_escape, bad_trap, bad_trap_29, error_log;
 } A;
 
 std::unordered_map<uint32_t, const Chain *> chains;
@@ -263,6 +264,19 @@ bool select_button_action(gsp_t *c, const Step &step)
     nz(c, argument = kButtonActions[step.b + index]);
     const Frame frame(c);
     return run_move(c, argument);
+}
+
+bool report_missing_chain_mode(gsp_t *c, uint32_t end)
+{
+    hit(p_lockup);
+    // The release ROM's badtrap29 restores the saved registers and status after a no-op ERRORLOG.
+    // A debugger hook, replacement vector or pending interrupt can observe the original trap frame.
+    constexpr uint32_t trap_29_vector = 0xffffffe0u - 29 * 32;
+    if (gsp_rd(c, trap_29_vector, 32) != A.bad_trap_29 || gsp_irq_ready(c) ||
+        gsp_native_find(A.bad_trap_29) || gsp_native_find(A.bad_trap) || gsp_native_find(A.error_log))
+        return jump(c, end);
+    ++c->traps;
+    return true;
 }
 
 void set_move_mode(gsp_t *c, uint32_t mode)
@@ -499,8 +513,7 @@ bool run_move(gsp_t *c, uint32_t addr)
             switch (choice.match) {
             case combat::RangeMatch::no_mode:
                 if (k.n) gsp_sub(c, mode, rules[k.n - 1].mode, 0);
-                hit(p_lockup);
-                return jump(c, choice.target);
+                return report_missing_chain_mode(c, choice.target);
             case combat::RangeMatch::single:
                 gsp_sub(c, mode, choice.rule->mode, 0);
                 hit(p_single);
@@ -524,6 +537,7 @@ bool run_move(gsp_t *c, uint32_t addr)
             continue;
         }
         if (addr == A.bam_position) return apply_bam_reappearance_position(c);
+        if (addr == A.pin_escape) return finish_pin_escape_count(c);
         hit(p_other);
         return jump(c, addr);
     }
@@ -568,6 +582,7 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
     bind_match_roster(s);
     bind_ladder_match(s);
     bind_puppet_reaction(s);
+    bind_pin_escape(s);
     A = {s("get_opp_plyrmode"),s("round_award"),s("bozo_check"),s("get_opp_process"),
          s("get_punch_dtime"),s("get_powerp_dtime"),s("get_powerk_dtime"),s("ck_ignore"),s("FIND_AND_KILL_ENDLESS"),
          s("execute_walk"),s("climb_turnbuckle"),s("bounce_off_ropes"),s("BLOCK_WOOSH"),
@@ -578,7 +593,7 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
          s("hit_nearest"), s("pal_getf"), s("rope_command"), s("triple_sound"),
          s("change_wrestler"), s("create_bucket_salt"), s("hit_puppet_even_if_dead"), s("RNDPER"),
          s("CHECK_COMBO_GO"), s("is_8_on_1"), s("keep_attached"), s("DO_REVERSAL"), s("DO_REVERSAL_MESS"),
-         s("__blk576#usea0")};
+         s("__blk576#usea0"), s("__blk592#end0"), s("badtrap"), s("badtrap29"), s("ERRORLOG")};
     if (!error.empty()) return false;
     for (const Chain &k : kChains) chains[k.addr] = &k;
     for (const Prog &p : kProgs) progs[p.addr] = &p;

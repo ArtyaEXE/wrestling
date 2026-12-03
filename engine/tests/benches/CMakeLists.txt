@@ -49,10 +49,12 @@ endfunction()
 
 add_executable(bench_move_fields move_fields/compare.cpp)
 target_link_libraries(bench_move_fields PRIVATE wwf_runtime wwf_xgame)
+add_executable(bench_move_exits move_fields/exits.cpp)
+target_link_libraries(bench_move_exits PRIVATE wwf_runtime wwf_xgame)
 add_custom_target(check_move_fields
   COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/move_fields/check.py"
-          "${WWF_XLAT_DIR}/moves.inc" $<TARGET_FILE:bench_move_fields>
-  DEPENDS bench_move_fields VERBATIM)
+          "${WWF_XLAT_DIR}/moves.inc" $<TARGET_FILE:bench_move_fields> $<TARGET_FILE:bench_move_exits>
+  DEPENDS bench_move_fields bench_move_exits VERBATIM)
 add_dependencies(check_benches check_move_fields)
 
 module_bench(arena_flashes shake shake_lifetime camera_flash crowd_flash flash high_camera)
@@ -294,6 +296,7 @@ add_dependencies(check_mat_sounds ladder_fixture)
 target_sources(bench_lifebar PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 target_compile_definitions(bench_lifebar PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 add_dependencies(check_lifebar ladder_fixture)
+add_dependencies(check_move_fields ladder_fixture)
 module_bench(announcer_queue reset enqueue rope_comments crowd_marker crowd_response queue)
 target_compile_definitions(bench_announcer_queue PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 add_dependencies(check_announcer_queue ladder_fixture)

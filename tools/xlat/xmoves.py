@@ -97,6 +97,8 @@ def chain(code, i, sym):
         return None
     if not out or code.at(i) is None:
         return None
+    if not code.is_(i, 'trap', '29') or not code.is_(i + 1, 'rets') or code.at(i + 1)[1]:
+        raise ValueError(f'{code.at(i)[4].loc}: unexpected JJXM diagnostic tail')
     return out, code.addr(i)
 
 

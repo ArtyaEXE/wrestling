@@ -102,6 +102,11 @@ def main():
     if Counter(limit for _, limit in loops) != {'2': 5, '3': 12}:
         raise ValueError(f'unexpected animation loop entries: {loops}')
     subprocess.run([sys.argv[2], *(addr for addr, _, _ in records), *(addr for addr, _ in loops)], check=True)
+    chains = re.search(r'const Chain kChains\[\] = \{(.*?)\};', source, re.S)[1]
+    exits = re.findall(r'\{0x([0-9A-F]+)u, \d+, \d+, \d+, 0x([0-9A-F]+)u\}', chains)
+    if not exits:
+        raise ValueError('missing JJXM chains')
+    subprocess.run([sys.argv[3], *(f'{addr}:{end}' for addr, end in exits)], check=True)
 
 
 if __name__ == '__main__':

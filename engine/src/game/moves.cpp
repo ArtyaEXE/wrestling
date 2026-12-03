@@ -15,6 +15,7 @@
 #include "game/sound_effects.h"
 #include "game/ladder_match.h"
 #include "game/lifebar.h"
+#include "game/round_reset.h"
 #include <string>
 #include <tuple>
 #include <vector>
@@ -63,9 +64,13 @@ W ws[] = {
 
 struct Addr {
     uint32_t pcnt, stand_tbl, royal_rumble, p1rounds,
-        p2rounds, in_finish_move, finish_completed, worldtlx, start_run_anim, run_speeds, buckoff_anim, hit_ground, players, message, announcer_wait;
+        p2rounds, in_finish_move, finish_completed, worldtlx, start_run_anim, run_speeds;
     uint32_t puppet, inair2, dead;
 } A;
+
+struct {
+    uint32_t animation_table, hit_ground, players, message, announcer_wait;
+} pin_escape;
 
 using native::Probe;
 using native::hit;
@@ -247,7 +252,7 @@ bool escape_pin(gsp_t *c)
 
     uint32_t pinner = 0;
     for (unsigned i = 0; i < G::NUM_WRES; ++i) {
-        r[A2] = rd_long(c, A.players + i * 32);
+        r[A2] = rd_long(c, pin_escape.players + i * 32);
         if (r[A2] && (rd_long(c, r[A2] + P::STATUS_FLAGS) & P::M_DID_PIN)) {
             pinner = r[A2];
             break;
@@ -258,7 +263,7 @@ bool escape_pin(gsp_t *c)
     if (!(flags & P::M_DID_RAISEARM)) {
         r[A8] = pinner;
         const auto slot = rd_word(c, pinner + P::WRESTLERNUM);
-        wr_long(c, pinner + P::SPECIAL_MOVE_ADDR, rd_long(c, A.buckoff_anim + slot * 32));
+        wr_long(c, pinner + P::SPECIAL_MOVE_ADDR, rd_long(c, pin_escape.animation_table + slot * 32));
     }
 
     set_my(c, P::PLYRMODE, P::MODE_ONGROUND);
@@ -269,16 +274,16 @@ bool escape_pin(gsp_t *c)
     set_my(c, P::OBJ_PAL, my(c, P::MY_PAL));
     r[A8] = r[A13];
     r[A10] = 41; // MOVE_NAME_ANNC's escape message
-    set_result_flags(c, A.message);
-    if (!create(c, G::MESSAGE_PID, A.message)) return false;
+    set_result_flags(c, pin_escape.message);
+    if (!create(c, G::MESSAGE_PID, pin_escape.message)) return false;
     const auto status = r[A13] + P::STATUS_FLAGS;
     wr_long(c, status, (rd_long(c, status) | P::M_DID_BUCKOFF | P::M_NEW_BUCKOFF) &
                        ~(P::M_DO_BUCKOFF | P::M_PINNED | P::M_PINABLE));
-    if (!anim1a(c, rd_long(c, A.hit_ground + my(c, P::WRESTLERNUM) * 32))) return false;
+    if (!anim1a(c, rd_long(c, pin_escape.hit_ground + my(c, P::WRESTLERNUM) * 32))) return false;
     set_my(c, P::ANIMODE, my(c, P::ANIMODE) | N::MODE_NOCOLLIS);
 
     for (unsigned i = 0; i < G::NUM_WRES; ++i) {
-        r[A2] = rd_long(c, A.players + i * 32);
+        r[A2] = rd_long(c, pin_escape.players + i * 32);
         if (!r[A2]) continue;
         const auto at = r[A2] + P::STATUS_FLAGS;
         const auto state = rd_long(c, at);
@@ -286,7 +291,7 @@ bool escape_pin(gsp_t *c)
     }
     r[A14] = 0;
     for (unsigned i = 0; i < 2; ++i) {
-        const auto player = rd_long(c, A.players + i * 32);
+        const auto player = rd_long(c, pin_escape.players + i * 32);
         if (player) wr_word(c, player + P::PLYR_TYPE, 0);
     }
     if (!call_cpp<count_extra_wrestlers>(c)) return false;
@@ -294,7 +299,7 @@ bool escape_pin(gsp_t *c)
     { Frame frame(c); announcer = find_other_process(c, G::ANNC_PID, ~0u); }
     if (announcer) {
         r[A14] = rd_long(c, announcer + eq::mproc::PWAKE);
-        if (!gsp_sub(c, r[A14], A.announcer_wait, 0))
+        if (!gsp_sub(c, r[A14], pin_escape.announcer_wait, 0))
             wr_word(c, announcer + eq::mproc::PTIME, r[A14] = 1);
     }
     return true;
@@ -452,6 +457,23 @@ bool register_all(const Symbols &s, std::string &error, std::integer_sequence<in
 
 }  // namespace
 
+void bind_pin_escape(const Symbols &s)
+{
+    bind_combo_message(s);
+    bind_health_adjustment(s);
+    bind_round_reset(s);
+    pin_escape = {s("__blk592#buckoff_tbl"), s("hitonground_tbl"), s("process_ptrs"), s("MOVE_NAME_ANNC"), s("arw_bwait")};
+}
+
+bool finish_pin_escape_count(gsp_t *c)
+{
+    const auto counter = c->r[A13] + P::BUCKOFF_COUNT;
+    const auto count = c->r[A0] = gsp_add(c, rd_word(c, counter), c->r[A1], 0);
+    wr_word(c, counter, count);
+    gsp_sub(c, count, kBuckoffPresses, 0);
+    return (c->n ^ c->v) || escape_pin(c);
+}
+
 bool execute_fighter_move(gsp_t *c)
 {
     for (const auto &w : ws) {
@@ -473,10 +495,11 @@ bool register_moves(const SymbolLookup &sym, std::string &error)
     bind_ladder_match(s);
     bind_life_data(s);
     bind_secret_moves(s);
+    bind_pin_escape(s);
     A = {s("PCNT"), s("__blk634#stand_tbl"),
          s("royal_rumble"), s("p1rounds"), s("p2rounds"), s("in_finish_move"),
          s("finish_completed"), s("WORLDTLX"), s("start_run_anim"), s("__blk592#run_speeds"),
-         s("__blk592#buckoff_tbl"), s("hitonground_tbl"), s("process_ptrs"), s("MOVE_NAME_ANNC"), s("arw_bwait"), s("DOINK::mode_puppet"), s("DOINK::mode_inair2"), s("DOINK::mode_dead")};
+         s("DOINK::mode_puppet"), s("DOINK::mode_inair2"), s("DOINK::mode_dead")};
     if (!error.empty()) return false;
     for (const auto &[addr, fn, name] :
          {std::tuple{A.puppet, &mode_entry<2, mode_puppet>, "mode_puppet (C++)"},

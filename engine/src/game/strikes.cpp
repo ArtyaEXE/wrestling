@@ -7,6 +7,10 @@
 #include "game/holds.h"
 #include "game/lifebar.h"
 #include "game/particles.h"
+#include "game/ladder_match.h"
+#include "game/match_roster.h"
+#include "game/reactions.h"
+#include "game/sequence_handlers.h"
 #include "game/palette.h"
 #include "game/ropes.h"
 #include "game/display.h"
@@ -130,6 +134,7 @@ struct Addr {
     uint32_t walk, climb, bounce, woosh, teammate_pin, raise_arm, pin;
     uint32_t offsets, ground_target, restore_control, restart_animation, setup_comment, mark_arm;
     uint32_t flip, health, adjust_health, upper_animation, fire_punch, pin_victim, palette, rope, sound;
+    uint32_t replace, salt, puppet, chance, combo, eight, attached, reversal, reversal_message, bam_position;
 } A;
 
 std::unordered_map<uint32_t, const Chain *> chains;
@@ -145,7 +150,7 @@ Probe p_chain("strikes (C++): a JJXM chain"), p_near("strikes (C++): chain: near
     p_snd_default("strikes (C++): WRSND: the default sound"), p_snd_none("strikes (C++): WRSND: no sound"),
     p_setmode("strikes (C++): move: SETMODE"), p_jcc("strikes (C++): move: a test jumps"),
     p_call("strikes (C++): move: calls a routine"), p_jump("strikes (C++): move: jumps away"),
-    p_other("strikes (C++): other code (original)");
+    p_other("strikes (C++): other code (original)"), p_call_fallback("strikes: machine call fallback");
 
 int32_t s32(uint32_t v) { return static_cast<int32_t>(v); }
 
@@ -199,6 +204,19 @@ bool call_move_routine(gsp_t *c, uint32_t address)
     if (address == A.restore_control) return restore_human_control(c);
     if (address == A.restart_animation) return call_cpp<change_anim1a>(c);
     if (address == A.endless) return call_cpp<stop_endless_sound>(c);
+    if (address == A.replace) return call_cpp<replace_wrestler>(c);
+    if (address == A.salt) return call_cpp<request_salt_bucket>(c);
+    if (address == A.puppet) return call_cpp<react_puppet_even_if_dead>(c);
+    if (address == A.reversal) return announce_hold_reversal(c);
+    if (address == A.reversal_message) return call_cpp<show_hold_reversal>(c);
+    if (address == A.chance) {
+        roll_chance(c, c->r[A0]);
+        return !c->stop;
+    }
+    if (address == A.eight) {
+        eight_on_one(c);
+        return !c->stop;
+    }
     if (progs.find(address) != progs.end() || chains.find(address) != chains.end()) {
         const Frame frame(c);
         return run_move(c,address);
@@ -217,7 +235,12 @@ bool call_move_routine(gsp_t *c, uint32_t address)
     else if (address == A.pin) routine = can_pin;
     else if (address == A.offsets) routine = set_target_offsets;
     else if (address == A.ground_target) routine = tgt_ground;
-    if (!routine) return call(c,address);
+    else if (address == A.combo) routine = check_combo_meter;
+    else if (address == A.attached) routine = keep_attached;
+    if (!routine) {
+        hit(p_call_fallback);
+        return call(c,address);
+    }
     const Frame frame(c);
     routine(c);
     return !c->stop;
@@ -469,6 +492,7 @@ bool run_move(gsp_t *c, uint32_t addr)
             if (e != End::Jump) return e == End::Rets;
             continue;
         }
+        if (addr == A.bam_position) return apply_bam_reappearance_position(c);
         hit(p_other);
         return jump(c, addr);
     }
@@ -494,21 +518,24 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_health_adjustment(s);
-    bind_impact_emitters(s);
+    bind_animation_particles(s);
     bind_rope_commands(s);
     bind_palette_allocation(s);
     bind_walk(s);
     bind_pins(s);
     bind_turnbuckle(s);
-    bind_rope_commentary(s);
     bind_move_comments(s);
     bind_award_icons(s);
-    bind_endless_sound(s);
     bind_input_durations(s);
     bind_process_ptrs(s);
     bind_input_direction(s);
     bind_animation_geometry(s);
     bind_manual_draw_queue(s);
+    bind_reversal_voice(s);
+    bind_reversal_message(s);
+    bind_match_roster(s);
+    bind_ladder_match(s);
+    bind_puppet_reaction(s);
     A = {s("get_opp_plyrmode"),s("round_award"),s("bozo_check"),s("get_opp_process"),
          s("get_punch_dtime"),s("get_powerp_dtime"),s("get_powerk_dtime"),s("ck_ignore"),s("FIND_AND_KILL_ENDLESS"),
          s("execute_walk"),s("climb_turnbuckle"),s("bounce_off_ropes"),s("BLOCK_WOOSH"),
@@ -516,7 +543,10 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
          s("set_target_offsets"),s("tgt_ground"),s("drone_change_back"),s("change_anim1a"),
          s("CALL_SETUP"),s("set_raisearm_bit"),
          s("set_wrestler_xflip"), s("get_health"), s("adjust_health"), s("change_anim2"), s("create_impact3"),
-         s("hit_nearest"), s("pal_getf"), s("rope_command"), s("triple_sound")};
+         s("hit_nearest"), s("pal_getf"), s("rope_command"), s("triple_sound"),
+         s("change_wrestler"), s("create_bucket_salt"), s("hit_puppet_even_if_dead"), s("RNDPER"),
+         s("CHECK_COMBO_GO"), s("is_8_on_1"), s("keep_attached"), s("DO_REVERSAL"), s("DO_REVERSAL_MESS"),
+         s("__blk576#usea0")};
     if (!error.empty()) return false;
     for (const Chain &k : kChains) chains[k.addr] = &k;
     for (const Prog &p : kProgs) progs[p.addr] = &p;

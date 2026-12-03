@@ -18,7 +18,7 @@ struct {
 struct { uint32_t number, channels; } endless;
 struct { uint32_t matchup, squared, versus, names, p1, p2, players, roster; } lineup;
 uint32_t climb_clips, jump_clips;
-uint32_t max_clip, last_voice, last_voice_cursor, reversal_table;
+uint32_t max_clip, last_voice, last_voice_cursor, reversal_table, reversal_entry;
 struct Commentary {
     const char *event, *process, *table;
     int speaker;
@@ -417,19 +417,19 @@ bool request_if_silent(gsp_t *c)
     return request_speech(c);
 }
 
-int announce_reversal(gsp_t *c)
+bool reversal_voice(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call_cpp<stop_endless_sound>(c)) return 1;
+    if (!call_cpp<stop_endless_sound>(c)) return false;
     save_register(c, r[A8]);
     r[A5] = observed(c, rd_word(c, r[A8] + eq::plyr::WRESTLERNUM));
     // The original skips the pull as well as the voice for an invalid slot.
-    if (c->n || !gsp_sub(c, r[A5], 7, 0)) return returns(c);
+    if (c->n || !gsp_sub(c, r[A5], 7, 0)) return true;
     gsp_sub(c, r[A5], 8, 0);
-    if (!(c->z || (c->n ^ c->v))) return returns(c);
-    if (!call_cpp<request_if_silent>(c, {{A2, reversal_table}, {A0, 500}})) return 1;
+    if (!(c->z || (c->n ^ c->v))) return true;
+    if (!call_cpp<request_if_silent>(c, {{A2, reversal_table}, {A0, 500}})) return false;
     r[A8] = restore_register(c);
-    return returns(c);
+    return true;
 }
 
 int get_up_voice(gsp_t *c)
@@ -523,6 +523,14 @@ int announce_lineup(gsp_t *c)
 }
 } // namespace
 
+bool announce_hold_reversal(gsp_t *c)
+{
+    const auto slot = rd_word(c, c->r[A8] + eq::plyr::WRESTLERNUM);
+    // A bad slot leaves A8 on the guest stack at RETS. Preserve that nonlocal return.
+    if (slot == 7 || slot > 8) return call(c, reversal_entry);
+    return call_cpp<reversal_voice>(c);
+}
+
 void bind_rope_commentary(const Symbols &s)
 {
     climb_clips = s("CLIMB_ROPES");
@@ -536,6 +544,14 @@ void bind_rope_commentary(const Symbols &s)
                s("VERY_IMPRESSIVE_MOVE_R"), s("GIDDUP_ALL"), s("ASCENDING_TABLE")},
               s("REPEAT_DUMMY"), s("DCSSOUND::REPEAT_DUMMY.wake"), s("repeat_mode_exists")};
     bind_life_data(s);
+}
+
+void bind_reversal_voice(const Symbols &s)
+{
+    bind_endless_sound(s);
+    bind_rope_commentary(s);
+    reversal_table = s("REVERSAL");
+    reversal_entry = s("DO_REVERSAL");
 }
 
 bool request_rope_comment(gsp_t *c, uint32_t wrestler, RopeComment action)
@@ -577,17 +593,15 @@ bool announce_match_result(gsp_t *c)
 bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    bind_endless_sound(s);
+    bind_reversal_voice(s);
     queue = {s("ANNOUNCE_VOICE"), s("CURRENT_ANN_QUEUE"), s("NEXT_ANN_QUEUE"), s("ANNOUNCE_QUEUE"),
              s("EOF_ANNOUNCE_QUEUE"),
              s("PRCSLP"), s("PRCLSP"), s("DCSSOUND::NO_RESET_QUEUE2.wake"), s("DCSSOUND::DO_TRIPLE_SOUND.wake")};
-    bind_rope_commentary(s);
     lineup = {s("MATCHUP_TAB"), s("SQUARED_TAB"), s("VERSUS_TAB"), s("WHICH_WRESTLER"),
               s("index1"), s("index2"), s("PSTATUS"), s("process_ptrs")};
     const auto intro = s("VINCE_START_GAME");
     match_voice = {s("MAYBE_GIDDUP_PROC"), s("DCSSOUND::MAYBE_GIDDUP_PROC.wake"), s("PROC_MATCH_OVER"),
                    s("DCSSOUND::PROC_MATCH_OVER.wake"), s("MATCH_OVER_DL"), s("MATCH_OVER"), s("WHICH_WRESTLER_TALKS"), s("p1winstreak")};
-    reversal_table = s("REVERSAL");
     const auto average_animation = s("CALL_ANI_AVERAGE_MOVE");
     bind_move_comments(s);
     if (!register_match_sounds(s)) return false;
@@ -608,7 +622,7 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
         }
     }
     const std::pair<const char *, gsp_native_fn> calls[] = {
-        {"DO_REVERSAL", announce_reversal},
+        {"DO_REVERSAL", [](gsp_t *c) { return reversal_voice(c) ? returns(c) : 1; }},
         {"MAYBE_GIDDUP", [](gsp_t *c) {
             return start_getup_comment(c) ? returns(c) : 1;
         }},

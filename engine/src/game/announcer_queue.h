@@ -7,6 +7,8 @@ void bind_move_comments(const Symbols &s);
 bool request_move_comment(gsp_t *c, MoveComment kind);
 template<MoveComment kind> bool move_comment(gsp_t *c) { return request_move_comment(c, kind); }
 bool announce_animation_move(gsp_t *c);
+void bind_reversal_voice(const Symbols &s);
+bool announce_hold_reversal(gsp_t *c);
 void bind_endless_sound(const Symbols &s);
 bool stop_endless_sound(gsp_t *c);
 enum class RopeComment { climb, jump };

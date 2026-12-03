@@ -1484,6 +1484,8 @@ std::unordered_map<uint32_t, bool (*)(gsp_t *)> by_address;
 
 }  // namespace
 
+void bind_puppet_reaction(const Symbols &s) { a.wres_slave_anim = s("wres_slave_anim"); }
+
 bool register_reactions(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
@@ -1516,7 +1518,7 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     a.lex_flying_ground_punch = s("lex_flying_ground_punch_anim");
     a.new_victim_movedir = s("new_victim_movedir");
     a.slide_offscr = s("slide_offscr");
-    a.wres_slave_anim = s("wres_slave_anim");
+    bind_puppet_reaction(s);
     a.pcnt = s("PCNT");
     a.run_losebal_tbl = s("__blk186#losebal");
     a.bncoff_tbl = s("bncoff");
@@ -1589,6 +1591,7 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
 
 bool react_hit_stuff(gsp_t *c) { return hit_stuff(c); }
 bool react_dead_or_dying(gsp_t *c) { return dead_or_dying(c); }
+bool react_puppet_even_if_dead(gsp_t *c) { return hit_puppet_even_if_dead(c); }
 bool react_ontbukl(gsp_t *c) { return hit_ontbukl(c); }
 bool react_special(gsp_t *c) { return wrestler_hit_special(c); }
 

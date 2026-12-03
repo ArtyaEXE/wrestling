@@ -1,5 +1,6 @@
 #include "game/headhold_moves.h"
 #include "game/announcer_queue.h"
+#include "game/lifebar.h"
 #include "game/mproc.h"
 #include "game/sound_effects.h"
 #include "game/switch_input.h"
@@ -115,7 +116,7 @@ Hold moves[] = {
      S::W_YOKO, S::GRABFLING_T1, S::GRABFLING_T2,
      {"YOKO::__blk233.lp0.wake", "YOKO::lp?235.wake", "YOKO::lp?237.wake", "YOKO::lp?239.wake", "YOKO::DONE2?244.wake"}},
 };
-uint32_t prcslp, reversal, message, bonus_message;
+uint32_t prcslp, bonus_message;
 native::Probe getup("headhold: getting up"), no_hold("headhold: outside hold"), dead("headhold: dying"),
     frozen("headhold: immobilized"), counter("headhold: reversal"), attack("headhold: attacking"),
     ready("headhold: accepted edge"), late("headhold: timeout"), busy("headhold: pending"),
@@ -163,7 +164,7 @@ int finish(gsp_t *c, const Hold &move)
     if (r[A14]) { native::hit(frozen); return await_mode(c, move); }
     if (held) {
         native::hit(counter);
-        if (!call(c, reversal) || !call(c, message)) return 1;
+        if (!announce_hold_reversal(c) || !call_cpp<show_hold_reversal>(c)) return 1;
     } else {
         native::hit(attack);
         if (move.bonus >= 0) {
@@ -246,8 +247,8 @@ bool register_headhold_moves(const SymbolLookup &sym, std::string &error)
     bind_process_lists(s);
     bind_sound_effects(s);
     prcslp = s("PRCSLP");
-    reversal = s("DO_REVERSAL");
-    message = s("DO_REVERSAL_MESS");
+    bind_reversal_voice(s);
+    bind_reversal_message(s);
     bonus_message = s("BONUS_MESS");
     return bind_moves(s, std::make_index_sequence<std::size(moves)>{});
 }

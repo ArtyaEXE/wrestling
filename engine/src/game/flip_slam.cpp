@@ -1,6 +1,7 @@
 #include "game/flip_slam.h"
 #include "game/announcer_queue.h"
 #include "game/headhold_moves.h"
+#include "game/lifebar.h"
 #include "game/move_sequence.h"
 #include "game/mproc.h"
 #include "game/sound_effects.h"
@@ -13,7 +14,7 @@ namespace S = eq::sound_h;
 struct Flip { MoveSequence sequence; };
 Flip move = {{"shn_flipslam", {G::J_UP,G::J_TOWARD,G::B_SPUNCH}, {0,0,G::J_ALL}, 30,
     {"SHAWN::__blk215.lp0.wake","SHAWN::lp?217.wake","SHAWN::lp?219.wake","SHAWN::lp?221.wake","SHAWN::DONE2?226.wake"}}};
-uint32_t reversal, message, bonus, animation;
+uint32_t bonus, animation;
 native::Probe getting_up("flip slam: getting up"), blocked("flip slam: locked"), reversed("flip slam: reversal"),
     holding("flip slam: holding"), frozen("flip slam: frozen"), queued("flip slam: queued");
 
@@ -45,7 +46,7 @@ int finish(gsp_t *c, const Flip &m)
         if (r[A14]) { native::hit(frozen); return m.sequence.restart(c); }
         if (held) {
             native::hit(reversed);
-            if (!call(c, reversal) || !call(c, message)) return 1;
+            if (!announce_hold_reversal(c) || !call_cpp<show_hold_reversal>(c)) return 1;
         } else {
             native::hit(holding);
             r[A10] = 39;
@@ -69,8 +70,7 @@ int finish(gsp_t *c, const Flip &m)
 bool register_flip_slam(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    bind_endless_sound(s); bind_process_lists(s); bind_sound_effects(s);
-    reversal = s("DO_REVERSAL"); message = s("DO_REVERSAL_MESS");
+    bind_reversal_voice(s); bind_reversal_message(s); bind_sound_effects(s);
     bonus = s("BONUS_MESS"); animation = s("shn_flipslam_anim");
     return ThreeEdgeInput<move, gate, finish, false>::bind(s);
 }

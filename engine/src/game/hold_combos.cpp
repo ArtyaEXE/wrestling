@@ -63,7 +63,7 @@ Combo combos[] = {
      {"YOKO::__blk257.lp0.wake", "YOKO::lp?259.wake", "YOKO::lp?261.wake", "YOKO::lp?263.wake", "YOKO::DONE2?266.wake"}},
 };
 
-uint32_t prcslp, sliding_choke, break_arm, reversal, reversal_message, bonus_message;
+uint32_t prcslp, sliding_choke, break_arm, bonus_message;
 native::Probe waiting("hold combo: waiting for input"), timeout("hold combo: deadline expired"),
     busy("hold combo: special already queued"), wrong("hold combo: wrong input"),
     accepted("hold combo: accepted input"), queued("hold combo: queued attack"),
@@ -120,7 +120,7 @@ int finish_input(gsp_t *c, const Combo &move)
     if (try_arm) {
         native::hit(arm);
         if (held) {
-            if (!call(c, reversal) || !call(c, reversal_message)) return 1;
+            if (!announce_hold_reversal(c) || !call_cpp<show_hold_reversal>(c)) return 1;
         } else {
             c->r[A10] = 9;
             if (!create(c, G::MESSAGE_PID, bonus_message)) return 1;
@@ -204,8 +204,8 @@ bool register_hold_combos(const SymbolLookup &sym, std::string &error)
     prcslp = s("PRCSLP");
     sliding_choke = s("und_sliding_choke_anim");
     break_arm = s("shn_break_arm_anim");
-    reversal = s("DO_REVERSAL");
-    reversal_message = s("DO_REVERSAL_MESS");
+    bind_reversal_voice(s);
+    bind_reversal_message(s);
     bonus_message = s("BONUS_MESS");
     return bind_combos(s, std::make_index_sequence<std::size(combos)>{});
 }

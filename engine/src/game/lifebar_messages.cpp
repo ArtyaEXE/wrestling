@@ -727,6 +727,16 @@ void bind_combo_message(const Symbols &s)
     a.bad_audit = s("BAD_AUD");
 }
 
+bool show_hold_reversal(gsp_t *c) { return reversal(c); }
+
+void bind_reversal_message(const Symbols &s)
+{
+    bind_award_icons(s);
+    bind_voice_queue(s);
+    bind_process_lists(s);
+    a.reversal_message = s("CREATE_REVERSAL_MESS");
+}
+
 void bind_wrestler_life(const Symbols &s)
 {
     a.life = s("life_data");
@@ -740,6 +750,7 @@ bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_combo_message(s);
     bind_wrestler_life(s);
+    bind_reversal_message(s);
     a.shown = s("message_flag");
     a.move_names = s("__blk375#message_tbl");
     a.powerups = s("p1powerup_request");
@@ -752,7 +763,6 @@ bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
     a.reversal = s("REVERS");
     a.second_wind = s("SECWND09");
     a.maybe_high_risk = s("MAYBE_HIGH_RISK");
-    a.reversal_message = s("CREATE_REVERSAL_MESS");
     a.prcslp = s("PRCSLP");
     a.sucide = s("SUCIDE");
     a.tag_wake = s("LIFEBAR::__blk375.tag.wake");
@@ -784,7 +794,7 @@ bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
         {"LIFEBAR::__blk375.tag.wake", [](gsp_t *c) { return multiplier(c, 4); }},
         {"LIFEBAR::__blk375.common.wake", [](gsp_t *c) { return multiplier(c, 2); }},
         {"LIFEBAR::__blk375.inhere.wake", bonus_after_name},
-        {"DO_REVERSAL_MESS", entry<reversal>},
+        {"DO_REVERSAL_MESS", entry<show_hold_reversal>},
         {"CREATE_REVERSAL_MESS", reversal_message},
         {"DO_COMBO_MESS", entry<combo_message>},
         {"zero_combo_meter", entry<zero_combo>},

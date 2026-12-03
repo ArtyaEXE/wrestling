@@ -484,6 +484,8 @@ const ScriptHandler handlers[] = {
 };
 }  // namespace
 
+bool apply_bam_reappearance_position(gsp_t *c) { return new_position(c); }
+
 SequenceCallback sequence_callback(uint32_t address)
 {
     if (address)

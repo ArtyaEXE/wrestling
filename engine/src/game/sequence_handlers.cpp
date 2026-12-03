@@ -442,7 +442,7 @@ struct ScriptHandler {
     const char *name;
     SequenceCallback invoke;
     gsp_native_fn legacy_entry;
-    uint32_t address;
+    mutable uint32_t address;
 };
 
 template <bool (*Routine)(gsp_t *)>
@@ -454,10 +454,11 @@ bool run_script_handler(gsp_t *c)
 template <bool (*Routine)(gsp_t *)>
 constexpr ScriptHandler script_handler(const char *name)
 {
-    return {name, [](gsp_t *c) { return call_cpp<run_script_handler<Routine>>(c); }, entry<Routine>, 0};
+    return {name, [](gsp_t *c) { return call_cpp<run_script_handler<Routine>>(c); },
+            static_cast<gsp_native_fn>(entry<Routine>), 0};
 }
 
-ScriptHandler handlers[] = {
+const ScriptHandler handlers[] = {
     script_handler<impact_sound<false>>("HRTSEQ4::impact_sound"),
     script_handler<impact_sound<false>>("RZRSEQ3::impact_sound"),
     script_handler<impact_sound<true>>("YOKSEQ3::impact_sound"),

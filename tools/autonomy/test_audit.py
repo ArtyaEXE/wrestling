@@ -71,6 +71,65 @@ void install_templates(unsigned i) {
     gsp_native_register_entry(0, table[i], "some concrete instances");
     gsp_native_register_entry(1, wrapper<4>, "direct instance");
 }
+#include <tuple>
+void install_bindings(unsigned i) {
+    const std::pair<unsigned, Callback> pairs[] = {{0, first}, {1, second}};
+    for (auto [address, callback] : pairs)
+        gsp_native_register_entry(address, callback, "read-only copy");
+    for (auto [address, callback] : pairs) {
+        callback = second;
+        gsp_native_register_entry(address, callback, "modified copy");
+    }
+    struct Hook { unsigned address; Callback fn; const char *name; };
+    const Hook hooks[] = {{0, first, "one"}, {1, second, "two"}};
+    for (const auto &[address, fn, name] : hooks)
+        gsp_native_register_entry(address, fn, name);
+    const auto &hook = hooks[i];
+    gsp_native_register_entry(hook.address, hook.fn, hook.name);
+    gsp_native_register_entry(0, hooks[1].fn, "fixed index");
+    const std::tuple<unsigned, Callback, const char *> tuples[] = {{0, second, "tuple"}};
+    for (const auto &[address, fn, name] : tuples)
+        gsp_native_register_entry(address, fn, name);
+}
+int five(gsp *c) { return c->r[5]; }
+int six(gsp *c) { return c->r[6]; }
+template<Callback F> int by_callback(gsp *c) { return F(c); }
+void install_callback_templates(unsigned i) {
+    const Callback table[] = {by_callback<five>, by_callback<&six>};
+    gsp_native_register_entry(0, table[i], "function template arguments");
+}
+void install_list() {
+    for (const auto &[addr, fn] : {std::pair{0u, &first}, std::pair{1u, &second}})
+        gsp_native_register_entry(addr, fn, "deduced list");
+    for (const auto &[addr, fn] : std::initializer_list<std::pair<unsigned, Callback>>{{2u, first}})
+        gsp_native_register_entry(addr, fn, "explicit list");
+}
+template<bool Enabled> int enabled(gsp *c) { return c->r[Enabled ? 5 : 6]; }
+template<bool Enabled, Callback F> int choose(gsp *c) { return Enabled ? F(c) : 0; }
+void install_nested(unsigned i) {
+    const Callback rows[] = {choose<true, enabled<false>>, choose<false, enabled<true>>};
+    gsp_native_register_entry(0, rows[i], "nested and mixed arguments");
+}
+struct Optional { unsigned address; Callback fn; mutable unsigned resolved; };
+template<Callback F> constexpr Optional make_slot(unsigned address) { return {address, F, 0}; }
+constexpr Optional built = make_slot<&first>(3);
+void install_fields(unsigned i) {
+    const Optional entries[] = {{0}, {1, nullptr}, make_slot<second>(2)};
+    const auto &entry = entries[i];
+    entry.resolved = 1;
+    gsp_native_register_entry(entry.address, entry.fn, "optional slot");
+    const std::tuple<unsigned, Optional> wrapped[] = {{3, built}};
+    for (const auto &[address, child] : wrapped)
+        gsp_native_register_entry(address, child.fn, "nested record");
+}
+template<unsigned Address> int high(gsp *c) { return c->r[Address & 31u]; }
+void install_unsigned(unsigned i) {
+    const Callback entries[] = {high<0xff000001u>, high<0xff000002u>};
+    gsp_native_register_entry(0, entries[i], "unsigned template arguments");
+}
+int gsp_native_register_entry(unsigned addr, Callback fn, const char *name) {
+    return gsp_native_register(addr, 1, fn, name);
+}
 """, encoding='utf8')
     out=run([build/'autonomy-ast.exe', ROOT, shutil.which('clang-cl',path=env['PATH']), '/std:c++17', '/TP', fixture],
             capture_output=True,text=True,env=env).stdout
@@ -85,7 +144,7 @@ void install_templates(unsigned i) {
                          ('21', 'second'), ('22', 'first'), ('22', 'second'), ('28', 'first'),
                          ('31', 'first'), ('31', 'second')], callbacks
     unresolved = [row[1] for row in rows if row[5] == 'unresolved-registration']
-    assert unresolved == ['14', '15', '24', '28', '35', '37', '49', '59'], unresolved
+    assert unresolved == ['14', '15', '24', '28', '35', '37', '49', '59', '69'], unresolved
     # Each registered closure owns its own register access. The ordinary local
     # lambda still has a direct edge to the same operator() that owns its body.
     lambdas = [row for row in rows if row[5] == 'registered-callback' and row[6] == 'lambda']
@@ -103,6 +162,24 @@ void install_templates(unsigned i) {
     wrapper, = [row for row in template_targets if row[6] == 'wrapper']
     wrapped_read, = [row for row in rows if row[4] == wrapper[7] and row[5:7] == ['call','slot_read']]
     assert (wrapped_read[7], '4') in reads
+    bindings = [(row[1], row[6]) for row in rows if row[3] == 'install_bindings' and row[5] == 'registered-callback']
+    assert bindings == [('66', 'first'), ('66', 'second'), ('74', 'first'), ('74', 'second'),
+                        ('76', 'first'), ('76', 'second'), ('77', 'second'), ('80', 'second')], bindings
+    callback_templates = {row[7] for row in rows if row[3] == 'install_callback_templates' and
+                          row[5] == 'registered-callback'}
+    assert len(callback_templates) == 2
+    calls = {row[6] for row in rows if row[4] in callback_templates and row[5] == 'call'}
+    assert calls == {'five', 'six'}, calls
+    lists = [(row[1], row[6]) for row in rows if row[3] == 'install_list' and row[5] == 'registered-callback']
+    assert lists == [('91', 'first'), ('91', 'second'), ('93', 'first')], lists
+    nested = [row for row in rows if row[3] == 'install_nested' and row[5] == 'registered-callback']
+    assert len({row[7] for row in nested}) == 2, nested
+    fields = [row[6] for row in rows if row[3] == 'install_fields' and row[5] == 'registered-callback']
+    assert fields == ['second', 'first'], fields
+    high = {row[7] for row in rows if row[3] == 'install_unsigned' and row[5] == 'registered-callback'}
+    assert len(high) == 2 and {reg for key, reg in reads if key in high} == {'1','2'}
+    forwarded, = [row for row in rows if row[5] == 'forwarded-registration']
+    assert forwarded[3] == 'gsp_native_register_entry' and forwarded[6] == 'gsp_native_register'
 
 
 def check_registration_paths():

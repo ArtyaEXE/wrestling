@@ -557,9 +557,9 @@ struct Overlay {
     const char *name;
     DisplayOverlay draw;
     gsp_native_fn entry;
-    uint32_t address;
+    mutable uint32_t address;
 };
-Overlay overlays[] = {
+const Overlay overlays[] = {
     {"BLAST_OUT_PROGRESS_TRANS", blast_progress, overlay_entry<blast_progress>, 0},
     {"LINES", lines, overlay_entry<lines>, 0},
     {"LINES_VERT", vertical_lines, overlay_entry<vertical_lines>, 0}

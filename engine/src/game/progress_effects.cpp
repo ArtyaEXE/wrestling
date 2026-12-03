@@ -272,14 +272,14 @@ struct PoseEffect {
     const char *symbol;
     LadderPoseCallback invoke;
     gsp_native_fn machine_entry;
-    uint32_t address = 0;
+    mutable uint32_t address = 0;
 };
 template<bool (*F)(gsp_t *)>
 PoseEffect pose(const char *name)
 {
-    return {name, [](gsp_t *c) { return call_cpp<F>(c); }, entry<F>};
+    return {name, [](gsp_t *c) { return call_cpp<F>(c); }, static_cast<gsp_native_fn>(entry<F>)};
 }
-PoseEffect poses[] = {
+const PoseEffect poses[] = {
     pose<play<0x41>>("BAM_RISE_SOUND"), pose<start_smoke>("PROGRESS::start_smoke"),
     pose<create_fuji>("CREATE_FUJI"), pose<animate_fuji>("DO_FUJI"),
     pose<create_urn<false>>("CREATE_URN"), pose<create_water>("CREATE_WATER"),

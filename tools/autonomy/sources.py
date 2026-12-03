@@ -135,12 +135,14 @@ def analyze(build, env, report):
                 unique[site] = dict(location=source, owner=owner, usr=key, family=family, operand=detail,
                                     status=status, evidence=f'typed AST in selected object {obj}; path to this site unresolved')
                 if family in ('compatibility-call-or-jump','dispatch-or-fallback','indirect-call',
-                              'registered-callback','unresolved-registration'):
+                              'registered-callback','forwarded-registration','unresolved-registration'):
                     unique[site]['callee_usr']=target
                 if family == 'registered-callback':
                     unique[site]['evidence'] = 'typed function pointer passed to native registration'
                 if family == 'unresolved-registration':
                     unique[site]['evidence'] = 'native registration target needs additional data-flow analysis'
+                if family == 'forwarded-registration':
+                    unique[site]['evidence'] = 'callback argument forwarded unchanged from the registry wrapper'
     report['generated_includes']=sorted(generated)
     for p in sorted(generated):
         if not p.endswith(('/moves.inc','/eq.h')):

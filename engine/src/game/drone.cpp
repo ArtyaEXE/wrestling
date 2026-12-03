@@ -13,6 +13,7 @@
 #include "game/integer_math.h"
 #include "game/cmos.h"
 #include "game/lifebar.h"
+#include <algorithm>
 #include <array>
 #include <string>
 #include <tuple>
@@ -1147,7 +1148,7 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
     resume.taunt_exit = s("DRONE::__blk541.x.resume");
     resume.approach_again = s("DRONE::__blk547.lp.resume");
     resume.approach_exit = s("DRONE::__blk547.x.resume");
-    script_code = {{
+    const ScriptCode bindings[] = {
         {s("DRONE::__blk389.yok.code"), cd_yok, "#yok"},
         {s("DRONE::__blk389.bam.code"), [](gsp_t *c) { return cd_fire(c, resume.bam_charge); }, "#bam"},
         {s("DRONE::__blk389.dnk2.code"), [](gsp_t *c) { return cd_fire(c, resume.doink_charge); }, "#dnk2"},
@@ -1170,9 +1171,11 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
         {s("DRONE::drn_taunt.code"), cd_taunt, "drn_taunt"},
         {s("DRONE::drn_oppdead.code"), cd_oppdead, "drn_oppdead"},
         {s("DRONE::__blk547.lp.code"), cd_oppdead2, "drn_oppdead 2"},
-    }};
+    };
+    static_assert(std::size(bindings) == std::tuple_size_v<decltype(script_code)>);
+    std::copy(std::begin(bindings), std::end(bindings), script_code.begin());
     if (!error.empty()) return false;
-    for (const auto &[addr, fn, name] : script_code)
+    for (const auto &[addr, fn, name] : bindings)
         if (!gsp_native_register(addr, 1, fn, name)) {
             error = std::string("cannot register the drone script code ") + name;
             return false;

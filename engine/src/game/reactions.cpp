@@ -1476,7 +1476,10 @@ struct Reaction {
     bool (*fn)(gsp_t *);
 };
 template <bool (*F)(gsp_t *)>
-constexpr Reaction rx{entry<F>, F};
+constexpr Reaction rx()
+{
+    return {static_cast<gsp_native_fn>(entry<F>), F};
+}
 std::unordered_map<uint32_t, bool (*)(gsp_t *)> by_address;
 
 }  // namespace
@@ -1540,35 +1543,35 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
            s("__blk235#splat_tbl_end"), s("head_hit2_sand_tbl"), s("body_hit2_tbl")};
     if (!error.empty()) return false;
     const std::tuple<const char *, Reaction> regs[] = {
-        {"hit_uprcut", rx<hit_uprcut>},       {"hit_combo_uprcut", rx<hit_combo_uprcut>},
-        {"hit_lbowdrop", rx<hit_lbowdrop>},   {"hit_blbowdrop", rx<hit_blbowdrop>},
-        {"hit_grabhold", rx<hit_rets>},       {"hit_grabfling", rx<hit_rets>},
-        {"hit_gutpush", rx<hit_gutpush>},     {"hit_push", rx<hit_push>},
-        {"hit_bigboot", rx<hit_bigboot>},     {"hit_knee", rx<hit_knee>},
-        {"hit_headknees", rx<hit_headknees>}, {"hit_boxpunch", rx<hit_boxpunch>},
-        {"hit_buttstomp", rx<hit_buttstomp>}, {"hit_bstomp", rx<hit_bstomp>},
-        {"hit_bstomp2", rx<hit_bstomp2>},     {"hit_hammer", rx<hit_hammer>},
-        {"hit_spinkick", rx<hit_spinkick>},   {"hit_cline", rx<hit_cline>},
-        {"hit_headhold", rx<hit_rets>},       {"hit_jumpkick", rx<hit_jumpkick>},
-        {"hit_run", rx<hit_run>},
-        {"hit_puppet", rx<hit_puppet>},       {"hit_puppet_even_if_dead", rx<hit_puppet_even_if_dead>},
-        {"hit_puppet_noflail", rx<hit_puppet_noflail>}, {"hit_puppet2", rx<hit_puppet2>},
-        {"hit_puppet_hdgrab", rx<hit_puppet_hdgrab>},   {"hit_puppet_toss", rx<hit_puppet_toss>},
-        {"hit_backhand", rx<hit_backhand>},   {"hit_earslap", rx<hit_earslap>},
-        {"hit_buzz", rx<hit_buzz>},           {"hit_haymaker", rx<hit_haymaker>},
-        {"hit_stuff", rx<hit_stuff>},         {"block_hit", rx<block_hit_r>},
-        {"block_hit_flail", rx<block_hit_flail_r>}, {"hit_punch", rx<hit_punch>},
-        {"hit_hdbutt", rx<hit_hdbutt>},       {"hit_hdbutt2", rx<hit_hdbutt2>},
-        {"hit_urn", rx<hit_urn>},             {"hit_hdbutt_stay", rx<hit_hdbutt_stay>},
-        {"hit_tomb", rx<hit_tomb>},           {"hit_super_kick", rx<hit_super_kick>},
-        {"hit_kick", rx<hit_kick>},           {"hit_flykick", rx<hit_flykick_r>},
-        {"hit_bigknee", rx<hit_bigknee>},     {"hit_grabthrow", rx<hit_rets>},
-        {"hit_ontbukl", rx<hit_ontbukl>},     {"hit_shnbfkik", rx<hit_flykick_r>},
-        {"hit_shnspdkik", rx<hit_shnspdkik>}, {"hit_shnspdkik2", rx<hit_shnspdkik2>},
-        {"hit_hitcheck", rx<hit_hitcheck>},   {"hit_flyelbow", rx<hit_flyelbow>},
-        {"hit_rslash", rx<hit_rslash>},       {"hit_headdslash", rx<hit_headdslash>},
-        {"hit_headuslash", rx<hit_headuslash>}, {"hit_napalm", rx<hit_napalm>},
-        {"wrestler_hit_special", rx<wrestler_hit_special>}, {"__blk503#dead_or_dying", rx<dead_or_dying>},
+        {"hit_uprcut", rx<hit_uprcut>()},       {"hit_combo_uprcut", rx<hit_combo_uprcut>()},
+        {"hit_lbowdrop", rx<hit_lbowdrop>()},   {"hit_blbowdrop", rx<hit_blbowdrop>()},
+        {"hit_grabhold", rx<hit_rets>()},       {"hit_grabfling", rx<hit_rets>()},
+        {"hit_gutpush", rx<hit_gutpush>()},     {"hit_push", rx<hit_push>()},
+        {"hit_bigboot", rx<hit_bigboot>()},     {"hit_knee", rx<hit_knee>()},
+        {"hit_headknees", rx<hit_headknees>()}, {"hit_boxpunch", rx<hit_boxpunch>()},
+        {"hit_buttstomp", rx<hit_buttstomp>()}, {"hit_bstomp", rx<hit_bstomp>()},
+        {"hit_bstomp2", rx<hit_bstomp2>()},     {"hit_hammer", rx<hit_hammer>()},
+        {"hit_spinkick", rx<hit_spinkick>()},   {"hit_cline", rx<hit_cline>()},
+        {"hit_headhold", rx<hit_rets>()},       {"hit_jumpkick", rx<hit_jumpkick>()},
+        {"hit_run", rx<hit_run>()},
+        {"hit_puppet", rx<hit_puppet>()},       {"hit_puppet_even_if_dead", rx<hit_puppet_even_if_dead>()},
+        {"hit_puppet_noflail", rx<hit_puppet_noflail>()}, {"hit_puppet2", rx<hit_puppet2>()},
+        {"hit_puppet_hdgrab", rx<hit_puppet_hdgrab>()},   {"hit_puppet_toss", rx<hit_puppet_toss>()},
+        {"hit_backhand", rx<hit_backhand>()},   {"hit_earslap", rx<hit_earslap>()},
+        {"hit_buzz", rx<hit_buzz>()},           {"hit_haymaker", rx<hit_haymaker>()},
+        {"hit_stuff", rx<hit_stuff>()},         {"block_hit", rx<block_hit_r>()},
+        {"block_hit_flail", rx<block_hit_flail_r>()}, {"hit_punch", rx<hit_punch>()},
+        {"hit_hdbutt", rx<hit_hdbutt>()},       {"hit_hdbutt2", rx<hit_hdbutt2>()},
+        {"hit_urn", rx<hit_urn>()},             {"hit_hdbutt_stay", rx<hit_hdbutt_stay>()},
+        {"hit_tomb", rx<hit_tomb>()},           {"hit_super_kick", rx<hit_super_kick>()},
+        {"hit_kick", rx<hit_kick>()},           {"hit_flykick", rx<hit_flykick_r>()},
+        {"hit_bigknee", rx<hit_bigknee>()},     {"hit_grabthrow", rx<hit_rets>()},
+        {"hit_ontbukl", rx<hit_ontbukl>()},     {"hit_shnbfkik", rx<hit_flykick_r>()},
+        {"hit_shnspdkik", rx<hit_shnspdkik>()}, {"hit_shnspdkik2", rx<hit_shnspdkik2>()},
+        {"hit_hitcheck", rx<hit_hitcheck>()},   {"hit_flyelbow", rx<hit_flyelbow>()},
+        {"hit_rslash", rx<hit_rslash>()},       {"hit_headdslash", rx<hit_headdslash>()},
+        {"hit_headuslash", rx<hit_headuslash>()}, {"hit_napalm", rx<hit_napalm>()},
+        {"wrestler_hit_special", rx<wrestler_hit_special>()}, {"__blk503#dead_or_dying", rx<dead_or_dying>()},
     };
     by_address.clear();
     for (const auto &[name, reaction] : regs) {

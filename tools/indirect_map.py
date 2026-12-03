@@ -123,8 +123,10 @@ def drone_routes(asm, build, out, rom):
     """Read the expanded commands and their linked operands before consulting C++."""
     mod = next(m for m in asm.modules if m.name == 'drone')
     code = (ROOT / 'engine/src/game/drone.cpp').read_text(encoding='utf-8')
-    bindings = code.split('script_code = {{', 1)[1].split('}};', 1)[0]
-    bound = set(re.findall(r'\{s\("(DRONE::[^"]+)"\)', bindings))
+    bindings = re.search(r'^    const ScriptCode bindings\[\] = \{(.*?)^    \};', code, re.M | re.S)
+    if not bindings:
+        raise ValueError('cannot locate the drone script registration table')
+    bound = set(re.findall(r'\{s\("(DRONE::[^"]+)"\)', bindings[1]))
     declared = {address: name for address, name, _ in xgen.drone_script_sites(asm, 'ds_code')}
     report = (out / 'registry.report').read_text()
     registered = set(re.findall(r'^native .* at ([0-9A-F]{8})$', report, re.M))

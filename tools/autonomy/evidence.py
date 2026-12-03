@@ -37,7 +37,7 @@ def scenarios(directory, report):
     return dict(reference=refs,player=player,commands=commands)
 
 
-def motion_cursor_route(report, command, hits, edges):
+def motion_cursor_route(report, command, hits, edges, memory=('gsp_rd', 'gsp_wr')):
     """Follow the cursor callback through the AST down to fixed-width memory I/O."""
     roots = [key for key in edges if f'@F@{command}#' in key and 'AnimationCursor' in key]
     if len(roots) != 1:
@@ -53,14 +53,14 @@ def motion_cursor_route(report, command, hits, edges):
         for target, name in edges.get(caller, ()):
             if name in ('gsp_rd', 'gsp_wr') and target.startswith(f'c:gsp.h@F@{name}#'):
                 leaves.add(name)
-            elif target in edges or name in ('signed_value', 'significant_bits', 'signed_ratio', 'unsigned_ratio'):
+            elif target in edges or name in ('s32', 'signed_value', 'significant_bits', 'signed_ratio', 'unsigned_ratio'):
                 pending.append(target)
             elif target.startswith('c:@N@wwf@N@native@F@hit#'):
                 pending.append(target)  # test probe counter
             else:
                 raise ValueError(f'unreviewed {command} callback edge: {caller} -> {target}')
     sites = [s['location'] for s in report['sites'] if s['usr'] in visited]
-    if sites or leaves != {'gsp_rd', 'gsp_wr'}:
+    if sites or leaves != set(memory):
         raise ValueError(f'{command} has unresolved machine dependencies: {sites}, leaves={leaves}')
     return dict(functions=sorted(visited), memory_boundary=sorted(leaves), hits=hits)
 
@@ -104,6 +104,17 @@ def witnesses(report,obs,edges):
             site.update(status='confirmed',evidence='command probe + unconditional typed read before first branch',
                         scenarios=[s for s,n in hits],path=path)
             observed.append(site['usr'])
+    velocity = {}
+    for code, cmd in [(13, 'ani_bounce'), (23, 'ani_min_yvel'), (40, 'ani_zero_xzvels'), (48, 'ani_set_zvel')]:
+        if f'CMD({code}, {cmd})' not in anim:
+            continue
+        memory = ('gsp_wr',) if code == 40 else ('gsp_rd', 'gsp_wr')
+        try:
+            velocity[cmd] = motion_cursor_route(report, cmd, obs['commands'].get(cmd, []), edges, memory)
+        except ValueError as changed:
+            report['gaps'].append(dict(location='engine/src/game/anim.cpp', reason=str(changed)))
+    if velocity:
+        report['velocity_cursors'] = velocity
     # Distinguish a potential (possibly guarded) static call chain from an execution witness.
     roots=set(observed)
     # An entry point need not contain a machine access itself. Keep callers

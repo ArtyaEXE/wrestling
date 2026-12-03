@@ -116,6 +116,13 @@ struct AnimationCursor {
         pc += 16;
         return value;
     }
+
+    uint32_t unsigned_word(gsp_t *c)
+    {
+        const auto value = gsp_rd(c, pc, 16);
+        pc += 16;
+        return value;
+    }
     uint32_t addr(gsp_t *c)
     {
         const auto value = rd_long(c, pc);
@@ -560,27 +567,25 @@ bool ani_set_xvel(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 48 (velocity, how): the z velocity - as is (0), by the facing (1), away from the hit.
-Next ani_set_zvel(gsp_t *c)
+bool ani_set_zvel(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A0] = arg_long(c);
-    r[A1] = arg_word(c);
-    if (r[A1] != 0 && --r[A1] == 0)
-        r[A0] = signed_by(c, r[A0], P::FACING_DIR, G::MOVE_DOWN_BIT);
-    else if (r[A1] != 0)
-        r[A0] = signed_by(c, r[A0], P::PLYR_HIT_SIDE, G::MOVE_UP_BIT);
-    wr_long(c, r[A13] + P::OBJ_ZVEL, r[A0]);
-    save_pc(c);
-    return Next::Cmd1;
+    auto velocity = anim.addr(c);
+    const auto relative = anim.unsigned_word(c);
+    if (relative) {
+        const bool use_facing = relative == 1;
+        const auto field = use_facing ? P::FACING_DIR : P::PLYR_HIT_SIDE;
+        const auto positive = use_facing ? G::MOVE_DOWN : G::MOVE_UP;
+        if (!(gsp_rd(c, anim.wrestler + field, 16) & positive)) velocity = 0u - velocity;
+    }
+    wr_long(c, anim.wrestler + P::OBJ_ZVEL, velocity);
+    return true;
 }
 // 40: no x or z velocity.
-Next ani_zero_xzvels(gsp_t *c)
+bool ani_zero_xzvels(gsp_t *c, AnimationCursor &anim)
 {
-    c->r[A0] = 0;
-    wr_long(c, c->r[A13] + P::OBJ_XVEL, 0);
-    wr_long(c, c->r[A13] + P::OBJ_ZVEL, 0);
-    save_pc(c);
-    return Next::Cmd1;
+    wr_long(c, anim.wrestler + P::OBJ_XVEL, 0);
+    wr_long(c, anim.wrestler + P::OBJ_ZVEL, 0);
+    return true;
 }
 // 29 / 45 (script): there if a hit has (not) landed (MODE_STATUS).
 Next if_status(gsp_t *c, bool want)
@@ -1237,11 +1242,10 @@ Next ani_set_attach(gsp_t *c)
     return Next::Cmd1;
 }
 // 13 (y speed): bounces up.
-Next ani_bounce(gsp_t *c)
+bool ani_bounce(gsp_t *c, AnimationCursor &anim)
 {
-    wr_long(c, c->r[A13] + P::OBJ_YVEL, c->r[A0] = arg_word(c) << 16);
-    save_pc(c);
-    return Next::Cmd1;
+    wr_long(c, anim.wrestler + P::OBJ_YVEL, anim.unsigned_word(c) << 16);
+    return true;
 }
 
 // 55 (strength): all four ropes bounce (rope_command ROPE_BOUNCEUD) with a sound - in the ring, unless the game is
@@ -1778,13 +1782,12 @@ Next ani_attachvel(gsp_t *c)
     return Next::Cmd;
 }
 // 23 (y speed): at least that.
-Next ani_min_yvel(gsp_t *c)
+bool ani_min_yvel(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A0] = arg_long(c);
-    if (s32(r[A14] = rd_long(c, r[A13] + P::OBJ_YVEL)) < s32(r[A0])) wr_long(c, r[A13] + P::OBJ_YVEL, r[A0]);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto minimum = anim.addr(c);
+    if (s32(rd_long(c, anim.wrestler + P::OBJ_YVEL)) < s32(minimum))
+        wr_long(c, anim.wrestler + P::OBJ_YVEL, minimum);
+    return true;
 }
 
 // 46 (range, x speed, script): after a hit, the one hit slides back from it - if he is within the range of the rope

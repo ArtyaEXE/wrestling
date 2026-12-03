@@ -18,6 +18,7 @@ int check_motion()
     std::string error;
     if (!original.init("../../xlat",error) || !port.init("../../xlat",error)) return 2;
     const auto initial=original.ram;
+    constexpr uint32_t register_seed = 0x1e473a00u;
     unsigned cases=0, across=0, predicted=0, stationary=0;
     for (unsigned id : {8,39,96}) for (unsigned mode=0; mode<128; ++mode)
     for (unsigned pose=0; pose<9; ++pose) {
@@ -25,7 +26,7 @@ int check_motion()
             m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
             auto &c=m->cpu; auto sym=[&](const char *name){return m->symbol(name);};
             gsp_set_st(&c,pose&1 ? 0xf0000030 : 0x30);
-            for (unsigned reg=0; reg<32; ++reg) c.r[reg]=0x1e473a00+reg;
+            for (unsigned reg=0; reg<32; ++reg) c.r[reg]=register_seed+reg;
             const auto fighter=sym("SPRCSTR"), other=fighter+eq::mproc::SPRCSIZ;
             const auto script=sym("OBJSTR"), image=script+1024;
             const auto pixel=[](int v,uint32_t fraction=0){return (uint32_t(v)<<16)+fraction;};
@@ -80,7 +81,17 @@ int check_motion()
                 stationary+=id==96 && rd_long(&c,fighter+P::OBJ_XVEL)==shooter && (mode&8);
             }
         }
-        if (!machine_comparison::same(original,port)) {
+        // At the frame return, legacy motion scratch remains visible only to the
+        // emulator. The direct cursor must leave those registers untouched.
+        uint32_t scratch = 0;
+        for (unsigned reg : {A2, A3, A5, A6, A7, A8, A9, A11}) {
+            if (port.cpu.r[reg] != register_seed + reg) {
+                std::fprintf(stderr, "motion %u mode %u pose %u wrote scratch register %u\n", id, mode, pose, reg);
+                return 1;
+            }
+            scratch |= 1u << reg;
+        }
+        if (!machine_comparison::same(original,port,256,scratch)) {
             std::fprintf(stderr,"motion %u mode %u pose %u flags %08x/%08x\n",id,mode,pose,gsp_get_st(&original.cpu),gsp_get_st(&port.cpu));
             return 1;
         }

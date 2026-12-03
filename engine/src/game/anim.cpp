@@ -936,21 +936,21 @@ Next ani_waithitopp(gsp_t *c)
     return Next::Cmd1;
 }
 // 110 (x, y, z velocities): the one held (or else the one hit) thrown: y as is, x and z by our facing.
-Next ani_setoppvels(gsp_t *c)
+bool ani_setoppvels(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    const uint32_t args = r[A4];
-    wr_long(c, r[A10] + kPc, r[A14] = args + 0x60);
-    r[A11] = rd_long(c, r[A13] + P::ATTACH_PROC);
-    if ((r[A14] = rd_long(c, r[A11] + P::ATTACH_PROC)) != r[A13]) r[A11] = rd_long(c, r[A13] + P::WHOIHIT);
-    wr_long(c, r[A11] + P::OBJ_YVEL, rd_long(c, args + 0x20));
-    r[A0] = rd_long(c, args);
-    if (!(((r[A14] = field(c, P::FACING_DIR)) >> G::MOVE_RIGHT_BIT) & 1)) r[A0] = 0u - r[A0];
-    wr_long(c, r[A11] + P::OBJ_XVEL, r[A0]);
-    r[A0] = rd_long(c, args + 0x40);
-    if (!((r[A14] >> G::MOVE_DOWN_BIT) & 1)) r[A0] = 0u - r[A0];
-    wr_long(c, r[A11] + P::OBJ_ZVEL, r[A0]);
-    return Next::Cmd;
+    const auto args = anim.pc;
+    anim.pc += 3 * 32;
+    wr_long(c, anim.slot + kPc, anim.pc);
+    auto opponent = rd_long(c, anim.wrestler + P::ATTACH_PROC);
+    if (rd_long(c, opponent + P::ATTACH_PROC) != anim.wrestler)
+        opponent = rd_long(c, anim.wrestler + P::WHOIHIT);
+    wr_long(c, opponent + P::OBJ_YVEL, rd_long(c, args + 32));
+    const auto x = rd_long(c, args);
+    const auto facing = gsp_rd(c, anim.wrestler + P::FACING_DIR, 16);
+    wr_long(c, opponent + P::OBJ_XVEL, facing & G::MOVE_RIGHT ? x : 0u - x);
+    const auto z = rd_long(c, args + 64);
+    wr_long(c, opponent + P::OBJ_ZVEL, facing & G::MOVE_DOWN ? z : 0u - z);
+    return true;
 }
 // 64 (table per wrestler): the one held (linked both ways) starts its script from the table (change_anim1a).
 Next ani_slaveanim(gsp_t *c)
@@ -1767,19 +1767,19 @@ Next ani_waitrelease(gsp_t *c)
     return Next::Exit;
 }
 // 24 (x, y, z velocities): the one held (holding anyone) gets them, x by our facing.
-Next ani_attachvel(gsp_t *c)
+bool ani_attachvel(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    const uint32_t args = r[A4];
-    wr_long(c, r[A10] + kPc, r[A14] = args + 0x60);
-    if ((r[A2] = rd_long(c, r[A13] + P::ATTACH_PROC)) == 0) return Next::Cmd;
-    if ((r[A0] = rd_long(c, r[A2] + P::ATTACH_PROC)) == 0) return Next::Cmd;
-    wr_long(c, r[A2] + P::OBJ_YVEL, r[A0] = rd_long(c, args + 0x20));
-    wr_long(c, r[A2] + P::OBJ_ZVEL, r[A0] = rd_long(c, args + 0x40));
-    r[A0] = rd_long(c, args);
-    if (!(((r[A14] = field(c, P::FACING_DIR)) >> G::MOVE_RIGHT_BIT) & 1)) r[A0] = 0u - r[A0];
-    wr_long(c, r[A2] + P::OBJ_XVEL, r[A0]);
-    return Next::Cmd;
+    const auto args = anim.pc;
+    anim.pc += 3 * 32;
+    wr_long(c, anim.slot + kPc, anim.pc);
+    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
+    if (!held || !rd_long(c, held + P::ATTACH_PROC)) return true;
+    wr_long(c, held + P::OBJ_YVEL, rd_long(c, args + 32));
+    wr_long(c, held + P::OBJ_ZVEL, rd_long(c, args + 64));
+    const auto x = rd_long(c, args);
+    const auto facing = gsp_rd(c, anim.wrestler + P::FACING_DIR, 16);
+    wr_long(c, held + P::OBJ_XVEL, facing & G::MOVE_RIGHT ? x : 0u - x);
+    return true;
 }
 // 23 (y speed): at least that.
 bool ani_min_yvel(gsp_t *c, AnimationCursor &anim)

@@ -105,7 +105,8 @@ def witnesses(report,obs,edges):
                         scenarios=[s for s,n in hits],path=path)
             observed.append(site['usr'])
     velocity = {}
-    for code, cmd in [(13, 'ani_bounce'), (23, 'ani_min_yvel'), (40, 'ani_zero_xzvels'), (48, 'ani_set_zvel')]:
+    for code, cmd in [(13, 'ani_bounce'), (23, 'ani_min_yvel'), (24, 'ani_attachvel'),
+                      (40, 'ani_zero_xzvels'), (48, 'ani_set_zvel'), (110, 'ani_setoppvels')]:
         if f'CMD({code}, {cmd})' not in anim:
             continue
         memory = ('gsp_wr',) if code == 40 else ('gsp_rd', 'gsp_wr')

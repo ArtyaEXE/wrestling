@@ -1,8 +1,109 @@
 #include "../machine_compare.h"
 #include "xlat/eq.h"
+#include <array>
 
 namespace wwf::game {
 bool register_anim(const SymbolLookup &, std::string &);
+}
+
+namespace {
+enum class Hold { none, one_way, mutual, other_link };
+
+int check_linked_velocity_commands(wwf::machine::Machine &original, wwf::machine::Machine &candidate,
+                                   const std::vector<uint8_t> &initial_ram)
+{
+    using namespace wwf;
+    using namespace game;
+    namespace P = eq::plyr;
+    namespace N = eq::anim;
+    namespace G = eq::game;
+    const auto first = original.symbol("SPRCSTR"), stride = eq::mproc::SPRCSIZ;
+    const auto script = original.symbol("OBJSTR");
+    const auto lower = original.symbol("animate_wrestler1"), upper = original.symbol("animate_wrestler2");
+    const auto next = script + 16 + 3 * 32;
+    constexpr uint32_t register_seed = 0x12345000u;
+    constexpr uint32_t x = 0x00038000u, y = 0xfffdc000u, z = 0xfffb8000u;
+    unsigned cases = 0;
+
+    for (auto command : {N::ANI_ATTACHVEL, N::ANI_SETOPPVELS})
+    for (unsigned role : {0u, 1u}) for (bool secondary : {false, true}) for (bool due : {false, true})
+    for (auto facing : {G::MOVE_LEFT | G::MOVE_UP, G::MOVE_LEFT | G::MOVE_DOWN,
+                        G::MOVE_RIGHT | G::MOVE_UP, G::MOVE_RIGHT | G::MOVE_DOWN})
+    for (auto hold : {Hold::none, Hold::one_way, Hold::mutual, Hold::other_link}) {
+        const auto wrestler = first + role * stride;
+        const auto held = first + (1 - role) * stride;
+        const auto victim = first + 2 * stride;
+        const auto base = secondary ? P::ANIMODE2 : P::ANIMODE;
+        const auto pc = secondary ? P::ANIPC2 : P::ANIPC;
+        const auto timer = secondary ? P::ANICNT2 : P::ANICNT;
+        const bool attached_only = command == N::ANI_ATTACHVEL;
+        const auto target = attached_only ? (hold == Hold::mutual || hold == Hold::other_link ? held : 0u)
+                                          : (hold == Hold::mutual ? held : victim);
+        const auto unchanged = [](uint32_t fighter) {
+            return std::array{fighter + 0x10000u, fighter + 0x20000u, fighter + 0x30000u};
+        };
+        const std::array velocity{facing & G::MOVE_RIGHT ? x : 0u - x, y,
+                                  attached_only || (facing & G::MOVE_DOWN) ? z : 0u - z};
+
+        for (auto *machine : {&original, &candidate}) {
+            std::copy(initial_ram.begin(), initial_ram.end(), machine->ram.begin());
+            gsp_ram = machine->ram.data();
+            auto *c = &machine->cpu;
+            for (unsigned i = 0; i < 32; ++i) c->r[i] = register_seed + i;
+            gsp_set_st(c, 0x30);
+            c->r[A10] = wrestler + base;
+            c->r[A13] = wrestler;
+            c->r[SP] = eq::sys::STCKST;
+            wr_word(c, wrestler + P::ANI_SPEED, 0x100);
+            wr_word(c, wrestler + P::FACING_DIR, facing);
+            wr_long(c, wrestler + P::ATTACH_PROC, hold == Hold::none ? 0u : held);
+            wr_long(c, held + P::ATTACH_PROC, hold == Hold::mutual ? wrestler : hold == Hold::other_link ? victim : 0u);
+            wr_long(c, wrestler + P::WHOIHIT, victim);
+            for (auto fighter : {wrestler, held, victim}) {
+                const auto speeds = unchanged(fighter);
+                wr_long(c, fighter + P::OBJ_XVEL, speeds[0]);
+                wr_long(c, fighter + P::OBJ_YVEL, speeds[1]);
+                wr_long(c, fighter + P::OBJ_ZVEL, speeds[2]);
+            }
+            wr_word(c, wrestler + timer, due ? 1 : 2);
+            wr_long(c, wrestler + pc, script);
+            wr_word(c, script, command);
+            wr_long(c, script + 16, x);
+            wr_long(c, script + 48, y);
+            wr_long(c, script + 80, z);
+            wr_word(c, next, 3);
+            wr_long(c, next + 16, next + 48);
+            wr_long(c, next + 48, 0x12345678);
+            const bool ok = machine == &original ? gsp_call(c, secondary ? upper : lower)
+                                                : (secondary ? animate_wrestler2(c) : animate_wrestler1(c));
+            if (!ok || c->r[SP] != eq::sys::STCKST || rd_long(c, wrestler + pc) != (due ? next + 48 : script)) {
+                std::fprintf(stderr, "command %u did not reach the expected cursor: original=%d slot=%d due=%d\n",
+                             command & 0xff, machine == &original, secondary, due);
+                return 1;
+            }
+            for (auto fighter : {wrestler, held, victim}) {
+                const std::array actual{rd_long(c, fighter + P::OBJ_XVEL), rd_long(c, fighter + P::OBJ_YVEL),
+                                        rd_long(c, fighter + P::OBJ_ZVEL)};
+                if (actual != (due && fighter == target ? velocity : unchanged(fighter))) {
+                    std::fprintf(stderr, "command %u speeds differ: original=%d fighter=%08X target=%08X hold=%u facing=%u\n",
+                                 command & 0xff, machine == &original, fighter, target, unsigned(hold), facing);
+                    return 1;
+                }
+            }
+        }
+        // The original retains the selected fighter in a scratch register after the frame.
+        const unsigned scratch = attached_only ? A2 : A11;
+        if (candidate.cpu.r[scratch] != register_seed + scratch ||
+            !machine_comparison::same(original, candidate, 256, due ? 1u << scratch : 0u)) {
+            std::fprintf(stderr, "command %u frame return differs: role=%u slot=%d due=%d hold=%u facing=%u\n",
+                         command & 0xff, role, secondary, due, unsigned(hold), facing);
+            return 1;
+        }
+        ++cases;
+    }
+    std::printf("linked velocity: %u animation streams matched the recipient, speeds and frame return\n", cases);
+    return 0;
+}
 }
 
 int check_velocity_commands()
@@ -99,5 +200,5 @@ int check_velocity_commands()
         ++cases;
     }
     std::printf("velocity: %u animation streams matched the expected speeds and full frame return\n", cases);
-    return 0;
+    return check_linked_velocity_commands(original, candidate, initial_ram);
 }

@@ -12,6 +12,7 @@ import evidence
 from flows import bind_storage_flows
 import moves
 import plan
+import remaining
 import sources
 from test_audit import tests
 sys.path.insert(0,str(ROOT/'tools'))
@@ -22,7 +23,7 @@ def git(*args):
     return run(['git',*args],cwd=ROOT,capture_output=True,text=True).stdout.strip()
 
 
-def audit(folder, out, check_only=False):
+def audit(folder, out, check_only=False, count_remaining=False):
     env=environment()
     folder.mkdir(parents=True,exist_ok=True)
     report=dict(schema=1,revision=git('rev-parse','HEAD'),game_tree=git('rev-parse','HEAD:engine/src'),
@@ -69,6 +70,8 @@ def audit(folder, out, check_only=False):
             reference_scenarios=sorted({s for m in ms for s in m['reference_scenarios']}),
             native_entry_scenarios=sorted({s for m in ms for s in m['player_entries']}))
     report['tests']=tests(folder,env,report)
+    if count_remaining:
+        print(json.dumps(remaining.summary(remaining.count(report)), indent=2))
     if check_only:
         counts=report['cpp_indirect_summary']
         print(f"C++ indirect calls: {counts['unknown_call_sites']} unresolved sites, "
@@ -91,5 +94,6 @@ if __name__=='__main__':
     parser.add_argument('--build',type=Path,default=ROOT/'build/autonomy')
     parser.add_argument('--out',type=Path,default=ROOT/'build/autonomy-report')
     parser.add_argument('--check-only', action='store_true', help='validate without writing report files')
+    parser.add_argument('--remaining', action='store_true', help='print a count of the remaining acceptance items')
     args=parser.parse_args()
-    audit(args.build.resolve(),args.out.resolve(),args.check_only)
+    audit(args.build.resolve(),args.out.resolve(),args.check_only,args.remaining)

@@ -131,6 +131,13 @@ struct AnimationCursor {
     }
 };
 
+void set_animation_effect_context(gsp_t *c, const AnimationCursor &anim)
+{
+    c->r[A4] = anim.pc;
+    c->r[A10] = anim.slot;
+    c->r[A13] = anim.wrestler;
+}
+
 // Waiting commands can return directly to a machine caller. Publish the original
 // command-entry state for that caller and effects that still use its ABI.
 void prepare_wait_command(gsp_t *c, const AnimationCursor &anim, unsigned command)
@@ -138,9 +145,7 @@ void prepare_wait_command(gsp_t *c, const AnimationCursor &anim, unsigned comman
     const auto handler = rd_long(c, gsp_add(c, A.commands, 32 * command, 0));
     c->r[A0] = handler;
     set_result_flags(c, handler);
-    c->r[A4] = anim.pc;
-    c->r[A10] = anim.slot;
-    c->r[A13] = anim.wrestler;
+    set_animation_effect_context(c, anim);
 }
 
 bool wait_one_tick(gsp_t *c, const AnimationCursor &anim)
@@ -1003,9 +1008,7 @@ bool ani_inc_combo_count(gsp_t *c, AnimationCursor &anim)
     const auto count = rd_word(c, address) + 1;
     wr_word(c, address, count);
     if (count == 8) {
-        c->r[A4] = anim.pc;
-        c->r[A10] = anim.slot;
-        c->r[A13] = anim.wrestler;
+        set_animation_effect_context(c, anim);
         if (!call_animation_effect<add_voice_if_silent>(c, anim, {{A0, S::HES_JUST_GONE_BERSERK}}))
             return false;
     }
@@ -1250,16 +1253,16 @@ bool ani_attack_on_z(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 41 (rope, action): the near side's ropes (right or left of the ring's middle) set_rope_z.
-Next ani_rope_z(gsp_t *c)
+bool ani_rope_z(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A0] = rd_long(c, A.right_rproc);
-    if (s32(r[A14] = rd_long(c, r[A13] + P::OBJ_XPOS)) <= s32(R::RING_X_CENTER << 16)) r[A0] = rd_long(c, A.left_rproc);
-    r[A1] = arg_word(c);
-    r[A2] = arg_word(c);
-    if (!call_cpp<set_rope_depth>(c)) return Next::Exit;
-    save_pc(c);
-    return Next::Cmd1;
+    auto process = rd_long(c, A.right_rproc);
+    const auto x = rd_long(c, anim.wrestler + P::OBJ_XPOS);
+    if (s32(x) <= s32(R::RING_X_CENTER << 16)) process = rd_long(c, A.left_rproc);
+    const auto index = anim.word(c);
+    const auto action = anim.word(c);
+    set_animation_effect_context(c, anim);
+    c->r[A14] = x;
+    return call_animation_effect<set_rope_depth>(c, anim, {{A0, process}, {A1, index}, {A2, action}});
 }
 // 98 (count): the repeat count (negative: a random one up to it).
 bool ani_set_rptcount(gsp_t *c, AnimationCursor &anim)
@@ -1317,36 +1320,54 @@ bool ani_bounce(gsp_t *c, AnimationCursor &anim)
 
 // 55 (strength): all four ropes bounce (rope_command ROPE_BOUNCEUD) with a sound - in the ring, unless the game is
 // cutting back (reduce_bog).
-Next ani_shakeall(gsp_t *c)
+bool ani_shakeall(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A1] = G::ROPE_BOUNCEUD;
-    r[A2] = arg_word(c);
-    save_pc(c);
-    if ((r[A14] = field(c, P::INRING)) != 0 || (r[A14] = rd_word(c, A.reduce_bog)) != 0) return Next::Cmd;
+    const auto strength = anim.word(c);
+    wr_long(c, anim.slot + kPc, anim.pc);
+    c->r[A1] = G::ROPE_BOUNCEUD;
+    c->r[A2] = strength;
+    const auto outside = rd_word(c, anim.wrestler + P::INRING);
+    const auto skip = outside ? outside : rd_word(c, A.reduce_bog);
+    c->r[A14] = skip;
+    if (skip) return true;
+
     hit(p_shakeall);
-    r[A2] &= 3;
-    for (uint32_t rope : {G::ROPE_BACK, G::ROPE_LEFT, G::ROPE_RIGHT, G::ROPE_FRONT})
-        if (!call_cpp<send_rope_command>(c, {{A0, rope}})) return Next::Exit;
-    return call_cpp<play_sound_effect>(c, {{A0, 0x3C}}) ? Next::Cmd : Next::Exit;
+    set_animation_effect_context(c, anim);
+    for (uint32_t rope : {G::ROPE_BACK, G::ROPE_LEFT, G::ROPE_RIGHT, G::ROPE_FRONT}) {
+        if (!call_animation_effect<send_rope_command>(c, anim, {{A0, rope}, {A1, G::ROPE_BOUNCEUD}, {A2, strength & 3}}))
+            return false;
+    }
+    return call_animation_effect<play_sound_effect>(c, anim, {{A0, 0x3C}});
 }
-// 35 / 37 (strength; negative: let go): the near side rope bounces sideways / bends down at the wrestler's z.
-Next side_rope(gsp_t *c, uint32_t action, uint32_t action_released, bool sound)
+uint32_t near_side_rope(uint32_t x)
 {
-    uint32_t *r = c->r;
-    r[A0] = G::ROPE_LEFT;
-    if (s32(r[A14] = field(c, P::OBJ_XPOSINT)) > s32(R::RING_X_CENTER)) r[A0] = G::ROPE_RIGHT;
-    r[A1] = action;
-    r[A3] = rd_long(c, r[A13] + P::OBJ_ZPOS);
-    r[A2] = arg_word(c);
-    save_pc(c);
-    if (s32(r[A2]) < 0) r[A1] = action_released;
-    if (!call_cpp<send_rope_command>(c)) return Next::Exit;
-    if (sound && !call_cpp<play_sound_effect>(c, {{A0, 0x3C}})) return Next::Exit;
-    return Next::Cmd;
+    return s32(x) > s32(R::RING_X_CENTER) ? G::ROPE_RIGHT : G::ROPE_LEFT;
 }
-Next ani_bouncerope(gsp_t *c) { return side_rope(c, G::ROPE_SIDES, G::ROPE_SIDESR, true); }
-Next ani_bendrope(gsp_t *c) { return side_rope(c, G::ROPE_DOWNS, G::ROPE_DOWNSR, false); }
+
+// 35 / 37: bounce or bend the near rope at the wrestler's Z. Negative strength releases it.
+bool side_rope(gsp_t *c, AnimationCursor &anim, uint32_t action, uint32_t action_released, bool sound)
+{
+    const auto x = rd_word(c, anim.wrestler + P::OBJ_XPOSINT);
+    const auto z = rd_long(c, anim.wrestler + P::OBJ_ZPOS);
+    const auto strength = anim.word(c);
+    wr_long(c, anim.slot + kPc, anim.pc);
+
+    set_animation_effect_context(c, anim);
+    c->r[A14] = x;
+    const auto operation = s32(strength) < 0 ? action_released : action;
+    if (!call_animation_effect<send_rope_command>(c, anim, {{A0, near_side_rope(x)}, {A1, operation},
+                                                           {A2, strength}, {A3, z}}))
+        return false;
+    return !sound || call_animation_effect<play_sound_effect>(c, anim, {{A0, 0x3C}});
+}
+bool ani_bouncerope(gsp_t *c, AnimationCursor &anim)
+{
+    return side_rope(c, anim, G::ROPE_SIDES, G::ROPE_SIDESR, true);
+}
+bool ani_bendrope(gsp_t *c, AnimationCursor &anim)
+{
+    return side_rope(c, anim, G::ROPE_DOWNS, G::ROPE_DOWNSR, false);
+}
 // 122 (name): the move's name on the screen (MOVE_NAME_ANNC; A8: this wrestler, its PA10: the name).
 Next ani_draw_name(gsp_t *c)
 {
@@ -1764,46 +1785,42 @@ Next ani_damageopp(gsp_t *c)
 // 74 / 75 (mode: whose and which rope - in front, behind, the nearer; distance; script): there if that wrestler (us
 // or the opponent) is within the distance of that rope (74) / is not (75). Not in the ring: never. A11 counts as the
 // original's (0 / 1 in, decremented on the way).
-Next if_rope(gsp_t *c, uint32_t a11)
+bool if_rope(gsp_t *c, AnimationCursor &anim, bool branch_if_close)
 {
-    uint32_t *r = c->r;
-    r[A11] = a11;
-    const uint32_t args = r[A4];
-    wr_long(c, r[A10] + kPc, r[A14] = args + 0x40);
-    if ((r[A0] = field(c, P::INRING)) != 0) return Next::Cmd;
-    r[A9] = r[A13];
-    if ((r[A0] = static_cast<uint32_t>(s32(rd_word(c, args)) >> 8)) != 0)
-        r[A9] = rd_long(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM));
-    bool right;
-    r[A14] = rd_word(c, args) & 0xFF;
-    if (r[A14] == 0) {  // in front
-        right = ((r[A0] = rd_word(c, r[A9] + P::FACING_DIR)) >> G::MOVE_RIGHT_BIT) & 1;
-    } else if (--r[A14] == 0) {  // behind
-        right = ((r[A0] = rd_word(c, r[A9] + P::FACING_DIR)) >> G::MOVE_LEFT_BIT) & 1;
-    } else {  // the nearer
-        right = s32(r[A1] = rd_word(c, r[A9] + P::OBJ_XPOSINT)) > s32(R::RING_X_CENTER);
+    const auto args = anim.pc;
+    anim.pc += 64;
+    wr_long(c, anim.slot + kPc, anim.pc);
+    c->r[A11] = branch_if_close ? 0 : 1;
+    c->r[A14] = anim.pc;
+    if (rd_word(c, anim.wrestler + P::INRING)) return true;
+
+    const auto mode = gsp_rd(c, args, 16);
+    const auto tested = mode >> 8
+        ? rd_long(c, A.process_ptrs + 32 * rd_word(c, anim.wrestler + P::CLOSEST_NUM))
+        : anim.wrestler;
+    const auto x = rd_word(c, tested + P::OBJ_XPOSINT);
+    const auto side = mode & 0xff;
+    bool right = s32(x) > s32(R::RING_X_CENTER);
+    if (side < 2) {
+        const auto facing = rd_word(c, tested + P::FACING_DIR);
+        right = (facing >> (side == 0 ? G::MOVE_RIGHT_BIT : G::MOVE_LEFT_BIT)) & 1;
     }
-    r[A6] = right ? A.vln_right_rope : A.vln_left_rope;
-    { Frame frame(c); calc_line_x(c); }
-    r[A1] = rd_word(c, r[A9] + P::OBJ_XPOSINT) - r[A0];
-    if (s32(r[A1]) < 0) r[A1] = 0u - r[A1];
-    r[A0] = rd_word(c, args + 0x10);
-    bool close = s32(r[A1]) <= s32(r[A0]);
-    for (;;) {  // the original's #too_far / #close_enough
-        if (!close) {
-            if (--r[A11] != 0) return Next::Cmd;
-            close = true;
-        }
-        if (--r[A11] == 0) {
-            close = false;
-            continue;
-        }
-        wr_long(c, r[A10] + kPc, r[A0] = rd_long(c, args + 0x20));
-        return Next::Cmd;
-    }
+    const auto line = right ? A.vln_right_rope : A.vln_left_rope;
+    c->r[A6] = line;
+    c->r[A9] = tested;
+    c->r[A14] = side ? side - 1 : 0;
+    // The selected wrestler supplies X and facing. The script owner's Z samples the rope.
+    const auto rope_x = calc_line_x_for(c, line, anim.wrestler);
+    const auto delta = x - rope_x;
+    const auto distance = s32(delta) < 0 ? 0u - delta : delta;
+    const auto limit = rd_word(c, args + 16);
+    c->r[A1] = distance;
+    c->r[A11] = ~0u;  // Both branches of the original in-ring check end with -1.
+    if ((s32(distance) <= s32(limit)) == branch_if_close) anim.pc = rd_long(c, args + 32);
+    return true;
 }
-Next ani_ifrope(gsp_t *c) { return if_rope(c, 0); }
-Next ani_ifnotrope(gsp_t *c) { return if_rope(c, 1); }
+bool ani_ifrope(gsp_t *c, AnimationCursor &anim) { return if_rope(c, anim, true); }
+bool ani_ifnotrope(gsp_t *c, AnimationCursor &anim) { return if_rope(c, anim, false); }
 // 82 (table per wrestler: x, y): the one held moved by his entry (x by his facing).
 bool ani_oppoffset(gsp_t *c, AnimationCursor &anim)
 {
@@ -1827,15 +1844,14 @@ bool ani_oppoffset(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 77: the back rope and the near side rope bounce.
-Next ani_shakecorner(gsp_t *c)
+bool ani_shakecorner(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    if (!call_cpp<send_rope_command>(c, {{A2, 1}, {A1, G::ROPE_BOUNCEUD}, {A0, G::ROPE_BACK}})) return Next::Exit;
-    r[A0] = G::ROPE_LEFT;
-    if (s32(r[A14] = field(c, P::OBJ_XPOSINT)) > s32(R::RING_X_CENTER)) r[A0] = G::ROPE_RIGHT;
-    if (!call_cpp<send_rope_command>(c, {{A1, G::ROPE_BOUNCEUD}})) return Next::Exit;
-    save_pc(c);
-    return Next::Cmd1;
+    set_animation_effect_context(c, anim);
+    if (!call_animation_effect<send_rope_command>(c, anim, {{A0, G::ROPE_BACK}, {A1, G::ROPE_BOUNCEUD}, {A2, 1}}))
+        return false;
+    const auto x = rd_word(c, anim.wrestler + P::OBJ_XPOSINT);
+    c->r[A14] = x;
+    return call_animation_effect<send_rope_command>(c, anim, {{A0, near_side_rope(x)}, {A1, G::ROPE_BOUNCEUD}, {A2, 1}});
 }
 // 56 (damage): the wrestler hurts itself (negative: healed).
 Next ani_damage(gsp_t *c)
@@ -2128,18 +2144,25 @@ bool ani_setflag(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 
-Next ani_shakeropes(gsp_t *c)
+bool ani_shakeropes(gsp_t *c, AnimationCursor &anim)
 {
-    auto &r = c->r;
-    r[A1] = G::ROPE_BOUNCEUD; r[A2] = arg_word(c);
-    save_pc(c);
-    if ((r[A14] = field(c, P::INRING)) != 0) return Next::Cmd;
-    r[A2] &= 3;
-    if (!call_cpp<send_rope_command>(c, {{A0, G::ROPE_BACK}})) return Next::Exit;
-    r[A14] = field(c, P::OBJ_CONTROL);
-    const auto side = r[A14] & D::M_FLIPH ? G::ROPE_LEFT : G::ROPE_RIGHT;
-    if (!call_cpp<send_rope_command>(c, {{A0, side}})) return Next::Exit;
-    return call_cpp<play_sound_effect>(c, {{A0, 0x3c}}) ? Next::Cmd : Next::Exit;
+    const auto strength = anim.word(c);
+    wr_long(c, anim.slot + kPc, anim.pc);
+    c->r[A1] = G::ROPE_BOUNCEUD;
+    c->r[A2] = strength;
+    const auto outside = rd_word(c, anim.wrestler + P::INRING);
+    c->r[A14] = outside;
+    if (outside) return true;
+
+    set_animation_effect_context(c, anim);
+    if (!call_animation_effect<send_rope_command>(c, anim, {{A0, G::ROPE_BACK}, {A1, G::ROPE_BOUNCEUD}, {A2, strength & 3}}))
+        return false;
+    const auto control = rd_word(c, anim.wrestler + P::OBJ_CONTROL);
+    c->r[A14] = control;
+    const auto side = control & D::M_FLIPH ? G::ROPE_LEFT : G::ROPE_RIGHT;
+    if (!call_animation_effect<send_rope_command>(c, anim, {{A0, side}, {A1, G::ROPE_BOUNCEUD}, {A2, strength & 3}}))
+        return false;
+    return call_animation_effect<play_sound_effect>(c, anim, {{A0, 0x3c}});
 }
 
 Next ani_set_target(gsp_t *c)

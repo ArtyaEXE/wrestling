@@ -9,6 +9,7 @@
 #include <tuple>
 
 #include "game/held_controls.h"
+#include "game/ropes.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -281,27 +282,36 @@ void wres_get_but_val_down(gsp_t *c) { wres_val(c, get_but_val_down, P::DRN_BUTD
 void wres_get_stick_val_down(gsp_t *c) { wres_val(c, get_stick_val_down, P::DRN_JOYDT); }
 void wres_get_stick_val_up(gsp_t *c) { wres_val(c, get_stick_val_up, P::DRN_JOYUT); }
 
-// a6 = a vertical line table (z range, then x per z), a13 -> a0 = the line's x at his z (0 outside the range).
-void calc_line_x(gsp_t *c)
+// Sample the line at the wrestler's Z and publish the legacy result and scratch registers.
+uint32_t calc_line_x_for(gsp_t *c, uint32_t line, uint32_t wrestler)
 {
-    uint32_t *r = c->r;
-    r[A1] = load(c, r[A13] + P::OBJ_ZPOSINT);
-    r[A0] = load(c, r[A6] + 0x30);
-    gsp_sub(c, r[A1], r[A0], 0);
+    auto &r = c->r;
+    const auto z = load(c, wrestler + P::OBJ_ZPOSINT);
+    const auto bottom = load(c, line + 0x30);
+    r[A1] = z;
+    r[A0] = bottom;
+    gsp_sub(c, z, bottom, 0);
     if (!(!(c->n ^ c->v) && !c->z)) {  // not below its range
-        r[A0] = load(c, r[A6] + 0x10);
-        r[A1] = gsp_sub(c, r[A1], r[A0], 0);
+        const auto top = load(c, line + 0x10);
+        const auto distance = gsp_sub(c, z, top, 0);
+        r[A0] = top;
+        r[A1] = distance;
         if (!(c->n ^ c->v)) {
             hit(p_line_in);
-            r[A1] = gsp_add(c, gsp_sll(c, r[A1], 4), r[A6], 0);
-            r[A0] = load(c, r[A1] + 0x40);
-            return;
+            const auto row = gsp_add(c, gsp_sll(c, distance, 4), line, 0);
+            const auto x = load(c, row + 0x40);
+            r[A1] = row;
+            r[A0] = x;
+            return x;
         }
     }
     hit(p_line_out);
     r[A0] = 0;
     c->z = 1;
+    return 0;
 }
+
+void calc_line_x(gsp_t *c) { calc_line_x_for(c, c->r[A6], c->r[A13]); }
 
 // a13 -> a0 = x of the nearer side rope at his z (a6 kept).
 void get_rope_x(gsp_t *c)

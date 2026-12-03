@@ -24,7 +24,7 @@ constexpr struct { int16_t count, threshold; } comparisons[] = {
     {-32768, 32767}, {32767, -32768}, {-32768, -32768}, {32767, 32767},
     {-10, -10}, {-9, -10}, {-11, -10}, {-1, 0}, {0, -1}, {0, 0}, {1, 1}, {21, 22},
 };
-constexpr unsigned conditional_branches[] = {29, 45, 70, 72, 83, 88, 89, 90, 91, 119, 120};
+constexpr unsigned conditional_branches[] = {29, 45, 70, 72, 74, 75, 83, 88, 89, 90, 91, 119, 120};
 constexpr unsigned continuations[] = {0, 1, 17, 25, 32, 43, 47, 60, 61, 62, 118};
 constexpr unsigned held_orientation[] = {82, 85, 106, 109, 112, 129};
 }
@@ -36,9 +36,15 @@ int check_state()
     namespace P = eq::plyr;
     namespace N = eq::anim;
     namespace L = eq::lifebar_asm;
+    namespace G = eq::game;
+    namespace R = eq::ring;
+    namespace RP = eq::ropes_asm;
     machine::Machine orig, port;
     std::string error;
     if (!orig.init("../../xlat",error) || !port.init("../../xlat",error)) return 2;
+    gsp_ram = orig.ram.data();
+    const SymbolLookup lookup = [&](const char *name) { return orig.symbol(name); };
+    if (!initialize_ring_lines(&orig.cpu, {lookup, error})) return 2;
     const auto initial = orig.ram;
     unsigned cases = 0, waits = 0, branches = 0, bytes = 0, children = 0, video_landings = 0, missing_victims = 0;
     unsigned pin_timer_writes = 0, skipped_announcers = 0;
@@ -49,7 +55,7 @@ int check_state()
     for (unsigned id : {26,55,105,66,0,9,42,47,54,72,124,125,19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115,
                         5,12,15,16,21,49,51,58,97,104,107,127,128,29,45,70,83,88,89,90,91,1,17,32,
                         33,34,50,82,106,109,10,18,68,80,81,113,11,20,28,73,84,
-                        4,6,7,14,98,99,114,117})
+                        4,6,7,14,98,99,114,117,35,37,41,74,75,77})
     for (unsigned mask = 0; mask < 96; ++mask) {
         const bool continuation = std::find(std::begin(continuations), std::end(continuations), id)
                                   != std::end(continuations);
@@ -114,11 +120,8 @@ int check_state()
                 wr_word(&c,sym("PCNT"),129);
                 wr_word(&c,fighter+P::FOOT_PCNT,129-elapsed[mask%8]);
             }
-            if (id == 55) {
+            if (id == 55)
                 wr_word(&c,sym("reduce_bog"),mask&8);
-                for (unsigned side=0;side<4;++side)
-                    wr_long(&c,sym("front_rproc")+32*side,opponent+(side+1)*eq::mproc::SPRCSIZ);
-            }
             if (id == 66) {
                 // A single target and no first-hit award isolate the two damage-selection windows.
                 wr_word(&c,fighter+P::PLYRNUM,0);
@@ -169,8 +172,6 @@ int check_state()
             wr_long(&c,sym("switches_down"),mask&4 ? 0xfedc3217u : 0);
             wr_long(&c,sym("switches_down")+32,mask&8 ? 0x5132712fu : 0);
             if (id==87) wr_long(&c,sym("FREE"),opponent+eq::mproc::SPRCSIZ);
-            if (id==36 && (mask&2)) for (unsigned side=0;side<4;++side)
-                wr_long(&c,sym("front_rproc")+32*side,opponent+(side+1)*eq::mproc::SPRCSIZ);
             if ((id == 15 || id == 16) && (mask & 8))
                 wr_word(&c, fighter + P::ANIMODE, rd_word(&c, fighter + P::ANIMODE) | N::MODE_NOGRAVITY);
             if (id == 21 || id == 125) {
@@ -277,8 +278,8 @@ int check_state()
                 constexpr uint16_t counters[] = {0, 1, 9, 0x7fff, 0x8000, 0xffff};
                 wr_word(&c, fighter + P::RPT_COUNT, counters[mask / 16]);
             }
-            constexpr uint16_t repeats[] = {0, 1, 7, 0xffff, 0xffee, 0x8000};
-            const auto repeat = repeats[mask / 16];
+            constexpr uint16_t repeat_limits[] = {0, 1, 7, 0xffff, 0xffee, 0x8000};
+            const auto repeat = repeat_limits[mask / 16];
             const auto initial_random = rd_long(&c, sym("RAND"));
             const auto queue_first = sym("ANNOUNCE_QUEUE"), queue_end = sym("EOF_ANNOUNCE_QUEUE");
             const auto queue_next = mask & 64 ? queue_end - 16 : queue_first + 32;
@@ -291,6 +292,31 @@ int check_state()
                 wr_long(&c, sym("CURRENT_ANN_QUEUE"), mask & 16 ? queue_first : queue_next);
                 for (const char *speaker : {"vincedur", "randydur", "howarddur"})
                     wr_word(&c, sym(speaker), mask & 32 ? 35 : 0);
+            }
+            const auto ring_center = R::RING_X_CENTER << 16;
+            constexpr int32_t rope_offsets[] = {-0x18000, 0x8000, 0, 0x18000};
+            const auto rope_x = ring_center + rope_offsets[(mask >> 2) & 3];
+            const auto rope_index = (mask & 8) ? 1u : 0u;
+            const auto rope_depth = (mask & 16) ? G::RZ_NORM : G::RZ_HIGH;
+            std::array<uint32_t, 4> rope_processes{};
+            const bool has_ropes = id == 35 || id == 36 || id == 37 || id == 41 || id == 55 || id == 77;
+            if (has_ropes) {
+                for (unsigned side = 0; side < rope_processes.size(); ++side) {
+                    rope_processes[side] = mask & 64 && id != 41 ? 0 : opponent + (side + 1) * eq::mproc::SPRCSIZ;
+                    wr_long(&c, sym("front_rproc") + side * 32, rope_processes[side]);
+                }
+                wr_long(&c, fighter + P::OBJ_XPOS, rope_x);
+                wr_long(&c, fighter + P::OBJ_ZPOS, (R::RING_TOP + (mask & 8 ? 136 : 15)) << 16);
+                if (id == 41) {
+                    for (unsigned side : {G::ROPE_LEFT, G::ROPE_RIGHT}) {
+                        const auto track = rope_processes[side] + RP::PDBLKSTART + rope_index * RP::PDBLKSIZ;
+                        const auto piece = image + (side + 1) * 512;
+                        wr_long(&c, track, piece);
+                        wr_long(&c, track + RP::PD_OBJ2, piece + 256);
+                        wr_word(&c, piece + eq::display::OZPOS, 0x346 + side);
+                        wr_word(&c, piece + 256 + eq::display::OZPOS, 0x779);
+                    }
+                }
             }
             constexpr int16_t attack_durations[] = {0, -1, -32768, 1, 94, 32767};
             const auto duration = attack_durations[mask / 16];
@@ -332,6 +358,32 @@ int check_state()
             case 18: wide(0x79ca1234u + mask); word(mask & 16 ? 0xfffau : 8u); break;
             case 20: word(mask & 32 ? 34 : 2); break;
             case 28: word(mask * 11); break;
+            case 35: case 37: word(mask & 16 ? 0xffffu : 3u); break;
+            case 41: word(rope_index); word(rope_depth); break;
+            case 74: case 75: {
+                const auto direction = mask % 3;
+                const bool use_opponent = mask & 4;
+                const bool right = mask & 8;
+                const bool outside = mask & 32;
+                const auto distance = mask & 16 ? 11u : 10u;
+                const auto target = use_opponent ? opponent : fighter;
+                const auto line = sym(right ? "vln_right_rope" : "vln_left_rope");
+                const auto top = rd_word(&c, line + 0x10);
+                const auto row = mask % 13;
+                const auto x = rd_word(&c, line + 0x40 + 16 * row);
+                wr_word(&c, fighter + P::OBJ_ZPOSINT, top + row);
+                wr_word(&c, opponent + P::OBJ_ZPOSINT, 0);
+                wr_word(&c, fighter + P::INRING, outside);
+                wr_word(&c, fighter + P::OBJ_XPOSINT, right ? R::RING_TOP_LEFT : R::RING_TOP_RIGHT);
+                const bool face_right = direction == 1 ? !right : right;
+                wr_word(&c, target + P::FACING_DIR, face_right ? G::MOVE_RIGHT : G::MOVE_LEFT);
+                wr_word(&c, target + P::OBJ_XPOSINT, x + distance);
+                word(direction | (use_opponent ? 0x100u : 0u));
+                word(10);
+                wide(alternate);
+                expected_branch = !outside && ((distance == 10) == (id == 74));
+                break;
+            }
             case 98: word(repeat); break;
             case 117: word(word_value); word(static_cast<uint16_t>(duration)); break;
             case 29: case 45:
@@ -491,6 +543,30 @@ int check_state()
             }
             if (id == 117 && gsp_rd(&c, fighter + P::ATTACK_TIME, 16) != ((tick + (duration > 0 ? duration : 30)) & 0xffffu))
                 return 1;
+            if (id == 41) {
+                const auto side = (mask & 4) ? G::ROPE_RIGHT : G::ROPE_LEFT;
+                for (unsigned bank : {G::ROPE_LEFT, G::ROPE_RIGHT}) {
+                    const auto object = image + (bank + 1) * 512 + 256;
+                    const auto expected = bank != side ? 0x779u : rope_depth == G::RZ_HIGH ? 0x15a9u : 0x346u + bank;
+                    if (rd_word(&c, object + eq::display::OZPOS) != expected) return 1;
+                }
+            }
+            if (has_ropes && id != 41 && !(mask & 64)) {
+                const auto side = (rope_x >> 16) > R::RING_X_CENTER ? G::ROPE_RIGHT : G::ROPE_LEFT;
+                unsigned expected = 1u << side;
+                if (id == 77) expected |= 1u << G::ROPE_BACK;
+                if (id == 36) expected = mask & 1 ? 0 : (1u << G::ROPE_BACK) |
+                                                       (1u << (mask & 8 ? G::ROPE_LEFT : G::ROPE_RIGHT));
+                if (id == 55) expected = mask & 9 ? 0 : 0xf;
+                unsigned woke = 0;
+                const auto wake = sym("new_command_wake");
+                for (unsigned bank = 0; bank < rope_processes.size(); ++bank)
+                    if (rd_long(&c, rope_processes[bank] + eq::mproc::PWAKE) == wake) woke |= 1u << bank;
+                if (woke != expected) {
+                    std::fprintf(stderr, "animation %u mask %u woke rope banks %x, expected %x\n", id, mask, woke, expected);
+                    return 1;
+                }
+            }
             if (m==&orig) {
                 const auto saved = rd_long(&c, command_pc);
                 if (saved == script) wait_outcomes[id][(mask & 2) != 0] |= 1;

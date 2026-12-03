@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "../sound_writes.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
 #include <array>
@@ -9,6 +10,7 @@ using namespace wwf;
 using namespace game;
 using Priorities = std::array<uint32_t, 4>;
 using Event = std::array<uint32_t, 11>;
+constexpr const char *channel_priorities[] = {"chan1pri", "chan2pri", "chan3pri", "chan4pri"};
 struct Events { std::vector<Event> writes; std::vector<std::array<uint32_t, 4>> errors; };
 Events *observed;
 
@@ -23,6 +25,55 @@ int diagnostic(gsp_t *c)
 {
     // BADTRAP saved two registers and called ERRORLOG after the trap stacked the interrupted PC and status.
     observed->errors.push_back({c->r[A1], c->r[A2], c->r[SP], rd_long(c, c->r[SP] + 128)});
+    return 0;
+}
+
+int check_bell_start(machine::Machine &ref, machine::Machine &port)
+{
+    const auto initial = ref.ram;
+    std::string error;
+    // Each free channel, a tie between occupied channels, a rejected sound and mute.
+    constexpr unsigned channels[] = {1, 2, 3, 4, 1, 0, 0};
+    for (unsigned scenario = 0; scenario < std::size(channels); ++scenario) {
+        const auto expected = channels[scenario];
+        sound_bench::Output output[2];
+        for (auto *m : {&ref, &port}) {
+            gsp_native_clear();
+            m->ram = initial;
+            gsp_ram = m->ram.data();
+            auto &c = m->cpu;
+            const auto sym = [&](const char *name) { return m->symbol(name); };
+            if (m == &port && !register_sound_effects(sym, error)) return 2;
+            gsp_set_st(&c, 0x30);
+            c.r[SP] = eq::sys::STCKST;
+            c.r[A3] = 0;
+            c.r[A13] = sym("SPRCSTR");
+            auto &traffic = output[m == &port];
+            traffic.attach(*m);
+            sound_bench::prepare(*m);
+            constexpr uint32_t bell = 0xb1;
+            const auto priority = gsp_rd(&c, sym("triple_sndtab") + bell * 32, 16) >> 8;
+            for (unsigned i = 0; i < std::size(channel_priorities); ++i) {
+                const auto occupied = scenario == 4 ? priority : priority + 1;
+                wr_word(&c, sym(channel_priorities[i]), i == scenario ? 0 : occupied);
+            }
+            wr_word(&c, sym("SOUNDSUP"), scenario == 6);
+            const auto stop = sym("PRCSLP");
+            const auto entry = sym("ring_bell");
+            const auto wake = sym("DCSSOUND::ring_bell.wake1");
+            if (!entry || !stop || !wake) return 2;
+            if (!gsp_run_until(&c, entry, stop) || c.pc != stop || c.r[SP] != eq::sys::STCKST - 32 ||
+                rd_long(&c, c.r[SP]) != wake || c.r[A0] != eq::display::TSEC / 3 ||
+                c.r[A14] != expected || rd_word(&c, c.r[A13] + eq::mproc::PDATA) != expected ||
+                traffic.writes.size() != (expected ? 2u : 0u)) {
+                std::fprintf(stderr, "bell scenario %u build %u expected channel %u, got %u\n",
+                             scenario, m == &port, expected, c.r[A14]);
+                return 1;
+            }
+        }
+        if (output[0].writes != output[1].writes) return 1;
+    }
+    std::printf("%zu bell starts matched the selected channel, sound bytes and first wake\n", std::size(channels));
     return 0;
 }
 }
@@ -45,6 +96,7 @@ int check_allocation()
     auto compare = [&](const char *name, uint32_t id, unsigned mode, const Priorities &priorities, unsigned seed,
                        bool hook = true) {
         Events events[2];
+        constexpr uint32_t stack_seed = 0x42ea7100;
         for (auto *m : {&a, &b}) {
             auto sym = [&](const char *s) { return m->symbol(s); };
             gsp_native_clear(); gsp_ram = m->ram.data(); auto &c = m->cpu;
@@ -59,8 +111,10 @@ int check_allocation()
             wr_long(&c, sym("_sound_addr"), eq::sys::SOUND);
             wr_long(&c, sym("_soundirq_addr"), eq::sys::SOUNDIRQ);
             unsigned index = 0;
-            for (auto key : {"chan1pri", "chan2pri", "chan3pri", "chan4pri"})
+            for (auto key : channel_priorities)
                 wr_word(&c, sym(key), priorities[index++]);
+            if (!hook) for (unsigned i = 0; i < 7; ++i)
+                wr_long(&c, eq::sys::STCKST - (i + 2) * 32, stack_seed + i);
             observed = &events[m == &b]; m->user = &c; m->sound_byte = sound;
             if (m == &b && !register_sound_effects(sym, error)) return 2;
             if (hook && !gsp_native_register(sym("ERRORLOG"), 1, diagnostic, "capture trap 29")) return 2;
@@ -68,7 +122,18 @@ int check_allocation()
             const auto traps = c.traps, dispatches = c.sync_dispatches;
             if (!call(&c, entry)) return m == &a ? 2 : 1;
             if (m == &b && !gsp_native_find(entry)->calls) return 2;
-            if (!hook && (c.traps != traps + 1 || (m == &b && c.sync_dispatches != dispatches + 1))) return 1;
+            if (!hook) {
+                if (c.traps != traps + bool(mode & 4) || (m == &b && c.sync_dispatches != dispatches + 1)) return 1;
+                // In the muted reference path the trap can leave its frame in the unused sound slots.
+                const bool check_slots = m == &b || (mode & 6) != 6;
+                for (unsigned i = 0; check_slots && i < 7; ++i) {
+                    const auto expected = (m == &b || (mode & 2)) ? stack_seed + i : c.r[A0 + i];
+                    if (rd_long(&c, eq::sys::STCKST - (i + 2) * 32) != expected) {
+                        std::fprintf(stderr, "effect save slot %u changed in build %u, mode %u\n", i, m == &b, mode);
+                        return 1;
+                    }
+                }
+            }
         }
         if (!machine_comparison::same(a, b) || events[0].writes != events[1].writes ||
             events[0].errors != events[1].errors || a.cmos != b.cmos ||
@@ -119,8 +184,8 @@ int check_allocation()
     for (auto name : {"table_sound", "BLOCK_WOOSH"})
         for (unsigned mode = 0; mode < 8; ++mode)
             if (int rc = compare(name, playable, mode, {}, 3)) return rc;
-    for (unsigned mode : {4u, 5u, 6u, 7u})
+    for (unsigned mode = 0; mode < 8; ++mode)
         if (int rc = compare("triple_sound", playable, mode, {}, 0, false)) return rc;
     std::printf("%u effect calls, %u sound board writes and %u diagnostic traps matched\n", cases, writes, diagnostics);
-    return writes && diagnostics ? 0 : 2;
+    return writes && diagnostics ? check_bell_start(a, b) : 2;
 }

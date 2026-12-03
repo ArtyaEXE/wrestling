@@ -4,6 +4,7 @@
 #include "game/lockup.h"
 #include "game/sound_port.h"
 #include "xlat/eq.h"
+#include <algorithm>
 #include <array>
 
 namespace wwf::game {
@@ -141,9 +142,14 @@ bool play_effect(gsp_t *c, uint32_t diagnostic, LeapHeight *leap_height = nullpt
     } else {
         accepted = true;
         r[A14] = 0;
-        for (int reg : {A0, A1, A2, A3, A4, A5, A6}) gsp_push(c, r[reg]);
+        constexpr uint32_t register_count = A6 - A0 + 1;
+        std::array<uint32_t, register_count> saved;
+        std::copy_n(r + A0, saved.size(), saved.begin());
+        // SNDSND still runs at the original depth visible to the sound-board interface.
+        r[SP] -= register_count * 32;
         if (!allocate_effect(c, accepted)) return false;
-        for (int reg : {A6, A5, A4, A3, A2, A1, A0}) r[reg] = gsp_pop(c);
+        r[SP] += register_count * 32;
+        std::copy(saved.begin(), saved.end(), r + A0);
     }
     if (!accepted) { r[A14] = 0; c->z = 1; }
     c->c = accepted;

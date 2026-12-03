@@ -61,18 +61,31 @@ int install_lambdas(unsigned i, gsp *cpu) {
     gsp_native_register_entry(4, [](auto *c) { return c->r[12]; }, "generic");
     return local(cpu);
 }
+template<int Slot> int slot_read(gsp *c) { return c->r[Slot]; }
+template<> int slot_read<5>(gsp *c) { return c->r[19]; }
+template<int Slot> int wrapper(gsp *c) { return slot_read<Slot>(c); }
+template<class T> int overloaded(gsp *c) { return c->r[20]; }
+template<class T> int overloaded(int) { return 0; }
+void install_templates(unsigned i) {
+    Callback const table[] = {slot_read<2>, slot_read<3>, slot_read<5>, overloaded<int>};
+    gsp_native_register_entry(0, table[i], "some concrete instances");
+    gsp_native_register_entry(1, wrapper<4>, "direct instance");
+}
 """, encoding='utf8')
     out=run([build/'autonomy-ast.exe', ROOT, shutil.which('clang-cl',path=env['PATH']), '/std:c++17', '/TP', fixture],
             capture_output=True,text=True,env=env).stdout
-    assert out.count('\tstack-register\t15\t')==1 and '\tregister-index\t4\t' not in out
     assert '\tcall\tgsp_call\t' not in out
     rows = [line.split('\t') for line in out.splitlines()]
-    callbacks = [(row[1], row[6]) for row in rows if row[5] == 'registered-callback' and row[6] != 'lambda']
+    assert [(row[5], row[6]) for row in rows if row[3] == 'read' and row[5].endswith('-register')] == [
+        ('stack-register', '15')]
+    assert not any(row[3] == 'read' and row[5] == 'register-index' for row in rows)
+    callbacks = [(row[1], row[6]) for row in rows if row[5] == 'registered-callback' and
+                 row[3] in ('install', 'install_table')]
     assert callbacks == [('10', 'first'), ('12', 'first'), ('12', 'second'),
                          ('21', 'second'), ('22', 'first'), ('22', 'second'), ('28', 'first'),
                          ('31', 'first'), ('31', 'second')], callbacks
     unresolved = [row[1] for row in rows if row[5] == 'unresolved-registration']
-    assert unresolved == ['14', '15', '24', '28', '35', '37', '49'], unresolved
+    assert unresolved == ['14', '15', '24', '28', '35', '37', '49', '59'], unresolved
     # Each registered closure owns its own register access. The ordinary local
     # lambda still has a direct edge to the same operator() that owns its body.
     lambdas = [row for row in rows if row[5] == 'registered-callback' and row[6] == 'lambda']
@@ -83,6 +96,13 @@ int install_lambdas(unsigned i, gsp *cpu) {
     local, = [row for row in rows if row[5:7] == ['call', 'operator()'] and row[3] == 'install_lambdas']
     assert not any(key == local[4] and reg in ('7', '8', '9', '10', '11') for key, reg in reads)
     assert (local[7], '11') in reads
+    template_targets = [row for row in rows if row[3] == 'install_templates' and row[5] == 'registered-callback']
+    table_keys = {row[7] for row in template_targets if row[1] == '59'}
+    assert len(table_keys) == 3, template_targets
+    assert {reg for key, reg in reads if key in table_keys} == {'2', '3', '19'}
+    wrapper, = [row for row in template_targets if row[6] == 'wrapper']
+    wrapped_read, = [row for row in rows if row[4] == wrapper[7] and row[5:7] == ['call','slot_read']]
+    assert (wrapped_read[7], '4') in reads
 
 
 def check_registration_paths():

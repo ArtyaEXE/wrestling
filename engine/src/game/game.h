@@ -204,6 +204,8 @@ void update_getup_timer(gsp_t *c);
 void wrestler_veladd(gsp_t *c);      // wrestler.cpp
 bool animate_wrestler1(gsp_t *c);
 bool animate_wrestler2(gsp_t *c);
+enum class AnimationStart { restart, if_changed };
+bool start_fighter_animation(gsp_t *c, uint32_t wrestler, uint32_t script, AnimationStart start);
 bool change_anim1(gsp_t *c);         // A0: the script
 bool change_anim1a(gsp_t *c);
 bool change_anim2(gsp_t *c);

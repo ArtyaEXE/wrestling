@@ -219,7 +219,7 @@ target_compile_definitions(bench_getup_meter PRIVATE WWF_BENCH_IMAGES="${bench_i
 
 module_bench(animation_checks conditions)
 module_bench(rare_animation state motion)
-module_bench(animation_routes spinslam callback_sounds)
+module_bench(animation_routes spinslam callback_sounds fighter_start)
 target_sources(bench_rare_animation PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 
 module_bench(secret_actions actions)

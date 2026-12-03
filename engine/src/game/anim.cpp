@@ -103,6 +103,24 @@ enum class Ran { Done, Handler };  // the script reached a frame (or returned) /
 // (nothing done yet: A0 its address, A4 after the command)
 enum class Next { Cmd1, Cmd, Exit };
 
+// Cursor in the game's bit-addressed animation data. Commands can advance it or branch.
+struct AnimationCursor {
+    uint32_t wrestler, slot, pc;
+
+    uint32_t word(gsp_t *c)
+    {
+        const auto value = rd_word(c, pc);
+        pc += 16;
+        return value;
+    }
+    uint32_t addr(gsp_t *c)
+    {
+        const auto value = rd_long(c, pc);
+        pc += 32;
+        return value;
+    }
+};
+
 void save_pc(gsp_t *c) { wr_long(c, c->r[A10] + kPc, c->r[A4]); }
 uint32_t arg_word(gsp_t *c)
 {
@@ -133,23 +151,22 @@ Next ani_repeat(gsp_t *c)
     return Next::Cmd1;
 }
 // 2 (mode bits): the animation's mode; some status flags cleared; a wrestler asleep (KO'd) is woken.
-Next ani_setmode(gsp_t *c)
+void ani_setmode(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    wr_word(c, r[A10] + kMode, r[A0] = arg_word(c));
-    save_pc(c);
-    r[A14] = rd_long(c, r[A13] + P::STATUS_FLAGS) & ~P::SF_CLEAR_BITS;
-    wr_long(c, r[A13] + P::STATUS_FLAGS, r[A14]);
-    if ((r[A14] = field(c, M::PTIME)) != 0) set_field(c, M::PTIME, r[A14] = 1);
-    return Next::Cmd;
+    const auto mode = anim.word(c);
+    wr_word(c, anim.slot + kMode, mode);
+    const auto flags = rd_long(c, anim.wrestler + P::STATUS_FLAGS);
+    wr_long(c, anim.wrestler + P::STATUS_FLAGS, flags & ~P::SF_CLEAR_BITS);
+    const auto asleep = rd_word(c, anim.wrestler + M::PTIME);
+    if (asleep) wr_word(c, anim.wrestler + M::PTIME, 1);
+    c->r[A0] = mode;
+    c->r[A14] = asleep ? 1 : 0;
 }
 // 3: no velocity.
-Next ani_zerovels(gsp_t *c)
+void ani_zerovels(gsp_t *c, AnimationCursor &anim)
 {
+    for (auto offset : {P::OBJ_XVEL, P::OBJ_YVEL, P::OBJ_ZVEL}) wr_long(c, anim.wrestler + offset, 0);
     c->r[A0] = 0;
-    for (uint32_t f : {P::OBJ_XVEL, P::OBJ_YVEL, P::OBJ_ZVEL}) wr_long(c, c->r[A13] + f, 0);
-    save_pc(c);
-    return Next::Cmd1;
 }
 // 4 (mode): the wrestler's mode (not a dead one's); into a head hold, no getup meter for 9 s (unless it is held off
 // longer already).
@@ -497,11 +514,11 @@ Next ani_end(gsp_t *c)
     return Next::Exit;
 }
 // 38 (speed): ANI_SPEED (100h normal).
-Next ani_setspeed(gsp_t *c)
+void ani_setspeed(gsp_t *c, AnimationCursor &anim)
 {
-    set_field(c, P::ANI_SPEED, c->r[A0] = arg_word(c));
-    save_pc(c);
-    return Next::Cmd1;
+    const auto speed = anim.word(c);
+    wr_word(c, anim.wrestler + P::ANI_SPEED, speed);
+    c->r[A0] = speed;
 }
 // 12: the image flips.
 Next ani_xflip(gsp_t *c)
@@ -650,11 +667,11 @@ Next ani_offset(gsp_t *c)
     return Next::Cmd1;
 }
 // 27: faces the opponent's way (NEW_FACING_DIR).
-Next ani_setfacing(gsp_t *c)
+void ani_setfacing(gsp_t *c, AnimationCursor &anim)
 {
-    set_field(c, P::FACING_DIR, c->r[A0] = field(c, P::NEW_FACING_DIR));
-    save_pc(c);
-    return Next::Cmd1;
+    const auto facing = rd_word(c, anim.wrestler + P::NEW_FACING_DIR);
+    wr_word(c, anim.wrestler + P::FACING_DIR, facing);
+    c->r[A0] = facing;
 }
 // 33 / 34: faces up / down, left or right as the image is flipped.
 Next face(gsp_t *c, uint32_t right, uint32_t left)
@@ -668,25 +685,24 @@ Next face(gsp_t *c, uint32_t right, uint32_t left)
 Next ani_faceup(gsp_t *c) { return face(c, G::MOVE_UP_RIGHT, G::MOVE_UP_LEFT); }
 Next ani_facedown(gsp_t *c) { return face(c, G::MOVE_DOWN_RIGHT, G::MOVE_DOWN_LEFT); }
 // 95: the image flipped unless it faces right.
-Next ani_set_wrestler_xflip(gsp_t *c)
+void ani_set_wrestler_xflip(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    const bool right = ((r[A14] = field(c, P::FACING_DIR)) >> G::PLAYER_RIGHT_BIT) & 1;
-    r[A14] = field(c, P::OBJ_CONTROL);
-    set_field(c, P::OBJ_CONTROL, r[A14] = right ? r[A14] & ~D::M_FLIPH : r[A14] | D::M_FLIPH);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto right = rd_word(c, anim.wrestler + P::FACING_DIR) & (1u << G::PLAYER_RIGHT_BIT);
+    const auto flags = rd_word(c, anim.wrestler + P::OBJ_CONTROL);
+    const auto flipped = right ? flags & ~D::M_FLIPH : flags | D::M_FLIPH;
+    wr_word(c, anim.wrestler + P::OBJ_CONTROL, flipped);
+    c->r[A14] = flipped;
 }
 // 71 (buttons, script): there if all those buttons are down.
-Next ani_ifbuttons(gsp_t *c)
+void ani_ifbuttons(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A0] = field(c, P::BUT_VAL_CUR);
-    r[A1] = arg_word(c);
-    r[A2] = arg_long(c);
-    if ((r[A0] &= r[A1]) == r[A1]) r[A4] = r[A2];
-    save_pc(c);
-    return Next::Cmd1;
+    const auto mask = anim.word(c);
+    const auto target = anim.addr(c);
+    const auto pressed = rd_word(c, anim.wrestler + P::BUT_VAL_CUR) & mask;
+    if (pressed == mask) anim.pc = target;
+    c->r[A0] = pressed;
+    c->r[A1] = mask;
+    c->r[A2] = target;
 }
 // 107 (field, long): a long into one of the wrestler's fields.
 Next ani_setlong(gsp_t *c)
@@ -2162,8 +2178,14 @@ Next ani_waithitany(gsp_t *c)
 
 using Command = Next (*)(gsp_t *);
 struct CommandEntry {
-    Command fn;
-    Probe *probe;
+    using CursorCommand = void (*)(gsp_t *, AnimationCursor &);
+    Command fn = nullptr;
+    CursorCommand direct = nullptr;
+    Probe *probe = nullptr;
+
+    CommandEntry() = default;
+    CommandEntry(Command legacy, Probe *p) : fn(legacy), probe(p) {}
+    CommandEntry(CursorCommand handler, Probe *p) : direct(handler), probe(p) {}
 };
 #define CMD_AS(n, name, fn) {n, CommandEntry{fn, new Probe("anim (C++): command " #name)}}
 #define CMD(n, f) CMD_AS(n, f, f)
@@ -2218,44 +2240,58 @@ void fill_commands()
     for (const auto &[n, e] : kCommands) command_table[n] = e;
 }
 
-// The script from A4 (the animation at A10) until a frame or a command not rewritten yet. That one: its handler in
-// A0 (and the original's registers); the caller runs it.
-Ran read_script(gsp_t *c)
+// The cursor drives the stream. Remaining register-based effects receive their original
+// call depth only while they run (random draws and process creation can observe SP).
+Ran read_script(gsp_t *c, AnimationCursor anim, unsigned callback_slots = 0)
 {
-    uint32_t *r = c->r;
+    auto &r = c->r;
     for (;;) {
-        r[A0] = rd_word(c, r[A4]);
-        r[A4] += 16;
-        if (s32(r[A0]) <= 0) {
-            const uint32_t n = r[A0] & 0xFF;
-            if (r[A0]) r[A0] = rd_long(c, gsp_add(c, A.commands, 32 * n, 0));
-            GSP_NZ(c, r[A0]);
-            c->v = 0;
-            if (const CommandEntry &e = command_table[n]; e.fn) {
-                hit(*e.probe);
-                switch (e.fn(c)) {
-                case Next::Cmd1: continue;
-                case Next::Cmd: r[A4] = rd_long(c, r[A10] + kPc); continue;
-                case Next::Exit: return Ran::Done;
-                }
+        const auto word = anim.word(c);
+        if (s32(word) <= 0) {
+            const auto n = word & 0xff;
+            const auto &entry = command_table[n];
+            if (entry.direct) {
+                hit(*entry.probe);
+                entry.direct(c, anim);
+                wr_long(c, anim.slot + kPc, anim.pc);
+                continue;
             }
-            hit(r[A0] == 0 ? p_zip : p_command);
-            return Ran::Handler;
+            // Only a register-based command consumes the original handler address and flags.
+            r[A0] = word ? rd_long(c, gsp_add(c, A.commands, 32 * n, 0)) : 0;
+            set_result_flags(c, r[A0]);
+            r[A4] = anim.pc;
+            r[A10] = anim.slot;
+            r[A13] = anim.wrestler;
+            if (!entry.fn) {
+                hit(r[A0] == 0 ? p_zip : p_command);
+                return Ran::Handler;
+            }
+            hit(*entry.probe);
+            r[SP] -= callback_slots * 32;
+            const auto next = entry.fn(c);
+            r[SP] += callback_slots * 32;
+            if (next == Next::Exit) return Ran::Done;
+            anim = {r[A13], r[A10], next == Next::Cmd ? rd_long(c, r[A10] + kPc) : r[A4]};
+            continue;
         }
+
         hit(p_frame);
-        r[A1] = rd_word(c, r[A13] + P::ANI_SPEED);
-        gsp_mpyu(c, A0, A1);
-        r[A1] = gsp_srl(c, r[A1], 8);
-        r[A14] = rd_word(c, A.hyper_speed_on);
-        // SRL A14,A1: a register's shift right is by its negation - hyper speed (1) shifts by 31: every frame 0 ticks
-        r[A1] = gsp_srl(c, r[A1], (0u - r[A14]) & 31);
-        wr_word(c, r[A10] + kCount, r[A1]);
-        r[A0] = rd_long(c, r[A4]);  // the multi-image object
-        r[A4] += 32;
-        r[A0] = gsp_ld(c,r[A0],1);
-        set_result_flags(c,r[A0]);
-        wr_long(c, r[A10] + kFrame, r[A0]);
-        wr_long(c, r[A10] + kPc, r[A4]);
+        const auto speed = rd_word(c, anim.wrestler + P::ANI_SPEED);
+        const auto ticks = (gsp_zext(word, c->fs[1]) * speed) >> 8;
+        const auto hyper = rd_word(c, A.hyper_speed_on);
+        const auto shift = (0u - hyper) & 31;
+        const auto duration = ticks >> shift;
+        wr_word(c, anim.slot + kCount, duration);
+        const auto image = gsp_ld(c, anim.addr(c), 1);
+        wr_long(c, anim.slot + kFrame, image);
+        wr_long(c, anim.slot + kPc, anim.pc);
+
+        r[A0] = image;
+        r[A1] = duration;
+        r[A4] = anim.pc;
+        r[A14] = hyper;
+        c->c = shift ? (ticks >> (shift - 1)) & 1 : 0;
+        set_result_flags(c, image);
         return Ran::Done;
     }
 }
@@ -2285,7 +2321,7 @@ bool animate(gsp_t *c)
     Ran ran;
     {
         const Frame f(c);  // the script runs in animate's frame (what its commands call is that deep)
-        ran = read_script(c);
+        ran = read_script(c, {c->r[A13], c->r[A10], c->r[A4]});
     }
     if (ran == Ran::Done) return !c->stop;
     const uint32_t h = handler_of(c);
@@ -2307,7 +2343,7 @@ int run_in_machine(gsp_t *c, bool reload, bool tick)
 {
     if (tick && !due(c)) return returns(c);
     if (reload) c->r[A4] = rd_long(c, c->r[A10] + kPc);
-    if (read_script(c) == Ran::Done) return returns(c);
+    if (read_script(c, {c->r[A13], c->r[A10], c->r[A4]}) == Ran::Done) return returns(c);
     c->pc = handler_of(c);
     return 1;
 }
@@ -2316,39 +2352,39 @@ int at_animate(gsp_t *c) { return run_in_machine(c, true, true); }
 int at_next_command(gsp_t *c) { return run_in_machine(c, true, false); }
 int at_next_command1(gsp_t *c) { return run_in_machine(c, false, false); }
 
-// A new script for an animation (A0: the script): pc at its start, the mode cleared, its first frame now.
-bool start_script(gsp_t *c, uint32_t mode_field)
+bool begin_animation(gsp_t *c, uint32_t wrestler, uint32_t field, uint32_t script,
+                     AnimationStart start, unsigned caller_slots)
 {
-    hit(p_switch);
-    uint32_t *r = c->r;
-    const uint32_t f = r[A13] + mode_field;
-    wr_long(c, f + kBase, r[A0]);
-    wr_long(c, f + kPc, r[A0]);
-    r[A0] = 0;
-    wr_word(c, f + kMode, 0);
-    r[A0] = 1;
-    wr_word(c, f + kCount, 1);
-    if (mode_field == P::ANIMODE) {  // the primary one: gravity back to normal
-        r[A0] = G::GRAVITY;
-        wr_long(c, r[A13] + P::OBJ_GRAVITY, r[A0]);
-    }
-    const Frame f2(c);  // CALLR animate_wrestler1/2
-    return animate_one(c, mode_field);
-}
-
-// change_anim1/2: the script unless it is already running (an ended one restarts).
-bool change_anim(gsp_t *c, uint32_t mode_field)
-{
-    uint32_t *r = c->r;
-    const uint32_t f = r[A13] + mode_field;
-    if (!(((r[A2] = rd_word(c, f + kMode)) >> N::MODE_END_BIT) & 1)) {
-        r[A2] = rd_long(c, f + kBase);
-        if (r[A2] == r[A0]) {
+    auto &r = c->r;
+    const auto slot = wrestler + field;
+    if (start == AnimationStart::if_changed) {
+        r[A2] = rd_word(c, slot + kMode);
+        if (!(r[A2] & N::MODE_END) && (r[A2] = rd_long(c, slot + kBase)) == script) {
             hit(p_same);
+            // A caller can branch on the equality comparison even when the script is kept.
+            set_result_flags(c, 0);
+            c->c = 0;
+            r[A0] = script;
             return true;
         }
     }
-    return start_script(c, mode_field);
+    hit(p_switch);
+    wr_long(c, slot + kBase, script);
+    wr_long(c, slot + kPc, script);
+    wr_word(c, slot + kMode, 0);
+    if (field == P::ANIMODE) wr_long(c, wrestler + P::OBJ_GRAVITY, G::GRAVITY);
+    // Starting the first tick consumes the initial count of one immediately.
+    hit(p_tick);
+    wr_word(c, slot + kCount, 0);
+    const auto a4 = r[A4], a10 = r[A10];
+    // animate_wrestler, its two saved registers and animate's own call.
+    const unsigned slots = caller_slots + 4;
+    const auto ran = read_script(c, {wrestler, slot, script}, slots);
+    const bool ok = ran == Ran::Done ? !c->stop : call(c, handler_of(c), {}, slots);
+    r[A4] = a4;
+    r[A10] = a10;
+    set_result_flags(c, a4);
+    return ok;
 }
 
 template <bool (*F)(gsp_t *)>
@@ -2359,6 +2395,14 @@ int entry(gsp_t *c)
 }
 
 }  // namespace
+
+bool start_fighter_animation(gsp_t *c, uint32_t wrestler, uint32_t script, AnimationStart start)
+{
+    const auto owner = c->r[A13];
+    const bool ok = begin_animation(c, wrestler, P::ANIMODE, script, start, 1);
+    c->r[A13] = owner;
+    return ok;
+}
 
 bool finish_flung_run(gsp_t *c) { return finish_run(c); }
 
@@ -2375,10 +2419,10 @@ bool animate_wrestler(gsp_t *c)
 }
 bool animate_wrestler1(gsp_t *c) { return animate_one(c, P::ANIMODE); }
 bool animate_wrestler2(gsp_t *c) { return animate_one(c, P::ANIMODE2); }
-bool change_anim1(gsp_t *c) { return change_anim(c, P::ANIMODE); }
-bool change_anim1a(gsp_t *c) { return start_script(c, P::ANIMODE); }
-bool change_anim2(gsp_t *c) { return change_anim(c, P::ANIMODE2); }
-bool change_anim2a(gsp_t *c) { return start_script(c, P::ANIMODE2); }
+bool change_anim1(gsp_t *c) { return begin_animation(c, c->r[A13], P::ANIMODE, c->r[A0], AnimationStart::if_changed, 0); }
+bool change_anim1a(gsp_t *c) { return begin_animation(c, c->r[A13], P::ANIMODE, c->r[A0], AnimationStart::restart, 0); }
+bool change_anim2(gsp_t *c) { return begin_animation(c, c->r[A13], P::ANIMODE2, c->r[A0], AnimationStart::if_changed, 0); }
+bool change_anim2a(gsp_t *c) { return begin_animation(c, c->r[A13], P::ANIMODE2, c->r[A0], AnimationStart::restart, 0); }
 
 bool register_anim(const SymbolLookup &sym, std::string &error)
 {

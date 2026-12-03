@@ -348,13 +348,18 @@ bool hit_gutpush(gsp_t *c)
 
 
 // FACE24TBL tbl: a0 = the wrestler's "2" entry, or the "4" one when he does not face up (a14 = FACING_DIR).
+uint32_t facing_script(gsp_t *c, uint32_t wrestler, uint32_t table)
+{
+    const auto id = rd_word(c, wrestler + P::WRESTLERNUM);
+    const auto facing = rd_word(c, wrestler + P::FACING_DIR);
+    c->r[A14] = facing;
+    const auto side = facing & (1u << eq::game::MOVE_UP_BIT) ? 0u : 32u;
+    return rd_long(c, table + id * 64 + side);
+}
+
 uint32_t face24tbl(gsp_t *c, uint32_t table)
 {
-    auto &r = c->r;
-    r[A0] = my(c, P::WRESTLERNUM) << 6;
-    r[A14] = my(c, P::FACING_DIR);
-    if (!((r[A14] >> eq::game::MOVE_UP_BIT) & 1)) r[A0] += 32;
-    return r[A0] = rd_long(c, table + r[A0]);
+    return c->r[A0] = facing_script(c, c->r[A13], table);
 }
 
 // SETMODE NORMAL unless his life is gone (GETLIFE / jrz).
@@ -982,8 +987,9 @@ bool block_hit_flail_r(gsp_t *c)
 bool fall_back_away(gsp_t *c, uint32_t speed)
 {
     native::hit(p_fall_back);
-    facetbl(c, a.fall_back_tbl);
-    if (!anim1a(c) || !collis_off(c)) return false;
+    const auto wrestler = c->r[A13];
+    const auto script = rd_long(c, a.fall_back_tbl + rd_word(c, wrestler + P::WRESTLERNUM) * 32);
+    if (!start_fighter_animation(c, wrestler, script, AnimationStart::restart) || !collis_off(c)) return false;
     away_x(c, speed);
     return true;
 }
@@ -1021,16 +1027,18 @@ bool face_strike(gsp_t *c, combat::FaceStrike strike)
         wr_word(c, r[A13] + P::CONSECUTIVE_HITS, reaction.streak);
         r[A0] = gsp_sub(c, previous + 1, 6, 0);
     }
+    const auto victim = r[A13];
+    uint32_t script;
     if (reaction.animation == combat::PunchAnimation::lose_balance) {
         native::hit(p_sixth);
-        facetbl(c, a.punch_losebal_tbl);
+        script = rd_long(c, a.punch_losebal_tbl + rd_word(c, victim + P::WRESTLERNUM) * 32);
     } else {
         const bool headbutt = reaction.animation == combat::PunchAnimation::head_hit2;
         if (headbutt) native::hit(p_headbutt);
         const auto table = headbutt ? a.head_hit2_tbl : a.head_hit_tbl;
-        face24tbl(c, table);
+        script = facing_script(c, victim, table);
     }
-    return anim1a(c) && collis_off(c);
+    return start_fighter_animation(c, victim, script, AnimationStart::restart) && collis_off(c);
 }
 
 bool hit_punch(gsp_t *c) { return face_strike(c, combat::FaceStrike::punch); }

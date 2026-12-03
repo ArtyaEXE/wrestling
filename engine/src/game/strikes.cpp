@@ -177,23 +177,23 @@ void set_move_mode(gsp_t *c, uint32_t mode)
 
 bool start_move_animation(gsp_t *c, MoveAnimation animation)
 {
-    auto &r = c->r;
-    if (animation.reverse) {  // FACE24
-        r[A14] = rd_word(c, r[A13] + P::FACING_DIR);
-        r[A0] = animation.forward;
-        c->z = !((r[A14] >> G::MOVE_UP_BIT) & 1);
+    const auto wrestler = c->r[A13];
+    auto script = animation.forward;
+    if (animation.reverse) {
+        const auto facing = rd_word(c, wrestler + P::FACING_DIR);
+        c->r[A14] = facing;
+        c->z = !(facing & (1u << G::MOVE_UP_BIT));
         if (c->z) {
             hit(p_face4);
-            r[A0] = animation.reverse;
+            script = animation.reverse;
         }
     } else {
         hit(p_plain);
-        r[A0] = animation.forward;
-        nz(c, r[A0]);
+        nz(c, script);
     }
-    const Frame f(c);
     if (!animation.restart) hit(p_anim1);
-    return animation.restart ? change_anim1a(c) : change_anim1(c);
+    const auto start = animation.restart ? AnimationStart::restart : AnimationStart::if_changed;
+    return start_fighter_animation(c, wrestler, script, start);
 }
 
 bool play_move_cue(gsp_t *c, MoveSound sound)

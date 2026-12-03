@@ -1,0 +1,73 @@
+#include "../machine_compare.h"
+#include "../process_pool.h"
+
+namespace wwf::game { bool register_anim(const SymbolLookup &, std::string &); }
+
+int check_fighter_start()
+{
+    using namespace wwf;
+    using namespace game;
+    namespace P = eq::plyr;
+    machine::Machine reference, native;
+    std::string error;
+    if (!reference.init("../../xlat", error) || !native.init("../../xlat", error)) return 2;
+    const auto initial_ram = reference.ram;
+    const auto caller = reference.symbol("SPRCSTR"), fighter = caller + eq::mproc::SPRCSIZ;
+    constexpr uint32_t old_frame = 0xbadc0de;
+    enum class Trial { restart, same, ended, different };
+    unsigned cases = 0;
+    for (const auto *name : {"und_2_butt_anim", "und_4_butt_anim", "und_2_punch_anim", "und_4_punch_anim",
+                             "shn_2_head_hit_anim", "shn_4_head_hit_anim", "shn_2_head_hit2_anim", "shn_4_head_hit2_anim"}) {
+        const auto script = reference.symbol(name);
+        if (!script) return 2;
+        for (auto trial : {Trial::restart, Trial::same, Trial::ended, Trial::different}) for (unsigned hyper : {0u, 1u}) {
+            for (auto *m : {&reference, &native}) {
+                m->ram = initial_ram;
+                gsp_ram = m->ram.data();
+                gsp_native_clear();
+                auto &c = m->cpu;
+                auto sym = [&](const char *label) { return m->symbol(label); };
+                gsp_set_st(&c, 0x30);
+                for (auto &reg : c.r) reg = 0;
+                process_bench::reset(&c, sym("PRCSTR"), sym("FREE"), sym("ACTIVE"));
+                wr_long(&c, sym("ACTIVE"), fighter);
+                wr_word(&c, fighter + P::WRESTLERNUM, name[0] == 'u' ? 2 : 4);
+                wr_word(&c, fighter + P::BUT_VAL_CUR, eq::game::PLAYER_PUNCH_VAL);
+                wr_word(&c, fighter + P::NEW_FACING_DIR, eq::game::MOVE_RIGHT);
+                wr_long(&c, fighter + P::WHOHITME, caller);
+                wr_long(&c, fighter + P::ANIBASE, trial == Trial::different ? 0 : script);
+                wr_long(&c, fighter + P::CUR_FRAME, old_frame);
+                wr_word(&c, fighter + P::ANIMODE, trial == Trial::ended ? eq::anim::MODE_END : 0);
+                wr_word(&c, sym("hyper_speed_on"), hyper);
+                c.r[SP] = eq::sys::STCKST;
+                c.r[A4] = c.r[A10] = caller;
+                if (m == &reference) {
+                    c.r[A13] = fighter;
+                    c.r[A0] = script;
+                    if (!call(&c, sym(trial == Trial::restart ? "change_anim1a" : "change_anim1"))) return 2;
+                    if (c.r[A13] != fighter) return 2;
+                    c.r[A13] = caller;  // compare at the C++ caller's boundary
+                } else {
+                    c.r[A13] = caller;
+                    c.r[A0] = sym("ram_lst");
+                    if (!register_anim(sym, error)) return 2;
+                    const auto start = trial == Trial::restart ? AnimationStart::restart : AnimationStart::if_changed;
+                    if (!start_fighter_animation(&c, fighter, script, start)) return 1;
+                }
+                const auto frame = rd_long(&c, fighter + P::CUR_FRAME);
+                if ((trial == Trial::same) != (frame == old_frame) || !frame) {
+                    std::fprintf(stderr, "%s failed to keep or start first frame in trial %u\n", name, unsigned(trial));
+                    return 1;
+                }
+            }
+            if (!machine_comparison::same(reference, native)) {
+                std::fprintf(stderr, "animation start %s trial %u hyper %u differs, ST %08x/%08x\n",
+                             name, unsigned(trial), hyper, gsp_get_st(&reference.cpu), gsp_get_st(&native.cpu));
+                return 1;
+            }
+            ++cases;
+        }
+    }
+    std::printf("%u fighter animation starts matched with independent target and script arguments\n", cases);
+    return 0;
+}

@@ -2,8 +2,56 @@
 from build_env import ROOT, run
 from moves import classify, group, tables, xmoves
 from linked_moves import compare
+from evidence import potential_paths
 import shutil
 import hashlib
+
+
+def check_ast(build, env):
+    fixture=build/'audit-negative.cpp'
+    fixture.write_text("""\
+struct gsp { int r[32]; }; struct Image { int r[32]; };
+int read(gsp *c, Image *image) { auto &regs=c->r; return regs[15]+image->r[4]; }
+const char *text="c->r[SP]"; // gsp_call(c, address)
+using Callback = int (*)(gsp *);
+int first(gsp *); int second(gsp *);
+extern "C" int gsp_native_register_entry(unsigned, Callback, const char *);
+extern "C" int gsp_native_register(unsigned, int, Callback, const char *);
+namespace other { int gsp_native_register_entry(unsigned, Callback, const char *); }
+void install(bool choose, Callback incoming) {
+    gsp_native_register_entry(0, first, "direct");
+    Callback const fixed = choose ? &first : second;
+    gsp_native_register(1, 1, fixed, "both");
+    Callback mutable_slot = first;
+    gsp_native_register_entry(2, mutable_slot, "mutable");
+    gsp_native_register_entry(3, choose ? first : incoming, "unknown branch");
+    other::gsp_native_register_entry(4, second, "unrelated");
+}
+""", encoding='utf8')
+    out=run([build/'autonomy-ast.exe', ROOT, shutil.which('clang-cl',path=env['PATH']), '/TP', fixture],
+            capture_output=True,text=True,env=env).stdout
+    assert out.count('\tstack-register\t15\t')==1 and '\tregister-index\t4\t' not in out
+    assert '\tcall\tgsp_call\t' not in out
+    rows = [line.split('\t') for line in out.splitlines()]
+    callbacks = [(row[1], row[6]) for row in rows if row[5] == 'registered-callback']
+    assert callbacks == [('10', 'first'), ('12', 'first'), ('12', 'second')], callbacks
+    assert [row[1] for row in rows if row[5] == 'unresolved-registration'] == ['14', '15']
+
+
+def check_registration_paths():
+    report = {'sites': [
+        dict(family='registered-callback', usr='install', callee_usr='callback', location='test.cpp:8',
+             status='possible'),
+        dict(family='unresolved-registration', usr='install', callee_usr='', location='test.cpp:9',
+             status='unknown'),
+        dict(family='registered-callback', usr='unused_installer', callee_usr='unused', location='test.cpp:12',
+             status='possible'),
+    ]}
+    potential_paths(report, {'main'}, {'main': {('install', 'install')}, 'callback': {('leaf', 'leaf')}})
+    assert report['potential_registration_edges'] == {'callback': 'test.cpp:8'}
+    assert report['potential_call_parents'] == {'main': None, 'install': 'main',
+                                               'callback': 'install', 'leaf': 'callback'}
+    assert report['sites'][1]['status'] == 'unknown'
 
 
 def tests(build, env, report):
@@ -15,15 +63,8 @@ def tests(build, env, report):
     assert pattern('JCC','123')==pattern('JCC','456')
     assert pattern('JCC','123')!=pattern('JUMP','123')
     assert pattern('LD','123')!=pattern('LD','456')
-    # No game edit. Parse this temporary fixture with the same libclang executable.
-    fixture=build/'audit-negative.cpp'
-    fixture.write_text('struct gsp { int r[32]; }; struct Image { int r[32]; };\n'
-                       'int read(gsp *c, Image *image) { auto &regs=c->r; return regs[15]+image->r[4]; }\n'
-                       'const char *text="c->r[SP]"; // stack and Frame and gsp_call(c, address)\n')
-    out=run([build/'autonomy-ast.exe', ROOT, shutil.which('clang-cl',path=env['PATH']), '/TP', fixture],
-            capture_output=True,text=True,env=env).stdout
-    assert out.count('\tstack-register\t15\t')==1 and '\tregister-index\t4\t' not in out
-    assert '\tcall\tgsp_call\t' not in out
+    check_ast(build, env)
+    check_registration_paths()
     programs=tables((build/'xlat/moves.inc').read_text())
     address=next(iter(programs))
     owner,rep,body,offset=programs[address]
@@ -43,6 +84,7 @@ def tests(build, env, report):
         assert w['location'].endswith('animation_motion.cpp:146:39')
         assert any(n>0 and not any(report['scenarios'][s]['counters'].values()) for s,n in w['hits'])
         assert any(k.startswith('c:@F@main') and v is None for k,v in report['potential_call_parents'].items())
-    return ['typed alias and unrelated member/comment/string', 'decoder and rule boundaries',
+    return ['typed alias and unrelated member/comment/string', 'native registration targets and potential paths',
+            'decoder and rule boundaries',
             'generated owner mismatch rejected against linked PE', '57 historical address transitions',
             'animation command witness on pinned source']

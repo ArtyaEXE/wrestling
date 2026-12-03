@@ -21,10 +21,9 @@ def git(*args):
     return run(['git',*args],cwd=ROOT,capture_output=True,text=True).stdout.strip()
 
 
-def audit(folder, out):
+def audit(folder, out, check_only=False):
     env=environment()
     folder.mkdir(parents=True,exist_ok=True)
-    out.mkdir(parents=True,exist_ok=True)
     report=dict(schema=1,revision=git('rev-parse','HEAD'),game_tree=git('rev-parse','HEAD:engine/src'),
                 analysis_files_modified=git('status','--porcelain','--','engine/src','tools/xlat').splitlines(),
                 scope='wwf_game Release MSVC; original modules and cabinet-only routes are not player roots',
@@ -65,6 +64,10 @@ def audit(folder, out):
             reference_scenarios=sorted({s for m in ms for s in m['reference_scenarios']}),
             native_entry_scenarios=sorted({s for m in ms for s in m['player_entries']}))
     report['tests']=tests(folder,env,report)
+    if check_only:
+        print('Audit and controls passed.')
+        return
+    out.mkdir(parents=True,exist_ok=True)
     payload=json.dumps(report,ensure_ascii=False,separators=(',',':')).encode('utf8')
     # Keep only complete reports after a successful run.
     for name,data in [('inventory.json.gz',gzip.compress(payload,mtime=0)),('PLAN.md',plan.render(report).encode('utf8'))]:
@@ -78,5 +81,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build',type=Path,default=ROOT/'build/autonomy')
     parser.add_argument('--out',type=Path,default=ROOT/'build/autonomy-report')
+    parser.add_argument('--check-only', action='store_true', help='validate without writing report files')
     args=parser.parse_args()
-    audit(args.build.resolve(),args.out.resolve())
+    audit(args.build.resolve(),args.out.resolve(),args.check_only)

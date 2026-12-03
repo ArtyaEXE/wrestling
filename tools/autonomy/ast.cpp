@@ -28,6 +28,41 @@ std::vector<CXCursor> children(CXCursor c) {
     }, &v);
     return v;
 }
+
+// Collect candidate functions only when every arm of the expression can be resolved.
+// A mutable pointer, parameter, call result or memory load can have other writers.
+bool callback_targets(CXCursor expression, std::map<string, string> &targets, unsigned depth = 0)
+{
+    if (clang_Cursor_isNull(expression) || depth == 32) return false;
+    const auto kind = expression.kind;
+    if (kind == CXCursor_DeclRefExpr) {
+        auto declaration = clang_getCursorReferenced(expression);
+        if (declaration.kind == CXCursor_FunctionDecl) {
+            const auto key = id(declaration);
+            if (key.empty()) return false;
+            targets.emplace(key, name(declaration));
+            return true;
+        }
+        auto type = clang_getCanonicalType(clang_getCursorType(declaration));
+        if (declaration.kind == CXCursor_VarDecl && type.kind == CXType_Pointer &&
+            clang_isConstQualifiedType(type)) {
+            auto definition = clang_getCursorDefinition(declaration);
+            if (definition.kind == CXCursor_VarDecl)
+                return callback_targets(clang_Cursor_getVarDeclInitializer(definition), targets, depth + 1);
+        }
+        return false;
+    }
+    const auto operands = children(expression);
+    if (kind == CXCursor_ConditionalOperator && operands.size() == 3)
+        return callback_targets(operands[1], targets, depth + 1) &&
+               callback_targets(operands[2], targets, depth + 1);
+    if (operands.size() == 1 &&
+        (kind == CXCursor_ParenExpr || kind == CXCursor_UnexposedExpr ||
+         (kind == CXCursor_UnaryOperator && clang_getCursorUnaryOperatorKind(expression) == CXUnaryOperator_AddrOf)))
+        return callback_targets(operands.front(), targets, depth + 1);
+    return false;
+}
+
 struct Scan {
     fs::path root;
     std::map<CXFile,string> paths;
@@ -93,6 +128,19 @@ struct Scan {
                         k==CXCursor_Constructor || k==CXCursor_Destructor || k==CXCursor_ConversionFunction;
             if (k==CXCursor_CXXMethod && clang_CXXMethod_isVirtual(ref)) direct=false;
             emit(direct ? "call" : "indirect-call", name(ref), id(ref));
+            const auto callee = id(ref);
+            int argument = -1;
+            if (callee == "c:@F@gsp_native_register_entry") argument = 1;
+            if (callee == "c:@F@gsp_native_register") argument = 2;
+            if (argument >= 0 && clang_Cursor_getNumArguments(c) > argument) {
+                const auto callback = clang_Cursor_getArgument(c, argument);
+                std::map<string, string> targets;
+                if (callback_targets(callback, targets)) {
+                    for (const auto &[target, function] : targets) emit("registered-callback", function, target);
+                } else {
+                    emit("unresolved-registration", name(ref));
+                }
+            }
         }
         for (auto child:v) walk(child,owner,key);
     }

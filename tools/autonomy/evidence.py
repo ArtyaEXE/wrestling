@@ -101,16 +101,33 @@ def witnesses(report,obs,edges):
     roots.update(key for key in edges if re.match(r'^c:@F@(main|SDL_main|WinMain)(?:#|$)', key))
     for site in report['sites']:
         if site['owner'] in ('main','SDL_main','WinMain') and site['usr']: roots.add(site['usr'])
+    potential_paths(report, roots, edges)
+
+
+def potential_paths(report, roots, edges):
+    registrations = defaultdict(list)
+    for site in report['sites']:
+        if site['family'] == 'registered-callback':
+            registrations[site['usr']].append(site)
     parents={r:None for r in roots}
+    registration_edges = {}
     queue=deque(sorted(roots))
     while queue:
         key=queue.popleft()
         for target,_ in sorted(edges.get(key,())):
             if target not in parents: parents[target]=key; queue.append(target)
+        for site in registrations[key]:
+            target = site['callee_usr']
+            if target in parents:
+                continue
+            parents[target] = key
+            registration_edges[target] = site['location']
+            queue.append(target)
     report['potential_call_parents']=parents
+    report['potential_registration_edges'] = registration_edges
     for site in report['sites']:
-        if site['usr'] in parents and site['status']!='confirmed':
-            site['evidence']='potential static call chain (potential_call_parents); includes guarded calls'
+        if site['usr'] in parents and site['status'] == 'possible':
+            site['path_basis'] = 'potential_call_parents; potential_registration_edges mark indirect entry via the registry'
 
 
 def indirect(report,obs,asm,build):

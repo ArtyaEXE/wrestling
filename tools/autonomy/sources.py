@@ -128,13 +128,19 @@ def analyze(build, env, report):
                     if detail in known_tables and path.endswith('/moves.inc'): continue
                     family='unclassified-array'
                 source = f'{path}:{ln}:{col}'
-                site = (source,key,family,detail)
+                site = (source,key,family,detail,target)
                 if site in unique: continue
-                status = 'unknown' if family in ('other-gsp-member','unclassified-array','indirect-call') else 'possible'
+                status = 'unknown' if family in ('other-gsp-member','unclassified-array','indirect-call',
+                                                'unresolved-registration') else 'possible'
                 unique[site] = dict(location=source, owner=owner, usr=key, family=family, operand=detail,
                                     status=status, evidence=f'typed AST in selected object {obj}; path to this site unresolved')
-                if family in ('compatibility-call-or-jump','dispatch-or-fallback','indirect-call'):
+                if family in ('compatibility-call-or-jump','dispatch-or-fallback','indirect-call',
+                              'registered-callback','unresolved-registration'):
                     unique[site]['callee_usr']=target
+                if family == 'registered-callback':
+                    unique[site]['evidence'] = 'typed function pointer passed to native registration'
+                if family == 'unresolved-registration':
+                    unique[site]['evidence'] = 'native registration target needs additional data-flow analysis'
     report['generated_includes']=sorted(generated)
     for p in sorted(generated):
         if not p.endswith(('/moves.inc','/eq.h')):

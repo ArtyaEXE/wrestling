@@ -37,7 +37,7 @@ def scenarios(directory, report):
     return dict(reference=refs,player=player,commands=commands)
 
 
-def motion_cursor_route(report, command, hits, edges, memory=('gsp_rd', 'gsp_wr')):
+def cursor_memory_route(report, command, hits, edges, memory=('gsp_rd', 'gsp_wr')):
     """Follow the cursor callback through the AST down to fixed-width memory I/O."""
     roots = [key for key in edges if f'@F@{command}#' in key and 'AnimationCursor' in key]
     if len(roots) != 1:
@@ -77,7 +77,7 @@ def witnesses(report,obs,edges):
                                     (39,'ani_leapatpos',None,None)]:
         if f'CMD({code}, {cmd})' in anim:
             try:
-                evidence = motion_cursor_route(report, cmd, obs['commands'].get(cmd, []), edges)
+                evidence = cursor_memory_route(report, cmd, obs['commands'].get(cmd, []), edges)
                 if code == 96:
                     report['slide_cursor'] = evidence
                 else:
@@ -104,18 +104,24 @@ def witnesses(report,obs,edges):
             site.update(status='confirmed',evidence='command probe + unconditional typed read before first branch',
                         scenarios=[s for s,n in hits],path=path)
             observed.append(site['usr'])
-    velocity = {}
-    for code, cmd in [(13, 'ani_bounce'), (23, 'ani_min_yvel'), (24, 'ani_attachvel'),
-                      (40, 'ani_zero_xzvels'), (48, 'ani_set_zvel'), (110, 'ani_setoppvels')]:
-        if f'CMD({code}, {cmd})' not in anim:
-            continue
-        memory = ('gsp_wr',) if code == 40 else ('gsp_rd', 'gsp_wr')
-        try:
-            velocity[cmd] = motion_cursor_route(report, cmd, obs['commands'].get(cmd, []), edges, memory)
-        except ValueError as changed:
-            report['gaps'].append(dict(location='engine/src/game/anim.cpp', reason=str(changed)))
-    if velocity:
-        report['velocity_cursors'] = velocity
+    groups = {
+        'velocity_cursors': [(13, 'ani_bounce'), (23, 'ani_min_yvel'), (24, 'ani_attachvel'),
+                             (40, 'ani_zero_xzvels'), (48, 'ani_set_zvel'), (110, 'ani_setoppvels')],
+        'state_cursors': [(5, 'ani_set_yvel'), (12, 'ani_xflip'), (15, 'ani_gravity_on'), (16, 'ani_gravity_off'),
+                          (21, 'ani_offset'), (49, 'ani_checkword'), (51, 'ani_setword'), (54, 'ani_clr_stars'),
+                          (58, 'ani_clr_status'), (97, 'ani_clr_butcount'), (104, 'ani_safe_time'), (107, 'ani_setlong'),
+                          (125, 'ani_ground'), (127, 'ani_scroll_ctrl'), (128, 'ani_clear_climb'), (130, 'ani_setflag')],
+    }
+    for group, commands in groups.items():
+        for code, cmd in commands:
+            if f'CMD({code}, {cmd})' not in anim:
+                continue
+            memory = ('gsp_wr',) if code in (40, 54, 97, 128) else ('gsp_rd', 'gsp_wr')
+            try:
+                evidence = cursor_memory_route(report, cmd, obs['commands'].get(cmd, []), edges, memory)
+                report.setdefault(group, {})[cmd] = evidence
+            except ValueError as changed:
+                report['gaps'].append(dict(location='engine/src/game/anim.cpp', reason=str(changed)))
     # Distinguish a potential (possibly guarded) static call chain from an execution witness.
     roots=set(observed)
     # An entry point need not contain a machine access itself. Keep callers

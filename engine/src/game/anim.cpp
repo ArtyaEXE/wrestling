@@ -196,11 +196,10 @@ Next ani_setplyrmode(gsp_t *c)
     return Next::Cmd1;
 }
 // 5 (long): the y velocity.
-Next ani_set_yvel(gsp_t *c)
+bool ani_set_yvel(gsp_t *c, AnimationCursor &anim)
 {
-    wr_long(c, c->r[A13] + P::OBJ_YVEL, c->r[A0] = arg_long(c));
-    save_pc(c);
-    return Next::Cmd1;
+    wr_long(c, anim.wrestler + P::OBJ_YVEL, anim.addr(c));
+    return true;
 }
 // 6 (attack mode, x offset and y offset, width and height): an attack starts - hits checked (MODE_CHECKHIT), none
 // counted yet (MODE_STATUS); its box, 80 deep around the wrestler.
@@ -524,11 +523,11 @@ bool ani_setspeed(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 12: the image flips.
-Next ani_xflip(gsp_t *c)
+bool ani_xflip(gsp_t *c, AnimationCursor &anim)
 {
-    set_field(c, P::OBJ_CONTROL, c->r[A0] = field(c, P::OBJ_CONTROL) ^ D::M_FLIPH);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto control = anim.wrestler + P::OBJ_CONTROL;
+    wr_word(c, control, gsp_rd(c, control, 16) ^ D::M_FLIPH);
+    return true;
 }
 // 17 (script): on from there.
 Next ani_goto(gsp_t *c)
@@ -609,17 +608,17 @@ bool ani_friction(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 15 / 16: gravity on / off.
-Next ani_gravity_on(gsp_t *c)
+bool ani_gravity_on(gsp_t *c, AnimationCursor &anim)
 {
-    set_field(c, P::ANIMODE, c->r[A0] = field(c, P::ANIMODE) & ~N::MODE_NOGRAVITY);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto mode = anim.wrestler + P::ANIMODE;
+    wr_word(c, mode, gsp_rd(c, mode, 16) & ~N::MODE_NOGRAVITY);
+    return true;
 }
-Next ani_gravity_off(gsp_t *c)
+bool ani_gravity_off(gsp_t *c, AnimationCursor &anim)
 {
-    set_field(c, P::ANIMODE, c->r[A0] = field(c, P::ANIMODE) | N::MODE_NOGRAVITY);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto mode = anim.wrestler + P::ANIMODE;
+    wr_word(c, mode, gsp_rd(c, mode, 16) | N::MODE_NOGRAVITY);
+    return true;
 }
 
 // 11: wait for the ground - falling and down on it (or, kept attached, the one held is: unless a ghost): a small
@@ -653,19 +652,23 @@ wait:
     return Next::Exit;
 }
 // 21 (x, y, z): moved by an offset (x by the facing; the scroll follows y).
-Next ani_offset(gsp_t *c)
+bool ani_offset(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A1] = arg_word(c);
-    if (!(((r[A0] = field(c, P::FACING_DIR)) >> G::MOVE_RIGHT_BIT) & 1)) r[A1] = 0u - r[A1];
-    set_field(c, P::OBJ_XPOSINT, r[A0] = field(c, P::OBJ_XPOSINT) + r[A1]);
-    r[A1] = arg_word(c);
-    set_field(c, P::OBJ_YPOSINT, r[A0] = field(c, P::OBJ_YPOSINT) + r[A1]);
-    set_field(c, P::SCROLL_Y, r[A0] = field(c, P::SCROLL_Y) - r[A1]);
-    r[A1] = arg_word(c);
-    set_field(c, P::OBJ_ZPOSINT, r[A0] = field(c, P::OBJ_ZPOSINT) + r[A1]);
-    save_pc(c);
-    return Next::Cmd1;
+    auto dx = anim.unsigned_word(c);
+    if (!(gsp_rd(c, anim.wrestler + P::FACING_DIR, 16) & G::MOVE_RIGHT)) dx = 0u - dx;
+    const auto x = anim.wrestler + P::OBJ_XPOSINT;
+    wr_word(c, x, gsp_rd(c, x, 16) + dx);
+
+    const auto dy = anim.unsigned_word(c);
+    const auto y = anim.wrestler + P::OBJ_YPOSINT;
+    const auto scroll = anim.wrestler + P::SCROLL_Y;
+    wr_word(c, y, gsp_rd(c, y, 16) + dy);
+    wr_word(c, scroll, gsp_rd(c, scroll, 16) - dy);
+
+    const auto dz = anim.unsigned_word(c);
+    const auto z = anim.wrestler + P::OBJ_ZPOSINT;
+    wr_word(c, z, gsp_rd(c, z, 16) + dz);
+    return true;
 }
 // 27: faces the opponent's way (NEW_FACING_DIR).
 bool ani_setfacing(gsp_t *c, AnimationCursor &anim)
@@ -709,15 +712,17 @@ bool ani_ifbuttons(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 107 (field, long): a long into one of the wrestler's fields.
-Next ani_setlong(gsp_t *c)
+bool ani_setlong(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A14] = r[A4] + 48;
-    wr_long(c, r[A10] + kPc, r[A14]);
-    r[A0] = rd_word(c, r[A4]) + r[A13];
-    r[A1] = rd_long(c, r[A4] + 16);
-    wr_long(c, r[A0], r[A1]);
-    return Next::Cmd;
+    const auto args = anim.pc;
+    const auto saved_pc = anim.slot + kPc;
+    wr_long(c, saved_pc, args + 48);
+    const auto offset = static_cast<int16_t>(anim.unsigned_word(c));
+    const auto value = anim.addr(c);
+    wr_long(c, anim.wrestler + offset, value);
+    // The destination can overlap the saved cursor itself.
+    anim.pc = rd_long(c, saved_pc);
+    return true;
 }
 // 83 (script): there if the last hit was blocked.
 Next ani_ifblocked(gsp_t *c)
@@ -729,15 +734,13 @@ Next ani_ifblocked(gsp_t *c)
     return Next::Cmd1;
 }
 // 97: the button press counts cleared.
-Next ani_clr_butcount(gsp_t *c)
+bool ani_clr_butcount(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    save_pc(c);
-    r[A14] = 0;
-    wr_long(c, r[A13] + P::PUNCHB_COUNT, 0);
-    wr_long(c, r[A13] + P::SPUNCHB_COUNT, 0);
-    set_field(c, P::SKICKB_COUNT, 0);
-    return Next::Cmd;
+    wr_long(c, anim.slot + kPc, anim.pc);
+    wr_long(c, anim.wrestler + P::PUNCHB_COUNT, 0);
+    wr_long(c, anim.wrestler + P::SPUNCHB_COUNT, 0);
+    wr_word(c, anim.wrestler + P::SKICKB_COUNT, 0);
+    return true;
 }
 // 89 (button count field, count, script): there if that button was pressed fewer times.
 Next ani_if_butcount_lt(gsp_t *c)
@@ -983,40 +986,37 @@ Next ani_clr_damage(gsp_t *c)
     return Next::Cmd1;
 }
 // 54: no dizziness stars.
-Next ani_clr_stars(gsp_t *c)
+bool ani_clr_stars(gsp_t *c, AnimationCursor &anim)
 {
-    set_field(c, P::STARS_FLAG, c->r[A0] = 0);
-    save_pc(c);
-    return Next::Cmd1;
+    wr_word(c, anim.wrestler + P::STARS_FLAG, 0);
+    return true;
 }
 // 58: no hit landed (MODE_STATUS off).
-Next ani_clr_status(gsp_t *c)
+bool ani_clr_status(gsp_t *c, AnimationCursor &anim)
 {
-    set_field(c, P::ANIMODE, c->r[A1] = field(c, P::ANIMODE) & ~N::MODE_STATUS);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto mode = anim.wrestler + P::ANIMODE;
+    wr_word(c, mode, gsp_rd(c, mode, 16) & ~N::MODE_STATUS);
+    return true;
 }
 // 125: on the ground.
-Next ani_ground(gsp_t *c)
+bool ani_ground(gsp_t *c, AnimationCursor &anim)
 {
-    set_field(c, P::OBJ_YPOSINT, c->r[A0] = field(c, P::GROUND_Y));
-    save_pc(c);
-    return Next::Cmd1;
+    const auto floor = gsp_rd(c, anim.wrestler + P::GROUND_Y, 16);
+    wr_word(c, anim.wrestler + P::OBJ_YPOSINT, floor);
+    return true;
 }
 // 128: not climbing through the ropes; safe a tick.
-Next ani_clear_climb(gsp_t *c)
+bool ani_clear_climb(gsp_t *c, AnimationCursor &anim)
 {
-    set_field(c, P::CLIMBING_THRU, c->r[A14] = 0);
-    set_field(c, P::SAFE_TIME, c->r[A14] = 1);
-    save_pc(c);
-    return Next::Cmd1;
+    wr_word(c, anim.wrestler + P::CLIMBING_THRU, 0);
+    wr_word(c, anim.wrestler + P::SAFE_TIME, 1);
+    return true;
 }
 // 104 (ticks): safe from hits so long.
-Next ani_safe_time(gsp_t *c)
+bool ani_safe_time(gsp_t *c, AnimationCursor &anim)
 {
-    set_field(c, P::SAFE_TIME, c->r[A0] = arg_word(c));
-    save_pc(c);
-    return Next::Cmd1;
+    wr_word(c, anim.wrestler + P::SAFE_TIME, anim.unsigned_word(c));
+    return true;
 }
 
 // 50 (facing): faces that way (left and right swapped when the image is flipped).
@@ -1030,25 +1030,22 @@ Next ani_face(gsp_t *c)
     return Next::Cmd;
 }
 // 49 (field): MODE_STATUS set if that word of the wrestler's is not 0, cleared if it is.
-Next ani_checkword(gsp_t *c)
+bool ani_checkword(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A0] = arg_word(c);
-    save_pc(c);
-    const bool set = (r[A0] = rd_word(c, r[A13] + r[A0])) != 0;
-    r[A0] = field(c, P::ANIMODE);
-    set_field(c, P::ANIMODE, r[A0] = set ? r[A0] | N::MODE_STATUS : r[A0] & ~N::MODE_STATUS);
-    return Next::Cmd;
+    const auto offset = static_cast<int16_t>(anim.unsigned_word(c));
+    wr_long(c, anim.slot + kPc, anim.pc);
+    const bool set = gsp_rd(c, anim.wrestler + offset, 16) != 0;
+    const auto mode = anim.wrestler + P::ANIMODE;
+    const auto value = gsp_rd(c, mode, 16);
+    wr_word(c, mode, set ? value | N::MODE_STATUS : value & ~N::MODE_STATUS);
+    return true;
 }
 // 51 (field, value): a word of the wrestler's.
-Next ani_setword(gsp_t *c)
+bool ani_setword(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A0] = arg_word(c) + r[A13];
-    r[A1] = arg_word(c);
-    wr_word(c, r[A0], r[A1]);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto offset = static_cast<int16_t>(anim.unsigned_word(c));
+    wr_word(c, anim.wrestler + offset, anim.unsigned_word(c));
+    return true;
 }
 // 72 (script): there if the last hit was not blocked.
 Next ani_ifnohitblock(gsp_t *c)
@@ -1292,13 +1289,14 @@ Next ani_draw_name(gsp_t *c)
     return Next::Cmd1;
 }
 // 127 (y, negative: kept): the scroll follows the wrestler's SCROLL_Y (M_SCROLL_CTRL).
-Next ani_scroll_ctrl(gsp_t *c)
+bool ani_scroll_ctrl(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    wr_long(c, r[A10] + kPc, r[A14] = r[A4] + 16);
-    if (s32(r[A14] = rd_word(c, r[A4])) >= 0) set_field(c, P::SCROLL_Y, r[A14]);
-    set_field(c, P::STATUS_FLAGS, r[A14] = field(c, P::STATUS_FLAGS) | P::M_SCROLL_CTRL);
-    return Next::Cmd;
+    wr_long(c, anim.slot + kPc, anim.pc + 16);
+    const auto scroll = static_cast<int16_t>(anim.unsigned_word(c));
+    if (scroll >= 0) wr_word(c, anim.wrestler + P::SCROLL_Y, static_cast<uint16_t>(scroll));
+    const auto status = anim.wrestler + P::STATUS_FLAGS;
+    wr_word(c, status, gsp_rd(c, status, 16) | P::M_SCROLL_CTRL);
+    return true;
 }
 // 123: the wrestlers may leave the screen for 80 ticks (allow_offscrn).
 Next ani_set_idiot(gsp_t *c)
@@ -2003,14 +2001,12 @@ Next ani_opp_face(gsp_t *c)
     return Next::Cmd;
 }
 
-Next ani_setflag(gsp_t *c)
+bool ani_setflag(gsp_t *c, AnimationCursor &anim)
 {
-    auto &r = c->r;
-    r[A14] = rd_long(c, r[A13] + P::STATUS_FLAGS);
-    r[A0] = arg_long(c);
-    wr_long(c, r[A13] + P::STATUS_FLAGS, r[A14] |= r[A0]);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto status = anim.wrestler + P::STATUS_FLAGS;
+    const auto previous = rd_long(c, status);
+    wr_long(c, status, previous | anim.addr(c));
+    return true;
 }
 
 Next ani_shakeropes(gsp_t *c)

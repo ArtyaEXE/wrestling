@@ -32,7 +32,8 @@ int check_state()
     const auto initial = orig.ram;
     unsigned cases = 0, waits = 0, branches = 0, bytes = 0, children = 0, video_landings = 0, missing_victims = 0;
     unsigned pin_timer_writes = 0, skipped_announcers = 0;
-    for (unsigned id : {26,55,105,66,0,9,42,47,54,72,124,125,19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115})
+    for (unsigned id : {26,55,105,66,0,9,42,47,54,72,124,125,19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115,
+                        5,12,15,16,21,49,51,58,97,104,107,127,128})
     for (unsigned mask = 0; mask < 96; ++mask) {
         sound_bench::Output output[2];
         std::vector<Diagnostic> diagnostics[2];
@@ -141,11 +142,45 @@ int check_state()
             if (id==87) wr_long(&c,sym("FREE"),opponent+eq::mproc::SPRCSIZ);
             if (id==36 && (mask&2)) for (unsigned side=0;side<4;++side)
                 wr_long(&c,sym("front_rproc")+32*side,opponent+(side+1)*eq::mproc::SPRCSIZ);
+            if ((id == 15 || id == 16) && (mask & 8))
+                wr_word(&c, fighter + P::ANIMODE, rd_word(&c, fighter + P::ANIMODE) | N::MODE_NOGRAVITY);
+            if (id == 21 || id == 125) {
+                wr_long(&c, fighter + P::OBJ_XPOS, 0xfffd8075u);
+                wr_long(&c, fighter + P::OBJ_YPOS, 0x00229876u);
+                wr_long(&c, fighter + P::OBJ_ZPOS, 0x7fffdc12u);
+                wr_word(&c, fighter + P::GROUND_Y, mask & 8 ? 0xfffau : 24u);
+                wr_word(&c, fighter + P::SCROLL_Y, 7);
+            }
+            if (id == 97) {
+                wr_long(&c, fighter + P::PUNCHB_COUNT, 0x56781234);
+                wr_long(&c, fighter + P::SPUNCHB_COUNT, 0xffff5aa5);
+                wr_long(&c, fighter + P::SKICKB_COUNT, 0xa55a0101);
+            }
+            if (id == 104 || id == 128) wr_word(&c, fighter + P::SAFE_TIME, 0x12);
+            if (id == 128) wr_word(&c, fighter + P::CLIMBING_THRU, 0x23);
+            if (id == 127) wr_word(&c, fighter + P::SCROLL_Y, 0x34);
+            const uint32_t field_offset = mask & 8 ? 0u - 16 : P::PLYR_DIZZY_CNT;
+            const uint32_t word_value = mask & 4 ? 0xffeeu : 19u;
+            if (id == 49 || id == 51 || id == 107)
+                wr_long(&c, fighter + field_offset, 0x12340000u | (mask & 1 ? word_value : 0));
             unsigned pos = script;
             auto word = [&](uint32_t value) { wr_word(&c,pos,value); pos += 16; };
             auto wide = [&](uint32_t value) { wr_long(&c,pos,value); pos += 32; };
             word(0x8000 | id);
             switch (id) {
+            case 5: wide(mask & 4 ? 0x80002468u : 0x00031a82u); break;
+            case 21:
+                word(word_value);
+                word(mask & 8 ? 0xfff8u : 11u);
+                word(mask & 16 ? 0x7fffu : 0x8000u);
+                break;
+            case 49: word(field_offset); break;
+            case 51: word(mask & 16 ? command_pc - fighter : field_offset); word(word_value); break;
+            case 104: case 127: word(word_value); break;
+            case 107:
+                word(mask & 16 ? command_pc - fighter : field_offset);
+                wide(mask & 16 ? alternate : 0x6789abcdu);
+                break;
             case 26: word(eq::sound_h::run_snd); break;
             case 55: word(4+(mask>>1)); break;
             case 105: word(P::MODE_RUNNING); break;
@@ -179,6 +214,7 @@ int check_state()
                 wr_word(&c,fighter+P::RPT_COUNT,mask%5 - 2); word(mask%3 - 1); wide(alternate); break;
             case 130: wide(0x80010187u^(mask<<16)); break;
             }
+            const auto after_frame = pos + 48;
             word(5); wide(image); pos=alternate; word(9); wide(image);
             c.r[A4] = script;
             const auto entry = sym("_next_command1");
@@ -195,6 +231,13 @@ int check_state()
             if (!ok || visits != (m==&orig ? 1u : 0u)) {
                 std::fprintf(stderr,"animation %u mask %u visits %u fault %08x\n",id,mask,visits,c.fault_pc);
                 return m==&orig ? 2 : 1;
+            }
+            if ((id == 107 || id == 51) && (mask & 16)) {
+                const auto expected = id == 107 ? alternate + 48 : after_frame;
+                if (rd_long(&c, command_pc) != expected) {
+                    std::fprintf(stderr, "animation %u mask %u wrote the wrong continuation\n", id, mask);
+                    return 1;
+                }
             }
             if (m==&orig) {
                 if (id == 42 && (mask & 1) && !(mask & 24)) {

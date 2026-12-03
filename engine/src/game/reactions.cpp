@@ -1588,6 +1588,7 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
 }
 
 bool react_hit_stuff(gsp_t *c) { return hit_stuff(c); }
+bool react_dead_or_dying(gsp_t *c) { return dead_or_dying(c); }
 bool react_ontbukl(gsp_t *c) { return hit_ontbukl(c); }
 bool react_special(gsp_t *c) { return wrestler_hit_special(c); }
 

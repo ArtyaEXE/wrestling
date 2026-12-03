@@ -16,6 +16,8 @@
 #include "game/progress_ladder.h"
 #include "game/animation_checks.h"
 #include "game/sequence_handlers.h"
+#include "game/coffin_finish.h"
+#include "game/reactions.h"
 #include "game/climb.h"
 #include "game/crowd_tracks.h"
 #include "game/sound_port.h"
@@ -72,6 +74,7 @@ using native::hit;
 Probe p_tick("anim (C++): a tick"), p_frame("anim (C++): a frame"), p_command("anim (C++): a command (original)"),
     p_zip("anim (C++): a no-op"), p_ended("anim (C++): ended"), p_switch("anim (C++): a new script"),
     p_same("anim (C++): the same script: kept"), p_hold("anim (C++): superslave2: holding"),
+    p_code_fallback("ANI_CODE: machine fallback"),
     p_slave("anim (C++): slaveanim: the one held animated"),
     p_immobilize("anim (C++): immobilize: the one hit held"),
     p_combo_start("anim (C++): clear_combo_count: a combo starts"),
@@ -507,7 +510,7 @@ struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 67> callbacks;
+std::array<AnimationCallback, 68> callbacks;
 
 struct {
     uint32_t child, wake, sleep_entry, suicide;
@@ -556,10 +559,14 @@ bool ani_code(gsp_t *c, AnimationCursor &anim)
         ok = run_move(c, target);
     } else if (const auto sequence = sequence_callback(target)) ok = sequence(c);
     else if (const auto pose = ladder_pose_callback(target)) ok = pose(c);
+    else if (const auto coffin = coffin_animation_callback(target)) ok = coffin(c);
     else if (const auto sound = match_sound_action(target)) {
         const Frame frame(c);
         ok = sound(c);
-    } else ok = call(c, target);
+    } else {
+        hit(p_code_fallback);
+        ok = call(c, target);
+    }
     c->r[A10] = restore_register(c);
     if (!ok) return false;
     // Some callbacks deliberately update the owner or the saved continuation.
@@ -2642,6 +2649,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     bind_animation_checks(s);
     bind_sequence_callbacks(s);
     bind_ladder_pose_effects(s);
+    bind_coffin_animation(s);
     bind_match_sound_actions(s);
     bind_held_controls(s);
     bind_process_lists(s);
@@ -2671,6 +2679,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"am_I_dead", invoke_callback<check_dead_mode>, entry<check_dead_mode>},
         {"__blk429#ko_if_drone", invoke_callback<knock_out_drone>, entry<knock_out_drone>},
         {"__blk429#set_pinable_bit", invoke_callback<allow_pin>, entry<allow_pin>},
+        {"__blk503#dead_or_dying", invoke_callback<react_dead_or_dying>},
         {"check_raisearm_bit", invoke_callback<check_victory_pose>, entry<check_victory_pose>},
         {"clear_opp_counts", invoke_callback<clear_held_buttons>, entry<clear_held_buttons>},
         {"DO_EYES", invoke_callback<scatter_eyes>}, {"BROKEN_ARM_BLOOD", invoke_callback<broken_arm_blood>},

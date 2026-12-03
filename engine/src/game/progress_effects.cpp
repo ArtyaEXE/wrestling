@@ -282,7 +282,8 @@ PoseEffect pose(const char *name)
 const PoseEffect poses[] = {
     pose<play<0x41>>("BAM_RISE_SOUND"), pose<start_smoke>("PROGRESS::start_smoke"),
     pose<create_fuji>("CREATE_FUJI"), pose<animate_fuji>("DO_FUJI"),
-    pose<create_urn<false>>("CREATE_URN"), pose<create_water>("CREATE_WATER"),
+    pose<create_urn<false>>("CREATE_URN"), pose<create_urn<true>>("CREATE_URN2"),
+    pose<create_water>("CREATE_WATER"),
 };
 } // namespace
 
@@ -379,7 +380,6 @@ bool register_progress_effects(const SymbolLookup &sym, std::string &error)
         {"mk_pcurs", entry<make_cursors>},
         {"CREATE_OTHER_BODIES", entry<other_body>},
         {"ANIMATE_OBJ", animate_object_process},
-        {"CREATE_URN2", entry<create_urn<true>>},
         {"URN_SOUND", entry<play<0x40>>},
         {"KILL_WATER", [](gsp_t *c) {
              native::hit(water_kill);

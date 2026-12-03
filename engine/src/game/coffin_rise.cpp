@@ -2,6 +2,7 @@
 // hovering, closing on the beaten wrestler and sinking, the puffs of smoke, the tombstone; and the animation code
 // that drives the beaten wrestler (raised, pushed in, made to disappear) and the state flags between them.
 #include "game/integer_math.h"
+#include "game/coffin_finish.h"
 #include "game/sound_port.h"
 #include "game/game.h"
 #include "game/mproc.h"
@@ -21,7 +22,7 @@ constexpr uint32_t kData = eq::mproc::PDATA;  // the process's own words (*a13(2
 struct {
     uint32_t prcslp, sucide, triple, kill, puffs, close_door, close_floor, finish, guy_up, guy_in, dead,
         mat_anim, mat_anim2, cof_anim1, cof_anim2, stone, matcof_a, matcof_b, coffin01, coffin02, coffin05, coffin6a,
-        puff_process, coffin_process, hover_process, change_anim, raise_anim, push_anim, disappear,
+        puff_process, coffin_process, hover_process, raise_anim, push_anim, disappear,
         stand_table, dizzy_table, wakes[19];
 } a;
 enum Wake {
@@ -394,7 +395,7 @@ bool dead_animation(gsp_t *c, uint32_t script)
     auto &r = c->r;
     save_register(c, r[A13]);
     r[A13] = ld(c, a.dead);
-    if (!call(c, a.change_anim, {{A0, script}})) return false;
+    if (!call_cpp<change_anim1a>(c, {{A0, script}})) return false;
     r[A13] = restore_register(c);
     return true;
 }
@@ -456,7 +457,7 @@ bool wrestler_animation(gsp_t *c)
 {
     auto &r = c->r;
     r[A0] = ld(c, (rd_word(c, r[A13] + P::WRESTLERNUM) << 5) + (Dizzy ? a.dizzy_table : a.stand_table));
-    return call(c, a.change_anim);
+    return call_cpp<change_anim1a>(c);
 }
 
 // set_speeds: the beaten wrestler's velocities to the coffin in 16 ticks (not behind it).
@@ -506,12 +507,83 @@ int leaf(gsp_t *c)
     F(c);
     return returns(c);
 }
+
+void signal_coffin(gsp_t *c, uint32_t flag, uint32_t value)
+{
+    c->r[A14] = value;
+    wr_word(c, flag, value);
+}
+void close_door(gsp_t *c) { signal_coffin(c, a.close_door, 2); }
+void guy_is_up(gsp_t *c) { signal_coffin(c, a.guy_up, 1); }
+void guy_is_in(gsp_t *c) { signal_coffin(c, a.guy_in, 1); }
+
+bool push_to_coffin(gsp_t *c)
+{
+    native::hit(pushed);
+    return dead_animation(c, a.push_anim);
+}
+
+struct CoffinCallback {
+    const char *symbol;
+    CoffinAnimationCallback invoke;
+    gsp_native_fn legacy_entry;
+    mutable uint32_t address = 0;
+};
+
+template <bool (*F)(gsp_t *)>
+constexpr CoffinCallback coffin_script(const char *symbol)
+{
+    return {symbol, [](gsp_t *c) { return call_cpp<F>(c) && !c->stop; }, static_cast<gsp_native_fn>(entry<F>), 0};
+}
+template <void (*F)(gsp_t *)>
+constexpr CoffinCallback coffin_script(const char *symbol)
+{
+    return {symbol, [](gsp_t *c) { const Frame frame(c); F(c); return !c->stop; }, static_cast<gsp_native_fn>(leaf<F>), 0};
+}
+
+const CoffinCallback coffin_scripts[] = {
+    coffin_script<close_door>("close_door"),
+    coffin_script<guy_is_up>("guy_is_up"),
+    coffin_script<guy_is_in>("guy_is_in"),
+    coffin_script<status_from_flag<0>>("is_door_open"),
+    coffin_script<status_from_flag<1>>("is_guy_up"),
+    coffin_script<status_from_flag<2>>("is_he_in"),
+    coffin_script<make_disappear>("make_wres_disappear"),
+    coffin_script<face<true>>("adjust_facing"),
+    coffin_script<face<false>>("adjust_taker_facing"),
+    coffin_script<check_roll>("check_roll"),
+    coffin_script<wrestler_animation<false>>("stand_wrestler"),
+    coffin_script<wrestler_animation<true>>("dizzy_wrestler"),
+    coffin_script<set_speeds>("set_speeds"),
+    coffin_script<push_to_coffin>("push_to_coffin"),
+};
 } // namespace
+
+void bind_coffin_animation(const Symbols &s)
+{
+    bind_roll(s);
+    a.close_door = s("close_the_door");
+    a.guy_up = s("guy_up");
+    a.guy_in = s("guy_in");
+    a.dead = s("dead_wrestler");
+    a.push_anim = s("push_in_anim");
+    a.disappear = s("disappear_wrestler");
+    a.stand_table = s("stand_table");
+    a.dizzy_table = s("dizzy_table");
+    for (const auto &script : coffin_scripts) script.address = s(script.symbol);
+}
+
+CoffinAnimationCallback coffin_animation_callback(uint32_t address)
+{
+    for (const auto &script : coffin_scripts)
+        if (address && script.address == address) return script.invoke;
+    return nullptr;
+}
 
 bool register_coffin_rise(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    bind_roll(s);
+    bind_coffin_animation(s);
     bind_sound_port(s);
     bind_object_lists(s);
     bind_process_lists(s);
@@ -520,12 +592,8 @@ bool register_coffin_rise(const SymbolLookup &sym, std::string &error)
     a.triple = s("triple_sound");
     a.kill = s("KILL");
     a.puffs = s("__blk207#ltl_puff");
-    a.close_door = s("close_the_door");
     a.close_floor = s("close_the_floor");
     a.finish = s("finish_completed");
-    a.guy_up = s("guy_up");
-    a.guy_in = s("guy_in");
-    a.dead = s("dead_wrestler");
     a.mat_anim = s("__blk214#mat_anim");
     a.mat_anim2 = s("__blk214#mat_anim2");
     a.cof_anim1 = s("__blk214#cof_anim1");
@@ -540,12 +608,7 @@ bool register_coffin_rise(const SymbolLookup &sym, std::string &error)
     a.puff_process = s("ltl_exp");
     a.coffin_process = s("do_up_coffin");
     a.hover_process = s("hover_coffin");
-    a.change_anim = s("change_anim1a");
     a.raise_anim = s("raise_dead_anim");
-    a.push_anim = s("push_in_anim");
-    a.disappear = s("disappear_wrestler");
-    a.stand_table = s("stand_table");
-    a.dizzy_table = s("dizzy_table");
     const char *wakes[] = {"FINISEQ::ltl_exp.wake", "FINISEQ::__blk207.puff_lp.wake", "FINISEQ::und_coffin_up.wake",
                            "FINISEQ::__blk214.man_loop.wake", "FINISEQ::__blk214.do_open_mat.wake",
                            "FINISEQ::__blk214.wait_fclose.wake1", "FINISEQ::__blk214.wait_fclose.wake2",
@@ -579,42 +642,18 @@ bool register_coffin_rise(const SymbolLookup &sym, std::string &error)
         {a.wakes[W_SINK], coffin_sink},
         {s("hover_coffin"), hover_start},
         {a.wakes[W_HOVER], hover_tick},
-        {s("close_door"), [](gsp_t *c) {
-             c->r[A14] = 2;
-             wr_word(c, a.close_door, 2);
-             return returns(c);
-         }},
-        {s("guy_is_up"), [](gsp_t *c) {
-             c->r[A14] = 1;
-             wr_word(c, a.guy_up, 1);
-             return returns(c);
-         }},
-        {s("guy_is_in"), [](gsp_t *c) {
-             c->r[A14] = 1;
-             wr_word(c, a.guy_in, 1);
-             return returns(c);
-         }},
-        {s("is_door_open"), leaf<status_from_flag<0>>},
-        {s("is_guy_up"), leaf<status_from_flag<1>>},
-        {s("is_he_in"), leaf<status_from_flag<2>>},
-        {s("make_wres_disappear"), entry<make_disappear>},
-        {s("adjust_facing"), leaf<face<true>>},
-        {s("adjust_taker_facing"), leaf<face<false>>},
-        {s("check_roll"), entry<check_roll>},
-        {s("stand_wrestler"), entry<wrestler_animation<false>>},
-        {s("dizzy_wrestler"), entry<wrestler_animation<true>>},
-        {s("set_speeds"), leaf<set_speeds>},
         {s("raise_dead"), raise_start},
         {a.wakes[W_RAISE], raise_now},
-        {s("push_to_coffin"), [](gsp_t *c) {
-             native::hit(pushed);
-             return dead_animation(c, a.push_anim) && !c->stop ? returns(c) : 1;
-         }},
     };
     if (!error.empty()) return false;
     for (const auto &[address, fn] : entries)
         if (!gsp_native_register(address, 1, fn, "coffin finish")) {
             error = "cannot register the coffin finish";
+            return false;
+        }
+    for (const auto &script : coffin_scripts)
+        if (!gsp_native_register(script.address, 1, script.legacy_entry, "coffin finish")) {
+            error = std::string("cannot register coffin callback ") + script.symbol;
             return false;
         }
     return true;

@@ -96,6 +96,28 @@ def animation_dispatch(build, report):
             raise ValueError('unrecognized wrestler sequence binding: ' + row)
         routine, symbol = match.groups()
         callbacks.setdefault(symbols[symbol], 'sequence_handlers.cpp: ' + routine)
+
+    for filename, table_name, binding in (
+        ('progress_effects.cpp', 'poses[] = {', r'\bpose<[^"\n]+?>\("([^"]+)"\)'),
+        ('coffin_rise.cpp', 'coffin_scripts[] = {', r'\bcoffin_script<[^"\n]+?>\("([^"]+)"\)'),
+        ('match_sounds.cpp', 'actions[] = {', r'\{\s*"([^"]+)"\s*,'),
+    ):
+        source = (ROOT / 'engine/src/game' / filename).read_text(encoding='utf-8')
+        table = source.split(table_name, 1)[1].split('\n};', 1)[0]
+        names = re.findall(binding, table)
+        if not names or len(names) != len(re.findall(r'"[^"]+"', table)):
+            raise ValueError(f'unrecognized animation bindings in {filename}')
+        for name in names:
+            callbacks.setdefault(symbols[name], f'{filename}: {name}')
+
+    # is_move_handler checks the installed entry, so entries present only in the
+    # generated program table, or overridden by another native, do not qualify.
+    programs = move_programs((build / 'xlat/moves.inc').read_text())
+    for address in re.findall(r"^native (?:a JJXM chain|a wrestler's move) \(C\+\+\)\s+ran\s+\d+, original ran \d+ at ([0-9A-F]{8})$", report, re.M):
+        target = int(address, 16)
+        if target not in programs:
+            raise ValueError(f'registered move entry {address} is missing from the generated table')
+        callbacks.setdefault(target, 'strikes.cpp: run_move')
     return commands, callbacks
 
 

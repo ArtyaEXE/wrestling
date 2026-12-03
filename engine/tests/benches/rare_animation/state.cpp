@@ -417,6 +417,10 @@ int check_state()
             const bool mutual_link = ((mask / 4) % 4) == 2;
             const auto secondary_script = table + 640;
             constexpr uint32_t slide_speed = 0x0003f027u;
+            struct {
+                uint32_t target = 0;
+                unsigned calls = 0;
+            } code;
             std::optional<bool> expected_branch;
             switch (id) {
             case 4: word(mask & 8 ? P::MODE_HEADHOLD : P::MODE_RUNNING); break;
@@ -481,11 +485,23 @@ int check_state()
             case 20: word(mask & 32 ? 34 : 2); break;
             case 28: word(mask * 11); break;
             case 30:
-                c.r[A8] = mask & 4 ? alternate : script + 48;
-                if (!gsp_native_register(sym("SUCIDE"), 1, redirect_script, "changes the saved animation continuation"))
-                    return 2;
-                wide(sym("SUCIDE"));
-                expected_branch = (mask & 4) != 0;
+                if (mask < 32) {
+                    code.target = sym("SUCIDE");
+                    c.r[A8] = mask & 4 ? alternate : script + 48;
+                    if (!gsp_native_register(code.target, 1, redirect_script, "changes the saved animation continuation"))
+                        return 2;
+                    expected_branch = (mask & 4) != 0;
+                } else if (mask < 64) {
+                    code.target = sym("close_door");
+                    wr_word(&c, sym("close_the_door"), 5);
+                } else {
+                    code.target = sym("__blk503#dead_or_dying");
+                    wr_word(&c, fighter + P::PLYRNUM, 0);
+                    wr_word(&c, fighter + P::I_WILL_DIE, mask & 4);
+                    wr_word(&c, sym("life_data") + L::PLT_LIFE, mask & 8 ? 0 : 72);
+                }
+                if (!code.target) return 2;
+                wide(code.target);
                 break;
             case 35: case 37: word(mask & 16 ? 0xffffu : 3u); break;
             case 41: word(rope_index); word(rope_depth); break;
@@ -670,9 +686,15 @@ int check_state()
             visits = 0; c.trace = observe;
             const auto done = sym("PRCSLP");
             if (!gsp_native_register(done,1,finish,"end of animation script")) return 2;
+            gsp_call_profile profile{&code, [](void *user, uint32_t address) {
+                auto &call = *static_cast<decltype(code) *>(user);
+                if (address == call.target) ++call.calls;
+            }};
+            if (id == 30) c.call_profile = &profile;
             c.pc = entry;
             gsp_push(&c,done);
             gsp_run(&c,20000);
+            c.call_profile = nullptr;
             const bool ok = !c.stop && c.pc == done && gsp_native_find(done)->calls == 1;
             c.trace = nullptr;
             // A literal zero jumps to the empty handler within the interpreter block.
@@ -734,6 +756,12 @@ int check_state()
                              id, mask, field, m == &orig, actual, expected);
                 return true;
             };
+            if (id == 30) {
+                if (m == &port && differs(code.calls, mask < 32 ? 1u : 0u, "machine callback count")) return 1;
+                if (mask >= 32 && mask < 64 && differs(rd_word(&c, sym("close_the_door")), 2, "coffin door")) return 1;
+                if (mask >= 64 && differs(bool(rd_word(&c, fighter + P::ANIMODE) & N::MODE_STATUS),
+                                           bool(mask & 12), "dead-or-dying status")) return 1;
+            }
             if (id == 52 && differs(gsp_rd(&c, fighter + P::GETUP_TIME, 16), mask & 4 ? 77u : recovery_ticks, "getup time"))
                 return 1;
             if (id == 56) {

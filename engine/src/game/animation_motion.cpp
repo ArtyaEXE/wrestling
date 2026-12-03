@@ -1,5 +1,4 @@
-// ANIM.ASM LEAPATOPP, LEAPATPOS and SLIDEATOPP. Positions and velocities are signed 16.16.
-#include "game/integer_math.h"
+// Motion commands take explicit script and fighter inputs. Positions and velocities are signed 16.16.
 #include "game/animation_motion.h"
 #include "xlat/eq.h"
 
@@ -8,134 +7,101 @@ namespace {
 namespace P = eq::plyr;
 namespace N = eq::anim;
 namespace G = eq::game;
-constexpr auto script_pc = P::ANIPC - P::ANIMODE;
 constexpr uint32_t height_bias = 256u << 16;
 struct { uint32_t opponents, x, z, y; } target;
 
 int32_t signed_value(uint32_t value) { return static_cast<int32_t>(value); }
 uint32_t magnitude(uint32_t value) { return signed_value(value) < 0 ? 0u - value : value; }
-uint32_t body(gsp_t *c, uint32_t field) { return rd_word(c,c->r[A13]+field); }
-uint32_t argument(gsp_t *c, unsigned word) { return rd_word(c,c->r[A4]+16*word); }
 
-void select_opponent(gsp_t *c)
+uint32_t signed_word(gsp_t *c, uint32_t address)
 {
-    c->r[A11] = rd_long(c,target.opponents + 32*body(c,P::CLOSEST_NUM));
+    return static_cast<uint32_t>(static_cast<int16_t>(gsp_rd(c, address, 16)));
 }
 
-uint32_t x_offset(gsp_t *c, uint32_t offset, uint32_t who)
+uint32_t argument(gsp_t *c, uint32_t args, unsigned word)
 {
-    c->r[A14] = rd_word(c, who+P::OBJ_CONTROL);
-    return c->r[A14] & eq::display::M_FLIPH ? 0u-offset : offset;
+    return signed_word(c, args + 16 * word);
 }
 
-void predict_leap(gsp_t *c)
+uint32_t x_offset(gsp_t *c, uint32_t offset, uint32_t fighter)
 {
-    auto &r=c->r;
-    const auto other=r[A11];
-    r[A5]=rd_long(c,other+P::OBJ_XVEL);
-    r[A14]=rd_word(c,other+P::PLYRMODE);
-    // The original tests the incoming A0 before consulting the closest side rope.
-    if (r[A14]==P::MODE_RUNNING && !r[A0]) {
-        r[A1]=rd_word(c,other+P::OBJ_XPOSINT);
-        const bool towards_rope = signed_value(r[A5]) > 0 ? signed_value(r[A1]) >= int(eq::ring::RING_X_CENTER)
-                                                           : signed_value(r[A1]) <= int(eq::ring::RING_X_CENTER);
-        if (towards_rope) {
-            save_register(c,r[A13]); r[A13]=other;
-            { const Frame frame(c); get_rope_x(c); }
-            r[A13]=restore_register(c);
-            r[A1]=rd_word(c,other+P::OBJ_XPOSINT);
-            if (magnitude(r[A0]-r[A1])<=70) r[A5]=0;
-        }
-    }
-    r[A6]=rd_long(c,other+P::OBJ_ZVEL); r[A7]=rd_long(c,other+P::OBJ_YVEL);
-    r[A8]=(rd_word(c,other+P::GROUND_Y)<<16)+height_bias;
-    r[A1]=rd_long(c,other+P::OBJ_XPOS); r[A2]=rd_long(c,other+P::OBJ_ZPOS);
-    r[A3]=rd_long(c,other+P::OBJ_YPOS)+height_bias;
-    r[A0]=argument(c,0);
-    r[A14]=rd_long(c,r[A13]+P::OBJ_GRAVITY);
+    return gsp_rd(c, fighter + P::OBJ_CONTROL, 16) & eq::display::M_FLIPH ? 0u - offset : offset;
+}
+
+uint32_t signed_ratio(uint32_t displacement, uint32_t ticks)
+{
+    // Widen the quotient so the signed 32-bit overflow case retains its wrapped bit pattern.
+    return ticks ? static_cast<uint32_t>(int64_t(signed_value(displacement)) / signed_value(ticks)) : displacement;
+}
+
+uint32_t unsigned_ratio(uint32_t value, uint32_t divisor)
+{
+    return divisor ? value / divisor : value;
+}
+
+void predict_leap(gsp_t *c, uint32_t wrestler, uint32_t opponent, uint32_t remaining)
+{
+    const auto dx = rd_long(c, opponent + P::OBJ_XVEL);
+    const auto dz = rd_long(c, opponent + P::OBJ_ZVEL);
+    auto dy = rd_long(c, opponent + P::OBJ_YVEL);
+    const auto ground = (signed_word(c, opponent + P::GROUND_Y) << 16) + height_bias;
+    auto x = rd_long(c, opponent + P::OBJ_XPOS);
+    auto z = rd_long(c, opponent + P::OBJ_ZPOS);
+    auto y = rd_long(c, opponent + P::OBJ_YPOS) + height_bias;
+    const auto gravity = rd_long(c, wrestler + P::OBJ_GRAVITY);
+    // The command entry supplies a nonzero handler address. The old A0 == 0 rope gate is bypassed.
     do {
-        // With zero vertical speed the remaining ticks are pure fixed-point translation.
-        if (!r[A7]) {
-            r[A1]+=r[A5]*r[A0]; r[A2]+=r[A6]*r[A0]; r[A0]=0;
+        if (!dy) {
+            x += dx * remaining;
+            z += dz * remaining;
             break;
         }
-        r[A1]+=r[A5]; r[A2]+=r[A6]; r[A3]+=r[A7];
-        r[A7]-=r[A14];
-        if (signed_value(r[A8])<=signed_value(r[A3])) { r[A3]=r[A8]; break; }
-    } while (--r[A0]);
-    r[A3]-=height_bias;
-    wr_long(c,target.x,r[A1]); wr_long(c,target.z,r[A2]); wr_long(c,target.y,r[A3]);
-}
-
-void choose_target(gsp_t *c, unsigned spec, bool allow_ground)
-{
-    auto &r=c->r;
-    r[A0]=argument(c,spec);
-    if (signed_value(r[A0])<0) return;
-    const bool ground=allow_ground && (r[A0]&P::TGT_GROUND);
-    if (ground) r[A0]&=~P::TGT_GROUND;
-    { const Frame frame(c); set_target_offsets(c); }
-    if (ground) { const Frame frame(c); tgt_ground(c); }
-}
-
-void horizontal_points(gsp_t *c, unsigned attacker_x)
-{
-    auto &r=c->r;
-    r[A0]=x_offset(c,body(c,P::TGT_XOFF)<<16,r[A11]);
-    r[A1]=rd_long(c,target.x)+r[A0];
-    r[A0]=x_offset(c,argument(c,attacker_x)<<16,r[A13]);
-    r[A2]=rd_long(c,r[A13]+P::OBJ_XPOS)+r[A0];
-}
-
-void limit_axis(gsp_t *c, unsigned limit_word, unsigned stored, uint32_t velocity)
-{
-    auto &r=c->r;
-    r[A14]=magnitude(r[A1]); r[A0]=argument(c,limit_word);
-    if (signed_value(r[A0])>=0) {
-        r[A0]<<=16;
-        if (signed_value(r[A0])<signed_value(r[A14])) {
-            if (signed_value(r[A1])<=0) r[A0]=0u-r[A0];
-            r[A1]=r[A0];
+        x += dx;
+        z += dz;
+        y += dy;
+        dy -= gravity;
+        if (signed_value(ground) <= signed_value(y)) {
+            y = ground;
+            break;
         }
-    }
-    r[stored]=r[A1]; r[A0]=argument(c,0);
-    r[A1] = signed_quotient(c, r[A1], r[A0]);
-    wr_long(c,r[A13]+velocity,r[A1]);
+    } while (--remaining);
+    wr_long(c, target.x, x);
+    wr_long(c, target.z, z);
+    wr_long(c, target.y, y - height_bias);
 }
 
-// If the whole horizontal displacement is too large, scale both velocity components by max/distance in 8.8.
-void limit_distance(gsp_t *c)
+uint32_t clamp_axis(uint32_t delta, uint32_t limit)
 {
-    auto &r=c->r;
-    const auto dx = magnitude(r[A5]) >> 16;
-    r[A5] = low_product(c, dx, dx);
-    r[A6] = magnitude(r[A6]) >> 16;
-    r[A1] = low_product(c, r[A6], r[A6]);
-    r[A0]=r[A1]+r[A5];
-    { const Frame frame(c); square_root(c); }
-    if (signed_value(r[A9])>signed_value(r[A0])) return;
-    r[A9] = unsigned_quotient(c, r[A9] << 8, r[A0]);
-    for (auto field : {P::OBJ_XVEL,P::OBJ_ZVEL}) {
-        r[A0] = rd_long(c, r[A13] + field);
-        r[A1] = r[A9] * gsp_sext(r[A0], c->fs[1]);
-        r[A1]=gsp_sra(c,r[A1],8); wr_long(c,r[A13]+field,r[A1]);
+    if (signed_value(limit) < 0) return delta;
+    const auto maximum = limit << 16;
+    if (signed_value(maximum) >= signed_value(magnitude(delta))) return delta;
+    return signed_value(delta) <= 0 ? 0u - maximum : maximum;
+}
+
+// Scale both horizontal velocities by max/distance in 8.8.
+void limit_distance(gsp_t *c, uint32_t wrestler, uint32_t dx, uint32_t dz, uint32_t maximum)
+{
+    const auto x = magnitude(dx) >> 16;
+    const auto z = magnitude(dz) >> 16;
+    const auto distance = table_square_root(c, x * x + z * z);
+    if (signed_value(maximum) > signed_value(distance)) return;
+    const auto scale = unsigned_ratio(maximum << 8, distance);
+    for (auto field : {P::OBJ_XVEL, P::OBJ_ZVEL}) {
+        const auto velocity = rd_long(c, wrestler + field);
+        wr_long(c, wrestler + field, static_cast<uint32_t>(signed_value(scale * velocity) >> 8));
     }
 }
 
-void gravity_term(gsp_t *c)
+uint32_t gravity_term(gsp_t *c, uint32_t wrestler, uint32_t ticks)
 {
-    auto &r=c->r;
-    const auto ticks_squared = low_product(c, r[A8], r[A8]);
-    r[A0] = rd_long(c, r[A13] + P::OBJ_GRAVITY);
-    r[A1] = low_product(c, ticks_squared, r[A0]) >> 1;
+    return (ticks * ticks * rd_long(c, wrestler + P::OBJ_GRAVITY)) >> 1;
 }
 }
 
 void bind_animation_motion(const Symbols &s)
 {
-    target={s("process_ptrs"),s("oppx"),s("oppz"),s("oppy")};
+    target = {s("process_ptrs"), s("oppx"), s("oppz"), s("oppy")};
     bind_animation_geometry(s);
-    bind_rope_edges(s);
 }
 
 void slide_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t ticks, uint32_t velocity, int16_t target_area)
@@ -167,66 +133,72 @@ void slide_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t ticks, uint32_t vel
     wr_long(c, wrestler + P::OBJ_XVEL, facing & (1u << G::MOVE_RIGHT_BIT) ? velocity : 0u - velocity);
 }
 
-void leap_at_opponent(gsp_t *c)
+void leap_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t args)
 {
-    auto &r=c->r;
-    wr_long(c,r[A10]+script_pc,r[A14]=r[A4]+160);
-    select_opponent(c);
-    predict_leap(c);
-    choose_target(c,6,true);
-    horizontal_points(c,7);
-    r[A1]-=r[A2]; limit_axis(c,2,A5,P::OBJ_XVEL);
-    r[A0]=body(c,P::TGT_ZOFF)<<16; r[A1]=rd_long(c,target.z)+r[A0];
-    r[A0]=argument(c,9)<<16; r[A2]=rd_long(c,r[A13]+P::OBJ_ZPOS)+r[A0];
-    r[A1]-=r[A2]; limit_axis(c,3,A6,P::OBJ_ZVEL);
-    r[A9]=argument(c,1);
-    if (signed_value(r[A9])>=0) limit_distance(c);
-    r[A8]=argument(c,0); gravity_term(c);
-    r[A0]=rd_long(c,target.y)+(body(c,P::TGT_YOFF)<<16);
-    r[A14]=argument(c,8)<<16; r[A2]=rd_long(c,r[A13]+P::OBJ_YPOS)+r[A14];
-    r[A0]-=r[A2]; r[A1]+=r[A0];
-    if (signed_value(r[A1])<0) r[A1]=0;
-    else {
-        r[A1] = unsigned_quotient(c, r[A1], r[A8]);
-        r[A0]=rd_long(c,r[A4]+64);
-        if (signed_value(r[A0])<signed_value(r[A1])) r[A1]=r[A0];
+    const auto closest = signed_word(c, wrestler + P::CLOSEST_NUM);
+    const auto opponent = rd_long(c, target.opponents + 32 * closest);
+    const auto ticks = argument(c, args, 0);
+    predict_leap(c, wrestler, opponent, ticks);
+
+    const auto area = argument(c, args, 6);
+    if (signed_value(area) >= 0) {
+        apply_target_area(c, wrestler, opponent, area & ~P::TGT_GROUND);
+        if (area & P::TGT_GROUND) wr_word(c, wrestler + P::TGT_YOFF, 0);
     }
-    wr_long(c,r[A13]+P::OBJ_YVEL,r[A1]);
-    r[A0]=rd_word(c,r[A11]+P::INRING); r[A1]=body(c,P::INRING);
-    if (gsp_sub(c,r[A1],r[A0],0)==0) return;
-    r[A14]=body(c,P::ANIMODE);
-    if (r[A14]&(1u<<N::MODE_NOGRAVITY_BIT)) {
-        r[A14]=body(c,P::GROUND_Y); r[A0]=body(c,P::OBJ_YPOSINT)-r[A14]-80;
-        if (signed_value(r[A0])>=0) return;
+
+    const auto target_x = rd_long(c, target.x) + x_offset(c, signed_word(c, wrestler + P::TGT_XOFF) << 16, opponent);
+    const auto fighter_x = rd_long(c, wrestler + P::OBJ_XPOS) + x_offset(c, argument(c, args, 7) << 16, wrestler);
+    const auto dx = clamp_axis(target_x - fighter_x, argument(c, args, 2));
+    wr_long(c, wrestler + P::OBJ_XVEL, signed_ratio(dx, ticks));
+
+    const auto target_z = rd_long(c, target.z) + (signed_word(c, wrestler + P::TGT_ZOFF) << 16);
+    const auto fighter_z = rd_long(c, wrestler + P::OBJ_ZPOS) + (argument(c, args, 9) << 16);
+    const auto dz = clamp_axis(target_z - fighter_z, argument(c, args, 3));
+    wr_long(c, wrestler + P::OBJ_ZVEL, signed_ratio(dz, ticks));
+    const auto maximum = argument(c, args, 1);
+    if (signed_value(maximum) >= 0) limit_distance(c, wrestler, dx, dz, maximum);
+
+    const auto target_y = rd_long(c, target.y) + (signed_word(c, wrestler + P::TGT_YOFF) << 16);
+    const auto fighter_y = rd_long(c, wrestler + P::OBJ_YPOS) + (argument(c, args, 8) << 16);
+    const auto rise = gravity_term(c, wrestler, ticks) + target_y - fighter_y;
+    uint32_t y_velocity = 0;
+    if (signed_value(rise) >= 0) {
+        y_velocity = unsigned_ratio(rise, ticks);
+        const auto limit = rd_long(c, args + 4 * 16);
+        if (signed_value(limit) < signed_value(y_velocity)) y_velocity = limit;
     }
-    wr_long(c,r[A13]+P::OBJ_XVEL,0); wr_long(c,r[A13]+P::OBJ_ZVEL,0);
-    wr_long(c,r[A13]+P::OBJ_YVEL,r[A14]=5u<<16);
+    wr_long(c, wrestler + P::OBJ_YVEL, y_velocity);
+
+    if (gsp_rd(c, wrestler + P::INRING, 16) == gsp_rd(c, opponent + P::INRING, 16)) return;
+    if (gsp_rd(c, wrestler + P::ANIMODE, 16) & (1u << N::MODE_NOGRAVITY_BIT)) {
+        const auto height = signed_word(c, wrestler + P::OBJ_YPOSINT);
+        const auto ground = signed_word(c, wrestler + P::GROUND_Y);
+        if (signed_value(height - ground - 80) >= 0) return;
+    }
+    wr_long(c, wrestler + P::OBJ_XVEL, 0);
+    wr_long(c, wrestler + P::OBJ_ZVEL, 0);
+    wr_long(c, wrestler + P::OBJ_YVEL, 5u << 16);
 }
 
-void leap_at_position(gsp_t *c)
+void leap_at_position(gsp_t *c, uint32_t wrestler, uint32_t args)
 {
-    auto &r=c->r;
-    auto next=[&] { const auto value=rd_word(c,r[A4]); r[A4]+=16; return value; };
-    r[A8]=next(); r[A9]=next();
-    r[A1]=body(c,P::TGT_XOFF)<<16; r[A0]=x_offset(c,next()<<16,r[A13]);
-    r[A2]=rd_long(c,r[A13]+P::OBJ_XPOS)+r[A0];
-    r[A5] = r[A1] - r[A2];
-    r[A0] = r[A8];
-    r[A1] = signed_quotient(c, r[A5], r[A0]);
-    wr_long(c,r[A13]+P::OBJ_XVEL,r[A1]);
-    gravity_term(c);
-    r[A0]=body(c,P::TGT_YOFF)<<16; r[A14]=next()<<16;
-    r[A2]=rd_long(c,r[A13]+P::OBJ_YPOS)-r[A14]; r[A0]-=r[A2]; r[A1]+=r[A0];
-    r[A1] = unsigned_quotient(c, r[A1], r[A8]);
-    if (signed_value(r[A1])>=0xf0000) r[A1]=0xf0000;
-    wr_long(c,r[A13]+P::OBJ_YVEL,r[A1]);
-    r[A1]=body(c,P::TGT_ZOFF)<<16; r[A0]=next()<<16;
-    r[A2]=rd_long(c,r[A13]+P::OBJ_ZPOS)+r[A0];
-    r[A6] = r[A1] - r[A2];
-    r[A0] = r[A8];
-    r[A1] = signed_quotient(c, r[A6], r[A0]);
-    wr_long(c,r[A13]+P::OBJ_ZVEL,r[A1]);
-    limit_distance(c);
-    wr_long(c,r[A10]+script_pc,r[A4]);
+    const auto ticks = argument(c, args, 0);
+    const auto maximum = argument(c, args, 1);
+    const auto target_x = signed_word(c, wrestler + P::TGT_XOFF) << 16;
+    const auto fighter_x = rd_long(c, wrestler + P::OBJ_XPOS) + x_offset(c, argument(c, args, 2) << 16, wrestler);
+    const auto dx = target_x - fighter_x;
+    wr_long(c, wrestler + P::OBJ_XVEL, signed_ratio(dx, ticks));
+
+    const auto target_y = signed_word(c, wrestler + P::TGT_YOFF) << 16;
+    const auto fighter_y = rd_long(c, wrestler + P::OBJ_YPOS) - (argument(c, args, 3) << 16);
+    const auto rise = gravity_term(c, wrestler, ticks) + target_y - fighter_y;
+    const auto y_velocity = unsigned_ratio(rise, ticks);
+    wr_long(c, wrestler + P::OBJ_YVEL, signed_value(y_velocity) >= 0xf0000 ? 0xf0000 : y_velocity);
+
+    const auto target_z = signed_word(c, wrestler + P::TGT_ZOFF) << 16;
+    const auto fighter_z = rd_long(c, wrestler + P::OBJ_ZPOS) + (argument(c, args, 4) << 16);
+    const auto dz = target_z - fighter_z;
+    wr_long(c, wrestler + P::OBJ_ZVEL, signed_ratio(dz, ticks));
+    limit_distance(c, wrestler, dx, dz, maximum);
 }
 }

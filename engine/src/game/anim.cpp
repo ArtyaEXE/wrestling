@@ -2168,6 +2168,22 @@ Next ani_waithitany(gsp_t *c)
 }
 
 using Command = Next (*)(gsp_t *);
+bool ani_leapatopp(gsp_t *c, AnimationCursor &anim)
+{
+    const auto args = anim.pc;
+    anim.pc += 10 * 16;
+    wr_long(c, anim.slot + kPc, anim.pc);
+    leap_at_opponent(c, anim.wrestler, args);
+    return true;
+}
+
+bool ani_leapatpos(gsp_t *c, AnimationCursor &anim)
+{
+    leap_at_position(c, anim.wrestler, anim.pc);
+    anim.pc += 5 * 16;
+    return true;
+}
+
 bool ani_slideatopp(gsp_t *c, AnimationCursor &anim)
 {
     const auto args = anim.pc;
@@ -2195,8 +2211,7 @@ const std::pair<int, CommandEntry> kCommands[] = {
     // THROW1 and the three MAX handlers in the shipped source only save the script PC.
     CMD_AS(25, ani_throw1, ani_zip), CMD_AS(43, ani_zip_43, ani_zip),
     CMD_AS(60, ani_max_x, ani_zip), CMD_AS(61, ani_max_z, ani_zip), CMD_AS(62, ani_max_y_vel, ani_zip),
-    CMD_AS(8, ani_leapatopp, [](gsp_t *c){ leap_at_opponent(c); return Next::Cmd; }),
-    CMD_AS(39, ani_leapatpos, [](gsp_t *c){ leap_at_position(c); return Next::Cmd1; }),
+    CMD(8, ani_leapatopp), CMD(39, ani_leapatpos),
     CMD(96, ani_slideatopp),
     CMD(36, ani_shakeropes), CMD(59, ani_set_target), CMD(63, ani_superslave), CMD(65, ani_rawsound),
     CMD(78, ani_singlestep), CMD(87, ani_snot), CMD(111, ani_waithitgnd2), CMD(112, ani_set_opp_xvel),

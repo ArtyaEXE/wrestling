@@ -42,6 +42,14 @@ uint32_t load(gsp_t *c, uint32_t addr, int field = 0)
 }
 bool le(const gsp_t *c) { return (c->n ^ c->v) || c->z; }
 
+unsigned significant_bits(uint32_t value)
+{
+    // LMO returns zero for a zero input, which the legacy caller subtracts from 32.
+    unsigned bits = 32;
+    while (value && !(value >> (bits - 1))) --bits;
+    return bits;
+}
+
 }  // namespace
 
 // a0 = a multi-part image -> a0 = the largest y offset (high half) : the largest x offset (low half). a1, a2, a9 kept.
@@ -187,16 +195,24 @@ void apply_target_area(gsp_t *c, uint32_t wrestler, uint32_t opponent, unsigned 
     }
 }
 
+uint32_t table_square_root(gsp_t *c, uint32_t value)
+{
+    const auto index = value >> 5;
+    const auto bits = significant_bits(index);
+    unsigned scale = 0;
+    if (bits > 10) {
+        hit(p_sqrt_big);
+        scale = (bits - 9) / 2;
+    }
+    return gsp_rd(c, A.sqroot_tab + ((index >> (2 * scale)) << 3), 8) << scale;
+}
+
 // a0 -> its square root, by table: a0 / 32 brought into the table's 10 bits, looked up, scaled back.
 void square_root(gsp_t *c)
 {
     uint32_t *r = c->r;
     r[A0] = gsp_srl(c, r[A0], 5);
-    const uint32_t t = r[A0];  // lmo a0,a1
-    int q = 31;
-    if (t)
-        while (!(t >> q)) q--;
-    r[A1] = t ? 31u - static_cast<uint32_t>(q) : 0;
+    r[A1] = 32 - significant_bits(r[A0]);  // lmo a0,a1
     r[A1] = gsp_add(c, gsp_sub(c, 0, r[A1], 0), 32, 0);
     r[A14] = 0;
     c->z = 1;

@@ -37,11 +37,11 @@ def scenarios(directory, report):
     return dict(reference=refs,player=player,commands=commands)
 
 
-def slide_cursor_route(report, hits, edges):
+def motion_cursor_route(report, command, hits, edges):
     """Follow the cursor callback through the AST down to fixed-width memory I/O."""
-    roots = [key for key in edges if '@F@ani_slideatopp#' in key and 'AnimationCursor' in key]
+    roots = [key for key in edges if f'@F@{command}#' in key and 'AnimationCursor' in key]
     if len(roots) != 1:
-        raise ValueError('cannot identify the cursor entry for animation command 96')
+        raise ValueError(f'cannot identify the cursor entry for {command}')
     pending = list(roots)
     visited = set()
     leaves = set()
@@ -53,14 +53,16 @@ def slide_cursor_route(report, hits, edges):
         for target, name in edges.get(caller, ()):
             if name in ('gsp_rd', 'gsp_wr') and target.startswith(f'c:gsp.h@F@{name}#'):
                 leaves.add(name)
-            elif target in edges or name == 'signed_value':
+            elif target in edges or name in ('signed_value', 'significant_bits', 'signed_ratio', 'unsigned_ratio'):
                 pending.append(target)
+            elif target.startswith('c:@N@wwf@N@native@F@hit#'):
+                pending.append(target)  # test probe counter
             else:
-                raise ValueError(f'unreviewed slide callback edge: {caller} -> {target}')
+                raise ValueError(f'unreviewed {command} callback edge: {caller} -> {target}')
     sites = [s['location'] for s in report['sites'] if s['usr'] in visited]
     if sites or leaves != {'gsp_rd', 'gsp_wr'}:
-        raise ValueError(f'slide callback has unresolved machine dependencies: {sites}, leaves={leaves}')
-    report['slide_cursor'] = dict(functions=sorted(visited), memory_boundary=sorted(leaves), hits=hits)
+        raise ValueError(f'{command} has unresolved machine dependencies: {sites}, leaves={leaves}')
+    return dict(functions=sorted(visited), memory_boundary=sorted(leaves), hits=hits)
 
 
 def witnesses(report,obs,edges):
@@ -70,12 +72,20 @@ def witnesses(report,obs,edges):
     # Only the unconditional A4 read before select_opponent is certified here.
     # Other accesses in the function can depend on data, even on a route with hits.
     observed=[]
-    for code,cmd,func,increment in [(96,'ani_slideatopp','slide_at_opponent',128),(8,'ani_leapatopp','leap_at_opponent',160)]:
-        if code == 96 and 'CMD(96, ani_slideatopp)' in anim:
+    for code,cmd,func,increment in [(96,'ani_slideatopp','slide_at_opponent',128),
+                                    (8,'ani_leapatopp','leap_at_opponent',160),
+                                    (39,'ani_leapatpos',None,None)]:
+        if f'CMD({code}, {cmd})' in anim:
             try:
-                slide_cursor_route(report, obs['commands'].get(cmd, []), edges)
+                evidence = motion_cursor_route(report, cmd, obs['commands'].get(cmd, []), edges)
+                if code == 96:
+                    report['slide_cursor'] = evidence
+                else:
+                    report.setdefault('leap_cursors', {})[cmd] = evidence
             except ValueError as changed:
                 report['gaps'].append(dict(location=src, reason=str(changed)))
+            continue
+        if func is None:
             continue
         prefix=f'void {func}(gsp_t *c)\\n{{\\n    auto &r=c->r;\\n    wr_long(c,r[A10]+script_pc,r[A14]=r[A4]+{increment});'.replace('\\n','\n')
         binding=f'CMD_AS({code}, {cmd}, [](gsp_t *c){{ {func}(c);'

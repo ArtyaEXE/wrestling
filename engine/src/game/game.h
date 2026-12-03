@@ -255,6 +255,7 @@ void tgt_ground(gsp_t *c);
 void set_target_offsets(gsp_t *c);
 void apply_target_area(gsp_t *c, uint32_t wrestler, uint32_t opponent, unsigned area);
 void square_root(gsp_t *c);
+uint32_t table_square_root(gsp_t *c, uint32_t value);
 struct Symbols;
 void bind_walk(const Symbols &s);
 void bind_turnbuckle(const Symbols &s);

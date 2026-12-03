@@ -48,18 +48,41 @@ void install_table(unsigned i, Callback incoming) {
     for (const auto &item : {first, second})
         gsp_native_register_entry(4, item, "non-array range");
 }
+int install_lambdas(unsigned i, gsp *cpu) {
+    gsp_native_register_entry(1, [](gsp *c) { return c->r[7]; }, "inline");
+    Callback const fixed = +[](gsp *c) { return c->r[8]; };
+    gsp_native_register_entry(2, fixed, "const pointer");
+    Callback const table[] = {
+        [](gsp *c) { return c->r[9]; },
+        static_cast<Callback>([](gsp *c) { return c->r[10]; }),
+    };
+    gsp_native_register_entry(3, table[i], "table");
+    auto local = [](gsp *c) { return c->r[11]; };
+    gsp_native_register_entry(4, [](auto *c) { return c->r[12]; }, "generic");
+    return local(cpu);
+}
 """, encoding='utf8')
     out=run([build/'autonomy-ast.exe', ROOT, shutil.which('clang-cl',path=env['PATH']), '/std:c++17', '/TP', fixture],
             capture_output=True,text=True,env=env).stdout
     assert out.count('\tstack-register\t15\t')==1 and '\tregister-index\t4\t' not in out
     assert '\tcall\tgsp_call\t' not in out
     rows = [line.split('\t') for line in out.splitlines()]
-    callbacks = [(row[1], row[6]) for row in rows if row[5] == 'registered-callback']
+    callbacks = [(row[1], row[6]) for row in rows if row[5] == 'registered-callback' and row[6] != 'lambda']
     assert callbacks == [('10', 'first'), ('12', 'first'), ('12', 'second'),
                          ('21', 'second'), ('22', 'first'), ('22', 'second'), ('28', 'first'),
                          ('31', 'first'), ('31', 'second')], callbacks
     unresolved = [row[1] for row in rows if row[5] == 'unresolved-registration']
-    assert unresolved == ['14', '15', '24', '28', '35', '37'], unresolved
+    assert unresolved == ['14', '15', '24', '28', '35', '37', '49'], unresolved
+    # Each registered closure owns its own register access. The ordinary local
+    # lambda still has a direct edge to the same operator() that owns its body.
+    lambdas = [row for row in rows if row[5] == 'registered-callback' and row[6] == 'lambda']
+    lambda_keys = {row[7] for row in lambdas}
+    assert len(lambdas) == len(lambda_keys) == 4
+    reads = [(row[4], row[6]) for row in rows if row[5] == 'register-index']
+    assert sorted(reg for key, reg in reads if key in lambda_keys) == ['10', '7', '8', '9']
+    local, = [row for row in rows if row[5:7] == ['call', 'operator()'] and row[3] == 'install_lambdas']
+    assert not any(key == local[4] and reg in ('7', '8', '9', '10', '11') for key, reg in reads)
+    assert (local[7], '11') in reads
 
 
 def check_registration_paths():

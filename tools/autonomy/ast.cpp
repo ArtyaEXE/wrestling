@@ -39,6 +39,59 @@ CXCursor unwrap(CXCursor expression)
     return expression;
 }
 
+CXCursor lambda_call_operator(CXCursor lambda)
+{
+    const auto closure = clang_getTypeDeclaration(clang_getCursorType(lambda));
+    for (const auto method : children(closure))
+        if (method.kind == CXCursor_CXXMethod && name(method) == "operator()") return method;
+    return clang_getNullCursor();
+}
+
+CXCursor lambda_body(CXCursor lambda)
+{
+    for (const auto child : children(lambda))
+        if (child.kind == CXCursor_CompoundStmt) return child;
+    return clang_getNullCursor();
+}
+
+CXCursor lambda_expression(CXCursor expression)
+{
+    expression = unwrap(expression);
+    if (expression.kind == CXCursor_LambdaExpr) return expression;
+    auto parts = children(expression);
+    if (expression.kind == CXCursor_CXXStaticCastExpr) {
+        parts.erase(std::remove_if(parts.begin(), parts.end(), [](CXCursor part) {
+            return !clang_isExpression(part.kind);
+        }), parts.end());
+    }
+    if (parts.size() != 1) return clang_getNullCursor();
+    if (expression.kind == CXCursor_CXXStaticCastExpr ||
+        (expression.kind == CXCursor_UnaryOperator &&
+         clang_getCursorUnaryOperatorKind(expression) == CXUnaryOperator_Plus))
+        return lambda_expression(parts.front());
+    if (expression.kind == CXCursor_CallExpr) {
+        const auto conversion = clang_getCursorReferenced(expression);
+        const auto member = unwrap(parts.front());
+        if (conversion.kind == CXCursor_ConversionFunction && member.kind == CXCursor_MemberRefExpr &&
+            clang_equalCursors(clang_getCursorReferenced(member), conversion)) {
+            const auto receiver = children(member);
+            if (receiver.size() == 1) {
+                const auto lambda = unwrap(receiver.front());
+                if (lambda.kind == CXCursor_LambdaExpr &&
+                    clang_equalCursors(clang_getTypeDeclaration(clang_getCursorType(lambda)),
+                                       clang_getCursorSemanticParent(conversion))) return lambda;
+            }
+        }
+    }
+    return clang_getNullCursor();
+}
+
+struct CallbackTarget {
+    string name;
+    CXCursor lambda = clang_getNullCursor();
+};
+using CallbackTargets = std::map<string, CallbackTarget>;
+
 std::vector<CXCursor> immutable_array(CXCursor expression)
 {
     expression = unwrap(expression);
@@ -98,7 +151,7 @@ struct CallbackSources {
     }
 
     bool table_targets(const std::vector<CXCursor> &rows, int column, size_t columns,
-                       std::map<string, string> &targets, unsigned depth) const
+                       CallbackTargets &targets, unsigned depth) const
     {
         if (rows.empty()) return false;
         bool complete = true;
@@ -118,11 +171,11 @@ struct CallbackSources {
         return complete;
     }
 
-    bool resolve(CXCursor expression, std::map<string, string> &targets, unsigned depth = 0) const;
+    bool resolve(CXCursor expression, CallbackTargets &targets, unsigned depth = 0) const;
 };
 
 // A mutable pointer, parameter, call result or memory load can have other writers.
-bool CallbackSources::resolve(CXCursor expression, std::map<string, string> &targets, unsigned depth) const
+bool CallbackSources::resolve(CXCursor expression, CallbackTargets &targets, unsigned depth) const
 {
     if (clang_Cursor_isNull(expression) || depth == 32) return false;
     expression = unwrap(expression);
@@ -132,7 +185,7 @@ bool CallbackSources::resolve(CXCursor expression, std::map<string, string> &tar
         if (declaration.kind == CXCursor_FunctionDecl) {
             const auto key = id(declaration);
             if (key.empty()) return false;
-            targets.emplace(key, name(declaration));
+            targets.emplace(key, CallbackTarget{name(declaration)});
             return true;
         }
         if (const auto bound = ranges.find(id(declaration)); bound != ranges.end() && bound->second.column >= 0)
@@ -146,10 +199,16 @@ bool CallbackSources::resolve(CXCursor expression, std::map<string, string> &tar
         }
         return false;
     }
+    if (const auto lambda = lambda_expression(expression); !clang_Cursor_isNull(lambda)) {
+        const auto key = id(lambda_call_operator(lambda));
+        if (key.empty() || clang_Cursor_isNull(lambda_body(lambda))) return false;
+        targets.emplace(key, CallbackTarget{"lambda", lambda});
+        return true;
+    }
     const auto operands = children(expression);
     if (kind == CXCursor_ConditionalOperator && operands.size() == 3) {
         // Preserve the all-or-unknown rule for conditionals.
-        std::map<string, string> alternatives;
+        CallbackTargets alternatives;
         if (!resolve(operands[1], alternatives, depth + 1) ||
             !resolve(operands[2], alternatives, depth + 1)) return false;
         targets.insert(alternatives.begin(), alternatives.end());
@@ -199,6 +258,7 @@ struct Scan {
     std::map<CXFile,string> paths;
     std::set<string> aliases;
     CallbackSources callbacks;
+    std::set<string> lambda_bodies;
     string path(CXFile file) {
         if (!file) return {};
         auto it = paths.find(file);
@@ -219,6 +279,13 @@ struct Scan {
         }
         return false;
     }
+
+    void walk_lambda_body(CXCursor lambda, const string &key)
+    {
+        const auto body = lambda_body(lambda);
+        if (!clang_Cursor_isNull(body) && lambda_bodies.insert(key).second) walk(body, "lambda", key);
+    }
+
     void walk(CXCursor c, string owner, string key) {
         CXFile file;
         unsigned line, col;
@@ -230,6 +297,16 @@ struct Scan {
                         owner.c_str(),key.c_str(),kind.c_str(),detail.c_str(),target.c_str());
         };
         auto v = children(c);
+        if (c.kind == CXCursor_LambdaExpr) {
+            const auto body_key = id(lambda_call_operator(c));
+            if (!body_key.empty()) {
+                walk_lambda_body(c, body_key);
+                // Capture initializers execute while the closure is created.
+                for (auto child : v)
+                    if (child.kind != CXCursor_CompoundStmt) walk(child, owner, key);
+                return;
+            }
+        }
         if (c.kind == CXCursor_CXXForRangeStmt) callbacks.bind_range(v);
         if (clang_isDeclaration(c.kind) && (c.kind == CXCursor_FunctionDecl || c.kind == CXCursor_CXXMethod ||
             c.kind == CXCursor_FunctionTemplate || c.kind == CXCursor_Constructor || c.kind == CXCursor_Destructor)) {
@@ -267,9 +344,12 @@ struct Scan {
             if (callee == "c:@F@gsp_native_register") argument = 2;
             if (argument >= 0 && clang_Cursor_getNumArguments(c) > argument) {
                 const auto callback = clang_Cursor_getArgument(c, argument);
-                std::map<string, string> targets;
+                CallbackTargets targets;
                 const bool complete = callbacks.resolve(callback, targets);
-                for (const auto &[target, function] : targets) emit("registered-callback", function, target);
+                for (const auto &[target, function] : targets) {
+                    emit("registered-callback", function.name, target);
+                    if (!clang_Cursor_isNull(function.lambda)) walk_lambda_body(function.lambda, target);
+                }
                 if (!complete) emit("unresolved-registration", name(ref));
             }
         }

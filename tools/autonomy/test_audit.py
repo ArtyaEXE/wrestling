@@ -27,15 +27,39 @@ void install(bool choose, Callback incoming) {
     gsp_native_register_entry(3, choose ? first : incoming, "unknown branch");
     other::gsp_native_register_entry(4, second, "unrelated");
 }
+#include <utility>
+void install_table(unsigned i, Callback incoming) {
+    Callback const handlers[] = {first, second};
+    gsp_native_register_entry(0, handlers[1], "index");
+    gsp_native_register_entry(1, handlers[i], "all indexes");
+    Callback editable[] = {first, second};
+    gsp_native_register_entry(2, editable[i], "mutable array");
+    struct Hook { unsigned address; Callback fn; };
+    const Hook hooks[] = {{0, first}, {1, incoming}};
+    for (const auto &hook : hooks)
+        gsp_native_register_entry(hook.address, hook.fn, "one known field");
+    const std::pair<unsigned, Callback> entries[] = {{0, second}, {1, first}};
+    for (const auto &[address, callback] : entries)
+        gsp_native_register_entry(address, callback, "pair");
+    struct Live { mutable Callback fn; };
+    const Live live[] = {{first}};
+    for (const auto &item : live)
+        gsp_native_register_entry(3, item.fn, "mutable member");
+    for (const auto &item : {first, second})
+        gsp_native_register_entry(4, item, "non-array range");
+}
 """, encoding='utf8')
-    out=run([build/'autonomy-ast.exe', ROOT, shutil.which('clang-cl',path=env['PATH']), '/TP', fixture],
+    out=run([build/'autonomy-ast.exe', ROOT, shutil.which('clang-cl',path=env['PATH']), '/std:c++17', '/TP', fixture],
             capture_output=True,text=True,env=env).stdout
     assert out.count('\tstack-register\t15\t')==1 and '\tregister-index\t4\t' not in out
     assert '\tcall\tgsp_call\t' not in out
     rows = [line.split('\t') for line in out.splitlines()]
     callbacks = [(row[1], row[6]) for row in rows if row[5] == 'registered-callback']
-    assert callbacks == [('10', 'first'), ('12', 'first'), ('12', 'second')], callbacks
-    assert [row[1] for row in rows if row[5] == 'unresolved-registration'] == ['14', '15']
+    assert callbacks == [('10', 'first'), ('12', 'first'), ('12', 'second'),
+                         ('21', 'second'), ('22', 'first'), ('22', 'second'), ('28', 'first'),
+                         ('31', 'first'), ('31', 'second')], callbacks
+    unresolved = [row[1] for row in rows if row[5] == 'unresolved-registration']
+    assert unresolved == ['14', '15', '24', '28', '35', '37'], unresolved
 
 
 def check_registration_paths():

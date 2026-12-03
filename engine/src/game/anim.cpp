@@ -150,15 +150,26 @@ bool wait_one_tick(gsp_t *c, const AnimationCursor &anim)
     return false;
 }
 
+// Call depth omitted by the C++ animation entry, still observed by legacy effects.
+struct AnimationEffectDepth {
+    gsp_t *cpu;
+    uint32_t offset;
+
+    AnimationEffectDepth(gsp_t *c, const AnimationCursor &anim) : cpu(c), offset(anim.callback_slots * 32)
+    {
+        cpu->r[SP] -= offset;
+    }
+    ~AnimationEffectDepth() { cpu->r[SP] += offset; }
+    AnimationEffectDepth(const AnimationEffectDepth &) = delete;
+    AnimationEffectDepth &operator=(const AnimationEffectDepth &) = delete;
+};
+
 template <bool (*Effect)(gsp_t *)>
-bool call_wait_effect(gsp_t *c, const AnimationCursor &anim,
-                      std::initializer_list<std::pair<int, uint32_t>> regs = {})
+bool call_animation_effect(gsp_t *c, const AnimationCursor &anim,
+                           std::initializer_list<std::pair<int, uint32_t>> regs = {})
 {
-    const auto offset = anim.callback_slots * 32;
-    c->r[SP] -= offset;
-    const bool ok = call_cpp<Effect>(c, regs);
-    c->r[SP] += offset;
-    return ok;
+    const AnimationEffectDepth depth(c, anim);
+    return call_cpp<Effect>(c, regs);
 }
 
 void save_pc(gsp_t *c) { wr_long(c, c->r[A10] + kPc, c->r[A4]); }
@@ -210,18 +221,28 @@ bool ani_zerovels(gsp_t *c, AnimationCursor &anim)
 }
 // 4 (mode): the wrestler's mode (not a dead one's); into a head hold, no getup meter for 9 s (unless it is held off
 // longer already).
-Next ani_setplyrmode(gsp_t *c)
+bool ani_setplyrmode(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    set_field(c, P::CLIMBING_THRU, r[A14] = 0);
-    r[A0] = arg_word(c);
-    if ((r[A1] = field(c, P::PLYRMODE)) != P::MODE_DEAD) {
-        if (r[A0] == P::MODE_HEADHOLD && s32(r[A14] = field(c, P::DELAY_METER)) < 6 * 60)
-            set_field(c, P::DELAY_METER, r[A14] = 9 * 60);
-        set_field(c, P::PLYRMODE, r[A0]);
+    const auto wrestler = anim.wrestler;
+    wr_word(c, wrestler + P::CLIMBING_THRU, 0);
+    const auto mode = anim.word(c);
+    const auto previous = rd_word(c, wrestler + P::PLYRMODE);
+    uint32_t delay = 0;
+    if (previous != P::MODE_DEAD) {
+        if (mode == P::MODE_HEADHOLD) {
+            delay = rd_word(c, wrestler + P::DELAY_METER);
+            if (s32(delay) < 6 * 60) {
+                delay = 9 * 60;
+                wr_word(c, wrestler + P::DELAY_METER, delay);
+            }
+        }
+        wr_word(c, wrestler + P::PLYRMODE, mode);
     }
-    save_pc(c);
-    return Next::Cmd1;
+    // The dead animation can return through ANI_CODE before a frame overwrites these.
+    c->r[A0] = mode;
+    c->r[A1] = previous;
+    c->r[A14] = delay;
+    return true;
 }
 // 5 (long): the y velocity.
 bool ani_set_yvel(gsp_t *c, AnimationCursor &anim)
@@ -229,32 +250,39 @@ bool ani_set_yvel(gsp_t *c, AnimationCursor &anim)
     wr_long(c, anim.wrestler + P::OBJ_YVEL, anim.addr(c));
     return true;
 }
+// Start with a fresh contact check. Keep the existing attachment.
+void begin_attack_box(gsp_t *c, uint32_t wrestler)
+{
+    const auto address = wrestler + P::ANIMODE;
+    wr_word(c, address, gsp_rd(c, address, 16) & ~N::MODE_STATUS);
+    wr_word(c, address, gsp_rd(c, address, 16) | N::MODE_CHECKHIT);
+}
+
 // 6 (attack mode, x offset and y offset, width and height): an attack starts - hits checked (MODE_CHECKHIT), none
 // counted yet (MODE_STATUS); its box, 80 deep around the wrestler.
-Next ani_attack_on(gsp_t *c)
+bool ani_attack_on(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    set_field(c, P::HITBLOCKER, r[A0] = 0);
-    set_field(c, P::ANIMODE, r[A0] = field(c, P::ANIMODE) & ~N::MODE_STATUS);
-    set_field(c, P::ANIMODE, r[A0] = field(c, P::ANIMODE) | N::MODE_CHECKHIT);
-    set_field(c, P::ATTACK_MODE, r[A0] = arg_word(c));
-    wr_long(c, r[A13] + P::OBJ_ATTXOFF, r[A0] = arg_long(c));
-    wr_long(c, r[A13] + P::OBJ_ATTWIDTH, r[A0] = arg_long(c));
-    set_field(c, P::OBJ_ATTZOFF, r[A0] = static_cast<uint32_t>(-40));
-    set_field(c, P::OBJ_ATTDEPTH, r[A0] = 80);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto wrestler = anim.wrestler;
+    wr_word(c, wrestler + P::HITBLOCKER, 0);
+    begin_attack_box(c, wrestler);
+    wr_word(c, wrestler + P::ATTACK_MODE, anim.unsigned_word(c));
+    wr_long(c, wrestler + P::OBJ_ATTXOFF, anim.addr(c));
+    wr_long(c, wrestler + P::OBJ_ATTWIDTH, anim.addr(c));
+    wr_word(c, wrestler + P::OBJ_ATTZOFF, static_cast<uint32_t>(-40));
+    wr_word(c, wrestler + P::OBJ_ATTDEPTH, 80);
+    return true;
 }
 // 7: the attack is over (no more hit checks, nor waiting for a hit, nor a smart attack's target); ATTACK_TIME.
-Next ani_attack_off(gsp_t *c)
+bool ani_attack_off(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    set_field(c, P::ANIMODE, r[A0] = field(c, P::ANIMODE) & ~(N::MODE_CHECKHIT | N::MODE_WAITHITOPP));
-    set_field(c, P::STATUS_FLAGS, r[A14] = field(c, P::STATUS_FLAGS) & ~P::M_SMART_ATTACK);
-    wr_long(c, r[A13] + P::SMART_TARGET, r[A14] = 0);
-    set_field(c, P::ATTACK_TIME, r[A0] = rd_word(c, A.round_tickcount));
-    save_pc(c);
-    return Next::Cmd1;
+    const auto wrestler = anim.wrestler;
+    const auto mode = gsp_rd(c, wrestler + P::ANIMODE, 16);
+    wr_word(c, wrestler + P::ANIMODE, mode & ~(N::MODE_CHECKHIT | N::MODE_WAITHITOPP));
+    const auto status = gsp_rd(c, wrestler + P::STATUS_FLAGS, 16);
+    wr_word(c, wrestler + P::STATUS_FLAGS, status & ~P::M_SMART_ATTACK);
+    wr_long(c, wrestler + P::SMART_TARGET, 0);
+    wr_word(c, wrestler + P::ATTACK_TIME, gsp_rd(c, A.round_tickcount, 16));
+    return true;
 }
 
 native::Probe run_turn("start_run_anim: reverse facing"), run_facing("start_run_anim: use facing");
@@ -680,7 +708,7 @@ bool ani_waithitgnd(gsp_t *c, AnimationCursor &anim)
         c->r[A2] = distance;
         if (s32(distance) >= 0) {
             c->r[A0] = held;
-            return call_wait_effect<play_small_bounce>(c, anim);
+            return call_animation_effect<play_small_bounce>(c, anim);
         }
     }
     const auto y = rd_word(c, anim.wrestler + P::OBJ_YPOSINT);
@@ -689,7 +717,7 @@ bool ani_waithitgnd(gsp_t *c, AnimationCursor &anim)
     c->r[A1] = ground;
     gsp_sub(c, y, ground, 0);
     if (s32(y) > s32(ground)) return wait_one_tick(c, anim);
-    return call_wait_effect<play_small_bounce>(c, anim);
+    return call_animation_effect<play_small_bounce>(c, anim);
 }
 // 21 (x, y, z): moved by an offset (x by the facing; the scroll follows y).
 bool ani_offset(gsp_t *c, AnimationCursor &anim)
@@ -828,17 +856,16 @@ bool ani_detach(gsp_t *c, AnimationCursor &anim)
 }
 
 // 117 (attack type, ticks): an attack is started (its type; it lasts so many ticks, 30 if none given).
-Next ani_startattack(gsp_t *c)
+bool ani_startattack(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A14] = r[A4] + 32;
-    wr_long(c, r[A10] + kPc, r[A14]);
-    set_field(c, P::ATTACK_TYPE, rd_word(c, r[A4]));
-    r[A1] = rd_word(c, r[A4] + 16);
-    if (s32(r[A1]) <= 0) r[A1] = 30;
-    r[A0] = rd_word(c, A.round_tickcount);
-    set_field(c, P::ATTACK_TIME, r[A1] += r[A0]);
-    return Next::Cmd;
+    const auto args = anim.pc;
+    anim.pc += 32;
+    wr_long(c, anim.slot + kPc, anim.pc);
+    wr_word(c, anim.wrestler + P::ATTACK_TYPE, gsp_rd(c, args, 16));
+    const auto ticks = static_cast<int16_t>(gsp_rd(c, args + 16, 16));
+    const auto now = gsp_rd(c, A.round_tickcount, 16);
+    wr_word(c, anim.wrestler + P::ATTACK_TIME, now + (ticks > 0 ? ticks : 30));
+    return true;
 }
 // 31 (mode): the screen shakes (SHAKER2; A10 kept on the stack meanwhile).
 Next ani_shaker(gsp_t *c)
@@ -970,15 +997,22 @@ bool ani_createproc(gsp_t *c, AnimationCursor &anim)
     return spawn_animation_child(c, anim, anim.wrestler, arguments, id, wake);
 }
 // 114: one more in the combo (at 8: "he's just gone berserk"); its victim held still 30 ticks.
-Next ani_inc_combo_count(gsp_t *c)
+bool ani_inc_combo_count(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    set_field(c, P::COMBO_COUNT, r[A0] = field(c, P::COMBO_COUNT) + 1);
-    if (r[A0] == 8 && !call_cpp<add_voice_if_silent>(c, {{A0, S::HES_JUST_GONE_BERSERK}}))
-        return Next::Exit;
-    if ((r[A0] = rd_long(c, r[A13] + P::WHOIHIT)) != 0) wr_word(c, r[A0] + P::IMMOBILIZE_TIME, r[A14] = 30);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto address = anim.wrestler + P::COMBO_COUNT;
+    const auto count = rd_word(c, address) + 1;
+    wr_word(c, address, count);
+    if (count == 8) {
+        c->r[A4] = anim.pc;
+        c->r[A10] = anim.slot;
+        c->r[A13] = anim.wrestler;
+        if (!call_animation_effect<add_voice_if_silent>(c, anim, {{A0, S::HES_JUST_GONE_BERSERK}}))
+            return false;
+    }
+
+    const auto victim = rd_long(c, anim.wrestler + P::WHOIHIT);
+    if (victim) wr_word(c, victim + P::IMMOBILIZE_TIME, 30);
+    return true;
 }
 // 18 (x and y offset, z offset): where the one held is.
 bool ani_attachz(gsp_t *c, AnimationCursor &anim)
@@ -1203,19 +1237,17 @@ Next ani_clear_combo_count(gsp_t *c)
     return Next::Cmd1;
 }
 // 14 (attack mode, x offset and y offset, z offset and width, height and depth): an attack with a z box of its own.
-Next ani_attack_on_z(gsp_t *c)
+bool ani_attack_on_z(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    set_field(c, P::HITBLOCKER, r[A0] = 0);
-    set_field(c, P::ATTACH_ZOFF, 0);
-    set_field(c, P::ANIMODE, r[A0] = field(c, P::ANIMODE) & ~N::MODE_STATUS);
-    set_field(c, P::ANIMODE, r[A0] = field(c, P::ANIMODE) | N::MODE_CHECKHIT);
-    set_field(c, P::ATTACK_MODE, r[A0] = arg_word(c));
-    wr_long(c, r[A13] + P::OBJ_ATTXOFF, r[A0] = arg_long(c));
-    wr_long(c, r[A13] + P::OBJ_ATTZOFF, r[A0] = arg_long(c));
-    wr_long(c, r[A13] + P::OBJ_ATTHEIGHT, r[A0] = arg_long(c));
-    save_pc(c);
-    return Next::Cmd1;
+    const auto wrestler = anim.wrestler;
+    wr_word(c, wrestler + P::HITBLOCKER, 0);
+    wr_word(c, wrestler + P::ATTACH_ZOFF, 0);
+    begin_attack_box(c, wrestler);
+    wr_word(c, wrestler + P::ATTACK_MODE, anim.unsigned_word(c));
+    wr_long(c, wrestler + P::OBJ_ATTXOFF, anim.addr(c));
+    wr_long(c, wrestler + P::OBJ_ATTZOFF, anim.addr(c));
+    wr_long(c, wrestler + P::OBJ_ATTHEIGHT, anim.addr(c));
+    return true;
 }
 // 41 (rope, action): the near side's ropes (right or left of the ring's middle) set_rope_z.
 Next ani_rope_z(gsp_t *c)
@@ -1230,25 +1262,26 @@ Next ani_rope_z(gsp_t *c)
     return Next::Cmd1;
 }
 // 98 (count): the repeat count (negative: a random one up to it).
-Next ani_set_rptcount(gsp_t *c)
+bool ani_set_rptcount(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    if (s32(r[A0] = arg_word(c)) < 0) {
-        r[A0] = 0u - r[A0];
-        draw_zero_to(c, r[A0]);
+    const auto count = static_cast<int16_t>(anim.unsigned_word(c));
+    if (count < 0) {
+        // The game RNG includes the stack address in its seed.
+        const AnimationEffectDepth depth(c, anim);
+        const auto random_count = draw_zero_to(c, static_cast<uint32_t>(-count));
+        wr_word(c, anim.wrestler + P::RPT_COUNT, random_count);
+    } else {
+        wr_word(c, anim.wrestler + P::RPT_COUNT, count);
     }
-    set_field(c, P::RPT_COUNT, r[A0]);
-    save_pc(c);
-    return Next::Cmd1;
+    return true;
 }
 // 99: the repeat count down to 0.
-Next ani_dec_rptcount(gsp_t *c)
+bool ani_dec_rptcount(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    if ((r[A0] = field(c, P::RPT_COUNT)) != 0) r[A0]--;
-    set_field(c, P::RPT_COUNT, r[A0]);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto address = anim.wrestler + P::RPT_COUNT;
+    const auto count = gsp_rd(c, address, 16);
+    wr_word(c, address, count ? count - 1 : 0);
+    return true;
 }
 // 90 / 91 (script): there if the repeat count is not 0 / is 0.
 bool if_rptcount(gsp_t *c, AnimationCursor &anim, bool want)
@@ -1529,7 +1562,7 @@ bool ani_waitroll(gsp_t *c, AnimationCursor &anim)
                     wr_word(c, wrestler + P::IMMOBILIZE_TIME, 0);
                     wr_word(c, wrestler + P::I_WILL_DIE, 0);
                     wr_word(c, wrestler + P::PLYRMODE, P::MODE_DEAD);
-                    if (!call_wait_effect<clear_wrestler_lifebar>(c, anim)) return false;
+                    if (!call_animation_effect<clear_wrestler_lifebar>(c, anim)) return false;
                     to = Dead;
                 }
             } else {
@@ -1556,14 +1589,14 @@ bool ani_waitroll(gsp_t *c, AnimationCursor &anim)
                 r[A1] = player;
                 r[A14] = mode;
                 if (mode != P::MODE_DEAD &&
-                    !call_wait_effect<adjust_health>(c, anim, {{A0, 8}}))
+                    !call_animation_effect<adjust_health>(c, anim, {{A0, 8}}))
                     return false;
                 comes_back = true;
             } else {
                 const auto rumble = rd_word(c, A.royal_rumble);
                 r[A14] = rumble;
                 if (rumble) {  // the rumble: the human team gets 4
-                    if (!call_wait_effect<adjust_health>(c, anim, {{A0, 4}, {A1, 0}})) return false;
+                    if (!call_animation_effect<adjust_health>(c, anim, {{A0, 4}, {A1, 0}})) return false;
                     comes_back = true;
                 }
             }
@@ -1583,7 +1616,7 @@ bool ani_waitroll(gsp_t *c, AnimationCursor &anim)
                 wr_word(c, wrestler + P::STATUS_FLAGS, rd_word(c, wrestler + P::STATUS_FLAGS) | P::M_ZOMBIE);
                 wr_word(c, wrestler + P::ZOMBIE_TIME, 0);
                 r[A14] = 0;
-                if (!call_wait_effect<kill_special_moves>(c, anim)) return false;
+                if (!call_animation_effect<kill_special_moves>(c, anim)) return false;
                 const auto z = s32(rd_word(c, wrestler + P::OBJ_ZPOSINT));
                 auto new_z = z;
                 if (z <= s32(R::RING_TOP + 7)) new_z += 7;
@@ -2213,7 +2246,7 @@ bool ani_waithitgnd2(gsp_t *c, AnimationCursor &anim)
     const auto height = gsp_sll(c, ground, 16);
     c->r[A2] = height;
     wr_long(c, write_base + P::OBJ_YPOS, height);
-    if (!call_wait_effect<play_small_bounce>(c, anim)) return false;
+    if (!call_animation_effect<play_small_bounce>(c, anim)) return false;
     anim.pc = gsp_add(c, anim.pc, 16, 0);
     c->r[A14] = anim.pc;
     return true;
@@ -2244,7 +2277,7 @@ bool ani_waithitany(gsp_t *c, AnimationCursor &anim)
     c->r[A0] = y;
     c->r[A1] = ground;
     gsp_sub(c, y, ground, 0);
-    if (s32(y) <= s32(ground)) return call_wait_effect<play_small_bounce>(c, anim);
+    if (s32(y) <= s32(ground)) return call_animation_effect<play_small_bounce>(c, anim);
 
     const auto mode = rd_word(c, anim.wrestler + P::ANIMODE);
     const bool stalled = !(mode & N::MODE_STATUS);

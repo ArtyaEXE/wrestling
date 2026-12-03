@@ -48,7 +48,8 @@ int check_state()
     constexpr uint32_t register_seed = 0x765a1230;
     for (unsigned id : {26,55,105,66,0,9,42,47,54,72,124,125,19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115,
                         5,12,15,16,21,49,51,58,97,104,107,127,128,29,45,70,83,88,89,90,91,1,17,32,
-                        33,34,50,82,106,109,10,18,68,80,81,113,11,20,28,73,84})
+                        33,34,50,82,106,109,10,18,68,80,81,113,11,20,28,73,84,
+                        4,6,7,14,98,99,114,117})
     for (unsigned mask = 0; mask < 96; ++mask) {
         const bool continuation = std::find(std::begin(continuations), std::end(continuations), id)
                                   != std::end(continuations);
@@ -253,6 +254,46 @@ int check_state()
                 wr_word(&c, sym("life_data") + L::PLT_CLIFE, L::LIFE_MAX);
                 wr_long(&c, sym("meter_data") + L::MD_LIFE, image + 768);
             }
+            const auto tick = mask & 4 ? 0xffeeu : 1257u;
+            if (id == 7 || id == 117)
+                wr_word(&c, sym("round_tickcount"), tick);
+            if (id == 4) {
+                constexpr uint16_t delays[] = {0x8000, 0, 359, 360, 361, 675};
+                wr_word(&c, fighter + P::PLYRMODE, mask & 4 ? P::MODE_DEAD : P::MODE_NORMAL);
+                wr_word(&c, fighter + P::CLIMBING_THRU, 1);
+                wr_word(&c, fighter + P::DELAY_METER, delays[mask / 16]);
+            }
+            if (id == 6 || id == 7 || id == 14) {
+                wr_word(&c, fighter + P::ANIMODE, rd_word(&c, fighter + P::ANIMODE) | N::MODE_FRICTION |
+                                                (id == 7 ? N::MODE_CHECKHIT | N::MODE_WAITHITOPP : 0));
+                wr_word(&c, fighter + P::ATTACH_ZOFF, 13);
+                wr_long(&c, fighter + P::STATUS_FLAGS, 0x9350a400u | (mask & 8 ? P::M_SMART_ATTACK : 0));
+                wr_long(&c, fighter + P::SMART_TARGET, opponent);
+                wr_long(&c, fighter + P::OBJ_ATTXOFF, 0x1234abcd);
+                wr_long(&c, fighter + P::OBJ_ATTZOFF, 0xabcd1234);
+                wr_long(&c, fighter + P::OBJ_ATTHEIGHT, 0x6c5a1234);
+            }
+            if (id == 99) {
+                constexpr uint16_t counters[] = {0, 1, 9, 0x7fff, 0x8000, 0xffff};
+                wr_word(&c, fighter + P::RPT_COUNT, counters[mask / 16]);
+            }
+            constexpr uint16_t repeats[] = {0, 1, 7, 0xffff, 0xffee, 0x8000};
+            const auto repeat = repeats[mask / 16];
+            const auto initial_random = rd_long(&c, sym("RAND"));
+            const auto queue_first = sym("ANNOUNCE_QUEUE"), queue_end = sym("EOF_ANNOUNCE_QUEUE");
+            const auto queue_next = mask & 64 ? queue_end - 16 : queue_first + 32;
+            const auto combo = mask & 4 ? 7 : mask & 8 ? 8 : 6;
+            if (id == 114) {
+                wr_word(&c, fighter + P::COMBO_COUNT, combo);
+                wr_long(&c, fighter + P::WHOIHIT, mask & 1 ? opponent : 0);
+                wr_word(&c, opponent + P::IMMOBILIZE_TIME, 17);
+                wr_long(&c, sym("NEXT_ANN_QUEUE"), queue_next);
+                wr_long(&c, sym("CURRENT_ANN_QUEUE"), mask & 16 ? queue_first : queue_next);
+                for (const char *speaker : {"vincedur", "randydur", "howarddur"})
+                    wr_word(&c, sym(speaker), mask & 32 ? 35 : 0);
+            }
+            constexpr int16_t attack_durations[] = {0, -1, -32768, 1, 94, 32767};
+            const auto duration = attack_durations[mask / 16];
             unsigned pos = script;
             auto word = [&](uint32_t value) { wr_word(&c,pos,value); pos += 16; };
             auto wide = [&](uint32_t value) { wr_long(&c,pos,value); pos += 32; };
@@ -260,7 +301,15 @@ int check_state()
             word(literal_zero ? 0u : 0x8000u | id);
             std::optional<bool> expected_branch;
             switch (id) {
+            case 4: word(mask & 8 ? P::MODE_HEADHOLD : P::MODE_RUNNING); break;
             case 5: wide(mask & 4 ? 0x80002468u : 0x00031a82u); break;
+            case 6: word(word_value); wide(0xffef0031u + mask); wide(0x00100029u + mask); break;
+            case 14:
+                word(word_value);
+                wide(0xffec0023u + mask);
+                wide(0x002fffd0u + mask);
+                wide(0x003c0019u + mask);
+                break;
             case 17: case 32: wide(alternate); break;
             case 21:
                 word(word_value);
@@ -283,6 +332,8 @@ int check_state()
             case 18: wide(0x79ca1234u + mask); word(mask & 16 ? 0xfffau : 8u); break;
             case 20: word(mask & 32 ? 34 : 2); break;
             case 28: word(mask * 11); break;
+            case 98: word(repeat); break;
+            case 117: word(word_value); word(static_cast<uint16_t>(duration)); break;
             case 29: case 45:
                 wide(alternate);
                 expected_branch = ((mask & 4) != 0) == (id == 29);
@@ -420,6 +471,25 @@ int check_state()
             if (id == 73 && (rd_long(&c, command_pc) != script || !(rd_word(&c, c.r[A10]) & N::MODE_END)))
                 return 1;
             if (id == 84 && mask >= 80 && rd_word(&c, sym("life_data") + L::PLT_LIFE) != 0)
+                return 1;
+            if (id == 98) {
+                const auto bound = static_cast<int16_t>(repeat);
+                const auto chosen = gsp_rd(&c, fighter + P::RPT_COUNT, 16);
+                const bool valid = bound < 0 ? chosen <= static_cast<uint32_t>(-bound)
+                                             : chosen == repeat && rd_long(&c, sym("RAND")) == initial_random;
+                if (!valid) return 1;
+            }
+            if (id == 114) {
+                const bool announced = combo == 7 && !(mask & 48);
+                const auto next = queue_next + 16 == queue_end ? queue_first : queue_next + 16;
+                if (rd_long(&c, sym("NEXT_ANN_QUEUE")) != (announced ? next : queue_next) ||
+                    (announced && rd_word(&c, queue_next) != eq::sound::HES_JUST_GONE_BERSERK) ||
+                    rd_word(&c, opponent + P::IMMOBILIZE_TIME) != (mask & 1 ? 30u : 17u)) {
+                    std::fprintf(stderr, "animation 114 mask %u queued the wrong voice or held the wrong fighter\n", mask);
+                    return 1;
+                }
+            }
+            if (id == 117 && gsp_rd(&c, fighter + P::ATTACK_TIME, 16) != ((tick + (duration > 0 ? duration : 30)) & 0xffffu))
                 return 1;
             if (m==&orig) {
                 const auto saved = rd_long(&c, command_pc);

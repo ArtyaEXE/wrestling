@@ -1,5 +1,6 @@
 #include "../machine_compare.h"
 #include "../process_pool.h"
+#include <string_view>
 
 namespace wwf::game { bool register_anim(const SymbolLookup &, std::string &); }
 
@@ -17,7 +18,9 @@ int check_fighter_start()
     enum class Trial { restart, same, ended, different };
     unsigned cases = 0;
     for (const auto *name : {"und_2_butt_anim", "und_4_butt_anim", "und_2_punch_anim", "und_4_punch_anim",
-                             "shn_2_head_hit_anim", "shn_4_head_hit_anim", "shn_2_head_hit2_anim", "shn_4_head_hit2_anim"}) {
+                             "shn_2_head_hit_anim", "shn_4_head_hit_anim", "shn_2_head_hit2_anim", "shn_4_head_hit2_anim",
+                             "OBJSTR"}) {
+        const bool random_repeat = std::string_view(name) == "OBJSTR";
         const auto script = reference.symbol(name);
         if (!script) return 2;
         for (auto trial : {Trial::restart, Trial::same, Trial::ended, Trial::different}) for (unsigned hyper : {0u, 1u}) {
@@ -39,6 +42,15 @@ int check_fighter_start()
                 wr_long(&c, fighter + P::CUR_FRAME, old_frame);
                 wr_word(&c, fighter + P::ANIMODE, trial == Trial::ended ? eq::anim::MODE_END : 0);
                 wr_word(&c, sym("hyper_speed_on"), hyper);
+                if (random_repeat) {
+                    wr_word(&c, script, 0x8000u | 98u);
+                    wr_word(&c, script + 16, 0xffecu);
+                    wr_word(&c, script + 32, 5);
+                    wr_long(&c, script + 48, script + 128);
+                    wr_long(&c, script + 128, 0x12345678);
+                    wr_long(&c, sym("RAND"), 0x45eace71);
+                    wr_word(&c, fighter + P::RPT_COUNT, 0x7fff);
+                }
                 c.r[SP] = eq::sys::STCKST;
                 for (unsigned i = 1; i <= 12; ++i) wr_long(&c, c.r[SP] - 32 * i, 0xcafe0000 + i);
                 c.r[A9] = 0xabcdef01;
@@ -81,6 +93,8 @@ int check_fighter_start()
                     std::fprintf(stderr, "%s failed to keep or start first frame in trial %u\n", name, unsigned(trial));
                     return 1;
                 }
+                if (random_repeat && trial != Trial::same && rd_word(&c, fighter + P::RPT_COUNT) > 20)
+                    return 1;
             }
             if (!machine_comparison::same(reference, native)) {
                 std::fprintf(stderr, "animation start %s trial %u hyper %u differs, ST %08x/%08x\n",

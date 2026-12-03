@@ -127,6 +127,8 @@ def witnesses(report,obs,edges):
         'attachment_cursors': [(9, 'ani_attach'), (10, 'ani_detach'), (18, 'ani_attachz'),
                                (68, 'ani_waithitopp'), (80, 'ani_setoppmode'), (81, 'ani_clroppmode'),
                                (105, 'ani_setopp_plyrmode'), (113, 'ani_set_attach')],
+        'attack_cursors': [(6, 'ani_attack_on'), (7, 'ani_attack_off'), (14, 'ani_attack_on_z'),
+                           (99, 'ani_dec_rptcount'), (117, 'ani_startattack')],
     }
     for group, commands in groups.items():
         for code, cmd in commands:

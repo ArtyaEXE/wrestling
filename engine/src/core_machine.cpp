@@ -437,7 +437,7 @@ bool run_frame(Core::Impl &impl)
         budget = c->budget;
     }
     if ((first_tick || display_timer || queue_waited) && irq_returned && budget > 0 && !c->stop &&
-        !gsp_irq_ready(c) && !c->trace && !c->block_profile) {
+        !c->trace && !c->block_profile && game::drain_pending_dma(c, c->pc)) {
         c->budget = budget;
         const auto previous_slice = c->running_slice;
         c->running_slice = GSP_FRAME_SLICE;
@@ -933,6 +933,7 @@ void Core::poke32(uint32_t addr, uint32_t value) { gsp_wr(&impl_->m.cpu, addr, 3
 uint32_t Core::peek32(uint32_t addr) const { return gsp_rd(&impl_->m.cpu, addr, 32); }
 uint64_t Core::frame_count() const { return impl_->m.frames; }
 uint64_t Core::blit_count() const { return impl_->blits; }
+uint64_t Core::frame_dispatches() const { return impl_->m.cpu.frame_dispatches; }
 std::vector<int> Core::take_sound_bytes()
 {
     std::vector<int> out;

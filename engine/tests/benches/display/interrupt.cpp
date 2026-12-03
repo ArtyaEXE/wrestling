@@ -97,6 +97,35 @@ int check_interrupt()
                     }
                     ++count;
                 }
+    // At frame start the display IRQ may have queued more sprites. An enabled
+    // higher priority IRQ must get the machine back before the first DMA command.
+    c = blank;
+    c.trace = nullptr; // Free play has finished the board startup trace.
+    gsp_native_clear();
+    if (!register_display_dma(sym, error)) return 2;
+    set_dma_draw(record, &recorder);
+    recorder.commands.clear();
+    m.process_frame.phase = ProcessFrame::waiting;
+    c.r[SP] = eq::sys::STCKST;
+    c.r[B0 + 12] = eq::sys::DMAREGS;
+    c.r[B0 + 13] = 1;
+    c.r[B0 + 14] = queue + 2 * 192;
+    for (unsigned i = 0; i < 12; ++i) wr_long(&c, queue + 32 * i, i);
+    gsp_set_st(&c, GSP_ST_IE | 0x30);
+    const auto status = gsp_get_st(&c), pc = c.pc;
+    for (auto higher : {GSP_INT_HI, GSP_INT_DI, GSP_INT_WV}) {
+        c.io[0x11] = c.io[0x12] = static_cast<uint16_t>(higher | GSP_INT_X1);
+        if (drain_pending_dma(&c, pc) || !recorder.commands.empty() || c.r[B0 + 14] != queue + 384) return 1;
+    }
+    c.io[0x11] = c.io[0x12] = GSP_INT_X1 | GSP_INT_X2;
+    if (drain_pending_dma(&c, pc) || !gsp_irq_ready(&c) || (c.io[0x11] & GSP_INT_X1) ||
+        recorder.commands.size() != 2 || recorder.commands[0][0] != 6 || recorder.commands[1][0] != 0 ||
+        c.r[B0 + 14] != queue || c.pc != pc || c.r[SP] != eq::sys::STCKST || gsp_get_st(&c) != status ||
+        c.traps || c.frame_dispatches || c.sync_dispatches) {
+        std::fprintf(stderr, "pending DMA before X2: %zu commands, enable=%04x, cursor=%08x\n",
+                     recorder.commands.size(), c.io[0x11], c.r[B0 + 14]);
+        return 1;
+    }
     set_dma_draw(nullptr, nullptr);
     std::printf("%u DMA queues match commands in order, registers, enable bit, memory and RETI\n", count);
     return 0;

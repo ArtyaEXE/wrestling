@@ -214,6 +214,7 @@ bool deliver_dma(gsp_t *c, uint32_t return_pc)
     const auto cursor = c->r[B0 + 14], sp = c->r[SP];
     if (machine::machine_of(c)->process_frame.phase == ProcessFrame::disabled ||
         c->trace || c->block_profile || c->fs[1] != 32 || c->r[B0 + 12] != eq::sys::DMAREGS ||
+        (sp & 31) || sp < machine::kRamBase + 64 || sp > machine::kRamEnd ||
         cursor < machine::kRamBase + DmaEntry::bits || cursor > machine::kRamEnd ||
         (cursor > sp - 64 && cursor - DmaEntry::bits < sp) ||
         gsp_rd(c, 0xffffffc0u, 32) != dma_irq) return false;
@@ -231,16 +232,24 @@ bool deliver_dma(gsp_t *c, uint32_t return_pc)
     return true;
 }
 
-bool service_display_interrupts(gsp_t *c, uint32_t return_pc)
+// Completing one sprite may request the next. Stop before a higher-priority
+// interrupt or a queue that requires the board's full interrupt frame.
+bool drain_pending_dma(gsp_t *c, uint32_t return_pc)
 {
     while (gsp_irq_ready(c)) {
         const auto pending = c->io[0x11] & c->io[0x12];
         if ((pending & (GSP_INT_HI | GSP_INT_DI | GSP_INT_WV)) || !(pending & GSP_INT_X1) ||
             !deliver_dma(c, return_pc))
-            return gsp_service_interrupt(c, return_pc) != 0;
+            return false;
         if (c->stop) return false;
     }
     return true;
+}
+
+bool service_display_interrupts(gsp_t *c, uint32_t return_pc)
+{
+    if (drain_pending_dma(c, return_pc)) return true;
+    return !c->stop && gsp_service_interrupt(c, return_pc) != 0;
 }
 
 bool start_dma_interrupt(gsp_t *c, uint32_t return_pc)

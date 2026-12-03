@@ -53,6 +53,7 @@ public:
 
     uint64_t frame_count() const;
     uint64_t blit_count() const;  // blits the engine's blitter drew
+    uint64_t frame_dispatches() const;  // entries into the virtual CPU dispatcher during frame execution
     // The bytes the game wrote to the sound board since the last call, in order; -1 / -2: its reset line asserted /
     // released.
     std::vector<int> take_sound_bytes();

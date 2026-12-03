@@ -19,6 +19,7 @@ DisplayOverlay find_display_overlay(uint32_t address);
 bool draw_display_frame(gsp_t *c);
 bool queue_display_list(gsp_t *c, bool background);
 bool deliver_dma(gsp_t *c, uint32_t return_pc);
+bool drain_pending_dma(gsp_t *c, uint32_t return_pc);
 bool service_display_interrupts(gsp_t *c, uint32_t return_pc);
 bool start_dma_interrupt(gsp_t *c, uint32_t return_pc);
 bool register_display_dma(const SymbolLookup &sym, std::string &error);

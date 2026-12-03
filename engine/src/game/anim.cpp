@@ -2173,8 +2173,9 @@ bool ani_slideatopp(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     // Eight words: ticks, long velocity, Z limit, target area and three box offsets.
     anim.pc += 8 * 16;
-    slide_at_opponent(c, anim.wrestler, gsp_rd(c, args, 16), rd_long(c, args + 16),
-                      static_cast<int16_t>(gsp_rd(c, args + 4 * 16, 16)));
+    const auto ticks = static_cast<int16_t>(gsp_rd(c, args, 16));
+    const auto area = static_cast<int16_t>(gsp_rd(c, args + 4 * 16, 16));
+    slide_at_opponent(c, anim.wrestler, static_cast<uint32_t>(ticks), rd_long(c, args + 16), area);
     return true;
 }
 

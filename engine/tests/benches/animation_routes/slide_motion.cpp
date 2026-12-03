@@ -19,8 +19,8 @@ int check_slide_motion()
     const auto ram = ref.ram;
     const auto first = ref.symbol("SPRCSTR"), size = eq::mproc::SPRCSIZ;
     const auto script = first + 2 * size, opponents = ref.symbol("process_ptrs");
-    const auto entry = ref.symbol("animate_wrestler1");
-    if (!first || !opponents || !entry) return 2;
+    const auto primary = ref.symbol("animate_wrestler1"), upper = ref.symbol("animate_wrestler2");
+    if (!first || !opponents || !primary || !upper) return 2;
     auto sym = [&](const char *name) { return player.symbol(name); };
     gsp_native_clear();
     if (!register_anim(sym, error)) return 2;
@@ -29,8 +29,9 @@ int check_slide_motion()
     unsigned cases = 0;
     for (unsigned role : {0u, 1u}) for (bool right : {false, true})
     for (int dy : {0, -0x8000, 0x18000}) for (bool custom : {false, true})
-    for (bool same_ring : {false, true}) {
+    for (bool same_ring : {false, true}) for (bool secondary : {false, true}) {
         const auto fighter = first + role * size, opponent = first + (1 - role) * size;
+        const auto pc_field = secondary ? P::ANIPC2 : P::ANIPC;
         for (auto *m : {&ref, &player}) {
             std::copy(ram.begin(), ram.end(), m->ram.begin());
             gsp_ram = m->ram.data();
@@ -38,7 +39,7 @@ int check_slide_motion()
             gsp_set_st(c, 0x30);
             c->r[SP] = eq::sys::STCKST;
             c->r[A13] = fighter;
-            c->r[A10] = fighter + P::ANIMODE;
+            c->r[A10] = fighter + (secondary ? P::ANIMODE2 : P::ANIMODE);
             wr_word(c, fighter + P::CLOSEST_NUM, 1-role);
             wr_long(c, opponents + (1-role)*32, opponent);
             wr_word(c, opponent + P::WRESTLERNUM, role ? 2 : 8);
@@ -46,9 +47,9 @@ int check_slide_motion()
             wr_word(c, opponent + P::INRING, same_ring ? 0 : 1);
             wr_word(c, fighter + P::FACING_DIR, right ? eq::game::MOVE_RIGHT : 0);
             wr_word(c, fighter + P::TGT_XOFF, 37);
-            wr_word(c, fighter + P::ANICNT, 1);
+            wr_word(c, fighter + (secondary ? P::ANICNT2 : P::ANICNT), 1);
             wr_word(c, fighter + P::ANI_SPEED, 0x100);
-            wr_long(c, fighter + P::ANIPC, script);
+            wr_long(c, fighter + pc_field, script);
             wr_long(c, opponent + P::OBJ_XPOS, 0x7fffffffu);
             wr_long(c, opponent + P::OBJ_ZVEL, 0xfffe0000u);
             wr_long(c, opponent + P::OBJ_XVEL, 0x20000);
@@ -60,8 +61,9 @@ int check_slide_motion()
             wr_word(c, script+80, custom ? 0xffff : P::TGT_CHEST);
             wr_word(c, script+144, 3);
             wr_long(c, script+160, 0x12345678);
-            if (m == &ref ? !gsp_call(c, entry) : !animate_wrestler1(c)) return 1;
-            if (c->r[SP] != eq::sys::STCKST || rd_long(c, fighter + P::ANIPC) != script+192) return 1;
+            const bool ok = m == &ref ? gsp_call(c, secondary ? upper : primary)
+                                      : (secondary ? animate_wrestler2(c) : animate_wrestler1(c));
+            if (!ok || c->r[SP] != eq::sys::STCKST || rd_long(c, fighter + pc_field) != script+192) return 1;
         }
         // Compare all game RAM, excluding temporary stack slots below the balanced SP.
         const auto top = (eq::sys::STCKST-machine::kRamBase)/8;

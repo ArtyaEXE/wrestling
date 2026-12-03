@@ -4,6 +4,7 @@
 #include "script.h"
 #include "xlat/eq.h"
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <string>
 
@@ -42,6 +43,8 @@ int main(int argc, char **argv)
     if (!core.init(cfg, error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 2; }
     const auto call_report = "roster_" + label + "_calls.tsv";
     if (!reference) core.enable_sync_call_profile();
+    const char *audit = std::getenv("WWF_AUTONOMY_EVIDENCE");
+    if (reference && audit) core.enable_original_block_profile();
     const auto roster = core.symbol("process_ptrs"), players = core.symbol("PSTATUS");
     const auto cooperative = core.symbol("royal_rumble"), result = core.symbol("match_winner");
     if (!roster || !players || !cooperative || !result) return 2;
@@ -82,6 +85,16 @@ int main(int argc, char **argv)
                 return 1;
             }
             if (!reference && !core.write_sync_call_profile(call_report)) return 2;
+            if (audit) {
+                if (reference) {
+                    if (!core.write_original_block_profile(std::string(audit) + "/" + label + ".blocks")) return 2;
+                } else {
+                    std::ofstream report(std::string(audit) + "/" + label + ".report");
+                    report << "matched frames " << frame + 1 << '\n' << core.native_report();
+                    report.close();
+                    if (!report) return 2;
+                }
+            }
             if (!reference) std::printf("%s: %u frames matched to first result, winner %u, %u roster/mode frames\n",
                                         label.c_str(), frame + 1, winner, matched);
             return 0;

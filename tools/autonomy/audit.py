@@ -1,0 +1,82 @@
+"""From the arcade checkout: python tools/autonomy/audit.py (MSVC 2022, LLVM with libclang, local game assets)."""
+import argparse
+import gzip
+import json
+import shutil
+from pathlib import Path
+import sys
+import tempfile
+
+from build_env import ROOT, build, environment, run
+import evidence
+import moves
+import plan
+import sources
+from test_audit import tests
+sys.path.insert(0,str(ROOT/'tools'))
+from player_linkage import link_map
+
+
+def git(*args):
+    return run(['git',*args],cwd=ROOT,capture_output=True,text=True).stdout.strip()
+
+
+def audit(folder, out):
+    env=environment()
+    folder.mkdir(parents=True,exist_ok=True)
+    out.mkdir(parents=True,exist_ok=True)
+    report=dict(schema=1,revision=git('rev-parse','HEAD'),game_tree=git('rev-parse','HEAD:engine/src'),
+                analysis_files_modified=git('status','--porcelain','--','engine/src','tools/xlat').splitlines(),
+                scope='wwf_game Release MSVC; original modules and cabinet-only routes are not player roots',
+                statuses={'confirmed':'link composition or witnessed site, evidence identifies which',
+                          'possible':'statically present with potential reachability',
+                          'excluded':'object not selected by this player link',
+                          'unknown':'missing parse, target or classification'},
+                gaps=[],scenarios={},moves=[],witnesses=[],original_indirect=[])
+    with tempfile.TemporaryDirectory(prefix='route-evidence-',dir=folder) as tmp:
+        build(folder,Path(tmp),env)
+        obs=evidence.scenarios(Path(tmp),report)
+    game,archive,cpu,step_table=link_map(folder,'wwf_game')
+    ref,ref_archive,ref_cpu,_=link_map(folder,'wwf_engine')
+    report['binary_cpu']=[dict(symbol=s,status='confirmed',location='wwf_game.map',evidence='linked symbol in matched PE map')
+                          for s in sorted(cpu)]
+    report['binaries']={exe:evidence.digest(folder/(exe+'.exe')) for exe in ('wwf_engine','wwf_game')}
+    report['input_sha256']={p:evidence.digest(folder/p) for p in ('compile_commands.json','build.ninja',
+                            'wwf_game.map','wwf_engine.map','xlat/moves.inc','xlat/rom.bin')}
+    report['clang']=run([shutil.which('clang-cl',path=env['PATH']),'--version'],capture_output=True,text=True).stdout.splitlines()[0]
+    report['link_checks']=dict(game_modules=len(game),game_archive=archive,reference_modules=len(ref),
+                               reference_archive=ref_archive,reference_cpu=len(ref_cpu),move_steps_linked=step_table)
+    edges=sources.analyze(folder,env,report)
+    evidence.witnesses(report,obs,edges)
+    asm=moves.analyze(folder,report,obs)
+    evidence.indirect(report,obs,asm,folder)
+    if not step_table and any(m['steps'] for m in report['moves']):
+        report['gaps'].append(dict(location='wwf_game.map',reason='generated steps present but linker symbol not identified'))
+    report['gaps'].extend(dict(location=p,reason=r) for p,r in [
+        ('C++ indirect targets','pointers crossing parameters, memory, templates and virtual dispatch need points-to analysis'),
+        ('original indirect transfers','rebuilt original target sets; original block visits do not prove native sites'),
+        ('runtime coverage','28 matched cold starts; loading snapshots and unvisited state/input combinations require independent roots'),
+        ('external data','runtime ROM/script operands and save data can supply addresses outside statically typed C++ tables')])
+    for g in report['gaps']: g['status']='unknown'
+    for rule,pattern in list(report['move_rules'].items()):
+        ms=[m for m in report['moves'] if m['rule']==rule]
+        report['move_rules'][rule]=dict(pattern=pattern,addresses=[m['address'] for m in ms],
+            processor_steps=sum(m['processor_steps'] for m in ms),
+            reference_scenarios=sorted({s for m in ms for s in m['reference_scenarios']}),
+            native_entry_scenarios=sorted({s for m in ms for s in m['player_entries']}))
+    report['tests']=tests(folder,env,report)
+    payload=json.dumps(report,ensure_ascii=False,separators=(',',':')).encode('utf8')
+    # Keep only complete reports after a successful run.
+    for name,data in [('inventory.json.gz',gzip.compress(payload,mtime=0)),('PLAN.md',plan.render(report).encode('utf8'))]:
+        tmp=out/(name+'.tmp')
+        tmp.write_bytes(data)
+        tmp.replace(out/name)
+    print(f'Audit and controls passed. {out / "inventory.json.gz"} and {out / "PLAN.md"}')
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--build',type=Path,default=ROOT/'build/autonomy')
+    parser.add_argument('--out',type=Path,default=ROOT/'build/autonomy-report')
+    args=parser.parse_args()
+    audit(args.build.resolve(),args.out.resolve())

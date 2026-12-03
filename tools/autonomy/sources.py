@@ -1,0 +1,163 @@
+"""Join selected Ninja link edges to PE map and libclang semantic source locations."""
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+import ctypes
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+from build_env import ROOT, run
+
+
+def split_windows(command):
+    argc = ctypes.c_int()
+    fn = ctypes.windll.shell32.CommandLineToArgvW
+    fn.restype = ctypes.POINTER(ctypes.c_wchar_p)
+    args = fn(command, ctypes.byref(argc))
+    if not args:
+        raise OSError('invalid compiler command')
+    try:
+        return args[:argc.value]
+    finally:
+        ctypes.windll.kernel32.LocalFree(ctypes.cast(args, ctypes.c_void_p))
+
+
+def link_inputs(build, env):
+    ninja = shutil.which('ninja', path=env['PATH'])
+    query = run([ninja, '-C', build, '-t', 'query', 'wwf_game.exe'], capture_output=True, text=True).stdout
+    def dependencies(query):
+        lines = query.split('  input:')[1].split('  outputs:')[0].splitlines()[1:]
+        return [s.strip().removeprefix('| ') for s in lines if s.strip() and not s.strip().startswith('||')]
+
+    inputs = dependencies(query)
+    objects = {Path(s).as_posix() for s in inputs if s.endswith('.obj')}
+    # Today the player links project .obj files directly. If they move into a local
+    # archive, inspect all candidate members conservatively (a map may omit dead code).
+    archive_candidates = {}
+    for lib in inputs:
+        if lib.lower().endswith(('.lib','.a')) and not Path(lib).is_absolute():
+            query = run([ninja,'-C',build,'-t','query',lib],capture_output=True,text=True).stdout
+            if '  input:' in query:
+                for member in dependencies(query):
+                    if member.endswith('.obj'):
+                        key=Path(member).as_posix()
+                        objects.add(key)
+                        archive_candidates[key]=lib
+    database = json.loads((build/'compile_commands.json').read_text())
+    rows = {Path(r['output']).as_posix(): r for r in database}
+    selected = [rows[o] for o in sorted(objects & rows.keys())]
+    missing = sorted(objects - rows.keys())
+    excluded = [dict(location=Path(r['file']).name, object=o, family='compilation-outside-player',
+                     status='excluded', evidence='compile database object absent from the wwf_game link edge')
+                for o,r in rows.items() if o not in objects]
+    ninja_file = (build/'build.ninja').read_text()
+    edge = re.search(r'^build wwf_game\.exe:.*?(?=\n\S|\Z)', ninja_file, re.M|re.S)[0]
+    libs = re.search(r'^  LINK_LIBRARIES = (.*)$', edge, re.M)
+    return selected, excluded, missing, (split_windows(libs[1]) if libs else []), inputs, archive_candidates
+
+
+def analyze(build, env, report):
+    selected, excluded, missing, libs, inputs, archive_candidates = link_inputs(build, env)
+    report['excluded_objects'] = excluded
+    map_text = (build/'wwf_game.map').read_text(errors='replace')
+    map_objects = set(re.findall(r'^\s*\w+:\w+\s+\S+\s+[\da-fA-F]+\s+(?:[fi]\s+)*(\S+\.obj)\s*$', map_text,re.M))
+    report['link'] = dict(inputs=inputs, libraries=libs, map_objects=sorted(map_objects), archive_candidates=archive_candidates)
+    gaps = report['gaps']
+    for obj in missing:
+        gaps.append(dict(location=obj, reason='link object has no compilation database command'))
+    for lib in libs:
+        gaps.append(dict(location=Path(lib).name, reason='external library internals outside project AST'))
+    names = {Path(r['output']).name for r in selected}
+    for obj in sorted(map_objects-names):
+        if ':' not in obj:
+            gaps.append(dict(location=obj, reason='map object without matching project compile command'))
+    llvm = Path(shutil.which('clang-cl', path=env['PATH'])).resolve().parents[1]
+    helper = build/'autonomy-ast.exe'
+    run([llvm/'bin/clang++.exe', '-std=c++17', ROOT/'tools/autonomy/ast.cpp',
+         '-I'+str(llvm/'include'), llvm/'lib/libclang.lib', '-o', helper], env=env)
+    def parse(row):
+        compiler, *options = split_windows(row['command'])
+        cmd = [helper, ROOT, llvm/'bin/clang-cl.exe', *[o for o in options if not o.startswith(('/Fo','/Fd'))]]
+        options=dict(cwd=row['directory'],env=env,capture_output=True,text=True,errors='replace')
+        proc = subprocess.run(cmd, **options)
+        shim = None
+        if proc.returncode and 'SDL_endian.h' in proc.stderr and "definition of builtin function '_m_prefetch'" in proc.stderr:
+            # SDL 2.30's old Clang-only intrinsic fallback collides with the current builtin.
+            shim='/D__PRFCHWINTRIN_H'
+            proc=subprocess.run([*cmd,shim], **options)
+        return row, proc, shim
+    unique = {}
+    report['units'] = []
+    known_tables = {'kSteps','kProgs','kChains','kJEntries','kMovePlaybacks','kMoveSounds'}
+    generated = set()
+    edges = defaultdict(set)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for row,proc,shim in pool.map(parse,selected):
+            obj = Path(row['output']).name
+            unit = Path(row['file']).relative_to(ROOT).as_posix()
+            key=Path(row['output']).as_posix()
+            owners=[o for o in map_objects if o==obj or o.lower().endswith(':'+obj.lower())]
+            report['units'].append(dict(source=unit, object=key, map_owners=sorted(owners),
+                                        compile_command=row['command'], compile_directory=row['directory'],
+                                        link_archive=archive_candidates.get(key), ast_ok=proc.returncode==0, clang_shim=shim))
+            if proc.returncode:
+                gaps.append(dict(location=unit, reason='AST parse error', diagnostics=proc.stderr[:2200]))
+                continue
+            for line in proc.stdout.splitlines():
+                path, ln, col, owner, key, kind, detail, target = line.split('\t')
+                if kind=='include':
+                    if path.startswith('build/'): generated.add(path)
+                    continue
+                family = kind
+                if kind=='call':
+                    if target: edges[key].add((target,detail))
+                    if detail in ('call','jump') and '@N@game@F@' in target:
+                        family='compatibility-call-or-jump'
+                    elif detail in ('gsp_call','gsp_run','gsp_run_until','gsp_trap','gsp_service_interrupt'):
+                        family='dispatch-or-fallback'
+                    elif detail in ('save_register','restore_register','gsp_push','gsp_pop','Frame','call_cpp'):
+                        family='stack-convention'
+                    elif detail.startswith('gsp_native_'):
+                        family='callback-registry'
+                    elif detail in ('sleep','transfer_process','create_process'):
+                        family='process-continuation'
+                    else: continue
+                if kind=='array-table':
+                    if detail in known_tables and path.endswith('/moves.inc'): continue
+                    family='unclassified-array'
+                source = f'{path}:{ln}:{col}'
+                site = (source,key,family,detail)
+                if site in unique: continue
+                status = 'unknown' if family in ('other-gsp-member','unclassified-array','indirect-call') else 'possible'
+                unique[site] = dict(location=source, owner=owner, usr=key, family=family, operand=detail,
+                                    status=status, evidence=f'typed AST in selected object {obj}; path to this site unresolved')
+                if family in ('compatibility-call-or-jump','dispatch-or-fallback','indirect-call'):
+                    unique[site]['callee_usr']=target
+    report['generated_includes']=sorted(generated)
+    for p in sorted(generated):
+        if not p.endswith(('/moves.inc','/eq.h')):
+            gaps.append(dict(location=p,reason='generated include; table semantics require classification'))
+    report['sites']=list(unique.values())
+    snippets={}
+    for s in report['sites']:
+        if 'callee_usr' in s:
+            path,line,_=s['location'].rsplit(':',2)
+            if path not in snippets:
+                snippets[path]=(ROOT/path).read_text(encoding='utf8',errors='replace').splitlines()
+            s['expression_line']=snippets[path][int(line)-1].strip()
+    report['compatibility_transfers']=[s['location'] for s in report['sites'] if s['family']=='compatibility-call-or-jump']
+    # Reviewed branches. Keep a newly introduced/changed compatibility transfer
+    # in the inventory even if it has no reviewed guard.
+    guards={('call_move_routine','if (!routine) return call(c,address);'):'unrecognized target after direct routine lookups',
+            ('run_move','return jump(c, addr);'):'address absent from chains and programs',
+            ('animate',"return call(c, h);"):'script reader returned an unhandled command'}
+    report['fallbacks']=[]
+    for s in report['sites']:
+        if s['family']=='compatibility-call-or-jump':
+            guard=guards.get((s['owner'],s['expression_line'].partition('//')[0].strip()))
+            if guard:
+                report['fallbacks'].append(dict(location=s['location'],guard=guard,status='possible',
+                                                 evidence=s['expression_line']))
+    return edges

@@ -2,7 +2,7 @@
 from build_env import ROOT, run
 from moves import classify, group, tables, xmoves
 from linked_moves import compare
-from evidence import potential_paths
+from evidence import bind_return_dispatch, indirect_summary, potential_paths
 import shutil
 import hashlib
 
@@ -144,6 +144,43 @@ int indirect(gsp *c, Base &base, unsigned i, Callback incoming) {
     replace(alias);
     return fixed(c) + read_once(c) + table[i](c) + changed(c) + escaped(c) + captured(c) + base.run(c);
 }
+template<Callback F> int invoke_non_registry(gsp *c) { return F(c); }
+int use_non_registry(gsp *c) { return invoke_non_registry<second>(c); }
+static int internal_call(gsp *c, Callback fn) { return fn(c); }
+static int escaped_call(gsp *c, Callback fn) { return fn(c); }
+auto indirect_entry = &escaped_call;
+int use_local(gsp *c) { return internal_call(c, first) + internal_call(c, second); }
+int use_escape(gsp *c) { return escaped_call(c, first); }
+Callback return_fixed(bool choose) {
+    if (choose) return first;
+    return second;
+}
+Callback return_partial(bool choose, Callback incoming) {
+    if (choose) return first;
+    return incoming;
+}
+int use_returned(gsp *c, bool choose) {
+    const auto fn = return_fixed(choose);
+    return fn(c);
+}
+void invoke_range(gsp *c) {
+    for (auto fn : {first, second}) fn(c);
+    for (auto fn : {first, second}) {
+        replace(fn);
+        fn(c);
+    }
+}
+template<class Handler> struct Holder {
+    static int run(Handler handler, gsp *c) { return handler.execute(c); }
+    template<unsigned N> static int callback(gsp *c) { return c->r[N]; }
+    static void install(unsigned i) {
+        const Callback entries[] = {callback<2>, callback<3>};
+        gsp_native_register_entry(i, entries[i], "static member callbacks");
+    }
+};
+struct Action { int execute(gsp *c) const { return c->r[12]; } };
+int use_holder(gsp *c) { return Holder<Action>::run(Action{}, c); }
+void install_holder(unsigned i) { Holder<Action>::install(i); }
 """, encoding='utf8')
     out=run([build/'autonomy-ast.exe', ROOT, shutil.which('clang-cl',path=env['PATH']), '/std:c++17', '/TP', fixture],
             capture_output=True,text=True,env=env).stdout
@@ -153,18 +190,26 @@ int indirect(gsp *c, Base &base, unsigned i, Callback incoming) {
         ('stack-register', '15')]
     assert not any(row[3] == 'read' and row[5] == 'register-index' for row in rows)
     callbacks = [(row[1], row[6]) for row in rows if row[5] == 'registered-callback' and
-                 row[3] in ('install', 'install_table')]
+                 row[3] in ('install', 'install_table') and '@S@Holder' not in row[4]]
     assert callbacks == [('10', 'first'), ('12', 'first'), ('12', 'second'),
                          ('21', 'second'), ('22', 'first'), ('22', 'second'), ('28', 'first'),
-                         ('31', 'first'), ('31', 'second')], callbacks
+                         ('31', 'first'), ('31', 'second'), ('37', 'first'), ('37', 'second')], callbacks
     unresolved = [row[1] for row in rows if row[5] == 'unresolved-registration']
-    assert unresolved == ['14', '15', '24', '28', '35', '37', '49', '59', '69'], unresolved
+    assert unresolved == ['14', '15', '24', '28', '35', '49', '59', '69'], unresolved
     # Each registered closure owns its own register access. The ordinary local
     # lambda still has a direct edge to the same operator() that owns its body.
     lambdas = [row for row in rows if row[5] == 'registered-callback' and row[6] == 'lambda']
     lambda_keys = {row[7] for row in lambdas}
     assert len(lambdas) == len(lambda_keys) == 4
+    range_calls = [(row[5], row[6]) for row in rows if row[3] == 'invoke_range' and 'indirect-call' in row[5]]
+    assert range_calls == [('resolved-indirect-call', 'first'), ('resolved-indirect-call', 'second'),
+                           ('indirect-call', 'fn')], range_calls
+    assert any(row[3] == 'run' and row[5:7] == ['concrete-template-call', 'execute'] for row in rows)
+    member_callbacks = {row[7] for row in rows if row[3] == 'install' and
+                        row[5:7] == ['registered-callback', 'callback']}
+    assert len(member_callbacks) == 2
     reads = [(row[4], row[6]) for row in rows if row[5] == 'register-index']
+    assert {reg for key, reg in reads if key in member_callbacks} == {'2', '3'}
     assert sorted(reg for key, reg in reads if key in lambda_keys) == ['10', '7', '8', '9']
     local, = [row for row in rows if row[5:7] == ['call', 'operator()'] and row[3] == 'install_lambdas']
     assert not any(key == local[4] and reg in ('7', '8', '9', '10', '11') for key, reg in reads)
@@ -207,6 +252,18 @@ int indirect(gsp *c, Base &base, unsigned i, Callback incoming) {
         [('indirect-call', 'captured')],
         [('indirect-call', 'run')],
     ], indirect_rows
+    pattern, = [row for row in rows if row[3] == 'invoke_non_registry' and row[5] == 'template-call-pattern']
+    concrete, = [row for row in rows if row[3] == 'invoke_non_registry' and row[5] == 'concrete-template-call']
+    assert concrete[1:3] == pattern[1:3] and concrete[4] != pattern[4]
+    assert concrete[6] == 'second'
+    internal_calls = [row[6] for row in rows if row[3] == 'internal_call' and row[5] == 'resolved-indirect-call']
+    assert internal_calls == ['first','second']
+    assert any(row[3] == 'escaped_call' and row[5] == 'indirect-call' for row in rows)
+    returned = {row[6] for row in rows if row[3]=='return_fixed' and row[5]=='returned-callback'}
+    assert returned == {'first', 'second'}
+    assert any(row[3]=='return_partial' and row[5]=='unresolved-callback-return' for row in rows)
+    from_return, = [row for row in rows if row[3]=='use_returned' and row[5]=='return-indirect-call']
+    assert any(row[4]==from_return[7] and row[3]=='return_fixed' for row in rows)
 
 
 def check_registration_paths():
@@ -228,6 +285,23 @@ def check_registration_paths():
     assert report['sites'][1]['status'] == 'unknown'
 
 
+def check_return_paths():
+    provider = dict(family='returned-callback', usr='provider', callee_usr='effect', status='possible')
+    partial = [dict(provider, usr='partial'),
+               dict(family='unresolved-callback-return', usr='partial', status='unknown')]
+    calls = [dict(family='return-indirect-call', usr='main', callee_usr=name, location=f'test.cpp:{line}',
+                  status='unknown') for line, name in enumerate(('provider', 'partial', 'external'), 1)]
+    pattern = dict(family='template-call-pattern', usr='pattern', location='test.cpp:5', status='excluded',
+                   indexed_calls=[])
+    report = dict(units=[dict(ast_ok=True)], sites=[provider, *partial, *calls, pattern])
+    bind_return_dispatch(report)
+    potential_paths(report, {'main'}, {})
+    assert [call['status'] for call in calls] == ['possible', 'unknown', 'unknown']
+    assert report['potential_indirect_edges'] == {'effect': 'test.cpp:1'}
+    assert indirect_summary(report['sites']) == dict(unknown_call_sites=2, template_patterns=1,
+                                                     template_patterns_with_indexed_calls=0)
+
+
 def tests(build, env, report):
     assert classify('SOUND',{'SOUND'}, {'SOUND'})=='game-command'
     assert classify('NEW',{'NEW'},{'NEW'})=='unknown'
@@ -239,6 +313,7 @@ def tests(build, env, report):
     assert pattern('LD','123')!=pattern('LD','456')
     check_ast(build, env)
     check_registration_paths()
+    check_return_paths()
     programs=tables((build/'xlat/moves.inc').read_text())
     address=next(iter(programs))
     owner,rep,body,offset=programs[address]

@@ -104,12 +104,78 @@ def witnesses(report,obs,edges):
     potential_paths(report, roots, edges)
 
 
+def bind_registry_dispatch(report):
+    sites = report['sites']
+    complete = (not report['link']['missing_compile_commands'] and all(u['ast_ok'] for u in report['units'])
+                and not any(s['family'] == 'unresolved-registration' for s in sites))
+    entries = sorted({s['callee_usr'] for s in sites if s['family'] == 'registered-callback'})
+    if complete and entries:
+        report['registry_dispatch_targets'] = entries
+        for site in sites:
+            if site['family'] == 'registry-indirect-call':
+                site.update(status='possible', evidence='typed native lookup; targets bounded by analysed registry registrations',
+                            target_set='registry_dispatch_targets')
+
+    link = report['link_checks']
+    if link['game_modules'] or link['game_archive'] or not any(
+        u['ast_ok'] and u['source'] == 'engine/src/machine/no_translated_modules.cpp' for u in report['units']
+    ):
+        return
+    stub = (ROOT/'engine/src/machine/no_translated_modules.cpp').read_text(encoding='utf8')
+    cpu = (ROOT/'engine/src/machine/cpu.cpp').read_text(encoding='utf8')
+    lookup = re.search(r'const gsp_module \*module_at\(uint32_t pc\)\n\{(.*?)\n\}', cpu, re.S)
+    if 'const int gsp_nmodules = 0;' not in stub or not lookup or not re.fullmatch(
+        r'\s*int lo = 0, hi = gsp_nmodules - 1;\s*while \(lo <= hi\) \{.*?\n    \}\s*return nullptr;\s*',
+        lookup[1], re.S
+    ):
+        return
+    for site in sites:
+        if (site['family'] == 'indirect-call' and site['owner'] == 'dispatch' and site['operand'] == 'fn'
+            and site['location'].startswith('engine/src/machine/cpu.cpp:')
+            and site['expression_line'] == 'if (const auto *m = module_at(pc)) m->fn(c);'):
+            site.update(family='excluded-module-call', status='excluded',
+                        evidence='wwf_game links the zero-module stub, so module_at returns null')
+
+
+def bind_return_dispatch(report):
+    if not all(u['ast_ok'] for u in report['units']):
+        return
+    sources = defaultdict(set)
+    for site in report['sites']:
+        if site['family'] == 'returned-callback':
+            sources[site['usr']].add(site['callee_usr'])
+    open_providers = {s['usr'] for s in report['sites'] if s['family'] == 'unresolved-callback-return'}
+    report['return_dispatch_targets'] = {key: sorted(targets) for key, targets in sources.items()
+                                         if key not in open_providers}
+    for site in report['sites']:
+        if site['family'] == 'return-indirect-call' and site['callee_usr'] in report['return_dispatch_targets']:
+            site.update(status='possible', evidence='all returns in the typed callback provider were resolved',
+                        target_set=site['callee_usr'])
+
+
+def indirect_summary(sites):
+    call_families = {'indirect-call', 'registry-indirect-call', 'return-indirect-call'}
+    patterns = {s['location'] for s in sites if s['family'] == 'template-call-pattern'}
+    indexed = {s['location'] for s in sites if s['family'] == 'template-call-pattern' and s['indexed_calls']}
+    return dict(
+        unknown_call_sites=len({(s['location'], s['usr']) for s in sites
+                               if s['status'] == 'unknown' and s['family'] in call_families}),
+        template_patterns=len(patterns), template_patterns_with_indexed_calls=len(indexed),
+    )
+
+
 def potential_paths(report, roots, edges):
     indirect = defaultdict(list)
     via = {'registered-callback': {}, 'resolved-indirect-call': {}}
     for site in report['sites']:
         if site['family'] in via:
             indirect[site['usr']].append(site)
+        if site.get('target_set') == 'registry_dispatch_targets':
+            for target in report['registry_dispatch_targets']:
+                indirect[site['usr']].append(dict(site, family='resolved-indirect-call', callee_usr=target))
+        if site['family'] == 'return-indirect-call' and 'target_set' in site:
+            for target in report['return_dispatch_targets'][site['target_set']]:
+                indirect[site['usr']].append(dict(site, family='resolved-indirect-call', callee_usr=target))
     parents={r:None for r in roots}
     queue=deque(sorted(roots))
     while queue:

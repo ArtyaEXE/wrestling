@@ -2,9 +2,11 @@
    generated files are traversed; SDK headers are a separately reported boundary. */
 #include <clang-c/Index.h>
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -20,6 +22,30 @@ string str(CXString s) {
 string name(CXCursor c) { return str(clang_getCursorSpelling(c)); }
 string id(CXCursor c) { return str(clang_getCursorUSR(clang_getCanonicalCursor(c))); }
 
+std::optional<unsigned long long> printed_unsigned_template_argument(CXCursor method)
+{
+    // libclang indexes these concrete member specializations but its template
+    // argument API returns -1 for methods. Read only a single unsigned literal
+    // from Clang's rendering of the concrete declaration.
+    const auto policy = clang_getCursorPrintingPolicy(method);
+    if (!policy) return {};
+    const auto declaration = str(clang_getCursorPrettyPrinted(method, policy));
+    clang_PrintingPolicy_dispose(policy);
+    if (declaration.rfind("template<> ", 0) != 0) return {};
+    const auto prefix = " " + name(method) + "<";
+    const auto start = declaration.find(prefix);
+    if (start == string::npos || start > declaration.find('(')) return {};
+    const auto first = declaration.data() + start + prefix.size();
+    const auto last = declaration.data() + declaration.size();
+    unsigned long long value = 0;
+    const auto number = std::from_chars(first, last, value);
+    if (number.ec != std::errc{}) return {};
+    const auto suffix = declaration.substr(number.ptr - declaration.data());
+    if (suffix.rfind("U>(", 0) == 0 || suffix.rfind("UL>(", 0) == 0 || suffix.rfind("ULL>(", 0) == 0)
+        return value;
+    return {};
+}
+
 std::vector<CXCursor> children(CXCursor c) {
     std::vector<CXCursor> v;
     clang_visitChildren(c, [](CXCursor x, CXCursor, CXClientData p) {
@@ -27,6 +53,11 @@ std::vector<CXCursor> children(CXCursor c) {
         return CXChildVisit_Continue;
     }, &v);
     return v;
+}
+
+bool same_declaration(CXCursor left, CXCursor right)
+{
+    return clang_equalCursors(clang_getCanonicalCursor(left), clang_getCanonicalCursor(right)) != 0;
 }
 
 CXCursor unwrap(CXCursor expression)
@@ -137,11 +168,12 @@ bool is_binding_read(CXCursor expression, CXCursor binding)
 // Inspect every use of an automatic variable. When writes are requested,
 // collect all assignments as an upper bound. Reject aliases and captures.
 bool callback_uses(CXCursor expression, CXCursor binding, bool allow_calls, std::vector<CXCursor> *writes = nullptr,
-                   CXCursorKind parent = CXCursor_InvalidFile)
+                   CXCursorKind parent = CXCursor_InvalidFile, bool allow_members = false)
 {
     const auto parts = children(expression);
     if (parts.size() == 1 && is_binding_read(parts.front(), binding) &&
-        ((expression.kind == CXCursor_UnaryOperator &&
+        ((allow_members && expression.kind == CXCursor_MemberRefExpr) ||
+         (expression.kind == CXCursor_UnaryOperator &&
           clang_getCursorUnaryOperatorKind(expression) == CXUnaryOperator_LNot) ||
          (expression.kind == CXCursor_UnexposedExpr &&
           clang_getCanonicalType(clang_getCursorType(expression)).kind == CXType_Bool))) return true;
@@ -151,7 +183,7 @@ bool callback_uses(CXCursor expression, CXCursor binding, bool allow_calls, std:
         expression.kind == CXCursor_BinaryOperator && parts.size() == 2 &&
         clang_getCursorBinaryOperatorKind(expression) == CXBinaryOperator_Assign &&
         is_binding_read(parts.front(), binding)) {
-        if (!callback_uses(parts[1], binding, allow_calls, writes, expression.kind)) return false;
+        if (!callback_uses(parts[1], binding, allow_calls, writes, expression.kind, allow_members)) return false;
         writes->push_back(parts[1]);
         return true;
     }
@@ -167,9 +199,70 @@ bool callback_uses(CXCursor expression, CXCursor binding, bool allow_calls, std:
         if (allow_calls && expression.kind == CXCursor_CallExpr && i == 0 &&
             function_pointer(clang_getCanonicalType(clang_getCursorType(child))) &&
             is_binding_read(child, binding)) continue;
-        if (!callback_uses(child, binding, allow_calls, writes, expression.kind)) return false;
+        if (!callback_uses(child, binding, allow_calls, writes, expression.kind, allow_members)) return false;
     }
     return true;
+}
+
+string registry_lookup(CXCursor expression)
+{
+    expression = unwrap(expression);
+    if (expression.kind == CXCursor_CallExpr) {
+        const auto key = id(clang_getCursorReferenced(expression));
+        if (key == "c:@F@gsp_native_find" || key == "c:@F@gsp_native_find_entry") return key;
+    }
+    const auto parts = children(expression);
+    if (expression.kind == CXCursor_ConditionalOperator && parts.size() == 3) {
+        if (unwrap(parts[1]).kind == CXCursor_CXXNullPtrLiteralExpr) return registry_lookup(parts[2]);
+        if (unwrap(parts[2]).kind == CXCursor_CXXNullPtrLiteralExpr) return registry_lookup(parts[1]);
+    }
+    return {};
+}
+
+string registry_receiver(CXCursor expression)
+{
+    expression = unwrap(expression);
+    const auto field = clang_getCursorReferenced(expression);
+    if (expression.kind != CXCursor_MemberRefExpr || field.kind != CXCursor_FieldDecl ||
+        name(field) != "fn" || name(clang_getCursorSemanticParent(field)) != "gsp_native") return {};
+    const auto parts = children(expression);
+    if (parts.size() != 1) return {};
+    const auto object = unwrap(parts.front());
+    if (object.kind == CXCursor_CallExpr) return registry_lookup(object);
+    if (object.kind != CXCursor_DeclRefExpr) return {};
+    const auto variable = clang_getCursorReferenced(object);
+    const auto owner = clang_getCursorSemanticParent(variable);
+    if (variable.kind != CXCursor_VarDecl || clang_Cursor_hasVarDeclGlobalStorage(variable) != 0 ||
+        owner.kind != CXCursor_FunctionDecl ||
+        !callback_uses(owner, variable, false, nullptr, CXCursor_InvalidFile, true)) return {};
+    return registry_lookup(clang_Cursor_getVarDeclInitializer(variable));
+}
+
+string return_provider(CXCursor expression)
+{
+    expression = unwrap(expression);
+    if (expression.kind == CXCursor_DeclRefExpr) {
+        const auto declaration = clang_getCursorReferenced(expression);
+        const auto type = clang_getCanonicalType(clang_getCursorType(declaration));
+        if (declaration.kind == CXCursor_VarDecl && function_pointer(type) &&
+            clang_isConstQualifiedType(type) && !clang_isVolatileQualifiedType(type))
+            expression = unwrap(clang_Cursor_getVarDeclInitializer(declaration));
+    }
+    const auto function = clang_getCursorReferenced(expression);
+    if (expression.kind == CXCursor_CallExpr && function.kind == CXCursor_FunctionDecl &&
+        function_pointer(clang_getCanonicalType(clang_getCursorResultType(function)))) return id(function);
+    return {};
+}
+
+void return_expressions(CXCursor cursor, std::vector<CXCursor> &expressions)
+{
+    if (cursor.kind == CXCursor_LambdaExpr || clang_isDeclaration(cursor.kind)) return;
+    if (cursor.kind == CXCursor_ReturnStmt) {
+        const auto parts = children(cursor);
+        expressions.push_back(parts.size() == 1 ? parts.front() : clang_getNullCursor());
+        return;
+    }
+    for (auto child : children(cursor)) return_expressions(child, expressions);
 }
 
 CXSourceLocation parameter_use(CXCursor cursor, CXCursor parameter)
@@ -202,6 +295,34 @@ CXCursor substituted_callee(CXCursor expression)
     if (!substitution && !address) return reference;
     const auto operands = children(expression);
     return operands.size() == 1 ? substituted_callee(operands.front()) : clang_getNullCursor();
+}
+
+bool collect_internal_arguments(CXCursor expression, CXCursor function, unsigned parameter,
+                                std::vector<CXCursor> &values)
+{
+    if (clang_Location_isInSystemHeader(clang_getCursorLocation(expression))) return true;
+    if (expression.kind == CXCursor_DeclRefExpr &&
+        same_declaration(clang_getCursorReferenced(expression), function)) return false;
+    if (expression.kind == CXCursor_OverloadedDeclRef) {
+        for (unsigned i = 0; i < clang_getNumOverloadedDecls(expression); ++i)
+            if (same_declaration(clang_getOverloadedDecl(expression, i), function)) return false;
+    }
+    const auto parts = children(expression);
+    size_t start = 0;
+    if (expression.kind == CXCursor_CallExpr &&
+        same_declaration(clang_getCursorReferenced(expression), function)) {
+        // For a direct call, skip only the callee expression itself. Arguments
+        // may still contain another call or leak the function's address.
+        if (parts.empty() || !same_declaration(clang_getCursorReferenced(unwrap(parts.front())), function))
+            return false;
+        const auto value = clang_Cursor_getArgument(expression, parameter);
+        if (clang_Cursor_isNull(value)) return false;
+        values.push_back(value);
+        start = 1;
+    }
+    for (size_t i = start; i < parts.size(); ++i)
+        if (!collect_internal_arguments(parts[i], function, parameter, values)) return false;
+    return true;
 }
 
 std::vector<CXCursor> aggregate_fields(CXCursor record)
@@ -298,12 +419,44 @@ struct CallbackSources {
     CXTranslationUnit tu = nullptr;
     bool indexed = false;
     std::map<string, std::map<string, CXCursor>> instances;
+    std::map<string, std::vector<CXCursor>> internal_arguments;
+
+    const std::vector<CXCursor> &arguments_for(CXCursor parameter)
+    {
+        const auto key = id(parameter);
+        auto [it, inserted] = internal_arguments.try_emplace(key);
+        auto &values = it->second;
+        if (!inserted || key.empty()) return values;
+        const auto function = clang_getCursorSemanticParent(parameter);
+        const auto linkage = clang_getCursorLinkage(function);
+        if (function.kind != CXCursor_FunctionDecl ||
+            (linkage != CXLinkage_Internal && linkage != CXLinkage_UniqueExternal)) return values;
+        const auto definition = clang_getCursorDefinition(function);
+        if (definition.kind != CXCursor_FunctionDecl || !callback_uses(definition, parameter, true)) return values;
+        index_instances();
+        for (int i = 0; i < clang_Cursor_getNumArguments(function); ++i) {
+            if (!same_declaration(clang_Cursor_getArgument(function, i), parameter)) continue;
+            bool complete = collect_internal_arguments(clang_getTranslationUnitCursor(tu), function, i, values);
+            for (const auto &[pattern, functions] : instances) {
+                for (const auto &[key, instantiated] : functions) {
+                    const auto body = clang_getCursorDefinition(instantiated);
+                    if (!clang_Cursor_isNull(body) &&
+                        !collect_internal_arguments(body, function, i, values)) complete = false;
+                }
+            }
+            if (!complete) values.clear();
+            break;
+        }
+        return values;
+    }
 
     void record_instance(CXCursor function)
     {
-        if (function.kind != CXCursor_FunctionDecl) return;
+        if (function.kind != CXCursor_FunctionDecl && function.kind != CXCursor_CXXMethod &&
+            function.kind != CXCursor_Constructor) return;
+        if (clang_Location_isInSystemHeader(clang_getCursorLocation(function))) return;
         const auto pattern = clang_getSpecializedCursorTemplate(function);
-        if (pattern.kind == CXCursor_FunctionTemplate)
+        if (!clang_Cursor_isNull(pattern))
             instances[id(pattern)].emplace(id(function), function);
     }
 
@@ -389,8 +542,17 @@ struct CallbackSources {
         const auto signature = clang_getCanonicalType(clang_getPointeeType(callback));
         auto match = clang_getNullCursor();
         for (const auto &[key, function] : family->second) {
-            if (!clang_equalTypes(signature, clang_getCanonicalType(clang_getCursorType(function))) ||
-                clang_Cursor_getNumTemplateArguments(function) != static_cast<int>(parts.size() - 1)) continue;
+            if (!clang_equalTypes(signature, clang_getCanonicalType(clang_getCursorType(function)))) continue;
+            const int count = clang_Cursor_getNumTemplateArguments(function);
+            if (count < 0 && function.kind == CXCursor_CXXMethod && clang_CXXMethod_isStatic(function) &&
+                arguments.size() == 1 && arguments.front().unsigned_value) {
+                const auto value = printed_unsigned_template_argument(function);
+                if (!value || *value != static_cast<unsigned long long>(arguments.front().value)) continue;
+                if (!clang_Cursor_isNull(match)) return clang_getNullCursor();
+                match = function;
+                continue;
+            }
+            if (count != static_cast<int>(arguments.size())) continue;
             bool same_arguments = true;
             for (unsigned i = 0; i < arguments.size(); ++i) {
                 const auto &argument = arguments[i];
@@ -438,8 +600,9 @@ struct CallbackSources {
             rows = immutable_array(loop[1]);
         if (rows.empty()) rows = initializer_list_rows(loop[1], element);
         if (rows.empty()) return;
-        if (variable.kind == CXCursor_VarDecl && by_reference) {
-            if (const auto key = id(variable); !key.empty()) ranges.emplace(key, RangeBinding{rows});
+        if (variable.kind == CXCursor_VarDecl) {
+            if ((by_reference || (function_pointer(element) && callback_uses(loop[2], variable, true))) &&
+                !id(variable).empty()) ranges.emplace(id(variable), RangeBinding{rows});
             return;
         }
         if (variable.kind != CXCursor_UnexposedDecl) return;
@@ -538,13 +701,17 @@ bool CallbackSources::resolve(CXCursor expression, CallbackTargets &targets, CXT
         auto declaration = clang_getCursorReferenced(expression);
         if (clang_Cursor_isNull(declaration)) declaration = substituted_callee(expression);
         if (declaration.kind == CXCursor_OverloadedDeclRef) declaration = indexed_instance(expression, callback);
-        if (declaration.kind == CXCursor_FunctionDecl) {
+        if (declaration.kind == CXCursor_FunctionDecl ||
+            (declaration.kind == CXCursor_CXXMethod && clang_CXXMethod_isStatic(declaration))) {
             const auto key = id(declaration);
             if (key.empty()) return false;
             targets.emplace(key, CallbackTarget{name(declaration), clang_getNullCursor(), declaration});
             return true;
         }
-        if (const auto bound = ranges.find(id(declaration)); bound != ranges.end() && bound->second.column >= 0)
+        if (declaration.kind == CXCursor_ParmDecl &&
+            function_pointer(clang_getCanonicalType(clang_getCursorType(declaration))))
+            return table_targets(arguments_for(declaration), -1, 0, targets, callback, depth);
+        if (const auto bound = ranges.find(id(declaration)); bound != ranges.end())
             return table_targets(bound->second.rows, bound->second.column, bound->second.columns,
                                  targets, callback, depth, bound->second.tuple);
         auto type = clang_getCanonicalType(clang_getCursorType(declaration));
@@ -617,6 +784,7 @@ struct Scan {
     CallbackSources callbacks;
     std::set<string> lambda_bodies;
     std::set<string> specialization_bodies;
+    bool has_dependent_calls = false;
     CXCursor forwarding_wrapper = clang_getNullCursor();
     string path(CXFile file) {
         if (!file) return {};
@@ -639,22 +807,36 @@ struct Scan {
         return false;
     }
 
-    void walk_lambda_body(CXCursor lambda, const string &key)
+    void walk_lambda_body(CXCursor lambda, const string &key, bool template_pattern = false,
+                          bool in_specialization = false)
     {
         const auto body = lambda_body(lambda);
-        if (!clang_Cursor_isNull(body) && lambda_bodies.insert(key).second) walk(body, "lambda", key);
+        if (!clang_Cursor_isNull(body) && lambda_bodies.insert(key).second)
+            walk(body, "lambda", key, in_specialization, template_pattern);
     }
 
     void walk_specialization(CXCursor function)
     {
-        if (function.kind != CXCursor_FunctionDecl || clang_Cursor_isNull(clang_getSpecializedCursorTemplate(function))) return;
+        if ((function.kind != CXCursor_FunctionDecl && function.kind != CXCursor_CXXMethod &&
+             function.kind != CXCursor_Constructor) ||
+            clang_Cursor_isNull(clang_getSpecializedCursorTemplate(function))) return;
         const auto definition = clang_getCursorDefinition(function);
-        if (definition.kind != CXCursor_FunctionDecl) return;
+        if (definition.kind != function.kind) return;
+        const auto location = clang_getCursorLocation(definition);
+        if (clang_Location_isInSystemHeader(location)) return;
         if (const auto key = id(definition); !key.empty() && specialization_bodies.insert(key).second)
             walk(definition, name(definition), key, true);
     }
 
-    void walk(CXCursor c, string owner, string key, bool in_specialization = false) {
+    void walk_indexed_specializations()
+    {
+        if (!has_dependent_calls) return;
+        callbacks.index_instances();
+        for (const auto &[pattern, concrete] : callbacks.instances)
+            for (const auto &[key, function] : concrete) walk_specialization(function);
+    }
+
+    void walk(CXCursor c, string owner, string key, bool in_specialization = false, bool template_pattern = false) {
         CXFile file;
         unsigned line, col;
         clang_getExpansionLocation(clang_getCursorLocation(c), &file, &line, &col, nullptr);
@@ -665,13 +847,15 @@ struct Scan {
                         owner.c_str(),key.c_str(),kind.c_str(),detail.c_str(),target.c_str());
         };
         auto v = children(c);
+        template_pattern |= c.kind == CXCursor_FunctionTemplate || c.kind == CXCursor_ClassTemplate ||
+                            c.kind == CXCursor_ClassTemplatePartialSpecialization;
         if (c.kind == CXCursor_LambdaExpr) {
             const auto body_key = id(lambda_call_operator(c));
             if (!body_key.empty()) {
-                walk_lambda_body(c, body_key);
+                walk_lambda_body(c, body_key, template_pattern, in_specialization);
                 // Capture initializers execute while the closure is created.
                 for (auto child : v)
-                    if (child.kind != CXCursor_CompoundStmt) walk(child, owner, key);
+                    if (child.kind != CXCursor_CompoundStmt) walk(child, owner, key, in_specialization, template_pattern);
                 return;
             }
         }
@@ -703,9 +887,13 @@ struct Scan {
             else emit("other-gsp-member",n);
         }
         if (c.kind==CXCursor_CallExpr) {
-            if (in_specialization && clang_Cursor_isNull(ref) && !v.empty()) {
+            // Callback discovery can visit an instantiated lambda before the
+            // traversal of its enclosing specialization.
+            const bool index_call = !template_pattern && (in_specialization || owner == "lambda");
+            if (index_call && clang_Cursor_isNull(ref) && !v.empty()) {
                 const auto substituted = substituted_callee(v.front());
-                if (substituted.kind == CXCursor_FunctionDecl) ref = substituted;
+                if (substituted.kind == CXCursor_FunctionDecl || substituted.kind == CXCursor_CXXMethod)
+                    ref = substituted;
             }
             auto k=ref.kind;
             bool direct=k==CXCursor_FunctionDecl || k==CXCursor_FunctionTemplate || k==CXCursor_CXXMethod ||
@@ -713,6 +901,10 @@ struct Scan {
             if (k==CXCursor_CXXMethod && clang_CXXMethod_isVirtual(ref)) direct=false;
             if (direct) {
                 emit("call", name(ref), id(ref));
+                if (index_call) emit("concrete-template-call", name(ref), id(ref));
+            } else if (template_pattern) {
+                emit("template-call-pattern", name(ref), id(ref));
+                has_dependent_calls = true;
             } else {
                 CallbackTargets targets;
                 bool complete = false;
@@ -722,10 +914,19 @@ struct Scan {
                 }
                 for (const auto &[target, function] : targets) {
                     emit("resolved-indirect-call", function.name, target);
+                    if (index_call) emit("concrete-template-call", function.name, target);
                     if (!clang_Cursor_isNull(function.lambda)) walk_lambda_body(function.lambda, target);
                     walk_specialization(function.function);
                 }
-                if (!complete || targets.empty()) emit("indirect-call", name(ref), id(ref));
+                if (!complete || targets.empty()) {
+                    const auto lookup = v.empty() ? string{} : registry_receiver(v.front());
+                    if (!lookup.empty()) emit("registry-indirect-call", name(ref), lookup);
+                    else {
+                        const auto provider = v.empty() ? string{} : return_provider(v.front());
+                        if (!provider.empty()) emit("return-indirect-call", name(ref), provider);
+                        else emit("indirect-call", name(ref), id(ref));
+                    }
+                }
             }
             if (in_specialization && direct) walk_specialization(ref);
             const int argument = registration_argument(c);
@@ -752,7 +953,25 @@ struct Scan {
                 }
             }
         }
-        for (auto child:v) walk(child,owner,key,in_specialization);
+        for (auto child:v) walk(child,owner,key,in_specialization,template_pattern);
+        if (c.kind == CXCursor_FunctionDecl && clang_isCursorDefinition(c) && !template_pattern) {
+            const auto type = clang_getCanonicalType(clang_getCursorResultType(c));
+            if (!function_pointer(type)) return;
+            CallbackTargets targets;
+            bool complete = false;
+            for (auto child : v) {
+                if (child.kind != CXCursor_CompoundStmt) continue;
+                std::vector<CXCursor> returns;
+                return_expressions(child, returns);
+                complete = callbacks.table_targets(returns, -1, 0, targets, type, 0);
+            }
+            for (const auto &[target, function] : targets) {
+                emit("returned-callback", function.name, target);
+                if (!clang_Cursor_isNull(function.lambda)) walk_lambda_body(function.lambda, target);
+                walk_specialization(function.function);
+            }
+            if (!complete) emit("unresolved-callback-return", owner, key);
+        }
     }
 };
 
@@ -776,7 +995,10 @@ int main(int argc,char **argv) {
         }
         clang_disposeDiagnostic(d);
     }
-    if (!errors) for (auto c:children(clang_getTranslationUnitCursor(tu))) scan.walk(c,"<global>","");
+    if (!errors) {
+        for (auto c:children(clang_getTranslationUnitCursor(tu))) scan.walk(c,"<global>","");
+        scan.walk_indexed_specializations();
+    }
     clang_getInclusions(tu,[](CXFile f,CXSourceLocation*,unsigned,CXClientData p){
         auto path=static_cast<Scan*>(p)->path(f);
         if (!path.empty()) std::printf("%s\t0\t0\t\t\tinclude\t\t\n", path.c_str());

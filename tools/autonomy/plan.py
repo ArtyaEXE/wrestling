@@ -11,6 +11,8 @@ def render(r):
         if m['rule']: groups[m['rule']].append(m)
     categories=Counter(t[1] for m in active for t in m['steps'])
     counts=Counter(s['family'] for s in r['sites'])
+    indirect=r['cpp_indirect_summary']
+    unmapped=indirect['template_patterns']-indirect['template_patterns_with_indexed_calls']
     confirmed=[s for s in r['sites'] if s['status']=='confirmed']
     scenes={scene for s in confirmed for scene in s.get('scenarios',[])}
     families={'register-index':'Доступ к регистру по индексу','register-file':'Обращение к полю регистров',
@@ -60,7 +62,8 @@ def render(r):
             f"В исходнике оригинала учтено {len(r['original_indirect'])} косвенных переходов. У {len(r['unresolved_table_slots'])} "
             f"из {r['original_table_slots']} ячеек исходных таблиц требуется разбор вызывающей стороны. "
             f"Выделены {len(r['fallbacks'])} запасные ветки с известным условием. В C++ обнаружено "
-            f"{counts['indirect-call']} косвенных вызовов и {counts['unclassified-array']} массивов с неустановленной ролью. "
+            f"{indirect['unknown_call_sites']} мест вызова с неизвестной целью и {counts['unclassified-array']} массивов с неустановленной ролью. "
+            f"У {unmapped} выражений в шаблонах отсутствует привязка к экземплярам. "
             "Соответствие между этими множествами частичное. Алиасы, ушедшие через параметры и память, виртуальные методы, "
             "выбор функций из таблиц и восстановление задач из сохранений могут добавлять пути. "
             "Список единиц с ошибками разбора, внешние библиотеки и границы анализа перечислены в gaps. "

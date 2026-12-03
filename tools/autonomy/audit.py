@@ -29,7 +29,7 @@ def audit(folder, out, check_only=False):
                 scope='wwf_game Release MSVC; original modules and cabinet-only routes are not player roots',
                 statuses={'confirmed':'link composition or witnessed site, evidence identifies which',
                           'possible':'statically present with potential reachability',
-                          'excluded':'object not selected by this player link',
+                          'excluded':'object or code excluded by the recorded evidence',
                           'unknown':'missing parse, target or classification'},
                 gaps=[],scenarios={},moves=[],witnesses=[],original_indirect=[])
     with tempfile.TemporaryDirectory(prefix='route-evidence-',dir=folder) as tmp:
@@ -46,13 +46,16 @@ def audit(folder, out, check_only=False):
     report['link_checks']=dict(game_modules=len(game),game_archive=archive,reference_modules=len(ref),
                                reference_archive=ref_archive,reference_cpu=len(ref_cpu),move_steps_linked=step_table)
     edges=sources.analyze(folder,env,report)
+    evidence.bind_registry_dispatch(report)
+    evidence.bind_return_dispatch(report)
+    report['cpp_indirect_summary']=evidence.indirect_summary(report['sites'])
     evidence.witnesses(report,obs,edges)
     asm=moves.analyze(folder,report,obs)
     evidence.indirect(report,obs,asm,folder)
     if not step_table and any(m['steps'] for m in report['moves']):
         report['gaps'].append(dict(location='wwf_game.map',reason='generated steps present but linker symbol not identified'))
     report['gaps'].extend(dict(location=p,reason=r) for p,r in [
-        ('C++ indirect targets','pointers crossing parameters, memory, templates and virtual dispatch need points-to analysis'),
+        ('C++ indirect targets','unknown typed call sites and dependent pattern mapping gaps are tracked separately'),
         ('original indirect transfers','rebuilt original target sets; original block visits do not prove native sites'),
         ('runtime coverage','28 matched cold starts; loading snapshots and unvisited state/input combinations require independent roots'),
         ('external data','runtime ROM/script operands and save data can supply addresses outside statically typed C++ tables')])
@@ -65,6 +68,10 @@ def audit(folder, out, check_only=False):
             native_entry_scenarios=sorted({s for m in ms for s in m['player_entries']}))
     report['tests']=tests(folder,env,report)
     if check_only:
+        counts=report['cpp_indirect_summary']
+        print(f"C++ indirect calls: {counts['unknown_call_sites']} unresolved sites, "
+              f"{counts['template_patterns_with_indexed_calls']} of {counts['template_patterns']} "
+              "dependent patterns mapped to concrete calls.")
         print('Audit and controls passed.')
         return
     out.mkdir(parents=True,exist_ok=True)

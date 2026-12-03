@@ -63,7 +63,8 @@ def analyze(build, env, report):
     report['excluded_objects'] = excluded
     map_text = (build/'wwf_game.map').read_text(errors='replace')
     map_objects = set(re.findall(r'^\s*\w+:\w+\s+\S+\s+[\da-fA-F]+\s+(?:[fi]\s+)*(\S+\.obj)\s*$', map_text,re.M))
-    report['link'] = dict(inputs=inputs, libraries=libs, map_objects=sorted(map_objects), archive_candidates=archive_candidates)
+    report['link'] = dict(inputs=inputs, libraries=libs, map_objects=sorted(map_objects),
+                          archive_candidates=archive_candidates, missing_compile_commands=missing)
     gaps = report['gaps']
     for obj in missing:
         gaps.append(dict(location=obj, reason='link object has no compilation database command'))
@@ -93,6 +94,7 @@ def analyze(build, env, report):
     known_tables = {'kSteps','kProgs','kChains','kJEntries','kMovePlaybacks','kMoveSounds'}
     generated = set()
     edges = defaultdict(set)
+    concrete_calls = defaultdict(set)
     with ThreadPoolExecutor(max_workers=6) as pool:
         for row,proc,shim in pool.map(parse,selected):
             obj = Path(row['output']).name
@@ -111,6 +113,9 @@ def analyze(build, env, report):
                     if path.startswith('build/'): generated.add(path)
                     continue
                 family = kind
+                if kind == 'concrete-template-call':
+                    concrete_calls[f'{path}:{ln}:{col}'].add((key,target))
+                    continue
                 if kind=='call':
                     if target: edges[key].add((target,detail))
                     if detail in ('call','jump') and '@N@game@F@' in target:
@@ -130,11 +135,15 @@ def analyze(build, env, report):
                 source = f'{path}:{ln}:{col}'
                 site = (source,key,family,detail,target)
                 if site in unique: continue
-                status = 'unknown' if family in ('other-gsp-member','unclassified-array','indirect-call',
-                                                'unresolved-registration') else 'possible'
+                status = 'unknown' if family in ('other-gsp-member','unclassified-array','indirect-call','registry-indirect-call',
+                                                'unresolved-registration','return-indirect-call',
+                                                'unresolved-callback-return') else 'possible'
                 unique[site] = dict(location=source, owner=owner, usr=key, family=family, operand=detail,
                                     status=status, evidence=f'typed AST in selected object {obj}; path to this site unresolved')
                 if family in ('compatibility-call-or-jump','dispatch-or-fallback','indirect-call','resolved-indirect-call',
+                              'registry-indirect-call',
+                              'return-indirect-call','returned-callback','unresolved-callback-return',
+                              'template-call-pattern',
                               'registered-callback','forwarded-registration','unresolved-registration'):
                     unique[site]['callee_usr']=target
                 if family == 'registered-callback':
@@ -150,6 +159,13 @@ def analyze(build, env, report):
         if not p.endswith(('/moves.inc','/eq.h')):
             gaps.append(dict(location=p,reason='generated include; table semantics require classification'))
     report['sites']=list(unique.values())
+    for s in report['sites']:
+        if s['family'] == 'template-call-pattern':
+            s['status'] = 'excluded'
+            s['evidence'] = 'dependent call in a template pattern; run-time calls belong to instantiated functions'
+            s['indexed_calls'] = sorted(concrete_calls.get(s['location'], ()))
+            if not s['indexed_calls']:
+                gaps.append(dict(location=s['location'], reason='libclang did not map the dependent call to a concrete call'))
     snippets={}
     for s in report['sites']:
         if 'callee_usr' in s:

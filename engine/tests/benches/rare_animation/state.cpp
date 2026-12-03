@@ -26,6 +26,7 @@ constexpr struct { int16_t count, threshold; } comparisons[] = {
 };
 constexpr unsigned conditional_branches[] = {29, 45, 70, 72, 83, 88, 89, 90, 91, 119, 120};
 constexpr unsigned continuations[] = {0, 1, 17, 25, 32, 43, 47, 60, 61, 62, 118};
+constexpr unsigned held_orientation[] = {82, 85, 106, 109, 112, 129};
 }
 
 int check_state()
@@ -43,10 +44,16 @@ int check_state()
     unsigned branch_outcomes[131][2]{};
     constexpr uint32_t register_seed = 0x765a1230;
     for (unsigned id : {26,55,105,66,0,9,42,47,54,72,124,125,19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115,
-                        5,12,15,16,21,49,51,58,97,104,107,127,128,29,45,70,83,88,89,90,91,1,17,32})
+                        5,12,15,16,21,49,51,58,97,104,107,127,128,29,45,70,83,88,89,90,91,1,17,32,
+                        33,34,50,82,106,109})
     for (unsigned mask = 0; mask < 96; ++mask) {
         const bool continuation = std::find(std::begin(continuations), std::end(continuations), id)
                                   != std::end(continuations);
+        const bool uses_held = std::find(std::begin(held_orientation), std::end(held_orientation), id)
+                               != std::end(held_orientation);
+        uint32_t scratch = 0;
+        if (id == 70 || id == 106 || id == 109 || id == 112 || id == 129) scratch = 1u << A11;
+        if (id == 82) scratch = (1u << A2) | (1u << A3);
         sound_bench::Output output[2];
         std::vector<Diagnostic> diagnostics[2];
         for (auto *m : {&orig,&port}) {
@@ -86,7 +93,7 @@ int check_state()
             sound_bench::prepare(*m);
             if (mask&16) wr_word(&c,sym("SOUNDSUP"),1);
             c.r[A12] = fighter + eq::mproc::SPRCSIZ - 192;
-            if (id != 70) c.r[A11] = opponent;
+            if (!(scratch & (1u << A11))) c.r[A11] = opponent;
             wr_word(&c,opponent + P::PLYRMODE,mask%5);
             wr_word(&c,fighter + P::FACING_DIR,mask%2 ? 8 : 4);
             wr_word(&c,fighter + P::NEW_FACING_DIR,mask&2 ? 8 : 4);
@@ -183,6 +190,21 @@ int check_state()
             const uint32_t word_value = mask & 4 ? 0xffeeu : 19u;
             if (id == 49 || id == 51 || id == 107)
                 wr_long(&c, fighter + field_offset, 0x12340000u | (mask & 1 ? word_value : 0));
+            if (uses_held) {
+                const auto link = (mask / 4) % 4;
+                const auto third = opponent + eq::mproc::SPRCSIZ;
+                wr_long(&c, fighter + P::ATTACH_PROC, link == 0 ? 0u : opponent);
+                wr_long(&c, opponent + P::ATTACH_PROC, link == 2 ? fighter : link == 3 ? third : 0u);
+                wr_word(&c, fighter + P::FACING_DIR, mask & 1 ? eq::game::MOVE_RIGHT : eq::game::MOVE_LEFT);
+                wr_word(&c, fighter + P::PLYR_HIT_SIDE, mask & 32 ? eq::game::MOVE_RIGHT : eq::game::MOVE_LEFT);
+                wr_word(&c, fighter + P::NEW_FACING_DIR, mask & 16 ? eq::game::MOVE_RIGHT : eq::game::MOVE_LEFT);
+                wr_word(&c, opponent + P::FACING_DIR, mask & 1 ? eq::game::MOVE_LEFT : eq::game::MOVE_RIGHT);
+                wr_word(&c, opponent + P::NEW_FACING_DIR, eq::game::MOVE_DOWN_RIGHT);
+                wr_word(&c, opponent + P::OBJ_CONTROL, mask & 1 ? eq::display::M_FLIPH : 0);
+                wr_long(&c, opponent + P::OBJ_XPOS, 0x7fff13a5u);
+                wr_long(&c, opponent + P::OBJ_YPOS, 0xfffe2cb9u);
+                wr_long(&c, opponent + P::OBJ_XVEL, 0x6a3587u);
+            }
             unsigned pos = script;
             auto word = [&](uint32_t value) { wr_word(&c,pos,value); pos += 16; };
             auto wide = [&](uint32_t value) { wr_long(&c,pos,value); pos += 32; };
@@ -261,8 +283,24 @@ int check_state()
             case 65: word(0x723e + mask); break;
             case 87: wide(sym("SUCIDE")); for (unsigned i=0;i<4;++i) word(mask+i); break;
             case 111: word(mask%5 - 2); break;
-            case 112: wide(0x0abc1234); word(mask%4); break;
-            case 19: case 129: word(mask%3 ? mask : -4); break;
+            case 50: case 19: case 129: word(mask%3 ? mask : -4); break;
+            case 82: {
+                const auto row = table + 32 * (mask % 9);
+                wr_word(&c, row, mask & 32 ? 9u : 0xfff5u);
+                wr_word(&c, row + 16, mask & 1 ? 3u : 0xfff9u);
+                wide(mask & 16 ? table : 0u);
+                break;
+            }
+            case 109:
+                wr_word(&c, table + 16 * (mask % 9), mask & 16 ? 0x8001u : 0);
+                wide(table);
+                break;
+            case 112: {
+                constexpr unsigned modes[] = {0, 1, 2, 3, 0xffff};
+                wide(mask & 16 ? 0xfffc8000u : 0x00038000u);
+                word(modes[(mask / 16 + mask % 2) % std::size(modes)]);
+                break;
+            }
             case 67: word(mask%3 == 0 ? 0 : mask%3 == 1 ? 500 : 1000); wide(alternate); break;
             case 86:
                 for (unsigned i = 0; i < mask%6; ++i) word(i);
@@ -344,9 +382,13 @@ int check_state()
         }
         bytes += unsigned(output[0].writes.size());
         missing_victims += unsigned(diagnostics[0].size());
-        const uint32_t scratch = id == 70 ? 1u << A11 : 0u;
-        if ((scratch && port.cpu.r[A11] != register_seed + A11) ||
-            !machine_comparison::same(orig,port,256,scratch) || output[0].writes!=output[1].writes || (diagnostics[0]!=diagnostics[1]) || ((id==42 || id==111 || id==115) && orig.fb!=port.fb)) {
+        for (unsigned reg : {A2, A3, A11}) {
+            if ((scratch & (1u << reg)) && port.cpu.r[reg] != register_seed + reg) {
+                std::fprintf(stderr, "animation %u mask %u wrote scratch register %u\n", id, mask, reg);
+                return 1;
+            }
+        }
+        if (!machine_comparison::same(orig,port,256,scratch) || output[0].writes!=output[1].writes || (diagnostics[0]!=diagnostics[1]) || ((id==42 || id==111 || id==115) && orig.fb!=port.fb)) {
             std::fprintf(stderr,"animation %u mask %u status %08x/%08x\n",id,mask,gsp_get_st(&orig.cpu),gsp_get_st(&port.cpu));
             return 1;
         }

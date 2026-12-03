@@ -521,10 +521,15 @@ bool ani_setspeed(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 12: the image flips.
+void flip_image(gsp_t *c, uint32_t wrestler)
+{
+    const auto control = wrestler + P::OBJ_CONTROL;
+    wr_word(c, control, gsp_rd(c, control, 16) ^ D::M_FLIPH);
+}
+
 bool ani_xflip(gsp_t *c, AnimationCursor &anim)
 {
-    const auto control = anim.wrestler + P::OBJ_CONTROL;
-    wr_word(c, control, gsp_rd(c, control, 16) ^ D::M_FLIPH);
+    flip_image(c, anim.wrestler);
     return true;
 }
 // 17 (script): on from there.
@@ -540,11 +545,6 @@ bool ani_changeanim(gsp_t *c, AnimationCursor &anim)
     wr_long(c, anim.slot + kPc, anim.pc);
     wr_long(c, anim.slot + kBase, anim.pc);
     return true;
-}
-// A velocity's sign from a direction field (`bit` set: as given, else negated).
-uint32_t signed_by(gsp_t *c, uint32_t v, uint32_t dir_field, uint32_t bit)
-{
-    return ((c->r[A14] = field(c, dir_field)) >> bit) & 1 ? v : 0u - v;
 }
 // 44 (velocity, how): the x velocity - as is (0), by the facing (1), away from the hit (2), toward the opponent.
 bool ani_set_xvel(gsp_t *c, AnimationCursor &anim)
@@ -679,16 +679,21 @@ bool ani_setfacing(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 33 / 34: faces up / down, left or right as the image is flipped.
-Next face(gsp_t *c, uint32_t right, uint32_t left)
+uint32_t facing_for_image(gsp_t *c, uint32_t wrestler, uint32_t facing)
 {
-    c->r[A1] = right;
-    if (((c->r[A0] = field(c, P::OBJ_CONTROL)) >> D::B_FLIPH) & 1) c->r[A1] = left;
-    set_field(c, P::FACING_DIR, c->r[A1]);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto control = gsp_rd(c, wrestler + P::OBJ_CONTROL, 16);
+    return control & D::M_FLIPH ? facing ^ (G::MOVE_LEFT | G::MOVE_RIGHT) : facing;
 }
-Next ani_faceup(gsp_t *c) { return face(c, G::MOVE_UP_RIGHT, G::MOVE_UP_LEFT); }
-Next ani_facedown(gsp_t *c) { return face(c, G::MOVE_DOWN_RIGHT, G::MOVE_DOWN_LEFT); }
+bool ani_faceup(gsp_t *c, AnimationCursor &anim)
+{
+    wr_word(c, anim.wrestler + P::FACING_DIR, facing_for_image(c, anim.wrestler, G::MOVE_UP_RIGHT));
+    return true;
+}
+bool ani_facedown(gsp_t *c, AnimationCursor &anim)
+{
+    wr_word(c, anim.wrestler + P::FACING_DIR, facing_for_image(c, anim.wrestler, G::MOVE_DOWN_RIGHT));
+    return true;
+}
 // 95: the image flipped unless it faces right.
 bool ani_set_wrestler_xflip(gsp_t *c, AnimationCursor &anim)
 {
@@ -1015,14 +1020,12 @@ bool ani_safe_time(gsp_t *c, AnimationCursor &anim)
 }
 
 // 50 (facing): faces that way (left and right swapped when the image is flipped).
-Next ani_face(gsp_t *c)
+bool ani_face(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A0] = arg_word(c);
-    save_pc(c);
-    if (((r[A14] = field(c, P::OBJ_CONTROL)) >> D::B_FLIPH) & 1) r[A0] ^= G::MOVE_LEFT | G::MOVE_RIGHT;
-    set_field(c, P::FACING_DIR, r[A0]);
-    return Next::Cmd;
+    const auto facing = anim.unsigned_word(c);
+    wr_long(c, anim.slot + kPc, anim.pc);
+    wr_word(c, anim.wrestler + P::FACING_DIR, facing_for_image(c, anim.wrestler, facing));
+    return true;
 }
 // 49 (field): MODE_STATUS set if that word of the wrestler's is not 0, cleared if it is.
 bool ani_checkword(gsp_t *c, AnimationCursor &anim)
@@ -1063,14 +1066,11 @@ Next opp_mode(gsp_t *c, bool set)
 Next ani_setoppmode(gsp_t *c) { return opp_mode(c, true); }
 Next ani_clroppmode(gsp_t *c) { return opp_mode(c, false); }
 // 106: the held one's image flips (linked both ways).
-Next ani_xflip_opp(gsp_t *c)
+bool ani_xflip_opp(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A11] = rd_long(c, r[A13] + P::ATTACH_PROC);
-    if ((r[A14] = rd_long(c, r[A11] + P::ATTACH_PROC)) == r[A13])
-        wr_word(c, r[A11] + P::OBJ_CONTROL, r[A0] = rd_word(c, r[A11] + P::OBJ_CONTROL) ^ D::M_FLIPH);
-    save_pc(c);
-    return Next::Cmd1;
+    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
+    if (rd_long(c, held + P::ATTACH_PROC) == anim.wrestler) flip_image(c, held);
+    return true;
 }
 // 108 (ticks): the one hit held still so long, stopped (not when we are dizzy, nor if he blocks).
 Next ani_immobilize(gsp_t *c)
@@ -1315,17 +1315,17 @@ Next ani_target(gsp_t *c)
     return Next::Cmd;
 }
 // 109 (table per wrestler): the held one's image flips if the table says so for him.
-Next ani_xflip_tbl(gsp_t *c)
+bool ani_xflip_tbl(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    wr_long(c, r[A10] + kPc, r[A14] = r[A4] + 32);
-    r[A11] = rd_long(c, r[A13] + P::ATTACH_PROC);
-    if ((r[A14] = rd_long(c, r[A11] + P::ATTACH_PROC)) != r[A13]) return Next::Cmd;
-    r[A0] = rd_word(c, r[A11] + P::WRESTLERNUM) * 16;
-    r[A1] = rd_long(c, r[A4]);
-    if ((r[A0] = rd_word(c, r[A0] + r[A1])) == 0) return Next::Cmd;
-    wr_word(c, r[A11] + P::OBJ_CONTROL, r[A0] = rd_word(c, r[A11] + P::OBJ_CONTROL) ^ D::M_FLIPH);
-    return Next::Cmd;
+    const auto args = anim.pc;
+    anim.pc += 32;
+    wr_long(c, anim.slot + kPc, anim.pc);
+    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
+    if (rd_long(c, held + P::ATTACH_PROC) != anim.wrestler) return true;
+    const auto fighter = static_cast<int16_t>(gsp_rd(c, held + P::WRESTLERNUM, 16));
+    const auto table = rd_long(c, args);
+    if (gsp_rd(c, table + 16 * fighter, 16)) flip_image(c, held);
+    return true;
 }
 // 105 (mode): the held one's mode (not a dead one's).
 Next ani_setopp_plyrmode(gsp_t *c)
@@ -1671,25 +1671,26 @@ Next if_rope(gsp_t *c, uint32_t a11)
 Next ani_ifrope(gsp_t *c) { return if_rope(c, 0); }
 Next ani_ifnotrope(gsp_t *c) { return if_rope(c, 1); }
 // 82 (table per wrestler: x, y): the one held moved by his entry (x by his facing).
-Next ani_oppoffset(gsp_t *c)
+bool ani_oppoffset(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    wr_long(c, r[A10] + kPc, r[A14] = r[A4] + 32);
-    if ((r[A0] = rd_long(c, r[A13] + P::ATTACH_PROC)) == 0) return Next::Cmd;
-    if ((r[A14] = rd_long(c, r[A0] + P::ATTACH_PROC)) == 0) return Next::Cmd;
-    r[A1] = rd_word(c, r[A0] + P::WRESTLERNUM) * 32;
-    if ((r[A14] = rd_long(c, r[A4])) == 0) return Next::Cmd;
-    r[A1] += r[A14];
-    r[A2] = rd_word(c, r[A0] + P::OBJ_XPOSINT);
-    r[A3] = rd_word(c, r[A1]);
-    r[A1] += 16;
-    if (!(((r[A14] = rd_word(c, r[A0] + P::FACING_DIR)) >> G::MOVE_RIGHT_BIT) & 1)) r[A3] = 0u - r[A3];
-    wr_word(c, r[A0] + P::OBJ_XPOSINT, r[A2] += r[A3]);
-    r[A2] = rd_word(c, r[A0] + P::OBJ_YPOSINT);
-    r[A3] = rd_word(c, r[A1]);
-    r[A1] += 16;
-    wr_word(c, r[A0] + P::OBJ_YPOSINT, r[A2] += r[A3]);
-    return Next::Cmd;
+    const auto args = anim.pc;
+    anim.pc += 32;
+    wr_long(c, anim.slot + kPc, anim.pc);
+    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
+    if (!held || !rd_long(c, held + P::ATTACH_PROC)) return true;
+    const auto fighter = static_cast<int16_t>(gsp_rd(c, held + P::WRESTLERNUM, 16));
+    const auto table = rd_long(c, args);
+    if (!table) return true;
+    const auto row = table + 32 * fighter;
+    const auto x = held + P::OBJ_XPOSINT;
+    const auto previous_x = gsp_rd(c, x, 16);
+    const auto dx = gsp_rd(c, row, 16);
+    const auto facing = gsp_rd(c, held + P::FACING_DIR, 16);
+    wr_word(c, x, facing & G::MOVE_RIGHT ? previous_x + dx : previous_x - dx);
+    const auto y = held + P::OBJ_YPOSINT;
+    const auto previous_y = gsp_rd(c, y, 16);
+    wr_word(c, y, previous_y + gsp_rd(c, row + 16, 16));
+    return true;
 }
 // 77: the back rope and the near side rope bounce.
 Next ani_shakecorner(gsp_t *c)
@@ -1885,16 +1886,12 @@ Next ani_rndper(gsp_t *c)
     return Next::Cmd1;
 }
 
-Next ani_setoppfacing(gsp_t *c)
+bool ani_setoppfacing(gsp_t *c, AnimationCursor &anim)
 {
-    auto &r = c->r;
-    r[A0] = rd_long(c, r[A13] + P::ATTACH_PROC);
-    if (r[A0] && (r[A14] = rd_long(c, r[A0] + P::ATTACH_PROC)) != 0) {
-        r[A14] = rd_word(c, r[A0] + P::NEW_FACING_DIR);
-        wr_word(c, r[A0] + P::FACING_DIR, r[A14]);
-    }
-    save_pc(c);
-    return Next::Cmd1;
+    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
+    if (held && rd_long(c, held + P::ATTACH_PROC))
+        wr_word(c, held + P::FACING_DIR, gsp_rd(c, held + P::NEW_FACING_DIR, 16));
+    return true;
 }
 
 uint32_t animation_opponent(gsp_t *c)
@@ -1975,19 +1972,14 @@ bool ani_if_rptcount_lt(gsp_t *c, AnimationCursor &anim)
     return compare_repeat_count(c, anim, true);
 }
 
-Next ani_opp_face(gsp_t *c)
+bool ani_opp_face(gsp_t *c, AnimationCursor &anim)
 {
-    auto &r = c->r;
-    r[A0] = arg_word(c);
-    save_pc(c);
-    r[A11] = rd_long(c, r[A13] + P::ATTACH_PROC);
-    r[A14] = rd_long(c, r[A11] + P::ATTACH_PROC);
-    if (gsp_sub(c, r[A14], r[A13], 0) == 0) {
-        r[A14] = rd_word(c, r[A11] + P::OBJ_CONTROL);
-        if (r[A14] & D::M_FLIPH) r[A0] ^= G::MOVE_LEFT | G::MOVE_RIGHT;
-        wr_word(c, r[A11] + P::FACING_DIR, r[A0]);
-    }
-    return Next::Cmd;
+    const auto facing = anim.unsigned_word(c);
+    wr_long(c, anim.slot + kPc, anim.pc);
+    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
+    if (rd_long(c, held + P::ATTACH_PROC) == anim.wrestler)
+        wr_word(c, held + P::FACING_DIR, facing_for_image(c, held, facing));
+    return true;
 }
 
 bool ani_setflag(gsp_t *c, AnimationCursor &anim)
@@ -2121,21 +2113,21 @@ Next ani_waithitgnd2(gsp_t *c)
     return Next::Cmd;
 }
 
-Next ani_set_opp_xvel(gsp_t *c)
+bool ani_set_opp_xvel(gsp_t *c, AnimationCursor &anim)
 {
-    auto &r = c->r;
-    wr_long(c, r[A10] + kPc, r[A14] = gsp_add(c, r[A4], 48, 0));
-    r[A11] = rd_long(c, r[A13] + P::ATTACH_PROC);
-    r[A14] = rd_long(c, r[A11] + P::ATTACH_PROC);
-    if (gsp_sub(c, r[A14], r[A13], 0)) return Next::Cmd;
-    r[A0] = arg_long(c); r[A1] = arg_word(c);
-    if (r[A1]) {
-        uint32_t dir = P::FACING_DIR;
-        if (--r[A1]) dir = --r[A1] ? P::NEW_FACING_DIR : P::PLYR_HIT_SIDE;
-        r[A0] = signed_by(c, r[A0], dir, G::MOVE_RIGHT_BIT);
+    const auto args = anim.pc;
+    anim.pc += 48;
+    wr_long(c, anim.slot + kPc, anim.pc);
+    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
+    if (rd_long(c, held + P::ATTACH_PROC) != anim.wrestler) return true;
+    auto speed = rd_long(c, args);
+    const auto relative = gsp_rd(c, args + 32, 16);
+    if (relative) {
+        const auto direction = relative == 1 ? P::FACING_DIR : relative == 2 ? P::PLYR_HIT_SIDE : P::NEW_FACING_DIR;
+        if (!(gsp_rd(c, anim.wrestler + direction, 16) & G::MOVE_RIGHT)) speed = 0u - speed;
     }
-    wr_long(c, r[A11] + P::OBJ_XVEL, r[A0]);
-    return Next::Cmd;
+    wr_long(c, held + P::OBJ_XVEL, speed);
+    return true;
 }
 
 Next ani_waithitany(gsp_t *c)

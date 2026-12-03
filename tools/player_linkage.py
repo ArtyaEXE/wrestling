@@ -25,6 +25,9 @@ def link_map(build, player):
         raise ValueError(f'{player}: linker map does not match the EXE header')
     modules = set(re.findall(r'^ \w+:\w+\s+gsp_mod_(\w+)\s', report, re.M))
     cpu = set(re.findall(r'^ \w+:\w+\s+(gsp_\w+)\s+\w+\s+f\s+cpu\.cpp\.obj\s*$', report, re.M))
+    # Translated arithmetic is compiled in the reference archive. Count the symbols
+    # regardless of their object name so moving code cannot hide it from this check.
+    cpu.update(re.findall(r'^ \w+:\w+\s+(gsp_(?:mpy|div|mod)[su])\s+\w+\s+f\s+', report, re.M))
     archive = bool(re.search(r'\swwf_xgame:[^\r\n]+\.obj\s*$', report, re.M | re.I))
     print(f'{player}: {len(modules)} translated modules, translated archive linked: {archive}, '
           f'CPU functions: {len(cpu)}, gsp_run linked: {"gsp_run" in cpu}')

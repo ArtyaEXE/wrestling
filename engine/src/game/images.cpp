@@ -2,6 +2,7 @@
 // get_mpart_xsize), an object's image (change_image), rolling on the mat (do_roll), target offsets (TABLES.ASM
 // set_target_offsets, tgt_ground), the square root (SQUARE.ASM) and the UTIL.ASM range generators. Registers and flags are the
 // original's. Each random draw stirs SP into RAND at the original call depth.
+#include "game/integer_math.h"
 #include <string>
 #include <tuple>
 
@@ -139,7 +140,7 @@ void do_roll(gsp_t *c)
     gsp_st(c, r[A13] + P::ROLL_POS, 0, r[A1]);
     r[A0] = load(c, r[A14], 1);  // the frames
     r[A14] += 32;
-    gsp_mpyu(c, A0, A1);
+    r[A1] = low_product(c, r[A1], r[A0]);
     r[A1] = gsp_sll(c, gsp_srl(c, r[A1], 16), 5);
     r[A14] = gsp_add(c, r[A14], r[A1], 0);
     r[A0] = load(c, load(c, r[A14], 1), 1);
@@ -160,10 +161,10 @@ void set_target_offsets(gsp_t *c)
     uint32_t *r = c->r;
     r[A14] = load(c, r[A11] + P::WRESTLERNUM);
     r[A1] = 5;
-    gsp_mpyu(c, A14, A1);
+    r[A1] = low_product(c, r[A1], r[A14]);
     r[A1] = gsp_add(c, r[A1], r[A0], 0);
     r[A0] = 3 * 16;
-    gsp_mpyu(c, A0, A1);
+    r[A1] = low_product(c, r[A1], r[A0]);
     r[A0] = load(c, gsp_add(c, gsp_sll(c, load(c, r[A11] + P::PLYRMODE), 5), A.target_mode_table, 0), 1);
     r[A1] = gsp_add(c, r[A1], r[A0], 0);
     gsp_st(c, r[A13] + P::TGT_XOFF, 0, r[A0] = load(c, r[A1]));
@@ -232,7 +233,7 @@ void rndper(gsp_t *c)
     stir_random(c, A1);
     c->r[A14] = threshold;
     c->r[A0] = 1000;
-    gsp_mpyu(c, A1, A0);
+    store_random_product(c, c->r[A0], c->r[A1]);
     gsp_sub(c, threshold, c->r[A0], 0);
 }
 
@@ -242,7 +243,7 @@ void rndrng(gsp_t *c)
     c->r[B0] = c->r[A0]; // RNDRNG leaves its lower bound in B0.
     c->r[A1] = c->r[A1] - c->r[A0] + 1;
     stir_random(c, A0);
-    gsp_mpyu(c, A1, A0);
+    store_random_product(c, c->r[A0], c->r[A1]);
     c->r[A1] = c->r[B0];
     c->r[A0] = gsp_add(c, c->r[A0], c->r[A1], 0);
 }
@@ -276,7 +277,7 @@ void rndrng0(gsp_t *c)
 {
     stir_random(c, A1);
     c->r[A0] = gsp_add(c, c->r[A0], 1, 0);
-    gsp_mpyu(c, A1, A0);
+    store_random_product(c, c->r[A0], c->r[A1]);
 }
 
 uint32_t draw_zero_to(gsp_t *c, uint32_t maximum)

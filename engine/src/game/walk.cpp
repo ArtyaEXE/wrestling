@@ -125,7 +125,7 @@ void set_velocities(gsp_t *c)
     }
     auto slower = [&](uint32_t mult) {
         r[A0] = mult;
-        gsp_mpys(c, A0, A1);
+        r[A1] *= gsp_sext(r[A0], c->fs[1]);
         r[A1] = gsp_sra(c, r[A1], 8);
     };
     if (fast) {

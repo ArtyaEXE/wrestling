@@ -1,4 +1,5 @@
 // ANIM.ASM: a trail emits one short-lived sprite for each piece of the wrestler's current image.
+#include "game/integer_math.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
@@ -44,7 +45,7 @@ int capture_piece(gsp_t *c)
     c->r[A9] = rd_word(c, c->r[A8] + lifespan_field);
     c->r[A0] = eq::ring::Y_SCALE_MULTIPLIER;
     c->r[A1] = rd_word(c, owner + P::OBJ_ZPOSINT);
-    gsp_mpyu(c, A0, A1);
+    c->r[A1] = low_product(c, c->r[A1], c->r[A0]);
     c->r[A1] = gsp_sub(c, c->r[A1], rd_word(c, owner + P::OBJ_YPOSINT) << 16, 0);
     c->r[A0] = rd_long(c, owner + P::OBJ_XPOS);
     c->r[A2] = c->r[A10];

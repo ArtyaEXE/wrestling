@@ -1,5 +1,6 @@
 // The wrestlers' sequence modules (*SEQ*.ASM): the ANI_CODE handlers their scripts call that are not made of the
 // move steps (xmoves) - sounds for another wrestler, the smoke and sparks of Doink, and the like.
+#include "game/integer_math.h"
 #include "game/palette.h"
 #include "game/sequence_handlers.h"
 #include "game/mproc.h"
@@ -381,7 +382,7 @@ bool zvel_to_opponent(gsp_t *c)
     r[A1] = gsp_srl(c, r[A1] * gsp_zext(r[A14], c->fs[1]), 16);
     r[A14] = rd_word(c, r[A13] + P::OBJ_ZPOSINT);
     r[A3] = gsp_sub(c, rd_word(c, r[A0] + P::OBJ_ZPOSINT), r[A14], 0);
-    gsp_divs(c, A1, A3);
+    r[A3] = signed_quotient(c, r[A3], r[A1]);
     r[A3] = gsp_sll(c, r[A3], 16);
     wr_long(c, r[A13] + P::OBJ_ZVEL, r[A3]);
     return true;

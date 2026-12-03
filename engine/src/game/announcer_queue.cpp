@@ -1,4 +1,5 @@
 // DCSSOUND.ASM: the announcer queue and crowd response processes.
+#include "game/integer_math.h"
 #include "game/crowd_tracks.h"
 #include "game/sound_effects.h"
 #include "game/sound_port.h"
@@ -293,7 +294,9 @@ void pick_speech(gsp_t *c, bool remember)
     r[A0] = rd_word(c, r[A2] - 32);
     { Frame draw(c); rndrng0(c); }
     if (remember) wr_word(c, speech.first_choice, r[A0]);
-    gsp_mpyu(c, A3, A0);
+    const auto row_offset = unsigned_product(r[A0], r[A3], c->fs[1]);
+    r[A0] = static_cast<uint32_t>(row_offset >> 32);
+    r[A1] = static_cast<uint32_t>(row_offset);
     r[A1] = gsp_add(c, r[A1], r[A2], 0);
 }
 

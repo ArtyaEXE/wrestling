@@ -1,4 +1,5 @@
 // HSTD.ASM builds the five pages shown during attract mode and after a match.
+#include "game/integer_math.h"
 #include "game/cmos.h"
 #include "game/high_scores.h"
 #include "game/mproc.h"
@@ -103,7 +104,7 @@ bool draw_score_page(gsp_t *c, ScoreTable table)
         c->r[A9] = gsp_pop(c);
         wr_word(c, scores.starting, c->r[A9]);
         c->r[A7] = eq::link::HS_SIZE;
-        gsp_mpyu(c, A7, A9);
+        c->r[A9] = low_product(c, c->r[A9], c->r[A7]);
         c->r[A8] = page.origin + c->r[A9];
         c->r[A7] = 3;
         c->r[A9] = (42u << 16) | 8;

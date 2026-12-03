@@ -10,6 +10,7 @@
 // The original works in its registers (A6/A7 the old controls, A8 the opponent, A10 the skill x16, B2 the team
 // ranking, B3 how many alive on the team, B6/B7 the modes) and the scripts read them: the code here works in the
 // machine's registers, its labels the original's.
+#include "game/integer_math.h"
 #include "game/cmos.h"
 #include "game/lifebar.h"
 #include <array>
@@ -143,7 +144,7 @@ void rndrng0_leaf(gsp_t *c)
 {
     stir(c);
     c->r[A0] += 1;
-    gsp_mpyu(c, A1, A0);
+    store_random_product(c, c->r[A0], c->r[A1]);
 }
 
 void random_mask(gsp_t *c, uint32_t mask)

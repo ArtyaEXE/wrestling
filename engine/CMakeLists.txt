@@ -59,7 +59,7 @@ if(TRUE)
   if(TRUE)
     # Generated C and the C++ runtime share the entire gsp_t layout.
     set_property(SOURCE ${WWF_XLAT_SOURCES} APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/machine/cpu/gsp.h")
-    add_library(wwf_xgame STATIC ${WWF_XLAT_SOURCES})
+    add_library(wwf_xgame STATIC ${WWF_XLAT_SOURCES} src/machine/reference_arithmetic.cpp)
     target_include_directories(wwf_xgame PUBLIC src/machine PRIVATE src)
     if(MSVC)
       target_compile_options(wwf_xgame PRIVATE /wd4102 /wd4065)

@@ -1,4 +1,5 @@
 // ANIM.ASM LEAPATOPP, LEAPATPOS and SLIDEATOPP. Positions and velocities are signed 16.16.
+#include "game/integer_math.h"
 #include "game/animation_motion.h"
 #include "xlat/eq.h"
 
@@ -100,7 +101,7 @@ void limit_axis(gsp_t *c, unsigned limit_word, unsigned stored, uint32_t velocit
         }
     }
     r[stored]=r[A1]; r[A0]=argument(c,0);
-    gsp_divs(c,A0,A1);
+    r[A1] = signed_quotient(c, r[A1], r[A0]);
     wr_long(c,r[A13]+velocity,r[A1]);
 }
 
@@ -108,14 +109,17 @@ void limit_axis(gsp_t *c, unsigned limit_word, unsigned stored, uint32_t velocit
 void limit_distance(gsp_t *c)
 {
     auto &r=c->r;
-    r[A5]=magnitude(r[A5])>>16; r[A1]=r[A5]; gsp_mpyu(c,A5,A1); r[A5]=r[A1];
-    r[A6]=magnitude(r[A6])>>16; r[A1]=r[A6]; gsp_mpyu(c,A6,A1);
+    const auto dx = magnitude(r[A5]) >> 16;
+    r[A5] = low_product(c, dx, dx);
+    r[A6] = magnitude(r[A6]) >> 16;
+    r[A1] = low_product(c, r[A6], r[A6]);
     r[A0]=r[A1]+r[A5];
     { const Frame frame(c); square_root(c); }
     if (signed_value(r[A9])>signed_value(r[A0])) return;
-    r[A9]<<=8; gsp_divu(c,A0,A9);
+    r[A9] = unsigned_quotient(c, r[A9] << 8, r[A0]);
     for (auto field : {P::OBJ_XVEL,P::OBJ_ZVEL}) {
-        r[A1]=r[A9]; r[A0]=rd_long(c,r[A13]+field); gsp_mpys(c,A0,A1);
+        r[A0] = rd_long(c, r[A13] + field);
+        r[A1] = r[A9] * gsp_sext(r[A0], c->fs[1]);
         r[A1]=gsp_sra(c,r[A1],8); wr_long(c,r[A13]+field,r[A1]);
     }
 }
@@ -123,8 +127,9 @@ void limit_distance(gsp_t *c)
 void gravity_term(gsp_t *c)
 {
     auto &r=c->r;
-    r[A1]=r[A8]; gsp_mpyu(c,A8,A1);
-    r[A0]=rd_long(c,r[A13]+P::OBJ_GRAVITY); gsp_mpyu(c,A0,A1); r[A1]>>=1;
+    const auto ticks_squared = low_product(c, r[A8], r[A8]);
+    r[A0] = rd_long(c, r[A13] + P::OBJ_GRAVITY);
+    r[A1] = low_product(c, ticks_squared, r[A0]) >> 1;
 }
 }
 
@@ -170,7 +175,7 @@ void leap_at_opponent(gsp_t *c)
     r[A0]-=r[A2]; r[A1]+=r[A0];
     if (signed_value(r[A1])<0) r[A1]=0;
     else {
-        gsp_divu(c,A8,A1);
+        r[A1] = unsigned_quotient(c, r[A1], r[A8]);
         r[A0]=rd_long(c,r[A4]+64);
         if (signed_value(r[A0])<signed_value(r[A1])) r[A1]=r[A0];
     }
@@ -193,17 +198,21 @@ void leap_at_position(gsp_t *c)
     r[A8]=next(); r[A9]=next();
     r[A1]=body(c,P::TGT_XOFF)<<16; r[A0]=x_offset(c,next()<<16,r[A13]);
     r[A2]=rd_long(c,r[A13]+P::OBJ_XPOS)+r[A0];
-    r[A1]-=r[A2]; r[A5]=r[A1]; r[A0]=r[A8]; gsp_divs(c,A0,A1);
+    r[A5] = r[A1] - r[A2];
+    r[A0] = r[A8];
+    r[A1] = signed_quotient(c, r[A5], r[A0]);
     wr_long(c,r[A13]+P::OBJ_XVEL,r[A1]);
     gravity_term(c);
     r[A0]=body(c,P::TGT_YOFF)<<16; r[A14]=next()<<16;
     r[A2]=rd_long(c,r[A13]+P::OBJ_YPOS)-r[A14]; r[A0]-=r[A2]; r[A1]+=r[A0];
-    gsp_divu(c,A8,A1);
+    r[A1] = unsigned_quotient(c, r[A1], r[A8]);
     if (signed_value(r[A1])>=0xf0000) r[A1]=0xf0000;
     wr_long(c,r[A13]+P::OBJ_YVEL,r[A1]);
     r[A1]=body(c,P::TGT_ZOFF)<<16; r[A0]=next()<<16;
     r[A2]=rd_long(c,r[A13]+P::OBJ_ZPOS)+r[A0];
-    r[A1]-=r[A2]; r[A6]=r[A1]; r[A0]=r[A8]; gsp_divs(c,A0,A1);
+    r[A6] = r[A1] - r[A2];
+    r[A0] = r[A8];
+    r[A1] = signed_quotient(c, r[A6], r[A0]);
     wr_long(c,r[A13]+P::OBJ_ZVEL,r[A1]);
     limit_distance(c);
     wr_long(c,r[A10]+script_pc,r[A4]);

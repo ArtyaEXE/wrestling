@@ -1,4 +1,5 @@
 // WRESTLE2.ASM recovery meter: eligibility, two sprites and the offscreen/onscreen process.
+#include "game/integer_math.h"
 #include "game/getup_meter.h"
 #include "game/lifebar.h"
 #include "game/mproc.h"
@@ -50,8 +51,9 @@ void update_bar(gsp_t *c)
     r[A2] = W::GETUP_SIZE-r[A1];
     gsp_st(c,r[A8]+eq::display::OSIZEY,0,r[A2]);
     r[A5] = rd_word(c,meter.green+eq::sys::ICTRL) >> 12;
-    r[A3] = r[A1]; gsp_mpyu(c,A5,A3);
-    r[A5] = rd_word(c,meter.green+eq::sys::ISIZEX); gsp_mpyu(c,A5,A3);
+    r[A3] = low_product(c, r[A1], r[A5]);
+    r[A5] = rd_word(c, meter.green + eq::sys::ISIZEX);
+    r[A3] = low_product(c, r[A3], r[A5]);
     r[A0] = gsp_add(c,gsp_ld(c,meter.green+eq::sys::ISAG,1),r[A3],0);
     gsp_st(c,r[A8]+eq::display::OSAG,1,r[A0]);
 }
@@ -59,8 +61,8 @@ void update_bar(gsp_t *c)
 void scale_time(gsp_t *c)
 {
     c->r[A0] = W::GETUP_SIZE;
-    gsp_mpyu(c,A0,A7);
-    gsp_divu(c,A11,A7);
+    c->r[A7] = low_product(c, c->r[A7], c->r[A0]);
+    c->r[A7] = unsigned_quotient(c, c->r[A7], c->r[A11]);
 }
 
 int hide_meter(gsp_t *c);

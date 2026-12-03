@@ -1,4 +1,5 @@
 // LIFEBAR.ASM updates a meter's combo bar and name sprites when it follows another wrestler.
+#include "game/integer_math.h"
 #include "game/lifebar.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -104,7 +105,7 @@ bool rewire_meter(gsp_t *c)
     auto &r = c->r;
     for (int reg = A2; reg <= A11; ++reg) gsp_push(c, r[reg]);
     r[A5] = L::MD_SIZE;
-    gsp_mpyu(c, A0, A5);
+    r[A5] = low_product(c, r[A5], r[A0]);
     r[A5] += display.meters;
     r[A3] = r[A1] * L::PLT_SIZE;
     r[A6] = display.life + r[A3];
@@ -162,7 +163,7 @@ bool update_health_sprite(gsp_t *c)
 {
     auto &r = c->r;
     r[A1] = L::MD_SIZE;
-    gsp_mpyu(c, A0, A1);
+    r[A1] = low_product(c, r[A1], r[A0]);
     r[A1] += display.meters;
     r[A2] = rd_word(c, r[A1] + L::MD_LINK);
     r[A3] = display.life + r[A2] * L::PLT_SIZE;

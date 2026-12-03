@@ -1,4 +1,5 @@
 // AUDIT.ASM keeps operator adjustments and credit totals in the cabinet's battery-backed memory.
+#include "game/integer_math.h"
 #include "game/cmos.h"
 #include "xlat/eq.h"
 
@@ -22,7 +23,7 @@ bool adjustment_address(gsp_t *c)
 {
     { Frame call(c); select_page(c, L::ADJUST_SELECT); }
     c->r[A7] = L::ADJ_SIZE;
-    gsp_mpyu(c, A0, A7);
+    c->r[A7] = low_product(c, c->r[A7], c->r[A0]);
     c->r[A7] = gsp_add(c, c->r[A7], L::ADJUSTORG, 0);
     return true;
 }

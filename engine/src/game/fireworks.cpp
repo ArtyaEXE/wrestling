@@ -1,5 +1,6 @@
 // FIREWORK.ASM: the title celebration's explosions and flares, the drones knocked out, and the camera's pan around
 // the fireworks with the congratulations (calc_dxdy, move_camera, check_camera_position, print_congrats).
+#include "game/integer_math.h"
 #include "game/match_flow.h"
 #include "game/ladder_match.h"
 #include "game/text_render.h"
@@ -175,7 +176,7 @@ void camera_steps(gsp_t *c)
     for (uint32_t axis = 0; axis < 2; ++axis) {
         r[A11] = ld(c, r[A8] + 32 * axis);
         r[A9] = gsp_sub(c, ld(c, r[A8] + 64 + 32 * axis), r[A11], 0);
-        gsp_divs(c, A10, A9);
+        r[A9] = signed_quotient(c, r[A9], r[A10]);
         st(c, axis ? a.dy : a.dx, r[A9]);
     }
     r[SP] += 4 * 32;

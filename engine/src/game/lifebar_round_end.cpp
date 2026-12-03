@@ -2,6 +2,7 @@
 // winner (set_winner), counts the round, shows PERFECT, the plates and the icon; after the match's last round the
 // award bars and the winner's music, else the dufus hints, the screen closing and opening on vertical lines
 // (SCREEN.ASM OPEN/CLOSE_VERT_SCREEN_LINE) and the next round's start.
+#include "game/integer_math.h"
 #include "game/background.h"
 #include "game/ladder_match.h"
 #include "game/round_reset.h"
@@ -191,8 +192,8 @@ bool set_winner(gsp_t *c)
             r[A7] = gsp_add(c, r[A7], r[A0], 0);
         }
     }
-    gsp_divu(c, A4, A5);
-    gsp_divu(c, A6, A7);
+    r[A5] = unsigned_quotient(c, r[A5], r[A4]);
+    r[A7] = unsigned_quotient(c, r[A7], r[A6]);
     gsp_sub(c, r[A7], r[A5], 0);
     uint32_t side;
     if (c->n ^ c->v) {
@@ -312,7 +313,7 @@ int lines_start(gsp_t *c, bool opening)
     r[A1] = a.lines_vert;
     wr_long(c, a.which_screen, r[A1]);
     r[A11] = 255u << 16;
-    gsp_divs(c, A8, A11);
+    r[A11] = signed_quotient(c, r[A11], r[A8]);
     if (opening) r[A11] = gsp_sub(c, 0, r[A11], 0);
     r[A10] = 7;
     return next_line(c, opening);
@@ -543,13 +544,17 @@ int last_round_tick(gsp_t *c)
     r[A1] = word(c, a.streaks[0]);
     if (zero(c, r[A1])) r[A1] = word(c, a.streaks[1]);
     if (!zero(c, r[A1])) {
-        gsp_modu(c, A0, A1);
+        r[A1] %= r[A0];
+        c->v = 0;
+        c->z = r[A1] == 0;
         tip = c->z;
     }
     if (!tip) {
         r[A0] = 100;
         r[A1] = word(c, a.match_count);
-        gsp_modu(c, A0, A1);
+        r[A1] %= r[A0];
+        c->v = 0;
+        c->z = r[A1] == 0;
         tip = c->z;
     }
     if (tip) {

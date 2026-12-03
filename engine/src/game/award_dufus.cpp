@@ -1,5 +1,6 @@
 // AWARD.ASM: the skill bonus icons under a player's meter and on the progress screen, and the "dufus" boxes - the
 // hints (run, get up, out of the ring) that zoom in for a human player who seems not to know them.
+#include "game/integer_math.h"
 #include "game/award_icons.h"
 #include "game/mproc.h"
 #include "game/held_controls.h"
@@ -335,7 +336,7 @@ void adjust_corner(gsp_t *c)
     r[A3] = rd_long(c, r[A14] + D::OIMG);
     for (const bool vertical : {false, true}) {
         r[A7] = gsp_sll(c, rd_word(c, r[A3] + (vertical ? 16 : 0)), 15);
-        gsp_divu(c, A2, A7);
+        r[A7] = unsigned_quotient(c, r[A7], r[A2]);
         r[A10] = vertical ? kBoxY : zero(c, r[A9]) ? kBoxLeft : kBoxRight;
         r[A10] = gsp_sub(c, r[A10], r[A7], 0);
         const auto field = vertical ? D::OYPOS : D::OXPOS;

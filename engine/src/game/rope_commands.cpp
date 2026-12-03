@@ -1,4 +1,5 @@
 // ROPES.ASM selects an action for one rope bank and transfers its process to the new script.
+#include "game/integer_math.h"
 #include "game/ropes.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
@@ -77,7 +78,7 @@ bool set_rope_depth(gsp_t *c)
     save_register(c,r[A4]);
     r[A0]+=R::PDBLKSTART;
     r[A14]=R::PDBLKSIZ;
-    gsp_mpyu(c,A14,A1);
+    r[A1] = low_product(c, r[A1], r[A14]);
     r[A0]+=r[A1];
     r[A3]=gsp_ld(c,r[A0],1);
     r[A4]=gsp_ld(c,r[A0]+R::PD_OBJ2,1);

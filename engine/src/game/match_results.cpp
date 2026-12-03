@@ -1,4 +1,5 @@
 // WRESTLE.ASM: win streaks, the Royal Rumble damage result and a new challenger.
+#include "game/integer_math.h"
 #include "game/match_flow.h"
 #include "game/text_render.h"
 #include "game/high_scores.h"
@@ -95,8 +96,8 @@ int damage_summary(gsp_t *c)
     r[A1] = total;
     r[A9] = r[A8];
     r[A10] = 100;
-    gsp_mpyu(c, A10, A9);
-    gsp_divu(c, A1, A9); // The board leaves the dividend in place on a zero total.
+    r[A9] = low_product(c, r[A9], r[A10]);
+    r[A9] = unsigned_quotient(c, r[A9], r[A1]); // The board leaves the dividend in place on a zero total.
     for (unsigned i = 0; i < 2; ++i) {
         if (!call_cpp<setup_message>(c, {{A2, result.line[i]}})) return 1;
         r[A4] = G::CLSDEAD;

@@ -1,6 +1,7 @@
 // FINISEQ.ASM: the Undertaker's coffin finish - the mat opening over the hole, the coffin rising, opening,
 // hovering, closing on the beaten wrestler and sinking, the puffs of smoke, the tombstone; and the animation code
 // that drives the beaten wrestler (raised, pushed in, made to disappear) and the state flags between them.
+#include "game/integer_math.h"
 #include "game/sound_port.h"
 #include "game/game.h"
 #include "game/mproc.h"
@@ -467,7 +468,7 @@ void set_speeds(gsp_t *c)
     r[A1] = gsp_sub(c, kHoleX + 7, r[A2], 0);
     r[A2] = kMoveTicks;
     r[A1] = gsp_sll(c, r[A1], 16);
-    gsp_divs(c, A2, A1);
+    r[A1] = signed_quotient(c, r[A1], r[A2]);
     st(c, r[A13] + P::OBJ_XVEL, r[A1]);
     r[A2] = rd_word(c, r[A13] + P::OBJ_ZPOSINT);
     gsp_sub(c, r[A2], kWrestlerZ, 0);
@@ -479,7 +480,7 @@ void set_speeds(gsp_t *c)
     r[A1] = gsp_sub(c, kWrestlerZ, r[A2], 0);
     r[A2] = kMoveTicks;
     r[A1] = gsp_sll(c, r[A1], 16);
-    gsp_divs(c, A2, A1);
+    r[A1] = signed_quotient(c, r[A1], r[A2]);
     st(c, r[A13] + P::OBJ_ZVEL, r[A1]);
 }
 

@@ -1,4 +1,5 @@
 // UTIL.ASM SHAKER2. A child applies one vertical offset per tick and removes it on waking.
+#include "game/integer_math.h"
 #include "game/screen_shake.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
@@ -16,7 +17,7 @@ int apply_offset(gsp_t *c)
     native::hit(applied);
     const auto sine = rd_word(c,shake.sine + 16*r[A9]);
     r[A1] = r[A10] << 6;
-    gsp_divu(c,A11,A1);
+    r[A1] = unsigned_quotient(c, r[A1], r[A11]);
     const auto attenuation = rd_word(c,shake.decay + 16*(64-r[A1]));
     const auto product = gsp_sext(sine,c->fs[1])*attenuation;
     const auto offset = gsp_sra(c,product,5)*gsp_zext(r[A11],c->fs[1]);

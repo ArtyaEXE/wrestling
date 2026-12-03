@@ -1,4 +1,5 @@
 // SCREEN.ASM: open or close the screen by starting one MOVE_LINE process per bar.
+#include "game/integer_math.h"
 #include "game/match_flow.h"
 #include "game/background.h"
 #include "game/sound_effects.h"
@@ -119,7 +120,7 @@ template<bool Opening> int start_transition(gsp_t *c)
     r[A1] = Opening ? 0 : kFullWidth;
     initial_lines(c);
     r[A11] = kFullWidth;
-    gsp_divs(c, A8, A11);
+    r[A11] = signed_quotient(c, r[A11], r[A8]);
     const bool top_down = static_cast<int32_t>(r[A9]) < 0;
     if constexpr (Opening) {
         r[A11] = 0u - r[A11];

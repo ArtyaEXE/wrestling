@@ -9,6 +9,7 @@
 // Command handlers: from C++ (animate_wrestler) a handler is CALLed - its return lands where the original's
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
+#include "game/integer_math.h"
 #include "game/match_roster.h"
 #include "game/ropes.h"
 #include "game/animation_motion.h"
@@ -2057,7 +2058,7 @@ Next ani_superslave(gsp_t *c)
     const auto slot = rd_word(c, r[A11] + P::WRESTLERNUM);
     r[A5] = rd_long(c, r[A5] + slot*32);
     r[A1] = 80;
-    gsp_mpyu(c, A6, A1);
+    r[A1] = low_product(c, r[A1], r[A6]);
     r[A5] += r[A1];
     r[A0] = rd_long(c, rd_long(c, r[A5])); r[A5] += 32;
     wr_long(c, r[A11] + P::CUR_FRAME, r[A0]);

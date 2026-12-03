@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools' / 'xlat'))
-from xmoves import K, animation_loop_action, indirect_actions, wrestler_field_action
+from xmoves import K, animation_loop_action, emit_field_rule, field_rule_programs, indirect_actions, wrestler_field_action
 
 
 def check_recognizer():
@@ -87,10 +87,26 @@ def check_indirect_actions():
         raise AssertionError(f'indirect call should remain unresolved: {body}')
 
 
+def check_field_rules():
+    leaf, branch, cycle, outside, effect = 1, 2, 3, 4, 5
+    ret = (K['RETS'], 0, 0, 0, 0, 0)
+    programs = {leaf: ('prog', 0, [ret]),
+                branch: ('prog', 0, [(K['JCC'], 10, 0, 0, leaf, 0), ret]),
+                cycle: ('prog', 0, [(K['JUMP'], 0, 0, 0, cycle, 0)]),
+                outside: ('prog', 0, [(K['JUMP'], 0, 0, 0, 6, 0)]),
+                effect: ('prog', 0, [(K['ANIM'], 0, 0, 0, 0, 0), ret])}
+    assert field_rule_programs(programs) == {leaf, branch}
+    local_write = [(K['MOVI'], 0, 0, 0, 42, 0), (K['ST'], 0, 13, 0, 0x660, 0), ret]
+    source = emit_field_rule('fixture', local_write)
+    assert 'a13 = c->r[A13]' in source and 'c->r[A0] = a0' in source
+    assert 'a0 = c->r[A0]' not in source
+
+
 def main():
     check_recognizer()
     check_animation_loop()
     check_indirect_actions()
+    check_field_rules()
     source = Path(sys.argv[1]).read_text(encoding='utf8')
     table = re.search(r'const Prog kProgs\[\] = \{(.*?)\};', source, re.S)[1]
     records = re.findall(r'\{0x([0-9A-F]+)u, \d+, 0, 0, true, -1, (change_move_flag|set_move_velocity)<([^>]+)>\}', table)
@@ -101,7 +117,11 @@ def main():
     loops = re.findall(r'\{0x([0-9A-F]+)u, \d+, 0, 0, true, -1, advance_animation_loop<(\d+)>\}', table)
     if Counter(limit for _, limit in loops) != {'2': 5, '3': 12}:
         raise ValueError(f'unexpected animation loop entries: {loops}')
-    subprocess.run([sys.argv[2], *(addr for addr, _, _ in records), *(addr for addr, _ in loops)], check=True)
+    rules = re.findall(r'\{0x([0-9A-F]+)u, \d+, 0, 0, (?:true|false), -1, move_fields_[0-9A-F]+\}', table)
+    if len(rules) != 168:
+        raise ValueError(f'unexpected generated field rules: {len(rules)}')
+    subprocess.run([sys.argv[2], *(addr for addr, _, _ in records), *(addr for addr, _ in loops),
+                    *(f'rule:{addr}' for addr in rules)], check=True)
     chains = re.search(r'const Chain kChains\[\] = \{(.*?)\};', source, re.S)[1]
     exits = re.findall(r'\{0x([0-9A-F]+)u, \d+, \d+, \d+, 0x([0-9A-F]+)u\}', chains)
     if not exits:

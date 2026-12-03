@@ -12,10 +12,19 @@ def compare(executable, link_map, programs, opcodes, button_slots=()):
     optional=nt+24
     base=struct.unpack_from('<Q',pe,optional+24)[0]
     first=optional+struct.unpack_from('<H',pe,nt+20)[0]
+    symbols = {}
+    pattern = r'^\s*\w+:\w+\s+\?(\w+)@\S+\s+([0-9A-Fa-f]+)\s+(?:[fi]\s+)*strikes\.cpp\.obj\s*$'
+    for name, address in re.findall(pattern, link_map, re.M):
+        symbols.setdefault(name, []).append(int(address, 16))
+
+    def symbol(name):
+        matches = symbols.get(name, ())
+        if len(matches) != 1:
+            raise ValueError(f'missing or ambiguous linked {name}')
+        return matches[0]
+
     def offset(name):
-        matches=re.findall(r'^\s*\w+:\w+\s+\?'+name+r'@\S+\s+([0-9A-Fa-f]+)\s+strikes\.cpp\.obj\s*$',link_map,re.M)
-        if len(matches)!=1: raise ValueError(f'missing or ambiguous linked {name}')
-        rva=int(matches[0],16)-base
+        rva=symbol(name)-base
         for i in range(sections):
             start,size,raw=struct.unpack_from('<III',pe,first+40*i+12)
             if start<=rva<start+size: return raw+rva-start
@@ -23,12 +32,17 @@ def compare(executable, link_map, programs, opcodes, button_slots=()):
     progs=offset('kProgs')
     steps=offset('kSteps') if any(p[2] for p in programs.values()) else 0
     count=0
+    native_fields=0
     for index,(a,(w,representation,body,first_step)) in enumerate(programs.items()):
         public,*action=representation.split(', ',2)
         playback=int(action[0]) if action else -1
         addr,owner,i,n,external,pb,fn=struct.unpack_from('<Iiii?3xiQ',pe,progs+32*index)
         if (addr,owner,i,n,external,pb,bool(fn))!=(int(a,16),w,first_step,len(body),public=='true',playback,len(action)==2):
             raise ValueError(f'linked program differs from generated row {a}')
+        if len(action) == 2 and action[1].startswith('move_fields_'):
+            if fn != symbol(action[1]):
+                raise ValueError(f'linked field handler differs at {a}')
+            native_fields += 1
         for j,(op,r,s,f,x,y) in enumerate(body):
             row=struct.unpack_from('<BBBBII',pe,steps+12*(i+j))
             if row!=(opcodes[op],int(r),int(s),int(f),int(x.rstrip('u'),16),int(y.rstrip('u'),16)):
@@ -39,4 +53,5 @@ def compare(executable, link_map, programs, opcodes, button_slots=()):
         if linked != button_slots:
             raise ValueError('linked button actions differ from generated slots')
     return dict(program_rows=len(programs),instruction_rows=count,button_slots=len(button_slots),
-                evidence='PE bytes: programs, Step operands and button action slots')
+                native_field_entries=native_fields,
+                evidence='PE bytes: programs, Step operands, button slots and native field handler pointers')

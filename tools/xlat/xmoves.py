@@ -539,6 +539,116 @@ def animation_loop_action(body, programs, counter, mode, status):
     return None
 
 
+FIELD_RULE_OPS = set('RETS JUMP JCC LD ST LDABS STABS MOVI MOVK MOVR CLR ADDI SUBI '
+                     'ORI ANDNI XORI ANDI SLL SRA NEG ABS CMPI BTSTK CLRC SETC'.split())
+
+
+def field_rule_programs(programs):
+    """Find acyclic rules with no calls, animation, sound or guest stack operations."""
+    candidates = {address: row[2] for address, row in programs.items() if row[0] == 'prog' and
+                  all(KINDS[step[0]] in FIELD_RULE_OPS for step in row[2])}
+    complete = set()
+    while True:
+        ready = {address for address, body in candidates.items() if address not in complete and
+                 all(target in complete for target in jump_targets(body))}
+        if not ready:
+            return complete
+        complete.update(ready)
+
+
+def emit_field_rule(name, body):
+    """Lower a bounded field rule to C++, publishing scratch registers at its exits."""
+    live_in, modified, lines = set(), set(), []
+
+    def reg(index):
+        if index not in modified:
+            live_in.add(index)
+        return f'a{index}'
+
+    def commit(indent):
+        lines.extend(f'{indent}c->r[A{i}] = a{i};' for i in sorted(modified))
+
+    def immediate(value):
+        return f'0x{value:08X}u'
+
+    def address(base, displacement):
+        offset = (displacement + 0x8000) % 0x10000 - 0x8000
+        if not offset:
+            return reg(base)
+        return f'{reg(base)} {"+" if offset > 0 else "-"} {immediate(abs(offset))}'
+
+    for code, dest, src, field, x, _ in body:
+        op = KINDS[code]
+        literal = immediate(x)
+        if op in ('JCC', 'JUMP', 'RETS'):
+            if op == 'JCC':
+                lines += [f'    if (cond(c, {dest})) {{', '        hit(p_jcc);']
+                commit('        ')
+                lines += [f'        return run_move(c, {literal});', '    }']
+            else:
+                if op == 'JUMP':
+                    lines.append('    hit(p_jump);')
+                commit('    ')
+                lines.append('    return true;' if op == 'RETS' else f'    return run_move(c, {literal});')
+            continue
+        if op in ('ST', 'STABS'):
+            target = address(src, x) if op == 'ST' else literal
+            lines.append(f'    gsp_st(c, {target}, {field}, {reg(dest)});')
+            continue
+        if op in ('CLRC', 'SETC'):
+            lines.append(f'    c->c = {int(op == "SETC")};')
+            continue
+        if op == 'CMPI':
+            lines.append(f'    gsp_sub(c, {reg(dest)}, {literal}, 0);')
+            continue
+        if op == 'BTSTK':
+            lines.append(f'    c->z = !(({reg(dest)} >> {x & 31}) & 1);')
+            continue
+        value = f'a{dest}'
+        if op in ('LD', 'LDABS', 'MOVI', 'MOVR'):
+            if op in ('LD', 'LDABS'):
+                target = address(src, x) if op == 'LD' else literal
+                expr = f'gsp_ld(c, {target}, {field})'
+            else:
+                expr = reg(src) if op == 'MOVR' else literal
+            lines.extend((f'    {value} = {expr};', f'    set_result_flags(c, {value});'))
+        elif op == 'MOVK':
+            lines.append(f'    {value} = {literal};')
+        elif op == 'CLR':
+            lines.extend((f'    {value} = 0;', '    c->z = 1;'))
+        elif op in ('ADDI', 'SUBI', 'SLL', 'SRA', 'NEG'):
+            reg(dest)
+            if op == 'NEG':
+                expr = f'gsp_sub(c, 0, {value}, 0)'
+            elif op in ('ADDI', 'SUBI'):
+                expr = f'gsp_{op[:-1].lower()}(c, {value}, {literal}, 0)'
+            else:
+                expr = f'gsp_{op.lower()}(c, {value}, {x & 31})'
+            lines.append(f'    {value} = {expr};')
+        elif op in ('ANDI', 'ANDNI', 'ORI', 'XORI'):
+            reg(dest)
+            assign = {'ANDI': '&=', 'ANDNI': '&=', 'ORI': '|=', 'XORI': '^='}[op]
+            operand = f'~{literal}' if op == 'ANDNI' else literal
+            lines.extend((f'    {value} {assign} {operand};', f'    c->z = {value} == 0;'))
+        elif op == 'ABS':
+            reg(dest)
+            lines.extend(('    {', f'        const auto before = {value};',
+                          '        c->n = static_cast<uint8_t>(before >> 31);',
+                          f'        {value} = c->n ? 0u - before : before;',
+                          f'        c->z = {value} == 0;', '        c->v = before == 0x80000000u;', '    }'))
+        else:
+            raise ValueError(f'unsupported field rule operation {op}')
+        modified.add(dest)
+    locals_ = []
+    for i in sorted(live_in | modified):
+        if i in live_in:
+            qualifier = '' if i in modified else 'const '
+            locals_.append(f'    {qualifier}auto a{i} = c->r[A{i}];')
+        else:
+            locals_.append(f'    uint32_t a{i};')
+    return '\n'.join([f'bool {name}(gsp_t *c)', '{', *locals_, *lines, '}'])
+
+
 def button_tables(asm):
     """Read the named button tables, indexed by five input bits."""
     tables = {}
@@ -578,7 +688,7 @@ def indirect_actions(body, buttons, code_addr):
     return result
 
 
-def header(asm):
+def header(asm, native_fields=None):
     found = find(asm)
     public = set(found)
     secret, table_entries = secret_programs(asm)
@@ -588,6 +698,8 @@ def header(asm):
     entries, chains, progs, steps = [], [], [], []
     playbacks, cues = [], []
     playback_indices = {}
+    field_rules = field_rule_programs(found)
+    field_handlers = {}
     symbols = move_symbols(asm)
     shared_actions = {symbols[name]: handler for name, handler in SHARED_ACTIONS.items() if name in symbols}
     fighter = next(mod for mod in asm.modules if mod.name.upper() == 'BAM')
@@ -632,6 +744,17 @@ def header(asm):
                     playbacks.append(f'{{{mode_value}, {animation_value}, {len(cues)}, {before_animation}, {len(sounds)}}}')
                     cues.extend(f'{{0x{sound:08X}u, 0x{fallback:08X}u}}' for sound, fallback in sounds)
                 progs.append(f'{{0x{a:08X}u, {f[1]}, 0, 0, {str(a in public).lower()}, {playback_indices[key]}}}')
+                continue
+            if a in field_rules:
+                key = tuple(body)
+                if key not in field_handlers:
+                    handler = f'move_fields_{a:08X}'
+                    field_handlers[key] = handler
+                    lines.extend((emit_field_rule(handler, body), ''))
+                handler = field_handlers[key]
+                if native_fields is not None:
+                    native_fields[a] = (handler, body)
+                progs.append(f'{{0x{a:08X}u, {f[1]}, 0, 0, {str(a in public).lower()}, -1, {handler}}}')
                 continue
             first = len(steps)
             for k, r, s, fld, x, y in indirect_actions(body, buttons, code_addr):

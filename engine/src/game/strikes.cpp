@@ -131,6 +131,8 @@ bool advance_animation_loop(gsp_t *c)
     return change_move_flag<P::ANIMODE, eq::anim::MODE_STATUS, A1, MoveFlag::clear>(c);
 }
 
+bool cond(const gsp_t *c, uint8_t cc);
+extern native::Probe p_jcc, p_jump;
 #include "xlat/moves.inc"
 
 struct Addr {

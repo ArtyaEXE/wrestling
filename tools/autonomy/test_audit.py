@@ -345,6 +345,25 @@ def check_linked_buttons(build):
         raise AssertionError('a modified button action passed the binary comparison')
 
 
+def check_linked_field_handlers(build, programs):
+    fields = [(address, record[1].rsplit(', ', 1)[-1]) for address, record in programs.items()
+              if ', move_fields_' in record[1]]
+    if not fields:
+        return
+    address, handler = fields[0]
+    other = next(target for _, target in fields if target != handler)
+    owner, rep, body, offset = programs[address]
+    programs[address] = owner, rep.removesuffix(handler) + other, body, offset
+    try:
+        compare(build/'wwf_game.exe', (build/'wwf_game.map').read_text(), programs, xmoves.K)
+    except ValueError as mismatch:
+        assert str(mismatch) == 'linked field handler differs at ' + address
+    else:
+        raise AssertionError('a swapped native field handler passed the binary comparison')
+    finally:
+        programs[address] = owner, rep, body, offset
+
+
 def tests(build, env, report):
     assert classify('SOUND',{'SOUND'}, {'SOUND'})=='game-command'
     assert classify('NEW',{'NEW'},{'NEW'})=='unknown'
@@ -360,6 +379,7 @@ def tests(build, env, report):
     check_storage_paths()
     check_linked_buttons(build)
     programs=tables((build/'xlat/moves.inc').read_text())
+    check_linked_field_handlers(build, programs)
     address=next(iter(programs))
     owner,rep,body,offset=programs[address]
     programs[address]=(owner+1,rep,body,offset)
@@ -380,5 +400,6 @@ def tests(build, env, report):
         assert any(k.startswith('c:@F@main') and v is None for k,v in report['potential_call_parents'].items())
     return ['typed alias and unrelated member/comment/string', 'native registration targets and potential paths',
             'decoder and rule boundaries',
-            'generated owner and button action mismatches rejected against linked PE', '57 historical address transitions',
+            'generated owner, button action and native field handler mismatches rejected against linked PE',
+            '57 historical address transitions',
             'animation command witness on pinned source']

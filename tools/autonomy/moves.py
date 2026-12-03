@@ -112,7 +112,8 @@ def analyze(build,report,observations):
     asm=xasm.assemble(orig=str(ROOT/'third_party/orig'),gen=str(build/'xlat/gen'),
                       extras=str(ROOT/'tools/xlat/fixes.txt'))
     emitted=(build/'xlat/moves.inc').read_text()
-    if xmoves.header(asm)[0]!=emitted: raise ValueError('linked input moves.inc differs from fresh xmoves output')
+    fields = {}
+    if xmoves.header(asm, fields)[0]!=emitted: raise ValueError('linked input moves.inc differs from fresh xmoves output')
     report['move_tables']=[]
     for block in re.finditer(r'const (\w+) (\w+)\[\] = \{\n    (.*?)\};',emitted,re.S):
         report['move_tables'].append(dict(table=block[2],type=block[1],rows=len(block[3].split(',\n    ')),
@@ -127,6 +128,14 @@ def analyze(build,report,observations):
     cases={m[1]:decoder.count('\n',0,m.start())+1 for m in re.finditer(r'\bcase ([A-Z][A-Z_0-9]*):',decoder)}
     rules={}
     original={f'{m.pc_of(st):08X}':str(st.loc) for m in asm.modules for st in m.stmts if st.kind=='insn'}
+    report['native_field_rules'] = [
+        dict(address=f'{addr:08X}', handler=handler, original_source=original.get(f'{addr:08X}'),
+             native_register_boundary='live inputs and outgoing scratch registers at the move entry and exits',
+             former_steps=[xmoves.KINDS[s[0]] for s in body])
+        for addr, (handler, body) in fields.items()
+    ]
+    if len(fields) != report['linked_moves']['native_field_entries']:
+        raise ValueError('native field rule coverage differs between the generator and PE')
     report['step_schema']=['decoder_op','category','destination_or_condition','source_or_base','field','a','b']
     report['step_location']='xlat/moves.inc:first_line + zero-based index; strikes.cpp:decoder_lines[op]'
     report['step_reachability']='possible within parent program; entry observations do not identify executed branches'

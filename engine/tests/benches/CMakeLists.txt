@@ -47,6 +47,14 @@ function(module_bench module)
   add_dependencies(check_benches check_${module})
 endfunction()
 
+add_executable(bench_move_fields move_fields/compare.cpp)
+target_link_libraries(bench_move_fields PRIVATE wwf_runtime wwf_xgame)
+add_custom_target(check_move_fields
+  COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/move_fields/check.py"
+          "${WWF_XLAT_DIR}/moves.inc" $<TARGET_FILE:bench_move_fields>
+  DEPENDS bench_move_fields VERBATIM)
+add_dependencies(check_benches check_move_fields)
+
 module_bench(arena_flashes shake shake_lifetime camera_flash crowd_flash flash high_camera)
 module_bench(attract_scenes attract_scene rotating_text button_wait special_screens)
 module_bench(cabinet_input switch_queue coin_chutes cabinet_input)

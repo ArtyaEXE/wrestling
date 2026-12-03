@@ -83,6 +83,31 @@ bool flash_move_screen(gsp_t *c)
     return !c->stop;
 }
 
+enum class MoveFlag { set, clear };
+
+template<uint32_t Field, uint32_t Mask, Reg Scratch, MoveFlag Operation>
+bool change_move_flag(gsp_t *c)
+{
+    const uint32_t address = c->r[A13] + Field;
+    const auto previous = rd_word(c, address);
+    const auto value = Operation == MoveFlag::set ? previous | Mask : previous & ~Mask;
+    // N comes from the load, Z from the masked result. Carry survives both.
+    set_result_flags(c, previous);
+    c->z = value == 0;
+    c->r[Scratch] = value;
+    gsp_st(c, address, 0, value);
+    return true;
+}
+
+template<uint32_t Field, uint32_t Velocity>
+bool set_move_velocity(gsp_t *c)
+{
+    c->r[A0] = Velocity;
+    set_result_flags(c, Velocity);
+    gsp_st(c, c->r[A13] + Field, 1, Velocity);
+    return true;
+}
+
 #include "xlat/moves.inc"
 
 struct Addr {

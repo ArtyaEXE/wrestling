@@ -115,7 +115,7 @@ def wrsnd(code, i, sym):
 def setmode(code, i):
     """SETMODE (MACROS.H) at instruction i: the mode, or None."""
     if not (code.is_(i, 'move', 'a0', '-*sp', '1') and code.is_(i + 1, 'move', '*a13(plyrmode)', 'a0') and
-            code.is_(i + 2, 'cmpi') and code.at(i + 2)[1][1] == 'a0' and code.is_(i + 3, 'jreq') and
+            code.is_(i + 2, 'cmpi', 'mode_dead', 'a0') and code.is_(i + 3, 'jreq') and
             code.is_(i + 4, 'movi') and code.at(i + 4)[1][1] == 'a0' and
             code.is_(i + 5, 'move', 'a0', '*a13(plyrmode)') and code.is_(i + 6, 'move', '*sp+', 'a0', '1') and
             code.target(i + 3) == code.addr(i + 6)):
@@ -493,6 +493,28 @@ def move_playback(steps):
     return (mode, animation, before_animation, sounds) if pos == len(steps) - 1 else None
 
 
+def wrestler_field_action(body, flags, velocities):
+    """Recognize a complete returning update to a wrestler field. Retain its observable scratch register."""
+    if not body or body[-1] != (K['RETS'], 0, 0, 0, 0, 0):
+        return None
+    if len(body) == 3:
+        immediate, store, _ = body
+        value, field = immediate[4], store[4]
+        if (field in velocities and immediate == (K['MOVI'], 0, 0, 0, value, 0) and
+                store == (K['ST'], 0, 13, 1, field, 0)):
+            return f'set_move_velocity<{velocities[field]}, 0x{value:08X}u>'
+    if len(body) == 4:
+        load, modify, store, _ = body
+        scratch, field, mask = load[1], load[4], modify[4]
+        operation = {K['ORI']: 'set', K['ANDNI']: 'clear'}.get(modify[0])
+        if (operation and (field, mask) in flags and scratch in (0, 1, 14) and
+                load == (K['LD'], scratch, 13, 0, field, 0) and
+                modify == (modify[0], scratch, 0, 0, mask, 0) and
+                store == (K['ST'], scratch, 13, 0, field, 0)):
+            return f'change_move_flag<{flags[field, mask]}, A{scratch}, MoveFlag::{operation}>'
+    return None
+
+
 def header(asm):
     found = find(asm)
     public = set(found)
@@ -505,6 +527,10 @@ def header(asm):
     playback_indices = {}
     symbols = move_symbols(asm)
     shared_actions = {symbols[name]: handler for name, handler in SHARED_ACTIONS.items() if name in symbols}
+    fighter = next(mod for mod in asm.modules if mod.name.upper() == 'BAM')
+    flags = {(fighter.eval_expr(field, 0), fighter.eval_expr(mask, 0)): f'P::{field}, eq::{ns}::{mask}'
+             for field, ns, mask in [('ANIMODE', 'anim', 'MODE_STATUS'), ('OBJ_CONTROL', 'display', 'M_FLIPH')]}
+    velocities = {fighter.eval_expr(field, 0): f'P::{field}' for field in ('OBJ_XVEL', 'OBJ_ZVEL')}
     for a in sorted(found):
         f = found[a]
         if f[0] == 'chain':
@@ -519,9 +545,11 @@ def header(asm):
             body = f[2]
             if len(body) == 2 and body[0][0] == K['CALL'] and body[1][0] == K['RETS']:
                 handler = shared_actions.get(body[0][4])
-                if handler:
-                    progs.append(f'{{0x{a:08X}u, {f[1]}, 0, 0, {str(a in public).lower()}, -1, {handler}}}')
-                    continue
+            else:
+                handler = wrestler_field_action(body, flags, velocities)
+            if handler:
+                progs.append(f'{{0x{a:08X}u, {f[1]}, 0, 0, {str(a in public).lower()}, -1, {handler}}}')
+                continue
             playback = move_playback(body)
             if playback is not None:
                 mode, animation, before_animation, sounds = playback

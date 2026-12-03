@@ -40,7 +40,7 @@ def move_programs(build):
     table = re.search(r'const Prog kProgs\[\] = \{(.*?)\};', source, re.S)
     if not table:
         raise ValueError('linked move interpreter has no generated program table')
-    rows = re.findall(r'\{0x[0-9a-fA-F]+u, \d+, \d+, (\d+), (?:true|false)(?:, \d+|, -1, \w+)?\}', table[1])
+    rows = re.findall(r'\{0x[0-9a-fA-F]+u, \d+, \d+, (\d+), (?:true|false)(?:, \d+|, -1, \w+(?:<[\w:, ]+>)?)?\}', table[1])
     if not rows or len(rows) != table[1].count('{'):
         raise ValueError('unrecognized move program record')
     lengths = [int(value) for value in rows]

@@ -1,5 +1,6 @@
 // DCSSOUND.ASM allocates a track for a sound effect or replaces the first track with the lowest priority.
 #include "game/sound_effects.h"
+#include "game/animation_motion.h"
 #include "game/sound_port.h"
 #include "xlat/eq.h"
 #include <array>
@@ -17,6 +18,7 @@ native::Probe trapped("triple_sound: diagnostic trap 29"), muted("triple_sound: 
     preempt("triple_sound: bumps the lowest priority"), outranked("triple_sound: outranked, not played"),
     random_table("table_sound: random sound table"), default_effect("wrtable_sound: use default"),
     no_effect("wrtable_sound: silent move");
+native::Probe projected_sound("table_sound: explicit leap height");
 native::Probe p_snd_default("moves (C++): WRSND: the default sound"), p_snd_none("moves (C++): WRSND: no sound");
 native::Probe selected[] = {native::Probe("triple_sound: channel 1"), native::Probe("triple_sound: channel 2"),
                             native::Probe("triple_sound: channel 3"), native::Probe("triple_sound: channel 4")};
@@ -117,19 +119,12 @@ template<bool Last> int repeat_bell(gsp_t *c)
     return sleep(c, bell.sleep, eq::display::TSEC / 3, bell.third);
 }
 
-} // namespace
-
-bool play_block_woosh(gsp_t *c)
-{
-    c->r[A0] = 0x16;
-    set_result_flags(c, c->r[A0]);
-    return call_cpp<play_sound_effect>(c);
-}
-
-bool play_sound_effect(gsp_t *c)
+bool play_effect(gsp_t *c, uint32_t diagnostic, LeapHeight *leap_height = nullptr)
 {
     auto &r = c->r;
-    if (!gsp_sub(c, r[A3], 0x211, 0)) {
+    if (!gsp_sub(c, diagnostic, 0x211, 0)) {
+        // The guest trap may inspect or change A3 before the next sound.
+        if (leap_height) publish_leap_height(c, *leap_height);
         native::hit(trapped);
         gsp_trap(c, 29, effects.after_trap);
         if (!gsp_run_until(c, c->pc, effects.after_trap)) return false;
@@ -152,7 +147,7 @@ bool play_sound_effect(gsp_t *c)
     return true;
 }
 
-bool play_table_sound(gsp_t *c)
+void resolve_table_sound(gsp_t *c)
 {
     auto &r = c->r;
     if (r[A0] & 0x1000u) {
@@ -166,7 +161,36 @@ bool play_table_sound(gsp_t *c)
         r[A0] = rd_word(c, r[A2] + r[A0] * 16);
         r[A2] = restore_register(c);
     }
+}
+
+} // namespace
+
+bool play_block_woosh(gsp_t *c)
+{
+    c->r[A0] = 0x16;
+    set_result_flags(c, c->r[A0]);
+    return call_cpp<play_sound_effect>(c);
+}
+
+bool play_sound_effect(gsp_t *c) { return play_effect(c, c->r[A3]); }
+
+bool play_table_sound(gsp_t *c)
+{
+    resolve_table_sound(c);
     return play_sound_effect(c);
+}
+
+bool call_table_sound(gsp_t *c, LeapHeight &leap_height)
+{
+    if (!leap_height.valid) return call_cpp<play_table_sound>(c);
+    native::hit(projected_sound);
+    // Keep the original CALLA depth for the random table and a possible diagnostic trap.
+    const auto sp = c->r[SP];
+    gsp_push(c, kGspBack);
+    resolve_table_sound(c);
+    const bool ok = play_effect(c, leap_height.value, &leap_height);
+    if (ok) c->r[SP] = sp;
+    return ok;
 }
 
 // WRSND resolves a fixed wrestler and sound. A zero in the fallback row suppresses the call.

@@ -19,6 +19,7 @@ void bind_block_sounds(const Symbols &s);
 bool play_flame_sound(gsp_t *c);
 bool play_move_sound(gsp_t *c, uint32_t wrestler, uint32_t sound);
 bool play_table_sound(gsp_t *c);
+bool call_table_sound(gsp_t *c, LeapHeight &leap_height);
 bool play_wrestler_sound(gsp_t *c);
 bool register_sound_effects(const SymbolLookup &sym, std::string &error);
 }

@@ -2,6 +2,7 @@
 #include "../sound_writes.h"
 #include <array>
 #include <map>
+#include <string_view>
 namespace wwf::game {
 bool register_secret(const SymbolLookup &,std::string &);
 bool register_strikes(const SymbolLookup &,std::string &);
@@ -15,6 +16,20 @@ namespace P=eq::plyr;
 struct Fighter { const char *table; unsigned slot; };
 constexpr Fighter roster[]={{"bret_secret_moves",0},{"razor_secret_moves",1},{"und_secret_moves",2},
     {"yok_secret_moves",3},{"shn_secret_moves",4},{"bam_secret_moves",5},{"doink_secret_moves",6},{"lex_secret_moves",8}};
+
+uint64_t explicit_leap_calls()
+{
+    const auto report = native::report();
+    constexpr std::string_view probe = "table_sound: explicit leap height";
+    const auto offset = report.find(probe);
+    return offset == std::string::npos ? 0 : std::stoull(report.substr(offset + probe.size()));
+}
+
+int change_sound_diagnostic(gsp_t *c)
+{
+    if (c->r[A3] == 0x211) c->r[A3] = 0x212;
+    return 0;
+}
 
 struct ScratchProjection {
     struct Command { uint32_t entry, scratch; };
@@ -81,9 +96,10 @@ int check_actions()
     for (auto *m : builds) if (!m->init("../../xlat",error)) return 2;
     const auto initial=orig.ram;
     const auto supercut = orig.symbol("__blk185#scrt_cut");
-    if (!supercut) return 2;
+    const auto supercut_anim = orig.symbol("hrt_4_super_punch_anim");
+    if (!supercut || !supercut_anim) return 2;
     unsigned cases=0,decisions=0,scripts=0,bytes=0,accepted=0,matches=0,expired=0;
-    unsigned scratch_cases = 0, sound_controls = 0, fighter_calls = 0;
+    unsigned scratch_cases = 0, sound_controls = 0, fighter_calls = 0, trap_hooks = 0;
     for (const auto &fighter : roster) {
         const auto table=orig.symbol(fighter.table);
         gsp_ram=orig.ram.data();
@@ -92,16 +108,18 @@ int check_actions()
         decisions+=unsigned(entries.size());
         for (const auto &[entry,pattern] : entries) {
           const unsigned ordinary = pattern ? 68 : 64;
-          const unsigned extra = fighter.slot == 0 && entry == supercut ? 6 : 0;
+          const unsigned extra = fighter.slot == 0 && entry == supercut ? 8 : 0;
           for (unsigned scenario = 0; scenario < ordinary + extra; ++scenario) {
             const bool control = scenario >= ordinary;
-            const bool through_fighter = control && scenario - ordinary >= 4;
+            const bool trap_hook = control && scenario - ordinary >= 6;
+            const bool through_fighter = control && !trap_hook && scenario - ordinary >= 4;
             const bool stale_diagnostic = control && !through_fighter && scenario - ordinary < 2;
             const bool projected_diagnostic = control && !through_fighter && !stale_diagnostic;
             const unsigned mode = control ? ((scenario & 1) | (through_fighter ? 64 : 0)) : scenario;
             std::array<sound_bench::Output, 3> out;
             std::array<uint64_t, 3> traps{};
             uint32_t scratch = 0;
+            const auto leap_calls_before = control ? explicit_leap_calls() : 0;
             for (unsigned variant = 0; variant < builds.size(); ++variant) {
                 auto *m = builds[variant];
                 m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
@@ -138,6 +156,7 @@ int check_actions()
                 wr_word(&c,sym("round_tickcount"),400);
                 if (stale_diagnostic) c.r[A3] = 0x211;
                 if (projected_diagnostic) wr_long(&c, other + P::OBJ_YPOS, 0x211);
+                if (trap_hook && !gsp_native_register(sym("ERRORLOG"), 1, change_sound_diagnostic, "alter trap 29 input")) return 2;
                 out[variant].attach(*m); sound_bench::prepare(*m);
                 auto start=entry;
                 if (mode>=64) {
@@ -175,8 +194,8 @@ int check_actions()
                 }
                 if (!projection.ordered || projection.pending || c.pc != kGspBack || c.r[SP] != eq::sys::STCKST) return 1;
                 const bool animated = rd_long(&c, own + P::ANIPC) != 0;
-                if (control && !animated) {
-                    std::fprintf(stderr, "Bret control %u did not start an animation in build %u\n", scenario, variant);
+                if (control && (!animated || rd_long(&c, own + P::ANIBASE) != supercut_anim)) {
+                    std::fprintf(stderr, "Bret control %u did not start the uppercut in build %u\n", scenario, variant);
                     return 1;
                 }
                 traps[variant] = c.traps - before;
@@ -189,10 +208,15 @@ int check_actions()
                     accepted+=entry==rd_long(&c,table) && c.c;
                 }
             }
+            if (control && (explicit_leap_calls() - leap_calls_before != (projected_diagnostic ? 1u : 2u) ||
+                            (trap_hook && port.cpu.r[A3] != 0x212))) {
+                std::fprintf(stderr, "Bret control %u did not pass the leap height or preserve the trap's change\n", scenario);
+                return 1;
+            }
             if (!machine_comparison::same(orig,projected,256,scratch) || !machine_comparison::same(projected,port) ||
                 out[0].writes != out[1].writes || out[1].writes != out[2].writes ||
                 traps[0] != traps[1] || traps[1] != traps[2] ||
-                ((stale_diagnostic || projected_diagnostic) && traps[0] != (projected_diagnostic ? 2u : 0u))) {
+                (control && traps[0] != (trap_hook ? 1u : projected_diagnostic ? 2u : 0u))) {
                 std::fprintf(stderr,"%s %08x scenario %u flags %08x/%08x sounds %zu/%zu traps %llu/%llu/%llu\n",fighter.table,entry,scenario,
                     gsp_get_st(&orig.cpu),gsp_get_st(&port.cpu),out[0].writes.size(),out[2].writes.size(),
                     static_cast<unsigned long long>(traps[0]), static_cast<unsigned long long>(traps[1]),
@@ -200,8 +224,9 @@ int check_actions()
                 return 1;
             }
             scratch_cases += scratch != 0;
-            sound_controls += stale_diagnostic || projected_diagnostic;
+            sound_controls += (stale_diagnostic || projected_diagnostic) && !trap_hook;
             fighter_calls += through_fighter;
+            trap_hooks += trap_hook;
             if (!control) { ++cases; bytes+=unsigned(out[0].writes.size()); }
           }
         }
@@ -209,7 +234,7 @@ int check_actions()
     std::printf("%u secret action cases from %u table entries, %u scripts, %u held-button matches, %u sound bytes\n",
                 cases,decisions,scripts,accepted,bytes);
     std::printf("%u animations at the input deadline, %u late inputs without an animation\n",matches,expired);
-    std::printf("%u live continuations matched after replacing animation scratch values; %u sound diagnostics and %u fighter calls checked\n",
-                scratch_cases, sound_controls, fighter_calls);
-    return scripts && accepted && bytes && matches && expired && scratch_cases && sound_controls == 4 && fighter_calls == 2 ? 0 : 2;
+    std::printf("%u live continuations matched after replacing animation scratch values; %u sound diagnostics, %u fighter calls and %u trap hooks checked\n",
+                scratch_cases, sound_controls, fighter_calls, trap_hooks);
+    return scripts && accepted && bytes && matches && expired && scratch_cases && sound_controls == 4 && fighter_calls == 2 && trap_hooks == 2 ? 0 : 2;
 }

@@ -107,6 +107,7 @@ enum class Ran { Done, Handler };  // the script reached a frame (or returned) /
 struct AnimationCursor {
     uint32_t wrestler, slot, pc;
     unsigned callback_slots = 0;
+    LeapHeight leap_height;
 
     uint32_t word(gsp_t *c)
     {
@@ -552,6 +553,9 @@ bool ani_code(gsp_t *c, AnimationCursor &anim)
     save_register(c, anim.slot);
     const auto callback = std::find_if(callbacks.begin(), callbacks.end(),
         [target](const AnimationCallback &item) { return item.address == target; });
+    // no_bk_xvel only adjusts backwards velocity and preserves the leap result.
+    if (callback == callbacks.end() || callback->invoke != invoke_callback<stop_backward_slide>)
+        publish_leap_height(c, anim.leap_height);
     bool ok;
     if (callback != callbacks.end()) ok = callback->invoke(c);
     else if (is_move_handler(target)) {
@@ -2361,8 +2365,8 @@ bool ani_leapatopp(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     anim.pc += 10 * 16;
     wr_long(c, anim.slot + kPc, anim.pc);
-    // WRSND can reach triple_sound before another command rewrites A3.
-    c->r[A3] = leap_at_opponent(c, anim.wrestler, args);
+    anim.leap_height.value = leap_at_opponent(c, anim.wrestler, args);
+    anim.leap_height.valid = true;
     return true;
 }
 
@@ -2446,17 +2450,23 @@ void fill_commands()
 
 // The cursor drives the stream. Remaining register-based effects receive their original
 // call depth only while they run (random draws and process creation can observe SP).
-Ran read_script(gsp_t *c, AnimationCursor anim)
+Ran read_script(gsp_t *c, AnimationCursor anim, LeapHeight *leap_height = nullptr)
 {
     auto &r = c->r;
     for (;;) {
         const auto word = anim.word(c);
         if (s32(word) <= 0) {
             const auto n = word & 0xff;
+            // SET_YVEL leaves A3 alone. ANI_CODE publishes the height unless its target also preserves it.
+            if (n != (N::ANI_SET_YVEL & 0xffu) && n != (N::ANI_CODE & 0xffu))
+                publish_leap_height(c, anim.leap_height);
             const auto &entry = command_table[n];
             if (entry.direct) {
                 hit(*entry.probe);
-                if (!entry.direct(c, anim)) return Ran::Done;
+                if (!entry.direct(c, anim)) {
+                    publish_leap_height(c, anim.leap_height);
+                    return Ran::Done;
+                }
                 wr_long(c, anim.slot + kPc, anim.pc);
                 continue;
             }
@@ -2485,6 +2495,8 @@ Ran read_script(gsp_t *c, AnimationCursor anim)
         r[A14] = hyper;
         c->c = shift ? (ticks >> (shift - 1)) & 1 : 0;
         set_result_flags(c, image);
+        if (leap_height) *leap_height = anim.leap_height;
+        else publish_leap_height(c, anim.leap_height);
         return Ran::Done;
     }
 }
@@ -2546,8 +2558,9 @@ int at_next_command(gsp_t *c) { return run_in_machine(c, true, false); }
 int at_next_command1(gsp_t *c) { return run_in_machine(c, false, false); }
 
 bool begin_animation(gsp_t *c, uint32_t wrestler, uint32_t field, uint32_t script,
-                     AnimationStart start, unsigned caller_slots)
+                     AnimationStart start, unsigned caller_slots, LeapHeight *leap_height = nullptr)
 {
+    if (leap_height) leap_height->valid = false;
     auto &r = c->r;
     const auto slot = wrestler + field;
     if (start == AnimationStart::if_changed) {
@@ -2572,7 +2585,7 @@ bool begin_animation(gsp_t *c, uint32_t wrestler, uint32_t field, uint32_t scrip
     const auto a4 = r[A4], a10 = r[A10];
     // animate_wrestler, its two saved registers and animate's own call.
     const unsigned slots = caller_slots + 4;
-    const auto ran = read_script(c, {wrestler, slot, script, slots});
+    const auto ran = read_script(c, {wrestler, slot, script, slots}, leap_height);
     const bool ok = ran == Ran::Done ? !c->stop : call(c, handler_of(c), {}, slots);
     r[A4] = a4;
     r[A10] = a10;
@@ -2589,10 +2602,11 @@ int entry(gsp_t *c)
 
 }  // namespace
 
-bool start_fighter_animation(gsp_t *c, uint32_t wrestler, uint32_t script, AnimationStart start)
+bool start_fighter_animation(gsp_t *c, uint32_t wrestler, uint32_t script, AnimationStart start,
+                             LeapHeight *leap_height)
 {
     const auto owner = c->r[A13];
-    const bool ok = begin_animation(c, wrestler, P::ANIMODE, script, start, 1);
+    const bool ok = begin_animation(c, wrestler, P::ANIMODE, script, start, 1, leap_height);
     c->r[A13] = owner;
     return ok;
 }

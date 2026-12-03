@@ -13,7 +13,12 @@ add_custom_target(check_initials_entry
   COMMAND $<TARGET_FILE:bench_initials_entry> initials.state
   DEPENDS bench_initials_entry "${initials_state}"
   VERBATIM)
-add_custom_target(check_benches DEPENDS check_initials_entry)
+# These combat rules can also be built and run without a machine or a player executable.
+add_executable(bench_combat_rules wrestler_hit/rules.cpp)
+target_include_directories(bench_combat_rules PRIVATE "${PROJECT_SOURCE_DIR}/src" "${CMAKE_BINARY_DIR}")
+set_source_files_properties(wrestler_hit/rules.cpp PROPERTIES OBJECT_DEPENDS "${WWF_XLAT_DIR}/eq.h")
+add_custom_target(check_combat_rules COMMAND $<TARGET_FILE:bench_combat_rules> DEPENDS bench_combat_rules VERBATIM)
+add_custom_target(check_benches DEPENDS check_initials_entry check_combat_rules)
 if(MSVC AND CMAKE_GENERATOR STREQUAL "Ninja" AND CMAKE_EXPORT_COMPILE_COMMANDS)
   add_custom_target(check_player_linkage
     COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/../tools/player_linkage.py" "${CMAKE_BINARY_DIR}"

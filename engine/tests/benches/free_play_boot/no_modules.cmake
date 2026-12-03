@@ -76,10 +76,14 @@ endforeach()
 
 # P1 chooses Undertaker and the WWF belt. Opponent Shawn occupies roster slot 3.
 # OBJ_XPOS is at +0x100 in P1's process. PLT_LIFE is the low word of life_data + 3 * PLT_SIZE.
-foreach(action idle walk punch)
+foreach(action idle walk punch far_punch missed_punch)
   set(input --input 300,5,start1 --input 360,3,down1 --input 400,5,punch1
             --input 474,4,down1 --input 500,4,punch1 --input 850,4,punch1)
-  if(NOT action STREQUAL "idle")
+  if(action STREQUAL "far_punch")
+    list(APPEND input --input 1000,25,right1 --input 1026,3,punch1)
+  elseif(action STREQUAL "missed_punch")
+    list(APPEND input --input 1000,20,right1 --input 1021,3,punch1)
+  elseif(NOT action STREQUAL "idle")
     list(APPEND input --input 1000,35,right1)
   endif()
   if(action STREQUAL "punch")
@@ -100,7 +104,7 @@ foreach(action idle walk punch)
     endif()
     execute_process(COMMAND ${command} --trace-game --headless 1052 ${input} --cmos "${settings}"
                             --watch GAMSTATE --watch belt_type --watch SPRCSTR+0x100
-                            --watch life_data+0xc0
+                            --watch life_data+0xc0 --watch SPRCSTR+0x5d0
                     WORKING_DIRECTORY no_modules RESULT_VARIABLE status OUTPUT_VARIABLE log ERROR_VARIABLE diagnostic)
     if(NOT status STREQUAL "0")
       message(FATAL_ERROR "${name} ${run}: ${diagnostic}")
@@ -129,7 +133,8 @@ foreach(action idle walk punch)
     else()
       set(expected_x "0x04584000")
     endif()
-    if(NOT before_punch STREQUAL expected_x)
+    if((action STREQUAL "walk" OR action STREQUAL "punch" OR action STREQUAL "idle") AND
+       NOT before_punch STREQUAL expected_x)
       message(FATAL_ERROR "${name} ${run}: expected P1 X ${expected_x} before Punch, got ${before_punch}")
     endif()
     string(REGEX MATCHALL "watch life_data[+]0xc0 frame [0-9]+ = 0x[0-9A-F]+" health "${log}")
@@ -144,8 +149,24 @@ foreach(action idle walk punch)
         endif()
       endif()
     endforeach()
-    if(NOT full OR (action STREQUAL "punch" AND NOT first_damage STREQUAL "1049/0088") OR
-       (NOT action STREQUAL "punch" AND NOT first_damage STREQUAL ""))
+    set(expected_damage "")
+    if(action STREQUAL "punch")
+      set(expected_damage "1049/0088")
+      set(attack_frame 1048)
+      set(attack_mode "0001")
+    elseif(action MATCHES "^(far|missed)_punch$")
+      set(attack_mode "0000")
+      if(action STREQUAL "far_punch")
+        set(expected_damage "1035/0092")
+        set(attack_frame 1034)
+      else()
+        set(attack_frame 1029)
+      endif()
+    endif()
+    if(action MATCHES "punch" AND NOT log MATCHES "watch SPRCSTR[+]0x5d0 frame ${attack_frame} = 0x[0-9A-F]+${attack_mode}")
+      message(FATAL_ERROR "${name} ${run}: unexpected P1 attack at frame ${attack_frame}")
+    endif()
+    if(NOT full OR NOT first_damage STREQUAL expected_damage)
       message(FATAL_ERROR "${name} ${run}: unexpected first damage '${first_damage}', full health observed ${full}")
     endif()
   endforeach()
@@ -154,7 +175,9 @@ foreach(action idle walk punch)
                             --trace-game --trace resumed.trace --compare-trace "${name}.trace" --cmos resumed.cmos
                     WORKING_DIRECTORY no_modules RESULT_VARIABLE status OUTPUT_VARIABLE log ERROR_VARIABLE diagnostic)
     if(NOT status STREQUAL "0" OR NOT log MATCHES "scheduler: direct C[+][+] process wake +[1-9][0-9]*" OR
-       NOT log MATCHES "scheduler: wake via CPU dispatch +0 ")
+       NOT log MATCHES "scheduler: wake via CPU dispatch +0 " OR
+       NOT log MATCHES "reactions: standing headbutt to the face +[1-9][0-9]*" OR
+       NOT log MATCHES "adjust_health: strike without a CPU stack frame +[1-9][0-9]*")
       message(FATAL_ERROR "Restored first-hit snapshot did not run through the task queue: ${diagnostic}")
     endif()
     execute_process(COMMAND "${PROBE}" --start-state 1035 before-punch.state --headless 1052 ${input}

@@ -18,14 +18,11 @@ native::Probe shared("CHECK_COMBO_GO: royal rumble, player 2 shares player 1's m
 
 void get_health(gsp_t *c)
 {
-    c->r[SP] -= c->fs[1];
-    gsp_st(c, c->r[SP], 1, c->r[A1]);
-    const auto address = gsp_add(c, c->r[A1] * L::PLT_SIZE, life.table, 0);
+    const auto player = c->r[A1];
+    const auto address = gsp_add(c, player * L::PLT_SIZE, life.table, 0);
     c->r[A0] = rd_word(c, address + L::PLT_LIFE);
-    c->r[A1] = gsp_ld(c, c->r[SP], 1);
-    c->r[SP] += c->fs[1];
-    GSP_NZ(c, c->r[A0]);
-    c->v = 0;
+    c->r[A1] = c->fe[1] ? gsp_sext(player, c->fs[1]) : gsp_zext(player, c->fs[1]);
+    set_result_flags(c, c->r[A0]);
 }
 
 void bind_life_data(const Symbols &s)

@@ -164,29 +164,48 @@ void setup(machine::Machine &m, const Hit &h)
 
 int check_health()
 {
-    machine::Machine a, b;
+    machine::Machine a, b, direct;
     std::string error;
-    if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
-    unsigned number = 0, deaths = 0, written = 0;
+    if (!a.init("../../xlat", error) || !b.init("../../xlat", error) || !direct.init("../../xlat", error)) return 2;
+    unsigned number = 0, deaths = 0, written = 0, stack_checks = 0;
     for (const auto &h : cases()) {
-        std::vector<int> ports[2];
-        for (auto *m : {&a, &b}) {
+        std::vector<int> ports[3];
+        for (auto *m : {&a, &b, &direct}) {
             if (!m->load_state("ladder.state")) return 2;
             gsp_native_clear();
             gsp_ram = m->ram.data();
             setup(*m, h);
             auto sym = [&](const char *n) { return m->symbol(n); };
-            m->user = &ports[m == &b];
+            m->user = &ports[m == &a ? 0 : m == &b ? 1 : 2];
             m->sound_byte = [](void *u, int byte) { static_cast<std::vector<int> *>(u)->push_back(byte); };
-            if (m == &b && (!register_anim(sym,error) || !register_health_adjustment(sym,error))) return 2;
+            if (m != &a && (!register_anim(sym,error) || !register_health_adjustment(sym,error))) return 2;
             const auto entry = sym("adjust_health");
-            if (!gsp_call(&m->cpu, entry)) {
+            auto &cpu = m->cpu;
+            const auto stack = cpu.r[SP];
+            // Distinct sentinels catch a write followed by a balanced pop on the common damage path.
+            for (unsigned i = 1; i <= 8; ++i) wr_long(&cpu, stack - 32 * i, 0xdead6000 + i);
+            const bool ok = m == &direct ? apply_strike_health(&cpu, cpu.r[A1], cpu.r[A10], cpu.r[A0]) : gsp_call(&cpu, entry);
+            if (!ok) {
                 std::fprintf(stderr,"health case %u %s stopped at %08x\n",number,m==&a ? "original" : "C++",m->cpu.pc);
                 return m == &a ? 2 : 1;
             }
             if (m == &b && !gsp_native_find(entry)->calls) return 2;
+            if (m == &direct && h.meter > 30 && h.delta < 0) {
+                const auto meter = h.rumble && h.player == 1 ? 0 : h.player;
+                const auto after = rd_word(&cpu, sym("life_data") + meter * L::PLT_SIZE + L::PLT_LIFE);
+                if (after > 30 && after < h.meter) {
+                    ++stack_checks;
+                    for (unsigned i = 1; i <= 8; ++i)
+                        if (rd_long(&cpu, stack - 32 * i) != 0xdead6000 + i) {
+                            std::fprintf(stderr, "direct damage wrote stack slot %u in case %u\n", i, number);
+                            return 1;
+                        }
+                }
+            }
         }
-        if (!machine_comparison::same(a,b) || ports[0] != ports[1] || a.cmos != b.cmos || a.fb != b.fb) {
+        if (!machine_comparison::same(a,b) || !machine_comparison::same(a,direct) ||
+            ports[0] != ports[1] || ports[0] != ports[2] || a.cmos != b.cmos || a.cmos != direct.cmos ||
+            a.fb != b.fb || a.fb != direct.fb) {
             std::fprintf(stderr,"health case %u player %u delta %d meter %u mode %u attack %u ST %08x/%08x\n",
                          number,h.player,h.delta,h.meter,h.mode,h.attack,gsp_get_st(&a.cpu),gsp_get_st(&b.cpu));
             return 1;
@@ -196,5 +215,6 @@ int check_health()
         ++number;
     }
     std::printf("%u health adjustments matched, including %u deaths and %u sound-board writes\n",number,deaths,written);
-    return deaths && written ? 0 : 2;
+    std::printf("direct C++ entry matched all %u cases, %u nonfatal hits left all eight stack slots intact\n", number, stack_checks);
+    return deaths && written && stack_checks ? 0 : 2;
 }

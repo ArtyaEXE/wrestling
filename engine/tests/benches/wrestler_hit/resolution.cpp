@@ -57,7 +57,7 @@ int check_resolution()
     const auto initial = original.ram;
     enum Trial { normal, run_hit, run_miss, guard, stomp, elbow, corner, puppet, puppet2, head_grab, hitcheck,
                  recent_50, recent_51, special, expired, large_special, ordinary_risk, taunt, already_hit,
-                 no_life_run, separate_after_contact, flykick, high_attack_cases };
+                 no_life_run, separate_after_contact, flykick, fifth, sixth, sixth_combo, airborne, high_attack_cases };
     // The recovery table ends at 47. The optional long for attack 53, 54 or 55
     // would be non-code. Exercise the actual hit dispatch and observe the GETUP entry.
     const uint32_t high_attacks[] = {P::AMODE_PUPPET_NOFLAIL, P::AMODE_PUPPET_TOSS, P::AMODE_NAPALM};
@@ -105,6 +105,11 @@ int check_resolution()
             // a running victim: the cleanup ditches his getup meter (none here), where the bench moves him away
             case separate_after_contact: attack = P::AMODE_RUN; mode = P::MODE_RUNNING; break;
             case flykick: attack = P::AMODE_FLYKICK; break;
+            case fifth: case sixth: case sixth_combo: case airborne:
+                wr_word(&c, victim + P::CONSECUTIVE_HITS, t == fifth ? 4 : 5);
+                wr_word(&c, victim + P::OBJ_YPOSINT, t == airborne ? 20 : 19);
+                wr_word(&c, attacker + P::COMBO_COUNT, t == sixth_combo ? 1 : 0);
+                break;
             case guard: mode = P::MODE_BLOCK; break;
             case stomp: mode = P::MODE_BLOCK; attack = P::AMODE_BSTOMP; break;
             case elbow: mode = P::MODE_BLOCK; attack = P::AMODE_BLBOWDROP; break;
@@ -153,6 +158,13 @@ int check_resolution()
                 return port ? 1 : 2;
             }
             c.block_profile = nullptr;
+            if (t >= fifth && t <= airborne) {
+                const unsigned expected = t == fifth || t == airborne ? 5 : 0;
+                if (rd_word(&c, victim + P::CONSECUTIVE_HITS) != expected || (!port && !obs->punches)) {
+                    std::fprintf(stderr, "punch reaction not exercised, trial %d side %u wrestler %u\n", t, side, id);
+                    return 1;
+                }
+            }
             if (port) {
                 const auto &reference = observations[0];
                 const bool disabled = (rd_word(&c, attacker + P::ANIMODE) & eq::anim::MODE_CHECKHIT) == 0;

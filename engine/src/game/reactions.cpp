@@ -6,6 +6,7 @@
 #include "game/ropes.h"
 #include "game/mproc.h"
 #include "game/reactions.h"
+#include "game/combat_rules.h"
 
 #include <string>
 #include <tuple>
@@ -72,6 +73,7 @@ native::Probe p_blocked("reactions: blocked: flail"), p_alive("reactions: still 
     p_kod("reactions: knocked out: wakes"), p_let_go("reactions: lets go of the one he holds"),
     p_ditch_meter("reactions: runner's getup meter ditched"), p_block_hit("reactions: block_hit"),
     p_block_flail("reactions: block_hit_flail"), p_sixth("reactions: sixth punch in a row"),
+    p_headbutt("reactions: standing headbutt to the face"),
     p_turnbuckle("reactions: hit on a turnbuckle"), p_burn("reactions: napalm burns him"),
     p_salt("reactions: salt hits him"), p_salt_blocked("reactions: salt blocked: Yokozuna told"),
     p_reaper("reactions: reaper damage"), p_spirit("reactions: spirit immobilizes"),
@@ -126,7 +128,6 @@ bool anim1a(gsp_t *c)
 bool getlife(gsp_t *c)
 {
     c->r[A1] = my(c, P::PLYRNUM);
-    const Frame f(c);
     get_health(c);
     return true;
 }
@@ -154,7 +155,6 @@ void away_x(gsp_t *c, uint32_t speed)
 
 bool collis_off(gsp_t *c)
 {
-    Frame frame(c);
     disable_hit_check(c);
     return true;
 }
@@ -988,43 +988,53 @@ bool fall_back_away(gsp_t *c, uint32_t speed)
     return true;
 }
 
-// The punch: a face hit; the sixth in a row (not in a combo) makes him lose his balance; from high up, a fall back.
-bool hit_punch(gsp_t *c)
+// Punch and headbutt share contact, sound and collision handling. Only the punch counts a streak.
+bool face_strike(gsp_t *c, combat::FaceStrike strike)
 {
     auto &r = c->r;
     if (blocked(c)) return direct<block_hit_r>(c);
-    if (!call_cpp<queue_face_hit>(c) || !getlife(c)) return false;
-    if (c->z) return collis_off(c);
-    if (!wrsndx(c, S::PUNCH_L1) || !wrsndx(c, S::PUNCH_L2)) return false;
+    if (!call_cpp<queue_face_hit>(c)) return false;
+    r[A1] = my(c, P::PLYRNUM);
+    get_health(c);
+    if (!r[A0]) return collis_off(c);
+
+    const bool punch = strike == combat::FaceStrike::punch;
+    if (!wrsndx(c, punch ? S::PUNCH_L1 : S::HDBUTT_L1) ||
+        !wrsndx(c, punch ? S::PUNCH_L2 : S::HDBUTT_L2)) return false;
     setmode(c, P::MODE_NORMAL);
-    if (high_up(c)) return fall_back_away(c, 0x00030000u);
-    wr_word(c, r[A13] + P::CONSECUTIVE_HITS, r[A0] = my(c, P::CONSECUTIVE_HITS) + 1);
-    r[A0] = gsp_sub(c, r[A0], 6, 0);
-    if (c->z) {
-        wr_word(c, r[A13] + P::CONSECUTIVE_HITS, r[A0] = 0);
-        r[A14] = rd_long(c, r[A13] + P::WHOHITME);
-        if ((r[A14] = rd_word(c, r[A14] + P::COMBO_COUNT)) == 0) {
-            native::hit(p_sixth);
-            facetbl(c, a.punch_losebal_tbl);
-            return anim1a(c) && collis_off(c);
+    int32_t height = 0;
+    uint32_t previous = 0, combo = 0;
+    if (punch) {
+        r[A0] = my(c, P::GROUND_Y);
+        r[A14] = my(c, P::OBJ_YPOSINT) - r[A0];
+        height = static_cast<int32_t>(r[A14]);
+        gsp_sub(c, r[A14], 20, 0);
+        previous = my(c, P::CONSECUTIVE_HITS);
+        if (height < 20 && previous == 5) {
+            const auto hitter = rd_long(c, r[A13] + P::WHOHITME);
+            combo = r[A14] = rd_word(c, hitter + P::COMBO_COUNT);
         }
     }
-    face24tbl(c, a.head_hit_tbl);
+    const auto reaction = combat::face_hit_reaction(strike, height, previous, combo);
+    if (reaction.animation == combat::PunchAnimation::fall_back) return fall_back_away(c, 0x00030000u);
+    if (punch) {
+        wr_word(c, r[A13] + P::CONSECUTIVE_HITS, reaction.streak);
+        r[A0] = gsp_sub(c, previous + 1, 6, 0);
+    }
+    if (reaction.animation == combat::PunchAnimation::lose_balance) {
+        native::hit(p_sixth);
+        facetbl(c, a.punch_losebal_tbl);
+    } else {
+        const bool headbutt = reaction.animation == combat::PunchAnimation::head_hit2;
+        if (headbutt) native::hit(p_headbutt);
+        const auto table = headbutt ? a.head_hit2_tbl : a.head_hit_tbl;
+        face24tbl(c, table);
+    }
     return anim1a(c) && collis_off(c);
 }
 
-bool hit_hdbutt(gsp_t *c)
-{
-    if (blocked(c)) return direct<block_hit_r>(c);
-    if (!call_cpp<queue_face_hit>(c) || !getlife(c)) return false;
-    if (!c->z) {
-        if (!wrsndx(c, S::HDBUTT_L1) || !wrsndx(c, S::HDBUTT_L2)) return false;
-        setmode(c, P::MODE_NORMAL);
-        face24tbl(c, a.head_hit2_tbl);
-        if (!anim1a(c)) return false;
-    }
-    return collis_off(c);
-}
+bool hit_punch(gsp_t *c) { return face_strike(c, combat::FaceStrike::punch); }
+bool hit_hdbutt(gsp_t *c) { return face_strike(c, combat::FaceStrike::headbutt); }
 
 bool hit_hdbutt2(gsp_t *c)
 {

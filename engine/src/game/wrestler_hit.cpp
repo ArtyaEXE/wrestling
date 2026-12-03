@@ -1,5 +1,6 @@
 // REACT1.ASM: resolve one wrestler's strike and apply the damage left by its reaction.
 #include "game/wrestler_hit.h"
+#include "game/combat_rules.h"
 #include "game/award_icons.h"
 #include "game/lifebar.h"
 #include "game/mproc.h"
@@ -36,20 +37,19 @@ uint32_t scaled_damage(gsp_t *c, uint32_t attacker, uint32_t victim, uint32_t mo
         }
         wr_word(c, attacker + P::NEXT_DAMAGE, 0);
     }
-    // MPYU uses the low field of the factor and retains the low 32 product bits in A1.
-    for (const auto &[who, table] : {std::pair{attacker, a.offense}, std::pair{victim, a.defense}}) {
-        const auto factor = 256 + rd_word(c, table + rd_word(c, who + P::WRESTLERNUM) * 16);
-        damage *= gsp_zext(factor, c->fs[1]);
-    }
-    return gsp_sub(c, 0, gsp_sra(c, damage, 16), 0);
+    const auto factor = [&](uint32_t who, uint32_t table) {
+        const auto modifier = rd_word(c, table + rd_word(c, who + P::WRESTLERNUM) * 16);
+        return gsp_zext(256 + modifier, c->fs[1]);
+    };
+    const auto amount = combat::scaled_strike(damage, factor(attacker, a.offense), factor(victim, a.defense));
+    return gsp_sub(c, 0, static_cast<uint32_t>(amount), 0);
 }
 
 bool prepare_damage(gsp_t *c, uint32_t attacker, uint32_t victim, uint32_t mode)
 {
     auto &r = c->r;
     r[A0] = scaled_damage(c, attacker, victim, mode);
-    const bool guard = rd_word(c, victim + P::PLYRMODE) == P::MODE_BLOCK &&
-        mode != P::AMODE_BSTOMP && mode != P::AMODE_BLBOWDROP;
+    const bool guard = combat::guard_stops(rd_word(c, victim + P::PLYRMODE), mode);
     if (guard && r[A0]) {
         native::hit(blocked);
         r[A0] = uint32_t(-1);
@@ -134,18 +134,22 @@ bool wrestler_hit(gsp_t *c)
     r[A0] = rd_word(c, a.pending);
     if (r[A0]) {
         native::hit(hurt);
-        save_register(c, r[A0]);
-        gsp_sub(c, r[A0], uint32_t(-2), 0);
+        const auto pending = r[A0];
+        auto delta = c->fe[1] ? gsp_sext(pending, c->fs[1]) : gsp_zext(pending, c->fs[1]);
+        gsp_sub(c, pending, uint32_t(-2), 0);
         if ((c->n ^ c->v) || c->z) {
             r[A14] = rd_word(c, a.any_hits);
             if (!r[A14]) {
                 r[A14] = rd_word(c, r[A13] + P::PLYRMODE);
-                if (gsp_sub(c, r[A14], P::MODE_BLOCK, 0) && !first_hit_award(c)) return false;
+                if (gsp_sub(c, r[A14], P::MODE_BLOCK, 0)) {
+                    save_register(c, pending);
+                    if (!first_hit_award(c)) return false;
+                    delta = restore_register(c);
+                }
             }
         }
-        r[A0] = restore_register(c);
-        r[A1] = rd_word(c, r[A13] + P::PLYRNUM);
-        if (!call_cpp<adjust_health>(c)) return false;
+        set_result_flags(c, delta);
+        if (!apply_strike_health(c, rd_word(c, r[A13] + P::PLYRNUM), r[A10], delta)) return false;
     }
     r[A0] = rd_word(c, a.move_dir);
     set_result_flags(c, r[A0]);

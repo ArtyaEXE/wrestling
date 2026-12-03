@@ -2,6 +2,7 @@
 #include "game/sound_effects.h"
 #include "game/lifebar.h"
 #include "game/display.h"
+#include "game/combat_rules.h"
 #include "game/ladder_match.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
@@ -20,7 +21,7 @@ native::Probe shared("adjust_health: shared meter"), friendly("adjust_health: te
     mercy("adjust_health: last five pixels"), danger("adjust_health: danger flash"),
     counted("adjust_health: counted drone"), deferred("adjust_health: combo still running"),
     fall("adjust_health: fall back"), grounded("adjust_health: convulse"), held("adjust_health: head held"),
-    killed("adjust_health: death flash");
+    killed("adjust_health: death flash"), direct_strike("adjust_health: strike without a CPU stack frame");
 
 int32_t signed_value(uint32_t v) { return static_cast<int32_t>(v); }
 
@@ -55,25 +56,14 @@ uint32_t attack_damage(gsp_t *c, uint32_t delta, uint32_t victim, uint32_t attac
             c->r[A9] = rd_word(c, health.multiplier);
             if (c->r[A9]) {
                 native::hit(amplified);
-                delta = signed_value(delta * (c->r[A9] + 1)) >> 1;
+                delta = combat::amplified_damage(delta, c->r[A9]);
                 c->r[A9] = 0;
                 gsp_st(c, health.multiplier, 0, 0);
             }
         }
     }
     if (signed_value(delta) >= 0) return delta;
-    return signed_value(gsp_zext(delta, c->fs[1]) * match_modifier(c, victim)) >> 8;
-}
-
-uint32_t new_life(gsp_t *c, uint32_t previous, uint32_t delta)
-{
-    const auto total = signed_value(previous + delta);
-    if (total > 0) return std::min<uint32_t>(total, L::LIFE_MAX);
-    if (total > -10 && signed_value(delta) <= -20) {
-        native::hit(mercy);
-        return 5;
-    }
-    return rd_word(c, health.status) ? 0 : L::LIFE_MAX;
+    return combat::match_damage(gsp_zext(delta, c->fs[1]), match_modifier(c, victim));
 }
 
 void count_death(gsp_t *c)
@@ -180,53 +170,90 @@ void bind_health_adjustment(const Symbols &s)
         s("wrestler_count"), s("wrestler_count_proc"), s("convulse_t"), s("fallbacks_t")};
 }
 
-bool adjust_health(gsp_t *c)
+namespace {
+// Danger and death can create processes whose random seed or error record observes the stack.
+bool apply_health(gsp_t *c, uint32_t player, uint32_t attacker, uint32_t damage, bool caller_has_return_slot)
 {
     auto &r = c->r;
-    for (int reg : {A1, A3, A4, A5, A8, A10, A13}) gsp_push(c,c->r[reg]);
-    gsp_st(c, health.actual, 0, r[A1]);
-    if (r[A1] == 1 && rd_word(c, health.rumble)) {
+    r[A10] = attacker;
+    gsp_st(c, health.actual, 0, player);
+    auto meter_player = player;
+    if (player == 1 && rd_word(c, health.rumble)) {
         native::hit(shared);
-        r[A1] = 0;
+        meter_player = 0;
     }
-    const auto victim = r[A13] = gsp_ld(c, health.roster + r[A1] * 32, 1);
-    r[A5] = health.meters + r[A1] * L::PLT_SIZE;
-    r[A4] = rd_word(c, r[A5] + L::PLT_LIFE);
-    const bool already_dead = signed_value(r[A0]) < 0 && rd_word(c, victim + P::PLYRMODE) == P::MODE_DEAD;
-    bool dead = already_dead;
+    const auto victim = gsp_ld(c, health.roster + meter_player * 32, 1);
+    const auto meter = health.meters + meter_player * L::PLT_SIZE;
+    const auto previous = rd_word(c, meter + L::PLT_LIFE);
+    const bool already_dead = signed_value(damage) < 0 && rd_word(c, victim + P::PLYRMODE) == P::MODE_DEAD;
+    bool warn = false;
+    uint32_t life = 0;
+    r[A0] = damage;
+    r[A1] = meter_player;
     if (!already_dead) {
-        if (signed_value(r[A0]) < 0) r[A0] = attack_damage(c, r[A0], victim, r[A10]);
-        r[A14] = gsp_ld(c, health.speed, 1);
-        gsp_mpys(c, A14, A0);
-        r[A0] = r[A1] = signed_value(r[A1]) >> 16;
-        if (signed_value(r[A0]) < 0 && r[A10] == gsp_ld(c, victim + P::WHOHITME, 1)) {
-            const auto statistic = r[A10] + P::DAMAGE_GIVEN;
-            gsp_st(c, statistic, 0, rd_word(c, statistic) - r[A0]);
+        if (signed_value(damage) < 0) damage = attack_damage(c, damage, victim, attacker);
+        const auto speed = gsp_sext(gsp_ld(c, health.speed, 1), c->fs[1]);
+        const auto change = combat::change_health(previous, damage, speed, rd_word(c, health.status) != 0);
+        r[A0] = r[A1] = change.delta;
+        if (change.delta < 0 && attacker == gsp_ld(c, victim + P::WHOHITME, 1)) {
+            const auto statistic = attacker + P::DAMAGE_GIVEN;
+            gsp_st(c, statistic, 0, rd_word(c, statistic) - change.delta);
         }
-        r[A3] = new_life(c, r[A4], r[A0]);
-        gsp_st(c, r[A5] + L::PLT_LIFE, 0, r[A3]);
+        if (change.spared) native::hit(mercy);
+        life = change.life;
+        gsp_st(c, meter + L::PLT_LIFE, 0, life);
         r[A14] = rd_word(c, health.clock);
         gsp_st(c, victim + P::LAST_DAMAGE, 0, r[A14]);
-        if (signed_value(r[A4]) > 30 && signed_value(r[A3]) <= 30 &&
-            !has_teammate(c, victim, Teammates::any)) {
-            native::hit(danger);
-            GSP_NZ(c, health.flash);
-            c->v = 0;
-            if (!create(c, eq::game::FLASH_PID, health.flash)) return false;
-            gsp_st(c, r[A0] + eq::mproc::PDATA, 1, r[A13]);
+        warn = signed_value(previous) > 30 && life <= 30 && !has_teammate(c, victim, Teammates::any);
+        if (life && !warn) {
+            r[A1] = player;
+            set_result_flags(c, life);
+            c->c = 0;
+            if (!caller_has_return_slot) native::hit(direct_strike);
+            return true;
         }
-        GSP_NZ(c, r[A3]);
-        c->v = 0;
-        dead = r[A3] == 0;
+    }
+
+    // Process creation and death can inspect the guest frame or copy it into a new process.
+    const auto entry_sp = r[SP];
+    if (!caller_has_return_slot) gsp_push(c, kGspBack);
+    gsp_push(c, player);
+    for (int reg : {A3, A4, A5, A8, A10, A13}) gsp_push(c, r[reg]);
+    r[A4] = previous;
+    r[A5] = meter;
+    r[A13] = victim;
+    if (!already_dead) r[A3] = life;
+    if (warn) {
+        native::hit(danger);
+        set_result_flags(c, health.flash);
+        if (!create(c, eq::game::FLASH_PID, health.flash)) return false;
+        gsp_st(c, r[A0] + eq::mproc::PDATA, 1, r[A13]);
+    }
+    const bool dead = life == 0;
+    if (!already_dead) {
+        set_result_flags(c, life);
         if (dead && !finish_death(c)) return false;
     }
     if (dead) {
         native::hit(killed);
         flash_wrestling_screen(c, FlashColor::red);
     }
-    for (int reg : {A13, A10, A8, A5, A4, A3, A1}) c->r[reg]=gsp_pop(c);
+    for (int reg : {A13, A10, A8, A5, A4, A3, A1}) r[reg] = gsp_pop(c);
+    if (!caller_has_return_slot) r[SP] = entry_sp;
     c->c = dead;
     return true;
+}
+
+} // namespace
+
+bool adjust_health(gsp_t *c)
+{
+    return apply_health(c, c->r[A1], c->r[A10], c->r[A0], true);
+}
+
+bool apply_strike_health(gsp_t *c, uint32_t player, uint32_t attacker, uint32_t damage)
+{
+    return apply_health(c, player, attacker, damage, false);
 }
 
 bool register_health_adjustment(const SymbolLookup &sym, std::string &error)

@@ -7,6 +7,7 @@ bool register_walk(const SymbolLookup &, std::string &);
 bool register_wrestle_leaves(const SymbolLookup &, std::string &);
 bool register_anim(const SymbolLookup &, std::string &);
 bool register_images(const SymbolLookup &, std::string &);
+bool register_strikes(const SymbolLookup &, std::string &);
 }
 
 namespace {
@@ -45,8 +46,19 @@ int compare(machine::Machine &a, machine::Machine &b, const char *entry, int ind
         if (finish_turn) {
             auto *c = &m->cpu;
             const auto callback = rd_long(c, c->r[A13] + P::CODE_ADDR);
-            if (callback != m->symbol("__blk204#climb") || !call(c, callback)) return m == &a ? 2 : 1;
-            if (m == &b && (!gsp_native_find(callback) || !gsp_native_find(callback)->calls)) return 2;
+            if (callback != m->symbol("__blk204#climb")) return 2;
+            const auto mode = m->symbol("BAM::mode_waitanim");
+            if (m == &b) {
+                const auto sym = [&](const char *name) { return m->symbol(name); };
+                std::string error;
+                if (!register_strikes(sym, error) || !is_move_handler(mode)) return 2;
+            }
+            const auto before = c->sync_calls;
+            if (!call(c, mode) || rd_word(c, c->r[A13] + P::PLYRMODE) != P::MODE_WAITANIM) return 1;
+            const auto animation = c->r[A13] + P::ANIMODE;
+            wr_word(c, animation, rd_word(c, animation) | (1u << eq::anim::MODE_END_BIT));
+            if (!call(c, mode) || c->sync_calls != before + 2 ||
+                rd_word(c, c->r[A13] + P::PLYRMODE) != P::MODE_NORMAL) return 1;
         }
     }
     if (machine_comparison::same(a, b)) return 0;

@@ -4,6 +4,7 @@
 #include <optional>
 #include "game/combat_rules.h"
 #include "game/award_icons.h"
+#include "game/climb.h"
 #include "game/holds.h"
 #include "game/lifebar.h"
 #include "game/particles.h"
@@ -41,11 +42,12 @@ struct Chain {
 enum Op : uint8_t {
     RETS, JUMP, JCC, CALL, ANIM, SOUND, SETMODE, LD, ST, LDABS, STABS, CLR, MOVI, MOVK, MOVR, CMPI, CMP, ADDI, SUB,
     AND, ANDI, ORI, BTSTK, BTSTR, SLL, SRL, SRA, ABS, NEG, INC, DEC, ANDNI, XORI, OR, PUSHM, PULLM, CLRC, SETC, PUSH1,
-    PULL1, SLLR, SRLR, SRAR, CALLR, SUBI, LMO, RL, RLR, SLA, CLIMB_COMMENT, JUMP_COMMENT
+    PULL1, SLLR, SRLR, SRAR, CALLR, SUBI, LMO, RL, RLR, SLA, CLIMB_COMMENT, JUMP_COMMENT, BUTTON_ACTION, WAIT_ANIMATION
 };
 // r: the register (rd), s: the second (rs, or a load's / store's base), fld: the field (1: long) or ANIM's 1a;
 // a, b: the values (JUMP / JCC / CALL: the target, r = JCC's condition; ANIM: the "2" and the "4" animation (0: no
-// FACE24); SOUND: MASTER_SOUND_TABLE's and DEFAULT_SOUND_TABLE's entry; LD / ST: the displacement).
+// FACE24); SOUND: MASTER_SOUND_TABLE's and DEFAULT_SOUND_TABLE's entry; LD / ST: the displacement;
+// BUTTON_ACTION: original table address and first slot in kButtonActions).
 struct Step {
     Op k;
     uint8_t r, s, fld;
@@ -150,7 +152,8 @@ Probe p_chain("strikes (C++): a JJXM chain"), p_near("strikes (C++): chain: near
     p_snd_default("strikes (C++): WRSND: the default sound"), p_snd_none("strikes (C++): WRSND: no sound"),
     p_setmode("strikes (C++): move: SETMODE"), p_jcc("strikes (C++): move: a test jumps"),
     p_call("strikes (C++): move: calls a routine"), p_jump("strikes (C++): move: jumps away"),
-    p_other("strikes (C++): other code (original)"), p_call_fallback("strikes: machine call fallback");
+    p_other("strikes (C++): other code (original)"), p_call_fallback("strikes: machine call fallback"),
+    p_buttons("strikes: button action"), p_wait_animation("strikes: wait-animation continuation");
 
 int32_t s32(uint32_t v) { return static_cast<int32_t>(v); }
 
@@ -244,6 +247,22 @@ bool call_move_routine(gsp_t *c, uint32_t address)
     const Frame frame(c);
     routine(c);
     return !c->stop;
+}
+
+bool select_button_action(gsp_t *c, const Step &step)
+{
+    auto &argument = c->r[A0];
+    const auto index = argument;
+    // The old table address calculation supplies the carry consumed by some targets.
+    const auto slot = gsp_add(c, gsp_sll(c, index, 5), step.a, 0);
+    if (index >= 32 || c->fs[1] != 32) {
+        nz(c, argument = gsp_ld(c, slot, 1));
+        return call_move_routine(c, argument);
+    }
+    hit(p_buttons);
+    nz(c, argument = kButtonActions[step.b + index]);
+    const Frame frame(c);
+    return run_move(c, argument);
 }
 
 void set_move_mode(gsp_t *c, uint32_t mode)
@@ -437,10 +456,22 @@ End run_prog(gsp_t *c, const Prog &p, uint32_t &addr)
             }
             break;
         }
-        case CALLR:  // call aN
+        case CALLR:  // kept at its historical opcode number; the generator rejects unbound calls
             hit(p_call);
             if (!call_move_routine(c,r[s->r])) return End::Stopped;
             break;
+        case BUTTON_ACTION:
+            hit(p_call);
+            if (!select_button_action(c, *s)) return End::Stopped;
+            break;
+        case WAIT_ANIMATION: {
+            hit(p_call);
+            hit(p_wait_animation);
+            nz(c, r[A0] = gsp_ld(c, r[A13] + P::CODE_ADDR, 1));
+            const auto result = resume_wait_animation(c);
+            if (!(result ? *result : call_move_routine(c, r[A0]))) return End::Stopped;
+            break;
+        }
         case CLRC: c->c = 0; break;
         case SETC: c->c = 1; break;
         }
@@ -524,6 +555,7 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
     bind_walk(s);
     bind_pins(s);
     bind_turnbuckle(s);
+    bind_climb_exits(s);
     bind_move_comments(s);
     bind_award_icons(s);
     bind_input_durations(s);

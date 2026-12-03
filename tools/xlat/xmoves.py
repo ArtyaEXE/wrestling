@@ -33,7 +33,7 @@ KINDS = ['RETS', 'JUMP', 'JCC', 'CALL', 'ANIM', 'SOUND', 'SETMODE', 'LD', 'ST', 
          'MOVK', 'MOVR', 'CMPI', 'CMP', 'ADDI', 'SUB', 'AND', 'ANDI', 'ORI', 'BTSTK', 'BTSTR', 'SLL', 'SRL', 'SRA',
          'ABS', 'NEG', 'INC', 'DEC', 'ANDNI', 'XORI', 'OR', 'PUSHM', 'PULLM', 'CLRC', 'SETC', 'PUSH1',
          'PULL1', 'SLLR', 'SRLR', 'SRAR', 'CALLR', 'SUBI',
-         'LMO', 'RL', 'RLR', 'SLA', 'CLIMB_COMMENT', 'JUMP_COMMENT']
+         'LMO', 'RL', 'RLR', 'SLA', 'CLIMB_COMMENT', 'JUMP_COMMENT', 'BUTTON_ACTION', 'WAIT_ANIMATION']
 K = {k: i for i, k in enumerate(KINDS)}
 MAX_STEPS = 120
 
@@ -537,6 +537,45 @@ def animation_loop_action(body, programs, counter, mode, status):
     return None
 
 
+def button_tables(asm):
+    """Read the named button tables, indexed by five input bits."""
+    tables = {}
+    for mod in asm.modules:
+        if mod.name.upper() not in MODULES:
+            continue
+        for name, label in mod.labels.items():
+            if not name.endswith('#action_table'):
+                continue
+            targets = []
+            for st in mod.stmts[label.idx + 1:]:
+                if st.kind != 'data' or st.arg[0] != '.long':
+                    break
+                targets.extend(mod.eval_expr(op, st.idx) & 0xffffffff for op in st.arg[1])
+            tables[mod.label_value(name)] = targets
+    return tables
+
+
+def indirect_actions(body, buttons, code_addr):
+    """Replace complete button lookups and wait-animation loads."""
+    result = []
+    for step in body:
+        if step[0] != K['CALLR']:
+            result.append(step)
+            continue
+        if step == (K['CALLR'], 0, 0, 0, 0, 0):
+            if result[-1:] == [(K['LD'], 0, 13, 1, code_addr, 0)]:
+                result[-1:] = [(K['WAIT_ANIMATION'], 0, 0, 0, 0, 0)]
+                continue
+            if len(result) >= 3:
+                base = result[-2][4]
+                lookup = [(K['SLL'], 0, 0, 0, 5, 0), (K['ADDI'], 0, 0, 0, base, 0), (K['LD'], 0, 0, 1, 0, 0)]
+                if result[-3:] == lookup and base in buttons:
+                    result[-3:] = [(K['BUTTON_ACTION'], 0, 0, 0, base, 0)]
+                    continue
+        raise ValueError(f'unresolved move CALLR: {result[-3:]}, {step}')
+    return result
+
+
 def header(asm):
     found = find(asm)
     public = set(found)
@@ -554,6 +593,9 @@ def header(asm):
              for field, ns, mask in [('ANIMODE', 'anim', 'MODE_STATUS'), ('OBJ_CONTROL', 'display', 'M_FLIPH')]}
     velocities = {fighter.eval_expr(field, 0): f'P::{field}' for field in ('OBJ_XVEL', 'OBJ_ZVEL')}
     loop_fields = tuple(fighter.eval_expr(name, 0) for name in ('USR_VAR1', 'ANIMODE', 'MODE_STATUS'))
+    code_addr = fighter.eval_expr('CODE_ADDR', 0)
+    buttons = button_tables(asm)
+    button_entries, button_offsets = [], {}
     for a in sorted(found):
         f = found[a]
         if f[0] == 'chain':
@@ -590,13 +632,22 @@ def header(asm):
                 progs.append(f'{{0x{a:08X}u, {f[1]}, 0, 0, {str(a in public).lower()}, {playback_indices[key]}}}')
                 continue
             first = len(steps)
-            for k, r, s, fld, x, y in f[2]:
+            for k, r, s, fld, x, y in indirect_actions(body, buttons, code_addr):
+                if k == K['BUTTON_ACTION']:
+                    if x not in button_offsets:
+                        targets = buttons[x]
+                        if len(targets) != 32 or any(target not in found for target in targets):
+                            raise ValueError(f'button table {x:08X}: expected 32 generated move targets')
+                        button_offsets[x] = len(button_entries)
+                        button_entries.extend(targets)
+                    y = button_offsets[x]
                 steps.append(f'{{{KINDS[k]}, {r}, {s}, {fld}, 0x{x:08X}u, 0x{y:08X}u}}')
-            progs.append(f'{{0x{a:08X}u, {f[1]}, {first}, {len(f[2])}, {str(a in public).lower()}}}')
+            progs.append(f'{{0x{a:08X}u, {f[1]}, {first}, {len(steps) - first}, {str(a in public).lower()}}}')
     lines.append('const JEntry kJEntries[] = {\n    ' + ',\n    '.join(entries) + '};')
     lines.append('const Chain kChains[] = {\n    ' + ',\n    '.join(chains) + '};')
     lines.append('const MoveSound kMoveSounds[] = {\n    ' + ',\n    '.join(cues) + '};')
     lines.append('const MovePlayback kMovePlaybacks[] = {\n    ' + ',\n    '.join(playbacks) + '};')
+    lines.append('const uint32_t kButtonActions[] = {\n    ' + ',\n    '.join(f'0x{v:08X}u' for v in button_entries) + '};')
     lines.append('const Step kSteps[] = {\n    ' + ',\n    '.join(steps) + '};')
     lines.append('const Prog kProgs[] = {\n    ' + ',\n    '.join(progs) + '};')
     return '\n'.join(lines) + '\n', public

@@ -1,6 +1,6 @@
 """Fast negative controls + assertions against the actual paired build."""
 from build_env import ROOT, run
-from moves import classify, group, tables, xmoves
+from moves import button_actions, classify, group, tables, xmoves
 from linked_moves import compare
 from evidence import bind_return_dispatch, indirect_summary, potential_paths
 from flows import Flow, code_lines, flow_signature, prove_storage_flows
@@ -329,6 +329,22 @@ def check_storage_paths():
     assert prove([source], code={path: [*files[path], *code_lines('// slot = ignored;')]})[0] == 'possible'
 
 
+def check_linked_buttons(build):
+    source = (build/'xlat/moves.inc').read_text()
+    programs = tables(source)
+    buttons = button_actions(source, programs, (build/'xlat/rom.bin').read_bytes())
+    if not buttons:
+        return
+    exe, link_map = build/'wwf_game.exe', (build/'wwf_game.map').read_text()
+    wrong_slot = (buttons[0] ^ 0x20, *buttons[1:])
+    try:
+        compare(exe, link_map, programs, xmoves.K, wrong_slot)
+    except ValueError as mismatch:
+        assert str(mismatch) == 'linked button actions differ from generated slots'
+    else:
+        raise AssertionError('a modified button action passed the binary comparison')
+
+
 def tests(build, env, report):
     assert classify('SOUND',{'SOUND'}, {'SOUND'})=='game-command'
     assert classify('NEW',{'NEW'},{'NEW'})=='unknown'
@@ -342,6 +358,7 @@ def tests(build, env, report):
     check_registration_paths()
     check_return_paths()
     check_storage_paths()
+    check_linked_buttons(build)
     programs=tables((build/'xlat/moves.inc').read_text())
     address=next(iter(programs))
     owner,rep,body,offset=programs[address]
@@ -363,5 +380,5 @@ def tests(build, env, report):
         assert any(k.startswith('c:@F@main') and v is None for k,v in report['potential_call_parents'].items())
     return ['typed alias and unrelated member/comment/string', 'native registration targets and potential paths',
             'decoder and rule boundaries',
-            'generated owner mismatch rejected against linked PE', '57 historical address transitions',
+            'generated owner and button action mismatches rejected against linked PE', '57 historical address transitions',
             'animation command witness on pinned source']

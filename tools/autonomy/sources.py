@@ -91,7 +91,7 @@ def analyze(build, env, report):
         return row, proc, shim
     unique = {}
     report['units'] = []
-    known_tables = {'kSteps','kProgs','kChains','kJEntries','kMovePlaybacks','kMoveSounds'}
+    known_tables = {'kSteps','kProgs','kChains','kJEntries','kMovePlaybacks','kMoveSounds','kButtonActions'}
     generated = set()
     project_files = set()
     callback_sources = defaultdict(set)

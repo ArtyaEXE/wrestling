@@ -134,7 +134,7 @@ bool climb_turnbuckle(gsp_t *c)
 
 namespace {
 
-struct { uint32_t pcnt, top, bottom, side, roll, after_turn; } exits;
+struct { uint32_t pcnt, top, bottom, side, roll, after_turn, flung; } exits;
 Probe outside("any_opp_outside: yes"), inside("any_opp_outside: no"), held("rope exit: held long enough"),
       climbed("rope exit: started"), turned("rope exit: turn first"), zombie("rope exit: zombie roll");
 
@@ -208,6 +208,8 @@ bool start_exit(gsp_t *c, ExitRope rope)
     wr_word(c, c->r[A13] + P::CLIMBING_THRU, c->r[A0]);
     return true;
 }
+
+bool finish_side_exit(gsp_t *c) { return start_exit(c, ExitRope::side); }
 
 bool face_side_rope(gsp_t *c)
 {
@@ -384,7 +386,17 @@ void bind_climb_exits(const Symbols &s)
     entrances = {s("climbin_top_anims"), s("climbin_bot_anims"), s("climbin_side_anims"), s("__blk209#jump_in"),
                  s("vln_left_matedge2"), s("vln_right_matedge2"), s("vln_left_rope"), s("vln_right_rope")};
     exits = {s("PCNT"), s("climbthru_top_anims"), s("climbthru_bot_anims"), s("climbthru_side_anims"),
-             s("rollthru_top_anims"), s("__blk204#climb")};
+             s("rollthru_top_anims"), s("__blk204#climb"), s("__blk373#dorun_flung")};
+}
+
+std::optional<bool> resume_wait_animation(gsp_t *c)
+{
+    const auto target = c->r[A0];
+    if (target == entrances.jump) return call_cpp<finish_ring_entry>(c);
+    if (target == A.climb) return call_cpp<climb_start>(c);
+    if (target == exits.flung) return call_cpp<finish_flung_run>(c);
+    if (target == exits.after_turn) return call_cpp<finish_side_exit>(c);
+    return std::nullopt;
 }
 
 bool climb_out(gsp_t *c, ExitRope rope)
@@ -492,7 +504,7 @@ bool register_climb(const SymbolLookup &sym, std::string &error)
         {s("ck_climb_out_side"), [](gsp_t *c){ return climb_out(c, ExitRope::side) ? returns(c) : 1; }},
         {s("ck_climb_out_top"), [](gsp_t *c){ return climb_out(c, ExitRope::top) ? returns(c) : 1; }},
         {s("ck_climb_out_bot"), [](gsp_t *c){ return climb_out(c, ExitRope::bottom) ? returns(c) : 1; }},
-        {exits.after_turn, [](gsp_t *c){ return start_exit(c, ExitRope::side) ? returns(c) : 1; }}
+        {exits.after_turn, [](gsp_t *c){ return finish_side_exit(c) ? returns(c) : 1; }}
     };
     if (!error.empty()) return false;
     for (auto [addr, fn] : added) if (!gsp_native_register_entry(addr, fn, "WRESTLE2: climb out")) {

@@ -3,6 +3,7 @@ from collections import Counter, defaultdict
 import hashlib
 from pathlib import Path
 import re
+import struct
 import sys
 import types
 
@@ -12,7 +13,7 @@ import xasm
 import xmoves
 import linked_moves
 
-GAME = {'ANIM','SOUND','SETMODE','CLIMB_COMMENT','JUMP_COMMENT'}
+GAME = {'ANIM','SOUND','SETMODE','CLIMB_COMMENT','JUMP_COMMENT','BUTTON_ACTION','WAIT_ANIMATION'}
 FLOW = {'CALL','CALLR','JCC','JUMP'}
 STACK = {'PUSH1','PULL1','PUSHM','PULLM'}
 REGISTER = set('LD ST LDABS STABS CLR MOVI MOVK MOVR CMPI CMP ADDI SUB AND ANDI ORI BTSTK BTSTR SLL SRL SRA ABS NEG INC DEC ANDNI XORI OR CLRC SETC SLLR SRLR SRAR SUBI LMO RL RLR SLA'.split())
@@ -41,6 +42,25 @@ def tables(text):
         result[addr]=(int(w),rest,steps[i:i+count],i)
     if sum(len(p[2]) for p in result.values())!=len(steps): raise ValueError('step coverage')
     return result
+
+
+def button_actions(text, programs, rom):
+    declaration = re.search(r'const uint32_t kButtonActions\[\] = \{(.*?)\};', text, re.S)
+    slots = tuple(int(value.strip().rstrip('u'), 16) for value in declaration[1].split(',')) if declaration else ()
+    routes = {}
+    for _, _, body, _ in programs.values():
+        for op, _, _, _, x, y in body:
+            if op != 'BUTTON_ACTION':
+                continue
+            base, start = (int(value.rstrip('u'), 16) for value in (x, y))
+            targets = slots[start:start + 32]
+            if not targets or targets != struct.unpack_from('<32I', rom, (base - xasm.IMAGE_BASE) // 8):
+                raise ValueError(f'button table {base:08X} differs from linked ROM')
+            if routes.setdefault(base, start) != start:
+                raise ValueError(f'button table {base:08X} has inconsistent offsets')
+    if sorted(routes.values()) != list(range(0, len(slots), 32)) or len(slots) % 32:
+        raise ValueError('button table coverage')
+    return slots
 
 
 def historical(asm, cases):
@@ -102,7 +122,8 @@ def analyze(build,report,observations):
     enum = re.search(r'enum Op\s*:\s*uint8_t\s*\{(.*?)\};', decoder, re.S)
     if not enum or [item.strip() for item in enum[1].split(',')]!=xmoves.KINDS:
         raise ValueError('generator opcode numbers differ from the C++ decoder')
-    report['linked_moves']=linked_moves.compare(build/'wwf_game.exe',(build/'wwf_game.map').read_text(),progs,xmoves.K)
+    buttons=button_actions(emitted,progs,(build/'xlat/rom.bin').read_bytes())
+    report['linked_moves']=linked_moves.compare(build/'wwf_game.exe',(build/'wwf_game.map').read_text(),progs,xmoves.K,buttons)
     cases={m[1]:decoder.count('\n',0,m.start())+1 for m in re.finditer(r'\bcase ([A-Z][A-Z_0-9]*):',decoder)}
     rules={}
     original={f'{m.pc_of(st):08X}':str(st.loc) for m in asm.modules for st in m.stmts if st.kind=='insn'}

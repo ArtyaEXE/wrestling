@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools' / 'xlat'))
-from xmoves import K, animation_loop_action, wrestler_field_action
+from xmoves import K, animation_loop_action, indirect_actions, wrestler_field_action
 
 
 def check_recognizer():
@@ -61,9 +61,36 @@ def check_animation_loop():
         assert recognize(body, {target: wrong_exit}) is None
 
 
+def check_indirect_actions():
+    table, continuation = 0xffa01be0, 0x430
+    call = (K['CALLR'], 0, 0, 0, 0, 0)
+    shift = (K['SLL'], 0, 0, 0, 5, 0)
+    add = (K['ADDI'], 0, 0, 0, table, 0)
+    load = (K['LD'], 0, 0, 1, 0, 0)
+    resume = (K['LD'], 0, 13, 1, continuation, 0)
+    buttons = {table}
+    assert indirect_actions([shift, add, load, call], buttons, continuation) == [
+        (K['BUTTON_ACTION'], 0, 0, 0, table, 0)]
+    assert indirect_actions([resume, call], buttons, continuation) == [(K['WAIT_ANIMATION'], 0, 0, 0, 0, 0)]
+
+    for body, known_tables in [
+        ([shift, add, load, call], set()),
+        ([(K['SLL'], 0, 0, 0, 4, 0), add, load, call], buttons),
+        ([shift, add, (K['LD'], 0, 0, 0, 0, 0), call], buttons),
+        ([(K['LD'], 0, 13, 1, continuation + 0x20, 0), call], buttons),
+        ([resume, (K['CALLR'], 1, 0, 0, 0, 0)], buttons),
+    ]:
+        try:
+            indirect_actions(body, known_tables, continuation)
+        except ValueError:
+            continue
+        raise AssertionError(f'indirect call should remain unresolved: {body}')
+
+
 def main():
     check_recognizer()
     check_animation_loop()
+    check_indirect_actions()
     source = Path(sys.argv[1]).read_text(encoding='utf8')
     table = re.search(r'const Prog kProgs\[\] = \{(.*?)\};', source, re.S)[1]
     records = re.findall(r'\{0x([0-9A-F]+)u, \d+, 0, 0, true, -1, (change_move_flag|set_move_velocity)<([^>]+)>\}', table)

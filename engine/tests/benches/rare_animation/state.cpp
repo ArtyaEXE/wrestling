@@ -19,12 +19,18 @@ uint32_t handler;
 unsigned visits;
 int finish(gsp_t *c) { c->budget = 0; return 1; }
 void observe(gsp_t *c, void *) { if (c->pc == handler) ++visits; }
+int redirect_script(gsp_t *c)
+{
+    using namespace wwf::game;
+    wr_long(c, c->r[A10] + 48, c->r[A8]);
+    return returns(c);
+}
 
 constexpr struct { int16_t count, threshold; } comparisons[] = {
     {-32768, 32767}, {32767, -32768}, {-32768, -32768}, {32767, 32767},
     {-10, -10}, {-9, -10}, {-11, -10}, {-1, 0}, {0, -1}, {0, 0}, {1, 1}, {21, 22},
 };
-constexpr unsigned conditional_branches[] = {29, 45, 46, 70, 72, 74, 75, 83, 88, 89, 90, 91, 119, 120};
+constexpr unsigned conditional_branches[] = {29, 30, 45, 46, 67, 70, 72, 74, 75, 83, 88, 89, 90, 91, 92, 119, 120};
 constexpr unsigned continuations[] = {0, 1, 17, 25, 32, 43, 47, 60, 61, 62, 118};
 constexpr unsigned held_orientation[] = {82, 85, 106, 109, 112, 129};
 }
@@ -57,7 +63,7 @@ int check_state()
                         5,12,15,16,21,49,51,58,97,104,107,127,128,29,45,70,83,88,89,90,91,1,17,32,
                         33,34,50,82,106,109,10,18,68,80,81,113,11,20,28,73,84,
                         4,6,7,14,98,99,114,117,35,37,41,74,75,77,31,57,100,122,46,64,69,79,102,
-                        52,53,56,76,108,116})
+                        52,53,56,76,108,116,30,123})
     for (unsigned mask = 0; mask < 96; ++mask) {
         const bool continuation = std::find(std::begin(continuations), std::end(continuations), id)
                                   != std::end(continuations);
@@ -474,6 +480,13 @@ int check_state()
             case 18: wide(0x79ca1234u + mask); word(mask & 16 ? 0xfffau : 8u); break;
             case 20: word(mask & 32 ? 34 : 2); break;
             case 28: word(mask * 11); break;
+            case 30:
+                c.r[A8] = mask & 4 ? alternate : script + 48;
+                if (!gsp_native_register(sym("SUCIDE"), 1, redirect_script, "changes the saved animation continuation"))
+                    return 2;
+                wide(sym("SUCIDE"));
+                expected_branch = (mask & 4) != 0;
+                break;
             case 35: case 37: word(mask & 16 ? 0xffffu : 3u); break;
             case 41: word(rope_index); word(rope_depth); break;
             case 57: word((mask >> 2) & 3); break;
@@ -620,12 +633,23 @@ int check_state()
                 word(modes[(mask / 16 + mask % 2) % std::size(modes)]);
                 break;
             }
-            case 67: word(mask%3 == 0 ? 0 : mask%3 == 1 ? 500 : 1000); wide(alternate); break;
+            case 67:
+                word(mask % 3 == 0 ? 0 : mask % 3 == 1 ? 500 : 1000);
+                wide(alternate);
+                if (mask % 3 != 1) expected_branch = mask % 3 == 2;
+                break;
             case 86:
-                for (unsigned i = 0; i < mask%6; ++i) word(i);
-                word(0xffff); break;
-            case 92: wide(alternate); break;
-            case 103: word(mask%3); word(1+mask%2); word(mask%2); break;
+                wr_word(&c, fighter + P::ANIMODE, N::MODE_FRICTION | N::MODE_STATUS);
+                word((mask + 1) % 9);
+                word(mask & 4 ? mask % 9 : (mask + 2) % 9);
+                word((mask + 3) % 9);
+                word(0xffff);
+                break;
+            case 92:
+                wide(alternate);
+                expected_branch = (mask & 1) != ((mask >> 1) & 1);
+                break;
+            case 103: word(9); word(7); word(mask & 8 ? 0 : 4); break;
             case 118: wide(table); break;
             case 119: case 120: {
                 const auto [repeats, threshold] = comparisons[(mask / 4) % std::size(comparisons)];
@@ -689,6 +713,21 @@ int check_state()
                 return 1;
             if (id == 84 && mask >= 80 && rd_word(&c, sym("life_data") + L::PLT_LIFE) != 0)
                 return 1;
+            if (id == 86) {
+                const auto expected = N::MODE_FRICTION | (mask & 4 ? N::MODE_STATUS : 0);
+                if (rd_long(&c, command_pc) != after_frame || rd_word(&c, fighter + P::ANIMODE) != expected)
+                    return 1;
+            }
+            if (id == 103) {
+                const bool blocked = mask & 1;
+                const bool hit = mask & 4;
+                const auto ticks = blocked ? (mask & 8 ? 0u : 4u) : hit ? 9u : 5u;
+                const auto pc = blocked || hit ? script + 64 : after_frame;
+                if (rd_word(&c, count) != ticks || rd_long(&c, command_pc) != pc)
+                    return 1;
+            }
+            if (id == 123 && rd_word(&c, sym("allow_offscrn")) != 80) return 1;
+            if (id == 126 && (rd_word(&c, count) != 1 || rd_long(&c, command_pc) != script)) return 1;
             const auto differs = [&](uint32_t actual, uint32_t expected, const char *field) {
                 if (actual == expected) return false;
                 std::fprintf(stderr, "animation %u mask %u %s original=%d got %08x expected %08x\n",

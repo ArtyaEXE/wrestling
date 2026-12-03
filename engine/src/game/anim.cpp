@@ -100,11 +100,6 @@ struct Keep4_10 {
 
 enum class Ran { Done, Handler };  // the script reached a frame (or returned) / handed a command to its handler
 
-// ---- the commands rewritten here: each reads its arguments from A4 and says how the script goes on -------------
-// _next_command1 (on from A4), _next_command (from the saved pc), RETS; or the original's handler does it
-// (nothing done yet: A0 its address, A4 after the command)
-enum class Next { Cmd1, Cmd, Exit };
-
 // Cursor in the game's bit-addressed animation data. Commands can advance it or branch.
 struct AnimationCursor {
     uint32_t wrestler, slot, pc;
@@ -193,22 +188,6 @@ uint32_t held_or_hit(gsp_t *c, uint32_t wrestler)
     const auto held = rd_long(c, wrestler + P::ATTACH_PROC);
     return held ? held : rd_long(c, wrestler + P::WHOIHIT);
 }
-
-void save_pc(gsp_t *c) { wr_long(c, c->r[A10] + kPc, c->r[A4]); }
-uint32_t arg_word(gsp_t *c)
-{
-    const uint32_t v = rd_word(c, c->r[A4]);
-    c->r[A4] += 16;
-    return v;
-}
-uint32_t arg_long(gsp_t *c)
-{
-    const uint32_t v = rd_long(c, c->r[A4]);
-    c->r[A4] += 32;
-    return v;
-}
-uint32_t field(gsp_t *c, uint32_t f) { return rd_word(c, c->r[A13] + f); }
-void set_field(gsp_t *c, uint32_t f, uint32_t v) { wr_word(c, c->r[A13] + f, v); }
 
 // Empty commands continue after the command word already consumed by read_script.
 bool ani_zip(gsp_t *, AnimationCursor &)
@@ -560,19 +539,20 @@ template<void (*F)(gsp_t *)> bool invoke_leaf(gsp_t *c) { F(c); return true; }
 template<bool (*F)(gsp_t *)> bool invoke_callback(gsp_t *c) { return call_cpp<F>(c); }
 
 // 30 (code): calls code (A10 kept on the stack meanwhile); on from the saved pc.
-Next ani_code(gsp_t *c)
+bool ani_code(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
-    r[A0] = arg_long(c);
-    save_pc(c);
-    save_register(c, r[A10]);
-    const auto target = r[A0];
+    const auto target = anim.addr(c);
+    wr_long(c, anim.slot + kPc, anim.pc);
+    const AnimationEffectDepth depth(c, anim);
+    set_animation_effect_context(c, anim);
+    c->r[A0] = target;
+    save_register(c, anim.slot);
     const auto callback = std::find_if(callbacks.begin(), callbacks.end(),
         [target](const AnimationCallback &item) { return item.address == target; });
     bool ok;
     if (callback != callbacks.end()) ok = callback->invoke(c);
     else if (is_move_handler(target)) {
-        const Frame depth(c);
+        const Frame move_depth(c);
         ok = run_move(c, target);
     } else if (const auto sequence = sequence_callback(target)) ok = sequence(c);
     else if (const auto pose = ladder_pose_callback(target)) ok = pose(c);
@@ -580,8 +560,13 @@ Next ani_code(gsp_t *c)
         const Frame frame(c);
         ok = sound(c);
     } else ok = call(c, target);
-    r[A10] = restore_register(c);
-    return ok ? Next::Cmd : Next::Exit;
+    c->r[A10] = restore_register(c);
+    if (!ok) return false;
+    // Some callbacks deliberately update the owner or the saved continuation.
+    anim.wrestler = c->r[A13];
+    anim.slot = c->r[A10];
+    anim.pc = rd_long(c, anim.slot + kPc);
+    return true;
 }
 // 73: the animation ends (MODE_END).
 bool ani_end(gsp_t *c, AnimationCursor &anim)
@@ -1430,11 +1415,10 @@ bool ani_scroll_ctrl(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 123: the wrestlers may leave the screen for 80 ticks (allow_offscrn).
-Next ani_set_idiot(gsp_t *c)
+bool ani_set_idiot(gsp_t *c, AnimationCursor &)
 {
-    wr_word(c, A.allow_offscrn, c->r[A0] = 80);
-    save_pc(c);
-    return Next::Cmd1;
+    wr_word(c, A.allow_offscrn, 80);
+    return true;
 }
 // 102 (target, target, mode): which part of the opponent to aim at - of the two, the higher or the lower, by whether
 // he lies with his head or his feet to us and whether the closest or the farthest is wanted.
@@ -1502,38 +1486,45 @@ bool ani_pause(gsp_t *c, AnimationCursor &anim)
 }
 // 42: the frame holds (a pinned wrestler wakes the announcer waiting for the pin) - until a side has won two rounds:
 // then ANI_DETACH.
-Next ani_loop(gsp_t *c)
+bool ani_loop(gsp_t *c, AnimationCursor &anim)
 {
-    uint32_t *r = c->r;
+    prepare_legacy_command_state(c, anim, 42);
+    auto &r = c->r;
     for (const auto score : {A.p1rounds, A.p2rounds}) {
-        r[A0] = rd_word(c, score);
-        if (gsp_sub(c, r[A0], 2, 0)) continue;
-        const auto detached = detach_wrestler(c, r[A13]);
-        // The legacy loop still publishes the detach routine's scratch values.
+        const auto rounds = rd_word(c, score);
+        r[A0] = rounds;
+        if (gsp_sub(c, rounds, 2, 0)) continue;
+        const auto detached = detach_wrestler(c, anim.wrestler);
         r[A1] = detached.held;
         if (detached.held) {
             r[A0] = 0;
             r[A2] = detached.backlink;
-            if (detached.backlink == r[A13])
+            if (detached.backlink == anim.wrestler)
                 r[A14] = c->fe[0] ? gsp_sext(detached.mode, c->fs[0]) : detached.mode;
         }
-        save_pc(c);
-        return Next::Cmd1;
+        return true;
     }
-    r[A14] = field(c, P::STATUS_FLAGS);
-    set_result_flags(c, r[A14]);
-    c->z = !(r[A14] & (1u << P::B_PINNED));
-    if (!c->z) {
+
+    const auto status = rd_word(c, anim.wrestler + P::STATUS_FLAGS);
+    r[A14] = status;
+    set_result_flags(c, status);
+    const bool pinned = status & (1u << P::B_PINNED);
+    c->z = !pinned;
+    if (pinned) {
+        const AnimationEffectDepth depth(c, anim);
         const Frame search(c);
+        const auto announcer = find_other_process(c, G::ANNC_PID, ~0u);
         // The shipped JRNZ skips the wake test when EXISTP returns a process.
-        if (!find_other_process(c, G::ANNC_PID, ~0u) &&
-            !gsp_sub(c, r[A14] = rd_long(c, r[A0] + M::PWAKE), A.arw_bwait, 0)) {
-            hit(p_loop_wake);
-            wr_word(c, r[A0] + M::PTIME, r[A14] = 1);
+        if (!announcer) {
+            const auto wake = rd_long(c, announcer + M::PWAKE);
+            r[A14] = wake;
+            if (!gsp_sub(c, wake, A.arw_bwait, 0)) {
+                hit(p_loop_wake);
+                wr_word(c, announcer + M::PTIME, r[A14] = 1);
+            }
         }
     }
-    wr_word(c, r[A10] + kCount, r[A0] = 1);
-    return Next::Exit;
+    return wait_one_tick(c, anim);
 }
 
 // Debris (react_debris, a process: A8 its five words, A11 the wrestler) - not in the ring, nor with debris off or the
@@ -2071,23 +2062,22 @@ bool ani_getup_wait(gsp_t *c, AnimationCursor &anim)
     return wait_one_tick(c, anim);
 }
 
-Next ani_rot(gsp_t *c)
+bool ani_rot(gsp_t *c, AnimationCursor &anim)
 {
+    prepare_legacy_command_state(c, anim, 126);
     c->r[A14] = 1;
-    wr_word(c, c->r[A10] + kCount, 1);
-    return Next::Exit;
+    wr_word(c, anim.slot + kCount, 1);
+    return false;
 }
 
-Next ani_rndper(gsp_t *c)
+bool ani_rndper(gsp_t *c, AnimationCursor &anim)
 {
-    const auto chance = c->r[A0] = arg_word(c);
-    c->r[A2] = arg_long(c);
-    if (roll_chance(c, chance)) {
-        wr_long(c, c->r[A10] + kPc, c->r[A2]);
-        return Next::Cmd;
-    }
-    save_pc(c);
-    return Next::Cmd1;
+    const auto chance = anim.word(c);
+    const auto target = anim.addr(c);
+    c->r[A2] = target;
+    const AnimationEffectDepth depth(c, anim);
+    if (roll_chance(c, chance)) anim.pc = target;
+    return true;
 }
 
 bool ani_setoppfacing(gsp_t *c, AnimationCursor &anim)
@@ -2098,57 +2088,63 @@ bool ani_setoppfacing(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 
-uint32_t animation_opponent(gsp_t *c)
+uint32_t animation_opponent(gsp_t *c, uint32_t wrestler)
 {
-    const auto slot = field(c, P::CLOSEST_NUM);
-    return c->r[A11] = gsp_ld(c, gsp_add(c, slot * 32, A.process_ptrs, 0), 1);
+    const auto number = rd_word(c, wrestler + P::CLOSEST_NUM);
+    return rd_long(c, A.process_ptrs + 32 * number);
 }
 
-Next ani_ifopp(gsp_t *c)
+bool ani_ifopp(gsp_t *c, AnimationCursor &anim)
 {
-    auto &r = c->r;
-    const auto other = animation_opponent(c);
-    r[A11] = rd_word(c, other + P::WRESTLERNUM);
-    set_field(c, P::ANIMODE, r[A0] = field(c, P::ANIMODE) & ~N::MODE_STATUS);
-    while (s32(r[A0] = arg_word(c)) >= 0) {
-        if (gsp_sub(c, r[A11], r[A0], 0)) continue;
-        set_field(c, P::ANIMODE, r[A0] = field(c, P::ANIMODE) | N::MODE_STATUS);
-        do { r[A14] = arg_word(c); } while (s32(r[A14]) >= 0);
+    const auto other = animation_opponent(c, anim.wrestler);
+    const auto wrestler_number = rd_word(c, other + P::WRESTLERNUM);
+    const auto address = anim.wrestler + P::ANIMODE;
+    const auto mode = gsp_rd(c, address, 16) & ~N::MODE_STATUS;
+    c->r[A11] = wrestler_number;
+    wr_word(c, address, mode);
+    for (auto value = anim.word(c); s32(value) >= 0; value = anim.word(c)) {
+        if (value != wrestler_number) continue;
+        wr_word(c, address, mode | N::MODE_STATUS);
+        while (s32(anim.word(c)) >= 0) {}
         break;
     }
-    save_pc(c);
-    return Next::Cmd1;
+    return true;
 }
 
-Next ani_ringcheck(gsp_t *c)
+bool ani_ringcheck(gsp_t *c, AnimationCursor &anim)
 {
-    auto &r = c->r;
-    r[A14] = gsp_add(c, r[A4], 32, 0);
-    const auto other = animation_opponent(c);
-    r[A0] = rd_word(c, other + P::INRING);
-    r[A1] = field(c, P::INRING);
-    const auto next = gsp_sub(c, r[A1], r[A0], 0) ? (r[A0] = rd_long(c, r[A4])) : r[A14];
-    wr_long(c, r[A10] + kPc, next);
-    return Next::Cmd;
+    const auto args = anim.pc;
+    anim.pc += 32;
+    const auto other = animation_opponent(c, anim.wrestler);
+    c->r[A11] = other;
+    if (rd_word(c, anim.wrestler + P::INRING) != rd_word(c, other + P::INRING))
+        anim.pc = rd_long(c, args);
+    return true;
 }
 
-Next ani_hmbwait(gsp_t *c)
+bool ani_hmbwait(gsp_t *c, AnimationCursor &anim)
 {
-    auto &r = c->r;
-    r[A14] = gsp_add(c, r[A4], 48, 0);
-    wr_long(c, r[A10] + kPc, r[A14]);
-    r[A1] = field(c, P::HITBLOCKER);
-    set_result_flags(c, r[A1]);
-    unsigned offset = 32;
-    if (!r[A1]) {
-        r[A14] = field(c, P::ANIMODE);
-        set_result_flags(c, r[A14]);
-        c->z = !(r[A14] & N::MODE_STATUS);
-        offset = c->z ? 16 : 0;
+    prepare_legacy_command_state(c, anim, 103);
+    const auto args = anim.pc;
+    anim.pc = gsp_add(c, args, 48, 0);
+    wr_long(c, anim.slot + kPc, anim.pc);
+    const auto blocker = rd_word(c, anim.wrestler + P::HITBLOCKER);
+    c->r[A1] = blocker;
+    c->r[A14] = anim.pc;
+    set_result_flags(c, blocker);
+    if (blocker) {
+        wr_word(c, anim.slot + kCount, rd_word(c, args + 32));
+        return false;
     }
+
+    const auto mode = rd_word(c, anim.wrestler + P::ANIMODE);
+    const bool missed = !(mode & N::MODE_STATUS);
+    c->r[A14] = mode;
+    set_result_flags(c, mode);
+    c->z = missed;
     // MOVE from script memory to ANICNT preserves Z from the hit/block test.
-    wr_word(c, r[A10] + kCount, rd_word(c, r[A4] + offset));
-    return c->z ? Next::Cmd : Next::Exit;
+    wr_word(c, anim.slot + kCount, rd_word(c, args + (missed ? 16 : 0)));
+    return missed;
 }
 
 bool ani_changeanim_tbl(gsp_t *c, AnimationCursor &anim)
@@ -2353,7 +2349,6 @@ bool ani_waithitany(gsp_t *c, AnimationCursor &anim)
     return stalled ? wait_one_tick(c, anim) : true;
 }
 
-using Command = Next (*)(gsp_t *);
 bool ani_leapatopp(gsp_t *c, AnimationCursor &anim)
 {
     const auto args = anim.pc;
@@ -2383,12 +2378,10 @@ bool ani_slideatopp(gsp_t *c, AnimationCursor &anim)
 
 struct CommandEntry {
     using CursorCommand = bool (*)(gsp_t *, AnimationCursor &);
-    Command fn = nullptr;
     CursorCommand direct = nullptr;
     Probe *probe = nullptr;
 
     CommandEntry() = default;
-    CommandEntry(Command legacy, Probe *p) : fn(legacy), probe(p) {}
     CommandEntry(CursorCommand handler, Probe *p) : direct(handler), probe(p) {}
 };
 #define CMD_AS(n, name, fn) {n, CommandEntry{fn, new Probe("anim (C++): command " #name)}}
@@ -2459,25 +2452,12 @@ Ran read_script(gsp_t *c, AnimationCursor anim)
                 wr_long(c, anim.slot + kPc, anim.pc);
                 continue;
             }
-            // Only a register-based command consumes the original handler address and flags.
+            // Keep the existing out-of-table path for unsupported script words.
             r[A0] = word ? rd_long(c, gsp_add(c, A.commands, 32 * n, 0)) : 0;
             set_result_flags(c, r[A0]);
-            r[A4] = anim.pc;
-            r[A10] = anim.slot;
-            r[A13] = anim.wrestler;
-            if (!entry.fn) {
-                hit(r[A0] == 0 ? p_zip : p_command);
-                return Ran::Handler;
-            }
-            hit(*entry.probe);
-            r[SP] -= anim.callback_slots * 32;
-            const auto next = entry.fn(c);
-            r[SP] += anim.callback_slots * 32;
-            if (next == Next::Exit) return Ran::Done;
-            anim.wrestler = r[A13];
-            anim.slot = r[A10];
-            anim.pc = next == Next::Cmd ? rd_long(c, anim.slot + kPc) : r[A4];
-            continue;
+            set_animation_effect_context(c, anim);
+            hit(r[A0] == 0 ? p_zip : p_command);
+            return Ran::Handler;
         }
 
         hit(p_frame);

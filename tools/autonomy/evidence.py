@@ -132,6 +132,7 @@ def witnesses(report,obs,edges):
         'effect_cursors': [(19, 'ani_slowmo')],
         'attached_image_cursors': [(69, 'ani_attchimage'), (124, 'ani_attchimage2')],
         'recovery_cursors': [(52, 'ani_getup'), (76, 'ani_opp_getup'), (108, 'ani_immobilize')],
+        'arena_cursor': [(123, 'ani_set_idiot')],
     }
     for group, commands in groups.items():
         for code, cmd in commands:
@@ -143,7 +144,7 @@ def witnesses(report,obs,edges):
             memory = ('gsp_rd', 'gsp_wr')
             if skip:
                 memory = ()
-            elif code in (40, 54, 97, 128):
+            elif code in (40, 54, 97, 123, 128):
                 memory = ('gsp_wr',)
             elif code in (1, 17, 29, 45, 72, 83, 119, 120):
                 memory = ('gsp_rd',)

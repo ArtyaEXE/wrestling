@@ -41,6 +41,7 @@ bool register_award_bars(const SymbolLookup &sym, std::string &error);
 void bind_bonus_icons(const Symbols &s);
 bool remove_progress_icons(gsp_t *c);
 bool draw_progress_icons(gsp_t *c);
+bool delete_bonus_icons(gsp_t *c);
 bool draw_bonus_icons(gsp_t *c);
 bool register_award_dufus(const SymbolLookup &sym, std::string &error);
 }

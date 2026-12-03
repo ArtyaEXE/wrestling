@@ -17,7 +17,7 @@ namespace {
 struct {
     uint32_t sleep, die, status, old_status, info, waiting, message_id;
     uint32_t digits, yellow, insert, start;
-    uint32_t del_icons, auto_init, auto_string, counter, buyin, rr_loss;
+    uint32_t auto_init, auto_string, counter, buyin, rr_loss;
     uint32_t processes, active, blow_out, game_over, no_pin;
     uint32_t match_round, timers, streaks, find_level[2], tables[2], entry[2], input[2];
     uint32_t clock, clock_digits, matches, howard;
@@ -125,7 +125,7 @@ int check_credit(gsp_t *c, bool continuing)
     if (!call_cpp<replace_sprite_image>(c, {{A0, c->c ? screen.insert : screen.start}, {A8, rd_long(c, c->r[A13] + kName)}})) return 1;
     const auto player = c->r[A10], mask = 1u << player;
     if (continuing && !(rd_word(c, screen.old_status) & mask) && !(rd_word(c, screen.status) & mask)) {
-        if (!call_cpp<clear_icon_total>(c, {{A8, player}}) || !call(c, screen.del_icons)) return 1;
+        if (!call_cpp<clear_icon_total>(c, {{A8, player}}) || !call_cpp<delete_bonus_icons>(c)) return 1;
         if (!rd_word(c, screen.status)) {
             if (!rd_word(c, screen.rr_loss) || !rd_word(c, screen.processes)) {
                 c->r[A0] = 0;
@@ -320,7 +320,7 @@ bool register_select_messages(const SymbolLookup &sym, std::string &error)
               s("are_we_waiting_f"), s("mess_objid"),
               s("digits_tbl"), s("FNT9YEL_P"),
               s("WF_INSERT"), s("WF_START"),
-              s("del_bonus_icons"), s("auto_init"), s("auto_str"), s("buyin_counter"), s("buyin_text"),
+              s("auto_init"), s("auto_str"), s("buyin_counter"), s("buyin_text"),
               s("rr_loss"), s("cursor_procs"), s("active_flag"), s("blow_out"), s("do_game_over"),
               s("no_pin_check"), s("current_round"), s("MATCH_TIMERS"), s("p1oldwinstreak"),
               {s("FIND_HIGH_TABLE_LEVEL"), s("FIND_LOW_TABLE_LEVEL")}, {s("STREAK_TAB"), s("PIN_SPEED_TAB")},

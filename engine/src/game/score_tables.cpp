@@ -6,6 +6,7 @@
 #include "game/palette.h"
 #include "game/sound_effects.h"
 #include "game/high_scores.h"
+#include "game/decimal.h"
 #include "game/cmos.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -22,7 +23,7 @@ struct {
     uint32_t dirty_words, grid_letters, font9, dot, yellow, where, objid,
         current[2], bad_audit,
         beaten, inter, tag, auto_init, entered, howard, red, white, red_table,
-        white_table, cycle, high_level, low_level, after_entry, sucide, binbcd;
+        white_table, cycle, high_level, low_level, after_entry, sucide;
 } a;
 
 native::Probe dirty("are_inits_dirty: a dirty word"), clean("are_inits_dirty: clean"), cursor("new_cursor_pos"),
@@ -757,7 +758,7 @@ int entry_time(gsp_t *c)
 int entry_score(gsp_t *c)
 {
     native::hit(entry_bcd);
-    if (!call(c, a.binbcd, {{A0, c->r[A9]}})) return 1;
+    if (!call_cpp<pack_decimal>(c, {{A0, c->r[A9]}})) return 1;
     c->r[A9] = c->r[A0];
     return entry_time(c);
 }
@@ -839,7 +840,6 @@ void bind_score_tables(const Symbols &s)
     a.cycle = s("CYCLE_TABLE");
     a.after_entry = s("HSTD::SPECIAL_ENTRY.after_a1");
     a.sucide = s("SUCIDE");
-    a.binbcd = s("BINBCD");
     a.high_level = s("FIND_HIGH_TABLE_LEVEL");
     a.low_level = s("FIND_LOW_TABLE_LEVEL");
 }

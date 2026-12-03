@@ -402,6 +402,8 @@ bool pin_nearest(gsp_t *c)
     return true;
 }
 
+} // namespace
+
 bool mark_raised_arm(gsp_t *c)
 {
     const auto addr = c->r[A13] + P::STATUS_FLAGS, flags = rd_long(c, addr);
@@ -411,8 +413,6 @@ bool mark_raised_arm(gsp_t *c)
     wr_long(c, addr, c->r[A14]);
     return true;
 }
-
-} // namespace
 
 bool restore_human_control(gsp_t *c)
 {
@@ -457,7 +457,7 @@ struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 63> callbacks;
+std::array<AnimationCallback, 64> callbacks;
 
 struct {
     uint32_t child, wake, sleep_entry, suicide;
@@ -2505,6 +2505,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"CALL_THROWN_OUT", invoke_callback<move_comment<MoveComment::thrown_out>>},
         {"CALL_OTHER_AVERAGE", invoke_callback<move_comment<MoveComment::other_average>>},
         {"CALL_NASTY_MOVE", invoke_callback<move_comment<MoveComment::nasty>>},
+        {"FIND_AND_KILL_ENDLESS", invoke_callback<stop_endless_sound>},
         {"CALL_SETUP", invoke_callback<move_comment<MoveComment::setup>>},
         {"tgt_ground", invoke_leaf<tgt_ground>},
         {"set_target_offsets", invoke_leaf<set_target_offsets>},

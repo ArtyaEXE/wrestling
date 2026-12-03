@@ -163,14 +163,6 @@ bool delete_list(gsp_t *c, uint32_t back)
     }
 }
 
-bool delete_bonus_icons(gsp_t *c)
-{
-    auto &r = c->r;
-    const Saved<A0, A2> keep(c, RegisterSave::field);
-    r[A2] = a.bicons[!zero(c, r[A10])];
-    return delete_list(c, a.bonus_deleted);
-}
-
 // show_progress_bicons: the icon total (player 2's, else player 1's) on the progress screen.
 bool progress_icons(gsp_t *c)
 {
@@ -565,6 +557,14 @@ int start_dufus_messages(gsp_t *c) { return show_dufus(c); }
 
 bool remove_progress_icons(gsp_t *c) { return delete_progress_icons(c); }
 bool draw_progress_icons(gsp_t *c) { return progress_icons(c); }
+
+bool delete_bonus_icons(gsp_t *c)
+{
+    auto &r = c->r;
+    const Saved<A0, A2> keep(c, RegisterSave::field);
+    r[A2] = a.bicons[!zero(c, r[A10])];
+    return delete_list(c, a.bonus_deleted);
+}
 
 bool draw_bonus_icons(gsp_t *c) { return bonus_icons(c); }
 

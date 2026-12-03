@@ -8,6 +8,7 @@ bool set_current_player_pointer(gsp_t *c);
 bool place_starting_wrestler(gsp_t *c);
 bool init_wrestler_animation(gsp_t *c);
 bool refresh_round_wrestler(gsp_t *c);
+bool mark_raised_arm(gsp_t *c);
 bool restore_human_control(gsp_t *c);
 bool advance_drone_ai(gsp_t *c);
 bool calculate_drone_skill(gsp_t *c);

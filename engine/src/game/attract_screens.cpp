@@ -215,7 +215,7 @@ int attract_wiped(gsp_t *c)
 int attract_ready(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call_cpp<send_sound_word>(c, {{A3, 0}})) return 1;
+    if (!call_sound_word(c, 0)) return 1;
     r[A14] = G::INAMODE;
     wr_word(c, a.gamstate, r[A14]);
     r[A0] = 0;
@@ -899,7 +899,7 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
         }},
         {"ATTRACT::octopus_page.after_special_wipeout", secret_wiped},
         {"ATTRACT::octopus_page.wake", [](gsp_t *c) {
-            if (!call_cpp<send_sound_word>(c, {{A3, 0}})) return 1;
+            if (!call_sound_word(c, 0)) return 1;
             return jsrp(c, secret.generic, "ATTRACT::octopus_page.after_generic_display");
         }},
         {"ATTRACT::octopus_page.after_generic_display", [](gsp_t *c) {

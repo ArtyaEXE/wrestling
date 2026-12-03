@@ -171,13 +171,13 @@ int start_champion_screen(gsp_t *c)
     if (!call_cpp<init_ladder_table>(c)) return 1;
     c->r[A0] = G::INPARTY;
     wr_word(c, champ.state, c->r[A0]);
-    if (!call_cpp<send_sound_word>(c, {{A3, 998}})) return 1;
+    if (!call_sound_word(c, 998)) return 1;
     c->r[A0] = 2;
     {
         Frame f(c);
         rndrng0(c);
     }
-    if (!call_cpp<send_sound_word>(c, {{A3, c->r[A0] + 15}})) return 1;
+    if (!call_sound_word(c, c->r[A0] + 15)) return 1;
     c->r[A11] = 5;
     c->r[A8] = 32;
     if (!create(c, G::FADE_PID, champ.fade)) return 1;

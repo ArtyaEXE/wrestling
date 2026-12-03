@@ -16,9 +16,8 @@ struct { uint32_t first, second; } theme;
 template<unsigned Command>
 int play_theme_part(gsp_t *c)
 {
-    c->r[A3] = Command;
     set_result_flags(c, Command);
-    if (!call_cpp<send_sound_word>(c)) return 1;
+    if (!call_sound_word(c, Command)) return 1;
     constexpr unsigned delay = 8 * eq::display::TSEC;
     set_result_flags(c, delay);
     return sleep(c, audio.sleep, delay, Command == 14 ? theme.second : theme.first);
@@ -60,9 +59,9 @@ bool set_channel_volume(gsp_t *c, uint32_t channel, uint32_t value)
 {
     native::hit(volumeSent);
     // SNDSND preserves its inputs. The second command pairs the level with its one's complement.
-    if (!call_cpp<send_sound_word>(c, {{A3, 0x55ab + channel}})) return false;
+    if (!call_sound_word(c, 0x55ab + channel)) return false;
     c->r[A0] = value << 8;
-    return call_cpp<send_sound_word>(c, {{A3, c->r[A0] | (~value & 0xffu)}});
+    return call_sound_word(c, c->r[A0] | (~value & 0xffu));
 }
 
 bool send_fade_volume(gsp_t *c, uint32_t value)
@@ -106,8 +105,8 @@ int resume_fade(gsp_t *c)
 bool apply_master_volume(gsp_t *c, uint32_t level)
 {
     const auto saved = c->r[A3];
-    if (!call_cpp<send_sound_word>(c, {{A3, 0x55aa}}) ||
-        !call_cpp<send_sound_word>(c, {{A3, (level << 8) | (~level & 255)}})) return false;
+    if (!call_sound_word(c, 0x55aa) ||
+        !call_sound_word(c, (level << 8) | (~level & 255))) return false;
     c->r[A3] = saved;
     store_master_volume(c, level);
     return true;

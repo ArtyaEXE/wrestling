@@ -73,7 +73,7 @@ int explode(gsp_t *c)
     r[B0] = ld(c, (random_below(c, 4) << 5) + a.palettes);
     r[A1] = r[A9] << 16;
     r[A0] = r[A10] << 16;
-    if (!call_cpp<begin_palette_object>(c) || !call_cpp<send_sound_word>(c, {{A3, kExplosionSound}})) return 1;
+    if (!call_cpp<begin_palette_object>(c) || !call_sound_word(c, kExplosionSound)) return 1;
     r[A10] = rd_word(c, r[A8] + D::OCTRL);
     r[A9] = rd_word(c, r[A8] + D::OYPOS);
     return sleep(c, a.prcslp, 1, a.wakes[0]);

@@ -30,7 +30,7 @@ bool count_down(gsp_t *c, uint32_t address, native::Probe &probe)
     return remaining == 0;
 }
 
-void select_player_sound(gsp_t *c)
+uint32_t select_player_sound(gsp_t *c, uint32_t sound)
 {
     auto &r = c->r;
     save_register(c, r[A1]);
@@ -44,47 +44,49 @@ void select_player_sound(gsp_t *c)
         native::hit(first_player);
     } else {
         native::hit(second_player);
-        r[A3] = gsp_sext(gsp_rd(c, r[A1], 8), 8) << 8;
+        sound = gsp_sext(gsp_rd(c, r[A1], 8), 8) << 8;
     }
     r[A1] = gsp_add(c, r[A1], 8, 0);
+    return sound;
 }
 
 bool run_tune(gsp_t *c)
 {
     auto &r = c->r;
     for (;;) {
-        r[A3] = rd_word(c, r[A1]) & 0xffffu;
+        const auto word = rd_word(c, r[A1]) & 0xffffu;
         r[A1] += c->fs[0];
-        const uint32_t command = r[A3] & 0xffu;
+        const uint32_t command = word & 0xffu;
         // The original returns the actual dispatch target in A2 and uses the active long field to read it.
         const auto slot = gsp_add(c, (command - 1) * 32, audio.commands, 0);
         r[A2] = gsp_ld(c, slot, 1);
         set_result_flags(c, r[A2]);
         if (r[A2] == audio.end) {
             native::hit(ended);
+            r[A3] = word;
             gsp_st(c, r[A0], 0, 0);
             gsp_st(c, r[A0] + audio.duration_offset, 0, 0);
             gsp_st(c, r[A0] + audio.script_offset, 1, 0);
         } else if (r[A2] == audio.sleep) {
             native::hit(slept);
-            r[A3] = gsp_srl(c, r[A3], 8);
+            r[A3] = gsp_srl(c, word, 8);
             gsp_st(c, r[A0] + audio.duration_offset, 0, r[A3]);
             gsp_st(c, r[A0] + audio.script_offset, 1, r[A1]);
         } else if (r[A2] == audio.set_priority) {
             native::hit(priority);
-            r[A3] = gsp_srl(c, r[A3], 8);
+            r[A3] = gsp_srl(c, word, 8);
             gsp_st(c, r[A1], 0, r[A3]); // The script itself is the destination of TC_SETPRI.
             continue;
         } else if (r[A2] == audio.send || r[A2] == audio.alternate) {
-            if (r[A2] == audio.alternate) select_player_sound(c);
-            else native::hit(sent);
-            r[A3] = gsp_srl(c, r[A3], 8);
-            if (!call_cpp<send_sound_word>(c)) return false;
+            if (r[A2] == audio.send) native::hit(sent);
+            const auto sound = r[A2] == audio.alternate ? select_player_sound(c, word) : word;
+            if (!call_sound_word(c, gsp_srl(c, sound, 8))) return false;
             continue;
         } else {
             native::hit(indirect);
-            if (r[A2] == audio.sound) return send_sound_word(c);
+            if (r[A2] == audio.sound) return send_sound_word(c, word);
             // An out-of-table word is still a guest tail jump, with the tune caller's return on the stack.
+            r[A3] = word;
             return jump(c, r[A2]);
         }
         r[A1] = 0;

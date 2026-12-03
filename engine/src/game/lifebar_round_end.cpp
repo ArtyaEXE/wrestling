@@ -91,7 +91,7 @@ bool kill_announcer(gsp_t *c)  // KILALL ANNC_PID
     return call_cpp<remove_masked_processes>(c, {{A0, G::ANNC_PID}});
 }
 
-bool sound(gsp_t *c, uint32_t snd) { return call_cpp<send_sound_word>(c, {{A3, snd}}); }
+bool sound(gsp_t *c, uint32_t snd) { return call_sound_word(c, snd); }
 
 
 bool two(gsp_t *c, uint32_t rounds_word)  // MOVE @pNrounds,REG / CMPI 2,REG: Z
@@ -644,9 +644,8 @@ int death_ok(gsp_t *c)
     }
     { const Frame frame(c); clear_speech_history(c); }
     r[A1] = word(c, a.current_round);
-    r[A3] = 16;
-    if (gsp_sub(c, r[A1], 2, 0)) r[A3] = 17;
-    if (!call_cpp<send_sound_word>(c)) return 1;
+    const auto music = gsp_sub(c, r[A1], 2, 0) ? 17u : 16u;
+    if (!call_sound_word(c, music)) return 1;
     return jsrp_lines(c, false, a.after_close);
 }
 
@@ -731,8 +730,7 @@ int right_music2(gsp_t *c)
     r[A0] = 1;
     wr_word(c, a.music, 1);
     r[A11] = gsp_add(c, gsp_sll(c, word(c, r[A10] + P::WRESTLERNUM), 4), a.tunes, 0);
-    r[A3] = word(c, r[A11]);
-    if (!call_cpp<send_sound_word>(c)) return 1;
+    if (!call_sound_word(c, word(c, r[A11]))) return 1;
     return die(c, a.sucide);
 }
 

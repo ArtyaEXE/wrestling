@@ -66,7 +66,7 @@ bool create_wrestlers(gsp_t *c)
 int build_page(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call_cpp<clear_match_processes>(c) || !call_cpp<send_sound_word>(c, {{A3, 2056}}) || !create(c, 0, a.vince)) return 1;
+    if (!call_cpp<clear_match_processes>(c) || !call_sound_word(c, 2056) || !create(c, 0, a.vince)) return 1;
     r[A0] = 0;
     for (auto at : {a.halt, a.dtype, a.sky}) wr_word(c, at, 0);
     wr_long(c, a.world_x, 0);
@@ -112,8 +112,7 @@ int build_page(gsp_t *c)
     if (!r[A0]) {
         native::hit(music);
         r[A11] = (r[A11] << 4) + a.music;
-        r[A3] = rd_word(c, r[A11]);
-        if (!call_cpp<send_sound_word>(c)) return 1;
+        if (!call_sound_word(c, rd_word(c, r[A11]))) return 1;
     }
     r[A3] = rd_word(c, a.num_opps);
     r[A10] = ld(c, a.current);

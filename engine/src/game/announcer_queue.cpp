@@ -75,8 +75,7 @@ bool stop_endless_sound(gsp_t *c)
         c->r[A0] = rd_long(c, c->r[A14] + 32);
         wr_long(c, c->r[A0], 0);
         c->r[A14] += 64;
-        c->r[A3] = observed(c, rd_word(c, c->r[A14]));
-        if (!call_cpp<send_sound_word>(c)) return false;
+        if (!call_sound_word(c, observed(c, rd_word(c, c->r[A14])))) return false;
         c->r[A3] = 0;
         c->z = 1;
         wr_word(c, endless.number, 0);
@@ -99,8 +98,7 @@ bool play_crowd_response(gsp_t *c)
     if (!r[A0]) {
         native::hit(crowd_start);
         r[A0] = r[A4];
-        r[A3] = observed(c, rd_word(c, r[A0]));
-        if (!call_cpp<send_sound_word>(c)) return false;
+        if (!call_sound_word(c, observed(c, rd_word(c, r[A0])))) return false;
         r[A9] = rd_word(c, r[A0] + 16);
         observed(c, crowd.dummy);
         if (!create(c, eq::game::CROWD_SOUND_PID, crowd.dummy)) return false;

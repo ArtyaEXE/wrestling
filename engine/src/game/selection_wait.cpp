@@ -141,10 +141,10 @@ int check_pin(gsp_t *c)
     if (c->z) return finish_pin_check(c);
     const auto player = c->r[A10];
     if (!rd_long(c, scene.entered + player * 48)) {
-        if (!call_cpp<send_sound_word>(c, {{A3, 998}})) return 1;
+        if (!call_sound_word(c, 998)) return 1;
         c->r[A0] = 2;
         { const Frame frame(c); rndrng0(c); }
-        if (!call_cpp<send_sound_word>(c, {{A3, c->r[A0] + 15}}) || !fade(c)) return 1;
+        if (!call_sound_word(c, c->r[A0] + 15) || !fade(c)) return 1;
         return begin_screen_wipe(c, WipeCaller::pin_time);
     }
     if (!qualify_pin_time(c)) return 1;

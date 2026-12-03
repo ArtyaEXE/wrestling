@@ -38,7 +38,7 @@ bool flash_and_sound(gsp_t *c)
         Frame f(c);
         flash_wrestling_screen(c, FlashColor::white);
     }
-    return call_cpp<send_sound_word>(c, {{A3, flare_sound}});
+    return call_sound_word(c, flare_sound);
 }
 
 int light_flares(gsp_t *c)

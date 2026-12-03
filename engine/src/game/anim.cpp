@@ -2265,7 +2265,8 @@ bool ani_rawsound(gsp_t *c, AnimationCursor &anim)
     const auto sound = anim.word(c);
     set_animation_effect_context(c, anim);
     set_result_flags(c, sound);
-    return call_animation_effect<send_sound_word>(c, anim, {{A3, sound}});
+    const AnimationEffectDepth depth(c, anim);
+    return call_sound_word(c, sound);
 }
 
 bool ani_singlestep(gsp_t *c, AnimationCursor &anim)

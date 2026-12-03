@@ -37,6 +37,9 @@ int check_sound_port()
                 gsp_set_st(&c,(flags&1 ? 0xf0000030u : 0x28u));
                 for (unsigned i=0; i<32; ++i) c.r[i]=0x2a70f03cu+i;
                 c.r[A3]=command; c.r[SP]=eq::sys::STCKST;
+                constexpr uint32_t stack_seed = 0xa5538200u;
+                for (unsigned i = 0; i < 5; ++i)
+                    wr_long(&c, eq::sys::STCKST - (i + 2) * 32, stack_seed + i);
                 const unsigned seed=7+board;
                 m.hcount_seed=seed;
                 m.user=&bus; m.sound_byte=capture;
@@ -52,6 +55,10 @@ int check_sound_port()
                 if (&m==&b && !register_sound_port(sym,error)) return 2;
                 const auto entry=sym("SNDSND");
                 if (!call(&c,entry) || (&m==&b && !gsp_native_find(entry)->calls)) return 2;
+                for (unsigned i = 0; i < 5; ++i) {
+                    const auto expected = &m == &a ? c.r[A0 + i] : stack_seed + i;
+                    if (rd_long(&c, eq::sys::STCKST - (i + 2) * 32) != expected) return 1;
+                }
                 if (&m==&a) {
                     const bool sends=!(flags&2) && command<0x80000000u;
                     if (bus.writes.size()!=(sends ? bus.redirect ? 1u : 2u : 0u)) return 2;

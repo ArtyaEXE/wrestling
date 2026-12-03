@@ -1,6 +1,7 @@
 // DCSSOUND.ASM sends a sound call as two bytes, waiting for the board after each byte.
 #include "game/sound_port.h"
 #include "xlat/eq.h"
+#include <algorithm>
 
 namespace wwf::game {
 namespace {
@@ -10,24 +11,24 @@ native::Probe suppressed("SNDSND: sounds off"), negative("SNDSND: negative call"
 
 void wait_for_sound_board(gsp_t *c)
 {
-    auto &r=c->r;
-    r[A4] = 130;
-    do {
-        const auto address=gsp_add(c,rd_long(c,port.status),eq::sys::B_SIRQ-7,0);
-        r[A1]=gsp_sext(gsp_rd(c,address,8),8);
-        set_result_flags(c,r[A1]);
-        if (c->n) return;
+    for (uint32_t remaining = 130; remaining; --remaining) {
+        const auto address = gsp_add(c, rd_long(c, port.status), eq::sys::B_SIRQ - 7, 0);
+        const auto status = gsp_sext(gsp_rd(c, address, 8), 8);
+        c->r[A1] = status;
+        set_result_flags(c, status);
+        if (static_cast<int32_t>(status) < 0) return;
         native::hit(busy);
-    } while (--r[A4]);
+    }
     native::hit(timeout);
 }
 }
 
-bool send_sound_word(gsp_t *c)
+bool send_sound_word(gsp_t *c, uint32_t command)
 {
-    auto &r=c->r;
-    for (int reg : {A0,A1,A2,A3,A4}) gsp_push(c,r[reg]);
-    const auto command=r[A3];
+    auto &r = c->r;
+    const uint32_t saved[] = {r[A0], r[A1], r[A2], command, r[A4]};
+    constexpr uint32_t save_bits = (A4 - A0 + 1) * 32;
+    r[SP] -= save_bits;
     r[A0]=rd_word(c,port.muted);
     if (r[A0]) {
         native::hit(suppressed);
@@ -43,26 +44,37 @@ bool send_sound_word(gsp_t *c)
         gsp_st(c,r[A4],0,r[A3]);
         r[A2]=0;
         { Frame poll(c); wait_for_sound_board(c); }
-        r[A0]=gsp_srl(c,gsp_sll(c,r[A0],24),24);
+        r[A0]=gsp_srl(c,gsp_sll(c,command,24),24);
         r[A4]=gsp_ld(c,port.output,1);
         set_result_flags(c,r[A4]);
         gsp_st(c,r[A4],0,r[A0]);
         { Frame poll(c); wait_for_sound_board(c); }
     }
-    for (int reg : {A4,A3,A2,A1,A0}) r[reg]=gsp_pop(c);
+    r[SP] += save_bits;
+    std::copy_n(saved, A4 - A0 + 1, r + A0);
     return true;
+}
+
+bool call_sound_word(gsp_t *c, uint32_t command)
+{
+    const auto sp = c->r[SP];
+    gsp_push(c, kGspBack);
+    const bool ok = send_sound_word(c, command);
+    if (ok) c->r[SP] = sp;
+    return ok;
 }
 
 bool silence_demo_sound(gsp_t *c)
 {
-    gsp_push(c, c->r[A0]);
-    gsp_push(c, c->r[A1]);
-    if (!call_cpp<send_sound_word>(c, {{A3, 0}})) return false;
+    const auto a0 = c->r[A0], a1 = c->r[A1];
+    c->r[SP] -= 2 * 32;
+    if (!call_sound_word(c, 0)) return false;
     for (uint32_t slot = port.first_channel; slot < port.channels_end; slot += 16)
         wr_word(c, slot, 0);
     gsp_sub(c, port.channels_end, port.channels_end, 0); // Final CMPI in clear_sound_ram.
-    c->r[A1] = gsp_pop(c);
-    c->r[A0] = gsp_pop(c);
+    c->r[SP] += 2 * 32;
+    c->r[A1] = a1;
+    c->r[A0] = a0;
     return true;
 }
 
@@ -77,7 +89,7 @@ bool register_sound_port(const SymbolLookup &sym,std::string &error)
     bind_sound_port(s);
     const auto entry=s("SNDSND");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(entry,[](gsp_t *c){ send_sound_word(c); return returns(c); },"SNDSND")) {
+    if (!gsp_native_register_entry(entry, [](gsp_t *c) { send_sound_word(c, c->r[A3]); return returns(c); }, "SNDSND")) {
         error="cannot register sound board output";
         return false;
     }

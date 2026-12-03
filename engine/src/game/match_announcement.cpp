@@ -120,8 +120,7 @@ int start_slide(gsp_t *c, bool entering)
 int introduce(gsp_t *c)
 {
     auto &r = c->r;
-    r[A3] = eq::sound::CROWD_CHEER_0;
-    if (!call_cpp<send_sound_word>(c)) return 1;
+    if (!call_sound_word(c, eq::sound::CROWD_CHEER_0)) return 1;
     wr_long(c,r[A13]+eq::mproc::PDATA,0);
     r[A0] = rd_word(c,match.status);
     set_result_flags(c,r[A0]);

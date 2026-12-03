@@ -154,16 +154,16 @@ int prepare_ring(gsp_t *c)
     if (!call_cpp<clear_match_processes>(c) || !call_cpp<initialize_match_health>(c) || !create_teams(c) ||
         !create(c,G::REWIRE_PID,setup.rewire)) return 1;
 
-    r[A3] = 16;
+    uint32_t music = 16;
     r[A14] = rd_word(c,setup.rumble);
     if (!r[A14] && !eight_on_one(c)) {
         r[A14] = gsp_srl(c,rd_word(c,eq::gsp::HCOUNT),1);
-        r[A3] = c->c ? 15 : 25;
+        music = c->c ? 15 : 25;
     }
-    wr_word(c,setup.music,r[A3]);
-    if (!call_cpp<send_sound_word>(c)) return 1;
+    wr_word(c, setup.music, music);
+    if (!call_sound_word(c, music)) return 1;
     for (auto sound : {0x55ab+5,0xff00,2065})
-        if (!call_cpp<send_sound_word>(c,{{A3,static_cast<uint32_t>(sound)}})) return 1;
+        if (!call_sound_word(c, static_cast<uint32_t>(sound))) return 1;
     clear_speech_history(c);
     { Frame frame(c); init_joystat(c); }
     { Frame frame(c); init_joy_dtime(c); }

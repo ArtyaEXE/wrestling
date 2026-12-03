@@ -47,10 +47,9 @@ bool replace_voice(gsp_t *c)
     gsp_st(c, r[A2], 0, r[A3]);
     r[A0] = r[A3];
     r[A5] += track - 1;
-    r[A3] = r[A5];
     c->c = 0; // The channel comparison ended on equality.
-    set_result_flags(c, r[A3]);
-    return call_cpp<send_sound_word>(c);
+    set_result_flags(c, r[A5]);
+    return call_sound_word(c, r[A5]);
 }
 }
 

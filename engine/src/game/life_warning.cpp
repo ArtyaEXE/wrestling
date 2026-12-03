@@ -92,13 +92,13 @@ int start_warning(gsp_t *c)
         native::hit(sound_only);
         return die(c, warning.die);
     }
-    r[A3] = 18;
+    uint32_t music = 18;
     r[A14] = rd_word(c, warning.music);
     if (gsp_sub(c, r[A14], 15, 0)) {
         native::hit(normal_music);
-        r[A3] = 26;
+        music = 26;
     }
-    if (!call_cpp<send_sound_word>(c)) return 1;
+    if (!call_sound_word(c, music)) return 1;
     r[A2] = warning.picture;
     const auto wrestler = gsp_ld(c, r[A13] + eq::mproc::PDATA, 1);
     r[A0] = rd_word(c, wrestler + P::PLYR_SIDE) ? 0xe4u << 16 : 0x85u << 16;

@@ -228,7 +228,7 @@ int start_pressed(gsp_t *c)
         break;
     case eq::game::INPREGAME:
         if (!pay_new_start(c) || !create(c, 0, start.game_loop) ||
-            !call_cpp<send_sound_word>(c, {{A3, 0}}) || !reset_sound(c) || !call_cpp<send_sound_word>(c, {{A3, 11}})) return 1;
+            !call_sound_word(c, 0) || !reset_sound(c) || !call_sound_word(c, 11)) return 1;
         wr_word(c, start.waiting, 0);
         break;
     default:

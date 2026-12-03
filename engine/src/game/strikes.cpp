@@ -307,19 +307,19 @@ bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_he
 
 bool play_move_cue(gsp_t *c, MoveSound sound, LeapHeight &leap_height)
 {
-    auto &r = c->r;
-    r[A0] = gsp_ld(c, sound.primary, 0);
-    nz(c, r[A0]);
+    auto value = gsp_ld(c, sound.primary, 0);
+    nz(c, value);
     if (c->n) {
         hit(p_snd_default);
-        r[A0] = gsp_ld(c, sound.fallback, 0);
-        nz(c, r[A0]);
+        value = gsp_ld(c, sound.fallback, 0);
+        nz(c, value);
         if (c->z) {
             hit(p_snd_none);
+            c->r[A0] = value;
             return true;
         }
     }
-    return call_table_sound(c, leap_height);
+    return call_table_sound(c, value, &leap_height);
 }
 
 bool play_move(gsp_t *c, const MovePlayback &move)

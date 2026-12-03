@@ -79,11 +79,11 @@ bool allocate_effect(gsp_t *c, bool &accepted)
     const auto &track = effects.tracks[index];
     gsp_st(c, track.priority, 0, r[A1]);
     gsp_st(c, track.duration, 0, r[A4]);
-    if (index) r[A3] = gsp_add(c, r[A3], index, 0);
-    gsp_st(c, track.sound, 0, r[A3]);
+    const auto command = index ? gsp_add(c, r[A3], index, 0) : r[A3];
+    gsp_st(c, track.sound, 0, command);
     r[A2] = (index + 1) << 16;
     set_result_flags(c, r[A2]);
-    if (!call_cpp<send_sound_word>(c)) return false;
+    if (!call_sound_word(c, command)) return false;
     r[A14] = (r[A2] & 0xffff0000u) | (r[A4] & 0xffffu);
     set_result_flags(c, r[A14]);
     return true;
@@ -115,7 +115,7 @@ template<bool Last> int repeat_bell(gsp_t *c)
         wr_word(c, track.priority, parameters >> 8);
         wr_word(c, track.sound, command);
         const auto saved = c->r[A3];
-        if (!call_cpp<send_sound_word>(c, {{A3, command}})) return 1;
+        if (!call_sound_word(c, command)) return 1;
         c->r[A3] = saved;
     }
     if (Last) return die(c, bell.die);
@@ -156,20 +156,29 @@ bool play_effect(gsp_t *c, uint32_t diagnostic, LeapHeight *leap_height = nullpt
     return true;
 }
 
-void resolve_table_sound(gsp_t *c)
+uint32_t resolve_table_sound(gsp_t *c, uint32_t sound)
 {
-    auto &r = c->r;
-    if (r[A0] & 0x1000u) {
-        native::hit(random_table);
-        save_register(c, r[A2]);
-        const auto row = effects.random_tables + (r[A0] ^ 0x1000u) * 32;
-        r[A2] = gsp_ld(c, row, 1);
-        r[A0] = rd_word(c, r[A2]);
-        r[A2] += c->fs[0];
-        { Frame draw(c); rndrng0(c); }
-        r[A0] = rd_word(c, r[A2] + r[A0] * 16);
-        r[A2] = restore_register(c);
-    }
+    if (!(sound & 0x1000u)) return sound;
+    native::hit(random_table);
+    const auto width = c->fs[1];
+    const auto saved = c->fe[1] ? gsp_sext(c->r[A2], width) : gsp_zext(c->r[A2], width);
+    const auto row = effects.random_tables + (sound ^ 0x1000u) * 32;
+    const auto list = gsp_ld(c, row, 1);
+    const auto entries = list + c->fs[0];
+    c->r[SP] -= width;
+    const auto index = draw_zero_to(c, rd_word(c, list));
+    c->r[SP] += width;
+    c->r[A2] = saved;
+    set_result_flags(c, saved);
+    return rd_word(c, entries + index * 16);
+}
+
+bool play_table_effect(gsp_t *c, uint32_t sound, LeapHeight *leap_height)
+{
+    c->r[A0] = resolve_table_sound(c, sound);
+    if (!leap_height || !leap_height->valid) return play_sound_effect(c);
+    native::hit(projected_sound);
+    return play_effect(c, leap_height->value, leap_height);
 }
 
 } // namespace
@@ -185,19 +194,15 @@ bool play_sound_effect(gsp_t *c) { return play_effect(c, c->r[A3]); }
 
 bool play_table_sound(gsp_t *c)
 {
-    resolve_table_sound(c);
-    return play_sound_effect(c);
+    return play_table_effect(c, c->r[A0], nullptr);
 }
 
-bool call_table_sound(gsp_t *c, LeapHeight &leap_height)
+bool call_table_sound(gsp_t *c, uint32_t sound, LeapHeight *leap_height)
 {
-    if (!leap_height.valid) return call_cpp<play_table_sound>(c);
-    native::hit(projected_sound);
     // Keep the original CALLA depth for the random table and a possible diagnostic trap.
     const auto sp = c->r[SP];
     gsp_push(c, kGspBack);
-    resolve_table_sound(c);
-    const bool ok = play_effect(c, leap_height.value, &leap_height);
+    const bool ok = play_table_effect(c, sound, leap_height);
     if (ok) c->r[SP] = sp;
     return ok;
 }
@@ -206,8 +211,7 @@ bool call_table_sound(gsp_t *c, LeapHeight &leap_height)
 bool play_move_sound(gsp_t *c, uint32_t wrestler, uint32_t sound)
 {
     const auto row = effects.wrestlers + wrestler * 16 * (eq::sound_h::LAST_MOVE + 1);
-    auto &value = c->r[A0];
-    value = rd_word(c, row + sound * 16);
+    auto value = rd_word(c, row + sound * 16);
     set_result_flags(c, value);
     if (c->n) {
         native::hit(p_snd_default);
@@ -215,10 +219,11 @@ bool play_move_sound(gsp_t *c, uint32_t wrestler, uint32_t sound)
         set_result_flags(c, value);
         if (value == 0) {
             native::hit(p_snd_none);
+            c->r[A0] = value;
             return true;
         }
     }
-    return call_cpp<play_table_sound>(c);
+    return call_table_sound(c, value);
 }
 
 bool play_wrestler_sound(gsp_t *c)
@@ -253,7 +258,7 @@ bool stop_sound_channels(gsp_t *c)
     for (const auto &track : effects.tracks) {
         wr_word(c, track.duration, 0);
         wr_word(c, track.priority, 0);
-        if (!call_cpp<send_sound_word>(c, {{A3, command++}})) return false;
+        if (!call_sound_word(c, command++)) return false;
     }
     return true;
 }

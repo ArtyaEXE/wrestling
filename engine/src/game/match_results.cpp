@@ -191,7 +191,7 @@ int restart_after_challenger(gsp_t *c)
     if (!call_cpp<set_master_volume>(c)) return 1;
     c->r[A0] = 1;
     wr_word(c, result.no_pin, 1);
-    if (!call_cpp<send_sound_word>(c, {{A3, 11}})) return 1;
+    if (!call_sound_word(c, 11)) return 1;
     return start_game_flow(c);
 }
 } // namespace

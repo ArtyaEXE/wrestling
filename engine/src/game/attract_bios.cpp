@@ -281,8 +281,7 @@ int bios_rest(gsp_t *c)
         if (c->z) {
             native::hit(tune);
             r[A10] = (r[A10] << 4) + a.tunes;
-            r[A3] = ld(c, r[A10]);
-            if (!call_cpp<send_sound_word>(c)) return 1;
+            if (!call_sound_word(c, ld(c, r[A10]))) return 1;
         }
     }
     return jsrp(c, a.blow, "ATTRACT::NO_MUSIC.after_blow_0_to_1");

@@ -103,10 +103,8 @@ int show_logo(gsp_t *c)
         if (!call_cpp<read_adjustment>(c)) return 1;
         if (c->z) {
             native::hit(music);
-            c->r[A3] = 1005;
-            GSP_NZ(c, c->r[A3]);
-            c->v = 0;
-            if (!call_cpp<send_sound_word>(c)) return 1;
+            set_result_flags(c, 1005);
+            if (!call_sound_word(c, 1005)) return 1;
         }
     }
     return delay(c, 0x42, scene.build_spin);
@@ -175,9 +173,8 @@ int hide_sprite(gsp_t *c)
 
 int end_logo(gsp_t *c)
 {
-    c->r[A3] = 0;
     c->z = 1;
-    if (!call_cpp<send_sound_word>(c)) return 1;
+    if (!call_sound_word(c, 0)) return 1;
     c->pc = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = scene.after;

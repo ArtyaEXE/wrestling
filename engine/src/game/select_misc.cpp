@@ -255,8 +255,7 @@ int game_over_end(gsp_t *c)
     finish_credit_session(c, a.fraction);
     r[A0] = G::AMODE_PID;
     wr_word(c, r[A13] + eq::mproc::PROCID, r[A0]);
-    r[A3] = 0;
-    if (!call_cpp<send_sound_word>(c) || !call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJVOLUME}})) return 1;
+    if (!call_sound_word(c, 0) || !call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJVOLUME}})) return 1;
     gsp_sub(c, r[A0], 0, 0);
     bool bad = c->n ^ c->v;
     if (!bad) {

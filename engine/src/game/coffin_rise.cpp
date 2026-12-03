@@ -107,7 +107,7 @@ int puff_made(gsp_t *c)
     if (!call_cpp<begin_object>(c, {{A0, rd_word(c, data) << 16}, {A1, rd_word(c, data + 16) << 16},
                                     {A3, rd_word(c, data + 32)}, {A4, eq::sys::DMAWNZ | D::M_3D},
                                     {A5, eq::game::CLSFRWK}, {A6, 0}, {A7, 0}}) ||
-        !call_cpp<send_sound_word>(c, {{A3, 1252}}))
+        !call_sound_word(c, 1252))
         return 1;
     return nap(c, 3, W_PUFF);
 }

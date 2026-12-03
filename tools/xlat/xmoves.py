@@ -515,6 +515,28 @@ def wrestler_field_action(body, flags, velocities):
     return None
 
 
+def animation_loop_action(body, programs, counter, mode, status):
+    """Recognize #inc_loop only when both exits change MODE_STATUS and return."""
+    if len(body) != 9:
+        return None
+    limit, target = body[3][4], body[4][4]
+    if limit not in (2, 3):
+        return None
+    if body[:5] != [(K['LD'], 0, 13, 0, counter, 0), (K['INC'], 0, 0, 0, 0, 0),
+                    (K['ST'], 0, 13, 0, counter, 0), (K['CMPI'], 0, 0, 0, limit, 0),
+                    (K['JCC'], xisa.CONDS['gt'], 0, 0, target, 0)]:
+        return None
+    load = (K['LD'], 1, 13, 0, mode, 0)
+    store = (K['ST'], 1, 13, 0, mode, 0)
+    ret = (K['RETS'], 0, 0, 0, 0, 0)
+    exit_prog = programs.get(target)
+    if (body[5:] == [load, (K['ANDNI'], 1, 0, 0, status, 0), store, ret] and
+            exit_prog and exit_prog[0] == 'prog' and
+            exit_prog[2] == [load, (K['ORI'], 1, 0, 0, status, 0), store, ret]):
+        return f'advance_animation_loop<{limit}>'
+    return None
+
+
 def header(asm):
     found = find(asm)
     public = set(found)
@@ -531,6 +553,7 @@ def header(asm):
     flags = {(fighter.eval_expr(field, 0), fighter.eval_expr(mask, 0)): f'P::{field}, eq::{ns}::{mask}'
              for field, ns, mask in [('ANIMODE', 'anim', 'MODE_STATUS'), ('OBJ_CONTROL', 'display', 'M_FLIPH')]}
     velocities = {fighter.eval_expr(field, 0): f'P::{field}' for field in ('OBJ_XVEL', 'OBJ_ZVEL')}
+    loop_fields = tuple(fighter.eval_expr(name, 0) for name in ('USR_VAR1', 'ANIMODE', 'MODE_STATUS'))
     for a in sorted(found):
         f = found[a]
         if f[0] == 'chain':
@@ -546,7 +569,8 @@ def header(asm):
             if len(body) == 2 and body[0][0] == K['CALL'] and body[1][0] == K['RETS']:
                 handler = shared_actions.get(body[0][4])
             else:
-                handler = wrestler_field_action(body, flags, velocities)
+                handler = (wrestler_field_action(body, flags, velocities) or
+                           animation_loop_action(body, found, *loop_fields))
             if handler:
                 progs.append(f'{{0x{a:08X}u, {f[1]}, 0, 0, {str(a in public).lower()}, -1, {handler}}}')
                 continue

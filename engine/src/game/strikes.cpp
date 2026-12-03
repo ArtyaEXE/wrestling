@@ -108,6 +108,21 @@ bool set_move_velocity(gsp_t *c)
     return true;
 }
 
+template<uint32_t Limit>
+bool advance_animation_loop(gsp_t *c)
+{
+    const auto address = c->r[A13] + P::USR_VAR1;
+    const uint32_t count = rd_word(c, address) + 1u;
+    gsp_st(c, address, 0, count);
+    c->r[A0] = count;
+    // The comparison uses the full register even when the counter field wraps.
+    // Its borrow survives the subsequent animation status update.
+    c->c = count < Limit;
+    if (static_cast<int32_t>(count) > static_cast<int32_t>(Limit))
+        return change_move_flag<P::ANIMODE, eq::anim::MODE_STATUS, A1, MoveFlag::set>(c);
+    return change_move_flag<P::ANIMODE, eq::anim::MODE_STATUS, A1, MoveFlag::clear>(c);
+}
+
 #include "xlat/moves.inc"
 
 struct Addr {

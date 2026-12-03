@@ -21,12 +21,12 @@ int main(int argc, char **argv)
     if (!wrestler) return 2;
     const auto blank = m.cpu;
     const auto registered = gsp_native_count;
-    const struct { uint8_t fill, word, wide; bool sign; uint32_t initial_flags; } samples[] = {
-        {0, 16, 32, true, 0}, {0xff, 16, 32, true, 0xffff}, {0xaa, 16, 32, false, 0x8000},
-        {0x55, 16, 32, true, eq::anim::MODE_STATUS | eq::display::M_FLIPH},
-        {0x80, 16, 32, false, eq::anim::MODE_STATUS}, {0x7f, 16, 32, true, eq::display::M_FLIPH},
-        {1, 8, 8, true, 0x80}, {0x55, 17, 17, true, 0x10000}, {0xaa, 1, 1, false, 0},
-        {0x33, 32, 32, true, 0x80000000u}
+    const struct { uint8_t fill, word, wide; bool sign; uint32_t initial_flags, loop_counter; } samples[] = {
+        {0, 16, 32, true, 0, 0}, {0xff, 16, 32, true, 0xffff, 1}, {0xaa, 16, 32, false, 0x8000, 2},
+        {0x55, 16, 32, true, eq::anim::MODE_STATUS | eq::display::M_FLIPH, 3},
+        {0x80, 16, 32, false, eq::anim::MODE_STATUS, 0xffff}, {0x7f, 16, 32, true, eq::display::M_FLIPH, 4},
+        {1, 8, 8, true, 0x80, 0xfe}, {0x55, 17, 17, true, 0x10000, 0x10000}, {0xaa, 1, 1, false, 0, 1},
+        {0x33, 32, 32, true, 0x80000000u, 0x7fffffffu}, {0, 32, 32, false, 0, 0xffffffffu}
     };
     unsigned comparisons = 0;
     auto &c = m.cpu;
@@ -52,6 +52,7 @@ int main(int argc, char **argv)
                     std::fill(m.ram.begin(), m.ram.end(), sample.fill);
                     for (auto field : {eq::plyr::ANIMODE, eq::plyr::OBJ_CONTROL})
                         gsp_wr(&c, wrestler + field, sample.word, sample.initial_flags);
+                    gsp_wr(&c, wrestler + eq::plyr::USR_VAR1, sample.word, sample.loop_counter);
                     const auto calls = entry->calls;
                     if (!gsp_call(&c, address) || c.pc != kGspBack || c.r[game::SP] != eq::sys::STCKST ||
                         entry->calls != calls + (cpp ? 1 : 0)) {
@@ -63,8 +64,8 @@ int main(int argc, char **argv)
                         std::copy(m.ram.begin(), m.ram.end(), expected_ram.begin());
                     } else if (std::memcmp(c.r, expected.r, sizeof c.r) || gsp_get_st(&c) != gsp_get_st(&expected) ||
                                m.ram != expected_ram) {
-                        std::fprintf(stderr, "%08X: mismatch at flags %x, field widths %u/%u, value %08X\n",
-                                     address, flags, sample.word, sample.wide, sample.initial_flags);
+                        std::fprintf(stderr, "%08X: mismatch at flags %x, widths %u/%u, value %08X, counter %08X\n",
+                                     address, flags, sample.word, sample.wide, sample.initial_flags, sample.loop_counter);
                         return 1;
                     }
                 }

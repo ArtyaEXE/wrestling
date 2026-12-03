@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools' / 'xlat'))
-from xmoves import K, wrestler_field_action
+from xmoves import K, animation_loop_action, wrestler_field_action
 
 
 def check_recognizer():
@@ -35,8 +35,35 @@ def check_recognizer():
             assert wrestler_field_action([load, tuple(changed), store, ret], flags, velocities) is None
 
 
+def check_animation_loop():
+    counter, mode, status = 0x850, 0x660, 0x200
+    target = 0x1000
+    load = (K['LD'], 1, 13, 0, mode, 0)
+    store = (K['ST'], 1, 13, 0, mode, 0)
+    ret = (K['RETS'], 0, 0, 0, 0, 0)
+    breakout = [load, (K['ORI'], 1, 0, 0, status, 0), store, ret]
+    exits = {target: ('prog', 0, breakout)}
+    body = [(K['LD'], 0, 13, 0, counter, 0), (K['INC'], 0, 0, 0, 0, 0),
+            (K['ST'], 0, 13, 0, counter, 0), (K['CMPI'], 0, 0, 0, 2, 0),
+            (K['JCC'], 7, 0, 0, target, 0), load, (K['ANDNI'], 1, 0, 0, status, 0), store, ret]
+    def recognize(seq, targets):
+        return animation_loop_action(seq, targets, counter, mode, status)
+
+    assert recognize(body, exits) == 'advance_animation_loop<2>'
+    for pos, field, value in [(0, 4, mode), (1, 0, K['DEC']), (2, 3, 1), (3, 4, 4),
+                              (4, 1, 5), (4, 4, 0x1010), (6, 4, status + 1)]:
+        altered = list(body)
+        step = list(altered[pos])
+        step[field] = value
+        altered[pos] = tuple(step)
+        assert recognize(altered, exits) is None
+    for wrong_exit in [('chain', 0, breakout), ('prog', 0, body[5:]), ('prog', 0, breakout[:-1])]:
+        assert recognize(body, {target: wrong_exit}) is None
+
+
 def main():
     check_recognizer()
+    check_animation_loop()
     source = Path(sys.argv[1]).read_text(encoding='utf8')
     table = re.search(r'const Prog kProgs\[\] = \{(.*?)\};', source, re.S)[1]
     records = re.findall(r'\{0x([0-9A-F]+)u, \d+, 0, 0, true, -1, (change_move_flag|set_move_velocity)<([^>]+)>\}', table)
@@ -44,7 +71,10 @@ def main():
                      for _, name, args in records)
     if counts != {'set': 29, 'clear': 9, 'velocity': 19}:
         raise ValueError(f'unexpected generated field actions: {counts}')
-    subprocess.run([sys.argv[2], *(addr for addr, _, _ in records)], check=True)
+    loops = re.findall(r'\{0x([0-9A-F]+)u, \d+, 0, 0, true, -1, advance_animation_loop<(\d+)>\}', table)
+    if Counter(limit for _, limit in loops) != {'2': 5, '3': 12}:
+        raise ValueError(f'unexpected animation loop entries: {loops}')
+    subprocess.run([sys.argv[2], *(addr for addr, _, _ in records), *(addr for addr, _ in loops)], check=True)
 
 
 if __name__ == '__main__':

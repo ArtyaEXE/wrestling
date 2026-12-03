@@ -31,7 +31,7 @@ FLOWS = (
          'the animation lookup reads callbacks; its only writer copies scripts[].invoke',
          (('animation-callbacks', GAME+'anim.cpp', 'ani_code', 'invoke'),)),
     Flow((GAME+'anim.cpp',), r'\b(?:CommandEntry|command_table|kCommands|fill_commands|entry|CMD_AS)\b',
-         'f5442685cc432f144bb8',
+         'b4747850ad5e8c8fac64',
          'fill_commands only copies kCommands; each constructor initializes one callback field',
          (('animation-legacy', GAME+'anim.cpp', 'read_script', 'fn'),
           ('animation-direct', GAME+'anim.cpp', 'read_script', 'direct'))),

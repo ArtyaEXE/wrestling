@@ -147,18 +147,16 @@ uint32_t arg_long(gsp_t *c)
 uint32_t field(gsp_t *c, uint32_t f) { return rd_word(c, c->r[A13] + f); }
 void set_field(gsp_t *c, uint32_t f, uint32_t v) { wr_word(c, c->r[A13] + f, v); }
 
-// 0: nothing.
-Next ani_zip(gsp_t *c)
+// Empty commands continue after the command word already consumed by read_script.
+bool ani_zip(gsp_t *, AnimationCursor &)
 {
-    save_pc(c);
-    return Next::Cmd1;
+    return true;
 }
 // 1: the script again from its start.
-Next ani_repeat(gsp_t *c)
+bool ani_repeat(gsp_t *c, AnimationCursor &anim)
 {
-    c->r[A4] = rd_long(c, c->r[A10] + kBase);
-    save_pc(c);
-    return Next::Cmd1;
+    anim.pc = rd_long(c, anim.slot + kBase);
+    return true;
 }
 // 2 (mode bits): the animation's mode; some status flags cleared; a wrestler asleep (KO'd) is woken.
 bool ani_setmode(gsp_t *c, AnimationCursor &anim)
@@ -530,19 +528,18 @@ bool ani_xflip(gsp_t *c, AnimationCursor &anim)
     return true;
 }
 // 17 (script): on from there.
-Next ani_goto(gsp_t *c)
+bool ani_goto(gsp_t *c, AnimationCursor &anim)
 {
-    c->r[A4] = arg_long(c);
-    save_pc(c);
-    return Next::Cmd1;
+    anim.pc = anim.addr(c);
+    return true;
 }
 // 32 (script): the animation becomes that script.
-Next ani_changeanim(gsp_t *c)
+bool ani_changeanim(gsp_t *c, AnimationCursor &anim)
 {
-    c->r[A4] = arg_long(c);
-    save_pc(c);
-    wr_long(c, c->r[A10] + kBase, c->r[A4]);
-    return Next::Cmd1;
+    anim.pc = anim.addr(c);
+    wr_long(c, anim.slot + kPc, anim.pc);
+    wr_long(c, anim.slot + kBase, anim.pc);
+    return true;
 }
 // A velocity's sign from a direction field (`bit` set: as given, else negated).
 uint32_t signed_by(gsp_t *c, uint32_t v, uint32_t dir_field, uint32_t bit)
@@ -982,12 +979,6 @@ Next ani_slaveanim(gsp_t *c)
     r[SP] += 64;
     r[A10] = a10, r[A13] = a13;
     return ok ? Next::Cmd : Next::Exit;
-}
-// 47: nothing (damage is not kept any more).
-Next ani_clr_damage(gsp_t *c)
-{
-    save_pc(c);
-    return Next::Cmd1;
 }
 // 54: no dizziness stars.
 bool ani_clr_stars(gsp_t *c, AnimationCursor &anim)
@@ -1959,15 +1950,13 @@ Next ani_hmbwait(gsp_t *c)
     return c->z ? Next::Cmd : Next::Exit;
 }
 
-Next ani_changeanim_tbl(gsp_t *c)
+bool ani_changeanim_tbl(gsp_t *c, AnimationCursor &anim)
 {
-    auto &r = c->r;
-    const auto slot = field(c, P::WRESTLERNUM);
-    r[A14] = rd_long(c, r[A4]);
-    r[A0] = rd_long(c, gsp_add(c, slot * 32, r[A14], 0));
-    wr_long(c, r[A10] + kBase, r[A0]);
-    wr_long(c, r[A10] + kPc, r[A0]);
-    return Next::Cmd;
+    const auto fighter = static_cast<int16_t>(gsp_rd(c, anim.wrestler + P::WRESTLERNUM, 16));
+    const auto table = anim.addr(c);
+    anim.pc = rd_long(c, table + 32 * fighter);
+    wr_long(c, anim.slot + kBase, anim.pc);
+    return true;
 }
 
 bool compare_repeat_count(gsp_t *c, AnimationCursor &anim, bool less)
@@ -2230,7 +2219,7 @@ const std::pair<int, CommandEntry> kCommands[] = {
     CMD(89, ani_if_butcount_lt), CMD(95, ani_set_wrestler_xflip), CMD(97, ani_clr_butcount), CMD(107, ani_setlong),
     CMD(26, ani_sound),       CMD(31, ani_shaker),   CMD(116, ani_add_move), CMD(117, ani_startattack),
     CMD(79, ani_superslave2),
-    CMD(18, ani_attachz),     CMD(47, ani_clr_damage), CMD(54, ani_clr_stars), CMD(58, ani_clr_status),
+    CMD(18, ani_attachz),     CMD_AS(47, ani_clr_damage, ani_zip), CMD(54, ani_clr_stars), CMD(58, ani_clr_status),
     CMD(64, ani_slaveanim),   CMD(68, ani_waithitopp), CMD(101, ani_createproc), CMD(104, ani_safe_time),
     CMD(110, ani_setoppvels), CMD(114, ani_inc_combo_count), CMD(125, ani_ground), CMD(128, ani_clear_climb),
     CMD(49, ani_checkword),   CMD(50, ani_face),     CMD(51, ani_setword),   CMD(57, ani_start_dizzy),

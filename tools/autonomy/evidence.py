@@ -39,7 +39,9 @@ def scenarios(directory, report):
 
 def cursor_memory_route(report, command, hits, edges, memory=('gsp_rd', 'gsp_wr')):
     """Follow the cursor callback through the AST down to fixed-width memory I/O."""
-    roots = [key for key in edges if f'@F@{command}#' in key and 'AnimationCursor' in key]
+    callbacks = report['callback_sources'].get('animation-direct', ())
+    definitions = edges.keys() | {target for _, target in callbacks}
+    roots = [key for key in definitions if f'@F@{command}#' in key and 'AnimationCursor' in key]
     if len(roots) != 1:
         raise ValueError(f'cannot identify the cursor entry for {command}')
     pending = list(roots)
@@ -115,18 +117,27 @@ def witnesses(report,obs,edges):
                            (72, 'ani_ifnohitblock'), (83, 'ani_ifblocked'), (88, 'ani_if_butcount_ge'),
                            (89, 'ani_if_butcount_lt'), (90, 'ani_if_rptcount'), (91, 'ani_ifnot_rptcount'),
                            (119, 'ani_if_rptcount_ge'), (120, 'ani_if_rptcount_lt')],
+        'continuation_cursors': [(0, 'ani_zip'), (1, 'ani_repeat'), (17, 'ani_goto'), (25, 'ani_throw1'),
+                                 (32, 'ani_changeanim'), (43, 'ani_zip_43'), (47, 'ani_clr_damage'),
+                                 (60, 'ani_max_x'), (61, 'ani_max_z'), (62, 'ani_max_y_vel'),
+                                 (118, 'ani_changeanim_tbl')],
     }
     for group, commands in groups.items():
         for code, cmd in commands:
-            if f'CMD({code}, {cmd})' not in anim:
+            skip = code in (0, 25, 43, 47, 60, 61, 62)
+            handler = 'ani_zip' if skip else cmd
+            binding = f'CMD({code}, {cmd})' if handler == cmd else f'CMD_AS({code}, {cmd}, {handler})'
+            if binding not in anim:
                 continue
             memory = ('gsp_rd', 'gsp_wr')
-            if code in (40, 54, 97, 128):
+            if skip:
+                memory = ()
+            elif code in (40, 54, 97, 128):
                 memory = ('gsp_wr',)
-            elif code in (29, 45, 72, 83, 119, 120):
+            elif code in (1, 17, 29, 45, 72, 83, 119, 120):
                 memory = ('gsp_rd',)
             try:
-                evidence = cursor_memory_route(report, cmd, obs['commands'].get(cmd, []), edges, memory)
+                evidence = cursor_memory_route(report, handler, obs['commands'].get(cmd, []), edges, memory)
                 report.setdefault(group, {})[cmd] = evidence
             except ValueError as changed:
                 report['gaps'].append(dict(location='engine/src/game/anim.cpp', reason=str(changed)))

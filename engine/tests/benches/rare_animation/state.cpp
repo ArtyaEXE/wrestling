@@ -25,6 +25,7 @@ constexpr struct { int16_t count, threshold; } comparisons[] = {
     {-10, -10}, {-9, -10}, {-11, -10}, {-1, 0}, {0, -1}, {0, 0}, {1, 1}, {21, 22},
 };
 constexpr unsigned conditional_branches[] = {29, 45, 70, 72, 83, 88, 89, 90, 91, 119, 120};
+constexpr unsigned continuations[] = {0, 1, 17, 25, 32, 43, 47, 60, 61, 62, 118};
 }
 
 int check_state()
@@ -42,8 +43,10 @@ int check_state()
     unsigned branch_outcomes[131][2]{};
     constexpr uint32_t register_seed = 0x765a1230;
     for (unsigned id : {26,55,105,66,0,9,42,47,54,72,124,125,19,25,43,53,60,61,62,67,85,86,92,103,118,119,120,126,129,130,36,59,63,65,78,87,111,112,121,115,
-                        5,12,15,16,21,49,51,58,97,104,107,127,128,29,45,70,83,88,89,90,91})
+                        5,12,15,16,21,49,51,58,97,104,107,127,128,29,45,70,83,88,89,90,91,1,17,32})
     for (unsigned mask = 0; mask < 96; ++mask) {
+        const bool continuation = std::find(std::begin(continuations), std::end(continuations), id)
+                                  != std::end(continuations);
         sound_bench::Output output[2];
         std::vector<Diagnostic> diagnostics[2];
         for (auto *m : {&orig,&port}) {
@@ -57,6 +60,14 @@ int check_state()
             c.r[A13] = fighter; c.r[A10] = fighter + (mask&2 ? P::ANIMODE : P::ANIMODE2);
             const auto script = sym("OBJSTR"), table = script + 1280, alternate = script + 1792;
             const auto image = script + 2176, command_pc = c.r[A10] + 48, count = c.r[A10] + 80;
+            const auto base = c.r[A10] + 16;
+            const auto inactive_base = fighter + (mask & 2 ? P::ANIBASE2 : P::ANIBASE);
+            const auto initial_base = id == 1 ? alternate : script + 256;
+            const auto expected_base = id == 32 || id == 118 ? alternate : initial_base;
+            if (continuation) {
+                wr_long(&c, base, initial_base);
+                wr_long(&c, inactive_base, script + 512);
+            }
             wr_word(&c,fighter+P::ANIMODE,mask&4 ? N::MODE_STATUS : N::MODE_NORMAL);
             wr_long(&c,command_pc,script); wr_word(&c,count,0x6a73);
             wr_word(&c,fighter+P::WRESTLERNUM,mask%9); wr_word(&c,fighter+P::ANI_SPEED,256);
@@ -175,10 +186,12 @@ int check_state()
             unsigned pos = script;
             auto word = [&](uint32_t value) { wr_word(&c,pos,value); pos += 16; };
             auto wide = [&](uint32_t value) { wr_long(&c,pos,value); pos += 32; };
-            word(0x8000 | id);
+            const bool literal_zero = id == 0 && (mask & 1);
+            word(literal_zero ? 0u : 0x8000u | id);
             std::optional<bool> expected_branch;
             switch (id) {
             case 5: wide(mask & 4 ? 0x80002468u : 0x00031a82u); break;
+            case 17: case 32: wide(alternate); break;
             case 21:
                 word(word_value);
                 word(mask & 8 ? 0xfff8u : 11u);
@@ -281,7 +294,9 @@ int check_state()
             gsp_run(&c,20000);
             const bool ok = !c.stop && c.pc == done && gsp_native_find(done)->calls == 1;
             c.trace = nullptr;
-            if (!ok || visits != (m==&orig ? 1u : 0u)) {
+            // A literal zero jumps to the empty handler within the interpreter block.
+            const unsigned expected_visits = m == &orig && !literal_zero ? 1u : 0u;
+            if (!ok || visits != expected_visits) {
                 std::fprintf(stderr,"animation %u mask %u visits %u fault %08x\n",id,mask,visits,c.fault_pc);
                 return m==&orig ? 2 : 1;
             }
@@ -300,6 +315,15 @@ int check_state()
                     return 1;
                 }
                 if (m == &orig) branch_outcomes[id][(mask & 2) != 0] |= *expected_branch ? 2u : 1u;
+            }
+            if (continuation) {
+                const bool switches = id == 1 || id == 17 || id == 32 || id == 118;
+                if (rd_long(&c, command_pc) != (switches ? alternate + 48 : after_frame) ||
+                    rd_long(&c, base) != expected_base || rd_long(&c, inactive_base) != script + 512) {
+                    std::fprintf(stderr, "animation %u mask %u chose the wrong cursor or base: original=%d\n",
+                                 id, mask, m == &orig);
+                    return 1;
+                }
             }
             if (m==&orig) {
                 if (id == 42 && (mask & 1) && !(mask & 24)) {

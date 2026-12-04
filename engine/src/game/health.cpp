@@ -171,7 +171,8 @@ void bind_health_adjustment(const Symbols &s)
 
 namespace {
 // Danger and death can create processes whose random seed or error record observes the stack.
-bool apply_health(gsp_t *c, uint32_t player, uint32_t attacker, uint32_t damage, bool caller_has_return_slot)
+std::optional<bool> apply_health(gsp_t *c, uint32_t player, uint32_t attacker, uint32_t damage,
+                                 bool caller_has_return_slot)
 {
     auto &r = c->r;
     r[A10] = attacker;
@@ -209,7 +210,7 @@ bool apply_health(gsp_t *c, uint32_t player, uint32_t attacker, uint32_t damage,
             set_result_flags(c, life);
             c->c = 0;
             if (!caller_has_return_slot) native::hit(direct_strike);
-            return true;
+            return false;
         }
     }
 
@@ -225,13 +226,13 @@ bool apply_health(gsp_t *c, uint32_t player, uint32_t attacker, uint32_t damage,
     if (warn) {
         native::hit(danger);
         set_result_flags(c, health.flash);
-        if (!create(c, eq::game::FLASH_PID, health.flash)) return false;
+        if (!create(c, eq::game::FLASH_PID, health.flash)) return std::nullopt;
         gsp_st(c, r[A0] + eq::mproc::PDATA, 1, r[A13]);
     }
     const bool dead = life == 0;
     if (!already_dead) {
         set_result_flags(c, life);
-        if (dead && !finish_death(c)) return false;
+        if (dead && !finish_death(c)) return std::nullopt;
     }
     if (dead) {
         native::hit(killed);
@@ -240,19 +241,24 @@ bool apply_health(gsp_t *c, uint32_t player, uint32_t attacker, uint32_t damage,
     for (int reg : {A13, A10, A8, A5, A4, A3, A1}) r[reg] = gsp_pop(c);
     if (!caller_has_return_slot) r[SP] = entry_sp;
     c->c = dead;
-    return true;
+    return dead;
 }
 
 } // namespace
 
 bool adjust_health(gsp_t *c)
 {
-    return apply_health(c, c->r[A1], c->r[A10], c->r[A0], true);
+    return apply_health(c, c->r[A1], c->r[A10], c->r[A0], true).has_value();
 }
 
 bool apply_strike_health(gsp_t *c, uint32_t player, uint32_t attacker, uint32_t damage)
 {
-    return apply_health(c, player, attacker, damage, false);
+    return apply_health(c, player, attacker, damage, false).has_value();
+}
+
+std::optional<bool> apply_environment_damage(gsp_t *c, uint32_t player, int32_t damage)
+{
+    return apply_health(c, player, 0, static_cast<uint32_t>(damage), false);
 }
 
 bool register_health_adjustment(const SymbolLookup &sym, std::string &error)

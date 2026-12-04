@@ -251,7 +251,9 @@ target_compile_definitions(bench_charge_moves PRIVATE WWF_BENCH_IMAGES="${bench_
 module_bench(wrestler_bounds attached arena)
 module_bench(wrestler physics controls)
 
-module_bench(ring_out landing)
+module_bench(ring_out landing scheduler)
+target_compile_definitions(bench_ring_out PRIVATE WWF_BENCH_IMAGES="${bench_images}")
+add_dependencies(check_ring_out match_loop_fixture)
 module_bench(running_contact separation rules)
 module_bench(reactions dead_or_dying)
 module_bench(wrestler_hit resolution)

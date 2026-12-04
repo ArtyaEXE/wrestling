@@ -567,7 +567,7 @@ int before_sleep(gsp_t *c)
     hit(p_tick);
     {
         const Frame f(c);
-        are_we_in_ring(c);
+        update_ring_out(c, c->r[A13]);
     }
     if (c->stop) return 1;
     set_collision_boxes(c);

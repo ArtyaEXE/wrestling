@@ -23,7 +23,7 @@ struct ArcadeInput {
     bool test = false, service = false;
 };
 
-// Reads the keyboard (default layout: P1 arrows/A S D F R, 1, Space; P2 IJKL/G H ; ' P, 2, \).
+// Reads the keyboard using the mappings in input.cpp.
 // Run = punch + kick, as on the cabinet.
 ArcadeInput read_keyboard();
 

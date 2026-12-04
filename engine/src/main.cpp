@@ -3,8 +3,8 @@
 //   wwf_engine [--gen DIR] [--img DIR] [--cmos FILE] [--arcade-boot]
 //              [--headless FRAMES] [--input FRAME,LEN,ACTIONS]... [--save-state FRAME FILE] [--expect-gamestate N]
 //
-// Window keys: P1 Enter start, W A S D + G H J / V B N; P2 keypad Enter start, arrows + keypad 7 8 9 / 4 5 6
-// (src/input.cpp); 5/6 coins;
+// Window keys: P1 Enter start, W A S D move, G/H/J punch/run/super punch, V/B/N kick/block/super kick.
+// P2 keypad Enter start, arrows + keypad 7 8 9 / 4 5 6 (src/input.cpp); 5/6 coins.
 // Esc quit, F11 full screen,
 // F9 aspect 4:3 / square pixels, F10 scaling (sharp / pixel perfect / smooth), F5 scanlines, F7 quick save,
 // F8 quick load, Tab (hold) fast forward. The display choices are kept in display.txt.

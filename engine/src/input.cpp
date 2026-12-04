@@ -13,12 +13,11 @@ struct KeyMap {
     SDL_Scancode up, down, left, right, punch, block, spunch, kick, skick, start, run;
 };
 
-// The buttons as a 2 x 3 block, like the cabinet's two rows: top super punch, block, super kick; bottom punch, run
-// (punch and kick at once), kick. Player 1: W A S D and G H J over V B N, Enter start. Player 2: the arrows and the
-// keypad's 7 8 9 over 4 5 6, the keypad's Enter start.
+// P1 uses G/H/J for punch/run/super punch and V/B/N for kick/block/super kick.
+// P2 uses keypad 7/8/9 for super punch/block/super kick and 4/5/6 for punch/run/kick.
 const KeyMap kKeys[2] = {
-    {SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_V, SDL_SCANCODE_H,
-     SDL_SCANCODE_G, SDL_SCANCODE_N, SDL_SCANCODE_J, SDL_SCANCODE_RETURN, SDL_SCANCODE_B},
+    {SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_G, SDL_SCANCODE_B,
+     SDL_SCANCODE_J, SDL_SCANCODE_V, SDL_SCANCODE_N, SDL_SCANCODE_RETURN, SDL_SCANCODE_H},
     {SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_KP_4, SDL_SCANCODE_KP_8,
      SDL_SCANCODE_KP_7, SDL_SCANCODE_KP_6, SDL_SCANCODE_KP_9, SDL_SCANCODE_KP_ENTER, SDL_SCANCODE_KP_5},
 };

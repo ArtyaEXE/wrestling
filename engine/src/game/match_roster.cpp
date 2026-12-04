@@ -73,8 +73,7 @@ bool loser_voice(gsp_t *c)
     r[A1] = rd_word(c, gsp_add(c, loser << 4, roster.streak, 0));
     set_result_flags(c, r[A1]);
     if (!r[A1]) return true;
-    r[A0] = 2;
-    { const Frame f(c); rndrng0(c); }
+    draw_zero_to(c, 2);
     r[A0] = rd_word(c, gsp_add(c, r[A0] << 4, roster.speech, 0));
     set_result_flags(c, r[A0]);
     return call_cpp<add_voice>(c);

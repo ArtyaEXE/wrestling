@@ -69,13 +69,19 @@ int celebrate_title(gsp_t *c)
     return enter_screen(c, flow.title_fire, start_fireworks);
 }
 
+bool ladder_ended(gsp_t *c)
+{
+    if (owns_process_frame(c)) return final_ladder_match(read_ladder_position(c));
+    return final_ladder_match(c);
+}
+
 int prepare_next_bout(gsp_t *c)
 {
     wr_word(c, flow.winner, 0);
     wr_word(c, flow.state, G::INPREGAME);
     wr_word(c, c->r[A13] + eq::mproc::PROCID, G::PREGAME_PID);
     wr_word(c, flow.count, rd_word(c, flow.count) + 1);
-    if (rd_word(c, flow.status) != 3 && final_ladder_match(c)) return celebrate_title(c);
+    if (rd_word(c, flow.status) != 3 && ladder_ended(c)) return celebrate_title(c);
     c->r[A14] = 1;
     wr_word(c, flow.opts, 1);
     return enter_screen(c, flow.pregame_done, pregame_show);
@@ -117,7 +123,7 @@ int finish_bout(gsp_t *c)
         wr_long(c, flow.current, rd_long(c, flow.current) - 32);
     }
     wr_word(c, flow.status, rd_word(c, flow.winner));
-    if (final_ladder_match(c)) return celebrate_title(c);
+    if (ladder_ended(c)) return celebrate_title(c);
     push_process_return(c, flow.buyin_done);
     return start_match_selection(c, true);
 }
@@ -201,7 +207,8 @@ int resume_game_flow(gsp_t *c)
             increment_game_counter(c, eq::audit::AUD_RRWINS, flow.bad_audit);
             return enter_screen(c, flow.rumble_title, start_champion_screen);
         }
-        if (eight_on_one(c)) return enter_screen(c, flow.title_story, start_winner_story);
+        const bool world_final = owns_process_frame(c) ? eight_on_one(read_ladder_position(c)) : eight_on_one(c);
+        if (world_final) return enter_screen(c, flow.title_story, start_winner_story);
         return enter_screen(c, flow.title_award, start_champion_screen);
     }
     if (pc == flow.rumble_title) {

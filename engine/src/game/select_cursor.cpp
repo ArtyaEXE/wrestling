@@ -4,6 +4,7 @@
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/select_navigation.h"
+#include "game/text_render.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -229,6 +230,18 @@ int confirm(gsp_t *c)
     return sleep(c, cursor.sleeper, 1, cursor.sync_wake);
 }
 
+bool begin_random_selection(gsp_t *c)
+{
+    const auto prompt = random_selection_prompt(c->r[A10] != 0);
+    if (!call_cpp<setup_message>(c, {{A2, prompt.layout}})) return false;
+    wr_word(c, prompt.id_slot, prompt.id);
+    if (!call_cpp<print_centered_text>(c, {{A0, prompt.id}, {A4, prompt.text}})) return false;
+    const auto timing = select_random_destination(c, c->r[A13]);
+    c->r[A6] = timing.delay;
+    c->r[A7] = timing.moves;
+    return true;
+}
+
 int cursor_wake(gsp_t *c)
 {
     c->r[A7] = rd_long(c, c->r[A12]);
@@ -246,10 +259,14 @@ int cursor_wake(gsp_t *c)
         c->r[A9] = info;
     }
     CursorAction action;
-    if (static_cast<int32_t>(rd_word(c, c->r[A13] + kSelectDestination)) >= 0) {
+    const auto destination = rd_word(c, c->r[A13] + kSelectDestination);
+    if (static_cast<int32_t>(destination) >= 0) {
         native::hit(randomTick);
         if (--c->r[A6]) return refresh_cursor(c);
-        action = step_random_cursor(c);
+        RandomCursorTiming timing{c->r[A7], c->r[A6]};
+        action = step_random_cursor(c, c->r[A11], timing, destination);
+        c->r[A6] = timing.delay;
+        c->r[A7] = timing.moves;
     } else {
         native::hit(inputAction);
         if (rd_word(c, cursor.timeout)) return confirm(c);
@@ -270,7 +287,7 @@ int cursor_wake(gsp_t *c)
         c->r[A6] = 0;
         c->r[A0] = c->r[A10];
         get_stick_val_down(c);
-        action = move_grid_cursor(c, c->r[A0]);
+        action = move_grid_cursor(c->r[A11], c->r[A0]);
     }
     if (action == CursorAction::confirm) return confirm(c);
     if (action == CursorAction::move) return display_selection(c, true);

@@ -29,24 +29,19 @@ int arm(gsp_t *c)
 
 int finish(gsp_t *c, uint32_t fighter)
 {
-    auto &r = c->r;
-    r[A0] = rd_word(c, fighter + P::ANIMODE);
-    set_result_flags(c, r[A0]);
-    c->z = !(r[A0] & (1u << eq::anim::MODE_UNINT_BIT));
-    if (!c->z) { native::hit(locked); return restart(c); }
-    r[A14] = rd_word(c, fighter + P::IMMOBILIZE_TIME);
-    set_result_flags(c, r[A14]);
-    if (r[A14]) { native::hit(frozen); return restart(c); }
-    r[A0] = rd_word(c, fighter + P::PLYRMODE);
+    const MoveInputCheck check(c);
+    if (check.animation_locked(fighter)) { native::hit(locked); return restart(c); }
+    if (check.read_word(fighter + P::IMMOBILIZE_TIME, A14)) { native::hit(frozen); return restart(c); }
+    const auto fighter_mode = rd_word(c, fighter + P::PLYRMODE);
+    check.publish(A0, fighter_mode);
     for (const auto mode : {P::MODE_ONTURNBKL, P::MODE_HEADHOLD, P::MODE_HEADHELD}) {
-        if (!gsp_sub(c, r[A0], mode, 0)) { native::hit(blocked); return restart(c); }
+        if (check.equal(fighter_mode, mode)) { native::hit(blocked); return restart(c); }
     }
     if (!play_move_sound(c, S::W_BRET, S::GRABFLING_T1) ||
         !play_move_sound(c, S::W_BRET, S::GRABFLING_T2)) return 1;
-    set_result_flags(c, animation);
+    check.flags(animation);
     wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, animation);
-    r[A0] = 0;
-    c->z = 1;
+    check.zero_flag(true);
     wr_word(c, fighter + P::RUN_TIME, 0);
     native::hit(queued);
     return restart(c);

@@ -4,6 +4,8 @@
 #include "game/match_setup.h"
 #include "game/palette.h"
 #include "game/held_controls.h"
+#include "game/ladder_logos.h"
+#include "game/ladder_match.h"
 #include "game/mproc.h"
 #include <utility>
 #include "game/game.h"
@@ -119,7 +121,46 @@ int slide_wake(gsp_t *c)
 constexpr uint32_t kBlockPalette = 128;
 uint32_t initial_table, palette_slots;
 Probe layout("INIT_BLOC: layout"), image_block("INIT_BLOC_STUFF: image"), new_slot("GET_PAL_BLOC: new palette"),
-    existing_slot("GET_PAL_BLOC: reuse"), full_slots("GET_PAL_BLOC: full table");
+    existing_slot("GET_PAL_BLOC: reuse"), full_slots("GET_PAL_BLOC: full table"),
+    direct_layout("progress screen: laid out blocks and logos directly");
+
+void write_ladder_block_geometry(gsp_t *c, uint32_t block, uint32_t image)
+{
+    hit(image_block);
+    const auto source = rd_long(c, image + eq::sys::ISAG);
+    wr_long(c, block + kSource, source);
+    wr_long(c, block + kUnclippedSource, source);
+    wr_long(c, block + kSize, rd_long(c, image + eq::sys::ISIZEX));
+}
+
+uint32_t reserve_ladder_palette(gsp_t *c, uint32_t source)
+{
+    for (unsigned index = 0; index < eq::progress_asm::NUM_PAL_BLOC; ++index) {
+        const auto slot = palette_slots + index * eq::progress_asm::P_SIZE;
+        const auto palette = rd_long(c, slot);
+        if (!palette) {
+            hit(new_slot);
+            wr_long(c, slot, source);
+            wr_word(c, slot + eq::progress_asm::P_DMA_PAL_VAL, allocate_foreground_palette(c, source));
+            return slot;
+        }
+        if (palette == source) {
+            hit(existing_slot);
+            return slot;
+        }
+    }
+    hit(full_slots);
+    return source;
+}
+
+void initialize_ladder_image(gsp_t *c, uint32_t block, uint32_t image)
+{
+    write_ladder_block_geometry(c, block, image);
+    const auto format = rd_long(c, image + eq::sys::ICTRL) << 16;
+    wr_long(c, block, format | 0x80020000u);
+    const auto palette = reserve_ladder_palette(c, rd_long(c, image + eq::sys::ICMAP));
+    wr_long(c, block + kBlockPalette, palette);
+}
 
 } // namespace
 
@@ -160,12 +201,8 @@ bool get_ladder_palette_slot(gsp_t *c)
 
 bool init_ladder_block_image(gsp_t *c)
 {
-    hit(image_block);
     const auto image = c->r[A1], block = c->r[A2];
-    const auto source = rd_long(c, image + eq::sys::ISAG);
-    wr_long(c, block + kSource, source);
-    wr_long(c, block + kUnclippedSource, source);
-    wr_long(c, block + kSize, rd_long(c, image + eq::sys::ISIZEX));
+    write_ladder_block_geometry(c, block, image);
     const auto format = gsp_sll(c, rd_long(c, image + eq::sys::ICTRL), 16);
     wr_long(c, block, format | 0x80020000u);
     c->r[A0] = rd_long(c, image + eq::sys::ICMAP);
@@ -178,14 +215,76 @@ bool init_ladder_block_image(gsp_t *c)
     return true;
 }
 
+bool LadderLogoTarget::place_image(gsp_t *c, uint32_t image, bool opponent)
+{
+    if (legacy) {
+        c->r[A1] = image;
+        const Frame call_frame(c);
+        if (opponent) {
+            const Frame saved_status(c);
+            if (!init_ladder_block_image(c)) return false;
+        } else if (!init_ladder_block_image(c)) return false;
+        c->r[A2] = block + kStride;
+    } else {
+        initialize_ladder_image(c, block, image);
+    }
+    block += kStride;
+    return true;
+}
+
+bool LadderLogoTarget::begin_opponents(gsp_t *c) const
+{
+    if (!legacy) return eight_on_one(read_ladder_position(c));
+    c->r[A12] -= 32;
+    wr_long(c, c->r[A12], block);
+    return eight_on_one(c);
+}
+
+void LadderLogoTarget::finish_opponents(gsp_t *c, uint32_t count, uint32_t remaining, uint32_t bottom,
+                                       uint32_t last_height) const
+{
+    if (!legacy) return;
+    c->r[A12] += 32;
+    if (count) c->r[A9] = last_height;
+    c->r[A10] = remaining;
+    c->r[A11] = bottom;
+}
+
+bool setup_ladder_logos(gsp_t *c) { return render_ladder_logos(c, {c->r[A2], true}); }
+
 namespace {
+constexpr unsigned kDoorBlocks = 10;
+
+void clear_logo_and_chip_blocks(gsp_t *c, uint32_t first)
+{
+    // Four logo slots and forty debris slots follow the door images.
+    for (unsigned i = 0; i < 44; ++i) {
+        const auto block = first + i * kStride;
+        wr_long(c, block + kSource, 0);
+        wr_long(c, block, 0);
+    }
+}
+
+uint32_t initialize_ladder_layout(gsp_t *c)
+{
+    hit(layout);
+    auto block = first_block;
+    auto entry = initial_table;
+    for (unsigned i = 0; i < kDoorBlocks; ++i, block += kStride, entry += 64) {
+        initialize_ladder_image(c, block, rd_long(c, entry));
+        wr_long(c, block + kDestination, rd_long(c, entry + 32));
+    }
+    clear_logo_and_chip_blocks(c, block);
+    return block;
+}
+
 bool init_blocks(gsp_t *c)
 {
     hit(layout);
     auto &r = c->r;
     r[A2] = first_block;
     r[A3] = initial_table;
-    for (r[A4] = 10; r[A4]; --r[A4]) {
+    for (r[A4] = kDoorBlocks; r[A4]; --r[A4]) {
         r[A1] = rd_long(c, r[A3]);
         r[A3] += 32;
         {
@@ -199,11 +298,7 @@ bool init_blocks(gsp_t *c)
 
     // A2 passes the first free block to SETUP_LOGOS after disabling four logos and forty chips.
     r[A0] = 0;
-    for (unsigned i = 0; i < 44; ++i) {
-        const auto block = r[A2] + i * kStride;
-        wr_long(c, block + kSource, 0);
-        wr_long(c, block, 0);
-    }
+    clear_logo_and_chip_blocks(c, r[A2]);
     gsp_sub(c, r[A2] + 44 * kStride, 44 * kStride, 0); // flags returned with the first logo slot
     return true;
 }
@@ -274,14 +369,20 @@ int close_screen(gsp_t *c)
     wr_long(c, door.display, door.renderer);
     for (unsigned i = 0; i < eq::progress_asm::NUM_PAL_BLOC; ++i) wr_long(c, palette_slots + i * eq::progress_asm::P_SIZE, 0);
     wr_word(c, door.ignore, 1);
-    // INIT_BLOC returns the first logo slot in A2.
-    {
-        const Frame frame(c);
-        if (!init_blocks(c)) return 1;
-    }
-    {
-        const Frame frame(c);
-        if (!setup_ladder_logos(c)) return 1;
+    if (owns_process_frame(c) && c->fs[0] == 16 && c->fs[1] == 32) {
+        hit(direct_layout);
+        if (!setup_ladder_logos(c, initialize_ladder_layout(c))) return 1;
+        // The following sound's diagnostic check observes the old layout cursor.
+        c->r[A3] = initial_table + kDoorBlocks * 64;
+    } else {
+        {
+            const Frame frame(c);
+            if (!init_blocks(c)) return 1;
+        }
+        {
+            const Frame frame(c);
+            if (!setup_ladder_logos(c)) return 1;
+        }
     }
     if (!call_cpp<play_sound_effect>(c, {{A0, 0x35}})) return 1;
     poll_held_controls(c);

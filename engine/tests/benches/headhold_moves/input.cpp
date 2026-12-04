@@ -1,6 +1,4 @@
-#include "../machine_compare.h"
-#include "../process_pool.h"
-#include "../sound_writes.h"
+#include "../watcher_sequence.h"
 #include "game/headhold_moves.h"
 
 namespace {
@@ -35,8 +33,7 @@ constexpr Move moves[] = {
 };
 enum Case { attack, reverse, diagonal, wrong_direction, extra_button, pending, lost_hold, dying,
             frozen_attacker, frozen_defender, getting_up, waiting_for_hold, last_tick, expired, count };
-uint32_t wake;
-int boundary(gsp_t *c) { wake = gsp_pop(c); c->pc = kGspBack; return 1; }
+using watcher_bench::wake;
 struct Output {
     sound_bench::Output port;
     decltype(machine::Machine::sound_byte) record;
@@ -63,8 +60,9 @@ int check_input()
     std::string error;
     if (!orig.init("../../xlat", error) || !port.init("../../xlat", error)) return 2;
     const auto initial = orig.ram;
-    unsigned runs = 0, sleeps = 0, attacks = 0;
-    for (const auto &move : moves) for (unsigned side : {0u, 1u}) for (int trial = 0; trial < count; ++trial) {
+    unsigned runs[2] = {}, sleeps[2] = {}, attacks[2] = {};
+    for (bool direct : {false, true}) for (const auto &move : moves)
+    for (unsigned side : {0u, 1u}) for (int trial = 0; trial < count; ++trial) {
         const auto entry = orig.symbol(move.entry), process = orig.symbol("SPRCSTR");
         const auto fighter = process + (1 + side) * eq::mproc::SPRCSIZ;
         const auto target = process + 3 * eq::mproc::SPRCSIZ;
@@ -115,14 +113,19 @@ int check_input()
                 }
                 wr_word(&c, fighter + P::STICK_REL_NEW, edge & G::J_ALL);
                 wr_word(&c, fighter + P::BUT_VAL_DOWN, (edge & ~G::J_ALL) >> 4);
+                const bool direct_candidate = direct && native;
                 if ((native && !register_headhold_moves(sym, error)) ||
-                    !gsp_native_register(sym("PRCSLP"), 1, boundary, "observe headhold sleep")) {
+                    (direct_candidate ? !register_process_lifecycle(sym, error) :
+                     !gsp_native_register(sym("PRCSLP"), 1, watcher_bench::boundary, "observe headhold sleep"))) {
                     std::fprintf(stderr, "registration %s\n", error.c_str()); return 2;
                 }
                 const auto from = next[native];
                 wake = 0;
-                if (!gsp_run_until(&c, from, kGspBack) || !wake ||
-                    (native && (!gsp_native_find(from) || !gsp_native_find(from)->calls))) return native ? 1 : 2;
+                const bool handled = direct_candidate ? watcher_bench::direct_task_exit(*m, from) :
+                    gsp_run_until(&c, from, kGspBack) != 0;
+                if (!handled || !wake ||
+                    (native && !direct_candidate && (!gsp_native_find(from) || !gsp_native_find(from)->calls)))
+                    return native ? 1 : 2;
                 next[native] = wake;
                 if (!native && tick == finish) {
                     const bool success = c.r[A0] == 20;
@@ -133,19 +136,22 @@ int check_input()
                         std::fprintf(stderr, "headhold reference %s trial %d side %u expected %d\n", move.entry, trial, side, expect);
                         return 2;
                     }
-                    attacks += success;
+                    attacks[direct] += success;
                 }
             }
-            if (next[0] != next[1] || !machine_comparison::same(orig, port) ||
-                sounds[0].port.writes != sounds[1].port.writes || sounds[0].animations != sounds[1].animations) {
-                std::fprintf(stderr, "headhold mismatch %s side %u trial %d tick %u wake %08x/%08x status %08x/%08x\n",
-                    move.entry, side, trial, tick, next[0], next[1], gsp_get_st(&orig.cpu), gsp_get_st(&port.cpu));
+            if (next[0] != next[1] || !watcher_bench::same_boundary(orig, port, direct, false) ||
+                !watcher_bench::same_sound(sounds[0].port, sounds[1].port, direct) || sounds[0].animations != sounds[1].animations) {
+                std::fprintf(stderr, "headhold %s mismatch %s side %u trial %d tick %u wake %08x/%08x status %08x/%08x\n",
+                    direct ? "direct" : "legacy", move.entry, side, trial, tick, next[0], next[1],
+                    gsp_get_st(&orig.cpu), gsp_get_st(&port.cpu));
                 return 1;
             }
-            ++sleeps;
+            ++sleeps[direct];
         }
-        ++runs;
+        ++runs[direct];
     }
-    std::printf("%u sequences, %u sleeps, %u attacks matched\n", runs, sleeps, attacks);
+    for (bool direct : {false, true})
+        std::printf("%u %s sequences, %u sleeps, %u attacks matched\n", runs[direct], direct ? "direct" : "legacy",
+                    sleeps[direct], attacks[direct]);
     return 0;
 }

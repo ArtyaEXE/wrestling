@@ -201,8 +201,7 @@ int introduce_match(gsp_t *c)
         }
     }
     if (!announced) {
-        c->r[A0] = 5;
-        { Frame frame(c); rndrng0(c); }
+        draw_zero_to(c, 5);
         if (c->z && !call_cpp<add_voice>(c,{{A0,eq::sound::THIS_IS_FOR_THE_MARBLES}})) return 1;
     }
     if (!call_cpp<update_main_background>(c)) return 1;

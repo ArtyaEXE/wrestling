@@ -5,6 +5,7 @@ int check_input()
 {
     using namespace watcher_bench;
     Pair pair;
+    pair.verify_direct_wakes = true;
     if (!pair.init()) return 2;
     enum Case { clean, diagonal, run, turnbuckle, locked, dying, prone, dead, held, choking, late, bad_button, count };
     for (unsigned side : {0u,1u}) for (unsigned i = 0; i < count; ++i) {
@@ -28,6 +29,7 @@ int check_input()
         const auto rc = pair.compare("und_choke_slide",side,i,finish+21,register_choke_slide,inputs,expect);
         if (rc) return rc;
     }
-    std::printf("%u sequences, %u sleeps matched\n",pair.runs,pair.sleeps);
+    std::printf("%u sequences, %u legacy sleeps and %u direct runs matched\n",
+                pair.runs, pair.sleeps, pair.direct_runs);
     return 0;
 }

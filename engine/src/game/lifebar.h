@@ -9,6 +9,7 @@ void bind_combo_message(const Symbols &s);
 bool combo_message(gsp_t *c);
 void bind_reversal_message(const Symbols &s);
 bool show_hold_reversal(gsp_t *c);
+bool show_move_reversal(gsp_t *c, uint32_t fighter);
 bool init_round_life(gsp_t *c);
 void bind_round_life(const Symbols &s);
 void bind_starting_health(const Symbols &s);

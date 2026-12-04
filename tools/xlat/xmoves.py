@@ -759,9 +759,7 @@ FRAMED_CALLS = {
     'climb_turnbuckle': 'climb_turnbuckle',
     'bounce_off_ropes': 'bounce_off_ropes',
     'round_award': 'add_round_icons',
-    'bozo_check': 'check_hold_reversal',
     'change_anim1a': 'change_anim1a',
-    'FIND_AND_KILL_ENDLESS': 'stop_endless_sound',
     'change_wrestler': 'replace_wrestler',
     'create_bucket_salt': 'request_salt_bucket',
     'hit_puppet_even_if_dead': 'react_puppet_even_if_dead',
@@ -769,6 +767,8 @@ FRAMED_CALLS = {
 }
 
 OWN_FRAME_CALLS = {
+    'bozo_check': 'check_move_hold_reversal',
+    'FIND_AND_KILL_ENDLESS': 'stop_generated_endless_sound',
     'drone_change_back': 'restore_human_control',
     'DO_REVERSAL': 'announce_hold_reversal',
     'RNDPER': 'roll_move_chance',

@@ -238,6 +238,13 @@ void update_joy_dtime(gsp_t *c)
 void get_start_cur(gsp_t *c) { start_cur(c); }
 void get_start_down(gsp_t *c) { switch_bits(c, A.switches_down, A.start_offs, 1); }
 void get_but_val_cur(gsp_t *c) { but_val(c, inputs.switches_cur); }
+uint32_t current_player_buttons(gsp_t *c, uint32_t player)
+{
+    const auto offset = player * 16;
+    const auto first = inputs.switches_cur + rd_word(c, inputs.but_offs + offset);
+    const auto second = inputs.switches_cur + rd_word(c, inputs.but_offs2 + offset);
+    return (rd_word(c, first) & 0x07) | (rd_word(c, second) & 0x18);
+}
 void get_but_val_down(gsp_t *c) { but_val(c, A.switches_down); }
 void get_stick_val_cur(gsp_t *c) { stick_val(c, inputs.switches_cur); }
 namespace {

@@ -44,10 +44,7 @@ void st(gsp_t *c, uint32_t at, uint32_t v) { gsp_st(c, at, 1, v); }
 
 uint32_t random_below(gsp_t *c, uint32_t range)
 {
-    c->r[A0] = range;
-    const Frame f(c);
-    rndrng0(c);
-    return c->r[A0];
+    return draw_zero_to(c, range);
 }
 
 int nap(gsp_t *c, uint32_t ticks, Wake wake)

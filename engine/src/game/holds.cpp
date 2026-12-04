@@ -1,6 +1,5 @@
 // DOINK.ASM: all wrestlers check the held player's three button counters for a reversal.
 #include "game/holds.h"
-#include "game/announcer_queue.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -8,44 +7,27 @@ namespace {
 native::Probe few("bozo_check: too few presses"), trapped("bozo_check: immobilized"), reversed("bozo_check: reversal");
 }
 
-bool try_hold_reversal(gsp_t *c, uint32_t wrestler)
+HoldReversal read_hold_reversal(gsp_t *c, uint32_t wrestler)
 {
     namespace P = eq::plyr;
-    auto &r = c->r;
-    r[A0] = rd_word(c,wrestler+P::SPUNCHB_COUNT);
-    r[A1] = gsp_add(c,rd_word(c,wrestler+P::SKICKB_COUNT),r[A0],0);
-    r[A2] = gsp_add(c,rd_word(c,wrestler+P::BLOCKB_COUNT),r[A1],0);
-    gsp_sub(c,r[A2],18,0);
-    if (c->n ^ c->v) { native::hit(few); c->c = 0; return true; }
-    r[A14] = rd_word(c,wrestler+P::IMMOBILIZE_TIME);
-    set_result_flags(c,r[A14]);
-    if (r[A14]) { native::hit(trapped); c->c = 0; return true; }
-
-    native::hit(reversed);
-    const auto flags = rd_word(c,wrestler+P::STATUS_FLAGS);
-    gsp_st(c,wrestler+P::STATUS_FLAGS,0,flags | P::M_SMART_ATTACK);
-    r[A0] = gsp_ld(c,wrestler+P::WHOHITME,1);
-    gsp_st(c,wrestler+P::SMART_TARGET,1,r[A0]);
-    set_result_flags(c,r[A0]);
-    r[A14] = 32;
-    gsp_st(c,r[A0]+P::IMMOBILIZE_TIME,0,r[A14]);
-    if (!call_cpp<stop_endless_sound>(c)) return false;
-    c->c = 1;
-    return true;
+    const auto punch = rd_word(c, wrestler + P::SPUNCHB_COUNT);
+    const auto punch_and_kick = punch + rd_word(c, wrestler + P::SKICKB_COUNT);
+    HoldReversal input{punch, punch_and_kick, punch_and_kick + rd_word(c, wrestler + P::BLOCKB_COUNT), 0};
+    if (input.enough_presses()) {
+        input.immobilize = rd_word(c, wrestler + P::IMMOBILIZE_TIME);
+        native::hit(input.immobilize ? trapped : reversed);
+    } else native::hit(few);
+    return input;
 }
 
-bool check_hold_reversal(gsp_t *c) { return try_hold_reversal(c, c->r[A13]); }
-
-bool register_hold_reversal(const SymbolLookup &sym, std::string &error)
+uint32_t reverse_hold(gsp_t *c, uint32_t wrestler)
 {
-    const Symbols s{sym,error};
-    bind_endless_sound(s);
-    const auto entry=s("bozo_check");
-    if (!error.empty()) return false;
-    if (!gsp_native_register(entry,1,[](gsp_t *c){return check_hold_reversal(c) ? returns(c) : 1;},"bozo_check")) {
-        error="cannot register hold reversal";
-        return false;
-    }
-    return true;
+    namespace P = eq::plyr;
+    const auto flags = rd_word(c, wrestler + P::STATUS_FLAGS);
+    gsp_st(c, wrestler + P::STATUS_FLAGS, 0, flags | P::M_SMART_ATTACK);
+    const auto attacker = gsp_ld(c, wrestler + P::WHOHITME, 1);
+    gsp_st(c, wrestler + P::SMART_TARGET, 1, attacker);
+    gsp_st(c, attacker + P::IMMOBILIZE_TIME, 0, 32);
+    return attacker;
 }
 }

@@ -1,6 +1,7 @@
 // Charge-button processes from BAM, BRET, DOINK, RAZOR and SHAWN.
 #include "game/charge_moves.h"
 #include "game/sound_effects.h"
+#include "game/switch_input.h"
 #include "xlat/eq.h"
 #include <array>
 
@@ -18,59 +19,46 @@ uint32_t roster, facing_table, prcslp, cooldown_wake;
 native::Probe held("charge: button still held"), released("charge: released too soon"),
     ignored("charge: moving away"), queued("charge: special move queued");
 
-uint32_t load_word(gsp_t *c, uint32_t address, unsigned reg)
+bool moving_away(const MoveInputCheck &check, uint32_t fighter)
 {
-    c->r[reg] = rd_word(c, address);
-    set_result_flags(c, c->r[reg]);
-    return c->r[reg];
+    const auto move_direction = check.read_word(fighter + P::MOVE_DIR, A1);
+    const auto facing = check.read_word(fighter + P::NEW_FACING_DIR, A0);
+    const auto bit = check.read_long(facing_table + facing * 32);
+    const bool away = ((move_direction >> (bit & 31)) & 1u) != 0;
+    check.publish(A0, bit);
+    check.flags(bit);
+    check.carry_flag(away);
+    check.zero_flag(!away);
+    return away;
 }
 
-bool moving_away(gsp_t *c)
+bool can_release(const MoveInputCheck &check, uint32_t fighter, Move id)
 {
-    auto &r = c->r;
-    load_word(c, r[A8] + P::MOVE_DIR, A1);
-    load_word(c, r[A8] + P::NEW_FACING_DIR, A0);
-    r[A0] = gsp_ld(c, facing_table + r[A0] * 32, 1);
-    set_result_flags(c, r[A0]);
-    c->c = (r[A1] >> (r[A0] & 31)) & 1;
-    c->z = !c->c;
-    return c->c;
-}
-
-bool uninterruptible(gsp_t *c)
-{
-    const auto mode = load_word(c, c->r[A8] + P::ANIMODE, A14);
-    c->z = !(mode & (1u << eq::anim::MODE_UNINT_BIT));
-    return !c->z;
-}
-
-bool can_release(gsp_t *c, Move id)
-{
-    auto &r = c->r;
     const bool check_mode_first = id == neckbreaker || id == slashes;
-    if (check_mode_first && uninterruptible(c)) return false;
-    if (load_word(c, r[A8] + P::GETUP_TIME, A0)) return false;
-    const auto mode = load_word(c, r[A8] + P::PLYRMODE, A0);
+    if (check_mode_first && check.animation_locked(fighter, A14)) return false;
+    if (check.read_word(fighter + P::GETUP_TIME, A0)) return false;
+    const auto mode = check.read_word(fighter + P::PLYRMODE, A0);
     for (auto blocked : {P::MODE_HEADHELD, P::MODE_HEADHOLD, P::MODE_ONGROUND, P::MODE_DEAD})
-        if (gsp_sub(c, mode, blocked, 0) == 0) return false;
+        if (check.equal(mode, blocked)) return false;
     const bool flying_kick = id == bret_kick || id == doink_kick;
     if (flying_kick) {
-        const auto slot = load_word(c, r[A8] + P::CLOSEST_NUM, A0);
-        const auto opponent = gsp_ld(c, roster + slot * 32, 1);
-        const auto state = load_word(c, opponent + P::PLYRMODE, A0);
-        if (!gsp_sub(c, state, P::MODE_ONGROUND, 0) || !gsp_sub(c, state, P::MODE_DEAD, 0)) return false;
+        const auto slot = check.read_word(fighter + P::CLOSEST_NUM, A0);
+        const auto opponent = check.read_long(roster + slot * 32);
+        const auto state = check.read_word(opponent + P::PLYRMODE, A0);
+        if (check.equal(state, P::MODE_ONGROUND) || check.equal(state, P::MODE_DEAD)) return false;
     }
-    if (!check_mode_first && uninterruptible(c)) return false;
-    if (flying_kick && moving_away(c)) { native::hit(ignored); return false; }
+    if (!check_mode_first && check.animation_locked(fighter, A14)) return false;
+    if (flying_kick && moving_away(check, fighter)) { native::hit(ignored); return false; }
     return true;
 }
 
 template<Move Id>
 int reset_charge(gsp_t *c)
 {
-    c->r[A14] = 0;
-    c->z = 1;
-    gsp_st(c, c->r[A13] + P::SM_USRW1, 0, 0);
+    const MoveInputCheck check(c);
+    check.publish(A14, 0);
+    check.zero_flag(true);
+    check.write_word(Process(c).base + P::SM_USRW1, 0);
     return sleep(c, prcslp, 1, moves[Id].wake);
 }
 
@@ -78,39 +66,41 @@ template<Move Id>
 int charge_tick(gsp_t *c)
 {
     const auto &move = moves[Id];
-    auto &r = c->r;
-    const auto counter = r[A13] + P::SM_USRW1;
-    r[A14] = gsp_add(c, rd_word(c, counter), 1, 0);
-    gsp_st(c, counter, 0, r[A14]);
-    load_word(c, r[A8] + P::BUT_VAL_CUR, A0);
-    c->z = !(r[A0] & (1u << move.button));
-    if (!c->z) {
+    const MoveInputCheck check(c);
+    const auto fighter = resume_input_window(c).fighter;
+    const auto process = Process(c).base;
+    const auto counter = process + P::SM_USRW1;
+    const auto ticks = check.add(rd_word(c, counter), 1);
+    check.publish(A14, ticks);
+    check.write_word(counter, ticks);
+    const auto buttons = check.read_word(fighter + P::BUT_VAL_CUR, A0);
+    const bool still_held = (buttons & (1u << move.button)) != 0;
+    check.zero_flag(!still_held);
+    if (still_held) {
         native::hit(held);
         return sleep(c, prcslp, 1, move.wake);
     }
-    gsp_sub(c, load_word(c, counter, A14), 100, 0);
-    if (c->n ^ c->v) { native::hit(released); return reset_charge<Id>(c); }
-    if (!can_release(c, Id)) return reset_charge<Id>(c);
+    const auto held_ticks = static_cast<int32_t>(check.read_word(counter, A14));
+    if (check.below(held_ticks, 100)) { native::hit(released); return reset_charge<Id>(c); }
+    if (!can_release(check, fighter, Id)) return reset_charge<Id>(c);
 
-    r[A14] = move.attack;
+    auto attack = move.attack;
     if (move.running) {
-        const auto mode = load_word(c, r[A8] + P::PLYRMODE, A0);
-        if (!gsp_sub(c, mode, P::MODE_RUNNING, 0)) r[A14] = move.running;
+        const auto mode = check.read_word(fighter + P::PLYRMODE, A0);
+        if (check.equal(mode, P::MODE_RUNNING)) attack = move.running;
     }
-    gsp_st(c, r[A8] + P::SPECIAL_MOVE_ADDR, 1, r[A14]);
+    check.publish(A14, attack);
+    check.write_long(fighter + P::SPECIAL_MOVE_ADDR, attack);
     native::hit(queued);
     if (!play_move_sound(c, move.wrestler, move.sound)) return 1;
     if (move.extra_sound && !play_move_sound(c, move.wrestler, move.extra_sound)) return 1;
     if constexpr (Id == bret_kick || Id == doink_kick) {
         // SETMODE in the watcher uses its own process, while the move is queued on A8.
-        save_register(c, r[A0]);
-        if (gsp_sub(c, rd_word(c, r[A13] + P::PLYRMODE), P::MODE_DEAD, 0))
-            gsp_st(c, r[A13] + P::PLYRMODE, 0, P::MODE_INAIR);
-        r[A0] = restore_register(c);
+        check.set_mode_if_alive(process, P::MODE_INAIR);
     }
     if constexpr (Id == neckbreaker) {
         constexpr auto cooldown = 3 * eq::display::TSEC;
-        set_result_flags(c, cooldown);
+        check.flags(cooldown);
         return sleep(c, prcslp, cooldown, cooldown_wake);
     }
     return reset_charge<Id>(c);
@@ -151,7 +141,10 @@ bool register_charge_moves(const SymbolLookup &sym, std::string &error)
         }
     }
     if (!gsp_native_register_entry(cooldown_wake, reset_charge<neckbreaker>, "neckbreaker cooldown") ||
-        !gsp_native_register_entry(direction, [](gsp_t *c) { moving_away(c); return returns(c); }, "ck_ignore_a8")) {
+        !gsp_native_register_entry(direction, [](gsp_t *c) {
+            moving_away(MoveInputCheck(c), resume_input_window(c).fighter);
+            return returns(c);
+        }, "ck_ignore_a8")) {
         error = "cannot register charge recovery or direction check";
         return false;
     }

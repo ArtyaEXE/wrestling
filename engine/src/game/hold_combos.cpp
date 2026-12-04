@@ -68,19 +68,14 @@ native::Probe waiting("hold combo: waiting for input"), timeout("hold combo: dea
     accepted("hold combo: accepted input"), queued("hold combo: queued attack"),
     arm("hold combo: arm break");
 
-uint32_t load_word(gsp_t *c, uint32_t fighter, uint32_t field, Reg reg)
-{
-    const auto value = rd_word(c, fighter + field);
-    c->r[reg] = value;
-    set_result_flags(c, value);
-    return value;
-}
+enum class HoldRole { none, holder, held };
 
-bool in_headhold(gsp_t *c, uint32_t fighter, bool either_role)
+HoldRole headhold_role(const MoveInputCheck &check, uint32_t fighter, bool either_role)
 {
-    const auto value = load_word(c, fighter, P::PLYRMODE, A0);
-    if (!gsp_sub(c, value, P::MODE_HEADHOLD, 0)) return true;
-    return either_role && !gsp_sub(c, value, P::MODE_HEADHELD, 0);
+    const auto value = check.read_word(fighter + P::PLYRMODE, A0);
+    if (check.equal(value, P::MODE_HEADHOLD)) return HoldRole::holder;
+    if (either_role && check.equal(value, P::MODE_HEADHELD)) return HoldRole::held;
+    return HoldRole::none;
 }
 
 int wait_for_mode(gsp_t *c, const Combo &move)
@@ -90,45 +85,48 @@ int wait_for_mode(gsp_t *c, const Combo &move)
 
 int check_mode(gsp_t *c, const Combo &move, uint32_t fighter)
 {
+    const MoveInputCheck check(c);
     const bool shawn_arm = move.style == Style::arm_break;
-    if (!in_headhold(c, fighter, shawn_arm) || (!shawn_arm && !combo_available(c, fighter))) return wait_for_mode(c, move);
+    if (headhold_role(check, fighter, shawn_arm) == HoldRole::none || (!shawn_arm && !combo_available(c, fighter)))
+        return wait_for_mode(c, move);
     arm_input_window(c); // First input has the original wrapping countdown.
     return sleep(c, prcslp, 1, move.wakes[first_toward]);
 }
 
 int finish_input(gsp_t *c, const Combo &move, uint32_t fighter)
 {
+    const MoveInputCheck check(c);
     const bool try_arm = move.style == Style::arm_break && !combo_available(c, fighter);
     if (move.style == Style::taker) {
-        c->r[A0] = rd_long(c, fighter + P::ANIBASE);
-        if (!gsp_sub(c, c->r[A0], sliding_choke, 0)) return wait_for_mode(c, move);
+        const auto animation = rd_long(c, fighter + P::ANIBASE);
+        check.publish(A0, animation);
+        if (check.equal(animation, sliding_choke)) return wait_for_mode(c, move);
     }
-    if (!in_headhold(c, fighter, true)) return wait_for_mode(c, move);
-    const bool held = c->r[A0] == P::MODE_HEADHELD;
-    if (try_arm && held && load_word(c, fighter, P::I_WILL_DIE, A14)) return wait_for_mode(c, move);
-    if (move.style != Style::razor && load_word(c, fighter, P::IMMOBILIZE_TIME, A14)) return wait_for_mode(c, move);
+    const auto role = headhold_role(check, fighter, true);
+    if (role == HoldRole::none) return wait_for_mode(c, move);
+    const bool held = role == HoldRole::held;
+    if (try_arm && held && check.read_word(fighter + P::I_WILL_DIE, A14)) return wait_for_mode(c, move);
+    if (move.style != Style::razor && check.read_word(fighter + P::IMMOBILIZE_TIME, A14)) return wait_for_mode(c, move);
 
     if (try_arm) {
         native::hit(arm);
         if (held) {
-            if (!announce_hold_reversal(c) || !call_cpp<show_hold_reversal>(c)) return 1;
-        } else {
-            c->r[A10] = 9;
-            if (!create(c, G::MESSAGE_PID, bonus_message)) return 1;
-        }
-        const auto target = held ? P::WHOHITME : P::WHOIHIT;
-        c->r[A0] = set_hold_target(c, fighter, target);
-        set_result_flags(c, c->r[A0]);
-        c->r[A14] = 32;
-        wr_word(c, c->r[A0] + P::IMMOBILIZE_TIME, 32);
+            if (!announce_hold_reversal(c) || !show_move_reversal(c, fighter)) return 1;
+        } else if (!create(c, G::MESSAGE_PID, bonus_message, 9)) return 1;
+        const auto target = set_hold_target(c, fighter, held ? P::WHOHITME : P::WHOIHIT);
+        check.publish(A0, target);
+        check.flags(target);
+        check.publish(A14, 32);
+        wr_word(c, target + P::IMMOBILIZE_TIME, 32);
     } else if (move.style != Style::razor && move.style != Style::stop_first) {
         set_hold_target(c, fighter, P::WHOIHIT);
     }
-    if (!call_cpp<stop_endless_sound>(c)) return 1;
+    if (!stop_move_sound(c)) return 1;
     if (move.style == Style::stop_first) set_hold_target(c, fighter, P::WHOIHIT);
-    c->r[A14] = try_arm ? break_arm : move.animation;
-    set_result_flags(c, c->r[A14]);
-    wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, c->r[A14]);
+    const auto animation = try_arm ? break_arm : move.animation;
+    check.publish(A14, animation);
+    check.flags(animation);
+    wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, animation);
     native::hit(queued);
     if (move.sound1 || move.sound2) {
         if (!play_move_sound(c, move.wrestler_sound, try_arm ? S::GRABHOLD_T1 : move.sound1) ||
@@ -150,7 +148,7 @@ int read_input(gsp_t *c, const Combo &move, Wake step)
     if (step == button) return finish_input(c, move, window.fighter);
     if (step == first_toward) {
         publish_input_window(c, 60);
-        set_result_flags(c, 60);
+        MoveInputCheck(c).flags(60);
     }
     return sleep(c, prcslp, 1, move.wakes[step + 1]);
 }

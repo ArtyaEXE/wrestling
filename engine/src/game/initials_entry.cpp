@@ -110,10 +110,7 @@ int close_entry(gsp_t *c, bool replace)
     if (replace || !value) {
         native::hit(replaced);
         r[A0] = 6;
-        {
-            Frame frame(c);
-            rndrng0(c);
-        }
+        draw_zero_to(c, r[A0]);
         value = rd_long(c, a.random + r[A0] * 32);
         wr_long(c, r[A4], value);
         gsp_wr(c, r[A4] + 32, 8, 0);

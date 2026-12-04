@@ -5,6 +5,8 @@
 #include "game/match_roster.h"
 #include "game/reactions.h"
 #include "game/award_icons.h"
+#include "xlat/eq.h"
+#include "game/announcer_queue.h"
 #include "game/holds.h"
 #include "game/hold_combos.h"
 #include "game/headhold_moves.h"
@@ -51,6 +53,214 @@
 #include <unordered_set>
 
 namespace wwf::game {
+namespace {
+void publish_ladder_comparison(gsp_t *c, LadderPosition &position)
+{
+    position.current = saved_register_value(c, position.current);
+    c->r[A14] = position.current;
+    gsp_sub(c, position.current, position.last, 0);
+    c->c = c->z;
+}
+}
+
+bool final_ladder_match(gsp_t *c)
+{
+    auto position = read_ladder_position(c);
+    publish_ladder_comparison(c, position);
+    return final_ladder_match(position);
+}
+
+bool eight_on_one(gsp_t *c)
+{
+    auto position = read_ladder_position(c);
+    if (position.belt) publish_ladder_comparison(c, position);
+    else {
+        set_result_flags(c, c->r[A14] = 0);
+        c->c = 0;
+    }
+    return eight_on_one(position);
+}
+
+bool register_ladder_match(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_ladder_match(s);
+    const auto final = s("is_final_match"), eight = s("is_8_on_1");
+    if (!error.empty()) return false;
+    if (!gsp_native_register_entry(final, [](gsp_t *c) { final_ladder_match(c); return returns(c); }, "is_final_match") ||
+        !gsp_native_register_entry(eight, [](gsp_t *c) { eight_on_one(c); return returns(c); }, "is_8_on_1")) {
+        error = "cannot register ladder match queries";
+        return false;
+    }
+    return true;
+}
+
+namespace {
+void publish_award(gsp_t *c, uint32_t wrestler, uint32_t award, AwardScope scope)
+{
+    auto &r = c->r;
+    const auto a8 = saved_register_value(c, r[A8]);
+    const auto a9 = saved_register_value(c, r[A9]);
+    const auto number = rd_word(c, wrestler + eq::plyr::PLYRNUM);
+    gsp_sub(c, number, 2, 0);
+    if (const auto counter = read_award_counter(c, number, wrestler, award, scope)) {
+        r[A10] = counter->address;
+        const auto total = gsp_add(c, counter->previous, counter->increment, 0);
+        gsp_wr(c, counter->address, 8, total);
+    }
+    r[A8] = a8;
+    set_result_flags(c, r[A9] = a9);
+}
+
+template <AwardScope Scope>
+int award_entry(gsp_t *c)
+{
+    publish_award(c, c->r[A0], c->r[A10], Scope);
+    return returns(c);
+}
+}
+
+bool add_round_icons(gsp_t *c)
+{
+    publish_award(c, c->r[A0], c->r[A10], AwardScope::round);
+    return true;
+}
+
+bool credit_wrestler(gsp_t *c, uint32_t wrestler, uint32_t award, AwardScope scope)
+{
+    const auto a0 = saved_register_value(c, c->r[A0]);
+    const auto a10 = saved_register_value(c, c->r[A10]);
+    publish_award(c, wrestler, award, scope);
+    c->r[A10] = a10;
+    set_result_flags(c, c->r[A0] = a0);
+    return true;
+}
+
+bool register_award_icons(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_award_icons(s);
+    const auto round = s("round_award"), match = s("match_award");
+    if (!error.empty()) return false;
+    if (!gsp_native_register(round, 1, award_entry<AwardScope::round>, "round_award") ||
+        !gsp_native_register(match, 1, award_entry<AwardScope::match>, "match_award")) {
+        error = "cannot register award icons";
+        return false;
+    }
+    return true;
+}
+
+namespace {
+native::Probe direct_hold_reversal("hold reversal: checked without the caller stack word");
+
+bool publish_hold_reversal(gsp_t *c, bool direct)
+{
+    auto &r = c->r;
+    const auto wrestler = r[A13];
+    const auto input = read_hold_reversal(c, wrestler);
+    r[A0] = input.punch;
+    r[A1] = input.punch_and_kick;
+    r[A2] = input.total;
+    gsp_sub(c, input.total, 18, 0);
+    if (input.enough_presses()) set_result_flags(c, r[A14] = input.immobilize);
+    if (!input.can_reverse()) {
+        c->c = 0;
+        return true;
+    }
+
+    set_result_flags(c, r[A0] = reverse_hold(c, wrestler));
+    r[A14] = 32;
+    if (!(direct ? stop_generated_endless_sound(c) : call_cpp<stop_endless_sound>(c))) return false;
+    c->c = 1;
+    return true;
+}
+}
+
+bool check_hold_reversal(gsp_t *c) { return publish_hold_reversal(c, false); }
+
+bool check_move_hold_reversal(gsp_t *c)
+{
+    if (c->running_slice != GSP_DIRECT_TASK || c->trace || c->block_profile) return call_cpp<check_hold_reversal>(c);
+    native::hit(direct_hold_reversal);
+    return publish_hold_reversal(c, true);
+}
+
+namespace {
+int hold_reversal_entry(gsp_t *c) { return check_hold_reversal(c) ? returns(c) : 1; }
+}
+
+bool register_hold_reversal(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_endless_sound(s);
+    const auto entry = s("bozo_check");
+    if (!error.empty()) return false;
+    if (!gsp_native_register(entry, 1, hold_reversal_entry, "bozo_check")) {
+        error = "cannot register hold reversal";
+        return false;
+    }
+    return true;
+}
+
+namespace {
+native::Probe direct_mat_sound("mat sound: sent directly from game task");
+
+bool play_mat_sound(gsp_t *c, MatSound sound, bool direct)
+{
+    const auto cue = mat_sound_cue(sound);
+    const auto play_command = [c, direct](uint32_t command) {
+        if (direct) return play_sound_from_input_task(c, command);
+        set_result_flags(c, c->r[A0] = command);
+        return call_cpp<play_sound_effect>(c);
+    };
+    if (sound == MatSound::walk) {
+        if (!direct) c->r[A0] = walking_sound(0);
+        const auto beam = rd_word(c, eq::gsp::HCOUNT);
+        set_result_flags(c, beam);
+        c->r[A1] = gsp_srl(c, beam, 1);
+        const auto command = walking_sound(beam);
+        if (!direct && !(beam & 1)) {
+            c->r[A0] = command;
+            return call_cpp<play_sound_effect>(c);
+        }
+        return play_command(command);
+    }
+    if (cue.leading_command && !play_command(cue.leading_command)) return false;
+    // With a direct entry the cue's return word is absent, so include it in the draw's offset.
+    const auto offset = draw_zero_to(c, 2, direct ? 64 : 32) * 16;
+    const auto address = direct ? cue.variant_table + offset : gsp_add(c, cue.variant_table, offset, 0);
+    return play_command(rd_word(c, address));
+}
+
+template <MatSound Sound>
+int mat_sound_entry(gsp_t *c) { return play_mat_sound(c, Sound, false) ? returns(c) : 1; }
+}
+
+bool call_mat_sound(gsp_t *c, MatSound sound)
+{
+    if (c->running_slice != GSP_DIRECT_TASK || c->trace || c->block_profile || c->r[A3] == 0x211)
+        return call_cpp<play_mat_sound>(c, {}, 1, sound, false);
+    native::hit(direct_mat_sound);
+    return play_mat_sound(c, sound, true);
+}
+
+bool register_mat_sounds(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_mat_sounds(s);
+    const auto landing = s("SMALL_BOUNCE"), step = s("SMALL_RUN");
+    const auto impact = s("HIT_THE_MAT"), walk = s("WALK_SOUND");
+    if (!error.empty()) return false;
+    if (!gsp_native_register_entry(impact, mat_sound_entry<MatSound::heavy_landing>, "HIT_THE_MAT") ||
+        !gsp_native_register_entry(walk, mat_sound_entry<MatSound::walk>, "WALK_SOUND") ||
+        !gsp_native_register_entry(landing, mat_sound_entry<MatSound::bounce>, "SMALL_BOUNCE") ||
+        !gsp_native_register_entry(step, mat_sound_entry<MatSound::run>, "SMALL_RUN")) {
+        error = "cannot register mat sounds";
+        return false;
+    }
+    return true;
+}
+
 bool register_decimal(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};

@@ -2,10 +2,11 @@
 #include "game/game.h"
 
 namespace wwf::game {
+enum class MatSound { walk, run, bounce, heavy_landing };
+struct MatSoundCue { uint32_t leading_command, variant_table; };
+MatSoundCue mat_sound_cue(MatSound sound);
+uint32_t walking_sound(uint32_t beam);
 void bind_mat_sounds(const Symbols &s);
-bool play_heavy_landing(gsp_t *c);
-bool play_walking_step(gsp_t *c);
-bool play_running_step(gsp_t *c);
-bool play_small_bounce(gsp_t *c);
+bool call_mat_sound(gsp_t *c, MatSound sound);
 bool register_mat_sounds(const SymbolLookup &sym, std::string &error);
 }

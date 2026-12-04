@@ -1,6 +1,7 @@
 #include "../machine_compare.h"
 #include "game/award_icons.h"
 #include "xlat/eq.h"
+#include <array>
 
 namespace {
 using namespace wwf;
@@ -36,7 +37,18 @@ int check_counters()
                 gsp_wr(&c,counts,8,old);
                 const auto reward=gsp_rd(&c,sym("award_icons")+index*8,8);
                 const auto entry=sym(match ? "match_award" : "round_award");
-                if (m==&b && !register_award_icons(sym,error)) return 2;
+                if (m==&b) {
+                    if (!register_award_icons(sym,error)) return 2;
+                    std::array<uint32_t, 32> regs;
+                    std::copy_n(c.r, regs.size(), regs.begin());
+                    const auto original_status = gsp_get_st(&c);
+                    const auto expected = number == 2 ? old : (old + reward) & 255;
+                    grant_award(&c, c.r[A0], index, match ? AwardScope::match : AwardScope::round);
+                    if (gsp_rd(&c, counts, 8) != expected || !std::equal(regs.begin(), regs.end(), c.r) ||
+                        gsp_get_st(&c) != original_status)
+                        return 1;
+                    gsp_wr(&c, counts, 8, old);
+                }
                 if (!call(&c,entry)) return m==&a ? 2 : 1;
                 if (m==&b && !gsp_native_find(entry)->calls) return 2;
                 if (m==&a) {
@@ -52,7 +64,7 @@ int check_counters()
             ++cases;
         }
     }
-    std::printf("%u round and match awards matched across all 32 slots, %u updates, %u wrapped bytes\n",
+    std::printf("%u round and match awards matched on both entries across 32 slots, %u updates, %u wrapped bytes\n",
                 cases,credited,wrapped);
     return credited && wrapped ? 0 : 2;
 }

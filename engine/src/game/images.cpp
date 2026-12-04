@@ -245,76 +245,79 @@ void bind_random(const Symbols &s) { A.rand = s("RAND"); }
 namespace {
 native::Probe rolled("RNDPER: random threshold"), bounded("random range: inclusive"), symmetric("random range: symmetric");
 
-void stir_random(gsp_t *c, int reg)
+void stir_random(gsp_t *c, int reg, uint32_t stack_address)
 {
     auto &value = c->r[reg];
     value = load(c, A.rand, 1);
     value = gsp_rl(c, value, value & 31);
     c->r[A14] = load(c, kHcount);
     value = gsp_rl(c, value, c->r[A14] & 31);
-    value = gsp_add(c, value, c->r[SP], 0);
+    value = gsp_add(c, value, stack_address, 0);
     gsp_st(c, A.rand, 1, value);
 }
 
-void rndper(gsp_t *c)
+void roll_threshold(gsp_t *c, uint32_t threshold, uint32_t stack_address)
 {
     native::hit(rolled);
-    const auto threshold = c->r[A0];
-    stir_random(c, A1);
+    stir_random(c, A1, stack_address);
     c->r[A14] = threshold;
     c->r[A0] = 1000;
     store_random_product(c, c->r[A0], c->r[A1]);
     gsp_sub(c, threshold, c->r[A0], 0);
 }
 
-void rndrng(gsp_t *c)
+void rndper(gsp_t *c) { roll_threshold(c, c->r[A0], c->r[SP]); }
+
+void draw_range(gsp_t *c, uint32_t stack_address)
 {
     hit(bounded);
     c->r[B0] = c->r[A0]; // RNDRNG leaves its lower bound in B0.
     c->r[A1] = c->r[A1] - c->r[A0] + 1;
-    stir_random(c, A0);
+    stir_random(c, A0, stack_address);
     store_random_product(c, c->r[A0], c->r[A1]);
     c->r[A1] = c->r[B0];
     c->r[A0] = gsp_add(c, c->r[A0], c->r[A1], 0);
 }
 
-void rndrngs(gsp_t *c)
+void rndrng(gsp_t *c) { draw_range(c, c->r[SP]); }
+
+void draw_symmetric_range(gsp_t *c, uint32_t magnitude, uint32_t stack_address)
 {
     hit(symmetric);
-    c->r[A1] = c->r[A0];
-    c->r[A0] = 0u - c->r[A0];
-    rndrng(c); // Fall-through to RNDRNG, with the same stack depth.
+    c->r[A1] = magnitude;
+    c->r[A0] = 0u - magnitude;
+    draw_range(c, stack_address);
 }
+
+void rndrngs(gsp_t *c) { draw_symmetric_range(c, c->r[A0], c->r[SP]); }
+
+void draw_bounded_range(gsp_t *c, uint32_t maximum, uint32_t stack_address)
+{
+    stir_random(c, A1, stack_address);
+    c->r[A0] = gsp_add(c, maximum, 1, 0);
+    store_random_product(c, c->r[A0], c->r[A1]);
+}
+
+void rndrng0(gsp_t *c) { draw_bounded_range(c, c->r[A0], c->r[SP]); }
 } // namespace
 
 bool roll_chance(gsp_t *c, uint32_t per_thousand)
 {
-    Frame call_frame(c);
     c->r[A0] = per_thousand;
-    rndper(c);
+    roll_threshold(c, per_thousand, c->r[SP] - 32);
     return !c->c && !c->z;
 }
 
 uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude)
 {
-    Frame frame(c);
-    c->r[A0] = magnitude;
-    rndrngs(c);
+    draw_symmetric_range(c, magnitude, c->r[SP] - 32);
     return c->r[A0];
 }
 
-void rndrng0(gsp_t *c)
-{
-    stir_random(c, A1);
-    c->r[A0] = gsp_add(c, c->r[A0], 1, 0);
-    store_random_product(c, c->r[A0], c->r[A1]);
-}
-
-uint32_t draw_zero_to(gsp_t *c, uint32_t maximum)
+uint32_t draw_zero_to(gsp_t *c, uint32_t maximum, uint32_t stack_offset_bits)
 {
     c->r[A0] = maximum;
-    const Frame frame(c);
-    rndrng0(c);
+    draw_bounded_range(c, maximum, c->r[SP] - stack_offset_bits);
     return c->r[A0];
 }
 

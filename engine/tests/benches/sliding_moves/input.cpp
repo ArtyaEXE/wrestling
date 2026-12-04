@@ -5,6 +5,7 @@ int check_input()
 {
     using namespace watcher_bench;
     Pair pair;
+    pair.verify_direct_wakes = true;
     if (!pair.init()) return 2;
     enum Case { clean, opponent_ground, opponent_dead, holding, held, prone, dead, locked, getting_up,
                 moving_away, bad_stick, extra_button, last_tick, deadline, pending, count };
@@ -44,6 +45,7 @@ int check_input()
         const int rc = pair.compare(name, side, i, retry + 22, register_sliding_moves, inputs, expected);
         if (rc) return rc;
     }
-    std::printf("%u sequences, %u sleeps matched\n", pair.runs, pair.sleeps);
+    std::printf("%u sequences, %u legacy sleeps and %u direct runs matched\n",
+                pair.runs, pair.sleeps, pair.direct_runs);
     return 0;
 }

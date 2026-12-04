@@ -14,24 +14,21 @@ native::Probe locked("choke slide: locked"), mode("choke slide: blocked mode"), 
 int gate(gsp_t *c, const Choke &m, uint32_t) { return m.sequence.listen(c); }
 int finish(gsp_t *c, const Choke &m, uint32_t fighter)
 {
-    auto &r = c->r;
-    r[A0] = rd_word(c, fighter + P::ANIMODE);
-    set_result_flags(c, r[A0]);
-    c->z = !(r[A0] & (1u << eq::anim::MODE_UNINT_BIT));
-    if (!c->z) { native::hit(locked); return m.sequence.restart(c); }
-    r[A0] = rd_word(c, fighter + P::PLYRMODE);
-    if (!gsp_sub(c, r[A0], P::MODE_ONTURNBKL, 0) || !gsp_sub(c, r[A0], P::MODE_RUNNING, 0)) {
+    const MoveInputCheck check(c);
+    if (check.animation_locked(fighter)) { native::hit(locked); return m.sequence.restart(c); }
+    const auto fighter_mode = rd_word(c, fighter + P::PLYRMODE);
+    check.publish(A0, fighter_mode);
+    if (check.equal(fighter_mode, P::MODE_ONTURNBKL) || check.equal(fighter_mode, P::MODE_RUNNING)) {
         native::hit(mode); return m.sequence.restart(c);
     }
-    r[A14] = rd_word(c, fighter + P::I_WILL_DIE);
-    set_result_flags(c, r[A14]);
-    if (r[A14]) { native::hit(dying); return m.sequence.restart(c); }
-    r[A0] = opponent_mode(c, fighter);
-    for (const auto opponent_mode : {P::MODE_ONGROUND, P::MODE_DEAD, P::MODE_HEADHELD, P::MODE_CHOKING}) {
-        if (!gsp_sub(c, r[A0], opponent_mode, 0)) { native::hit(blocked); return m.sequence.restart(c); }
+    if (check.read_word(fighter + P::I_WILL_DIE, A14)) { native::hit(dying); return m.sequence.restart(c); }
+    const auto opponent = opponent_mode(c, fighter);
+    check.publish(A0, opponent);
+    for (const auto mode : {P::MODE_ONGROUND, P::MODE_DEAD, P::MODE_HEADHELD, P::MODE_CHOKING}) {
+        if (check.equal(opponent, mode)) { native::hit(blocked); return m.sequence.restart(c); }
     }
-    r[A14] = animation;
-    set_result_flags(c, animation);
+    check.publish(A14, animation);
+    check.flags(animation);
     wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, animation);
     native::hit(queued);
     return m.sequence.recover(c, 20);

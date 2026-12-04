@@ -10,6 +10,13 @@ native::Probe reused("pal_getf: loaded (now)"), missing("pal_getf: not loaded ye
               reclaimed("pal_getf: clean full palette table"), allocated("pal_getf: loaded into a spare slot"),
               unavailable("pal_getf: allocation failed");
 
+unsigned find_palette_index(gsp_t *c, uint32_t base, unsigned slots, uint32_t source)
+{
+    for (unsigned i = 0; i < slots; ++i)
+        if (rd_long(c, base + i * P::PALRSIZ) == source) return i;
+    return slots;
+}
+
 bool find_slot(gsp_t *c, bool match_source)
 {
     auto &r = c->r;
@@ -58,6 +65,34 @@ void bind_palette_allocation(const Symbols &s)
     bind_palette_lists(s);
     bind_palette_queue(s);
     pool = {s("PALRAM"), s("PALFRAM"), s("PALTRAM"), s("DIAGP")};
+}
+
+uint32_t allocate_foreground_palette(gsp_t *c, uint32_t source)
+{
+    const auto existing = find_palette_index(c, pool.loaded, P::NUMPAL, source);
+    if (existing != P::NUMPAL) {
+        native::hit(reused);
+        return existing * 0x101;
+    }
+
+    native::hit(missing);
+    auto free = find_palette_index(c, pool.foreground, P::NMFPAL, 0);
+    if (free == P::NMFPAL) {
+        native::hit(reclaimed);
+        reclaim_unused_palettes(c);
+        free = find_palette_index(c, pool.foreground, P::NMFPAL, 0);
+    }
+    if (free != P::NMFPAL) {
+        const auto bank = P::NUMPAL - P::NMFPAL + free;
+        const auto count = gsp_rd(c, source, 16);
+        if (queue_palette_transfer(c, source + 16, bank << 8, count)) {
+            native::hit(allocated);
+            wr_long(c, pool.foreground + free * P::PALRSIZ, source);
+            return bank * 0x101;
+        }
+    }
+    native::hit(unavailable);
+    return 0;
 }
 
 bool get_foreground_palette(gsp_t *c)

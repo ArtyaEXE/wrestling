@@ -12,6 +12,7 @@
 namespace wwf::game {
 namespace {
 native::Probe screen_resume("frame: resumed screen after display tick");
+native::Probe restored_queue("frame: restored process queue during screen wait");
 
 struct Return { uint32_t pc, entry; gsp_native_fn fn; };
 std::array<Return,static_cast<unsigned>(WipeCaller::count)> callers{};
@@ -172,7 +173,18 @@ std::optional<ScreenTransition> read_saved_transition(gsp_t *c)
 
 void restore_screen_transition(gsp_t *c)
 {
-    machine::machine_of(c)->process_frame.transition = read_saved_transition(c);
+    auto &frame = machine::machine_of(c)->process_frame;
+    frame.transition = read_saved_transition(c);
+    if (!frame.transition) return;
+
+    // The wipe holds two return words, or three for SPECIAL_WIPEOUT. Only recover
+    // ownership when the original process-dispatch return is immediately below them.
+    const auto &transition = *frame.transition;
+    const auto queue_slot = transition.wait_slot + (transition.stage == WipeStage::special_return ? 96 : 64);
+    if (queue_slot > machine::kRamEnd - 32 || rd_long(c, queue_slot) != frame.legacy_return) return;
+    frame.return_slot = queue_slot;
+    frame.phase = ProcessFrame::dispatching;
+    native::hit(restored_queue);
 }
 
 bool resume_screen_wipe(gsp_t *c)

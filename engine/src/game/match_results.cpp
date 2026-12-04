@@ -74,13 +74,22 @@ bool increment_streaks(gsp_t *c)
 }
 
 namespace {
+struct DamageWait {
+    uint32_t colour_cycle;
+    uint32_t ticks_left;
+};
+
+DamageWait resume_damage_wait(gsp_t *c)
+{
+    if (c->running_slice != GSP_DIRECT_TASK) return {c->r[A8], c->r[A9]};
+    const Process task(c);
+    return {rd_long(c, task.base + M::PA8), rd_long(c, task.base + M::PA9)};
+}
+
 int damage_summary(gsp_t *c)
 {
     auto &r = c->r;
-    for (int reg : {A0, A1, A2, A4, A8, A9, A10, A11}) {
-        r[A12] -= 32;
-        wr_long(c, r[A12], r[reg]);
-    }
+    save_process_registers(c, {A0, A1, A2, A4, A8, A9, A10, A11});
     wr_long(c, result.damage, 0);
     uint32_t total = 0;
     for (auto slot = result.players; const auto wrestler = rd_long(c, slot); slot += 32) {
@@ -129,16 +138,19 @@ int start_damage_wait(gsp_t *c)
 
 int wait_damage(gsp_t *c)
 {
+    auto wait = resume_damage_wait(c);
     {
         Frame f(c);
         poll_held_controls(c, HeldControls::active_buttons);
     }
-    if (c->z && --c->r[A9]) return sleep(c, result.sleep, 1, result.button_wake);
-    if (!call_cpp<remove_process>(c, {{A0, c->r[A8]}})) return 1;
-    for (int reg : {A11, A10, A9, A8, A4, A2, A1, A0}) {
-        c->r[reg] = rd_long(c, c->r[A12]);
-        c->r[A12] += 32;
+    if (c->z && --wait.ticks_left) {
+        // The saved process slot uses A8/A9 for the colour cycle and remaining time.
+        c->r[A8] = wait.colour_cycle;
+        c->r[A9] = wait.ticks_left;
+        return sleep(c, result.sleep, 1, result.button_wake);
     }
+    if (!call_cpp<remove_process>(c, {{A0, wait.colour_cycle}})) return 1;
+    restore_process_registers(c, {A11, A10, A9, A8, A4, A2, A1, A0});
     return return_to_match_flow(c, result.inc);
 }
 

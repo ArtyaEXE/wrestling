@@ -50,6 +50,25 @@ def check_row(dump, symbols):
     require(sorted(row) == list(zip((58, 72, 84, 98, 110), "BCDEF")), f"unexpected initials on screen: {row}")
 
 
+def check_wipe_saves(player, probe, root, buttons):
+    # Character select waits for two display interrupts. Starting the match uses SPECIAL_WIPEOUT.
+    for label, frame in (("select-before-reset", 302), ("select-before-return", 303), ("match", 861)):
+        state = root / f"{label}.state"
+        trace = root / f"{label}.trace"
+        cmos = root / f"{label}.cmos"
+        cmos.unlink(missing_ok=True)
+        play(player, True, trace, frame + 1, cmos, buttons, extra=["--snapshot", str(frame), state])
+        restore = ["--start-state", str(frame), state]
+        play(player, True, trace, frame + 12, cmos, buttons, extra=restore)
+        log = play(probe, False, trace, frame + 12, cmos, buttons, extra=restore)
+        require(re.search(r"branch frame: restored process queue during screen wait +1\n", log),
+                f"{label}: the original snapshot did not restore queue ownership")
+        require(re.findall(r"^CPU (?:frame dispatches|synchronous dispatches|synchronous calls|traps) (\d+)$",
+                           log, re.MULTILINE) == ["0"] * 4,
+                f"{label}: restored screen used the CPU")
+    print("Both selection wipe phases and the match wipe restored the original process queue without CPU use.")
+
+
 def main():
     player, probe, symbol_file = map(Path, sys.argv[1:4])
     symbols = {name: int(addr, 16) for addr, name in
@@ -60,6 +79,7 @@ def main():
         "31600,4,right1", "31612,3,punch1", "31628,4,right1", "31640,3,punch1", "31656,4,right1",
         "31668,3,punch1", "31684,4,right1", "31696,3,punch1", "31712,4,right1", "31724,3,punch1", "31740,3,punch1",
     ]
+    check_wipe_saves(player, probe, root, buttons)
     secret = ["80,12,up1+punch1+block1+spunch1+up2+punch2+block2+spunch2", "92,66,down1+down2",
               "160,2,kick1", "164,2,block1", "168,2,spunch1", "172,2,punch1", "176,2,block1"]
     for side, exe in (("original", player), ("native", probe)):
@@ -71,6 +91,11 @@ def main():
         expect(log, "entered_inits frame 31685 = 0x45444342", "entered_inits+0x20 frame 31713 = 0x00000046",
                "BAKMODS frame 31774 = 0xFF96A450", "mess_objid frame 32151 = 0x08D00701",
                "GAMSTATE frame 35054 = 0x00000001")
+        if not reference:
+            require(re.search(r"branch round awards: granted directly +[1-9]\d*\n", log),
+                    "the match loop never granted round awards directly")
+            require(re.search(r"branch champion screen: continued directly after creating initials task +[1-9]\d*\n", log),
+                    "champion screen never continued directly after creating the initials task")
         # LINK.EQU: fourth Intercontinental row, five initials after the score, a byte per 16 bits.
         offset = (0x0140AEC0 - 0x01400000 + 3 * 0xA0 + 64) // 8
         require(cmos.read_bytes()[offset:offset + 10:2] == b"BCDEF", f"{side}: incorrect saved score")

@@ -325,22 +325,33 @@ bool register_object_animation(const SymbolLookup &sym, std::string &error)
     bind_palette_allocation(s);
     a = {s("WORLDTLX"), s("WORLDTLY"), s("ERRORLOG"), s("PRCSLP"), s("SUCIDE"), s("DELOBJDIE"),
          s("UTIL::frq70.wake"), s("security_chk")};
-    const std::pair<const char *, gsp_native_fn> entries[] = {
+    const std::pair<const char *, gsp_native_fn> calls[] = {
         {"ANI", entry<animate_object>},
         {"obj_aniq", entry<quick_animate_object>},
         {"anipt_getxy", leaf<anipt>},
         {"GANISAG", leaf<place_by_anipt>},
         {"obj_addworldxy", leaf<add_world_position>},
+    };
+    const std::pair<const char *, gsp_native_fn> process_entries[] = {
         {"FRANIMQ", animate_by_list},
         {"UTIL::frq70.wake", animation_list},
         {"FRQDELDIE", animate_delete_and_die},
         {"DELOBJDIE", delete_and_die},
     };
     if (!error.empty()) return false;
-    for (const auto &[name, fn] : entries) {
+    for (const auto &[name, fn] : calls) {
         const auto address = s(name);
         if (!error.empty()) return false;
         if (!gsp_native_register(address, 1, fn, name)) {
+            error = std::string("cannot register ") + name;
+            return false;
+        }
+    }
+    // Quick animations can sleep and be resumed or return to another process entry in the same tick.
+    for (const auto &[name, fn] : process_entries) {
+        const auto address = s(name);
+        if (!error.empty()) return false;
+        if (!gsp_native_register_entry(address, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

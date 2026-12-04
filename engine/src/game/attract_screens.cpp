@@ -484,10 +484,7 @@ int gameplay_start(gsp_t *c)
     r[A0] = 1;
     for (auto at_ : {a.round, a.match_cnt, a.rounds[0], a.rounds[1]}) wr_word(c, at_, 1);
     r[A0] = 7;
-    {
-        const Frame f(c);
-        rndrng0(c);
-    }
+    draw_zero_to(c, r[A0]);
     if (r[A0] == 7) {
         native::hit(gameplay_8);
         r[A0] = 8;
@@ -497,10 +494,7 @@ int gameplay_start(gsp_t *c)
     wr_word(c, a.belt, 0);
     if (!call_cpp<init_ladder_table>(c)) return 1;
     r[A0] = 5;
-    {
-        const Frame f(c);
-        rndrng0(c);
-    }
+    draw_zero_to(c, r[A0]);
     r[A0] = gsp_add(c, (gsp_add(c, r[A0], 1, 0) << 5), a.ladder, 0);
     st(c, a.current, r[A0]);
     r[A14] = ld(c, r[A0]) >> 24;

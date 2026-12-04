@@ -11,10 +11,11 @@ namespace P=eq::plyr;
 }
 int check_buttons()
 {
-    machine::Machine a,b;
+    machine::Machine a,b,direct;
     std::string error;
     if (!a.init("../../xlat",error) || !b.init("../../xlat",error) ||
-        !a.load_state("ladder.state") || !b.load_state("ladder.state")) return 2;
+        !direct.init("../../xlat",error) || !a.load_state("ladder.state") || !b.load_state("ladder.state") ||
+        !direct.load_state("ladder.state")) return 2;
     const auto baseline=a.ram;
     using Buttons=std::array<unsigned,3>;
     const Buttons inputs[]={{0,0,0},{16,0,1},{17,0,1},{18,0,0},{0,18,0},{0,0,18},{7,5,5},
@@ -22,8 +23,8 @@ int check_buttons()
     unsigned cases=0, reversals=0, sound_bytes=0;
     for (auto buttons : inputs) for (unsigned variant=0; variant<16; ++variant)
         for (unsigned channel=0; channel<=4; ++channel) {
-            std::vector<int> audio[2];
-            for (auto *m : {&a,&b}) {
+            std::vector<int> audio[3];
+            for (auto *m : {&a,&b,&direct}) {
                 m->ram=baseline; gsp_ram=m->ram.data(); gsp_native_clear();
                 auto &c=m->cpu; auto sym=[&](const char *n){return m->symbol(n);};
                 gsp_set_st(&c,variant&1 ? 0xf0000030 : 0x10);
@@ -40,11 +41,23 @@ int check_buttons()
                 wr_long(&c,wrestler+P::SMART_TARGET,0);
                 wr_word(&c,attacker+P::IMMOBILIZE_TIME,0);
                 wr_word(&c,sym("ENDLESS_SOUND"),channel);
-                m->user=&audio[m==&b];
+                m->user=&audio[m==&a ? 0 : m==&b ? 1 : 2];
                 m->sound_byte=[](void *u,int v){static_cast<std::vector<int>*>(u)->push_back(v);};
                 const auto entry=sym("bozo_check");
-                if (m==&b && !register_hold_reversal(sym,error)) return 2;
-                if (!call(&c,entry)) return m==&a ? 2 : 1;
+                if (m!=&a && !register_hold_reversal(sym,error)) return 2;
+                if (m==&direct) {
+                    constexpr uint32_t marker=0x7123abcd;
+                    const auto slot=c.r[SP]-32;
+                    wr_long(&c,slot,marker);
+                    c.trace=nullptr; // This fixture resumes after boot, without the Machine's intro hook.
+                    c.running_slice=GSP_DIRECT_TASK;
+                    const bool ok=check_move_hold_reversal(&c);
+                    if (!ok || rd_long(&c,slot)!=marker) {
+                        std::fprintf(stderr,"direct reversal %u/%u/%u mode %u channel %u returned %d, slot %08x\n",
+                                     buttons[0],buttons[1],buttons[2],variant,channel,ok,rd_long(&c,slot));
+                        return 1;
+                    }
+                } else if (!call(&c,entry)) return m==&a ? 2 : 1;
                 if (m==&b && !gsp_native_find(entry)->calls) return 2;
                 if (m==&a) {
                     int sum=0;
@@ -55,13 +68,14 @@ int check_buttons()
                     reversals+=expected;
                 }
             }
-            if (!machine_comparison::same(a,b) || audio[0]!=audio[1]) {
+            if (!machine_comparison::same(a,b) || !machine_comparison::same(a,direct) ||
+                audio[0]!=audio[1] || audio[0]!=audio[2]) {
                 std::fprintf(stderr,"reversal %u/%u/%u mode %u channel %u flags %08x/%08x sound %zu/%zu\n",
                              buttons[0],buttons[1],buttons[2],variant,channel,gsp_get_st(&a.cpu),gsp_get_st(&b.cpu),
                              audio[0].size(),audio[1].size()); return 1;
             }
             sound_bytes+=unsigned(audio[0].size()); ++cases;
         }
-    std::printf("%u holds matched at the button threshold, %u reversals and %u DCS bytes\n",cases,reversals,sound_bytes);
+    std::printf("%u holds matched on both entries, %u reversals and %u DCS bytes\n",cases,reversals,sound_bytes);
     return reversals && sound_bytes ? 0 : 2;
 }

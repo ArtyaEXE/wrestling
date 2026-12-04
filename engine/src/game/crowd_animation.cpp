@@ -114,9 +114,8 @@ bool attach_spectator(gsp_t *c, const Spectator &actor)
 
 int wait_spectator(gsp_t *c, const Spectator &actor)
 {
-    c->r[A0] = 80;
-    { const Frame frame(c); rndrng0(c); }
-    return sleep(c, crowd.sleep, c->r[A0] + 1, actor.wake);
+    const auto delay = draw_zero_to(c, 80) + 1;
+    return sleep(c, crowd.sleep, delay, actor.wake);
 }
 
 int repeat_combo_flash(gsp_t *c)

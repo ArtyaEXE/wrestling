@@ -24,8 +24,9 @@ native::Probe waiting("hold special: waiting for hold"), lost("hold special: los
 
 int gate(gsp_t *c, const Special &move, uint32_t fighter)
 {
+    const MoveInputCheck check(c);
     const auto mode = rd_word(c, fighter + P::PLYRMODE);
-    if (gsp_sub(c, mode, P::MODE_HEADHOLD, 0) && gsp_sub(c, mode, P::MODE_HEADHELD, 0)) {
+    if (!check.equal(mode, P::MODE_HEADHOLD) && !check.equal(mode, P::MODE_HEADHELD)) {
         native::hit(waiting);
         return move.sequence.restart(c);
     }
@@ -33,19 +34,19 @@ int gate(gsp_t *c, const Special &move, uint32_t fighter)
 }
 int finish(gsp_t *c, const Special &move, uint32_t fighter)
 {
-    auto &r = c->r;
-    if (move.must_still_hold && gsp_sub(c, rd_word(c, fighter + P::PLYRMODE), P::MODE_HEADHOLD, 0)) {
+    const MoveInputCheck check(c);
+    if (move.must_still_hold && !check.equal(rd_word(c, fighter + P::PLYRMODE), P::MODE_HEADHOLD)) {
         native::hit(lost);
         return move.sequence.restart(c);
     }
-    if (!call_cpp<stop_endless_sound>(c)) return 1;
-    r[move.must_still_hold ? A14 : A0] = move.animation;
-    set_result_flags(c, move.animation);
+    if (!stop_move_sound(c)) return 1;
+    check.publish(move.must_still_hold ? A14 : A0, move.animation);
+    check.flags(move.animation);
     wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, move.animation);
     if (!play_move_sound(c, move.wrestler, move.first_sound)) return 1;
     if (move.second_sound && !play_move_sound(c, move.wrestler, move.second_sound)) return 1;
     native::hit(queued);
-    set_result_flags(c, 120);
+    check.flags(120);
     return move.sequence.recover(c, 120);
 }
 }

@@ -30,8 +30,7 @@ int shake_step(gsp_t *c)
 {
     auto &r = c->r;
     for (auto [origin, world] : {std::pair{r[A8], a.world_x}, std::pair{r[A9], a.world_y}}) {
-        r[A0] = 4;
-        { const Frame frame(c); rndrng0(c); }
+        draw_zero_to(c, 4);
         r[A11] = gsp_sll(c, gsp_sub(c, 2, r[A0], 0), 16);
         r[A10] = gsp_add(c, origin, r[A11], 0);
         wr_long(c, world, r[A10]);

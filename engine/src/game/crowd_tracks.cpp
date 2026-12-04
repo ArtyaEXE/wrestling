@@ -173,7 +173,7 @@ bool advance_crowd_track(gsp_t *c)
             native::hit(random_wait ? wait : repeat);
             r[A0] = read_next(c, r[A5], 0);
             if (!random_wait) gsp_st(c, r[A4] + repeat_start, 1, r[A5]);
-            { Frame draw(c); rndrng0(c); }
+            draw_zero_to(c, r[A0]);
             if (random_wait) {
                 gsp_st(c, r[A4] + time_left, 0, r[A0]);
                 gsp_st(c, r[A4], 1, r[A5]);

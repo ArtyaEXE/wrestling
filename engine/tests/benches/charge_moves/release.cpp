@@ -1,5 +1,4 @@
-#include "../machine_compare.h"
-#include "../sound_writes.h"
+#include "../watcher_sequence.h"
 #include "game/charge_moves.h"
 #include <array>
 
@@ -16,8 +15,7 @@ const Move moves[] = {
     {"rzr_charge_slashes","RAZOR::__blk198.loop1.wake","rzr_repeat_slash_anim",nullptr,0},
     {"shn_charge_suplex","SHAWN::__blk296.loop1.wake","shn_gsuplex_anim","shn_gsuplex_run_anim",0}
 };
-uint32_t wake;
-int sleeping(gsp_t *c) { wake = gsp_pop(c); c->pc = kGspBack; return 1; }
+using watcher_bench::wake;
 }
 
 int check_release()
@@ -26,11 +24,11 @@ int check_release()
     std::string error;
     if (!orig.init("../../xlat", error) || !port.init("../../xlat", error)) return 2;
     const auto initial = orig.ram;
-    unsigned cases = 0, queued = 0, cooldowns = 0, sound_bytes = 0;
+    unsigned cases[2] = {}, queued[2] = {}, cooldowns[2] = {}, sound_bytes[2] = {};
     const unsigned modes[] = {P::MODE_NORMAL, P::MODE_RUNNING, P::MODE_DEAD, P::MODE_ONGROUND,
                               P::MODE_HEADHELD, P::MODE_HEADHOLD};
     const unsigned counters[] = {0, 97, 98, 99, 100, 101, 32767, 65535};
-    for (unsigned id = 0; id < 6; ++id) for (unsigned phase = 0; phase < 16; ++phase)
+    for (bool direct : {false, true}) for (unsigned id = 0; id < 6; ++id) for (unsigned phase = 0; phase < 16; ++phase)
     for (unsigned mix = 0; mix < 48; ++mix) {
         sound_bench::Output out[2];
         const auto &move = moves[id];
@@ -59,16 +57,20 @@ int check_release()
             if (phase == 8) wr_word(&c,sym("SOUNDSUP"),1);
             const bool recovery = phase == 1 && id == 0;
             const auto entry = sym(phase == 0 ? move.start : recovery ? "BAM::DONE2?212.wake" : move.wake);
+            const bool direct_candidate = direct && m == &port;
             if ((m == &port && !register_charge_moves(sym,error)) ||
-                !gsp_native_register(sym("PRCSLP"),1,sleeping,"charge sleep")) {
+                (direct_candidate ? !register_process_lifecycle(sym, error) :
+                 !gsp_native_register(sym("PRCSLP"),1,watcher_bench::boundary,"charge sleep"))) {
                 std::fprintf(stderr,"%s\n",error.c_str()); return 2;
             }
             wake = 0;
-            if (!gsp_run_until(&c,entry,kGspBack)) {
+            const bool handled = direct_candidate ? watcher_bench::direct_task_exit(*m, entry) :
+                gsp_run_until(&c,entry,kGspBack) != 0;
+            if (!handled) {
                 std::fprintf(stderr,"charge fault %08x id %u phase %u mix %u\n",c.fault_pc,id,phase,mix);
                 return m == &orig ? 2 : 1;
             }
-            if (m == &port && !gsp_native_find(entry)->calls) return 2;
+            if (m == &port && !direct_candidate && !gsp_native_find(entry)->calls) return 2;
             if (m == &orig) {
                 const bool kick = id == 1 || id == 3;
                 const bool allowed = phase != 0 && !recovery && phase != 2 && phase != 3 && phase != 4 &&
@@ -80,15 +82,22 @@ int check_release()
                 if (anim != actual || !wake || (c.r[A0] == 3 * eq::display::TSEC) != (allowed && id == 0)) {
                     std::fprintf(stderr,"charge reference %u/%u/%u queued %08x/%08x\n",id,phase,mix,actual,anim); return 2;
                 }
-                expected_wake = wake; queued += allowed; cooldowns += allowed && id == 0;
+                expected_wake = wake;
+                queued[direct] += allowed;
+                cooldowns[direct] += allowed && id == 0;
             } else if (expected_wake != wake) return 1;
         }
-        if (!machine_comparison::same(orig,port) || out[0].writes != out[1].writes) {
-            std::fprintf(stderr,"charge %u/%u/%u flags %08x/%08x sound %zu/%zu\n",id,phase,mix,
-                gsp_get_st(&orig.cpu),gsp_get_st(&port.cpu),out[0].writes.size(),out[1].writes.size()); return 1;
+        if (!watcher_bench::same_boundary(orig, port, direct, false) || !watcher_bench::same_sound(out[0], out[1], direct)) {
+            std::fprintf(stderr,"charge %s %u/%u/%u flags %08x/%08x sound %zu/%zu\n",direct ? "direct" : "legacy",
+                id,phase,mix,gsp_get_st(&orig.cpu),gsp_get_st(&port.cpu),out[0].writes.size(),out[1].writes.size()); return 1;
         }
-        ++cases; sound_bytes += unsigned(out[0].writes.size());
+        ++cases[direct];
+        sound_bytes[direct] += unsigned(out[0].writes.size());
     }
-    std::printf("%u charge boundaries matched, %u attacks queued, %u cooldowns and %u sound bytes\n",cases,queued,cooldowns,sound_bytes);
-    return queued && cooldowns && sound_bytes ? 0 : 2;
+    for (bool direct : {false, true}) {
+        if (!queued[direct] || !cooldowns[direct] || !sound_bytes[direct]) return 2;
+        std::printf("%u %s charge boundaries matched, %u attacks queued, %u cooldowns and %u sound bytes\n",
+                    cases[direct], direct ? "direct" : "legacy", queued[direct], cooldowns[direct], sound_bytes[direct]);
+    }
+    return 0;
 }

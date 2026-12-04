@@ -275,16 +275,39 @@ int player_cursor(gsp_t *c)
 } // namespace
 
 // HSTD::create_initial_input publishes the score table and handlers in the new process.
+namespace {
+void write_score_input(gsp_t *c, uint32_t child, const ScoreInput &input)
+{
+    wr_long(c, child + 0x150, input.table);
+    wr_word(c, child + 0x140, input.player);
+    wr_long(c, child + 0x170, input.enter_initials);
+    wr_long(c, child + 0x190, input.lowest_score);
+    wr_word(c, child + 0x1b0, input.audit);
+}
+}
+
 bool create_score_input(gsp_t *c, unsigned depth)
 {
     auto &r = c->r;
     if (!call_cpp<create_process>(c,{{A1,eq::game::HI_INPUT_PID+r[A8]}},depth)) return false;
-    const auto child = r[A0];
-    wr_long(c,child+0x150,r[A5]);
-    wr_word(c,child+0x140,r[A8]);
-    wr_long(c,child+0x170,r[A10]);
-    wr_long(c,child+0x190,r[A11]);
-    wr_word(c,child+0x1b0,r[A3]);
+    write_score_input(c, r[A0], {r[A8], r[A9], r[A5], r[A3], r[A7], r[A10], r[A11]});
+    return true;
+}
+
+bool create_score_input(gsp_t *c, const ScoreInput &input)
+{
+    auto &r = c->r;
+    // Score and player are inherited by the child's saved process context.
+    r[A8] = input.player;
+    r[A9] = input.score;
+    r[A10] = input.enter_initials;
+    r[A11] = input.lowest_score;
+    r[A7] = input.wake;
+    r[A5] = input.table;
+    r[A3] = input.audit;
+    if (!owns_process_frame(c) || !can_create_process(c, input.wake)) return create_score_input(c);
+    if (!create(c, eq::game::HI_INPUT_PID + input.player, input.wake)) return false;
+    write_score_input(c, r[A0], input);
     return true;
 }
 

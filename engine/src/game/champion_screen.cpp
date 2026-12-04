@@ -27,38 +27,45 @@ struct {
     uint32_t team_end, next_int, next_world, next_team, score_int, score_world, score_team;
     uint32_t solo_submit, tag_first, tag_second;
 } champ;
-native::Probe team_entry("champion screen: tag team initials"), solo_entry("champion screen: singles initials");
+native::Probe team_entry("champion screen: tag team initials"), solo_entry("champion screen: singles initials"),
+    direct_score("champion screen: continued directly after creating initials task");
 
-bool submit_score(gsp_t *c, bool team)
+bool submit_score(gsp_t *c, bool team, uint32_t player, uint32_t input_player, uint32_t score)
 {
-    auto &r = c->r;
-    const auto player = r[A10];
     if (!team) {
         auto character = rd_word(c, champ.which + player * 16);
         if (character == 8) --character;
-        r[A9] = rd_long(c, champ.or_table + character * 32);
+        score = rd_long(c, champ.or_table + character * 32);
     }
-    r[A1] = champ.entered + player * 48;
-    wr_long(c, r[A1], 0);
-    r[A1] += 32;
-    gsp_wr(c, r[A1], 8, 0);
-    r[A11] = champ.low;
+    const auto entered = champ.entered + player * 48;
+    wr_long(c, entered, 0);
+    gsp_wr(c, entered + 32, 8, 0);
     const bool world = rd_word(c, champ.belt) != 0;
-    r[A5] = team ? champ.tag : (world ? champ.world : champ.inter);
-    r[A3] = team ? A::AUD_TAG : (world ? A::AUD_BEATEN : A::AUD_INTER);
-    r[A10] = champ.input;
-    r[A7] = team ? champ.timed : champ.special;
-    if (!create_score_input(c)) return false;
-    c->pc = rd_long(c, r[A12]);
-    r[A12] += 32;
-    r[A7] = champ.cycle; // First symbol following HSTD's common RETP.
+    return create_score_input(c, {input_player, score, team ? champ.tag : (world ? champ.world : champ.inter),
+        team ? A::AUD_TAG : (world ? A::AUD_BEATEN : A::AUD_INTER),
+        team ? champ.timed : champ.special, champ.input, champ.low});
+}
+
+bool submit_from_legacy_entry(gsp_t *c, bool team)
+{
+    if (!submit_score(c, team, c->r[A10], c->r[A8], c->r[A9])) return false;
+    c->pc = rd_long(c, c->r[A12]);
+    c->r[A12] += 32;
+    c->r[A7] = champ.cycle;
     return true;
 }
 
-bool submit_and_return(gsp_t *c, bool team, uint32_t parent)
+bool submit_and_continue(gsp_t *c, bool team, uint32_t parent, uint32_t player, uint32_t score)
 {
+    if (owns_process_frame(c) && can_create_process(c, team ? champ.timed : champ.special)) {
+        if (!submit_score(c, team, player, player, score)) return false;
+        native::hit(direct_score);
+        c->pc = parent;
+        c->r[A7] = champ.cycle;
+        return true;
+    }
     push_process_return(c, parent);
-    return submit_score(c, team);
+    return submit_from_legacy_entry(c, team);
 }
 
 bool backdrop(gsp_t *c, uint32_t background)
@@ -93,17 +100,19 @@ int show_team_scores(gsp_t *c)
     return sleep(c, champ.sleep, 7 * eq::display::TSEC, champ.team_end);
 }
 
-int check_solo(gsp_t *c)
+int check_solo(gsp_t *c, uint32_t player)
 {
-    if (!find_other_process(c, G::HI_INPUT_PID + c->r[A10], ~0u))
+    if (!find_other_process(c, G::HI_INPUT_PID + player, ~0u))
         return begin_screen_wipe(c, WipeCaller::champion_solo);
     return sleep(c, champ.sleep, 1, champ.solo_wait);
 }
 
 int wait_solo(gsp_t *c)
 {
+    const auto player = c->running_slice == GSP_DIRECT_TASK ?
+        rd_long(c, Process(c).base + eq::mproc::PA10) : c->r[A10];
     if (!find_other_process(c, G::CYCPID, ~0u)) {
-        if (!find_other_process(c, G::HI_INPUT_PID + c->r[A10], ~0u))
+        if (!find_other_process(c, G::HI_INPUT_PID + player, ~0u))
             return begin_screen_wipe(c, WipeCaller::champion_solo);
         for (auto reg : {A8, A9, A10})
             gsp_push(c, c->r[reg]);
@@ -111,7 +120,7 @@ int wait_solo(gsp_t *c)
         for (auto reg : {A10, A9, A8})
             c->r[reg] = gsp_pop(c);
     }
-    return check_solo(c);
+    return check_solo(c, player);
 }
 
 int wait_team(gsp_t *c)
@@ -134,35 +143,42 @@ int enter_initials(gsp_t *c)
     r[A10] = rd_word(c, champ.rumble);
     if (r[A10]) {
         native::hit(team_entry);
-        r[A9] = rd_long(c, champ.timers);
-        if (static_cast<int32_t>(r[A9]) <= 0) {
-            r[A9] = rd_long(c, champ.timers + 32);
-            if (!r[A9]) r[A9] = 12340;
+        auto time = rd_long(c, champ.timers);
+        if (static_cast<int32_t>(time) <= 0) {
+            time = rd_long(c, champ.timers + 32);
+            if (!time) time = 12340;
         }
+        r[A9] = time;
         for (unsigned i = 0; i < 3; ++i)
             wr_long(c, champ.entered + i * 32, 0);
         for (unsigned side = 0; side < 2; ++side) {
             r[A8] = r[A10] = side;
-            if (!submit_and_return(c, true, side ? champ.tag_second : champ.tag_first)) return 1;
+            if (!submit_and_continue(c, true, side ? champ.tag_second : champ.tag_first, side, time)) return 1;
         }
         return sleep(c, champ.sleep, 1, champ.team_wait);
     }
     native::hit(solo_entry);
-    r[A10] = rd_word(c, champ.status) >> 1;
-    r[A8] = r[A10];
-    r[A1] = champ.entered + r[A10] * 48;
+    const auto player = rd_word(c, champ.status) >> 1;
+    r[A10] = player;
+    r[A8] = player;
+    r[A1] = champ.entered + player * 48;
     wr_long(c, r[A1], 0);
     r[A1] += 32;
     r[A2] = 0;
     wr_word(c, r[A1], 0);
-    save_register(c, r[A10]);
-    r[A10] = !r[A10];
-    if (!create(c, G::PCURSOR_PID, champ.cursor)) return 1;
-    r[A10] = restore_register(c);
-    save_register(c, r[A10]);
-    if (!submit_and_return(c, false, champ.solo_submit)) return 1;
-    r[A10] = restore_register(c);
-    return check_solo(c);
+    const bool direct_cursor = owns_process_frame(c) && can_create_process(c, champ.cursor);
+    if (!direct_cursor) save_register(c, player);
+    if (!create(c, G::PCURSOR_PID, champ.cursor, !player)) return 1;
+    r[A10] = direct_cursor ? player : restore_register(c);
+    if (direct_cursor) set_result_flags(c, player);
+
+    const auto score_player = r[A10];
+    const bool direct_initials = owns_process_frame(c) && can_create_process(c, champ.special);
+    if (!direct_initials) save_register(c, score_player);
+    if (!submit_and_continue(c, false, champ.solo_submit, score_player, 0)) return 1;
+    r[A10] = direct_initials ? score_player : restore_register(c);
+    if (direct_initials) set_result_flags(c, score_player);
+    return check_solo(c, r[A10]);
 }
 } // namespace
 
@@ -173,10 +189,7 @@ int start_champion_screen(gsp_t *c)
     wr_word(c, champ.state, c->r[A0]);
     if (!call_sound_word(c, 998)) return 1;
     c->r[A0] = 2;
-    {
-        Frame f(c);
-        rndrng0(c);
-    }
+    draw_zero_to(c, c->r[A0]);
     if (!call_sound_word(c, c->r[A0] + 15)) return 1;
     c->r[A11] = 5;
     c->r[A8] = 32;
@@ -239,12 +252,12 @@ bool register_champion_screen(const SymbolLookup &sym, std::string &error)
         {champ.entry, start_champion_screen},
         {s("DO_TAG_GAME"),
          [](gsp_t *c) {
-             submit_score(c, true);
+             submit_from_legacy_entry(c, true);
              return 1;
          }},
         {s("DO_BEATEN_GAME"),
          [](gsp_t *c) {
-             submit_score(c, false);
+             submit_from_legacy_entry(c, false);
              return 1;
          }},
         {champ.solo_wait, wait_solo},

@@ -1,5 +1,5 @@
 #include "../palette_fixture.h"
-#include "game/game.h"
+#include "game/ladder_logos.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include <algorithm>
@@ -8,7 +8,6 @@
 #include <cstring>
 #include <vector>
 namespace wwf::game {
-bool register_ladder_logos(const native::SymbolLookup &, std::string &);
 bool register_ladder_blocks(const native::SymbolLookup &, std::string &);
 } // namespace wwf::game
 int check_logo() {
@@ -87,10 +86,24 @@ int check_logo() {
                                palette_fixture::state(m) == wanted_palettes);
                   return 1;
                 }
+                std::copy(ram.begin(), ram.end(), m.ram.begin());
+                c = initial;
+                // The old entry leaves one discarded word on the process stack.
+                const auto process_word = (initial.r[12] - machine::kRamBase - 32) / 8;
+                std::copy_n(ram.begin() + process_word, 4, expected.begin() + process_word);
+                if (!game::setup_ladder_logos(&c, initial.r[2]) ||
+                    palette_fixture::state(m) != wanted_palettes || std::memcmp(c.r, initial.r, sizeof c.r) ||
+                    gsp_get_st(&c) != gsp_get_st(&initial) ||
+                    !std::equal(m.ram.begin() + sp - 64, m.ram.begin() + sp, ram.begin() + sp - 64) ||
+                    !palette_fixture::same_live_ram(m.ram, expected, initial.r[15])) {
+                  std::fprintf(stderr, "direct ladder logos status=%u rumble=%u opponents=%u belt=%u last=%u\n",
+                               pos, kind, n, belt, last);
+                  return 1;
+                }
                 ++count;
               }
   printf(
-      "%u complete calls match RAM, all blocks, palette queues and return PC\n",
+      "%u complete calls match both paths for RAM, blocks and palette queues\n",
       count);
   return 0;
 }

@@ -165,9 +165,7 @@ uint32_t resolve_table_sound(gsp_t *c, uint32_t sound)
     const auto row = effects.random_tables + (sound ^ 0x1000u) * 32;
     const auto list = gsp_ld(c, row, 1);
     const auto entries = list + c->fs[0];
-    c->r[SP] -= width;
-    const auto index = draw_zero_to(c, rd_word(c, list));
-    c->r[SP] += width;
+    const auto index = draw_zero_to(c, rd_word(c, list), width + 32);
     c->r[A2] = saved;
     set_result_flags(c, saved);
     return rd_word(c, entries + index * 16);
@@ -191,6 +189,17 @@ bool play_block_woosh(gsp_t *c)
 }
 
 bool play_sound_effect(gsp_t *c) { return play_effect(c, c->r[A3]); }
+
+bool play_sound_from_input_task(gsp_t *c, uint32_t sound)
+{
+    // Keep the original call frame when the diagnostic trap can observe it.
+    if (c->running_slice != GSP_DIRECT_TASK || c->r[A3] == 0x211) {
+        set_result_flags(c, sound);
+        return call_cpp<play_sound_effect>(c, {{A0, sound}});
+    }
+    c->r[A0] = sound;
+    return play_effect(c, 0);
+}
 
 bool play_table_sound(gsp_t *c)
 {

@@ -51,6 +51,7 @@ native::Probe p_fini("announce_rnd_winner: a finishing move"), p_announced("anno
     p_no_hits("announce_rnd_winner: no hits, game over"), p_two_round("announce_rnd_winner: two round award"),
     p_perfect("announce_rnd_winner: perfect"), p_match("announce_rnd_winner: match won"),
     p_last("announce_rnd_winner: the match's last round"), p_tip("announce_rnd_winner: a tip"),
+    p_direct_awards("round awards: granted directly"),
     p_next("announce_rnd_winner: next round"), p_dbox("announce_rnd_winner: dufus box held"),
     p_cpu_won("announce_rnd_winner: the computer won"), p_timer("announce_rnd_winner: timer redrawn"),
     p_live_pin("set_winner: a pinner"), p_live("set_winner: a live one"), p_bogus("set_winner: none alive"),
@@ -496,8 +497,13 @@ int last_round_wait(gsp_t *c);
 int round_awards(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call_cpp<quick_victory>(c) || !call_cpp<defeated_human>(c) ||
-        !call_cpp<comeback_victory>(c) || !call_cpp<accumulate_round>(c)) return 1;
+    if (owns_process_frame(c) && c->fs[1] == 32) {
+        native::hit(p_direct_awards);
+        grant_round_victory_awards(c, r[A10]);
+    } else if (!call_cpp<quick_victory>(c) || !call_cpp<defeated_human>(c) || !call_cpp<comeback_victory>(c)) {
+        return 1;
+    }
+    if (!call_cpp<accumulate_round>(c)) return 1;
     { const Frame frame(c); clear_speech_history(c); }
     if (!two(c, a.p1rounds) && !two(c, a.p2rounds)) return not_end(c);
     native::hit(p_last);

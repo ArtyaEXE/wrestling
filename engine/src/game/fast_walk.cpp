@@ -21,10 +21,9 @@ native::Probe active("fast walk: active"), blocked("fast walk: blocked"), starte
 int start(gsp_t *c) { return circle.restart(c); }
 int gate(gsp_t *c, uint32_t fighter)
 {
-    c->r[A0] = rd_word(c, fighter + P::WALK_FAST);
-    set_result_flags(c, c->r[A0]);
-    if (c->r[A0]) { native::hit(active); return start(c); }
-    if (gsp_sub(c, rd_word(c, fighter + P::PLYRMODE), P::MODE_NORMAL, 0)) {
+    const MoveInputCheck check(c);
+    if (check.read_word(fighter + P::WALK_FAST, A0)) { native::hit(active); return start(c); }
+    if (!check.equal(rd_word(c, fighter + P::PLYRMODE), P::MODE_NORMAL)) {
         native::hit(blocked);
         return start(c);
     }
@@ -35,27 +34,30 @@ bool begin_window(gsp_t *, uint32_t) { return true; }
 void flash(gsp_t *c, uint32_t fighter, bool on)
 {
     if (on) wr_word(c, fighter + P::OBJ_CONST, 0x0101);
+    const MoveInputCheck check(c);
     const auto control = rd_word(c, fighter + P::OBJ_CONTROL);
-    set_result_flags(c, control);
-    auto &result = c->r[A14];
-    result = (control & ~15u) | (on ? eq::display::M_CONNON : eq::sys::DMAWNZ);
-    c->z = result == 0;
+    const auto result = (control & ~15u) | (on ? eq::display::M_CONNON : eq::sys::DMAWNZ);
+    check.flags(control);
+    check.publish(A14, result);
+    check.zero_flag(result == 0);
     wr_word(c, fighter + P::OBJ_CONTROL, result);
 }
 bool doink(gsp_t *c, uint32_t fighter)
 {
-    c->r[A0] = gsp_sub(c, rd_word(c, fighter + P::WRESTLERNUM), 6, 0);
-    return c->z;
+    constexpr uint32_t doink_index = 6;
+    const MoveInputCheck check(c);
+    const auto wrestler = rd_word(c, fighter + P::WRESTLERNUM);
+    const bool is_doink = check.equal(wrestler, doink_index);
+    check.publish(A0, wrestler - doink_index);
+    return is_doink;
 }
 int finish(gsp_t *c, uint32_t fighter)
 {
-    if (gsp_sub(c, rd_word(c, fighter + P::PLYRMODE), P::MODE_NORMAL, 0)) return start(c);
+    if (!MoveInputCheck(c).equal(rd_word(c, fighter + P::PLYRMODE), P::MODE_NORMAL)) return start(c);
     wr_word(c, fighter + P::WALK_FAST, 15 * 60);
     const bool is_doink = doink(c, fighter);
     if (is_doink) { native::hit(clown); wr_long(c, fighter + P::OBJ_YVEL, 0x30000); }
-    c->r[A0] = is_doink ? 0x211 : 0x17e;
-    set_result_flags(c, c->r[A0]);
-    if (!call_cpp<add_voice>(c)) return 1;
+    if (!queue_voice_from_input_task(c, is_doink ? 0x211 : 0x17e)) return 1;
     flash(c, fighter, true);
     native::hit(started);
     return sleep(c, circle.prcslp, 3, wakes[first_off]);
@@ -63,9 +65,7 @@ int finish(gsp_t *c, uint32_t fighter)
 
 int play_honk(gsp_t *c, Phase next)
 {
-    c->r[A0] = 0xb2;
-    set_result_flags(c, c->r[A0]);
-    if (!call_cpp<play_sound_effect>(c)) return 1;
+    if (!play_sound_from_input_task(c, 0xb2)) return 1;
     native::hit(honk);
     return sleep(c, circle.prcslp, next == wait_end ? 5 : 18, wakes[next]);
 }
@@ -77,9 +77,8 @@ int after_flashes(gsp_t *c)
 int wait(gsp_t *c)
 {
     const auto fighter = resume_input_window(c).fighter;
-    c->r[A0] = rd_word(c, fighter + P::WALK_FAST);
-    set_result_flags(c, c->r[A0]);
-    if (c->r[A0]) return sleep(c, circle.prcslp, 5, wakes[wait_end]);
+    if (MoveInputCheck(c).read_word(fighter + P::WALK_FAST, A0))
+        return sleep(c, circle.prcslp, 5, wakes[wait_end]);
     flash(c, fighter, true);
     return sleep(c, circle.prcslp, 3, wakes[last_off]);
 }
@@ -94,7 +93,7 @@ bool register_fast_walk(const SymbolLookup &sym, std::string &error)
     const gsp_native_fn handlers[] = {
         [](gsp_t *c){ flash(c, resume_input_window(c).fighter, false); return sleep(c,circle.prcslp,3,wakes[second_on]); },
         [](gsp_t *c){ flash(c, resume_input_window(c).fighter, true); return sleep(c,circle.prcslp,3,wakes[second_off]); },
-        [](gsp_t *c){ flash(c, resume_input_window(c).fighter, false); set_result_flags(c,30); return sleep(c,circle.prcslp,30,wakes[after_flash]); },
+        [](gsp_t *c){ flash(c, resume_input_window(c).fighter, false); MoveInputCheck(c).flags(30); return sleep(c,circle.prcslp,30,wakes[after_flash]); },
         after_flashes, [](gsp_t *c){ return play_honk(c, third_honk); }, [](gsp_t *c){ return play_honk(c, wait_end); },
         wait, [](gsp_t *c){ flash(c, resume_input_window(c).fighter, false); native::hit(ended); return die(c,sucide); }
     };

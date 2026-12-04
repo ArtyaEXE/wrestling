@@ -18,48 +18,43 @@ native::Probe blocked("swirl: blocked"), frozen("swirl: frozen"), held("swirl: r
 
 int gate(gsp_t *c, const Swirl &m, uint32_t fighter)
 {
-    c->r[A0] = rd_word(c, fighter + P::GETUP_TIME);
-    set_result_flags(c, c->r[A0]);
-    return c->r[A0] ? m.sequence.restart(c) : m.sequence.listen(c);
-}
-uint32_t fighter_word(gsp_t *c, uint32_t fighter, uint32_t field)
-{
-    c->r[A14] = rd_word(c, fighter + field);
-    set_result_flags(c, c->r[A14]);
-    return c->r[A14];
+    const MoveInputCheck check(c);
+    return check.read_word(fighter + P::GETUP_TIME, A0) ? m.sequence.restart(c) : m.sequence.listen(c);
 }
 int finish(gsp_t *c, const Swirl &m, uint32_t fighter)
 {
-    auto &r = c->r;
-    r[A0] = rd_word(c, fighter + P::ANIMODE);
-    set_result_flags(c, r[A0]);
-    c->z = !(r[A0] & (1u << eq::anim::MODE_UNINT_BIT));
-    if (!c->z) { native::hit(blocked); return m.sequence.restart(c); }
-    r[A0] = rd_word(c, fighter + P::PLYRMODE);
-    if (!gsp_sub(c, r[A0], P::MODE_DEAD, 0)) { native::hit(blocked); return m.sequence.restart(c); }
-    if (!gsp_sub(c, r[A0], P::MODE_HEADHOLD, 0)) {
-        if (!call_cpp<stop_endless_sound>(c)) return 1;
-        if (fighter_word(c, fighter, P::IMMOBILIZE_TIME)) { native::hit(frozen); return m.sequence.restart(c); }
-        r[A0] = rd_long(c, fighter + P::WHOIHIT);
-        wr_word(c, r[A0] + P::DELAY_METER, 6 * 60);
-        wr_long(c, r[A13] + P::SPECIAL_DAMAGE_TIME, gsp_add(c, rd_long(c, pcnt), 20, 0));
-        wr_word(c, r[A13] + P::NEXT_DAMAGE, eq::damage::D_FLYKICK / 2);
-        r[A14] = flying_kick;
+    const MoveInputCheck check(c);
+    if (check.animation_locked(fighter)) { native::hit(blocked); return m.sequence.restart(c); }
+    const auto mode = rd_word(c, fighter + P::PLYRMODE);
+    check.publish(A0, mode);
+    if (check.equal(mode, P::MODE_DEAD)) { native::hit(blocked); return m.sequence.restart(c); }
+    if (check.equal(mode, P::MODE_HEADHOLD)) {
+        if (!stop_move_sound(c)) return 1;
+        if (check.read_word(fighter + P::IMMOBILIZE_TIME, A14)) { native::hit(frozen); return m.sequence.restart(c); }
+        const auto target = rd_long(c, fighter + P::WHOIHIT);
+        const Process task(c);
+        check.publish(A0, target);
+        wr_word(c, target + P::DELAY_METER, 6 * 60);
+        wr_long(c, task.base + P::SPECIAL_DAMAGE_TIME, check.add(rd_long(c, pcnt), 20));
+        wr_word(c, task.base + P::NEXT_DAMAGE, eq::damage::D_FLYKICK / 2);
+        check.publish(A14, flying_kick);
         wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, flying_kick);
-        if (gsp_sub(c, rd_word(c, r[A13] + P::PLYRMODE), P::MODE_DEAD, 0)) wr_word(c, r[A13] + P::PLYRMODE, P::MODE_INAIR);
+        if (!check.equal(rd_word(c, task.base + P::PLYRMODE), P::MODE_DEAD))
+            wr_word(c, task.base + P::PLYRMODE, P::MODE_INAIR);
         if (!play_move_sound(c, S::W_SHAWN, S::FLYKICK_T1) || !play_move_sound(c, S::W_SHAWN, S::FLYKICK_T2)) return 1;
         native::hit(knee);
         return sleep(c, m.sequence.prcslp, 5, launch);
     }
-    if (!gsp_sub(c, r[A0], P::MODE_HEADHELD, 0)) {
-        if (fighter_word(c, fighter, P::I_WILL_DIE) || fighter_word(c, fighter, P::IMMOBILIZE_TIME)) return m.sequence.restart(c);
+    if (check.equal(mode, P::MODE_HEADHELD)) {
+        if (check.read_word(fighter + P::I_WILL_DIE, A14) || check.read_word(fighter + P::IMMOBILIZE_TIME, A14))
+            return m.sequence.restart(c);
         native::hit(held);
-        if (!announce_hold_reversal(c) || !call_cpp<show_hold_reversal>(c)) return 1;
+        if (!announce_hold_reversal(c) || !show_move_reversal(c, fighter)) return 1;
         set_hold_target(c, fighter, P::WHOHITME);
     }
-    if (fighter_word(c, fighter, P::IMMOBILIZE_TIME)) { native::hit(frozen); return m.sequence.restart(c); }
-    if (!call_cpp<stop_endless_sound>(c)) return 1;
-    r[A14] = speedkick;
+    if (check.read_word(fighter + P::IMMOBILIZE_TIME, A14)) { native::hit(frozen); return m.sequence.restart(c); }
+    if (!stop_move_sound(c)) return 1;
+    check.publish(A14, speedkick);
     wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, speedkick);
     if (!play_move_sound(c, S::W_SHAWN, S::KICK_T1) || !play_move_sound(c, S::W_SHAWN, S::KICK_T2)) return 1;
     native::hit(normal);
@@ -67,9 +62,10 @@ int finish(gsp_t *c, const Swirl &m, uint32_t fighter)
 }
 int lift(gsp_t *c)
 {
-    c->r[A0] = 0x40000;
-    set_result_flags(c, c->r[A0]);
-    wr_long(c, c->r[A8] + P::OBJ_YVEL, c->r[A0]);
+    constexpr uint32_t upward_velocity = 0x40000;
+    const MoveInputCheck check(c);
+    check.flags(upward_velocity);
+    wr_long(c, resume_input_window(c).fighter + P::OBJ_YVEL, upward_velocity);
     return sleep(c, move.sequence.prcslp, 20, land);
 }
 }

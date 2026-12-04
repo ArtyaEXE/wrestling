@@ -249,6 +249,7 @@ bool start_fighter_animation(gsp_t *c, uint32_t wrestler, uint32_t script, Anima
                              LeapHeight *leap_height = nullptr);
 bool change_anim1(gsp_t *c);         // A0: the script
 bool change_anim1a(gsp_t *c);
+bool restart_animation_from_input_task(gsp_t *c, uint32_t fighter, uint32_t script);
 bool change_anim2(gsp_t *c);
 bool change_anim2a(gsp_t *c);
 bool is_move_handler(uint32_t address);
@@ -321,8 +322,8 @@ void disable_hit_check(gsp_t *c);
 bool check_running_hit(gsp_t *c);
 bool has_teammate(gsp_t *c, uint32_t wrestler, Teammates which);
 void bind_random(const Symbols &s);
-void rndrng0(gsp_t *c);
-uint32_t draw_zero_to(gsp_t *c, uint32_t maximum);
+// RAND mixes the original stack address into the result. The offset includes the draw's return word.
+uint32_t draw_zero_to(gsp_t *c, uint32_t maximum, uint32_t stack_offset_bits = 32);
 bool roll_chance(gsp_t *c, uint32_t per_thousand);
 uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude);
 void bind_image_change(const Symbols &s);

@@ -19,13 +19,13 @@ struct Process {
     {
         core.poke32(address, (core.peek32(address) & 0xffff0000u) | (value & 0xffffu));
     }
-    bool init(bool cpp)
+    bool init(bool cpp, bool free_play = false)
     {
         CoreConfig cfg;
         cfg.gen_dir = "../../xlat/gen";
         cfg.prog_dir = "../../xlat";
         cfg.img_dir = WWF_BENCH_IMAGES;
-        cfg.skip_selftest = cfg.free_play = false;
+        cfg.skip_selftest = cfg.free_play = free_play;
         cfg.natives = cpp;
         std::string error;
         return core.init(cfg, error);

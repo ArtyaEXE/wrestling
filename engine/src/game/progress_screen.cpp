@@ -72,10 +72,7 @@ Probe burst("CREATE_BITS: burst"), next_group("CREATE_BITS: new group height"), 
 
 uint32_t chip_random(gsp_t *c, uint32_t limit)
 {
-    Frame call_frame(c);
-    c->r[A0] = limit;
-    rndrng0(c);
-    return c->r[A0];
+    return draw_zero_to(c, limit);
 }
 } // namespace
 

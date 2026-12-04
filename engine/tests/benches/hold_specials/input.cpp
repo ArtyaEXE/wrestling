@@ -5,6 +5,7 @@ int check_input()
 {
     using namespace watcher_bench;
     Pair pair;
+    pair.verify_direct_wakes = true;
     if (!pair.init()) return 2;
     enum Case { holding, held, escaped, acquired, normal, diagonal, bad_start, extra_button, last_tick, late, pending, count };
     for (bool salt : {false, true}) for (unsigned side : {0u, 1u}) for (unsigned i = 0; i < count; ++i) {
@@ -37,6 +38,7 @@ int check_input()
         const int rc = pair.compare(name, side, i, finish + (success ? 121 : 2), register_hold_specials, inputs, expected);
         if (rc) return rc;
     }
-    std::printf("%u sequences, %u sleeps matched\n", pair.runs, pair.sleeps);
+    std::printf("%u sequences, %u legacy sleeps and %u direct runs matched\n",
+                pair.runs, pair.sleeps, pair.direct_runs);
     return 0;
 }

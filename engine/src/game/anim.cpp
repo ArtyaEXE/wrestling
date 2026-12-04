@@ -177,6 +177,12 @@ bool call_animation_effect(gsp_t *c, const AnimationCursor &anim,
     return call_cpp<Effect>(c, regs, 1, args...);
 }
 
+bool play_animation_bounce_sound(gsp_t *c, const AnimationCursor &anim)
+{
+    const AnimationEffectDepth depth(c, anim);
+    return call_mat_sound(c, MatSound::bounce);
+}
+
 // These effects take their argument in the track register and save the track on the guest stack.
 template <bool (*Effect)(gsp_t *)>
 bool call_animation_track_effect(gsp_t *c, const AnimationCursor &anim, uint32_t argument)
@@ -543,6 +549,7 @@ int finish_spin_slam(gsp_t *c)
 template<void (*F)(gsp_t *)> bool invoke_leaf(gsp_t *c) { F(c); return true; }
 
 template<bool (*F)(gsp_t *)> bool invoke_callback(gsp_t *c) { return call_cpp<F>(c); }
+template<MatSound Sound> bool invoke_mat_sound(gsp_t *c) { return call_mat_sound(c, Sound); }
 
 // 30 (code): calls code (A10 kept on the stack meanwhile); on from the saved pc.
 bool ani_code(gsp_t *c, AnimationCursor &anim)
@@ -728,7 +735,7 @@ bool ani_waithitgnd(gsp_t *c, AnimationCursor &anim)
         c->r[A2] = distance;
         if (s32(distance) >= 0) {
             c->r[A0] = held;
-            return call_animation_effect<play_small_bounce>(c, anim);
+            return play_animation_bounce_sound(c, anim);
         }
     }
     const auto y = rd_word(c, anim.wrestler + P::OBJ_YPOSINT);
@@ -737,7 +744,7 @@ bool ani_waithitgnd(gsp_t *c, AnimationCursor &anim)
     c->r[A1] = ground;
     gsp_sub(c, y, ground, 0);
     if (s32(y) > s32(ground)) return wait_one_tick(c, anim);
-    return call_animation_effect<play_small_bounce>(c, anim);
+    return play_animation_bounce_sound(c, anim);
 }
 // 21 (x, y, z): moved by an offset (x by the facing; the scroll follows y).
 bool ani_offset(gsp_t *c, AnimationCursor &anim)
@@ -2321,7 +2328,7 @@ bool ani_waithitgnd2(gsp_t *c, AnimationCursor &anim)
     const auto height = gsp_sll(c, ground, 16);
     c->r[A2] = height;
     wr_long(c, write_base + P::OBJ_YPOS, height);
-    if (!call_animation_effect<play_small_bounce>(c, anim)) return false;
+    if (!play_animation_bounce_sound(c, anim)) return false;
     anim.pc = gsp_add(c, anim.pc, 16, 0);
     c->r[A14] = anim.pc;
     return true;
@@ -2352,7 +2359,7 @@ bool ani_waithitany(gsp_t *c, AnimationCursor &anim)
     c->r[A0] = y;
     c->r[A1] = ground;
     gsp_sub(c, y, ground, 0);
-    if (s32(y) <= s32(ground)) return call_animation_effect<play_small_bounce>(c, anim);
+    if (s32(y) <= s32(ground)) return play_animation_bounce_sound(c, anim);
 
     const auto mode = rd_word(c, anim.wrestler + P::ANIMODE);
     const bool stalled = !(mode & N::MODE_STATUS);
@@ -2642,6 +2649,19 @@ bool animate_wrestler1(gsp_t *c) { return animate_one(c, P::ANIMODE); }
 bool animate_wrestler2(gsp_t *c) { return animate_one(c, P::ANIMODE2); }
 bool change_anim1(gsp_t *c) { return begin_animation(c, c->r[A13], P::ANIMODE, c->r[A0], AnimationStart::if_changed, 0); }
 bool change_anim1a(gsp_t *c) { return begin_animation(c, c->r[A13], P::ANIMODE, c->r[A0], AnimationStart::restart, 0); }
+bool restart_animation_from_input_task(gsp_t *c, uint32_t fighter, uint32_t script)
+{
+    if (c->running_slice == GSP_DIRECT_TASK)
+        return start_fighter_animation(c, fighter, script, AnimationStart::restart);
+
+    // The original SWAP makes the fighter the current process for change_anim1a.
+    c->r[A8] = c->r[A13];
+    c->r[A13] = fighter;
+    set_result_flags(c, c->r[A0] = script);
+    if (!call_cpp<change_anim1a>(c)) return false;
+    std::swap(c->r[A13], c->r[A8]);
+    return true;
+}
 bool change_anim2(gsp_t *c) { return begin_animation(c, c->r[A13], P::ANIMODE2, c->r[A0], AnimationStart::if_changed, 0); }
 bool change_anim2a(gsp_t *c) { return begin_animation(c, c->r[A13], P::ANIMODE2, c->r[A0], AnimationStart::restart, 0); }
 
@@ -2721,7 +2741,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"create_impact_salt", invoke_callback<request_impact<ImpactKind::salt>>},
         {"create_impact_flykick", invoke_callback<request_impact<ImpactKind::flying_kick>>},
         {"create_bucket_salt", invoke_callback<request_salt_bucket>},
-        {"HIT_THE_MAT", invoke_callback<play_heavy_landing>}, {"WALK_SOUND", invoke_callback<play_walking_step>},
+        {"HIT_THE_MAT", invoke_mat_sound<MatSound::heavy_landing>}, {"WALK_SOUND", invoke_mat_sound<MatSound::walk>},
         {"CALL_SPECIAL_MOVE", invoke_callback<move_comment<MoveComment::special>>},
         {"CALL_THROWN_OUT", invoke_callback<move_comment<MoveComment::thrown_out>>},
         {"CALL_OTHER_AVERAGE", invoke_callback<move_comment<MoveComment::other_average>>},
@@ -2738,7 +2758,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"DO_CROWD_CHEER", invoke_callback<cheer_everyone>},
         {"DO_BLOCKED", invoke_callback<play_block_voice>},
         {"DO_FLAME_SND", invoke_callback<play_flame_sound>, entry<play_flame_sound>},
-        {"SMALL_RUN", invoke_callback<play_running_step>}, {"SMALL_BOUNCE", invoke_callback<play_small_bounce>},
+        {"SMALL_RUN", invoke_mat_sound<MatSound::run>}, {"SMALL_BOUNCE", invoke_mat_sound<MatSound::bounce>},
         {"__blk373#ok2", invoke_callback<prepare_flung_run>, entry<prepare_flung_run>},
         {"__blk373#x_flip", invoke_callback<flip_flung_facing>, entry<flip_flung_facing>},
         {"set_tbukl_airmode", invoke_callback<set_air_mode>, entry<set_air_mode>},

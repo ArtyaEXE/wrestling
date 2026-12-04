@@ -63,9 +63,9 @@ void bind_endless_sound(const Symbols &s)
     endless = {s("ENDLESS_SOUND"),s("WHICH_CHANNEL")};
 }
 
-bool stop_endless_sound(gsp_t *c)
+namespace {
+bool clear_endless_channel(gsp_t *c, bool direct)
 {
-    for (auto reg : {A0, A1, A3, A14}) gsp_push(c, c->r[reg]);
     c->r[A0] = observed(c, rd_word(c, endless.number));
     if (c->r[A0]) {
         native::hit(stopped);
@@ -75,14 +75,57 @@ bool stop_endless_sound(gsp_t *c)
         c->r[A0] = rd_long(c, c->r[A14] + 32);
         wr_long(c, c->r[A0], 0);
         c->r[A14] += 64;
-        if (!call_sound_word(c, observed(c, rd_word(c, c->r[A14])))) return false;
+        const auto command = observed(c, rd_word(c, c->r[A14]));
+        if (!(direct ? send_sound_word(c, command) : call_sound_word(c, command))) return false;
         c->r[A3] = 0;
         c->z = 1;
         wr_word(c, endless.number, 0);
     } else {
         native::hit(quiet);
     }
+    return true;
+}
+}
+
+bool stop_endless_sound(gsp_t *c)
+{
+    for (auto reg : {A0, A1, A3, A14}) gsp_push(c, c->r[reg]);
+    if (!clear_endless_channel(c, false)) return false;
     for (auto reg : {A14, A3, A1, A0}) c->r[reg] = gsp_pop(c);
+    return true;
+}
+
+bool stop_generated_endless_sound(gsp_t *c)
+{
+    if (c->running_slice != GSP_DIRECT_TASK || c->trace || c->block_profile) return call_cpp<stop_endless_sound>(c);
+
+    auto &r = c->r;
+    const auto a0 = r[A0], a1 = r[A1], a3 = r[A3], a14 = r[A14];
+    if (!clear_endless_channel(c, true)) return false;
+    r[A0] = a0;
+    r[A1] = a1;
+    r[A3] = a3;
+    r[A14] = a14;
+    return true;
+}
+
+bool stop_move_sound(gsp_t *c)
+{
+    if (c->running_slice != GSP_DIRECT_TASK) return call_cpp<stop_endless_sound>(c);
+
+    const auto active_channel = rd_word(c, endless.number);
+    if (!active_channel) {
+        native::hit(quiet);
+        return true;
+    }
+    native::hit(stopped);
+    const auto channel = endless.channels + (active_channel - 1) * 128;
+    wr_long(c, rd_long(c, channel), 0);
+    wr_long(c, rd_long(c, channel + 32), 0);
+    const auto saved_a3 = c->r[A3];
+    if (!send_sound_word(c, rd_word(c, channel + 64))) return false;
+    c->r[A3] = saved_a3;
+    wr_word(c, endless.number, 0);
     return true;
 }
 
@@ -91,8 +134,7 @@ bool play_crowd_response(gsp_t *c)
 {
     auto &r = c->r;
     for (int reg : {A0,A1,A3,A5}) gsp_push(c,c->r[reg]);
-    r[A0] = rd_word(c, r[A3] - 16);
-    { Frame draw(c); rndrng0(c); }
+    draw_zero_to(c, rd_word(c, r[A3] - 16));
     r[A4] = gsp_add(c, r[A0] * 64, r[A3], 0);
     r[A0] = observed(c, rd_word(c, crowd.flag));
     if (!r[A0]) {
@@ -266,11 +308,27 @@ bool add_voice_if_silent(gsp_t *c)
     return true;
 }
 
+bool queue_voice_from_input_task(gsp_t *c, uint32_t clip)
+{
+    if (c->running_slice != GSP_DIRECT_TASK) {
+        set_result_flags(c, clip);
+        return call_cpp<add_voice>(c, {{A0, clip}});
+    }
+    if (clip > max_clip || (clip & 0x80000000u)) {
+        native::hit(invalid_clip);
+        return true;
+    }
+    const auto slot = rd_long(c, queue.write);
+    wr_word(c, slot, clip);
+    const auto next = slot + 16;
+    if (next == queue.end) native::hit(final_slot);
+    wr_long(c, queue.write, next == queue.end ? queue.first : next);
+    return true;
+}
+
 bool announce_rope_bounce(gsp_t *c)
 {
-    c->r[A0] = 10;
-    { Frame draw(c); rndrng0(c); }
-    if (observed(c, c->r[A0])) return true;
+    if (observed(c, draw_zero_to(c, 10))) return true;
     native::hit(rope_clip);
     c->r[A0] = observed(c, eq::sound::INTO_THE_ROPES);
     return call_cpp<add_voice_if_silent>(c);
@@ -289,8 +347,7 @@ void pick_speech(gsp_t *c, bool remember)
 {
     auto &r = c->r;
     r[A3] = rd_word(c, r[A2] - 16);
-    r[A0] = rd_word(c, r[A2] - 32);
-    { Frame draw(c); rndrng0(c); }
+    draw_zero_to(c, rd_word(c, r[A2] - 32));
     if (remember) wr_word(c, speech.first_choice, r[A0]);
     const auto row_offset = unsigned_product(r[A0], r[A3], c->fs[1]);
     r[A0] = static_cast<uint32_t>(row_offset >> 32);
@@ -429,9 +486,7 @@ bool reversal_voice(gsp_t *c)
 int get_up_voice(gsp_t *c)
 {
     auto &r = c->r;
-    r[A0] = 2;
-    { Frame frame(c); rndrng0(c); }
-    if (r[A0]) r[A0] += 156;
+    if (draw_zero_to(c, 2)) r[A0] += 156;
     else {
         r[A5] = r[A9];
         if (!call_cpp<personal_speech>(c, {{A0, eq::sound::GIDDUP_MODE}})) return 1;

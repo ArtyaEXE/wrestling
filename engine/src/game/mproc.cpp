@@ -445,11 +445,16 @@ int resume_process_tick(gsp_t *c)
 }
 } // namespace
 
+bool owns_process_frame(gsp_t *c)
+{
+    const auto &frame = machine::machine_of(c)->process_frame;
+    return frame.owns_queue() && c->r[SP] == frame.return_slot;
+}
+
 bool publish_task_yield(gsp_t *c, TaskExit kind, uint32_t legacy_target, uint32_t wake)
 {
-    auto &frame = machine::machine_of(c)->process_frame;
-    if (!frame.owns_queue() || c->r[SP] != frame.return_slot || legacy_target != lifecycle_entry(kind)) return false;
-    frame.yielded = TaskYield{kind, wake};
+    if (!owns_process_frame(c) || legacy_target != lifecycle_entry(kind)) return false;
+    machine::machine_of(c)->process_frame.yielded = TaskYield{kind, wake};
     return true;
 }
 
@@ -598,13 +603,25 @@ bool create_special_process(gsp_t *c) { return allocate_process(c, Allocation::s
 
 bool create_process(gsp_t *c) { return allocate_process(c, Allocation::after); }
 
+bool can_create_process(gsp_t *c, uint32_t start)
+{
+    return start >= eq::sys::ROM && rd_long(c, lists.free);
+}
+
 bool create(gsp_t *c, uint32_t id, uint32_t start)
 {
     c->r[A1] = id;
     c->r[A7] = start;
-    if (start >= eq::sys::ROM && rd_long(c, lists.free)) return create_process(c);
+    if (can_create_process(c, start)) return create_process(c);
     // The allocator's diagnostic path reads the caller frame.
     return call_cpp<create_process>(c);
+}
+
+bool create(gsp_t *c, uint32_t id, uint32_t start, uint32_t argument)
+{
+    // The child inherits the caller's A10 process local as its argument.
+    c->r[A10] = argument;
+    return create(c, id, start);
 }
 
 namespace {

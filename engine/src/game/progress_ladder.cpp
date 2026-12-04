@@ -75,10 +75,7 @@ void shuffle(gsp_t *c)
     r[A10] = 7;
     do {
         r[A0] = r[A10];
-        {
-            const Frame f(c);
-            rndrng0(c);
-        }
+        draw_zero_to(c, r[A0]);
         r[A3] = gsp_add(c, r[A0] << 3, r[A2], 0);
         r[A14] = gsp_sext(gsp_rd(c, r[A2], 8), 8);
         gsp_wr(c, r[A2], 8, gsp_rd(c, r[A3], 8));
@@ -170,10 +167,7 @@ void choose_available_wrestler(gsp_t *c)
 {
     auto &r = c->r;
     r[A0] = gsp_sub(c, 7, r[A8], 0);
-    {
-        const Frame f(c);
-        rndrng0(c);
-    }
+    draw_zero_to(c, r[A0]);
     r[A0] = gsp_add(c, r[A0], 1, 0);
     r[A14] = 0xFFFFFFFFu;
     do {

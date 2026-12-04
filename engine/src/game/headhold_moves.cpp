@@ -126,13 +126,13 @@ int await_mode(gsp_t *c, const Hold &move) { return sleep(c, prcslp, 1, move.wak
 
 int arm(gsp_t *c, const Hold &move, uint32_t fighter)
 {
-    if (move.check_getup) {
-        c->r[A0] = rd_word(c, fighter + P::GETUP_TIME);
-        set_result_flags(c, c->r[A0]);
-        if (c->r[A0]) { native::hit(getup); return await_mode(c, move); }
+    const MoveInputCheck check(c);
+    if (move.check_getup && check.read_word(fighter + P::GETUP_TIME, A0)) {
+        native::hit(getup);
+        return await_mode(c, move);
     }
-    auto mode = rd_word(c, fighter + P::PLYRMODE);
-    if (gsp_sub(c, mode, P::MODE_HEADHOLD, 0) && gsp_sub(c, mode, P::MODE_HEADHELD, 0)) {
+    const auto mode = rd_word(c, fighter + P::PLYRMODE);
+    if (!check.equal(mode, P::MODE_HEADHOLD) && !check.equal(mode, P::MODE_HEADHELD)) {
         native::hit(no_hold);
         return await_mode(c, move);
     }
@@ -148,44 +148,39 @@ bool sound(gsp_t *c, const Hold &move)
 
 int finish(gsp_t *c, const Hold &move, uint32_t fighter)
 {
-    auto &r = c->r;
-    r[A0] = rd_word(c, fighter + P::PLYRMODE);
-    const bool held = gsp_sub(c, r[A0], P::MODE_HEADHOLD, 0) != 0;
+    const MoveInputCheck check(c);
+    const auto mode = rd_word(c, fighter + P::PLYRMODE);
+    check.publish(A0, mode);
+    const bool held = !check.equal(mode, P::MODE_HEADHOLD);
     if (held) {
-        if (gsp_sub(c, r[A0], P::MODE_HEADHELD, 0)) { native::hit(no_hold); return await_mode(c, move); }
-        r[A14] = rd_word(c, fighter + P::I_WILL_DIE);
-        set_result_flags(c, r[A14]);
-        if (r[A14]) { native::hit(dead); return await_mode(c, move); }
+        if (!check.equal(mode, P::MODE_HEADHELD)) { native::hit(no_hold); return await_mode(c, move); }
+        if (check.read_word(fighter + P::I_WILL_DIE, A14)) { native::hit(dead); return await_mode(c, move); }
     }
-    r[A14] = rd_word(c, fighter + P::IMMOBILIZE_TIME);
-    set_result_flags(c, r[A14]);
-    if (r[A14]) { native::hit(frozen); return await_mode(c, move); }
+    if (check.read_word(fighter + P::IMMOBILIZE_TIME, A14)) { native::hit(frozen); return await_mode(c, move); }
     if (held) {
         native::hit(counter);
-        if (!announce_hold_reversal(c) || !call_cpp<show_hold_reversal>(c)) return 1;
+        if (!announce_hold_reversal(c) || !show_move_reversal(c, fighter)) return 1;
     } else {
         native::hit(attack);
-        if (move.bonus >= 0) {
-            r[A10] = move.bonus;
-            if (!create(c, move.message_pid, bonus_message)) return 1;
-        }
+        if (move.bonus >= 0 && !create(c, move.message_pid, bonus_message, move.bonus)) return 1;
     }
     const auto source = held ? P::WHOHITME : P::WHOIHIT;
-    r[A0] = set_hold_target(c, fighter, source);
-    set_result_flags(c, r[A0]);
+    const auto target = set_hold_target(c, fighter, source);
+    check.publish(A0, target);
+    check.flags(target);
     const auto animation = held && move.reversed ? move.reversed : move.animation;
     if (move.style == Style::role_animation) {
-        r[A1] = animation;
-        set_result_flags(c, animation);
+        check.publish(A1, animation);
+        check.flags(animation);
     }
-    r[A14] = move.freeze;
-    wr_word(c, r[A0] + P::IMMOBILIZE_TIME, move.freeze);
+    check.publish(A14, move.freeze);
+    wr_word(c, target + P::IMMOBILIZE_TIME, move.freeze);
     if (move.style == Style::role_animation) wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, animation);
-    if (!call_cpp<stop_endless_sound>(c)) return 1;
+    if (!stop_move_sound(c)) return 1;
     if (move.style == Style::sound_first && !sound(c, move)) return 1;
     if (move.style != Style::role_animation) {
-        r[move.animation_register] = animation;
-        set_result_flags(c, animation);
+        check.publish(move.animation_register, animation);
+        check.flags(animation);
         wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, animation);
     }
     if (move.style != Style::sound_first && !sound(c, move)) return 1;
@@ -209,7 +204,7 @@ int input(gsp_t *c, const Hold &move, Wake step)
     if (step == button) return finish(c, move, window.fighter);
     if (step == first) {
         publish_input_window(c, 60);
-        set_result_flags(c, 60);
+        MoveInputCheck(c).flags(60);
     }
     return sleep(c, prcslp, 1, move.wakes[step + 1]);
 }
@@ -240,11 +235,12 @@ bool bind_moves(const Symbols &s, std::index_sequence<I...>) { return (bind<I>(s
 
 uint32_t set_hold_target(gsp_t *c, uint32_t fighter, uint32_t source)
 {
+    const MoveInputCheck check(c);
     const auto previous = rd_word(c, fighter + P::STATUS_FLAGS);
     const auto flags = previous | P::M_SMART_ATTACK;
-    set_result_flags(c, previous);
-    c->z = 0;
-    c->r[A14] = flags;
+    check.flags(previous);
+    check.zero_flag(false);
+    check.publish(A14, flags);
     wr_word(c, fighter + P::STATUS_FLAGS, flags);
     const auto target = rd_long(c, fighter + source);
     wr_long(c, fighter + P::SMART_TARGET, target);

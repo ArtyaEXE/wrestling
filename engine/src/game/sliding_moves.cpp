@@ -24,35 +24,31 @@ native::Probe blocked("slide: fighter mode"), locked("slide: uninterruptible"), 
 int gate(gsp_t *c, const Slide &move, uint32_t) { return move.sequence.listen(c); }
 int finish(gsp_t *c, const Slide &move, uint32_t fighter)
 {
-    auto &r = c->r;
+    const MoveInputCheck check(c);
     const auto mode = rd_word(c, fighter + P::PLYRMODE);
     for (const auto blocked_mode : {P::MODE_HEADHELD, P::MODE_HEADHOLD, P::MODE_ONGROUND, P::MODE_DEAD}) {
-        if (!gsp_sub(c, mode, blocked_mode, 0)) {
+        if (check.equal(mode, blocked_mode)) {
             native::hit(blocked);
             return move.sequence.restart(c);
         }
     }
-    r[A0] = rd_word(c, fighter + P::ANIMODE);
-    set_result_flags(c, r[A0]);
-    c->z = !(r[A0] & (1u << eq::anim::MODE_UNINT_BIT));
-    if (!c->z) { native::hit(locked); return move.sequence.restart(c); }
-    r[A0] = rd_word(c, fighter + P::GETUP_TIME);
-    set_result_flags(c, r[A0]);
-    if (r[A0]) { native::hit(getting_up); return move.sequence.restart(c); }
+    if (check.animation_locked(fighter)) { native::hit(locked); return move.sequence.restart(c); }
+    if (check.read_word(fighter + P::GETUP_TIME, A0)) { native::hit(getting_up); return move.sequence.restart(c); }
 
-    r[A0] = opponent_mode(c, fighter);
-    if (move.reject_ground && !gsp_sub(c, r[A0], P::MODE_ONGROUND, 0)) {
+    const auto opponent = opponent_mode(c, fighter);
+    check.publish(A0, opponent);
+    if (move.reject_ground && check.equal(opponent, P::MODE_ONGROUND)) {
         native::hit(down);
         return gate(c, move, fighter);
     }
-    if (!gsp_sub(c, r[A0], P::MODE_DEAD, 0)) { native::hit(dead); return gate(c, move, fighter); }
+    if (check.equal(opponent, P::MODE_DEAD)) { native::hit(dead); return gate(c, move, fighter); }
     const bool ignored_direction = moving_away_from_opponent(c, fighter);
-    c->z = r[A13] == 0;
+    check.zero_flag(Process(c).base == 0);
     if (ignored_direction) { native::hit(ignored); return gate(c, move, fighter); }
     if (!play_move_sound(c, move.wrestler, move.sound1) || !play_move_sound(c, move.wrestler, move.sound2)) return 1;
-    r[A14] = move.animation;
-    set_result_flags(c, r[A14]);
-    wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, r[A14]);
+    check.publish(A14, move.animation);
+    check.flags(move.animation);
+    wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, move.animation);
     native::hit(queued);
     return move.sequence.recover(c, 20);
 }

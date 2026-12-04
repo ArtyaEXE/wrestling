@@ -288,13 +288,13 @@ int first_attack(gsp_t *c)
 }
 
 // DO_REVERSAL_MESS (a8 the wrestler): the award, the announcer, and the plate's process.
-bool reversal(gsp_t *c)
+bool reversal(gsp_t *c, uint32_t fighter)
 {
     auto &r = c->r;
     native::hit(p_reversal);
-    if (!credit_wrestler(c, r[A8], G::REVERSAL_AWD, AwardScope::round)) return false;
+    if (!credit_wrestler(c, fighter, G::REVERSAL_AWD, AwardScope::round)) return false;
     if (!call_cpp<add_voice>(c, {{A0, 0x15C}})) return false;
-    r[A9] = rd_word(c, r[A8] + P::PLYR_SIDE);
+    r[A9] = rd_word(c, fighter + P::PLYR_SIDE);
     return create(c, G::MESSAGE_PID, a.reversal_message);
 }
 
@@ -727,7 +727,13 @@ void bind_combo_message(const Symbols &s)
     a.bad_audit = s("BAD_AUD");
 }
 
-bool show_hold_reversal(gsp_t *c) { return reversal(c); }
+bool show_hold_reversal(gsp_t *c) { return reversal(c, c->r[A8]); }
+
+bool show_move_reversal(gsp_t *c, uint32_t fighter)
+{
+    if (c->running_slice == GSP_DIRECT_TASK && can_create_process(c, a.reversal_message)) return reversal(c, fighter);
+    return call_cpp<show_hold_reversal>(c);
+}
 
 void bind_reversal_message(const Symbols &s)
 {

@@ -45,5 +45,48 @@ int check_ranges()
                 }
             }
         }
+
+    unsigned explicit_draws = 0;
+    for (unsigned offset : {32u, 48u, 64u, 160u})
+        for (unsigned width : {16u, 31u, 32u})
+            for (unsigned maximum : {0u, 7u, 0x80000000u, ~0u}) {
+                const auto start = eq::sys::STCKST;
+                const auto seed = 0x6d9b4173u;
+                for (auto *m : {&a,&b}) {
+                    auto &c = m->cpu;
+                    gsp_ram = m->ram.data();
+                    gsp_set_st(&c, 0x30);
+                    c.fs[1] = width;
+                    c.r[SP] = start;
+                    c.r[A0] = maximum;
+                    wr_long(&c, m->symbol("RAND"), seed);
+                    m->hcount_seed = 31;
+                }
+                // The original already has the preceding words below SP when the CALL adds its own.
+                gsp_native_clear();
+                gsp_ram = a.ram.data();
+                a.cpu.r[SP] -= offset - 32;
+                if (!call(&a.cpu, a.symbol("RNDRNG0")) || a.cpu.r[SP] != start - (offset - 32)) return 2;
+                a.cpu.r[SP] = start;
+
+                const auto entry = b.cpu;
+                gsp_ram = b.ram.data();
+                if (draw_zero_to(&b.cpu, maximum, offset) != a.cpu.r[A0] || !machine_comparison::same(a,b)) {
+                    std::fprintf(stderr, "explicit RNDRNG0 offset %u width %u maximum %08x\n", offset, width, maximum);
+                    return 1;
+                }
+                const auto rand = b.symbol("RAND");
+                const auto expected_seed = rd_long(&b.cpu, rand);
+                const auto successful = b.cpu;
+                b.cpu = entry;
+                wr_long(&b.cpu, rand, seed);
+                b.hcount_seed = 31;
+                draw_zero_to(&b.cpu, maximum, offset + 32);
+                if (rd_long(&b.cpu, rand) == expected_seed) return 1;
+                b.cpu = successful;
+                wr_long(&b.cpu, rand, expected_seed);
+                ++explicit_draws;
+            }
+    std::printf("%u explicit RNG offsets matched; each wrong offset changed the seed\n", explicit_draws);
     return 0;
 }

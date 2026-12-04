@@ -29,6 +29,13 @@ int check_match_type()
                             wr_long(&c, sym("CURRENT_LADDER"), match);
                             const auto entry = sym(routine);
                             if (m == &port && !register_ladder_match(sym, error)) return 2;
+                            if (m == &port && width == 32) {
+                                const auto position = read_ladder_position(&c);
+                                const bool final = final_ladder_match(position);
+                                const bool handicap = eight_on_one(position);
+                                if (final != (match == last) || handicap != (belt != 0 && match == last) ||
+                                    gsp_get_st(&c) != flags || c.r[A14] != 0x1234abcd + A14) return 1;
+                            }
                             if (!gsp_call(&c, entry)) return m == &port ? 1 : 2;
                             if (m == &port && !gsp_native_find(entry)->calls) return 2;
                         }

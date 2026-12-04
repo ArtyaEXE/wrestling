@@ -108,6 +108,18 @@ bool quick_victory(gsp_t *c)
     return true;
 }
 
+void grant_round_victory_awards(gsp_t *c, uint32_t wrestler)
+{
+    const auto time = rd_long(c, awards.clock);
+    if ((time & 15) * 10 + (time >> 16) > 69)
+        grant_award(c, wrestler, G::QUICK_AWD, AwardScope::round);
+    const bool right = gsp_rd(c, wrestler + eq::plyr::PLYR_SIDE, 8) != 0;
+    if (rd_word(c, awards.status) & (right ? 1 : 2))
+        grant_award(c, wrestler, G::DFT_HUMAN_AWD, AwardScope::round);
+    if (rd_long(c, awards.comeback + 32 * right))
+        grant_award(c, wrestler, G::COMEBACK_AWD, AwardScope::round);
+}
+
 bool defeated_human(gsp_t *c)
 {
     save_register(c, c->r[A9]);

@@ -15,6 +15,7 @@ int check_input()
 {
     using namespace watcher_bench;
     Pair pair;
+    pair.verify_direct_wakes = true;
     if (!pair.init()) return 2;
     constexpr unsigned circle[] = {G::J_UP,G::J_UP_TOWARD,G::J_TOWARD,G::J_DOWN_TOWARD,
         G::J_DOWN,G::J_DOWN_AWAY,G::J_AWAY,G::J_UP_AWAY};
@@ -45,6 +46,7 @@ int check_input()
         const int rc = pair.compare("std_taunt", id & 1, i, finish + 1, bind, inputs, expected, true);
         if (rc || exited != (accept || i == drone)) return rc ? rc : 2;
     }
-    std::printf("%u sequences, %u boundaries matched\n", pair.runs, pair.sleeps);
+    std::printf("%u sequences, %u legacy boundaries and %u direct runs matched\n",
+                pair.runs, pair.sleeps, pair.direct_runs);
     return 0;
 }

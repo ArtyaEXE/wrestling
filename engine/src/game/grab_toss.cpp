@@ -65,53 +65,53 @@ int listen(gsp_t *c, const Toss &move)
 
 int finish(gsp_t *c, const Toss &move, uint32_t fighter)
 {
-    auto &r = c->r;
-    r[A0] = rd_word(c, fighter + P::ANIMODE);
-    set_result_flags(c, r[A0]);
-    c->z = !(r[A0] & (1u << eq::anim::MODE_UNINT_BIT));
-    if (!c->z) { native::hit(locked); return listen(c, move); }
+    const MoveInputCheck check(c);
+    if (check.animation_locked(fighter)) { native::hit(locked); return listen(c, move); }
     const auto mode = rd_word(c, fighter + P::PLYRMODE);
-    if (!gsp_sub(c, mode, P::MODE_HEADHOLD, 0)) { native::hit(holding); return start(c, move); }
+    if (check.equal(mode, P::MODE_HEADHOLD)) { native::hit(holding); return start(c, move); }
 
-    const auto process = r[A13];
-    const auto mode_of_opponent = r[A0] = opponent_mode(c, fighter);
-    if (!gsp_sub(c, mode_of_opponent, P::MODE_ONGROUND, 0) || !gsp_sub(c, mode_of_opponent, P::MODE_DEAD, 0)) {
+    const auto process = Process(c).base;
+    const auto mode_of_opponent = opponent_mode(c, fighter);
+    check.publish(A0, mode_of_opponent);
+    if (check.equal(mode_of_opponent, P::MODE_ONGROUND) || check.equal(mode_of_opponent, P::MODE_DEAD)) {
         native::hit(blocked);
         return listen(c, move);
     }
-    bool airborne = !gsp_sub(c, mode_of_opponent, P::MODE_INAIR, 0) || !gsp_sub(c, mode_of_opponent, P::MODE_INAIR2, 0);
+    bool airborne = check.equal(mode_of_opponent, P::MODE_INAIR) || check.equal(mode_of_opponent, P::MODE_INAIR2);
     if (airborne) {
         native::hit(air);
     } else {
         if (move.style == Style::razor) {
             native::hit(stop_loop);
-            if (!call_cpp<stop_endless_sound>(c)) return 1;
+            if (!stop_move_sound(c)) return 1;
         }
-        const auto opponent = r[A0] = opponent_process(c, fighter);
+        const auto opponent = opponent_process(c, fighter);
+        check.publish(A0, opponent);
         const auto attack = rd_word(c, opponent + P::ATTACK_TYPE);
-        airborne = !gsp_sub(c, attack, eq::damage::AT_LEAPING, 0);
+        airborne = check.equal(attack, eq::damage::AT_LEAPING);
         if (airborne) native::hit(leaping);
         else {
-            gsp_sub(c, rd_word(c, fighter + P::CLOSEST_DIST), move.distance, 0);
-            if (!(c->n ^ c->v) && !c->z) { native::hit(too_far); return listen(c, move); }
+            const auto distance = static_cast<int32_t>(rd_word(c, fighter + P::CLOSEST_DIST));
+            if (check.beyond(distance, move.distance)) { native::hit(too_far); return listen(c, move); }
             native::hit(ground);
         }
     }
     const auto &animations = move.animations[airborne];
     auto animation = animations[0];
     if (animations[1]) {
-        r[A14] = rd_word(c, process + P::FACING_DIR);
-        if (!(r[A14] & (1u << G::MOVE_UP_BIT))) animation = animations[1];
+        const auto facing = rd_word(c, process + P::FACING_DIR);
+        check.publish(A14, facing);
+        if (!(facing & (1u << G::MOVE_UP_BIT))) animation = animations[1];
     }
-    if (move.style == Style::bam) r[A14] = animation;
+    if (move.style == Style::bam) check.publish(A14, animation);
     wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, animation);
     if (!play_move_sound(c, move.wrestler, move.sound1) || !play_move_sound(c, move.wrestler, move.sound2)) return 1;
     if (move.style == Style::taker) {
         native::hit(detach);
         wr_long(c, fighter + P::ATTACH_PROC, 0);
-        if (gsp_sub(c, rd_word(c, process + P::PLYRMODE), P::MODE_DEAD, 0))
+        if (!check.equal(rd_word(c, process + P::PLYRMODE), P::MODE_DEAD))
             wr_word(c, process + P::PLYRMODE, P::MODE_NORMAL);
-        set_result_flags(c, 0);
+        check.flags(0);
     }
     return sleep(c, prcslp, 20, move.wakes[airborne && move.style != Style::taker ? air_recovery : ground_recovery]);
 }
@@ -130,7 +130,7 @@ int input(gsp_t *c, const Toss &move, Wake step)
     if (step == punch) return finish(c, move, window.fighter);
     if (step == first_away) {
         publish_input_window(c, 40);
-        set_result_flags(c, 40);
+        MoveInputCheck(c).flags(40);
     }
     return sleep(c, prcslp, 1, move.wakes[step + 1]);
 }

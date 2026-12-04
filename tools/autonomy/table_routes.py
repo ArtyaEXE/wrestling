@@ -94,7 +94,7 @@ for label, operands in {
 # reopens its proof until checked. The slot sequence is re-read from the linked
 # assembly each time, and legacy fallbacks remain visible in the C++ AST.
 REVIEWED_SOURCES = {
-    'game/attract_screens.cpp': '5fc11a5a532eb15720b26d314a9cd551d81e5518db5a401a859a7ec5f4311518',
+    'game/attract_screens.cpp': 'e7a9e6de67fedea6ccc8eacf58b4397e55e4055c7346c7cc1cc44b4874ada71a',
     'game/dirq.cpp': '8006e8ac4293186c26f83bd3947e829cf663babd9c715364c9c4bf1ba7b71aec',
     'game/display.cpp': '39426d051d3e644b2e39d330fc62dc23232d926a509c2a668dc0955c1fb3f87c',
     'game/lockup.cpp': 'b3b671e3c3302ea950ab5ec28d61ce9bb24b4a6526900c983f3a78b19e7388f3',
@@ -102,12 +102,12 @@ REVIEWED_SOURCES = {
     'machine/cpu.cpp': '251a13b9f39ce6b5a70e26f0af2001e8d67baa23f7851a361bfb50eb1ee31fb7',
     STANDALONE: 'cbd101ef55c4cc15634630ec5cca3d28b976588fd7b6c1739e3f2da1537aecc7',
     'game/background.cpp': 'faf3b5ca016996779f7c57709e7d4f2137f2b91ebffc449e22f292b2bfda481d',
-    'game/crowd_animation.cpp': 'd092bf2094a84ed913f3b64ec7978dd8a1b88000618f095c4a2c1949988361fc',
-    'game/walk.cpp': '339e664a49690884b1c44f7816ff35689f15254a2a9600bd7a143e7e258e5653',
+    'game/crowd_animation.cpp': '4db63b3420ded07ae778c77c4e0742cac7c8053f1271ff5fda4015fdde63487d',
+    'game/walk.cpp': '61b9600484b2b1d37d4bb451ec5f5839994b41d324d57db345254b591ebe72a4',
     'game/cabinet_input.cpp': '540535cefc34f6db994dd648613f92a34a36ec75fea3c741811f0ae499dd9eb6',
     'game/particle_animation.cpp': 'cc97e50a068489de3046a0cfb851759bbedf55f6ad750fcddb9eb4e529f81cb4',
     'game/sound_tick.cpp': '74f55c9e28221036fbf2871e9f42ae677c814f4ed950c61cbc1e71b3c9795958',
-    'game/crowd_tracks.cpp': '9c4f5f338b96589263f5da38d316a2aa4245eb32a8a2c1a297de2d70450e2c5e',
+    'game/crowd_tracks.cpp': '2245658aa05f0e01462f272e46cc8ac3604d275ee9e77240d9f191927e30111b',
 }
 
 

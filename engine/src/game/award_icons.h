@@ -1,5 +1,6 @@
 #pragma once
 #include "game/game.h"
+#include <optional>
 
 namespace wwf::game {
 bool prepare_award_rows(gsp_t *c);
@@ -23,9 +24,13 @@ void clear_streak_awards(gsp_t *c, uint32_t table);
 bool clear_icon_total(gsp_t *c);
 void arm_streak_award(gsp_t *c, uint32_t streak, uint32_t side, uint32_t process_stack);
 void bind_award_icons(const Symbols &s);
-bool add_round_icons(gsp_t *c);
-bool add_match_icons(gsp_t *c);
 enum class AwardScope { round, match };
+struct AwardCounter { uint32_t address; int previous, increment; };
+std::optional<AwardCounter> read_award_counter(gsp_t *c, uint32_t player, uint32_t wrestler, uint32_t award,
+                                               AwardScope scope);
+void grant_award(gsp_t *c, uint32_t wrestler, uint32_t award, AwardScope scope);
+void grant_round_victory_awards(gsp_t *c, uint32_t wrestler);
+bool add_round_icons(gsp_t *c);
 bool credit_wrestler(gsp_t *c, uint32_t wrestler, uint32_t award, AwardScope scope);
 
 bool register_award_icons(const SymbolLookup &sym, std::string &error);

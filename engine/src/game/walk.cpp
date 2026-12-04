@@ -243,7 +243,7 @@ bool execute_walk(gsp_t *c)
         c->z = r[A0] == 0;
         if (c->z) {
             hit(p_sound);
-            if (!call_cpp<play_walking_step>(c)) return false;
+            if (!call_mat_sound(c, MatSound::walk)) return false;
         }
     }
     c->z = !(((r[A14] = my(c, P::ANIMODE)) >> N::MODE_INTURN_BIT) & 1);

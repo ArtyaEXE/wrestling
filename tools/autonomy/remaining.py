@@ -17,6 +17,14 @@ HOST_ARRAYS = {
     'engine/src/audio/player.cpp': {'t'},
     'engine/src/cmos_settings.cpp': {'lines'},  # The three local strings in cmos_set_message.
     'engine/src/game/camera.cpp': {'live'},
+    # Typed input sequences and their C++ callbacks. Their wake addresses are
+    # tracked separately by the callback and process-continuation analysis.
+    'engine/src/game/charge_moves.cpp': {'entries'},
+    'engine/src/game/fast_walk.cpp': {'phase_names', 'wakes', 'handlers'},
+    'engine/src/game/grab_toss.cpp': {'moves', 'handlers'},
+    'engine/src/game/headhold_moves.cpp': {'moves', 'handlers'},
+    'engine/src/game/hold_combos.cpp': {'combos', 'handlers'},
+    'engine/src/game/roll_uppercut.cpp': {'steps'},
     'engine/src/input.cpp': {'kKeys', 'kButtons'},
     'engine/src/renderer.cpp': {'key', 'value'},
     'engine/src/script.cpp': {'sticks', 'buttons'},

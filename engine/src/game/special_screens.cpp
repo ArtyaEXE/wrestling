@@ -168,9 +168,7 @@ int change_skirts(gsp_t *c)
         else {
             wr_word(c, skirts.choice, 1);
             if (!roll_chance(c, 50)) return die(c, credits.end);
-            c->r[A0] = 8;
-            { Frame frame(c); rndrng0(c); }
-            index = c->r[A0];
+            index = draw_zero_to(c, 8);
         }
         wr_word(c, skirts.choice, index);
     }

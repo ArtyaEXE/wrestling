@@ -116,25 +116,13 @@ native::Probe game_flash("RANDOM_GAME_FLASHES"), ladder_flash("RANDOM_FLASHES"),
     shifted("RANDOM_GAME_FLASHES: shifted off the middle"), above_view("RANDOM_GAME_FLASHES: off the top: none"),
     shutter("RANDOM_GAME_FLASHES: a sound"), watcher("DO_FLASH: a crowd flash"), crowd_flash("DO_CROWD_FLASH: a flash");
 
-uint32_t roll(gsp_t *c, uint32_t limit)
-{
-    Frame frame(c);
-    c->r[A0] = limit;
-    rndrng0(c);
-    return c->r[A0];
-}
-
 template<bool InMatch>
 int camera_flash(gsp_t *c)
 {
     native::hit(InMatch ? game_flash : ladder_flash);
     const auto limit = InMatch ? 30u - rd_word(c, arena.top + 16) : 200u;
-    const auto y = roll(c, limit);
-    uint32_t x;
-    {
-        Frame saved_y(c); // PUSH A0 across the second random draw. RNDRNG0 samples SP.
-        x = roll(c, 400);
-    }
+    const auto y = draw_zero_to(c, limit);
+    auto x = draw_zero_to(c, 400, 64); // The original saves y during this draw.
     if (InMatch) {
         const auto world_x = static_cast<int32_t>(rd_word(c, camera.left + 16) + x);
         if (world_x >= 1000 && world_x <= 1088) {
@@ -152,7 +140,7 @@ int camera_flash(gsp_t *c)
     if (rd_word(c, camera.state) != eq::game::INGAME) {
         if (roll_chance(c, 500)) {
             native::hit(shutter);
-            const auto sound = 0x4a + roll(c, 2);
+            const auto sound = 0x4a + draw_zero_to(c, 2);
             if (!call_cpp<play_sound_effect>(c, {{A0, sound}, {A3, sound}})) return 1;
         }
     }
@@ -167,7 +155,7 @@ int hide_crowd_flash(gsp_t *c)
     native::hit(crowd_flash);
     const auto y = c->r[A8] + eq::display::OYPOS;
     wr_word(c, y, rd_word(c, y) - 250);
-    return sleep(c, arena.sleep, roll(c, 80) + 1, camera.wake);
+    return sleep(c, arena.sleep, draw_zero_to(c, 80) + 1, camera.wake);
 }
 
 int show_crowd_flash(gsp_t *c)

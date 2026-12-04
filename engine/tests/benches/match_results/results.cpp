@@ -50,12 +50,25 @@ int check_results()
     using screen_bench::Process;
     namespace P = wwf::eq::plyr;
     namespace M = wwf::eq::mproc;
+    constexpr unsigned damage_cases = 6;
+    constexpr unsigned min_display = eq::display::TSEC;
+    struct Snapshot {
+        std::string path;
+        unsigned tick;
+        uint32_t parent;
+    };
+    std::vector<Snapshot> snapshots;
+    auto input_at = [min_display](unsigned variant, unsigned tick) {
+        ArcadeInput input{};
+        if ((variant & 1) && tick == min_display + 4) input.player[1] = BTN_PUNCH;
+        return input;
+    };
     std::vector<std::vector<Process::Tick>> refs;
     for (bool cpp : {false, true}) {
         Process run;
         if (!run.init(cpp)) return 2;
         for (unsigned i = 0; i < 14; ++i) {
-            const bool challenger = i >= 6;
+            const bool challenger = i >= damage_cases;
             const char *entry = challenger ? "game_interrupt" : "show_most_damage";
             if (!run.restore(entry)) return 2;
             auto sym = [&](const char *name) { return run.sym(name); };
@@ -88,11 +101,17 @@ int check_results()
             auto hook = gsp_native_find(sym(entry));
             const auto before = hook ? hook->calls : 0;
             std::vector<Process::Tick> trace;
-            const unsigned ticks = challenger ? 125 : 3 * eq::display::TSEC + 2;
+            const unsigned ticks = challenger ? 125 : 3 * min_display + 2;
+            const unsigned snapshot_tick = i & 1 ? min_display + 2 : min_display / 2;
             for (unsigned tick = 0; tick < ticks; ++tick) {
-                ArcadeInput input{};
-                if ((i & 1) && tick == eq::display::TSEC + 4) input.player[1] = BTN_PUNCH;
-                if (!run.step(input, trace)) return 1;
+                if (!cpp && !challenger && tick == snapshot_tick) {
+                    const auto wake = sym(i & 1 ? "WRESTLE::__blk347.wait_lp.wake" : "WRESTLE::__blk347.p1_most.wake");
+                    if (run.core.peek32(run.parent + M::PWAKE) != wake) return 1;
+                    const auto path = "damage-wait-" + std::to_string(i) + ".state";
+                    if (!run.core.save_state(path)) return 2;
+                    snapshots.push_back({path, tick, run.parent});
+                }
+                if (!run.step(input_at(i, tick), trace)) return 1;
             }
             if (!cpp)
                 refs.push_back(std::move(trace));
@@ -105,6 +124,36 @@ int check_results()
                 ++cases;
         }
     }
+
+    std::vector<std::vector<Process::Tick>> restored_refs;
+    for (bool cpp : {false, true}) {
+        Process resumed;
+        if (!resumed.init(cpp, true)) return 2;
+        for (unsigned i = 0; i < snapshots.size(); ++i) {
+            const auto &snapshot = snapshots[i];
+            if (!resumed.core.load_state(snapshot.path)) return 2;
+            resumed.parent = snapshot.parent;
+            std::vector<Process::Tick> trace;
+            for (unsigned tick = snapshot.tick; tick < refs[i].size(); ++tick)
+                if (!resumed.step(input_at(i, tick), trace)) return 1;
+            if (!cpp) {
+                restored_refs.push_back(std::move(trace));
+            } else {
+                if (resumed.core.used_virtual_cpu()) {
+                    std::fprintf(stderr, "restored damage summary variant %u used the virtual CPU\n", i);
+                    return 1;
+                }
+                const auto diff = std::mismatch(restored_refs[i].begin(), restored_refs[i].end(), trace.begin());
+                if (diff.first != restored_refs[i].end()) {
+                    std::fprintf(stderr, "restored damage summary variant %u first differs at frame %zu\n",
+                                 i, snapshot.tick + size_t(diff.first - restored_refs[i].begin()) + 1);
+                    return 1;
+                }
+                std::remove(snapshot.path.c_str());
+            }
+        }
+    }
     std::printf("%u win-streak, damage summary and challenger comparisons\n", cases);
+    std::printf("%zu original damage waits restored through button press or timeout\n", snapshots.size());
     return 0;
 }

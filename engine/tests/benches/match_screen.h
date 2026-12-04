@@ -15,10 +15,65 @@ struct ScreenCase {
     unsigned winner = 0;
     bool last_bout = false;
     int first_time = 1500, second_time = 2100;
+    std::vector<const char *> restore_wakes{};
 };
+
+inline ArcadeInput screen_input(const ScreenCase &test, unsigned frame)
+{
+    ArcadeInput input{};
+    if (test.press && (frame % 8) < 4) input.player[test.player == 2] = BTN_PUNCH;
+    return input;
+}
+
+struct ScreenSnapshot {
+    std::string path;
+    const char *wake;
+    size_t variant;
+    unsigned next_frame;
+    uint32_t parent;
+};
+
+inline int compare_restored_screens(const std::vector<ScreenCase> &cases, const std::vector<ScreenSnapshot> &snapshots)
+{
+    std::vector<std::vector<Process::Tick>> reference(snapshots.size());
+    for (bool cpp : {false, true}) {
+        Process run;
+        if (!run.init(cpp, true)) return 2;
+        for (size_t i = 0; i < snapshots.size(); ++i) {
+            const auto &snapshot = snapshots[i];
+            const auto &test = cases[snapshot.variant];
+            if (!run.core.load_state(snapshot.path)) return 2;
+            run.parent = snapshot.parent;
+            auto trace = std::vector<Process::Tick>{};
+            for (unsigned frame = snapshot.next_frame; frame < test.frames; ++frame) {
+                if (!run.step(screen_input(test, frame), trace)) {
+                    std::fprintf(stderr, "could not resume %s from %s at frame %u: %s\n", test.entry, snapshot.wake,
+                                 frame + 1, run.core.error().c_str());
+                    return 1;
+                }
+                if (cpp && trace.back() != reference[i][frame - snapshot.next_frame]) {
+                    std::fprintf(stderr, "restored %s from %s first differed at frame %u\n", test.entry, snapshot.wake, frame + 1);
+                    return 1;
+                }
+            }
+            if (!cpp) reference[i] = std::move(trace);
+            else {
+                if (run.core.used_virtual_cpu()) {
+                    std::fprintf(stderr, "restored %s from %s used the virtual CPU\n", test.entry, snapshot.wake);
+                    return 1;
+                }
+                std::remove(snapshot.path.c_str());
+            }
+        }
+    }
+    if (!snapshots.empty()) std::printf("%zu original screen saves restored without CPU dispatch\n", snapshots.size());
+    return 0;
+}
+
 inline int compare_screens(const std::vector<ScreenCase> &cases)
 {
     std::vector<std::vector<Process::Tick>> ref;
+    std::vector<ScreenSnapshot> snapshots;
     std::vector<std::vector<uint32_t>> fade_durations(cases.size());
     for (bool cpp : {false, true}) {
         Process run;
@@ -59,10 +114,18 @@ inline int compare_screens(const std::vector<ScreenCase> &cases)
             auto hook = gsp_native_find(sym(test.entry));
             const auto before = hook ? hook->calls : 0;
             std::vector<Process::Tick> trace;
+            std::vector<bool> captured(test.restore_wakes.size());
             for (unsigned frame = 0; frame < test.frames; ++frame) {
-                ArcadeInput input{};
-                if (test.press && (frame % 8) < 4) input.player[test.player == 2] = BTN_PUNCH;
-                if (!run.step(input, trace)) return 1;
+                if (!run.step(screen_input(test, frame), trace)) return 1;
+                if (!cpp && frame + 1 < test.frames) {
+                    for (size_t j = 0; j < captured.size(); ++j) {
+                        if (captured[j] || trace.back()[1] != sym(test.restore_wakes[j])) continue;
+                        const auto path = std::string(test.entry) + '-' + std::to_string(i) + '-' + std::to_string(j) + ".state";
+                        if (!run.core.save_state(path)) return 2;
+                        snapshots.push_back({path, test.restore_wakes[j], i, frame + 1, run.parent});
+                        captured[j] = true;
+                    }
+                }
                 // The audio fade can be cleared before it runs. Its initial duration survives the first display wait.
                 if (frame < 3) {
                     uint32_t duration = 0;
@@ -85,13 +148,18 @@ inline int compare_screens(const std::vector<ScreenCase> &cases)
                     return 1;
                 }
             }
-            if (!cpp)
+            if (!cpp) {
+                for (size_t j = 0; j < captured.size(); ++j) {
+                    if (captured[j]) continue;
+                    std::fprintf(stderr, "original %s variant %zu did not reach %s\n", test.entry, i, test.restore_wakes[j]);
+                    return 2;
+                }
                 ref.push_back(std::move(trace));
-            else if (!hook || hook->calls == before)
+            } else if (!hook || hook->calls == before)
                 return 2;
         }
     }
     std::printf("%zu screen paths matched\n", cases.size());
-    return 0;
+    return compare_restored_screens(cases, snapshots);
 }
 } // namespace match_bench

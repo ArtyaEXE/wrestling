@@ -8,6 +8,17 @@ namespace P = eq::sys;
 uint32_t transfers;
 native::Probe queued("pal_set: transfer queued"), copied("pal_transfer: a palette copied");
 
+void publish_transfer(gsp_t *c, uint32_t source_slot, uint32_t source, uint32_t destination, uint32_t count,
+                      unsigned address_bits, unsigned word_bits)
+{
+    native::hit(queued);
+    gsp_wr(c, source_slot, address_bits, source);
+    const auto destination_slot = source_slot + address_bits;
+    gsp_wr(c, destination_slot, word_bits, destination);
+    // Vblank can consume the entry as soon as its count appears.
+    gsp_wr(c, destination_slot - P::PALDEST, word_bits, count);
+}
+
 void copy_colors(gsp_t *c, int field)
 {
     const auto width = c->fs[field];
@@ -32,6 +43,17 @@ void bind_palette_queue(const Symbols &s)
     transfers = s("PALTRAM");
 }
 
+bool queue_palette_transfer(gsp_t *c, uint32_t source, uint32_t destination, uint32_t count)
+{
+    for (unsigned i = 0; i < P::NUMPALT; ++i) {
+        const auto slot = transfers + i * P::PALTSIZ;
+        if (gsp_rd(c, slot, 16)) continue;
+        publish_transfer(c, slot + P::PALSRC, source, destination, count, 32, 16);
+        return true;
+    }
+    return false;
+}
+
 void queue_palette(gsp_t *c)
 {
     auto &r = c->r;
@@ -41,12 +63,8 @@ void queue_palette(gsp_t *c)
         r[A14] = gsp_ld(c, r[A3], 0);
         r[A3] += c->fs[0];
         if (!r[A14]) {
-            native::hit(queued);
-            gsp_st(c, r[A3], 1, r[A0]);
+            publish_transfer(c, r[A3], r[A0], r[A1], r[A2], c->fs[1], c->fs[0]);
             r[A3] += c->fs[1];
-            gsp_st(c, r[A3], 0, r[A1]);
-            // The interrupt can consume the entry as soon as its count appears.
-            gsp_st(c, r[A3] - P::PALDEST, 0, r[A2]);
             break;
         }
         r[A3] = gsp_add(c, r[A3], P::PALTSIZ - P::PALSRC, 0);

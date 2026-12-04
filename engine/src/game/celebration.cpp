@@ -4,6 +4,7 @@
 #include "game/match_flow.h"
 #include "game/background.h"
 #include "game/display.h"
+#include "game/held_controls.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/palette.h"
@@ -31,6 +32,18 @@ struct {
 native::Probe fireworks_burst("title celebration: launch burst"), story_page("winner story: draw page");
 constexpr uint32_t flare_sound = 1244; // FIREWORK.ASM FLR_FW_SND
 constexpr uint32_t xy(uint32_t x, uint32_t y) { return (x << 16) | y; }
+
+struct CelebrationWake {
+    uint32_t burst_ticks;
+    uint32_t wait_ticks;
+};
+
+CelebrationWake resume_celebration(gsp_t *c)
+{
+    if (c->running_slice != GSP_DIRECT_TASK) return {c->r[A8], c->r[A9]};
+    const Process task(c);
+    return {rd_long(c, task.base + eq::mproc::PA8), rd_long(c, task.base + eq::mproc::PA9)};
+}
 
 bool flash_and_sound(gsp_t *c)
 {
@@ -84,17 +97,14 @@ int second_flash(gsp_t *c)
     return sleep(c, fire.sleep, D::TSEC, fire.pan_wake);
 }
 
-int launch_burst(gsp_t *c)
+int launch_burst(gsp_t *c, uint32_t remaining)
 {
     native::hit(fireworks_burst);
     if (!create(c, 0, fire.burst)) return 1;
     c->r[A0] = 6;
-    {
-        Frame f(c);
-        rndrng0(c);
-    }
+    draw_zero_to(c, c->r[A0]);
     c->r[A0] = gsp_add(c, c->r[A0], 1, 0);
-    c->r[A8] = gsp_sub(c, c->r[A8], c->r[A0], 0);
+    c->r[A8] = gsp_sub(c, remaining, c->r[A0], 0);
     return sleep(c, fire.sleep, c->r[A0], fire.burst_wake);
 }
 
@@ -103,12 +113,13 @@ int begin_pan(gsp_t *c)
     wr_word(c, fire.pan, 0);
     if (!create(c, 0, fire.camera)) return 1;
     c->r[A8] = 6 * D::TSEC;
-    return launch_burst(c);
+    return launch_burst(c, 6 * D::TSEC);
 }
 
-int cheer_crowd(gsp_t *c)
+int cheer_crowd(gsp_t *c, uint32_t remaining)
 {
-    if (static_cast<int32_t>(c->r[A9]) <= 0) {
+    c->r[A9] = remaining;
+    if (static_cast<int32_t>(remaining) <= 0) {
         c->r[A0] = 1;
         wr_word(c, fire.fizzle, 1);
         return sleep(c, fire.sleep, D::TSEC, fire.end_wake);
@@ -123,15 +134,16 @@ int cheer_crowd(gsp_t *c)
 
 int next_burst(gsp_t *c)
 {
-    if (static_cast<int32_t>(c->r[A8]) > 0) return launch_burst(c);
+    const auto remaining = resume_celebration(c).burst_ticks;
+    if (static_cast<int32_t>(remaining) > 0) return launch_burst(c, remaining);
     c->r[A0] = 1;
     wr_word(c, fire.pan, 1);
-    c->r[A9] = 2 * D::TSEC;
-    return cheer_crowd(c);
+    return cheer_crowd(c, 2 * D::TSEC);
 }
 
 bool story_button(gsp_t *c)
 {
+    if (owns_process_frame(c)) return current_player_buttons(c, 0) || current_player_buttons(c, 1);
     for (uint32_t side = 0; side < 2; ++side) {
         c->r[A0] = side;
         {
@@ -144,9 +156,18 @@ bool story_button(gsp_t *c)
     return false;
 }
 
+bool story_waiting(gsp_t *c)
+{
+    const auto ticks = resume_celebration(c).wait_ticks;
+    if (story_button(c)) return false;
+    // PA9 is also the countdown in the original snapshot format.
+    c->r[A9] = ticks - 1;
+    return ticks != 1;
+}
+
 int finish_story(gsp_t *c)
 {
-    if (!story_button(c) && --c->r[A9]) return sleep(c, story.sleep, 1, story.leave);
+    if (story_waiting(c)) return sleep(c, story.sleep, 1, story.leave);
     for (auto id : {G::CLSMK3, G::TYPWCCOUNT}) {
         Frame f(c);
         delete_objects_by_id(c, id);
@@ -171,20 +192,24 @@ int end_pages(gsp_t *c)
     return sleep(c, story.sleep, D::TSEC / 2, story.page_end);
 }
 
-int draw_page(gsp_t *c)
+int draw_page(gsp_t *c, uint32_t cursor)
 {
     auto &r = c->r;
     native::hit(story_page);
-    for (r[A3] = 90; r[A3] < 230; r[A3] += 12) {
-        r[A0] = rd_long(c, r[A1]);
-        r[A1] += 32;
-        if (!r[A0]) return end_pages(c);
+    uint32_t y = 90;
+    for (; y < 230; y += 12) {
+        const auto line = rd_long(c, cursor);
+        cursor += 32;
+        if (!line) return end_pages(c);
+        r[A0] = line;
+        r[A1] = cursor;
+        r[A3] = y;
         {
             const Frame f(c);
             decompress_message(c, story.buffer);
         }
         if (!call_cpp<setup_message>(c, {{A2, story.style}})) return 1;
-        wr_word(c, story.y, r[A3]);
+        wr_word(c, story.y, y);
         r[A14] = G::TYPWCCOUNT;
         wr_word(c, story.id, r[A14]);
         save_process_registers(c, {A1, A3});
@@ -194,6 +219,7 @@ int draw_page(gsp_t *c)
         }
         restore_process_registers(c, {A3, A1});
     }
+    r[A3] = y;
     save_process_registers(c, {A0, A1});
     return sleep(c, story.sleep, 5 * D::TSEC, story.page_min);
 }
@@ -201,7 +227,7 @@ int draw_page(gsp_t *c)
 int start_pages(gsp_t *c)
 {
     save_process_registers(c, {A0, A1, A2, A3, A4});
-    return draw_page(c);
+    return draw_page(c, c->r[A1]);
 }
 
 int page_minimum(gsp_t *c)
@@ -213,9 +239,10 @@ int page_minimum(gsp_t *c)
 
 int advance_page(gsp_t *c)
 {
-    if (!story_button(c) && --c->r[A9]) return sleep(c, story.sleep, 1, story.page_input);
+    if (story_waiting(c)) return sleep(c, story.sleep, 1, story.page_input);
     restore_process_registers(c, {A9, A1, A0});
-    c->r[A0] = rd_long(c, c->r[A1]);
+    const auto cursor = c->r[A1];
+    c->r[A0] = rd_long(c, cursor);
     if (!c->r[A0]) return end_pages(c);
     save_process_registers(c, {A1});
     {
@@ -223,7 +250,7 @@ int advance_page(gsp_t *c)
         delete_objects_by_id(c, G::TYPWCCOUNT);
     }
     restore_process_registers(c, {A1});
-    return draw_page(c);
+    return draw_page(c, c->r[A1]);
 }
 
 bool story_sprite(gsp_t *c, uint32_t x, uint32_t y, uint32_t image, bool flipped)
@@ -354,8 +381,7 @@ bool register_celebration(const SymbolLookup &sym, std::string &error)
         {fire.burst_wake, next_burst},
         {fire.cheer_wake,
          [](gsp_t *c) {
-             c->r[A9] -= 15;
-             return cheer_crowd(c);
+             return cheer_crowd(c, resume_celebration(c).wait_ticks - 15);
          }},
         {fire.end_wake,
          [](gsp_t *c) {

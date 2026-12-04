@@ -14,8 +14,11 @@ struct AnimationChild {
     uint32_t parent, track, owner, arguments, id, wake;
 };
 bool create_animation_child(gsp_t *c, const AnimationChild &child, unsigned callback_slots);
+bool can_create_process(gsp_t *c, uint32_t start);
 bool create(gsp_t *c, uint32_t id, uint32_t start);
+bool create(gsp_t *c, uint32_t id, uint32_t start, uint32_t argument);
 void continue_after_task_yield(gsp_t *c);
+bool owns_process_frame(gsp_t *c);
 void resume_frame_queue(gsp_t *c);
 void start_frame_queue(gsp_t *c);
 int begin_process_tick(gsp_t *c);

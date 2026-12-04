@@ -14,14 +14,16 @@ native::Probe drone("taunt: drone"), block("taunt: block mode"), released("taunt
     dead("taunt: dead opponent"), played("taunt: played");
 int start(gsp_t *c)
 {
-    c->r[A14] = rd_word(c, resume_input_window(c).fighter + P::PLYR_TYPE);
-    set_result_flags(c, c->r[A14]);
-    if (c->r[A14]) { native::hit(drone); return die(c, sucide); }
+    const MoveInputCheck check(c);
+    if (check.read_word(resume_input_window(c).fighter + P::PLYR_TYPE, A14)) {
+        native::hit(drone);
+        return die(c, sucide);
+    }
     return circle.restart(c);
 }
 bool blocking(gsp_t *c, uint32_t fighter)
 {
-    return !gsp_sub(c, rd_word(c, fighter + P::PLYRMODE), P::MODE_BLOCK, 0);
+    return MoveInputCheck(c).equal(rd_word(c, fighter + P::PLYRMODE), P::MODE_BLOCK);
 }
 int gate(gsp_t *c, uint32_t fighter)
 {
@@ -30,28 +32,25 @@ int gate(gsp_t *c, uint32_t fighter)
 }
 bool held(gsp_t *c, uint32_t fighter)
 {
-    c->r[A14] = rd_word(c, fighter + P::BUT_VAL_CUR);
-    set_result_flags(c, c->r[A14]);
-    c->z = !(c->r[A14] & (G::B_BLOCK >> 4));
-    if (c->z) native::hit(released);
-    return !c->z;
+    const MoveInputCheck check(c);
+    const bool blocking_button = (check.read_word(fighter + P::BUT_VAL_CUR, A14) & (G::B_BLOCK >> 4)) != 0;
+    check.zero_flag(!blocking_button);
+    if (!blocking_button) native::hit(released);
+    return blocking_button;
 }
 int finish(gsp_t *c, uint32_t fighter)
 {
-    auto &r = c->r;
     if (!held(c, fighter) || !blocking(c, fighter)) return circle.restart(c);
-    r[A0] = opponent_mode(c, fighter);
-    if (!gsp_sub(c, r[A0], P::MODE_DEAD, 0)) { native::hit(dead); return circle.restart(c); }
-    r[A8] = r[A13];
-    r[A13] = fighter;
-    const auto row = gsp_add(c, gsp_sll(c, rd_word(c, fighter + P::WRESTLERNUM), 5), table, 0);
-    r[A0] = rd_long(c, row);
-    set_result_flags(c, r[A0]);
-    if (!call_cpp<change_anim1a>(c)) return 1;
-    std::swap(r[A13], r[A8]);
-    r[A0] = 0x8000 + 12 * 60;
-    set_result_flags(c, r[A0]);
-    wr_word(c, r[A8] + P::RISK, r[A0]);
+    const MoveInputCheck check(c);
+    const auto opponent = opponent_mode(c, fighter);
+    check.publish(A0, opponent);
+    if (check.equal(opponent, P::MODE_DEAD)) { native::hit(dead); return circle.restart(c); }
+    const auto row = check.add(rd_word(c, fighter + P::WRESTLERNUM) * 32, table);
+    if (!restart_animation_from_input_task(c, fighter, rd_long(c, row))) return 1;
+    constexpr uint32_t risk = 0x8000 + 12 * 60;
+    check.publish(A0, risk);
+    check.flags(risk);
+    wr_word(c, fighter + P::RISK, risk);
     native::hit(played);
     return die(c, sucide);
 }

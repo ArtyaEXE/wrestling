@@ -15,8 +15,9 @@ native::Probe hold("spirit: headhold"), locked("spirit: uninterruptible"), froze
 
 int gate(gsp_t *c, const Spirit &move, uint32_t fighter)
 {
+    const MoveInputCheck check(c);
     const auto mode = rd_word(c, fighter + P::PLYRMODE);
-    if (!gsp_sub(c, mode, P::MODE_HEADHOLD, 0) || !gsp_sub(c, mode, P::MODE_HEADHELD, 0)) {
+    if (check.equal(mode, P::MODE_HEADHOLD) || check.equal(mode, P::MODE_HEADHELD)) {
         native::hit(hold);
         return move.sequence.restart(c);
     }
@@ -25,26 +26,23 @@ int gate(gsp_t *c, const Spirit &move, uint32_t fighter)
 
 int finish(gsp_t *c, const Spirit &move, uint32_t fighter)
 {
-    auto &r = c->r;
-    r[A0] = rd_word(c, fighter + P::ANIMODE);
-    set_result_flags(c, r[A0]);
-    c->z = !(r[A0] & (1u << eq::anim::MODE_UNINT_BIT));
-    if (!c->z) { native::hit(locked); return move.sequence.restart(c); }
-    r[A14] = rd_word(c, fighter + P::IMMOBILIZE_TIME);
-    set_result_flags(c, r[A14]);
-    if (r[A14]) { native::hit(frozen); return move.sequence.restart(c); }
-    r[A0] = opponent_mode(c, fighter);
-    if (!gsp_sub(c, r[A0], P::MODE_CHOKING, 0) || !gsp_sub(c, r[A0], P::MODE_HEADHELD, 0)) {
+    const MoveInputCheck check(c);
+    if (check.animation_locked(fighter)) { native::hit(locked); return move.sequence.restart(c); }
+    if (check.read_word(fighter + P::IMMOBILIZE_TIME, A14)) { native::hit(frozen); return move.sequence.restart(c); }
+    const auto opponent = opponent_mode(c, fighter);
+    check.publish(A0, opponent);
+    if (check.equal(opponent, P::MODE_CHOKING) || check.equal(opponent, P::MODE_HEADHELD)) {
         native::hit(blocked);
         return gate(c, move, fighter);
     }
-    r[A14] = move.animation;
-    wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, r[A14]);
+    check.publish(A14, move.animation);
+    wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, move.animation);
     wr_word(c, fighter + P::RUN_TIME, 0);
-    if (gsp_sub(c, rd_word(c, r[A13] + P::PLYRMODE), P::MODE_DEAD, 0))
-        wr_word(c, r[A13] + P::PLYRMODE, P::MODE_NORMAL);
+    const Process task(c);
+    if (!check.equal(rd_word(c, task.base + P::PLYRMODE), P::MODE_DEAD))
+        wr_word(c, task.base + P::PLYRMODE, P::MODE_NORMAL);
     // SLEEP (rather than SLEEPK) loads the duration with MOVI.
-    set_result_flags(c, 180);
+    check.flags(180);
     native::hit(queued);
     return move.sequence.recover(c, 180);
 }

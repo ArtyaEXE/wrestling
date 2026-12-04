@@ -507,10 +507,7 @@ int dispatch_start(gsp_t *c)
 
 uint32_t random_below(gsp_t *c, uint32_t range)
 {
-    c->r[A0] = range;
-    const Frame f(c);
-    rndrng0(c);
-    return c->r[A0];
+    return draw_zero_to(c, range);
 }
 
 // ONE_BALL (a process): a ball at random with a random velocity, bouncing off the screen's edges.

@@ -129,10 +129,7 @@ int howard_wins(gsp_t *c)
         r[A2] = a.congrats;
     }
     r[A0] = 2;
-    {
-        const Frame f(c);
-        rndrng0(c);
-    }
+    draw_zero_to(c, r[A0]);
     r[A0] = rd_word(c, (r[A0] << 4) + r[A2]);
     if (!call_cpp<add_voice>(c)) return 1;
     r[A0] = 2;

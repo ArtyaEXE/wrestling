@@ -5,6 +5,7 @@ int check_input()
 {
     using namespace watcher_bench;
     Pair pair;
+    pair.verify_direct_wakes = true;
     if (!pair.init()) return 2;
     const unsigned circle[] = {G::J_AWAY, G::J_DOWN_AWAY, G::J_DOWN, G::J_DOWN_TOWARD, G::J_TOWARD,
                                 G::J_UP_TOWARD, G::J_UP, G::J_UP_AWAY};
@@ -38,6 +39,7 @@ int check_input()
                                     register_fast_walk, inputs, expected, true);
         if (rc || saw_exit != success) return rc ? rc : 2;
     }
-    std::printf("%u sequences, %u boundaries matched\n", pair.runs, pair.sleeps);
+    std::printf("%u sequences, %u legacy boundaries and %u direct runs matched\n",
+                pair.runs, pair.sleeps, pair.direct_runs);
     return 0;
 }

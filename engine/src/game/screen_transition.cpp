@@ -143,8 +143,7 @@ void shuffle_table(gsp_t *c)
 {
     const auto table = c->r[A3];
     for (c->r[A2] = 1279; c->r[A2]; --c->r[A2]) {
-        c->r[A0] = c->r[A2];
-        { const Frame frame(c); rndrng0(c); }
+        draw_zero_to(c, c->r[A2]);
         native::hit(shuffled);
         c->r[A0] = table + 32u * c->r[A0];
         c->r[A4] = gsp_add(c, 32u * c->r[A2], table, 0);

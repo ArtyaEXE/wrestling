@@ -71,9 +71,13 @@ int check_select_navigation()
                         c = initial;
                         wr_long(&c, rand, rng);
                         m.hcount_seed = hcount;
-                        const auto action = mode ? move_grid_cursor(&c, directions[mode]) : step_random_cursor(&c);
-                        if (want != action || original.r[A11] != c.r[A11] || original.r[A7] != c.r[A7] ||
-                            original.r[A6] != c.r[A6] || original.r[SP] != c.r[SP] ||
+                        auto selected = slot;
+                        RandomCursorTiming timing{turns, c.r[A6]};
+                        const auto action = mode ? move_grid_cursor(selected, directions[mode]) :
+                                                   step_random_cursor(&c, selected, timing, target);
+                        if (want != action || original.r[A11] != selected || original.r[A7] != timing.moves ||
+                            original.r[A6] != timing.delay || original.r[SP] != c.r[SP] ||
+                            c.r[A11] != slot || c.r[A7] != turns || c.r[A6] != initial.r[A6] ||
                             original_rng != rd_long(&c, rand) || original_hcount != m.hcount_seed) {
                             std::fprintf(stderr, "grid mismatch mode=%u slot=%u target=%u turns=%u seed=%u\n", mode,
                                          slot, target, turns, seed);

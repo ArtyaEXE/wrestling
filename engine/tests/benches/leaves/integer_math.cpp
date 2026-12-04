@@ -1,4 +1,4 @@
-#include "game/integer_math.h"
+#include "game/game.h"
 #include <cstdio>
 
 namespace {

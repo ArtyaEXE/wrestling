@@ -44,16 +44,17 @@ bool increment_streaks(gsp_t *c)
     r[A14] = rd_word(c, result.status);
     r[A0] = rd_word(c, result.winner) & r[A14];
     for (unsigned side = 0; side < 2; ++side) {
-        r[A1] = gsp_add(c, rd_word(c, result.streak[side]), 1, 0);
-        if (!(r[A0] & (1u << side))) r[A1] = 0;
-        r[A12] -= c->fs[1];
-        gsp_st(c, r[A12], 1, r[A2]);
-        if (!call_cpp<arm_streak_award>(c, {{A2, side}})) return false;
-        r[A2] = gsp_ld(c, r[A12], 1);
-        r[A12] += c->fs[1];
+        const auto next = gsp_add(c, rd_word(c, result.streak[side]), 1, 0);
+        const auto streak = r[A1] = (r[A0] & (1u << side)) ? next : 0;
+        const auto a2 = saved_register_value(c, r[A2]);
+        const auto process_stack = r[A12] - c->fs[1];
+        gsp_st(c, process_stack, 1, r[A2]);
+        r[A2] = side;
+        arm_streak_award(c, streak, side, process_stack);
+        r[A2] = a2;
         wr_word(c, result.streak[side], r[A1]);
         set_result_flags(c, r[A1]);
-        if (!r[A1] && !call_cpp<reset_streak_awards>(c, {{A14, result.awards[side]}})) return false;
+        if (!r[A1]) clear_streak_awards(c, result.awards[side]);
     }
     r[A14] = rd_word(c, result.status);
     if (!gsp_sub(c, r[A14], 3, 0)) return true;
@@ -91,18 +92,20 @@ int damage_summary(gsp_t *c)
     const auto left = rd_word(c, result.damage), right = rd_word(c, result.damage + 16);
     if (left == right) native::hit(damage_tie);
     const bool first = static_cast<int32_t>(left) > static_cast<int32_t>(right);
-    r[A11] = first ? 1 : 2;
-    r[A8] = first ? left : right;
+    const auto leader = r[A11] = first ? 1u : 2u;
+    const auto damage = r[A8] = first ? left : right;
+    const auto scaled = unsigned_product(damage, 100, c->fs[1]);
+    const auto share = unsigned_quotient(static_cast<uint32_t>(scaled), total);
     r[A1] = total;
-    r[A9] = r[A8];
+    r[A9] = share.value;
     r[A10] = 100;
-    r[A9] = low_product(c, r[A9], r[A10]);
-    r[A9] = unsigned_quotient(c, r[A9], r[A1]); // The board leaves the dividend in place on a zero total.
+    c->v = share.overflow;
+    c->z = share.overflow ? scaled == 0 : share.value == 0;
     for (unsigned i = 0; i < 2; ++i) {
         if (!call_cpp<setup_message>(c, {{A2, result.line[i]}})) return 1;
         r[A4] = G::CLSDEAD;
         wr_word(c, result.message_id, r[A4]);
-        if (!call_cpp<format_decimal_text>(c, {{A0, i ? r[A9] : r[A11]}, {A1, i ? 100u : 2u}})) return 1;
+        if (!call_cpp<format_decimal_text>(c, {{A0, i ? share.value : leader}, {A1, i ? 100u : 2u}})) return 1;
         if (i) {
             if (!call_cpp<copy_formatted_text>(c)) return 1;
         } else if (!call_cpp<copy_rom_text>(c, {{A4, result.player_text}}) || !call_cpp<append_formatted_text>(c))

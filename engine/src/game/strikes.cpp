@@ -380,24 +380,8 @@ bool with_saved_move_owner(gsp_t *c, Effect effect)
 
 bool award_round_for_move(gsp_t *c, uint32_t award)
 {
-    auto &r = c->r;
-    const auto a0 = r[A0], a10 = r[A10], sp = r[SP];
-    const auto width = c->fs[1];
-    // The nested award routine still expects the original call depth.
-    r[SP] -= 2 * width;
-    set_result_flags(c, r[A0] = r[A13]);
-    set_result_flags(c, r[A10] = award);
     hit(p_call);
-    if (!call_cpp<add_round_icons>(c)) {
-        gsp_wr(c, sp - width, width, a0);
-        gsp_wr(c, sp - 2 * width, width, a10);
-        return false;
-    }
-    r[SP] = sp;
-    const auto saved = [&](uint32_t value) { return c->fe[1] ? gsp_sext(value, width) : gsp_zext(value, width); };
-    set_result_flags(c, r[A10] = saved(a10));
-    set_result_flags(c, r[A0] = saved(a0));
-    return true;
+    return credit_wrestler(c, c->r[A13], award, AwardScope::round);
 }
 
 bool announce_move_reversal(gsp_t *c)

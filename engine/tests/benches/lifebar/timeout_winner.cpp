@@ -12,6 +12,7 @@ int check_timeout_winner()
     struct Scenario {
         unsigned life[3], last_hit[3], dead_mask, special;
         int expected_slot;
+        unsigned active = 7;
     };
     const Scenario paths[] = {
         {{80, 60, 65}, {}, 0, 0, 0},       // Two versus one: average 70 beats 65.
@@ -23,6 +24,9 @@ int check_timeout_winner()
         {{80, 40, 65}, {}, 4, 0, 0},      // No live winner on that side: first active.
         {{80, 60, 65}, {}, 0, 1, 2},      // Rumble and final ladder timeouts award the CPU.
         {{80, 60, 65}, {}, 0, 2, 2},
+        {{0, 0, 0}, {}, 0, 0, -1, 0},     // Empty roster, both denominators zero.
+        {{0, 0, 45}, {}, 0, 0, 2, 4},     // An empty team loses to a live opponent.
+        {{0, 0, 0}, {0, 0, 9}, 0, 0, 2, 4}, // Zero health on both sides, last hit wins.
     };
     machine::Machine original, port;
     std::string error;
@@ -49,8 +53,9 @@ int check_timeout_winner()
             wr_word(&c, sym("match_winner"), 0);
             for (unsigned slot = 0; slot < eq::game::NUM_WRES; ++slot) {
                 const auto wrestler = sym("SPRCSTR") + (slot + 1) * eq::mproc::SPRCSIZ;
-                wr_long(&c, sym("process_ptrs") + slot * 32, slot < 3 ? wrestler : 0);
-                if (slot >= 3) continue;
+                const bool active = slot < 3 && (path.active & (1u << slot));
+                wr_long(&c, sym("process_ptrs") + slot * 32, active ? wrestler : 0);
+                if (!active) continue;
                 wr_word(&c, wrestler + P::PLYRNUM, slot);
                 wr_word(&c, wrestler + P::PLYR_SIDE, slot == 2);
                 wr_word(&c, wrestler + P::PLYRMODE, (path.dead_mask >> slot) & 1 ? P::MODE_DEAD : P::MODE_NORMAL);

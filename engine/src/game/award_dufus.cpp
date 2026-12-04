@@ -337,10 +337,10 @@ void adjust_corner(gsp_t *c)
     r[A14] = rd_long(c, r[A11] + 32);
     r[A3] = rd_long(c, r[A14] + D::OIMG);
     for (const bool vertical : {false, true}) {
-        r[A7] = gsp_sll(c, rd_word(c, r[A3] + (vertical ? 16 : 0)), 15);
-        r[A7] = unsigned_quotient(c, r[A7], r[A2]);
+        const auto size = rd_word(c, r[A3] + (vertical ? 16 : 0)) << 15;
+        const auto scaled = unsigned_quotient(size, r[A2]).value;
         r[A10] = vertical ? kBoxY : zero(c, r[A9]) ? kBoxLeft : kBoxRight;
-        r[A10] = gsp_sub(c, r[A10], r[A7], 0);
+        r[A10] = gsp_sub(c, r[A10], scaled, 0);
         const auto field = vertical ? D::OYPOS : D::OXPOS;
         if (vertical) r[A14] = rd_long(c, r[A11] + 32);
         wr_word(c, r[A14] + field, r[A10]);

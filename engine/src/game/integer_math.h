@@ -1,57 +1,31 @@
 #pragma once
-#include "game/game.h"
+#include <cstdint>
 
 namespace wwf::game {
 
 // Game data can supply a factor narrower than the full 32-bit accumulator.
-inline uint64_t unsigned_product(uint32_t value, uint32_t factor, unsigned factor_bits)
+constexpr uint64_t unsigned_product(uint32_t value, uint32_t factor, unsigned factor_bits)
 {
-    return uint64_t(value) * gsp_zext(factor, factor_bits);
+    const auto mask = factor_bits >= 32 ? UINT32_MAX : (1u << factor_bits) - 1;
+    return uint64_t(value) * (factor & mask);
 }
 
-// A scaled random draw returns the high half. Saved game state also retains its low half.
-inline void store_random_product(gsp_t *c, uint32_t value, uint32_t factor)
-{
-    const auto product = unsigned_product(value, factor, c->fs[1]);
-    c->r[A0] = static_cast<uint32_t>(product >> 32);
-    c->r[A1] = static_cast<uint32_t>(product);
-    c->z = product == 0;
-}
+struct IntegerQuotient {
+    uint32_t value;
+    bool overflow;
+};
 
-// A truncated nonzero product may have a zero low word. Legacy callers observe both.
-inline uint32_t low_product(gsp_t *c, uint32_t value, uint32_t factor)
-{
-    const auto product = unsigned_product(value, factor, c->fs[1]);
-    c->z = product == 0;
-    return static_cast<uint32_t>(product);
-}
-
-// A failed division leaves the dividend and the last comparison intact.
-// Signed quotients also set the negative flag. Unsigned quotients preserve it.
-inline uint32_t signed_quotient(gsp_t *c, uint32_t numerator, uint32_t denominator)
+// A failed division leaves the dividend intact.
+constexpr IntegerQuotient signed_quotient(uint32_t numerator, uint32_t denominator)
 {
     const auto dividend = static_cast<int32_t>(numerator);
     const auto divisor = static_cast<int32_t>(denominator);
-    if (!divisor || (dividend == INT32_MIN && divisor == -1)) {
-        c->v = 1;
-        return static_cast<uint32_t>(dividend);
-    }
-    const auto quotient = dividend / divisor;
-    c->v = 0;
-    c->n = quotient < 0;
-    c->z = quotient == 0;
-    return static_cast<uint32_t>(quotient);
+    if (!divisor || (dividend == INT32_MIN && divisor == -1)) return {numerator, true};
+    return {static_cast<uint32_t>(dividend / divisor), false};
 }
 
-inline uint32_t unsigned_quotient(gsp_t *c, uint32_t dividend, uint32_t divisor)
+constexpr IntegerQuotient unsigned_quotient(uint32_t dividend, uint32_t divisor)
 {
-    if (!divisor) {
-        c->v = 1;
-        return dividend;
-    }
-    const auto quotient = dividend / divisor;
-    c->v = 0;
-    c->z = quotient == 0;
-    return quotient;
+    return divisor ? IntegerQuotient{dividend / divisor, false} : IntegerQuotient{dividend, true};
 }
 }

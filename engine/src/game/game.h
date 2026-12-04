@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "cpu/gsp.h"
+#include "game/integer_math.h"
 #include "game/process_frame.h"
 #include "native/interface.h"
 
@@ -21,6 +22,39 @@ namespace wwf::game {
 using native::SymbolLookup;
 
 enum Reg { A0 = 0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, SP, B0 };
+
+// The arithmetic is independent of the machine. These adapters publish the
+// output registers and condition flags still read by legacy code.
+inline void store_random_product(gsp_t *c, uint32_t value, uint32_t factor)
+{
+    const auto product = unsigned_product(value, factor, c->fs[1]);
+    c->r[A0] = static_cast<uint32_t>(product >> 32);
+    c->r[A1] = static_cast<uint32_t>(product);
+    c->z = product == 0;
+}
+
+inline uint32_t low_product(gsp_t *c, uint32_t value, uint32_t factor)
+{
+    const auto product = unsigned_product(value, factor, c->fs[1]);
+    c->z = product == 0;
+    return static_cast<uint32_t>(product);
+}
+
+inline uint32_t signed_quotient(gsp_t *c, uint32_t dividend, uint32_t divisor)
+{
+    const auto result = signed_quotient(dividend, divisor);
+    c->v = result.overflow;
+    if (!result.overflow) GSP_NZ(c, result.value);
+    return result.value;
+}
+
+inline uint32_t unsigned_quotient(gsp_t *c, uint32_t dividend, uint32_t divisor)
+{
+    const auto result = unsigned_quotient(dividend, divisor);
+    c->v = result.overflow;
+    if (!result.overflow) c->z = result.value == 0;
+    return result.value;
+}
 
 // Memory (bit addresses). Words are read as the game reads them (field 0: its sign extension).
 inline uint32_t rd_word(gsp_t *c, uint32_t a) { return gsp_ld(c, a, 0); }
@@ -47,6 +81,11 @@ inline uint32_t restore_register(gsp_t *c)
     c->r[SP] += c->fs[1];
     set_result_flags(c, value);
     return value;
+}
+
+inline uint32_t saved_register_value(const gsp_t *c, uint32_t value)
+{
+    return c->fe[1] ? gsp_sext(value, c->fs[1]) : gsp_zext(value, c->fs[1]);
 }
 
 // The process running now (A13) and its fields (MPROC.EQU).

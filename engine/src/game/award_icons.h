@@ -19,22 +19,14 @@ bool register_award_display_data(const SymbolLookup &sym, std::string &error);
 bool register_award_totals(const SymbolLookup &sym, std::string &error);
 bool reset_round_awards(gsp_t *c);
 bool reset_streak_awards(gsp_t *c);
+void clear_streak_awards(gsp_t *c, uint32_t table);
 bool clear_icon_total(gsp_t *c);
-bool arm_streak_award(gsp_t *c);
+void arm_streak_award(gsp_t *c, uint32_t streak, uint32_t side, uint32_t process_stack);
 void bind_award_icons(const Symbols &s);
 bool add_round_icons(gsp_t *c);
 bool add_match_icons(gsp_t *c);
-// RND_AWARD and MATCH_AWARD save A0 and A10 using field 1.
-template<bool (*Add)(gsp_t *)>
-bool credit_wrestler(gsp_t *c, uint32_t wrestler, uint32_t award)
-{
-    save_register(c, c->r[A0]);
-    save_register(c, c->r[A10]);
-    if (!call_cpp<Add>(c, {{A0, wrestler}, {A10, award}})) return false;
-    c->r[A10] = restore_register(c);
-    c->r[A0] = restore_register(c);
-    return true;
-}
+enum class AwardScope { round, match };
+bool credit_wrestler(gsp_t *c, uint32_t wrestler, uint32_t award, AwardScope scope);
 
 bool register_award_icons(const SymbolLookup &sym, std::string &error);
 bool register_award_bars(const SymbolLookup &sym, std::string &error);

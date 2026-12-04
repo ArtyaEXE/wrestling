@@ -193,7 +193,7 @@ int high_risk(gsp_t *c, bool taunt)
     auto &r = c->r;
     push_local(c, r[A14]);
     if (!taunt) wr_word(c, a.damage_mult, r[A1] = 2);
-    if (!credit_wrestler<add_round_icons>(c, r[A8], G::HIGH_RISK_AWD)) return 1;
+    if (!credit_wrestler(c, r[A8], G::HIGH_RISK_AWD, AwardScope::round)) return 1;
     r[A9] = rd_word(c, r[A8] + P::PLYR_SIDE);
     r[A8] = a.high_risk;
     r[A10] = 0;
@@ -292,7 +292,7 @@ bool reversal(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(p_reversal);
-    if (!credit_wrestler<add_round_icons>(c, r[A8], G::REVERSAL_AWD)) return false;
+    if (!credit_wrestler(c, r[A8], G::REVERSAL_AWD, AwardScope::round)) return false;
     if (!call_cpp<add_voice>(c, {{A0, 0x15C}})) return false;
     r[A9] = rd_word(c, r[A8] + P::PLYR_SIDE);
     return create(c, G::MESSAGE_PID, a.reversal_message);
@@ -444,7 +444,7 @@ bool combo_message(gsp_t *c)
         gsp_sub(c, r[A10], 10, 0);
         const bool ultra = !(c->n ^ c->v);
         if (ultra) native::hit(p_ultra);
-        if (!credit_wrestler<add_round_icons>(c, r[A13], ultra ? G::UCOMBOS_AWD : G::COMBOS_AWD)) return false;
+        if (!credit_wrestler(c, r[A13], ultra ? G::UCOMBOS_AWD : G::COMBOS_AWD, AwardScope::round)) return false;
         if (!call_cpp<play_sound_effect>(c, {{A0, 0xBA}}) || !call_cpp<add_voice>(c, {{A0, 0x1A4}})) return false;
         gsp_sub(c, r[A10], 5, 0);
         if (!((c->n ^ c->v) || c->z)) {

@@ -1,3 +1,4 @@
+#include "game/button_wait.h"
 #include "game/cmos.h"
 #include "game/dcs_logo_state.h"
 #include "game/display.h"
@@ -230,10 +231,7 @@ int next_flash(gsp_t *c)
 
 int wait_for_skip(gsp_t *c)
 {
-    auto locals = read_process_task(c).locals;
-    locals.a10 = 100;
-    publish_process_locals(c, locals);
-    return start_attract_button_wait(c, scene.stop);
+    return start_attract_button_wait(c, scene.stop, 100);
 }
 
 // Numeric entries remain available to the legacy diagnostics. Only they publish the pixel helper's registers.

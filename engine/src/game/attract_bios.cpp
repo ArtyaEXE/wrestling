@@ -1,6 +1,7 @@
 // ATTRACT.ASM: the wrestler bios and special moves (show_bios, show_bios_tips, show_wres_tips, MAKE_UP_LOGO), the
 // designers' hints (DO_HINTS, PUT_UP_BAR, PUT_UP_TIP_NAME) and the bouncing balls behind an operator message
 // (dan_test, DISPATCH, ONE_BALL).
+#include "game/button_wait.h"
 #include "game/screen_wipe.h"
 #include "game/text_render.h"
 #include "game/display.h"
@@ -22,7 +23,7 @@ namespace G = eq::game;
 constexpr uint32_t kBioCenter = 100, kBioY = 106, kHints = 10, kBallPid = 1, kBallId = 2;
 
 struct {
-    uint32_t prcslp, blow, wait_button, next_bio, logos, mugs, att_txt, att_meter,
+    uint32_t prcslp, blow, bio_after_wait, hint_after_wait, next_bio, logos, mugs, att_txt, att_meter,
         attributes, attbars, bios_type, bio_data, bio_setup, pounds, feet, inches,
         ascii, x, x2, y, line_spacing, wsf10, wsf14, tips_title, tips,
         tips_line, loops, tunes, after_bios_retp, close_lines, open_lines, halt,
@@ -293,10 +294,12 @@ int bios_blown(gsp_t *c)
     finish_pixel_wipe(c);
     return nap(c, 2 * D::TSEC, "ATTRACT::NO_MUSIC.wake");
 }
+constexpr char kBioButtonReturn[] = "ATTRACT::NO_MUSIC.after_wait_on_butn";
+constexpr char kHintButtonReturn[] = "ATTRACT::NEXT_HINT.after_wait_on_butn";
+
 int bios_wait(gsp_t *c)
 {
-    c->r[A10] = 6 * D::TSEC;
-    return jsrp(c, a.wait_button, "ATTRACT::NO_MUSIC.after_wait_on_butn");
+    return start_attract_button_wait(c, a.bio_after_wait, 6 * D::TSEC);
 }
 int bios_done(gsp_t *c)
 {
@@ -437,8 +440,7 @@ int hints_opened(gsp_t *c)
 }
 int hints_wait(gsp_t *c)
 {
-    c->r[A10] = 15 * D::TSEC;
-    return jsrp(c, a.wait_button, "ATTRACT::NEXT_HINT.after_wait_on_butn");
+    return start_attract_button_wait(c, a.hint_after_wait, 15 * D::TSEC);
 }
 int hints_done(gsp_t *c)
 {
@@ -558,6 +560,22 @@ int ball_tick(gsp_t *c)
 }
 } // namespace
 
+bool resume_bio_button_wait(gsp_t *c, uint32_t parent)
+{
+    if (!parent || c->trace || c->block_profile) return false;
+    const auto *entry = gsp_native_find_entry(parent);
+    if (!entry) return false;
+    if (parent == a.bio_after_wait && entry->fn == bios_done) {
+        bios_done(c);
+        return true;
+    }
+    if (parent == a.hint_after_wait && entry->fn == hints_done) {
+        hints_done(c);
+        return true;
+    }
+    return false;
+}
+
 bool register_attract_bios(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
@@ -571,7 +589,9 @@ bool register_attract_bios(const SymbolLookup &sym, std::string &error)
     bind_process_lists(s);
     a.prcslp = s("PRCSLP");
     a.blow = s("BLOW_0_TO_1");
-    a.wait_button = s("wait_on_butn");
+    bind_button_wait(s);
+    a.bio_after_wait = s(kBioButtonReturn);
+    a.hint_after_wait = s(kHintButtonReturn);
     a.next_bio = s("next_bio");
     a.logos = s("__blk215#bio_logos");
     a.mugs = s("wrestler_mugs2");
@@ -637,7 +657,7 @@ bool register_attract_bios(const SymbolLookup &sym, std::string &error)
         {"show_bios_tips", bios_tips},
         {"ATTRACT::NO_MUSIC.after_blow_0_to_1", bios_blown},
         {"ATTRACT::NO_MUSIC.wake", bios_wait},
-        {"ATTRACT::NO_MUSIC.after_wait_on_butn", bios_done},
+        {kBioButtonReturn, bios_done},
         {"MAKE_UP_LOGO", [](gsp_t *c) { return make_up_logo(c) && !c->stop ? returns(c) : 1; }},
         {"PUT_UP_BAR", [](gsp_t *c) { return put_up_bar(c) && !c->stop ? returns(c) : 1; }},
         {"PUT_UP_TIP_NAME", [](gsp_t *c) { return put_up_tip_name(c) && !c->stop ? returns(c) : 1; }},
@@ -646,7 +666,7 @@ bool register_attract_bios(const SymbolLookup &sym, std::string &error)
         {"ATTRACT::DO_HINTS.after_special_wipeout", hints_page},
         {"ATTRACT::NEXT_HINT.after_open_screen_line", hints_opened},
         {"ATTRACT::NEXT_HINT.wake", hints_wait},
-        {"ATTRACT::NEXT_HINT.after_wait_on_butn", hints_done},
+        {kHintButtonReturn, hints_done},
         {"dan_test", dan_start},
         {"ATTRACT::dan_test.after_wipeout", dan_wiped},
         {"ATTRACT::dan_test.wake1", dan_backdrop},

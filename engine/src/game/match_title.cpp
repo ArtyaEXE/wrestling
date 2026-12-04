@@ -1,4 +1,5 @@
 // LIFEBAR.ASM: the match title alternates red and white while the announcer introduces the match.
+#include "game/button_wait.h"
 #include "game/match_title.h"
 #include "game/palette.h"
 #include "game/objects.h"
@@ -91,10 +92,7 @@ int continue_round_display(gsp_t *c, bool entering)
 {
     auto &r = c->r;
     if (--r[A10]) return slide_round(c, entering);
-    if (entering) {
-        r[A10] = 20;
-        return start_attract_button_wait(c, round_display.after_wait);
-    }
+    if (entering) return start_attract_button_wait(c, round_display.after_wait, 20);
     gsp_push(c, round_display.after_digit);
     if (!delete_object(c, r[A8])) return 1;
     gsp_pop(c);

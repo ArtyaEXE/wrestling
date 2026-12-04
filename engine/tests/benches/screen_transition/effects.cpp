@@ -11,6 +11,7 @@ bool register_screen_scale(const SymbolLookup &, std::string &);
 
 bool check_overlay_commands(bool reference);
 bool check_standalone_logo_tables(bool reference);
+bool check_standalone_button_wait(bool reference, bool reverse);
 
 namespace {
 using namespace wwf;
@@ -227,12 +228,13 @@ int main(int argc, char **)
                             {"DCS_LOGO", "ATTRACT::loop_it.wake1", Route::logo, 520},
                             {"DCS_LOGO", "ATTRACT::loop_it.wake1", Route::logo, 520, 1, 145, 0, true},
                             {"DCS_LOGO", "ATTRACT::loop_it.wake1", Route::logo, 520, 2, 308, 1, true},
-                            {"DCS_LOGO", "ATTRACT::loop_it.wake1", Route::logo, 520, 2, 396, 1},
+                            {"DCS_LOGO", "ATTRACT::__blk215.lp.wake", Route::logo, 520, 2, 396, 1},
                             {"OPEN_SCREEN_LINE", "SCREEN::NO_SOUNDS2.wake", Route::bars, 36}};
     for (const auto &route : routes) if (!compare_process(route, argc > 1)) {
         std::fprintf(stderr, "%s failed (%s)\n", route.entry, reference ? "original" : "standalone");
         return 1;
     }
+    if (!check_standalone_button_wait(reference, argc > 1)) return 1;
     if constexpr (!reference)
         std::puts("12 scaled draws and seven display routes matched the original without CPU dispatch");
     if constexpr (reference) {

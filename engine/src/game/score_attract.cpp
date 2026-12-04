@@ -1,4 +1,5 @@
 // ATTRACT.ASM show_hstd keeps the scrolling and input counters in the original process.
+#include "game/button_wait.h"
 #include "game/high_scores.h"
 #include "game/held_controls.h"
 #include "game/mproc.h"
@@ -62,8 +63,7 @@ template<Table Kind> int reveal_page(gsp_t *c)
 int wait_for_page(gsp_t *c, Table table)
 {
     if (scrolls(table)) { Frame frame(c); stop_score_objects(c); }
-    c->r[A10] = 5 * eq::display::TSEC;
-    return start_attract_button_wait(c, page(table).after_input);
+    return start_attract_button_wait(c, page(table).after_input, 5 * eq::display::TSEC);
 }
 
 template<Table Kind> int page_ready(gsp_t *c)

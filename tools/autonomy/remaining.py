@@ -16,6 +16,10 @@ TRANSFERS = {'compatibility-call-or-jump', 'dispatch-or-fallback'}
 HOST_ARRAYS = {
     'engine/src/audio/player.cpp': {'t'},
     'engine/src/cmos_settings.cpp': {'lines'},  # The three local strings in cmos_set_message.
+    # Symbol names for the two C++ continuations and the typed attract callback table.
+    # Their registrations and call targets are tracked by the callback analysis.
+    'engine/src/game/attract_bios.cpp': {'kBioButtonReturn', 'kHintButtonReturn'},
+    'engine/src/game/attract_screens.cpp': {'button_returns'},
     'engine/src/game/camera.cpp': {'live'},
     # initialize_ring_lines writes the eight sets of geometry endpoints as words.
     'engine/src/game/confine.cpp': {'lines'},

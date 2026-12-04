@@ -210,7 +210,6 @@ inline int die(gsp_t *c, uint32_t sucide)
 
 // Rewritten routines the other files call (a plain call: the caller holds the original's stack Frame).
 int start_credit_screen(gsp_t *c);
-int start_attract_button_wait(gsp_t *c, uint32_t parent);
 bool prepare_pixel_wipe(gsp_t *c);
 void finish_pixel_wipe(gsp_t *c);
 int begin_pixel_dissolve(gsp_t *c);

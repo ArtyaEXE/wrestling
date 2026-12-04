@@ -1,4 +1,5 @@
 // Keep the original layout of the registers and status for the reference DCS entries.
+#include "game/button_wait.h"
 #include "game/dcs_logo_state.h"
 #include "game/display.h"
 #include "game/cmos.h"
@@ -250,7 +251,7 @@ bool register_dcs_logo_task(const Symbols &s)
         {scene.next_flash, [](gsp_t *c) {
             return --c->r[A8] ? flash_white(c) : sleep(c, scene.sleep, 30, scene.wait);
         }},
-        {scene.wait, [](gsp_t *c) { c->r[A10] = 100; return start_attract_button_wait(c, scene.stop); }},
+        {scene.wait, [](gsp_t *c) { return start_attract_button_wait(c, scene.stop, 100); }},
         {s("SETUP_TWO_PIX"), [](gsp_t *c){ copy_pair(c); return returns(c); }},
         {s("SETUP_ALL_PIX1"), [](gsp_t *c){ copy_first_rows(c); return returns(c); }},
         {s("SETUP_ALL_PIX2"), [](gsp_t *c){ copy_third_row(c); return returns(c); }}

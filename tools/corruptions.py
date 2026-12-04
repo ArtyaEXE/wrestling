@@ -1688,8 +1688,8 @@ CORR = {
         ('switch reads fewer bits', 'rd_word(c, cursor) & 31u', 'rd_word(c, cursor) & 15u'),
         ('switch pops without free process', 'if (!rd_long(c, cabinet.free))', 'if (rd_long(c, cabinet.free) == 1)'),
     ],
-    'engine/src/game/attract_scenes.cpp': [
-        ('attract wait extra sleep', 'scene.sleep, 1, button_wait.wake', 'scene.sleep, 2, button_wait.wake', 'wait_on_butn: a tick'),
+    'engine/src/machine/reference_button_wait.cpp': [
+        ('attract wait extra sleep', 'button_wait.sleep, 1, button_wait.wake', 'button_wait.sleep, 2, button_wait.wake', 'wait_on_butn: a tick'),
         ('attract wait wait active players only', 'poll_held_controls(c);', 'poll_held_controls(c, HeldControls::active_buttons);', 'wait_on_butn: pressed'),
         ('attract wait finish a tick early', 'if (--c->r[A10]) return wait_for_button(c);', 'if (--c->r[A10] > 1) return wait_for_button(c);', 'wait_on_butn: timed out'),
         ('attract wait wrong setting', 'c->r[A0] = eq::audit::ADJVOLUME;', 'c->r[A0] = 0;', 'wait_on_butn: pressed'),
@@ -1699,6 +1699,8 @@ CORR = {
         ('attract wait leave muted', 'wr_word(c, button_wait.suppression, 0);', 'wr_word(c, button_wait.suppression, 1);', 'wait_on_butn: pressed'),
         ('attract wait forget old mute', 'wr_word(c, button_wait.suppression, c->r[A0]);', 'wr_word(c, button_wait.suppression, 0);', 'wait_on_butn: pressed'),
         ('attract wait lose return register', 'c->r[A7] = button_wait.after;', 'c->r[A7] = 0;', 'wait_on_butn: timed out'),
+    ],
+    'engine/src/game/attract_scenes.cpp': [
         ('rt center', 'kTextCenterY = 112', 'kTextCenterY = 113'),
         ('rt cap', 'sy = 0xb00;', 'sy = 0xa00;'),
         ('rt xpos', '(scaled >> 8) + 200', '(scaled >> 8) + 201'),

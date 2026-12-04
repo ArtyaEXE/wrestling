@@ -344,11 +344,13 @@ module_bench(screen_transition shuffle transition pixel_setup dissolve)
 target_compile_definitions(bench_screen_transition PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 add_dependencies(check_screen_transition ladder_fixture)
 add_executable(bench_screen_effects_reference
-  screen_transition/effects.cpp progress_screen/overlay_commands.cpp dcs_logo/standalone_tables.cpp)
+  screen_transition/effects.cpp progress_screen/overlay_commands.cpp dcs_logo/standalone_tables.cpp
+  attract_scenes/standalone_wait.cpp)
 target_compile_definitions(bench_screen_effects_reference PRIVATE WWF_SCREEN_EFFECTS_REFERENCE WWF_BENCH_IMAGES="${bench_images}")
 target_link_libraries(bench_screen_effects_reference PRIVATE wwf_runtime wwf_xgame)
 add_executable(bench_screen_effects_native
-  screen_transition/effects.cpp progress_screen/overlay_commands.cpp dcs_logo/standalone_tables.cpp ${WWF_STANDALONE_SOURCES})
+  screen_transition/effects.cpp progress_screen/overlay_commands.cpp dcs_logo/standalone_tables.cpp
+  attract_scenes/standalone_wait.cpp ${WWF_STANDALONE_SOURCES})
 target_compile_definitions(bench_screen_effects_native PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 target_link_libraries(bench_screen_effects_native PRIVATE wwf_runtime)
 add_custom_target(check_screen_effects_standalone

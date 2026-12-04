@@ -1,6 +1,7 @@
 // ATTRACT.ASM: the attract mode loop (attract_mode) and its screens: the AAMA advisory, the copyright, the gameplay
 // demo, the sports logo, the lava title, the general tips. Each screen is a JSRP'd process routine: the original's
 // calls that wait (WIPEOUT, other screens, wait_on_butn) come back at named returns (xgen guest_call_returns).
+#include "game/button_wait.h"
 #include "game/high_scores.h"
 #include "game/screen_wipe.h"
 #include "game/text_render.h"
@@ -26,6 +27,12 @@ namespace {
 namespace D = eq::display;
 namespace G = eq::game;
 
+enum class ScreenWait {
+    operator_message, aama, gameplay, copyright_first, copyright_second, tips,
+    sports_logo, title, title_alternate
+};
+int start_screen_wait(gsp_t *c, ScreenWait screen, uint32_t ticks);
+
 struct Hook {
     const char *name;
     gsp_native_fn fn;
@@ -34,7 +41,7 @@ struct Hook {
 struct {
     uint32_t prcslp, sndsnd, gamstate, total_matches, loops, music_hap,
         dman, pageflip, halt, dtype, sky, scrnlr, world_x, world_y, displayon, bakmods, fade_up, fade_down,
-        wait_button, close_progress, start_match, set_images,
+        close_progress, start_match, set_images,
         active, soundsup, round, match_cnt, rounds[2], index1, belt, ladder, current,
         num_opps, show_crd, cursy, blow, judder, mvebar,
         shadow01, rd7font, smwwf2, logo_mod, logo_list, rule_str, title_mod, cycle_lava, cyc_t,
@@ -354,8 +361,7 @@ int draw_operator_message(gsp_t *c)
 
 int operator_wait(gsp_t *c)
 {
-    c->r[A10] = 6 * D::TSEC;
-    return jsrp(c, a.wait_button, "ATTRACT::__blk52#nxt.after_wait_on_butn");
+    return start_screen_wait(c, ScreenWait::operator_message, 6 * D::TSEC);
 }
 
 int operator_scale(gsp_t *c)
@@ -421,8 +427,7 @@ int aama_shown(gsp_t *c)
 }
 int aama_wait(gsp_t *c)
 {
-    c->r[A10] = 4 * D::TSEC;
-    return jsrp(c, a.wait_button, "ATTRACT::aama_message.after_wait_on_butn");
+    return start_screen_wait(c, ScreenWait::aama, 4 * D::TSEC);
 }
 int aama_done(gsp_t *c)
 {
@@ -523,8 +528,7 @@ int gameplay_wiped(gsp_t *c)
 }
 int gameplay_wait(gsp_t *c)
 {
-    c->r[A10] = 10 * D::TSEC;
-    return jsrp(c, a.wait_button, "ATTRACT::__blk39#bug.after_wait_on_butn");
+    return start_screen_wait(c, ScreenWait::gameplay, 10 * D::TSEC);
 }
 int gameplay_freeze(gsp_t *c)
 {
@@ -605,8 +609,7 @@ int copyright_shown(gsp_t *c)
 }
 int copyright_wait1(gsp_t *c)
 {
-    c->r[A10] = 3 * D::TSEC;
-    return jsrp(c, a.wait_button, "ATTRACT::show_copyright.after_wait_on_butn.1");
+    return start_screen_wait(c, ScreenWait::copyright_first, 3 * D::TSEC);
 }
 int copyright_second(gsp_t *c)
 {
@@ -620,8 +623,7 @@ int copyright_second(gsp_t *c)
 }
 int copyright_wait2(gsp_t *c)
 {
-    c->r[A10] = 3 * D::TSEC;
-    return jsrp(c, a.wait_button, "ATTRACT::show_copyright.after_wait_on_butn.2");
+    return start_screen_wait(c, ScreenWait::copyright_second, 3 * D::TSEC);
 }
 int copyright_done(gsp_t *c)
 {
@@ -686,8 +688,7 @@ int gen_tips_blown(gsp_t *c)
 }
 int gen_tips_wait(gsp_t *c)
 {
-    c->r[A10] = 10 * D::TSEC;
-    return jsrp(c, a.wait_button, "ATTRACT::show_gen_tips.after_wait_on_butn");
+    return start_screen_wait(c, ScreenWait::tips, 10 * D::TSEC);
 }
 int gen_tips_done(gsp_t *c)
 {
@@ -761,8 +762,7 @@ int sports_move(gsp_t *c)
 }
 int sports_wait(gsp_t *c)
 {
-    c->r[A10] = 8 * D::TSEC;
-    return jsrp(c, a.wait_button, "ATTRACT::show_sports_logo.after_wait_on_butn");
+    return start_screen_wait(c, ScreenWait::sports_logo, 8 * D::TSEC);
 }
 int sports_done(gsp_t *c)
 {
@@ -802,8 +802,7 @@ int title_shown(gsp_t *c)
 }
 int title_wait(gsp_t *c)
 {
-    c->r[A10] = 10 * D::TSEC;
-    return jsrp(c, a.wait_button, "ATTRACT::show_title.after_wait_on_butn");
+    return start_screen_wait(c, ScreenWait::title, 10 * D::TSEC);
 }
 int title_done(gsp_t *c)
 {
@@ -819,8 +818,7 @@ int title2_start(gsp_t *c)
 }
 int title2_wait(gsp_t *c)
 {
-    c->r[A10] = 8 * D::TSEC;
-    return jsrp(c, a.wait_button, "ATTRACT::show_title2.after_wait_on_butn");
+    return start_screen_wait(c, ScreenWait::title_alternate, 8 * D::TSEC);
 }
 int title2_fade(gsp_t *c)
 {
@@ -863,6 +861,27 @@ int lava_start(gsp_t *c)
     return lava_step(c);
 }
 int secret_wiped(gsp_t *c) { return nap(c, 8, "ATTRACT::octopus_page.wake"); }
+struct ButtonReturn {
+    const char *name;
+    gsp_native_fn resume;
+    mutable uint32_t address;
+};
+const ButtonReturn button_returns[] = {
+    {"ATTRACT::__blk52#nxt.after_wait_on_butn", operator_scale, 0},
+    {"ATTRACT::aama_message.after_wait_on_butn", aama_done, 0},
+    {"ATTRACT::__blk39#bug.after_wait_on_butn", gameplay_freeze, 0},
+    {"ATTRACT::show_copyright.after_wait_on_butn.1", copyright_second, 0},
+    {"ATTRACT::show_copyright.after_wait_on_butn.2", copyright_done, 0},
+    {"ATTRACT::show_gen_tips.after_wait_on_butn", gen_tips_done, 0},
+    {"ATTRACT::show_sports_logo.after_wait_on_butn", sports_done, 0},
+    {"ATTRACT::show_title.after_wait_on_butn", title_done, 0},
+    {"ATTRACT::show_title2.after_wait_on_butn", title2_fade, 0},
+};
+
+int start_screen_wait(gsp_t *c, ScreenWait screen, uint32_t ticks)
+{
+    return start_attract_button_wait(c, button_returns[static_cast<unsigned>(screen)].address, ticks);
+}
 } // namespace
 
 int enter_attract_mode(gsp_t *c)
@@ -879,6 +898,19 @@ bool resume_attract_after_dcs_logo(gsp_t *c, uint32_t parent)
     if (!entry || entry->fn != loop_next<1>) return false;
     loop_next<1>(c);
     return true;
+}
+
+bool resume_attract_screen_button_wait(gsp_t *c, uint32_t parent)
+{
+    if (!parent || c->trace || c->block_profile) return false;
+    for (const auto &target : button_returns) {
+        if (target.address != parent) continue;
+        const auto *entry = gsp_native_find_entry(parent);
+        if (!entry || entry->fn != target.resume) return false;
+        target.resume(c);
+        return true;
+    }
+    return false;
 }
 
 bool register_attract_screens(const SymbolLookup &sym, std::string &error)
@@ -918,7 +950,7 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     a.bakmods = s("BAKMODS");
     a.fade_up = s("fade_up");
     a.fade_down = s("fade_down");
-    a.wait_button = s("wait_on_butn");
+    bind_button_wait(s);
     bind_manual_draw_queue(s);
     a.dman = s("dman");
     a.close_progress = s("CLOSE_PROGRESS_SCREEN");
@@ -1025,7 +1057,6 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
         {"show_operatormsg", show_operator_message},
         {"ATTRACT::__blk52#msg.after_dan_test", draw_operator_message},
         {"ATTRACT::__blk52.nxt.wake", operator_wait},
-        {"ATTRACT::__blk52#nxt.after_wait_on_butn", operator_scale},
         {"ATTRACT::__blk52#nxt.after_scrn_scaleout", operator_wipe},
         {"ATTRACT::__blk52#nxt.after_wipeout", finish_operator_message},
         {"ATTRACT::#no_bleedin_announcer.after_creditscreen.3", after_credits3},
@@ -1038,7 +1069,6 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
         {"ATTRACT::aama_message.after_do_the_grad_thang", aama_text},
         {"ATTRACT::aama_message.wake2", aama_shown},
         {"ATTRACT::aama_message.wake3", aama_wait},
-        {"ATTRACT::aama_message.after_wait_on_butn", aama_done},
         {"do_the_grad_thang", grad_start},
         {"ATTRACT::do_the_grad_thang.wake", grad_draw},
         {"ATTRACT::loop2.wake", grad_done},
@@ -1046,7 +1076,6 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
         {"ATTRACT::__blk39#bug.after_close_progress_screen", gameplay_closed},
         {"ATTRACT::__blk39#bug.after_special_wipeout", gameplay_wiped},
         {"ATTRACT::__blk39.bug.wake", gameplay_wait},
-        {"ATTRACT::__blk39#bug.after_wait_on_butn", gameplay_freeze},
         {"ATTRACT::__blk39.x.wake1", gameplay_fade},
         {"ATTRACT::__blk39.x.wake2", gameplay_done},
         {"TURN_SOUNDS_OFF_IF_NEED", [](gsp_t *c) { return sounds_check(c) && !c->stop ? returns(c) : 1; }},
@@ -1055,33 +1084,27 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
         {"ATTRACT::show_copyright.wake1", copyright_first},
         {"ATTRACT::show_copyright.wake2", copyright_shown},
         {"ATTRACT::show_copyright.wake3", copyright_wait1},
-        {"ATTRACT::show_copyright.after_wait_on_butn.1", copyright_second},
         {"ATTRACT::show_copyright.wake4", copyright_wait2},
-        {"ATTRACT::show_copyright.after_wait_on_butn.2", copyright_done},
         {"print_gen_tips", gen_tips_print},
         {"show_gen_tips", gen_tips_start},
         {"ATTRACT::show_gen_tips.after_print_gen_tips", gen_tips_printed},
         {"ATTRACT::show_gen_tips.wake1", gen_tips_blow},
         {"ATTRACT::show_gen_tips.after_blow_0_to_1", gen_tips_blown},
         {"ATTRACT::show_gen_tips.wake2", gen_tips_wait},
-        {"ATTRACT::show_gen_tips.after_wait_on_butn", gen_tips_done},
         {"show_sports_logo", sports_start},
         {"ATTRACT::show_sports_logo.after_wipeout", sports_wiped},
         {"ATTRACT::show_sports_logo.wake1", sports_build},
         {"ATTRACT::show_sports_logo.wake2", sports_fade},
         {"ATTRACT::show_sports_logo.wake3", sports_move},
         {"ATTRACT::show_sports_logo.wake4", sports_wait},
-        {"ATTRACT::show_sports_logo.after_wait_on_butn", sports_done},
         {"LOGO_CREATLOOP", [](gsp_t *c) { return logo_pieces(c) && !c->stop ? returns(c) : 1; }},
         {"show_title", title_start},
         {"ATTRACT::show_title.after_wipeout", title_wiped},
         {"ATTRACT::show_title.wake1", title_build},
         {"ATTRACT::show_title.wake2", title_shown},
         {"ATTRACT::show_title.wake3", title_wait},
-        {"ATTRACT::show_title.after_wait_on_butn", title_done},
         {"show_title2", title2_start},
         {"ATTRACT::show_title2.wake1", title2_wait},
-        {"ATTRACT::show_title2.after_wait_on_butn", title2_fade},
         {"ATTRACT::show_title2.wake2", title2_done},
         {"__blk197#cycle_lava", lava_start},
         {"ATTRACT::__blk197.x.wake", lava_step},
@@ -1093,6 +1116,14 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
             error = std::string("cannot register ") + hook.name;
             return false;
         }
+    for (const auto &target : button_returns) {
+        target.address = s(target.name);
+        if (!error.empty()) return false;
+        if (!gsp_native_register_entry(target.address, target.resume, target.name)) {
+            error = std::string("cannot register ") + target.name;
+            return false;
+        }
+    }
     return true;
 }
 } // namespace wwf::game

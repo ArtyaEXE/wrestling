@@ -1,4 +1,5 @@
 // LIFEBAR.ASM builds the match introduction, slides it across the screen and starts the round.
+#include "game/button_wait.h"
 #include "game/sound_effects.h"
 #include "game/sound_port.h"
 #include "game/match_title.h"
@@ -167,8 +168,7 @@ int scroll(gsp_t *c, bool entering)
         if (!create(c,G::SOUND_PID,match.bell)) return 1;
         if (!call_cpp<remove_including_protected>(c,{{A0,G::PU_CHECK_PID}}) ||
             !create(c,0,match.options)) return 1;
-        r[A10] = 80;
-        return start_attract_button_wait(c,match.wait_return);
+        return start_attract_button_wait(c, match.wait_return, 80);
     }
     r[A0] = gsp_ld(c,r[A13]+eq::mproc::PDATA,1);
     gsp_push(c,match.kill_return);

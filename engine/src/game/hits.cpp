@@ -14,6 +14,7 @@
 #include <string>
 
 #include "game/game.h"
+#include "game/particles.h"
 #include "game/reactions.h"
 #include "game/wrestler_hit.h"
 #include "xlat/eq.h"
@@ -30,7 +31,6 @@ namespace Sp = eq::special;
 
 struct Addr {
     uint32_t process_ptrs, round_tickcount, plyr1_objlist, plyr2_objlist, neutral_objlist, x1, x2, y1, y2, z1, z2;
-    uint32_t special_hit;
     uint32_t entry;
 } A;
 
@@ -122,7 +122,7 @@ bool objlist2objlist(gsp_t *c)
             if (touches(c, r[A8], Sp::SP_COLLX1, Sp::SP_COLLX2, Sp::SP_COLLY1, Sp::SP_COLLY2, Sp::SP_COLLZ1,
                         Sp::SP_COLLZ2)) {
                 hit(p_obj_obj);
-                return call(c, A.special_hit);
+                return call_cpp<collide_projectiles>(c, {}, 1, r[A6], r[A8]);
             }
     }
     return true;
@@ -172,45 +172,54 @@ bool object_collisions(gsp_t *c)
     return true;
 }
 
-// The attacker's (A10) attack box into x1..z2 (mirrored when flipped).
-void set_xyz(gsp_t *c)
+struct AttackBox {
+    uint16_t x1, x2, y1, y2, z1, z2;
+};
+
+AttackBox measure_attack_box(gsp_t *c, uint32_t attacker)
 {
-    uint32_t *r = c->r;
-    const uint32_t w = r[A10];
-    const auto field = [&](uint32_t f) { return rd_word(c, w + f); };
-    r[A0] = field(P::OBJ_YPOSINT) + (r[A1] = field(P::OBJ_ATTYOFF));
-    wr_word(c, A.y1, r[A0]);
-    wr_word(c, A.y2, r[A0] += (r[A1] = field(P::OBJ_ATTHEIGHT)));
-    r[A0] = field(P::OBJ_ZPOSINT) + (r[A1] = field(P::OBJ_ATTZOFF));
-    wr_word(c, A.z1, r[A0]);
-    wr_word(c, A.z2, r[A0] += (r[A1] = field(P::OBJ_ATTDEPTH)));
-    const bool flipped = ((r[A14] = field(P::OBJ_CONTROL)) >> D::B_FLIPH) & 1;
-    r[A0] = field(P::OBJ_XPOSINT);
-    r[A1] = field(P::OBJ_ATTXOFF);
-    if (flipped) {
-        wr_word(c, A.x2, r[A0] -= r[A1]);
-        wr_word(c, A.x1, r[A0] -= (r[A1] = field(P::OBJ_ATTWIDTH)));
-    } else {
-        wr_word(c, A.x1, r[A0] += r[A1]);
-        wr_word(c, A.x2, r[A0] += (r[A1] = field(P::OBJ_ATTWIDTH)));
-    }
+    const auto field = [&](uint32_t f) { return rd_word(c, attacker + f); };
+    const auto y1 = field(P::OBJ_YPOSINT) + field(P::OBJ_ATTYOFF);
+    const auto z1 = field(P::OBJ_ZPOSINT) + field(P::OBJ_ATTZOFF);
+    const auto control = field(P::OBJ_CONTROL);
+    const bool flipped = control & D::M_FLIPH;
+    const auto x = field(P::OBJ_XPOSINT), offset = field(P::OBJ_ATTXOFF), width = field(P::OBJ_ATTWIDTH);
+    const auto x1 = flipped ? x - offset - width : x + offset;
+    const auto x2 = x1 + width;
+    const AttackBox box{static_cast<uint16_t>(x1), static_cast<uint16_t>(x2),
+                        static_cast<uint16_t>(y1), static_cast<uint16_t>(y1 + field(P::OBJ_ATTHEIGHT)),
+                        static_cast<uint16_t>(z1), static_cast<uint16_t>(z1 + field(P::OBJ_ATTDEPTH))};
+    // Preserve the original COLLIS observations for snapshots and legacy diagnostics.
+    wr_word(c, A.x1, box.x1);
+    wr_word(c, A.x2, box.x2);
+    wr_word(c, A.y1, box.y1);
+    wr_word(c, A.y2, box.y2);
+    wr_word(c, A.z1, box.z1);
+    wr_word(c, A.z2, box.z2);
+    c->r[A0] = flipped ? x1 : x2;
+    c->r[A1] = width;
+    c->r[A14] = control;
+    return box;
 }
 
-// Does the attacker (A10) hit the wrestler A13?
-bool check_collis(gsp_t *c)
+bool check_collis(gsp_t *c, const AttackBox &box, StrikeActors actors)
 {
     uint32_t *r = c->r;
-    const uint32_t atk = r[A10], vic = r[A13];
+    const auto [atk, vic] = actors;
     const auto a = [&](uint32_t f) { return rd_word(c, atk + f); };
     const auto v = [&](uint32_t f) { return rd_word(c, vic + f); };
     if (((r[A0] = v(P::ANIMODE)) >> N::MODE_NOCOLLIS_BIT) & 1) return true;
     if ((r[A0] = a(P::IMMOBILIZE_TIME)) != 0) return true;  // immobilized: hits nobody
     // the attack box against the victim's
-    const std::pair<uint32_t, uint32_t> sides[] = {{A.x1, P::OBJ_COLLX2}, {A.x2, P::OBJ_COLLX1}, {A.y1, P::OBJ_COLLY2},
-                                                   {A.y2, P::OBJ_COLLY1}, {A.z1, P::OBJ_COLLZ2}, {A.z2, P::OBJ_COLLZ1}};
+    struct Edge { uint16_t attack; uint32_t projection, target; };
+    const Edge sides[] = {{box.x1, A.x1, P::OBJ_COLLX2}, {box.x2, A.x2, P::OBJ_COLLX1},
+                          {box.y1, A.y1, P::OBJ_COLLY2}, {box.y2, A.y2, P::OBJ_COLLY1},
+                          {box.z1, A.z1, P::OBJ_COLLZ2}, {box.z2, A.z2, P::OBJ_COLLZ1}};
     for (int i = 0; i < 6; i++) {
-        r[A0] = rd_word(c, sides[i].first);
-        r[A1] = v(sides[i].second);
+        const auto &edge = sides[i];
+        r[A0] = c->fs[0] != 16 ? rd_word(c, edge.projection) :
+            c->fe[0] ? gsp_sext(edge.attack, 16) : edge.attack;
+        r[A1] = v(edge.target);
         if (i % 2 == 0 ? s32(r[A1]) < s32(r[A0]) : s32(r[A1]) > s32(r[A0])) return true;
     }
     hit(p_touch);
@@ -274,7 +283,7 @@ bool check_collis(gsp_t *c)
     wr_word(c, atk + P::PLYR_HIT_SIDE, r[A0]);
     wr_word(c, atk + P::ANIMODE, r[A0] = a(P::ANIMODE) | N::MODE_STATUS);
     hit(p_hit);
-    return call_cpp<wrestler_hit>(c);
+    return call_cpp<resolve_wrestler_strike>(c, {}, 1, actors);
 }
 
 }  // namespace
@@ -301,10 +310,10 @@ bool check_collisions(gsp_t *c)
         if (!(((r[A0] = rd_word(c, r[A10] + P::ANIMODE)) >> N::MODE_CHECKHIT_BIT) & 1)) continue;
         hit(p_attacker);
         const Pushed outer(c, {A4, A5});
-        {
+        const auto box = [&] {
             const Frame f(c);
-            set_xyz(c);
-        }
+            return measure_attack_box(c, r[A10]);
+        }();
         for (r[A4] = A.process_ptrs, r[A5] = G::NUM_WRES; r[A5] != 0; r[A5]--) {
             r[A13] = rd_long(c, r[A4]);
             r[A4] += 32;
@@ -312,7 +321,7 @@ bool check_collisions(gsp_t *c)
             {
                 const Pushed inner(c, {A4, A5});
                 const Frame f(c);
-                if (!check_collis(c)) return false;
+                if (!check_collis(c, box, {r[A10], r[A13]})) return false;
             }
             if (((r[A0] = rd_word(c, r[A10] + P::ANIMODE)) >> N::MODE_STATUS_BIT) & 1) return true;  // hit someone
         }
@@ -328,28 +337,35 @@ int entry(gsp_t *c)
 }  // namespace
 
 // REACT5.ASM compares the absolute 16.16 depth difference after dropping its fractional part.
-bool check_running_hit(gsp_t *c)
+bool running_strike_reaches(gsp_t *c, StrikeActors actors)
 {
-    auto &r=c->r;
-    const auto runner=r[A10];
-    const auto delta=gsp_ld(c,runner+P::OBJ_ZPOS,1)-gsp_ld(c,r[A13]+P::OBJ_ZPOS,1);
-    r[A1]=(int32_t(delta)<0 ? 0u-delta : delta)>>16;
-    r[A0]=rd_word(c,runner+P::WRESTLERNUM);
-    const bool yoko=!gsp_sub(c,r[A0],eq::sound_h::W_YOKO,0);
+    auto &r = c->r;
+    const auto delta = gsp_ld(c, actors.attacker + P::OBJ_ZPOS, 1) - gsp_ld(c, actors.victim + P::OBJ_ZPOS, 1);
+    const auto distance = (static_cast<int32_t>(delta) < 0 ? 0u - delta : delta) >> 16;
+    r[A1] = distance;
+    r[A0] = rd_word(c, actors.attacker + P::WRESTLERNUM);
+    const bool yoko = !gsp_sub(c, r[A0], eq::sound_h::W_YOKO, 0);
     if (yoko) {
-        r[A0]=rd_word(c,runner+P::GETUP_TIME);
-        set_result_flags(c,r[A0]);
+        r[A0] = rd_word(c, actors.attacker + P::GETUP_TIME);
+        set_result_flags(c, r[A0]);
         if (r[A0]) {
-            native::hit(yoko_down); native::hit(run_miss); c->c=0;
+            native::hit(yoko_down);
+            native::hit(run_miss);
+            c->c = 0;
+            return false;
+        }
+        gsp_sub(c, distance, 5, 0);
+        if (distance < 5) {
+            native::hit(run_near);
+            c->c = 1;
             return true;
         }
-        gsp_sub(c,r[A1],5,0);
-        if (c->n ^ c->v) { native::hit(run_near); c->c=1; return true; }
     }
-    gsp_sub(c,r[A1],2,0);
-    c->c=(c->n ^ c->v) || c->z;
-    native::hit(c->c ? run_near : run_miss);
-    return true;
+    gsp_sub(c, distance, 2, 0);
+    const bool reaches = distance <= 2;
+    c->c = reaches;
+    native::hit(reaches ? run_near : run_miss);
+    return reaches;
 }
 
 void disable_hit_check(gsp_t *c)
@@ -369,13 +385,16 @@ bool register_hits(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     if (!register_wrestler_hit(sym, error)) return false;
     bind_process_ptrs(s);
+    bind_projectile_collision(s);
     A = {s("process_ptrs"), s("round_tickcount"), s("plyr1_objlist"), s("plyr2_objlist"), s("neutral_objlist"),
          s("x1"), s("x2"), s("y1"), s("y2"), s("z1"), s("z2"),
-         s("special_hit"),
          s("check_collisions")};
     const auto disable = s("wres_collis_off"), run = s("good_run_hit");
     if (!error.empty()) return false;
-    if (!gsp_native_register(run,1,[](gsp_t *c){check_running_hit(c); return returns(c);},"good_run_hit") ||
+    if (!gsp_native_register(run, 1, [](gsp_t *c) {
+            running_strike_reaches(c, {c->r[A10], c->r[A13]});
+            return returns(c);
+        }, "good_run_hit") ||
         !gsp_native_register(disable, 1, [](gsp_t *c) { disable_hit_check(c); return returns(c); }, "wres_collis_off") ||
         !gsp_native_register(A.entry, 1, entry, "check_collisions (C++)")) {
         error = "cannot register collision checks";

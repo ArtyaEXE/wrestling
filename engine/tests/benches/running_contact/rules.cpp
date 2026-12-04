@@ -1,4 +1,5 @@
 #include "game/game.h"
+#include "game/particles.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include <algorithm>
@@ -49,6 +50,7 @@ int check_rules()
                         wr_word(&c,item+S::SP_DEPTH,4);
                     }
                 } else {
+                    const bool mirrored = (i & 2) != 0;
                     wr_long(&c,roster,me);
                     wr_long(&c,roster+32*(1+i%(eq::game::NUM_WRES-1)),other);
                     wr_word(&c,me+P::ANIMODE,1u<<N::MODE_CHECKHIT_BIT);
@@ -56,8 +58,12 @@ int check_rules()
                     wr_word(&c,me+P::OBJ_ATTWIDTH,11);
                     wr_word(&c,me+P::OBJ_ATTHEIGHT,8);
                     wr_word(&c,me+P::OBJ_ATTDEPTH,20);
-                    wr_word(&c,other+P::OBJ_COLLX1,10+i%3);
-                    wr_word(&c,other+P::OBJ_COLLX2,30);
+                    if (mirrored) {
+                        wr_word(&c,me+P::OBJ_CONTROL,eq::display::M_FLIPH);
+                        wr_word(&c,me+P::OBJ_XPOSINT,24);
+                    }
+                    wr_word(&c,other+P::OBJ_COLLX1,mirrored ? 1 : 10+i%3);
+                    wr_word(&c,other+P::OBJ_COLLX2,mirrored ? 14-i%3 : 30);
                     wr_word(&c,other+P::OBJ_COLLY2,9);
                     wr_word(&c,other+P::OBJ_COLLZ2,21);
                     // A valid box hit can still miss in REACT1: non-Yokozuna run hits require |dz| <= 2.
@@ -70,10 +76,17 @@ int check_rules()
                     wr_word(&c,me+P::COMBO_COUNT,rule==combo || rule==combo_target);
                     wr_long(&c,me+P::WHOIHIT,rule==combo_target ? other : me);
                 }
-                if (m==&port && (!register_hits(sym,error) || !register_reactions(sym,error))) return 2;
+                if (m==&port && (!register_hits(sym,error) || !register_reactions(sym,error) ||
+                                !register_particle_animation(sym,error))) return 2;
                 const auto target=sym("check_collisions");
+                const auto calls_before = c.sync_calls;
+                const auto instructions_before = c.executed;
                 if (!target || !call(&c,target)) return m==&original ? 2 : 1;
                 if (m==&port && !gsp_native_find(target)->calls) return 2;
+                if (m==&port && rule==objects && (c.sync_calls != calls_before + 1 || c.executed != instructions_before)) {
+                    std::fprintf(stderr,"Projectile pair used the virtual CPU, sample %u\n", i);
+                    return 1;
+                }
                 if (m==&original) {
                     if (rule==objects) {
                         const bool consumed=!rd_long(&c,sym("plyr1_objlist")) && !rd_long(&c,sym("plyr2_objlist"));
@@ -89,9 +102,12 @@ int check_rules()
                 }
             }
             const auto stack=(eq::sys::STCKST-machine::kRamBase)/8;
-            if (!std::equal(original.ram.begin(),original.ram.begin()+stack-256,port.ram.begin()) ||
-                !std::equal(original.ram.begin()+stack,original.ram.end(),port.ram.begin()+stack)) {
-                std::fprintf(stderr,"contact rule %u sample %u\n",unsigned(rule),i);
+            for (const auto &[begin, end] : {std::pair<size_t, size_t>{0, stack - 256}, {stack, original.ram.size()}}) {
+                const auto mismatch = std::mismatch(original.ram.begin() + begin, original.ram.begin() + end, port.ram.begin() + begin);
+                if (mismatch.first == original.ram.begin() + end) continue;
+                const auto address = machine::kRamBase + 8 * static_cast<uint32_t>(mismatch.first - original.ram.begin());
+                std::fprintf(stderr,"contact rule %u sample %u, RAM %08x: %02x/%02x\n",
+                             unsigned(rule), i, address, *mismatch.first, *mismatch.second);
                 return 1;
             }
             ++cases;

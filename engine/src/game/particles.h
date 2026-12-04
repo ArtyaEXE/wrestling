@@ -14,6 +14,8 @@ constexpr uint32_t kFlags = kYVelocity + 32, kPalette = kOwner + 32;
 
 void bind_special_collision_lists(const Symbols &s);
 void remove_collision_object(gsp_t *c);
+void bind_projectile_collision(const Symbols &s);
+bool collide_projectiles(gsp_t *c, uint32_t first, uint32_t second);
 
 enum class ImpactKind { regular, fire_kick, fire_punch, uppercut, pin, salt, flying_kick };
 bool request_impact(gsp_t *c, ImpactKind kind);

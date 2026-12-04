@@ -14,6 +14,7 @@ struct {
     struct Projectile { uint32_t x, speed, height, gravity, rise, start, loop, wake; } projectiles[3];
 } effects;
 uint32_t collision_lists[3];
+uint32_t projectile_splats;
 native::Probe salt_tick("yok_salt_spray: a tick"), salt_end("yok_salt_spray: the end"),
               linked("special object: added to collision list"), unlinked("special object: removed from collision list");
 
@@ -60,6 +61,41 @@ void remove_collision_object(gsp_t *c)
         c->r[A1] = c->r[A2];
         link = c->r[A1] + P::SP_NEXT;
     }
+}
+
+void bind_projectile_collision(const Symbols &s)
+{
+    bind_special_collision_lists(s);
+    projectile_splats = s("__blk563#splat_tbl");
+}
+
+namespace {
+bool splat_projectile(gsp_t *c, uint32_t projectile)
+{
+    auto &r = c->r;
+    set_result_flags(c, r[A0] = projectile);
+    {
+        const Frame call(c);
+        remove_collision_object(c);
+    }
+    const auto id = rd_word(c, projectile + P::SP_ID);
+    r[A14] = gsp_add(c, gsp_sll(c, id, 5), projectile_splats, 0);
+    set_result_flags(c, r[A0] = gsp_ld(c, r[A14], 1));
+    return call_cpp<change_particle_animation>(c);
+}
+}
+
+bool collide_projectiles(gsp_t *c, uint32_t first, uint32_t second)
+{
+    auto &owner = c->r[A13];
+    save_register(c, owner);
+    save_register(c, second);
+    set_result_flags(c, owner = first);
+    if (!splat_projectile(c, first)) return false;
+    owner = restore_register(c);
+    if (!splat_projectile(c, second)) return false;
+    owner = restore_register(c);
+    return true;
 }
 
 namespace {

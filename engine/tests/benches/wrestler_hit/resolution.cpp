@@ -50,6 +50,16 @@ int check_resolution()
     std::string error;
     if (!original.init("../../xlat", error) || !candidate.init("../../xlat", error)) return 2;
     auto sym = [&](const char *name){ return original.symbol(name); };
+    gsp_native_clear();
+    const auto table = sym("__blk256#hit_table");
+    if (!table || !register_reactions(sym, error)) return 2;
+    for (uint32_t mode = 0; mode <= P::AMODE_NAPALM; ++mode) {
+        const auto address = rd_long(&candidate.cpu, table + 32 * mode);
+        if (gsp_native_find(address)) continue;
+        std::fprintf(stderr, "attack mode %u has an unregistered reaction at %08x\n", mode, address);
+        return 1;
+    }
+    std::printf("%u original attack modes have native reactions\n", P::AMODE_NAPALM + 1);
     cleanup = sym("hit_stuff"); turnbuckle = sym("hit_ontbukl"); punch = sym("hit_punch");
     ditch = sym("ditch_getup_meter"); collis_off = sym("wres_collis_off");
     damage = sym("hit_damage_pending");
@@ -57,7 +67,8 @@ int check_resolution()
     const auto initial = original.ram;
     enum Trial { normal, run_hit, run_miss, guard, stomp, elbow, corner, puppet, puppet2, head_grab, hitcheck,
                  recent_50, recent_51, special, expired, large_special, ordinary_risk, taunt, already_hit,
-                 no_life_run, separate_after_contact, flykick, fifth, sixth, sixth_combo, airborne, high_attack_cases };
+                 no_life_run, separate_after_contact, flykick, fifth, sixth, sixth_combo, airborne,
+                 ignored_elbow, ignored_stomp, last_point_push, last_point_gutpush, high_attack_cases };
     // The recovery table ends at 47. The optional long for attack 53, 54 or 55
     // would be non-code. Exercise the actual hit dispatch and observe the GETUP entry.
     const uint32_t high_attacks[] = {P::AMODE_PUPPET_NOFLAIL, P::AMODE_PUPPET_TOSS, P::AMODE_NAPALM};
@@ -65,12 +76,14 @@ int check_resolution()
     constexpr int mode_count = sizeof(victim_modes) / sizeof(victim_modes[0]);
     constexpr int count = high_attack_cases + mode_count * (sizeof(high_attacks) / sizeof(high_attacks[0]));
     unsigned cases = 0;
+    for (bool direct : {false, true})
     for (unsigned side : {0u, 1u}) for (unsigned id : {0u, 2u, 3u, 8u}) for (int t = 0; t < count; ++t) {
         Observation observations[2];
         sound_bench::Output sound[2];
         for (auto *m : {&original, &candidate}) {
             const unsigned port = m == &candidate;
             auto &c = m->cpu;
+            c.running_slice = GSP_SYNC_CALL;
             m->ram = initial;
             gsp_ram = m->ram.data();
             gsp_native_clear();
@@ -113,6 +126,12 @@ int check_resolution()
             case guard: mode = P::MODE_BLOCK; break;
             case stomp: mode = P::MODE_BLOCK; attack = P::AMODE_BSTOMP; break;
             case elbow: mode = P::MODE_BLOCK; attack = P::AMODE_BLBOWDROP; break;
+            case ignored_elbow: attack = P::AMODE_LBOWDROP; break;
+            case ignored_stomp: attack = P::AMODE_BUTTSTOMP; break;
+            case last_point_push: case last_point_gutpush:
+                attack = t == last_point_push ? P::AMODE_PUSH : P::AMODE_GUTPUSH;
+                wr_word(&c, sym("life_data") + L::PLT_SIZE * (1-side) + L::PLT_LIFE, 1);
+                break;
             case corner: mode = P::MODE_ONTURNBKL; break;
             case puppet: mode = P::MODE_ONTURNBKL; attack = P::AMODE_PUPPET; break;
             case puppet2: mode = P::MODE_ONTURNBKL; attack = P::AMODE_PUPPET2; break;
@@ -153,8 +172,19 @@ int check_resolution()
                 meter_entry.started = [](void *user) { gsp_trace_insn(static_cast<gsp_t *>(user), ditch); };
                 c.block_profile = &meter_entry;
             }
-            if (!call(&c, entry) || (port && !gsp_native_find(entry)->calls)) {
-                std::fprintf(stderr,"wrestler_hit stopped, trial %d pc %08x\n", t, c.pc);
+            bool completed;
+            if (port && direct) {
+                c.running_slice = GSP_DIRECT_TASK;
+                c.r[A10] = c.r[A13] = 0;
+                gsp_push(&c, kGspBack);
+                completed = resolve_wrestler_strike(&c, {attacker, victim}) && !c.stop;
+                if (completed) completed = returns(&c) && c.pc == kGspBack;
+                c.running_slice = GSP_SYNC_CALL;
+            } else {
+                completed = call(&c, entry) && (!port || gsp_native_find(entry)->calls);
+            }
+            if (!completed) {
+                std::fprintf(stderr,"wrestler_hit stopped, direct %d trial %d pc %08x\n", direct, t, c.pc);
                 return port ? 1 : 2;
             }
             c.block_profile = nullptr;
@@ -194,14 +224,17 @@ int check_resolution()
             }
         }
         const auto &a = observations[0], &b = observations[1];
-        if (!b.links_valid || a.ditches != b.ditches || !machine_comparison::same(original,candidate) || sound[0].writes != sound[1].writes) {
-            std::fprintf(stderr,"wrestler_hit mismatch side %u id %u trial %d: ST %08x/%08x, links %d, ditches %u/%u, sounds %zu/%zu, clock %u/%u\n",
-                         side, id, t, gsp_get_st(&original.cpu), gsp_get_st(&candidate.cpu), b.links_valid,
+        // Direct process creation skips the allocator's wake and saved stack registers.
+        const auto scratch = direct ? ((1u << A7) | (1u << B0)) : 0;
+        if (!b.links_valid || a.ditches != b.ditches || !machine_comparison::same(original, candidate, 256, scratch) ||
+            sound[0].writes != sound[1].writes) {
+            std::fprintf(stderr,"wrestler_hit mismatch direct %d side %u id %u trial %d: ST %08x/%08x, links %d, ditches %u/%u, sounds %zu/%zu, clock %u/%u\n",
+                         direct, side, id, t, gsp_get_st(&original.cpu), gsp_get_st(&candidate.cpu), b.links_valid,
                          a.ditches, b.ditches, sound[0].writes.size(), sound[1].writes.size(), original.hcount_seed, candidate.hcount_seed);
             return 1;
         }
         ++cases;
     }
-    std::printf("%u wrestler hit resolutions matched through cleanup, reaction and health\n", cases);
+    std::printf("%u wrestler hit resolutions matched through compatibility and direct calls, including cleanup, reaction and health\n", cases);
     return 0;
 }

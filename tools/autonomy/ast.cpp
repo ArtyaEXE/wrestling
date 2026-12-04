@@ -843,9 +843,6 @@ std::vector<CallbackOrigin> table_origins(CXCursor declaration, const string &so
             const auto args = clang_getPointeeType(callback);
             const auto slot = clang_getNumArgTypes(args) == 1 ? "animation-legacy" : "animation-direct";
             origins.push_back({slot, clang_Cursor_getArgument(entry, 0), callback});
-        } else if (group == "reactions") {
-            const auto value = column_value(row, 1, 2, true);
-            append_field(origins, group, value, clang_getCanonicalType(clang_getCursorType(value)), field);
         } else {
             append_field(origins, group, row, element, field);
             if (group == "generated-move")

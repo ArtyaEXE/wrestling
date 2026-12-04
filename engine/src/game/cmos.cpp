@@ -16,13 +16,19 @@ int access_value(gsp_t *c)
 }
 }
 
-void read_cmos(gsp_t *c, CmosSize size, bool advance)
+uint32_t read_cmos_value(gsp_t *c, uint32_t address, CmosSize size)
 {
     native::hit(read);
-    const auto count = static_cast<unsigned>(size), base = c->r[A7];
     uint32_t value = 0;
-    for (unsigned n = 0; n < count; ++n)
-        value = (value << 8) | gsp_rd(c, base + n * stride, 8);
+    for (unsigned n = 0; n < static_cast<unsigned>(size); ++n)
+        value = (value << 8) | gsp_rd(c, address + n * stride, 8);
+    return value;
+}
+
+void read_cmos(gsp_t *c, CmosSize size, bool advance)
+{
+    const auto count = static_cast<unsigned>(size), base = c->r[A7];
+    const auto value = read_cmos_value(c, base, size);
     c->r[A0] = value;
     if (advance) {
         native::hit(next);

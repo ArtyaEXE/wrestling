@@ -49,7 +49,6 @@ bool check_perfect_match(gsp_t *c, uint32_t fighter);
 void bind_match_timer(const Symbols &s);
 uint32_t live_teams(gsp_t *c);
 bool register_live_roster(const Symbols &s);
-bool update_match_digits(gsp_t *c);
 bool replace_wins(gsp_t *c);
 void bind_life_data(const Symbols &s);
 void arm_comeback(gsp_t *c, uint32_t player);

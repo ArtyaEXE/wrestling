@@ -135,6 +135,11 @@ add_custom_target(check_match_outcomes_no_modules
   COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:wwf_game>
           -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/match_outcomes.cmake"
   DEPENDS wwf_engine wwf_game VERBATIM)
+add_custom_target(check_clock_timeout_no_modules
+  COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:wwf_game>
+          "-DTIMEOUT_INPUT=${SCN_clock_out_INPUT}" -DTIMEOUT_FRAMES=${SCN_clock_out_FRAMES}
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/match_outcomes.cmake"
+  DEPENDS wwf_engine wwf_game VERBATIM)
 add_custom_target(check_attract_no_modules
   COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:wwf_game>
           -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/attract_cycles.cmake"
@@ -156,6 +161,7 @@ endfunction()
 add_record_and_screens_bench()
 add_dependencies(check_benches check_record_and_screens_no_modules)
 add_dependencies(check_benches check_free_play_no_modules check_match_outcomes_no_modules check_championship_no_modules)
+add_dependencies(check_benches check_clock_timeout_no_modules)
 add_dependencies(check_benches check_attract_no_modules)
 target_compile_definitions(bench_cmos PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 target_compile_definitions(bench_ladder_blocks PRIVATE WWF_BENCH_IMAGES="${bench_images}")
@@ -195,7 +201,8 @@ add_dependencies(check_high_scores ladder_fixture)
 module_bench(images change chance ranges)
 target_sources(bench_images PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 module_bench(leaves integer_math decimal toss_distance throw_status durations hit_check teammates start_button held)
-module_bench(match_timer crowd)
+module_bench(match_timer crowd timing)
+add_dependencies(check_match_timer ladder_fixture)
 module_bench(match_choice two_choice)
 module_bench(match_prompt box cursor palette_pair prompt)
 add_dependencies(check_match_prompt ladder_fixture)

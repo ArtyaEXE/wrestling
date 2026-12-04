@@ -1,6 +1,7 @@
 // DISPLAY.ASM: the links in each object slot are also the links of the free list.
 #include "game/palette.h"
 #include "game/objects.h"
+#include "game/mproc.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -230,10 +231,9 @@ bool begin_palette_object(gsp_t *c) { return make_sprite(c, true); }
 bool begin_world_object(gsp_t *c) { world_coordinates(c); return begin_object(c); }
 bool begin_world_palette_object(gsp_t *c) { world_coordinates(c); return begin_palette_object(c); }
 
-uint32_t add_foreground_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start)
+namespace {
+uint32_t place_foreground_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start, uint32_t palette)
 {
-    native::hit(image_palette);
-    const auto palette = allocate_foreground_palette(c, rd_long(c, start.image + eq::sys::ICMAP));
     const auto sprite = take_slot(c);
     if (!sprite) {
         // The release diagnostic returns the existing first foreground sprite.
@@ -256,6 +256,29 @@ uint32_t add_foreground_sprite(gsp_t *c, uint32_t owner, const SpriteStart &star
     wr_long(c, sprite, rd_long(c, link));
     wr_long(c, link, sprite);
     return sprite;
+}
+}
+
+uint32_t add_foreground_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start)
+{
+    native::hit(image_palette);
+    const auto palette = allocate_foreground_palette(c, rd_long(c, start.image + eq::sys::ICMAP));
+    return place_foreground_sprite(c, owner, start, palette);
+}
+
+std::optional<uint32_t> add_palette_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start, uint32_t palette)
+{
+    if (rd_long(c, pool.free)) {
+        native::hit(supplied_palette);
+        return place_foreground_sprite(c, owner, start, allocate_foreground_palette(c, palette));
+    }
+    // The original diagnostic can supply an existing foreground object after exhaustion.
+    c->r[B0] = palette;
+    const ActorFrame actor(c, owner, 0);
+    if (!call_cpp<begin_palette_object>(c, {{A0,start.x}, {A1,start.y}, {A2,start.image}, {A3,start.depth},
+                                           {A4,start.flags}, {A5,start.id}, {A6,start.x_velocity}, {A7,start.y_velocity}}))
+        return std::nullopt;
+    return c->r[A8];
 }
 
 namespace {

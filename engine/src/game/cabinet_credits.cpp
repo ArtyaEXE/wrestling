@@ -116,6 +116,12 @@ int entry(gsp_t *c) { return Body(c) ? returns(c) : 1; }
 // All CMOS pages share the same physical bank on this board. SET_PAGE and DEF_PAGE both immediately return.
 bool select_cmos_page(gsp_t *) { return true; }
 
+uint32_t cabinet_adjustment(gsp_t *c, unsigned index)
+{
+    native::hit(adjustment);
+    return read_cmos_value(c, L::ADJUSTORG + index * L::ADJ_SIZE, CmosSize::long_word);
+}
+
 bool read_adjustment(gsp_t *c)
 {
     auto &r = c->r;

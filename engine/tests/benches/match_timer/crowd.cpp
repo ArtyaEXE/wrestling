@@ -1,8 +1,9 @@
 #include "../process_pool.h"
+#include "../machine_compare.h"
+#include "game/match_clock.h"
 #include "machine/machine.h"
 #include <cstdio>
 
-namespace wwf::game { bool register_match_timer(const SymbolLookup &, std::string &); }
 namespace {
 int pause_tick(gsp_t *c)
 {
@@ -18,15 +19,15 @@ int check_crowd()
     using namespace game;
     namespace P=eq::plyr;
     namespace M=eq::mproc;
-    machine::Machine a,b;
+    machine::Machine a,b,direct;
     std::string error;
-    if (!a.init("../../xlat",error) || !b.init("../../xlat",error)) return 2;
+    if (!a.init("../../xlat",error) || !b.init("../../xlat",error) || !direct.init("../../xlat",error)) return 2;
     const auto blank=a.ram;
     unsigned wakes=0, holds=0, announced=0, cases=0;
     for (bool final : {false,true}) for (bool rumble : {false,true})
         for (unsigned live_side : {0u,1u}) for (unsigned status : {1u,2u,3u})
         for (unsigned remaining : {0u,1u}) for (unsigned tick : {0u,1u}) {
-            for (auto *m : {&a,&b}) {
+            for (auto *m : {&a,&b,&direct}) {
                 m->ram=blank;
                 gsp_native_clear();
                 gsp_ram=m->ram.data();
@@ -56,6 +57,11 @@ int check_crowd()
                 wr_word(&c,sym("__blk446#last_dead"),tick ? 99 : 90);
                 wr_word(&c,sym("__blk446#pin_timeout"),1);
                 const auto entry=sym("WRESTLE2::__blk446.loop.wake");
+                if (m==&direct) {
+                    const auto next=advance_match_clock(&c,MatchClockWake::tick,timer,{});
+                    if (!next || next->wake!=entry || next->ticks!=1 || next->locals.a9!=a.cpu.r[A9]) return 1;
+                    continue;
+                }
                 if ((m==&b && !register_match_timer(sym,error)) ||
                     !gsp_native_register(sym("PRCSLP"),1,pause_tick,"end clock tick")) return 2;
                 if (!gsp_run_until(&c,entry,kGspBack)) return m==&a ? 2 : 1;
@@ -72,9 +78,8 @@ int check_crowd()
                 }
                 if (m==&a) { wakes+=woke; holds+=!woke && !tick; announced+=tick; }
             }
-            const auto stack=(eq::sys::STCKST-machine::kRamBase)/8;
-            if (!std::equal(a.ram.begin(),a.ram.begin()+stack-256,b.ram.begin()) ||
-                !std::equal(a.ram.begin()+stack,a.ram.end(),b.ram.begin()+stack)) return 1;
+            if (!machine_comparison::same(a,b,256,UINT32_MAX,0) ||
+                !machine_comparison::same(a,direct,256,UINT32_MAX,0)) return 1;
             ++cases;
         }
     std::printf("%u clock ticks, %u crowd wakes, %u deferred, %u rounds announced without a pin\n",cases,wakes,holds,announced);

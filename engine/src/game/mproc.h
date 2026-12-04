@@ -26,6 +26,12 @@ struct ProcessWake {
     bool scheduled;
 };
 ProcessWake resume_process_locals(gsp_t *c);
+struct ProcessTask {
+    uint32_t slot;
+    ProcessLocals locals;
+};
+ProcessTask read_process_task(gsp_t *c);
+int sleep_task(gsp_t *c, uint32_t sleeper, uint32_t ticks, uint32_t wake, const ProcessLocals &locals);
 // Invoke the remaining effect routines with their actor and diagnostic call depth.
 struct ActorFrame {
     ActorFrame(gsp_t *c, uint32_t actor, unsigned slots);

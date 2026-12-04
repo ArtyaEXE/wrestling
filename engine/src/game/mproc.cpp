@@ -655,6 +655,17 @@ ProcessWake resume_process_locals(gsp_t *c)
     return {scheduled ? load_process_locals(c, c->r[A13]) : current_process_locals(c), scheduled};
 }
 
+ProcessTask read_process_task(gsp_t *c)
+{
+    return {Process(c).base, resume_process_locals(c).locals};
+}
+
+int sleep_task(gsp_t *c, uint32_t sleeper, uint32_t ticks, uint32_t wake, const ProcessLocals &locals)
+{
+    publish_process_locals(c, locals);
+    return sleep(c, sleeper, ticks, wake);
+}
+
 ActorFrame::ActorFrame(gsp_t *c, uint32_t actor, unsigned depth)
     : cpu(c), owner(Process(c).base), slots(depth)
 {

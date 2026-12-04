@@ -1,246 +1,197 @@
-// The match clock (WRESTLE2.ASM match_timer), rewritten in plain C++.
-//
-// The process puts two digit objects on the screen and starts at 99; after two seconds it works out how fast the clock
-// runs (the operator's speed setting, slower in the royal rumble, in 1 on 3 and in the final battle). Then every tick:
-// while both teams have someone alive the clock counts down (the digits turn red at 0x, warning sounds under 15);
-// when a team is all dead, the losers' side gets five seconds to be pinned (PIN HIM), then the round is called.
+// Match clock decisions and their effects on the timer, roster and digit objects.
+#include "game/match_clock.h"
 #include "game/cmos.h"
-#include "game/lifebar.h"
-#include "game/sound_effects.h"
 #include "game/ladder_match.h"
-#include "game/palette.h"
-#include "game/mproc.h"
-#include <string>
-#include <tuple>
-
-#include "game/game.h"
+#include "game/life_data_state.h"
 #include "game/objects.h"
+#include "game/palette.h"
+#include "game/sound_effects.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
-
-namespace {
-
-constexpr uint32_t kTsec = 53;          // GAME.EQU: ticks a second
-constexpr uint32_t kAdjSpeed = 25;      // ADJUST.EQU ADJSPEED: the clock speed, 1 (slowest) - 5 (fastest)
-constexpr uint32_t kPinHimPid = 0x160;  // PINHIM_ANIM_PID
-constexpr uint32_t kAnnouncePid = 0x12E;  // ANNC_PID
-constexpr uint32_t kTimerDigitType = 0x130;  // TYPTIMERDIGIT
-constexpr uint32_t kDigitDma = 0x8002 | 0x100 | 0x2000;  // DMAWNZ | M_3D | M_SCRNREL
-constexpr uint32_t kOctrl = 0xF0, kOpal = 0x150;    // object fields: DMA control, palette
-constexpr uint32_t kFraction = 0x20;  // match_time: tens, ones (10h), the fraction of a second (20h)
-
-// Where things are (resolved once, at registration).
-struct Addr {
-    uint32_t match_time, halt, pcnt, royal_rumble, pstatus, num_opps, reduce_bog, crowd_process, wrestler_count,
-        digit_tbl, timer_table, last_dead, pin_timeout;
-    uint32_t prcslp,
-        pin_prompt, announce_winner;
-    uint32_t pal_white, pal_yellow, pal_red, digit_9;
-    uint32_t tens_return, ones_return;
-    uint32_t start, wake_started, wake_tick;  // the process's entry and the two places it wakes at
-} A;
-
-using native::Probe;
-using native::hit;
-Probe p_tick("match_timer (C++): a tick"), p_count("match_timer (C++): counting"),
+namespace match_clock {
+Addresses A;
+native::Probe p_tick("match_timer (C++): a tick"), p_count("match_timer (C++): counting"),
     p_dead("match_timer (C++): a team all dead"), p_new_dead("match_timer (C++): a team all dead: new"),
     p_called("match_timer (C++): the round called"), p_red("match_timer (C++): the digits turn red"),
     p_warn("match_timer (C++): warning sound"), p_rumble("match_timer (C++): a slower clock");
-
-
-// The clock: tens (low word), ones (high word) of match_time, the fraction of a second after them.
-uint32_t tens(gsp_t *c) { return rd_word(c, A.match_time); }
-uint32_t ones(gsp_t *c) { return rd_word(c, A.match_time + 0x10); }
-
-} // namespace
-
-namespace {
-// Both digit objects take palette `pal` (loaded into a slot first).
-bool digits_palette(gsp_t *c, const Process &p, uint32_t pal)
-{
-    if (!call_cpp<get_foreground_palette>(c, {{A0, pal}})) return false;
-    for (uint32_t off : {0x20u, 0u}) wr_word(c, p.data_long(off) + kOpal, c->r[A0]);
-    return true;
-}
-
-} // namespace
-
-// The digit images from the clock.
-bool update_match_digits(gsp_t *c)
-{
-    const Process p(c);
-    auto draw = [&](uint32_t digit, uint32_t offset, uint32_t caller) {
-        c->r[A0] = rd_long(c,A.digit_tbl + 32*digit);
-        c->r[A8] = p.data_long(offset);
-        c->r[A1] = rd_word(c,c->r[A8] + kOctrl);
-        gsp_push(c,caller); // A bad image records the respective tens or ones call site.
-        if (!change_image(c)) return false;
-        gsp_pop(c);
-        return true;
-    };
-    return draw(tens(c),32,A.tens_return) && draw(ones(c),0,A.ones_return);
 }
 
 namespace {
-// One tick of the clock at `speed` (the fraction of a second it takes away).
-bool count_down(gsp_t *c, const Process &p, uint32_t speed)
+using namespace match_clock;
+using native::hit;
+namespace D = eq::display;
+namespace M = eq::mproc;
+namespace G = eq::game;
+constexpr uint32_t kFraction = 32, kTens = 0, kOnes = 16;
+constexpr uint32_t kDigitDepth = 200;
+constexpr uint32_t kDigitFlags = eq::sys::DMAWNZ | D::M_3D | D::M_SCRNREL;
+
+uint32_t word(gsp_t *c, uint32_t address) { return gsp_rd(c, address, 16); }
+uint32_t signed_word(gsp_t *c, uint32_t address) { return uint32_t(static_cast<int16_t>(word(c, address))); }
+uint32_t digit_object(gsp_t *c, uint32_t slot, uint32_t offset) { return rd_long(c, slot + M::PDATA + offset); }
+
+void digits_palette(gsp_t *c, uint32_t slot, uint32_t source)
 {
-    if (rd_long(c, A.match_time) == 0x00090009u)  // 99: the digits' own palette back
-        if (!digits_palette(c, p, eight_on_one(c) ? A.pal_yellow : A.pal_white)) return false;
-    const uint32_t fraction = rd_word(c, A.match_time + kFraction) & 0xFFFFu;
+    const auto palette = allocate_foreground_palette(c, source);
+    for (const uint32_t offset : {32u, 0u}) wr_word(c, digit_object(c, slot, offset) + D::OPAL, palette);
+}
+
+bool count_down(gsp_t *c, uint32_t slot, uint32_t speed)
+{
+    if (rd_long(c, A.match_time) == 0x00090009u) {
+        const bool final = eight_on_one(read_ladder_position(c));
+        digits_palette(c, slot, final ? A.pal_yellow : A.pal_white);
+    }
+    const auto fraction = word(c, A.match_time + kFraction);
     wr_word(c, A.match_time + kFraction, fraction - speed);
-    if (fraction >= speed) return true;  // the same second
-    if (ones(c) != 0) {
-        wr_word(c, A.match_time + 0x10, ones(c) - 1);
+    if (fraction >= speed) return true;
+
+    const auto ones = signed_word(c, A.match_time + kOnes);
+    if (ones) {
+        wr_word(c, A.match_time + kOnes, ones - 1);
     } else {
-        wr_word(c, A.match_time + 0x10, 9);
-        wr_word(c, A.match_time, tens(c) - 1);
-        if (tens(c) == 0) {
+        wr_word(c, A.match_time + kOnes, 9);
+        wr_word(c, A.match_time + kTens, signed_word(c, A.match_time + kTens) - 1);
+        if (!word(c, A.match_time + kTens)) {
             hit(p_red);
-            if (!digits_palette(c, p, A.pal_red)) return false;
+            digits_palette(c, slot, A.pal_red);
         }
     }
-    const int32_t bcd = static_cast<int32_t>(ones(c) | (tens(c) & 0xF) << 4);
-    if (bcd <= 0x10) {  // 10 seconds left or less
-        hit(p_warn);
-        if (!call_cpp<play_sound_effect>(c, {{A0, 10}})) return false;
-    }
-    return true;
+    const auto bcd = signed_word(c, A.match_time + kOnes) | (word(c, A.match_time + kTens) & 0xF) << 4;
+    if (static_cast<int32_t>(bcd) > 0x10) return true;
+    hit(p_warn);
+    return play_task_sound(c, 10);
 }
 
-// A team all dead: five seconds for the pin, then the round goes to the live team.
-bool team_dead(gsp_t *c, uint32_t live)
+bool spawn_clock_task(gsp_t *c, uint32_t slot, uint32_t id, uint32_t wake, const ProcessLocals &locals)
+{
+    if (spawn_process(c, slot, id, wake, locals)) return true;
+    return create_child_with_diagnostics(c, slot, id, wake, locals, 0).has_value();
+}
+
+bool team_dead(gsp_t *c, uint32_t slot, uint32_t live, ProcessLocals &locals)
 {
     hit(p_dead);
-    const uint32_t pcnt = rd_word(c, A.pcnt);
-    if (pcnt - rd_word(c, A.last_dead) - 1 != 0) {  // not the same condition as last tick: a new one
+    const auto now = signed_word(c, A.pcnt);
+    if (now - signed_word(c, A.last_dead) != 1) {
         hit(p_new_dead);
-        wr_word(c, A.pin_timeout, 5 * kTsec);
-        // the crowd wakes up and reduce_bog ends - in 8 on 1 / 8 on 2 only when the humans are down, or the drones
-        // are and no more are coming
-        bool wake_crowd = true;
-        const bool rumble = rd_word(c, A.royal_rumble) != 0;
+        wr_word(c, A.pin_timeout, 5 * D::TSEC);
+        const bool rumble = word(c, A.royal_rumble) != 0;
         const bool drones_down = rumble ? (live & 1) != 0
-                                        : eight_on_one(c) && (rd_word(c, A.pstatus) & live) != 0;
-        if (drones_down && static_cast<int32_t>(rd_word(c, A.wrestler_count)) >= 1) wake_crowd = false;
-        if (wake_crowd) {
+            : eight_on_one(read_ladder_position(c)) && (word(c, A.pstatus) & live) != 0;
+        if (!drones_down || static_cast<int16_t>(word(c, A.wrestler_count)) <= 0) {
             wr_word(c, A.reduce_bog, 0);
-            wr_word(c, rd_long(c, A.crowd_process) + Process::kPtime, 1);
+            wr_word(c, rd_long(c, A.crowd_process) + M::PTIME, 1);
         }
-        c->r[A9] = (live ^ 3) >> 1;  // the dead team, for PIN HIM
-        if (!create(c, kPinHimPid, A.pin_prompt)) return false;
+        locals.a9 = (live ^ 3) >> 1;
+        if (!spawn_clock_task(c, slot, G::PINHIM_ANIM_PID, A.pin_prompt, locals)) return false;
     }
-    wr_word(c, A.last_dead, rd_word(c, A.pcnt));
-    const uint32_t left = rd_word(c, A.pin_timeout);
-    if (left == 0) return true;  // the round is called already
-    if (left - 1 == 0) {
+    wr_word(c, A.last_dead, now);
+    const auto left = word(c, A.pin_timeout);
+    if (!left) return true;
+    if (left == 1) {
         hit(p_called);
-        if (!create(c, kAnnouncePid, A.announce_winner)) return false;
-        wr_word(c, A.pin_timeout, 0);
-    } else {
-        wr_word(c, A.pin_timeout, left - 1);
+        if (!spawn_clock_task(c, slot, G::ANNC_PID, A.announce_winner, locals)) return false;
+    }
+    wr_word(c, A.pin_timeout, left - 1);
+    return true;
+}
+
+bool create_clock_digits(gsp_t *c, uint32_t slot, ProcessLocals &locals)
+{
+    wr_word(c, A.match_time + kTens, 9);
+    wr_word(c, A.match_time + kOnes, 9);
+    wr_word(c, A.match_time + kFraction, 0);
+    const bool final = eight_on_one(read_ladder_position(c));
+    const auto palette = final ? A.pal_yellow : A.pal_white;
+    uint32_t offset = 32;
+    for (const uint32_t x : {186u, 202u}) {
+        const auto sprite = add_palette_sprite(c, slot, {A.digit_9, kDigitFlags, G::TYPTIMERDIGIT, x << 16, 21u << 16,
+                                                        kDigitDepth, 0, 0}, palette);
+        if (!sprite) return false;
+        wr_long(c, slot + M::PDATA + offset, *sprite);
+        locals.a8 = *sprite;
+        offset = 0;
     }
     return true;
 }
 
-// The process starts: 99 on the screen, two seconds' wait.
-int start(gsp_t *c)
+uint32_t clock_speed(gsp_t *c)
 {
-    const Process p(c);
-    wr_word(c, A.match_time, 9);
-    wr_word(c, A.match_time + 0x10, 9);
-    wr_word(c, A.match_time + kFraction, 0);
-    c->r[B0] = eight_on_one(c) ? A.pal_yellow : A.pal_white;
-    const uint32_t pal = c->r[B0];
-    if (!call_cpp<begin_palette_object>(c, {{A0, 186u << 16}, {A1, 21u << 16}, {A2, A.digit_9}, {A3, 200}, {A4, kDigitDma},
-                               {A5, kTimerDigitType}, {A6, 0}, {A7, 0}}))
-        return 1;
-    c->r[B0] = pal;
-    p.set_data_long(0x20, c->r[A8]);
-    if (!call_cpp<begin_palette_object>(c, {{A0, 202u << 16}, {A1, 21u << 16}, {A2, A.digit_9}})) return 1;
-    p.set_data_long(0, c->r[A8]);
-    return sleep(c, A.prcslp, 2 * kTsec, A.wake_started);
-}
-
-// Two seconds later: the clock's speed (into A10, the process's local), then the ticks.
-int started(gsp_t *c)
-{
-    if (!call_cpp<read_adjustment>(c, {{A0, kAdjSpeed}})) return 1;
-    int32_t setting = static_cast<int32_t>(c->r[A0]);
+    auto setting = cabinet_adjustment(c, eq::audit::ADJSPEED);
     if (setting < 1 || setting > 5) setting = 3;
-    uint32_t speed = rd_word(c, A.timer_table + 16 * static_cast<uint32_t>(setting - 1));
-    const bool rumble = rd_word(c, A.royal_rumble) != 0;
-    const uint32_t pstatus = rd_word(c, A.pstatus);
-    if (rumble || (pstatus != 0 && pstatus != 3 && rd_word(c, A.num_opps) == 3)) {  // rumble, 1 on 3: 2/3
+    auto speed = signed_word(c, A.timer_table + 16 * (setting - 1));
+    const bool rumble = word(c, A.royal_rumble) != 0;
+    const auto players = word(c, A.pstatus);
+    const bool one_on_three = players != 0 && players != 3 && word(c, A.num_opps) == 3;
+    if (rumble || one_on_three) {
         hit(p_rumble);
         speed = speed * 0xAAAAu >> 16;
-        if (final_ladder_match(c) || rumble) speed = static_cast<uint32_t>(static_cast<int32_t>(speed) >> 1);
+        if (final_ladder_match(read_ladder_position(c)) || rumble) speed >>= 1;
     }
-    c->r[A10] = speed;
-    wr_word(c, A.last_dead, 0);
-    wr_word(c, A.pin_timeout, 4 * kTsec);
-    return sleep(c, A.prcslp, 1, A.wake_tick);
+    return speed;
 }
-
-// A tick (A10: the clock's speed).
-int tick(gsp_t *c)
-{
-    hit(p_tick);
-    const Process p(c);
-    if (rd_word(c, A.halt) == 0 && rd_long(c, A.match_time) != 0) {
-        const auto live = live_teams(c);
-        c->r[A3] = live;
-        if (live == 3) {
-            hit(p_count);
-            if (!count_down(c, p, c->r[A10]) || !call_cpp<update_match_digits>(c)) return 1;
-        } else if (!team_dead(c, live)) {
-            return 1;
-        }
-    }
-    return sleep(c, A.prcslp, 1, A.wake_tick);
 }
-
-}  // namespace
 
 void bind_match_timer(const Symbols &s)
 {
     bind_life_data(s);
     bind_sound_effects(s);
     bind_ladder_match(s);
-    bind_palette_allocation(s);
     bind_process_lists(s);
     bind_object_lists(s);
     bind_image_change(s);
     A = {s("match_time"), s("HALT"), s("PCNT"), s("royal_rumble"), s("PSTATUS"), s("NUM_OPPS"), s("reduce_bog"),
          s("crowd_process"), s("wrestler_count"), s("digit_tbl"), s("timer_table"),
-         s("__blk446#last_dead"), s("__blk446#pin_timeout"),
-         s("PRCSLP"),
-         s("pin_prompt"), s("announce_rnd_winner"),
-         s("WGFS_W_P"), s("WGSF_Y_P"), s("WGSF_R_P"), s("WGSF20_9"),
+         s("__blk446#last_dead"), s("__blk446#pin_timeout"), s("PRCSLP"),
+         s("pin_prompt"), s("announce_rnd_winner"), s("WGFS_W_P"), s("WGSF_Y_P"), s("WGSF_R_P"), s("WGSF20_9"),
          s("WRESTLE2::update_timer.after_change_image"), s("WRESTLE2::__blk446#ok2.after_change_image"),
-         s("match_timer"),s("WRESTLE2::match_timer.wake"),s("WRESTLE2::__blk446.loop.wake")};
+         s("match_timer"), s("WRESTLE2::match_timer.wake"), s("WRESTLE2::__blk446.loop.wake")};
 }
 
-bool register_match_timer(const SymbolLookup &sym, std::string &error)
+bool draw_clock_digits(gsp_t *c, uint32_t slot, unsigned caller_slots)
 {
-    const Symbols s{sym, error};
-    bind_match_timer(s);
-    const auto digits = s("update_timer");
-    if (!error.empty()) return false;
-    if (!register_live_roster(s) ||
-        !gsp_native_register_entry(digits, [](gsp_t *c){return update_match_digits(c) ? returns(c) : 1;},"update_timer")) {
-        error = "cannot register match clock roster and digits";
-        return false;
-    }
-    for (const auto &[addr, fn, name] : {std::tuple{A.start, &start, "match_timer (C++)"},
-                                         std::tuple{A.wake_started, &started, "match_timer (C++): started"},
-                                         std::tuple{A.wake_tick, &tick, "match_timer (C++): tick"}})
-        if (!gsp_native_register_entry(addr, fn, name)) {
-            error = std::string("cannot register ") + name;
-            return false;
-        }
+    auto draw = [&](uint32_t digit, uint32_t offset, uint32_t caller) {
+        const auto image = rd_long(c, A.digit_tbl + 32 * signed_word(c, A.match_time + digit));
+        return change_object_image(c, digit_object(c, slot, offset), image, caller, caller_slots);
+    };
+    return draw(kTens, 32, A.tens_return) && draw(kOnes, 0, A.ones_return);
+}
+
+bool refresh_clock_digits(gsp_t *c, uint32_t slot, uint32_t palette)
+{
+    if (!draw_clock_digits(c, slot, 3)) return false;
+    digits_palette(c, slot, palette);
     return true;
 }
 
-}  // namespace wwf::game
+std::optional<MatchClockStep> advance_match_clock(gsp_t *c, MatchClockWake phase, uint32_t slot, ProcessLocals locals)
+{
+    static native::Probe direct("match clock: resumed from task data");
+    hit(direct);
+    if (phase == MatchClockWake::start) {
+        if (!create_clock_digits(c, slot, locals)) return std::nullopt;
+        return MatchClockStep{2 * D::TSEC, A.wake_started, locals};
+    }
+    if (phase == MatchClockWake::set_speed) {
+        locals.a10 = clock_speed(c);
+        wr_word(c, A.last_dead, 0);
+        wr_word(c, A.pin_timeout, 4 * D::TSEC);
+    } else {
+        hit(p_tick);
+        if (!word(c, A.halt) && rd_long(c, A.match_time)) {
+            const auto live = life_data_state::active_teams(c);
+            if (live == 3) {
+                hit(p_count);
+                if (!count_down(c, slot, locals.a10) || !draw_clock_digits(c, slot, 1)) return std::nullopt;
+                locals.a8 = digit_object(c, slot, 0);
+            } else if (!team_dead(c, slot, live, locals)) {
+                return std::nullopt;
+            }
+        }
+    }
+    return MatchClockStep{1, A.wake_tick, locals};
+}
+
+} // namespace wwf::game

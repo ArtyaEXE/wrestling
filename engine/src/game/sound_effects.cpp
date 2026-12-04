@@ -219,6 +219,13 @@ bool play_sound_from_input_task(gsp_t *c, uint32_t sound)
     return play_effect(c, 0);
 }
 
+bool play_task_sound(gsp_t *c, uint32_t sound)
+{
+    const Frame frame(c);
+    c->r[A0] = sound;
+    return play_effect(c, 0);
+}
+
 bool play_table_sound(gsp_t *c)
 {
     return play_table_effect(c, c->r[A0], nullptr);

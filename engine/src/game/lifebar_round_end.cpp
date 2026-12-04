@@ -9,6 +9,7 @@
 #include "game/palette.h"
 #include "game/sound_port.h"
 #include "game/lifebar.h"
+#include "game/match_clock.h"
 #include "game/match_flow.h"
 #include "game/match_setup.h"
 #include "game/held_controls.h"
@@ -518,19 +519,7 @@ int screen_closed(gsp_t *c)
     { const Frame frame(c); find_other_process(c, r[A0], r[A1]); }
     if (!c->z) {
         native::hit(p_timer);
-        const auto st = gsp_get_st(c);  // PUSHST / DINT / PUSH A13
-        const auto a13 = r[A13];
-        r[SP] -= 64;
-        r[A13] = r[A0];
-        const bool ok = call_cpp<update_match_digits>(c) && call_cpp<get_foreground_palette>(c, {{A0, a.timer_palette}});
-        if (!ok) return 1;
-        for (const uint32_t digit : {0x20u, 0u}) {
-            r[A8] = rd_long(c, r[A13] + M::PDATA + digit);
-            wr_word(c, r[A8] + D::OPAL, r[A0]);
-        }
-        r[SP] += 64;
-        r[A13] = a13;
-        gsp_set_st(c, st);  // PULL A13 / POPST
+        if (!refresh_match_clock(c, r[A0], a.timer_palette)) return 1;
     }
     r[A0] = 0;
     c->z = 1;

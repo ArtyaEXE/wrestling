@@ -1,72 +1,45 @@
-// LIFEBAR.ASM: change the depth of the HUD sprites when the camera crosses ZFLIP_POS_VAR.
+// Positions of the foreground HUD sprites depend on which side of the depth threshold the camera occupies.
+#include "game/match_clock.h"
 #include "game/lifebar.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
-namespace {
-struct { uint32_t camera, threshold, last, objects, loop, sleeper; } depth;
-constexpr uint32_t kBackgroundZ = 200, kForward = 0x1800; // bak_z, name_z, Z_FORWARD
+namespace match_clock {
+DepthAddresses depth;
 native::Probe forwarded("life bars: shifted forward"), restored("life bars: shifted back"),
-              steady("life bars: unchanged"), shifted("life bars: sprite moved");
-
-void shift_sprites(gsp_t *c, bool forward)
-{
-    c->r[A2] = kBackgroundZ + (forward ? 0 : kForward);
-    c->r[A3] = kLifebarNameZ + (forward ? 0 : kForward);
-    c->r[A4] = kForward;
-    c->r[A8] = rd_long(c, depth.objects);
-    while (c->r[A8]) {
-        const auto zpos = c->r[A8] + eq::display::OZPOS;
-        c->r[A1] = rd_word(c, zpos);
-        gsp_sub(c, c->r[A1], c->r[A2], 0);
-        if (!(c->n ^ c->v)) {
-            gsp_sub(c, c->r[A1], c->r[A3], 0);
-            if ((c->n ^ c->v) || c->z) {
-                native::hit(shifted);
-                c->r[A1] = forward ? gsp_add(c, c->r[A1], kForward, 0) : gsp_sub(c, c->r[A1], kForward, 0);
-                wr_word(c, zpos, c->r[A1]);
-            }
-        }
-        c->r[A8] = rd_long(c, c->r[A8]);
-    }
+    steady("life bars: unchanged"), shifted("life bars: sprite moved");
 }
 
-int check_camera(gsp_t *c)
+void bind_lifebar_depth(const Symbols &s)
 {
-    c->r[A1] = rd_long(c, depth.threshold);
-    gsp_sub(c, rd_long(c, depth.camera), c->r[A1], 0);
-    const bool forward = !(c->n ^ c->v);
-    const bool already_forward = rd_word(c, depth.last) != 0;
-    if (forward != already_forward) {
-        native::hit(forward ? forwarded : restored);
-        wr_word(c, depth.last, forward);
-        shift_sprites(c, forward);
-    } else {
+    match_clock::depth = {s("WORLDTLY"), s("ZFLIP_POS_VAR"), s("LAST_FLIP"), s("OBJLST"),
+        s("SHIFT_BARS_IN_Z"), s("SHIFT_BARS_IN_Z_MOTION"), s("PRCLSP")};
+}
+
+void shift_lifebar_depth(gsp_t *c, bool start)
+{
+    using namespace match_clock;
+    constexpr int kBackgroundZ = 200, kForward = 0x1800;
+    static native::Probe camera_state("life bars: used camera coordinates");
+    native::hit(camera_state);
+    if (start) wr_word(c, depth.last, 0);
+    const auto camera = static_cast<int32_t>(rd_long(c, depth.camera));
+    const auto threshold = static_cast<int32_t>(rd_long(c, depth.threshold));
+    const bool forward = camera >= threshold;
+    if (forward == (gsp_rd(c, depth.last, 16) != 0)) {
         native::hit(steady);
+        return;
     }
-    GSP_NZ(c, depth.loop);
-    c->v = 0;
-    return sleep(c, LoopSleep{depth.sleeper}, 4, depth.loop);
-}
-
-int start_depth(gsp_t *c)
-{
-    wr_word(c, depth.last, 0);
-    return check_camera(c);
-}
-} // namespace
-
-bool register_lifebar_depth(const SymbolLookup &sym, std::string &error)
-{
-    const Symbols s{sym, error};
-    depth = {s("WORLDTLY"), s("ZFLIP_POS_VAR"), s("LAST_FLIP"), s("OBJLST"), s("SHIFT_BARS_IN_Z_MOTION"), s("PRCLSP")};
-    const auto start = s("SHIFT_BARS_IN_Z");
-    if (!error.empty()) return false;
-    if (!gsp_native_register_entry(start, start_depth, "SHIFT_BARS_IN_Z") ||
-        !gsp_native_register_entry(depth.loop, check_camera, "SHIFT_BARS_IN_Z_MOTION")) {
-        error = "cannot register life bar depth";
-        return false;
+    native::hit(forward ? forwarded : restored);
+    wr_word(c, depth.last, forward);
+    const int from = forward ? 0 : kForward;
+    const int change = forward ? kForward : -kForward;
+    for (auto sprite = rd_long(c, depth.objects); sprite; sprite = rd_long(c, sprite)) {
+        const auto field = sprite + eq::display::OZPOS;
+        const auto z = static_cast<int16_t>(gsp_rd(c, field, 16));
+        if (z < kBackgroundZ + from || z > int(kLifebarNameZ) + from) continue;
+        native::hit(shifted);
+        wr_word(c, field, z + change);
     }
-    return true;
 }
 } // namespace wwf::game

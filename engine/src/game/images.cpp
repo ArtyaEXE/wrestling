@@ -354,6 +354,30 @@ bool change_image(gsp_t *c)
     return true;
 }
 
+bool change_object_image(gsp_t *c, uint32_t object, uint32_t image, uint32_t caller, unsigned caller_slots)
+{
+    if (image < eq::sys::ROM) {
+        // A diagnostic observes the return address of the specific image update.
+        c->r[A0] = image;
+        c->r[A8] = object;
+        c->r[A1] = rd_word(c, object + kOctrl);
+        const auto sp = c->r[SP];
+        c->r[SP] -= 32 * caller_slots;
+        gsp_push(c, caller);
+        if (!change_image(c)) return false;
+        c->r[SP] = sp;
+        return true;
+    }
+
+    wr_long(c, object + kOimg, image);
+    wr_long(c, object + kOsize, rd_long(c, image + kIsize));
+    wr_long(c, object + kOsag, rd_long(c, image + kIsag));
+    wr_word(c, object + kOdxoff, gsp_rd(c, image + kIanioffx, 16));
+    wr_word(c, object + kOdyoff, gsp_rd(c, image + kIanioffy, 16));
+    gsp_wr(c, object + kOctrl + 7, 5, gsp_rd(c, image + kIctrl + 7, 5));
+    return true;
+}
+
 namespace {
 
 template <void (*F)(gsp_t *)>

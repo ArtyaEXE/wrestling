@@ -16,14 +16,17 @@ native::Probe shared("CHECK_COMBO_GO: royal rumble, player 2 shares player 1's m
 
 } // namespace
 
-void get_health(gsp_t *c)
+uint32_t read_player_health(gsp_t *c, uint32_t player)
 {
-    const auto player = c->r[A1];
     const auto address = gsp_add(c, player * L::PLT_SIZE, life.table, 0);
-    c->r[A0] = rd_word(c, address + L::PLT_LIFE);
+    const auto value = rd_word(c, address + L::PLT_LIFE);
+    c->r[A0] = value;
     c->r[A1] = c->fe[1] ? gsp_sext(player, c->fs[1]) : gsp_zext(player, c->fs[1]);
-    set_result_flags(c, c->r[A0]);
+    set_result_flags(c, value);
+    return value;
 }
+
+void get_health(gsp_t *c) { read_player_health(c, c->r[A1]); }
 
 void bind_life_data(const Symbols &s)
 {
@@ -58,19 +61,18 @@ void prevent_buckoffs(gsp_t *c)
     }
 }
 
-void check_perfect_match(gsp_t *c)
+void check_perfect_match(gsp_t *c, uint32_t fighter)
 {
     if (eight_on_one(c)) { c->c = 0; return; }
-    const auto team = rd_word(c, c->r[A10] + P::PLYR_SIDE);
+    const auto team = rd_word(c, fighter + P::PLYR_SIDE);
     for (unsigned i = 0; i < eq::game::NUM_WRES; ++i) {
         const auto w = observe_load(c, life.roster + i * c->fs[1], 1);
         if (!w) continue;
         c->r[A14] = rd_word(c, w + P::PLYR_SIDE);
         gsp_sub(c, c->r[A14], team, 0);
         if (!c->z) continue;
-        c->r[A1] = rd_word(c, w + P::PLYRNUM);
-        get_health(c);
-        gsp_sub(c, c->r[A0], L::LIFE_MAX, 0);
+        const auto health = read_player_health(c, rd_word(c, w + P::PLYRNUM));
+        gsp_sub(c, health, L::LIFE_MAX, 0);
         if (!c->z) {
             native::hit(injured);
             c->c = 0;
@@ -106,10 +108,10 @@ uint32_t wrestler_bucking(gsp_t *c)
 }
 
 // AWARD.ASM: a human can earn the comeback award if every active opponent has at least 80% health.
-void arm_comeback(gsp_t *c)
+void arm_comeback(gsp_t *c, uint32_t player)
 {
     auto &r = c->r;
-    gsp_sub(c, r[A10], 2, 0);
+    gsp_sub(c, player, 2, 0);
     if (!(c->n ^ c->v)) return;
     r[A8] = life.roster;
     for (r[A9] = eq::game::NUM_WRES; r[A9]; --r[A9]) {
@@ -117,36 +119,45 @@ void arm_comeback(gsp_t *c)
         r[A8] += c->fs[1];
         if (!r[A0]) continue;
         r[A14] = rd_word(c, r[A0] + P::PLYR_SIDE);
-        if (!gsp_sub(c, r[A10], r[A14], 0)) continue;
-        r[A1] = rd_word(c, r[A0] + P::PLYRNUM);
-        { Frame health_call(c); get_health(c); }
-        gsp_sub(c, r[A0], L::LIFE_MAX * 80 / 100, 0);
+        if (!gsp_sub(c, player, r[A14], 0)) continue;
+        const auto health = read_player_health(c, rd_word(c, r[A0] + P::PLYRNUM));
+        gsp_sub(c, health, L::LIFE_MAX * 80 / 100, 0);
         if (c->n ^ c->v) {
             native::hit(comeback_denied);
             return;
         }
     }
     native::hit(comeback_armed);
-    save_register(c, r[A0]);
-    save_register(c, r[A10]);
-    const auto slot = gsp_add(c, r[A10] * 32, life.comeback, 0);
+    const bool narrow = c->fs[1] != 32;
+    if (narrow) {
+        save_register(c, r[A0]);
+        save_register(c, r[A10]);
+    }
+    const auto slot = gsp_add(c, player * 32, life.comeback, 0);
     gsp_st(c, slot, 1, 1);
-    r[A10] = restore_register(c);
-    r[A0] = restore_register(c);
+    if (narrow) {
+        r[A10] = restore_register(c);
+        r[A0] = restore_register(c);
+    } else {
+        set_result_flags(c, r[A0]);
+    }
 }
 
-void check_combo_meter(gsp_t *c)
+bool combo_available(gsp_t *c, uint32_t fighter)
 {
-    auto player = rd_word(c, c->r[A8] + eq::plyr::PLYRNUM);
+    auto player = rd_word(c, fighter + eq::plyr::PLYRNUM);
     if (rd_word(c, life.rumble) && player == 1) {
         native::hit(shared);
         player = 0;
     }
-    c->r[A14] = rd_word(c, life.table + player * L::PLT_SIZE + L::PLT_COMBO_SIZE);
-    c->r[A1] = rd_word(c, life.instant) ? 0u : 16u;
-    if (!c->r[A1]) native::hit(instant);
-    gsp_sub(c, c->r[A14], c->r[A1], 0);
+    const auto meter = c->r[A14] = rd_word(c, life.table + player * L::PLT_SIZE + L::PLT_COMBO_SIZE);
+    const auto threshold = c->r[A1] = rd_word(c, life.instant) ? 0u : 16u;
+    if (!threshold) native::hit(instant);
+    gsp_sub(c, meter, threshold, 0);
+    return !(c->n ^ c->v);
 }
+
+void check_combo_meter(gsp_t *c) { combo_available(c, c->r[A8]); }
 
 bool register_life_data(const SymbolLookup &sym, std::string &error)
 {
@@ -156,10 +167,10 @@ bool register_life_data(const SymbolLookup &sym, std::string &error)
     const auto buck = s("anyone_bucking"), prevent = s("set_all_buckoffs"), perfect = s("is_perfect");
     const auto health = s("get_health"), combo = s("CHECK_COMBO_GO"), arm = s("arm_comeback_award");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(arm, [](gsp_t *c){ arm_comeback(c); return returns(c); }, "arm_comeback_award") ||
+    if (!gsp_native_register_entry(arm, [](gsp_t *c){ arm_comeback(c, c->r[A10]); return returns(c); }, "arm_comeback_award") ||
         !gsp_native_register_entry(buck, [](gsp_t *c) { wrestler_bucking(c); return returns(c); }, "anyone_bucking") ||
         !gsp_native_register_entry(prevent, [](gsp_t *c) { prevent_buckoffs(c); return returns(c); }, "set_all_buckoffs") ||
-        !gsp_native_register_entry(perfect, [](gsp_t *c) { check_perfect_match(c); return returns(c); }, "is_perfect") ||
+        !gsp_native_register_entry(perfect, [](gsp_t *c) { check_perfect_match(c, c->r[A10]); return returns(c); }, "is_perfect") ||
         !gsp_native_register_entry(health, [](gsp_t *c) { get_health(c); return returns(c); }, "get_health") ||
         !gsp_native_register_entry(combo, [](gsp_t *c) { check_combo_meter(c); return returns(c); }, "CHECK_COMBO_GO")) {
         error = "cannot register health and combo meter queries";
@@ -207,12 +218,11 @@ bool start_combo_flash(gsp_t *c)
 
 }
 
-bool flash_player_meter(gsp_t *c)
+bool flash_player_meter(gsp_t *c, uint32_t player)
 {
     auto &r = c->r;
-    r[A1] = r[A10];
-    { Frame frame(c); get_process_ptr(c); }
-    r[A1] = rd_word(c, r[A0] + eq::plyr::PLYR_SIDE);
+    const auto fighter = r[A0] = read_process_ptr(c, player);
+    r[A1] = rd_word(c, fighter + P::PLYR_SIDE);
     get_meter_sprite(c);
     return start_combo_flash(c);
 }
@@ -225,28 +235,27 @@ void bind_combo_counter(const Symbols &s)
     combo = {s("meter_data"), s("COMBO_FLASH_FLAG"), s("WHICH_SIZE_BAR"), s("FLASH_COMBO"), s("DO_COMBO_SOUND")};
 }
 
-bool add_combo_move(gsp_t *c)
+bool add_combo_move(gsp_t *c, uint32_t fighter, uint32_t move_bit)
 {
     auto &r = c->r;
     native::hit(counted);
-    const auto history = r[A13] + eq::plyr::COMBO_START;
+    const auto history = fighter + P::COMBO_START;
     r[A1] = rd_word(c, history);
     r[A3] = 1; // Each move adds one even when this wrestler has already used it.
-    if (!(r[A1] & r[A7])) {
+    if (!(r[A1] & move_bit)) {
         native::hit(first_move);
-        r[A1] |= r[A7];
+        r[A1] |= move_bit;
         gsp_st(c, history, 0, r[A1]);
     }
 
-    auto owner = r[A13];
+    auto owner = fighter;
     r[A14] = rd_word(c, life.rumble);
     if (r[A14]) {
         r[A14] = rd_word(c, owner + eq::plyr::PLYRNUM);
         if (static_cast<int32_t>(r[A14]) <= 1) {
             native::hit(shared_gain);
             r[A1] = 0;
-            { Frame frame(c); get_process_ptr(c); }
-            owner = r[A0];
+            owner = r[A0] = read_process_ptr(c, 0);
         }
     }
     r[A1] = rd_word(c, owner + eq::plyr::PLYR_SIDE);
@@ -274,8 +283,8 @@ bool register_combo_counter(const SymbolLookup &sym, std::string &error)
     bind_combo_counter(s);
     const auto count = s("ADD_TO_COMBO_COUNT"), flash = s("SET_FLASHING");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(count, [](gsp_t *c) { return add_combo_move(c) ? returns(c) : 1; }, "ADD_TO_COMBO_COUNT") ||
-        !gsp_native_register_entry(flash, [](gsp_t *c) { return flash_player_meter(c) ? returns(c) : 1; }, "SET_FLASHING")) {
+    if (!gsp_native_register_entry(count, [](gsp_t *c) { return add_combo_move(c, c->r[A13], c->r[A7]) ? returns(c) : 1; }, "ADD_TO_COMBO_COUNT") ||
+        !gsp_native_register_entry(flash, [](gsp_t *c) { return flash_player_meter(c, c->r[A10]) ? returns(c) : 1; }, "SET_FLASHING")) {
         error = "cannot register combo meter growth and flashing";
         return false;
     }

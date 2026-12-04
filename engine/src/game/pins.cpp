@@ -120,11 +120,11 @@ void raisearm_check(gsp_t *c)
 }
 
 // C set (pin) if every opponent is dead (none a zombie) and the closest is near and pinable: pin him.
-void can_pin(gsp_t *c)
+bool try_queue_pin(gsp_t *c, uint32_t fighter)
 {
     uint32_t *r = c->r;
     r[A0] = A.process_ptrs;
-    r[A3] = load(c, r[A13] + P::PLYR_SIDE);
+    r[A3] = load(c, fighter + P::PLYR_SIDE);
     for (r[A1] = G::NUM_WRES; r[A1] != 0; r[A1]--) {
         r[A2] = load(c, r[A0], 1);
         r[A0] += 32;
@@ -135,44 +135,47 @@ void can_pin(gsp_t *c)
         if (gsp_sub(c, r[A14], P::MODE_DEAD, 0), !c->z) {
             hit(p_cp_alive);
             c->c = 0;
-            return;
+            return false;
         }
         c->z = !(((r[A14] = load(c, r[A2] + P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1);
         if (!c->z) {
             c->c = 0;
-            return;
+            return false;
         }
     }
     auto gt = [&] { return !(c->n ^ c->v) && !c->z; };
-    if (gsp_sub(c, r[A0] = load(c, r[A13] + P::CLOSEST_DIST), 0x70, 0), gt()) {
+    if (gsp_sub(c, r[A0] = load(c, fighter + P::CLOSEST_DIST), 0x70, 0), gt()) {
         hit(p_cp_far);
         c->c = 0;
-        return;
+        return false;
     }
-    if (gsp_sub(c, r[A0] = load(c, r[A13] + P::CLOSEST_ZDIST), 0x50, 0), gt()) {
+    if (gsp_sub(c, r[A0] = load(c, fighter + P::CLOSEST_ZDIST), 0x50, 0), gt()) {
         hit(p_cp_far);
         c->c = 0;
-        return;
+        return false;
     }
-    const auto opponent = r[A0] = opponent_process(c, r[A13]);
+    const auto opponent = r[A0] = opponent_process(c, fighter);
     c->z = !(((r[A14] = load(c, opponent + P::STATUS_FLAGS)) >> P::B_PINABLE) & 1);
     if (c->z) {
         hit(p_cp_notpinable);
         c->c = 0;
-        return;
+        return false;
     }
     hit(p_cp_yes);
-    r[A14] = load(c, r[A0] + P::STATUS_FLAGS) | P::M_PINNED;
-    gsp_st(c, r[A0] + P::STATUS_FLAGS, 0, r[A14]);
-    gsp_st(c, r[A0] + P::WHOPINNEDME, 1, r[A13]);
+    r[A14] = load(c, opponent + P::STATUS_FLAGS) | P::M_PINNED;
+    gsp_st(c, opponent + P::STATUS_FLAGS, 0, r[A14]);
+    gsp_st(c, opponent + P::WHOPINNEDME, 1, fighter);
     r[A14] = 0;
-    for (uint32_t f : {P::OBJ_XVEL, P::OBJ_YVEL, P::OBJ_ZVEL}) gsp_st(c, r[A0] + f, 1, 0);
-    gsp_st(c, r[A0] + M::PTIME, 0, r[A14] = 1);  // the pinned one wakes next tick
-    r[A14] = load(c, r[A0] + P::STATUS_FLAGS) & ~P::M_KOD;
+    for (uint32_t f : {P::OBJ_XVEL, P::OBJ_YVEL, P::OBJ_ZVEL}) gsp_st(c, opponent + f, 1, 0);
+    gsp_st(c, opponent + M::PTIME, 0, r[A14] = 1);  // the pinned one wakes next tick
+    r[A14] = load(c, opponent + P::STATUS_FLAGS) & ~P::M_KOD;
     c->z = r[A14] == 0;
-    gsp_st(c, r[A0] + P::STATUS_FLAGS, 0, r[A14]);
+    gsp_st(c, opponent + P::STATUS_FLAGS, 0, r[A14]);
     c->c = 1;
+    return true;
 }
+
+void can_pin(gsp_t *c) { try_queue_pin(c, c->r[A13]); }
 
 namespace {
 

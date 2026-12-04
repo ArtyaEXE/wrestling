@@ -103,7 +103,7 @@ uint32_t wrestler_process_at(gsp_t *c, uint32_t index)
 uint32_t opponent_process(gsp_t *c, uint32_t fighter)
 {
     const auto index = load(c, fighter + P::CLOSEST_NUM);
-    return load(c, gsp_add(c, gsp_sll(c, index, 5), process_table, 0), 1);
+    return read_process_ptr(c, index);
 }
 
 uint32_t opponent_mode(gsp_t *c, uint32_t fighter)
@@ -185,10 +185,12 @@ bool pin_nearest(gsp_t *c)
 }
 
 // a1 = a wrestler's number -> a0 = his process (a1 kept).
-void get_process_ptr(gsp_t *c)
+uint32_t read_process_ptr(gsp_t *c, uint32_t player)
 {
-    c->r[A0] = load(c, gsp_add(c, gsp_sll(c, c->r[A1], 5), process_table, 0), 1);
+    return load(c, gsp_add(c, gsp_sll(c, player, 5), process_table, 0), 1);
 }
+
+void get_process_ptr(gsp_t *c) { c->r[A0] = read_process_ptr(c, c->r[A1]); }
 
 void bind_input_durations(const Symbols &s)
 {

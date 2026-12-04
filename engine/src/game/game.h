@@ -86,14 +86,14 @@ inline bool jump(gsp_t *c, uint32_t addr)
 }
 
 // A direct call retains the original call depth for palette and diagnostic routines.
-template<bool (*Routine)(gsp_t *)>
-bool call_cpp(gsp_t *c, std::initializer_list<std::pair<int, uint32_t>> regs = {}, unsigned depth = 1)
+template<auto Routine, class... Args>
+bool call_cpp(gsp_t *c, std::initializer_list<std::pair<int, uint32_t>> regs = {}, unsigned depth = 1, Args... args)
 {
     for (auto [reg, value] : regs) c->r[reg] = value;
     const auto sp = c->r[SP];
     c->r[SP] -= (depth - 1) * 32;
     gsp_push(c, kGspBack);
-    const bool ok = Routine(c);
+    const bool ok = Routine(c, args...);
     if (ok) c->r[SP] = sp;
     return ok;
 }
@@ -227,6 +227,7 @@ uint32_t opponent_process(gsp_t *c, uint32_t fighter);
 uint32_t opponent_mode(gsp_t *c, uint32_t fighter);
 bool moving_away_from_opponent(gsp_t *c, uint32_t fighter);
 void get_process_ptr(gsp_t *c);
+uint32_t read_process_ptr(gsp_t *c, uint32_t player);
 void get_punch_dtime(gsp_t *c);
 void get_start_cur(gsp_t *c);
 void get_start_down(gsp_t *c);
@@ -252,6 +253,7 @@ void update_held_wrestler(gsp_t *c, uint32_t holder);
 void ck_teammate_pin(gsp_t *c);
 void raisearm_check(gsp_t *c);
 void can_pin(gsp_t *c);
+bool try_queue_pin(gsp_t *c, uint32_t fighter);
 // walk.cpp
 void convert_facing(gsp_t *c);
 void set_rotate_anim(gsp_t *c);

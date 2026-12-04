@@ -76,13 +76,6 @@ uint32_t load_word(gsp_t *c, uint32_t fighter, uint32_t field, Reg reg)
     return value;
 }
 
-bool can_combo(gsp_t *c)
-{
-    const Frame frame(c);
-    check_combo_meter(c);
-    return !(c->n ^ c->v);
-}
-
 bool in_headhold(gsp_t *c, uint32_t fighter, bool either_role)
 {
     const auto value = load_word(c, fighter, P::PLYRMODE, A0);
@@ -98,14 +91,14 @@ int wait_for_mode(gsp_t *c, const Combo &move)
 int check_mode(gsp_t *c, const Combo &move, uint32_t fighter)
 {
     const bool shawn_arm = move.style == Style::arm_break;
-    if (!in_headhold(c, fighter, shawn_arm) || (!shawn_arm && !can_combo(c))) return wait_for_mode(c, move);
+    if (!in_headhold(c, fighter, shawn_arm) || (!shawn_arm && !combo_available(c, fighter))) return wait_for_mode(c, move);
     arm_input_window(c); // First input has the original wrapping countdown.
     return sleep(c, prcslp, 1, move.wakes[first_toward]);
 }
 
 int finish_input(gsp_t *c, const Combo &move, uint32_t fighter)
 {
-    const bool try_arm = move.style == Style::arm_break && !can_combo(c);
+    const bool try_arm = move.style == Style::arm_break && !combo_available(c, fighter);
     if (move.style == Style::taker) {
         c->r[A0] = rd_long(c, fighter + P::ANIBASE);
         if (!gsp_sub(c, c->r[A0], sliding_choke, 0)) return wait_for_mode(c, move);

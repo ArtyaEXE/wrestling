@@ -179,17 +179,13 @@ bool set_winner(gsp_t *c)
         r[A10] = rd_long(c, r[A8]);
         r[A8] += 32;
         if (zero(c, r[A10])) continue;
-        r[A1] = word(c, r[A10] + P::PLYRNUM);
-        {
-            const Frame f(c);
-            get_health(c);
-        }
+        const auto health = read_player_health(c, word(c, r[A10] + P::PLYRNUM));
         if (zero(c, r[A14] = word(c, r[A10] + P::PLYR_SIDE))) {
             r[A4] = gsp_add(c, r[A4], 1, 0);
-            r[A5] = gsp_add(c, r[A5], r[A0], 0);
+            r[A5] = gsp_add(c, r[A5], health, 0);
         } else {
             r[A6] = gsp_add(c, r[A6], 1, 0);
-            r[A7] = gsp_add(c, r[A7], r[A0], 0);
+            r[A7] = gsp_add(c, r[A7], health, 0);
         }
     }
     r[A5] = unsigned_quotient(c, r[A5], r[A4]);
@@ -431,7 +427,7 @@ int round_ends(gsp_t *c)
         }
         if (!call_cpp<store_total_match_time>(c)) return 1;
     } else if (!call_cpp<store_round_time>(c)) return 1;
-    check_perfect_match(c);
+    check_perfect_match(c, r[A10]);
     if (c->c) {
         native::hit(p_perfect);
         if (!credit_wrestler<add_match_icons>(c, r[A10], G::PERFECT_AWD)) return 1;

@@ -128,8 +128,7 @@ bool anim1a(gsp_t *c)
 // GETLIFE: a0 = his health (Z: none left).
 bool getlife(gsp_t *c)
 {
-    c->r[A1] = my(c, P::PLYRNUM);
-    get_health(c);
+    read_player_health(c, my(c, P::PLYRNUM));
     return true;
 }
 
@@ -310,12 +309,8 @@ bool push_tail(gsp_t *c)
     auto &r = c->r;
     away_x(c, 0x00080000u);
     if (!wrsndx(c, S::PUSH_L1) || !wrsndx(c, S::PUSH_L2)) return false;
-    r[A1] = my(c, P::PLYRNUM);
-    {
-        const Frame f(c);
-        get_health(c);
-    }
-    r[A0] = gsp_sub(c, r[A0], 1, 0);
+    const auto health = read_player_health(c, my(c, P::PLYRNUM));
+    r[A0] = gsp_sub(c, health, 1, 0);
     if (c->z) {
         native::hit(p_last_point);
         wr_word(c, a.damage_pending, r[A0] = 0);
@@ -1000,9 +995,7 @@ bool face_strike(gsp_t *c, combat::FaceStrike strike)
     auto &r = c->r;
     if (blocked(c)) return direct<block_hit_r>(c);
     if (!call_cpp<queue_face_hit>(c)) return false;
-    r[A1] = my(c, P::PLYRNUM);
-    get_health(c);
-    if (!r[A0]) return collis_off(c);
+    if (!read_player_health(c, my(c, P::PLYRNUM))) return collis_off(c);
 
     const bool punch = strike == combat::FaceStrike::punch;
     if (!wrsndx(c, punch ? S::PUNCH_L1 : S::HDBUTT_L1) ||

@@ -169,12 +169,12 @@ struct AnimationEffectDepth {
     AnimationEffectDepth &operator=(const AnimationEffectDepth &) = delete;
 };
 
-template <bool (*Effect)(gsp_t *)>
+template <auto Effect, class... Args>
 bool call_animation_effect(gsp_t *c, const AnimationCursor &anim,
-                           std::initializer_list<std::pair<int, uint32_t>> regs = {})
+                           std::initializer_list<std::pair<int, uint32_t>> regs = {}, Args... args)
 {
     const AnimationEffectDepth depth(c, anim);
-    return call_cpp<Effect>(c, regs);
+    return call_cpp<Effect>(c, regs, 1, args...);
 }
 
 // These effects take their argument in the track register and save the track on the guest stack.
@@ -913,7 +913,7 @@ bool ani_add_move(gsp_t *c, AnimationCursor &anim)
     set_animation_effect_context(c, anim);
     const auto saved_a8 = r[A8];
     const Frame saved_victim(c), saved_pc(c), saved_meter(c), saved_track(c);
-    const bool ok = call_animation_effect<add_combo_move>(c, anim);
+    const bool ok = call_animation_effect<add_combo_move>(c, anim, {}, anim.wrestler, move);
     r[A0] = victim;
     r[A4] = anim.pc;
     r[A8] = saved_a8;

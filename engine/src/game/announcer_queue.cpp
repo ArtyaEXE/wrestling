@@ -357,18 +357,14 @@ bool choose_speech(gsp_t *c)
             r[A1] += 16;
         }
         if (r[A0] == S::END_GAME_STUFF) {
+            const auto saved_table = r[A1];
             bool low = false;
-            {   // The two saved words affect the stack seen by get_health.
-                save_register(c, r[A1]);
-                for (unsigned slot = eq::game::NUM_WRES; slot > 0 && !low; --slot) {
-                    save_register(c, slot);
-                    r[A1] = slot - 1;
-                    { Frame frame(c); get_health(c); }
-                    r[A1] = restore_register(c);
-                    low = static_cast<int32_t>(r[A0]) < 40;
-                }
-                r[A1] = restore_register(c);
+            for (unsigned slot = eq::game::NUM_WRES; slot > 0 && !low; --slot) {
+                low = static_cast<int32_t>(read_player_health(c, slot - 1)) < 40;
             }
+            // The original PULL can narrow the speech-table pointer.
+            r[A1] = c->fe[1] ? gsp_sext(saved_table, c->fs[1]) : gsp_zext(saved_table, c->fs[1]);
+            set_result_flags(c, r[A1]);
             if (!low) { r[A1] += r[A3] - 16; continue; }
             r[A2] = speech.last_stuff;
             pick_speech(c, false);

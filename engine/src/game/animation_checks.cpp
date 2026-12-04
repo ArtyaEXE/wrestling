@@ -161,9 +161,8 @@ bool hip_toss_delay(gsp_t *c) { return check_delay(c,P::LAST_HIPTOSS,180); }
 
 bool check_dead_mode(gsp_t *c)
 {
-    moved(c,A1,field(c,P::PLYRNUM));
-    { const Frame frame(c); get_health(c); }
-    if (c->z) {
+    const auto health = read_player_health(c, field(c, P::PLYRNUM));
+    if (!health) {
         native::hit(dead);
         animation_status(c,A1,true);
         wr_word(c,c->r[A13]+P::PLYRMODE,moved(c,A1,P::MODE_DEAD));

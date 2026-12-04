@@ -879,11 +879,7 @@ doact:
     if (b6 == P::MODE_HEADHOLD) {
         set_my(P::DRN_BUTCHRG, r[A0] = 0);
         r[A3] = r[A8];
-        r[A8] = me;
-        { Frame frame(c); check_combo_meter(c); }
-        const bool cant = c->n != c->v;
-        r[A8] = r[A3];
-        if (!cant) {
+        if (combo_available(c, me)) {
             r[A9] = A.drn_combo;
             goto newsc;
         }

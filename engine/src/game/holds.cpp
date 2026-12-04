@@ -8,11 +8,10 @@ namespace {
 native::Probe few("bozo_check: too few presses"), trapped("bozo_check: immobilized"), reversed("bozo_check: reversal");
 }
 
-bool check_hold_reversal(gsp_t *c)
+bool try_hold_reversal(gsp_t *c, uint32_t wrestler)
 {
     namespace P = eq::plyr;
     auto &r = c->r;
-    const auto wrestler = r[A13];
     r[A0] = rd_word(c,wrestler+P::SPUNCHB_COUNT);
     r[A1] = gsp_add(c,rd_word(c,wrestler+P::SKICKB_COUNT),r[A0],0);
     r[A2] = gsp_add(c,rd_word(c,wrestler+P::BLOCKB_COUNT),r[A1],0);
@@ -34,6 +33,8 @@ bool check_hold_reversal(gsp_t *c)
     c->c = 1;
     return true;
 }
+
+bool check_hold_reversal(gsp_t *c) { return try_hold_reversal(c, c->r[A13]); }
 
 bool register_hold_reversal(const SymbolLookup &sym, std::string &error)
 {

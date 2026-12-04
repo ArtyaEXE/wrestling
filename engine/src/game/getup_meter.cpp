@@ -148,9 +148,8 @@ int hidden_tick(gsp_t *c)
         if (!r[A14]) {
             r[A14] = rd_word(c,r[A10]+P::PLYRMODE);
             if (gsp_sub(c,r[A14],P::MODE_DEAD,0)) {
-                r[A1] = rd_word(c,r[A10]+P::PLYRNUM);
-                { Frame call(c); get_health(c); }
-                gsp_sub(c,r[A0],20,0);
+                const auto health = read_player_health(c, rd_word(c, r[A10] + P::PLYRNUM));
+                gsp_sub(c, health, 20, 0);
                 const bool low_life = (c->n ^ c->v) || c->z;
                 r[A14] = rd_word(c,r[A10]+P::GETUP_TIME);
                 if (low_life && !gsp_sub(c,r[A14],eq::game::FLUNG_TIME,0)) {

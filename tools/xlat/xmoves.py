@@ -795,7 +795,8 @@ VOID_CALLS = {
 
 # These leaf adapters publish the original scratch registers and flags without
 # looking at the caller's stack. Keep their priority after generated programs.
-UNFRAMED_MOVE_LEAVES = {'get_opp_plyrmode', 'get_opp_process', 'ck_ignore', 'keep_attached'}
+UNFRAMED_MOVE_LEAVES = {'get_opp_plyrmode', 'get_opp_process', 'ck_ignore', 'keep_attached',
+                       'get_health', 'CHECK_COMBO_GO', 'can_pin'}
 
 
 def move_call_targets(asm, programs, local_flows):

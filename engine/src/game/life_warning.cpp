@@ -79,7 +79,7 @@ int start_warning(gsp_t *c)
         native::hit(partner);
         return die(c, warning.die);
     }
-    { Frame frame(c); arm_comeback(c); }
+    arm_comeback(c, r[A10]);
     r[A0] = 0xb9; // danger_snd
     if (!call_cpp<play_sound_effect>(c)) return 1;
     bool final;

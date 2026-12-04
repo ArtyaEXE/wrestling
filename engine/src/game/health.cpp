@@ -105,9 +105,8 @@ bool finish_death(gsp_t *c)
 {
     auto &r = c->r;
     count_death(c);
-    r[A8] = gsp_ld(c, r[A13] + P::WHOHITME, 1);
-    check_combo_meter(c);
-    if (!(c->n ^ c->v) && (r[A0] = rd_word(c, r[A8] + P::COMBO_COUNT))) {
+    const auto attacker = r[A8] = gsp_ld(c, r[A13] + P::WHOHITME, 1);
+    if (combo_available(c, attacker) && (r[A0] = rd_word(c, attacker + P::COMBO_COUNT))) {
         native::hit(deferred);
         gsp_st(c, r[A5] + L::PLT_LIFE, 0, 1);
         gsp_st(c, r[A13] + P::I_WILL_DIE, 0, 1);

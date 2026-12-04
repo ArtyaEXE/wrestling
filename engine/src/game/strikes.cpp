@@ -452,16 +452,11 @@ bool restart_move_hit_animation(gsp_t *c, uint32_t scripts)
 
 void check_move_link_health(gsp_t *c)
 {
-    auto &r = c->r;
-    const auto a10 = r[A10], owner = r[A13], sp = r[SP];
-    r[SP] -= 64;
-    r[A10] = owner;
-    set_result_flags(c, r[A13] = gsp_ld(c, r[A2], 1));
+    // Preserve the original load of the linked process before reading
+    // the life table by player number.
+    static_cast<void>(gsp_ld(c, c->r[A2], 1));
     hit(p_call);
-    { const Frame f(c); get_health(c); }
-    r[A13] = owner;
-    r[A10] = a10;
-    r[SP] = sp;
+    read_player_health(c, c->r[A1]);
 }
 
 // The routine at `addr` (a chain, a move, or the original's code), entered as the original enters it: its return

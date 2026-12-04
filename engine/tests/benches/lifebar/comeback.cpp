@@ -14,14 +14,19 @@ int check_comeback()
     unsigned cases = 0;
     constexpr unsigned boundary = L::LIFE_MAX*80/100;
     for (unsigned player : {0u,1u,2u,5u}) for (unsigned pos = 0; pos < eq::game::NUM_WRES; ++pos)
-        for (unsigned health : {0u,boundary-1,boundary,boundary+1,0xffffu}) for (unsigned layout = 0; layout < 8; ++layout) {
+        for (unsigned health : {0u,boundary-1,boundary,boundary+1,0xffffu}) for (unsigned layout = 0; layout < 9; ++layout) {
             for (auto *m : {&a,&b}) {
                 auto sym = [&](const char *n){return m->symbol(n);};
                 gsp_native_clear(); gsp_ram = m->ram.data();
                 auto &c = m->cpu;
                 gsp_set_st(&c, 0xf0000030);
+                const bool narrow = layout == 8; // The empty roster isolates the award and its two saved locals.
+                c.fs[1] = narrow ? 16 : 32;
                 for (int i = 0; i < 32; ++i) c.r[i] = 0xa34d0000 + i;
                 c.r[SP] = eq::sys::STCKST; c.r[A10] = player;
+                constexpr uint32_t marker = 0x5a763871;
+                wr_long(&c, c.r[SP] - 64, marker);
+                wr_long(&c, c.r[SP] - 96, marker);
                 for (unsigned i = 0; i < eq::game::NUM_WRES; ++i) {
                     const auto w = sym("SPRCSTR") + i * eq::mproc::SPRCSIZ;
                     const auto number = (i+1) % eq::game::NUM_WRES;
@@ -37,6 +42,11 @@ int check_comeback()
                 const auto entry = sym("arm_comeback_award");
                 if (!call(&c,entry)) return m == &a ? 2 : 1;
                 if (m == &b && !gsp_native_find(entry)->calls) return 2;
+                if (m == &b && !narrow &&
+                    (rd_long(&c, c.r[SP] - 64) != marker || rd_long(&c, c.r[SP] - 96) != marker)) {
+                    std::fprintf(stderr, "comeback check wrote into the caller's unused stack\n");
+                    return 1;
+                }
             }
             if (!machine_comparison::same(a,b)) {
                 std::fprintf(stderr,"comeback player %u pos %u health %x layout %u ST %08x/%08x\n",player,pos,health,

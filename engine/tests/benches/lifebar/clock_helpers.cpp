@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "game/life_data_state.h"
 #include "xlat/eq.h"
 #include <array>
 #include <vector>
@@ -37,6 +38,7 @@ int check_clock_helpers()
                 if (m==&b && !register_match_timer(sym,error)) return 2;
                 const auto entry=sym("get_live_bits");
                 if (!call(&c,entry) || (m==&b && !gsp_native_find(entry)->calls)) return 2;
+                if (m==&b && life_data_state::active_teams(&c)!=c.r[A0]) return 1;
             }
             if (!machine_comparison::same(a,b)) {
                 std::fprintf(stderr,"roster slot %u kind %u trial %u\n",slot,kind,trial); return 1;

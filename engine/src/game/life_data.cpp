@@ -1,235 +1,164 @@
-// LIFEBAR.ASM health and combo meter queries.
-#include "game/lifebar.h"
+// Fighter health, combo meters and match outcome rules.
+#include "game/integer_math.h"
 #include "game/ladder_match.h"
+#include "game/life_data_state.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
-namespace {
-namespace L = eq::lifebar_asm;
-struct { uint32_t table, rumble, instant, roster, comeback; } life;
+namespace life_data_state {
+Life life;
+Combo combo;
+Round round;
 native::Probe bucking("anyone_bucking: active buckoff"), denied("anyone_bucking: rumble"),
-              protected_roster("set_all_buckoffs"), injured("is_perfect: injured teammate");
-native::Probe comeback_denied("arm_comeback_award: injured opponent"), comeback_armed("arm_comeback_award: armed");
-native::Probe shared("CHECK_COMBO_GO: royal rumble, player 2 shares player 1's meter"),
-              instant("CHECK_COMBO_GO: instant combos");
-
-} // namespace
-
-uint32_t read_player_health(gsp_t *c, uint32_t player)
-{
-    const auto address = gsp_add(c, player * L::PLT_SIZE, life.table, 0);
-    const auto value = rd_word(c, address + L::PLT_LIFE);
-    c->r[A0] = value;
-    c->r[A1] = c->fe[1] ? gsp_sext(player, c->fs[1]) : gsp_zext(player, c->fs[1]);
-    set_result_flags(c, value);
-    return value;
+    protected_roster("set_all_buckoffs"), injured("is_perfect: injured teammate"),
+    comeback_denied("arm_comeback_award: injured opponent"), comeback_armed("arm_comeback_award: armed"),
+    shared("CHECK_COMBO_GO: royal rumble, player 2 shares player 1's meter"), instant("CHECK_COMBO_GO: instant combos"),
+    counted("ADD_TO_COMBO_COUNT"), first_move("ADD_TO_COMBO_COUNT: first time for this move"),
+    shared_gain("ADD_TO_COMBO_COUNT: rumble: the first player's meter"),
+    full_meter("ADD_TO_COMBO_COUNT: start the flashing"), already_flashing("ADD_TO_COMBO_COUNT: full, flashing already"),
+    live_pin("set_winner: a pinner"), live("set_winner: a live one"), bogus("set_winner: none alive"),
+    final("set_winner: final match, counts double"), match_won("set_winner: match won"),
+    timeout("set_winner: time out"), drones("set_winner: time out, the computer's team"),
+    tie("set_winner: tie, last hit"), team2("set_winner: team 2 has more life"), team1("set_winner: team 1 has more life"),
+    zombie("get_live_bits: dead wrestler with zombie flag");
 }
 
-uint32_t player_health(gsp_t *c, uint32_t player)
+namespace {
+using namespace life_data_state;
+using native::hit;
+namespace P = eq::plyr;
+namespace L = eq::lifebar_asm;
+namespace G = eq::game;
+
+uint32_t word(gsp_t *c, uint32_t address) { return gsp_rd(c, address, 16); }
+int32_t signed_word(gsp_t *c, uint32_t address) { return static_cast<int16_t>(word(c, address)); }
+
+uint32_t fighter_at(gsp_t *c, unsigned slot) { return rd_long(c, life.roster + 32 * slot); }
+uint32_t player_number(gsp_t *c, uint32_t fighter) { return word(c, fighter + P::PLYRNUM); }
+uint32_t side_of(gsp_t *c, uint32_t fighter) { return word(c, fighter + P::PLYR_SIDE); }
+bool is_dead(gsp_t *c, uint32_t fighter) { return word(c, fighter + P::PLYRMODE) == P::MODE_DEAD; }
+uint32_t player_row(uint32_t player) { return life.table + player * L::PLT_SIZE; }
+
+int32_t meter_threshold(gsp_t *c)
 {
-    return gsp_rd(c, life.table + player * L::PLT_SIZE + L::PLT_LIFE, 16);
+    return word(c, life.instant) ? 0 : 16;
 }
 
-void get_health(gsp_t *c) { read_player_health(c, c->r[A1]); }
+struct ComboDisplay {
+    uint32_t side, data, sprite;
+};
+
+ComboDisplay meter_display(gsp_t *c, uint32_t fighter)
+{
+    const auto side = side_of(c, fighter);
+    const auto data = combo.meters + side * L::MD_SIZE;
+    return {side, data, rd_long(c, data + L::MD_COMBO)};
+}
+
+bool start_meter_flash(gsp_t *c, uint32_t parent, ComboDisplay display, uint32_t track, uint32_t local,
+                       unsigned caller_slots)
+{
+    const auto flag = combo.flag + 16 * display.side;
+    if (word(c, flag)) {
+        hit(already_flashing);
+        return true;
+    }
+    hit(full_meter);
+    wr_word(c, flag, 1);
+    const ProcessLocals locals{display.sprite, display.data, track, local};
+    auto spawn = [&](uint32_t id, uint32_t wake) {
+        if (spawn_process(c, parent, id, wake, locals)) return true;
+        return create_child_with_diagnostics(c, parent, id, wake, locals, caller_slots).has_value();
+    };
+    return spawn(G::FLASH_COMBO_PID + display.side, combo.flash) && spawn(G::SOUND_PID, combo.sound);
+}
+
+std::optional<uint32_t> first_fighter(gsp_t *c)
+{
+    hit(bogus);
+    for (unsigned slot = 0; slot < G::NUM_WRES; ++slot)
+        if (const auto fighter = fighter_at(c, slot)) return fighter;
+    return std::nullopt;
+}
+
+std::optional<uint32_t> winner_before_timeout(gsp_t *c)
+{
+    uint32_t last_living = 0;
+    for (unsigned slot = 0; slot < G::NUM_WRES; ++slot) {
+        const auto fighter = fighter_at(c, slot);
+        if (!fighter || is_dead(c, fighter)) continue;
+        if (word(c, fighter + P::STATUS_FLAGS) & (1u << P::B_DID_PIN)) {
+            hit(live_pin);
+            return fighter;
+        }
+        last_living = fighter;
+    }
+    if (last_living) {
+        hit(live);
+        return last_living;
+    }
+    return first_fighter(c);
+}
+
+struct TeamHealth {
+    uint32_t total = 0, count = 0;
+    int32_t average() const { return static_cast<int32_t>(unsigned_quotient(total, count).value); }
+};
+
+std::optional<uint32_t> last_hit_side(gsp_t *c)
+{
+    hit(tie);
+    int32_t latest = 0;
+    uint32_t side = 0;
+    for (unsigned slot = 0; slot < G::NUM_WRES; ++slot) {
+        const auto fighter = fighter_at(c, slot);
+        if (!fighter) continue;
+        const auto timestamp = static_cast<int32_t>(rd_long(c, fighter + P::LAST_HIT_TIME));
+        if (timestamp <= latest) continue;
+        latest = timestamp;
+        side = side_of(c, fighter);
+    }
+    if (!latest) return std::nullopt;
+    return side != 0 ? 1u : 0u;
+}
+
+std::optional<uint32_t> winner_at_timeout(gsp_t *c, bool world_final, bool rumble)
+{
+    hit(timeout);
+    if (world_final || rumble) {
+        hit(drones);
+        return fighter_at(c, 2);
+    }
+    TeamHealth left, right;
+    for (unsigned slot = 0; slot < G::NUM_WRES; ++slot) {
+        const auto fighter = fighter_at(c, slot);
+        if (!fighter) continue;
+        auto &team = side_of(c, fighter) ? right : left;
+        ++team.count;
+        team.total += signed_word(c, player_row(player_number(c, fighter)) + L::PLT_LIFE);
+    }
+    const auto left_average = left.average(), right_average = right.average();
+    std::optional<uint32_t> side;
+    if (left_average != right_average) {
+        const bool left_won = left_average > right_average;
+        hit(left_won ? team1 : team2);
+        side = left_won ? 0u : 1u;
+    } else {
+        side = last_hit_side(c);
+    }
+    if (!side) return std::nullopt;
+    for (unsigned slot = 0; slot < G::NUM_WRES; ++slot) {
+        const auto fighter = fighter_at(c, slot);
+        if (fighter && !is_dead(c, fighter) && side_of(c, fighter) == *side) return fighter;
+    }
+    return first_fighter(c);
+}
+}
 
 void bind_life_data(const Symbols &s)
 {
     life = {s("life_data"), s("royal_rumble"), s("instant_combos_on"), s("process_ptrs"), s("pcomeback")};
-}
-
-namespace {
-namespace P = eq::plyr;
-uint32_t observe_load(gsp_t *c, uint32_t address, int field)
-{
-    const auto value = gsp_ld(c, address, field);
-    GSP_NZ(c, value);
-    c->v = 0;
-    return value;
-}
-
-} // namespace
-
-void prevent_buckoffs(gsp_t *c)
-{
-    native::hit(protected_roster);
-    auto &r = c->r;
-    r[A0] = life.roster;
-    for (r[A1] = eq::game::NUM_WRES; r[A1]; --r[A1]) {
-        r[A2] = observe_load(c, r[A0], 1);
-        r[A0] += c->fs[1];
-        if (r[A2]) {
-            r[A14] = observe_load(c, r[A2] + P::STATUS_FLAGS, 0) | P::M_NO_BUCKOFF;
-            c->z = 0;
-            gsp_st(c, r[A2] + P::STATUS_FLAGS, 0, r[A14]);
-        }
-    }
-}
-
-void check_perfect_match(gsp_t *c, uint32_t fighter)
-{
-    if (eight_on_one(c)) { c->c = 0; return; }
-    const auto team = rd_word(c, fighter + P::PLYR_SIDE);
-    for (unsigned i = 0; i < eq::game::NUM_WRES; ++i) {
-        const auto w = observe_load(c, life.roster + i * c->fs[1], 1);
-        if (!w) continue;
-        c->r[A14] = rd_word(c, w + P::PLYR_SIDE);
-        gsp_sub(c, c->r[A14], team, 0);
-        if (!c->z) continue;
-        const auto health = read_player_health(c, rd_word(c, w + P::PLYRNUM));
-        gsp_sub(c, health, L::LIFE_MAX, 0);
-        if (!c->z) {
-            native::hit(injured);
-            c->c = 0;
-            return;
-        }
-    }
-    c->c = 1;
-}
-
-uint32_t wrestler_bucking(gsp_t *c)
-{
-    auto &r = c->r;
-    r[A14] = observe_load(c, life.rumble, 0);
-    if (r[A14]) native::hit(denied);
-    else {
-        r[A0] = life.roster;
-        for (r[A1] = eq::game::NUM_WRES; r[A1]; --r[A1]) {
-            r[A2] = observe_load(c, r[A0], 1);
-            r[A0] += c->fs[1];
-            if (!r[A2]) continue;
-            const auto flags = r[A14] = observe_load(c, r[A2] + P::STATUS_FLAGS, 1);
-            if ((flags & P::M_DO_BUCKOFF) && ((flags & P::M_NEW_BUCKOFF) || !(flags & P::M_DID_BUCKOFF))) {
-                native::hit(bucking);
-                r[A0] = r[A2];
-                GSP_NZ(c, r[A0]);
-                return r[A0];
-            }
-        }
-    }
-    r[A0] = 0;
-    c->z = 1;
-    return 0;
-}
-
-// AWARD.ASM: a human can earn the comeback award if every active opponent has at least 80% health.
-void arm_comeback(gsp_t *c, uint32_t player)
-{
-    auto &r = c->r;
-    gsp_sub(c, player, 2, 0);
-    if (!(c->n ^ c->v)) return;
-    r[A8] = life.roster;
-    for (r[A9] = eq::game::NUM_WRES; r[A9]; --r[A9]) {
-        r[A0] = observe_load(c, r[A8], 1);
-        r[A8] += c->fs[1];
-        if (!r[A0]) continue;
-        r[A14] = rd_word(c, r[A0] + P::PLYR_SIDE);
-        if (!gsp_sub(c, player, r[A14], 0)) continue;
-        const auto health = read_player_health(c, rd_word(c, r[A0] + P::PLYRNUM));
-        gsp_sub(c, health, L::LIFE_MAX * 80 / 100, 0);
-        if (c->n ^ c->v) {
-            native::hit(comeback_denied);
-            return;
-        }
-    }
-    native::hit(comeback_armed);
-    const bool narrow = c->fs[1] != 32;
-    if (narrow) {
-        save_register(c, r[A0]);
-        save_register(c, r[A10]);
-    }
-    const auto slot = gsp_add(c, player * 32, life.comeback, 0);
-    gsp_st(c, slot, 1, 1);
-    if (narrow) {
-        r[A10] = restore_register(c);
-        r[A0] = restore_register(c);
-    } else {
-        set_result_flags(c, r[A0]);
-    }
-}
-
-bool combo_available(gsp_t *c, uint32_t fighter)
-{
-    auto player = rd_word(c, fighter + eq::plyr::PLYRNUM);
-    if (rd_word(c, life.rumble) && player == 1) {
-        native::hit(shared);
-        player = 0;
-    }
-    const auto meter = c->r[A14] = rd_word(c, life.table + player * L::PLT_SIZE + L::PLT_COMBO_SIZE);
-    const auto threshold = c->r[A1] = rd_word(c, life.instant) ? 0u : 16u;
-    if (!threshold) native::hit(instant);
-    gsp_sub(c, meter, threshold, 0);
-    return !(c->n ^ c->v);
-}
-
-void check_combo_meter(gsp_t *c) { combo_available(c, c->r[A8]); }
-
-bool register_life_data(const SymbolLookup &sym, std::string &error)
-{
-    const Symbols s{sym, error};
-    bind_life_data(s);
-    bind_ladder_match(s);
-    const auto buck = s("anyone_bucking"), prevent = s("set_all_buckoffs"), perfect = s("is_perfect");
-    const auto health = s("get_health"), combo = s("CHECK_COMBO_GO"), arm = s("arm_comeback_award");
-    if (!error.empty()) return false;
-    if (!gsp_native_register_entry(arm, [](gsp_t *c){ arm_comeback(c, c->r[A10]); return returns(c); }, "arm_comeback_award") ||
-        !gsp_native_register_entry(buck, [](gsp_t *c) { wrestler_bucking(c); return returns(c); }, "anyone_bucking") ||
-        !gsp_native_register_entry(prevent, [](gsp_t *c) { prevent_buckoffs(c); return returns(c); }, "set_all_buckoffs") ||
-        !gsp_native_register_entry(perfect, [](gsp_t *c) { check_perfect_match(c, c->r[A10]); return returns(c); }, "is_perfect") ||
-        !gsp_native_register_entry(health, [](gsp_t *c) { get_health(c); return returns(c); }, "get_health") ||
-        !gsp_native_register_entry(combo, [](gsp_t *c) { check_combo_meter(c); return returns(c); }, "CHECK_COMBO_GO")) {
-        error = "cannot register health and combo meter queries";
-        return false;
-    }
-    return true;
-}
-
-namespace {
-struct {
-    uint32_t meters, flag, images, flash, sound;
-} combo;
-native::Probe counted("ADD_TO_COMBO_COUNT"), first_move("ADD_TO_COMBO_COUNT: first time for this move"),
-              shared_gain("ADD_TO_COMBO_COUNT: rumble: the first player's meter"),
-              full_meter("ADD_TO_COMBO_COUNT: start the flashing"), already_flashing("ADD_TO_COMBO_COUNT: full, flashing already");
-
-void get_meter_sprite(gsp_t *c)
-{
-    c->r[A9] = combo.meters + gsp_zext(c->r[A1], c->fs[1]) * L::MD_SIZE;
-    c->r[A8] = gsp_ld(c, c->r[A9] + L::MD_COMBO, 1);
-}
-
-bool start_combo_flash(gsp_t *c)
-{
-    auto &r = c->r;
-    const auto flag = gsp_add(c, combo.flag, r[A1] << 4, 0);
-    r[A0] = rd_word(c, flag);
-    GSP_NZ(c, r[A0]);
-    c->v = 0;
-    if (r[A0]) {
-        native::hit(already_flashing);
-        return true;
-    }
-    native::hit(full_meter);
-    r[A7] = flag;
-    gsp_st(c, flag, 0, 1);
-    const auto id = gsp_add(c, r[A1], eq::game::FLASH_COMBO_PID, 0);
-    GSP_NZ(c, combo.flash);
-    c->v = 0;
-    if (!create(c, id, combo.flash)) return false;
-    GSP_NZ(c, combo.sound);
-    c->v = 0;
-    return create(c, eq::game::SOUND_PID, combo.sound);
-}
-
-}
-
-bool flash_player_meter(gsp_t *c, uint32_t player)
-{
-    auto &r = c->r;
-    const auto fighter = r[A0] = read_process_ptr(c, player);
-    r[A1] = rd_word(c, fighter + P::PLYR_SIDE);
-    get_meter_sprite(c);
-    return start_combo_flash(c);
 }
 
 void bind_combo_counter(const Symbols &s)
@@ -240,60 +169,151 @@ void bind_combo_counter(const Symbols &s)
     combo = {s("meter_data"), s("COMBO_FLASH_FLAG"), s("WHICH_SIZE_BAR"), s("FLASH_COMBO"), s("DO_COMBO_SOUND")};
 }
 
-bool add_combo_move(gsp_t *c, uint32_t fighter, uint32_t move_bit)
+void bind_round_result(const Symbols &s)
 {
-    auto &r = c->r;
-    native::hit(counted);
-    const auto history = fighter + P::COMBO_START;
-    r[A1] = rd_word(c, history);
-    r[A3] = 1; // Each move adds one even when this wrestler has already used it.
-    if (!(r[A1] & move_bit)) {
-        native::hit(first_move);
-        r[A1] |= move_bit;
-        gsp_st(c, history, 0, r[A1]);
-    }
+    round = {s("process_ptrs"), s("match_time"), s("royal_rumble"), s("p1rounds"), s("p2rounds"), s("match_winner")};
+}
 
-    auto owner = fighter;
-    r[A14] = rd_word(c, life.rumble);
-    if (r[A14]) {
-        r[A14] = rd_word(c, owner + eq::plyr::PLYRNUM);
-        if (static_cast<int32_t>(r[A14]) <= 1) {
-            native::hit(shared_gain);
-            r[A1] = 0;
-            owner = r[A0] = read_process_ptr(c, 0);
+uint32_t player_health(gsp_t *c, uint32_t player) { return word(c, player_row(player) + L::PLT_LIFE); }
+
+namespace life_data_state {
+uint32_t active_teams(gsp_t *c)
+{
+    uint32_t bits = 0;
+    for (unsigned slot = 0; slot < G::NUM_WRES; ++slot) {
+        const auto fighter = fighter_at(c, slot);
+        if (!fighter) continue;
+        if (is_dead(c, fighter)) {
+            if (!(word(c, fighter + P::STATUS_FLAGS) & P::M_ZOMBIE)) continue;
+            hit(zombie);
+        }
+        bits |= side_of(c, fighter) ? 2u : 1u;
+    }
+    return bits;
+}
+
+uint32_t find_buckoff(gsp_t *c)
+{
+    if (word(c, life.rumble)) {
+        hit(denied);
+        return 0;
+    }
+    for (unsigned slot = 0; slot < G::NUM_WRES; ++slot) {
+        const auto fighter = fighter_at(c, slot);
+        if (!fighter) continue;
+        const auto flags = rd_long(c, fighter + P::STATUS_FLAGS);
+        if ((flags & P::M_DO_BUCKOFF) && ((flags & P::M_NEW_BUCKOFF) || !(flags & P::M_DID_BUCKOFF))) {
+            hit(bucking);
+            return fighter;
         }
     }
-    r[A1] = rd_word(c, owner + eq::plyr::PLYR_SIDE);
-    r[A11] = rd_word(c, owner + eq::plyr::PLYRNUM);
-    get_meter_sprite(c);
-    r[A5] = life.table + r[A11] * L::PLT_SIZE;
-    r[A2] = rd_word(c, r[A5] + L::PLT_COMBO_SIZE) + 1;
-    gsp_st(c, r[A5] + L::PLT_COMBO_SIZE, 0, r[A2]);
-    r[A6] = rd_word(c, life.instant) ? 0u : 16u;
-    gsp_sub(c, r[A2], r[A6], 0);
-    if (c->n == c->v) return start_combo_flash(c);
-
-    r[A2] = gsp_add(c, combo.images, r[A2] << 5, 0);
-    r[A0] = gsp_ld(c, r[A2], 1);
-    GSP_NZ(c, r[A0]);
-    c->v = 0;
-    gsp_st(c, r[A8] + eq::display::ODOFF, 1, gsp_ld(c, r[A0] + eq::sys::IANIOFF, 1));
-    gsp_st(c, r[A8] + eq::display::OSAG, 1, gsp_ld(c, r[A0] + eq::sys::ISAG, 1));
-    return true;
+    return 0;
 }
 
-bool register_combo_counter(const SymbolLookup &sym, std::string &error)
+void block_buckoffs(gsp_t *c)
 {
-    const Symbols s{sym, error};
-    bind_combo_counter(s);
-    const auto count = s("ADD_TO_COMBO_COUNT"), flash = s("SET_FLASHING");
-    if (!error.empty()) return false;
-    if (!gsp_native_register_entry(count, [](gsp_t *c) { return add_combo_move(c, c->r[A13], c->r[A7]) ? returns(c) : 1; }, "ADD_TO_COMBO_COUNT") ||
-        !gsp_native_register_entry(flash, [](gsp_t *c) { return flash_player_meter(c, c->r[A10]) ? returns(c) : 1; }, "SET_FLASHING")) {
-        error = "cannot register combo meter growth and flashing";
-        return false;
+    hit(protected_roster);
+    for (unsigned slot = 0; slot < G::NUM_WRES; ++slot) {
+        if (const auto fighter = fighter_at(c, slot)) {
+            const auto flags = fighter + P::STATUS_FLAGS;
+            wr_word(c, flags, word(c, flags) | P::M_NO_BUCKOFF);
+        }
+    }
+}
+
+bool unwounded_team(gsp_t *c, uint32_t fighter)
+{
+    if (eight_on_one(read_ladder_position(c))) return false;
+    const auto side = side_of(c, fighter);
+    for (unsigned slot = 0; slot < G::NUM_WRES; ++slot) {
+        const auto teammate = fighter_at(c, slot);
+        if (teammate && side_of(c, teammate) == side && player_health(c, player_number(c, teammate)) != L::LIFE_MAX) {
+            hit(injured);
+            return false;
+        }
     }
     return true;
 }
 
+void qualify_comeback(gsp_t *c, uint32_t player)
+{
+    if (static_cast<int32_t>(player) >= 2) return;
+    for (unsigned slot = 0; slot < G::NUM_WRES; ++slot) {
+        const auto opponent = fighter_at(c, slot);
+        if (!opponent || side_of(c, opponent) == player) continue;
+        if (signed_word(c, player_row(player_number(c, opponent)) + L::PLT_LIFE) < int32_t(L::LIFE_MAX * 80 / 100)) {
+            hit(comeback_denied);
+            return;
+        }
+    }
+    hit(comeback_armed);
+    wr_long(c, life.comeback + 32 * player, 1);
 }
+
+bool meter_ready(gsp_t *c, uint32_t fighter)
+{
+    auto player = player_number(c, fighter);
+    if (word(c, life.rumble) && player == 1) {
+        hit(shared);
+        player = 0;
+    }
+    const auto threshold = meter_threshold(c);
+    if (!threshold) hit(instant);
+    return signed_word(c, player_row(player) + L::PLT_COMBO_SIZE) >= threshold;
+}
+
+bool award_combo(gsp_t *c, const AnimationCombo &effect)
+{
+    hit(counted);
+    const auto history = effect.fighter + P::COMBO_START;
+    const auto previous = word(c, history);
+    if (!(previous & effect.move)) {
+        hit(first_move);
+        wr_word(c, history, previous | effect.move);
+    }
+    auto owner = effect.fighter;
+    if (word(c, life.rumble) && static_cast<int16_t>(player_number(c, owner)) <= 1) {
+        hit(shared_gain);
+        owner = fighter_at(c, 0);
+    }
+    const auto player = player_number(c, owner);
+    const auto display = meter_display(c, owner);
+    const auto meter = player_row(player) + L::PLT_COMBO_SIZE;
+    const auto amount = signed_word(c, meter) + 1;
+    wr_word(c, meter, amount);
+    if (amount >= meter_threshold(c))
+        return start_meter_flash(c, effect.fighter, display, effect.track, player, effect.caller_slots + 5);
+    const auto image = rd_long(c, combo.images + (uint32_t(amount) << 5));
+    wr_long(c, display.sprite + eq::display::ODOFF, rd_long(c, image + eq::sys::IANIOFF));
+    wr_long(c, display.sprite + eq::display::OSAG, rd_long(c, image + eq::sys::ISAG));
+    return true;
+}
+
+bool request_meter_flash(gsp_t *c, uint32_t parent, uint32_t player, uint32_t local)
+{
+    return start_meter_flash(c, parent, meter_display(c, fighter_at(c, player)), player, local, 1);
+}
+
+std::optional<uint32_t> choose_and_record_round(gsp_t *c)
+{
+    static native::Probe chosen("round winner: chosen from team state");
+    hit(chosen);
+    const bool rumble = word(c, round.rumble) != 0;
+    const auto winner = rd_long(c, round.time) ? winner_before_timeout(c)
+        : winner_at_timeout(c, eight_on_one(read_ladder_position(c)), rumble);
+    if (!winner) return std::nullopt;
+    const bool right = side_of(c, *winner) != 0;
+    const auto counter = right ? round.right_rounds : round.left_rounds;
+    const bool world_final = eight_on_one(read_ladder_position(c));
+    if (world_final) hit(final);
+    const auto rounds = word(c, counter) + (world_final || rumble ? 2 : 1);
+    wr_word(c, counter, rounds);
+    if (rounds == 2) {
+        hit(match_won);
+        wr_word(c, round.match_winner, right ? 2 : 1);
+    }
+    return player_number(c, *winner);
+}
+
+} // namespace life_data_state
+} // namespace wwf::game

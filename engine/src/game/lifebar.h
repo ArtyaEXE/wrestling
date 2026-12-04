@@ -45,24 +45,33 @@ void get_health(gsp_t *c);
 uint32_t read_player_health(gsp_t *c, uint32_t player);
 uint32_t player_health(gsp_t *c, uint32_t player);
 void prevent_buckoffs(gsp_t *c);
-void check_perfect_match(gsp_t *c, uint32_t fighter);
+bool check_perfect_match(gsp_t *c, uint32_t fighter);
 void bind_match_timer(const Symbols &s);
 uint32_t live_teams(gsp_t *c);
+bool register_live_roster(const Symbols &s);
 bool update_match_digits(gsp_t *c);
 bool replace_wins(gsp_t *c);
 void bind_life_data(const Symbols &s);
 void arm_comeback(gsp_t *c, uint32_t player);
 void bind_combo_counter(const Symbols &s);
-bool flash_player_meter(gsp_t *c, uint32_t player);
-bool add_combo_move(gsp_t *c, uint32_t fighter, uint32_t move_bit);
+bool flash_player_meter(gsp_t *c, uint32_t parent, uint32_t player, uint32_t local);
+struct AnimationCombo {
+    uint32_t fighter, victim, move, pc, track;
+    unsigned caller_slots;
+};
+bool add_animation_combo(gsp_t *c, const AnimationCombo &combo);
 bool register_combo_counter(const SymbolLookup &sym, std::string &error);
 bool clear_wrestler_combo(gsp_t *c);
 void check_combo_meter(gsp_t *c);
+bool check_legacy_combo_meter(gsp_t *c, uint32_t fighter);
 bool combo_available(gsp_t *c, uint32_t fighter);
 bool register_life_data(const SymbolLookup &sym, std::string &error);
 bool register_lifebar_messages(const SymbolLookup &sym, std::string &error);
 bool register_lifebar_sparkles(const SymbolLookup &sym, std::string &error);
 bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error);
+void bind_round_result(const Symbols &s);
+std::optional<uint32_t> decide_round(gsp_t *c);
+bool register_round_result(const Symbols &s);
 int start_end_slide(gsp_t *c);  // message_motion.cpp: JSRP ZIP_HIM_ON
 int look_for_next_round(gsp_t *c);  // lifebar_messages.cpp: JRUC LOOK_FOR_IT
 }

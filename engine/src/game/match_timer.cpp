@@ -33,7 +33,7 @@ constexpr uint32_t kFraction = 0x20;  // match_time: tens, ones (10h), the fract
 // Where things are (resolved once, at registration).
 struct Addr {
     uint32_t match_time, halt, pcnt, royal_rumble, pstatus, num_opps, reduce_bog, crowd_process, wrestler_count,
-        process_ptrs, digit_tbl, timer_table, last_dead, pin_timeout;
+        digit_tbl, timer_table, last_dead, pin_timeout;
     uint32_t prcslp,
         pin_prompt, announce_winner;
     uint32_t pal_white, pal_yellow, pal_red, digit_9;
@@ -54,29 +54,6 @@ uint32_t tens(gsp_t *c) { return rd_word(c, A.match_time); }
 uint32_t ones(gsp_t *c) { return rd_word(c, A.match_time + 0x10); }
 
 } // namespace
-
-// Teams with a member alive (a zombie counts): bit 0 team 0, bit 1 team 1.
-uint32_t live_teams(gsp_t *c)
-{
-    uint32_t bits = 0;
-    for (unsigned i = 0; i < eq::game::NUM_WRES; ++i) {
-        const auto player = rd_long(c,A.process_ptrs + c->fs[1]*i);
-        if (!player) continue;
-        auto &last = c->r[A14];
-        last = rd_word(c,player + eq::plyr::PLYRMODE);
-        if (!gsp_sub(c,last,eq::plyr::MODE_DEAD,0)) {
-            last = rd_word(c,player + eq::plyr::STATUS_FLAGS);
-            if (!(last & eq::plyr::M_ZOMBIE)) continue;
-            static Probe zombie("get_live_bits: dead wrestler with zombie flag");
-            hit(zombie);
-        }
-        last = rd_word(c,player + eq::plyr::PLYR_SIDE);
-        bits |= last ? 2u : 1u;
-    }
-    c->r[A0] = bits;
-    set_result_flags(c,bits);
-    return bits;
-}
 
 namespace {
 // Both digit objects take palette `pal` (loaded into a slot first).
@@ -212,8 +189,7 @@ int tick(gsp_t *c)
     hit(p_tick);
     const Process p(c);
     if (rd_word(c, A.halt) == 0 && rd_long(c, A.match_time) != 0) {
-        uint32_t live;
-        { Frame roster(c); live = live_teams(c); }
+        const auto live = live_teams(c);
         c->r[A3] = live;
         if (live == 3) {
             hit(p_count);
@@ -229,6 +205,7 @@ int tick(gsp_t *c)
 
 void bind_match_timer(const Symbols &s)
 {
+    bind_life_data(s);
     bind_sound_effects(s);
     bind_ladder_match(s);
     bind_palette_allocation(s);
@@ -236,7 +213,7 @@ void bind_match_timer(const Symbols &s)
     bind_object_lists(s);
     bind_image_change(s);
     A = {s("match_time"), s("HALT"), s("PCNT"), s("royal_rumble"), s("PSTATUS"), s("NUM_OPPS"), s("reduce_bog"),
-         s("crowd_process"), s("wrestler_count"), s("process_ptrs"), s("digit_tbl"), s("timer_table"),
+         s("crowd_process"), s("wrestler_count"), s("digit_tbl"), s("timer_table"),
          s("__blk446#last_dead"), s("__blk446#pin_timeout"),
          s("PRCSLP"),
          s("pin_prompt"), s("announce_rnd_winner"),
@@ -249,9 +226,9 @@ bool register_match_timer(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_match_timer(s);
-    const auto live = s("get_live_bits"), digits = s("update_timer");
+    const auto digits = s("update_timer");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(live, [](gsp_t *c){live_teams(c); return returns(c);},"get_live_bits") ||
+    if (!register_live_roster(s) ||
         !gsp_native_register_entry(digits, [](gsp_t *c){return update_match_digits(c) ? returns(c) : 1;},"update_timer")) {
         error = "cannot register match clock roster and digits";
         return false;

@@ -33,7 +33,7 @@ namespace Snd = eq::sound;
 
 struct {
     uint32_t prcslp, sucide, pcnt, process_ptrs, finishing, winner_done, round_end, zflip, rumble, p1rounds, p2rounds,
-        match_time, match_winner, music, ok_to_die, streaks[2], match_count, match_over, halt, boxes_on, pstatus,
+        match_time, music, ok_to_die, streaks[2], match_count, match_over, halt, boxes_on, pstatus,
         current_round, which_screen, round_start, damage_mult, tunes;
     uint32_t game_over, perfect, round_top, round_bot, round_icon, end_awards, right_music,
         right_music2, tip, bell, change_skirts, do_rounds, timer_palette;
@@ -54,11 +54,7 @@ native::Probe p_fini("announce_rnd_winner: a finishing move"), p_announced("anno
     p_direct_awards("round awards: granted directly"),
     p_next("announce_rnd_winner: next round"), p_dbox("announce_rnd_winner: dufus box held"),
     p_cpu_won("announce_rnd_winner: the computer won"), p_timer("announce_rnd_winner: timer redrawn"),
-    p_live_pin("set_winner: a pinner"), p_live("set_winner: a live one"), p_bogus("set_winner: none alive"),
-    p_final("set_winner: final match, counts double"), p_mw("set_winner: match won"),
-    p_timeout("set_winner: time out"), p_drones("set_winner: time out, the computer's team"),
-    p_tie("set_winner: tie, last hit"), p_t2("set_winner: team 2 has more life"),
-    p_t1("set_winner: team 1 has more life"), p_close_fast("CLOSE_VERT_SCREEN_LINE: a button, twice as fast");
+    p_close_fast("CLOSE_VERT_SCREEN_LINE: a button, twice as fast");
 
 uint32_t word(gsp_t *c, uint32_t at) { return rd_word(c, at); }
 
@@ -98,141 +94,6 @@ bool sound(gsp_t *c, uint32_t snd) { return call_sound_word(c, snd); }
 bool two(gsp_t *c, uint32_t rounds_word)  // MOVE @pNrounds,REG / CMPI 2,REG: Z
 {
     return !gsp_sub(c, word(c, rounds_word), 2, 0);
-}
-
-// ---- set_winner ----
-
-// #a2wins: the winner's side's round count (two in the final match and the rumble); match_winner at two; a3 his
-// PLYRNUM.
-bool award_round(gsp_t *c, uint32_t winner)
-{
-    auto &r = c->r;
-    const bool right = word(c, winner + P::PLYR_SIDE) != 0;
-    const auto counter = r[A0] = right ? a.p2rounds : a.p1rounds;
-    const auto winner_bit = r[A1] = right ? 2u : 1u;
-    auto rounds = word(c, counter) + 2;
-    if (eight_on_one(c)) native::hit(p_final);
-    else if (!(r[A14] = word(c, a.rumble))) --rounds;
-    wr_word(c, counter, rounds);
-    r[A4] = rounds;
-    if (!gsp_sub(c, rounds, 2, 0)) {
-        native::hit(p_mw);
-        wr_word(c, a.match_winner, winner_bit);
-    }
-    set_result_flags(c, r[A3] = word(c, winner + P::PLYRNUM));
-    return true;
-}
-
-// The first active wrestler (#bogus); none: a2 = -1 (N).
-bool any_winner(gsp_t *c)
-{
-    auto &r = c->r;
-    native::hit(p_bogus);
-    r[A1] = a.process_ptrs;
-    for (r[A0] = G::NUM_WRES; r[A0]; --r[A0]) {
-        r[A2] = rd_long(c, r[A1]);
-        r[A1] += 32;
-        if (!zero(c, r[A2])) return award_round(c, r[A2]);
-    }
-    set_result_flags(c, r[A2] = 0xFFFFFFFFu);
-    return true;
-}
-
-// set_winner: a3 the PLYRNUM of a winner (the pinner if any); N (a2 = -1): nobody landed a hit, game over.
-bool set_winner(gsp_t *c)
-{
-    auto &r = c->r;
-    if (!zero(c, r[A14] = rd_long(c, a.match_time))) {
-        r[A1] = a.process_ptrs;
-        r[A3] = 0;
-        for (r[A0] = G::NUM_WRES; r[A0]; --r[A0]) {
-            r[A2] = rd_long(c, r[A1]);
-            r[A1] += 32;
-            if (zero(c, r[A2])) continue;
-            r[A14] = word(c, r[A2] + P::PLYRMODE);
-            if (!gsp_sub(c, r[A14], P::MODE_DEAD, 0)) continue;
-            r[A14] = word(c, r[A2] + P::STATUS_FLAGS);
-            if ((r[A14] >> P::B_DID_PIN) & 1) {
-                native::hit(p_live_pin);
-                return award_round(c, r[A2]);
-            }
-            r[A3] = r[A2];
-        }
-        if (!zero(c, r[A2] = r[A3])) {
-            native::hit(p_live);
-            return award_round(c, r[A2]);
-        }
-        return any_winner(c);
-    }
-    native::hit(p_timeout);
-    r[A2] = rd_long(c, a.process_ptrs + 0x40);
-    if (eight_on_one(c) || !zero(c, r[A14] = word(c, a.rumble))) {
-        native::hit(p_drones);
-        return award_round(c, r[A2]);
-    }
-    struct TeamHealth {
-        uint32_t count = 0;
-        uint32_t total = 0;
-    } left_team, right_team;
-    r[A8] = a.process_ptrs;
-    for (r[A9] = G::NUM_WRES; r[A9]; --r[A9]) {
-        const auto fighter = r[A10] = rd_long(c, r[A8]);
-        r[A8] += 32;
-        if (!fighter) continue;
-        const auto health = read_player_health(c, word(c, fighter + P::PLYRNUM));
-        const auto side = r[A14] = word(c, fighter + P::PLYR_SIDE);
-        auto &team = side ? right_team : left_team;
-        ++team.count;
-        team.total += health;
-    }
-    const auto left = r[A5] = unsigned_quotient(left_team.total, left_team.count).value;
-    const auto right = r[A7] = unsigned_quotient(right_team.total, right_team.count).value;
-    r[A4] = left_team.count;
-    r[A6] = right_team.count;
-    gsp_sub(c, right, left, 0);
-    uint32_t side;
-    if (static_cast<int32_t>(left) > static_cast<int32_t>(right)) {
-        native::hit(p_t1);
-        side = 0;
-    } else if (left != right) {
-        native::hit(p_t2);
-        side = 1;
-    } else {
-        native::hit(p_tie);
-        r[A8] = a.process_ptrs;
-        uint32_t latest_hit = 0, latest_side = 0;
-        for (r[A9] = G::NUM_WRES; r[A9]; --r[A9]) {
-            r[A10] = rd_long(c, r[A8]);
-            r[A8] += 32;
-            if (zero(c, r[A10])) continue;
-            r[A14] = rd_long(c, r[A10] + P::LAST_HIT_TIME);
-            gsp_sub(c, r[A14], latest_hit, 0);
-            if (static_cast<int32_t>(r[A14]) <= static_cast<int32_t>(latest_hit)) continue;
-            latest_hit = r[A14];
-            latest_side = word(c, r[A10] + P::PLYR_SIDE);
-        }
-        r[A0] = latest_hit;
-        r[A1] = latest_side;
-        if (zero(c, latest_hit)) {
-            set_result_flags(c, r[A2] = 0xFFFFFFFFu);
-            return true;
-        }
-        side = !zero(c, latest_side);
-    }
-    r[A4] = side;
-    r[A1] = a.process_ptrs;
-    for (r[A0] = G::NUM_WRES; r[A0]; --r[A0]) {
-        r[A2] = rd_long(c, r[A1]);
-        r[A1] += 32;
-        if (zero(c, r[A2])) continue;
-        r[A14] = word(c, r[A2] + P::PLYRMODE);
-        if (!gsp_sub(c, r[A14], P::MODE_DEAD, 0)) continue;
-        r[A14] = word(c, r[A2] + P::PLYR_SIDE);
-        if (gsp_sub(c, r[A4], r[A14], 0)) continue;
-        r[A3] = word(c, r[A2] + P::PLYRNUM);
-        return award_round(c, r[A2]);
-    }
-    return any_winner(c);
 }
 
 // ---- SCREEN.ASM: the screen closing / opening on 8 vertical lines (a8 the speed, a9 the delay) ----
@@ -347,9 +208,7 @@ int announce(gsp_t *c)
 
 int any_buckoff(gsp_t *c)
 {
-    auto &r = c->r;
-    wrestler_bucking(c);
-    if (zero(c, r[A0])) return round_ends(c);
+    if (zero(c, wrestler_bucking(c))) return round_ends(c);
     native::hit(p_bucking);
     return sleep_for(c, 90, a.arw_bwait);
 }
@@ -371,8 +230,7 @@ int arw_bwait(gsp_t *c)
         wr_long(c, r[A2] + P::STATUS_FLAGS, r[A14]);
         r[A3] = gsp_add(c, r[A3], 1, 0);
     }
-    live_teams(c);
-    if (!gsp_sub(c, r[A0], 3, 0)) {
+    if (!gsp_sub(c, live_teams(c), 3, 0)) {
         native::hit(p_alive);
         return die(c, a.sucide);
     }
@@ -405,16 +263,13 @@ int round_ends(gsp_t *c)
     prevent_buckoffs(c);
     wr_long(c, a.zflip, r[A0] = G::ZFLIP_FOR_SURE);
     if (!sound(c, Snd::CROWD_VICTORY_LOOP)) return 1;
-    {
-        const Frame f(c);
-        if (!set_winner(c)) return 1;
-    }
-    if (c->n) {
+    const auto winner = decide_round(c);
+    if (!winner) {
         native::hit(p_no_hits);
         if (!create(c, 0, a.game_over)) return 1;
         return die(c, a.sucide);
     }
-    r[A3] = gsp_add(c, gsp_sll(c, r[A3], 5), a.process_ptrs, 0);
+    r[A3] = gsp_add(c, gsp_sll(c, *winner, 5), a.process_ptrs, 0);
     r[A10] = rd_long(c, r[A3]);
     if (two(c, a.p1rounds) || two(c, a.p2rounds)) {
         r[A0] = word(c, a.p1rounds);
@@ -428,8 +283,7 @@ int round_ends(gsp_t *c)
         }
         if (!call_cpp<store_total_match_time>(c)) return 1;
     } else if (!call_cpp<store_round_time>(c)) return 1;
-    check_perfect_match(c, r[A10]);
-    if (c->c) {
+    if (check_perfect_match(c, r[A10])) {
         native::hit(p_perfect);
         if (!credit_wrestler(c, r[A10], G::PERFECT_AWD, AwardScope::match)) return 1;
         if (!create(c, G::ADD_INIT_PID, a.perfect)) return 1;
@@ -768,7 +622,6 @@ bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
     a.p1rounds = s("p1rounds");
     a.p2rounds = s("p2rounds");
     a.match_time = s("match_time");
-    a.match_winner = s("match_winner");
     a.music = s("MUSIC_HAP");
     a.ok_to_die = s("award_ok_to_die");
     a.streaks[0] = s("p1winstreak");
@@ -796,6 +649,7 @@ bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
     bind_round_reset(s);
     bind_life_data(s);
     bind_match_timer(s);
+    bind_round_result(s);
     bind_skirts(s);
     bind_win_streaks(s);
     a.game_over = s("do_game_over");
@@ -876,13 +730,12 @@ bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
         {a.close_wake[0], [](gsp_t *c) { return line_slept(c, false); }},
         {a.open_wake[1], [](gsp_t *c) { return lines_done(c, true); }},
         {a.close_wake[1], [](gsp_t *c) { return lines_done(c, false); }},
-        {s("set_winner"), [](gsp_t *c) { return set_winner(c) && !c->stop ? returns(c) : 1; }},
     };
     for (const auto &[address, fn] : entries)
         if (!gsp_native_register_entry(address, fn, "end of round")) {
             error = "cannot register the end of the round";
             return false;
         }
-    return true;
+    return register_round_result(s);
 }
 }  // namespace wwf::game

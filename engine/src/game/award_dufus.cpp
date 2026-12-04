@@ -492,7 +492,7 @@ int show_options(gsp_t *c)
         native::hit(p_options_instant);
         for (uint32_t side : {0u, 1u}) {
             r[A10] = side;
-            if (!call_cpp<flash_player_meter>(c, {}, 1, side)) return 1;
+            if (!flash_player_meter(c, r[A13], side, r[A11])) return 1;
         }
     }
     set_result_flags(c, D::TSEC);

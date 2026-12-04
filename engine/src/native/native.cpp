@@ -26,7 +26,7 @@
 #include "game/decimal.h"
 #include "game/cmos.h"
 #include "game/palette.h"
-#include "game/lifebar.h"
+#include "game/life_data_state.h"
 #include "game/getup_meter.h"
 #include "game/ladder_match.h"
 #include "game/mat_sounds.h"
@@ -54,6 +54,36 @@
 #include <unordered_set>
 
 namespace wwf::game {
+namespace L = eq::lifebar_asm;
+
+uint32_t read_player_health(gsp_t *c, uint32_t player)
+{
+    const auto address = gsp_add(c, player * L::PLT_SIZE, life_data_state::life.table, 0);
+    const auto value = rd_word(c, address + L::PLT_LIFE);
+    c->r[A0] = value;
+    c->r[A1] = c->fe[1] ? gsp_sext(player, c->fs[1]) : gsp_zext(player, c->fs[1]);
+    set_result_flags(c, value);
+    return value;
+}
+
+void get_health(gsp_t *c) { read_player_health(c, c->r[A1]); }
+
+bool check_legacy_combo_meter(gsp_t *c, uint32_t fighter)
+{
+    auto player = rd_word(c, fighter + eq::plyr::PLYRNUM);
+    if (rd_word(c, life_data_state::life.rumble) && player == 1) {
+        native::hit(life_data_state::shared);
+        player = 0;
+    }
+    const auto meter = c->r[A14] = rd_word(c, life_data_state::life.table + player * L::PLT_SIZE + L::PLT_COMBO_SIZE);
+    const auto threshold = c->r[A1] = rd_word(c, life_data_state::life.instant) ? 0u : 16u;
+    if (!threshold) native::hit(life_data_state::instant);
+    gsp_sub(c, meter, threshold, 0);
+    return !(c->n ^ c->v);
+}
+
+void check_combo_meter(gsp_t *c) { check_legacy_combo_meter(c, c->r[A8]); }
+
 namespace {
 void publish_ladder_comparison(gsp_t *c, LadderPosition &position)
 {

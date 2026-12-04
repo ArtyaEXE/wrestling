@@ -903,15 +903,7 @@ bool ani_add_move(gsp_t *c, AnimationCursor &anim)
     r[A14] = mode;
     if (mode == P::MODE_DEAD) return true;
 
-    set_animation_effect_context(c, anim);
-    const auto saved_a8 = r[A8];
-    const Frame saved_victim(c), saved_pc(c), saved_meter(c), saved_track(c);
-    const bool ok = call_animation_effect<add_combo_move>(c, anim, {}, anim.wrestler, move);
-    r[A0] = victim;
-    r[A4] = anim.pc;
-    r[A8] = saved_a8;
-    r[A10] = anim.slot;
-    return ok;
+    return add_animation_combo(c, {anim.wrestler, victim, move, anim.pc, anim.slot, anim.callback_slots});
 }
 // 26 (sound): a sound - footsteps (run_snd) at most every 12 ticks; a negative one from the wrestler's table.
 bool ani_sound(gsp_t *c, AnimationCursor &anim)

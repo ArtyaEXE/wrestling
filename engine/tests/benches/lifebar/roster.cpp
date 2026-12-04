@@ -1,6 +1,7 @@
 #include "../machine_compare.h"
-#include "game/lifebar.h"
+#include "game/life_data_state.h"
 #include "xlat/eq.h"
+#include <string_view>
 
 int check_roster()
 {
@@ -8,15 +9,15 @@ int check_roster()
     using namespace game;
     namespace P = eq::plyr;
     namespace L = eq::lifebar_asm;
-    machine::Machine a, b;
+    machine::Machine a, b, direct;
     std::string error;
-    if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    if (!a.init("../../xlat", error) || !b.init("../../xlat", error) || !direct.init("../../xlat", error)) return 2;
     unsigned cases = 0;
     for (const char *name : {"anyone_bucking","set_all_buckoffs","is_perfect"})
         for (unsigned position : {0u, 3u, 6u, 7u})
             for (unsigned flags = 0; flags < 8; ++flags)
                 for (unsigned option = 0; option < 16; ++option) {
-                    for (auto *m : {&a,&b}) {
+                    for (auto *m : {&a,&b,&direct}) {
                         gsp_native_clear();
                         gsp_ram = m->ram.data();
                         auto &c = m->cpu;
@@ -41,18 +42,33 @@ int check_roster()
                             wr_word(&c,w + P::PLYR_SIDE, i && (option & 8) ? 1 : 0);
                             wr_word(&c,table + i * L::PLT_SIZE + L::PLT_LIFE, i == position && (flags & 1) ? 162 : 163);
                         }
+                        if (m == &direct) {
+                            const auto status = gsp_get_st(&c);
+                            uint32_t registers[32];
+                            std::copy_n(c.r,32,registers);
+                            const std::string_view query(name);
+                            if (query == "anyone_bucking") {
+                                if (life_data_state::find_buckoff(&c) != a.cpu.r[A0]) return 1;
+                            } else if (query == "is_perfect") {
+                                if (life_data_state::unwounded_team(&c,first) != bool(a.cpu.c)) return 1;
+                            } else {
+                                life_data_state::block_buckoffs(&c);
+                            }
+                            if (gsp_get_st(&c) != status || !std::equal(registers,registers+32,c.r)) return 1;
+                            continue;
+                        }
                         if (m == &b && !register_life_data(sym,error)) return 2;
                         const auto entry = sym(name);
                         if (!call(&c,entry)) return m == &a ? 2 : 1;
                         if (m == &b && !gsp_native_find(entry)->calls) return 2;
                     }
-                    if (!machine_comparison::same(a,b)) {
+                    if (!machine_comparison::same(a,b) || !machine_comparison::same(a,direct,256,UINT32_MAX,0)) {
                         std::fprintf(stderr,"%s slot %u flags %x option %u ST %08x/%08x\n",name,position,flags,option,
                                      gsp_get_st(&a.cpu),gsp_get_st(&b.cpu));
                         return 1;
                     }
                     ++cases;
                 }
-    std::printf("%u buckoff and perfect-match roster cases matched\n",cases);
+    std::printf("%u buckoff and perfect-match roster cases matched through address and direct C++ entries\n",cases);
     return 0;
 }

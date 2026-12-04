@@ -383,7 +383,7 @@ void auto_pin_check(gsp_t *c)
         c->z = 1;
         return;
     }
-    { const Frame frame(c); if (wrestler_bucking(c)) return; }
+    if (wrestler_bucking(c)) return;
     hit(p_autopin_count);
     r[A14] = gsp_add(c,field(c,P::AUTO_PIN_CNTDOWN),1,0);
     set_field(c,P::AUTO_PIN_CNTDOWN,r[A14]);

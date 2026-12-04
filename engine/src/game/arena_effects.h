@@ -9,14 +9,13 @@ enum class CrowdFrame { waiting, image, ended, fault };
 
 bool spawn_arena_flashes(gsp_t *c, ProcessTask &task, FlashLevel level, unsigned caller_slots);
 bool spawn_crowd_flash(gsp_t *c, ProcessTask task, uint32_t sprite);
-int run_arena_effect(gsp_t *c, ProcessTask task, ArenaWake phase);
-int tick_arena_track(gsp_t *c, ProcessTask task, FlashTrack track);
+int run_arena_effect(gsp_t *c, ProcessTask task, ArenaWake phase, WalkCarryover &walk);
+int tick_arena_track(gsp_t *c, ProcessTask task, FlashTrack track, WalkCarryover &walk);
 int finish_arena_track(gsp_t *c, ProcessTask task, FlashTrack track);
 std::optional<int> resume_original_arena_track(gsp_t *c, uint32_t parent);
 std::optional<int> resume_flash_parent(gsp_t *c, uint32_t parent);
 bool register_arena_flashes(const SymbolLookup &sym, std::string &error);
 bool change_crowd_sprite(gsp_t *c, uint32_t sprite, uint32_t image);
-void publish_flash_context(gsp_t *c, uint32_t track, std::optional<uint32_t> depth_or_sound = std::nullopt);
 CrowdFrame step_crowd_script(gsp_t *c, uint32_t data);
 
 namespace arena_effects {

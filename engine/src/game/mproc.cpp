@@ -257,6 +257,7 @@ bool finish_task_yield(gsp_t *c)
     auto &frame = machine::machine_of(c)->process_frame;
     const auto request = frame.yielded;
     frame.yielded.reset();
+    if (request) restore_legacy_walk_operands(c, request->walk);
     const auto yield = request ? lifecycle_entry(request->kind) : c->pc;
     if (yield != queue.sleep && yield != queue.loop_sleep && yield != queue.die) return false;
     const auto handler = yield == queue.die ? end_process : (yield == queue.sleep ? sleep_after_call : save_sleep);
@@ -307,6 +308,7 @@ bool resume_task(gsp_t *c, uint32_t wake)
         if (!handled) {
             auto &requested = machine::machine_of(c)->process_frame.yielded;
             if (requested) {
+                restore_legacy_walk_operands(c, requested->walk);
                 materialize_task_yield(c, *requested);
                 requested.reset();
             }
@@ -460,7 +462,7 @@ bool owns_process_frame(gsp_t *c)
 bool publish_task_yield(gsp_t *c, TaskExit kind, uint32_t legacy_target, uint32_t wake)
 {
     if (!owns_process_frame(c) || legacy_target != lifecycle_entry(kind)) return false;
-    machine::machine_of(c)->process_frame.yielded = TaskYield{kind, wake};
+    machine::machine_of(c)->process_frame.yielded = TaskYield{kind, wake, {}};
     return true;
 }
 
@@ -664,6 +666,24 @@ int sleep_task(gsp_t *c, uint32_t sleeper, uint32_t ticks, uint32_t wake, const 
 {
     publish_process_locals(c, locals);
     return sleep(c, sleeper, ticks, wake);
+}
+
+void restore_legacy_walk_operands(gsp_t *c, const WalkCarryover &walk)
+{
+    if (walk.movement) c->r[A3] = *walk.movement;
+    if (walk.facing) c->r[A4] = *walk.facing;
+}
+
+int finish_task_walk_carryover(gsp_t *c, int result, const WalkCarryover &walk)
+{
+    auto &yielded = machine::machine_of(c)->process_frame.yielded;
+    if (c->running_slice == GSP_DIRECT_TASK && yielded) {
+        if (walk.movement) yielded->walk.movement = walk.movement;
+        if (walk.facing) yielded->walk.facing = walk.facing;
+    } else {
+        restore_legacy_walk_operands(c, walk);
+    }
+    return result;
 }
 
 // These words retain the original process stack layout in cross-build snapshots.

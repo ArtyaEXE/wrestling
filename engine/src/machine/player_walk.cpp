@@ -1,9 +1,13 @@
 #include "game/walk.h"
+#include "game/mproc.h"
 
 namespace wwf::game {
-bool walk_actor(gsp_t *c, uint32_t fighter, WalkDirections &directions)
+bool walk_actor(gsp_t *c, uint32_t fighter)
 {
-    return apply_walking(c, fighter, directions);
+    WalkDirections directions{c->r[A3], c->r[A4]};
+    const bool ok = apply_walking(c, fighter, directions);
+    restore_legacy_walk_operands(c, {directions.movement, directions.facing});
+    return ok;
 }
 
 bool bounce_runner(gsp_t *c, uint32_t fighter)

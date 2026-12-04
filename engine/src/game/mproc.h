@@ -32,6 +32,8 @@ struct ProcessTask {
 };
 ProcessTask read_process_task(gsp_t *c);
 int sleep_task(gsp_t *c, uint32_t sleeper, uint32_t ticks, uint32_t wake, const ProcessLocals &locals);
+int finish_task_walk_carryover(gsp_t *c, int result, const WalkCarryover &walk);
+void restore_legacy_walk_operands(gsp_t *c, const WalkCarryover &walk);
 void save_process_word(gsp_t *c, uint32_t value);
 uint32_t restore_process_word(gsp_t *c);
 int resume_original_process(gsp_t *c, uint32_t parent, uint32_t following);

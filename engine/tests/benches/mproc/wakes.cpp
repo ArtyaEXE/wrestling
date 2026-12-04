@@ -111,20 +111,27 @@ int check_wakes()
             constexpr uint32_t marker = 0x12345678;
             wr_long(&c, stack - 32, marker);
             c.r[A7] = marker;
+            c.r[A3] = c.r[A4] = marker;
             switch (kind) {
             case TaskExit::sleep: sleep(&c, sleep_call, 3, wake); break;
             case TaskExit::loop_sleep: sleep(&c, LoopSleep{sleep_loop}, 3, wake); break;
             case TaskExit::end: die(&c, die_entry); break;
             }
+            const WalkCarryover carried = kind == TaskExit::sleep ? WalkCarryover{0, {}} :
+                kind == TaskExit::loop_sleep ? WalkCarryover{{}, eq::game::MOVE_DOWN} :
+                WalkCarryover{eq::game::MOVE_UP, eq::game::MOVE_DOWN};
+            finish_task_walk_carryover(&c, 1, carried);
             if (!m.process_frame.yielded || m.process_frame.yielded->kind != kind || c.r[A7] != marker ||
-                c.r[SP] != stack || c.pc != wake || rd_long(&c, stack - 32) != marker) return 1;
+                c.r[SP] != stack || c.pc != wake || rd_long(&c, stack - 32) != marker ||
+                c.r[A3] != marker || c.r[A4] != marker) return 1;
             if (interrupt) {
                 c.st_rest |= GSP_ST_IE;
                 c.io[0x11] = c.io[0x12] = GSP_INT_DI;
             }
             c.running_slice = GSP_FRAME_SLICE;
             continue_after_task_yield(&c);
-            if (m.process_frame.yielded) return 1;
+            if (m.process_frame.yielded || c.r[A3] != carried.movement.value_or(marker) ||
+                c.r[A4] != carried.facing.value_or(marker)) return 1;
             if (interrupt) {
                 const auto target = kind == TaskExit::end ? die_entry : kind == TaskExit::sleep ? sleep_call : sleep_loop;
                 if (c.pc != target || c.r[SP] != (kind == TaskExit::sleep ? stack - 32 : stack) ||
@@ -139,6 +146,10 @@ int check_wakes()
             m.process_frame = {};
         }
     }
+    reset();
+    c.r[A3] = c.r[A4] = 0x12345678;
+    finish_task_walk_carryover(&c, 1, {{}, eq::game::MOVE_DOWN});
+    if (m.process_frame.yielded || c.r[A3] != 0x12345678 || c.r[A4] != eq::game::MOVE_DOWN) return 1;
     // An IRQ pending at the actual transfer must run before the selected task.
     reset();
     c.running_slice = GSP_FRAME_SLICE;
@@ -190,6 +201,7 @@ int check_wakes()
         std::remove(snapshot);
     }
     std::printf("%u restored input wakes matched around the deadline, with separate fighter contexts\n", input_comparisons);
+    std::puts("Seven walk operand handoffs matched for direct, interrupted and external task completion");
     std::puts("Process order and both sleep forms matched for three ticks; trace, IRQ and synchronous stop retained");
     return 0;
 }

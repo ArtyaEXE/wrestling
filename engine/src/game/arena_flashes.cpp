@@ -63,7 +63,13 @@ int wait_for_crowd_flash(gsp_t *c, const ProcessTask &task)
     return sleep_effect(c, task, draw_zero_to(c, 80) + 1, camera.wake);
 }
 
-CrowdFrame next_flash_frame(gsp_t *c, uint32_t data)
+void hand_off_to_crowd_callback(gsp_t *c, WalkCarryover &walk)
+{
+    restore_legacy_walk_operands(c, walk);
+    walk = {};
+}
+
+CrowdFrame next_flash_frame(gsp_t *c, uint32_t data, WalkCarryover &walk)
 {
     const auto remaining = signed_word(c, data + track_time) - 1;
     if (remaining) {
@@ -73,7 +79,11 @@ CrowdFrame next_flash_frame(gsp_t *c, uint32_t data)
     const auto cursor = rd_long(c, data);
     const auto duration = word(c, cursor);
     if (duration == end_flash) return CrowdFrame::ended;
-    if (duration & 0x8000) return step_crowd_script(c, data);
+    if (duration & 0x8000) {
+        // A custom command may inspect and update the original callback inputs.
+        hand_off_to_crowd_callback(c, walk);
+        return step_crowd_script(c, data);
+    }
 
     wr_word(c, data + track_time, duration);
     wr_long(c, data + track_image, rd_long(c, cursor + 16));
@@ -81,14 +91,20 @@ CrowdFrame next_flash_frame(gsp_t *c, uint32_t data)
     return CrowdFrame::image;
 }
 
-int start_flash_track(gsp_t *c, ProcessTask &task, uint32_t script, FlashTrack track)
+bool update_flash_sprite(gsp_t *c, uint32_t sprite, uint32_t image, WalkCarryover &walk)
+{
+    if (image < eq::sys::ROM) hand_off_to_crowd_callback(c, walk);
+    return change_crowd_sprite(c, sprite, image);
+}
+
+int start_flash_track(gsp_t *c, ProcessTask &task, uint32_t script, FlashTrack track, WalkCarryover &walk)
 {
     const auto data = task.slot + M::PDATA;
-    publish_flash_context(c, data);
+    walk.facing = data;
     wr_long(c, data, script);
     wr_word(c, data + track_time, 1);
-    if (next_flash_frame(c, data) == CrowdFrame::fault ||
-        !change_crowd_sprite(c, task.locals.a8, rd_long(c, data + track_image))) return 1;
+    if (next_flash_frame(c, data, walk) == CrowdFrame::fault ||
+        !update_flash_sprite(c, task.locals.a8, rd_long(c, data + track_image), walk)) return 1;
     if (track == FlashTrack::crowd) {
         const auto y = task.locals.a8 + D::OYPOS;
         wr_word(c, y, word(c, y) + 250);
@@ -96,7 +112,7 @@ int start_flash_track(gsp_t *c, ProcessTask &task, uint32_t script, FlashTrack t
     return sleep_effect(c, task, 1, track == FlashTrack::crowd ? camera.repeat : camera.discard);
 }
 
-int camera_flash(gsp_t *c, ProcessTask &task, bool in_match)
+int camera_flash(gsp_t *c, ProcessTask &task, bool in_match, WalkCarryover &walk)
 {
     hit(in_match ? game_flash : ladder_flash);
     const auto limit = in_match ? 30u - signed_word(c, arena.top + 16) : 200u;
@@ -120,15 +136,15 @@ int camera_flash(gsp_t *c, ProcessTask &task, bool in_match)
          rd_long(c, arena.top) + (y << 16), flash_depth, 0, 0});
     if (!sprite) return 1;
     task.locals.a8 = *sprite;
-    publish_flash_context(c, task.slot + M::PDATA, flash_depth);
+    walk = {flash_depth, task.slot + M::PDATA};
     if (word(c, camera.state) != G::INGAME && roll_chance(c, 500)) {
         hit(shutter);
         const auto sound = 0x4a + draw_zero_to(c, 2);
-        publish_flash_context(c, task.slot + M::PDATA, sound);
+        walk.movement = sound;
         if (!play_task_sound(c, sound)) return 1;
     }
     const auto script = word(c, eq::gsp::HCOUNT) & 1u ? camera.second : camera.first;
-    return start_flash_track(c, task, script, FlashTrack::match_or_ladder);
+    return start_flash_track(c, task, script, FlashTrack::match_or_ladder, walk);
 }
 }
 
@@ -153,7 +169,7 @@ bool spawn_crowd_flash(gsp_t *c, ProcessTask task, uint32_t sprite)
     return spawn_effect(c, task, 0, camera.process, 4);
 }
 
-int run_arena_effect(gsp_t *c, ProcessTask task, ArenaWake phase)
+int run_arena_effect(gsp_t *c, ProcessTask task, ArenaWake phase, WalkCarryover &walk)
 {
     switch (phase) {
     case ArenaWake::wait: return sleep_effect(c, task, 5, arena.camera_check_wake);
@@ -176,10 +192,10 @@ int run_arena_effect(gsp_t *c, ProcessTask task, ArenaWake phase)
         return roll_chance(c, task.locals.a9) ? flash_tick(c, task) : finish_series(c);
     case ArenaWake::series_tick:
         return --task.locals.a8 ? flash_tick(c, task) : finish_series(c);
-    case ArenaWake::match_flash: return camera_flash(c, task, true);
-    case ArenaWake::ladder_flash: return camera_flash(c, task, false);
+    case ArenaWake::match_flash: return camera_flash(c, task, true, walk);
+    case ArenaWake::ladder_flash: return camera_flash(c, task, false, walk);
     case ArenaWake::crowd_wait: return wait_for_crowd_flash(c, task);
-    case ArenaWake::crowd_show: return start_flash_track(c, task, camera.script, FlashTrack::crowd);
+    case ArenaWake::crowd_show: return start_flash_track(c, task, camera.script, FlashTrack::crowd, walk);
     }
     return 1;
 }
@@ -191,18 +207,18 @@ int finish_arena_track(gsp_t *c, ProcessTask task, FlashTrack track)
     return die(c, arena.die);
 }
 
-int tick_arena_track(gsp_t *c, ProcessTask task, FlashTrack track)
+int tick_arena_track(gsp_t *c, ProcessTask task, FlashTrack track, WalkCarryover &walk)
 {
     static native::Probe direct("arena flash: resumed sprite track");
     hit(direct);
     const auto data = task.slot + M::PDATA;
-    publish_flash_context(c, data);
-    const auto next = next_flash_frame(c, data);
+    walk.facing = data;
+    const auto next = next_flash_frame(c, data, walk);
     if (next == CrowdFrame::ended) return finish_arena_track(c, task, track);
     if (next == CrowdFrame::fault) return 1;
     if (next == CrowdFrame::image) {
         task.locals.a10 = rd_long(c, data + track_image);
-        if (!change_crowd_sprite(c, task.locals.a8, task.locals.a10)) return 1;
+        if (!update_flash_sprite(c, task.locals.a8, task.locals.a10, walk)) return 1;
     }
     return sleep_effect(c, task, 1, track == FlashTrack::crowd ? camera.repeat : camera.discard);
 }

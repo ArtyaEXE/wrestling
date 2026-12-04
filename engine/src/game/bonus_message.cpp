@@ -62,14 +62,14 @@ int advance_wind(gsp_t *c)
     return die(c, message.die);
 }
 
-int slide_group(gsp_t *c, const ProcessTask &task, uint32_t remaining, bool entering)
+int slide_group(gsp_t *c, const ProcessTask &task, uint32_t remaining, bool entering,
+                std::optional<uint32_t> plate_flags = {})
 {
     native::hit(entering ? in : out);
     move_bonus_message_group(c, task, entering);
-    // The original walk-speed check can reuse these arithmetic registers when an opponent is down.
-    c->r[A3] = remaining;
     save_process_word(c, remaining);
-    return sleep_task(c, message.sleep, 1, entering ? message.enter_wake : message.exit_wake, task.locals);
+    const auto result = sleep_task(c, message.sleep, 1, entering ? message.enter_wake : message.exit_wake, task.locals);
+    return finish_task_walk_carryover(c, result, {remaining, plate_flags});
 }
 
 int advance_group(gsp_t *c, bool entering)
@@ -77,19 +77,20 @@ int advance_group(gsp_t *c, bool entering)
     const auto task = read_process_task(c);
     const auto remaining = restore_process_word(c) - 1;
     if (remaining) return slide_group(c, task, remaining, entering);
-    c->r[A3] = 0;
     if (entering) {
         native::hit(hold);
-        return sleep_task(c, message.sleep, 50, message.hold_wake, task.locals);
+        const auto result = sleep_task(c, message.sleep, 50, message.hold_wake, task.locals);
+        return finish_task_walk_carryover(c, result, {0, {}});
     }
     native::hit(done);
     const std::array sprites{task.locals.a8, task.locals.a9, task.locals.a10, task.locals.a11};
     for (unsigned i = 0; i < sprites.size(); ++i) {
         if (i >= 2 && !sprites[i]) continue;
-        if (!remove_foreground_object(c, sprites[i], 1, message.delete_return[i])) return 1;
+        if (!remove_foreground_object(c, sprites[i], 1, message.delete_return[i]))
+            return finish_task_walk_carryover(c, 1, {0, {}});
     }
     set_message_flag(c, restore_process_word(c), 0);
-    return die(c, message.die);
+    return finish_task_walk_carryover(c, die(c, message.die), {0, {}});
 }
 
 struct BonusLabel {
@@ -174,8 +175,7 @@ int start_message(gsp_t *c)
     const auto background = create_foreground_sprite(c, owner, plate, message.create_return[3], 2);
     if (!background) return 1;
     sprites.plate = *background;
-    c->r[A4] = flags;
-    return slide_group(c, {owner, sprites.saved()}, slide_ticks, true);
+    return slide_group(c, {owner, sprites.saved()}, slide_ticks, true, flags);
 }
 } // namespace
 

@@ -14,7 +14,7 @@ void apply_walk_velocity(gsp_t *c, uint32_t fighter, WalkDirections &directions)
 bool apply_rope_bounce(gsp_t *c, uint32_t fighter);
 bool start_fighter_run(gsp_t *c, uint32_t fighter);
 
-bool walk_actor(gsp_t *c, uint32_t fighter, WalkDirections &directions);
+bool walk_actor(gsp_t *c, uint32_t fighter);
 bool bounce_runner(gsp_t *c, uint32_t fighter);
 bool start_run_effect(gsp_t *c, uint32_t fighter);
 void prepare_running_direction(gsp_t *c, uint32_t fighter);

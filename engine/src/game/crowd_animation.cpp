@@ -200,13 +200,6 @@ CrowdFrame step_crowd_script(gsp_t *c, uint32_t data)
     return c->z ? CrowdFrame::image : CrowdFrame::waiting;
 }
 
-void publish_flash_context(gsp_t *c, uint32_t track, std::optional<uint32_t> depth_or_sound)
-{
-    // The original walk-speed rule can reuse A3 and A4 when the opponent is down.
-    c->r[A4] = track;
-    if (depth_or_sound) c->r[A3] = *depth_or_sound;
-}
-
 bool change_crowd_sprite(gsp_t *c, uint32_t sprite, uint32_t image)
 {
     namespace D = eq::display;

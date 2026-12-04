@@ -316,11 +316,9 @@ int entry_b(gsp_t *c)
 
 }  // namespace
 
-bool walk_actor(gsp_t *c, uint32_t, WalkDirections &directions)
+bool walk_actor(gsp_t *c, uint32_t)
 {
-    const bool ok = call_cpp<execute_walk>(c, {{A3, directions.movement}, {A4, directions.facing}});
-    directions = {c->r[A3], c->r[A4]};
-    return ok;
+    return call_cpp<execute_walk>(c);
 }
 
 bool bounce_runner(gsp_t *c, uint32_t)

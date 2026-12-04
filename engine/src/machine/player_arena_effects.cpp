@@ -15,8 +15,21 @@ template<bool Starting> int run_shake(gsp_t *c)
     return next ? sleep_task(c, shake.sleep, 1, shake.wake, *next) : die(c, shake.die);
 }
 
-template<ArenaWake Wake> int run_flash(gsp_t *c) { return run_arena_effect(c, read_process_task(c), Wake); }
-template<FlashTrack Track> int run_track(gsp_t *c) { return tick_arena_track(c, read_process_task(c), Track); }
+template<ArenaWake Wake> int run_flash(gsp_t *c)
+{
+    WalkCarryover walk;
+    const auto result = run_arena_effect(c, read_process_task(c), Wake, walk);
+    return finish_task_walk_carryover(c, result, walk);
+}
+
+int run_track(gsp_t *c, FlashTrack track)
+{
+    WalkCarryover walk;
+    const auto result = tick_arena_track(c, read_process_task(c), track, walk);
+    return finish_task_walk_carryover(c, result, walk);
+}
+
+template<FlashTrack Track> int run_track(gsp_t *c) { return run_track(c, Track); }
 template<bool Start> int run_eye(gsp_t *c) { return run_eye_particle(c, read_process_task(c), Start); }
 
 std::optional<FlashTrack> flash_track(uint32_t parent)
@@ -60,7 +73,7 @@ std::optional<int> resume_original_arena_track(gsp_t *c, uint32_t parent)
     if (!track) return std::nullopt;
     static native::Probe restored("arena flash: restored original track");
     native::hit(restored);
-    return tick_arena_track(c, read_process_task(c), *track);
+    return run_track(c, *track);
 }
 
 std::optional<int> resume_flash_parent(gsp_t *c, uint32_t parent)

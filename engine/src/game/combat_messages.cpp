@@ -64,17 +64,21 @@ bool show_name(gsp_t *c, uint32_t owner, uint32_t side, uint32_t image)
     return show_plate(c, owner, {image, side, 0, name_depth}, true, 1);
 }
 
-bool claim_name(gsp_t *c, uint32_t number, bool repeat_second_wind)
+struct NameBit {
+    uint32_t word, index;
+};
+
+NameBit name_bit(uint32_t number)
 {
     const bool second_word = static_cast<int32_t>(number) >= 32;
-    const auto index = number - (second_word ? 32u : 0u);
-    // When the opponent is down, the original walk rule can reuse the preceding task's A3.
-    c->r[A3] = index;
-    if (repeat_second_wind && number == second_wind_name) return true;
-    const auto address = message.shown + 32 * second_word;
-    const auto prior = rd_long(c, address), bit = 1u << (index & 31);
+    return {message.shown + 32 * second_word, number - (second_word ? 32u : 0u)};
+}
+
+bool claim_name(gsp_t *c, NameBit name)
+{
+    const auto prior = rd_long(c, name.word), bit = 1u << (name.index & 31);
     if (prior & bit) return false;
-    wr_long(c, address, prior | bit);
+    wr_long(c, name.word, prior | bit);
     return true;
 }
 
@@ -86,13 +90,18 @@ int announce_move_name(gsp_t *c)
         return die(c, message.die);
     }
     const auto side = rd_word(c, request.a8 + P::PLYR_SIDE);
-    if (occupied(c, side)) native::hit(busy_name);
-    else if (!claim_name(c, request.a10, true)) native::hit(already_named);
+    if (occupied(c, side)) {
+        native::hit(busy_name);
+        return die(c, message.die);
+    }
+    const auto name = name_bit(request.a10);
+    if (request.a10 != second_wind_name && !claim_name(c, name)) native::hit(already_named);
     else {
         native::hit(new_name);
-        if (!show_name(c, owner, side, rd_long(c, message.names + request.a10 * 32))) return 1;
+        if (!show_name(c, owner, side, rd_long(c, message.names + request.a10 * 32)))
+            return finish_task_walk_carryover(c, 1, {name.index, {}});
     }
-    return die(c, message.die);
+    return finish_task_walk_carryover(c, die(c, message.die), {name.index, {}});
 }
 
 int open_bonus(gsp_t *c, uint32_t owner, const Announcement &plate, bool taunt)
@@ -111,16 +120,22 @@ int announce_risk(gsp_t *c)
     const auto fighter = request.a8, number = request.a10;
     const bool taunt = number && (static_cast<int32_t>(number) < 0 || (rd_word(c, fighter + P::RISK) & 0x8000));
     uint32_t follow_up = 0;
+    WalkCarryover walk;
     if (!number) native::hit(unnamed_bonus);
     else if (taunt) native::hit(taunt_bonus);
-    else if (claim_name(c, number, false)) follow_up = rd_long(c, message.names + number * 32);
-    else native::hit(repeat_bonus);
+    else {
+        const auto name = name_bit(number);
+        walk.movement = name.index;
+        if (claim_name(c, name)) follow_up = rd_long(c, message.names + number * 32);
+        else native::hit(repeat_bonus);
+    }
     if (!taunt) wr_word(c, message.damage_multiple, 2);
     grant_award(c, fighter, G::HIGH_RISK_AWD, AwardScope::round);
     const Announcement plate{message.risk_image, rd_word(c, fighter + P::PLYR_SIDE), 0, regular_depth};
     save_process_word(c, follow_up);
-    if (!start_child(c, owner, 0, message.risk_voice, plate.saved())) return 1;
-    return open_bonus(c, owner, plate, taunt);
+    if (!start_child(c, owner, 0, message.risk_voice, plate.saved()))
+        return finish_task_walk_carryover(c, 1, walk);
+    return finish_task_walk_carryover(c, open_bonus(c, owner, plate, taunt), walk);
 }
 
 int announce_first_attack(gsp_t *c)

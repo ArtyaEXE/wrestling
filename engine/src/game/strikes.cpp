@@ -65,14 +65,7 @@ struct Prog {
 };
 
 bool restart_move_animation(gsp_t *c) { return call_cpp<change_anim1a>(c); }
-bool walk_move(gsp_t *c)
-{
-    WalkDirections directions{c->r[A3], c->r[A4]};
-    const bool ok = walk_actor(c, Process(c).base, directions);
-    c->r[A3] = directions.movement;
-    c->r[A4] = directions.facing;
-    return ok;
-}
+bool walk_move(gsp_t *c) { return walk_actor(c, Process(c).base); }
 
 bool bounce_move(gsp_t *c) { return bounce_runner(c, Process(c).base); }
 bool keep_move_hold(gsp_t *c)

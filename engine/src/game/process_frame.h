@@ -19,9 +19,16 @@ struct ScreenTransition {
 };
 
 enum class TaskExit { sleep, loop_sleep, end };
+// The original fast walk can retain the preceding work's two operands.
+// Hold and end requests carry explicit updates until the compatibility boundary.
+struct WalkCarryover {
+    std::optional<uint32_t> movement;
+    std::optional<uint32_t> facing;
+};
 struct TaskYield {
     TaskExit kind;
     uint32_t wake;
+    WalkCarryover walk;
 };
 
 // Current owner of the main process pass. RAM stack depth remains visible to the RNG.

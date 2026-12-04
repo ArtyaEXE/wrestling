@@ -183,9 +183,13 @@ bool compare_explicit(Run &original, Run &candidate, int registered, const Scena
         gsp_native_count = registered;
         gsp_ram = candidate.m.ram.data();
         b.pc = candidate.next;
-        if (tick == 0) run_arena_effect(&b, read_process_task(&b), start);
-        else if (candidate.next == crowd_wake) run_arena_effect(&b, read_process_task(&b), ArenaWake::crowd_show);
-        else tick_arena_track(&b, read_process_task(&b), kind);
+        const auto task = read_process_task(&b);
+        WalkCarryover walk;
+        int result;
+        if (tick == 0) result = run_arena_effect(&b, task, start, walk);
+        else if (candidate.next == crowd_wake) result = run_arena_effect(&b, task, ArenaWake::crowd_show, walk);
+        else result = tick_arena_track(&b, task, kind, walk);
+        if (!finish_task_walk_carryover(&b, result, walk)) return false;
         const bool starts_camera = !tick && !crowd && a.pc == original.sleeper;
         const bool writes_track = starts_camera || (tick && (original.next == animation_wake || original.next == crowd_wake));
         if ((starts_camera && a.r[A3] != b.r[A3]) || (writes_track && a.r[A4] != b.r[A4])) return false;

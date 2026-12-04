@@ -1597,7 +1597,7 @@ CORR = {
         ('setup justify', '    c->r[A0] = text.no_justify;', '    c->r[A0] = text.left;', 'setup_message'),
         ('message keeps', '        r[reg] = rd_long(c, r[SP]);', '        rd_long(c, r[SP]);', 'print_message'),
     ],
-    'engine/src/game/dcs_logo.cpp': [
+    'engine/src/machine/reference_dcs_logo.cpp': [
         ('dcs sequence wait width', 'rd_long(c, c->r[B0 + 1])', 'rd_word(c, c->r[B0 + 1])', 'DCS logo: prepare rotating groups'),
         ('dcs sequence open placement', '200u << 16', '199u << 16', 'DCS logo: prepare rotating groups'),
         ('dcs sequence music gate', 'if (c->n ^ c->v) {', 'if (!(c->n ^ c->v)) {', 'DCS logo: play opening sound'),
@@ -1621,8 +1621,10 @@ CORR = {
         ('logo pair next group', 'c->r[A14] += 10;', 'c->r[A14] += 8;', 'DCS logo: top two rows'),
         ('logo pair wrong second row', 'copy_row(c, c->r[A8] + c->r[A6]);', 'copy_row(c, c->r[A8]);', 'DCS logo: top two rows'),
         ('logo pair wrong third row', 'c->r[A8] + 2*c->r[A6]', 'c->r[A8] + c->r[A6]', 'DCS logo: third row'),
+    ],
+    'engine/src/game/dcs_logo.cpp': [
         ('dcs vel accel', 'gravity = 0x1f0', 'gravity = 0x1ef'),
-        ('dcs fall group count', 'i < 966', 'i < 965'),
+        ('dcs fall group count', 'i < kFallRows * kFallColumns', 'i + 1 < kFallRows * kFallColumns'),
         ('dcs falls past floor', '(y) >= 0xfa000', '(y) > 0xfa000'),
         ('dcs bounce remains moving', '0u - gravity', '1u - gravity'),
         ('dcs fall third row', 'screen + 0x2000, rd_long', 'screen + 0x1000, rd_long'),
@@ -1631,8 +1633,8 @@ CORR = {
         ('dcs pal size', 'palette, 0x00040004u', 'palette, 0x00030004u'),
         ('dcs spin x acceleration', 'group + 96) + rd_long(c, group + 64)', 'group + 96) - rd_long(c, group + 64)'),
         ('dcs spin wrong second row', 'screen + 0x1000, rd_long(c, group + 32));\n        }', 'screen + 0x2000, rd_long(c, group + 32));\n        }'),
-        ('dcs spin first scanline', 'page_address(c) + 0x4c000u', 'page_address(c) + 0x4d000u'),
-        ('dcs spin drops last row', 'row < 44', 'row < 43'),
+        ('dcs spin first scanline', 'page_address(page) + 0x4c000u', 'page_address(page) + 0x4d000u'),
+        ('dcs spin drops last row', 'row < kSpinRows', 'row + 1 < kSpinRows'),
     ],
     'engine/src/game/channel_volume.cpp': [
         ('fade step', 'level << 16', 'level << 15'),

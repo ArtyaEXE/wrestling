@@ -5,6 +5,7 @@
 #include "game/screen_wipe.h"
 #include "game/text_render.h"
 #include "game/display.h"
+#include "game/dcs_logo_state.h"
 #include "game/background.h"
 #include "game/palette.h"
 #include "game/game.h"
@@ -191,6 +192,7 @@ const char *const kTargets[] = {"show_hstd", "DCS_LOGO", "show_sports_logo", "sh
 
 int loop_step(gsp_t *c, unsigned i)
 {
+    if (i == 1 && try_start_dcs_logo(c, at(kBack[1]))) return 1;
     jsrp(c, a.screens[i], kBack[i]);
     if (i == 0) return start_score_attract(c);
     return 1;
@@ -867,6 +869,16 @@ int enter_attract_mode(gsp_t *c)
 {
     const auto *entry = gsp_native_find_entry(c->pc);
     return entry && entry->fn == attract_start ? attract_start(c) : 1;
+}
+
+bool resume_attract_after_dcs_logo(gsp_t *c, uint32_t parent)
+{
+    const auto resume = named.find(kBack[1]);
+    if (resume == named.end() || parent != resume->second || c->trace || c->block_profile) return false;
+    const auto *entry = gsp_native_find_entry(parent);
+    if (!entry || entry->fn != loop_next<1>) return false;
+    loop_next<1>(c);
+    return true;
 }
 
 bool register_attract_screens(const SymbolLookup &sym, std::string &error)

@@ -1,4 +1,5 @@
 #include "../screen_process.h"
+#include "cmos_settings.h"
 #include "game/display.h"
 #include "machine/machine.h"
 #include <fstream>
@@ -9,6 +10,7 @@ bool register_screen_scale(const SymbolLookup &, std::string &);
 }
 
 bool check_overlay_commands(bool reference);
+bool check_standalone_logo_tables(bool reference);
 
 namespace {
 using namespace wwf;
@@ -99,6 +101,8 @@ struct Route {
     const char *entry, *active_wake;
     enum Kind { dissolve, scale, logo, bars } kind;
     unsigned frames;
+    unsigned loops = 0, press = 0, player = 0;
+    bool skip_rotation = false;
 };
 
 bool is_active(Process &run, const Route &route)
@@ -130,7 +134,7 @@ void seed_dissolve_page(Process &run)
 bool compare_process(const Route &route, bool resume_native)
 {
     const bool record = reference && !resume_native;
-    const std::string name = std::string("screen_effects_") + route.entry;
+    const auto name = std::string("screen_effects_") + route.entry + "_" + std::to_string(route.press);
     std::fstream stream(name + ".trace", std::ios::binary | (record ? std::ios::out : std::ios::in));
     Process run;
     if (!stream || !run.init(!reference, true) || !run.restore(route.entry)) return false;
@@ -144,9 +148,11 @@ bool compare_process(const Route &route, bool resume_native)
         run.word(run.sym("dpageflip"), 0);
     }
     if (route.kind == Route::logo) {
-        run.word(run.sym("AMODE_LOOPS"), 0);
+        std::string error;
+        if (!cmos_set_adjust(run.core, eq::audit::ADJMUSIC, route.loops == 1, error)) return false;
+        run.word(run.sym("AMODE_LOOPS"), route.loops);
         run.word(run.sym("PSTATUS"), 0);
-        run.core.poke32(run.sym("RAND"), 0xf0123456);
+        run.core.poke32(run.sym("RAND"), 0xf0123456 + route.loops);
     }
     if (route.kind == Route::bars) {
         run.word(run.sym("DISPLAYON"), 1);
@@ -155,15 +161,19 @@ bool compare_process(const Route &route, bool resume_native)
         run.core.poke32(run.parent + eq::mproc::PA9, 1);
     }
     std::vector<Process::Tick> trace;
+    bool flashed = false;
 
     auto compare = [&](unsigned frame) {
         if (route.kind == Route::dissolve && run.core.peek32(run.parent + eq::mproc::PWAKE) ==
                                             run.sym("SCREEN::BLOW_0_TO_1.wake4")) seed_dissolve_page(run);
-        if (!run.step({}, trace) || (!reference && run.core.used_virtual_cpu())) {
+        ArcadeInput input{};
+        if (frame == route.press) input.player[route.player] = BTN_PUNCH;
+        if (!run.step(input, trace) || (!reference && run.core.used_virtual_cpu())) {
             std::fprintf(stderr, "%s frame %u: %s\n", route.entry, frame, run.core.error().c_str());
             return false;
         }
         const auto &observed = trace.back();
+        if (route.kind == Route::logo) flashed |= observed[1] == run.sym("ATTRACT::FLASH_WHITE.wake3");
         if (record) return compare_sample(stream, observed, true);
         Process::Tick expected{};
         if (!stream.read(reinterpret_cast<char *>(expected.data()), sizeof(expected))) return false;
@@ -191,6 +201,10 @@ bool compare_process(const Route &route, bool resume_native)
                          run.core.peek32(run.sym("dcode_p")), run.core.peek32(run.parent + eq::mproc::PWAKE));
             return false;
         }
+        if (route.kind == Route::logo && flashed == route.skip_rotation) {
+            std::fprintf(stderr, "DCS frame %u reached the wrong exit, flash=%d\n", route.press, flashed);
+            return false;
+        }
         if (reference) return true;
     }
     if (!run.core.load_state(resume_native ? native_state : reference_state) || !is_active(run, route)) return false;
@@ -206,17 +220,21 @@ bool compare_process(const Route &route, bool resume_native)
 int main(int argc, char **)
 {
     if (reference != (gsp_nmodules != 0)) return 2;
-    if (argc == 1 && (!compare_scale_draws() || !check_overlay_commands(reference))) return 1;
+    if (argc == 1 && (!compare_scale_draws() || !check_overlay_commands(reference) ||
+                      !check_standalone_logo_tables(reference))) return 1;
     const Route routes[] = {{"BLOW_0_TO_1", "SCREEN::next_copy.wake", Route::dissolve, 110},
                             {"scrn_scaleout", "DISPLAY::__blk271.lp.wake", Route::scale, 110},
                             {"DCS_LOGO", "ATTRACT::loop_it.wake1", Route::logo, 520},
+                            {"DCS_LOGO", "ATTRACT::loop_it.wake1", Route::logo, 520, 1, 145, 0, true},
+                            {"DCS_LOGO", "ATTRACT::loop_it.wake1", Route::logo, 520, 2, 308, 1, true},
+                            {"DCS_LOGO", "ATTRACT::loop_it.wake1", Route::logo, 520, 2, 396, 1},
                             {"OPEN_SCREEN_LINE", "SCREEN::NO_SOUNDS2.wake", Route::bars, 36}};
     for (const auto &route : routes) if (!compare_process(route, argc > 1)) {
         std::fprintf(stderr, "%s failed (%s)\n", route.entry, reference ? "original" : "standalone");
         return 1;
     }
     if constexpr (!reference)
-        std::puts("12 scaled draws and four display tasks matched the original without CPU dispatch");
+        std::puts("12 scaled draws and seven display routes matched the original without CPU dispatch");
     if constexpr (reference) {
         if (argc > 1) std::puts("Both builds resumed active dissolve, scale, logo and bar snapshots written by the other");
     }

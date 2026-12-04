@@ -27,11 +27,11 @@ CORE = 'engine/src/core_machine.cpp'
 # are obtained anew from the compiler, including the generated move table.
 FLOWS = (
     Flow((GAME+'anim.cpp',), r'\b(?:AnimationCallback|callbacks|callback|scripts)\b',
-         '165d4f1699c29a4e686b',
+         'fcc0f5411d3a4a6da2b5',
          'the animation lookup reads callbacks; its only writer copies scripts[].invoke',
          (('animation-callbacks', GAME+'anim.cpp', 'ani_code', 'invoke'),)),
     Flow((GAME+'anim.cpp',), r'\b(?:CommandEntry|command_table|kCommands|fill_commands|entry|CMD_AS)\b',
-         '7fd3f051c5d2475399a5',
+         'a998cdf8d0e820100cf2',
          'fill_commands only copies kCommands; each row initializes a cursor callback',
          (('animation-direct', GAME+'anim.cpp', 'read_script', 'direct'),)),
     Flow((), r'\b(?:draw_entry|DmaDrawFn|set_dma_draw)\b', '4cddad547e067859e470',

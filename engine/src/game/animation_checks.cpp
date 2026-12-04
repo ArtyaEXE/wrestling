@@ -1,222 +1,204 @@
-// Movement, recovery windows and opponent state tested by ANI_CODE in the wrestler sequences.
-#include "game/animation_checks.h"
+// Movement and match conditions selected by ANI_CODE.
+#include "game/animation_check_state.h"
 #include "game/ladder_match.h"
 #include "game/lifebar.h"
 #include "xlat/eq.h"
+#include <array>
 
 namespace wwf::game {
-namespace {
-namespace P = eq::plyr;
-namespace N = eq::anim;
-namespace G = eq::game;
-struct { uint32_t tick, rumble, wrestlers, roster; } match;
-
+namespace animation_check_state {
+Match match;
 native::Probe backward("animation: moving against facing"), slide("animation: sliding away from the ropes"),
     drift("animation: drifting towards the center"), redirected("animation: jump redirected"),
     recent("animation: move inside recovery window"), expired("animation: move past recovery window"),
     knockout("animation: drone can be knocked out"), dead("animation: no remaining health");
-
-uint32_t moved(gsp_t *c, unsigned reg, uint32_t value)
-{
-    set_result_flags(c,value);
-    return c->r[reg]=value;
 }
 
-uint32_t field(gsp_t *c,uint32_t offset) { return rd_word(c,c->r[A13]+offset); }
+namespace {
+namespace P = eq::plyr;
+namespace N = eq::anim;
+namespace G = eq::game;
+using namespace animation_check_state;
+using native::hit;
+std::array<uint32_t, animation_check_bindings.size()> addresses;
+native::Probe explicit_check("animation: applied condition using fighter state");
 
-void animation_status(gsp_t *c,unsigned reg,bool set)
+int16_t coordinate(gsp_t *c, uint32_t address)
 {
-    const auto mode=moved(c,reg,field(c,P::ANIMODE));
-    const auto next=set ? mode|N::MODE_STATUS : mode&~N::MODE_STATUS;
-    c->z=next==0;
-    wr_word(c,c->r[A13]+P::ANIMODE,c->r[reg]=next);
+    return static_cast<int16_t>(gsp_rd(c, address, 16));
 }
 
-bool moving_backward(gsp_t *c)
+bool faces_right(gsp_t *c, uint32_t fighter)
 {
-    auto &r=c->r;
-    r[A0]=rd_long(c,r[A13]+P::OBJ_XVEL);
-    moved(c,A14,field(c,P::FACING_DIR));
-    if (!(r[A14]&G::MOVE_RIGHT)) r[A0]=gsp_sub(c,0,r[A0],0);
-    moved(c,A0,r[A0]);
-    if (c->n) native::hit(backward);
-    return c->n;
+    return (gsp_rd(c, fighter + P::FACING_DIR, 16) & G::MOVE_RIGHT) != 0;
 }
 
-bool check_delay(gsp_t *c,uint32_t timestamp,unsigned window)
+void set_animation_status(gsp_t *c, uint32_t fighter, bool active)
 {
-    const auto slot=c->r[A13]+timestamp;
-    c->r[A14]=rd_long(c,slot);
-    const auto now=rd_long(c,match.tick);
-    wr_long(c,slot,now);
-    c->r[A0]=gsp_sub(c,now,c->r[A14],0);
-    gsp_sub(c,c->r[A0],window,0);
-    const bool delayed=c->n^c->v;
-    native::hit(delayed ? recent : expired);
-    animation_status(c,A1,delayed);
-    return true;
+    const auto mode = gsp_rd(c, fighter + P::ANIMODE, 16);
+    wr_word(c, fighter + P::ANIMODE, active ? mode | N::MODE_STATUS : mode & ~N::MODE_STATUS);
+}
+
+void correct_backward_motion(gsp_t *c, uint32_t fighter, AnimationCheck check)
+{
+    const auto speed = rd_long(c, fighter + P::OBJ_XVEL);
+    const auto forward_speed = faces_right(c, fighter) ? speed : 0u - speed;
+    if (static_cast<int32_t>(forward_speed) >= 0) return;
+    hit(backward);
+    if (check == AnimationCheck::halve_backward_speed) {
+        wr_long(c, fighter + P::OBJ_XVEL, static_cast<int32_t>(speed) >> 1);
+        return;
+    }
+    wr_long(c, fighter + P::OBJ_XVEL, 0);
+    if (check == AnimationCheck::stop_backward_motion) wr_long(c, fighter + P::OBJ_ZVEL, 0);
+}
+
+void drift_from_ropes(gsp_t *c, uint32_t fighter)
+{
+    const auto z = coordinate(c, fighter + P::OBJ_ZPOSINT);
+    const bool front = z > 0x510;
+    if (!front && z > 0x442) return;
+    hit(slide);
+    wr_long(c, fighter + P::OBJ_ZVEL, front ? 0u - 0x24000 : 0x24000);
+}
+
+void drift_to_center(gsp_t *c, uint32_t fighter)
+{
+    if (gsp_rd(c, fighter + P::INRING, 16)) return;
+    const auto delta = coordinate(c, fighter + P::OBJ_XPOSINT) - int(eq::display::RING_X_MID);
+    if (delta > -0x60 && delta < 0x60) return;
+    hit(drift);
+    wr_long(c, fighter + P::OBJ_XVEL, delta > 0 ? 0u - 0x30000 : 0x30000);
+}
+
+void avoid_side_rope(gsp_t *c, uint32_t fighter)
+{
+    set_animation_status(c, fighter, false);
+    const auto other = rd_long(c, match.roster + 32 * gsp_rd(c, fighter + P::CLOSEST_NUM, 16));
+    if (gsp_rd(c, other + P::INRING, 16)) return;
+    const bool right = coordinate(c, fighter + P::OBJ_XPOSINT) > int(eq::display::RING_X_MID);
+    const auto speed = static_cast<int32_t>(rd_long(c, fighter + P::OBJ_XVEL));
+    if ((speed < 0) == right) return;
+    hit(redirected);
+    wr_long(c, fighter + P::OBJ_XVEL, right ? 0u - 0x18000 : 0x18000);
+    set_animation_status(c, fighter, true);
+}
+
+void drive_forward(gsp_t *c, uint32_t fighter)
+{
+    const bool right = faces_right(c, fighter);
+    const auto speed = static_cast<int32_t>(rd_long(c, fighter + P::OBJ_XVEL));
+    if (right ? speed > 0 : speed < 0) return;
+    wr_long(c, fighter + P::OBJ_XVEL, right ? 0x20000 : 0u - 0x20000);
+    wr_long(c, fighter + P::OBJ_ZVEL, 0);
+}
+
+void check_delay(gsp_t *c, uint32_t fighter, uint32_t timestamp, int32_t window)
+{
+    const auto slot = fighter + timestamp;
+    const auto previous = rd_long(c, slot);
+    const auto now = rd_long(c, match.tick);
+    wr_long(c, slot, now);
+    const bool delayed = static_cast<int32_t>(now - previous) < window;
+    hit(delayed ? recent : expired);
+    set_animation_status(c, fighter, delayed);
+}
+
+void check_dead_mode(gsp_t *c, uint32_t fighter)
+{
+    if (!player_health(c, gsp_rd(c, fighter + P::PLYRNUM, 16))) {
+        hit(dead);
+        set_animation_status(c, fighter, true);
+        wr_word(c, fighter + P::PLYRMODE, P::MODE_DEAD);
+        return;
+    }
+    set_animation_status(c, fighter, gsp_rd(c, fighter + P::PLYRMODE, 16) == P::MODE_DEAD);
+}
+
+void knock_out_drone(gsp_t *c, uint32_t fighter)
+{
+    const bool last_bout = gsp_rd(c, match.rumble, 16) || eight_on_one(read_ladder_position(c));
+    if ((last_bout && gsp_rd(c, match.wrestlers, 16)) || gsp_rd(c, fighter + P::PLYR_TYPE, 16) != P::PTYPE_DRONE)
+        return;
+    const auto flags = gsp_rd(c, fighter + P::STATUS_FLAGS, 16);
+    if (flags & ((1u << P::B_PINNED) | (1u << P::B_NO_KO))) return;
+    hit(knockout);
+    wr_word(c, fighter + P::STATUS_FLAGS, flags | P::M_KOD);
+}
+
+void clear_held_buttons(gsp_t *c, uint32_t fighter)
+{
+    const auto other = rd_long(c, fighter + P::ATTACH_PROC);
+    for (const auto count : {P::PUNCHB_COUNT, P::BLOCKB_COUNT, P::SPUNCHB_COUNT, P::KICKB_COUNT, P::SKICKB_COUNT})
+        wr_word(c, other + count, 0);
 }
 }
 
 void bind_animation_checks(const Symbols &s)
 {
-    match={s("PCNT"),s("royal_rumble"),s("wrestler_count"),s("process_ptrs")};
+    match = {s("PCNT"), s("royal_rumble"), s("wrestler_count"), s("process_ptrs")};
     bind_ladder_match(s);
     bind_life_data(s);
+    for (size_t index = 0; index < addresses.size(); ++index)
+        addresses[index] = s(animation_check_bindings[index].symbol);
 }
 
-bool stop_backward_slide(gsp_t *c)
+std::optional<AnimationCheck> animation_check_at(uint32_t target)
 {
-    if (moving_backward(c)) {
-        c->r[A14]=0; c->z=1;
-        wr_long(c,c->r[A13]+P::OBJ_XVEL,0);
+    if (target) {
+        for (size_t index = 0; index < addresses.size(); ++index)
+            if (addresses[index] == target) return animation_check_bindings[index].check;
     }
-    return true;
+    return std::nullopt;
 }
 
-bool stop_backward_motion(gsp_t *c)
+void apply_animation_check(gsp_t *c, uint32_t fighter, AnimationCheck check)
 {
-    if (moving_backward(c)) {
-        c->r[A14]=0; c->z=1;
-        wr_long(c,c->r[A13]+P::OBJ_XVEL,0);
-        wr_long(c,c->r[A13]+P::OBJ_ZVEL,0);
+    hit(explicit_check);
+    switch (check) {
+    case AnimationCheck::stop_backward_slide:
+    case AnimationCheck::stop_backward_motion:
+    case AnimationCheck::halve_backward_speed:
+        correct_backward_motion(c, fighter, check);
+        break;
+    case AnimationCheck::drift_from_ropes:
+        drift_from_ropes(c, fighter);
+        break;
+    case AnimationCheck::drift_to_center:
+        drift_to_center(c, fighter);
+        break;
+    case AnimationCheck::avoid_side_rope:
+        avoid_side_rope(c, fighter);
+        break;
+    case AnimationCheck::drive_forward:
+        drive_forward(c, fighter);
+        break;
+    case AnimationCheck::super_kick_delay:
+        if (gsp_rd(c, match.rumble, 16)) set_animation_status(c, fighter, false);
+        else check_delay(c, fighter, P::LAST_SKICK, 120);
+        break;
+    case AnimationCheck::fling_delay:
+        check_delay(c, fighter, P::LAST_FLING, 180);
+        break;
+    case AnimationCheck::hip_toss_delay:
+        check_delay(c, fighter, P::LAST_HIPTOSS, 180);
+        break;
+    case AnimationCheck::check_dead_mode:
+        check_dead_mode(c, fighter);
+        break;
+    case AnimationCheck::knock_out_drone:
+        knock_out_drone(c, fighter);
+        break;
+    case AnimationCheck::allow_pin:
+        wr_word(c, fighter + P::STATUS_FLAGS, gsp_rd(c, fighter + P::STATUS_FLAGS, 16) | P::M_PINABLE);
+        break;
+    case AnimationCheck::check_victory_pose:
+        set_animation_status(c, fighter, !(rd_long(c, fighter + P::STATUS_FLAGS) & P::M_DID_RAISEARM));
+        break;
+    case AnimationCheck::clear_held_buttons:
+        clear_held_buttons(c, fighter);
+        break;
     }
-    return true;
 }
 
-bool halve_backward_speed(gsp_t *c)
-{
-    if (moving_backward(c)) {
-        const auto speed=moved(c,A0,rd_long(c,c->r[A13]+P::OBJ_XVEL));
-        wr_long(c,c->r[A13]+P::OBJ_XVEL,c->r[A0]=gsp_sra(c,speed,1));
-    }
-    return true;
-}
-
-bool drift_from_ropes(gsp_t *c)
-{
-    const auto z=moved(c,A0,field(c,P::OBJ_ZPOSINT));
-    gsp_sub(c,z,0x510,0);
-    const bool front=!(c->n^c->v) && !c->z;
-    if (!front) {
-        gsp_sub(c,z,0x442,0);
-        if (!(c->n^c->v) && !c->z) return true;
-    }
-    native::hit(slide);
-    wr_long(c,c->r[A13]+P::OBJ_ZVEL,moved(c,A0,front ? 0u-0x24000 : 0x24000));
-    return true;
-}
-
-bool drift_to_center(gsp_t *c)
-{
-    if (moved(c,A1,field(c,P::INRING))) return true;
-    const auto x=field(c,P::OBJ_XPOSINT);
-    const auto dx=x-eq::display::RING_X_MID;
-    c->r[A0]=int32_t(dx)<0 ? 0u-dx : dx;
-    gsp_sub(c,c->r[A0],0x60,0);
-    if (c->n^c->v) return true;
-    gsp_sub(c,x,eq::display::RING_X_MID,0);
-    const bool right=!(c->n^c->v) && !c->z;
-    native::hit(drift);
-    wr_long(c,c->r[A13]+P::OBJ_XVEL,moved(c,A0,right ? 0u-(3u<<16) : 3u<<16));
-    return true;
-}
-
-bool avoid_side_rope(gsp_t *c)
-{
-    animation_status(c,A1,false);
-    const auto slot=gsp_add(c,32*field(c,P::CLOSEST_NUM),match.roster,0);
-    const auto other=rd_long(c,slot);
-    if (moved(c,A0,rd_word(c,other+P::INRING))) return true;
-    const auto x=field(c,P::OBJ_XPOSINT);
-    gsp_sub(c,x,eq::display::RING_X_MID,0);
-    const bool right=!(c->n^c->v) && !c->z;
-    const auto speed=moved(c,A0,rd_long(c,c->r[A13]+P::OBJ_XVEL));
-    if ((int32_t(speed)<0)==right) return true;
-    native::hit(redirected);
-    wr_long(c,c->r[A13]+P::OBJ_XVEL,moved(c,A0,right ? 0u-0x18000 : 0x18000));
-    animation_status(c,A1,true);
-    return true;
-}
-
-bool drive_forward(gsp_t *c)
-{
-    const bool right=(moved(c,A14,field(c,P::FACING_DIR)) & G::MOVE_RIGHT)!=0;
-    const auto speed=int32_t(moved(c,A0,rd_long(c,c->r[A13]+P::OBJ_XVEL)));
-    if (right ? speed>0 : speed<0) return true;
-    wr_long(c,c->r[A13]+P::OBJ_XVEL,moved(c,A0,right ? 2u<<16 : 0u-(2u<<16)));
-    c->r[A0]=0; c->z=1;
-    wr_long(c,c->r[A13]+P::OBJ_ZVEL,0);
-    return true;
-}
-
-bool super_kick_delay(gsp_t *c)
-{
-    if (!moved(c,A0,rd_word(c,match.rumble))) return check_delay(c,P::LAST_SKICK,120);
-    animation_status(c,A1,false);
-    return true;
-}
-bool fling_delay(gsp_t *c) { return check_delay(c,P::LAST_FLING,180); }
-bool hip_toss_delay(gsp_t *c) { return check_delay(c,P::LAST_HIPTOSS,180); }
-
-bool check_dead_mode(gsp_t *c)
-{
-    const auto health = read_player_health(c, field(c, P::PLYRNUM));
-    if (!health) {
-        native::hit(dead);
-        animation_status(c,A1,true);
-        wr_word(c,c->r[A13]+P::PLYRMODE,moved(c,A1,P::MODE_DEAD));
-    } else {
-        c->r[A1]=field(c,P::ANIMODE)&~N::MODE_STATUS;
-        const auto mode=moved(c,A0,field(c,P::PLYRMODE));
-        if (!gsp_sub(c,mode,P::MODE_DEAD,0)) {
-            c->r[A1]|=N::MODE_STATUS;
-            c->z=!c->r[A1];
-        }
-        wr_word(c,c->r[A13]+P::ANIMODE,c->r[A1]);
-    }
-    return true;
-}
-
-bool knock_out_drone(gsp_t *c)
-{
-    bool last=moved(c,A14,rd_word(c,match.rumble))!=0;
-    if (!last) { const Frame frame(c); last=eight_on_one(c); }
-    if (last && moved(c,A14,rd_word(c,match.wrestlers))) return true;
-    const auto type=moved(c,A14,field(c,P::PLYR_TYPE));
-    if (gsp_sub(c,type,P::PTYPE_DRONE,0)) return true;
-    const auto flags=moved(c,A14,field(c,P::STATUS_FLAGS));
-    for (auto mask : {1u<<P::B_PINNED,1u<<P::B_NO_KO}) {
-        c->z=!(flags&mask);
-        if (!c->z) return true;
-    }
-    native::hit(knockout);
-    c->r[A14]=flags|P::M_KOD; c->z=!c->r[A14];
-    wr_word(c,c->r[A13]+P::STATUS_FLAGS,c->r[A14]);
-    return true;
-}
-
-bool allow_pin(gsp_t *c)
-{
-    c->r[A14]=moved(c,A14,field(c,P::STATUS_FLAGS))|P::M_PINABLE;
-    c->z=!c->r[A14];
-    wr_word(c,c->r[A13]+P::STATUS_FLAGS,c->r[A14]);
-    return true;
-}
-
-bool check_victory_pose(gsp_t *c)
-{
-    const auto flags=rd_long(c,c->r[A13]+P::STATUS_FLAGS);
-    animation_status(c,A14,!(flags&(1u<<P::B_DID_RAISEARM)));
-    return true;
-}
-
-bool clear_held_buttons(gsp_t *c)
-{
-    c->r[A14]=0; c->z=1;
-    const auto other=moved(c,A0,rd_long(c,c->r[A13]+P::ATTACH_PROC));
-    for (const auto count : {P::PUNCHB_COUNT,P::BLOCKB_COUNT,P::SPUNCHB_COUNT,P::KICKB_COUNT,P::SKICKB_COUNT})
-        wr_word(c,other+count,0);
-    return true;
-}
-}
+} // namespace wwf::game

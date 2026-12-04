@@ -2861,7 +2861,7 @@ CORR = {
         ('cl climb mode', "    setmode(c, P::MODE_CLIMBTURNBKL);", "    setmode(c, P::MODE_ONTURNBKL);", 'climb (C++): #climb'),
         ('cl carry clear', "    setmode(c, P::MODE_WAITANIM);\n    c->c = 1;", "    setmode(c, P::MODE_WAITANIM);\n    c->c = 0;", 'turns first'),
     ],
-    'engine/src/game/animation_checks.cpp': [
+    'engine/src/machine/reference_animation_checks.cpp': [
         ('animation checks direction', 'if (!(r[A14]&G::MOVE_RIGHT))', 'if (r[A14]&G::MOVE_RIGHT)'),
         ('animation checks backward depth', 'wr_long(c,c->r[A13]+P::OBJ_ZVEL,0);\n    }\n    return true;\n}\n\nbool halve_backward', 'wr_long(c,c->r[A13]+P::OBJ_ZVEL,1);\n    }\n    return true;\n}\n\nbool halve_backward'),
         ('animation checks half speed', 'gsp_sra(c,speed,1)', 'gsp_sra(c,speed,2)'),

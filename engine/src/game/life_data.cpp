@@ -26,6 +26,11 @@ uint32_t read_player_health(gsp_t *c, uint32_t player)
     return value;
 }
 
+uint32_t player_health(gsp_t *c, uint32_t player)
+{
+    return gsp_rd(c, life.table + player * L::PLT_SIZE + L::PLT_LIFE, 16);
+}
+
 void get_health(gsp_t *c) { read_player_health(c, c->r[A1]); }
 
 void bind_life_data(const Symbols &s)

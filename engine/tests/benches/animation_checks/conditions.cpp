@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "game/animation_checks.h"
 #include "xlat/eq.h"
 
 namespace wwf::game { bool register_anim(const SymbolLookup &,std::string &); }
@@ -9,18 +10,21 @@ int check_conditions()
     using namespace game;
     namespace P=eq::plyr;
     namespace L=eq::lifebar_asm;
-    machine::Machine original,port;
+    machine::Machine original,port,direct;
     std::string error;
-    if (!original.init("../../xlat",error) || !port.init("../../xlat",error)) return 2;
+    if (!original.init("../../xlat",error) || !port.init("../../xlat",error) ||
+        !direct.init("../../xlat",error)) return 2;
     const auto initial=original.ram;
     const char *names[]={
         "no_bk_xvel", "__blk231#no_bk_xvel", "halve_bk_xvel", "ckzpos", "set_xdrift",
         "check_xvel", "__blk1502#check_xvel", "skick_delay", "fling_delay", "hiptoss_delay",
         "am_I_dead", "__blk429#ko_if_drone", "__blk429#set_pinable_bit", "check_raisearm_bit", "clear_opp_counts"
     };
-    unsigned cases=0;
+    unsigned cases=0, direct_cases=0;
+    constexpr uint32_t reference_scratch = (1u<<A0) | (1u<<A1) | (1u<<A14);
     for (auto name : names) for (unsigned i=0;i<144;++i) for (bool script : {false,true}) {
-        for (auto *m : {&original,&port}) {
+        for (auto *m : {&original,&port,&direct}) {
+            if (script && m==&direct) continue;
             m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
             auto sym=[&](const char *n){ return m->symbol(n); };
             auto &c=m->cpu;
@@ -58,6 +62,17 @@ int check_conditions()
             for (auto stamp : {P::LAST_SKICK,P::LAST_FLING,P::LAST_HIPTOSS}) wr_long(&c,fighter+stamp,now-delta[i%8]);
             wr_word(&c,program,0x801e); wr_long(&c,program+16,target);
             wr_word(&c,program+48,4); wr_long(&c,program+64,program+320); wr_long(&c,program+320,0x27916420);
+            if (m==&direct) {
+                const auto check=animation_check_at(target);
+                if (!check) return 2;
+                uint32_t registers[32];
+                std::copy_n(c.r,32,registers);
+                gsp_set_st(&c,0xf0000048);  // Field widths must not affect fighter data.
+                const auto status=gsp_get_st(&c);
+                apply_animation_check(&c,fighter,*check);
+                if (!std::equal(registers,registers+32,c.r) || gsp_get_st(&c)!=status) return 1;
+                continue;
+            }
             if (m==&port && !register_anim(sym,error)) { std::fprintf(stderr,"%s\n",error.c_str()); return 2; }
             if (!target || !call(&c,script ? sym("_next_command1") : target)) return m==&original ? 2 : 1;
             if (m==&port && gsp_native_find(target)->calls!=(script ? 0u : 1u)) return 1;
@@ -66,8 +81,16 @@ int check_conditions()
             std::fprintf(stderr,"%s sample %u script %u status %08x/%08x\n",name,i,script,gsp_get_st(&original.cpu),gsp_get_st(&port.cpu));
             return 1;
         }
+        if (!script) {
+            if (!machine_comparison::same(original,direct,256,reference_scratch,0)) {
+                std::fprintf(stderr,"%s sample %u direct\n",name,i);
+                return 1;
+            }
+            ++direct_cases;
+        }
         ++cases;
     }
     std::printf("%u animation callback cases matched at their entries and through ANI_CODE\n",cases);
+    std::printf("%u direct animation checks matched without register or status changes\n",direct_cases);
     return 0;
 }

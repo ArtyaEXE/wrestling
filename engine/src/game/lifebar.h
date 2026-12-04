@@ -43,6 +43,7 @@ bool register_health_adjustment(const SymbolLookup &sym, std::string &error);
 uint32_t wrestler_bucking(gsp_t *c);
 void get_health(gsp_t *c);
 uint32_t read_player_health(gsp_t *c, uint32_t player);
+uint32_t player_health(gsp_t *c, uint32_t player);
 void prevent_buckoffs(gsp_t *c);
 void check_perfect_match(gsp_t *c, uint32_t fighter);
 void bind_match_timer(const Symbols &s);

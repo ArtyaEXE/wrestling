@@ -89,6 +89,13 @@ def animation_dispatch(build, report):
         callbacks.setdefault(symbols[symbol], 'anim.cpp: ' + entry)
     if len(re.findall(r'\{"', scripts)) != len(bindings):
         raise ValueError('unrecognized animation callback binding')
+    checks = (ROOT / 'engine/src/game/animation_checks.h').read_text(encoding='utf-8')
+    table = checks.split('animation_check_bindings = {{', 1)[1].split('}};', 1)[0]
+    bindings = re.findall(r'\{"([^"]+)",\s*AnimationCheck::(\w+)\}', table)
+    if not bindings or len(bindings) != len(re.findall(r'\{"', table)):
+        raise ValueError('unrecognized animation check binding')
+    for symbol, check in bindings:
+        callbacks.setdefault(symbols[symbol], 'animation_checks.cpp: ' + check)
     sequences = (ROOT / 'engine/src/game/sequence_handlers.cpp').read_text(encoding='utf-8')
     table = sequences.split('ScriptHandler handlers[] = {', 1)[1].split('};', 1)[0]
     for row in table.strip().splitlines():

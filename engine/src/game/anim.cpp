@@ -497,7 +497,7 @@ struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 68> callbacks;
+std::array<AnimationCallback, 53> callbacks;
 
 struct {
     uint32_t child, wake, sleep_entry, suicide;
@@ -534,17 +534,20 @@ bool ani_code(gsp_t *c, AnimationCursor &anim)
 {
     const auto target = anim.addr(c);
     wr_long(c, anim.slot + kPc, anim.pc);
+    const auto check = animation_check_at(target);
+    // The backward-slide correction leaves the pending leap result available to the next command.
+    if (check != AnimationCheck::stop_backward_slide) publish_leap_height(c, anim.leap_height);
+    if (check && try_player_animation_check(c, anim.wrestler, *check)) return true;
+
     const AnimationEffectDepth depth(c, anim);
     set_animation_effect_context(c, anim);
     c->r[A0] = target;
     save_register(c, anim.slot);
     const auto callback = std::find_if(callbacks.begin(), callbacks.end(),
         [target](const AnimationCallback &item) { return item.address == target; });
-    // no_bk_xvel only adjusts backwards velocity and preserves the leap result.
-    if (callback == callbacks.end() || callback->invoke != invoke_callback<stop_backward_slide>)
-        publish_leap_height(c, anim.leap_height);
     bool ok;
-    if (callback != callbacks.end()) ok = callback->invoke(c);
+    if (check) ok = invoke_reference_animation_check(c, *check);
+    else if (callback != callbacks.end()) ok = callback->invoke(c);
     else if (is_move_handler(target)) {
         const Frame move_depth(c);
         ok = run_move(c, target);
@@ -2753,22 +2756,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         gsp_native_fn entry;
     } scripts[] = {
         {"__blk1002#set_immob", invoke_callback<defer_spin_slam_immobilization>, entry<defer_spin_slam_immobilization>},
-        {"no_bk_xvel", invoke_callback<stop_backward_slide>, entry<stop_backward_slide>},
-        {"__blk231#no_bk_xvel", invoke_callback<stop_backward_motion>, entry<stop_backward_motion>},
-        {"halve_bk_xvel", invoke_callback<halve_backward_speed>, entry<halve_backward_speed>},
-        {"ckzpos", invoke_callback<drift_from_ropes>, entry<drift_from_ropes>},
-        {"set_xdrift", invoke_callback<drift_to_center>, entry<drift_to_center>},
-        {"check_xvel", invoke_callback<avoid_side_rope>, entry<avoid_side_rope>},
-        {"__blk1502#check_xvel", invoke_callback<drive_forward>, entry<drive_forward>},
-        {"skick_delay", invoke_callback<super_kick_delay>, entry<super_kick_delay>},
-        {"fling_delay", invoke_callback<fling_delay>, entry<fling_delay>},
-        {"hiptoss_delay", invoke_callback<hip_toss_delay>, entry<hip_toss_delay>},
-        {"am_I_dead", invoke_callback<check_dead_mode>, entry<check_dead_mode>},
-        {"__blk429#ko_if_drone", invoke_callback<knock_out_drone>, entry<knock_out_drone>},
-        {"__blk429#set_pinable_bit", invoke_callback<allow_pin>, entry<allow_pin>},
         {"__blk503#dead_or_dying", invoke_callback<react_dead_or_dying>},
-        {"check_raisearm_bit", invoke_callback<check_victory_pose>, entry<check_victory_pose>},
-        {"clear_opp_counts", invoke_callback<clear_held_buttons>, entry<clear_held_buttons>},
         {"DO_EYES", invoke_callback<scatter_eyes>}, {"BROKEN_ARM_BLOOD", invoke_callback<broken_arm_blood>},
         {"create_impact", invoke_callback<request_impact<ImpactKind::regular>>},
         {"create_impact2", invoke_callback<request_impact<ImpactKind::fire_kick>>},
@@ -2869,7 +2857,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
             error = std::string("cannot register ") + name;
             return false;
         }
-    return register_legacy_animation_run(s);
+    return register_legacy_animation_run(s) && register_reference_animation_checks(s);
 }
 
 }  // namespace wwf::game

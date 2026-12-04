@@ -111,6 +111,7 @@ add_library(wwf_runtime OBJECT
   src/game/health.cpp
   src/game/wrestler_hit.cpp
   src/game/reactions.cpp
+    src/game/reaction_animations.cpp
   src/game/lifebar_messages.cpp
   src/game/lifebar_sparkles.cpp
   src/game/award_dufus.cpp

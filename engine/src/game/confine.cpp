@@ -12,6 +12,8 @@
 #include "game/lifebar.h"
 #include "game/match_roster.h"
 #include "game/mproc.h"
+#include "game/reaction_animations.h"
+#include "game/reactions.h"
 #include "game/ropes.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
@@ -31,7 +33,7 @@ namespace D = eq::display;
 
 struct Addr {
     uint32_t pcnt, vln_left_rope, vln_right_rope, vln_left_fence, vln_right_fence, vln_left_matedge2,
-        vln_right_matedge2, fall_back_tbl, bncoff_gate;
+        vln_right_matedge2;
     uint32_t entry, roster;
 } A;
 
@@ -368,10 +370,10 @@ bool after_outside(gsp_t *c, Bounds &r)
     uint32_t script;
     if (s32(elapsed) < s32(3 * D::TSEC)) {
         hit(p_gate_fall);
-        script = rd_long(c, A.fall_back_tbl + 32 * character);
+        script = impact_animation(character, ImpactAnimation::fall_back);
     } else {
         r.a14 = facing;
-        script = rd_long(c, A.bncoff_gate + 64 * character + (facing & G::MOVE_UP ? 0 : 32));
+        script = facing_reaction_animation(FacingReactionAnimation::gate_bounce, character, (facing & G::MOVE_UP) != 0);
     }
     r.a0 = script;
     r.flush(c);
@@ -489,9 +491,10 @@ void bind_wrestler_bounds(const Symbols &s)
     bind_getup_control(s);
     bind_sound_effects(s);
     bind_health_adjustment(s);
+    bind_gate_reaction(s);
     bind_climb_exits(s);
     A = {s("PCNT"), s("vln_left_rope"), s("vln_right_rope"), s("vln_left_fence"), s("vln_right_fence"),
-         s("vln_left_matedge2"), s("vln_right_matedge2"), s("fall_back_tbl"), s("bncoff_gate"),
+         s("vln_left_matedge2"), s("vln_right_matedge2"),
          s("confine_wrestler"), s("process_ptrs")};
     bind_grapple_roster(A.roster);
 }

@@ -2,6 +2,7 @@
 #include "../process_pool.h"
 #include "../sound_writes.h"
 #include "game/reactions.h"
+#include "game/reaction_animations.h"
 #include "game/damage_rules.h"
 #include "game/wrestler_hit.h"
 #include "game/lifebar.h"
@@ -24,6 +25,78 @@ struct Observation {
 };
 Observation *obs;
 uint32_t cleanup, turnbuckle, punch, ditch, collis_off, damage, getup;
+
+int check_reaction_animations(machine::Machine &original, machine::Machine &candidate)
+{
+    // Check the exact size of each original table, including the spare and referee rows
+    // where present. Shared C++ rows must match every original copy.
+    struct SingleTable { const char *name; ReactionAnimation reaction; unsigned slots; };
+    constexpr SingleTable single[] = {
+        {"__blk229#knockdwn", ReactionAnimation::knockdown, 10},
+        {"knockdwn", ReactionAnimation::knockdown, 10},
+        {"__blk259#losebal", ReactionAnimation::lose_balance, 10},
+        {"__blk186#losebal", ReactionAnimation::lose_balance, 10},
+        {"__blk329#losebal", ReactionAnimation::lose_balance, 9},
+        {"__blk230#knee_hit", ReactionAnimation::quick_knee, 10},
+        {"__blk243#fall_back2", ReactionAnimation::clothesline_fall, 9},
+        {"__blk186#bncoff_dizzy", ReactionAnimation::dizzy_bounce, 10},
+        {"__blk244#head_hit2", ReactionAnimation::earslap_head, 10},
+        {"__blk255#get_buzz", ReactionAnimation::buzz, 10},
+        {"hitblock_tbl", ReactionAnimation::block, 9},
+        {"hitblock_flail_tbl", ReactionAnimation::block_flail, 9},
+        {"fall_back_tbukl_tbl", ReactionAnimation::turnbuckle_fall, 9},
+        {"head_hit2_sand_tbl", ReactionAnimation::sanded_head, 9},
+        {"body_hit2_tbl", ReactionAnimation::projectile_body, 9},
+        {"__blk270#fall_back", ReactionAnimation::fall_back, 10},
+        {"__blk203#fall_back", ReactionAnimation::speed_kick_fall, 10},
+        {"burn_tbl", ReactionAnimation::burn, 9},
+    };
+    struct FacingTable { const char *name; FacingReactionAnimation reaction; unsigned wrestlers; };
+    constexpr FacingTable facing[] = {
+        {"head_hit_tbl", FacingReactionAnimation::head_hit, 9},
+        {"head_hit2_tbl", FacingReactionAnimation::head_hit2, 9},
+        {"__blk224#head_hit2", FacingReactionAnimation::head_hit3, 10},
+        {"__blk231#head_hit2", FacingReactionAnimation::head_hit3, 10},
+        {"__blk268#head_hit2", FacingReactionAnimation::jump_kick_head, 10},
+        {"knee_hit_tbl", FacingReactionAnimation::knee_hit, 10},
+        {"body_hit_tbl", FacingReactionAnimation::body_hit, 9},
+        {"bncoff", FacingReactionAnimation::run_bounce, 10},
+        {"bncoff_gate", FacingReactionAnimation::gate_bounce, 10},
+        {"__blk188#head_hit", FacingReactionAnimation::speed_kick_head, 10},
+    };
+    unsigned compared = 0;
+    auto compare = [&](const char *name, unsigned slots, auto script) {
+        const auto address = original.symbol(name);
+        const auto offset = (address - machine::kRomBase) / 8;
+        if (!address || offset + 4 * slots > candidate.rom.size()) return 2;
+        for (unsigned slot = 0; slot < slots; ++slot) {
+            const auto expected = gsp_rd(&original.cpu, address + 32 * slot, 32);
+            const auto actual = script(slot);
+            if (actual != expected) {
+                std::fprintf(stderr, "reaction animation %s slot %u expected %08x, got %08x\n",
+                             name, slot, expected, actual);
+                return 1;
+            }
+            ++compared;
+        }
+        std::fill_n(candidate.rom.begin() + offset, 4 * slots, 0);
+        return 0;
+    };
+    for (const auto &[name, reaction, slots] : single) {
+        if (const int result = compare(name, slots, [&](unsigned slot) { return reaction_animation(reaction, slot); }))
+            return result;
+    }
+    for (const auto &[name, reaction, wrestlers] : facing) {
+        if (const int result = compare(name, 2 * wrestlers, [&](unsigned slot) {
+                return facing_reaction_animation(reaction, slot / 2, slot % 2 == 0);
+            })) return result;
+    }
+    if (const int result = compare("__blk235#splat_tbl", 3, projectile_splat_animation)) return result;
+    if (projectile_splat_slot(3) != 0 || projectile_splat_slot(UINT32_MAX) != 0) return 1;
+    std::printf("%u animation slots in %zu reaction and projectile tables match the original\n",
+                compared, std::size(single) + std::size(facing) + 1);
+    return 0;
+}
 }
 
 // The reference exposes its reaction entries through the instruction trace. The candidate's
@@ -54,6 +127,7 @@ int check_resolution()
     gsp_native_clear();
     const auto table = sym("__blk256#hit_table");
     if (!table || !register_reactions(sym, error)) return 2;
+    if (const int result = check_reaction_animations(original, candidate)) return result;
     const auto probe_fighter = sym("SPRCSTR");
     if (!probe_fighter) return 2;
     gsp_ram = original.ram.data();
@@ -577,6 +651,6 @@ int check_resolution()
         ++cases;
     }
     std::printf("%u wrestler hit resolutions matched through compatibility and direct calls with candidate ROM "
-                "reaction, recovery and damage tables erased\n", cases);
+                "reaction, animation, recovery and damage tables erased\n", cases);
     return 0;
 }

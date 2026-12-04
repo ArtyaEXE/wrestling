@@ -27,6 +27,7 @@ HOST_ARRAYS = {
     'engine/src/game/damage_rules.h': {'kStrikeDamage', 'kMatchDamageScale'},
     # Script references bound by name for each wrestler, compared against the erased ROM tables.
     'engine/src/game/reactions.cpp': {'impact_animations'},
+    'engine/src/game/reaction_animations.cpp': {'kSingleAnimations', 'kFacingAnimations'},
     # Typed input sequences and their C++ callbacks. Their wake addresses are
     # tracked separately by the callback and process-continuation analysis.
     'engine/src/game/charge_moves.cpp': {'entries'},

@@ -25,6 +25,13 @@ int check_rules()
     machine::Machine original, port;
     std::string error;
     if (!original.init("../../xlat",error) || !port.init("../../xlat",error)) return 2;
+    for (const auto &[name, slots] : {std::pair{"__blk235#splat_tbl", 3u}, {"hitblock_tbl", 9u},
+                                      {"head_hit2_sand_tbl", 9u}, {"body_hit2_tbl", 9u}}) {
+        const auto address = port.symbol(name);
+        const auto offset = (address - machine::kRomBase) / 8;
+        if (!address || offset + 4 * slots > port.rom.size()) return 2;
+        std::fill_n(port.rom.begin() + offset, 4 * slots, 0);
+    }
     const auto blank = original.ram;
     unsigned hits = 0, rejected = 0, object_hits = 0, projectile_hits = 0, warnings = 0, knockouts = 0, cases = 0;
     enum Rule { normal, pinned, pinning, ropes, combo, combo_target, puppet, puppet2, objects,

@@ -19,6 +19,12 @@ int check_arena()
     std::string error;
     if (!original.init("../../xlat",error) || !port.init("../../xlat",error) ||
         !task.init("../../xlat",error)) return 2;
+    for (const auto &[name, slots] : {std::pair{"fall_back_tbl", 9u}, {"bncoff_gate", 20u}}) {
+        const auto address = original.symbol(name);
+        const auto offset = (address - machine::kRomBase) / 8;
+        if (!address || offset + 4 * slots > original.rom.size()) return 2;
+        for (auto *m : {&port, &task}) std::fill_n(m->rom.begin() + offset, 4 * slots, 0);
+    }
     const auto blank=original.ram;
     unsigned rebounds=0, falls=0, clamped=0, rope_sounds=0, cases=0;
     enum Location { bottom, gate, side_rope, grounded_rope };
@@ -56,7 +62,12 @@ int check_arena()
                 wr_word(&c,me+P::OBJ_COLLX1,x-8);
                 wr_word(&c,me+P::OBJ_COLLX2,x+8);
                 wr_word(&c,me+P::OBJ_ZPOSINT,location!=bottom ? R::RING_Z_CENTER : R::ARENA_BOT+offset);
-                wr_word(&c,me+P::FACING_DIR,right ? eq::game::MOVE_RIGHT : eq::game::MOVE_LEFT);
+                auto facing = right ? eq::game::MOVE_RIGHT : eq::game::MOVE_LEFT;
+                if (location == gate) {
+                    wr_word(&c, me + P::WRESTLERNUM, offset < 0 ? eq::sound_h::W_YOKO : eq::sound_h::W_BRET);
+                    if (offset % 2) facing |= eq::game::MOVE_UP;
+                }
+                wr_word(&c,me+P::FACING_DIR,facing);
                 wr_long(&c,sym("PCNT"),40);
                 wr_long(&c,me+P::HIT_GATE_TIME,40-elapsed);
                 if (at_rope) {

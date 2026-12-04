@@ -21,9 +21,16 @@ struct ProcessLocals { uint32_t a8, a9, a10, a11; };
 ProcessLocals current_process_locals(const gsp_t *c);
 ProcessLocals load_process_locals(gsp_t *c, uint32_t slot);
 void publish_process_locals(gsp_t *c, const ProcessLocals &locals);
+struct ProcessWake {
+    ProcessLocals locals;
+    bool scheduled;
+};
+ProcessWake resume_process_locals(gsp_t *c);
 bool can_spawn_processes(gsp_t *c, uint32_t wake, unsigned count);
 std::optional<uint32_t> spawn_process(gsp_t *c, uint32_t parent, uint32_t id, uint32_t wake,
                                       const ProcessLocals &locals);
+std::optional<uint32_t> create_child_with_diagnostics(gsp_t *c, uint32_t parent, uint32_t id, uint32_t wake,
+                                                      const ProcessLocals &locals, unsigned saved_slots);
 bool try_restart_process(gsp_t *c, uint32_t slot, uint32_t wake, const ProcessLocals &locals);
 void remove_processes_by_id(gsp_t *c, uint32_t parent, uint32_t id);
 void continue_after_task_yield(gsp_t *c);

@@ -42,66 +42,56 @@ Probe p_tick("ring-out (C++): a tick"), p_dead("ring-out (C++): dead: counts up"
     p_landed("ring-out (C++): thrown out: landed, hurt"),
     p_direct_spawn("ring-out: spawned from task data"), p_direct_landing("ring-out: resumed landing from task data");
 
-struct Regs {
-    uint32_t &a0, &a1, &a2, &a3, &a4, &a7, &a9, &a10, &a14;
-    explicit Regs(gsp_t *c)
-        : a0(c->r[A0]), a1(c->r[A1]), a2(c->r[A2]), a3(c->r[A3]), a4(c->r[A4]), a7(c->r[A7]), a9(c->r[A9]),
-          a10(c->r[A10]), a14(c->r[A14])
-    {
-    }
-};
-
 int32_t s32(uint32_t v) { return static_cast<int32_t>(v); }
 
-// Visit the opponents in roster order. The scratch outputs preserve the legacy caller's loop state.
-template <typename F>
-bool each_opponent(gsp_t *c, Regs &r, uint32_t side, F stop)
+template <class Predicate>
+bool any_wrestler(gsp_t *c, Predicate matches)
 {
-    r.a1 = G::NUM_WRES;
-    r.a2 = A.process_ptrs;
-    for (; r.a1 != 0; r.a1--) {
-        r.a3 = rd_long(c, r.a2);
-        r.a2 += 32;
-        if (!r.a3) continue;
-        if ((r.a14 = rd_word(c, r.a3 + P::PLYR_SIDE)) == side) continue;
-        if (stop(r.a3)) return true;
+    for (unsigned index = 0; index < G::NUM_WRES; ++index) {
+        const auto wrestler = rd_long(c, A.process_ptrs + 32 * index);
+        if (wrestler && matches(wrestler)) return true;
     }
     return false;
 }
 
-// Out four seconds, the other team in: "get back in" (not with ring-outs on). A0: RING_TIME.
-bool ringout_dufus(gsp_t *c, Regs &r, uint32_t fighter, uint32_t time, bool direct)
+bool opponents_inside(gsp_t *c, uint32_t fighter, uint32_t ticks, bool include_sleep)
 {
-    if ((r.a14 = rd_word(c, A.ring_out_on)) != 0) return true;
-    if (s32(time) >= -s32(kDufusTime)) return true;
-    const uint32_t kept[] = {r.a0, r.a1, r.a2, r.a3, r.a7, r.a9, r.a10};
-    const auto side = r.a0 = rd_word(c, fighter + P::PLYR_SIDE);
-    const bool spared = each_opponent(c, r, side, [&](uint32_t other) {
-        return s32(r.a14 = rd_word(c, other + P::RING_TIME)) <= s32(kDufusTime);
-    });
-    bool ok = true;
-    if (!spared) {
-        hit(p_dufus);
-        constexpr uint32_t message = 3, id = 0x4000 | G::AWARD_PID;
-        const ProcessLocals args{c->r[A8], message, fighter, c->r[A11]};
-        if (direct && spawn_process(c, fighter, id, A.dufus_msg_on, args)) {
-            hit(p_direct_spawn);
-        } else {
-            // Allocation diagnostics observe the nested call and its seven saved registers.
-            const Frame frame(c);
-            c->r[SP] -= 7 * 32;
-            r.a9 = message;
-            r.a10 = fighter;
-            ok = create(c, id, A.dufus_msg_on);
-            c->r[SP] += 7 * 32;
+    const auto side = rd_word(c, fighter + P::PLYR_SIDE);
+    return !any_wrestler(c, [=](uint32_t other) {
+        if (rd_word(c, other + P::PLYR_SIDE) == side) return false;
+        auto time_inside = rd_word(c, other + P::RING_TIME);
+        if (include_sleep) {
+            const auto period = rd_word(c, other + M::PTIME);
+            if (period != 1) time_inside += 0x7FFF - period;
         }
+        return s32(time_inside) <= s32(ticks);
+    });
+}
+
+std::optional<uint32_t> launch_ring_task(gsp_t *c, uint32_t fighter, uint32_t id, uint32_t wake,
+                                         const ProcessLocals &args, unsigned saved_slots = 0)
+{
+    if (const auto child = spawn_process(c, fighter, id, wake, args)) {
+        hit(p_direct_spawn);
+        return child;
     }
-    r.a0 = kept[0], r.a1 = kept[1], r.a2 = kept[2], r.a3 = kept[3], r.a7 = kept[4], r.a9 = kept[5], r.a10 = kept[6];
-    return ok;
+    return create_child_with_diagnostics(c, fighter, id, wake, args, saved_slots);
+}
+
+bool ringout_dufus(gsp_t *c, uint32_t fighter, uint32_t time)
+{
+    if (rd_word(c, A.ring_out_on) || s32(time) >= -s32(kDufusTime) ||
+        !opponents_inside(c, fighter, kDufusTime, false)) return true;
+
+    hit(p_dufus);
+    constexpr uint32_t message = 3, id = 0x4000 | G::AWARD_PID;
+    const auto caller = current_process_locals(c);
+    // One subroutine call and the seven saved registers precede diagnostic allocation.
+    return launch_ring_task(c, fighter, id, A.dufus_msg_on, {caller.a8, message, fighter, caller.a11}, 8).has_value();
 }
 
 // Out too long: a point of health; dead of it with no teammate alive (or a zombie): disqualified.
-bool out_too_long(gsp_t *c, Regs &r, uint32_t fighter, bool direct)
+bool out_too_long(gsp_t *c, uint32_t fighter)
 {
     hit(p_hurt);
     const auto dead = apply_environment_damage(c, rd_word(c, fighter + P::PLYRNUM), -1);
@@ -110,66 +100,50 @@ bool out_too_long(gsp_t *c, Regs &r, uint32_t fighter, bool direct)
     hit(p_died);
     if (rd_word(c, fighter + P::PLYRMODE) != P::MODE_DEAD)
         wr_word(c, fighter + P::PLYRMODE, P::MODE_DEAD);
-    const auto side = r.a0 = rd_word(c, fighter + P::PLYR_SIDE);
-    r.a1 = G::NUM_WRES;
-    r.a2 = A.process_ptrs;
-    for (; r.a1 != 0; r.a1--) {
-        r.a3 = rd_long(c, r.a2);
-        r.a2 += 32;
-        if (!r.a3 || r.a3 == fighter) continue;
-        if ((r.a14 = rd_word(c, r.a3 + P::PLYR_SIDE)) != side) continue;
-        if ((r.a14 = rd_word(c, r.a3 + P::PLYRMODE)) != P::MODE_DEAD) return true;  // a teammate alive
-        if (((r.a14 = rd_word(c, r.a3 + P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1) return true;
-    }
+    const auto side = rd_word(c, fighter + P::PLYR_SIDE);
+    const bool has_teammate = any_wrestler(c, [=](uint32_t other) {
+        return other != fighter && rd_word(c, other + P::PLYR_SIDE) == side &&
+               (rd_word(c, other + P::PLYRMODE) != P::MODE_DEAD ||
+                (rd_word(c, other + P::STATUS_FLAGS) & P::M_ZOMBIE));
+    });
+    if (has_teammate) return true;
     hit(p_disqual);
-    if (direct && can_spawn_processes(c, A.create_disqual, 2) && can_spawn_processes(c, A.announce_rnd_winner, 2)) {
-        const ProcessLocals args{c->r[A8], r.a9, r.a10, c->r[A11]};
-        hit(p_direct_spawn);
-        return spawn_process(c, fighter, G::CYCPID, A.create_disqual, args) &&
-               spawn_process(c, fighter, G::ANNC_PID, A.announce_rnd_winner, args);
-    }
-    return create(c, G::CYCPID, A.create_disqual) && create(c, G::ANNC_PID, A.announce_rnd_winner);
+    const auto args = current_process_locals(c);
+    return launch_ring_task(c, fighter, G::CYCPID, A.create_disqual, args) &&
+           launch_ring_task(c, fighter, G::ANNC_PID, A.announce_rnd_winner, args);
 }
 
 }  // namespace
 
-void update_ring_out(gsp_t *c, uint32_t fighter)
+bool update_ring_out(gsp_t *c, uint32_t fighter)
 {
-    Regs r(c);
-    if ((r.a14 = rd_word(c, A.halt)) != 0) return;
+    if (rd_word(c, A.halt)) return true;
     hit(p_tick);
-    if ((r.a14 = rd_word(c, fighter + P::PLYRMODE)) == P::MODE_DEAD) {
+    if (rd_word(c, fighter + P::PLYRMODE) == P::MODE_DEAD) {
         hit(p_dead);
         const auto previous = rd_word(c, fighter + P::RING_TIME);
-        r.a0 = s32(previous) <= 0 ? 1 : previous + 1;
-        wr_word(c, fighter + P::RING_TIME, r.a0);
-        return;
+        wr_word(c, fighter + P::RING_TIME, s32(previous) <= 0 ? 1 : previous + 1);
+        return true;
     }
     // all opponents down (the closest is a dead one only then): nothing
     const auto closest = rd_long(c, A.process_ptrs + 32 * rd_word(c, fighter + P::CLOSEST_NUM));
-    if ((r.a14 = rd_word(c, closest + P::PLYRMODE)) == P::MODE_DEAD) return;
-    const bool direct = c->running_slice == GSP_DIRECT_TASK;
+    if (rd_word(c, closest + P::PLYRMODE) == P::MODE_DEAD) return true;
     auto time = rd_word(c, fighter + P::RING_TIME);
-    const auto outside = r.a14 = rd_word(c, fighter + P::INRING);
+    const auto outside = rd_word(c, fighter + P::INRING);
     if (s32(time) >= 0) {
         ++time;
         if (outside) {
             hit(p_left);
             time = static_cast<uint32_t>(-1);
-            if ((r.a14 = rd_word(c, A.ring_out_on)) != 0) {
+            if (rd_word(c, A.ring_out_on)) {
                 hit(p_killer);
-                r.a9 = fighter;
-                const ProcessLocals args{c->r[A8], fighter, r.a10, c->r[A11]};
-                const auto child = direct ? spawn_process(c, fighter, 0, A.kill_when_hit_ground, args) : std::nullopt;
+                auto args = current_process_locals(c);
+                args.a9 = fighter;
+                publish_process_locals(c, args);
+                const auto child = launch_ring_task(c, fighter, 0, A.kill_when_hit_ground, args);
                 // CREATE0 leaves the allocated slot in A0. The original writes that value to RING_TIME.
-                if (child) {
-                    hit(p_direct_spawn);
-                    time = *child;
-                } else {
-                    r.a0 = time;
-                    if (!create(c, 0, A.kill_when_hit_ground)) return;
-                    time = r.a0;
-                }
+                if (!child) return false;
+                time = *child;
             }
         }
     } else {
@@ -179,21 +153,12 @@ void update_ring_out(gsp_t *c, uint32_t fighter)
             time = 1;
         }
     }
-    wr_word(c, fighter + P::RING_TIME, r.a0 = time);
-    if (!ringout_dufus(c, r, fighter, time, direct)) return;
-    if (s32(time) >= -s32(kOutTime)) return;
-    if ((r.a14 = rd_word(c, A.pcnt) << 29) != 0) return;  // every eighth tick
+    wr_word(c, fighter + P::RING_TIME, time);
+    if (!ringout_dufus(c, fighter, time)) return false;
+    if (s32(time) >= -s32(kOutTime)) return true;
+    if (rd_word(c, A.pcnt) & 7u) return true;  // every eighth tick
     hit(p_long);
-    const auto side = r.a0 = rd_word(c, fighter + P::PLYR_SIDE);
-    const bool spared = each_opponent(c, r, side, [&](uint32_t other) {
-        r.a14 = rd_word(c, other + P::RING_TIME);
-        if ((r.a4 = rd_word(c, other + M::PTIME)) != 1) {  // a sleeping drone: as if in for its sleep
-            r.a4 = 0x7FFF - r.a4;
-            r.a14 += r.a4;
-        }
-        return s32(r.a14) <= s32(kOutTime);
-    });
-    if (!spared) out_too_long(c, r, fighter, direct);
+    return !opponents_inside(c, fighter, kOutTime, true) || out_too_long(c, fighter);
 }
 
 namespace {
@@ -201,10 +166,8 @@ namespace {
 // The process: thrown out over the ropes (A9: the wrestler), it takes 150 when it touches the ground.
 int killer(gsp_t *c)
 {
-    const bool direct = c->running_slice == GSP_DIRECT_TASK && owns_process_frame(c);
-    auto args = direct ? load_process_locals(c, c->r[A13])
-                       : ProcessLocals{c->r[A8], c->r[A9], c->r[A10], c->r[A11]};
-    if (direct) hit(p_direct_landing);
+    auto [args, scheduled] = resume_process_locals(c);
+    if (scheduled) hit(p_direct_landing);
     const auto fighter = args.a9;
     const auto ground = args.a10 = rd_word(c, fighter + P::GROUND_Y);
     const auto height = args.a11 = rd_word(c, fighter + P::OBJ_YPOSINT);
@@ -217,8 +180,7 @@ int killer(gsp_t *c)
 
 int entry(gsp_t *c)
 {
-    update_ring_out(c, c->r[A13]);
-    return c->stop ? 1 : returns(c);
+    return update_ring_out(c, Process(c).base) ? returns(c) : 1;
 }
 
 }  // namespace

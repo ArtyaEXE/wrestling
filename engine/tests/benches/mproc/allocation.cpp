@@ -90,5 +90,39 @@ int check_allocation()
                         ++count;
                     }
     std::printf("%u creations and transfers match slot order, process stacks, inherited locals and errors\n",count);
+
+    for (unsigned saved : {0u, 8u}) {
+        decltype(logged) expected_log;
+        for (bool typed : {false, true}) {
+            c = initial;
+            gsp_native_clear();
+            if (!register_process_lifecycle(sym,error) ||
+                !gsp_native_register(sym("ERRORLOG"),1,diagnostic,"process allocation errors")) return 2;
+            logged.clear();
+            std::fill(m.ram.begin(),m.ram.end(),0xab);
+            gsp_set_st(&c,0x30);
+            c.r[A13] = normal;
+            c.r[SP] = eq::sys::STCKST;
+            wr_long(&c,sym("FREE"),0);
+            const auto wake = sym("mainlp");
+            const ProcessLocals caller{11,22,33,44};
+            const ProcessLocals child{1,2,3,4};
+            publish_process_locals(&c,caller);
+            if (typed) {
+                const auto slot = create_child_with_diagnostics(&c,normal,0x023b,wake,child,saved);
+                const auto restored = current_process_locals(&c);
+                if (!slot || *slot != 0 || logged != expected_log || c.r[SP] != eq::sys::STCKST ||
+                    c.r[A13] != normal || restored.a8 != caller.a8 || restored.a9 != caller.a9 ||
+                    restored.a10 != caller.a10 || restored.a11 != caller.a11) return 1;
+            } else {
+                publish_process_locals(&c,child);
+                c.r[SP] -= saved * 32;
+                if (!create(&c,0x023b,wake) || c.r[A0] != 0 || logged.size() != 1 || logged[0][2] != 4)
+                    return 2;
+                expected_log = logged;
+            }
+        }
+    }
+    std::puts("Full-pool child requests preserved the caller and both diagnostic frame depths");
     return 0;
 }

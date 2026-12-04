@@ -246,9 +246,8 @@ bool jump_in(gsp_t *c)
     return true;
 }
 
-bool enter_from_side(gsp_t *c)
+bool enter_from_side(gsp_t *c, uint32_t p)
 {
-    const auto p = c->r[A13];
     const bool left = static_cast<int32_t>(rd_word(c, p + P::OBJ_XPOSINT)) < int(R::RING_X_CENTER);
     c->r[A2] = left ? G::MOVE_RIGHT_BIT : G::MOVE_LEFT_BIT;
     c->r[A6] = left ? entrances.left_edge : entrances.right_edge;
@@ -295,9 +294,8 @@ bool enter_from_side(gsp_t *c)
 
 bool finish_ring_entry(gsp_t *c) { return jump_in(c); }
 
-bool climb_in(gsp_t *c, ExitRope rope)
+static bool climb_in(gsp_t *c, uint32_t p, ExitRope rope)
 {
-    const auto p = c->r[A13];
     const bool side = rope == ExitRope::side, top = rope == ExitRope::top;
     const auto mode = c->r[A14] = rd_word(c, p + P::PLYRMODE);
     for (auto blocked : {P::MODE_ATTACHED, P::MODE_DEAD})
@@ -312,7 +310,7 @@ bool climb_in(gsp_t *c, ExitRope rope)
     c->r[A0] = static_cast<int32_t>(delta) < 0 ? 0u - delta : delta;
     gsp_sub(c, c->r[A0], side ? 216 : (top ? 192 : 269), 0);
     if (gt(c)) return true;
-    if (side) return enter_from_side(c);
+    if (side) return enter_from_side(c, p);
     c->r[A0] = load(c, p + P::ANIMODE);
     c->z = !(c->r[A0] & (1u << eq::anim::MODE_UNINT_BIT));
     if (!c->z) return true;
@@ -329,6 +327,8 @@ bool climb_in(gsp_t *c, ExitRope rope)
     wr_word(c, p + P::CLIMBING_THRU, c->r[A0] = 2);
     return true;
 }
+
+bool climb_in(gsp_t *c, ExitRope rope) { return climb_in(c, Process(c).base, rope); }
 
 bool confine_turnbuckle(gsp_t *c)
 {
@@ -399,9 +399,8 @@ std::optional<bool> resume_wait_animation(gsp_t *c)
     return std::nullopt;
 }
 
-bool climb_out(gsp_t *c, ExitRope rope)
+static bool climb_out(gsp_t *c, uint32_t p, ExitRope rope)
 {
-    const auto p = c->r[A13];
     if (rope == ExitRope::top && (rd_word(c, p + P::STATUS_FLAGS) & (1u << P::B_ZOMBIE))) {
         hit(zombie);
         const auto script = exit_script(c, exits.roll);
@@ -470,6 +469,18 @@ bool climb_out(gsp_t *c, ExitRope rope)
         }
     }
     return start_exit(c, rope);
+}
+
+bool climb_out(gsp_t *c, ExitRope rope) { return climb_out(c, Process(c).base, rope); }
+
+RopeCrossingResult try_cross_rope(gsp_t *c, uint32_t fighter, ExitRope rope,
+                                 RopeCrossing crossing, uint32_t blocked_directions)
+{
+    const Frame frame(c);
+    c->r[A7] = blocked_directions;
+    const bool ok = crossing == RopeCrossing::enter ? climb_in(c, fighter, rope) : climb_out(c, fighter, rope);
+    // A side entrance can replace the direction even when the climb is declined.
+    return {c->r[A7], ok};
 }
 
 namespace {

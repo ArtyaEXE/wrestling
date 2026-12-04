@@ -31,8 +31,7 @@ uint32_t wave_offset(gsp_t *c, ShakeWave &wave)
 int advance_wave(gsp_t *c, bool starting)
 {
     auto &r = c->r;
-    const bool direct = c->running_slice == GSP_DIRECT_TASK && owns_process_frame(c);
-    const auto saved = direct ? load_process_locals(c, r[A13]) : ProcessLocals{r[A8], r[A9], r[A10], r[A11]};
+    const auto [saved, direct] = resume_process_locals(c);
     ShakeWave wave{saved.a9, saved.a10, saved.a11};
     if (direct) native::hit(direct_tick);
     if (starting) {

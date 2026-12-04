@@ -7,11 +7,11 @@ namespace L = wwf::eq::lifebar_asm;
 namespace G = wwf::eq::game;
 using screen_bench::Process;
 
-bool hit_probe(const Process &run, const std::string &name)
+unsigned long probe_hits(const Process &run, const std::string &name)
 {
     const auto report = run.core.native_report();
     const auto at = report.find(name);
-    return at != std::string::npos && std::strtoul(report.c_str() + at + name.size(), nullptr, 10) != 0;
+    return at == std::string::npos ? 0 : std::strtoul(report.c_str() + at + name.size(), nullptr, 10);
 }
 
 uint32_t landing_task(Process &run, uint32_t fighter, uint32_t wake)
@@ -26,7 +26,9 @@ uint32_t landing_task(Process &run, uint32_t fighter, uint32_t wake)
 int check_time_outside()
 {
     constexpr auto second = wwf::eq::display::TSEC;
-    for (bool disqualify : {false, true}) {
+    enum Trial { wait, warning, awake_opponents, sleeping_opponents };
+    for (auto trial : {wait, warning, awake_opponents, sleeping_opponents}) {
+        const bool disqualify = trial == awake_opponents || trial == sleeping_opponents;
         std::vector<uint64_t> expected;
         for (bool cpp : {false, true}) {
             Process run;
@@ -37,15 +39,23 @@ int check_time_outside()
             const auto health = run.sym("life_data") + L::PLT_LIFE;
             constexpr auto prompt = "ring-out (C++): get back in, dummy";
             constexpr auto penalty = "ring-out (C++): died of it: disqualified";
+            constexpr auto launch = "ring-out: spawned from task data";
+            const auto before = cpp ? probe_hits(run, launch) : 0;
             const auto time_limit = (disqualify ? 7u : 4u) * second;
             run.word(run.sym("ring_out_on"), disqualify);
             run.word(fighter + W::INRING, 1);
-            run.word(fighter + W::RING_TIME, 0u - time_limit);
+            run.word(fighter + W::RING_TIME, 0u - time_limit + (trial == wait ? 1 : 0));
             const auto initial_health = disqualify ? 1 : run.word(health);
             run.word(health, initial_health);
             for (unsigned i = 1; i < G::NUM_WRES; ++i) {
                 const auto opponent = run.core.peek32(roster + 32 * i);
-                if (opponent) run.word(opponent + W::RING_TIME, time_limit + 1);
+                if (!opponent) continue;
+                if (trial == sleeping_opponents) {
+                    run.word(opponent + W::RING_TIME, 0);
+                    run.word(opponent + screen_bench::P::PTIME, 0x7000);
+                } else {
+                    run.word(opponent + W::RING_TIME, time_limit + 1);
+                }
             }
             std::vector<uint64_t> trace;
             for (unsigned i = 0; i < (disqualify ? 8u : 1u); ++i) {
@@ -56,11 +66,14 @@ int check_time_outside()
             if (run.word(health) != (disqualify ? 0 : initial_health)) return cpp ? 1 : 2;
             if (!cpp) expected = trace;
             else if (trace != expected || run.core.used_virtual_cpu() ||
-                     !hit_probe(run, disqualify ? penalty : prompt) ||
-                     !hit_probe(run, "ring-out: spawned from task data")) return 1;
+                     (trial != wait && !probe_hits(run, disqualify ? penalty : prompt)) ||
+                     (probe_hits(run, launch) > before) != (trial != wait)) {
+                std::fprintf(stderr, "ring-out clock trial %d\n", trial);
+                return 1;
+            }
         }
     }
-    std::puts("Ring-out warning and disqualification both spawned directly with matching frames");
+    std::puts("Ring-out clock matched at the warning boundary and with awake and sleeping opponents");
     return 0;
 }
 }
@@ -104,8 +117,8 @@ int check_scheduler()
         }
         if (!cpp) expected = trace;
         else if (trace != expected || run.core.used_virtual_cpu() ||
-                 !hit_probe(run, "ring-out: spawned from task data") ||
-                 !hit_probe(run, "ring-out: resumed landing from task data")) return 1;
+                 !probe_hits(run, "ring-out: spawned from task data") ||
+                 !probe_hits(run, "ring-out: resumed landing from task data")) return 1;
     }
 
     Process restored;
@@ -115,7 +128,7 @@ int check_scheduler()
     restored.core.poke32(fighter + W::OBJ_YPOS, restored.word(fighter + W::GROUND_Y) << 16);
     if (!restored.core.step({})) return 2;
     if (restored.core.game_hash() != expected.back() || restored.core.used_virtual_cpu() ||
-        !hit_probe(restored, "ring-out: resumed landing from task data")) return 1;
+        !probe_hits(restored, "ring-out: resumed landing from task data")) return 1;
     std::puts("Ring-out task spawned, waited and landed in the scheduler, including a restored original wake");
     return check_time_outside();
 }

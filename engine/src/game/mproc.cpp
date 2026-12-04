@@ -649,6 +649,12 @@ void publish_process_locals(gsp_t *c, const ProcessLocals &locals)
     c->r[A11] = locals.a11;
 }
 
+ProcessWake resume_process_locals(gsp_t *c)
+{
+    const bool scheduled = c->running_slice == GSP_DIRECT_TASK && owns_process_frame(c);
+    return {scheduled ? load_process_locals(c, c->r[A13]) : current_process_locals(c), scheduled};
+}
+
 bool can_spawn_processes(gsp_t *c, uint32_t wake, unsigned count)
 {
     if (wake < eq::sys::ROM || c->fs[0] != 16 || c->fs[1] != 32) return false;
@@ -672,6 +678,24 @@ std::optional<uint32_t> spawn_process(gsp_t *c, uint32_t parent, uint32_t id, ui
     const auto stack = slot + (special_slot ? P::SPRCSIZ : P::PRCSIZ);
     store_child_context(c, slot, id, {wake, locals.a8, locals.a9, locals.a10, locals.a11}, stack, 16);
     return slot;
+}
+
+std::optional<uint32_t> create_child_with_diagnostics(gsp_t *c, uint32_t parent, uint32_t id, uint32_t wake,
+                                                      const ProcessLocals &locals, unsigned saved_slots)
+{
+    // Use the original allocator at the historical frame depth when it can report an error.
+    auto &r = c->r;
+    const auto owner = r[A13];
+    const auto caller_locals = current_process_locals(c);
+    r[A13] = parent;
+    publish_process_locals(c, locals);
+    r[SP] -= 32 * saved_slots;
+    const bool ok = create(c, id, wake);
+    r[SP] += 32 * saved_slots;
+    r[A13] = owner;
+    publish_process_locals(c, caller_locals);
+    if (!ok) return std::nullopt;
+    return r[A0]; // The release error handler can return with no slot (zero).
 }
 
 bool try_restart_process(gsp_t *c, uint32_t slot, uint32_t wake, const ProcessLocals &locals)

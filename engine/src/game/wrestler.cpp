@@ -591,7 +591,7 @@ int before_sleep(gsp_t *c)
     hit(p_tick);
     {
         const Frame f(c);
-        update_ring_out(c, c->r[A13]);
+        if (!update_ring_out(c, Process(c).base)) return 1;
     }
     if (c->stop) return 1;
     rebuild_collision_box(c, Process(c).base);

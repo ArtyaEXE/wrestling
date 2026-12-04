@@ -63,7 +63,7 @@ int check_resolution()
     for (uint32_t invalid : {P::AMODE_NAPALM + 1, UINT32_MAX}) {
         auto cpu = candidate.cpu;
         StrikeEffects effects{7, 11};
-        if (react_dispatch(&cpu, invalid, effects) || !cpu.stop || cpu.sync_calls != candidate.cpu.sync_calls ||
+        if (react_dispatch(&cpu, invalid, {}, effects) || !cpu.stop || cpu.sync_calls != candidate.cpu.sync_calls ||
             effects.damage != 7 || effects.movement != 11) return 1;
     }
     // Test the linked C++ resolver with every corresponding ROM slot erased on the candidate only.
@@ -81,7 +81,10 @@ int check_resolution()
                  recent_50, recent_51, special, expired, large_special, ordinary_risk, taunt, already_hit,
                  no_life_run, separate_after_contact, flykick, fifth, sixth, sixth_combo, airborne,
                  ignored_elbow, ignored_stomp, last_point_push, last_point_gutpush,
-                 fire_punch_alias, stomp_alias, second_stomp_alias, grab_hold_alias, grab_fling_alias, high_attack_cases };
+                 fire_punch_alias, stomp_alias, second_stomp_alias, grab_hold_alias, grab_fling_alias,
+                 run_dizzy, run_meter, run_blocked, run_airborne, gutpush_blocked, holding_a_peer, dropping_a_peer,
+                 stale_hold, holding_the_attacker, wakes_knockout, withdraw_victim_meter, ground_elbow, ground_stomp,
+                 high_attack_cases };
     // The recovery table ends at 47. The optional long for attack 53, 54 or 55
     // would be non-code. Exercise the actual hit dispatch and observe the GETUP entry.
     const uint32_t high_attacks[] = {P::AMODE_PUPPET_NOFLAIL, P::AMODE_PUPPET_TOSS, P::AMODE_NAPALM};
@@ -105,6 +108,8 @@ int check_resolution()
             process_bench::reset(&c, sym("PRCSTR"), sym("FREE"), sym("ACTIVE"));
             const auto attacker = sym("SPRCSTR") + side * eq::mproc::SPRCSIZ;
             const auto victim = sym("SPRCSTR") + (1 - side) * eq::mproc::SPRCSIZ;
+            const auto peer = sym("SPRCSTR") + 2 * eq::mproc::SPRCSIZ;
+            const auto meter = sym("PRCSTR");
             c.r[A10] = attacker; c.r[A13] = victim; c.r[SP] = eq::sys::STCKST;
             for (unsigned player : {side, 1-side}) {
                 const auto w = player == side ? attacker : victim;
@@ -125,6 +130,24 @@ int check_resolution()
             wr_word(&c, victim + P::RISK, 17);
             uint32_t attack = P::AMODE_PUNCH, mode = P::MODE_NORMAL;
             unsigned risk = 0, next_damage = 0, last_damage = 0, separation = 0;
+            const auto add_meter = [&](uint32_t owner) {
+                namespace M = eq::mproc;
+                wr_long(&c, sym("FREE"), rd_long(&c, meter));
+                wr_long(&c, sym("ACTIVE"), meter);
+                wr_long(&c, meter, 0);
+                wr_long(&c, meter + M::PA8, 0x1234);
+                wr_long(&c, meter + M::PA9, 0x4321);
+                wr_long(&c, meter + M::PA10, owner);
+                wr_long(&c, meter + M::PA11, 0x5678);
+                c.r[A11] = 0x8765;
+                wr_long(&c, owner + P::METER_PROC, meter);
+                wr_word(&c, owner + P::GETUP_TIME, 60);
+            };
+            if (t >= run_dizzy && t <= gutpush_blocked) {
+                wr_word(&c, attacker + P::OBJ_XPOSINT, side ? 45 : 15);
+                wr_word(&c, victim + P::OBJ_XPOSINT, side ? 15 : 45);
+                wr_word(&c, attacker + P::FACING_DIR, side ? eq::game::MOVE_UP : eq::game::MOVE_DOWN);
+            }
             switch (t) {
             case run_miss: separation = 6; [[fallthrough]];
             case run_hit: case no_life_run: attack = P::AMODE_RUN; break;
@@ -146,9 +169,42 @@ int check_resolution()
             case second_stomp_alias: attack = P::AMODE_STOMP2; break;
             case grab_hold_alias: attack = P::AMODE_GRABHOLD; break;
             case grab_fling_alias: attack = P::AMODE_GRABFLING; break;
+            case run_dizzy:
+                attack = P::AMODE_RUN;
+                wr_word(&c, attacker + P::PLYR_DIZZY, 30);
+                break;
+            case run_meter: attack = P::AMODE_RUN; add_meter(attacker); break;
+            case run_blocked: attack = P::AMODE_RUN; mode = P::MODE_BLOCK; break;
+            case run_airborne: attack = P::AMODE_RUN; mode = side ? P::MODE_INAIR : P::MODE_INAIR2; break;
+            case gutpush_blocked: attack = P::AMODE_GUTPUSH; mode = P::MODE_BLOCK; break;
+            case holding_a_peer: case dropping_a_peer: case stale_hold: case holding_the_attacker: {
+                attack = P::AMODE_GRABHOLD;
+                const auto held = t == holding_the_attacker ? attacker : peer;
+                wr_long(&c, victim + P::ATTACH_PROC, held);
+                wr_long(&c, held + P::ATTACH_PROC, t == stale_hold ? attacker : victim);
+                if (held == peer) {
+                    wr_word(&c, peer + P::WRESTLERNUM, 2);
+                    wr_word(&c, peer + P::PLYRMODE, t == dropping_a_peer ? P::MODE_INAIR : P::MODE_HEADHELD);
+                }
+                break;
+            }
+            case wakes_knockout:
+                attack = P::AMODE_GRABHOLD;
+                wr_word(&c, victim + P::STATUS_FLAGS, P::M_KOD | P::M_SMART_ATTACK);
+                wr_long(&c, victim + P::SMART_TARGET, attacker);
+                wr_word(&c, victim + eq::mproc::PTIME, 80);
+                break;
+            case withdraw_victim_meter:
+                attack = P::AMODE_GRABHOLD;
+                mode = P::MODE_RUNNING;
+                add_meter(victim);
+                break;
+            case ground_elbow: attack = P::AMODE_LBOWDROP; mode = P::MODE_ONGROUND; break;
+            case ground_stomp: attack = P::AMODE_BUTTSTOMP; mode = P::MODE_ONGROUND; break;
             case last_point_push: case last_point_gutpush:
                 attack = t == last_point_push ? P::AMODE_PUSH : P::AMODE_GUTPUSH;
                 wr_word(&c, sym("life_data") + L::PLT_SIZE * (1-side) + L::PLT_LIFE, 1);
+                wr_long(&c, attacker + P::OBJ_XVEL, 0x40000);
                 break;
             case corner: mode = P::MODE_ONTURNBKL; break;
             case puppet: mode = P::MODE_ONTURNBKL; attack = P::AMODE_PUPPET; break;
@@ -206,6 +262,34 @@ int check_resolution()
                 return port ? 1 : 2;
             }
             c.block_profile = nullptr;
+            const bool yoko_rejects_with_meter = t == run_meter && id == eq::sound_h::W_YOKO;
+            if (((t == run_meter && !yoko_rejects_with_meter) || t == withdraw_victim_meter) &&
+                (rd_long(&c, meter + eq::mproc::PWAKE) != sym("slide_offscr") ||
+                 rd_word(&c, meter + eq::mproc::PROCID) != eq::game::GETUP_PID ||
+                 rd_long(&c, meter + eq::mproc::PA8) != 0x1234 || rd_long(&c, meter + eq::mproc::PA9) != 0x4321 ||
+                 rd_long(&c, meter + eq::mproc::PA10) != (t == run_meter ? attacker : victim) ||
+                 rd_long(&c, meter + eq::mproc::PA11) != (t == run_meter ? victim : 0x8765))) {
+                std::fprintf(stderr, "trial %d candidate %u did not restart the active meter: wake %08x, "
+                             "locals %08x/%08x/%08x/%08x\n", t, port, rd_long(&c, meter + eq::mproc::PWAKE),
+                             rd_long(&c, meter + eq::mproc::PA8), rd_long(&c, meter + eq::mproc::PA9),
+                             rd_long(&c, meter + eq::mproc::PA10), rd_long(&c, meter + eq::mproc::PA11));
+                return port ? 1 : 2;
+            }
+            if (t == holding_a_peer || t == dropping_a_peer || t == stale_hold || t == holding_the_attacker) {
+                const auto held = t == holding_the_attacker ? attacker : peer;
+                const auto expected_link = t == stale_hold ? attacker : t == holding_the_attacker ? victim : 0;
+                if (rd_long(&c, victim + P::ATTACH_PROC) || rd_long(&c, held + P::ATTACH_PROC) != expected_link ||
+                    ((t == holding_a_peer || t == dropping_a_peer) && !rd_long(&c, held + P::ANIBASE))) {
+                    std::fprintf(stderr, "trial %d candidate %u left the wrong hold or animation\n", t, port);
+                    return port ? 1 : 2;
+                }
+            }
+            if (t == wakes_knockout &&
+                (rd_word(&c, victim + P::STATUS_FLAGS) != P::M_NO_KO || rd_long(&c, victim + P::SMART_TARGET) ||
+                 rd_word(&c, victim + eq::mproc::PTIME) != 1)) {
+                std::fprintf(stderr, "trial %d candidate %u kept knockout or smart targeting\n", t, port);
+                return port ? 1 : 2;
+            }
             if (t >= fifth && t <= airborne) {
                 const unsigned expected = t == fifth || t == airborne ? 5 : 0;
                 if (rd_word(&c, victim + P::CONSECUTIVE_HITS) != expected || (!port && !obs->punches)) {
@@ -222,7 +306,7 @@ int check_resolution()
                     return 1;
                 }
             } else {
-                const bool rejected = t == run_miss;
+                const bool rejected = t == run_miss || yoko_rejects_with_meter;
                 if (t == flykick && !obs->recoveries) {
                     std::fprintf(stderr, "flykick positive control missed GETUP (side %u, id %u)\n", side, id);
                     return 1;
@@ -232,7 +316,7 @@ int check_resolution()
                     return 1;
                 }
                 if (!obs->links_valid || obs->cleanups != unsigned(!rejected) || obs->turnbuckles != unsigned(t == corner || (t >= high_attack_cases && mode == P::MODE_ONTURNBKL)) ||
-                    obs->ditches != unsigned(t == separate_after_contact) ||
+                    obs->ditches != unsigned(t == separate_after_contact || t == withdraw_victim_meter) ||
                     (rejected && (rd_long(&c, attacker + P::WHOIHIT) != attacker || rd_long(&c, victim + P::WHOHITME) != victim)) ||
                     (!rejected && rd_long(&c, attacker + P::LAST_HIT_TIME) != clock) ||
                     (t == separate_after_contact && rd_word(&c, victim + P::MOVE_DIR) != eq::game::MOVE_UP)) {

@@ -423,10 +423,10 @@ bool running_strike_reaches(gsp_t *c, StrikeActors actors)
     return reaches;
 }
 
-void disable_hit_check(gsp_t *c)
+void disable_hit_check(gsp_t *c, uint32_t fighter)
 {
     native::hit(hit_disabled);
-    const auto address = c->r[A10] + P::ANIMODE;
+    const auto address = fighter + P::ANIMODE;
     const auto mode = rd_word(c, address);
     GSP_NZ(c, mode);
     c->v = 0;
@@ -434,6 +434,8 @@ void disable_hit_check(gsp_t *c)
     c->z = c->r[A0] == 0;
     gsp_st(c, address, 0, c->r[A0]);
 }
+
+void disable_hit_check(gsp_t *c) { disable_hit_check(c, c->r[A10]); }
 
 bool register_hits(const SymbolLookup &sym, std::string &error)
 {

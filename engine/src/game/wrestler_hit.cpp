@@ -88,10 +88,10 @@ std::optional<uint16_t> prepare_damage(gsp_t *c, StrikeActors actors, uint32_t m
     return static_cast<uint16_t>(damage);
 }
 
-bool react(gsp_t *c, uint32_t mode, StrikeEffects &effects)
+bool react(gsp_t *c, uint32_t mode, StrikeActors actors, StrikeEffects &effects)
 {
     auto &r = c->r;
-    r[A14] = rd_word(c, r[A13] + P::PLYRMODE);
+    r[A14] = rd_word(c, actors.victim + P::PLYRMODE);
     if (!gsp_sub(c, r[A14], P::MODE_ONTURNBKL, 0)) {
         r[A14] = mode;
         if (mode != P::AMODE_PUPPET && mode != P::AMODE_PUPPET2 &&
@@ -103,7 +103,7 @@ bool react(gsp_t *c, uint32_t mode, StrikeEffects &effects)
             return call_cpp<react_ontbukl>(c);
         }
     }
-    return react_dispatch(c, mode, effects);
+    return react_dispatch(c, mode, actors, effects);
 }
 
 bool first_hit_award(gsp_t *c, StrikeActors actors)
@@ -148,7 +148,7 @@ bool resolve_wrestler_strike(gsp_t *c, StrikeActors actors)
     native::hit(accepted);
     wr_long(c, victim + P::WHOHITME, attacker);
     wr_long(c, attacker + P::WHOIHIT, victim);
-    if (!call_cpp<react_hit_stuff>(c)) return false;
+    if (!call_cpp<prepare_strike_reaction>(c, {}, 1, actors)) return false;
     wr_long(c, attacker + P::LAST_HIT_TIME, rd_long(c, a.clock));
     wr_word(c, a.move_dir, 0);
     const auto mode = rd_word(c, attacker + P::ATTACK_MODE);
@@ -160,7 +160,7 @@ bool resolve_wrestler_strike(gsp_t *c, StrikeActors actors)
     if (!damage) return false;
     StrikeEffects effects{*damage, 0};
     if (c->running_slice != GSP_DIRECT_TASK) publish_strike_effects(c, effects);
-    const bool reacted = react(c, mode, effects);
+    const bool reacted = react(c, mode, actors, effects);
     publish_strike_effects(c, effects);
     if (!reacted) return false;
 

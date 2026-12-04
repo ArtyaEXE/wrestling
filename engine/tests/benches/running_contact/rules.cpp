@@ -27,8 +27,10 @@ int check_rules()
     if (!original.init("../../xlat",error) || !port.init("../../xlat",error)) return 2;
     const auto blank = original.ram;
     unsigned hits = 0, rejected = 0, object_hits = 0, projectile_hits = 0, cases = 0;
-    enum Rule { normal, pinned, pinning, ropes, combo, combo_target, puppet, puppet2, objects, projectile_wrestler };
-    for (auto rule : {normal,pinned,pinning,ropes,combo,combo_target,puppet,puppet2,objects,projectile_wrestler})
+    enum Rule { normal, pinned, pinning, ropes, combo, combo_target, puppet, puppet2, objects,
+                projectile_wrestler, projectile_holding };
+    for (auto rule : {normal,pinned,pinning,ropes,combo,combo_target,puppet,puppet2,objects,
+                      projectile_wrestler,projectile_holding})
         for (unsigned i=0; i<24; ++i) {
             for (auto *m : {&original,&port}) {
                 m->ram = blank;
@@ -37,6 +39,8 @@ int check_rules()
                 auto &c = m->cpu;
                 auto sym = [&](const char *s) { return m->symbol(s); };
                 const auto me=sym("SPRCSTR"), other=me+eq::mproc::SPRCSIZ, roster=sym("process_ptrs");
+                const bool projectile_contact = rule == projectile_wrestler || rule == projectile_holding;
+                const auto held = other + 2 * eq::mproc::SPRCSIZ;
                 gsp_set_st(&c,0x30);
                 c.r[SP]=eq::sys::STCKST;
                 c.r[A13]=sym("ACTIVE");
@@ -54,7 +58,7 @@ int check_rules()
                         wr_word(&c,item+S::SP_HEIGHT,4);
                         wr_word(&c,item+S::SP_DEPTH,4);
                     }
-                } else if (rule == projectile_wrestler) {
+                } else if (projectile_contact) {
                     const auto projectile = other + eq::mproc::SPRCSIZ;
                     process_bench::reset(&c, sym("PRCSTR"), sym("FREE"), sym("ACTIVE"));
                     wr_long(&c, sym("ACTIVE"), me);
@@ -91,6 +95,12 @@ int check_rules()
                     wr_word(&c, other + P::OBJ_COLLZ1, 7);
                     wr_word(&c, other + P::OBJ_COLLZ2, 12);
                     wr_word(&c, sym("life_data") + L::PLT_SIZE + L::PLT_LIFE, L::LIFE_MAX);
+                    if (rule == projectile_holding) {
+                        wr_long(&c, other + P::ATTACH_PROC, held);
+                        wr_long(&c, held + P::ATTACH_PROC, other);
+                        wr_word(&c, held + P::WRESTLERNUM, 2);
+                        wr_word(&c, held + P::PLYRMODE, i & 1 ? P::MODE_HEADHELD : P::MODE_INAIR);
+                    }
                 } else {
                     const bool mirrored = (i & 2) != 0;
                     wr_long(&c,roster,me);
@@ -120,7 +130,7 @@ int check_rules()
                 }
                 if (m==&port && (!register_hits(sym,error) || !register_reactions(sym,error) ||
                                 !register_particle_animation(sym,error))) return 2;
-                if (m==&port && rule==projectile_wrestler &&
+                if (m==&port && projectile_contact &&
                     (!register_anim(sym,error) || !register_life_data(sym,error))) return 2;
                 const auto target=sym("check_collisions");
                 const auto calls_before = c.sync_calls;
@@ -133,7 +143,7 @@ int check_rules()
                 if (!target || !call(&c,target)) return m==&original ? 2 : 1;
                 c.call_profile = nullptr;
                 if (m==&port && !gsp_native_find(target)->calls) return 2;
-                if (m==&port && (rule==objects || rule==projectile_wrestler) &&
+                if (m==&port && (rule==objects || projectile_contact) &&
                     (c.sync_calls != calls_before + 1 || c.executed != instructions_before)) {
                     std::fprintf(stderr,"Projectile contact used the virtual CPU, rule %u sample %u, calls:", unsigned(rule), i);
                     for (const auto address : calls) std::fprintf(stderr, " %08x", address);
@@ -145,12 +155,19 @@ int check_rules()
                         const bool consumed=!rd_long(&c,sym("plyr1_objlist")) && !rd_long(&c,sym("plyr2_objlist"));
                         if (consumed!=(i%3!=2)) return 2;
                         object_hits+=consumed;
-                    } else if (rule==projectile_wrestler) {
+                    } else if (projectile_contact) {
                         const bool accepted = i % 4 != 0;
                         const bool contacted = rd_long(&c, me + P::LAST_HIT_TIME) == 0x12345;
                         if (contacted != accepted || (i % 3 == 2 && rd_word(&c, me + P::USR_VAR2) != (accepted ? 8u : 0u))) {
                             std::fprintf(stderr,"original projectile contact sample %u gave hit %d and blocked depth %u\n",
                                          i, contacted, rd_word(&c, me + P::USR_VAR2));
+                            return 2;
+                        }
+                        if (rule == projectile_holding &&
+                            (rd_long(&c, other + P::ATTACH_PROC) != (accepted ? 0 : held) ||
+                             rd_long(&c, held + P::ATTACH_PROC) != (accepted ? 0 : other) ||
+                             (rd_long(&c, held + P::ANIBASE) != 0) != accepted)) {
+                            std::fprintf(stderr, "original projectile sample %u left the wrong hold or animation\n", i);
                             return 2;
                         }
                         projectile_hits += contacted;

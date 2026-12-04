@@ -323,6 +323,7 @@ bool choose_leap(gsp_t *c);
 void bind_process_ptrs(const Symbols &s);
 enum class Teammates { any, living };
 void disable_hit_check(gsp_t *c);
+void disable_hit_check(gsp_t *c, uint32_t fighter);
 bool has_teammate(gsp_t *c, uint32_t wrestler, Teammates which);
 void bind_random(const Symbols &s);
 // RAND mixes the original stack address into the result. The offset includes the draw's return word.

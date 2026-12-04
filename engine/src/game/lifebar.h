@@ -9,7 +9,10 @@ constexpr uint32_t kLifebarNameZ = 203; // LIFEBAR.ASM name_z
 void bind_wrestler_life(const Symbols &s);
 bool init_wrestler_life(gsp_t *c);
 void bind_combo_message(const Symbols &s);
+void bind_combo_display(const Symbols &s);
 bool combo_message(gsp_t *c);
+bool clear_combo_from_registers(gsp_t *c);
+void reset_combo_display(gsp_t *c, uint32_t side, uint32_t number, uint32_t owner);
 void bind_reversal_message(const Symbols &s);
 bool show_hold_reversal(gsp_t *c);
 bool show_move_reversal(gsp_t *c, uint32_t fighter);
@@ -68,6 +71,7 @@ bool check_legacy_combo_meter(gsp_t *c, uint32_t fighter);
 bool combo_available(gsp_t *c, uint32_t fighter);
 bool register_life_data(const SymbolLookup &sym, std::string &error);
 bool register_lifebar_messages(const SymbolLookup &sym, std::string &error);
+bool register_combat_messages(const SymbolLookup &sym, std::string &error);
 bool register_lifebar_sparkles(const SymbolLookup &sym, std::string &error);
 bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error);
 void bind_round_result(const Symbols &s);

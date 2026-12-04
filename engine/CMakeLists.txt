@@ -72,7 +72,8 @@ if(TRUE)
       src/machine/reference_progress_overlay.cpp src/machine/reference_dcs_logo.cpp src/machine/reference_button_wait.cpp
       src/machine/reference_match_title.cpp src/machine/reference_match_announcement.cpp
       src/machine/reference_award_options.cpp src/machine/reference_message_motion.cpp
-      src/machine/reference_award_bars.cpp src/machine/reference_bonus_message.cpp)
+      src/machine/reference_award_bars.cpp src/machine/reference_bonus_message.cpp
+      src/machine/reference_combat_messages.cpp)
     target_include_directories(wwf_xgame PUBLIC src/machine PRIVATE src "${CMAKE_BINARY_DIR}")
     set_source_files_properties(src/machine/reference_bounds.cpp src/machine/reference_ropes.cpp
       src/machine/reference_animation_checks.cpp src/machine/reference_life_data.cpp
@@ -85,6 +86,7 @@ if(TRUE)
       src/machine/reference_match_title.cpp src/machine/reference_match_announcement.cpp
       src/machine/reference_award_options.cpp src/machine/reference_message_motion.cpp
       src/machine/reference_award_bars.cpp src/machine/reference_bonus_message.cpp
+      src/machine/reference_combat_messages.cpp
       src/machine/reference_rope_bank.cpp src/machine/reference_rope_animation.cpp src/machine/reference_climb.cpp src/machine/reference_walk.cpp
       PROPERTIES OBJECT_DEPENDS "${WWF_XLAT_DIR}/eq.h")
     if(MSVC)
@@ -275,6 +277,7 @@ set(WWF_STANDALONE_SOURCES
   "${PROJECT_SOURCE_DIR}/src/game/message_motion.cpp"
   "${PROJECT_SOURCE_DIR}/src/game/award_bars.cpp"
   "${PROJECT_SOURCE_DIR}/src/game/bonus_message.cpp"
+  "${PROJECT_SOURCE_DIR}/src/game/combat_messages.cpp"
   "${PROJECT_SOURCE_DIR}/src/video/transition_pixels.cpp")
 add_executable(wwf_game EXCLUDE_FROM_ALL src/main.cpp ${WWF_STANDALONE_SOURCES})
 target_link_libraries(wwf_game PRIVATE wwf_runtime)

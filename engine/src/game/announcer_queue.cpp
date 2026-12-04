@@ -308,7 +308,7 @@ bool add_voice_if_silent(gsp_t *c)
     return true;
 }
 
-bool queue_voice_from_input_task(gsp_t *c, uint32_t clip)
+bool enqueue_voice_clip(gsp_t *c, uint32_t clip)
 {
     if (c->running_slice != GSP_DIRECT_TASK) {
         set_result_flags(c, clip);

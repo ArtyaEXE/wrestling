@@ -415,17 +415,18 @@ bool award_round_for_move(gsp_t *c, uint32_t award)
 bool announce_move_reversal(gsp_t *c)
 {
     auto &r = c->r;
+    const auto fighter = r[A13];
     const auto previous = r[A8], sp = r[SP];
     const auto width = c->fs[1];
-    const bool guest = reversal_voice_uses_guest(c, r[A13]) || width != 32;
+    const bool guest = reversal_voice_uses_guest(c, fighter) || width != 32;
     // The invalid-wrestler path can run original code and use the saved word.
     if (guest) save_register(c, previous);
     else r[SP] -= width;
-    set_result_flags(c, r[A8] = r[A13]);
+    set_result_flags(c, r[A8] = fighter);
     hit(p_call);
     const bool announced = announce_hold_reversal(c);
     if (announced) hit(p_call);
-    if (!announced || !call_cpp<show_hold_reversal>(c)) {
+    if (!announced || !show_move_reversal(c, fighter)) {
         if (!guest) wr_long(c, sp - width, previous);
         return false;
     }

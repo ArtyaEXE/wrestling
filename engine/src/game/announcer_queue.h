@@ -26,7 +26,7 @@ bool maybe_announce_tough_enough(gsp_t *c);
 void clear_speech_history(gsp_t *c);
 void reset_voice_queue(gsp_t *c);
 bool add_voice(gsp_t *c);
-bool queue_voice_from_input_task(gsp_t *c, uint32_t clip);
+bool enqueue_voice_clip(gsp_t *c, uint32_t clip);
 bool add_voice_if_silent(gsp_t *c);
 bool announce_rope_bounce(gsp_t *c);
 bool start_getup_comment(gsp_t *c);

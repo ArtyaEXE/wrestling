@@ -57,7 +57,7 @@ int finish(gsp_t *c, uint32_t fighter)
     wr_word(c, fighter + P::WALK_FAST, 15 * 60);
     const bool is_doink = doink(c, fighter);
     if (is_doink) { native::hit(clown); wr_long(c, fighter + P::OBJ_YVEL, 0x30000); }
-    if (!queue_voice_from_input_task(c, is_doink ? 0x211 : 0x17e)) return 1;
+    if (!enqueue_voice_clip(c, is_doink ? 0x211 : 0x17e)) return 1;
     flash(c, fighter, true);
     native::hit(started);
     return sleep(c, circle.prcslp, 3, wakes[first_off]);

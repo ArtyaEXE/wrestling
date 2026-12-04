@@ -19,6 +19,12 @@ native::Probe rejected("wrestler_hit: rejected run"), accepted("wrestler_hit: ac
     blocked("wrestler_hit: blocked"), risk("wrestler_hit: risk bonus"), turn("wrestler_hit: turnbuckle"),
     first("wrestler_hit: first hit"), hurt("wrestler_hit: applies damage");
 
+bool start_hit_message(gsp_t *c, uint32_t id, uint32_t entry, const ProcessLocals &saved, unsigned depth)
+{
+    const auto owner = Process(c).base;
+    return spawn_process(c, owner, id, entry, saved) || create_child_with_diagnostics(c, owner, id, entry, saved, depth);
+}
+
 uint32_t scaled_damage(gsp_t *c, uint32_t attacker, uint32_t victim, uint32_t mode)
 {
     auto row = a.values + mode * 32;
@@ -56,14 +62,20 @@ bool prepare_damage(gsp_t *c, uint32_t attacker, uint32_t victim, uint32_t mode)
     }
     if (!guard && r[A0] && (r[A1] = rd_word(c, attacker + P::RISK))) {
         native::hit(risk);
-        for (int reg : {A0, A8, A10}) gsp_push(c, r[reg]);
-        r[A8] = attacker;
-        r[A10] = (r[A1] & 0x8000) ? uint32_t(-1) : 0;
-        if (r[A10]) wr_word(c, a.multiplier, 4);
-        r[A0] = 1;
+        const auto request = r[A1] & 0x8000 ? UINT32_MAX : 0u;
+        if (request) wr_word(c, a.multiplier, 4);
         wr_word(c, a.any_hits, 1);
-        if (!create(c, 0, a.bonus)) return false;
-        for (int reg : {A10, A8, A0}) r[reg] = gsp_pop(c);
+        if (c->running_slice == GSP_DIRECT_TASK) {
+            const auto saved = current_process_locals(c);
+            if (!start_hit_message(c, 0, a.bonus, {attacker, saved.a9, request, saved.a11}, 3)) return false;
+        } else {
+            for (int reg : {A0, A8, A10}) gsp_push(c, r[reg]);
+            r[A8] = attacker;
+            r[A10] = request;
+            r[A0] = 1;
+            if (!create(c, 0, a.bonus)) return false;
+            for (int reg : {A10, A8, A0}) r[reg] = gsp_pop(c);
+        }
     }
     if (guard || r[A0]) wr_word(c, attacker + P::RISK, 0);
     r[A1] = 0;
@@ -97,14 +109,20 @@ bool first_hit_award(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(first);
-    save_register(c, r[A0]);
-    save_register(c, r[A10]);
-    if (!call_cpp<add_round_icons>(c, {{A0, r[A10]}, {A10, eq::game::FIRST_HIT_AWD}})) return false;
-    r[A10] = restore_register(c);
-    r[A0] = restore_register(c);
-    save_register(c, r[A10]);
-    if (!create(c, eq::game::MESSAGE_PID, a.first_attack)) return false;
-    r[A10] = restore_register(c);
+    if (c->running_slice == GSP_DIRECT_TASK) {
+        const auto saved = current_process_locals(c);
+        grant_award(c, saved.a10, eq::game::FIRST_HIT_AWD, AwardScope::round);
+        if (!start_hit_message(c, eq::game::MESSAGE_PID, a.first_attack, saved, 1)) return false;
+    } else {
+        save_register(c, r[A0]);
+        save_register(c, r[A10]);
+        if (!call_cpp<add_round_icons>(c, {{A0, r[A10]}, {A10, eq::game::FIRST_HIT_AWD}})) return false;
+        r[A10] = restore_register(c);
+        r[A0] = restore_register(c);
+        save_register(c, r[A10]);
+        if (!create(c, eq::game::MESSAGE_PID, a.first_attack)) return false;
+        r[A10] = restore_register(c);
+    }
     wr_word(c, a.multiplier, 2);
     r[A14] = 1;
     wr_word(c, a.any_hits, 1);

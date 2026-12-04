@@ -88,6 +88,15 @@ void find_palette(gsp_t *c)
     c->z = 1;
 }
 
+std::optional<PaletteSlot> find_palette_slot(gsp_t *c, uint32_t source)
+{
+    for (unsigned bank = 0; bank < P::NUMPAL; ++bank) {
+        const auto address = lists.palettes + bank * P::PALRSIZ;
+        if (rd_long(c, address) == source) return PaletteSlot{address, bank};
+    }
+    return std::nullopt;
+}
+
 void bind_palette_lists(const Symbols &s)
 {
     lists = {s("PALRAM"), s("OBJLST"), s("BAKLST"), s("IGNORE_SPECIAL"), s("PAL_BLOC_START")};

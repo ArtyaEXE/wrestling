@@ -19,12 +19,10 @@ void publish_transfer(gsp_t *c, uint32_t source_slot, uint32_t source, uint32_t 
     gsp_wr(c, destination_slot - P::PALDEST, word_bits, count);
 }
 
-void copy_colors(gsp_t *c, int field)
+}
+
+void write_palette_colors(gsp_t *c, uint32_t dst, uint32_t value, unsigned width)
 {
-    const auto width = c->fs[field];
-    const auto value = gsp_ld(c, c->r[A1], field);
-    c->r[A1] += width;
-    const auto dst = c->r[A2];
     auto *screen = native::screen();
     if (screen && dst >= P::COLRAM && dst - P::COLRAM <= 16u * video::kColors - width &&
         !(dst & 15) && (width == 16 || width == 32)) {
@@ -32,11 +30,11 @@ void copy_colors(gsp_t *c, int field)
         screen->set_color(index, static_cast<uint16_t>(value));
         if (width == 32) screen->set_color(index + 1, static_cast<uint16_t>(value >> 16));
     } else {
-        gsp_st(c, dst, field, value);
+        gsp_wr(c, dst, width, value);
     }
-    c->r[A2] += width;
 }
-}
+
+void observe_palette_copy() { native::hit(copied); }
 
 void bind_palette_queue(const Symbols &s)
 {
@@ -74,38 +72,28 @@ void queue_palette(gsp_t *c)
     c->v = 0;
 }
 
-void transfer_palettes(gsp_t *c)
+void transfer_pending_palettes(gsp_t *c)
 {
-    auto &r = c->r;
-    r[A0] = transfers;
-    r[A6] = 0;
-    r[A7] = P::COLRAM;
-    for (r[A3] = P::NUMPALT; r[A3]; --r[A3]) {
-        r[A4] = gsp_ld(c, r[A0], 0);
-        GSP_NZ(c, r[A4]);
-        c->v = 0;
-        if (!r[A4]) break;
-        native::hit(copied);
-        gsp_st(c, r[A0], 0, r[A6]);
-        r[A0] += c->fs[0];
-        r[A1] = gsp_ld(c, r[A0], 1);
-        r[A0] += c->fs[1];
-        r[A2] = gsp_zext(gsp_ld(c, r[A0], 0), c->fs[0]);
-        r[A0] += c->fs[0];
-        r[A2] = gsp_add(c, r[A7], r[A2] << 4, 0);
+    for (unsigned i = 0; i < P::NUMPALT; ++i) {
+        const auto slot = transfers + i * P::PALTSIZ;
+        const auto count = gsp_rd(c, slot, 16);
+        if (!count) break;
+        observe_palette_copy();
+        wr_word(c, slot, 0);
+        auto source = rd_long(c, slot + P::PALSRC);
+        auto destination = P::COLRAM + 16 * gsp_rd(c, slot + P::PALDEST, 16);
 
         // Nine count bits describe a leading word, then pairs of colors.
-        r[A4] = gsp_srl(c, r[A4] << 23, 24);
-        if (c->c) copy_colors(c, 0);
-        r[A4] = gsp_srl(c, r[A4], 1);
-        if (c->c) copy_colors(c, 1);
-        r[A4] = gsp_srl(c, r[A4], 1);
-        if (c->c) {
-            copy_colors(c, 1);
-            copy_colors(c, 1);
+        if (count & 1) {
+            write_palette_colors(c, destination, gsp_rd(c, source, 16), 16);
+            source += 16;
+            destination += 16;
         }
-        for (; r[A4]; --r[A4])
-            for (unsigned i = 0; i < 4; ++i) copy_colors(c, 1);
+        for (auto pairs = (count & 511) >> 1; pairs; --pairs) {
+            write_palette_colors(c, destination, rd_long(c, source), 32);
+            source += 32;
+            destination += 32;
+        }
     }
 }
 
@@ -113,13 +101,12 @@ bool register_palette_queue(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_palette_queue(s);
-    const auto queue = s("pal_set"), transfer = s("pal_transfer");
+    const auto queue = s("pal_set");
     if (!error.empty()) return false;
-    if (!gsp_native_register(queue, 1, [](gsp_t *c) { queue_palette(c); return returns(c); }, "pal_set") ||
-        !gsp_native_register(transfer, 1, [](gsp_t *c) { transfer_palettes(c); return returns(c); }, "pal_transfer")) {
+    if (!gsp_native_register(queue, 1, [](gsp_t *c) { queue_palette(c); return returns(c); }, "pal_set")) {
         error = "cannot register the palette transfer queue";
         return false;
     }
-    return true;
+    return register_board_palette_transfer(s, error);
 }
 }

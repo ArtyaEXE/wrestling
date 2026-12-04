@@ -187,10 +187,7 @@ bool update_video(gsp_t *c, uint32_t saved_mode)
     if (!can_draw) return true;
     native::hit(draw);
     c->st_rest |= GSP_ST_IE;
-    {
-        Frame palette_call(c);
-        transfer_palettes(c);
-    }
+    transfer_pending_palettes(c);
     const auto sky = rd_word(c, frame.sky);
     if (auto *screen = native::screen()) screen->set_color(0, static_cast<uint16_t>(sky));
     else wr_word(c, eq::sys::ERASELOC, sky);

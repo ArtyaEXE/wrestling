@@ -1107,7 +1107,7 @@ CORR = {
         ('sp shadow height', 'projected_y, rd_long(c, process + P::SP_GROUND_Y)', 'projected_y, rd_long(c, process + P::SP_OBJ_YPOS)', 'sp_update_pos: outside, below the mat'),
         ('sp pixel control', 'D::OCTRL, 6, c->r[A7]', 'D::OCTRL, 8, c->r[A7]', 'sp_update_pos_single: outside, below the mat'),
     ],
-    'engine/src/game/palette_fade.cpp': [
+    'engine/src/machine/reference_palette_fade.cpp': [
         ('palette fade blue', '(color & 31u) * level', '(color & 15u) * level', 'do_fade: a tick'),
         ('palette fade green', 'green << 5', 'green << 4', 'do_fade: a tick'),
         ('palette fade red', 'red << 10', 'red << 9', 'do_fade: a tick'),
@@ -1125,7 +1125,11 @@ CORR = {
         ('palette fade up endpoint', 'if (c->c || c->z)', 'if (c->c)', 'do_fade: a tick'),
         ('palette fade down endpoint', 'if (c->n == c->v)', 'if (c->n == c->v && !c->z)', 'do_fade: a tick'),
     ],
-    'engine/src/game/palette_cycles.cpp': [
+    'engine/src/game/palette_fade.cpp': [
+        ('direct palette fade endpoint', 'if (locals.a10 > end)', 'if (locals.a10 >= end)', 'do_fade: a tick'),
+        ('direct palette fade exclusion', 'if (locals.a9 == palette)', 'if (locals.a9 != palette)', 'do_fade: a palette left alone'),
+    ],
+    'engine/src/machine/reference_palette_cycles.cpp': [
         ('palette cycle buffer wait', 'cycle.sleep, 4, cycle.buffer_find', 'cycle.sleep, 3, cycle.buffer_find', 'COLCYC: rotate buffer'),
         ('palette cycle buffer source', 'r[A0] = r[A8];\n    r[A1] = r[A10];', 'r[A0] = r[A8] + 16;\n    r[A1] = r[A10];', 'COLCYC: rotate buffer'),
         ('palette cycle buffer offset', '(first + 1) * 16', '(first + 2) * 16', 'COLCYC: rotate buffer'),
@@ -1142,6 +1146,11 @@ CORR = {
         ('palette cycle table wrap', 'r[A9] = r[A10];\n    return queue_table_step(c);\n}\n\nint start_table', 'r[A9] = r[A10] + 16;\n    return queue_table_step(c);\n}\n\nint start_table', 'color cycle: a step'),
         ('palette cycle removed palette', 'if (gsp_sub(c, r[A14], r[A0], 0))', 'if (!gsp_sub(c, r[A14], r[A0], 0))', 'color cycle: a step'),
         ('palette cycle table rate', 'r[A11], cycle.table_step', 'r[A11] + 1, cycle.table_step', 'color cycle: a step'),
+    ],
+    'engine/src/game/palette_cycles.cpp': [
+        ('direct palette cycle wrap', 'if (cycle.a8 <= cycle.a9)', 'if (cycle.a8 < cycle.a9)', 'COLCYC: rotate buffer'),
+        ('direct palette cycle slot replacement', 'if (rd_long(c, binding.slot) != binding.source)',
+         'if (rd_long(c, binding.slot) == binding.source)', 'color cycle: a step'),
     ],
     'engine/src/game/palette_allocate.cpp': [
         ('palette allocation last slot', 'match_source ? P::NUMPAL : P::NMFPAL', 'match_source ? P::NUMPAL - 1 : P::NMFPAL - 1', 'pal_getf: loaded (now)'),
@@ -1191,6 +1200,12 @@ CORR = {
         ('palette queue count', 'destination_slot - P::PALDEST, word_bits, count)',
          'destination_slot - P::PALDEST, word_bits, count + 1)', 'pal_set: transfer queued'),
         ('palette queue queue result', 'GSP_NZ(c, r[B0]);', 'GSP_NZ(c, r[A2]);', 'pal_set: transfer queued'),
+        ('palette queue upper color', 'static_cast<uint16_t>(value >> 16)', 'static_cast<uint16_t>(value)', 'pal_transfer: a palette copied'),
+        ('palette queue boundary', '16u * video::kColors - width', '16u * video::kColors - 16', 'pal_transfer: a palette copied'),
+        ('direct palette queue hole', 'if (!count) break;', 'if (!count) continue;', 'pal_transfer: a palette copied'),
+        ('direct palette transfer count', '(count & 511) >> 1', '(count & 255) >> 1', 'pal_transfer: a palette copied'),
+    ],
+    'engine/src/machine/reference_palette_transfer.cpp': [
         ('palette queue last slot', 'r[A3] = P::NUMPALT', 'r[A3] = P::NUMPALT - 1', 'pal_transfer: a palette copied'),
         ('palette queue hole', 'if (!r[A4]) break;', 'if (!r[A4]) { r[A0] += P::PALTSIZ; continue; }', 'pal_transfer: a palette copied'),
         ('palette queue clear', 'gsp_st(c, r[A0], 0, r[A6]);', 'gsp_st(c, r[A0], 0, r[A4]);', 'pal_transfer: a palette copied'),
@@ -1199,8 +1214,6 @@ CORR = {
         ('palette queue odd word', 'if (c->c) copy_colors(c, 0);', 'if (c->c) copy_colors(c, 1);', 'pal_transfer: a palette copied'),
         ('palette queue pair', 'if (c->c) copy_colors(c, 1);', 'if (c->c) copy_colors(c, 0);', 'pal_transfer: a palette copied'),
         ('palette queue burst', 'i < 4; ++i', 'i < 3; ++i', 'pal_transfer: a palette copied'),
-        ('palette queue upper color', 'static_cast<uint16_t>(value >> 16)', 'static_cast<uint16_t>(value)', 'pal_transfer: a palette copied'),
-        ('palette queue boundary', '16u * video::kColors - width', '16u * video::kColors - 16', 'pal_transfer: a palette copied'),
     ],
     'engine/src/game/sound_effects.cpp': [
         ('zero wrestler drops move sounds', 'const auto row = effects.wrestlers + wrestler',

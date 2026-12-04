@@ -69,10 +69,9 @@ void bind_palette_allocation(const Symbols &s)
 
 uint32_t allocate_foreground_palette(gsp_t *c, uint32_t source)
 {
-    const auto existing = find_palette_index(c, pool.loaded, P::NUMPAL, source);
-    if (existing != P::NUMPAL) {
+    if (const auto existing = find_palette_slot(c, source)) {
         native::hit(reused);
-        return existing * 0x101;
+        return existing->bank * 0x101;
     }
 
     native::hit(missing);

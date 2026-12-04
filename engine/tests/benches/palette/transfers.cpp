@@ -1,6 +1,7 @@
 #include "../machine_compare.h"
 #include "game/palette.h"
 #include "xlat/eq.h"
+#include <array>
 
 namespace {
 using namespace wwf;
@@ -14,9 +15,10 @@ struct Case {
 
 int check_transfers()
 {
-    machine::Machine a, b;
+    machine::Machine a, b, direct;
     std::string error;
-    if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    for (auto *m : {&a, &b, &direct})
+        if (!m->init("../../xlat", error)) return 2;
     std::vector<Case> cases;
     for (unsigned occupied : {0u, 1u, 29u, 59u, 60u})
         for (unsigned count : {0u, 2u, 511u}) cases.push_back({true, false, occupied, count, 13});
@@ -24,7 +26,7 @@ int check_transfers()
         for (unsigned count : {1u, 2u, 3u, 4u, 7u, 8u, 9u, 255u, 256u, 511u, 512u, 65535u})
             for (unsigned dest : {0x100u, 0x7fffu}) cases.push_back({false, screen, occupied, count, dest});
     for (const auto test : cases) {
-        for (auto *m : {&a, &b}) {
+        for (auto *m : {&a, &b, &direct}) {
             auto &c = m->cpu;
             gsp_native_clear();
             gsp_ram = m->ram.data();
@@ -50,19 +52,35 @@ int check_transfers()
             video::Screen screen;
             screen.colors = m->colram.data();
             if (m == &b && !register_palette_queue(sym, error)) return 2;
-            native::set_screen(m == &b && test.screen ? &screen : nullptr);
+            native::set_screen(m != &a && test.screen ? &screen : nullptr);
+            if (m == &direct) {
+                bind_palette_queue({sym, error});
+                std::array<uint32_t, 32> registers;
+                std::copy_n(c.r, registers.size(), registers.begin());
+                const auto status = gsp_get_st(&c);
+                if (test.enqueue) {
+                    const bool queued = queue_palette_transfer(&c, data, test.dest, test.colors);
+                    if (queued != (test.occupied < P::NUMPALT)) return 1;
+                } else {
+                    transfer_pending_palettes(&c);
+                }
+                native::set_screen(nullptr);
+                if (!error.empty() || !std::equal(registers.begin(), registers.end(), c.r) || gsp_get_st(&c) != status)
+                    return 1;
+                continue;
+            }
             const auto entry = sym(test.enqueue ? "pal_set" : "pal_transfer");
             const bool ran = gsp_call(&c, entry);
             native::set_screen(nullptr);
             if (!ran || (m == &b && !gsp_native_find(entry)->calls)) return 2;
         }
-        if (!machine_comparison::same(a, b)) {
+        if (!machine_comparison::same(a, b) || !machine_comparison::same(a, direct, 256, UINT32_MAX, 0)) {
             std::fprintf(stderr, "palette %s slots %u count %u destination %x screen %d status %08x/%08x\n",
                          test.enqueue ? "queue" : "vblank", test.occupied, test.colors, test.dest, test.screen,
                          gsp_get_st(&a.cpu), gsp_get_st(&b.cpu));
             return 1;
         }
     }
-    std::printf("%zu palette queue and vblank transfers matched\n", cases.size());
+    std::printf("%zu palette queue and vblank transfers matched on both C++ entries\n", cases.size());
     return 0;
 }

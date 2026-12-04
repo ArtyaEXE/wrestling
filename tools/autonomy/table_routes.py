@@ -97,7 +97,7 @@ for label, operands in {
 # assembly each time, and legacy fallbacks remain visible in the C++ AST.
 REVIEWED_SOURCES = {
     'game/attract_screens.cpp': 'e7a9e6de67fedea6ccc8eacf58b4397e55e4055c7346c7cc1cc44b4874ada71a',
-    'game/dirq.cpp': '8006e8ac4293186c26f83bd3947e829cf663babd9c715364c9c4bf1ba7b71aec',
+    'game/dirq.cpp': 'e78b9fbe67e6813b6e8de0a25eed3827b9b96adb75acde2ad748fa5560f6224a',
     'game/display.cpp': '39426d051d3e644b2e39d330fc62dc23232d926a509c2a668dc0955c1fb3f87c',
     'game/lockup.cpp': 'b3b671e3c3302ea950ab5ec28d61ce9bb24b4a6526900c983f3a78b19e7388f3',
     'machine/machine.cpp': 'a56d9ce92d9777248086e1765730fa6e6ff10fbc0ebb675446ada2d3c8d6083d',

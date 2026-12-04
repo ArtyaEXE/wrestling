@@ -32,6 +32,9 @@ struct ProcessTask {
 };
 ProcessTask read_process_task(gsp_t *c);
 int sleep_task(gsp_t *c, uint32_t sleeper, uint32_t ticks, uint32_t wake, const ProcessLocals &locals);
+void save_process_word(gsp_t *c, uint32_t value);
+uint32_t restore_process_word(gsp_t *c);
+int resume_original_process(gsp_t *c, uint32_t parent, uint32_t following);
 // Invoke the remaining effect routines with their actor and diagnostic call depth.
 struct ActorFrame {
     ActorFrame(gsp_t *c, uint32_t actor, unsigned slots);

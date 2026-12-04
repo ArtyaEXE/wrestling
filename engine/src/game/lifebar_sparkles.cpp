@@ -116,8 +116,7 @@ int flash(gsp_t *c, uint32_t script, uint32_t back)
 // JSRP ZIP_HIM_ON: back at `back` (resume_end_round_slide).
 int slide(gsp_t *c, uint32_t back)
 {
-    push_process_return(c, back);
-    return start_end_slide(c);
+    return start_end_slide(c, back, {Process(c).base, current_process_locals(c)});
 }
 
 bool right_side(gsp_t *c)  // MOVE A11,A11 / JRNZ: the winner's side 1

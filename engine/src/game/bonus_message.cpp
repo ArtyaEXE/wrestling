@@ -89,11 +89,7 @@ int move_group(gsp_t *c, bool entering)
 {
     auto &r = c->r;
     native::hit(entering ? in : out);
-    const auto target = r[A13] + eq::mproc::PDATA + (entering ? 0x100 : 0x120);
-    r[A0] = gsp_ld(c, target, 1);
-    set_result_flags(c, r[A0]);
-    if (!entering) r[A0] = gsp_sla(c, r[A0], 1);
-    if (!call_cpp<move_message_parts>(c)) return 1;
+    move_bonus_message_group(c, {Process(c).base, current_process_locals(c)}, entering);
     save_local(c, r[A3]);
     return sleep(c, message.sleep, 1, entering ? message.enter_wake : message.exit_wake);
 }

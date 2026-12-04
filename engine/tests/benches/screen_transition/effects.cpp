@@ -12,6 +12,7 @@ bool register_screen_scale(const SymbolLookup &, std::string &);
 bool check_overlay_commands(bool reference);
 bool check_standalone_logo_tables(bool reference);
 bool check_standalone_button_wait(bool reference, bool reverse);
+bool check_standalone_message_motion(bool reference, bool reverse);
 
 namespace {
 using namespace wwf;
@@ -234,7 +235,7 @@ int main(int argc, char **)
         std::fprintf(stderr, "%s failed (%s)\n", route.entry, reference ? "original" : "standalone");
         return 1;
     }
-    if (!check_standalone_button_wait(reference, argc > 1)) return 1;
+    if (!check_standalone_button_wait(reference, argc > 1) || !check_standalone_message_motion(reference, argc > 1)) return 1;
     if constexpr (!reference)
         std::puts("12 scaled draws and seven display routes matched the original without CPU dispatch");
     if constexpr (reference) {

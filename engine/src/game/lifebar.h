@@ -3,6 +3,8 @@
 #include <optional>
 
 namespace wwf::game {
+struct ProcessLocals;
+struct ProcessTask;
 constexpr uint32_t kLifebarNameZ = 203; // LIFEBAR.ASM name_z
 void bind_wrestler_life(const Symbols &s);
 bool init_wrestler_life(gsp_t *c);
@@ -30,7 +32,7 @@ bool start_credit_panel(gsp_t *c);
 bool register_credit_panel(const SymbolLookup &sym, std::string &error);
 bool register_meter_process(const SymbolLookup &sym, std::string &error);
 bool register_meter_watch(const SymbolLookup &sym, std::string &error);
-bool move_message_parts(gsp_t *c);
+void move_bonus_message_group(gsp_t *c, const ProcessTask &task, bool entering);
 bool resume_second_wind(gsp_t *c, uint32_t parent);
 bool register_bonus_message(const SymbolLookup &sym, std::string &error);
 bool register_message_motion(const SymbolLookup &sym, std::string &error);
@@ -71,6 +73,6 @@ bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error);
 void bind_round_result(const Symbols &s);
 std::optional<uint32_t> decide_round(gsp_t *c);
 bool register_round_result(const Symbols &s);
-int start_end_slide(gsp_t *c);  // message_motion.cpp: JSRP ZIP_HIM_ON
+int start_end_slide(gsp_t *c, uint32_t continuation, const ProcessTask &task);
 int look_for_next_round(gsp_t *c);  // lifebar_messages.cpp: JRUC LOOK_FOR_IT
 }

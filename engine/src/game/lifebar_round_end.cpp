@@ -25,7 +25,7 @@
 #include <utility>
 
 namespace wwf::game {
-int start_dufus_messages(gsp_t *c);  // award_dufus.cpp: JSRP show_dufus_messages
+int start_dufus_messages(gsp_t *c, uint32_t continuation, const ProcessTask &task);
 namespace {
 namespace D = eq::display;
 namespace G = eq::game;
@@ -425,8 +425,7 @@ int not_end(gsp_t *c)
     auto &r = c->r;
     native::hit(p_next);
     if (zero(c, r[A14] = word(c, a.rumble))) {
-        push_process_return(c, a.after_dufus);
-        return start_dufus_messages(c);
+        return start_dufus_messages(c, a.after_dufus, {Process(c).base, current_process_locals(c)});
     }
     return between_rounds_wait(c);
 }

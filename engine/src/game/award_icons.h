@@ -16,6 +16,8 @@ bool redeem_streak(gsp_t *c);
 void bind_award_totals(const Symbols &s);
 void bind_award_display_data(const Symbols &s);
 void apply_match_powerups(gsp_t *c);
+struct ActivePowerups { uint32_t left, right, shared; };
+ActivePowerups apply_requested_powerups(gsp_t *c);
 bool register_award_display_data(const SymbolLookup &sym, std::string &error);
 bool register_award_totals(const SymbolLookup &sym, std::string &error);
 bool reset_round_awards(gsp_t *c);

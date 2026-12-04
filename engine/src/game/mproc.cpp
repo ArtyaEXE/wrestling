@@ -666,6 +666,27 @@ int sleep_task(gsp_t *c, uint32_t sleeper, uint32_t ticks, uint32_t wake, const 
     return sleep(c, sleeper, ticks, wake);
 }
 
+// These words retain the original process stack layout in cross-build snapshots.
+void save_process_word(gsp_t *c, uint32_t value)
+{
+    c->r[A12] -= 32;
+    wr_long(c, c->r[A12], value);
+}
+
+uint32_t restore_process_word(gsp_t *c)
+{
+    const auto value = rd_long(c, c->r[A12]);
+    c->r[A12] += 32;
+    return value;
+}
+
+int resume_original_process(gsp_t *c, uint32_t parent, uint32_t following)
+{
+    c->r[A7] = following;
+    c->pc = parent;
+    return 1;
+}
+
 ActorFrame::ActorFrame(gsp_t *c, uint32_t actor, unsigned depth)
     : cpu(c), owner(Process(c).base), slots(depth)
 {

@@ -83,26 +83,34 @@ bool prepare_icon_strip(gsp_t *c)
 }
 
 
+ActivePowerups apply_requested_powerups(gsp_t *c)
+{
+    auto left = rd_long(c, data.requests[0]);
+    auto right = rd_long(c, data.requests[1]);
+    const auto shared = left & right & G::BOTH_P_MASK;
+    left = (left & ~G::BOTH_P_MASK) | shared;
+    right = (right & ~G::BOTH_P_MASK) | shared;
+    wr_long(c, data.requests[0], left);
+    wr_long(c, data.requests[1], right);
+    wr_word(c, data.block, left & G::BLOCKING_OFF ? 0x2020 : 0);
+    wr_word(c, data.combo, left & G::COMBOS_ON);
+    wr_word(c, data.ring_out, left & G::RING_OUTS_ON);
+    wr_word(c, data.no_ring, left & G::NO_RING);
+    wr_word(c, data.hyper, (left & G::HYPER_MATCH_ON) != 0);
+    wr_word(c, data.meters, (left | right) & G::D_METERS_ON);
+    return {left, right, shared};
+}
+
 void apply_match_powerups(gsp_t *c)
 {
+    const auto active = apply_requested_powerups(c);
     auto &r = c->r;
-    r[A9] = gsp_ld(c, data.requests[0], 1);
-    r[A10] = gsp_ld(c, data.requests[1], 1);
-    r[A11] = r[A9] & r[A10] & G::BOTH_P_MASK;
-    r[A9] = (r[A9] & ~G::BOTH_P_MASK) | r[A11];
-    r[A10] = (r[A10] & ~G::BOTH_P_MASK) | r[A11];
-    gsp_st(c, data.requests[0], 1, r[A9]);
-    gsp_st(c, data.requests[1], 1, r[A10]);
-    r[A10] |= r[A9];
-    gsp_st(c, data.block, 0, r[A9] & G::BLOCKING_OFF ? 0x2020 : 0);
-    gsp_st(c, data.combo, 0, r[A9] & G::COMBOS_ON);
-    gsp_st(c, data.ring_out, 0, r[A9] & G::RING_OUTS_ON);
-    gsp_st(c, data.no_ring, 0, r[A9] & G::NO_RING);
-    gsp_st(c, data.hyper, 0, (r[A9] & G::HYPER_MATCH_ON) != 0);
+    r[A9] = active.left;
+    r[A10] = active.left | active.right;
+    r[A11] = active.shared;
     set_result_flags(c, r[A10]);
     r[A8] = r[A10] & G::D_METERS_ON;
     c->z = r[A8] == 0;
-    gsp_st(c, data.meters, 0, r[A8]);
 }
 
 void bind_award_display_data(const Symbols &s)

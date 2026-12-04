@@ -266,27 +266,14 @@ uint32_t add_foreground_sprite(gsp_t *c, uint32_t owner, const SpriteStart &star
     return place_foreground_sprite(c, owner, start, palette);
 }
 
-std::optional<uint32_t> create_foreground_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start)
+namespace {
+std::optional<uint32_t> recover_foreground_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start,
+                                                  std::optional<uint32_t> palette, uint32_t caller, unsigned depth)
 {
-    if (rd_long(c, pool.free)) return add_foreground_sprite(c, owner, start);
-    const ActorFrame actor(c, owner, 0);
-    if (!call_cpp<begin_object>(c, {{A0,start.x}, {A1,start.y}, {A2,start.image}, {A3,start.depth}, {A4,start.flags},
-                                    {A5,start.id}, {A6,start.x_velocity}, {A7,start.y_velocity}}))
-        return std::nullopt;
-    return c->r[A8];
-}
-
-std::optional<uint32_t> add_palette_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start, uint32_t palette,
-                                           uint32_t caller, unsigned depth)
-{
-    if (rd_long(c, pool.free)) {
-        native::hit(supplied_palette);
-        return place_foreground_sprite(c, owner, start, allocate_foreground_palette(c, palette));
-    }
     // The original diagnostic can supply an existing foreground object after exhaustion.
     const ActorFrame actor(c, owner, 0);
     auto &r = c->r;
-    r[B0] = palette;
+    if (palette) r[B0] = *palette;
     r[A0] = start.x;
     r[A1] = start.y;
     r[A2] = start.image;
@@ -298,9 +285,27 @@ std::optional<uint32_t> add_palette_sprite(gsp_t *c, uint32_t owner, const Sprit
     const auto stack = r[SP];
     r[SP] -= (depth - 1) * 32;
     gsp_push(c, caller);
-    if (!begin_palette_object(c)) return std::nullopt;
+    if (!(palette ? begin_palette_object(c) : begin_object(c))) return std::nullopt;
     r[SP] = stack;
     return r[A8];
+}
+} // namespace
+
+std::optional<uint32_t> create_foreground_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start,
+                                                 uint32_t caller, unsigned depth)
+{
+    if (rd_long(c, pool.free)) return add_foreground_sprite(c, owner, start);
+    return recover_foreground_sprite(c, owner, start, std::nullopt, caller, depth);
+}
+
+std::optional<uint32_t> add_palette_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start, uint32_t palette,
+                                           uint32_t caller, unsigned depth)
+{
+    if (rd_long(c, pool.free)) {
+        native::hit(supplied_palette);
+        return place_foreground_sprite(c, owner, start, allocate_foreground_palette(c, palette));
+    }
+    return recover_foreground_sprite(c, owner, start, palette, caller, depth);
 }
 
 namespace {

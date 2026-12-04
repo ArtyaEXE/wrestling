@@ -1,142 +1,198 @@
-// AWARD.ASM: slide the selected player's powerup bars onto the screen.
+#include "game/award_icons.h"
+#include "game/held_controls.h"
+#include "game/lifebar.h"
+#include "game/mproc.h"
 #include "game/objects.h"
 #include "game/player_hints.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
+namespace D = eq::display;
+namespace G = eq::game;
+constexpr auto left_bar = G::TYPVELALWAYS + 0x10;
+constexpr auto right_bar = left_bar + 1;
+constexpr uint32_t travel = 125, speed = 25;
+constexpr auto flags = eq::sys::DMAWNZ | D::M_3D | D::M_SCRNREL;
+
 uint32_t hints[2];
+struct {
+    uint32_t objects, status, finishing, requests, labels, image, blue, red, font;
+    uint32_t show, close, instant, sleep, die, player_entry, bar_wake, bar_return;
+    uint32_t finish_wake, close_wake, hold_wake, input_wake;
+} options;
+
 native::Probe hint_disabled("dufus_msg_off: human"), hint_drone("dufus_msg_off: drone");
-struct { uint32_t objects, sleeper, wake, after_return; } bars;
-constexpr uint32_t left_id = eq::game::TYPVELALWAYS + 0x10, right_id = left_id + 1;
-constexpr uint32_t travel = 125, speed = 25; // PU_LEND_X, PU_BAR_VELOCITY
 native::Probe slide("move_pu_bars_on: a tick"), moved("move_pu_bars_on: matched object"),
               finished("move_pu_bars_on: returned");
-
-struct {
-    uint32_t status, finishing, requests, labels, bar, blue, red, font, close_flag, wait, finish_wake, close_wake, die;
-} options;
 native::Probe inactive("award options: inactive player"), finisher("award options: waiting for finisher"),
               row("award options: bonus row"), visible("award options: waiting to close");
+native::Probe show_enter("show_options"), ignored("show_options: not asked"),
+              flash("show_options: instant combos"), pressed("show_options: a button");
 
-int wait_to_close(gsp_t *c)
+bool is_human(gsp_t *c, uint32_t fighter)
+{
+    return static_cast<int16_t>(gsp_rd(c, fighter + eq::plyr::PLYRNUM, 16)) < 2;
+}
+
+uint32_t hint_flags(gsp_t *c, uint32_t fighter)
+{
+    return hints[gsp_rd(c, fighter + eq::plyr::PLYR_SIDE, 8) != 0];
+}
+
+int wait_to_close(gsp_t *c, const ProcessLocals &saved)
 {
     native::hit(visible);
-    return sleep(c, bars.sleeper, 1, options.close_wake);
+    return sleep_task(c, options.sleep, 1, options.close_wake, saved);
 }
 
-int move_bars(gsp_t *c)
+struct BarSlide {
+    uint32_t side, id, velocity, distance;
+    ProcessLocals saved() const { return {side, id, velocity, distance}; }
+};
+
+int slide_bars(gsp_t *c, const BarSlide &bars)
 {
     native::hit(slide);
-    auto slot = rd_long(c, bars.objects);
-    while (slot) {
-        c->r[A1] = rd_word(c, slot + eq::display::OID);
-        if (!gsp_sub(c, c->r[A1], c->r[A9], 0)) {
-            native::hit(moved);
-            const auto position = slot + eq::display::OXPOS;
-            c->r[A1] = gsp_add(c, rd_word(c, position), c->r[A10], 0);
-            wr_word(c, position, c->r[A1]);
-        }
-        slot = rd_long(c, slot);
+    for (auto object = rd_long(c, options.objects); object; object = rd_long(c, object)) {
+        if (rd_word(c, object + D::OID) != bars.id) continue;
+        native::hit(moved);
+        const auto x = object + D::OXPOS;
+        wr_word(c, x, rd_word(c, x) + bars.velocity);
     }
-    c->r[A14] = 0;
-    GSP_NZ(c, 0);
-    c->v = 0;
-    return sleep(c, bars.sleeper, 1, bars.wake);
+    return sleep_task(c, options.sleep, 1, options.bar_wake, bars.saved());
 }
 
-int start_bars(gsp_t *c)
+int start_bars(gsp_t *c, const ProcessLocals &parent)
 {
-    // PUSHP: these four locals survive all five sleeps of the JSRP call.
-    for (auto reg : {A8, A9, A10, A11}) {
-        c->r[A12] -= 32;
-        wr_long(c, c->r[A12], c->r[reg]);
-    }
-    c->r[A11] = travel;
-    const bool right = c->r[A8] != 0;
-    c->r[A9] = right ? right_id : left_id;
-    c->r[A10] = right ? gsp_sub(c, 0, speed, 0) : speed;
-    return move_bars(c);
+    // PUSHP order is part of the snapshot format while the original bar wake is active.
+    for (auto word : {parent.a8, parent.a9, parent.a10, parent.a11}) save_process_word(c, word);
+    const bool right = parent.a8 != 0;
+    return slide_bars(c, {parent.a8, right ? right_bar : left_bar, right ? 0u - speed : speed, travel});
 }
 
 int resume_bars(gsp_t *c)
 {
-    c->r[A11] = gsp_sub(c, c->r[A11], speed, 0);
-    if (c->r[A11]) return move_bars(c);
+    const auto saved = read_process_task(c).locals;
+    const BarSlide bars{saved.a8, saved.a9, saved.a10, saved.a11 - speed};
+    if (bars.distance) return slide_bars(c, bars);
     native::hit(finished);
-    for (auto reg : {A11, A10, A9, A8}) {
-        c->r[reg] = rd_long(c, c->r[A12]);
-        c->r[A12] += 32;
-    }
-    c->pc = rd_long(c, c->r[A12]);
-    c->r[A12] += 32;
-    c->r[A7] = bars.after_return; // EXGPC in RETP
-    return c->pc == options.wait ? wait_to_close(c) : 1;
+    const auto y = restore_process_word(c), choice = restore_process_word(c);
+    const auto request = restore_process_word(c), side = restore_process_word(c);
+    const ProcessLocals parent{side, request, choice, y};
+    const auto continuation = restore_process_word(c);
+    if (continuation == options.bar_return) return wait_to_close(c, parent);
+    publish_process_locals(c, parent);
+    return resume_original_process(c, continuation, options.player_entry);
 }
 
-bool make_bonus_sprite(gsp_t *c, bool text)
+bool add_bonus_row(gsp_t *c, uint32_t owner, bool right, uint32_t option, uint32_t y)
 {
-    const bool right = c->r[A8] != 0;
-    const auto x = text ? (right ? 400 + travel / 2 : 0u - travel / 2) : (right ? 399u : 0u);
-    c->r[A0] = x << 16;
-    c->r[A1] = c->r[A11];
-    c->r[A2] = text ? rd_long(c, options.labels + 32*c->r[A10]) : options.bar;
-    c->r[A3] = text ? 0x1810 : 0x1800;
-    c->r[A4] = eq::sys::DMAWNZ | eq::display::M_3D | eq::display::M_SCRNREL;
-    if (!text && !right) c->r[A4] |= eq::display::M_FLIPH;
-    c->r[A5] = right ? right_id : left_id;
-    c->r[A6] = c->r[A7] = 0;
-    c->r[B0] = text ? options.font : (right ? options.red : options.blue); // BEGINOBJP palette
-    gsp_push(c, c->r[A8]);
-    if (!call_cpp<begin_palette_object>(c)) return false;
-    c->r[A8] = gsp_pop(c);
-    GSP_NZ(c, c->r[A8]);
-    c->v = 0;
-    return true;
+    const auto id = right ? right_bar : left_bar;
+    const auto bar_flags = flags | (right ? 0 : D::M_FLIPH);
+    const auto palette = right ? options.red : options.blue;
+    const SpriteStart bar{options.image, bar_flags, id, (right ? 399u : 0u) << 16, y, 0x1800, 0, 0};
+    if (!add_palette_sprite(c, owner, bar, palette, kGspBack, 2)) return false;
+    const auto x = right ? 400 + travel / 2 : 0u - travel / 2;
+    const auto label = rd_long(c, options.labels + 32 * option);
+    const SpriteStart text{label, flags, id, x << 16, y, 0x1810, 0, 0};
+    return bool(add_palette_sprite(c, owner, text, options.font, kGspBack, 2));
 }
 
-int finish_move_check(gsp_t *c)
+int prepare_player_options(gsp_t *c, uint32_t owner, ProcessLocals saved)
 {
-    c->r[A14] = rd_word(c, options.finishing);
-    GSP_NZ(c, c->r[A14]);
-    c->v = 0;
-    if (c->r[A14]) {
+    if (rd_word(c, options.finishing)) {
         native::hit(finisher);
-        return sleep(c, bars.sleeper, 10, options.finish_wake);
+        return sleep_task(c, options.sleep, 10, options.finish_wake, saved);
     }
-    c->r[A11] = 210u << 16;
-    c->r[A9] = rd_long(c, options.requests + 32*c->r[A8]);
-    for (c->r[A10] = eq::game::NUM_POWERUPS - 1; static_cast<int32_t>(c->r[A10]) >= 0; --c->r[A10]) {
-        if (!(c->r[A9] & (1u << c->r[A10]))) continue;
+    const auto request = rd_long(c, options.requests + 32 * saved.a8);
+    auto y = 210u << 16;
+    for (unsigned index = G::NUM_POWERUPS; index; --index) {
+        const auto option = index - 1;
+        if (!(request & (1u << option))) continue;
         native::hit(row);
-        if (!make_bonus_sprite(c, false) || !make_bonus_sprite(c, true)) return 1;
-        c->r[A11] -= 15u << 16;
+        if (!add_bonus_row(c, owner, saved.a8 != 0, option, y)) return 1;
+        y -= 15u << 16;
     }
-    // JSRP move_pu_bars_on: its return is saved on the process stack throughout the slide.
-    c->r[A7] = options.wait;
-    c->c = 0;
-    c->r[A12] -= 32;
-    wr_long(c, c->r[A12], c->r[A7]);
-    return start_bars(c);
+    save_process_word(c, options.bar_return);
+    return start_bars(c, {saved.a8, request, UINT32_MAX, y});
 }
 
-int start_options(gsp_t *c)
+int start_player_options(gsp_t *c)
 {
-    c->r[A9] = rd_word(c, options.status);
-    GSP_NZ(c, c->r[A9]);
-    c->v = 0;
-    c->z = !(c->r[A9] & (1u << (c->r[A8] & 31)));
-    if (!c->z) return finish_move_check(c);
+    auto [owner, saved] = read_process_task(c);
+    saved.a9 = rd_word(c, options.status);
+    if (saved.a9 & (1u << (saved.a8 & 31))) return prepare_player_options(c, owner, saved);
     native::hit(inactive);
     return die(c, options.die);
 }
 
-int check_close(gsp_t *c)
+int show_options(gsp_t *c)
 {
-    c->r[A14] = rd_word(c, options.close_flag);
-    GSP_NZ(c, c->r[A14]);
-    c->v = 0;
-    return c->z ? wait_to_close(c) : die(c, options.die);
+    auto [owner, saved] = read_process_task(c);
+    if (!rd_word(c, options.show)) {
+        native::hit(ignored);
+        return die(c, options.die);
+    }
+    native::hit(show_enter);
+    const auto powerups = apply_requested_powerups(c);
+    saved = {0, powerups.left, powerups.left | powerups.right, powerups.shared};
+    wr_word(c, options.close, 0);
+    for (uint32_t side : {0u, 1u}) {
+        saved.a8 = side;
+        if (!spawn_process(c, owner, 0, options.player_entry, saved) &&
+            !create_child_with_diagnostics(c, owner, 0, options.player_entry, saved, 0)) return 1;
+    }
+    if (rd_word(c, options.instant)) {
+        native::hit(flash);
+        for (uint32_t side : {0u, 1u}) {
+            saved.a10 = side;
+            if (!flash_player_meter(c, owner, side, powerups.shared)) return 1;
+        }
+    }
+    return sleep_task(c, options.sleep, D::TSEC, options.hold_wake, saved);
+}
+
+int wait_options(gsp_t *c, const ProcessLocals &saved)
+{
+    return sleep_task(c, options.sleep, 1, options.input_wake, saved);
+}
+
+int begin_options_input(gsp_t *c)
+{
+    auto saved = read_process_task(c).locals;
+    saved.a9 = D::TSEC * 2;
+    return wait_options(c, saved);
+}
+
+int finish_options(gsp_t *c)
+{
+    auto saved = read_process_task(c).locals;
+    if (poll_held_controls(c, HeldControls::active_buttons)) native::hit(pressed);
+    else if (--saved.a9) return wait_options(c, saved);
+    wr_word(c, options.close, 1);
+    delete_objects_by_id(c, right_bar);
+    delete_objects_by_id(c, left_bar);
+    wr_word(c, options.show, 0);
+    return die(c, options.die);
+}
+
+int disable_hint_entry(gsp_t *c)
+{
+    const auto fighter = Process(c).base;
+    auto &r = c->r;
+    gsp_sub(c, rd_word(c, fighter + eq::plyr::PLYRNUM), 2, 0);
+    if (c->n ^ c->v) {
+        native::hit(hint_disabled);
+        r[A1] = gsp_sub(c, r[A1], 1, 0);
+        const auto address = hint_flags(c, fighter);
+        const auto prior = rd_long(c, address);
+        set_result_flags(c, prior);
+        const auto remaining = prior & ~gsp_sll(c, 1, r[A1] & 31);
+        c->z = remaining == 0;
+        wr_long(c, address, remaining);
+    } else native::hit(hint_drone);
+    return returns(c);
 }
 } // namespace
 
@@ -146,68 +202,59 @@ void bind_player_hints(const Symbols &s)
     hints[1] = s("p2dufus_msg_flags");
 }
 
-bool disable_player_hint(gsp_t *c)
-{
-    auto &r = c->r;
-    for (int reg : {A0,A2,A3}) gsp_push(c,c->r[reg]);
-    gsp_sub(c, rd_word(c, r[A13] + eq::plyr::PLYRNUM), 2, 0);
-    if (c->n ^ c->v) {
-        native::hit(hint_disabled);
-        const auto side = gsp_rd(c, r[A13] + eq::plyr::PLYR_SIDE, 8) != 0;
-        r[A1] = gsp_sub(c, r[A1], 1, 0);
-        const auto flags = gsp_ld(c, hints[side], 1);
-        set_result_flags(c,flags);
-        const auto bit = gsp_sll(c, 1, r[A1] & 31);
-        const auto active = flags & ~bit;
-        c->z = active == 0;
-        gsp_st(c, hints[side], 1, active);
-    } else native::hit(hint_drone);
-    for (int reg : {A3,A2,A0}) c->r[reg]=gsp_pop(c);
-    return true;
-}
-
 void disable_fighter_hint(gsp_t *c, uint32_t fighter, unsigned hint)
 {
-    if (static_cast<int16_t>(gsp_rd(c, fighter + eq::plyr::PLYRNUM, 16)) >= 2) {
+    if (!is_human(c, fighter)) {
         native::hit(hint_drone);
         return;
     }
     native::hit(hint_disabled);
-    const auto side = gsp_rd(c, fighter + eq::plyr::PLYR_SIDE, 8) != 0;
-    const auto bit = 1u << ((hint - 1) & 31);
-    wr_long(c, hints[side], rd_long(c, hints[side]) & ~bit);
+    const auto address = hint_flags(c, fighter);
+    wr_long(c, address, rd_long(c, address) & ~(1u << ((hint - 1) & 31)));
 }
 
-bool reset_player_hints(gsp_t *c)
+void reset_fighter_hints(gsp_t *c, unsigned side)
 {
-    auto &r = c->r;
-    save_register(c, r[A0]);
-    save_register(c, r[A1]);
-    gsp_st(c, hints[r[A0] != 0], 1, 0xf);
-    r[A1] = restore_register(c);
-    r[A0] = restore_register(c);
-    return true;
+    wr_long(c, hints[side != 0], 0xf);
 }
 
 bool register_award_options(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_object_lists(s);
+    bind_process_lists(s);
     bind_player_hints(s);
-    options = {s("PSTATUS"), s("in_finish_move"), s("p1powerup_request"), s("pu_bar_text"), s("BONUSBAR"),
-               s("DPLT_B_P"), s("DPLT_R_P"), s("WINFONT"), s("show_options_die"), s("__blk526#wait_die"),
-               s("AWARD::fini_wait.wake"), s("AWARD::__blk526.wait_die.wake"), s("SUCIDE")};
-    bars = {s("OBJLST"), s("PRCSLP"), s("AWARD::__blk520.list_end.wake"), s("show_player_options")};
-    const auto start = s("move_pu_bars_on"), disable = s("dufus_msg_off"), reset = s("reset_dufus_msgs");
+    bind_held_controls(s);
+    bind_combo_counter(s);
+    bind_award_display_data(s);
+    options = {s("OBJLST"), s("PSTATUS"), s("in_finish_move"), s("p1powerup_request"), s("pu_bar_text"),
+               s("BONUSBAR"), s("DPLT_B_P"), s("DPLT_R_P"), s("WINFONT"), s("do_show_options"), s("show_options_die"),
+               s("instant_combos_on"), s("PRCSLP"), s("SUCIDE"), s("show_player_options"),
+               s("AWARD::__blk520.list_end.wake"), s("__blk526#wait_die"), s("AWARD::fini_wait.wake"),
+               s("AWARD::__blk526.wait_die.wake"), s("AWARD::__blk510.no.wake"), s("AWARD::__blk510.show_opt_wait.wake")};
+    const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("dufus_msg_off"), disable_hint_entry},
+        {s("reset_dufus_msgs"), [](gsp_t *c) {
+            reset_fighter_hints(c, c->r[A0]);
+            set_result_flags(c, c->r[A0]);
+            return returns(c);
+        }},
+        {s("show_options"), show_options}, {options.hold_wake, begin_options_input}, {options.input_wake, finish_options},
+        {options.player_entry, start_player_options},
+        {options.finish_wake, [](gsp_t *c) {
+            const auto [owner, saved] = read_process_task(c);
+            return prepare_player_options(c, owner, saved);
+        }},
+        {options.close_wake, [](gsp_t *c) {
+            return rd_word(c, options.close) ? die(c, options.die) : wait_to_close(c, read_process_task(c).locals);
+        }},
+        {s("move_pu_bars_on"), [](gsp_t *c) { return start_bars(c, read_process_task(c).locals); }},
+        {options.bar_wake, resume_bars},
+    };
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(disable, [](gsp_t *c){ disable_player_hint(c); return returns(c); }, "dufus_msg_off") ||
-        !gsp_native_register_entry(reset, [](gsp_t *c){ reset_player_hints(c); return returns(c); }, "reset_dufus_msgs") ||
-        !gsp_native_register_entry(bars.after_return, start_options, "show_player_options") ||
-        !gsp_native_register_entry(options.finish_wake, finish_move_check, "show_player_options: finisher") ||
-        !gsp_native_register_entry(options.close_wake, check_close, "show_player_options: wait") ||
-        !gsp_native_register_entry(start, start_bars, "move_pu_bars_on") ||
-        !gsp_native_register_entry(bars.wake, resume_bars, "move_pu_bars_on: wake")) {
-        error = "cannot register powerup bars";
+    for (const auto &[address, entry] : entries) {
+        if (gsp_native_register_entry(address, entry, "powerup options")) continue;
+        error = "cannot register powerup options";
         return false;
     }
     return true;

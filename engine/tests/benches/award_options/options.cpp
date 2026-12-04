@@ -35,7 +35,7 @@ int check_flash_on_entry(machine::Machine &original, machine::Machine &port, std
                         instant ? eq::game::COMBOS_ON : 0);
                 wr_word(&c, flags + side * 16, (flashing >> side) & 1u);
             }
-            if (m == &port && (!register_award_dufus(sym, error) || !register_award_display_data(sym, error))) return 2;
+            if (m == &port && (!register_award_options(sym, error) || !register_award_display_data(sym, error))) return 2;
             if (!gsp_native_register(sym("PRCSLP"), 1, paused, "pause")) return 2;
             const auto entry = sym("show_options");
             if (!gsp_run_until(&c, entry, kGspBack) || next != sym("AWARD::__blk510.no.wake")) return 1;

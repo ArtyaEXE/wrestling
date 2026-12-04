@@ -107,7 +107,7 @@ REVIEWED_SOURCES = {
     'game/crowd_animation.cpp': 'ac20c609e84ae785c27ee4db5b3e7f0d54218bc23105fc5037b78fa6a115cacb',
     'machine/player_arena_effects.cpp': 'ff1d67e127f3317a066806dcd9161d5972f458fa620808fdab7b125881976a74',
     'game/walk.cpp': '75ecc5cdc896e530ca441496e4dfa28840eae51a17d9330a0350d55ebec24684',
-    'game/cabinet_input.cpp': '540535cefc34f6db994dd648613f92a34a36ec75fea3c741811f0ae499dd9eb6',
+    'game/cabinet_input.cpp': 'a81316f14ab7baf2ff0067919be2cb8798b5714bee53332f382b8d1e97396c36',
     'game/particle_animation.cpp': 'ea9e646f27308eb1c83b7f60d01a49fe6fcc4f1920afdddd1a227cc84132765a',
     'game/sound_tick.cpp': '74f55c9e28221036fbf2871e9f42ae677c814f4ed950c61cbc1e71b3c9795958',
     'game/crowd_tracks.cpp': '2245658aa05f0e01462f272e46cc8ac3604d275ee9e77240d9f191927e30111b',

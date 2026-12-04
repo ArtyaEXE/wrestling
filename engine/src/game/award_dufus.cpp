@@ -42,8 +42,6 @@ native::Probe p_bonus("show_bonus_icons"), p_bonus_reset("show_bonus_icons: no w
     p_box("display_dufus_message: a box"), p_box_none("display_dufus_message: not shown"),
     p_box_flash("display_dufus_message: full size");
 
-int sleep_ticks(gsp_t *c, uint32_t ticks, uint32_t wake) { return sleep(c, a.prcslp, ticks, wake); }  // SLEEPK
-
 bool zero(gsp_t *c, uint32_t value)
 {
     set_result_flags(c, value);
@@ -51,10 +49,10 @@ bool zero(gsp_t *c, uint32_t value)
 }
 
 // CALLA BEGINOBJ(P) / DELOBJ with the original's return on the stack (they log their caller).
-bool made(gsp_t *c, uint32_t back, bool palette = false)
+bool made(gsp_t *c, uint32_t back)
 {
     gsp_push(c, back);
-    const bool ok = palette ? begin_palette_object(c) : begin_object(c);
+    const bool ok = begin_object(c);
     gsp_pop(c);
     return ok;
 }
@@ -215,315 +213,196 @@ void suspend_all(gsp_t *c)
     }
 }
 
-// show_dufus_messages (JSRP'd between rounds): both players' next box (message 1), after any finishing move.
-int dufus_wait_finish(gsp_t *c)
+void postpone_game_tasks(gsp_t *c)
 {
-    auto &r = c->r;
-    if (!zero(c, r[A14] = rd_word(c, a.finishing))) {
-        native::hit(p_finishing);
-        return sleep_ticks(c, 10, a.finish_wake);
+    for (auto slot = rd_long(c, a.active); slot; slot = rd_long(c, slot)) {
+        if (rd_word(c, slot + M::PROCID) & 0xc000u) continue;
+        const auto counter = slot + M::PTIME;
+        wr_word(c, counter, rd_word(c, counter) + 1);
     }
-    r[A10] = 1;
-    if (!create(c, G::AWARD_PID, a.display)) return 1;
-    r[A10] = 1;
-    r[A9] = 1;
-    if (!create(c, G::AWARD_PID, a.display)) return 1;
-    return sleep_ticks(c, 15, a.created_wake);
 }
 
-int show_dufus(gsp_t *c)
+bool launch_hint(gsp_t *c, uint32_t owner, uint32_t id, uint32_t entry, const ProcessLocals &locals)
 {
-    auto &r = c->r;
-    native::hit(p_dufus);
-    for (int reg : {A9, A10}) {
-        r[A12] -= c->fs[1];
-        gsp_st(c, r[A12], 1, r[reg]);
+    return spawn_process(c, owner, id, entry, locals) ||
+           create_child_with_diagnostics(c, owner, id, entry, locals, 0);
+}
+
+int dufus_wait_finish(gsp_t *c, ProcessTask task)
+{
+    if (rd_word(c, a.finishing)) {
+        native::hit(p_finishing);
+        return sleep_task(c, a.prcslp, 10, a.finish_wake, task.locals);
     }
-    r[A9] = 0;
-    c->z = 1;
+    task.locals.a10 = 1;
+    if (!launch_hint(c, task.slot, G::AWARD_PID, a.display, task.locals)) return 1;
+    task.locals.a9 = 1;
+    if (!launch_hint(c, task.slot, G::AWARD_PID, a.display, task.locals)) return 1;
+    return sleep_task(c, a.prcslp, 15, a.created_wake, task.locals);
+}
+
+int show_dufus(gsp_t *c, ProcessTask task)
+{
+    native::hit(p_dufus);
+    save_process_word(c, task.locals.a9);
+    save_process_word(c, task.locals.a10);
+    task.locals.a9 = 0;
     wr_long(c, a.ok_to_die, 0);
     wr_long(c, a.boxes_on, 0);
-    return dufus_wait_finish(c);
+    return dufus_wait_finish(c, task);
 }
 
-// PULLP a9,a10 / RETP.
 int dufus_shown(gsp_t *c)
 {
-    auto &r = c->r;
-    for (int reg : {A10, A9}) {
-        r[reg] = gsp_ld(c, r[A12], 1);
-        r[A12] += c->fs[1];
-    }
-    const auto parent = rd_long(c, r[A12]);
-    r[A12] += 32;
-    r[A7] = a.after_retp;
-    if (resume_round_end(c, parent)) return 1;
-    c->pc = parent;
-    return 1;
+    auto saved = read_process_task(c).locals;
+    saved.a10 = restore_process_word(c);
+    saved.a9 = restore_process_word(c);
+    publish_process_locals(c, saved);
+    const auto continuation = restore_process_word(c);
+    if (resume_round_end(c, continuation)) return 1;
+    return resume_original_process(c, continuation, a.after_retp);
 }
 
-// dufus_msg_on (process; a9 the message, a10 the wrestler): his box, if he is human, has not won 3 in a row and has
-// the message on; everything else held still 1 to 3 seconds (a button ends it after the first).
 int dufus_on(gsp_t *c)
 {
-    auto &r = c->r;
-    r[A8] = rd_word(c, r[A10] + P::PLYRNUM);
-    gsp_sub(c, r[A8], 2, 0);
-    if (!(c->n ^ c->v)) return die(c, a.sucide);
-    r[A14] = rd_long(c, a.flags[0]);
-    r[A11] = a.streaks[0];
-    r[A8] = gsp_rd(c, r[A10] + P::PLYRNUM, 8);
-    r[A8] = (r[A8] & 0x80) ? (r[A8] | 0xFFFFFF00u) : r[A8];  // MOVB: sign extended
-    if (!zero(c, r[A8])) {
-        r[A14] = rd_long(c, a.flags[1]);
-        r[A11] = a.streaks[1];
-    }
-    r[A11] = rd_word(c, r[A11]);
-    gsp_sub(c, r[A11], 3, 0);
-    if (!(c->n ^ c->v)) return die(c, a.sucide);
-    r[A10] = r[A9];
-    r[A9] = r[A8];
-    r[A11] = gsp_sub(c, r[A10], 1, 0);
-    r[A8] = gsp_sll(c, 1, r[A11] & 31);
-    r[A14] &= r[A8];
-    if (zero(c, r[A14])) {
+    auto [owner, saved] = read_process_task(c);
+    const auto player_number = saved.a10 + P::PLYRNUM;
+    if (static_cast<int16_t>(gsp_rd(c, player_number, 16)) >= 2) return die(c, a.sucide);
+    const auto player = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(gsp_rd(c, player_number, 8))));
+    const bool right = player != 0;
+    if (static_cast<int16_t>(rd_word(c, a.streaks[right])) >= 3) return die(c, a.sucide);
+    const auto message = saved.a9, index = message - 1;
+    if (!(rd_long(c, a.flags[right]) & (1u << (index & 31)))) {
         native::hit(p_on_off);
         return die(c, a.sucide);
     }
     native::hit(p_on);
-    r[A8] = 0;
-    c->z = 1;
     wr_long(c, a.ok_to_die, 0);
-    if (!create(c, 0x4000 | G::AWARD_PID, a.display)) return 1;
-    set_result_flags(c, r[A10] = D::TSEC);
-    return sleep_ticks(c, 1, a.min_wake);
+    const ProcessLocals display{0, player, message, index};
+    if (!launch_hint(c, owner, 0x4000 | G::AWARD_PID, a.display, display)) return 1;
+    return sleep_task(c, a.prcslp, 1, a.min_wake, {0, player, D::TSEC, index});
 }
 
 int dufus_min(gsp_t *c)
 {
-    auto &r = c->r;
-    {
-        const Frame f(c);
-        suspend_all(c);
-    }
-    if (--r[A10]) return sleep_ticks(c, 1, a.min_wake);
-    set_result_flags(c, r[A10] = D::TSEC * 2);
-    return sleep_ticks(c, 1, a.wait_wake);
+    auto saved = read_process_task(c).locals;
+    postpone_game_tasks(c);
+    if (--saved.a10) return sleep_task(c, a.prcslp, 1, a.min_wake, saved);
+    saved.a10 = D::TSEC * 2;
+    return sleep_task(c, a.prcslp, 1, a.wait_wake, saved);
 }
 
 int dufus_more(gsp_t *c)
 {
-    auto &r = c->r;
-    {
-        const Frame f(c);
-        suspend_all(c);
-    }
-    poll_held_controls(c, HeldControls::active_buttons);
-    if (!c->z) native::hit(p_on_abort);
-    else if (--r[A10]) return sleep_ticks(c, 1, a.wait_wake);
-    r[A9] = 1;
+    auto saved = read_process_task(c).locals;
+    postpone_game_tasks(c);
+    if (poll_held_controls(c, HeldControls::active_buttons)) native::hit(p_on_abort);
+    else if (--saved.a10) return sleep_task(c, a.prcslp, 1, a.wait_wake, saved);
     wr_long(c, a.ok_to_die, 1);
     return die(c, a.sucide);
 }
 
-// #adjust_tl (a9 the player, a11 the objects, a2 the scale): text and box placed so the box ends at its corner.
-void adjust_corner(gsp_t *c)
+struct HintZoom {
+    uint32_t scale, step;
+};
+
+void adjust_corner(gsp_t *c, uint32_t side, uint32_t list, uint32_t scale)
 {
-    auto &r = c->r;
-    const Saved<A2, A7, A10> keep(c);
-    r[A2] = gsp_srl(c, r[A2], 8);
-    r[A2] &= ~0xFFu;
-    c->z = r[A2] == 0;
-    r[A14] = rd_long(c, r[A11] + 32);
-    r[A3] = rd_long(c, r[A14] + D::OIMG);
-    for (const bool vertical : {false, true}) {
-        const auto size = rd_word(c, r[A3] + (vertical ? 16 : 0)) << 15;
-        const auto scaled = unsigned_quotient(size, r[A2]).value;
-        r[A10] = vertical ? kBoxY : zero(c, r[A9]) ? kBoxLeft : kBoxRight;
-        r[A10] = gsp_sub(c, r[A10], scaled, 0);
-        const auto field = vertical ? D::OYPOS : D::OXPOS;
-        if (vertical) r[A14] = rd_long(c, r[A11] + 32);
-        wr_word(c, r[A14] + field, r[A10]);
-        r[A14] = rd_long(c, r[A11]);
-        wr_word(c, r[A14] + field, r[A10]);
+    const auto text = rd_long(c, list), box = rd_long(c, list + 32);
+    const auto image = rd_long(c, box + D::OIMG);
+    const auto divisor = (scale >> 8) & ~0xffu;
+    const auto width = unsigned_quotient(rd_word(c, image) << 15, divisor).value;
+    const auto height = unsigned_quotient(rd_word(c, image + 16) << 15, divisor).value;
+    const auto x = (side ? kBoxRight : kBoxLeft) - width;
+    const auto y = kBoxY - height;
+    for (auto sprite : {box, text}) {
+        wr_word(c, sprite + D::OXPOS, x);
+        wr_word(c, sprite + D::OYPOS, y);
     }
 }
 
-// PUSHP a2,a3,a8 (MMTM A12) / #adjust_tl / SLEEPK 1.
-int zoom_tick(gsp_t *c)
+int zoom_tick(gsp_t *c, const ProcessLocals &saved, const HintZoom &zoom)
 {
-    auto &r = c->r;
-    for (int reg : {A8, A3, A2}) {
-        r[A12] -= 32;
-        wr_long(c, r[A12], r[reg]);
-    }
-    {
-        const Frame f(c);
-        adjust_corner(c);
-    }
-    return sleep_ticks(c, 1, a.zoom_wake);
+    save_process_word(c, zoom.scale);
+    save_process_word(c, zoom.step);
+    save_process_word(c, saved.a8);
+    adjust_corner(c, saved.a9, saved.a11, zoom.scale);
+    return sleep_task(c, a.prcslp, 1, a.zoom_wake, saved);
 }
 
-// display_dufus_message (process; a9 the player, a10 the message 1-3): the message's box zooms in from small, flashes
-// twice and stays until award_ok_to_die; the message is then off for him.
 int display_dufus(gsp_t *c)
 {
-    auto &r = c->r;
-    r[A14] = rd_word(c, a.pstatus);
-    const unsigned p = !zero(c, r[A9]);
-    r[A0] = rd_word(c, a.streaks[p]);
-    gsp_sub(c, r[A0], p ? 3 : 4, 0);
-    if (!(c->n ^ c->v)) {
-        native::hit(p_box_none);
-        return die(c, a.sucide);
-    }
-    r[A1] = a.flags[p];
-    r[A0] = pos(p ? kBoxRight : kBoxLeft);
-    r[A11] = a.objects[p];
-    if (!((r[A14] >> (r[A9] & 31)) & 1)) {
-        c->z = 1;
-        native::hit(p_box_none);
-        return die(c, a.sucide);
-    }
-    r[A2] = rd_long(c, r[A1]);
-    r[A3] = 1;
-    r[A10] = gsp_sub(c, r[A10], 1, 0);
-    r[A8] = r[A10];
-    r[A3] = gsp_sll(c, r[A3], r[A10] & 31);
-    r[A10] = r[A2];
-    r[A2] &= r[A3];
-    if (zero(c, r[A2])) {
+    auto [owner, saved] = read_process_task(c);
+    const bool right = saved.a9 != 0;
+    const auto streak = static_cast<int16_t>(rd_word(c, a.streaks[right]));
+    const auto index = saved.a10 - 1, bit = 1u << (index & 31);
+    const auto hints = rd_long(c, a.flags[right]);
+    if (streak >= (right ? 3 : 4) || !(rd_word(c, a.pstatus) & (1u << (saved.a9 & 31))) || !(hints & bit)) {
         native::hit(p_box_none);
         return die(c, a.sucide);
     }
     native::hit(p_box);
-    r[A10] &= ~r[A3];
-    c->z = r[A10] == 0;
-    wr_long(c, r[A1], r[A10]);
-    r[A3] = gsp_add(c, gsp_sll(c, r[A8], 5), a.messages, 0);
-    r[A2] = 1;
+    saved.a10 = hints & ~bit;
+    wr_long(c, a.flags[right], saved.a10);
     wr_long(c, a.boxes_on, 1);
-    r[A2] = rd_long(c, r[A3]);
-    r[A1] = pos(kBoxY);
-    r[A3] = 0x2000;
-    r[A4] = S::DMAWNZ | D::M_3D | D::M_SCRNREL;
-    r[A5] = G::CLSNEUT;
-    r[A6] = r[A7] = 0;
-    c->z = 1;
-    {
-        const Saved<A0, A1> keep(c);
-        if (!made(c, a.text_made)) return 1;
-    }
-    wr_long(c, r[A11], r[A8]);
-    r[A2] = 0x05000500u;
-    wr_long(c, r[A8] + D::OSCALE, r[A2]);
-    r[A2] = a.box;
-    r[A3] = gsp_sub(c, r[A3], 0x10, 0);
-    r[B0] = a.palettes[0];
-    if (!zero(c, r[A9])) r[B0] = a.palettes[1];
-    if (!made(c, a.box_made, true)) return 1;
-    wr_long(c, r[A11] + 32, r[A8]);
-    r[A2] = 0x05000500u;
-    wr_long(c, r[A8] + D::OSCALE, r[A2]);
-    r[A3] = 0x02000200u;
-    return zoom_tick(c);
+    saved.a11 = a.objects[right];
+
+    const auto image = rd_long(c, a.messages + 32 * index);
+    const auto x = pos(right ? kBoxRight : kBoxLeft), y = pos(kBoxY);
+    constexpr auto flags = S::DMAWNZ | D::M_3D | D::M_SCRNREL;
+    constexpr uint32_t scale = 0x05000500u;
+    const auto text = create_foreground_sprite(c, owner, {image, flags, G::CLSNEUT, x, y, 0x2000, 0, 0},
+                                               a.text_made, 3);
+    if (!text) return 1;
+    wr_long(c, saved.a11, *text);
+    wr_long(c, *text + D::OSCALE, scale);
+    const auto box = add_palette_sprite(c, owner, {a.box, flags, G::CLSNEUT, x, y, 0x1ff0, 0, 0},
+                                        a.palettes[right], a.box_made);
+    if (!box) return 1;
+    wr_long(c, saved.a11 + 32, *box);
+    wr_long(c, *box + D::OSCALE, scale);
+    saved.a8 = *box;
+    return zoom_tick(c, saved, {scale, 0x02000200u});
 }
 
 int dufus_zoom(gsp_t *c)
 {
-    auto &r = c->r;
-    for (int reg : {A2, A3, A8}) {
-        r[reg] = rd_long(c, r[A12]);
-        r[A12] += 32;
-    }
-    if (!gsp_sub(c, r[A2], 0x01000100u, 0)) {
+    auto [owner, saved] = read_process_task(c);
+    auto box = restore_process_word(c);
+    const auto step = restore_process_word(c);
+    auto scale = restore_process_word(c);
+    // Older C++ snapshots stored the scale and box in the opposite order.
+    if (box != saved.a8 && scale == saved.a8) std::swap(box, scale);
+    saved.a8 = box;
+    HintZoom zoom{scale, step};
+    if (zoom.scale == 0x01000100u) {
         native::hit(p_box_flash);
-        if (!call_cpp<play_sound_effect>(c, {{A0, 0xAA}})) return 1;  // BOX_OUT_SOUND
-        r[A8] = rd_long(c, r[A11] + 32);
-        r[A9] = 0x0101;
-        if (!create(c, 0x4000 | G::AWARD_PID, a.flash)) return 1;
-        return sleep_ticks(c, 5, a.flash_wake[0]);
+        if (!play_task_sound(c, 0xAA)) return 1; // BOX_OUT_SOUND
+        saved.a8 = rd_long(c, saved.a11 + 32);
+        saved.a9 = 0x0101;
+        if (!launch_hint(c, owner, 0x4000 | G::AWARD_PID, a.flash, saved)) return 1;
+        return sleep_task(c, a.prcslp, 5, a.flash_wake[0], saved);
     }
-    r[A2] = gsp_sub(c, r[A2], r[A3], 0);
-    if (gsp_sub(c, r[A3], 0x00010001u, 0)) r[A3] = gsp_srl(c, r[A3], 1);
-    r[A8] = rd_long(c, r[A11]);
-    wr_long(c, r[A8] + D::OSCALE, r[A2]);
-    r[A8] = rd_long(c, r[A11] + 32);
-    wr_long(c, r[A8] + D::OSCALE, r[A2]);
-    return zoom_tick(c);
+    zoom.scale -= zoom.step;
+    if (zoom.step != 0x00010001u) zoom.step >>= 1;
+    wr_long(c, rd_long(c, saved.a11) + D::OSCALE, zoom.scale);
+    saved.a8 = rd_long(c, saved.a11 + 32);
+    wr_long(c, saved.a8 + D::OSCALE, zoom.scale);
+    return zoom_tick(c, saved, zoom);
 }
 
 int dufus_done(gsp_t *c)
 {
-    auto &r = c->r;
-    if (zero(c, r[A0] = rd_long(c, a.ok_to_die))) return sleep_ticks(c, 1, a.done_wake);
+    const auto saved = read_process_task(c).locals;
+    if (!rd_long(c, a.ok_to_die)) return sleep_task(c, a.prcslp, 1, a.done_wake, saved);
     for (unsigned part = 0; part < 2; ++part) {
-        r[A0] = rd_long(c, r[A11] + part * 32);
-        if (!deleted(c, a.box_deleted[part])) return 1;
+        const auto sprite = rd_long(c, saved.a11 + part * 32);
+        if (!remove_foreground_object(c, sprite, 1, a.box_deleted[part])) return 1;
     }
     return die(c, a.sucide);
 }
 
-// show_options (process, before a match with codes entered): both players' powerup bars for 1 to 3 seconds (a
-// button ends it after the first); with instant combos the combo meters start flashing.
-struct {
-    uint32_t show, die, instant, player_options, buffer;
-    uint32_t shown_wake, wait_wake;
-} o;
-native::Probe p_options("show_options"), p_options_off("show_options: not asked"),
-    p_options_instant("show_options: instant combos"), p_options_button("show_options: a button");
-
-int show_options(gsp_t *c)
-{
-    auto &r = c->r;
-    if (zero(c, r[A9] = rd_word(c, o.show))) {
-        native::hit(p_options_off);
-        return die(c, a.sucide);
-    }
-    native::hit(p_options);
-    apply_match_powerups(c);
-    r[A8] = 0;
-    c->z = 1;
-    wr_word(c, o.die, 0);
-    if (!create(c, 0, o.player_options)) return 1;
-    r[A8] = 1;
-    if (!create(c, 0, o.player_options)) return 1;
-    if (!zero(c, r[A14] = rd_word(c, o.instant))) {
-        native::hit(p_options_instant);
-        for (uint32_t side : {0u, 1u}) {
-            r[A10] = side;
-            if (!flash_player_meter(c, r[A13], side, r[A11])) return 1;
-        }
-    }
-    set_result_flags(c, D::TSEC);
-    return sleep_ticks(c, D::TSEC, o.shown_wake);
-}
-
-int options_wait(gsp_t *c) { return sleep_ticks(c, 1, o.wait_wake); }
-
-int options_shown(gsp_t *c)
-{
-    set_result_flags(c, c->r[A9] = D::TSEC * 2);
-    return options_wait(c);
-}
-
-int options_tick(gsp_t *c)
-{
-    auto &r = c->r;
-    poll_held_controls(c, HeldControls::active_buttons);
-    if (!c->z) native::hit(p_options_button);
-    else if (--r[A9]) return options_wait(c);
-    r[A8] = 1;
-    wr_word(c, o.die, 1);
-    for (uint32_t id : {G::TYPVELALWAYS + 0x11, G::TYPVELALWAYS + 0x10}) {  // RPUBAROID, LPUBAROID
-        Frame frame(c);
-        delete_objects_by_id(c, id);
-    }
-    r[A8] = 0;
-    c->z = 1;
-    wr_word(c, o.show, 0);
-    return die(c, a.sucide);
-}
+uint32_t message_buffer;
 
 }  // namespace
 
@@ -551,7 +430,7 @@ void decompress_message(gsp_t *c, uint32_t buffer)
 namespace {
 bool decompress(gsp_t *c)
 {
-    decompress_message(c, o.buffer);
+    decompress_message(c, message_buffer);
     return true;
 }
 
@@ -562,8 +441,12 @@ int entry(gsp_t *c)
 }
 }  // namespace
 
-// JSRP show_dufus_messages from the rewritten announce_rnd_winner (its return already on A12).
-int start_dufus_messages(gsp_t *c) { return show_dufus(c); }
+// Between-round hint presentation resumes at the caller stored in the snapshot.
+int start_dufus_messages(gsp_t *c, uint32_t continuation, const ProcessTask &task)
+{
+    save_process_word(c, continuation);
+    return show_dufus(c, task);
+}
 
 bool remove_progress_icons(gsp_t *c) { return delete_progress_icons(c); }
 bool draw_progress_icons(gsp_t *c) { return progress_icons(c); }
@@ -601,7 +484,9 @@ bool register_award_dufus(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_bonus_icons(s);
-    bind_combo_counter(s);
+    bind_process_lists(s);
+    bind_object_lists(s);
+    bind_sound_effects(s);
     a.prcslp = s("PRCSLP");
     a.sucide = s("SUCIDE");
     a.active = s("ACTIVE");
@@ -618,7 +503,6 @@ bool register_award_dufus(const SymbolLookup &sym, std::string &error)
     a.palettes[0] = s("DPLT_B_P");
     a.palettes[1] = s("DPLT_R_P");
     bind_held_controls(s);
-    bind_award_display_data(s);
     a.display = s("display_dufus_message");
     a.flash = s("FLASHME");
     a.text_made = s("AWARD::__blk325#dufus_msg_box.after_beginobj");
@@ -634,22 +518,17 @@ bool register_award_dufus(const SymbolLookup &sym, std::string &error)
     a.flash_wake[0] = s("AWARD::__blk325.dufus_flash.wake1");
     a.flash_wake[1] = s("AWARD::__blk325.dufus_flash.wake2");
     a.done_wake = s("AWARD::__blk325.dufus_done.wake");
-    o = {s("do_show_options"), s("show_options_die"), s("instant_combos_on"), s("show_player_options"),
-         s("message_buffer"),
-         s("AWARD::__blk510.no.wake"), s("AWARD::__blk510.show_opt_wait.wake")};
+    message_buffer = s("message_buffer");
     if (!error.empty()) return false;
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {s("show_options"), show_options},
-        {o.shown_wake, options_shown},
-        {o.wait_wake, options_tick},
         {s("decompress_string"), entry<decompress>},
         {s("show_bonus_icons"), entry<bonus_icons>},
         {s("del_bonus_icons"), entry<delete_bonus_icons>},
         {s("show_progress_bicons"), entry<progress_icons>},
         {s("del_progress_icon"), entry<delete_progress_icons>},
         {s("suspend_all"), [](gsp_t *c) { suspend_all(c); return returns(c); }},
-        {s("show_dufus_messages"), show_dufus},
-        {a.finish_wake, dufus_wait_finish},
+        {s("show_dufus_messages"), [](gsp_t *c) { return show_dufus(c, read_process_task(c)); }},
+        {a.finish_wake, [](gsp_t *c) { return dufus_wait_finish(c, read_process_task(c)); }},
         {a.created_wake, dufus_shown},
         {s("dufus_msg_on"), dufus_on},
         {a.min_wake, dufus_min},
@@ -658,10 +537,11 @@ bool register_award_dufus(const SymbolLookup &sym, std::string &error)
         {a.zoom_wake, dufus_zoom},
         {a.flash_wake[0],
          [](gsp_t *c) {
-             if (!create(c, 0x4000 | G::AWARD_PID, a.flash)) return 1;
-             return sleep_ticks(c, 5, a.flash_wake[1]);
+             const auto [owner, saved] = read_process_task(c);
+             if (!launch_hint(c, owner, 0x4000 | G::AWARD_PID, a.flash, saved)) return 1;
+             return sleep_task(c, a.prcslp, 5, a.flash_wake[1], saved);
          }},
-        {a.flash_wake[1], [](gsp_t *c) { return sleep_ticks(c, 1, a.done_wake); }},
+        {a.flash_wake[1], [](gsp_t *c) { return sleep_task(c, a.prcslp, 1, a.done_wake, read_process_task(c).locals); }},
         {a.done_wake, dufus_done},
     };
     for (const auto &[address, fn] : entries)

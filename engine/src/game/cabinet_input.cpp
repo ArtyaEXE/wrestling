@@ -116,8 +116,9 @@ bool reset_player(gsp_t *c, unsigned player)
     const auto wins = start.wins[player], initials = start.initials + player * 48, proc = start.processes + player * 32;
     const auto timer = start.timers + player * 32, drones = start.drone_wins[player];
     if (!call_cpp<reset_streak_awards>(c, {{A0, wins}, {A1, initials}, {A2, proc}, {A3, timer}, {A4, drones},
-                                     {A14, start.awards[player]}}, 2) ||
-        !call_cpp<reset_player_hints>(c, {{A0, player}}, 3) || !call_cpp<clear_icon_total>(c, {{A0, player}}, 3)) return false;
+                                     {A14, start.awards[player]}}, 2)) return false;
+    reset_fighter_hints(c, player);
+    if (!call_cpp<clear_icon_total>(c, {{A0, player}}, 3)) return false;
     c->r[A8] = player;
     wr_word(c, wins, 0);
     wr_long(c, initials, 0);

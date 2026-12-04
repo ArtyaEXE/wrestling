@@ -70,7 +70,8 @@ if(TRUE)
       src/machine/reference_palette_allocate.cpp src/machine/reference_palette_slots.cpp src/machine/reference_skirts.cpp
       src/machine/reference_pixel_dissolve.cpp src/machine/reference_screen_scale.cpp
       src/machine/reference_progress_overlay.cpp src/machine/reference_dcs_logo.cpp src/machine/reference_button_wait.cpp
-      src/machine/reference_match_title.cpp src/machine/reference_match_announcement.cpp)
+      src/machine/reference_match_title.cpp src/machine/reference_match_announcement.cpp
+      src/machine/reference_award_options.cpp src/machine/reference_message_motion.cpp)
     target_include_directories(wwf_xgame PUBLIC src/machine PRIVATE src "${CMAKE_BINARY_DIR}")
     set_source_files_properties(src/machine/reference_bounds.cpp src/machine/reference_ropes.cpp
       src/machine/reference_animation_checks.cpp src/machine/reference_life_data.cpp
@@ -81,6 +82,7 @@ if(TRUE)
       src/machine/reference_pixel_dissolve.cpp src/machine/reference_screen_scale.cpp
       src/machine/reference_progress_overlay.cpp src/machine/reference_dcs_logo.cpp src/machine/reference_button_wait.cpp
       src/machine/reference_match_title.cpp src/machine/reference_match_announcement.cpp
+      src/machine/reference_award_options.cpp src/machine/reference_message_motion.cpp
       src/machine/reference_rope_bank.cpp src/machine/reference_rope_animation.cpp src/machine/reference_climb.cpp src/machine/reference_walk.cpp
       PROPERTIES OBJECT_DEPENDS "${WWF_XLAT_DIR}/eq.h")
     if(MSVC)
@@ -214,14 +216,12 @@ add_library(wwf_runtime OBJECT
   src/game/particle_eyes.cpp
   src/game/shadow_trail.cpp
   src/game/pin_prompt.cpp
-  src/game/award_options.cpp
   src/game/lifebar_depth.cpp
   src/game/life_data.cpp
   src/game/announcer_voice.cpp
   src/game/announcer_queue.cpp
   src/game/match_sounds.cpp
   src/game/decimal.cpp
-  src/game/message_motion.cpp
   src/game/life_warning.cpp
   src/game/mat_sounds.cpp
   src/game/particle_debris.cpp
@@ -271,6 +271,8 @@ set(WWF_STANDALONE_SOURCES
   "${PROJECT_SOURCE_DIR}/src/machine/player_dcs_logo.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_button_wait.cpp"
   "${PROJECT_SOURCE_DIR}/src/game/match_intro.cpp"
+  "${PROJECT_SOURCE_DIR}/src/game/award_options.cpp"
+  "${PROJECT_SOURCE_DIR}/src/game/message_motion.cpp"
   "${PROJECT_SOURCE_DIR}/src/video/transition_pixels.cpp")
 add_executable(wwf_game EXCLUDE_FROM_ALL src/main.cpp ${WWF_STANDALONE_SOURCES})
 target_link_libraries(wwf_game PRIVATE wwf_runtime)

@@ -19,22 +19,21 @@ native::Probe active("fast walk: active"), blocked("fast walk: blocked"), starte
     clown("fast walk: Doink"), honk("fast walk: honk"), ended("fast walk: ended");
 
 int start(gsp_t *c) { return circle.restart(c); }
-int gate(gsp_t *c)
+int gate(gsp_t *c, uint32_t fighter)
 {
-    c->r[A0] = rd_word(c, c->r[A8] + P::WALK_FAST);
+    c->r[A0] = rd_word(c, fighter + P::WALK_FAST);
     set_result_flags(c, c->r[A0]);
     if (c->r[A0]) { native::hit(active); return start(c); }
-    if (gsp_sub(c, rd_word(c, c->r[A8] + P::PLYRMODE), P::MODE_NORMAL, 0)) {
+    if (gsp_sub(c, rd_word(c, fighter + P::PLYRMODE), P::MODE_NORMAL, 0)) {
         native::hit(blocked);
         return start(c);
     }
     return circle.listen(c);
 }
-bool begin_window(gsp_t *) { return true; }
+bool begin_window(gsp_t *, uint32_t) { return true; }
 
-void flash(gsp_t *c, bool on)
+void flash(gsp_t *c, uint32_t fighter, bool on)
 {
-    const auto fighter = c->r[A8];
     if (on) wr_word(c, fighter + P::OBJ_CONST, 0x0101);
     const auto control = rd_word(c, fighter + P::OBJ_CONTROL);
     set_result_flags(c, control);
@@ -43,21 +42,21 @@ void flash(gsp_t *c, bool on)
     c->z = result == 0;
     wr_word(c, fighter + P::OBJ_CONTROL, result);
 }
-bool doink(gsp_t *c)
+bool doink(gsp_t *c, uint32_t fighter)
 {
-    c->r[A0] = gsp_sub(c, rd_word(c, c->r[A8] + P::WRESTLERNUM), 6, 0);
+    c->r[A0] = gsp_sub(c, rd_word(c, fighter + P::WRESTLERNUM), 6, 0);
     return c->z;
 }
-int finish(gsp_t *c)
+int finish(gsp_t *c, uint32_t fighter)
 {
-    if (gsp_sub(c, rd_word(c, c->r[A8] + P::PLYRMODE), P::MODE_NORMAL, 0)) return start(c);
-    wr_word(c, c->r[A8] + P::WALK_FAST, 15 * 60);
-    const bool is_doink = doink(c);
-    if (is_doink) { native::hit(clown); wr_long(c, c->r[A8] + P::OBJ_YVEL, 0x30000); }
+    if (gsp_sub(c, rd_word(c, fighter + P::PLYRMODE), P::MODE_NORMAL, 0)) return start(c);
+    wr_word(c, fighter + P::WALK_FAST, 15 * 60);
+    const bool is_doink = doink(c, fighter);
+    if (is_doink) { native::hit(clown); wr_long(c, fighter + P::OBJ_YVEL, 0x30000); }
     c->r[A0] = is_doink ? 0x211 : 0x17e;
     set_result_flags(c, c->r[A0]);
     if (!call_cpp<add_voice>(c)) return 1;
-    flash(c, true);
+    flash(c, fighter, true);
     native::hit(started);
     return sleep(c, circle.prcslp, 3, wakes[first_off]);
 }
@@ -72,15 +71,16 @@ int play_honk(gsp_t *c, Phase next)
 }
 int after_flashes(gsp_t *c)
 {
-    if (doink(c)) return play_honk(c, second_honk);
+    if (doink(c, resume_input_window(c).fighter)) return play_honk(c, second_honk);
     return sleep(c, circle.prcslp, 5, wakes[wait_end]);
 }
 int wait(gsp_t *c)
 {
-    c->r[A0] = rd_word(c, c->r[A8] + P::WALK_FAST);
+    const auto fighter = resume_input_window(c).fighter;
+    c->r[A0] = rd_word(c, fighter + P::WALK_FAST);
     set_result_flags(c, c->r[A0]);
     if (c->r[A0]) return sleep(c, circle.prcslp, 5, wakes[wait_end]);
-    flash(c, true);
+    flash(c, fighter, true);
     return sleep(c, circle.prcslp, 3, wakes[last_off]);
 }
 }
@@ -92,11 +92,11 @@ bool register_fast_walk(const SymbolLookup &sym, std::string &error)
     sucide = s("SUCIDE");
     if (!CircleInput<circle, start, gate, begin_window, finish>::bind(s, std::make_index_sequence<8>{})) return false;
     const gsp_native_fn handlers[] = {
-        [](gsp_t *c){ flash(c,false); return sleep(c,circle.prcslp,3,wakes[second_on]); },
-        [](gsp_t *c){ flash(c,true); return sleep(c,circle.prcslp,3,wakes[second_off]); },
-        [](gsp_t *c){ flash(c,false); set_result_flags(c,30); return sleep(c,circle.prcslp,30,wakes[after_flash]); },
+        [](gsp_t *c){ flash(c, resume_input_window(c).fighter, false); return sleep(c,circle.prcslp,3,wakes[second_on]); },
+        [](gsp_t *c){ flash(c, resume_input_window(c).fighter, true); return sleep(c,circle.prcslp,3,wakes[second_off]); },
+        [](gsp_t *c){ flash(c, resume_input_window(c).fighter, false); set_result_flags(c,30); return sleep(c,circle.prcslp,30,wakes[after_flash]); },
         after_flashes, [](gsp_t *c){ return play_honk(c, third_honk); }, [](gsp_t *c){ return play_honk(c, wait_end); },
-        wait, [](gsp_t *c){ flash(c,false); native::hit(ended); return die(c,sucide); }
+        wait, [](gsp_t *c){ flash(c, resume_input_window(c).fighter, false); native::hit(ended); return die(c,sucide); }
     };
     for (unsigned i = 0; i < std::size(wakes); ++i) {
         wakes[i] = s(phase_names[i]);

@@ -27,27 +27,27 @@ int arm(gsp_t *c)
     return sleep(c, prcslp, 1, steps[down].wake);
 }
 
-int finish(gsp_t *c)
+int finish(gsp_t *c, uint32_t fighter)
 {
     auto &r = c->r;
-    r[A0] = rd_word(c, r[A8] + P::ANIMODE);
+    r[A0] = rd_word(c, fighter + P::ANIMODE);
     set_result_flags(c, r[A0]);
     c->z = !(r[A0] & (1u << eq::anim::MODE_UNINT_BIT));
     if (!c->z) { native::hit(locked); return restart(c); }
-    r[A14] = rd_word(c, r[A8] + P::IMMOBILIZE_TIME);
+    r[A14] = rd_word(c, fighter + P::IMMOBILIZE_TIME);
     set_result_flags(c, r[A14]);
     if (r[A14]) { native::hit(frozen); return restart(c); }
-    r[A0] = rd_word(c, r[A8] + P::PLYRMODE);
+    r[A0] = rd_word(c, fighter + P::PLYRMODE);
     for (const auto mode : {P::MODE_ONTURNBKL, P::MODE_HEADHOLD, P::MODE_HEADHELD}) {
         if (!gsp_sub(c, r[A0], mode, 0)) { native::hit(blocked); return restart(c); }
     }
     if (!play_move_sound(c, S::W_BRET, S::GRABFLING_T1) ||
         !play_move_sound(c, S::W_BRET, S::GRABFLING_T2)) return 1;
     set_result_flags(c, animation);
-    wr_long(c, r[A8] + P::SPECIAL_MOVE_ADDR, animation);
+    wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, animation);
     r[A0] = 0;
     c->z = 1;
-    wr_word(c, r[A8] + P::RUN_TIME, 0);
+    wr_word(c, fighter + P::RUN_TIME, 0);
     native::hit(queued);
     return restart(c);
 }
@@ -56,7 +56,8 @@ template<Step step>
 int read_input(gsp_t *c)
 {
     const auto &input = steps[step];
-    switch (read_switch_edge(c, input.value, input.ignored)) {
+    const auto window = resume_input_window(c);
+    switch (read_switch_edge(c, window, input.value, input.ignored)) {
     case SwitchEdge::expired: native::hit(expired); return restart(c);
     case SwitchEdge::pending: native::hit(busy); return restart(c);
     case SwitchEdge::waiting: native::hit(idle); return sleep(c, prcslp, 1, input.wake);
@@ -65,7 +66,7 @@ int read_input(gsp_t *c)
     }
     native::hit(matched);
     if constexpr (step == punch) {
-        return finish(c);
+        return finish(c, window.fighter);
     } else {
         if constexpr (step == down) {
             publish_input_window(c, eq::display::TSEC);

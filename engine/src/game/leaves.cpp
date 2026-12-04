@@ -94,19 +94,25 @@ void wres_val(gsp_t *c, void (*human)(gsp_t *), uint32_t drone_field)
 
 }  // namespace
 
-// a13's closest opponent -> a0 = his process.
-void get_opp_process(gsp_t *c)
+uint32_t wrestler_process_at(gsp_t *c, uint32_t index)
 {
-    uint32_t *r = c->r;
-    r[A0] = load(c, gsp_add(c, gsp_sll(c, load(c, r[A13] + P::CLOSEST_NUM), 5), process_table, 0), 1);
+    return rd_long(c, process_table + index * 32);
 }
 
-// a13's closest opponent -> a0 = his PLYRMODE.
-void get_opp_plyrmode(gsp_t *c)
+// These two queries preserve the comparison flags expected by the move handlers.
+uint32_t opponent_process(gsp_t *c, uint32_t fighter)
 {
-    get_opp_process(c);
-    c->r[A0] = load(c, c->r[A0] + P::PLYRMODE);
+    const auto index = load(c, fighter + P::CLOSEST_NUM);
+    return load(c, gsp_add(c, gsp_sll(c, index, 5), process_table, 0), 1);
 }
+
+uint32_t opponent_mode(gsp_t *c, uint32_t fighter)
+{
+    return load(c, opponent_process(c, fighter) + P::PLYRMODE);
+}
+
+void get_opp_process(gsp_t *c) { c->r[A0] = opponent_process(c, c->r[A13]); }
+void get_opp_plyrmode(gsp_t *c) { c->r[A0] = opponent_mode(c, c->r[A13]); }
 
 void bind_process_ptrs(const Symbols &s) { process_table = s("process_ptrs"); }
 
@@ -409,15 +415,18 @@ void is_a14_behind(gsp_t *c)
 }
 
 // C set (ignore the button) if he moves away from the way he faces (mv_tbl: the MOVE_DIR bit per NEW_FACING_DIR).
-void ck_ignore(gsp_t *c)
+bool moving_away_from_opponent(gsp_t *c, uint32_t fighter)
 {
     uint32_t *r = c->r;
-    r[A1] = load(c, r[A13] + P::MOVE_DIR);
-    r[A0] = load(c, gsp_add(c, gsp_sll(c, load(c, r[A13] + P::NEW_FACING_DIR), 5), A.mv_tbl, 0), 1);
+    r[A1] = load(c, fighter + P::MOVE_DIR);
+    r[A0] = load(c, gsp_add(c, gsp_sll(c, load(c, fighter + P::NEW_FACING_DIR), 5), A.mv_tbl, 0), 1);
     c->z = !((r[A1] >> (r[A0] & 31)) & 1);
     c->c = !c->z;
     if (c->c) hit(p_ck_ignore);
+    return c->c != 0;
 }
+
+void ck_ignore(gsp_t *c) { moving_away_from_opponent(c, c->r[A13]); }
 
 // Once a tick, every wrestler's controls into his process: a human's from the switches, a drone's from its own
 // DRN_* fields (its "joystick"), none while immobilized. STICK_REL_* are the stick relative to his facing (mirrored
@@ -518,21 +527,21 @@ void hold_at(gsp_t *c, uint32_t h, uint32_t b)
 }  // namespace
 
 // a13 = the held one: put him where his holder (ATTACH_PROC) holds him. Z set (from the load) if not attached.
-void keep_attached(gsp_t *c)
+void follow_holder(gsp_t *c, uint32_t held)
 {
     uint32_t *r = c->r;
-    if ((r[A2] = load(c, r[A13] + P::ATTACH_PROC, 1)) == 0 || (r[A0] = load(c, r[A2] + P::ATTACH_PROC, 1)) == 0)
+    if ((r[A2] = load(c, held + P::ATTACH_PROC, 1)) == 0 || (r[A0] = load(c, r[A2] + P::ATTACH_PROC, 1)) == 0)
         return;
     hit(p_att);
-    hold_at(c, r[A2], r[A13]);
+    hold_at(c, r[A2], held);
 }
 
 // a13 = the holder: put the one attached to him (a10 = ATTACH_PROC) where he holds him; one on the ground (not a
 // ghost) lifts the holder to stay at or above his y less the offset.
-void master_keep_attached(gsp_t *c)
+void update_held_wrestler(gsp_t *c, uint32_t holder)
 {
     uint32_t *r = c->r;
-    if ((r[A10] = load(c, r[A13] + P::ATTACH_PROC, 1)) == 0 || (r[A0] = load(c, r[A10] + P::ATTACH_PROC, 1)) == 0)
+    if ((r[A10] = load(c, holder + P::ATTACH_PROC, 1)) == 0 || (r[A0] = load(c, r[A10] + P::ATTACH_PROC, 1)) == 0)
         return;
     hit(p_master);
     r[A0] = load(c, r[A10] + P::OBJ_YPOS, 1);
@@ -540,17 +549,20 @@ void master_keep_attached(gsp_t *c)
     gsp_sub(c, r[A0], r[A14], 0);
     if (!(!(c->n ^ c->v) && !c->z) && !(((r[A14] = load(c, r[A10] + P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1)) {
         r[A0] = load(c, r[A10] + P::OBJ_YPOS, 1);
-        r[A14] = gsp_sll(c, load(c, r[A13] + P::ATTACH_YOFF), 16);
+        r[A14] = gsp_sll(c, load(c, holder + P::ATTACH_YOFF), 16);
         r[A0] = gsp_sub(c, r[A0], r[A14], 0);
-        r[A14] = load(c, r[A13] + P::OBJ_YPOS, 1);
+        r[A14] = load(c, holder + P::OBJ_YPOS, 1);
         gsp_sub(c, r[A0], r[A14], 0);
         if (!((c->n ^ c->v) || c->z)) {
             hit(p_master_lift);
-            gsp_st(c, r[A13] + P::OBJ_YPOS, 1, r[A0]);
+            gsp_st(c, holder + P::OBJ_YPOS, 1, r[A0]);
         }
     }
-    hold_at(c, r[A13], r[A10]);
+    hold_at(c, holder, r[A10]);
 }
+
+void keep_attached(gsp_t *c) { follow_holder(c, c->r[A13]); }
+void master_keep_attached(gsp_t *c) { update_held_wrestler(c, c->r[A13]); }
 
 namespace {
 

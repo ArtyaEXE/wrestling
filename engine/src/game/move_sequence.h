@@ -25,15 +25,16 @@ struct ThreeEdgeInput {
     static int input(gsp_t *c)
     {
         const auto &seq = move.sequence;
-        switch (read_switch_edge(c, seq.edges[index], seq.ignored[index])) {
+        const auto window = resume_input_window(c);
+        switch (read_switch_edge(c, window, seq.edges[index], seq.ignored[index])) {
         case SwitchEdge::expired:
         case SwitchEdge::pending:
-        case SwitchEdge::wrong: return gate(c, move);
+        case SwitchEdge::wrong: return gate(c, move, window.fighter);
         case SwitchEdge::waiting: return sleep(c, seq.prcslp, 1, seq.wakes[index + 1]);
         case SwitchEdge::matched: break;
         }
         if constexpr (index == 2) {
-            return finish(c, move);
+            return finish(c, move, window.fighter);
         } else {
             if constexpr (index == 0) {
                 publish_input_window(c, seq.window);
@@ -50,7 +51,7 @@ struct ThreeEdgeInput {
         const auto entry = s(seq.entry);
         for (unsigned i = 0; i < 5; ++i) seq.wakes[i] = s(seq.wake_names[i]);
         if (!s.error.empty()) return false;
-        const gsp_native_fn check = [](gsp_t *c){ return gate(c, move); };
+        const gsp_native_fn check = [](gsp_t *c){ return gate(c, move, resume_input_window(c).fighter); };
         const bool ok = gsp_native_register_entry(entry, [](gsp_t *c){ return move.sequence.restart(c); }, seq.entry) &&
                         gsp_native_register_entry(seq.wakes[0], check, seq.entry) &&
                         gsp_native_register_entry(seq.wakes[1], input<0>, seq.entry) &&

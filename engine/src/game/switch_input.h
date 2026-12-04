@@ -44,9 +44,8 @@ enum class SwitchEdge { expired, pending, waiting, wrong, matched };
 
 // The first edge starts with a wrapping zero countdown. A deadline or an
 // already queued move takes precedence over a fresh edge.
-inline SwitchEdge read_switch_edge(gsp_t *c, uint32_t expected, uint32_t ignored)
+inline SwitchEdge read_switch_edge(gsp_t *c, InputWake window, uint32_t expected, uint32_t ignored)
 {
-    auto window = resume_input_window(c);
     auto &r = c->r;
     window.ticks_left = gsp_sub(c, window.ticks_left, 1, 0);
     publish_input_window(c, window.ticks_left);
@@ -59,4 +58,5 @@ inline SwitchEdge read_switch_edge(gsp_t *c, uint32_t expected, uint32_t ignored
     if (!r[A0]) return SwitchEdge::waiting;
     return gsp_sub(c, r[A0], expected, 0) ? SwitchEdge::wrong : SwitchEdge::matched;
 }
+
 }

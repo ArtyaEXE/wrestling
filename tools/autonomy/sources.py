@@ -190,7 +190,7 @@ def analyze(build, env, report):
     report['compatibility_transfers']=[s['location'] for s in report['sites'] if s['family']=='compatibility-call-or-jump']
     # Reviewed branches. Keep a newly introduced/changed compatibility transfer
     # in the inventory even if it has no reviewed guard.
-    guards={('call_move_routine','if (!routine) return call(c,address);'):'unrecognized target after direct routine lookups',
+    guards={('call_move_routine','return call(c, address);'):'target absent from direct routine bindings, chains and programs',
             ('run_move','return jump(c, addr);'):'address absent from chains and programs',
             ('animate',"return call(c, h);"):'script reader returned an unhandled command'}
     report['fallbacks']=[]

@@ -371,8 +371,8 @@ bool zvel_to_opponent(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(p_zvel);
-    get_opp_process(c);
-    r[A14] = rd_word(c, r[A0] + P::OBJ_XPOSINT);
+    const auto opponent = r[A0] = opponent_process(c, r[A13]);
+    r[A14] = rd_word(c, opponent + P::OBJ_XPOSINT);
     const auto t = gsp_sub(c, rd_word(c, r[A13] + P::OBJ_XPOSINT), r[A14], 0);
     c->n = t >> 31;  // ABS: N from the source, Z and V from the result
     r[A1] = c->n ? 0u - t : t;
@@ -381,7 +381,7 @@ bool zvel_to_opponent(gsp_t *c)
     r[A14] = 0x10000 / 7;
     r[A1] = gsp_srl(c, r[A1] * gsp_zext(r[A14], c->fs[1]), 16);
     r[A14] = rd_word(c, r[A13] + P::OBJ_ZPOSINT);
-    r[A3] = gsp_sub(c, rd_word(c, r[A0] + P::OBJ_ZPOSINT), r[A14], 0);
+    r[A3] = gsp_sub(c, rd_word(c, opponent + P::OBJ_ZPOSINT), r[A14], 0);
     r[A3] = signed_quotient(c, r[A3], r[A1]);
     r[A3] = gsp_sll(c, r[A3], 16);
     wr_long(c, r[A13] + P::OBJ_ZVEL, r[A3]);

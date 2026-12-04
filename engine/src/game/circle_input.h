@@ -17,15 +17,16 @@ struct CircleInput {
     template<size_t I>
     static int read(gsp_t *c)
     {
-        const auto result = read_switch_edge(c, seq.directions[I], seq.ignored);
+        const auto window = resume_input_window(c);
+        const auto result = read_switch_edge(c, window, seq.directions[I], seq.ignored);
         if (result == SwitchEdge::waiting) return sleep(c, seq.prcslp, 1, seq.wakes[I + 1]);
-        if (result != SwitchEdge::matched) return gate(c);
+        if (result != SwitchEdge::matched) return gate(c, window.fighter);
         if constexpr (I == 0) {
-            if (!begin_window(c)) return seq.restart(c);
+            if (!begin_window(c, window.fighter)) return seq.restart(c);
             publish_input_window(c, 61);
             set_result_flags(c, 61);
         }
-        if constexpr (I == 7) return finish(c);
+        if constexpr (I == 7) return finish(c, window.fighter);
         else return sleep(c, seq.prcslp, 1, seq.wakes[I + 2]);
     }
     template<size_t... I>
@@ -36,7 +37,9 @@ struct CircleInput {
         for (unsigned i = 0; i < 9; ++i) seq.wakes[i] = s(seq.names[i]);
         if (!s.error.empty()) return false;
         const bool ok = gsp_native_register_entry(entry, start, seq.entry) &&
-                        gsp_native_register_entry(seq.wakes[0], gate, seq.entry) &&
+                        gsp_native_register_entry(seq.wakes[0], [](gsp_t *c) {
+                            return gate(c, resume_input_window(c).fighter);
+                        }, seq.entry) &&
                         (gsp_native_register_entry(seq.wakes[I + 1], read<I>, seq.entry) && ...);
         if (!ok) s.error = std::string("cannot register ") + seq.entry;
         return ok;

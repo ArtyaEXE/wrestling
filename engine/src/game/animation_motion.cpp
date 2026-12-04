@@ -8,7 +8,7 @@ namespace P = eq::plyr;
 namespace N = eq::anim;
 namespace G = eq::game;
 constexpr uint32_t height_bias = 256u << 16;
-struct { uint32_t opponents, x, z, y; } target;
+struct { uint32_t x, z, y; } target;
 
 int32_t signed_value(uint32_t value) { return static_cast<int32_t>(value); }
 uint32_t magnitude(uint32_t value) { return signed_value(value) < 0 ? 0u - value : value; }
@@ -102,14 +102,13 @@ uint32_t gravity_term(gsp_t *c, uint32_t wrestler, uint32_t ticks)
 
 void bind_animation_motion(const Symbols &s)
 {
-    target = {s("process_ptrs"), s("oppx"), s("oppz"), s("oppy")};
+    target = {s("oppx"), s("oppz"), s("oppy")};
     bind_animation_geometry(s);
 }
 
-void slide_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t ticks, uint32_t velocity, int16_t target_area)
+void slide_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t opponent, uint32_t ticks, uint32_t velocity,
+                       int16_t target_area)
 {
-    const auto closest = gsp_rd(c, wrestler + P::CLOSEST_NUM, 16);
-    const auto opponent = rd_long(c, target.opponents + 32 * closest);
     if (gsp_rd(c, wrestler + P::INRING, 16) != gsp_rd(c, opponent + P::INRING, 16)) return;
 
     auto y = rd_long(c, opponent + P::OBJ_YPOS) + height_bias;
@@ -135,10 +134,8 @@ void slide_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t ticks, uint32_t vel
     wr_long(c, wrestler + P::OBJ_XVEL, facing & (1u << G::MOVE_RIGHT_BIT) ? velocity : 0u - velocity);
 }
 
-uint32_t leap_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t args)
+uint32_t leap_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t opponent, uint32_t args)
 {
-    const auto closest = signed_word(c, wrestler + P::CLOSEST_NUM);
-    const auto opponent = rd_long(c, target.opponents + 32 * closest);
     const auto ticks = argument(c, args, 0);
     const auto predicted_y = predict_leap(c, wrestler, opponent, ticks);
 

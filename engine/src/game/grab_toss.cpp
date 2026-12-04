@@ -63,10 +63,9 @@ int listen(gsp_t *c, const Toss &move)
     return sleep(c, prcslp, 1, move.wakes[first_away]);
 }
 
-int finish(gsp_t *c, const Toss &move)
+int finish(gsp_t *c, const Toss &move, uint32_t fighter)
 {
     auto &r = c->r;
-    const auto fighter = r[A8];
     r[A0] = rd_word(c, fighter + P::ANIMODE);
     set_result_flags(c, r[A0]);
     c->z = !(r[A0] & (1u << eq::anim::MODE_UNINT_BIT));
@@ -75,15 +74,12 @@ int finish(gsp_t *c, const Toss &move)
     if (!gsp_sub(c, mode, P::MODE_HEADHOLD, 0)) { native::hit(holding); return start(c, move); }
 
     const auto process = r[A13];
-    r[A13] = fighter;
-    { const Frame frame(c); get_opp_plyrmode(c); }
-    r[A13] = process;
-    const auto opponent_mode = r[A0];
-    if (!gsp_sub(c, opponent_mode, P::MODE_ONGROUND, 0) || !gsp_sub(c, opponent_mode, P::MODE_DEAD, 0)) {
+    const auto mode_of_opponent = r[A0] = opponent_mode(c, fighter);
+    if (!gsp_sub(c, mode_of_opponent, P::MODE_ONGROUND, 0) || !gsp_sub(c, mode_of_opponent, P::MODE_DEAD, 0)) {
         native::hit(blocked);
         return listen(c, move);
     }
-    bool airborne = !gsp_sub(c, opponent_mode, P::MODE_INAIR, 0) || !gsp_sub(c, opponent_mode, P::MODE_INAIR2, 0);
+    bool airborne = !gsp_sub(c, mode_of_opponent, P::MODE_INAIR, 0) || !gsp_sub(c, mode_of_opponent, P::MODE_INAIR2, 0);
     if (airborne) {
         native::hit(air);
     } else {
@@ -91,10 +87,8 @@ int finish(gsp_t *c, const Toss &move)
             native::hit(stop_loop);
             if (!call_cpp<stop_endless_sound>(c)) return 1;
         }
-        r[A13] = fighter;
-        get_opp_process(c);
-        r[A13] = process;
-        const auto attack = rd_word(c, r[A0] + P::ATTACK_TYPE);
+        const auto opponent = r[A0] = opponent_process(c, fighter);
+        const auto attack = rd_word(c, opponent + P::ATTACK_TYPE);
         airborne = !gsp_sub(c, attack, eq::damage::AT_LEAPING, 0);
         if (airborne) native::hit(leaping);
         else {
@@ -124,7 +118,8 @@ int finish(gsp_t *c, const Toss &move)
 
 int input(gsp_t *c, const Toss &move, Wake step)
 {
-    switch (read_switch_edge(c, step == punch ? G::B_PUNCH : G::J_AWAY, step == punch ? G::J_ALL : 0u)) {
+    const auto window = resume_input_window(c);
+    switch (read_switch_edge(c, window, step == punch ? G::B_PUNCH : G::J_AWAY, step == punch ? G::J_ALL : 0u)) {
     case SwitchEdge::expired: native::hit(deadline); return listen(c, move);
     case SwitchEdge::pending: native::hit(pending); return listen(c, move);
     case SwitchEdge::waiting: native::hit(idle); return sleep(c, prcslp, 1, move.wakes[step]);
@@ -132,7 +127,7 @@ int input(gsp_t *c, const Toss &move, Wake step)
     case SwitchEdge::matched: break;
     }
     native::hit(accepted);
-    if (step == punch) return finish(c, move);
+    if (step == punch) return finish(c, move, window.fighter);
     if (step == first_away) {
         publish_input_window(c, 40);
         set_result_flags(c, 40);

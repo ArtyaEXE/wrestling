@@ -154,11 +154,8 @@ void can_pin(gsp_t *c)
         c->c = 0;
         return;
     }
-    {
-        const Frame f(c);
-        get_opp_process(c);
-    }
-    c->z = !(((r[A14] = load(c, r[A0] + P::STATUS_FLAGS)) >> P::B_PINABLE) & 1);
+    const auto opponent = r[A0] = opponent_process(c, r[A13]);
+    c->z = !(((r[A14] = load(c, opponent + P::STATUS_FLAGS)) >> P::B_PINABLE) & 1);
     if (c->z) {
         hit(p_cp_notpinable);
         c->c = 0;

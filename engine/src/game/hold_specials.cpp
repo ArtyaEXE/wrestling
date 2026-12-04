@@ -22,26 +22,26 @@ Special salt = {{"yok_salt_throw", {G::J_DOWN, G::J_TOWARD, G::B_PUNCH}, {0, G::
                 false, S::W_YOKO, S::LBOWDROP_T1, S::LBOWDROP_T2};
 native::Probe waiting("hold special: waiting for hold"), lost("hold special: lost grip"), queued("hold special: queued");
 
-int gate(gsp_t *c, const Special &move)
+int gate(gsp_t *c, const Special &move, uint32_t fighter)
 {
-    const auto mode = rd_word(c, c->r[A8] + P::PLYRMODE);
+    const auto mode = rd_word(c, fighter + P::PLYRMODE);
     if (gsp_sub(c, mode, P::MODE_HEADHOLD, 0) && gsp_sub(c, mode, P::MODE_HEADHELD, 0)) {
         native::hit(waiting);
         return move.sequence.restart(c);
     }
     return move.sequence.listen(c);
 }
-int finish(gsp_t *c, const Special &move)
+int finish(gsp_t *c, const Special &move, uint32_t fighter)
 {
     auto &r = c->r;
-    if (move.must_still_hold && gsp_sub(c, rd_word(c, r[A8] + P::PLYRMODE), P::MODE_HEADHOLD, 0)) {
+    if (move.must_still_hold && gsp_sub(c, rd_word(c, fighter + P::PLYRMODE), P::MODE_HEADHOLD, 0)) {
         native::hit(lost);
         return move.sequence.restart(c);
     }
     if (!call_cpp<stop_endless_sound>(c)) return 1;
     r[move.must_still_hold ? A14 : A0] = move.animation;
     set_result_flags(c, move.animation);
-    wr_long(c, r[A8] + P::SPECIAL_MOVE_ADDR, move.animation);
+    wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, move.animation);
     if (!play_move_sound(c, move.wrestler, move.first_sound)) return 1;
     if (move.second_sound && !play_move_sound(c, move.wrestler, move.second_sound)) return 1;
     native::hit(queued);

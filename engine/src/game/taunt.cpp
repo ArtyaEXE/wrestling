@@ -14,38 +14,37 @@ native::Probe drone("taunt: drone"), block("taunt: block mode"), released("taunt
     dead("taunt: dead opponent"), played("taunt: played");
 int start(gsp_t *c)
 {
-    c->r[A14] = rd_word(c, c->r[A8] + P::PLYR_TYPE);
+    c->r[A14] = rd_word(c, resume_input_window(c).fighter + P::PLYR_TYPE);
     set_result_flags(c, c->r[A14]);
     if (c->r[A14]) { native::hit(drone); return die(c, sucide); }
     return circle.restart(c);
 }
-bool blocking(gsp_t *c)
+bool blocking(gsp_t *c, uint32_t fighter)
 {
-    return !gsp_sub(c, rd_word(c, c->r[A8] + P::PLYRMODE), P::MODE_BLOCK, 0);
+    return !gsp_sub(c, rd_word(c, fighter + P::PLYRMODE), P::MODE_BLOCK, 0);
 }
-int gate(gsp_t *c)
+int gate(gsp_t *c, uint32_t fighter)
 {
-    if (!blocking(c)) { native::hit(block); return circle.restart(c); }
+    if (!blocking(c, fighter)) { native::hit(block); return circle.restart(c); }
     return circle.listen(c);
 }
-bool held(gsp_t *c)
+bool held(gsp_t *c, uint32_t fighter)
 {
-    c->r[A14] = rd_word(c, c->r[A8] + P::BUT_VAL_CUR);
+    c->r[A14] = rd_word(c, fighter + P::BUT_VAL_CUR);
     set_result_flags(c, c->r[A14]);
     c->z = !(c->r[A14] & (G::B_BLOCK >> 4));
     if (c->z) native::hit(released);
     return !c->z;
 }
-int finish(gsp_t *c)
+int finish(gsp_t *c, uint32_t fighter)
 {
     auto &r = c->r;
-    if (!held(c) || !blocking(c)) return circle.restart(c);
-    std::swap(r[A13], r[A8]);
-    { const Frame frame(c); get_opp_plyrmode(c); }
-    std::swap(r[A13], r[A8]);
+    if (!held(c, fighter) || !blocking(c, fighter)) return circle.restart(c);
+    r[A0] = opponent_mode(c, fighter);
     if (!gsp_sub(c, r[A0], P::MODE_DEAD, 0)) { native::hit(dead); return circle.restart(c); }
-    std::swap(r[A13], r[A8]);
-    const auto row = gsp_add(c, gsp_sll(c, rd_word(c, r[A13] + P::WRESTLERNUM), 5), table, 0);
+    r[A8] = r[A13];
+    r[A13] = fighter;
+    const auto row = gsp_add(c, gsp_sll(c, rd_word(c, fighter + P::WRESTLERNUM), 5), table, 0);
     r[A0] = rd_long(c, row);
     set_result_flags(c, r[A0]);
     if (!call_cpp<change_anim1a>(c)) return 1;

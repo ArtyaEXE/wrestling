@@ -793,10 +793,17 @@ VOID_CALLS = {
     'keep_attached': 'keep_attached',
 }
 
+# These leaf adapters publish the original scratch registers and flags without
+# looking at the caller's stack. Keep their priority after generated programs.
+UNFRAMED_MOVE_LEAVES = {'get_opp_plyrmode', 'get_opp_process', 'ck_ignore', 'keep_attached'}
+
 
 def move_call_targets(asm, programs, local_flows):
     before_program = {name: f'call_cpp<{routine}>' for name, routine in FRAMED_CALLS.items()} | OWN_FRAME_CALLS
-    after_program = {name: f'call_move_leaf<{routine}>' for name, routine in VOID_CALLS.items()}
+    after_program = {}
+    for name, routine in VOID_CALLS.items():
+        adapter = 'call_move_without_frame' if name in UNFRAMED_MOVE_LEAVES else 'call_move_leaf'
+        after_program[name] = f'{adapter}<{routine}>'
     names = before_program.keys() | after_program.keys()
     addresses = {}
     # Machine::init keeps the first occurrence in the sorted symbols.txt.

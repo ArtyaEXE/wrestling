@@ -30,7 +30,7 @@ int input_task(gsp_t *c)
         c->r[A8] = 0;
         c->r[A11] = 999;
     }
-    input_edges.push_back(read_switch_edge(c, eq::game::J_TOWARD, 0));
+    input_edges.push_back(read_switch_edge(c, resume_input_window(c), eq::game::J_TOWARD, 0));
     c->r[A8] = saved_fighter;
     return sleep(c, sleep_call, 1, wake);
 }

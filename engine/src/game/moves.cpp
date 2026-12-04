@@ -117,7 +117,7 @@ bool anim1a(gsp_t *c, uint32_t script)
 bool mode_attached(gsp_t *c, const W &)
 {
     hit(p_att);
-    { Frame frame(c); keep_attached(c); }
+    follow_holder(c, c->r[A13]);
     if (!c->z) return true;
     hit(p_att_off);
     wr_long(c, c->r[A13] + P::ATTACH_PROC, c->r[A0] = 0);
@@ -141,8 +141,7 @@ bool mode_waitanim(gsp_t *c, const W &)
 bool mode_master(gsp_t *c, const W &)
 {
     hit(p_master);
-    Frame frame(c);
-    master_keep_attached(c);
+    update_held_wrestler(c, c->r[A13]);
     return true;
 }
 
@@ -180,7 +179,7 @@ bool mode_block(gsp_t *c, const W &w)
     set_my(c, P::BLOCK_TIME, c->r[A0] = my(c, P::BLOCK_TIME) + 1);
     if (s32(c->r[A0]) >= 160) {
         hit(p_block_long);
-        { Frame frame(c); get_opp_plyrmode(c); }
+        c->r[A0] = opponent_mode(c, c->r[A13]);
         if (c->r[A0] == P::MODE_BLOCK && s32(c->r[A0] = my(c, P::CLOSEST_XDIST)) < 0x61 && s32(c->r[A0]) >= 45) {
             hit(p_block_opp);
             if (s32(c->r[A0] = my(c, P::CLOSEST_ZDIST)) < 30) return punchblock(c, w);  // JRLT: its RETS is ours

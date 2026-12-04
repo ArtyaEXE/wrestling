@@ -430,8 +430,8 @@ bool flip_flung_facing(gsp_t *c)
 
 bool set_air_mode(gsp_t *c)
 {
-    { Frame frame(c); get_opp_plyrmode(c); }
-    c->r[A0] = gsp_sub(c, c->r[A0], P::MODE_DEAD, 0) ? P::MODE_INAIR2 : P::MODE_INAIR;
+    const auto mode = opponent_mode(c, c->r[A13]);
+    c->r[A0] = gsp_sub(c, mode, P::MODE_DEAD, 0) ? P::MODE_INAIR2 : P::MODE_INAIR;
     set_result_flags(c, c->r[A0]);
     wr_word(c, c->r[A13] + P::PLYRMODE, c->r[A0]);
     return true;
@@ -2367,7 +2367,9 @@ bool ani_leapatopp(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     anim.pc += 10 * 16;
     wr_long(c, anim.slot + kPc, anim.pc);
-    anim.leap_height.value = leap_at_opponent(c, anim.wrestler, args);
+    const auto closest = static_cast<int16_t>(gsp_rd(c, anim.wrestler + P::CLOSEST_NUM, 16));
+    const auto opponent = wrestler_process_at(c, static_cast<uint32_t>(closest));
+    anim.leap_height.value = leap_at_opponent(c, anim.wrestler, opponent, args);
     anim.leap_height.valid = true;
     return true;
 }
@@ -2386,7 +2388,9 @@ bool ani_slideatopp(gsp_t *c, AnimationCursor &anim)
     anim.pc += 8 * 16;
     const auto ticks = static_cast<int16_t>(gsp_rd(c, args, 16));
     const auto area = static_cast<int16_t>(gsp_rd(c, args + 4 * 16, 16));
-    slide_at_opponent(c, anim.wrestler, static_cast<uint32_t>(ticks), rd_long(c, args + 16), area);
+    const auto closest = gsp_rd(c, anim.wrestler + P::CLOSEST_NUM, 16);
+    const auto opponent = wrestler_process_at(c, closest);
+    slide_at_opponent(c, anim.wrestler, opponent, static_cast<uint32_t>(ticks), rd_long(c, args + 16), area);
     return true;
 }
 
@@ -2603,6 +2607,14 @@ int entry(gsp_t *c)
 }
 
 }  // namespace
+
+// Older animation callbacks and the sound path can still read this result in A3.
+void publish_leap_height(gsp_t *c, LeapHeight &height)
+{
+    if (!height.valid) return;
+    c->r[A3] = height.value;
+    height.valid = false;
+}
 
 bool start_fighter_animation(gsp_t *c, uint32_t wrestler, uint32_t script, AnimationStart start,
                              LeapHeight *leap_height)

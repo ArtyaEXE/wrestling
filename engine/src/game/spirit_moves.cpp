@@ -13,9 +13,9 @@ Spirit pull = {{"TAKER::und_spirit_pull", {G::J_DOWN, G::J_AWAY, G::B_KICK}, {0,
 native::Probe hold("spirit: headhold"), locked("spirit: uninterruptible"), frozen("spirit: immobilized"),
     blocked("spirit: opponent held"), queued("spirit: queued");
 
-int gate(gsp_t *c, const Spirit &move)
+int gate(gsp_t *c, const Spirit &move, uint32_t fighter)
 {
-    const auto mode = rd_word(c, c->r[A8] + P::PLYRMODE);
+    const auto mode = rd_word(c, fighter + P::PLYRMODE);
     if (!gsp_sub(c, mode, P::MODE_HEADHOLD, 0) || !gsp_sub(c, mode, P::MODE_HEADHELD, 0)) {
         native::hit(hold);
         return move.sequence.restart(c);
@@ -23,10 +23,9 @@ int gate(gsp_t *c, const Spirit &move)
     return move.sequence.listen(c);
 }
 
-int finish(gsp_t *c, const Spirit &move)
+int finish(gsp_t *c, const Spirit &move, uint32_t fighter)
 {
     auto &r = c->r;
-    const auto fighter = r[A8];
     r[A0] = rd_word(c, fighter + P::ANIMODE);
     set_result_flags(c, r[A0]);
     c->z = !(r[A0] & (1u << eq::anim::MODE_UNINT_BIT));
@@ -34,12 +33,10 @@ int finish(gsp_t *c, const Spirit &move)
     r[A14] = rd_word(c, fighter + P::IMMOBILIZE_TIME);
     set_result_flags(c, r[A14]);
     if (r[A14]) { native::hit(frozen); return move.sequence.restart(c); }
-    std::swap(r[A13], r[A8]);
-    { const Frame frame(c); get_opp_plyrmode(c); }
-    std::swap(r[A13], r[A8]);
+    r[A0] = opponent_mode(c, fighter);
     if (!gsp_sub(c, r[A0], P::MODE_CHOKING, 0) || !gsp_sub(c, r[A0], P::MODE_HEADHELD, 0)) {
         native::hit(blocked);
-        return gate(c, move);
+        return gate(c, move, fighter);
     }
     r[A14] = move.animation;
     wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, r[A14]);

@@ -351,14 +351,14 @@ void auto_pin_check(gsp_t *c)
         set_result_flags(c,r[A14] = rd_word(c,gate));
         if (r[A14]) return;
     }
-    { const Frame frame(c); get_opp_plyrmode(c); }
-    bool down = !gsp_sub(c,r[A0],P::MODE_DEAD,0);
+    const auto mode = r[A0] = opponent_mode(c, r[A13]);
+    bool down = !gsp_sub(c,mode,P::MODE_DEAD,0);
     if (down) {
         set_result_flags(c,r[A14] = field(c,P::STATUS_FLAGS));
         c->z = !(r[A14] & (1u << P::B_DID_PIN));
         if (!c->z) return;
-        { const Frame frame(c); get_opp_process(c); }
-        set_result_flags(c,r[A14] = rd_word(c,r[A0]+P::STATUS_FLAGS));
+        const auto opponent = r[A0] = opponent_process(c, r[A13]);
+        set_result_flags(c,r[A14] = rd_word(c,opponent+P::STATUS_FLAGS));
         down = c->z = !(r[A14] & (1u << P::B_ZOMBIE));
     }
     if (!down) {
@@ -631,8 +631,7 @@ void after_sleep(gsp_t *c)
     overlap_collision(c);
     if (((c->r[A0] = field(c, P::ANIMODE)) >> N::MODE_KEEPATTACHED_BIT) & 1) {
         hit(p_attach);
-        Frame frame(c);
-        master_keep_attached(c);
+        update_held_wrestler(c, c->r[A13]);
     }
     if (!(((c->r[A0] = field(c, P::ANIMODE)) >> N::MODE_NOAUTOFLIP_BIT) & 1)) {
         c->r[A0] = c->r[A13];

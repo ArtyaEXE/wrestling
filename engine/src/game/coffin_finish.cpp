@@ -74,7 +74,7 @@ int camera_wake(gsp_t *c)
     set_result_flags(c, r[A14]);
     return --r[A9] ? move_camera(c) : finish_scroll(c);
 }
-int begin_camera(gsp_t *c)
+int begin_camera(gsp_t *c, uint32_t fighter)
 {
     push_process_return(c, a.after_scroll);
     auto &r = c->r;
@@ -82,21 +82,24 @@ int begin_camera(gsp_t *c)
     r[A0] = gsp_srl(c, r[A14], 16);
     gsp_sub(c, r[A0], 1322 - 100, 0);
     if (!(c->n ^ c->v)) return finish_scroll(c);
-    const auto fighter_x = rd_long(c, r[A8] + P::OBJ_XPOS);
+    const auto fighter_x = rd_long(c, fighter + P::OBJ_XPOS);
     const auto midpoint = gsp_srl(c, gsp_add(c, fighter_x, 1200u << 16, 0), 1);
     r[A14] = gsp_sra(c, gsp_sub(c, midpoint, fighter_x, 0), 5);
     r[A9] = 32;
     set_result_flags(c, 32);
     return move_camera(c);
 }
-int begin_finish(gsp_t *c)
+int begin_finish(gsp_t *c, uint32_t fighter)
 {
     auto &r = c->r;
-    const auto fighter = r[A8];
-    save_register(c, r[A13]);
-    r[A13] = fighter;
-    { const Frame frame(c); get_opp_plyrmode(c); }
-    r[A13] = restore_register(c);
+    if (c->fs[1] == 32) {
+        r[A0] = opponent_mode(c, fighter);
+    } else {
+        // Unusual legacy field widths truncate the restored owner.
+        save_register(c, r[A13]);
+        r[A0] = opponent_mode(c, fighter);
+        r[A13] = restore_register(c);
+    }
     if (gsp_sub(c, r[A0], P::MODE_DEAD, 0)) return restart(c);
     r[A14] = rd_word(c, fighter + P::PLYR_SIDE);
     r[A0] = rd_word(c, a.pins[r[A14] != 0]);
@@ -123,17 +126,18 @@ int begin_finish(gsp_t *c)
     r[A0] = victim;
     r[A14] = (rd_long(c, victim + P::STATUS_FLAGS) & ~P::M_DO_BUCKOFF) | P::M_NO_BUCKOFF;
     wr_long(c, victim + P::STATUS_FLAGS, r[A14]);
-    return begin_camera(c);
+    return begin_camera(c, fighter);
 }
 
 template<unsigned step>
 int input(gsp_t *c)
 {
     constexpr uint32_t edges[] = {G::J_UP, G::J_DOWN, G::B_PUNCH};
-    const auto result = read_switch_edge(c, edges[step], step == 2 ? G::J_ALL : 0);
+    const auto window = resume_input_window(c);
+    const auto result = read_switch_edge(c, window, edges[step], step == 2 ? G::J_ALL : 0);
     if (result == SwitchEdge::waiting) return sleep(c, a.prcslp, 1, a.input[step]);
     if (result != SwitchEdge::matched) return restart(c);
-    if constexpr (step == 2) return begin_finish(c);
+    if constexpr (step == 2) return begin_finish(c, window.fighter);
     else {
         if constexpr (step == 0) { publish_input_window(c, eq::display::TSEC); set_result_flags(c, eq::display::TSEC); }
         return sleep(c, a.prcslp, 1, a.input[step + 1]);
@@ -143,7 +147,7 @@ int settle(gsp_t *c)
 {
     c->r[A14] = a.raising;
     set_result_flags(c, a.raising);
-    wr_long(c, c->r[A8] + P::SPECIAL_MOVE_ADDR, a.raising);
+    wr_long(c, resume_input_window(c).fighter + P::SPECIAL_MOVE_ADDR, a.raising);
     return sleep(c, a.prcslp, 5, a.completion);
 }
 int completion(gsp_t *c)

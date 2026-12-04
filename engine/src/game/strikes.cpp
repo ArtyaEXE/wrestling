@@ -67,8 +67,7 @@ bool restart_move_animation(gsp_t *c) { return call_cpp<change_anim1a>(c); }
 bool walk_move(gsp_t *c) { return call_cpp<execute_walk>(c); }
 bool keep_move_hold(gsp_t *c)
 {
-    const Frame frame(c);
-    master_keep_attached(c);
+    update_held_wrestler(c, c->r[A13]);
     return !c->stop;
 }
 bool flash_move_screen(gsp_t *c)
@@ -132,6 +131,13 @@ template<void (*Routine)(gsp_t *)>
 bool call_move_leaf(gsp_t *c)
 {
     const Frame frame(c);
+    Routine(c);
+    return !c->stop;
+}
+
+template<void (*Routine)(gsp_t *)>
+bool call_move_without_frame(gsp_t *c)
+{
     Routine(c);
     return !c->stop;
 }
@@ -466,8 +472,7 @@ bool run_move(gsp_t *c, uint32_t addr)
         if (const auto ch = chains.find(addr); ch != chains.end()) {
             hit(p_chain);
             const Chain &k = *ch->second;
-            get_opp_plyrmode(c);
-            const uint32_t mode = c->r[A0];
+            const auto mode = c->r[A0] = opponent_mode(c, c->r[A13]);
             const auto dx = c->r[A1] = rd_word(c, c->r[A13] + P::CLOSEST_XDIST);
             const auto dz = c->r[A2] = rd_word(c, c->r[A13] + P::CLOSEST_ZDIST);
             const auto *rules = kJEntries + k.first;

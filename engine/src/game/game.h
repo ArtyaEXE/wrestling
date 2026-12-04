@@ -222,6 +222,10 @@ void check_move_link_health(gsp_t *c);
 // leaves.cpp (WRESTLE / WRESTLE2 small routines; registers and flags as the original's).
 void get_opp_process(gsp_t *c);
 void get_opp_plyrmode(gsp_t *c);
+uint32_t wrestler_process_at(gsp_t *c, uint32_t index);
+uint32_t opponent_process(gsp_t *c, uint32_t fighter);
+uint32_t opponent_mode(gsp_t *c, uint32_t fighter);
+bool moving_away_from_opponent(gsp_t *c, uint32_t fighter);
 void get_process_ptr(gsp_t *c);
 void get_punch_dtime(gsp_t *c);
 void get_start_cur(gsp_t *c);
@@ -242,7 +246,8 @@ void is_a14_behind(gsp_t *c);
 void ck_ignore(gsp_t *c);
 void read_switches(gsp_t *c);
 void keep_attached(gsp_t *c);
-void master_keep_attached(gsp_t *c);
+void follow_holder(gsp_t *c, uint32_t held);
+void update_held_wrestler(gsp_t *c, uint32_t holder);
 // pins.cpp
 void ck_teammate_pin(gsp_t *c);
 void raisearm_check(gsp_t *c);

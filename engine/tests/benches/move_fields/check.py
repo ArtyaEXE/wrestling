@@ -132,14 +132,16 @@ def check_direct_calls(asm, source):
     assert 'call_move_routine(c, 0x' not in source
     generated = dict(re.findall(r'End (move_flow_[0-9A-F]+)\([^;\n]+\)\n\{\n(.*?)\n\}', source, re.S))
     for name, body in bodies.items():
-        emitted = re.findall(r'    if \(!(call_cpp<.+>|call_move_leaf<.+>|call_local_move<.+>|'
+        emitted = re.findall(r'    if \(!(call_cpp<.+>|call_move_leaf<.+>|call_move_without_frame<.+>|call_local_move<.+>|'
                              r'restore_human_control|roll_move_chance|check_move_eight_on_one)\(c\)\)', generated[name])
         original = [x for k, _, _, _, x, _ in body if k == K['CALL']]
         assert len(emitted) == len(original), (name, emitted, original)
         for target, call in zip(original, emitted):
             if target in flows:
                 assert call == f'call_local_move<{flows[target][0]}>', (name, target, call)
-    for target, count in {'call_move_leaf<get_opp_plyrmode>': 78, 'call_cpp<stop_endless_sound>': 54,
+    for target, count in {'call_move_without_frame<get_opp_plyrmode>': 78,
+                          'call_move_without_frame<get_opp_process>': 16, 'call_move_without_frame<ck_ignore>': 16,
+                          'call_move_without_frame<keep_attached>': 8, 'call_cpp<stop_endless_sound>': 54,
                           'restore_human_control': 24, 'call_cpp<check_hold_reversal>': 16}.items():
         assert source.count(f'if (!{target}(c)) return End::Stopped;') == count, target
     print('365 static CALLs use direct C++ entries across 51 destinations')

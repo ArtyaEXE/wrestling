@@ -21,11 +21,10 @@ Slide shawn = {{"shn_sliding_kicktoss", {G::J_TOWARD, G::J_TOWARD, G::B_KICK}, {
                true, S::W_SHAWN, S::KICK_T1, S::KICK_T2};
 native::Probe blocked("slide: fighter mode"), locked("slide: uninterruptible"), getting_up("slide: getting up"),
     dead("slide: dead opponent"), down("slide: prone opponent"), ignored("slide: moving away"), queued("slide: queued");
-int gate(gsp_t *c, const Slide &move) { return move.sequence.listen(c); }
-int finish(gsp_t *c, const Slide &move)
+int gate(gsp_t *c, const Slide &move, uint32_t) { return move.sequence.listen(c); }
+int finish(gsp_t *c, const Slide &move, uint32_t fighter)
 {
     auto &r = c->r;
-    const auto fighter = r[A8];
     const auto mode = rd_word(c, fighter + P::PLYRMODE);
     for (const auto blocked_mode : {P::MODE_HEADHELD, P::MODE_HEADHOLD, P::MODE_ONGROUND, P::MODE_DEAD}) {
         if (!gsp_sub(c, mode, blocked_mode, 0)) {
@@ -41,19 +40,15 @@ int finish(gsp_t *c, const Slide &move)
     set_result_flags(c, r[A0]);
     if (r[A0]) { native::hit(getting_up); return move.sequence.restart(c); }
 
-    std::swap(r[A8], r[A13]);
-    { const Frame frame(c); get_opp_plyrmode(c); }
-    std::swap(r[A8], r[A13]);
+    r[A0] = opponent_mode(c, fighter);
     if (move.reject_ground && !gsp_sub(c, r[A0], P::MODE_ONGROUND, 0)) {
         native::hit(down);
-        return gate(c, move);
+        return gate(c, move, fighter);
     }
-    if (!gsp_sub(c, r[A0], P::MODE_DEAD, 0)) { native::hit(dead); return gate(c, move); }
-    std::swap(r[A8], r[A13]);
-    { const Frame frame(c); ck_ignore(c); }
-    std::swap(r[A8], r[A13]);
+    if (!gsp_sub(c, r[A0], P::MODE_DEAD, 0)) { native::hit(dead); return gate(c, move, fighter); }
+    const bool ignored_direction = moving_away_from_opponent(c, fighter);
     c->z = r[A13] == 0;
-    if (c->c) { native::hit(ignored); return gate(c, move); }
+    if (ignored_direction) { native::hit(ignored); return gate(c, move, fighter); }
     if (!play_move_sound(c, move.wrestler, move.sound1) || !play_move_sound(c, move.wrestler, move.sound2)) return 1;
     r[A14] = move.animation;
     set_result_flags(c, r[A14]);

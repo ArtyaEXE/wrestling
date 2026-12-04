@@ -18,21 +18,20 @@ uint32_t bonus, animation;
 native::Probe getting_up("flip slam: getting up"), blocked("flip slam: locked"), reversed("flip slam: reversal"),
     holding("flip slam: holding"), frozen("flip slam: frozen"), queued("flip slam: queued");
 
-int gate(gsp_t *c, const Flip &m)
+int gate(gsp_t *c, const Flip &m, uint32_t fighter)
 {
-    c->r[A0] = rd_word(c, c->r[A8] + P::GETUP_TIME);
+    c->r[A0] = rd_word(c, fighter + P::GETUP_TIME);
     set_result_flags(c, c->r[A0]);
     if (c->r[A0]) { native::hit(getting_up); return m.sequence.restart(c); }
     return m.sequence.listen(c);
 }
-int finish(gsp_t *c, const Flip &m)
+int finish(gsp_t *c, const Flip &m, uint32_t fighter)
 {
     auto &r = c->r;
-    const auto fighter = r[A8];
     r[A0] = rd_word(c, fighter + P::ANIMODE);
     set_result_flags(c, r[A0]);
     c->z = !(r[A0] & (1u << eq::anim::MODE_UNINT_BIT));
-    if (!c->z) { native::hit(blocked); return gate(c, m); }
+    if (!c->z) { native::hit(blocked); return gate(c, m, fighter); }
     r[A0] = rd_word(c, fighter + P::PLYRMODE);
     const bool held = !gsp_sub(c, r[A0], P::MODE_HEADHELD, 0);
     if (held || !gsp_sub(c, r[A0], P::MODE_HEADHOLD, 0)) {

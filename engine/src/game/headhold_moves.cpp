@@ -124,14 +124,14 @@ native::Probe getup("headhold: getting up"), no_hold("headhold: outside hold"), 
 
 int await_mode(gsp_t *c, const Hold &move) { return sleep(c, prcslp, 1, move.wakes[gate]); }
 
-int arm(gsp_t *c, const Hold &move)
+int arm(gsp_t *c, const Hold &move, uint32_t fighter)
 {
     if (move.check_getup) {
-        c->r[A0] = rd_word(c, c->r[A8] + P::GETUP_TIME);
+        c->r[A0] = rd_word(c, fighter + P::GETUP_TIME);
         set_result_flags(c, c->r[A0]);
         if (c->r[A0]) { native::hit(getup); return await_mode(c, move); }
     }
-    auto mode = rd_word(c, c->r[A8] + P::PLYRMODE);
+    auto mode = rd_word(c, fighter + P::PLYRMODE);
     if (gsp_sub(c, mode, P::MODE_HEADHOLD, 0) && gsp_sub(c, mode, P::MODE_HEADHELD, 0)) {
         native::hit(no_hold);
         return await_mode(c, move);
@@ -146,10 +146,9 @@ bool sound(gsp_t *c, const Hold &move)
                             play_move_sound(c, move.wrestler, move.sound2));
 }
 
-int finish(gsp_t *c, const Hold &move)
+int finish(gsp_t *c, const Hold &move, uint32_t fighter)
 {
     auto &r = c->r;
-    const auto fighter = r[A8];
     r[A0] = rd_word(c, fighter + P::PLYRMODE);
     const bool held = gsp_sub(c, r[A0], P::MODE_HEADHOLD, 0) != 0;
     if (held) {
@@ -198,15 +197,16 @@ int input(gsp_t *c, const Hold &move, Wake step)
 {
     const auto expected = step == first ? move.first_edge : step == second ? move.second_edge : move.button_edge;
     const auto ignored = step == button ? G::J_ALL : step == second ? move.second_ignored : 0u;
-    switch (read_switch_edge(c, expected, ignored)) {
-    case SwitchEdge::expired: native::hit(late); return arm(c, move);
-    case SwitchEdge::pending: native::hit(busy); return arm(c, move);
-    case SwitchEdge::wrong: native::hit(wrong); return arm(c, move);
+    const auto window = resume_input_window(c);
+    switch (read_switch_edge(c, window, expected, ignored)) {
+    case SwitchEdge::expired: native::hit(late); return arm(c, move, window.fighter);
+    case SwitchEdge::pending: native::hit(busy); return arm(c, move, window.fighter);
+    case SwitchEdge::wrong: native::hit(wrong); return arm(c, move, window.fighter);
     case SwitchEdge::waiting: native::hit(idle); return sleep(c, prcslp, 1, move.wakes[step]);
     case SwitchEdge::matched: break;
     }
     native::hit(ready);
-    if (step == button) return finish(c, move);
+    if (step == button) return finish(c, move, window.fighter);
     if (step == first) {
         publish_input_window(c, 60);
         set_result_flags(c, 60);
@@ -222,9 +222,9 @@ bool bind(const Symbols &s)
     if (move.reversal_anim) move.reversed = s(move.reversal_anim);
     const auto entry = s(move.entry);
     const gsp_native_fn handlers[] = {
-        [](gsp_t *c){ return arm(c, moves[I]); }, [](gsp_t *c){ return input(c, moves[I], first); },
+        [](gsp_t *c){ return arm(c, moves[I], resume_input_window(c).fighter); }, [](gsp_t *c){ return input(c, moves[I], first); },
         [](gsp_t *c){ return input(c, moves[I], second); }, [](gsp_t *c){ return input(c, moves[I], button); },
-        [](gsp_t *c){ return arm(c, moves[I]); }
+        [](gsp_t *c){ return arm(c, moves[I], resume_input_window(c).fighter); }
     };
     bool ok = entry && gsp_native_register_entry(entry, [](gsp_t *c){ return await_mode(c, moves[I]); }, move.entry);
     for (unsigned k = 0; ok && k < wake_count; ++k) {

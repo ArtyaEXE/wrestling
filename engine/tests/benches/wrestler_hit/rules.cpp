@@ -1,4 +1,5 @@
 #include "game/combat_rules.h"
+#include "game/damage_rules.h"
 #include <cstdio>
 
 using namespace wwf;
@@ -17,10 +18,10 @@ bool first_hit(int x, int z, uint32_t expected_move, PunchAnimation expected_ani
 
     const bool headbutt = choice.target == P::AMODE_HDBUTT;
     const auto reaction = face_hit_reaction(headbutt ? FaceStrike::headbutt : FaceStrike::punch, 0, 0, 0);
-    const auto damage = scaled_strike(headbutt ? eq::damage::D_HDBUTT : eq::damage::D_PUNCH,
-                                      256 + G::_35PCT, 256);
-    const auto first = amplified_damage(0u - damage, 2);
-    const auto change = change_health(163, match_damage(first, G::_110PCT), 1u << 16, true);
+    const auto damage = scaled_strike(strike_damage(choice.target, false), kOffenseFactor, kDefenseFactor);
+    const auto first = amplified_damage(-damage, 2);
+    const auto change = change_health(163, match_damage(first, match_damage_factor(MatchDamageGroup::two_drones, true)),
+                                      1u << 16, true);
     return reaction.animation == expected_animation && change.life == expected_life && !change.spared;
 }
 

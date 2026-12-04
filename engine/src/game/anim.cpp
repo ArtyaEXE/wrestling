@@ -1834,7 +1834,7 @@ bool ani_damageopp(gsp_t *c, AnimationCursor &anim)
     if (!award_damage_bonus(c, anim, victim, damage)) return false;
     const auto player = rd_word(c, victim + P::PLYRNUM);
     const Frame saved_track(c), saved_owner(c);
-    const bool ok = apply_strike_health(c, player, anim.wrestler, damage);
+    const bool ok = apply_strike_health(c, player, anim.wrestler, s32(damage));
     c->r[A10] = anim.slot;
     c->r[A13] = anim.wrestler;
     return ok;
@@ -1918,7 +1918,7 @@ bool ani_damage(gsp_t *c, AnimationCursor &anim)
     const auto player = rd_word(c, anim.wrestler + P::PLYRNUM);
     set_animation_effect_context(c, anim);
     const AnimationEffectDepth depth(c, anim);
-    return apply_strike_health(c, player, anim.slot, damage);
+    return apply_strike_health(c, player, anim.slot, s32(damage));
 }
 // 52 (ticks): getting up takes so long (not when dizzy).
 bool ani_getup(gsp_t *c, AnimationCursor &anim)

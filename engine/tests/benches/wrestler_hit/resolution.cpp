@@ -2,6 +2,7 @@
 #include "../process_pool.h"
 #include "../sound_writes.h"
 #include "game/reactions.h"
+#include "game/damage_rules.h"
 #include "game/wrestler_hit.h"
 #include "game/lifebar.h"
 
@@ -60,6 +61,31 @@ int check_resolution()
                      mode, strike_reaction_address(mode), address);
         return 1;
     }
+    const auto values = sym("damage_values"), offense = sym("offense_mods"), defense = sym("defense_mods");
+    constexpr auto modes = P::AMODE_NAPALM + 1, fighters = 9u;
+    if (!values || !offense || !defense || defense - offense != 16 * fighters) return 2;
+    for (uint32_t mode = 0; mode < modes; ++mode) {
+        for (const bool recent : {false, true}) {
+            const auto expected = gsp_rd(&original.cpu, values + 32 * mode + 16 * recent, 16);
+            const auto actual = combat::strike_damage(mode, recent);
+            if (actual == expected) continue;
+            std::fprintf(stderr, "attack mode %u %s damage %u, original %u\n", mode, recent ? "repeated" : "initial",
+                         actual, expected);
+            return 1;
+        }
+    }
+    for (uint32_t fighter = 0; fighter < fighters; ++fighter) {
+        if (combat::kOffenseFactor != 256 + gsp_rd(&original.cpu, offense + 16 * fighter, 16) ||
+            combat::kDefenseFactor != 256 + gsp_rd(&original.cpu, defense + 16 * fighter, 16)) {
+            std::fprintf(stderr, "fighter %u has different damage factors\n", fighter);
+            return 1;
+        }
+    }
+    for (const auto &[addr, bytes] : {std::pair{values, 4 * modes}, {offense, 2 * fighters}, {defense, 2 * fighters}}) {
+        const auto offset = (addr - machine::kRomBase) / 8;
+        if (offset + bytes > candidate.rom.size()) return 2;
+        std::fill_n(candidate.rom.begin() + offset, bytes, 0);
+    }
     for (uint32_t invalid : {P::AMODE_NAPALM + 1, UINT32_MAX}) {
         auto cpu = candidate.cpu;
         StrikeEffects effects{7, 11};
@@ -76,7 +102,7 @@ int check_resolution()
     constexpr auto recovery_bytes = (P::AMODE_GUTPUSH + 1) * 8;
     if (!recovery_table || recovery_offset + recovery_bytes > candidate.rom.size()) return 2;
     std::fill_n(candidate.rom.begin() + recovery_offset, recovery_bytes, 0);
-    std::printf("%u reaction addresses match the original table, two out-of-range modes rejected\n", P::AMODE_NAPALM + 1);
+    std::printf("%u reaction addresses and %u damage words match the original tables\n", modes, 2 * (modes + fighters));
     cleanup = sym("hit_stuff"); turnbuckle = sym("hit_ontbukl"); punch = sym("hit_punch");
     ditch = sym("ditch_getup_meter"); collis_off = sym("wres_collis_off");
     damage = sym("hit_damage_pending");
@@ -523,6 +549,6 @@ int check_resolution()
         ++cases;
     }
     std::printf("%u wrestler hit resolutions matched through compatibility and direct calls with candidate ROM "
-                "reaction and recovery tables erased\n", cases);
+                "reaction, recovery and damage tables erased\n", cases);
     return 0;
 }

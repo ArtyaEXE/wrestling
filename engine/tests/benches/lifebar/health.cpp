@@ -1,5 +1,6 @@
 #include "../machine_compare.h"
 #include "game/lifebar.h"
+#include "game/damage_rules.h"
 #include "xlat/eq.h"
 #include <vector>
 
@@ -21,7 +22,7 @@ struct Hit {
     bool rumble = false, final = false, buddy = false, same_side = false, teammate = false, drone_target = false;
     bool dead_animation = false, counted = false, counter = true, free = true, full_queue = false;
     unsigned remaining = 3, attacker = 1;
-    bool preserve_velocity = false;
+    bool preserve_velocity = false, gap_in_roster = false;
 };
 
 std::vector<Hit> cases()
@@ -91,6 +92,13 @@ std::vector<Hit> cases()
         h.meter = 40; h.delta = -14; h.free = free;
         all.push_back(h);
     }
+    for (bool drone : {false, true}) {
+        Hit h;
+        h.drones = 4;
+        h.gap_in_roster = true;
+        h.drone_target = drone;
+        all.push_back(h);
+    }
     // The released fall scripts clear X velocity. Use a one-command script in the spare
     // wrestler slot to drive the comparison immediately below, at and above its limit.
     for (int offset : {-1, 0, 1}) {
@@ -123,7 +131,8 @@ void setup(machine::Machine &m, const Hit &h)
     wr_long(&c, sym("PRCSTR"), 0);
     for (unsigned i = 0; i < eq::game::NUM_WRES; ++i) {
         const auto w = proc(i);
-        wr_long(&c, players + i * 32, i < 2 + h.drones || i == h.player ? w : 0);
+        const bool occupied = i < 2 + h.drones && !(h.gap_in_roster && i == 3);
+        wr_long(&c, players + i * 32, occupied || i == h.player ? w : 0);
         wr_long(&c, w, 0);
         wr_word(&c, w + P::PLYRNUM, i);
         wr_word(&c, w + P::WRESTLERNUM, (i + 2) % 7);
@@ -167,6 +176,18 @@ int check_health()
     machine::Machine a, b, direct;
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error) || !direct.init("../../xlat", error)) return 2;
+    const auto table = a.symbol("__blk314#damage_mod_table");
+    constexpr auto rows = 7u, bytes = 4 * rows;
+    if (!table || (table - machine::kRomBase) / 8 + bytes > a.rom.size()) return 2;
+    for (unsigned group = 0; group < rows; ++group) {
+        for (bool drone : {true, false}) {
+            const auto expected = gsp_rd(&a.cpu, table + 32 * group + (drone ? 0 : 16), 16);
+            if (combat::match_damage_factor(static_cast<combat::MatchDamageGroup>(group), drone) == expected) continue;
+            std::fprintf(stderr, "match group %u has a different %s damage factor\n", group, drone ? "drone" : "player");
+            return 1;
+        }
+    }
+    for (auto *m : {&b, &direct}) std::fill_n(m->rom.begin() + (table - machine::kRomBase) / 8, bytes, 0);
     unsigned number = 0, deaths = 0, written = 0, stack_checks = 0;
     for (const auto &h : cases()) {
         std::vector<int> ports[3];
@@ -184,7 +205,16 @@ int check_health()
             const auto stack = cpu.r[SP];
             // Distinct sentinels catch a write followed by a balanced pop on the common damage path.
             for (unsigned i = 1; i <= 8; ++i) wr_long(&cpu, stack - 32 * i, 0xdead6000 + i);
-            const bool ok = m == &direct ? apply_strike_health(&cpu, cpu.r[A1], cpu.r[A10], cpu.r[A0]) : gsp_call(&cpu, entry);
+            bool ok;
+            if (m == &direct) {
+                const auto attacker = cpu.r[A10];
+                cpu.r[A0] = 1;
+                cpu.r[A1] = 6;
+                cpu.r[A10] = UINT32_MAX;
+                ok = apply_strike_health(&cpu, h.player, attacker, h.delta);
+            } else {
+                ok = gsp_call(&cpu, entry);
+            }
             if (!ok) {
                 std::fprintf(stderr,"health case %u %s stopped at %08x\n",number,m==&a ? "original" : "C++",m->cpu.pc);
                 return m == &a ? 2 : 1;
@@ -214,7 +244,8 @@ int check_health()
         written += unsigned(ports[0].size());
         ++number;
     }
-    std::printf("%u health adjustments matched, including %u deaths and %u sound-board writes\n",number,deaths,written);
+    std::printf("%u health adjustments matched with the candidate ROM match factors erased, including %u deaths and "
+                "%u sound-board writes\n", number, deaths, written);
     std::printf("direct C++ entry matched all %u cases, %u nonfatal hits left all eight stack slots intact\n", number, stack_checks);
     return deaths && written && stack_checks ? 0 : 2;
 }

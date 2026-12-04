@@ -61,9 +61,9 @@ inline int32_t scaled_strike(uint32_t base_damage, uint32_t offense_factor, uint
 }
 
 // The first-hit bonus uses multiplier 2, giving 1.5 times the signed damage.
-inline int32_t amplified_damage(uint32_t delta, uint32_t multiplier)
+inline int32_t amplified_damage(int32_t delta, uint32_t multiplier)
 {
-    return static_cast<int32_t>(delta * (multiplier + 1)) >> 1;
+    return static_cast<int32_t>(static_cast<uint32_t>(delta) * (multiplier + 1)) >> 1;
 }
 
 inline int32_t match_damage(uint32_t delta, uint32_t modifier)
@@ -77,9 +77,9 @@ struct HealthChange {
     bool spared;
 };
 
-inline HealthChange change_health(uint32_t previous, uint32_t damage_or_healing, uint32_t speed, bool match_active)
+inline HealthChange change_health(uint32_t previous, int32_t damage_or_healing, uint32_t speed, bool match_active)
 {
-    const int32_t delta = static_cast<int32_t>(damage_or_healing * speed) >> 16;
+    const int32_t delta = static_cast<int32_t>(static_cast<uint32_t>(damage_or_healing) * speed) >> 16;
     const auto total = static_cast<int32_t>(previous + static_cast<uint32_t>(delta));
     if (total > 0) return {delta, std::min<uint32_t>(total, eq::lifebar_asm::LIFE_MAX), false};
     if (total > -10 && delta <= -20) return {delta, 5, true};

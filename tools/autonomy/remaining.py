@@ -23,6 +23,8 @@ HOST_ARRAYS = {
     'engine/src/game/camera.cpp': {'live'},
     # initialize_ring_lines writes the eight sets of geometry endpoints as words.
     'engine/src/game/confine.cpp': {'lines'},
+    # Constant integer damage rows. The parity benches erase the corresponding ROM data.
+    'engine/src/game/damage_rules.h': {'kStrikeDamage', 'kMatchDamageScale'},
     # Typed input sequences and their C++ callbacks. Their wake addresses are
     # tracked separately by the callback and process-continuation analysis.
     'engine/src/game/charge_moves.cpp': {'entries'},

@@ -19,7 +19,7 @@ struct ProjectileContact {
 bool react_special(gsp_t *c, ProjectileContact contact);
 
 struct StrikeEffects {
-    uint16_t damage;
+    int16_t damage;
     uint16_t movement;
 };
 

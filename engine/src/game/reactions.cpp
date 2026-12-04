@@ -706,7 +706,7 @@ bool hit_run(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
             native::hit(p_run_yoko);
             if (!anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
             r[A0] = 0u - eq::damage::D_GUTPUSH;
-            effects.damage = static_cast<uint16_t>(r[A0]);
+            effects.damage = -static_cast<int16_t>(eq::damage::D_GUTPUSH);
             away_x(c, actors, 0x00030000u);
         } else if (!anim1a(c, victim, reaction_script(c, victim, a.run_losebal_tbl))) {
             return false;
@@ -1316,7 +1316,7 @@ bool resolve_projectile_contact(gsp_t *c, ProjectileContact contact)
             wr_word(c, salt_owner + P::USR_VAR2, contact.near_depth);
         } else {
             if (!call_cpp<play_wrestler_scream>(c)) return false;
-            if (!apply_strike_health(c, rd_word(c, victim + P::PLYRNUM), projectile, 0u - D::D_SALT)) return false;
+            if (!apply_strike_health(c, rd_word(c, victim + P::PLYRNUM), projectile, -static_cast<int32_t>(D::D_SALT))) return false;
         }
         if (!splat(c, contact, false)) return false;
         const auto mode_after = rd_word(c, victim + P::PLYRMODE);
@@ -1339,7 +1339,7 @@ bool resolve_projectile_contact(gsp_t *c, ProjectileContact contact)
         r[A14] = id;
         if (id) {
             native::hit(p_reaper);
-            if (!apply_strike_health(c, rd_word(c, victim + P::PLYRNUM), projectile, 0u - 3)) return false;
+            if (!apply_strike_health(c, rd_word(c, victim + P::PLYRNUM), projectile, -3)) return false;
         } else {
             native::hit(p_spirit);
             wr_word(c, victim + P::IMMOBILIZE_TIME, r[A0] = 60);
@@ -1513,7 +1513,7 @@ bool hit_napalm(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
 
 StrikeEffects load_strike_effects(gsp_t *c)
 {
-    return {static_cast<uint16_t>(rd_word(c, a.damage_pending)),
+    return {static_cast<int16_t>(rd_word(c, a.damage_pending)),
             static_cast<uint16_t>(rd_word(c, a.new_victim_movedir))};
 }
 

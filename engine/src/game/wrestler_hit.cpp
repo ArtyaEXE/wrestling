@@ -1,6 +1,7 @@
 // REACT1.ASM: resolve one wrestler's strike and apply the damage left by its reaction.
 #include "game/wrestler_hit.h"
 #include "game/combat_rules.h"
+#include "game/damage_rules.h"
 #include "game/award_icons.h"
 #include "game/lifebar.h"
 #include "game/mproc.h"
@@ -12,7 +13,7 @@ namespace wwf::game {
 namespace {
 namespace P = eq::plyr;
 struct {
-    uint32_t clock, values, offense, defense, pending, move_dir;
+    uint32_t clock, pending, move_dir;
     uint32_t turnbuckle, any_hits, multiplier, bonus, first_attack;
 } a;
 native::Probe rejected("wrestler_hit: rejected run"), accepted("wrestler_hit: accepted"),
@@ -25,15 +26,12 @@ bool start_hit_message(gsp_t *c, uint32_t owner, uint32_t id, uint32_t entry, co
     return spawn_process(c, owner, id, entry, saved) || create_child_with_diagnostics(c, owner, id, entry, saved, depth);
 }
 
-uint32_t scaled_damage(gsp_t *c, uint32_t attacker, uint32_t victim, uint32_t mode)
+int32_t scaled_damage(gsp_t *c, uint32_t attacker, uint32_t victim, uint32_t mode)
 {
-    auto row = a.values + mode * 32;
     const auto last = rd_word(c, victim + P::LAST_DAMAGE);
-    if (last && int32_t(rd_word(c, a.clock) - last) <= 50) {
-        native::hit(recent);
-        row += 16;
-    }
-    auto damage = rd_word(c, row);
+    const bool repeated = last && int32_t(rd_word(c, a.clock) - last) <= 50;
+    if (repeated) native::hit(recent);
+    uint32_t damage = combat::strike_damage(mode, repeated);
     const auto limit = rd_word(c, attacker + P::NEXT_DAMAGE);
     if (damage && limit) {
         const auto deadline = rd_long(c, attacker + P::SPECIAL_DAMAGE_TIME);
@@ -43,15 +41,12 @@ uint32_t scaled_damage(gsp_t *c, uint32_t attacker, uint32_t victim, uint32_t mo
         }
         wr_word(c, attacker + P::NEXT_DAMAGE, 0);
     }
-    const auto factor = [&](uint32_t who, uint32_t table) {
-        const auto modifier = rd_word(c, table + rd_word(c, who + P::WRESTLERNUM) * 16);
-        return gsp_zext(256 + modifier, c->fs[1]);
-    };
-    const auto amount = combat::scaled_strike(damage, factor(attacker, a.offense), factor(victim, a.defense));
-    return gsp_sub(c, 0, static_cast<uint32_t>(amount), 0);
+    const auto amount = combat::scaled_strike(damage, gsp_zext(combat::kOffenseFactor, c->fs[1]),
+                                             gsp_zext(combat::kDefenseFactor, c->fs[1]));
+    return static_cast<int32_t>(gsp_sub(c, 0, static_cast<uint32_t>(amount), 0));
 }
 
-std::optional<uint16_t> prepare_damage(gsp_t *c, StrikeActors actors, uint32_t mode)
+std::optional<int16_t> prepare_damage(gsp_t *c, StrikeActors actors, uint32_t mode)
 {
     const auto [attacker, victim] = actors;
     auto &r = c->r;
@@ -59,7 +54,7 @@ std::optional<uint16_t> prepare_damage(gsp_t *c, StrikeActors actors, uint32_t m
     const bool guard = combat::guard_stops(rd_word(c, victim + P::PLYRMODE), mode);
     if (guard && damage) {
         native::hit(blocked);
-        damage = uint32_t(-1);
+        damage = -1;
     }
     r[A0] = damage;
     const auto hit_risk = !guard && damage ? rd_word(c, attacker + P::RISK) : 0;
@@ -85,7 +80,7 @@ std::optional<uint16_t> prepare_damage(gsp_t *c, StrikeActors actors, uint32_t m
     if (guard || damage) wr_word(c, attacker + P::RISK, 0);
     r[A1] = 0;
     wr_word(c, victim + P::RISK, 0);
-    return static_cast<uint16_t>(damage);
+    return static_cast<int16_t>(damage);
 }
 
 bool react(gsp_t *c, uint32_t mode, StrikeActors actors, StrikeEffects &effects)
@@ -165,11 +160,11 @@ bool resolve_wrestler_strike(gsp_t *c, StrikeActors actors)
     if (!reacted) return false;
 
     const auto pending = c->fs[0] != 16 ? rd_word(c, a.pending) :
-        c->fe[0] ? gsp_sext(effects.damage, 16) : effects.damage;
+        c->fe[0] ? static_cast<uint32_t>(effects.damage) : static_cast<uint16_t>(effects.damage);
     r[A0] = pending;
     if (pending) {
         native::hit(hurt);
-        auto delta = c->fe[1] ? gsp_sext(pending, c->fs[1]) : gsp_zext(pending, c->fs[1]);
+        auto delta = static_cast<int32_t>(c->fe[1] ? gsp_sext(pending, c->fs[1]) : gsp_zext(pending, c->fs[1]));
         gsp_sub(c, pending, uint32_t(-2), 0);
         if ((c->n ^ c->v) || c->z) {
             r[A14] = rd_word(c, a.any_hits);
@@ -178,7 +173,7 @@ bool resolve_wrestler_strike(gsp_t *c, StrikeActors actors)
                 if (gsp_sub(c, r[A14], P::MODE_BLOCK, 0)) {
                     save_register(c, pending);
                     if (!first_hit_award(c, actors)) return false;
-                    delta = restore_register(c);
+                    delta = static_cast<int32_t>(restore_register(c));
                 }
             }
         }
@@ -198,8 +193,7 @@ bool register_wrestler_hit(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_award_icons(s);
     bind_health_adjustment(s);
-    a = {s("PCNT"), s("damage_values"), s("offense_mods"), s("defense_mods"),
-         s("hit_damage_pending"), s("new_victim_movedir"), s("hit_ontbukl"),
+    a = {s("PCNT"), s("hit_damage_pending"), s("new_victim_movedir"), s("hit_ontbukl"),
          s("any_hits"), s("DAM_MULT"), s("BONUS_MESS"), s("FIRSTATT_MESS")};
     const auto entry = s("wrestler_hit");
     if (!error.empty()) return false;

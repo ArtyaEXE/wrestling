@@ -41,7 +41,7 @@ bool register_bonus_message(const SymbolLookup &sym, std::string &error);
 bool register_message_motion(const SymbolLookup &sym, std::string &error);
 void bind_health_adjustment(const Symbols &s);
 bool adjust_health(gsp_t *c);
-bool apply_strike_health(gsp_t *c, uint32_t player, uint32_t attacker, uint32_t damage);
+bool apply_strike_health(gsp_t *c, uint32_t player, uint32_t attacker, int32_t damage);
 // Empty on failure, otherwise whether the damage left the player with no health.
 std::optional<bool> apply_environment_damage(gsp_t *c, uint32_t player, int32_t damage);
 bool register_health_adjustment(const SymbolLookup &sym, std::string &error);

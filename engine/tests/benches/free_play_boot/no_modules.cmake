@@ -206,3 +206,32 @@ foreach(action idle walk punch far_punch missed_punch)
   endif()
   message(STATUS "${name}: 1052 frames matched without translated modules")
 endforeach()
+
+# The player turns to face the corner and finishes the climb from that saved turn.
+set(climb_input --input 300,5,start1 --input 400,5,punch1 --input 500,4,punch1 --input 850,4,punch1
+                --input 1050,1050,up1+right1)
+file(REMOVE no_modules/climb-reference.cmos no_modules/climb-native.cmos no_modules/climb-resumed.cmos)
+execute_process(COMMAND "${PLAYER}" --no-natives --headless 2100 --trace-game --trace climb.trace
+                        --snapshot 1220 climb-turn.state --cmos climb-reference.cmos ${climb_input}
+                WORKING_DIRECTORY no_modules RESULT_VARIABLE status ERROR_VARIABLE diagnostic OUTPUT_QUIET)
+if(NOT status STREQUAL "0")
+  message(FATAL_ERROR "Turnbuckle reference: ${diagnostic}")
+endif()
+foreach(run native resumed)
+  set(climb_options --headless 2100)
+  if(run STREQUAL "resumed")
+    set(climb_options --start-state 1220 climb-turn.state --headless 1270)
+  endif()
+  execute_process(COMMAND "${PROBE}" ${climb_options} --trace-game --compare-trace climb.trace --cmos "climb-${run}.cmos"
+                          --watch SPRCSTR+0x5c0 ${climb_input}
+                  WORKING_DIRECTORY no_modules RESULT_VARIABLE status OUTPUT_VARIABLE log ERROR_VARIABLE diagnostic)
+  if(NOT status STREQUAL "0" OR NOT log MATCHES "watch SPRCSTR[+]0x5c0 frame 1226 = 0x[0-9A-F]+000B")
+    message(FATAL_ERROR "Turnbuckle ${run} did not reach the climbing mode: ${diagnostic}")
+  endif()
+  foreach(counter "frame dispatches" "synchronous dispatches" "synchronous calls" "traps")
+    if(NOT log MATCHES "CPU ${counter} 0[\r\n]")
+      message(FATAL_ERROR "Turnbuckle ${run}: expected zero CPU ${counter}")
+    endif()
+  endforeach()
+endforeach()
+message(STATUS "Turnbuckle: 2100 free-play frames and 50 frames resumed during the turn matched without translated modules")

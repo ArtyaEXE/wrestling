@@ -100,6 +100,17 @@ void set_rotate_anim(gsp_t *c)
     c->r[A0] = load(c, c->r[A0], 1);
 }
 
+uint32_t rotate_fighter_toward(gsp_t *c, uint32_t fighter, uint32_t direction)
+{
+    const auto facing = rd_word(c, fighter + P::FACING_DIR);
+    const auto from = rd_word(c, A.convert_table + 16 * facing) >> 1;
+    const auto to = rd_word(c, A.convert_table + 16 * direction) >> 1;
+    const auto table = rd_long(c, A.rotate_anims + 32 * rd_word(c, fighter + P::WRESTLERNUM));
+    wr_word(c, fighter + P::NEW_FACING_DIR, direction);
+    wr_word(c, fighter + P::FACING_DIR, direction);
+    return rd_long(c, table + 32 * (from * 4 + to));
+}
+
 // OBJ_XVEL, OBJ_ZVEL from the wrestler's walk table by MOVE_DIR: 10% slower backing away from his facing, 50% faster
 // with the opponent down (or dead) or walking fast.
 void set_velocities(gsp_t *c)

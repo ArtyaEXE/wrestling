@@ -103,7 +103,7 @@ REVIEWED_SOURCES = {
     STANDALONE: 'cbd101ef55c4cc15634630ec5cca3d28b976588fd7b6c1739e3f2da1537aecc7',
     'game/background.cpp': 'faf3b5ca016996779f7c57709e7d4f2137f2b91ebffc449e22f292b2bfda481d',
     'game/crowd_animation.cpp': '4db63b3420ded07ae778c77c4e0742cac7c8053f1271ff5fda4015fdde63487d',
-    'game/walk.cpp': '61b9600484b2b1d37d4bb451ec5f5839994b41d324d57db345254b591ebe72a4',
+    'game/walk.cpp': '10bc4ad0ce6757bfad2e2b2a5cd36f106a98c2cc5362bbab1ec2ff9a5a033207',
     'game/cabinet_input.cpp': '540535cefc34f6db994dd648613f92a34a36ec75fea3c741811f0ae499dd9eb6',
     'game/particle_animation.cpp': 'cc97e50a068489de3046a0cfb851759bbedf55f6ad750fcddb9eb4e529f81cb4',
     'game/sound_tick.cpp': '74f55c9e28221036fbf2871e9f42ae677c814f4ed950c61cbc1e71b3c9795958',

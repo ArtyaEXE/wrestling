@@ -133,7 +133,7 @@ bool mode_waitanim(gsp_t *c, const W &)
     if (!(((c->r[A0] = my(c, P::ANIMODE)) >> N::MODE_END_BIT) & 1)) return true;
     hit(p_wait_end);
     c->r[A0] = rd_long(c, c->r[A13] + P::CODE_ADDR);
-    if (const auto result = resume_wait_animation(c)) return *result;
+    if (const auto result = resume_wait_animation(c, Process(c).base, c->r[A0])) return *result;
     return call(c, c->r[A0]);
 }
 

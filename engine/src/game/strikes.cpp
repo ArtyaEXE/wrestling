@@ -170,6 +170,19 @@ bool send_move_rope_command(gsp_t *c)
     return send_rope_command(c, {c->r[A0], c->r[A1], c->r[A2], c->r[A3]}, 0);
 }
 
+bool attempt_move_turnbuckle(gsp_t *c)
+{
+    const auto attempt = request_turnbuckle_climb(c, Process(c).base, c->r[A0]);
+    // The generated callers branch on carry immediately after the attempt.
+    c->c = attempt.climbing;
+    // Fast walking after a declined climb consumes the two values left by the corner check.
+    if (attempt.ok && !attempt.climbing) {
+        c->r[A4] = attempt.walk_input;
+        if (attempt.approach) c->r[A3] = *attempt.approach;
+    }
+    return attempt.ok;
+}
+
 #include "xlat/moves.inc"
 
 struct Addr {
@@ -269,7 +282,7 @@ bool continue_waiting_move(gsp_t *c)
     hit(p_wait_animation);
     auto &target = c->r[A0];
     nz(c, target = gsp_ld(c, c->r[A13] + P::CODE_ADDR, 1));
-    const auto result = resume_wait_animation(c);
+    const auto result = resume_wait_animation(c, Process(c).base, target);
     return result ? *result : call_move_routine(c, target);
 }
 

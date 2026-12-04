@@ -2827,12 +2827,12 @@ CORR = {
         ('secret zero time limit', 'r[A0] &= 0x7FFF;', 'r[A0] = 0;', 'secret (C++): the move'),
         ('secret skip action', 'return run_move(c, r[A0]);', 'return true;', 'secret (C++): the move'),
     ],
-    'engine/src/game/climb.cpp': [
+    'engine/src/machine/reference_climb.cpp': [
         ('ring transition side tolerance', 'gsp_sub(c, c->r[A0], 10, 0)', 'gsp_sub(c, c->r[A0], 9, 0)'),
         ('ring transition bottom edge', 'R::MAT_BOT + 5', 'R::MAT_BOT + 4'),
         ('ring transition depth limit', 'side ? 216', 'side ? 218'),
         ('ring transition side facing', 'left ? G::MOVE_DOWN_RIGHT : G::MOVE_DOWN_LEFT', 'left ? G::MOVE_DOWN_LEFT : G::MOVE_DOWN_RIGHT'),
-        ('ring transition entry progress', 'wr_word(c, p + P::CLIMBING_THRU, c->r[A0] = 2);\n    return true;\n}\n\nbool confine_turnbuckle', 'wr_word(c, p + P::CLIMBING_THRU, c->r[A0] = 1);\n    return true;\n}\n\nbool confine_turnbuckle'),
+        ('ring transition entry progress', 'wr_word(c, p + P::CLIMBING_THRU, c->r[A0] = 2);\n    return true;\n}\n\nbool climb_in', 'wr_word(c, p + P::CLIMBING_THRU, c->r[A0] = 1);\n    return true;\n}\n\nbool climb_in'),
         ('ring transition opponent outside', 'if (rd_word(c, opp + P::INRING))', 'if (!rd_word(c, opp + P::INRING))'),
         ('ring transition return height', 'wr_word(c, p + P::GROUND_Y, R::MAT_Y);', 'wr_word(c, p + P::GROUND_Y, 0);'),
 

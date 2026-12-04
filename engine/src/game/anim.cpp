@@ -2628,15 +2628,30 @@ void publish_leap_height(gsp_t *c, LeapHeight &height)
 }
 
 bool start_fighter_animation(gsp_t *c, uint32_t wrestler, uint32_t script, AnimationStart start,
-                             LeapHeight *leap_height)
+                             LeapHeight *leap_height, unsigned caller_slots)
 {
     const auto owner = c->r[A13];
-    const bool ok = begin_animation(c, wrestler, P::ANIMODE, script, start, 1, leap_height);
+    const bool ok = begin_animation(c, wrestler, P::ANIMODE, script, start, caller_slots, leap_height);
     c->r[A13] = owner;
     return ok;
 }
 
 bool finish_flung_run(gsp_t *c) { return finish_run(c); }
+
+bool finish_flung_run_for(gsp_t *c, uint32_t fighter)
+{
+    constexpr auto vertical = G::MOVE_UP | G::MOVE_DOWN;
+    const auto facing = rd_word(c, fighter + P::FACING_DIR);
+    wr_word(c, fighter + P::USR_VAR1, 0);
+    wr_word(c, fighter + P::RUN_TIME, 0);
+    wr_word(c, fighter + P::MOVE_DIR, facing);
+    wr_word(c, fighter + P::FACING_DIR, facing | (rd_word(c, fighter + P::NEW_FACING_DIR) & vertical));
+    const auto script = rd_long(c, A.run_anims + 32 * rd_word(c, fighter + P::WRESTLERNUM));
+    if (!start_fighter_animation(c, fighter, script, AnimationStart::restart, nullptr, 2)) return false;
+    if (rd_word(c, fighter + P::PLYRMODE) != P::MODE_DEAD) wr_word(c, fighter + P::PLYRMODE, P::MODE_RUNNING);
+    wr_word(c, fighter + P::DELAY_BUTNS, 1);
+    return true;
+}
 
 bool animate_wrestler(gsp_t *c)
 {
@@ -2774,7 +2789,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"hit_nearest", invoke_callback<pin_nearest>, entry<pin_nearest>},
         {"set_raisearm_bit", invoke_callback<mark_raised_arm>, entry<mark_raised_arm>},
         {"drone_change_back", invoke_callback<restore_human_control>, entry<restore_human_control>},
-        {"set_tbukl_confine", invoke_callback<confine_turnbuckle>},
+        {"set_tbukl_confine", confine_turnbuckle_callback},
         {"__blk373#setup_run", invoke_callback<start_running>, entry<start_running>},
         {"MAYBE_BOUNCE_ROPE", invoke_callback<announce_rope_bounce>},
         {"free_toss_check", invoke_callback<check_free_toss>, entry<check_free_toss>},

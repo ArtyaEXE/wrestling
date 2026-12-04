@@ -1,5 +1,7 @@
 #include "../machine_compare.h"
+#include "game/climb.h"
 #include "xlat/eq.h"
+#include <string_view>
 
 namespace wwf::game {
 bool register_climb(const SymbolLookup &, std::string &);
@@ -17,6 +19,41 @@ namespace P = eq::plyr;
 namespace R = eq::ring;
 namespace G = eq::game;
 
+bool has_typed_entry(std::string_view name)
+{
+    return name.substr(0, 9) == "ck_climb_" || name == "climb_turnbuckle" || name == "set_tbukl_confine" ||
+           name == "__blk204#climb" || name == "__blk209#jump_in" || name == "__blk185#climb" ||
+           name == "__blk373#dorun_flung";
+}
+
+bool invoke_typed_entry(machine::Machine &m, std::string_view name)
+{
+    auto *c = &m.cpu;
+    const auto fighter = c->r[A13];
+    if (name == "climb_turnbuckle") {
+        const auto attempt = apply_turnbuckle_climb(c, fighter, c->r[A0]);
+        c->c = attempt.climbing;
+        if (attempt.ok && !attempt.climbing) {
+            c->r[A4] = attempt.walk_input;
+            if (attempt.approach) c->r[A3] = *attempt.approach;
+        }
+        return attempt.ok;
+    }
+    if (name == "set_tbukl_confine") {
+        apply_turnbuckle_bounds(c, fighter);
+        return true;
+    }
+    if (name.substr(0, 9) == "ck_climb_") {
+        const auto edge = name.substr(name.rfind('_') + 1);
+        const auto rope = edge == "side" ? ExitRope::side : edge == "top" ? ExitRope::top : ExitRope::bottom;
+        const auto crossing = name.substr(9, 2) == "in" ? RopeCrossing::enter : RopeCrossing::leave;
+        const auto result = apply_rope_crossing(c, fighter, rope, crossing, c->r[A7]);
+        c->r[A7] = result.blocked_directions;
+        return result.ok;
+    }
+    return apply_wait_animation(c, fighter, m.symbol(name.data())).value_or(false);
+}
+
 bool prepare(machine::Machine &m, bool native)
 {
     gsp_native_clear();
@@ -32,7 +69,8 @@ bool prepare(machine::Machine &m, bool native)
 }
 
 template<class Setup>
-int compare(machine::Machine &a, machine::Machine &b, const char *entry, int index, Setup setup, bool finish_turn = false)
+int compare(machine::Machine &a, machine::Machine &b, machine::Machine &direct, const char *entry, int index,
+            Setup setup, bool finish_turn = false)
 {
     for (auto *m : {&a, &b}) {
         if (!prepare(*m, m == &b)) return 2;
@@ -61,9 +99,31 @@ int compare(machine::Machine &a, machine::Machine &b, const char *entry, int ind
                 rd_word(c, c->r[A13] + P::PLYRMODE) != P::MODE_NORMAL) return 1;
         }
     }
-    if (machine_comparison::same(a, b)) return 0;
-    std::fprintf(stderr, "%s case %d status %08x/%08x\n", entry, index, gsp_get_st(&a.cpu), gsp_get_st(&b.cpu));
-    return 1;
+    if (!machine_comparison::same(a, b)) {
+        std::fprintf(stderr, "%s case %d status %08x/%08x\n", entry, index, gsp_get_st(&a.cpu), gsp_get_st(&b.cpu));
+        return 1;
+    }
+    const std::string_view name(entry);
+    if (!has_typed_entry(name)) return 0;
+    if (!prepare(direct, true)) return 2;
+    setup(direct);
+    if (!invoke_typed_entry(direct, name)) return 1;
+    if (finish_turn) {
+        const auto fighter = direct.cpu.r[A13];
+        const auto animation = fighter + P::ANIMODE;
+        wr_word(&direct.cpu, animation, rd_word(&direct.cpu, animation) | (1u << eq::anim::MODE_END_BIT));
+        const auto callback = rd_long(&direct.cpu, fighter + P::CODE_ADDR);
+        if (!apply_wait_animation(&direct.cpu, fighter, callback).value_or(false)) return 1;
+    }
+    auto preserved = (1u << SP) | (1u << A13);
+    if (name.substr(0, 9) == "ck_climb_" && !finish_turn) preserved |= 1u << A7;
+    if (name == "climb_turnbuckle" && !a.cpu.c) preserved |= (1u << A3) | (1u << A4);
+    const uint32_t flags = name == "climb_turnbuckle" ? 0x40000000u : 0;
+    if (!machine_comparison::same(a, direct, 256, ~preserved, flags)) {
+        std::fprintf(stderr, "%s case %d differs through the explicit entry\n", entry, index);
+        return 1;
+    }
+    return 0;
 }
 
 enum class Edge { top, bottom, left, right };
@@ -117,13 +177,13 @@ void configure(machine::Machine &m, Edge edge, Case test, unsigned character)
 
 int check_exits()
 {
-    machine::Machine a, b;
+    machine::Machine a, b, direct;
     std::string error;
-    if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    if (!a.init("../../xlat", error) || !b.init("../../xlat", error) || !direct.init("../../xlat", error)) return 2;
     int index = 0;
     for (unsigned age : {0u, 1u, 2u}) for (unsigned duration : {20u, 21u, 22u})
         for (unsigned tick : {100u, 0u, 0x8000u}) {
-            int result = compare(a, b, "idiot_check", ++index, [&](auto &m){
+            int result = compare(a, b, direct, "idiot_check", ++index, [&](auto &m){
                 auto *c = &m.cpu;
                 wr_word(c, m.symbol("PCNT"), tick);
                 wr_word(c, c->r[A13] + P::CLIMB_START, tick - duration);
@@ -132,7 +192,7 @@ int check_exits()
             if (result) return result;
         }
     for (unsigned slot = 0; slot <= G::NUM_WRES; ++slot) {
-        int result = compare(a, b, "any_opp_outside", ++index, [&](auto &m){
+        int result = compare(a, b, direct, "any_opp_outside", ++index, [&](auto &m){
             auto *c = &m.cpu;
             const auto table = m.symbol("process_ptrs"), p = c->r[A13];
             wr_word(c, p + P::PLYR_SIDE, 0);
@@ -159,7 +219,7 @@ int check_exits()
             if (test == Case::subpixel && side) continue;
             for (unsigned character : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 8u}) {
                 if (character && test != Case::button && test != Case::zombie_roll && test != Case::turn) continue;
-                int result = compare(a, b, test == Case::callback ? "__blk204#climb" : entry, ++index,
+                int result = compare(a, b, direct, test == Case::callback ? "__blk204#climb" : entry, ++index,
                                      [&](auto &m){ configure(m, edge, test, character); }, test == Case::turn && character != 0);
                 if (result) return result;
             }
@@ -169,7 +229,7 @@ int check_exits()
         const bool side = edge == Edge::left || edge == Edge::right, top = edge == Edge::top;
         const char *name = side ? "ck_climb_in_side" : top ? "ck_climb_in_top" : "ck_climb_in_bot";
         for (unsigned variant = 0; variant < 18; ++variant) {
-            int result = compare(a,b,name,++index,[&](auto &m) {
+            int result = compare(a,b, direct,name,++index,[&](auto &m) {
                 configure(m, edge, Case::button, 0);
                 auto *c = &m.cpu;
                 const auto p = c->r[A13];
@@ -199,7 +259,7 @@ int check_exits()
             "target_whoihit","hit_nearest","set_raisearm_bit","drone_change_back","__blk373#ok2","__blk373#x_flip",
             "__blk373#dorun_flung"}) {
         for (unsigned v=0; v<12; ++v) {
-            int result=compare(a,b,name,++index,[&](auto &m){
+            int result=compare(a,b, direct,name,++index,[&](auto &m){
                 configure(m,Edge::top,Case::button,0);
                 auto *c=&m.cpu;
                 const auto p=c->r[A13], opp=p+eq::mproc::SPRCSIZ;
@@ -219,6 +279,36 @@ int check_exits()
             if (result) return result;
         }
     }
-    std::printf("%d original/native comparisons\n", index);
+    for (bool right : {false, true}) for (unsigned variant=0; variant<8; ++variant)
+        for (unsigned character : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 8u}) {
+            const bool expected = variant <= 1 || variant == 4;
+            const auto result = compare(a, b, direct, "climb_turnbuckle", ++index, [&](auto &m) {
+                configure(m, right ? Edge::right : Edge::left, Case::button, character);
+                auto *c = &m.cpu;
+                const auto fighter = c->r[A13], other = fighter + eq::mproc::SPRCSIZ;
+                const auto line = m.symbol(right ? "vln_right_rope" : "vln_left_rope");
+                const auto z = R::RING_TOP + (variant == 6 ? 6 : 5);
+                const auto edge_x = rd_word(c, line + 64 + 16 * (z - rd_word(c, line + 16)));
+                const auto distance = variant == 5 ? 6 : 5;
+                wr_word(c, fighter + P::OBJ_ZPOSINT, z);
+                wr_word(c, fighter + P::INRING, variant == 2);
+                wr_word(c, fighter + (right ? P::OBJ_COLLX2 : P::OBJ_COLLX1),
+                        edge_x + (right ? -distance : distance));
+                wr_word(c, other + P::PLYRMODE, variant == 3 || variant == 4 ? P::MODE_ONTURNBKL : P::MODE_NORMAL);
+                wr_word(c, other + P::OBJ_XPOSINT, R::RING_X_CENTER + ((right != (variant == 4)) ? 100 : -100));
+                const auto stick = right ? G::MOVE_UP_RIGHT : G::MOVE_UP_LEFT;
+                const auto mask = G::MOVE_UP | G::MOVE_DOWN | G::MOVE_LEFT | G::MOVE_RIGHT;
+                const auto flips = rd_word(c, m.symbol("__blk185#face_turnbuckle") + 16 * character);
+                wr_word(c, fighter + P::FACING_DIR, variant == 1 ? (flips ? stick ^ mask : stick) : G::MOVE_DOWN);
+                c->r[A0] = variant == 7 ? G::MOVE_UP : stick;
+            });
+            if (result) return result;
+            if (bool(a.cpu.c) != expected) {
+                std::fprintf(stderr, "Unexpected corner availability: right %d variant %u wrestler %u\n",
+                             right, variant, character);
+                return 2;
+            }
+        }
+    std::printf("%d original/native comparisons, including both turnbuckles and explicit rope transitions\n", index);
     return 0;
 }

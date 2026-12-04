@@ -250,7 +250,7 @@ bool animate_wrestler2(gsp_t *c);
 enum class AnimationStart { restart, if_changed };
 struct LeapHeight;
 bool start_fighter_animation(gsp_t *c, uint32_t wrestler, uint32_t script, AnimationStart start,
-                             LeapHeight *leap_height = nullptr);
+                             LeapHeight *leap_height = nullptr, unsigned caller_slots = 1);
 bool change_anim1(gsp_t *c);         // A0: the script
 bool change_anim1a(gsp_t *c);
 bool restart_animation_from_input_task(gsp_t *c, uint32_t fighter, uint32_t script);
@@ -302,6 +302,7 @@ bool try_queue_pin(gsp_t *c, uint32_t fighter);
 // walk.cpp
 void convert_facing(gsp_t *c);
 void set_rotate_anim(gsp_t *c);
+uint32_t rotate_fighter_toward(gsp_t *c, uint32_t fighter, uint32_t direction);
 void set_velocities(gsp_t *c);
 bool change_walk_anim(gsp_t *c);
 bool execute_walk(gsp_t *c);
@@ -338,8 +339,6 @@ void bind_animation_geometry(const Symbols &s);
 void bind_ground_height(const Symbols &s);
 void bind_rope_edges(const Symbols &s);
 bool change_image(gsp_t *c);
-// climb.cpp
-bool climb_turnbuckle(gsp_t *c);
 // secret.cpp
 void bind_secret_moves(const Symbols &s);
 bool check_secret_moves(gsp_t *c);

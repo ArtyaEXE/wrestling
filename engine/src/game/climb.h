@@ -4,19 +4,30 @@
 
 namespace wwf::game {
 enum class ExitRope { top, bottom, side };
-void bind_climb_exits(const Symbols &s);
-bool finish_flung_run(gsp_t *c);
-bool finish_ring_entry(gsp_t *c);
-std::optional<bool> resume_wait_animation(gsp_t *c);
-bool confine_turnbuckle(gsp_t *c);
-bool climb_start(gsp_t *c);
-bool climb_in(gsp_t *c, ExitRope rope);
-bool climb_out(gsp_t *c, ExitRope rope);
 enum class RopeCrossing { enter, leave };
+
 struct RopeCrossingResult {
     uint32_t blocked_directions;
     bool ok;
 };
+struct TurnbuckleAttempt {
+    bool climbing;
+    bool ok;
+    uint32_t walk_input;
+    std::optional<uint32_t> approach;
+};
+
+void bind_climb_exits(const Symbols &s);
+bool finish_flung_run(gsp_t *c);
+bool finish_flung_run_for(gsp_t *c, uint32_t fighter);
+RopeCrossingResult apply_rope_crossing(gsp_t *c, uint32_t fighter, ExitRope rope,
+                                      RopeCrossing crossing, uint32_t blocked_directions);
 RopeCrossingResult try_cross_rope(gsp_t *c, uint32_t fighter, ExitRope rope,
                                  RopeCrossing crossing, uint32_t blocked_directions);
+TurnbuckleAttempt apply_turnbuckle_climb(gsp_t *c, uint32_t fighter, uint32_t stick);
+TurnbuckleAttempt request_turnbuckle_climb(gsp_t *c, uint32_t fighter, uint32_t stick);
+std::optional<bool> apply_wait_animation(gsp_t *c, uint32_t fighter, uint32_t continuation);
+std::optional<bool> resume_wait_animation(gsp_t *c, uint32_t fighter, uint32_t continuation);
+void apply_turnbuckle_bounds(gsp_t *c, uint32_t fighter);
+bool confine_turnbuckle_callback(gsp_t *c);
 } // namespace wwf::game

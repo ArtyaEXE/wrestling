@@ -22,20 +22,25 @@ struct {
 } wipe;
 struct { uint32_t start, parent, pregame, pregame_parent, clear_return; } match_wipe;
 
-int wait_for_display(gsp_t *c, uint32_t return_pc)
+void begin_display_wait(gsp_t *c)
 {
-    gsp_push(c, return_pc);
     c->r[A0] = rd_word(c, wipe.timer);
     c->pc = wipe.wait;
+}
+
+int wait_for_legacy_display(gsp_t *c, uint32_t return_pc)
+{
+    gsp_push(c, return_pc);
+    begin_display_wait(c);
     park_display_wait(c);
     return 1;
 }
 
-void clear_world(gsp_t *c)
+bool clear_world(gsp_t *c)
 {
     for (auto address : wipe.clear) wr_word(c, address, 0);
     wr_word(c, wipe.speed, eq::display::OWSPD);
-    if (!call_cpp<remove_masked_processes>(c, {{A0, 0}, {A1, 0}})) return;
+    if (!call_cpp<remove_masked_processes>(c, {{A0, 0}, {A1, 0}})) return false;
     { Frame frame(c); clear_background_bits(c, wipe.clear_bits); }
     disable_page_flip(c, wipe.flip, wipe.page);
     wr_word(c, wipe.sound, 0);
@@ -46,23 +51,46 @@ void clear_world(gsp_t *c)
     wr_word(c, wipe.syscopy, control);
     wr_word(c, eq::sys::SYSCTRL, control);
     c->st_rest |= enabled;
-    wait_for_display(c, wipe.last);
+    return true;
 }
 
-void reset_display(gsp_t *c)
+bool reset_display(gsp_t *c)
 {
     { Frame frame(c); initialize_game_display(c); }
-    gsp_push(c, gsp_get_st(c));
+    const auto status = gsp_get_st(c);
     c->st_rest &= ~GSP_ST_IE;
     reset_game_palettes(c);
-    gsp_set_st(c, gsp_pop(c));
-    clear_world(c);
+    gsp_set_st(c, status);
+    return clear_world(c);
 }
-void remember_transition(gsp_t *c, WipeCaller caller, WipeStage stage, uint32_t wait_slot)
+
+ScreenTransition transition_at(WipeCaller caller, WipeStage stage, uint32_t slot)
 {
-    auto &frame = machine::machine_of(c)->process_frame;
-    if (frame.phase != ProcessFrame::disabled && !c->trace && !c->block_profile)
-        frame.transition = ScreenTransition{caller, stage, wait_slot};
+    const auto parent = caller == WipeCaller::match ? match_wipe.parent : caller == WipeCaller::pregame ?
+                        match_wipe.pregame_parent : callers[static_cast<unsigned>(caller)].pc;
+    if (stage == WipeStage::special_return)
+        return {caller, stage, slot, {wipe.last, match_wipe.clear_return, parent}};
+    return {caller, stage, slot, {stage == WipeStage::before_reset ? wipe.first : wipe.last, parent, 0}};
+}
+
+void write_original_returns(gsp_t *c, const ScreenTransition &transition, unsigned first = 0)
+{
+    for (unsigned i = first; i < transition.return_words(); ++i)
+        wr_long(c, transition.wait_slot + 32 * i, transition.original_returns[i]);
+}
+
+int wait_for_screen_phase(gsp_t *c, const ScreenTransition &transition)
+{
+    // Legacy services still see the same stack depth during the display interrupt.
+    c->r[SP] = transition.wait_slot;
+    begin_display_wait(c);
+    if (park_display_wait(c)) {
+        auto &frame = machine::machine_of(c)->process_frame;
+        frame.transition = transition;
+    } else {
+        write_original_returns(c, transition);
+    }
+    return 1;
 }
 
 void bind_wipe(const Symbols &s)
@@ -94,15 +122,24 @@ bool park_display_wait(gsp_t *c)
 void resume_display_wait(gsp_t *c, uint32_t previous_timer)
 {
     c->hist[c->hist_pos++ & 63] = wipe.wait;
-    c->r[A1] = rd_word(c, wipe.timer);
-    gsp_sub(c, c->r[A1], previous_timer, 0);
-    if (c->z) {
-        park_display_wait(c);
+    const auto current = rd_word(c, wipe.timer);
+    c->r[A1] = current;
+    gsp_sub(c, current, previous_timer, 0);
+    if (current == previous_timer) {
+        if (!park_display_wait(c)) release_screen_wait_to_cpu(c);
         return;
     }
     native::hit(screen_resume);
     if (!resume_screen_wipe(c)) returns(c);
     continue_after_task_yield(c);
+}
+
+void release_screen_wait_to_cpu(gsp_t *c)
+{
+    auto &transition = machine::machine_of(c)->process_frame.transition;
+    if (!transition) return;
+    write_original_returns(c, *transition);
+    transition.reset();
 }
 
 void bind_screen_wipe(const Symbols &s, WipeCaller caller, const char *entry, const char *return_symbol, gsp_native_fn resume)
@@ -121,27 +158,23 @@ void bind_match_wipe(const Symbols &s)
 
 int begin_match_wipe(gsp_t *c,bool pregame)
 {
-    remember_transition(c, pregame ? WipeCaller::pregame : WipeCaller::match, WipeStage::special_return, c->r[SP] - 96);
-    gsp_push(c,pregame ? match_wipe.pregame_parent : match_wipe.parent);
-    gsp_push(c,match_wipe.clear_return);
-    clear_world(c);
-    return 1;
+    return begin_special_wipe(c, pregame ? WipeCaller::pregame : WipeCaller::match);
 }
 
 int begin_screen_wipe(gsp_t *c, WipeCaller caller)
 {
-    remember_transition(c, caller, WipeStage::before_reset, c->r[SP] - 64);
-    gsp_push(c, callers[static_cast<unsigned>(caller)].pc);
-    return wait_for_display(c, wipe.first);
+    return wait_for_screen_phase(c, transition_at(caller, WipeStage::before_reset, c->r[SP] - 64));
 }
 
 int begin_special_wipe(gsp_t *c, WipeCaller caller)
 {
-    remember_transition(c, caller, WipeStage::special_return, c->r[SP] - 96);
-    gsp_push(c, callers[static_cast<unsigned>(caller)].pc);
-    gsp_push(c, match_wipe.clear_return);
-    clear_world(c);
-    return 1;
+    const auto transition = transition_at(caller, WipeStage::special_return, c->r[SP] - 96);
+    c->r[SP] = transition.wait_slot + 32;
+    if (!clear_world(c)) {
+        write_original_returns(c, transition, 1);
+        return 1;
+    }
+    return wait_for_screen_phase(c, transition);
 }
 
 namespace {
@@ -158,14 +191,14 @@ std::optional<ScreenTransition> read_saved_transition(gsp_t *c)
         stage = WipeStage::special_return;
         parent = rd_long(c, sp + 64);
         if (parent == match_wipe.pregame_parent && gsp_native_find(match_wipe.pregame))
-            return ScreenTransition{WipeCaller::pregame, stage, sp};
+            return transition_at(WipeCaller::pregame, stage, sp);
         if (parent == match_wipe.parent && gsp_native_find(match_wipe.start))
-            return ScreenTransition{WipeCaller::match, stage, sp};
+            return transition_at(WipeCaller::match, stage, sp);
     }
     for (unsigned i = 0; i < callers.size(); ++i) {
         const auto &caller = callers[i];
         if (caller.pc == parent && caller.fn && gsp_native_find(caller.entry))
-            return ScreenTransition{static_cast<WipeCaller>(i), stage, sp};
+            return transition_at(static_cast<WipeCaller>(i), stage, sp);
     }
     return {};
 }
@@ -180,7 +213,7 @@ void restore_screen_transition(gsp_t *c)
     // The wipe holds two return words, or three for SPECIAL_WIPEOUT. Only recover
     // ownership when the original process-dispatch return is immediately below them.
     const auto &transition = *frame.transition;
-    const auto queue_slot = transition.wait_slot + (transition.stage == WipeStage::special_return ? 96 : 64);
+    const auto queue_slot = transition.wait_slot + 32 * transition.return_words();
     if (queue_slot > machine::kRamEnd - 32 || rd_long(c, queue_slot) != frame.legacy_return) return;
     frame.return_slot = queue_slot;
     frame.phase = ProcessFrame::dispatching;
@@ -195,18 +228,18 @@ bool resume_screen_wipe(gsp_t *c)
     if (!transition || transition->wait_slot != c->r[SP]) transition = read_saved_transition(c);
     if (!transition) return false;
 
-    const auto [caller, stage, slot] = *transition;
-    c->r[SP] += 32;
+    const auto caller = transition->caller;
+    const auto stage = transition->stage;
+    const auto slot = transition->wait_slot;
     if (stage == WipeStage::before_reset) {
-        remember_transition(c, caller, WipeStage::before_return, slot);
-        reset_display(c);
+        c->r[SP] = slot + 32;
+        if (reset_display(c)) wait_for_screen_phase(c, transition_at(caller, WipeStage::before_return, slot));
+        else write_original_returns(c, *transition, 1);
         return true;
     }
-    c->r[SP] += 32;
-    if (stage == WipeStage::special_return) {
-        initialize_game_display(c, DisplayPixels::preserve);
-        c->r[SP] += 32;
-    }
+    c->r[SP] = slot + 64;
+    if (stage == WipeStage::special_return) initialize_game_display(c, DisplayPixels::preserve);
+    c->r[SP] = slot + 32 * transition->return_words();
     if (caller == WipeCaller::pregame) finish_pregame_wipe(c);
     else if (caller == WipeCaller::match) finish_match_wipe(c);
     else callers[static_cast<unsigned>(caller)].fn(c);
@@ -222,19 +255,19 @@ bool register_screen_wipe(const SymbolLookup &sym, std::string &error)
     const auto entry = s("WIPEOUT"), entry2 = s("WIPEOUT2"), special = s("SPECIAL_WIPEOUT"),
                special_back = s("UTIL::SPECIAL_WIPEOUT.after_wipeout2");
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {entry, [](gsp_t *c) { return wait_for_display(c, wipe.first); }},
+        {entry, [](gsp_t *c) { return wait_for_legacy_display(c, wipe.first); }},
         {wipe.first, [](gsp_t *c) {
-             reset_display(c);
+             if (reset_display(c)) return wait_for_legacy_display(c, wipe.last);
              return 1;
          }},
         {entry2, [](gsp_t *c) {
-             clear_world(c);
+             if (clear_world(c)) return wait_for_legacy_display(c, wipe.last);
              return 1;
          }},
         {wipe.last, returns},
         {special, [](gsp_t *c) {
              gsp_push(c, match_wipe.clear_return);
-             clear_world(c);
+             if (clear_world(c)) return wait_for_legacy_display(c, wipe.last);
              return 1;
          }},
         {special_back, [](gsp_t *c) {

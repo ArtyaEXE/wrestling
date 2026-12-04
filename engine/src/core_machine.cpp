@@ -419,6 +419,7 @@ bool run_frame(Core::Impl &impl)
     if (queue_waited) frame.phase = game::ProcessFrame::dispatching;
     const auto display_timer = frame.display_timer;
     frame.display_timer.reset();
+    bool resumed_display_wait = false;
     bool irq_returned = false;
     int32_t budget = m.frame_insns;
     if (impl.dirq_addr && game::display_interrupt_ready(c)) {
@@ -442,12 +443,16 @@ bool run_frame(Core::Impl &impl)
         const auto previous_slice = c->running_slice;
         c->running_slice = GSP_FRAME_SLICE;
         if (first_tick) game::start_frame_queue(c);
-        else if (display_timer) game::resume_display_wait(c, *display_timer);
+        else if (display_timer) {
+            resumed_display_wait = true;
+            game::resume_display_wait(c, *display_timer);
+        }
         else game::resume_frame_queue(c);
         c->running_slice = previous_slice;
         c->executed += static_cast<uint64_t>(budget - c->budget);
         budget = c->budget;
     }
+    if (display_timer && !resumed_display_wait) game::release_screen_wait_to_cpu(c);
     if (budget > 0) gsp_run(c, budget);
     if (c->stop) return false;
     if (!impl.idle()) {  // (interrupts off too: start-up, the self-test - the interrupt waits for them)

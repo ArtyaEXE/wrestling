@@ -8,6 +8,7 @@
 #include "game/held_controls.h"
 #include "game/mproc.h"
 #include "game/palette.h"
+#include "game/screen_bars.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -33,23 +34,29 @@ Probe opened("OPEN_SCREEN_LINE"), closed("CLOSE_SCREEN_LINE"), bar("DO_LINES: a 
 
 } // namespace
 
-void initial_lines(gsp_t *c)
+void prepare_screen_bars(gsp_t *c, uint32_t even_origin, uint32_t odd_origin, uint32_t size)
 {
     auto at = screen.first;
     for (unsigned pair = 0; pair < 4; ++pair) {
-        for (const auto value : {c->r[A3], c->r[A0], c->r[A1], c->r[A0]}) {
+        for (const auto value : {even_origin, size, odd_origin, size}) {
             wr_long(c, at, value);
             at += 32;
         }
     }
-    c->r[A2] = at;
-    c->r[A1] = screen.lines;
-    GSP_NZ(c, screen.lines);
-    c->v = 0;
     wr_long(c, screen.which_screen, screen.lines);
 }
 
 namespace {
+
+void initial_lines(gsp_t *c)
+{
+    prepare_screen_bars(c, c->r[A3], c->r[A1], c->r[A0]);
+    c->r[A2] = screen.first + 16 * 32;
+    c->r[A1] = screen.lines;
+    GSP_NZ(c, screen.lines);
+    c->v = 0;
+}
+
 int finish_transition(gsp_t *c)
 {
     wr_long(c, screen.which_screen, screen.idle);
@@ -67,74 +74,71 @@ int finish_transition(gsp_t *c)
     return resume_game_flow(c);
 }
 
-template<bool TopDown> int emit_bars(gsp_t *c)
+template<bool TopDown> int emit_bars(gsp_t *c, ProcessTask task)
 {
-    while (c->r[A10] != (TopDown ? 7u : 0u)) {
+    auto &locals = task.locals;
+    while (locals.a10 != (TopDown ? 7u : 0u)) {
         hit(bar);
         if (rd_word(c, screen.state) != eq::game::INAMODE) {
             hit(sounded);
-            if (!call_cpp<play_sound_effect>(c, {{A0, 18}})) return 1;
+            if (!play_task_sound(c, 18)) return 1;
         }
-        if (!create(c, 0, screen.move)) return 1;
-        if (c->r[A9]) {
+        if (!spawn_process(c, task.slot, 0, screen.move, locals) &&
+            !create_child_with_diagnostics(c, task.slot, 0, screen.move, locals, 0)) return 1;
+        if (locals.a9) {
             hit(delayed);
-            return sleep(c, screen.sleep, c->r[A9], TopDown ? screen.top_wake : screen.bottom_wake);
+            return sleep_task(c, screen.sleep, locals.a9, TopDown ? screen.top_wake : screen.bottom_wake, locals);
         }
         hit(immediate);
-        c->r[A10] += TopDown ? 1u : -1u;
+        locals.a10 += TopDown ? 1u : -1u;
     }
-    return sleep(c, screen.sleep, c->r[A8] - c->r[A9] + 2, screen.finish_wake);
+    return sleep_task(c, screen.sleep, locals.a8 - locals.a9 + 2, screen.finish_wake, locals);
 }
 
 template<bool TopDown> int next_bar(gsp_t *c)
 {
-    c->r[A10] += TopDown ? 1u : -1u;
-    return emit_bars<TopDown>(c);
+    auto task = read_process_task(c);
+    task.locals.a10 += TopDown ? 1u : -1u;
+    return emit_bars<TopDown>(c, task);
 }
 
 template<bool Opening> int start_transition(gsp_t *c)
 {
-    auto &r = c->r;
+    ProcessTask task{Process(c).base, current_process_locals(c)};
+    auto &locals = task.locals;
     if constexpr (Opening) {
         hit(opened);
-        r[A8] = rd_word(c, screen.speed);
+        locals.a8 = static_cast<int16_t>(gsp_rd(c, screen.speed, 16));
     } else {
         hit(closed);
         bool halve = rd_word(c, screen.state) == eq::game::INAMODE;
-        if (!halve) {
-            poll_held_controls(c);
-            halve = !c->z;
-        }
+        if (!halve) halve = poll_held_controls(c) != 0;
         if (halve) {
             hit(fast);
-            r[A8] >>= 1;
+            locals.a8 >>= 1;
         } else hit(normal);
-        wr_word(c, screen.speed, r[A8]);
+        wr_word(c, screen.speed, locals.a8);
     }
     const auto color = load_palette_color(c, screen.palette);
     wr_word(c, screen.which_pal, color);
     wr_long(c, screen.start, screen.first + (Opening ? 64u : 0u));
-    r[A3] = 0;
-    r[A0] = Opening ? kFullWidth : 0;
-    r[A1] = Opening ? 0 : kFullWidth;
-    initial_lines(c);
-    r[A11] = kFullWidth;
-    r[A11] = signed_quotient(c, r[A11], r[A8]);
-    const bool top_down = static_cast<int32_t>(r[A9]) < 0;
+    prepare_screen_bars(c, 0, Opening ? 0 : kFullWidth, Opening ? kFullWidth : 0);
+    locals.a11 = signed_quotient(kFullWidth, locals.a8).value;
+    const bool top_down = static_cast<int32_t>(locals.a9) < 0;
     if constexpr (Opening) {
-        r[A11] = 0u - r[A11];
+        locals.a11 = 0u - locals.a11;
         wr_long(c, top_down ? screen.bottom : screen.top, top_down ? 0u - kBottomEdge : kBottomEdge);
     }
-    wr_word(c, screen.direction, r[A9]);
+    wr_word(c, screen.direction, locals.a9);
     if (top_down) {
         hit(down);
-        r[A9] = 0u - r[A9];
-        r[A10] = 1;
-        return emit_bars<true>(c);
+        locals.a9 = 0u - locals.a9;
+        locals.a10 = 1;
+        return emit_bars<true>(c, task);
     }
     hit(up);
-    r[A10] = 6;
-    return emit_bars<false>(c);
+    locals.a10 = 6;
+    return emit_bars<false>(c, task);
 }
 
 native::Probe shuffled("RANDOMIZE_TABLES: a swap");

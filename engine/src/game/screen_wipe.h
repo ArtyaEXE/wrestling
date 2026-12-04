@@ -12,6 +12,7 @@ int begin_screen_wipe(gsp_t *c, WipeCaller caller);
 // Called with the timer value captured by dirq_wait in A0.
 bool park_display_wait(gsp_t *c);
 void resume_display_wait(gsp_t *c, uint32_t previous_timer);
+void release_screen_wait_to_cpu(gsp_t *c);
 void restore_screen_transition(gsp_t *c);
 bool resume_screen_wipe(gsp_t *c);
 bool register_screen_wipe(const SymbolLookup &sym, std::string &error);

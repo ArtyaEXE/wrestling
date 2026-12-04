@@ -273,10 +273,10 @@ uint32_t read_held(gsp_t *c, HeldControls mode, bool pressed = false)
 }
 } // namespace
 
-void poll_held_controls(gsp_t *c, HeldControls mode)
+uint32_t poll_held_controls(gsp_t *c, HeldControls mode)
 {
     Frame frame(c);
-    read_held(c, mode);
+    return read_held(c, mode);
 }
 
 uint32_t read_pressed_buttons(gsp_t *c)

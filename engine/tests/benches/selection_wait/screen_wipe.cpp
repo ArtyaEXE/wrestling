@@ -1,8 +1,10 @@
 #include "core.h"
 #include "game/game.h"
+#include "game/screen_wipe.h"
 #include "machine/machine.h"
 #include <array>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -70,6 +72,69 @@ bool replay(bool cpp, const std::string &path, int frames, std::vector<uint64_t>
         std::fprintf(stderr, "selection IRQ phases observed: %u/3\n", seen);
     return !capture || seen == 3;
 }
+
+bool check_snapshot_words()
+{
+    machine::Machine m;
+    std::string error;
+    if (!m.init("../../xlat", error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return false;
+    }
+    const auto sym = [&](const char *name) { return m.symbol(name); };
+    const char *parent = "SELECT::select_screen.after_wipeout";
+    bind_screen_wipe({sym, error}, WipeCaller::select, "select_screen", parent, returns);
+    if (!error.empty()) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return false;
+    }
+
+    constexpr uint32_t sentinel = 0xc3e5481d;
+    gsp_ram = m.ram.data();
+    auto &c = m.cpu;
+    c.trace = nullptr;  // The cold-boot trace has already ended at a real screen wait.
+    c.running_slice = GSP_FRAME_SLICE;
+    for (unsigned alignment : {0u, 32u}) {
+        const auto queue = machine::kRamEnd - 256 + alignment;
+        for (unsigned offset = 0; offset < 128; offset += 32) wr_long(&c, queue - 96 + offset, sentinel);
+        c.r[SP] = queue;
+        c.budget = 1000;
+        m.process_frame.phase = ProcessFrame::dispatching;
+        m.process_frame.return_slot = queue;
+        m.process_frame.legacy_return = sym("SUCIDE");
+        begin_screen_wipe(&c, WipeCaller::select);
+        const auto stack = queue - 64;
+        if (c.r[SP] != stack || !m.process_frame.transition || rd_long(&c, stack) != sentinel ||
+            rd_long(&c, stack + 32) != sentinel || rd_long(&c, queue) != sentinel) {
+            std::fprintf(stderr, "wait: sp=%08x expected=%08x parked=%d stack=%08x/%08x queue=%08x stop=%d\n",
+                         c.r[SP], stack, m.process_frame.transition.has_value(), rd_long(&c, stack),
+                         rd_long(&c, stack + 32), rd_long(&c, queue), c.stop);
+            return false;
+        }
+
+        std::vector<uint8_t> snapshot;
+        m.visit_snapshot_ram([&](const void *bytes, size_t size) {
+            const auto *begin = static_cast<const uint8_t *>(bytes);
+            snapshot.insert(snapshot.end(), begin, begin + size);
+        });
+        if (snapshot.size() != m.ram.size()) return false;
+        const auto saved = [&](uint32_t address) {
+            uint32_t value;
+            std::memcpy(&value, snapshot.data() + (address - machine::kRamBase) / 8, sizeof value);
+            return value;
+        };
+        if (saved(stack - 32) != sentinel || saved(stack) != sym("UTIL::WIPEOUT.after_dirq_wait") ||
+            saved(stack + 32) != sym(parent) || saved(queue) != m.process_frame.legacy_return) {
+            std::fprintf(stderr, "save: adjacent=%08x wait=%08x caller=%08x queue=%08x\n",
+                         saved(stack - 32), saved(stack), saved(stack + 32), saved(queue));
+            return false;
+        }
+        release_screen_wait_to_cpu(&c);
+        if (m.process_frame.transition || rd_long(&c, stack) != saved(stack) ||
+            rd_long(&c, stack + 32) != saved(stack + 32) || rd_long(&c, queue) != sentinel) return false;
+    }
+    return true;
+}
 } // namespace
 
 int check_screen_wipe()
@@ -93,6 +158,10 @@ int check_screen_wipe()
                     return 1;
             }
         }
+    }
+    if (!check_snapshot_words()) {
+        std::fputs("display wait return words leaked into live RAM or differed on export\n", stderr);
+        return 1;
     }
     std::puts("Both display interrupts matched for all four original/C++ save and restore combinations");
     return 0;

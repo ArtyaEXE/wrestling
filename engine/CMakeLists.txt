@@ -243,6 +243,7 @@ add_library(wwf_runtime OBJECT
   src/game/palette_cycles.cpp
   src/game/palette_fade.cpp
   src/game/screen_transition.cpp
+  src/game/screen_bars.cpp
   src/game/secret.cpp
   ${WWF_XLAT_DIR}/eq.h
 )

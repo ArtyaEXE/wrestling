@@ -17,6 +17,7 @@
 #include "game/award_icons.h"
 #include "game/announcer_queue.h"
 #include "game/mproc.h"
+#include "game/screen_bars.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
 
@@ -99,28 +100,20 @@ bool two(gsp_t *c, uint32_t rounds_word)  // MOVE @pNrounds,REG / CMPI 2,REG: Z
 
 // ---- SCREEN.ASM: the screen closing / opening on 8 vertical lines (a8 the speed, a9 the delay) ----
 
-struct Lines {
-    bool opening;
-};
-
-int lines_sleep(gsp_t *c, uint32_t ticks, uint32_t wake) { return sleep(c, a.prcslp, ticks, wake); }
-
-int next_line(gsp_t *c, bool opening)
+int next_line(gsp_t *c, bool opening, const ProcessTask &task)
 {
-    auto &r = c->r;
-    if (!call_cpp<play_sound_effect>(c, {{A0, 18}})) return 1;
-    if (!create(c, 0, a.move_line)) return 1;
-    r[A0] = r[A9];
-    return lines_sleep(c, r[A0], opening ? a.open_wake[0] : a.close_wake[0]);
+    if (!play_task_sound(c, 18)) return 1;
+    if (!spawn_process(c, task.slot, 0, a.move_line, task.locals) &&
+        !create_child_with_diagnostics(c, task.slot, 0, a.move_line, task.locals, 0)) return 1;
+    return sleep_task(c, a.prcslp, task.locals.a9, opening ? a.open_wake[0] : a.close_wake[0], task.locals);
 }
 
 int line_slept(gsp_t *c, bool opening)
 {
-    auto &r = c->r;
-    r[A10] = gsp_sub(c, r[A10], 1, 0);
-    if (!c->n) return next_line(c, opening);
-    r[A0] = gsp_add(c, gsp_sub(c, r[A8], r[A9], 0), 2, 0);
-    return lines_sleep(c, r[A0], opening ? a.open_wake[1] : a.close_wake[1]);
+    auto task = read_process_task(c);
+    auto &locals = task.locals;
+    if (static_cast<int32_t>(--locals.a10) >= 0) return next_line(c, opening, task);
+    return sleep_task(c, a.prcslp, locals.a8 - locals.a9 + 2, opening ? a.open_wake[1] : a.close_wake[1], locals);
 }
 
 bool resume_round_end_impl(gsp_t *c, uint32_t parent);
@@ -144,38 +137,27 @@ int lines_done(gsp_t *c, bool opening)
 
 int lines_start(gsp_t *c, bool opening)
 {
-    auto &r = c->r;
-    if (opening) r[A8] = word(c, a.what_speed);
+    ProcessTask task{Process(c).base, current_process_locals(c)};
+    auto &locals = task.locals;
+    if (opening) locals.a8 = static_cast<int16_t>(gsp_rd(c, a.what_speed, 16));
     else {
-        poll_held_controls(c);
-        if (!c->z) {
+        if (poll_held_controls(c)) {
             native::hit(p_close_fast);
-            r[A8] = gsp_srl(c, r[A8], 1);
+            locals.a8 >>= 1;
         }
-        wr_word(c, a.what_speed, r[A8]);
+        wr_word(c, a.what_speed, locals.a8);
     }
     const auto color = load_palette_color(c, a.line_palette);
     wr_word(c, a.which_pal, color);
-    r[A1] = opening ? 400u : 0u;  // [0,400]
-    wr_long(c, a.top_left, r[A1]);
-    r[A1] = 0;
+    wr_long(c, a.top_left, opening ? 400u : 0u);  // [0,400]
     wr_long(c, a.bot_right, 0);
-    if (opening) {
-        r[A0] = 256u << 16;
-        r[A1] = 0;
-    } else {
-        r[A0] = 0;
-        r[A1] = 256u << 16;
-    }
-    r[A3] = 0;
-    initial_lines(c);
-    r[A1] = a.lines_vert;
-    wr_long(c, a.which_screen, r[A1]);
-    r[A11] = 255u << 16;
-    r[A11] = signed_quotient(c, r[A11], r[A8]);
-    if (opening) r[A11] = gsp_sub(c, 0, r[A11], 0);
-    r[A10] = 7;
-    return next_line(c, opening);
+    constexpr auto full_height = 256u << 16;
+    prepare_screen_bars(c, 0, opening ? 0 : full_height, opening ? full_height : 0);
+    wr_long(c, a.which_screen, a.lines_vert);
+    locals.a11 = signed_quotient(255u << 16, locals.a8).value;
+    if (opening) locals.a11 = 0u - locals.a11;
+    locals.a10 = 7;
+    return next_line(c, opening, task);
 }
 
 // JSRP OPEN/CLOSE_VERT_SCREEN_LINE with a8 = 8, a9 = 1.

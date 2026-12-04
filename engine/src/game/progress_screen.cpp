@@ -4,6 +4,7 @@
 #include "game/wrestler_sprites.h"
 #include "game/mproc.h"
 #include "game/progress_ladder.h"
+#include "game/screen_bars.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -312,13 +313,11 @@ bool lines(gsp_t *c)
 // LINES_VERT / DISPLAY_VERT_LINE: eight vertical bars 50 wide from the LINE_1 table ([x,y] position, height
 // 16.16), the odd ones from VERTTRN2, the even ones' source moved on past the hidden rows.
 struct {
-    uint32_t image1, image2, top_left, bot_right, wake, prcslp, sucide;
+    uint32_t image1, image2;
 } vline;
 Probe vline_frame("LINES_VERT: eight bars"), vbar_empty("DISPLAY_VERT_LINE: no height"),
     vbar_draw("DISPLAY_VERT_LINE: submitted"), vbar_shift("DISPLAY_VERT_LINE: advance source"),
-    vbar_keep("DISPLAY_VERT_LINE: odd bar"), vmove("MOVE_LINE_VERT"), vmove_top("MOVE_LINE_VERT: top left"),
-    vmove_moves("MOVE_LINE_VERT: position moves"), vmove_closed("MOVE_LINE_VERT: closed"),
-    vmove_opened("MOVE_LINE_VERT: opened");
+    vbar_keep("DISPLAY_VERT_LINE: odd bar");
 
 bool draw_vertical_line(gsp_t *c)
 {
@@ -376,118 +375,7 @@ bool vertical_lines(gsp_t *c)
     return true;
 }
 
-// MOVE_LINE_VERT (a process): bar a10 of LINE_1 grows by a11 (16.16; opening when negative) for a8 ticks, its
-// position moving the other way on odd bars; then solid or gone, the clip edge moved.
-int vertical_line_tick(gsp_t *c)
-{
-    auto &r = c->r;
-    r[A0] = gsp_srl(c, r[A10], 1);
-    if (c->c) {
-        hit(vmove_moves);
-        r[A0] = gsp_sub(c, gsp_ld(c, r[A9], 1), r[A11], 0);
-        gsp_st(c, r[A9], 1, r[A0]);
-    }
-    r[A0] = gsp_add(c, gsp_ld(c, r[A9] + 0x20, 1), r[A11], 0);
-    gsp_st(c, r[A9] + 0x20, 1, r[A0]);
-    return sleep(c, vline.prcslp, 1, vline.wake);
-}
-
-int vertical_line_wake(gsp_t *c)
-{
-    auto &r = c->r;
-    if (--r[A8]) return vertical_line_tick(c);
-    set_result_flags(c, r[A11]);
-    if (!c->n) {
-        hit(vmove_closed);
-        r[A0] = 0x100u << 16;
-        gsp_st(c, r[A9] + 0x20, 1, r[A0]);
-        r[A0] = 0;
-        gsp_st(c, r[A9], 1, 0);
-        r[A1] = gsp_sub(c, 9, r[A10], 0);
-        r[A3] = 50;
-        r[A1] = r[A1] * 50;
-        r[A1] = gsp_sub(c, 0, r[A1], 0);
-        wr_word(c, vline.bot_right, r[A1]);
-    } else {
-        hit(vmove_opened);
-        r[A0] = 0;
-        gsp_st(c, r[A9] + 0x20, 1, 0);
-        r[A0] = 0x100u << 16;
-        gsp_st(c, r[A9], 1, r[A0]);
-    }
-    return die(c, vline.sucide);
-}
-
-int move_vertical_line(gsp_t *c)
-{
-    auto &r = c->r;
-    hit(vmove);
-    set_result_flags(c, r[A11]);
-    if (c->n) {
-        hit(vmove_top);
-        r[A3] = 50;
-        r[A1] = r[A10] * 50;
-        set_result_flags(c, r[A1]);
-        wr_word(c, vline.top_left, r[A1]);
-    }
-    r[A9] = gsp_add(c, gsp_sll(c, r[A10], 6), line.first, 0);
-    return vertical_line_tick(c);
-}
-
-// MOVE_LINE keeps the remaining ticks, table cursor, bar index and signed 16.16 step in A8..A11.
-uint32_t line_wake, which_way, top_left, bot_right, prcslp;
-Probe moving_bar("MOVE_LINE: a bar"), moving_edge("MOVE_LINE: start edge"), solid_bar("MOVE_LINE: the bar solid"),
-    cleared_bar("MOVE_LINE: cleared width"), expand_tick("EXPAND_LINE: a tick"), move_x("EXPAND_LINE: move X");
-
-void set_line_edge(gsp_t *c, bool starting)
-{
-    const auto index = c->r[A10] - (starting ? 1u : 0u);
-    const bool upward = static_cast<int32_t>(rd_word(c, which_way)) < 0;
-    const auto edge = kLineHeight * (index + (upward ? 1u : 0u));
-    if (starting == upward) wr_long(c, bot_right, (edge - 254u) << 16);
-    else wr_long(c, top_left, edge << 16);
-}
-
-int expand_line(gsp_t *c)
-{
-    hit(expand_tick);
-    const auto x = c->r[A9], width = x + 32;
-    if (c->r[A10] & 1) {
-        hit(move_x);
-        wr_long(c, x, rd_long(c, x) - c->r[A11]);
-    }
-    wr_long(c, width, rd_long(c, width) + c->r[A11]);
-    return sleep(c, prcslp, 1, line_wake);
-}
-
-int move_line(gsp_t *c)
-{
-    hit(moving_bar);
-    if (static_cast<int32_t>(c->r[A11]) < 0) {
-        hit(moving_edge);
-        set_line_edge(c, true);
-    } else {
-        --c->r[A10];
-    }
-    c->r[A9] = line.first + (c->r[A10] << 6);
-    return expand_line(c);
-}
-
-int wake_line(gsp_t *c)
-{
-    auto &r = c->r;
-    if (--r[A8]) return expand_line(c);
-    if (static_cast<int32_t>(r[A11]) < 0) {
-        hit(cleared_bar);
-        wr_long(c, r[A9] + 32, 0);
-    } else {
-        hit(solid_bar);
-        wr_long(c, r[A9], 0);
-        wr_long(c, r[A9] + 32, kLineWidth << 16);
-        set_line_edge(c, false);
-    }
-    return die(c, sucide);
-}
+uint32_t prcslp;
 
 // PROGRESS.ASM screen effects. SHAKE_TABLE alternates a packed XY offset and a delay in ticks.
 uint32_t shake_wake;
@@ -630,29 +518,22 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     sparks = {blocks + 14 * 192, s("RANDOM_SPARK_TAB")};
     shake = s("SCREEN_SHAKE");
     dma_resume = s("#dmaok");
-    which_way = s("WHICH_WAY");
-    top_left = s("TOP_LEFT");
-    bot_right = s("BOT_RIGHT");
     prcslp = s("PRCSLP");
     high_wake = s("PROGRESS::CHECK_BUT_DOWN.wake");
     low_wake = s("PROGRESS::CHECK_BUT_UP.wake");
     switch_addr = s("_switch_addr");
     skirt_palette = s("WHICH_SKIRT_PAL");
     skirt_table = s("WHICH_SKIRT_PALLETE");
-    line_wake = s("SCREEN::NO_MOVE_LINE_X.wake");
     shake_wake = s("PROGRESS::SHAKE_IT_BABY.wake");
     shake_table = s("SHAKE_TABLE");
     flash_process = s("RANDOM_FLASHES");
     refresh = s("PROGRESS::DO_SET_IMAGE_AND_FLASH.wake");
     line = {s("LINE_START"), s("LINE_1"), s("which_pal"), s("HORZTRN1"), s("HORZTRN2")};
-    vline = {s("VERTTRN1"), s("VERTTRN2"), s("TOP_LEFT"), s("BOT_RIGHT"), s("SCREEN::YOU_STAY_HERE.wake"), s("PRCSLP"), s("SUCIDE")};
+    vline = {s("VERTTRN1"), s("VERTTRN2")};
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"CREATE_BITS", [](gsp_t *c) { return create_ladder_chips(c) ? returns(c) : 1; }}, {"MOVE_BITS", move_bits},
         {"dma_it_out", [](gsp_t *c) { return submit_dma(c) ? returns(c) : 1; }}, {"DUMRETS", returns},
         {"DISPLAY_VERT_LINE", [](gsp_t *c) { return draw_vertical_line(c) ? returns(c) : 1; }},
-        {"MOVE_LINE_VERT", move_vertical_line},
-        {"SCREEN::YOU_STAY_HERE.wake", vertical_line_wake},
-        {"MOVE_LINE", move_line},
         {"SHAKE_MY_WORLD", shake_world},
         {"SET_IMAGE_AND_FLASH", [](gsp_t *c) { return update_ladder_images(c) ? returns(c) : 1; }}, {"DO_SET_IMAGE_AND_FLASH", refresh_images},
         {"LOOK_FOR_PALS", look_for_pals}
@@ -676,7 +557,7 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     }
     struct Resume { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Resume resumes[] = {
-        {line_wake, wake_line, "EXPAND_LINE: wake"}, {shake_wake, shake_next, "SHAKE_MY_WORLD: wake"},
+        {shake_wake, shake_next, "SHAKE_MY_WORLD: wake"},
         {high_wake, palette_wake<true>, "CHECK_BUT_DOWN: wake"}, {low_wake, palette_wake<false>, "CHECK_BUT_UP: wake"}
     };
     for (const auto &[addr, fn, name] : resumes) {
@@ -685,6 +566,6 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
             return false;
         }
     }
-    return true;
+    return register_screen_bars(s);
 }
 }  // namespace wwf::game

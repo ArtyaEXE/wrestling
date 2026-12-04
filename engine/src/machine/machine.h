@@ -3,6 +3,7 @@
 // board the engine owns (the picture, the DMA blitter, the input, the sound) are reached through hooks.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -96,19 +97,33 @@ struct Machine {
     // boundaries also preserve the hash's word grouping without copying the RAM.
     template<class Write> void visit_snapshot_ram(Write write) const
     {
-        if (!process_frame.owns_queue()) {
-            write(ram.data(), ram.size());
-            return;
+        struct Word { size_t offset; uint32_t value; };
+        std::array<Word, 4> returns;
+        unsigned count = 0;
+        if (const auto &wipe = process_frame.transition) {
+            const auto offset = (wipe->wait_slot - kRamBase) / 8;
+            for (unsigned i = 0; i < wipe->return_words(); ++i)
+                returns[count++] = {offset + 4 * i, wipe->original_returns[i]};
         }
-        const size_t offset = (process_frame.return_slot - kRamBase) / 8;
-        const size_t base = offset & ~size_t(7);
-        uint8_t word[8];
-        std::memcpy(word, ram.data() + base, sizeof word);
-        for (unsigned i = 0; i < 4; ++i)
-            word[offset - base + i] = uint8_t(process_frame.legacy_return >> (8 * i));
-        write(ram.data(), base);
-        write(word, sizeof word);
-        write(ram.data() + base + sizeof word, ram.size() - base - sizeof word);
+        if (process_frame.owns_queue())
+            returns[count++] = {(process_frame.return_slot - kRamBase) / 8, process_frame.legacy_return};
+        std::sort(returns.begin(), returns.begin() + count, [](const Word &a, const Word &b) { return a.offset < b.offset; });
+
+        size_t copied = 0;
+        for (unsigned i = 0; i < count;) {
+            const size_t base = returns[i].offset & ~size_t(7);
+            uint8_t word[8];
+            std::memcpy(word, ram.data() + base, sizeof word);
+            do {
+                const Word entry = returns[i++];
+                for (unsigned byte = 0; byte < 4; ++byte)
+                    word[entry.offset - base + byte] = static_cast<uint8_t>(entry.value >> (8 * byte));
+            } while (i < count && returns[i].offset < base + sizeof word);
+            if (base > copied) write(ram.data() + copied, base - copied);
+            write(word, sizeof word);
+            copied = base + sizeof word;
+        }
+        write(ram.data() + copied, ram.size() - copied);
     }
     // `extra`: the caller's own state, after the machine's
     bool save_state(const std::string &path, const std::string &extra = {}) const;

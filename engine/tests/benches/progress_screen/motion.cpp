@@ -24,7 +24,10 @@ int check_motion()
     const auto sleep = sym("PRCSLP"), die = sym("SUCIDE");
     using Tick = std::array<uint32_t, 11>;
     unsigned count = 0;
-    for (auto entry : {sym("MOVE_LINE"), 0xff9a8d60u})
+    const auto horizontal = sym("SCREEN::NO_MOVE_LINE_X.wake"), vertical = sym("SCREEN::YOU_STAY_HERE.wake");
+    if (!horizontal || !vertical || !sym("MOVE_LINE_VERT")) return 2;
+    for (const auto &[entry, resumed] : {std::pair{sym("MOVE_LINE"), horizontal}, std::pair{horizontal, horizontal},
+                                       std::pair{sym("MOVE_LINE_VERT"), vertical}, std::pair{vertical, vertical}})
         for (unsigned order : {1u, 2u, 5u, 6u})
             for (unsigned duration : {0u, 1u, 2u, 16u})
                 for (unsigned direction : {0x8000u, 0xffffu, 0u, 1u})
@@ -55,7 +58,7 @@ int check_motion()
                                 uint32_t wake = 0;
                                 if (pc == sleep) {
                                     wake = gsp_pop(&c);
-                                    if (wake != 0xff9a8d60u || c.r[0] != 1) return false;
+                                    if (wake != resumed || c.r[0] != 1) return false;
                                     c.pc = wake;
                                 }
                                 if (c.r[15] != initial.r[15]) return false;

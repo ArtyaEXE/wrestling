@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <optional>
 
@@ -13,6 +14,8 @@ struct ScreenTransition {
     WipeCaller caller;
     WipeStage stage;
     uint32_t wait_slot;
+    std::array<uint32_t, 3> original_returns;
+    unsigned return_words() const { return stage == WipeStage::special_return ? 3 : 2; }
 };
 
 enum class TaskExit { sleep, loop_sleep, end };

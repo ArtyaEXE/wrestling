@@ -53,20 +53,27 @@ def check_row(dump, symbols):
 def check_wipe_saves(player, probe, root, buttons):
     # Character select waits for two display interrupts. Starting the match uses SPECIAL_WIPEOUT.
     for label, frame in (("select-before-reset", 302), ("select-before-return", 303), ("match", 861)):
-        state = root / f"{label}.state"
         trace = root / f"{label}.trace"
         cmos = root / f"{label}.cmos"
-        cmos.unlink(missing_ok=True)
-        play(player, True, trace, frame + 1, cmos, buttons, extra=["--snapshot", str(frame), state])
-        restore = ["--start-state", str(frame), state]
-        play(player, True, trace, frame + 12, cmos, buttons, extra=restore)
-        log = play(probe, False, trace, frame + 12, cmos, buttons, extra=restore)
-        require(re.search(r"branch frame: restored process queue during screen wait +1\n", log),
-                f"{label}: the original snapshot did not restore queue ownership")
-        require(re.findall(r"^CPU (?:frame dispatches|synchronous dispatches|synchronous calls|traps) (\d+)$",
-                           log, re.MULTILINE) == ["0"] * 4,
-                f"{label}: restored screen used the CPU")
-    print("Both selection wipe phases and the match wipe restored the original process queue without CPU use.")
+        snapshots = [root / f"{label}-{kind}.state" for kind in ("original", "native")]
+        for index, exe in enumerate((player, probe)):
+            cmos.unlink(missing_ok=True)
+            play(exe, index == 0, trace, frame + 1, cmos, buttons,
+                 extra=["--snapshot", str(frame), snapshots[index]])
+        expected = root / f"{label}-resume.trace"
+        play(player, True, expected, frame + 12, cmos, buttons, extra=["--start-state", str(frame), snapshots[0]])
+        for state in snapshots:
+            restore = ["--start-state", str(frame), state]
+            if state != snapshots[0]:
+                original_trace = root / f"{label}-reverse.trace"
+                play(player, True, original_trace, frame + 12, cmos, buttons, extra=restore)
+                require(original_trace.read_bytes() == expected.read_bytes(), f"{label}: the original could not replay the player snapshot")
+            log = play(probe, False, expected, frame + 12, cmos, buttons, extra=restore)
+            require(re.search(r"branch frame: restored process queue during screen wait +1\n", log),
+                    f"{state.name}: the snapshot did not restore queue ownership")
+            require(re.findall(r"^CPU (?:frame dispatches|synchronous dispatches|synchronous calls|traps) (\d+)$",
+                               log, re.MULTILINE) == ["0"] * 4, f"{state.name}: restored screen used the CPU")
+    print("Both selection wipe phases and the match wipe replayed original and player snapshots in both builds.")
 
 
 def main():

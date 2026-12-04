@@ -71,6 +71,11 @@ int check_resolution()
     constexpr auto table_bytes = 4 * (P::AMODE_NAPALM + 1);
     if (rom_offset + table_bytes > candidate.rom.size()) return 2;
     std::fill_n(candidate.rom.begin() + rom_offset, table_bytes, 0);
+    const auto recovery_table = sym("__blk185#hit_table");
+    const auto recovery_offset = (recovery_table - machine::kRomBase) / 8;
+    constexpr auto recovery_bytes = (P::AMODE_GUTPUSH + 1) * 8;
+    if (!recovery_table || recovery_offset + recovery_bytes > candidate.rom.size()) return 2;
+    std::fill_n(candidate.rom.begin() + recovery_offset, recovery_bytes, 0);
     std::printf("%u reaction addresses match the original table, two out-of-range modes rejected\n", P::AMODE_NAPALM + 1);
     cleanup = sym("hit_stuff"); turnbuckle = sym("hit_ontbukl"); punch = sym("hit_punch");
     ditch = sym("ditch_getup_meter"); collis_off = sym("wres_collis_off");
@@ -84,6 +89,11 @@ int check_resolution()
                  fire_punch_alias, stomp_alias, second_stomp_alias, grab_hold_alias, grab_fling_alias,
                  run_dizzy, run_meter, run_blocked, run_airborne, gutpush_blocked, holding_a_peer, dropping_a_peer,
                  stale_hold, holding_the_attacker, wakes_knockout, withdraw_victim_meter, ground_elbow, ground_stomp,
+                 uppercut, uppercut_teammate, uppercut_dead_mate, uppercut_blocked,
+                 combo_uprcut_first, combo_uprcut_repeat, combo_uprcut_blocked, kick_body, kick_blocked, super_kick_blocked,
+                 flykick_below_limit, flykick_at_limit, flykick_blocked, lex_flykick, spin_low, spin_high, jump_high,
+                 clothesline, boot_airborne, boot_standing, bigknee, bigstomp_high, bigstomp_combo, bigelbow_low,
+                 bigelbow_high, shawn_kick, shawn_knockdown, hammer, flyelbow, guarded_flyelbow,
                  high_attack_cases };
     // The recovery table ends at 47. The optional long for attack 53, 54 or 55
     // would be non-code. Exercise the actual hit dispatch and observe the GETUP entry.
@@ -93,7 +103,9 @@ int check_resolution()
     constexpr int count = high_attack_cases + mode_count * (sizeof(high_attacks) / sizeof(high_attacks[0]));
     unsigned cases = 0;
     for (bool direct : {false, true})
-    for (unsigned side : {0u, 1u}) for (unsigned id : {0u, 2u, 3u, 8u}) for (int t = 0; t < count; ++t) {
+    for (unsigned side : {0u, 1u}) for (unsigned id : {0u, 2u, 3u, 5u, 8u}) for (int t = 0; t < count; ++t) {
+        const bool legacy_elbow = t == flyelbow || t == guarded_flyelbow;
+        if (direct && legacy_elbow) continue;
         Observation observations[2];
         sound_bench::Output sound[2];
         for (auto *m : {&original, &candidate}) {
@@ -148,6 +160,12 @@ int check_resolution()
                 wr_word(&c, victim + P::OBJ_XPOSINT, side ? 15 : 45);
                 wr_word(&c, attacker + P::FACING_DIR, side ? eq::game::MOVE_UP : eq::game::MOVE_DOWN);
             }
+            if (t >= uppercut && t < high_attack_cases) {
+                wr_word(&c, attacker + P::OBJ_XPOSINT, side ? 45 : 15);
+                wr_word(&c, victim + P::OBJ_XPOSINT, side ? 15 : 45);
+                wr_word(&c, victim + P::FACING_DIR, side ? eq::game::MOVE_UP : eq::game::MOVE_DOWN);
+                wr_word(&c, victim + P::GROUND_Y, 3);
+            }
             switch (t) {
             case run_miss: separation = 6; [[fallthrough]];
             case run_hit: case no_life_run: attack = P::AMODE_RUN; break;
@@ -201,6 +219,65 @@ int check_resolution()
                 break;
             case ground_elbow: attack = P::AMODE_LBOWDROP; mode = P::MODE_ONGROUND; break;
             case ground_stomp: attack = P::AMODE_BUTTSTOMP; mode = P::MODE_ONGROUND; break;
+            case uppercut_teammate: case uppercut_dead_mate:
+                wr_long(&c, sym("process_ptrs") + 64, peer);
+                wr_word(&c, peer + P::PLYR_SIDE, 1 - side);
+                wr_word(&c, peer + P::PLYRMODE, t == uppercut_teammate ? P::MODE_NORMAL : P::MODE_DEAD);
+                [[fallthrough]];
+            case uppercut: case uppercut_blocked:
+                attack = P::AMODE_UPRCUT;
+                if (t == uppercut_blocked) mode = P::MODE_BLOCK;
+                break;
+            case combo_uprcut_first: case combo_uprcut_repeat: case combo_uprcut_blocked:
+                attack = P::AMODE_UPRCUT2;
+                wr_word(&c, attacker + P::RPT_COUNT, t == combo_uprcut_first ? 1 : 2);
+                if (t == combo_uprcut_blocked) mode = P::MODE_BLOCK;
+                break;
+            case kick_body: case kick_blocked: case super_kick_blocked:
+                attack = t == super_kick_blocked ? P::AMODE_SUPER_KICK : P::AMODE_KICK;
+                if (t != kick_body) mode = P::MODE_BLOCK;
+                wr_word(&c, victim + P::USR_VAR1, 19);
+                break;
+            case flykick_below_limit: case flykick_at_limit: case flykick_blocked: case lex_flykick:
+            case flyelbow: case guarded_flyelbow: {
+                attack = P::AMODE_FLYKICK;
+                const unsigned magnitude = t == flykick_below_limit ? 0x3fffe : 0x40000;
+                wr_long(&c, attacker + P::OBJ_XVEL, side ? 0u - magnitude : magnitude);
+                if (t == flykick_blocked || t == guarded_flyelbow) mode = P::MODE_BLOCK;
+                if (t == lex_flykick) wr_long(&c, attacker + P::ANIBASE, sym("lex_super_kick_anim"));
+                break;
+            }
+            case spin_low: case spin_high: case jump_high:
+                attack = t == jump_high ? P::AMODE_JUMPKICK : P::AMODE_SPINKICK;
+                wr_word(&c, victim + P::OBJ_YPOSINT, t == spin_low ? 22 : 23);
+                break;
+            case clothesline:
+                attack = P::AMODE_CLINE;
+                wr_long(&c, attacker + P::OBJ_ZPOS, 0x0008f080);
+                wr_long(&c, attacker + P::OBJ_ZVEL, 0x40000);
+                wr_long(&c, attacker + P::OBJ_XVEL, side ? 0 : 0x30000);
+                break;
+            case boot_airborne: case boot_standing:
+                attack = P::AMODE_BIGBOOT;
+                mode = t == boot_airborne ? P::MODE_INAIR : P::MODE_NORMAL;
+                break;
+            case bigknee: attack = P::AMODE_BIGKNEE; break;
+            case bigstomp_high: case bigstomp_combo:
+                attack = t == bigstomp_combo ? P::AMODE_BSTOMP2 : P::AMODE_BSTOMP;
+                mode = P::MODE_INAIR;
+                wr_word(&c, attacker + P::COMBO_COUNT, t == bigstomp_combo ? 2 : 0);
+                wr_word(&c, victim + P::OBJ_YPOSINT, 25);
+                break;
+            case bigelbow_low: case bigelbow_high:
+                attack = P::AMODE_BLBOWDROP;
+                wr_word(&c, victim + P::OBJ_YPOSINT, t == bigelbow_low ? 22 : 23);
+                break;
+            case shawn_kick: case shawn_knockdown:
+                attack = t == shawn_knockdown ? P::AMODE_SHNSPDKIK2 : P::AMODE_SHNSPDKIK;
+                wr_word(&c, victim + P::USR_VAR1, 19);
+                wr_long(&c, attacker + P::OBJ_ZVEL, 0x40000);
+                break;
+            case hammer: attack = P::AMODE_HAMMER; break;
             case last_point_push: case last_point_gutpush:
                 attack = t == last_point_push ? P::AMODE_PUSH : P::AMODE_GUTPUSH;
                 wr_word(&c, sym("life_data") + L::PLT_SIZE * (1-side) + L::PLT_LIFE, 1);
@@ -234,7 +311,7 @@ int check_resolution()
             sound_bench::prepare(*m);
             obs = &observations[port];
             obs->separate_after_contact = t == separate_after_contact;
-            const auto entry = sym("wrestler_hit");
+            const auto entry = sym(legacy_elbow ? "hit_flyelbow" : "wrestler_hit");
             if (port && (!register_wrestler_hit(sym, error) || !register_anim(sym, error) ||
                          !register_life_data(sym, error) || !register_reactions(sym, error))) {
                 std::fprintf(stderr,"%s\n",error.c_str()); return 2;
@@ -262,6 +339,30 @@ int check_resolution()
                 return port ? 1 : 2;
             }
             c.block_profile = nullptr;
+            const auto lift = rd_long(&c, victim + P::OBJ_YVEL);
+            bool motion = true;
+            if (t >= uppercut && t <= uppercut_dead_mate) {
+                const auto height = id == eq::sound_h::W_TAKER ? (t == uppercut_teammate ? 11u : 18u) :
+                    id == eq::sound_h::W_YOKO ? 15u : 13u;
+                motion = lift == (height << 16);
+            } else if (t == combo_uprcut_first || t == combo_uprcut_repeat) {
+                motion = lift == (t == combo_uprcut_first ? 0x70000u : 0x30000u);
+            } else if ((t >= flykick_below_limit && t <= lex_flykick) || legacy_elbow) {
+                const uint32_t rebound = t == flykick_below_limit ? 0x1ffff : 0x40000;
+                const bool blocks_rebound = t == flykick_blocked || t == guarded_flyelbow;
+                const bool rebound_right = bool(side) != (t == flyelbow);
+                motion = rd_long(&c, attacker + P::OBJ_XVEL) == (rebound_right ? rebound : 0u - rebound);
+                motion &= rd_word(&c, victim + P::GETUP_TIME) == (blocks_rebound ? 0 : eq::game::STAY_TIME);
+            } else if (t == clothesline) {
+                motion = rd_long(&c, attacker + P::OBJ_ZVEL) == 0 &&
+                    rd_long(&c, victim + P::OBJ_ZPOS) == 0x0007f080 &&
+                    rd_long(&c, victim + P::OBJ_XVEL) == (side ? 0xfffd0000u : 0x30000u);
+            }
+            if (!motion) {
+                std::fprintf(stderr, "motion changed in trial %d candidate %u side %u wrestler %u\n", t, port, side, id);
+                return port ? 1 : 2;
+            }
+            if (legacy_elbow) continue;
             const bool yoko_rejects_with_meter = t == run_meter && id == eq::sound_h::W_YOKO;
             if (((t == run_meter && !yoko_rejects_with_meter) || t == withdraw_victim_meter) &&
                 (rd_long(&c, meter + eq::mproc::PWAKE) != sym("slide_offscr") ||
@@ -337,6 +438,7 @@ int check_resolution()
         }
         ++cases;
     }
-    std::printf("%u wrestler hit resolutions matched through compatibility and direct calls with all candidate ROM reaction slots erased\n", cases);
+    std::printf("%u wrestler hit resolutions matched through compatibility and direct calls with candidate ROM "
+                "reaction and recovery tables erased\n", cases);
     return 0;
 }

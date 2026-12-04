@@ -7,7 +7,7 @@ bool prepare_strike_reaction(gsp_t *c, StrikeActors actors);
 bool react_dead_or_dying(gsp_t *c);
 void bind_puppet_reaction(const Symbols &s);
 bool react_puppet_even_if_dead(gsp_t *c);
-bool react_ontbukl(gsp_t *c);
+bool react_ontbukl(gsp_t *c, StrikeActors actors);
 
 struct ProjectileContact {
     uint32_t projectile;

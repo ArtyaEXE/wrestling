@@ -159,8 +159,6 @@ bool victim_is_right(gsp_t *c, StrikeActors actors)
     return !(c->n ^ c->v) && !c->z;
 }
 
-bool victim_is_right(gsp_t *c) { return victim_is_right(c, {c->r[A10], c->r[A13]}); }
-
 void away_x(gsp_t *c, StrikeActors actors, uint32_t speed)
 {
     c->r[A2] = speed;
@@ -184,14 +182,27 @@ bool collis_off(gsp_t *c) { return collis_off(c, c->r[A10]); }
 
 bool block_hit_r(gsp_t *c);
 bool block_hit_flail_r(gsp_t *c);
+bool recoil_from_block(gsp_t *c, StrikeActors actors);
 bool flail_from_block(gsp_t *c, StrikeActors actors);
-bool hit_flykick_r(gsp_t *c);
+bool high_up(gsp_t *c, uint32_t victim);
 // CALLA of a reaction rewritten here (one level deeper).
 template <bool (*F)(gsp_t *)>
 bool direct(gsp_t *c)
 {
     const Frame f(c);
     return F(c);
+}
+
+template <bool (*F)(gsp_t *, StrikeActors)>
+bool direct(gsp_t *c, StrikeActors actors)
+{
+    const Frame frame(c);
+    return F(c, actors);
+}
+
+bool start_recovery(gsp_t *c, StrikeActors actors)
+{
+    return call_cpp<set_strike_recovery>(c, {}, 1, actors);
 }
 
 // A blocking victim: the caller hands the hit to block_hit / block_hit_flail.
@@ -208,73 +219,76 @@ bool blocked(gsp_t *c, uint32_t victim)
 bool blocked(gsp_t *c) { return blocked(c, c->r[A13]); }
 
 // The fall back of both uppercuts, up to the y velocity.
-bool uppercut_fall(gsp_t *c)
+bool uppercut_fall(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
-    if (!getlife(c)) return false;
-    if (c->z) native::hit(p_dead);
+    const auto victim = actors.victim;
+    if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) native::hit(p_dead);
     else {
         native::hit(p_alive);
-        setmode(c, P::MODE_NORMAL);
+        setmode(c, victim, P::MODE_NORMAL);
     }
-    if (!wrsndx(c, S::UPRCUT_L1) || !wrsndx(c, S::UPRCUT_L2)) return false;
-    facetbl(c, a.fall_back_tbl);
-    if (!anim1a(c)) return false;
+    if (!wrsndx(c, victim, S::UPRCUT_L1) || !wrsndx(c, victim, S::UPRCUT_L2)) return false;
+    if (!anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
     {
         Frame frame(c);
         flash_wrestling_screen(c, FlashColor::white);
     }
-    wr_word(c, r[A13] + P::ROLL_POS, r[A0] = 0);
+    wr_word(c, victim + P::ROLL_POS, r[A0] = 0);
     c->z = 1;
-    return call_cpp<set_getup_time>(c);
+    return start_recovery(c, actors);
 }
 
 // AMODE_UPRCUT: knocked back and up (higher for Yokozuna's and the Undertaker's victims; with no live teammates,
 // the Undertaker sends him flying).
-bool hit_uprcut(gsp_t *c)
+bool hit_uprcut(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
-    if (blocked(c)) return direct<block_hit_flail_r>(c);
-    if (!uppercut_fall(c)) return false;
-    r[A0] = 0x000F0000u;  // [15,0]
-    r[A14] = rd_word(c, r[A10] + P::WRESTLERNUM);
-    if (gsp_sub(c, r[A14], 3, 0), !c->z) {
-        r[A0] = 0x000D0000u;
-        if (gsp_sub(c, r[A14], 2, 0), c->z) {
+    if (blocked(c, actors.victim)) return direct<flail_from_block>(c, actors);
+    if (!uppercut_fall(c, actors)) return false;
+    auto lift = 0x000F0000u;
+    const auto id = rd_word(c, actors.attacker + P::WRESTLERNUM);
+    r[A14] = id;
+    if (gsp_sub(c, id, S::W_YOKO, 0)) {
+        lift = 0x000D0000u;
+        if (!gsp_sub(c, id, S::W_TAKER, 0)) {
             native::hit(p_teammates);
+            bool teammate;
             {
                 Frame frame(c);
-                has_teammate(c, r[A13], Teammates::living);
+                teammate = has_teammate(c, actors.victim, Teammates::living);
             }
-            r[A0] = 0x000B0000u;
-            if (!c->c) {
+            lift = 0x000B0000u;
+            if (!teammate) {
                 native::hit(p_flight);
-                r[A0] = 0x00120000u;
+                lift = 0x00120000u;
             }
         }
     }
-    wr_long(c, r[A13] + P::OBJ_YVEL, r[A0]);
-    away_x(c, 0x00020000u);
-    return collis_off(c);
+    wr_long(c, actors.victim + P::OBJ_YVEL, r[A0] = lift);
+    away_x(c, actors, 0x00020000u);
+    return collis_off(c, actors.attacker);
 }
 
 // AMODE_UPRCUT2 (the combo's): the same fall, uninterruptible; a lower lift once the attacker repeats it.
-bool hit_combo_uprcut(gsp_t *c)
+bool hit_combo_uprcut(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
-    if (blocked(c)) return direct<block_hit_r>(c);
-    if (!uppercut_fall(c)) return false;
-    wr_word(c, r[A13] + P::ANIMODE, r[A0] = N::MODE_UNINT | N::MODE_NOAUTOFLIP | N::MODE_OVERLAP);
-    r[A1] = rd_long(c, r[A13] + P::WHOHITME);
-    r[A0] = 0x00070000u;
-    r[A2] = gsp_sub(c, rd_word(c, r[A1] + P::RPT_COUNT), 1, 0);
-    if (!c->z) {
+    if (blocked(c, actors.victim)) return direct<recoil_from_block>(c, actors);
+    if (!uppercut_fall(c, actors)) return false;
+    wr_word(c, actors.victim + P::ANIMODE, N::MODE_UNINT | N::MODE_NOAUTOFLIP | N::MODE_OVERLAP);
+    const auto hitter = rd_long(c, actors.victim + P::WHOHITME);
+    r[A1] = hitter;
+    const auto repeat = gsp_sub(c, rd_word(c, hitter + P::RPT_COUNT), 1, 0);
+    r[A2] = repeat;
+    auto lift = 0x00070000u;
+    if (repeat) {
         native::hit(p_repeat);
-        r[A0] = 0x00030000u;
+        lift = 0x00030000u;
     }
-    wr_long(c, r[A13] + P::OBJ_YVEL, r[A0]);
-    away_x(c, 0x00018000u);
-    return collis_off(c);
+    wr_long(c, actors.victim + P::OBJ_YVEL, r[A0] = lift);
+    away_x(c, actors, 0x00018000u);
+    return collis_off(c, actors.attacker);
 }
 
 // AMODE_LBOWDROP: only on one lying down.
@@ -298,35 +312,33 @@ bool hit_lbowdrop(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
 
 // AMODE_BLBOWDROP (the big one, from above): a scream; on the ground the hit; standing low - knocked down, high -
 // falls back and away.
-bool hit_blbowdrop(gsp_t *c)
+bool hit_blbowdrop(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
+    const auto [attacker, victim] = actors;
     if (!call_cpp<play_wrestler_scream>(c)) return false;
-    if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !wrsndx(c, S::LBOWDROP_L1) ||
-        !wrsndx(c, S::LBOWDROP_L2) || !collis_off(c))
+    if (!wrsndx(c, victim, S::FLYKICK_L1) || !wrsndx(c, victim, S::FLYKICK_L2) ||
+        !wrsndx(c, victim, S::LBOWDROP_L1) || !wrsndx(c, victim, S::LBOWDROP_L2))
         return false;
-    r[A0] = my(c, P::PLYRMODE);
-    if ((gsp_sub(c, r[A0], P::MODE_ONGROUND, 0), c->z) || (gsp_sub(c, r[A0], P::MODE_DEAD, 0), c->z)) {
+    collis_off(c, attacker);
+    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    r[A0] = mode;
+    if (!gsp_sub(c, mode, P::MODE_ONGROUND, 0) || !gsp_sub(c, mode, P::MODE_DEAD, 0)) {
         native::hit(p_ground);
-        facetbl(c, a.hitonground_tbl);
-        return anim1a(c) && collis_off(c);
+        return anim1a(c, victim, reaction_script(c, victim, a.hitonground_tbl)) && collis_off(c, attacker);
     }
-    setmode(c, P::MODE_NORMAL);
-    r[A14] = my(c, P::OBJ_YPOSINT);
-    r[A0] = my(c, P::GROUND_Y);
-    r[A14] = gsp_sub(c, r[A14], r[A0], 0);
-    if (gsp_sub(c, r[A14], 20, 0), c->n ^ c->v) {
+    setmode(c, victim, P::MODE_NORMAL);
+    if (!high_up(c, victim)) {
         native::hit(p_knockdown);
-        if (!call_cpp<set_getup_time>(c)) return false;
-        facetbl(c, a.knockdwn_tbl);
-        return anim1a(c) && collis_off(c);
+        return start_recovery(c, actors) && anim1a(c, victim, reaction_script(c, victim, a.knockdwn_tbl)) &&
+            collis_off(c, attacker);
     }
     native::hit(p_fall_back);
     if (!call_cpp<play_sound_effect>(c, {{A0, 0x43}})) return false;
-    facetbl(c, a.fall_back_tbl);
-    if (!anim1a(c) || !collis_off(c)) return false;
-    away_x(c, 0x00030000u);
-    wr_long(c, r[A13] + P::OBJ_YVEL, r[A0] = 0xFFFD0000u);  // -30000h
+    if (!anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+    collis_off(c, attacker);
+    away_x(c, actors, 0x00030000u);
+    wr_long(c, victim + P::OBJ_YVEL, r[A0] = 0xFFFD0000u);  // -30000h
     return true;
 }
 
@@ -387,63 +399,67 @@ uint32_t face24tbl(gsp_t *c, uint32_t table)
 }
 
 // SETMODE NORMAL unless his life is gone (GETLIFE / jrz).
-bool normal_if_alive(gsp_t *c)
+bool normal_if_alive(gsp_t *c, uint32_t victim)
 {
-    if (!getlife(c)) return false;
-    if (c->z) native::hit(p_dead);
+    if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) native::hit(p_dead);
     else {
         native::hit(p_alive);
-        setmode(c, P::MODE_NORMAL);
+        setmode(c, victim, P::MODE_NORMAL);
     }
     return true;
 }
 
+bool normal_if_alive(gsp_t *c) { return normal_if_alive(c, c->r[A13]); }
+
 // How high above his floor he is: OBJ_YPOSINT - GROUND_Y >= 20 (cmpi / jrge).
-bool high_up(gsp_t *c)
+bool high_up(gsp_t *c, uint32_t victim)
 {
     auto &r = c->r;
-    r[A14] = my(c, P::OBJ_YPOSINT);
-    r[A0] = my(c, P::GROUND_Y);
-    r[A14] = gsp_sub(c, r[A14], r[A0], 0);
-    gsp_sub(c, r[A14], 20, 0);
+    const auto y = rd_word(c, victim + P::OBJ_YPOSINT), ground = rd_word(c, victim + P::GROUND_Y);
+    r[A0] = ground;
+    const auto height = gsp_sub(c, y, ground, 0);
+    r[A14] = height;
+    gsp_sub(c, height, 20, 0);
     return !(c->n ^ c->v);
 }
+
+bool high_up(gsp_t *c) { return high_up(c, c->r[A13]); }
 
 // ---- REACT3 ----
 
 // AMODE big boot: a face hit (and a scream) - or, at a runner (by chance) or one in the air, a drop kick that
 // knocks him back.
-bool hit_bigboot(gsp_t *c)
+bool hit_bigboot(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
-    r[A1] = my(c, P::PLYRMODE);
+    const auto victim = actors.victim;
+    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    r[A1] = mode;
     bool drop = false;
-    if (gsp_sub(c, r[A1], P::MODE_RUNNING, 0), c->z) {
+    if (!gsp_sub(c, mode, P::MODE_RUNNING, 0)) {
         drop = !roll_chance(c, 100);  // jrhi #face
-    } else if (gsp_sub(c, r[A1], P::MODE_INAIR, 0), c->z) {
+    } else if (!gsp_sub(c, mode, P::MODE_INAIR, 0)) {
         drop = true;
     }
     if (!drop) {
         native::hit(p_face);
-        if (!call_cpp<queue_face_hit>(c) || !getlife(c)) return false;
-        if (!c->z) {
-            if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !call_cpp<play_wrestler_scream>(c)) return false;
-            setmode(c, P::MODE_NORMAL);
-            face24tbl(c, a.head_hit2_tbl);
-            if (!anim1a(c)) return false;
+        if (!call_cpp<queue_face_hit>(c)) return false;
+        if (read_player_health(c, rd_word(c, victim + P::PLYRNUM))) {
+            if (!wrsndx(c, victim, S::FLYKICK_L1) || !wrsndx(c, victim, S::FLYKICK_L2) ||
+                !call_cpp<play_wrestler_scream>(c)) return false;
+            setmode(c, victim, P::MODE_NORMAL);
+            if (!anim1a(c, victim, facing_script(c, victim, a.head_hit2_tbl))) return false;
         }
-        return collis_off(c);
+        return collis_off(c, actors.attacker);
     }
     native::hit(p_drop_kick);
-    if (!call_cpp<move_comment<MoveComment::drop_kick>>(c) || !wrsndx(c, S::LBOWDROP_L1) || !wrsndx(c, S::LBOWDROP_L2)) return false;
-    if (!normal_if_alive(c)) return false;
-    wr_word(c, r[A13] + P::ROLL_POS, r[A0] = 0);
+    if (!call_cpp<move_comment<MoveComment::drop_kick>>(c) || !wrsndx(c, victim, S::LBOWDROP_L1) ||
+        !wrsndx(c, victim, S::LBOWDROP_L2) || !normal_if_alive(c, victim)) return false;
+    wr_word(c, victim + P::ROLL_POS, r[A0] = 0);
     c->z = 1;
-    if (!call_cpp<set_getup_time>(c)) return false;
-    facetbl(c, a.fall_back_tbl);
-    if (!anim1a(c)) return false;
-    away_x(c, 0x00030000u);
-    return collis_off(c);
+    if (!start_recovery(c, actors) || !anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+    away_x(c, actors, 0x00030000u);
+    return collis_off(c, actors.attacker);
 }
 
 // AMODE knee: blocked; else a mid hit, the knee animation, and the attacker slows to an eighth.
@@ -558,116 +574,121 @@ bool hit_buttstomp(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
 }
 
 // The big stomp (and the hammer's): a scream, a hit on the ground - or knocked down / back from standing.
-bool hit_bstomp(gsp_t *c)
+bool hit_bstomp(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
-    if (!call_cpp<play_wrestler_scream>(c) || !collis_off(c)) return false;
-    r[A0] = my(c, P::PLYRMODE);
-    if ((gsp_sub(c, r[A0], P::MODE_ONGROUND, 0), c->z) || (gsp_sub(c, r[A0], P::MODE_DEAD, 0), c->z)) {
+    const auto [attacker, victim] = actors;
+    if (!call_cpp<play_wrestler_scream>(c)) return false;
+    collis_off(c, attacker);
+    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    r[A0] = mode;
+    if (!gsp_sub(c, mode, P::MODE_ONGROUND, 0) || !gsp_sub(c, mode, P::MODE_DEAD, 0)) {
         native::hit(p_ground);
-        facetbl(c, a.hitonground_tbl);
-        return anim1a(c) && collis_off(c);
+        return anim1a(c, victim, reaction_script(c, victim, a.hitonground_tbl)) && collis_off(c, attacker);
     }
-    if (!call_cpp<play_wrestler_scream>(c) || !call_cpp<play_sound_effect>(c, {{A0, 0x43}}) || !call_cpp<set_getup_time>(c)) return false;
-    setmode(c, P::MODE_NORMAL);
-    bool down = !high_up(c);
+    if (!call_cpp<play_wrestler_scream>(c) || !call_cpp<play_sound_effect>(c, {{A0, 0x43}}) ||
+        !start_recovery(c, actors)) return false;
+    setmode(c, victim, P::MODE_NORMAL);
+    bool down = !high_up(c, victim);
     if (!down) {
-        r[A0] = rd_word(c, r[A10] + P::WRESTLERNUM);
-        if (gsp_sub(c, r[A0], 5, 0), c->z) down = true;  // Bam Bam's knocks down
+        const auto id = rd_word(c, attacker + P::WRESTLERNUM);
+        r[A0] = id;
+        down = !gsp_sub(c, id, S::W_BAMBAM, 0);
     }
     if (down) {
         native::hit(p_knockdown);
-        facetbl(c, a.knockdwn4_tbl);
-        return anim1a(c) && collis_off(c);
+        return anim1a(c, victim, reaction_script(c, victim, a.knockdwn4_tbl)) && collis_off(c, attacker);
     }
     native::hit(p_fall_back);
-    facetbl(c, a.fall_back_tbl);
-    if (!anim1a(c) || !collis_off(c)) return false;
-    away_x(c, 0x00020000u);
-    wr_long(c, r[A13] + P::OBJ_YVEL, r[A0] = 0xFFFC0000u);  // -40000h
+    if (!anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+    collis_off(c, attacker);
+    away_x(c, actors, 0x00020000u);
+    wr_long(c, victim + P::OBJ_YVEL, r[A0] = 0xFFFC0000u);  // -40000h
     return true;
 }
 
 // The second big stomp: knocked down; in a combo he is turned round and put on his floor first.
-bool hit_bstomp2(gsp_t *c)
+bool hit_bstomp2(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
-    if (blocked(c)) return direct<block_hit_flail_r>(c);
-    if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !collis_off(c)) return false;
-    r[A0] = my(c, P::PLYRMODE);
-    if ((r[A1] = rd_word(c, r[A10] + P::COMBO_COUNT)) != 0) {
+    const auto [attacker, victim] = actors;
+    if (blocked(c, victim)) return direct<flail_from_block>(c, actors);
+    if (!wrsndx(c, victim, S::FLYKICK_L1) || !wrsndx(c, victim, S::FLYKICK_L2)) return false;
+    collis_off(c, attacker);
+    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    const auto combo = rd_word(c, attacker + P::COMBO_COUNT);
+    r[A0] = mode;
+    r[A1] = combo;
+    if (combo) {
         native::hit(p_combo_stomp);
-        wr_word(c, r[A13] + P::OBJ_CONTROL, r[A0] = my(c, P::OBJ_CONTROL) ^ eq::display::M_FLIPH);
-        wr_long(c, r[A13] + P::OBJ_YVEL, r[A0] = 0);
-        wr_word(c, r[A13] + P::OBJ_YPOSINT, my(c, P::GROUND_Y));
-    } else if ((gsp_sub(c, r[A0], P::MODE_ONGROUND, 0), c->z) || (gsp_sub(c, r[A0], P::MODE_DEAD, 0), c->z)) {
-        return collis_off(c);
+        const auto flipped = rd_word(c, victim + P::OBJ_CONTROL) ^ eq::display::M_FLIPH;
+        wr_word(c, victim + P::OBJ_CONTROL, flipped);
+        wr_long(c, victim + P::OBJ_YVEL, r[A0] = 0);
+        wr_word(c, victim + P::OBJ_YPOSINT, rd_word(c, victim + P::GROUND_Y));
+    } else if (!gsp_sub(c, mode, P::MODE_ONGROUND, 0) || !gsp_sub(c, mode, P::MODE_DEAD, 0)) {
+        return collis_off(c, attacker);
     }
-    if (!call_cpp<set_getup_time>(c) || !call_cpp<play_wrestler_scream>(c) || !call_cpp<play_sound_effect>(c, {{A0, 0x43}}) ||
+    if (!start_recovery(c, actors) || !call_cpp<play_wrestler_scream>(c) || !call_cpp<play_sound_effect>(c, {{A0, 0x43}}) ||
         !call_cpp<move_comment<MoveComment::nasty>>(c))
         return false;
-    facetbl(c, a.knockdwn4_tbl);
-    return anim1a(c) && collis_off(c);
+    return anim1a(c, victim, reaction_script(c, victim, a.knockdwn4_tbl)) && collis_off(c, attacker);
 }
 
-bool hit_hammer(gsp_t *c)
+bool hit_hammer(gsp_t *c, StrikeActors actors)
 {
     if (!call_cpp<play_sound_effect>(c, {{A0, 0x45}}) || !call_cpp<move_comment<MoveComment::nasty>>(c)) return false;
-    if (blocked(c)) return direct<block_hit_r>(c);
-    return hit_bstomp(c);  // jruc
+    if (blocked(c, actors.victim)) return direct<recoil_from_block>(c, actors);
+    return hit_bstomp(c, actors);  // jruc
 }
 
 // A head hit, or - from high up - a fall back and away.
-bool head_or_fall(gsp_t *c, uint32_t head_table)
+bool head_or_fall(gsp_t *c, StrikeActors actors, uint32_t head_table)
 {
-    if (!getlife(c)) return false;
-    if (c->z) return collis_off(c);
-    if (!wrsndx(c, S::KICK_L1) || !wrsndx(c, S::KICK_L2)) return false;
-    setmode(c, P::MODE_NORMAL);
-    if (!high_up(c)) {
-        face24tbl(c, head_table);
-        return anim1a(c) && collis_off(c);
-    }
+    const auto [attacker, victim] = actors;
+    if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) return collis_off(c, attacker);
+    if (!wrsndx(c, victim, S::KICK_L1) || !wrsndx(c, victim, S::KICK_L2)) return false;
+    setmode(c, victim, P::MODE_NORMAL);
+    if (!high_up(c, victim))
+        return anim1a(c, victim, facing_script(c, victim, head_table)) && collis_off(c, attacker);
     native::hit(p_fall_back);
-    facetbl(c, a.fall_back_tbl);
-    if (!anim1a(c) || !collis_off(c)) return false;
-    away_x(c, 0x00030000u);
+    if (!anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+    collis_off(c, attacker);
+    away_x(c, actors, 0x00030000u);
     return true;
 }
 
-bool hit_spinkick(gsp_t *c)
+bool hit_spinkick(gsp_t *c, StrikeActors actors)
 {
-    if (blocked(c)) return direct<block_hit_flail_r>(c);
+    if (blocked(c, actors.victim)) return direct<flail_from_block>(c, actors);
     if (!call_cpp<play_sound_effect>(c, {{A0, 0x43}}) || !call_cpp<move_comment<MoveComment::average>>(c)) return false;
-    return head_or_fall(c, a.spin_head_tbl);
+    return head_or_fall(c, actors, a.spin_head_tbl);
 }
 
-bool hit_jumpkick(gsp_t *c)
+bool hit_jumpkick(gsp_t *c, StrikeActors actors)
 {
-    if (blocked(c)) return direct<block_hit_flail_r>(c);
-    return head_or_fall(c, a.jump_head_tbl);
+    if (blocked(c, actors.victim)) return direct<flail_from_block>(c, actors);
+    return head_or_fall(c, actors, a.jump_head_tbl);
 }
 
 // The clothesline: put just in front of the attacker in z, knocked down the way the attacker runs.
-bool hit_cline(gsp_t *c)
+bool hit_cline(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
-    if (blocked(c)) return direct<block_hit_flail_r>(c);
-    if (!call_cpp<move_comment<MoveComment::drop_kick>>(c) || !wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2)) return false;
-    if (!normal_if_alive(c)) return false;
-    wr_long(c, r[A10] + P::OBJ_ZVEL, r[A0] = 0);
-    r[A0] = gsp_sub(c, rd_long(c, r[A10] + P::OBJ_ZPOS), 0x00010000u, 0);
-    wr_long(c, r[A13] + P::OBJ_ZPOS, r[A0]);
-    wr_word(c, r[A13] + P::ROLL_POS, r[A0]);
-    if (!call_cpp<set_getup_time>(c)) return false;
-    facetbl(c, a.fall_back2_tbl);
-    if (!anim1a(c)) return false;
-    r[A2] = 0x00030000u;
-    r[A0] = rd_long(c, r[A10] + P::OBJ_XVEL);
-    set_result_flags(c, r[A0]);
-    if (!(!c->n && !c->z)) r[A2] = gsp_sub(c, 0, r[A2], 0);  // jrp
-    wr_long(c, r[A13] + P::OBJ_XVEL, r[A2]);
-    return collis_off(c);
+    const auto [attacker, victim] = actors;
+    if (blocked(c, victim)) return direct<flail_from_block>(c, actors);
+    if (!call_cpp<move_comment<MoveComment::drop_kick>>(c) || !wrsndx(c, victim, S::FLYKICK_L1) ||
+        !wrsndx(c, victim, S::FLYKICK_L2) || !normal_if_alive(c, victim)) return false;
+    wr_long(c, attacker + P::OBJ_ZVEL, 0);
+    const auto depth = gsp_sub(c, rd_long(c, attacker + P::OBJ_ZPOS), 0x00010000u, 0);
+    wr_long(c, victim + P::OBJ_ZPOS, r[A0] = depth);
+    wr_word(c, victim + P::ROLL_POS, depth);
+    if (!start_recovery(c, actors) || !anim1a(c, victim, reaction_script(c, victim, a.fall_back2_tbl))) return false;
+    constexpr uint32_t speed = 0x00030000u;
+    const auto direction = rd_long(c, attacker + P::OBJ_XVEL);
+    set_result_flags(c, r[A0] = direction);
+    const auto velocity = !c->n && !c->z ? speed : gsp_sub(c, 0, speed, 0);
+    wr_long(c, victim + P::OBJ_XVEL, r[A2] = velocity);
+    return collis_off(c, attacker);
 }
 
 // ---- REACT5 ----
@@ -1026,11 +1047,12 @@ bool block_push(gsp_t *c, StrikeActors actors, uint32_t speed, uint32_t table)
     if (!call_cpp<play_block_impact>(c)) return false;
     return anim1a(c, actors.victim, reaction_script(c, actors.victim, table)) && collis_off(c, actors.attacker);
 }
-bool block_hit_r(gsp_t *c)
+bool recoil_from_block(gsp_t *c, StrikeActors actors)
 {
     native::hit(p_block_hit);
-    return block_push(c, {c->r[A10], c->r[A13]}, 0x00048000u, a.hitblock_tbl);
+    return block_push(c, actors, 0x00048000u, a.hitblock_tbl);
 }
+bool block_hit_r(gsp_t *c) { return recoil_from_block(c, {c->r[A10], c->r[A13]}); }
 bool flail_from_block(gsp_t *c, StrikeActors actors)
 {
     native::hit(p_block_flail);
@@ -1157,89 +1179,100 @@ bool hit_tomb(gsp_t *c)
     return anim1a(c) && collis_off(c);
 }
 
-bool kick_body(gsp_t *c)
+enum class KickTarget { body, head };
+
+bool kick_reaction(gsp_t *c, StrikeActors actors, KickTarget target)
 {
     auto &r = c->r;
-    if (!call_cpp<move_comment<MoveComment::mid_hit>>(c) || !getlife(c)) return false;
-    if (!c->z) {
-        if (!wrsndx(c, S::KICK_L1) || !wrsndx(c, S::KICK_L2)) return false;
-        setmode(c, P::MODE_NORMAL);
-        wr_word(c, r[A13] + P::USR_VAR1, r[A0] = 0);
-        face24tbl(c, a.body_hit_tbl);
-        if (!anim1a(c)) return false;
+    const auto victim = actors.victim;
+    if (read_player_health(c, rd_word(c, victim + P::PLYRNUM))) {
+        if (!wrsndx(c, victim, S::KICK_L1) || !wrsndx(c, victim, S::KICK_L2)) return false;
+        setmode(c, victim, P::MODE_NORMAL);
+        if (target == KickTarget::body) wr_word(c, victim + P::USR_VAR1, r[A0] = 0);
+        const auto table = target == KickTarget::body ? a.body_hit_tbl : a.spdkik_head_tbl;
+        if (!anim1a(c, victim, facing_script(c, victim, table))) return false;
     }
-    return collis_off(c);
+    return collis_off(c, actors.attacker);
 }
-bool hit_super_kick(gsp_t *c) { return blocked(c) ? direct<block_hit_flail_r>(c) : kick_body(c); }
-bool hit_kick(gsp_t *c) { return blocked(c) ? direct<block_hit_r>(c) : kick_body(c); }
+bool hit_super_kick(gsp_t *c, StrikeActors actors)
+{
+    if (blocked(c, actors.victim)) return direct<flail_from_block>(c, actors);
+    return call_cpp<move_comment<MoveComment::mid_hit>>(c) && kick_reaction(c, actors, KickTarget::body);
+}
+bool hit_kick(gsp_t *c, StrikeActors actors)
+{
+    if (blocked(c, actors.victim)) return direct<recoil_from_block>(c, actors);
+    return call_cpp<move_comment<MoveComment::mid_hit>>(c) && kick_reaction(c, actors, KickTarget::body);
+}
 
 // The flying kick: the kicker rebounds (half his speed, capped) and up; a blocker flails (carry set); else
 // knocked back and down (carry clear).
-bool hit_flykick_r(gsp_t *c)
+bool hit_flykick_r(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
-    r[A0] = abs_flags(c, gsp_sra(c, rd_long(c, r[A10] + P::OBJ_XVEL), 1));
-    if (gsp_sub(c, r[A0], 0x00020000u, 0), !(c->n ^ c->v)) r[A0] = 0x00040000u;
-    r[A14] = rd_long(c, r[A10] + P::OBJ_XVEL);
-    set_result_flags(c, r[A14]);
-    if (!c->n) r[A0] = gsp_sub(c, 0, r[A0], 0);
-    wr_long(c, r[A10] + P::OBJ_XVEL, r[A0]);
-    wr_long(c, r[A10] + P::OBJ_YVEL, r[A0] = 0x00040000u);
-    if (blocked(c)) {
-        if (!direct<block_hit_flail_r>(c)) return false;
+    const auto [attacker, victim] = actors;
+    const auto incoming = rd_long(c, attacker + P::OBJ_XVEL);
+    auto rebound = abs_flags(c, gsp_sra(c, incoming, 1));
+    if (gsp_sub(c, rebound, 0x00020000u, 0), !(c->n ^ c->v)) rebound = 0x00040000u;
+    set_result_flags(c, r[A14] = incoming);
+    if (!c->n) rebound = gsp_sub(c, 0, rebound, 0);
+    wr_long(c, attacker + P::OBJ_XVEL, rebound);
+    wr_long(c, attacker + P::OBJ_YVEL, r[A0] = 0x00040000u);
+    if (blocked(c, victim)) {
+        if (!direct<flail_from_block>(c, actors)) return false;
         c->c = 1;
         return true;
     }
-    r[A14] = rd_long(c, r[A10] + P::ANIBASE);
-    const bool mid = r[A14] == a.lex_flying_kick || r[A14] == a.lex_super_kick;
+    const auto move = rd_long(c, attacker + P::ANIBASE);
+    r[A14] = move;
+    const bool mid = move == a.lex_flying_kick || move == a.lex_super_kick;
     {
         const Frame frame(c);
         if (!request_move_comment(c, mid ? MoveComment::mid_hit : MoveComment::drop_kick)) return false;
     }
-    if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !normal_if_alive(c)) return false;
-    wr_word(c, r[A13] + P::ROLL_POS, r[A0] = 0);
-    if (!call_cpp<set_getup_time>(c)) return false;
-    facetbl(c, a.fall_back_tbl);
-    if (!anim1a(c)) return false;
-    away_x(c, 0x00020000u);
-    if (!collis_off(c)) return false;
+    if (!wrsndx(c, victim, S::FLYKICK_L1) || !wrsndx(c, victim, S::FLYKICK_L2) ||
+        !normal_if_alive(c, victim)) return false;
+    wr_word(c, victim + P::ROLL_POS, r[A0] = 0);
+    if (!start_recovery(c, actors) || !anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+    away_x(c, actors, 0x00020000u);
+    collis_off(c, attacker);
     c->c = 0;
     return true;
 }
 
-bool hit_bigknee(gsp_t *c)
+bool hit_bigknee(gsp_t *c, StrikeActors actors)
 {
-    auto &r = c->r;
-    if (blocked(c)) return direct<block_hit_flail_r>(c);
-    if (!call_cpp<move_comment<MoveComment::drop_kick>>(c) || !wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !normal_if_alive(c))
+    const auto victim = actors.victim;
+    if (blocked(c, victim)) return direct<flail_from_block>(c, actors);
+    if (!call_cpp<move_comment<MoveComment::drop_kick>>(c) || !wrsndx(c, victim, S::FLYKICK_L1) ||
+        !wrsndx(c, victim, S::FLYKICK_L2) || !normal_if_alive(c, victim))
         return false;
-    wr_word(c, r[A13] + P::ROLL_POS, r[A0] = 0);
-    if (!call_cpp<set_getup_time>(c)) return false;
-    facetbl(c, a.fall_back_tbl);
-    if (!anim1a(c)) return false;
-    away_x(c, 0x00040000u);
-    return collis_off(c);
+    wr_word(c, victim + P::ROLL_POS, c->r[A0] = 0);
+    if (!start_recovery(c, actors) || !anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+    away_x(c, actors, 0x00040000u);
+    return collis_off(c, actors.attacker);
 }
 
 // Hit on a turnbuckle: off it backwards into the air, dead animation set.
-bool hit_ontbukl(gsp_t *c)
+bool hit_ontbukl(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
+    const auto [attacker, victim] = actors;
     native::hit(p_turnbuckle);
-    if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2)) return false;
-    facetbl(c, a.fall_back_tbukl_tbl);
-    if (!anim1a(c)) return false;
-    setmode(c, P::MODE_INAIR);
-    wr_word(c, r[A13] + P::STATUS_FLAGS, r[A14] = my(c, P::STATUS_FLAGS) | P::M_DEAD_ANIM);
+    if (!wrsndx(c, victim, S::FLYKICK_L1) || !wrsndx(c, victim, S::FLYKICK_L2)) return false;
+    if (!anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbukl_tbl))) return false;
+    setmode(c, victim, P::MODE_INAIR);
+    const auto flags = rd_word(c, victim + P::STATUS_FLAGS) | P::M_DEAD_ANIM;
+    wr_word(c, victim + P::STATUS_FLAGS, r[A14] = flags);
     // REACT1 loads both velocities as immediates, preserving carry from the position comparison.
     r[A2] = 0x00040000u;
-    if (!victim_is_right(c)) {
+    if (!victim_is_right(c, actors)) {
         native::hit(p_left);
         r[A2] = 0xfffc0000u;
     }
-    wr_long(c, r[A13] + P::OBJ_XVEL, r[A2]);
-    wr_long(c, r[A13] + P::OBJ_YVEL, r[A2] = 0x00060000u);
-    return collis_off(c);
+    wr_long(c, victim + P::OBJ_XVEL, r[A2]);
+    wr_long(c, victim + P::OBJ_YVEL, r[A2] = 0x00060000u);
+    return collis_off(c, attacker);
 }
 
 // The special object (a10) turns into its splat animation (PUSH a13 / a13 = a10 / PULL a13).
@@ -1416,31 +1449,24 @@ bool dead_or_dying(gsp_t *c)
 
 // ---- REACT8 ----
 
-bool hit_shnspdkik(gsp_t *c)
+bool hit_shnspdkik(gsp_t *c, StrikeActors actors)
 {
-    if (blocked(c)) return direct<block_hit_flail_r>(c);
-    if (!getlife(c)) return false;
-    if (!c->z) {
-        if (!wrsndx(c, S::KICK_L1) || !wrsndx(c, S::KICK_L2)) return false;
-        setmode(c, P::MODE_NORMAL);
-        face24tbl(c, a.spdkik_head_tbl);
-        if (!anim1a(c)) return false;
-    }
-    return collis_off(c);
+    if (blocked(c, actors.victim)) return direct<flail_from_block>(c, actors);
+    return kick_reaction(c, actors, KickTarget::head);
 }
 
-bool hit_shnspdkik2(gsp_t *c)
+bool hit_shnspdkik2(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
-    if (blocked(c)) return direct<block_hit_flail_r>(c);
-    if (!wrsndx(c, S::FLYKICK_L1) || !wrsndx(c, S::FLYKICK_L2) || !normal_if_alive(c)) return false;
-    wr_long(c, r[A10] + P::OBJ_ZVEL, r[A0] = 0);
-    wr_word(c, r[A13] + P::ROLL_POS, r[A0]);
-    if (!call_cpp<set_getup_time>(c)) return false;
-    facetbl(c, a.spdkik2_fall_tbl);
-    if (!anim1a(c)) return false;
-    away_x(c, 0x00040000u);
-    return collis_off(c);
+    const auto [attacker, victim] = actors;
+    if (blocked(c, victim)) return direct<flail_from_block>(c, actors);
+    if (!wrsndx(c, victim, S::FLYKICK_L1) || !wrsndx(c, victim, S::FLYKICK_L2) ||
+        !normal_if_alive(c, victim)) return false;
+    wr_long(c, attacker + P::OBJ_ZVEL, r[A0] = 0);
+    wr_word(c, victim + P::ROLL_POS, 0);
+    if (!start_recovery(c, actors) || !anim1a(c, victim, reaction_script(c, victim, a.spdkik2_fall_tbl))) return false;
+    away_x(c, actors, 0x00040000u);
+    return collis_off(c, attacker);
 }
 
 bool hit_hitcheck(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
@@ -1452,12 +1478,12 @@ bool hit_hitcheck(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
 }
 
 // The flying elbow: as the flying kick; when it lands (not blocked) the diver bounces back the other way.
-bool hit_flyelbow(gsp_t *c)
+bool hit_flyelbow(gsp_t *c, StrikeActors actors)
 {
-    auto &r = c->r;
-    if (!direct<hit_flykick_r>(c)) return false;
+    if (!direct<hit_flykick_r>(c, actors)) return false;
     if (c->c) return true;
-    wr_long(c, r[A10] + P::OBJ_XVEL, r[A14] = gsp_sub(c, 0, rd_long(c, r[A10] + P::OBJ_XVEL), 0));
+    const auto xvel = actors.attacker + P::OBJ_XVEL;
+    wr_long(c, xvel, c->r[A14] = gsp_sub(c, 0, rd_long(c, xvel), 0));
     return true;
 }
 
@@ -1546,6 +1572,13 @@ int entry(gsp_t *c)
     return c->stop ? 1 : returns(c);
 }
 
+template <bool (*F)(gsp_t *, StrikeActors)>
+int actor_entry(gsp_t *c)
+{
+    F(c, {c->r[A10], c->r[A13]});
+    return c->stop ? 1 : returns(c);
+}
+
 using ReactionHandler = bool (*)(gsp_t *, StrikeActors, StrikeEffects &);
 
 // Only the old address-based entry reads the compatibility words.
@@ -1572,57 +1605,63 @@ bool invoke_reaction(gsp_t *c, StrikeActors, StrikeEffects &)
     return F(c);
 }
 
+template <bool (*F)(gsp_t *, StrikeActors)>
+bool invoke_actor_reaction(gsp_t *c, StrikeActors actors, StrikeEffects &)
+{
+    return F(c, actors);
+}
+
 // REACT1's attack modes index this table. Shared reactions keep their original address for legacy callers.
 constexpr Reaction kAttackReactions[] = {
     {P::AMODE_PUNCH, "hit_punch", entry<hit_punch>, invoke_reaction<hit_punch>},
     {P::AMODE_HDBUTT, "hit_hdbutt", entry<hit_hdbutt>, invoke_reaction<hit_hdbutt>},
-    {P::AMODE_KICK, "hit_kick", entry<hit_kick>, invoke_reaction<hit_kick>},
-    {P::AMODE_FLYKICK, "hit_flykick", entry<hit_flykick_r>, invoke_reaction<hit_flykick_r>},
+    {P::AMODE_KICK, "hit_kick", actor_entry<hit_kick>, invoke_actor_reaction<hit_kick>},
+    {P::AMODE_FLYKICK, "hit_flykick", actor_entry<hit_flykick_r>, invoke_actor_reaction<hit_flykick_r>},
     {P::AMODE_GRABTHROW, "hit_grabthrow", entry<hit_rets>, invoke_reaction<hit_rets>},
-    {P::AMODE_UPRCUT, "hit_uprcut", entry<hit_uprcut>, invoke_reaction<hit_uprcut>},
+    {P::AMODE_UPRCUT, "hit_uprcut", actor_entry<hit_uprcut>, invoke_actor_reaction<hit_uprcut>},
     {P::AMODE_LBOWDROP, "hit_lbowdrop", effect_entry<hit_lbowdrop>, hit_lbowdrop},
     {P::AMODE_GRABHOLD, "hit_grabhold", entry<hit_rets>, invoke_reaction<hit_rets>},
     {P::AMODE_GRABFLING, "hit_grabfling", entry<hit_rets>, invoke_reaction<hit_rets>},
     {P::AMODE_PUSH, "hit_push", effect_entry<push_start>, push_start},
     {P::AMODE_URN, "hit_urn", entry<hit_urn>, invoke_reaction<hit_urn>},
-    {P::AMODE_BIGBOOT, "hit_bigboot", entry<hit_bigboot>, invoke_reaction<hit_bigboot>},
+    {P::AMODE_BIGBOOT, "hit_bigboot", actor_entry<hit_bigboot>, invoke_actor_reaction<hit_bigboot>},
     {P::AMODE_KNEE, "hit_knee", entry<hit_knee>, invoke_reaction<hit_knee>},
     {P::AMODE_HDBUTT2, "hit_hdbutt2", entry<hit_hdbutt2>, invoke_reaction<hit_hdbutt2>},
     {P::AMODE_BOXPUNCH, "hit_boxpunch", entry<hit_boxpunch>, invoke_reaction<hit_boxpunch>},
     {P::AMODE_STOMP, "hit_buttstomp", effect_entry<hit_buttstomp>, hit_buttstomp},
-    {P::AMODE_SPINKICK, "hit_spinkick", entry<hit_spinkick>, invoke_reaction<hit_spinkick>},
-    {P::AMODE_CLINE, "hit_cline", entry<hit_cline>, invoke_reaction<hit_cline>},
+    {P::AMODE_SPINKICK, "hit_spinkick", actor_entry<hit_spinkick>, invoke_actor_reaction<hit_spinkick>},
+    {P::AMODE_CLINE, "hit_cline", actor_entry<hit_cline>, invoke_actor_reaction<hit_cline>},
     {P::AMODE_HEADHOLD, "hit_headhold", entry<hit_rets>, invoke_reaction<hit_rets>},
-    {P::AMODE_JUMPKICK, "hit_jumpkick", entry<hit_jumpkick>, invoke_reaction<hit_jumpkick>},
+    {P::AMODE_JUMPKICK, "hit_jumpkick", actor_entry<hit_jumpkick>, invoke_actor_reaction<hit_jumpkick>},
     {P::AMODE_RUN, "hit_run", effect_entry<hit_run>, hit_run},
     {P::AMODE_PUPPET, "hit_puppet", entry<hit_puppet>, invoke_reaction<hit_puppet>},
     {P::AMODE_BACKHAND, "hit_backhand", entry<hit_backhand>, invoke_reaction<hit_backhand>},
     {P::AMODE_BUZZ, "hit_buzz", entry<hit_buzz>, invoke_reaction<hit_buzz>},
     {P::AMODE_HAYMAKER, "hit_haymaker", entry<hit_haymaker>, invoke_reaction<hit_haymaker>},
-    {P::AMODE_BLBOWDROP, "hit_blbowdrop", entry<hit_blbowdrop>, invoke_reaction<hit_blbowdrop>},
-    {P::AMODE_BSTOMP, "hit_bstomp", entry<hit_bstomp>, invoke_reaction<hit_bstomp>},
+    {P::AMODE_BLBOWDROP, "hit_blbowdrop", actor_entry<hit_blbowdrop>, invoke_actor_reaction<hit_blbowdrop>},
+    {P::AMODE_BSTOMP, "hit_bstomp", actor_entry<hit_bstomp>, invoke_actor_reaction<hit_bstomp>},
     {P::AMODE_HEADKNEES, "hit_headknees", entry<hit_headknees>, invoke_reaction<hit_headknees>},
     {P::AMODE_EARSLAP, "hit_earslap", entry<hit_earslap>, invoke_reaction<hit_earslap>},
-    {P::AMODE_HAMMER, "hit_hammer", entry<hit_hammer>, invoke_reaction<hit_hammer>},
+    {P::AMODE_HAMMER, "hit_hammer", actor_entry<hit_hammer>, invoke_actor_reaction<hit_hammer>},
     {P::AMODE_BUTTSTOMP, "hit_buttstomp", effect_entry<hit_buttstomp>, hit_buttstomp},
     {P::AMODE_PUPPET2, "hit_puppet2", entry<hit_puppet2>, invoke_reaction<hit_puppet2>},
     {P::AMODE_PUPPET_HDGRAB, "hit_puppet_hdgrab", entry<hit_puppet_hdgrab>, invoke_reaction<hit_puppet_hdgrab>},
     {P::AMODE_TOMB, "hit_tomb", entry<hit_tomb>, invoke_reaction<hit_tomb>},
-    {P::AMODE_BIGKNEE, "hit_bigknee", entry<hit_bigknee>, invoke_reaction<hit_bigknee>},
-    {P::AMODE_SHNBFKIK, "hit_shnbfkik", entry<hit_flykick_r>, invoke_reaction<hit_flykick_r>},
-    {P::AMODE_SHNSPDKIK, "hit_shnspdkik", entry<hit_shnspdkik>, invoke_reaction<hit_shnspdkik>},
-    {P::AMODE_SHNSPDKIK2, "hit_shnspdkik2", entry<hit_shnspdkik2>, invoke_reaction<hit_shnspdkik2>},
+    {P::AMODE_BIGKNEE, "hit_bigknee", actor_entry<hit_bigknee>, invoke_actor_reaction<hit_bigknee>},
+    {P::AMODE_SHNBFKIK, "hit_shnbfkik", actor_entry<hit_flykick_r>, invoke_actor_reaction<hit_flykick_r>},
+    {P::AMODE_SHNSPDKIK, "hit_shnspdkik", actor_entry<hit_shnspdkik>, invoke_actor_reaction<hit_shnspdkik>},
+    {P::AMODE_SHNSPDKIK2, "hit_shnspdkik2", actor_entry<hit_shnspdkik2>, invoke_actor_reaction<hit_shnspdkik2>},
     {P::AMODE_HITCHECK, "hit_hitcheck", effect_entry<hit_hitcheck>, hit_hitcheck},
-    {P::AMODE_UPRCUT2, "hit_combo_uprcut", entry<hit_combo_uprcut>, invoke_reaction<hit_combo_uprcut>},
+    {P::AMODE_UPRCUT2, "hit_combo_uprcut", actor_entry<hit_combo_uprcut>, invoke_actor_reaction<hit_combo_uprcut>},
     {P::AMODE_RSLASH, "hit_rslash", entry<hit_rslash>, invoke_reaction<hit_rslash>},
     {P::AMODE_HEADDSLASH, "hit_headdslash", entry<hit_headdslash>, invoke_reaction<hit_headdslash>},
     {P::AMODE_HEADUSLASH, "hit_headuslash", entry<hit_headuslash>, invoke_reaction<hit_headuslash>},
     {P::AMODE_RSLASH2, "hit_rslash", entry<hit_rslash>, invoke_reaction<hit_rslash>},
     {P::AMODE_HDBUTT_STAY, "hit_hdbutt_stay", entry<hit_hdbutt_stay>, invoke_reaction<hit_hdbutt_stay>},
     {P::AMODE_FIRE_PUNCH, "hit_punch", entry<hit_punch>, invoke_reaction<hit_punch>},
-    {P::AMODE_BSTOMP2, "hit_bstomp2", entry<hit_bstomp2>, invoke_reaction<hit_bstomp2>},
+    {P::AMODE_BSTOMP2, "hit_bstomp2", actor_entry<hit_bstomp2>, invoke_actor_reaction<hit_bstomp2>},
     {P::AMODE_GUTPUSH, "hit_gutpush", effect_entry<hit_gutpush>, hit_gutpush},
-    {P::AMODE_SUPER_KICK, "hit_super_kick", entry<hit_super_kick>, invoke_reaction<hit_super_kick>},
+    {P::AMODE_SUPER_KICK, "hit_super_kick", actor_entry<hit_super_kick>, invoke_actor_reaction<hit_super_kick>},
     {P::AMODE_PUNCH2, "hit_punch", entry<hit_punch>, invoke_reaction<hit_punch>},
     {P::AMODE_HDBUTT3, "hit_urn", entry<hit_urn>, invoke_reaction<hit_urn>},
     {P::AMODE_LBOWDROP2, "hit_lbowdrop", effect_entry<hit_lbowdrop>, hit_lbowdrop},
@@ -1651,8 +1690,8 @@ constexpr struct {
     {"hit_stuff", entry<legacy_hit_stuff>},
     {"block_hit", entry<block_hit_r>},
     {"block_hit_flail", entry<block_hit_flail_r>},
-    {"hit_ontbukl", entry<hit_ontbukl>},
-    {"hit_flyelbow", entry<hit_flyelbow>},
+    {"hit_ontbukl", actor_entry<hit_ontbukl>},
+    {"hit_flyelbow", actor_entry<hit_flyelbow>},
     {"wrestler_hit_special", entry<legacy_projectile_contact>},
     {"__blk503#dead_or_dying", entry<dead_or_dying>},
 };
@@ -1743,7 +1782,7 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
 bool prepare_strike_reaction(gsp_t *c, StrikeActors actors) { return hit_stuff(c, actors); }
 bool react_dead_or_dying(gsp_t *c) { return dead_or_dying(c); }
 bool react_puppet_even_if_dead(gsp_t *c) { return hit_puppet_even_if_dead(c); }
-bool react_ontbukl(gsp_t *c) { return hit_ontbukl(c); }
+bool react_ontbukl(gsp_t *c, StrikeActors actors) { return hit_ontbukl(c, actors); }
 bool react_special(gsp_t *c, ProjectileContact contact) { return resolve_projectile_contact(c, contact); }
 
 void publish_strike_effects(gsp_t *c, const StrikeEffects &effects)

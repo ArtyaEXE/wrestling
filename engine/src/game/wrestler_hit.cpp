@@ -100,7 +100,7 @@ bool react(gsp_t *c, uint32_t mode, StrikeActors actors, StrikeEffects &effects)
             gsp_sub(c, mode, P::AMODE_HITCHECK, 0);
             r[A1] = a.turnbuckle;
             set_result_flags(c, r[A1]);
-            return call_cpp<react_ontbukl>(c);
+            return call_cpp<react_ontbukl>(c, {}, 1, actors);
         }
     }
     return react_dispatch(c, mode, actors, effects);

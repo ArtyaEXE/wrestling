@@ -15,12 +15,16 @@ void initialize_game_display(gsp_t *c, DisplayPixels pixels = DisplayPixels::cle
 void clear_background_bits(gsp_t *c, uint32_t bits);
 void disable_page_flip(gsp_t *c, uint32_t flip, uint32_t page);
 bool bind_display_dma(const Symbols &s);
-using DisplayOverlay = bool (*)(gsp_t *);
+struct DisplayPage {
+    uint32_t x, y;
+};
+bool register_progress_overlays(const Symbols &s);
+using DisplayOverlay = bool (*)(gsp_t *, DisplayPage);
 DisplayOverlay find_display_overlay(uint32_t address);
 bool is_screen_scale_overlay(uint32_t address);
 void draw_screen_scale(gsp_t *c, uint32_t address, unsigned target_row);
 bool is_dcs_logo_overlay(uint32_t address);
-void draw_dcs_logo(gsp_t *c, uint32_t address);
+void draw_dcs_logo(gsp_t *c, uint32_t address, DisplayPage page);
 bool draw_display_frame(gsp_t *c);
 bool queue_display_list(gsp_t *c, bool background);
 bool deliver_dma(gsp_t *c, uint32_t return_pc);

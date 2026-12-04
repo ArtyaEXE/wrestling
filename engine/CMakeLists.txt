@@ -68,7 +68,8 @@ if(TRUE)
       src/machine/reference_screen_shake.cpp src/machine/reference_arena_flashes.cpp src/machine/reference_particle_eyes.cpp
       src/machine/reference_palette_fade.cpp src/machine/reference_palette_cycles.cpp src/machine/reference_palette_transfer.cpp
       src/machine/reference_palette_allocate.cpp src/machine/reference_palette_slots.cpp src/machine/reference_skirts.cpp
-      src/machine/reference_pixel_dissolve.cpp src/machine/reference_screen_scale.cpp)
+      src/machine/reference_pixel_dissolve.cpp src/machine/reference_screen_scale.cpp
+      src/machine/reference_progress_overlay.cpp)
     target_include_directories(wwf_xgame PUBLIC src/machine PRIVATE src "${CMAKE_BINARY_DIR}")
     set_source_files_properties(src/machine/reference_bounds.cpp src/machine/reference_ropes.cpp
       src/machine/reference_animation_checks.cpp src/machine/reference_life_data.cpp
@@ -77,6 +78,7 @@ if(TRUE)
       src/machine/reference_palette_fade.cpp src/machine/reference_palette_cycles.cpp src/machine/reference_palette_transfer.cpp
       src/machine/reference_palette_allocate.cpp src/machine/reference_palette_slots.cpp src/machine/reference_skirts.cpp
       src/machine/reference_pixel_dissolve.cpp src/machine/reference_screen_scale.cpp
+      src/machine/reference_progress_overlay.cpp
       src/machine/reference_rope_bank.cpp src/machine/reference_rope_animation.cpp src/machine/reference_climb.cpp src/machine/reference_walk.cpp
       PROPERTIES OBJECT_DEPENDS "${WWF_XLAT_DIR}/eq.h")
     if(MSVC)
@@ -265,6 +267,7 @@ set(WWF_STANDALONE_SOURCES
   "${PROJECT_SOURCE_DIR}/src/machine/player_arena_effects.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_palette.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_screen_effects.cpp"
+  "${PROJECT_SOURCE_DIR}/src/machine/player_progress_overlay.cpp"
   "${PROJECT_SOURCE_DIR}/src/video/transition_pixels.cpp")
 add_executable(wwf_game EXCLUDE_FROM_ALL src/main.cpp ${WWF_STANDALONE_SOURCES})
 target_link_libraries(wwf_game PRIVATE wwf_runtime)

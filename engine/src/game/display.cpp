@@ -376,8 +376,8 @@ bool draw_display_frame(gsp_t *c)
         second_page = r[A1] == 0;
         if (second_page) native::hit(page_one);
     }
-    const auto y = second_page ? D::PAGE1YO : 0u;
-    r[B0 + 2] = xy(D::SCRNXP, y);
+    const DisplayPage page{D::SCRNXP, second_page ? D::PAGE1YO : 0u};
+    r[B0 + 2] = xy(page.x, page.y);
     wr_long(c, frame.page_addr, r[B0 + 2]);
     r[A4] = frame.main_top;
     r[B0 + 11] = eq::sys::DMACTRL;
@@ -387,7 +387,7 @@ bool draw_display_frame(gsp_t *c)
     r[B0 + 13] = UINT32_MAX;
     r[B0 + 14] = r[A4];
     wr_word(c, eq::sys::DMACONF, 32);
-    wr_long(c, eq::sys::DMAWINDOW, xy(y, y + 253));
+    wr_long(c, eq::sys::DMAWINDOW, xy(page.y, page.y + 253));
     r[B0 + 3] = rd_long(c, frame.world_x) >> 16;
     r[B0 + 4] = xy(r[B0 + 3], rd_long(c, frame.world_y) >> 16);
     r[B0] = frame.world;
@@ -414,14 +414,14 @@ bool draw_display_frame(gsp_t *c)
         const auto address = r[A0];
         if (!service_display_interrupts(c, address)) return false;
         c->pc = address;
-        if (is_screen_scale_overlay(address)) draw_screen_scale(c, address, y);
-        else draw_dcs_logo(c, address);
+        if (is_screen_scale_overlay(address)) draw_screen_scale(c, address, page.y);
+        else draw_dcs_logo(c, address, page);
         c->pc = gsp_pop(c);
     } else if (const auto draw = find_display_overlay(r[A0]); draw && !c->trace && !c->block_profile) {
         const auto address = r[A0];
         if (!service_display_interrupts(c, address)) return false;
         c->pc = address;
-        if (!draw(c)) return false;
+        if (!draw(c, page)) return false;
         c->pc = gsp_pop(c);
     } else if (!gsp_run_until(c, r[A0], frame.after_screen)) return false;
     if (!copy_manual_queue(c)) return false;

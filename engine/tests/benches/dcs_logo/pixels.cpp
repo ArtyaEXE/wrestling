@@ -1,5 +1,6 @@
-#include "game/game.h"
+#include "game/display.h"
 #include "machine/machine.h"
+#include "xlat/eq.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -43,6 +44,7 @@ int check_pixels() {
             if (cpp && !register_dcs_logo(sym, error))
               return 2;
             c = blank;
+            m.sysctrl = enabled ? 0 : eq::sys::PALENB;
             std::fill(m.ram.begin(), m.ram.end(), 0x55);
             std::fill(m.fb.begin(), m.fb.end(), 0x6677);
             std::fill_n(m.dma, 16, 0);
@@ -79,7 +81,14 @@ int check_pixels() {
               }
             }
             draws.clear();
-            if (!call(&c, entry) || c.r[SP] != stack ||
+            const bool explicit_page = cpp && !enabled;
+            if (explicit_page) {
+              // The display path receives its page directly from the caller.
+              wr_long(&c, sym("page_addr"), 0);
+              draw_dcs_logo(&c, entry, {mode, mode * 128});
+              wr_long(&c, sym("page_addr"), mode | (mode * 128 << 16));
+            } else if (!call(&c, entry)) return 1;
+            if (c.r[SP] != stack ||
                 ((c.st_rest & GSP_ST_IE) != 0) != enabled)
               return 1;
             if (!cpp) {
@@ -91,7 +100,7 @@ int check_pixels() {
               const auto sp = (stack - machine::kRamBase) / 8;
               // Only the discarded palette-call return, register saves and
               // PUSHST are private.
-              if (!gsp_native_find(entry)->calls || m.fb != fb ||
+              if ((!explicit_page && !gsp_native_find(entry)->calls) || m.fb != fb ||
                   draws != wanted ||
                   !std::equal(dma.begin(), dma.end(), m.dma) ||
                   !std::equal(m.ram.begin(), m.ram.begin() + sp - 36,

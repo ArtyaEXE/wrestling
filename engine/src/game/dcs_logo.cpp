@@ -6,6 +6,7 @@
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/screen_wipe.h"
+#include "machine/machine.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -244,28 +245,57 @@ int prepare_fall(gsp_t *c)
     return flash_white(c);
 }
 
-void set_dma_palette(gsp_t *c)
+void set_dma_palette(gsp_t *c, uint32_t palette)
 {
     native::hit(paletteSetup);
     // SET_UP_PAL waits for the hardware's longword read of DMACTRL to lose its sign bit.
     while (rd_long(c, eq::sys::DMACTRL) & 0x80000000u) {}
     auto address = eq::sys::DMAREGS;
-    const auto palette = rd_word(c, logo.palette);
     for (auto word : {0x01000100u, palette, 0x00040004u, 0u, 0x20000000u, 0xe0020000u}) {
         address -= 32;
         wr_long(c, address, word);
     }
 }
 
-uint32_t page_address(gsp_t *c)
+struct LogoPixels {
+    video::Surface bitmap;
+    uint16_t bank;
+    bool palette_plane;
+
+    void write(gsp_t *c, uint32_t address, uint32_t pixels) const
+    {
+        const auto first = address / 8;
+        if (first > static_cast<unsigned>(bitmap.w * bitmap.h) - 4) {
+            wr_long(c, address, pixels);
+            return;
+        }
+        for (unsigned pixel = 0; pixel < 4; ++pixel) {
+            const auto color = static_cast<uint8_t>(pixels >> (pixel * 8));
+            auto &output = bitmap.px[first + pixel];
+            output = palette_plane ? static_cast<uint16_t>(color << 8 | (output & 0xffu)) :
+                                     static_cast<uint16_t>(bank | color);
+        }
+    }
+};
+
+LogoPixels begin_logo_pixels(gsp_t *c, uint32_t palette)
 {
-    return (rd_word(c, logo.page) << 3) | (rd_word(c, logo.page + 16) << 12);
+    set_dma_palette(c, palette);
+    auto &board = *machine::machine_of(c);
+    const auto bank = static_cast<uint16_t>((board.dma[8] & 0xff) << 8);
+    return {{board.fb.data(), machine::kBitmapW, machine::kBitmapH},
+            bank, !(board.sysctrl & eq::sys::PALENB)};
 }
 
-void spin_logo(gsp_t *c)
+uint32_t page_address(DisplayPage page)
 {
-    set_dma_palette(c);
-    auto scanline = page_address(c) + 0x4c000u;
+    return (page.x << 3) | (page.y << 12);
+}
+
+void spin_logo(gsp_t *c, DisplayPage page, uint32_t palette)
+{
+    const auto pixels = begin_logo_pixels(c, palette);
+    auto scanline = page_address(page) + 0x4c000u;
     auto group = logo.pixels;
     for (unsigned row = 0; row < 44; ++row, scanline += 0x2000) {
         for (unsigned col = 0; col < 31; ++col, group += 160) {
@@ -275,16 +305,16 @@ void spin_logo(gsp_t *c)
             wr_long(c, group + 96, velocity);
             wr_long(c, group + 128, x);
             const auto screen = scanline + ((static_cast<int32_t>(x) >> 13) & 0xffff8u);
-            wr_long(c, screen, rd_long(c, group));
-            wr_long(c, screen + 0x1000, rd_long(c, group + 32));
+            pixels.write(c, screen, rd_long(c, group));
+            pixels.write(c, screen + 0x1000, rd_long(c, group + 32));
         }
     }
 }
 
-void fall_logo(gsp_t *c)
+void fall_logo(gsp_t *c, DisplayPage page, uint32_t palette)
 {
-    set_dma_palette(c);
-    const auto page = page_address(c);
+    const auto pixels = begin_logo_pixels(c, palette);
+    const auto origin = page_address(page);
     const auto interrupt_enable = c->st_rest & GSP_ST_IE;
     c->st_rest &= ~GSP_ST_IE;
     const uint32_t gravity = 0x1f0;
@@ -306,18 +336,18 @@ void fall_logo(gsp_t *c)
         const auto x = rd_long(c, group + 160) + rd_long(c, group + 96);
         wr_long(c, group + 128, velocity);
         wr_long(c, group + 160, x);
-        const auto screen = page + ((y & 0xff000u) | (x & 0xffff8u));
-        wr_long(c, screen, rd_long(c, group));
-        wr_long(c, screen + 0x1000, rd_long(c, group + 32));
-        wr_long(c, screen + 0x2000, rd_long(c, group + 64));
+        const auto screen = origin + ((y & 0xff000u) | (x & 0xffff8u));
+        pixels.write(c, screen, rd_long(c, group));
+        pixels.write(c, screen + 0x1000, rd_long(c, group + 32));
+        pixels.write(c, screen + 0x2000, rd_long(c, group + 64));
     }
     c->st_rest |= interrupt_enable;
 }
 
-template<void (*Draw)(gsp_t *)>
+template<void (*Draw)(gsp_t *, DisplayPage, uint32_t)>
 int enter_logo_overlay(gsp_t *c)
 {
-    Draw(c);
+    Draw(c, {rd_word(c, logo.page), rd_word(c, logo.page + 16)}, rd_word(c, logo.palette));
     return returns(c);
 }
 } // namespace
@@ -329,10 +359,11 @@ bool is_dcs_logo_overlay(uint32_t address)
                      (address == scene.fall && entry->fn == enter_logo_overlay<fall_logo>));
 }
 
-void draw_dcs_logo(gsp_t *c, uint32_t address)
+void draw_dcs_logo(gsp_t *c, uint32_t address, DisplayPage page)
 {
-    if (address == scene.spin) spin_logo(c);
-    else fall_logo(c);
+    const auto palette = rd_word(c, logo.palette);
+    if (address == scene.spin) spin_logo(c, page, palette);
+    else fall_logo(c, page, palette);
 }
 
 bool resume_dcs_logo(gsp_t *c, uint32_t parent)

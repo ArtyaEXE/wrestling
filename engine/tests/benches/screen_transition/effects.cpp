@@ -8,6 +8,8 @@ namespace wwf::game {
 bool register_screen_scale(const SymbolLookup &, std::string &);
 }
 
+bool check_overlay_commands(bool reference);
+
 namespace {
 using namespace wwf;
 using namespace wwf::game;
@@ -95,14 +97,15 @@ bool compare_scale_draws()
 
 struct Route {
     const char *entry, *active_wake;
-    bool dissolve;
+    enum Kind { dissolve, scale, logo, bars } kind;
+    unsigned frames;
 };
 
 bool is_active(Process &run, const Route &route)
 {
     for (auto slot = run.core.peek32(run.sym("ACTIVE")); slot; slot = run.core.peek32(slot)) {
         if (run.core.peek32(slot + eq::mproc::PWAKE) == run.sym(route.active_wake) &&
-            (route.dissolve || slot == run.parent)) return true;
+            (route.kind == Route::dissolve || slot == run.parent)) return true;
     }
     return false;
 }
@@ -132,20 +135,30 @@ bool compare_process(const Route &route, bool resume_native)
     Process run;
     if (!stream || !run.init(!reference, true) || !run.restore(route.entry)) return false;
     const auto first_frame = run.core.frame_count();
-    if (!route.dissolve) {
-        // Keep unrelated ladder actors out of the scale task's snapshot test.
+    if (route.kind != Route::dissolve) {
+        // Keep unrelated ladder actors out of the standalone process snapshots.
         run.core.poke32(run.sym("ACTIVE"), run.parent);
         run.core.poke32(run.parent, 0);
     } else {
         // Preserve distinct content on the two pages while DISPLAYON is clear.
         run.word(run.sym("dpageflip"), 0);
     }
+    if (route.kind == Route::logo) {
+        run.word(run.sym("AMODE_LOOPS"), 0);
+        run.word(run.sym("PSTATUS"), 0);
+        run.core.poke32(run.sym("RAND"), 0xf0123456);
+    }
+    if (route.kind == Route::bars) {
+        run.word(run.sym("DISPLAYON"), 1);
+        run.word(run.sym("GAMSTATE"), eq::game::INSELECT);
+        run.word(run.sym("WHAT_SPEED"), 8);
+        run.core.poke32(run.parent + eq::mproc::PA9, 1);
+    }
     std::vector<Process::Tick> trace;
-    constexpr unsigned frames = 110;
 
     auto compare = [&](unsigned frame) {
-        if (route.dissolve && run.core.peek32(run.parent + eq::mproc::PWAKE) ==
-                                  run.sym("SCREEN::BLOW_0_TO_1.wake4")) seed_dissolve_page(run);
+        if (route.kind == Route::dissolve && run.core.peek32(run.parent + eq::mproc::PWAKE) ==
+                                            run.sym("SCREEN::BLOW_0_TO_1.wake4")) seed_dissolve_page(run);
         if (!run.step({}, trace) || (!reference && run.core.used_virtual_cpu())) {
             std::fprintf(stderr, "%s frame %u: %s\n", route.entry, frame, run.core.error().c_str());
             return false;
@@ -165,7 +178,7 @@ bool compare_process(const Route &route, bool resume_native)
     const auto native_state = name + "_native.state";
     unsigned saved_frame = 0;
     if (!resume_native) {
-        for (unsigned frame = 1; frame <= frames; ++frame) {
+        for (unsigned frame = 1; frame <= route.frames; ++frame) {
             if (!compare(frame)) return false;
             if (!saved_frame && frame >= 4 && is_active(run, route)) {
                 saved_frame = frame;
@@ -173,7 +186,7 @@ bool compare_process(const Route &route, bool resume_native)
             }
         }
         if (!saved_frame || is_active(run, route) ||
-            (!route.dissolve && run.core.peek32(run.sym("dcode_p")) == run.sym("__blk271#initcode"))) {
+            (route.kind == Route::scale && run.core.peek32(run.sym("dcode_p")) == run.sym("__blk271#initcode"))) {
             std::fprintf(stderr, "saved at %u, final overlay %08x, parent wake %08x\n", saved_frame,
                          run.core.peek32(run.sym("dcode_p")), run.core.peek32(run.parent + eq::mproc::PWAKE));
             return false;
@@ -182,9 +195,9 @@ bool compare_process(const Route &route, bool resume_native)
     }
     if (!run.core.load_state(resume_native ? native_state : reference_state) || !is_active(run, route)) return false;
     saved_frame = static_cast<unsigned>(run.core.frame_count() - first_frame);
-    if (!saved_frame || saved_frame >= frames) return false;
+    if (!saved_frame || saved_frame >= route.frames) return false;
     stream.seekg(std::streamoff(saved_frame) * sizeof(Process::Tick));
-    for (unsigned frame = saved_frame + 1; frame <= frames; ++frame)
+    for (unsigned frame = saved_frame + 1; frame <= route.frames; ++frame)
         if (!compare(frame)) return false;
     return true;
 }
@@ -193,17 +206,19 @@ bool compare_process(const Route &route, bool resume_native)
 int main(int argc, char **)
 {
     if (reference != (gsp_nmodules != 0)) return 2;
-    if (argc == 1 && !compare_scale_draws()) return 1;
-    const Route routes[] = {{"BLOW_0_TO_1", "SCREEN::next_copy.wake", true},
-                            {"scrn_scaleout", "DISPLAY::__blk271.lp.wake", false}};
+    if (argc == 1 && (!compare_scale_draws() || !check_overlay_commands(reference))) return 1;
+    const Route routes[] = {{"BLOW_0_TO_1", "SCREEN::next_copy.wake", Route::dissolve, 110},
+                            {"scrn_scaleout", "DISPLAY::__blk271.lp.wake", Route::scale, 110},
+                            {"DCS_LOGO", "ATTRACT::loop_it.wake1", Route::logo, 520},
+                            {"OPEN_SCREEN_LINE", "SCREEN::NO_SOUNDS2.wake", Route::bars, 36}};
     for (const auto &route : routes) if (!compare_process(route, argc > 1)) {
         std::fprintf(stderr, "%s failed (%s)\n", route.entry, reference ? "original" : "standalone");
         return 1;
     }
     if constexpr (!reference)
-        std::puts("12 scaled draws and two transition tasks matched the original without CPU dispatch");
+        std::puts("12 scaled draws and four display tasks matched the original without CPU dispatch");
     if constexpr (reference) {
-        if (argc > 1) std::puts("Both builds resumed active dissolve and scale snapshots written by the other");
+        if (argc > 1) std::puts("Both builds resumed active dissolve, scale, logo and bar snapshots written by the other");
     }
     return 0;
 }

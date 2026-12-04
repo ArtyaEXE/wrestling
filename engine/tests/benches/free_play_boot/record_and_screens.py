@@ -76,6 +76,32 @@ def check_wipe_saves(player, probe, root, buttons):
     print("Both selection wipe phases and the match wipe replayed original and player snapshots in both builds.")
 
 
+def check_ladder_debris_save(player, probe, root, overlay):
+    buttons = ["300,5,start1", "720,5,punch1", "870,5,punch1", "1150,5,punch1"]
+    frame = 1168
+    cmos = root / "ladder-debris.cmos"
+    prefix = root / "ladder-debris.trace"
+    states = [root / f"ladder-debris-{kind}.state" for kind in ("original", "native")]
+    for index, exe in enumerate((player, probe)):
+        cmos.unlink(missing_ok=True)
+        log = play(exe, index == 0, prefix, frame + 1, cmos, buttons, watches=("WHICH_SCREEN",),
+                   extra=["--snapshot", str(frame), states[index]])
+        history = re.findall(r"^watch WHICH_SCREEN frame \d+ = (0x[\da-fA-F]+)$", log, re.MULTILINE)
+        require(history and int(history[-1], 16) == overlay, f"{states[index].name}: no active ladder debris")
+
+    expected = root / "ladder-debris-resume.trace"
+    reverse = root / "ladder-debris-reverse.trace"
+    for index, state in enumerate(states):
+        restore = ["--start-state", str(frame), state]
+        trace = reverse if index else expected
+        play(player, True, trace, frame + 32, cmos, buttons, extra=restore)
+        require(trace.read_bytes() == expected.read_bytes(), f"{state.name}: resumed original frames differ")
+        log = play(probe, False, expected, frame + 32, cmos, buttons, extra=restore)
+        require(re.findall(r"^CPU (?:frame dispatches|synchronous dispatches|synchronous calls|traps) (\d+)$",
+                           log, re.MULTILINE) == ["0"] * 4, f"{state.name}: resumed debris used the CPU")
+    print("Active ladder debris snapshots replayed for 32 frames in both builds.")
+
+
 def main():
     player, probe, symbol_file = map(Path, sys.argv[1:4])
     symbols = {name: int(addr, 16) for addr, name in
@@ -87,6 +113,7 @@ def main():
         "31668,3,punch1", "31684,4,right1", "31696,3,punch1", "31712,4,right1", "31724,3,punch1", "31740,3,punch1",
     ]
     check_wipe_saves(player, probe, root, buttons)
+    check_ladder_debris_save(player, probe, root, symbols["BLAST_OUT_PROGRESS_TRANS"])
     secret = ["80,12,up1+punch1+block1+spunch1+up2+punch2+block2+spunch2", "92,66,down1+down2",
               "160,2,kick1", "164,2,block1", "168,2,spunch1", "172,2,punch1", "176,2,block1"]
     for side, exe in (("original", player), ("native", probe)):

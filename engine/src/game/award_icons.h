@@ -4,11 +4,15 @@
 
 namespace wwf::game {
 bool prepare_award_rows(gsp_t *c);
+unsigned build_award_rows(gsp_t *c, uint32_t counters, uint32_t rows);
 bool offset_bonus_text(gsp_t *c);
+void align_award_bar_icons(gsp_t *c, uint32_t first_optional_icon, bool right);
 bool prepare_icon_strip(gsp_t *c);
 bool accumulate_round(gsp_t *c);
 bool combine_match_awards(gsp_t *c);
+void normalize_match_awards(gsp_t *c);
 bool total_match_icons(gsp_t *c);
+void credit_match_icons(gsp_t *c, unsigned side);
 bool quick_victory(gsp_t *c);
 bool defeated_human(gsp_t *c);
 bool comeback_victory(gsp_t *c);

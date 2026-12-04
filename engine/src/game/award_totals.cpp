@@ -57,7 +57,8 @@ bool accumulate_round(gsp_t *c)
     return reset_round_awards(c);
 }
 
-bool combine_match_awards(gsp_t *c)
+namespace {
+uint32_t normalize_awards(gsp_t *c)
 {
     // Only the first player with two perfects gets a double perfect.
     for (auto table : awards.matches) {
@@ -68,29 +69,48 @@ bool combine_match_awards(gsp_t *c)
         gsp_wr(c, twice, 8, signed_byte(c, twice) + 5);
         break;
     }
+    uint32_t block_count = 0;
     for (auto table : awards.matches) {
         const auto blocks = table + G::BLOCKS_AWD * 8;
-        gsp_sub(c, signed_byte(c, blocks), 4, 0);
-        if (c->n == c->v) gsp_wr(c, blocks, 8, 5);
+        block_count = signed_byte(c, blocks);
+        if (static_cast<int32_t>(block_count) >= 4) gsp_wr(c, blocks, 8, 5);
     }
+    return block_count;
+}
+
+uint32_t collect_award_icons(gsp_t *c, unsigned side)
+{
+    const auto total = awards.totals[side];
+    auto count = rd_long(c, total);
+    for (unsigned award = 0; award < G::NUM_AWARDS; ++award)
+        count += gsp_rd(c, awards.matches[side] + award * 8, 8);
+    wr_long(c, total, count);
+    return count;
+}
+} // namespace
+
+void normalize_match_awards(gsp_t *c) { normalize_awards(c); }
+
+bool combine_match_awards(gsp_t *c)
+{
+    gsp_sub(c, normalize_awards(c), 4, 0);
     c->r[A10] = saved_register_value(c, c->r[A10]);
     set_result_flags(c, c->r[A9] = saved_register_value(c, c->r[A9]));
     return true;
 }
 
+void credit_match_icons(gsp_t *c, unsigned side) { collect_award_icons(c, side); }
+
 bool total_match_icons(gsp_t *c)
 {
     auto &r = c->r;
     const bool right = r[A8] != 0;
-    r[A9] = awards.matches[right];
+    r[A8] = collect_award_icons(c, right);
+    const auto last = awards.matches[right] + (G::NUM_AWARDS - 1) * 8;
+    r[A14] = gsp_rd(c, last, 8);
+    r[A9] = gsp_add(c, last, 8, 0);
     r[A10] = awards.totals[right];
-    r[A8] = gsp_ld(c, r[A10], 1);
-    for (r[A11] = G::NUM_AWARDS; r[A11]; --r[A11]) {
-        r[A14] = gsp_rd(c, r[A9], 8);
-        r[A8] += r[A14];
-        r[A9] = gsp_add(c, r[A9], 8, 0);
-    }
-    gsp_st(c, r[A10], 1, r[A8]);
+    r[A11] = 0;
     return true;
 }
 

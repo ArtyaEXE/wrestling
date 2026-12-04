@@ -1,7 +1,6 @@
-// LIFEBAR.ASM slides bonus announcements and their optional digits together on each side of the ring.
-#include "game/lifebar.h"
+#include "game/arena_effects.h"
 #include "game/decimal.h"
-#include "game/mproc.h"
+#include "game/lifebar.h"
 #include "game/objects.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
@@ -10,12 +9,15 @@
 namespace wwf::game {
 namespace {
 namespace D = eq::display;
+namespace G = eq::game;
 namespace I = eq::sys;
 constexpr uint32_t margin = 25, slide_ticks = 24;
-constexpr uint32_t message_control = I::DMAWNZ | D::M_3D | D::M_SCRNREL;
+constexpr uint32_t sprite_y = 234u << 16;
+constexpr auto message_flags = I::DMAWNZ | D::M_3D | D::M_SCRNREL;
+constexpr uint32_t crowd_time = 32, crowd_image = 48;
 struct {
     uint32_t flags, damage, combo, wide_combo, wind_image, ones, tens, blue, red;
-    uint32_t wind_process, wind_script, wind_return, wind_wake;
+    uint32_t wind_process, wind_script, wind_return, wind_wake, crowd_wake;
     uint32_t sleep, die, enter_wake, hold_wake, exit_wake;
     std::array<uint32_t, 4> create_return, delete_return;
 } message;
@@ -24,236 +26,194 @@ native::Probe start("SPECIAL_MESSAGE: start"), digits("SPECIAL_MESSAGE: bonus di
     in("MOVE_IT_ON: a tick"), out("MOVE_IT_OFF: a tick"), hold("SPECIAL_MESSAGE: hold"), done("SPECIAL_MESSAGE: removal"),
     wind_cycle("second wind: animate"), wind_pause("second wind: pause"), wind_done("second wind: finished");
 
-void save_local(gsp_t *c, uint32_t value)
+void set_message_flag(gsp_t *c, uint32_t original_side, uint32_t value)
 {
-    c->r[A12] -= c->fs[1];
-    gsp_st(c, c->r[A12], 1, value);
-}
-uint32_t restore_local(gsp_t *c)
-{
-    const auto value = gsp_ld(c, c->r[A12], 1);
-    c->r[A12] += c->fs[1];
-    set_result_flags(c, value);
-    return value;
+    wr_word(c, message.flags + (~original_side & 1u) * 16, value);
 }
 
-void set_message_flag(gsp_t *c, uint32_t value)
-{
-    c->r[A0] = value;
-    c->r[A1] = gsp_add(c, (~c->r[A9] & 1u) * 16, message.flags, 0);
-    gsp_st(c, c->r[A1], 0, value);
-}
-
-// BEGINOBJ can log the address of its caller. The saved group differs between the text and each digit.
-bool create_part(gsp_t *c, unsigned part, std::initializer_list<int> saved)
-{
-    for (int reg : saved) gsp_push(c, c->r[reg]);
-    gsp_push(c, message.create_return[part]);
-    if (!begin_object(c)) return false;
-    gsp_pop(c);
-    for (auto it = saved.end(); it != saved.begin();) c->r[*--it] = gsp_pop(c);
-    return true;
-}
-
-int wind_repeat(gsp_t *c)
+int play_wind_cycle(gsp_t *c, const ProcessTask &task)
 {
     native::hit(wind_cycle);
-    save_local(c, c->r[A9]);
-    c->r[A1] = message.wind_script;
-    { Frame frame(c); if (!setup_crowd_animation(c, message.wind_script)) return 1; }
-    gsp_add(c, message.wind_return - 0x60, 0x60, 0);
-    return start_crowd_animation(c, message.wind_return);
+    save_process_word(c, task.locals.a9);
+    const auto track = task.slot + eq::mproc::PDATA;
+    wr_long(c, track, message.wind_script);
+    wr_word(c, track + crowd_time, 1);
+    if (step_crowd_script(c, track) == CrowdFrame::fault ||
+        !change_crowd_sprite(c, task.locals.a8, rd_long(c, track + crowd_image))) return 1;
+    save_process_word(c, message.wind_return);
+    return sleep_task(c, message.sleep, 1, message.crowd_wake, task.locals);
 }
 
-int wind_start(gsp_t *c)
+int start_wind(gsp_t *c)
 {
-    auto &r = c->r;
-    r[A1] = rd_word(c, r[A8] + D::OCTRL);
-    set_result_flags(c, r[A1]);
-    r[A1] &= ~D::M_FLIPH;
-    c->z = r[A1] == 0;
-    gsp_st(c, r[A8] + D::OCTRL, 0, r[A1]);
-    r[A9] = 3;
-    return wind_repeat(c);
+    auto task = read_process_task(c);
+    const auto control = task.locals.a8 + D::OCTRL;
+    wr_word(c, control, rd_word(c, control) & ~D::M_FLIPH);
+    task.locals.a9 = 3;
+    return play_wind_cycle(c, task);
 }
 
-int wind_wake(gsp_t *c)
+int advance_wind(gsp_t *c)
 {
-    c->r[A9] = restore_local(c) - 1;
-    if (c->r[A9]) return wind_repeat(c);
+    auto task = read_process_task(c);
+    task.locals.a9 = restore_process_word(c) - 1;
+    if (task.locals.a9) return play_wind_cycle(c, task);
     native::hit(wind_done);
     return die(c, message.die);
 }
 
-int move_group(gsp_t *c, bool entering)
+int slide_group(gsp_t *c, const ProcessTask &task, uint32_t remaining, bool entering)
 {
-    auto &r = c->r;
     native::hit(entering ? in : out);
-    move_bonus_message_group(c, {Process(c).base, current_process_locals(c)}, entering);
-    save_local(c, r[A3]);
-    return sleep(c, message.sleep, 1, entering ? message.enter_wake : message.exit_wake);
+    move_bonus_message_group(c, task, entering);
+    // The original walk-speed check can reuse these arithmetic registers when an opponent is down.
+    c->r[A3] = remaining;
+    save_process_word(c, remaining);
+    return sleep_task(c, message.sleep, 1, entering ? message.enter_wake : message.exit_wake, task.locals);
 }
 
-int after_hold(gsp_t *c)
+int advance_group(gsp_t *c, bool entering)
 {
-    c->r[A3] = slide_ticks;
-    set_result_flags(c, slide_ticks);
-    return move_group(c, false);
-}
-
-int after_move(gsp_t *c, bool entering)
-{
-    auto &r = c->r;
-    r[A3] = restore_local(c) - 1;
-    if (r[A3]) return move_group(c, entering);
+    const auto task = read_process_task(c);
+    const auto remaining = restore_process_word(c) - 1;
+    if (remaining) return slide_group(c, task, remaining, entering);
+    c->r[A3] = 0;
     if (entering) {
         native::hit(hold);
-        set_result_flags(c, 50);
-        return sleep(c, message.sleep, 50, message.hold_wake);
+        return sleep_task(c, message.sleep, 50, message.hold_wake, task.locals);
     }
     native::hit(done);
-    for (int reg = A8; reg <= A11; ++reg) {
-        r[A8] = r[reg];
-        if (reg != A8) set_result_flags(c, r[A8]);
-        if (reg >= A10 && !r[A8]) continue;
-        gsp_push(c, message.delete_return[reg - A8]);
-        if (!delete_object(c, r[A8])) return 1;
-        gsp_pop(c);
+    const std::array sprites{task.locals.a8, task.locals.a9, task.locals.a10, task.locals.a11};
+    for (unsigned i = 0; i < sprites.size(); ++i) {
+        if (i >= 2 && !sprites[i]) continue;
+        if (!remove_foreground_object(c, sprites[i], 1, message.delete_return[i])) return 1;
     }
-    r[A9] = restore_local(c);
-    { Frame frame(c); set_message_flag(c, 0); }
+    set_message_flag(c, restore_process_word(c), 0);
     return die(c, message.die);
 }
 
-bool make_digits(gsp_t *c)
+struct BonusLabel {
+    uint32_t image, width, number, higher;
+};
+
+BonusLabel measure_label(gsp_t *c, uint32_t image, uint32_t value)
 {
-    auto &r = c->r;
-    r[A14] = message.tens;
-    if (r[A2] != message.damage && r[A2] != message.combo) {
-        r[A14] = message.ones;
-        if (r[A2] != message.wide_combo) return true;
+    BonusLabel label{image, rd_word(c, image + I::ISIZEX), value, 0};
+    if (image != message.damage && image != message.combo) return label;
+    label.width += 19;
+    label.number = pack_decimal(value);
+    label.higher = label.number >> 4;
+    if (label.higher) {
+        label.image = message.wide_combo;
+        label.width += label.higher == 1 ? 17 : 21;
     }
+    return label;
+}
+
+struct BonusSprites {
+    uint32_t label, plate, ones, tens;
+    ProcessLocals saved() const { return {label, plate, ones, tens}; }
+};
+
+std::optional<uint32_t> add_bonus_digits(gsp_t *c, uint32_t owner, const BonusLabel &label, SpriteStart sprite,
+                                          BonusSprites &sprites)
+{
+    const bool wide = label.image == message.wide_combo;
+    if (!wide && label.image != message.damage && label.image != message.combo) return sprites.label;
     native::hit(digits);
-    r[A10] = gsp_add(c, (r[A10] & 15) * 32, r[A14], 0);
-    r[A2] = gsp_ld(c, r[A10], 1);
-    set_result_flags(c, r[A2]);
-    if (!create_part(c, 1, {A0,A1,A3,A4,A5,A6,A7,A11})) return false;
-    r[A10] = r[A8];
-    r[A7] = gsp_sll(c, r[A11], 28);
-    if (!r[A7]) return true;
+    sprite.image = rd_long(c, (wide ? message.ones : message.tens) + (label.number & 15) * 32);
+    const auto ones = create_foreground_sprite(c, owner, sprite, message.create_return[1], 10);
+    if (!ones) return std::nullopt;
+    sprites.ones = *ones;
+    if (!(label.higher & 15)) return ones;
     native::hit(tens);
-    r[A7] = gsp_add(c, r[A7] >> 23, message.tens, 0);
-    r[A2] = gsp_ld(c, r[A7], 1); r[A7] = 0;
-    for (int reg : {A0,A1,A5,A6,A7}) gsp_push(c, r[reg]);
-    if (!gsp_sub(c, r[A11], 1, 0)) r[A0] = gsp_add(c, r[A0], 4u << 16, 0);
-    if (!create_part(c, 2, {})) return false;
-    for (int reg : {A7,A6,A5,A1,A0}) r[reg] = gsp_pop(c);
-    r[A11] = r[A8];
-    return true;
+    sprite.image = rd_long(c, message.tens + (label.higher & 15) * 32);
+    if (label.higher == 1) sprite.x += 4u << 16;
+    const auto tens_sprite = create_foreground_sprite(c, owner, sprite, message.create_return[2], 7);
+    if (!tens_sprite) return std::nullopt;
+    sprites.tens = *tens_sprite;
+    return tens_sprite;
+}
+
+bool start_wind_for_label(gsp_t *c, uint32_t owner, const ProcessLocals &saved)
+{
+    if (rd_long(c, saved.a8 + D::OIMG) != message.wind_image) return true;
+    native::hit(wind);
+    return spawn_process(c, owner, 0, message.wind_process, saved) ||
+           create_child_with_diagnostics(c, owner, 0, message.wind_process, saved, 10);
 }
 
 int start_message(gsp_t *c)
 {
-    auto &r = c->r;
+    const auto [owner, request] = read_process_task(c);
     native::hit(start);
-    { Frame frame(c); set_message_flag(c, 1); }
-    save_local(c, r[A9]);
-    r[A9] = gsp_srl(c, gsp_sll(c, ~r[A9], 31), 31);
-    r[A0] = 0x10; // Whoosh sound.
-    set_result_flags(c, r[A0]);
-    if (!call_cpp<play_sound_effect>(c)) return 1;
+    const bool right_side = (request.a9 & 1) != 0;
+    set_message_flag(c, request.a9, 1);
+    save_process_word(c, request.a9);
+    if (!play_task_sound(c, 0x10)) return 1;
+    native::hit(right_side ? right : left);
+    const auto label = measure_label(c, request.a8, request.a10);
+    const auto width = label.width + 2 * margin;
+    const auto x = (right_side ? 410u : margin - width) << 16;
+    const auto data = owner + eq::mproc::PDATA;
+    wr_long(c, data + 0x120, x);
+    wr_long(c, data + 0x100, (right_side ? 410u - width : margin) << 16);
 
-    // SPECIAL_MESSAGE keeps the requested Z in B5 across object allocation and nested calls.
-    r[B0 + 5] = r[A11]; r[A11] = 0;
-    r[A2] = r[A8]; r[A3] = rd_word(c, r[A2] + I::ISIZEX);
-    if (r[A2] == message.damage || r[A2] == message.combo) {
-        r[A3] += 19;
-        c->c = 0;
-        set_result_flags(c, r[A0] = pack_decimal(r[A10]));
-        r[A10] = r[A0]; r[A11] = r[A10] >> 4;
-        if (r[A11]) {
-            r[A2] = message.wide_combo;
-            r[A3] += r[A11] == 1 ? 17 : 21;
-        }
-    }
-    r[A3] += 2 * margin;
-    r[A9] = gsp_sub(c, r[A9], 1, 0);
-    if (!r[A9]) {
-        native::hit(left);
-        r[A5] = eq::game::TYPE_MESS1;
-        r[A0] = margin - r[A3]; r[A7] = margin << 16;
-    } else {
-        native::hit(right);
-        r[A5] = eq::game::TYPE_MESS2;
-        r[A0] = 410; r[A7] = (410 - r[A3]) << 16;
-    }
-    r[A0] <<= 16;
-    const auto data = r[A13] + eq::mproc::PDATA;
-    gsp_st(c, data + 0x120, 1, r[A0]);
-    gsp_st(c, data + 0x100, 1, r[A7]);
-    r[A1] = 234u << 16;
-    r[A3] = gsp_add(c, r[B0 + 5], 1, 0);
-    r[A4] = message_control; set_result_flags(c, r[A4]);
-    r[A6] = r[A7] = 0; c->z = 1;
-
-    constexpr std::array<int, 10> label_saved{A0,A1,A2,A3,A4,A5,A6,A7,A9,A10};
-    for (int reg : label_saved) gsp_push(c, r[reg]);
-    if (!create_part(c, 0, {})) return 1;
-    r[A0] = gsp_ld(c, r[A8] + D::OIMG, 1);
-    if (!gsp_sub(c, r[A0], message.wind_image, 0)) {
-        native::hit(wind);
-        set_result_flags(c, message.wind_process);
-        if (!create(c, 0, message.wind_process)) return 1;
-    }
-    for (auto it = label_saved.rbegin(); it != label_saved.rend(); ++it) r[*it] = gsp_pop(c);
-    save_register(c, r[A8]);
-    if (!make_digits(c)) return 1;
-
-    r[A2] = rd_word(c, r[A8] + D::OSIZEX);
-    r[A3] = 395 - r[A2] - margin;
-    r[A0] = gsp_sub(c, r[A0] << 16, r[A3], 0);
-    r[A2] = message.blue; r[A4] = message_control | D::M_FLIPH;
-    if (r[A9]) {
-        r[A4] = message_control; r[A2] = message.red;
-        r[A0] = gsp_sub(c, gsp_ld(c, r[A8] + D::OXVAL, 1), margin << 16, 0);
-    }
-    r[A3] = r[B0 + 5]; set_result_flags(c, r[A3]);
-    if (!create_part(c, 3, {})) return 1;
-    r[A9] = r[A8]; r[A8] = restore_register(c);
-    r[A3] = slide_ticks;
-    return move_group(c, true);
+    const auto id = right_side ? G::TYPE_MESS2 : G::TYPE_MESS1;
+    const SpriteStart text{label.image, message_flags, id, x, sprite_y, request.a11 + 1, 0, 0};
+    const auto created = create_foreground_sprite(c, owner, text, message.create_return[0], 11);
+    if (!created || !start_wind_for_label(c, owner, {*created, right_side ? UINT32_MAX : 0, label.number, label.higher})) return 1;
+    BonusSprites sprites{*created, 0, label.number, label.higher};
+    const auto last = add_bonus_digits(c, owner, label, text, sprites);
+    if (!last) return 1;
+    // The left placement subtracts a whole-pixel width from the fractional field.
+    const auto plate_x = right_side ? rd_long(c, *last + D::OXVAL) - (margin << 16)
+                                    : rd_word(c, *last + D::OSIZEX) + margin - 395;
+    const auto flags = message_flags | (right_side ? 0 : D::M_FLIPH);
+    const SpriteStart plate{right_side ? message.red : message.blue, flags, id, plate_x, sprite_y, request.a11, 0, 0};
+    const auto background = create_foreground_sprite(c, owner, plate, message.create_return[3], 2);
+    if (!background) return 1;
+    sprites.plate = *background;
+    c->r[A4] = flags;
+    return slide_group(c, {owner, sprites.saved()}, slide_ticks, true);
 }
-}
+} // namespace
 
 bool resume_second_wind(gsp_t *c, uint32_t parent)
 {
     if (parent != message.wind_return || !gsp_native_find(message.wind_process)) return false;
     native::hit(wind_pause);
-    sleep(c, message.sleep, 2, message.wind_wake);
+    sleep_task(c, message.sleep, 2, message.wind_wake, current_process_locals(c));
     return true;
 }
 
 bool register_bonus_message(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    bind_object_lists(s); bind_process_lists(s); bind_sound_effects(s);
+    bind_object_lists(s);
+    bind_process_lists(s);
+    bind_sound_effects(s);
     message = {s("MESSAGE_FLAGS"), s("xDAMAGE"), s("HITCOMBO"), s("HITCOMBO2"), s("SECWND09"),
                s("WHICH_BONUS_1"), s("WHICH_BONUS_2"), s("MVEBAR_B"), s("MVEBAR_R"),
                s("flash_2ndwind"), s("wind_anim"), s("LIFEBAR::__blk233#flsh.after_anim_crowd"),
-               s("LIFEBAR::__blk233.flsh.wake"), s("PRCSLP"), s("SUCIDE"), s("LIFEBAR::MOVE_IT_ON.wake1"),
-               s("LIFEBAR::MOVE_IT_ON.wake2"), s("LIFEBAR::MOVE_IT_OFF.wake"),
+               s("LIFEBAR::__blk233.flsh.wake"), s("PROGRESS::ANIM_CROWD.wake"), s("PRCSLP"), s("SUCIDE"),
+               s("LIFEBAR::MOVE_IT_ON.wake1"), s("LIFEBAR::MOVE_IT_ON.wake2"), s("LIFEBAR::MOVE_IT_OFF.wake"),
                {s("LIFEBAR::WE_SET_XPOS.after_beginobj"), s("LIFEBAR::WE_HAVE_NUMBERS.after_beginobj"),
                 s("LIFEBAR::NO_REPOS_THIS_NUM.after_beginobj"), s("LIFEBAR::BAR_SET.after_beginobj")},
                {s("LIFEBAR::MOVE_IT_OFF.after_delobja8.1"), s("LIFEBAR::MOVE_IT_OFF.after_delobja8.2"),
                 s("LIFEBAR::MOVE_IT_OFF.after_delobja8.3"), s("LIFEBAR::NO_A10_3.after_delobja8")}};
-    const std::pair<uint32_t,gsp_native_fn> entries[] = {
-        {s("SPECIAL_MESSAGE"), start_message}, {message.wind_process, wind_start}, {message.wind_wake, wind_wake},
-        {message.enter_wake, [](gsp_t *c){ return after_move(c, true); }}, {message.hold_wake, after_hold},
-        {message.exit_wake, [](gsp_t *c){ return after_move(c, false); }}
+    const std::pair<uint32_t, gsp_native_fn> entries[] = {
+        {s("SPECIAL_MESSAGE"), start_message}, {message.wind_process, start_wind}, {message.wind_wake, advance_wind},
+        {message.enter_wake, [](gsp_t *c) { return advance_group(c, true); }},
+        {message.hold_wake, [](gsp_t *c) { return slide_group(c, read_process_task(c), slide_ticks, false); }},
+        {message.exit_wake, [](gsp_t *c) { return advance_group(c, false); }},
     };
     if (!error.empty()) return false;
-    for (const auto &[address, entry] : entries)
-        if (!gsp_native_register_entry(address, entry, "bonus message")) { error = "cannot register bonus message"; return false; }
+    for (const auto &[address, entry] : entries) {
+        if (gsp_native_register_entry(address, entry, "bonus message")) continue;
+        error = "cannot register bonus message";
+        return false;
+    }
     return true;
 }
-}
+} // namespace wwf::game

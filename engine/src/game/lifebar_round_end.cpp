@@ -348,7 +348,11 @@ int round_awards(gsp_t *c)
     r[A0] = 0;
     c->z = 1;
     wr_long(c, a.ok_to_die, 0);
-    if (!create(c, G::AWARD_PID, a.end_awards) || !create(c, G::SOUND_PID, a.right_music)) return 1;
+    const auto saved = current_process_locals(c);
+    const auto owner = Process(c).base;
+    if (!spawn_process(c, owner, G::AWARD_PID, a.end_awards, saved) &&
+        !create_child_with_diagnostics(c, owner, G::AWARD_PID, a.end_awards, saved, 0)) return 1;
+    if (!create(c, G::SOUND_PID, a.right_music)) return 1;
     if (!zero(c, r[A0] = word(c, a.rumble))) return last_round_wait(c);
     return sleep_ticks(c, 1, a.awards_wake);
 }

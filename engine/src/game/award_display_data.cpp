@@ -15,25 +15,38 @@ int award_entry(gsp_t *c) { return Prepare(c) ? returns(c) : 1; }
 
 } // namespace
 
-bool prepare_award_rows(gsp_t *c)
+unsigned build_award_rows(gsp_t *c, uint32_t counters, uint32_t row)
 {
     // Each nonzero award gets a record even when only six bars can be shown.
-    auto row = c->r[A7];
     unsigned count = 0;
     for (unsigned i = 0; i < G::NUM_AWARDS; ++i) {
-        const auto value = gsp_sext(gsp_rd(c, c->r[A10] + i * 8, 8), 8);
+        const auto value = gsp_sext(gsp_rd(c, counters + i * 8, 8), 8);
         if (!value) continue;
-        gsp_st(c, row, 1, value);
-        row += c->fs[1];
-        gsp_st(c, row, 1, static_cast<int32_t>(value) >= 5);
-        row += c->fs[1];
-        gsp_st(c, row, 1, gsp_ld(c, data.labels + i * 32, 1));
-        row += 32;
+        wr_long(c, row, value);
+        wr_long(c, row + 32, static_cast<int32_t>(value) >= 5);
+        wr_long(c, row + 64, rd_long(c, data.labels + i * 32));
+        row += 96;
         ++count;
     }
+    return count;
+}
+
+bool prepare_award_rows(gsp_t *c)
+{
+    const auto count = build_award_rows(c, c->r[A10], c->r[A7]);
     gsp_sub(c, count, 6, 0);
     c->r[A10] = std::min(count, 6u);
     return true;
+}
+
+void align_award_bar_icons(gsp_t *c, uint32_t entry, bool right)
+{
+    for (auto object = rd_long(c, entry); object; object = rd_long(c, entry += 32)) {
+        const auto width = rd_word(c, rd_long(c, object + eq::display::OIMG));
+        // AWARD writes relative to the record cursor here.
+        const auto x = entry + eq::display::OXPOS;
+        wr_word(c, x, rd_word(c, x) + (right ? width : 0u - width));
+    }
 }
 
 bool offset_bonus_text(gsp_t *c)

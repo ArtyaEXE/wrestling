@@ -71,7 +71,8 @@ if(TRUE)
       src/machine/reference_pixel_dissolve.cpp src/machine/reference_screen_scale.cpp
       src/machine/reference_progress_overlay.cpp src/machine/reference_dcs_logo.cpp src/machine/reference_button_wait.cpp
       src/machine/reference_match_title.cpp src/machine/reference_match_announcement.cpp
-      src/machine/reference_award_options.cpp src/machine/reference_message_motion.cpp)
+      src/machine/reference_award_options.cpp src/machine/reference_message_motion.cpp
+      src/machine/reference_award_bars.cpp src/machine/reference_bonus_message.cpp)
     target_include_directories(wwf_xgame PUBLIC src/machine PRIVATE src "${CMAKE_BINARY_DIR}")
     set_source_files_properties(src/machine/reference_bounds.cpp src/machine/reference_ropes.cpp
       src/machine/reference_animation_checks.cpp src/machine/reference_life_data.cpp
@@ -83,6 +84,7 @@ if(TRUE)
       src/machine/reference_progress_overlay.cpp src/machine/reference_dcs_logo.cpp src/machine/reference_button_wait.cpp
       src/machine/reference_match_title.cpp src/machine/reference_match_announcement.cpp
       src/machine/reference_award_options.cpp src/machine/reference_message_motion.cpp
+      src/machine/reference_award_bars.cpp src/machine/reference_bonus_message.cpp
       src/machine/reference_rope_bank.cpp src/machine/reference_rope_animation.cpp src/machine/reference_climb.cpp src/machine/reference_walk.cpp
       PROPERTIES OBJECT_DEPENDS "${WWF_XLAT_DIR}/eq.h")
     if(MSVC)
@@ -109,7 +111,6 @@ add_library(wwf_runtime OBJECT
   src/game/reactions.cpp
   src/game/lifebar_messages.cpp
   src/game/lifebar_sparkles.cpp
-  src/game/award_bars.cpp
   src/game/award_dufus.cpp
   src/game/lifebar_round_end.cpp
   src/game/sequence_handlers.cpp
@@ -157,7 +158,6 @@ add_library(wwf_runtime OBJECT
   src/game/roll_uppercut.cpp
   src/game/meter_watch.cpp
   src/game/meter_display.cpp
-  src/game/bonus_message.cpp
   src/game/match_timer.cpp
   src/game/wrestler.cpp
   src/game/confine.cpp
@@ -273,6 +273,8 @@ set(WWF_STANDALONE_SOURCES
   "${PROJECT_SOURCE_DIR}/src/game/match_intro.cpp"
   "${PROJECT_SOURCE_DIR}/src/game/award_options.cpp"
   "${PROJECT_SOURCE_DIR}/src/game/message_motion.cpp"
+  "${PROJECT_SOURCE_DIR}/src/game/award_bars.cpp"
+  "${PROJECT_SOURCE_DIR}/src/game/bonus_message.cpp"
   "${PROJECT_SOURCE_DIR}/src/video/transition_pixels.cpp")
 add_executable(wwf_game EXCLUDE_FROM_ALL src/main.cpp ${WWF_STANDALONE_SOURCES})
 target_link_libraries(wwf_game PRIVATE wwf_runtime)

@@ -122,12 +122,12 @@ CORR = {
         ('award family block credit', 'r[A0], 8) ? 0 : 2', 'r[A0], 8) ? 2 : 0'),
         ('award family round slot count', 'r[A2] = G::NUM_RND_AWARDS', 'r[A2] = G::NUM_RND_AWARDS - 1'),
         ('award family double perfect priority', '        break;', '        continue;'),
-        ('award family double block threshold', 'signed_byte(c, blocks), 4', 'signed_byte(c, blocks), 5'),
-        ('award family unsigned icon total', 'r[A14] = gsp_rd(c, r[A9], 8);', 'r[A14] = signed_byte(c, r[A9]);'),
+        ('award family double block threshold', 'static_cast<int32_t>(block_count) >= 4', 'static_cast<int32_t>(block_count) >= 5'),
+        ('award family unsigned icon total', 'count += gsp_rd(c, awards.matches[side] + award * 8, 8);', 'count += signed_byte(c, awards.matches[side] + award * 8);'),
         ('award family quick boundary', 'r[A1] > 69', 'r[A1] > 70'),
         ('award family human opponent side', '(right ? 1 : 2)', '(right ? 2 : 1)'),
         ('award family comeback side', 'awards.comeback + 32 * right', 'awards.comeback + 32 * !right'),
-        ('award family fifth win', 'r[A1] % 5 == 0', 'r[A1] % 4 == 0'),
+        ('award family fifth win', 'streak % 5 == 0', 'streak % 4 == 0'),
         ('award family redemption consumes arm', 'gsp_st(c, r[A10], 1, 0);', 'gsp_st(c, r[A10], 1, 1);'),
         ('award family player total reset', 'awards.totals[right], 1, 0', 'awards.totals[!right], 1, 0'),
     ],
@@ -2114,7 +2114,7 @@ CORR = {
         ('meter one rival gate', 'matches(watch.opponents, 1)', 'matches(watch.opponents, 2)', 'meter watcher: no opponent display'),
         ('meter roster last slot', 'r[A0] = eq::game::NUM_WRES', 'r[A0] = eq::game::NUM_WRES - 1', 'meter watcher: empty roster'),
     ],
-    'engine/src/game/bonus_message.cpp': [
+    'engine/src/machine/reference_bonus_message.cpp': [
         ('bonus side flag', '(~c->r[A9] & 1u) * 16', '(c->r[A9] & 1u) * 16', 'SPECIAL_MESSAGE: start'),
         ('bonus flag cleanup', 'set_message_flag(c, 0);', 'set_message_flag(c, 1);', 'SPECIAL_MESSAGE: removal'),
         ('bonus whoosh', 'r[A0] = 0x10;', 'r[A0] = 0x11;', 'SPECIAL_MESSAGE: start'),
@@ -3103,7 +3103,7 @@ CORR = {
         ('sp glint every', 'return sleep(c, LoopSleep{a.prclsp}, 5, a.next_sparkle);', 'return sleep(c, LoopSleep{a.prclsp}, 6, a.next_sparkle);', 'SPRINKLE_GLINTS'),
         ('sp start y', '    r[A14] = rd_word(c, r[A11] + 0x10);', '    r[A14] = rd_word(c, r[A11]);', 'START_SPARKLE'),
     ],
-    'engine/src/game/award_bars.cpp': [
+    'engine/src/machine/reference_award_bars.cpp': [
         ('ab five', '        r[A1] = a.icon_5;', '        r[A1] = a.icon_1;', 'get_bbicons'),
         ('ab small count', '        do store(r[A1]);\n        while (--r[A0]);', '        do store(r[A1]);\n        while (--r[A0] > 1);', 'get_bbicons'),
         ('ab text x', '        r[A0] = right(c) ? pos(399 + kText) : pos(-kText);', '        r[A0] = right(c) ? pos(399 + kText) : pos(1 - kText);', 'create_player_awards'),

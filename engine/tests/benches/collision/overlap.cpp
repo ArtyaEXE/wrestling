@@ -12,15 +12,16 @@ int check_overlap()
     using namespace wwf;
     using namespace game;
     namespace P = eq::plyr;
-    machine::Machine original, port;
+    machine::Machine original, port, task;
     std::string error;
-    if (!original.init("../../xlat", error) || !port.init("../../xlat", error)) return 2;
+    if (!original.init("../../xlat", error) || !port.init("../../xlat", error) ||
+        !task.init("../../xlat", error)) return 2;
     const auto blank = original.ram;
     unsigned cases = 0, moved_x = 0, moved_z = 0, stationary = 0;
     for (unsigned state = 0; state < 9; ++state)
         for (int depth : {0, 1, 60, 61, 62, 63})
             for (unsigned sample = 0; sample < 24; ++sample) {
-                for (auto *m : {&original, &port}) {
+                for (auto *m : {&original, &port, &task}) {
                     m->ram = blank;
                     gsp_ram = m->ram.data();
                     gsp_native_clear();
@@ -65,9 +66,14 @@ int check_overlap()
                     wr_word(&c, other + P::OBJ_COLLZ2, z_offset + 100);
                     if (state == 8) wr_word(&c, other + P::OBJ_COLLY1, 8);
                     const auto target = sym("overlap_collision");
-                    if (m == &port && !register_collision(sym, error)) return 2;
-                    if (!target || !call(&c, target)) return m == &original ? 2 : 1;
-                    if (m == &port && !gsp_native_find(target)->calls) return 2;
+                    if (m != &original && !register_collision(sym, error)) return 2;
+                    if (m == &task) {
+                        c.r[A13] = 0;
+                        separate_colliding_wrestler(&c, me);
+                    } else {
+                        if (!target || !call(&c, target)) return m == &original ? 2 : 1;
+                        if (m == &port && !gsp_native_find(target)->calls) return 2;
+                    }
                     if (m == &original) {
                         const bool dx = rd_word(&c, me + P::OBJ_XPOSINT) != 100;
                         const bool dz = rd_word(&c, me + P::OBJ_ZPOSINT) != 200;
@@ -76,17 +82,19 @@ int check_overlap()
                         stationary += !dx && !dz;
                     }
                 }
-                // The caller keeps A9-A11 as process locals. Compare both wrestler records and all registers.
+                // Compare both wrestler records. Only the process locals are saved on the direct path.
                 const auto start = (original.symbol("SPRCSTR") - machine::kRamBase) / 8;
                 const auto end = start + 2 * eq::mproc::SPRCSIZ / 8;
                 if (!std::equal(original.ram.begin()+start, original.ram.begin()+end, port.ram.begin()+start) ||
-                    !std::equal(original.cpu.r, original.cpu.r+32, port.cpu.r)) {
+                    !std::equal(original.ram.begin()+start, original.ram.begin()+end, task.ram.begin()+start) ||
+                    !std::equal(original.cpu.r, original.cpu.r+32, port.cpu.r) ||
+                    !std::equal(original.cpu.r+A8, original.cpu.r+A12, task.cpu.r+A8)) {
                     std::fprintf(stderr, "overlap state %u depth %d sample %u\n", state, depth, sample);
                     return 1;
                 }
                 ++cases;
             }
-    std::printf("%u overlap cases matched, %u displaced on X, %u on Z, %u stationary\n",
+    std::printf("%u overlap cases matched through both entries, %u displaced on X, %u on Z, %u stationary\n",
                 cases, moved_x, moved_z, stationary);
     return moved_x && moved_z && stationary ? 0 : 2;
 }

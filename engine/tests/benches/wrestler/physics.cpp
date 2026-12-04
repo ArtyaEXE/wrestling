@@ -11,14 +11,15 @@ int check_physics()
     using namespace wwf;
     using namespace game;
     namespace P = eq::plyr;
-    machine::Machine orig, port;
+    machine::Machine orig, port, task;
     std::string error;
-    if (!orig.init("../../xlat",error) || !port.init("../../xlat",error)) return 2;
+    if (!orig.init("../../xlat",error) || !port.init("../../xlat",error) || !task.init("../../xlat",error)) return 2;
     const auto blank = orig.ram;
     unsigned stopped = 0, capped = 0, expired = 0, cases = 0;
     enum Operation { edge, gravity, recovery };
     for (auto operation : {edge, gravity, recovery}) for (unsigned i = 0; i < 192; ++i) {
-        for (auto *m : {&orig, &port}) {
+        for (auto *m : {&orig, &port, &task}) {
+            if (m == &task && operation != gravity) continue;
             auto &c = m->cpu;
             auto sym = [&](const char *name) { return m->symbol(name); };
             m->ram = blank;
@@ -49,6 +50,16 @@ int check_physics()
             wr_long(&c,me+P::OBJ_YVEL,0xff000100u+delta[i%3]);
             wr_long(&c,me+P::OBJ_GRAVITY,256);
             wr_word(&c,me+P::ANIMODE,(i & 1) ? 1u<<eq::anim::MODE_NOGRAVITY_BIT : 0);
+            if (operation == gravity && i % 7 == 0) {
+                wr_word(&c,me+P::GROUND_Y,eq::ring::MAT_Y);
+                wr_word(&c,me+P::OBJ_YPOSINT,eq::ring::MAT_Y + delta[i%3]);
+                wr_long(&c,me+P::OBJ_YVEL,0);
+                if (i & 8) {
+                    wr_long(&c,me+P::ATTACH_PROC,other);
+                    wr_long(&c,other+P::ATTACH_PROC,me);
+                    wr_word(&c,me+P::ANIMODE,(i & 1) ? 1u<<eq::anim::MODE_GHOST_BIT : 0);
+                }
+            }
             wr_word(&c,me+P::OBJ_ZPOSINT,eq::ring::RING_TOP+10);
             wr_word(&c,sym("HALT"),i%13 == 0);
             const unsigned ticks = i%6;
@@ -62,7 +73,12 @@ int check_physics()
             wr_long(&c,sym("switches_down"),i&2 ? 0x30671234u : 0);
             wr_word(&c,me+P::PLYR_DIZZY,1);
             wr_word(&c,me+P::STARS_FLAG,1);
-            if (m == &port && !register_wrestler(sym,error)) return 2;
+            if (m != &orig && !register_wrestler(sym,error)) return 2;
+            if (m == &task) {
+                c.r[A13] = 0;
+                integrate_wrestler_velocity(&c, me);
+                continue;
+            }
             if (operation == recovery) {
                 if (m == &port) update_getup_timer(&c);
                 else {
@@ -90,7 +106,10 @@ int check_physics()
         const auto stack = (eq::sys::STCKST - machine::kRamBase)/8;
         if (!std::equal(orig.cpu.r,orig.cpu.r+32,port.cpu.r) ||
             !std::equal(orig.ram.begin(),orig.ram.begin()+stack-256,port.ram.begin()) ||
-            !std::equal(orig.ram.begin()+stack,orig.ram.end(),port.ram.begin()+stack)) {
+            !std::equal(orig.ram.begin()+stack,orig.ram.end(),port.ram.begin()+stack) ||
+            (operation == gravity &&
+             (!std::equal(orig.ram.begin(),orig.ram.begin()+stack-256,task.ram.begin()) ||
+              !std::equal(orig.ram.begin()+stack,orig.ram.end(),task.ram.begin()+stack)))) {
             std::fprintf(stderr,"wrestler operation %u case %u\n",unsigned(operation),i);
             return 1;
         }

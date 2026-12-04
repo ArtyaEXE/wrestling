@@ -122,21 +122,38 @@ void update_newfacing(gsp_t *c)
 }
 
 // Friction (in modes that have it) takes the x speed toward 0, not past it.
-void wrestler_friction(gsp_t *c)
+template <bool Legacy = true>
+void apply_friction(gsp_t *c, uint32_t fighter)
 {
-    auto &r = c->r;
-    set_result_flags(c,r[A0] = field(c,P::ANIMODE));
-    c->z = !(r[A0] & (1u << N::MODE_FRICTION_BIT));
-    if (c->z) return;
-    r[A0] = field(c,P::OBJ_FRICTION);
-    set_result_flags(c,r[A1] = field_long(c,P::OBJ_XVEL));
-    if (!r[A1]) return;
+    const auto mode = rd_word(c, fighter + P::ANIMODE);
+    const bool enabled = (mode & (1u << N::MODE_FRICTION_BIT)) != 0;
+    if constexpr (Legacy) {
+        set_result_flags(c, c->r[A0] = mode);
+        c->z = !enabled;
+    }
+    if (!enabled) return;
+    const auto friction = rd_word(c, fighter + P::OBJ_FRICTION);
+    const auto speed = rd_long(c, fighter + P::OBJ_XVEL);
+    if constexpr (Legacy) {
+        c->r[A0] = friction;
+        set_result_flags(c, c->r[A1] = speed);
+    }
+    if (!speed) return;
     hit(p_friction);
-    const bool reverse = c->n;
-    r[A1] = reverse ? gsp_add(c,r[A1],r[A0],0) : gsp_sub(c,r[A1],r[A0],0);
-    if (reverse ? !c->n : (c->n || c->z)) { r[A1] = 0; c->z = 1; }
-    set_field_long(c,P::OBJ_XVEL,r[A1]);
+    const bool reverse = s32(speed) < 0;
+    const auto next = reverse ? speed + friction : speed - friction;
+    const bool stopped = reverse ? s32(next) >= 0 : s32(next) <= 0;
+    const auto result = stopped ? 0 : next;
+    wr_long(c, fighter + P::OBJ_XVEL, result);
+    if constexpr (Legacy) {
+        if (reverse) gsp_add(c, speed, friction, 0);
+        else gsp_sub(c, speed, friction, 0);
+        c->r[A1] = result;
+        if (stopped) c->z = 1;
+    }
 }
+
+void wrestler_friction(gsp_t *c) { apply_friction(c, Process(c).base); }
 
 // A link (ATTACH_PROC) holds only while both wrestlers point at each other.
 void update_links(gsp_t *c)
@@ -441,64 +458,71 @@ void keep_onscreen(gsp_t *c)
 
 // The wrestler moves by its velocity. Below the ground it lands (the y speed gone; an animation waiting for the hit
 // goes on) - unless it is linked both ways and a ghost (MODE_GHOST), or (linked) moving up. The ground's height
-// depends on where it stands now (calc_ground_y): below it, it is lifted onto it unless linked as a ghost. In the air,
-// gravity (unless MODE_NOGRAVITY), down to MAX_YVEL.
-// The registers are the original's.
-void wrestler_veladd(gsp_t *c)
+// A linked ghost can pass below the floor. Other wrestlers land at the
+// ground height and accelerate down to the terminal velocity in the air.
+template <bool Legacy>
+void integrate_velocity(gsp_t *c, uint32_t fighter)
 {
-    if ((c->r[A0] = rd_word(c, J.halt)) != 0) return;
-    const auto linked_ghost = [&] {  // linked to someone (who is linked to anyone), as a ghost
-        if ((c->r[A14] = field_long(c, P::ATTACH_PROC)) == 0) return false;
-        if ((c->r[A14] = rd_long(c, c->r[A14] + P::ATTACH_PROC)) == 0) return false;
-        return (((c->r[A14] = field_long(c, P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1) != 0;
+    const auto publish = [c](Reg reg, uint32_t value) {
+        if constexpr (Legacy) c->r[reg] = value;
+        return value;
     };
-    c->r[A1] = field_long(c, P::OBJ_XVEL);
-    set_field_long(c, P::OBJ_XPOS, c->r[A0] = field_long(c, P::OBJ_XPOS) + c->r[A1]);
-    // y: above the ground
-    const uint32_t ground = c->r[A2] = field(c, P::GROUND_Y) << 16;
-    c->r[A1] = field_long(c, P::OBJ_YVEL);
-    int32_t above = s32(field_long(c, P::OBJ_YPOS) - ground + c->r[A1]);
+    if (publish(A0, rd_word(c, J.halt))) return;
+    const auto word = [c, fighter](uint32_t field) { return rd_word(c, fighter + field); };
+    const auto value = [c, fighter](uint32_t field) { return rd_long(c, fighter + field); };
+    const auto move = [&](uint32_t position, uint32_t velocity) {
+        const auto amount = publish(A1, value(velocity));
+        wr_long(c, fighter + position, publish(A0, value(position) + amount));
+    };
+    const auto linked_ghost = [&] {
+        const auto partner = publish(A14, value(P::ATTACH_PROC));
+        if (!partner || !publish(A14, rd_long(c, partner + P::ATTACH_PROC))) return false;
+        return ((publish(A14, value(P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1u) != 0;
+    };
+    move(P::OBJ_XPOS, P::OBJ_XVEL);
+    const auto ground = publish(A2, word(P::GROUND_Y) << 16);
+    const auto velocity_y = publish(A1, value(P::OBJ_YVEL));
+    int32_t above = s32(value(P::OBJ_YPOS) - ground + velocity_y);
     if (above < 0) {
-        bool linked = false;
-        if ((c->r[A14] = field_long(c, P::ATTACH_PROC)) != 0)
-            linked = (c->r[A14] = rd_long(c, c->r[A14] + P::ATTACH_PROC)) == c->r[A13];
-        const bool ghost = linked && (((c->r[A14] = field_long(c, P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1);
-        if (ghost) {
-            // a ghost may go below
-        } else if (linked && s32(c->r[A1]) >= 0) {
-            above = 0;  // linked, moving up: on the ground, speed kept
-        } else {
-            hit(p_land);
-            if (((c->r[A14] = field(c, P::ANIMODE)) >> N::MODE_WAITHITOPP_BIT) & 1) {
-                hit(p_land_hit);
-                set_field(c, P::ANICNT, c->r[A14] = 1);
-            }
+        const auto partner = publish(A14, value(P::ATTACH_PROC));
+        const bool linked = partner && publish(A14, rd_long(c, partner + P::ATTACH_PROC)) == fighter;
+        const bool ghost = linked && ((publish(A14, value(P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1);
+        if (!ghost) {
             above = 0;
-            set_field_long(c, P::OBJ_YVEL, 0);
+            if (!linked || s32(velocity_y) < 0) {
+                hit(p_land);
+                if ((publish(A14, word(P::ANIMODE)) >> N::MODE_WAITHITOPP_BIT) & 1) {
+                    hit(p_land_hit);
+                    wr_word(c, fighter + P::ANICNT, publish(A14, 1));
+                }
+                wr_long(c, fighter + P::OBJ_YVEL, 0);
+            }
         }
     }
-    set_field_long(c, P::OBJ_YPOS, c->r[A0] = static_cast<uint32_t>(above) + ground);
-    {
+    wr_long(c, fighter + P::OBJ_YPOS, publish(A0, static_cast<uint32_t>(above) + ground));
+    if constexpr (Legacy) {
         const Frame f(c);
         calc_ground_y(c);
+    } else {
+        update_wrestler_ground(c, fighter);
     }
-    c->r[A0] = field_long(c, P::OBJ_YPOS);
-    c->r[A2] = field(c, P::GROUND_Y) << 16;
-    if (s32(c->r[A2]) >= s32(c->r[A0]) && !linked_ghost()) c->r[A0] = c->r[A2];  // not below the ground
-    set_field_long(c, P::OBJ_YPOS, c->r[A0]);
-    c->r[A1] = field_long(c, P::OBJ_ZVEL);
-    set_field_long(c, P::OBJ_ZPOS, c->r[A0] = field_long(c, P::OBJ_ZPOS) + c->r[A1]);
-    // gravity
-    if (((c->r[A0] = field(c, P::ANIMODE)) >> N::MODE_NOGRAVITY_BIT) & 1) return;
-    c->r[A0] = field(c, P::GROUND_Y) << 16;
-    c->r[A1] = field_long(c, P::OBJ_YPOS);
-    if (c->r[A0] == c->r[A1]) return;  // on the ground
+    const auto height = publish(A0, value(P::OBJ_YPOS));
+    const auto floor = publish(A2, word(P::GROUND_Y) << 16);
+    if (s32(floor) >= s32(height) && !linked_ghost())
+        wr_long(c, fighter + P::OBJ_YPOS, publish(A0, floor));
+    move(P::OBJ_ZPOS, P::OBJ_ZVEL);
+    if ((publish(A0, word(P::ANIMODE)) >> N::MODE_NOGRAVITY_BIT) & 1) return;
+    publish(A0, floor);
+    if (floor == publish(A1, value(P::OBJ_YPOS))) return;
     hit(p_gravity);
     constexpr int32_t kMaxYvel = -0x1000000;
-    c->r[A14] = field_long(c, P::OBJ_GRAVITY);
-    const int32_t v = s32(field_long(c, P::OBJ_YVEL) - c->r[A14]);
-    set_field_long(c, P::OBJ_YVEL, c->r[A0] = static_cast<uint32_t>(v < kMaxYvel ? kMaxYvel : v));
+    const auto gravity = publish(A14, value(P::OBJ_GRAVITY));
+    const auto speed = s32(value(P::OBJ_YVEL) - gravity);
+    wr_long(c, fighter + P::OBJ_YVEL, publish(A0, speed < kMaxYvel ? kMaxYvel : speed));
 }
+
+void wrestler_veladd(gsp_t *c) { integrate_velocity<true>(c, Process(c).base); }
+void integrate_wrestler_velocity(gsp_t *c, uint32_t fighter) { integrate_velocity<false>(c, fighter); }
 
 namespace {
 // Its native entry: PROGRESS.ASM and reset_for_round2 call it too.
@@ -570,7 +594,7 @@ int before_sleep(gsp_t *c)
         update_ring_out(c, c->r[A13]);
     }
     if (c->stop) return 1;
-    set_collision_boxes(c);
+    rebuild_collision_box(c, Process(c).base);
     {
         const Frame f(c);
         confine_wrestler(c);
@@ -608,14 +632,11 @@ void after_sleep(gsp_t *c)
         keep_onscreen(c);
     }
     if (c->stop) return;
-    {
-        const Frame f(c);
-        wrestler_veladd(c);
-    }
+    integrate_wrestler_velocity(c, Process(c).base);
     if (c->stop) return;
-    wrestler_friction(c);
+    apply_friction<false>(c, Process(c).base);
     if (!call_cpp<animate_wrestler>(c)) return;
-    set_collision_boxes(c);
+    rebuild_collision_box(c, Process(c).base);
     {
         const Frame f(c);
         confine_wrestler(c);
@@ -627,8 +648,9 @@ void after_sleep(gsp_t *c)
     { const Frame f(c); move_wrestler(c); }
     if (c->stop) return;
     update_links(c);
-    set_collision_boxes(c);
-    overlap_collision(c);
+    const auto fighter = Process(c).base;
+    rebuild_collision_box(c, fighter);
+    separate_colliding_wrestler(c, fighter);
     if (((c->r[A0] = field(c, P::ANIMODE)) >> N::MODE_KEEPATTACHED_BIT) & 1) {
         hit(p_attach);
         update_held_wrestler(c, c->r[A13]);
@@ -704,7 +726,7 @@ int start(gsp_t *c)
     if (!call_cpp<init_wrestler_animation>(c)) return 1;
     set_field(c, P::FOOT_PCNT, rd_word(c, A.pcnt));
     if (!call_cpp<init_special_moves>(c)) return 1;
-    { const Frame f(c); set_collision_boxes(c); }
+    rebuild_collision_box(c, Process(c).base);
     if (!call_cpp<calculate_drone_skill>(c)) return 1;
     return sleep(c, A.prcslp, 1, A.wake_first);
 }

@@ -1,4 +1,5 @@
-// Collisions between wrestlers (COLLIS.ASM), being rewritten in C++. So far: set_collision_boxes.
+// Collision boxes and wrestler separation (COLLIS.ASM).
+#include <algorithm>
 #include <string>
 
 #include "game/game.h"
@@ -29,28 +30,17 @@ Probe p_box("collision (C++): a box"), p_box_ground("collision (C++): a box: on 
 
 int32_t s32(uint32_t v) { return static_cast<int32_t>(v); }
 
-int entry(gsp_t *c)  // the original calls it too
-{
-    set_collision_boxes(c);
-    return returns(c);
-}
-
-int overlap_entry(gsp_t *c)  // and this (reset_for_round2)
-{
-    overlap_collision(c);
-    return returns(c);
-}
-
-}  // namespace
-
 // The wrestler's collision box: x and y from its image's (the animation frame's IANI3 point: x offset, y offset,
 // width, height - mirrored when flipped), z a depth around it: 60, 30 on the ground, 10 running.
-// A0, A1, A4 as the original leaves them.
-void set_collision_boxes(gsp_t *c)
+struct BoxProjection {
+    uint32_t frame, edge, width;
+    bool flipped;
+};
+
+BoxProjection build_box(gsp_t *c, uint32_t w)
 {
     hit(p_box);
-    const uint32_t w = c->r[A13];
-    const uint32_t frame = c->r[A4] = rd_long(c, w + P::CUR_FRAME);
+    const uint32_t frame = rd_long(c, w + P::CUR_FRAME);
     uint32_t zoff = static_cast<uint32_t>(-30), depth = 60;
     const uint32_t mode = rd_word(c, w + P::PLYRMODE);
     if (mode == P::MODE_ONGROUND) {
@@ -68,16 +58,20 @@ void set_collision_boxes(gsp_t *c)
     const uint32_t z1 = rd_word(c, w + P::OBJ_ZPOSINT) + rd_word(c, w + P::OBJ_BOXZOFF);
     wr_word(c, w + P::OBJ_COLLZ1, z1);
     wr_word(c, w + P::OBJ_COLLZ2, z1 + rd_word(c, w + P::OBJ_BOXDEPTH));
-    const uint32_t x = rd_word(c, w + P::OBJ_XPOSINT), xoff = rd_word(c, frame + S::IANI3X),
-                   width = c->r[A1] = rd_word(c, frame + S::IANI3Z);
-    if ((rd_word(c, w + P::OBJ_CONTROL) >> D::B_FLIPH) & 1) {
+    const auto x = rd_word(c, w + P::OBJ_XPOSINT);
+    const auto xoff = rd_word(c, frame + S::IANI3X);
+    const auto width = rd_word(c, frame + S::IANI3Z);
+    const bool flipped = (rd_word(c, w + P::OBJ_CONTROL) >> D::B_FLIPH) & 1;
+    const auto edge = flipped ? x - xoff : x + xoff;
+    if (flipped) {
         hit(p_box_flipped);
-        wr_word(c, w + P::OBJ_COLLX2, x - xoff);
-        wr_word(c, w + P::OBJ_COLLX1, c->r[A0] = gsp_sub(c, x - xoff, width, 0));
+        wr_word(c, w + P::OBJ_COLLX2, edge);
+        wr_word(c, w + P::OBJ_COLLX1, edge - width);
     } else {
-        wr_word(c, w + P::OBJ_COLLX1, x + xoff);
-        wr_word(c, w + P::OBJ_COLLX2, c->r[A0] = gsp_add(c, x + xoff, width, 0));
+        wr_word(c, w + P::OBJ_COLLX1, edge);
+        wr_word(c, w + P::OBJ_COLLX2, edge + width);
     }
+    return {frame, edge, width, flipped};
 }
 
 // Wrestlers don't walk through each other: overlapping another's box (not a dead one, not one that may be overlapped,
@@ -85,72 +79,113 @@ void set_collision_boxes(gsp_t *c)
 // wrestler on the ground counts half, and an overlap deeper than 3Dh goes by z). Walking along that axis, it also
 // drifts 3 along the other, to slide round. Not for zombies, wrestlers on the ground, dead ones, nor runners at a
 // wrestler on the ground (they run through).
-// The original loops in A9-A11 (the process's locals) and leaves A0-A11, A14 so: the machine's registers here.
-void overlap_collision(gsp_t *c)
+// Publish the original observations without using them as inputs to the rules.
+template <class Publish>
+void separate_wrestler(gsp_t *c, uint32_t me, Publish publish)
 {
-    uint32_t *r = c->r;
-    const uint32_t me = r[A13];
     const auto my = [&](uint32_t f) { return rd_word(c, me + f); };
-    if (((r[A14] = my(P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1) return;
+    if ((publish(A14, my(P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1) return;
     hit(p_overlap);
-    for (r[A9] = OV.process_ptrs, r[A10] = G::NUM_WRES; r[A10] != 0; r[A10]--) {
-        const uint32_t other = r[A11] = rd_long(c, r[A9]);
-        r[A9] += 32;
+    publish(A9, OV.process_ptrs);
+    publish(A10, G::NUM_WRES);
+    for (unsigned i = 0; i < G::NUM_WRES; ++i, publish(A10, G::NUM_WRES - i)) {
+        const auto next = OV.process_ptrs + 32 * i;
+        const auto other = publish(A11, rd_long(c, next));
+        publish(A9, next + 32);
         if (!other || other == me) continue;
         const auto his = [&](uint32_t f) { return rd_word(c, other + f); };
-        if ((r[A14] = his(P::PLYRMODE)) == P::MODE_DEAD) continue;
-        if (((r[A0] = his(P::ANIMODE)) >> N::MODE_OVERLAP_BIT) & 1) continue;
-        if ((r[A0] = rd_long(c, other + P::ATTACH_PROC)) == me) continue;
-        r[A0] = my(P::PLYRMODE);
-        if (r[A0] == P::MODE_ONGROUND || r[A0] == P::MODE_DEAD) continue;
-        if (r[A0] == P::MODE_RUNNING || r[A0] == P::MODE_BOUNCING) {  // runs through one on the ground
-            r[A0] = rd_word(c, rd_long(c, OV.process_ptrs + 32 * my(P::CLOSEST_NUM)) + P::PLYRMODE);
-            if (r[A0] == P::MODE_ONGROUND) continue;
+        const auto other_mode = publish(A14, his(P::PLYRMODE));
+        if (other_mode == P::MODE_DEAD) continue;
+        if ((publish(A0, his(P::ANIMODE)) >> N::MODE_OVERLAP_BIT) & 1) continue;
+        if (publish(A0, rd_long(c, other + P::ATTACH_PROC)) == me) continue;
+        const auto mode = publish(A0, my(P::PLYRMODE));
+        if (mode == P::MODE_ONGROUND || mode == P::MODE_DEAD) continue;
+        if (mode == P::MODE_RUNNING || mode == P::MODE_BOUNCING) {
+            const auto closest = rd_long(c, OV.process_ptrs + 32 * my(P::CLOSEST_NUM));
+            if (publish(A0, rd_word(c, closest + P::PLYRMODE)) == P::MODE_ONGROUND) continue;
         }
-        if (((r[A0] = my(P::ANIMODE)) >> N::MODE_OVERLAP_BIT) & 1) continue;
+        if ((publish(A0, my(P::ANIMODE)) >> N::MODE_OVERLAP_BIT) & 1) continue;
         // the overlaps: right (ROX), left (LOX), bottom (BOZ), top (TOZ); y must overlap too
-        r[A1] = his(P::OBJ_COLLX1);
-        if (s32(r[A5] = my(P::OBJ_COLLX2) - r[A1]) <= 0) continue;
-        r[A0] = my(P::OBJ_COLLX1);
-        if (s32(r[A6] = his(P::OBJ_COLLX2) - r[A0]) <= 0) continue;
-        r[A1] = his(P::OBJ_COLLZ1);
-        if (s32(r[A7] = my(P::OBJ_COLLZ2) - r[A1]) <= 0) continue;
-        r[A0] = my(P::OBJ_COLLZ1);
-        if (s32(r[A8] = his(P::OBJ_COLLZ2) - r[A0]) <= 0) continue;
-        r[A0] = his(P::OBJ_COLLY1);
-        if (s32(r[A1] = my(P::OBJ_COLLY2) - r[A0]) <= 0) continue;
-        r[A1] = my(P::OBJ_COLLY1);
-        if (s32(r[A0] = his(P::OBJ_COLLY2) - r[A1]) <= 0) continue;
-        const int32_t rox = s32(r[A5]), lox = s32(r[A6]), boz = s32(r[A7]), toz = s32(r[A8]);
-        bool by_z = (r[A0] = my(P::PLYRMODE)) == P::MODE_RUNNING;
-        if (!by_z) {
-            r[A0] = static_cast<uint32_t>(rox < lox ? rox : lox);
-            r[A1] = static_cast<uint32_t>(boz < toz ? boz : toz);
-            if ((r[A14] = his(P::PLYRMODE)) == P::MODE_ONGROUND) r[A0] >>= 1;
-            by_z = s32(r[A0]) > s32(r[A1]) || s32(r[A1]) > 0x3D;
+        const auto rox = s32(publish(A5, my(P::OBJ_COLLX2) - publish(A1, his(P::OBJ_COLLX1))));
+        if (rox <= 0) continue;
+        const auto lox = s32(publish(A6, his(P::OBJ_COLLX2) - publish(A0, my(P::OBJ_COLLX1))));
+        if (lox <= 0) continue;
+        const auto boz = s32(publish(A7, my(P::OBJ_COLLZ2) - publish(A1, his(P::OBJ_COLLZ1))));
+        if (boz <= 0) continue;
+        const auto toz = s32(publish(A8, his(P::OBJ_COLLZ2) - publish(A0, my(P::OBJ_COLLZ1))));
+        if (toz <= 0) continue;
+        if (s32(publish(A1, my(P::OBJ_COLLY2) - publish(A0, his(P::OBJ_COLLY1)))) <= 0) continue;
+        if (s32(publish(A0, his(P::OBJ_COLLY2) - publish(A1, my(P::OBJ_COLLY1)))) <= 0) continue;
+        const bool running = publish(A0, mode) == P::MODE_RUNNING;
+        bool by_z = running;
+        if (!running) {
+            const auto x = std::min(rox, lox);
+            publish(A0, x);
+            const auto z = std::min(boz, toz);
+            publish(A1, z);
+            const bool grounded = publish(A14, other_mode) == P::MODE_ONGROUND;
+            const auto x_distance = grounded ? s32(publish(A0, x / 2)) : x;
+            by_z = x_distance > z || z > 0x3D;
         }
-        const auto add = [&](uint32_t f, int32_t d) {
-            wr_word(c, me + f, r[A14] = my(f) + static_cast<uint32_t>(d));
-        };
-        if (!by_z) {
-            hit(p_overlap_x);
-            r[A0] = my(P::OBJ_XPOSINT) + static_cast<uint32_t>(rox > lox ? lox : -rox);
-            wr_word(c, me + P::OBJ_XPOSINT, r[A0]);
-            if ((r[A0] = my(P::MOVE_DIR)) == 0 || (r[A0] &= G::MOVE_UP | G::MOVE_DOWN) != 0) return;
+        const auto axis = by_z ? P::OBJ_ZPOSINT : P::OBJ_XPOSINT;
+        const auto drift_axis = by_z ? P::OBJ_XPOSINT : P::OBJ_ZPOSINT;
+        const auto drift_mask = by_z ? (G::MOVE_LEFT | G::MOVE_RIGHT) : (G::MOVE_UP | G::MOVE_DOWN);
+        const int32_t dx = rox > lox ? lox : -rox;
+        const int32_t dz = boz > toz ? toz : -boz;
+        hit(by_z ? p_overlap_z : p_overlap_x);
+        wr_word(c, me + axis, publish(A0, my(axis) + (by_z ? dz : dx)));
+        const auto direction = publish(A0, my(P::MOVE_DIR));
+        if (direction && !publish(A0, direction & drift_mask)) {
             hit(p_overlap_drift);
-            r[A0] = static_cast<uint32_t>(boz > toz ? 3 : -3);
-            add(P::OBJ_ZPOSINT, s32(r[A0]));
-        } else {
-            hit(p_overlap_z);
-            r[A0] = my(P::OBJ_ZPOSINT) + static_cast<uint32_t>(boz > toz ? toz : -boz);
-            wr_word(c, me + P::OBJ_ZPOSINT, r[A0]);
-            if ((r[A0] = my(P::MOVE_DIR)) == 0 || (r[A0] &= G::MOVE_LEFT | G::MOVE_RIGHT) != 0) return;
-            hit(p_overlap_drift);
-            r[A0] = static_cast<uint32_t>(rox > lox ? 3 : -3);
-            add(P::OBJ_XPOSINT, s32(r[A0]));
+            const auto drift = publish(A0, (by_z ? dx : dz) > 0 ? 3u : uint32_t(-3));
+            wr_word(c, me + drift_axis, publish(A14, my(drift_axis) + drift));
         }
         return;
     }
+}
+
+int entry(gsp_t *c)
+{
+    set_collision_boxes(c);
+    return returns(c);
+}
+
+int overlap_entry(gsp_t *c)
+{
+    overlap_collision(c);
+    return returns(c);
+}
+
+}  // namespace
+
+void rebuild_collision_box(gsp_t *c, uint32_t fighter)
+{
+    build_box(c, fighter);
+}
+
+void separate_colliding_wrestler(gsp_t *c, uint32_t fighter)
+{
+    separate_wrestler(c, fighter, [c](Reg reg, uint32_t value) {
+        // Preserve the locals recorded when the wrestler's task next sleeps.
+        if (reg >= A8 && reg <= A11) c->r[reg] = value;
+        return value;
+    });
+}
+
+void set_collision_boxes(gsp_t *c)
+{
+    const auto box = build_box(c, Process(c).base);
+    c->r[A4] = box.frame;
+    c->r[A1] = box.width;
+    c->r[A0] = box.flipped ? gsp_sub(c, box.edge, box.width, 0) : gsp_add(c, box.edge, box.width, 0);
+}
+
+void overlap_collision(gsp_t *c)
+{
+    separate_wrestler(c, Process(c).base, [c](Reg reg, uint32_t value) {
+        c->r[reg] = value;
+        return value;
+    });
 }
 
 bool register_collision(const SymbolLookup &sym, std::string &error)

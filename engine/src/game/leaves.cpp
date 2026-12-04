@@ -297,33 +297,33 @@ void wres_get_but_val_down(gsp_t *c) { wres_val(c, get_but_val_down, P::DRN_BUTD
 void wres_get_stick_val_down(gsp_t *c) { wres_val(c, get_stick_val_down, P::DRN_JOYDT); }
 void wres_get_stick_val_up(gsp_t *c) { wres_val(c, get_stick_val_up, P::DRN_JOYUT); }
 
-// Sample the line at the wrestler's Z and publish the legacy result and scratch registers.
+// The line contains inclusive Z endpoints and one X word per Z coordinate.
+RingLineSample sample_ring_line(gsp_t *c, uint32_t table, uint32_t z)
+{
+    const auto bottom = rd_word(c, table + 0x30);
+    if (static_cast<int32_t>(z) > static_cast<int32_t>(bottom)) return {0, z, bottom, false};
+    const auto top = rd_word(c, table + 0x10);
+    const auto distance = z - top;
+    if (static_cast<int32_t>(z) < static_cast<int32_t>(top)) return {0, distance, top, false};
+    const auto row = table + 16 * distance;
+    return {rd_word(c, row + 0x40), row, 0, true};
+}
+
 uint32_t calc_line_x_for(gsp_t *c, uint32_t line, uint32_t wrestler)
 {
-    auto &r = c->r;
     const auto z = load(c, wrestler + P::OBJ_ZPOSINT);
-    const auto bottom = load(c, line + 0x30);
-    r[A1] = z;
-    r[A0] = bottom;
-    gsp_sub(c, z, bottom, 0);
-    if (!(!(c->n ^ c->v) && !c->z)) {  // not below its range
-        const auto top = load(c, line + 0x10);
-        const auto distance = gsp_sub(c, z, top, 0);
-        r[A0] = top;
-        r[A1] = distance;
-        if (!(c->n ^ c->v)) {
-            hit(p_line_in);
-            const auto row = gsp_add(c, gsp_sll(c, distance, 4), line, 0);
-            const auto x = load(c, row + 0x40);
-            r[A1] = row;
-            r[A0] = x;
-            return x;
-        }
+    const auto sample = sample_ring_line(c, line, z);
+    if (sample.in_range) {
+        hit(p_line_in);
+        gsp_add(c, sample.cursor - line, line, 0);
+    } else {
+        hit(p_line_out);
+        gsp_sub(c, z, sample.limit, 0);
+        c->z = 1;
     }
-    hit(p_line_out);
-    r[A0] = 0;
-    c->z = 1;
-    return 0;
+    c->r[A1] = sample.cursor;
+    c->r[A0] = sample.x;
+    return sample.x;
 }
 
 void calc_line_x(gsp_t *c) { calc_line_x_for(c, c->r[A6], c->r[A13]); }
@@ -347,52 +347,56 @@ void get_rope_x(gsp_t *c)
     r[A6] = keep;
 }
 
-// Where a13 stands: draw priority by side; outside the mat edges he is on the floor (INRING 1, not in the pre-game);
-// inside them, one climbing through the ropes is put on the mat (INRING 0).
-void calc_ground_y(gsp_t *c)
+// Outside the mat edges the wrestler stands on the floor. Climbing back
+// through the ropes places the wrestler on the mat again.
+template <bool Legacy>
+void update_ground(gsp_t *c, uint32_t fighter)
 {
-    uint32_t *r = c->r;
-    if ((r[A0] = load(c, r[A13] + P::INRING)) == 0) {
-        r[A1] = 112;
-    } else {
-        r[A1] = 117;
-        gsp_sub(c, r[A0] = load(c, r[A13] + P::OBJ_ZPOSINT), 0x5BD, 0);
-        if (!(!(c->n ^ c->v) && !c->z)) r[A1] = 103;
+    const auto publish = [c](Reg reg, uint32_t value) {
+        if constexpr (Legacy) c->r[reg] = value;
+        return value;
+    };
+    const auto store = [c, fighter](uint32_t field, uint32_t value) {
+        if constexpr (Legacy) gsp_st(c, fighter + field, 0, value);
+        else wr_word(c, fighter + field, value);
+    };
+    const auto outside = publish(A0, load(c, fighter + P::INRING));
+    const auto z = load(c, fighter + P::OBJ_ZPOSINT);
+    const uint32_t priority = outside ? (static_cast<int32_t>(z) > 0x5BD ? 117 : 103) : 112;
+    if constexpr (Legacy) {
+        if (outside) gsp_sub(c, publish(A0, z), 0x5BD, 0);
     }
-    gsp_st(c, r[A13] + P::OBJ_PRIORITY, 0, r[A1]);
-    r[A6] = A.vln_right_matedge;
-    {
-        const Frame f(c);
-        calc_line_x(c);
-    }
-    gsp_sub(c, r[A1] = load(c, r[A13] + P::OBJ_XPOSINT), r[A0], 0);
-    bool outside = !(c->n ^ c->v);
-    if (!outside) {
-        r[A6] = A.vln_left_matedge;
-        {
-            const Frame f(c);
-            calc_line_x(c);
+    store(P::OBJ_PRIORITY, publish(A1, priority));
+    const auto x = load(c, fighter + P::OBJ_XPOSINT);
+    const auto edge_x = [&](uint32_t line) {
+        if constexpr (Legacy) {
+            const auto edge = calc_line_x_for(c, publish(A6, line), fighter);
+            gsp_sub(c, publish(A1, x), edge, 0);
+            return edge;
+        } else {
+            return sample_ring_line(c, line, z).x;
         }
-        gsp_sub(c, r[A1] = load(c, r[A13] + P::OBJ_XPOSINT), r[A0], 0);
-        outside = (c->n ^ c->v) || c->z;
-    }
-    if (outside) {
+    };
+    const auto right = edge_x(A.vln_right_matedge);
+    if (static_cast<int32_t>(x) >= static_cast<int32_t>(right) ||
+        static_cast<int32_t>(x) <= static_cast<int32_t>(edge_x(A.vln_left_matedge))) {
         hit(p_ground_outside);
-        r[A0] = 0;
-        c->z = 1;
-        gsp_st(c, r[A13] + P::GROUND_Y, 0, 0);
-        gsp_sub(c, r[A0] = load(c, A.gamstate), G::INPREGAME2, 0);
-        if (!c->z) gsp_st(c, r[A13] + P::INRING, 0, r[A0] = 1);
+        store(P::GROUND_Y, 0);
+        const auto game = publish(A0, load(c, A.gamstate));
+        if constexpr (Legacy) gsp_sub(c, game, G::INPREGAME2, 0);
+        if (game != G::INPREGAME2) store(P::INRING, publish(A0, 1));
         return;
     }
-    if ((r[A14] = load(c, r[A13] + P::CLIMBING_THRU)) != 0) {
+    if (publish(A14, load(c, fighter + P::CLIMBING_THRU))) {
         hit(p_ground_mat);
-        gsp_st(c, r[A13] + P::GROUND_Y, 0, r[A0] = R::MAT_Y);
-        r[A0] = 0;
-        c->z = 1;
-        gsp_st(c, r[A13] + P::INRING, 0, 0);
+        store(P::GROUND_Y, publish(A0, R::MAT_Y));
+        if constexpr (Legacy) c->z = 1;
+        store(P::INRING, publish(A0, 0));
     }
 }
+
+void calc_ground_y(gsp_t *c) { update_ground<true>(c, Process(c).base); }
+void update_wrestler_ground(gsp_t *c, uint32_t fighter) { update_ground<false>(c, fighter); }
 
 // a0 = a wrestler: his image flipped unless he faces right.
 void set_wrestler_xflip(gsp_t *c)

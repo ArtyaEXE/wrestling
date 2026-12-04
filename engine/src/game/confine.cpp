@@ -68,14 +68,10 @@ int32_t s32(uint32_t v) { return static_cast<int32_t>(v); }
 // range (WRESTLE.ASM calc_line_x).
 uint32_t line_x(gsp_t *c, Regs &r)
 {
-    r.a1 = rd_word(c, r.a13 + P::OBJ_ZPOSINT);
-    r.a0 = rd_word(c, r.a6 + 0x30);
-    if (s32(r.a1) > s32(r.a0)) return r.a0 = 0;
-    r.a0 = rd_word(c, r.a6 + 0x10);
-    r.a1 -= r.a0;
-    if (s32(r.a1) < 0) return r.a0 = 0;
-    r.a1 = (r.a1 << 4) + r.a6;
-    return r.a0 = rd_word(c, r.a1 + 0x40);
+    const auto sample = sample_ring_line(c, r.a6, rd_word(c, r.a13 + P::OBJ_ZPOSINT));
+    r.a1 = sample.cursor;
+    r.a0 = sample.x;
+    return sample.x;
 }
 
 // The rope wobbles (rope_command ROPE_BOUNCEIO) with its sound; A0 and A5 kept on the stack meanwhile, as the original.
@@ -386,8 +382,7 @@ bool after_outside(gsp_t *c, Regs &r)
     if (!call_cpp<change_anim1a>(c) || !call_cpp<play_sound_effect>(c, {{A0, 0xC5}})) return false;
     r.a14 = rd_long(c, A.pcnt);
     wr_long(c, r.a13 + P::HIT_GATE_TIME, r.a14);
-    if (!call_cpp<adjust_health>(c,
-              {{A1, rd_word(c, r.a13 + P::PLYRNUM)}, {A0, static_cast<uint32_t>(-s32(Dm::D_GATE_CRASH))}, {A10, 0}}))
+    if (!apply_environment_damage(c, rd_word(c, r.a13 + P::PLYRNUM), -s32(Dm::D_GATE_CRASH)))
         return false;
     return call_cpp<hide_getup_meter>(c);
 }

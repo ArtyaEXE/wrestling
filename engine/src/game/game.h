@@ -233,6 +233,8 @@ void confine_wrestler(gsp_t *c);  // confine.cpp
 void update_ring_out(gsp_t *c, uint32_t fighter);
 void set_collision_boxes(gsp_t *c);  // collision.cpp
 void overlap_collision(gsp_t *c);    // collision.cpp
+void rebuild_collision_box(gsp_t *c, uint32_t fighter);
+void separate_colliding_wrestler(gsp_t *c, uint32_t fighter);
 bool check_collisions(gsp_t *c);     // hits.cpp
 void scroll_world(gsp_t *c);         // camera.cpp
 bool register_match_results(const SymbolLookup &sym, std::string &error);
@@ -241,6 +243,7 @@ bool register_sequence_handlers(const SymbolLookup &sym, std::string &error);  /
 bool animate_wrestler(gsp_t *c);     // anim.cpp (false: the machine stopped)
 void update_getup_timer(gsp_t *c);
 void wrestler_veladd(gsp_t *c);      // wrestler.cpp
+void integrate_wrestler_velocity(gsp_t *c, uint32_t fighter);
 bool animate_wrestler1(gsp_t *c);
 bool animate_wrestler2(gsp_t *c);
 enum class AnimationStart { restart, if_changed };
@@ -282,6 +285,7 @@ void wres_get_stick_val_up(gsp_t *c);
 void calc_line_x(gsp_t *c);
 void get_rope_x(gsp_t *c);
 void calc_ground_y(gsp_t *c);
+void update_wrestler_ground(gsp_t *c, uint32_t fighter);
 void set_wrestler_xflip(gsp_t *c);
 void is_a14_behind(gsp_t *c);
 void ck_ignore(gsp_t *c);

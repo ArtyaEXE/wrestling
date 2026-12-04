@@ -414,7 +414,7 @@ bool draw_display_frame(gsp_t *c)
         const auto address = r[A0];
         if (!service_display_interrupts(c, address)) return false;
         c->pc = address;
-        if (is_screen_scale_overlay(address)) draw_screen_scale(c, address);
+        if (is_screen_scale_overlay(address)) draw_screen_scale(c, address, y);
         else draw_dcs_logo(c, address);
         c->pc = gsp_pop(c);
     } else if (const auto draw = find_display_overlay(r[A0]); draw && !c->trace && !c->block_profile) {

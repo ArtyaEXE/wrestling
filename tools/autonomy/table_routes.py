@@ -98,7 +98,7 @@ for label, operands in {
 REVIEWED_SOURCES = {
     'game/attract_screens.cpp': '0b1a6e7348af52aa1c36b26f95724778ba20d1a87714a2b27a3cd6d7a814d729',
     'game/dirq.cpp': 'e78b9fbe67e6813b6e8de0a25eed3827b9b96adb75acde2ad748fa5560f6224a',
-    'game/display.cpp': '39426d051d3e644b2e39d330fc62dc23232d926a509c2a668dc0955c1fb3f87c',
+    'game/display.cpp': 'a94c159dc1866b7f20307112be015b9d57a49157d6cd0806d8002169097a6ca4',
     'game/lockup.cpp': 'b3b671e3c3302ea950ab5ec28d61ce9bb24b4a6526900c983f3a78b19e7388f3',
     'machine/machine.cpp': 'a56d9ce92d9777248086e1765730fa6e6ff10fbc0ebb675446ada2d3c8d6083d',
     'machine/cpu.cpp': '251a13b9f39ce6b5a70e26f0af2001e8d67baa23f7851a361bfb50eb1ee31fb7',

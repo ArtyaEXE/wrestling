@@ -343,6 +343,18 @@ add_dependencies(check_progress_screen ladder_fixture)
 module_bench(screen_transition shuffle transition pixel_setup dissolve)
 target_compile_definitions(bench_screen_transition PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 add_dependencies(check_screen_transition ladder_fixture)
+add_executable(bench_screen_effects_reference screen_transition/effects.cpp)
+target_compile_definitions(bench_screen_effects_reference PRIVATE WWF_SCREEN_EFFECTS_REFERENCE WWF_BENCH_IMAGES="${bench_images}")
+target_link_libraries(bench_screen_effects_reference PRIVATE wwf_runtime wwf_xgame)
+add_executable(bench_screen_effects_native screen_transition/effects.cpp ${WWF_STANDALONE_SOURCES})
+target_compile_definitions(bench_screen_effects_native PRIVATE WWF_BENCH_IMAGES="${bench_images}")
+target_link_libraries(bench_screen_effects_native PRIVATE wwf_runtime)
+add_custom_target(check_screen_effects_standalone
+  COMMAND $<TARGET_FILE:bench_screen_effects_reference>
+  COMMAND $<TARGET_FILE:bench_screen_effects_native>
+  COMMAND $<TARGET_FILE:bench_screen_effects_reference> resume
+  DEPENDS bench_screen_effects_reference bench_screen_effects_native ladder_fixture VERBATIM)
+add_dependencies(check_screen_transition check_screen_effects_standalone)
 module_bench(select_clock countdown buyin)
 add_dependencies(check_select_clock ladder_fixture)
 module_bench(select_cursor cursor_input select_cursor portraits color_flash name_image)

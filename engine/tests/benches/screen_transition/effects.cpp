@@ -1,0 +1,209 @@
+#include "../screen_process.h"
+#include "game/display.h"
+#include "machine/machine.h"
+#include <fstream>
+#include <string>
+
+namespace wwf::game {
+bool register_screen_scale(const SymbolLookup &, std::string &);
+}
+
+namespace {
+using namespace wwf;
+using namespace wwf::game;
+using screen_bench::Process;
+
+#ifdef WWF_SCREEN_EFFECTS_REFERENCE
+constexpr bool reference = true;
+#else
+constexpr bool reference = false;
+#endif
+
+template<class Value> void hash_values(uint64_t &hash, const Value *data, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) hash = (hash ^ data[i]) * 1099511628211ull;
+}
+
+template<class Sample> bool compare_sample(std::fstream &stream, const Sample &observed, bool record)
+{
+    if (record) return bool(stream.write(reinterpret_cast<const char *>(&observed), sizeof(Sample)));
+    Sample expected{};
+    return stream.read(reinterpret_cast<char *>(&expected), sizeof(Sample)) && expected == observed;
+}
+
+bool compare_scale_draws()
+{
+    using namespace machine;
+    std::fstream stream("screen_scale_draws.trace", std::ios::binary | (reference ? std::ios::out : std::ios::in));
+    Machine board;
+    std::string error;
+    if (!stream || !board.init("../../xlat", error)) return false;
+    auto sym = [&](const char *name) { return board.symbol(name); };
+    const auto capture = sym("__blk271#initcode");
+    const auto init = board.cpu;
+    constexpr auto scratch_offset = (eq::sys::SCRATCH - kRamBase) / 8;
+    constexpr auto planes_offset = scratch_offset + 256 * 1024;
+    constexpr auto planes_bytes = 128 * 1024 + 254 * kBitmapW;
+    for (unsigned target : {0u, 256u}) {
+        gsp_native_clear();
+        if constexpr (!reference) {
+            if (!register_screen_scale(sym, error)) return false;
+        }
+        gsp_ram = board.ram.data();
+        board.cpu = init;
+        auto *c = &board.cpu;
+        c->r[SP] = 0x01178000;
+        c->r[B0 + 2] = (target << 16) | 56;
+        gsp_set_st(c, 0x30);
+        std::fill(board.ram.begin() + planes_offset, board.ram.begin() + planes_offset + planes_bytes, 0x5e);
+        for (size_t i = 0; i < board.fb.size(); ++i)
+            board.fb[i] = static_cast<uint16_t>(i * 7499u ^ (i >> 6));
+        const auto control = 0x943f | eq::sys::PALENB;
+        board.write16(eq::sys::SYSCTRL, control);
+        wr_word(c, sym("SYSCOPY"), control);
+        auto overlay = capture;
+        const auto state = "screen_scale_page_" + std::to_string(target) + ".state";
+        for (unsigned scale : {0x160u, 0x168u, 0x18fu, 0x190u, 0x27du, 0x6fffu}) {
+            c->r[B0] = 0x12345678;
+            wr_word(c, sym("scrnscl"), scale);
+            if (reference) {
+                if (!call(c, overlay)) return false;
+            } else {
+                draw_screen_scale(c, overlay, target);
+            }
+            uint64_t hash = 14695981039346656037ull;
+            hash_values(hash, board.fb.data(), board.fb.size());
+            uint64_t planes_hash = 14695981039346656037ull;
+            hash_values(planes_hash, board.ram.data() + planes_offset, planes_bytes);
+            const std::array<uint64_t, 7> result{hash, planes_hash, board.sysctrl, board.dma[8],
+                rd_word(c, sym("SYSCOPY")), rd_long(c, sym("dcode_p")), c->r[B0]};
+            if (!compare_sample(stream, result, reference)) {
+                std::fprintf(stderr, "scale draw differs for page %u and scale %#x\n", target, scale);
+                for (auto value : result) std::fprintf(stderr, " %llx", static_cast<unsigned long long>(value));
+                std::fputc('\n', stderr);
+                return false;
+            }
+            if (overlay == capture) {
+                if (reference ? !board.save_state(state) : !board.load_state(state)) return false;
+            }
+            overlay = rd_long(c, sym("dcode_p"));
+            if (overlay != sym("scrn_scale")) return false;
+        }
+    }
+    return true;
+}
+
+struct Route {
+    const char *entry, *active_wake;
+    bool dissolve;
+};
+
+bool is_active(Process &run, const Route &route)
+{
+    for (auto slot = run.core.peek32(run.sym("ACTIVE")); slot; slot = run.core.peek32(slot)) {
+        if (run.core.peek32(slot + eq::mproc::PWAKE) == run.sym(route.active_wake) &&
+            (route.dissolve || slot == run.parent)) return true;
+    }
+    return false;
+}
+
+void seed_dissolve_page(Process &run)
+{
+    namespace S = eq::sys;
+    constexpr auto page = 256 * S::SCRN_PTCH;
+    for (const auto plane : {S::SYSCINIT, S::SYSCINIT & ~S::PALENB}) {
+        run.core.poke32(S::SYSCTRL, plane);
+        for (unsigned row = 0; row < 256; ++row) {
+            const auto start = page + row * S::SCRN_PTCH + 56 * 8;
+            for (unsigned word = 0; word < 100; ++word) {
+                const auto sample = (1 + row * 100 + word) * 0x01020304u;
+                run.core.poke32(start + word * 32, sample ^ (plane << 16));
+            }
+        }
+    }
+    run.core.poke32(S::SYSCTRL, S::SYSCINIT);
+}
+
+bool compare_process(const Route &route, bool resume_native)
+{
+    const bool record = reference && !resume_native;
+    const std::string name = std::string("screen_effects_") + route.entry;
+    std::fstream stream(name + ".trace", std::ios::binary | (record ? std::ios::out : std::ios::in));
+    Process run;
+    if (!stream || !run.init(!reference, true) || !run.restore(route.entry)) return false;
+    const auto first_frame = run.core.frame_count();
+    if (!route.dissolve) {
+        // Keep unrelated ladder actors out of the scale task's snapshot test.
+        run.core.poke32(run.sym("ACTIVE"), run.parent);
+        run.core.poke32(run.parent, 0);
+    } else {
+        // Preserve distinct content on the two pages while DISPLAYON is clear.
+        run.word(run.sym("dpageflip"), 0);
+    }
+    std::vector<Process::Tick> trace;
+    constexpr unsigned frames = 110;
+
+    auto compare = [&](unsigned frame) {
+        if (route.dissolve && run.core.peek32(run.parent + eq::mproc::PWAKE) ==
+                                  run.sym("SCREEN::BLOW_0_TO_1.wake4")) seed_dissolve_page(run);
+        if (!run.step({}, trace) || (!reference && run.core.used_virtual_cpu())) {
+            std::fprintf(stderr, "%s frame %u: %s\n", route.entry, frame, run.core.error().c_str());
+            return false;
+        }
+        const auto &observed = trace.back();
+        if (record) return compare_sample(stream, observed, true);
+        Process::Tick expected{};
+        if (!stream.read(reinterpret_cast<char *>(expected.data()), sizeof(expected))) return false;
+        if (expected == observed) return true;
+        std::fprintf(stderr, "%s frame %u diverged\n", route.entry, frame);
+        for (size_t i = 0; i < observed.size(); ++i) if (observed[i] != expected[i])
+            std::fprintf(stderr, "  field %zu: %llx != %llx\n", i, static_cast<unsigned long long>(observed[i]),
+                         static_cast<unsigned long long>(expected[i]));
+        return false;
+    };
+    const auto reference_state = name + "_reference.state";
+    const auto native_state = name + "_native.state";
+    unsigned saved_frame = 0;
+    if (!resume_native) {
+        for (unsigned frame = 1; frame <= frames; ++frame) {
+            if (!compare(frame)) return false;
+            if (!saved_frame && frame >= 4 && is_active(run, route)) {
+                saved_frame = frame;
+                if (!run.core.save_state(reference ? reference_state : native_state)) return false;
+            }
+        }
+        if (!saved_frame || is_active(run, route) ||
+            (!route.dissolve && run.core.peek32(run.sym("dcode_p")) == run.sym("__blk271#initcode"))) {
+            std::fprintf(stderr, "saved at %u, final overlay %08x, parent wake %08x\n", saved_frame,
+                         run.core.peek32(run.sym("dcode_p")), run.core.peek32(run.parent + eq::mproc::PWAKE));
+            return false;
+        }
+        if (reference) return true;
+    }
+    if (!run.core.load_state(resume_native ? native_state : reference_state) || !is_active(run, route)) return false;
+    saved_frame = static_cast<unsigned>(run.core.frame_count() - first_frame);
+    if (!saved_frame || saved_frame >= frames) return false;
+    stream.seekg(std::streamoff(saved_frame) * sizeof(Process::Tick));
+    for (unsigned frame = saved_frame + 1; frame <= frames; ++frame)
+        if (!compare(frame)) return false;
+    return true;
+}
+} // namespace
+
+int main(int argc, char **)
+{
+    if (reference != (gsp_nmodules != 0)) return 2;
+    if (argc == 1 && !compare_scale_draws()) return 1;
+    const Route routes[] = {{"BLOW_0_TO_1", "SCREEN::next_copy.wake", true},
+                            {"scrn_scaleout", "DISPLAY::__blk271.lp.wake", false}};
+    for (const auto &route : routes) if (!compare_process(route, argc > 1)) {
+        std::fprintf(stderr, "%s failed (%s)\n", route.entry, reference ? "original" : "standalone");
+        return 1;
+    }
+    if constexpr (!reference)
+        std::puts("12 scaled draws and two transition tasks matched the original without CPU dispatch");
+    if constexpr (reference) {
+        if (argc > 1) std::puts("Both builds resumed active dissolve and scale snapshots written by the other");
+    }
+    return 0;
+}

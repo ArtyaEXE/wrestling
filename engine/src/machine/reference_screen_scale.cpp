@@ -1,22 +1,21 @@
 // DISPLAY.ASM scrn_scaleout (JSRP): the screen scaled out by the display code (dcode_p) a tick at a time, the
 // ground and display type off meanwhile.
 #include "game/display.h"
+#include "game/screen_effects.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
-struct {
-    uint32_t halt, dtype, gndstat, scale, init_code, draw_code, dcode, sky, prcslp, wake, syscopy;
-} a;
+auto &a = screen_scale::scale;
+using screen_scale::start;
+using screen_scale::finished;
 namespace D = eq::display;
 namespace S = eq::sys;
 constexpr uint32_t kPixels = S::SCRATCH + 8 * 256 * 1024;
 constexpr uint32_t kPalettes = kPixels + 8 * 128 * 1024;
 constexpr uint32_t kPitch = machine::kBitmapW * 8;
 constexpr unsigned kWidth = 400, kHeight = 254;
-
-native::Probe start("scrn_scaleout"), finished("scrn_scaleout: scaled out");
 
 // PUSHP / PULLP of one register (field 1 on a12).
 void push_process(gsp_t *c, uint32_t value)
@@ -80,9 +79,9 @@ int scale_out(gsp_t *c)
 }
 
 // SCRN_COPY stores the shown page in two planes so the next frames can shrink the frozen screen.
-void capture_screen(gsp_t *c)
+void capture_screen(gsp_t *c, unsigned target_row)
 {
-    const auto visible = ((c->r[B0 + 2] >> 16) ^ 0x100u) * kPitch + D::SCRNXP * 8;
+    const auto visible = (target_row ^ 0x100u) * kPitch + D::SCRNXP * 8;
     auto control = rd_word(c, a.syscopy) | S::PALENB;
     for (const auto plane : {kPixels, kPalettes}) {
         if (plane == kPalettes) control &= ~S::PALENB;
@@ -97,7 +96,7 @@ void capture_screen(gsp_t *c)
     wr_word(c, S::SYSCTRL, control);
 }
 
-void draw_scaled(gsp_t *c)
+void draw_scaled(gsp_t *c, unsigned target_row)
 {
     unsigned scale = rd_word(c, a.scale);
     unsigned pairs, x, y, group;
@@ -120,7 +119,7 @@ void draw_scaled(gsp_t *c)
         group = 0;
     }
 
-    const auto page = (c->r[B0 + 2] >> 16) + y;
+    const auto page = target_row + y;
     auto target = page * kPitch + (D::SCRNXP + x) * 8;
     for (unsigned source_y = 0; source_y < kHeight * 256; source_y += scale) {
         const auto row = (source_y >> 8) * kPitch;
@@ -137,13 +136,13 @@ void draw_scaled(gsp_t *c)
 
 int start_overlay(gsp_t *c)
 {
-    draw_screen_scale(c, a.init_code);
+    draw_screen_scale(c, a.init_code, c->r[B0 + 2] >> 16);
     return returns(c);
 }
 
 int continue_overlay(gsp_t *c)
 {
-    draw_scaled(c);
+    draw_scaled(c, c->r[B0 + 2] >> 16);
     return returns(c);
 }
 } // namespace
@@ -155,20 +154,19 @@ bool is_screen_scale_overlay(uint32_t address)
                      (address == a.draw_code && entry->fn == continue_overlay));
 }
 
-void draw_screen_scale(gsp_t *c, uint32_t address)
+void draw_screen_scale(gsp_t *c, uint32_t address, unsigned target_row)
 {
     if (address == a.init_code) {
-        capture_screen(c);
+        capture_screen(c, target_row);
         wr_long(c, a.dcode, a.draw_code);
     }
-    draw_scaled(c);
+    draw_scaled(c, target_row);
 }
 
 bool register_screen_scale(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    a = {s("HALT"), s("dtype"), s("gndstat"), s("scrnscl"), s("__blk271#initcode"), s("scrn_scale"),
-         s("dcode_p"), s("IRQSKYE"), s("PRCSLP"), s("DISPLAY::__blk271.lp.wake"), s("SYSCOPY")};
+    screen_scale::bind(s);
     const auto entry = s("scrn_scaleout");
     if (!error.empty()) return false;
     if (!gsp_native_register_entry(entry, scale_out, "scrn_scaleout") ||

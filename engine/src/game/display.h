@@ -18,7 +18,7 @@ bool bind_display_dma(const Symbols &s);
 using DisplayOverlay = bool (*)(gsp_t *);
 DisplayOverlay find_display_overlay(uint32_t address);
 bool is_screen_scale_overlay(uint32_t address);
-void draw_screen_scale(gsp_t *c, uint32_t address);
+void draw_screen_scale(gsp_t *c, uint32_t address, unsigned target_row);
 bool is_dcs_logo_overlay(uint32_t address);
 void draw_dcs_logo(gsp_t *c, uint32_t address);
 bool draw_display_frame(gsp_t *c);

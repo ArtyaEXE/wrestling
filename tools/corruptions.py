@@ -78,7 +78,7 @@ CORR = {
         ('hs blue', '        r[A11] = a.blue;\n    }\n    r[A1] = Inter', '    }\n    r[A1] = Inter', 'draw_each_*_table_entry: the current entry blue'),
         ('hs pin name', '302u << 16', '303u << 16', 'draw_pinspeed_table_entry'),
     ],
-    'engine/src/game/screen_scale.cpp': [
+    'engine/src/machine/reference_screen_scale.cpp': [
         ('scale start', '    r[A0] = 0x160;', '    r[A0] = 0x170;', 'scrn_scaleout'),
         ('scale step', '    r[A0] = gsp_srl(c, r[A5], 3);', '    r[A0] = gsp_srl(c, r[A5], 2);', 'scrn_scaleout'),
         ('scale end', '    gsp_sub(c, r[A5], 0x7000, 0);', '    gsp_sub(c, r[A5], 0x6000, 0);', 'scaled out'),
@@ -2746,10 +2746,10 @@ CORR = {
         ('sss temp speed', 'r[A9] = (4u << 16) - (half_pixels << 15);\n        wr_long(c, ladder.temp_speed, 0);', 'r[A9] = (4u << 16) - (half_pixels << 15);\n        (void)ladder.temp_speed;', 'SET_SCROLL_SPEED: slowing down'),
         ('scroll leaves temporary speed', 'r[A9] = (4u << 16) - (half_pixels << 15);\n        wr_long(c, ladder.temp_speed, 0);', 'r[A9] = (4u << 16) - (half_pixels << 15);\n        wr_long(c, ladder.temp_speed, r[A9]);', 'SET_SCROLL_SPEED: slowing down'),
     ],
-    'engine/src/game/screen_transition.cpp': [
+    'engine/src/machine/reference_pixel_dissolve.cpp': [
         ('dissolve effect first table step', 'c->r[A4] = 16;', 'c->r[A4] = 15;', 'pixel dissolve: initialize both tables'),
         ('dissolve effect table geometry', 'c->r[A5] = 0x2000 - 10 * 16;', 'c->r[A5] = 0x2000 - 9 * 16;', 'pixel dissolve: initialize both tables'),
-        ('dissolve effect second table start', 'kSecondTable = 5 * 256 * 32;', 'kSecondTable = 4 * 256 * 32;', 'pixel dissolve: initialize both tables'),
+        ('dissolve effect second table start', 'dissolve.tables + kSecondTable;\n    init_pixel_array(c);', 'dissolve.tables + kSecondTable - 256 * 32;\n    init_pixel_array(c);', 'pixel dissolve: initialize both tables'),
         ('dissolve effect row count', 'c->r[A2] = 256; c->r[A2]', 'c->r[A2] = 255; c->r[A2]', 'COPY_ARRAY: 256 rows'),
         ('dissolve effect copy second row', '{0u, 0x1000u}', '{0u, 0x0ff0u}', 'COPY_ARRAY: 256 rows'),
         ('dissolve effect copy page', 'c->r[A10] = 0x100000;', 'c->r[A10] = 0x80000;', 'next_copy: a tick'),
@@ -2762,15 +2762,17 @@ CORR = {
         ('dissolve effect strip spacing', 'dissolve_delay(c, 3, dissolve.draw_b)', 'dissolve_delay(c, 2, dissolve.draw_b)', 'DO_NEXT_BLOCK: a block'),
         ('dissolve effect finish delay', 'dissolve_delay(c, 25, dissolve.finish)', 'dissolve_delay(c, 24, dissolve.finish)', 'DO_NEXT_BLOCK: a block'),
         ('dissolve effect restore visible page', 'wr_word(c, dissolve.display, 1);', 'wr_word(c, dissolve.display, 0);', 'DO_NEXT_BLOCK: a block'),
+        ('rtab index', '32u * c->r[A2], table', '16u * c->r[A2], table', 'RANDOMIZE_TABLES: a swap'),
+        ('shuffle upper bound', 'c->r[A2] = 1279', 'c->r[A2] = 1278', 'RANDOMIZE_TABLES: a swap'),
+        ('shuffle cannot pick zero', 'table + 32u * c->r[A0]', 'table + 32u * (c->r[A0] ? c->r[A0] : c->r[A2])', 'RANDOMIZE_TABLES: a swap'),
+        ('shuffle loses displaced entry', 'wr_long(c, c->r[A4], c->r[A14]);', 'wr_long(c, c->r[A4], rd_long(c, c->r[A0]));', 'RANDOMIZE_TABLES: a swap'),
+    ],
+    'engine/src/game/screen_transition.cpp': [
         ('pixel setup prepare halt', 'wr_word(c, pixel.halt, 0);', 'wr_word(c, pixel.halt, 1);', 'SET_UP_PIXEL_WIPE: draw background'),
         ('pixel setup prepare mode', 'wr_word(c, pixel.special, 1);', 'wr_word(c, pixel.special, 0);', 'SET_UP_PIXEL_WIPE: draw background'),
         ('pixel setup prepare bits', 'clear_background_bits(c, pixel.bits);', '(void)pixel.bits;', 'SET_UP_PIXEL_WIPE: draw background'),
         ('pixel setup finish mode', 'wr_word(c, pixel.special, 0);', 'wr_word(c, pixel.special, 1);', 'RESET_FROM_PIXEL_WIPE: enable page flip'),
         ('pixel setup finish flip', 'wr_word(c, pixel.flip, 1);', 'wr_word(c, pixel.flip, 0);', 'RESET_FROM_PIXEL_WIPE: enable page flip'),
-        ('rtab index', '32u * c->r[A2], table', '16u * c->r[A2], table', 'RANDOMIZE_TABLES: a swap'),
-        ('shuffle upper bound', 'c->r[A2] = 1279', 'c->r[A2] = 1278', 'RANDOMIZE_TABLES: a swap'),
-        ('shuffle cannot pick zero', 'table + 32u * c->r[A0]', 'table + 32u * (c->r[A0] ? c->r[A0] : c->r[A2])', 'RANDOMIZE_TABLES: a swap'),
-        ('shuffle loses displaced entry', 'wr_long(c, c->r[A4], c->r[A14]);', 'wr_long(c, c->r[A4], rd_long(c, c->r[A0]));', 'RANDOMIZE_TABLES: a swap'),
         ('initial lines order', '{even_origin, size, odd_origin, size}', '{even_origin, odd_origin, size, size}', 'DO_LINES: a bar'),
         ('line sound', 'play_task_sound(c, 18)', 'play_task_sound(c, 19)', 'DO_LINES: line sound'),
         ('open step sign', 'locals.a11 = 0u - locals.a11;', '(void)locals.a11;', 'OPEN_SCREEN_LINE'),

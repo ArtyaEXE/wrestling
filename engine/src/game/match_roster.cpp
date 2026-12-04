@@ -274,6 +274,13 @@ bool replace_wrestler(gsp_t *c)
     return true;
 }
 
+bool replace_arena_zombie(gsp_t *c, uint32_t fighter)
+{
+    const ActorFrame actor(c, fighter, 1);
+    c->r[A0] = 1;
+    return replace_wrestler(c);
+}
+
 void bind_match_roster(const Symbols &s)
 {
     bind_process_lists(s);

@@ -17,6 +17,8 @@ HOST_ARRAYS = {
     'engine/src/audio/player.cpp': {'t'},
     'engine/src/cmos_settings.cpp': {'lines'},  # The three local strings in cmos_set_message.
     'engine/src/game/camera.cpp': {'live'},
+    # initialize_ring_lines writes the eight sets of geometry endpoints as words.
+    'engine/src/game/confine.cpp': {'lines'},
     # Typed input sequences and their C++ callbacks. Their wake addresses are
     # tracked separately by the callback and process-continuation analysis.
     'engine/src/game/charge_moves.cpp': {'entries'},

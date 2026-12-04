@@ -655,6 +655,19 @@ ProcessWake resume_process_locals(gsp_t *c)
     return {scheduled ? load_process_locals(c, c->r[A13]) : current_process_locals(c), scheduled};
 }
 
+ActorFrame::ActorFrame(gsp_t *c, uint32_t actor, unsigned depth)
+    : cpu(c), owner(Process(c).base), slots(depth)
+{
+    cpu->r[A13] = actor;
+    cpu->r[SP] -= slots * 32;
+}
+
+ActorFrame::~ActorFrame()
+{
+    cpu->r[SP] += slots * 32;
+    cpu->r[A13] = owner;
+}
+
 bool can_spawn_processes(gsp_t *c, uint32_t wake, unsigned count)
 {
     if (wake < eq::sys::ROM || c->fs[0] != 16 || c->fs[1] != 32) return false;
@@ -698,15 +711,14 @@ std::optional<uint32_t> create_child_with_diagnostics(gsp_t *c, uint32_t parent,
     return r[A0]; // The release error handler can return with no slot (zero).
 }
 
-bool try_restart_process(gsp_t *c, uint32_t slot, uint32_t wake, const ProcessLocals &locals)
+bool try_restart_process(gsp_t *c, uint32_t slot, uint32_t id, uint32_t wake, const ProcessLocals &locals)
 {
     if (!slot || wake < eq::sys::ROM || c->fs[0] != 16 || c->fs[1] != 32) return false;
     native::hit(transfer);
     const bool special_slot = slot >= lists.special_start;
     if (special_slot) native::hit(large_stack);
     const auto stack = slot + (special_slot ? P::SPRCSIZ : P::PRCSIZ);
-    store_child_context(c, slot, rd_word(c, slot + P::PROCID),
-                        {wake, locals.a8, locals.a9, locals.a10, locals.a11}, stack, 16);
+    store_child_context(c, slot, id, {wake, locals.a8, locals.a9, locals.a10, locals.a11}, stack, 16);
     return true;
 }
 

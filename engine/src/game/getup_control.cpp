@@ -31,6 +31,21 @@ bool extend_recovery(gsp_t *c)
 }
 template<bool (*Routine)(gsp_t *)>
 int entry(gsp_t *c) { return Routine(c) ? returns(c) : 1; }
+
+template<bool Original>
+uint32_t meter_to_hide(gsp_t *c, uint32_t fighter)
+{
+    const auto observe = [c](uint32_t value) {
+        if constexpr (Original) set_result_flags(c, c->r[A0] = value);
+        return value;
+    };
+    if (!observe(rd_word(c, fighter + P::GETUP_TIME))) { native::hit(idle); return 0; }
+    if (observe(rd_word(c, fighter + P::PLYR_DIZZY))) { native::hit(dizzy); return 0; }
+    const auto address = fighter + P::METER_PROC;
+    const auto meter = observe(Original ? gsp_ld(c, address, 1) : rd_long(c, address));
+    if (!meter) native::hit(absent);
+    return meter;
+}
 }
 
 // Each attack row contains a pointer to the durations by victim and an optional sound routine.
@@ -79,15 +94,7 @@ void bind_getup_time(const Symbols &s)
 bool hide_getup_meter(gsp_t *c)
 {
     auto &r = c->r;
-    r[A0] = rd_word(c,r[A13] + P::GETUP_TIME);
-    set_result_flags(c,r[A0]);
-    if (!r[A0]) { native::hit(idle); return true; }
-    r[A0] = rd_word(c,r[A13] + P::PLYR_DIZZY);
-    set_result_flags(c,r[A0]);
-    if (r[A0]) { native::hit(dizzy); return true; }
-    r[A0] = gsp_ld(c,r[A13] + P::METER_PROC,1);
-    set_result_flags(c,r[A0]);
-    if (!r[A0]) { native::hit(absent); return true; }
+    if (!meter_to_hide<true>(c, r[A13])) return true;
 
     native::hit(transferred);
     for (int reg : {A8,A9,A10}) gsp_push(c,r[reg]);
@@ -99,6 +106,22 @@ bool hide_getup_meter(gsp_t *c)
     set_result_flags(c,r[A7]);
     if (!call_cpp<transfer_process>(c)) return false;
     for (int reg : {A10,A9,A8}) r[reg] = gsp_pop(c);
+    return true;
+}
+
+bool withdraw_wrestler_meter(gsp_t *c, uint32_t fighter, bool original_caller)
+{
+    if (original_caller) return call_cpp<hide_getup_meter>(c);
+    const auto slot = meter_to_hide<false>(c, fighter);
+    if (!slot) return true;
+    auto args = load_process_locals(c, slot);
+    // The transfer replaces A8 through A10 from the saved task and inherits A11.
+    args.a11 = current_process_locals(c).a11;
+    if (!try_restart_process(c, slot, eq::game::GETUP_PID, slide_offscreen, args)) {
+        const ActorFrame actor(c, fighter, 0);
+        return call_cpp<hide_getup_meter>(c);
+    }
+    native::hit(transferred);
     return true;
 }
 

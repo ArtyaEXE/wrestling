@@ -60,8 +60,9 @@ if(TRUE)
     # Generated C and the C++ runtime share the entire gsp_t layout.
     set_property(SOURCE ${WWF_XLAT_SOURCES} APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/machine/cpu/gsp.h")
     add_library(wwf_xgame STATIC ${WWF_XLAT_SOURCES}
-      src/machine/reference_arithmetic.cpp src/machine/reference_collision.cpp)
-    target_include_directories(wwf_xgame PUBLIC src/machine PRIVATE src)
+      src/machine/reference_arithmetic.cpp src/machine/reference_collision.cpp src/machine/reference_bounds.cpp)
+    target_include_directories(wwf_xgame PUBLIC src/machine PRIVATE src "${CMAKE_BINARY_DIR}")
+    set_source_files_properties(src/machine/reference_bounds.cpp PROPERTIES OBJECT_DEPENDS "${WWF_XLAT_DIR}/eq.h")
     if(MSVC)
       target_compile_options(wwf_xgame PRIVATE /wd4102 /wd4065)
     endif()
@@ -238,7 +239,7 @@ target_link_libraries(wwf_runtime PUBLIC SDL2::SDL2)
 add_executable(wwf_engine src/main.cpp)
 set(WWF_STANDALONE_SOURCES
   "${PROJECT_SOURCE_DIR}/src/machine/no_translated_modules.cpp"
-  "${PROJECT_SOURCE_DIR}/src/machine/player_collision.cpp")
+  "${PROJECT_SOURCE_DIR}/src/machine/player_arena.cpp")
 add_executable(wwf_game EXCLUDE_FROM_ALL src/main.cpp ${WWF_STANDALONE_SOURCES})
 target_link_libraries(wwf_game PRIVATE wwf_runtime)
 if(WIN32)

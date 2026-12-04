@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "game/arena_bounds.h"
 #include "xlat/eq.h"
 namespace wwf::game { bool register_confine(const SymbolLookup &,std::string &); }
 
@@ -8,12 +9,12 @@ int check_attached()
     using namespace game;
     namespace P=eq::plyr;
     namespace I=eq::sys;
-    machine::Machine a,b; std::string error;
-    if (!a.init("../../xlat",error) || !b.init("../../xlat",error)) return 2;
+    machine::Machine a,b,task; std::string error;
+    if (!a.init("../../xlat",error) || !b.init("../../xlat",error) || !task.init("../../xlat",error)) return 2;
     const auto initial=a.ram;
     unsigned cases=0,boxes=0,clamps=0;
     for (unsigned mode=0;mode<128;++mode) for (unsigned phase=0;phase<19;++phase) {
-        for (auto *m : {&a,&b}) {
+        for (auto *m : {&a,&b,&task}) {
             m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
             auto &c=m->cpu; auto sym=[&](const char *n){return m->symbol(n);};
             gsp_set_st(&c,mode&1 ? 0xf0000030 : 0x30);
@@ -40,7 +41,13 @@ int check_attached()
             wr_word(&c,frame+I::IANI3X,phase-9); wr_word(&c,frame+I::IANI3Y,0x7ff5);
             wr_word(&c,frame+I::IANI3Z,21); wr_word(&c,frame+I::IANI3ID,0xfff7);
             c.r[SP]=eq::sys::STCKST;
-            if (m==&b && !register_confine(sym,error)) return 2;
+            if (m!=&a && !register_confine(sym,error)) return 2;
+            if (m==&task) {
+                const auto owner = c.r[A13];
+                if (!update_grapple_bounds(&c) || c.r[A13] != owner || c.r[SP] != eq::sys::STCKST)
+                    return 1;
+                continue;
+            }
             const auto entry=sym("final_confine");
             if (!call(&c,entry)) { std::fprintf(stderr,"bounds fault %08x mode %u phase %u\n",c.fault_pc,mode,phase); return m==&a ? 2 : 1; }
             if (m==&b && !gsp_native_find(entry)->calls) return 2;
@@ -54,8 +61,13 @@ int check_attached()
         if (!machine_comparison::same(a,b)) {
             std::fprintf(stderr,"bounds mode %u phase %u ST %08x/%08x\n",mode,phase,gsp_get_st(&a.cpu),gsp_get_st(&b.cpu)); return 1;
         }
+        // Only the original caller consumes the scratch outputs and flags.
+        if (!machine_comparison::same(a,task,256,UINT32_MAX,0)) {
+            std::fprintf(stderr,"scheduled bounds mode %u phase %u\n",mode,phase);
+            return 1;
+        }
         ++cases;
     }
-    std::printf("%u attached-wrestler passes matched, %u boxes rebuilt, %u blocked directions\n",cases,boxes,clamps);
+    std::printf("%u attached-wrestler passes matched through both paths, %u boxes rebuilt, %u blocked directions\n",cases,boxes,clamps);
     return boxes && clamps ? 0 : 2;
 }

@@ -597,7 +597,7 @@ int before_sleep(gsp_t *c)
     rebuild_collision_box(c, Process(c).base);
     {
         const Frame f(c);
-        update_wrestler_bounds(c, Process(c).base);
+        if (!update_wrestler_bounds(c, Process(c).base)) return 1;
     }
     if (c->stop) return 1;
     // confined twice a tick: the second's blocked directions get the first's too (the original's fix)
@@ -639,7 +639,7 @@ void after_sleep(gsp_t *c)
     rebuild_collision_box(c, Process(c).base);
     {
         const Frame f(c);
-        update_wrestler_bounds(c, Process(c).base);
+        if (!update_wrestler_bounds(c, Process(c).base)) return;
     }
     if (c->stop) return;
     set_field(c, P::CAN_MOVE_TEMP, field(c, P::CAN_MOVE_DIR));
@@ -751,9 +751,10 @@ int tick(gsp_t *c)
 bool refresh_round_wrestler(gsp_t *c)
 {
     // The second pass has to update all opponents and hitboxes after both teams have been placed.
-    for (auto action : {calc_closest, set_collision_boxes, confine_wrestler, update_positions,
+    const auto confine = +[](gsp_t *cpu) { confine_wrestler(cpu); };
+    for (auto action : {calc_closest, set_collision_boxes, confine, update_positions,
                         update_joystat, count_button_presses, wrestler_veladd, wrestler_friction,
-                        set_collision_boxes, confine_wrestler, calc_closest, move_wrestler}) {
+                        set_collision_boxes, confine, calc_closest, move_wrestler}) {
         const Frame f(c);
         action(c);
         if (c->stop) return false;

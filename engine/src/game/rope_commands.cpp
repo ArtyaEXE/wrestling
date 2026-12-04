@@ -2,6 +2,7 @@
 #include "game/integer_math.h"
 #include "game/ropes.h"
 #include "game/mproc.h"
+#include "game/sound_effects.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -73,13 +74,34 @@ bool try_bounce_side_rope(gsp_t *c, uint32_t bank)
     if (script == commands.single_spring || script == commands.double_spring) return false;
 
     const auto rope = load_process_locals(c, slot);
-    if (!try_restart_process(c, slot, commands.wake, rope)) return false;
+    if (!try_restart_process(c, slot, rd_word(c, slot + P::PROCID), commands.wake, rope)) return false;
     wr_long(c, slot + P::PDATA, script);
     // The original restores A10 but leaves the other three rope locals in the caller.
     publish_process_locals(c, {rope.a8, rope.a9, current_process_locals(c).a10, rope.a11});
     native::hit(started);
     native::hit(direct_side_bounce);
     return true;
+}
+
+ArenaRopeBounce bounce_arena_rope(gsp_t *c, uint32_t bank, uint32_t blocked_directions,
+                                 bool holding, bool original_caller)
+{
+    auto &r = c->r;
+    const auto a0 = r[A0], a5 = r[A5];
+    const uint32_t saved = holding ? 64 : 0;
+    r[A7] = blocked_directions;
+    // The board and diagnostic trap can observe the saved arguments' depth.
+    r[SP] -= saved;
+    const bool direct = !original_caller && c->running_slice == GSP_DIRECT_TASK && r[A3] != 0x211 &&
+                        try_bounce_side_rope(c, bank);
+    const bool moved = direct || call_cpp<send_rope_command>(c, {{A0, bank}, {A2, 1}, {A1, G::ROPE_BOUNCEIO}});
+    const bool ok = moved && play_fixed_sound(c, 0x3C);
+    r[SP] += saved;
+    if (holding) {
+        r[A0] = a0;
+        r[A5] = a5;
+    }
+    return {r[A7], ok};
 }
 
 bool shake_all_ropes(gsp_t *c)

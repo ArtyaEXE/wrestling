@@ -190,6 +190,17 @@ bool play_block_woosh(gsp_t *c)
 
 bool play_sound_effect(gsp_t *c) { return play_effect(c, c->r[A3]); }
 
+bool play_fixed_sound(gsp_t *c, uint32_t sound)
+{
+    const auto diagnostic = c->r[A3];
+    if (diagnostic == 0x211) return call_cpp<play_sound_effect>(c, {{A0, sound}});
+    // Board writes observe the original call depth. Only the diagnostic trap
+    // can inspect the return slot itself.
+    const Frame frame(c);
+    c->r[A0] = sound;
+    return play_effect(c, diagnostic);
+}
+
 bool play_sound_from_input_task(gsp_t *c, uint32_t sound)
 {
     // Keep the original call frame when the diagnostic trap can observe it.

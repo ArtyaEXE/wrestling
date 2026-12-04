@@ -26,12 +26,23 @@ struct ProcessWake {
     bool scheduled;
 };
 ProcessWake resume_process_locals(gsp_t *c);
+// Invoke the remaining effect routines with their actor and diagnostic call depth.
+struct ActorFrame {
+    ActorFrame(gsp_t *c, uint32_t actor, unsigned slots);
+    ~ActorFrame();
+    ActorFrame(const ActorFrame &) = delete;
+    ActorFrame &operator=(const ActorFrame &) = delete;
+private:
+    gsp_t *cpu;
+    uint32_t owner;
+    unsigned slots;
+};
 bool can_spawn_processes(gsp_t *c, uint32_t wake, unsigned count);
 std::optional<uint32_t> spawn_process(gsp_t *c, uint32_t parent, uint32_t id, uint32_t wake,
                                       const ProcessLocals &locals);
 std::optional<uint32_t> create_child_with_diagnostics(gsp_t *c, uint32_t parent, uint32_t id, uint32_t wake,
                                                       const ProcessLocals &locals, unsigned saved_slots);
-bool try_restart_process(gsp_t *c, uint32_t slot, uint32_t wake, const ProcessLocals &locals);
+bool try_restart_process(gsp_t *c, uint32_t slot, uint32_t id, uint32_t wake, const ProcessLocals &locals);
 void remove_processes_by_id(gsp_t *c, uint32_t parent, uint32_t id);
 void continue_after_task_yield(gsp_t *c);
 bool owns_process_frame(gsp_t *c);

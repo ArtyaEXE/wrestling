@@ -1,5 +1,6 @@
 // WRESTLE.ASM, from the first match tick through the game process's RETP.
 #include "game/crowd_tracks.h"
+#include "game/arena_bounds.h"
 #include "game/match_flow.h"
 #include "game/background.h"
 #include "game/mproc.h"
@@ -27,7 +28,7 @@ native::Probe ticking("game loop: tick"), background("game loop: BGND_UD1"), aud
 int tick(gsp_t *c)
 {
     hit(ticking);
-    if (!call_cpp<check_collisions>(c) || !call_cpp<confine_attached_wrestlers>(c) ||
+    if (!call_cpp<check_collisions>(c) || !update_grapple_bounds(c) ||
         !call_cpp<layout_wrestler_sprites>(c)) return 1;
 
     auto remaining = rd_word(c, match.bg_count);

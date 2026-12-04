@@ -9,23 +9,25 @@ using namespace game;
 
 int check_transfer()
 {
-    machine::Machine original, port;
+    machine::Machine original, port, task;
     std::string error;
-    if (!original.init("../../xlat",error) || !port.init("../../xlat",error) ||
-        !original.load_state("ladder.state") || !port.load_state("ladder.state")) return 2;
+    if (!original.init("../../xlat",error) || !port.init("../../xlat",error) || !task.init("../../xlat",error) ||
+        !original.load_state("ladder.state") || !port.load_state("ladder.state") ||
+        !task.load_state("ladder.state")) return 2;
     const auto baseline = original.ram;
     unsigned cases = 0, transfers = 0, extensions = 0;
     for (auto name : {"ditch_getup_meter","ditch_getup_meter_a9","inc_getup_time"}) {
+        const bool hide_other = std::string(name)=="ditch_getup_meter_a9";
+        const bool extend = std::string(name)=="inc_getup_time";
         for (uint32_t time : {0u,1u,19u,20u,21u,120u,0x7fffu,0x8000u,0xffffu})
             for (unsigned mode = 0; mode < 32; ++mode) {
-                for (auto *m : {&original,&port}) {
+                for (auto *m : {&original,&port,&task}) {
+                    if (m==&task && extend) continue;
                     m->ram = baseline; gsp_ram = m->ram.data(); gsp_native_clear();
                     auto &c = m->cpu;
                     auto sym = [&](const char *n){ return m->symbol(n); };
                     auto own = sym("SPRCSTR"), other = own + eq::mproc::SPRCSIZ;
                     auto target = mode&1 ? sym("PRCSTR") : other + eq::mproc::SPRCSIZ;
-                    const bool hide_other = std::string(name)=="ditch_getup_meter_a9";
-                    const bool extend = std::string(name)=="inc_getup_time";
                     const auto wrestler = hide_other ? other : own;
                     gsp_set_st(&c,(mode&2 ? 0x30u : 0x10u) | (mode&16 ? 0xf0000000u : 0));
                     for (unsigned i=0; i<32; ++i) c.r[i]=0x91268400u+i;
@@ -37,7 +39,11 @@ int check_transfer()
                     for (unsigned i=0;i<3;++i) wr_long(&c,target+eq::mproc::PA8-i*32,0x92103020u+32*i);
                     wr_long(&c,target+eq::mproc::PWAKE,sym("SUCIDE"));
                     const auto entry=sym(name);
-                    if (m==&port && !register_getup_control(sym,error)) return 2;
+                    if (m!=&original && !register_getup_control(sym,error)) return 2;
+                    if (m==&task) {
+                        if (!withdraw_wrestler_meter(&c,wrestler,false)) return 1;
+                        continue;
+                    }
                     if (!call(&c,entry)) return m==&original ? 2 : 1;
                     if (m==&port && !gsp_native_find(entry)->calls) return 2;
                     if (m==&original) {
@@ -50,6 +56,12 @@ int check_transfer()
                 if (!machine_comparison::same(original,port)) {
                     std::fprintf(stderr,"%s time %u mode %u ST %08x/%08x\n",name,time,mode,
                                  gsp_get_st(&original.cpu),gsp_get_st(&port.cpu)); return 1;
+                }
+                constexpr auto persistent = (1u << A8) | (1u << A9) | (1u << A10) | (1u << A11) |
+                                            (1u << A12) | (1u << A13) | (1u << SP);
+                if (!extend && !machine_comparison::same(original,task,256,~persistent,0)) {
+                    std::fprintf(stderr,"scheduled getup meter %s time %u mode %u\n",name,time,mode);
+                    return 1;
                 }
                 ++cases;
             }

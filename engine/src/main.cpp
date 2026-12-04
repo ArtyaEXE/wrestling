@@ -45,7 +45,7 @@ struct Options {
     std::string compare_trace_path;
     long squeeze_at = -1;    // --squeeze FRAME N: from FRAME on, N CPU instructions per frame (test aid)
     int32_t squeeze_insns = 0;
-    std::string report_path;   // --report FILE: native runs and branch coverage at the end (headless)
+    std::string report_path;   // --report FILE: native runs and branch coverage at the end
     std::string original_blocks_path;
     std::string sync_calls_path;
     std::string gameplay_blocks_path;
@@ -194,6 +194,18 @@ bool parse_args(int argc, char **argv, Options &o)
         }
     }
     return true;
+}
+
+bool write_native_report(const std::string &path, const std::string &report)
+{
+    if (path.empty()) return true;
+    FILE *file = std::fopen(path.c_str(), "w");
+    if (file) {
+        const bool written = std::fputs(report.c_str(), file) >= 0;
+        if (std::fclose(file) == 0 && written) return true;
+    }
+    std::fprintf(stderr, "cannot write %s\n", path.c_str());
+    return false;
 }
 
 bool save_bmp(const std::string &path, const uint32_t *argb)
@@ -479,15 +491,7 @@ int run_headless(const Options &o, wwf::Core &core)
         std::fputs(core.blit_features().c_str(), bf);
         std::fclose(bf);
     }
-    if (!o.report_path.empty()) {
-        FILE *rf = std::fopen(o.report_path.c_str(), "w");
-        if (!rf) {
-            std::fprintf(stderr, "cannot write %s\n", o.report_path.c_str());
-            return 1;
-        }
-        std::fputs(report.c_str(), rf);
-        std::fclose(rf);
-    }
+    if (!write_native_report(o.report_path, report)) return 1;
     if (o.expect_gamestate != -9999 && core.game_state() != o.expect_gamestate) {
         std::fprintf(stderr, "expected GAMSTATE %d\n", o.expect_gamestate);
         return 1;
@@ -582,7 +586,6 @@ int run_window(const Options &o, wwf::Core &core)
     const double wall = static_cast<double>(SDL_GetPerformanceCounter() - start) / freq;
     std::printf("ran %.1f s: %ld game frames (%.2f per second, arcade %.2f), %ld shown, game logic %.3f ms per frame\n",
                 wall, steps, steps / wall, wwf::kArcadeHz, shown, steps ? step_time * 1000.0 / steps : 0.0);
-    std::printf("%s", core.native_report().c_str());
     if (dev) {
         audio.report();
         SDL_CloseAudioDevice(dev);
@@ -608,7 +611,21 @@ int main(int argc, char **argv)
             std::fprintf(stderr, "%s\n", err.c_str());
             return 1;
         }
-        rc = o.headless_frames >= 0 ? run_headless(o, core) : run_window(o, core);
+        if (o.headless_frames >= 0) {
+            rc = run_headless(o, core);
+        } else {
+            if (!o.sync_calls_path.empty()) core.enable_sync_call_profile();
+            rc = run_window(o, core);
+            if (!o.sync_calls_path.empty() && !core.write_sync_call_profile(o.sync_calls_path)) {
+                std::fprintf(stderr, "cannot write synchronous call profile to %s\n", o.sync_calls_path.c_str());
+                rc = 1;
+            }
+            auto report = "GAMSTATE " + std::to_string(core.game_state()) + ", frames " +
+                          std::to_string(core.frame_count()) + "\n" + core.native_report();
+            if (!core.error().empty()) report += core.error() + "\n";
+            std::printf("%s", report.c_str());
+            if (!write_native_report(o.report_path, report)) rc = 1;
+        }
     }  // the core saves the CMOS here
     if (o.headless_frames < 0) SDL_Quit();
     return rc;

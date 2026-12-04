@@ -135,7 +135,7 @@ bool resolve_wrestler_strike(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
     const auto [attacker, victim] = actors;
-    // The remaining reaction callbacks still take their actors through the old entry convention.
+    // Publish the pair for animation, sound and diagnostic callbacks using the old convention.
     r[A10] = attacker;
     r[A13] = victim;
     r[A14] = rd_word(c, attacker + P::ATTACK_MODE);
@@ -164,8 +164,6 @@ bool resolve_wrestler_strike(gsp_t *c, StrikeActors actors)
     publish_strike_effects(c, effects);
     if (!reacted) return false;
 
-    // Legacy reactions can temporarily exchange the fighters. Capture the returned pair for the health call.
-    const StrikeActors result_actors{r[A10], r[A13]};
     const auto pending = c->fs[0] != 16 ? rd_word(c, a.pending) :
         c->fe[0] ? gsp_sext(effects.damage, 16) : effects.damage;
     r[A0] = pending;
@@ -176,22 +174,22 @@ bool resolve_wrestler_strike(gsp_t *c, StrikeActors actors)
         if ((c->n ^ c->v) || c->z) {
             r[A14] = rd_word(c, a.any_hits);
             if (!r[A14]) {
-                r[A14] = rd_word(c, result_actors.victim + P::PLYRMODE);
+                r[A14] = rd_word(c, victim + P::PLYRMODE);
                 if (gsp_sub(c, r[A14], P::MODE_BLOCK, 0)) {
                     save_register(c, pending);
-                    if (!first_hit_award(c, result_actors)) return false;
+                    if (!first_hit_award(c, actors)) return false;
                     delta = restore_register(c);
                 }
             }
         }
         set_result_flags(c, delta);
-        if (!apply_strike_health(c, rd_word(c, result_actors.victim + P::PLYRNUM), result_actors.attacker, delta))
+        if (!apply_strike_health(c, rd_word(c, victim + P::PLYRNUM), attacker, delta))
             return false;
     }
     const auto movement = c->fs[0] != 16 ? rd_word(c, a.move_dir) :
         c->fe[0] ? gsp_sext(effects.movement, 16) : effects.movement;
     set_result_flags(c, r[A0] = movement);
-    wr_word(c, result_actors.victim + P::MOVE_DIR, movement);
+    wr_word(c, victim + P::MOVE_DIR, movement);
     return true;
 }
 

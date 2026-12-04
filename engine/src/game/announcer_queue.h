@@ -2,9 +2,11 @@
 #include "game/game.h"
 
 namespace wwf::game {
+struct StrikeActors;
 enum class MoveComment { face_hit, mid_hit, drop_kick, average, special, thrown_out, other_average, nasty, setup, miss, miss_yoko, count };
 void bind_move_comments(const Symbols &s);
 bool request_move_comment(gsp_t *c, MoveComment kind);
+bool request_strike_comment(gsp_t *c, MoveComment kind, StrikeActors actors);
 template<MoveComment kind> bool move_comment(gsp_t *c) { return request_move_comment(c, kind); }
 bool announce_animation_move(gsp_t *c);
 void bind_reversal_voice(const Symbols &s);

@@ -94,6 +94,11 @@ int check_resolution()
                  flykick_below_limit, flykick_at_limit, flykick_blocked, lex_flykick, spin_low, spin_high, jump_high,
                  clothesline, boot_airborne, boot_standing, bigknee, bigstomp_high, bigstomp_combo, bigelbow_low,
                  bigelbow_high, shawn_kick, shawn_knockdown, hammer, flyelbow, guarded_flyelbow,
+                 forced_hold, forced_hold_blocked, grounded_hold, unready_hold, timed_head_grab, protected_head_grab,
+                 toss_safe, toss_down_away, toss_down_toward, toss_away_only, toss_down_only,
+                 buzzer, buzzer_blocked, buzzer_last_point, headbutt, headbutt_lift, headbutt_stay, boxing_punch,
+                 backhand_low, backhand_high, ear_slap, knee, head_knees, urn_high, tomb_ground, slash_down, slash_up,
+                 slash_dead, haymaker,
                  high_attack_cases };
     // The recovery table ends at 47. The optional long for attack 53, 54 or 55
     // would be non-code. Exercise the actual hit dispatch and observe the GETUP entry.
@@ -103,7 +108,7 @@ int check_resolution()
     constexpr int count = high_attack_cases + mode_count * (sizeof(high_attacks) / sizeof(high_attacks[0]));
     unsigned cases = 0;
     for (bool direct : {false, true})
-    for (unsigned side : {0u, 1u}) for (unsigned id : {0u, 2u, 3u, 5u, 8u}) for (int t = 0; t < count; ++t) {
+    for (unsigned side : {0u, 1u}) for (unsigned id : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 8u}) for (int t = 0; t < count; ++t) {
         const bool legacy_elbow = t == flyelbow || t == guarded_flyelbow;
         if (direct && legacy_elbow) continue;
         Observation observations[2];
@@ -278,6 +283,65 @@ int check_resolution()
                 wr_long(&c, attacker + P::OBJ_ZVEL, 0x40000);
                 break;
             case hammer: attack = P::AMODE_HAMMER; break;
+            case forced_hold: case forced_hold_blocked:
+                attack = P::AMODE_PUPPET;
+                if (t == forced_hold_blocked) mode = P::MODE_BLOCK;
+                break;
+            case grounded_hold: case unready_hold:
+                attack = P::AMODE_PUPPET2;
+                mode = P::MODE_ONGROUND;
+                wr_word(&c, victim + P::GETUP_TIME, t == grounded_hold ? 40 : 0);
+                break;
+            case timed_head_grab: case protected_head_grab:
+                attack = P::AMODE_PUPPET_HDGRAB;
+                mode = P::MODE_BLOCK;
+                wr_word(&c, victim + P::SAFE_TIME, t == protected_head_grab ? 10 : 0);
+                break;
+            case toss_safe: case toss_down_away: case toss_down_toward: case toss_away_only: case toss_down_only: {
+                namespace G = eq::game;
+                attack = P::AMODE_PUPPET_TOSS;
+                mode = P::MODE_BLOCK;
+                const auto toward = side ? G::MOVE_RIGHT : G::MOVE_LEFT, away = toward ^ (G::MOVE_LEFT | G::MOVE_RIGHT);
+                const auto direction = t == toss_down_toward ? toward : t == toss_down_only ? 0u : away;
+                wr_word(&c, victim + P::NEW_FACING_DIR, toward);
+                wr_word(&c, victim + P::STICK_VAL_CUR, direction | (t == toss_away_only ? 0u : G::MOVE_DOWN));
+                wr_word(&c, victim + P::SAFE_TIME, t == toss_safe ? 10 : 0);
+                break;
+            }
+            case buzzer: case buzzer_blocked: case buzzer_last_point:
+                attack = P::AMODE_BUZZ;
+                if (t == buzzer_blocked) mode = P::MODE_BLOCK;
+                if (t == buzzer_last_point)
+                    wr_word(&c, sym("life_data") + L::PLT_SIZE * (1 - side) + L::PLT_LIFE, 1);
+                break;
+            case headbutt: attack = P::AMODE_HDBUTT; break;
+            case headbutt_lift: attack = P::AMODE_HDBUTT2; break;
+            case headbutt_stay:
+                attack = P::AMODE_HDBUTT_STAY;
+                wr_long(&c, victim + P::OBJ_XVEL, 0x30000);
+                break;
+            case boxing_punch: attack = P::AMODE_BOXPUNCH; break;
+            case backhand_low: case backhand_high:
+                attack = P::AMODE_BACKHAND;
+                wr_word(&c, victim + P::OBJ_YPOSINT, t == backhand_low ? 22 : 23);
+                break;
+            case ear_slap: attack = P::AMODE_EARSLAP; break;
+            case knee:
+                attack = P::AMODE_KNEE;
+                wr_long(&c, attacker + P::OBJ_XVEL, side ? 0x80000u : 0xfff80000u);
+                break;
+            case head_knees: attack = P::AMODE_HEADKNEES; break;
+            case urn_high:
+                attack = P::AMODE_HDBUTT3;
+                wr_word(&c, victim + P::OBJ_YPOSINT, 23);
+                break;
+            case tomb_ground: attack = P::AMODE_TOMB; mode = P::MODE_ONGROUND; break;
+            case slash_down: case slash_up: case slash_dead:
+                attack = t == slash_up ? P::AMODE_HEADUSLASH : P::AMODE_HEADDSLASH;
+                if (t == slash_dead)
+                    wr_word(&c, sym("life_data") + L::PLT_SIZE * (1 - side) + L::PLT_LIFE, 0);
+                break;
+            case haymaker: attack = P::AMODE_HAYMAKER; break;
             case last_point_push: case last_point_gutpush:
                 attack = t == last_point_push ? P::AMODE_PUSH : P::AMODE_GUTPUSH;
                 wr_word(&c, sym("life_data") + L::PLT_SIZE * (1-side) + L::PLT_LIFE, 1);
@@ -295,7 +359,9 @@ int check_resolution()
             case ordinary_risk: risk = 9; break;
             case taunt: risk = 0x8100; break;
             }
-            wr_word(&c, attacker + P::ANIMODE, eq::anim::MODE_CHECKHIT);
+            const bool try_hold = t >= forced_hold && t <= toss_down_only;
+            wr_word(&c, attacker + P::ANIMODE, eq::anim::MODE_CHECKHIT | (try_hold ? eq::anim::MODE_STATUS : 0));
+            wr_word(&c, attacker + P::HITBLOCKER, try_hold);
             wr_word(&c, attacker + P::RISK, risk);
             if (t >= high_attack_cases) {
                 attack = high_attacks[(t - high_attack_cases) / mode_count];
@@ -363,6 +429,24 @@ int check_resolution()
                 return port ? 1 : 2;
             }
             if (legacy_elbow) continue;
+            if (try_hold || t == buzzer || t == buzzer_blocked) {
+                const bool linked = t == forced_hold || t == grounded_hold || t == timed_head_grab ||
+                    t == toss_down_toward || t == toss_away_only || t == toss_down_only || t == buzzer;
+                const auto stamp = rd_word(&c, victim + P::HEAD_GRAB_TIME);
+                if (rd_long(&c, attacker + P::ATTACH_PROC) != (linked ? victim : 0) ||
+                    rd_long(&c, victim + P::ATTACH_PROC) != (linked ? attacker : 0) ||
+                    (t == unready_hold && (rd_word(&c, attacker + P::ANIMODE) & eq::anim::MODE_STATUS)) ||
+                    (t == grounded_hold && rd_word(&c, victim + P::GETUP_TIME)) ||
+                    (t == timed_head_grab && (stamp != (clock & 0xffff) || rd_word(&c, attacker + P::HITBLOCKER)))) {
+                    std::fprintf(stderr, "hold outcomes changed in trial %d candidate %u side %u wrestler %u\n", t, port, side, id);
+                    return port ? 1 : 2;
+                }
+            }
+            if (t == headbutt_stay &&
+                (rd_word(&c, victim + P::DELAY_METER) != 6 * 60 || rd_long(&c, victim + P::OBJ_XVEL))) {
+                std::fprintf(stderr, "standing headbutt changed in trial %d candidate %u\n", t, port);
+                return port ? 1 : 2;
+            }
             const bool yoko_rejects_with_meter = t == run_meter && id == eq::sound_h::W_YOKO;
             if (((t == run_meter && !yoko_rejects_with_meter) || t == withdraw_victim_meter) &&
                 (rd_long(&c, meter + eq::mproc::PWAKE) != sym("slide_offscr") ||

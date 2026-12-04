@@ -310,28 +310,20 @@ void mark_attack_contact(gsp_t *c, StrikeActors actors)
 
 enum class ContactScan { next_target, stop_scan, fault };
 
-struct ContactStep {
-    ContactScan scan;
-    uint32_t attacker;
-};
-
-ContactStep check_attack_contact(gsp_t *c, const AttackBox &box, StrikeActors actors)
+ContactScan check_attack_contact(gsp_t *c, const AttackBox &box, StrikeActors actors)
 {
-    auto attacker = actors.attacker;
     {
         const Pushed keep(c, {A4, A5});
         const Frame frame(c);
         if (allows_attack_contact(c, box, actors)) {
             mark_attack_contact(c, actors);
-            if (!call_cpp<resolve_wrestler_strike>(c, {}, 1, actors)) return {ContactScan::fault, attacker};
-            // The remaining legacy reactions can return a different fighter in A10.
-            attacker = c->r[A10];
+            if (!call_cpp<resolve_wrestler_strike>(c, {}, 1, actors)) return ContactScan::fault;
         }
     }
-    // The original samples the returned attacker's mode even after a target was filtered out.
-    const auto mode = rd_word(c, attacker + P::ANIMODE);
+    // The original samples the attacker's mode even after a target was filtered out.
+    const auto mode = rd_word(c, actors.attacker + P::ANIMODE);
     c->r[A0] = mode;
-    return {mode & N::MODE_STATUS ? ContactScan::stop_scan : ContactScan::next_target, attacker};
+    return mode & N::MODE_STATUS ? ContactScan::stop_scan : ContactScan::next_target;
 }
 
 }  // namespace
@@ -352,7 +344,7 @@ bool check_collisions(gsp_t *c)
     for (uint32_t visited = 0; visited < G::NUM_WRES; ++visited) {
         const auto index = odd ? G::NUM_WRES - 1 - visited : visited;
         const auto slot = A.process_ptrs + 32 * index;
-        auto attacker = rd_long(c, slot);
+        const auto attacker = rd_long(c, slot);
         // Preserve the cursor for callbacks and for the task's outgoing compatibility state.
         r[A4] = odd ? slot : slot + 32;
         r[A5] = G::NUM_WRES - visited;
@@ -374,10 +366,9 @@ bool check_collisions(gsp_t *c)
             r[A5] = G::NUM_WRES - target;
             r[A13] = victim;
             if (!victim || victim == attacker) continue;
-            const auto step = check_attack_contact(c, box, {attacker, victim});
-            if (step.scan == ContactScan::fault) return false;
-            if (step.scan == ContactScan::stop_scan) return true;
-            attacker = step.attacker;
+            const auto result = check_attack_contact(c, box, {attacker, victim});
+            if (result == ContactScan::fault) return false;
+            if (result == ContactScan::stop_scan) return true;
         }
     }
     r[A5] = 0;

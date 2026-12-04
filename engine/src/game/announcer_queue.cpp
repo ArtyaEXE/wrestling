@@ -7,6 +7,7 @@
 #include "game/announcer_queue.h"
 #include "game/mproc.h"
 #include "game/lifebar.h"
+#include "game/wrestler_hit.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -227,6 +228,22 @@ void bind_move_comments(const Symbols &s)
 bool request_move_comment(gsp_t *c, MoveComment kind)
 {
     return create_comment(c, events[static_cast<unsigned>(kind)]);
+}
+
+bool request_strike_comment(gsp_t *c, MoveComment kind, StrikeActors actors)
+{
+    const auto &event = events[static_cast<unsigned>(kind)];
+    const auto speaker = event.speaker == A10 ? actors.attacker : actors.victim;
+    const auto current = current_process_locals(c);
+    const auto wrestler = event.speaker >= 0 ? rd_word(c, speaker + eq::plyr::WRESTLERNUM) : current.a9;
+    const ProcessLocals args{current.a8, wrestler, actors.attacker, current.a11};
+    if (c->running_slice == GSP_DIRECT_TASK && spawn_process(c, actors.victim, eq::game::SOUND_PID, event.start, args)) {
+        c->r[A9] = wrestler;
+        return true;
+    }
+    const ActorFrame parent(c, actors.victim, 0);
+    c->r[A9] = wrestler;
+    return create(c, eq::game::SOUND_PID, event.start, actors.attacker);
 }
 
 bool announce_animation_move(gsp_t *c)

@@ -435,10 +435,11 @@ bool attach_move_puppet(gsp_t *c)
 {
     return with_saved_move_owner(c, [&] {
         auto &r = c->r;
-        r[A10] = r[A13];
-        set_result_flags(c, r[A13] = r[A14]);
+        const StrikeActors actors{r[A13], r[A14]};
+        r[A10] = actors.attacker;
+        set_result_flags(c, r[A13] = actors.victim);
         hit(p_call);
-        return call_cpp<react_puppet_even_if_dead>(c);
+        return call_cpp<attach_strike_puppet>(c, {}, 1, actors);
     });
 }
 

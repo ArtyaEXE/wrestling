@@ -26,11 +26,11 @@ int check_rules()
     std::string error;
     if (!original.init("../../xlat",error) || !port.init("../../xlat",error)) return 2;
     const auto blank = original.ram;
-    unsigned hits = 0, rejected = 0, object_hits = 0, projectile_hits = 0, cases = 0;
+    unsigned hits = 0, rejected = 0, object_hits = 0, projectile_hits = 0, warnings = 0, knockouts = 0, cases = 0;
     enum Rule { normal, pinned, pinning, ropes, combo, combo_target, puppet, puppet2, objects,
-                projectile_wrestler, projectile_holding };
+                projectile_wrestler, projectile_holding, projectile_wounded };
     for (auto rule : {normal,pinned,pinning,ropes,combo,combo_target,puppet,puppet2,objects,
-                      projectile_wrestler,projectile_holding})
+                      projectile_wrestler,projectile_holding,projectile_wounded})
         for (unsigned i=0; i<24; ++i) {
             for (auto *m : {&original,&port}) {
                 m->ram = blank;
@@ -39,8 +39,11 @@ int check_rules()
                 auto &c = m->cpu;
                 auto sym = [&](const char *s) { return m->symbol(s); };
                 const auto me=sym("SPRCSTR"), other=me+eq::mproc::SPRCSIZ, roster=sym("process_ptrs");
-                const bool projectile_contact = rule == projectile_wrestler || rule == projectile_holding;
+                const bool projectile_contact = rule >= projectile_wrestler;
                 const auto held = other + 2 * eq::mproc::SPRCSIZ;
+                const auto id = i % 3;
+                const bool blocking = id == 2 && (rule != projectile_wounded || (i & 4));
+                const auto starting_life = rule != projectile_wounded ? L::LIFE_MAX : (i & 8) ? 31u : 1u;
                 gsp_set_st(&c,0x30);
                 c.r[SP]=eq::sys::STCKST;
                 c.r[A13]=sym("ACTIVE");
@@ -65,7 +68,7 @@ int check_rules()
                     wr_long(&c, me, other);
                     wr_long(&c, other, projectile);
                     wr_long(&c, projectile, 0);
-                    const auto side = (i / 3) % 3, id = i % 3;
+                    const auto side = (i / 3) % 3;
                     const bool mirrored = (i & 2) != 0;
                     const unsigned gap = i % 4 == 0;
                     constexpr const char *lists[] = {"plyr1_objlist", "plyr2_objlist", "neutral_objlist"};
@@ -82,19 +85,21 @@ int check_rules()
                     wr_word(&c, projectile + S::SP_DEPTH, 6);
                     wr_long(&c, sym("PCNT"), 0x12345);
                     wr_long(&c, sym("speed_adjustment"), 1u << 16);
+                    if (rule == projectile_wounded) wr_word(&c, sym("PSTATUS"), 1);
                     wr_long(&c, roster, me);
-                    wr_long(&c, roster + 32 * (1 + i % (eq::game::NUM_WRES - 1)), other);
+                    const auto slot = rule == projectile_wounded ? 1u : 1 + i % (eq::game::NUM_WRES - 1);
+                    wr_long(&c, roster + 32 * slot, other);
                     wr_word(&c, me + P::ANIMODE, N::MODE_NOCOLLIS);
                     wr_word(&c, other + P::PLYRNUM, 1);
                     wr_word(&c, other + P::PLYR_SIDE, 1);
-                    wr_word(&c, other + P::PLYRMODE, id == 2 ? P::MODE_BLOCK : P::MODE_NORMAL);
+                    wr_word(&c, other + P::PLYRMODE, blocking ? P::MODE_BLOCK : P::MODE_NORMAL);
                     wr_word(&c, other + P::OBJ_COLLX1, 25);
                     wr_word(&c, other + P::OBJ_COLLX2, 35);
                     wr_word(&c, other + P::OBJ_COLLY1, 2);
                     wr_word(&c, other + P::OBJ_COLLY2, 12);
                     wr_word(&c, other + P::OBJ_COLLZ1, 7);
                     wr_word(&c, other + P::OBJ_COLLZ2, 12);
-                    wr_word(&c, sym("life_data") + L::PLT_SIZE + L::PLT_LIFE, L::LIFE_MAX);
+                    wr_word(&c, sym("life_data") + L::PLT_SIZE + L::PLT_LIFE, starting_life);
                     if (rule == projectile_holding) {
                         wr_long(&c, other + P::ATTACH_PROC, held);
                         wr_long(&c, held + P::ATTACH_PROC, other);
@@ -158,10 +163,15 @@ int check_rules()
                     } else if (projectile_contact) {
                         const bool accepted = i % 4 != 0;
                         const bool contacted = rd_long(&c, me + P::LAST_HIT_TIME) == 0x12345;
-                        if (contacted != accepted || (i % 3 == 2 && rd_word(&c, me + P::USR_VAR2) != (accepted ? 8u : 0u))) {
+                        if (contacted != accepted || (id == 2 && rd_word(&c, me + P::USR_VAR2) != (accepted && blocking ? 8u : 0u))) {
                             std::fprintf(stderr,"original projectile contact sample %u gave hit %d and blocked depth %u\n",
                                          i, contacted, rd_word(&c, me + P::USR_VAR2));
                             return 2;
+                        }
+                        if (rule == projectile_wounded && accepted && id != 0 && !blocking) {
+                            const auto life = rd_word(&c, sym("life_data") + L::PLT_SIZE + L::PLT_LIFE);
+                            warnings += starting_life == 31 && life <= 30 && life > 0;
+                            knockouts += starting_life == 1 && rd_word(&c, other + P::PLYRMODE) == P::MODE_DEAD;
                         }
                         if (rule == projectile_holding &&
                             (rd_long(&c, other + P::ATTACH_PROC) != (accepted ? 0 : held) ||
@@ -191,7 +201,8 @@ int check_rules()
             }
             ++cases;
         }
-    std::printf("%u contact cases matched: %u accepted attacks, %u rejections, %u projectile pairs and %u projectile hits\n",
-                cases,hits,rejected,object_hits,projectile_hits);
-    return hits && rejected && object_hits && projectile_hits ? 0 : 2;
+    std::printf("%u contact cases matched: %u accepted attacks, %u rejections, %u projectile pairs and %u projectile hits "
+                "(%u danger thresholds, %u knockouts)\n",
+                cases,hits,rejected,object_hits,projectile_hits,warnings,knockouts);
+    return hits && rejected && object_hits && projectile_hits && warnings && knockouts ? 0 : 2;
 }

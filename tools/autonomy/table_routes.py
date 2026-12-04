@@ -56,8 +56,8 @@ ROUTES = {
         'Z 80..99 selects the null action, crowd flash or one of three actors', limit=20),
     ('wrestle', '__blk591#walk_table'): Route(
         names('__blk591#', 'zip up down zip left up_left down_left zip right up_right down_right zip zip zip zip zip'),
-        ('game/walk.cpp',), 'execute_walk / walk_handler',
-        'the eight movement directions have C++ handlers and all other four-bit masks select the stance'),
+        ('game/walk.cpp',), 'apply_walking / walks',
+        'the standalone direction switch handles eight movement masks and uses the stance for the other masks'),
     ('wrestle', 'switch_t'): Route(
         ('LCOIN', 'RCOIN', 'plyr_strtb1', 'SLAM_SW', 'DIAG', 'plyr_strtb2', 'SERVICE',
          'CCOIN', 'XCOIN', 'VOLBTN_PRESS', 'VOLBTN_PRESS', 'DBV'),
@@ -103,7 +103,7 @@ REVIEWED_SOURCES = {
     STANDALONE: 'cbd101ef55c4cc15634630ec5cca3d28b976588fd7b6c1739e3f2da1537aecc7',
     'game/background.cpp': 'faf3b5ca016996779f7c57709e7d4f2137f2b91ebffc449e22f292b2bfda481d',
     'game/crowd_animation.cpp': '4db63b3420ded07ae778c77c4e0742cac7c8053f1271ff5fda4015fdde63487d',
-    'game/walk.cpp': '10bc4ad0ce6757bfad2e2b2a5cd36f106a98c2cc5362bbab1ec2ff9a5a033207',
+    'game/walk.cpp': '75ecc5cdc896e530ca441496e4dfa28840eae51a17d9330a0350d55ebec24684',
     'game/cabinet_input.cpp': '540535cefc34f6db994dd648613f92a34a36ec75fea3c741811f0ae499dd9eb6',
     'game/particle_animation.cpp': 'cc97e50a068489de3046a0cfb851759bbedf55f6ad750fcddb9eb4e529f81cb4',
     'game/sound_tick.cpp': '74f55c9e28221036fbf2871e9f42ae677c814f4ed950c61cbc1e71b3c9795958',

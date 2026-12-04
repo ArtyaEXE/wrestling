@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "game/walk.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -11,14 +12,15 @@ int check_run_start()
     using namespace wwf;
     using namespace game;
     namespace P = eq::plyr;
-    machine::Machine a, b;
+    machine::Machine a, b, direct;
     std::string error;
-    if (!a.init("../../xlat", error) || !b.init("../../xlat", error) ||
-        !a.load_state("ladder.state") || !b.load_state("ladder.state")) return 2;
-    unsigned runs = 0, hints = 0;
+    if (!a.init("../../xlat", error) || !b.init("../../xlat", error) || !direct.init("../../xlat", error) ||
+        !a.load_state("ladder.state") || !b.load_state("ladder.state") || !direct.load_state("ladder.state")) return 2;
+    unsigned runs = 0, direct_runs = 0, hints = 0;
     for (unsigned variant = 0; variant < 4; ++variant) {
         for (unsigned wrestler = 0; wrestler < 10; ++wrestler) for (unsigned stick = 0; stick < 16; ++stick) {
-            for (auto *m : {&a, &b}) {
+            for (auto *m : {&a, &b, &direct}) {
+                if (m == &direct && (variant & 2)) continue;
                 auto sym = [&](const char *n){return m->symbol(n);};
                 gsp_native_clear();
                 gsp_ram = m->ram.data();
@@ -38,12 +40,24 @@ int check_run_start()
                 wr_long(&c, sym("match_time"), 100);
                 wr_long(&c, sym("p1dufus_msg_flags"), 0xaaaaaaaa);
                 wr_long(&c, sym("p2dufus_msg_flags"), 0x55555555);
-                if (m == &b && (!register_award_options(sym,error) || !register_anim(sym,error))) return 2;
+                if (m != &a && (!register_award_options(sym,error) || !register_anim(sym,error))) return 2;
                 // Half the cases start at the public script and exercise ANI_DETACH before the callback.
                 const auto entry = variant & 2 ? sym("change_anim1a") : sym("__blk373#setup_run");
                 c.r[A0] = sym("start_run_anim");
+                if (m == &direct) {
+                    if (!start_fighter_run(&c, w)) return 1;
+                    continue;
+                }
                 if (!call(&c, entry)) return m == &a ? 2 : 1;
                 if (m == &b && !gsp_native_find(entry)->calls) return 2;
+            }
+            if (!(variant & 2)) {
+                constexpr uint32_t kept = (1u << SP) | (1u << A13);
+                if (!machine_comparison::same(a, direct, 256, ~kept, 0)) {
+                    std::fprintf(stderr,"direct run variant %u wrestler %u stick %u\n", variant,wrestler,stick);
+                    return 1;
+                }
+                ++direct_runs;
             }
             if (!machine_comparison::same(a,b)) {
                 std::fprintf(stderr,"run variant %u wrestler %u stick %u ST %08x/%08x\n", variant,wrestler,stick,
@@ -79,6 +93,6 @@ int check_run_start()
                 }
                 ++hints;
             }
-    std::printf("%u running starts and %u player hint flag changes matched\n",runs,hints);
+    std::printf("%u reference and %u direct running starts matched, along with %u hint changes\n",runs,direct_runs,hints);
     return 0;
 }

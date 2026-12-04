@@ -754,8 +754,6 @@ FRAMED_CALLS = {
     'set_raisearm_bit': 'mark_raised_arm',
     'CALL_SETUP': 'move_comment<MoveComment::setup>',
     'BLOCK_WOOSH': 'play_block_woosh',
-    'execute_walk': 'execute_walk',
-    'bounce_off_ropes': 'bounce_off_ropes',
     'round_award': 'add_round_icons',
     'change_anim1a': 'change_anim1a',
     'change_wrestler': 'replace_wrestler',
@@ -766,6 +764,8 @@ FRAMED_CALLS = {
 
 OWN_FRAME_CALLS = {
     'rope_command': 'send_move_rope_command',
+    'execute_walk': 'walk_move',
+    'bounce_off_ropes': 'bounce_move',
     'climb_turnbuckle': 'attempt_move_turnbuckle',
     'bozo_check': 'check_move_hold_reversal',
     'FIND_AND_KILL_ENDLESS': 'stop_generated_endless_sound',

@@ -20,6 +20,7 @@
 #include "game/coffin_finish.h"
 #include "game/reactions.h"
 #include "game/climb.h"
+#include "game/walk.h"
 #include "game/crowd_tracks.h"
 #include "game/sound_port.h"
 #include "game/held_controls.h"
@@ -490,30 +491,7 @@ bool restore_human_control(gsp_t *c)
 
 namespace {
 
-bool start_running(gsp_t *c)
-{
-    auto &r = c->r;
-    const auto w = r[A13];
-    save_register(c, r[A1]);
-    r[A1] = 1;
-    if (!call_cpp<disable_player_hint>(c)) return false;
-    r[A1] = restore_register(c);
-    constexpr auto horizontal = G::MOVE_LEFT | G::MOVE_RIGHT, vertical = G::MOVE_UP | G::MOVE_DOWN;
-    auto facing = rd_word(c, w + P::FACING_DIR);
-    auto direction = rd_word(c, w + P::STICK_VAL_CUR) & horizontal;
-    if (!direction) {
-        native::hit(run_facing);
-        direction = facing & horizontal;
-    }
-    if (direction != (facing & horizontal)) {
-        native::hit(run_turn);
-        facing = direction | (facing & vertical);
-        gsp_st(c, w + P::NEW_FACING_DIR, 0, facing);
-        gsp_st(c, w + P::FACING_DIR, 0, facing);
-    }
-    gsp_st(c, w + P::GETUP_TIME, 0, 0);
-    return finish_flung_run(c);
-}
+bool invoke_run_start(gsp_t *c) { return start_run_effect(c, Process(c).base); }
 
 struct AnimationCallback {
     uint32_t address;
@@ -2636,6 +2614,20 @@ bool start_fighter_animation(gsp_t *c, uint32_t wrestler, uint32_t script, Anima
     return ok;
 }
 
+bool animate_walk_track(gsp_t *c, uint32_t fighter, uint32_t script, WalkTrack track,
+                        WalkDirections &directions, unsigned caller_slots)
+{
+    // Legacy animation commands can observe these inputs during the immediate tick.
+    c->r[A3] = directions.movement;
+    c->r[A4] = directions.facing;
+    const auto owner = c->r[A13];
+    const auto field = track == WalkTrack::torso ? P::ANIMODE2 : P::ANIMODE;
+    const bool ok = begin_animation(c, fighter, field, script, AnimationStart::if_changed, caller_slots);
+    c->r[A13] = owner;
+    directions = {c->r[A3], c->r[A4]};
+    return ok;
+}
+
 bool finish_flung_run(gsp_t *c) { return finish_run(c); }
 
 bool finish_flung_run_for(gsp_t *c, uint32_t fighter)
@@ -2651,6 +2643,32 @@ bool finish_flung_run_for(gsp_t *c, uint32_t fighter)
     if (rd_word(c, fighter + P::PLYRMODE) != P::MODE_DEAD) wr_word(c, fighter + P::PLYRMODE, P::MODE_RUNNING);
     wr_word(c, fighter + P::DELAY_BUTNS, 1);
     return true;
+}
+
+void prepare_running_direction(gsp_t *c, uint32_t fighter)
+{
+    constexpr auto horizontal = G::MOVE_LEFT | G::MOVE_RIGHT;
+    constexpr auto vertical = G::MOVE_UP | G::MOVE_DOWN;
+    const auto facing = rd_word(c, fighter + P::FACING_DIR);
+    auto direction = rd_word(c, fighter + P::STICK_VAL_CUR) & horizontal;
+    if (!direction) {
+        hit(run_facing);
+        direction = facing & horizontal;
+    }
+    if (direction != (facing & horizontal)) {
+        hit(run_turn);
+        const auto new_facing = direction | (facing & vertical);
+        wr_word(c, fighter + P::NEW_FACING_DIR, new_facing);
+        wr_word(c, fighter + P::FACING_DIR, new_facing);
+    }
+    wr_word(c, fighter + P::GETUP_TIME, 0);
+}
+
+bool start_fighter_run(gsp_t *c, uint32_t fighter)
+{
+    disable_fighter_hint(c, fighter, 1);
+    prepare_running_direction(c, fighter);
+    return finish_flung_run_for(c, fighter);
 }
 
 bool animate_wrestler(gsp_t *c)
@@ -2790,7 +2808,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"set_raisearm_bit", invoke_callback<mark_raised_arm>, entry<mark_raised_arm>},
         {"drone_change_back", invoke_callback<restore_human_control>, entry<restore_human_control>},
         {"set_tbukl_confine", confine_turnbuckle_callback},
-        {"__blk373#setup_run", invoke_callback<start_running>, entry<start_running>},
+        {"__blk373#setup_run", invoke_run_start},
         {"MAYBE_BOUNCE_ROPE", invoke_callback<announce_rope_bounce>},
         {"free_toss_check", invoke_callback<check_free_toss>, entry<check_free_toss>},
         {"fix_bnc_flip", invoke_callback<face_ring_center>, entry<face_ring_center>},
@@ -2851,7 +2869,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
             error = std::string("cannot register ") + name;
             return false;
         }
-    return true;
+    return register_legacy_animation_run(s);
 }
 
 }  // namespace wwf::game

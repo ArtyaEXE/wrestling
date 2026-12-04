@@ -2316,7 +2316,7 @@ CORR = {
         ('lv master ghost lifts', " && !(((r[A14] = load(c, r[A10] + P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1)) {", ") {", 'master_keep_attached'),
         ('lv att flags 0', "    r[A0] = 1;  // movk", "    r[A0] = 1;  // movk\n    c->z = 1;", 'keep_attached'),
     ],
-    'engine/src/game/walk.cpp': [
+    'engine/src/machine/reference_walk.cpp': [
         ('wk sound every 16', "        r[A0] = load(c, A.pcnt) & 31;", "        r[A0] = load(c, A.pcnt) & 15;", 'walk (C++): execute_walk'),
         ('wk turn no stop', "        set_my_long(c, P::OBJ_XVEL, r[A0]);\n        set_my_long(c, P::OBJ_ZVEL, r[A0]);\n        return true;", "        return true;", 'turning, stick at rest'),
         ('wk no attack clear', "    set_my(c, P::ATTACK_TYPE, r[A0] = 0);", "    r[A0] = 0;", 'walk (C++): execute_walk'),
@@ -2333,7 +2333,7 @@ CORR = {
         ('wk legs facing x4', "    r[A1] = gsp_sll(c, r[A0], 3);", "    r[A1] = gsp_sll(c, r[A0], 2);", 'walk (C++): execute_walk'),
         ('wk bounce off 0', "    r[A14] = load(c, gsp_add(c, gsp_sll(c, my(c, P::WRESTLERNUM), 4), A.bounce_xoffsets, 0));", "    r[A14] = 0;", 'bounce_off_ropes: bounce'),
         ('wk bounce no risk', "        set_my(c, P::RISK, r[A0] = 60);", "        r[A0] = 60;", 'high risk armed'),
-        ('wk bounce no mode', "    if (rd_word(c, r[A13] + P::PLYRMODE) != P::MODE_DEAD) set_my(c, P::PLYRMODE, P::MODE_BOUNCING);  // SETMODE", "", 'bounce_off_ropes: bounce'),
+        ('wk bounce no mode', "set_my(c, P::PLYRMODE, P::MODE_BOUNCING);", "set_my(c, P::PLYRMODE, P::MODE_RUNNING);", 'bounce_off_ropes: bounce'),
         ('wk rotate no facing', "    set_my(c, P::FACING_DIR, c->r[A14] = my(c, P::NEW_FACING_DIR));", "    c->r[A14] = my(c, P::NEW_FACING_DIR);", 'stick at rest: stand'),
     ],
     'engine/src/game/pins.cpp': [

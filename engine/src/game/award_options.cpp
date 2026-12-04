@@ -166,6 +166,18 @@ bool disable_player_hint(gsp_t *c)
     return true;
 }
 
+void disable_fighter_hint(gsp_t *c, uint32_t fighter, unsigned hint)
+{
+    if (static_cast<int16_t>(gsp_rd(c, fighter + eq::plyr::PLYRNUM, 16)) >= 2) {
+        native::hit(hint_drone);
+        return;
+    }
+    native::hit(hint_disabled);
+    const auto side = gsp_rd(c, fighter + eq::plyr::PLYR_SIDE, 8) != 0;
+    const auto bit = 1u << ((hint - 1) & 31);
+    wr_long(c, hints[side], rd_long(c, hints[side]) & ~bit);
+}
+
 bool reset_player_hints(gsp_t *c)
 {
     auto &r = c->r;

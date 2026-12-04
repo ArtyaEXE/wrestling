@@ -30,6 +30,7 @@
 #include "game/getup_meter.h"
 #include "game/ladder_match.h"
 #include "game/mat_sounds.h"
+#include "game/walk.h"
 #include "game/screen_shake.h"
 #include "game/sound_port.h"
 #include "game/sound_tick.h"
@@ -242,6 +243,16 @@ bool call_mat_sound(gsp_t *c, MatSound sound)
         return call_cpp<play_mat_sound>(c, {}, 1, sound, false);
     native::hit(direct_mat_sound);
     return play_mat_sound(c, sound, true);
+}
+
+bool play_walk_step(gsp_t *c, WalkDirections &directions)
+{
+    const Frame caller(c);
+    c->r[A3] = directions.movement;
+    c->r[A4] = directions.facing;
+    const bool ok = call_mat_sound(c, MatSound::walk);
+    directions = {c->r[A3], c->r[A4]};
+    return ok;
 }
 
 bool register_mat_sounds(const SymbolLookup &sym, std::string &error)

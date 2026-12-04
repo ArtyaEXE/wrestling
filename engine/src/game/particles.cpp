@@ -53,6 +53,22 @@ void project(gsp_t *c, bool with_shadow)
 
 template<void (*Routine)(gsp_t *)>
 int entry(gsp_t *c) { Routine(c); return returns(c); }
+
+struct Motion { uint32_t gravity, z, velocity; };
+
+Motion move_particle(gsp_t *c, uint32_t process)
+{
+    native::hit(stepped);
+    wr_long(c, process + P::SP_OBJ_XPOS, rd_long(c, process + P::SP_OBJ_XPOS) + rd_long(c, process + P::SP_OBJ_XVEL));
+    const auto gravity = rd_long(c, process + P::SP_GRAVITY);
+    const auto vy = rd_long(c, process + P::SP_OBJ_YVEL) - gravity;
+    wr_long(c, process + P::SP_OBJ_YVEL, vy);
+    wr_long(c, process + P::SP_OBJ_YPOS, rd_long(c, process + P::SP_OBJ_YPOS) + vy);
+    const auto z = rd_long(c, process + P::SP_OBJ_ZPOS);
+    const auto velocity = rd_long(c, process + P::SP_OBJ_ZVEL);
+    wr_long(c, process + P::SP_OBJ_ZPOS, z + velocity);
+    return {gravity, z, velocity};
+}
 } // namespace
 
 uint32_t particle_random(gsp_t *c, uint32_t limit)
@@ -62,16 +78,31 @@ uint32_t particle_random(gsp_t *c, uint32_t limit)
 
 void advance_particle(gsp_t *c)
 {
-    native::hit(stepped);
-    const auto process = c->r[A13];
-    wr_long(c, process + P::SP_OBJ_XPOS, rd_long(c, process + P::SP_OBJ_XPOS) + rd_long(c, process + P::SP_OBJ_XVEL));
-    c->r[A14] = rd_long(c, process + P::SP_GRAVITY);
-    const auto vy = rd_long(c, process + P::SP_OBJ_YVEL) - c->r[A14];
-    wr_long(c, process + P::SP_OBJ_YVEL, vy);
-    wr_long(c, process + P::SP_OBJ_YPOS, rd_long(c, process + P::SP_OBJ_YPOS) + vy);
-    c->r[A0] = rd_long(c, process + P::SP_OBJ_ZVEL);
-    c->r[A1] = gsp_add(c, rd_long(c, process + P::SP_OBJ_ZPOS), c->r[A0], 0);
-    wr_long(c, process + P::SP_OBJ_ZPOS, c->r[A1]);
+    const auto [gravity, z, velocity] = move_particle(c, c->r[A13]);
+    c->r[A14] = gravity;
+    c->r[A0] = velocity;
+    c->r[A1] = gsp_add(c, z, velocity, 0);
+}
+
+void advance_particle_motion(gsp_t *c, uint32_t particle)
+{
+    move_particle(c, particle);
+}
+
+void place_foreground_particle(gsp_t *c, uint32_t particle)
+{
+    const auto sprite = rd_long(c, particle + P::SP_OBJ);
+    auto depth = rd_long(c, particle + P::SP_OBJ_ZPOS) | (0x1000u << 16);
+    if (gsp_rd(c, particle + P::SP_INRING, 16) && static_cast<int32_t>(depth) <= (0x15ac << 16)) {
+        native::hit(single_outside);
+        depth -= 0x1e5u << 16;
+    }
+    const auto z = uint32_t(static_cast<int16_t>(gsp_rd(c, particle + P::SP_OBJ_ZPOSINT, 16)));
+    const auto projected_y = z * eq::ring::Y_SCALE_MULTIPLIER;
+    wr_long(c, sprite + D::OZVAL, depth);
+    wr_long(c, sprite + D::OXVAL, rd_long(c, particle + P::SP_OBJ_XPOS));
+    wr_long(c, sprite + D::OYVAL, projected_y - rd_long(c, particle + P::SP_OBJ_YPOS));
+    gsp_wr(c, sprite + D::OCTRL, 6, gsp_rd(c, particle + P::SP_OBJCONTROL, 16));
 }
 
 void bounce_particle(gsp_t *c)

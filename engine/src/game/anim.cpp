@@ -538,6 +538,7 @@ bool ani_code(gsp_t *c, AnimationCursor &anim)
     // The backward-slide correction leaves the pending leap result available to the next command.
     if (check != AnimationCheck::stop_backward_slide) publish_leap_height(c, anim.leap_height);
     if (check && try_player_animation_check(c, anim.wrestler, *check)) return true;
+    if (const auto eyes = try_player_eye_particles(c, target, anim.wrestler, anim.slot, anim.callback_slots)) return *eyes;
 
     const AnimationEffectDepth depth(c, anim);
     set_animation_effect_context(c, anim);

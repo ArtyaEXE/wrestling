@@ -73,7 +73,7 @@ int check_shake()
         diagnostics+=unsigned(logs[0].size()); ++cases;
     }
     for (unsigned ticks : {1u,2u,8u,9u,10u,22u,64u}) for (unsigned variant=0; variant<4; ++variant) {
-        for (auto *m : {&a,&b}) {
+        for (auto *m : {&a,&b,&direct}) {
             if (!m->load_state("ladder.state")) return 2;
             gsp_ram=m->ram.data(); auto &c=m->cpu;
             gsp_set_st(&c,0x30); c.r[A10]=ticks;
@@ -83,17 +83,27 @@ int check_shake()
         auto entry=a.symbol("__blk111#shaker");
         for (unsigned tick=0; tick<=ticks; ++tick) {
             uint32_t expected=0;
-            for (auto *m : {&a,&b}) {
+            for (auto *m : {&a,&b,&direct}) {
                 gsp_ram=m->ram.data(); gsp_native_clear();
                 auto &c=m->cpu; auto sym=[&](const char *n){return m->symbol(n);};
                 if (variant&2 && tick==1) wr_long(&c,sym("WORLDTLY"),rd_long(&c,sym("WORLDTLY"))+0x18441);
+                if (m==&direct) {
+                    const auto next_state = tick_screen_shake(&c,tick==0,current_process_locals(&c));
+                    if (next_state.has_value() != bool(expected)) return 1;
+                    if (next_state) {
+                        if (next_state->a9 != a.cpu.r[A9] || next_state->a10 != a.cpu.r[A10] ||
+                            next_state->a11 != a.cpu.r[A11]) return 1;
+                        publish_process_locals(&c,*next_state);
+                    }
+                    continue;
+                }
                 if ((m==&b && !register_screen_shake(sym,error)) || !gsp_native_register(sym("PRCSLP"),1,pause,"shake sleep") ||
                     !gsp_native_register(sym("SUCIDE"),1,done,"shake removal")) return 2;
                 if (!gsp_run_until(&c,entry,kGspBack)) return m==&a ? 2 : 1;
                 if (m==&a) expected=next;
                 else if (next!=expected || !gsp_native_find(entry)->calls) return 1;
             }
-            if (!machine_comparison::same(a,b)) {
+            if (!machine_comparison::same(a,b) || !machine_comparison::same(a,direct,256,UINT32_MAX,0)) {
                 std::fprintf(stderr,"shake duration %u variant %u wake %u\n",ticks,variant,tick); return 1;
             }
             if (expected!=(tick==ticks ? 0 : a.symbol("UTIL::__blk111.table_ok.wake"))) return 2;

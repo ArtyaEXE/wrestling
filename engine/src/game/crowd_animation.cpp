@@ -1,5 +1,6 @@
 // PROGRESS.ASM: stepping arena and crowd animations and updating their display objects.
 #include "game/lifebar.h"
+#include "game/arena_effects.h"
 #include "game/sound_effects.h"
 #include "game/mproc.h"
 #include "game/crowd_tracks.h"
@@ -37,6 +38,10 @@ int end_animation(gsp_t *c)
 
 int advance_animation(gsp_t *c)
 {
+    if (const auto restored = resume_original_arena_track(c, rd_long(c, c->r[A12]))) {
+        c->r[A12] += 32;
+        return *restored;
+    }
     native::hit(tick);
     c->r[A4] = c->r[A13] + eq::mproc::PDATA;
     if (!call_cpp<advance_crowd_track>(c)) return 1;
@@ -161,7 +166,9 @@ int restart_spectator_or_flash(gsp_t *c, uint32_t parent)
     if (resume_pin_flash(c, parent)) return 1;
     if (resume_banner(c, parent)) return 1;
     if (resume_lifebar_sparkle(c, parent)) return 1;
-    return resume_flash_parent(c, parent);
+    if (const auto flash = resume_flash_parent(c, parent)) return *flash;
+    c->pc = parent;
+    return 1;
 }
 
 template<unsigned Index> int choose_script(gsp_t *c)
@@ -186,6 +193,40 @@ template<unsigned Index> bool register_spectator(std::string &error)
 }
 
 } // namespace
+
+CrowdFrame step_crowd_script(gsp_t *c, uint32_t data)
+{
+    if (!call_cpp<advance_crowd_track>(c, {{A4, data}})) return CrowdFrame::fault;
+    if (c->n) return CrowdFrame::ended;
+    return c->z ? CrowdFrame::image : CrowdFrame::waiting;
+}
+
+void publish_flash_context(gsp_t *c, uint32_t track, std::optional<uint32_t> depth_or_sound)
+{
+    // The original walk-speed rule can reuse A3 and A4 when the opponent is down.
+    c->r[A4] = track;
+    if (depth_or_sound) c->r[A3] = *depth_or_sound;
+}
+
+bool change_crowd_sprite(gsp_t *c, uint32_t sprite, uint32_t image)
+{
+    namespace D = eq::display;
+    if (image < eq::sys::ROM) {
+        const Frame frame(c);
+        c->r[A8] = sprite;
+        c->r[A0] = image;
+        return apply_image(c);
+    }
+    native::hit(applied);
+    wr_word(c, sprite + D::OFLAGS, gsp_rd(c, sprite + D::OFLAGS, 16) & ~D::M_BOBJ);
+    wr_word(c, sprite + D::ODXOFF, gsp_rd(c, image + eq::sys::IANIOFFX, 16));
+    wr_word(c, sprite + D::ODYOFF, gsp_rd(c, image + eq::sys::IANIOFFY, 16));
+    wr_long(c, sprite + D::OIMG, image);
+    wr_long(c, sprite + D::OSIZE, rd_long(c, image));
+    wr_long(c, sprite + D::OSAG, rd_long(c, image + eq::sys::ISAG));
+    gsp_wr(c, sprite + D::OCTRL + 7, 8, gsp_rd(c, image + eq::sys::ICTRL + 7, 8));
+    return true;
+}
 
 bool setup_crowd_animation(gsp_t *c, uint32_t script)
 {
@@ -229,7 +270,7 @@ void bind_background_actors(const Symbols &s)
 bool attach_background_actor(gsp_t *c, uint32_t callback)
 {
     if (callback == map_null) return true;
-    if (callback == map_flash) return attach_crowd_flash(c);
+    if (callback == map_flash) return attach_crowd_flash(c, c->r[A0]);
     for (const auto &actor : spectators)
         if (callback == actor.start) return attach_spectator(c,actor);
     return jump(c,callback);

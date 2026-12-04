@@ -221,6 +221,45 @@ bool change_particle_animation(gsp_t *c)
     return call_cpp<animate_particle>(c);
 }
 
+bool advance_particle_frames(gsp_t *c, uint32_t particle)
+{
+    if (gsp_rd(c, particle + P::SP_DIE, 16)) {
+        native::hit(dying);
+        return true;
+    }
+    const auto count_field = particle + P::SP_ANICNT;
+    const auto count = static_cast<int16_t>(gsp_rd(c, count_field, 16));
+    wr_word(c, count_field, count - 1);
+    if (count > 1) return true;
+
+    const auto pointer = particle + P::SP_ANIPC;
+    auto cursor = rd_long(c, pointer);
+    const bool repeat = gsp_rd(c, cursor, 16) == P::ASP_REPEAT;
+    if (repeat) cursor = rd_long(c, particle + P::SP_ANIBASE);
+    const auto duration = gsp_rd(c, cursor, 16);
+    const auto sprite = rd_long(c, particle + P::SP_OBJ);
+    if (duration & 0x8000) {
+        // Keep the shared decoder for particle scripts that use additional commands.
+        wr_word(c, count_field, count);
+        const ActorFrame actor(c, particle, 0);
+        return call_cpp<animate_particle>(c, {{A8, sprite}});
+    }
+    if (repeat) native::hit(command);
+    native::hit(frame);
+    const auto image = rd_long(c, cursor + 16);
+    const auto last_palette = rd_long(c, rd_long(c, sprite + D::OIMG) + eq::sys::ICMAP);
+    const auto next_palette = rd_long(c, image + eq::sys::ICMAP);
+    wr_word(c, count_field, duration);
+    wr_long(c, sprite + D::OIMG, image);
+    if (last_palette != next_palette) {
+        native::hit(recolor);
+        wr_long(c, sprite + D::OPAL, allocate_foreground_palette(c, next_palette));
+    }
+    apply_particle_image(c, sprite, image);
+    wr_long(c, pointer, cursor + 48);
+    return true;
+}
+
 bool register_particle_animation(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};

@@ -9,7 +9,7 @@ bool start_arena_flashes(gsp_t *c);
 void bind_crowd_cheer(const Symbols &s);
 bool crowd_cheer(gsp_t *c);
 bool cheer_everyone(gsp_t *c);
-bool attach_crowd_flash(gsp_t *c);
+bool attach_crowd_flash(gsp_t *c, uint32_t sprite);
 bool attach_background_actor(gsp_t *c, uint32_t callback);
 void bind_crowd_tracks(const Symbols &s);
 bool advance_crowd_track(gsp_t *c);

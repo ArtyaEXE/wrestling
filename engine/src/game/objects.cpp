@@ -266,6 +266,16 @@ uint32_t add_foreground_sprite(gsp_t *c, uint32_t owner, const SpriteStart &star
     return place_foreground_sprite(c, owner, start, palette);
 }
 
+std::optional<uint32_t> create_foreground_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start)
+{
+    if (rd_long(c, pool.free)) return add_foreground_sprite(c, owner, start);
+    const ActorFrame actor(c, owner, 0);
+    if (!call_cpp<begin_object>(c, {{A0,start.x}, {A1,start.y}, {A2,start.image}, {A3,start.depth}, {A4,start.flags},
+                                    {A5,start.id}, {A6,start.x_velocity}, {A7,start.y_velocity}}))
+        return std::nullopt;
+    return c->r[A8];
+}
+
 std::optional<uint32_t> add_palette_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start, uint32_t palette)
 {
     if (rd_long(c, pool.free)) {

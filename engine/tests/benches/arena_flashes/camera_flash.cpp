@@ -1,4 +1,5 @@
 #include "game/game.h"
+#include "game/arena_effects.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
 
@@ -159,6 +160,57 @@ bool compare(Run &original, Run &native, int registered, const Scenario &test)
     }
     return false;
 }
+
+bool compare_explicit(Run &original, Run &candidate, int registered, const Scenario &test, ArenaWake start)
+{
+    gsp_native_count = 0;
+    if (!original.reset(test) || !candidate.reset(test)) return false;
+    const bool crowd = start == ArenaWake::crowd_wait;
+    const auto kind = crowd ? FlashTrack::crowd : FlashTrack::match_or_ladder;
+    auto &a = original.m.cpu;
+    auto &b = candidate.m.cpu;
+    const auto system_top = (original.sp - machine::kRamBase) / 8;
+    const auto return_slot = (original.a12 - 32 - machine::kRamBase) / 8;
+    if (return_slot >= system_top - 1024) return false;
+    const auto &ram = original.m.ram;
+    const auto &cpp = candidate.m.ram;
+    const auto animation_wake = original.m.symbol("PROGRESS::ANIM_CROWD.wake");
+    const auto crowd_wake = original.m.symbol("PROGRESS::DO_CROWD_FLASH.wake");
+    bool animated = false;
+    for (unsigned tick = 0; tick < 300; ++tick) {
+        gsp_native_count = 0;
+        if (!original.advance(test.caller, false)) return false;
+        gsp_native_count = registered;
+        gsp_ram = candidate.m.ram.data();
+        b.pc = candidate.next;
+        if (tick == 0) run_arena_effect(&b, read_process_task(&b), start);
+        else if (candidate.next == crowd_wake) run_arena_effect(&b, read_process_task(&b), ArenaWake::crowd_show);
+        else tick_arena_track(&b, read_process_task(&b), kind);
+        const bool starts_camera = !tick && !crowd && a.pc == original.sleeper;
+        const bool writes_track = starts_camera || (tick && (original.next == animation_wake || original.next == crowd_wake));
+        if ((starts_camera && a.r[A3] != b.r[A3]) || (writes_track && a.r[A4] != b.r[A4])) return false;
+        // The native continuation is its own wake. Only the original writes an animation return word.
+        if (a.pc != b.pc || a.r[SP] != b.r[SP] || b.r[A12] != candidate.a12 ||
+            !std::equal(ram.begin(), ram.begin() + return_slot, cpp.begin()) ||
+            !std::equal(ram.begin() + return_slot + 4, ram.begin() + system_top - 1024, cpp.begin() + return_slot + 4) ||
+            !std::equal(ram.begin() + system_top, ram.end(), cpp.begin() + system_top) ||
+            original.sound != candidate.sound || original.m.hcount_seed != candidate.m.hcount_seed) {
+            std::fprintf(stderr, "explicit flash mismatch at tick %u, PC %08x/%08x\n", tick, a.pc, b.pc);
+            return false;
+        }
+        if (a.pc == original.die) return !crowd;
+        if (a.pc != original.sleeper || a.r[A0] != b.r[A0]) return false;
+        gsp_ram = original.m.ram.data();
+        original.next = gsp_pop(&a);
+        gsp_ram = candidate.m.ram.data();
+        candidate.next = gsp_pop(&b);
+        const auto expected_wake = original.next == animation_wake ? test.caller.marker : original.next;
+        if (candidate.next != expected_wake) return false;
+        if (crowd && animated && original.next == crowd_wake) return true;
+        animated |= original.next == animation_wake;
+    }
+    return false;
+}
 } // namespace
 
 int check_camera_flash()
@@ -177,7 +229,7 @@ int check_camera_flash()
         {"FLASH_COMBO", native.m.symbol("LIFEBAR::DO_COMBO_FLASH_AGAIN.after_anim_crowd"), true,
          "LIFEBAR::DO_COMBO_FLASH_AGAIN.wake"}
     };
-    unsigned cases = 0;
+    unsigned cases = 0, explicit_cases = 0;
     for (const auto &caller : callers) {
         for (unsigned seed : {42u, 93u, 144u}) {
             for (unsigned top : {0u, 32u}) {
@@ -189,11 +241,20 @@ int check_camera_flash()
                             return 1;
                         }
                         ++cases;
+                        const auto route = &caller - callers;
+                        if (route >= 3) continue;
+                        const ArenaWake phases[] = {ArenaWake::match_flash, ArenaWake::ladder_flash, ArenaWake::crowd_wait};
+                        if (!compare_explicit(original, native, registered, {caller, seed, top, x, state}, phases[route])) {
+                            std::fprintf(stderr, "%s direct seed=%u top=%u x=%u state=%u\n", caller.entry, seed, top, x, state);
+                            return 1;
+                        }
+                        ++explicit_cases;
                     }
                 }
             }
         }
     }
     std::printf("%u flash and legacy process returns matched at every sleep and exit\n", cases);
+    std::printf("%u direct flash lifetimes matched frames, sound and object cleanup\n", explicit_cases);
     return 0;
 }

@@ -11,6 +11,7 @@ struct SpriteStart {
     uint32_t image, flags, id, x, y, depth, x_velocity, y_velocity;
 };
 uint32_t add_foreground_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start);
+std::optional<uint32_t> create_foreground_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start);
 std::optional<uint32_t> add_palette_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start, uint32_t palette);
 bool change_object_image(gsp_t *c, uint32_t object, uint32_t image, uint32_t caller, unsigned caller_slots);
 void stop_score_objects(gsp_t *c);

@@ -227,7 +227,6 @@ int close_ladder_from_scroll(gsp_t *c); // starts the sleeping close process
 int finish_ladder_scroll(gsp_t *c);     // called after its last wake
 bool setup_crowd_animation(gsp_t *c, uint32_t script);
 int start_crowd_animation(gsp_t *c, uint32_t parent);
-int resume_flash_parent(gsp_t *c, uint32_t parent);
 bool confine_attached_wrestlers(gsp_t *c);
 bool confine_wrestler(gsp_t *c);
 bool update_wrestler_bounds(gsp_t *c, uint32_t actor);
@@ -331,7 +330,7 @@ void bind_random(const Symbols &s);
 // RAND mixes the original stack address into the result. The offset includes the draw's return word.
 uint32_t draw_zero_to(gsp_t *c, uint32_t maximum, uint32_t stack_offset_bits = 32);
 bool roll_chance(gsp_t *c, uint32_t per_thousand);
-uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude);
+uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude, uint32_t stack_offset_bits = 32);
 void bind_image_change(const Symbols &s);
 void bind_pins(const Symbols &s);
 void bind_roll(const Symbols &s);

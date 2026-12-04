@@ -8,6 +8,41 @@
 #include <fstream>
 #include <string>
 
+namespace {
+// A camera flash has just entered ANIM_CROWD, with its continuation still on the original process stack.
+constexpr unsigned arena_save_frame = 5224;
+constexpr char arena_save[] = "roster_doink_flash.state";
+constexpr char restored_probe[] = "arena flash: restored original track";
+
+unsigned long restored_flashes(const wwf::Core &core)
+{
+    const auto report = core.native_report();
+    const auto mark = report.find(restored_probe);
+    return mark == std::string::npos ? 0 : std::strtoul(report.c_str() + mark + sizeof(restored_probe) - 1, nullptr, 10);
+}
+
+bool compare_arena_restore(wwf::Core &core, const wwf::InputScript &script, std::fstream &trace)
+{
+    const auto before = restored_flashes(core);
+    if (!core.load_state(arena_save)) return false;
+    trace.clear();
+    trace.seekg(std::streamoff(arena_save_frame + 1) * sizeof(uint64_t));
+    for (unsigned frame = arena_save_frame + 1; frame <= arena_save_frame + 32; ++frame) {
+        wwf::ArcadeInput input{};
+        script.apply(frame, input);
+        uint64_t expected;
+        if (!core.step(input) || core.used_virtual_cpu() ||
+            !trace.read(reinterpret_cast<char *>(&expected), sizeof(expected)) || core.game_hash() != expected) {
+            std::fprintf(stderr, "restored arena flash diverged at frame %u\n", frame);
+            return false;
+        }
+    }
+    if (restored_flashes(core) <= before) return false;
+    std::puts("Active camera flash restored from the original match and matched for 32 frames");
+    return true;
+}
+}
+
 int main(int argc, char **argv)
 {
     using namespace wwf;
@@ -65,6 +100,7 @@ int main(int argc, char **argv)
         const auto hash = core.game_hash();
         if (reference) {
             if (!trace.write(reinterpret_cast<const char *>(&hash), sizeof(hash))) return 2;
+            if (label == "DOINK_versus" && frame == arena_save_frame && !core.save_state(arena_save)) return 2;
         } else {
             uint64_t expected = 0;
             if (!trace.read(reinterpret_cast<char *>(&expected), sizeof(expected)) || hash != expected) {
@@ -95,8 +131,14 @@ int main(int argc, char **argv)
                     if (!report) return 2;
                 }
             }
-            if (!reference) std::printf("%s: %u frames matched to first result, winner %u, %u roster/mode frames\n",
-                                        label.c_str(), frame + 1, winner, matched);
+            if (!reference) {
+                if (label == "DOINK_versus" && !compare_arena_restore(core, script, trace)) {
+                    std::fprintf(stderr, "the original camera flash did not restore directly\n");
+                    return 1;
+                }
+                std::printf("%s: %u frames matched to first result, winner %u, %u roster/mode frames\n",
+                            label.c_str(), frame + 1, winner, matched);
+            }
             return 0;
         }
     }

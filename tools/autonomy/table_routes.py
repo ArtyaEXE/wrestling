@@ -52,8 +52,9 @@ ROUTES = {
         start=0xfffffc00),
     ('bakgnd', 'z_t'): Route(
         ('bak_null',) * 6 + ('DO_FLASH', 'DO_JASON_CROWD', 'DO_TONY_CROWD', 'DO_VOGEL_CROWD') + ('bak_null',) * 32,
-        ('game/background.cpp', 'game/crowd_animation.cpp'), 'add_background_block / attach_background_actor',
-        'Z 80..99 selects the null action, crowd flash or one of three actors', limit=20),
+        ('game/background.cpp', 'game/crowd_animation.cpp', 'machine/player_arena_effects.cpp'),
+        'add_background_block / attach_background_actor',
+        'Z 80..99 selects the null action, a direct crowd flash task or one of three actors', limit=20),
     ('wrestle', '__blk591#walk_table'): Route(
         names('__blk591#', 'zip up down zip left up_left down_left zip right up_right down_right zip zip zip zip zip'),
         ('game/walk.cpp',), 'apply_walking / walks',
@@ -68,7 +69,8 @@ ROUTES = {
     ('special', '__blk574#ani_commands'): Route(
         names('_asp_', 'zip end die repeat goto collbox zerovels add_yvel setword setlong code waitnegyvel '
                        'zeroyvel waithitgnd set_grav'),
-        PARTICLES, 'animate_particle', 'the opcode switch implements all fifteen command ordinals'),
+        PARTICLES, 'animate_particle', 'the opcode switch implements all fifteen command ordinals; '
+        'the simple particle frame path delegates extended scripts to the same switch'),
     ('dcssound', 'tune_commands'): Route(
         names('tc_', 'send setpri endtune sleep send2'), ('game/sound_tick.cpp',), 'run_tune',
         'all five linked tune commands select C++ handlers'),
@@ -102,10 +104,11 @@ REVIEWED_SOURCES = {
     'machine/cpu.cpp': '251a13b9f39ce6b5a70e26f0af2001e8d67baa23f7851a361bfb50eb1ee31fb7',
     STANDALONE: 'cbd101ef55c4cc15634630ec5cca3d28b976588fd7b6c1739e3f2da1537aecc7',
     'game/background.cpp': 'faf3b5ca016996779f7c57709e7d4f2137f2b91ebffc449e22f292b2bfda481d',
-    'game/crowd_animation.cpp': '4db63b3420ded07ae778c77c4e0742cac7c8053f1271ff5fda4015fdde63487d',
+    'game/crowd_animation.cpp': 'db10bf0b46d5cb7219583816c457caf7bc4058f3d181d8c9c612c8abd45b7717',
+    'machine/player_arena_effects.cpp': 'ff1d67e127f3317a066806dcd9161d5972f458fa620808fdab7b125881976a74',
     'game/walk.cpp': '75ecc5cdc896e530ca441496e4dfa28840eae51a17d9330a0350d55ebec24684',
     'game/cabinet_input.cpp': '540535cefc34f6db994dd648613f92a34a36ec75fea3c741811f0ae499dd9eb6',
-    'game/particle_animation.cpp': 'cc97e50a068489de3046a0cfb851759bbedf55f6ad750fcddb9eb4e529f81cb4',
+    'game/particle_animation.cpp': '2ad1ef81befd175fbdae7209bc5710b6f45c58fb86e7df82a50d0a913cb3d31e',
     'game/sound_tick.cpp': '74f55c9e28221036fbf2871e9f42ae677c814f4ed950c61cbc1e71b3c9795958',
     'game/crowd_tracks.cpp': '2245658aa05f0e01462f272e46cc8ac3604d275ee9e77240d9f191927e30111b',
 }

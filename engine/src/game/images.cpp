@@ -308,9 +308,9 @@ bool roll_chance(gsp_t *c, uint32_t per_thousand)
     return !c->c && !c->z;
 }
 
-uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude)
+uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude, uint32_t stack_offset_bits)
 {
-    draw_symmetric_range(c, magnitude, c->r[SP] - 32);
+    draw_symmetric_range(c, magnitude, c->r[SP] - stack_offset_bits);
     return c->r[A0];
 }
 

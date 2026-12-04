@@ -1,5 +1,5 @@
 #include "../machine_compare.h"
-#include "game/ropes.h"
+#include "game/rope_task.h"
 #include "xlat/eq.h"
 #include <array>
 #include <vector>
@@ -16,14 +16,16 @@ int diagnostic(gsp_t *c) { recorded->push_back({c->r[A1],c->r[A2]}); return retu
 
 int check_frames()
 {
-    machine::Machine a,b;
+    machine::Machine a,b,direct;
     std::string error;
-    if (!a.init("../../xlat",error) || !b.init("../../xlat",error)) return 2;
+    if (!a.init("../../xlat",error) || !b.init("../../xlat",error) || !direct.init("../../xlat",error)) return 2;
     const auto initial=a.ram;
-    unsigned cases=0,reports=0,sprites=0,ends=0,redirects=0;
+    unsigned cases=0,direct_cases=0,reports=0,sprites=0,ends=0,redirects=0;
     for (unsigned stage=0;stage<2;++stage) for (unsigned mode=0;mode<128;++mode) for (unsigned phase=0;phase<8;++phase) {
         Log logs[2];
-        for (auto *m : {&a,&b}) {
+        const bool uses_default_callback = stage && !(mode & 32);
+        for (auto *m : {&a,&b,&direct}) {
+            if (m==&direct && !uses_default_callback) continue;
             m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
             auto &c=m->cpu; auto sym=[&](const char *s){return m->symbol(s);};
             gsp_set_st(&c,mode&1 ? 0xf0000030u : 0x30u);
@@ -53,6 +55,10 @@ int check_frames()
             for (unsigned i=0;i<5;++i) wr_long(&c,c.r[SP]+i*32,0x137b1200+13*i+phase);
             if (!stage && (mode&64)) { c.fs[1]=16; c.fe[1]=mode&8 ? 1 : 0; }
             if (!stage && (mode&32)) { c.fs[0]=8; c.fe[0]=0; }
+            if (m==&direct) {
+                c.r[A8]=tick_rope_track(&c,data,upper);
+                continue;
+            }
             recorded=&logs[m==&b];
             if ((m==&b && !register_rope_animation(sym,error)) ||
                 !gsp_native_register(sym("ERRORLOG"),1,diagnostic,"rope image diagnostic")) return 2;
@@ -73,9 +79,16 @@ int check_frames()
                          stage,mode,phase,gsp_get_st(&a.cpu),gsp_get_st(&b.cpu),logs[0].size(),logs[1].size()); return 1;
         }
         if (!stage && logs[0].size()!=unsigned(bool(mode&2))) return 2;
+        if (uses_default_callback) {
+            constexpr uint32_t saved = (1u << A8) | (1u << SP);
+            if (!machine_comparison::same(a,direct,256,~saved,0)) {
+                std::fprintf(stderr,"direct rope track mode %u phase %u\n",mode,phase); return 1;
+            }
+            ++direct_cases;
+        }
         ++cases; reports+=unsigned(logs[0].size());
     }
-    std::printf("%u rope image and sequence calls matched, %u top images, %u script ends, %u script jumps, %u diagnostics\n",
-                cases,sprites,ends,redirects,reports);
+    std::printf("%u rope image and sequence calls and %u direct tracks matched, %u top images, %u script ends, %u script jumps, %u diagnostics\n",
+                cases,direct_cases,sprites,ends,redirects,reports);
     return sprites && ends && redirects && reports ? 0 : 2;
 }

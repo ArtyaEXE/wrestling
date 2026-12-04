@@ -1,5 +1,5 @@
 // The standalone player calls rope effects with explicit arguments.
-#include "game/ropes.h"
+#include "game/rope_task.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
 
@@ -35,4 +35,11 @@ bool register_rope_commands(const SymbolLookup &sym, std::string &error)
     bind_rope_commands({sym, error});
     return error.empty();
 }
+bool register_rope_process(const SymbolLookup &sym, std::string &error)
+{
+    return register_direct_rope_process(sym, error);
+}
+
+bool register_rope_animation(const SymbolLookup &, std::string &) { return true; }
+
 } // namespace wwf::game

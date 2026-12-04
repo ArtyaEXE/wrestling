@@ -61,9 +61,11 @@ if(TRUE)
     set_property(SOURCE ${WWF_XLAT_SOURCES} APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/machine/cpu/gsp.h")
     add_library(wwf_xgame STATIC ${WWF_XLAT_SOURCES}
       src/machine/reference_arithmetic.cpp src/machine/reference_collision.cpp src/machine/reference_bounds.cpp
-      src/machine/reference_ropes.cpp)
+      src/machine/reference_ropes.cpp src/machine/reference_rope_bank.cpp
+      src/machine/reference_rope_animation.cpp)
     target_include_directories(wwf_xgame PUBLIC src/machine PRIVATE src "${CMAKE_BINARY_DIR}")
     set_source_files_properties(src/machine/reference_bounds.cpp src/machine/reference_ropes.cpp
+      src/machine/reference_rope_bank.cpp src/machine/reference_rope_animation.cpp
       PROPERTIES OBJECT_DEPENDS "${WWF_XLAT_DIR}/eq.h")
     if(MSVC)
       target_compile_options(wwf_xgame PRIVATE /wd4102 /wd4065)

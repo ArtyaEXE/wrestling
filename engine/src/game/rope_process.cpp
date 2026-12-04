@@ -1,145 +1,155 @@
-// ROPES.ASM: create a bank's two halves, accept new scripts by priority, and tick its four tracks.
-#include "game/ropes.h"
+// ROPES.ASM: one scheduled task per bank, with four independently animated tracks.
+#include "game/rope_task.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
-namespace {
-namespace R=eq::ropes_asm;
-struct { uint32_t master,side_start,front,reduce,update,image,sleep,suicide,ready,tick,after_update,after_sprite[2]; } bank;
+namespace rope_task {
 native::Probe built("rope: bank created"), discarded("rope: reduced horizontal bank"), ticking("ropes #main_loop: a tick"),
     ordered("new_command_wake"), accepted("new_command_wake: a rope's new script"), lower("rope: lower priority"),
-    absent("rope: no shadow"), other("ropes #tightloop: a9 not rope_update");
+    absent("rope: no shadow");
+}
+namespace {
+namespace R = eq::ropes_asm;
+namespace P = eq::mproc;
+using namespace rope_task;
+struct {
+    uint32_t master, first_side, front, reduce, update, after_update, sleep, die;
+    uint32_t create, created, order, tick;
+} bank;
+native::Probe direct_bank("rope bank: resumed from task data");
+constexpr unsigned shadow_track = 3;
+constexpr unsigned track_count = shadow_track + 1;
 
-void clear_track(gsp_t *c,uint32_t track)
+uint32_t rope_track(uint32_t slot, unsigned segment)
 {
-    for (auto off : {R::PD_OBJ2,R::PD_SCPTR,R::PD_SQPTR}) gsp_st(c,track+off,1,0);
-    for (auto off : {R::PD_SCCNT,R::PD_SQCNT,R::PD_PRIORITY}) gsp_st(c,track+off,0,0);
+    return slot + R::PDBLKSTART + segment * R::PDBLKSIZ;
 }
 
-int start_rope_bank(gsp_t *c)
+void clear_rope_track(gsp_t *c, uint32_t track)
 {
-    auto &r=c->r;
-    r[A11]=bank.master+r[A11]*32;
-    const auto first=r[A13]+R::PDBLKSTART, shadow=first+3*R::PDBLKSIZ;
-    r[A14]=0;
-    gsp_st(c,r[A13]+eq::mproc::PDATA,1,0);
-    gsp_st(c,shadow,1,0); clear_track(c,shadow);
-    r[A10]=gsp_ld(c,r[A11],1);
-    for (unsigned half=0;half<2;++half) {
-        r[A9]=gsp_add(c,r[A13],R::PDBLKSTART,0);
-        for (;;) {
-            r[A2]=gsp_ld(c,r[A10],1); r[A10]+=c->fs[1];
-            set_result_flags(c,r[A2]);
-            if (!r[A2]) break;
-            for (int reg : {A4,A5,A0,A1,A3}) { r[reg]=rd_word(c,r[A10]); r[A10]+=c->fs[0]; }
-            r[A4]|=eq::sys::DMAWNZ | eq::display::M_3D;
-            r[A6]=0; r[A7]=0;
-            r[A0]=(r[A0]+104)<<16;
-            r[A1]=gsp_sla(c,r[A1]-258,16);
-            gsp_push(c,bank.after_sprite[half]);
-            if (!begin_object(c)) return 1;
-            gsp_pop(c);
-            if (half) gsp_st(c,r[A9]+R::PD_OBJ2,1,r[A8]);
-            else {
-                gsp_st(c,r[A9],1,r[A8]);
-                r[A8]=0;
-                clear_track(c,r[A9]);
+    for (auto offset : {R::PD_OBJ2, R::PD_SCPTR, R::PD_SQPTR}) wr_long(c, track + offset, 0);
+    for (auto offset : {R::PD_SCCNT, R::PD_SQCNT, R::PD_PRIORITY}) wr_word(c, track + offset, 0);
+}
+
+ProcessLocals create_bank(gsp_t *c, uint32_t slot, uint32_t group)
+{
+    const auto master_entry = bank.master + group * 32;
+    wr_long(c, slot + P::PDATA, 0);
+    const auto shadow = rope_track(slot, shadow_track);
+    wr_long(c, shadow, 0);
+    clear_rope_track(c, shadow);
+
+    auto cursor = rd_long(c, master_entry);
+    uint32_t sprite = 0;
+    unsigned segment = 0;
+    for (bool second_half : {false, true}) {
+        for (segment = 0;; ++segment) {
+            const auto image = rd_long(c, cursor);
+            cursor += 32;
+            if (!image) break;
+            const auto flags = gsp_rd(c, cursor, 16) | eq::sys::DMAWNZ | eq::display::M_3D;
+            const auto id = gsp_rd(c, cursor + 16, 16);
+            const auto x = (gsp_rd(c, cursor + 32, 16) + 104) << 16;
+            const auto y = (gsp_rd(c, cursor + 48, 16) - 258) << 16;
+            const auto z = gsp_rd(c, cursor + 64, 16);
+            cursor += 80;
+            sprite = add_foreground_sprite(c, slot, {image, flags, id, x, y, z, 0, 0});
+            const auto track = rope_track(slot, segment);
+            if (second_half) {
+                wr_long(c, track + R::PD_OBJ2, sprite);
+            } else {
+                wr_long(c, track, sprite);
+                clear_rope_track(c, track);
+                sprite = 0;
             }
-            r[A9]=gsp_add(c,r[A9],R::PDBLKSIZ,0);
         }
     }
     native::hit(built);
-    return sleep(c,bank.sleep,2,bank.ready);
+    return {sprite, rope_track(slot, segment), cursor, master_entry};
 }
 
-int next_tick(gsp_t *c) { return sleep(c,bank.sleep,1,bank.tick); }
-
-int after_creation(gsp_t *c)
+void install_priority_scripts(gsp_t *c, uint32_t slot)
 {
-    auto &r=c->r;
-    r[A14]=rd_word(c,bank.reduce); set_result_flags(c,r[A14]);
-    if (r[A14]) {
-        gsp_sub(c,r[A11],bank.side_start,0);
-        if (c->n ^ c->v) {
-            native::hit(discarded);
-            r[A0]=bank.front; set_result_flags(c,r[A0]);
-            r[A14]=0; c->z=1;
-            gsp_st(c,r[A0],1,0); r[A0]+=c->fs[1];
-            gsp_st(c,r[A0],1,0);
-            return die(c,bank.suicide);
-        }
-    }
-    r[A9]=bank.update; set_result_flags(c,r[A9]);
-    return next_tick(c);
-}
-
-int run_bank(gsp_t *c)
-{
-    auto &r=c->r;
-    native::hit(ticking);
-    r[A5]=gsp_add(c,r[A13],R::PDBLKSTART,0);
-    r[A1]=bank.image; r[A3]=R::PDBLKSIZ; r[A2]=4;
-    do {
-        const auto callback=r[A9];
-        set_result_flags(c,callback);
-        r[A10]=bank.after_update;
-        if (callback==bank.update) {
-            if (!update_rope(c)) return 1;
-        } else {
-            native::hit(other);
-            if (!gsp_run_until(c,callback,r[A10])) return 1;
-        }
-        r[A5]=gsp_add(c,r[A5],r[A3],0);
-    } while (--r[A2]);
-    return next_tick(c);
-}
-
-int take_command(gsp_t *c)
-{
-    auto &r=c->r;
     native::hit(ordered);
-    r[A0]=gsp_ld(c,r[A13]+eq::mproc::PDATA,1);
-    auto track=r[A13]+R::PDBLKSTART;
-    for (unsigned i=0;i<4;++i,track+=R::PDBLKSIZ) {
-        if (i==3) {
-            r[A14]=gsp_ld(c,track,1); set_result_flags(c,r[A14]);
-            if (!r[A14]) { native::hit(absent); break; }
+    auto orders = rd_long(c, slot + P::PDATA);
+    for (unsigned index = 0; index < track_count; ++index, orders += 48) {
+        const auto track = rope_track(slot, index);
+        if (index == shadow_track && !rd_long(c, track)) {
+            native::hit(absent);
+            break;
         }
-        r[A14]=rd_word(c,r[A0]); r[A0]+=c->fs[0];
-        r[A1]=gsp_ld(c,r[A0],1); r[A0]+=c->fs[1];
-        r[A2]=rd_word(c,track+R::PD_PRIORITY);
-        gsp_sub(c,r[A2],r[A14],0);
-        if (!c->z && !(c->n ^ c->v)) { native::hit(lower); continue; }
+        const auto next = static_cast<int16_t>(gsp_rd(c, orders, 16));
+        const auto current = static_cast<int16_t>(gsp_rd(c, track + R::PD_PRIORITY, 16));
+        if (current > next) { native::hit(lower); continue; }
         native::hit(accepted);
-        gsp_st(c,track+R::PD_PRIORITY,0,r[A14]);
-        gsp_st(c,track+R::PD_SCPTR,1,r[A1]);
-        r[A2]=rd_word(c,r[A1]); r[A1]+=c->fs[0]; set_result_flags(c,r[A2]);
-        gsp_st(c,track+R::PD_SCCNT,0,r[A2]);
-        r[A2]=gsp_ld(c,r[A1],1); r[A1]+=c->fs[1]; set_result_flags(c,r[A2]);
-        gsp_st(c,track+R::PD_SQPTR,1,r[A2]);
-        r[A2]=1; gsp_st(c,track+R::PD_SQCNT,0,r[A2]);
+        const auto script = rd_long(c, orders + 16);
+        wr_word(c, track + R::PD_PRIORITY, next);
+        wr_long(c, track + R::PD_SCPTR, script);
+        wr_word(c, track + R::PD_SCCNT, gsp_rd(c, script, 16));
+        wr_long(c, track + R::PD_SQPTR, rd_long(c, script + 16));
+        wr_word(c, track + R::PD_SQCNT, 1);
     }
-    return next_tick(c);
-}
 }
 
-bool register_rope_process(const SymbolLookup &sym,std::string &error)
+template<RopeWake Wake>
+int entry(gsp_t *c) { return run_rope_task(c, Wake); }
+}
+
+int run_rope_task(gsp_t *c, RopeWake phase)
 {
-    const Symbols s{sym,error};
-    bind_rope_animation(s); bind_object_lists(s);
-    bank={s("__blk1#master_table"),s("__blk1#siderope_start"),s("front_rproc"),s("reduce_bog"),
-          s("rope_update"),s("fastanic"),s("PRCSLP"),s("SUCIDE"),s("ROPES::__blk1.create_done.wake"),
-          s("ROPES::__blk1.main_loop.wake"),s("ROPES::__blk1#tightloop.after_a10"),
-          {s("ROPES::__blk1#no_flip.after_beginobj"),s("ROPES::__blk1#no_flip2.after_beginobj")}};
-    const auto start=s("rope"), change=s("new_command_wake");
+    const auto slot = Process(c).base;
+    auto [locals, scheduled] = resume_process_locals(c);
+    if (scheduled) native::hit(direct_bank);
+    switch (phase) {
+    case RopeWake::create:
+        publish_process_locals(c, create_bank(c, slot, locals.a11));
+        return sleep(c, bank.sleep, 2, bank.created);
+    case RopeWake::created:
+        if (gsp_rd(c, bank.reduce, 16) && locals.a11 < bank.first_side) {
+            native::hit(discarded);
+            wr_long(c, bank.front, 0);
+            wr_long(c, bank.front + 32, 0);
+            return die(c, bank.die);
+        }
+        locals.a9 = bank.update;
+        break;
+    case RopeWake::order:
+        install_priority_scripts(c, slot);
+        break;
+    case RopeWake::tick:
+        // The saved callback has a single producer: the initial wake above.
+        if (locals.a9 != bank.update) return 0;
+        native::hit(ticking);
+        for (unsigned index = 0; index < track_count; ++index)
+            locals.a8 = tick_rope_track(c, rope_track(slot, index), locals.a8);
+        locals.a10 = bank.after_update;
+        break;
+    }
+    publish_process_locals(c, locals);
+    return sleep(c, bank.sleep, 1, bank.tick);
+}
+
+void bind_rope_task(const Symbols &s)
+{
+    bind_object_lists(s);
+    bank = {s("__blk1#master_table"), s("__blk1#siderope_start"), s("front_rproc"), s("reduce_bog"),
+            s("rope_update"), s("ROPES::__blk1#tightloop.after_a10"), s("PRCSLP"), s("SUCIDE"),
+            s("rope"), s("ROPES::__blk1.create_done.wake"), s("new_command_wake"), s("ROPES::__blk1.main_loop.wake")};
+}
+
+bool register_direct_rope_process(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_rope_task(s);
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(start, start_rope_bank,"rope") || !gsp_native_register_entry(change, take_command,"new_command_wake") ||
-        !gsp_native_register_entry(bank.ready, after_creation,"rope: creation wake") ||
-        !gsp_native_register_entry(bank.tick, run_bank,"rope: tick")) {
-        error="cannot register rope bank process";
+    if (!gsp_native_register_entry(bank.create, entry<RopeWake::create>, "rope") ||
+        !gsp_native_register_entry(bank.created, entry<RopeWake::created>, "rope: creation wake") ||
+        !gsp_native_register_entry(bank.order, entry<RopeWake::order>, "new_command_wake") ||
+        !gsp_native_register_entry(bank.tick, entry<RopeWake::tick>, "rope: tick")) {
+        error = "cannot register rope bank process";
         return false;
     }
     return true;
 }
-}
+} // namespace wwf::game

@@ -1,5 +1,5 @@
 #include "../machine_compare.h"
-#include "game/ropes.h"
+#include "game/rope_task.h"
 #include "xlat/eq.h"
 #include <array>
 #include <vector>
@@ -18,16 +18,18 @@ int exited(gsp_t *c) { boundary=0; c->pc=kGspBack; return 1; }
 
 int check_bank()
 {
-    machine::Machine a,b;
+    machine::Machine a,b,direct;
     std::string error;
-    if (!a.init("../../xlat",error) || !b.init("../../xlat",error) ||
-        !a.load_state("ladder.state") || !b.load_state("ladder.state")) return 2;
+    if (!a.init("../../xlat",error) || !b.init("../../xlat",error) || !direct.init("../../xlat",error) ||
+        !a.load_state("ladder.state") || !b.load_state("ladder.state") || !direct.load_state("ladder.state")) return 2;
     const auto initial=a.ram;
-    unsigned cases=0,sprites=0,accepted=0,exits=0,errors=0;
+    unsigned cases=0,direct_cases=0,sprites=0,accepted=0,exits=0,errors=0;
     for (unsigned stage=0;stage<4;++stage) for (unsigned bank=0;bank<4;++bank)
         for (unsigned mode=0;mode<48;++mode) {
             Log logs[2]; uint32_t wake=0;
-            for (auto *m : {&a,&b}) {
+            const bool default_update = stage != 3 || !(mode & 16);
+            for (auto *m : {&a,&b,&direct}) {
+                if (m==&direct && !default_update) continue;
                 m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
                 auto &c=m->cpu; auto sym=[&](const char *s){return m->symbol(s);};
                 gsp_set_st(&c,mode&1 ? 0xf0000030 : 0x30);
@@ -66,7 +68,17 @@ int check_bank()
                 const char *entries[]={"rope","ROPES::__blk1.create_done.wake","new_command_wake","ROPES::__blk1.main_loop.wake"};
                 const auto entry=sym(entries[stage]);
                 boundary=~0u;
-                if (!gsp_run_until(&c,entry,kGspBack)) {
+                bool ok;
+                if (m==&direct) {
+                    const Symbols symbols{sym,error};
+                    bind_rope_task(symbols);
+                    constexpr RopeWake phases[] = {RopeWake::create,RopeWake::created,RopeWake::order,RopeWake::tick};
+                    ok = error.empty() && run_rope_task(&c,phases[stage]) &&
+                         gsp_run_until(&c,c.pc,kGspBack);
+                } else {
+                    ok = gsp_run_until(&c,entry,kGspBack) != 0;
+                }
+                if (!ok) {
                     std::fprintf(stderr,"rope bank fault %08x stage %u bank %u mode %u\n",c.fault_pc,stage,bank,mode);
                     return m==&a ? 2 : 1;
                 }
@@ -85,9 +97,16 @@ int check_bank()
                 std::fprintf(stderr,"rope bank stage %u bank %u mode %u flags %08x/%08x errors %zu/%zu\n",
                              stage,bank,mode,gsp_get_st(&a.cpu),gsp_get_st(&b.cpu),logs[0].size(),logs[1].size()); return 1;
             }
+            if (default_update) {
+                constexpr uint32_t saved = (1u << A8) | (1u << A9) | (1u << A10) | (1u << A11) | (1u << SP);
+                if (!machine_comparison::same(a,direct,256,~saved,0)) {
+                    std::fprintf(stderr,"direct rope bank stage %u bank %u mode %u\n",stage,bank,mode); return 1;
+                }
+                ++direct_cases;
+            }
             ++cases; errors+=unsigned(logs[0].size());
         }
-    std::printf("%u rope bank boundaries matched, %u sprite pairs, %u accepted scripts, %u deaths and %u diagnostics\n",
-                cases,sprites,accepted,exits,errors);
+    std::printf("%u rope bank boundaries and %u direct wakes matched, %u sprite pairs, %u accepted scripts, %u deaths and %u diagnostics\n",
+                cases,direct_cases,sprites,accepted,exits,errors);
     return sprites && accepted && exits && errors ? 0 : 2;
 }

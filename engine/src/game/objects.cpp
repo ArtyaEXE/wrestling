@@ -132,6 +132,27 @@ namespace {
 native::Probe mirrored_x("GANIOF: flipped H"), mirrored_y("GANIOF: flipped V"), bad_offset("GANIOF: bad offset"),
     image_palette("BEGINOBJ"), supplied_palette("BEGINOBJP"), no_sprite("BEGINOBJ(P): out of objects");
 
+void write_sprite_fields(gsp_t *c, uint32_t sprite, const SpriteStart &start, uint32_t palette, uint32_t size)
+{
+    wr_long(c, sprite + D::OPAL, palette);
+    for (auto field : {D::ODATA_p, D::OXANI, D::OZVEL, D::ODOFF}) wr_long(c, sprite + field, 0);
+    wr_word(c, sprite + D::OMISC, 0);
+    wr_long(c, sprite + D::OSCALE, (256u << 16) | 256u);
+    wr_word(c, sprite + D::OZPOS, start.depth);
+    wr_word(c, sprite + D::OID, start.id);
+    wr_long(c, sprite + D::OXVEL, start.x_velocity);
+    wr_long(c, sprite + D::OYVEL, start.y_velocity);
+    wr_word(c, sprite + D::ODXOFF, rd_word(c, start.image + eq::sys::IANIOFFX));
+    wr_word(c, sprite + D::ODYOFF, rd_word(c, start.image + eq::sys::IANIOFFY));
+    wr_long(c, sprite + D::OXVAL, start.x);
+    wr_long(c, sprite + D::OYVAL, start.y);
+    wr_long(c, sprite + D::OIMG, start.image);
+    wr_long(c, sprite + D::OSIZE, size);
+    wr_long(c, sprite + D::OSAG, rd_long(c, start.image + eq::sys::ISAG));
+    wr_word(c, sprite + D::OFLAGS, start.flags);
+    wr_long(c, sprite + D::OCTRL, (start.flags & 0x803fu) | rd_word(c, start.image + eq::sys::ICTRL));
+}
+
 void animation_offset(gsp_t *c)
 {
     auto offset = rd_long(c, c->r[A1] + eq::sys::IANIOFF);
@@ -169,26 +190,11 @@ bool make_sprite(gsp_t *c, bool explicit_palette)
     const auto sprite = take_slot(c);
     r[A8] = sprite;
     if (sprite) {
-        wr_long(c, sprite + D::OPAL, r[A0]);
-        for (auto field : {D::ODATA_p, D::OXANI, D::OZVEL, D::ODOFF}) wr_long(c, sprite + field, 0);
-        wr_word(c, sprite + D::OMISC, 0);
-        wr_long(c, sprite + D::OSCALE, (256u << 16) | 256u);
-        wr_word(c, sprite + D::OZPOS, r[A3]);
-        wr_word(c, sprite + D::OID, r[A5]);
-        wr_long(c, sprite + D::OXVEL, r[A6]);
-        wr_long(c, sprite + D::OYVEL, r[A7]);
-        r[A1] = r[A2];
+        const SpriteStart start{r[A2], r[A4], r[A5], r[A9], r[A10], r[A3], r[A6], r[A7]};
+        r[A1] = start.image;
         r[A2] = rd_long(c, r[A1]);
         animation_offset(c);
-        wr_word(c, sprite + D::ODXOFF, rd_word(c, r[A1] + eq::sys::IANIOFFX));
-        wr_word(c, sprite + D::ODYOFF, rd_word(c, r[A1] + eq::sys::IANIOFFY));
-        wr_long(c, sprite + D::OXVAL, r[A9]);
-        wr_long(c, sprite + D::OYVAL, r[A10]);
-        wr_long(c, sprite + D::OIMG, r[A1]);
-        wr_long(c, sprite + D::OSIZE, r[A2]);
-        wr_long(c, sprite + D::OSAG, rd_long(c, r[A1] + eq::sys::ISAG));
-        wr_word(c, sprite + D::OFLAGS, r[A4]);
-        wr_long(c, sprite + D::OCTRL, (r[A4] & 0x803fu) | rd_word(c, r[A1] + eq::sys::ICTRL));
+        write_sprite_fields(c, sprite, start, r[A0], r[A2]);
     } else {
         native::hit(no_sprite);
         if (!report_error(c, pool.error, 3, 7)) return false;
@@ -223,6 +229,34 @@ bool begin_object(gsp_t *c) { return make_sprite(c, false); }
 bool begin_palette_object(gsp_t *c) { return make_sprite(c, true); }
 bool begin_world_object(gsp_t *c) { world_coordinates(c); return begin_object(c); }
 bool begin_world_palette_object(gsp_t *c) { world_coordinates(c); return begin_palette_object(c); }
+
+uint32_t add_foreground_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start)
+{
+    native::hit(image_palette);
+    const auto palette = allocate_foreground_palette(c, rd_long(c, start.image + eq::sys::ICMAP));
+    const auto sprite = take_slot(c);
+    if (!sprite) {
+        // The release diagnostic returns the existing first foreground sprite.
+        native::hit(no_sprite);
+        return rd_long(c, pool.foreground);
+    }
+    write_sprite_fields(c, sprite, start, palette, rd_long(c, start.image));
+    wr_long(c, sprite + D::OPLINK, owner);
+
+    native::hit(foreground);
+    const auto depth = static_cast<int16_t>(gsp_rd(c, sprite + D::OZPOS, 16));
+    const auto y = static_cast<int16_t>(gsp_rd(c, sprite + D::OYPOS, 16));
+    auto link = pool.foreground;
+    while (const auto next = rd_long(c, link)) {
+        const auto next_depth = static_cast<int16_t>(gsp_rd(c, next + D::OZPOS, 16));
+        if (depth < next_depth || (depth == next_depth && y <= static_cast<int16_t>(gsp_rd(c, next + D::OYPOS, 16))))
+            break;
+        link = next;
+    }
+    wr_long(c, sprite, rd_long(c, link));
+    wr_long(c, link, sprite);
+    return sprite;
+}
 
 namespace {
 native::Probe table_sprite("BEGINOBJ_TBL: read row"), world_table_sprite("BEGINOBJW_TBL: read row"),

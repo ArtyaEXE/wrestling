@@ -478,7 +478,7 @@ CORR = {
         ('rope command high depth', '? 0x15a9', '? 0x15a8', 'set_rope_z: high'),
         ('rope command depth condition', 'mode == G::RZ_HIGH', 'mode != G::RZ_HIGH', 'set_rope_z: normal'),
     ],
-    'engine/src/game/ropes.cpp': [
+    'engine/src/machine/reference_rope_animation.cpp': [
         ('rope animation valid threshold', 'if (c->c) {\n        native::hit(bad);', 'if (c->c || c->z) {\n        native::hit(bad);', 'fastanic: bad image'),
         ('rope animation diagnostic depth', 'rope.error,2,2', 'rope.error,2,1', 'fastanic: bad image'),
         ('rope animation offsets', 'img+I::IANIOFF,1', 'img+I::ISAG,1', 'fastanic: applied'),
@@ -525,7 +525,7 @@ CORR = {
         ('wrestler layout att depth', 'rd_word(c,w+P::ATTACHIMG_ZOFF)<<16', 'rd_word(c,w+P::ATTACHIMG_ZOFF)<<15', 'set_images: attached image'),
         ('wrestler layout att Y', 'r[A6]-(rd_word(c,w+P::ATTACHIMG_YOFF)<<16)', 'r[A6]+(rd_word(c,w+P::ATTACHIMG_YOFF)<<16)', 'set_images: attached image'),
     ],
-    'engine/src/game/rope_process.cpp': [
+    'engine/src/machine/reference_rope_bank.cpp': [
         ('rope bank master index', 'r[A11]*32', '(r[A11]&1)*32', 'rope: bank created'),
         ('rope bank shadow clear', 'gsp_st(c,shadow,1,0);', 'gsp_st(c,shadow,1,r[A8]);', 'rope: bank created'),
         ('rope bank first sprite', 'gsp_st(c,r[A9],1,r[A8]);', 'gsp_st(c,r[A9],1,r[A8]+16);', 'rope: bank created'),
@@ -1287,7 +1287,7 @@ CORR = {
         ('ganiof v', '((c->r[A2] >> 16) - 1) << 16', 'c->r[A2] & 0xffff0000u', 'GANIOF: flipped V'),
         ('ganiof ROM boundary', 'if (!(c->n ^ c->v))', 'if (!(c->n ^ c->v) && !c->z)', 'GANIOF: bad offset'),
         ('begin scale', '(256u << 16) | 256u', '(256u << 16) | 257u', 'BEGINOBJ'),
-        ('begin ctrl mask', 'r[A4] & 0x803fu', 'r[A4] & 0x003fu', 'BEGINOBJ'),
+        ('begin ctrl mask', 'start.flags & 0x803fu', 'start.flags & 0x003fu', 'BEGINOBJ'),
         ('begin image palette', 'rd_long(c, r[A2] + eq::sys::ICMAP)', 'rd_long(c, r[A2] + eq::sys::ISAG)', 'BEGINOBJ'),
         ('begin supplied palette', 'explicit_palette ? r[B0]', 'explicit_palette ? r[A5]', 'BEGINOBJP'),
         ('begin world Y', 'if (!(c->r[A4] & D::M_3D))', 'if (true)', 'BEGINOBJ'),

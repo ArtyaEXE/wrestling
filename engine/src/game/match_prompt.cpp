@@ -39,9 +39,9 @@ bool highlight_prompt(gsp_t *c)
         const bool selected = (choice == 0) == (index < 2);
         const auto palette = (index & 1) ? (selected ? prompt.yellow_text : prompt.white_text)
                                          : (selected ? prompt.top_plate : prompt.white_plate);
-        if (!call_cpp<get_foreground_palette>(c, {{A0, palette}}, 5)) return false;
+        const auto color = load_palette_color(c, palette, 5);
         const auto object = rd_long(c, prompt.objects + 32 * (8 + index));
-        wr_word(c, object + eq::display::OPAL, c->r[A0]);
+        wr_word(c, object + eq::display::OPAL, color);
         GSP_NZ(c, object);
         c->v = 0;
     }
@@ -206,8 +206,8 @@ int start_question(gsp_t *c)
     }
     unsigned slot = 8;
     for (auto palette : {prompt.top_plate, prompt.yellow_text, prompt.white_plate, prompt.white_text}) {
-        if (!call_cpp<get_foreground_palette>(c, {{A0, palette}})) return 1;
-        wr_word(c, rd_long(c, prompt.objects + 32 * slot++) + eq::display::OPAL, c->r[A0]);
+        const auto color = load_palette_color(c, palette);
+        wr_word(c, rd_long(c, prompt.objects + 32 * slot++) + eq::display::OPAL, color);
     }
     c->r[A10] = prompt.objects;
     c->r[A11] = 0;
@@ -329,10 +329,10 @@ int next_prompt_palette(gsp_t *c)
     }
     c->r[A10] += 32;
     native::hit(paletteStep);
-    if (!call_cpp<get_foreground_palette>(c, {{A0, palette}})) return 1;
+    const auto color = load_palette_color(c, palette);
     for (const auto offset : {0u, 32u}) {
         c->r[A14] = rd_long(c, c->r[A11] + offset);
-        wr_word(c, c->r[A14] + eq::display::OPAL, c->r[A0]);
+        wr_word(c, c->r[A14] + eq::display::OPAL, color);
     }
     GSP_NZ(c, c->r[A14]);
     c->v = 0;

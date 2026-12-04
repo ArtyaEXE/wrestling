@@ -73,13 +73,13 @@ bool place_attachment(gsp_t *c)
         gsp_st(c,obj+D::OIMG,1,img); gsp_st(c,obj+D::OSIZE,1,gsp_ld(c,img,1));
         gsp_st(c,obj+D::OSAG,1,gsp_ld(c,img+I::ISAG,1));
         r[A0]=gsp_ld(c,img+I::ICMAP,1); set_result_flags(c,r[A0]);
-        if (!call_cpp<get_foreground_palette>(c)) return false;
-        if (c->z) {
+        const auto slot = load_game_palette(c, r[A0]);
+        if (!slot) {
             native::hit(failed_palette);
             if (!try_complete_lockup(c, attachment_lockup, arena.after_trap) &&
                 !run_legacy_lockup(c, arena.after_trap)) return false;
         }
-        gsp_st(c,obj+D::OPAL,0,r[A0]);
+        gsp_st(c,obj+D::OPAL,0,slot ? slot->color_map() : r[A0]);
         r[A0]=gsp_ld(c,obj+D::OIMG,1);
         gsp_wr(c,obj+D::OCTRL+7,8,gsp_rd(c,r[A0]+I::ICTRL+7,8));
         r[A7]=rd_word(c,w+P::OBJ_CONTROL)&63;

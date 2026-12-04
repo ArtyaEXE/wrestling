@@ -123,8 +123,8 @@ bool add_background_block(gsp_t *c)
         r[A2] = object;
         r[A0] = gsp_ld(c,palette,1);
         r[A4] = image; set_result_flags(c,image);
-        if (!call_cpp<get_foreground_palette>(c)) return false;
-        gsp_st(c,object+D::OPAL,1,gsp_zext(c->z ? 0 : r[A0],c->fs[0]));
+        const auto color = load_palette_color(c, r[A0]);
+        gsp_st(c,object+D::OPAL,1,gsp_zext(color,c->fs[0]));
         r[A0] = object;
         gsp_st(c,object+D::OIMG,1,image);
         auto control = rd_word(c,image+B::MAP_CTRL) | 0x8002u;

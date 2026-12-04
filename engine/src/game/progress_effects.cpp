@@ -346,10 +346,10 @@ bool make_cursors(gsp_t *c)
     }
     r[A9] = a.cursors;
     const auto colour = [&](uint32_t palette, std::initializer_list<uint32_t> slots) {
-        if (!call_cpp<get_foreground_palette>(c, {{A0, palette}})) return false;
+        const auto color = load_palette_color(c, palette);
         for (auto slot : slots) {
             r[A10] = ld(c, r[A9] + slot);
-            wr_long(c, r[A10] + D::OPAL, r[A0]);
+            wr_long(c, r[A10] + D::OPAL, color);
         }
         return true;
     };

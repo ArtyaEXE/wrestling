@@ -128,8 +128,9 @@ int start_arm_spray(gsp_t *c)
 {
     const auto p = c->r[A13], owner = c->r[A11];
     gsp_push(c, c->r[A9]);
-    if (!create_spray_sprite(c) || !call_cpp<get_foreground_palette>(c, {{A0, spray.palette}})) return 1;
-    wr_word(c, c->r[A8] + D::OPAL, c->r[A0]);
+    if (!create_spray_sprite(c)) return 1;
+    const auto color = load_palette_color(c, spray.palette);
+    wr_word(c, c->r[A8] + D::OPAL, color);
     c->r[A10] = 64 * rd_word(c, owner + W::WRESTLERNUM);
     c->r[A7] = spray.arm_offsets + c->r[A10];
     const auto control = rd_word(c, c->r[A8] + D::OCTRL) | gsp_pop(c);
@@ -204,8 +205,8 @@ int start_glob(gsp_t *c)
     if (!create_spray_sprite(c)) return 1;
     const auto sprite = c->r[A8];
     if constexpr (kind == Drop::blood) {
-        if (!call_cpp<get_foreground_palette>(c, {{A0, spray.palette}})) return 1;
-        wr_word(c, sprite + D::OPAL, c->r[A0]);
+        const auto color = load_palette_color(c, spray.palette);
+        wr_word(c, sprite + D::OPAL, color);
     }
     const auto control = rd_word(c, owner + W::OBJ_CONTROL);
     const bool flip = (control & D::M_FLIPH) != 0;

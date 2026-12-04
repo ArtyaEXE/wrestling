@@ -96,19 +96,19 @@ for label, operands in {
 # reopens its proof until checked. The slot sequence is re-read from the linked
 # assembly each time, and legacy fallbacks remain visible in the C++ AST.
 REVIEWED_SOURCES = {
-    'game/attract_screens.cpp': 'e7a9e6de67fedea6ccc8eacf58b4397e55e4055c7346c7cc1cc44b4874ada71a',
+    'game/attract_screens.cpp': '0b1a6e7348af52aa1c36b26f95724778ba20d1a87714a2b27a3cd6d7a814d729',
     'game/dirq.cpp': 'e78b9fbe67e6813b6e8de0a25eed3827b9b96adb75acde2ad748fa5560f6224a',
     'game/display.cpp': '39426d051d3e644b2e39d330fc62dc23232d926a509c2a668dc0955c1fb3f87c',
     'game/lockup.cpp': 'b3b671e3c3302ea950ab5ec28d61ce9bb24b4a6526900c983f3a78b19e7388f3',
     'machine/machine.cpp': 'a56d9ce92d9777248086e1765730fa6e6ff10fbc0ebb675446ada2d3c8d6083d',
     'machine/cpu.cpp': '251a13b9f39ce6b5a70e26f0af2001e8d67baa23f7851a361bfb50eb1ee31fb7',
     STANDALONE: 'cbd101ef55c4cc15634630ec5cca3d28b976588fd7b6c1739e3f2da1537aecc7',
-    'game/background.cpp': 'faf3b5ca016996779f7c57709e7d4f2137f2b91ebffc449e22f292b2bfda481d',
-    'game/crowd_animation.cpp': 'db10bf0b46d5cb7219583816c457caf7bc4058f3d181d8c9c612c8abd45b7717',
+    'game/background.cpp': '0df62bd27de0e35ead117a8fd09c34814234a13584c6e2d7b476a15c93eea843',
+    'game/crowd_animation.cpp': 'ac20c609e84ae785c27ee4db5b3e7f0d54218bc23105fc5037b78fa6a115cacb',
     'machine/player_arena_effects.cpp': 'ff1d67e127f3317a066806dcd9161d5972f458fa620808fdab7b125881976a74',
     'game/walk.cpp': '75ecc5cdc896e530ca441496e4dfa28840eae51a17d9330a0350d55ebec24684',
     'game/cabinet_input.cpp': '540535cefc34f6db994dd648613f92a34a36ec75fea3c741811f0ae499dd9eb6',
-    'game/particle_animation.cpp': '2ad1ef81befd175fbdae7209bc5710b6f45c58fb86e7df82a50d0a913cb3d31e',
+    'game/particle_animation.cpp': 'ea9e646f27308eb1c83b7f60d01a49fe6fcc4f1920afdddd1a227cc84132765a',
     'game/sound_tick.cpp': '74f55c9e28221036fbf2871e9f42ae677c814f4ed950c61cbc1e71b3c9795958',
     'game/crowd_tracks.cpp': '2245658aa05f0e01462f272e46cc8ac3604d275ee9e77240d9f191927e30111b',
 }

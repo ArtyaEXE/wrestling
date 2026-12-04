@@ -154,7 +154,7 @@ bool register_credit_screen(const SymbolLookup &sym, std::string &error)
     });
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("creditscreen"), [](gsp_t *c) {
-            { Frame frame(c); clean_palettes(c); }
+            clean_game_palettes(c);
             c->r[A10] = 1;
             push_process_return(c, credits.after_page);
             return open_page(c);

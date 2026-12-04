@@ -54,7 +54,7 @@ void reset_display(gsp_t *c)
     { Frame frame(c); initialize_game_display(c); }
     gsp_push(c, gsp_get_st(c));
     c->st_rest &= ~GSP_ST_IE;
-    if (!call_cpp<init_palettes>(c)) return;
+    reset_game_palettes(c);
     gsp_set_st(c, gsp_pop(c));
     clear_world(c);
 }

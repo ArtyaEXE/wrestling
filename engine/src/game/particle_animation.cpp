@@ -35,8 +35,8 @@ bool show_frame(gsp_t *c, uint32_t duration)
     if (gsp_sub(c, c->r[A1], c->r[A0], 0)) {
         native::hit(recolor);
         observed(c, c->r[A0]);
-        if (!call_cpp<get_foreground_palette>(c)) return false;
-        wr_long(c, sprite + D::OPAL, c->r[A0]);
+        const auto color = load_palette_color(c, c->r[A0]);
+        wr_long(c, sprite + D::OPAL, color);
     }
     const auto image = c->r[A2];
     apply_particle_image(c, sprite, image);

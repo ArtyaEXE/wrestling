@@ -711,9 +711,9 @@ int start(gsp_t *c)
     const uint32_t pal = rd_word(c, c->r[A8] + D::OPAL);
     set_field(c, P::OBJ_PAL, pal);
     set_field(c, P::MY_PAL, pal);
-    if (!call_cpp<get_foreground_palette>(c, {{A0, A.shadow_p}})) return 1;
+    const auto shadow_color = load_palette_color(c, A.shadow_p);
     c->r[A8] = rd_long(c, field_long(c, P::OBJ_BASE));
-    wr_word(c, c->r[A8] + D::OPAL, c->r[A0]);
+    wr_word(c, c->r[A8] + D::OPAL, shadow_color);
     set_field(c, P::GROUND_Y, R::MAT_Y);
     for (uint32_t f : {P::ATTACK_TIME, P::INRING, P::COMBO_START, P::COMBO_COUNT}) set_field(c, f, 0);
     for (uint32_t f : {P::OBJ_XVEL, P::OBJ_YVEL, P::OBJ_ZVEL, P::SHADTRAIL_PROC}) set_field_long(c, f, 0);

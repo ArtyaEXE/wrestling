@@ -3,6 +3,8 @@
 #include <fstream>
 #include <string>
 
+int compare_palette_allocation_abi(bool reference);
+
 namespace {
 using namespace screen_bench;
 constexpr unsigned frames_per_case = 96;
@@ -31,7 +33,21 @@ bool compare_route(const Route &route, bool reference)
 
     const auto name = std::string(route.entry);
     const bool fixed = name == "CYCLE_TABLE", rotating = name == "COLCYC";
-    if (fixed || rotating) {
+    const bool skirt = name == "CHANGE_SKIRTS2";
+    const auto queue = run.sym("PALTRAM"), busy = run.sym("dirqdraw");
+    const auto skirt_palette = skirt ? run.core.peek32(run.sym("SKIRTS_DEST")) : 0;
+    const auto final_slot = palette_table + (eq::sys::NUMPAL - 1) * eq::sys::PALRSIZ;
+    if (skirt) {
+        if (!queue || !busy || !skirt_palette) return false;
+        for (unsigned bank = 0; bank < eq::sys::NUMPAL; ++bank) {
+            const auto entry = palette_table + bank * eq::sys::PALRSIZ;
+            if (run.core.peek32(entry) == skirt_palette) run.core.poke32(entry, 0);
+        }
+        run.core.poke32(final_slot, skirt_palette);
+        run.word(run.sym("WHICH_SKIRT_PAL"), 1);
+        run.word(busy, 1);
+        for (unsigned i = 0; i < eq::sys::NUMPALT; ++i) run.word(queue + i * eq::sys::PALTSIZ, 1);
+    } else if (fixed || rotating) {
         run.core.poke32(palette_table, 0);
         run.core.poke32(slot + P::PA8, fixed ? (10u << 16) | 7u : palette);
         run.core.poke32(slot + P::PA9, fixed ? palette : buffer);
@@ -58,7 +74,16 @@ bool compare_route(const Route &route, bool reference)
     auto compare = [&](unsigned frame) {
         if ((fixed || rotating) && frame == 9) run.core.poke32(palette_table, palette);
         if (fixed && frame == 76) run.core.poke32(palette_table, palette + 16);
-        if (!fixed && !rotating && frame == 5) run.core.poke32(buffer, 0);
+        if (skirt && frame == 4) {
+            // The pending transfer must keep its original destination through every retry.
+            run.core.poke32(final_slot, 0);
+            run.core.poke32(palette_table + eq::sys::PALRSIZ, skirt_palette);
+        }
+        if (skirt && frame == 6) {
+            run.word(busy, 0);
+            for (unsigned i = 0; i < eq::sys::NUMPALT; ++i) run.word(queue + i * eq::sys::PALTSIZ, 0);
+        }
+        if (!fixed && !rotating && !skirt && frame == 5) run.core.poke32(buffer, 0);
         if (!run.step({}, trace)) {
             std::fprintf(stderr, "%s frame %u: %s\n", route.entry, frame, run.core.error().c_str());
             return false;
@@ -108,15 +133,17 @@ int main()
     constexpr bool reference = false;
 #endif
     if (reference != (gsp_nmodules != 0)) return 2;
+    if (const auto status = compare_palette_allocation_abi(reference)) return status;
     constexpr char fade_wake[] = "PAL::__blk76.empty_pal.wake";
     const Route routes[] = {{"fade_up", fade_wake, 3}, {"fade_down", fade_wake, 3},
         {"fade_up_half", fade_wake, 3}, {"fade_down_half", fade_wake, 3}, {"do_fade", fade_wake, 3},
-        {"COLCYC", "UTIL::CCYCBSLP.wake", 18}, {"CYCLE_TABLE", "UTIL::__blk45.loop.wake", 67}};
+        {"COLCYC", "UTIL::CCYCBSLP.wake", 18}, {"CYCLE_TABLE", "UTIL::__blk45.loop.wake", 67},
+        {"CHANGE_SKIRTS2", "SPECIAL::DO_PAL_AGAIN.wake", 3}};
     for (const auto &route : routes) if (!compare_route(route, reference)) {
         std::fprintf(stderr, "palette process %s failed (%s)\n", route.entry, reference ? "original" : "standalone");
         return 1;
     }
     if (!reference)
-        std::puts("Seven palette tasks matched from entry and after loading active original snapshots without CPU dispatch");
+        std::puts("Eight palette tasks matched from entry and after loading active original snapshots without CPU dispatch");
     return 0;
 }

@@ -181,8 +181,8 @@ bool get_ladder_palette_slot(gsp_t *c)
             c->r[A1] = 0;
             c->r[A3] = eq::progress_asm::NUM_PAL_BLOC - index;
             c->r[A4] = slot;
-            if (!call_cpp<get_foreground_palette>(c, {}, 4)) return false;
-            wr_word(c, slot + eq::progress_asm::P_DMA_PAL_VAL, c->r[A0]);
+            const auto color = load_palette_color(c, c->r[A0], 4);
+            wr_word(c, slot + eq::progress_asm::P_DMA_PAL_VAL, color);
             c->r[A1] = a1;
             c->r[A3] = a3;
             c->r[A4] = a4;

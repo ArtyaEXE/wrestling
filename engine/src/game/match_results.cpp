@@ -180,10 +180,7 @@ int challenger(gsp_t *c)
         wr_word(c, result.message_id, r[A0]);
         if (!call_cpp<print_centered_text>(c, {{A4, result.challenger_text[i]}})) return 1;
     }
-    {
-        Frame f(c);
-        clean_palettes(c);
-    }
+    clean_game_palettes(c);
     r[A3] = result.active;
     while ((r[A3] = rd_long(c, r[A3])) != 0) {
         r[A0] = rd_long(c, r[A3] + M::PWAKE);

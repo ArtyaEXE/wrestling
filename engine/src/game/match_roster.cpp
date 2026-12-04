@@ -227,14 +227,14 @@ bool replace_wrestler(gsp_t *c)
     wr_word(c, p + P::WRESTLERNUM, rd_word(c, p + P::NEW_WRESTLERNUM));
     if (!call_cpp<init_special_moves>(c) || !call_cpp<choose_wrestler_palette>(c)) return false;
     set_result_flags(c, r[B0]);
-    if (!call_cpp<get_foreground_palette>(c, {{A0, r[B0]}})) return false;
-    wr_word(c, p + P::OBJ_PAL, r[A0]);
-    wr_word(c, p + P::MY_PAL, r[A0]);
+    const auto color = load_palette_color(c, r[B0]);
+    wr_word(c, p + P::OBJ_PAL, color);
+    wr_word(c, p + P::MY_PAL, color);
     r[A1] = rd_long(c, p + P::OBJ_BASE) + 32; // Skip the shadow.
     for (r[A9] = G::MAX_PIECES - 1; r[A9]; --r[A9]) {
         r[A8] = rd_long(c, r[A1]);
         r[A1] += 32;
-        wr_word(c, r[A8] + D::OPAL, r[A0]);
+        wr_word(c, r[A8] + D::OPAL, color);
     }
     wr_word(c, p + P::PLYRMODE, r[A14] = P::MODE_NORMAL);
     r[A9] = gsp_add(c, rd_word(c, p + P::WRESTLERNUM) * 64, roster.animations, 0);

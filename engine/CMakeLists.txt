@@ -66,13 +66,15 @@ if(TRUE)
       src/machine/reference_animation_checks.cpp src/machine/reference_life_data.cpp
       src/machine/reference_match_clock.cpp src/machine/reference_lifebar_depth.cpp
       src/machine/reference_screen_shake.cpp src/machine/reference_arena_flashes.cpp src/machine/reference_particle_eyes.cpp
-      src/machine/reference_palette_fade.cpp src/machine/reference_palette_cycles.cpp src/machine/reference_palette_transfer.cpp)
+      src/machine/reference_palette_fade.cpp src/machine/reference_palette_cycles.cpp src/machine/reference_palette_transfer.cpp
+      src/machine/reference_palette_allocate.cpp src/machine/reference_palette_slots.cpp src/machine/reference_skirts.cpp)
     target_include_directories(wwf_xgame PUBLIC src/machine PRIVATE src "${CMAKE_BINARY_DIR}")
     set_source_files_properties(src/machine/reference_bounds.cpp src/machine/reference_ropes.cpp
       src/machine/reference_animation_checks.cpp src/machine/reference_life_data.cpp
       src/machine/reference_match_clock.cpp src/machine/reference_lifebar_depth.cpp
       src/machine/reference_screen_shake.cpp src/machine/reference_arena_flashes.cpp src/machine/reference_particle_eyes.cpp
       src/machine/reference_palette_fade.cpp src/machine/reference_palette_cycles.cpp src/machine/reference_palette_transfer.cpp
+      src/machine/reference_palette_allocate.cpp src/machine/reference_palette_slots.cpp src/machine/reference_skirts.cpp
       src/machine/reference_rope_bank.cpp src/machine/reference_rope_animation.cpp src/machine/reference_climb.cpp src/machine/reference_walk.cpp
       PROPERTIES OBJECT_DEPENDS "${WWF_XLAT_DIR}/eq.h")
     if(MSVC)

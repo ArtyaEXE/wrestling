@@ -42,9 +42,8 @@ int check_wrestlers(gsp_t *c)
 
 int paint_warning(gsp_t *c, bool red)
 {
-    c->r[A0] = red ? warning.red : warning.white;
-    if (!call_cpp<get_foreground_palette>(c)) return 1;
-    gsp_st(c, c->r[A8] + eq::display::OPAL, 0, c->r[A0]);
+    const auto color = load_palette_color(c, red ? warning.red : warning.white);
+    gsp_st(c, c->r[A8] + eq::display::OPAL, 0, color);
     if (red) return sleep(c, warning.sleep, 4, warning.white_wake);
     if (--c->r[A9]) return check_wrestlers(c);
     native::hit(expired);

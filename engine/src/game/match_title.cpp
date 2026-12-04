@@ -18,8 +18,7 @@ native::Probe painted("blink_font: match title text"), skipped("blink_font: unre
 int show_title_color(gsp_t *c, bool red)
 {
     auto &r = c->r;
-    r[A0] = red ? title.red : title.white;
-    if (!call_cpp<get_foreground_palette>(c)) return 1;
+    const auto color = load_palette_color(c, red ? title.red : title.white);
     constexpr auto text = eq::game::CLSNEUT | eq::game::TYPTEXT | eq::game::SUBMES1;
     r[A11] = title.objects;
     for (;;) {
@@ -30,7 +29,7 @@ int show_title_color(gsp_t *c, bool red)
         r[A14] = rd_word(c, r[A8] + eq::display::OID);
         if (!gsp_sub(c, r[A14], text, 0)) {
             native::hit(painted);
-            gsp_st(c, r[A8] + eq::display::OPAL, 0, r[A0]);
+            gsp_st(c, r[A8] + eq::display::OPAL, 0, color);
         } else native::hit(skipped);
     }
     return sleep(c, title.sleep, red ? 4 : 7, red ? title.red_wake : title.white_wake);

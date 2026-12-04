@@ -251,8 +251,8 @@ int animation_list(gsp_t *c)
             r[A3] = r[A1];
             r[A0] = rd_long(c, r[A9]);
             r[A9] += 32;
-            if (!call_cpp<get_foreground_palette>(c)) return 1;
-            if (!c->z) wr_word(c, r[A8] + D::OPAL, r[A0]);
+            const auto slot = load_game_palette(c, r[A0]);
+            if (slot) wr_word(c, r[A8] + D::OPAL, slot->color_map());
             else native::hit(list_no_palette);
             r[A0] = r[A2];
             r[A1] = r[A3];

@@ -1,5 +1,5 @@
 // UTIL.ASM COLCYC and CYCLE_TABLE, the RAM-buffer and fixed-table color cycles.
-#include "game/palette.h"
+#include "machine/reference_palette.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {

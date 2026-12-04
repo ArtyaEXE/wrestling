@@ -135,9 +135,8 @@ int repeat_combo_flash(gsp_t *c)
 int start_combo_flash(gsp_t *c)
 {
     auto &r = c->r;
-    r[A0] = combo.palette;
-    if (!call_cpp<get_foreground_palette>(c)) return 1;
-    gsp_st(c, r[A8] + eq::display::OPAL, 0, r[A0]);
+    const auto color = load_palette_color(c, combo.palette);
+    gsp_st(c, r[A8] + eq::display::OPAL, 0, color);
     r[A1] = rd_word(c,r[A8] + eq::display::OCTRL);
     set_result_flags(c,r[A1]);
     r[A1] &= ~eq::display::M_FLIPH;

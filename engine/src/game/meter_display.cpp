@@ -69,8 +69,8 @@ bool show_combo_bar(gsp_t *c)
     r[A14] = r[A0] ? D::M_FLIPH : 0;
     r[A0] = display.palette;
     set_result_flags(c, r[A0]);
-    if (!call_cpp<get_foreground_palette>(c)) return false;
-    gsp_st(c, r[A8] + D::OPAL, 0, r[A0]);
+    const auto color = load_palette_color(c, r[A0]);
+    gsp_st(c, r[A8] + D::OPAL, 0, color);
     const auto index = rd_word(c, r[A6] + L::PLT_COMBO_SIZE);
     const auto image = gsp_ld(c, gsp_add(c, index * 32, display.sizes, 0), 1);
     r[A0] = image;

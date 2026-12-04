@@ -330,9 +330,9 @@ bool burn_palette(gsp_t *c)
     auto &r = c->r;
     if (Burn) {
         native::hit(p_burn);
-        if (!call_cpp<get_foreground_palette>(c, {{A0, a.blue}})) return false;
+        const auto color = load_palette_color(c, a.blue);
         wr_word(c, r[A13] + P::MY_PAL, rd_word(c, r[A13] + P::OBJ_PAL));
-        wr_word(c, r[A13] + P::OBJ_PAL, r[A0]);
+        wr_word(c, r[A13] + P::OBJ_PAL, color);
     } else
         wr_word(c, r[A13] + P::OBJ_PAL, rd_word(c, r[A13] + P::MY_PAL));
     r[A14] = rd_word(c, r[A13] + P::STATUS_FLAGS);

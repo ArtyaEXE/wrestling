@@ -5,18 +5,18 @@
 #include "game/display.h"
 #include "game/mproc.h"
 #include "game/objects.h"
-#include "game/palette.h"
+#include "game/palette_tasks.h"
 #include "game/screen_wipe.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
+SkirtPalettes skirts;
 namespace {
 struct {
     uint32_t sleep, end, mode, sky, halt, flip, bounds, world_x, world_y, modules, backdrop, bits, back_list;
     uint32_t display_wake[2], after_display, after_return;
     uint32_t lines, setup, id, color, gold, ruby, code, rotate, line_wake, clear;
 } credits;
-struct { uint32_t choice, sources, destinations, ranges, retry; } skirts;
 native::Probe credit_line("ending credits: line"), new_back("ending credits: replace background"),
               skirt_set("ring skirts: palette"), skirt_full("ring skirts: queue full");
 
@@ -116,7 +116,8 @@ int open_backdrop(gsp_t *c)
 
 void bind_skirts(const Symbols &s)
 {
-    skirts = {s("WHICH_SKIRT_PAL"), s("SKIRTS"), s("SKIRTS_DEST"), s("CHANGE_NUMBERS"), s("SPECIAL::DO_PAL_AGAIN.wake")};
+    skirts = {s("WHICH_SKIRT_PAL"), s("SKIRTS"), s("SKIRTS_DEST"), s("CHANGE_NUMBERS"),
+              s("SPECIAL::DO_PAL_AGAIN.wake"), s("PRCSLP"), s("SUCIDE")};
 }
 
 bool init_skirts(gsp_t *c)
@@ -125,68 +126,53 @@ bool init_skirts(gsp_t *c)
     for (c->r[A10] = 4; c->r[A10]; --c->r[A10]) {
         const auto pal = rd_long(c, c->r[A9]);
         c->r[A9] += 32;
-        if (!call_cpp<get_foreground_palette>(c, {{A0, pal}})) return false;
+        load_game_palette(c, pal);
     }
     return true;
 }
 
-namespace {
-int apply_skirts(gsp_t *c, bool retry)
+void observe_skirt_upload() { native::hit(skirt_set); }
+void observe_skirt_retry() { native::hit(skirt_full); }
+
+std::optional<PaletteTransfer> advance_skirt_palettes(gsp_t *c, ProcessLocals &locals,
+                                                    std::optional<PaletteTransfer> pending)
 {
-    do {
-        if (!retry) {
-            c->r[A0] = rd_long(c, c->r[A9]);
-            c->r[A9] += 32;
-            { Frame frame(c); find_palette(c); }
-            c->r[A1] = (c->r[A0] & ~127u) | rd_word(c, c->r[A11]);
-            c->r[A0] = gsp_add(c, rd_long(c, c->r[A8]), 16, 0);
-            c->r[A8] += 32;
-            c->r[A2] = rd_word(c, c->r[A11] + 16);
-            c->r[A11] += 32;
+    while (locals.a10) {
+        if (!pending) {
+            const auto slot = find_palette_slot(c, rd_long(c, locals.a9));
+            const auto start = static_cast<uint32_t>(static_cast<int16_t>(gsp_rd(c, locals.a11, 16)));
+            const auto count = static_cast<uint32_t>(static_cast<int16_t>(gsp_rd(c, locals.a11 + 16, 16)));
+            pending = PaletteTransfer{rd_long(c, locals.a8) + 16, (slot ? slot->bank << 8 : 0) | start, count};
+            locals.a8 += 32;
+            locals.a9 += 32;
+            locals.a11 += 32;
         }
-        { Frame frame(c); queue_palette(c); }
-        if (c->z) {
-            native::hit(skirt_full);
-            for (auto r : {A0, A1, A2}) {
-                c->r[A12] -= 32;
-                wr_long(c, c->r[A12], c->r[r]);
-            }
-            return sleep(c, credits.sleep, 1, skirts.retry);
+        if (!queue_palette_transfer(c, pending->source, pending->destination, pending->colors)) {
+            observe_skirt_retry();
+            return pending;
         }
-        native::hit(skirt_set);
-        retry = false;
-    } while (--c->r[A10]);
-    return die(c, credits.end);
+        observe_skirt_upload();
+        pending.reset();
+        --locals.a10;
+    }
+    return std::nullopt;
 }
 
-template<bool Reapply>
-int change_skirts(gsp_t *c)
+bool start_skirt_palettes(gsp_t *c, ProcessLocals &locals, bool reapply)
 {
-    auto index = rd_word(c, skirts.choice);
-    if (!Reapply) {
+    uint32_t index = static_cast<int16_t>(gsp_rd(c, skirts.choice, 16));
+    if (!reapply) {
         if (index) --index;
         else {
             wr_word(c, skirts.choice, 1);
-            if (!roll_chance(c, 50)) return die(c, credits.end);
+            if (!roll_chance(c, 50)) return false;
             index = draw_zero_to(c, 8);
         }
         wr_word(c, skirts.choice, index);
     }
-    c->r[A8] = skirts.sources + index * 128;
-    c->r[A9] = skirts.destinations;
-    c->r[A11] = skirts.ranges;
-    c->r[A10] = 4;
-    return apply_skirts(c, false);
+    locals = {skirts.sources + index * 128, skirts.destinations, 4, skirts.ranges};
+    return true;
 }
-int retry_skirts(gsp_t *c)
-{
-    for (auto r : {A2, A1, A0}) {
-        c->r[r] = rd_long(c, c->r[A12]);
-        c->r[A12] += 32;
-    }
-    return apply_skirts(c, true);
-}
-} // namespace
 
 int start_game_over_backdrop(gsp_t *c)
 {
@@ -219,9 +205,7 @@ bool register_special_screens(const Symbols &s)
         {s("GENERIC_DISPLAY"), blank_backdrop}, {credits.display_wake[0], build_backdrop}, {credits.display_wake[1], open_backdrop},
         {s("CREATE_TEXT_LINE"), start_ending_credits},
         {credits.line_wake, [](gsp_t *c){ ++c->r[A10]; return show_line(c); }},
-        {credits.clear, [](gsp_t *c){ return replace_background(c) ? returns(c) : 1; }},
-        {s("INIT_SKIRTS"), [](gsp_t *c){ return init_skirts(c) ? returns(c) : 1; }},
-        {s("CHANGE_SKIRTS"), change_skirts<false>}, {s("CHANGE_SKIRTS2"), change_skirts<true>}, {skirts.retry, retry_skirts}
+        {credits.clear, [](gsp_t *c){ return replace_background(c) ? returns(c) : 1; }}
     };
     if (!s.error.empty()) return false;
     for (auto [addr, fn] : entries)
@@ -229,6 +213,6 @@ bool register_special_screens(const Symbols &s)
             s.error = "cannot register credits and ring skirts";
             return false;
         }
-    return true;
+    return register_skirt_tasks(s);
 }
 } // namespace wwf::game

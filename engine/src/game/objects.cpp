@@ -187,7 +187,7 @@ bool make_sprite(gsp_t *c, bool explicit_palette)
     r[A0] = explicit_palette ? r[B0] : rd_long(c, r[A2] + eq::sys::ICMAP);
     GSP_NZ(c, r[A0]);
     c->v = 0;
-    if (!call_cpp<get_foreground_palette>(c)) return false;
+    const auto color = load_palette_color(c, r[A0]);
     const auto sprite = take_slot(c);
     r[A8] = sprite;
     if (sprite) {
@@ -195,7 +195,7 @@ bool make_sprite(gsp_t *c, bool explicit_palette)
         r[A1] = start.image;
         r[A2] = rd_long(c, r[A1]);
         animation_offset(c);
-        write_sprite_fields(c, sprite, start, r[A0], r[A2]);
+        write_sprite_fields(c, sprite, start, color, r[A2]);
     } else {
         native::hit(no_sprite);
         if (!report_error(c, pool.error, 3, 7)) return false;
@@ -375,11 +375,11 @@ bool scroll_score_objects(gsp_t *c)
     c->r[A8] = pool.foreground;
     GSP_NZ(c, pool.ruby);
     c->v = 0;
-    if (!call_cpp<get_foreground_palette>(c, {{A0, pool.ruby}})) return false;
+    const auto ruby = load_palette_color(c, pool.ruby);
     c->r[A1] = 0xfffe0000u; // two pixels upward per tick
     for (auto slot = next_score_sprite(c, c->r[A8]); slot; slot = next_score_sprite(c, slot)) {
         c->r[A2] = rd_word(c, slot + D::OPAL);
-        gsp_sub(c, c->r[A0], c->r[A2], 0);
+        gsp_sub(c, ruby, c->r[A2], 0);
         if (c->z) {
             native::hit(fixed);
             continue;

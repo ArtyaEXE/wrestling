@@ -343,8 +343,8 @@ bool draw_combo(gsp_t *c)
     r[A14] = rd_word(c, r[A0] + S::ICTRL) | r[A1] | 0x8000u | S::DMAWNZ;
     c->z = r[A14] == 0;
     wr_word(c, r[A8] + D::OCTRL, r[A14]);
-    if (!call_cpp<get_foreground_palette>(c, {{A0, a.super_palette}})) return false;
-    wr_word(c, r[A8] + D::OPAL, r[A0]);
+    const auto color = load_palette_color(c, a.super_palette);
+    wr_word(c, r[A8] + D::OPAL, color);
     return true;
 }
 
@@ -510,14 +510,14 @@ bool init_round_life(gsp_t *c)
         wr_word(c, r[A1] + L::PLT_CLIFE, r[A2]);
         r[A1] = gsp_add(c, r[A1], L::PLT_SIZE, 0);
     }
-    if (!call_cpp<get_foreground_palette>(c, {{A0, a.red_bar}})) return false;
+    const auto red = load_palette_color(c, a.red_bar);
     r[A1] = a.meters;
     for (const auto rounds : {a.p2rounds, a.p1rounds}) {
         set_result_flags(c, r[A14] = rd_word(c, rounds));
         if (r[A14]) {
             native::hit(rounds == a.p2rounds ? p_red_left : p_red_right);
             r[A8] = rd_long(c, r[A1] + L::MD_LIFE);
-            wr_word(c, r[A8] + D::OPAL, r[A0]);
+            wr_word(c, r[A8] + D::OPAL, red);
         }
         if (rounds == a.p2rounds) r[A1] = gsp_add(c, r[A1], L::MD_SIZE, 0);
     }

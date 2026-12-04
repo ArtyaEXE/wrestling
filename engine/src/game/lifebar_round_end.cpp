@@ -154,8 +154,8 @@ int lines_start(gsp_t *c, bool opening)
         }
         wr_word(c, a.what_speed, r[A8]);
     }
-    if (!call_cpp<get_foreground_palette>(c, {{A0, a.line_palette}})) return 1;
-    wr_word(c, a.which_pal, r[A0]);
+    const auto color = load_palette_color(c, a.line_palette);
+    wr_word(c, a.which_pal, color);
     r[A1] = opening ? 400u : 0u;  // [0,400]
     wr_long(c, a.top_left, r[A1]);
     r[A1] = 0;

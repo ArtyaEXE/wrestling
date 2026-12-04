@@ -335,8 +335,7 @@ int draw_operator_message(gsp_t *c)
             if (!r[A0]) break;
         }
         if (r[A0]) gsp_wr(c, out, 8, 0);
-        if (!call_cpp<get_foreground_palette>(c, {{A0, a.gold}})) return 1;
-        r[A6] = r[A0];
+        r[A6] = load_palette_color(c, a.gold);
         r[A8] = buffer;
         r[A9] = ((50 + 45 * line) << 16) | 200;
         r[A10] = 1;
@@ -433,7 +432,7 @@ int aama_done(gsp_t *c)
 int grad_start(gsp_t *c)
 {
     native::hit(grad);
-    if (!call_cpp<get_foreground_palette>(c)) return 1;
+    load_game_palette(c, c->r[A0]);
     return nap(c, 2, "ATTRACT::do_the_grad_thang.wake");
 }
 int grad_draw(gsp_t *c)
@@ -839,14 +838,12 @@ int lava_step(gsp_t *c)
     for (;;) {
         r[A0] = ld(c, r[A9]);
         r[A9] += 32;
-        if (!call_cpp<get_foreground_palette>(c)) return 1;
-        r[A8] = r[A0];
+        r[A8] = load_palette_color(c, r[A0]);
         r[A0] = ld(c, r[A9]);
         if (r[A0]) break;
         r[A9] = a.cyc_t;
     }
-    if (!call_cpp<get_foreground_palette>(c)) return 1;
-    r[A11] = r[A0];
+    r[A11] = load_palette_color(c, r[A0]);
     r[A14] = a.baklst;
     for (;;) {
         r[A14] = ld(c, r[A14]);

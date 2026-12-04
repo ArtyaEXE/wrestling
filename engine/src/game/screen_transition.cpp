@@ -58,8 +58,7 @@ int finish_transition(gsp_t *c)
     c->r[A1] = rd_long(c, screen.start);
     if (gsp_sub(c, c->r[A1], screen.first, 0)) {
         hit(cleaned);
-        Frame palette_call(c);
-        clean_palettes(c);
+        clean_game_palettes(c);
     }
     c->pc = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
@@ -112,8 +111,8 @@ template<bool Opening> int start_transition(gsp_t *c)
         } else hit(normal);
         wr_word(c, screen.speed, r[A8]);
     }
-    if (!call_cpp<get_foreground_palette>(c, {{A0, screen.palette}})) return 1;
-    wr_word(c, screen.which_pal, r[A0]);
+    const auto color = load_palette_color(c, screen.palette);
+    wr_word(c, screen.which_pal, color);
     wr_long(c, screen.start, screen.first + (Opening ? 64u : 0u));
     r[A3] = 0;
     r[A0] = Opening ? kFullWidth : 0;

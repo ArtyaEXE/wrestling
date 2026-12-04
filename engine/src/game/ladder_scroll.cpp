@@ -281,9 +281,9 @@ int create_temp_wrestler(gsp_t *c)
     wr_long(c, player + eq::plyr::ATTIMG_CUR_FRAME, 0);
     wr_long(c, player + eq::plyr::ATTIMG_LAST_FRAME, 0);
     wr_word(c, player + eq::plyr::OBJ_PAL, rd_word(c, r[A8] + eq::display::OPAL));
-    if (!call_cpp<get_foreground_palette>(c, {{A0, pieces.shadow}})) return 1;
+    const auto shadow_color = load_palette_color(c, pieces.shadow);
     r[A8] = rd_long(c, rd_long(c, player + eq::plyr::OBJ_BASE));
-    wr_word(c, r[A8] + eq::display::OPAL, r[A0]);
+    wr_word(c, r[A8] + eq::display::OPAL, shadow_color);
     wr_word(c, player + eq::plyr::GROUND_Y, 0);
     wr_word(c, player + eq::plyr::INRING, 0);
     wr_long(c, player + eq::plyr::OBJ_XVEL, 0);

@@ -132,7 +132,7 @@ bool create_ring(gsp_t *c)
 int prepare_ring(gsp_t *c)
 {
     auto &r = c->r;
-    { Frame frame(c); clean_palettes(c); }
+    clean_game_palettes(c);
     r[A0] = 1;
     wr_word(c,setup.page_flip,1);
     wr_word(c,setup.halt,1);

@@ -70,10 +70,7 @@ int light_flares(gsp_t *c)
     }
     wr_word(c, fire.bog, 0);
     wr_word(c, rd_long(c, fire.crowd) + eq::mproc::PTIME, 1);
-    {
-        Frame f(c);
-        clean_palettes(c);
-    }
+    clean_game_palettes(c);
     if (!flash_and_sound(c)) return 1;
     r[A9] = xy(798, 128);
     for (r[A10] = 12; r[A10]; --r[A10]) {
@@ -269,10 +266,7 @@ int show_portrait(gsp_t *c)
 {
     auto &r = c->r;
     wr_word(c, story.flip, 1);
-    {
-        Frame f(c);
-        clean_palettes(c);
-    }
+    clean_game_palettes(c);
     r[A0] = story.bg;
     wr_long(c, story.mods, r[A0]);
     if (!call_cpp<update_main_background>(c)) return 1;
@@ -297,10 +291,7 @@ int show_portrait(gsp_t *c)
 int start_fireworks(gsp_t *c)
 {
     save_process_registers(c, {A9, A10});
-    {
-        Frame f(c);
-        clean_palettes(c);
-    }
+    clean_game_palettes(c);
     c->r[A10] = 0;
     wr_word(c, fire.fizzle, 0);
     c->r[A11] = 32;
@@ -314,10 +305,7 @@ int start_winner_story(gsp_t *c)
     c->r[A14] = story.choice + (rd_word(c, story.status) >> 1) * 16;
     c->r[A8] = rd_word(c, c->r[A14]);
     if (c->r[A8] == 7) return return_to_match_flow(c, story.after);
-    {
-        Frame f(c);
-        clean_palettes(c);
-    }
+    clean_game_palettes(c);
     c->r[A10] = 0;
     c->r[A11] = 32;
     if (!create(c, 0, story.fade)) return 1;

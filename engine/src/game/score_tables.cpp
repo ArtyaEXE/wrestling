@@ -266,8 +266,9 @@ bool cursor_position(gsp_t *c)
     r[A0] = letter_image(c, gsp_add(c, gsp_sla(c, r[A9], 3), a.grid_letters, 0), none);
     if (none) native::hit(cursor_dot);
     r[A8] = pdata(c, kHilite, false);
-    if (!call_cpp<replace_sprite_image>(c) || !call_cpp<get_foreground_palette>(c, {{A0, a.yellow}})) return false;
-    wr_word(c, r[A8] + D::OPAL, r[A0]);
+    if (!call_cpp<replace_sprite_image>(c)) return false;
+    const auto color = load_palette_color(c, a.yellow);
+    wr_word(c, r[A8] + D::OPAL, color);
     centre_in_box(c);
     return true;
 }
@@ -307,8 +308,7 @@ bool letter_grid(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(grid);
-    if (!call_cpp<get_foreground_palette>(c, {{A0, a.yellow}})) return false;
-    r[A11] = r[A0];
+    r[A11] = load_palette_color(c, a.yellow);
     r[A1] = gsp_add(c, gsp_sll(c, pdata(c, kStick, true), 6), a.where, 0);
     r[A0] = gsp_ld(c, r[A1], 1);
     r[A1] += c->fs[1];

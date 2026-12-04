@@ -1,4 +1,7 @@
 #include "game/palette_tasks.h"
+#include "game/palette_data.h"
+#include "game/match_setup.h"
+#include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
@@ -78,9 +81,123 @@ int resume_table(gsp_t *c)
     advance_table_cycle(c, task);
     return publish_table_cycle(c, task, load_palette_binding(c));
 }
+
+int finish_skirt_update(gsp_t *c, ProcessLocals locals, std::optional<PaletteTransfer> previous = std::nullopt)
+{
+    const auto pending = advance_skirt_palettes(c, locals, previous);
+    if (!pending) return die(c, skirts.die);
+
+    // An existing snapshot may already have this upload on the process stack.
+    const auto saved = c->r[A12] -= 96;
+    wr_long(c, saved, pending->colors);
+    wr_long(c, saved + 32, pending->destination);
+    wr_long(c, saved + 64, pending->source);
+    return sleep_task(c, skirts.sleep, 1, skirts.retry, locals);
+}
+
+template<bool Reapply> int change_skirts(gsp_t *c)
+{
+    auto locals = read_process_task(c).locals;
+    if (!start_skirt_palettes(c, locals, Reapply)) return die(c, skirts.die);
+    return finish_skirt_update(c, locals);
+}
+
+int resume_skirt_upload(gsp_t *c)
+{
+    const auto locals = read_process_task(c).locals;
+    const auto saved = c->r[A12];
+    const PaletteTransfer pending{rd_long(c, saved + 64), rd_long(c, saved + 32), rd_long(c, saved)};
+    c->r[A12] += 96;
+    return finish_skirt_update(c, locals, pending);
+}
 } // namespace
 
-bool register_board_palette_transfer(const Symbols &, std::string &) { return true; }
+std::optional<PaletteSlot> load_game_palette(gsp_t *c, uint32_t source, unsigned)
+{
+    namespace P = eq::sys;
+    const auto allocation = install_foreground_palette(c, source);
+    const auto installed = allocation.installed();
+    auto &r = c->r;
+    const auto extend_color = [c](uint16_t value) { return c->fe[0] ? gsp_sext(value, 16) : uint32_t(value); };
+
+    // A few callers still run in the original ABI. Publish the observable scratch
+    // values after allocation has finished using explicit memory and queue data.
+    if (allocation.admission) {
+        r[B0] = allocation.admission->remaining;
+        r[B0 + 1] = P::NUMPAL - allocation.slot->bank;
+        r[A14] = extend_color(allocation.admission->occupied_count);
+    } else if (allocation.last_reclaim_value) {
+        r[A14] = extend_color(*allocation.last_reclaim_value);
+    }
+    if (installed) {
+        r[A0] = installed->color_map();
+        const auto cursor = installed->address + (allocation.admission ? 0 : P::PALRSIZ);
+        r[A1] = gsp_add(c, cursor, 1, 0);
+    } else {
+        r[A0] = 0;
+        r[A1] = allocation.slot ? allocation.slot->address + P::PALRSIZ : allocation.pool_end;
+        set_result_flags(c, r[A2]);
+        c->c = 0;
+        c->z = 1;
+    }
+    return installed;
+}
+
+bool get_foreground_palette(gsp_t *c)
+{
+    load_game_palette(c, c->r[A0]);
+    return true;
+}
+
+void clean_game_palettes(gsp_t *c)
+{
+    namespace P = eq::sys;
+    const auto last = reclaim_unused_palettes(c);
+    c->r[A14] = c->fe[0] ? gsp_sext(last, 16) : uint32_t(last);
+    gsp_add(c, palette_storage::lists.palettes + (P::NUMPAL - 1) * P::PALRSIZ, P::PALRSIZ, 0);
+}
+
+void reset_game_palettes(gsp_t *c)
+{
+    c->r[B0] = 0;
+    load_game_palette(c, reset_palette_storage(c));
+}
+
+bool register_palette_queue(const SymbolLookup &sym, std::string &error)
+{
+    bind_palette_queue({sym, error});
+    return error.empty();
+}
+
+bool register_palette_lists(const SymbolLookup &sym, std::string &error)
+{
+    bind_palette_lists({sym, error});
+    return error.empty();
+}
+
+bool register_palette_allocation(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    bind_palette_allocation(s);
+    const auto load = s("pal_getf");
+    if (!error.empty()) return false;
+    if (gsp_native_register_entry(load, [](gsp_t *c) { get_foreground_palette(c); return returns(c); }, "pal_getf"))
+        return true;
+    error = "cannot register palette allocation for generated moves";
+    return false;
+}
+
+bool register_skirt_tasks(const Symbols &s)
+{
+    const auto init = s("INIT_SKIRTS"), change = s("CHANGE_SKIRTS"), reapply = s("CHANGE_SKIRTS2");
+    if (!s.error.empty()) return false;
+    if (gsp_native_register_entry(init, [](gsp_t *c) { return init_skirts(c) ? returns(c) : 1; }, "INIT_SKIRTS") &&
+        gsp_native_register_entry(change, change_skirts<false>, "CHANGE_SKIRTS") &&
+        gsp_native_register_entry(reapply, change_skirts<true>, "CHANGE_SKIRTS2") &&
+        gsp_native_register_entry(skirts.retry, resume_skirt_upload, "CHANGE_SKIRTS: retry")) return true;
+    s.error = "cannot register ring skirt tasks";
+    return false;
+}
 
 bool register_palette_fades(const SymbolLookup &sym, std::string &error)
 {

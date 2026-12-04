@@ -31,10 +31,10 @@ struct { uint32_t red, white, list, to_white, to_red; } blink;
 
 template<bool Red> int color_messages(gsp_t *c)
 {
-    if (!call_cpp<get_foreground_palette>(c, {{A0, blink.red}})) return 1;
-    c->r[A9] = c->r[A0];
-    if (!call_cpp<get_foreground_palette>(c, {{A0, blink.white}})) return 1;
-    const auto from = Red ? c->r[A0] : c->r[A9], to = Red ? c->r[A9] : c->r[A0];
+    const auto red = load_palette_color(c, blink.red);
+    c->r[A9] = red;
+    const auto white = load_palette_color(c, blink.white);
+    const auto from = Red ? white : red, to = Red ? red : white;
     for (auto obj = rd_long(c, blink.list); obj; obj = rd_long(c, obj)) {
         c->r[A2] = rd_word(c, obj + eq::display::OPAL);
         if (gsp_sub(c, c->r[A2], from, 0)) continue;

@@ -1310,7 +1310,7 @@ bool ani_rope_z(gsp_t *c, AnimationCursor &anim)
     const auto action = anim.word(c);
     set_animation_effect_context(c, anim);
     c->r[A14] = x;
-    return call_animation_effect<set_rope_depth>(c, anim, {{A0, process}, {A1, index}, {A2, action}});
+    return set_rope_depth(c, process, index, action, anim.callback_slots);
 }
 // 98 (count): the repeat count (negative: a random one up to it).
 bool ani_set_rptcount(gsp_t *c, AnimationCursor &anim)
@@ -1382,7 +1382,7 @@ bool ani_shakeall(gsp_t *c, AnimationCursor &anim)
     hit(p_shakeall);
     set_animation_effect_context(c, anim);
     for (uint32_t rope : {G::ROPE_BACK, G::ROPE_LEFT, G::ROPE_RIGHT, G::ROPE_FRONT}) {
-        if (!call_animation_effect<send_rope_command>(c, anim, {{A0, rope}, {A1, G::ROPE_BOUNCEUD}, {A2, strength & 3}}))
+        if (!send_rope_command(c, {rope, G::ROPE_BOUNCEUD, strength & 3, std::nullopt}, anim.callback_slots))
             return false;
     }
     return call_animation_effect<play_sound_effect>(c, anim, {{A0, 0x3C}});
@@ -1403,10 +1403,9 @@ bool side_rope(gsp_t *c, AnimationCursor &anim, uint32_t action, uint32_t action
     set_animation_effect_context(c, anim);
     c->r[A14] = x;
     const auto operation = s32(strength) < 0 ? action_released : action;
-    if (!call_animation_effect<send_rope_command>(c, anim, {{A0, near_side_rope(x)}, {A1, operation},
-                                                           {A2, strength}, {A3, z}}))
+    if (!send_rope_command(c, {near_side_rope(x), operation, strength, z}, anim.callback_slots))
         return false;
-    return !sound || call_animation_effect<play_sound_effect>(c, anim, {{A0, 0x3C}});
+    return !sound || call_animation_effect<play_sound_effect>(c, anim, {{A0, 0x3C}, {A3, z}});
 }
 bool ani_bouncerope(gsp_t *c, AnimationCursor &anim)
 {
@@ -1932,11 +1931,11 @@ bool ani_oppoffset(gsp_t *c, AnimationCursor &anim)
 bool ani_shakecorner(gsp_t *c, AnimationCursor &anim)
 {
     set_animation_effect_context(c, anim);
-    if (!call_animation_effect<send_rope_command>(c, anim, {{A0, G::ROPE_BACK}, {A1, G::ROPE_BOUNCEUD}, {A2, 1}}))
+    if (!send_rope_command(c, {G::ROPE_BACK, G::ROPE_BOUNCEUD, 1, std::nullopt}, anim.callback_slots))
         return false;
     const auto x = rd_word(c, anim.wrestler + P::OBJ_XPOSINT);
     c->r[A14] = x;
-    return call_animation_effect<send_rope_command>(c, anim, {{A0, near_side_rope(x)}, {A1, G::ROPE_BOUNCEUD}, {A2, 1}});
+    return send_rope_command(c, {near_side_rope(x), G::ROPE_BOUNCEUD, 1, std::nullopt}, anim.callback_slots);
 }
 // 56 (damage): the wrestler hurts itself (negative: healed).
 bool ani_damage(gsp_t *c, AnimationCursor &anim)
@@ -2225,12 +2224,12 @@ bool ani_shakeropes(gsp_t *c, AnimationCursor &anim)
     if (outside) return true;
 
     set_animation_effect_context(c, anim);
-    if (!call_animation_effect<send_rope_command>(c, anim, {{A0, G::ROPE_BACK}, {A1, G::ROPE_BOUNCEUD}, {A2, strength & 3}}))
+    if (!send_rope_command(c, {G::ROPE_BACK, G::ROPE_BOUNCEUD, strength & 3, std::nullopt}, anim.callback_slots))
         return false;
     const auto control = rd_word(c, anim.wrestler + P::OBJ_CONTROL);
     c->r[A14] = control;
     const auto side = control & D::M_FLIPH ? G::ROPE_LEFT : G::ROPE_RIGHT;
-    if (!call_animation_effect<send_rope_command>(c, anim, {{A0, side}, {A1, G::ROPE_BOUNCEUD}, {A2, strength & 3}}))
+    if (!send_rope_command(c, {side, G::ROPE_BOUNCEUD, strength & 3, std::nullopt}, anim.callback_slots))
         return false;
     return call_animation_effect<play_sound_effect>(c, anim, {{A0, 0x3c}});
 }
@@ -2770,7 +2769,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"target_whoihit", invoke_callback<target_hit_wrestler>, entry<target_hit_wrestler>},
         {"setup_freetoss", invoke_callback<prepare_free_toss>, entry<prepare_free_toss>},
         {"get_leap", invoke_callback<choose_leap>},
-        {"shake_all_ropes", invoke_callback<shake_all_ropes>},
+        {"shake_all_ropes", shake_all_ropes},
         {"DO_COMBO_MESS", invoke_callback<combo_message>},
         {"hit_nearest", invoke_callback<pin_nearest>, entry<pin_nearest>},
         {"set_raisearm_bit", invoke_callback<mark_raised_arm>, entry<mark_raised_arm>},

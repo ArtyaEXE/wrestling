@@ -165,6 +165,11 @@ bool check_move_eight_on_one(gsp_t *c)
     return !c->stop;
 }
 
+bool send_move_rope_command(gsp_t *c)
+{
+    return send_rope_command(c, {c->r[A0], c->r[A1], c->r[A2], c->r[A3]}, 0);
+}
+
 #include "xlat/moves.inc"
 
 struct Addr {

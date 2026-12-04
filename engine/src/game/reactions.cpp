@@ -471,7 +471,7 @@ bool stomp_bounce(gsp_t *c)
     wr_long(c, r[A10] + P::OBJ_ZVEL, r[A0] = 0x00010000u);
     wr_long(c, r[A10] + P::OBJ_XVEL, r[A0] = 0);
     c->z = 1;
-    if (!call_cpp<shake_all_ropes>(c)) return false;
+    if (!shake_all_ropes(c)) return false;
     if (c->running_slice == GSP_DIRECT_TASK && try_start_screen_shake(c, r[A13], 8, {r[A8], r[A9], 8, r[A11]})) {
         set_result_flags(c, r[A10]);
         return collis_off(c);

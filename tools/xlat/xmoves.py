@@ -750,7 +750,6 @@ FRAMED_CALLS = {
     'create_impact3': 'request_impact<ImpactKind::fire_punch>',
     'hit_nearest': 'pin_nearest',
     'pal_getf': 'get_foreground_palette',
-    'rope_command': 'send_rope_command',
     'triple_sound': 'play_sound_effect',
     'set_raisearm_bit': 'mark_raised_arm',
     'CALL_SETUP': 'move_comment<MoveComment::setup>',
@@ -767,6 +766,7 @@ FRAMED_CALLS = {
 }
 
 OWN_FRAME_CALLS = {
+    'rope_command': 'send_move_rope_command',
     'bozo_check': 'check_move_hold_reversal',
     'FIND_AND_KILL_ENDLESS': 'stop_generated_endless_sound',
     'drone_change_back': 'restore_human_control',

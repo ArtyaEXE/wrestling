@@ -12,15 +12,15 @@ namespace G=eq::game;
 
 int check_commands()
 {
-    machine::Machine a,b;
+    machine::Machine a,b,direct;
     std::string error;
-    if (!a.init("../../xlat",error) || !b.init("../../xlat",error)) return 2;
+    if (!a.init("../../xlat",error) || !b.init("../../xlat",error) || !direct.init("../../xlat",error)) return 2;
     const auto initial=a.ram;
     unsigned cases=0,transfers=0,high=0,restored=0,missing=0;
     for (unsigned bank=0;bank<4;++bank) for (unsigned action=0;action<G::ROPE_COMMANDS;++action)
         for (unsigned region=0;region<12;++region) for (unsigned variant=0;variant<(action==G::ROPE_BOUNCEUD ? 4u : 6u);++variant)
             for (unsigned mode=0;mode<2;++mode) {
-                for (auto *m : {&a,&b}) {
+                for (auto *m : {&a,&b,&direct}) {
                     m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
                     auto &c=m->cpu; auto sym=[&](const char *s){return m->symbol(s);};
                     gsp_set_st(&c,mode ? 0xf0000030 : 0x30);
@@ -34,6 +34,12 @@ int check_commands()
                     const auto bound=rd_long(&c,sym("__blk73#sspring")+(region/3)*7*32);
                     c.r[A3]=bound+(region%3)-1;
                     c.r[SP]=eq::sys::STCKST; c.r[A12]=slot+P::SPRCSIZ-256;
+                    if (m==&direct) {
+                        const Symbols symbols{sym,error};
+                        bind_rope_commands(symbols);
+                        if (!error.empty() || !apply_rope_command(&c,{bank,action,variant,c.r[A3]})) return 1;
+                        continue;
+                    }
                     if (m==&b && !register_rope_commands(sym,error)) return 2;
                     const auto entry=sym("rope_command");
                     if (!call(&c,entry)) return m==&a ? 2 : 1;
@@ -47,10 +53,16 @@ int check_commands()
                     std::fprintf(stderr,"rope bank %u command %u region %u variant %u mode %u flags %08x/%08x\n",
                                  bank,action,region,variant,mode,gsp_get_st(&a.cpu),gsp_get_st(&b.cpu)); return 1;
                 }
+                // The game's explicit entry carries forward the saved task state and the caller's routine locals.
+                const uint32_t command_scratch = (1u << A5) | (1u << A14) | (1u << B0);
+                if (!machine_comparison::same(a,direct,256,command_scratch,0x0fffffffu)) {
+                    std::fprintf(stderr,"direct rope bank %u command %u region %u variant %u mode %u\n",
+                                 bank,action,region,variant,mode); return 1;
+                }
                 ++cases;
             }
     for (unsigned i=0;i<3;++i) for (unsigned mode=0;mode<8;++mode) for (unsigned z : {0u,1u,0x8000u,0xfffeu}) {
-        for (auto *m : {&a,&b}) {
+        for (auto *m : {&a,&b,&direct}) {
             m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
             auto &c=m->cpu; auto sym=[&](const char *s){return m->symbol(s);};
             gsp_set_st(&c,mode&1 ? 0xf0000030 : 0x30);
@@ -61,6 +73,10 @@ int check_commands()
             wr_long(&c,data,objects); wr_long(&c,data+R::PD_OBJ2,lower);
             wr_word(&c,objects+eq::display::OZPOS,z); wr_word(&c,lower+eq::display::OZPOS,0x9977);
             if (mode&4) c.r[A4]=0;
+            if (m==&direct) {
+                apply_rope_depth(&c,proc,i,c.r[A2]);
+                continue;
+            }
             if (m==&b && !register_rope_commands(sym,error)) return 2;
             const auto entry=sym("set_rope_z");
             if (!call(&c,entry)) return m==&a ? 2 : 1;
@@ -74,9 +90,13 @@ int check_commands()
         if (!machine_comparison::same(a,b)) {
             std::fprintf(stderr,"rope depth %u mode %u z %u\n",i,mode,z); return 1;
         }
+        const uint32_t depth_scratch = (1u << A0) | (1u << A1) | (1u << A3) | (1u << A14);
+        if (!machine_comparison::same(a,direct,256,depth_scratch,0x0fffffffu)) {
+            std::fprintf(stderr,"direct rope depth %u mode %u z %u\n",i,mode,z); return 1;
+        }
         ++cases;
     }
-    std::printf("%u rope commands and depths matched, %u transfers, %u ignored, %u high and %u normal depths\n",
+    std::printf("%u original, reference and direct rope cases matched, %u transfers, %u ignored, %u high and %u normal depths\n",
                 cases,transfers,missing,high,restored);
     return transfers && missing && high && restored ? 0 : 2;
 }

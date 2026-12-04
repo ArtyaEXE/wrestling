@@ -83,9 +83,9 @@ def animation_dispatch(build, report):
         symbols.setdefault(name, int(address, 16))  # Machine::init keeps the first spelling
     scripts = source.split('} scripts[] = {', 1)[1].split('};', 1)[0]
     callbacks = {}
-    bindings = re.findall(r'\{"([^"]+)",\s*invoke_(callback|leaf|mat_sound)<([^},]+)>', scripts)
-    for symbol, adapter, routine in bindings:
-        entry = f'invoke_mat_sound<{routine}>' if adapter == 'mat_sound' else routine
+    bindings = re.findall(r'\{"([^"]+)",\s*(?:invoke_(callback|leaf|mat_sound)<([^},]+)>|(\w+))\s*[,}]', scripts)
+    for symbol, adapter, routine, direct in bindings:
+        entry = f'invoke_mat_sound<{routine}>' if adapter == 'mat_sound' else direct or routine
         callbacks.setdefault(symbols[symbol], 'anim.cpp: ' + entry)
     if len(re.findall(r'\{"', scripts)) != len(bindings):
         raise ValueError('unrecognized animation callback binding')

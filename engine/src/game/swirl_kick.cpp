@@ -56,7 +56,7 @@ int finish(gsp_t *c, const Swirl &m)
         if (fighter_word(c, P::I_WILL_DIE) || fighter_word(c, P::IMMOBILIZE_TIME)) return m.sequence.restart(c);
         native::hit(held);
         if (!announce_hold_reversal(c) || !call_cpp<show_hold_reversal>(c)) return 1;
-        set_hold_target(c, P::WHOHITME);
+        set_hold_target(c, fighter, P::WHOHITME);
     }
     if (fighter_word(c, P::IMMOBILIZE_TIME)) { native::hit(frozen); return m.sequence.restart(c); }
     if (!call_cpp<stop_endless_sound>(c)) return 1;

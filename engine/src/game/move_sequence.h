@@ -13,8 +13,7 @@ struct MoveSequence {
     int restart(gsp_t *c) const { return sleep(c, prcslp, 1, wakes[0]); }
     int listen(gsp_t *c) const
     {
-        c->r[A11] = 0;
-        c->z = 1;
+        arm_input_window(c);
         return sleep(c, prcslp, 1, wakes[1]);
     }
     int recover(gsp_t *c, unsigned ticks) const { return sleep(c, prcslp, ticks, wakes[4]); }
@@ -37,8 +36,8 @@ struct ThreeEdgeInput {
             return finish(c, move);
         } else {
             if constexpr (index == 0) {
-                c->r[A11] = seq.window;
-                if constexpr (window_sets_flags) set_result_flags(c, c->r[A11]);
+                publish_input_window(c, seq.window);
+                if constexpr (window_sets_flags) set_result_flags(c, seq.window);
             }
             return sleep(c, seq.prcslp, 1, seq.wakes[index + 2]);
         }
@@ -52,9 +51,12 @@ struct ThreeEdgeInput {
         for (unsigned i = 0; i < 5; ++i) seq.wakes[i] = s(seq.wake_names[i]);
         if (!s.error.empty()) return false;
         const gsp_native_fn check = [](gsp_t *c){ return gate(c, move); };
-        const gsp_native_fn handlers[] = {check, input<0>, input<1>, input<2>, check};
-        bool ok = gsp_native_register_entry(entry, [](gsp_t *c){ return move.sequence.restart(c); }, seq.entry);
-        for (unsigned i = 0; ok && i < 5; ++i) ok = gsp_native_register_entry(seq.wakes[i], handlers[i], seq.entry);
+        const bool ok = gsp_native_register_entry(entry, [](gsp_t *c){ return move.sequence.restart(c); }, seq.entry) &&
+                        gsp_native_register_entry(seq.wakes[0], check, seq.entry) &&
+                        gsp_native_register_entry(seq.wakes[1], input<0>, seq.entry) &&
+                        gsp_native_register_entry(seq.wakes[2], input<1>, seq.entry) &&
+                        gsp_native_register_entry(seq.wakes[3], input<2>, seq.entry) &&
+                        gsp_native_register_entry(seq.wakes[4], check, seq.entry);
         if (!ok) s.error = std::string("cannot register ") + seq.entry;
         return ok;
     }

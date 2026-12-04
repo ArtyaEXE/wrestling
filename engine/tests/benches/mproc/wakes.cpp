@@ -1,4 +1,5 @@
 #include "game/mproc.h"
+#include "game/switch_input.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include <algorithm>
@@ -11,12 +12,27 @@ using namespace game;
 namespace P = eq::mproc;
 uint32_t wake, sleep_call, sleep_loop, end_tick;
 std::vector<uint32_t> order;
+std::vector<SwitchEdge> input_edges;
+unsigned direct_input_wakes;
 
 int task(gsp_t *c)
 {
     order.push_back(c->r[A8]);
     if (c->r[A8] == 1) return sleep(c, sleep_call, 1, wake);
     return sleep(c, LoopSleep{sleep_loop}, 2, wake);
+}
+
+int input_task(gsp_t *c)
+{
+    const auto saved_fighter = c->r[A8];
+    if (c->running_slice == GSP_DIRECT_TASK) {
+        ++direct_input_wakes;
+        c->r[A8] = 0;
+        c->r[A11] = 999;
+    }
+    input_edges.push_back(read_switch_edge(c, eq::game::J_TOWARD, 0));
+    c->r[A8] = saved_fighter;
+    return sleep(c, sleep_call, 1, wake);
 }
 }
 
@@ -132,6 +148,48 @@ int check_wakes()
     c.io[0x11] = c.io[0x12] = GSP_INT_DI;
     dispatch_next(&c);
     if (c.pc != wake || !order.empty()) return 1;
+
+    const auto input_wake = sym("hrt_hdhold_combo1");
+    if (!input_wake || !gsp_native_register_entry(input_wake, input_task, "test input window")) return 2;
+    wake = input_wake;
+    const char *snapshot = "bench_mproc_input_window.state";
+    unsigned input_comparisons = 0;
+    for (bool pending : {false, true}) {
+        reset();
+        const auto fighter = sym("SPRCSTR");
+        for (unsigned i = 0; i < 2; ++i) {
+            const auto actor = fighter + i * P::SPRCSIZ;
+            const auto slot = first + i * P::PRCSIZ;
+            wr_long(&c, slot + P::PA8, actor);
+            wr_long(&c, slot + P::PA11, i ? 1 : 2);
+            wr_word(&c, actor + eq::plyr::STICK_REL_NEW, eq::game::J_TOWARD);
+            if (pending) wr_long(&c, actor + eq::plyr::SPECIAL_MOVE_ADDR, wake);
+        }
+        if (!m.save_state(snapshot)) return 2;
+        for (bool tracing : {true, false}) {
+            reset();
+            if (!m.load_state(snapshot)) return 2;
+            if (tracing) c.trace = [](gsp_t *, void *) {};
+            input_edges.clear();
+            direct_input_wakes = 0;
+            c.r[A13] = head;
+            gsp_push(&c, end_tick);
+            c.pc = dispatch;
+            gsp_run(&c, 1000);
+            if (c.stop || c.pc != end_tick || c.r[SP] != eq::sys::STCKST || direct_input_wakes != (tracing ? 0u : 2u) ||
+                input_edges != std::vector<SwitchEdge>{pending ? SwitchEdge::pending : SwitchEdge::matched,
+                                                       SwitchEdge::expired} ||
+                rd_long(&c, first + P::PA11) != 1 || rd_long(&c, first + P::PRCSIZ + P::PA11) != 0) {
+                std::fprintf(stderr, "restored input window mismatch (tracing=%d pending=%d)\n", tracing, pending);
+                return 1;
+            }
+            if (tracing) reference_ram = m.ram;
+            else if (reference_ram != m.ram) return 1;
+            input_comparisons += 2;
+        }
+        std::remove(snapshot);
+    }
+    std::printf("%u restored input wakes matched around the deadline, with separate fighter contexts\n", input_comparisons);
     std::puts("Process order and both sleep forms matched for three ticks; trace, IRQ and synchronous stop retained");
     return 0;
 }

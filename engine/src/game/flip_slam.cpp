@@ -53,8 +53,7 @@ int finish(gsp_t *c, const Flip &m)
             if (!create(c, G::MESSAGE_PID, bonus)) return 1;
         }
         const auto field = held ? P::WHOHITME : P::WHOIHIT;
-        set_hold_target(c, field);
-        r[A0] = rd_long(c, fighter + field);
+        r[A0] = set_hold_target(c, fighter, field);
         set_result_flags(c, r[A0]);
         r[A14] = 15;
         wr_word(c, r[A0] + P::IMMOBILIZE_TIME, 15);

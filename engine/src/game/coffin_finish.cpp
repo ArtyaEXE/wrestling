@@ -16,8 +16,7 @@ native::Probe pending("coffin: waiting for pins"), refused("coffin: ineligible")
     pan("coffin: scrolling"), shake("coffin: shaker"), wait_done("coffin: waiting for completion"), end("coffin: complete");
 int restart(gsp_t *c)
 {
-    c->r[A11] = 0;
-    c->z = 1;
+    arm_input_window(c);
     return sleep(c, a.prcslp, 1, a.reset);
 }
 int start(gsp_t *c)
@@ -136,7 +135,7 @@ int input(gsp_t *c)
     if (result != SwitchEdge::matched) return restart(c);
     if constexpr (step == 2) return begin_finish(c);
     else {
-        if constexpr (step == 0) { c->r[A11] = eq::display::TSEC; set_result_flags(c, c->r[A11]); }
+        if constexpr (step == 0) { publish_input_window(c, eq::display::TSEC); set_result_flags(c, eq::display::TSEC); }
         return sleep(c, a.prcslp, 1, a.input[step + 1]);
     }
 }

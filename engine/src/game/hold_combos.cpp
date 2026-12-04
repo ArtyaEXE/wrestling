@@ -1,5 +1,4 @@
-// The two headhold combo processes in each wrestler module. A8 is the wrestler
-// and A11 is the shared input deadline. Both survive calls to PRCSLP.
+// The two headhold combo processes in each wrestler module share one input window per task.
 #include "game/hold_combos.h"
 #include "game/headhold_moves.h"
 #include "game/announcer_queue.h"
@@ -100,8 +99,7 @@ int check_mode(gsp_t *c, const Combo &move)
 {
     const bool shawn_arm = move.style == Style::arm_break;
     if (!in_headhold(c, shawn_arm) || (!shawn_arm && !can_combo(c))) return wait_for_mode(c, move);
-    c->r[A11] = 0; // First input has the original wrapping countdown.
-    c->z = 1;
+    arm_input_window(c); // First input has the original wrapping countdown.
     return sleep(c, prcslp, 1, move.wakes[first_toward]);
 }
 
@@ -126,16 +124,15 @@ int finish_input(gsp_t *c, const Combo &move)
             if (!create(c, G::MESSAGE_PID, bonus_message)) return 1;
         }
         const auto target = held ? P::WHOHITME : P::WHOIHIT;
-        set_hold_target(c, target);
-        c->r[A0] = rd_long(c, c->r[A8] + target);
+        c->r[A0] = set_hold_target(c, c->r[A8], target);
         set_result_flags(c, c->r[A0]);
         c->r[A14] = 32;
         wr_word(c, c->r[A0] + P::IMMOBILIZE_TIME, 32);
     } else if (move.style != Style::razor && move.style != Style::stop_first) {
-        set_hold_target(c, P::WHOIHIT);
+        set_hold_target(c, c->r[A8], P::WHOIHIT);
     }
     if (!call_cpp<stop_endless_sound>(c)) return 1;
-    if (move.style == Style::stop_first) set_hold_target(c, P::WHOIHIT);
+    if (move.style == Style::stop_first) set_hold_target(c, c->r[A8], P::WHOIHIT);
     c->r[A14] = try_arm ? break_arm : move.animation;
     set_result_flags(c, c->r[A14]);
     wr_long(c, c->r[A8] + P::SPECIAL_MOVE_ADDR, c->r[A14]);
@@ -149,7 +146,6 @@ int finish_input(gsp_t *c, const Combo &move)
 
 int read_input(gsp_t *c, const Combo &move, Wake step)
 {
-    auto &r = c->r;
     const auto result = read_switch_edge(c, step == button ? move.button_value : G::J_TOWARD,
                                          step == button ? move.ignored : 0u);
     if (result == SwitchEdge::expired) { native::hit(timeout); return check_mode(c, move); }
@@ -159,8 +155,8 @@ int read_input(gsp_t *c, const Combo &move, Wake step)
     native::hit(accepted);
     if (step == button) return finish_input(c, move);
     if (step == first_toward) {
-        r[A11] = 60;
-        set_result_flags(c, r[A11]);
+        publish_input_window(c, 60);
+        set_result_flags(c, 60);
     }
     return sleep(c, prcslp, 1, move.wakes[step + 1]);
 }

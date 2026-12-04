@@ -136,8 +136,7 @@ int arm(gsp_t *c, const Hold &move)
         native::hit(no_hold);
         return await_mode(c, move);
     }
-    c->r[A11] = 0;
-    c->z = 1;
+    arm_input_window(c);
     return sleep(c, prcslp, 1, move.wakes[first]);
 }
 
@@ -173,8 +172,7 @@ int finish(gsp_t *c, const Hold &move)
         }
     }
     const auto source = held ? P::WHOHITME : P::WHOIHIT;
-    set_hold_target(c, source);
-    r[A0] = rd_long(c, fighter + source);
+    r[A0] = set_hold_target(c, fighter, source);
     set_result_flags(c, r[A0]);
     const auto animation = held && move.reversed ? move.reversed : move.animation;
     if (move.style == Style::role_animation) {
@@ -210,8 +208,8 @@ int input(gsp_t *c, const Hold &move, Wake step)
     native::hit(ready);
     if (step == button) return finish(c, move);
     if (step == first) {
-        c->r[A11] = 60;
-        set_result_flags(c, c->r[A11]);
+        publish_input_window(c, 60);
+        set_result_flags(c, 60);
     }
     return sleep(c, prcslp, 1, move.wakes[step + 1]);
 }
@@ -238,6 +236,19 @@ bool bind(const Symbols &s)
 }
 template<size_t... I>
 bool bind_moves(const Symbols &s, std::index_sequence<I...>) { return (bind<I>(s) && ...); }
+}
+
+uint32_t set_hold_target(gsp_t *c, uint32_t fighter, uint32_t source)
+{
+    const auto previous = rd_word(c, fighter + P::STATUS_FLAGS);
+    const auto flags = previous | P::M_SMART_ATTACK;
+    set_result_flags(c, previous);
+    c->z = 0;
+    c->r[A14] = flags;
+    wr_word(c, fighter + P::STATUS_FLAGS, flags);
+    const auto target = rd_long(c, fighter + source);
+    wr_long(c, fighter + P::SMART_TARGET, target);
+    return target;
 }
 
 bool register_headhold_moves(const SymbolLookup &sym, std::string &error)

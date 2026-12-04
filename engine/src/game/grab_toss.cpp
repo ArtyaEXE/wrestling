@@ -59,8 +59,7 @@ native::Probe deadline("grab toss: deadline"), pending("grab toss: pending"), wr
 int start(gsp_t *c, const Toss &move) { return sleep(c, prcslp, 1, move.wakes[arm]); }
 int listen(gsp_t *c, const Toss &move)
 {
-    c->r[A11] = 0; // Wrap on the first wait. Both following edges share the 40-tick budget.
-    c->z = 1;
+    arm_input_window(c); // Both following edges share the 40-tick budget.
     return sleep(c, prcslp, 1, move.wakes[first_away]);
 }
 
@@ -125,24 +124,18 @@ int finish(gsp_t *c, const Toss &move)
 
 int input(gsp_t *c, const Toss &move, Wake step)
 {
-    auto &r = c->r;
-    r[A11] = gsp_sub(c, r[A11], 1, 0);
-    if (!r[A11]) { native::hit(deadline); return listen(c, move); }
-    r[A0] = rd_long(c, r[A8] + P::SPECIAL_MOVE_ADDR);
-    set_result_flags(c, r[A0]);
-    if (r[A0]) { native::hit(pending); return listen(c, move); }
-    r[A0] = new_wrestler_switches(c) & ~(step == punch ? G::J_ALL : 0u);
-    c->z = r[A0] == 0;
-    if (!r[A0]) { native::hit(idle); return sleep(c, prcslp, 1, move.wakes[step]); }
-    if (gsp_sub(c, r[A0], step == punch ? G::B_PUNCH : G::J_AWAY, 0)) {
-        native::hit(wrong);
-        return listen(c, move);
+    switch (read_switch_edge(c, step == punch ? G::B_PUNCH : G::J_AWAY, step == punch ? G::J_ALL : 0u)) {
+    case SwitchEdge::expired: native::hit(deadline); return listen(c, move);
+    case SwitchEdge::pending: native::hit(pending); return listen(c, move);
+    case SwitchEdge::waiting: native::hit(idle); return sleep(c, prcslp, 1, move.wakes[step]);
+    case SwitchEdge::wrong: native::hit(wrong); return listen(c, move);
+    case SwitchEdge::matched: break;
     }
     native::hit(accepted);
     if (step == punch) return finish(c, move);
     if (step == first_away) {
-        r[A11] = 40;
-        set_result_flags(c, r[A11]);
+        publish_input_window(c, 40);
+        set_result_flags(c, 40);
     }
     return sleep(c, prcslp, 1, move.wakes[step + 1]);
 }

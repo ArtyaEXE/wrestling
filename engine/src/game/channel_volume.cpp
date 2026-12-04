@@ -108,7 +108,11 @@ bool apply_master_volume(gsp_t *c, uint32_t level)
     if (!call_sound_word(c, 0x55aa) ||
         !call_sound_word(c, (level << 8) | (~level & 255))) return false;
     c->r[A3] = saved;
-    store_master_volume(c, level);
+    const auto crc = store_master_volume(c, level);
+    // The old write leaves the CRC flags and clears carry when advancing between its CMOS bytes.
+    set_result_flags(c, crc);
+    c->c = 0;
+    c->r[A0] = level;
     return true;
 }
 

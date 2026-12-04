@@ -214,6 +214,11 @@ bool change_anim2(gsp_t *c);
 bool change_anim2a(gsp_t *c);
 bool is_move_handler(uint32_t address);
 bool run_move(gsp_t *c, uint32_t addr);  // strikes.cpp: a wrestler's handler or move at its own level
+bool award_round_for_move(gsp_t *c, uint32_t award);
+bool announce_move_reversal(gsp_t *c);
+bool attach_move_puppet(gsp_t *c);
+bool restart_move_hit_animation(gsp_t *c, uint32_t scripts);
+void check_move_link_health(gsp_t *c);
 // leaves.cpp (WRESTLE / WRESTLE2 small routines; registers and flags as the original's).
 void get_opp_process(gsp_t *c);
 void get_opp_plyrmode(gsp_t *c);

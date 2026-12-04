@@ -60,7 +60,7 @@ bool erase_mugshot(gsp_t *c)
     const auto saved_object = c->r[A8];
     const auto object_list = c->r[A13] + kMugshots;
     for (unsigned i = 0; i < 8; ++i) {
-        if (!call_cpp<remove_foreground_object>(c, {{A0, rd_long(c, object_list + i * 32)}}, 4)) return false;
+        if (!remove_foreground_object(c, rd_long(c, object_list + i * 32), 4)) return false;
     }
     c->r[A8] = saved_object;
     return true;

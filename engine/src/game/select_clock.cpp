@@ -149,7 +149,7 @@ int start_continue(gsp_t *c)
 int reset_continue(gsp_t *c, uint32_t resets)
 {
     c->r[A7] = resets;
-    if (!call_cpp<remove_foreground_object>(c, {{A0, c->r[A8]}})) return 1;
+    if (!remove_foreground_object(c, c->r[A8])) return 1;
     return show_continue_digit(c);
 }
 

@@ -276,7 +276,8 @@ bool decimal_to_ascii(gsp_t *c)
         r[A0] = r[A1];
         set_result_flags(c, r[A0]);
     }
-    if (!call_cpp<pack_decimal>(c)) return false;
+    c->c = 0;
+    set_result_flags(c, r[A0] = pack_decimal(r[A0]));
     r[A1] = r[A0];
     r[A2] = text.buffer2;
     set_result_flags(c, r[A2]);
@@ -430,6 +431,11 @@ bool print_left_text(gsp_t *c, uint32_t string)
     return print_line(c, false);
 }
 
+bool print_left_buffer(gsp_t *c) { return print_left_text(c, text.buffer); }
+bool print_left_operand(gsp_t *c) { return print_left_text(c, c->r[A4]); }
+bool print_centered_buffer(gsp_t *c) { return print_buffer_justified<true, false>(c); }
+bool print_right_buffer(gsp_t *c) { return print_buffer_justified<false, false>(c); }
+
 void bind_text_render(const Symbols &s)
 {
     bind_object_lists(s);
@@ -450,15 +456,15 @@ bool register_text_render(const SymbolLookup &sym, std::string &error)
         {"__blk19#center_justify", leaf<justify<true>>},
         {"__blk24#right_justify", leaf<justify<false>>},
         {"__blk37#rets", [](gsp_t *c) { return returns(c); }},
-        {"print_string", [](gsp_t *c) { return print_left_text(c, text.buffer) ? returns(c) : 1; }},
-        {"print_string2", [](gsp_t *c) { return print_left_text(c, c->r[A4]) ? returns(c) : 1; }},
+        {"print_string", entry<print_left_buffer>},
+        {"print_string2", entry<print_left_operand>},
         {"print_string2b", [](gsp_t *c) { return print_line(c, false) ? returns(c) : 1; }},
         {"print_string_with_zb", [](gsp_t *c) { return print_line(c, true) ? returns(c) : 1; }},
         {"print_string_with_z", entry<print_buffer_with_z>},
-        {"print_string_C", entry<print_buffer_justified<true, false>>},
+        {"print_string_C", entry<print_centered_buffer>},
         {"print_string_C2", entry<print_justified<true, false>>},
         {"print_string_Z2", entry<print_buffer_justified<true, true>>},
-        {"print_string_R", entry<print_buffer_justified<false, false>>},
+        {"print_string_R", entry<print_right_buffer>},
         {"print_string_R2", entry<print_justified<false, false>>},
         {"get_string_len2", leaf<string_length>},
         {"dec_to_asc", entry<decimal_to_ascii>},

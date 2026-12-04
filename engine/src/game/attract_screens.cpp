@@ -9,10 +9,12 @@
 #include "game/palette.h"
 #include "game/game.h"
 #include "game/cmos.h"
+#include "game/announcer_queue.h"
 #include "game/progress_ladder.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/sound_port.h"
+#include "machine/machine.h"
 #include "xlat/eq.h"
 #include <array>
 #include <string>
@@ -30,12 +32,14 @@ struct Hook {
 
 struct {
     uint32_t prcslp, sndsnd, gamstate, total_matches, loops, music_hap,
-        dman, pageflip, halt, dtype, sky, scrnlr, world_x, world_y, displayon, bakmods, fade_up, fade_down, kil1c,
-        wait_button, qdman, close_progress, start_match, tough, set_images,
+        dman, pageflip, halt, dtype, sky, scrnlr, world_x, world_y, displayon, bakmods, fade_up, fade_down,
+        wait_button, close_progress, start_match, set_images,
         active, soundsup, round, match_cnt, rounds[2], index1, belt, ladder, current,
-        num_opps, show_crd, copy_rom, print_c, cursy, colcyc, pixel_wipe, pixel_reset, blow, judder, mvebar,
+        num_opps, show_crd, cursy, blow, judder, mvebar,
         shadow01, rd7font, smwwf2, logo_mod, logo_list, rule_str, title_mod, cycle_lava, cyc_t,
         sparkles, glints, random_sparkle, move_back, bios_type, next_bio, nb_save, story_bgnd, remap, baklst;
+    uint32_t port_mode, security_trap, set_addresses;
+    uint32_t operator_font, operator_background, scale_out, gold, object_list, dips;
     uint32_t screens[16];  // the JSRP targets of the loop, see kLoop
     uint32_t aama_lines[6], copyright_lines[19], blue_grad, gen_mes, gen_table, gen_setup, blank_line;
 } a;
@@ -74,7 +78,7 @@ void st(gsp_t *c, uint32_t at_, uint32_t v) { gsp_st(c, at_, 1, v); }
 
 bool kill_class(gsp_t *c, uint32_t pid)
 {
-    return call(c, a.kil1c, {{A0, pid}});
+    return call_cpp<remove_process_class>(c, {{A0, pid}});
 }
 
 // The 2D screen set up: no halt, 2D, no sky, page flipping (on or off).
@@ -250,18 +254,41 @@ int after_bio_tips(gsp_t *c)
     wr_word(c, a.nb_save, r[A14]);  // (sic: the original stores nb_save back into itself)
     return jsrp(c, a.screens[12], "ATTRACT::#no_bleedin_announcer.after_show_operatormsg");
 }
+bool rotate_board_ports(gsp_t *c)
+{
+    if (c->trace || c->block_profile || gsp_irq_ready(c) || gsp_native_find(a.remap) ||
+        gsp_native_find(a.security_trap) || gsp_native_find(a.set_addresses) ||
+        gsp_trap_target(c, 3) != a.security_trap)
+        return call(c, a.remap);
+    auto &mode = c->r[A0];
+    mode = gsp_add(c, rd_long(c, a.port_mode), 1, 0);
+    gsp_sub(c, mode, 5, 0);
+    if (c->n == c->v) mode = 0;
+    wr_long(c, a.port_mode, mode);
+    c->z = 1;  // CLR A1 before the original trap saved its status.
+    c->r[A1] = a.set_addresses;
+    if (mode >= 5 || machine::machine_of(c)->set_io_map(mode)) return true;
+    gsp_unimplemented(c, a.remap, "missing I/O map bindings");
+    return false;
+}
+
 int after_operator(gsp_t *c)
 {
     auto &r = c->r;
-    if (!call(c, a.remap)) return 1;
+    if (!rotate_board_ports(c)) return 1;
     r[A0] = gsp_add(c, rd_word(c, a.loops), 1, 0);
     wr_word(c, a.loops, r[A0]);
     if (r[A0] & 1) return loop_top(c);
     native::hit(loop_long);
     return jsrp(c, a.screens[4], "ATTRACT::#no_bleedin_announcer.after_creditscreen.3");
 }
+int after_time_date(gsp_t *c);
+
+// The reference build can display the cabinet clock when the original DIP enables it.
 int after_credits3(gsp_t *c)
 {
+    constexpr uint32_t kClockDip = 1u << 3;  // READ_DIP reverses the bits in each byte; DPTDON_B is 4.
+    if (!gsp_nmodules || (native::in_word(c, native::kInDip, ld(c, a.dips)) & kClockDip)) return after_time_date(c);
     return jsrp(c, a.screens[13], "ATTRACT::#no_bleedin_announcer.after_show_time_date");
 }
 int after_time_date(gsp_t *c)
@@ -273,6 +300,69 @@ int after_time_date(gsp_t *c)
     native::hit(loop_copyright);
     return jsrp(c, a.screens[14], "ATTRACT::#no_bleedin_announcer.after_show_copyright");
 }
+
+constexpr unsigned kMessageLines = 3, kLineChars = 26;
+constexpr uint32_t kMessageAddress = eq::link::ADJUSTORG + (eq::audit::LAST_ADJUST + 1) * eq::link::ADJ_SIZE;
+constexpr uint32_t kLineSize = kLineChars * eq::link::C_BYTE_SIZE;
+
+int finish_operator_message(gsp_t *c) { return retp(c, a.operator_font); }
+
+int show_operator_message(gsp_t *c)
+{
+    if (!call_cpp<select_adjustment_page>(c)) return 1;
+    auto &r = c->r;
+    r[A7] = kMessageAddress;
+    for (r[A2] = kMessageLines; r[A2]; --r[A2]) {
+        { const Frame read(c); read_cmos(c, CmosSize::byte, true); }
+        if (!c->z) return jsrp(c, a.operator_background, "ATTRACT::__blk52#msg.after_dan_test");
+        r[A7] = gsp_add(c, r[A7], kLineSize, 0);
+    }
+    return finish_operator_message(c);
+}
+
+int draw_operator_message(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto buffer = r[A13] + eq::mproc::PDATA;
+    for (unsigned line = 0; line < kMessageLines; ++line) {
+        if (!call_cpp<select_adjustment_page>(c)) return 1;
+        r[A7] = kMessageAddress + line * kLineSize;
+        auto out = buffer;
+        for (unsigned ch = 0; ch < kLineChars; ++ch) {
+            { const Frame read(c); read_cmos(c, CmosSize::byte, true); }
+            gsp_wr(c, out, 8, r[A0]);
+            out += 8;
+            if (!r[A0]) break;
+        }
+        if (r[A0]) gsp_wr(c, out, 8, 0);
+        if (!call_cpp<get_foreground_palette>(c, {{A0, a.gold}})) return 1;
+        r[A6] = r[A0];
+        r[A8] = buffer;
+        r[A9] = ((50 + 45 * line) << 16) | 200;
+        r[A10] = 1;
+        r[A11] = a.operator_font;
+        r[A0] = 0;
+        if (!centred_string_now(c, true)) return 1;
+        for (auto object = ld(c, a.object_list); object; object = ld(c, object)) {
+            if (!ld(c, object + D::ODATA_p)) st(c, object + D::ODATA_p, 0x03200320u);
+        }
+    }
+    r[A2] = 0;
+    return nap(c, 120, "ATTRACT::__blk52.nxt.wake");
+}
+
+int operator_wait(gsp_t *c)
+{
+    c->r[A10] = 6 * D::TSEC;
+    return jsrp(c, a.wait_button, "ATTRACT::__blk52#nxt.after_wait_on_butn");
+}
+
+int operator_scale(gsp_t *c)
+{
+    return jsrp(c, a.scale_out, "ATTRACT::__blk52#nxt.after_scrn_scaleout");
+}
+
+int operator_wipe(gsp_t *c) { return begin_screen_wipe(c, WipeCaller::operator_message); }
 int after_copyright(gsp_t *c)
 {
     return jsrp(c, a.screens[15], "ATTRACT::#no_bleedin_announcer.after_aama_message");
@@ -354,7 +444,10 @@ int grad_draw(gsp_t *c)
     for (int half = 0; half < 2; ++half) {
         if (half) r[A3] = gsp_add(c, r[A3], 0x00840000u, 0);
         for (r[A10] = half ? 32 : 31; r[A10]; --r[A10]) {
-            if (!call(c, a.qdman, {{A2, 0x00020190u}, {A4, 0x2000000u}, {A5, 0x800Cu}})) return 1;
+            r[A2] = 0x00020190u;
+            r[A4] = 0x2000000u;
+            r[A5] = 0x800Cu;
+            queue_unscaled_draw(c);
             r[A1] = half ? gsp_sub(c, r[A1], 0x01010000u, 0) : gsp_add(c, r[A1], 0x01010000u, 0);
             r[A3] = gsp_add(c, r[A3], 0x00020000u, 0);
         }
@@ -430,7 +523,7 @@ int gameplay_wiped(gsp_t *c)
         const Frame f(c);
         if (!sounds_check(c)) return 1;
     }
-    if (!create(c, G::AMODE_GAMEPLAY_PID, a.start_match) || !call(c, a.tough)) return 1;
+    if (!create(c, G::AMODE_GAMEPLAY_PID, a.start_match) || !call_cpp<maybe_announce_tough_enough>(c)) return 1;
     return nap(c, 3 * 60, "ATTRACT::__blk39.bug.wake");
 }
 int gameplay_wait(gsp_t *c)
@@ -563,16 +656,16 @@ int gen_tips_print(gsp_t *c)
             r[A12] -= c->fs[1];
             gsp_st(c, r[A12], 1, r[reg]);
         }
-        if (!call(c, a.copy_rom) || !call_cpp<setup_message>(c, {{A2, a.gen_setup}})) return 1;
+        if (!call_cpp<copy_rom_text>(c) || !call_cpp<setup_message>(c, {{A2, a.gen_setup}})) return 1;
         wr_word(c, a.cursy, r[A3]);
-        if (!call(c, a.print_c)) return 1;
+        if (!call_cpp<print_centered_buffer>(c)) return 1;
         for (int reg : {A3, A1}) {
             r[reg] = gsp_ld(c, r[A12], 1);
             r[A12] += c->fs[1];
         }
         r[A3] = gsp_add(c, r[A3], 15, 0);
     }
-    if (!call(c, a.colcyc)) return 1;
+    if (!call_cpp<colour_cycle_blue>(c)) return 1;
     return retp(c, a.gen_setup);
 }
 
@@ -580,7 +673,7 @@ int gen_tips_print(gsp_t *c)
 
 int gen_tips_start(gsp_t *c)
 {
-    if (!call(c, a.pixel_wipe, {{A0, named.at("hstd_mod")}})) return 1;
+    if (!call_cpp<prepare_pixel_wipe>(c, {{A0, named.at("hstd_mod")}})) return 1;
     return jsrp(c, named.at("print_gen_tips"), "ATTRACT::show_gen_tips.after_print_gen_tips");
 }
 int gen_tips_printed(gsp_t *c)
@@ -593,7 +686,7 @@ int gen_tips_blow(gsp_t *c)
 }
 int gen_tips_blown(gsp_t *c)
 {
-    if (!call(c, a.pixel_reset)) return 1;
+    finish_pixel_wipe(c);
     return nap(c, D::TSEC, "ATTRACT::show_gen_tips.wake2");
 }
 int gen_tips_wait(gsp_t *c)
@@ -795,7 +888,10 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     bind_screen_wipe(s, WipeCaller::title, "show_title", "ATTRACT::show_title.after_wipeout", title_wiped);
     bind_screen_wipe(s, WipeCaller::gameplay, "show_gameplay", "ATTRACT::__blk39#bug.after_special_wipeout", gameplay_wiped);
     bind_screen_wipe(s, WipeCaller::secret, "octopus_page", "ATTRACT::octopus_page.after_special_wipeout", secret_wiped);
+    bind_screen_wipe(s, WipeCaller::operator_message, "show_operatormsg", "ATTRACT::__blk52#nxt.after_wipeout",
+                     finish_operator_message);
     bind_text_render(s);
+    bind_score_rows(s);
     bind_background_scene(s);
     bind_palette_allocation(s);
     bind_object_lists(s);
@@ -819,13 +915,11 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     a.bakmods = s("BAKMODS");
     a.fade_up = s("fade_up");
     a.fade_down = s("fade_down");
-    a.kil1c = s("KIL1C");
     a.wait_button = s("wait_on_butn");
-    a.qdman = s("QDMAN");
+    bind_manual_draw_queue(s);
     a.dman = s("dman");
     a.close_progress = s("CLOSE_PROGRESS_SCREEN");
     a.start_match = s("start_match");
-    a.tough = s("MAYBE_TOUGH_ENOUGH");
     a.set_images = s("DO_SET_IMAGES");
     a.active = s("ACTIVE");
     a.soundsup = s("SOUNDSUP");
@@ -839,12 +933,7 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     a.current = s("CURRENT_LADDER");
     a.num_opps = s("NUM_OPPS");
     a.show_crd = s("SHOW_CRD_FLAG");
-    a.copy_rom = s("copy_rom_string");
-    a.print_c = s("print_string_C");
     a.cursy = s("mess_cursy");
-    a.colcyc = s("hscore_colcyc");
-    a.pixel_wipe = s("SET_UP_PIXEL_WIPE");
-    a.pixel_reset = s("RESET_FROM_PIXEL_WIPE");
     a.blow = s("BLOW_0_TO_1");
     a.judder = s("JUDDER_SHADOW");
     a.mvebar = s("MVEBAR_R");
@@ -866,6 +955,15 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     a.nb_save = s("nb_save");
     a.story_bgnd = s("story_bgnd");
     a.remap = s("RemapIO");
+    a.port_mode = s("_io_map");
+    a.security_trap = s("trap3_handler");
+    a.set_addresses = s("SetAddresses");
+    a.operator_font = s("osgfont_t");
+    a.operator_background = s("dan_test");
+    a.scale_out = s("scrn_scaleout");
+    a.gold = s("GOLD");
+    a.object_list = s("OBJLST");
+    a.dips = s("_dipswitch_addr");
     a.baklst = s("BAKLST");
     const char *aama[] = {"#ln1", "#ln2", "#ln2b", "#ln3", "#ln4", "#ln5"};
     for (int i = 0; i < 6; ++i) a.aama_lines[i] = s(aama[i]);
@@ -921,6 +1019,12 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
         {kBack[10], after_bios},
         {"ATTRACT::#no_bleedin_announcer.after_show_bios_tips", after_bio_tips},
         {"ATTRACT::#no_bleedin_announcer.after_show_operatormsg", after_operator},
+        {"show_operatormsg", show_operator_message},
+        {"ATTRACT::__blk52#msg.after_dan_test", draw_operator_message},
+        {"ATTRACT::__blk52.nxt.wake", operator_wait},
+        {"ATTRACT::__blk52#nxt.after_wait_on_butn", operator_scale},
+        {"ATTRACT::__blk52#nxt.after_scrn_scaleout", operator_wipe},
+        {"ATTRACT::__blk52#nxt.after_wipeout", finish_operator_message},
         {"ATTRACT::#no_bleedin_announcer.after_creditscreen.3", after_credits3},
         {"ATTRACT::#no_bleedin_announcer.after_show_time_date", after_time_date},
         {"ATTRACT::#no_bleedin_announcer.after_show_copyright", after_copyright},

@@ -4,6 +4,7 @@
 #include "game/integer_math.h"
 #include "game/coffin_finish.h"
 #include "game/sound_port.h"
+#include "game/sound_effects.h"
 #include "game/game.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -20,7 +21,7 @@ constexpr uint32_t kHoleX = 1250, kHoleY = 197, kMatBackZ = (eq::ring::RING_Z_CE
 constexpr uint32_t kData = eq::mproc::PDATA;  // the process's own words (*a13(256...))
 
 struct {
-    uint32_t prcslp, sucide, triple, kill, puffs, close_door, close_floor, finish, guy_up, guy_in, dead,
+    uint32_t prcslp, sucide, puffs, close_door, close_floor, finish, guy_up, guy_in, dead,
         mat_anim, mat_anim2, cof_anim1, cof_anim2, stone, matcof_a, matcof_b, coffin01, coffin02, coffin05, coffin6a,
         puff_process, coffin_process, hover_process, raise_anim, push_anim, disappear,
         stand_table, dizzy_table, wakes[19];
@@ -77,7 +78,7 @@ bool delete_a8(gsp_t *c)
 
 bool sound(gsp_t *c, uint32_t id)
 {
-    return call(c, a.triple, {{A0, id}});
+    return call_cpp<play_sound_effect>(c, {{A0, id}});
 }
 
 bool puffs(gsp_t *c, uint32_t count)
@@ -287,7 +288,7 @@ int coffin_close_wait(gsp_t *c)
     gsp_sub(c, rd_word(c, a.close_door), 2, 0);
     if (c->n ^ c->v) return nap(c, 3, W_CLOSE_WAIT);
     native::hit(door_closing);
-    if (!call(c, a.kill, {{A0, ld(c, r[A13] + kData + 96)}})) return 1;
+    if (!call_cpp<remove_process>(c, {{A0, ld(c, r[A13] + kData + 96)}})) return 1;
     r[A8] = ld(c, r[A13] + kData);
     r[A9] = a.cof_anim2;
     return coffin_close_step(c);
@@ -585,12 +586,11 @@ bool register_coffin_rise(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_coffin_animation(s);
     bind_sound_port(s);
+    bind_sound_effects(s);
     bind_object_lists(s);
     bind_process_lists(s);
     a.prcslp = s("PRCSLP");
     a.sucide = s("SUCIDE");
-    a.triple = s("triple_sound");
-    a.kill = s("KILL");
     a.puffs = s("__blk207#ltl_puff");
     a.close_floor = s("close_the_floor");
     a.finish = s("finish_completed");

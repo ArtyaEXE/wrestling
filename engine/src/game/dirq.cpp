@@ -27,6 +27,7 @@ native::Probe interrupt("DIRQ"), busy("DIRQ: still drawing"), queue_wait("DIRQ: 
 
 bool clock_update(gsp_t *c)
 {
+    if (!gsp_nmodules) return true;
     auto &phase = c->r[A2];
     phase = rd_long(c, frame.clock_phase);
     if (static_cast<int32_t>(phase) < 0) return true;
@@ -283,11 +284,10 @@ bool display_interrupt_ready(const gsp_t *c)
 
 bool can_deliver_display_tick(gsp_t *c, uint32_t entry)
 {
-    constexpr uint32_t display_vector = 0xffffffe0u - 10u * 32u;
     constexpr auto frame_bits = (saved_regs.size() + 2) * 32;
     const auto sp = c->r[SP];
     return !c->trace && !c->block_profile && !(sp & 31) && sp >= machine::kRamBase + frame_bits &&
-           sp <= machine::kRamEnd && gsp_rd(c, display_vector, 32) == entry;
+           sp <= machine::kRamEnd && gsp_trap_target(c, 10) == entry;
 }
 
 bool deliver_display_tick(gsp_t *c, uint32_t entry)

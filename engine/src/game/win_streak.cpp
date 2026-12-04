@@ -34,7 +34,8 @@ bool draw_side(gsp_t *c, unsigned player)
         native::hit(clamp);
         r[A0] = 99;
     }
-    if (!call_cpp<pack_decimal>(c)) return false;
+    c->c = 0;
+    set_result_flags(c, r[A0] = pack_decimal(r[A0]));
     r[A9] = r[A0];
     r[A0] = gsp_add(c, (r[A0] & 15) * 32, streak.digits, 0);
     r[A2] = gsp_ld(c, r[A0], 1);

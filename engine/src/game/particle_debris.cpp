@@ -148,8 +148,8 @@ int finish_fragment(gsp_t *c)
     native::hit(discarded);
     const auto proc = c->r[A13];
     for (auto field : {P::SP_OBJ, P::SP_SHADOW_OBJ}) {
-        c->r[A0] = observed(c, rd_long(c, proc + field));
-        if (!call_cpp<remove_foreground_object>(c)) return 1;
+        const auto object = observed(c, rd_long(c, proc + field));
+        if (!remove_foreground_object(c, object)) return 1;
     }
     return release_debris_slot(c);
 }

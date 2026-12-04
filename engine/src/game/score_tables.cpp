@@ -13,6 +13,21 @@
 #include "xlat/eq.h"
 
 namespace wwf::game {
+void publish_score_validation(gsp_t *c, uint32_t descriptor, const ScoreValidation &result)
+{
+    c->r[A8] = descriptor;
+    c->r[A9] = result.base;
+    c->r[A10] = result.last;
+    c->r[A2] = result.pass;
+    if (result.valid) gsp_sub(c, result.index, result.last, 0);
+    else set_result_flags(c, result.pass);
+    c->c = !result.valid;
+}
+
+void validate_score_table(gsp_t *c, uint32_t descriptor, uint32_t bad_audit)
+{
+    publish_score_validation(c, descriptor, repair_score_table(c, descriptor, bad_audit));
+}
 namespace {
 namespace D = eq::display;
 constexpr uint32_t kInits = 64, kNumInits = 5, kVisible = 48, kSpace = 0x20, kBlock = 18;
@@ -758,7 +773,8 @@ int entry_time(gsp_t *c)
 int entry_score(gsp_t *c)
 {
     native::hit(entry_bcd);
-    if (!call_cpp<pack_decimal>(c, {{A0, c->r[A9]}})) return 1;
+    c->c = 0;
+    set_result_flags(c, c->r[A0] = pack_decimal(c->r[A9]));
     c->r[A9] = c->r[A0];
     return entry_time(c);
 }

@@ -5,6 +5,7 @@
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/palette.h"
+#include "game/progress_ladder.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -18,7 +19,7 @@ int entry(gsp_t *c) { return Routine(c) ? returns(c) : 1; }
 
 struct {
     uint32_t status, buddy, prefs, players, palettes, team_palettes, active, moves, animations, positions, left;
-    uint32_t first, second, pick, winner, streak, speech;
+    uint32_t first, second, winner, streak, speech;
     uint32_t count, counter, label, eight, digits, yellow, sleeper, wake, delete_and_die;
     uint32_t after_label, after_digit, after_image, after_remove;
 } roster;
@@ -46,13 +47,19 @@ bool choose_buddies(gsp_t *c)
         r[A14] = gsp_srl(c, r[A14], 1);
         if (c->c) r[A8] = gsp_add(c, r[A8], 1, 0);
     }
-    if (!call(c, roster.pick)) return false;
+    {
+        const Frame f(c);
+        choose_available_wrestler(c);
+    }
     save_register(c, r[A0]);
     r[A8] = gsp_add(c, r[A8], 1, 0);
     r[A14] = gsp_sll(c, 1, r[A0]);
     r[A7] |= r[A14];
     c->z = r[A7] == 0;
-    if (!call(c, roster.pick)) return false;
+    {
+        const Frame f(c);
+        choose_available_wrestler(c);
+    }
     r[A1] = restore_register(c);
     return true;
 }
@@ -89,8 +96,7 @@ int update_counter(gsp_t *c)
         r[A0] = 0;
         c->z = 1;
         wr_long(c, roster.counter, 0);
-        r[A0] = r[A8];
-        if (!counter_call<remove_foreground_object>(c, roster.after_remove)) return 1;
+        if (!remove_foreground_object(c, r[A8], 1, roster.after_remove)) return 1;
         r[A8] = r[A10];
         set_result_flags(c, r[A8]);
         return die(c, roster.delete_and_die);
@@ -275,10 +281,11 @@ void bind_match_roster(const Symbols &s)
     bind_object_lists(s);
     bind_wrestler_life(s);
     bind_voice_queue(s);
+    bind_random(s);
     roster = {s("PSTATUS"), s("buddy_mode_on"), s("player_pal_pref"), s("process_ptrs"),
               s("__blk356#wrestler_pal_table"), s("__blk356#buddy_mode_pals"), s("ACTIVE"),
               s("__blk435#special_moves"), s("__blk405#init_anims"), s("__blk405#init_positions"), s("WORLDTLX"),
-              s("index1"), s("index2"), s("get_rnd_wrestler"), s("match_winner"),
+              s("index1"), s("index2"), s("match_winner"),
               s("p1oldwinstreak"), s("__blk481#speech"), s("wrestler_count"), s("wrestler_count_proc"),
               s("remaining"), s("WSF10_8"), s("__blk459#digit10_tbl"), s("WSF_Y_P"), s("PRCSLP"),
               s("WRESTLE2::__blk459.wc_loop.wake"), s("DELOBJDIE"),

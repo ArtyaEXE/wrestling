@@ -4,7 +4,10 @@
 #include <algorithm>
 #include <cstdio>
 
-namespace wwf::game { bool register_confine(const SymbolLookup &,std::string &); }
+namespace wwf::game {
+bool register_confine(const SymbolLookup &,std::string &);
+bool register_anim(const SymbolLookup &,std::string &);
+}
 int check_arena()
 {
     using namespace wwf;
@@ -62,7 +65,7 @@ int check_arena()
                         wr_long(&c,sym("front_rproc")+side*32,other+(side+1)*eq::mproc::SPRCSIZ);
                 }
                 const auto entry=sym("confine_wrestler");
-                if (m==&port && !register_confine(sym,error)) return 2;
+                if (m==&port && (!register_confine(sym,error) || !register_anim(sym,error))) return 2;
                 if (!call(&c,entry)) return m==&original ? 2 : 1;
                 if (m==&port && !gsp_native_find(entry)->calls) return 2;
                 if (m==&original) {

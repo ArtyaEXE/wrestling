@@ -2,6 +2,7 @@
 #include "game/lifebar.h"
 #include "game/cabinet_input.h"
 #include "game/cmos.h"
+#include "game/lockup.h"
 #include "game/sound_effects.h"
 #include "game/sound_port.h"
 #include "game/mproc.h"
@@ -10,16 +11,22 @@
 #include "game/player_hints.h"
 #include "game/progress_ladder.h"
 #include "xlat/eq.h"
+#include <array>
 
 namespace wwf::game {
 namespace {
 struct {
-    uint32_t cursor, end, free, table, active, sleep, state, players, suicide;
+    uint32_t cursor, end, free, active, sleep, state, players, suicide;
 } cabinet;
+struct SwitchTask {
+    uint32_t pid, start;
+};
+std::array<SwitchTask, 32> switch_tasks;
 native::Probe popped("switch_unstack: an event"), created("switch_unstack: a process"),
               empty("switch_unstack: empty"), exhausted("switch_unstack: no free process"), ignored("switch_unstack: no handler"),
               coinTick("COIN_LOOP: a tick"), joined("plyr_strtb: a player joins"),
               alreadyIn("plyr_strtb: the player is in already");
+LockupHandlers start_lockup;
 
 struct {
     uint32_t flags, counter, mode, fraction, sound_enable, slam;
@@ -182,8 +189,7 @@ bool log_invalid_start(gsp_t *c, uint32_t state, uint32_t expected, uint32_t res
     // LOCKUP is TRAP 29. The diagnostic handler reads the saved flags and original return address.
     c->r[A0] = state;
     gsp_sub(c, state, expected, 0);
-    gsp_trap(c, 29, resume);
-    return gsp_run_until(c, c->pc, resume) != 0;
+    return try_complete_lockup(c, start_lockup, resume) || run_legacy_lockup(c, resume);
 }
 
 template<unsigned Player>
@@ -254,22 +260,35 @@ bool drain_switch_events(gsp_t *c)
         native::hit(popped);
         const auto number = rd_word(c, cursor) & 31u;
         wr_long(c, cabinet.cursor, cursor + 16);
-        const auto record = cabinet.table + number * 48u;
-        const auto pid = rd_word(c, record);
+        const auto [pid, entry] = switch_tasks[number];
         if (!pid) {
             native::hit(ignored);
             continue;
         }
         native::hit(created);
         c->r[A13] = cabinet.active;
-        if (!create(c, pid, rd_long(c, record + 16))) return false;
+        if (!create(c, c->fe[0] ? gsp_sext(pid, 16) : pid, entry)) return false;
     }
 }
 
 void bind_switch_events(const Symbols &s)
 {
-    cabinet = {s("swstack_p"), s("swstacktop"), s("FREE"), s("switch_t"), s("ACTIVE"), s("PRCSLP"),
+    cabinet = {s("swstack_p"), s("swstacktop"), s("FREE"), s("ACTIVE"), s("PRCSLP"),
                s("GAMSTATE"), s("PSTATUS"), s("SUCIDE")};
+    // The T-unit's switch numbers are shared with the switch sampler.
+    namespace G = eq::game;
+    switch_tasks = {};
+    switch_tasks[16] = {G::LC_PID, s("LCOIN")};
+    switch_tasks[17] = {G::RC_PID, s("RCOIN")};
+    switch_tasks[18] = {G::PSWPID, s("plyr_strtb1")};
+    switch_tasks[19] = {G::SLAM_PID, s("SLAM_SW")};
+    switch_tasks[20] = {G::DIAG_PID, s("DIAG")};
+    switch_tasks[21] = {G::PSWPID, s("plyr_strtb2")};
+    switch_tasks[22] = {G::DIAG_PID, s("SERVICE")};
+    switch_tasks[23] = {G::CC_PID, s("CCOIN")};
+    switch_tasks[24] = {G::CC_PID, s("XCOIN")};
+    switch_tasks[27] = switch_tasks[28] = {G::VOLBTN_PID, s("VOLBTN_PRESS")};
+    switch_tasks[31] = {G::CC_PID, s("DBV")};
 }
 
 bool register_cabinet_input(const SymbolLookup &sym, std::string &error, bool free_play_entry)
@@ -283,6 +302,7 @@ bool register_cabinet_input(const SymbolLookup &sym, std::string &error, bool fr
     bind_sound_effects(s);
     bind_process_lists(s);
     bind_switch_events(s);
+    start_lockup = bind_lockup(s);
     coin = {s("C_FLAGS"), s("COINCNTR"), s("COUNTER_MODE"), s("C_FRAC"), s("SOUNDSUP"),
             s("SLAM_P"), s("getcoin"), s("AUD1"), s("GET_CSPT"), s("ADJUST_CREDITS"),
             s("AUDIT::COIN_LOOP.wake")};

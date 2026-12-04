@@ -3,6 +3,7 @@
 // board the engine owns (the picture, the DMA blitter, the input, the sound) are reached through hooks.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -39,6 +40,9 @@ struct Machine {
     uint16_t dma[16] = {};          // DMA registers, 0x1A00000 + 16 * i
     uint16_t win_l = 0, win_r = 0, win_t = 0, win_b = 0;  // the DMA window (registers 12/13 by bit 5 of DMA[15])
     uint16_t cmapsel = 0, sysctrl = 0, vmux = 0;
+    bool set_io_map(unsigned mode);
+    bool bind_trap_vectors(std::string &error);
+    uint32_t trap_target(int number);
 
     // the protection PIC (the power-on self-test reads a serial number)
     int pic_running = 0, pic_bit12 = 0, pic_last_cmd = 0, pic_index = 0;
@@ -113,6 +117,9 @@ struct Machine {
     uint16_t read16(uint32_t a);
     void write16(uint32_t a, uint16_t v);
     uint16_t &pixel(int x, int y) { return fb[static_cast<size_t>(y & (kBitmapH - 1)) * kBitmapW + (x & (kBitmapW - 1))]; }
+
+private:
+    std::array<uint32_t, 32> trap_targets_{};
 };
 
 Machine *machine_of(gsp_t *c);

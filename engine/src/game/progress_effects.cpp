@@ -1,6 +1,7 @@
 // PROGRESS.ASM: the ladder page's actors and props - the cursors of the head-to-head choice (mk_pcurs), the beaten
 // wrestlers lying there (CREATE_OTHER_BODIES) and the animation code of their poses: Fuji, the urn (also Taker's in a match), Doink's water, Bam Bam's smoke, ANIMATE_OBJ.
 #include "game/integer_math.h"
+#include "game/crowd_tracks.h"
 #include "game/sound_effects.h"
 #include "game/progress_ladder.h"
 #include "game/mproc.h"
@@ -19,6 +20,9 @@ struct {
         animate_process, anim_parent, sucide, fuji_obj, fuji_image, fuji_anim, num_opps, urn_image,
         urn_anim, water_image, water_anim, getprc, move_water, prclsp, body_smoke;
 } a;
+struct {
+    uint32_t urn_sound, kill_water, start_water, stop_water, water_sound;
+} props;
 
 native::Probe cursors("mk_pcurs"), bodies("CREATE_OTHER_BODIES"), lex_body("CREATE_OTHER_BODIES: Lex"),
     animated("ANIMATE_OBJ"), fuji("CREATE_FUJI"), no_fuji("CREATE_FUJI: not one on one"),
@@ -55,10 +59,10 @@ bool still_object(gsp_t *c, uint32_t flags = 0)
     r[A5] = r[A6] = r[A7] = 0;
     return call_cpp<begin_object>(c);
 }
-
+}  // namespace
 
 // CREATE_OTHER_BODIES: wrestler a2 lying at place a11 (8-on-1): a shadow, then him flipped.
-bool other_body(gsp_t *c)
+bool create_other_bodies(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(bodies);
@@ -102,6 +106,7 @@ bool other_body(gsp_t *c)
     return true;
 }
 
+namespace {
 // ANIMATE_OBJ (a process): object a8 through script a9 (setup_back_anim, JSRP ANIM_CROWD), then DIE.
 int animate_object_process(gsp_t *c)
 {
@@ -208,7 +213,9 @@ bool animate_fuji(gsp_t *c)
 // The water's process ids: WATER_PID + its player - 1.
 uint32_t water_pid(gsp_t *c)
 {
-    return gsp_add(c, eq::game::WATER_PID, gsp_sub(c, rd_word(c, c->r[A13] + kUnused), 1, 0), 0);
+    auto &player = c->r[A2];
+    player = gsp_sub(c, rd_word(c, c->r[A13] + kUnused), 1, 0);
+    return gsp_add(c, eq::game::WATER_PID, player, 0);
 }
 
 // START_WATER (CANI_CODE): the water object moves left 1/15 of its way off a tick (MOVE_WATER, JAUC GETPRC).
@@ -221,7 +228,8 @@ bool start_water(gsp_t *c)
     r[A9] = gsp_sub(c, ld(c, r[A8] + D::OXVAL), 0x240u << 16, 0);
     r[A5] = 15;
     r[A9] = signed_quotient(c, r[A9], r[A5]);
-    return jump(c, a.getprc);
+    const auto created = try_create_process_tail(c, a.getprc);
+    return created ? *created : jump(c, a.getprc);
 }
 
 // MOVE_WATER (a process, SLOOP 1): a8 moved left by a9.
@@ -240,6 +248,14 @@ bool stop_water(gsp_t *c)
     c->r[A0] = water_pid(c);
     c->r[A1] = c->r[A0];
     return call_cpp<remove_masked_processes>(c);
+}
+
+bool kill_water(gsp_t *c)
+{
+    native::hit(water_kill);
+    c->r[A1] = 0xFFFFFFFFu - 399;
+    wr_word(c, c->r[A8] + D::OXPOS, c->r[A1]);
+    return true;
 }
 
 template <uint32_t Sound>
@@ -267,6 +283,20 @@ int entry(gsp_t *c)
 {
     return F(c) && !c->stop ? returns(c) : 1;
 }
+
+template <bool (*Action)(gsp_t *)>
+std::optional<bool> invoke_crowd_prop(gsp_t *c, uint32_t address)
+{
+    const auto *registered = gsp_native_find_entry(address);
+    if (!registered || registered->fn != entry<Action>) return std::nullopt;
+    c->pc = address;
+    const auto slice = c->running_slice;
+    c->running_slice = GSP_SYNC_CALL;
+    const bool ok = Action(c) && !c->stop;
+    c->running_slice = slice;
+    if (ok) returns(c);
+    return ok;
+}
 // ANI_CODE uses the same implementations as callers entering from the machine.
 struct PoseEffect {
     const char *symbol;
@@ -286,6 +316,17 @@ const PoseEffect poses[] = {
     pose<create_water>("CREATE_WATER"),
 };
 } // namespace
+
+std::optional<bool> try_crowd_prop(gsp_t *c, uint32_t address)
+{
+    if (c->stop || c->trace || c->block_profile || gsp_irq_ready(c)) return std::nullopt;
+    if (address == props.urn_sound) return invoke_crowd_prop<play<0x40>>(c, address);
+    if (address == props.kill_water) return invoke_crowd_prop<kill_water>(c, address);
+    if (address == props.start_water) return invoke_crowd_prop<start_water>(c, address);
+    if (address == props.stop_water) return invoke_crowd_prop<stop_water>(c, address);
+    if (address == props.water_sound) return invoke_crowd_prop<play<0x3F>>(c, address);
+    return std::nullopt;
+}
 
 // mk_pcurs: the two players' cursors and their digits (BEGINOBJ_TBL), blue / white / red.
 bool make_cursors(gsp_t *c)
@@ -356,19 +397,28 @@ void bind_question_cursors(const Symbols &s)
     a.red = s("DPLT_R_P");
 }
 
+void bind_ladder_opponent_art(const Symbols &s)
+{
+    bind_object_lists(s);
+    bind_palette_allocation(s);
+    a.shadow = s("shadow");
+    a.wrestler_pal = s("__blk462#wrestler_pal");
+    a.images = s("WHICH_WRESTLER_IMAGE");
+    a.places = s("WHERE_TEMP_WRESTLER");
+}
+
 bool register_progress_effects(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_ladder_pose_effects(s);
     bind_question_cursors(s);
-    a.wrestler_pal = s("__blk462#wrestler_pal");
-    a.images = s("WHICH_WRESTLER_IMAGE");
-    a.places = s("WHERE_TEMP_WRESTLER");
+    bind_ladder_opponent_art(s);
     a.anim_parent = s("PROGRESS::ANIMATE_OBJ.after_anim_crowd");
     a.sucide = s("SUCIDE");
     a.getprc = s("GETPRC");
     a.move_water = s("MOVE_WATER");
     a.prclsp = s("PRCLSP");
+    props = {s("URN_SOUND"), s("KILL_WATER"), s("START_WATER"), s("STOP_WATER"), s("WATER_SOUND")};
     if (!error.empty()) return false;
     for (const auto &effect : poses) {
         if (!gsp_native_register_entry(effect.address, effect.machine_entry, effect.symbol)) {
@@ -378,16 +428,11 @@ bool register_progress_effects(const SymbolLookup &sym, std::string &error)
     }
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"mk_pcurs", entry<make_cursors>},
-        {"CREATE_OTHER_BODIES", entry<other_body>},
+        {"CREATE_OTHER_BODIES", entry<create_other_bodies>},
         {"ANIMATE_OBJ", animate_object_process},
         {"URN_SOUND", entry<play<0x40>>},
-        {"KILL_WATER", [](gsp_t *c) {
-             native::hit(water_kill);
-             c->r[A1] = 0xFFFFFFFFu - 399;
-             wr_word(c, c->r[A8] + D::OXPOS, c->r[A1]);
-             return returns(c);
-         }},
-        {"START_WATER", [](gsp_t *c) { return start_water(c) && !c->stop ? returns(c) : 1; }},
+        {"KILL_WATER", entry<kill_water>},
+        {"START_WATER", entry<start_water>},
         {"MOVE_WATER", move_water},
         {"STOP_WATER", entry<stop_water>},
         {"WATER_SOUND", entry<play<0x3F>>},

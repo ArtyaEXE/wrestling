@@ -77,22 +77,14 @@ void seal(Core &c)                                             // F_ADC_S
 
 }  // namespace
 
-void game::store_master_volume(gsp_t *c, uint32_t level)
+uint32_t game::store_master_volume(gsp_t *c, uint32_t level)
 {
-    const auto saved = c->r[A7];
-    c->r[A7] = kAdjustOrg + eq::audit::ADJVOLUME * eq::link::ADJ_SIZE;
-    c->r[A0] = level;
-    write_cmos(c, CmosSize::long_word);
+    write_cmos_value(c, kAdjustOrg + eq::audit::ADJVOLUME * eq::link::ADJ_SIZE, level, CmosSize::long_word);
     uint32_t sum, crc;
     adjustment_sums([c](uint32_t addr) { return gsp_rd(c, addr, 8); }, sum, crc);
-    c->r[A7] = kCksum;
-    c->r[A0] = sum;
-    write_cmos(c, CmosSize::word);
-    c->r[A7] = kCrc32;
-    c->r[A0] = crc;
-    write_cmos(c, CmosSize::long_word);
-    c->r[A0] = level;
-    c->r[A7] = saved;
+    write_cmos_value(c, kCksum, sum, CmosSize::word);
+    write_cmos_value(c, kCrc32, crc, CmosSize::long_word);
+    return crc;
 }
 
 bool initialize_free_play_cmos(Core &core, uint32_t &checksum, std::string &error)

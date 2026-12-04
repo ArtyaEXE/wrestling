@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "game/award_icons.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -10,6 +11,46 @@ using namespace game;
 uint32_t next;
 int paused(gsp_t *c) { next = gsp_pop(c); c->pc = kGspBack; return 1; }
 int ended(gsp_t *c) { next = 0; c->pc = kGspBack; return 1; }
+
+int check_flash_on_entry(machine::Machine &original, machine::Machine &port, std::string &error)
+{
+    for (bool instant : {false, true}) for (unsigned flashing = 0; flashing < 4; ++flashing) {
+        for (auto *m : {&original, &port}) {
+            if (!m->load_state("ladder.state")) return 2;
+            gsp_ram = m->ram.data();
+            gsp_native_clear();
+            auto &c = m->cpu;
+            auto sym = [&](const char *name) { return m->symbol(name); };
+            c.r[SP] = eq::sys::STCKST;
+            gsp_set_st(&c, 0x30);
+            if (!call(&c, sym("process_init"))) return 2;
+            c.r[A13] = sym("ACTIVE");
+            wr_word(&c, sym("do_show_options"), 1);
+            const auto flags = sym("COMBO_FLASH_FLAG");
+            for (unsigned side = 0; side < 2; ++side) {
+                const auto fighter = sym("SPRCSTR") + side * eq::mproc::SPRCSIZ;
+                wr_long(&c, sym("process_ptrs") + side * 32, fighter);
+                wr_word(&c, fighter + eq::plyr::PLYR_SIDE, side);
+                wr_long(&c, sym(side ? "p2powerup_request" : "p1powerup_request"),
+                        instant ? eq::game::COMBOS_ON : 0);
+                wr_word(&c, flags + side * 16, (flashing >> side) & 1u);
+            }
+            if (m == &port && (!register_award_dufus(sym, error) || !register_award_display_data(sym, error))) return 2;
+            if (!gsp_native_register(sym("PRCSLP"), 1, paused, "pause")) return 2;
+            const auto entry = sym("show_options");
+            if (!gsp_run_until(&c, entry, kGspBack) || next != sym("AWARD::__blk510.no.wake")) return 1;
+            for (unsigned side = 0; side < 2; ++side)
+                if (rd_word(&c, flags + side * 16) != uint32_t(instant || (flashing & (1u << side)))) return 1;
+            if (m == &port && !gsp_native_find(entry)->calls) return 2;
+        }
+        if (!machine_comparison::same(original, port)) {
+            std::fprintf(stderr, "show_options instant combos %d flash mask %u\n", instant, flashing);
+            return 1;
+        }
+    }
+    std::puts("Eight show-options entries match combo flash flags and scheduled tasks");
+    return 0;
+}
 }
 
 int check_options()
@@ -59,5 +100,5 @@ int check_options()
             }
             if (entry) return 2;
         }
-    return 0;
+    return check_flash_on_entry(a, b, error);
 }

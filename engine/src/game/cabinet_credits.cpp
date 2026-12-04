@@ -168,6 +168,7 @@ bool checked_credits(gsp_t *c)
 
 bool can_start_with_credits(gsp_t *c) { return check_price(c, eq::audit::ADJCSTRT); }
 bool can_continue_with_credits(gsp_t *c) { return check_price(c, eq::audit::ADJCCONT); }
+bool select_adjustment_page(gsp_t *c) { select_page(c, L::ADJUST_SELECT); return true; }
 
 bool register_cabinet_credits(const SymbolLookup &sym, std::string &error)
 {
@@ -175,7 +176,7 @@ bool register_cabinet_credits(const SymbolLookup &sym, std::string &error)
     const std::pair<uint32_t,gsp_native_fn> entries[] = {
         {s("SET_PAGE"),entry<select_cmos_page>}, {s("DEF_PAGE"),entry<select_cmos_page>},
         {s("COIN_PAG"),[](gsp_t *c){ select_page(c,L::COIN_SELECT); return returns(c); }},
-        {s("ADJ_PAGE"),[](gsp_t *c){ select_page(c,L::ADJUST_SELECT); return returns(c); }},
+        {s("ADJ_PAGE"),entry<select_adjustment_page>},
         {s("ADJPOINT"),entry<adjustment_address>}, {s("GET_ADJ"),entry<read_adjustment>}, {s("PUT_ADJ"),entry<write_adjustment>},
         {s("FORM_COIN_CKSUM"),entry<coin_checksum>}, {s("FORM_COIN_CKSUM_AND_STORE"),entry<store_checksum>},
         {s("CCCC"),entry<check_coin_data>}, {s("CRED_P"),entry<checked_credits>},

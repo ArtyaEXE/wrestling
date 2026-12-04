@@ -18,12 +18,13 @@ bool allocate_sprite_slot(gsp_t *c);
 void bind_object_lists(const Symbols &s);
 void insert_object(gsp_t *c, ObjectList list);
 bool delete_object(gsp_t *c, uint32_t object, ObjectList list = ObjectList::foreground);
-inline bool remove_foreground_object(gsp_t *c) { return delete_object(c, c->r[A0]); }
+bool remove_foreground_object(gsp_t *c, uint32_t object, unsigned depth = 1, uint32_t caller = kGspBack);
 bool register_object_lists(const SymbolLookup &sym, std::string &error);
 // GANIOF: a6 / a7 the anipt offsets * 64K of image a1 (size a2) with flags a4.
 void image_offset(gsp_t *c);
 // object_animation.cpp (DISPLAY.ASM)
 bool animate_object(gsp_t *c);
+void bind_quick_object_animation(const Symbols &s);
 bool quick_animate_object(gsp_t *c);
 void place_by_anipt(gsp_t *c);
 void add_world_position(gsp_t *c);

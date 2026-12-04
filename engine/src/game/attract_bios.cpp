@@ -4,6 +4,8 @@
 #include "game/screen_wipe.h"
 #include "game/text_render.h"
 #include "game/display.h"
+#include "game/cmos.h"
+#include "game/high_scores.h"
 #include "game/background.h"
 #include "game/sound_port.h"
 #include "game/game.h"
@@ -20,13 +22,13 @@ namespace G = eq::game;
 constexpr uint32_t kBioCenter = 100, kBioY = 106, kHints = 10, kBallPid = 1, kBallId = 2;
 
 struct {
-    uint32_t prcslp, pixel_wipe, pixel_reset, blow, wait_button, next_bio, logos, mugs, att_txt, att_meter,
-        attributes, attbars, bios_type, bio_data, bio_setup, pounds, feet, inches, print2, print,
-        copy_rom, ascii, x, x2, y, line_spacing, wsf10, wsf14, tips_title, tips,
-        tips_line, loops, get_adj, tunes, after_bios_retp, close_lines, open_lines, halt,
+    uint32_t prcslp, blow, wait_button, next_bio, logos, mugs, att_txt, att_meter,
+        attributes, attbars, bios_type, bio_data, bio_setup, pounds, feet, inches,
+        ascii, x, x2, y, line_spacing, wsf10, wsf14, tips_title, tips,
+        tips_line, loops, tunes, after_bios_retp, close_lines, open_lines, halt,
         dtype, sky, pageflip, scrnlr, world_x, world_y, bakmods, hstd_mod, top_left, bot_right, last_hint,
-        hints, numbers, mvebar, shadow01, tip_pal, mugbak, mugfrnt, setup_line1, setup_line, colcyc2, after_hints_retp,
-        logo_mod, fade_up, displayon, dispatch, colcyc, after_dan_retp, one_ball, sucide,
+        hints, numbers, mvebar, shadow01, tip_pal, mugbak, mugfrnt, setup_line1, setup_line, after_hints_retp,
+        logo_mod, fade_up, displayon, dispatch, after_dan_retp, one_ball, sucide,
         ball, pcnt, judder;
 } a;
 std::unordered_map<std::string, uint32_t> named;
@@ -107,7 +109,7 @@ namespace {
 bool number(gsp_t *c, uint32_t value)
 {
     c->r[A0] = value;
-    return call_cpp<format_decimal_text>(c, {{A1, 999}}) && call_cpp<copy_formatted_text>(c) && call(c, a.print);
+    return call_cpp<format_decimal_text>(c, {{A1, 999}}) && call_cpp<copy_formatted_text>(c) && call_cpp<print_left_buffer>(c);
 }
 // A unit (" LBS." ...) after the number, small, from where the number ended.
 bool unit(gsp_t *c, uint32_t text, uint32_t y)
@@ -118,7 +120,7 @@ bool unit(gsp_t *c, uint32_t text, uint32_t y)
     wr_word(c, a.y, y);
     r[A0] = rd_word(c, a.x2);
     wr_word(c, a.x, r[A0]);
-    return call(c, a.print2);
+    return call_cpp<print_left_operand>(c);
 }
 
 int bios_rest(gsp_t *c);
@@ -127,7 +129,7 @@ int bios_tips(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(bios);
-    if (!call(c, a.pixel_wipe)) return 1;
+    if (!call_cpp<prepare_pixel_wipe>(c)) return 1;
     r[A10] = gsp_sext(gsp_rd(c, a.next_bio, 8), 8) & 0x0F;
     r[A10] = gsp_add(c, r[A10], 1, 0);
     gsp_sub(c, r[A10], 8, 0);
@@ -212,9 +214,9 @@ int bios_tips(gsp_t *c)
                 r[A12] -= c->fs[1];
                 gsp_st(c, r[A12], 1, r[reg]);
             }
-            if (!call(c, a.copy_rom) || !call_cpp<setup_message>(c, {{A2, a.tips_line}})) return 1;
+            if (!call_cpp<copy_rom_text>(c) || !call_cpp<setup_message>(c, {{A2, a.tips_line}})) return 1;
             wr_word(c, a.y, r[A3]);
-            if (!call(c, a.print)) return 1;
+            if (!call_cpp<print_left_buffer>(c)) return 1;
             for (int reg : {A3, A1}) {
                 r[reg] = gsp_ld(c, r[A12], 1);
                 r[A12] += c->fs[1];
@@ -236,7 +238,7 @@ int bios_tips(gsp_t *c)
     wr_word(c, a.x, kBioCenter);
     r[A4] = ld(c, r[A10]);
     r[A10] += 32;
-    if (!call(c, a.print2)) return 1;
+    if (!call_cpp<print_left_operand>(c)) return 1;
     // weight
     wr_word(c, a.y, kBioY + 50);
     wr_word(c, a.x, kBioCenter + 16);
@@ -257,7 +259,7 @@ int bios_tips(gsp_t *c)
     wr_word(c, a.y, kBioY + 25);
     r[A0] = rd_word(c, a.x2);
     wr_word(c, a.x, r[A0]);
-    if (!call(c, a.print) || !unit(c, a.inches, kBioY + 29)) return 1;
+    if (!call_cpp<print_left_buffer>(c) || !unit(c, a.inches, kBioY + 29)) return 1;
     // the quote
     wr_word(c, a.y, kBioY + 96 + 4);
     wr_word(c, a.x, kBioCenter + 15);
@@ -277,7 +279,7 @@ int bios_rest(gsp_t *c)
     r[A0] = rd_word(c, a.loops);
     gsp_sub(c, r[A0], 2, 0);
     if (c->n ^ c->v) {
-        if (!call(c, a.get_adj, {{A0, eq::audit::ADJMUSIC}})) return 1;
+        if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJMUSIC}})) return 1;
         if (c->z) {
             native::hit(tune);
             r[A10] = (r[A10] << 4) + a.tunes;
@@ -288,7 +290,7 @@ int bios_rest(gsp_t *c)
 }
 int bios_blown(gsp_t *c)
 {
-    if (!call(c, a.pixel_reset)) return 1;
+    finish_pixel_wipe(c);
     return nap(c, 2 * D::TSEC, "ATTRACT::NO_MUSIC.wake");
 }
 int bios_wait(gsp_t *c)
@@ -404,7 +406,7 @@ int hints_page(gsp_t *c)
                                     {A5, G::CLSNEUT}, {A6, 0}, {A7, 0}}))
         return 1;
     // GEN_TIP_BACK_IN_HERE: the hint's title, then its lines
-    if (!call_cpp<setup_message>(c, {{A2, a.setup_line1}}) || !call(c, a.colcyc2)) return 1;
+    if (!call_cpp<setup_message>(c, {{A2, a.setup_line1}}) || !call_cpp<colour_cycle_ruby>(c)) return 1;
     r[A4] = restore_register(c);
     if (!call_cpp<print_centered_text>(c)) return 1;
     r[A4] = restore_register(c);
@@ -482,7 +484,7 @@ int dan_balls(gsp_t *c)
 }
 int dan_done(gsp_t *c)
 {
-    if (!call(c, a.colcyc)) return 1;
+    if (!call_cpp<colour_cycle_blue>(c)) return 1;
     return retp(c, a.after_dan_retp);
 }
 
@@ -565,13 +567,12 @@ bool register_attract_bios(const SymbolLookup &sym, std::string &error)
     bind_screen_wipe(s, WipeCaller::dan, "dan_test", "ATTRACT::dan_test.after_wipeout", dan_wiped);
     bind_screen_wipe(s, WipeCaller::hints, "DO_HINTS", "ATTRACT::DO_HINTS.after_special_wipeout", hints_page);
     bind_text_render(s);
+    bind_score_rows(s);
     bind_background_scene(s);
     bind_sound_port(s);
     bind_object_lists(s);
     bind_process_lists(s);
     a.prcslp = s("PRCSLP");
-    a.pixel_wipe = s("SET_UP_PIXEL_WIPE");
-    a.pixel_reset = s("RESET_FROM_PIXEL_WIPE");
     a.blow = s("BLOW_0_TO_1");
     a.wait_button = s("wait_on_butn");
     a.next_bio = s("next_bio");
@@ -587,9 +588,6 @@ bool register_attract_bios(const SymbolLookup &sym, std::string &error)
     a.pounds = s("__blk215#pounds");
     a.feet = s("__blk215#feet");
     a.inches = s("__blk215#inches");
-    a.print2 = s("print_string2");
-    a.print = s("print_string");
-    a.copy_rom = s("copy_rom_string");
     a.ascii = s("message_ascii");
     a.x = s("mess_cursx");
     a.x2 = s("mess_cursx2");
@@ -601,7 +599,6 @@ bool register_attract_bios(const SymbolLookup &sym, std::string &error)
     a.tips = s("wrestler_tips");
     a.tips_line = s("wt_line1_setup");
     a.loops = s("AMODE_LOOPS");
-    a.get_adj = s("GET_ADJ");
     a.tunes = s("__blk215#wrestler_tunes");
     a.close_lines = s("CLOSE_SCREEN_LINE");
     a.open_lines = s("OPEN_SCREEN_LINE");
@@ -626,13 +623,11 @@ bool register_attract_bios(const SymbolLookup &sym, std::string &error)
     a.mugfrnt = s("MUGFRNT");
     a.setup_line1 = s("__blk267#SETUP_LINE_1");
     a.setup_line = s("__blk267#SETUP_LINE");
-    a.colcyc2 = s("hscore_colcyc2");
     a.after_hints_retp = s("PUT_UP_TIP_NAME");
     a.logo_mod = s("logo_mod");
     a.fade_up = s("fade_up");
     a.displayon = s("DISPLAYON");
     a.dispatch = s("DISPATCH");
-    a.colcyc = s("hscore_colcyc");
     a.after_dan_retp = a.dispatch;  // BALL_PID / BALL_ID are equates: DISPATCH follows the RETP
     a.one_ball = s("ONE_BALL");
     a.sucide = s("SUCIDE");

@@ -132,7 +132,7 @@ int wake_projectile(gsp_t *c)
         c->r[A0] = process;
         remove_collision_object(c);
     }
-    if (!call_cpp<remove_foreground_object>(c, {{A0, rd_long(c, process + P::SP_OBJ)}})) return 1;
+    if (!remove_foreground_object(c, rd_long(c, process + P::SP_OBJ))) return 1;
     return die(c, effects.end);
 }
 
@@ -167,7 +167,7 @@ bool next_impact_frame(gsp_t *c)
     c->v = 0;
     if (!c->r[A11]) {
         native::hit(impact_done);
-        if (call_cpp<remove_foreground_object>(c, {{A0, c->r[A8]}})) die(c, effects.end);
+        if (remove_foreground_object(c, c->r[A8])) die(c, effects.end);
         return false;
     }
     native::hit(impact_frame);
@@ -272,7 +272,7 @@ int tick_stars(gsp_t *c)
     if (!c->r[A0]) {
         GSP_NZ(c, 0);
         c->v = 0;
-        if (!call_cpp<remove_foreground_object>(c, {{A0, sprite}})) return 1;
+        if (!remove_foreground_object(c, sprite)) return 1;
         return die(c, effects.end);
     }
     c->r[A0] = rd_word(c, owner + W::PLYRMODE);

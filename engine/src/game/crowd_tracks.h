@@ -1,5 +1,6 @@
 #pragma once
 #include "game/game.h"
+#include <optional>
 
 namespace wwf::game {
 void bind_arena_flashes(const Symbols &s);
@@ -12,5 +13,6 @@ bool attach_crowd_flash(gsp_t *c);
 bool attach_background_actor(gsp_t *c, uint32_t callback);
 void bind_crowd_tracks(const Symbols &s);
 bool advance_crowd_track(gsp_t *c);
+std::optional<bool> try_crowd_prop(gsp_t *c, uint32_t address);
 bool register_crowd_tracks(const SymbolLookup &sym, std::string &error);
 }

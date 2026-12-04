@@ -51,8 +51,10 @@ void pull_sp(gsp_t *c)
     }
 }
 
+}  // namespace
+
 // INIT_TEMP_TABLE: TEMP_LADDER 7, 6, ... 0.
-void init_temp(gsp_t *c)
+void initialize_temporary_ladder(gsp_t *c)
 {
     auto &r = c->r;
     r[A1] = 8;
@@ -63,6 +65,7 @@ void init_temp(gsp_t *c)
     } while (--r[A1]);
 }
 
+namespace {
 // RANDOMIZE_ORDER: TEMP_LADDER shuffled (a2 back at its start; a10 kept).
 void shuffle(gsp_t *c)
 {
@@ -129,7 +132,7 @@ bool init_ladder_table(gsp_t *c)
     r[A6] += 0x20;
     {
         const Frame f(c);
-        init_temp(c);
+        initialize_temporary_ladder(c);
     }
     {
         const Frame f(c);
@@ -162,10 +165,8 @@ bool init_ladder_table(gsp_t *c)
     return true;
 }
 
-namespace {
-
 // get_rnd_wrestler: a0 a random one of the wrestlers not in mask a7 (a8 of them excluded).
-void random_wrestler(gsp_t *c)
+void choose_available_wrestler(gsp_t *c)
 {
     auto &r = c->r;
     r[A0] = gsp_sub(c, 7, r[A8], 0);
@@ -176,19 +177,22 @@ void random_wrestler(gsp_t *c)
     r[A0] = gsp_add(c, r[A0], 1, 0);
     r[A14] = 0xFFFFFFFFu;
     do {
-        do r[A14] += 1;
-        while ((r[A7] >> (r[A14] & 31)) & 1);
+        do {
+            r[A14] = gsp_add(c, r[A14], 1, 0);
+        } while ((r[A7] >> (r[A14] & 31)) & 1);
     } while (--r[A0]);
     r[A0] = r[A14];
+    set_result_flags(c, r[A0]);
 }
 
+namespace {
 // get_final_lineup: the eight shuffled into FINAL_BATTLE_LINEUP, -1 after them.
 void final_lineup(gsp_t *c)
 {
     auto &r = c->r;
     {
         const Frame f(c);
-        init_temp(c);
+        initialize_temporary_ladder(c);
     }
     {
         const Frame f(c);
@@ -266,7 +270,7 @@ void scramble_entry(gsp_t *c)
         } while (--r[A0]);
         const auto pick = [&] {
             const Frame f(c);
-            random_wrestler(c);
+            choose_available_wrestler(c);
             return r[A0];
         };
         r[A3] = pick();
@@ -579,10 +583,10 @@ bool register_progress_ladder(const SymbolLookup &sym, std::string &error)
         {"INIT_LADDER_TABLE", [](gsp_t *c) { init_ladder_table(c); return returns(c); }},
         {"FETCH_NEXT_OPPONENT", leaf<next_opponent>},
         {"INIT_LADDER", leaf<clear_ladder>},
-        {"INIT_TEMP_TABLE", leaf<init_temp>},
+        {"INIT_TEMP_TABLE", leaf<initialize_temporary_ladder>},
         {"RANDOMIZE_ORDER", leaf<shuffle>},
         {"scramble_table_entry", leaf<scramble_entry>},
-        {"get_rnd_wrestler", leaf<random_wrestler>},
+        {"get_rnd_wrestler", leaf<choose_available_wrestler>},
         {"scrn_rel_off", [](gsp_t *c){ screen_relative_off(c, a.objects); return returns(c); }},
         {"DO_LADDER_BITS", entry<ladder_bits>},
         {"MAKE_NEXT_BIT", entry<make_bits>},

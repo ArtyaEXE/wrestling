@@ -172,7 +172,8 @@ int start_message(gsp_t *c)
     r[A2] = r[A8]; r[A3] = rd_word(c, r[A2] + I::ISIZEX);
     if (r[A2] == message.damage || r[A2] == message.combo) {
         r[A3] += 19;
-        if (!call_cpp<pack_decimal>(c, {{A0, r[A10]}})) return 1;
+        c->c = 0;
+        set_result_flags(c, r[A0] = pack_decimal(r[A10]));
         r[A10] = r[A0]; r[A11] = r[A10] >> 4;
         if (r[A11]) {
             r[A2] = message.wide_combo;

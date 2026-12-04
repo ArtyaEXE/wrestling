@@ -296,7 +296,7 @@ int remove_prompt_plates(gsp_t *c)
 {
     for (auto slot : {0u, 1u, 4u, 5u}) {
         c->r[A9] = prompt.objects + 32 * (slot | 1u);
-        if (!call_cpp<remove_foreground_object>(c, {{A0, rd_long(c, prompt.objects + 32 * slot)}})) return 1;
+        if (!remove_foreground_object(c, rd_long(c, prompt.objects + 32 * slot))) return 1;
     }
     return sleep(c, prompt.sleep, 15, question.cleanup_wake);
 }

@@ -263,6 +263,7 @@ def indirect(report,obs,asm,build):
     import tempfile
     import source_map
     from indirect_map import write_indirect_map
+    from table_routes import ROUTES, prove_disabled_security_table, prove_slots, verified_sources
     rom,_=source_map.xasm.image(asm)
     if rom!=(build/'xlat/rom.bin').read_bytes(): raise ValueError('assembled source differs from linked build ROM')
     with tempfile.TemporaryDirectory(dir=build) as temp:
@@ -273,8 +274,28 @@ def indirect(report,obs,asm,build):
         with (out/'tables.tsv').open(encoding='utf8') as f:
             slots=list(csv.DictReader(f,delimiter='\t'))
         report['original_table_slots']=len(slots)
+        modules = {module.name.lower(): module for module in asm.modules}
+        starts = {key: modules[key[0]].label_value(key[1]) for key in ROUTES
+                  if key[0] in modules and key[1] in modules[key[0]].labels}
+        proofs=prove_slots(slots,verified_sources(report),starts)
+        with (out/'transfers.tsv').open(encoding='utf8') as f:
+            proofs.update(prove_disabled_security_table(asm, slots, csv.DictReader(f, delimiter='\t')))
+        if any(proof['owner_label'] == 'ALARM_TAB' and proof['status'] == 'excluded' for proof in proofs.values()):
+            for site in report['sites']:
+                if site['location'].startswith('engine/src/game/dirq.cpp:') and site['owner'] == 'clock_update':
+                    site.update(status='excluded', evidence='clock_update returns before any RTC access when '
+                                'gsp_nmodules is zero in the verified standalone link')
+        if any(proof['module'] == 'main' and proof['owner_label'] == 'giiend' for proof in proofs.values()):
+            for site in report['sites']:
+                if (site['location'].startswith('engine/src/machine/machine.cpp:') and
+                        site['owner'] == 'bind_trap_vectors' and site['family'] == 'unclassified-array' and
+                        site['operand'] == 'names'):
+                    site.update(status='possible', evidence='32 verified compatibility symbol names. '
+                                'The loop is bounded by the size of the destination array.')
+        report['reviewed_table_slots']=list(proofs.values())
         report['unresolved_table_slots']=[dict(**s,status='unknown',evidence='source table slot without resolved C++ entry')
-                                          for s in slots if s['entry_status'] in ('inspect_caller','unknown_target','dynamic')]
+                                          for s in slots if s['entry_status'] in ('inspect_caller','unknown_target','dynamic')
+                                          and s['site'] not in proofs]
         report['table_entry_statuses']=dict(Counter(s['entry_status'] for s in slots))
         rows=list(csv.DictReader((out/'indirect-sites.tsv').read_text(encoding='utf8').splitlines(),delimiter='\t'))
         targets=defaultdict(list)

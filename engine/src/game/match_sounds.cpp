@@ -125,15 +125,15 @@ bool repeated_hit_voice(gsp_t *c)
 }
 
 template<bool Risk>
-int chance_comment(gsp_t *c)
+bool chance_comment(gsp_t *c)
 {
     const auto value = draw_zero_to(c, 4);
     set_result_flags(c, value);
     if (!value) {
         c->r[A0] = Risk ? eq::sound::HIGH_RISK_MANUEVER : eq::sound::ARE_YOU_TOUGH_ENOUGH;
-        if (!(Risk ? call_cpp<add_voice_if_silent>(c) : call_cpp<add_voice>(c))) return 1;
+        if (!(Risk ? call_cpp<add_voice_if_silent>(c) : call_cpp<add_voice>(c))) return false;
     }
-    return Risk ? die(c, sounds.die) : returns(c);
+    return true;
 }
 } // namespace
 
@@ -247,6 +247,8 @@ void bind_match_sound_actions(const Symbols &s)
     bind_process_lists(s);
 }
 
+bool maybe_announce_tough_enough(gsp_t *c) { return chance_comment<false>(c); }
+
 bool register_match_sounds(const Symbols &s)
 {
     sounds = {s("WHICH_SCREAM"), s("RAND_START_2_3"), s("PRCSLP"), s("SUCIDE"), s("DCSSOUND::DUMMY_WAIT.wake"),
@@ -292,8 +294,9 @@ bool register_match_sounds(const Symbols &s)
             if (!n && !call_cpp<add_voice_if_silent>(c, {{A0, eq::sound::SHOCKING}})) return 1;
             return die(c, sounds.die);
         }},
-        {"VINCE_START_ROUND2_3", [](gsp_t *c) { return announce_next_round(c) ? returns(c) : 1; }}, {"MAYBE_HIGH_RISK", chance_comment<true>},
-        {"MAYBE_TOUGH_ENOUGH", chance_comment<false>},
+        {"VINCE_START_ROUND2_3", [](gsp_t *c) { return announce_next_round(c) ? returns(c) : 1; }},
+        {"MAYBE_HIGH_RISK", [](gsp_t *c) { return chance_comment<true>(c) ? die(c, sounds.die) : 1; }},
+        {"MAYBE_TOUGH_ENOUGH", [](gsp_t *c) { return maybe_announce_tough_enough(c) ? returns(c) : 1; }},
         {"DUMMY_WAIT", [](gsp_t *c) {
             wr_word(c, attacks.swear, c->r[A14] = 1);
             return sleep(c, sounds.sleep, 60, sounds.wake);

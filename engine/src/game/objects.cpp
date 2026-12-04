@@ -86,7 +86,8 @@ void insert_object(gsp_t *c, ObjectList list)
     wr_long(c, link, slot);
 }
 
-bool delete_object(gsp_t *c, uint32_t slot, ObjectList list)
+namespace {
+bool delete_object_from_list(gsp_t *c, uint32_t slot, ObjectList list, unsigned depth, uint32_t caller)
 {
     c->r[A0] = slot;
     auto link = head(list);
@@ -95,7 +96,14 @@ bool delete_object(gsp_t *c, uint32_t slot, ObjectList list)
         c->r[A14] = rd_long(c, link);
         if (!c->r[A14]) {
             native::hit(missing);
-            return report_error(c, pool.error, 1);
+            if (!depth) return report_error(c, pool.error, 1);
+            // CALLERR reads the return address for diagnostics when the object is absent.
+            const auto sp = c->r[SP];
+            c->r[SP] -= (depth - 1) * 32;
+            gsp_push(c, caller);
+            const bool ok = report_error(c, pool.error, 1);
+            if (ok) c->r[SP] = sp;
+            return ok;
         }
         if (slot == c->r[A14]) break;
         gsp_sub(c, slot, c->r[A14], 0); // CALLERR preserves carry on a miss.
@@ -107,6 +115,17 @@ bool delete_object(gsp_t *c, uint32_t slot, ObjectList list)
     wr_word(c, slot + D::OXPOS, 0);
     c->r[A0] = release_slot(c, slot);
     return true;
+}
+} // namespace
+
+bool delete_object(gsp_t *c, uint32_t slot, ObjectList list)
+{
+    return delete_object_from_list(c, slot, list, 0, 0);
+}
+
+bool remove_foreground_object(gsp_t *c, uint32_t slot, unsigned depth, uint32_t caller)
+{
+    return delete_object_from_list(c, slot, ObjectList::foreground, depth, caller);
 }
 
 namespace {

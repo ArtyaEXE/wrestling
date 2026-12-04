@@ -1,5 +1,6 @@
 // ANIM.ASM lays the wrestler, his shadow, and the object he holds on the DMA display list.
 #include "game/wrestler_sprites.h"
+#include "game/lockup.h"
 #include "game/palette.h"
 #include "xlat/eq.h"
 
@@ -10,6 +11,7 @@ namespace D=eq::display;
 namespace I=eq::sys;
 namespace A=eq::anim;
 struct { uint32_t roster,shadow,tick,after_trap; } arena;
+LockupHandlers attachment_lockup;
 constexpr uint32_t offscreen=uint32_t(-100)<<16;
 native::Probe far_side("set_images: outside the ring, far side"), no_shadow("set_images: no shadow"),
     invisible("set_images: invisible"), secondary("set_images: second image"), attachment("set_images: attached image"),
@@ -74,8 +76,8 @@ bool place_attachment(gsp_t *c)
         if (!call_cpp<get_foreground_palette>(c)) return false;
         if (c->z) {
             native::hit(failed_palette);
-            gsp_trap(c,29,arena.after_trap);
-            if (!gsp_run_until(c,c->pc,arena.after_trap)) return false;
+            if (!try_complete_lockup(c, attachment_lockup, arena.after_trap) &&
+                !run_legacy_lockup(c, arena.after_trap)) return false;
         }
         gsp_st(c,obj+D::OPAL,0,r[A0]);
         r[A0]=gsp_ld(c,obj+D::OIMG,1);
@@ -174,6 +176,7 @@ bool layout_wrestler_sprites(gsp_t *c)
 void bind_wrestler_sprites(const Symbols &s)
 {
     bind_palette_allocation(s);
+    attachment_lockup = bind_lockup(s);
     arena={s("process_ptrs"),s("shadow"),s("PCNT"),s("__blk535#AOK")};
 }
 

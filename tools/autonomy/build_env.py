@@ -33,6 +33,8 @@ def build(folder, evidence, env):
     run([cmake, '-S', ROOT/'engine', '-B', folder, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
          '-DCMAKE_C_COMPILER=cl', '-DCMAKE_CXX_COMPILER=cl', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
          '-DWWF_HEADLESS_TESTS=ON', f'-DSDL2_DIR={ROOT}/third_party/SDL2-2.30.9/cmake'], env=env)
-    run([cmake, '--build', folder, '--parallel', '8', '--target', 'check_player_linkage',
-         'check_roster_no_modules', 'check_match_outcomes_no_modules', 'check_championship_no_modules'],
-        env={**env, 'WWF_AUTONOMY_EVIDENCE': str(evidence)})
+    targets = ['check_player_linkage']
+    if evidence is not None:
+        targets.extend(('check_roster_no_modules', 'check_match_outcomes_no_modules', 'check_championship_no_modules'))
+        env = {**env, 'WWF_AUTONOMY_EVIDENCE': str(evidence)}
+    run([cmake, '--build', folder, '--parallel', '8', '--target', *targets], env=env)

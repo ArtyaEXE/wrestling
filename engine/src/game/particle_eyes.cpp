@@ -74,7 +74,7 @@ int tick_eye(gsp_t *c)
     c->r[A0] = gsp_sub(c, rd_word(c, proc + P::SP_LIFESPAN), 1, 0);
     wr_word(c, proc + P::SP_LIFESPAN, c->r[A0]);
     if (c->r[A0]) return sleep(c, eyes.sleeper, 1, eyes.wake);
-    if (!call_cpp<remove_foreground_object>(c, {{A0, rd_long(c, proc + P::SP_OBJ)}})) return 1;
+    if (!remove_foreground_object(c, rd_long(c, proc + P::SP_OBJ))) return 1;
     return die(c, eyes.end);
 }
 } // namespace

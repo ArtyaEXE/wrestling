@@ -314,6 +314,11 @@ int leaf(gsp_t *c)
 }
 } // namespace
 
+void bind_quick_object_animation(const Symbols &s)
+{
+    a.errorlog = s("ERRORLOG");
+}
+
 bool register_object_animation(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};

@@ -35,7 +35,8 @@ bool run_callback(gsp_t *c)
     set_result_flags(c, r[A0]);
     for (int reg : {A0,A1,A2,A3,A4,A5,A6,A7,A8,A9,A10,A11,A14}) gsp_push(c, r[reg]);
     gsp_push(c, crowd.after_callback);
-    if (!gsp_run_until(c, r[A0], crowd.after_callback)) return false;
+    const auto handled = try_crowd_prop(c, r[A0]);
+    if (!(handled ? *handled : gsp_run_until(c, r[A0], crowd.after_callback) != 0)) return false;
     for (int reg : {A14,A11,A10,A9,A8,A7,A6,A5,A4,A3,A2,A1,A0}) r[reg] = gsp_pop(c);
     return true;
 }

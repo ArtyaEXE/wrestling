@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -42,7 +43,11 @@ int check_pool()
             for (int pos : {-32768, -1, 0, 1, 32767})
                 for (unsigned which = 0; which < 4; ++which) {
                     State ref{};
-                    for (bool cpp : {false, true}) {
+                    const bool delete_case = std::string_view(name) == "DELOBJ";
+                    const unsigned depth = which & 1 ? 4 : 1;
+                    const auto caller = which & 2 ? sym("mainlp") : kGspBack;
+                    for (unsigned backend = 0; backend < (delete_case ? 3u : 2u); ++backend) {
+                        const bool cpp = backend != 0, direct = backend == 2;
                         gsp_native_clear();
                         if ((cpp && !register_object_lists(sym, err)) ||
                             !gsp_native_register(sym("ERRORLOG"), 1, diagnostic, "test object errors")) return 2;
@@ -75,8 +80,18 @@ int check_pool()
                             c.r[A1] = which & 1 ? 0x0fu : 0;
                         }
                         logged.clear();
-                        if (!gsp_call(&c, sym(name))) return 2;
-                        if (cpp && !gsp_native_find(sym(name))->calls) return 2;
+                        if (direct) {
+                            if (!remove_foreground_object(&c, c.r[A0], depth, caller) || c.r[SP] != sp) return 2;
+                            if (which < length && which != 3 && rd_long(&c, sp - 32 * depth) != 0xababababu) return 1;
+                        } else {
+                            if (delete_case) {
+                                c.r[SP] -= 32 * (depth - 1);
+                                gsp_push(&c, caller);
+                                if (!gsp_run_until(&c, sym(name), caller)) return 2;
+                                c.r[SP] += 32 * (depth - 1);
+                            } else if (!gsp_call(&c, sym(name))) return 2;
+                            if (cpp && !gsp_native_find(sym(name))->calls) return 2;
+                        }
                         State got{};
                         std::copy_n(c.r, 32, got.regs.begin());
                         got.flags = gsp_get_st(&c);

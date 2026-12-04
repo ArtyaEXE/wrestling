@@ -33,7 +33,8 @@ KINDS = ['RETS', 'JUMP', 'JCC', 'CALL', 'ANIM', 'SOUND', 'SETMODE', 'LD', 'ST', 
          'MOVK', 'MOVR', 'CMPI', 'CMP', 'ADDI', 'SUB', 'AND', 'ANDI', 'ORI', 'BTSTK', 'BTSTR', 'SLL', 'SRL', 'SRA',
          'ABS', 'NEG', 'INC', 'DEC', 'ANDNI', 'XORI', 'OR', 'PUSHM', 'PULLM', 'CLRC', 'SETC', 'PUSH1',
          'PULL1', 'SLLR', 'SRLR', 'SRAR', 'CALLR', 'SUBI',
-         'LMO', 'RL', 'RLR', 'SLA', 'CLIMB_COMMENT', 'JUMP_COMMENT', 'BUTTON_ACTION', 'WAIT_ANIMATION']
+         'LMO', 'RL', 'RLR', 'SLA', 'CLIMB_COMMENT', 'JUMP_COMMENT', 'BUTTON_ACTION', 'WAIT_ANIMATION',
+         'ROUND_AWARD', 'HOLD_REVERSAL', 'ATTACH_PUPPET', 'RESTART_HIT_ANIMATION', 'CHECK_LINKED_HEALTH']
 K = {k: i for i, k in enumerate(KINDS)}
 MAX_STEPS = 120
 
@@ -219,11 +220,69 @@ def plain(code, i):
     return None
 
 
+def saved_move_effect(code, i, sym):
+    """Recognize a complete save/call/restore region with known callees."""
+    def step(op, dest=0, src=0, value=0, field=0):
+        return K[op], dest, src, field, value, 0
+
+    first = plain(code, i)
+    payload = None
+    if first == step('PUSH1', 0):
+        expected = (first, step('PUSH1', 10), step('MOVR', 0, 13), None,
+                    step('CALL', value=sym['round_award']), step('PULL1', 10), step('PULL1', 0))
+        kind = 'ROUND_AWARD'
+        payload = step('MOVI', 10)
+    elif first == step('PUSH1', 8):
+        expected = (first, step('MOVR', 8, 13), step('CALL', value=sym['DO_REVERSAL']),
+                    step('CALL', value=sym['DO_REVERSAL_MESS']), step('PULL1', 8))
+        kind = 'HOLD_REVERSAL'
+    elif first == step('PUSH1', 13) and code.is_(i + 1, 'move', 'a13', 'a10'):
+        expected = (first, step('MOVR', 10, 13), step('MOVR', 13, 14),
+                    step('CALL', value=sym['hit_puppet_even_if_dead']), step('PULL1', 13))
+        kind = 'ATTACH_PUPPET'
+    elif first == step('PUSH1', 13):
+        expected = (first, step('LD', 13, 13, code.value(i, 'WHOIHIT'), field=1),
+                    step('LD', 0, 13, code.value(i, 'WRESTLERNUM')), step('MOVR', 1, 0),
+                    step('SLL', 0, value=5), None, step('LD', 0, 0, field=1),
+                    step('CALL', value=sym['change_anim1a']), step('PULL1', 13))
+        kind = 'RESTART_HIT_ANIMATION'
+        payload = step('ADDI', 0)
+    elif first == step('PUSHM', value=(1 << 10) | (1 << 13)):
+        expected = (first, step('MOVR', 10, 13), step('LD', 13, 2, field=1),
+                    step('CALL', value=sym['get_health']), step('PULLM', value=(1 << 10) | (1 << 13)))
+        kind = 'CHECK_LINKED_HEALTH'
+    else:
+        return None
+
+    value = 0
+    for offset, wanted in enumerate(expected):
+        current = code.at(i + offset)
+        if current is None:
+            return None
+        mnemonic = current[0]
+        actual = (step('CALL', value=code.target(i + offset)) if mnemonic in ('calla', 'callr')
+                  else plain(code, i + offset))
+        if wanted is None:
+            if actual is None or (*actual[:4], 0, actual[5]) != payload:
+                return None
+            value = actual[4]
+        elif actual != wanted:
+            return None
+    return step(kind, value=value), len(expected)
+
+
 def program(code, i, sym):
     """The steps of a move at instruction i (up to its RETS or a jump away), or None."""
     steps = []
     while len(steps) < MAX_STEPS and code.at(i) is not None:
         m, _, ops, _, _ = code.at(i)
+        if m in ('move', 'mmtm'):
+            effect = saved_move_effect(code, i, sym)
+            if effect is not None:
+                step, consumed = effect
+                steps.append(step)
+                i += consumed
+                continue
         if code.is_(i + 2, 'movi', '1000', 'a0') and code.is_(i + 3, 'calla', 'add_if_silent'):
             climb = code.is_(i, 'move', '*a13(wrestlernum)', 'a5') and code.is_(i + 1, 'movi', 'climb_ropes', 'a2')
             jump = code.is_(i, 'move', '*a13(plyrnum)', 'a5') and code.is_(i + 1, 'movi', 'jump_ropes', 'a2')
@@ -312,7 +371,8 @@ SHARED_ACTIONS = {
 def move_symbols(asm):
     sym = {}
     for mod in asm.modules:
-        for n in ('get_opp_plyrmode', 'table_sound', 'change_anim1', *SHARED_ACTIONS):
+        for n in ('get_opp_plyrmode', 'table_sound', 'change_anim1', 'round_award', 'DO_REVERSAL',
+                  'DO_REVERSAL_MESS', 'hit_puppet_even_if_dead', 'get_health', *SHARED_ACTIONS):
             if n in mod.labels and n not in sym and mod.labels[n].sect == '.text':
                 sym[n] = mod.label_value(n)
     return sym
@@ -556,8 +616,8 @@ def field_rule_programs(programs):
         complete.update(ready)
 
 
-def emit_field_rule(name, body):
-    """Lower a bounded field rule to C++, publishing scratch registers at its exits."""
+def emit_field_block(body, direct_tail):
+    """Keep straight-line values local and publish them before leaving the block."""
     live_in, modified, lines = set(), set(), []
 
     def reg(index):
@@ -577,6 +637,12 @@ def emit_field_rule(name, body):
             return reg(base)
         return f'{reg(base)} {"+" if offset > 0 else "-"} {immediate(abs(offset))}'
 
+    def exit_lines(op, literal, indent):
+        if direct_tail:
+            return [indent + ('return true;' if op == 'RETS' else f'return run_move(c, {literal});')]
+        return ([indent + 'return End::Rets;'] if op == 'RETS' else
+                [indent + f'next = {literal};', indent + 'return End::Jump;'])
+
     for code, dest, src, field, x, _ in body:
         op = KINDS[code]
         literal = immediate(x)
@@ -584,12 +650,12 @@ def emit_field_rule(name, body):
             if op == 'JCC':
                 lines += [f'    if (cond(c, {dest})) {{', '        hit(p_jcc);']
                 commit('        ')
-                lines += [f'        return run_move(c, {literal});', '    }']
+                lines += exit_lines(op, literal, '        ') + ['    }']
             else:
                 if op == 'JUMP':
                     lines.append('    hit(p_jump);')
                 commit('    ')
-                lines.append('    return true;' if op == 'RETS' else f'    return run_move(c, {literal});')
+                lines += exit_lines(op, literal, '    ')
             continue
         if op in ('ST', 'STABS'):
             target = address(src, x) if op == 'ST' else literal
@@ -598,11 +664,13 @@ def emit_field_rule(name, body):
         if op in ('CLRC', 'SETC'):
             lines.append(f'    c->c = {int(op == "SETC")};')
             continue
-        if op == 'CMPI':
-            lines.append(f'    gsp_sub(c, {reg(dest)}, {literal}, 0);')
+        if op in ('CMPI', 'CMP'):
+            rhs = literal if op == 'CMPI' else reg(src)
+            lines.append(f'    gsp_sub(c, {reg(dest)}, {rhs}, 0);')
             continue
-        if op == 'BTSTK':
-            lines.append(f'    c->z = !(({reg(dest)} >> {x & 31}) & 1);')
+        if op in ('BTSTK', 'BTSTR'):
+            bit = str(x & 31) if op == 'BTSTK' else f'({reg(src)} & 31)'
+            lines.append(f'    c->z = !(({reg(dest)} >> {bit}) & 1);')
             continue
         value = f'a{dest}'
         if op in ('LD', 'LDABS', 'MOVI', 'MOVR'):
@@ -616,19 +684,28 @@ def emit_field_rule(name, body):
             lines.append(f'    {value} = {literal};')
         elif op == 'CLR':
             lines.extend((f'    {value} = 0;', '    c->z = 1;'))
-        elif op in ('ADDI', 'SUBI', 'SLL', 'SRA', 'NEG'):
+        elif op in ('ADDI', 'SUBI', 'SUB', 'INC', 'DEC', 'NEG'):
             reg(dest)
             if op == 'NEG':
                 expr = f'gsp_sub(c, 0, {value}, 0)'
-            elif op in ('ADDI', 'SUBI'):
-                expr = f'gsp_{op[:-1].lower()}(c, {value}, {literal}, 0)'
             else:
-                expr = f'gsp_{op.lower()}(c, {value}, {x & 31})'
+                operand = reg(src) if op == 'SUB' else '1' if op in ('INC', 'DEC') else literal
+                arithmetic = 'add' if op in ('ADDI', 'INC') else 'sub'
+                expr = f'gsp_{arithmetic}(c, {value}, {operand}, 0)'
             lines.append(f'    {value} = {expr};')
-        elif op in ('ANDI', 'ANDNI', 'ORI', 'XORI'):
+        elif op in ('SLL', 'SRL', 'SRA', 'RL', 'SLA', 'SLLR', 'SRLR', 'SRAR', 'RLR'):
             reg(dest)
-            assign = {'ANDI': '&=', 'ANDNI': '&=', 'ORI': '|=', 'XORI': '^='}[op]
-            operand = f'~{literal}' if op == 'ANDNI' else literal
+            shift = op.lower()
+            count = str(x & 31)
+            if op in ('SLLR', 'SRLR', 'SRAR', 'RLR'):
+                shift = shift[:-1]
+                bits = f'(0u - {reg(src)})' if op in ('SRLR', 'SRAR') else reg(src)
+                count = f'{bits} & 31'
+            lines.append(f'    {value} = gsp_{shift}(c, {value}, {count});')
+        elif op in ('AND', 'ANDI', 'ANDNI', 'OR', 'ORI', 'XORI'):
+            reg(dest)
+            assign = {'AND': '&=', 'ANDI': '&=', 'ANDNI': '&=', 'OR': '|=', 'ORI': '|=', 'XORI': '^='}[op]
+            operand = reg(src) if op in ('AND', 'OR') else f'~{literal}' if op == 'ANDNI' else literal
             lines.extend((f'    {value} {assign} {operand};', f'    c->z = {value} == 0;'))
         elif op == 'ABS':
             reg(dest)
@@ -636,9 +713,15 @@ def emit_field_rule(name, body):
                           '        c->n = static_cast<uint8_t>(before >> 31);',
                           f'        {value} = c->n ? 0u - before : before;',
                           f'        c->z = {value} == 0;', '        c->v = before == 0x80000000u;', '    }'))
+        elif op == 'LMO':
+            lines.extend(('    {', f'        const auto before = {reg(src)};',
+                          f'        {value} = move_leading_zeros(before);',
+                          '        c->z = before == 0;', '    }'))
         else:
             raise ValueError(f'unsupported field rule operation {op}')
         modified.add(dest)
+    if body[-1][0] not in (K['RETS'], K['JUMP']):
+        commit('    ')
     locals_ = []
     for i in sorted(live_in | modified):
         if i in live_in:
@@ -646,7 +729,91 @@ def emit_field_rule(name, body):
             locals_.append(f'    {qualifier}auto a{i} = c->r[A{i}];')
         else:
             locals_.append(f'    uint32_t a{i};')
-    return '\n'.join([f'bool {name}(gsp_t *c)', '{', *locals_, *lines, '}'])
+    return [*locals_, *lines]
+
+
+def emit_field_rule(name, body):
+    return '\n'.join([f'bool {name}(gsp_t *c)', '{', *emit_field_block(body, direct_tail=True), '}'])
+
+
+MOVE_EFFECTS = {'CALL', 'ANIM', 'SOUND', 'SETMODE', 'CLIMB_COMMENT', 'JUMP_COMMENT', 'BUTTON_ACTION', 'WAIT_ANIMATION',
+                'PUSH1', 'PULL1', 'PUSHM', 'PULLM', 'ROUND_AWARD', 'HOLD_REVERSAL', 'ATTACH_PUPPET',
+                'RESTART_HIT_ANIMATION', 'CHECK_LINKED_HEALTH'}
+
+
+def emit_move_effect(step):
+    code, reg, _, field, x, y = step
+    op = KINDS[code]
+    first, second = f'0x{x:08X}u', f'0x{y:08X}u'
+    if op == 'CALL':
+        return ['    hit(p_call);', f'    if (!call_move_routine(c, {first})) return End::Stopped;']
+    if op in ('CLIMB_COMMENT', 'JUMP_COMMENT'):
+        kind = 'climb' if op == 'CLIMB_COMMENT' else 'jump'
+        return [f'    if (!request_rope_comment(c, c->r[A13], RopeComment::{kind})) return End::Stopped;']
+    if op == 'ANIM':
+        restart = 'true' if field else 'false'
+        return [f'    if (!start_move_animation(c, {{{first}, {second}, {restart}}}, leap_height)) return End::Stopped;']
+    if op == 'SOUND':
+        return [f'    if (!play_move_cue(c, {{{first}, {second}}}, leap_height)) {{',
+                '        publish_leap_height(c, leap_height);', '        return End::Stopped;', '    }']
+    if op == 'SETMODE':
+        return [f'    set_move_mode(c, {first});']
+    if op == 'BUTTON_ACTION':
+        return ['    hit(p_call);', f'    if (!select_button_action(c, {first}, {second})) return End::Stopped;']
+    if op == 'WAIT_ANIMATION':
+        return ['    if (!continue_waiting_move(c)) return End::Stopped;']
+    if op == 'ROUND_AWARD':
+        return [f'    if (!award_round_for_move(c, {first})) return End::Stopped;']
+    if op == 'HOLD_REVERSAL':
+        return ['    if (!announce_move_reversal(c)) return End::Stopped;']
+    if op == 'ATTACH_PUPPET':
+        return ['    if (!attach_move_puppet(c)) return End::Stopped;']
+    if op == 'RESTART_HIT_ANIMATION':
+        return [f'    if (!restart_move_hit_animation(c, {first})) return End::Stopped;']
+    if op == 'CHECK_LINKED_HEALTH':
+        return ['    check_move_link_health(c);']
+    if op == 'PUSH1':
+        return [f'    gsp_push(c, c->r[A{reg}]);']
+    if op == 'PULL1':
+        return [f'    set_result_flags(c, c->r[A{reg}] = gsp_pop(c));']
+    if op == 'PUSHM':
+        return [f'    gsp_push(c, c->r[A{i}]);' for i in range(15) if x >> i & 1]
+    if op == 'PULLM':
+        return [f'    c->r[A{i}] = gsp_pop(c);' for i in reversed(range(15)) if x >> i & 1]
+    raise ValueError(f'unsupported move effect {op}')
+
+
+def emit_move_flow(name, body):
+    """Lower the remaining programs to C++ statements and explicit effect calls."""
+    if not body or body[-1][0] not in (K['RETS'], K['JUMP']):
+        raise ValueError(f'move flow {name} has no explicit exit')
+    tail = '&next' if jump_targets(body) else '&'
+    lines = ['{']
+    if any(step[0] in (K['ANIM'], K['SOUND']) for step in body):
+        lines.append('    LeapHeight leap_height;')
+    pending_height = False
+    first = 0
+    while first < len(body):
+        op = KINDS[body[first][0]]
+        if pending_height and op != 'SOUND':
+            lines.append('    publish_leap_height(c, leap_height);')
+            pending_height = False
+        if op in MOVE_EFFECTS:
+            lines.extend(emit_move_effect(body[first]))
+            pending_height |= op == 'ANIM'
+            first += 1
+        else:
+            last = first + 1
+            while last < len(body) and KINDS[body[last][0]] not in MOVE_EFFECTS:
+                last += 1
+            block = emit_field_block(body[first:last], direct_tail=False)
+            if first == 0 and last == len(body):
+                lines.extend(block)
+            else:
+                lines += ['    {', *('    ' + line for line in block), '    }']
+            first = last
+    context = '*c' if any(re.search(r'\bc\b', line) for line in lines) else '*'
+    return '\n'.join([f'End {name}(gsp_t {context}, uint32_t {tail})', *lines, '}'])
 
 
 def button_tables(asm):
@@ -688,18 +855,19 @@ def indirect_actions(body, buttons, code_addr):
     return result
 
 
-def header(asm, native_fields=None):
+def header(asm, native_fields=None, native_flows=None):
     found = find(asm)
     public = set(found)
     secret, table_entries = secret_programs(asm)
     public.update(table_entries)
     found.update(secret)
     lines = ['// generated by tools/xlat/xmoves.py from the wrestler modules - do not edit', '#pragma once', '']
-    entries, chains, progs, steps = [], [], [], []
+    entries, chains, progs = [], [], []
     playbacks, cues = [], []
     playback_indices = {}
     field_rules = field_rule_programs(found)
     field_handlers = {}
+    flow_handlers = {}
     symbols = move_symbols(asm)
     shared_actions = {symbols[name]: handler for name, handler in SHARED_ACTIONS.items() if name in symbols}
     fighter = next(mod for mod in asm.modules if mod.name.upper() == 'BAM')
@@ -728,7 +896,7 @@ def header(asm, native_fields=None):
                 handler = (wrestler_field_action(body, flags, velocities) or
                            animation_loop_action(body, found, *loop_fields))
             if handler:
-                progs.append(f'{{0x{a:08X}u, {f[1]}, 0, 0, {str(a in public).lower()}, -1, {handler}}}')
+                progs.append(f'{{0x{a:08X}u, {f[1]}, {str(a in public).lower()}, -1, {handler}}}')
                 continue
             playback = move_playback(body)
             if playback is not None:
@@ -743,7 +911,7 @@ def header(asm, native_fields=None):
                     playback_indices[key] = len(playbacks)
                     playbacks.append(f'{{{mode_value}, {animation_value}, {len(cues)}, {before_animation}, {len(sounds)}}}')
                     cues.extend(f'{{0x{sound:08X}u, 0x{fallback:08X}u}}' for sound, fallback in sounds)
-                progs.append(f'{{0x{a:08X}u, {f[1]}, 0, 0, {str(a in public).lower()}, {playback_indices[key]}}}')
+                progs.append(f'{{0x{a:08X}u, {f[1]}, {str(a in public).lower()}, {playback_indices[key]}}}')
                 continue
             if a in field_rules:
                 key = tuple(body)
@@ -754,9 +922,9 @@ def header(asm, native_fields=None):
                 handler = field_handlers[key]
                 if native_fields is not None:
                     native_fields[a] = (handler, body)
-                progs.append(f'{{0x{a:08X}u, {f[1]}, 0, 0, {str(a in public).lower()}, -1, {handler}}}')
+                progs.append(f'{{0x{a:08X}u, {f[1]}, {str(a in public).lower()}, -1, {handler}}}')
                 continue
-            first = len(steps)
+            lowered = []
             for k, r, s, fld, x, y in indirect_actions(body, buttons, code_addr):
                 if k == K['BUTTON_ACTION']:
                     if x not in button_offsets:
@@ -766,14 +934,21 @@ def header(asm, native_fields=None):
                         button_offsets[x] = len(button_entries)
                         button_entries.extend(targets)
                     y = button_offsets[x]
-                steps.append(f'{{{KINDS[k]}, {r}, {s}, {fld}, 0x{x:08X}u, 0x{y:08X}u}}')
-            progs.append(f'{{0x{a:08X}u, {f[1]}, {first}, {len(steps) - first}, {str(a in public).lower()}}}')
+                lowered.append((k, r, s, fld, x, y))
+            key = tuple(lowered)
+            if key not in flow_handlers:
+                handler = f'move_flow_{a:08X}'
+                flow_handlers[key] = handler
+                lines.extend((emit_move_flow(handler, lowered), ''))
+            handler = flow_handlers[key]
+            if native_flows is not None:
+                native_flows[a] = (handler, lowered)
+            progs.append(f'{{0x{a:08X}u, {f[1]}, {str(a in public).lower()}, -1, nullptr, {handler}}}')
     lines.append('const JEntry kJEntries[] = {\n    ' + ',\n    '.join(entries) + '};')
     lines.append('const Chain kChains[] = {\n    ' + ',\n    '.join(chains) + '};')
     lines.append('const MoveSound kMoveSounds[] = {\n    ' + ',\n    '.join(cues) + '};')
     lines.append('const MovePlayback kMovePlaybacks[] = {\n    ' + ',\n    '.join(playbacks) + '};')
     lines.append('const uint32_t kButtonActions[] = {\n    ' + ',\n    '.join(f'0x{v:08X}u' for v in button_entries) + '};')
-    lines.append('const Step kSteps[] = {\n    ' + ',\n    '.join(steps) + '};')
     lines.append('const Prog kProgs[] = {\n    ' + ',\n    '.join(progs) + '};')
     return '\n'.join(lines) + '\n', public
 

@@ -15,6 +15,7 @@ TRANSFERS = {'compatibility-call-or-jump', 'dispatch-or-fallback'}
 # Local buffers and input tables reviewed at sites outside the machine-dependent sources.
 HOST_ARRAYS = {
     'engine/src/audio/player.cpp': {'t'},
+    'engine/src/cmos_settings.cpp': {'lines'},  # The three local strings in cmos_set_message.
     'engine/src/game/camera.cpp': {'live'},
     'engine/src/input.cpp': {'kKeys', 'kButtons'},
     'engine/src/renderer.cpp': {'key', 'value'},

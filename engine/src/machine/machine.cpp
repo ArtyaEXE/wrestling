@@ -82,7 +82,52 @@ void intro_skip(gsp_t *c, void *user)
 
 }  // namespace
 
+bool Machine::set_io_map(unsigned mode)
+{
+    if (mode >= 5) return false;
+    const auto &io = kIoMaps[mode];
+    const char *names[] = {"_coin_addr", "_switch_addr", "_switch2_addr", "_watchdog_addr", "_dipswitch_addr",
+                           "_sound_addr", "_soundirq_addr", "_coin_counter_addr"};
+    const uint32_t values[] = {io.coins, io.sw, io.sw2, io.watchdog, io.dip, kSound, io.soundirq, io.coinctr};
+    uint32_t slots[std::size(names)];
+    for (size_t i = 0; i < std::size(names); ++i) {
+        slots[i] = symbol(names[i]);
+        if (!slots[i]) return false;
+    }
+    for (size_t i = 0; i < std::size(names); ++i) gsp_wr(&cpu, slots[i], 32, values[i]);
+    vmux = static_cast<uint16_t>(mode);
+    return true;
+}
+
 Machine *machine_of(gsp_t *c) { return reinterpret_cast<Machine *>(c->hw); }
+
+bool Machine::bind_trap_vectors(std::string &error)
+{
+    // Compatibility destinations for the reset, DMA, display and trap entry points.
+    constexpr const char *names[] = {
+        "init_prog", "dma_irq", "wrom_int", "trap3_handler", "badtrap4", "badtrap5", "badtrap6", "badtrap7",
+        "badtrap8", "badtrap9", "DIRQ", "badtrap11", "badtrap12", "badtrap13", "badtrap14", "badtrap15",
+        "badtrap16", "badtrap17", "badtrap18", "badtrap19", "badtrap20", "badtrap21", "badtrap22", "badtrap23",
+        "badtrap24", "badtrap25", "badtrap26", "badtrap27", "badtrap28", "badtrap29", "badtrap30", "badtrap31",
+    };
+    std::array<uint32_t, std::size(names)> targets{};
+    for (size_t i = 0; i < targets.size(); ++i) {
+        targets[i] = symbol(names[i]);
+        if (!targets[i]) {
+            error = std::string("missing trap entry: ") + names[i];
+            return false;
+        }
+    }
+    trap_targets_ = targets;
+    return true;
+}
+
+uint32_t Machine::trap_target(int number)
+{
+    const auto index = static_cast<uint32_t>(number);
+    if (trap_targets_[0] && index < trap_targets_.size()) return trap_targets_[index];
+    return gsp_rd(&cpu, 0xffffffe0u - 32u * index, 32);
+}
 
 bool Machine::init(const std::string &prog_dir, std::string &error)
 {
@@ -134,6 +179,8 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
         cpu.trace = intro_skip;
         cpu.trace_user = this;
     }
+    trap_targets_ = {};
+    if (!gsp_nmodules && !bind_trap_vectors(error)) return false;
     gsp_reset(&cpu);
     return true;
 }
@@ -393,6 +440,11 @@ using wwf::machine::Machine;
 using namespace wwf::machine;
 
 extern "C" {
+
+uint32_t gsp_trap_target(gsp_t *c, int number)
+{
+    return machine_of(c)->trap_target(number);
+}
 
 uint32_t gsp_read(gsp_t *c, uint32_t addr, int bits)
 {

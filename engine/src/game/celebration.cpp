@@ -24,7 +24,7 @@ struct {
 } fire;
 struct {
     uint32_t status, choice, fade, flip, bg, mods, mugs;
-    uint32_t logos, belt, pages, style, expand, buffer;
+    uint32_t logos, belt, pages, style, buffer;
     uint32_t y, id, sleep, story, parent, after, print_after;
     uint32_t wipe_wake, leave, page_min, page_input, page_end;
 } story;
@@ -179,7 +179,11 @@ int draw_page(gsp_t *c)
         r[A0] = rd_long(c, r[A1]);
         r[A1] += 32;
         if (!r[A0]) return end_pages(c);
-        if (!call(c, story.expand) || !call_cpp<setup_message>(c, {{A2, story.style}})) return 1;
+        {
+            const Frame f(c);
+            decompress_message(c, story.buffer);
+        }
+        if (!call_cpp<setup_message>(c, {{A2, story.style}})) return 1;
         wr_word(c, story.y, r[A3]);
         r[A14] = G::TYPWCCOUNT;
         wr_word(c, story.id, r[A14]);
@@ -327,7 +331,6 @@ bool register_celebration(const SymbolLookup &sym, std::string &error)
              s("SWWFBLT"),
              s("#wrestler_stories_table"),
              s("#story_line1_setup"),
-             s("decompress_string"),
              s("message_buffer"),
              s("mess_cursy"),
              s("mess_objid"),

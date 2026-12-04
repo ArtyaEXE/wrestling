@@ -4,8 +4,10 @@
 #include "game/award_icons.h"
 #include "game/mproc.h"
 #include "game/held_controls.h"
+#include "game/lifebar.h"
 #include "game/objects.h"
 #include "game/sound_effects.h"
+#include "game/text_render.h"
 #include "xlat/eq.h"
 
 #include <string>
@@ -465,7 +467,7 @@ int dufus_done(gsp_t *c)
 // show_options (process, before a match with codes entered): both players' powerup bars for 1 to 3 seconds (a
 // button ends it after the first); with instant combos the combo meters start flashing.
 struct {
-    uint32_t show, die, instant, player_options, set_flashing, buffer;
+    uint32_t show, die, instant, player_options, buffer;
     uint32_t shown_wake, wait_wake;
 } o;
 native::Probe p_options("show_options"), p_options_off("show_options: not asked"),
@@ -490,7 +492,7 @@ int show_options(gsp_t *c)
         native::hit(p_options_instant);
         for (uint32_t side : {0u, 1u}) {
             r[A10] = side;
-            if (!call(c, o.set_flashing)) return 1;
+            if (!call_cpp<flash_player_meter>(c)) return 1;
         }
     }
     set_result_flags(c, D::TSEC);
@@ -523,13 +525,14 @@ int options_tick(gsp_t *c)
     return die(c, a.sucide);
 }
 
-// decompress_string (a0 the string, 6 bits a character, 0 the end): message_buffer gets it in bytes (+1Fh), 0
-// ended. The status is kept round it (PUSHST / POPST); a0 0.
-bool decompress(gsp_t *c)
+}  // namespace
+
+// decompress_string: expand the six-bit text at A0 into a NUL-terminated byte string.
+void decompress_message(gsp_t *c, uint32_t buffer)
 {
     auto &r = c->r;
     const Saved<A1, A2> keep(c, RegisterSave::field);
-    r[A1] = o.buffer;
+    r[A1] = buffer;
     const auto st = gsp_get_st(c);
     for (;;) {
         r[A2] = gsp_rd(c, r[A0], 6);
@@ -543,6 +546,12 @@ bool decompress(gsp_t *c)
     r[A0] = 0;
     c->z = 1;
     gsp_wr(c, r[A1], 8, 0);
+}
+
+namespace {
+bool decompress(gsp_t *c)
+{
+    decompress_message(c, o.buffer);
     return true;
 }
 
@@ -592,6 +601,7 @@ bool register_award_dufus(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_bonus_icons(s);
+    bind_combo_counter(s);
     a.prcslp = s("PRCSLP");
     a.sucide = s("SUCIDE");
     a.active = s("ACTIVE");
@@ -625,7 +635,7 @@ bool register_award_dufus(const SymbolLookup &sym, std::string &error)
     a.flash_wake[1] = s("AWARD::__blk325.dufus_flash.wake2");
     a.done_wake = s("AWARD::__blk325.dufus_done.wake");
     o = {s("do_show_options"), s("show_options_die"), s("instant_combos_on"), s("show_player_options"),
-         s("SET_FLASHING"), s("message_buffer"),
+         s("message_buffer"),
          s("AWARD::__blk510.no.wake"), s("AWARD::__blk510.show_opt_wait.wake")};
     if (!error.empty()) return false;
     const std::pair<uint32_t, gsp_native_fn> entries[] = {

@@ -10,14 +10,16 @@ uint32_t audit_checksum(uint32_t value);
 uint32_t read_game_counter(gsp_t *c, unsigned id, uint32_t bad_audit);
 void store_game_counter(gsp_t *c, unsigned id, uint32_t value, unsigned bad);
 void write_cmos(gsp_t *c, CmosSize size, bool advance = false);
+void write_cmos_value(gsp_t *c, uint32_t address, uint32_t value, CmosSize size);
 bool read_adjustment(gsp_t *c);
-void store_master_volume(gsp_t *c, uint32_t level);
+uint32_t store_master_volume(gsp_t *c, uint32_t level);
 void finish_credit_session(gsp_t *c, uint32_t fraction);
 bool available_credits(gsp_t *c);
 bool checked_credits(gsp_t *c);
 bool can_start_with_credits(gsp_t *c);
 bool can_continue_with_credits(gsp_t *c);
 bool select_cmos_page(gsp_t *c);
+bool select_adjustment_page(gsp_t *c);
 bool register_cabinet_credits(const SymbolLookup &sym, std::string &error);
 bool register_cmos_access(const SymbolLookup &sym, std::string &error);
 }

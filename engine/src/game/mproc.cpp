@@ -281,31 +281,39 @@ bool finish_task_yield(gsp_t *c)
 bool resume_task(gsp_t *c, uint32_t wake)
 {
     c->pc = wake;  // Legacy task bodies, interrupts and snapshots can observe this address.
-    auto *entry = can_resume_task(c) ? gsp_native_find_entry(wake) : nullptr;
-    if (!entry) {
+    if (!can_resume_task(c)) {
         native::hit(deferred_wake);
         return false;
     }
-
-    native::hit(direct_wake);
-    c->hist[c->hist_pos++ & 63] = wake;
-    // A task can end or sleep by calling dispatch_next itself. Leave a nested wake to
-    // the outer run loop rather than nesting another task's C++ stack frame.
-    c->running_slice = GSP_DIRECT_TASK;
-    const bool handled = entry->fn(c) != 0;
-    c->running_slice = GSP_FRAME_SLICE;
-    if (!handled) {
-        auto &requested = machine::machine_of(c)->process_frame.yielded;
-        if (requested) {
-            materialize_task_yield(c, *requested);
-            requested.reset();
+    const auto owner = c->r[A13];
+    do {
+        const auto address = c->pc;
+        auto *entry = gsp_native_find_entry(address);
+        if (!entry) {
+            native::hit(deferred_wake);
+            return false;
         }
-        ++entry->declined;
-        gsp_unimplemented(c, wake, "direct C++ process wake declined");
-        return false;
-    }
-    ++entry->calls;
-    return finish_task_yield(c);
+        native::hit(direct_wake);
+        c->hist[c->hist_pos++ & 63] = address;
+        c->running_slice = GSP_DIRECT_TASK;
+        const bool handled = entry->fn(c) != 0;
+        c->running_slice = GSP_FRAME_SLICE;
+        if (!handled) {
+            auto &requested = machine::machine_of(c)->process_frame.yielded;
+            if (requested) {
+                materialize_task_yield(c, *requested);
+                requested.reset();
+            }
+            ++entry->declined;
+            gsp_unimplemented(c, address, "direct C++ process wake declined");
+            return false;
+        }
+        ++entry->calls;
+        if (finish_task_yield(c)) return true;
+        // JSRP, RETP and tail transfers in the same task can run before the next wake.
+        if (c->r[A13] != owner || c->pc == address) return false;
+    } while (can_resume_task(c));
+    return false;
 }
 
 struct { uint32_t flag, players, starts, game_time, bad, played_wake, uptime_wake; } uptime;
@@ -453,7 +461,10 @@ void start_frame_queue(gsp_t *c)
 
 void continue_after_task_yield(gsp_t *c)
 {
-    if (finish_task_yield(c)) dispatch_next(c);
+    if (finish_task_yield(c) ||
+        (machine::machine_of(c)->process_frame.phase == ProcessFrame::dispatching && can_resume_task(c) &&
+         resume_task(c, c->pc)))
+        dispatch_next(c);
 }
 
 void resume_frame_queue(gsp_t *c)
@@ -587,6 +598,28 @@ bool create_special_process(gsp_t *c) { return allocate_process(c, Allocation::s
 
 bool create_process(gsp_t *c) { return allocate_process(c, Allocation::after); }
 
+bool create(gsp_t *c, uint32_t id, uint32_t start)
+{
+    c->r[A1] = id;
+    c->r[A7] = start;
+    if (start >= eq::sys::ROM && rd_long(c, lists.free)) return create_process(c);
+    // The allocator's diagnostic path reads the caller frame.
+    return call_cpp<create_process>(c);
+}
+
+namespace {
+int create_process_entry(gsp_t *c) { return create_process(c) ? returns(c) : 1; }
+}
+
+std::optional<bool> try_create_process_tail(gsp_t *c, uint32_t address)
+{
+    const auto *registered = gsp_native_find_entry(address);
+    if (!registered || registered->fn != create_process_entry || c->stop || c->trace || c->block_profile ||
+        gsp_irq_ready(c) || c->r[A7] < eq::sys::ROM || !rd_long(c, lists.free))
+        return std::nullopt;
+    return create_process(c);
+}
+
 bool create_animation_child(gsp_t *c, const AnimationChild &child, unsigned callback_slots)
 {
     auto &r = c->r;
@@ -663,7 +696,7 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
         {s("process_dispatch"), begin_process_tick},
         {s("L_TIMER"), [](gsp_t *c) { return update_play_timer(c) ? returns(c) : 1; }},
         {s("EXISTP"), [](gsp_t *c) { find_other_process(c, c->r[A0], c->r[A1]); return returns(c); }},
-        {s("GETPRC"), [](gsp_t *c) { return create_process(c) ? returns(c) : 1; }},
+        {s("GETPRC"), create_process_entry},
         {s("GETPRC_INSERT"), [](gsp_t *c) { return insert_process_before(c) ? returns(c) : 1; }},
         {s("GETSPRC"), [](gsp_t *c) { return create_special_process(c) ? returns(c) : 1; }},
         {s("XFERPROC"), [](gsp_t *c) { return transfer_process(c) ? returns(c) : 1; }},

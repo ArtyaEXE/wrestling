@@ -34,7 +34,6 @@ namespace D = eq::display;
 struct Addr {
     uint32_t pcnt, vln_left_rope, vln_right_rope, vln_left_fence, vln_right_fence, vln_left_matedge2,
         vln_right_matedge2, fall_back_tbl, bncoff_gate;
-    uint32_t change_anim1a;
     uint32_t entry, roster;
 } A;
 
@@ -384,7 +383,7 @@ bool after_outside(gsp_t *c, Regs &r)
         if (!((r.a14 >> G::MOVE_UP_BIT) & 1)) r.a0 += 32;
         r.a0 = rd_long(c, A.bncoff_gate + r.a0);
     }
-    if (!call(c, A.change_anim1a) || !call_cpp<play_sound_effect>(c, {{A0, 0xC5}})) return false;
+    if (!call_cpp<change_anim1a>(c) || !call_cpp<play_sound_effect>(c, {{A0, 0xC5}})) return false;
     r.a14 = rd_long(c, A.pcnt);
     wr_long(c, r.a13 + P::HIT_GATE_TIME, r.a14);
     if (!call_cpp<adjust_health>(c,
@@ -488,7 +487,7 @@ void bind_wrestler_bounds(const Symbols &s)
     bind_climb_exits(s);
     A = {s("PCNT"), s("vln_left_rope"), s("vln_right_rope"), s("vln_left_fence"), s("vln_right_fence"),
          s("vln_left_matedge2"), s("vln_right_matedge2"), s("fall_back_tbl"), s("bncoff_gate"),
-         s("change_anim1a"), s("confine_wrestler"), s("process_ptrs")};
+         s("confine_wrestler"), s("process_ptrs")};
 }
 
 bool register_confine(const SymbolLookup &sym, std::string &error)

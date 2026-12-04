@@ -187,6 +187,22 @@ foreach(action idle walk punch far_punch missed_punch)
     if(NOT status STREQUAL "0")
       message(FATAL_ERROR "Trace beginning at the snapshot frame could not be replayed: ${diagnostic}")
     endif()
+    execute_process(COMMAND "${PROBE}" --start-state 1035 before-punch.state --headless 1052 ${input}
+                            --poke 1035 _clk_rd 0 --watch _clk_rd --cmos resumed.cmos
+                    WORKING_DIRECTORY no_modules RESULT_VARIABLE status OUTPUT_VARIABLE log ERROR_VARIABLE diagnostic)
+    string(REGEX MATCHALL "watch _clk_rd frame [0-9]+ = 0x[0-9A-F]+" clock_samples "${log}")
+    list(LENGTH clock_samples clock_sample_count)
+    if(NOT status STREQUAL "0" OR NOT clock_sample_count EQUAL 2 OR
+       NOT log MATCHES "watch _clk_rd frame 1036 = 0x00000000" OR NOT log MATCHES "CPU synchronous calls 0[\r\n]")
+      message(FATAL_ERROR "Restored player unexpectedly ran the cabinet clock: ${diagnostic} ${clock_samples}")
+    endif()
+    execute_process(COMMAND "${PLAYER}" --no-natives --start-state 1035 before-punch.state --headless 1037 ${input}
+                            --poke 1035 _clk_rd 0 --watch _clk_rd --cmos resumed.cmos
+                    WORKING_DIRECTORY no_modules RESULT_VARIABLE status OUTPUT_VARIABLE log ERROR_VARIABLE diagnostic)
+    if(NOT status STREQUAL "0" OR NOT log MATCHES "watch _clk_rd frame 1036 = 0x00000001")
+      message(FATAL_ERROR "The same restored clock state did not advance on the reference: ${diagnostic}")
+    endif()
+    message(STATUS "restored cabinet clock phase stayed idle in wwf_game and advanced in the reference")
   endif()
   message(STATUS "${name}: 1052 frames matched without translated modules")
 endforeach()

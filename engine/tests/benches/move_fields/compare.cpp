@@ -7,8 +7,12 @@
 #include <cstdlib>
 #include <cstring>
 
+int check_saved_move_calls(int argc, char **argv);
+
 int main(int argc, char **argv)
 {
+    if (argc > 1 && std::strcmp(argv[1], "--saved-calls") == 0)
+        return check_saved_move_calls(argc - 2, argv + 2);
     using namespace wwf;
     machine::Machine m;
     std::string error;

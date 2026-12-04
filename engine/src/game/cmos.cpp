@@ -57,15 +57,21 @@ uint32_t read_game_counter(gsp_t *c, unsigned id, uint32_t bad_audit)
     return value;
 }
 
-void write_cmos(gsp_t *c, CmosSize size, bool advance)
+void write_cmos_value(gsp_t *c, uint32_t address, uint32_t value, CmosSize size)
 {
     native::hit(write);
-    const auto count = static_cast<unsigned>(size), base = c->r[A7], value = c->r[A0];
+    const auto count = static_cast<unsigned>(size);
     for (unsigned n = 0; n < count; ++n) {
         const auto part = value >> (8 * (count - 1 - n));
         gsp_st(c, eq::sys::CMOSWE, 0, part);
-        gsp_wr(c, base + n * stride, 8, part);
+        gsp_wr(c, address + n * stride, 8, part);
     }
+}
+
+void write_cmos(gsp_t *c, CmosSize size, bool advance)
+{
+    const auto count = static_cast<unsigned>(size), base = c->r[A7], value = c->r[A0];
+    write_cmos_value(c, base, value, size);
     if (advance) {
         native::hit(next);
         c->r[A7] = gsp_add(c, base, count * stride, 0);

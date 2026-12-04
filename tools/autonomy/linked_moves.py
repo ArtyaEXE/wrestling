@@ -33,14 +33,28 @@ def compare(executable, link_map, programs, opcodes, button_slots=()):
     steps=offset('kSteps') if any(p[2] for p in programs.values()) else 0
     count=0
     native_fields=0
+    native_flows=0
     for index,(a,(w,representation,body,first_step)) in enumerate(programs.items()):
         public,*action=representation.split(', ',2)
         playback=int(action[0]) if action else -1
-        addr,owner,i,n,external,pb,fn=struct.unpack_from('<Iiii?3xiQ',pe,progs+32*index)
-        if (addr,owner,i,n,external,pb,bool(fn))!=(int(a,16),w,first_step,len(body),public=='true',playback,len(action)==2):
+        callback = action[1] if len(action)>=2 else 'nullptr'
+        location = progs+32*index
+        if first_step is None:
+            addr,owner,external,pb,fn,flow=struct.unpack_from('<Ii?3xiQQ',pe,location)
+            i,n=None,0
+            expected_flow = 0
+            if callback.startswith('nullptr, '):
+                callback, _, handler = callback.partition(', ')
+                expected_flow = symbol(handler)
+            if flow != expected_flow:
+                raise ValueError(f'linked flow handler differs at {a}')
+            native_flows += bool(flow)
+        else:
+            addr,owner,i,n,external,pb,fn=struct.unpack_from('<Iiii?3xiQ',pe,location)
+        if (addr,owner,i,n,external,pb,bool(fn))!=(int(a,16),w,first_step,len(body),public=='true',playback,callback!='nullptr'):
             raise ValueError(f'linked program differs from generated row {a}')
-        if len(action) == 2 and action[1].startswith('move_fields_'):
-            if fn != symbol(action[1]):
+        if callback.startswith('move_fields_'):
+            if fn != symbol(callback):
                 raise ValueError(f'linked field handler differs at {a}')
             native_fields += 1
         for j,(op,r,s,f,x,y) in enumerate(body):
@@ -53,5 +67,5 @@ def compare(executable, link_map, programs, opcodes, button_slots=()):
         if linked != button_slots:
             raise ValueError('linked button actions differ from generated slots')
     return dict(program_rows=len(programs),instruction_rows=count,button_slots=len(button_slots),
-                native_field_entries=native_fields,
-                evidence='PE bytes: programs, Step operands, button slots and native field handler pointers')
+                native_field_entries=native_fields,native_flow_entries=native_flows,
+                evidence='PE bytes: program rows, button slots and native handler pointers')

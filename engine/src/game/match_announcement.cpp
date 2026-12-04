@@ -40,9 +40,9 @@ bool make_number(gsp_t *c)
     auto &r = c->r;
     r[label] = r[A8];
     r[ones] = r[tens] = r[hundreds] = 0;
-    r[A0] = std::min(rd_word(c,match.count),999u);
-    if (!call_cpp<pack_decimal>(c)) return false;
-    const auto packed = r[A0];
+    const auto packed = pack_decimal(std::min(rd_word(c,match.count),999u));
+    c->c = 0;
+    set_result_flags(c, r[A0] = packed);
     r[A9] = r[A10] = packed;
     auto digit = [&](uint32_t index) {
         return sprite(c,0x252,0x43,rd_long(c,match.digits + 32*index),match.font,0x1802);

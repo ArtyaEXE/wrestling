@@ -47,6 +47,7 @@ bool replace_wins(gsp_t *c);
 void bind_life_data(const Symbols &s);
 void arm_comeback(gsp_t *c);
 void bind_combo_counter(const Symbols &s);
+bool flash_player_meter(gsp_t *c);
 bool add_combo_move(gsp_t *c);
 bool register_combo_counter(const SymbolLookup &sym, std::string &error);
 bool clear_wrestler_combo(gsp_t *c);

@@ -6,7 +6,7 @@ namespace wwf::game {
 enum class WipeCaller {
     select, pin_time, open_credits, close_credits, dcs_logo, generic_display, story,
     champion_intro, champion_solo, champion_team, attract, aama, copyright, sports,
-    title, dan, hints, gameplay, secret, ladder, game_over, match, pregame, count
+    title, dan, hints, gameplay, secret, ladder, game_over, match, pregame, operator_message, count
 };
 enum class WipeStage { before_reset, before_return, special_return };
 struct ScreenTransition {

@@ -47,7 +47,9 @@ int open_page(gsp_t *c, Table table)
 
 int begin(gsp_t *c)
 {
-    for (const auto descriptor : show.tables) validate_score_table(c, descriptor, show.bad_audit);
+    ScoreValidation result{};
+    for (const auto descriptor : show.tables) result = repair_score_table(c, descriptor, show.bad_audit);
+    publish_score_validation(c, show.tables.back(), result);
     return open_page(c, Table::intercontinental);
 }
 

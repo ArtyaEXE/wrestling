@@ -47,7 +47,7 @@ function(module_bench module)
   add_dependencies(check_benches check_${module})
 endfunction()
 
-add_executable(bench_move_fields move_fields/compare.cpp)
+add_executable(bench_move_fields move_fields/compare.cpp move_fields/saved_calls.cpp)
 target_link_libraries(bench_move_fields PRIVATE wwf_runtime wwf_xgame)
 add_executable(bench_move_exits move_fields/exits.cpp)
 target_link_libraries(bench_move_exits PRIVATE wwf_runtime wwf_xgame)
@@ -108,6 +108,7 @@ module_bench(crowd_animation combo_flash combo_lifetime crowd_anim spectator)
 add_library(bench_errorlog OBJECT "${WWF_XLAT_DIR}/gsp_ATTRACT.c")
 target_include_directories(bench_errorlog PRIVATE "${PROJECT_SOURCE_DIR}/src/machine")
 target_compile_definitions(bench_errorlog PRIVATE WWF_BENCH_ERRORLOG)
+target_sources(bench_move_fields PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 target_sources(bench_cabinet_input PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 target_sources(bench_crowd_animation PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 module_bench(dcs_logo pixels source_pixels tables sequence)
@@ -134,6 +135,10 @@ add_custom_target(check_match_outcomes_no_modules
   COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:wwf_game>
           -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/match_outcomes.cmake"
   DEPENDS wwf_engine wwf_game VERBATIM)
+add_custom_target(check_attract_no_modules
+  COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:wwf_game>
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/attract_cycles.cmake"
+  DEPENDS wwf_engine wwf_game VERBATIM)
 add_custom_target(check_championship_no_modules
   COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:wwf_game>
           -DCHAMPIONSHIP=ON -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/match_outcomes.cmake"
@@ -151,6 +156,7 @@ endfunction()
 add_record_and_screens_bench()
 add_dependencies(check_benches check_record_and_screens_no_modules)
 add_dependencies(check_benches check_free_play_no_modules check_match_outcomes_no_modules check_championship_no_modules)
+add_dependencies(check_benches check_attract_no_modules)
 target_compile_definitions(bench_cmos PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 target_compile_definitions(bench_ladder_blocks PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ladder.state"

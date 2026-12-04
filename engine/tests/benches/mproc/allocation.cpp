@@ -39,7 +39,9 @@ int check_allocation()
                         std::vector<uint8_t> expected_ram;
                         decltype(logged) expected_log;
                         uint32_t expected_flags = 0;
-                        for (bool cpp : {false,true}) {
+                        const unsigned backends = name == "GETPRC" ? 3 : 2;
+                        for (unsigned backend = 0; backend < backends; ++backend) {
+                            const bool cpp = backend != 0, direct = backend == 2;
                             c = initial;
                             gsp_native_clear();
                             if ((cpp && !register_process_lifecycle(sym,error)) ||
@@ -62,8 +64,14 @@ int check_allocation()
                             c.r[A1] = 0x023b;
                             c.r[A7] = pc;
                             c.r[A13] = parent;
-                            if (!gsp_call(&c,sym(name.c_str()))) return 2;
-                            if (cpp && !gsp_native_find(sym(name.c_str()))->calls) return 2;
+                            if (direct) {
+                                if (!create(&c, c.r[A1], c.r[A7]) || c.r[SP] != eq::sys::STCKST) return 2;
+                                if ((available & 1) && pc >= eq::sys::ROM &&
+                                    rd_long(&c, c.r[SP] - 32) != 0xababababu) return 1;
+                            } else {
+                                if (!gsp_call(&c, sym(name.c_str()))) return 2;
+                                if (cpp && !gsp_native_find(sym(name.c_str()))->calls) return 2;
+                            }
                             const auto end = (eq::sys::STCKST - machine::kRamBase) / 8;
                             std::fill(m.ram.begin()+end-128,m.ram.begin()+end,0);
                             if (!cpp) {

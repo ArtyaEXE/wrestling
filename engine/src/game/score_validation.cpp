@@ -71,18 +71,14 @@ uint32_t store_score_checksum(gsp_t *c, uint32_t row)
     return value;
 }
 
-void validate_score_table(gsp_t *c, uint32_t descriptor, uint32_t bad_audit)
+ScoreValidation repair_score_table(gsp_t *c, uint32_t descriptor, uint32_t bad_audit)
 {
     // ROM_PTRS and the HSTD descriptor use bit addresses.
     const auto base = rd_long(c, descriptor);
     const auto last = rd_word(c, descriptor + 0x20);
     const auto factory = rd_long(c, descriptor + 0x50);
     const auto limit = rd_word(c, descriptor + 0x70);
-    c->r[A8] = descriptor;
-    c->r[A9] = base;
-    c->r[A10] = last;
-    for (unsigned pass = 0; pass < 2; ++pass) {
-        c->r[A2] = pass;
+    for (unsigned pass = 0;; ++pass) {
         unsigned errors = 0;
         unsigned index = 1;
         while (index <= last) {
@@ -94,16 +90,7 @@ void validate_score_table(gsp_t *c, uint32_t descriptor, uint32_t bad_audit)
             replace_row(c, row, base + last * row_size, factory + last * rom_row_size);
             if (++errors >= limit) break;
         }
-        if (index > last) {
-            gsp_sub(c, index, last, 0);
-            c->c = 0;
-            return;
-        }
-        if (pass) {
-            set_result_flags(c, pass);
-            c->c = 1;
-            return;
-        }
+        if (index > last || pass) return {base, last, index, pass, index > last};
         for (unsigned i = 0; i <= last; ++i)
             copy_factory_row(c, base + i * row_size, factory + i * rom_row_size);
         for (unsigned i = last + 1; i > 0; --i) {

@@ -1,5 +1,6 @@
 #pragma once
 #include "game/game.h"
+#include <optional>
 
 namespace wwf::game {
 void bind_process_lists(const Symbols &s);
@@ -8,14 +9,12 @@ uint32_t find_other_process(gsp_t *c, uint32_t id, uint32_t mask);
 bool insert_process_before(gsp_t *c);
 bool create_special_process(gsp_t *c);
 bool create_process(gsp_t *c);
+std::optional<bool> try_create_process_tail(gsp_t *c, uint32_t address);
 struct AnimationChild {
     uint32_t parent, track, owner, arguments, id, wake;
 };
 bool create_animation_child(gsp_t *c, const AnimationChild &child, unsigned callback_slots);
-inline bool create(gsp_t *c, uint32_t id, uint32_t start)
-{
-    return call_cpp<create_process>(c, {{A1, id}, {A7, start}});
-}
+bool create(gsp_t *c, uint32_t id, uint32_t start);
 void continue_after_task_yield(gsp_t *c);
 void resume_frame_queue(gsp_t *c);
 void start_frame_queue(gsp_t *c);

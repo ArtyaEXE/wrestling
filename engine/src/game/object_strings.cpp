@@ -1,5 +1,6 @@
 // UTIL.ASM: strings as objects or straight DMA (STRINGER and its STRxNRMx entries, JSRP) and their width (STRNGLEN).
 #include "game/game.h"
+#include "game/display.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
 
@@ -9,7 +10,7 @@ namespace D = eq::display;
 namespace S = eq::sys;
 
 struct {
-    uint32_t lowz, world, qdman, prcslp, wake, after_retp;
+    uint32_t lowz, world, prcslp, wake, after_retp;
 } a;
 
 native::Probe width_space("STRNGLEN: a space"), width_char("STRNGLEN: a character"), left("STRINGER: left justified"),
@@ -141,7 +142,7 @@ bool draw_character(gsp_t *c, int &slept)
         r[A6] = gsp_srl(c, r[A6], 16);
         r[A7] = (r[A7] & 0xFFFF0000u) | (r[A6] & 0xFFFFu);
         r[A3] = gsp_subxy(c, r[A3], r[A7]);
-        if (!call(c, a.qdman)) return false;
+        queue_unscaled_draw(c);
         r[A4] = restore_register(c);
         r[A5] = r[A1];
     }
@@ -251,7 +252,8 @@ bool centred_string_now(gsp_t *c, bool multi)
 bool register_object_strings(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
-    a = {s("LOWZ"), s("WRLD"), s("QDMAN"), s("PRCSLP"), s("UTIL::strrdun.wake"), s("STRNGLEN")};
+    bind_manual_draw_queue(s);
+    a = {s("LOWZ"), s("WRLD"), s("PRCSLP"), s("UTIL::strrdun.wake"), s("STRNGLEN")};
     constexpr uint32_t object = 0x10000;
     const std::pair<const char *, gsp_native_fn> entries[] = {
         {"STRNGLEN", [](gsp_t *c) { string_width(c); return returns(c); }},

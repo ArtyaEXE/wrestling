@@ -22,8 +22,8 @@ struct {
     uint32_t entry, state, fade, flip, bg;
     uint32_t select_bg, score_bg, timeout, tiles, rumble, status, entered;
     uint32_t cursor, timers, which, or_table, low, tag, world;
-    uint32_t inter, belt, input, special, timed, cycle, cycle1;
-    uint32_t cycle2, bad_audit, sleep, solo_wait, team_wait, int_end, world_end;
+    uint32_t inter, belt, input, special, timed, cycle;
+    uint32_t bad_audit, sleep, solo_wait, team_wait, int_end, world_end;
     uint32_t team_end, next_int, next_world, next_team, score_int, score_world, score_team;
     uint32_t solo_submit, tag_first, tag_second;
 } champ;
@@ -80,7 +80,7 @@ int show_solo_scores(gsp_t *c)
     if (!show_score_page(c, world ? ScoreTable::world : ScoreTable::intercontinental,
                          world ? champ.score_world : champ.score_int))
         return 1;
-    if (world && (!call(c, champ.cycle1) || !call(c, champ.cycle2))) return 1;
+    if (world && (!call_cpp<colour_cycle_blue>(c) || !call_cpp<colour_cycle_ruby>(c))) return 1;
     return sleep(c, champ.sleep, 7 * eq::display::TSEC, world ? champ.world_end : champ.int_end);
 }
 
@@ -88,7 +88,7 @@ int show_team_scores(gsp_t *c)
 {
     wr_word(c, champ.flip, 1);
     if (!backdrop(c, champ.score_bg) || !show_score_page(c, ScoreTable::tag, champ.score_team) ||
-        !call(c, champ.cycle1) || !call(c, champ.cycle2))
+        !call_cpp<colour_cycle_blue>(c) || !call_cpp<colour_cycle_ruby>(c))
         return 1;
     return sleep(c, champ.sleep, 7 * eq::display::TSEC, champ.team_end);
 }
@@ -188,6 +188,7 @@ bool register_champion_screen(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_score_tables(s);
+    bind_score_rows(s);
     champ = {s("GAME_BEATEN"),
              s("GAMSTATE"),
              s("FADE_MASTER_VOL"),
@@ -213,8 +214,6 @@ bool register_champion_screen(const SymbolLookup &sym, std::string &error)
              s("SPECIAL_ENTRY"),
              s("do_entry_time"),
              s("do_that_cycle"),
-             s("hscore_colcyc"),
-             s("hscore_colcyc2"),
              s("BAD_AUD"),
              s("PRCSLP"),
              s("SELECT::are_we_waiting4.wake"),

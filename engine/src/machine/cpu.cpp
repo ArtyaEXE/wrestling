@@ -6,8 +6,6 @@
 
 namespace {
 
-constexpr uint32_t vector(int n) { return 0xFFFFFFE0u - 32u * static_cast<uint32_t>(n); }
-
 const gsp_module *module_at(uint32_t pc)
 {
     int lo = 0, hi = gsp_nmodules - 1;
@@ -73,7 +71,7 @@ void gsp_reset(gsp_t *c)
     c->block_profile = profile;
     c->call_profile = call_profile;
     c->fs[0] = c->fs[1] = 32;
-    c->pc = gsp_rd(c, vector(0), 32);
+    c->pc = gsp_trap_target(c, 0);
 }
 
 void gsp_trap(gsp_t *c, int n, uint32_t return_pc)
@@ -82,7 +80,7 @@ void gsp_trap(gsp_t *c, int n, uint32_t return_pc)
     gsp_push(c, return_pc);
     gsp_push(c, gsp_get_st(c));
     c->st_rest &= ~(GSP_ST_IE | GSP_ST_PBX);
-    c->pc = gsp_rd(c, vector(n), 32);
+    c->pc = gsp_trap_target(c, n);
 }
 
 void gsp_unimplemented(gsp_t *c, uint32_t pc, const char *what)

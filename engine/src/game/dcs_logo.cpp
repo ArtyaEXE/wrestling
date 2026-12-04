@@ -262,7 +262,7 @@ uint32_t page_address(gsp_t *c)
     return (rd_word(c, logo.page) << 3) | (rd_word(c, logo.page + 16) << 12);
 }
 
-int spin_logo(gsp_t *c)
+void spin_logo(gsp_t *c)
 {
     set_dma_palette(c);
     auto scanline = page_address(c) + 0x4c000u;
@@ -279,10 +279,9 @@ int spin_logo(gsp_t *c)
             wr_long(c, screen + 0x1000, rd_long(c, group + 32));
         }
     }
-    return returns(c);
 }
 
-int fall_logo(gsp_t *c)
+void fall_logo(gsp_t *c)
 {
     set_dma_palette(c);
     const auto page = page_address(c);
@@ -313,9 +312,28 @@ int fall_logo(gsp_t *c)
         wr_long(c, screen + 0x2000, rd_long(c, group + 64));
     }
     c->st_rest |= interrupt_enable;
+}
+
+template<void (*Draw)(gsp_t *)>
+int enter_logo_overlay(gsp_t *c)
+{
+    Draw(c);
     return returns(c);
 }
 } // namespace
+
+bool is_dcs_logo_overlay(uint32_t address)
+{
+    const auto *entry = gsp_native_find_entry(address);
+    return entry && ((address == scene.spin && entry->fn == enter_logo_overlay<spin_logo>) ||
+                     (address == scene.fall && entry->fn == enter_logo_overlay<fall_logo>));
+}
+
+void draw_dcs_logo(gsp_t *c, uint32_t address)
+{
+    if (address == scene.spin) spin_logo(c);
+    else fall_logo(c);
+}
 
 bool resume_dcs_logo(gsp_t *c, uint32_t parent)
 {
@@ -352,7 +370,7 @@ bool register_dcs_logo(const SymbolLookup &sym, std::string &error)
             return --c->r[A8] ? flash_white(c) : sleep(c, scene.sleep, 30, scene.wait);
         }},
         {scene.wait, [](gsp_t *c) { c->r[A10] = 100; return start_attract_button_wait(c, scene.stop); }},
-        {scene.spin, spin_logo}, {scene.fall, fall_logo},
+        {scene.spin, enter_logo_overlay<spin_logo>}, {scene.fall, enter_logo_overlay<fall_logo>},
         {s("SETUP_TWO_PIX"), [](gsp_t *c){ copy_pair(c); return returns(c); }},
         {s("SETUP_ALL_PIX1"), [](gsp_t *c){ copy_first_rows(c); return returns(c); }},
         {s("SETUP_ALL_PIX2"), [](gsp_t *c){ copy_third_row(c); return returns(c); }}

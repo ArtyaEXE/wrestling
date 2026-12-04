@@ -217,7 +217,7 @@ bool deliver_dma(gsp_t *c, uint32_t return_pc)
         (sp & 31) || sp < machine::kRamBase + 64 || sp > machine::kRamEnd ||
         cursor < machine::kRamBase + DmaEntry::bits || cursor > machine::kRamEnd ||
         (cursor > sp - 64 && cursor - DmaEntry::bits < sp) ||
-        gsp_rd(c, 0xffffffc0u, 32) != dma_irq) return false;
+        gsp_trap_target(c, 1) != dma_irq) return false;
     const auto *entry = gsp_native_find_entry(dma_irq);
     if (!entry || entry->fn != consume_entry) return false;
     const auto status = gsp_get_st(c);
@@ -296,6 +296,8 @@ void advance_positions(gsp_t *c)
     c->v = 0;
 }
 
+} // namespace
+
 // QDMAN pushes a six-long draw command onto the descending manual display queue.
 void queue_unscaled_draw(gsp_t *c)
 {
@@ -317,6 +319,7 @@ void queue_unscaled_draw(gsp_t *c)
     gsp_st(c, frame.manual_cursor, 1, r[A14]);
 }
 
+namespace {
 bool copy_manual_queue(gsp_t *c)
 {
     auto &r = c->r;
@@ -406,6 +409,13 @@ bool draw_display_frame(gsp_t *c)
     if (r[A0] == reset.idle_screen) {
         // The default callback only returns. DMA can interrupt it with its return address still on the stack.
         if (!service_display_interrupts(c, reset.idle_screen)) return false;
+        c->pc = gsp_pop(c);
+    } else if (!c->trace && !c->block_profile && (is_screen_scale_overlay(r[A0]) || is_dcs_logo_overlay(r[A0]))) {
+        const auto address = r[A0];
+        if (!service_display_interrupts(c, address)) return false;
+        c->pc = address;
+        if (is_screen_scale_overlay(address)) draw_screen_scale(c, address);
+        else draw_dcs_logo(c, address);
         c->pc = gsp_pop(c);
     } else if (const auto draw = find_display_overlay(r[A0]); draw && !c->trace && !c->block_profile) {
         const auto address = r[A0];

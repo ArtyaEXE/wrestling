@@ -4,7 +4,70 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstring>
 #include <vector>
+
+namespace {
+int check_port_maps(wwf::machine::Machine &board)
+{
+    using namespace wwf::game;
+    auto &c = board.cpu;
+    gsp_native_clear();
+    c.trace = nullptr;
+    c.r[SP] = wwf::eq::sys::STCKST;
+    gsp_set_st(&c, 0x30);
+    const char *ports[] = {"_coin_addr", "_switch_addr", "_switch2_addr", "_watchdog_addr", "_dipswitch_addr",
+                           "_sound_addr", "_soundirq_addr", "_coin_counter_addr"};
+    for (unsigned mode = 0; mode < 5; ++mode) {
+        c.r[A0] = mode;
+        if (!call(&c, board.symbol("SetAddresses"))) return 2;
+        std::array<uint32_t, std::size(ports)> expected{};
+        const auto vmux = board.vmux;
+        for (size_t i = 0; i < expected.size(); ++i) {
+            const auto slot = board.symbol(ports[i]);
+            expected[i] = rd_long(&c, slot);
+            wr_long(&c, slot, 0);
+        }
+        board.vmux = 7;
+        if (!board.set_io_map(mode) || board.vmux != vmux) return 1;
+        for (size_t i = 0; i < expected.size(); ++i) {
+            if (rd_long(&c, board.symbol(ports[i])) != expected[i]) return 1;
+        }
+    }
+    if (board.set_io_map(5) || board.vmux != 4) return 1;
+    std::puts("Five I/O maps match all eight original ports and the selector");
+    return 0;
+}
+
+int check_trap_vectors(wwf::machine::Machine &board, std::string &error)
+{
+    using namespace wwf::game;
+    std::array<uint32_t, 32> expected{};
+    auto &c = board.cpu;
+    for (int number = 0; number < 32; ++number)
+        expected[number] = rd_long(&c, 0xffffffe0u - 32u * number);
+    const auto vector_area = board.rom.end() - 32 * sizeof(uint32_t);
+    const auto replacement = board.symbol("SUCIDE");
+    std::memcpy(&*vector_area, &replacement, sizeof replacement);
+    if (gsp_trap_target(&c, 31) != replacement) return 1;
+    if (!board.bind_trap_vectors(error)) return 2;
+    std::fill(vector_area, board.rom.end(), 0);
+    gsp_reset(&c);
+    if (c.pc != expected[0]) return 1;
+    constexpr uint32_t status = GSP_ST_IE | GSP_ST_PBX | 0x30u;
+    constexpr uint32_t stack = wwf::eq::sys::STCKST;
+    for (int number = 0; number < 32; ++number) {
+        c.r[SP] = stack;
+        gsp_set_st(&c, status);
+        gsp_trap(&c, number, kGspBack);
+        if (c.pc != expected[number] || (c.st_rest & (GSP_ST_IE | GSP_ST_PBX)) ||
+            c.r[SP] != stack - 64 || rd_long(&c, stack - 32) != kGspBack || rd_long(&c, stack - 64) != status)
+            return 1;
+    }
+    std::puts("32 C++ trap destinations and frames matched with the ROM vectors removed");
+    return 0;
+}
+} // namespace
 
 int check_switches()
 {
@@ -64,5 +127,6 @@ int check_switches()
                             ++count;
                         }
     std::printf("%u switch samples match debounce, event ordering, partial batches and board reads\n", count);
-    return 0;
+    if (const int result = check_port_maps(m)) return result;
+    return check_trap_vectors(m, error);
 }

@@ -848,6 +848,8 @@ std::vector<CallbackOrigin> table_origins(CXCursor declaration, const string &so
             append_field(origins, group, value, clang_getCanonicalType(clang_getCursorType(value)), field);
         } else {
             append_field(origins, group, row, element, field);
+            if (group == "generated-move")
+                append_field(origins, "generated-move-flow", row, element, "flow");
         }
     }
     return origins;

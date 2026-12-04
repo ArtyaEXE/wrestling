@@ -24,8 +24,8 @@ struct {
     uint32_t after_wipe, vince, halt, dtype, sky, world_x, world_y, flash_flag, pageflip, scrnlr,
         bakmods, bmod, objid, matchup, tonite, type_setup, wwf_belt,
         inter_belt, belt_setup, belt_str, belt, match_time, current, ladder, num_opps, old_opps,
-        temp_wrestler, gamstate, index[2], pstatus, music_hap, music, init_temp, temp,
-        other_bodies, image_flash_process, after_open, temp_speed, processes,
+        temp_wrestler, gamstate, index[2], pstatus, music_hap, music, temp,
+        image_flash_process, after_open, temp_speed, processes,
         running;
 } a;
 
@@ -121,7 +121,7 @@ int build_page(gsp_t *c)
     if (!create_wrestlers(c)) return 1;
     if (eight_on_one(c)) {
         native::hit(eight);
-        if (!call(c, a.init_temp)) return 1;
+        initialize_temporary_ladder(c);
         r[A10] = ld(c, a.current);
         r[A4] = ld(c, r[A10]);
         r[A1] = 3;
@@ -138,7 +138,7 @@ int build_page(gsp_t *c)
             r[A2] = gsp_sext(gsp_rd(c, r[A10], 8), 8);
             r[A10] += 8;
             if (r[A2] == 9) continue;
-            if (!call(c, a.other_bodies)) return 1;
+            if (!call_cpp<create_other_bodies>(c)) return 1;
             r[A11] = gsp_add(c, r[A11], 1, 0);
         }
     }
@@ -200,6 +200,7 @@ bool register_progress_page(const SymbolLookup &sym, std::string &error)
     bind_credit_panel(s);
     bind_sound_port(s);
     bind_ladder_display(s);
+    bind_ladder_opponent_art(s);
     bind_ladder_match(s);
     bind_screen_wipe(s, WipeCaller::ladder, "PUT_UP_PROGRESS", "PROGRESS::PUT_UP_PROGRESS.after_special_wipeout", build_page);
     a.after_wipe = s("PROGRESS::PUT_UP_PROGRESS.after_special_wipeout");
@@ -235,9 +236,7 @@ bool register_progress_page(const SymbolLookup &sym, std::string &error)
     a.pstatus = s("PSTATUS");
     a.music_hap = s("MUSIC_HAP");
     a.music = s("WHICH_MUSIC");
-    a.init_temp = s("INIT_TEMP_TABLE");
     a.temp = s("TEMP_LADDER");
-    a.other_bodies = s("CREATE_OTHER_BODIES");
     a.image_flash_process = s("DO_SET_IMAGE_AND_FLASH");
     a.after_open = s("PROGRESS::NO_IT_IS_NOT_8_ON_1.after_open_screen_line");
     a.temp_speed = s("TEMP_SPEED");

@@ -151,7 +151,7 @@ int wake_spray(gsp_t *c)
     c->r[A0] = observed(c, rd_word(c, p + P::SP_DIE));
     if (!c->r[A0]) return sleep(c, spray.sleeper, 2, spray.wake);
     native::hit(ended);
-    if (!call_cpp<remove_foreground_object>(c, {{A0, rd_long(c, p + P::SP_OBJ)}})) return 1;
+    if (!remove_foreground_object(c, rd_long(c, p + P::SP_OBJ))) return 1;
     return die(c, spray.end);
 }
 struct {
@@ -289,7 +289,7 @@ int wake_glob(gsp_t *c)
     c->r[A0] = observed(c, rd_word(c, p + P::SP_DIE));
     if (!c->r[A0]) return sleep(c, spray.sleeper, 1, drops.wake);
     native::hit(dry);
-    if (!call_cpp<remove_foreground_object>(c, {{A0, rd_long(c, p + P::SP_OBJ)}})) return 1;
+    if (!remove_foreground_object(c, rd_long(c, p + P::SP_OBJ))) return 1;
     return die(c, spray.end);
 }
 } // namespace

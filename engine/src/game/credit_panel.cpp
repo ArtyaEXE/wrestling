@@ -76,7 +76,9 @@ bool draw_credit_info(gsp_t *c)
     else {
         native::hit(digits);
         r[A10] = panel.credit;
-        if (!call_cpp<available_credits>(c) || !call_cpp<pack_decimal>(c)) return false;
+        if (!call_cpp<available_credits>(c)) return false;
+        c->c = 0;
+        set_result_flags(c, r[A0] = pack_decimal(r[A0]));
         r[A9] = r[A0];
         r[A0] = gsp_add(c, (r[A0] & 15) * 32, panel.digits, 0);
         r[A2] = gsp_ld(c, r[A0], 1);

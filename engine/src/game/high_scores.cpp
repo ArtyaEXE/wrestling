@@ -12,7 +12,7 @@ namespace wwf::game {
 namespace {
 using Table = ScoreTable;
 struct Page {
-    uint32_t title, origin, bank, audit, draw, after;
+    uint32_t title, origin, bank, audit, after;
 };
 struct {
     std::array<Page,5> page;
@@ -78,7 +78,11 @@ bool draw_row(gsp_t *c, Table table, const Page &page)
     }
     if (scroll) {
         if (!call_cpp<draw_championship_row>(c)) return false;
-    } else if (!call(c, page.draw)) return false;
+    } else if (table == Table::tag) {
+        if (!call_cpp<draw_tag_score_row>(c)) return false;
+    } else if (table == Table::pin) {
+        if (!call_cpp<draw_pin_score_row>(c)) return false;
+    } else if (!call_cpp<draw_streak_score_row>(c)) return false;
     for (auto reg : {A11,A10,A9,A8,A7,A3}) c->r[reg] = gsp_pop(c);
     return true;
 }
@@ -158,11 +162,11 @@ bool register_high_scores(const SymbolLookup &sym, std::string &error)
     const auto inter_title = s("__blk191#hscore_mes2"), tag_title = s("tag_mes");
     const auto pin_title = s("__blk225#hscore_mes"), streak_title = s("__blk232#streak_mes");
     scores.page = {{
-        {inter_title,L::INTER_TAB_ORIGIN,L::INTER_TAB_SELECT,eq::audit::AUD_INTER,0,inter_title},
-        {s("__blk200#hscore_mes"),L::BEATEN_TAB_ORIGIN,L::BEATEN_TAB_SELECT,eq::audit::AUD_BEATEN,0,judder},
-        {tag_title,L::TAG_TAB_ORIGIN,L::TAG_TAB_SELECT,eq::audit::AUD_TAG,s("draw_tag_table_entry"),tag_title},
-        {pin_title,L::PIN_SPEED_TAB_ORIGIN,L::PIN_SPEED_TAB_SELECT,eq::audit::AUD_PINSPEED,s("draw_pinspeed_table_entry"),pin_title},
-        {streak_title,L::STREAK_TABLE_ORIGIN,L::STREAK_TABLE_SELECT,eq::audit::AUD_WINSTREAK,s("draw_winstreak_table_entry"),streak_title}
+        {inter_title,L::INTER_TAB_ORIGIN,L::INTER_TAB_SELECT,eq::audit::AUD_INTER,inter_title},
+        {s("__blk200#hscore_mes"),L::BEATEN_TAB_ORIGIN,L::BEATEN_TAB_SELECT,eq::audit::AUD_BEATEN,judder},
+        {tag_title,L::TAG_TAB_ORIGIN,L::TAG_TAB_SELECT,eq::audit::AUD_TAG,tag_title},
+        {pin_title,L::PIN_SPEED_TAB_ORIGIN,L::PIN_SPEED_TAB_SELECT,eq::audit::AUD_PINSPEED,pin_title},
+        {streak_title,L::STREAK_TABLE_ORIGIN,L::STREAK_TABLE_SELECT,eq::audit::AUD_WINSTREAK,streak_title}
     }};
     scores.bar=s("MVEBAR_R"); scores.shadow=s("SHADOW01"); scores.judder=judder;
     scores.bad_audit=s("BAD_AUD");

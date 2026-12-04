@@ -72,6 +72,7 @@ typedef struct gsp {
 /* ---- memory: the machine's map (machine.cpp) ---- */
 uint32_t gsp_read(gsp_t *c, uint32_t addr, int bits);
 void gsp_write(gsp_t *c, uint32_t addr, int bits, uint32_t value);
+uint32_t gsp_trap_target(gsp_t *c, int number);
 
 /* work RAM, read and written directly when the access is byte aligned */
 extern uint8_t *gsp_ram;

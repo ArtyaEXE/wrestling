@@ -51,6 +51,28 @@
 #include <unordered_set>
 
 namespace wwf::game {
+bool register_decimal(const SymbolLookup &sym, std::string &error)
+{
+    const Symbols s{sym, error};
+    const auto pack = s("BINBCD"), unpack = s("BCDBIN");
+    if (!error.empty()) return false;
+    if (!gsp_native_register_entry(pack, [](gsp_t *c) {
+            c->c = 0;
+            set_result_flags(c, c->r[A0] = pack_decimal(c->r[A0]));
+            return returns(c);
+        }, "BINBCD") ||
+        !gsp_native_register_entry(unpack, [](gsp_t *c) {
+            const auto packed = c->r[A0];
+            if (packed) c->c = 0;
+            set_result_flags(c, c->r[A0] = unpack_decimal(packed, c->fs[1]));
+            return returns(c);
+        }, "BCDBIN")) {
+        error = "cannot register decimal conversions";
+        return false;
+    }
+    return true;
+}
+
 bool register_shadow_trail(const SymbolLookup &sym, std::string &error);
 bool register_life_warning(const SymbolLookup &sym, std::string &error);
 bool register_match_title(const SymbolLookup &sym, std::string &error);

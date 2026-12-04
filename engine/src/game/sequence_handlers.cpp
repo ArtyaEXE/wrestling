@@ -20,7 +20,7 @@ namespace S = eq::sound_h;
 
 struct {
     uint32_t master, defaults;
-    uint32_t prcslp, sucide, no_debris, reduce_bog, aniq, frqdeldie, delobjdie, shocking;
+    uint32_t prcslp, sucide, no_debris, reduce_bog, frqdeldie, delobjdie, shocking;
     uint32_t body_smoke, smokepuff, hand_sparks, one_spark, smoke_lists, x_tbl, y_tbl, smoke_image, spark_image,
         spark_list;
     uint32_t smoke_made, spark_made, body_wake, puff_wake, hands_wake, spark_wake;
@@ -230,7 +230,7 @@ int spark_frame(gsp_t *c)
     }
     r[A9] += 32;
     r[A1] = rd_word(c, r[A8] + D::OCTRL);
-    if (!call(c, a.aniq)) return 1;
+    if (!call_cpp<quick_animate_object>(c)) return 1;
     return sleep_ticks(c, 3, a.spark_wake);
 }
 int spark_wake(gsp_t *c)
@@ -500,6 +500,7 @@ void bind_sequence_callbacks(const Symbols &s)
     bind_process_ptrs(s);
     bind_sound_effects(s);
     bind_palette_allocation(s);
+    bind_quick_object_animation(s);
     a.master = s("MASTER_SOUND_TABLE");
     a.defaults = s("DEFAULT_SOUND_TABLE");
     a.prcslp = s("PRCSLP");
@@ -507,7 +508,6 @@ void bind_sequence_callbacks(const Symbols &s)
     a.no_debris = s("no_debris");
     a.reduce_bog = s("reduce_bog");
     bind_random(s);
-    a.aniq = s("obj_aniq");
     a.frqdeldie = s("FRQDELDIE");
     a.delobjdie = s("DELOBJDIE");
     a.shocking = s("MAYBE_SHOCKING");

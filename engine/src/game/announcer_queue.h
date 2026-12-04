@@ -8,6 +8,7 @@ bool request_move_comment(gsp_t *c, MoveComment kind);
 template<MoveComment kind> bool move_comment(gsp_t *c) { return request_move_comment(c, kind); }
 bool announce_animation_move(gsp_t *c);
 void bind_reversal_voice(const Symbols &s);
+bool reversal_voice_uses_guest(gsp_t *c, uint32_t wrestler);
 bool announce_hold_reversal(gsp_t *c);
 void bind_endless_sound(const Symbols &s);
 bool stop_endless_sound(gsp_t *c);
@@ -19,6 +20,7 @@ void bind_round_commentary(const Symbols &s);
 bool announce_match_result(gsp_t *c);
 void bind_next_round_voice(const Symbols &s);
 bool announce_next_round(gsp_t *c);
+bool maybe_announce_tough_enough(gsp_t *c);
 void clear_speech_history(gsp_t *c);
 void reset_voice_queue(gsp_t *c);
 bool add_voice(gsp_t *c);

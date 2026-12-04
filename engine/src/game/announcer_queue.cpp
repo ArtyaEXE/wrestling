@@ -521,11 +521,16 @@ int announce_lineup(gsp_t *c)
 }
 } // namespace
 
+bool reversal_voice_uses_guest(gsp_t *c, uint32_t wrestler)
+{
+    const auto slot = rd_word(c, wrestler + eq::plyr::WRESTLERNUM);
+    return slot == 7 || slot > 8;
+}
+
 bool announce_hold_reversal(gsp_t *c)
 {
-    const auto slot = rd_word(c, c->r[A8] + eq::plyr::WRESTLERNUM);
     // A bad slot leaves A8 on the guest stack at RETS. Preserve that nonlocal return.
-    if (slot == 7 || slot > 8) return call(c, reversal_entry);
+    if (reversal_voice_uses_guest(c, c->r[A8])) return call(c, reversal_entry);
     return call_cpp<reversal_voice>(c);
 }
 

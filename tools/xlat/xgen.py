@@ -255,6 +255,8 @@ def guest_call_returns(asm):
                     'no_music': ('blow_0_to_1', 'wait_on_butn'),
                     'do_hints': ('close_screen_line', 'special_wipeout'),
                     'next_hint': ('open_screen_line', 'wait_on_butn'), 'dan_test': 'wipeout',
+                    '__blk52#msg': 'dan_test',
+                    '__blk52#nxt': ('wait_on_butn', 'scrn_scaleout', 'wipeout'),
                     'generic_display': 'wipeout', 'dcs_logo': 'wipeout', 'show_hstd': ('print_inter', 'blow_0_to_1'),
                     'just_wait_i': ('wait_on_butn', 'print_beaten', 'blow_0_to_1'),
                     'just_wait': ('wait_on_butn', 'print_tag', 'print_hscores', 'print_winstreaks', 'blow_0_to_1')},

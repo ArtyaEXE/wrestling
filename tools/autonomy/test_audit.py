@@ -1,12 +1,15 @@
 """Fast negative controls + assertions against the actual paired build."""
 from build_env import ROOT, run
-from moves import button_actions, classify, group, tables, xmoves
+from moves import classify, group, tables, xmoves
 from linked_moves import compare
 from evidence import bind_return_dispatch, indirect_summary, potential_paths
 from flows import Flow, code_lines, flow_signature, prove_storage_flows
+from table_routes import Route, prove_disabled_security_table, prove_slots
 from dataclasses import replace
+from types import SimpleNamespace
 import shutil
 import hashlib
+import re
 
 
 def check_ast(build, env):
@@ -332,9 +335,10 @@ def check_storage_paths():
 def check_linked_buttons(build):
     source = (build/'xlat/moves.inc').read_text()
     programs = tables(source)
-    buttons = button_actions(source, programs, (build/'xlat/rom.bin').read_bytes())
-    if not buttons:
+    rows = re.search(r'const uint32_t kButtonActions\[\] = \{(.*?)\};', source, re.S)
+    if not rows:
         return
+    buttons = tuple(int(token.strip().rstrip('u'),16) for token in rows[1].split(','))
     exe, link_map = build/'wwf_game.exe', (build/'wwf_game.map').read_text()
     wrong_slot = (buttons[0] ^ 0x20, *buttons[1:])
     try:
@@ -345,21 +349,59 @@ def check_linked_buttons(build):
         raise AssertionError('a modified button action passed the binary comparison')
 
 
-def check_linked_field_handlers(build, programs):
-    fields = [(address, record[1].rsplit(', ', 1)[-1]) for address, record in programs.items()
-              if ', move_fields_' in record[1]]
-    if not fields:
+def check_table_routes():
+    routes = {('test', 'table'): Route(('first', 'second'), ('game/test.cpp',), 'dispatch', 'reviewed', 1)}
+    def row(site, operand):
+        return dict(module='test', owner_label='table', kind='code_pointer', site=site, operand=operand,
+                    target=site, entry_status='inspect_caller')
+
+    rows = [row('20', 'first'), row('40', 'second')]
+    starts = {('test', 'table'): 0x20}
+    assert not prove_slots(rows, set(), starts, routes)
+    sources = {'game/test.cpp'}
+    proofs = prove_slots(rows, sources, starts, routes)
+    assert proofs['20']['status'] == 'possible' and proofs['40']['status'] == 'excluded'
+    assert not prove_slots(rows[::-1], sources, starts, routes)
+    assert not prove_slots([rows[0], row('50', 'second')], sources, starts, routes)
+    assert not prove_slots([rows[0], row('40', 'unreviewed')], sources, starts, routes)
+    spaced = {key: replace(route, offsets=(16, 64)) for key, route in routes.items()}
+    assert len(prove_slots([row('30', 'first'), row('60', 'second')], sources, starts, spaced)) == 2
+    assert not prove_slots(rows, sources, starts, spaced)
+    detached = {key: replace(route, start=0x20, limit=None, outside_player=True) for key, route in routes.items()}
+    assert not prove_slots(rows, set(), {}, detached)
+    proofs = prove_slots(rows, sources, {}, detached)
+    assert {site: proof['status'] for site, proof in proofs.items()} == {'20': 'excluded', '40': 'excluded'}
+    assert not prove_slots([row('30', 'first'), rows[1]], sources, {}, detached)
+
+    labels = {'SecFuncCheck': 0x100, 'InitPIC': 0x200, 'SecFuncTable': 0x300}
+    first = SimpleNamespace(kind='insn', address=0x100, arg=('rets', []))
+    read = SimpleNamespace(kind='insn', address=0x110, arg=('movi', ['SecFuncTable', 'a0', 'L']))
+    main = SimpleNamespace(name='main', labels=labels, defs={'SecFuncCheck'}, consts={},
+                           label_value=labels.__getitem__, pc_of=lambda st: st.address,
+                           stmts=[first, read])
+    asm = SimpleNamespace(modules=[main])
+    security_slot = dict(row('300', 'RemapIO'), module='main', owner_label='SecFuncTable', target='400')
+    assert prove_disabled_security_table(asm, [security_slot], [])['300']['status'] == 'excluded'
+    assert not prove_disabled_security_table(asm, [security_slot], [{'site': '80', 'target': '110'}])
+    first.arg = ('nop', [])
+    assert not prove_disabled_security_table(asm, [security_slot], [])
+
+
+def check_linked_handlers(build, programs, kind, prefix):
+    handlers = [(address, record[1].rsplit(', ', 1)[-1]) for address, record in programs.items()
+                if ', '+prefix in record[1]]
+    if not handlers:
         return
-    address, handler = fields[0]
-    other = next(target for _, target in fields if target != handler)
+    address, handler = handlers[0]
+    other = next(target for _, target in handlers if target != handler)
     owner, rep, body, offset = programs[address]
     programs[address] = owner, rep.removesuffix(handler) + other, body, offset
     try:
         compare(build/'wwf_game.exe', (build/'wwf_game.map').read_text(), programs, xmoves.K)
     except ValueError as mismatch:
-        assert str(mismatch) == 'linked field handler differs at ' + address
+        assert str(mismatch) == f'linked {kind} handler differs at {address}'
     else:
-        raise AssertionError('a swapped native field handler passed the binary comparison')
+        raise AssertionError(f'a swapped native {kind} handler passed the binary comparison')
     finally:
         programs[address] = owner, rep, body, offset
 
@@ -377,9 +419,11 @@ def tests(build, env, report):
     check_registration_paths()
     check_return_paths()
     check_storage_paths()
+    check_table_routes()
     check_linked_buttons(build)
     programs=tables((build/'xlat/moves.inc').read_text())
-    check_linked_field_handlers(build, programs)
+    check_linked_handlers(build, programs, 'field', 'move_fields_')
+    check_linked_handlers(build, programs, 'flow', 'move_flow_')
     address=next(iter(programs))
     owner,rep,body,offset=programs[address]
     programs[address]=(owner+1,rep,body,offset)
@@ -396,10 +440,11 @@ def tests(build, env, report):
     if report['game_tree']==run(['git','rev-parse','87f90f0:engine/src'],cwd=ROOT,capture_output=True,text=True).stdout.strip():
         w=next(w for w in report['witnesses'] if w['probe']=='ani_slideatopp')
         assert w['location'].endswith('animation_motion.cpp:146:39')
-        assert any(n>0 and not any(report['scenarios'][s]['counters'].values()) for s,n in w['hits'])
+        if report['scenarios']:
+            assert any(n>0 and not any(report['scenarios'][s]['counters'].values()) for s,n in w['hits'])
         assert any(k.startswith('c:@F@main') and v is None for k,v in report['potential_call_parents'].items())
     return ['typed alias and unrelated member/comment/string', 'native registration targets and potential paths',
             'decoder and rule boundaries',
-            'generated owner, button action and native field handler mismatches rejected against linked PE',
-            '57 historical address transitions',
+            'generated owner, button action and native handler mismatches rejected against linked PE',
+            '57 historical address transitions and verified original table consumers',
             'animation command witness on pinned source']

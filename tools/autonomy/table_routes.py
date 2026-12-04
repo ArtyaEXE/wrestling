@@ -1,0 +1,192 @@
+"""Reviewed native consumers of original ROM tables with unnamed entry points."""
+from collections import defaultdict
+from dataclasses import dataclass
+import hashlib
+import re
+
+from build_env import ROOT
+
+
+@dataclass(frozen=True)
+class Route:
+    operands: tuple[str, ...]
+    sources: tuple[str, ...]
+    consumer: str
+    evidence: str
+    limit: int | None = None
+    indexed: bool = True
+    offsets: tuple[int, ...] | None = None
+    start: int | None = None
+    outside_player: bool = False
+
+
+def names(prefix, words):
+    return tuple(prefix + word for word in words.split())
+
+
+PARTICLES = ('game/particle_animation.cpp',)
+IO_MAP = ('game/attract_screens.cpp', 'machine/machine.cpp')
+STANDALONE = 'machine/no_translated_modules.cpp'
+
+ROUTES = {
+    ('main', 'AddressTable'): Route(
+        ('InitAddresses', 'AddressSet1', 'AddressSet2', 'AddressSet3', 'AddressSet4'),
+        IO_MAP, 'Machine::set_io_map', 'all five board maps select explicit C++ port values'),
+    ('main', '_SecurityFunctions'): Route(
+        ('SetAddresses',), IO_MAP, 'rotate_board_ports / Machine::set_io_map',
+        'the attract remap invokes the only delivered security service directly; diagnostic fallbacks stay in the AST'),
+    ('main', 'ALARM_TAB'): Route(
+        ('RemapIO',) * 4, ('game/dirq.cpp', 'game/attract_screens.cpp', STANDALONE),
+        'clock_update / after_credits3',
+        'the standalone link skips the cabinet alarm and date screen even with a saved clock phase or enabled DIP. '
+        'The translated reference retains the cabinet clock.',
+        offsets=(64, 160, 256, 352), outside_player=True),
+    ('main', 'giiend'): Route(
+        names('badtrap', '31 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 15 14 13 12 11') + ('DIRQ',) +
+        names('badtrap', '9 8 7 6 5 4') + ('trap3_handler', 'wrom_int', 'dma_irq', 'init_prog'),
+        ('machine/machine.cpp', 'machine/cpu.cpp', 'game/display.cpp', 'game/dirq.cpp', 'game/lockup.cpp',
+         'game/attract_screens.cpp', STANDALONE),
+        'Machine::bind_trap_vectors / gsp_trap_target',
+        'the standalone reset and interrupt paths resolve destinations from the C++ map. '
+        'The DIRQ bench compares all 32 targets and their trap frames with the original, then removes the ROM vectors.',
+        start=0xfffffc00),
+    ('bakgnd', 'z_t'): Route(
+        ('bak_null',) * 6 + ('DO_FLASH', 'DO_JASON_CROWD', 'DO_TONY_CROWD', 'DO_VOGEL_CROWD') + ('bak_null',) * 32,
+        ('game/background.cpp', 'game/crowd_animation.cpp'), 'add_background_block / attach_background_actor',
+        'Z 80..99 selects the null action, crowd flash or one of three actors', limit=20),
+    ('wrestle', '__blk591#walk_table'): Route(
+        names('__blk591#', 'zip up down zip left up_left down_left zip right up_right down_right zip zip zip zip zip'),
+        ('game/walk.cpp',), 'execute_walk / walk_handler',
+        'the eight movement directions have C++ handlers and all other four-bit masks select the stance'),
+    ('wrestle', 'switch_t'): Route(
+        ('LCOIN', 'RCOIN', 'plyr_strtb1', 'SLAM_SW', 'DIAG', 'plyr_strtb2', 'SERVICE',
+         'CCOIN', 'XCOIN', 'VOLBTN_PRESS', 'VOLBTN_PRESS', 'DBV'),
+        ('game/cabinet_input.cpp',), 'drain_switch_events / bind_switch_events',
+        'the C++ switch map covers each populated record and the switch queue bench checks all 32 event numbers. '
+        'Cabinet-only tasks are still scheduled at their compatibility entry',
+        offsets=tuple(number * 48 + 16 for number in (16, 17, 18, 19, 20, 21, 22, 23, 24, 27, 28, 31))),
+    ('special', '__blk574#ani_commands'): Route(
+        names('_asp_', 'zip end die repeat goto collbox zerovels add_yvel setword setlong code waitnegyvel '
+                       'zeroyvel waithitgnd set_grav'),
+        PARTICLES, 'animate_particle', 'the opcode switch implements all fifteen command ordinals'),
+    ('dcssound', 'tune_commands'): Route(
+        names('tc_', 'send setpri endtune sleep send2'), ('game/sound_tick.cpp',), 'run_tune',
+        'all five linked tune commands select C++ handlers'),
+    ('crowd', '__blk5#cani_commands'): Route(
+        names('__blk5#_', 'goto rndwait END_ANIM CODE RANDOM_REPEAT SHOULD_WE_WE_REPEAT'),
+        ('game/crowd_tracks.cpp',), 'advance_crowd_track',
+        'all six command ordinals are handled; the separately inventoried CANI_CODE callback dispatch still applies'),
+}
+for label, operands in {
+    'bat_anim': ('__blk703#bat_bounce', '__blk703#choose_anim'),
+    'batLR_anim': ('__blk703#fliponx', '__blk703#set_yvel'),
+    'batU_anim': ('__blk703#set_yvel',),
+    'bone2_anim': ('__blk727#choose_anim',),
+    'salt_grow': ('__blk787#set_xv',),
+    'reaper_grow': ('__blk787#set_xv',),
+    'saltsplat_anim': ('__blk787#adjust_vels', '__blk787#adjust_vels'),
+}.items():
+    ROUTES['special', label] = Route(
+        operands, PARTICLES, 'run_script_callback',
+        'ASP_CODE selects the directly invoked callback by the original operand', indexed=False)
+
+# Freeze the reviewed consumers, including symbol literals. Any source change
+# reopens its proof until checked. The slot sequence is re-read from the linked
+# assembly each time, and legacy fallbacks remain visible in the C++ AST.
+REVIEWED_SOURCES = {
+    'game/attract_screens.cpp': '5fc11a5a532eb15720b26d314a9cd551d81e5518db5a401a859a7ec5f4311518',
+    'game/dirq.cpp': '8006e8ac4293186c26f83bd3947e829cf663babd9c715364c9c4bf1ba7b71aec',
+    'game/display.cpp': '39426d051d3e644b2e39d330fc62dc23232d926a509c2a668dc0955c1fb3f87c',
+    'game/lockup.cpp': 'b3b671e3c3302ea950ab5ec28d61ce9bb24b4a6526900c983f3a78b19e7388f3',
+    'machine/machine.cpp': 'a56d9ce92d9777248086e1765730fa6e6ff10fbc0ebb675446ada2d3c8d6083d',
+    'machine/cpu.cpp': '251a13b9f39ce6b5a70e26f0af2001e8d67baa23f7851a361bfb50eb1ee31fb7',
+    STANDALONE: 'cbd101ef55c4cc15634630ec5cca3d28b976588fd7b6c1739e3f2da1537aecc7',
+    'game/background.cpp': 'faf3b5ca016996779f7c57709e7d4f2137f2b91ebffc449e22f292b2bfda481d',
+    'game/crowd_animation.cpp': 'd092bf2094a84ed913f3b64ec7978dd8a1b88000618f095c4a2c1949988361fc',
+    'game/walk.cpp': '339e664a49690884b1c44f7816ff35689f15254a2a9600bd7a143e7e258e5653',
+    'game/cabinet_input.cpp': '540535cefc34f6db994dd648613f92a34a36ec75fea3c741811f0ae499dd9eb6',
+    'game/particle_animation.cpp': 'cc97e50a068489de3046a0cfb851759bbedf55f6ad750fcddb9eb4e529f81cb4',
+    'game/sound_tick.cpp': '74f55c9e28221036fbf2871e9f42ae677c814f4ed950c61cbc1e71b3c9795958',
+    'game/crowd_tracks.cpp': '9c4f5f338b96589263f5da38d316a2aa4245eb32a8a2c1a297de2d70450e2c5e',
+}
+
+
+def verified_sources(report):
+    if report['link']['missing_compile_commands'] or not all(unit['ast_ok'] for unit in report['units']):
+        return set()
+    result = set()
+    for name, checksum in REVIEWED_SOURCES.items():
+        if name == STANDALONE and (report['link_checks']['game_modules'] or report['link_checks']['game_archive']):
+            continue
+        location = 'engine/src/' + name
+        if location in report['linked_project_files'] and location.rsplit('/', 1)[1]+'.obj' in report['link']['map_objects']:
+            content = (ROOT/location).read_text(encoding='utf8')
+            if hashlib.sha256(content.encode()).hexdigest() == checksum:
+                result.add(name)
+    return result
+
+
+def prove_slots(slots, sources, starts, routes=ROUTES):
+    tables = defaultdict(list)
+    for slot in slots:
+        tables[slot['module'],slot['owner_label']].append(slot)
+    proofs = {}
+    for key, route in routes.items():
+        rows = tables[key]
+        if not set(route.sources) <= sources:
+            continue
+        if tuple(row['operand'] for row in rows) != route.operands or any(
+                row['kind'] != 'code_pointer' or not row['target'] for row in rows):
+            continue
+        if route.indexed:
+            start = route.start if route.start is not None else starts.get(key)
+            offsets = route.offsets if route.offsets is not None else tuple(32 * index for index in range(len(rows)))
+            if start is None or len(offsets) != len(rows) or any(
+                    int(row['site'], 16) != start + offset for row, offset in zip(rows, offsets)):
+                continue
+        for index, slot in enumerate(rows):
+            if slot['entry_status'] != 'inspect_caller':
+                continue
+            if route.outside_player:
+                status, evidence = 'excluded', route.evidence
+            elif route.limit is not None and index >= route.limit:
+                status = 'excluded'
+                evidence = f'both table consumers guard the lookup to its first {route.limit} entries'
+            else:
+                status, evidence = 'possible', route.evidence
+            proofs[slot['site']] = dict(**slot, status=status, evidence=evidence, cpp_consumer=route.consumer,
+                                       source_files=['engine/src/'+name for name in route.sources], ordinal=index)
+    return proofs
+
+
+def prove_disabled_security_table(asm, slots, transfers):
+    main = next(module for module in asm.modules if module.name == 'main')
+    table = 'SecFuncTable'
+    if not {'SecFuncCheck', 'InitPIC', table} <= main.labels.keys():
+        return {}
+    if any(table in module.defs for module in asm.modules):
+        return {}
+    entry = main.label_value('SecFuncCheck')
+    end = main.label_value('InitPIC')
+    code = [st for st in main.stmts if st.kind == 'insn' and entry <= main.pc_of(st) < end]
+    if not code or main.pc_of(code[0]) != entry or code[0].arg[0] != 'rets':
+        return {}
+    if any(entry < main.label_value(name) < end for name in main.defs & main.labels.keys()):
+        return {}
+    name = re.compile(r'\bSecFuncTable\b', re.I)
+    readers = [(module, st) for module in asm.modules for st in module.stmts
+               if st.kind in ('insn', 'data') and any(name.search(operand) for operand in st.arg[1])]
+    if len(readers) != 1 or readers[0][0] is not main or readers[0][1] not in code[1:]:
+        return {}
+    if any(name.search(str(expr)) for module in asm.modules for defs in module.consts.values() for _, expr in defs):
+        return {}
+    for row in (*slots, *transfers):
+        if row['target'] and entry < int(row['target'], 16) < end:
+            if not entry < int(row['site'], 16) < end:
+                return {}
+    return {row['site']: dict(**row, status='excluded',
+                              evidence=f'SecFuncCheck returns at {entry:08X}. Its sole table read at '
+                                       f'{main.pc_of(readers[0][1]):08X} has no linked alternate entry.',
+                              cpp_consumer='', source_files=['third_party/orig/MAIN.ASM'])
+            for row in slots if row['module'] == 'main' and row['owner_label'] == table
+            and row['operand'] == 'RemapIO' and row['entry_status'] == 'inspect_caller'}

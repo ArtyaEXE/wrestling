@@ -41,20 +41,7 @@ struct Chain {
     int first, n;
     uint32_t end;  // JJXM_END (LOCKUP): no entry for his mode
 };
-enum Op : uint8_t {
-    RETS, JUMP, JCC, CALL, ANIM, SOUND, SETMODE, LD, ST, LDABS, STABS, CLR, MOVI, MOVK, MOVR, CMPI, CMP, ADDI, SUB,
-    AND, ANDI, ORI, BTSTK, BTSTR, SLL, SRL, SRA, ABS, NEG, INC, DEC, ANDNI, XORI, OR, PUSHM, PULLM, CLRC, SETC, PUSH1,
-    PULL1, SLLR, SRLR, SRAR, CALLR, SUBI, LMO, RL, RLR, SLA, CLIMB_COMMENT, JUMP_COMMENT, BUTTON_ACTION, WAIT_ANIMATION
-};
-// r: the register (rd), s: the second (rs, or a load's / store's base), fld: the field (1: long) or ANIM's 1a;
-// a, b: the values (JUMP / JCC / CALL: the target, r = JCC's condition; ANIM: the "2" and the "4" animation (0: no
-// FACE24); SOUND: MASTER_SOUND_TABLE's and DEFAULT_SOUND_TABLE's entry; LD / ST: the displacement;
-// BUTTON_ACTION: original table address and first slot in kButtonActions).
-struct Step {
-    Op k;
-    uint8_t r, s, fld;
-    uint32_t a, b;
-};
+enum class End { Rets, Jump, Stopped };
 struct MoveAnimation {
     uint32_t forward, reverse;
     bool restart;
@@ -70,10 +57,10 @@ struct MovePlayback {
 struct Prog {
     uint32_t addr;
     int w;
-    int first, n;
     bool external_entry;
     int playback = -1;
     bool (*shared_action)(gsp_t *) = nullptr;
+    End (*flow)(gsp_t *, uint32_t &) = nullptr;
 };
 
 bool restart_move_animation(gsp_t *c) { return call_cpp<change_anim1a>(c); }
@@ -132,7 +119,14 @@ bool advance_animation_loop(gsp_t *c)
 }
 
 bool cond(const gsp_t *c, uint8_t cc);
-extern native::Probe p_jcc, p_jump;
+bool call_move_routine(gsp_t *c, uint32_t address);
+bool select_button_action(gsp_t *c, uint32_t table, uint32_t first);
+bool continue_waiting_move(gsp_t *c);
+void set_move_mode(gsp_t *c, uint32_t mode);
+bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_height);
+bool play_move_cue(gsp_t *c, MoveSound sound, LeapHeight &leap_height);
+uint32_t move_leading_zeros(uint32_t value);
+extern native::Probe p_jcc, p_jump, p_call;
 #include "xlat/moves.inc"
 
 struct Addr {
@@ -186,7 +180,16 @@ bool cond(const gsp_t *c, uint8_t cc)
     }
 }
 
-uint32_t disp(const Step &s) { return static_cast<uint32_t>(static_cast<int16_t>(s.a)); }
+uint32_t move_leading_zeros(uint32_t value)
+{
+    if (!value) return 0;
+    uint32_t count = 0;
+    while (!(value & 0x80000000u)) {
+        value <<= 1;
+        ++count;
+    }
+    return count;
+}
 void nz(gsp_t *c, uint32_t v)
 {
     GSP_NZ(c, v);
@@ -255,20 +258,30 @@ bool call_move_routine(gsp_t *c, uint32_t address)
     return !c->stop;
 }
 
-bool select_button_action(gsp_t *c, const Step &step)
+bool select_button_action(gsp_t *c, uint32_t table, uint32_t first)
 {
     auto &argument = c->r[A0];
     const auto index = argument;
     // The old table address calculation supplies the carry consumed by some targets.
-    const auto slot = gsp_add(c, gsp_sll(c, index, 5), step.a, 0);
+    const auto slot = gsp_add(c, gsp_sll(c, index, 5), table, 0);
     if (index >= 32 || c->fs[1] != 32) {
         nz(c, argument = gsp_ld(c, slot, 1));
         return call_move_routine(c, argument);
     }
     hit(p_buttons);
-    nz(c, argument = kButtonActions[step.b + index]);
+    nz(c, argument = kButtonActions[first + index]);
     const Frame frame(c);
     return run_move(c, argument);
+}
+
+bool continue_waiting_move(gsp_t *c)
+{
+    hit(p_call);
+    hit(p_wait_animation);
+    auto &target = c->r[A0];
+    nz(c, target = gsp_ld(c, c->r[A13] + P::CODE_ADDR, 1));
+    const auto result = resume_wait_animation(c);
+    return result ? *result : call_move_routine(c, target);
 }
 
 bool report_missing_chain_mode(gsp_t *c, uint32_t end)
@@ -341,11 +354,9 @@ bool play_move(gsp_t *c, const MovePlayback &move)
 }
 
 native::Probe shared_move("moves: shared action");
-native::Probe playback_move("moves: data-driven playback"), step_move("moves: instruction program");
+native::Probe playback_move("moves: data-driven playback"), flow_move("moves: compiled flow");
 
-enum class End { Rets, Jump, Stopped };
-
-// The move's steps from `p`; on Jump, `addr` is where it goes.
+// Each generated flow returns its next move to the dispatch loop.
 End run_prog(gsp_t *c, const Prog &p, uint32_t &addr)
 {
     hit(p_prog);
@@ -357,152 +368,117 @@ End run_prog(gsp_t *c, const Prog &p, uint32_t &addr)
         hit(playback_move);
         return play_move(c, kMovePlaybacks[p.playback]) ? End::Rets : End::Stopped;
     }
-    hit(step_move);
-    uint32_t *r = c->r;
-    LeapHeight leap_height;
-    for (const Step *s = kSteps + p.first, *end = s + p.n; s != end; s++) {
-        // Only consecutive sound cues consume the animation result directly.
-        if (s->k != SOUND) publish_leap_height(c, leap_height);
-        switch (s->k) {
-        case RETS:
-            if (s == kSteps + p.first) hit(p_rets);
-            return End::Rets;
-        case JUMP:
-            hit(p_jump);
-            addr = s->a;
-            return End::Jump;
-        case JCC:
-            if (cond(c, s->r)) {
-                hit(p_jcc);
-                addr = s->a;
-                return End::Jump;
-            }
-            break;
-        case CALL:
-            hit(p_call);
-            if (!call_move_routine(c,s->a)) return End::Stopped;
-            break;
-        case CLIMB_COMMENT:
-        case JUMP_COMMENT:
-            if (!request_rope_comment(c, r[A13], s->k == CLIMB_COMMENT ? RopeComment::climb : RopeComment::jump))
-                return End::Stopped;
-            break;
-        case ANIM:
-            if (!start_move_animation(c, {s->a, s->b, s->fld != 0}, leap_height)) return End::Stopped;
-            break;
-        case SOUND:
-            if (!play_move_cue(c, {s->a, s->b}, leap_height)) {
-                publish_leap_height(c, leap_height);
-                return End::Stopped;
-            }
-            break;
-        case SETMODE:
-            set_move_mode(c, s->a);
-            break;
-        case LD: nz(c, r[s->r] = gsp_ld(c, r[s->s] + disp(*s), s->fld)); break;
-        case ST: gsp_st(c, r[s->s] + disp(*s), s->fld, r[s->r]); break;
-        case LDABS: nz(c, r[s->r] = gsp_ld(c, s->a, s->fld)); break;
-        case STABS: gsp_st(c, s->a, s->fld, r[s->r]); break;
-        case CLR:
-            r[s->r] = 0;
-            c->z = 1;
-            break;
-        case MOVI: nz(c, r[s->r] = s->a); break;
-        case MOVK: r[s->r] = s->a; break;
-        case MOVR: nz(c, r[s->r] = r[s->s]); break;
-        case CMPI: gsp_sub(c, r[s->r], s->a, 0); break;
-        case CMP: gsp_sub(c, r[s->r], r[s->s], 0); break;
-        case ADDI: r[s->r] = gsp_add(c, r[s->r], s->a, 0); break;
-        case SUB: r[s->r] = gsp_sub(c, r[s->r], r[s->s], 0); break;
-        case AND: c->z = (r[s->r] &= r[s->s]) == 0; break;
-        case ANDI: c->z = (r[s->r] &= s->a) == 0; break;
-        case ORI: c->z = (r[s->r] |= s->a) == 0; break;
-        case BTSTK: c->z = !((r[s->r] >> (s->a & 31)) & 1); break;
-        case BTSTR: c->z = !((r[s->r] >> (r[s->s] & 31)) & 1); break;
-        case SLL: r[s->r] = gsp_sll(c, r[s->r], s->a & 31); break;
-        case SRL: r[s->r] = gsp_srl(c, r[s->r], s->a & 31); break;
-        case SRA: r[s->r] = gsp_sra(c, r[s->r], s->a & 31); break;
-        case ABS: {
-            const uint32_t t = r[s->r];
-            c->n = static_cast<uint8_t>(t >> 31);
-            r[s->r] = (t >> 31) ? 0u - t : t;
-            c->z = r[s->r] == 0;
-            c->v = t == 0x80000000u;
-            break;
-        }
-        case NEG: r[s->r] = gsp_sub(c, 0, r[s->r], 0); break;
-        case INC: r[s->r] = gsp_add(c, r[s->r], 1, 0); break;
-        case DEC: r[s->r] = gsp_sub(c, r[s->r], 1, 0); break;
-        case ANDNI: c->z = (r[s->r] &= ~s->a) == 0; break;
-        case XORI: c->z = (r[s->r] ^= s->a) == 0; break;
-        case OR: c->z = (r[s->r] |= r[s->s]) == 0; break;
-        case PUSHM:  // MMTM SP (PUSH of three or more): a = the registers' mask
-            for (int x = 0; x <= A14; x++)
-                if ((s->a >> x) & 1) {
-                    r[SP] -= 32;
-                    wr_long(c, r[SP], r[x]);
-                }
-            break;
-        case PULLM:
-            for (int x = A14; x >= 0; x--)
-                if ((s->a >> x) & 1) {
-                    r[x] = rd_long(c, r[SP]);
-                    r[SP] += 32;
-                }
-            break;
-        case PUSH1:
-            r[SP] -= 32;
-            wr_long(c, r[SP], r[s->r]);
-            break;
-        case PULL1:
-            nz(c, r[s->r] = rd_long(c, r[SP]));
-            r[SP] += 32;
-            break;
-        case SLLR: r[s->r] = gsp_sll(c, r[s->r], r[s->s] & 31); break;
-        case SRLR: r[s->r] = gsp_srl(c, r[s->r], (0u - r[s->s]) & 31); break;  // SRL / SRA Rs: by -Rs
-        case SRAR: r[s->r] = gsp_sra(c, r[s->r], (0u - r[s->s]) & 31); break;
-        case SUBI: r[s->r] = gsp_sub(c, r[s->r], s->a, 0); break;
-        case RL: r[s->r] = gsp_rl(c, r[s->r], s->a & 31); break;
-        case RLR: r[s->r] = gsp_rl(c, r[s->r], r[s->s] & 31); break;
-        case SLA: r[s->r] = gsp_sla(c, r[s->r], s->a & 31); break;
-        case LMO: {  // the leftmost 1 of rs: 31 - its bit (0 and Z for none)
-            const uint32_t t = r[s->s];
-            if (t) {
-                int q = 31;
-                while (!(t >> q)) q--;
-                r[s->r] = 31u - static_cast<uint32_t>(q);
-                c->z = 0;
-            } else {
-                r[s->r] = 0;
-                c->z = 1;
-            }
-            break;
-        }
-        case CALLR:  // kept at its historical opcode number; the generator rejects unbound calls
-            hit(p_call);
-            if (!call_move_routine(c,r[s->r])) return End::Stopped;
-            break;
-        case BUTTON_ACTION:
-            hit(p_call);
-            if (!select_button_action(c, *s)) return End::Stopped;
-            break;
-        case WAIT_ANIMATION: {
-            hit(p_call);
-            hit(p_wait_animation);
-            nz(c, r[A0] = gsp_ld(c, r[A13] + P::CODE_ADDR, 1));
-            const auto result = resume_wait_animation(c);
-            if (!(result ? *result : call_move_routine(c, r[A0]))) return End::Stopped;
-            break;
-        }
-        case CLRC: c->c = 0; break;
-        case SETC: c->c = 1; break;
-        }
+    hit(flow_move);
+    return p.flow(c, addr);
+}
+
+template<class Effect>
+bool with_saved_move_owner(gsp_t *c, Effect effect)
+{
+    auto &r = c->r;
+    const auto owner = r[A13];
+    const auto width = c->fs[1];
+    const auto slot = r[SP] - width;
+    if (width == 32) r[SP] = slot;
+    else save_register(c, owner);
+    const bool ok = effect();
+    if (width == 32 && (!ok || c->fs[1] != 32)) wr_long(c, slot, owner);
+    if (!ok) return false;
+    if (width != 32 || c->fs[1] != 32) r[A13] = restore_register(c);
+    else {
+        r[SP] += 32;
+        set_result_flags(c, r[A13] = owner);
     }
-    publish_leap_height(c, leap_height);
-    return End::Rets;  // (the reader ends every move with a RETS or a jump)
+    return true;
 }
 
 }  // namespace
+
+bool award_round_for_move(gsp_t *c, uint32_t award)
+{
+    auto &r = c->r;
+    const auto a0 = r[A0], a10 = r[A10], sp = r[SP];
+    const auto width = c->fs[1];
+    // The nested award routine still expects the original call depth.
+    r[SP] -= 2 * width;
+    set_result_flags(c, r[A0] = r[A13]);
+    set_result_flags(c, r[A10] = award);
+    hit(p_call);
+    if (!call_cpp<add_round_icons>(c)) {
+        gsp_wr(c, sp - width, width, a0);
+        gsp_wr(c, sp - 2 * width, width, a10);
+        return false;
+    }
+    r[SP] = sp;
+    const auto saved = [&](uint32_t value) { return c->fe[1] ? gsp_sext(value, width) : gsp_zext(value, width); };
+    set_result_flags(c, r[A10] = saved(a10));
+    set_result_flags(c, r[A0] = saved(a0));
+    return true;
+}
+
+bool announce_move_reversal(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto previous = r[A8], sp = r[SP];
+    const auto width = c->fs[1];
+    const bool guest = reversal_voice_uses_guest(c, r[A13]) || width != 32;
+    // The invalid-wrestler path can run original code and use the saved word.
+    if (guest) save_register(c, previous);
+    else r[SP] -= width;
+    set_result_flags(c, r[A8] = r[A13]);
+    hit(p_call);
+    const bool announced = announce_hold_reversal(c);
+    if (announced) hit(p_call);
+    if (!announced || !call_cpp<show_hold_reversal>(c)) {
+        if (!guest) wr_long(c, sp - width, previous);
+        return false;
+    }
+    if (guest) r[A8] = restore_register(c);
+    else {
+        r[SP] = sp;
+        set_result_flags(c, r[A8] = previous);
+    }
+    return true;
+}
+
+bool attach_move_puppet(gsp_t *c)
+{
+    return with_saved_move_owner(c, [&] {
+        auto &r = c->r;
+        r[A10] = r[A13];
+        set_result_flags(c, r[A13] = r[A14]);
+        hit(p_call);
+        return call_cpp<react_puppet_even_if_dead>(c);
+    });
+}
+
+bool restart_move_hit_animation(gsp_t *c, uint32_t scripts)
+{
+    return with_saved_move_owner(c, [&] {
+        auto &r = c->r;
+        r[A13] = gsp_ld(c, r[A13] + P::WHOIHIT, 1);
+        r[A1] = rd_word(c, r[A13] + P::WRESTLERNUM);
+        set_result_flags(c, r[A1]);
+        const auto index = gsp_sll(c, r[A1], 5);
+        set_result_flags(c, r[A0] = gsp_ld(c, gsp_add(c, index, scripts, 0), 1));
+        hit(p_call);
+        return call_cpp<change_anim1a>(c);
+    });
+}
+
+void check_move_link_health(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto a10 = r[A10], owner = r[A13], sp = r[SP];
+    r[SP] -= 64;
+    r[A10] = owner;
+    set_result_flags(c, r[A13] = gsp_ld(c, r[A2], 1));
+    hit(p_call);
+    { const Frame f(c); get_health(c); }
+    r[A13] = owner;
+    r[A10] = a10;
+    r[SP] = sp;
+}
 
 // The routine at `addr` (a chain, a move, or the original's code), entered as the original enters it: its return
 // address in place, the C++ at its level. False if the machine stopped.

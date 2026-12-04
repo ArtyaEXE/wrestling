@@ -23,7 +23,7 @@ def git(*args):
     return run(['git',*args],cwd=ROOT,capture_output=True,text=True).stdout.strip()
 
 
-def audit(folder, out, check_only=False, count_remaining=False):
+def audit(folder, out, check_only=False, count_remaining=False, static_only=False):
     env=environment()
     folder.mkdir(parents=True,exist_ok=True)
     report=dict(schema=1,revision=git('rev-parse','HEAD'),game_tree=git('rev-parse','HEAD:engine/src'),
@@ -33,10 +33,14 @@ def audit(folder, out, check_only=False, count_remaining=False):
                           'possible':'statically present with potential reachability',
                           'excluded':'object or code excluded by the recorded evidence',
                           'unknown':'missing parse, target or classification'},
-                gaps=[],scenarios={},moves=[],witnesses=[],original_indirect=[])
-    with tempfile.TemporaryDirectory(prefix='route-evidence-',dir=folder) as tmp:
-        build(folder,Path(tmp),env)
-        obs=evidence.scenarios(Path(tmp),report)
+                gaps=[],scenarios={},moves=[],witnesses=[],original_indirect=[],runtime_evidence=not static_only)
+    if static_only:
+        build(folder, None, env)
+        obs = dict(reference={}, player={}, commands={})
+    else:
+        with tempfile.TemporaryDirectory(prefix='route-evidence-',dir=folder) as tmp:
+            build(folder,Path(tmp),env)
+            obs=evidence.scenarios(Path(tmp),report)
     game,archive,cpu,step_table=link_map(folder,'wwf_game')
     ref,ref_archive,ref_cpu,_=link_map(folder,'wwf_engine')
     report['binary_cpu']=[dict(symbol=s,status='confirmed',location='wwf_game.map',evidence='linked symbol in matched PE map')
@@ -60,7 +64,8 @@ def audit(folder, out, check_only=False, count_remaining=False):
     report['gaps'].extend(dict(location=p,reason=r) for p,r in [
         ('C++ indirect targets','unknown typed call sites and dependent pattern mapping gaps are tracked separately'),
         ('original indirect transfers','rebuilt original target sets; original block visits do not prove native sites'),
-        ('runtime coverage','28 matched cold starts; loading snapshots and unvisited state/input combinations require independent roots'),
+        ('runtime coverage', 'static audit skipped the paired gameplay routes' if static_only else
+         '28 matched cold starts; loading snapshots and unvisited state/input combinations require independent roots'),
         ('external data','runtime ROM/script operands and save data can supply addresses outside statically typed C++ tables')])
     for g in report['gaps']: g['status']='unknown'
     for rule,pattern in list(report['move_rules'].items()):
@@ -72,6 +77,8 @@ def audit(folder, out, check_only=False, count_remaining=False):
     report['tests']=tests(folder,env,report)
     if count_remaining:
         print(json.dumps(remaining.summary(remaining.count(report)), indent=2))
+    if static_only:
+        print('Static audit checked the linked build without running the paired gameplay routes.')
     if check_only:
         counts=report['cpp_indirect_summary']
         print(f"C++ indirect calls: {counts['unknown_call_sites']} unresolved sites, "
@@ -95,5 +102,6 @@ if __name__=='__main__':
     parser.add_argument('--out',type=Path,default=ROOT/'build/autonomy-report')
     parser.add_argument('--check-only', action='store_true', help='validate without writing report files')
     parser.add_argument('--remaining', action='store_true', help='print a count of the remaining acceptance items')
+    parser.add_argument('--static-only', action='store_true', help='check the linked build and proofs without replaying the paired routes')
     args=parser.parse_args()
-    audit(args.build.resolve(),args.out.resolve(),args.check_only,args.remaining)
+    audit(args.build.resolve(),args.out.resolve(),args.check_only,args.remaining,args.static_only)

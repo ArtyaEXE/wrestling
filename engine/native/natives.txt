@@ -1573,6 +1573,8 @@ STRCNRMO_2
 STRLNRMO_1
 scrn_scaleout
 DISPLAY::__blk271.lp.wake
+__blk271#initcode
+scrn_scale
 LINES_VERT
 DISPLAY_VERT_LINE
 MOVE_LINE_VERT
@@ -1839,6 +1841,12 @@ ATTRACT::NEXT_HINT.after_open_screen_line
 ATTRACT::NEXT_HINT.wake
 ATTRACT::NEXT_HINT.after_wait_on_butn
 dan_test
+show_operatormsg
+ATTRACT::__blk52#msg.after_dan_test
+ATTRACT::__blk52.nxt.wake
+ATTRACT::__blk52#nxt.after_wait_on_butn
+ATTRACT::__blk52#nxt.after_scrn_scaleout
+ATTRACT::__blk52#nxt.after_wipeout
 ATTRACT::dan_test.after_wipeout
 ATTRACT::dan_test.wake1
 ATTRACT::dan_test.wake2

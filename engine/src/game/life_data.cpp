@@ -205,6 +205,8 @@ bool start_combo_flash(gsp_t *c)
     return create(c, eq::game::SOUND_PID, combo.sound);
 }
 
+}
+
 bool flash_player_meter(gsp_t *c)
 {
     auto &r = c->r;
@@ -213,7 +215,6 @@ bool flash_player_meter(gsp_t *c)
     r[A1] = rd_word(c, r[A0] + eq::plyr::PLYR_SIDE);
     get_meter_sprite(c);
     return start_combo_flash(c);
-}
 }
 
 void bind_combo_counter(const Symbols &s)

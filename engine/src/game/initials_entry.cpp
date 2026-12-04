@@ -278,7 +278,10 @@ bool score(gsp_t *c, Screen screen, unsigned side)
     wr_long(c, a.palette, a.colors[side]);
     wr_word(c, a.y, 16);
     wr_word(c, a.x, side ? 270 : 35);
-    if (!call_cpp<unpack_decimal>(c, {{A0, rd_long(c, a.timers + side * 32)}}) || !call_cpp<tenths_to_text>(c)) return false;
+    const auto packed = rd_long(c, a.timers + side * 32);
+    if (packed) c->c = 0;
+    set_result_flags(c, c->r[A0] = unpack_decimal(packed, c->fs[1]));
+    if (!call_cpp<tenths_to_text>(c)) return false;
     wr_word(c, a.ignore_width, 0);
     wr_word(c, a.spacing, 0);
     if (!print_left(c, a.buffer)) return false;

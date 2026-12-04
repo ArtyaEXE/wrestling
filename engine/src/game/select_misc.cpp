@@ -48,10 +48,9 @@ bool match_time(gsp_t *c)
     r[A5] = rd_word(c, a.match_time + 0x20) & 0xFFFF;
     r[A0] = 100;
     r[A5] = gsp_srl(c, r[A5] * 100, 16);
-    r[A0] = r[A5];
-    if (!call_cpp<pack_decimal>(c)) return false;
-    r[A0] |= r[A4];
-    if (!call_cpp<unpack_decimal>(c)) return false;
+    const auto packed = pack_decimal(r[A5]) | r[A4];
+    c->c = 0;
+    set_result_flags(c, r[A0] = unpack_decimal(packed, c->fs[1]));
     r[A14] = rd_word(c, a.start_time);
     r[A1] = gsp_sub(c, rd_word(c, a.end_time), r[A14], 0);
     r[A14] = (100 << 8) / 55;
@@ -105,7 +104,8 @@ bool store_total_match_time(gsp_t *c)
         native::hit(time_slow);
         r[A1] = 0xFFFFFFFFu;
     } else {
-        if (!call_cpp<pack_decimal>(c)) return false;
+        c->c = 0;
+        set_result_flags(c, r[A0] = pack_decimal(r[A0]));
         r[A1] = r[A0];
     }
     store_time(c);

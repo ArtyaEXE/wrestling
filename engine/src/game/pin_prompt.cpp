@@ -143,7 +143,7 @@ int slide(gsp_t *c, bool enter)
             native::hit(cleared);
             for (auto offset : {0u,32u}) {
                 const auto object = observed(c, rd_long(c, pair + offset));
-                if (!call_cpp<remove_foreground_object>(c, {{A0,object}})) return 1;
+                if (!remove_foreground_object(c, object)) return 1;
             }
             return die(c, prompt.die);
         }

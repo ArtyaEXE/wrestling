@@ -733,20 +733,47 @@ bool try_restart_process(gsp_t *c, uint32_t slot, uint32_t id, uint32_t wake, co
     return true;
 }
 
-void remove_processes_by_id(gsp_t *c, uint32_t parent, uint32_t id)
+namespace {
+void recycle_process_slot(gsp_t *c, uint32_t link, uint32_t slot)
+{
+    wr_long(c, link, rd_long(c, slot));
+    const auto free_list = slot >= lists.special_start ? lists.special_free : lists.free;
+    wr_long(c, slot, rd_long(c, free_list));
+    wr_long(c, free_list, slot);
+}
+}
+
+bool remove_process_slot(gsp_t *c, uint32_t parent, uint32_t target, uint32_t caller)
+{
+    native::hit(kill_one);
+    if (parent == target) return true;
+    auto link = lists.active;
+    while (const auto slot = rd_long(c, link)) {
+        if (slot == target) {
+            recycle_process_slot(c, link, slot);
+            return true;
+        }
+        link = slot;
+    }
+    native::hit(kill_absent);
+    gsp_push(c, caller);
+    if (!report_error(c, lists.error, 6)) return false;
+    gsp_pop(c);
+    return true;
+}
+
+void remove_processes_by_id(gsp_t *c, uint32_t parent, uint32_t id, ProtectedProcesses protected_processes)
 {
     native::hit(kill_class);
+    if (protected_processes == ProtectedProcesses::include) id = gsp_sext(id, c->fs[0]);
     auto link = lists.active;
     while (const auto slot = rd_long(c, link)) {
         const auto candidate = rd_word(c, slot + P::PROCID);
-        if (static_cast<int32_t>(candidate) < 0) {
+        if (protected_processes == ProtectedProcesses::keep && static_cast<int32_t>(candidate) < 0) {
             native::hit(protected_pid);
         } else if (candidate == id) {
             if (slot != parent) {
-                wr_long(c, link, rd_long(c, slot));
-                const auto free_list = slot >= lists.special_start ? lists.special_free : lists.free;
-                wr_long(c, slot, rd_long(c, free_list));
-                wr_long(c, free_list, slot);
+                recycle_process_slot(c, link, slot);
                 continue;
             }
             native::hit(keep_self);

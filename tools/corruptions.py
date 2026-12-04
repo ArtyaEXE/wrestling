@@ -2603,7 +2603,7 @@ CORR = {
         ('decimal unpack carry', 'factor *= 10;\n        c->c = 0;', 'factor *= 10;\n        c->c = 1;'),
         ('decimal zero carry', 'uint32_t value = 0, factor = 1;', 'uint32_t value = 0, factor = 1;\n    c->c = 0;'),
     ],
-    'engine/src/game/match_announcement.cpp': [
+    'engine/src/machine/reference_match_announcement.cpp': [
         ('announcement status', 'if (!r[A0]) {', 'if (r[A0]) {'),
         ('announcement clear list', 'i<39', 'i<38'),
         ('announcement plate width', '0x252,0x3e,match.plate', '0x251,0x3e,match.plate'),
@@ -2621,11 +2621,11 @@ CORR = {
         ('announcement exit target', '200u : 0xfeb0u', '200u : 0xfeb1u'),
         ('announcement skip rounds', 'skip = eight_on_one(c)', 'skip = final_ladder_match(c)'),
         ('announcement protected watcher', 'call_cpp<remove_including_protected>', 'call_cpp<remove_process_class>'),
-        ('announcement button wait', 'r[A10] = 80;', 'r[A10] = 79;'),
+        ('announcement button wait', 'start_attract_button_wait(c, match.wait_return, 80)', 'start_attract_button_wait(c, match.wait_return, 79)'),
         ('announcement cleanup id', 'delete_objects_by_id(c,caption_id)', 'delete_objects_by_id(c,text_id)'),
         ('announcement start time', 'wr_long(c,match.start_time,r[A14])', 'wr_long(c,match.start_time,r[A14]+1)'),
     ],
-    'engine/src/game/match_title.cpp': [
+    'engine/src/machine/reference_match_title.cpp': [
         ('round display match number', 'number >= 1 && number <= 3 ? number-1 : 3', 'number >= 1 && number <= 2 ? number-1 : 3'),
         ('round display digit', 'round_display.digits[index]', 'round_display.digits[(index+1)%4]'),
         ('round display sprite x', 'r[A0] = 200u << 16', 'r[A0] = 199u << 16'),

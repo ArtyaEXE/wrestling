@@ -166,6 +166,127 @@ bool check_scene(bool reference, bool reverse, bool match)
     }
     return true;
 }
+
+struct IntroRoute {
+    const char *name;
+    bool match;
+    unsigned number, press, belt;
+    bool final = false;
+};
+
+bool check_intro(const IntroRoute &route, bool reference, bool reverse)
+{
+    using namespace eq::mproc;
+    screen_bench::Process run;
+    if (!run.init(!reference, true) || !run.restore(route.match ? "announce_match" : "DO_ROUNDS")) return false;
+    const auto halt = run.sym("HALT"), start = run.sym("round_start_time"), clock = run.sym("PCNT");
+    const auto enter = run.sym(route.match ? "LIFEBAR::__blk375.onscr_loop.wake" : "LIFEBAR::LOOP_ROUNDS_ON.wake");
+    const auto exit = run.sym(route.match ? "LIFEBAR::__blk375.offscr_loop.wake" : "LIFEBAR::LOOP_ROUNDS_OFF.wake");
+    const auto bell_wake = run.sym("DCSSOUND::ring_bell.wake1");
+    const auto round_wake = run.sym("LIFEBAR::LOOP_ROUNDS_ON.wake");
+    const auto active = run.sym("ACTIVE");
+    if (!halt || !start || !clock || !enter || !exit || !bell_wake || !round_wake || !active) return false;
+
+    // Keep the ladder's display and allocators, and run only the introduction and its children.
+    run.core.poke32(active, run.parent);
+    run.core.poke32(run.parent, route.match ? run.other : 0);
+    if (route.match) {
+        run.core.poke32(run.other, 0);
+        run.word(run.other + PROCID, eq::game::PU_CHECK_PID);
+        run.word(run.other + PTIME, 300);
+        run.word(run.sym("PSTATUS"), 1);
+    }
+    run.word(halt, 1);
+    run.word(run.sym(route.match ? "match_cnt" : "current_round"), route.number);
+    run.word(run.sym("belt_type"), route.belt);
+    if (route.final)
+        run.core.poke32(run.sym("CURRENT_LADDER"), run.sym("LADDER") + (eq::progress_asm::FINAL_BATTLE - 1) * 32);
+
+    const auto initial_clock = run.core.frame_count();
+    const std::string name = std::string("intro_") + route.name;
+    const bool record = reference && !reverse;
+    std::fstream stream(name + ".trace", std::ios::binary | (record ? std::ios::out : std::ios::in));
+    if (!stream) return false;
+    constexpr unsigned frames = 152;
+    using Sample = std::array<uint64_t, 9>;
+    bool rang = false, showed_round = false;
+    unsigned released = 0;
+    auto tick = [&](unsigned frame) {
+        ArcadeInput input{};
+        if (route.press && frame >= route.press && frame < route.press + 5) input.player[0] = BTN_PUNCH;
+        if (!run.core.step(input) || (!reference && run.core.used_virtual_cpu())) return false;
+        uint32_t wake = 0;
+        for (auto slot = run.core.peek32(active); slot; slot = run.core.peek32(slot)) {
+            const auto current_wake = run.core.peek32(slot + PWAKE);
+            if (slot == run.parent) wake = current_wake;
+            if (current_wake == bell_wake) rang = true;
+            if (current_wake == round_wake) showed_round = true;
+        }
+        const auto held = run.word(halt);
+        const auto started = run.core.peek32(start);
+        if (route.match && !held && !released) {
+            const auto time = run.core.peek32(clock);
+            if (started != time && started != time - 1) return false;
+            released = frame;
+        }
+        const bool is_sliding = wake == enter || wake == exit;
+        const Sample observed{run.core.game_hash(), wake, held, started,
+            is_sliding ? run.core.peek32(run.parent + PA8) : 0,
+            is_sliding ? run.core.peek32(run.parent + PA9) : 0,
+            is_sliding ? run.core.peek32(run.parent + PA10) : 0,
+            is_sliding ? run.core.peek32(run.parent + PA11) : 0,
+            is_sliding ? run.core.peek32(run.parent + PSPTR) : 0};
+        if (record) return sample(stream, observed, true);
+        Sample expected{};
+        if (!stream.read(reinterpret_cast<char *>(expected.data()), sizeof(expected))) return false;
+        if (expected == observed) return true;
+        std::fprintf(stderr, "%s frame %u at %08x\n", name.c_str(), frame, wake);
+        for (size_t i = 0; i < observed.size(); ++i)
+            if (observed[i] != expected[i]) std::fprintf(stderr, "  field %zu: %llx != %llx\n", i,
+                static_cast<unsigned long long>(observed[i]), static_cast<unsigned long long>(expected[i]));
+        return false;
+    };
+
+    const auto state_name = [&](bool original, const char *phase) {
+        return name + (original ? "_original_" : "_native_") + phase + ".state";
+    };
+    const char *phases[] = {"enter", "exit"};
+    if (!reverse) {
+        bool saved[2]{};
+        for (unsigned frame = 1; frame <= frames; ++frame) {
+            if (!tick(frame)) return false;
+            const auto wake = run.core.peek32(run.parent + PWAKE);
+            for (unsigned phase = 0; phase < 2; ++phase) {
+                if (saved[phase] || wake != (phase ? exit : enter)) continue;
+                if (run.core.peek32(run.parent + PA10) != 12) continue;
+                if (!run.core.save_state(state_name(reference, phases[phase]))) return false;
+                saved[phase] = true;
+            }
+        }
+        const bool expect_round = !route.final || !route.belt;
+        const bool match_complete = run.core.peek32(start) && released && rang && showed_round == expect_round &&
+                                    (!route.press || released < 120);
+        if (!saved[0] || !saved[1] || (route.match && !match_complete)) {
+            std::fprintf(stderr, "%s checkpoints enter=%d exit=%d round=%d bell=%d release=%u\n",
+                         name.c_str(), saved[0], saved[1], showed_round, rang, released);
+            return false;
+        }
+        if (reference) return true;
+    }
+
+    for (const auto *phase : phases) {
+        if (!run.core.load_state(state_name(!reverse, phase))) return false;
+        released = run.word(halt) ? 0 : 1;
+        const auto saved_frame = static_cast<unsigned>(run.core.frame_count() - initial_clock);
+        if (!saved_frame || saved_frame >= frames) return false;
+        stream.seekg(std::streamoff(saved_frame) * sizeof(Sample));
+        for (unsigned frame = saved_frame + 1; frame <= frames; ++frame) if (!tick(frame)) {
+            std::fprintf(stderr, "restored phase %s saved at %u\n", phase, saved_frame);
+            return false;
+        }
+    }
+    return true;
+}
 } // namespace
 
 bool check_standalone_button_wait(bool reference, bool reverse)
@@ -179,5 +300,17 @@ bool check_standalone_button_wait(bool reference, bool reverse)
         }
     }
     if (reference && reverse) std::puts("Both builds resumed the score and match waits through presses and timeouts");
+    const IntroRoute intros[] = {{"round_one", false, 1, 0, 0}, {"round_four", false, 4, 26, 0},
+        {"match_nine", true, 9, 0, 0}, {"match_101", true, 101, 38, 0}, {"match_110", true, 110, 38, 0, true},
+        {"match_999_world", true, 1000, 0, 1, true}};
+    for (const auto &route : intros) {
+        if (!check_intro(route, reference, reverse)) {
+            std::fprintf(stderr, "%s introduction failed (%s%s)\n", route.name,
+                         reference ? "reference" : "standalone", reverse ? " restoring" : "");
+            return false;
+        }
+    }
+    if (reference && reverse)
+        std::puts("Six introductions matched frame state and sound, with entering and exiting snapshots restored both ways");
     return true;
 }

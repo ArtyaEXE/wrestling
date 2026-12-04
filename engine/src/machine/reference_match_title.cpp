@@ -6,6 +6,9 @@
 #include "xlat/eq.h"
 
 namespace wwf::game {
+bool create_title_sprite(gsp_t *c);
+bool register_match_announcement(const SymbolLookup &sym, std::string &error);
+
 namespace {
 struct { uint32_t objects, red, white, sleep, die, start_wake, red_wake, white_wake; } title;
 struct {

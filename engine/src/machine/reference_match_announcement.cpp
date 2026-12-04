@@ -11,6 +11,8 @@
 #include <algorithm>
 
 namespace wwf::game {
+bool create_title_sprite(gsp_t *c);
+
 namespace {
 namespace D = eq::display;
 namespace G = eq::game;

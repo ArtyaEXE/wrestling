@@ -49,7 +49,10 @@ std::optional<uint32_t> spawn_process(gsp_t *c, uint32_t parent, uint32_t id, ui
 std::optional<uint32_t> create_child_with_diagnostics(gsp_t *c, uint32_t parent, uint32_t id, uint32_t wake,
                                                       const ProcessLocals &locals, unsigned saved_slots);
 bool try_restart_process(gsp_t *c, uint32_t slot, uint32_t id, uint32_t wake, const ProcessLocals &locals);
-void remove_processes_by_id(gsp_t *c, uint32_t parent, uint32_t id);
+enum class ProtectedProcesses { keep, include };
+void remove_processes_by_id(gsp_t *c, uint32_t parent, uint32_t id,
+                            ProtectedProcesses protected_processes = ProtectedProcesses::keep);
+bool remove_process_slot(gsp_t *c, uint32_t parent, uint32_t target, uint32_t caller);
 void continue_after_task_yield(gsp_t *c);
 bool owns_process_frame(gsp_t *c);
 void resume_frame_queue(gsp_t *c);

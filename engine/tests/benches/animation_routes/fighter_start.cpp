@@ -1,8 +1,67 @@
 #include "../machine_compare.h"
 #include "../process_pool.h"
 #include <string_view>
+#include <vector>
 
 namespace wwf::game { bool register_anim(const SymbolLookup &, std::string &); }
+
+namespace {
+using namespace wwf;
+using namespace game;
+
+int check_impact_tables(machine::Machine &reference, machine::Machine &native,
+                        const std::vector<uint8_t> &initial_ram, uint32_t fighter, uint32_t held)
+{
+    namespace P = eq::plyr;
+    const auto script = reference.symbol("OBJSTR");
+    unsigned cases = 0;
+    for (const auto *name : {"fall_back_tbl", "hitonground_tbl"}) {
+        const auto table = reference.symbol(name);
+        const auto offset = (table - machine::kRomBase) / 8;
+        constexpr unsigned rows = eq::sound_h::W_LUGER + 1;
+        if (!script || !table || offset + 4 * rows > native.rom.size()) return 2;
+        std::fill_n(native.rom.begin() + offset, 4 * rows, 0);
+        for (bool slave : {false, true}) for (unsigned number = 0; number < rows; ++number) {
+            if (!slave && number == eq::sound_h::W_ADAM) continue;
+            for (auto *m : {&reference, &native}) {
+                gsp_native_clear();
+                m->ram = initial_ram;
+                gsp_ram = m->ram.data();
+                auto &c = m->cpu;
+                gsp_set_st(&c, 0x30);
+                for (auto &reg : c.r) reg = 0;
+                c.r[SP] = eq::sys::STCKST;
+                c.r[A13] = fighter;
+                c.r[A0] = script;
+                const auto target = slave ? held : fighter;
+                wr_word(&c, target + P::WRESTLERNUM, number);
+                wr_long(&c, fighter + P::ATTACH_PROC, held);
+                wr_long(&c, held + P::ATTACH_PROC, fighter);
+                wr_word(&c, script, slave ? eq::anim::ANI_SLAVEANIM : eq::anim::ANI_CHANGEANIM_TBL);
+                wr_long(&c, script + 16, table);
+                wr_word(&c, script + 48, eq::anim::ANI_END);
+                const auto expected = gsp_rd(&reference.cpu, table + 32 * number, 32);
+                if (m == &reference) {
+                    if (!call(&c, m->symbol("change_anim1a"))) return 2;
+                } else {
+                    std::string error;
+                    if (!register_anim([&](const char *s) { return m->symbol(s); }, error)) return 2;
+                    if (!start_fighter_animation(&c, fighter, script, AnimationStart::restart)) return 1;
+                }
+                if (rd_long(&c, target + P::ANIBASE) != expected) {
+                    std::fprintf(stderr, "%s command %s chose the wrong animation for wrestler %u\n",
+                                 name, slave ? "slave" : "change", number);
+                    return m == &reference ? 2 : 1;
+                }
+            }
+            if (!machine_comparison::same(reference, native)) return 1;
+            ++cases;
+        }
+    }
+    std::printf("%u animation commands selected the original impact scripts with the ROM tables erased\n", cases);
+    return 0;
+}
+}
 
 int check_fighter_start()
 {
@@ -105,5 +164,5 @@ int check_fighter_start()
         }
     }
     std::printf("%u fighter animation starts matched with independent target and script arguments\n", cases);
-    return 0;
+    return check_impact_tables(reference, native, initial_ram, fighter, caller);
 }

@@ -10,6 +10,11 @@ bool attach_strike_puppet(gsp_t *c, StrikeActors actors);
 bool react_puppet_even_if_dead(gsp_t *c);
 bool react_ontbukl(gsp_t *c, StrikeActors actors);
 
+enum class ImpactAnimation { fall_back, hit_on_ground };
+void bind_impact_animations(const Symbols &s);
+uint32_t impact_animation(uint32_t wrestler, ImpactAnimation impact);
+uint32_t fighter_impact_animation(gsp_t *c, uint32_t fighter, ImpactAnimation impact);
+
 struct ProjectileContact {
     uint32_t projectile;
     uint32_t wrestler;

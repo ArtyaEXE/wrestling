@@ -25,6 +25,8 @@ HOST_ARRAYS = {
     'engine/src/game/confine.cpp': {'lines'},
     # Constant integer damage rows. The parity benches erase the corresponding ROM data.
     'engine/src/game/damage_rules.h': {'kStrikeDamage', 'kMatchDamageScale'},
+    # Script references bound by name for each wrestler, compared against the erased ROM tables.
+    'engine/src/game/reactions.cpp': {'impact_animations'},
     # Typed input sequences and their C++ callbacks. Their wake addresses are
     # tracked separately by the callback and process-continuation analysis.
     'engine/src/game/charge_moves.cpp': {'entries'},

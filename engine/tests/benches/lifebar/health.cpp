@@ -1,7 +1,10 @@
 #include "../machine_compare.h"
 #include "game/lifebar.h"
 #include "game/damage_rules.h"
+#include "game/reactions.h"
 #include "xlat/eq.h"
+#include <array>
+#include <optional>
 #include <vector>
 
 namespace wwf::game {
@@ -15,6 +18,15 @@ namespace P = eq::plyr;
 namespace L = eq::lifebar_asm;
 namespace M = eq::mproc;
 
+using Diagnostic = std::array<uint32_t, 3>;
+std::vector<Diagnostic> *observed_errors;
+
+int observe_health_error(gsp_t *c)
+{
+    observed_errors->push_back({c->r[A1], c->r[A2], c->r[SP]});
+    return 0;
+}
+
 struct Hit {
     unsigned player = 0, status = 1, drones = 1, meter = 64, speed = 0x10000;
     int delta = -24, velocity = 0, direction = 1;
@@ -23,6 +35,7 @@ struct Hit {
     bool dead_animation = false, counted = false, counter = true, free = true, full_queue = false;
     unsigned remaining = 3, attacker = 1;
     bool preserve_velocity = false, gap_in_roster = false;
+    std::optional<unsigned> wrestler;
 };
 
 std::vector<Hit> cases()
@@ -99,12 +112,27 @@ std::vector<Hit> cases()
         h.drone_target = drone;
         all.push_back(h);
     }
-    // The released fall scripts clear X velocity. Use a one-command script in the spare
-    // wrestler slot to drive the comparison immediately below, at and above its limit.
+    for (unsigned wrestler = 0; wrestler <= eq::sound_h::W_LUGER; ++wrestler) {
+        if (wrestler == eq::sound_h::W_ADAM) continue;
+        for (bool grounded : {false, true}) for (unsigned player : {0u, 1u}) {
+            Hit h;
+            h.player = player;
+            h.rumble = player == 1;
+            h.wrestler = wrestler;
+            h.mode = grounded ? P::MODE_ONGROUND : P::MODE_NORMAL;
+            h.meter = 10;
+            h.delta = -100;
+            h.attack = 0;
+            all.push_back(h);
+        }
+    }
+    // The released fall scripts clear X velocity. End the chosen script immediately to test
+    // the rebound just below, at and above the limit, leaving the selection tables intact.
     for (int offset : {-1, 0, 1}) {
         Hit h;
         h.meter = 10; h.delta = -60; h.attack = 0; h.direction = -1;
         h.velocity = (2 << 16) + offset; h.preserve_velocity = true;
+        h.wrestler = eq::sound_h::W_LUGER;
         all.push_back(h);
     }
     return all;
@@ -135,7 +163,7 @@ void setup(machine::Machine &m, const Hit &h)
         wr_long(&c, players + i * 32, occupied || i == h.player ? w : 0);
         wr_long(&c, w, 0);
         wr_word(&c, w + P::PLYRNUM, i);
-        wr_word(&c, w + P::WRESTLERNUM, (i + 2) % 7);
+        wr_word(&c, w + P::WRESTLERNUM, i == h.player ? h.wrestler.value_or((i + 2) % 7) : (i + 2) % 7);
         wr_word(&c, w + P::PLYRMODE, h.mode);
         wr_word(&c, w + P::PLYR_SIDE, i == target || (h.teammate && i == 2) || (h.same_side && i == hitter_num) ? 0 : 1);
         wr_word(&c, w + P::PLYR_TYPE, h.drone_target ? P::PTYPE_DRONE : P::PTYPE_PLAYER);
@@ -153,11 +181,9 @@ void setup(machine::Machine &m, const Hit &h)
         wr_word(&c, life + i * L::PLT_SIZE + L::PLT_LIFE, i == target ? h.meter : 99);
     }
     if (h.preserve_velocity) {
-        const auto script = sym("PRCSTR") + 4 * M::PRCSIZ;
-        wr_word(&c, script, eq::anim::ANI_END);
-        wr_word(&c, proc(target) + P::WRESTLERNUM, 7);
-        const auto slot = (sym("fallbacks_t") + 7 * 32 - machine::kRomBase) / 8;
-        for (unsigned i = 0; i < 4; ++i) m.rom.at(slot + i) = uint8_t(script >> (8 * i));
+        const auto slot = (sym("lex_fall_back_anim") - machine::kRomBase) / 8;
+        m.rom.at(slot) = uint8_t(eq::anim::ANI_END & 0xffu);
+        m.rom.at(slot + 1) = uint8_t(eq::anim::ANI_END >> 8);
     }
     wr_word(&c, sym("royal_rumble"), h.rumble); wr_word(&c, sym("buddy_mode_on"), h.buddy);
     wr_word(&c, sym("PSTATUS"), h.status); wr_word(&c, sym("DAM_MULT"), h.multiplier);
@@ -188,22 +214,33 @@ int check_health()
         }
     }
     for (auto *m : {&b, &direct}) std::fill_n(m->rom.begin() + (table - machine::kRomBase) / 8, bytes, 0);
-    unsigned number = 0, deaths = 0, written = 0, stack_checks = 0;
+    for (const char *name : {"fallbacks_t", "convulse_t"}) {
+        const auto address = a.symbol(name);
+        const auto offset = (address - machine::kRomBase) / 8;
+        constexpr unsigned animation_bytes = 4 * (eq::sound_h::W_LUGER + 1);
+        if (!address || offset + animation_bytes > a.rom.size()) return 2;
+        for (auto *m : {&b, &direct}) std::fill_n(m->rom.begin() + offset, animation_bytes, 0);
+    }
+    unsigned number = 0, deaths = 0, written = 0, stack_checks = 0, warning_errors = 0;
     for (const auto &h : cases()) {
         std::vector<int> ports[3];
+        std::vector<Diagnostic> errors[3];
         for (auto *m : {&a, &b, &direct}) {
             if (!m->load_state("ladder.state")) return 2;
             gsp_native_clear();
             gsp_ram = m->ram.data();
             setup(*m, h);
             auto sym = [&](const char *n) { return m->symbol(n); };
-            m->user = &ports[m == &a ? 0 : m == &b ? 1 : 2];
+            const unsigned backend = m == &a ? 0 : m == &b ? 1 : 2;
+            m->user = &ports[backend];
             m->sound_byte = [](void *u, int byte) { static_cast<std::vector<int> *>(u)->push_back(byte); };
             if (m != &a && (!register_anim(sym,error) || !register_health_adjustment(sym,error))) return 2;
+            observed_errors = &errors[backend];
+            if (!gsp_native_register(sym("ERRORLOG"), 1, observe_health_error, "health diagnostic")) return 2;
             const auto entry = sym("adjust_health");
             auto &cpu = m->cpu;
             const auto stack = cpu.r[SP];
-            // Distinct sentinels catch a write followed by a balanced pop on the common damage path.
+            // Distinct sentinels catch a write followed by a balanced pop, even on warnings and deaths.
             for (unsigned i = 1; i <= 8; ++i) wr_long(&cpu, stack - 32 * i, 0xdead6000 + i);
             bool ok;
             if (m == &direct) {
@@ -220,19 +257,21 @@ int check_health()
                 return m == &a ? 2 : 1;
             }
             if (m == &b && !gsp_native_find(entry)->calls) return 2;
-            if (m == &direct && h.meter > 30 && h.delta < 0) {
-                const auto meter = h.rumble && h.player == 1 ? 0 : h.player;
-                const auto after = rd_word(&cpu, sym("life_data") + meter * L::PLT_SIZE + L::PLT_LIFE);
-                if (after > 30 && after < h.meter) {
-                    ++stack_checks;
-                    for (unsigned i = 1; i <= 8; ++i)
-                        if (rd_long(&cpu, stack - 32 * i) != 0xdead6000 + i) {
-                            std::fprintf(stderr, "direct damage wrote stack slot %u in case %u\n", i, number);
-                            return 1;
-                        }
-                }
+            if (m == &direct) {
+                ++stack_checks;
+                for (unsigned i = 1; i <= 8; ++i)
+                    if (rd_long(&cpu, stack - 32 * i) != 0xdead6000 + i) {
+                        std::fprintf(stderr, "direct damage wrote stack slot %u in case %u\n", i, number);
+                        return 1;
+                    }
             }
         }
+        if (errors[0] != errors[1] || errors[0] != errors[2]) {
+            std::fprintf(stderr, "health case %u reported a different diagnostic caller, error code or depth\n", number);
+            return 1;
+        }
+        warning_errors += unsigned(std::count_if(errors[0].begin(), errors[0].end(),
+                                                [](const Diagnostic &d) { return d[1] == 4; }));
         if (!machine_comparison::same(a,b) || !machine_comparison::same(a,direct) ||
             ports[0] != ports[1] || ports[0] != ports[2] || a.cmos != b.cmos || a.cmos != direct.cmos ||
             a.fb != b.fb || a.fb != direct.fb) {
@@ -244,8 +283,9 @@ int check_health()
         written += unsigned(ports[0].size());
         ++number;
     }
-    std::printf("%u health adjustments matched with the candidate ROM match factors erased, including %u deaths and "
+    std::printf("%u health adjustments matched with the candidate ROM match factors and death animations erased, including %u deaths and "
                 "%u sound-board writes\n", number, deaths, written);
-    std::printf("direct C++ entry matched all %u cases, %u nonfatal hits left all eight stack slots intact\n", number, stack_checks);
-    return deaths && written && stack_checks ? 0 : 2;
+    std::printf("direct C++ entry left all eight health frame slots intact in %u cases\n", stack_checks);
+    std::printf("Diagnostic caller, error code and depth matched for %u exhausted warning allocations\n", warning_errors);
+    return deaths && written && stack_checks && warning_errors ? 0 : 2;
 }

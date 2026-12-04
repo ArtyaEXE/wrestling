@@ -6,6 +6,7 @@
 #include "game/damage_rules.h"
 #include "game/ladder_match.h"
 #include "game/mproc.h"
+#include "game/reactions.h"
 #include "xlat/eq.h"
 #include <algorithm>
 
@@ -15,7 +16,7 @@ namespace P = eq::plyr;
 namespace L = eq::lifebar_asm;
 struct {
     uint32_t meters, roster, rumble, multiplier, buddy, status, speed, clock, actual;
-    uint32_t flash, remaining, counter, convulsions, falls;
+    uint32_t flash, remaining, counter;
 } health;
 native::Probe shared("adjust_health: shared meter"), friendly("adjust_health: teammate damage"),
     combo_hit("adjust_health: combo damage"), amplified("adjust_health: damage multiplier"),
@@ -109,14 +110,14 @@ bool can_fall(uint32_t mode)
     }
 }
 
-bool start_death_animation(gsp_t *c, uint32_t fighter, uint32_t row)
+bool start_death_animation(gsp_t *c, uint32_t fighter, ImpactAnimation impact, unsigned caller_slots)
 {
-    const auto script = gsp_ld(c, row, 1);
+    const auto script = fighter_impact_animation(c, fighter, impact);
     c->r[A0] = script;
-    return call_cpp<start_fighter_animation>(c, {}, 1, fighter, script, AnimationStart::restart, nullptr, 0u);
+    return start_fighter_animation(c, fighter, script, AnimationStart::restart, nullptr, caller_slots + 1);
 }
 
-bool finish_death(gsp_t *c, uint32_t player, uint32_t meter)
+bool finish_death(gsp_t *c, uint32_t player, uint32_t meter, unsigned caller_slots)
 {
     auto &r = c->r;
     const auto victim = count_death(c, player);
@@ -127,7 +128,7 @@ bool finish_death(gsp_t *c, uint32_t player, uint32_t meter)
         gsp_st(c, victim + P::I_WILL_DIE, 0, 1);
         return true;
     }
-    if (!call_cpp<play_sound_effect>(c, {{A0, 0x34}})) return false;
+    if (!play_fixed_sound(c, 0x34, caller_slots)) return false;
     gsp_st(c, victim + P::ROLL_POS, 0, 0);
     const auto hitter = gsp_ld(c, victim + P::WHOHITME, 1);
     r[A10] = hitter;
@@ -138,14 +139,13 @@ bool finish_death(gsp_t *c, uint32_t player, uint32_t meter)
         (rd_word(c, victim + P::STATUS_FLAGS) & (1u << P::B_DEAD_ANIM));
     bool set_dead = true;
     if (!skip_animation) {
-        const auto index = rd_word(c, victim + P::WRESTLERNUM) * 32;
         r[A14] = mode;
         if (mode == P::MODE_DEAD || mode == P::MODE_ONGROUND) {
             native::hit(grounded);
-            if (!start_death_animation(c, victim, health.convulsions + index)) return false;
+            if (!start_death_animation(c, victim, ImpactAnimation::hit_on_ground, caller_slots)) return false;
         } else if (can_fall(mode)) {
             native::hit(fall);
-            if (!start_death_animation(c, victim, health.falls + index)) return false;
+            if (!start_death_animation(c, victim, ImpactAnimation::fall_back, caller_slots)) return false;
             const auto velocity = gsp_ld(c, victim + P::OBJ_XVEL, 1);
             r[A2] = velocity;
             if (signed_value(velocity) <= (2 << 16)) {
@@ -182,13 +182,13 @@ void bind_health_adjustment(const Symbols &s)
     bind_process_lists(s);
     bind_process_ptrs(s);
     bind_display_dma(s);
+    bind_impact_animations(s);
     health = {s("life_data"), s("process_ptrs"), s("royal_rumble"), s("DAM_MULT"), s("buddy_mode_on"), s("PSTATUS"),
         s("speed_adjustment"), s("PCNT"), s("__blk314#actual_plyrnum"), s("flash_obj"),
-        s("wrestler_count"), s("wrestler_count_proc"), s("convulse_t"), s("fallbacks_t")};
+        s("wrestler_count"), s("wrestler_count_proc")};
 }
 
 namespace {
-// Danger and death can create processes whose random seed or error record observes the stack.
 std::optional<bool> apply_health(gsp_t *c, uint32_t player, uint32_t attacker, int32_t damage,
                                  bool caller_has_return_slot)
 {
@@ -232,11 +232,9 @@ std::optional<bool> apply_health(gsp_t *c, uint32_t player, uint32_t attacker, i
         }
     }
 
-    // Process creation and death can inspect the guest frame or copy it into a new process.
-    const auto entry_sp = r[SP];
-    if (!caller_has_return_slot) gsp_push(c, kGspBack);
-    gsp_push(c, player);
-    for (int reg : {A3, A4, A5, A8, A10, A13}) gsp_push(c, r[reg]);
+    // Only the diagnostic and legacy animation effects need to observe the historical call depth.
+    const unsigned caller_slots = caller_has_return_slot ? 7 : 8;
+    const auto saved_a3 = r[A3], saved_a4 = r[A4], saved_a5 = r[A5], saved_a8 = r[A8], saved_owner = r[A13];
     r[A4] = previous;
     r[A5] = meter;
     r[A13] = victim;
@@ -244,20 +242,28 @@ std::optional<bool> apply_health(gsp_t *c, uint32_t player, uint32_t attacker, i
     if (warn) {
         native::hit(danger);
         set_result_flags(c, health.flash);
-        if (!create(c, eq::game::FLASH_PID, health.flash)) return std::nullopt;
-        gsp_st(c, r[A0] + eq::mproc::PDATA, 1, victim);
+        // On pool exhaustion, CREATE reports the saved A10 from the original health frame.
+        const auto child = create_child_with_diagnostics(c, victim, eq::game::FLASH_PID, health.flash,
+                                                         current_process_locals(c), caller_slots, attacker);
+        if (!child) return std::nullopt;
+        gsp_st(c, *child + eq::mproc::PDATA, 1, victim);
     }
     const bool dead = life == 0;
     if (!already_dead) {
         set_result_flags(c, life);
-        if (dead && !finish_death(c, player, meter)) return std::nullopt;
+        if (dead && !finish_death(c, player, meter, caller_slots)) return std::nullopt;
     }
     if (dead) {
         native::hit(killed);
         flash_wrestling_screen(c, FlashColor::red);
     }
-    for (int reg : {A13, A10, A8, A5, A4, A3, A1}) r[reg] = gsp_pop(c);
-    if (!caller_has_return_slot) r[SP] = entry_sp;
+    r[A13] = saved_owner;
+    r[A10] = attacker;
+    r[A8] = saved_a8;
+    r[A5] = saved_a5;
+    r[A4] = saved_a4;
+    r[A3] = saved_a3;
+    r[A1] = player;
     c->c = dead;
     return dead;
 }

@@ -98,7 +98,7 @@ bool restore_creator_stack(gsp_t *c)
     return true;
 }
 
-bool allocate_process(gsp_t *c, Allocation kind)
+bool allocate_process(gsp_t *c, Allocation kind, std::optional<uint32_t> exhausted_caller = std::nullopt)
 {
     auto &r = c->r;
     native::hit(created);
@@ -108,7 +108,9 @@ bool allocate_process(gsp_t *c, Allocation kind)
     r[A0] = slot;
     if (!slot) {
         native::hit(exhausted);
-        return report_error(c, lists.error, 4, 2) && restore_creator_stack(c);
+        const bool reported = exhausted_caller ? report_error_from(c, lists.error, 4, *exhausted_caller)
+                                               : report_error(c, lists.error, 4, 2);
+        return reported && restore_creator_stack(c);
     }
     r[A14] = rd_long(c, slot);
     wr_long(c, free_list, r[A14]);
@@ -616,13 +618,23 @@ bool can_create_process(gsp_t *c, uint32_t start)
     return start >= eq::sys::ROM && rd_long(c, lists.free);
 }
 
-bool create(gsp_t *c, uint32_t id, uint32_t start)
+namespace {
+bool create_after(gsp_t *c, uint32_t id, uint32_t start, unsigned saved_slots,
+                  std::optional<uint32_t> exhausted_caller)
 {
     c->r[A1] = id;
     c->r[A7] = start;
     if (can_create_process(c, start)) return create_process(c);
-    // The allocator's diagnostic path reads the caller frame.
-    return call_cpp<create_process>(c);
+    c->r[SP] -= 32 * saved_slots;
+    const bool ok = call_cpp<allocate_process>(c, {}, 1, Allocation::after, exhausted_caller);
+    c->r[SP] += 32 * saved_slots;
+    return ok;
+}
+}
+
+bool create(gsp_t *c, uint32_t id, uint32_t start)
+{
+    return create_after(c, id, start, 0, std::nullopt);
 }
 
 bool create(gsp_t *c, uint32_t id, uint32_t start, uint32_t argument)
@@ -746,7 +758,8 @@ std::optional<uint32_t> spawn_process(gsp_t *c, uint32_t parent, uint32_t id, ui
 }
 
 std::optional<uint32_t> create_child_with_diagnostics(gsp_t *c, uint32_t parent, uint32_t id, uint32_t wake,
-                                                      const ProcessLocals &locals, unsigned saved_slots)
+                                                      const ProcessLocals &locals, unsigned saved_slots,
+                                                      std::optional<uint32_t> exhausted_caller)
 {
     // Use the original allocator at the historical frame depth when it can report an error.
     auto &r = c->r;
@@ -754,9 +767,7 @@ std::optional<uint32_t> create_child_with_diagnostics(gsp_t *c, uint32_t parent,
     const auto caller_locals = current_process_locals(c);
     r[A13] = parent;
     publish_process_locals(c, locals);
-    r[SP] -= 32 * saved_slots;
-    const bool ok = create(c, id, wake);
-    r[SP] += 32 * saved_slots;
+    const bool ok = create_after(c, id, wake, saved_slots, exhausted_caller);
     r[A13] = owner;
     publish_process_locals(c, caller_locals);
     if (!ok) return std::nullopt;

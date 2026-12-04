@@ -52,7 +52,8 @@ bool can_spawn_processes(gsp_t *c, uint32_t wake, unsigned count);
 std::optional<uint32_t> spawn_process(gsp_t *c, uint32_t parent, uint32_t id, uint32_t wake,
                                       const ProcessLocals &locals);
 std::optional<uint32_t> create_child_with_diagnostics(gsp_t *c, uint32_t parent, uint32_t id, uint32_t wake,
-                                                      const ProcessLocals &locals, unsigned saved_slots);
+                                                      const ProcessLocals &locals, unsigned saved_slots,
+                                                      std::optional<uint32_t> exhausted_caller = std::nullopt);
 bool try_restart_process(gsp_t *c, uint32_t slot, uint32_t id, uint32_t wake, const ProcessLocals &locals);
 enum class ProtectedProcesses { keep, include };
 void remove_processes_by_id(gsp_t *c, uint32_t parent, uint32_t id,

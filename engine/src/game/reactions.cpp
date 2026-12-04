@@ -31,7 +31,7 @@ namespace G = eq::game;
 
 struct {
     uint32_t master, defaults, damage_pending;
-    uint32_t fall_back_tbl, hitonground_tbl, knockdwn_tbl, losebal_tbl;
+    uint32_t knockdwn_tbl, losebal_tbl;
     uint32_t head_hit2_tbl, knee_hit_tbl, quick_knee_tbl, knockdwn4_tbl, spin_head_tbl,
         jump_head_tbl, fall_back2_tbl, shn_combo_run_stomp, shn_run_stomp, dnk_belly, und_flying_butt_drop,
         lex_flying_ground_punch;
@@ -41,6 +41,9 @@ struct {
         head_hit_tbl, body_hit_tbl, fall_back_tbukl_tbl, punch_losebal_tbl, lex_flying_kick, lex_super_kick,
         spdkik_head_tbl, spdkik2_fall_tbl, burn_tbl;
 } a;
+
+struct ImpactAnimations { uint32_t fall_back, hit_on_ground; };
+ImpactAnimations impact_animations[S::W_LUGER + 1];
 
 // wrestler_hit_special
 struct {
@@ -188,7 +191,7 @@ bool uppercut_fall(gsp_t *c, StrikeActors actors)
         setmode(c, victim, P::MODE_NORMAL);
     }
     if (!wrsndx(c, victim, S::UPRCUT_L1) || !wrsndx(c, victim, S::UPRCUT_L2)) return false;
-    if (!anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+    if (!anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
     {
         Frame frame(c);
         flash_wrestling_screen(c, FlashColor::white);
@@ -266,7 +269,7 @@ bool hit_lbowdrop(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
     if (!wrsndx(c, actors.victim, S::LBOWDROP_L1) || !wrsndx(c, actors.victim, S::LBOWDROP_L2)) return false;
     if (!call_cpp<play_sound_effect>(c, {{A0, 0x33}})) return false;
     collis_off(c, actors.attacker);
-    return anim1a(c, actors.victim, reaction_script(c, actors.victim, a.hitonground_tbl)) && collis_off(c, actors.attacker);
+    return anim1a(c, actors.victim, fighter_impact_animation(c, actors.victim, ImpactAnimation::hit_on_ground)) && collis_off(c, actors.attacker);
 }
 
 // AMODE_BLBOWDROP (the big one, from above): a scream; on the ground the hit; standing low - knocked down, high -
@@ -284,7 +287,7 @@ bool hit_blbowdrop(gsp_t *c, StrikeActors actors)
     r[A0] = mode;
     if (!gsp_sub(c, mode, P::MODE_ONGROUND, 0) || !gsp_sub(c, mode, P::MODE_DEAD, 0)) {
         native::hit(p_ground);
-        return anim1a(c, victim, reaction_script(c, victim, a.hitonground_tbl)) && collis_off(c, attacker);
+        return anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::hit_on_ground)) && collis_off(c, attacker);
     }
     setmode(c, victim, P::MODE_NORMAL);
     if (!high_up(c, victim)) {
@@ -294,7 +297,7 @@ bool hit_blbowdrop(gsp_t *c, StrikeActors actors)
     }
     native::hit(p_fall_back);
     if (!call_cpp<play_sound_effect>(c, {{A0, 0x43}})) return false;
-    if (!anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+    if (!anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
     collis_off(c, attacker);
     away_x(c, actors, 0x00030000u);
     wr_long(c, victim + P::OBJ_YVEL, r[A0] = 0xFFFD0000u);  // -30000h
@@ -407,7 +410,7 @@ bool hit_bigboot(gsp_t *c, StrikeActors actors)
         !wrsndx(c, victim, S::LBOWDROP_L2) || !normal_if_alive(c, victim)) return false;
     wr_word(c, victim + P::ROLL_POS, r[A0] = 0);
     c->z = 1;
-    if (!start_recovery(c, actors) || !anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+    if (!start_recovery(c, actors) || !anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
     away_x(c, actors, 0x00030000u);
     return collis_off(c, actors.attacker);
 }
@@ -446,7 +449,7 @@ bool hit_boxpunch(gsp_t *c, StrikeActors actors)
     if (!comment_on_strike(c, MoveComment::face_hit, actors) || !wrsndx(c, victim, S::FLYKICK_L1) ||
         !wrsndx(c, victim, S::FLYKICK_L2) || !normal_if_alive(c, victim)) return false;
     wr_word(c, victim + P::GETUP_TIME, c->r[A0] = 5 * eq::display::TSEC);
-    if (!anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+    if (!anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
     away_x(c, actors, 0x00040000u);
     return collis_off(c, actors.attacker);
 }
@@ -498,7 +501,7 @@ bool hit_buttstomp(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
     if (gsp_sub(c, mode, P::MODE_ONGROUND, 0) && gsp_sub(c, mode, P::MODE_DEAD, 0))
         return collis_off(c, actors.attacker);
     native::hit(p_ground);
-    if (!anim1a(c, actors.victim, reaction_script(c, actors.victim, a.hitonground_tbl))) return false;
+    if (!anim1a(c, actors.victim, fighter_impact_animation(c, actors.victim, ImpactAnimation::hit_on_ground))) return false;
     const auto sounded_move = rd_long(c, actors.attacker + P::ANIBASE);
     r[A0] = sounded_move;
     if (sounded_move == a.shn_combo_run_stomp || sounded_move == a.shn_run_stomp) {
@@ -532,7 +535,7 @@ bool hit_bstomp(gsp_t *c, StrikeActors actors)
     r[A0] = mode;
     if (!gsp_sub(c, mode, P::MODE_ONGROUND, 0) || !gsp_sub(c, mode, P::MODE_DEAD, 0)) {
         native::hit(p_ground);
-        return anim1a(c, victim, reaction_script(c, victim, a.hitonground_tbl)) && collis_off(c, attacker);
+        return anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::hit_on_ground)) && collis_off(c, attacker);
     }
     if (!call_cpp<play_wrestler_scream>(c) || !call_cpp<play_sound_effect>(c, {{A0, 0x43}}) ||
         !start_recovery(c, actors)) return false;
@@ -548,7 +551,7 @@ bool hit_bstomp(gsp_t *c, StrikeActors actors)
         return anim1a(c, victim, reaction_script(c, victim, a.knockdwn4_tbl)) && collis_off(c, attacker);
     }
     native::hit(p_fall_back);
-    if (!anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+    if (!anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
     collis_off(c, attacker);
     away_x(c, actors, 0x00020000u);
     wr_long(c, victim + P::OBJ_YVEL, r[A0] = 0xFFFC0000u);  // -40000h
@@ -599,7 +602,7 @@ bool head_or_fall(gsp_t *c, StrikeActors actors, uint32_t head_table)
     if (!high_up(c, victim))
         return anim1a(c, victim, facing_script(c, victim, head_table)) && collis_off(c, attacker);
     native::hit(p_fall_back);
-    if (!anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+    if (!anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
     collis_off(c, attacker);
     away_x(c, actors, 0x00030000u);
     return true;
@@ -704,7 +707,7 @@ bool hit_run(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
         r[A1] = id;
         if (!gsp_sub(c, id, S::W_YOKO, 0)) {
             native::hit(p_run_yoko);
-            if (!anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+            if (!anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
             r[A0] = 0u - eq::damage::D_GUTPUSH;
             effects.damage = -static_cast<int16_t>(eq::damage::D_GUTPUSH);
             away_x(c, actors, 0x00030000u);
@@ -862,7 +865,7 @@ bool hit_backhand(gsp_t *c, StrikeActors actors)
     if (!high_up(c, victim))
         return anim1a(c, victim, facing_script(c, victim, a.backhand_head_tbl)) && collis_off(c, attacker);
     native::hit(p_fall_back);
-    if (!anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+    if (!anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
     collis_off(c, attacker);
     away_x(c, actors, 0x00030000u);
     return true;
@@ -1023,7 +1026,7 @@ bool block_hit_flail_r(gsp_t *c) { return flail_from_block(c, {c->r[A10], c->r[A
 bool fall_back_away(gsp_t *c, StrikeActors actors, uint32_t speed)
 {
     native::hit(p_fall_back);
-    const auto script = reaction_script(c, actors.victim, a.fall_back_tbl);
+    const auto script = fighter_impact_animation(c, actors.victim, ImpactAnimation::fall_back);
     if (!start_fighter_animation(c, actors.victim, script, AnimationStart::restart)) return false;
     collis_off(c, actors.attacker);
     away_x(c, actors, speed);
@@ -1134,7 +1137,7 @@ bool hit_tomb(gsp_t *c, StrikeActors actors)
     c->r[A14] = mode;
     if (!gsp_sub(c, mode, P::MODE_ONGROUND, 0) || !gsp_sub(c, mode, P::MODE_DEAD, 0)) {
         native::hit(p_ground);
-        return anim1a(c, victim, reaction_script(c, victim, a.hitonground_tbl)) && collis_off(c, attacker);
+        return anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::hit_on_ground)) && collis_off(c, attacker);
     }
     setmode(c, victim, P::MODE_NORMAL);
     if (high_up(c, victim)) return fall_back_away(c, actors, 0x00030000u);
@@ -1192,7 +1195,7 @@ bool hit_flykick_r(gsp_t *c, StrikeActors actors)
     if (!wrsndx(c, victim, S::FLYKICK_L1) || !wrsndx(c, victim, S::FLYKICK_L2) ||
         !normal_if_alive(c, victim)) return false;
     wr_word(c, victim + P::ROLL_POS, r[A0] = 0);
-    if (!start_recovery(c, actors) || !anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+    if (!start_recovery(c, actors) || !anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
     away_x(c, actors, 0x00020000u);
     collis_off(c, attacker);
     c->c = 0;
@@ -1207,7 +1210,7 @@ bool hit_bigknee(gsp_t *c, StrikeActors actors)
         !wrsndx(c, victim, S::FLYKICK_L2) || !normal_if_alive(c, victim))
         return false;
     wr_word(c, victim + P::ROLL_POS, c->r[A0] = 0);
-    if (!start_recovery(c, actors) || !anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+    if (!start_recovery(c, actors) || !anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
     away_x(c, actors, 0x00040000u);
     return collis_off(c, actors.attacker);
 }
@@ -1463,7 +1466,7 @@ bool slash(gsp_t *c, StrikeActors actors, bool down)
     if (!wrsndx(c, victim, S::RSLASH_L1) || !wrsndx(c, victim, S::RSLASH_L2)) return false;
     if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) {
         native::hit(p_dead);
-        if (!anim1a(c, victim, reaction_script(c, victim, a.fall_back_tbl))) return false;
+        if (!anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
         away_x(c, actors, 0x00040000u);
         return collis_off(c, attacker);
     }
@@ -1646,6 +1649,31 @@ constexpr struct {
 
 void bind_puppet_reaction(const Symbols &s) { a.wres_slave_anim = s("wres_slave_anim"); }
 
+void bind_impact_animations(const Symbols &s)
+{
+    // LIFEBAR and REACT1 use the same fall and ground animations for all playable fighters.
+    impact_animations[S::W_BRET] = {s("hrt_fall_back_anim"), s("hrt_hitonground_anim")};
+    impact_animations[S::W_RAZOR] = {s("rzr_fall_back_anim"), s("rzr_hitonground_anim")};
+    impact_animations[S::W_TAKER] = {s("und_fall_back_anim"), s("und_hitonground_anim")};
+    impact_animations[S::W_YOKO] = {s("yok_fall_back_anim"), s("yok_hitonground_anim")};
+    impact_animations[S::W_SHAWN] = {s("shn_fall_back_anim"), s("shn_hitonground_anim")};
+    impact_animations[S::W_BAMBAM] = {s("bam_fall_back_anim"), s("bam_hitonground_anim")};
+    impact_animations[S::W_DOINK] = {s("dnk_fall_back_anim"), s("dnk_hitonground_anim")};
+    impact_animations[S::W_LUGER] = {s("lex_fall_back_anim"), s("lex_hitonground_anim")};
+}
+
+uint32_t impact_animation(uint32_t wrestler, ImpactAnimation impact)
+{
+    if (wrestler >= std::size(impact_animations)) return 0;
+    const auto &animations = impact_animations[wrestler];
+    return impact == ImpactAnimation::fall_back ? animations.fall_back : animations.hit_on_ground;
+}
+
+uint32_t fighter_impact_animation(gsp_t *c, uint32_t fighter, ImpactAnimation impact)
+{
+    return impact_animation(rd_word(c, fighter + P::WRESTLERNUM), impact);
+}
+
 bool register_reactions(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
@@ -1654,8 +1682,9 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     bind_move_comments(s);
     bind_getup_time(s);
     bind_getup_control(s);
+    bind_impact_animations(s);
     a = {s("MASTER_SOUND_TABLE"), s("DEFAULT_SOUND_TABLE"), s("hit_damage_pending"),
-         s("fall_back_tbl"), s("hitonground_tbl"), s("__blk229#knockdwn"),
+         s("__blk229#knockdwn"),
          s("__blk259#losebal")};
     bind_random(s);
     bind_special_collision_lists(s);

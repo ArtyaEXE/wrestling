@@ -68,7 +68,8 @@ struct Addr {
         arw_bwait, no_debris, react_debris, shadow_gen,
         royal_rumble, pstatus, num_opps, final_ptr, xxx_dead_anim,
         dam_mult, any_hits, bonus_mess, firstatt_mess, vln_left_rope, vln_right_rope,
-        vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence, run_anims, flung_run, slowmo;  // set after the rest
+        vln_left_matedge, vln_right_matedge, vln_left_fence, vln_right_fence, run_anims, flung_run, slowmo,
+        fall_impact_table, ground_impact_table;  // set after the rest
     LockupHandlers lockup;
 } A;
 
@@ -1078,6 +1079,14 @@ bool ani_setoppvels(gsp_t *c, AnimationCursor &anim)
     wr_long(c, opponent + P::OBJ_ZVEL, facing & G::MOVE_DOWN ? z : 0u - z);
     return true;
 }
+// Recognize the table operands still encoded in the original animation streams.
+uint32_t animation_table_script(gsp_t *c, uint32_t table, uint32_t wrestler)
+{
+    if (table == A.fall_impact_table) return impact_animation(wrestler, ImpactAnimation::fall_back);
+    if (table == A.ground_impact_table) return impact_animation(wrestler, ImpactAnimation::hit_on_ground);
+    return rd_long(c, table + 32 * wrestler);
+}
+
 // 64 (table per wrestler): the one held (linked both ways) starts its script from the table (change_anim1a).
 bool ani_slaveanim(gsp_t *c, AnimationCursor &anim)
 {
@@ -1088,9 +1097,9 @@ bool ani_slaveanim(gsp_t *c, AnimationCursor &anim)
     c->r[A5] = table;
     if (rd_long(c, held + P::ATTACH_PROC) != anim.wrestler) return true;
 
-    const auto entry_address = table + 32 * rd_word(c, held + P::WRESTLERNUM);
-    const auto script = rd_long(c, entry_address);
-    c->r[A5] = entry_address;
+    const auto wrestler = rd_word(c, held + P::WRESTLERNUM);
+    const auto script = animation_table_script(c, table, wrestler);
+    c->r[A5] = table + 32 * wrestler;
     if (!script) return true;
     hit(p_slave);
     set_animation_effect_context(c, anim);
@@ -2148,7 +2157,7 @@ bool ani_changeanim_tbl(gsp_t *c, AnimationCursor &anim)
 {
     const auto fighter = static_cast<int16_t>(gsp_rd(c, anim.wrestler + P::WRESTLERNUM, 16));
     const auto table = anim.addr(c);
-    anim.pc = rd_long(c, table + 32 * fighter);
+    anim.pc = animation_table_script(c, table, fighter);
     wr_long(c, anim.slot + kBase, anim.pc);
     return true;
 }
@@ -2741,6 +2750,8 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     bind_climb_exits(s);
     A.flung_run = s("__blk373#dorun_flung");
     A.run_anims = s("__blk373#run_anims");
+    A.fall_impact_table = s("fall_back_tbl");
+    A.ground_impact_table = s("hitonground_tbl");
     A.num_opps = s("NUM_OPPS");
     spin_slam = {s("__blk1002#keep_ongrnd"), s("YOKSEQ3::__blk1002.keep_ongrnd.wake"), s("PRCSLP"), s("SUCIDE")};
     const struct {

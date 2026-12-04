@@ -136,10 +136,8 @@ bool call_cpp(gsp_t *c, std::initializer_list<std::pair<int, uint32_t>> regs = {
     if (ok) c->r[SP] = sp;
     return ok;
 }
-// CALLERR passes the word above any saved registers and restores its two scratch registers.
-inline bool report_error(gsp_t *c, uint32_t errorlog, unsigned code, unsigned saved = 0)
+inline bool report_error_from(gsp_t *c, uint32_t errorlog, unsigned code, uint32_t caller)
 {
-    const auto caller = gsp_ld(c, c->r[SP] + saved * 32, 1);
     const auto a1 = c->r[A1], a2 = c->r[A2];
     gsp_push(c, a1);
     gsp_push(c, a2);
@@ -149,6 +147,12 @@ inline bool report_error(gsp_t *c, uint32_t errorlog, unsigned code, unsigned sa
     c->r[A2] = gsp_pop(c);
     c->r[A1] = gsp_pop(c);
     return true;
+}
+
+// CALLERR passes the word above any saved registers and restores its two scratch registers.
+inline bool report_error(gsp_t *c, uint32_t errorlog, unsigned code, unsigned saved = 0)
+{
+    return report_error_from(c, errorlog, code, gsp_ld(c, c->r[SP] + saved * 32, 1));
 }
 
 // The stack frame of a call the C++ makes as a plain function call where the original CALLAs (or CALLRs): held while

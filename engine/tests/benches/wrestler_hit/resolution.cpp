@@ -54,6 +54,34 @@ int check_resolution()
     gsp_native_clear();
     const auto table = sym("__blk256#hit_table");
     if (!table || !register_reactions(sym, error)) return 2;
+    const auto probe_fighter = sym("SPRCSTR");
+    if (!probe_fighter) return 2;
+    gsp_ram = original.ram.data();
+    constexpr auto last_wrestler = eq::sound_h::W_LUGER;
+    const auto original_number = gsp_rd(&original.cpu, probe_fighter + P::WRESTLERNUM, 16);
+    struct ImpactTable { const char *name; ImpactAnimation impact; unsigned rows; };
+    constexpr ImpactTable impact_tables[] = {
+        {"fall_back_tbl", ImpactAnimation::fall_back, last_wrestler + 1},
+        {"hitonground_tbl", ImpactAnimation::hit_on_ground, last_wrestler + 2},
+    };
+    unsigned impact_slots = 0;
+    for (const auto &[name, impact, rows] : impact_tables) {
+        const auto address = sym(name);
+        const auto offset = (address - machine::kRomBase) / 8;
+        if (!address || offset + 4 * rows > candidate.rom.size()) return 2;
+        for (unsigned wrestler = 0; wrestler < rows; ++wrestler) {
+            gsp_wr(&original.cpu, probe_fighter + P::WRESTLERNUM, 16, wrestler);
+            const auto expected = gsp_rd(&original.cpu, address + 32 * wrestler, 32);
+            if (fighter_impact_animation(&original.cpu, probe_fighter, impact) != expected) {
+                std::fprintf(stderr, "%s has a different animation for wrestler %u\n", name, wrestler);
+                return 1;
+            }
+            ++impact_slots;
+        }
+        std::fill_n(candidate.rom.begin() + offset, 4 * rows, 0);
+    }
+    gsp_wr(&original.cpu, probe_fighter + P::WRESTLERNUM, 16, original_number);
+    std::printf("%u impact animation slots match the original reaction tables\n", impact_slots);
     for (uint32_t mode = 0; mode <= P::AMODE_NAPALM; ++mode) {
         const auto address = rd_long(&original.cpu, table + 32 * mode);
         if (strike_reaction_address(mode) == address && gsp_native_find(address)) continue;

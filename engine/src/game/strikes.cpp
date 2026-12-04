@@ -126,15 +126,43 @@ void set_move_mode(gsp_t *c, uint32_t mode);
 bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_height);
 bool play_move_cue(gsp_t *c, MoveSound sound, LeapHeight &leap_height);
 uint32_t move_leading_zeros(uint32_t value);
-extern native::Probe p_jcc, p_jump, p_call;
+extern native::Probe p_jcc, p_jump, p_call, p_prog, flow_move;
+
+template<void (*Routine)(gsp_t *)>
+bool call_move_leaf(gsp_t *c)
+{
+    const Frame frame(c);
+    Routine(c);
+    return !c->stop;
+}
+
+template<End (*Handler)(gsp_t *, uint32_t &)>
+bool call_local_move(gsp_t *c)
+{
+    const Frame frame(c);
+    hit(p_prog);
+    hit(flow_move);
+    uint32_t next = 0;
+    const End end = Handler(c, next);
+    return end == End::Jump ? run_move(c, next) : end == End::Rets;
+}
+
+bool roll_move_chance(gsp_t *c)
+{
+    roll_chance(c, c->r[A0]);
+    return !c->stop;
+}
+
+bool check_move_eight_on_one(gsp_t *c)
+{
+    eight_on_one(c);
+    return !c->stop;
+}
+
 #include "xlat/moves.inc"
 
 struct Addr {
-    uint32_t get_opp_plyrmode, round_award, hold_reversal, opponent, punch, power_punch, power_kick, ignore, endless;
-    uint32_t walk, climb, bounce, woosh, teammate_pin, raise_arm, pin;
-    uint32_t offsets, ground_target, restore_control, restart_animation, setup_comment, mark_arm;
-    uint32_t flip, health, adjust_health, upper_animation, fire_punch, pin_victim, palette, rope, sound;
-    uint32_t replace, salt, puppet, chance, combo, eight, attached, reversal, reversal_message, bam_position;
+    uint32_t bam_position;
     uint32_t pin_escape;
     LockupHandlers lockup;
 } A;
@@ -198,64 +226,14 @@ void nz(gsp_t *c, uint32_t v)
 
 bool call_move_routine(gsp_t *c, uint32_t address)
 {
-    if (address == A.adjust_health) return call_cpp<adjust_health>(c);
-    if (address == A.upper_animation) return call_cpp<change_anim2>(c);
-    if (address == A.fire_punch) return call_cpp<request_impact<ImpactKind::fire_punch>>(c);
-    if (address == A.pin_victim) return call_cpp<pin_nearest>(c);
-    if (address == A.palette) return call_cpp<get_foreground_palette>(c);
-    if (address == A.rope) return call_cpp<send_rope_command>(c);
-    if (address == A.sound) return call_cpp<play_sound_effect>(c);
-    if (address == A.mark_arm) return call_cpp<mark_raised_arm>(c);
-    if (address == A.setup_comment) return call_cpp<move_comment<MoveComment::setup>>(c);
-    if (address == A.woosh) return call_cpp<play_block_woosh>(c);
-    if (address == A.walk) return call_cpp<execute_walk>(c);
-    if (address == A.climb) return call_cpp<climb_turnbuckle>(c);
-    if (address == A.bounce) return call_cpp<bounce_off_ropes>(c);
-    if (address == A.round_award) return call_cpp<add_round_icons>(c);
-    if (address == A.hold_reversal) return call_cpp<check_hold_reversal>(c);
-    if (address == A.restore_control) return restore_human_control(c);
-    if (address == A.restart_animation) return call_cpp<change_anim1a>(c);
-    if (address == A.endless) return call_cpp<stop_endless_sound>(c);
-    if (address == A.replace) return call_cpp<replace_wrestler>(c);
-    if (address == A.salt) return call_cpp<request_salt_bucket>(c);
-    if (address == A.puppet) return call_cpp<react_puppet_even_if_dead>(c);
-    if (address == A.reversal) return announce_hold_reversal(c);
-    if (address == A.reversal_message) return call_cpp<show_hold_reversal>(c);
-    if (address == A.chance) {
-        roll_chance(c, c->r[A0]);
-        return !c->stop;
-    }
-    if (address == A.eight) {
-        eight_on_one(c);
-        return !c->stop;
-    }
+    if (const auto result = move_calls.before_program(c, address)) return *result;
     if (progs.find(address) != progs.end() || chains.find(address) != chains.end()) {
         const Frame frame(c);
-        return run_move(c,address);
+        return run_move(c, address);
     }
-    void (*routine)(gsp_t *) = nullptr;
-    if (address == A.flip) routine = set_wrestler_xflip;
-    else if (address == A.health) routine = get_health;
-    else if (address == A.get_opp_plyrmode) routine = get_opp_plyrmode;
-    else if (address == A.opponent) routine = get_opp_process;
-    else if (address == A.punch) routine = get_punch_dtime;
-    else if (address == A.power_punch) routine = get_powerp_dtime;
-    else if (address == A.power_kick) routine = get_powerk_dtime;
-    else if (address == A.ignore) routine = ck_ignore;
-    else if (address == A.teammate_pin) routine = ck_teammate_pin;
-    else if (address == A.raise_arm) routine = raisearm_check;
-    else if (address == A.pin) routine = can_pin;
-    else if (address == A.offsets) routine = set_target_offsets;
-    else if (address == A.ground_target) routine = tgt_ground;
-    else if (address == A.combo) routine = check_combo_meter;
-    else if (address == A.attached) routine = keep_attached;
-    if (!routine) {
-        hit(p_call_fallback);
-        return call(c,address);
-    }
-    const Frame frame(c);
-    routine(c);
-    return !c->stop;
+    if (const auto result = move_calls.after_program(c, address)) return *result;
+    hit(p_call_fallback);
+    return call(c, address);
 }
 
 bool select_button_action(gsp_t *c, uint32_t table, uint32_t first)
@@ -568,17 +546,8 @@ bool register_strikes(const SymbolLookup &sym, std::string &error)
     bind_ladder_match(s);
     bind_puppet_reaction(s);
     bind_pin_escape(s);
-    A = {s("get_opp_plyrmode"),s("round_award"),s("bozo_check"),s("get_opp_process"),
-         s("get_punch_dtime"),s("get_powerp_dtime"),s("get_powerk_dtime"),s("ck_ignore"),s("FIND_AND_KILL_ENDLESS"),
-         s("execute_walk"),s("climb_turnbuckle"),s("bounce_off_ropes"),s("BLOCK_WOOSH"),
-         s("ck_teammate_pin"),s("raisearm_check"),s("can_pin"),
-         s("set_target_offsets"),s("tgt_ground"),s("drone_change_back"),s("change_anim1a"),
-         s("CALL_SETUP"),s("set_raisearm_bit"),
-         s("set_wrestler_xflip"), s("get_health"), s("adjust_health"), s("change_anim2"), s("create_impact3"),
-         s("hit_nearest"), s("pal_getf"), s("rope_command"), s("triple_sound"),
-         s("change_wrestler"), s("create_bucket_salt"), s("hit_puppet_even_if_dead"), s("RNDPER"),
-         s("CHECK_COMBO_GO"), s("is_8_on_1"), s("keep_attached"), s("DO_REVERSAL"), s("DO_REVERSAL_MESS"),
-         s("__blk576#usea0"), s("__blk592#end0"), bind_lockup(s)};
+    move_calls.bind(s);
+    A = {s("__blk576#usea0"), s("__blk592#end0"), bind_lockup(s)};
     if (!error.empty()) return false;
     for (const Chain &k : kChains) chains[k.addr] = &k;
     for (const Prog &p : kProgs) progs[p.addr] = &p;

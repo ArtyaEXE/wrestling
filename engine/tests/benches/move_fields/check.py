@@ -8,7 +8,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools' / 'xlat'))
 import xasm
 from xmoves import (Code, K, KINDS, MODULES, SEQ_OWNER, animation_loop_action, emit_field_rule, emit_move_flow,
-                    field_rule_programs, indirect_actions, move_symbols, saved_move_effect, wrestler_field_action)
+                    field_rule_programs, header, indirect_actions, move_symbols, saved_move_effect, wrestler_field_action)
 
 
 def check_recognizer():
@@ -116,9 +116,36 @@ def check_flow_lowering():
     assert 'next = 0x00001000u' in source and 'run_move' not in source
     assert 'gsp_push(c, c->r[A0])' in source and 'c->r[A1] = gsp_pop(c)' in source
     assert 'return End::Rets;' in source
+    calls = [step('CALL', x=0x1000), step('CALL', x=0x2000), step('RETS')]
+    source = emit_move_flow('calls', calls, {0x1000: 'call_cpp<known_routine>'})
+    assert source.count('hit(p_call);') == 2
+    assert 'if (!call_cpp<known_routine>(c)) return End::Stopped;' in source
+    assert 'if (!call_move_routine(c, 0x00002000u)) return End::Stopped;' in source
 
 
-def check_saved_calls(source_path, source, executable):
+def check_direct_calls(asm, source):
+    flows = {}
+    assert header(asm, native_flows=flows)[0] == source
+    bodies = {name: body for name, body in flows.values()}
+    targets = Counter(x for body in bodies.values() for k, _, _, _, x, _ in body if k == K['CALL'])
+    assert (sum(targets.values()), len(targets)) == (365, 51), targets
+    assert 'call_move_routine(c, 0x' not in source
+    generated = dict(re.findall(r'End (move_flow_[0-9A-F]+)\([^;\n]+\)\n\{\n(.*?)\n\}', source, re.S))
+    for name, body in bodies.items():
+        emitted = re.findall(r'    if \(!(call_cpp<.+>|call_move_leaf<.+>|call_local_move<.+>|'
+                             r'restore_human_control|roll_move_chance|check_move_eight_on_one)\(c\)\)', generated[name])
+        original = [x for k, _, _, _, x, _ in body if k == K['CALL']]
+        assert len(emitted) == len(original), (name, emitted, original)
+        for target, call in zip(original, emitted):
+            if target in flows:
+                assert call == f'call_local_move<{flows[target][0]}>', (name, target, call)
+    for target, count in {'call_move_leaf<get_opp_plyrmode>': 78, 'call_cpp<stop_endless_sound>': 54,
+                          'restore_human_control': 24, 'call_cpp<check_hold_reversal>': 16}.items():
+        assert source.count(f'if (!{target}(c)) return End::Stopped;') == count, target
+    print('365 static CALLs use direct C++ entries across 51 destinations')
+
+
+def check_saved_calls(asm, source, executable):
     effects = {
         'ROUND_AWARD': ('award', 'award_round_for_move', 'round_award', 9, 8),
         'HOLD_REVERSAL': ('reversal', 'announce_move_reversal', 'DO_REVERSAL_MESS', 8, 8),
@@ -131,9 +158,6 @@ def check_saved_calls(source_path, source, executable):
     expected = {'gsp_push': 0, 'gsp_pop': 0, **{row[1]: row[3] for row in effects.values()}}
     assert emitted == expected, emitted
 
-    root = Path(xasm.ROOT)
-    asm = xasm.assemble(orig=str(root / 'third_party/orig'), gen=str(source_path.parent / 'gen'),
-                        extras=str(root / 'tools/xlat/fixes.txt'))
     symbols = move_symbols(asm)
     counts = Counter()
     cases = []
@@ -186,7 +210,11 @@ def main():
     compiled = re.findall(r', nullptr, move_flow_[0-9A-F]+\}', table)
     if len(compiled) != 489 or 'kSteps' in source:
         raise ValueError(f'unexpected compiled move flow coverage: {len(compiled)}')
-    check_saved_calls(source_path, source, sys.argv[2])
+    root = Path(xasm.ROOT)
+    asm = xasm.assemble(orig=str(root / 'third_party/orig'), gen=str(source_path.parent / 'gen'),
+                        extras=str(root / 'tools/xlat/fixes.txt'))
+    check_direct_calls(asm, source)
+    check_saved_calls(asm, source, sys.argv[2])
     subprocess.run([sys.argv[2], *(addr for addr, _, _ in records), *(addr for addr, _ in loops),
                     *(f'rule:{addr}' for addr in rules)], check=True)
     chains = re.search(r'const Chain kChains\[\] = \{(.*?)\};', source, re.S)[1]

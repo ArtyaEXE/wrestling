@@ -741,12 +741,104 @@ MOVE_EFFECTS = {'CALL', 'ANIM', 'SOUND', 'SETMODE', 'CLIMB_COMMENT', 'JUMP_COMME
                 'RESTART_HIT_ANIMATION', 'CHECK_LINKED_HEALTH'}
 
 
-def emit_move_effect(step):
+# Keep the address-based entry points for runtime-selected calls in the same
+# order as the original dispatcher. The first group takes precedence over a
+# generated program; the void routines only apply when there is no program.
+FRAMED_CALLS = {
+    'adjust_health': 'adjust_health',
+    'change_anim2': 'change_anim2',
+    'create_impact3': 'request_impact<ImpactKind::fire_punch>',
+    'hit_nearest': 'pin_nearest',
+    'pal_getf': 'get_foreground_palette',
+    'rope_command': 'send_rope_command',
+    'triple_sound': 'play_sound_effect',
+    'set_raisearm_bit': 'mark_raised_arm',
+    'CALL_SETUP': 'move_comment<MoveComment::setup>',
+    'BLOCK_WOOSH': 'play_block_woosh',
+    'execute_walk': 'execute_walk',
+    'climb_turnbuckle': 'climb_turnbuckle',
+    'bounce_off_ropes': 'bounce_off_ropes',
+    'round_award': 'add_round_icons',
+    'bozo_check': 'check_hold_reversal',
+    'change_anim1a': 'change_anim1a',
+    'FIND_AND_KILL_ENDLESS': 'stop_endless_sound',
+    'change_wrestler': 'replace_wrestler',
+    'create_bucket_salt': 'request_salt_bucket',
+    'hit_puppet_even_if_dead': 'react_puppet_even_if_dead',
+    'DO_REVERSAL_MESS': 'show_hold_reversal',
+}
+
+OWN_FRAME_CALLS = {
+    'drone_change_back': 'restore_human_control',
+    'DO_REVERSAL': 'announce_hold_reversal',
+    'RNDPER': 'roll_move_chance',
+    'is_8_on_1': 'check_move_eight_on_one',
+}
+
+VOID_CALLS = {
+    'set_wrestler_xflip': 'set_wrestler_xflip',
+    'get_health': 'get_health',
+    'get_opp_plyrmode': 'get_opp_plyrmode',
+    'get_opp_process': 'get_opp_process',
+    'get_punch_dtime': 'get_punch_dtime',
+    'get_powerp_dtime': 'get_powerp_dtime',
+    'get_powerk_dtime': 'get_powerk_dtime',
+    'ck_ignore': 'ck_ignore',
+    'ck_teammate_pin': 'ck_teammate_pin',
+    'raisearm_check': 'raisearm_check',
+    'can_pin': 'can_pin',
+    'set_target_offsets': 'set_target_offsets',
+    'tgt_ground': 'tgt_ground',
+    'CHECK_COMBO_GO': 'check_combo_meter',
+    'keep_attached': 'keep_attached',
+}
+
+
+def move_call_targets(asm, programs, local_flows):
+    before_program = {name: f'call_cpp<{routine}>' for name, routine in FRAMED_CALLS.items()} | OWN_FRAME_CALLS
+    after_program = {name: f'call_move_leaf<{routine}>' for name, routine in VOID_CALLS.items()}
+    names = before_program.keys() | after_program.keys()
+    addresses = {}
+    # Machine::init keeps the first occurrence in the sorted symbols.txt.
+    for address, name, _ in xasm.symbols(asm):
+        if name in names:
+            addresses.setdefault(name, address)
+    direct = {}
+    for name, routine in before_program.items():
+        direct.setdefault(addresses[name], routine)
+    for address, handler in local_flows.items():
+        direct.setdefault(address, f'call_local_move<{handler}>')
+    for name, routine in after_program.items():
+        address = addresses[name]
+        if address not in programs:
+            direct.setdefault(address, routine)
+    return direct, before_program, after_program
+
+
+def emit_move_call_bindings(before_program, after_program):
+    lines = ['struct MoveCallBindings {']
+    for name in (*before_program, *after_program):
+        lines.append(f'    uint32_t address_{name};')
+    lines.extend(['', '    void bind(const Symbols &s)', '    {'])
+    for name in (*before_program, *after_program):
+        lines.append(f'        address_{name} = s("{name}");')
+    lines.extend(['    }', ''])
+    for stage, routines in [('before_program', before_program), ('after_program', after_program)]:
+        lines.extend([f'    std::optional<bool> {stage}(gsp_t *c, uint32_t address) const', '    {'])
+        for name, routine in routines.items():
+            lines.append(f'        if (address == address_{name}) return {routine}(c);')
+        lines.extend(['        return std::nullopt;', '    }', ''])
+    return '\n'.join([*lines[:-1], '};', 'MoveCallBindings move_calls;', ''])
+
+
+def emit_move_effect(step, call_targets):
     code, reg, _, field, x, y = step
     op = KINDS[code]
     first, second = f'0x{x:08X}u', f'0x{y:08X}u'
     if op == 'CALL':
-        return ['    hit(p_call);', f'    if (!call_move_routine(c, {first})) return End::Stopped;']
+        target = call_targets.get(x)
+        call = f'{target}(c)' if target else f'call_move_routine(c, {first})'
+        return ['    hit(p_call);', f'    if (!{call}) return End::Stopped;']
     if op in ('CLIMB_COMMENT', 'JUMP_COMMENT'):
         kind = 'climb' if op == 'CLIMB_COMMENT' else 'jump'
         return [f'    if (!request_rope_comment(c, c->r[A13], RopeComment::{kind})) return End::Stopped;']
@@ -783,10 +875,11 @@ def emit_move_effect(step):
     raise ValueError(f'unsupported move effect {op}')
 
 
-def emit_move_flow(name, body):
+def emit_move_flow(name, body, call_targets=None):
     """Lower the remaining programs to C++ statements and explicit effect calls."""
     if not body or body[-1][0] not in (K['RETS'], K['JUMP']):
         raise ValueError(f'move flow {name} has no explicit exit')
+    call_targets = call_targets or {}
     tail = '&next' if jump_targets(body) else '&'
     lines = ['{']
     if any(step[0] in (K['ANIM'], K['SOUND']) for step in body):
@@ -799,7 +892,7 @@ def emit_move_flow(name, body):
             lines.append('    publish_leap_height(c, leap_height);')
             pending_height = False
         if op in MOVE_EFFECTS:
-            lines.extend(emit_move_effect(body[first]))
+            lines.extend(emit_move_effect(body[first], call_targets))
             pending_height |= op == 'ANIM'
             first += 1
         else:
@@ -868,6 +961,7 @@ def header(asm, native_fields=None, native_flows=None):
     field_rules = field_rule_programs(found)
     field_handlers = {}
     flow_handlers = {}
+    local_flows = {}
     symbols = move_symbols(asm)
     shared_actions = {symbols[name]: handler for name, handler in SHARED_ACTIONS.items() if name in symbols}
     fighter = next(mod for mod in asm.modules if mod.name.upper() == 'BAM')
@@ -939,11 +1033,20 @@ def header(asm, native_fields=None, native_flows=None):
             if key not in flow_handlers:
                 handler = f'move_flow_{a:08X}'
                 flow_handlers[key] = handler
-                lines.extend((emit_move_flow(handler, lowered), ''))
             handler = flow_handlers[key]
+            local_flows[a] = handler
             if native_flows is not None:
                 native_flows[a] = (handler, lowered)
             progs.append(f'{{0x{a:08X}u, {f[1]}, {str(a in public).lower()}, -1, nullptr, {handler}}}')
+    call_targets, before_program, after_program = move_call_targets(asm, found, local_flows)
+    lines.append(emit_move_call_bindings(before_program, after_program))
+    local_calls = {call_targets[x] for body in flow_handlers for k, _, _, _, x, _ in body
+                   if k == K['CALL'] and x in local_flows and call_targets[x].startswith('call_local_move<')}
+    lines.extend(f'End {target.removeprefix("call_local_move<").removesuffix(">")}(gsp_t *c, uint32_t &next);'
+                 for target in sorted(local_calls))
+    lines.append('')
+    for body, handler in flow_handlers.items():
+        lines.extend((emit_move_flow(handler, body, call_targets), ''))
     lines.append('const JEntry kJEntries[] = {\n    ' + ',\n    '.join(entries) + '};')
     lines.append('const Chain kChains[] = {\n    ' + ',\n    '.join(chains) + '};')
     lines.append('const MoveSound kMoveSounds[] = {\n    ' + ',\n    '.join(cues) + '};')

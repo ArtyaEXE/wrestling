@@ -597,7 +597,7 @@ int before_sleep(gsp_t *c)
     rebuild_collision_box(c, Process(c).base);
     {
         const Frame f(c);
-        confine_wrestler(c);
+        update_wrestler_bounds(c, Process(c).base);
     }
     if (c->stop) return 1;
     // confined twice a tick: the second's blocked directions get the first's too (the original's fix)
@@ -639,7 +639,7 @@ void after_sleep(gsp_t *c)
     rebuild_collision_box(c, Process(c).base);
     {
         const Frame f(c);
-        confine_wrestler(c);
+        update_wrestler_bounds(c, Process(c).base);
     }
     if (c->stop) return;
     set_field(c, P::CAN_MOVE_TEMP, field(c, P::CAN_MOVE_DIR));

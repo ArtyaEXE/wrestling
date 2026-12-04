@@ -2,7 +2,8 @@
 #include <algorithm>
 #include <string>
 
-#include "game/game.h"
+#include "game/collision.h"
+#include "game/mproc.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -30,14 +31,11 @@ Probe p_box("collision (C++): a box"), p_box_ground("collision (C++): a box: on 
 
 int32_t s32(uint32_t v) { return static_cast<int32_t>(v); }
 
-// The wrestler's collision box: x and y from its image's (the animation frame's IANI3 point: x offset, y offset,
-// width, height - mirrored when flipped), z a depth around it: 60, 30 on the ground, 10 running.
-struct BoxProjection {
-    uint32_t frame, edge, width;
-    bool flipped;
-};
+}  // namespace
 
-BoxProjection build_box(gsp_t *c, uint32_t w)
+// X and Y come from the animation frame's offsets and dimensions.
+// Z depth depends on the wrestler's current mode.
+CollisionBoxResult build_collision_box(gsp_t *c, uint32_t w)
 {
     hit(p_box);
     const uint32_t frame = rd_long(c, w + P::CUR_FRAME);
@@ -73,6 +71,8 @@ BoxProjection build_box(gsp_t *c, uint32_t w)
     }
     return {frame, edge, width, flipped};
 }
+
+namespace {
 
 // Wrestlers don't walk through each other: overlapping another's box (not a dead one, not one that may be overlapped,
 // not one holding us), the wrestler is pushed out the shorter way - in x, or in z (always when running; in x a
@@ -160,32 +160,34 @@ int overlap_entry(gsp_t *c)
 
 void rebuild_collision_box(gsp_t *c, uint32_t fighter)
 {
-    build_box(c, fighter);
+    build_collision_box(c, fighter);
 }
 
 void separate_colliding_wrestler(gsp_t *c, uint32_t fighter)
 {
-    separate_wrestler(c, fighter, [c](Reg reg, uint32_t value) {
-        // Preserve the locals recorded when the wrestler's task next sleeps.
-        if (reg >= A8 && reg <= A11) c->r[reg] = value;
+    auto locals = current_process_locals(c);
+    separate_wrestler(c, fighter, [&locals](Reg reg, uint32_t value) {
+        switch (reg) {
+        case A8: locals.a8 = value; break;
+        case A9: locals.a9 = value; break;
+        case A10: locals.a10 = value; break;
+        case A11: locals.a11 = value; break;
+        default: break;
+        }
         return value;
     });
+    publish_process_locals(c, locals);
 }
 
-void set_collision_boxes(gsp_t *c)
+OverlapResult capture_collision_outputs(gsp_t *c, uint32_t fighter)
 {
-    const auto box = build_box(c, Process(c).base);
-    c->r[A4] = box.frame;
-    c->r[A1] = box.width;
-    c->r[A0] = box.flipped ? gsp_sub(c, box.edge, box.width, 0) : gsp_add(c, box.edge, box.width, 0);
-}
-
-void overlap_collision(gsp_t *c)
-{
-    separate_wrestler(c, Process(c).base, [c](Reg reg, uint32_t value) {
-        c->r[reg] = value;
+    OverlapResult result;
+    separate_wrestler(c, fighter, [&result](Reg reg, uint32_t value) {
+        result.values[reg] = value;
+        result.written |= uint16_t(1u << reg);
         return value;
     });
+    return result;
 }
 
 bool register_collision(const SymbolLookup &sym, std::string &error)

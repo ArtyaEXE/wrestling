@@ -230,6 +230,7 @@ int start_crowd_animation(gsp_t *c, uint32_t parent);
 int resume_flash_parent(gsp_t *c, uint32_t parent);
 bool confine_attached_wrestlers(gsp_t *c);
 void confine_wrestler(gsp_t *c);  // confine.cpp
+void update_wrestler_bounds(gsp_t *c, uint32_t actor);
 void update_ring_out(gsp_t *c, uint32_t fighter);
 void set_collision_boxes(gsp_t *c);  // collision.cpp
 void overlap_collision(gsp_t *c);    // collision.cpp

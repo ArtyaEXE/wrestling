@@ -124,7 +124,7 @@ file(RELATIVE_PATH bench_images "${CMAKE_CURRENT_BINARY_DIR}" "${WWF_ORIG_DIR}/I
 module_bench(free_play_boot ring_lines display_start process_lists startup_options startup_tasks attract_startup playable admission)
 target_compile_definitions(bench_free_play_boot PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 # Use the player CLI with an empty module registry so any translated dispatch stops at its actual target.
-add_executable(bench_free_play_no_modules "${PROJECT_SOURCE_DIR}/src/main.cpp" "${PROJECT_SOURCE_DIR}/src/machine/no_translated_modules.cpp")
+add_executable(bench_free_play_no_modules "${PROJECT_SOURCE_DIR}/src/main.cpp" ${WWF_STANDALONE_SOURCES})
 target_compile_definitions(bench_free_play_no_modules PRIVATE SDL_MAIN_HANDLED)
 target_link_libraries(bench_free_play_no_modules PRIVATE wwf_runtime)
 add_custom_target(check_free_play_no_modules

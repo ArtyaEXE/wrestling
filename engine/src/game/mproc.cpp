@@ -630,6 +630,11 @@ bool create(gsp_t *c, uint32_t id, uint32_t start, uint32_t argument)
     return create(c, id, start);
 }
 
+ProcessLocals current_process_locals(const gsp_t *c)
+{
+    return {c->r[A8], c->r[A9], c->r[A10], c->r[A11]};
+}
+
 ProcessLocals load_process_locals(gsp_t *c, uint32_t slot)
 {
     return {rd_long(c, slot + P::PA8), rd_long(c, slot + P::PA9),
@@ -667,6 +672,18 @@ std::optional<uint32_t> spawn_process(gsp_t *c, uint32_t parent, uint32_t id, ui
     const auto stack = slot + (special_slot ? P::SPRCSIZ : P::PRCSIZ);
     store_child_context(c, slot, id, {wake, locals.a8, locals.a9, locals.a10, locals.a11}, stack, 16);
     return slot;
+}
+
+bool try_restart_process(gsp_t *c, uint32_t slot, uint32_t wake, const ProcessLocals &locals)
+{
+    if (!slot || wake < eq::sys::ROM || c->fs[0] != 16 || c->fs[1] != 32) return false;
+    native::hit(transfer);
+    const bool special_slot = slot >= lists.special_start;
+    if (special_slot) native::hit(large_stack);
+    const auto stack = slot + (special_slot ? P::SPRCSIZ : P::PRCSIZ);
+    store_child_context(c, slot, rd_word(c, slot + P::PROCID),
+                        {wake, locals.a8, locals.a9, locals.a10, locals.a11}, stack, 16);
+    return true;
 }
 
 void remove_processes_by_id(gsp_t *c, uint32_t parent, uint32_t id)

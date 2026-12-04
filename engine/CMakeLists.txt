@@ -59,7 +59,8 @@ if(TRUE)
   if(TRUE)
     # Generated C and the C++ runtime share the entire gsp_t layout.
     set_property(SOURCE ${WWF_XLAT_SOURCES} APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/machine/cpu/gsp.h")
-    add_library(wwf_xgame STATIC ${WWF_XLAT_SOURCES} src/machine/reference_arithmetic.cpp)
+    add_library(wwf_xgame STATIC ${WWF_XLAT_SOURCES}
+      src/machine/reference_arithmetic.cpp src/machine/reference_collision.cpp)
     target_include_directories(wwf_xgame PUBLIC src/machine PRIVATE src)
     if(MSVC)
       target_compile_options(wwf_xgame PRIVATE /wd4102 /wd4065)
@@ -235,7 +236,10 @@ target_include_directories(wwf_runtime PUBLIC src src/machine ${CMAKE_BINARY_DIR
 target_link_libraries(wwf_runtime PUBLIC SDL2::SDL2)
 # Reference player includes translated code. The migration target runs with only the C++ entries.
 add_executable(wwf_engine src/main.cpp)
-add_executable(wwf_game EXCLUDE_FROM_ALL src/main.cpp src/machine/no_translated_modules.cpp)
+set(WWF_STANDALONE_SOURCES
+  "${PROJECT_SOURCE_DIR}/src/machine/no_translated_modules.cpp"
+  "${PROJECT_SOURCE_DIR}/src/machine/player_collision.cpp")
+add_executable(wwf_game EXCLUDE_FROM_ALL src/main.cpp ${WWF_STANDALONE_SOURCES})
 target_link_libraries(wwf_game PRIVATE wwf_runtime)
 if(WIN32)
   add_custom_command(TARGET wwf_game POST_BUILD

@@ -13,6 +13,7 @@ struct { uint32_t banks,table,single_spring,double_spring,wake; } commands;
 native::Probe missing("rope_command: no script for it"), absent("rope_command: no rope process"),
     spring("rope_command: side spring"), bounce("rope_command: up-down shake"),
     started("rope_command: transfer"), high("set_rope_z: high"), normal("set_rope_z: normal");
+native::Probe direct_side_bounce("rope_command: side bounce restarted the task directly");
 
 bool start_action(gsp_t *c)
 {
@@ -59,6 +60,25 @@ bool send_rope_command(gsp_t *c)
     for (int reg : {A0,A1,A2,A3,A4,A7,A10}) gsp_push(c,r[reg]);
     if (!start_action(c)) return false;
     for (int reg : {A10,A7,A4,A3,A2,A1,A0}) r[reg]=gsp_pop(c);
+    return true;
+}
+
+bool try_bounce_side_rope(gsp_t *c, uint32_t bank)
+{
+    if (c->fs[0] != 16 || c->fs[1] != 32) return false;
+    const auto script = rd_long(c, commands.table + 32 * (bank * G::ROPE_COMMANDS + G::ROPE_BOUNCEIO));
+    if (!script) { native::hit(missing); return true; }
+    const auto slot = rd_long(c, commands.banks + 32 * bank);
+    if (!slot) { native::hit(absent); return true; }
+    if (script == commands.single_spring || script == commands.double_spring) return false;
+
+    const auto rope = load_process_locals(c, slot);
+    if (!try_restart_process(c, slot, commands.wake, rope)) return false;
+    wr_long(c, slot + P::PDATA, script);
+    // The original restores A10 but leaves the other three rope locals in the caller.
+    publish_process_locals(c, {rope.a8, rope.a9, current_process_locals(c).a10, rope.a11});
+    native::hit(started);
+    native::hit(direct_side_bounce);
     return true;
 }
 

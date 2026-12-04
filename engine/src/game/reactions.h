@@ -9,7 +9,14 @@ bool react_dead_or_dying(gsp_t *c);
 void bind_puppet_reaction(const Symbols &s);
 bool react_puppet_even_if_dead(gsp_t *c);
 bool react_ontbukl(gsp_t *c);
-bool react_special(gsp_t *c);
+
+struct ProjectileContact {
+    uint32_t projectile;
+    uint32_t wrestler;
+    uint32_t near_depth;
+};
+
+bool react_special(gsp_t *c, ProjectileContact contact);
 
 struct StrikeEffects {
     uint16_t damage;
@@ -18,5 +25,6 @@ struct StrikeEffects {
 
 // Retains the two visible work-RAM words for original entry points and snapshots.
 void publish_strike_effects(gsp_t *c, const StrikeEffects &effects);
-bool react_dispatch(gsp_t *c, uint32_t routine, StrikeEffects &effects);
+uint32_t strike_reaction_address(uint32_t mode);
+bool react_dispatch(gsp_t *c, uint32_t mode, StrikeEffects &effects);
 }

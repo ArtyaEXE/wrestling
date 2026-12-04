@@ -66,87 +66,105 @@ struct Pushed {
     }
 };
 
-// The boxes of a list of special objects (A0: the list's head).
+struct CollisionBounds {
+    uint32_t x1, x2, y1, y2, z1, z2;
+};
+
+constexpr CollisionBounds projectile_fields{Sp::SP_COLLX1, Sp::SP_COLLX2, Sp::SP_COLLY1,
+    Sp::SP_COLLY2, Sp::SP_COLLZ1, Sp::SP_COLLZ2};
+constexpr CollisionBounds wrestler_fields{P::OBJ_COLLX1, P::OBJ_COLLX2, P::OBJ_COLLY1,
+    P::OBJ_COLLY2, P::OBJ_COLLZ1, P::OBJ_COLLZ2};
+
+// Write each projectile's collision bounds from its current sprite and offsets.
 void set_spobj_boxes(gsp_t *c, uint32_t list)
 {
     uint32_t *r = c->r;
-    for (r[A0] = rd_long(c, list); r[A0] != 0; r[A0] = rd_long(c, r[A0] + Sp::SP_NEXT)) {
-        const uint32_t o = r[A0];
-        r[A1] = rd_word(c, o + Sp::SP_OBJ_YPOSINT) + (r[A14] = rd_word(c, o + Sp::SP_YOFF));
-        wr_word(c, o + Sp::SP_COLLY1, r[A1]);
-        wr_word(c, o + Sp::SP_COLLY2, r[A1] += (r[A14] = rd_word(c, o + Sp::SP_HEIGHT)));
-        r[A1] = rd_word(c, o + Sp::SP_OBJ_ZPOSINT) + (r[A14] = rd_word(c, o + Sp::SP_ZOFF));
-        wr_word(c, o + Sp::SP_COLLZ1, r[A1]);
-        wr_word(c, o + Sp::SP_COLLZ2, r[A1] += (r[A14] = rd_word(c, o + Sp::SP_DEPTH)));
-        const bool flipped = ((r[A14] = rd_word(c, o + Sp::SP_OBJCONTROL)) >> D::B_FLIPH) & 1;
-        r[A1] = rd_word(c, o + Sp::SP_OBJ_XPOSINT);
-        r[A14] = rd_word(c, o + Sp::SP_XOFF);
-        if (flipped) {
-            wr_word(c, o + Sp::SP_COLLX2, r[A1] -= r[A14]);
-            wr_word(c, o + Sp::SP_COLLX1, r[A1] -= (r[A14] = rd_word(c, o + Sp::SP_WIDTH)));
-        } else {
-            wr_word(c, o + Sp::SP_COLLX1, r[A1] += r[A14]);
-            wr_word(c, o + Sp::SP_COLLX2, r[A1] += (r[A14] = rd_word(c, o + Sp::SP_WIDTH)));
+    for (auto o = rd_long(c, list); o; o = rd_long(c, o + Sp::SP_NEXT)) {
+        const auto field = [&](uint32_t offset) { return rd_word(c, o + offset); };
+        const auto y = field(Sp::SP_OBJ_YPOSINT) + field(Sp::SP_YOFF);
+        const auto z = field(Sp::SP_OBJ_ZPOSINT) + field(Sp::SP_ZOFF);
+        const auto x = field(Sp::SP_OBJ_XPOSINT), offset = field(Sp::SP_XOFF), width = field(Sp::SP_WIDTH);
+        const bool flipped = field(Sp::SP_OBJCONTROL) & D::M_FLIPH;
+        const auto left = flipped ? x - offset - width : x + offset;
+        wr_word(c, o + projectile_fields.x1, left);
+        wr_word(c, o + projectile_fields.x2, left + width);
+        wr_word(c, o + projectile_fields.y1, y);
+        wr_word(c, o + projectile_fields.y2, y + field(Sp::SP_HEIGHT));
+        wr_word(c, o + projectile_fields.z1, z);
+        wr_word(c, o + projectile_fields.z2, z + field(Sp::SP_DEPTH));
+        r[A1] = flipped ? left : left + width;
+        r[A14] = width;
+    }
+    r[A0] = 0;
+}
+
+bool touches(gsp_t *c, const CollisionBounds &bounds, uint32_t target, const CollisionBounds &fields)
+{
+    const auto edge = [&](uint32_t offset) { return s32(c->r[A14] = rd_word(c, target + offset)); };
+    return edge(fields.x2) >= s32(bounds.x1) && edge(fields.x1) <= s32(bounds.x2) &&
+           edge(fields.y2) >= s32(bounds.y1) && edge(fields.y1) <= s32(bounds.y2) &&
+           edge(fields.z2) >= s32(bounds.z1) && edge(fields.z1) <= s32(bounds.z2);
+}
+
+CollisionBounds projectile_box(gsp_t *c, uint32_t projectile)
+{
+    const auto field = [&](uint32_t offset) { return rd_word(c, projectile + offset); };
+    const CollisionBounds bounds{field(projectile_fields.x1), field(projectile_fields.x2),
+        field(projectile_fields.y1), field(projectile_fields.y2), field(projectile_fields.z1), field(projectile_fields.z2)};
+    // Preserve the operands visible to the original routines at the collision boundary.
+    uint32_t *r = c->r;
+    r[A0] = bounds.x1;
+    r[A1] = bounds.x2;
+    r[A2] = bounds.y1;
+    r[A3] = bounds.y2;
+    r[A4] = bounds.z1;
+    r[A5] = bounds.z2;
+    return bounds;
+}
+
+bool find_projectile_pair(gsp_t *c, uint32_t first_list, uint32_t second_list)
+{
+    uint32_t *r = c->r;
+    r[A7] = second_list;
+    for (auto first = rd_long(c, first_list); first; first = rd_long(c, first + Sp::SP_NEXT)) {
+        r[A6] = first;
+        auto second = rd_long(c, second_list);
+        r[A8] = second;
+        if (!second) return true;
+        const auto bounds = projectile_box(c, first);
+        for (; second; second = rd_long(c, second + Sp::SP_NEXT)) {
+            r[A8] = second;
+            if (!touches(c, bounds, second, projectile_fields)) continue;
+            hit(p_obj_obj);
+            return call_cpp<collide_projectiles>(c, {}, 1, first, second);
         }
+        r[A8] = 0;
     }
-}
-
-// Does box `b` (its COLL fields at x1f..z2f) touch the box in A0-A5 (x1, x2, y1, y2, z1, z2)? A14 as the original.
-bool touches(gsp_t *c, uint32_t b, uint32_t x1f, uint32_t x2f, uint32_t y1f, uint32_t y2f, uint32_t z1f,
-             uint32_t z2f)
-{
-    uint32_t *r = c->r;
-    return s32(r[A14] = rd_word(c, b + x2f)) >= s32(r[A0]) && s32(r[A14] = rd_word(c, b + x1f)) <= s32(r[A1]) &&
-           s32(r[A14] = rd_word(c, b + y2f)) >= s32(r[A2]) && s32(r[A14] = rd_word(c, b + y1f)) <= s32(r[A3]) &&
-           s32(r[A14] = rd_word(c, b + z2f)) >= s32(r[A4]) && s32(r[A14] = rd_word(c, b + z1f)) <= s32(r[A5]);
-}
-
-// A special object's box into A0-A5.
-void object_box(gsp_t *c, uint32_t o)
-{
-    uint32_t *r = c->r;
-    r[A0] = rd_word(c, o + Sp::SP_COLLX1), r[A1] = rd_word(c, o + Sp::SP_COLLX2);
-    r[A2] = rd_word(c, o + Sp::SP_COLLY1), r[A3] = rd_word(c, o + Sp::SP_COLLY2);
-    r[A4] = rd_word(c, o + Sp::SP_COLLZ1), r[A5] = rd_word(c, o + Sp::SP_COLLZ2);
-}
-
-// Special objects of list A6 against those of list A7: the first touching pair, special_hit.
-bool objlist2objlist(gsp_t *c)
-{
-    uint32_t *r = c->r;
-    for (r[A6] = rd_long(c, r[A6]); r[A6] != 0; r[A6] = rd_long(c, r[A6] + Sp::SP_NEXT)) {
-        r[A8] = rd_long(c, r[A7]);
-        if (!r[A8]) return true;
-        object_box(c, r[A6]);
-        for (; r[A8] != 0; r[A8] = rd_long(c, r[A8] + Sp::SP_NEXT))
-            if (touches(c, r[A8], Sp::SP_COLLX1, Sp::SP_COLLX2, Sp::SP_COLLY1, Sp::SP_COLLY2, Sp::SP_COLLZ1,
-                        Sp::SP_COLLZ2)) {
-                hit(p_obj_obj);
-                return call_cpp<collide_projectiles>(c, {}, 1, r[A6], r[A8]);
-            }
-    }
+    r[A6] = 0;
     return true;
 }
 
-// Special objects of list A10 against the wrestlers (A13 each): the first hit, wrestler_hit_special.
-bool objlist2player(gsp_t *c)
+bool find_projectile_hit(gsp_t *c, uint32_t list)
 {
     uint32_t *r = c->r;
     const Pushed keep(c, {A13});
-    for (r[A10] = rd_long(c, r[A10]); r[A10] != 0; r[A10] = rd_long(c, r[A10] + Sp::SP_NEXT)) {
-        object_box(c, r[A10]);
-        for (r[A7] = A.process_ptrs, r[A6] = G::NUM_WRES; r[A6] != 0; r[A6]--) {
-            r[A13] = rd_long(c, r[A7]);
-            r[A7] += 32;
-            if (!r[A13]) continue;
-            if (((r[A14] = rd_word(c, r[A13] + P::ANIMODE)) >> N::MODE_NOCOLLIS_BIT) & 1) continue;
-            if (touches(c, r[A13], P::OBJ_COLLX1, P::OBJ_COLLX2, P::OBJ_COLLY1, P::OBJ_COLLY2, P::OBJ_COLLZ1,
-                        P::OBJ_COLLZ2)) {
-                hit(p_obj_wrestler);
-                return call_cpp<react_special>(c);
-            }
+    for (auto projectile = rd_long(c, list); projectile; projectile = rd_long(c, projectile + Sp::SP_NEXT)) {
+        r[A10] = projectile;
+        const auto bounds = projectile_box(c, projectile);
+        for (uint32_t index = 0; index < G::NUM_WRES; ++index) {
+            const auto slot = A.process_ptrs + 32 * index;
+            const auto wrestler = rd_long(c, slot);
+            r[A7] = slot + 32;
+            r[A6] = G::NUM_WRES - index;
+            if (!wrestler) continue;
+            if (((r[A14] = rd_word(c, wrestler + P::ANIMODE)) >> N::MODE_NOCOLLIS_BIT) & 1) continue;
+            if (!touches(c, bounds, wrestler, wrestler_fields)) continue;
+            hit(p_obj_wrestler);
+            return call_cpp<react_special>(c, {}, 1, ProjectileContact{projectile, wrestler, bounds.z1});
         }
+        r[A6] = 0;
     }
+    r[A10] = 0;
     return true;
 }
 
@@ -158,16 +176,13 @@ bool object_collisions(gsp_t *c)
         set_spobj_boxes(c, list);
     }
     if (rd_long(c, A.plyr1_objlist) || rd_long(c, A.plyr2_objlist) || rd_long(c, A.neutral_objlist)) hit(p_objects);
-    r[A6] = A.plyr1_objlist;
-    r[A7] = A.plyr2_objlist;
     {
         const Frame f(c);
-        if (!objlist2objlist(c)) return false;
+        if (!find_projectile_pair(c, A.plyr1_objlist, A.plyr2_objlist)) return false;
     }
     for (uint32_t list : {A.plyr1_objlist, A.plyr2_objlist, A.neutral_objlist}) {
-        r[A10] = list;
         const Frame f(c);
-        if (!objlist2player(c)) return false;
+        if (!find_projectile_hit(c, list)) return false;
     }
     return true;
 }

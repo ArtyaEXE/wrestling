@@ -13,7 +13,7 @@ namespace {
 namespace P = eq::plyr;
 struct {
     uint32_t clock, values, offense, defense, pending, move_dir;
-    uint32_t reactions, turnbuckle, any_hits, multiplier, bonus, first_attack;
+    uint32_t turnbuckle, any_hits, multiplier, bonus, first_attack;
 } a;
 native::Probe rejected("wrestler_hit: rejected run"), accepted("wrestler_hit: accepted"),
     recent("wrestler_hit: recent damage"), capped("wrestler_hit: special damage cap"),
@@ -103,10 +103,7 @@ bool react(gsp_t *c, uint32_t mode, StrikeEffects &effects)
             return call_cpp<react_ontbukl>(c);
         }
     }
-    r[A0] = mode;
-    r[A1] = rd_long(c, gsp_add(c, mode * 32, a.reactions, 0));
-    set_result_flags(c, r[A1]);
-    return react_dispatch(c, r[A1], effects);
+    return react_dispatch(c, mode, effects);
 }
 
 bool first_hit_award(gsp_t *c, StrikeActors actors)
@@ -155,6 +152,10 @@ bool resolve_wrestler_strike(gsp_t *c, StrikeActors actors)
     wr_long(c, attacker + P::LAST_HIT_TIME, rd_long(c, a.clock));
     wr_word(c, a.move_dir, 0);
     const auto mode = rd_word(c, attacker + P::ATTACK_MODE);
+    if (!strike_reaction_address(mode)) {
+        gsp_unimplemented(c, c->pc, "invalid wrestler attack mode");
+        return false;
+    }
     const auto damage = prepare_damage(c, actors, mode);
     if (!damage) return false;
     StrikeEffects effects{*damage, 0};
@@ -200,7 +201,7 @@ bool register_wrestler_hit(const SymbolLookup &sym, std::string &error)
     bind_award_icons(s);
     bind_health_adjustment(s);
     a = {s("PCNT"), s("damage_values"), s("offense_mods"), s("defense_mods"),
-         s("hit_damage_pending"), s("new_victim_movedir"), s("__blk256#hit_table"), s("hit_ontbukl"),
+         s("hit_damage_pending"), s("new_victim_movedir"), s("hit_ontbukl"),
          s("any_hits"), s("DAM_MULT"), s("BONUS_MESS"), s("FIRSTATT_MESS")};
     const auto entry = s("wrestler_hit");
     if (!error.empty()) return false;

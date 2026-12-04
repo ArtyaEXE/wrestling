@@ -54,12 +54,24 @@ int check_resolution()
     const auto table = sym("__blk256#hit_table");
     if (!table || !register_reactions(sym, error)) return 2;
     for (uint32_t mode = 0; mode <= P::AMODE_NAPALM; ++mode) {
-        const auto address = rd_long(&candidate.cpu, table + 32 * mode);
-        if (gsp_native_find(address)) continue;
-        std::fprintf(stderr, "attack mode %u has an unregistered reaction at %08x\n", mode, address);
+        const auto address = rd_long(&original.cpu, table + 32 * mode);
+        if (strike_reaction_address(mode) == address && gsp_native_find(address)) continue;
+        std::fprintf(stderr, "attack mode %u has reaction %08x, original slot is %08x\n",
+                     mode, strike_reaction_address(mode), address);
         return 1;
     }
-    std::printf("%u original attack modes have native reactions\n", P::AMODE_NAPALM + 1);
+    for (uint32_t invalid : {P::AMODE_NAPALM + 1, UINT32_MAX}) {
+        auto cpu = candidate.cpu;
+        StrikeEffects effects{7, 11};
+        if (react_dispatch(&cpu, invalid, effects) || !cpu.stop || cpu.sync_calls != candidate.cpu.sync_calls ||
+            effects.damage != 7 || effects.movement != 11) return 1;
+    }
+    // Test the linked C++ resolver with every corresponding ROM slot erased on the candidate only.
+    const auto rom_offset = (table - machine::kRomBase) / 8;
+    constexpr auto table_bytes = 4 * (P::AMODE_NAPALM + 1);
+    if (rom_offset + table_bytes > candidate.rom.size()) return 2;
+    std::fill_n(candidate.rom.begin() + rom_offset, table_bytes, 0);
+    std::printf("%u reaction addresses match the original table, two out-of-range modes rejected\n", P::AMODE_NAPALM + 1);
     cleanup = sym("hit_stuff"); turnbuckle = sym("hit_ontbukl"); punch = sym("hit_punch");
     ditch = sym("ditch_getup_meter"); collis_off = sym("wres_collis_off");
     damage = sym("hit_damage_pending");
@@ -68,7 +80,8 @@ int check_resolution()
     enum Trial { normal, run_hit, run_miss, guard, stomp, elbow, corner, puppet, puppet2, head_grab, hitcheck,
                  recent_50, recent_51, special, expired, large_special, ordinary_risk, taunt, already_hit,
                  no_life_run, separate_after_contact, flykick, fifth, sixth, sixth_combo, airborne,
-                 ignored_elbow, ignored_stomp, last_point_push, last_point_gutpush, high_attack_cases };
+                 ignored_elbow, ignored_stomp, last_point_push, last_point_gutpush,
+                 fire_punch_alias, stomp_alias, second_stomp_alias, grab_hold_alias, grab_fling_alias, high_attack_cases };
     // The recovery table ends at 47. The optional long for attack 53, 54 or 55
     // would be non-code. Exercise the actual hit dispatch and observe the GETUP entry.
     const uint32_t high_attacks[] = {P::AMODE_PUPPET_NOFLAIL, P::AMODE_PUPPET_TOSS, P::AMODE_NAPALM};
@@ -128,6 +141,11 @@ int check_resolution()
             case elbow: mode = P::MODE_BLOCK; attack = P::AMODE_BLBOWDROP; break;
             case ignored_elbow: attack = P::AMODE_LBOWDROP; break;
             case ignored_stomp: attack = P::AMODE_BUTTSTOMP; break;
+            case fire_punch_alias: attack = P::AMODE_FIRE_PUNCH; break;
+            case stomp_alias: attack = P::AMODE_STOMP; break;
+            case second_stomp_alias: attack = P::AMODE_STOMP2; break;
+            case grab_hold_alias: attack = P::AMODE_GRABHOLD; break;
+            case grab_fling_alias: attack = P::AMODE_GRABFLING; break;
             case last_point_push: case last_point_gutpush:
                 attack = t == last_point_push ? P::AMODE_PUSH : P::AMODE_GUTPUSH;
                 wr_word(&c, sym("life_data") + L::PLT_SIZE * (1-side) + L::PLT_LIFE, 1);
@@ -235,6 +253,6 @@ int check_resolution()
         }
         ++cases;
     }
-    std::printf("%u wrestler hit resolutions matched through compatibility and direct calls, including cleanup, reaction and health\n", cases);
+    std::printf("%u wrestler hit resolutions matched through compatibility and direct calls with all candidate ROM reaction slots erased\n", cases);
     return 0;
 }

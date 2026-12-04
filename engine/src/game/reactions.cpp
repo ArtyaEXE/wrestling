@@ -10,8 +10,8 @@
 #include "game/combat_rules.h"
 #include "game/wrestler_hit.h"
 
+#include <iterator>
 #include <string>
-#include <unordered_map>
 #include <utility>
 
 #include "game/display.h"
@@ -880,7 +880,7 @@ bool hit_haymaker(gsp_t *c)
 // Every hit first: a knocked-out victim wakes; stars, debris, combo, trails and his palette reset. One holding
 // someone else (not the attacker) lets go: the held one stands up or, from the air or the ground, falls. Smart
 // targeting ends, a runner's getup meter goes.
-bool hit_stuff(gsp_t *c)
+bool hit_stuff(gsp_t *c, uint32_t *projectile_depth = nullptr)
 {
     auto &r = c->r;
     r[A14] = rd_word(c, r[A10] + P::ATTACK_MODE);
@@ -939,6 +939,8 @@ bool hit_stuff(gsp_t *c)
                 r[SP] += 32;
                 r[A13] = a13;
                 if (!ok) return false;
+                // The released fighter's animation can change the original salt operand.
+                if (projectile_depth) *projectile_depth = r[A4];
             }
         }
     }
@@ -951,6 +953,7 @@ bool hit_stuff(gsp_t *c)
         const auto *profile = c->block_profile;
         if (profile && profile->start == a.ditch_meter_entry && profile->started) profile->started(profile->user);
         if (!call_cpp<hide_getup_meter>(c)) return false;
+        if (projectile_depth) *projectile_depth = r[A4];
     }
     wr_word(c, r[A13] + P::RUN_TIME, r[A0] = 0);
     if ((r[A0] = rd_long(c, r[A13] + P::ATTACH_PROC)) == 0) {
@@ -1186,17 +1189,17 @@ bool hit_ontbukl(gsp_t *c)
 }
 
 // The special object (a10) turns into its splat animation (PUSH a13 / a13 = a10 / PULL a13).
-bool splat(gsp_t *c, bool delete_from_list)
+bool splat(gsp_t *c, uint32_t projectile, bool delete_from_list)
 {
     auto &r = c->r;
     const uint32_t a13 = r[A13];
     r[SP] -= 32;
     wr_long(c, r[SP], a13);
-    r[A13] = r[A10];
+    r[A13] = projectile;
     if (delete_from_list) {
-        r[A0] = r[A13];
+        r[A0] = projectile;
         remove_collision_object(c);
-        r[A14] = (rd_word(c, r[A13] + Sp::SP_ID) << 5) + obj.splat_tbl;
+        r[A14] = (rd_word(c, projectile + Sp::SP_ID) << 5) + obj.splat_tbl;
         if (static_cast<int32_t>(r[A14]) >= static_cast<int32_t>(obj.splat_tbl_end)) r[A14] = obj.splat_tbl;
         r[A0] = rd_long(c, r[A14]);
     } else
@@ -1217,15 +1220,15 @@ bool special_blocked(gsp_t *c, uint32_t speed)
 }
 
 // Knocked back to just in front of the thrower (his z less one), USR_VAR1 cleared.
-bool special_knock(gsp_t *c, uint32_t table)
+bool special_knock(gsp_t *c, ProjectileContact contact, uint32_t table)
 {
     auto &r = c->r;
     setmode(c, P::MODE_NORMAL);
-    r[A0] = rd_long(c, r[A10] + Sp::SP_WRESPROC);
-    wr_long(c, r[A13] + P::OBJ_ZPOS, r[A0] = rd_long(c, r[A0] + P::OBJ_ZPOS) - 0x00010000u);
+    r[A0] = rd_long(c, contact.projectile + Sp::SP_WRESPROC);
+    wr_long(c, contact.wrestler + P::OBJ_ZPOS, r[A0] = rd_long(c, r[A0] + P::OBJ_ZPOS) - 0x00010000u);
     facetbl(c, table);
     if (!anim1a(c)) return false;
-    wr_word(c, r[A13] + P::USR_VAR1, r[A0] = 0);
+    wr_word(c, contact.wrestler + P::USR_VAR1, r[A0] = 0);
     return true;
 }
 
@@ -1240,48 +1243,55 @@ void facing_x(gsp_t *c)
 // A special object (a10: the Undertaker's spirit or reaper, Yokozuna's salt) hits a13. Salt hurts unless blocked
 // (Yokozuna learns it failed) and knocks him back sanded; a spirit pulls him in without damage (immobilized, dizzy
 // at the end, set up for an uppercut); a reaper does 3 damage and pushes him away. In the air no knock.
-bool wrestler_hit_special(gsp_t *c)
+bool resolve_projectile_contact(gsp_t *c, ProjectileContact contact)
 {
     auto &r = c->r;
+    r[A10] = contact.projectile;
+    r[A13] = contact.wrestler;
+    r[A4] = contact.near_depth;
     r[A14] = rd_long(c, a.pcnt);
-    r[A0] = rd_long(c, r[A10] + Sp::SP_WRESPROC);
+    r[A0] = rd_long(c, contact.projectile + Sp::SP_WRESPROC);
     wr_long(c, r[A0] + P::LAST_HIT_TIME, r[A14]);
-    if (!direct<hit_stuff>(c)) return false;
-    r[A14] = rd_word(c, r[A10] + Sp::SP_ID);
+    {
+        const Frame call(c);
+        if (!hit_stuff(c, &contact.near_depth)) return false;
+    }
+    r[A14] = rd_word(c, contact.projectile + Sp::SP_ID);
     if (gsp_sub(c, r[A14], 2, 0), c->z) {
         native::hit(p_salt);
         r[A14] = my(c, P::PLYRMODE);
         if (gsp_sub(c, r[A14], P::MODE_BLOCK, 0), c->z) {
             native::hit(p_salt_blocked);
-            r[A0] = rd_long(c, r[A10] + Sp::SP_WRESPROC);
+            r[A0] = rd_long(c, contact.projectile + Sp::SP_WRESPROC);
             r[A14] = 1;
-            wr_word(c, r[A0] + P::USR_VAR2, r[A4]);  // (a4, not a14: as in the original)
+            // Yokozuna's original block response saves the incoming depth operand.
+            wr_word(c, r[A0] + P::USR_VAR2, contact.near_depth);
         } else {
             if (!call_cpp<play_wrestler_scream>(c)) return false;
             r[A0] = 0u - D::D_SALT;
             r[A1] = my(c, P::PLYRNUM);
             if (!call_cpp<adjust_health>(c)) return false;
         }
-        if (!splat(c, false)) return false;
+        if (!splat(c, contact.projectile, false)) return false;
         r[A1] = my(c, P::PLYRMODE);
         if (gsp_sub(c, r[A1], P::MODE_BLOCK, 0), c->z) return special_blocked(c, 0x00030000u);
         if (!getlife(c)) return false;
         if (c->z) return true;
-        if (!special_knock(c, obj.head_hit2_sand_tbl)) return false;
+        if (!special_knock(c, contact, obj.head_hit2_sand_tbl)) return false;
         wr_word(c, r[A13] + P::DELAY_METER, r[A14] = 8 * 60);
         r[A0] = 0xFFFF0000u;  // -[1,0]
         facing_x(c);
         wr_long(c, r[A13] + P::OBJ_XVEL, r[A0]);
         wr_long(c, r[A13] + P::OBJ_YVEL, r[A0] = 0x00030000u);
         wr_long(c, r[A13] + P::OBJ_ZVEL, r[A0] = 0x7000u);
-        wr_long(c, r[A10] + Sp::SP_OBJ_ZVEL, r[A0]);
-        r[A0] = static_cast<uint32_t>(static_cast<int32_t>(rd_long(c, r[A10] + Sp::SP_OBJ_XVEL)) >> 1);
-        wr_long(c, r[A10] + Sp::SP_OBJ_XVEL, r[A0]);
+        wr_long(c, contact.projectile + Sp::SP_OBJ_ZVEL, r[A0]);
+        r[A0] = static_cast<uint32_t>(static_cast<int32_t>(rd_long(c, contact.projectile + Sp::SP_OBJ_XVEL)) >> 1);
+        wr_long(c, contact.projectile + Sp::SP_OBJ_XVEL, r[A0]);
         return true;
     }
     r[A14] = my(c, P::PLYRMODE);
     if (gsp_sub(c, r[A14], P::MODE_BLOCK, 0), !c->z) {
-        r[A14] = rd_word(c, r[A10] + Sp::SP_ID);
+        r[A14] = rd_word(c, contact.projectile + Sp::SP_ID);
         if (r[A14]) {
             native::hit(p_reaper);
             r[A0] = 0u - 3;
@@ -1292,22 +1302,22 @@ bool wrestler_hit_special(gsp_t *c)
             wr_word(c, r[A13] + P::IMMOBILIZE_TIME, r[A0] = 60);
         }
     }
-    if (!splat(c, true)) return false;
+    if (!splat(c, contact.projectile, true)) return false;
     r[A1] = my(c, P::PLYRMODE);
     if (gsp_sub(c, r[A1], P::MODE_BLOCK, 0), c->z) return special_blocked(c, 0x00020000u);
     r[A14] = my(c, P::PLYRMODE);
     if (gsp_sub(c, r[A14], P::MODE_INAIR, 0), c->z) return true;
     if (!getlife(c)) return false;
     if (c->z) return true;
-    if (!special_knock(c, obj.body_hit2_tbl)) return false;
+    if (!special_knock(c, contact, obj.body_hit2_tbl)) return false;
     r[A0] = 0xFFFD0000u;  // -[3,0]
-    r[A14] = rd_word(c, r[A10] + Sp::SP_ID);
+    r[A14] = rd_word(c, contact.projectile + Sp::SP_ID);
     if (r[A14]) facing_x(c);
     else {
         native::hit(p_pulled);
         wr_word(c, r[A13] + P::USR_VAR1, r[A0] = 1);
         wr_word(c, r[A13] + P::DELAY_METER, r[A14] = 10 * 60);
-        r[A0] = rd_long(c, r[A10] + Sp::SP_WRESPROC);
+        r[A0] = rd_long(c, contact.projectile + Sp::SP_WRESPROC);
         r[A14] = rd_word(c, r[A0] + P::OBJ_XPOSINT);
         r[A0] = my(c, P::OBJ_XPOSINT);
         r[A14] = abs_flags(c, r[A14] - r[A0]);
@@ -1322,6 +1332,11 @@ bool wrestler_hit_special(gsp_t *c)
     wr_long(c, r[A13] + P::OBJ_YVEL, r[A0] = 0x00030000u);
     wr_long(c, r[A13] + P::OBJ_ZVEL, r[A0] = 0);
     return call_cpp<play_wrestler_scream>(c);
+}
+
+bool legacy_projectile_contact(gsp_t *c)
+{
+    return resolve_projectile_contact(c, {c->r[A10], c->r[A13], c->r[A4]});
 }
 
 // ANI_CODE of xxx_aborted_attach_anim: the status bit set if he is dead or bound to die.
@@ -1488,6 +1503,7 @@ int effect_entry(gsp_t *c)
 
 // A reaction's native entry and its callable in the strike resolver.
 struct Reaction {
+    uint32_t mode;
     const char *symbol;
     gsp_native_fn native;
     ReactionHandler fn;
@@ -1499,7 +1515,90 @@ bool invoke_reaction(gsp_t *c, StrikeEffects &)
     return F(c);
 }
 
-std::unordered_map<uint32_t, ReactionHandler> by_address;
+// REACT1's attack modes index this table. Shared reactions keep their original address for legacy callers.
+constexpr Reaction kAttackReactions[] = {
+    {P::AMODE_PUNCH, "hit_punch", entry<hit_punch>, invoke_reaction<hit_punch>},
+    {P::AMODE_HDBUTT, "hit_hdbutt", entry<hit_hdbutt>, invoke_reaction<hit_hdbutt>},
+    {P::AMODE_KICK, "hit_kick", entry<hit_kick>, invoke_reaction<hit_kick>},
+    {P::AMODE_FLYKICK, "hit_flykick", entry<hit_flykick_r>, invoke_reaction<hit_flykick_r>},
+    {P::AMODE_GRABTHROW, "hit_grabthrow", entry<hit_rets>, invoke_reaction<hit_rets>},
+    {P::AMODE_UPRCUT, "hit_uprcut", entry<hit_uprcut>, invoke_reaction<hit_uprcut>},
+    {P::AMODE_LBOWDROP, "hit_lbowdrop", effect_entry<hit_lbowdrop>, hit_lbowdrop},
+    {P::AMODE_GRABHOLD, "hit_grabhold", entry<hit_rets>, invoke_reaction<hit_rets>},
+    {P::AMODE_GRABFLING, "hit_grabfling", entry<hit_rets>, invoke_reaction<hit_rets>},
+    {P::AMODE_PUSH, "hit_push", effect_entry<push_start>, push_start},
+    {P::AMODE_URN, "hit_urn", entry<hit_urn>, invoke_reaction<hit_urn>},
+    {P::AMODE_BIGBOOT, "hit_bigboot", entry<hit_bigboot>, invoke_reaction<hit_bigboot>},
+    {P::AMODE_KNEE, "hit_knee", entry<hit_knee>, invoke_reaction<hit_knee>},
+    {P::AMODE_HDBUTT2, "hit_hdbutt2", entry<hit_hdbutt2>, invoke_reaction<hit_hdbutt2>},
+    {P::AMODE_BOXPUNCH, "hit_boxpunch", entry<hit_boxpunch>, invoke_reaction<hit_boxpunch>},
+    {P::AMODE_STOMP, "hit_buttstomp", effect_entry<hit_buttstomp>, hit_buttstomp},
+    {P::AMODE_SPINKICK, "hit_spinkick", entry<hit_spinkick>, invoke_reaction<hit_spinkick>},
+    {P::AMODE_CLINE, "hit_cline", entry<hit_cline>, invoke_reaction<hit_cline>},
+    {P::AMODE_HEADHOLD, "hit_headhold", entry<hit_rets>, invoke_reaction<hit_rets>},
+    {P::AMODE_JUMPKICK, "hit_jumpkick", entry<hit_jumpkick>, invoke_reaction<hit_jumpkick>},
+    {P::AMODE_RUN, "hit_run", effect_entry<hit_run>, hit_run},
+    {P::AMODE_PUPPET, "hit_puppet", entry<hit_puppet>, invoke_reaction<hit_puppet>},
+    {P::AMODE_BACKHAND, "hit_backhand", entry<hit_backhand>, invoke_reaction<hit_backhand>},
+    {P::AMODE_BUZZ, "hit_buzz", entry<hit_buzz>, invoke_reaction<hit_buzz>},
+    {P::AMODE_HAYMAKER, "hit_haymaker", entry<hit_haymaker>, invoke_reaction<hit_haymaker>},
+    {P::AMODE_BLBOWDROP, "hit_blbowdrop", entry<hit_blbowdrop>, invoke_reaction<hit_blbowdrop>},
+    {P::AMODE_BSTOMP, "hit_bstomp", entry<hit_bstomp>, invoke_reaction<hit_bstomp>},
+    {P::AMODE_HEADKNEES, "hit_headknees", entry<hit_headknees>, invoke_reaction<hit_headknees>},
+    {P::AMODE_EARSLAP, "hit_earslap", entry<hit_earslap>, invoke_reaction<hit_earslap>},
+    {P::AMODE_HAMMER, "hit_hammer", entry<hit_hammer>, invoke_reaction<hit_hammer>},
+    {P::AMODE_BUTTSTOMP, "hit_buttstomp", effect_entry<hit_buttstomp>, hit_buttstomp},
+    {P::AMODE_PUPPET2, "hit_puppet2", entry<hit_puppet2>, invoke_reaction<hit_puppet2>},
+    {P::AMODE_PUPPET_HDGRAB, "hit_puppet_hdgrab", entry<hit_puppet_hdgrab>, invoke_reaction<hit_puppet_hdgrab>},
+    {P::AMODE_TOMB, "hit_tomb", entry<hit_tomb>, invoke_reaction<hit_tomb>},
+    {P::AMODE_BIGKNEE, "hit_bigknee", entry<hit_bigknee>, invoke_reaction<hit_bigknee>},
+    {P::AMODE_SHNBFKIK, "hit_shnbfkik", entry<hit_flykick_r>, invoke_reaction<hit_flykick_r>},
+    {P::AMODE_SHNSPDKIK, "hit_shnspdkik", entry<hit_shnspdkik>, invoke_reaction<hit_shnspdkik>},
+    {P::AMODE_SHNSPDKIK2, "hit_shnspdkik2", entry<hit_shnspdkik2>, invoke_reaction<hit_shnspdkik2>},
+    {P::AMODE_HITCHECK, "hit_hitcheck", effect_entry<hit_hitcheck>, hit_hitcheck},
+    {P::AMODE_UPRCUT2, "hit_combo_uprcut", entry<hit_combo_uprcut>, invoke_reaction<hit_combo_uprcut>},
+    {P::AMODE_RSLASH, "hit_rslash", entry<hit_rslash>, invoke_reaction<hit_rslash>},
+    {P::AMODE_HEADDSLASH, "hit_headdslash", entry<hit_headdslash>, invoke_reaction<hit_headdslash>},
+    {P::AMODE_HEADUSLASH, "hit_headuslash", entry<hit_headuslash>, invoke_reaction<hit_headuslash>},
+    {P::AMODE_RSLASH2, "hit_rslash", entry<hit_rslash>, invoke_reaction<hit_rslash>},
+    {P::AMODE_HDBUTT_STAY, "hit_hdbutt_stay", entry<hit_hdbutt_stay>, invoke_reaction<hit_hdbutt_stay>},
+    {P::AMODE_FIRE_PUNCH, "hit_punch", entry<hit_punch>, invoke_reaction<hit_punch>},
+    {P::AMODE_BSTOMP2, "hit_bstomp2", entry<hit_bstomp2>, invoke_reaction<hit_bstomp2>},
+    {P::AMODE_GUTPUSH, "hit_gutpush", effect_entry<hit_gutpush>, hit_gutpush},
+    {P::AMODE_SUPER_KICK, "hit_super_kick", entry<hit_super_kick>, invoke_reaction<hit_super_kick>},
+    {P::AMODE_PUNCH2, "hit_punch", entry<hit_punch>, invoke_reaction<hit_punch>},
+    {P::AMODE_HDBUTT3, "hit_urn", entry<hit_urn>, invoke_reaction<hit_urn>},
+    {P::AMODE_LBOWDROP2, "hit_lbowdrop", effect_entry<hit_lbowdrop>, hit_lbowdrop},
+    {P::AMODE_STOMP2, "hit_buttstomp", effect_entry<hit_buttstomp>, hit_buttstomp},
+    {P::AMODE_PUPPET_NOFLAIL, "hit_puppet_noflail", entry<hit_puppet_noflail>, invoke_reaction<hit_puppet_noflail>},
+    {P::AMODE_PUPPET_TOSS, "hit_puppet_toss", entry<hit_puppet_toss>, invoke_reaction<hit_puppet_toss>},
+    {P::AMODE_NAPALM, "hit_napalm", effect_entry<hit_napalm>, hit_napalm},
+};
+
+constexpr bool attack_modes_in_order()
+{
+    uint32_t mode = 0;
+    for (const auto &row : kAttackReactions)
+        if (row.mode != mode++) return false;
+    return mode == P::AMODE_NAPALM + 1;
+}
+static_assert(attack_modes_in_order(), "attack reactions must follow the original mode numbers");
+
+uint32_t attack_addresses[std::size(kAttackReactions)];
+
+constexpr struct {
+    const char *symbol;
+    gsp_native_fn native;
+} kLegacyReactions[] = {
+    {"hit_puppet_even_if_dead", entry<hit_puppet_even_if_dead>},
+    {"hit_stuff", entry<react_hit_stuff>},
+    {"block_hit", entry<block_hit_r>},
+    {"block_hit_flail", entry<block_hit_flail_r>},
+    {"hit_ontbukl", entry<hit_ontbukl>},
+    {"hit_flyelbow", entry<hit_flyelbow>},
+    {"wrestler_hit_special", entry<legacy_projectile_contact>},
+    {"__blk503#dead_or_dying", entry<dead_or_dying>},
+};
 
 }  // namespace
 
@@ -1563,73 +1662,21 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     obj = {s("saltsplat_anim"), s("__blk235#splat_tbl"),
            s("__blk235#splat_tbl_end"), s("head_hit2_sand_tbl"), s("body_hit2_tbl")};
     if (!error.empty()) return false;
-    const Reaction regs[] = {
-        {"hit_uprcut", entry<hit_uprcut>, invoke_reaction<hit_uprcut>},
-        {"hit_combo_uprcut", entry<hit_combo_uprcut>, invoke_reaction<hit_combo_uprcut>},
-        {"hit_lbowdrop", effect_entry<hit_lbowdrop>, hit_lbowdrop},
-        {"hit_blbowdrop", entry<hit_blbowdrop>, invoke_reaction<hit_blbowdrop>},
-        {"hit_grabhold", entry<hit_rets>, invoke_reaction<hit_rets>},
-        {"hit_grabfling", entry<hit_rets>, invoke_reaction<hit_rets>},
-        {"hit_gutpush", effect_entry<hit_gutpush>, hit_gutpush},
-        {"hit_push", effect_entry<push_start>, push_start},
-        {"hit_bigboot", entry<hit_bigboot>, invoke_reaction<hit_bigboot>},
-        {"hit_knee", entry<hit_knee>, invoke_reaction<hit_knee>},
-        {"hit_headknees", entry<hit_headknees>, invoke_reaction<hit_headknees>},
-        {"hit_boxpunch", entry<hit_boxpunch>, invoke_reaction<hit_boxpunch>},
-        {"hit_buttstomp", effect_entry<hit_buttstomp>, hit_buttstomp},
-        {"hit_bstomp", entry<hit_bstomp>, invoke_reaction<hit_bstomp>},
-        {"hit_bstomp2", entry<hit_bstomp2>, invoke_reaction<hit_bstomp2>},
-        {"hit_hammer", entry<hit_hammer>, invoke_reaction<hit_hammer>},
-        {"hit_spinkick", entry<hit_spinkick>, invoke_reaction<hit_spinkick>},
-        {"hit_cline", entry<hit_cline>, invoke_reaction<hit_cline>},
-        {"hit_headhold", entry<hit_rets>, invoke_reaction<hit_rets>},
-        {"hit_jumpkick", entry<hit_jumpkick>, invoke_reaction<hit_jumpkick>},
-        {"hit_run", effect_entry<hit_run>, hit_run},
-        {"hit_puppet", entry<hit_puppet>, invoke_reaction<hit_puppet>},
-        {"hit_puppet_even_if_dead", entry<hit_puppet_even_if_dead>, invoke_reaction<hit_puppet_even_if_dead>},
-        {"hit_puppet_noflail", entry<hit_puppet_noflail>, invoke_reaction<hit_puppet_noflail>},
-        {"hit_puppet2", entry<hit_puppet2>, invoke_reaction<hit_puppet2>},
-        {"hit_puppet_hdgrab", entry<hit_puppet_hdgrab>, invoke_reaction<hit_puppet_hdgrab>},
-        {"hit_puppet_toss", entry<hit_puppet_toss>, invoke_reaction<hit_puppet_toss>},
-        {"hit_backhand", entry<hit_backhand>, invoke_reaction<hit_backhand>},
-        {"hit_earslap", entry<hit_earslap>, invoke_reaction<hit_earslap>},
-        {"hit_buzz", entry<hit_buzz>, invoke_reaction<hit_buzz>},
-        {"hit_haymaker", entry<hit_haymaker>, invoke_reaction<hit_haymaker>},
-        {"hit_stuff", entry<hit_stuff>, invoke_reaction<hit_stuff>},
-        {"block_hit", entry<block_hit_r>, invoke_reaction<block_hit_r>},
-        {"block_hit_flail", entry<block_hit_flail_r>, invoke_reaction<block_hit_flail_r>},
-        {"hit_punch", entry<hit_punch>, invoke_reaction<hit_punch>},
-        {"hit_hdbutt", entry<hit_hdbutt>, invoke_reaction<hit_hdbutt>},
-        {"hit_hdbutt2", entry<hit_hdbutt2>, invoke_reaction<hit_hdbutt2>},
-        {"hit_urn", entry<hit_urn>, invoke_reaction<hit_urn>},
-        {"hit_hdbutt_stay", entry<hit_hdbutt_stay>, invoke_reaction<hit_hdbutt_stay>},
-        {"hit_tomb", entry<hit_tomb>, invoke_reaction<hit_tomb>},
-        {"hit_super_kick", entry<hit_super_kick>, invoke_reaction<hit_super_kick>},
-        {"hit_kick", entry<hit_kick>, invoke_reaction<hit_kick>},
-        {"hit_flykick", entry<hit_flykick_r>, invoke_reaction<hit_flykick_r>},
-        {"hit_bigknee", entry<hit_bigknee>, invoke_reaction<hit_bigknee>},
-        {"hit_grabthrow", entry<hit_rets>, invoke_reaction<hit_rets>},
-        {"hit_ontbukl", entry<hit_ontbukl>, invoke_reaction<hit_ontbukl>},
-        {"hit_shnbfkik", entry<hit_flykick_r>, invoke_reaction<hit_flykick_r>},
-        {"hit_shnspdkik", entry<hit_shnspdkik>, invoke_reaction<hit_shnspdkik>},
-        {"hit_shnspdkik2", entry<hit_shnspdkik2>, invoke_reaction<hit_shnspdkik2>},
-        {"hit_hitcheck", effect_entry<hit_hitcheck>, hit_hitcheck},
-        {"hit_flyelbow", entry<hit_flyelbow>, invoke_reaction<hit_flyelbow>},
-        {"hit_rslash", entry<hit_rslash>, invoke_reaction<hit_rslash>},
-        {"hit_headdslash", entry<hit_headdslash>, invoke_reaction<hit_headdslash>},
-        {"hit_headuslash", entry<hit_headuslash>, invoke_reaction<hit_headuslash>},
-        {"hit_napalm", effect_entry<hit_napalm>, hit_napalm},
-        {"wrestler_hit_special", entry<wrestler_hit_special>, invoke_reaction<wrestler_hit_special>},
-        {"__blk503#dead_or_dying", entry<dead_or_dying>, invoke_reaction<dead_or_dying>},
-    };
-    by_address.clear();
-    for (const auto &reaction : regs) {
-        const uint32_t addr = s(reaction.symbol);
+    for (const auto &row : kAttackReactions) {
+        const uint32_t addr = s(row.symbol);
         if (!error.empty()) return false;
-        by_address[addr] = reaction.fn;
-        if (gsp_native_find(addr)) continue;  // two labels on one routine (hit_grabhold, hit_grabfling)
-        if (!gsp_native_register(addr, 1, reaction.native, reaction.symbol)) {
-            error = std::string("cannot register reaction ") + reaction.symbol;
+        attack_addresses[row.mode] = addr;
+        if (gsp_native_find(addr)) continue;
+        if (!gsp_native_register(addr, 1, row.native, row.symbol)) {
+            error = std::string("cannot register reaction ") + row.symbol;
+            return false;
+        }
+    }
+    for (const auto &row : kLegacyReactions) {
+        const uint32_t addr = s(row.symbol);
+        if (!error.empty()) return false;
+        if (!gsp_native_register(addr, 1, row.native, row.symbol)) {
+            error = std::string("cannot register reaction ") + row.symbol;
             return false;
         }
     }
@@ -1640,7 +1687,7 @@ bool react_hit_stuff(gsp_t *c) { return hit_stuff(c); }
 bool react_dead_or_dying(gsp_t *c) { return dead_or_dying(c); }
 bool react_puppet_even_if_dead(gsp_t *c) { return hit_puppet_even_if_dead(c); }
 bool react_ontbukl(gsp_t *c) { return hit_ontbukl(c); }
-bool react_special(gsp_t *c) { return wrestler_hit_special(c); }
+bool react_special(gsp_t *c, ProjectileContact contact) { return resolve_projectile_contact(c, contact); }
 
 void publish_strike_effects(gsp_t *c, const StrikeEffects &effects)
 {
@@ -1648,19 +1695,25 @@ void publish_strike_effects(gsp_t *c, const StrikeEffects &effects)
     wr_word(c, a.new_victim_movedir, effects.movement);
 }
 
-bool react_dispatch(gsp_t *c, uint32_t routine, StrikeEffects &effects)
+uint32_t strike_reaction_address(uint32_t mode)
 {
-    const auto it = by_address.find(routine);
-    if (it == by_address.end()) {
-        // Original handlers exchange the two values through work RAM.
-        publish_strike_effects(c, effects);
-        const bool ok = call(c, routine);
-        effects = load_strike_effects(c);
-        return ok;
+    return mode < std::size(kAttackReactions) ? attack_addresses[mode] : 0;
+}
+
+bool react_dispatch(gsp_t *c, uint32_t mode, StrikeEffects &effects)
+{
+    const auto address = strike_reaction_address(mode);
+    if (!address) {
+        gsp_unimplemented(c, c->pc, "invalid attack reaction mode");
+        return false;
     }
+    c->r[A0] = mode;
+    set_result_flags(c, c->r[A1] = address);
+    // In valid original tables, adding an in-range index to the base cannot carry.
+    c->c = 0;
     const auto sp = c->r[SP];
     gsp_push(c, kGspBack);
-    const bool ok = it->second(c, effects);
+    const bool ok = kAttackReactions[mode].fn(c, effects);
     if (ok) c->r[SP] = sp;
     return ok;
 }

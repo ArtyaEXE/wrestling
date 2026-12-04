@@ -1,8 +1,8 @@
 // Hits (COLLIS.ASM check_collisions, object_collisions), rewritten in C++.
 //
-// Every tick the match's loop checks, for each wrestler whose animation is in a striking frame (MODE_CHECKHIT), its
-// attack box against every other wrestler's collision box - forwards on even ticks, backwards on odd - until one
-// hits (MODE_STATUS): wrestler_hit then resolves the strike. A hit doesn't count on a wrestler who can't be
+// Every tick, the match visits attackers in ascending roster order on even ticks and descending order on odd ticks.
+// Each attacker visits targets in ascending order. After each target attempt, MODE_STATUS stops the whole scan even
+// if the subsequent reaction rejected the strike. A contact is filtered out on a wrestler who can't be
 // hit (no collisions, a zombie, pinned unless the attacker pins, a dead one with teammates alive or by a puppet move,
 // one doing a push against anything but a flying attack, a flyer against a push), nor on the wrong one (a smart attack's
 // target, a combo's victim), nor across the ropes. Before that, the special objects (thrown things: per-side lists and
@@ -170,7 +170,6 @@ bool find_projectile_hit(gsp_t *c, uint32_t list)
 
 bool object_collisions(gsp_t *c)
 {
-    uint32_t *r = c->r;
     for (uint32_t list : {A.plyr1_objlist, A.plyr2_objlist, A.neutral_objlist}) {
         const Frame f(c);
         set_spobj_boxes(c, list);
@@ -217,14 +216,14 @@ AttackBox measure_attack_box(gsp_t *c, uint32_t attacker)
     return box;
 }
 
-bool check_collis(gsp_t *c, const AttackBox &box, StrikeActors actors)
+bool allows_attack_contact(gsp_t *c, const AttackBox &box, StrikeActors actors)
 {
     uint32_t *r = c->r;
     const auto [atk, vic] = actors;
     const auto a = [&](uint32_t f) { return rd_word(c, atk + f); };
     const auto v = [&](uint32_t f) { return rd_word(c, vic + f); };
-    if (((r[A0] = v(P::ANIMODE)) >> N::MODE_NOCOLLIS_BIT) & 1) return true;
-    if ((r[A0] = a(P::IMMOBILIZE_TIME)) != 0) return true;  // immobilized: hits nobody
+    if (((r[A0] = v(P::ANIMODE)) >> N::MODE_NOCOLLIS_BIT) & 1) return false;
+    if ((r[A0] = a(P::IMMOBILIZE_TIME)) != 0) return false;
     // the attack box against the victim's
     struct Edge { uint16_t attack; uint32_t projection, target; };
     const Edge sides[] = {{box.x1, A.x1, P::OBJ_COLLX2}, {box.x2, A.x2, P::OBJ_COLLX1},
@@ -232,73 +231,107 @@ bool check_collis(gsp_t *c, const AttackBox &box, StrikeActors actors)
                           {box.z1, A.z1, P::OBJ_COLLZ2}, {box.z2, A.z2, P::OBJ_COLLZ1}};
     for (int i = 0; i < 6; i++) {
         const auto &edge = sides[i];
-        r[A0] = c->fs[0] != 16 ? rd_word(c, edge.projection) :
+        const auto attack = c->fs[0] != 16 ? rd_word(c, edge.projection) :
             c->fe[0] ? gsp_sext(edge.attack, 16) : edge.attack;
-        r[A1] = v(edge.target);
-        if (i % 2 == 0 ? s32(r[A1]) < s32(r[A0]) : s32(r[A1]) > s32(r[A0])) return true;
+        r[A0] = attack;
+        const auto target = v(edge.target);
+        r[A1] = target;
+        if (i % 2 == 0 ? s32(target) < s32(attack) : s32(target) > s32(attack)) return false;
     }
     hit(p_touch);
     if (((r[A0] = a(P::STATUS_FLAGS)) >> P::B_SMART_ATTACK) & 1)
-        if ((r[A0] = rd_long(c, atk + P::SMART_TARGET)) != vic) return true;
+        if ((r[A0] = rd_long(c, atk + P::SMART_TARGET)) != vic) return false;
     if ((r[A14] = a(P::COMBO_COUNT)) != 0)
-        if ((r[A14] = rd_long(c, atk + P::WHOIHIT)) != vic) return true;
+        if ((r[A14] = rd_long(c, atk + P::WHOIHIT)) != vic) return false;
     if ((r[A0] = v(P::PLYRMODE)) == P::MODE_DEAD) {
         if (has_teammate(c, vic, Teammates::living)) {
             hit(p_dead_mates);
-            return true;
+            return false;
         }
         r[A14] = a(P::ATTACK_MODE);
         if (r[A14] == P::AMODE_PUPPET || r[A14] == P::AMODE_PUPPET2) {
             hit(p_puppet);
-            return true;
+            return false;
         }
     }
-    if (((r[A14] = v(P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1) return true;
+    if (((r[A14] = v(P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1) return false;
     if (!(((r[A14] = a(P::STATUS_FLAGS)) >> P::B_DID_PIN) & 1) && (((r[A14] = v(P::STATUS_FLAGS)) >> P::B_PINNED) & 1)) {
         hit(p_pinned);
-        return true;
+        return false;
     }
     r[A0] = a(P::INRING);
-    if ((r[A14] = v(P::INRING)) != r[A0]) return true;  // across the ropes
+    if ((r[A14] = v(P::INRING)) != r[A0]) return false;
     if ((r[A14] = a(P::ATTACK_MODE)) == P::AMODE_PUSH) {
         r[A14] = v(P::PLYRMODE);
-        if (r[A14] == P::MODE_INAIR || r[A14] == P::MODE_INAIR2) return true;
+        if (r[A14] == P::MODE_INAIR || r[A14] == P::MODE_INAIR2) return false;
     }
     if (((r[A14] = rd_long(c, vic + P::STATUS_FLAGS)) >> P::B_PUSH) & 1) {
         r[A14] = a(P::ATTACK_MODE);
         if (r[A14] != P::AMODE_FLYKICK && r[A14] != P::AMODE_BSTOMP && r[A14] != P::AMODE_BLBOWDROP) {
             hit(p_push);
-            return true;
+            return false;
         }
     }
-    if (((r[A14] = a(P::ANIMODE)) >> N::MODE_WAITHITOPP_BIT) & 1) {
+    return true;
+}
+
+void mark_attack_contact(gsp_t *c, StrikeActors actors)
+{
+    auto &r = c->r;
+    const auto [atk, vic] = actors;
+    const auto a = [&](uint32_t f) { return rd_word(c, atk + f); };
+    const auto v = [&](uint32_t f) { return rd_word(c, vic + f); };
+    auto mode = a(P::ANIMODE);
+    if (mode & N::MODE_WAITHITOPP) {
         hit(p_waithit);
-        wr_word(c, atk + P::ANIMODE, r[A14] &= ~N::MODE_WAITHITOPP);
-        r[A14] = 0;
+        mode &= ~N::MODE_WAITHITOPP;
+        wr_word(c, atk + P::ANIMODE, mode);
         wr_word(c, atk + P::ANICNT, 0);
         wr_word(c, atk + P::ANICNT2, 0);
+        mode = a(P::ANIMODE);
     }
-    r[A14] = 0;
-    if ((r[A0] = v(P::PLYRMODE)) == P::MODE_BLOCK) {
-        hit(p_blocker);
-        r[A14] = 1;
-    }
-    wr_word(c, atk + P::HITBLOCKER, r[A14]);
-    // the side it comes from
-    r[A0] = G::MOVE_RIGHT;
-    r[A1] = a(P::OBJ_XPOSINT);
-    r[A2] = v(P::OBJ_XPOSINT);
-    if (s32(r[A1]) <= s32(r[A2])) r[A0] = G::MOVE_LEFT;
-    r[A14] = G::MOVE_DOWN;
-    r[A1] = rd_long(c, atk + P::OBJ_ZPOS);
-    r[A2] = rd_long(c, vic + P::OBJ_ZPOS);
-    if (s32(r[A1]) <= s32(r[A2])) r[A14] = G::MOVE_UP;
-    r[A0] |= r[A14];
-    wr_word(c, vic + P::PLYR_HIT_SIDE, r[A0]);
-    wr_word(c, atk + P::PLYR_HIT_SIDE, r[A0]);
-    wr_word(c, atk + P::ANIMODE, r[A0] = a(P::ANIMODE) | N::MODE_STATUS);
+    const bool blocked = v(P::PLYRMODE) == P::MODE_BLOCK;
+    if (blocked) hit(p_blocker);
+    wr_word(c, atk + P::HITBLOCKER, blocked);
+
+    const auto ax = a(P::OBJ_XPOSINT), vx = v(P::OBJ_XPOSINT);
+    const auto az = rd_long(c, atk + P::OBJ_ZPOS), vz = rd_long(c, vic + P::OBJ_ZPOS);
+    const auto horizontal = s32(ax) <= s32(vx) ? G::MOVE_LEFT : G::MOVE_RIGHT;
+    const auto vertical = s32(az) <= s32(vz) ? G::MOVE_UP : G::MOVE_DOWN;
+    const auto side = horizontal | vertical;
+    wr_word(c, vic + P::PLYR_HIT_SIDE, side);
+    wr_word(c, atk + P::PLYR_HIT_SIDE, side);
+    wr_word(c, atk + P::ANIMODE, r[A0] = mode | N::MODE_STATUS);
+    r[A1] = az;
+    r[A2] = vz;
+    r[A14] = vertical;
     hit(p_hit);
-    return call_cpp<resolve_wrestler_strike>(c, {}, 1, actors);
+}
+
+enum class ContactScan { next_target, stop_scan, fault };
+
+struct ContactStep {
+    ContactScan scan;
+    uint32_t attacker;
+};
+
+ContactStep check_attack_contact(gsp_t *c, const AttackBox &box, StrikeActors actors)
+{
+    auto attacker = actors.attacker;
+    {
+        const Pushed keep(c, {A4, A5});
+        const Frame frame(c);
+        if (allows_attack_contact(c, box, actors)) {
+            mark_attack_contact(c, actors);
+            if (!call_cpp<resolve_wrestler_strike>(c, {}, 1, actors)) return {ContactScan::fault, attacker};
+            // The remaining legacy reactions can return a different fighter in A10.
+            attacker = c->r[A10];
+        }
+    }
+    // The original samples the returned attacker's mode even after a target was filtered out.
+    const auto mode = rd_word(c, attacker + P::ANIMODE);
+    c->r[A0] = mode;
+    return {mode & N::MODE_STATUS ? ContactScan::stop_scan : ContactScan::next_target, attacker};
 }
 
 }  // namespace
@@ -313,34 +346,41 @@ bool check_collisions(gsp_t *c)
         if (!object_collisions(c)) return false;
     }
     const Pushed keep(c, {A13});
-    const bool odd = ((r[A0] = rd_word(c, A.round_tickcount)) & 1) != 0;
+    const bool odd = (rd_word(c, A.round_tickcount) & 1) != 0;
     if (odd) hit(p_odd);
-    r[A0] &= 1;
-    r[A4] = odd ? A.process_ptrs + 32 * G::NUM_WRES : A.process_ptrs;
-    for (r[A5] = G::NUM_WRES; r[A5] != 0; r[A5]--) {
-        if (odd) r[A4] -= 32;
-        r[A10] = rd_long(c, r[A4]);
-        if (!odd) r[A4] += 32;
-        if (!r[A10]) continue;
-        if (!(((r[A0] = rd_word(c, r[A10] + P::ANIMODE)) >> N::MODE_CHECKHIT_BIT) & 1)) continue;
+    r[A0] = odd;
+    for (uint32_t visited = 0; visited < G::NUM_WRES; ++visited) {
+        const auto index = odd ? G::NUM_WRES - 1 - visited : visited;
+        const auto slot = A.process_ptrs + 32 * index;
+        auto attacker = rd_long(c, slot);
+        // Preserve the cursor for callbacks and for the task's outgoing compatibility state.
+        r[A4] = odd ? slot : slot + 32;
+        r[A5] = G::NUM_WRES - visited;
+        r[A10] = attacker;
+        if (!attacker) continue;
+        const auto mode = rd_word(c, attacker + P::ANIMODE);
+        r[A0] = mode;
+        if (!(mode & N::MODE_CHECKHIT)) continue;
         hit(p_attacker);
         const Pushed outer(c, {A4, A5});
         const auto box = [&] {
             const Frame f(c);
-            return measure_attack_box(c, r[A10]);
+            return measure_attack_box(c, attacker);
         }();
-        for (r[A4] = A.process_ptrs, r[A5] = G::NUM_WRES; r[A5] != 0; r[A5]--) {
-            r[A13] = rd_long(c, r[A4]);
-            r[A4] += 32;
-            if (!r[A13] || r[A13] == r[A10]) continue;
-            {
-                const Pushed inner(c, {A4, A5});
-                const Frame f(c);
-                if (!check_collis(c, box, {r[A10], r[A13]})) return false;
-            }
-            if (((r[A0] = rd_word(c, r[A10] + P::ANIMODE)) >> N::MODE_STATUS_BIT) & 1) return true;  // hit someone
+        for (uint32_t target = 0; target < G::NUM_WRES; ++target) {
+            const auto target_slot = A.process_ptrs + 32 * target;
+            const auto victim = rd_long(c, target_slot);
+            r[A4] = target_slot + 32;
+            r[A5] = G::NUM_WRES - target;
+            r[A13] = victim;
+            if (!victim || victim == attacker) continue;
+            const auto step = check_attack_contact(c, box, {attacker, victim});
+            if (step.scan == ContactScan::fault) return false;
+            if (step.scan == ContactScan::stop_scan) return true;
+            attacker = step.attacker;
         }
     }
+    r[A5] = 0;
     return true;
 }
 

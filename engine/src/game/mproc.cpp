@@ -47,6 +47,21 @@ struct ChildContext {
     uint32_t wake, a8, a9, a10, a11;
 };
 
+uint32_t store_child_context(gsp_t *c, uint32_t slot, uint32_t id, const ChildContext &child, uint32_t stack,
+                             unsigned field_bits)
+{
+    wr_long(c, slot + P::PWAKE, child.wake);
+    wr_long(c, slot + P::PA8, child.a8);
+    wr_long(c, slot + P::PA9, child.a9);
+    wr_long(c, slot + P::PA10, child.a10);
+    wr_long(c, slot + P::PA11, child.a11);
+    wr_long(c, slot + P::PSPTR, stack);
+    const auto period = slot + P::PSPTR - field_bits;
+    gsp_wr(c, period, field_bits, 1);
+    gsp_wr(c, period - field_bits, field_bits, id);
+    return period - field_bits;
+}
+
 void write_child_context(gsp_t *c, uint32_t slot, uint32_t id, const ChildContext &child)
 {
     auto &r = c->r;
@@ -54,16 +69,7 @@ void write_child_context(gsp_t *c, uint32_t slot, uint32_t id, const ChildContex
     gsp_sub(c, slot, lists.special_start, 0);
     if (c->n ^ c->v) stack = gsp_add(c, stack, P::PRCSIZ - P::SPRCSIZ, 0);
     else native::hit(large_stack);
-    wr_long(c, slot + P::PWAKE, child.wake);
-    wr_long(c, slot + P::PA8, child.a8);
-    wr_long(c, slot + P::PA9, child.a9);
-    wr_long(c, slot + P::PA10, child.a10);
-    wr_long(c, slot + P::PA11, child.a11);
-    wr_long(c, slot + P::PSPTR, stack);
-    r[A14] = slot + P::PSPTR - c->fs[0];
-    gsp_st(c, r[A14], 0, 1);
-    r[A14] -= c->fs[0];
-    gsp_st(c, r[A14], 0, id);
+    r[A14] = store_child_context(c, slot, id, child, stack, c->fs[0]);
 }
 
 bool initialize_process(gsp_t *c)
@@ -622,6 +628,67 @@ bool create(gsp_t *c, uint32_t id, uint32_t start, uint32_t argument)
     // The child inherits the caller's A10 process local as its argument.
     c->r[A10] = argument;
     return create(c, id, start);
+}
+
+ProcessLocals load_process_locals(gsp_t *c, uint32_t slot)
+{
+    return {rd_long(c, slot + P::PA8), rd_long(c, slot + P::PA9),
+            rd_long(c, slot + P::PA10), rd_long(c, slot + P::PA11)};
+}
+
+void publish_process_locals(gsp_t *c, const ProcessLocals &locals)
+{
+    c->r[A8] = locals.a8;
+    c->r[A9] = locals.a9;
+    c->r[A10] = locals.a10;
+    c->r[A11] = locals.a11;
+}
+
+bool can_spawn_processes(gsp_t *c, uint32_t wake, unsigned count)
+{
+    if (wake < eq::sys::ROM || c->fs[0] != 16 || c->fs[1] != 32) return false;
+    auto link = lists.free;
+    for (unsigned i = 0; i < count; ++i) {
+        link = rd_long(c, link);
+        if (!link) return false;
+    }
+    return true;
+}
+
+std::optional<uint32_t> spawn_process(gsp_t *c, uint32_t parent, uint32_t id, uint32_t wake, const ProcessLocals &locals)
+{
+    if (!can_spawn_processes(c, wake, 1)) return std::nullopt;
+    native::hit(created);
+    const auto slot = rd_long(c, lists.free);
+    wr_long(c, lists.free, rd_long(c, slot));
+    link_child(c, parent, slot);
+    const bool special_slot = slot >= lists.special_start;
+    if (special_slot) native::hit(large_stack);
+    const auto stack = slot + (special_slot ? P::SPRCSIZ : P::PRCSIZ);
+    store_child_context(c, slot, id, {wake, locals.a8, locals.a9, locals.a10, locals.a11}, stack, 16);
+    return slot;
+}
+
+void remove_processes_by_id(gsp_t *c, uint32_t parent, uint32_t id)
+{
+    native::hit(kill_class);
+    auto link = lists.active;
+    while (const auto slot = rd_long(c, link)) {
+        const auto candidate = rd_word(c, slot + P::PROCID);
+        if (static_cast<int32_t>(candidate) < 0) {
+            native::hit(protected_pid);
+        } else if (candidate == id) {
+            if (slot != parent) {
+                wr_long(c, link, rd_long(c, slot));
+                const auto free_list = slot >= lists.special_start ? lists.special_free : lists.free;
+                wr_long(c, slot, rd_long(c, free_list));
+                wr_long(c, free_list, slot);
+                continue;
+            }
+            native::hit(keep_self);
+        }
+        link = slot;
+    }
 }
 
 namespace {

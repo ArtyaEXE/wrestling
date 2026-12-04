@@ -7,6 +7,7 @@
 #include "game/ladder_logos.h"
 #include "game/ladder_match.h"
 #include "game/mproc.h"
+#include "game/progress_ladder.h"
 #include <utility>
 #include "game/game.h"
 #include "xlat/eq.h"
@@ -132,6 +133,7 @@ void write_ladder_block_geometry(gsp_t *c, uint32_t block, uint32_t image)
     wr_long(c, block + kUnclippedSource, source);
     wr_long(c, block + kSize, rd_long(c, image + eq::sys::ISIZEX));
 }
+} // namespace
 
 uint32_t reserve_ladder_palette(gsp_t *c, uint32_t source)
 {
@@ -153,6 +155,7 @@ uint32_t reserve_ladder_palette(gsp_t *c, uint32_t source)
     return source;
 }
 
+namespace {
 void initialize_ladder_image(gsp_t *c, uint32_t block, uint32_t image)
 {
     write_ladder_block_geometry(c, block, image);
@@ -406,11 +409,14 @@ int close_slide_wake(gsp_t *c)
     if (!call_cpp<play_sound_effect>(c, {{A0, 0xa5}})) return 1;
     if (rd_word(c, door.delay) == kFastDelay) return wait_for_powers(c);
     hit(impact);
-    {
-        Frame call_frame(c);
-        if (!create_ladder_chips(c)) return 1;
-    }
-    if (!create(c, 0, door.shaker)) return 1;
+    const auto spawned = owns_process_frame(c) ? try_create_ladder_chips(c, c->r[A13], door.shaker) : std::nullopt;
+    if (!spawned) {
+        {
+            Frame call_frame(c);
+            if (!create_ladder_chips(c)) return 1;
+        }
+        if (!create(c, 0, door.shaker)) return 1;
+    } else if (!*spawned) return 1;
     return sleep(c, prcslp, 59, door.powers);
 }
 

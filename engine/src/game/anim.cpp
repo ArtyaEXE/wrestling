@@ -899,6 +899,11 @@ bool ani_shaker(gsp_t *c, AnimationCursor &anim)
 {
     const auto mode = rd_word(c, anim.pc);
     anim.pc += c->fs[0];
+    if (c->running_slice == GSP_DIRECT_TASK &&
+        try_start_screen_shake(c, anim.wrestler, mode, {c->r[A8], c->r[A9], mode, c->r[A11]})) {
+        set_animation_effect_context(c, anim);
+        return true;
+    }
     return call_animation_track_effect<start_screen_shake>(c, anim, mode);
 }
 // 116 (three words: A7, A5, A6): a move counted into the combo (ADD_TO_COMBO_COUNT) - unless its victim is dead.

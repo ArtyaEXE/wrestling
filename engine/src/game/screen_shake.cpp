@@ -1,7 +1,6 @@
 // UTIL.ASM SHAKER2. A child applies one vertical offset per tick and removes it on waking.
 #include "game/integer_math.h"
 #include "game/screen_shake.h"
-#include "game/mproc.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -9,49 +8,73 @@ namespace {
 struct { uint32_t active, offset, world_y, sine, decay, child, wake, sleep, die; } shake;
 constexpr uint32_t last_sample = 9;
 native::Probe ignored("SHAKER2: nonpositive duration"), replaced("SHAKER2: replace active shake"),
-              applied("shaker: apply offset"), wrapped("shaker: restart wave"), finished("shaker: clear offset");
+              applied("shaker: apply offset"), wrapped("shaker: restart wave"), finished("shaker: clear offset"),
+              direct_request("screen shake: spawned directly"), direct_tick("screen shake: resumed from task data");
 
-int apply_offset(gsp_t *c)
+struct ShakeWave { uint32_t sample, remaining, duration; };
+
+uint32_t wave_offset(gsp_t *c, ShakeWave &wave)
 {
-    auto &r = c->r;
     native::hit(applied);
-    const auto sine = rd_word(c,shake.sine + 16*r[A9]);
-    r[A1] = r[A10] << 6;
-    r[A1] = unsigned_quotient(c, r[A1], r[A11]);
-    const auto attenuation = rd_word(c,shake.decay + 16*(64-r[A1]));
+    const auto sine = rd_word(c, shake.sine + 16 * wave.sample);
+    const auto fraction = unsigned_quotient(wave.remaining << 6, wave.duration).value;
+    const auto attenuation = rd_word(c, shake.decay + 16 * (64 - fraction));
     const auto product = gsp_sext(sine,c->fs[1])*attenuation;
-    const auto offset = gsp_sra(c,product,5)*gsp_zext(r[A11],c->fs[1]);
-    wr_long(c,shake.offset,offset);
-    if (--r[A9] == 0) {
+    const auto offset = (static_cast<int32_t>(product) >> 5) * gsp_zext(wave.duration, c->fs[1]);
+    if (--wave.sample == 0) {
         native::hit(wrapped);
-        r[A9] = last_sample;
+        wave.sample = last_sample;
     }
-    r[A14] = rd_long(c,shake.world_y);
-    r[A1] = gsp_add(c,offset,r[A14],0);
-    wr_long(c,shake.world_y,r[A1]);
-    return sleep(c,shake.sleep,1,shake.wake);
+    return offset;
 }
 
-int begin_wave(gsp_t *c)
-{
-    c->r[A9] = last_sample;
-    c->r[A11] = c->r[A10];
-    return apply_offset(c);
-}
-
-int wake(gsp_t *c)
+int advance_wave(gsp_t *c, bool starting)
 {
     auto &r = c->r;
-    r[A14] = rd_long(c,shake.offset);
-    r[A1] = gsp_sub(c,rd_long(c,shake.world_y),r[A14],0);
-    wr_long(c,shake.world_y,r[A1]);
-    if (--r[A10]) return apply_offset(c);
-    native::hit(finished);
-    r[A14] = 0; c->z = 1;
-    wr_word(c,shake.active,0);
-    wr_word(c,shake.offset,0);
-    return die(c,shake.die);
+    const bool direct = c->running_slice == GSP_DIRECT_TASK && owns_process_frame(c);
+    const auto saved = direct ? load_process_locals(c, r[A13]) : ProcessLocals{r[A8], r[A9], r[A10], r[A11]};
+    ShakeWave wave{saved.a9, saved.a10, saved.a11};
+    if (direct) native::hit(direct_tick);
+    if (starting) {
+        wave.sample = last_sample;
+        wave.duration = wave.remaining;
+    } else {
+        const auto previous_offset = rd_long(c, shake.offset);
+        const auto world = rd_long(c, shake.world_y);
+        if (direct) wr_long(c, shake.world_y, world - previous_offset);
+        else {
+            r[A14] = previous_offset;
+            r[A1] = gsp_sub(c, world, previous_offset, 0);
+            wr_long(c, shake.world_y, r[A1]);
+        }
+        if (!--wave.remaining) {
+            native::hit(finished);
+            if (!direct) {
+                r[A10] = 0;
+                r[A14] = 0;
+                c->z = 1;
+            }
+            wr_word(c, shake.active, 0);
+            wr_word(c, shake.offset, 0);
+            return die(c, shake.die);
+        }
+    }
+
+    const auto offset = wave_offset(c, wave);
+    wr_long(c, shake.offset, offset);
+    const auto world = rd_long(c, shake.world_y);
+    if (direct) wr_long(c, shake.world_y, world + offset);
+    else {
+        r[A14] = world;
+        r[A1] = gsp_add(c, offset, world, 0);
+        wr_long(c, shake.world_y, r[A1]);
+    }
+    publish_process_locals(c, {saved.a8, wave.sample, wave.remaining, wave.duration});
+    return sleep(c, shake.sleep, 1, shake.wake);
 }
+
+int begin_wave(gsp_t *c) { return advance_wave(c, true); }
+int wake(gsp_t *c) { return advance_wave(c, false); }
 }
 
 bool start_screen_shake(gsp_t *c)
@@ -74,6 +97,27 @@ bool start_screen_shake(gsp_t *c)
     r[A14] = 1;
     wr_word(c,shake.active,1);
     return create(c,eq::game::SHAKE_PID,shake.child);
+}
+
+bool try_start_screen_shake(gsp_t *c, uint32_t parent, uint32_t duration, const ProcessLocals &inherited)
+{
+    if (static_cast<int32_t>(duration) <= 0) {
+        native::hit(ignored);
+        return true;
+    }
+    // The registered entry retains the diagnostic path, including a class removal when FREE is empty.
+    if (!can_spawn_processes(c, shake.child, 1)) return false;
+    if (rd_word(c, shake.active)) {
+        native::hit(replaced);
+        remove_processes_by_id(c, parent, eq::game::SHAKE_PID);
+        const auto previous = rd_word(c, shake.offset);
+        wr_long(c, shake.world_y, rd_long(c, shake.world_y) - previous);
+    }
+    wr_word(c, shake.active, 1);
+    const auto child = spawn_process(c, parent, eq::game::SHAKE_PID, shake.child,
+                                     {inherited.a8, inherited.a9, duration, inherited.a11});
+    if (child) native::hit(direct_request);
+    return child.has_value();
 }
 
 void bind_screen_shake(const Symbols &s)

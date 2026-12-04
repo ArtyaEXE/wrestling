@@ -3,6 +3,7 @@
 #include "game/display.h"
 #include "game/wrestler_sprites.h"
 #include "game/mproc.h"
+#include "game/progress_ladder.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -48,31 +49,42 @@ int move_bits(gsp_t *c)
     const uint32_t process = c->r[A13];
     const uint32_t block = rd_long(c, process + kBlock);
     // CREATE_BITS gives the process Y, Y velocity, X, X velocity in A8..A11 (16.16).
-    c->r[A9] += eq::game::GRAVITY - 0x3000;
-    c->r[A8] += c->r[A9];
-    if (static_cast<int32_t>(c->r[A8]) >= (255 << 16)) {
+    auto motion = c->running_slice == GSP_DIRECT_TASK && owns_process_frame(c) ? load_process_locals(c, process) :
+                      ProcessLocals{c->r[A8], c->r[A9], c->r[A10], c->r[A11]};
+    motion.a9 += eq::game::GRAVITY - 0x3000;
+    motion.a8 += motion.a9;
+    if (static_cast<int32_t>(motion.a8) >= (255 << 16)) {
         hit(removed);
+        publish_process_locals(c, motion);
         c->r[A0] = 0;
         wr_long(c, block + kSource, 0);
         return die(c, sucide);
     }
-    c->r[A10] += c->r[A11];
-    wr_long(c, block + kDestination, (c->r[A8] & ~0xffffu) | (c->r[A10] >> 16));
+    motion.a10 += motion.a11;
+    wr_long(c, block + kDestination, (motion.a8 & ~0xffffu) | (motion.a10 >> 16));
     animate_chip(c, process, block);
-
-    // SLOOP hands the wake address to PRCLSP in A7 without pushing a return address.
-    c->r[A0] = 1;
-    c->r[A7] = move_bits_addr;
-    c->pc = prclsp;
-    return 1;
+    publish_process_locals(c, motion);
+    return sleep(c, LoopSleep{prclsp}, 1, move_bits_addr);
 }
 
 struct { uint32_t first, table; } sparks;
-Probe burst("CREATE_BITS: burst"), next_group("CREATE_BITS: new group height"), made_chip("CREATE_BITS: initialized chip");
+Probe burst("CREATE_BITS: burst"), next_group("CREATE_BITS: new group height"), made_chip("CREATE_BITS: initialized chip"),
+    direct_burst("progress screen: spawned debris directly");
 
 uint32_t chip_random(gsp_t *c, uint32_t limit)
 {
     return draw_zero_to(c, limit);
+}
+
+void write_chip_appearance(gsp_t *c, uint32_t block, uint32_t child, uint32_t entry, uint32_t image, uint32_t palette)
+{
+    wr_long(c, block + 128, palette);
+    wr_long(c, block + kSource, rd_long(c, image + eq::sys::ISAG));
+    wr_long(c, block + 96, rd_long(c, image + eq::sys::ISIZEX));
+    wr_long(c, block, (rd_word(c, image + eq::sys::ICTRL) << 16) | 0x80020000u);
+    wr_long(c, child + kAnimation, rd_long(c, entry + 32));
+    wr_word(c, child + kDelay, 2);
+    hit(made_chip);
 }
 } // namespace
 
@@ -105,16 +117,46 @@ bool create_ladder_chips(gsp_t *c)
             Frame saved_entry(c), palette_call(c);
             if (!get_ladder_palette_slot(c)) return false;
         }
-        wr_long(c, block + 128, c->r[A0]);
-        wr_long(c, block + kSource, rd_long(c, image + eq::sys::ISAG));
-        wr_long(c, block + 96, rd_long(c, image + eq::sys::ISIZEX));
-        wr_long(c, block, (rd_word(c, image + eq::sys::ICTRL) << 16) | 0x80020000u);
-        wr_long(c, child + kAnimation, rd_long(c, entry + 32));
-        wr_word(c, child + kDelay, 2);
-        hit(made_chip);
+        write_chip_appearance(c, block, child, entry, image, c->r[A0]);
     }
     c->r[A10] = 0; // Inherited by the screen-shake process created immediately after the burst.
     return true;
+}
+
+std::optional<bool> try_create_ladder_chips(gsp_t *c, uint32_t parent, uint32_t shaker)
+{
+    constexpr unsigned chips = 40;
+    // Reserve capacity for the complete burst and the following shaker before changing the game state.
+    if (!can_spawn_processes(c, move_bits_addr, chips + 1) || !can_spawn_processes(c, shaker, 1)) return std::nullopt;
+
+    hit(burst);
+    hit(direct_burst);
+    ProcessLocals motion{};
+    uint32_t height_limit = 40;
+    auto block = sparks.first;
+    for (unsigned remaining = chips; remaining; --remaining, block += 192) {
+        // The original has the burst return, then the saved count and the saved child below it.
+        if ((remaining & 3u) == 0) {
+            hit(next_group);
+            motion.a8 = draw_zero_to(c, height_limit, 64) << 16;
+            height_limit += 20;
+        }
+        motion.a9 = 0u - draw_zero_to(c, 0x58000, 96);
+        motion.a10 = 200u << 16;
+        motion.a11 = draw_zero_to(c, 0x80000, 96) - 0x40000;
+        const auto child = spawn_process(c, parent, 0, move_bits_addr, motion);
+        if (!child) return false;
+        wr_long(c, *child + kBlock, block);
+        wr_long(c, block + kDestination, motion.a8 | 200u);
+
+        const auto entry = sparks.table + (draw_zero_to(c, 13, 128) << 7);
+        const auto image = rd_long(c, entry);
+        const auto palette = reserve_ladder_palette(c, rd_long(c, entry + 64));
+        write_chip_appearance(c, block, *child, entry, image, palette);
+    }
+    motion.a10 = 0;
+    publish_process_locals(c, motion);
+    return spawn_process(c, parent, 0, shaker, motion).has_value();
 }
 
 namespace {

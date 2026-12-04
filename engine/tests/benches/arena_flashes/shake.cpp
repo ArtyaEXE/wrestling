@@ -18,13 +18,14 @@ int done(gsp_t *c) { next=0; c->pc=kGspBack; return 1; }
 
 int check_shake()
 {
-    machine::Machine a,b;
+    machine::Machine a,b,direct;
     std::string error;
-    if (!a.init("../../xlat",error) || !b.init("../../xlat",error)) return 2;
-    unsigned cases=0, diagnostics=0, boundaries=0;
+    if (!a.init("../../xlat",error) || !b.init("../../xlat",error) || !direct.init("../../xlat",error)) return 2;
+    unsigned cases=0, diagnostics=0, boundaries=0, direct_requests=0, unavailable=0;
     for (uint32_t ticks : {0u,0xffffu,1u,9u,25u,0x7fffu}) for (unsigned mode=0; mode<32; ++mode) {
         std::vector<Error> logs[2];
-        for (auto *m : {&a,&b}) {
+        for (auto *m : {&a,&b,&direct}) {
+            if (m==&direct && (mode&16)) continue;
             if (!m->load_state("ladder.state")) return 2;
             auto &c=m->cpu; gsp_ram=m->ram.data(); gsp_native_clear();
             auto sym=[&](const char *n){return m->symbol(n);};
@@ -38,6 +39,21 @@ int check_shake()
             wr_long(&c,sym("__blk111#Y_ADJ"),mode&1 ? 0x4567ffff : 0xfefe0011);
             wr_long(&c,sym("WORLDTLY"),mode&1 ? 0xfffffff0u : 0x12340020u);
             c.r[A10]=gsp_sext(ticks,16);
+            if (m==&direct) {
+                if (!register_screen_shake(sym,error)) return 2;
+                const auto initial = c;
+                const auto ram = m->ram;
+                const bool expected = !(mode&8) || static_cast<int32_t>(c.r[A10]) <= 0;
+                if (try_start_screen_shake(&c, player, c.r[A10], {c.r[A8], c.r[A9], c.r[A10], c.r[A11]}) != expected ||
+                    !std::equal(std::begin(c.r), std::end(c.r), std::begin(initial.r)) || gsp_get_st(&c)!=gsp_get_st(&initial) ||
+                    (!expected && m->ram!=ram) || (expected && !machine_comparison::same(a,direct,256,UINT32_MAX,0))) {
+                    std::fprintf(stderr,"direct shake request %x mode %x\n",ticks,mode);
+                    return 1;
+                }
+                if (expected) ++direct_requests;
+                else ++unavailable;
+                continue;
+            }
             auto entry=sym("SHAKER2");
             if (mode&16) {
                 const auto script=sym("ram_lst");
@@ -85,5 +101,7 @@ int check_shake()
         }
     }
     std::printf("%u shake requests and %u process boundaries matched with %u errors\n",cases,boundaries,diagnostics);
+    std::printf("%u direct shake requests matched; %u full-pool requests left state intact for the diagnostic path\n",
+                direct_requests,unavailable);
     return diagnostics ? 0 : 2;
 }

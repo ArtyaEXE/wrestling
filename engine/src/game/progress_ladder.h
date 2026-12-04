@@ -1,5 +1,6 @@
 #pragma once
 #include "game/game.h"
+#include <optional>
 
 namespace wwf::game {
 void bind_question_cursors(const Symbols &s);
@@ -16,6 +17,8 @@ void bind_ladder_pose_effects(const Symbols &s);
 LadderPoseCallback ladder_pose_callback(uint32_t address);
 void bind_ladder_display(const Symbols &s);
 bool draw_ladder_bits(gsp_t *c);
+uint32_t reserve_ladder_palette(gsp_t *c, uint32_t source);
+std::optional<bool> try_create_ladder_chips(gsp_t *c, uint32_t parent, uint32_t shaker);
 bool start_ladder_animation(gsp_t *c);
 int start_ladder_scroll(gsp_t *c);
 void count_ladder_opponents(gsp_t *c);

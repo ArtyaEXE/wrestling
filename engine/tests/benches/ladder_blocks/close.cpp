@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 #include <vector>
 
@@ -115,13 +116,13 @@ bool run(machine::Machine &m, bool fast, bool nested, int enable_cpp_at, std::ve
     return false;
 }
 
-int deletion_frame(bool fast, bool cpp, std::vector<uint64_t> &frames)
+int deletion_frame(bool fast, bool cpp, std::vector<uint64_t> &frames, bool managed = false)
 {
     CoreConfig cfg;
     cfg.prog_dir = "../../xlat";
     cfg.gen_dir = "../../xlat/gen";
     cfg.img_dir = WWF_BENCH_IMAGES;
-    cfg.free_play = cfg.skip_selftest = false;
+    cfg.free_play = cfg.skip_selftest = managed;
     cfg.natives = cpp;
     Core game;
     std::string error;
@@ -147,8 +148,16 @@ int deletion_frame(bool fast, bool cpp, std::vector<uint64_t> &frames)
         if (!game.step(input)) return -1;
         frames.push_back(game.game_hash());
         final_wait_seen |= game.peek32(proc + P::PWAKE) == game.symbol("PROGRESS::JUST_LOOK_FOR_POWERS.wake");
-        if (!in_list(game.peek32(list), icon, [&](uint32_t address) { return game.peek32(address); }))
+        if (!in_list(game.peek32(list), icon, [&](uint32_t address) { return game.peek32(address); })) {
+            if (managed && cpp) {
+                const std::string label = "progress screen: spawned debris directly";
+                const auto report = game.native_report();
+                const auto mark = report.find(label);
+                const auto bursts = mark == std::string::npos ? 0 : std::strtoul(report.c_str() + mark + label.size(), nullptr, 10);
+                if (bursts != (fast ? 0 : 1) || game.used_virtual_cpu()) return -1;
+            }
             return final_wait_seen ? frame : -1;
+        }
     }
     return -1;
 }
@@ -197,5 +206,13 @@ int check_close()
         }
         std::printf("%s close removed the icon on frame %d in both games\n", fast ? "fast" : "normal", frame);
     }
+    std::vector<uint64_t> original, managed;
+    const int frame = deletion_frame(false, false, original, true);
+    const int cpp_frame = deletion_frame(false, true, managed, true);
+    if (frame < 0 || frame != cpp_frame || original != managed) {
+        std::fprintf(stderr, "direct debris mismatch: frame=%d/%d\n", frame, cpp_frame);
+        return 1;
+    }
+    std::puts("Managed close matched every frame through direct debris, shake and icon removal");
     return 0;
 }

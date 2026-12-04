@@ -17,6 +17,13 @@ bool create_animation_child(gsp_t *c, const AnimationChild &child, unsigned call
 bool can_create_process(gsp_t *c, uint32_t start);
 bool create(gsp_t *c, uint32_t id, uint32_t start);
 bool create(gsp_t *c, uint32_t id, uint32_t start, uint32_t argument);
+struct ProcessLocals { uint32_t a8, a9, a10, a11; };
+ProcessLocals load_process_locals(gsp_t *c, uint32_t slot);
+void publish_process_locals(gsp_t *c, const ProcessLocals &locals);
+bool can_spawn_processes(gsp_t *c, uint32_t wake, unsigned count);
+std::optional<uint32_t> spawn_process(gsp_t *c, uint32_t parent, uint32_t id, uint32_t wake,
+                                      const ProcessLocals &locals);
+void remove_processes_by_id(gsp_t *c, uint32_t parent, uint32_t id);
 void continue_after_task_yield(gsp_t *c);
 bool owns_process_frame(gsp_t *c);
 void resume_frame_queue(gsp_t *c);

@@ -7,6 +7,30 @@
 namespace machine_comparison {
 using namespace wwf;
 using game::SP;
+
+inline std::vector<uint8_t> ram_image(const machine::Machine &m)
+{
+    std::vector<uint8_t> result;
+    result.reserve(m.ram.size());
+    m.visit_game_ram(0, m.ram.size(), [&](const void *data, size_t size) {
+        const auto *bytes = static_cast<const uint8_t *>(data);
+        result.insert(result.end(), bytes, bytes + size);
+    });
+    return result;
+}
+
+inline bool same_ram(const std::vector<uint8_t> &expected, const machine::Machine &m)
+{
+    if (expected.size() != m.ram.size()) return false;
+    bool equal = true;
+    size_t cursor = 0;
+    m.visit_game_ram(0, m.ram.size(), [&](const void *bytes, size_t size) {
+        if (equal) equal = std::memcmp(expected.data() + cursor, bytes, size) == 0;
+        cursor += size;
+    });
+    return equal;
+}
+
 inline bool same(const machine::Machine &a, const machine::Machine &b, size_t discarded_stack_bytes = 256,
                  uint32_t ignored_registers = 0, uint32_t status_mask = UINT32_MAX)
 {
@@ -18,21 +42,20 @@ inline bool same(const machine::Machine &a, const machine::Machine &b, size_t di
         std::fprintf(stderr, "RAM %08x %02x/%02x\n", unsigned(machine::kRamBase + 8 * (first + (it.first - left))), *it.first, *it.second);
         return false;
     };
-    const auto raw = [&](size_t first, size_t end) {
-        return compare_bytes(a.ram.data() + first, b.ram.data() + first, end - first, first);
-    };
-    const auto base = a.cpu.audio_ram_base ? a.cpu.audio_ram_base : b.cpu.audio_ram_base;
-    if (a.cpu.audio_ram_base && b.cpu.audio_ram_base && a.cpu.audio_ram_base != b.cpu.audio_ram_base)
-        return false;
     auto range = [&](size_t first, size_t end) {
-        const size_t start = (base - machine::kRamBase) / 8;
-        const size_t finish = start + audio::GameplayAudio::bytes;
-        if (!base || end <= start || first >= finish) return raw(first, end);
-        const size_t lo = std::max(first, start), hi = std::min(end, finish);
-        const auto a_sound = a.gameplay_audio.image(base), b_sound = b.gameplay_audio.image(base);
-        const auto *left = a.cpu.audio_ram_base ? a_sound.data() + lo - start : a.ram.data() + lo;
-        const auto *right = b.cpu.audio_ram_base ? b_sound.data() + lo - start : b.ram.data() + lo;
-        return raw(first, lo) && compare_bytes(left, right, hi - lo, lo) && raw(hi, end);
+        bool equal = true;
+        size_t start = first;
+        a.visit_game_ram(first, end, [&](const void *left, size_t size) {
+            if (!equal) return;
+            size_t next = start;
+            b.visit_game_ram(start, start + size, [&](const void *right, size_t chunk) {
+                if (equal) equal = compare_bytes(static_cast<const uint8_t *>(left) + next - start,
+                                                 static_cast<const uint8_t *>(right), chunk, next);
+                next += chunk;
+            });
+            start += size;
+        });
+        return equal;
     };
     for (unsigned i = 0; i < 32; ++i) if (!(ignored_registers & (1u << i)) && c.r[i] != b.cpu.r[i]) {
         std::fprintf(stderr, "register %u %08x/%08x\n", i, c.r[i], b.cpu.r[i]);

@@ -170,7 +170,7 @@ int next_secret_button(gsp_t *c)
     if constexpr (Step < secret_masks.size()) return wait_secret_button(c, Step);
     c->r[A14] = secret.diagnostic;
     set_result_flags(c, c->r[A14]);
-    wr_word(c, c->r[A13] + eq::mproc::PROCID, c->r[A14]);
+    set_process_id(c, c->r[A13], c->r[A14]);
     c->pc = secret.hidden;
     return 1;
 }
@@ -541,10 +541,10 @@ int gameplay_freeze(gsp_t *c)
     for (;;) {
         r[A3] = ld(c, r[A3]);
         if (!r[A3]) break;
-        r[A0] = ld(c, r[A3] + eq::mproc::PWAKE);
+        r[A0] = process_wake_address(c, r[A3], c->fs[1]);
         if (r[A0] == a.set_images) continue;
-        r[A14] = gsp_add(c, rd_word(c, r[A3] + eq::mproc::PTIME), 3 * 60, 0);
-        wr_word(c, r[A3] + eq::mproc::PTIME, r[A14]);
+        r[A14] = gsp_add(c, process_ticks(c, r[A3]), 3 * 60, 0);
+        set_process_ticks(c, r[A3], r[A14]);
     }
     return nap(c, 60, "ATTRACT::__blk39.x.wake1");
 }

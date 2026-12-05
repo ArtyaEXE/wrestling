@@ -221,8 +221,8 @@ bool ani_setmode(gsp_t *c, AnimationCursor &anim)
     wr_word(c, anim.slot + kMode, mode);
     const auto flags = rd_long(c, anim.wrestler + P::STATUS_FLAGS);
     wr_long(c, anim.wrestler + P::STATUS_FLAGS, flags & ~P::SF_CLEAR_BITS);
-    const auto asleep = rd_word(c, anim.wrestler + M::PTIME);
-    if (asleep) wr_word(c, anim.wrestler + M::PTIME, 1);
+    const auto asleep = process_ticks(c, anim.wrestler);
+    if (asleep) set_process_ticks(c, anim.wrestler, 1);
     c->r[A0] = mode;
     c->r[A14] = asleep ? 1 : 0;
     return true;
@@ -1522,11 +1522,11 @@ bool ani_loop(gsp_t *c, AnimationCursor &anim)
         const auto announcer = find_other_process(c, G::ANNC_PID, ~0u);
         // The shipped JRNZ skips the wake test when EXISTP returns a process.
         if (!announcer) {
-            const auto wake = rd_long(c, announcer + M::PWAKE);
+            const auto wake = process_wake_address(c, announcer);
             r[A14] = wake;
             if (!gsp_sub(c, wake, A.arw_bwait, 0)) {
                 hit(p_loop_wake);
-                wr_word(c, announcer + M::PTIME, r[A14] = 1);
+                set_process_ticks(c, announcer, r[A14] = 1);
             }
         }
     }

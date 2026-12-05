@@ -1,6 +1,7 @@
 // Pins and the raised arm (WRESTLE2.ASM ck_teammate_pin, raisearm_check, can_pin), rewritten in C++. Each answers
 // in the carry (the callers - mode_normal of every wrestler - test it); the registers are the original's.
 #include <string>
+#include "game/mproc.h"
 #include <tuple>
 
 #include "game/game.h"
@@ -12,7 +13,6 @@ namespace {
 
 namespace P = eq::plyr;
 namespace G = eq::game;
-namespace M = eq::mproc;
 
 struct Addr {
     uint32_t process_ptrs, royal_rumble, final_ptr;
@@ -167,7 +167,7 @@ bool try_queue_pin(gsp_t *c, uint32_t fighter)
     gsp_st(c, opponent + P::WHOPINNEDME, 1, fighter);
     r[A14] = 0;
     for (uint32_t f : {P::OBJ_XVEL, P::OBJ_YVEL, P::OBJ_ZVEL}) gsp_st(c, opponent + f, 1, 0);
-    gsp_st(c, opponent + M::PTIME, 0, r[A14] = 1);  // the pinned one wakes next tick
+    set_process_ticks(c, opponent, r[A14] = 1, c->fs[0]);  // the pinned one wakes next tick
     r[A14] = load(c, opponent + P::STATUS_FLAGS) & ~P::M_KOD;
     c->z = r[A14] == 0;
     gsp_st(c, opponent + P::STATUS_FLAGS, 0, r[A14]);

@@ -28,6 +28,7 @@ int check_nested_sleep()
         machine::Machine m;
         std::string error;
         if (!m.init("../../xlat", error)) return 2;
+        if (save_cpp && !m.bind_process_pool(error)) return 2;
         auto sym = [&](const char *s) { return m.symbol(s); };
         const auto slot = sym("PRCSTR"), active = sym("ACTIVE"), object = sym("OBJSTR");
         const auto parent = sym("PROGRESS::DO_CROWD_FLASH.wake"), child = sym("PROGRESS::ANIM_CROWD.wake");
@@ -52,6 +53,8 @@ int check_nested_sleep()
         if (!m.save_state(file)) return 2;
         for (bool load_cpp : {false, true}) {
             gsp_native_clear();
+            if (!load_cpp) c.process_ram_base = 0;
+            else if (!m.bind_process_pool(error)) return 2;
             if (!m.load_state(file) || (load_cpp && !register_process_lifecycle(sym, error))) return 2;
             std::vector<Tick> ticks;
             for (unsigned i = 0; i < 16; ++i) {

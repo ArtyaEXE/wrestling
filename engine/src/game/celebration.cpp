@@ -69,7 +69,7 @@ int light_flares(gsp_t *c)
         delete_objects_by_id(c, id);
     }
     wr_word(c, fire.bog, 0);
-    wr_word(c, rd_long(c, fire.crowd) + eq::mproc::PTIME, 1);
+    set_process_ticks(c, rd_long(c, fire.crowd), 1);
     clean_game_palettes(c);
     if (!flash_and_sound(c)) return 1;
     r[A9] = xy(798, 128);

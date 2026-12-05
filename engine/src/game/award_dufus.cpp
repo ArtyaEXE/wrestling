@@ -18,7 +18,6 @@ bool resume_round_end(gsp_t *c, uint32_t parent);  // lifebar_round_end.cpp
 namespace {
 namespace D = eq::display;
 namespace G = eq::game;
-namespace M = eq::mproc;
 namespace P = eq::plyr;
 namespace S = eq::sys;
 constexpr uint32_t pos(int32_t whole) { return static_cast<uint32_t>(whole) << 16; }
@@ -205,20 +204,19 @@ void suspend_all(gsp_t *c)
 {
     auto &r = c->r;
     r[A3] = a.active;
-    while (!zero(c, r[A3] = rd_long(c, r[A3]))) {
-        r[A14] = rd_word(c, r[A3] + M::PROCID) & 0xC000u;
+    while (!zero(c, r[A3] = next_process_slot(c, r[A3]))) {
+        r[A14] = read_process_id(c, r[A3]) & 0xC000u;
         if (!zero(c, r[A14])) continue;
-        r[A14] = gsp_add(c, rd_word(c, r[A3] + M::PTIME), 1, 0);
-        wr_word(c, r[A3] + M::PTIME, r[A14]);
+        r[A14] = gsp_add(c, process_ticks(c, r[A3]), 1, 0);
+        set_process_ticks(c, r[A3], r[A14]);
     }
 }
 
 void postpone_game_tasks(gsp_t *c)
 {
-    for (auto slot = rd_long(c, a.active); slot; slot = rd_long(c, slot)) {
-        if (rd_word(c, slot + M::PROCID) & 0xc000u) continue;
-        const auto counter = slot + M::PTIME;
-        wr_word(c, counter, rd_word(c, counter) + 1);
+    for (auto slot = next_process_slot(c, a.active); slot; slot = next_process_slot(c, slot)) {
+        if (read_process_id(c, slot) & 0xc000u) continue;
+        set_process_ticks(c, slot, process_ticks(c, slot) + 1);
     }
 }
 

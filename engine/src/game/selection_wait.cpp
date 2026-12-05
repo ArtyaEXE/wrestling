@@ -77,7 +77,7 @@ int start_select(gsp_t *c)
 int select_wiped(gsp_t *c)
 {
     wr_word(c, scene.game_state, eq::game::INSELECT);
-    wr_word(c, c->r[A13] + eq::mproc::PROCID, eq::game::SELECT_PID);
+    set_process_id(c, c->r[A13], eq::game::SELECT_PID);
     if (!fade(c)) return 1;
     wr_word(c, scene.exit_now, 0);
     wr_word(c, scene.flip, 1);

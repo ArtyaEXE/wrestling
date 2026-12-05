@@ -1,6 +1,7 @@
 // FIREWORK.ASM: the title celebration's explosions and flares, the drones knocked out, and the camera's pan around
 // the fireworks with the congratulations (calc_dxdy, move_camera, check_camera_position, print_congrats).
 #include "game/integer_math.h"
+#include "game/mproc.h"
 #include "game/match_flow.h"
 #include "game/ladder_match.h"
 #include "game/text_render.h"
@@ -158,7 +159,7 @@ void knockout_drones(gsp_t *c, uint32_t processes)
         if (!r[A14]) continue;
         native::hit(knocked);
         r[A14] = 0x7FFF;
-        wr_word(c, r[A8] + eq::mproc::PTIME, r[A14]);
+        set_process_ticks(c, r[A8], r[A14]);
     }
 }
 

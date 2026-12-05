@@ -575,7 +575,7 @@ bool personal_speech(gsp_t *c)
         r[A5] = r[A5] * 4 + r[A0] * 16;
         r[A1] = speech.names[6];
         r[A0] = rd_word(c, speech.repeat_exists);
-        if (r[A0]) wr_word(c, r[A0] + eq::mproc::PTIME, 80);
+        if (r[A0]) set_process_ticks(c, r[A0], 80);
     }
     r[A0] = read_clip(c, sound_data::kPersonalSpeech[index], r[A1], r[A1] + r[A5]);
     r[A1] = restore_register(c);

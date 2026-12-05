@@ -21,7 +21,6 @@ namespace {
 namespace P = eq::plyr;
 namespace G = eq::game;
 namespace D = eq::display;
-namespace M = eq::mproc;
 
 constexpr uint32_t kOutTime = 7 * D::TSEC;            // #out_time
 constexpr uint32_t kDufusTime = kOutTime - 3 * D::TSEC;  // four seconds
@@ -61,7 +60,7 @@ bool opponents_inside(gsp_t *c, uint32_t fighter, uint32_t ticks, bool include_s
         if (rd_word(c, other + P::PLYR_SIDE) == side) return false;
         auto time_inside = rd_word(c, other + P::RING_TIME);
         if (include_sleep) {
-            const auto period = rd_word(c, other + M::PTIME);
+            const auto period = process_ticks(c, other);
             if (period != 1) time_inside += 0x7FFF - period;
         }
         return s32(time_inside) <= s32(ticks);

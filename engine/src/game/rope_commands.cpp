@@ -39,7 +39,7 @@ bool apply_rope_command(gsp_t *c, const RopeCommand &command)
     }
 
     const auto locals = load_process_locals(c, slot);
-    if (!try_restart_process(c, slot, rd_word(c, slot + P::PROCID), commands.wake, locals)) return false;
+    if (!try_restart_process(c, slot, read_process_id(c, slot), commands.wake, locals)) return false;
     wr_long(c, slot + P::PDATA, script);
     // Other registered tasks can still observe the three locals left by the original command.
     publish_process_locals(c, {locals.a8, locals.a9, current_process_locals(c).a10, locals.a11});

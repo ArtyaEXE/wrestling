@@ -1,3 +1,4 @@
+#include "../machine_compare.h"
 #include "game/mproc.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -42,6 +43,7 @@ int check_dispatch()
                     gsp_native_clear();
                     if (cpp && !register_process_lifecycle(sym, error)) return 2;
                     std::fill(m.ram.begin(), m.ram.end(), 0);
+                    if (cpp && !m.bind_process_pool(error)) return 2;
                     for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x12345000u + i;
                     gsp_set_st(&c, 0xf0000030u);
                     c.r[SP] = eq::sys::STCKST;
@@ -71,7 +73,7 @@ int check_dispatch()
                         std::copy_n(c.r, 32, actual.regs.begin());
                         actual.flags = gsp_get_st(&c);
                         actual.pc = c.pc;
-                        actual.ram = m.ram;
+                        actual.ram = machine_comparison::ram_image(m);
                         const auto sp = (c.r[SP] - machine::kRamBase) / 8;
                         std::fill(actual.ram.begin() + sp - 64, actual.ram.begin() + sp, 0);
                         if (!cpp) expected[phase] = std::move(actual);

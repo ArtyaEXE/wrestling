@@ -7,7 +7,6 @@
 namespace wwf::game {
 namespace {
 namespace P = eq::plyr;
-namespace M = eq::mproc;
 namespace G = eq::game;
 namespace R = eq::ring;
 struct {
@@ -150,11 +149,11 @@ bool reset_special_watchdogs(gsp_t *c)
     auto &r = c->r;
     r[A0] = data.active;
     r[A1] = 1;
-    while ((r[A0] = rd_long(c,r[A0])) != 0) {
-        r[A14] = rd_word(c,r[A0]+M::PROCID);
+    while ((r[A0] = next_process_slot(c, r[A0])) != 0) {
+        r[A14] = read_process_id(c, r[A0]);
         if (gsp_sub(c,r[A14],G::SMOVE_PID,0)) continue;
-        wr_long(c,r[A0]+M::PWAKE,rd_long(c,r[A0]+P::SM_RESET_ADDRESS));
-        wr_word(c,r[A0]+M::PTIME,1);
+        set_process_wake_address(c, r[A0], rd_long(c,r[A0]+P::SM_RESET_ADDRESS));
+        set_process_ticks(c, r[A0], 1);
     }
     set_result_flags(c,0);
     return true;
@@ -181,7 +180,7 @@ bool reset_wrestler(gsp_t *c)
                    P::LAST_HEADHOLD,P::LAST_SPUNCH,P::LAST_SKICK,P::LAST_FLING,P::LAST_HIPTOSS,P::LAST_DAMAGE})
         wr_long(c,p+f,0);
     wr_long(c,p+P::STATUS_FLAGS,rd_long(c,p+P::STATUS_FLAGS) & P::SF_RESET_MASK);
-    wr_word(c,p+M::PTIME,r[A14] = 1);
+    set_process_ticks(c, p, r[A14] = 1);
     return refresh_round_wrestler(c);
 }
 

@@ -95,7 +95,7 @@ uint32_t count_death(gsp_t *c, uint32_t player)
     const auto left = counter ? rd_word(c, health.remaining) : 0;
     if (left) {
         gsp_st(c, health.remaining, 0, left - 1);
-        gsp_st(c, counter + eq::mproc::PTIME, 0, 1);
+        set_process_ticks(c, counter, 1, c->fs[0]);
     }
     return fighter;
 }

@@ -13,6 +13,7 @@
 
 #include "cpu/gsp.h"
 #include "game/process_frame.h"
+#include "game/process_pool.h"
 #include "audio/event.h"
 #include "audio/gameplay.h"
 #include "audio/sound_port.h"
@@ -37,6 +38,7 @@ constexpr int kLinesPerFrame = 289;          // the arcade's frame (MAME midwuni
 struct Machine {
     gsp_t cpu{};
     game::ProcessFrame process_frame;
+    game::ProcessPool processes;
     std::vector<uint8_t> rom, ram, cmos;
     std::vector<uint16_t> fb;       // the bitmap: palette << 8 | color index
     std::vector<uint16_t> colram;   // xRRRRRGGGGGBBBBB
@@ -97,13 +99,18 @@ struct Machine {
     bool init(const std::string &prog_dir, std::string &error);
     uint32_t symbol(const std::string &name) const;
     bool bind_gameplay_audio(std::string &error);
+    bool bind_process_pool(std::string &error);
+    game::ProcessSlot *process_slot(uint32_t address);
+    uint32_t *process_link(uint32_t address);
+    void restore_process_pool();
     // Write historical RAM bytes in the same eight-byte groups as the original span.
     template<class Write> void visit_sound_ram(size_t first, size_t last, Write write) const
     {
+        if (first >= last) return;
         const size_t start = (cpu.audio_ram_base - kRamBase) / 8;
         const size_t end = start + audio::GameplayAudio::bytes;
         if (!cpu.audio_ram_base || last <= start || first >= end) {
-            if (last > first) write(ram.data() + first, last - first);
+            write(ram.data() + first, last - first);
             return;
         }
         const size_t lo = std::max(first, start), hi = std::min(last, end);
@@ -116,6 +123,46 @@ struct Machine {
         if (first < group_first) write(ram.data() + first, group_first - first);
         write(group.data(), group_last - group_first);
         if (group_last < last) write(ram.data() + group_last, last - group_last);
+    }
+    template<class Write> void visit_game_ram(size_t first, size_t last, Write write) const
+    {
+        if (first >= last) return;
+        if (!cpu.process_ram_base) {
+            visit_sound_ram(first, last, write);
+            return;
+        }
+        using game::ProcessPool;
+        using game::ProcessSlot;
+        size_t copied = first;
+        const auto emit = [&](size_t start, const uint8_t *image, size_t size) {
+            const size_t lo = std::max(start, first), hi = std::min(start + size, last);
+            if (lo >= hi) return;
+            const size_t group_first = first + ((lo - first) & ~size_t{7});
+            const size_t group_last = std::min(last, first + ((hi - first + 7) & ~size_t{7}));
+            std::array<uint8_t, ProcessSlot::bytes + 14> group;
+            std::memcpy(group.data(), ram.data() + group_first, group_last - group_first);
+            std::memcpy(group.data() + (lo - group_first), image + (lo - start), hi - lo);
+            visit_sound_ram(copied, group_first, write);
+            write(group.data(), group_last - group_first);
+            copied = group_last;
+        };
+        if (first < ProcessPool::head_bytes) {
+            const auto image = processes.head_image();
+            emit(0, image.data(), image.size());
+        }
+        const auto pool_start = (cpu.process_ram_base - kRamBase) / 8;
+        if (last > pool_start) {
+            const auto offset = first > pool_start ? static_cast<uint32_t>((first - pool_start) * 8) : 0;
+            for (auto index = ProcessPool::index_at(offset); index < ProcessPool::count; ++index) {
+                const size_t start = pool_start + ProcessPool::offset_of(index) / 8;
+                if (start >= last) break;
+                if (start + ProcessSlot::bytes > first) {
+                    const auto image = processes.slots[index].image();
+                    emit(start, image.data(), image.size());
+                }
+            }
+        }
+        visit_sound_ram(copied, last, write);
     }
     // Keep the historical RAM image for snapshots and full-state hashes. Eight-byte
     // boundaries also preserve the hash's word grouping without copying the RAM.
@@ -137,17 +184,17 @@ struct Machine {
         for (unsigned i = 0; i < count;) {
             const size_t base = returns[i].offset & ~size_t(7);
             uint8_t word[8];
-            visit_sound_ram(base, base + sizeof word, [&](const void *bytes, size_t n) { std::memcpy(word, bytes, n); });
+            visit_game_ram(base, base + sizeof word, [&](const void *bytes, size_t n) { std::memcpy(word, bytes, n); });
             do {
                 const Word entry = returns[i++];
                 for (unsigned byte = 0; byte < 4; ++byte)
                     word[entry.offset - base + byte] = static_cast<uint8_t>(entry.value >> (8 * byte));
             } while (i < count && returns[i].offset < base + sizeof word);
-            visit_sound_ram(copied, base, write);
+            visit_game_ram(copied, base, write);
             write(word, sizeof word);
             copied = base + sizeof word;
         }
-        visit_sound_ram(copied, ram.size(), write);
+        visit_game_ram(copied, ram.size(), write);
     }
     // `extra`: the caller's own state, after the machine's
     bool save_state(const std::string &path, const std::string &extra = {}) const;

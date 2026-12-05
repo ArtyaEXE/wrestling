@@ -1,3 +1,4 @@
+#include "../machine_compare.h"
 #include "game/mproc.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -49,6 +50,7 @@ int check_removal()
                             if ((cpp && !register_process_lifecycle(sym, error)) ||
                                 !gsp_native_register(sym("ERRORLOG"), 1, record_error, "record KILL error")) return 2;
                             std::fill(m.ram.begin(), m.ram.end(), 0x3a);
+                            if (cpp && !m.bind_process_pool(error)) return 2;
                             for (unsigned i = 0; i < 32; ++i) c.r[i] = 0xf1238000u + 29 * i;
                             c.r[SP] = eq::sys::STCKST;
                             c.r[A13] = self;
@@ -72,10 +74,10 @@ int check_removal()
                                 std::copy_n(c.r, 32, regs.begin());
                                 st = gsp_get_st(&c);
                                 log = errors;
-                            } else if (ram != m.ram || !std::equal(regs.begin(), regs.end(), c.r) ||
+                            } else if (!machine_comparison::same_ram(ram, m) || !std::equal(regs.begin(), regs.end(), c.r) ||
                                        st != gsp_get_st(&c) || log != errors) {
                                 std::fprintf(stderr, "%s target=%u length=%u self=%x mask=%x RAM=%d flags=%x/%x errors=%d\n",
-                                             name.c_str(), which, length, self, mask, ram == m.ram, st, gsp_get_st(&c), log == errors);
+                                             name.c_str(), which, length, self, mask, machine_comparison::same_ram(ram, m), st, gsp_get_st(&c), log == errors);
                                 return 1;
                             }
                         }

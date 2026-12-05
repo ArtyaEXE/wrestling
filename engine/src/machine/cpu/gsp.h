@@ -58,6 +58,7 @@ typedef struct gsp {
     uint16_t io[32];          /* the CPU's I/O registers, 0xC0000000 + 16 * i */
     struct gsp_hw *hw;        /* the machine */
     uint32_t audio_ram_base; /* old RAM address of the C++ audio state, or zero */
+    uint32_t process_ram_base; /* old address of the first C++ process slot, or zero */
 
     uint32_t hist[64];        /* the last dispatch targets */
     unsigned hist_pos;
@@ -80,6 +81,12 @@ extern uint8_t *gsp_ram;
 #define GSP_RAM_BASE 0x01000000u
 #define GSP_RAM_BITS 0x00400000u
 #define GSP_GAMEPLAY_AUDIO_BITS 1264u
+#define GSP_PROCESS_HEADER_BITS 0x100u
+#define GSP_PROCESS_HEADS_BITS 0x60u
+#define GSP_PROCESS_NORMAL_STRIDE 0x600u
+#define GSP_PROCESS_SPECIAL_STRIDE 0x1380u
+#define GSP_PROCESS_NORMAL_BITS (150u * GSP_PROCESS_NORMAL_STRIDE)
+#define GSP_PROCESS_SPECIAL_BITS (7u * GSP_PROCESS_SPECIAL_STRIDE)
 
 static inline int gsp_overlaps_gameplay_audio(const gsp_t *c, uint32_t addr, int bits)
 {
@@ -87,10 +94,24 @@ static inline int gsp_overlaps_gameplay_audio(const gsp_t *c, uint32_t addr, int
         GSP_GAMEPLAY_AUDIO_BITS + (uint32_t)bits - 1u;
 }
 
-/* A 32-bit field can start up to 31 bits before the first channel. */
+/* RAM accesses can straddle the start of a projected region. */
+static inline int gsp_may_touch_process_pool(const gsp_t *c, uint32_t addr)
+{
+    const uint32_t off = addr - c->process_ram_base;
+    if (off + 31u >= GSP_PROCESS_NORMAL_BITS + GSP_PROCESS_SPECIAL_BITS + 31u) return 0;
+    if (off < GSP_PROCESS_NORMAL_BITS) {
+        const uint32_t within = off % GSP_PROCESS_NORMAL_STRIDE;
+        return within < GSP_PROCESS_HEADER_BITS || within >= GSP_PROCESS_NORMAL_STRIDE - 31u;
+    }
+    if (off >= GSP_PROCESS_NORMAL_BITS + GSP_PROCESS_SPECIAL_BITS) return 1; /* before slot zero */
+    const uint32_t within = (off - GSP_PROCESS_NORMAL_BITS) % GSP_PROCESS_SPECIAL_STRIDE;
+    return within < GSP_PROCESS_HEADER_BITS || within >= GSP_PROCESS_SPECIAL_STRIDE - 31u;
+}
+
 static inline int gsp_plain_ram(const gsp_t *c, uint32_t addr)
 {
-    return addr + 31u - c->audio_ram_base >= GSP_GAMEPLAY_AUDIO_BITS + 31u;
+    return addr + 31u - c->audio_ram_base >= GSP_GAMEPLAY_AUDIO_BITS + 31u &&
+        (!c->process_ram_base || (addr - GSP_RAM_BASE >= GSP_PROCESS_HEADS_BITS && !gsp_may_touch_process_pool(c, addr)));
 }
 
 static inline uint32_t gsp_rd(gsp_t *c, uint32_t addr, int bits)

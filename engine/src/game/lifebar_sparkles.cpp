@@ -231,7 +231,7 @@ void wake_other_icon(gsp_t *c)
     exists(c, a1, 0xFFFFFFFFu);
     if (!c->z) {
         native::hit(p_others);
-        wr_word(c, r[A0] + M::PTIME, r[A1] = 1);
+        set_process_ticks(c, r[A0], r[A1] = 1);
     }
     r[SP] += 32;
     r[A1] = a1;
@@ -264,7 +264,7 @@ int round_icon(gsp_t *c)
         r[A14] = 0;
         c->z = 1;
         wr_word(c, a.count, 0);
-        wr_word(c, r[A0] + M::PTIME, r[A14] = 1);
+        set_process_ticks(c, r[A0], r[A14] = 1);
     }
     r[B0 + 4] = pos(332 + 30);
     r[B0 + 5] = pos(400 - 332 - 30);

@@ -79,7 +79,7 @@ int prepare_next_bout(gsp_t *c)
 {
     wr_word(c, flow.winner, 0);
     wr_word(c, flow.state, G::INPREGAME);
-    wr_word(c, c->r[A13] + eq::mproc::PROCID, G::PREGAME_PID);
+    set_process_id(c, c->r[A13], G::PREGAME_PID);
     wr_word(c, flow.count, rd_word(c, flow.count) + 1);
     if (rd_word(c, flow.status) != 3 && ladder_ended(c)) return celebrate_title(c);
     c->r[A14] = 1;
@@ -90,7 +90,7 @@ int prepare_next_bout(gsp_t *c)
 int fight(gsp_t *c)
 {
     wr_word(c, flow.state, G::INGAME);
-    wr_word(c, c->r[A13] + eq::mproc::PROCID, G::GAME_PID);
+    set_process_id(c, c->r[A13], G::GAME_PID);
     for (auto address : {flow.rnd1, flow.rnd2, flow.finishing})
         wr_word(c, address, 0);
     wr_word(c, flow.round, 1);

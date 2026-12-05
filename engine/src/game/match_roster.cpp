@@ -197,7 +197,7 @@ bool init_special_moves(gsp_t *c)
         r[A8] = r[A13];
         set_result_flags(c, r[A8]);
         if (!call_cpp<insert_process_before>(c, {{A1, G::SMOVE_PID}})) return false;
-        wr_long(c, r[A0] + P::SM_RESET_ADDRESS, rd_long(c, r[A0] + M::PWAKE));
+        wr_long(c, r[A0] + P::SM_RESET_ADDRESS, process_wake_address(c, r[A0]));
     }
 }
 
@@ -209,7 +209,7 @@ bool kill_special_moves(gsp_t *c)
     r[A3] = rd_long(c, roster.active);
     while ((r[A2] = r[A3]) != 0) {
         r[A3] = rd_long(c, r[A2]);
-        r[A14] = rd_word(c, r[A2] + M::PROCID);
+        r[A14] = read_process_id(c, r[A2]);
         if (gsp_sub(c, r[A14], G::SMOVE_PID, 0)) continue;
         r[A14] = rd_long(c, r[A2] + M::PA8);
         if (gsp_sub(c, r[A13], r[A14], 0)) continue;

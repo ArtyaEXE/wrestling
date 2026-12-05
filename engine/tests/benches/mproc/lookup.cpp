@@ -10,6 +10,7 @@ int check_lookup()
     machine::Machine a, b;
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    if (!b.bind_process_pool(error)) return 2;
     unsigned cases = 0;
     for (unsigned length : {0u, 1u, 4u})
         for (unsigned self : {0u, 1u, 2u, 4u})

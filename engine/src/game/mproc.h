@@ -5,6 +5,13 @@
 namespace wwf::game {
 void bind_process_lists(const Symbols &s);
 void initialize_process_lists(gsp_t *c);
+uint32_t read_process_id(gsp_t *c, uint32_t slot);
+void set_process_id(gsp_t *c, uint32_t slot, uint32_t id);
+uint32_t process_ticks(gsp_t *c, uint32_t slot);
+void set_process_ticks(gsp_t *c, uint32_t slot, uint32_t ticks, unsigned width = 16);
+uint32_t process_wake_address(gsp_t *c, uint32_t slot, unsigned width = 32);
+void set_process_wake_address(gsp_t *c, uint32_t slot, uint32_t address);
+uint32_t next_process_slot(gsp_t *c, uint32_t previous);
 uint32_t find_other_process(gsp_t *c, uint32_t id, uint32_t mask);
 bool insert_process_before(gsp_t *c);
 bool create_special_process(gsp_t *c);

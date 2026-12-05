@@ -213,7 +213,7 @@ int game_over(gsp_t *c)
     r[A14] = G::INGAMEOVER;
     wr_word(c, a.gamstate, r[A14]);
     r[A14] = G::GAMEOVER_PID;
-    wr_word(c, r[A13] + eq::mproc::PROCID, r[A14]);
+    set_process_id(c, r[A13], r[A14]);
     if (!set_game_display_blank(c, true)) return 1;
     return begin_screen_wipe(c, WipeCaller::game_over);
 }
@@ -252,7 +252,7 @@ int game_over_end(gsp_t *c)
     auto &r = c->r;
     finish_credit_session(c, a.fraction);
     r[A0] = G::AMODE_PID;
-    wr_word(c, r[A13] + eq::mproc::PROCID, r[A0]);
+    set_process_id(c, r[A13], r[A0]);
     if (!call_sound_word(c, 0) || !call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJVOLUME}})) return 1;
     gsp_sub(c, r[A0], 0, 0);
     bool bad = c->n ^ c->v;
@@ -283,7 +283,7 @@ int game_beaten(gsp_t *c)
     r[A14] = G::INGAMEOVER;
     wr_word(c, a.gamstate, r[A14]);
     r[A14] = G::GAMEOVER_PID;
-    wr_word(c, r[A13] + eq::mproc::PROCID, r[A14]);
+    set_process_id(c, r[A13], r[A14]);
     return game_over(c);
 }
 

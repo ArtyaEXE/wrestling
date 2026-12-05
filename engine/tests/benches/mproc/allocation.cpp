@@ -1,3 +1,4 @@
+#include "../machine_compare.h"
 #include "game/mproc.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -48,6 +49,7 @@ int check_allocation()
                                 !gsp_native_register(sym("ERRORLOG"),1,diagnostic,"process allocation errors")) return 2;
                             logged.clear();
                             std::fill(m.ram.begin(),m.ram.end(),0xab);
+                            if (cpp && !m.bind_process_pool(error)) return 2;
                             for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x00612300 + i * 47;
                             c.r[SP] = eq::sys::STCKST;
                             gsp_set_st(&c,flags);
@@ -79,10 +81,10 @@ int check_allocation()
                                 std::copy_n(c.r,32,expected_regs.begin());
                                 expected_log = logged;
                                 expected_flags = gsp_get_st(&c);
-                            } else if (expected_ram!=m.ram || !std::equal(expected_regs.begin(),expected_regs.end(),c.r) ||
+                            } else if (!machine_comparison::same_ram(expected_ram, m) || !std::equal(expected_regs.begin(),expected_regs.end(),c.r) ||
                                        expected_log!=logged || expected_flags!=gsp_get_st(&c)) {
                                 std::fprintf(stderr, "%s parent=%x available=%u pc=%x memory=%d error=%d flags=%x/%x\n",
-                                    name.c_str(),parent,available,pc,expected_ram==m.ram,expected_log==logged,
+                                    name.c_str(),parent,available,pc,machine_comparison::same_ram(expected_ram, m),expected_log==logged,
                                     gsp_get_st(&c),expected_flags);
                                 return 1;
                             }

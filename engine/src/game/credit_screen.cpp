@@ -78,7 +78,7 @@ int refresh_page(gsp_t *c)
 int open_page(gsp_t *c)
 {
     wr_word(c, credits.show, 0);
-    wr_word(c, c->r[A13] + eq::mproc::PROCID, eq::game::CP_PID1);
+    set_process_id(c, c->r[A13], eq::game::CP_PID1);
     if (!find_other_process(c, eq::game::CP_PID1, 0xffff)) {
         if (!set_game_display_blank(c, true)) return 1;
         return begin_screen_wipe(c, WipeCaller::open_credits);
@@ -161,7 +161,7 @@ bool register_credit_screen(const SymbolLookup &sym, std::string &error)
         }}, {credits.after_page, [](gsp_t *c) {
             c->r[A0] = eq::game::AMODE_PID;
             set_result_flags(c, c->r[A0]);
-            wr_word(c, c->r[A13] + eq::mproc::PROCID, c->r[A0]);
+            set_process_id(c, c->r[A13], c->r[A0]);
             c->pc = rd_long(c, c->r[A12]);
             c->r[A12] += 32;
             c->r[A7] = credits.next_routine;

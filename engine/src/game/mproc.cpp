@@ -37,8 +37,30 @@ bool can_resume_task(const gsp_t *c)
 native::Probe frame_end("frame: process queue completed directly"), frame_resume("frame: resumed queue after display interrupt");
 enum class Allocation { after, before, special };
 
+ProcessSlot *stored_process(gsp_t *c, uint32_t slot)
+{
+    return machine::machine_of(c)->process_slot(slot);
+}
+
+uint32_t load_link(gsp_t *c, uint32_t address)
+{
+    if (const auto *link = machine::machine_of(c)->process_link(address)) return *link;
+    return rd_long(c, address);
+}
+
+void store_link(gsp_t *c, uint32_t address, uint32_t next)
+{
+    if (auto *link = machine::machine_of(c)->process_link(address)) *link = next;
+    else wr_long(c, address, next);
+}
+
 void save_context(gsp_t *c, uint32_t slot)
 {
+    if (auto *task = stored_process(c, slot)) {
+        const auto &r = c->r;
+        task->context = {r[A12], r[A11], r[A10], r[A9], r[A8], r[A7]};
+        return;
+    }
     for (int reg = A7; reg <= A12; ++reg)
         wr_long(c, slot + P::PWAKE - 32 * (reg - A7), c->r[reg]);
 }
@@ -50,12 +72,22 @@ struct ChildContext {
 uint32_t store_child_context(gsp_t *c, uint32_t slot, uint32_t id, const ChildContext &child, uint32_t stack,
                              unsigned field_bits)
 {
-    wr_long(c, slot + P::PWAKE, child.wake);
-    wr_long(c, slot + P::PA8, child.a8);
-    wr_long(c, slot + P::PA9, child.a9);
-    wr_long(c, slot + P::PA10, child.a10);
-    wr_long(c, slot + P::PA11, child.a11);
-    wr_long(c, slot + P::PSPTR, stack);
+    auto *task = stored_process(c, slot);
+    if (task) {
+        task->context = {stack, child.a11, child.a10, child.a9, child.a8, child.wake};
+        if (field_bits == 16) {
+            task->id = static_cast<uint16_t>(id);
+            task->ticks = 1;
+            return slot + P::PROCID;
+        }
+    } else {
+        wr_long(c, slot + P::PWAKE, child.wake);
+        wr_long(c, slot + P::PA8, child.a8);
+        wr_long(c, slot + P::PA9, child.a9);
+        wr_long(c, slot + P::PA10, child.a10);
+        wr_long(c, slot + P::PA11, child.a11);
+        wr_long(c, slot + P::PSPTR, stack);
+    }
     const auto period = slot + P::PSPTR - field_bits;
     gsp_wr(c, period, field_bits, 1);
     gsp_wr(c, period - field_bits, field_bits, id);
@@ -86,8 +118,8 @@ bool initialize_process(gsp_t *c)
 
 void link_child(gsp_t *c, uint32_t previous, uint32_t slot)
 {
-    wr_long(c, slot, rd_long(c, previous));
-    wr_long(c, previous, slot);
+    store_link(c, slot, load_link(c, previous));
+    store_link(c, previous, slot);
 }
 
 bool restore_creator_stack(gsp_t *c)
@@ -104,7 +136,7 @@ bool allocate_process(gsp_t *c, Allocation kind, std::optional<uint32_t> exhaust
     native::hit(created);
     r[B0] = r[A12]; // MPROC keeps the creator's process stack here while building the child's context.
     const auto free_list = kind == Allocation::special ? lists.special_free : lists.free;
-    const auto slot = rd_long(c, free_list);
+    const auto slot = load_link(c, free_list);
     r[A0] = slot;
     if (!slot) {
         native::hit(exhausted);
@@ -112,15 +144,15 @@ bool allocate_process(gsp_t *c, Allocation kind, std::optional<uint32_t> exhaust
                                                : report_error(c, lists.error, 4, 2);
         return reported && restore_creator_stack(c);
     }
-    r[A14] = rd_long(c, slot);
-    wr_long(c, free_list, r[A14]);
+    r[A14] = load_link(c, slot);
+    store_link(c, free_list, r[A14]);
     auto previous = r[A13];
     if (kind == Allocation::before) {
         previous = lists.active;
-        auto next = rd_long(c, previous);
+        auto next = load_link(c, previous);
         while (gsp_sub(c, next, r[A13], 0)) {
             previous = next;
-            next = rd_long(c, previous);
+            next = load_link(c, previous);
             if (!next) {
                 // GETPRC_INSERT has already taken the slot when the parent cannot be found.
                 native::hit(parent_missing);
@@ -140,7 +172,8 @@ void store_sleep(gsp_t *c)
     const auto end = gsp_add(c, slot, P::PDATA, 0);
     save_context(c, slot);
     c->r[A1] = end - 6 * 32 - c->fs[0];
-    gsp_st(c, c->r[A1], 0, c->r[A0]);
+    if (auto *task = stored_process(c, slot); task && c->fs[0] == 16) task->ticks = static_cast<uint16_t>(c->r[A0]);
+    else gsp_st(c, c->r[A1], 0, c->r[A0]);
 }
 
 int save_sleep(gsp_t *c)
@@ -161,15 +194,15 @@ native::Probe kill_one("KILL: one process"), kill_absent("KILL: process not foun
 
 void release_slot(gsp_t *c, uint32_t link, uint32_t slot, uint32_t &scratch, bool postincrement)
 {
-    wr_long(c, link, rd_long(c, slot));
+    store_link(c, link, load_link(c, slot));
     gsp_sub(c, slot, lists.special_start, 0);
     const bool is_special = !(c->n ^ c->v);
     const auto free_list = is_special ? lists.special_free : lists.free;
-    scratch = rd_long(c, free_list);
-    wr_long(c, slot, scratch);
+    scratch = load_link(c, free_list);
+    store_link(c, slot, scratch);
     // SUCIDE and KILL postincrement the slot pointer while linking. The class walk uses a separate pointer.
     if (postincrement) scratch = gsp_sub(c, slot + c->fs[1], 32, 0);
-    wr_long(c, free_list, postincrement ? scratch : slot);
+    store_link(c, free_list, postincrement ? scratch : slot);
 }
 
 bool remove_class(gsp_t *c, bool include_protected)
@@ -184,8 +217,8 @@ bool remove_class(gsp_t *c, bool include_protected)
     r[A0] &= ~r[A1];
 
     auto link = lists.active;
-    while (const auto slot = rd_long(c, link)) {
-        r[A14] = rd_word(c, slot + P::PROCID);
+    while (const auto slot = load_link(c, link)) {
+        r[A14] = read_process_id(c, slot);
         if (!include_protected && static_cast<int32_t>(r[A14]) < 0) {
             native::hit(protected_pid);
         } else {
@@ -212,7 +245,7 @@ bool unlink_current_process(gsp_t *c)
     auto link = lists.active;
     for (;;) {
         c->r[A2] = link;
-        const auto slot = rd_long(c, link);
+        const auto slot = load_link(c, link);
         c->r[A1] = slot;
         if (!slot) {
             native::hit(missing);
@@ -401,18 +434,75 @@ int finish_main_tick(gsp_t *c)
 }
 } // namespace
 
+uint32_t read_process_id(gsp_t *c, uint32_t slot)
+{
+    if (const auto *task = stored_process(c, slot); task && c->fs[0] == 16)
+        return c->fe[0] ? gsp_sext(task->id, 16) : task->id;
+    return rd_word(c, slot + P::PROCID);
+}
+
+void set_process_id(gsp_t *c, uint32_t slot, uint32_t id)
+{
+    if (auto *task = stored_process(c, slot)) task->id = static_cast<uint16_t>(id);
+    else wr_word(c, slot + P::PROCID, id);
+}
+
+uint32_t process_ticks(gsp_t *c, uint32_t slot)
+{
+    if (const auto *task = stored_process(c, slot); task && c->fs[0] == 16)
+        return c->fe[0] ? gsp_sext(task->ticks, 16) : task->ticks;
+    return rd_word(c, slot + P::PTIME);
+}
+
+void set_process_ticks(gsp_t *c, uint32_t slot, uint32_t ticks, unsigned width)
+{
+    if (auto *task = stored_process(c, slot); task && width == 16) task->ticks = static_cast<uint16_t>(ticks);
+    else gsp_wr(c, slot + P::PTIME, width, ticks);
+}
+
+uint32_t process_wake_address(gsp_t *c, uint32_t slot, unsigned width)
+{
+    if (const auto *task = stored_process(c, slot); task && width == 32) return task->context.wake;
+    const auto address = gsp_rd(c, slot + P::PWAKE, width);
+    return c->fe[1] ? gsp_sext(address, width) : address;
+}
+
+void set_process_wake_address(gsp_t *c, uint32_t slot, uint32_t address)
+{
+    if (auto *task = stored_process(c, slot)) task->context.wake = address;
+    else wr_long(c, slot + P::PWAKE, address);
+}
+
+uint32_t next_process_slot(gsp_t *c, uint32_t previous) { return load_link(c, previous); }
+
 bool dispatch_next(gsp_t *c)
 {
     auto &slot = c->r[A13];
-    while ((slot = rd_long(c, slot)) != 0) {
-        c->r[A0] = gsp_sub(c, rd_word(c, slot + P::PTIME), 1, 0);
-        wr_word(c, slot + P::PTIME, c->r[A0]);
+    while ((slot = load_link(c, slot)) != 0) {
+        auto *task = stored_process(c, slot);
+        const auto time = task && c->fs[0] == 16 ? (c->fe[0] ? gsp_sext(task->ticks, 16) : task->ticks)
+                                                  : rd_word(c, slot + P::PTIME);
+        c->r[A0] = gsp_sub(c, time, 1, 0);
+        if (task) task->ticks = static_cast<uint16_t>(c->r[A0]);
+        else wr_word(c, slot + P::PTIME, c->r[A0]);
         if (!c->z && !(c->n ^ c->v)) { native::hit(waiting); continue; }
         native::hit(awake);
         c->r[A1] = gsp_add(c, slot, P::PSPTR, 0);
-        for (int reg = A12; reg >= A7; --reg) {
-            c->r[reg] = rd_long(c, c->r[A1]);
-            c->r[A1] += 32;
+        if (task) {
+            auto &r = c->r;
+            const auto &ctx = task->context;
+            r[A12] = ctx.stack;
+            r[A11] = ctx.a11;
+            r[A10] = ctx.a10;
+            r[A9] = ctx.a9;
+            r[A8] = ctx.a8;
+            r[A7] = ctx.wake;
+            r[A1] += 6 * 32;
+        } else {
+            for (int reg = A12; reg >= A7; --reg) {
+                c->r[reg] = rd_long(c, c->r[A1]);
+                c->r[A1] += 32;
+            }
         }
         if (!resume_task(c, c->r[A7])) return false;
     }
@@ -572,7 +662,7 @@ bool remove_process(gsp_t *c)
     const auto target = r[A0];
     if (!gsp_sub(c, r[A13], target, 0)) return true;
     r[A14] = lists.active;
-    while ((r[A1] = rd_long(c, r[A14])) != 0) {
+    while ((r[A1] = load_link(c, r[A14])) != 0) {
         if (!gsp_sub(c, target, r[A1], 0)) {
             release_slot(c, r[A14], target, r[A0], true);
             return true;
@@ -593,8 +683,8 @@ uint32_t find_other_process(gsp_t *c, uint32_t id, uint32_t mask)
     c->r[A1] = mask;
     const auto wanted = gsp_sext(id, c->fs[0]) & mask;
     auto slot = lists.active;
-    while ((slot = gsp_ld(c, slot, 1)) != 0) {
-        const auto candidate = rd_word(c, slot + P::PROCID) & mask;
+    while ((slot = c->fs[1] == 32 ? load_link(c, slot) : gsp_ld(c, slot, 1)) != 0) {
+        const auto candidate = read_process_id(c, slot) & mask;
         gsp_sub(c, candidate, wanted, 0);
         if (!c->z) continue;
         gsp_sub(c, c->r[A13], slot, 0);
@@ -615,7 +705,7 @@ bool create_process(gsp_t *c) { return allocate_process(c, Allocation::after); }
 
 bool can_create_process(gsp_t *c, uint32_t start)
 {
-    return start >= eq::sys::ROM && rd_long(c, lists.free);
+    return start >= eq::sys::ROM && load_link(c, lists.free);
 }
 
 namespace {
@@ -651,6 +741,10 @@ ProcessLocals current_process_locals(const gsp_t *c)
 
 ProcessLocals load_process_locals(gsp_t *c, uint32_t slot)
 {
+    if (const auto *task = stored_process(c, slot)) {
+        const auto &ctx = task->context;
+        return {ctx.a8, ctx.a9, ctx.a10, ctx.a11};
+    }
     return {rd_long(c, slot + P::PA8), rd_long(c, slot + P::PA9),
             rd_long(c, slot + P::PA10), rd_long(c, slot + P::PA11)};
 }
@@ -737,7 +831,7 @@ bool can_spawn_processes(gsp_t *c, uint32_t wake, unsigned count)
     if (wake < eq::sys::ROM || c->fs[0] != 16 || c->fs[1] != 32) return false;
     auto link = lists.free;
     for (unsigned i = 0; i < count; ++i) {
-        link = rd_long(c, link);
+        link = load_link(c, link);
         if (!link) return false;
     }
     return true;
@@ -747,8 +841,8 @@ std::optional<uint32_t> spawn_process(gsp_t *c, uint32_t parent, uint32_t id, ui
 {
     if (!can_spawn_processes(c, wake, 1)) return std::nullopt;
     native::hit(created);
-    const auto slot = rd_long(c, lists.free);
-    wr_long(c, lists.free, rd_long(c, slot));
+    const auto slot = load_link(c, lists.free);
+    store_link(c, lists.free, load_link(c, slot));
     link_child(c, parent, slot);
     const bool special_slot = slot >= lists.special_start;
     if (special_slot) native::hit(large_stack);
@@ -788,10 +882,10 @@ bool try_restart_process(gsp_t *c, uint32_t slot, uint32_t id, uint32_t wake, co
 namespace {
 void recycle_process_slot(gsp_t *c, uint32_t link, uint32_t slot)
 {
-    wr_long(c, link, rd_long(c, slot));
+    store_link(c, link, load_link(c, slot));
     const auto free_list = slot >= lists.special_start ? lists.special_free : lists.free;
-    wr_long(c, slot, rd_long(c, free_list));
-    wr_long(c, free_list, slot);
+    store_link(c, slot, load_link(c, free_list));
+    store_link(c, free_list, slot);
 }
 }
 
@@ -800,7 +894,7 @@ bool remove_process_slot(gsp_t *c, uint32_t parent, uint32_t target, uint32_t ca
     native::hit(kill_one);
     if (parent == target) return true;
     auto link = lists.active;
-    while (const auto slot = rd_long(c, link)) {
+    while (const auto slot = load_link(c, link)) {
         if (slot == target) {
             recycle_process_slot(c, link, slot);
             return true;
@@ -819,8 +913,8 @@ void remove_processes_by_id(gsp_t *c, uint32_t parent, uint32_t id, ProtectedPro
     native::hit(kill_class);
     if (protected_processes == ProtectedProcesses::include) id = gsp_sext(id, c->fs[0]);
     auto link = lists.active;
-    while (const auto slot = rd_long(c, link)) {
-        const auto candidate = rd_word(c, slot + P::PROCID);
+    while (const auto slot = load_link(c, link)) {
+        const auto candidate = read_process_id(c, slot);
         if (protected_processes == ProtectedProcesses::keep && static_cast<int32_t>(candidate) < 0) {
             native::hit(protected_pid);
         } else if (candidate == id) {
@@ -842,7 +936,7 @@ std::optional<bool> try_create_process_tail(gsp_t *c, uint32_t address)
 {
     const auto *registered = gsp_native_find_entry(address);
     if (!registered || registered->fn != create_process_entry || c->stop || c->trace || c->block_profile ||
-        gsp_irq_ready(c) || c->r[A7] < eq::sys::ROM || !rd_long(c, lists.free))
+        gsp_irq_ready(c) || c->r[A7] < eq::sys::ROM || !load_link(c, lists.free))
         return std::nullopt;
     return create_process(c);
 }
@@ -854,7 +948,7 @@ bool create_animation_child(gsp_t *c, const AnimationChild &child, unsigned call
     r[A7] = child.wake;
     r[A8] = child.arguments;
     r[A11] = child.owner;
-    const auto slot = rd_long(c, lists.free);
+    const auto slot = load_link(c, lists.free);
     if (!slot || child.wake < eq::sys::ROM) {
         // GETPRC diagnostics can inspect the caller. Recreate the command's saved
         // track and call depth only here, retaining the allocator's error semantics.
@@ -871,7 +965,7 @@ bool create_animation_child(gsp_t *c, const AnimationChild &child, unsigned call
     native::hit(created);
     native::hit(animation_child);
     r[B0] = r[A12];
-    wr_long(c, lists.free, rd_long(c, slot));
+    store_link(c, lists.free, load_link(c, slot));
     link_child(c, child.parent, slot);
     write_child_context(c, slot, child.id, {child.wake, child.arguments, r[A9], child.track, child.owner});
     r[A0] = slot;
@@ -888,17 +982,17 @@ bool transfer_process(gsp_t *c)
 void initialize_process_lists(gsp_t *c)
 {
     const auto link_pool = [c](uint32_t head, uint32_t slot, unsigned count, uint32_t stride) {
-        wr_long(c, head, slot);
+        store_link(c, head, slot);
         for (unsigned i = 1; i < count; ++i) {
-            wr_long(c, slot, slot + stride);
+            store_link(c, slot, slot + stride);
             slot += stride;
         }
-        wr_long(c, slot, 0);
+        store_link(c, slot, 0);
         return slot;
     };
 
     c->r[A13] = lists.active;  // The first tasks are inserted after this list head.
-    wr_long(c, lists.active, 0);
+    store_link(c, lists.active, 0);
     link_pool(lists.free, lists.normal_start, P::NPROC, P::PRCSIZ);
     c->r[A14] = link_pool(lists.special_free, lists.special_start, P::SNPROC, P::SPRCSIZ);
     c->r[A1] = gsp_add(c, c->r[A14], P::SPRCSIZ, 0);

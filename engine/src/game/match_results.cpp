@@ -183,9 +183,9 @@ int challenger(gsp_t *c)
     clean_game_palettes(c);
     r[A3] = result.active;
     while ((r[A3] = rd_long(c, r[A3])) != 0) {
-        r[A0] = rd_long(c, r[A3] + M::PWAKE);
-        r[A14] = gsp_add(c, rd_word(c, r[A3] + M::PTIME), 3 * 60, 0);
-        wr_word(c, r[A3] + M::PTIME, r[A14]);
+        r[A0] = process_wake_address(c, r[A3]);
+        r[A14] = gsp_add(c, process_ticks(c, r[A3]), 3 * 60, 0);
+        set_process_ticks(c, r[A3], r[A14]);
     }
     if (!create(c, G::SET_IMAGES_PID, result.images)) return 1;
     r[A10] = result.fade_list;

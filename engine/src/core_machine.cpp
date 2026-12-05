@@ -582,7 +582,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     Impl &impl = *impl_;
     machine::Machine &m = impl.m;
     if (!m.init(cfg.prog_dir, error)) return false;
-    if (cfg.natives && !m.bind_gameplay_audio(error)) return false;
+    if (cfg.natives && (!m.bind_gameplay_audio(error) || !m.bind_process_pool(error))) return false;
     if (!impl.images.load(cfg.gen_dir, cfg.img_dir, error)) return false;
     impl.ready = true;
     impl.cmos_path = cfg.cmos_path;
@@ -782,6 +782,7 @@ bool start_free_play(Core &core, Core::Impl &impl, std::string &error)
     constexpr size_t scratch_bytes = (0x18000 - 20) * sizeof(uint32_t);
     static_assert(scratch_bytes <= machine::kRamBytes);
     std::fill_n(m.ram.begin(), scratch_bytes, uint8_t{0});
+    m.restore_process_pool();
     bind_ports();
     write_long("_serial_number", serial);
     if (natives) {
@@ -924,10 +925,10 @@ uint64_t Core::game_hash() const
     size_t at = 0;
     const auto mix_ram = [&](const void *bytes, size_t n) { h = mix(h, bytes, n); };
     for (const auto &[lo, hi] : impl_->game_skip) {
-        if (lo > at) m.visit_sound_ram(at, lo, mix_ram);
+        if (lo > at) m.visit_game_ram(at, lo, mix_ram);
         at = hi;
     }
-    if (at < m.ram.size()) m.visit_sound_ram(at, m.ram.size(), mix_ram);
+    if (at < m.ram.size()) m.visit_game_ram(at, m.ram.size(), mix_ram);
     return h ^ (visible_hash() * 0x9E3779B97F4A7C15ull);
 }
 

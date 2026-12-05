@@ -1,5 +1,6 @@
 // Match clock decisions and their effects on the timer, roster and digit objects.
 #include "game/match_clock.h"
+#include "game/mproc.h"
 #include "game/cmos.h"
 #include "game/ladder_match.h"
 #include "game/life_data_state.h"
@@ -82,7 +83,7 @@ bool team_dead(gsp_t *c, uint32_t slot, uint32_t live, ProcessLocals &locals)
             : eight_on_one(read_ladder_position(c)) && (word(c, A.pstatus) & live) != 0;
         if (!drones_down || static_cast<int16_t>(word(c, A.wrestler_count)) <= 0) {
             wr_word(c, A.reduce_bog, 0);
-            wr_word(c, rd_long(c, A.crowd_process) + M::PTIME, 1);
+            set_process_ticks(c, rd_long(c, A.crowd_process), 1);
         }
         locals.a9 = (live ^ 3) >> 1;
         if (!spawn_clock_task(c, slot, G::PINHIM_ANIM_PID, A.pin_prompt, locals)) return false;

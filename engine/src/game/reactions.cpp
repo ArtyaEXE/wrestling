@@ -887,7 +887,7 @@ bool hit_stuff(gsp_t *c, StrikeActors actors, uint32_t *projectile_depth = nullp
     if (flags & P::M_KOD) {
         native::hit(p_kod);
         wr_word(c, victim + P::STATUS_FLAGS, (flags | P::M_NO_KO) & ~P::M_KOD);
-        wr_word(c, victim + eq::mproc::PTIME, r[A14] = 1);
+        set_process_ticks(c, victim, r[A14] = 1);
     }
     auto reset = [&](uint32_t w) {
         wr_word(c, w + P::STARS_FLAG, r[A0] = 0);

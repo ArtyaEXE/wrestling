@@ -297,9 +297,9 @@ bool escape_pin(gsp_t *c)
     uint32_t announcer;
     { Frame frame(c); announcer = find_other_process(c, G::ANNC_PID, ~0u); }
     if (announcer) {
-        r[A14] = rd_long(c, announcer + eq::mproc::PWAKE);
+        r[A14] = process_wake_address(c, announcer);
         if (!gsp_sub(c, r[A14], pin_escape.announcer_wait, 0))
-            wr_word(c, announcer + eq::mproc::PTIME, r[A14] = 1);
+            set_process_ticks(c, announcer, r[A14] = 1);
     }
     return true;
 }

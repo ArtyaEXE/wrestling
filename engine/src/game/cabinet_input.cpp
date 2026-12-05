@@ -98,7 +98,7 @@ int coin_edge(gsp_t *c)
     if (!c->r[A8]) return die(c, cabinet.suicide);
     if (!call(c, coin.slam)) return 1;
     if (!c->z) return die(c, cabinet.suicide);
-    wr_word(c, c->r[A13] + eq::mproc::PROCID, eq::game::LC_PID);
+    set_process_id(c, c->r[A13], eq::game::LC_PID);
     if (gsp_rd(c, c->r[A10], 8)) return die(c, cabinet.suicide);
     gsp_wr(c, c->r[A10], 8, 5);
     return wait_for_coin(c);

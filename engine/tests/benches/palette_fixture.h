@@ -14,6 +14,7 @@ inline void reset(machine::Machine &m)
     };
     clear("PALRAM", eq::sys::NUMPAL * eq::sys::PALRSIZ);
     clear("PALTRAM", eq::sys::NUMPALT * eq::sys::PALTSIZ);
+    m.restore_palette_state();
 }
 
 // The complete loaded table and the corresponding vblank requests in publication order.

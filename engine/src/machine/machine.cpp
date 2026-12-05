@@ -57,6 +57,7 @@ using game::ObjectPool;
 using game::SceneObject;
 using game::DrawCommand;
 using game::DrawQueue;
+using game::PaletteState;
 static_assert(ProcessSlot::bytes * 8 == GSP_PROCESS_HEADER_BITS && ProcessPool::head_bytes * 8 == GSP_PROCESS_HEADS_BITS);
 static_assert(ProcessPool::normal_bits == GSP_PROCESS_NORMAL_BITS && ProcessPool::special_bits == GSP_PROCESS_SPECIAL_BITS);
 static_assert(ProcessPool::normal_count == eq::mproc::NPROC && ProcessPool::special_count == eq::mproc::SNPROC);
@@ -64,6 +65,10 @@ static_assert(ProcessPool::normal_stride == eq::mproc::PRCSIZ && ProcessPool::sp
 static_assert((ProcessPool::head_bytes + ObjectPool::head_bytes) * 8 == GSP_LIST_HEADS_BITS);
 static_assert(ObjectPool::bytes * 8 == GSP_OBJECT_POOL_BITS);
 static_assert(DrawQueue::byte_size * 8 == GSP_DRAW_QUEUE_BITS);
+static_assert(PaletteState::bytes * 8 == GSP_PALETTE_RAM_BITS);
+static_assert(PaletteState::banks == eq::sys::NUMPAL && PaletteState::capacity == eq::sys::NUMPALT);
+static_assert(offsetof(game::PendingPalette, source) * 8 == eq::sys::PALSRC &&
+              offsetof(game::PendingPalette, destination) * 8 == eq::sys::PALDEST);
 namespace D = eq::display;
 static_assert(ObjectPool::count == D::NOBJ && sizeof(SceneObject) * 8 == D::OBSIZ);
 static_assert(DrawQueue::manual_capacity == D::NOBJ && DrawCommand::bits == D::BQCELL);
@@ -104,13 +109,16 @@ bool overlaps_objects(const gsp_t *c, uint32_t addr, int bits)
     return c->object_ram_base && addr + width - c->object_ram_base < GSP_OBJECT_POOL_BITS + width;
 }
 
-struct DrawRamRegion {
+struct RamRegion {
     uint32_t start = 0, length = 0;
     uint8_t *bytes = nullptr;
 };
 
-DrawRamRegion draw_ram_region(Machine &m, uint32_t addr, uint32_t width)
+RamRegion projected_region(Machine &m, uint32_t addr, uint32_t width)
 {
+    const auto palette = m.cpu.palette_ram_base;
+    if (palette && addr + width - 1 - palette < GSP_PALETTE_RAM_BITS + width - 1)
+        return {palette, GSP_PALETTE_RAM_BITS, m.palettes.data()};
     if (!m.cpu.draw_ram_base) return {};
     const auto cursor = m.cpu.draw_cursor_address, queue = m.cpu.draw_ram_base;
     if (addr + width - 1 - cursor < 32 + width - 1)
@@ -326,13 +334,17 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
     cpu.object_ram_base = 0;
     cpu.draw_ram_base = 0;
     cpu.draw_cursor_address = 0;
+    cpu.palette_ram_base = 0;
     gameplay_audio = {};
     processes = {};
     objects = {};
     draws = {};
+    palettes = {};
     cmos.assign(kCmosBytes + 16, 0);
     fb.assign(static_cast<size_t>(kBitmapW) * kBitmapH, 0);
     colram.assign(kColors, 0);
+    screen = {{fb.data(), kBitmapW, kBitmapH}, colram.data(), 0};
+    direct_video = false;
     cpu.hw = reinterpret_cast<gsp_hw *>(this);
     gsp_ram = ram.data();
     // The PIC's serial data, decoding to game 430 (WrestleMania) and serial number 123456 by DIAG.ASM _read_pic_data:
@@ -352,7 +364,7 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
     }
     trap_targets_ = {};
     if (!gsp_nmodules && (!bind_trap_vectors(error) || !bind_gameplay_audio(error) || !bind_process_pool(error) ||
-                          !bind_object_pool(error) || !bind_draw_queue(error))) return false;
+                          !bind_object_pool(error) || !bind_draw_queue(error) || !bind_palette_state(error))) return false;
     gsp_reset(&cpu);
     return true;
 }
@@ -513,6 +525,68 @@ void Machine::submit_draw(const DrawCommand &command)
     std::copy(words.begin(), words.end(), dma);
     if (dma_draw) dma_draw(user, words.data());
     else cpu.io[0x12] &= static_cast<uint16_t>(~GSP_INT_X1);
+}
+
+bool Machine::bind_palette_state(std::string &error)
+{
+    if (cpu.palette_ram_base) return true;
+    const auto start = symbol("PALRAM");
+    if (!start || (start & 15) || start <= symbol("gndstat") ||
+        symbol("PALTRAM") != start + PaletteState::banks * eq::sys::PALRSIZ ||
+        symbol("FADERAM") != start + GSP_PALETTE_RAM_BITS ||
+        start + GSP_PALETTE_RAM_BITS >= symbol("PRCSTR")) {
+        error = "invalid palette RAM layout";
+        return false;
+    }
+    cpu.palette_ram_base = start;
+    restore_palette_state();
+    return true;
+}
+
+void Machine::restore_palette_state()
+{
+    if (!cpu.palette_ram_base) return;
+    std::copy_n(ram.data() + (cpu.palette_ram_base - kRamBase) / 8, PaletteState::bytes, palettes.data());
+}
+
+void Machine::stop_display_commands()
+{
+    dma[1] = 0;
+    cpu.io[0x12] &= static_cast<uint16_t>(~GSP_INT_X1);
+}
+
+void Machine::prepare_display_window(uint16_t top, uint16_t bottom)
+{
+    win_t = dma[12] = top;
+    win_b = dma[13] = bottom;
+    dma[15] = 32;
+}
+
+void Machine::reset_display_output(bool erase)
+{
+    stop_display_commands();
+    cmapsel = dma[8] = dma[14] = 0;
+    win_l = 0;
+    win_r = kBitmapW - 1;
+    constexpr int rows = eq::sys::SCRNE / (8 * kBitmapW);
+    static_assert(eq::sys::ERASECOL == 0);
+    prepare_display_window(0, rows - 3);
+    dma[15] = 0x30;
+    dma[10] = dma[11] = video::kScale1x;
+    if (!erase) return;
+    if (sysctrl & kPalEnb) screen.erase_rows(0, rows);
+    else {
+        // Diagnostic palette-plane writes preserve the color byte.
+        const auto end = fb.begin() + rows * kBitmapW;
+        for (auto pixel = fb.begin(); pixel != end; ++pixel) *pixel &= 0xff;
+    }
+}
+
+void Machine::show_display_page(uint16_t start, bool latch_scanline)
+{
+    cpu.io[9] = start;
+    if (latch_scanline) cpu.io[0x1e] = start;
+    screen.show(start);
 }
 
 game::SceneObject *Machine::scene_object(uint32_t address)
@@ -791,6 +865,8 @@ bool Machine::load_state(const std::string &path, std::string *extra)
         restore_process_pool();
         restore_object_pool();
         restore_draw_queue();
+        restore_palette_state();
+        screen.show(cpu.io[9]);
     }
     return ok;
 }
@@ -815,7 +891,7 @@ uint32_t gsp_read(gsp_t *c, uint32_t addr, int bits)
             const auto window = list_window(m);
             return get_bits(window.data(), addr - kRamBase, bits);
         }
-        if (const auto region = draw_ram_region(m, addr, bits); region.bytes) {
+        if (const auto region = projected_region(m, addr, bits); region.bytes) {
             if (addr < region.start) {
                 const auto low = region.start - addr;
                 return gsp_read(c, addr, low) | (gsp_read(c, region.start, bits - low) << low);
@@ -886,7 +962,7 @@ void gsp_write(gsp_t *c, uint32_t addr, int bits, uint32_t value)
             restore_list_window(m, window);
             return;
         }
-        if (const auto region = draw_ram_region(m, addr, bits); region.bytes) {
+        if (const auto region = projected_region(m, addr, bits); region.bytes) {
             if (addr < region.start) {
                 const auto low = region.start - addr;
                 gsp_write(c, addr, low, value);

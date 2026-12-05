@@ -34,6 +34,7 @@ int check_frame()
     std::vector<Command> draws;
     m.user = &draws;
     m.dma_draw = [](void *user, const uint16_t *words) {
+        if (!(words[1] & 0x8000)) return;
         Command command;
         std::copy_n(words, command.size(), command.begin());
         static_cast<std::vector<Command> *>(user)->push_back(command);
@@ -47,6 +48,7 @@ int check_frame()
                     gsp_native_clear();
                     if (cpp && !register_display_dma(sym, error)) return 2;
                     c = initial;
+                    m.direct_video = cpp;
                     std::fill(m.ram.begin(), m.ram.end(), 0);
                     if (cpp && (!m.bind_object_pool(error) || !m.bind_draw_queue(error))) return 2;
                     std::fill_n(m.dma, 16, 0);

@@ -38,7 +38,7 @@ std::optional<PaletteSlot> find_palette_slot(gsp_t *c, uint32_t source)
 {
     for (unsigned bank = 0; bank < P::NUMPAL; ++bank) {
         const auto address = lists.palettes + bank * P::PALRSIZ;
-        if (rd_long(c, address) == source) return PaletteSlot{address, bank};
+        if (palette_source(c, bank, address) == source) return PaletteSlot{address, bank};
     }
     return std::nullopt;
 }
@@ -58,12 +58,12 @@ uint16_t reclaim_unused_palettes(gsp_t *c)
         if (list_uses_palette(c, lists.foreground, color_map, last_color) ||
             list_uses_palette(c, lists.background, color_map, last_color)) continue;
         last_color = static_cast<uint16_t>(gsp_rd(c, lists.keep_ladder, 16));
-        if (last_color && ladder_uses_palette(c, rd_long(c, slot))) {
+        if (last_color && ladder_uses_palette(c, palette_source(c, i, slot))) {
             native::hit(protected_slot);
             continue;
         }
         native::hit(freed);
-        wr_long(c, slot, 0);
+        set_palette_source(c, i, slot, 0);
     }
     return last_color;
 }

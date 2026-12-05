@@ -1,5 +1,6 @@
 // PAL.ASM foreground allocation, reclamation and the boot palette.
 #include "game/palette_data.h"
+#include "machine/machine.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -17,7 +18,8 @@ std::optional<PaletteSlot> free_foreground_slot(gsp_t *c)
 {
     for (unsigned i = 0; i < P::NMFPAL; ++i) {
         const auto address = pool.foreground + i * P::PALRSIZ;
-        if (!rd_long(c, address)) return PaletteSlot{address, P::NUMPAL - P::NMFPAL + i};
+        const auto bank = P::NUMPAL - P::NMFPAL + i;
+        if (!palette_source(c, bank, address)) return PaletteSlot{address, bank};
     }
     return std::nullopt;
 }
@@ -52,7 +54,7 @@ PaletteAllocation install_foreground_palette(gsp_t *c, uint32_t source)
         result.admission = offer_palette_transfer(c, {source + 16, slot.bank << 8, gsp_rd(c, source, 16)});
         if (result.admission->remaining) {
             native::hit(allocated);
-            wr_long(c, slot.address, source);
+            set_palette_source(c, slot.bank, slot.address, source);
             return result;
         }
     }
@@ -68,6 +70,10 @@ uint32_t allocate_foreground_palette(gsp_t *c, uint32_t source)
 
 uint32_t reset_palette_storage(gsp_t *c)
 {
+    if (c->palette_ram_base) {
+        machine::machine_of(c)->palettes = {};
+        return pool.diagnostic;
+    }
     for (unsigned i = 0; i < P::NUMPAL; ++i) wr_long(c, pool.loaded + i * P::PALRSIZ, 0);
     for (unsigned i = 0; i < P::NUMPALT; ++i) {
         const auto slot = pool.transfers + i * P::PALTSIZ;

@@ -3,30 +3,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include "game/little_endian.h"
 
 namespace wwf::game {
 
 // The compatibility view of a sprite uses little-endian bit fields, including
 // fields starting at any bit within a sprite. Keep these integers byte-aligned
 // so the view and the renderer can use the same storage.
-template<class UInt> struct ObjectValue {
-    std::array<uint8_t, sizeof(UInt)> bytes{};
-
-    UInt get() const
-    {
-        uint32_t value = 0;
-        for (size_t i = 0; i < bytes.size(); ++i) value |= uint32_t(bytes[i]) << (8 * i);
-        return static_cast<UInt>(value);
-    }
-
-    void set(UInt value)
-    {
-        for (size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<uint8_t>(value >> (8 * i));
-    }
-};
-
-using ObjectWord = ObjectValue<uint16_t>;
-using ObjectLong = ObjectValue<uint32_t>;
+using ObjectWord = LittleEndian<uint16_t>;
+using ObjectLong = LittleEndian<uint32_t>;
 
 struct ObjectPosition {
     ObjectWord fraction, integer;

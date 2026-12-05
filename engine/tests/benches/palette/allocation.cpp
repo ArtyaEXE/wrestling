@@ -21,6 +21,7 @@ uint32_t prepare_palette_case(machine::Machine &m, Mode mode, unsigned first, un
     gsp_set_st(&c, 0xf0000030);
     std::fill(m.ram.begin(), m.ram.end(), 0);
     m.restore_object_pool();
+    m.restore_palette_state();
     for (unsigned i = 0; i < 32; ++i) c.r[i] = 0xdb0100u + 37 * i;
     c.r[SP] = eq::sys::STCKST;
     if (busy == eq::sys::NUMPALT) c.r[A2] |= 0x80000000u;

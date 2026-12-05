@@ -21,6 +21,8 @@ struct PaletteAllocation {
 PaletteAllocation install_foreground_palette(gsp_t *c, uint32_t source);
 uint16_t reclaim_unused_palettes(gsp_t *c);
 uint32_t reset_palette_storage(gsp_t *c);
+uint32_t palette_source(gsp_t *c, unsigned bank, uint32_t address);
+void set_palette_source(gsp_t *c, unsigned bank, uint32_t address, uint32_t source);
 
 namespace palette_storage {
 struct Pool { uint32_t loaded, foreground, transfers, diagnostic; };

@@ -126,16 +126,15 @@ bool tick_60hz(gsp_t *c)
 void show_next_page(gsp_t *c, uint32_t mode)
 {
     native::hit(flip_page);
+    auto &board = *machine::machine_of(c);
     const auto page = rd_word(c, frame.page);
     const auto start = page ? 0u - 4 : 0u - 0x1004;
     const unsigned hidden_y = page ? D::PAGE1YO : 0;
-    wr_word(c, hw::DPYSTRT, start);
-    wr_word(c, hw::DPYADR, start);
-    if (auto *screen = native::screen()) screen->show(static_cast<uint16_t>(start));
+    board.show_display_page(static_cast<uint16_t>(start), true);
     wr_word(c, frame.page, ~page);
     c->st_rest &= ~GSP_ST_IE;
     unsigned tries = 26000 / 8;
-    while (static_cast<int32_t>(rd_word(c, eq::sys::DMACTRL)) < 0 && !c->stop) {
+    while (!board.direct_video && static_cast<int32_t>(rd_word(c, eq::sys::DMACTRL)) < 0 && !c->stop) {
         if (!--tries) {
             native::hit(dma_stopped);
             wr_word(c, eq::sys::DMACTRL, 0);
@@ -144,24 +143,25 @@ void show_next_page(gsp_t *c, uint32_t mode)
     }
     if (static_cast<int32_t>(mode) < 0) return;
     native::hit(erase);
-    const auto control = rd_word(c, hw::CONTROL);
-    wr_word(c, hw::CONTROL, 12);
-    wr_word(c, hw::PSIZE, 16);
     c->r[B0 + 2] = hidden_y * eq::sys::SCRN_PTCH;
     c->r[B0 + 3] = 2 * eq::sys::SCRN_PTCH;
     c->r[B0 + 7] = (127u << 16) | 1u;
-    if (auto *screen = native::screen(); screen && (c->io[8] & hw::SRT)) {
+    if (board.direct_video && (c->io[8] & hw::SRT)) {
         native::hit(engine_erase);
-        screen->erase_rows(hidden_y, 2 * 127);
+        board.screen.erase_rows(hidden_y, 2 * 127);
     } else {
+        const auto control = rd_word(c, hw::CONTROL);
+        wr_word(c, hw::CONTROL, 12);
+        wr_word(c, hw::PSIZE, 16);
         gsp_fill(c, 0);
+        wr_word(c, hw::CONTROL, control);
     }
-    wr_word(c, hw::CONTROL, control);
-    wr_word(c, hw::PSIZE, eq::sys::PXSIZE);
+    c->io[(hw::PSIZE - machine::kGspIoBase) >> 4] = eq::sys::PXSIZE;
 }
 
 bool update_video(gsp_t *c, uint32_t saved_mode)
 {
+    auto &board = *machine::machine_of(c);
     bool can_draw = !rd_word(c, frame.drawing);
     if (!can_draw) native::hit(busy);
     const auto initial = can_draw ? display_queue_count(c) : UINT32_MAX;
@@ -172,8 +172,11 @@ bool update_video(gsp_t *c, uint32_t saved_mode)
         if (!service_display_interrupts(c, frame.dma_wait)) return false;
         if (display_queue_count(c) == initial) {
             native::hit(queue_stopped);
-            wr_word(c, eq::sys::DMACTRL, 0);
-            wr_word(c, eq::sys::DMACTRL, 0);
+            if (board.direct_video) board.stop_display_commands();
+            else {
+                wr_word(c, eq::sys::DMACTRL, 0);
+                wr_word(c, eq::sys::DMACTRL, 0);
+            }
             discard_display_queue(c);
         }
         can_draw = false;
@@ -183,14 +186,13 @@ bool update_video(gsp_t *c, uint32_t saved_mode)
         const auto mode = rd_word(c, frame.flip);
         if (mode) show_next_page(c, mode);
     }
-    wr_word(c, hw::DPYCTL, saved_mode);
+    c->io[8] = static_cast<uint16_t>(saved_mode);
     if (!can_draw) return true;
     native::hit(draw);
     c->st_rest |= GSP_ST_IE;
     transfer_pending_palettes(c);
     const auto sky = rd_word(c, frame.sky);
-    if (auto *screen = native::screen()) screen->set_color(0, static_cast<uint16_t>(sky));
-    else wr_word(c, eq::sys::ERASELOC, sky);
+    board.screen.set_color(0, static_cast<uint16_t>(sky));
     wr_word(c, frame.drawing, 1);
     gsp_wr(c, hw::INTENB + hw::DIP, 1, 1);
     if (!call_cpp<draw_display_frame>(c)) return false;
@@ -262,8 +264,8 @@ bool display_tick(gsp_t *c)
     c->r[A1] = rd_word(c, frame.rolling) + 1;
     wr_word(c, frame.rolling, c->r[A1]);
     c->r[A8] = hw::DPYCTL;
-    const auto mode = c->r[A7] = rd_word(c, hw::DPYCTL);
-    wr_word(c, hw::DPYCTL, hw::NIL | hw::DXV | hw::SRT | 16u);
+    const auto mode = c->r[A7] = gsp_sext(c->io[8], 16);
+    c->io[8] = hw::NIL | hw::DXV | hw::SRT | 16u;
     c->r[A2] = gsp_rd(c, 510u * eq::sys::SCRN_PTCH, 8); // Restart shift-register transfer at the erase line.
     gsp_push(c, frame.after_switch);
     if (!service_display_interrupts(c, frame.switch_entry)) return false;

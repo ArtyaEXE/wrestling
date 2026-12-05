@@ -77,10 +77,11 @@ int check_attract_startup()
                 const auto file = snapshots[f-1][native];
                 if (!core.save_state(file) || !inspect.load_state(file)) return 2;
                 const auto sp = inspect.cpu.r[15];
-                if (inspect.cpu.pc != core.symbol("dirqwlp") || core.peek32(sp) != waits[f-1] ||
-                    core.peek32(sp + 32) != parent) {
+                // The native wipe projects its continuation into FWM3.
+                const auto next = gsp_read(&inspect.cpu, sp, 32), saved_parent = gsp_read(&inspect.cpu, sp + 32, 32);
+                if (inspect.cpu.pc != core.symbol("dirqwlp") || next != waits[f-1] || saved_parent != parent) {
                     std::fprintf(stderr, "attract wipe frame %d native=%d PC=%08x phase=%08x parent=%08x\n",
-                                 f, native, inspect.cpu.pc, core.peek32(sp), core.peek32(sp + 32));
+                                 f, native, inspect.cpu.pc, next, saved_parent);
                     return 1;
                 }
             }
@@ -123,17 +124,17 @@ int check_attract_startup()
                 // timer must leave the caller in exactly the same phase for another frame.
                 if (!core.load_state(file) || !inspect.load_state(file)) return 2;
                 const auto timer = core.symbol("dirqtimer"), sp = inspect.cpu.r[15];
-                const auto before = core.peek32(timer), continuation = core.peek32(sp);
+                const auto before = core.peek32(timer), continuation = gsp_read(&inspect.cpu, sp, 32);
                 core.poke32(timer, (before & 0xffff0000u) | ((before - 1) & 0xffff));
                 if (!core.step({}) || !core.save_state("wipe_held.state") || !inspect.load_state("wipe_held.state")) return 2;
                 if (inspect.cpu.pc != core.symbol("dirqwlp") || inspect.cpu.r[15] != sp ||
-                    core.peek32(sp) != continuation || ((core.peek32(timer) ^ before) & 0xffff)) {
+                    gsp_read(&inspect.cpu, sp, 32) != continuation || ((core.peek32(timer) ^ before) & 0xffff)) {
                     std::fprintf(stderr, "wipe %s native=%d advanced with an unchanged timer\n", file, native);
                     return 1;
                 }
                 if (!core.step({}) || !core.save_state("wipe_held.state") || !inspect.load_state("wipe_held.state")) return 2;
                 if (inspect.cpu.pc == core.symbol("dirqwlp") && inspect.cpu.r[15] == sp &&
-                    core.peek32(sp) == continuation) return 1;
+                    gsp_read(&inspect.cpu, sp, 32) == continuation) return 1;
             }
             std::remove(file);
         }

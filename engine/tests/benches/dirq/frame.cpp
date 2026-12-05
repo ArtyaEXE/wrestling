@@ -1,3 +1,4 @@
+#include "../machine_compare.h"
 #include "game/dirq.h"
 #include "game/display.h"
 #include "machine/machine.h"
@@ -53,15 +54,13 @@ int check_frame()
                     Result reference{};
                     for (int backend = 0; backend < 3; ++backend) {
                         const bool cpp = backend != 0;
+                        m.cpu.palette_ram_base = 0;
                         if (!m.load_state("ladder.state")) return 2;
+                        if (cpp && !m.bind_palette_state(error)) return 2;
                         m.process_frame.phase = backend == 2 ? ProcessFrame::external : ProcessFrame::disabled;
                         gsp_native_clear();
                         if (cpp && (!register_display_dma(sym, error) || !register_frame_interrupt(sym, error))) return 2;
-                        video::Screen screen;
-                        screen.bitmap = video::Surface{m.fb.data(), machine::kBitmapW, machine::kBitmapH};
-                        screen.colors = m.colram.data();
-                        screen.show(c.io[9]);
-                        native::set_screen(cpp ? &screen : nullptr);
+                        m.direct_video = cpp;
                         // Keep the beam within one scanline throughout this isolated interrupt, including the queue timeout.
                         m.frame_insns = 20000000;
                         m.vcount_base = 10000000;
@@ -132,7 +131,7 @@ int check_frame()
                         std::copy_n(c.r, r.regs.size(), r.regs.begin());
                         std::copy_n(c.io, r.io.size(), r.io.begin());
                         std::copy_n(m.dma, r.dma.size(), r.dma.begin());
-                        r.ram = m.ram;
+                        r.ram = machine_comparison::ram_image(m);
                         const auto sp = (c.r[SP] - machine::kRamBase) / 8;
                         std::fill(r.ram.begin() + sp - 768, r.ram.begin() + sp, 0);
                         r.cmos = m.cmos;
@@ -141,8 +140,7 @@ int check_frame()
                         r.pc = c.pc;
                         r.status = gsp_get_st(&c);
                         r.noise = m.hcount_seed;
-                        r.row = cpp ? screen.start_row : video::Screen::row_of(c.io[9]);
-                        native::set_screen(nullptr);
+                        r.row = cpp ? m.screen.start_row : video::Screen::row_of(c.io[9]);
                         if (!cpp) reference = std::move(r);
                         else if (!(reference == r)) {
                             const auto d = std::mismatch(reference.ram.begin(), reference.ram.end(), r.ram.begin());

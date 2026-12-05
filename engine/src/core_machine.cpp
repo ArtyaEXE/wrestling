@@ -88,7 +88,6 @@ struct Core::Impl {
     } dispatches;
     bool crosscheck = false, natives = false;
     uint16_t dip_on = 0;  // CoreConfig options in game bit order
-    video::Screen screen;
     std::string video_error;
     uint64_t blits = 0, unmapped = 0;
     std::map<std::string, uint64_t> features;  // the rare ones (VRAM reads, masks); the per-blit ones in blit_counts
@@ -582,7 +581,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     machine::Machine &m = impl.m;
     if (!m.init(cfg.prog_dir, error)) return false;
     if (cfg.natives && (!m.bind_gameplay_audio(error) || !m.bind_process_pool(error) ||
-                        !m.bind_object_pool(error) || !m.bind_draw_queue(error))) return false;
+                        !m.bind_object_pool(error) || !m.bind_draw_queue(error) || !m.bind_palette_state(error))) return false;
     if (!impl.images.load(cfg.gen_dir, cfg.img_dir, error)) return false;
     impl.ready = true;
     impl.cmos_path = cfg.cmos_path;
@@ -683,10 +682,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     m.sound_event = record_sound;
     m.vram_read = vram_read;
     impl.natives = cfg.natives;
-    impl.screen.bitmap = video::Surface{m.fb.data(), machine::kBitmapW, machine::kBitmapH};
-    impl.screen.colors = m.colram.data();
-    impl.screen.start_row = video::Screen::row_of(0xFFFC);  // MAIN.ASM's power-on table: DPYSTRT 0FFFCh = row 0
-    native::set_screen(cfg.natives ? &impl.screen : nullptr);
+    m.direct_video = cfg.natives;
     native::set_input_words(cfg.natives ? engine_input : nullptr, &impl);
     if (cfg.natives) {
         const machine::Machine *mp = &m;
@@ -784,6 +780,7 @@ bool start_free_play(Core &core, Core::Impl &impl, std::string &error)
     m.restore_process_pool();
     m.restore_object_pool();
     m.restore_draw_queue();
+    m.restore_palette_state();
     bind_ports();
     write_long("_serial_number", serial);
     if (natives) {
@@ -864,9 +861,9 @@ bool Core::step(const ArcadeInput &in)
     const bool ran = run_frame(impl);
     // the page shown: in a native run the display interrupt told the engine (Screen::show), else the register says
     const int reg_row = video::Screen::row_of(m.cpu.io[0x09]);
-    if (!impl.natives) impl.screen.start_row = reg_row;
-    if (impl.crosscheck && impl.video_error.empty() && impl.screen.start_row != reg_row)
-        impl.video_error = "screen crosscheck: the engine shows row " + std::to_string(impl.screen.start_row) +
+    if (!impl.natives) m.screen.start_row = reg_row;
+    if (impl.crosscheck && impl.video_error.empty() && m.screen.start_row != reg_row)
+        impl.video_error = "screen crosscheck: the engine shows row " + std::to_string(m.screen.start_row) +
                            ", the display start register row " + std::to_string(reg_row);
     if (!impl.video_error.empty()) {
         error_ = impl.video_error + " (frame " + std::to_string(m.frames) + ")";
@@ -887,7 +884,7 @@ bool Core::step(const ArcadeInput &in)
 
 const uint32_t *Core::frame_argb()
 {
-    impl_->screen.to_argb(impl_->argb.data());
+    impl_->m.screen.to_argb(impl_->argb.data());
     return impl_->argb.data();
 }
 
@@ -908,7 +905,7 @@ uint64_t Core::state_hash() const
     h = mix(h, m.dma, sizeof m.dma);
     const int win[4] = {m.win_l, m.win_t, m.win_r, m.win_b};
     h = mix(h, win, sizeof win);
-    h = mix(h, &impl_->screen.start_row, sizeof impl_->screen.start_row);
+    h = mix(h, &m.screen.start_row, sizeof m.screen.start_row);
     h = mix(h, &impl_->sound_hash, sizeof impl_->sound_hash);
     h = mix(h, m.colram.data(), m.colram.size() * 2);
     h = mix(h, m.fb.data(), m.fb.size() * 2);
@@ -938,7 +935,7 @@ uint64_t Core::visible_hash() const
     const machine::Machine &m = impl_->m;
     uint64_t h = 0xCBF29CE484222325ull;
     h = mix(h, m.cmos.data(), machine::kCmosBytes);
-    h = mix(h, &impl_->screen.start_row, sizeof impl_->screen.start_row);
+    h = mix(h, &m.screen.start_row, sizeof m.screen.start_row);
     h = mix(h, &impl_->sound_hash, sizeof impl_->sound_hash);
     h = mix(h, m.colram.data(), m.colram.size() * 2);
     h = mix(h, m.fb.data(), m.fb.size() * 2);
@@ -1167,7 +1164,7 @@ bool Core::save_state(const std::string &path)
     std::string extra;
     const auto put = [&](const void *p, size_t n) { extra.append(static_cast<const char *>(p), n); };
     put(&impl_->sound_hash, sizeof impl_->sound_hash);
-    put(&impl_->screen.start_row, sizeof impl_->screen.start_row);
+    put(&impl_->m.screen.start_row, sizeof impl_->m.screen.start_row);
     const auto bytes = sound_port_bytes(impl_->sound_events);
     const uint32_t n = static_cast<uint32_t>(bytes.size());
     put(&n, 4);
@@ -1187,7 +1184,7 @@ bool Core::load_state(const std::string &path)
     };
     uint32_t n = 0;
     if (!get(&impl_->sound_hash, sizeof impl_->sound_hash) ||
-        !get(&impl_->screen.start_row, sizeof impl_->screen.start_row) || !get(&n, 4))
+        !get(&impl_->m.screen.start_row, sizeof impl_->m.screen.start_row) || !get(&n, 4))
         return false;
     if (n > (extra.size() - at) / sizeof(int)) return false;
     impl_->sound_events.clear();

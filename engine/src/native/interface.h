@@ -34,10 +34,6 @@ struct Probe {
 };
 inline void hit(Probe &p) { p.hits++; }
 
-// The engine's screen (set by core_machine.cpp; null without one): the display interrupt shows and erases its pages,
-// the palette transfer fills its color RAM.
-void set_screen(video::Screen *s);
-video::Screen *screen();
 // The board's input words (active low) as the engine gives them (set by core_machine.cpp; null: the board's registers):
 // the player switches, the coins / starts / test, the player switches 2, the dip switches. The game reads each through a
 // pointer variable (_switch_addr...: the address depends on the board's I/O map); natives keep reading the pointer.

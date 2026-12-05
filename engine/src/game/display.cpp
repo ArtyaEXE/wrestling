@@ -335,6 +335,7 @@ native::Probe manual_full("QDMAN: manual queue full"), manual_append("QDMAN: uns
 native::Probe clear_slots("clear_objs: initialize object pool"), clear_bits("ZERO_BITS: clear background bitmap");
 native::Probe frame_draw("DISPLAY"), display_off("DISPLAY: display off"), special_page("DISPLAY: special screen (page 1)"),
     page_one("DISPLAY: page 1"), manual("DISPLAY: manual DMA queue copied"), manual_start("DISPLAY: manual DMA: trap 1"),
+    native_output("DISPLAY: direct frame output"),
     halted("DISPLAY: halted: no velocities"), velocity("vel_add: an object"), flip_off("dpageflip_off: page 0 shown");
 
 // The fields are consecutive longs in the object record. The final X addition supplies carry to the caller.
@@ -476,18 +477,25 @@ bool draw_display_frame(gsp_t *c)
     wr_long(c, frame.page_addr, r[B0 + 2]);
     r[A4] = frame.main_top;
     r[B0 + 11] = eq::sys::DMACTRL;
-    wr_word(c, eq::sys::DMACTRL, 0);
-    wr_word(c, eq::sys::DMACTRL, 0);
+    auto &board = *machine::machine_of(c);
+    if (board.direct_video) {
+        native::hit(native_output);
+        board.stop_display_commands();
+        board.prepare_display_window(static_cast<uint16_t>(page.y), static_cast<uint16_t>(page.y + 253));
+    } else {
+        wr_word(c, eq::sys::DMACTRL, 0);
+        wr_word(c, eq::sys::DMACTRL, 0);
+        wr_word(c, eq::sys::DMACONF, 32);
+        wr_long(c, eq::sys::DMAWINDOW, xy(page.y, page.y + 253));
+    }
     r[B0 + 12] = eq::sys::DMAREGS;
     r[B0 + 13] = UINT32_MAX;
     r[B0 + 14] = r[A4];
     if (c->draw_ram_base) {
-        auto &queue = machine::machine_of(c)->draws;
+        auto &queue = board.draws;
         queue.next = queue.submitted = 0;
         queue.active = true;
     }
-    wr_word(c, eq::sys::DMACONF, 32);
-    wr_long(c, eq::sys::DMAWINDOW, xy(page.y, page.y + 253));
     r[B0 + 3] = rd_long(c, frame.world_x) >> 16;
     r[B0 + 4] = xy(r[B0 + 3], rd_long(c, frame.world_y) >> 16);
     r[B0] = frame.world;
@@ -586,41 +594,23 @@ bool set_game_display_blank(gsp_t *c, bool blank)
     // VCOUNT to EOSINT with interrupts masked; only its final blanking write is visible.
     c->st_rest &= ~GSP_ST_IE;
     constexpr uint32_t start_of_horizontal_blank = 0xc0000020u; // HSBLNK
-    c->r[A0] = blank ? gsp_ld(c, start_of_horizontal_blank, 0) : D::HEBLNKINIT;
+    const auto start = c->io[(start_of_horizontal_blank - machine::kGspIoBase) >> 4];
+    c->r[A0] = blank ? (c->fe[0] ? gsp_sext(start, 16) : start) : D::HEBLNKINIT;
     c->c = 0;
     set_result_flags(c, c->r[A0]);
-    gsp_st(c, eq::gsp::HEBLNK, 0, c->r[A0]);
+    c->io[(eq::gsp::HEBLNK - machine::kGspIoBase) >> 4] = static_cast<uint16_t>(c->r[A0]);
     c->st_rest |= GSP_ST_IE;
     return true;
 }
 
 void initialize_game_display(gsp_t *c, DisplayPixels pixels)
 {
-    namespace S = eq::sys;
     const auto status = gsp_get_st(c);
     c->st_rest &= ~GSP_ST_IE;
-    wr_word(c, eq::gsp::INTENB, GSP_INT_DI | GSP_INT_X2);
-    wr_word(c, S::DMACTRL, 0);
-    wr_word(c, S::DMACTRL, 0);
-    wr_word(c, S::CMAPSEL, 0);
-    wr_word(c, S::DMATEST, 0);
-
-    // The clip registers hold horizontal limits first, then vertical limits.
-    constexpr unsigned width = machine::kBitmapW;
-    constexpr unsigned rows = S::SCRNE / (8 * width);
-    constexpr unsigned draw_rows = rows - 2;
-    wr_word(c, S::DMACONF, 0);
-    wr_long(c, S::DMAWINDOW, xy(0, width - 1));
-    wr_word(c, S::DMACONF, 0x30);
-    wr_long(c, S::DMAWINDOW, xy(0, draw_rows - 1));
-    wr_long(c, S::DMASCALEX, xy(0x100, 0x100));
+    c->io[0x11] = GSP_INT_DI | GSP_INT_X2;
+    machine::machine_of(c)->reset_display_output(pixels == DisplayPixels::clear);
     discard_display_queue(c);
 
-    if (pixels == DisplayPixels::clear) {
-        constexpr unsigned erase_start = draw_rows * width * 8;
-        for (unsigned addr = 0; addr < erase_start; addr += 32) wr_long(c, addr, 0);
-        for (unsigned addr = erase_start; addr < S::SCRNE; addr += 16) wr_word(c, addr, S::ERASECOL);
-    }
     wr_long(c, frame.which_screen, reset.idle_screen);
     wr_long(c, frame.top_left, 0);
     wr_long(c, frame.bottom_right, 0);
@@ -650,8 +640,7 @@ void disable_page_flip(gsp_t *c, uint32_t flip, uint32_t page)
     c->r[A0] = 0u - 4;
     GSP_NZ(c, c->r[A0]);
     c->v = 0;
-    wr_word(c, eq::gsp::DPYSTRT, c->r[A0]);
-    if (auto *screen = native::screen()) screen->show(static_cast<uint16_t>(c->r[A0]));
+    machine::machine_of(c)->show_display_page(static_cast<uint16_t>(c->r[A0]), false);
 }
 
 bool bind_display_dma(const Symbols &s)

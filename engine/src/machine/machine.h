@@ -16,6 +16,8 @@
 #include "game/process_pool.h"
 #include "game/object_pool.h"
 #include "game/draw_queue.h"
+#include "game/palette_state.h"
+#include "video/screen.h"
 #include "audio/event.h"
 #include "audio/gameplay.h"
 #include "audio/sound_port.h"
@@ -43,9 +45,12 @@ struct Machine {
     game::ProcessPool processes;
     game::ObjectPool objects;
     game::DrawQueue draws;
+    game::PaletteState palettes;
     std::vector<uint8_t> rom, ram, cmos;
     std::vector<uint16_t> fb;       // the bitmap: palette << 8 | color index
     std::vector<uint16_t> colram;   // xRRRRRGGGGGBBBBB
+    video::Screen screen;
+    bool direct_video = false;
 
     uint16_t dma[16] = {};          // DMA registers, 0x1A00000 + 16 * i
     uint16_t win_l = 0, win_r = 0, win_t = 0, win_b = 0;  // the DMA window (registers 12/13 by bit 5 of DMA[15])
@@ -114,6 +119,12 @@ struct Machine {
     bool bind_draw_queue(std::string &error);
     void restore_draw_queue();
     void submit_draw(const game::DrawCommand &command);
+    bool bind_palette_state(std::string &error);
+    void restore_palette_state();
+    void stop_display_commands();
+    void prepare_display_window(uint16_t top, uint16_t bottom);
+    void reset_display_output(bool erase);
+    void show_display_page(uint16_t start, bool latch_scanline);
 
     // Feed the legacy byte image in the same eight-byte groups as a single span.
     // Only groups split by a boundary need copying before writing or hashing.
@@ -162,6 +173,8 @@ struct Machine {
             emit((cpu.object_ram_base - kRamBase) / 8, objects.data(), ObjectPool::bytes);
         if (cpu.draw_ram_base)
             emit((cpu.draw_ram_base - kRamBase) / 8, draws.data(), game::DrawQueue::byte_size);
+        if (cpu.palette_ram_base)
+            emit((cpu.palette_ram_base - kRamBase) / 8, palettes.data(), game::PaletteState::bytes);
         const auto pool_start = (cpu.process_ram_base - kRamBase) / 8;
         if (cpu.process_ram_base && last > pool_start) {
             const auto offset = first > pool_start ? static_cast<uint32_t>((first - pool_start) * 8) : 0;

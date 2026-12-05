@@ -388,12 +388,6 @@ bool register_secret(const native::SymbolLookup &sym, std::string &error);
 namespace wwf::native {
 
 namespace {
-video::Screen *the_screen = nullptr;
-}
-void set_screen(video::Screen *s) { the_screen = s; }
-video::Screen *screen() { return the_screen; }
-
-namespace {
 InputWordFn input_fn = nullptr;
 void *input_user = nullptr;
 }

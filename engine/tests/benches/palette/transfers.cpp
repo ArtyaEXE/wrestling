@@ -19,6 +19,7 @@ int check_transfers()
     std::string error;
     for (auto *m : {&a, &b, &direct})
         if (!m->init("../../xlat", error)) return 2;
+    if (!direct.bind_palette_state(error)) return 2;
     std::vector<Case> cases;
     for (unsigned occupied : {0u, 1u, 29u, 59u, 60u})
         for (unsigned count : {0u, 2u, 511u}) cases.push_back({true, false, occupied, count, 13});
@@ -31,6 +32,7 @@ int check_transfers()
             gsp_native_clear();
             gsp_ram = m->ram.data();
             std::fill(m->ram.begin(), m->ram.end(), 0);
+            m->restore_palette_state();
             std::fill(m->colram.begin(), m->colram.end(), 0x4422);
             gsp_set_st(&c, 0x30);
             c.c = test.colors & 1;
@@ -49,10 +51,8 @@ int check_transfers()
             c.r[A0] = data;
             c.r[A1] = test.dest;
             c.r[A2] = test.colors;
-            video::Screen screen;
-            screen.colors = m->colram.data();
             if (m == &b && !register_palette_queue(sym, error)) return 2;
-            native::set_screen(m != &a && test.screen ? &screen : nullptr);
+            m->direct_video = m != &a && test.screen;
             if (m == &direct) {
                 bind_palette_queue({sym, error});
                 std::array<uint32_t, 32> registers;
@@ -64,14 +64,12 @@ int check_transfers()
                 } else {
                     transfer_pending_palettes(&c);
                 }
-                native::set_screen(nullptr);
                 if (!error.empty() || !std::equal(registers.begin(), registers.end(), c.r) || gsp_get_st(&c) != status)
                     return 1;
                 continue;
             }
             const auto entry = sym(test.enqueue ? "pal_set" : "pal_transfer");
             const bool ran = gsp_call(&c, entry);
-            native::set_screen(nullptr);
             if (!ran || (m == &b && !gsp_native_find(entry)->calls)) return 2;
         }
         if (!machine_comparison::same(a, b) || !machine_comparison::same(a, direct, 256, UINT32_MAX, 0)) {

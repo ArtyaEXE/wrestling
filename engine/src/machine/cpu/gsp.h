@@ -62,6 +62,7 @@ typedef struct gsp {
     uint32_t object_ram_base;  /* old address of the first C++ sprite, or zero */
     uint32_t draw_ram_base;    /* old address of the projected rendering commands, or zero */
     uint32_t draw_cursor_address;
+    uint32_t palette_ram_base; /* old addresses of native palette allocation and transfers */
 
     uint32_t hist[64];        /* the last dispatch targets */
     unsigned hist_pos;
@@ -89,6 +90,7 @@ extern uint8_t *gsp_ram;
 #define GSP_LIST_HEADS_BITS 0xc0u
 #define GSP_OBJECT_POOL_BITS (350u * 0x260u)
 #define GSP_DRAW_QUEUE_BITS ((488u + 350u) * 192u)
+#define GSP_PALETTE_RAM_BITS (80u * 32u + 60u * 64u)
 #define GSP_PROCESS_NORMAL_STRIDE 0x600u
 #define GSP_PROCESS_SPECIAL_STRIDE 0x1380u
 #define GSP_PROCESS_NORMAL_BITS (150u * GSP_PROCESS_NORMAL_STRIDE)
@@ -117,6 +119,7 @@ static inline int gsp_may_touch_process_pool(const gsp_t *c, uint32_t addr)
 static inline int gsp_plain_ram(const gsp_t *c, uint32_t addr)
 {
     return addr + 31u - c->audio_ram_base >= GSP_GAMEPLAY_AUDIO_BITS + 31u &&
+        (!c->palette_ram_base || addr + 31u - c->palette_ram_base >= GSP_PALETTE_RAM_BITS + 31u) &&
         (!c->draw_ram_base || (addr + 31u - c->draw_ram_base >= GSP_DRAW_QUEUE_BITS + 31u &&
           addr + 31u - c->draw_cursor_address >= 63u)) &&
         (!c->object_ram_base || (addr - GSP_RAM_BASE >= GSP_LIST_HEADS_BITS &&

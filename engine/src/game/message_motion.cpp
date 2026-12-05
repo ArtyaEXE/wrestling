@@ -3,6 +3,7 @@
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include "game/native_entries.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 namespace {
@@ -44,7 +45,7 @@ bool slide_stack_contains(uint32_t stack, unsigned words)
 
 int invalid_slide(gsp_t *c)
 {
-    gsp_unimplemented(c, c->pc, "invalid end-of-round slide continuation");
+    fault(c, c->pc, "invalid end-of-round slide continuation");
     return 1;
 }
 

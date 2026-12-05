@@ -22,6 +22,7 @@
 #include "game/announcer_queue.h"
 #include "xlat/eq.h"
 #include "game/native_entries.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 namespace {
@@ -1713,7 +1714,7 @@ bool react_dispatch(gsp_t *c, uint32_t mode, StrikeActors actors, StrikeEffects 
 {
     const auto address = strike_reaction_address(mode);
     if (!address) {
-        gsp_unimplemented(c, c->pc, "invalid attack reaction mode");
+        fault(c, c->pc, "invalid attack reaction mode");
         return false;
     }
     c->r[A0] = mode;

@@ -25,6 +25,7 @@
 #include <string>
 #include <unordered_map>
 #include "game/vector_table.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 int finish_attract_bio_dissolve(gsp_t *c);
@@ -294,7 +295,7 @@ bool rotate_board_ports(gsp_t *c)
     c->z = 1;  // CLR A1 before the original trap saved its status.
     c->r[A1] = a.set_addresses;
     if (mode >= 5 || machine::machine_of(c)->set_io_map(mode)) return true;
-    gsp_unimplemented(c, a.remap, "missing I/O map bindings");
+    fault(c, a.remap, "missing I/O map bindings");
     return false;
 }
 

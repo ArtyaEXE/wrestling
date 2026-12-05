@@ -8,6 +8,7 @@
 #include "xlat/eq.h"
 #include <algorithm>
 #include "game/native_entries.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 namespace {
@@ -354,7 +355,7 @@ bool resume_task(gsp_t *c, uint32_t wake)
                 requested.reset();
             }
             ++entry->declined;
-            gsp_unimplemented(c, address, "direct C++ process wake declined");
+            fault(c, address, "direct C++ process wake declined");
             return false;
         }
         ++entry->calls;
@@ -1027,7 +1028,7 @@ void finish_presentation(gsp_t *c, ProcessSlot &slot, unsigned words)
 
 int invalid_presentation(gsp_t *c)
 {
-    gsp_unimplemented(c, c->pc, "invalid presentation task continuation");
+    fault(c, c->pc, "invalid presentation task continuation");
     return 1;
 }
 

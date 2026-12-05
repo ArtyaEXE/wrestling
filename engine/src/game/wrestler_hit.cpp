@@ -10,6 +10,7 @@
 #include "xlat/eq.h"
 #include <optional>
 #include "game/native_entries.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 namespace {
@@ -150,7 +151,7 @@ bool resolve_wrestler_strike(gsp_t *c, StrikeActors actors)
     wr_word(c, a.move_dir, 0);
     const auto mode = fighter_word(c, attacker, FighterWord::attack_mode);
     if (!strike_reaction_address(mode)) {
-        gsp_unimplemented(c, c->pc, "invalid wrestler attack mode");
+        fault(c, c->pc, "invalid wrestler attack mode");
         return false;
     }
     const auto damage = prepare_damage(c, actors, mode);

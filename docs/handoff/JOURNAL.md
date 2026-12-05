@@ -2,6 +2,16 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="flow-signatures-2026-12-05"></a>
+
+## 2026-12-05 — шесть отпечатков потоков колбэков подтверждены; аудит вернулся к нулю неизвестных вызовов
+
+База `fd892ee` (дерево `7eb39b9`), ветка `drone-ai-entries`. После переезда реестра в игру шесть потоков хранения колбэков изменили отпечатки в `flows.py` — `animation-callbacks`, `animation-direct`, `drone-script`, `match-sound`, `profile-observe`, `cpu-trace`, — и `prove_storage_flows` перестал их привязывать: в отчёте снова появились 11 неразобранных косвенных вызовов.
+
+**Сверка.** Сравнил сами хешируемые строки (маскированные, без номеров) на `aeafad1` и на голове: у всех шести изменилось только написание вызова — `gsp_native_register_entry(` → `register_native_entry(` в `anim.cpp` и `match_sounds.cpp`, `gsp_native_register(` → `register_native(` в `drone.cpp`, `gsp_native_find(` → `find_native(` в `attract_screens.cpp` (эта строка видна двум широким потокам — `profile-observe` и `cpu-trace`). Наборы кандидатов и объяснения не изменились, поэтому в `FLOWS` подставлены новые отпечатки: `d74472fdcaf91d5be099`, `ffa2d9962ba1c59bad1a`, `df46e5892cb111ac13ce`, `af2a3ecbb3a2f368e9da`, `596a5701401ef34bfab7`, `42816c74400447eb0c30`.
+
+**Свежий аудит** (`build/audit-master-7eb39b9`, дерево `7eb39b9`): `unknown_call_sites` **0**, `registered-callback` **1752**, `callback-registry` **528**, неизвестных регистраций 0, повторных проверок потоков 0, все 18 групп `storage_dispatch_targets` на месте; замечаний 65 — столько же, сколько у базы `aeafad1`. Линковка не менялась: в `wwf_game` 22 машинных символа и 9 функций CPU.
+
 <a id="audit-two-spellings-2026-12-05"></a>
 
 ## 2026-12-05 — аудит понимает оба написания реестра входов; карта сверена с aeafad1

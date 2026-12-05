@@ -24,6 +24,8 @@
 
 **Где именно сайты.** Оба значения лежат *внутри* блоков: `0xFF8341C0` — `__blk637#sety` + 0x10 (следующий именованный символ — `climb_turnbuckle`, 0xFF8341F0), `0xFF83A000` — `__blk282#lp3` + 0xB0 (до `__blk282#nxt3`, 0xFF83A040). Значит, таблицы возвратов ссылаются на адреса возврата *внутри* блоков (`legacy_*_return` отдаёт адрес, который оригинал положил бы в стек), а не на именованные метки. Следующий шаг: взять из регистрации таблиц (`match_flow.cpp`, `crowd_animation.cpp`, `machine/player_button_wait.cpp`) имена символов, посмотреть их адреса в `build/engine/xlat/symbols.txt` и найти, какая таблица даёт `0xFF8341C0` и какая `0xFF83A000`; затем по стеку задачи — какой выход был выбран нативно.
 
+**Какие таблицы исключены.** Возвраты потока игры (`WRESTLE::game_loop.after_select_screen` и т.д.) — `0xFF81FA..0xFF8211`, возвраты толпы (`animation_abi::crowd_returns`) — `0xFFCD..0xFF9C..`: ни те, ни другие не совпадают с нашими адресами. Остаются `button_wait_returns` (привязки в `match_intro.cpp`, `attract_bios.cpp`, `attract_screens.cpp`, `player_dcs_logo.cpp`), `legacy_attract_return`, `legacy_round_slide_return` и `legacy_presentation_words`. Быстрый путь для следующего шага: в `visit_snapshot_ram` при совпадении эмитируемого смещения с нашим печатать источник слова (слот, тип задачи и её выход) — это сразу назовёт таблицу и задачу, без ручного перебора.
+
 <a id="milestone5-merge-2026-12-05"></a>
 
 ## 2026-12-05 — ветка link-gate слита в пакет; измерители на общей голове

@@ -413,75 +413,67 @@ std::optional<uint32_t> drone_retreat_stop(DroneTick &t)
     return resume.retreat_exit;
 }
 // drn_run: running - steer at him (#rsk), break off (#brkrun), go round to the ring (#ering, #brkseek) or attack.
-uint32_t cd_run_rsk(gsp_t *c)
+std::optional<uint32_t> drone_run_rsk(DroneTick &t)
 {
     hit(p_cd_steer);
-    const auto stick = seek_opponent_impl(c, c->r[A13], c->r[A8], 10);
-    drone_state(c, c->r[A13]).set(DroneWord::stick, stick & ~(G::MOVE_LEFT | G::MOVE_RIGHT));
+    const auto stick = seek_opponent_impl(t.c, t.fighter, t.opponent, 10);
+    drone_state(t.c, t.fighter).set(DroneWord::stick, stick & ~(G::MOVE_LEFT | G::MOVE_RIGHT));
     return resume.steer_run;
 }
-uint32_t cd_drn_run(gsp_t *c)
+std::optional<uint32_t> drone_drn_run(DroneTick &t)
 {
-    uint32_t *r = c->r;
-    const uint32_t b7 = r[B0 + 7];
-    if ((r[A0] = r[B0 + 6] - P::MODE_RUNNING) != 0 && (r[A0] -= P::MODE_BOUNCING - P::MODE_RUNNING) != 0)
-        return resume.abort_run;
-    r[A0] = 0x1FF;
-    if (helper(c, rnd_leaf)) return resume.break_run;
-    r[A4] = my(c, P::OBJ_XVEL + 16) << 3;  // where we both will be
-    r[A1] = his(c, P::OBJ_XVEL + 16) << 5;
-    r[A0] = his(c, P::OBJ_XPOSINT) + r[A1];
-    r[A1] = my(c, P::OBJ_XPOSINT) + r[A4];
-    r[A3] = r[A1];
-    r[A0] -= r[A1];
-    r[A1] = r[A4] ^ r[A0];  // negative: running away from him
-    r[A0] = s32(r[A0]) < 0 ? 0u - r[A0] : r[A0];
-    r[A2] = fighter_target(c, c->r[A13], TargetField::z);
-    bool cont = false;
-    if ((r[A14] = fighter_word(c, c->r[A13], FighterWord::ring_level)) != 0) {  // outside
-        if (s32(r[A0]) > 300) return resume.enter_from_run;
-        if (s32(r[A1]) < 0) return resume.break_run;
-        if (s32(r[A2] -= 30) > 0) return resume.seek_from_run;
-        cont = true;
+    const auto my = [&](uint32_t f) { return rd_word(t.c, t.fighter + f); };
+    const auto his = [&](uint32_t f) { return rd_word(t.c, t.opponent + f); };
+    const uint32_t b7 = t.opponent_mode;
+    if (t.own_mode != P::MODE_RUNNING && t.own_mode != P::MODE_BOUNCING) return resume.abort_run;
+    if (draw_random_mask(t.c, 0x1FF, 32) == 0) return resume.break_run;
+    const auto a4 = my(P::OBJ_XVEL + 16) << 3;  // where we both will be
+    const auto a1_raw = his(P::OBJ_XVEL + 16) << 5;
+    const auto a0_raw = his(P::OBJ_XPOSINT) + a1_raw - (my(P::OBJ_XPOSINT) + a4);
+    const auto a1 = a4 ^ a0_raw;  // negative: running away from him
+    const auto dist = s32(a0_raw) < 0 ? 0u - a0_raw : a0_raw;
+    auto a2 = fighter_target(t.c, t.fighter, TargetField::z);
+    if (fighter_word(t.c, t.fighter, FighterWord::ring_level) != 0) {  // outside
+        if (s32(dist) > 300) return resume.enter_from_run;
+        if (s32(a1) < 0) return resume.break_run;
+        if (s32(a2 -= 30) > 0) return resume.seek_from_run;
     } else {
-        const bool rope = s32(r[A4]) < 0 ? s32(r[A3]) <= s32(R::RING_X_CENTER - 210)
-                                         : s32(r[A3]) >= s32(R::RING_X_CENTER + 210);
-        if (rope && s32(r[A14] = fighter_word(c, c->r[A8], FighterWord::getup_time)) <= 0 && b7 != P::MODE_ONGROUND && s32(r[A0]) <= 300 &&
-            (b7 == P::MODE_RUNNING || s32(r[A0]) <= 180) && s32(r[A2]) < 90)
+        const auto target_x = my(P::OBJ_XPOSINT) + a4;
+        const bool rope = s32(a4) < 0 ? s32(target_x) <= s32(R::RING_X_CENTER - 210)
+                                      : s32(target_x) >= s32(R::RING_X_CENTER + 210);
+        if (rope && s32(fighter_word(t.c, t.opponent, FighterWord::getup_time)) <= 0 && b7 != P::MODE_ONGROUND &&
+            s32(dist) <= 300 && (b7 == P::MODE_RUNNING || s32(dist) <= 180) && s32(a2) < 90)
             return resume.break_run;  // into the ropes with him near: break off
-        if (s32(r[A1]) < 0) return cd_run_rsk(c);
+        if (s32(a1) < 0) return drone_run_rsk(t);
     }
-    (void)cont;
     if (b7 == P::MODE_INAIR2) return resume.break_run;
-    if (s32(r[A2] -= 30) > 0 || s32(r[A0]) > 250) return cd_run_rsk(c);
-    r[A2] = r[A0];
-    r[A0] = 120;
-    helper(c, rndrng0_leaf);
-    if (s32(r[A2]) > s32(r[A0] += 130)) return cd_run_rsk(c);
-    r[A0] = b7 - P::MODE_PUPPET2;
-    if (r[A0] == 0 || (r[A0] -= P::MODE_PUPPET - P::MODE_PUPPET2) == 0 || b7 == P::MODE_HEADHELD ||
-        b7 == P::MODE_HEADHOLD || b7 == P::MODE_ATTACHED)
+    if (s32(a2 -= 30) > 0 || s32(dist) > 250) return drone_run_rsk(t);
+    const auto rnd = draw_zero_to(t.c, 120, 32);
+    if (s32(dist) > s32(rnd + 130)) return drone_run_rsk(t);
+    if (b7 == P::MODE_PUPPET2 || b7 == P::MODE_PUPPET || b7 == P::MODE_HEADHELD || b7 == P::MODE_HEADHOLD ||
+        b7 == P::MODE_ATTACHED)
         return resume.break_run;
-    const auto state = drone_state(c, r[A13]);
-    if ((r[A0] = state.word(DroneWord::charge_buttons)) != 0 && s32(r[A0] = state.word(DroneWord::charge_ticks)) <= 0) {
+    const auto state = drone_state(t.c, t.fighter);
+    if (state.word(DroneWord::charge_buttons) != 0 && s32(state.word(DroneWord::charge_ticks)) <= 0) {
         hit(p_cd_fire);
-        state.set(DroneWord::charge_buttons, r[A0] = 0);
+        state.set(DroneWord::charge_buttons, 0);
         return resume.abort_run;
     }
     hit(p_cd_run_attack);
     return resume.run_attack;  // an attack from the run
 }
 // drn_oprun: he runs at us - run at him too (unless 7 in 8, or he isn't coming in a line).
-uint32_t cd_oprun(gsp_t *c)
+std::optional<uint32_t> drone_oprun(DroneTick &t)
 {
-    uint32_t *r = c->r;
-    r[A0] = 7;
-    if (helper(c, rnd_leaf)) {
-        r[A0] = his(c, P::OBJ_XPOSINT) - my(c, P::OBJ_XPOSINT);
-        r[A1] = his(c, P::OBJ_XVEL + 16) ^ r[A0];
-        r[A0] = s32(r[A0]) < 0 ? 0u - r[A0] : r[A0];
-        r[A2] = fighter_target(c, c->r[A13], TargetField::z);
-        if (s32(r[A2]) <= s32(r[A0]) && (s32(r[A1]) < 0 || s32(r[A14] = fighter_word(c, c->r[A8], FighterWord::getup_time)) > 0)) {
+    const auto my = [&](uint32_t f) { return rd_word(t.c, t.fighter + f); };
+    const auto his = [&](uint32_t f) { return rd_word(t.c, t.opponent + f); };
+    if (draw_random_mask(t.c, 7, 32) == 0) {
+        const auto dx = his(P::OBJ_XPOSINT) - my(P::OBJ_XPOSINT);
+        const auto line = his(P::OBJ_XVEL + 16) ^ dx;
+        const auto dist = s32(dx) < 0 ? 0u - dx : dx;
+        const auto z = fighter_target(t.c, t.fighter, TargetField::z);
+        if (s32(z) <= s32(dist) &&
+            (s32(line) < 0 || s32(fighter_word(t.c, t.opponent, FighterWord::getup_time)) > 0)) {
             hit(p_cd_oprun);
             return resume.chase_runner;
         }
@@ -489,17 +481,16 @@ uint32_t cd_oprun(gsp_t *c)
     return resume.ignore_runner;
 }
 // drn_roll: on the ground with him near - roll away from him, 1 in 128 to stop; then block while standing.
-uint32_t cd_roll_strt(gsp_t *c)
+std::optional<uint32_t> drone_roll_strt(DroneTick &t)
 {
-    uint32_t *r = c->r;
-    if (r[B0 + 6] == P::MODE_ONGROUND && s32(r[A0] = fighter_target(c, c->r[A13], TargetField::x)) <= 150 &&
-        s32(r[A0] = fighter_target(c, c->r[A13], TargetField::z)) <= 70) {
-        const auto stick = seek_opponent_impl(c, c->r[A13], c->r[A8], 0);
+    if (t.own_mode == P::MODE_ONGROUND &&
+        s32(fighter_target(t.c, t.fighter, TargetField::x)) <= 150 &&
+        s32(fighter_target(t.c, t.fighter, TargetField::z)) <= 70) {
+        const auto stick = seek_opponent_impl(t.c, t.fighter, t.opponent, 0);
         if (stick != 0) {
             hit(p_cd_roll);
-            drone_state(c, c->r[A13]).set(DroneWord::stick, stick ^ 3);  // up and down swapped: away
-            c->r[A0] = 0x7F;
-            if (!helper(c, rnd_leaf)) return resume.roll_again;
+            drone_state(t.c, t.fighter).set(DroneWord::stick, stick ^ 3);  // up and down swapped: away
+            if (draw_random_mask(t.c, 0x7F, 32) != 0) return resume.roll_again;
         }
     }
     return resume.roll_exit;
@@ -507,7 +498,9 @@ uint32_t cd_roll_strt(gsp_t *c)
 uint32_t cd_roll(gsp_t *c)
 {
     helper(c, chrg);
-    return cd_roll_strt(c);
+    auto t = tick_from_registers(c);
+    const auto next = drone_roll_strt(t);
+    return next ? *next : 0;
 }
 // drn_climbtb / drn_ontb: to the near turnbuckle (pushed into it), climb, jump or get down; out: enter the ring.
 uint32_t cd_climbtb(gsp_t *c)
@@ -543,10 +536,10 @@ uint32_t cd_ontb(gsp_t *c)
     return resume.climb_exit;
 }
 // drn_inair: in the air: steer at him.
-uint32_t cd_inair(gsp_t *c)
+std::optional<uint32_t> drone_inair(DroneTick &t)
 {
-    seek_opponent_impl(c, c->r[A13], c->r[A8], 0);
-    if (c->r[B0 + 6] == P::MODE_INAIR2) return resume.airborne_again;
+    seek_opponent_impl(t.c, t.fighter, t.opponent, 0);
+    if (t.own_mode == P::MODE_INAIR2) return resume.airborne_again;
     return resume.airborne_exit;
 }
 // drn_opinair: he is in the air - run away (half the time), or wait till he comes down near and jump up.
@@ -1232,13 +1225,13 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
         {s("DRONE::drn_seekclose.code"), drone_seek_close, nullptr, tick_code_entry<drone_seek_close>, "drn_seekclose"},
         {s("DRONE::drn_retreat.code"), drone_retreat, nullptr, tick_code_entry<drone_retreat>, "drn_retreat"},
         {s("DRONE::__blk465.lp.code"), drone_retreat_stop, nullptr, tick_code_entry<drone_retreat_stop>, "drn_retreat 2"},
-        {s("DRONE::drn_run.code"), nullptr, cd_drn_run, legacy_code_entry<cd_drn_run>, "drn_run"},
-        {s("DRONE::drn_oprun.code"), nullptr, cd_oprun, legacy_code_entry<cd_oprun>, "drn_oprun"},
+        {s("DRONE::drn_run.code"), drone_drn_run, nullptr, tick_code_entry<drone_drn_run>, "drn_run"},
+        {s("DRONE::drn_oprun.code"), drone_oprun, nullptr, tick_code_entry<drone_oprun>, "drn_oprun"},
         {s("DRONE::drn_roll.code"), nullptr, cd_roll, legacy_code_entry<cd_roll>, "drn_roll"},
-        {s("DRONE::__blk496.lp.code"), nullptr, cd_roll_strt, legacy_code_entry<cd_roll_strt>, "drn_roll 2"},
+        {s("DRONE::__blk496.lp.code"), drone_roll_strt, nullptr, tick_code_entry<drone_roll_strt>, "drn_roll 2"},
         {s("DRONE::drn_climbtb.code"), nullptr, cd_climbtb, legacy_code_entry<cd_climbtb>, "drn_climbtb"},
         {s("DRONE::drn_ontb.code"), nullptr, cd_ontb, legacy_code_entry<cd_ontb>, "drn_ontb"},
-        {s("DRONE::drn_inair.code"), nullptr, cd_inair, legacy_code_entry<cd_inair>, "drn_inair"},
+        {s("DRONE::drn_inair.code"), drone_inair, nullptr, tick_code_entry<drone_inair>, "drn_inair"},
         {s("DRONE::drn_opinair.code"), nullptr, cd_opinair, legacy_code_entry<cd_opinair>, "drn_opinair"},
         {s("DRONE::__blk524.lp.code"), nullptr, cd_opinair2, legacy_code_entry<cd_opinair2>, "drn_opinair 2"},
         {s("DRONE::drn_enterring.code"), nullptr, cd_enterring, legacy_code_entry<cd_enterring>, "drn_enterring"},

@@ -1,4 +1,5 @@
 #include "../screen_process.h"
+#include "../machine_compare.h"
 #include "game/lifebar.h"
 #include "machine/machine.h"
 #include <fstream>
@@ -89,7 +90,8 @@ bool sync_case(machine::Machine &board, std::fstream &trace, bool reference, uns
     board.user = nullptr;
     board.sound_byte = nullptr;
     const auto end = (eq::sys::STCKST - machine::kRamBase) / 8 - 512;
-    const std::array<uint64_t, 5> tick{signature(board.ram.begin(), board.ram.begin() + end), signature(board.cmos),
+    const auto ram = machine_comparison::ram_image(board);
+    const std::array<uint64_t, 5> tick{signature(ram.begin(), ram.begin() + end), signature(board.cmos),
         signature(board.colram), signature(commands), c->r[SP]};
     if (sample(trace, tick, reference)) return true;
     std::fprintf(stderr, "%s side=%u count=%u rumble=%d busy=%d broken=%d\n",

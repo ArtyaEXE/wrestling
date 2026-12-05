@@ -43,7 +43,7 @@ int check_dispatch()
                     gsp_native_clear();
                     if (cpp && !register_process_lifecycle(sym, error)) return 2;
                     std::fill(m.ram.begin(), m.ram.end(), 0);
-                    if (cpp && !m.bind_process_pool(error)) return 2;
+                    if (cpp && (!m.bind_process_pool(error) || !m.bind_object_pool(error))) return 2;
                     for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x12345000u + i;
                     gsp_set_st(&c, 0xf0000030u);
                     c.r[SP] = eq::sys::STCKST;

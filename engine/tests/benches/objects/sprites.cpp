@@ -1,4 +1,5 @@
 #include "../palette_fixture.h"
+#include "../machine_compare.h"
 #include "game/objects.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -54,6 +55,7 @@ int check_sprites()
                         c = blank;
                         std::fill(m.ram.begin(), m.ram.end(), 0xab);
                         palette_fixture::reset(m);
+                        if (cpp && !m.bind_object_pool(err)) return 2;
                         m.user = &c;
                         m.vram_read = [](void *cpu, uint32_t, uint32_t addr, int bits) {
                             if (bits == 16 && (addr == 0x81000 || addr == 0x82000))
@@ -109,9 +111,9 @@ int check_sprites()
                             want_palette = palette;
                             want_error = error;
                             want_ram = m.ram;
-                        } else if (!(want == got && want_palette == palette && want_error == error && want_ram == m.ram)) {
+                        } else if (!(want == got && want_palette == palette && want_error == error && machine_comparison::same_ram(want_ram, m))) {
                             std::fprintf(stderr, "%s offset=%x mode=%u lists=%u final=%d palette=%d error=%d RAM=%d flags=%x/%x\n",
-                                name.c_str(),offset,mode,lists,want==got,want_palette==palette,want_error==error,want_ram==m.ram,got.flags,want.flags);
+                                name.c_str(),offset,mode,lists,want==got,want_palette==palette,want_error==error,machine_comparison::same_ram(want_ram,m),got.flags,want.flags);
                             for (unsigned i = 0; i < 32; ++i)
                                 if (want.regs[i] != got.regs[i] || want_error.regs[i] != error.regs[i])
                                     std::fprintf(stderr, "r%u %x/%x at error %x/%x\n", i,got.regs[i],want.regs[i],error.regs[i],want_error.regs[i]);

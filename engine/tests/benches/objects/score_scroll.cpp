@@ -11,6 +11,7 @@ int check_score_scroll()
     machine::Machine a, b;
     std::string error;
     if (!a.init("../../xlat",error) || !b.init("../../xlat",error)) return 2;
+    if (!b.bind_object_pool(error)) return 2;
     const std::array<uint32_t,6> y_values{0xffe1ffffu,0xffe20000u,0xffe20001u,0x80000000u,0x7fffffffu,0u};
     const std::array<uint32_t,6> layers{0x1797,0x1798,0x1799,0xffff,0,0x8000};
     for (auto name : {"STOP_ALL_OBJS","MOVE_ALL_OBJS_UP","DELETE_ANY_OFF_TOP"})

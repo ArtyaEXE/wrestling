@@ -1,5 +1,7 @@
 // PAL.ASM allocation table and PROGRESS.ASM ladder palette reservations.
 #include "game/palette_data.h"
+#include "game/objects.h"
+#include "game/object_pool.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -23,8 +25,9 @@ bool ladder_uses_palette(gsp_t *c, uint32_t source)
 
 bool list_uses_palette(gsp_t *c, uint32_t list, uint32_t color_map, uint16_t &last_color)
 {
-    for (auto object = rd_long(c, list); object; object = rd_long(c, object)) {
-        last_color = static_cast<uint16_t>(gsp_rd(c, object + eq::display::OPAL, 16));
+    for (auto object = next_object_slot(c, list); object; object = next_object_slot(c, object)) {
+        const auto *sprite = scene_object(c, object);
+        last_color = sprite ? sprite->palette.get() : static_cast<uint16_t>(gsp_rd(c, object + eq::display::OPAL, 16));
         if (last_color == color_map) return true;
     }
     return false;

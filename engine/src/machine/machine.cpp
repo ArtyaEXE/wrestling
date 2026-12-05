@@ -53,22 +53,94 @@ SoundWindow sound_window(const Machine &m, size_t start)
 
 using game::ProcessPool;
 using game::ProcessSlot;
+using game::ObjectPool;
+using game::SceneObject;
 static_assert(ProcessSlot::bytes * 8 == GSP_PROCESS_HEADER_BITS && ProcessPool::head_bytes * 8 == GSP_PROCESS_HEADS_BITS);
 static_assert(ProcessPool::normal_bits == GSP_PROCESS_NORMAL_BITS && ProcessPool::special_bits == GSP_PROCESS_SPECIAL_BITS);
 static_assert(ProcessPool::normal_count == eq::mproc::NPROC && ProcessPool::special_count == eq::mproc::SNPROC);
 static_assert(ProcessPool::normal_stride == eq::mproc::PRCSIZ && ProcessPool::special_stride == eq::mproc::SPRCSIZ);
+static_assert((ProcessPool::head_bytes + ObjectPool::head_bytes) * 8 == GSP_LIST_HEADS_BITS);
+static_assert(ObjectPool::bytes * 8 == GSP_OBJECT_POOL_BITS);
+namespace D = eq::display;
+static_assert(ObjectPool::count == D::NOBJ && sizeof(SceneObject) * 8 == D::OBSIZ);
+static_assert(offsetof(SceneObject, flags) * 8 == D::OFLAGS && offsetof(SceneObject, control) * 8 == D::OCTRL);
+static_assert(offsetof(SceneObject, source) * 8 == D::OSAG && offsetof(SceneObject, size) * 8 == D::OSIZE);
+static_assert(offsetof(SceneObject, image) * 8 == D::OIMG && offsetof(SceneObject, owner) * 8 == D::OPLINK);
+static_assert(offsetof(SceneObject, scale) * 8 == D::OSCALE && offsetof(SceneObject, draw_x_offset) * 8 == D::ODXOFF);
+
+constexpr size_t list_bytes = ProcessPool::head_bytes + ObjectPool::head_bytes;
+using ListWindow = std::array<uint8_t, list_bytes + 4>;
+
+ListWindow list_window(const Machine &m)
+{
+    ListWindow result;
+    std::copy_n(m.ram.data(), result.size(), result.data());
+    if (m.cpu.process_ram_base) {
+        const auto heads = m.processes.head_image();
+        std::copy(heads.begin(), heads.end(), result.data());
+    }
+    if (m.cpu.object_ram_base)
+        std::copy_n(m.objects.head_data(), ObjectPool::head_bytes, result.data() + ProcessPool::head_bytes);
+    return result;
+}
+
+void restore_list_window(Machine &m, const ListWindow &window)
+{
+    if (m.cpu.process_ram_base) m.processes.restore_heads(window.data());
+    else std::copy_n(window.data(), ProcessPool::head_bytes, m.ram.data());
+    const auto object_heads = window.data() + ProcessPool::head_bytes;
+    if (m.cpu.object_ram_base) std::copy_n(object_heads, ObjectPool::head_bytes, m.objects.head_data());
+    else std::copy_n(object_heads, ObjectPool::head_bytes, m.ram.data() + ProcessPool::head_bytes);
+    std::copy_n(window.data() + list_bytes, window.size() - list_bytes, m.ram.data() + list_bytes);
+}
+
+bool overlaps_objects(const gsp_t *c, uint32_t addr, int bits)
+{
+    const auto width = static_cast<uint32_t>(bits - 1);
+    return c->object_ram_base && addr + width - c->object_ram_base < GSP_OBJECT_POOL_BITS + width;
+}
+
+struct ObjectEdge {
+    static constexpr uint32_t padding = 4;
+    std::array<uint8_t, 2 * padding> data;
+    size_t boundary;
+
+    ObjectEdge(const Machine &m, bool at_end) : boundary((m.cpu.object_ram_base - kRamBase) / 8)
+    {
+        if (at_end) {
+            boundary += ObjectPool::bytes;
+            std::copy_n(m.objects.data() + ObjectPool::bytes - padding, padding, data.data());
+            std::copy_n(m.ram.data() + boundary, padding, data.data() + padding);
+        } else {
+            std::copy_n(m.ram.data() + boundary - padding, padding, data.data());
+            std::copy_n(m.objects.data(), padding, data.data() + padding);
+        }
+    }
+
+    uint32_t offset(uint32_t address) const { return address - kRamBase - static_cast<uint32_t>((boundary - padding) * 8); }
+
+    void restore(Machine &m, bool at_end) const
+    {
+        if (at_end) {
+            std::copy_n(data.data(), padding, m.objects.data() + ObjectPool::bytes - padding);
+            std::copy_n(data.data() + padding, padding, m.ram.data() + boundary);
+        } else {
+            std::copy_n(data.data(), padding, m.ram.data() + boundary - padding);
+            std::copy_n(data.data() + padding, padding, m.objects.data());
+        }
+    }
+};
 
 struct ProcessRegion {
     uint32_t address = 0;
     size_t bytes = 0;
-    ProcessSlot *slot = nullptr; // null for the three queue heads
+    ProcessSlot *slot = nullptr;
 };
 
 ProcessRegion process_region(Machine &m, uint32_t addr, int bits)
 {
     const auto base = m.cpu.process_ram_base;
     if (!base) return {};
-    if (addr < kRamBase + GSP_PROCESS_HEADS_BITS) return {kRamBase, ProcessPool::head_bytes, nullptr};
     if (!gsp_may_touch_process_pool(&m.cpu, addr)) return {};
     const auto last = addr + bits - 1;
     auto index = ProcessPool::index_at(std::max(addr, base) - base);
@@ -91,22 +163,16 @@ struct ProcessWindow {
 
     ProcessWindow(const Machine &m, const ProcessRegion &region) : start((region.address - kRamBase) / 8)
     {
-        if (start) std::copy_n(m.ram.data() + start - padding, padding, data.begin());
-        if (region.slot) {
-            const auto encoded = region.slot->image();
-            std::copy(encoded.begin(), encoded.end(), data.begin() + padding);
-        } else {
-            const auto encoded = m.processes.head_image();
-            std::copy(encoded.begin(), encoded.end(), data.begin() + padding);
-        }
+        std::copy_n(m.ram.data() + start - padding, padding, data.begin());
+        const auto encoded = region.slot->image();
+        std::copy(encoded.begin(), encoded.end(), data.begin() + padding);
         std::copy_n(m.ram.data() + start + region.bytes, padding, data.begin() + padding + region.bytes);
     }
 
     void write_to(Machine &m, const ProcessRegion &region) const
     {
-        if (region.slot) region.slot->restore(data.data() + padding);
-        else m.processes.restore_heads(data.data() + padding);
-        if (start) std::copy_n(data.begin(), padding, m.ram.data() + start - padding);
+        region.slot->restore(data.data() + padding);
+        std::copy_n(data.begin(), padding, m.ram.data() + start - padding);
         std::copy_n(data.begin() + padding + region.bytes, padding, m.ram.data() + start + region.bytes);
     }
 };
@@ -237,8 +303,10 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
     ram.assign(kRamBytes, 0);
     cpu.audio_ram_base = 0;
     cpu.process_ram_base = 0;
+    cpu.object_ram_base = 0;
     gameplay_audio = {};
     processes = {};
+    objects = {};
     cmos.assign(kCmosBytes + 16, 0);
     fb.assign(static_cast<size_t>(kBitmapW) * kBitmapH, 0);
     colram.assign(kColors, 0);
@@ -260,7 +328,8 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
         cpu.trace_user = this;
     }
     trap_targets_ = {};
-    if (!gsp_nmodules && (!bind_trap_vectors(error) || !bind_gameplay_audio(error) || !bind_process_pool(error))) return false;
+    if (!gsp_nmodules && (!bind_trap_vectors(error) || !bind_gameplay_audio(error) || !bind_process_pool(error) ||
+                          !bind_object_pool(error))) return false;
     gsp_reset(&cpu);
     return true;
 }
@@ -354,6 +423,46 @@ uint32_t *Machine::process_link(uint32_t address)
     const auto head = address - kRamBase;
     if (head < GSP_PROCESS_HEADS_BITS && (head & 31u) == 0) return &processes.heads[head / 32];
     if (auto *slot = process_slot(address)) return &slot->next;
+    return nullptr;
+}
+
+bool Machine::bind_object_pool(std::string &error)
+{
+    if (cpu.object_ram_base) return true;
+    const auto start = symbol("OBJSTR"), end = symbol("dmaq0");
+    constexpr auto heads = kRamBase + GSP_PROCESS_HEADS_BITS;
+    if (symbol("OBJLST") != heads + ObjectPool::foreground * 32 || symbol("OFREE") != heads + ObjectPool::free * 32 ||
+        symbol("BAKLST") != heads + ObjectPool::background * 32 || start < kRamBase + GSP_LIST_HEADS_BITS + 32 ||
+        (start & 15) || end != start + GSP_OBJECT_POOL_BITS || end + 32 > symbol("PRCSTR")) {
+        error = "invalid scene object RAM layout";
+        return false;
+    }
+    cpu.object_ram_base = start;
+    restore_object_pool();
+    return true;
+}
+
+void Machine::restore_object_pool()
+{
+    if (!cpu.object_ram_base) return;
+    std::copy_n(ram.data() + ProcessPool::head_bytes, ObjectPool::head_bytes, objects.head_data());
+    std::copy_n(ram.data() + (cpu.object_ram_base - kRamBase) / 8, ObjectPool::bytes, objects.data());
+}
+
+game::SceneObject *Machine::scene_object(uint32_t address)
+{
+    const auto offset = address - cpu.object_ram_base;
+    constexpr auto stride = ObjectPool::slot_bytes * 8;
+    if (cpu.object_ram_base && offset < GSP_OBJECT_POOL_BITS && offset % stride == 0) return &objects.slots[offset / stride];
+    return nullptr;
+}
+
+game::ObjectLong *Machine::object_link(uint32_t address)
+{
+    if (!cpu.object_ram_base) return nullptr;
+    const auto head = address - (kRamBase + GSP_PROCESS_HEADS_BITS);
+    if (head < ObjectPool::head_bytes * 8 && (head & 31u) == 0) return &objects.heads[head / 32];
+    if (auto *slot = scene_object(address)) return &slot->next;
     return nullptr;
 }
 
@@ -612,7 +721,10 @@ bool Machine::load_state(const std::string &path, std::string *extra)
     }
     std::fclose(f);
     if (ok && cpu.audio_ram_base) gameplay_audio.restore(cpu.audio_ram_base, ram.data() + (cpu.audio_ram_base - kRamBase) / 8);
-    if (ok) restore_process_pool();
+    if (ok) {
+        restore_process_pool();
+        restore_object_pool();
+    }
     return ok;
 }
 
@@ -632,6 +744,17 @@ uint32_t gsp_read(gsp_t *c, uint32_t addr, int bits)
 {
     Machine &m = *machine_of(c);
     if (addr >= kRamBase && addr < kRamEnd) {
+        if ((c->process_ram_base || c->object_ram_base) && addr < kRamBase + GSP_LIST_HEADS_BITS) {
+            const auto window = list_window(m);
+            return get_bits(window.data(), addr - kRamBase, bits);
+        }
+        if (overlaps_objects(c, addr, bits)) {
+            const auto offset = addr - c->object_ram_base;
+            if (offset < GSP_OBJECT_POOL_BITS && offset + bits <= GSP_OBJECT_POOL_BITS)
+                return get_bits(m.objects.data(), offset, bits);
+            const ObjectEdge edge(m, addr >= c->object_ram_base);
+            return get_bits(edge.data.data(), edge.offset(addr), bits);
+        }
         if (const auto region = process_region(m, addr, bits); region.bytes) {
             const ProcessWindow window(m, region);
             return get_bits(window.data.data(), addr + ProcessWindow::padding * 8 - region.address, bits);
@@ -679,6 +802,24 @@ void gsp_write(gsp_t *c, uint32_t addr, int bits, uint32_t value)
 {
     Machine &m = *machine_of(c);
     if (addr >= kRamBase && addr < kRamEnd) {
+        if ((c->process_ram_base || c->object_ram_base) && addr < kRamBase + GSP_LIST_HEADS_BITS) {
+            auto window = list_window(m);
+            put_bits(window.data(), addr - kRamBase, bits, value);
+            restore_list_window(m, window);
+            return;
+        }
+        if (overlaps_objects(c, addr, bits)) {
+            const auto offset = addr - c->object_ram_base;
+            if (offset < GSP_OBJECT_POOL_BITS && offset + bits <= GSP_OBJECT_POOL_BITS) {
+                put_bits(m.objects.data(), offset, bits, value);
+            } else {
+                const bool at_end = addr >= c->object_ram_base;
+                ObjectEdge edge(m, at_end);
+                put_bits(edge.data.data(), edge.offset(addr), bits, value);
+                edge.restore(m, at_end);
+            }
+            return;
+        }
         if (const auto region = process_region(m, addr, bits); region.bytes) {
             ProcessWindow window(m, region);
             put_bits(window.data.data(), addr + ProcessWindow::padding * 8 - region.address, bits, value);

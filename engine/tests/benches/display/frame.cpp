@@ -1,3 +1,4 @@
+#include "../machine_compare.h"
 #include "game/display.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -48,6 +49,7 @@ int check_frame()
                     c = initial;
                     set_dma_draw(nullptr, nullptr);
                     std::fill(m.ram.begin(), m.ram.end(), 0);
+                    if (cpp && !m.bind_object_pool(error)) return 2;
                     std::fill_n(m.dma, 16, 0);
                     m.win_l = m.win_t = 21;
                     m.win_r = m.win_b = 67;
@@ -87,7 +89,7 @@ int check_frame()
                     if (!gsp_call(&c, sym(name))) return 2;
                     if (cpp && !gsp_native_find(sym(name))->calls) return 2;
                     Snapshot got;
-                    got.ram = m.ram;
+                    got.ram = machine_comparison::ram_image(m);
                     const auto sp = (eq::sys::STCKST - machine::kRamBase) / 8;
                     std::fill(got.ram.begin() + sp - 128, got.ram.begin() + sp, 0); // discarded call and interrupt frames
                     std::copy_n(c.r, 32, got.regs.begin());

@@ -1,3 +1,4 @@
+#include "../machine_compare.h"
 #include "game/objects.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -53,6 +54,7 @@ int check_pool()
                             !gsp_native_register(sym("ERRORLOG"), 1, diagnostic, "test object errors")) return 2;
                         c = initial;
                         std::fill(m.ram.begin(), m.ram.end(), 0xab);
+                        if (cpp && !m.bind_object_pool(err)) return 2;
                         for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x00500000u + i * 33;
                         c.r[SP] = sp;
                         gsp_set_st(&c, which & 1 ? 0xf0000030u : 0x30u);
@@ -95,7 +97,7 @@ int check_pool()
                         State got{};
                         std::copy_n(c.r, 32, got.regs.begin());
                         got.flags = gsp_get_st(&c);
-                        got.ram = m.ram;
+                        got.ram = machine_comparison::ram_image(m);
                         // Discarded PUSH and CALL words below the returned SP.
                         const auto end = (sp - machine::kRamBase) / 8;
                         std::fill(got.ram.begin()+end-128,got.ram.begin()+end,0);

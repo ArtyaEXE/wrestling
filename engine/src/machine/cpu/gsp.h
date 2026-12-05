@@ -59,6 +59,7 @@ typedef struct gsp {
     struct gsp_hw *hw;        /* the machine */
     uint32_t audio_ram_base; /* old RAM address of the C++ audio state, or zero */
     uint32_t process_ram_base; /* old address of the first C++ process slot, or zero */
+    uint32_t object_ram_base;  /* old address of the first C++ sprite, or zero */
 
     uint32_t hist[64];        /* the last dispatch targets */
     unsigned hist_pos;
@@ -83,6 +84,8 @@ extern uint8_t *gsp_ram;
 #define GSP_GAMEPLAY_AUDIO_BITS 1264u
 #define GSP_PROCESS_HEADER_BITS 0x100u
 #define GSP_PROCESS_HEADS_BITS 0x60u
+#define GSP_LIST_HEADS_BITS 0xc0u
+#define GSP_OBJECT_POOL_BITS (350u * 0x260u)
 #define GSP_PROCESS_NORMAL_STRIDE 0x600u
 #define GSP_PROCESS_SPECIAL_STRIDE 0x1380u
 #define GSP_PROCESS_NORMAL_BITS (150u * GSP_PROCESS_NORMAL_STRIDE)
@@ -111,6 +114,8 @@ static inline int gsp_may_touch_process_pool(const gsp_t *c, uint32_t addr)
 static inline int gsp_plain_ram(const gsp_t *c, uint32_t addr)
 {
     return addr + 31u - c->audio_ram_base >= GSP_GAMEPLAY_AUDIO_BITS + 31u &&
+        (!c->object_ram_base || (addr - GSP_RAM_BASE >= GSP_LIST_HEADS_BITS &&
+         addr + 31u - c->object_ram_base >= GSP_OBJECT_POOL_BITS + 31u)) &&
         (!c->process_ram_base || (addr - GSP_RAM_BASE >= GSP_PROCESS_HEADS_BITS && !gsp_may_touch_process_pool(c, addr)));
 }
 

@@ -74,7 +74,7 @@ bool discard_background_blocks(gsp_t *c)
     auto link = r[A8];
     for (;;) {
         r[A9] = link;
-        r[A8] = gsp_ld(c,link,1);
+        r[A8] = next_object_slot(c, link, c->fs[1]);
         set_result_flags(c,r[A8]);
         if (!r[A8]) return true;
         if (visible_block(c,r[A8])) {
@@ -85,10 +85,10 @@ bool discard_background_blocks(gsp_t *c)
             r[A0] = gsp_ld(c,r[A8]+D::OPLINK,1);
             r[A7] = gsp_rd(c,r[A0],8) & 0x7f;
             gsp_wr(c,r[A0],8,r[A7]); c->c = 0;
-            gsp_st(c,link,1,gsp_ld(c,r[A8],1));
-            r[A0] = gsp_ld(c,free_objects,1);
-            gsp_st(c,r[A8],1,r[A0]);
-            gsp_st(c,free_objects,1,r[A8]);
+            set_object_link(c, link, next_object_slot(c, r[A8], c->fs[1]), c->fs[1]);
+            r[A0] = next_object_slot(c, free_objects, c->fs[1]);
+            set_object_link(c, r[A8], r[A0], c->fs[1]);
+            set_object_link(c, free_objects, r[A8], c->fs[1]);
         }
     }
 }

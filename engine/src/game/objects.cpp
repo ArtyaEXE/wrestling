@@ -2,9 +2,34 @@
 #include "game/palette.h"
 #include "game/objects.h"
 #include "game/mproc.h"
+#include "machine/machine.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
+
+SceneObject *scene_object(gsp_t *c, uint32_t address) { return machine::machine_of(c)->scene_object(address); }
+
+uint32_t next_object_slot(gsp_t *c, uint32_t link, unsigned width)
+{
+    if (width == 32) {
+        if (const auto *slot = machine::machine_of(c)->object_link(link)) return slot->get();
+        return rd_long(c, link);
+    }
+    const auto value = gsp_rd(c, link, width);
+    return c->fe[1] ? gsp_sext(value, width) : value;
+}
+
+void set_object_link(gsp_t *c, uint32_t link, uint32_t next, unsigned width)
+{
+    if (width == 32) {
+        if (auto *slot = machine::machine_of(c)->object_link(link)) {
+            slot->set(next);
+            return;
+        }
+    }
+    gsp_wr(c, link, width, next);
+}
+
 namespace {
 namespace D = eq::display;
 struct { uint32_t free, foreground, background, error, world_x, world_y, after_table, after_world_table, ruby; } pool;
@@ -13,25 +38,48 @@ native::Probe allocated("GETOBJ: allocated"), exhausted("GETOBJ: none free"), fr
     foreground("INSOBJ: an object in"), background("INSBOBJ: a background object in"),
     deleted("DELOBJ: an object deleted"), missing("DELOBJ: not on the list");
 
-// Links are guest bit addresses so the original renderer and saved games see the same slots.
+uint32_t read_position(gsp_t *c, uint32_t slot, unsigned width, uint32_t offset, ObjectPosition SceneObject::*axis)
+{
+    if (!width) width = c->fs[0];
+    const auto *object = scene_object(c, slot);
+    const auto value = object && width == 16 ? (object->*axis).integer.get() : gsp_rd(c, slot + offset, width);
+    return c->fe[0] ? gsp_sext(value, width) : value;
+}
+
 uint32_t head(ObjectList list) { return list == ObjectList::foreground ? pool.foreground : pool.background; }
 
 uint32_t take_slot(gsp_t *c)
 {
-    const auto slot = rd_long(c, pool.free);
-    if (slot) wr_long(c, pool.free, rd_long(c, slot));
+    const auto slot = next_object_slot(c, pool.free);
+    if (slot) set_object_link(c, pool.free, next_object_slot(c, slot));
     return slot;
 }
 
 uint32_t release_slot(gsp_t *c, uint32_t slot)
 {
-    wr_long(c, slot, rd_long(c, pool.free));
+    set_object_link(c, slot, next_object_slot(c, pool.free));
     // FREEOBJ's postincrement and SUBK leave flags visible to assembly callers.
     const auto released = gsp_sub(c, slot + c->fs[1], 32, 0);
-    wr_long(c, pool.free, released);
+    set_object_link(c, pool.free, released);
     return released;
 }
+
+void set_object_owner(gsp_t *c, uint32_t slot, uint32_t owner)
+{
+    if (auto *object = scene_object(c, slot)) object->owner.set(owner);
+    else wr_long(c, slot + D::OPLINK, owner);
+}
 } // namespace
+
+uint32_t object_y(gsp_t *c, uint32_t slot, unsigned width)
+{
+    return read_position(c, slot, width, D::OYPOS, &SceneObject::y);
+}
+
+uint32_t object_depth(gsp_t *c, uint32_t slot, unsigned width)
+{
+    return read_position(c, slot, width, D::OZPOS, &SceneObject::z);
+}
 
 bool allocate_sprite_slot(gsp_t *c)
 {
@@ -40,8 +88,13 @@ bool allocate_sprite_slot(gsp_t *c)
     if (slot) {
         native::hit(allocated);
         c->r[A1] = 0;
-        wr_long(c, slot + D::OPLINK, 0);
-        wr_long(c, slot + D::ODATA_p, 0);
+        if (auto *object = scene_object(c, slot)) {
+            object->owner.set(0);
+            object->data.set(0);
+        } else {
+            wr_long(c, slot + D::OPLINK, 0);
+            wr_long(c, slot + D::ODATA_p, 0);
+        }
     } else {
         native::hit(exhausted);
         if (!report_error(c, pool.error, 3)) return false;
@@ -62,29 +115,29 @@ void insert_object(gsp_t *c, ObjectList list)
 {
     native::hit(list == ObjectList::foreground ? foreground : background);
     const auto slot = c->r[A0];
-    const auto z = rd_word(c, slot + D::OZPOS), y = rd_word(c, slot + D::OYPOS);
+    const auto z = object_depth(c, slot), y = object_y(c, slot);
     c->r[A1] = z;
     auto link = head(list);
     for (;;) {
-        const auto next = rd_long(c, link);
+        const auto next = next_object_slot(c, link);
         c->r[A14] = next;
         if (!next) {
             GSP_NZ(c, next);
             c->v = 0;
             break;
         }
-        const auto next_z = rd_word(c, next + D::OZPOS);
+        const auto next_z = object_depth(c, next);
         gsp_sub(c, z, next_z, 0);
         if (static_cast<int32_t>(z) < static_cast<int32_t>(next_z)) break;
         if (z == next_z) {
-            const auto next_y = rd_word(c, next + D::OYPOS);
+            const auto next_y = object_y(c, next);
             gsp_sub(c, y, next_y, 0);
             if (static_cast<int32_t>(y) <= static_cast<int32_t>(next_y)) break;
         }
         link = next;
     }
-    wr_long(c, slot, c->r[A14]);
-    wr_long(c, link, slot);
+    set_object_link(c, slot, c->r[A14]);
+    set_object_link(c, link, slot);
 }
 
 namespace {
@@ -94,7 +147,7 @@ bool delete_object_from_list(gsp_t *c, uint32_t slot, ObjectList list, unsigned 
     auto link = head(list);
     for (;;) {
         c->r[A1] = link;
-        c->r[A14] = rd_long(c, link);
+        c->r[A14] = next_object_slot(c, link);
         if (!c->r[A14]) {
             native::hit(missing);
             if (!depth) return report_error(c, pool.error, 1);
@@ -111,9 +164,10 @@ bool delete_object_from_list(gsp_t *c, uint32_t slot, ObjectList list, unsigned 
         link = c->r[A14];
     }
     native::hit(deleted);
-    wr_long(c, link, rd_long(c, slot));
+    set_object_link(c, link, next_object_slot(c, slot));
     c->r[A1] = 0;
-    wr_word(c, slot + D::OXPOS, 0);
+    if (auto *object = scene_object(c, slot)) object->x.integer.set(0);
+    else wr_word(c, slot + D::OXPOS, 0);
     c->r[A0] = release_slot(c, slot);
     return true;
 }
@@ -135,6 +189,33 @@ native::Probe mirrored_x("GANIOF: flipped H"), mirrored_y("GANIOF: flipped V"), 
 
 void write_sprite_fields(gsp_t *c, uint32_t sprite, const SpriteStart &start, uint32_t palette, uint32_t size)
 {
+    if (auto *object = scene_object(c, sprite)) {
+        object->palette.set(static_cast<uint16_t>(palette));
+        object->color.set(static_cast<uint16_t>(palette >> 16));
+        object->data.set(0);
+        object->animation_x.set(0);
+        object->velocity_z.set(0);
+        object->draw_x_offset.set(0);
+        object->draw_y_offset.set(0);
+        object->misc.set(0);
+        object->scale.set((256u << 16) | 256u);
+        object->z.integer.set(static_cast<uint16_t>(start.depth));
+        object->id.set(static_cast<uint16_t>(start.id));
+        object->velocity_x.set(start.x_velocity);
+        object->velocity_y.set(start.y_velocity);
+        object->draw_x_offset.set(static_cast<uint16_t>(rd_word(c, start.image + eq::sys::IANIOFFX)));
+        object->draw_y_offset.set(static_cast<uint16_t>(rd_word(c, start.image + eq::sys::IANIOFFY)));
+        object->x.set(start.x);
+        object->y.set(start.y);
+        object->image.set(start.image);
+        object->size.set(size);
+        object->source.set(rd_long(c, start.image + eq::sys::ISAG));
+        object->flags.set(static_cast<uint16_t>(start.flags));
+        const auto control = (start.flags & 0x803fu) | rd_word(c, start.image + eq::sys::ICTRL);
+        object->control.set(static_cast<uint16_t>(control));
+        object->source_offset.set(static_cast<uint16_t>(control >> 16));
+        return;
+    }
     wr_long(c, sprite + D::OPAL, palette);
     for (auto field : {D::ODATA_p, D::OXANI, D::OZVEL, D::ODOFF}) wr_long(c, sprite + field, 0);
     wr_word(c, sprite + D::OMISC, 0);
@@ -199,13 +280,13 @@ bool make_sprite(gsp_t *c, bool explicit_palette)
     } else {
         native::hit(no_sprite);
         if (!report_error(c, pool.error, 3, 7)) return false;
-        r[A8] = rd_long(c, pool.foreground); // begobjerr returns the existing first sprite.
+        r[A8] = next_object_slot(c, pool.foreground); // begobjerr returns the existing first sprite.
         GSP_NZ(c, r[A8]);
         c->v = 0;
     }
     for (int reg : {A10, A9, A7, A6, A4, A3, A2}) r[reg] = gsp_pop(c);
     if (sprite) {
-        wr_long(c, sprite + D::OPLINK, r[A13]);
+        set_object_owner(c, sprite, r[A13]);
         r[A0] = sprite;
         insert_object(c, ObjectList::foreground);
     }
@@ -238,23 +319,23 @@ uint32_t place_foreground_sprite(gsp_t *c, uint32_t owner, const SpriteStart &st
     if (!sprite) {
         // The release diagnostic returns the existing first foreground sprite.
         native::hit(no_sprite);
-        return rd_long(c, pool.foreground);
+        return next_object_slot(c, pool.foreground);
     }
     write_sprite_fields(c, sprite, start, palette, rd_long(c, start.image));
-    wr_long(c, sprite + D::OPLINK, owner);
+    set_object_owner(c, sprite, owner);
 
     native::hit(foreground);
-    const auto depth = static_cast<int16_t>(gsp_rd(c, sprite + D::OZPOS, 16));
-    const auto y = static_cast<int16_t>(gsp_rd(c, sprite + D::OYPOS, 16));
+    const auto depth = static_cast<int16_t>(object_depth(c, sprite, 16));
+    const auto y = static_cast<int16_t>(object_y(c, sprite, 16));
     auto link = pool.foreground;
-    while (const auto next = rd_long(c, link)) {
-        const auto next_depth = static_cast<int16_t>(gsp_rd(c, next + D::OZPOS, 16));
-        if (depth < next_depth || (depth == next_depth && y <= static_cast<int16_t>(gsp_rd(c, next + D::OYPOS, 16))))
+    while (const auto next = next_object_slot(c, link)) {
+        const auto next_depth = static_cast<int16_t>(object_depth(c, next, 16));
+        if (depth < next_depth || (depth == next_depth && y <= static_cast<int16_t>(object_y(c, next, 16))))
             break;
         link = next;
     }
-    wr_long(c, sprite, rd_long(c, link));
-    wr_long(c, link, sprite);
+    set_object_link(c, sprite, next_object_slot(c, link));
+    set_object_link(c, link, sprite);
     return sprite;
 }
 }
@@ -294,14 +375,14 @@ std::optional<uint32_t> recover_foreground_sprite(gsp_t *c, uint32_t owner, cons
 std::optional<uint32_t> create_foreground_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start,
                                                  uint32_t caller, unsigned depth)
 {
-    if (rd_long(c, pool.free)) return add_foreground_sprite(c, owner, start);
+    if (next_object_slot(c, pool.free)) return add_foreground_sprite(c, owner, start);
     return recover_foreground_sprite(c, owner, start, std::nullopt, caller, depth);
 }
 
 std::optional<uint32_t> add_palette_sprite(gsp_t *c, uint32_t owner, const SpriteStart &start, uint32_t palette,
                                            uint32_t caller, unsigned depth)
 {
-    if (rd_long(c, pool.free)) {
+    if (next_object_slot(c, pool.free)) {
         native::hit(supplied_palette);
         return place_foreground_sprite(c, owner, start, allocate_foreground_palette(c, palette));
     }
@@ -343,15 +424,15 @@ void delete_matching(gsp_t *c, uint32_t id, uint32_t ignore)
     c->r[A0] = gsp_sext(id, c->fs[0]) & ~ignore;
     c->r[A1] = ignore;
     auto link = pool.foreground;
-    while (const auto slot = rd_long(c, link)) {
+    while (const auto slot = next_object_slot(c, link)) {
         const auto candidate = rd_word(c, slot + D::OID) & ~ignore;
         if (gsp_sub(c, candidate, c->r[A0], 0)) {
             native::hit(group_skip);
             link = slot;
         } else {
             native::hit(group_match);
-            const auto next = rd_long(c, slot);
-            wr_long(c, link, next);
+            const auto next = next_object_slot(c, slot);
+            set_object_link(c, link, next);
             release_slot(c, slot);
         }
     }
@@ -370,7 +451,7 @@ native::Probe stopped("score tables: stop motion"), scrolling("score tables: scr
 
 uint32_t next_score_sprite(gsp_t *c, uint32_t object)
 {
-    c->r[A8] = rd_long(c, object);
+    c->r[A8] = next_object_slot(c, object);
     GSP_NZ(c, c->r[A8]);
     c->v = 0;
     return c->r[A8];
@@ -401,7 +482,7 @@ bool scroll_score_objects(gsp_t *c)
             native::hit(fixed);
             continue;
         }
-        c->r[A2] = rd_word(c, slot + D::OZPOS);
+        c->r[A2] = object_depth(c, slot);
         gsp_sub(c, c->r[A2], 0x1798, 0);
         if (static_cast<int32_t>(c->r[A2]) > 0x1798) {
             native::hit(fixed);
@@ -422,7 +503,7 @@ bool clip_score_objects(gsp_t *c)
         gsp_sub(c, c->r[A2], c->r[A3], 0);
         if (static_cast<int32_t>(c->r[A2]) <= static_cast<int32_t>(c->r[A3])) {
             native::hit(clipped);
-            c->r[A9] = rd_long(c, slot);
+            c->r[A9] = next_object_slot(c, slot);
             {
                 Frame frame(c);
                 if (!delete_object(c, slot)) return false;
@@ -448,13 +529,24 @@ bool set_sprite_image(gsp_t *c)
         return report_error(c, pool.error, 2, 2);
     }
     native::hit(applied);
-    gsp_st(c, object + D::ODXOFF, 0, rd_word(c, image + eq::sys::IANIOFFX));
-    gsp_st(c, object + D::ODYOFF, 0, rd_word(c, image + eq::sys::IANIOFFY));
-    gsp_st(c, object + D::OIMG, 1, image);
-    gsp_st(c, object + D::OSIZE, 1, gsp_ld(c, image, 1));
-    gsp_st(c, object + D::OSAG, 1, gsp_ld(c, image + eq::sys::ISAG, 1));
-    gsp_wr(c, object + D::OCTRL + 7, 5, gsp_rd(c, image + eq::sys::ICTRL + 7, 5));
-    gsp_wr(c, object + D::OCTRL, 6, c->r[A1]);
+    if (auto *sprite = scene_object(c, object); sprite && c->fs[0] == 16 && c->fs[1] == 32) {
+        sprite->draw_x_offset.set(static_cast<uint16_t>(rd_word(c, image + eq::sys::IANIOFFX)));
+        sprite->draw_y_offset.set(static_cast<uint16_t>(rd_word(c, image + eq::sys::IANIOFFY)));
+        sprite->image.set(image);
+        sprite->size.set(rd_long(c, image));
+        sprite->source.set(rd_long(c, image + eq::sys::ISAG));
+        const auto control = (sprite->control.get() & ~0x0fbfu) | (c->r[A1] & 0x3f) |
+            (gsp_rd(c, image + eq::sys::ICTRL + 7, 5) << 7);
+        sprite->control.set(static_cast<uint16_t>(control));
+    } else {
+        gsp_st(c, object + D::ODXOFF, 0, rd_word(c, image + eq::sys::IANIOFFX));
+        gsp_st(c, object + D::ODYOFF, 0, rd_word(c, image + eq::sys::IANIOFFY));
+        gsp_st(c, object + D::OIMG, 1, image);
+        gsp_st(c, object + D::OSIZE, 1, gsp_ld(c, image, 1));
+        gsp_st(c, object + D::OSAG, 1, gsp_ld(c, image + eq::sys::ISAG, 1));
+        gsp_wr(c, object + D::OCTRL + 7, 5, gsp_rd(c, image + eq::sys::ICTRL + 7, 5));
+        gsp_wr(c, object + D::OCTRL, 6, c->r[A1]);
+    }
     c->fs[0] = 16; c->fe[0] = 1;
     return true;
 }

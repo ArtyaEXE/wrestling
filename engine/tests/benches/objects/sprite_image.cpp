@@ -22,6 +22,7 @@ int check_sprite_image()
     machine::Machine a, b;
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    if (!b.bind_object_pool(error)) return 2;
     unsigned cases = 0, diagnostics = 0;
     for (const char *name : {"civani","civanic"})
         for (auto img : {0u, eq::sys::ROM - 1, eq::sys::ROM, a.symbol("SUPER_9"), a.symbol("HITCOMBO2"), a.symbol("SECWND09")})

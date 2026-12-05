@@ -1,5 +1,6 @@
 // MPROC.ASM: a sleeping process keeps its resume PC, four locals and its own stack pointer in its slot.
 #include "game/mproc.h"
+#include "game/objects.h"
 #include "machine/machine.h"
 #include "game/cmos.h"
 #include "game/sound_tick.h"
@@ -593,15 +594,15 @@ int begin_process_tick(gsp_t *c)
         auto previous = current;
         auto z = gsp_sll(c, 1, 31);
         auto y = r[A5];
-        while (const auto next = rd_long(c, current)) {
-            const auto next_z = rd_word(c, next + eq::display::OZPOS);
-            const auto next_y = rd_word(c, next + eq::display::OYPOS);
+        while (const auto next = next_object_slot(c, current)) {
+            const auto next_z = object_depth(c, next);
+            const auto next_y = object_y(c, next);
             if (!gsp_sub(c, next_z, z, 0)) gsp_sub(c, next_y, y, 0);
             if (c->n ^ c->v) {
                 native::hit(swapped);
-                wr_long(c, previous, next);
-                wr_long(c, current, rd_long(c, next));
-                wr_long(c, next, current);
+                set_object_link(c, previous, next);
+                set_object_link(c, current, next_object_slot(c, next));
+                set_object_link(c, next, current);
                 previous = next;
                 changed = true;
                 c->st_rest |= GSP_ST_IE; // MPROC re-enables interrupts after each three-link swap.

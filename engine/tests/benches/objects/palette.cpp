@@ -1,3 +1,4 @@
+#include "../machine_compare.h"
 #include "game/objects.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -26,6 +27,7 @@ int check_palette()
         if (cpp && !register_object_lists(sym, err)) return 2;
         c = blank;
         std::fill(m.ram.begin(), m.ram.end(), 0);
+        if (cpp && !m.bind_object_pool(err)) return 2;
         gsp_set_st(&c, 0x30);
         c.r[SP] = eq::sys::STCKST;
         wr_long(&c, sym("OFREE"), first);
@@ -43,7 +45,7 @@ int check_palette()
             if (i < 3 && (c.r[A8] != first + i * D::OBSIZ ||
                           rd_word(&c, c.r[A8] + D::OPAL) != ids[i] * 257u)) return 1;
             if (i == 3 && (c.r[A8] != rd_long(&c, sym("OBJLST")) || rd_long(&c, sym("OFREE")))) return 1;
-            auto ram = m.ram;
+            auto ram = machine_comparison::ram_image(m);
             const auto sp = (c.r[SP] - machine::kRamBase) / 8;
             std::fill(ram.begin() + sp - 128, ram.begin() + sp, 0);
             if (!cpp) expected[i] = std::move(ram);

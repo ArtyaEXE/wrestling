@@ -1,5 +1,4 @@
-#include "game/game.h"
-#include "machine/machine.h"
+#include "../machine_compare.h"
 #include "xlat/eq.h"
 #include <array>
 #include <cstdio>
@@ -73,9 +72,10 @@ bool check_standalone_logo_tables(bool reference)
             }
             if (c->r[SP] != stack || delay != 1 || !resumed_from) return false;
             const auto stack_byte = (stack - machine::kRamBase) / 8;
-            const auto ram_hash = hash_range(14695981039346656037ull, board.ram, 0, stack_byte - 256);
+            const auto ram = machine_comparison::ram_image(board);
+            const auto ram_hash = hash_range(14695981039346656037ull, ram, 0, stack_byte - 256);
             const std::array<uint64_t, 9> observed{
-                hash_range(ram_hash, board.ram, stack_byte, board.ram.size()), board.hcount_seed,
+                hash_range(ram_hash, ram, stack_byte, ram.size()), board.hcount_seed,
                 rd_long(c, sym("RAND")), resumed_from, c->r[A8], c->r[A9], c->r[A10], c->r[A11], gsp_get_st(c)};
             if (reference) {
                 if (!stream.write(reinterpret_cast<const char *>(observed.data()), sizeof(observed))) return false;

@@ -62,6 +62,7 @@ void gsp_reset(gsp_t *c)
     gsp_hw *hw = c->hw;
     const auto audio_ram_base = c->audio_ram_base;
     const auto process_ram_base = c->process_ram_base;
+    const auto object_ram_base = c->object_ram_base;
     auto *trace = c->trace;
     void *trace_user = c->trace_user;
     auto *profile = c->block_profile;
@@ -70,6 +71,7 @@ void gsp_reset(gsp_t *c)
     c->hw = hw;
     c->audio_ram_base = audio_ram_base;
     c->process_ram_base = process_ram_base;
+    c->object_ram_base = object_ram_base;
     c->trace = trace;
     c->trace_user = trace_user;
     c->block_profile = profile;

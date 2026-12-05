@@ -1,3 +1,4 @@
+#include "../machine_compare.h"
 #include "game/display.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -40,6 +41,7 @@ int check_lists()
                         for (bool cpp : {false, true}) {
                             c = blank;
                             std::fill(m.ram.begin(), m.ram.end(), 0x55);
+                            if (cpp && !m.bind_object_pool(error)) return 2;
                             std::fill_n(m.dma, 16, 0);
                             gsp_native_clear();
                             if (cpp && !register_display_dma(sym, error)) return 2;
@@ -83,7 +85,7 @@ int check_lists()
                             std::copy_n(m.dma, 16, got.dma.begin());
                             got.flags = gsp_get_st(&c);
                             got.irq = c.io[0x11];
-                            got.ram = m.ram;
+                            got.ram = machine_comparison::ram_image(m);
                             if (!cpp) expected = std::move(got);
                             else if (expected.regs != got.regs || expected.flags != got.flags || expected.irq != got.irq ||
                                      expected.dma != got.dma || expected.ram != got.ram) {

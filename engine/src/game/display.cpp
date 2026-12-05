@@ -1,5 +1,6 @@
 // DISPLAY.ASM: the DMA interrupt consumes one display command and returns to the interrupted code.
 #include "game/display.h"
+#include "game/objects.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include <algorithm>
@@ -84,20 +85,32 @@ bool prepare_sprite(gsp_t *c, uint32_t slot, bool background)
 {
     auto &r = c->r;
     auto &size = r[A9], &position = r[A10], &source = r[A11], &control = r[A12];
+    const auto *sprite = c->fs[0] == 16 && r[B0 + 5] == D::OFLAGS ? scene_object(c, slot) : nullptr;
+    const auto raw_flags = sprite ? sprite->flags.get() : 0;
+    const auto flags = c->fe[0] ? gsp_sext(raw_flags, 16) : raw_flags;
     native::hit(background ? p_bg : p_ol);
     if (!background) {
-        r[A1] = rd_word(c, slot + D::OFLAGS);
+        r[A1] = sprite ? flags : rd_word(c, slot + D::OFLAGS);
         if (r[A1] & D::M_NODISP) { native::hit(p_ol_nodisp); return false; }
-        r[A5] = rd_long(c, slot + D::OSCALE);
+        r[A5] = sprite ? sprite->scale.get() : rd_long(c, slot + D::OSCALE);
     }
-    const auto fields = slot + r[B0 + 5];
-    r[A1] = rd_word(c, fields);
-    const auto data = fields + c->fs[0];
-    control = rd_long(c, data);
-    source = rd_long(c, data + 32);
-    size = rd_long(c, data + 64);
-    r[A8] = rd_long(c, data + 96);
-    position = xy(rd_word(c, slot + D::OXPOS), rd_long(c, slot + D::OYVAL) >> 16);
+    if (sprite) {
+        r[A1] = flags;
+        control = uint32_t(sprite->control.get()) | (uint32_t(sprite->source_offset.get()) << 16);
+        source = sprite->source.get();
+        size = sprite->size.get();
+        r[A8] = uint32_t(sprite->palette.get()) | (uint32_t(sprite->color.get()) << 16);
+        position = xy(sprite->x.integer.get(), sprite->y.integer.get());
+    } else {
+        const auto fields = slot + r[B0 + 5];
+        r[A1] = rd_word(c, fields);
+        const auto data = fields + c->fs[0];
+        control = rd_long(c, data);
+        source = rd_long(c, data + 32);
+        size = rd_long(c, data + 64);
+        r[A8] = rd_long(c, data + 96);
+        position = xy(rd_word(c, slot + D::OXPOS), rd_long(c, slot + D::OYVAL) >> 16);
+    }
     if (!(r[A1] & D::M_SCRNREL)) {
         native::hit(p_ol_world);
         r[A6] = r[B0 + 4];
@@ -106,7 +119,7 @@ bool prepare_sprite(gsp_t *c, uint32_t slot, bool background)
     const bool flip_x = (control & D::M_FLIPH) != 0;
     const bool flip_y = background && (control & D::M_FLIPV);
     if (!background && !(r[A1] & D::M_BOBJ)) {
-        auto offset = rd_long(c, slot + D::ODOFF);
+        auto offset = sprite ? sprite->draw_offset() : rd_long(c, slot + D::ODOFF);
         if (flip_x) {
             native::hit(p_ol_flip);
             offset = xy(size - 1 - offset, offset >> 16);
@@ -194,7 +207,7 @@ bool queue_display_list(gsp_t *c, bool background)
 {
     if (background) c->r[A5] = xy(256, 256);
     auto &link = c->r[A0];
-    while ((link = rd_long(c, link)) != 0) {
+    while ((link = next_object_slot(c, link)) != 0) {
         if (prepare_sprite(c, link, background) &&
             !enqueue_sprite(c, background ? background_trap_return : object_trap_return)) return false;
     }
@@ -278,18 +291,26 @@ native::Probe frame_draw("DISPLAY"), display_off("DISPLAY: display off"), specia
 void advance_positions(gsp_t *c)
 {
     auto &r = c->r;
-    while ((r[A0] = rd_long(c, r[A0])) != 0) {
+    while ((r[A0] = next_object_slot(c, r[A0])) != 0) {
         native::hit(velocity);
-        r[A7] = rd_long(c, r[A0] + D::OXVEL);
-        r[A6] = rd_long(c, r[A0] + D::OYVEL);
-        r[A5] = rd_long(c, r[A0] + D::OZVEL);
-        r[A2] = rd_long(c, r[A0] + D::OZVAL) + r[A5];
-        r[A3] = rd_long(c, r[A0] + D::OYVAL) + r[A6];
-        r[A4] = gsp_add(c, rd_long(c, r[A0] + D::OXVAL), r[A7], 0);
+        auto *sprite = scene_object(c, r[A0]);
+        r[A7] = sprite ? sprite->velocity_x.get() : rd_long(c, r[A0] + D::OXVEL);
+        r[A6] = sprite ? sprite->velocity_y.get() : rd_long(c, r[A0] + D::OYVEL);
+        r[A5] = sprite ? sprite->velocity_z.get() : rd_long(c, r[A0] + D::OZVEL);
+        r[A2] = (sprite ? sprite->z.get() : rd_long(c, r[A0] + D::OZVAL)) + r[A5];
+        r[A3] = (sprite ? sprite->y.get() : rd_long(c, r[A0] + D::OYVAL)) + r[A6];
+        r[A4] = gsp_add(c, sprite ? sprite->x.get() : rd_long(c, r[A0] + D::OXVAL), r[A7], 0);
         r[A1] = r[A0] + D::OZVAL + 32;
-        for (int reg : {A2, A3, A4}) {
-            r[A1] -= c->fs[1];
-            gsp_st(c, r[A1], 1, r[reg]);
+        if (sprite && c->fs[1] == 32) {
+            sprite->z.set(r[A2]);
+            sprite->y.set(r[A3]);
+            sprite->x.set(r[A4]);
+            r[A1] -= 3 * 32;
+        } else {
+            for (int reg : {A2, A3, A4}) {
+                r[A1] -= c->fs[1];
+                gsp_st(c, r[A1], 1, r[reg]);
+            }
         }
     }
     GSP_NZ(c, 0u);
@@ -456,20 +477,22 @@ void clear_display_objects(gsp_t *c)
 {
     native::hit(clear_slots);
     c->r[A0] = 0;
-    for (auto address : {frame.world_x, frame.world_y, frame.world, reset.scroll_x, reset.scroll_y,
-                         frame.background, frame.objects, reset.callback})
+    for (auto address : {frame.world_x, frame.world_y, frame.world, reset.scroll_x, reset.scroll_y})
         wr_long(c, address, 0);
+    set_object_link(c, frame.background, 0);
+    set_object_link(c, frame.objects, 0);
+    wr_long(c, reset.callback, 0);
     wr_long(c, frame.min_corner, D::SCRNST);
     wr_long(c, frame.max_corner, D::SCRNEND);
     wr_long(c, frame.manual_cursor, frame.manual_end);
-    wr_long(c, reset.free, reset.first);
+    set_object_link(c, reset.free, reset.first);
     c->r[A1] = reset.first;
     for (c->r[B0] = D::NOBJ; c->r[B0]; --c->r[B0]) {
         c->r[A14] = c->r[A1];
         c->r[A1] = gsp_add(c, c->r[A1], D::OBSIZ, 0);
-        wr_long(c, c->r[A14], c->r[A1]);
+        set_object_link(c, c->r[A14], c->r[A1]);
     }
-    wr_long(c, c->r[A14], 0);
+    set_object_link(c, c->r[A14], 0);
 }
 
 bool set_game_display_blank(gsp_t *c, bool blank)

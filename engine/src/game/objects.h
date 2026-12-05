@@ -4,6 +4,12 @@
 
 namespace wwf::game {
 enum class ObjectList { foreground, background };
+struct SceneObject;
+SceneObject *scene_object(gsp_t *c, uint32_t address);
+uint32_t next_object_slot(gsp_t *c, uint32_t link, unsigned width = 32);
+void set_object_link(gsp_t *c, uint32_t link, uint32_t next, unsigned width = 32);
+uint32_t object_y(gsp_t *c, uint32_t slot, unsigned width = 0);
+uint32_t object_depth(gsp_t *c, uint32_t slot, unsigned width = 0);
 bool set_sprite_image(gsp_t *c);
 bool replace_sprite_image(gsp_t *c);
 bool begin_object(gsp_t *c);

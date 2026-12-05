@@ -315,13 +315,13 @@ bool drain_pending_dma(gsp_t *c, uint32_t return_pc)
 bool service_display_interrupts(gsp_t *c, uint32_t return_pc)
 {
     if (drain_pending_dma(c, return_pc)) return true;
-    return !c->stop && gsp_service_interrupt(c, return_pc) != 0;
+    return !c->stop && service_interrupt(c, return_pc);
 }
 
 bool start_dma_interrupt(gsp_t *c, uint32_t return_pc)
 {
     if (deliver_dma(c, return_pc)) return true;
-    gsp_trap(c, 1, return_pc);
+    trap(c, 1, return_pc);
     if (c->pc != dma_irq) return false;
     consume_entry(c);
     return c->pc == return_pc;
@@ -534,7 +534,7 @@ bool draw_display_frame(gsp_t *c)
         c->pc = address;
         if (!draw(c, page)) return false;
         c->pc = pop_word(c);
-    } else if (!gsp_run_until(c, r[A0], frame.after_screen)) return false;
+    } else if (!run_until(c, r[A0], frame.after_screen)) return false;
     if (!copy_manual_queue(c)) return false;
     r[A0] = rd_word(c, frame.halt);
     GSP_NZ(c, r[A0]);

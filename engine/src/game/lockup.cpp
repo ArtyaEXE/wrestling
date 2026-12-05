@@ -29,8 +29,8 @@ bool try_complete_lockup(gsp_t *c, const LockupHandlers &handlers, uint32_t resu
 
 bool run_legacy_lockup(gsp_t *c, uint32_t resume)
 {
-    gsp_trap(c, 29, resume);
-    return gsp_run_until(c, c->pc, resume) != 0;
+    trap(c, 29, resume);
+    return run_until(c, c->pc, resume);
 }
 
 }

@@ -4,6 +4,7 @@
 #include "game/background.h"
 #include "game/sound_effects.h"
 #include "game/display.h"
+#include "game/dirq.h"
 #include "game/high_scores.h"
 #include "game/held_controls.h"
 #include "game/mproc.h"
@@ -21,7 +22,7 @@ struct {
 } screen;
 
 struct {
-    uint32_t halt, dtype, sky, special, x, y, bounds, flip, page, backgrounds, bits;
+    uint32_t halt, dtype, special, x, y, bounds, backgrounds, bits;
 } pixel;
 native::Probe wipe_setup("SET_UP_PIXEL_WIPE: draw background"), wipe_reset("RESET_FROM_PIXEL_WIPE: enable page flip");
 
@@ -150,12 +151,12 @@ bool prepare_pixel_wipe(gsp_t *c)
     gsp_push(c, c->r[A0]); // background module
     wr_word(c, pixel.halt, 0);
     wr_word(c, pixel.dtype, 0);
-    wr_word(c, pixel.sky, 0);
+    write_frame_word(c, FrameWord::sky, 0);
     wr_long(c, pixel.x, 0);
     wr_long(c, pixel.y, 0);
     wr_word(c, pixel.special, 1);
     wr_long(c, pixel.bounds, eq::display::SCRNEND);
-    { Frame frame(c); disable_page_flip(c, pixel.flip, pixel.page); }
+    { Frame frame(c); disable_page_flip(c); }
     { Frame frame(c); clear_display_objects(c); }
     { Frame frame(c); clear_background_bits(c, pixel.bits); }
     wr_long(c, pixel.bounds, eq::display::SCRNEND);
@@ -175,7 +176,7 @@ void finish_pixel_wipe(gsp_t *c)
     wr_word(c, pixel.special, 0);
     c->z = 1;
     c->r[A0] = 1;
-    wr_word(c, pixel.flip, 1);
+    write_frame_word(c, FrameWord::flip_mode, 1);
 }
 
 int open_screen_lines(gsp_t *c) { return start_transition<true>(c); }
@@ -199,8 +200,8 @@ bool register_screen_transition(const SymbolLookup &sym, std::string &error)
     bind_held_controls(s);
     bind_process_lists(s);
     if (!bind_display_dma(s)) return false;
-    pixel = {s("HALT"), s("dtype"), s("IRQSKYE"), s("special_screen"), s("WORLDTLX"), s("WORLDTLY"),
-             s("SCRNLR"), s("dpageflip"), s("dpage"), s("BAKMODS"), s("BAKBITS")};
+    pixel = {s("HALT"), s("dtype"), s("special_screen"), s("WORLDTLX"), s("WORLDTLY"),
+             s("SCRNLR"), s("BAKMODS"), s("BAKBITS")};
     bind_screen_lines(s);
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {

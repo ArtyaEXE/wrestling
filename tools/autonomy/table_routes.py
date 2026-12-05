@@ -98,11 +98,11 @@ for label, operands in {
 # assembly each time, and legacy fallbacks remain visible in the C++ AST.
 REVIEWED_SOURCES = {
     'game/attract_screens.cpp': '710d95a092820318b7675ad4c358f08ab974adf88ee6b31e604baad259ecae01',
-    'game/dirq.cpp': '507a5a17f6adc456ff40c42615e042148edcbf343c15ff74cbef7e23a6069fb9',
-    'game/display.cpp': '890028968d2726a4573794acc7006e2ffa85a1a77f480f42ca89887dd1a43e7d',
+    'game/dirq.cpp': 'da83bd243045b24a58d8190a172d0fd8faf4adf84e6214a0d9863fd8f90fb30c',
+    'game/display.cpp': '3cb7d64bf314b3119ec3fb649845333eac1f9e249004178015cbfdcd3f37166f',
     'game/lockup.cpp': 'b3b671e3c3302ea950ab5ec28d61ce9bb24b4a6526900c983f3a78b19e7388f3',
-    'machine/machine.cpp': 'd3aff5a765e4e0d8ccccc0e9b013f12b347b654d907f1e388d13c0b249c3d666',
-    'machine/cpu.cpp': 'f18a960d441ab8f68ed4b177373f77d9943f432357d7d67b8798952c644cd4d4',
+    'machine/machine.cpp': 'd86113114f5bd599fc0a546ea4c33f5cfa68b013c539b9a9456443da6720eb0b',
+    'machine/cpu.cpp': '5e0af8fc4c41cabc6cf74f1f23431860824857f7ccf4f9a7ba411ebd9fce8fd9',
     STANDALONE: 'cbd101ef55c4cc15634630ec5cca3d28b976588fd7b6c1739e3f2da1537aecc7',
     'game/background.cpp': '4a0ca8cb8679efbdca51e299b03df35abf5658dc270d707141072a3361ba4810',
     'game/crowd_animation.cpp': '66baf868cca4d5ad2326911151d5c0d73a97c5ac972d8bf5159c757d05ac2bf2',

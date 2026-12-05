@@ -1,7 +1,10 @@
 #pragma once
 #include "game/game.h"
+#include "game/frame_timing.h"
 
 namespace wwf::game {
+uint32_t read_frame_word(gsp_t *c, FrameWord field);
+void write_frame_word(gsp_t *c, FrameWord field, uint32_t value);
 bool display_interrupt_ready(const gsp_t *c);
 bool can_deliver_display_tick(gsp_t *c, uint32_t entry);
 bool deliver_display_tick(gsp_t *c, uint32_t entry);

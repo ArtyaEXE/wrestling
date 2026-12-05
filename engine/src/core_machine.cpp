@@ -581,7 +581,8 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     machine::Machine &m = impl.m;
     if (!m.init(cfg.prog_dir, error)) return false;
     if (cfg.natives && (!m.bind_gameplay_audio(error) || !m.bind_process_pool(error) ||
-                        !m.bind_object_pool(error) || !m.bind_draw_queue(error) || !m.bind_palette_state(error))) return false;
+                        !m.bind_object_pool(error) || !m.bind_draw_queue(error) || !m.bind_palette_state(error) ||
+                        !m.bind_frame_timing(error))) return false;
     if (!impl.images.load(cfg.gen_dir, cfg.img_dir, error)) return false;
     impl.ready = true;
     impl.cmos_path = cfg.cmos_path;
@@ -781,6 +782,7 @@ bool start_free_play(Core &core, Core::Impl &impl, std::string &error)
     m.restore_object_pool();
     m.restore_draw_queue();
     m.restore_palette_state();
+    m.restore_frame_timing();
     bind_ports();
     write_long("_serial_number", serial);
     if (natives) {

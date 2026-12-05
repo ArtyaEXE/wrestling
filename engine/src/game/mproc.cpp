@@ -1,5 +1,6 @@
 // MPROC.ASM: a sleeping process keeps its resume PC, four locals and its own stack pointer in its slot.
 #include "game/mproc.h"
+#include "game/dirq.h"
 #include "game/objects.h"
 #include "machine/machine.h"
 #include "game/cmos.h"
@@ -18,7 +19,7 @@ native::Probe found_process("EXISTP: found"), missing_process("EXISTP: none");
 native::Probe created("GETPRC: a process"), exhausted("GETPRC: none free"), inserted_before("GETPRC_INSERT: before parent"),
     parent_missing("GETPRC_INSERT: parent missing"), transfer("XFERPROC"), large_stack("XFERPROC: a super process"),
     bad_wake("XFERPROC: wake below ROM"), animation_child("animation: child created without a CPU stack frame");
-struct { uint32_t state, switches, octopus_window, elapsed, countdown, octopus, audit; } timer;
+struct { uint32_t state, switches, octopus_window, countdown, octopus, audit; } timer;
 native::Probe timer_tick("L_TIMER"), attract_tick("L_TIMER: attract: octopus check"),
     octopus_page("L_TIMER: create octopus page"), audit_update("L_TIMER: create audit update");
 struct { uint32_t objects, wait, sleep, loop_sleep, die; } queue;
@@ -531,7 +532,7 @@ int resume_process_tick(gsp_t *c)
 {
     auto &frame = machine::machine_of(c)->process_frame;
     if (frame.phase == ProcessFrame::waiting) frame.phase = ProcessFrame::dispatching;
-    c->r[A0] = rd_word(c, timer.elapsed);
+    c->r[A0] = read_frame_word(c, FrameWord::elapsed);
     GSP_NZ(c, c->r[A0]);
     c->v = 0;
     if (!c->r[A0]) {
@@ -585,7 +586,7 @@ int begin_process_tick(gsp_t *c)
     native::hit(dispatch);
     auto &r = c->r;
     r[A13] = lists.active;
-    wr_word(c, timer.elapsed, 0);
+    write_frame_word(c, FrameWord::elapsed, 0);
 
     bool changed;
     do {
@@ -642,7 +643,7 @@ bool update_play_timer(gsp_t *c)
             }
         }
     }
-    r[A1] = rd_word(c, timer.elapsed);
+    r[A1] = read_frame_word(c, FrameWord::elapsed);
     r[A0] = gsp_sub(c, rd_word(c, timer.countdown), r[A1], 0);
     wr_word(c, timer.countdown, r[A0]);
     if (c->z || (c->n ^ c->v)) {
@@ -1013,7 +1014,7 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
     bind_sound_tick(s);
     main_loop = {s("WRESTLE::mainlp.after_process_dispatch"), s("RAND"), s("PCNT")};
     queue = {s("OBJLST"), s("__blk2#lp2"), s("PRCSLP"), s("PRCLSP"), s("SUCIDE")};
-    timer = {s("GAMSTATE"), s("_switch_addr"), s("OCT_FLG"), s("dirqtimer"), s("playtimer"), s("octopus_page"), s("audit_ud")};
+    timer = {s("GAMSTATE"), s("_switch_addr"), s("OCT_FLG"), s("playtimer"), s("octopus_page"), s("audit_ud")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("process_dispatch"), begin_process_tick},
         {s("L_TIMER"), [](gsp_t *c) { return update_play_timer(c) ? returns(c) : 1; }},

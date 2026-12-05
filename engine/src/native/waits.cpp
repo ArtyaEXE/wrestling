@@ -7,6 +7,7 @@
 #include "native/native.h"
 #include "game/screen_wipe.h"
 #include "game/display.h"
+#include "game/dirq.h"
 
 #include <utility>
 
@@ -29,14 +30,14 @@ bool dirq_wait_at(gsp_t *c, Blocks &blk, uint32_t at)
 {
     if (at == DIRQ_WAIT) {
         LEAF_BLK(DIRQ_WAIT, 1);
-        c->r[A0] = mov_ld(c, DIRQTIMER, 0);
+        c->r[A0] = mov(c, game::read_frame_word(c, game::FrameWord::elapsed));
     }
     for (;;) {
         LEAF_BLK(DIRQWLP, 3);
-        c->r[A1] = mov_ld(c, DIRQTIMER, 0);
+        c->r[A1] = mov(c, game::read_frame_word(c, game::FrameWord::elapsed));
         gsp_sub(c, c->r[A1], c->r[A0], 0);
         if (!c->z) break;
-        if (game::park_display_wait(c)) return false;
+        if (game::park_display_wait(c, c->r[A0])) return false;
         hit(p_dw);
         // still waiting: nothing changes before the interrupt, so the block repeats to the budget's end (closed form)
         if (c->budget > 0 && !gsp_irq_ready(c)) charge(c, 3 * ((c->budget + 2) / 3));

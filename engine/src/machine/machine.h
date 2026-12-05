@@ -17,6 +17,7 @@
 #include "game/object_pool.h"
 #include "game/draw_queue.h"
 #include "game/palette_state.h"
+#include "game/frame_timing.h"
 #include "video/screen.h"
 #include "audio/event.h"
 #include "audio/gameplay.h"
@@ -46,6 +47,7 @@ struct Machine {
     game::ObjectPool objects;
     game::DrawQueue draws;
     game::PaletteState palettes;
+    game::FrameTiming frame_timing;
     std::vector<uint8_t> rom, ram, cmos;
     std::vector<uint16_t> fb;       // the bitmap: palette << 8 | color index
     std::vector<uint16_t> colram;   // xRRRRRGGGGGBBBBB
@@ -121,6 +123,8 @@ struct Machine {
     void submit_draw(const game::DrawCommand &command);
     bool bind_palette_state(std::string &error);
     void restore_palette_state();
+    bool bind_frame_timing(std::string &error);
+    void restore_frame_timing();
     void stop_display_commands();
     void prepare_display_window(uint16_t top, uint16_t bottom);
     void reset_display_output(bool erase);
@@ -166,6 +170,8 @@ struct Machine {
         }
         if (cpu.object_ram_base)
             emit(ProcessPool::head_bytes, objects.head_data(), ObjectPool::head_bytes);
+        if (cpu.frame_timing_base)
+            emit(GSP_DISPLAY_PAGE_BITS / 8, frame_timing.page.bytes.data(), frame_timing.page.bytes.size());
         if (cpu.draw_ram_base)
             emit((cpu.draw_cursor_address - kRamBase) / 8, draws.manual_cursor_image.data(),
                  draws.manual_cursor_image.size());
@@ -173,6 +179,12 @@ struct Machine {
             emit((cpu.object_ram_base - kRamBase) / 8, objects.data(), ObjectPool::bytes);
         if (cpu.draw_ram_base)
             emit((cpu.draw_ram_base - kRamBase) / 8, draws.data(), game::DrawQueue::byte_size);
+        if (cpu.frame_timing_base) {
+            const auto start = (cpu.frame_timing_base - kRamBase) / 8;
+            emit(start, frame_timing.data(), game::FrameTiming::bytes);
+            emit(start + GSP_ROLLING_FRAME_BITS / 8, frame_timing.rolling.bytes.data(),
+                 frame_timing.rolling.bytes.size());
+        }
         if (cpu.palette_ram_base)
             emit((cpu.palette_ram_base - kRamBase) / 8, palettes.data(), game::PaletteState::bytes);
         const auto pool_start = (cpu.process_ram_base - kRamBase) / 8;

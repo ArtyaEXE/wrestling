@@ -65,6 +65,7 @@ static_assert(ProcessPool::normal_stride == eq::mproc::PRCSIZ && ProcessPool::sp
 static_assert((ProcessPool::head_bytes + ObjectPool::head_bytes) * 8 == GSP_LIST_HEADS_BITS);
 static_assert(ObjectPool::bytes * 8 == GSP_OBJECT_POOL_BITS);
 static_assert(DrawQueue::byte_size * 8 == GSP_DRAW_QUEUE_BITS);
+static_assert(game::FrameTiming::bytes * 8 == GSP_FRAME_TIMING_BITS);
 static_assert(PaletteState::bytes * 8 == GSP_PALETTE_RAM_BITS);
 static_assert(PaletteState::banks == eq::sys::NUMPAL && PaletteState::capacity == eq::sys::NUMPALT);
 static_assert(offsetof(game::PendingPalette, source) * 8 == eq::sys::PALSRC &&
@@ -116,6 +117,16 @@ struct RamRegion {
 
 RamRegion projected_region(Machine &m, uint32_t addr, uint32_t width)
 {
+    if (const auto timing = m.cpu.frame_timing_base) {
+        const auto page = kRamBase + GSP_DISPLAY_PAGE_BITS;
+        const auto rolling = timing + GSP_ROLLING_FRAME_BITS;
+        if (addr + width - 1 - timing < GSP_FRAME_TIMING_BITS + width - 1)
+            return {timing, GSP_FRAME_TIMING_BITS, m.frame_timing.data()};
+        if (addr + width - 1 - page < 16 + width - 1)
+            return {page, 16, m.frame_timing.page.bytes.data()};
+        if (addr + width - 1 - rolling < 16 + width - 1)
+            return {rolling, 16, m.frame_timing.rolling.bytes.data()};
+    }
     const auto palette = m.cpu.palette_ram_base;
     if (palette && addr + width - 1 - palette < GSP_PALETTE_RAM_BITS + width - 1)
         return {palette, GSP_PALETTE_RAM_BITS, m.palettes.data()};
@@ -335,11 +346,13 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
     cpu.draw_ram_base = 0;
     cpu.draw_cursor_address = 0;
     cpu.palette_ram_base = 0;
+    cpu.frame_timing_base = 0;
     gameplay_audio = {};
     processes = {};
     objects = {};
     draws = {};
     palettes = {};
+    frame_timing = {};
     cmos.assign(kCmosBytes + 16, 0);
     fb.assign(static_cast<size_t>(kBitmapW) * kBitmapH, 0);
     colram.assign(kColors, 0);
@@ -364,7 +377,8 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
     }
     trap_targets_ = {};
     if (!gsp_nmodules && (!bind_trap_vectors(error) || !bind_gameplay_audio(error) || !bind_process_pool(error) ||
-                          !bind_object_pool(error) || !bind_draw_queue(error) || !bind_palette_state(error))) return false;
+                          !bind_object_pool(error) || !bind_draw_queue(error) || !bind_palette_state(error) ||
+                          !bind_frame_timing(error))) return false;
     gsp_reset(&cpu);
     return true;
 }
@@ -547,6 +561,38 @@ void Machine::restore_palette_state()
 {
     if (!cpu.palette_ram_base) return;
     std::copy_n(ram.data() + (cpu.palette_ram_base - kRamBase) / 8, PaletteState::bytes, palettes.data());
+}
+
+bool Machine::bind_frame_timing(std::string &error)
+{
+    if (cpu.frame_timing_base) return true;
+    constexpr auto first = kRamBase + GSP_FRAME_TIMING_OFFSET;
+    constexpr const char *words[] = {"IRQSKYE", "dpageflip", "dirqtimer", "dirqcnt", "dirqdraw"};
+    static_assert(std::size(words) == game::FrameTiming::count);
+    for (unsigned i = 0; i < std::size(words); ++i) {
+        if (symbol(words[i]) != first + i * 16) {
+            error = "invalid frame timing word: " + std::string(words[i]);
+            return false;
+        }
+    }
+    if (symbol("dpage") != kRamBase + GSP_DISPLAY_PAGE_BITS ||
+        symbol("ROLLING_COUNT") != first + GSP_ROLLING_FRAME_BITS ||
+        first + GSP_ROLLING_FRAME_BITS + 16 > symbol("PALRAM")) {
+        error = "invalid display page or frame counter layout";
+        return false;
+    }
+    cpu.frame_timing_base = first;
+    restore_frame_timing();
+    return true;
+}
+
+void Machine::restore_frame_timing()
+{
+    if (!cpu.frame_timing_base) return;
+    const auto start = (cpu.frame_timing_base - kRamBase) / 8;
+    std::copy_n(ram.data() + start, game::FrameTiming::bytes, frame_timing.data());
+    std::copy_n(ram.data() + GSP_DISPLAY_PAGE_BITS / 8, 2, frame_timing.page.bytes.data());
+    std::copy_n(ram.data() + start + GSP_ROLLING_FRAME_BITS / 8, 2, frame_timing.rolling.bytes.data());
 }
 
 void Machine::stop_display_commands()
@@ -783,7 +829,13 @@ bool Machine::save_state(const std::string &path, const std::string &extra) cons
     bool ok = true;
     auto put = [&](const void *p, size_t n) { ok = ok && std::fwrite(p, 1, n, f) == n; };
     put(&kStateMagic, 4);
-    put(cpu.r, sizeof cpu.r);
+    if (const auto timer = process_frame.display_timer) {
+        // The board-format screen wait carries its saved timer in A0.
+        uint32_t saved_registers[std::size(cpu.r)];
+        std::copy(std::begin(cpu.r), std::end(cpu.r), saved_registers);
+        saved_registers[0] = *timer;
+        put(saved_registers, sizeof saved_registers);
+    } else put(cpu.r, sizeof cpu.r);
     put(&cpu.pc, 4);
     put(&cpu.st_rest, 4);
     const uint8_t flags[8] = {cpu.n, cpu.c, cpu.z, cpu.v, cpu.fs[0], cpu.fs[1], cpu.fe[0], cpu.fe[1]};
@@ -866,6 +918,7 @@ bool Machine::load_state(const std::string &path, std::string *extra)
         restore_object_pool();
         restore_draw_queue();
         restore_palette_state();
+        restore_frame_timing();
         screen.show(cpu.io[9]);
     }
     return ok;

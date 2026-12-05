@@ -1,5 +1,6 @@
 // DISPLAY.ASM: the DMA interrupt consumes one display command and returns to the interrupted code.
 #include "game/display.h"
+#include "game/dirq.h"
 #include "game/objects.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -326,7 +327,7 @@ bool start_dma_interrupt(gsp_t *c, uint32_t return_pc)
 
 namespace {
 struct {
-    uint32_t on, special, page, flip, page_addr, main_top, manual_cursor, manual_end;
+    uint32_t on, special, page_addr, main_top, manual_cursor, manual_end;
     uint32_t world_x, world_y, world, min_corner, max_corner, top_left, bottom_right;
     uint32_t background, objects, present, which_screen, after_screen, after_manual, halt;
 } frame;
@@ -468,7 +469,7 @@ bool draw_display_frame(gsp_t *c)
     bool second_page = r[A1] != 0;
     if (second_page) native::hit(special_page);
     else {
-        r[A1] = rd_word(c, frame.page);
+        r[A1] = read_frame_word(c, FrameWord::page);
         second_page = r[A1] == 0;
         if (second_page) native::hit(page_one);
     }
@@ -632,11 +633,11 @@ void clear_background_bits(gsp_t *c, uint32_t bits)
     }
 }
 
-void disable_page_flip(gsp_t *c, uint32_t flip, uint32_t page)
+void disable_page_flip(gsp_t *c)
 {
     native::hit(flip_off);
-    wr_word(c, flip, 0);
-    wr_word(c, page, UINT32_MAX);
+    write_frame_word(c, FrameWord::flip_mode, 0);
+    write_frame_word(c, FrameWord::page, UINT32_MAX);
     c->r[A0] = 0u - 4;
     GSP_NZ(c, c->r[A0]);
     c->v = 0;
@@ -648,7 +649,7 @@ bool bind_display_dma(const Symbols &s)
     dma_irq = s("dma_irq");
     object_trap_return = s("__blk199#dmaok");
     background_trap_return = s("__blk205#dmaok");
-    frame = {s("DISPLAYON"), s("special_screen"), s("dpage"), s("dpageflip"), s("page_addr"), s("DMAQ"),
+    frame = {s("DISPLAYON"), s("special_screen"), s("page_addr"), s("DMAQ"),
              s("DMAQCUR"), s("DMAQ") + D::NOBJ * D::BQCELL, s("WORLDTLX"), s("WORLDTLY"), s("WORLDTL"),
              s("SCRNTL"), s("SCRNLR"), s("TOP_LEFT"), s("BOT_RIGHT"), s("BAKLST"), s("OBJLST"), s("present_pos"),
              s("WHICH_SCREEN"), s("__blk210#doff"), s("__blk210#noman"), s("HALT")};
@@ -673,7 +674,7 @@ bool register_display_dma(const SymbolLookup &sym, std::string &error)
         !gsp_native_register(zero, 1, [](gsp_t *c) { clear_background_bits(c, reset.bits); return returns(c); }, "ZERO_BITS") ||
         !gsp_native_register(display, 1, [](gsp_t *c) { return draw_display_frame(c) ? returns(c) : 1; }, "DISPLAY") ||
         !gsp_native_register(motion, 1, [](gsp_t *c) { advance_positions(c); return returns(c); }, "vel_add") ||
-        !gsp_native_register(disable_flip, 1, [](gsp_t *c) { disable_page_flip(c, frame.flip, frame.page); return returns(c); }, "dpageflip_off") ||
+        !gsp_native_register(disable_flip, 1, [](gsp_t *c) { disable_page_flip(c); return returns(c); }, "dpageflip_off") ||
         !gsp_native_register_entry(dma_irq, consume_entry, "dma_irq") ||
         !gsp_native_register(objects, 1, [](gsp_t *c) { return queue_display_list(c, false) ? returns(c) : 1; }, "dma_objlst2d") ||
         !gsp_native_register(background, 1, [](gsp_t *c) { return queue_display_list(c, true) ? returns(c) : 1; }, "dma_background")) {

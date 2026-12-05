@@ -5,6 +5,7 @@
 #include "game/palette.h"
 #include "game/screen_wipe.h"
 #include "game/display.h"
+#include "game/dirq.h"
 #include "game/mproc.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -18,22 +19,23 @@ native::Probe restored_queue("frame: restored process queue during screen wait")
 struct Return { uint32_t pc, entry; gsp_native_fn fn; };
 std::array<Return,static_cast<unsigned>(WipeCaller::count)> callers{};
 struct {
-    uint32_t first, last, timer, wait, clear_bits, flip, page, speed, sound, sky, syscopy, endless;
+    uint32_t first, last, wait, clear_bits, speed, sound, syscopy, endless;
     std::array<uint32_t,6> clear;
 } wipe;
 struct { uint32_t start, parent, pregame, pregame_parent, clear_return; } match_wipe;
 
-void begin_display_wait(gsp_t *c)
+uint32_t begin_display_wait(gsp_t *c)
 {
-    c->r[A0] = rd_word(c, wipe.timer);
+    const auto timer = read_frame_word(c, FrameWord::elapsed);
+    c->r[A0] = timer;
     c->pc = wipe.wait;
+    return timer;
 }
 
 int wait_for_legacy_display(gsp_t *c, uint32_t return_pc)
 {
     gsp_push(c, return_pc);
-    begin_display_wait(c);
-    park_display_wait(c);
+    park_display_wait(c, begin_display_wait(c));
     return 1;
 }
 
@@ -44,9 +46,9 @@ bool clear_world(gsp_t *c)
     wr_word(c, wipe.speed, eq::display::OWSPD);
     if (!call_cpp<remove_masked_processes>(c, {{A0, 0}, {A1, 0}})) return false;
     { Frame frame(c); clear_background_bits(c, wipe.clear_bits); }
-    disable_page_flip(c, wipe.flip, wipe.page);
+    disable_page_flip(c);
     write_audio_word(c, wipe.sound, &audio::Commentary::suppressed, 0);
-    wr_word(c, wipe.sky, 0);
+    write_frame_word(c, FrameWord::sky, 0);
     const auto enabled = c->st_rest & GSP_ST_IE;
     c->st_rest &= ~GSP_ST_IE;
     const auto control = rd_word(c, wipe.syscopy) | eq::sys::SYSCINIT;
@@ -85,8 +87,7 @@ int wait_for_screen_phase(gsp_t *c, const ScreenTransition &transition)
 {
     // Legacy services still see the same stack depth during the display interrupt.
     c->r[SP] = transition.wait_slot;
-    begin_display_wait(c);
-    if (park_display_wait(c)) {
+    if (park_display_wait(c, begin_display_wait(c))) {
         auto &frame = machine::machine_of(c)->process_frame;
         frame.transition = transition;
     } else {
@@ -100,23 +101,22 @@ void bind_wipe(const Symbols &s)
     bind_display_dma(s);
     bind_palette_allocation(s);
     bind_process_lists(s);
-    wipe = {s("UTIL::WIPEOUT.after_dirq_wait"), s("UTIL::WIPEOUT2.after_dirq_wait"), s("dirqtimer"), s("dirqwlp"),
-            s("BAKBITS"), s("dpageflip"), s("dpage"), s("WSPEED"),
-            s("SOUNDSUP"), s("IRQSKYE"), s("SYSCOPY"), s("ENDLESS_SOUND"),
+    wipe = {s("UTIL::WIPEOUT.after_dirq_wait"), s("UTIL::WIPEOUT2.after_dirq_wait"), s("dirqwlp"),
+            s("BAKBITS"), s("WSPEED"), s("SOUNDSUP"), s("SYSCOPY"), s("ENDLESS_SOUND"),
             {s("gndstat"), s("dtype"), s("are_we_waiting_f"), s("IGNORE_CHAR_WIDTH"),
              s("debris_count"), s("WFLG")}};
 }
 } // namespace
 
-bool park_display_wait(gsp_t *c)
+bool park_display_wait(gsp_t *c, uint32_t previous_timer)
 {
     auto &frame = machine::machine_of(c)->process_frame;
     if (frame.phase == ProcessFrame::disabled || c->running_slice == GSP_SYNC_CALL || c->stop || c->budget <= 0 ||
         c->trace || c->block_profile || gsp_irq_ready(c)) return false;
 
-    frame.display_timer = c->r[A0];
-    c->r[A1] = c->r[A0];
-    gsp_sub(c, c->r[A1], c->r[A0], 0);
+    frame.display_timer = previous_timer;
+    c->r[A0] = c->r[A1] = previous_timer;
+    gsp_sub(c, previous_timer, previous_timer, 0);
     gsp_wait_for_interrupt(c, wipe.wait);
     return true;
 }
@@ -124,11 +124,11 @@ bool park_display_wait(gsp_t *c)
 void resume_display_wait(gsp_t *c, uint32_t previous_timer)
 {
     c->hist[c->hist_pos++ & 63] = wipe.wait;
-    const auto current = rd_word(c, wipe.timer);
+    const auto current = read_frame_word(c, FrameWord::elapsed);
     c->r[A1] = current;
     gsp_sub(c, current, previous_timer, 0);
     if (current == previous_timer) {
-        if (!park_display_wait(c)) release_screen_wait_to_cpu(c);
+        if (!park_display_wait(c, previous_timer)) release_screen_wait_to_cpu(c);
         return;
     }
     native::hit(screen_resume);

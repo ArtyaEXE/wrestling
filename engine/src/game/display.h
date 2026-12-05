@@ -12,7 +12,7 @@ enum class DisplayPixels { clear, preserve };
 bool set_game_display_blank(gsp_t *c, bool blank);
 void initialize_game_display(gsp_t *c, DisplayPixels pixels = DisplayPixels::clear);
 void clear_background_bits(gsp_t *c, uint32_t bits);
-void disable_page_flip(gsp_t *c, uint32_t flip, uint32_t page);
+void disable_page_flip(gsp_t *c);
 bool bind_display_dma(const Symbols &s);
 struct DisplayPage {
     uint32_t x, y;

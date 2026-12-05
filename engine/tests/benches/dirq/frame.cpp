@@ -45,9 +45,9 @@ int check_frame()
     c.io[0x11] = GSP_INT_DI;
     c.st_rest &= ~GSP_ST_IE;
     if (display_interrupt_ready(&c)) return 1;
-    enum Video { drawing, unfinished_tick, queued, no_flip, page0, page1, no_erase, nested_dma, consecutive_dma, restart };
+    enum Video { drawing, unfinished_tick, queued, no_flip, page0, page1, no_erase, nested_dma, consecutive_dma, restart, wrap_tick };
     unsigned count = 0;
-    for (auto video : {drawing, unfinished_tick, queued, no_flip, page0, page1, no_erase, nested_dma, consecutive_dma, restart})
+    for (auto video : {drawing, unfinished_tick, queued, no_flip, page0, page1, no_erase, nested_dma, consecutive_dma, restart, wrap_tick})
         for (auto clock : {~0u, 0u, 1u, 26u})
             for (auto ticks : {0u, 7u})
                 for (auto seed : {0u, 1u, 2u}) {
@@ -55,8 +55,9 @@ int check_frame()
                     for (int backend = 0; backend < 3; ++backend) {
                         const bool cpp = backend != 0;
                         m.cpu.palette_ram_base = 0;
+                        m.cpu.frame_timing_base = 0;
                         if (!m.load_state("ladder.state")) return 2;
-                        if (cpp && !m.bind_palette_state(error)) return 2;
+                        if (cpp && (!m.bind_palette_state(error) || !m.bind_frame_timing(error))) return 2;
                         m.process_frame.phase = backend == 2 ? ProcessFrame::external : ProcessFrame::disabled;
                         gsp_native_clear();
                         if (cpp && (!register_display_dma(sym, error) || !register_frame_interrupt(sym, error))) return 2;
@@ -96,7 +97,8 @@ int check_frame()
                         wr_long(&c, sym("switches_cur") + 32, seed ? 0xffff00ff : 0x0000ff00);
                         wr_word(&c, sym("GAMSTATE"), 1);
                         wr_word(&c, sym("dirqdraw"), video == drawing);
-                        wr_word(&c, sym("dirqtimer"), video == restart ? 399 : video == unfinished_tick);
+                        const auto elapsed = video == restart ? 399 : video == wrap_tick ? 0xffff : video == unfinished_tick;
+                        wr_word(&c, sym("dirqtimer"), elapsed);
                         wr_word(&c, sym("dirqcnt"), ticks);
                         wr_word(&c, sym("dpageflip"), video == no_flip ? 0 : video == no_erase ? 0xffff : 1);
                         wr_word(&c, sym("dpage"), video == page1 ? 0xffff : 0);

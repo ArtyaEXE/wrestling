@@ -8,6 +8,30 @@
 
 namespace wwf::game {
 namespace {
+uint32_t legacy_frame_address(FrameWord field)
+{
+    constexpr auto base = machine::kRamBase + GSP_FRAME_TIMING_OFFSET;
+    if (field == FrameWord::page) return machine::kRamBase + GSP_DISPLAY_PAGE_BITS;
+    if (field == FrameWord::rolling) return base + GSP_ROLLING_FRAME_BITS;
+    return base + 16 * static_cast<unsigned>(field);
+}
+}
+
+uint32_t read_frame_word(gsp_t *c, FrameWord field)
+{
+    if (!c->frame_timing_base || c->fs[0] != 16) return rd_word(c, legacy_frame_address(field));
+    const auto value = machine::machine_of(c)->frame_timing.word(field).get();
+    return c->fe[0] ? gsp_sext(value, 16) : value;
+}
+
+void write_frame_word(gsp_t *c, FrameWord field, uint32_t value)
+{
+    if (c->frame_timing_base)
+        machine::machine_of(c)->frame_timing.word(field).set(static_cast<uint16_t>(value));
+    else wr_word(c, legacy_frame_address(field), value);
+}
+
+namespace {
 struct {
     uint32_t state, dip, coins, players, secondary, last, older, cursor, bottom;
 } switches;
@@ -15,7 +39,7 @@ native::Probe new_switch("switch_stack: a switch newly closed"), full_stack("swi
 namespace hw = eq::gsp;
 namespace D = eq::display;
 struct {
-    uint32_t rolling, drawing, elapsed, count, flip, page, sky, dma_wait, switch_entry, after_switch;
+    uint32_t dma_wait, switch_entry, after_switch;
     uint32_t clock_phase, seconds, acquire, read_clock, alarm;
     uint32_t raw, current, old, down, up;
     uint32_t counters, fraction, pulses, coin_output, watchdog, bog, restart;
@@ -92,7 +116,7 @@ bool tick_60hz(gsp_t *c)
 {
     if (!clock_update(c)) return false;
     update_inputs(c);
-    wr_word(c, frame.elapsed, rd_word(c, frame.elapsed) + 1);
+    write_frame_word(c, FrameWord::elapsed, read_frame_word(c, FrameWord::elapsed) + 1);
     // MAIN loads each counter as a signed byte but writes a word, overlapping the next counter.
     for (unsigned i = 0; i < 5; ++i) {
         const auto address = frame.counters + i * 8;
@@ -104,11 +128,11 @@ bool tick_60hz(gsp_t *c)
     c->r[A1] = 1;
     c->st_rest &= ~GSP_ST_IE;
     gsp_wr(c, hw::INTENB + hw::DIP, 1, 1);
-    const auto count = rd_word(c, frame.count) + 1;
-    wr_word(c, frame.count, count);
+    const auto count = read_frame_word(c, FrameWord::interrupt_count) + 1;
+    write_frame_word(c, FrameWord::interrupt_count, count);
     if (count & 7u) return true;
     native::hit(eighth);
-    c->r[A0] = rd_word(c, frame.elapsed);
+    c->r[A0] = read_frame_word(c, FrameWord::elapsed);
     gsp_sub(c, c->r[A0], 400, 0);
     if (!c->c) {
         c->pc = frame.restart;
@@ -127,11 +151,11 @@ void show_next_page(gsp_t *c, uint32_t mode)
 {
     native::hit(flip_page);
     auto &board = *machine::machine_of(c);
-    const auto page = rd_word(c, frame.page);
+    const auto page = read_frame_word(c, FrameWord::page);
     const auto start = page ? 0u - 4 : 0u - 0x1004;
     const unsigned hidden_y = page ? D::PAGE1YO : 0;
     board.show_display_page(static_cast<uint16_t>(start), true);
-    wr_word(c, frame.page, ~page);
+    write_frame_word(c, FrameWord::page, ~page);
     c->st_rest &= ~GSP_ST_IE;
     unsigned tries = 26000 / 8;
     while (!board.direct_video && static_cast<int32_t>(rd_word(c, eq::sys::DMACTRL)) < 0 && !c->stop) {
@@ -162,7 +186,7 @@ void show_next_page(gsp_t *c, uint32_t mode)
 bool update_video(gsp_t *c, uint32_t saved_mode)
 {
     auto &board = *machine::machine_of(c);
-    bool can_draw = !rd_word(c, frame.drawing);
+    bool can_draw = !read_frame_word(c, FrameWord::drawing);
     if (!can_draw) native::hit(busy);
     const auto initial = can_draw ? display_queue_count(c) : UINT32_MAX;
     if (can_draw) c->r[B0] = initial;
@@ -181,9 +205,9 @@ bool update_video(gsp_t *c, uint32_t saved_mode)
         }
         can_draw = false;
     }
-    can_draw = can_draw && !rd_word(c, frame.elapsed);
+    can_draw = can_draw && !read_frame_word(c, FrameWord::elapsed);
     if (can_draw) {
-        const auto mode = rd_word(c, frame.flip);
+        const auto mode = read_frame_word(c, FrameWord::flip_mode);
         if (mode) show_next_page(c, mode);
     }
     c->io[8] = static_cast<uint16_t>(saved_mode);
@@ -191,13 +215,13 @@ bool update_video(gsp_t *c, uint32_t saved_mode)
     native::hit(draw);
     c->st_rest |= GSP_ST_IE;
     transfer_pending_palettes(c);
-    const auto sky = rd_word(c, frame.sky);
+    const auto sky = read_frame_word(c, FrameWord::sky);
     board.screen.set_color(0, static_cast<uint16_t>(sky));
-    wr_word(c, frame.drawing, 1);
+    write_frame_word(c, FrameWord::drawing, 1);
     gsp_wr(c, hw::INTENB + hw::DIP, 1, 1);
     if (!call_cpp<draw_display_frame>(c)) return false;
     c->st_rest &= ~GSP_ST_IE;
-    wr_word(c, frame.drawing, 0);
+    write_frame_word(c, FrameWord::drawing, 0);
     return true;
 }
 }
@@ -261,8 +285,8 @@ bool display_tick(gsp_t *c)
     c->st_rest |= GSP_ST_IE;
     c->fs[0] = 16;
     c->fe[0] = 1;
-    c->r[A1] = rd_word(c, frame.rolling) + 1;
-    wr_word(c, frame.rolling, c->r[A1]);
+    c->r[A1] = read_frame_word(c, FrameWord::rolling) + 1;
+    write_frame_word(c, FrameWord::rolling, c->r[A1]);
     c->r[A8] = hw::DPYCTL;
     const auto mode = c->r[A7] = gsp_sext(c->io[8], 16);
     c->io[8] = hw::NIL | hw::DXV | hw::SRT | 16u;
@@ -338,8 +362,7 @@ bool register_frame_interrupt(const SymbolLookup &sym, std::string &error)
     if (!bind_display_dma(s)) return false;
     switches = {s("GAMSTATE"), s("_dipswitch_addr"), s("_coin_addr"), s("_switch_addr"), s("_switch2_addr"),
                 s("swtemp1"), s("swtemp2"), s("swstack_p"), s("swstackbot")};
-    frame = {s("ROLLING_COUNT"), s("dirqdraw"), s("dirqtimer"), s("dirqcnt"), s("dpageflip"), s("dpage"), s("IRQSKYE"),
-             s("__blk44#dqwait"), s("switch_stack"), s("MAIN::DIRQ.after_switch_stack"),
+    frame = {s("__blk44#dqwait"), s("switch_stack"), s("MAIN::DIRQ.after_switch_stack"),
              s("_clk_rd"), s("_tseconds"), s("_aquire_time"), s("_get_time"),
              s("_AlarmClock"), s("FSWITCH"), s("switches_cur"), s("switches_old"), s("switches_down"), s("switches_up"),
              s("C_FLAGS"), s("C_FRAC"), s("COINCNTR"), s("_coin_counter_addr"), s("_watchdog_addr"), s("dma_bog"), s("init_prog")};

@@ -1,5 +1,6 @@
 // DCSSOUND.ASM advances three announcer timers and the four independent tune channels each tick.
 #include "game/sound_tick.h"
+#include "game/audio_state.h"
 #include "game/sound_channels.h"
 #include "game/sound_port.h"
 #include <array>
@@ -9,7 +10,7 @@ namespace wwf::game {
 namespace {
 enum TuneCommand { Send, SetPriority, End, Sleep, Alternate, TuneCommandCount };
 struct {
-    std::array<uint32_t, 3> announcers;
+    std::array<uint32_t, wwf::audio::Commentary::speaker_count> announcers;
     SoundChannels channels;
     std::array<uint32_t, TuneCommandCount> handlers;
     uint32_t commands, sound;
@@ -32,10 +33,12 @@ std::optional<uint32_t> tick_timer(gsp_t *c, uint32_t remaining, native::Probe &
     return remaining;
 }
 
-void count_down(gsp_t *c, uint32_t address, native::Probe &probe)
+void count_down_speaker(gsp_t *c, unsigned index)
 {
-    if (const auto remaining = tick_timer(c, rd_word(c, address), probe))
-        gsp_st(c, address, 0, *remaining);
+    constexpr auto duration = &wwf::audio::Commentary::Speaker::duration;
+    const auto address = audio.announcers[index];
+    if (const auto remaining = tick_timer(c, read_speaker_word(c, index, address, duration), announcer))
+        write_speaker_word(c, index, address, duration, *remaining);
 }
 
 bool count_down_channel(gsp_t *c, unsigned index)
@@ -130,7 +133,7 @@ int run_legacy_tune(gsp_t *c)
 
 bool advance_sound_tick(gsp_t *c)
 {
-    for (auto duration : audio.announcers) count_down(c, duration, announcer);
+    for (unsigned index = 0; index < audio.announcers.size(); ++index) count_down_speaker(c, index);
     for (unsigned index = 0; index < audio.channels.size(); ++index) {
         if (!count_down_channel(c, index)) continue;
         const auto raw = audio.channels.read(c, index, ChannelField::script, c->fs[1]);

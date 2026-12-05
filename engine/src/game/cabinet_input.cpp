@@ -1,6 +1,7 @@
 // WRESTLE.ASM switch queue and player start buttons, AUDIT.ASM coin drop timer.
 #include "game/lifebar.h"
 #include "game/cabinet_input.h"
+#include "game/audio_state.h"
 #include "game/cmos.h"
 #include "game/lockup.h"
 #include "game/sound_effects.h"
@@ -76,7 +77,7 @@ int check_coin(gsp_t *c)
     if (timer && timer < 128) return wait_for_coin(c);
     if (!call(c, coin.slam)) return 1;
     if (!c->z) return die(c, cabinet.suicide);
-    wr_word(c, coin.sound_enable, 0);
+    write_audio_word(c, coin.sound_enable, &audio::Commentary::suppressed, 0);
     if (!call(c, coin.sound)) return 1;
     wr_word(c, coin.fraction, 120);
     if (!call(c, coin.audit, {{A0, c->r[A11]}}) || !count_coin(c)) return 1;

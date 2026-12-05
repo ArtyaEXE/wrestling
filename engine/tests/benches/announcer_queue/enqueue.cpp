@@ -2,13 +2,62 @@
 #include "game/announcer_queue.h"
 #include "xlat/eq.h"
 
+namespace {
+using namespace wwf;
+using namespace game;
+
+int check_direct_queue(machine::Machine &reference, machine::Machine &candidate)
+{
+    const auto first = reference.symbol("ANNOUNCE_QUEUE");
+    const auto next = reference.symbol("NEXT_ANN_QUEUE"), current = reference.symbol("CURRENT_ANN_QUEUE");
+    const auto entry = reference.symbol("ADD_VOICE");
+    const auto limit = (reference.symbol("triple_end") - reference.symbol("triple_sndtab")) / 32;
+    const auto base = candidate.cpu.audio_ram_base;
+    auto raw = candidate.ram.begin() + (base - machine::kRamBase) / 8;
+    std::fill_n(raw, audio::GameplayAudio::bytes, uint8_t{0x9b});
+    unsigned cases = 0;
+    for (unsigned slot : {0u, 17u, 39u}) {
+        for (auto *m : {&reference, &candidate}) {
+            gsp_ram = m->ram.data();
+            wr_long(&m->cpu, next, first + slot * 16);
+            wr_long(&m->cpu, current, first + slot * 16);
+        }
+        for (unsigned i = 0; i < audio::Commentary::clip_count + 6; ++i) {
+            const auto clip = i % 6 == 0 ? ~0u : (i % 6 == 1 ? limit + 1 : i * 13);
+            auto &old = reference.cpu;
+            gsp_ram = reference.ram.data();
+            gsp_native_clear();
+            gsp_set_st(&old, 0x30); old.r[SP] = eq::sys::STCKST; old.r[A0] = clip;
+            if (!call(&old, entry)) return 2;
+            const auto expected_tail = rd_long(&old, next);
+            gsp_ram = candidate.ram.data();
+            auto &cpp = candidate.cpu;
+            gsp_set_st(&cpp, 0x30); cpp.r[SP] = eq::sys::STCKST;
+            cpp.running_slice = GSP_DIRECT_TASK;
+            if (!enqueue_voice_clip(&cpp, clip) || voice_queue_positions(&cpp).tail != expected_tail ||
+                !machine_comparison::same(reference, candidate, 256, ~0u, 0)) {
+                std::fprintf(stderr, "Direct voice enqueue differs at starting slot %u step %u\n", slot, i);
+                return 1;
+            }
+            ++cases;
+        }
+    }
+    if (!std::all_of(raw, raw + audio::GameplayAudio::bytes, [](uint8_t byte) { return byte == 0x9b; })) {
+        std::fputs("Direct voice enqueue wrote historical RAM\n", stderr);
+        return 1;
+    }
+    std::printf("%u direct requests matched through queue wrap and rejected clips with separate C++ state\n", cases);
+    return 0;
+}
+}
+
 int check_enqueue()
 {
     using namespace wwf;
     using namespace game;
     machine::Machine a, b;
     std::string error;
-    if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    if (!a.init("../../xlat", error) || !b.init("../../xlat", error) || !b.bind_gameplay_audio(error)) return 2;
     const auto first = a.symbol("ANNOUNCE_QUEUE"), end = a.symbol("EOF_ANNOUNCE_QUEUE");
     const auto table = a.symbol("triple_sndtab"), limit = (a.symbol("triple_end") - table) / 32;
     const unsigned clips[] = {0, 0xdf, 0xe0, (a.symbol("vince_end") - table) / 32,
@@ -55,5 +104,5 @@ int check_enqueue()
     for (unsigned seed = 0; seed < 80; ++seed) for (unsigned flags = 0; flags < 8; ++flags)
         if (int result = compare("MAYBE_BOUNCE_ROPE", 0, flags, seed, true)) return result;
     std::printf("%u voice queue requests matched, %u rope announcements queued, %u skipped\n", cases, rope_adds, rope_skips);
-    return rope_adds && rope_skips ? 0 : 2;
+    return rope_adds && rope_skips ? check_direct_queue(a, b) : 2;
 }

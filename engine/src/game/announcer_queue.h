@@ -20,6 +20,8 @@ enum class RopeComment { climb, jump };
 void bind_rope_commentary(const Symbols &s);
 bool request_rope_comment(gsp_t *c, uint32_t wrestler, RopeComment action);
 void bind_voice_queue(const Symbols &s);
+struct VoiceQueuePositions { uint32_t tail, head; };
+VoiceQueuePositions voice_queue_positions(gsp_t *c, bool use_field_width = false);
 void bind_round_commentary(const Symbols &s);
 bool announce_match_result(gsp_t *c);
 void bind_next_round_voice(const Symbols &s);

@@ -97,20 +97,20 @@ for label, operands in {
 # reopens its proof until checked. The slot sequence is re-read from the linked
 # assembly each time, and legacy fallbacks remain visible in the C++ AST.
 REVIEWED_SOURCES = {
-    'game/attract_screens.cpp': '518cbc6512d37bd033b72b767a90eb9c06fcc6c8b7327484e99d88e6c2496e69',
+    'game/attract_screens.cpp': 'af6bfee9296779326a991fb60b49423b1dc4ad0786928bb01e09035baecd824a',
     'game/dirq.cpp': 'e78b9fbe67e6813b6e8de0a25eed3827b9b96adb75acde2ad748fa5560f6224a',
     'game/display.cpp': '45cf2201581fcb5380092ed8c4b04dc1e35a5dc42355f1b53288b2839547ab55',
     'game/lockup.cpp': 'b3b671e3c3302ea950ab5ec28d61ce9bb24b4a6526900c983f3a78b19e7388f3',
-    'machine/machine.cpp': '04a581e67066f29cddfc8243d86f7eeb60ff951810e9511ecaf8a6c506a261d1',
-    'machine/cpu.cpp': 'c50ffbdce25a6b0bb7be4c873fcac0a489f86feecd1cf1bbc430fb4b7d7005e5',
+    'machine/machine.cpp': '6f0a4d7a7cdab52b6e82706ef0532d2c242594da6e0946743feff069406afc56',
+    'machine/cpu.cpp': 'b401549da2715f35de246b1d7f95fbeab88bb911ee85a9c145a68f5a68d2a8bb',
     STANDALONE: 'cbd101ef55c4cc15634630ec5cca3d28b976588fd7b6c1739e3f2da1537aecc7',
     'game/background.cpp': '0df62bd27de0e35ead117a8fd09c34814234a13584c6e2d7b476a15c93eea843',
     'game/crowd_animation.cpp': '66baf868cca4d5ad2326911151d5c0d73a97c5ac972d8bf5159c757d05ac2bf2',
     'machine/player_arena_effects.cpp': '263ac55f16431bfeb492eb9bc7aae4021c9793d9a89613e96a89ad94698b8f59',
     'game/walk.cpp': '75ecc5cdc896e530ca441496e4dfa28840eae51a17d9330a0350d55ebec24684',
-    'game/cabinet_input.cpp': 'a81316f14ab7baf2ff0067919be2cb8798b5714bee53332f382b8d1e97396c36',
+    'game/cabinet_input.cpp': '28cc95c40ed2a77e3964537b01c14dfd022efe45a01ce6bbd26d38fde9ea43b2',
     'game/particle_animation.cpp': 'ea9e646f27308eb1c83b7f60d01a49fe6fcc4f1920afdddd1a227cc84132765a',
-    'game/sound_tick.cpp': '008ab2387aa875c83cf84a92a9eb745357e6d22c50435f61de3167b1228e11f2',
+    'game/sound_tick.cpp': 'd76c555f41429ba7b11f707f40a59f6e21004b19ae438fbab0806d7da653264a',
     'game/crowd_tracks.cpp': '2245658aa05f0e01462f272e46cc8ac3604d275ee9e77240d9f191927e30111b',
 }
 

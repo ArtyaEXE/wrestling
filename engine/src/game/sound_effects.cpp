@@ -1,5 +1,6 @@
 // DCSSOUND.ASM allocates a track for a sound effect or replaces the first track with the lowest priority.
 #include "game/sound_effects.h"
+#include "game/audio_state.h"
 #include "game/animation_motion.h"
 #include "game/lockup.h"
 #include "game/match_sound_data.h"
@@ -190,7 +191,7 @@ bool play_effect(gsp_t *c, uint32_t request, uint32_t diagnostic, LeapHeight *le
         }
     }
     // B3 is the original's visible sound-disable word.
-    r[B0 + 3] = rd_word(c, effects.suppressed);
+    r[B0 + 3] = read_audio_word(c, effects.suppressed, &audio::Commentary::suppressed);
     set_result_flags(c, r[B0 + 3]);
     EffectAllocation allocation;
     if (r[B0 + 3]) {

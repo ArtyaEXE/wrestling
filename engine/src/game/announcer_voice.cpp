@@ -1,6 +1,7 @@
 // DCSSOUND.ASM chooses the announcer for a clip and lets a new line interrupt the same speaker.
 #include "game/sound_effects.h"
 #include "game/announcer_voice.h"
+#include "game/audio_state.h"
 #include "game/sound_catalog.h"
 #include "game/sound_channels.h"
 #include "game/sound_port.h"
@@ -10,7 +11,8 @@
 
 namespace wwf::game {
 namespace {
-struct Speaker { uint32_t channel, duration; };
+struct Speaker { size_t index; uint32_t channel, duration; };
+using SpeakerField = audio::Commentary::Speaker;
 struct SpeakerState { Speaker speaker; uint32_t remaining; };
 struct {
     uint32_t legacy_catalog;
@@ -53,7 +55,7 @@ std::optional<SpeakerState> active_speaker(gsp_t *c, uint32_t clip)
         reject_clip(c, r[A1], clip);
         return std::nullopt;
     }
-    const auto remaining = rd_word(c, speaker->duration);
+    const auto remaining = read_speaker_word(c, speaker->index, speaker->duration, &SpeakerField::duration);
     r[A1] = speaker->channel;
     r[A2] = speaker->duration;
     r[A14] = remaining;
@@ -71,7 +73,7 @@ bool replace_voice(gsp_t *c, uint32_t clip, Speaker speaker, uint32_t &queue_tic
     r[A3] = duration;
     r[A4] = priority;
     r[A5] = first_channel;
-    const auto track = rd_word(c, speaker.channel);
+    const auto track = read_speaker_word(c, speaker.index, speaker.channel, &SpeakerField::channel);
     if (track < 1 || track > voices.tracks.size()) {
         native::hit(bad_track);
         gsp_sub(c, track - 3, 1, 0); // Last of the four channel comparisons.
@@ -84,7 +86,7 @@ bool replace_voice(gsp_t *c, uint32_t clip, Speaker speaker, uint32_t &queue_tic
     const auto command = first_channel + track - 1;
     voices.tracks.write(c, track - 1, ChannelField::priority, c->fs[0], priority);
     voices.tracks.write(c, track - 1, ChannelField::duration, c->fs[0], duration);
-    gsp_st(c, speaker.duration, 0, duration);
+    write_speaker_word(c, speaker.index, speaker.duration, &SpeakerField::duration, duration);
     queue_ticks = duration;
     r[A0] = queue_ticks;
     r[A5] = command;
@@ -113,12 +115,13 @@ bool play_announcer_voice(gsp_t *c, uint32_t request, uint32_t *queue_ticks)
             SoundEffectPlayback playback;
             if (!call_sound_effect(c, request, playback)) return false;
             const auto packed = (playback.channel << 16) | playback.duration;
-            gsp_st(c, speaker->speaker.duration, 0, packed);
+            const auto &selected = speaker->speaker;
+            write_speaker_word(c, selected.index, selected.duration, &SpeakerField::duration, packed);
             set_result_flags(c, packed);
             ticks = playback.duration;
             r[A0] = ticks;
             r[A14] = gsp_sra(c, packed, 16);
-            gsp_st(c, speaker->speaker.channel, 0, playback.channel);
+            write_speaker_word(c, selected.index, selected.channel, &SpeakerField::channel, playback.channel);
         }
         r[SP] += saved_bits;
     }
@@ -142,8 +145,8 @@ bool call_announcer_voice(gsp_t *c, uint32_t request, uint32_t &queue_ticks)
 void bind_announcer_voice(const Symbols &s)
 {
     bind_sound_effects(s);
-    voices = {s("triple_sndtab"), {s("vincechan"), s("vincedur")},
-              {s("randychan"), s("randydur")}, {s("howardchan"), s("howarddur")}, bind_sound_channels(s)};
+    voices = {s("triple_sndtab"), {0, s("vincechan"), s("vincedur")}, {1, s("randychan"), s("randydur")},
+              {2, s("howardchan"), s("howarddur")}, bind_sound_channels(s)};
 }
 
 bool register_announcer_voice(const SymbolLookup &sym, std::string &error)

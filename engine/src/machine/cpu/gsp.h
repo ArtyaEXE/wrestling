@@ -57,7 +57,7 @@ typedef struct gsp {
 
     uint16_t io[32];          /* the CPU's I/O registers, 0xC0000000 + 16 * i */
     struct gsp_hw *hw;        /* the machine */
-    uint32_t sound_channel_base; /* old RAM address of the C++ channel state, or zero */
+    uint32_t audio_ram_base; /* old RAM address of the C++ audio state, or zero */
 
     uint32_t hist[64];        /* the last dispatch targets */
     unsigned hist_pos;
@@ -79,18 +79,18 @@ uint32_t gsp_trap_target(gsp_t *c, int number);
 extern uint8_t *gsp_ram;
 #define GSP_RAM_BASE 0x01000000u
 #define GSP_RAM_BITS 0x00400000u
-#define GSP_SOUND_CHANNEL_BITS 320u
+#define GSP_GAMEPLAY_AUDIO_BITS 1264u
 
-static inline int gsp_overlaps_sound_channels(const gsp_t *c, uint32_t addr, int bits)
+static inline int gsp_overlaps_gameplay_audio(const gsp_t *c, uint32_t addr, int bits)
 {
-    return c->sound_channel_base && addr + (uint32_t)bits - 1u - c->sound_channel_base <
-        GSP_SOUND_CHANNEL_BITS + (uint32_t)bits - 1u;
+    return c->audio_ram_base && addr + (uint32_t)bits - 1u - c->audio_ram_base <
+        GSP_GAMEPLAY_AUDIO_BITS + (uint32_t)bits - 1u;
 }
 
 /* A 32-bit field can start up to 31 bits before the first channel. */
 static inline int gsp_plain_ram(const gsp_t *c, uint32_t addr)
 {
-    return addr + 31u - c->sound_channel_base >= GSP_SOUND_CHANNEL_BITS + 31u;
+    return addr + 31u - c->audio_ram_base >= GSP_GAMEPLAY_AUDIO_BITS + 31u;
 }
 
 static inline uint32_t gsp_rd(gsp_t *c, uint32_t addr, int bits)

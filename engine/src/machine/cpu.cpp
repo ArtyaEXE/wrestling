@@ -60,14 +60,14 @@ int gsp_native_count;
 void gsp_reset(gsp_t *c)
 {
     gsp_hw *hw = c->hw;
-    const auto sound_channel_base = c->sound_channel_base;
+    const auto audio_ram_base = c->audio_ram_base;
     auto *trace = c->trace;
     void *trace_user = c->trace_user;
     auto *profile = c->block_profile;
     auto *call_profile = c->call_profile;
     std::memset(c, 0, sizeof *c);
     c->hw = hw;
-    c->sound_channel_base = sound_channel_base;
+    c->audio_ram_base = audio_ram_base;
     c->trace = trace;
     c->trace_user = trace_user;
     c->block_profile = profile;

@@ -1,5 +1,6 @@
 // UTIL.ASM: WIPEOUT runs across two changes of dirqtimer. dirq_wait services the normal frame boundary.
 #include "game/match_setup.h"
+#include "game/audio_state.h"
 #include "game/match_flow.h"
 #include "game/palette.h"
 #include "game/screen_wipe.h"
@@ -17,8 +18,8 @@ native::Probe restored_queue("frame: restored process queue during screen wait")
 struct Return { uint32_t pc, entry; gsp_native_fn fn; };
 std::array<Return,static_cast<unsigned>(WipeCaller::count)> callers{};
 struct {
-    uint32_t first, last, timer, wait, clear_bits, flip, page, speed, sound, sky, syscopy;
-    std::array<uint32_t,7> clear;
+    uint32_t first, last, timer, wait, clear_bits, flip, page, speed, sound, sky, syscopy, endless;
+    std::array<uint32_t,6> clear;
 } wipe;
 struct { uint32_t start, parent, pregame, pregame_parent, clear_return; } match_wipe;
 
@@ -39,11 +40,12 @@ int wait_for_legacy_display(gsp_t *c, uint32_t return_pc)
 bool clear_world(gsp_t *c)
 {
     for (auto address : wipe.clear) wr_word(c, address, 0);
+    write_audio_word(c, wipe.endless, &audio::Commentary::looping_channel, 0);
     wr_word(c, wipe.speed, eq::display::OWSPD);
     if (!call_cpp<remove_masked_processes>(c, {{A0, 0}, {A1, 0}})) return false;
     { Frame frame(c); clear_background_bits(c, wipe.clear_bits); }
     disable_page_flip(c, wipe.flip, wipe.page);
-    wr_word(c, wipe.sound, 0);
+    write_audio_word(c, wipe.sound, &audio::Commentary::suppressed, 0);
     wr_word(c, wipe.sky, 0);
     const auto enabled = c->st_rest & GSP_ST_IE;
     c->st_rest &= ~GSP_ST_IE;
@@ -100,8 +102,8 @@ void bind_wipe(const Symbols &s)
     bind_process_lists(s);
     wipe = {s("UTIL::WIPEOUT.after_dirq_wait"), s("UTIL::WIPEOUT2.after_dirq_wait"), s("dirqtimer"), s("dirqwlp"),
             s("BAKBITS"), s("dpageflip"), s("dpage"), s("WSPEED"),
-            s("SOUNDSUP"), s("IRQSKYE"), s("SYSCOPY"),
-            {s("gndstat"), s("dtype"), s("are_we_waiting_f"), s("IGNORE_CHAR_WIDTH"), s("ENDLESS_SOUND"),
+            s("SOUNDSUP"), s("IRQSKYE"), s("SYSCOPY"), s("ENDLESS_SOUND"),
+            {s("gndstat"), s("dtype"), s("are_we_waiting_f"), s("IGNORE_CHAR_WIDTH"),
              s("debris_count"), s("WFLG")}};
 }
 } // namespace

@@ -1,5 +1,6 @@
 // DCSSOUND.ASM sends a sound call as two bytes, waiting for the board after each byte.
 #include "game/sound_port.h"
+#include "game/audio_state.h"
 #include "game/sound_channels.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -20,7 +21,7 @@ uint32_t channel_address(const SoundChannel &channel, ChannelField field)
 
 bool use_channel_state(const gsp_t *c, ChannelField field, unsigned width)
 {
-    return c->sound_channel_base && width == (field == ChannelField::script ? 32u : 16u);
+    return c->audio_ram_base && width == (field == ChannelField::script ? 32u : 16u);
 }
 
 struct { uint32_t muted, output, status, reset, first_channel, channels_end; } port;
@@ -45,13 +46,18 @@ bool send_direct(gsp_t *c, uint32_t command)
 
 uint32_t SoundChannels::read(gsp_t *c, size_t index, ChannelField field, unsigned width) const
 {
-    if (use_channel_state(c, field, width)) return machine::machine_of(c)->sound_channels.read(index, field);
+    if (use_channel_state(c, field, width)) return machine::machine_of(c)->gameplay_audio.channels.read(index, field);
     return gsp_rd(c, channel_address((*this)[index], field), width);
+}
+
+audio::Commentary *commentary_state(gsp_t *c)
+{
+    return c->audio_ram_base ? &machine::machine_of(c)->gameplay_audio.commentary : nullptr;
 }
 
 void SoundChannels::write(gsp_t *c, size_t index, ChannelField field, unsigned width, uint32_t value) const
 {
-    if (use_channel_state(c, field, width)) machine::machine_of(c)->sound_channels.write(index, field, value);
+    if (use_channel_state(c, field, width)) machine::machine_of(c)->gameplay_audio.channels.write(index, field, value);
     else gsp_wr(c, channel_address((*this)[index], field), width, value);
 }
 
@@ -103,7 +109,7 @@ bool send_sound_word(gsp_t *c, uint32_t command)
     const uint32_t saved[] = {r[A0], r[A1], r[A2], command, r[A4]};
     constexpr uint32_t save_bits = (A4 - A0 + 1) * 32;
     r[SP] -= save_bits;
-    r[A0]=rd_word(c,port.muted);
+    r[A0] = read_audio_word(c, port.muted, &audio::Commentary::suppressed);
     if (r[A0]) {
         native::hit(suppressed);
         set_result_flags(c,r[A0]);
@@ -143,7 +149,7 @@ bool silence_demo_sound(gsp_t *c)
     const auto a0 = c->r[A0], a1 = c->r[A1];
     c->r[SP] -= 2 * 32;
     if (!call_sound_word(c, 0)) return false;
-    if (c->sound_channel_base) machine::machine_of(c)->sound_channels.clear_for_attract();
+    if (c->audio_ram_base) machine::machine_of(c)->gameplay_audio.channels.clear_for_attract();
     else for (uint32_t slot = port.first_channel; slot < port.channels_end; slot += 16)
         wr_word(c, slot, 0);
     gsp_sub(c, port.channels_end, port.channels_end, 0); // Final CMPI in clear_sound_ram.

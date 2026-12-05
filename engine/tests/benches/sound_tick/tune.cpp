@@ -26,7 +26,7 @@ int check_channel_state(machine::Machine &reference, machine::Machine &candidate
 {
     const auto base = reference.symbol("chan1ram");
     const auto start = (base - machine::kRamBase) / 8;
-    constexpr auto bytes = audio::Channels::bytes;
+    constexpr auto bytes = audio::GameplayAudio::bytes;
     const auto end = base + bytes * 8;
     std::fill_n(candidate.ram.begin() + start, bytes, uint8_t{0x5a});
     unsigned fields = 0;
@@ -58,7 +58,7 @@ int check_channel_state(machine::Machine &reference, machine::Machine &candidate
         if (!source->save_state(path)) return 2;
         for (bool cpp : {false, true}) {
             machine::Machine replay;
-            if (!replay.init("../../xlat", error) || (cpp && !replay.bind_sound_channel_state(error)) ||
+            if (!replay.init("../../xlat", error) || (cpp && !replay.bind_gameplay_audio(error)) ||
                 !replay.load_state(path)) return 2;
             if (!machine_comparison::same(reference, replay)) {
                 std::fputs("Sound channel snapshot projection differs\n", stderr);
@@ -105,7 +105,7 @@ int check_tune()
     machine::Machine a, b;
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
-    if (!b.bind_sound_channel_state(error)) return 2;
+    if (!b.bind_gameplay_audio(error)) return 2;
     if (const int rc = check_channel_state(a, b)) return rc;
     const auto table = b.symbol("tune_commands");
     if (!sound_bench::erase_sound_table(b, table, table + 5 * 32)) return 2;
@@ -202,7 +202,7 @@ int check_tune()
             wr_word(&c, m->symbol("chan1ram") + 8 * i, 0x6200 + i);
         if (!(m == &b ? silence_demo_sound(&c) : call(&c, m->symbol("nosounds")))) return 2;
     }
-    if (!machine_comparison::same(a, b) || b.sound_channels.read(3, audio::ChannelField::sound) != 0x6226u) {
+    if (!machine_comparison::same(a, b) || b.gameplay_audio.channels.read(3, audio::ChannelField::sound) != 0x6226u) {
         std::fputs("Attract sound clear differs\n", stderr);
         return 1;
     }

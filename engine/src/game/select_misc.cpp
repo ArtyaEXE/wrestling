@@ -23,7 +23,7 @@ namespace P = eq::plyr;
 
 struct {
     uint32_t match_time, end_time, start_time, timers, speech, winners, congrats, prcslp, sucide,
-        next_queue, current_queue, which_speech, howard_wake, name_wake[3], positions, pictures, rr_loss,
+        which_speech, howard_wake, name_wake[3], positions, pictures, rr_loss,
         pstatus, gamstate, after_wipeout, generic, after_generic, objid, lines[2],
         words[2], over_wake[2], fade, fraction, attract;
 } a;
@@ -159,9 +159,10 @@ int name_check(gsp_t *c)
     auto &r = c->r;
     r[A0] = rd_word(c, a.speech);
     if (r[A0]) return name_wait(c);
-    r[A1] = ld(c, a.next_queue);
-    r[A2] = ld(c, a.current_queue);
-    if (r[A1] != r[A2]) {
+    const auto [tail, head] = voice_queue_positions(c, true);
+    r[A1] = tail;
+    r[A2] = head;
+    if (tail != head) {
         native::hit(name_queue);
         return die(c, a.sucide);
     }
@@ -337,8 +338,6 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
     bind_voice_queue(s);
     a.prcslp = s("PRCSLP");
     a.sucide = s("SUCIDE");
-    a.next_queue = s("NEXT_ANN_QUEUE");
-    a.current_queue = s("CURRENT_ANN_QUEUE");
     a.which_speech = s("WHICH_SPEECH");
     a.howard_wake = s("SELECT::NOT_LAST_MATCH.wake");
     a.name_wake[0] = s("SELECT::call_wrestler_name.wake");

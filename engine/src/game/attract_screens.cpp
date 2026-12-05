@@ -2,6 +2,7 @@
 // demo, the sports logo, the lava title, the general tips. Each screen is a JSRP'd process routine: the original's
 // calls that wait (WIPEOUT, other screens, wait_on_butn) come back at named returns (xgen guest_call_returns).
 #include "game/button_wait.h"
+#include "game/audio_state.h"
 #include "game/high_scores.h"
 #include "game/screen_wipe.h"
 #include "game/text_render.h"
@@ -378,7 +379,7 @@ int after_aama(gsp_t *c)
 {
     c->r[A0] = 0;
     wr_word(c, a.loops, 0);
-    wr_word(c, a.soundsup, 0);
+    write_audio_word(c, a.soundsup, &audio::Commentary::suppressed, 0);
     return loop_top(c);
 }
 
@@ -479,7 +480,7 @@ bool sounds_check(gsp_t *c)
     }
     native::hit(sounds_off);
     r[A0] = 2;
-    wr_word(c, a.soundsup, 2);
+    write_audio_word(c, a.soundsup, &audio::Commentary::suppressed, 2);
     return true;
 }
 

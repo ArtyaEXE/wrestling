@@ -582,7 +582,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     Impl &impl = *impl_;
     machine::Machine &m = impl.m;
     if (!m.init(cfg.prog_dir, error)) return false;
-    if (cfg.natives && !m.bind_sound_channel_state(error)) return false;
+    if (cfg.natives && !m.bind_gameplay_audio(error)) return false;
     if (!impl.images.load(cfg.gen_dir, cfg.img_dir, error)) return false;
     impl.ready = true;
     impl.cmos_path = cfg.cmos_path;

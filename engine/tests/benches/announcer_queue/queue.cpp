@@ -152,7 +152,7 @@ int check_queue()
     machine::Machine a, b;
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
-    if (!b.bind_sound_channel_state(error)) return 2;
+    if (!b.bind_gameplay_audio(error)) return 2;
     const auto first = a.symbol("ANNOUNCE_QUEUE"), end = a.symbol("EOF_ANNOUNCE_QUEUE");
     const auto process = a.symbol("ANNOUNCE_VOICE"), voice = a.symbol("DCSSOUND::NO_RESET_QUEUE2.wake");
     const auto effect = a.symbol("DCSSOUND::DO_TRIPLE_SOUND.wake");

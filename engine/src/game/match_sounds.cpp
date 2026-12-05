@@ -1,5 +1,6 @@
 // DCSSOUND.ASM: crowd calls and wrestler sound effects during a round.
 #include "game/announcer_queue.h"
+#include "game/audio_state.h"
 #include "game/mproc.h"
 #include "game/match_sound_data.h"
 #include "game/sound_effects.h"
@@ -49,7 +50,7 @@ bool endless_voice(gsp_t *c, uint32_t process, ClipTable table, uint32_t clips)
     SoundEffectPlayback playback;
     if (!call_sound_effect(c, read_clip(c, table, clips, clips + wrestler * 16), playback)) return false;
     c->r[A14] = gsp_srl(c, (playback.channel << 16) | playback.duration, 16);
-    wr_word(c, attacks.endless, playback.channel);
+    write_audio_word(c, attacks.endless, &audio::Commentary::looping_channel, playback.channel);
     return true;
 }
 

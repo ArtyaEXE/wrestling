@@ -1,4 +1,5 @@
 #include "game/button_wait.h"
+#include "game/audio_state.h"
 #include "game/cmos.h"
 #include "game/held_controls.h"
 #include "game/high_scores.h"
@@ -36,16 +37,17 @@ int delay(gsp_t *c, const ProcessLocals &locals)
 bool acknowledge_button(gsp_t *c)
 {
     native::hit(button);
-    const auto suppressed = rd_word(c, wait.suppression);
+    constexpr auto mute = &audio::Commentary::suppressed;
+    const auto suppressed = read_audio_word(c, wait.suppression, mute);
     wr_word(c, wait.saved, suppressed);
-    wr_word(c, wait.suppression, 0);
+    write_audio_word(c, wait.suppression, mute, 0);
     auto volume = cabinet_adjustment(c, eq::audit::ADJVOLUME);
     if (volume > 255) {
         native::hit(fallback);
         volume = 28;
     }
     const bool played = apply_master_volume(c, volume) && play_task_sound(c, 0xb6);
-    wr_word(c, wait.suppression, suppressed);
+    write_audio_word(c, wait.suppression, mute, suppressed);
     c->r[A0] = suppressed;
     set_result_flags(c, suppressed);
     return played;

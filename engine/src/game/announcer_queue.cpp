@@ -7,6 +7,7 @@
 #include "game/sound_port.h"
 #include "game/announcer_voice.h"
 #include "game/announcer_queue.h"
+#include "game/audio_state.h"
 #include "game/mproc.h"
 #include "game/match_sound_data.h"
 #include "game/lifebar.h"
@@ -80,6 +81,37 @@ uint32_t climb_clips, jump_clips;
 // The queue accepts the end index. The player handles it as the end of the catalog.
 constexpr auto kLastQueuedClip = sound_data::kCommandCount;
 uint32_t last_voice, last_voice_cursor, reversal_table, reversal_entry;
+using SpeechState = audio::Commentary;
+
+uint32_t read_queue_position(gsp_t *c, uint32_t address, SpeechState::Position SpeechState::*position, unsigned width)
+{
+    if (const auto *state = commentary_state(c); state && width == 32) return queue.first + (state->*position).bits;
+    const auto value = gsp_rd(c, address, width);
+    return c->fe[1] ? gsp_sext(value, width) : value;
+}
+
+void write_queue_position(gsp_t *c, uint32_t address, SpeechState::Position SpeechState::*position, unsigned width, uint32_t value)
+{
+    if (auto *state = commentary_state(c); state && width == 32) (state->*position).bits = value - queue.first;
+    else gsp_wr(c, address, width, value);
+}
+
+uint32_t read_queued_clip(gsp_t *c, uint32_t address)
+{
+    const SpeechState::Position slot{address - queue.first};
+    if (const auto *state = commentary_state(c); state && slot.in(state->clips.size()))
+        return read_audio_field(c, address, state->clips[slot.index()]);
+    return rd_word(c, address);
+}
+
+void write_queued_clip(gsp_t *c, uint32_t address, unsigned width, uint32_t clip)
+{
+    const SpeechState::Position slot{address - queue.first};
+    if (auto *state = commentary_state(c); state && width == 16 && slot.in(state->clips.size()))
+        state->clips[slot.index()] = static_cast<uint16_t>(clip);
+    else gsp_wr(c, address, width, clip);
+}
+
 struct Commentary {
     const char *event, *process, *table;
     int speaker;
@@ -140,7 +172,7 @@ EndlessStop endless_stop(gsp_t *c, uint32_t channel, uint32_t row)
 
 void clear_endless_track(gsp_t *c, uint32_t channel, const EndlessStop &target)
 {
-    if (c->sound_channel_base && channel <= endless.channels.size()) {
+    if (c->audio_ram_base && channel <= endless.channels.size()) {
         // The original long writes clear priority, duration, and the low half of the tune cursor.
         const auto index = channel - 1;
         const auto script = endless.channels.read(c, index, ChannelField::script, 32);
@@ -155,7 +187,7 @@ void clear_endless_track(gsp_t *c, uint32_t channel, const EndlessStop &target)
 
 bool clear_endless_channel(gsp_t *c, bool direct)
 {
-    const auto channel = observed(c, rd_word(c, endless.number));
+    const auto channel = observed(c, read_audio_word(c, endless.number, &SpeechState::looping_channel));
     c->r[A0] = channel;
     if (channel) {
         native::hit(stopped);
@@ -169,7 +201,7 @@ bool clear_endless_channel(gsp_t *c, bool direct)
         if (!(direct ? send_sound_word(c, command) : call_sound_word(c, command))) return false;
         c->r[A3] = 0;
         c->z = 1;
-        wr_word(c, endless.number, 0);
+        write_audio_word(c, endless.number, &SpeechState::looping_channel, 0);
     } else {
         native::hit(quiet);
     }
@@ -209,7 +241,7 @@ bool stop_move_sound(gsp_t *c)
 {
     if (c->running_slice != GSP_DIRECT_TASK) return call_cpp<stop_endless_sound>(c);
 
-    const auto active_channel = rd_word(c, endless.number);
+    const auto active_channel = read_audio_word(c, endless.number, &SpeechState::looping_channel);
     if (!active_channel) {
         native::hit(quiet);
         return true;
@@ -220,7 +252,7 @@ bool stop_move_sound(gsp_t *c)
     const auto saved_a3 = c->r[A3];
     if (!send_sound_word(c, target.command)) return false;
     c->r[A3] = saved_a3;
-    wr_word(c, endless.number, 0);
+    write_audio_word(c, endless.number, &SpeechState::looping_channel, 0);
     return true;
 }
 
@@ -277,22 +309,22 @@ int poll_next_tick(gsp_t *c)
 
 int announce(gsp_t *c)
 {
-    const auto tail = rd_long(c, queue.write), head = rd_long(c, queue.read);
+    const auto [tail, head] = voice_queue_positions(c, true);
     c->r[A1] = tail;
     c->r[A2] = head;
     if (!gsp_sub(c, head, tail, 0)) {
         native::hit(idle);
         return poll_next_tick(c);
     }
-    const auto clip = rd_word(c, head);
-    auto next = head + 16;
+    const auto clip = read_queued_clip(c, head);
+    auto next = head + c->fs[0];
     c->r[A0] = clip;
     if (!gsp_sub(c, next, queue.end, 0)) {
         native::hit(wrapped);
         next = queue.first;
     }
     c->r[A2] = next;
-    wr_long(c, queue.read, next);
+    write_queue_position(c, queue.read, &SpeechState::head, c->fs[1], next);
     if (static_cast<int32_t>(clip) < 0) {
         native::hit(skip);
         return poll_next_tick(c);
@@ -371,12 +403,25 @@ void bind_voice_queue(const Symbols &s)
     bind_random(s);
 }
 
+VoiceQueuePositions voice_queue_positions(gsp_t *c, bool use_field_width)
+{
+    const auto width = use_field_width ? c->fs[1] : 32;
+    return {read_queue_position(c, queue.write, &SpeechState::tail, width),
+            read_queue_position(c, queue.read, &SpeechState::head, width)};
+}
+
 void clear_speech_history(gsp_t *c)
 {
-    c->r[A1] = last_voice;
-    wr_long(c, last_voice_cursor, last_voice);
+    c->r[A1] = observed(c, last_voice);
     c->r[A0] = 0;
     c->z = 1;
+    if (auto *state = commentary_state(c); state && c->fs[1] == 32) {
+        state->last_phrase = {};
+        state->history.fill(0);
+        c->r[A1] += static_cast<uint32_t>(state->history.size() * 16);
+        return;
+    }
+    gsp_st(c, last_voice_cursor, 1, last_voice);
     for (unsigned i = 0; i < 2; ++i) {
         gsp_st(c, c->r[A1], 1, 0);
         c->r[A1] += c->fs[1];
@@ -386,8 +431,8 @@ void clear_speech_history(gsp_t *c)
 void reset_voice_queue(gsp_t *c)
 {
     c->r[A1] = observed(c, queue.first);
-    wr_long(c, queue.write, queue.first);
-    wr_long(c, queue.read, queue.first);
+    write_queue_position(c, queue.write, &SpeechState::tail, c->fs[1], queue.first);
+    write_queue_position(c, queue.read, &SpeechState::head, c->fs[1], queue.first);
 }
 
 bool add_voice(gsp_t *c)
@@ -395,17 +440,17 @@ bool add_voice(gsp_t *c)
     auto &r = c->r;
     r[SP] -= c->fs[1];
     gsp_st(c, r[SP], 1, r[A1]);
-    r[A1] = gsp_ld(c, queue.write, 1);
+    r[A1] = read_queue_position(c, queue.write, &SpeechState::tail, c->fs[1]);
     gsp_sub(c, r[A0], kLastQueuedClip, 0);
     const bool valid = static_cast<int32_t>(r[A0]) >= 0 && r[A0] <= kLastQueuedClip;
     if (valid) {
-        gsp_st(c, r[A1], 0, r[A0]);
+        write_queued_clip(c, r[A1], c->fs[0], r[A0]);
         r[A1] += c->fs[0];
         if (!gsp_sub(c, r[A1], queue.end, 0)) {
             native::hit(final_slot);
             r[A1] = queue.first;
         }
-        gsp_st(c, queue.write, 1, r[A1]);
+        write_queue_position(c, queue.write, &SpeechState::tail, c->fs[1], r[A1]);
     } else native::hit(invalid_clip);
     r[A1] = gsp_ld(c, r[SP], 1);
     r[SP] += c->fs[1];
@@ -417,7 +462,7 @@ bool add_voice_if_silent(gsp_t *c)
 {
     auto &r = c->r;
     const auto a1 = r[A1], a2 = r[A2], clip = r[A0];
-    const auto tail = gsp_ld(c, queue.write, 1), head = gsp_ld(c, queue.read, 1);
+    const auto [tail, head] = voice_queue_positions(c, true);
     const bool ready = !gsp_sub(c, head, tail, 0) && announcer_available(c, clip);
     r[A1] = a1;
     r[A2] = a2;
@@ -435,6 +480,11 @@ bool enqueue_voice_clip(gsp_t *c, uint32_t clip)
     }
     if (clip > kLastQueuedClip || (clip & 0x80000000u)) {
         native::hit(invalid_clip);
+        return true;
+    }
+    if (auto *state = commentary_state(c); state && state->tail.in(state->clips.size())) {
+        state->clips[state->tail.index()] = static_cast<uint16_t>(clip);
+        if (state->tail.advance(state->clips.size())) native::hit(final_slot);
         return true;
     }
     const auto slot = rd_long(c, queue.write);
@@ -476,17 +526,35 @@ void pick_speech(gsp_t *c, const SpeechLayout *layout, bool remember)
 
 bool heard_recently(gsp_t *c, uint32_t clip)
 {
-    for (unsigned i = 0; i < 4; ++i)
+    if (const auto *state = commentary_state(c); state && c->fs[0] == 16) {
+        for (auto recent : state->history)
+            if ((c->fe[0] ? gsp_sext(recent, 16) : recent) == clip) return true;
+        return false;
+    }
+    for (unsigned i = 0; i < SpeechState::history_count; ++i)
         if (rd_word(c, last_voice + i * 16) == clip) return true;
     return false;
 }
 
 void remember_speech(gsp_t *c)
 {
+    if (auto *state = commentary_state(c); state && state->last_phrase.in(state->history.size())) {
+        state->last_phrase.advance(state->history.size());
+        state->history[state->last_phrase.index()] = static_cast<uint16_t>(c->r[A0]);
+        return;
+    }
     auto cursor = rd_long(c, last_voice_cursor) + 16;
     if (cursor == last_voice_cursor) cursor = last_voice;
     wr_long(c, last_voice_cursor, cursor);
     wr_word(c, cursor, c->r[A0]);
+}
+
+bool skip_repeated_speech(gsp_t *c)
+{
+    // SET_NO_MORE returns with the comparison's carry and the flags of -1.
+    c->r[A0] = observed(c, ~0u);
+    c->c = 1;
+    return true;
 }
 
 bool personal_speech(gsp_t *c)
@@ -497,13 +565,13 @@ bool personal_speech(gsp_t *c)
     const auto index = ~r[A0]; // -1 through -7 select the wrestler-specific phrase tables.
     r[A1] = speech.names[index];
     if (index == 6) {
-        r[A0] = rd_word(c, speech.repeat);
+        r[A0] = read_audio_word(c, speech.repeat, &SpeechState::repeat);
         if (!r[A0]) {
             r[A9] = 80;
             if (!create(c, eq::game::REPEAT_MODE_PID, speech.repeat_dummy)) return false;
             r[A0] = 4;
         }
-        wr_word(c, speech.repeat, --r[A0]);
+        write_audio_word(c, speech.repeat, &SpeechState::repeat, --r[A0]);
         r[A5] = r[A5] * 4 + r[A0] * 16;
         r[A1] = speech.names[6];
         r[A0] = rd_word(c, speech.repeat_exists);
@@ -518,7 +586,7 @@ bool choose_speech(gsp_t *c, const SpeechLayout *layout)
 {
     namespace S = eq::sound;
     auto &r = c->r;
-    r[A4] = rd_word(c, speech.repeat);
+    r[A4] = read_audio_word(c, speech.repeat, &SpeechState::repeat);
     const bool repeating = r[A4] != 0;
     if (repeating) {
         r[A0] = S::REPEAT_MODE;
@@ -550,14 +618,14 @@ bool choose_speech(gsp_t *c, const SpeechLayout *layout)
             pick_speech(c, find_speech(base), false);
             r[A0] = read_speech_word(c, phrases, base, r[A1]);
             r[A1] += 16;
-            if (heard_recently(c, r[A0])) return true;
+            if (heard_recently(c, r[A0])) return skip_repeated_speech(c);
             r[A4] = 0;
-            wr_word(c, speech.repeat, 0);
+            write_audio_word(c, speech.repeat, &SpeechState::repeat, 0);
         }
         const bool personal = r[A0] >= S::REPEAT_MODE && r[A0] != S::END_GAME_STUFF;
         if (personal && !call_cpp<personal_speech>(c)) return false;
         if (!heard_recently(c, r[A0])) break;
-        if (personal) return true;
+        if (personal) return skip_repeated_speech(c);
         r[A1] += r[A3] - 16;
     }
     remember_speech(c);
@@ -580,7 +648,7 @@ bool request_speech(gsp_t *c)
     const auto *layout = find_speech(r[A2]);
     const bool known_header = layout && layout->phrases != ClipTable::special_last_stuff;
     const auto reset = known_header && c->fs[0] == 16 ? layout->reset : rd_word(c, r[A2] - 80);
-    if (reset) wr_word(c, speech.repeat, 0);
+    if (reset) write_audio_word(c, speech.repeat, &SpeechState::repeat, 0);
     r[A3] = known_header ? clip_address(layout->crowd) : rd_long(c, r[A2] - 64);
     if (r[A3] && !call_cpp<play_crowd_response>(c)) return false;
     if (!choose_speech(c, layout)) return false;
@@ -819,7 +887,7 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
             return sleep(c, queue.sleep, c->r[A9], speech.repeat_wake);
         }},
         {"DCSSOUND::REPEAT_DUMMY.wake", [](gsp_t *c) {
-            wr_word(c, speech.repeat, c->r[A0] = 0);
+            write_audio_word(c, speech.repeat, &SpeechState::repeat, c->r[A0] = 0);
             wr_word(c, speech.repeat_exists, c->r[A14] = 0);
             c->z = 1;
             return die(c, crowd.die);

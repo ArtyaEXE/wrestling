@@ -21,17 +21,17 @@ inline bool same(const machine::Machine &a, const machine::Machine &b, size_t di
     const auto raw = [&](size_t first, size_t end) {
         return compare_bytes(a.ram.data() + first, b.ram.data() + first, end - first, first);
     };
-    const auto base = a.cpu.sound_channel_base ? a.cpu.sound_channel_base : b.cpu.sound_channel_base;
-    if (a.cpu.sound_channel_base && b.cpu.sound_channel_base && a.cpu.sound_channel_base != b.cpu.sound_channel_base)
+    const auto base = a.cpu.audio_ram_base ? a.cpu.audio_ram_base : b.cpu.audio_ram_base;
+    if (a.cpu.audio_ram_base && b.cpu.audio_ram_base && a.cpu.audio_ram_base != b.cpu.audio_ram_base)
         return false;
     auto range = [&](size_t first, size_t end) {
         const size_t start = (base - machine::kRamBase) / 8;
-        const size_t finish = start + audio::Channels::bytes;
+        const size_t finish = start + audio::GameplayAudio::bytes;
         if (!base || end <= start || first >= finish) return raw(first, end);
         const size_t lo = std::max(first, start), hi = std::min(end, finish);
-        const auto a_sound = a.sound_channels.image(), b_sound = b.sound_channels.image();
-        const auto *left = a.cpu.sound_channel_base ? a_sound.data() + lo - start : a.ram.data() + lo;
-        const auto *right = b.cpu.sound_channel_base ? b_sound.data() + lo - start : b.ram.data() + lo;
+        const auto a_sound = a.gameplay_audio.image(base), b_sound = b.gameplay_audio.image(base);
+        const auto *left = a.cpu.audio_ram_base ? a_sound.data() + lo - start : a.ram.data() + lo;
+        const auto *right = b.cpu.audio_ram_base ? b_sound.data() + lo - start : b.ram.data() + lo;
         return raw(first, lo) && compare_bytes(left, right, hi - lo, lo) && raw(hi, end);
     };
     for (unsigned i = 0; i < 32; ++i) if (!(ignored_registers & (1u << i)) && c.r[i] != b.cpu.r[i]) {

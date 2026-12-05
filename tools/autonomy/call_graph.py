@@ -211,12 +211,13 @@ def tree(graph, roots, reverse, depth, limit, all_links=False):
 
 
 def verify_score(graph, route, build):
-    player, reference = (build.resolve()/f'{name}.exe' for name in ('wwf_game', 'wwf_engine'))
+    build = build.resolve()
+    player, reference = (build/f'{name}.exe' for name in ('wwf_game', 'wwf_engine'))
     if digest(player) != graph['player_sha256'] or digest(reference) != graph.get('reference_sha256'):
         raise ValueError('Сборка изменилась. Пересоздайте карту перед проверкой.')
     frames = 4500
     base = ['--headless', str(frames), '--trace-game', '--cmos', '']
-    with tempfile.TemporaryDirectory(prefix='score-graph-') as cwd:
+    with tempfile.TemporaryDirectory(prefix='score-graph-', dir=build) as cwd:
         trace = str(Path(cwd)/'score.trace')
         for binary, flags in ((reference, ['--no-natives', '--trace', trace]),
                               (player, ['--compare-trace', trace])):

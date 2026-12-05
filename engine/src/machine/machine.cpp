@@ -987,6 +987,8 @@ std::pair<game::PresentationWords, unsigned> Machine::legacy_presentation_words(
     if (const auto *sparkle = std::get_if<game::SparkleTrack>(&task)) return {{sparkle->point}, 1};
     if (const auto *panel = std::get_if<game::PanelTransition>(&task))
         return {{game::legacy_panel_return(panel->exit), panel->image_task}, panel->words()};
+    if (const auto *prompt = std::get_if<game::MatchPrompt>(&task))
+        return game::legacy_match_prompt_words(*prompt);
     const bool opening = std::get<game::RoundCurtain>(task) == game::RoundCurtain::opening;
     return {{symbol(opening ? "LIFEBAR::dont_update_clock.after_open_vert_screen_line"
                             : "LIFEBAR::NO_LOWER.after_close_vert_screen_line")}, 1};

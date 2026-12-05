@@ -9,7 +9,8 @@ function(record_panel_route name frames anchor)
   if(NOT status STREQUAL "0")
     message(FATAL_ERROR "${name} reference route failed: ${err}")
   endif()
-  execute_process(COMMAND "${PROBE}" --headless ${frames} --trace-game --compare-trace "${name}.trace" --cmos "" ${ARGN}
+  execute_process(COMMAND "${PROBE}" --headless ${frames} --trace-game --compare-trace "${name}.trace"
+                  --cmos "" --watch royal_rumble ${ARGN}
                   WORKING_DIRECTORY panel_routes RESULT_VARIABLE status OUTPUT_VARIABLE log ERROR_VARIABLE err)
   if(NOT status STREQUAL "0")
     message(FATAL_ERROR "${name} standalone route failed: ${err}")
@@ -19,12 +20,20 @@ function(record_panel_route name frames anchor)
       message(FATAL_ERROR "${name}: panel route used CPU ${counter}")
     endif()
   endforeach()
+  if(name STREQUAL "rumble" AND NOT log MATCHES "watch royal_rumble frame 502 = 0x00000001")
+    message(FATAL_ERROR "The two cursors did not select Royal Rumble")
+  endif()
 endfunction()
 
 set(branch "panel transition: restored from snapshot")
+set(pregame "pregame: restored return from snapshot")
 set(solo --input 300,5,start1 --input 400,5,punch1 --input 500,4,punch1 --input 850,4,punch1)
-record_panel_route(solo 906 530 ${solo})
-set(start "--start-state;530;solo-start.state")
+record_panel_route(solo 906 430 ${solo})
+set(start "--start-state;430;solo-start.state")
+# Restore each part of the belt question and continue into the fight.
+foreach(frame 439 465 506 529)
+  check_task_snapshot(panel_routes solo.trace pregame-solo ${frame} 866 "${pregame}" 1 "${start}" ${solo})
+endforeach()
 # Close the belt prompt, open the ladder page, close its doors and open them into the match.
 check_task_snapshot(panel_routes solo.trace solo 541 560 "${branch}" 1 "${start}" ${solo})
 check_task_snapshot(panel_routes solo.trace solo 566 595 "${branch}" 1 "${start}" ${solo})
@@ -33,9 +42,18 @@ check_task_snapshot(panel_routes solo.trace solo 870 905 "${branch}" 1 "${start}
 
 set(versus --input 300,5,start1 --input 301,4,start2 --input 400,5,punch1 --input 404,5,punch2
            --input 500,4,punch1 --input 501,4,punch2)
-record_panel_route(versus 656 530 ${versus})
+record_panel_route(versus 656 430 ${versus})
+set(start "--start-state;430;versus-start.state")
 # The two-player choice goes straight to the doors.
-check_task_snapshot(panel_routes versus.trace versus 610 655 "${branch}" 1 "--start-state;530;versus-start.state" ${versus})
+check_task_snapshot(panel_routes versus.trace pregame-versus 494 655 "${pregame}" 1 "${start}" ${versus})
+check_task_snapshot(panel_routes versus.trace versus 610 655 "${branch}" 1 "${start}" ${versus})
+
+set(rumble ${versus} --input 480,5,down1 --input 480,5,down2)
+record_panel_route(rumble 700 430 ${rumble})
+set(start "--start-state;430;rumble-start.state")
+foreach(frame 494 511)
+  check_task_snapshot(panel_routes rumble.trace pregame-rumble ${frame} 655 "${pregame}" 1 "${start}" ${rumble})
+endforeach()
 
 record_panel_route(attract 6980 3985)
 set(start "--start-state;3985;attract-start.state")
@@ -44,4 +62,4 @@ check_task_snapshot(panel_routes attract.trace attract 4080 4150 "${branch}" 1 "
 check_task_snapshot(panel_routes attract.trace attract 6907 6936 "${branch}" 1 "${start}")
 check_task_snapshot(panel_routes attract.trace attract 6949 6979 "${branch}" 1 "${start}")
 
-message(STATUS "Eight active panel routes matched in all four FWM3 save/load combinations")
+message(STATUS "Eight panel transitions and seven pregame checkpoints matched in all four FWM3 save/load combinations")

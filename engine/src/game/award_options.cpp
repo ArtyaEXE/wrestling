@@ -91,9 +91,9 @@ int resume_bars(gsp_t *c)
         if (slot->presentation) return invalid_presentation(c);
         const auto words = read_presentation_words(c, owner, 5);
         if (!words) return invalid_presentation(c);
-        const auto [y, choice, request, side, parent] = *words;
-        if (parent != options.bar_return) return invalid_presentation(c);
-        restore_presentation(*slot, PowerupSlide{side, request, choice, y});
+        const auto &board_words = *words;
+        if (board_words[4] != options.bar_return) return invalid_presentation(c);
+        restore_presentation(*slot, PowerupSlide{board_words[3], board_words[2], board_words[1], board_words[0]});
         pending = slot->presentation_if<PowerupSlide>();
     }
     const BarSlide bars{saved.a8, saved.a9, saved.a10, saved.a11 - speed};

@@ -20,8 +20,92 @@ struct {
     uint32_t cursors, suicide, palette_cycle;
     uint32_t world_y, question_type;
 } prompt;
-uint32_t text_dim, text_next, after_flash_return;
+uint32_t text_dim, text_next, after_flash_return, after_pick, after_choice;
+uint32_t belt_return, mode_return;
 native::Probe highlighted("hilight: choice"), blink("flash_it: a flash");
+
+enum class PromptStage { question, choosing, flashing };
+
+unsigned nested_words(PromptStage stage)
+{
+    return stage == PromptStage::choosing ? 3 : stage == PromptStage::flashing ? 2 : 0;
+}
+
+std::optional<MatchPromptExit> prompt_exit(uint32_t parent)
+{
+    if (!parent) return std::nullopt;
+    if (parent == belt_return) return MatchPromptExit::belt;
+    if (parent == mode_return) return MatchPromptExit::mode;
+    return std::nullopt;
+}
+
+uint32_t legacy_prompt_parent(MatchPromptExit exit) { return exit == MatchPromptExit::belt ? belt_return : mode_return; }
+
+std::optional<MatchPrompt> decode_question(const PresentationWords &words, unsigned offset)
+{
+    const auto exit = prompt_exit(words[offset + 2]);
+    if (!exit) return std::nullopt;
+    return MatchPrompt{*exit, words[offset + 1], words[offset], {}};
+}
+
+MatchPrompt *pending_prompt(gsp_t *c, PromptStage stage)
+{
+    const auto owner = Process(c).base;
+    auto *slot = presentation_task(c, owner);
+    if (!slot) return nullptr;
+    const auto width = nested_words(stage);
+    auto *state = resume_presentation<MatchPrompt>(c, owner, *slot, 3 + width,
+        [stage, width](const PresentationWords &words) -> std::optional<MatchPrompt> {
+            auto saved = decode_question(words, width);
+            if (!saved) return std::nullopt;
+            if (stage == PromptStage::choosing) {
+                if (words[2] != after_choice || saved->exit != MatchPromptExit::mode) return std::nullopt;
+                saved->nested = MatchChoiceInput{words[0], words[1]};
+            } else if (stage == PromptStage::flashing) {
+                if (words[1] != after_pick || words[0] > 1) return std::nullopt;
+                saved->nested = MatchChoiceFlash{words[0]};
+            }
+            return saved;
+        });
+    return state && state->nested.index() == static_cast<unsigned>(stage) ? state : nullptr;
+}
+
+bool prepare_nested_prompt(gsp_t *c, PromptStage stage, bool from_board_entry)
+{
+    const auto owner = Process(c).base;
+    auto *slot = presentation_task(c, owner);
+    if (!slot) return false;
+    if (from_board_entry) {
+        const auto words = read_presentation_words(c, owner, 4);
+        const auto parent = stage == PromptStage::choosing ? after_choice : after_pick;
+        if (slot->presentation || !words || (*words)[0] != parent) return false;
+        const auto saved = decode_question(*words, 1);
+        if (!saved) return false;
+        c->r[A12] += 32;
+        restore_presentation(*slot, *saved);
+    }
+    const auto *question = pending_prompt(c, PromptStage::question);
+    if (!question) return false;
+    auto next = *question;
+    if (stage == PromptStage::choosing) {
+        if (next.exit != MatchPromptExit::mode) return false;
+        next.nested = MatchChoiceInput{c->r[A10], c->r[A8]};
+    } else {
+        next.nested = MatchChoiceFlash{c->r[A9]};
+    }
+    c->r[A12] -= nested_words(stage) * 32;
+    revise_presentation(c, owner, *slot, next);
+    return true;
+}
+
+void finish_nested_prompt(gsp_t *c, const MatchPrompt &prompt_state, PromptStage stage)
+{
+    auto next = prompt_state;
+    next.nested = std::monostate{};
+    c->r[A12] += nested_words(stage) * 32;
+    const auto owner = Process(c).base;
+    revise_presentation(c, owner, *presentation_task(c, owner), next);
+}
 
 // The original saves A0, A9, A10 and A11 before calling the palette allocator.
 bool highlight_prompt(gsp_t *c)
@@ -63,12 +147,10 @@ int flash_phase(gsp_t *c)
     return sleep(c, prompt.sleep, 3, Bright ? text_dim : text_next);
 }
 
-int start_flash(gsp_t *c)
+int begin_flash(gsp_t *c)
 {
     auto &r = c->r;
     r[A10] = gsp_add(c, prompt.objects, (r[A9] ? 10u : 8u) * 32, 0);
-    r[A12] -= c->fs[1];
-    gsp_st(c, r[A12], 1, r[A9]);
     r[A8] = gsp_ld(c, r[A10], 1);
     r[A9] = 0x1f1f;
     gsp_st(c, r[A8] + eq::display::OCONST, 0, r[A9]);
@@ -77,10 +159,36 @@ int start_flash(gsp_t *c)
 }
 
 int remove_prompt_plates(gsp_t *c);
-uint32_t after_pick, after_choice;
+
+int start_flash(gsp_t *c, bool from_board_entry)
+{
+    if (gsp_nmodules) {
+        if (!from_board_entry) save_process_word(c, after_pick);
+        c->r[A12] -= c->fs[1];
+        gsp_st(c, c->r[A12], 1, c->r[A9]);
+    } else if (!prepare_nested_prompt(c, PromptStage::flashing, from_board_entry)) {
+        return invalid_presentation(c);
+    }
+    return begin_flash(c);
+}
+
+int dim_flash(gsp_t *c)
+{
+    if (!gsp_nmodules && !pending_prompt(c, PromptStage::flashing)) return invalid_presentation(c);
+    return flash_phase<false>(c);
+}
 
 int finish_flash(gsp_t *c)
 {
+    if (!gsp_nmodules) {
+        const auto *state = pending_prompt(c, PromptStage::flashing);
+        if (!state) return invalid_presentation(c);
+        if (--c->r[A11]) return flash_phase<true>(c);
+        set_result_flags(c, c->r[A9] = std::get<MatchChoiceFlash>(state->nested).selected);
+        finish_nested_prompt(c, *state, PromptStage::flashing);
+        c->r[A7] = after_flash_return;
+        return remove_prompt_plates(c);
+    }
     if (--c->r[A11]) return flash_phase<true>(c);
     c->r[A9] = rd_long(c, c->r[A12]);
     GSP_NZ(c, c->r[A9]);
@@ -168,12 +276,8 @@ struct {
 native::Probe scrollTick("get ready: the question box comes down: a tick"), independent("get ready: the question box: ind_select"),
               boxTick("get ready: question box: a tick");
 
-int start_question(gsp_t *c)
+int draw_question(gsp_t *c)
 {
-    for (int reg : {A2, A3}) {
-        c->r[A12] -= 32;
-        wr_long(c, c->r[A12], c->r[reg]);
-    }
     c->r[A9] = 0;
     const bool two_players = rd_word(c, prompt.question_type) != 0;
     wr_word(c, two_players ? question.rumble : question.belt, 0);
@@ -220,8 +324,29 @@ int start_question(gsp_t *c)
     return sleep(c, prompt.sleep, 2, question.setup_wake);
 }
 
+int start_question(gsp_t *c, MatchPromptExit exit, unsigned words)
+{
+    if (gsp_nmodules) {
+        if (words == 3) push_process_return(c, legacy_prompt_parent(exit));
+        save_process_word(c, c->r[A2]);
+        save_process_word(c, c->r[A3]);
+    } else if (!reserve_presentation(c, Process(c).base, MatchPrompt{exit, c->r[A2], c->r[A3], {}}, words)) {
+        return 1;
+    }
+    return draw_question(c);
+}
+
+int start_saved_question(gsp_t *c)
+{
+    if (gsp_nmodules) return start_question(c, MatchPromptExit::belt, 2);
+    const auto words = read_presentation_words(c, Process(c).base, 1);
+    const auto exit = words ? prompt_exit((*words)[0]) : std::nullopt;
+    return exit ? start_question(c, *exit, 2) : invalid_presentation(c);
+}
+
 int scroll_prompt(gsp_t *c)
 {
+    if (!gsp_nmodules && !pending_prompt(c, PromptStage::question)) return invalid_presentation(c);
     native::hit(scrollTick);
     const auto next = rd_long(c, prompt.world_y) + (24u << 16);
     const bool placed = static_cast<int32_t>(next) >= (252 << 16);
@@ -232,6 +357,7 @@ int scroll_prompt(gsp_t *c)
 
 int show_question(gsp_t *c)
 {
+    if (!gsp_nmodules && !pending_prompt(c, PromptStage::question)) return invalid_presentation(c);
     c->r[A9] = rd_word(c, prompt.question_type);
     if (c->r[A9] && !call_cpp<make_cursors>(c)) return 1;
     c->r[A9] = c->r[A10] = 0;
@@ -253,10 +379,11 @@ int wait_choice(gsp_t *c)
 
 int ask_question(gsp_t *c)
 {
+    if (!gsp_nmodules && !pending_prompt(c, PromptStage::question)) return invalid_presentation(c);
     if (rd_word(c, prompt.question_type)) {
         native::hit(independent);
-        c->r[A12] -= 32;
-        wr_long(c, c->r[A12], after_choice);
+        if (gsp_nmodules) save_process_word(c, after_choice);
+        else if (!prepare_nested_prompt(c, PromptStage::choosing, false)) return invalid_presentation(c);
         return start_independent_choice(c);
     }
     c->r[A11] = 4 * eq::display::TSEC;
@@ -271,13 +398,12 @@ int record_choice(gsp_t *c)
                                   : (c->r[A9] ? eq::audit::AUD_WWF : eq::audit::AUD_INTERCON);
     increment_game_counter(c, audit, question.bad_audit);
     if (!call_cpp<play_sound_effect>(c, {{A0, 0xcb}})) return 1;
-    c->r[A12] -= 32;
-    wr_long(c, c->r[A12], after_pick);
-    return start_flash(c);
+    return start_flash(c, false);
 }
 
 int read_buttons(gsp_t *c)
 {
+    if (!gsp_nmodules && !pending_prompt(c, PromptStage::question)) return invalid_presentation(c);
     native::hit(boxTick);
     poll_held_controls(c, HeldControls::active_buttons);
     if (!c->z) return record_choice(c);
@@ -305,6 +431,16 @@ int finish_question(gsp_t *c)
 {
     wr_word(c, question.id, 0);
     if (!call_cpp<remove_process_class>(c, {{A0, eq::game::CYCPID}})) return 1;
+    if (!gsp_nmodules) {
+        const auto *state = pending_prompt(c, PromptStage::question);
+        if (!state) return invalid_presentation(c);
+        const auto exit = state->exit;
+        c->r[A3] = state->saved_a3;
+        set_result_flags(c, c->r[A2] = state->saved_a2);
+        finish_presentation(c, *presentation_task(c, Process(c).base), 3);
+        c->r[A7] = question.after_return;
+        return finish_belt_prompt(c, exit);
+    }
     c->r[A3] = rd_long(c, c->r[A12]);
     c->r[A2] = rd_long(c, c->r[A12] + 32);
     GSP_NZ(c, c->r[A2]);
@@ -348,6 +484,16 @@ int start_palette_cycle(gsp_t *c)
 
 } // namespace
 
+std::pair<PresentationWords, unsigned> legacy_match_prompt_words(const MatchPrompt &state)
+{
+    const auto parent = legacy_prompt_parent(state.exit);
+    if (const auto *choice = std::get_if<MatchChoiceInput>(&state.nested))
+        return {{choice->previous, choice->cursor, after_choice, state.saved_a3, state.saved_a2, parent}, 6};
+    if (const auto *flash = std::get_if<MatchChoiceFlash>(&state.nested))
+        return {{flash->selected, after_pick, state.saved_a3, state.saved_a2, parent}, 5};
+    return {{state.saved_a3, state.saved_a2, parent}, 3};
+}
+
 bool display_independent_choices(gsp_t *c)
 {
     { const Frame frame(c); if (!position_cursors(c)) return false; }
@@ -365,7 +511,21 @@ int return_from_independent_choice(gsp_t *c, uint32_t parent)
     return 1;
 }
 
-int start_belt_prompt(gsp_t *c) { return start_question(c); }
+bool restore_match_choice_entry(gsp_t *c) { return prepare_nested_prompt(c, PromptStage::choosing, true); }
+bool resume_match_choice(gsp_t *c) { return pending_prompt(c, PromptStage::choosing) != nullptr; }
+
+int finish_match_choice(gsp_t *c)
+{
+    const auto *state = pending_prompt(c, PromptStage::choosing);
+    if (!state) return invalid_presentation(c);
+    const auto &input = std::get<MatchChoiceInput>(state->nested);
+    c->r[A10] = input.previous;
+    set_result_flags(c, c->r[A8] = input.cursor);
+    finish_nested_prompt(c, *state, PromptStage::choosing);
+    return record_choice(c);
+}
+
+int start_belt_prompt(gsp_t *c, MatchPromptExit exit) { return start_question(c, exit, 3); }
 
 bool register_match_prompt(const SymbolLookup &sym, std::string &error)
 {
@@ -395,17 +555,19 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
                 s("PROGRESS::__blk423.no_change.wake"), s("PROGRESS::__blk423.rr_aud_bypass.wake")};
     after_choice = s("__blk423#norm") - 16;
     after_pick = s("__blk423#rr_aud_bypass") + 112;
+    belt_return = s("SELECT::__blk361#oneplyrgm.after_ask_belt_question");
+    mode_return = s("SELECT::pregame_show.after_ask_belt_question");
     if (after_choice != question.placed_wake + 176 || after_pick + 400 != question.cleanup_wake)
         error = "unexpected process call layout in ask_belt_question";
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
         {s("hilight"), [](gsp_t *c) { return highlight_prompt(c) ? returns(c) : 1; }, "hilight"},
-        {s("flash_it"), start_flash, "flash_it"},
-        {text_dim, flash_phase<false>, "flash_it: dim"}, {text_next, finish_flash, "flash_it: next blink"},
+        {s("flash_it"), [](gsp_t *c) { return start_flash(c, true); }, "flash_it"},
+        {text_dim, dim_flash, "flash_it: dim"}, {text_next, finish_flash, "flash_it: next blink"},
         {s("set_pcurs_pos"), [](gsp_t *c) { return position_cursors(c) ? returns(c) : 1; }, "set_pcurs_pos"},
         {s("flash_pcurs"), start_cursor_flash, "flash_pcurs"}, {cursor_dim, cursor_phase<false>, "flash_pcurs: dim"},
         {cursor_next, finish_cursor_blink, "flash_pcurs: next blink"},
-        {s("ask_belt_question"), start_question, "ask_belt_question"}, {question.setup_wake, show_question, "prompt: setup"},
+        {s("ask_belt_question"), start_saved_question, "ask_belt_question"}, {question.setup_wake, show_question, "prompt: setup"},
         {question.scroll_wake, scroll_prompt, "prompt: scroll"}, {question.placed_wake, ask_question, "prompt: ask"},
         {question.input_wake, read_buttons, "prompt: read buttons"}, {question.cleanup_wake, finish_question, "prompt: return"},
         {prompt.palette_cycle, start_palette_cycle, "palette_cycle"},

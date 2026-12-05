@@ -305,10 +305,7 @@ int finish_ladder_scroll(gsp_t *c)
 {
     hit(cleanup);
     if (!call_cpp<remove_progress_icons>(c)) return 1;
-    c->pc = rd_long(c, c->r[A12]); // RETP to the parent of PUT_UP_PROGRESS.
-    c->r[A12] += 32;
-    c->r[A7] = progress.after_scroll;
-    return resume_game_flow(c);
+    return finish_pregame(c, progress.after_scroll);
 }
 
 bool register_ladder_scroll(const SymbolLookup &sym, std::string &error)

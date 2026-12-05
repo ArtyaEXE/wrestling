@@ -810,6 +810,21 @@ bool presentation_fits(uint32_t owner, uint32_t stack, unsigned words)
 
 ProcessSlot *presentation_task(gsp_t *c, uint32_t owner) { return stored_process(c, owner); }
 
+bool reserve_pregame_stack(gsp_t *c, uint32_t owner)
+{
+    auto *task = stored_process(c, owner);
+    const auto stack = c->r[A12] - 32;
+    if (!task || task->pregame_stack || !presentation_fits(owner, stack, 1)) {
+        invalid_presentation(c);
+        return false;
+    }
+    c->r[A12] = stack;
+    task->pregame_stack = stack;
+    if (owner < lists.special_start && stack - owner == GSP_PROCESS_TAUNT_WORD_BITS)
+        task->round_taunt_word.set(legacy_pregame_return());
+    return true;
+}
+
 bool reserve_presentation(gsp_t *c, uint32_t owner, PresentationContinuation pending, unsigned words)
 {
     auto *task = stored_process(c, owner);

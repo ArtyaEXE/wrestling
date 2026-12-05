@@ -236,7 +236,7 @@ struct Machine {
     template<class Write> void visit_snapshot_ram(Write write) const
     {
         struct Word { size_t offset; uint32_t value; };
-        std::array<Word, 4 + game::PresentationWords{}.size() * game::ProcessPool::count> returns;
+        std::array<Word, 4 + (1 + game::PresentationWords{}.size()) * game::ProcessPool::count> returns;
         unsigned count = 0;
         if (const auto &wipe = process_frame.transition) {
             const auto offset = (wipe->wait_slot - kRamBase) / 8;
@@ -252,6 +252,9 @@ struct Machine {
             // Recreate the board's stack words for snapshots. The scheduler uses the task's typed continuation.
             for (unsigned index = 0; index < game::ProcessPool::count; ++index) {
                 const auto &slot = processes.slots[index];
+                if (const auto stack = slot.pregame_stack; stack && !(*stack & 31) &&
+                    *stack >= kRamBase && *stack <= kRamEnd - 32)
+                    returns[count++] = {(*stack - kRamBase) / 8, game::legacy_pregame_return()};
                 if (slot.presentation) {
                     const auto [words, size] = legacy_presentation_words(*slot.presentation);
                     const auto stack = slot.context.stack;

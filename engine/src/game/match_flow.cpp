@@ -24,7 +24,7 @@ struct {
 } flow;
 native::Probe cpu_win("match result: CPU advances to buy-in"), keep_playing("match result: human continues"),
     rumble_win("Royal Rumble: human win"), rumble_lose("Royal Rumble: both players lost"),
-    title("game flow: final ladder celebration");
+    title("game flow: final ladder celebration"), pregame_loaded("pregame: restored return from snapshot");
 
 int enter_screen(gsp_t *c, uint32_t parent, gsp_native_fn screen)
 {
@@ -48,11 +48,11 @@ int pregame_show(gsp_t *c)
             return two_player_panels(c);
         }
         wr_word(c, flow.question, 1);
-        return enter_screen(c, flow.question_two, start_belt_prompt);
+        return start_belt_prompt(c, MatchPromptExit::mode);
     }
     if (!rd_word(c, flow.ask)) return one_player_panels(c);
     wr_word(c, flow.question, 0);
-    return enter_screen(c, flow.question_one, start_belt_prompt);
+    return start_belt_prompt(c, MatchPromptExit::belt);
 }
 
 int celebrate_title(gsp_t *c)
@@ -84,7 +84,9 @@ int prepare_next_bout(gsp_t *c)
     if (rd_word(c, flow.status) != 3 && ladder_ended(c)) return celebrate_title(c);
     c->r[A14] = 1;
     wr_word(c, flow.opts, 1);
-    return enter_screen(c, flow.pregame_done, pregame_show);
+    if (gsp_nmodules) return enter_screen(c, flow.pregame_done, pregame_show);
+    if (!reserve_pregame_stack(c, Process(c).base)) return 1;
+    return pregame_show(c);
 }
 
 int fight(gsp_t *c)
@@ -167,19 +169,44 @@ int finish_pregame_wipe(gsp_t *c)
 }
 
 int finish_selected_lines(gsp_t *c) { return begin_match_wipe(c, true); }
-int finish_selected_doors(gsp_t *c) { return return_to_match_flow(c, flow.pregame_end); }
+int finish_selected_doors(gsp_t *c) { return finish_pregame(c, flow.pregame_end); }
+
+uint32_t legacy_pregame_return() { return flow.pregame_done; }
+
+int finish_pregame(gsp_t *c, uint32_t following_pc)
+{
+    if (gsp_nmodules) return return_to_match_flow(c, following_pc);
+    const auto owner = Process(c).base;
+    auto *slot = presentation_task(c, owner);
+    if (!slot) return invalid_presentation(c);
+    if (slot->pregame_stack) {
+        if (*slot->pregame_stack != c->r[A12]) return invalid_presentation(c);
+        slot->pregame_stack.reset();
+    } else {
+        const auto words = read_presentation_words(c, owner, 1);
+        if (!words || (*words)[0] != flow.pregame_done) return invalid_presentation(c);
+        native::hit(pregame_loaded);
+    }
+    c->r[A12] += 32;
+    c->r[A7] = following_pc;
+    return fight(c);
+}
+
+int finish_belt_prompt(gsp_t *c, MatchPromptExit exit)
+{
+    if (exit == MatchPromptExit::mode) return two_player_panels(c);
+    if (!call_cpp<init_ladder_table>(c)) return 1;
+    c->r[A8] = 0;
+    wr_word(c, flow.ask, 0);
+    return one_player_panels(c);
+}
 
 int resume_game_flow(gsp_t *c)
 {
     const auto pc = c->pc;
     if (flow.pregame && gsp_native_find(flow.pregame)) {
-        if (pc == flow.question_two) return two_player_panels(c);
-        if (pc == flow.question_one) {
-            if (!call_cpp<init_ladder_table>(c)) return 1;
-            c->r[A8] = 0;
-            wr_word(c, flow.ask, 0);
-            return one_player_panels(c);
-        }
+        if (pc == flow.question_two) return finish_belt_prompt(c, MatchPromptExit::mode);
+        if (pc == flow.question_one) return finish_belt_prompt(c, MatchPromptExit::belt);
         if (pc == flow.door_done) return finish_selected_doors(c);
         if (pc == flow.lines_done) return finish_selected_lines(c);
     }

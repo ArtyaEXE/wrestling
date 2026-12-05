@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <variant>
 
 namespace wwf::game {
@@ -54,9 +55,21 @@ struct PanelTransition {
 
 uint32_t legacy_panel_return(PanelExit exit);
 
+enum class MatchPromptExit { belt, mode };
+struct MatchChoiceInput { uint32_t previous, cursor; };
+struct MatchChoiceFlash { uint32_t selected; };
+struct MatchPrompt {
+    MatchPromptExit exit;
+    uint32_t saved_a2, saved_a3;
+    std::variant<std::monostate, MatchChoiceInput, MatchChoiceFlash> nested;
+};
+
 using PresentationContinuation = std::variant<RoundHint, HintBoxZoom, PowerupSlide, AwardBarSlide, RoundCurtain,
-                                              BonusMessageSlide, DelayedMoveName, PerfectCopy, SparkleTrack, PanelTransition>;
-using PresentationWords = std::array<uint32_t, 5>;
+                                              BonusMessageSlide, DelayedMoveName, PerfectCopy, SparkleTrack,
+                                              PanelTransition, MatchPrompt>;
+using PresentationWords = std::array<uint32_t, 6>;
+std::pair<PresentationWords, unsigned> legacy_match_prompt_words(const MatchPrompt &prompt);
+uint32_t legacy_pregame_return();
 
 enum class WipeCaller {
     select, pin_time, open_credits, close_credits, dcs_logo, generic_display, story,

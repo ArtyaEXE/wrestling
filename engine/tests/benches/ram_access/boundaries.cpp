@@ -3,6 +3,7 @@
 // paths). Each address runs on two identical machines; the whole state must stay equal after a
 // write, so an edge that one implementation handles differently fails here.
 #include "game/ram_access.h"
+#include "game/vram.h"
 #include "game/process_pool.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -194,6 +195,33 @@ int check_boundaries()
             }
         }
     }
+    // FILL: the page erase (shift-register mode) and the pixel fill, reference against game.
+    struct FillCase { int xy; uint32_t daddr, pitch, dydx, color; bool shift; int psize; };
+    const FillCase fills[] = {
+        {0, 0x00002000u, 0x2000u, (3u << 16) | 1u, 0x00, true, 8},
+        {0, 0x00012000u, 4096u, (4u << 16) | 3u, 0x1Fu, false, 8},
+        {1, (100u << 16) | 200u, 0u, (4u << 16) | 6u, 0x1234u, false, 8},
+    };
+    unsigned fills_done = 0;
+    for (const auto &fill : fills) {
+        for (Machine *m : {&reference, &game}) {
+            m->cpu.r[GSP_B(2)] = fill.daddr;
+            m->cpu.r[GSP_B(3)] = fill.pitch;
+            m->cpu.r[GSP_B(7)] = fill.dydx;
+            m->cpu.r[GSP_B(9)] = fill.color;
+            m->cpu.io[0x08] = fill.shift ? 0x0800 : 0;
+            m->cpu.io[0x15] = static_cast<uint16_t>(fill.psize);
+        }
+        gsp_fill(&reference.cpu, fill.xy);
+        wwf::game::fill_region(&game.cpu, fill.xy);
+        left = raw_state(reference);
+        right = raw_state(game);
+        if (left != right) {
+            std::fprintf(stderr, "fill xy=%d %08X/%d: state differs\n", fill.xy, fill.daddr, fill.psize);
+            return 1;
+        }
+        ++fills_done;
+    }
     // The same state after the writes: reads must still agree.
     for (const auto anchor : anchors)
         for (const int width : widths) {
@@ -203,7 +231,7 @@ int check_boundaries()
                 return 1;
             }
         }
-    std::printf("%u boundary reads and %u boundary writes matched the reference (%zu anchors)\n", reads, writes,
-                anchors.size());
+    std::printf("%u boundary reads and %u boundary writes matched the reference (%zu anchors); %u fills matched\n",
+                reads, writes, anchors.size(), fills_done);
     return 0;
 }

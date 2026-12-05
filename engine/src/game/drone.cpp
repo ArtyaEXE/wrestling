@@ -1,4 +1,4 @@
-// Drone decisions, movement helpers and the code embedded in DRONE.ASM action scripts.
+﻿// Drone decisions, movement helpers and the code embedded in DRONE.ASM action scripts.
 //
 // Every tick a drone presses buttons and the stick (DRN_BUT, DRN_JOY; the changes as DRN_BUTDT/UT, DRN_JOYDT/UT -
 // what the human players' controls give): from a script of moves (DRN_ACT_p) it runs, a few ticks per step
@@ -371,46 +371,45 @@ std::optional<uint32_t> drone_combo(DroneTick &t)
     t.publish_back = true;  // the original leaves the continuation in A1 here
     return script.script;
 }
-// drn_seek / drn_seekclose: to him (beside him, 32 off), a tick at a time - not in another mode, 1 in 64 gives up.
-bool may_seek(gsp_t *c)
+// drn_seek / drn_seekclose: to him (beside him, 32 off), a tick at a time - not in another mode. The
+// original goes on when the draw is non-zero (jrz #x after callr rnd) and again while the stick is
+// set; the draw is one call below the block's entry, so RAND keeps its stack address.
+bool may_seek(DroneTick &t)
 {
-    uint32_t *r = c->r;
-    if ((r[A0] = r[B0 + 6]) != 0 && (r[A0] -= P::MODE_BLOCK) != 0) return false;
-    r[A0] = 0x3F;
-    return !helper(c, rnd_leaf);
+    if (t.own_mode != 0 && t.own_mode != P::MODE_BLOCK) return false;
+    return draw_random_mask(t.c, 0x3F, 32) != 0;
 }
-uint32_t cd_seek(gsp_t *c)
+std::optional<uint32_t> drone_seek(DroneTick &t)
 {
-    if (may_seek(c) && seek_opponent_impl(c, c->r[A13], c->r[A8], 70) != 0) return resume.seek_again;
+    if (may_seek(t) && seek_opponent_impl(t.c, t.fighter, t.opponent, 70) != 0) return resume.seek_again;
     return resume.seek_exit;
 }
-uint32_t cd_seekclose(gsp_t *c)
+std::optional<uint32_t> drone_seek_close(DroneTick &t)
 {
-    if (may_seek(c)) {
-        const auto mine = my(c, P::OBJ_XPOSINT);
-        const auto his_x = his(c, P::OBJ_XPOSINT);
+    if (may_seek(t)) {
+        const auto mine = rd_word(t.c, t.fighter + P::OBJ_XPOSINT);
+        const auto their_x = rd_word(t.c, t.opponent + P::OBJ_XPOSINT);
         auto offset = 32;
-        if (s32(mine) < s32(his_x)) offset = 0u - offset;
-        if (seek_stick_impl(c, c->r[A13], his_x + offset, his(c, P::OBJ_ZPOSINT), 23) != 0)
+        if (s32(mine) < s32(their_x)) offset = 0u - offset;
+        if (seek_stick_impl(t.c, t.fighter, their_x + offset, rd_word(t.c, t.opponent + P::OBJ_ZPOSINT), 23) != 0)
             return resume.seek_close_again;
     }
     return resume.seek_close_exit;
 }
 // drn_retreat: far off, a tick at a time; 1 in 32 to stop.
-uint32_t retreat_lp(gsp_t *c)
+std::optional<uint32_t> retreat_lp(DroneTick &t)
 {
-    if (!seek_direction_distance_impl(c, c->r[A13], c->r[A8], c->r[A7], 1)) return 0;
+    if (!seek_direction_distance_impl(t.c, t.fighter, t.opponent, t.stick, 1)) return std::nullopt;
     return resume.retreat_again;
 }
-uint32_t cd_retreat(gsp_t *c)
+std::optional<uint32_t> drone_retreat(DroneTick &t)
 {
-    drone_state(c, c->r[A13]).set(DroneWord::seek_distance, c->r[A0] = 4);
-    return retreat_lp(c);
+    drone_state(t.c, t.fighter).set(DroneWord::seek_distance, 4);
+    return retreat_lp(t);
 }
-uint32_t cd_retreat2(gsp_t *c)
+std::optional<uint32_t> drone_retreat_stop(DroneTick &t)
 {
-    c->r[A0] = 0x1F;
-    if (!helper(c, rnd_leaf)) return retreat_lp(c);
+    if (draw_random_mask(t.c, 0x1F, 32) != 0) return retreat_lp(t);
     return resume.retreat_exit;
 }
 // drn_run: running - steer at him (#rsk), break off (#brkrun), go round to the ring (#ering, #brkseek) or attack.
@@ -1229,10 +1228,10 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
         {s("DRONE::__blk389.dnk2.code"), drone_doink, nullptr, tick_code_entry<drone_doink>, "#dnk2"},
         {s("DRONE::__blk389.run.code"), drone_run_charge, nullptr, tick_code_entry<drone_run_charge>, "#run"},
         {s("DRONE::drn_combo.code"), drone_combo, nullptr, tick_code_entry<drone_combo>, "drn_combo"},
-        {s("DRONE::drn_seek.code"), nullptr, cd_seek, legacy_code_entry<cd_seek>, "drn_seek"},
-        {s("DRONE::drn_seekclose.code"), nullptr, cd_seekclose, legacy_code_entry<cd_seekclose>, "drn_seekclose"},
-        {s("DRONE::drn_retreat.code"), nullptr, cd_retreat, legacy_code_entry<cd_retreat>, "drn_retreat"},
-        {s("DRONE::__blk465.lp.code"), nullptr, cd_retreat2, legacy_code_entry<cd_retreat2>, "drn_retreat 2"},
+        {s("DRONE::drn_seek.code"), drone_seek, nullptr, tick_code_entry<drone_seek>, "drn_seek"},
+        {s("DRONE::drn_seekclose.code"), drone_seek_close, nullptr, tick_code_entry<drone_seek_close>, "drn_seekclose"},
+        {s("DRONE::drn_retreat.code"), drone_retreat, nullptr, tick_code_entry<drone_retreat>, "drn_retreat"},
+        {s("DRONE::__blk465.lp.code"), drone_retreat_stop, nullptr, tick_code_entry<drone_retreat_stop>, "drn_retreat 2"},
         {s("DRONE::drn_run.code"), nullptr, cd_drn_run, legacy_code_entry<cd_drn_run>, "drn_run"},
         {s("DRONE::drn_oprun.code"), nullptr, cd_oprun, legacy_code_entry<cd_oprun>, "drn_oprun"},
         {s("DRONE::drn_roll.code"), nullptr, cd_roll, legacy_code_entry<cd_roll>, "drn_roll"},

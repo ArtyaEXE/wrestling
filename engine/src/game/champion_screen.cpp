@@ -12,6 +12,7 @@
 #include <algorithm>
 #include "xlat/eq.h"
 #include "game/native_entries.h"
+#include "game/execution.h"
 
 namespace wwf::game
 {
@@ -66,7 +67,7 @@ bool submit_and_continue(gsp_t *c, bool team, uint32_t parent, uint32_t player, 
         c->r[A7] = champ.cycle;
         return true;
     }
-    if (!gsp_nmodules) {
+    if (!translated_modules()) {
         // Allocation diagnostics expect the same frame depth and register operands as JSRP.
         c->r[A7] = gsp_add(c, parent - 0x60, 0x60, 0);
         c->r[A12] -= c->fs[1];

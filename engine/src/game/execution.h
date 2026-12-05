@@ -17,6 +17,10 @@ inline void fault(machine::Machine &m, uint32_t pc, const char *what)
 
 inline void fault(gsp_t *c, uint32_t pc, const char *what) { fault(*machine::machine_of(c), pc, what); }
 
+// The build's mode: with translated modules linked (the reference build) the game must keep the
+// board's legacy paths; the standalone player has none. The game asks this, not gsp_nmodules.
+bool translated_modules();
+
 bool call_routine(gsp_t *c, uint32_t addr);
 bool run_until(gsp_t *c, uint32_t addr, uint32_t stop);
 bool service_interrupt(gsp_t *c, uint32_t return_pc);

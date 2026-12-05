@@ -3,6 +3,7 @@
 #include "game/match_flow.h"
 #include "xlat/eq.h"
 #include "game/native_entries.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 namespace {
@@ -12,7 +13,7 @@ native::Probe update("get ready: 2 player question: a tick");
 int finish_choice(gsp_t *c)
 {
     c->r[A9] = c->r[A9] == 3;
-    if (!gsp_nmodules) {
+    if (!translated_modules()) {
         c->r[A7] = choice.flash;
         return finish_match_choice(c);
     }
@@ -37,7 +38,7 @@ int show_choices(gsp_t *c)
 
 int poll_choices(gsp_t *c)
 {
-    if (!gsp_nmodules && !resume_match_choice(c)) return invalid_presentation(c);
+    if (!translated_modules() && !resume_match_choice(c)) return invalid_presentation(c);
     bool second_stick = false;
     for (unsigned player = 0; player < 2; ++player) {
         if (rd_word(c, choice.confirmed[player])) continue;
@@ -63,7 +64,7 @@ int poll_choices(gsp_t *c)
 
 int start_independent_choice(gsp_t *c)
 {
-    if (gsp_nmodules) {
+    if (translated_modules()) {
         save_process_word(c, c->r[A8]);
         save_process_word(c, c->r[A10]);
     }
@@ -81,7 +82,7 @@ bool register_match_choice(const SymbolLookup &sym, std::string &error)
     const auto entry = s("ind_select");
     if (!error.empty()) return false;
     if (!register_native_entry(entry, [](gsp_t *c) {
-            if (!gsp_nmodules && !restore_match_choice_entry(c)) return invalid_presentation(c);
+            if (!translated_modules() && !restore_match_choice_entry(c)) return invalid_presentation(c);
             return start_independent_choice(c);
         }, "ind_select") ||
         !register_native_entry(choice.wake, poll_choices, "ind_select: read choices")) {

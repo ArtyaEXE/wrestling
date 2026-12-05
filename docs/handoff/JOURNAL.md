@@ -2,6 +2,18 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="mode-flag-2026-12-06"></a>
+
+## 2026-12-06 — игровые исходники не ссылаются ни на один `gsp_*`-символ
+
+Ветка `drone-ai-entries`, база `89d52fa`. Признак режима стал игровым: `game::translated_modules()` — в игровом варианте исполнения всегда `false`, в эталонном читает `gsp_nmodules`. Девятнадцать игровых файлов (58 мест) заменили `gsp_nmodules` на `translated_modules()`. По отчёту линковки у игровых исходников теперь **ноль** ссылок на `gsp_*` (до пакета памяти было 138/136 файлов с `gsp_read`/`gsp_write`, затем 19 файлов с `gsp_nmodules`).
+
+Замер `check_player_without_machine`: 4 объекта ядра (`core_machine`, `cpu`, `machine`, `no_translated_modules`), 2 объекта нативного слоя, **16** символов `gsp_*` — было 22 на `4f1f283`, 19 после пакета памяти: ушли `gsp_call`, `gsp_run_until`, `gsp_service_interrupt` (в игровом варианте на них никто не ссылается, линкер их выбрасывает). Остаток держат `cpu.cpp`/`machine.cpp`/стаб `no_translated_modules` и `core_machine`.
+
+Проверки: `--trace-game` у `wwf_engine` и `wwf_game` совпадает (3000 кадров); `check_ram_access` — 5 600 чтений, 11 200 записей, 3 заливки; `bench_tune_standalone` проходит; `fastcheck --game --from 2400` — 41 из 41 (149 с); полный CTest — 214 из 214 (271 с).
+
+Дальше: фронтенд игры — `core_machine.cpp` остаётся последним, что держит `cpu.cpp`/`machine.cpp`/стаб в `wwf_game`.
+
 <a id="execution-build-split-2026-12-06"></a>
 
 ## 2026-12-06 — исполнение собирается в двух вариантах: игровой и эталонный

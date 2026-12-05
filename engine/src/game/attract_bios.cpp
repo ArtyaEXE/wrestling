@@ -16,6 +16,7 @@
 #include "xlat/eq.h"
 #include <string>
 #include <unordered_map>
+#include "game/execution.h"
 
 namespace wwf::game {
 namespace {
@@ -274,7 +275,7 @@ int bios_rest(gsp_t *c)
         }
     }
     if (!begin_attract_return(c, AttractExit::bio_dissolve)) return invalid_presentation(c);
-    if (!gsp_nmodules) return begin_pixel_dissolve(c);
+    if (!translated_modules()) return begin_pixel_dissolve(c);
     c->pc = a.blow;
     return 1;
 }

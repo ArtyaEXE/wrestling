@@ -11,6 +11,7 @@
 #include <utility>
 #include "game/game.h"
 #include "xlat/eq.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 namespace {
@@ -116,7 +117,7 @@ int open_slide(gsp_t *c)
 
 bool valid_door_task(gsp_t *c, bool opening)
 {
-    if (gsp_nmodules) return true;
+    if (translated_modules()) return true;
     const auto *transition = resume_panel_transition(c, true);
     return transition && transition->opens() == opening;
 }
@@ -367,7 +368,7 @@ int finish_open(gsp_t *c)
     wr_long(c, top, 0);
     wr_long(c, bottom, 0);
     wr_word(c, door.ignore, 0);
-    if (!gsp_nmodules) return finish_door_task(c, true);
+    if (!translated_modules()) return finish_door_task(c, true);
     return_to_process(c, door.close);
     resume_match_after_open(c);
     return 1;
@@ -441,7 +442,7 @@ int close_slide_wake(gsp_t *c)
 
 int finish_close(gsp_t *c)
 {
-    if (!gsp_nmodules) return finish_door_task(c, false);
+    if (!translated_modules()) return finish_door_task(c, false);
     return_to_process(c, door.shaker);
     if (c->pc == legacy_panel_return(PanelExit::scroll_doors_closed)) return finish_ladder_scroll(c);
     return resume_game_flow(c);

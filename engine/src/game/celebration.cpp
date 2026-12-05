@@ -12,6 +12,7 @@
 #include "game/sound_port.h"
 #include "xlat/eq.h"
 #include "game/native_entries.h"
+#include "game/execution.h"
 
 namespace wwf::game
 {
@@ -178,7 +179,7 @@ int finish_story(gsp_t *c)
 int return_from_page(gsp_t *c)
 {
     c->r[A7] = story.print_after;
-    if (gsp_nmodules) {
+    if (translated_modules()) {
         c->pc = restore_process_word(c);
         if (c->pc != legacy_nested_screen_return(NestedScreenExit::story_pages) || !find_native(story.story)) return 1;
     } else {
@@ -310,7 +311,7 @@ int start_winner_story(gsp_t *c)
     c->r[A14] = story.choice + (rd_word(c, story.status) >> 1) * 16;
     c->r[A8] = rd_word(c, c->r[A14]);
     if (c->r[A8] == 7) {
-        if (!gsp_nmodules) restore_process_registers(c, {A2, A1, A0});
+        if (!translated_modules()) restore_process_registers(c, {A2, A1, A0});
         return finish_winner_story(c, story.after);
     }
     clean_game_palettes(c);

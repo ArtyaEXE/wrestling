@@ -65,6 +65,15 @@ bool standalone_run(gsp_t *c, uint32_t addr, uint32_t stop, bool service_pending
 
 }  // namespace
 
+bool translated_modules()
+{
+#ifdef WWF_REFERENCE
+    return gsp_nmodules != 0;
+#else
+    return false;
+#endif
+}
+
 bool run_until(gsp_t *c, uint32_t addr, uint32_t stop)
 {
 #ifdef WWF_REFERENCE

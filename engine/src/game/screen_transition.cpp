@@ -15,6 +15,7 @@
 #include "game/screen_effects.h"
 #include "xlat/eq.h"
 #include "game/native_entries.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 namespace {
@@ -61,7 +62,7 @@ uint32_t legacy_panel_return(PanelExit exit) { return panel_returns[static_cast<
 
 bool prepare_panel_transition(gsp_t *c, PanelTransition transition)
 {
-    if (!gsp_nmodules) return reserve_presentation(c, Process(c).base, transition, transition.words());
+    if (!translated_modules()) return reserve_presentation(c, Process(c).base, transition, transition.words());
     if (transition.has_image_task()) save_process_word(c, transition.image_task);
     const auto parent = legacy_panel_return(transition.exit);
     if (transition.exit == PanelExit::scroll_doors_closed) save_process_word(c, parent);
@@ -150,7 +151,7 @@ int finish_transition(gsp_t *c)
         hit(cleaned);
         clean_game_palettes(c);
     }
-    if (!gsp_nmodules) {
+    if (!translated_modules()) {
         const auto *transition = resume_panel_transition(c, false);
         if (!transition) return invalid_presentation(c);
         c->r[A7] = screen.init;
@@ -186,7 +187,7 @@ template<bool TopDown> int emit_bars(gsp_t *c, ProcessTask task)
 
 template<bool TopDown> int next_bar(gsp_t *c)
 {
-    if (!gsp_nmodules && !resume_panel_transition(c, false)) return invalid_presentation(c);
+    if (!translated_modules() && !resume_panel_transition(c, false)) return invalid_presentation(c);
     auto task = read_process_task(c);
     task.locals.a10 += TopDown ? 1u : -1u;
     return emit_bars<TopDown>(c, task);
@@ -233,7 +234,7 @@ template<bool Opening> int start_transition(gsp_t *c)
 
 template<bool Opening> int start_saved_transition(gsp_t *c)
 {
-    if (!gsp_nmodules) {
+    if (!translated_modules()) {
         const auto *transition = resume_panel_transition(c, false);
         if (!transition || transition->opens() != Opening) return invalid_presentation(c);
     }

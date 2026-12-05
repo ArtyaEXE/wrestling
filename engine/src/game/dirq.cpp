@@ -9,6 +9,7 @@
 #include "game/native_entries.h"
 #include "game/vector_table.h"
 #include "game/vram.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 namespace {
@@ -55,7 +56,7 @@ native::Probe interrupt("DIRQ"), busy("DIRQ: still drawing"), queue_wait("DIRQ: 
 
 bool clock_update(gsp_t *c)
 {
-    if (!gsp_nmodules) return true;
+    if (!translated_modules()) return true;
     auto &phase = c->r[A2];
     phase = rd_long(c, frame.clock_phase);
     if (static_cast<int32_t>(phase) < 0) return true;

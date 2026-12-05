@@ -10,6 +10,7 @@
 #include "xlat/eq.h"
 #include "game/native_entries.h"
 #include "game/state_access.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 namespace {
@@ -32,7 +33,7 @@ int next_tick(gsp_t *c)
 
 ProcessSlot *crowd_task(gsp_t *c)
 {
-    return gsp_nmodules ? nullptr : process_slot(c, c->r[A13]);
+    return translated_modules() ? nullptr : process_slot(c, c->r[A13]);
 }
 
 bool crowd_argument(CrowdExit exit)

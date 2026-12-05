@@ -7,6 +7,7 @@
 #include "xlat/eq.h"
 #include <array>
 #include "game/native_entries.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 namespace {
@@ -183,7 +184,7 @@ int finish_score_button_wait(gsp_t *c, ButtonWaitExit exit)
     if (i + 1 < show.pages.size()) return open_page(c, static_cast<Table>(i + 1));
     native::hit(ended);
     c->r[A7] = show.module;
-    if (!gsp_nmodules) {
+    if (!translated_modules()) {
         if (end_nested_screen(c, {NestedScreenExit::score_attract})) return resume_attract_after_scores(c);
         return invalid_presentation(c);
     }

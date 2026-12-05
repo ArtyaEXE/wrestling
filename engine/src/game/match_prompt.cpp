@@ -12,6 +12,7 @@
 #include "game/objects.h"
 #include "game/game.h"
 #include "xlat/eq.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 namespace {
@@ -162,7 +163,7 @@ int remove_prompt_plates(gsp_t *c);
 
 int start_flash(gsp_t *c, bool from_board_entry)
 {
-    if (gsp_nmodules) {
+    if (translated_modules()) {
         if (!from_board_entry) save_process_word(c, after_pick);
         c->r[A12] -= c->fs[1];
         store_field(c, c->r[A12], 1, c->r[A9]);
@@ -174,13 +175,13 @@ int start_flash(gsp_t *c, bool from_board_entry)
 
 int dim_flash(gsp_t *c)
 {
-    if (!gsp_nmodules && !pending_prompt(c, PromptStage::flashing)) return invalid_presentation(c);
+    if (!translated_modules() && !pending_prompt(c, PromptStage::flashing)) return invalid_presentation(c);
     return flash_phase<false>(c);
 }
 
 int finish_flash(gsp_t *c)
 {
-    if (!gsp_nmodules) {
+    if (!translated_modules()) {
         const auto *state = pending_prompt(c, PromptStage::flashing);
         if (!state) return invalid_presentation(c);
         if (--c->r[A11]) return flash_phase<true>(c);
@@ -326,7 +327,7 @@ int draw_question(gsp_t *c)
 
 int start_question(gsp_t *c, MatchPromptExit exit, unsigned words)
 {
-    if (gsp_nmodules) {
+    if (translated_modules()) {
         if (words == 3) push_process_return(c, legacy_prompt_parent(exit));
         save_process_word(c, c->r[A2]);
         save_process_word(c, c->r[A3]);
@@ -338,7 +339,7 @@ int start_question(gsp_t *c, MatchPromptExit exit, unsigned words)
 
 int start_saved_question(gsp_t *c)
 {
-    if (gsp_nmodules) return start_question(c, MatchPromptExit::belt, 2);
+    if (translated_modules()) return start_question(c, MatchPromptExit::belt, 2);
     const auto words = read_presentation_words(c, Process(c).base, 1);
     const auto exit = words ? prompt_exit((*words)[0]) : std::nullopt;
     return exit ? start_question(c, *exit, 2) : invalid_presentation(c);
@@ -346,7 +347,7 @@ int start_saved_question(gsp_t *c)
 
 int scroll_prompt(gsp_t *c)
 {
-    if (!gsp_nmodules && !pending_prompt(c, PromptStage::question)) return invalid_presentation(c);
+    if (!translated_modules() && !pending_prompt(c, PromptStage::question)) return invalid_presentation(c);
     native::hit(scrollTick);
     const auto next = rd_long(c, prompt.world_y) + (24u << 16);
     const bool placed = static_cast<int32_t>(next) >= (252 << 16);
@@ -357,7 +358,7 @@ int scroll_prompt(gsp_t *c)
 
 int show_question(gsp_t *c)
 {
-    if (!gsp_nmodules && !pending_prompt(c, PromptStage::question)) return invalid_presentation(c);
+    if (!translated_modules() && !pending_prompt(c, PromptStage::question)) return invalid_presentation(c);
     c->r[A9] = rd_word(c, prompt.question_type);
     if (c->r[A9] && !call_cpp<make_cursors>(c)) return 1;
     c->r[A9] = c->r[A10] = 0;
@@ -379,10 +380,10 @@ int wait_choice(gsp_t *c)
 
 int ask_question(gsp_t *c)
 {
-    if (!gsp_nmodules && !pending_prompt(c, PromptStage::question)) return invalid_presentation(c);
+    if (!translated_modules() && !pending_prompt(c, PromptStage::question)) return invalid_presentation(c);
     if (rd_word(c, prompt.question_type)) {
         native::hit(independent);
-        if (gsp_nmodules) save_process_word(c, after_choice);
+        if (translated_modules()) save_process_word(c, after_choice);
         else if (!prepare_nested_prompt(c, PromptStage::choosing, false)) return invalid_presentation(c);
         return start_independent_choice(c);
     }
@@ -403,7 +404,7 @@ int record_choice(gsp_t *c)
 
 int read_buttons(gsp_t *c)
 {
-    if (!gsp_nmodules && !pending_prompt(c, PromptStage::question)) return invalid_presentation(c);
+    if (!translated_modules() && !pending_prompt(c, PromptStage::question)) return invalid_presentation(c);
     native::hit(boxTick);
     poll_held_controls(c, HeldControls::active_buttons);
     if (!c->z) return record_choice(c);
@@ -431,7 +432,7 @@ int finish_question(gsp_t *c)
 {
     wr_word(c, question.id, 0);
     if (!call_cpp<remove_process_class>(c, {{A0, eq::game::CYCPID}})) return 1;
-    if (!gsp_nmodules) {
+    if (!translated_modules()) {
         const auto *state = pending_prompt(c, PromptStage::question);
         if (!state) return invalid_presentation(c);
         const auto exit = state->exit;

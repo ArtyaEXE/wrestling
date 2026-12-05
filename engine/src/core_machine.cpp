@@ -934,6 +934,27 @@ uint64_t Core::game_hash() const
     return h ^ (visible_hash() * 0x9E3779B97F4A7C15ull);
 }
 
+Core::GameHashParts Core::game_hash_parts() const
+{
+    const machine::Machine &m = impl_->m;
+    const auto h0 = 0xCBF29CE484222325ull;
+    GameHashParts p{};
+    p.ram = h0;
+    size_t at = 0;
+    const auto mix_ram = [&](const void *bytes, size_t n) { p.ram = mix(p.ram, bytes, n); };
+    for (const auto &[lo, hi] : impl_->game_skip) {
+        if (lo > at) m.visit_game_ram(at, lo, mix_ram);
+        at = hi;
+    }
+    if (at < m.ram.size()) m.visit_game_ram(at, m.ram.size(), mix_ram);
+    p.cmos = mix(h0, m.cmos.data(), machine::kCmosBytes);
+    p.screen_row = mix(h0, &m.screen.start_row, sizeof m.screen.start_row);
+    p.sound = mix(h0, &impl_->sound_hash, sizeof impl_->sound_hash);
+    p.colram = mix(h0, m.colram.data(), m.colram.size() * 2);
+    p.fb = mix(h0, m.fb.data(), m.fb.size() * 2);
+    return p;
+}
+
 uint64_t Core::visible_hash() const
 {
     const machine::Machine &m = impl_->m;

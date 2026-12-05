@@ -128,7 +128,7 @@ bool fade(gsp_t *c, bool up)
 // ATTRACT.ASM octopus_page. The sleeping process keeps the current OCTOBTN
 // return on its process stack, so snapshots resume at the same button.
 struct {
-    uint32_t switches, switches2, generic, attract, diagnostic, hidden, suicide, after_match, after_timeout;
+    uint32_t switches, switches2, attract, diagnostic, hidden, suicide, after_match, after_timeout;
     std::array<uint32_t, 6> returns;
 } secret;
 constexpr std::array<uint32_t, 6> secret_masks = {
@@ -886,6 +886,13 @@ int start_screen_wait(gsp_t *c, ScreenWait screen, uint32_t ticks)
 }
 } // namespace
 
+int finish_hidden_backdrop(gsp_t *c)
+{
+    if (!set_game_display_blank(c, false)) return 1;
+    c->r[A10] = 10 * D::TSEC;
+    return start_sequence(c);
+}
+
 int enter_attract_mode(gsp_t *c)
 {
     const auto *entry = gsp_native_find_entry(c->pc);
@@ -1013,7 +1020,7 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     for (const char *n : {"do_the_grad_thang", "hstd_mod", "print_gen_tips", "TURN_SOUNDS_OFF_IF_NEED",
                           "LOGO_CREATLOOP", "show_title2"})
         named[n] = s(std::string(n) == "hstd_mod" ? "ATTRACT::hstd_mod" : n);
-    secret = {s("_switch_addr"), s("_switch2_addr"), s("GENERIC_DISPLAY"), s("attract_mode"),
+    secret = {s("_switch_addr"), s("_switch2_addr"), s("attract_mode"),
               s("DIAGP"), s("HID_P"), s("SUCIDE"), s("__blk312#mk_a0"), s("__blk312#gotit"), {}};
     for (unsigned i = 0; i < secret.returns.size(); ++i)
         secret.returns[i] = s(("ATTRACT::__blk312#octo_init.after___blk312#wait_but." + std::to_string(i + 1)).c_str());
@@ -1036,13 +1043,9 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
         {"ATTRACT::octopus_page.after_special_wipeout", secret_wiped},
         {"ATTRACT::octopus_page.wake", [](gsp_t *c) {
             if (!call_sound_word(c, 0)) return 1;
-            return jsrp(c, secret.generic, "ATTRACT::octopus_page.after_generic_display");
+            return start_shared_backdrop(c, NestedScreenExit::hidden_backdrop);
         }},
-        {"ATTRACT::octopus_page.after_generic_display", [](gsp_t *c) {
-            if (!set_game_display_blank(c, false)) return 1;
-            c->r[A10] = 10 * D::TSEC;
-            return start_sequence(c);
-        }},
+        {"ATTRACT::octopus_page.after_generic_display", finish_hidden_backdrop},
         {"ATTRACT::__blk312.wait_but.wake", secret_tick},
         {kBack[0], loop_next<0>},
         {kBack[1], loop_next<1>},

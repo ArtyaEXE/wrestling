@@ -989,6 +989,8 @@ std::pair<game::PresentationWords, unsigned> Machine::legacy_presentation_words(
         return {{game::legacy_panel_return(panel->exit), panel->image_task}, panel->words()};
     if (const auto *prompt = std::get_if<game::MatchPrompt>(&task))
         return game::legacy_match_prompt_words(*prompt);
+    if (const auto *nested = std::get_if<game::NestedScreenContinuation>(&task))
+        return {{game::legacy_nested_screen_return(nested->exit)}, 1};
     const bool opening = std::get<game::RoundCurtain>(task) == game::RoundCurtain::opening;
     return {{symbol(opening ? "LIFEBAR::dont_update_clock.after_open_vert_screen_line"
                             : "LIFEBAR::NO_LOWER.after_close_vert_screen_line")}, 1};

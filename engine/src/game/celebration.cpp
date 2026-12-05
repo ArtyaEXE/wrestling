@@ -26,10 +26,11 @@ struct {
 struct {
     uint32_t status, choice, fade, flip, bg, mods, mugs;
     uint32_t logos, belt, pages, style, buffer;
-    uint32_t y, id, sleep, story, parent, after, print_after;
+    uint32_t y, id, sleep, story, after, print_after;
     uint32_t wipe_wake, leave, page_min, page_input, page_end;
 } story;
-native::Probe fireworks_burst("title celebration: launch burst"), story_page("winner story: draw page");
+native::Probe fireworks_burst("title celebration: launch burst"), story_page("winner story: draw page"),
+    story_pages_returned("winner story: direct return from pages");
 constexpr uint32_t flare_sound = 1244; // FIREWORK.ASM FLR_FW_SND
 constexpr uint32_t xy(uint32_t x, uint32_t y) { return (x << 16) | y; }
 
@@ -175,10 +176,14 @@ int finish_story(gsp_t *c)
 
 int return_from_page(gsp_t *c)
 {
-    c->pc = rd_long(c, c->r[A12]);
-    c->r[A12] += 32;
     c->r[A7] = story.print_after;
-    if (c->pc != story.parent || !gsp_native_find(story.story)) return 1;
+    if (gsp_nmodules) {
+        c->pc = restore_process_word(c);
+        if (c->pc != legacy_nested_screen_return(NestedScreenExit::story_pages) || !gsp_native_find(story.story)) return 1;
+    } else {
+        if (!end_nested_screen(c, {NestedScreenExit::story_pages})) return invalid_presentation(c);
+        native::hit(story_pages_returned);
+    }
     c->r[A9] = 15 * D::TSEC;
     return sleep(c, story.sleep, 1, story.leave);
 }
@@ -283,8 +288,7 @@ int show_portrait(gsp_t *c)
         !story_sprite(c, 316, 198, story.belt, false))
         return 1;
     r[A1] = rd_long(c, rd_long(c, story.pages + r[A10] * 32));
-    push_process_return(c, story.parent);
-    return start_pages(c);
+    return begin_nested_screen(c, NestedScreenExit::story_pages) ? start_pages(c) : 1;
 }
 } // namespace
 
@@ -320,6 +324,7 @@ bool register_celebration(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_crowd_cheer(s);
     bind_text_render(s);
+    bind_nested_screen_returns(s);
     fire = {s("fade_down"),
             s("fade_up"),
             s("process_ptrs"),
@@ -354,7 +359,6 @@ bool register_celebration(const SymbolLookup &sym, std::string &error)
              s("mess_objid"),
              s("PRCSLP"),
              s("show_wrestler_end_story"),
-             s("STORIES::#mug_done.after_print_story"),
              s("wrestler_hit_special"),
              s("w_logos"),
              s("STORIES::show_wrestler_end_story.wake"),

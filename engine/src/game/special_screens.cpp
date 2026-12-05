@@ -14,10 +14,11 @@ SkirtPalettes skirts;
 namespace {
 struct {
     uint32_t sleep, end, mode, sky, halt, flip, bounds, world_x, world_y, modules, backdrop, bits, back_list;
-    uint32_t display_wake[2], after_display, after_return;
+    uint32_t display_entry, display_wake[2], after_return;
     uint32_t lines, setup, id, color, gold, ruby, code, rotate, line_wake, clear;
 } credits;
 native::Probe credit_line("ending credits: line"), new_back("ending credits: replace background"),
+              backdrop_returned("shared backdrop: direct return"),
               skirt_set("ring skirts: palette"), skirt_full("ring skirts: queue full");
 
 bool replace_background(gsp_t *c)
@@ -100,11 +101,27 @@ int build_backdrop(gsp_t *c)
 int open_backdrop(gsp_t *c)
 {
     if (!set_game_display_blank(c, false)) return 1;
-    const auto parent = rd_long(c, c->r[A12]);
-    c->r[A12] += 32;
+    using Exit = NestedScreenExit;
+    if (gsp_nmodules) {
+        const auto parent = restore_process_word(c);
+        c->r[A7] = credits.after_return;
+        if (parent == legacy_nested_screen_return(Exit::credits_backdrop)) return begin_lines(c);
+        c->pc = parent;
+        if (parent == legacy_nested_screen_return(Exit::game_over_backdrop) && gsp_native_find_entry(parent))
+            return finish_game_over_backdrop(c);
+        return 1;
+    }
+    const auto exit = end_nested_screen(c, {Exit::credits_backdrop, Exit::game_over_backdrop, Exit::hidden_backdrop});
+    if (!exit) return invalid_presentation(c);
     c->r[A7] = credits.after_return;
-    if (parent == credits.after_display) return begin_lines(c);
-    return finish_game_over_backdrop(c, parent);
+    native::hit(backdrop_returned);
+    switch (*exit) {
+    case Exit::credits_backdrop: return begin_lines(c);
+    case Exit::game_over_backdrop: return finish_game_over_backdrop(c);
+    case Exit::hidden_backdrop: return finish_hidden_backdrop(c);
+    case Exit::story_pages: break;
+    }
+    return invalid_presentation(c);
 }
 
 } // namespace
@@ -169,16 +186,21 @@ bool start_skirt_palettes(gsp_t *c, ProcessLocals &locals, bool reapply)
     return true;
 }
 
-int start_game_over_backdrop(gsp_t *c)
+int start_shared_backdrop(gsp_t *c, NestedScreenExit exit)
 {
-    const auto *entry = gsp_native_find_entry(c->pc);
-    return entry && entry->fn == blank_backdrop ? blank_backdrop(c) : 1;
+    if (!begin_nested_screen(c, exit)) return 1;
+    if (gsp_nmodules && exit != NestedScreenExit::credits_backdrop) {
+        c->pc = credits.display_entry;
+        if (exit == NestedScreenExit::hidden_backdrop) return 1;
+        const auto *entry = gsp_native_find_entry(c->pc);
+        if (!entry || entry->fn != blank_backdrop) return 1;
+    }
+    return blank_backdrop(c);
 }
 
 int start_ending_credits(gsp_t *c)
 {
-    push_process_return(c,credits.after_display);
-    return blank_backdrop(c);
+    return start_shared_backdrop(c, NestedScreenExit::credits_backdrop);
 }
 
 bool register_special_screens(const Symbols &s)
@@ -188,16 +210,17 @@ bool register_special_screens(const Symbols &s)
     bind_object_lists(s);
     bind_background_scene(s);
     bind_random(s);
+    bind_nested_screen_returns(s);
     bind_screen_wipe(s, WipeCaller::generic_display, "GENERIC_DISPLAY", "ATTRACT::GENERIC_DISPLAY.after_wipeout", backdrop_wiped);
     credits = {s("PRCSLP"), s("SUCIDE"), s("dtype"), s("IRQSKYE"), s("HALT"), s("dpageflip"),
                s("SCRNLR"), s("WORLDTLX"), s("WORLDTLY"), s("BAKMODS"), s("hstd_mod"), s("BAKBITS"), s("BAKLST"),
-               {s("ATTRACT::GENERIC_DISPLAY.wake1"), s("ATTRACT::GENERIC_DISPLAY.wake2")},
-               s("SPECIAL::CREATE_TEXT_LINE.after_generic_display"), s("ERRORLOG"), s("TEXT_LIST"), s("__blk1130#SETUP_LINE"),
+               s("GENERIC_DISPLAY"), {s("ATTRACT::GENERIC_DISPLAY.wake1"), s("ATTRACT::GENERIC_DISPLAY.wake2")},
+               s("ERRORLOG"), s("TEXT_LIST"), s("__blk1130#SETUP_LINE"),
                s("mess_objid"), s("message_palette"), s("GOLD"), s("RUBYPAL"),
                s("ck_octopus2"), s("MAKE_TEXT_MOVE"), s("SPECIAL::NO_NEW_BACK.wake"), s("CLEAR_BAKGROUND_OBJ")};
     bind_skirts(s);
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {s("GENERIC_DISPLAY"), blank_backdrop}, {credits.display_wake[0], build_backdrop}, {credits.display_wake[1], open_backdrop},
+        {credits.display_entry, blank_backdrop}, {credits.display_wake[0], build_backdrop}, {credits.display_wake[1], open_backdrop},
         {s("CREATE_TEXT_LINE"), start_ending_credits},
         {credits.line_wake, [](gsp_t *c){ ++c->r[A10]; return show_line(c); }},
         {credits.clear, [](gsp_t *c){ return replace_background(c) ? returns(c) : 1; }}

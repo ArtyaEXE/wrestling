@@ -257,7 +257,8 @@ struct Machine {
                     returns[count++] = {(flow->stack - kRamBase) / 8, game::legacy_match_flow_return(flow->exit)};
                 if (slot.presentation) {
                     const auto [words, size] = legacy_presentation_words(*slot.presentation);
-                    const auto stack = slot.context.stack;
+                    const auto *nested = std::get_if<game::NestedScreenContinuation>(&*slot.presentation);
+                    const auto stack = nested ? nested->stack : slot.context.stack;
                     if ((stack & 31) || stack < kRamBase || stack > kRamEnd - size * 32) continue;
                     auto offset = (stack - kRamBase) / 8;
                     for (unsigned i = 0; i < size; ++i, offset += 4)

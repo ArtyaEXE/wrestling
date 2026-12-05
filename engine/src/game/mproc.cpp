@@ -800,12 +800,64 @@ int finish_task_walk_carryover(gsp_t *c, int result, const WalkCarryover &walk)
 
 namespace {
 native::Probe presentation_restored("presentation: restored task from snapshot");
+native::Probe nested_screen_restored("nested screen: restored return from snapshot");
+std::array<uint32_t, 4> nested_returns;
 
 bool presentation_fits(uint32_t owner, uint32_t stack, unsigned words)
 {
     const auto stride = owner >= lists.special_start ? P::SPRCSIZ : P::PRCSIZ;
     return !(stack & 31) && stack >= owner + P::PDATA && stack <= owner + stride - words * 32;
 }
+}
+
+void bind_nested_screen_returns(const Symbols &s)
+{
+    nested_returns = {s("STORIES::#mug_done.after_print_story"),
+                      s("SPECIAL::CREATE_TEXT_LINE.after_generic_display"),
+                      s("SELECT::do_game_over.after_generic_display"),
+                      s("ATTRACT::octopus_page.after_generic_display")};
+}
+
+uint32_t legacy_nested_screen_return(NestedScreenExit exit)
+{
+    return nested_returns[static_cast<unsigned>(exit)];
+}
+
+bool begin_nested_screen(gsp_t *c, NestedScreenExit exit)
+{
+    const auto parent = legacy_nested_screen_return(exit);
+    if (gsp_nmodules) {
+        push_process_return(c, parent);
+        return true;
+    }
+    const auto stack = c->r[A12] - 32;
+    if (!reserve_presentation(c, Process(c).base, NestedScreenContinuation{exit, stack}, 1)) return false;
+    set_result_flags(c, c->r[A7] = parent);
+    c->c = 0;
+    return true;
+}
+
+std::optional<NestedScreenExit> end_nested_screen(gsp_t *c, std::initializer_list<NestedScreenExit> allowed)
+{
+    const auto owner = Process(c).base;
+    auto *slot = presentation_task(c, owner);
+    if (!slot) return std::nullopt;
+    const auto stack = c->r[A12];
+    const bool imported = !slot->presentation;
+    const auto *state = resume_presentation<NestedScreenContinuation>(c, owner, *slot, 1,
+        [allowed, stack](const PresentationWords &words) -> std::optional<NestedScreenContinuation> {
+            for (const auto exit : allowed)
+                if (words[0] && words[0] == legacy_nested_screen_return(exit)) return NestedScreenContinuation{exit, stack};
+            return std::nullopt;
+        });
+    if (!state || state->stack != stack) return std::nullopt;
+    for (const auto exit : allowed) {
+        if (state->exit != exit) continue;
+        finish_presentation(c, *slot, 1);
+        if (imported) native::hit(nested_screen_restored);
+        return exit;
+    }
+    return std::nullopt;
 }
 
 ProcessSlot *presentation_task(gsp_t *c, uint32_t owner) { return stored_process(c, owner); }

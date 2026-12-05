@@ -88,4 +88,11 @@ check_task_snapshot(panel_routes attract.trace attract 4080 4150 "${branch}" 1 "
 check_task_snapshot(panel_routes attract.trace attract 6907 6936 "${branch}" 1 "${start}")
 check_task_snapshot(panel_routes attract.trace attract 6949 6979 "${branch}" 1 "${start}")
 
+set(secret --input 80,12,up1+punch1+block1+spunch1+up2+punch2+block2+spunch2 --input 92,66,down1+down2)
+record_panel_route(secret 160 135 ${secret})
+foreach(frame 144 146)
+  check_task_snapshot(panel_routes secret.trace hidden-backdrop ${frame} 154 "nested screen: restored return from snapshot"
+                      1 "--start-state;135;secret-start.state" ${secret})
+endforeach()
+
 message(STATUS "Panel transitions, pregame, first selection and both Rumble Continue outcomes matched in all four FWM3 save/load combinations")

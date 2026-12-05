@@ -25,7 +25,7 @@ namespace P = eq::plyr;
 struct {
     uint32_t match_time, end_time, start_time, timers, speech, winners, congrats, prcslp, sucide,
         which_speech, howard_wake, name_wake[3], positions, pictures, rr_loss,
-        pstatus, gamstate, after_wipeout, generic, after_generic, objid, lines[2],
+        pstatus, gamstate, after_wipeout, after_generic, objid, lines[2],
         words[2], over_wake[2], fade, fraction, attract;
 } a;
 
@@ -221,9 +221,7 @@ int game_over(gsp_t *c)
 
 int game_over_wiped(gsp_t *c)
 {
-    push_process_return(c, a.after_generic);
-    c->pc = a.generic;
-    return start_game_over_backdrop(c);
+    return start_shared_backdrop(c, NestedScreenExit::game_over_backdrop);
 }
 
 int game_over_shown(gsp_t *c)
@@ -295,15 +293,7 @@ int entry(gsp_t *c)
 }
 } // namespace
 
-int finish_game_over_backdrop(gsp_t *c, uint32_t parent)
-{
-    c->pc = parent;
-    if (parent == a.after_generic && parent) {
-        const auto *entry = gsp_native_find_entry(parent);
-        if (entry && entry->fn == game_over_shown) return game_over_shown(c);
-    }
-    return 1;
-}
+int finish_game_over_backdrop(gsp_t *c) { return game_over_shown(c); }
 
 int start_game_over(gsp_t *c)
 {
@@ -352,7 +342,6 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
     a.gamstate = s("GAMSTATE");
     bind_screen_wipe(s, WipeCaller::game_over, "do_game_over", "SELECT::do_game_over.after_wipeout", game_over_wiped);
     a.after_wipeout = s("SELECT::do_game_over.after_wipeout");
-    a.generic = s("GENERIC_DISPLAY");
     a.attract = s("attract_mode");
     a.after_generic = s("SELECT::do_game_over.after_generic_display");
     a.objid = s("mess_objid");

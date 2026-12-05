@@ -127,6 +127,29 @@ def check_crowd_saves(player, probe, root, buttons):
     print("Active shadow, ladder and arena animations matched over 220 resumed frames in all four save/load combinations.")
 
 
+def check_full_initials_pool(player, probe, root, symbols, frame):
+    ram = (root / "initials-pool.ram").read_bytes()
+
+    def link(address):
+        offset, bits = divmod(address - 0x01000000, 8)
+        require(not bits and 0 <= offset <= len(ram) - 4, f"invalid free slot link {address:#x}")
+        return struct.unpack_from("<I", ram, offset)[0]
+
+    # The tiles and the cursor use the two remaining slots before initials tries to allocate.
+    second = link(link(symbols["FREE"]))
+    require(second and link(second), "initials fixture needs at least three free slots")
+    start = ["--start-state", str(frame), root / "initials-pool.state",
+             "--poke", str(frame), hex(second), "0"]
+    trace = root / "initials-full-pool.trace"
+    play(player, True, trace, frame + 17, "", [], extra=start)
+    log = play(probe, False, trace, frame + 17, "", [], extra=start)
+    require(re.search(r"branch champion screen: direct return with full process pool +1\n", log),
+            "initials did not use its direct full-pool continuation")
+    require(re.findall(r"^CPU (?:frame dispatches|synchronous dispatches|synchronous calls|traps) (\d+)$",
+                       log, re.MULTILINE) == ["0"] * 4, "full initials pool used the CPU")
+    print("Initials matched the board diagnostics and returned directly with the pool exhausted.")
+
+
 def main():
     player, probe, symbol_file = map(Path, sys.argv[1:4])
     symbols = {name: int(addr, 16) for addr, name in
@@ -142,12 +165,15 @@ def main():
     check_crowd_saves(player, probe, root, buttons)
     secret = ["80,12,up1+punch1+block1+spunch1+up2+punch2+block2+spunch2", "92,66,down1+down2",
               "160,2,kick1", "164,2,block1", "168,2,spunch1", "172,2,punch1", "176,2,block1"]
+    initials_frame = 31473
     for side, exe in (("original", player), ("native", probe)):
         reference = side == "original"
         cmos = root / f"{side}.cmos"
         cmos.unlink(missing_ok=True)
+        capture = ["--snapshot", str(initials_frame), root / "initials-pool.state",
+                   "--dump-ram", str(initials_frame), root / "initials-pool.ram"] if reference else []
         log = play(exe, reference, root / "champion.trace", 35060, cmos, buttons,
-                   ["entered_inits", "entered_inits+0x20", "GAMSTATE", "BAKMODS", "mess_objid"])
+                   ["entered_inits", "entered_inits+0x20", "GAMSTATE", "BAKMODS", "mess_objid"], extra=capture)
         expect(log, "entered_inits frame 31685 = 0x45444342", "entered_inits+0x20 frame 31713 = 0x00000046",
                "BAKMODS frame 31774 = 0xFF96A450", "mess_objid frame 32151 = 0x08D00701",
                "GAMSTATE frame 35054 = 0x00000001")
@@ -175,6 +201,7 @@ def main():
                 addr = symbols[f"ATTRACT::__blk312#octo_init.after___blk312#wait_but.{step}"]
                 require(re.search(rf"octopus button result +ran +[1-9]\d*, original ran 0 at {addr:08X}", log),
                         f"secret button {step} was never checked")
+    check_full_initials_pool(player, probe, root, symbols, initials_frame)
     print("BCDEF saved and displayed on restart; demo, Free Play, title, hints and secret sequence matched (43170 frames).")
 
 

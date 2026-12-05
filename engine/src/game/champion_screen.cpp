@@ -28,7 +28,8 @@ struct {
     uint32_t solo_submit, tag_first, tag_second;
 } champ;
 native::Probe team_entry("champion screen: tag team initials"), solo_entry("champion screen: singles initials"),
-    direct_score("champion screen: continued directly after creating initials task");
+    direct_score("champion screen: continued directly after creating initials task"),
+    full_pool_score("champion screen: direct return with full process pool");
 
 bool submit_score(gsp_t *c, bool team, uint32_t player, uint32_t input_player, uint32_t score)
 {
@@ -62,6 +63,17 @@ bool submit_and_continue(gsp_t *c, bool team, uint32_t parent, uint32_t player, 
         native::hit(direct_score);
         c->pc = parent;
         c->r[A7] = champ.cycle;
+        return true;
+    }
+    if (!gsp_nmodules) {
+        // Allocation diagnostics expect the same frame depth and register operands as JSRP.
+        c->r[A7] = gsp_add(c, parent - 0x60, 0x60, 0);
+        c->r[A12] -= c->fs[1];
+        if (!submit_score(c, team, c->r[A10], c->r[A8], c->r[A9])) return false;
+        c->r[A12] += c->fs[1];
+        c->pc = parent;
+        c->r[A7] = champ.cycle;
+        native::hit(full_pool_score);
         return true;
     }
     push_process_return(c, parent);

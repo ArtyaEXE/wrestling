@@ -55,6 +55,13 @@ struct PanelTransition {
 
 uint32_t legacy_panel_return(PanelExit exit);
 
+enum class NestedScreenExit { story_pages, credits_backdrop, game_over_backdrop, hidden_backdrop };
+struct NestedScreenContinuation {
+    NestedScreenExit exit;
+    uint32_t stack;
+};
+uint32_t legacy_nested_screen_return(NestedScreenExit exit);
+
 enum class MatchPromptExit { belt, mode };
 struct MatchChoiceInput { uint32_t previous, cursor; };
 struct MatchChoiceFlash { uint32_t selected; };
@@ -66,7 +73,7 @@ struct MatchPrompt {
 
 using PresentationContinuation = std::variant<RoundHint, HintBoxZoom, PowerupSlide, AwardBarSlide, RoundCurtain,
                                               BonusMessageSlide, DelayedMoveName, PerfectCopy, SparkleTrack,
-                                              PanelTransition, MatchPrompt>;
+                                              PanelTransition, MatchPrompt, NestedScreenContinuation>;
 using PresentationWords = std::array<uint32_t, 6>;
 std::pair<PresentationWords, unsigned> legacy_match_prompt_words(const MatchPrompt &prompt);
 

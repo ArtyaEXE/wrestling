@@ -6,6 +6,7 @@
 #include "xlat/eq.h"
 #include <algorithm>
 #include "game/native_entries.h"
+#include "game/vector_table.h"
 
 namespace wwf::game {
 namespace {
@@ -282,7 +283,7 @@ bool deliver_dma(gsp_t *c, uint32_t return_pc)
         (sp & 31) || sp < machine::kRamBase + 64 || sp > machine::kRamEnd ||
         cursor < machine::kRamBase + DrawCommand::bits || cursor > machine::kRamEnd ||
         (cursor > sp - 64 && cursor - DrawCommand::bits < sp) ||
-        gsp_trap_target(c, 1) != dma_irq) return false;
+        trap_target(c, 1) != dma_irq) return false;
     const auto *entry = find_native_entry(dma_irq);
     if (!entry || entry->fn != consume_entry) return false;
     const auto status = gsp_get_st(c);

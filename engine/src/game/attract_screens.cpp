@@ -24,6 +24,7 @@
 #include <array>
 #include <string>
 #include <unordered_map>
+#include "game/vector_table.h"
 
 namespace wwf::game {
 int finish_attract_bio_dissolve(gsp_t *c);
@@ -283,7 +284,7 @@ bool rotate_board_ports(gsp_t *c)
 {
     if (c->trace || c->block_profile || gsp_irq_ready(c) || find_native(a.remap) ||
         find_native(a.security_trap) || find_native(a.set_addresses) ||
-        gsp_trap_target(c, 3) != a.security_trap)
+        trap_target(c, 3) != a.security_trap)
         return call(c, a.remap);
     auto &mode = c->r[A0];
     mode = gsp_add(c, rd_long(c, a.port_mode), 1, 0);

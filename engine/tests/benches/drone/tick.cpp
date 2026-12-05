@@ -30,6 +30,10 @@ struct Case {
     uint32_t mode, opp_mode, behavior, delay, skill_msl, cursor;
     uint32_t charge_buttons, charge_ticks, getup, opp_getup;
     uint32_t opp_attack_in, opp_attack_type, control, flags, seed, hcount;
+    // The deterministic neighbours: the process table with the opponent as the target (slot 0), and the
+    // two fighters' nearest-target distances - the team ranking compares them.
+    bool table;
+    uint32_t opp_team, me_distance, opp_distance;
 };
 
 void prepare(machine::Machine &m, const Case &k)
@@ -67,6 +71,14 @@ void prepare(machine::Machine &m, const Case &k)
     state.set(DroneWord::charge_ticks, k.charge_ticks);
     state.set_command(DroneCursor::action, k.cursor);
     state.set_command(DroneCursor::charged_action, m.symbol("drn_combo"));
+    if (k.table) {
+        // The deterministic neighbours: the opponent is the target (table slot 0); its team decides
+        // whether the team scan counts it, and the two distances decide the ranking.
+        wr_long(&c, m.symbol("process_ptrs"), opponent);
+        set_fighter_word(&c, opponent, FighterWord::team, k.opp_team);
+        set_fighter_target(&c, me, k.me_distance, {0, 0, 0}, 0);
+        set_fighter_target(&c, opponent, k.opp_distance, {0, 0, 0}, 0);
+    }
     wr_long(&c, m.symbol("RAND"), k.seed);
     m.hcount_seed = k.hcount;
     wr_word(&c, m.symbol("PCNT"), 3);
@@ -111,6 +123,46 @@ std::vector<Case> cases(const machine::Machine &m)
         k.hcount = trial * 13 + 1;
         out.push_back(k);
     }
+    // The neighbours the handler rewrite must get right, on both stack depths:
+    // - the team ranking: an equal distance (no hang-back), a teammate one step nearer (the drone
+    //   hangs back, -3) and the drone nearer than it; the opponent is the teammate in the scan.
+    // - the pending charge: the timer expired with the opponent open (the charged action is picked),
+    //   with the opponent blocking (it is not), and with one tick left on the timer.
+    const auto neighbour = [](uint32_t opp_mode, uint32_t charge_buttons, uint32_t charge_ticks,
+                              bool table, uint32_t opp_team, uint32_t me_distance, uint32_t opp_distance) {
+        Case k{};
+        k.me_x = 1074;
+        k.me_z = 1023;
+        k.opp_x = 1334;
+        k.opp_z = 1023;
+        k.mode = 0;
+        k.opp_mode = opp_mode;
+        k.behavior = 0;
+        k.delay = 0;
+        k.skill_msl = 10;
+        k.cursor = 0;
+        k.charge_buttons = charge_buttons;
+        k.charge_ticks = charge_ticks;
+        k.getup = 0;
+        k.opp_getup = 0;
+        k.opp_attack_in = 0;
+        k.opp_attack_type = Dm::AT_MSL;
+        k.control = P::PTYPE_DRONE;
+        k.flags = 0;
+        k.seed = 0x51ed270bu;
+        k.hcount = 77;
+        k.table = table;
+        k.opp_team = opp_team;
+        k.me_distance = me_distance;
+        k.opp_distance = opp_distance;
+        return k;
+    };
+    out.push_back(neighbour(0, 0, 0, true, 1, 150, 150));            // equal distances: not hanging back
+    out.push_back(neighbour(0, 0, 0, true, 0, 150, 140));            // a teammate one step nearer: hang back
+    out.push_back(neighbour(0, 0, 0, true, 0, 140, 150));            // nearer than the teammate: not
+    out.push_back(neighbour(0, 2, 1, true, 1, 0, 0));                // charge: the timer expired, the opponent open
+    out.push_back(neighbour(P::MODE_BLOCK, 2, 1, true, 1, 0, 0));    // charge: the opponent blocks
+    out.push_back(neighbour(0, 2, 2, true, 1, 0, 0));                // charge: one tick left on the timer
     return out;
 }
 }
@@ -135,44 +187,48 @@ int check_tick()
         const bool ran = gsp_call(&original.cpu, original.symbol("drone_main")) != 0;
         const auto original_random = rd_long(&original.cpu, original.symbol("RAND"));
         const auto original_stopped = original.cpu.stop;
-        // The native tick: the same entry frame, the fighter given as an argument.
-        gsp_native_clear();
-        gsp_ram = native.ram.data();
-        prepare(native, k);
-        if (!register_drone_ai([&](const char *name) { return native.symbol(name); }, error)) return 2;
-        gsp_push(&native.cpu, kGspBack);
-        advance_drone_tick(&native.cpu, me, 0);
-        if (ran != (native.cpu.stop == 0)) {
-            std::fprintf(stderr, "drone tick: trial %u stopped differently (original %d, native %d)\n", compared,
-                         original_stopped, native.cpu.stop);
-            return 1;
-        }
-        if (!ran) {
-            ++stopped;
-            continue;
-        }
-        if (rd_long(&native.cpu, native.symbol("RAND")) != original_random) {
-            std::fprintf(stderr, "drone tick: trial %u RAND %08x vs %08x\n", compared,
-                         rd_long(&native.cpu, native.symbol("RAND")), original_random);
-            return 1;
-        }
-        const auto first = original.ram.begin() + (me - machine::kRamBase) / 8;
-        const auto second = native.ram.begin() + (me - machine::kRamBase) / 8;
-        if (!std::equal(first, first + span, second)) {
-            for (uint32_t off = 0; off < span; off += 2) {
-                const uint32_t a = first[off] | (first[off + 1] << 8);
-                const uint32_t b = second[off] | (second[off + 1] << 8);
-                if (a != b) {
-                    std::fprintf(stderr, "drone tick: trial %u mode %u/%u cursor %08x: memory at %04x is %04x vs %04x\n",
-                                 compared, k.mode, k.opp_mode, k.cursor, off * 8, a, b);
-                    break;
-                }
+        // The native tick on both stack depths: 0 with the entry word the machine pushes, 1 without
+        // it (the game's own call) - both leave the same memory, RAND and cursor.
+        for (const uint32_t depth : {0u, 1u}) {
+            gsp_native_clear();
+            gsp_ram = native.ram.data();
+            prepare(native, k);
+            if (!register_drone_ai([&](const char *name) { return native.symbol(name); }, error)) return 2;
+            if (depth == 0) gsp_push(&native.cpu, kGspBack);
+            advance_drone_tick(&native.cpu, me, depth);
+            if (ran != (native.cpu.stop == 0)) {
+                std::fprintf(stderr, "drone tick: trial %u at depth %u stopped differently (original %d, native %d)\n",
+                             compared, depth, original_stopped, native.cpu.stop);
+                return 1;
             }
-            return 1;
+            if (!ran) {
+                if (depth == 0) ++stopped;
+                continue;
+            }
+            if (rd_long(&native.cpu, native.symbol("RAND")) != original_random) {
+                std::fprintf(stderr, "drone tick: trial %u at depth %u RAND %08x vs %08x\n", compared, depth,
+                             rd_long(&native.cpu, native.symbol("RAND")), original_random);
+                return 1;
+            }
+            const auto first = original.ram.begin() + (me - machine::kRamBase) / 8;
+            const auto second = native.ram.begin() + (me - machine::kRamBase) / 8;
+            if (!std::equal(first, first + span, second)) {
+                for (uint32_t off = 0; off < span; off += 2) {
+                    const uint32_t a = first[off] | (first[off + 1] << 8);
+                    const uint32_t b = second[off] | (second[off + 1] << 8);
+                    if (a != b) {
+                        std::fprintf(stderr,
+                                     "drone tick: trial %u at depth %u mode %u/%u cursor %08x: memory at %04x is %04x vs %04x\n",
+                                     compared, depth, k.mode, k.opp_mode, k.cursor, off * 8, a, b);
+                        break;
+                    }
+                }
+                return 1;
+            }
         }
         ++compared;
     }
-    std::printf("%u drone ticks matched the original's memory, RAND and cursor (%u stopped early)\n", compared,
-                stopped);
+    std::printf("%u drone ticks matched the original's memory, RAND and cursor on both stack depths (%u stopped early)\n",
+                compared, stopped);
     return 0;
 }

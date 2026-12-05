@@ -119,6 +119,14 @@ def code_addr_writers(asm, out):
     return candidates
 
 
+def drone_direct_calls(code):
+    """The DS_CALL targets execute_script_code answers itself: the comparison and the call, together.
+
+    A source that kept the address comparison but dropped the call must not count: the block would
+    then be dispatched to the machine, and the route table has to say so.
+    """
+    return {name for name in ('chrg', 'chkrun') if f'step->first == S2.{name}) {name}(t);' in code}
+
 def drone_routes(asm, build, out, rom):
     """Read the expanded commands and their linked operands before consulting C++."""
     mod = next(m for m in asm.modules if m.name == 'drone')
@@ -134,7 +142,7 @@ def drone_routes(asm, build, out, rom):
     for line in (build / 'xlat/symbols.txt').read_text().splitlines():
         address, name = line.split()
         symbols.setdefault(name, int(address, 16))
-    direct_calls = {name for name in ('chrg', 'chkrun') if f'step->first == S2.{name}' in code}
+    direct_calls = drone_direct_calls(code)
     rows, calls = [], []
     for st in mod.stmts:
         macro = re.search(r'>(ds_call|ds_code):1$', str(st.loc), re.I)

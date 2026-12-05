@@ -493,6 +493,21 @@ def check_linked_handlers(build, programs, kind, prefix):
         programs[address] = owner, rep, body, offset
 
 
+def check_drone_direct_calls():
+    """The drone's DS_CALL route counts as direct only with the call, not just the comparison."""
+    from indirect_map import drone_direct_calls
+    code = (ROOT / 'engine/src/game/drone.cpp').read_text(encoding='utf-8')
+    assert drone_direct_calls(code) == {'chrg', 'chkrun'}
+    # The call taken out, the comparison kept: the block would go to the machine.
+    removed = code.replace('if (step->first == S2.chrg) chrg(t);', 'if (step->first == S2.chrg) break;')
+    assert removed != code
+    assert drone_direct_calls(removed) == {'chkrun'}
+    # The comparison taken out, the direct call kept elsewhere: the route is not this one any more.
+    unguarded = code.replace('if (step->first == S2.chkrun) chkrun(t);', 'chkrun(t);')
+    assert unguarded != code
+    assert drone_direct_calls(unguarded) == {'chrg'}
+
+
 def tests(build, env, report):
     assert classify('SOUND',{'SOUND'}, {'SOUND'})=='game-command'
     assert classify('NEW',{'NEW'},{'NEW'})=='unknown'
@@ -508,6 +523,7 @@ def tests(build, env, report):
     check_move_wake_graph()
     check_powerup_wake_graph()
     check_return_paths()
+    check_drone_direct_calls()
     check_storage_paths()
     check_table_routes()
     check_linked_buttons(build)
@@ -537,4 +553,5 @@ def tests(build, env, report):
             'decoder and rule boundaries',
             'generated owner, button action and native handler mismatches rejected against linked PE',
             '57 historical address transitions and verified original table consumers',
-            'animation command witness on pinned source']
+            'animation command witness on pinned source',
+            'drone direct calls require the call itself, not only the address comparison']

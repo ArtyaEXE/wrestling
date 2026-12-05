@@ -3,6 +3,7 @@
 #include "game/game.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
+#include "game/state_access.h"
 
 namespace wwf::game {
 namespace {
@@ -75,7 +76,7 @@ static_assert(std::size(drone_words) == std::size(drone_word_offsets));
 
 FighterMotion *motion(gsp_t *c, uint32_t fighter)
 {
-    return c->camera_ram_base ? machine::machine_of(c)->fighter_motion(fighter) : nullptr;
+    return c->camera_ram_base ? fighter_motion(c, fighter) : nullptr;
 }
 
 bool indexed_camera_position(gsp_t *c, FixedPosition table, uint32_t index)

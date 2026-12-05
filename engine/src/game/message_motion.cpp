@@ -4,6 +4,7 @@
 #include "xlat/eq.h"
 #include "game/native_entries.h"
 #include "game/execution.h"
+#include "game/state_access.h"
 
 namespace wwf::game {
 namespace {
@@ -51,7 +52,7 @@ int invalid_slide(gsp_t *c)
 
 int begin_slide(gsp_t *c, const ProcessTask &task, RoundSlideExit exit, unsigned reserve)
 {
-    auto *slot = machine::machine_of(c)->process_slot(task.slot);
+    auto *slot = process_slot(c, task.slot);
     // Preserve the process stack position used by board snapshots. Only serialization writes its words.
     const auto stack = c->r[A12] - reserve * 32;
     if (!slot || !slide_stack_contains(stack, 2)) return invalid_slide(c);
@@ -72,7 +73,7 @@ int begin_saved_slide(gsp_t *c)
 int advance_round_objects(gsp_t *c)
 {
     const auto task = read_process_task(c);
-    auto *slot = machine::machine_of(c)->process_slot(task.slot);
+    auto *slot = process_slot(c, task.slot);
     if (!slot) return invalid_slide(c);
     auto &slide = slot->round_slide;
     if (!slide) {

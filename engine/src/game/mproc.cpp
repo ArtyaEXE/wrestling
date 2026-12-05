@@ -9,6 +9,7 @@
 #include <algorithm>
 #include "game/native_entries.h"
 #include "game/execution.h"
+#include "game/state_access.h"
 
 namespace wwf::game {
 namespace {
@@ -44,18 +45,18 @@ enum class Allocation { after, before, special };
 
 ProcessSlot *stored_process(gsp_t *c, uint32_t slot)
 {
-    return machine::machine_of(c)->process_slot(slot);
+    return process_slot(c, slot);
 }
 
 uint32_t load_link(gsp_t *c, uint32_t address)
 {
-    if (const auto *link = machine::machine_of(c)->process_link(address)) return *link;
+    if (const auto *link = process_link(c, address)) return *link;
     return rd_long(c, address);
 }
 
 void store_link(gsp_t *c, uint32_t address, uint32_t next)
 {
-    if (auto *link = machine::machine_of(c)->process_link(address)) *link = next;
+    if (auto *link = process_link(c, address)) *link = next;
     else wr_long(c, address, next);
 }
 

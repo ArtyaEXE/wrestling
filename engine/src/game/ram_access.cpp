@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include "game/state_access.h"
 
 namespace wwf::game {
 
@@ -294,7 +295,7 @@ void write_memory(machine::Machine &m, uint32_t addr, int bits, uint32_t value)
             if (region.fighter < ProcessPool::special_count &&
                 offset < static_cast<uint32_t>(eq::plyr::CODE_ADDR - eq::plyr::OBJ_XPOS) + 32 &&
                 offset + size > static_cast<uint32_t>(eq::plyr::CODE_ADDR - eq::plyr::OBJ_XPOS))
-                m.restore_fighter_animation_exit(region.fighter);
+                restore_fighter_animation_exit(m, region.fighter);
             if (size < static_cast<uint32_t>(bits))
                 write_memory(m, addr + size, bits - static_cast<int>(size), value >> size);
             return;

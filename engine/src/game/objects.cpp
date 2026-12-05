@@ -5,15 +5,16 @@
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include "game/native_entries.h"
+#include "game/state_access.h"
 
 namespace wwf::game {
 
-SceneObject *scene_object(gsp_t *c, uint32_t address) { return machine::machine_of(c)->scene_object(address); }
+SceneObject *scene_object(gsp_t *c, uint32_t address) { return scene_object(*machine::machine_of(c), address); }
 
 uint32_t next_object_slot(gsp_t *c, uint32_t link, unsigned width)
 {
     if (width == 32) {
-        if (const auto *slot = machine::machine_of(c)->object_link(link)) return slot->get();
+        if (const auto *slot = object_link(c, link)) return slot->get();
         return rd_long(c, link);
     }
     const auto value = read_raw(c, link, width);
@@ -23,7 +24,7 @@ uint32_t next_object_slot(gsp_t *c, uint32_t link, unsigned width)
 void set_object_link(gsp_t *c, uint32_t link, uint32_t next, unsigned width)
 {
     if (width == 32) {
-        if (auto *slot = machine::machine_of(c)->object_link(link)) {
+        if (auto *slot = object_link(c, link)) {
             slot->set(next);
             return;
         }

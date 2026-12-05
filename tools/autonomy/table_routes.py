@@ -25,6 +25,7 @@ def names(prefix, words):
 
 
 PARTICLES = ('game/particle_animation.cpp',)
+CROWD = ('game/crowd_tracks.cpp', 'game/progress_effects.cpp', 'machine/player_animation_legacy.cpp')
 IO_MAP = ('game/attract_screens.cpp', 'machine/machine.cpp')
 STANDALONE = 'machine/no_translated_modules.cpp'
 
@@ -77,8 +78,9 @@ ROUTES = {
         'The standalone bench reloads a pending tune and stops invalid opcodes instead of dispatching to a guest address.'),
     ('crowd', '__blk5#cani_commands'): Route(
         names('__blk5#_', 'goto rndwait END_ANIM CODE RANDOM_REPEAT SHOULD_WE_WE_REPEAT'),
-        ('game/crowd_tracks.cpp',), 'advance_crowd_track',
-        'all six command ordinals are handled; the separately inventoried CANI_CODE callback dispatch still applies'),
+        CROWD, 'advance_crowd_track',
+        'all six ordinals and five CANI_CODE operands are checked against assembled data; the standalone decoder '
+        'works with the table erased and rejects unsupported commands and callbacks without guest dispatch'),
 }
 for label, operands in {
     'bat_anim': ('__blk703#bat_bounce', '__blk703#choose_anim'),
@@ -105,14 +107,16 @@ REVIEWED_SOURCES = {
     'machine/cpu.cpp': '39ba9d39ac1e5b62b4d1cfa022cf9d15d8c5ddb00c602f33c553079194fbd37b',
     STANDALONE: 'cbd101ef55c4cc15634630ec5cca3d28b976588fd7b6c1739e3f2da1537aecc7',
     'game/background.cpp': '4a0ca8cb8679efbdca51e299b03df35abf5658dc270d707141072a3361ba4810',
-    'game/crowd_animation.cpp': '66baf868cca4d5ad2326911151d5c0d73a97c5ac972d8bf5159c757d05ac2bf2',
+    'game/crowd_animation.cpp': 'e11f72a18a30bf29677731eced313fd588518c52ddef4f3804c266809e164ea8',
     'machine/player_arena_effects.cpp': '764ac79550df7c85b30ba314b50aeb6bfb6bd54a78aefd6c26e4590317b5c8da',
     'game/walk.cpp': 'e3475a0e2892c4ec92b7910c99101165bbcaab61d9cbbdfa99a7fe174cf4cab5',
     'game/cabinet_input.cpp': 'fe619aabc9027e4040cdee49bdb6255a44299f9514a2b43a509baec36fcf480d',
     'game/particle_animation.cpp': 'b3082a1070f6bded1aaf9818bf2fa5358b6af374e8278ef960d5cca271334c85',
     'machine/player_tune_legacy.cpp': '0ce436c0aaf8b6f760f4282139d9c28e6185115b4b80e71d3788adf0f9c6ecc0',
     'game/sound_tick.cpp': 'f292f9b6c2d8641c778c3d866b277e0e4f202e0fedffed9641c7715ec3f85016',
-    'game/crowd_tracks.cpp': '2245658aa05f0e01462f272e46cc8ac3604d275ee9e77240d9f191927e30111b',
+    'game/crowd_tracks.cpp': 'aa71ea4d91eed52b26fc0fcd9bf225d219c9e47f97b163db3099d2c376f6fef9',
+    'game/progress_effects.cpp': '302164918a67069d2998ff57cad0aaa272ed668364afa92180c8a12a7b3257e9',
+    'machine/player_animation_legacy.cpp': '318628de8c4cc48f5b46d63c71d63cf7881f46bae9a69cddd2627ea1d59a30a1',
 }
 
 
@@ -143,18 +147,21 @@ def tune_cursor_sources(asm):
     return found
 
 
-def verify_fighter_animation_commands(asm, build, report):
+def verify_variant_linkage(build, report, provider):
+    player = f'player_{provider}.cpp.obj'
+    reference = f'reference_{provider}.cpp.obj'
+    game_objects = report['link']['map_objects']
+    reference_map = (build / 'wwf_engine.map').read_text(encoding='utf8')
+    if player not in game_objects or reference in game_objects or reference not in reference_map or player in reference_map:
+        raise ValueError(f'{provider} provider linked into the wrong executable')
+
+
+def verify_fighter_animation_commands(asm, build):
     from xgen import fighter_animation_commands, fighter_animation_header
 
     generated = build / 'xlat/fighter_animation.inc'
     if generated.read_text(encoding='utf8') != fighter_animation_header(asm):
         raise ValueError('linked fighter animation command metadata differs from the original table')
-    player = 'player_animation_legacy.cpp.obj'
-    reference = 'reference_animation_legacy.cpp.obj'
-    game_objects = report['link']['map_objects']
-    reference_map = (build / 'wwf_engine.map').read_text(encoding='utf8')
-    if player not in game_objects or reference in game_objects or reference not in reference_map or player in reference_map:
-        raise ValueError('fighter animation fallback provider linked into the wrong executable')
     commands = fighter_animation_commands(asm)
     return dict(count=len(commands), status='confirmed',
                 source='ANIM::__blk185#ani_commands',
@@ -179,6 +186,31 @@ def verify_particle_animation_commands(asm, build):
                 callback_targets=len({target for _, _, target in operands}),
                 callback_operands=[dict(site=f'{site:08X}', label=label, address=f'{target:08X}')
                                    for site, label, target in operands])
+
+
+def verify_crowd_animation_commands(asm, build):
+    from xgen import crowd_animation_commands, crowd_animation_header, script_code_operands
+
+    generated = build / 'xlat/crowd_animation.inc'
+    if generated.read_text(encoding='utf8') != crowd_animation_header(asm):
+        raise ValueError('linked crowd script metadata differs from the assembled source')
+    commands = crowd_animation_commands(asm)
+    operands = script_code_operands(asm, 'CANI_CODE')
+    return dict(count=len(commands), status='confirmed', source='CROWD::__blk5#cani_commands',
+                evidence='assembled slots and CANI_CODE operands match generated identities; the same verified '
+                         'standalone animation provider handles crowd, particle and fighter commands',
+                slots=[dict(opcode=index, word=word, label=label, address=f'{address:08X}')
+                       for index, (word, label, address) in enumerate(commands)],
+                callback_operands=[dict(site=f'{site:08X}', label=label, address=f'{target:08X}')
+                                   for site, label, target in operands])
+
+
+def verify_release_error_log(asm, build, report):
+    from xgen import error_log_header
+
+    verify_variant_linkage(build, report, 'error_log')
+    if (build / 'xlat/error_log.inc').read_text(encoding='utf8') != error_log_header(asm):
+        raise ValueError('linked ERRORLOG metadata differs from the assembled release routine')
 
 
 def verified_sources(report):

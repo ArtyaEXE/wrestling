@@ -144,6 +144,7 @@ def analyze(build, env, report):
                     if detail in known_tables and path.endswith('/moves.inc'): continue
                     if detail=='fighter_commands' and path.endswith('/xlat/fighter_animation.inc'): continue
                     if detail in ('particle_commands','particle_callbacks') and path.endswith('/xlat/particle_animation.inc'): continue
+                    if detail=='crowd_commands' and path.endswith('/xlat/crowd_animation.inc'): continue
                     if detail=='commands' and path=='engine/src/game/particle_animation.cpp': continue
                     family='unclassified-array'
                 source = f'{path}:{ln}:{col}'
@@ -173,7 +174,8 @@ def analyze(build, env, report):
     report['callback_sources']={group: sorted(rows) for group,rows in callback_sources.items()}
     report['open_callback_sources']={group: sorted(rows) for group,rows in open_callback_sources.items()}
     for p in sorted(generated):
-        if not p.endswith(('/moves.inc','/eq.h','/xlat/fighter_animation.inc','/xlat/particle_animation.inc')):
+        if not p.endswith(('/moves.inc','/eq.h','/xlat/fighter_animation.inc','/xlat/particle_animation.inc',
+                           '/xlat/crowd_animation.inc','/xlat/error_log.inc')):
             gaps.append(dict(location=p,reason='generated include; table semantics require classification'))
     report['sites']=list(unique.values())
     for s in report['sites']:

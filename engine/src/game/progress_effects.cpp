@@ -8,6 +8,7 @@
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/palette.h"
+#include "xlat/crowd_animation.inc"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -19,11 +20,8 @@ constexpr uint32_t kUnused = eq::mproc::PDATA + 0x70;  // PDATA+UNUSED: the play
 struct {
     uint32_t cursors, cursor_table, blue, white, red, wrestler_pal, images, places, shadow,
         animate_process, anim_parent, sucide, fuji_obj, fuji_image, fuji_anim, num_opps, urn_image,
-        urn_anim, water_image, water_anim, getprc, move_water, prclsp, body_smoke;
+        urn_anim, water_image, water_anim, move_water, prclsp, body_smoke;
 } a;
-struct {
-    uint32_t urn_sound, kill_water, start_water, stop_water, water_sound;
-} props;
 
 native::Probe cursors("mk_pcurs"), bodies("CREATE_OTHER_BODIES"), lex_body("CREATE_OTHER_BODIES: Lex"),
     animated("ANIMATE_OBJ"), fuji("CREATE_FUJI"), no_fuji("CREATE_FUJI: not one on one"),
@@ -212,50 +210,57 @@ bool animate_fuji(gsp_t *c)
 }
 
 // The water's process ids: WATER_PID + its player - 1.
-uint32_t water_pid(gsp_t *c)
+uint32_t water_pid(gsp_t *c, uint32_t parent)
 {
     auto &player = c->r[A2];
-    player = gsp_sub(c, rd_word(c, c->r[A13] + kUnused), 1, 0);
+    player = gsp_sub(c, rd_word(c, parent + kUnused), 1, 0);
     return gsp_add(c, eq::game::WATER_PID, player, 0);
 }
 
-// START_WATER (CANI_CODE): the water object moves left 1/15 of its way off a tick (MOVE_WATER, JAUC GETPRC).
-bool start_water(gsp_t *c)
+// The water object moves left by 1/15 of its distance from the target each tick.
+void prepare_water_mover(gsp_t *c, uint32_t parent, uint32_t sprite)
 {
     auto &r = c->r;
     native::hit(water_start);
-    r[A1] = water_pid(c);
+    r[A1] = water_pid(c, parent);
     r[A7] = a.move_water;
-    r[A9] = gsp_sub(c, ld(c, r[A8] + D::OXVAL), 0x240u << 16, 0);
+    r[A9] = gsp_sub(c, ld(c, sprite + D::OXVAL), 0x240u << 16, 0);
     r[A5] = 15;
     r[A9] = signed_quotient(c, r[A9], r[A5]);
-    const auto created = try_create_process_tail(c, a.getprc);
-    return created ? *created : jump(c, a.getprc);
+}
+
+bool start_water(gsp_t *c)
+{
+    prepare_water_mover(c, c->r[A13], c->r[A8]);
+    return create_process(c);
 }
 
 // MOVE_WATER (a process, SLOOP 1): a8 moved left by a9.
 int move_water(gsp_t *c)
 {
-    auto &r = c->r;
-    r[A1] = gsp_sub(c, ld(c, r[A8] + D::OXVAL), r[A9], 0);
-    gsp_st(c, r[A8] + D::OXVAL, 1, r[A1]);
+    const auto saved = read_process_task(c).locals;
+    const auto x = gsp_sub(c, ld(c, saved.a8 + D::OXVAL), saved.a9, 0);
+    c->r[A1] = x;
+    gsp_st(c, saved.a8 + D::OXVAL, 1, x);
+    publish_process_locals(c, saved);
+    set_result_flags(c, a.move_water);
     return sleep(c, LoopSleep{a.prclsp}, 1, a.move_water);
 }
 
 // STOP_WATER: its mover killed.
-bool stop_water(gsp_t *c)
+bool stop_water(gsp_t *c, uint32_t parent)
 {
     native::hit(water_stop);
-    c->r[A0] = water_pid(c);
+    c->r[A0] = water_pid(c, parent);
     c->r[A1] = c->r[A0];
-    return call_cpp<remove_masked_processes>(c);
+    return remove_masked_processes(c);
 }
 
-bool kill_water(gsp_t *c)
+bool kill_water(gsp_t *c, uint32_t sprite)
 {
     native::hit(water_kill);
     c->r[A1] = 0xFFFFFFFFu - 399;
-    wr_word(c, c->r[A8] + D::OXPOS, c->r[A1]);
+    wr_word(c, sprite + D::OXPOS, c->r[A1]);
     return true;
 }
 
@@ -285,19 +290,6 @@ int entry(gsp_t *c)
     return F(c) && !c->stop ? returns(c) : 1;
 }
 
-template <bool (*Action)(gsp_t *)>
-std::optional<bool> invoke_crowd_prop(gsp_t *c, uint32_t address)
-{
-    const auto *registered = gsp_native_find_entry(address);
-    if (!registered || registered->fn != entry<Action>) return std::nullopt;
-    c->pc = address;
-    const auto slice = c->running_slice;
-    c->running_slice = GSP_SYNC_CALL;
-    const bool ok = Action(c) && !c->stop;
-    c->running_slice = slice;
-    if (ok) returns(c);
-    return ok;
-}
 // ANI_CODE uses the same implementations as callers entering from the machine.
 struct PoseEffect {
     const char *symbol;
@@ -318,15 +310,32 @@ const PoseEffect poses[] = {
 };
 } // namespace
 
-std::optional<bool> try_crowd_prop(gsp_t *c, uint32_t address)
+bool apply_crowd_prop(gsp_t *c, uint32_t target, uint32_t parent, uint32_t sprite, unsigned caller_slots)
 {
-    if (c->stop || c->trace || c->block_profile || gsp_irq_ready(c)) return std::nullopt;
-    if (address == props.urn_sound) return invoke_crowd_prop<play<0x40>>(c, address);
-    if (address == props.kill_water) return invoke_crowd_prop<kill_water>(c, address);
-    if (address == props.start_water) return invoke_crowd_prop<start_water>(c, address);
-    if (address == props.stop_water) return invoke_crowd_prop<stop_water>(c, address);
-    if (address == props.water_sound) return invoke_crowd_prop<play<0x3F>>(c, address);
-    return std::nullopt;
+    using animation_abi::CrowdCallback;
+    switch (static_cast<CrowdCallback>(target)) {
+    case CrowdCallback::urn_sound:
+    case CrowdCallback::water_sound:
+        native::hit(sound);
+        return play_fixed_sound(c, target == static_cast<uint32_t>(CrowdCallback::urn_sound) ? 0x40 : 0x3f,
+                                caller_slots);
+    case CrowdCallback::kill_water:
+        return kill_water(c, sprite);
+    case CrowdCallback::start_water: {
+        prepare_water_mover(c, parent, sprite);
+        const auto &r = c->r;
+        const ProcessLocals mover{sprite, r[A9], r[A10], r[A11]};
+        // GETPRC reads the saved A11 for its exhausted-pool diagnostic.
+        return create_child_with_diagnostics(c, parent, r[A1], a.move_water, mover, caller_slots - 1,
+                                             mover.a11).has_value();
+    }
+    case CrowdCallback::stop_water:
+        return stop_water(c, parent);
+    }
+    c->fault = "unknown CANI_CODE callback";
+    c->fault_pc = target;
+    c->stop = 1;
+    return false;
 }
 
 // mk_pcurs: the two players' cursors and their digits (BEGINOBJ_TBL), blue / white / red.
@@ -416,10 +425,8 @@ bool register_progress_effects(const SymbolLookup &sym, std::string &error)
     bind_ladder_opponent_art(s);
     a.anim_parent = s("PROGRESS::ANIMATE_OBJ.after_anim_crowd");
     a.sucide = s("SUCIDE");
-    a.getprc = s("GETPRC");
     a.move_water = s("MOVE_WATER");
     a.prclsp = s("PRCLSP");
-    props = {s("URN_SOUND"), s("KILL_WATER"), s("START_WATER"), s("STOP_WATER"), s("WATER_SOUND")};
     if (!error.empty()) return false;
     for (const auto &effect : poses) {
         if (!gsp_native_register_entry(effect.address, effect.machine_entry, effect.symbol)) {
@@ -427,22 +434,24 @@ bool register_progress_effects(const SymbolLookup &sym, std::string &error)
             return false;
         }
     }
-    const std::pair<const char *, gsp_native_fn> entries[] = {
-        {"mk_pcurs", entry<make_cursors>},
-        {"CREATE_OTHER_BODIES", entry<create_other_bodies>},
-        {"ANIMATE_OBJ", animate_object_process},
-        {"URN_SOUND", entry<play<0x40>>},
-        {"KILL_WATER", entry<kill_water>},
-        {"START_WATER", entry<start_water>},
-        {"MOVE_WATER", move_water},
-        {"STOP_WATER", entry<stop_water>},
-        {"WATER_SOUND", entry<play<0x3F>>},
-        {"PROGRESS::ANIMATE_OBJ.after_anim_crowd", [](gsp_t *c) { return die(c, a.sucide); }},  // JSRP back: DIE
+    using animation_abi::CrowdCallback;
+    struct Entry { const char *name; uint32_t address; gsp_native_fn fn; };
+    const Entry entries[] = {
+        {"mk_pcurs", s("mk_pcurs"), entry<make_cursors>},
+        {"CREATE_OTHER_BODIES", s("CREATE_OTHER_BODIES"), entry<create_other_bodies>},
+        {"ANIMATE_OBJ", a.animate_process, animate_object_process},
+        {"URN_SOUND", uint32_t(CrowdCallback::urn_sound), entry<play<0x40>>},
+        {"KILL_WATER", uint32_t(CrowdCallback::kill_water),
+         [](gsp_t *c) { return kill_water(c, c->r[A8]) && !c->stop ? returns(c) : 1; }},
+        {"START_WATER", uint32_t(CrowdCallback::start_water), entry<start_water>},
+        {"MOVE_WATER", a.move_water, move_water},
+        {"STOP_WATER", uint32_t(CrowdCallback::stop_water),
+         [](gsp_t *c) { return stop_water(c, c->r[A13]) && !c->stop ? returns(c) : 1; }},
+        {"WATER_SOUND", uint32_t(CrowdCallback::water_sound), entry<play<0x3F>>},
+        {"PROGRESS::ANIMATE_OBJ.after_anim_crowd", a.anim_parent, [](gsp_t *c) { return die(c, a.sucide); }},
     };
     if (!error.empty()) return false;
-    for (const auto &[name, fn] : entries) {
-        const auto address = s(name);
-        if (!error.empty()) return false;
+    for (const auto &[name, address, fn] : entries) {
         if (!gsp_native_register_entry(address, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;

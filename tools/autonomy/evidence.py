@@ -264,12 +264,16 @@ def indirect(report,obs,asm,build):
     import source_map
     from indirect_map import write_indirect_map
     from table_routes import (ROUTES, prove_disabled_security_table, prove_slots, tune_cursor_sources,
-                              verified_sources, verify_fighter_animation_commands, verify_particle_animation_commands)
+                              verified_sources, verify_crowd_animation_commands, verify_fighter_animation_commands,
+                              verify_particle_animation_commands, verify_release_error_log, verify_variant_linkage)
     rom,_=source_map.xasm.image(asm)
     if rom!=(build/'xlat/rom.bin').read_bytes(): raise ValueError('assembled source differs from linked build ROM')
     report['tune_cursor_sources'] = tune_cursor_sources(asm)
-    report['fighter_animation_commands'] = verify_fighter_animation_commands(asm, build, report)
+    verify_variant_linkage(build, report, 'animation_legacy')
+    verify_release_error_log(asm, build, report)
+    report['fighter_animation_commands'] = verify_fighter_animation_commands(asm, build)
     report['particle_animation_commands'] = verify_particle_animation_commands(asm, build)
+    report['crowd_animation_commands'] = verify_crowd_animation_commands(asm, build)
     with tempfile.TemporaryDirectory(dir=build) as temp:
         out=Path(temp)
         source_map.write_map(asm,build,out)

@@ -1,6 +1,9 @@
 // CROWD.ASM shares its frame and repeat interpreter between the arena crowd and individual animated displays.
+#include "game/animation_legacy.h"
 #include "game/crowd_tracks.h"
+#include "xlat/crowd_animation.inc"
 #include "xlat/eq.h"
+#include <iterator>
 
 namespace wwf::game {
 namespace {
@@ -11,7 +14,6 @@ constexpr uint32_t time_left = 32, current_frame = 48, first_cheer = 80, second_
 constexpr uint32_t repeat_start = 144, repeat_count = 176, track_size = 192, track_count = 30;
 struct {
     uint32_t list, scripts, process, reduce_bog, ticks, objects, sleep, wake;
-    uint32_t commands, go_to, wait, end, code, repeat, next_repeat, after_callback;
 } crowd;
 native::Probe tick("animate_back: tick"), frame("animate_back: next frame"), end("animate_back: end"),
     branch("animate_back: goto"), wait("animate_back: random wait"), repeat("animate_back: random repeat count"),
@@ -26,19 +28,6 @@ uint32_t read_next(gsp_t *c, uint32_t &cursor, int field)
     const auto value = gsp_ld(c, cursor, field);
     cursor += c->fs[field];
     return value;
-}
-
-bool run_callback(gsp_t *c)
-{
-    auto &r = c->r;
-    r[A0] = read_next(c, r[A5], 1);
-    set_result_flags(c, r[A0]);
-    for (int reg : {A0,A1,A2,A3,A4,A5,A6,A7,A8,A9,A10,A11,A14}) gsp_push(c, r[reg]);
-    gsp_push(c, crowd.after_callback);
-    const auto handled = try_crowd_prop(c, r[A0]);
-    if (!(handled ? *handled : gsp_run_until(c, r[A0], crowd.after_callback) != 0)) return false;
-    for (int reg : {A14,A11,A10,A9,A8,A7,A6,A5,A4,A3,A2,A1,A0}) r[reg] = gsp_pop(c);
-    return true;
 }
 
 int wait_for_tick(gsp_t *c)
@@ -119,7 +108,7 @@ int update_crowd(gsp_t *c)
         r[A4] = gsp_add(c, r[A4], track_size, 0);
         if (!gsp_ld(c, r[A4], 1)) break;
         native::hit(advanced);
-        if (!call_cpp<advance_crowd_track>(c)) return 1;
+        if (!advance_crowd_track(c, r[A4])) return 1;
     }
     if (rd_word(c, crowd.ticks) & 1) {
         native::hit(odd);
@@ -133,71 +122,91 @@ int update_crowd(gsp_t *c)
 }
 }
 
-bool advance_crowd_track(gsp_t *c)
+bool advance_crowd_track(gsp_t *c, uint32_t track, unsigned caller_slots)
 {
+    using animation_abi::CrowdOpcode;
+    using animation_abi::crowd_commands;
     auto &r = c->r;
+    r[A4] = track;
     native::hit(tick);
-    r[A14] = gsp_sub(c, rd_word(c, r[A4] + time_left), 1, 0);
+    r[A14] = gsp_sub(c, rd_word(c, track + time_left), 1, 0);
     if (r[A14]) {
-        gsp_st(c, r[A4] + time_left, 0, r[A14]);
+        gsp_st(c, track + time_left, 0, r[A14]);
         r[A14] = 1;
         return true;
     }
-    r[A5] = gsp_ld(c, r[A4], 1);
+    auto next = gsp_ld(c, track, 1);
+    const auto operand = [&](int field) {
+        const auto value = read_next(c, next, field);
+        r[A5] = next;
+        return value;
+    };
     for (;;) {
-        r[A14] = read_next(c, r[A5], 0);
+        const auto pc = next;
+        r[A14] = operand(0);
         if (static_cast<int32_t>(r[A14]) >= 0) {
             native::hit(frame);
-            gsp_st(c, r[A4] + time_left, 0, r[A14]);
-            gsp_st(c, r[A4] + current_frame, 1, read_next(c, r[A5], 1));
-            gsp_st(c, r[A4], 1, r[A5]);
+            gsp_st(c, track + time_left, 0, r[A14]);
+            gsp_st(c, track + current_frame, 1, operand(1));
+            gsp_st(c, track, 1, next);
             r[A14] = gsp_sub(c, 1, 1, 0);
             return true;
         }
-        const auto slot = gsp_add(c, (r[A14] & 0x7fffu) * 32, crowd.commands, 0);
-        r[A14] = gsp_ld(c, slot, 1);
+        const auto opcode = r[A14] & 0x7fffu;
+        r[A14] = crowd_command_address(c, opcode);
         set_result_flags(c, r[A14]);
-        if (r[A14] == crowd.end) {
+        if (opcode >= std::size(crowd_commands) || r[A14] != crowd_commands[opcode]) {
+            native::hit(indirect);
+            return defer_crowd_opcode(c, pc, caller_slots);
+        }
+        switch (static_cast<CrowdOpcode>(opcode)) {
+        case CrowdOpcode::end:
             native::hit(end);
             r[A14] = ~0u;
             set_result_flags(c, r[A14]);
             return true;
-        }
-        if (r[A14] == crowd.go_to) {
+        case CrowdOpcode::go_to:
             native::hit(branch);
-            r[A5] = gsp_ld(c, r[A5], 1);
-            gsp_st(c, r[A4], 1, r[A5]);
-            r[A5] = gsp_ld(c, r[A4], 1);
-        } else if (r[A14] == crowd.wait || r[A14] == crowd.repeat) {
-            const bool random_wait = r[A14] == crowd.wait;
-            native::hit(random_wait ? wait : repeat);
-            r[A0] = read_next(c, r[A5], 0);
-            if (!random_wait) gsp_st(c, r[A4] + repeat_start, 1, r[A5]);
-            draw_zero_to(c, r[A0]);
-            if (random_wait) {
-                gsp_st(c, r[A4] + time_left, 0, r[A0]);
-                gsp_st(c, r[A4], 1, r[A5]);
-                return true;
-            }
-            gsp_st(c, r[A4] + repeat_count, 0, r[A0]);
-        } else if (r[A14] == crowd.next_repeat) {
-            r[A0] = gsp_sub(c, rd_word(c, r[A4] + repeat_count), 1, 0);
-            gsp_st(c, r[A4] + repeat_count, 0, r[A0]);
+            next = gsp_ld(c, next, 1);
+            gsp_st(c, track, 1, next);
+            r[A5] = next;
+            break;
+        case CrowdOpcode::random_wait: {
+            native::hit(wait);
+            const auto maximum = operand(0);
+            const auto delay = draw_zero_to(c, maximum, (caller_slots + 1) * 32);
+            gsp_st(c, track + time_left, 0, delay);
+            gsp_st(c, track, 1, next);
+            return true;
+        }
+        case CrowdOpcode::random_repeat: {
+            native::hit(repeat);
+            const auto maximum = operand(0);
+            gsp_st(c, track + repeat_start, 1, next);
+            const auto count = draw_zero_to(c, maximum, (caller_slots + 1) * 32);
+            gsp_st(c, track + repeat_count, 0, count);
+            break;
+        }
+        case CrowdOpcode::next_repeat:
+            r[A0] = gsp_sub(c, rd_word(c, track + repeat_count), 1, 0);
+            gsp_st(c, track + repeat_count, 0, r[A0]);
             if (static_cast<int32_t>(r[A0]) > 0) {
                 native::hit(again);
-                gsp_st(c, r[A4], 1, gsp_ld(c, r[A4] + repeat_start, 1));
-                r[A5] = gsp_ld(c, r[A4] + repeat_start, 1);
+                next = gsp_ld(c, track + repeat_start, 1);
+                gsp_st(c, track, 1, next);
+                r[A5] = next;
             } else {
                 native::hit(finished);
                 r[A0] = 0; c->z = 1;
-                gsp_st(c, r[A4] + repeat_count, 0, 0);
+                gsp_st(c, track + repeat_count, 0, 0);
             }
-        } else if (r[A14] == crowd.code) {
+            break;
+        case CrowdOpcode::code:
             native::hit(code);
-            if (!run_callback(c)) return false;
-        } else {
-            native::hit(indirect);
-            return jump(c, r[A14]);
+            r[A0] = operand(1);
+            set_result_flags(c, r[A0]);
+            if (!run_crowd_callback(c, r[A0], caller_slots)) return false;
+            break;
         }
     }
 }
@@ -289,9 +298,8 @@ void bind_crowd_tracks(const Symbols &s)
 {
     bind_random(s);
     crowd = {s("CROWDDATA"), s("CROWD_ANIMS"), s("crowd_process"), s("reduce_bog"), s("PCNT"), s("BAKLST"),
-             s("PRCSLP"), s("CROWD::__blk5.slp.wake"), s("__blk5#cani_commands"), s("__blk5#_goto"),
-             s("__blk5#_rndwait"), s("__blk5#_END_ANIM"), s("__blk5#_CODE"), s("__blk5#_RANDOM_REPEAT"),
-             s("__blk5#_SHOULD_WE_WE_REPEAT"), s("CROWD::__blk5#_CODE.after_a0")};
+             s("PRCSLP"), s("CROWD::__blk5.slp.wake")};
+    bind_crowd_animation_legacy(s);
 }
 
 void bind_crowd_cheer(const Symbols &s)
@@ -317,7 +325,8 @@ bool register_crowd_tracks(const SymbolLookup &sym, std::string &error)
     }
     if (!gsp_native_register_entry(start, start_crowd, "crowd_anim") ||
         !gsp_native_register_entry(crowd.wake, update_crowd, "crowd_anim: tick") ||
-        !gsp_native_register_entry(advance, [](gsp_t *c) { return advance_crowd_track(c) ? returns(c) : 1; }, "animate_back")) {
+        !gsp_native_register_entry(advance, [](gsp_t *c) { return advance_crowd_track(c, c->r[A4], 0) ? returns(c) : 1; },
+                                  "animate_back")) {
         error = "cannot register crowd tracks";
         return false;
     }

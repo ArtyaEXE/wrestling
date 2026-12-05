@@ -3,7 +3,7 @@
 
 namespace wwf::game {
 namespace {
-uint32_t commands, zip, particle_commands;
+uint32_t commands, zip, particle_commands, crowd_commands, crowd_callback_return;
 
 uint32_t current_handler(gsp_t *c) { return c->r[A0] ? c->r[A0] : zip; }
 } // namespace
@@ -54,6 +54,44 @@ bool call_unknown_particle_callback(gsp_t *c, uint32_t target, uint32_t particle
     if (!caller_slots) return call(c, target, {{A8, sprite}});
     const ActorFrame actor(c, particle, caller_slots);
     return call(c, target, {{A8, sprite}});
+}
+
+void bind_crowd_animation_legacy(const Symbols &s)
+{
+    crowd_commands = s("__blk5#cani_commands");
+    crowd_callback_return = s("CROWD::__blk5#_CODE.after_a0");
+}
+
+uint32_t crowd_command_address(gsp_t *c, unsigned opcode)
+{
+    return gsp_ld(c, gsp_add(c, opcode * 32, crowd_commands, 0), 1);
+}
+
+bool defer_crowd_opcode(gsp_t *c, uint32_t, unsigned caller_slots)
+{
+    const auto sp = c->r[SP];
+    if (caller_slots) {
+        c->r[SP] -= (caller_slots - 1) * 32;
+        gsp_push(c, kGspBack);
+    }
+    const bool ok = jump(c, c->r[A14]);
+    if (ok) c->r[SP] = sp;
+    return ok;
+}
+
+bool run_crowd_callback(gsp_t *c, uint32_t target, unsigned caller_slots)
+{
+    const auto sp = c->r[SP];
+    if (caller_slots) {
+        c->r[SP] -= (caller_slots - 1) * 32;
+        gsp_push(c, kGspBack);
+    }
+    for (int reg : {A0,A1,A2,A3,A4,A5,A6,A7,A8,A9,A10,A11,A14}) gsp_push(c, c->r[reg]);
+    gsp_push(c, crowd_callback_return);
+    if (!gsp_run_until(c, target, crowd_callback_return)) return false;
+    for (int reg : {A14,A11,A10,A9,A8,A7,A6,A5,A4,A3,A2,A1,A0}) c->r[reg] = gsp_pop(c);
+    c->r[SP] = sp;
+    return true;
 }
 
 } // namespace wwf::game

@@ -16,4 +16,9 @@ uint32_t particle_command_address(gsp_t *cpu, unsigned opcode);
 bool call_unknown_particle_callback(gsp_t *cpu, uint32_t target, uint32_t particle, uint32_t sprite,
                                     unsigned caller_slots);
 
+void bind_crowd_animation_legacy(const Symbols &symbols);
+uint32_t crowd_command_address(gsp_t *cpu, unsigned opcode);
+bool defer_crowd_opcode(gsp_t *cpu, uint32_t pc, unsigned caller_slots);
+bool run_crowd_callback(gsp_t *cpu, uint32_t target, unsigned caller_slots);
+
 } // namespace wwf::game

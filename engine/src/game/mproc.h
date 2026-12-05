@@ -16,7 +16,6 @@ uint32_t find_other_process(gsp_t *c, uint32_t id, uint32_t mask);
 bool insert_process_before(gsp_t *c);
 bool create_special_process(gsp_t *c);
 bool create_process(gsp_t *c);
-std::optional<bool> try_create_process_tail(gsp_t *c, uint32_t address);
 struct AnimationChild {
     uint32_t parent, track, owner, arguments, id, wake;
 };

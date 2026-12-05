@@ -43,15 +43,16 @@ int advance_animation(gsp_t *c)
         return *restored;
     }
     native::hit(tick);
-    c->r[A4] = c->r[A13] + eq::mproc::PDATA;
-    if (!call_cpp<advance_crowd_track>(c)) return 1;
-    if (c->n) {
+    const auto track = c->r[A13] + eq::mproc::PDATA;
+    const auto result = step_crowd_script(c, track);
+    if (result == CrowdFrame::fault) return 1;
+    if (result == CrowdFrame::ended) {
         native::hit(end);
         return end_animation(c);
     }
-    if (c->z) {
+    if (result == CrowdFrame::image) {
         native::hit(frame);
-        c->r[A10] = c->r[A0] = rd_long(c, c->r[A4] + kScriptFrame);
+        c->r[A10] = c->r[A0] = rd_long(c, track + kScriptFrame);
         const Frame call_frame(c);
         if (!apply_image(c)) return 1;
     }
@@ -72,7 +73,7 @@ bool apply_image(gsp_t *c)
         // CALLERR reads saved A3 at SP + 128 after saving six registers.
         GSP_NZ(c, 2);
         c->v = 0;
-        if (!call(c, crowd.error, {{A1, a3}, {A2, 2}}, 7)) return false;
+        if (!invoke_error_log(c, crowd.error, a3, 2, 7)) return false;
         c->r[A1] = control;
         c->r[A2] = a2;
         c->r[A3] = a3;
@@ -195,7 +196,7 @@ template<unsigned Index> bool register_spectator(std::string &error)
 
 CrowdFrame step_crowd_script(gsp_t *c, uint32_t data)
 {
-    if (!call_cpp<advance_crowd_track>(c, {{A4, data}})) return CrowdFrame::fault;
+    if (!advance_crowd_track(c, data)) return CrowdFrame::fault;
     if (c->n) return CrowdFrame::ended;
     return c->z ? CrowdFrame::image : CrowdFrame::waiting;
 }
@@ -222,11 +223,12 @@ bool change_crowd_sprite(gsp_t *c, uint32_t sprite, uint32_t image)
 
 bool setup_crowd_animation(gsp_t *c, uint32_t script)
 {
-    c->r[A4] = c->r[A13] + eq::mproc::PDATA;
-    wr_long(c, c->r[A4], script);
-    wr_word(c, c->r[A4] + kScriptTime, 1);
-    if (!call_cpp<advance_crowd_track>(c, {{A1, 1}})) return false;
-    c->r[A0] = rd_long(c, c->r[A4] + kScriptFrame);
+    const auto track = c->r[A13] + eq::mproc::PDATA;
+    wr_long(c, track, script);
+    wr_word(c, track + kScriptTime, 1);
+    c->r[A1] = 1;
+    if (!advance_crowd_track(c, track)) return false;
+    c->r[A0] = rd_long(c, track + kScriptFrame);
     return apply_image(c);
 }
 

@@ -947,15 +947,6 @@ namespace {
 int create_process_entry(gsp_t *c) { return create_process(c) ? returns(c) : 1; }
 }
 
-std::optional<bool> try_create_process_tail(gsp_t *c, uint32_t address)
-{
-    const auto *registered = gsp_native_find_entry(address);
-    if (!registered || registered->fn != create_process_entry || c->stop || c->trace || c->block_profile ||
-        gsp_irq_ready(c) || c->r[A7] < eq::sys::ROM || !load_link(c, lists.free))
-        return std::nullopt;
-    return create_process(c);
-}
-
 bool create_animation_child(gsp_t *c, const AnimationChild &child, unsigned callback_slots)
 {
     auto &r = c->r;

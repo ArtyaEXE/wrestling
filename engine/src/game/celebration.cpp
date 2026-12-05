@@ -170,7 +170,7 @@ int finish_story(gsp_t *c)
         delete_objects_by_id(c, id);
     }
     restore_process_registers(c, {A2, A1, A0});
-    return return_to_match_flow(c, story.after);
+    return finish_winner_story(c, story.after);
 }
 
 int return_from_page(gsp_t *c)
@@ -304,7 +304,10 @@ int start_winner_story(gsp_t *c)
     save_process_registers(c, {A0, A1, A2});
     c->r[A14] = story.choice + (rd_word(c, story.status) >> 1) * 16;
     c->r[A8] = rd_word(c, c->r[A14]);
-    if (c->r[A8] == 7) return return_to_match_flow(c, story.after);
+    if (c->r[A8] == 7) {
+        if (!gsp_nmodules) restore_process_registers(c, {A2, A1, A0});
+        return finish_winner_story(c, story.after);
+    }
     clean_game_palettes(c);
     c->r[A10] = 0;
     c->r[A11] = 32;
@@ -374,7 +377,7 @@ bool register_celebration(const SymbolLookup &sym, std::string &error)
         {fire.end_wake,
          [](gsp_t *c) {
              restore_process_registers(c, {A10, A9});
-             return return_to_match_flow(c, fire.after);
+             return finish_fireworks(c, fire.after);
          }},
         {story.story, start_winner_story},
         {story.wipe_wake, [](gsp_t *c) { return begin_screen_wipe(c, WipeCaller::story); }},

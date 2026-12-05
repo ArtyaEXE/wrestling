@@ -128,7 +128,7 @@ int wait_team(gsp_t *c)
     if (!find_other_process(c, G::CYCPID, ~0u) && !call_cpp<cycle_colours>(c)) return 1;
     if (find_other_process(c, G::HI_INPUT_PID, ~0u) || find_other_process(c, G::HI_INPUT_PID + 1, ~0u))
         return sleep(c, champ.sleep, 1, champ.team_wait);
-    if (eq::sys::RR_AWARD && rd_word(c, champ.rumble)) return return_to_match_flow(c, champ.next_team);
+    if (eq::sys::RR_AWARD && rd_word(c, champ.rumble)) return finish_champion_screen(c, champ.next_team);
     return begin_screen_wipe(c, WipeCaller::champion_team);
 }
 
@@ -262,9 +262,9 @@ bool register_champion_screen(const SymbolLookup &sym, std::string &error)
          }},
         {champ.solo_wait, wait_solo},
         {champ.team_wait, wait_team},
-        {champ.int_end, [](gsp_t *c) { return return_to_match_flow(c, champ.next_int); }},
-        {champ.world_end, [](gsp_t *c) { return return_to_match_flow(c, champ.next_world); }},
-        {champ.team_end, [](gsp_t *c) { return return_to_match_flow(c, champ.next_team); }}};
+        {champ.int_end, [](gsp_t *c) { return finish_champion_screen(c, champ.next_int); }},
+        {champ.world_end, [](gsp_t *c) { return finish_champion_screen(c, champ.next_world); }},
+        {champ.team_end, [](gsp_t *c) { return finish_champion_screen(c, champ.next_team); }}};
     if (!error.empty()) return false;
     for (auto [pc, fn] : entries)
         if (!gsp_native_register_entry(pc, fn, "SELECT: champion screen")) {

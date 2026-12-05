@@ -64,12 +64,22 @@ set(start "--start-state;430;rumble-start.state")
 foreach(frame 494 511)
   check_task_snapshot(panel_routes rumble.trace pregame-rumble ${frame} 655 "${pregame}" 1 "${start}" ${rumble})
 endforeach()
+foreach(frame 3350 3650)
+  check_task_snapshot(panel_routes rumble.trace rumble-result ${frame} 3825
+                      "match ending: restored return from snapshot" 1 "${start}" ${rumble})
+endforeach()
 set(rumble_accept ${rumble} --input 3860,5,start1 --input 3861,5,start2 --input 3910,5,punch1 --input 3911,5,punch2)
 record_panel_route(rumble-accept 4350 3830 ${rumble_accept})
 set(start "--start-state;3830;rumble-accept-start.state")
 # Use the shared pre-input anchor for both outcomes after the loss.
 check_task_snapshot(panel_routes rumble.trace rumble-expire 4760 4785 "do_game_over" 1 "${start}" ${rumble})
 check_task_snapshot(panel_routes rumble-accept.trace rumble-accept 3850 3980 "${selection}" 1 "${start}" ${rumble_accept})
+# Keep the second player's streak in the upper word while selecting the human-win outcome.
+set(start "--start-state;3650;rumble-result-reference-3650.state")
+set(rumble_win --poke 3650 p1winstreak 0x00010001)
+compare_task_route(panel_routes rumble-win 6458 "champion screen: tag team initials" ${start} ${rumble_win})
+check_task_snapshot(panel_routes rumble-win.trace rumble-award 4410 6235
+                    "match ending: restored return from snapshot" 1 "${start}" ${rumble_win})
 
 record_panel_route(attract 6980 3985)
 set(start "--start-state;3985;attract-start.state")

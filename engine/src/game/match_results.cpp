@@ -152,7 +152,7 @@ int wait_damage(gsp_t *c)
     }
     if (!call_cpp<remove_process>(c, {{A0, wait.colour_cycle}})) return 1;
     restore_process_registers(c, {A11, A10, A9, A8, A4, A2, A1, A0});
-    return return_to_match_flow(c, result.inc);
+    return finish_damage_summary(c, result.inc);
 }
 
 int challenger(gsp_t *c)

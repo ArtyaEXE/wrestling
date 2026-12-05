@@ -30,3 +30,23 @@ function(check_task_snapshot dir trace prefix frame resume_end branch imports st
     endforeach()
   endforeach()
 endfunction()
+
+function(compare_task_route dir name end branch)
+  execute_process(COMMAND "${PLAYER}" --no-natives --trace "${name}.trace"
+                  --headless ${end} --trace-game --cmos "" ${ARGN}
+                  WORKING_DIRECTORY "${dir}" RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE err)
+  if(NOT status STREQUAL "0")
+    message(FATAL_ERROR "${name}: reference route failed: ${err}")
+  endif()
+  execute_process(COMMAND "${PROBE}" --compare-trace "${name}.trace"
+                  --headless ${end} --trace-game --cmos "" ${ARGN}
+                  WORKING_DIRECTORY "${dir}" RESULT_VARIABLE status OUTPUT_VARIABLE log ERROR_VARIABLE err)
+  if(NOT status STREQUAL "0" OR NOT log MATCHES "branch ${branch} +[1-9][0-9]*[\r\n]")
+    message(FATAL_ERROR "${name}: standalone route failed to reach ${branch}: ${err}")
+  endif()
+  foreach(counter "frame dispatches" "synchronous dispatches" "synchronous calls" "traps")
+    if(NOT log MATCHES "CPU ${counter} 0[\r\n]")
+      message(FATAL_ERROR "${name}: standalone route used CPU ${counter}")
+    endif()
+  endforeach()
+endfunction()

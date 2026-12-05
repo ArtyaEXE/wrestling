@@ -89,6 +89,44 @@ def symbol_failures(build, env, rows, names):
                 yield f'{row["output"]}: {line.strip()}'
 
 
+def plan_rewrites(sites, rules):
+    edits = defaultdict(dict)
+    for path, owner, old, new, expected in rules:
+        path = Path(path).as_posix()
+        if not old.isidentifier() or not new.isidentifier() or int(expected) < 1:
+            raise ValueError('a rewrite needs two identifiers and a positive expected count')
+        matches = [site for site in sites if site.path == path and site.kind == 'call' and site.name == old
+                   and (owner == '*' or site.owner == owner)]
+        if len(matches) != int(expected) or len({site.callee for site in matches}) != 1:
+            raise ValueError(f'{path}: expected {expected} calls to one {old} overload, found {len(matches)}')
+        for site in matches:
+            location = (site.line, site.column)
+            if location in edits[path]:
+                raise ValueError(f'{site.location}: overlapping rewrite rules')
+            edits[path][location] = (old, new)
+    return edits
+
+
+def rewrite_sources(edits, apply):
+    rewritten = {}
+    for path, changes in sorted(edits.items()):
+        source = ROOT/path
+        lines = source.read_bytes().splitlines(keepends=True)
+        for (line, column), (old, new) in sorted(changes.items(), reverse=True):
+            original = lines[line - 1]
+            start = column - 1
+            end = start + len(old.encode())
+            if original[start:end] != old.encode() or not original[end:].lstrip().startswith(b'('):
+                raise ValueError(f'{path}:{line}:{column}: expected a direct callee token')
+            lines[line - 1] = original[:start] + new.encode() + original[end:]
+            print(f'{path}:{line}:{column} {old} -> {new}')
+        rewritten[source] = b''.join(lines)
+    # Validate the entire batch before writing any file.
+    if apply:
+        for source, content in rewritten.items():
+            source.write_bytes(content)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('build', type=Path)
@@ -97,16 +135,22 @@ def main():
     parser.add_argument('--depth', type=int, default=1, help='levels of callers to show')
     parser.add_argument('--forbid-call', action='append', default=[], help='reject a call in source or an object reference')
     parser.add_argument('--forbid-stack-registers', action='store_true', help='reject A12 and SP accesses in scoped sources')
+    parser.add_argument('--rewrite', action='append', nargs=5, default=[],
+                        metavar=('SOURCE', 'OWNER', 'OLD', 'NEW', 'COUNT'),
+                        help='preview direct callee replacements, using * for any caller in the source')
+    parser.add_argument('--apply', action='store_true', help='write the validated replacements')
     args = parser.parse_args()
-    if args.depth < 1 or not (args.call or args.forbid_call or args.forbid_stack_registers):
+    if args.depth < 1 or not (args.call or args.forbid_call or args.forbid_stack_registers or args.rewrite):
         parser.error('select a query or check and use a positive depth')
     if (args.forbid_call or args.forbid_stack_registers) and not args.source:
         parser.error('boundary checks require explicit --source paths')
+    if args.apply and (not args.rewrite or args.forbid_call or args.forbid_stack_registers):
+        parser.error('apply a rewrite before rebuilding and checking the boundary')
 
     start = perf_counter()
     env = environment()
     build = args.build.resolve()
-    scope = {Path(path).as_posix() for path in args.source}
+    scope = {Path(path).as_posix() for path in [*args.source, *(rule[0] for rule in args.rewrite)]}
     rows = linked_sources(build, env, scope)
     sites = read_sites(build, env, rows, scope)
     indexed = perf_counter()
@@ -114,6 +158,11 @@ def main():
         print(f'Callers at distance {distance} ({len(group)}):')
         for site in group:
             print(f'  {site.location} {site.owner} -> {site.name} [{site.kind}]')
+    if args.rewrite:
+        try:
+            rewrite_sources(plan_rewrites(sites, args.rewrite), args.apply)
+        except ValueError as error:
+            parser.error(str(error))
     failures = []
     for site in sites:
         forbidden_call = site.kind in CALLS and site.name in args.forbid_call

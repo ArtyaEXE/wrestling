@@ -78,10 +78,7 @@ int after_tick(gsp_t *c)
     if (c->r[A0]) {
         hit(finished);
         record_match_result(c);
-        c->pc = rd_long(c, c->r[A12]);
-        c->r[A12] += 32;
-        c->r[A7] = match.after_return;
-        return resume_game_flow(c);
+        return finish_match_bout(c, match.after_return);
     }
     for (;;) {
         scroll_world(c);

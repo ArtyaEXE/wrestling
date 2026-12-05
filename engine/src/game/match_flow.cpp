@@ -26,14 +26,9 @@ native::Probe cpu_win("match result: CPU advances to buy-in"), keep_playing("mat
     rumble_win("Royal Rumble: human win"), rumble_lose("Royal Rumble: both players lost"),
     title("game flow: final ladder celebration"), pregame_loaded("pregame: restored return from snapshot"),
     selection_loaded("match selection: restored return from snapshot"),
+    ending_loaded("match ending: restored return from snapshot"),
     pin_returned("match flow: returned from pin-time check"),
     rumble_returned("match flow: returned from Royal Rumble Continue");
-
-int enter_screen(gsp_t *c, uint32_t parent, gsp_native_fn screen)
-{
-    push_process_return(c, parent);
-    return screen(c);
-}
 
 bool wait_for_screen(gsp_t *c, MatchFlowExit exit)
 {
@@ -46,6 +41,11 @@ bool wait_for_screen(gsp_t *c, MatchFlowExit exit)
     set_result_flags(c, c->r[A7] = parent);
     c->c = 0;
     return true;
+}
+
+int enter_screen(gsp_t *c, MatchFlowExit exit, gsp_native_fn screen)
+{
+    return wait_for_screen(c, exit) ? screen(c) : 1;
 }
 
 int two_player_panels(gsp_t *c) { return move_ladder_doors(c, {PanelExit::selection_doors_closed}); }
@@ -82,7 +82,7 @@ int celebrate_title(gsp_t *c)
     wr_word(c, flow.starts, 0);
     if (!create(c, G::SET_IMAGES_PID, flow.image)) return 1;
     save_process_registers(c, {A0});
-    return enter_screen(c, flow.title_fire, start_fireworks);
+    return enter_screen(c, MatchFlowExit::title_fireworks, start_fireworks);
 }
 
 bool ladder_ended(gsp_t *c)
@@ -112,7 +112,7 @@ int fight(gsp_t *c)
     wr_word(c, flow.round, 1);
     c->r[A14] = rd_long(c, flow.ticks);
     wr_long(c, flow.started, c->r[A14]);
-    return enter_screen(c, flow.bout_done, start_match_bout);
+    return enter_screen(c, MatchFlowExit::bout, start_match_bout);
 }
 
 int finish_bout(gsp_t *c)
@@ -123,7 +123,7 @@ int finish_bout(gsp_t *c)
     if (rd_word(c, flow.rumble)) {
         if (!create(c, G::SET_IMAGES_PID, flow.image)) return 1;
         save_process_registers(c, {A0});
-        return enter_screen(c, flow.damage_done, show_match_damage);
+        return enter_screen(c, MatchFlowExit::damage_summary, show_match_damage);
     }
     const auto status = rd_word(c, flow.status), winner = rd_word(c, flow.winner);
     if (!(status & ~winner)) {
@@ -163,8 +163,22 @@ int finish_rumble(gsp_t *c)
     }
     native::hit(rumble_win);
     wr_word(c, flow.state, G::INPARTY);
-    return enter_screen(c, flow.rumble_fire, start_fireworks);
+    return enter_screen(c, MatchFlowExit::rumble_fireworks, start_fireworks);
 }
+
+int resume_after_fireworks(gsp_t *c, bool rumble)
+{
+    restore_process_registers(c, {A0});
+    if (!call_cpp<remove_process>(c)) return 1;
+    if (rumble) {
+        increment_game_counter(c, eq::audit::AUD_RRWINS, flow.bad_audit);
+        return enter_screen(c, MatchFlowExit::rumble_award, start_champion_screen);
+    }
+    const bool world_final = owns_process_frame(c) ? eight_on_one(read_ladder_position(c)) : eight_on_one(c);
+    if (world_final) return enter_screen(c, MatchFlowExit::winner_story, start_winner_story);
+    return enter_screen(c, MatchFlowExit::title_award, start_champion_screen);
+}
+
 int resume_screen_exit(gsp_t *c, MatchFlowExit exit)
 {
     switch (exit) {
@@ -186,6 +200,28 @@ int resume_screen_exit(gsp_t *c, MatchFlowExit exit)
         return prepare_next_bout(c);
     case MatchFlowExit::pregame:
         return fight(c);
+    case MatchFlowExit::bout:
+        return finish_bout(c);
+    case MatchFlowExit::damage_summary:
+        return finish_rumble(c);
+    case MatchFlowExit::rumble_fireworks:
+        return resume_after_fireworks(c, true);
+    case MatchFlowExit::title_fireworks:
+        return resume_after_fireworks(c, false);
+    case MatchFlowExit::winner_story:
+        return enter_screen(c, MatchFlowExit::title_award, start_champion_screen);
+    case MatchFlowExit::rumble_award:
+        if (!eq::sys::RR_AWARD) return rumble_loss(c);
+        for (unsigned i = 0; i < 3; ++i)
+            wr_long(c, flow.entered + i * 32, 0);
+        return prepare_next_bout(c);
+    case MatchFlowExit::title_award:
+        return enter_screen(c, MatchFlowExit::credits, start_ending_credits);
+    case MatchFlowExit::credits:
+        c->pc = flow.beaten;
+        return finish_championship(c);
+    case MatchFlowExit::count:
+        break;
     }
     return invalid_presentation(c);
 }
@@ -209,7 +245,9 @@ int finish_screen(gsp_t *c, uint32_t following, std::initializer_list<MatchFlowE
         for (const auto candidate : allowed)
             if (legacy_match_flow_return(candidate) == (*words)[0]) exit = candidate;
         if (!exit) return invalid_presentation(c);
-        native::hit(*exit == MatchFlowExit::pregame ? pregame_loaded : selection_loaded);
+        if (*exit == MatchFlowExit::pregame) native::hit(pregame_loaded);
+        else if (*exit < MatchFlowExit::pregame) native::hit(selection_loaded);
+        else native::hit(ending_loaded);
     }
     c->r[A12] += 32;
     c->r[A7] = following;
@@ -241,6 +279,15 @@ uint32_t legacy_match_flow_return(MatchFlowExit exit)
     case MatchFlowExit::rumble_buyin: return flow.rumble_buyin;
     case MatchFlowExit::pin_time: return flow.pin_done;
     case MatchFlowExit::pregame: return flow.pregame_done;
+    case MatchFlowExit::bout: return flow.bout_done;
+    case MatchFlowExit::damage_summary: return flow.damage_done;
+    case MatchFlowExit::rumble_fireworks: return flow.rumble_fire;
+    case MatchFlowExit::title_fireworks: return flow.title_fire;
+    case MatchFlowExit::winner_story: return flow.title_story;
+    case MatchFlowExit::rumble_award: return flow.rumble_title;
+    case MatchFlowExit::title_award: return flow.title_award;
+    case MatchFlowExit::credits: return flow.credits_done;
+    case MatchFlowExit::count: break;
     }
     return 0;
 }
@@ -262,6 +309,36 @@ int finish_pregame(gsp_t *c, uint32_t following_pc)
     return finish_screen(c, following_pc, {MatchFlowExit::pregame});
 }
 
+int finish_match_bout(gsp_t *c, uint32_t following_pc)
+{
+    return finish_screen(c, following_pc, {MatchFlowExit::bout});
+}
+
+int finish_damage_summary(gsp_t *c, uint32_t following_pc)
+{
+    return finish_screen(c, following_pc, {MatchFlowExit::damage_summary});
+}
+
+int finish_fireworks(gsp_t *c, uint32_t following_pc)
+{
+    return finish_screen(c, following_pc, {MatchFlowExit::rumble_fireworks, MatchFlowExit::title_fireworks});
+}
+
+int finish_winner_story(gsp_t *c, uint32_t following_pc)
+{
+    return finish_screen(c, following_pc, {MatchFlowExit::winner_story});
+}
+
+int finish_champion_screen(gsp_t *c, uint32_t following_pc)
+{
+    return finish_screen(c, following_pc, {MatchFlowExit::rumble_award, MatchFlowExit::title_award});
+}
+
+int finish_ending_credits(gsp_t *c, uint32_t following_pc)
+{
+    return finish_screen(c, following_pc, {MatchFlowExit::credits});
+}
+
 int finish_belt_prompt(gsp_t *c, MatchPromptExit exit)
 {
     if (exit == MatchPromptExit::mode) return two_player_panels(c);
@@ -281,33 +358,9 @@ int resume_game_flow(gsp_t *c)
         if (pc == flow.lines_done) return finish_selected_lines(c);
     }
     if (!flow.entry || !gsp_native_find(flow.entry)) return 1;
-    for (const auto exit : {MatchFlowExit::first_selection, MatchFlowExit::buyin, MatchFlowExit::rumble_buyin,
-                            MatchFlowExit::pin_time, MatchFlowExit::pregame})
+    for (unsigned index = 0; index < static_cast<unsigned>(MatchFlowExit::count); ++index) {
+        const auto exit = static_cast<MatchFlowExit>(index);
         if (pc == legacy_match_flow_return(exit)) return resume_screen_exit(c, exit);
-    if (pc == flow.bout_done) return finish_bout(c);
-    if (pc == flow.damage_done) return finish_rumble(c);
-    if (pc == flow.rumble_fire || pc == flow.title_fire) {
-        restore_process_registers(c, {A0});
-        if (!call_cpp<remove_process>(c)) return 1;
-        if (pc == flow.rumble_fire) {
-            increment_game_counter(c, eq::audit::AUD_RRWINS, flow.bad_audit);
-            return enter_screen(c, flow.rumble_title, start_champion_screen);
-        }
-        const bool world_final = owns_process_frame(c) ? eight_on_one(read_ladder_position(c)) : eight_on_one(c);
-        if (world_final) return enter_screen(c, flow.title_story, start_winner_story);
-        return enter_screen(c, flow.title_award, start_champion_screen);
-    }
-    if (pc == flow.rumble_title) {
-        if (!eq::sys::RR_AWARD) return rumble_loss(c);
-        for (unsigned i = 0; i < 3; ++i)
-            wr_long(c, flow.entered + i * 32, 0);
-        return prepare_next_bout(c);
-    }
-    if (pc == flow.title_story) return enter_screen(c, flow.title_award, start_champion_screen);
-    if (pc == flow.title_award) return enter_screen(c, flow.credits_done, start_ending_credits);
-    if (pc == flow.credits_done) {
-        c->pc = flow.beaten;
-        return finish_championship(c);
     }
     return 1;
 }

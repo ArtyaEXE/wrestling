@@ -43,12 +43,7 @@ int show_line(gsp_t *c)
     const auto row = c->r[A8];
     c->r[A8] += 32;
     c->r[A4] = gsp_add(c, rd_long(c, row), 1, 0);
-    if (c->z) {
-        c->pc = rd_long(c, c->r[A12]);
-        c->r[A12] += 32;
-        c->r[A7] = credits.clear; // Instruction after RETP.
-        return resume_game_flow(c);
-    }
+    if (c->z) return finish_ending_credits(c, credits.clear);
     native::hit(credit_line);
     --c->r[A4];
     wr_word(c, credits.id, c->r[A10]);

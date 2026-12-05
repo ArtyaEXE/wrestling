@@ -70,7 +70,10 @@ using PresentationContinuation = std::variant<RoundHint, HintBoxZoom, PowerupSli
 using PresentationWords = std::array<uint32_t, 6>;
 std::pair<PresentationWords, unsigned> legacy_match_prompt_words(const MatchPrompt &prompt);
 
-enum class MatchFlowExit { first_selection, buyin, rumble_buyin, pin_time, pregame };
+enum class MatchFlowExit {
+    first_selection, buyin, rumble_buyin, pin_time, pregame, bout, damage_summary,
+    rumble_fireworks, title_fireworks, winner_story, rumble_award, title_award, credits, count
+};
 struct MatchFlowContinuation {
     MatchFlowExit exit;
     uint32_t stack;

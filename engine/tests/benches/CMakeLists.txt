@@ -133,7 +133,8 @@ target_sources(bench_crowd_animation PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 module_bench(dcs_logo pixels source_pixels tables sequence)
 module_bench(display manual interrupt queue_storage lists frame beam_wait)
 module_bench(dirq switches timing frame)
-module_bench(drone script_positions)
+module_bench(drone script_positions command_table)
+set_source_files_properties(drone/command_table.cpp PROPERTIES OBJECT_DEPENDS "${WWF_XLAT_DIR}/drone_scripts.inc")
 module_bench(mproc pool_image lookup nested_sleep lifecycle allocation removal play_timer dispatch wakes main_loop)
 target_sources(bench_mproc PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 module_bench(objects storage pool sprites palette score_scroll sprite_image)
@@ -293,6 +294,11 @@ add_custom_target(check_fighter_waits
   COMMAND $<TARGET_FILE:bench_fighter_animation_standalone> fighter-waits
   DEPENDS bench_fighter_animation_standalone ladder_fixture VERBATIM)
 add_dependencies(check_climb check_fighter_waits)
+target_sources(bench_fighter_animation_standalone PRIVATE drone/command_table.cpp)
+add_custom_target(check_drone_scripts_no_modules
+  COMMAND $<TARGET_FILE:bench_fighter_animation_standalone> drone
+  DEPENDS bench_fighter_animation_standalone VERBATIM)
+add_dependencies(check_drone check_drone_scripts_no_modules)
 target_sources(bench_fighter_animation_standalone PRIVATE crowd_tracks/commands.cpp crowd_animation/standalone.cpp)
 set_source_files_properties(crowd_tracks/commands.cpp crowd_animation/standalone.cpp
   PROPERTIES OBJECT_DEPENDS "${WWF_XLAT_DIR}/crowd_animation.inc")

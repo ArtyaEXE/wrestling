@@ -52,7 +52,7 @@ if(TRUE)
   include(${WWF_XLAT_DIR}/modules.cmake)
   add_custom_command(OUTPUT ${WWF_XLAT_SOURCES} ${WWF_XLAT_DIR}/eq.h ${WWF_XLAT_DIR}/moves.inc
     ${WWF_XLAT_DIR}/fighter_animation.inc ${WWF_XLAT_DIR}/particle_animation.inc ${WWF_XLAT_DIR}/crowd_animation.inc
-    ${WWF_XLAT_DIR}/error_log.inc
+    ${WWF_XLAT_DIR}/error_log.inc ${WWF_XLAT_DIR}/drone_scripts.inc
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/xlat/xgen.py ${WWF_XLAT_ARGS}
     DEPENDS ${WWF_XLAT_TOOLS} ${WWF_NATIVES_FILE} ${WWF_EXTRAS} ${WWF_GEN_DIR}/imgrom.txt
     COMMENT "Translating the original source (tools/xlat)")
@@ -65,6 +65,7 @@ if(TRUE)
   set_property(SOURCE src/game/crowd_tracks.cpp src/game/crowd_animation.cpp src/game/progress_effects.cpp src/machine/player_animation_legacy.cpp
     APPEND PROPERTY OBJECT_DEPENDS ${WWF_XLAT_DIR}/crowd_animation.inc)
   set_source_files_properties(src/machine/player_error_log.cpp PROPERTIES OBJECT_DEPENDS ${WWF_XLAT_DIR}/error_log.inc)
+  set_source_files_properties(src/machine/player_drone_script.cpp PROPERTIES OBJECT_DEPENDS ${WWF_XLAT_DIR}/drone_scripts.inc)
   if(TRUE)
     # Generated C and the C++ runtime share the entire gsp_t layout.
     set_property(SOURCE ${WWF_XLAT_SOURCES} APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/machine/cpu/gsp.h")
@@ -72,7 +73,7 @@ if(TRUE)
       src/machine/reference_arithmetic.cpp src/machine/reference_collision.cpp src/machine/reference_bounds.cpp
       src/machine/reference_ropes.cpp src/machine/reference_rope_bank.cpp
       src/machine/reference_rope_animation.cpp src/machine/reference_climb.cpp src/machine/reference_walk.cpp
-      src/machine/reference_move_dispatch.cpp
+      src/machine/reference_move_dispatch.cpp src/machine/reference_drone_script.cpp
       src/machine/reference_animation_checks.cpp src/machine/reference_life_data.cpp
       src/machine/reference_match_clock.cpp src/machine/reference_lifebar_depth.cpp
       src/machine/reference_screen_shake.cpp src/machine/reference_arena_flashes.cpp src/machine/reference_particle_eyes.cpp
@@ -276,6 +277,7 @@ set(WWF_STANDALONE_SOURCES
   "${PROJECT_SOURCE_DIR}/src/machine/player_ropes.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_climb.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_move_dispatch.cpp"
+  "${PROJECT_SOURCE_DIR}/src/machine/player_drone_script.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_walk.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_animation_checks.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_life_data.cpp"

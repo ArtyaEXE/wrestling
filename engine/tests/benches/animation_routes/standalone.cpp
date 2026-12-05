@@ -12,6 +12,7 @@ namespace wwf::game { bool register_anim(const SymbolLookup &, std::string &); }
 int check_standalone_particle_animation();
 int check_standalone_crowd_animation();
 int check_standalone_crowd_continuations();
+int check_command_table();
 
 namespace {
 using namespace wwf;
@@ -145,6 +146,7 @@ int main(int argc, char **argv)
     if (argc == 2 && std::string_view(argv[1]) == "crowd") return check_standalone_crowd_animation();
     if (argc == 2 && std::string_view(argv[1]) == "crowd-continuations") return check_standalone_crowd_continuations();
     if (argc == 2 && std::string_view(argv[1]) == "fighter-waits") return check_fighter_waits();
+    if (argc == 2 && std::string_view(argv[1]) == "drone") return check_command_table();
     machine::Machine m;
     std::string error;
     if (gsp_nmodules || !m.init("../../xlat", error)) {

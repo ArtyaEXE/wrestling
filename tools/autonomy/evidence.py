@@ -263,14 +263,21 @@ def indirect(report,obs,asm,build):
     import tempfile
     import source_map
     from indirect_map import write_indirect_map
+    from xgen import drone_script_header
     from table_routes import (ROUTES, prove_disabled_security_table, prove_slots, tune_cursor_sources,
                               verified_sources, verify_crowd_animation_commands, verify_fighter_animation_commands,
                               verify_particle_animation_commands, verify_release_error_log, verify_variant_linkage)
-    rom,_=source_map.xasm.image(asm)
+    rom,kind=source_map.xasm.image(asm)
     if rom!=(build/'xlat/rom.bin').read_bytes(): raise ValueError('assembled source differs from linked build ROM')
     report['tune_cursor_sources'] = tune_cursor_sources(asm)
     verify_variant_linkage(build, report, 'animation_legacy')
     verify_variant_linkage(build, report, 'climb')
+    verify_variant_linkage(build, report, 'drone_script')
+    drone = (build / 'xlat/drone_scripts.inc').read_text(encoding='utf8')
+    if drone != drone_script_header(asm, rom, kind):
+        raise ValueError('linked drone command metadata differs from the assembled scripts')
+    report['drone_script_commands'] = dict(count=drone.count('DroneAction::'), status='confirmed',
+                                           evidence='regenerated from linked ROM; separate standalone and reference readers')
     verify_release_error_log(asm, build, report)
     report['fighter_animation_commands'] = verify_fighter_animation_commands(asm, build)
     report['particle_animation_commands'] = verify_particle_animation_commands(asm, build)

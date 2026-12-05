@@ -18,6 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import xasm  # noqa: E402
+import xdrone  # noqa: E402
 import xmoves  # noqa: E402
 
 ROOT = xasm.ROOT
@@ -357,6 +358,13 @@ def drone_script_sites(asm, macro):
             name = f'DRONE::{label.replace("#", ".")}.{suffix}'
             for index, address in enumerate(addresses, 1):
                 yield address, name + (str(index) if len(addresses) > 1 else ''), mod.name
+
+
+def drone_script_header(asm, rom, kind):
+    drone = next(module for module in asm.modules if module.name == 'drone')
+    code = {address for address, _, _ in drone_script_sites(asm, 'ds_code')}
+    resumes = {address for address, _, _ in drone_script_sites(asm, 'ds_codeend')}
+    return xdrone.header(xdrone.steps(drone, rom, kind, code, resumes))
 
 
 def guest_call_returns(asm):
@@ -744,6 +752,7 @@ def generate(asm, out_dir, native_set, entry_names=()):
     write_if_changed(os.path.join(out_dir, 'fighter_animation.inc'), fighter_animation_header(asm))
     write_if_changed(os.path.join(out_dir, 'particle_animation.inc'), particle_animation_header(asm))
     write_if_changed(os.path.join(out_dir, 'crowd_animation.inc'), crowd_animation_header(asm))
+    write_if_changed(os.path.join(out_dir, 'drone_scripts.inc'), drone_script_header(asm, rom, kind))
     write_if_changed(os.path.join(out_dir, 'error_log.inc'), error_log_header(asm))
     # every block (entry, instruction count): the engine checks native code's block charges against it
     # (WWF_BLK_CHECK, src/native/native.cpp)

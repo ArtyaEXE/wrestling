@@ -4,6 +4,7 @@
 #include "xlat/crowd_animation.inc"
 #include "xlat/eq.h"
 #include <iterator>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -316,16 +317,16 @@ bool register_crowd_tracks(const SymbolLookup &sym, std::string &error)
     const auto start = s("crowd_anim"), advance = s("animate_back");
     const auto cheer_entry = s("crowd_cheer"), everyone = s("DO_CROWD_CHEER");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(cheer_entry, [](gsp_t *c) { return crowd_cheer(c) && !c->stop ? returns(c) : 1; },
+    if (!register_native_entry(cheer_entry, [](gsp_t *c) { return crowd_cheer(c) && !c->stop ? returns(c) : 1; },
                              "crowd_cheer") ||
-        !gsp_native_register_entry(everyone, [](gsp_t *c) { return cheer_everyone(c) && !c->stop ? returns(c) : 1; },
+        !register_native_entry(everyone, [](gsp_t *c) { return cheer_everyone(c) && !c->stop ? returns(c) : 1; },
                              "DO_CROWD_CHEER")) {
         error = "cannot register crowd_cheer";
         return false;
     }
-    if (!gsp_native_register_entry(start, start_crowd, "crowd_anim") ||
-        !gsp_native_register_entry(crowd.wake, update_crowd, "crowd_anim: tick") ||
-        !gsp_native_register_entry(advance, [](gsp_t *c) { return advance_crowd_track(c, c->r[A4], 0) ? returns(c) : 1; },
+    if (!register_native_entry(start, start_crowd, "crowd_anim") ||
+        !register_native_entry(crowd.wake, update_crowd, "crowd_anim: tick") ||
+        !register_native_entry(advance, [](gsp_t *c) { return advance_crowd_track(c, c->r[A4], 0) ? returns(c) : 1; },
                                   "animate_back")) {
         error = "cannot register crowd tracks";
         return false;

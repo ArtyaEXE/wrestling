@@ -439,12 +439,12 @@ bool register_hits(const SymbolLookup &sym, std::string &error)
          s("check_collisions")};
     const auto disable = s("wres_collis_off"), run = s("good_run_hit");
     if (!error.empty()) return false;
-    if (!gsp_native_register(run, 1, [](gsp_t *c) {
+    if (!register_native(run, 1, [](gsp_t *c) {
             running_strike_reaches(c, {c->r[A10], c->r[A13]});
             return returns(c);
         }, "good_run_hit") ||
-        !gsp_native_register(disable, 1, [](gsp_t *c) { disable_hit_check(c); return returns(c); }, "wres_collis_off") ||
-        !gsp_native_register(A.entry, 1, entry, "check_collisions (C++)")) {
+        !register_native(disable, 1, [](gsp_t *c) { disable_hit_check(c); return returns(c); }, "wres_collis_off") ||
+        !register_native(A.entry, 1, entry, "check_collisions (C++)")) {
         error = "cannot register collision checks";
         return false;
     }

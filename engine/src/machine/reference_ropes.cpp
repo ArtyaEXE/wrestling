@@ -4,6 +4,7 @@
 #include "game/mproc.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -135,9 +136,9 @@ bool register_rope_commands(const SymbolLookup &sym, std::string &error)
     bind_rope_commands(s);
     const auto cmd = s("rope_command"), z = s("set_rope_z"), shake = s("shake_all_ropes");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(shake, [](gsp_t *c) { return shake_from_registers(c) ? returns(c) : 1; }, "shake_all_ropes") ||
-        !gsp_native_register_entry(cmd, [](gsp_t *c) { return command_from_registers(c) ? returns(c) : 1; }, "rope_command") ||
-        !gsp_native_register_entry(z, [](gsp_t *c) { return depth_from_registers(c) ? returns(c) : 1; }, "set_rope_z")) {
+    if (!register_native_entry(shake, [](gsp_t *c) { return shake_from_registers(c) ? returns(c) : 1; }, "shake_all_ropes") ||
+        !register_native_entry(cmd, [](gsp_t *c) { return command_from_registers(c) ? returns(c) : 1; }, "rope_command") ||
+        !register_native_entry(z, [](gsp_t *c) { return depth_from_registers(c) ? returns(c) : 1; }, "set_rope_z")) {
         error = "cannot register rope commands";
         return false;
     }

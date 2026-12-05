@@ -645,12 +645,12 @@ bool register_coffin_rise(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register(address, 1, fn, "coffin finish")) {
+        if (!register_native(address, 1, fn, "coffin finish")) {
             error = "cannot register the coffin finish";
             return false;
         }
     for (const auto &script : coffin_scripts)
-        if (!gsp_native_register(script.address, 1, script.legacy_entry, "coffin finish")) {
+        if (!register_native(script.address, 1, script.legacy_entry, "coffin finish")) {
             error = std::string("cannot register coffin callback ") + script.symbol;
             return false;
         }

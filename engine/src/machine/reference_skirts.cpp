@@ -1,6 +1,7 @@
 #include "game/match_setup.h"
 #include "game/palette_tasks.h"
 #include "machine/reference_palette.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -65,10 +66,10 @@ bool register_skirt_tasks(const Symbols &s)
 {
     const auto init = s("INIT_SKIRTS"), change = s("CHANGE_SKIRTS"), reapply = s("CHANGE_SKIRTS2");
     if (!s.error.empty()) return false;
-    if (gsp_native_register_entry(init, [](gsp_t *c) { return init_skirts(c) ? returns(c) : 1; }, "INIT_SKIRTS") &&
-        gsp_native_register_entry(change, change_skirts<false>, "CHANGE_SKIRTS") &&
-        gsp_native_register_entry(reapply, change_skirts<true>, "CHANGE_SKIRTS2") &&
-        gsp_native_register_entry(skirts.retry, retry_skirts, "CHANGE_SKIRTS: retry")) return true;
+    if (register_native_entry(init, [](gsp_t *c) { return init_skirts(c) ? returns(c) : 1; }, "INIT_SKIRTS") &&
+        register_native_entry(change, change_skirts<false>, "CHANGE_SKIRTS") &&
+        register_native_entry(reapply, change_skirts<true>, "CHANGE_SKIRTS2") &&
+        register_native_entry(skirts.retry, retry_skirts, "CHANGE_SKIRTS: retry")) return true;
     s.error = "cannot register original ring skirts";
     return false;
 }

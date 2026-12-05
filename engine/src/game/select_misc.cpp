@@ -297,13 +297,13 @@ int finish_game_over_backdrop(gsp_t *c) { return game_over_shown(c); }
 
 int start_game_over(gsp_t *c)
 {
-    const auto *entry = gsp_native_find_entry(c->pc);
+    const auto *entry = find_native_entry(c->pc);
     return entry && entry->fn == game_over ? game_over(c) : 1;
 }
 
 int finish_championship(gsp_t *c)
 {
-    const auto *entry = gsp_native_find_entry(c->pc);
+    const auto *entry = find_native_entry(c->pc);
     return entry && entry->fn == game_beaten ? game_beaten(c) : 1;
 }
 
@@ -374,12 +374,12 @@ bool register_select_misc(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[address, fn] : selection_processes)
-        if (!gsp_native_register_entry(address, fn, "select: portraits and wrestler name")) {
+        if (!register_native_entry(address, fn, "select: portraits and wrestler name")) {
             error = "cannot register selection processes";
             return false;
         }
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register_entry(address, fn, "select")) {
+        if (!register_native_entry(address, fn, "select")) {
             error = "cannot register the select screen's routines";
             return false;
         }

@@ -10,6 +10,7 @@
 #include "game/reactions.h"
 #include "xlat/eq.h"
 #include <algorithm>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -292,7 +293,7 @@ bool register_health_adjustment(const SymbolLookup &sym, std::string &error)
     bind_health_adjustment(s);
     const auto entry = s("adjust_health");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(entry, [](gsp_t *c) { return adjust_health(c) ? returns(c) : 1; }, "adjust_health")) {
+    if (!register_native_entry(entry, [](gsp_t *c) { return adjust_health(c) ? returns(c) : 1; }, "adjust_health")) {
         error = "cannot register health adjustment";
         return false;
     }

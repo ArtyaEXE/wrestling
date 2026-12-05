@@ -5,6 +5,7 @@
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -120,8 +121,8 @@ bool register_credit_panel(const SymbolLookup &sym, std::string &error)
     bind_credit_panel(s);
     const auto start = s("start_credbox"), update = s("update_credit_msg");
     if (!error.empty()) return false;
-    if (!gsp_native_register(start,1,[](gsp_t *c){return start_credit_panel(c) ? returns(c) : 1;},"start_credbox") ||
-        !gsp_native_register(update,1,[](gsp_t *c){return redraw_credit_panel(c) ? returns(c) : 1;},"update_credit_msg")) {
+    if (!register_native(start,1,[](gsp_t *c){return start_credit_panel(c) ? returns(c) : 1;},"start_credbox") ||
+        !register_native(update,1,[](gsp_t *c){return redraw_credit_panel(c) ? returns(c) : 1;},"update_credit_msg")) {
         error = "cannot register credit panel";
         return false;
     }

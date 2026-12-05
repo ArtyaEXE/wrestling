@@ -14,6 +14,7 @@
 #include "game/sound_port.h"
 #include "game/award_icons.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game
 {
@@ -327,7 +328,7 @@ bool register_match_results(const SymbolLookup &sym, std::string &error)
         {result.interrupt_wake, restart_after_challenger}};
     if (!error.empty()) return false;
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register_entry(address, fn, "WRESTLE: match results")) {
+        if (!register_native_entry(address, fn, "WRESTLE: match results")) {
             error = "cannot register match results";
             return false;
         }

@@ -1,6 +1,7 @@
 // SPECIAL.ASM: particle movement in world coordinates and projection onto foreground sprites.
 #include "game/particles.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -171,7 +172,7 @@ bool register_particle_motion(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (auto [addr, fn] : entries) {
-        if (!gsp_native_register(addr, 1, fn, "SPECIAL: particle motion")) {
+        if (!register_native(addr, 1, fn, "SPECIAL: particle motion")) {
             error = "cannot register particle motion";
             return false;
         }

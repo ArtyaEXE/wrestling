@@ -204,7 +204,7 @@ bool register_pins(const SymbolLookup &sym, std::string &error)
                                    std::tuple{"can_pin", &entry<can_pin>}}) {
         const uint32_t addr = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register_entry(addr, fn, name)) {
+        if (!register_native_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name + " (C++)";
             return false;
         }

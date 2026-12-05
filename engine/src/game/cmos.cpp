@@ -1,6 +1,7 @@
 // HSTD.ASM stores each CMOS byte in the low half of a 16-bit word, most significant byte first.
 #include "game/cmos.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -125,7 +126,7 @@ bool register_cmos_access(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (auto [address, routine] : entries) {
-        if (!gsp_native_register(address, 1, routine, "CMOS access")) {
+        if (!register_native(address, 1, routine, "CMOS access")) {
             error = "cannot register CMOS access";
             return false;
         }

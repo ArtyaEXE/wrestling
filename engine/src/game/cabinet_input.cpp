@@ -13,6 +13,7 @@
 #include "game/progress_ladder.h"
 #include "xlat/eq.h"
 #include <array>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -329,13 +330,13 @@ bool register_cabinet_input(const SymbolLookup &sym, std::string &error, bool fr
     };
     const auto p1 = s("plyr_strtb1"), p2 = s("plyr_strtb2");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(p1, start_pressed<0>, "plyr_strtb1") ||
-        !gsp_native_register_entry(p2, start_pressed<1>, "plyr_strtb2")) {
+    if (!register_native_entry(p1, start_pressed<0>, "plyr_strtb1") ||
+        !register_native_entry(p2, start_pressed<1>, "plyr_strtb2")) {
         error = "cannot register player Start handlers";
         return false;
     }
     for (const auto &[addr, fn, name] : entries) {
-        if (!gsp_native_register(addr, 1, fn, name)) {
+        if (!register_native(addr, 1, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

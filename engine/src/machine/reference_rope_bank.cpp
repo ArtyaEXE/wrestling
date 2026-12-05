@@ -2,6 +2,7 @@
 #include "game/rope_task.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -140,9 +141,9 @@ bool register_rope_process(const SymbolLookup &sym,std::string &error)
           {s("ROPES::__blk1#no_flip.after_beginobj"),s("ROPES::__blk1#no_flip2.after_beginobj")}};
     const auto start=s("rope"), change=s("new_command_wake");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(start, rope_entry<RopeWake::create, start_rope_bank>,"rope") || !gsp_native_register_entry(change, rope_entry<RopeWake::order, take_command>,"new_command_wake") ||
-        !gsp_native_register_entry(bank.ready, rope_entry<RopeWake::created, after_creation>,"rope: creation wake") ||
-        !gsp_native_register_entry(bank.tick, rope_entry<RopeWake::tick, run_bank>,"rope: tick")) {
+    if (!register_native_entry(start, rope_entry<RopeWake::create, start_rope_bank>,"rope") || !register_native_entry(change, rope_entry<RopeWake::order, take_command>,"new_command_wake") ||
+        !register_native_entry(bank.ready, rope_entry<RopeWake::created, after_creation>,"rope: creation wake") ||
+        !register_native_entry(bank.tick, rope_entry<RopeWake::tick, run_bank>,"rope: tick")) {
         error="cannot register rope bank process";
         return false;
     }

@@ -4,6 +4,7 @@
 #include "game/screen_effects.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -149,7 +150,7 @@ int continue_overlay(gsp_t *c)
 
 bool is_screen_scale_overlay(uint32_t address)
 {
-    const auto *entry = gsp_native_find_entry(address);
+    const auto *entry = find_native_entry(address);
     return entry && ((address == a.init_code && entry->fn == start_overlay) ||
                      (address == a.draw_code && entry->fn == continue_overlay));
 }
@@ -169,10 +170,10 @@ bool register_screen_scale(const SymbolLookup &sym, std::string &error)
     screen_scale::bind(s);
     const auto entry = s("scrn_scaleout");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(entry, scale_out, "scrn_scaleout") ||
-        !gsp_native_register_entry(a.wake, scale_tick, "scrn_scaleout #lp") ||
-        !gsp_native_register_entry(a.init_code, start_overlay, "scrn_scaleout: capture screen") ||
-        !gsp_native_register_entry(a.draw_code, continue_overlay, "scrn_scale: draw screen")) {
+    if (!register_native_entry(entry, scale_out, "scrn_scaleout") ||
+        !register_native_entry(a.wake, scale_tick, "scrn_scaleout #lp") ||
+        !register_native_entry(a.init_code, start_overlay, "scrn_scaleout: capture screen") ||
+        !register_native_entry(a.draw_code, continue_overlay, "scrn_scale: draw screen")) {
         error = "cannot register scrn_scaleout";
         return false;
     }

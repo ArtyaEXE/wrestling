@@ -4,6 +4,7 @@
 #include "game/mproc.h"
 #include "xlat/eq.h"
 #include <array>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -143,10 +144,10 @@ bool bind_code(const Symbols &s)
     const auto &code=codes[Id];
     constexpr gsp_native_fn ticks[]={tick<Id,0>, tick<Id,1>, tick<Id,2>, tick<Id,3>, tick<Id,4>};
     entries[Id]=s(code.entry);
-    if (!gsp_native_register_entry(entries[Id],[](gsp_t *c){return start(c,Id);},code.entry)) return false;
+    if (!register_native_entry(entries[Id],[](gsp_t *c){return start(c,Id);},code.entry)) return false;
     for (unsigned i=0;i<code.wakes.size() && code.wakes[i];++i) {
         wakes[Id][i]=s(code.wakes[i]);
-        if (!gsp_native_register_entry(wakes[Id][i],ticks[i],code.wakes[i])) return false;
+        if (!register_native_entry(wakes[Id][i],ticks[i],code.wakes[i])) return false;
     }
     return true;
 }
@@ -165,9 +166,9 @@ bool register_powerup_codes(const SymbolLookup &sym,std::string &error)
     if (!error.empty()) return false;
     if (!bind_code<no_block>(s) || !bind_code<move_names>(s) || !bind_code<hyper_match>(s) ||
         !bind_code<combos>(s) || !bind_code<ring_out>(s) || !bind_code<no_ring>(s) || !bind_code<buddy_mode>(s) ||
-        !gsp_native_register_entry(award.meters,drone_meters,"drone_meters_powerup_check") ||
-        !gsp_native_register_entry(award.player,player_checker,"player_powerup_checker") ||
-        !gsp_native_register_entry(parent,start_checkers,"powerup_check")) {
+        !register_native_entry(award.meters,drone_meters,"drone_meters_powerup_check") ||
+        !register_native_entry(award.player,player_checker,"player_powerup_checker") ||
+        !register_native_entry(parent,start_checkers,"powerup_check")) {
         if (error.empty()) error="cannot register AWARD powerup codes";
         return false;
     }

@@ -6,6 +6,7 @@
 #include "game/objects.h"
 #include "game/palette.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -222,9 +223,9 @@ bool register_meter_display(const SymbolLookup &sym, std::string &error)
     bind_meter_display(s);
     const auto entry = s("rewire_meter"), life = s("inc_life"), sprite = s("update_meter");
     if (!error.empty()) return false;
-    if (!gsp_native_register(entry, 1, [](gsp_t *c){ return rewire_meter(c) ? returns(c) : 1; }, "rewire_meter") ||
-        !gsp_native_register(life, 1, [](gsp_t *c){ advance_displayed_life(c); return returns(c); }, "inc_life") ||
-        !gsp_native_register(sprite, 1, [](gsp_t *c){ update_health_sprite(c); return returns(c); }, "update_meter")) {
+    if (!register_native(entry, 1, [](gsp_t *c){ return rewire_meter(c) ? returns(c) : 1; }, "rewire_meter") ||
+        !register_native(life, 1, [](gsp_t *c){ advance_displayed_life(c); return returns(c); }, "inc_life") ||
+        !register_native(sprite, 1, [](gsp_t *c){ update_health_sprite(c); return returns(c); }, "update_meter")) {
         error = "cannot register meter display";
         return false;
     }

@@ -5,6 +5,7 @@
 #include "game/objects.h"
 #include "game/particles.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -227,11 +228,11 @@ bool register_particle_debris(const SymbolLookup &sym, std::string &error)
               s("sp_standard_bounce"), s("__blk703#bat_bounce"), s("SPECIAL::__blk1116.lp.wake")};
     const auto start = s("react_debris");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(start, start_debris, "react_debris") ||
-        !gsp_native_register_entry(debris.wake, resume_debris, "react_debris wake") ||
-        !gsp_native_register_entry(debris.child, start_fragment, "react_debris2") ||
-        !gsp_native_register_entry(debris.child_wake, wake_fragment, "react_debris2 wake") ||
-        !gsp_native_register_entry(debris.bat_bounce, [](gsp_t *c){ stop_bat_at_ground(c); return returns(c); }, "bat_bounce")) {
+    if (!register_native_entry(start, start_debris, "react_debris") ||
+        !register_native_entry(debris.wake, resume_debris, "react_debris wake") ||
+        !register_native_entry(debris.child, start_fragment, "react_debris2") ||
+        !register_native_entry(debris.child_wake, wake_fragment, "react_debris2 wake") ||
+        !register_native_entry(debris.bat_bounce, [](gsp_t *c){ stop_bat_at_ground(c); return returns(c); }, "bat_bounce")) {
         error = "cannot register debris processes";
         return false;
     }

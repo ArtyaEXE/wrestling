@@ -9,6 +9,7 @@
 
 #include <string>
 #include <utility>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -504,7 +505,7 @@ bool register_award_bars(const SymbolLookup &sym, std::string &error)
         {a.end_wake, end_wake},
     };
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register_entry(address, fn, "award bars")) {
+        if (!register_native_entry(address, fn, "award bars")) {
             error = "cannot register the award bars";
             return false;
         }

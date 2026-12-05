@@ -8,6 +8,7 @@
 #include "machine/machine.h"
 #include "xlat/crowd_animation.inc"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -244,9 +245,9 @@ template<unsigned Index> int choose_script(gsp_t *c)
 template<unsigned Index> bool register_spectator(std::string &error)
 {
     const auto &actor = spectators[Index];
-    if (!gsp_native_register(actor.start, 1, [](gsp_t *c){ return attach_spectator(c,spectators[Index]) ? returns(c) : 1; }, actor.name) ||
-        !gsp_native_register_entry(actor.worker, [](gsp_t *c){ return wait_spectator(c, spectators[Index]); }, actor.name) ||
-        !gsp_native_register_entry(actor.wake, choose_script<Index>, actor.name)) {
+    if (!register_native(actor.start, 1, [](gsp_t *c){ return attach_spectator(c,spectators[Index]) ? returns(c) : 1; }, actor.name) ||
+        !register_native_entry(actor.worker, [](gsp_t *c){ return wait_spectator(c, spectators[Index]); }, actor.name) ||
+        !register_native_entry(actor.wake, choose_script<Index>, actor.name)) {
         error = std::string("cannot register ") + actor.name;
         return false;
     }
@@ -370,12 +371,12 @@ bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
         {crowd.image, [](gsp_t *c){ return apply_image(c) ? returns(c) : 1; }, "ANIBOBJ_B"}
     };
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(crowd.wake, advance_animation, "ANIM_CROWD: wake")) {
+    if (!register_native_entry(crowd.wake, advance_animation, "ANIM_CROWD: wake")) {
         error = "cannot register crowd animation wake";
         return false;
     }
     for (const auto &[addr, fn, name] : entries) {
-        if (!gsp_native_register_entry(addr, fn, name)) {
+        if (!register_native_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

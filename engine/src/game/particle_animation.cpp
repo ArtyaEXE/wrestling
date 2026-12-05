@@ -6,6 +6,7 @@
 #include "xlat/eq.h"
 #include "xlat/particle_animation.inc"
 #include <array>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -313,8 +314,8 @@ bool register_particle_animation(const SymbolLookup &sym, std::string &error)
     bind_particle_animation_legacy(s);
     const auto animate = s("sp_animate"), change = s("sp_change_anim");
     if (!error.empty()) return false;
-    if (!gsp_native_register(animate, 1, [](gsp_t *c) { return animate_particle(c) ? returns(c) : 1; }, "sp_animate") ||
-        !gsp_native_register(change, 1, [](gsp_t *c) { return change_particle_animation(c) ? returns(c) : 1; }, "sp_change_anim")) {
+    if (!register_native(animate, 1, [](gsp_t *c) { return animate_particle(c) ? returns(c) : 1; }, "sp_animate") ||
+        !register_native(change, 1, [](gsp_t *c) { return change_particle_animation(c) ? returns(c) : 1; }, "sp_change_anim")) {
         error = "cannot register particle animation";
         return false;
     }

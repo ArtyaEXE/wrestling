@@ -1,5 +1,6 @@
 #pragma once
 #include "game/switch_input.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 // A three-edge move starts with a one-tick sleep. Its gate runs after that sleep,
@@ -52,12 +53,12 @@ struct ThreeEdgeInput {
         for (unsigned i = 0; i < 5; ++i) seq.wakes[i] = s(seq.wake_names[i]);
         if (!s.error.empty()) return false;
         const gsp_native_fn check = [](gsp_t *c){ return gate(c, move, resume_input_window(c).fighter); };
-        const bool ok = gsp_native_register_entry(entry, [](gsp_t *c){ return move.sequence.restart(c); }, seq.entry) &&
-                        gsp_native_register_entry(seq.wakes[0], check, seq.entry) &&
-                        gsp_native_register_entry(seq.wakes[1], input<0>, seq.entry) &&
-                        gsp_native_register_entry(seq.wakes[2], input<1>, seq.entry) &&
-                        gsp_native_register_entry(seq.wakes[3], input<2>, seq.entry) &&
-                        gsp_native_register_entry(seq.wakes[4], check, seq.entry);
+        const bool ok = register_native_entry(entry, [](gsp_t *c){ return move.sequence.restart(c); }, seq.entry) &&
+                        register_native_entry(seq.wakes[0], check, seq.entry) &&
+                        register_native_entry(seq.wakes[1], input<0>, seq.entry) &&
+                        register_native_entry(seq.wakes[2], input<1>, seq.entry) &&
+                        register_native_entry(seq.wakes[3], input<2>, seq.entry) &&
+                        register_native_entry(seq.wakes[4], check, seq.entry);
         if (!ok) s.error = std::string("cannot register ") + seq.entry;
         return ok;
     }

@@ -140,7 +140,7 @@ bool register_secret(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_secret_moves(s);
     if (!error.empty()) return false;
-    if (!gsp_native_register(A.entry, 1, entry, "check_secret_moves (C++)")) {
+    if (!register_native(A.entry, 1, entry, "check_secret_moves (C++)")) {
         error = "cannot register check_secret_moves (C++)";
         return false;
     }

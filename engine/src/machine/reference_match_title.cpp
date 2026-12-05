@@ -4,6 +4,7 @@
 #include "game/palette.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 bool create_title_sprite(gsp_t *c);
@@ -124,7 +125,7 @@ bool create_title_sprite(gsp_t *c)
 
 bool resume_round_button_wait(gsp_t *c, uint32_t parent)
 {
-    if (parent != round_display.after_wait || !gsp_native_find(round_display.entry)) return false;
+    if (parent != round_display.after_wait || !find_native(round_display.entry)) return false;
     c->r[A10] = 20;
     slide_round(c, false);
     return true;
@@ -143,14 +144,14 @@ bool register_match_title(const SymbolLookup &sym, std::string &error)
              s("LIFEBAR::__blk375.x2.wake"), s("LIFEBAR::__blk375.x3.wake")};
     const auto blink = s("blink_font"), sprite = s("__blk375#begin_obj");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(round_display.entry, start_round_display,"DO_ROUNDS") ||
-        !gsp_native_register_entry(round_display.enter_wake, [](gsp_t *c){ return continue_round_display(c,true); },"DO_ROUNDS: enter") ||
-        !gsp_native_register_entry(round_display.exit_wake, [](gsp_t *c){ return continue_round_display(c,false); },"DO_ROUNDS: exit") ||
-        !gsp_native_register_entry(sprite, [](gsp_t *c){ return create_title_sprite(c) ? returns(c) : 1; },"match title sprite") ||
-        !gsp_native_register_entry(blink, [](gsp_t *c){ return sleep(c, title.sleep, 2, title.start_wake); }, "blink_font") ||
-        !gsp_native_register_entry(title.start_wake, begin_blinks, "blink_font: start") ||
-        !gsp_native_register_entry(title.red_wake, [](gsp_t *c){ return show_title_color(c, false); }, "blink_font: white") ||
-        !gsp_native_register_entry(title.white_wake, next_blink, "blink_font: next cycle")) {
+    if (!register_native_entry(round_display.entry, start_round_display,"DO_ROUNDS") ||
+        !register_native_entry(round_display.enter_wake, [](gsp_t *c){ return continue_round_display(c,true); },"DO_ROUNDS: enter") ||
+        !register_native_entry(round_display.exit_wake, [](gsp_t *c){ return continue_round_display(c,false); },"DO_ROUNDS: exit") ||
+        !register_native_entry(sprite, [](gsp_t *c){ return create_title_sprite(c) ? returns(c) : 1; },"match title sprite") ||
+        !register_native_entry(blink, [](gsp_t *c){ return sleep(c, title.sleep, 2, title.start_wake); }, "blink_font") ||
+        !register_native_entry(title.start_wake, begin_blinks, "blink_font: start") ||
+        !register_native_entry(title.red_wake, [](gsp_t *c){ return show_title_color(c, false); }, "blink_font: white") ||
+        !register_native_entry(title.white_wake, next_blink, "blink_font: next cycle")) {
         error = "cannot register match title color process";
         return false;
     }

@@ -4,6 +4,7 @@
 #include "game/objects.h"
 #include "game/palette.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -184,9 +185,9 @@ bool register_background_blocks(const SymbolLookup &sym, std::string &error)
     bind_background_blocks(s);
     const auto first = s("bgnd_get1stx"), discard = s("bgnd_delnonvis"), add = s("bgnd_addblk");
     if (!error.empty()) return false;
-    if (!gsp_native_register(add,1,[](gsp_t *c){return add_background_block(c) ? returns(c) : 1;},"bgnd_addblk") ||
-        !gsp_native_register(first,1,[](gsp_t *c){ first_background_block(c); return returns(c); },"bgnd_get1stx") ||
-        !gsp_native_register(discard,1,[](gsp_t *c){ discard_background_blocks(c); return returns(c); },"bgnd_delnonvis")) {
+    if (!register_native(add,1,[](gsp_t *c){return add_background_block(c) ? returns(c) : 1;},"bgnd_addblk") ||
+        !register_native(first,1,[](gsp_t *c){ first_background_block(c); return returns(c); },"bgnd_get1stx") ||
+        !register_native(discard,1,[](gsp_t *c){ discard_background_blocks(c); return returns(c); },"bgnd_delnonvis")) {
         error = "cannot register background block lookup";
         return false;
     }

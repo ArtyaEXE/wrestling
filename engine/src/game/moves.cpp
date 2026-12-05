@@ -463,7 +463,7 @@ bool register_w(const Symbols &s, std::string &error)
         {bouncing, mode_entry<I, mode_bouncing>, m + "mode_bouncing (C++)"}};
     for (const auto &[addr, fn, name] : regs) {
         names.push_back(name);
-        if (!gsp_native_register(addr, 1, fn, names.back().c_str())) {
+        if (!register_native(addr, 1, fn, names.back().c_str())) {
             error = "cannot register " + name;
             return false;
         }
@@ -528,7 +528,7 @@ bool register_moves(const SymbolLookup &sym, std::string &error)
          {std::tuple{A.puppet, &mode_entry<2, mode_puppet>, "mode_puppet (C++)"},
           std::tuple{A.inair2, &mode_entry<2, mode_inair2>, "mode_inair2 (C++)"},
           std::tuple{A.dead, &mode_entry<2, mode_dead>, "mode_dead (C++)"}})
-        if (!gsp_native_register(addr, 1, fn, name)) {
+        if (!register_native(addr, 1, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

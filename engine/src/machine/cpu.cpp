@@ -1,8 +1,9 @@
-// TMS34010 dispatch, traps, interrupts and native entry registration (T4 of docs/TRANSLATOR.md).
+// TMS34010 dispatch, traps and interrupts (T4 of docs/TRANSLATOR.md); the native entries themselves are the game's
+// table (game/native_entries.h) and reach the dispatch through the thin C wrappers at the end of this file.
 #include "cpu/gsp.h"
+#include "game/native_entries.h"
 
 #include <cstring>
-#include <unordered_set>
 
 namespace {
 
@@ -32,14 +33,10 @@ int pending_trap(const gsp_t *c)
     return -1;
 }
 
-constexpr int kMaxNatives = 4096;
-gsp_native natives[kMaxNatives];  // by address
-std::unordered_set<uint32_t> direct_entries;
-
 void dispatch(gsp_t *c)
 {
     const uint32_t pc = c->pc;
-    if (gsp_native_count && direct_entries.count(pc)) {
+    if (wwf::game::has_natives() && wwf::game::is_direct_native(pc)) {
         if (gsp_irq_ready(c)) return;
         GSP_NATIVE(c, pc);
         gsp_unimplemented(c, pc, "direct C++ entry declined");
@@ -53,8 +50,6 @@ void dispatch(gsp_t *c)
 }  // namespace
 
 extern "C" {
-
-int gsp_native_count;
 
 void gsp_reset(gsp_t *c)
 {
@@ -172,52 +167,42 @@ int gsp_call(gsp_t *c, uint32_t addr)
     return gsp_run_until(c, addr, kGspBack);
 }
 
+// The registry is the game's (game/native_entries.cpp): these wrappers keep the generated code's contract (GSP_NATIVE
+// in cpu/gsp.h) and the machine's own no-native waits.
+
 int gsp_native_register(uint32_t addr, int32_t max_insns, gsp_native_fn fn, const char *name)
 {
-    if (gsp_native_count >= kMaxNatives || !fn || max_insns < 1) return 0;
-    int i = gsp_native_count;
-    while (i > 0 && natives[i - 1].addr > addr) i--;
-    if (i > 0 && natives[i - 1].addr == addr) return 0;
-    std::memmove(&natives[i + 1], &natives[i], static_cast<size_t>(gsp_native_count - i) * sizeof natives[0]);
-    natives[i] = gsp_native{addr, max_insns, fn, name, 0, 0};
-    gsp_native_count++;
-    return 1;
+    return wwf::game::register_native(addr, max_insns, fn, name);
 }
 
 int gsp_native_register_entry(uint32_t addr, gsp_native_fn fn, const char *name)
 {
-    if (!gsp_native_register(addr, 1, fn, name)) return 0;
-    direct_entries.insert(addr);
-    return 1;
+    return wwf::game::register_native_entry(addr, fn, name);
 }
 
 void gsp_native_clear(void)
 {
-    gsp_native_count = 0;
-    direct_entries.clear();
+    wwf::game::clear_natives();
 }
 
 gsp_native *gsp_native_find(uint32_t addr)
 {
-    int lo = 0, hi = gsp_native_count - 1;
-    while (lo <= hi) {
-        const int mid = (lo + hi) / 2;
-        if (natives[mid].addr < addr) lo = mid + 1;
-        else if (natives[mid].addr > addr) hi = mid - 1;
-        else return &natives[mid];
-    }
-    return nullptr;
+    return wwf::game::find_native(addr);
 }
 
 gsp_native *gsp_native_find_entry(uint32_t addr)
 {
-    return direct_entries.count(addr) ? gsp_native_find(addr) : nullptr;
+    return wwf::game::find_native_entry(addr);
 }
 
 const gsp_native *gsp_native_list(int *n)
 {
-    *n = gsp_native_count;
-    return natives;
+    return wwf::game::native_list(n);
+}
+
+int gsp_native_entries(void)
+{
+    return wwf::game::has_natives() ? 1 : 0;
 }
 
 }  // extern "C"

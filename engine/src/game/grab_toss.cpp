@@ -4,6 +4,7 @@
 #include "game/announcer_queue.h"
 #include "game/sound_effects.h"
 #include "game/switch_input.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -152,10 +153,10 @@ bool bind(const Symbols &s)
         [](gsp_t *c) { return listen(c, moves[I]); }
     };
     const auto entry = s(move.entry);
-    bool ok = entry && gsp_native_register_entry(entry, [](gsp_t *c){ return start(c, moves[I]); }, move.entry);
+    bool ok = entry && register_native_entry(entry, [](gsp_t *c){ return start(c, moves[I]); }, move.entry);
     for (unsigned k = 0; ok && k < wake_count && move.wake_names[k]; ++k) {
         move.wakes[k] = s(move.wake_names[k]);
-        ok = move.wakes[k] && gsp_native_register_entry(move.wakes[k], handlers[k], move.entry);
+        ok = move.wakes[k] && register_native_entry(move.wakes[k], handlers[k], move.entry);
     }
     if (!ok && s.error.empty()) s.error = std::string("cannot register ") + move.entry;
     return ok && s.error.empty();

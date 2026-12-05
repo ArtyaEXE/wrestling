@@ -10,6 +10,7 @@
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include <array>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -192,14 +193,14 @@ std::optional<ScreenTransition> read_saved_transition(gsp_t *c)
         if (sp > machine::kRamEnd - 96) return {};
         stage = WipeStage::special_return;
         parent = rd_long(c, sp + 64);
-        if (parent == match_wipe.pregame_parent && gsp_native_find(match_wipe.pregame))
+        if (parent == match_wipe.pregame_parent && find_native(match_wipe.pregame))
             return transition_at(WipeCaller::pregame, stage, sp);
-        if (parent == match_wipe.parent && gsp_native_find(match_wipe.start))
+        if (parent == match_wipe.parent && find_native(match_wipe.start))
             return transition_at(WipeCaller::match, stage, sp);
     }
     for (unsigned i = 0; i < callers.size(); ++i) {
         const auto &caller = callers[i];
-        if (caller.pc == parent && caller.fn && gsp_native_find(caller.entry))
+        if (caller.pc == parent && caller.fn && find_native(caller.entry))
             return transition_at(static_cast<WipeCaller>(i), stage, sp);
     }
     return {};
@@ -280,7 +281,7 @@ bool register_screen_wipe(const SymbolLookup &sym, std::string &error)
     match_wipe.clear_return = special_back;
     if (!error.empty()) return false;
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register_entry(address, fn, "WIPEOUT")) {
+        if (!register_native_entry(address, fn, "WIPEOUT")) {
             error = "cannot register WIPEOUT";
             return false;
         }

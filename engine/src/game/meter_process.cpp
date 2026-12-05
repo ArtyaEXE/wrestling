@@ -5,6 +5,7 @@
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -138,8 +139,8 @@ bool register_meter_process(const SymbolLookup &sym, std::string &error)
            s("PRCSLP"),s("LIFEBAR::__blk211.ok.wake")};
     const auto entry = s("meters");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(entry, start_meters,"meters") ||
-        !gsp_native_register_entry(hud.wake, update_meters,"meters: wake")) {
+    if (!register_native_entry(entry, start_meters,"meters") ||
+        !register_native_entry(hud.wake, update_meters,"meters: wake")) {
         error = "cannot register meter process";
         return false;
     }

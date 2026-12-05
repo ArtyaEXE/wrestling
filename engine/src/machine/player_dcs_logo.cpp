@@ -8,6 +8,7 @@
 #include "game/screen_wipe.h"
 #include "game/sound_port.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -291,7 +292,7 @@ bool register_dcs_logo_task(const Symbols &s)
     };
     if (!s.error.empty()) return false;
     for (const auto &[address, entry] : entries) {
-        if (!gsp_native_register_entry(address, entry, "DCS logo")) {
+        if (!register_native_entry(address, entry, "DCS logo")) {
             s.error = "cannot register DCS logo tasks";
             return false;
         }

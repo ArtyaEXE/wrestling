@@ -1,6 +1,7 @@
 // Exact register and DMA effects for the original SCREEN.ASM and PROGRESS.ASM entries.
 #include "game/display.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -241,7 +242,7 @@ DisplayOverlay find_display_overlay(uint32_t address)
 {
     for (const auto &overlay : overlays) {
         if (address == overlay.address && address) {
-            auto *entry = gsp_native_find_entry(address);
+            auto *entry = find_native_entry(address);
             if (entry && entry->fn == overlay.entry) return overlay.draw;
         }
     }
@@ -257,8 +258,8 @@ bool register_progress_overlays(const Symbols &s)
     vline = {s("VERTTRN1"), s("VERTTRN2")};
     const auto submit = s("dma_it_out"), vertical = s("DISPLAY_VERT_LINE");
     if (!s.error.empty()) return false;
-    if (!gsp_native_register_entry(submit, [](gsp_t *c) { return submit_dma(c) ? returns(c) : 1; }, "dma_it_out") ||
-        !gsp_native_register_entry(vertical, [](gsp_t *c) { return draw_vertical_line(c) ? returns(c) : 1; },
+    if (!register_native_entry(submit, [](gsp_t *c) { return submit_dma(c) ? returns(c) : 1; }, "dma_it_out") ||
+        !register_native_entry(vertical, [](gsp_t *c) { return draw_vertical_line(c) ? returns(c) : 1; },
                                    "DISPLAY_VERT_LINE")) {
         s.error = "cannot register transition DMA helpers";
         return false;
@@ -266,7 +267,7 @@ bool register_progress_overlays(const Symbols &s)
     for (auto &overlay : overlays) {
         overlay.address = s(overlay.name);
         if (!s.error.empty()) return false;
-        if (!gsp_native_register_entry(overlay.address, overlay.entry, overlay.name)) {
+        if (!register_native_entry(overlay.address, overlay.entry, overlay.name)) {
             s.error = std::string("cannot register ") + overlay.name;
             return false;
         }

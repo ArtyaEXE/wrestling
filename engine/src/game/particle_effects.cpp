@@ -4,6 +4,7 @@
 #include "game/mproc.h"
 #include "game/particles.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -514,7 +515,7 @@ bool register_particle_effects(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty() || !register_impact_emitters(s)) return false;
     for (auto [address, fn] : entries) {
-        if (!gsp_native_register_entry(address, fn, "SPECIAL: particle effects")) {
+        if (!register_native_entry(address, fn, "SPECIAL: particle effects")) {
             error = "cannot register particle effects";
             return false;
         }

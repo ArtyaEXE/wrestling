@@ -1,6 +1,7 @@
 // PAL.ASM allocation table and PROGRESS.ASM ladder palette reservations.
 #include "machine/reference_palette.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -96,9 +97,9 @@ bool register_palette_lists(const SymbolLookup &sym, std::string &error)
     bind_palette_lists(s);
     const auto clean_entry = s("pal_clean"), find_entry = s("pal_find"), keep_entry = s("IGNORE_THIS_PAL");
     if (!error.empty()) return false;
-    if (!gsp_native_register(clean_entry, 1, [](gsp_t *c) { clean_palettes(c); return returns(c); }, "pal_clean") ||
-        !gsp_native_register(find_entry, 1, [](gsp_t *c) { find_palette(c); return returns(c); }, "pal_find") ||
-        !gsp_native_register(keep_entry, 1, [](gsp_t *c) {
+    if (!register_native(clean_entry, 1, [](gsp_t *c) { clean_palettes(c); return returns(c); }, "pal_clean") ||
+        !register_native(find_entry, 1, [](gsp_t *c) { find_palette(c); return returns(c); }, "pal_find") ||
+        !register_native(keep_entry, 1, [](gsp_t *c) {
             ladder_uses_palette(c, c->r[A0]);
             return returns(c);
         }, "IGNORE_THIS_PAL")) {

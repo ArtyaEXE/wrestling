@@ -2,6 +2,7 @@
 #include "game/integer_math.h"
 #include "game/cmos.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -191,7 +192,7 @@ bool register_cabinet_credits(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (auto [address, routine] : entries) {
-        if (!gsp_native_register(address,1,routine,"cabinet credits")) {
+        if (!register_native(address,1,routine,"cabinet credits")) {
             error = "cannot register cabinet credits"; return false;
         }
     }

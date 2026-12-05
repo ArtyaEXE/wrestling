@@ -212,14 +212,14 @@ bool register_match_timer(const SymbolLookup &sym, std::string &error)
     const auto digits = s("update_timer");
     if (!error.empty()) return false;
     if (!register_live_roster(s) ||
-        !gsp_native_register_entry(digits, [](gsp_t *c){return update_match_digits(c) ? returns(c) : 1;},"update_timer")) {
+        !register_native_entry(digits, [](gsp_t *c){return update_match_digits(c) ? returns(c) : 1;},"update_timer")) {
         error = "cannot register match clock roster and digits";
         return false;
     }
     for (const auto &[addr, fn, name] : {std::tuple{A.start, &start, "match_timer (C++)"},
                                          std::tuple{A.wake_started, &started, "match_timer (C++): started"},
                                          std::tuple{A.wake_tick, &tick, "match_timer (C++): tick"}})
-        if (!gsp_native_register_entry(addr, fn, name)) {
+        if (!register_native_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

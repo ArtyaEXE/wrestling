@@ -132,6 +132,7 @@ endif()
 add_library(wwf_runtime OBJECT
   src/core_machine.cpp
   src/game/game_ram.cpp
+  src/game/native_entries.cpp
   src/machine/cpu.cpp
   src/machine/machine.cpp
   src/cmos_settings.cpp

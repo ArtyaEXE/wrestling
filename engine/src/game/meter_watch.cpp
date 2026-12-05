@@ -2,6 +2,7 @@
 #include "game/fighter_motion.h"
 #include "game/lifebar.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -143,10 +144,10 @@ bool register_meter_watch(const SymbolLookup &sym, std::string &error)
              s("__blk276#loop"), s("__blk276#rloop"), s("__blk276#bloop")};
     const auto start = s("rewire_monitor");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(start, start_watch, "rewire_monitor") ||
-        !gsp_native_register_entry(watch.normal_tick, check_opponent, "rewire_monitor: nearest opponent") ||
-        !gsp_native_register_entry(watch.rumble_tick, check_rumble, "rewire_monitor: Royal Rumble") ||
-        !gsp_native_register_entry(watch.buddy_tick, check_buddies, "rewire_monitor: buddy mode")) {
+    if (!register_native_entry(start, start_watch, "rewire_monitor") ||
+        !register_native_entry(watch.normal_tick, check_opponent, "rewire_monitor: nearest opponent") ||
+        !register_native_entry(watch.rumble_tick, check_rumble, "rewire_monitor: Royal Rumble") ||
+        !register_native_entry(watch.buddy_tick, check_buddies, "rewire_monitor: buddy mode")) {
         error = "cannot register meter monitor";
         return false;
     }

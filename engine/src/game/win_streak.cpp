@@ -3,6 +3,7 @@
 #include "game/objects.h"
 #include "game/decimal.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -130,10 +131,10 @@ bool register_win_streaks(const SymbolLookup &sym, std::string &error)
     bind_win_streaks(s);
     const auto both = s("do_win_streaks"), first = s("streak_1"), second = s("streak_2"), replace = s("replace_wins");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(both,subroutine<draw_win_streaks>,"do_win_streaks") ||
-        !gsp_native_register_entry(first,subroutine<draw_left>,"streak_1") ||
-        !gsp_native_register_entry(second,subroutine<draw_right>,"streak_2") ||
-        !gsp_native_register_entry(replace,subroutine<replace_wins>,"replace_wins")) {
+    if (!register_native_entry(both,subroutine<draw_win_streaks>,"do_win_streaks") ||
+        !register_native_entry(first,subroutine<draw_left>,"streak_1") ||
+        !register_native_entry(second,subroutine<draw_right>,"streak_2") ||
+        !register_native_entry(replace,subroutine<replace_wins>,"replace_wins")) {
         error = "cannot register win streaks";
         return false;
     }

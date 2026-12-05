@@ -12,6 +12,7 @@
 #include "xlat/eq.h"
 #include <algorithm>
 #include <array>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 uint32_t sound_data::project_clip_word(const gsp_t *c, uint16_t word)
@@ -446,13 +447,13 @@ bool register_sound_effects(const SymbolLookup &sym, std::string &error)
         {s("BLOCK_WOOSH"), [](gsp_t *c) { return play_block_woosh(c) ? returns(c) : 1; }}
     };
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(first, start_bell, "ring_bell") ||
-        !gsp_native_register_entry(bell.second, repeat_bell<false>, "ring_bell: second strike") ||
-        !gsp_native_register_entry(bell.third, repeat_bell<true>, "ring_bell: third strike")) {
+    if (!register_native_entry(first, start_bell, "ring_bell") ||
+        !register_native_entry(bell.second, repeat_bell<false>, "ring_bell: second strike") ||
+        !register_native_entry(bell.third, repeat_bell<true>, "ring_bell: third strike")) {
         error = "cannot register ring bell";
         return false;
     }
-    for (const auto &[address, handler] : entries) if (!gsp_native_register_entry(address, handler, "sound effect")) {
+    for (const auto &[address, handler] : entries) if (!register_native_entry(address, handler, "sound effect")) {
         error = "cannot register sound effects";
         return false;
     }

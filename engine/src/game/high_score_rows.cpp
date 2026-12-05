@@ -8,6 +8,7 @@
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -542,14 +543,14 @@ bool register_high_score_rows(const SymbolLookup &sym, std::string &error)
     };
     const auto shadow = s("JUDDER_SHADOW");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(shadow, judder_shadow, "JUDDER_SHADOW")) {
+    if (!register_native_entry(shadow, judder_shadow, "JUDDER_SHADOW")) {
         error = "cannot register JUDDER_SHADOW";
         return false;
     }
     for (const auto &[name, fn] : entries) {
         const auto address = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register_entry(address, fn, name)) {
+        if (!register_native_entry(address, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

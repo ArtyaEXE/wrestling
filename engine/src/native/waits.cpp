@@ -10,6 +10,7 @@
 #include "game/dirq.h"
 
 #include <utility>
+#include "game/native_entries.h"
 
 namespace wwf::native {
 
@@ -180,7 +181,7 @@ bool register_waits(const SymbolLookup &sym, std::string &error)
         {DI_LP, leaf_entry<di_entry<DI_LP>>},
     };
     for (const auto &[addr, fn] : entries)
-        if (!gsp_native_register_entry(addr, fn, "UTIL waits (an entry or a loop block)")) {
+        if (!game::register_native_entry(addr, fn, "UTIL waits (an entry or a loop block)")) {
             error = "cannot register native UTIL wait entries";
             return false;
         }

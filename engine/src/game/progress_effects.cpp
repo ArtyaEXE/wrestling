@@ -10,6 +10,7 @@
 #include "game/palette.h"
 #include "xlat/crowd_animation.inc"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -428,7 +429,7 @@ bool register_progress_effects(const SymbolLookup &sym, std::string &error)
     a.prclsp = s("PRCLSP");
     if (!error.empty()) return false;
     for (const auto &effect : poses) {
-        if (!gsp_native_register_entry(effect.address, effect.machine_entry, effect.symbol)) {
+        if (!register_native_entry(effect.address, effect.machine_entry, effect.symbol)) {
             error = std::string("cannot register ") + effect.symbol;
             return false;
         }
@@ -452,7 +453,7 @@ bool register_progress_effects(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[name, address, fn] : entries) {
-        if (!gsp_native_register_entry(address, fn, name)) {
+        if (!register_native_entry(address, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

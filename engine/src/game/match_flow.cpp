@@ -6,6 +6,7 @@
 #include "game/mproc.h"
 #include "game/screen_wipe.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game
 {
@@ -351,13 +352,13 @@ int finish_belt_prompt(gsp_t *c, MatchPromptExit exit)
 int resume_game_flow(gsp_t *c)
 {
     const auto pc = c->pc;
-    if (flow.pregame && gsp_native_find(flow.pregame)) {
+    if (flow.pregame && find_native(flow.pregame)) {
         if (pc == flow.question_two) return finish_belt_prompt(c, MatchPromptExit::mode);
         if (pc == flow.question_one) return finish_belt_prompt(c, MatchPromptExit::belt);
         if (pc == flow.door_done) return finish_selected_doors(c);
         if (pc == flow.lines_done) return finish_selected_lines(c);
     }
-    if (!flow.entry || !gsp_native_find(flow.entry)) return 1;
+    if (!flow.entry || !find_native(flow.entry)) return 1;
     for (unsigned index = 0; index < static_cast<unsigned>(MatchFlowExit::count); ++index) {
         const auto exit = static_cast<MatchFlowExit>(index);
         if (pc == legacy_match_flow_return(exit)) return resume_screen_exit(c, exit);
@@ -422,8 +423,8 @@ bool register_game_flow(const SymbolLookup &sym, std::string &error)
             s("SELECT::__blk361#type_set.after_close_progress_screen"),
             s("SELECT::__blk361#belt_is_set.after_close_screen_line")};
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(flow.entry, start_game_flow, "WRESTLE: game process") ||
-        !gsp_native_register(flow.pregame, 1, pregame_show, "SELECT: pregame")) {
+    if (!register_native_entry(flow.entry, start_game_flow, "WRESTLE: game process") ||
+        !register_native(flow.pregame, 1, pregame_show, "SELECT: pregame")) {
         error = "cannot register game process";
         return false;
     }

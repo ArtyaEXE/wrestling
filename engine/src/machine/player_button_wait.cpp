@@ -9,6 +9,7 @@
 #include "game/sound_effects.h"
 #include "game/sound_port.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -114,7 +115,7 @@ int start_attract_button_wait(gsp_t *c, uint32_t parent, uint32_t ticks)
     push_process_return(c, parent);
     auto locals = current_process_locals(c);
     locals.a10 = ticks;
-    const auto *entry = gsp_native_find_entry(wait.entry);
+    const auto *entry = find_native_entry(wait.entry);
     if (entry && entry->fn == wait_entry && !c->trace && !c->block_profile) return delay(c, locals);
     publish_process_locals(c, locals);
     c->pc = wait.entry;
@@ -123,7 +124,7 @@ int start_attract_button_wait(gsp_t *c, uint32_t parent, uint32_t ticks)
 
 int start_attract_button_wait(gsp_t *c, ButtonWaitExit exit, uint32_t ticks)
 {
-    const auto *entry = gsp_native_find_entry(wait.entry);
+    const auto *entry = find_native_entry(wait.entry);
     if (!entry || entry->fn != wait_entry || c->trace || c->block_profile)
         return start_attract_button_wait(c, legacy_button_wait_return(exit), ticks);
     if (!begin_button_wait(c, exit)) return invalid_presentation(c);
@@ -142,8 +143,8 @@ bool register_button_wait(const Symbols &s)
 {
     bind_button_wait(s);
     if (!s.error.empty()) return false;
-    if (!gsp_native_register_entry(wait.entry, wait_entry, "attract screen process") ||
-        !gsp_native_register_entry(wait.wake, check_button, "attract screen process")) {
+    if (!register_native_entry(wait.entry, wait_entry, "attract screen process") ||
+        !register_native_entry(wait.wake, check_button, "attract screen process")) {
         s.error = "cannot register button wait";
         return false;
     }

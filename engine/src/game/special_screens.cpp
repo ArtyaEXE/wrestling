@@ -8,6 +8,7 @@
 #include "game/palette_tasks.h"
 #include "game/screen_wipe.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 SkirtPalettes skirts;
@@ -107,7 +108,7 @@ int open_backdrop(gsp_t *c)
         c->r[A7] = credits.after_return;
         if (parent == legacy_nested_screen_return(Exit::credits_backdrop)) return begin_lines(c);
         c->pc = parent;
-        if (parent == legacy_nested_screen_return(Exit::game_over_backdrop) && gsp_native_find_entry(parent))
+        if (parent == legacy_nested_screen_return(Exit::game_over_backdrop) && find_native_entry(parent))
             return finish_game_over_backdrop(c);
         return 1;
     }
@@ -192,7 +193,7 @@ int start_shared_backdrop(gsp_t *c, NestedScreenExit exit)
     if (gsp_nmodules && exit != NestedScreenExit::credits_backdrop) {
         c->pc = credits.display_entry;
         if (exit == NestedScreenExit::hidden_backdrop) return 1;
-        const auto *entry = gsp_native_find_entry(c->pc);
+        const auto *entry = find_native_entry(c->pc);
         if (!entry || entry->fn != blank_backdrop) return 1;
     }
     return blank_backdrop(c);
@@ -227,7 +228,7 @@ bool register_special_screens(const Symbols &s)
     };
     if (!s.error.empty()) return false;
     for (auto [addr, fn] : entries)
-        if (!gsp_native_register_entry(addr, fn, "SPECIAL: credits and ring skirts")) {
+        if (!register_native_entry(addr, fn, "SPECIAL: credits and ring skirts")) {
             s.error = "cannot register credits and ring skirts";
             return false;
         }

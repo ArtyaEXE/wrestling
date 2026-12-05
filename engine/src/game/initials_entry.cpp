@@ -322,7 +322,7 @@ template <Screen screen> int begin(gsp_t *c)
 int enter_score_initials(gsp_t *c, uint32_t address)
 {
     c->pc = address;
-    const auto *entry = gsp_native_find_entry(address);
+    const auto *entry = find_native_entry(address);
     if (!entry) return 1;
     if (entry->fn == begin<Screen::beaten>) return begin<Screen::beaten>(c);
     if (entry->fn == begin<Screen::streak>) return begin<Screen::streak>(c);
@@ -380,7 +380,7 @@ bool register_initials_entry(const SymbolLookup &sym, std::string &error)
                                                           {a.finish_wake, finish_wake}};
     if (!error.empty()) return false;
     for (const auto &[address, function] : entries) {
-        if (!gsp_native_register_entry(address, function, "high score: initials entry")) {
+        if (!register_native_entry(address, function, "high score: initials entry")) {
             error = "cannot register high-score initials entry";
             return false;
         }

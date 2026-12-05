@@ -7,6 +7,7 @@
 #include "game/sound_tick.h"
 #include "xlat/eq.h"
 #include <algorithm>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -301,7 +302,7 @@ bool finish_task_yield(gsp_t *c)
     const auto yield = request ? lifecycle_entry(request->kind) : c->pc;
     if (yield != queue.sleep && yield != queue.loop_sleep && yield != queue.die) return false;
     const auto handler = yield == queue.die ? end_process : (yield == queue.sleep ? sleep_after_call : save_sleep);
-    auto *entry = can_resume_task(c) ? gsp_native_find_entry(yield) : nullptr;
+    auto *entry = can_resume_task(c) ? find_native_entry(yield) : nullptr;
     if (!entry || entry->fn != handler) {
         if (request) materialize_task_yield(c, *request);
         return false;
@@ -335,7 +336,7 @@ bool resume_task(gsp_t *c, uint32_t wake)
     const auto owner = c->r[A13];
     do {
         const auto address = c->pc;
-        auto *entry = gsp_native_find_entry(address);
+        auto *entry = find_native_entry(address);
         if (!entry) {
             native::hit(deferred_wake);
             return false;
@@ -1283,9 +1284,9 @@ bool register_process_lifecycle(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[address, fn] : direct)
-        if (!gsp_native_register_entry(address, fn, "process lifecycle")) { error = "cannot register scheduler entries"; return false; }
+        if (!register_native_entry(address, fn, "process lifecycle")) { error = "cannot register scheduler entries"; return false; }
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register_entry(address, fn, "process lifecycle")) { error = "cannot register process lifecycle"; return false; }
+        if (!register_native_entry(address, fn, "process lifecycle")) { error = "cannot register process lifecycle"; return false; }
     return true;
 }
 } // namespace wwf::game

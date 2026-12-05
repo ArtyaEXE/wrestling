@@ -273,7 +273,7 @@ bool register_object_strings(const SymbolLookup &sym, std::string &error)
     for (const auto &[name, fn] : entries) {
         const auto address = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register(address, 1, fn, name)) {
+        if (!register_native(address, 1, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

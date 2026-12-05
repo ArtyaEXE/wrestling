@@ -1,4 +1,5 @@
 #include "game/match_clock.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -29,9 +30,9 @@ bool register_match_timer(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_match_timer(s);
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(A.start, run_clock<MatchClockWake::start>, "match_timer (C++)") ||
-        !gsp_native_register_entry(A.wake_started, run_clock<MatchClockWake::set_speed>, "match_timer (C++): started") ||
-        !gsp_native_register_entry(A.wake_tick, run_clock<MatchClockWake::tick>, "match_timer (C++): tick")) {
+    if (!register_native_entry(A.start, run_clock<MatchClockWake::start>, "match_timer (C++)") ||
+        !register_native_entry(A.wake_started, run_clock<MatchClockWake::set_speed>, "match_timer (C++): started") ||
+        !register_native_entry(A.wake_tick, run_clock<MatchClockWake::tick>, "match_timer (C++): tick")) {
         error = "cannot register match clock task";
         return false;
     }
@@ -43,8 +44,8 @@ bool register_lifebar_depth(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_lifebar_depth(s);
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(depth.start, run_depth<true>, "SHIFT_BARS_IN_Z") ||
-        !gsp_native_register_entry(depth.loop, run_depth<false>, "SHIFT_BARS_IN_Z_MOTION")) {
+    if (!register_native_entry(depth.start, run_depth<true>, "SHIFT_BARS_IN_Z") ||
+        !register_native_entry(depth.loop, run_depth<false>, "SHIFT_BARS_IN_Z_MOTION")) {
         error = "cannot register life bar depth";
         return false;
     }

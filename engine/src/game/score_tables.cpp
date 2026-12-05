@@ -11,6 +11,7 @@
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 void publish_score_validation(gsp_t *c, uint32_t descriptor, const ScoreValidation &result)
@@ -889,7 +890,7 @@ bool register_score_tables(const SymbolLookup &sym, std::string &error)
     for (const auto &[name, fn] : entries) {
         const auto address = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register_entry(address, fn, name)) {
+        if (!register_native_entry(address, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

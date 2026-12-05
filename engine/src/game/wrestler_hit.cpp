@@ -9,6 +9,7 @@
 #include "game/reactions.h"
 #include "xlat/eq.h"
 #include <optional>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -198,7 +199,7 @@ bool register_wrestler_hit(const SymbolLookup &sym, std::string &error)
          s("any_hits"), s("DAM_MULT"), s("BONUS_MESS"), s("FIRSTATT_MESS")};
     const auto entry = s("wrestler_hit");
     if (!error.empty()) return false;
-    if (!gsp_native_register(entry, 1, [](gsp_t *c) {
+    if (!register_native(entry, 1, [](gsp_t *c) {
             return resolve_wrestler_strike(c, {c->r[A10], c->r[A13]}) ? returns(c) : 1;
         }, "wrestler_hit")) {
         error = "cannot register wrestler_hit";

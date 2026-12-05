@@ -53,6 +53,7 @@
 #include <cstdlib>
 #include <unordered_map>
 #include <unordered_set>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace L = eq::lifebar_asm;
@@ -119,8 +120,8 @@ bool register_ladder_match(const SymbolLookup &sym, std::string &error)
     bind_ladder_match(s);
     const auto final = s("is_final_match"), eight = s("is_8_on_1");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(final, [](gsp_t *c) { final_ladder_match(c); return returns(c); }, "is_final_match") ||
-        !gsp_native_register_entry(eight, [](gsp_t *c) { eight_on_one(c); return returns(c); }, "is_8_on_1")) {
+    if (!game::register_native_entry(final, [](gsp_t *c) { final_ladder_match(c); return returns(c); }, "is_final_match") ||
+        !game::register_native_entry(eight, [](gsp_t *c) { eight_on_one(c); return returns(c); }, "is_8_on_1")) {
         error = "cannot register ladder match queries";
         return false;
     }
@@ -174,8 +175,8 @@ bool register_award_icons(const SymbolLookup &sym, std::string &error)
     bind_award_icons(s);
     const auto round = s("round_award"), match = s("match_award");
     if (!error.empty()) return false;
-    if (!gsp_native_register(round, 1, award_entry<AwardScope::round>, "round_award") ||
-        !gsp_native_register(match, 1, award_entry<AwardScope::match>, "match_award")) {
+    if (!game::register_native(round, 1, award_entry<AwardScope::round>, "round_award") ||
+        !game::register_native(match, 1, award_entry<AwardScope::match>, "match_award")) {
         error = "cannot register award icons";
         return false;
     }
@@ -227,7 +228,7 @@ bool register_hold_reversal(const SymbolLookup &sym, std::string &error)
     bind_endless_sound(s);
     const auto entry = s("bozo_check");
     if (!error.empty()) return false;
-    if (!gsp_native_register(entry, 1, hold_reversal_entry, "bozo_check")) {
+    if (!game::register_native(entry, 1, hold_reversal_entry, "bozo_check")) {
         error = "cannot register hold reversal";
         return false;
     }
@@ -293,10 +294,10 @@ bool register_mat_sounds(const SymbolLookup &sym, std::string &error)
     const auto landing = s("SMALL_BOUNCE"), step = s("SMALL_RUN");
     const auto impact = s("HIT_THE_MAT"), walk = s("WALK_SOUND");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(impact, mat_sound_entry<MatSound::heavy_landing>, "HIT_THE_MAT") ||
-        !gsp_native_register_entry(walk, mat_sound_entry<MatSound::walk>, "WALK_SOUND") ||
-        !gsp_native_register_entry(landing, mat_sound_entry<MatSound::bounce>, "SMALL_BOUNCE") ||
-        !gsp_native_register_entry(step, mat_sound_entry<MatSound::run>, "SMALL_RUN")) {
+    if (!game::register_native_entry(impact, mat_sound_entry<MatSound::heavy_landing>, "HIT_THE_MAT") ||
+        !game::register_native_entry(walk, mat_sound_entry<MatSound::walk>, "WALK_SOUND") ||
+        !game::register_native_entry(landing, mat_sound_entry<MatSound::bounce>, "SMALL_BOUNCE") ||
+        !game::register_native_entry(step, mat_sound_entry<MatSound::run>, "SMALL_RUN")) {
         error = "cannot register mat sounds";
         return false;
     }
@@ -308,12 +309,12 @@ bool register_decimal(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     const auto pack = s("BINBCD"), unpack = s("BCDBIN");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(pack, [](gsp_t *c) {
+    if (!game::register_native_entry(pack, [](gsp_t *c) {
             c->c = 0;
             set_result_flags(c, c->r[A0] = pack_decimal(c->r[A0]));
             return returns(c);
         }, "BINBCD") ||
-        !gsp_native_register_entry(unpack, [](gsp_t *c) {
+        !game::register_native_entry(unpack, [](gsp_t *c) {
             const auto packed = c->r[A0];
             if (packed) c->c = 0;
             set_result_flags(c, c->r[A0] = unpack_decimal(packed, c->fs[1]));
@@ -452,7 +453,7 @@ void blk_check(uint32_t block, int32_t n, uint32_t pc)
 
 bool register_all(const SymbolLookup &sym, std::string &error, bool free_play_entry)
 {
-    gsp_native_clear();
+    game::clear_natives();
     return game::register_ladder_match(sym, error) && game::register_health_adjustment(sym, error) && game::register_anim(sym, error) && game::register_drone_ai(sym, error) && game::register_moves(sym, error) && game::register_strikes(sym, error) && game::register_wrestle_leaves(sym, error) && game::register_walk(sym, error) && game::register_pins(sym, error) && game::register_images(sym, error) && game::register_climb(sym, error) && game::register_match_roster(sym, error) && game::register_round_reset(sym, error) && game::register_match_setup(sym, error) && game::register_match_results(sym, error) && game::register_game_flow(sym,error) && game::register_celebration(sym,error) && game::register_champion_screen(sym,error) && game::register_secret(sym, error) &&
            game::register_camera(sym, error) && game::register_ladder(sym, error) && game::register_ladder_scroll(sym, error) && game::register_ladder_blocks(sym, error) &&
            game::register_ladder_logos(sym, error) && game::register_crowd_animation(sym, error) && game::register_arena_flashes(sym, error) &&
@@ -480,7 +481,7 @@ game::register_rope_commands(sym, error) && game::register_rope_animation(sym, e
 std::string report(uint64_t executed)
 {
     int n = 0;
-    const gsp_native *list = gsp_native_list(&n);
+    const gsp_native *list = game::native_list(&n);
     std::string out;
     char line[160];
     for (int i = 0; i < n; i++) {

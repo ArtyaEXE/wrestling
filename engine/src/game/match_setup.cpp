@@ -13,6 +13,7 @@
 #include "game/sound_port.h"
 #include "game/award_icons.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -267,7 +268,7 @@ int finish_match_opening(gsp_t *c, uint32_t image_task)
 
 bool resume_match_after_open(gsp_t *c)
 {
-    if (!setup.start || c->pc != setup.open_return || !gsp_native_find(setup.start)) return false;
+    if (!setup.start || c->pc != setup.open_return || !find_native(setup.start)) return false;
     const auto image_task = gsp_ld(c, c->r[A12], 1);
     c->r[A12] += c->fs[1];
     finish_match_opening(c, image_task);
@@ -300,7 +301,7 @@ bool register_match_setup(const SymbolLookup &sym, std::string &error)
     const std::pair<uint32_t,gsp_native_fn> entries[] = {{setup.start,start_match},{setup.wake_background,refresh_background},
         {setup.wake_voice,introduce_match},{setup.wake_meters,open_ring}};
     for (const auto &[pc,fn] : entries)
-        if (!gsp_native_register_entry(pc,fn,"WRESTLE: match setup")) { error="cannot register match setup"; return false; }
+        if (!register_native_entry(pc,fn,"WRESTLE: match setup")) { error="cannot register match setup"; return false; }
     return true;
 }
 }

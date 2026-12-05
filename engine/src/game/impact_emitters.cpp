@@ -1,6 +1,7 @@
 // SPECIAL.ASM impact requests and the processes that emit their sprites.
 #include "game/particles.h"
 #include "game/mproc.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -269,7 +270,7 @@ bool register_impact_emitters(const Symbols &s)
     };
     if (!s.error.empty()) return false;
     for (auto [addr, fn] : entries)
-        if (!gsp_native_register_entry(addr, fn, "SPECIAL: impact emitter")) {
+        if (!register_native_entry(addr, fn, "SPECIAL: impact emitter")) {
             s.error = "cannot register impact emitter";
             return false;
         }

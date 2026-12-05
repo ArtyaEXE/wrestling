@@ -4,6 +4,7 @@
 #include "game/life_data_state.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 using namespace life_data_state;
@@ -140,12 +141,12 @@ bool register_life_data(const SymbolLookup &sym, std::string &error)
     const auto buck = s("anyone_bucking"), prevent = s("set_all_buckoffs"), perfect = s("is_perfect");
     const auto health = s("get_health"), combo = s("CHECK_COMBO_GO"), arm = s("arm_comeback_award");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(arm, [](gsp_t *c){ arm_comeback(c, c->r[A10]); return returns(c); }, "arm_comeback_award") ||
-        !gsp_native_register_entry(buck, [](gsp_t *c) { wrestler_bucking(c); return returns(c); }, "anyone_bucking") ||
-        !gsp_native_register_entry(prevent, [](gsp_t *c) { prevent_buckoffs(c); return returns(c); }, "set_all_buckoffs") ||
-        !gsp_native_register_entry(perfect, [](gsp_t *c) { check_perfect_match(c, c->r[A10]); return returns(c); }, "is_perfect") ||
-        !gsp_native_register_entry(health, [](gsp_t *c) { get_health(c); return returns(c); }, "get_health") ||
-        !gsp_native_register_entry(combo, [](gsp_t *c) { check_combo_meter(c); return returns(c); }, "CHECK_COMBO_GO")) {
+    if (!register_native_entry(arm, [](gsp_t *c){ arm_comeback(c, c->r[A10]); return returns(c); }, "arm_comeback_award") ||
+        !register_native_entry(buck, [](gsp_t *c) { wrestler_bucking(c); return returns(c); }, "anyone_bucking") ||
+        !register_native_entry(prevent, [](gsp_t *c) { prevent_buckoffs(c); return returns(c); }, "set_all_buckoffs") ||
+        !register_native_entry(perfect, [](gsp_t *c) { check_perfect_match(c, c->r[A10]); return returns(c); }, "is_perfect") ||
+        !register_native_entry(health, [](gsp_t *c) { get_health(c); return returns(c); }, "get_health") ||
+        !register_native_entry(combo, [](gsp_t *c) { check_combo_meter(c); return returns(c); }, "CHECK_COMBO_GO")) {
         error = "cannot register health and combo meter queries";
         return false;
     }
@@ -263,8 +264,8 @@ bool register_combo_counter(const SymbolLookup &sym, std::string &error)
     bind_combo_counter(s);
     const auto count = s("ADD_TO_COMBO_COUNT"), flash = s("SET_FLASHING");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(count, [](gsp_t *c) { return add_combo_move(c, c->r[A13], c->r[A7]) ? returns(c) : 1; }, "ADD_TO_COMBO_COUNT") ||
-        !gsp_native_register_entry(flash, [](gsp_t *c) { return flash_meter_entry(c, c->r[A10]) ? returns(c) : 1; }, "SET_FLASHING")) {
+    if (!register_native_entry(count, [](gsp_t *c) { return add_combo_move(c, c->r[A13], c->r[A7]) ? returns(c) : 1; }, "ADD_TO_COMBO_COUNT") ||
+        !register_native_entry(flash, [](gsp_t *c) { return flash_meter_entry(c, c->r[A10]) ? returns(c) : 1; }, "SET_FLASHING")) {
         error = "cannot register combo meter growth and flashing";
         return false;
     }
@@ -441,7 +442,7 @@ std::optional<uint32_t> decide_round(gsp_t *c)
 bool register_round_result(const Symbols &s)
 {
     const auto entry = s("set_winner");
-    if (s.error.empty() && gsp_native_register_entry(entry, [](gsp_t *c) {
+    if (s.error.empty() && register_native_entry(entry, [](gsp_t *c) {
             return set_winner(c) && !c->stop ? returns(c) : 1;
         }, "end of round")) return true;
     if (s.error.empty()) s.error = "cannot register the round winner";
@@ -451,7 +452,7 @@ bool register_round_result(const Symbols &s)
 bool register_live_roster(const Symbols &s)
 {
     const auto entry = s("get_live_bits");
-    if (s.error.empty() && gsp_native_register_entry(entry, [](gsp_t *c) {
+    if (s.error.empty() && register_native_entry(entry, [](gsp_t *c) {
             live_teams(c);
             return returns(c);
         }, "get_live_bits")) return true;

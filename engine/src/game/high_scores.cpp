@@ -7,6 +7,7 @@
 #include "game/text_render.h"
 #include "xlat/eq.h"
 #include <array>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -178,7 +179,7 @@ bool register_high_scores(const SymbolLookup &sym, std::string &error)
         {s("print_winstreaks"),print_page<Table::streak>}
     };
     if (!error.empty()) return false;
-    for (auto [addr,fn] : entries) if (!gsp_native_register(addr,1,fn,"score table page")) {
+    for (auto [addr,fn] : entries) if (!register_native(addr,1,fn,"score table page")) {
         error = "cannot register high score pages";
         return false;
     }

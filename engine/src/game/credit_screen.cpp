@@ -10,6 +10,7 @@
 #include "game/mproc.h"
 #include "game/screen_wipe.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -178,7 +179,7 @@ bool register_credit_screen(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[addr, fn] : entries) {
-        if (!gsp_native_register_entry(addr, fn, "credits screen")) {
+        if (!register_native_entry(addr, fn, "credits screen")) {
             error = "cannot register credits screen";
             return false;
         }

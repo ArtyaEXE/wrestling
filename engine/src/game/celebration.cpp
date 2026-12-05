@@ -11,6 +11,7 @@
 #include "game/screen_wipe.h"
 #include "game/sound_port.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game
 {
@@ -179,7 +180,7 @@ int return_from_page(gsp_t *c)
     c->r[A7] = story.print_after;
     if (gsp_nmodules) {
         c->pc = restore_process_word(c);
-        if (c->pc != legacy_nested_screen_return(NestedScreenExit::story_pages) || !gsp_native_find(story.story)) return 1;
+        if (c->pc != legacy_nested_screen_return(NestedScreenExit::story_pages) || !find_native(story.story)) return 1;
     } else {
         if (!end_nested_screen(c, {NestedScreenExit::story_pages})) return invalid_presentation(c);
         native::hit(story_pages_returned);
@@ -392,7 +393,7 @@ bool register_celebration(const SymbolLookup &sym, std::string &error)
         {story.leave, finish_story}};
     if (!error.empty()) return false;
     for (auto [pc, fn] : entries)
-        if (!gsp_native_register_entry(pc, fn, "title celebration")) {
+        if (!register_native_entry(pc, fn, "title celebration")) {
             error = "cannot register title celebration";
             return false;
         }

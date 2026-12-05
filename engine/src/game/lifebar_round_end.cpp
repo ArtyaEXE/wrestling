@@ -24,6 +24,7 @@
 
 #include <string>
 #include <utility>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 int start_dufus_messages(gsp_t *c, const ProcessTask &task);
@@ -741,7 +742,7 @@ bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
         {a.close_wake[1], [](gsp_t *c) { return lines_done(c, false); }},
     };
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register_entry(address, fn, "end of round")) {
+        if (!register_native_entry(address, fn, "end of round")) {
             error = "cannot register the end of the round";
             return false;
         }

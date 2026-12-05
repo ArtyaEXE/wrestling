@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "cpu/gsp.h"
+#include "game/native_entries.h"
 #include "game/integer_math.h"
 #include "game/process_frame.h"
 #include "native/interface.h"

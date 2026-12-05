@@ -9,6 +9,7 @@
 #include "game/objects.h"
 #include "xlat/eq.h"
 #include <algorithm>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 bool create_title_sprite(gsp_t *c);
@@ -188,7 +189,7 @@ int scroll(gsp_t *c, bool entering)
 
 bool resume_match_button_wait(gsp_t *c, uint32_t parent)
 {
-    if (parent != match.wait_return || !gsp_native_find(match.entry)) return false;
+    if (parent != match.wait_return || !find_native(match.entry)) return false;
     start_slide(c,false);
     return true;
 }
@@ -205,9 +206,9 @@ bool register_match_announcement(const SymbolLookup &sym, std::string &error)
              s("LIFEBAR::__blk375.onscr_loop.wake"),s("LIFEBAR::__blk375.offscr_loop.wake"),s("LIFEBAR::__blk375#skip_do_rounds.after_wait_on_butn"),
              s("PRCSLP"),s("SUCIDE"),s("LIFEBAR::__blk375#a3set.after_beginobjp"),s("LIFEBAR::__blk375#offscr_loop.after_kill")};
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(match.entry, introduce,"announce_match") ||
-        !gsp_native_register_entry(match.enter_wake, [](gsp_t *c){return scroll(c,true);},"announce_match: slide in") ||
-        !gsp_native_register_entry(match.exit_wake, [](gsp_t *c){return scroll(c,false);},"announce_match: slide out")) {
+    if (!register_native_entry(match.entry, introduce,"announce_match") ||
+        !register_native_entry(match.enter_wake, [](gsp_t *c){return scroll(c,true);},"announce_match: slide in") ||
+        !register_native_entry(match.exit_wake, [](gsp_t *c){return scroll(c,false);},"announce_match: slide out")) {
         error = "cannot register match announcement";
         return false;
     }

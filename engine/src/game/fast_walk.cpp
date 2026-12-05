@@ -3,6 +3,7 @@
 #include "game/announcer_queue.h"
 #include "game/circle_input.h"
 #include "game/sound_effects.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -101,7 +102,7 @@ bool register_fast_walk(const SymbolLookup &sym, std::string &error)
     for (unsigned i = 0; i < std::size(wakes); ++i) {
         wakes[i] = s(phase_names[i]);
         if (!error.empty()) return false;
-        if (!gsp_native_register_entry(wakes[i], handlers[i], circle.entry)) { error = "cannot register fast walk"; return false; }
+        if (!register_native_entry(wakes[i], handlers[i], circle.entry)) { error = "cannot register fast walk"; return false; }
     }
     return true;
 }

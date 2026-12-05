@@ -17,6 +17,7 @@
 #include "game/player_hints.h"
 #include "game/mat_sounds.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 
@@ -345,7 +346,7 @@ bool register_legacy_animation_run(const Symbols &s)
 {
     const auto address = s("__blk373#setup_run");
     if (!s.error.empty()) return false;
-    if (gsp_native_register_entry(address, entry_b<start_running>, "__blk373#setup_run")) return true;
+    if (register_native_entry(address, entry_b<start_running>, "__blk373#setup_run")) return true;
     s.error = "cannot register the original running animation entry";
     return false;
 }
@@ -370,7 +371,7 @@ bool register_walk(const SymbolLookup &sym, std::string &error)
     for (const auto &[name, fn] : regs) {
         const uint32_t addr = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register_entry(addr, fn, name)) {
+        if (!register_native_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name + " (C++)";
             return false;
         }

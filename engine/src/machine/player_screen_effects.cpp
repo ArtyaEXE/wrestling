@@ -3,6 +3,7 @@
 #include "machine/machine.h"
 #include "video/transition_pixels.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -268,7 +269,7 @@ bool register_pixel_dissolve(const Symbols &s)
     };
     if (!s.error.empty()) return false;
     for (const auto &[address, routine, name] : entries) {
-        if (!gsp_native_register_entry(address, routine, name)) {
+        if (!register_native_entry(address, routine, name)) {
             s.error = std::string("cannot register ") + name;
             return false;
         }
@@ -278,7 +279,7 @@ bool register_pixel_dissolve(const Symbols &s)
 
 bool is_screen_scale_overlay(uint32_t address)
 {
-    const auto *entry = gsp_native_find_entry(address);
+    const auto *entry = find_native_entry(address);
     return entry && ((address == scale.init_code && entry->fn == scale_overlay<true>) ||
                      (address == scale.draw_code && entry->fn == scale_overlay<false>));
 }
@@ -307,10 +308,10 @@ bool register_screen_scale(const SymbolLookup &sym, std::string &error)
     screen_scale::bind(s);
     const auto entry = s("scrn_scaleout");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(entry, scale_out, "scrn_scaleout") ||
-        !gsp_native_register_entry(scale.wake, scale_tick, "scrn_scaleout #lp") ||
-        !gsp_native_register_entry(scale.init_code, scale_overlay<true>, "scrn_scaleout: capture screen") ||
-        !gsp_native_register_entry(scale.draw_code, scale_overlay<false>, "scrn_scale: draw screen")) {
+    if (!register_native_entry(entry, scale_out, "scrn_scaleout") ||
+        !register_native_entry(scale.wake, scale_tick, "scrn_scaleout #lp") ||
+        !register_native_entry(scale.init_code, scale_overlay<true>, "scrn_scaleout: capture screen") ||
+        !register_native_entry(scale.draw_code, scale_overlay<false>, "scrn_scale: draw screen")) {
         error = "cannot register scrn_scaleout";
         return false;
     }

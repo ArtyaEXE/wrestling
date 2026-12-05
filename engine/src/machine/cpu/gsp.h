@@ -431,7 +431,9 @@ typedef struct {
     uint64_t declined;
 } gsp_native;
 
-extern int gsp_native_count;
+/* The entries themselves are the game's table (game/native_entries.h): the machine reaches it through these C
+ * wrappers, which are all the generated code needs. */
+int gsp_native_entries(void);
 int gsp_native_register(uint32_t addr, int32_t max_insns, gsp_native_fn fn, const char *name);
 /* A C++ entry that handles every invocation and accounts for its own slice (untimed GSP_NATIVE).
  * Dispatch may enter it directly, including when its translated module is absent. */
@@ -444,7 +446,7 @@ const gsp_native *gsp_native_list(int *n);
 
 #define GSP_NATIVE_TIMED(c, addr, cost)                                                                                \
     do {                                                                                                               \
-        if (gsp_native_count) {                                                                                        \
+        if (gsp_native_entries()) {                                                                                        \
             gsp_native *nv_ = gsp_native_find(addr);                                                                   \
             if (nv_) {                                                                                                                 if ((c)->block_profile && (c)->block_profile->start == (addr) && (c)->block_profile->started)                              (c)->block_profile->started((c)->block_profile->user);                                             \
                 (c)->pc = (addr); /* the native sees its entry in pc (reached by a goto, pc is the last jump's) */     \

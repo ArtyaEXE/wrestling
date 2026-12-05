@@ -7,6 +7,7 @@
 #include "game/sound_effects.h"
 #include "game/sound_port.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 bool resume_dcs_logo(gsp_t *c, uint32_t parent);
@@ -86,8 +87,8 @@ bool register_button_wait(const Symbols &s)
 {
     bind_button_wait(s);
     if (!s.error.empty()) return false;
-    if (!gsp_native_register_entry(button_wait.entry, wait_for_button, "attract screen process") ||
-        !gsp_native_register_entry(button_wait.wake, check_button, "attract screen process")) {
+    if (!register_native_entry(button_wait.entry, wait_for_button, "attract screen process") ||
+        !register_native_entry(button_wait.wake, check_button, "attract screen process")) {
         s.error = "cannot register button wait";
         return false;
     }

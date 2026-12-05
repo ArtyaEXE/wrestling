@@ -1233,7 +1233,7 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
     std::copy(std::begin(bindings), std::end(bindings), script_code.begin());
     if (!error.empty()) return false;
     for (const auto &site : bindings)
-        if (!gsp_native_register(site.address, 1, site.original, site.name)) {
+        if (!register_native(site.address, 1, site.original, site.name)) {
             error = std::string("cannot register the drone script code ") + site.name;
             return false;
         }
@@ -1248,7 +1248,7 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
                                          std::tuple{S2.rndrng0, &leaf<rndrng0_leaf>, "rndrng0 (DRONE, C++)"},
                                          std::tuple{S2.chrg, &tick_leaf_entry<chrg>, "drone_chrg (C++)"},
                                          std::tuple{S2.chkrun, &tick_leaf_entry<chkrun>, "drone_chkrun (C++)"}})
-        if (!gsp_native_register(addr, 1, fn, name)) {
+        if (!register_native(addr, 1, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

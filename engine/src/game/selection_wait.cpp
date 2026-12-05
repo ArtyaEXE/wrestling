@@ -10,6 +10,7 @@
 #include "game/screen_wipe.h"
 #include "game/lifebar.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -189,7 +190,7 @@ bool register_selection_wait(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[address, fn] : entries) {
-        if (!gsp_native_register_entry(address, fn, "select: screen or pin check")) {
+        if (!register_native_entry(address, fn, "select: screen or pin check")) {
             error = "cannot register selection screen";
             return false;
         }

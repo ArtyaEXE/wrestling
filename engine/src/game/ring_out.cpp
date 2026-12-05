@@ -200,7 +200,7 @@ bool register_ring_out(const SymbolLookup &sym, std::string &error)
     for (const auto &[addr, fn, name] : {std::tuple{A.entry, &entry, "ARE_WE_IN_RING (C++)"},
                                          std::tuple{A.kill_when_hit_ground, &killer, "kill_when_hit_ground (C++)"},
                                          std::tuple{A.killer_wake, &killer, "kill_when_hit_ground (C++): wake"}})
-        if (!gsp_native_register_entry(addr, fn, name)) {
+        if (!register_native_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

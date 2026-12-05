@@ -1,6 +1,7 @@
 // UTIL.ASM COLCYC and CYCLE_TABLE, the RAM-buffer and fixed-table color cycles.
 #include "machine/reference_palette.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -127,7 +128,7 @@ bool register_palette_cycles(const SymbolLookup &sym, std::string &error)
                              {cycle.buffer_step, rotate_buffer, "COLCYC: rotate"}, {cycle.table_find, start_table, "CYCLE_TABLE"},
                              {cycle.table_step, advance_table, "CYCLE_TABLE: advance"}};
     for (const auto &entry : entries)
-        if (!gsp_native_register_entry(entry.address, entry.run, entry.name)) {
+        if (!register_native_entry(entry.address, entry.run, entry.name)) {
             error = "cannot register palette cycles";
             return false;
         }

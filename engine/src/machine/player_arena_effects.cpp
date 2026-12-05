@@ -2,6 +2,7 @@
 #include "game/crowd_tracks.h"
 #include "game/particles.h"
 #include "game/screen_shake.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -77,8 +78,8 @@ bool register_screen_shake(const SymbolLookup &sym, std::string &error)
     bind_screen_shake({sym, error});
     const auto &shake = shake_state::shake;
     if (!error.empty()) return false;
-    if (gsp_native_register_entry(shake.child, run_shake<true>, "shaker") &&
-        gsp_native_register_entry(shake.wake, run_shake<false>, "shaker: wake")) return true;
+    if (register_native_entry(shake.child, run_shake<true>, "shaker") &&
+        register_native_entry(shake.wake, run_shake<false>, "shaker: wake")) return true;
     error = "cannot register screen shake";
     return false;
 }
@@ -88,8 +89,8 @@ bool register_particle_eyes(const SymbolLookup &sym, std::string &error)
     bind_eye_particles({sym, error});
     const auto &eyes = eye_particles::eyes;
     if (!error.empty()) return false;
-    if (gsp_native_register_entry(eyes.child, run_eye<true>, "CREATE_EYES") &&
-        gsp_native_register_entry(eyes.wake, run_eye<false>, "CREATE_EYES wake")) return true;
+    if (register_native_entry(eyes.child, run_eye<true>, "CREATE_EYES") &&
+        register_native_entry(eyes.wake, run_eye<false>, "CREATE_EYES wake")) return true;
     error = "cannot register eye particle tasks";
     return false;
 }
@@ -101,17 +102,17 @@ bool register_arena_flashes(const SymbolLookup &sym, std::string &error)
     const auto watcher = s("maybe_do_flashes");
     const auto ladder_flash = s("RANDOM_FLASHES");
     if (!error.empty()) return false;
-    if (gsp_native_register_entry(watcher, run_flash<ArenaWake::wait>, "maybe_do_flashes") &&
-        gsp_native_register_entry(arena.camera_check_wake, run_flash<ArenaWake::check>, "maybe_do_flashes: check") &&
-        gsp_native_register_entry(arena.camera_cooldown_wake, run_flash<ArenaWake::wait>, "maybe_do_flashes: cooldown") &&
-        gsp_native_register_entry(camera.process, run_flash<ArenaWake::crowd_wait>, "DO_CROWD_FLASH") &&
-        gsp_native_register_entry(camera.wake, run_flash<ArenaWake::crowd_show>, "DO_CROWD_FLASH: wake") &&
-        gsp_native_register_entry(arena.flash, run_flash<ArenaWake::match_flash>, "RANDOM_GAME_FLASHES") &&
-        gsp_native_register_entry(ladder_flash, run_flash<ArenaWake::ladder_flash>, "RANDOM_FLASHES") &&
-        gsp_native_register_entry(arena.series, run_flash<ArenaWake::series_start>, "SET_GAME_FLASHES") &&
-        gsp_native_register_entry(arena.series_wake, run_flash<ArenaWake::series_tick>, "SET_GAME_FLASHES2: wake") &&
-        gsp_native_register_entry(camera.discard, run_track<FlashTrack::match_or_ladder>, "camera flash: sprite track") &&
-        gsp_native_register_entry(camera.repeat, run_track<FlashTrack::crowd>, "crowd flash: sprite track")) return true;
+    if (register_native_entry(watcher, run_flash<ArenaWake::wait>, "maybe_do_flashes") &&
+        register_native_entry(arena.camera_check_wake, run_flash<ArenaWake::check>, "maybe_do_flashes: check") &&
+        register_native_entry(arena.camera_cooldown_wake, run_flash<ArenaWake::wait>, "maybe_do_flashes: cooldown") &&
+        register_native_entry(camera.process, run_flash<ArenaWake::crowd_wait>, "DO_CROWD_FLASH") &&
+        register_native_entry(camera.wake, run_flash<ArenaWake::crowd_show>, "DO_CROWD_FLASH: wake") &&
+        register_native_entry(arena.flash, run_flash<ArenaWake::match_flash>, "RANDOM_GAME_FLASHES") &&
+        register_native_entry(ladder_flash, run_flash<ArenaWake::ladder_flash>, "RANDOM_FLASHES") &&
+        register_native_entry(arena.series, run_flash<ArenaWake::series_start>, "SET_GAME_FLASHES") &&
+        register_native_entry(arena.series_wake, run_flash<ArenaWake::series_tick>, "SET_GAME_FLASHES2: wake") &&
+        register_native_entry(camera.discard, run_track<FlashTrack::match_or_ladder>, "camera flash: sprite track") &&
+        register_native_entry(camera.repeat, run_track<FlashTrack::crowd>, "crowd flash: sprite track")) return true;
     error = "cannot register arena flash tasks";
     return false;
 }

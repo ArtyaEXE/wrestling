@@ -2,6 +2,7 @@
 #include "game/lifebar.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -108,11 +109,11 @@ bool register_message_motion(const SymbolLookup &sym, std::string &error)
     motion = {s("PRCSLP"), s("LIFEBAR::NOTHING_IN_A9.wake"), s("MOVE_THIS")};
     const auto start = s("ZIP_HIM_ON"), bars = s("MOVE_BARS"), part = s("MOVE_THIS_PART");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(start, [](gsp_t *c){ c->r[A3] = slide_ticks; return slide_end_objects(c); },"ZIP_HIM_ON") ||
-        !gsp_native_register_entry(motion.wake, continue_end_slide,"ZIP_HIM_ON: next tick") ||
-        !gsp_native_register_entry(motion.after_return, [](gsp_t *c){ approach_target(c); return returns(c); },"MOVE_THIS") ||
-        !gsp_native_register_entry(bars, [](gsp_t *c){ move_message_parts(c); return returns(c); },"MOVE_BARS") ||
-        !gsp_native_register_entry(part, [](gsp_t *c){ offset_sprite(c); return returns(c); },"MOVE_THIS_PART")) {
+    if (!register_native_entry(start, [](gsp_t *c){ c->r[A3] = slide_ticks; return slide_end_objects(c); },"ZIP_HIM_ON") ||
+        !register_native_entry(motion.wake, continue_end_slide,"ZIP_HIM_ON: next tick") ||
+        !register_native_entry(motion.after_return, [](gsp_t *c){ approach_target(c); return returns(c); },"MOVE_THIS") ||
+        !register_native_entry(bars, [](gsp_t *c){ move_message_parts(c); return returns(c); },"MOVE_BARS") ||
+        !register_native_entry(part, [](gsp_t *c){ offset_sprite(c); return returns(c); },"MOVE_THIS_PART")) {
         error = "cannot register message motion";
         return false;
     }

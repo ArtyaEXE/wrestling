@@ -1,5 +1,6 @@
 // SCREEN.ASM moving bars share the LINE_1 table with the display callback.
 #include "game/screen_bars.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -97,10 +98,10 @@ bool register_screen_bars(const Symbols &s)
             s("SCREEN::NO_MOVE_LINE_X.wake"), s("SCREEN::YOU_STAY_HERE.wake")};
     const auto horizontal = s("MOVE_LINE"), vertical = s("MOVE_LINE_VERT");
     if (!s.error.empty()) return false;
-    if (gsp_native_register_entry(horizontal, move_bar<false, true>, "MOVE_LINE") &&
-        gsp_native_register_entry(bars.horizontal_wake, move_bar<false, false>, "EXPAND_LINE: wake") &&
-        gsp_native_register_entry(vertical, move_bar<true, true>, "MOVE_LINE_VERT") &&
-        gsp_native_register_entry(bars.vertical_wake, move_bar<true, false>, "MOVE_LINE_VERT: wake")) return true;
+    if (register_native_entry(horizontal, move_bar<false, true>, "MOVE_LINE") &&
+        register_native_entry(bars.horizontal_wake, move_bar<false, false>, "EXPAND_LINE: wake") &&
+        register_native_entry(vertical, move_bar<true, true>, "MOVE_LINE_VERT") &&
+        register_native_entry(bars.vertical_wake, move_bar<true, false>, "MOVE_LINE_VERT: wake")) return true;
     s.error = "cannot register screen bar tasks";
     return false;
 }

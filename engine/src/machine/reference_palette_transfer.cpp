@@ -1,5 +1,6 @@
 #include "machine/reference_palette.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -78,8 +79,8 @@ bool register_palette_queue(const SymbolLookup &sym, std::string &error)
     bind_palette_queue(s);
     const auto enqueue = s("pal_set"), entry = s("pal_transfer");
     if (!error.empty()) return false;
-    if (gsp_native_register(enqueue, 1, [](gsp_t *c) { queue_palette(c); return returns(c); }, "pal_set") &&
-        gsp_native_register(entry, 1, [](gsp_t *c) { transfer_palettes(c); return returns(c); }, "pal_transfer"))
+    if (register_native(enqueue, 1, [](gsp_t *c) { queue_palette(c); return returns(c); }, "pal_set") &&
+        register_native(entry, 1, [](gsp_t *c) { transfer_palettes(c); return returns(c); }, "pal_transfer"))
         return true;
     error = "cannot register board palette transfer";
     return false;

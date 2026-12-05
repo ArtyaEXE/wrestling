@@ -1,5 +1,6 @@
 #include "game/display.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -187,7 +188,7 @@ DisplayOverlay find_display_overlay(uint32_t address)
 {
     for (const auto &overlay : overlays) {
         if (address == overlay.address && address) {
-            const auto *entry = gsp_native_find_entry(address);
+            const auto *entry = find_native_entry(address);
             if (entry && entry->fn == overlay.entry) return overlay.draw;
         }
     }
@@ -200,15 +201,15 @@ bool register_progress_overlays(const Symbols &s)
             {s("HORZTRN1"), s("HORZTRN2")}, {s("VERTTRN1"), s("VERTTRN2")}};
     const auto helper = s("dma_it_out"), vertical = s("DISPLAY_VERT_LINE");
     if (!s.error.empty()) return false;
-    if (!gsp_native_register_entry(helper, enter_dma_helper, "dma_it_out") ||
-        !gsp_native_register_entry(vertical, enter_vertical_bar, "DISPLAY_VERT_LINE")) {
+    if (!register_native_entry(helper, enter_dma_helper, "dma_it_out") ||
+        !register_native_entry(vertical, enter_vertical_bar, "DISPLAY_VERT_LINE")) {
         s.error = "cannot register transition DMA helpers";
         return false;
     }
     for (auto &overlay : overlays) {
         overlay.address = s(overlay.name);
         if (!s.error.empty()) return false;
-        if (!gsp_native_register_entry(overlay.address, overlay.entry, overlay.name)) {
+        if (!register_native_entry(overlay.address, overlay.entry, overlay.name)) {
             s.error = std::string("cannot register ") + overlay.name;
             return false;
         }

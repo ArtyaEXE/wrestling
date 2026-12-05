@@ -7,6 +7,7 @@
 #include "game/objects.h"
 #include "game/palette.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -129,9 +130,9 @@ bool register_life_warning(const SymbolLookup &sym, std::string &error)
                s("LIFEBAR::__blk365.lp.wake2"), s("LIFEBAR::__blk365#p1.after_beginobj"), s("LIFEBAR::__blk365#deldie.after_delobja8")};
     const auto start = s("flash_obj");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(start,start_warning,"flash_obj") ||
-        !gsp_native_register_entry(warning.red_wake,[](gsp_t *c){ return paint_warning(c,true); },"flash_obj: red") ||
-        !gsp_native_register_entry(warning.white_wake,[](gsp_t *c){ return paint_warning(c,false); },"flash_obj: white")) {
+    if (!register_native_entry(start,start_warning,"flash_obj") ||
+        !register_native_entry(warning.red_wake,[](gsp_t *c){ return paint_warning(c,true); },"flash_obj: red") ||
+        !register_native_entry(warning.white_wake,[](gsp_t *c){ return paint_warning(c,false); },"flash_obj: white")) {
         error = "cannot register low health warning";
         return false;
     }

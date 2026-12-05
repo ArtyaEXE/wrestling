@@ -41,6 +41,8 @@ bool seek_direction_distance(gsp *cpu, uint32_t fighter, uint32_t opponent, uint
 bool calculate_drone_skill(gsp *cpu, uint32_t fighter, DroneDepth depth);
 
 // drone_main: a tick of the drone's decisions (the entry adapter and the game tick share it).
-bool advance_drone_tick(gsp *cpu, uint32_t fighter);
+// `depth`: the original's stack depth at the tick's entry (see DroneDepth): 0 when the machine holds
+// the call's return word (the reference's entrance), 1 when the game calls the tick without one.
+bool advance_drone_tick(gsp *cpu, uint32_t fighter, DroneDepth depth);
 
 } // namespace wwf::game

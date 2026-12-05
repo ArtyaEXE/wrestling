@@ -141,7 +141,7 @@ int check_tick()
         prepare(native, k);
         if (!register_drone_ai([&](const char *name) { return native.symbol(name); }, error)) return 2;
         gsp_push(&native.cpu, kGspBack);
-        advance_drone_tick(&native.cpu, me);
+        advance_drone_tick(&native.cpu, me, 0);
         if (ran != (native.cpu.stop == 0)) {
             std::fprintf(stderr, "drone tick: trial %u stopped differently (original %d, native %d)\n", compared,
                          original_stopped, native.cpu.stop);

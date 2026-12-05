@@ -966,7 +966,7 @@ std::vector<CallbackOrigin> table_origins(CXCursor declaration, const string &so
     string group, field;
     if (source == "engine/src/game/anim.cpp" && n == "scripts") group = "animation-callbacks", field = "invoke";
     if (source == "engine/src/game/anim.cpp" && n == "kCommands") group = "animation-commands";
-    if (source == "engine/src/game/drone.cpp" && n == "bindings") group = "drone-script", field = "handler";
+    if (source == "engine/src/game/drone.cpp" && n == "bindings") group = "drone-script", field = "tick";
     if (source == "engine/src/game/match_sounds.cpp" && n == "actions") group = "match-sound", field = "play";
     if (source == "engine/src/game/match_sounds.cpp" && n == "animation_sounds") group = "animation-sound", field = "play";
     if (source.rfind("build/", 0) == 0 && fs::path(source).filename() == "moves.inc" && n == "kProgs")

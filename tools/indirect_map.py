@@ -123,7 +123,7 @@ def drone_routes(asm, build, out, rom):
     """Read the expanded commands and their linked operands before consulting C++."""
     mod = next(m for m in asm.modules if m.name == 'drone')
     code = (ROOT / 'engine/src/game/drone.cpp').read_text(encoding='utf-8')
-    bindings = re.search(r'^    const ScriptCode bindings\[\] = \{(.*?)^    \};', code, re.M | re.S)
+    bindings = re.search(r'^    const ScriptCode bindings\[\] = \{(.*?)\};', code, re.M | re.S)
     if not bindings:
         raise ValueError('cannot locate the drone script registration table')
     bound = set(re.findall(r'\{s\("(DRONE::[^"]+)"\)', bindings[1]))
@@ -134,7 +134,7 @@ def drone_routes(asm, build, out, rom):
     for line in (build / 'xlat/symbols.txt').read_text().splitlines():
         address, name = line.split()
         symbols.setdefault(name, int(address, 16))
-    direct_calls = {name for name in ('chrg', 'chkrun') if f'S2.{name}) helper(c, {name})' in code}
+    direct_calls = {name for name in ('chrg', 'chkrun') if f'step->first == S2.{name}' in code}
     rows, calls = [], []
     for st in mod.stmts:
         macro = re.search(r'>(ds_call|ds_code):1$', str(st.loc), re.I)

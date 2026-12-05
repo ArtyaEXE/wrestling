@@ -1,4 +1,4 @@
-﻿// Drone decisions, movement helpers and the code embedded in DRONE.ASM action scripts.
+// Drone decisions, movement helpers and the code embedded in DRONE.ASM action scripts.
 //
 // Every tick a drone presses buttons and the stick (DRN_BUT, DRN_JOY; the changes as DRN_BUTDT/UT, DRN_JOYDT/UT -
 // what the human players' controls give): from a script of moves (DRN_ACT_p) it runs, a few ticks per step
@@ -141,18 +141,17 @@ void rndrng0_leaf(gsp_t *c)
     store_random_product(c, c->r[A0], c->r[A1]);
 }
 
-void random_mask(gsp_t *c, uint32_t mask)
+// The CALLR of rnd / rndrng0: the draw is made at the stack address the original's SP had there
+// (see DroneDepth), so no frame is pushed and the address is explicit.
+void random_mask(gsp_t *c, uint32_t mask, DroneDepth depth)
 {
-    const Frame frame(c);
-    c->r[A0] = mask;
-    rnd_leaf(c);
+    draw_random_mask(c, mask, (depth + 1) * 32);
+    c->z = c->r[A0] == 0;
 }
 
-void random_range(gsp_t *c, uint32_t limit)
+void random_range(gsp_t *c, uint32_t limit, DroneDepth depth)
 {
-    const Frame frame(c);
-    c->r[A0] = limit;
-    rndrng0_leaf(c);
+    draw_zero_to(c, limit, (depth + 1) * 32);
 }
 
 // Hanging back: toward the place at the drone's direction and distance from the opponent (DRN_SEEKDIR, _SEEKDIST);
@@ -242,16 +241,47 @@ bool calculate_skill_impl(gsp_t *c, uint32_t fighter, uint32_t depth)
     return true;
 }
 
-// ---- drone_chrg: a charge move (two per wrestler, one at random) unless one is charging ----------------------------
-void chrg(gsp_t *c)
+// What the code blocks of a drone script get instead of the scratch registers: the tick's state,
+// explicit. `depth` is the original's stack depth at the tick's entry (see DroneDepth): the draws
+// mix it into RAND, so their address is computed from it and never from a pushed frame. `back` is a
+// script continuation the interpreter saved in A9; a block that the original leaves in A1 asks for
+// it with publish_back.
+struct DroneTick {
+    gsp_t *c;
+    uint32_t fighter;
+    DroneDepth depth;
+    uint32_t opponent;
+    uint32_t own_mode, opponent_mode;
+    uint32_t teammates, rank;
+    uint32_t skill16;
+    uint32_t buttons, stick;
+    uint32_t cursor;
+    uint32_t back;
+    bool publish_back;
+
+    // The stack address of a RAND draw this tick makes `extra` calls below the block's entry.
+    uint32_t draw_offset_bits(uint32_t extra = 0) const { return (depth + 1 + extra) * 32; }
+};
+using DroneHandler = std::optional<uint32_t> (*)(DroneTick &);
+
+// The bridge for the entrances that still arrive in the machine's registers (the native entry at a
+// block's original address): the tick itself works in the context.
+DroneTick tick_from_registers(gsp_t *c)
 {
     uint32_t *r = c->r;
-    const auto state = drone_state(c, r[A13]);
+    return {c, r[A13], 0, r[A8], r[B0 + 6], r[B0 + 7], r[B0 + 3], r[B0 + 2], r[A10], r[A6], r[A7], r[A9], r[A9], false};
+}
+
+// ---- drone_chrg: a charge move (two per wrestler, one at random) unless one is charging ----------------------------
+void chrg(DroneTick &t)
+{
+    uint32_t *r = t.c->r;
+    const auto state = drone_state(t.c, t.fighter);
     if ((r[A14] = state.word(DroneWord::charge_buttons)) != 0) return;
     hit(p_chrg);
-    // The draw is the CALLR rnd below this call: the frame is explicit, so no stack is pushed.
-    const auto pick = draw_random_mask(c, 0x20, 32);
-    const auto charge = read_drone_charge(c, fighter_word(c, r[A13], FighterWord::character), pick >> 5);
+    // The draw is the CALLR rnd below this call: its stack address is named, not pushed.
+    const auto pick = draw_random_mask(t.c, 0x20, t.draw_offset_bits(1));
+    const auto charge = read_drone_charge(t.c, fighter_word(t.c, t.fighter, FighterWord::character), pick >> 5);
     if (!charge) return;
     state.set(DroneWord::charge_buttons, r[A0] = static_cast<uint32_t>(charge->buttons));
     state.set(DroneWord::charge_ticks, r[A0] = static_cast<uint32_t>(charge->delay));
@@ -259,19 +289,19 @@ void chrg(gsp_t *c)
     state.set_command(DroneCursor::charged_action, r[A1]);
 }
 
-// ---- drone_chkrun (DS_CALL): A9 past the script's run buttons if running would be bad here -------------------------
-void chkrun(gsp_t *c)
+// ---- drone_chkrun (DS_CALL): the cursor past the script's run buttons if running would be bad here -----------------
+void chkrun(DroneTick &t)
 {
-    uint32_t *r = c->r;
-    const auto my = [&](uint32_t f) { return rd_word(c, r[A13] + f); };
+    uint32_t *r = t.c->r;
+    const auto my = [&](uint32_t f) { return rd_word(t.c, t.fighter + f); };
     r[A0] = my(P::OBJ_XPOSINT);
     r[A1] = my(P::OBJ_ZPOSINT);
-    r[A2] = fighter_word(c, r[A13], FighterWord::facing);
+    r[A2] = fighter_word(t.c, t.fighter, FighterWord::facing);
     const int32_t x = s32(r[A0]);
     bool bad;
-    if ((r[A14] = fighter_word(c, r[A13], FighterWord::ring_level)) == 0) {  // in the ring: not at one down, nor one near in z but far in x
-        bad = r[B0 + 7] != P::MODE_ONGROUND && s32(r[A1] = fighter_target(c, r[A13], TargetField::z)) < 70 &&
-              s32(r[A1] -= 30) > 0 && s32(r[A0] = fighter_target(c, r[A13], TargetField::x)) < 150;
+    if ((r[A14] = fighter_word(t.c, t.fighter, FighterWord::ring_level)) == 0) {  // in the ring: not at one down, nor one near in z but far in x
+        bad = t.opponent_mode != P::MODE_ONGROUND && s32(r[A1] = fighter_target(t.c, t.fighter, TargetField::z)) < 70 &&
+              s32(r[A1] -= 30) > 0 && s32(r[A0] = fighter_target(t.c, t.fighter, TargetField::x)) < 150;
     } else {  // outside: not into the crowd, nor into the ring's side
         hit(p_chkrun_out);
         const int32_t z = s32(r[A1]);
@@ -284,7 +314,7 @@ void chkrun(gsp_t *c)
     }
     if (bad) {
         hit(p_chkrun_bad);
-        r[A9] += 32;
+        t.cursor += 32;
     }
 }
 
@@ -299,40 +329,9 @@ struct ScriptReturns {
     uint32_t enter_again, enter_buttons, enter_exit, taunt_exit, approach_again, approach_exit;
 } resume;
 
-// A call of a helper from the code (CALLR: a frame), its result's Z.
-bool helper(gsp_t *c, void (*f)(gsp_t *))
-{
-    const Frame fr(c);
-    f(c);
-    return c->z;
-}
 uint32_t my(gsp_t *c, uint32_t f) { return rd_word(c, c->r[A13] + f); }
 uint32_t his(gsp_t *c, uint32_t f) { return rd_word(c, c->r[A8] + f); }
 uint32_t absd(uint32_t a, uint32_t b) { return s32(a - b) < 0 ? b - a : a - b; }
-
-// What the code blocks of a drone script get instead of the scratch registers: the tick's state,
-// explicit. `back` is a script continuation the interpreter saved in A9; a block that the original
-// leaves in A1 asks for it with publish_back.
-struct DroneTick {
-    gsp_t *c;
-    uint32_t fighter, opponent;
-    uint32_t own_mode, opponent_mode;
-    uint32_t teammates, rank;
-    uint32_t skill16;
-    uint32_t buttons, stick;
-    uint32_t cursor;
-    uint32_t back;
-    bool publish_back;
-};
-using DroneHandler = std::optional<uint32_t> (*)(DroneTick &);
-
-// The bridge for the blocks that still work in the machine's registers: run() fills the context
-// from A13/A8/B3/B2/B6/B7/A10/A6/A7/A9, and the adapter publishes the cursor back.
-DroneTick tick_from_registers(gsp_t *c)
-{
-    uint32_t *r = c->r;
-    return {c, r[A13], r[A8], r[B0 + 6], r[B0 + 7], r[B0 + 3], r[B0 + 2], r[A10], r[A6], r[A7], r[A9], r[A9], false};
-}
 
 // drone_chrg's scripts: #yok aggressive; #bam / #dnk2 fire the charge; #run fires it when close.
 std::optional<uint32_t> drone_yok(DroneTick &t)
@@ -374,7 +373,7 @@ std::optional<uint32_t> drone_combo(DroneTick &t)
 bool may_seek(DroneTick &t)
 {
     if (t.own_mode != 0 && t.own_mode != P::MODE_BLOCK) return false;
-    return draw_random_mask(t.c, 0x3F, 32) != 0;
+    return draw_random_mask(t.c, 0x3F, t.draw_offset_bits()) != 0;
 }
 std::optional<uint32_t> drone_seek(DroneTick &t)
 {
@@ -396,7 +395,7 @@ std::optional<uint32_t> drone_seek_close(DroneTick &t)
 // drn_retreat: far off, a tick at a time; 1 in 32 to stop.
 std::optional<uint32_t> retreat_lp(DroneTick &t)
 {
-    if (!seek_direction_distance_impl(t.c, t.fighter, t.opponent, t.stick, 1)) return std::nullopt;
+    if (!seek_direction_distance_impl(t.c, t.fighter, t.opponent, t.stick, t.depth + 1)) return std::nullopt;
     return resume.retreat_again;
 }
 std::optional<uint32_t> drone_retreat(DroneTick &t)
@@ -406,7 +405,7 @@ std::optional<uint32_t> drone_retreat(DroneTick &t)
 }
 std::optional<uint32_t> drone_retreat_stop(DroneTick &t)
 {
-    if (draw_random_mask(t.c, 0x1F, 32) != 0) return retreat_lp(t);
+    if (draw_random_mask(t.c, 0x1F, t.draw_offset_bits()) != 0) return retreat_lp(t);
     return resume.retreat_exit;
 }
 // drn_run: running - steer at him (#rsk), break off (#brkrun), go round to the ring (#ering, #brkseek) or attack.
@@ -423,7 +422,7 @@ std::optional<uint32_t> drone_drn_run(DroneTick &t)
     const auto his = [&](uint32_t f) { return rd_word(t.c, t.opponent + f); };
     const uint32_t b7 = t.opponent_mode;
     if (t.own_mode != P::MODE_RUNNING && t.own_mode != P::MODE_BOUNCING) return resume.abort_run;
-    if (draw_random_mask(t.c, 0x1FF, 32) == 0) return resume.break_run;
+    if (draw_random_mask(t.c, 0x1FF, t.draw_offset_bits()) == 0) return resume.break_run;
     const auto a4 = my(P::OBJ_XVEL + 16) << 3;  // where we both will be
     const auto a1_raw = his(P::OBJ_XVEL + 16) << 5;
     const auto a0_raw = his(P::OBJ_XPOSINT) + a1_raw - (my(P::OBJ_XPOSINT) + a4);
@@ -445,7 +444,7 @@ std::optional<uint32_t> drone_drn_run(DroneTick &t)
     }
     if (b7 == P::MODE_INAIR2) return resume.break_run;
     if (s32(a2 -= 30) > 0 || s32(dist) > 250) return drone_run_rsk(t);
-    const auto rnd = draw_zero_to(t.c, 120, 32);
+    const auto rnd = draw_zero_to(t.c, 120, t.draw_offset_bits());
     if (s32(dist) > s32(rnd + 130)) return drone_run_rsk(t);
     if (b7 == P::MODE_PUPPET2 || b7 == P::MODE_PUPPET || b7 == P::MODE_HEADHELD || b7 == P::MODE_HEADHOLD ||
         b7 == P::MODE_ATTACHED)
@@ -464,7 +463,7 @@ std::optional<uint32_t> drone_oprun(DroneTick &t)
 {
     const auto my = [&](uint32_t f) { return rd_word(t.c, t.fighter + f); };
     const auto his = [&](uint32_t f) { return rd_word(t.c, t.opponent + f); };
-    if (draw_random_mask(t.c, 7, 32) == 0) {
+    if (draw_random_mask(t.c, 7, t.draw_offset_bits()) == 0) {
         const auto dx = his(P::OBJ_XPOSINT) - my(P::OBJ_XPOSINT);
         const auto line = his(P::OBJ_XVEL + 16) ^ dx;
         const auto dist = s32(dx) < 0 ? 0u - dx : dx;
@@ -487,20 +486,20 @@ std::optional<uint32_t> drone_roll_strt(DroneTick &t)
         if (stick != 0) {
             hit(p_cd_roll);
             drone_state(t.c, t.fighter).set(DroneWord::stick, stick ^ 3);  // up and down swapped: away
-            if (draw_random_mask(t.c, 0x7F, 32) != 0) return resume.roll_again;
+            if (draw_random_mask(t.c, 0x7F, t.draw_offset_bits()) != 0) return resume.roll_again;
         }
     }
     return resume.roll_exit;
 }
 std::optional<uint32_t> drone_roll(DroneTick &t)
 {
-    helper(t.c, chrg);  // the pick of the charge move is still a compatibility call
+    chrg(t);  // the original's own call: the charge pick comes first
     return drone_roll_strt(t);
 }
 // drn_climbtb / drn_ontb: to the near turnbuckle (pushed into it), climb, jump or get down; out: enter the ring.
 std::optional<uint32_t> drone_climbtb(DroneTick &t)
 {
-    if (s32(t.teammates - 1) > 0 && draw_random_mask(t.c, 1, 32) != 0) return resume.climb_exit;
+    if (s32(t.teammates - 1) > 0 && draw_random_mask(t.c, 1, t.draw_offset_bits()) != 0) return resume.climb_exit;
     return resume.climb_again;
 }
 std::optional<uint32_t> drone_ontb(DroneTick &t)
@@ -541,7 +540,7 @@ std::optional<uint32_t> drone_opinair_wait(DroneTick &t)
 }
 std::optional<uint32_t> drone_opinair(DroneTick &t)
 {
-    if (draw_random_mask(t.c, 1, 32) != 0) return resume.opponent_airborne_run;
+    if (draw_random_mask(t.c, 1, t.draw_offset_bits()) != 0) return resume.opponent_airborne_run;
     return drone_opinair_wait(t);
 }
 std::optional<uint32_t> drone_opinair_close(DroneTick &t)
@@ -592,7 +591,7 @@ std::optional<uint32_t> drone_oppdead(DroneTick &t)
 {
     drone_state(t.c, t.fighter).set(DroneWord::seek_direction, 0);
     drone_state(t.c, t.fighter).set(DroneWord::seek_distance, 0);
-    if (!seek_direction_distance_impl(t.c, t.fighter, t.opponent, t.stick, 1)) return std::nullopt;
+    if (!seek_direction_distance_impl(t.c, t.fighter, t.opponent, t.stick, t.depth + 1)) return std::nullopt;
     return resume.approach_again;
 }
 std::optional<uint32_t> drone_oppdead_close(DroneTick &t)
@@ -607,22 +606,8 @@ std::optional<uint32_t> drone_oppdead_close(DroneTick &t)
     return resume.approach_exit;
 }
 
-using DroneCode = uint32_t (*)(gsp_t *);
-
-// The reference's entry for the blocks that still work in registers: EXGPC's convention.
-template<DroneCode Action>
-int legacy_code_entry(gsp_t *c)
-{
-    const auto back = c->r[A9];
-    const auto next = Action(c);
-    if (next) {
-        c->r[A9] = next;
-        c->pc = back;
-    }
-    return 1;
-}
-
-// The reference's entry for the converted blocks: registers in, the cursor out.
+// The reference's entry at a block's original address: the machine arrives with the block's state in
+// its registers (EXGPC's convention), the adapter builds the context and publishes the cursor back.
 template<DroneHandler Action>
 int tick_code_entry(gsp_t *c)
 {
@@ -638,8 +623,7 @@ int tick_code_entry(gsp_t *c)
 
 struct ScriptCode {
     uint32_t address;
-    DroneHandler tick;   // a converted block
-    DroneCode handler;   // a block still in the machine's registers
+    DroneHandler tick;
     gsp_native_fn original;
     const char *name;
 };
@@ -651,13 +635,7 @@ bool execute_script_code(DroneTick &t, uint32_t address)
 {
     for (const auto &site : script_code) {
         if (address != site.address) continue;
-        std::optional<uint32_t> next;
-        if (site.tick) {
-            next = site.tick(t);
-            t.c->r[A6] = t.buttons;
-        } else {
-            next = site.handler(t.c);
-        }
+        const auto next = site.tick(t);
         if (t.c->stop || !next) return false;
         t.c->r[A9] = t.cursor = *next;
         return true;
@@ -666,43 +644,43 @@ bool execute_script_code(DroneTick &t, uint32_t address)
     return run_unbound_drone_action(t.c, address, DroneAction::code);
 }
 
-bool run(gsp_t *c, uint32_t fighter)
+bool run(gsp_t *c, uint32_t fighter, DroneDepth depth)
 {
     uint32_t *r = c->r;
-    uint32_t &b0 = r[B0], &b2 = r[B0 + 2], &b3 = r[B0 + 3], &b6 = r[B0 + 6], &b7 = r[B0 + 7];
     const uint32_t me = fighter;
     const auto state = drone_state(c, me);
     const auto my = [&](uint32_t f) { return rd_word(c, me + f); };
-    const auto opp = [&](uint32_t f) { return rd_word(c, r[A8] + f); };
     hit(p_tick);
 
-    r[A6] = state.word(DroneWord::buttons);
-    r[A7] = state.word(DroneWord::stick);
+    // The tick's state, in one place: the code blocks of the scripts read these fields, not the machine's
+    // registers. A0-A5 and A14 stay the working registers the original keeps between its labels.
+    DroneTick t{};
+    t.c = c;
+    t.fighter = me;
+    t.depth = depth;
+    t.buttons = state.word(DroneWord::buttons);
+    t.stick = state.word(DroneWord::stick);
     r[A14] = A.process_ptrs + 32 * fighter_target(c, me, TargetField::slot);
-    r[A8] = wrestler_at_slot(c, r[A14]);
-    r[A10] = state.word(DroneWord::skill) << 4;
-    b6 = r[A0] = fighter_word(c, me, FighterWord::mode);
-    b7 = r[A0] = fighter_word(c, r[A8], FighterWord::mode);
+    t.opponent = r[A8] = wrestler_at_slot(c, r[A14]);
+    t.skill16 = r[A10] = state.word(DroneWord::skill) << 4;
+    t.own_mode = r[B0 + 6] = fighter_word(c, me, FighterWord::mode);
+    t.opponent_mode = r[B0 + 7] = fighter_word(c, t.opponent, FighterWord::mode);
 
-    // the team: how many alive (B3), how many of them nearer the same opponent (B2)
-    r[A2] = A.process_ptrs;
-    b2 = b3 = 0;
-    for (b0 = G::NUM_WRES; b0 != 0; b0--) {
-        r[A3] = wrestler_at_slot(c, r[A2]);
-        r[A2] += 32;
+    // the team: how many alive (t.teammates), how many of them nearer the same opponent (t.rank)
+    t.rank = 0;
+    t.teammates = 0;
+    for (uint32_t slot = 0; slot < G::NUM_WRES; slot++) {
+        r[A3] = wrestler_at_slot(c, A.process_ptrs + 32 * slot);
         if (!r[A3]) continue;
-        r[A0] = fighter_word(c, me, FighterWord::team);
-        if ((r[A1] = fighter_word(c, r[A3], FighterWord::team)) != r[A0]) continue;
-        if ((r[A0] = fighter_word(c, r[A3], FighterWord::mode) - P::MODE_DEAD) == 0) continue;
-        b3++;
-        r[A0] = fighter_target(c, me, TargetField::slot);
-        if ((r[A1] = fighter_target(c, r[A3], TargetField::slot)) != r[A0]) continue;
-        r[A0] = fighter_target(c, me, TargetField::distance);
-        r[A1] = fighter_target(c, r[A3], TargetField::distance);
-        if (s32(r[A0]) > s32(r[A1])) b2++;
+        if (fighter_word(c, r[A3], FighterWord::team) != fighter_word(c, me, FighterWord::team)) continue;
+        if (fighter_word(c, r[A3], FighterWord::mode) == P::MODE_DEAD) continue;
+        t.teammates++;
+        if (fighter_target(c, r[A3], TargetField::slot) != fighter_target(c, me, TargetField::slot)) continue;
+        if (s32(fighter_target(c, me, TargetField::distance)) > s32(fighter_target(c, r[A3], TargetField::distance)))
+            t.rank++;
     }
-    if (b2 != 0) {  // not the nearest: hang back (-3)
-        if ((r[A9] = state.saved_command(DroneCursor::action)) != 0) goto ffx;
+    if (t.rank != 0) {  // not the nearest: hang back (-3)
+        if ((t.cursor = state.saved_command(DroneCursor::action)) != 0) goto ffx;
         r[A0] = state.word(DroneWord::behavior);
         state.set(DroneWord::behavior, r[A1] = static_cast<uint32_t>(-3));
         if ((r[A0] += 3) != 0) goto newmdm3;
@@ -711,7 +689,7 @@ bool run(gsp_t *c, uint32_t fighter)
     if ((r[A0] = state.word(DroneWord::behavior) + 3) == 0) goto newmd;
 ffx:  // a new mode now and then
     if ((r[A0] = rd_word(c, A.pcnt) << 27) != 0) goto nomdchk;
-    random_mask(c, 3);
+    random_mask(c, 3, depth);
     if (!c->z) goto nomdchk;
     if (s32(r[A0] = state.word(DroneWord::behavior) + 3) <= 0) goto newmdm3;
 newmd:
@@ -720,32 +698,34 @@ newmd:
     r[A1] = rd_long(c, A.current_ladder);
     if (r[A1] != A.ladder) {  // not the first match of the ladder: more aggressive with skill
         r[A0] = 3;
-        if (s32(r[A10]) > 13 * 16) r[A0]++;
+        if (s32(t.skill16) > 13 * 16) r[A0]++;
     }
-    random_range(c, r[A0]);
+    random_range(c, r[A0], depth);
     state.set(DroneWord::behavior, r[A0] -= 2);  // -2 to 2
-    if ((r[A9] = state.saved_command(DroneCursor::action)) == 0) state.set(DroneWord::stick, r[A0] = 0);
+    if ((t.cursor = state.saved_command(DroneCursor::action)) == 0) state.set(DroneWord::stick, r[A0] = 0);
 newmdm3:  // which side of the opponent, how far
     r[A2] = 4;
     r[A0] = my(P::OBJ_XPOSINT);
-    r[A1] = opp(P::OBJ_XPOSINT);
+    r[A1] = rd_word(c, t.opponent + P::OBJ_XPOSINT);
     if (s32(r[A0] -= r[A1]) < 0) r[A2] = 12;
     state.set(DroneWord::seek_direction, r[A2]);
-    random_range(c, 4);
+    random_range(c, 4, depth);
     if ((r[A1] = state.word(DroneWord::behavior) + 3) == 0) {  // hanging back: 3-4 or 4-5, further by the ranking
         r[A0] = (r[A0] & 1) + 2;
-        r[A14] = b2;
+        r[A14] = t.rank;
         r[A0] += r[A14];
     }
     state.set(DroneWord::seek_distance, r[A0]);
 nomdchk:  // passive: keeps its distance
-    if (s32(r[A0] = state.word(DroneWord::behavior)) < 0 && b6 == 0 && (r[A9] = state.saved_command(DroneCursor::action)) == 0)
-        if (!seek_direction_distance_impl(c, me, r[A8], r[A7], 1)) return false;
-    if ((r[A0] = state.word(DroneWord::charge_buttons)) != 0) state.set(DroneWord::charge_ticks, r[A0] = state.word(DroneWord::charge_ticks) - 1);
+    if (s32(r[A0] = state.word(DroneWord::behavior)) < 0 && t.own_mode == 0 &&
+        (t.cursor = state.saved_command(DroneCursor::action)) == 0)
+        if (!seek_direction_distance_impl(c, me, t.opponent, t.stick, depth + 1)) return false;
+    if ((r[A0] = state.word(DroneWord::charge_buttons)) != 0)
+        state.set(DroneWord::charge_ticks, r[A0] = state.word(DroneWord::charge_ticks) - 1);
     // down: gets up sooner, by skill
     if (s32(r[A2] = fighter_word(c, me, FighterWord::getup_time)) > 0) {
-        random_range(c, 99);
-        r[A1] = read_drone_rule(c, DroneRule::getup, r[A10] >> 4);
+        random_range(c, 99, depth);
+        r[A1] = read_drone_rule(c, DroneRule::getup, t.skill16 >> 4);
         if (s32(r[A0]) < s32(r[A1])) {
             hit(p_getup);
             if (s32(r[A2] -= 5) < 0) r[A2] = 0;
@@ -758,44 +738,44 @@ nomdchk:  // passive: keeps its distance
         goto x;
     }
     // an attack coming: block it?
-    r[A4] = fighter_word(c, r[A8], FighterWord::attack_time);
+    r[A4] = fighter_word(c, t.opponent, FighterWord::attack_time);
     r[A5] = rd_word(c, A.round_tickcount);
     if (s32(r[A4] -= r[A5]) < 0) goto noblk;
     r[A1] = 50;
-    r[A2] = fighter_word(c, r[A8], FighterWord::attack_type);
+    r[A2] = fighter_word(c, t.opponent, FighterWord::attack_type);
     if (r[A2] == Dm::AT_PUSH) goto noblk;
     if (r[A2] != Dm::AT_MSL) {
         if (s32(r[A0] = fighter_target(c, me, TargetField::x)) > 180) goto noblk;
         r[A1] = 100;
     }
     if (s32(r[A0] = fighter_target(c, me, TargetField::z)) > s32(r[A1])) goto noblk;
-    if (s32(r[A14] = fighter_word(c, r[A8], FighterWord::getup_time)) > 0) goto noblk;
-    if (b7 == P::MODE_INAIR2) goto noblk;
-    if ((r[A6] >> G::PLAYER_BLOCK_BIT) & 1) goto x;
-    r[A2] = fighter_word(c, r[A8], FighterWord::attack_type);
+    if (s32(r[A14] = fighter_word(c, t.opponent, FighterWord::getup_time)) > 0) goto noblk;
+    if (t.opponent_mode == P::MODE_INAIR2) goto noblk;
+    if ((t.buttons >> G::PLAYER_BLOCK_BIT) & 1) goto x;
+    r[A2] = fighter_word(c, t.opponent, FighterWord::attack_type);
     r[A0] = fighter_word(c, me, FighterWord::roster_slot);
     r[A3] = static_cast<uint32_t>(s32(r[A0]) * s32(Dm::AT_NUM)) + r[A2];
     r[A3] = (r[A3] << 4) + A.atkcnt_t;  // the misses so far against this attack
     if ((r[A2] = rd_word(c, r[A3])) >= 10) r[A2] = 9;
     r[A2] = read_drone_rule(c, DroneRule::misses, r[A2]);
-    r[A14] = (b3 - 1) << 5;
+    r[A14] = (t.teammates - 1) << 5;
     r[A2] -= r[A14];  // less with more on the team
-    random_range(c, 99);
-    r[A1] = read_drone_rule(c, DroneRule::block, r[A10] >> 4) + r[A2];
+    random_range(c, 99, depth);
+    r[A1] = read_drone_rule(c, DroneRule::block, t.skill16 >> 4) + r[A2];
     if (s32(r[A0]) >= s32(r[A1])) {
         hit(p_missb);
-        set_fighter_word(c, r[A8], FighterWord::attack_time, r[A5]);  // the attack is let through
+        set_fighter_word(c, t.opponent, FighterWord::attack_time, r[A5]);  // the attack is let through
         wr_word(c, r[A3], r[A0] = rd_word(c, r[A3]) + 1);
         goto noblk;
     }
     if (s32(r[A4]) < 15) r[A4] = 15;
-    r[A2] = fighter_word(c, r[A8], FighterWord::attack_type);
+    r[A2] = fighter_word(c, t.opponent, FighterWord::attack_type);
     if (r[A2] == Dm::AT_LEAPING) {
-        random_range(c, r[A10] >> 6);
+        random_range(c, t.skill16 >> 6, depth);
         if (r[A0] != 0) {
             hit(p_toss);
-            set_fighter_word(c, r[A8], FighterWord::attack_time, r[A5]);
-            r[A9] = A.slhtoss;
+            set_fighter_word(c, t.opponent, FighterWord::attack_time, r[A5]);
+            t.cursor = A.slhtoss;
             goto newsc;
         }
     }
@@ -805,40 +785,42 @@ nomdchk:  // passive: keeps its distance
     if (r[A2] != Dm::AT_PUPPET) goto dsabt;
     r[A0] = kBlock + kLeft + kDown;  // against a hip toss
     r[A3] = r[A4];
-    r[A9] = 0;
+    t.cursor = 0;
     goto setbx;
 noblk:  // a new script
-    if ((r[A9] = state.saved_command(DroneCursor::action)) != 0) goto cact;
+    if ((t.cursor = state.saved_command(DroneCursor::action)) != 0) goto cact;
     r[A2] = 0;
-    if (b6 == P::MODE_BLOCK && !((r[A6] >> G::PLAYER_PUNCH_BIT) & 1)) {
-        random_range(c, 7);
-        if (r[A0] == 0 && s32(r[A0] = fighter_target(c, me, TargetField::x)) <= 110 && s32(r[A0] = fighter_target(c, me, TargetField::z)) <= 40) {
+    if (t.own_mode == P::MODE_BLOCK && !((t.buttons >> G::PLAYER_PUNCH_BIT) & 1)) {
+        random_range(c, 7, depth);
+        if (r[A0] == 0 && s32(r[A0] = fighter_target(c, me, TargetField::x)) <= 110 &&
+            s32(r[A0] = fighter_target(c, me, TargetField::z)) <= 40) {
             hit(p_push);
             state.set(DroneWord::buttons, r[A2] = kPunch + kBlock);
             goto x;
         }
     }
     state.set(DroneWord::buttons, r[A2]);
-    if (b6 != 0) goto doact;
-    if ((r[A0] = fighter_word(c, me, FighterWord::ring_level)) != 0 && (r[A0] = fighter_word(c, r[A8], FighterWord::ring_level)) == 0) {
-        r[A9] = A.drn_enterring;
+    if (t.own_mode != 0) goto doact;
+    if ((r[A0] = fighter_word(c, me, FighterWord::ring_level)) != 0 &&
+        (r[A0] = fighter_word(c, t.opponent, FighterWord::ring_level)) == 0) {
+        t.cursor = A.drn_enterring;
         goto newsc;
     }
     if (s32(r[A3] = state.word(DroneWord::behavior)) <= -3) goto pass;
-    if (b7 == P::MODE_ONGROUND) goto doact;
-    if (b7 == P::MODE_INAIR2) {
-        r[A9] = A.drn_opinair;
+    if (t.opponent_mode == P::MODE_ONGROUND) goto doact;
+    if (t.opponent_mode == P::MODE_INAIR2) {
+        t.cursor = A.drn_opinair;
         goto newsc;
     }
-    if (b7 == P::MODE_RUNNING && s32(r[A0] = fighter_target(c, me, TargetField::x)) > 80) {
-        r[A9] = A.drn_oprun;
+    if (t.opponent_mode == P::MODE_RUNNING && s32(r[A0] = fighter_target(c, me, TargetField::x)) > 80) {
+        t.cursor = A.drn_oprun;
         goto newsc;
     }
-    r[A0] = fighter_word(c, r[A8], FighterWord::attack_time);
+    r[A0] = fighter_word(c, t.opponent, FighterWord::attack_time);
     r[A1] = rd_word(c, A.round_tickcount);
     if (s32(r[A0] = r[A0] - r[A1] + 15) >= 0) goto doact;
     if (s32(r[A3]) < 0) goto pass;
-    random_mask(c, s32(r[A10]) > 22 * 16 ? 7 : 0x1F);
+    random_mask(c, s32(t.skill16) > 22 * 16 ? 7 : 0x1F, depth);
     if (c->z) goto doactpup;
 pass:  // every 16 ticks: attack one in its face, now and then any
     if ((r[A0] = (rd_word(c, A.pcnt) + 1) << 28) != 0) goto x;
@@ -849,60 +831,63 @@ pass:  // every 16 ticks: attack one in its face, now and then any
     if (s32(r[A0] = state.word(DroneWord::behavior) + 3) <= 0) goto x;
     r[A1] = rd_long(c, A.current_ladder);
     if (r[A1] != A.ladder) {
-        random_mask(c, 0xF);
+        random_mask(c, 0xF, depth);
         if (c->z) goto doactpup;
     }
-    if (b7 == 0) goto x;
+    if (t.opponent_mode == 0) goto x;
 doactpup:  // not at one held
-    r[A0] = b7 - P::MODE_PUPPET2;
-    if (r[A0] == 0 || (r[A0] -= P::MODE_PUPPET - P::MODE_PUPPET2) == 0 || b7 == P::MODE_HEADHELD ||
-        b7 == P::MODE_HEADHOLD || b7 == P::MODE_ATTACHED)
+    r[A0] = t.opponent_mode - P::MODE_PUPPET2;
+    if (r[A0] == 0 || (r[A0] -= P::MODE_PUPPET - P::MODE_PUPPET2) == 0 ||
+        t.opponent_mode == P::MODE_HEADHELD || t.opponent_mode == P::MODE_HEADHOLD ||
+        t.opponent_mode == P::MODE_ATTACHED)
         goto x;
 doact:
-    if (b6 == P::MODE_HEADHELD) goto slctscrpt;
-    if (b6 == P::MODE_ONGROUND) {
-        r[A9] = A.drn_roll;
+    if (t.own_mode == P::MODE_HEADHELD) goto slctscrpt;
+    if (t.own_mode == P::MODE_ONGROUND) {
+        t.cursor = A.drn_roll;
         goto newsc;
     }
-    if (b6 == P::MODE_INAIR2) {
-        r[A9] = A.drn_inair;
+    if (t.own_mode == P::MODE_INAIR2) {
+        t.cursor = A.drn_inair;
         goto newsc;
     }
-    if (b6 == P::MODE_ONTURNBKL) {
-        r[A9] = A.drn_ontb;
+    if (t.own_mode == P::MODE_ONTURNBKL) {
+        t.cursor = A.drn_ontb;
         goto newsc;
     }
-    if (b6 == P::MODE_DEAD) {  // random buttons
-        random_mask(c, 7);
+    if (t.own_mode == P::MODE_DEAD) {  // random buttons
+        random_mask(c, 7, depth);
         goto butx;
     }
     if (((r[A0] = my(P::ANIMODE)) >> N::MODE_UNINT_BIT) & 1) goto x;  // (#unint)
-    if (b6 == P::MODE_RUNNING) {
-        r[A9] = A.drn_run;
+    if (t.own_mode == P::MODE_RUNNING) {
+        t.cursor = A.drn_run;
         goto newsc;
     }
-    if (b6 == P::MODE_HEADHOLD) {
+    if (t.own_mode == P::MODE_HEADHOLD) {
         state.set(DroneWord::charge_buttons, r[A0] = 0);
-        r[A3] = r[A8];
+        r[A3] = t.opponent;
         if (combo_available(c, me)) {
-            r[A9] = A.drn_combo;
+            t.cursor = A.drn_combo;
             goto newsc;
         }
     }
-    if ((r[A0] = state.word(DroneWord::charge_buttons)) != 0 && s32(r[A0] = state.word(DroneWord::charge_ticks)) <= 0 && b7 != P::MODE_BLOCK) {
-        r[A9] = state.saved_command(DroneCursor::charged_action);  // a charged move
+    if ((r[A0] = state.word(DroneWord::charge_buttons)) != 0 && s32(r[A0] = state.word(DroneWord::charge_ticks)) <= 0 &&
+        t.opponent_mode != P::MODE_BLOCK) {
+        t.cursor = state.saved_command(DroneCursor::charged_action);  // a charged move
         goto newsc;
     }
-    if (s32(r[A14] = fighter_target(c, me, TargetField::distance)) <= 200 && b7 == P::MODE_BLOCK) {  // a blocker
-        if (s32(r[A14] = fighter_target(c, me, TargetField::z)) > 40 || s32(r[A14] = fighter_target(c, me, TargetField::x)) > 60) {
-            r[A9] = A.drn_seekclose;
+    if (s32(r[A14] = fighter_target(c, me, TargetField::distance)) <= 200 && t.opponent_mode == P::MODE_BLOCK) {  // a blocker
+        if (s32(r[A14] = fighter_target(c, me, TargetField::z)) > 40 ||
+            s32(r[A14] = fighter_target(c, me, TargetField::x)) > 60) {
+            t.cursor = A.drn_seekclose;
             goto newsc;
         }
-        r[A9] = (r[A14] = opp(P::STICK_REL_CUR)) == G::MOVE_DOWN_LEFT ? A.m_shrtblkrdl : A.m_shrtblkr;
+        t.cursor = (r[A14] = rd_word(c, t.opponent + P::STICK_REL_CUR)) == G::MOVE_DOWN_LEFT ? A.m_shrtblkrdl : A.m_shrtblkr;
         goto getscrpt;
     }
-    if (b7 == P::MODE_DEAD) {
-        r[A9] = A.drn_oppdead;
+    if (t.opponent_mode == P::MODE_DEAD) {
+        t.cursor = A.drn_oppdead;
         goto newsc;
     }
 slctscrpt: {
@@ -911,43 +896,43 @@ slctscrpt: {
     const auto distance = std::max(x, z);
     const auto band = distance < 100 ? DroneDistance::short_range :
                       distance < 180 ? DroneDistance::middle_range : DroneDistance::long_range;
-    r[A2] = b6;
-    r[A3] = b7;
-    const auto match = match_drone_modes(c, band, fighter_word(c, me, FighterWord::character), b6, b7);
+    r[A2] = t.own_mode;
+    r[A3] = t.opponent_mode;
+    const auto match = match_drone_modes(c, band, fighter_word(c, me, FighterWord::character), t.own_mode, t.opponent_mode);
     if (!match) return false;
     r[A0] = static_cast<uint32_t>(match->own);
     r[A14] = static_cast<uint32_t>(match->opponent);
-    r[A9] = r[A1] = match->options;
+    t.cursor = r[A1] = match->options;
 }
 getscrpt: {
-    const auto options = read_drone_options(c, r[A9]);
+    const auto options = read_drone_options(c, t.cursor);
     if (!options) return false;
     const auto last = options->last;
     auto last_choice = static_cast<uint32_t>(last);
-    if (last < 0) last_choice = s32(r[A10]) > 26 * 16 ? 1 : 0u - last_choice;
-    random_range(c, last_choice);
-    r[A9] = read_drone_choice(c, *options, r[A0]);
+    if (last < 0) last_choice = s32(t.skill16) > 26 * 16 ? 1 : 0u - last_choice;
+    random_range(c, last_choice, depth);
+    t.cursor = read_drone_choice(c, *options, r[A0]);
     if (c->stop) return false;
 }
 newsc:
     hit(p_script);
-    state.set(DroneWord::script_mode, r[A0] = b6);
-    if (b6 == P::MODE_HEADHOLD) {  // holding: waits a while (more with buddies; at most 65, half the time)
+    state.set(DroneWord::script_mode, r[A0] = t.own_mode);
+    if (t.own_mode == P::MODE_HEADHOLD) {  // holding: waits a while (more with buddies; at most 65, half the time)
         hit(p_hold_delay);
-        r[A3] = s32(b3) < 2 ? 1 : 22;
-        random_range(c, read_drone_rule(c, DroneRule::hold, r[A10] >> 4));
+        r[A3] = s32(t.teammates) < 2 ? 1 : 22;
+        random_range(c, read_drone_rule(c, DroneRule::hold, t.skill16 >> 4), depth);
         r[A3] += r[A0];
         if ((r[A0] = rd_word(c, A.pcnt) << 31) != 0 && s32(r[A3]) > 65) r[A3] = 65;
         r[A0] = 0;
         goto setbx;
     }
-    if (b6 == P::MODE_HEADHELD) {  // held: waits before reversing (at most 70, half the time)
+    if (t.own_mode == P::MODE_HEADHELD) {  // held: waits before reversing (at most 70, half the time)
         hit(p_held_delay);
         state.set(DroneWord::charge_buttons, r[A0] = 0);
-        r[A3] = b3;
-        random_mask(c, 7);
+        r[A3] = t.teammates;
+        random_mask(c, 7, depth);
         if (!c->z) r[A3] = (r[A3] - 1) << 4;
-        random_range(c, read_drone_rule(c, DroneRule::reversal, r[A10] >> 4));
+        random_range(c, read_drone_rule(c, DroneRule::reversal, t.skill16 >> 4), depth);
         r[A3] += r[A0] + 1;
         r[A0] += 1;
         if ((r[A0] = rd_word(c, A.pcnt) << 31) != 0 && s32(r[A3]) > 70) r[A3] = 70;
@@ -955,15 +940,15 @@ newsc:
         goto setbx;
     }
 cact:  // the script goes on - unless the mode changed
-    if ((r[A0] = b6) != 0 && (r[A0] -= P::MODE_BLOCK) != 0) {
+    if ((r[A0] = t.own_mode) != 0 && (r[A0] -= P::MODE_BLOCK) != 0) {
         r[A0] = state.word(DroneWord::script_mode);
-        r[A1] = b6;
+        r[A1] = t.own_mode;
         if (r[A0] != r[A1]) goto dsabt;
     }
     for (;;) {  // the script's steps
-        const auto step = read_drone_step(c, r[A9]);
+        const auto step = read_drone_step(c, t.cursor);
         if (!step) return false;
-        r[A9] = step->next;
+        t.cursor = step->next;
         switch (step->action) {
         case DroneAction::input:
             r[A0] = step->first;
@@ -973,62 +958,54 @@ cact:  // the script goes on - unless the mode changed
             r[A0] = step->first;
             goto dsdone;
         case DroneAction::seek:
-            if (seek_opponent_impl(c, me, r[A8], 70) != 0) {
-                r[A9] = step->address;
+            if (seek_opponent_impl(c, me, t.opponent, 70) != 0) {
+                t.cursor = step->address;
                 goto dsdone;
             }
             continue;
         case DroneAction::abort_by_skill:
             r[A0] = 0;
-            if (b7 == P::MODE_BLOCK) goto dsabt;
+            if (t.opponent_mode == P::MODE_BLOCK) goto dsabt;
             r[A3] = step->first;
-            random_range(c, 99);
-            r[A3] += r[A10];
-            r[A1] = read_drone_rule(c, DroneRule::repeat, r[A10] >> 4, step->first);
+            random_range(c, 99, depth);
+            r[A3] += t.skill16;
+            r[A1] = read_drone_rule(c, DroneRule::repeat, t.skill16 >> 4, step->first);
             if (s32(r[A0]) < s32(r[A1])) continue;
             state.set(DroneWord::delay, r[A0] = 10);
             goto dsabt;
         case DroneAction::wait:
             if (!(((r[A0] = my(P::ANIMODE)) >> N::MODE_UNINT_BIT) & 1)) continue;
-            r[A9] = step->address;
+            t.cursor = step->address;
             goto dsdone;
         case DroneAction::abort_on_block:
             r[A0] = 0;
-            if (b7 != P::MODE_BLOCK) continue;
+            if (t.opponent_mode != P::MODE_BLOCK) continue;
             goto dsabt;
         case DroneAction::charge:
-            r[A0] = step->first;
-            helper(c, chrg);
+            chrg(t);
             break;
         case DroneAction::check_run:
-            r[A0] = step->first;
-            helper(c, chkrun);
+            chkrun(t);
             break;
         case DroneAction::call:
-            r[A0] = step->first;
-            if (r[A0] == S2.chrg) helper(c, chrg);
-            else if (r[A0] == S2.chkrun) helper(c, chkrun);
-            else if (!run_unbound_drone_action(c, r[A0], DroneAction::call)) return false;
+            if (step->first == S2.chrg) chrg(t);
+            else if (step->first == S2.chkrun) chkrun(t);
+            else if (!run_unbound_drone_action(c, step->first, DroneAction::call)) return false;
             break;
         case DroneAction::random_jump:
-            random_range(c, 99);
+            random_range(c, 99, depth);
             r[A1] = step->first;
             r[A2] = step->second;
-            if (s32(r[A0]) < s32(r[A1])) r[A9] = r[A2];
+            if (s32(r[A0]) < s32(r[A1])) t.cursor = r[A2];
             break;
         case DroneAction::jump:
             r[A0] = 7;
-            r[A9] = step->first;
+            t.cursor = step->first;
             break;
         case DroneAction::code:
             hit(p_code);
             r[A0] = step->second - 7;
-            {
-                auto code = tick_from_registers(c);
-                if (!execute_script_code(code, step->first)) return false;
-                r[A9] = code.cursor;
-                r[A6] = code.buttons;
-            }
+            if (!execute_script_code(t, step->first)) return false;
             break;
         }
     }
@@ -1052,23 +1029,26 @@ setbx:  // A0: buttons (low 5 bits) and stick (above, flipped when facing left);
     if (s32(r[A3]) > 0) goto dsdone;
 dsabt:
     hit(p_abort);
-    r[A9] = 0;
+    t.cursor = 0;
 dsdone:
-    state.set_command(DroneCursor::action, r[A9]);
+    state.set_command(DroneCursor::action, t.cursor);
 x:
     r[A0] = state.word(DroneWord::buttons);
 butx:  // the buttons' and stick's changes
     r[A14] = state.word(DroneWord::charge_buttons);
     state.set(DroneWord::buttons, r[A0] |= r[A14]);
-    r[A6] ^= r[A0];
-    r[A1] = r[A6];
-    state.set(DroneWord::pressed_buttons, r[A6] &= r[A0]);
+    t.buttons ^= r[A0];
+    r[A1] = t.buttons;
+    state.set(DroneWord::pressed_buttons, t.buttons &= r[A0]);
     state.set(DroneWord::released_buttons, r[A1] &= ~r[A0]);
     r[A0] = state.word(DroneWord::stick);
-    r[A7] ^= r[A0];
-    r[A1] = r[A7];
-    state.set(DroneWord::pressed_stick, r[A7] &= r[A0]);
+    t.stick ^= r[A0];
+    r[A1] = t.stick;
+    state.set(DroneWord::pressed_stick, t.stick &= r[A0]);
     state.set(DroneWord::released_stick, r[A1] &= ~r[A0]);
+    r[A6] = t.buttons;  // the original's leftovers, as its callers find them
+    r[A7] = t.stick;
+    r[A9] = t.cursor;
     return !c->stop;
 }
 
@@ -1084,12 +1064,22 @@ int leaf(gsp_t *c)
     F(c);
     return returns(c);
 }
+// A leaf that works in the tick's context: the native entry builds it from the registers and
+// publishes the cursor back.
+template <void (*F)(DroneTick &)>
+int tick_leaf_entry(gsp_t *c)
+{
+    auto t = tick_from_registers(c);
+    F(t);
+    c->r[A9] = t.cursor;
+    return returns(c);
+}
 
 // The reference's entrances: the machine arrives at the original's address, so the stack already holds
 // the call's return word (depth 0) and the routines leave the registers the original's callers read.
 int drone_main_entry(gsp_t *c)
 {
-    run(c, c->r[A13]);
+    run(c, c->r[A13], 0);
     return c->stop ? 1 : returns(c);
 }
 int seek_entry(gsp_t *c)
@@ -1134,7 +1124,7 @@ int calcskill_entry(gsp_t *c)
 
 }  // namespace
 
-bool advance_drone_tick(gsp_t *c, uint32_t fighter) { return run(c, fighter); }
+bool advance_drone_tick(gsp_t *c, uint32_t fighter, DroneDepth depth) { return run(c, fighter, depth); }
 
 bool calculate_drone_skill(gsp_t *c, uint32_t fighter, DroneDepth depth)
 {
@@ -1214,28 +1204,28 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
     resume.approach_again = s("DRONE::__blk547.lp.resume");
     resume.approach_exit = s("DRONE::__blk547.x.resume");
     const ScriptCode bindings[] = {
-        {s("DRONE::__blk389.yok.code"), drone_yok, nullptr, tick_code_entry<drone_yok>, "#yok"},
-        {s("DRONE::__blk389.bam.code"), drone_bam, nullptr, tick_code_entry<drone_bam>, "#bam"},
-        {s("DRONE::__blk389.dnk2.code"), drone_doink, nullptr, tick_code_entry<drone_doink>, "#dnk2"},
-        {s("DRONE::__blk389.run.code"), drone_run_charge, nullptr, tick_code_entry<drone_run_charge>, "#run"},
-        {s("DRONE::drn_combo.code"), drone_combo, nullptr, tick_code_entry<drone_combo>, "drn_combo"},
-        {s("DRONE::drn_seek.code"), drone_seek, nullptr, tick_code_entry<drone_seek>, "drn_seek"},
-        {s("DRONE::drn_seekclose.code"), drone_seek_close, nullptr, tick_code_entry<drone_seek_close>, "drn_seekclose"},
-        {s("DRONE::drn_retreat.code"), drone_retreat, nullptr, tick_code_entry<drone_retreat>, "drn_retreat"},
-        {s("DRONE::__blk465.lp.code"), drone_retreat_stop, nullptr, tick_code_entry<drone_retreat_stop>, "drn_retreat 2"},
-        {s("DRONE::drn_run.code"), drone_drn_run, nullptr, tick_code_entry<drone_drn_run>, "drn_run"},
-        {s("DRONE::drn_oprun.code"), drone_oprun, nullptr, tick_code_entry<drone_oprun>, "drn_oprun"},
-        {s("DRONE::drn_roll.code"), drone_roll, nullptr, tick_code_entry<drone_roll>, "drn_roll"},
-        {s("DRONE::__blk496.lp.code"), drone_roll_strt, nullptr, tick_code_entry<drone_roll_strt>, "drn_roll 2"},
-        {s("DRONE::drn_climbtb.code"), drone_climbtb, nullptr, tick_code_entry<drone_climbtb>, "drn_climbtb"},
-        {s("DRONE::drn_ontb.code"), drone_ontb, nullptr, tick_code_entry<drone_ontb>, "drn_ontb"},
-        {s("DRONE::drn_inair.code"), drone_inair, nullptr, tick_code_entry<drone_inair>, "drn_inair"},
-        {s("DRONE::drn_opinair.code"), drone_opinair, nullptr, tick_code_entry<drone_opinair>, "drn_opinair"},
-        {s("DRONE::__blk524.lp.code"), drone_opinair_close, nullptr, tick_code_entry<drone_opinair_close>, "drn_opinair 2"},
-        {s("DRONE::drn_enterring.code"), drone_enterring, nullptr, tick_code_entry<drone_enterring>, "drn_enterring"},
-        {s("DRONE::drn_taunt.code"), drone_taunt, nullptr, tick_code_entry<drone_taunt>, "drn_taunt"},
-        {s("DRONE::drn_oppdead.code"), drone_oppdead, nullptr, tick_code_entry<drone_oppdead>, "drn_oppdead"},
-        {s("DRONE::__blk547.lp.code"), drone_oppdead_close, nullptr, tick_code_entry<drone_oppdead_close>, "drn_oppdead 2"},    };
+        {s("DRONE::__blk389.yok.code"), drone_yok, tick_code_entry<drone_yok>, "#yok"},
+        {s("DRONE::__blk389.bam.code"), drone_bam, tick_code_entry<drone_bam>, "#bam"},
+        {s("DRONE::__blk389.dnk2.code"), drone_doink, tick_code_entry<drone_doink>, "#dnk2"},
+        {s("DRONE::__blk389.run.code"), drone_run_charge, tick_code_entry<drone_run_charge>, "#run"},
+        {s("DRONE::drn_combo.code"), drone_combo, tick_code_entry<drone_combo>, "drn_combo"},
+        {s("DRONE::drn_seek.code"), drone_seek, tick_code_entry<drone_seek>, "drn_seek"},
+        {s("DRONE::drn_seekclose.code"), drone_seek_close, tick_code_entry<drone_seek_close>, "drn_seekclose"},
+        {s("DRONE::drn_retreat.code"), drone_retreat, tick_code_entry<drone_retreat>, "drn_retreat"},
+        {s("DRONE::__blk465.lp.code"), drone_retreat_stop, tick_code_entry<drone_retreat_stop>, "drn_retreat 2"},
+        {s("DRONE::drn_run.code"), drone_drn_run, tick_code_entry<drone_drn_run>, "drn_run"},
+        {s("DRONE::drn_oprun.code"), drone_oprun, tick_code_entry<drone_oprun>, "drn_oprun"},
+        {s("DRONE::drn_roll.code"), drone_roll, tick_code_entry<drone_roll>, "drn_roll"},
+        {s("DRONE::__blk496.lp.code"), drone_roll_strt, tick_code_entry<drone_roll_strt>, "drn_roll 2"},
+        {s("DRONE::drn_climbtb.code"), drone_climbtb, tick_code_entry<drone_climbtb>, "drn_climbtb"},
+        {s("DRONE::drn_ontb.code"), drone_ontb, tick_code_entry<drone_ontb>, "drn_ontb"},
+        {s("DRONE::drn_inair.code"), drone_inair, tick_code_entry<drone_inair>, "drn_inair"},
+        {s("DRONE::drn_opinair.code"), drone_opinair, tick_code_entry<drone_opinair>, "drn_opinair"},
+        {s("DRONE::__blk524.lp.code"), drone_opinair_close, tick_code_entry<drone_opinair_close>, "drn_opinair 2"},
+        {s("DRONE::drn_enterring.code"), drone_enterring, tick_code_entry<drone_enterring>, "drn_enterring"},
+        {s("DRONE::drn_taunt.code"), drone_taunt, tick_code_entry<drone_taunt>, "drn_taunt"},
+        {s("DRONE::drn_oppdead.code"), drone_oppdead, tick_code_entry<drone_oppdead>, "drn_oppdead"},
+        {s("DRONE::__blk547.lp.code"), drone_oppdead_close, tick_code_entry<drone_oppdead_close>, "drn_oppdead 2"},    };
     static_assert(std::size(bindings) == std::tuple_size_v<decltype(script_code)>);
     std::copy(std::begin(bindings), std::end(bindings), script_code.begin());
     if (!error.empty()) return false;
@@ -1253,8 +1243,8 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
                                          std::tuple{H.calcskill, &calcskill_entry, "drone_calcskill (C++)"},
                                          std::tuple{S2.rnd, &leaf<rnd_leaf>, "rnd (DRONE, C++)"},
                                          std::tuple{S2.rndrng0, &leaf<rndrng0_leaf>, "rndrng0 (DRONE, C++)"},
-                                         std::tuple{S2.chrg, &leaf<chrg>, "drone_chrg (C++)"},
-                                         std::tuple{S2.chkrun, &leaf<chkrun>, "drone_chkrun (C++)"}})
+                                         std::tuple{S2.chrg, &tick_leaf_entry<chrg>, "drone_chrg (C++)"},
+                                         std::tuple{S2.chkrun, &tick_leaf_entry<chkrun>, "drone_chkrun (C++)"}})
         if (!gsp_native_register(addr, 1, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;

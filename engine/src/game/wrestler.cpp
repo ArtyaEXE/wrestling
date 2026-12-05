@@ -610,7 +610,7 @@ int before_sleep(gsp_t *c)
     update_positions(c);
     if ((c->r[A0] = fighter_word(c, c->r[A13], FighterWord::control_type)) != 0 && !(((c->r[A14] = field(c, P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1)) {
         hit(p_drone);
-        if (!call_cpp<advance_drone_tick>(c, {}, 1, c->r[A13])) return 1;
+        if (!advance_drone_tick(c, c->r[A13], 1)) return 1;  // the game calls it without the return word
     }
     const bool kod = (field(c, P::STATUS_FLAGS) >> P::B_KOD) & 1;
     if (kod) hit(p_kod);

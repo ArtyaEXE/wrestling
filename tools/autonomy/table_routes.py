@@ -73,7 +73,8 @@ ROUTES = {
         'the simple particle frame path delegates extended scripts to the same switch'),
     ('dcssound', 'tune_commands'): Route(
         names('tc_', 'send setpri endtune sleep send2'), ('game/sound_tick.cpp',), 'run_tune',
-        'all five linked tune commands select C++ handlers'),
+        'the five tune opcodes select C++ handlers with the original entries erased in the sound tick bench. '
+        'Legacy field widths and out-of-table dispatch remain visible in the C++ audit'),
     ('crowd', '__blk5#cani_commands'): Route(
         names('__blk5#_', 'goto rndwait END_ANIM CODE RANDOM_REPEAT SHOULD_WE_WE_REPEAT'),
         ('game/crowd_tracks.cpp',), 'advance_crowd_track',
@@ -109,7 +110,7 @@ REVIEWED_SOURCES = {
     'game/walk.cpp': '75ecc5cdc896e530ca441496e4dfa28840eae51a17d9330a0350d55ebec24684',
     'game/cabinet_input.cpp': 'a81316f14ab7baf2ff0067919be2cb8798b5714bee53332f382b8d1e97396c36',
     'game/particle_animation.cpp': 'ea9e646f27308eb1c83b7f60d01a49fe6fcc4f1920afdddd1a227cc84132765a',
-    'game/sound_tick.cpp': '74f55c9e28221036fbf2871e9f42ae677c814f4ed950c61cbc1e71b3c9795958',
+    'game/sound_tick.cpp': '74ba8521adec91418a43d2a5f6a9e562f74d77ef19e33173e19e4bd0d832cca3',
     'game/crowd_tracks.cpp': '2245658aa05f0e01462f272e46cc8ac3604d275ee9e77240d9f191927e30111b',
 }
 

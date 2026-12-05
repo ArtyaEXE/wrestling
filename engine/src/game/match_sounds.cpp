@@ -39,9 +39,10 @@ bool endless_voice(gsp_t *c, uint32_t process, uint32_t clips)
 {
     if (!call_cpp<stop_endless_sound>(c)) return false;
     const auto wrestler = rd_word(c, process + eq::plyr::WRESTLERNUM);
-    if (!call_cpp<play_sound_effect>(c, {{A0, rd_word(c, clips + wrestler * 16)}})) return false;
-    c->r[A14] = gsp_srl(c, c->r[A14], 16);
-    wr_word(c, attacks.endless, c->r[A14]);
+    SoundEffectPlayback playback;
+    if (!call_sound_effect(c, rd_word(c, clips + wrestler * 16), playback)) return false;
+    c->r[A14] = gsp_srl(c, (playback.channel << 16) | playback.duration, 16);
+    wr_word(c, attacks.endless, playback.channel);
     return true;
 }
 
@@ -82,11 +83,13 @@ int pin_prompt(gsp_t *c)
 {
     auto &r = c->r;
     r[A1] = sounds.pin_clips + draw_zero_to(c, 3) * 16;
-    r[A0] = rd_word(c, r[A1]);
-    if (r[A9] == r[A0]) r[A0] = rd_word(c, r[A1] + 16);
-    r[A9] = r[A0];
-    if (!call_cpp<play_sound_effect>(c)) return 1;
-    return sleep(c, sounds.sleep, (r[A14] & 0xffffu) - 20, sounds.pin_wake);
+    auto clip = rd_word(c, r[A1]);
+    if (r[A9] == clip) clip = rd_word(c, r[A1] + 16);
+    r[A9] = clip;
+    SoundEffectPlayback playback;
+    if (!call_sound_effect(c, clip, playback)) return 1;
+    const auto delay = gsp_sub(c, playback.duration, 20, 0);
+    return sleep(c, sounds.sleep, delay, sounds.pin_wake);
 }
 
 template<bool (*Play)(gsp_t *)>
@@ -103,8 +106,9 @@ bool hit_effect(gsp_t *c)
 bool bone_break(gsp_t *c)
 {
     const auto clip = rd_word(c, attacks.bone_clips + 16 * draw_zero_to(c, 2));
-    if (!call_cpp<play_sound_effect>(c, {{A0, clip}})) return false;
-    if (c->c && !create(c, 0, attacks.heard_proc)) return false;
+    SoundEffectPlayback playback;
+    if (!call_sound_effect(c, clip, playback)) return false;
+    if (playback.accepted && !create(c, 0, attacks.heard_proc)) return false;
     return true;
 }
 

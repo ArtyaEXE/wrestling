@@ -2,6 +2,7 @@
 #include "game/sound_effects.h"
 #include "game/announcer_voice.h"
 #include "game/sound_catalog.h"
+#include "game/sound_channels.h"
 #include "game/sound_port.h"
 #include <algorithm>
 #include <array>
@@ -11,11 +12,10 @@ namespace wwf::game {
 namespace {
 struct Speaker { uint32_t channel, duration; };
 struct SpeakerState { Speaker speaker; uint32_t remaining; };
-struct Track { uint32_t priority, duration; };
 struct {
     uint32_t legacy_catalog;
     Speaker vince, randy, howard;
-    std::array<Track, 4> tracks;
+    SoundChannels tracks;
 } voices;
 native::Probe vince_line("WHO_IS_IT: Vince"), randy_line("WHO_IS_IT: Randy or Jerry"), howard_line("WHO_IS_IT: Howard"),
     outside("WHO_IS_IT: not an announcer clip"), cut("announcer_sound: cuts his own call off"),
@@ -62,7 +62,7 @@ std::optional<SpeakerState> active_speaker(gsp_t *c, uint32_t clip)
     return SpeakerState{*speaker, remaining};
 }
 
-bool replace_voice(gsp_t *c, uint32_t clip, Speaker speaker)
+bool replace_voice(gsp_t *c, uint32_t clip, Speaker speaker, uint32_t &queue_ticks)
 {
     auto &r = c->r;
     const auto [settings, first_channel] = read_sound_command(c, clip);
@@ -75,7 +75,8 @@ bool replace_voice(gsp_t *c, uint32_t clip, Speaker speaker)
     if (track < 1 || track > voices.tracks.size()) {
         native::hit(bad_track);
         gsp_sub(c, track - 3, 1, 0); // Last of the four channel comparisons.
-        r[A0] = ~0u;
+        queue_ticks = ~0u;
+        r[A0] = queue_ticks;
         set_result_flags(c, r[A0]);
         return true;
     }
@@ -85,57 +86,65 @@ bool replace_voice(gsp_t *c, uint32_t clip, Speaker speaker)
     gsp_st(c, target.priority, 0, priority);
     gsp_st(c, target.duration, 0, duration);
     gsp_st(c, speaker.duration, 0, duration);
-    r[A0] = duration;
+    queue_ticks = duration;
+    r[A0] = queue_ticks;
     r[A5] = command;
     c->c = 0; // The channel comparison ended on equality.
     set_result_flags(c, r[A5]);
     return call_sound_word(c, command);
 }
-}
 
-bool identify_announcer(gsp_t *c)
-{
-    active_speaker(c, sound_data::command_index(c->r[A0]));
-    return true;
-}
-
-bool play_announcer_voice(gsp_t *c)
+bool play_announcer_voice(gsp_t *c, uint32_t request, uint32_t *queue_ticks)
 {
     auto &r = c->r;
     const std::array<uint32_t, 5> saved{r[A1], r[A2], r[A3], r[A4], r[A5]};
-    const auto clip = sound_data::command_index(r[A0]);
+    const auto clip = sound_data::command_index(request);
     const auto speaker = active_speaker(c, clip);
+    uint32_t ticks = ~0u;
     if (!speaker) {
-        r[A0] = ~0u;
-        set_result_flags(c, r[A0]);
+        r[A0] = ticks;
+        set_result_flags(c, ticks);
     } else {
         const auto saved_bits = static_cast<uint32_t>(saved.size()) * 32;
         r[SP] -= saved_bits;
         if (speaker->remaining) {
-            if (!replace_voice(c, clip, speaker->speaker)) return false;
+            if (!replace_voice(c, clip, speaker->speaker, ticks)) return false;
         } else {
             native::hit(fresh);
-            if (!call_cpp<play_sound_effect>(c)) return false;
-            const auto result = r[A14];
-            gsp_st(c, speaker->speaker.duration, 0, result);
-            set_result_flags(c, result);
-            r[A0] = result & 0xffu;
-            r[A14] = gsp_sra(c, result, 16);
-            gsp_st(c, speaker->speaker.channel, 0, r[A14]);
+            SoundEffectPlayback playback;
+            if (!call_sound_effect(c, request, playback)) return false;
+            const auto packed = (playback.channel << 16) | playback.duration;
+            gsp_st(c, speaker->speaker.duration, 0, packed);
+            set_result_flags(c, packed);
+            ticks = playback.duration;
+            r[A0] = ticks;
+            r[A14] = gsp_sra(c, packed, 16);
+            gsp_st(c, speaker->speaker.channel, 0, playback.channel);
         }
         r[SP] += saved_bits;
     }
     std::copy(saved.begin(), saved.end(), r + A1);
+    if (queue_ticks) *queue_ticks = ticks;
     return true;
+}
+}
+
+bool announcer_available(gsp_t *c, uint32_t request)
+{
+    const auto speaker = active_speaker(c, sound_data::command_index(request));
+    return !speaker || speaker->remaining == 0;
+}
+
+bool call_announcer_voice(gsp_t *c, uint32_t request, uint32_t &queue_ticks)
+{
+    return call_cpp<play_announcer_voice>(c, {{A0, request}}, 1, request, &queue_ticks);
 }
 
 void bind_announcer_voice(const Symbols &s)
 {
     bind_sound_effects(s);
     voices = {s("triple_sndtab"), {s("vincechan"), s("vincedur")},
-              {s("randychan"), s("randydur")}, {s("howardchan"), s("howarddur")},
-              {{{s("chan1pri"), s("chan1dur")}, {s("chan2pri"), s("chan2dur")},
-                {s("chan3pri"), s("chan3dur")}, {s("chan4pri"), s("chan4dur")}}}};
+              {s("randychan"), s("randydur")}, {s("howardchan"), s("howarddur")}, bind_sound_channels(s)};
 }
 
 bool register_announcer_voice(const SymbolLookup &sym, std::string &error)
@@ -144,8 +153,8 @@ bool register_announcer_voice(const SymbolLookup &sym, std::string &error)
     bind_announcer_voice(s);
     const auto identify = s("WHO_IS_IT"), play = s("announcer_sound");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(identify, [](gsp_t *c) { identify_announcer(c); return returns(c); }, "WHO_IS_IT") ||
-        !gsp_native_register_entry(play, [](gsp_t *c) { return play_announcer_voice(c) ? returns(c) : 1; }, "announcer_sound")) {
+    if (!gsp_native_register_entry(identify, [](gsp_t *c) { announcer_available(c, c->r[A0]); return returns(c); }, "WHO_IS_IT") ||
+        !gsp_native_register_entry(play, [](gsp_t *c) { return play_announcer_voice(c, c->r[A0], nullptr) ? returns(c) : 1; }, "announcer_sound")) {
         error = "cannot register announcer voice routines";
         return false;
     }

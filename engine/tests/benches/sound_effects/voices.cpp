@@ -10,6 +10,9 @@ int check_voices()
     machine::Machine reference, native;
     std::string error;
     if (!reference.init("../../xlat", error) || !native.init("../../xlat", error)) return 2;
+    const auto table = native.symbol("WHICH_CHANNEL");
+    if (!sound_bench::erase_sound_catalog(native) || !sound_bench::erase_sound_table(native, table, table + 4 * 128))
+        return 2;
     unsigned cases = 0, writes = 0;
     for (const auto entry : {"DO_CHOKE", "DO_OTHERNONO", "DO_NONO", "MAKE_HIM_SCREAM", "DO_SCREAM"}) {
         for (unsigned fighter = 0; fighter < 9; ++fighter) for (unsigned channel : {0u, 3u}) {
@@ -47,5 +50,35 @@ int check_voices()
         }
     }
     std::printf("%u wrestler voice cases matched, including %u sound-board writes\n", cases, writes);
-    return writes ? 0 : 2;
+    if (!writes) return 2;
+    for (auto seed : {0u, 1u, 0x55555555u, 0xffffffffu}) for (bool muted : {false, true}) {
+        sound_bench::Output output[2];
+        for (auto *m : {&reference, &native}) {
+            if (!m->load_state("ladder.state")) return 2;
+            gsp_native_clear();
+            gsp_ram = m->ram.data();
+            auto sym = [&](const char *name) { return m->symbol(name); };
+            auto &c = m->cpu;
+            gsp_set_st(&c, 0x30);
+            c.r[SP] = eq::sys::STCKST;
+            c.r[A9] = 0xd3;
+            c.r[A11] = 2;
+            sound_bench::prepare(*m);
+            wr_word(&c, sym("SOUNDSUP"), muted);
+            wr_long(&c, sym("RAND"), seed);
+            output[m == &native].attach(*m);
+            if (m == &native && !register_announcer_queue(sym, error)) return 2;
+            const auto wake = sym("DCSSOUND::NO_NEED_TO_DO_NEXT_ONE.wake"), sleep = sym("PRCSLP");
+            if (!wake || !sleep || !gsp_run_until(&c, wake, sleep)) return 2;
+            if (rd_long(&c, c.r[SP]) != wake || c.r[A11] != 1 ||
+                output[m == &native].writes.size() != (muted ? 0u : 2u)) return 1;
+        }
+        if (output[0].writes != output[1].writes || !machine_comparison::same(reference, native)) {
+            std::fprintf(stderr, "pin prompt seed %08x muted %d wait %u/%u status %08x/%08x\n", seed, muted,
+                         reference.cpu.r[A0], native.cpu.r[A0], gsp_get_st(&reference.cpu), gsp_get_st(&native.cpu));
+            return 1;
+        }
+    }
+    std::puts("Eight pin prompt wakes matched the next wait with both live and muted audio");
+    return 0;
 }

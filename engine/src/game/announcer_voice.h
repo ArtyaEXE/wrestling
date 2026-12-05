@@ -3,7 +3,7 @@
 
 namespace wwf::game {
 void bind_announcer_voice(const Symbols &s);
-bool identify_announcer(gsp_t *c);
-bool play_announcer_voice(gsp_t *c);
+bool announcer_available(gsp_t *c, uint32_t request);
+bool call_announcer_voice(gsp_t *c, uint32_t request, uint32_t &queue_ticks);
 bool register_announcer_voice(const SymbolLookup &sym, std::string &error);
 }

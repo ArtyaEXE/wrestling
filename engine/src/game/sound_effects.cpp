@@ -4,6 +4,7 @@
 #include "game/lockup.h"
 #include "game/move_sound_data.h"
 #include "game/sound_catalog.h"
+#include "game/sound_channels.h"
 #include "game/sound_port.h"
 #include "xlat/eq.h"
 #include <algorithm>
@@ -11,10 +12,9 @@
 
 namespace wwf::game {
 namespace {
-struct Track { uint32_t priority, duration, sound, entry; };
 struct {
     uint32_t suppressed, legacy_catalog, defaults, wrestlers, after_trap;
-    std::array<Track, 4> tracks;
+    SoundChannels tracks;
     LockupHandlers lockup;
 } effects;
 native::Probe trapped("triple_sound: diagnostic trap 29"), muted("triple_sound: sounds off"),
@@ -50,7 +50,7 @@ unsigned choose_track(gsp_t *c, uint32_t requested_priority)
         }
     }
     r[A5] = lowest_priority;
-    r[A6] = effects.tracks[lowest].entry;
+    r[A6] = effects.tracks[lowest].allocation_entry;
     gsp_sub(c, requested_priority, lowest_priority, 0);
     if (c->n ^ c->v) {
         native::hit(outranked);
@@ -60,12 +60,17 @@ unsigned choose_track(gsp_t *c, uint32_t requested_priority)
     return lowest;
 }
 
-bool allocate_effect(gsp_t *c, bool &accepted)
+struct EffectAllocation {
+    uint32_t channel = 0, duration = 0;
+    bool accepted = true;
+};
+
+bool allocate_effect(gsp_t *c, uint32_t request, EffectAllocation &allocation)
 {
     auto &r = c->r;
-    set_result_flags(c, r[A0]);
-    if (c->n) { native::hit(invalid); return true; }
-    const auto clip = sound_data::command_index(r[A0]);
+    set_result_flags(c, request);
+    if (static_cast<int32_t>(request) < 0) { native::hit(invalid); return true; }
+    const auto clip = sound_data::command_index(request);
     const auto catalog_end = effects.legacy_catalog + sound_data::kCommandCount * 32;
     gsp_sub(c, effects.legacy_catalog + clip * 32, catalog_end, 0);
     if (clip >= sound_data::kCommandCount) { native::hit(invalid); return true; }
@@ -81,7 +86,7 @@ bool allocate_effect(gsp_t *c, bool &accepted)
     set_result_flags(c, first_channel);
     if (!first_channel) { native::hit(silent); return true; }
     const auto index = choose_track(c, priority);
-    if (index == effects.tracks.size()) { accepted = false; return true; }
+    if (index == effects.tracks.size()) { allocation.accepted = false; return true; }
 
     native::hit(selected[index]);
     const auto &track = effects.tracks[index];
@@ -89,10 +94,12 @@ bool allocate_effect(gsp_t *c, bool &accepted)
     gsp_st(c, track.duration, 0, duration);
     const auto command = index ? gsp_add(c, first_channel, index, 0) : first_channel;
     gsp_st(c, track.sound, 0, command);
-    r[A2] = (index + 1) << 16;
+    const auto channel = index + 1;
+    r[A2] = channel << 16;
     set_result_flags(c, r[A2]);
     if (!call_sound_word(c, command)) return false;
-    r[A14] = (r[A2] & 0xffff0000u) | (r[A4] & 0xffffu);
+    allocation = {channel, duration};
+    r[A14] = (channel << 16) | duration;
     set_result_flags(c, r[A14]);
     return true;
 }
@@ -103,9 +110,11 @@ constexpr auto bell_interval = eq::display::TSEC / 3;
 
 int start_bell(gsp_t *c)
 {
-    if (!call_cpp<play_sound_effect>(c, {{A0, bell_sound}})) return 1;
-    c->r[A14] = gsp_sra(c, c->r[A14], 16);
-    wr_word(c, c->r[A13] + eq::mproc::PDATA, c->r[A14]);
+    SoundEffectPlayback playback;
+    if (!call_sound_effect(c, bell_sound, playback)) return 1;
+    c->r[A14] = playback.channel;
+    c->c = 0; // SRA of the packed compatibility result shifts a zero out of bit 15.
+    wr_word(c, c->r[A13] + eq::mproc::PDATA, playback.channel);
     set_result_flags(c, bell_interval);
     return sleep(c, bell.sleep, bell_interval, bell.second);
 }
@@ -150,7 +159,8 @@ template<bool Last> int repeat_bell(gsp_t *c)
     return sleep(c, bell.sleep, bell_interval, bell.third);
 }
 
-bool play_effect(gsp_t *c, uint32_t diagnostic, LeapHeight *leap_height = nullptr)
+bool play_effect(gsp_t *c, uint32_t request, uint32_t diagnostic, LeapHeight *leap_height = nullptr,
+                 SoundEffectPlayback *playback = nullptr)
 {
     auto &r = c->r;
     if (!gsp_sub(c, diagnostic, 0x211, 0)) {
@@ -159,29 +169,37 @@ bool play_effect(gsp_t *c, uint32_t diagnostic, LeapHeight *leap_height = nullpt
             // A guest handler may inspect or change A3 before the next sound.
             if (leap_height) publish_leap_height(c, *leap_height);
             if (!run_legacy_lockup(c, effects.after_trap)) return false;
+            request = r[A0];
         }
     }
     // B3 is the original's visible sound-disable word.
     r[B0 + 3] = rd_word(c, effects.suppressed);
     set_result_flags(c, r[B0 + 3]);
-    bool accepted = false;
+    EffectAllocation allocation;
     if (r[B0 + 3]) {
         native::hit(muted);
+        allocation.accepted = false;
     } else {
-        accepted = true;
         r[A14] = 0;
         constexpr uint32_t register_count = A6 - A0 + 1;
         std::array<uint32_t, register_count> saved;
         std::copy_n(r + A0, saved.size(), saved.begin());
         // SNDSND still runs at the original depth visible to the sound-board interface.
         r[SP] -= register_count * 32;
-        if (!allocate_effect(c, accepted)) return false;
+        if (!allocate_effect(c, request, allocation)) return false;
         r[SP] += register_count * 32;
         std::copy(saved.begin(), saved.end(), r + A0);
     }
-    if (!accepted) { r[A14] = 0; c->z = 1; }
-    c->c = accepted;
+    if (!allocation.accepted) { r[A14] = 0; c->z = 1; }
+    c->c = allocation.accepted;
+    // The legacy queue sleeps for the request ID when it consumes an effect entry.
+    if (playback) *playback = {allocation.channel, allocation.duration, request, allocation.accepted};
     return true;
+}
+
+bool play_effect_for_caller(gsp_t *c, uint32_t request, SoundEffectPlayback *playback)
+{
+    return play_effect(c, request, c->r[A3], nullptr, playback);
 }
 
 uint32_t sound_field(gsp_t *c, uint32_t value)
@@ -220,7 +238,7 @@ bool play_table_effect(gsp_t *c, uint32_t sound, LeapHeight *leap_height)
     c->r[A0] = resolve_table_sound(c, sound);
     if (!leap_height || !leap_height->valid) return play_sound_effect(c);
     native::hit(projected_sound);
-    return play_effect(c, leap_height->value, leap_height);
+    return play_effect(c, c->r[A0], leap_height->value, leap_height);
 }
 
 } // namespace
@@ -248,7 +266,12 @@ bool play_block_woosh(gsp_t *c)
     return call_cpp<play_sound_effect>(c);
 }
 
-bool play_sound_effect(gsp_t *c) { return play_effect(c, c->r[A3]); }
+bool play_sound_effect(gsp_t *c) { return play_effect(c, c->r[A0], c->r[A3]); }
+
+bool call_sound_effect(gsp_t *c, uint32_t clip, SoundEffectPlayback &playback)
+{
+    return call_cpp<play_effect_for_caller>(c, {{A0, clip}}, 1, clip, &playback);
+}
 
 bool play_fixed_sound(gsp_t *c, uint32_t sound, unsigned saved_slots)
 {
@@ -262,7 +285,7 @@ bool play_fixed_sound(gsp_t *c, uint32_t sound, unsigned saved_slots)
     } else {
         const Frame frame(c);
         c->r[A0] = sound;
-        ok = play_effect(c, diagnostic);
+        ok = play_effect(c, sound, diagnostic);
     }
     c->r[SP] += offset;
     return ok;
@@ -276,14 +299,14 @@ bool play_sound_from_input_task(gsp_t *c, uint32_t sound)
         return call_cpp<play_sound_effect>(c, {{A0, sound}});
     }
     c->r[A0] = sound;
-    return play_effect(c, 0);
+    return play_effect(c, sound, 0);
 }
 
 bool play_task_sound(gsp_t *c, uint32_t sound)
 {
     const Frame frame(c);
     c->r[A0] = sound;
-    return play_effect(c, 0);
+    return play_effect(c, sound, 0);
 }
 
 bool play_table_sound(gsp_t *c)
@@ -374,11 +397,11 @@ bool stop_sound_channels(gsp_t *c)
 {
     c->r[A0] = 0;
     c->z = 1;
-    unsigned command = 994;
+    unsigned channel = 1;
     for (const auto &track : effects.tracks) {
         wr_word(c, track.duration, 0);
         wr_word(c, track.priority, 0);
-        if (!call_sound_word(c, command++)) return false;
+        if (!call_sound_word(c, stop_channel_command(channel++))) return false;
     }
     return true;
 }
@@ -389,10 +412,7 @@ void bind_sound_effects(const Symbols &s)
     bind_random(s);
     effects = {s("SOUNDSUP"), s("triple_sndtab"),
                s("DEFAULT_SOUND_TABLE"), s("MASTER_SOUND_TABLE"), s("__blk261#okx"),
-               {{{s("chan1pri"), s("chan1dur"), s("chan1snd"), s("tsnd1")},
-                 {s("chan2pri"), s("chan2dur"), s("chan2snd"), s("tsnd2")},
-                 {s("chan3pri"), s("chan3dur"), s("chan3snd"), s("tsnd3")},
-                 {s("chan4pri"), s("chan4dur"), s("chan4snd"), s("tsnd4")}}}, bind_lockup(s)};
+               bind_sound_channels(s), bind_lockup(s)};
 }
 
 bool register_sound_effects(const SymbolLookup &sym, std::string &error)

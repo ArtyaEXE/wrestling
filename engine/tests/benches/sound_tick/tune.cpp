@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "../sound_writes.h"
 #include "game/sound_tick.h"
 #include "xlat/eq.h"
 #include <array>
@@ -54,6 +55,8 @@ int check_tune()
     machine::Machine a, b;
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    const auto table = b.symbol("tune_commands");
+    if (!sound_bench::erase_sound_table(b, table, table + 5 * 32)) return 2;
     unsigned cases = 0, writes = 0, ticks = 0;
     for (unsigned kind = 0; kind < 8; ++kind) for (unsigned variant = 0; variant < 32; ++variant)
         for (bool direct : {false, true}) {

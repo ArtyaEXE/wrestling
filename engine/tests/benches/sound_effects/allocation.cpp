@@ -14,7 +14,11 @@ using namespace game;
 using Priorities = std::array<uint32_t, 4>;
 using Event = std::array<uint32_t, 11>;
 constexpr const char *channel_priorities[] = {"chan1pri", "chan2pri", "chan3pri", "chan4pri"};
-struct Events { std::vector<Event> writes; std::vector<std::array<uint32_t, 4>> errors; };
+struct Events {
+    std::vector<Event> writes;
+    std::vector<std::array<uint32_t, 4>> errors;
+    bool replace_request = false;
+};
 Events *observed;
 
 void sound(void *user, int byte)
@@ -28,6 +32,7 @@ int diagnostic(gsp_t *c)
 {
     // BADTRAP saved two registers and called ERRORLOG after the trap stacked the interrupted PC and status.
     observed->errors.push_back({c->r[A1], c->r[A2], c->r[SP], rd_long(c, c->r[SP] + 128)});
+    if (observed->replace_request) c->r[A0] = 2;
     return 0;
 }
 
@@ -209,10 +214,11 @@ int check_allocation()
     }
     if (!playable) return 2;
     const uint32_t priority = gsp_rd(&a.cpu, table + 32 * playable, 16) >> 8;
-    unsigned cases = 0, writes = 0, diagnostics = 0, sound_stack_checks = 0;
+    unsigned cases = 0, writes = 0, diagnostics = 0, sound_stack_checks = 0, result_checks = 0;
     auto compare = [&](const char *name, uint32_t id, unsigned mode, const Priorities &priorities, unsigned seed,
-                       bool hook = true) {
+                       bool hook = true, bool explicit_result = false) {
         Events events[2];
+        SoundEffectPlayback result{~0u, ~0u, ~0u, false};
         constexpr uint32_t stack_seed = 0x42ea7100;
         for (auto *m : {&a, &b}) {
             auto sym = [&](const char *s) { return m->symbol(s); };
@@ -239,12 +245,17 @@ int check_allocation()
             if (!hook) for (unsigned i = 0; i < 7; ++i)
                 wr_long(&c, eq::sys::STCKST - (i + 2) * 32, stack_seed + i);
             observed = &events[m == &b]; m->user = &c; m->sound_byte = sound;
+            observed->replace_request = explicit_result && (mode & 4);
             if (m == &b && !register_sound_effects(sym, error)) return 2;
             if (hook && !gsp_native_register(sym("ERRORLOG"), 1, diagnostic, "capture trap 29")) return 2;
             const auto entry = sym(name);
             const auto traps = c.traps, dispatches = c.sync_dispatches;
-            if (!call(&c, entry)) return m == &a ? 2 : 1;
-            if (m == &b && !gsp_native_find(entry)->calls) return 2;
+            if (m == &b && explicit_result) {
+                if (!call_sound_effect(&c, id, result)) return 1;
+            } else {
+                if (!call(&c, entry)) return m == &a ? 2 : 1;
+                if (m == &b && !gsp_native_find(entry)->calls) return 2;
+            }
             if (check_sound_stack) {
                 if (gsp_rd(&c, first_saved, c.fs[1]) != 0x4291 || gsp_rd(&c, first_saved - c.fs[1], c.fs[1]) != 0x4273) {
                     std::fprintf(stderr, "wrestler sound wrote a saved register slot, mode %u fighter %u sound %u\n", mode, seed, id);
@@ -264,6 +275,17 @@ int check_allocation()
                     }
                 }
             }
+        }
+        if (explicit_result) {
+            const auto expected = a.cpu.r[A14];
+            if (result.channel != expected >> 16 || result.duration != (expected & 0xffu) ||
+                result.queue_ticks != a.cpu.r[A0] || result.accepted != bool(a.cpu.c)) {
+                std::fprintf(stderr, "sound result id %08x mode %u expected %u/%u/%u/%u, got %u/%u/%u/%u\n", id, mode,
+                             expected >> 16, expected & 0xffu, a.cpu.r[A0], a.cpu.c,
+                             result.channel, result.duration, result.queue_ticks, result.accepted);
+                return 1;
+            }
+            ++result_checks;
         }
         if (!machine_comparison::same(a, b) || events[0].writes != events[1].writes ||
             events[0].errors != events[1].errors || a.cmos != b.cmos ||
@@ -316,7 +338,11 @@ int check_allocation()
             if (int rc = compare(name, playable, mode, {}, 3)) return rc;
     for (unsigned mode = 0; mode < 8; ++mode)
         if (int rc = compare("triple_sound", playable, mode, {}, 0, false)) return rc;
+    for (auto id : {0u, playable, limit}) for (unsigned mode : {1u, 3u, 5u, 7u})
+        for (const auto &priorities : {Priorities{1, 1, 0, 0}, Priorities{255, 255, 255, 255}})
+            if (int rc = compare("triple_sound", id, mode, priorities, 0, true, true)) return rc;
     std::printf("%u effect calls, %u sound board writes and %u diagnostic traps matched\n", cases, writes, diagnostics);
+    std::printf("%u explicit playback results matched, including requests changed by a diagnostic handler\n", result_checks);
     std::printf("%u wrestler sound calls left both saved register slots intact\n", sound_stack_checks);
     return writes && diagnostics && sound_stack_checks ? check_bell(a, b) : 2;
 }

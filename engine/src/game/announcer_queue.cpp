@@ -3,6 +3,7 @@
 #include "game/crowd_tracks.h"
 #include "game/sound_effects.h"
 #include "game/sound_catalog.h"
+#include "game/sound_channels.h"
 #include "game/sound_port.h"
 #include "game/announcer_voice.h"
 #include "game/announcer_queue.h"
@@ -17,7 +18,7 @@ struct {
     uint32_t process, read, write, first, end;
     uint32_t sleep, loop, voice_wake, effect_wake;
 } queue;
-struct { uint32_t number, channels; } endless;
+struct { uint32_t number, legacy_table; SoundChannels channels; } endless;
 struct { uint32_t matchup, squared, versus, names, p1, p2, players, roster; } lineup;
 uint32_t climb_clips, jump_clips;
 // The queue accepts the end index. The player handles it as the end of the catalog.
@@ -64,22 +65,37 @@ uint32_t observed(gsp_t *c, uint32_t value)
 void bind_endless_sound(const Symbols &s)
 {
     bind_sound_port(s);
-    endless = {s("ENDLESS_SOUND"),s("WHICH_CHANNEL")};
+    endless = {s("ENDLESS_SOUND"), s("WHICH_CHANNEL"), bind_sound_channels(s)};
 }
 
 namespace {
+struct EndlessStop { uint32_t priority, duration, command; };
+
+EndlessStop endless_stop(gsp_t *c, uint32_t channel, uint32_t row)
+{
+    if (channel <= endless.channels.size()) {
+        const auto &track = endless.channels[channel - 1];
+        const auto code = stop_channel_command(channel);
+        const auto command = c->fe[0] ? gsp_sext(code, c->fs[0]) : gsp_zext(code, c->fs[0]);
+        return {track.priority, track.duration, command};
+    }
+    return {rd_long(c, row), rd_long(c, row + 32), rd_word(c, row + 64)};
+}
+
 bool clear_endless_channel(gsp_t *c, bool direct)
 {
-    c->r[A0] = observed(c, rd_word(c, endless.number));
-    if (c->r[A0]) {
+    const auto channel = observed(c, rd_word(c, endless.number));
+    c->r[A0] = channel;
+    if (channel) {
         native::hit(stopped);
-        c->r[A14] = gsp_add(c, endless.channels, (c->r[A0] - 1) * 128, 0);
+        const auto row = gsp_add(c, endless.legacy_table, (channel - 1) * 128, 0);
+        const auto target = endless_stop(c, channel, row);
         c->r[A1] = 0;
-        wr_long(c, rd_long(c, c->r[A14]), 0);
-        c->r[A0] = rd_long(c, c->r[A14] + 32);
-        wr_long(c, c->r[A0], 0);
-        c->r[A14] += 64;
-        const auto command = observed(c, rd_word(c, c->r[A14]));
+        wr_long(c, target.priority, 0);
+        c->r[A0] = target.duration;
+        wr_long(c, target.duration, 0);
+        c->r[A14] = row + 64;
+        const auto command = observed(c, target.command);
         if (!(direct ? send_sound_word(c, command) : call_sound_word(c, command))) return false;
         c->r[A3] = 0;
         c->z = 1;
@@ -93,9 +109,15 @@ bool clear_endless_channel(gsp_t *c, bool direct)
 
 bool stop_endless_sound(gsp_t *c)
 {
-    for (auto reg : {A0, A1, A3, A14}) gsp_push(c, c->r[reg]);
+    auto &r = c->r;
+    const auto a0 = r[A0], a1 = r[A1], a3 = r[A3], a14 = r[A14];
+    r[SP] -= 4 * 32;
     if (!clear_endless_channel(c, false)) return false;
-    for (auto reg : {A14, A3, A1, A0}) c->r[reg] = gsp_pop(c);
+    r[SP] += 4 * 32;
+    r[A0] = a0;
+    r[A1] = a1;
+    r[A3] = a3;
+    r[A14] = a14;
     return true;
 }
 
@@ -123,11 +145,11 @@ bool stop_move_sound(gsp_t *c)
         return true;
     }
     native::hit(stopped);
-    const auto channel = endless.channels + (active_channel - 1) * 128;
-    wr_long(c, rd_long(c, channel), 0);
-    wr_long(c, rd_long(c, channel + 32), 0);
+    const auto target = endless_stop(c, active_channel, endless.legacy_table + (active_channel - 1) * 128);
+    wr_long(c, target.priority, 0);
+    wr_long(c, target.duration, 0);
     const auto saved_a3 = c->r[A3];
-    if (!send_sound_word(c, rd_word(c, channel + 64))) return false;
+    if (!send_sound_word(c, target.command)) return false;
     c->r[A3] = saved_a3;
     wr_word(c, endless.number, 0);
     return true;
@@ -183,29 +205,39 @@ int poll_next_tick(gsp_t *c)
 
 int announce(gsp_t *c)
 {
-    c->r[A1] = rd_long(c, queue.write);
-    c->r[A2] = rd_long(c, queue.read);
-    if (!gsp_sub(c, c->r[A2], c->r[A1], 0)) {
+    const auto tail = rd_long(c, queue.write), head = rd_long(c, queue.read);
+    c->r[A1] = tail;
+    c->r[A2] = head;
+    if (!gsp_sub(c, head, tail, 0)) {
         native::hit(idle);
         return poll_next_tick(c);
     }
-    c->r[A0] = rd_word(c, c->r[A2]);
-    c->r[A2] += 16;
-    if (!gsp_sub(c, c->r[A2], queue.end, 0)) {
+    const auto clip = rd_word(c, head);
+    auto next = head + 16;
+    c->r[A0] = clip;
+    if (!gsp_sub(c, next, queue.end, 0)) {
         native::hit(wrapped);
-        c->r[A2] = queue.first;
+        next = queue.first;
     }
-    wr_long(c, queue.read, c->r[A2]);
-    if (static_cast<int32_t>(c->r[A0]) < 0) {
+    c->r[A2] = next;
+    wr_long(c, queue.read, next);
+    if (static_cast<int32_t>(clip) < 0) {
         native::hit(skip);
         return poll_next_tick(c);
     }
-    gsp_sub(c, c->r[A0], 0xe0, 0);
-    const bool spoken = !(c->n ^ c->v);
+    gsp_sub(c, clip, sound_data::kVinceFirst, 0);
+    const bool spoken = clip >= sound_data::kVinceFirst;
     native::hit(spoken ? voice : effect);
     if (!call_cpp<stop_endless_sound>(c)) return 1;
-    if (!(spoken ? call_cpp<play_announcer_voice>(c) : call_cpp<play_sound_effect>(c))) return 1;
-    return sleep(c, queue.sleep, c->r[A0], spoken ? queue.voice_wake : queue.effect_wake);
+    uint32_t ticks;
+    if (spoken) {
+        if (!call_announcer_voice(c, clip, ticks)) return 1;
+    } else {
+        SoundEffectPlayback playback;
+        if (!call_sound_effect(c, clip, playback)) return 1;
+        ticks = playback.queue_ticks;
+    }
+    return sleep(c, queue.sleep, ticks, spoken ? queue.voice_wake : queue.effect_wake);
 }
 static_assert(std::size(events) == static_cast<unsigned>(MoveComment::count));
 
@@ -312,15 +344,11 @@ bool add_voice(gsp_t *c)
 bool add_voice_if_silent(gsp_t *c)
 {
     auto &r = c->r;
-    for (int reg : {A1,A2}) gsp_push(c,c->r[reg]);
-    r[A1] = gsp_ld(c, queue.write, 1);
-    r[A2] = gsp_ld(c, queue.read, 1);
-    bool ready = !gsp_sub(c, r[A2], r[A1], 0);
-    if (ready) {
-        if (!call_cpp<identify_announcer>(c)) return false;
-        ready = c->c || c->z;
-    }
-    for (int reg : {A2,A1}) c->r[reg]=gsp_pop(c);
+    const auto a1 = r[A1], a2 = r[A2], clip = r[A0];
+    const auto tail = gsp_ld(c, queue.write, 1), head = gsp_ld(c, queue.read, 1);
+    const bool ready = !gsp_sub(c, head, tail, 0) && announcer_available(c, clip);
+    r[A1] = a1;
+    r[A2] = a2;
     if (ready) return add_voice(c); // The original falls through to ADD_VOICE.
     native::hit(voice_busy);
     r[A0] = observed(c, ~0u);

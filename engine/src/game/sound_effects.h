@@ -3,10 +3,12 @@
 
 namespace wwf::game {
 struct SoundCommandFields { uint32_t priority_and_duration, first_channel; };
+struct SoundEffectPlayback { uint32_t channel, duration, queue_ticks; bool accepted; };
 SoundCommandFields read_sound_command(gsp_t *c, uint32_t clip);
 void bind_sound_effects(const Symbols &s);
 bool stop_sound_channels(gsp_t *c);
 bool play_sound_effect(gsp_t *c);
+bool call_sound_effect(gsp_t *c, uint32_t clip, SoundEffectPlayback &playback);
 bool play_fixed_sound(gsp_t *c, uint32_t sound, unsigned saved_slots = 0);
 bool play_task_sound(gsp_t *c, uint32_t sound);
 bool play_sound_from_input_task(gsp_t *c, uint32_t sound);

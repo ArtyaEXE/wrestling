@@ -387,3 +387,7 @@ add_dependencies(check_dcs_logo ladder_fixture)
 module_bench(text_render text_render)
 
 include(anim_coverage/matches.cmake)
+
+add_custom_target(check_match_audio DEPENDS
+  check_sound_effects check_announcer_voice check_announcer_queue check_sound_tick
+  check_channel_volume check_mat_sounds check_animation_routes check_clock_timeout_no_modules)

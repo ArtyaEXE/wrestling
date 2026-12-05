@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "../screen_process.h"
 #include "game/game.h"
 #include <array>
 #include <vector>
@@ -14,6 +15,71 @@ bool loop_sleep;
 int pause(gsp_t *c) { loop_sleep = false; c->pc = kGspBack; return 1; }
 int poll(gsp_t *c) { loop_sleep = true; c->pc = kGspBack; return 1; }
 void sound_byte(void *ctx, int value) { static_cast<std::vector<int> *>(ctx)->push_back(value); }
+
+int check_saved_sounds()
+{
+    using namespace eq::mproc;
+    struct Route { const char *entry, *wake; uint32_t clip, delay; size_t bytes; };
+    const Route routes[] = {
+        {"ANNOUNCE_VOICE", "DCSSOUND::DO_TRIPLE_SOUND.wake", 7, 7, 2},
+        {"ANNOUNCE_VOICE", "DCSSOUND::NO_RESET_QUEUE2.wake", 0xe1, 18, 2},
+        {"ring_bell", "DCSSOUND::ring_bell.wake1", 0, eq::display::TSEC / 3, 4},
+    };
+    struct Sample {
+        screen_bench::Process::Tick tick;
+        std::vector<int> bytes;
+    };
+    for (const auto &route : routes) {
+        std::vector<Sample> reference;
+        for (bool save_cpp : {false, true}) {
+            screen_bench::Process run;
+            if (!run.init(save_cpp, true) || !run.restore(route.entry)) return 2;
+            run.core.poke32(run.sym("ACTIVE"), run.parent);
+            run.core.poke32(run.parent, 0);
+            run.word(run.sym("SOUNDSUP"), 0);
+            run.word(run.sym("ENDLESS_SOUND"), 0);
+            for (auto name : {"chan1pri", "chan2pri", "chan3pri", "chan4pri", "vincedur"}) run.word(run.sym(name), 0);
+            if (route.clip) {
+                const auto queue = run.sym("ANNOUNCE_QUEUE");
+                run.word(queue, route.clip);
+                run.word(queue + 16, 0xe0);
+                run.core.poke32(run.sym("CURRENT_ANN_QUEUE"), queue);
+                run.core.poke32(run.sym("NEXT_ANN_QUEUE"), queue + 32);
+            }
+            if (!run.core.step({}) || (save_cpp && run.core.used_virtual_cpu())) return 2;
+            if (run.core.peek32(run.parent + PWAKE) != run.sym(route.wake) || run.word(run.parent + PTIME) != route.delay ||
+                run.core.take_sound_bytes().size() != 2) {
+                std::fprintf(stderr, "%s first sleep did not match timer or sound writes, candidate %d\n", route.wake, save_cpp);
+                return 1;
+            }
+            const char *file = save_cpp ? "sound_process_cpp.state" : "sound_process_original.state";
+            if (!run.core.save_state(file)) return 2;
+            for (bool load_cpp : {false, true}) {
+                screen_bench::Process replay;
+                replay.parent = run.parent;
+                if (!replay.init(load_cpp, true) || !replay.core.load_state(file)) return 2;
+                std::vector<screen_bench::Process::Tick> ticks;
+                size_t bytes = 0;
+                const bool record = !save_cpp && !load_cpp;
+                for (unsigned frame = 0; frame < 44; ++frame) {
+                    if (!replay.step({}, ticks) || (load_cpp && replay.core.used_virtual_cpu())) return 2;
+                    auto traffic = replay.core.take_sound_bytes();
+                    bytes += traffic.size();
+                    if (record) reference.push_back({ticks.back(), std::move(traffic)});
+                    else if (ticks.back() != reference[frame].tick || traffic != reference[frame].bytes) {
+                        std::fprintf(stderr, "%s diverged after restore on frame %u, save C++ %d load C++ %d\n",
+                                     route.wake, frame + 1, save_cpp, load_cpp);
+                        return 1;
+                    }
+                }
+                if (bytes != route.bytes) return 1;
+            }
+            std::remove(file);
+        }
+    }
+    std::puts("Bell and both queue waits matched for 44 frames in all four save/load combinations");
+    return 0;
+}
 }
 
 int check_queue()
@@ -73,5 +139,5 @@ int check_queue()
             entry = next[0];
         }
     }
-    return 0;
+    return check_saved_sounds();
 }

@@ -23,14 +23,6 @@ struct {
 native::Probe activeWait("select: main wait: a tick"), finalWait("select: main wait: the final 30 ticks"),
               initialsWait("select: are_we_waiting3: a tick");
 
-int finish(gsp_t *c, uint32_t following)
-{
-    c->pc = rd_long(c, c->r[A12]);
-    c->r[A12] += 32;
-    c->r[A7] = following;
-    return resume_game_flow(c);
-}
-
 int wait_active(gsp_t *c) { return sleep(c, scene.sleep, 1, scene.wake_active); }
 int wait_final(gsp_t *c) { return sleep(c, scene.sleep, 1, scene.wake_final); }
 
@@ -49,7 +41,7 @@ int final_wake(gsp_t *c)
     native::hit(finalWait);
     if (rd_word(c, scene.active)) return wait_active(c);
     c->r[A0] = rd_word(c, scene.exit_now);
-    if (c->r[A0] || !--c->r[A8]) return finish(c, scene.screen_return);
+    if (c->r[A0] || !--c->r[A8]) return finish_match_selection(c, scene.screen_return);
     return wait_final(c);
 }
 
@@ -105,7 +97,7 @@ int show_select(gsp_t *c)
 
 int finish_pin_check(gsp_t *c)
 {
-    if (rd_word(c, scene.saved_status) == rd_word(c, scene.status)) return finish(c, scene.pin_return);
+    if (rd_word(c, scene.saved_status) == rd_word(c, scene.status)) return finish_match_pin_time(c, scene.pin_return);
     wr_word(c, scene.timeout, 0);
     if (!create(c, eq::game::PCURSOR_PID, scene.cursor)) return 1;
     ++c->r[A10];

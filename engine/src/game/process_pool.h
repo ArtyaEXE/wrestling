@@ -19,7 +19,7 @@ struct ProcessSlot {
     std::optional<CrowdContinuation> crowd_continuation;
     std::optional<RoundSlideContinuation> round_slide;
     std::optional<PresentationContinuation> presentation;
-    std::optional<uint32_t> pregame_stack;
+    std::optional<MatchFlowContinuation> match_flow;
     // The board's round taunt reads PLYR_TYPE from the normal process slot it reuses.
     LittleEndian<uint32_t> round_taunt_word;
 
@@ -33,7 +33,7 @@ struct ProcessSlot {
         crowd_continuation.reset();
         round_slide.reset();
         presentation.reset();
-        pregame_stack.reset();
+        match_flow.reset();
     }
 
     static constexpr size_t bytes = 32;

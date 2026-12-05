@@ -26,6 +26,12 @@ if(MSVC AND CMAKE_GENERATOR STREQUAL "Ninja" AND CMAKE_EXPORT_COMPILE_COMMANDS)
   add_custom_target(check_player_without_cpu
     COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/../tools/player_linkage.py" "${CMAKE_BINARY_DIR}" --require-no-cpu
     DEPENDS wwf_engine wwf_game VERBATIM)
+  add_custom_target(check_selection_boundary
+    COMMAND ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/../tools/autonomy/batch.py" "${CMAKE_BINARY_DIR}"
+            --source engine/src/game/selection_wait.cpp --forbid-stack-registers
+            --forbid-call resume_game_flow --forbid-call return_to_match_flow
+            --forbid-call push_process_return --forbid-call restore_process_word
+    DEPENDS wwf_game VERBATIM)
   add_dependencies(check_benches check_player_linkage)
 endif()
 

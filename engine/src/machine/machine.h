@@ -252,9 +252,9 @@ struct Machine {
             // Recreate the board's stack words for snapshots. The scheduler uses the task's typed continuation.
             for (unsigned index = 0; index < game::ProcessPool::count; ++index) {
                 const auto &slot = processes.slots[index];
-                if (const auto stack = slot.pregame_stack; stack && !(*stack & 31) &&
-                    *stack >= kRamBase && *stack <= kRamEnd - 32)
-                    returns[count++] = {(*stack - kRamBase) / 8, game::legacy_pregame_return()};
+                if (const auto &flow = slot.match_flow; flow && !(flow->stack & 31) &&
+                    flow->stack >= kRamBase && flow->stack <= kRamEnd - 32)
+                    returns[count++] = {(flow->stack - kRamBase) / 8, game::legacy_match_flow_return(flow->exit)};
                 if (slot.presentation) {
                     const auto [words, size] = legacy_presentation_words(*slot.presentation);
                     const auto stack = slot.context.stack;

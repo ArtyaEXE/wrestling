@@ -43,7 +43,7 @@ int finish_task_walk_carryover(gsp_t *c, int result, const WalkCarryover &walk);
 void restore_legacy_walk_operands(gsp_t *c, const WalkCarryover &walk);
 ProcessSlot *presentation_task(gsp_t *c, uint32_t owner);
 bool reserve_presentation(gsp_t *c, uint32_t owner, PresentationContinuation pending, unsigned words);
-bool reserve_pregame_stack(gsp_t *c, uint32_t owner);
+bool reserve_match_flow(gsp_t *c, uint32_t owner, MatchFlowExit exit);
 void revise_presentation(gsp_t *c, uint32_t owner, ProcessSlot &slot, PresentationContinuation pending);
 std::optional<PresentationWords> read_presentation_words(gsp_t *c, uint32_t owner, unsigned words);
 void restore_presentation(ProcessSlot &slot, PresentationContinuation pending);

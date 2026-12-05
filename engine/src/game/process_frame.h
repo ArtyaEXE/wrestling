@@ -69,7 +69,13 @@ using PresentationContinuation = std::variant<RoundHint, HintBoxZoom, PowerupSli
                                               PanelTransition, MatchPrompt>;
 using PresentationWords = std::array<uint32_t, 6>;
 std::pair<PresentationWords, unsigned> legacy_match_prompt_words(const MatchPrompt &prompt);
-uint32_t legacy_pregame_return();
+
+enum class MatchFlowExit { first_selection, buyin, rumble_buyin, pin_time, pregame };
+struct MatchFlowContinuation {
+    MatchFlowExit exit;
+    uint32_t stack;
+};
+uint32_t legacy_match_flow_return(MatchFlowExit exit);
 
 enum class WipeCaller {
     select, pin_time, open_credits, close_credits, dcs_logo, generic_display, story,

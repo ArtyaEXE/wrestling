@@ -58,6 +58,30 @@ def link_inputs(build, env):
     return selected, excluded, missing, (split_windows(libs[1]) if libs else []), inputs, archive_candidates
 
 
+def semantic_parser(build, env, executable='autonomy-ast.exe'):
+    llvm = Path(shutil.which('clang-cl', path=env['PATH'])).resolve().parents[1]
+    helper = build/executable
+    source = ROOT/'tools/autonomy/ast.cpp'
+    compiler = llvm/'bin/clang++.exe'
+    library = llvm/'lib/libclang.lib'
+    dependencies = (source, compiler, library, llvm/'include/clang-c/Index.h')
+    if not helper.exists() or any(path.stat().st_mtime_ns > helper.stat().st_mtime_ns for path in dependencies):
+        run([compiler, '-std=c++17', source, '-I'+str(llvm/'include'), library, '-o', helper], env=env)
+    def parse(row):
+        compiler, *options = split_windows(row['command'])
+        cmd = [helper, ROOT, llvm/'bin/clang-cl.exe', *[o for o in options if not o.startswith(('/Fo','/Fd'))]]
+        options=dict(cwd=row['directory'],env=env,capture_output=True,text=True,errors='replace')
+        proc = subprocess.run(cmd, **options)
+        shim = None
+        if proc.returncode and 'SDL_endian.h' in proc.stderr and "definition of builtin function '_m_prefetch'" in proc.stderr:
+            # SDL 2.30's old Clang-only intrinsic fallback collides with the current builtin.
+            shim='/D__PRFCHWINTRIN_H'
+            proc=subprocess.run([*cmd,shim], **options)
+        return row, proc, shim
+
+    return parse
+
+
 def analyze(build, env, report):
     selected, excluded, missing, libs, inputs, archive_candidates = link_inputs(build, env)
     report['excluded_objects'] = excluded
@@ -74,21 +98,7 @@ def analyze(build, env, report):
     for obj in sorted(map_objects-names):
         if ':' not in obj:
             gaps.append(dict(location=obj, reason='map object without matching project compile command'))
-    llvm = Path(shutil.which('clang-cl', path=env['PATH'])).resolve().parents[1]
-    helper = build/'autonomy-ast.exe'
-    run([llvm/'bin/clang++.exe', '-std=c++17', ROOT/'tools/autonomy/ast.cpp',
-         '-I'+str(llvm/'include'), llvm/'lib/libclang.lib', '-o', helper], env=env)
-    def parse(row):
-        compiler, *options = split_windows(row['command'])
-        cmd = [helper, ROOT, llvm/'bin/clang-cl.exe', *[o for o in options if not o.startswith(('/Fo','/Fd'))]]
-        options=dict(cwd=row['directory'],env=env,capture_output=True,text=True,errors='replace')
-        proc = subprocess.run(cmd, **options)
-        shim = None
-        if proc.returncode and 'SDL_endian.h' in proc.stderr and "definition of builtin function '_m_prefetch'" in proc.stderr:
-            # SDL 2.30's old Clang-only intrinsic fallback collides with the current builtin.
-            shim='/D__PRFCHWINTRIN_H'
-            proc=subprocess.run([*cmd,shim], **options)
-        return row, proc, shim
+    parse = semantic_parser(build, env)
     unique = {}
     report['units'] = []
     known_tables = {'kSteps','kProgs','kChains','kJEntries','kMovePlaybacks','kMoveSounds','kButtonActions'}

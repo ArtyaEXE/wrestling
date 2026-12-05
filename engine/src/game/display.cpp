@@ -1,6 +1,7 @@
 // DISPLAY.ASM: the DMA interrupt consumes one display command and returns to the interrupted code.
 #include "game/display.h"
 #include "game/display_state.h"
+#include "game/state_access.h"
 #include "game/dirq.h"
 #include "game/objects.h"
 #include "machine/machine.h"
@@ -484,7 +485,7 @@ bool draw_display_frame(gsp_t *c)
     auto &board = *machine::machine_of(c);
     if (board.direct_video) {
         native::hit(native_output);
-        board.stop_display_commands();
+        stop_display_commands(board);
         prepare_display_window(board, static_cast<uint16_t>(page.y), static_cast<uint16_t>(page.y + 253));
     } else {
         wr_word(c, eq::sys::DMACTRL, 0);
@@ -592,7 +593,7 @@ bool set_game_display_blank(gsp_t *c, bool blank)
     auto &machine = *machine::machine_of(c);
     if (machine.process_frame.phase == ProcessFrame::disabled || c->trace || c->block_profile ||
         c->fs[0] != 16 || gsp_irq_ready(c))
-        return call(c, machine.symbol(blank ? "display_blank" : "display_unblank"));
+        return call(c, symbol(machine, blank ? "display_blank" : "display_unblank"));
 
     // Free play presents one completed image per game tick. The board routine polls
     // VCOUNT to EOSINT with interrupts masked; only its final blanking write is visible.
@@ -644,7 +645,7 @@ void disable_page_flip(gsp_t *c)
     c->r[A0] = 0u - 4;
     GSP_NZ(c, c->r[A0]);
     c->v = 0;
-    machine::machine_of(c)->show_display_page(static_cast<uint16_t>(c->r[A0]), false);
+    show_display_page(c, static_cast<uint16_t>(c->r[A0]), false);
 }
 
 bool bind_display_dma(const Symbols &s)

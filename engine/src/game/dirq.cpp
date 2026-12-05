@@ -1,6 +1,7 @@
 // MAIN.ASM: frame interrupt and the cabinet switch samples taken at its start.
 #include "game/dirq.h"
 #include "game/display.h"
+#include "game/display_state.h"
 #include "game/palette.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -157,7 +158,7 @@ void show_next_page(gsp_t *c, uint32_t mode)
     const auto page = read_frame_word(c, FrameWord::page);
     const auto start = page ? 0u - 4 : 0u - 0x1004;
     const unsigned hidden_y = page ? D::PAGE1YO : 0;
-    board.show_display_page(static_cast<uint16_t>(start), true);
+    show_display_page(board, static_cast<uint16_t>(start), true);
     write_frame_word(c, FrameWord::page, ~page);
     c->st_rest &= ~GSP_ST_IE;
     unsigned tries = 26000 / 8;
@@ -199,7 +200,7 @@ bool update_video(gsp_t *c, uint32_t saved_mode)
         if (!service_display_interrupts(c, frame.dma_wait)) return false;
         if (display_queue_count(c) == initial) {
             native::hit(queue_stopped);
-            if (board.direct_video) board.stop_display_commands();
+            if (board.direct_video) stop_display_commands(board);
             else {
                 wr_word(c, eq::sys::DMACTRL, 0);
                 wr_word(c, eq::sys::DMACTRL, 0);

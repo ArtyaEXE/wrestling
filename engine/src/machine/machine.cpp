@@ -730,10 +730,11 @@ void Machine::restore_fighter_animation_exit(unsigned index) { game::restore_fig
 
 FighterMotion *Machine::fighter_motion(uint32_t address) { return game::fighter_motion(*this, address); }
 
-void Machine::stop_display_commands()
+void Machine::stop_display_commands() { game::stop_display_commands(*this); }
+
+void Machine::show_display_page(uint16_t start, bool latch_scanline)
 {
-    dma[1] = 0;
-    cpu.io[0x12] &= static_cast<uint16_t>(~GSP_INT_X1);
+    game::show_display_page(*this, start, latch_scanline);
 }
 
 void Machine::prepare_display_window(uint16_t top, uint16_t bottom)
@@ -742,13 +743,6 @@ void Machine::prepare_display_window(uint16_t top, uint16_t bottom)
 }
 
 void Machine::reset_display_output(bool erase) { game::reset_display_output(*this, erase); }
-
-void Machine::show_display_page(uint16_t start, bool latch_scanline)
-{
-    cpu.io[9] = start;
-    if (latch_scanline) cpu.io[0x1e] = start;
-    screen.show(start);
-}
 
 game::SceneObject *Machine::scene_object(uint32_t address) { return game::scene_object(*this, address); }
 

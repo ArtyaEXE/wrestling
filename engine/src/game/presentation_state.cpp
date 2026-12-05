@@ -9,11 +9,11 @@ std::pair<PresentationWords, unsigned> legacy_presentation_words(const machine::
                                                                  const PresentationContinuation &task)
 {
     if (const auto *hint = std::get_if<RoundHint>(&task))
-        return {{hint->winner, hint->saved_a9, m.symbol("LIFEBAR::__blk375#not_end.after_show_dufus_messages")}, 3};
+        return {{hint->winner, hint->saved_a9, symbol(m, "LIFEBAR::__blk375#not_end.after_show_dufus_messages")}, 3};
     if (const auto *zoom = std::get_if<HintBoxZoom>(&task))
         return {{zoom->box, zoom->step, zoom->scale}, 3};
     if (const auto *slide = std::get_if<PowerupSlide>(&task))
-        return {{slide->y, slide->choice, slide->request, slide->side, m.symbol("__blk526#wait_die")}, 5};
+        return {{slide->y, slide->choice, slide->request, slide->side, symbol(m, "__blk526#wait_die")}, 5};
     if (const auto *bar = std::get_if<AwardBarSlide>(&task))
         return {{bar->velocity, bar->target}, 2};
     if (const auto *bonus = std::get_if<BonusMessageSlide>(&task)) {
@@ -31,7 +31,7 @@ std::pair<PresentationWords, unsigned> legacy_presentation_words(const machine::
     if (const auto *nested = std::get_if<NestedScreenContinuation>(&task))
         return {{legacy_nested_screen_return(nested->exit)}, 1};
     const bool opening = std::get<RoundCurtain>(task) == RoundCurtain::opening;
-    return {{m.symbol(opening ? "LIFEBAR::dont_update_clock.after_open_vert_screen_line"
+    return {{symbol(m, opening ? "LIFEBAR::dont_update_clock.after_open_vert_screen_line"
                               : "LIFEBAR::NO_LOWER.after_close_vert_screen_line")}, 1};
 }
 

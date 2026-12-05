@@ -127,7 +127,7 @@ def analyze(build,report,observations):
     flows = {}
     if xmoves.header(asm, fields, flows)[0]!=emitted: raise ValueError('linked input moves.inc differs from fresh xmoves output')
     report['move_tables']=[]
-    for block in re.finditer(r'const (\w+) (\w+)\[\] = \{\n    (.*?)\};',emitted,re.S):
+    for block in re.finditer(r'(?:const|constexpr) (\w+) (\w+)\[\] = \{\n    (.*?)\};',emitted,re.S):
         report['move_tables'].append(dict(table=block[2],type=block[1],rows=len(block[3].split(',\n    ')),
                                          evidence='regenerated xmoves output byte-equivalent after newline normalization'))
     progs=tables(emitted)
@@ -137,7 +137,10 @@ def analyze(build,report,observations):
             not enum or [item.strip() for item in enum[1].split(',')]!=xmoves.KINDS):
         raise ValueError('generator opcode numbers differ from the C++ decoder')
     buttons=button_actions(emitted,progs,(build/'xlat/rom.bin').read_bytes(),flows.values())
-    report['linked_moves']=linked_moves.compare(build/'wwf_game.exe',(build/'wwf_game.map').read_text(),progs,xmoves.K,buttons)
+    block = re.search(r'constexpr BlockActions kBlockActions\[\] = \{(.*?)\};', emitted, re.S)
+    block_actions = tuple(int(value, 16) for value in re.findall(r'0x([0-9A-F]+)u', block[1]))
+    report['linked_moves']=linked_moves.compare(build/'wwf_game.exe',(build/'wwf_game.map').read_text(),
+                                               progs,xmoves.K,buttons,block_actions)
     cases={m[1]:decoder.count('\n',0,m.start())+1 for m in re.finditer(r'\bcase ([A-Z][A-Z_0-9]*):',decoder)}
     rules={}
     original={f'{m.pc_of(st):08X}':str(st.loc) for m in asm.modules for st in m.stmts if st.kind=='insn'}

@@ -2,13 +2,15 @@
 from collections import Counter
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / 'tools' / 'xlat'))
 import xasm
-from xmoves import (Code, K, KINDS, MODULES, SEQ_OWNER, animation_loop_action, emit_field_rule, emit_move_flow,
-                    field_rule_programs, header, indirect_actions, move_symbols, saved_move_effect, wrestler_field_action)
+from xmoves import (Code, K, KINDS, MODULES, SEQ_OWNER, animation_loop_action, block_action_rows, button_tables,
+                    emit_field_rule, emit_move_flow, field_rule_programs, header, indirect_actions, move_symbols,
+                    saved_move_effect, wrestler_field_action)
 
 
 def check_recognizer():
@@ -117,10 +119,18 @@ def check_flow_lowering():
     assert 'gsp_push(c, c->r[A0])' in source and 'c->r[A1] = gsp_pop(c)' in source
     assert 'return End::Rets;' in source
     calls = [step('CALL', x=0x1000), step('CALL', x=0x2000), step('RETS')]
-    source = emit_move_flow('calls', calls, {0x1000: 'call_cpp<known_routine>'})
+    bindings = {0x1000: 'call_cpp<known_routine>', 0x2000: 'call_cpp<other_routine>'}
+    source = emit_move_flow('calls', calls, bindings)
     assert source.count('hit(p_call);') == 2
     assert 'if (!call_cpp<known_routine>(c)) return End::Stopped;' in source
-    assert 'if (!call_move_routine(c, 0x00002000u)) return End::Stopped;' in source
+    assert 'if (!call_cpp<other_routine>(c)) return End::Stopped;' in source
+    del bindings[0x2000]
+    try:
+        emit_move_flow('unbound_call', calls, bindings)
+    except ValueError as error:
+        assert 'no C++ entry for 00002000' in str(error)
+    else:
+        raise AssertionError('an unbound static move call was emitted')
 
 
 def check_direct_calls(asm, source):
@@ -150,6 +160,28 @@ def check_direct_calls(asm, source):
                           'send_move_rope_command': 2, 'attempt_move_turnbuckle': 8, 'walk_move': 4, 'bounce_move': 8}.items():
         assert source.count(f'if (!{target}(c)) return End::Stopped;') == count, target
     print('365 static CALLs use direct C++ entries across 51 destinations')
+
+
+def check_block_actions(asm, source, rom):
+    section = re.search(r'constexpr BlockActions kBlockActions\[\] = \{(.*?)\};', source, re.S)[1]
+    rows = [tuple(int(value, 16) for value in re.findall(r'0x([0-9A-F]+)u', row))
+            for row in re.findall(r'\{([^}]+)\}', section)]
+    programs = {int(address, 16) for address in re.findall(r'^    \{0x([0-9A-F]+)u, \d+, (?:true|false),', source, re.M)}
+    tables = button_tables(asm)
+    assert len(rows) == len(MODULES)
+    assert rows == list(block_action_rows(asm, programs, tables))
+    for _, idle, push, mask in rows:
+        table, = (address for address, targets in tables.items() if set(targets) == {idle, push})
+        slots = struct.unpack_from('<32I', rom, (table - xasm.IMAGE_BASE) // 8)
+        assert slots == tuple(push if mask & (1 << index) else idle for index in range(32))
+    tables[table][1] = 0
+    try:
+        list(block_action_rows(asm, programs, tables))
+    except ValueError as error:
+        assert 'unsupported action' in str(error)
+    else:
+        raise AssertionError('an unknown block action was accepted')
+    print(f'{32 * len(rows)} block actions match ROM data, unknown action rejected')
 
 
 def check_saved_calls(asm, source, executable):
@@ -221,6 +253,7 @@ def main():
     asm = xasm.assemble(orig=str(root / 'third_party/orig'), gen=str(source_path.parent / 'gen'),
                         extras=str(root / 'tools/xlat/fixes.txt'))
     check_direct_calls(asm, source)
+    check_block_actions(asm, source, (source_path.parent / 'rom.bin').read_bytes())
     check_saved_calls(asm, source, sys.argv[2])
     subprocess.run([sys.argv[2], *(addr for addr, _, _ in records), *(addr for addr, _ in loops),
                     *(f'rule:{addr}' for addr in rules)], check=True)

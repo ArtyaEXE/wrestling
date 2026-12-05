@@ -852,9 +852,9 @@ def emit_move_effect(step, call_targets):
     op = KINDS[code]
     first, second = f'0x{x:08X}u', f'0x{y:08X}u'
     if op == 'CALL':
-        target = call_targets.get(x)
-        call = f'{target}(c)' if target else f'call_move_routine(c, {first})'
-        return ['    hit(p_call);', f'    if (!{call}) return End::Stopped;']
+        if x not in call_targets:
+            raise ValueError(f'move call has no C++ entry for {x:08X}')
+        return ['    hit(p_call);', f'    if (!{call_targets[x]}(c)) return End::Stopped;']
     if op in ('CLIMB_COMMENT', 'JUMP_COMMENT'):
         kind = 'climb' if op == 'CLIMB_COMMENT' else 'jump'
         return [f'    if (!request_rope_comment(c, c->r[A13], RopeComment::{kind})) return End::Stopped;']
@@ -941,6 +941,49 @@ def button_tables(asm):
                 targets.extend(mod.eval_expr(op, st.idx) & 0xffffffff for op in st.arg[1])
             tables[mod.label_value(name)] = targets
     return tables
+
+
+def block_action_rows(asm, programs, buttons):
+    """Verify the handwritten block handler's two actions against every fighter's table."""
+    for mod in asm.modules:
+        if mod.name.upper() not in MODULES:
+            continue
+        mode = mod.label_value('mode_block')
+        normal = mod.label_value('mode_normal')
+        if normal not in programs:
+            raise ValueError(f'{mod.name}: block release has no generated normal-mode handler')
+        code = Code(mod)
+        start, end = (code.index[mod.label_value(name)] for name in ('mode_block', 'mode_dizzy'))
+        lookups = [i for i in range(start + 1, end - 2) if
+                   code.is_(i - 1, 'sll', '5', 'a0') and code.is_(i, 'addi') and
+                   code.at(i)[1][-1] == 'a0' and
+                   code.is_(i + 1, 'move', '*a0', 'a0', 'l') and code.is_(i + 2, 'call', 'a0')]
+        if len(lookups) != 1:
+            raise ValueError(f'{mod.name}: expected one button lookup in block mode')
+        table = code.target(lookups[0])
+        table_label = next(name for name, label in mod.labels.items()
+                           if label.sect == '.text' and name.endswith('#action_table') and
+                           mod.label_value(name) == table)
+        scope = table_label.removesuffix('#action_table')
+        idle = mod.label_value(scope + '#z')
+        push = mod.label_value(scope + '#punchblock')
+        targets = buttons[table]
+        if len(targets) != 32 or set(targets) != {idle, push}:
+            raise ValueError(f'{mod.name}: block table has an unsupported action')
+        mask = sum(1 << index for index, target in enumerate(targets) if target == push)
+        yield mode, idle, push, mask
+
+
+def verify_move_tails(asm, programs):
+    """Fail generation if a shipped tail would need the legacy dispatcher."""
+    extra_tails = {address for address, name, _ in xasm.symbols(asm)
+                   if name in ('__blk576#usea0', '__blk592#end0')}
+    for address, row in programs.items():
+        targets = (jump_targets(row[2]) if row[0] == 'prog' else
+                   (target for entry in row[2] for target in entry[3:5] if target))
+        for target in targets:
+            if target not in programs and target not in extra_tails:
+                raise ValueError(f'move {address:08X}: no C++ tail for {target:08X}')
 
 
 def indirect_actions(body, buttons, code_addr):
@@ -1055,6 +1098,7 @@ def header(asm, native_fields=None, native_flows=None):
                 native_flows[a] = (handler, lowered)
             progs.append(f'{{0x{a:08X}u, {f[1]}, {str(a in public).lower()}, -1, nullptr, {handler}}}')
     call_targets, before_program, after_program = move_call_targets(asm, found, local_flows)
+    verify_move_tails(asm, found)
     lines.append(emit_move_call_bindings(before_program, after_program))
     local_calls = {call_targets[x] for body in flow_handlers for k, _, _, _, x, _ in body
                    if k == K['CALL'] and x in local_flows and call_targets[x].startswith('call_local_move<')}
@@ -1068,6 +1112,8 @@ def header(asm, native_fields=None, native_flows=None):
     lines.append('const MoveSound kMoveSounds[] = {\n    ' + ',\n    '.join(cues) + '};')
     lines.append('const MovePlayback kMovePlaybacks[] = {\n    ' + ',\n    '.join(playbacks) + '};')
     lines.append('const uint32_t kButtonActions[] = {\n    ' + ',\n    '.join(f'0x{v:08X}u' for v in button_entries) + '};')
+    block_rows = (', '.join(f'0x{value:08X}u' for value in row) for row in block_action_rows(asm, found, buttons))
+    lines.append('constexpr BlockActions kBlockActions[] = {\n    ' + ',\n    '.join('{' + row + '}' for row in block_rows) + '};')
     lines.append('const Prog kProgs[] = {\n    ' + ',\n    '.join(progs) + '};')
     return '\n'.join(lines) + '\n', public
 

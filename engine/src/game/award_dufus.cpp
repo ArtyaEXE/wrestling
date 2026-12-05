@@ -2,6 +2,7 @@
 // hints (run, get up, out of the ring) that zoom in for a human player who seems not to know them.
 #include "game/integer_math.h"
 #include "game/award_icons.h"
+#include "game/cmos.h"
 #include "game/mproc.h"
 #include "game/process_pool.h"
 #include "game/held_controls.h"
@@ -28,7 +29,7 @@ struct {
     uint32_t prcslp, sucide, active, pstatus, finishing, ok_to_die, boxes_on;
     uint32_t bicons[2], streaks[2], totals[2], progress, width, skill, flags[2], objects[2], messages, box,
         palettes[2];
-    uint32_t audit_icons, display, flash;
+    uint32_t bad_audit, display, flash;
     uint32_t bonus_made, icon_made, bonus_deleted, progress_made, progress_deleted, text_made, box_made,
         box_deleted[2], after_retp;
     uint32_t finish_wake, created_wake, min_wake, wait_wake, zoom_wake, flash_wake[2], done_wake;
@@ -109,6 +110,17 @@ bool icon_row(gsp_t *c, uint32_t y, uint32_t back, int width_reg)
     return true;
 }
 
+void record_bonus_icon_maximum(gsp_t *c, unsigned player, uint32_t total)
+{
+    const auto id = player ? eq::audit::AUD_P2ICONMAX : eq::audit::AUD_P1ICONMAX;
+    const auto previous = read_game_counter(c, id, a.bad_audit);
+    gsp_sub(c, total, previous, 0);
+    if (static_cast<int32_t>(total) <= static_cast<int32_t>(previous)) return;
+    const auto icon_position = c->r[A0];
+    store_game_counter(c, id, total, rd_word(c, a.bad_audit));
+    c->r[A0] = icon_position;
+}
+
 // show_bonus_icons (a10 the player): "skill bonus" and his icon total in icons - none without a win streak (the
 // total is reset then).
 bool bonus_icons(gsp_t *c)
@@ -127,7 +139,7 @@ bool bonus_icons(gsp_t *c)
         native::hit(p_bonus_none);
     else {
         native::hit(p_bonus);
-        if (!call(c, a.audit_icons)) return false;  // TODO(6.3): cut, cabinet audit (AUD_PnICONMAX)
+        record_bonus_icon_maximum(c, p, r[A1]);
         if (p) r[A0] = pos(321);
         if (!call_cpp<prepare_icon_strip>(c)) return false;
         r[A1] = pos(198);
@@ -543,7 +555,7 @@ void bind_bonus_icons(const Symbols &s)
     a.progress_made = s("AWARD::__blk325#dopicon_loop.after_beginobj");
     a.width = s("icon_string_width");
     a.skill = s("SKILBON");
-    a.audit_icons = s("audit_icons");
+    a.bad_audit = s("BAD_AUD");
     a.bonus_made = s("AWARD::__blk325#do_bonus.after_beginobj");
     a.icon_made = s("AWARD::__blk325#dobicon_loop.after_beginobj");
     a.bonus_deleted = s("AWARD::__blk325#del_bicon.after_delobj");

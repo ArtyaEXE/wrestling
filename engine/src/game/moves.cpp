@@ -5,14 +5,14 @@
 // ones here are the same code in all eight modules, apart from data: the animations (by the wrestler's prefix), the
 // sounds (by its W_ number), and DOINK's mode_block, which clears CONSECUTIVE_HITS first. mode_puppet, mode_inair2 and
 // mode_dead have one copy for everyone (DOINK.ASM). The handlers that are one RETS (mode_inair, mode_onground, ...)
-// are found by that instruction; the rest (mode_normal, mode_running, the holds) are still the old native code or
-// the original's, called.
+// are found by that instruction; other modes use the generated move handlers in strikes.cpp.
 //
 // The registers are the original's (A8, A11 are the process's locals): the code works in the machine's.
 #include "game/fighter_motion.h"
 #include "game/match_roster.h"
 #include "game/match_setup.h"
 #include "game/mproc.h"
+#include "game/move_dispatch.h"
 #include "game/sound_effects.h"
 #include "game/ladder_match.h"
 #include "game/lifebar.h"
@@ -49,7 +49,8 @@ struct W {
     uint32_t wsnd;     // its W_ number in the sound tables
     bool clear_hits;   // DOINK: mode_block clears CONSECUTIVE_HITS first
     // resolved
-    uint32_t move, secret_moves, mode_table, mode_normal, block, bouncing, push_anim, run2_anim;
+    uint32_t move, secret_moves, mode_table, mode_normal, bouncing, push_anim, run2_anim;
+    const BlockActions *block_actions;
     std::vector<std::pair<uint32_t, Handler>> handlers;
 };
 W ws[] = {
@@ -135,7 +136,7 @@ bool mode_waitanim(gsp_t *c, const W &)
     hit(p_wait_end);
     c->r[A0] = rd_long(c, c->r[A13] + P::CODE_ADDR);
     if (const auto result = resume_wait_animation(c, Process(c).base, c->r[A0])) return *result;
-    return call(c, c->r[A0]);
+    return unsupported_move_transfer(c, c->r[A0], MoveTransfer::call);
 }
 
 // Holding someone: keep him attached.
@@ -175,7 +176,6 @@ bool punchblock(gsp_t *c, const W &w)
 bool mode_block(gsp_t *c, const W &w)
 {
     hit(p_block);
-    const uint32_t b = w.block;  // the offsets below: from BAM's label (DOINK's code is 30h further)
     if (w.clear_hits) set_my(c, P::CONSECUTIVE_HITS, c->r[A0] = 0);
     set_my(c, P::BLOCK_TIME, c->r[A0] = my(c, P::BLOCK_TIME) + 1);
     if (s32(c->r[A0]) >= 160) {
@@ -191,12 +191,13 @@ bool mode_block(gsp_t *c, const W &w)
     if (!(((c->r[A0] = my(c, P::BUT_VAL_CUR)) >> G::PLAYER_BLOCK_BIT) & 1)) {
         hit(p_block_release);
         setmode(c, P::MODE_NORMAL);
-        return is_move_handler(w.mode_normal) ? run_move(c, w.mode_normal) : jump(c, w.mode_normal);
+        return run_move(c, w.mode_normal);
     }
     hit(p_block_button);
-    c->r[A0] = rd_long(c, b + 0x3B0 + (c->r[A2] << 5));  // #action_table
-    if (c->r[A0] == b + 0x7B0) return true;               // #z: RETS
-    if (c->r[A0] != b + 0x7C0) return call(c, c->r[A0]);
+    const auto &actions = *w.block_actions;
+    const bool push = (actions.push_inputs & (1u << c->r[A2])) != 0;
+    c->r[A0] = push ? actions.push : actions.idle;
+    if (!push) return true;
     const Frame f(c);
     return punchblock(c, w);
 }
@@ -422,13 +423,17 @@ bool register_w(const Symbols &s, std::string &error)
     w.mode_table = s(w.mode_table_name);
     w.mode_normal = s((m + "mode_normal").c_str());
     const uint32_t block = s((m + "mode_block").c_str());
-    w.block = block + (w.clear_hits ? 0x30 : 0);
+    w.block_actions = find_block_actions(block);
     w.bouncing = s((m + "mode_bouncing").c_str());
     w.push_anim = s((pre + "_4_push_anim").c_str());
     w.run2_anim = s((pre + "_run2_anim").c_str());
     const uint32_t attached = s((m + "mode_attached").c_str()), waitanim = s((m + "mode_waitanim").c_str()),
                    master = s((m + "mode_master").c_str());
     if (!error.empty()) return false;
+    if (!w.block_actions) {
+        error = m + "mode_block has no generated actions";
+        return false;
+    }
     w.handlers = {{attached, mode_attached}, {waitanim, mode_waitanim}, {master, mode_master},
                   {block, mode_block},       {w.bouncing, mode_bouncing}, {A.puppet, mode_puppet},
                   {A.inair2, mode_inair2},   {A.dead, mode_dead}};
@@ -484,7 +489,7 @@ bool execute_fighter_move(gsp_t *c)
             return !c->stop;
         }
     }
-    return jump(c,c->r[A0]);
+    return unsupported_move_transfer(c, c->r[A0], MoveTransfer::tail);
 }
 
 bool register_moves(const SymbolLookup &sym, std::string &error)

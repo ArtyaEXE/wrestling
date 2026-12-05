@@ -1,5 +1,6 @@
 #include "../machine_compare.h"
 #include "game/award_icons.h"
+#include "game/cmos.h"
 #include "xlat/eq.h"
 
 int check_registers()
@@ -44,5 +45,45 @@ int check_registers()
         }
     }
     std::printf("%u award register and status comparisons matched\n", cases);
+
+    const auto cmos = original.cmos;
+    cases = 0;
+    for (unsigned side : {0u, 1u}) for (unsigned previous : {99u, 100u, 101u}) for (bool bad : {false, true}) {
+        const auto id = side ? eq::audit::AUD_P2ICONMAX : eq::audit::AUD_P1ICONMAX;
+        const auto counter = eq::sys::CMOS + id * 6 * eq::link::C_BYTE_SIZE;
+        constexpr unsigned total = 100;
+        for (auto *m : {&original, &port}) {
+            m->ram = baseline;
+            m->cmos = cmos;
+            gsp_ram = m->ram.data();
+            gsp_native_clear();
+            auto &c = m->cpu;
+            auto sym = [&](const char *name) { return m->symbol(name); };
+            gsp_set_st(&c, 0x30);
+            c.r[SP] = eq::sys::STCKST;
+            c.r[A10] = side;
+            store_game_counter(&c, id, previous, bad);
+            wr_word(&c, sym("BAD_AUD"), 0);
+            wr_word(&c, sym(side ? "p2winstreak" : "p1winstreak"), 1);
+            wr_long(&c, sym(side ? "p2icon_total" : "p1icon_total"), total);
+            c.r[A8] = 0;
+            const auto pc = sym("show_bonus_icons");
+            if (m == &port) {
+                if (!native::register_all(sym, error)) return 2;
+                const auto calls = c.sync_calls;
+                if (!draw_bonus_icons(&c) || c.sync_calls != calls) return 1;
+            } else if (!call(&c, pc)) {
+                return 2;
+            }
+            if (rd_word(&c, sym("BAD_AUD")) != bad ||
+                read_cmos_value(&c, counter, CmosSize::long_word) != std::max(total, previous)) return 1;
+        }
+        if (original.cmos != port.cmos || !machine_comparison::same(original, port)) {
+            std::fprintf(stderr, "bonus icon maximum player %u previous %u bad checksum %d\n", side, previous, bad);
+            return 1;
+        }
+        ++cases;
+    }
+    std::printf("%u bonus icon maximum cases matched for both sides and both checksum outcomes\n", cases);
     return 0;
 }

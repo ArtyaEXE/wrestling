@@ -3,7 +3,7 @@ import re
 import struct
 
 
-def compare(executable, link_map, programs, opcodes, button_slots=()):
+def compare(executable, link_map, programs, opcodes, button_slots=(), block_actions=()):
     pe=executable.read_bytes()
     nt=struct.unpack_from('<I',pe,0x3c)[0]
     if pe[nt:nt+4]!=b'PE\0\0' or struct.unpack_from('<H',pe,nt+4)[0]!=0x8664:
@@ -66,6 +66,11 @@ def compare(executable, link_map, programs, opcodes, button_slots=()):
         linked = struct.unpack_from(f'<{len(button_slots)}I', pe, offset('kButtonActions'))
         if linked != button_slots:
             raise ValueError('linked button actions differ from generated slots')
+    if block_actions:
+        linked = struct.unpack_from(f'<{len(block_actions)}I', pe, offset('kBlockActions'))
+        if linked != block_actions:
+            raise ValueError('linked block actions differ from generated rows')
     return dict(program_rows=len(programs),instruction_rows=count,button_slots=len(button_slots),
+                block_actions=len(block_actions)//4,
                 native_field_entries=native_fields,native_flow_entries=native_flows,
-                evidence='PE bytes: program rows, button slots and native handler pointers')
+                evidence='PE bytes: program rows, button slots, block actions and native handler pointers')

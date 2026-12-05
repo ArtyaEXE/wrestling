@@ -72,6 +72,7 @@ if(TRUE)
       src/machine/reference_arithmetic.cpp src/machine/reference_collision.cpp src/machine/reference_bounds.cpp
       src/machine/reference_ropes.cpp src/machine/reference_rope_bank.cpp
       src/machine/reference_rope_animation.cpp src/machine/reference_climb.cpp src/machine/reference_walk.cpp
+      src/machine/reference_move_dispatch.cpp
       src/machine/reference_animation_checks.cpp src/machine/reference_life_data.cpp
       src/machine/reference_match_clock.cpp src/machine/reference_lifebar_depth.cpp
       src/machine/reference_screen_shake.cpp src/machine/reference_arena_flashes.cpp src/machine/reference_particle_eyes.cpp
@@ -274,6 +275,7 @@ set(WWF_STANDALONE_SOURCES
   "${PROJECT_SOURCE_DIR}/src/machine/player_arena.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_ropes.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_climb.cpp"
+  "${PROJECT_SOURCE_DIR}/src/machine/player_move_dispatch.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_walk.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_animation_checks.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_life_data.cpp"

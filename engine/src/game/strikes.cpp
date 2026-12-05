@@ -6,6 +6,7 @@
 #include "game/combat_rules.h"
 #include "game/animation_motion.h"
 #include "game/lockup.h"
+#include "game/move_dispatch.h"
 #include "game/award_icons.h"
 #include "game/climb.h"
 #include "game/holds.h"
@@ -260,7 +261,7 @@ bool call_move_routine(gsp_t *c, uint32_t address)
     }
     if (const auto result = move_calls.after_program(c, address)) return *result;
     hit(p_call_fallback);
-    return call(c, address);
+    return unsupported_move_transfer(c, address, MoveTransfer::call);
 }
 
 bool select_button_action(gsp_t *c, uint32_t table, uint32_t first)
@@ -293,7 +294,7 @@ bool report_missing_chain_mode(gsp_t *c, uint32_t end)
 {
     hit(p_lockup);
     // The fallback executes the original TRAP and the chain's tail RETS.
-    return try_complete_lockup(c, A.lockup, c->pc) || jump(c, end);
+    return try_complete_lockup(c, A.lockup, c->pc) || unsupported_move_transfer(c, end, MoveTransfer::tail);
 }
 
 void set_move_mode(gsp_t *c, uint32_t mode)
@@ -497,7 +498,7 @@ bool run_move(gsp_t *c, uint32_t addr)
         if (addr == A.bam_position) return apply_bam_reappearance_position(c);
         if (addr == A.pin_escape) return finish_pin_escape_count(c);
         hit(p_other);
-        return jump(c, addr);
+        return unsupported_move_transfer(c, addr, MoveTransfer::tail);
     }
 }
 
@@ -515,6 +516,13 @@ bool is_move_handler(uint32_t address)
 {
     const auto *handler = gsp_native_find_entry(address);
     return handler && handler->fn == entry;
+}
+
+const BlockActions *find_block_actions(uint32_t mode)
+{
+    for (const auto &actions : kBlockActions)
+        if (actions.mode == mode) return &actions;
+    return nullptr;
 }
 
 bool register_strikes(const SymbolLookup &sym, std::string &error)

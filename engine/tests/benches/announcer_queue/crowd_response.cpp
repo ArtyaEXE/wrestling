@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "../match_sound_tables.h"
 #include "xlat/eq.h"
 #include <vector>
 
@@ -14,8 +15,10 @@ int check_crowd_response()
     machine::Machine a,b;
     std::string error;
     if (!a.init("../../xlat",error) || !b.init("../../xlat",error)) return 2;
+    if (!sound_bench::erase_match_sound_tables(b)) return 2;
     unsigned runs = 0, created = 0, commands = 0;
-    for (auto table : {"CROWD_THROWN", "CROWD_ORDINARY", "CROWD_CHEER"})
+    for (auto table : {"SETUP_TABLE", "CRESCENDO_TABLE", "ROPES_CHEER", "CROWD_FAIL",
+                       "CROWD_SPECIAL", "CROWD_CHEER", "CROWD_THROWN", "CROWD_ORDINARY"})
         for (unsigned setup = 0; setup < 8; ++setup) for (unsigned seed = 0; seed < 6; ++seed) {
             std::vector<int> ports[2];
             for (auto *m : {&a, &b}) {

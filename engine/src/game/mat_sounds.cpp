@@ -1,5 +1,6 @@
 // DCSSOUND.ASM chooses the sound-board commands for walking, running and landing.
 #include "game/mat_sounds.h"
+#include "game/match_sound_data.h"
 #include "game/sound_effects.h"
 
 namespace wwf::game {
@@ -17,13 +18,13 @@ MatSoundCue mat_sound_cue(MatSound sound)
         return {};
     case MatSound::run:
         native::hit(stepped);
-        return {0, run};
+        return {0, run, sound_data::ClipTable::mat_run};
     case MatSound::bounce:
         native::hit(landed);
-        return {0, bounce};
+        return {0, bounce, sound_data::ClipTable::mat_bounce};
     case MatSound::heavy_landing:
         native::hit(impact);
-        return {0xc1, heavy};
+        return {0xc1, heavy, sound_data::ClipTable::mat_impact};
     }
     return {};
 }

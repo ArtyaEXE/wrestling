@@ -2,6 +2,7 @@
 #include "game/sound_effects.h"
 #include "game/animation_motion.h"
 #include "game/lockup.h"
+#include "game/match_sound_data.h"
 #include "game/move_sound_data.h"
 #include "game/sound_catalog.h"
 #include "game/sound_channels.h"
@@ -11,6 +12,19 @@
 #include <array>
 
 namespace wwf::game {
+uint32_t sound_data::project_clip_word(const gsp_t *c, uint16_t word)
+{
+    return c->fe[0] ? gsp_sext(word, c->fs[0]) : gsp_zext(word, c->fs[0]);
+}
+
+uint32_t sound_data::read_clip(gsp_t *c, ClipTable table, uint32_t base, uint32_t address)
+{
+    if (c->fs[0] <= 16)
+        if (const auto word = clip_word(table, base, address)) return project_clip_word(c, *word);
+    // Preserve original field reads for extended legacy callers and malformed state.
+    return rd_word(c, address);
+}
+
 namespace {
 struct {
     uint32_t suppressed, legacy_catalog, defaults, wrestlers, after_trap;

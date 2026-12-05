@@ -1,12 +1,19 @@
 // DCSSOUND.ASM: crowd calls and wrestler sound effects during a round.
 #include "game/announcer_queue.h"
 #include "game/mproc.h"
+#include "game/match_sound_data.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
 #include <array>
 
 namespace wwf::game {
 namespace {
+using sound_data::ClipTable;
+using sound_data::read_clip;
+
+constexpr ClipTable push_clips[] = {ClipTable::push_bret, ClipTable::push_doink, ClipTable::push_shawn,
+                                    ClipTable::push_razor, ClipTable::push_lex};
+
 struct {
     uint32_t wail, no, choke, endless, swear, dummy;
     uint32_t bone_clips, heard_proc, rug, slam;
@@ -21,7 +28,7 @@ struct {
 bool wail(gsp_t *c)
 {
     c->r[A1] = attacks.wail + rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM) * 16;
-    return call_cpp<play_sound_effect>(c, {{A0, rd_word(c, c->r[A1])}});
+    return call_cpp<play_sound_effect>(c, {{A0, read_clip(c, ClipTable::wail, attacks.wail, c->r[A1])}});
 }
 
 bool scream(gsp_t *c, uint32_t wrestler_process)
@@ -29,18 +36,18 @@ bool scream(gsp_t *c, uint32_t wrestler_process)
     auto &r = c->r;
     r[A3] = sounds.scream + rd_word(c, wrestler_process + eq::plyr::WRESTLERNUM) * 64;
     r[A3] += draw_zero_to(c, 3) * 16;
-    r[A0] = rd_word(c, r[A3]);
+    r[A0] = read_clip(c, ClipTable::scream, sounds.scream, r[A3]);
     set_result_flags(c, r[A0]);
     if (r[A0] && !call_cpp<play_sound_effect>(c)) return false;
     return true;
 }
 
-bool endless_voice(gsp_t *c, uint32_t process, uint32_t clips)
+bool endless_voice(gsp_t *c, uint32_t process, ClipTable table, uint32_t clips)
 {
     if (!call_cpp<stop_endless_sound>(c)) return false;
     const auto wrestler = rd_word(c, process + eq::plyr::WRESTLERNUM);
     SoundEffectPlayback playback;
-    if (!call_sound_effect(c, rd_word(c, clips + wrestler * 16), playback)) return false;
+    if (!call_sound_effect(c, read_clip(c, table, clips, clips + wrestler * 16), playback)) return false;
     c->r[A14] = gsp_srl(c, (playback.channel << 16) | playback.duration, 16);
     wr_word(c, attacks.endless, playback.channel);
     return true;
@@ -56,8 +63,10 @@ bool push_speech(gsp_t *c)
         set_result_flags(c, r[A14]);
         if (!r[A14]) {
             if (!create(c, eq::game::RAZOR_SWEAR_PID, attacks.dummy)) return false;
-            auto index = draw_zero_to(c, rd_word(c, r[A10] - 16));
-            if (!call_cpp<play_sound_effect>(c, {{A0, rd_word(c, r[A10] + index * 16)}})) return false;
+            const auto base = attacks.push[Index];
+            const auto index = draw_zero_to(c, read_clip(c, push_clips[Index], base, base - 16));
+            const auto clip = read_clip(c, push_clips[Index], base, base + index * 16);
+            if (!call_cpp<play_sound_effect>(c, {{A0, clip}})) return false;
         }
     }
     return true;
@@ -69,10 +78,10 @@ bool announce_next_round(gsp_t *c)
 {
     auto &r = c->r;
     r[A1] = sounds.round + draw_zero_to(c, 8) * 32;
-    r[A0] = rd_word(c, r[A1]);
+    r[A0] = read_clip(c, ClipTable::round_intro, sounds.round, r[A1]);
     r[A1] += 16;
     if (!call_cpp<add_voice>(c)) return false;
-    r[A0] = rd_word(c, r[A1]);
+    r[A0] = read_clip(c, ClipTable::round_intro, sounds.round, r[A1]);
     set_result_flags(c, r[A0]);
     if (r[A0] && !call_cpp<add_voice>(c)) return false;
     return true;
@@ -83,8 +92,8 @@ int pin_prompt(gsp_t *c)
 {
     auto &r = c->r;
     r[A1] = sounds.pin_clips + draw_zero_to(c, 3) * 16;
-    auto clip = rd_word(c, r[A1]);
-    if (r[A9] == clip) clip = rd_word(c, r[A1] + 16);
+    auto clip = read_clip(c, ClipTable::pin_prompt, sounds.pin_clips, r[A1]);
+    if (r[A9] == clip) clip = read_clip(c, ClipTable::pin_prompt, sounds.pin_clips, r[A1] + 16);
     r[A9] = clip;
     SoundEffectPlayback playback;
     if (!call_sound_effect(c, clip, playback)) return 1;
@@ -99,13 +108,14 @@ template<bool Flame>
 bool hit_effect(gsp_t *c)
 {
     const auto n = draw_zero_to(c, Flame ? 4 : 2);
-    c->r[A0] = rd_word(c, (Flame ? sounds.flame : sounds.block) + n * 16);
+    const auto base = Flame ? sounds.flame : sounds.block;
+    c->r[A0] = read_clip(c, Flame ? ClipTable::flame_hit : ClipTable::block, base, base + n * 16);
     return call_cpp<play_sound_effect>(c);
 }
 
 bool bone_break(gsp_t *c)
 {
-    const auto clip = rd_word(c, attacks.bone_clips + 16 * draw_zero_to(c, 2));
+    const auto clip = read_clip(c, ClipTable::bone_break, attacks.bone_clips, attacks.bone_clips + 16 * draw_zero_to(c, 2));
     SoundEffectPlayback playback;
     if (!call_sound_effect(c, clip, playback)) return false;
     if (playback.accepted && !create(c, 0, attacks.heard_proc)) return false;
@@ -124,8 +134,13 @@ bool repeated_hit_voice(gsp_t *c)
     r[A14] = gsp_sub(c, r[A14], 1, 0);
     gsp_sub(c, r[A14], 4, 0);
     if (c->n == c->v) return true;
-    r[A14] = (Doink ? attacks.slam : attacks.rug) + r[A14] * 16;
-    return call_cpp<play_sound_effect>(c, {{A0, rd_word(c, r[A14])}});
+    const auto base = Doink ? attacks.slam : attacks.rug;
+    const auto index = r[A14];
+    r[A14] = base + index * 16;
+    if (Doink && index == std::size(sound_data::clip_words::doink_slam) && c->fs[0] <= 16)
+        return call_cpp<play_sound_effect>(c, {{A0, sound_data::project_clip_word(c, sound_data::kFourthDoinkSlamWord)}});
+    const auto clip = read_clip(c, Doink ? ClipTable::doink_slam : ClipTable::razor_rug, base, r[A14]);
+    return call_cpp<play_sound_effect>(c, {{A0, clip}});
 }
 
 template<bool Risk>
@@ -194,14 +209,14 @@ bool play_block_voice(gsp_t *c)
 {
     if (!roll_chance(c, 50)) return true;
     c->r[A1] = sounds.blocked + rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM) * 16;
-    c->r[A0] = rd_word(c, c->r[A1]);
+    c->r[A0] = read_clip(c, ClipTable::blocked, sounds.blocked, c->r[A1]);
     set_result_flags(c, c->r[A0]);
     return !c->r[A0] || call_cpp<play_sound_effect>(c);
 }
 
 bool play_flame_sound(gsp_t *c)
 {
-    const auto clip = rd_word(c, sounds.flame_clips + 16 * draw_zero_to(c, 1));
+    const auto clip = read_clip(c, ClipTable::flame, sounds.flame_clips, sounds.flame_clips + 16 * draw_zero_to(c, 1));
     return call_cpp<play_sound_effect>(c, {{A0, clip}});
 }
 
@@ -216,9 +231,9 @@ SoundAction actions[] = {
     {"GOUGE_SOUND", [](gsp_t *c) { return call_cpp<play_sound_effect>(c, {{A0, 0xa9}}); }},
     {"CALL_BONE_BREAK", bone_break}, {"DO_RAZOR_RUG_SPEECH", repeated_hit_voice<false>},
     {"DO_DOINK_SLAM", repeated_hit_voice<true>},
-    {"DO_CHOKE", [](gsp_t *c) { return endless_voice(c, c->r[A13], attacks.choke); }},
-    {"DO_OTHERNONO", [](gsp_t *c) { return endless_voice(c, c->r[A13], attacks.no); }},
-    {"DO_NONO", [](gsp_t *c) { return endless_voice(c, rd_long(c, c->r[A13] + eq::plyr::ATTACH_PROC), attacks.no); }},
+    {"DO_CHOKE", [](gsp_t *c) { return endless_voice(c, c->r[A13], ClipTable::choke, attacks.choke); }},
+    {"DO_OTHERNONO", [](gsp_t *c) { return endless_voice(c, c->r[A13], ClipTable::refusal, attacks.no); }},
+    {"DO_NONO", [](gsp_t *c) { return endless_voice(c, rd_long(c, c->r[A13] + eq::plyr::ATTACH_PROC), ClipTable::refusal, attacks.no); }},
     {"DO_BRET_PUSH", push_speech<0>}, {"DO_DOINK_PUSH", push_speech<1>}, {"DO_SHAWN_PUSH", push_speech<2>},
     {"DO_RAZOR_PUSH", push_speech<3>}, {"DO_LEX_PUSH", push_speech<4>},
 };

@@ -8,18 +8,74 @@
 #include "game/announcer_voice.h"
 #include "game/announcer_queue.h"
 #include "game/mproc.h"
+#include "game/match_sound_data.h"
 #include "game/lifebar.h"
 #include "game/wrestler_hit.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
 namespace {
+using sound_data::ClipTable;
+using sound_data::SpeechLayout;
+using sound_data::read_clip;
+
+std::array<uint32_t, std::size(sound_data::kClipTables)> clip_addresses;
+
+uint32_t clip_address(ClipTable table)
+{
+    return table == ClipTable::none ? 0 : clip_addresses[static_cast<size_t>(table)];
+}
+
+const SpeechLayout *find_speech(uint32_t address)
+{
+    for (const auto &layout : sound_data::kSpeechLayouts)
+        if (clip_address(layout.phrases) == address) return &layout;
+    return nullptr;
+}
+
+std::optional<uint16_t> nearby_speech_word(uint32_t address)
+{
+    for (const auto &layout : sound_data::kSpeechLayouts) {
+        const auto base = clip_address(layout.phrases);
+        if (const auto word = sound_data::clip_word(layout.phrases, base, address)) return word;
+        const auto distance = base - address;
+        if (distance == 16) return layout.row_bits;
+        if (distance == 32) return layout.last_row;
+        if (layout.phrases == ClipTable::special_last_stuff) continue;
+        if (distance == 48) return static_cast<uint16_t>(clip_address(layout.crowd) >> 16);
+        if (distance == 64) return static_cast<uint16_t>(clip_address(layout.crowd));
+        if (distance == 80) return layout.reset;
+    }
+    return std::nullopt;
+}
+
+uint32_t read_speech_word(gsp_t *c, ClipTable table, uint32_t base, uint32_t address)
+{
+    if (table != ClipTable::none && c->fs[0] <= 16) {
+        if (const auto word = sound_data::clip_word(table, base, address)) return sound_data::project_clip_word(c, *word);
+        // The retry loop may advance beyond a finishing phrase into the next group's header.
+        if (const auto word = nearby_speech_word(address)) return sound_data::project_clip_word(c, *word);
+    }
+    return rd_word(c, address);
+}
+
+ClipTable find_crowd_clip(uint32_t address)
+{
+    constexpr ClipTable groups[] = {
+        ClipTable::setup_table, ClipTable::crescendo_table, ClipTable::ropes_cheer, ClipTable::crowd_fail,
+        ClipTable::crowd_special, ClipTable::crowd_cheer, ClipTable::crowd_thrown, ClipTable::crowd_ordinary
+    };
+    for (auto group : groups)
+        if (clip_address(group) == address) return group;
+    return ClipTable::none;
+}
+
 struct {
     uint32_t process, read, write, first, end;
     uint32_t sleep, loop, voice_wake, effect_wake;
 } queue;
 struct { uint32_t number, legacy_table; SoundChannels channels; } endless;
-struct { uint32_t matchup, squared, versus, names, p1, p2, players, roster; } lineup;
+struct { uint32_t p1, p2, players, roster; } lineup;
 uint32_t climb_clips, jump_clips;
 // The queue accepts the end index. The player handles it as the end of the catalog.
 constexpr auto kLastQueuedClip = sound_data::kCommandCount;
@@ -160,21 +216,24 @@ bool play_crowd_response(gsp_t *c)
 {
     auto &r = c->r;
     for (int reg : {A0,A1,A3,A5}) gsp_push(c,c->r[reg]);
-    draw_zero_to(c, rd_word(c, r[A3] - 16));
-    r[A4] = gsp_add(c, r[A0] * 64, r[A3], 0);
+    const auto base = r[A3];
+    const auto table = find_crowd_clip(base);
+    draw_zero_to(c, read_clip(c, table, base, base - 16));
+    const auto row = gsp_add(c, r[A0] * 64, base, 0);
+    r[A4] = row;
     r[A0] = observed(c, rd_word(c, crowd.flag));
     if (!r[A0]) {
         native::hit(crowd_start);
         r[A0] = r[A4];
-        if (!call_sound_word(c, observed(c, rd_word(c, r[A0])))) return false;
-        r[A9] = rd_word(c, r[A0] + 16);
+        if (!call_sound_word(c, observed(c, read_clip(c, table, base, row)))) return false;
+        r[A9] = read_clip(c, table, base, row + 16);
         observed(c, crowd.dummy);
         if (!create(c, eq::game::CROWD_SOUND_PID, crowd.dummy)) return false;
     } else native::hit(crowd_busy);
-    r[A0] = r[A4];
-    r[A3] = observed(c, rd_word(c, r[A0] + 32));
+    r[A0] = row;
+    r[A3] = observed(c, read_clip(c, table, base, row + 32));
     c->z = (r[A3] & eq::game::C_RANDOM) == 0;
-    if (!c->z) r[A4] = observed(c, rd_word(c, r[A0] + 48));
+    if (!c->z) r[A4] = observed(c, read_clip(c, table, base, row + 48));
     if (!call_cpp<crowd_cheer>(c)) return false;
     for (int reg : {A5,A3,A1,A0}) c->r[reg]=gsp_pop(c);
     return true;
@@ -389,12 +448,12 @@ struct {
     uint32_t get_up, get_up_wake, result, result_wake, win, lose, finishing_names, streak;
 } match_voice;
 
-// Pick one row of a ROM speech table. Row length and row count precede the table.
-void pick_speech(gsp_t *c, bool remember)
+void pick_speech(gsp_t *c, const SpeechLayout *layout, bool remember)
 {
     auto &r = c->r;
-    r[A3] = rd_word(c, r[A2] - 16);
-    draw_zero_to(c, rd_word(c, r[A2] - 32));
+    const bool standard_field = layout && c->fs[0] == 16;
+    r[A3] = standard_field ? layout->row_bits : rd_word(c, r[A2] - 16);
+    draw_zero_to(c, standard_field ? layout->last_row : rd_word(c, r[A2] - 32));
     if (remember) wr_word(c, speech.first_choice, r[A0]);
     const auto row_offset = unsigned_product(r[A0], r[A3], c->fs[1]);
     r[A0] = static_cast<uint32_t>(row_offset >> 32);
@@ -437,12 +496,12 @@ bool personal_speech(gsp_t *c)
         r[A0] = rd_word(c, speech.repeat_exists);
         if (r[A0]) wr_word(c, r[A0] + eq::mproc::PTIME, 80);
     }
-    r[A0] = rd_word(c, r[A1] + r[A5]);
+    r[A0] = read_clip(c, sound_data::kPersonalSpeech[index], r[A1], r[A1] + r[A5]);
     r[A1] = restore_register(c);
     return true;
 }
 
-bool choose_speech(gsp_t *c)
+bool choose_speech(gsp_t *c, const SpeechLayout *layout)
 {
     namespace S = eq::sound;
     auto &r = c->r;
@@ -453,11 +512,13 @@ bool choose_speech(gsp_t *c)
         r[A3] = 16;
     } else {
         if (!roll_chance(c, r[A0])) return true;
-        pick_speech(c, true);
+        pick_speech(c, layout, true);
     }
+    auto phrases = layout ? layout->phrases : ClipTable::none;
+    auto base = r[A2];
     for (;;) {
         if (!repeating) {
-            r[A0] = rd_word(c, r[A1]);
+            r[A0] = read_speech_word(c, phrases, base, r[A1]);
             r[A1] += 16;
         }
         if (r[A0] == S::END_GAME_STUFF) {
@@ -471,8 +532,10 @@ bool choose_speech(gsp_t *c)
             set_result_flags(c, r[A1]);
             if (!low) { r[A1] += r[A3] - 16; continue; }
             r[A2] = speech.last_stuff;
-            pick_speech(c, false);
-            r[A0] = rd_word(c, r[A1]);
+            phrases = ClipTable::special_last_stuff;
+            base = r[A2];
+            pick_speech(c, find_speech(base), false);
+            r[A0] = read_speech_word(c, phrases, base, r[A1]);
             r[A1] += 16;
             if (heard_recently(c, r[A0])) return true;
             r[A4] = 0;
@@ -488,7 +551,7 @@ bool choose_speech(gsp_t *c)
     if (!(r[B0 + 3] ? call_cpp<add_voice>(c) : call_cpp<add_voice_if_silent>(c))) return false;
     if (static_cast<int32_t>(r[A0]) < 0) return true;
     while ((r[A3] = gsp_sub(c, r[A3], 16, 0)) != 0) {
-        r[A0] = observed(c, rd_word(c, r[A1]));
+        r[A0] = observed(c, read_speech_word(c, phrases, base, r[A1]));
         r[A1] += 16;
         if (!r[A0]) break;
         if (!call_cpp<add_voice>(c)) return false;
@@ -501,10 +564,13 @@ bool request_speech(gsp_t *c)
     auto &r = c->r;
     wr_long(c, speech.table, r[A2]);
     for (int reg : {A0,A1,A2,A3}) gsp_push(c, r[reg]);
-    if (rd_word(c, r[A2] - 80)) wr_word(c, speech.repeat, 0);
-    r[A3] = rd_long(c, r[A2] - 64);
+    const auto *layout = find_speech(r[A2]);
+    const bool known_header = layout && layout->phrases != ClipTable::special_last_stuff;
+    const auto reset = known_header && c->fs[0] == 16 ? layout->reset : rd_word(c, r[A2] - 80);
+    if (reset) wr_word(c, speech.repeat, 0);
+    r[A3] = known_header ? clip_address(layout->crowd) : rd_long(c, r[A2] - 64);
     if (r[A3] && !call_cpp<play_crowd_response>(c)) return false;
-    if (!choose_speech(c)) return false;
+    if (!choose_speech(c, layout)) return false;
     for (int reg : {A3,A2,A1,A0}) r[reg] = gsp_pop(c);
     return true;
 }
@@ -556,8 +622,10 @@ int match_result_voice(gsp_t *c)
     r[A2] = r[A9] ? match_voice.lose : match_voice.win;
     r[A5] = rd_word(c, r[A10] + eq::plyr::WRESTLERNUM);
     if (roll_chance(c, 200)) {
-        r[A5] = match_voice.finishing_names + r[A5] * 32;
-        r[A2] = rd_long(c, r[A5]);
+        const auto wrestler = r[A5];
+        r[A5] = match_voice.finishing_names + wrestler * 32;
+        r[A2] = wrestler < std::size(sound_data::kFinishingSpeech)
+            ? clip_address(sound_data::kFinishingSpeech[wrestler]) : rd_long(c, r[A5]);
     } else {
         auto side = rd_word(c, r[A10] + eq::plyr::PLYRNUM);
         r[A0] = rd_word(c, match_voice.streak + side * 16);
@@ -589,30 +657,33 @@ int handle_commentary(gsp_t *c)
 int announce_lineup(gsp_t *c)
 {
     auto &r = c->r;
-    r[A2] = (rd_word(c, eq::gsp::HCOUNT) & 1) ? lineup.squared : lineup.matchup;
+    const auto intro = (rd_word(c, eq::gsp::HCOUNT) & 1) ? ClipTable::lineup_squared : ClipTable::lineup_matchup;
+    const auto intro_table = clip_address(intro);
+    r[A2] = intro_table;
     r[A3] = lineup.p1;
     r[A8] = lineup.p2;
     const auto players = rd_word(c, lineup.players);
-    const auto name = [&](uint32_t slot, uint32_t table) {
+    const auto name = [&](uint32_t slot, ClipTable clips) {
         Frame frame(c);
         r[A4] = slot;
+        const auto table = clip_address(clips);
         r[A2] = table;
         r[A1] = table + rd_word(c, slot) * 16;
-        return call_cpp<add_voice>(c, {{A0, rd_word(c, r[A1])}});
+        return call_cpp<add_voice>(c, {{A0, read_clip(c, clips, table, r[A1])}});
     };
-    if (!name(players & 1 ? lineup.p1 : lineup.p2, r[A2])) return 1;
+    if (!name(players & 1 ? lineup.p1 : lineup.p2, intro)) return 1;
     if (players == 3) {
-        if (!name(lineup.p2, lineup.versus)) return 1;
+        if (!name(lineup.p2, ClipTable::lineup_versus)) return 1;
     } else {
         const auto wrestler = [&](unsigned slot) { return rd_long(c, lineup.roster + slot * 32); };
-        if (!name(wrestler(1) + eq::plyr::WRESTLERNUM, lineup.versus)) return 1;
+        if (!name(wrestler(1) + eq::plyr::WRESTLERNUM, ClipTable::lineup_versus)) return 1;
         for (unsigned slot = 2; slot <= 3; ++slot) {
             r[A4] = wrestler(slot);
             if (!r[A4]) break;
             if (slot == 3 || !wrestler(3)) {
                 if (!call_cpp<add_voice>(c, {{A0, 0x133}})) return 1;
             }
-            if (!name(r[A4] + eq::plyr::WRESTLERNUM, lineup.names)) return 1;
+            if (!name(r[A4] + eq::plyr::WRESTLERNUM, ClipTable::lineup_names)) return 1;
         }
     }
     return die(c, crowd.die);
@@ -634,6 +705,8 @@ bool announce_hold_reversal(gsp_t *c)
 
 void bind_rope_commentary(const Symbols &s)
 {
+    for (size_t i = 0; i < std::size(sound_data::kClipTables); ++i)
+        clip_addresses[i] = s(sound_data::kClipTables[i].symbol);
     climb_clips = s("CLIMB_ROPES");
     jump_clips = s("JUMP_ROPES");
     bind_voice_queue(s);
@@ -698,8 +771,7 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
     queue = {s("ANNOUNCE_VOICE"), s("CURRENT_ANN_QUEUE"), s("NEXT_ANN_QUEUE"), s("ANNOUNCE_QUEUE"),
              s("EOF_ANNOUNCE_QUEUE"),
              s("PRCSLP"), s("PRCLSP"), s("DCSSOUND::NO_RESET_QUEUE2.wake"), s("DCSSOUND::DO_TRIPLE_SOUND.wake")};
-    lineup = {s("MATCHUP_TAB"), s("SQUARED_TAB"), s("VERSUS_TAB"), s("WHICH_WRESTLER"),
-              s("index1"), s("index2"), s("PSTATUS"), s("process_ptrs")};
+    lineup = {s("index1"), s("index2"), s("PSTATUS"), s("process_ptrs")};
     const auto intro = s("VINCE_START_GAME");
     match_voice = {s("MAYBE_GIDDUP_PROC"), s("DCSSOUND::MAYBE_GIDDUP_PROC.wake"), s("PROC_MATCH_OVER"),
                    s("DCSSOUND::PROC_MATCH_OVER.wake"), s("MATCH_OVER_DL"), s("MATCH_OVER"), s("WHICH_WRESTLER_TALKS"), s("p1winstreak")};

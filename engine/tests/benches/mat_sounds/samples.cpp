@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "../match_sound_tables.h"
 #include "game/mat_sounds.h"
 #include "xlat/eq.h"
 #include <array>
@@ -14,6 +15,7 @@ int check_samples()
     std::array<machine::Machine, 3> machines;
     std::string error;
     for (auto &machine : machines) if (!machine.init("../../xlat", error)) return 2;
+    for (auto side : {1u, 2u}) if (!sound_bench::erase_match_sound_tables(machines[side])) return 2;
     unsigned cases = 0, written = 0;
     struct Cue { const char *entry; MatSound sound; };
     for (const auto &[entry, sound] : {Cue{"SMALL_BOUNCE", MatSound::bounce}, Cue{"SMALL_RUN", MatSound::run},

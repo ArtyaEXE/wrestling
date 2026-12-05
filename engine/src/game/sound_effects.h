@@ -2,6 +2,12 @@
 #include "game/game.h"
 
 namespace wwf::game {
+namespace sound_data {
+enum class ClipTable;
+uint32_t project_clip_word(const gsp_t *c, uint16_t word);
+uint32_t read_clip(gsp_t *c, ClipTable table, uint32_t base, uint32_t address);
+}
+
 struct SoundCommandFields { uint32_t priority_and_duration, first_channel; };
 struct SoundEffectPlayback { uint32_t channel, duration, queue_ticks; bool accepted; };
 SoundCommandFields read_sound_command(gsp_t *c, uint32_t clip);

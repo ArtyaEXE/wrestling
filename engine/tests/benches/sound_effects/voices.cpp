@@ -1,5 +1,5 @@
 #include "../machine_compare.h"
-#include "../sound_writes.h"
+#include "../match_sound_tables.h"
 #include "game/announcer_queue.h"
 #include "game/sound_effects.h"
 
@@ -10,11 +10,15 @@ int check_voices()
     machine::Machine reference, native;
     std::string error;
     if (!reference.init("../../xlat", error) || !native.init("../../xlat", error)) return 2;
+    if (!sound_bench::compare_match_sound_tables(reference)) return 1;
+    if (!sound_bench::erase_match_sound_tables(native)) return 2;
     const auto table = native.symbol("WHICH_CHANNEL");
     if (!sound_bench::erase_sound_catalog(native) || !sound_bench::erase_sound_table(native, table, table + 4 * 128))
         return 2;
     unsigned cases = 0, writes = 0;
-    for (const auto entry : {"DO_CHOKE", "DO_OTHERNONO", "DO_NONO", "MAKE_HIM_SCREAM", "DO_SCREAM"}) {
+    for (const auto entry : {"DO_CHOKE", "DO_OTHERNONO", "DO_NONO", "MAKE_HIM_SCREAM", "DO_SCREAM", "DO_WAIL",
+                             "DO_BRET_PUSH", "DO_DOINK_PUSH", "DO_SHAWN_PUSH", "DO_RAZOR_PUSH", "DO_LEX_PUSH",
+                             "VINCE_START_ROUND2_3"}) {
         for (unsigned fighter = 0; fighter < 9; ++fighter) for (unsigned channel : {0u, 3u}) {
             sound_bench::Output output[2];
             for (auto *m : {&reference, &native}) {
@@ -32,6 +36,7 @@ int check_voices()
                 wr_long(&c, c.r[A13] + eq::plyr::ATTACH_PROC, target);
                 wr_long(&c, c.r[A13] + eq::plyr::WHOIHIT, target);
                 sound_bench::prepare(*m);
+                wr_long(&c, sym("RAND"), (fighter + 1) * 0x23456789u);
                 wr_word(&c, sym("ENDLESS_SOUND"), channel);
                 output[m == &native].attach(*m);
                 if (m == &native && (!register_sound_effects(sym, error) || !register_announcer_queue(sym, error))) return 2;

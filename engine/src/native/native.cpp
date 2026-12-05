@@ -30,6 +30,7 @@
 #include "game/getup_meter.h"
 #include "game/ladder_match.h"
 #include "game/mat_sounds.h"
+#include "game/match_sound_data.h"
 #include "game/walk.h"
 #include "game/screen_shake.h"
 #include "game/sound_port.h"
@@ -260,7 +261,7 @@ bool play_mat_sound(gsp_t *c, MatSound sound, bool direct)
     // With a direct entry the cue's return word is absent, so include it in the draw's offset.
     const auto offset = draw_zero_to(c, 2, direct ? 64 : 32) * 16;
     const auto address = direct ? cue.variant_table + offset : gsp_add(c, cue.variant_table, offset, 0);
-    return play_command(rd_word(c, address));
+    return play_command(sound_data::read_clip(c, cue.clips, cue.variant_table, address));
 }
 
 template <MatSound Sound>

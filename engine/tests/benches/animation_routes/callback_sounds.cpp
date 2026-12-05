@@ -1,6 +1,7 @@
-#include "../sound_writes.h"
+#include "../match_sound_tables.h"
 #include <cstdio>
 #include <set>
+#include <string_view>
 
 namespace {
 using namespace wwf;
@@ -16,7 +17,15 @@ int run(const char *name, unsigned repeat, uint32_t seed, bool muted, bool cpp, 
     machine::Machine machine;
     std::string error;
     if (!machine.init("../../xlat", error)) return 2;
+    if (cpp && !sound_bench::erase_match_sound_tables(machine)) return 2;
     auto sym = [&](const char *name) { return machine.symbol(name); };
+    if (repeat == 4 && std::string_view(name) == "DO_DOINK_SLAM") {
+        const auto boundary = sym("DOINK_WHICH_SLAM") + 3 * 16;
+        if (boundary != sym("DO_CHOKE")) return 2;
+        if (cpp) {
+            if (!sound_bench::erase_sound_table(machine, boundary, boundary + 16)) return 2;
+        } else if (gsp_rd(&machine.cpu, boundary, 16) != sound_data::kFourthDoinkSlamWord) return 2;
+    }
     gsp_native_clear();
     if (cpp && !native::register_all(sym, error)) return 2;
     const auto callback = sym(name), start = sym("_next_command1");

@@ -1,6 +1,64 @@
 #include "../machine_compare.h"
+#include "../match_sound_tables.h"
 #include "game/announcer_queue.h"
 #include "xlat/eq.h"
+
+namespace {
+int check_speech_tables()
+{
+    using namespace wwf;
+    using namespace game;
+    using namespace sound_data;
+    machine::Machine original, port;
+    std::string error;
+    if (!original.init("../../xlat", error) || !port.init("../../xlat", error) ||
+        !sound_bench::erase_match_sound_tables(port)) return 2;
+
+    unsigned cases = 0, queued = 0;
+    for (const auto &layout : kSpeechLayouts) {
+        if (layout.phrases == ClipTable::special_last_stuff) continue;
+        const auto &clips = clip_table(layout.phrases);
+        for (unsigned seed = 0; seed < 8; ++seed) for (bool recent : {false, true}) {
+            sound_bench::Output output[2];
+            for (auto *m : {&original, &port}) {
+                if (!m->load_state("ladder.state")) return 2;
+                gsp_native_clear();
+                gsp_ram = m->ram.data();
+                auto &c = m->cpu;
+                auto sym = [&](const char *name) { return m->symbol(name); };
+                gsp_set_st(&c, 0x30);
+                c.r[SP] = eq::sys::STCKST;
+                c.r[A13] = sym("PRCSTR");
+                c.r[A0] = 1000;
+                c.r[A2] = sym(clips.symbol);
+                c.r[A5] = seed;
+                sound_bench::prepare(*m);
+                for (unsigned index = 0; index < 4; ++index)
+                    wr_word(&c, sym("LAST_VOICE") + index * 16, recent ? clips.words[0] : 0x7777);
+                wr_long(&c, sym("WHICH_LAST_VOICE"), sym("LAST_VOICE"));
+                wr_word(&c, sym("REPEAT_STATE"), 0);
+                wr_word(&c, sym("crowd_dummy_exists"), seed & 1);
+                const auto queue = sym("ANNOUNCE_QUEUE");
+                wr_long(&c, sym("CURRENT_ANN_QUEUE"), queue);
+                wr_long(&c, sym("NEXT_ANN_QUEUE"), queue);
+                wr_long(&c, sym("RAND"), (seed + 1) * 0x23456789u);
+                m->hcount_seed = seed * 0x41c64e6du;
+                output[m == &port].attach(*m);
+                if (m == &port && !register_announcer_queue(sym, error)) return 2;
+                if (!call(&c, sym("ADD_TO_QUEUE"))) return m == &port ? 1 : 2;
+                if (m == &original && rd_long(&c, sym("NEXT_ANN_QUEUE")) != queue) ++queued;
+            }
+            if (output[0].writes != output[1].writes || !machine_comparison::same(original, port)) {
+                std::fprintf(stderr, "speech table %s seed %u recent %d\n", clips.symbol, seed, recent);
+                return 1;
+            }
+            ++cases;
+        }
+    }
+    std::printf("%u speech table requests matched with ROM erased, including %u queued phrases\n", cases, queued);
+    return queued ? 0 : 2;
+}
+}
 
 int check_rope_comments()
 {
@@ -9,6 +67,7 @@ int check_rope_comments()
     machine::Machine original, port;
     std::string error;
     if (!original.init("../../xlat", error) || !port.init("../../xlat", error)) return 2;
+    if (!sound_bench::erase_match_sound_tables(port)) return 2;
     const SymbolLookup lookup = [&](const char *name) { return port.symbol(name); };
     bind_rope_commentary({lookup, error});
     if (!error.empty()) return 2;
@@ -61,5 +120,5 @@ int check_rope_comments()
         }
     }
     std::printf("32 rope commentary requests matched, %u climb and %u jump requests queued\n", queued[0], queued[1]);
-    return queued[0] && queued[1] ? 0 : 2;
+    return queued[0] && queued[1] ? check_speech_tables() : 2;
 }

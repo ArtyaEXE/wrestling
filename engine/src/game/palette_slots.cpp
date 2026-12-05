@@ -27,7 +27,7 @@ bool list_uses_palette(gsp_t *c, uint32_t list, uint32_t color_map, uint16_t &la
 {
     for (auto object = next_object_slot(c, list); object; object = next_object_slot(c, object)) {
         const auto *sprite = scene_object(c, object);
-        last_color = sprite ? sprite->palette.get() : static_cast<uint16_t>(gsp_rd(c, object + eq::display::OPAL, 16));
+        last_color = sprite ? sprite->palette.get() : static_cast<uint16_t>(read_raw(c, object + eq::display::OPAL, 16));
         if (last_color == color_map) return true;
     }
     return false;
@@ -57,7 +57,7 @@ uint16_t reclaim_unused_palettes(gsp_t *c)
         const auto color_map = i * 0x101;
         if (list_uses_palette(c, lists.foreground, color_map, last_color) ||
             list_uses_palette(c, lists.background, color_map, last_color)) continue;
-        last_color = static_cast<uint16_t>(gsp_rd(c, lists.keep_ladder, 16));
+        last_color = static_cast<uint16_t>(read_raw(c, lists.keep_ladder, 16));
         if (last_color && ladder_uses_palette(c, palette_source(c, i, slot))) {
             native::hit(protected_slot);
             continue;

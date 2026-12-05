@@ -66,7 +66,7 @@ bool count_coin(gsp_t *c)
         counter += 8;
     }
     c->st_rest &= ~GSP_ST_IE;
-    gsp_wr(c, counter, 8, (gsp_rd(c, counter, 8) + clicks) & 0xff);
+    write_raw(c, counter, 8, (read_raw(c, counter, 8) + clicks) & 0xff);
     c->st_rest |= GSP_ST_IE;
     return true;
 }
@@ -74,7 +74,7 @@ bool count_coin(gsp_t *c)
 int check_coin(gsp_t *c)
 {
     native::hit(coinTick);
-    const auto timer = gsp_rd(c, c->r[A10], 8);
+    const auto timer = read_raw(c, c->r[A10], 8);
     if (timer && timer < 128) return wait_for_coin(c);
     if (!call(c, coin.slam)) return 1;
     if (!c->z) return die(c, cabinet.suicide);
@@ -100,8 +100,8 @@ int coin_edge(gsp_t *c)
     if (!call(c, coin.slam)) return 1;
     if (!c->z) return die(c, cabinet.suicide);
     set_process_id(c, c->r[A13], eq::game::LC_PID);
-    if (gsp_rd(c, c->r[A10], 8)) return die(c, cabinet.suicide);
-    gsp_wr(c, c->r[A10], 8, 5);
+    if (read_raw(c, c->r[A10], 8)) return die(c, cabinet.suicide);
+    write_raw(c, c->r[A10], 8, 5);
     return wait_for_coin(c);
 }
 
@@ -141,11 +141,11 @@ bool admit_player(gsp_t *c, uint32_t cabinet_payment)
 {
     if (!start.free_play_entry) return call(c, cabinet_payment);
     const Frame entry(c);
-    gsp_push(c, c->r[A0]);
-    gsp_push(c, c->r[A1]);
+    push_word(c, c->r[A0]);
+    push_word(c, c->r[A1]);
     if (!call_cpp<redraw_credit_panel>(c)) return false;
-    c->r[A1] = gsp_pop(c);
-    c->r[A0] = gsp_pop(c);
+    c->r[A1] = pop_word(c);
+    c->r[A0] = pop_word(c);
     return true;
 }
 

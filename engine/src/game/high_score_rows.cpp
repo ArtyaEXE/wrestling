@@ -37,7 +37,7 @@ uint32_t row(uint32_t v) { return v & 0xFFFF0000u; }
 
 void set_font(gsp_t *c, uint32_t ascii, uint32_t space, uint32_t spacing)
 {
-    gsp_st(c, a.ascii, 1, ascii);
+    store_field(c, a.ascii, 1, ascii);
     wr_word(c, a.space, space);
     wr_word(c, a.spacing, spacing);
     wr_word(c, a.ignore, 0);
@@ -75,7 +75,7 @@ void read_initials(gsp_t *c, uint32_t to, uint32_t offset, uint32_t count)
     r[A2] = count;
     do {
         read_cmos(c, CmosSize::byte, true);
-        gsp_wr(c, r[A1], 8, r[A0]);
+        write_raw(c, r[A1], 8, r[A0]);
         r[A1] = gsp_add(c, r[A1], 8, 0);
     } while (--r[A2]);
 }
@@ -85,7 +85,7 @@ bool rank_text(gsp_t *c, uint32_t number, bool hash)
 {
     auto &r = c->r;
     if (hash) {
-        gsp_wr(c, a.buffer, 8, '#');
+        write_raw(c, a.buffer, 8, '#');
         r[A1] = gsp_add(c, r[A1], 8, 0);
     }
     c->c = 0;
@@ -104,8 +104,8 @@ bool print_rank(gsp_t *c, int dx)
 {
     set_font(c, a.wsf14, 7, 0);
     set_cursor(c, low(low(c->r[A9]) + dx), c->r[A9] >> 16);
-    gsp_st(c, a.palette, 1, a.rank_pal);
-    gsp_st(c, a.z, 1, 0x1003);
+    store_field(c, a.palette, 1, a.rank_pal);
+    store_field(c, a.z, 1, 0x1003);
     return call_cpp<print_buffer_with_z>(c);
 }
 } // namespace
@@ -122,12 +122,12 @@ void strip_white(gsp_t *c)
     r[A3] = gsp_sll(c, gsp_sub(c, r[A3], 1, 0), 3);
     r[A1] = r[A3] + a.work;
     for (;;) {
-        r[A2] = gsp_sext(gsp_rd(c, r[A0], 8), 8);
+        r[A2] = gsp_sext(read_raw(c, r[A0], 8), 8);
         if (r[A2] != 0x20 || !r[A2]) break;
         r[A0] = gsp_add(c, r[A0], 8, 0);
     }
     for (;;) {
-        r[A2] = gsp_sext(gsp_rd(c, r[A1], 8), 8);
+        r[A2] = gsp_sext(read_raw(c, r[A1], 8), 8);
         if (r[A2] && r[A2] != 0x20) break;
         if (r[A1] == a.work) break;
         r[A1] = gsp_sub(c, r[A1], 8, 0);
@@ -141,8 +141,8 @@ void strip_white(gsp_t *c)
         r[A1] = r[A3] + a.work;
     }
     for (;;) {
-        r[A14] = gsp_sext(gsp_rd(c, r[A0], 8), 8);
-        gsp_wr(c, r[A2], 8, r[A14]);
+        r[A14] = gsp_sext(read_raw(c, r[A0], 8), 8);
+        write_raw(c, r[A2], 8, r[A14]);
         r[A0] = gsp_add(c, r[A0], 8, 0);
         gsp_sub(c, r[A1], r[A0], 0);
         if (c->z) break;
@@ -216,7 +216,7 @@ bool print_score(gsp_t *c)
 {
     set_font(c, a.font18, 10, rd_word(c, a.spacing));
     set_cursor(c, low(low(c->r[A10]) + c->r[A6]), c->r[A10] >> 16);
-    gsp_st(c, a.palette, 1, a.score_pal);
+    store_field(c, a.palette, 1, a.score_pal);
     return call_cpp<print_right_buffer>(c);
 }
 
@@ -230,10 +230,10 @@ bool print_initials(gsp_t *c, uint32_t x, uint32_t count, bool stripped)
         strip_white(c);
     }
     r[A0] = 0;
-    gsp_wr(c, r[A1], 8, 0);
+    write_raw(c, r[A1], 8, 0);
     set_font(c, a.osgemd, 10, 0);
     set_cursor(c, x, r[A10] >> 16);
-    gsp_st(c, a.palette, 1, r[A11]);
+    store_field(c, a.palette, 1, r[A11]);
     return call_cpp<print_centered_buffer>(c);
 }
 
@@ -283,7 +283,7 @@ bool pin_entry(gsp_t *c)
     if (!print_initials(c, low(low(r[A10]) + 0x17), 3, false) || !spears(c)) return false;
     r[A0] = restore_register(c);
     r[A0] = gsp_add(c, gsp_sll(c, gsp_sub(c, r[A0], 'A', 0), 5), a.names, 0);
-    r[A2] = gsp_ld(c, r[A0], 1);
+    r[A2] = load_field(c, r[A0], 1);
     if (!world_object(c, gsp_add(c, r[A9] << 16, 302u << 16, 0), row(r[A9]) + (7u << 16), r[A2], 0x1001))
         return false;
     r[A7] = restore_register(c);
@@ -301,10 +301,10 @@ bool streak_entry(gsp_t *c)
     const auto copy = r[A5];
     if (!(copy == a.copy_buffer ? call_cpp<copy_formatted_text>(c) : call(c, copy))) return false;
     wr_word(c, a.ignore, 0);
-    gsp_st(c, a.ascii, 1, a.font18);
+    store_field(c, a.ascii, 1, a.font18);
     wr_word(c, a.space, 10);
     set_cursor(c, low(low(r[A10]) + r[A6]), r[A10] >> 16);
-    gsp_st(c, a.palette, 1, a.score_pal);
+    store_field(c, a.palette, 1, a.score_pal);
     if (!call_cpp<print_centered_buffer>(c)) return false;
     read_initials(c, a.work, kInits, 3);
     if (!print_initials(c, low(low(r[A10]) + 0x17), 3, true)) return false;
@@ -359,7 +359,7 @@ bool beaten_entry(gsp_t *c)
             native::hit(beaten_icon);
             uint32_t saved[5];
             keep(saved);
-            r[A2] = gsp_ld(c, a.croutons + (r[A3] << 5), 1);
+            r[A2] = load_field(c, a.croutons + (r[A3] << 5), 1);
             if (!world_object(c, r[A0], r[A1], r[A2], 0x1000)) return false;
             r[A3] = 0x01000100u;
             wr_long(c, r[A8] + eq::display::OSCALE, r[A3]);
@@ -395,11 +395,11 @@ bool beaten_entry(gsp_t *c)
     r[A9] = restore_register(c);
     read_initials(c, a.buffer, kInits, 5);
     r[A0] = 0;
-    gsp_wr(c, r[A1], 8, 0);
+    write_raw(c, r[A1], 8, 0);
     set_font(c, a.osgemd, 10, 0);
     set_cursor(c, low(low(r[A9]) + 50), r[A9] >> 16);
-    gsp_st(c, a.palette, 1, r[A11]);
-    gsp_st(c, a.z, 1, 0x1003);
+    store_field(c, a.palette, 1, r[A11]);
+    store_field(c, a.z, 1, 0x1003);
     if (!call_cpp<print_buffer_with_z>(c)) return false;
     save_register(c, r[A1]);
     if (!spears(c)) return false;

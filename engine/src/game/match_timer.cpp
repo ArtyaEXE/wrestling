@@ -28,7 +28,7 @@ constexpr uint32_t kFraction = 32, kTens = 0, kOnes = 16;
 constexpr uint32_t kDigitDepth = 200;
 constexpr uint32_t kDigitFlags = eq::sys::DMAWNZ | D::M_3D | D::M_SCRNREL;
 
-uint32_t word(gsp_t *c, uint32_t address) { return gsp_rd(c, address, 16); }
+uint32_t word(gsp_t *c, uint32_t address) { return read_raw(c, address, 16); }
 uint32_t signed_word(gsp_t *c, uint32_t address) { return uint32_t(static_cast<int16_t>(word(c, address))); }
 uint32_t digit_object(gsp_t *c, uint32_t slot, uint32_t offset) { return rd_long(c, slot + M::PDATA + offset); }
 

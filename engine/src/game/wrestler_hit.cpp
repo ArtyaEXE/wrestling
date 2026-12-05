@@ -71,12 +71,12 @@ std::optional<int16_t> prepare_damage(gsp_t *c, StrikeActors actors, uint32_t mo
             if (!start_hit_message(c, victim, 0, a.bonus, {attacker, saved.a9, request, saved.a11}, 3))
                 return std::nullopt;
         } else {
-            for (int reg : {A0, A8, A10}) gsp_push(c, r[reg]);
+            for (int reg : {A0, A8, A10}) push_word(c, r[reg]);
             r[A8] = attacker;
             r[A10] = request;
             r[A0] = 1;
             if (!create(c, 0, a.bonus)) return std::nullopt;
-            for (int reg : {A10, A8, A0}) r[reg] = gsp_pop(c);
+            for (int reg : {A10, A8, A0}) r[reg] = pop_word(c);
         }
     }
     if (guard || damage) wr_word(c, attacker + P::RISK, 0);

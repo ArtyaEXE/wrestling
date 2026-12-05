@@ -26,7 +26,7 @@ bool visible_block(gsp_t *c, uint32_t object)
     r[A0] = rd_word(c,object+D::OYPOS) << 16;
     gsp_subxy(c,r[A4],r[A0]);
     if (c->c) return false;
-    r[A1] = gsp_ld(c,object+D::OIMG,1);
+    r[A1] = load_field(c,object+D::OIMG,1);
     r[A6] = rd_word(c,r[A1]+B::MAP_W);
     r[A7] += r[A6];
     gsp_subxy(c,r[A7],r[A3]);
@@ -83,9 +83,9 @@ bool discard_background_blocks(gsp_t *c)
             link = r[A8];
         } else {
             native::hit(removed);
-            r[A0] = gsp_ld(c,r[A8]+D::OPLINK,1);
-            r[A7] = gsp_rd(c,r[A0],8) & 0x7f;
-            gsp_wr(c,r[A0],8,r[A7]); c->c = 0;
+            r[A0] = load_field(c,r[A8]+D::OPLINK,1);
+            r[A7] = read_raw(c,r[A0],8) & 0x7f;
+            write_raw(c,r[A0],8,r[A7]); c->c = 0;
             set_object_link(c, link, next_object_slot(c, r[A8], c->fs[1]), c->fs[1]);
             r[A0] = next_object_slot(c, free_objects, c->fs[1]);
             set_object_link(c, r[A8], r[A0], c->fs[1]);
@@ -97,43 +97,43 @@ bool discard_background_blocks(gsp_t *c)
 bool add_background_block(gsp_t *c)
 {
     auto &r = c->r;
-    for (int reg : {A0,A2,A3,A4}) gsp_push(c,r[reg]);
-    gsp_push(c,after_get);
+    for (int reg : {A0,A2,A3,A4}) push_word(c,r[reg]);
+    push_word(c,after_get);
     if (!allocate_sprite_slot(c)) return false;
-    gsp_pop(c);
+    pop_word(c);
     const auto object = r[A0];
     if (!object) { native::hit(no_slot); c->c = 1; }
     else {
         native::hit(new_block);
         const auto block = r[A7];
-        gsp_wr(c,r[A8],8,gsp_rd(c,r[A8],8) | 0x80);
-        gsp_st(c,object+D::OPLINK,1,r[A8]);
-        for (auto field : {D::OID,D::OFLAGS}) gsp_st(c,object+field,0,0);
-        for (auto field : {D::OXVEL,D::OYVEL}) gsp_st(c,object+field,1,0);
-        gsp_st(c,object+D::OSCALE,1,0x01000100u);
-        const auto position = gsp_addxy(c,gsp_ld(c,block+B::MAP_X,1),r[A9]);
-        gsp_st(c,object+D::OXPOS,0,position);
-        gsp_st(c,object+D::OYPOS,0,position>>16);
+        write_raw(c,r[A8],8,read_raw(c,r[A8],8) | 0x80);
+        store_field(c,object+D::OPLINK,1,r[A8]);
+        for (auto field : {D::OID,D::OFLAGS}) store_field(c,object+field,0,0);
+        for (auto field : {D::OXVEL,D::OYVEL}) store_field(c,object+field,1,0);
+        store_field(c,object+D::OSCALE,1,0x01000100u);
+        const auto position = gsp_addxy(c,load_field(c,block+B::MAP_X,1),r[A9]);
+        store_field(c,object+D::OXPOS,0,position);
+        store_field(c,object+D::OYPOS,0,position>>16);
         r[A3] = rd_word(c,block);
         const auto depth = gsp_zext(r[A3],c->fs[0])>>8;
-        gsp_st(c,object+D::OZPOS,0,depth);
+        store_field(c,object+D::OZPOS,0,depth);
         const auto header = rd_word(c,block+B::MAP_HDR);
         const auto image = r[A5] + (header & 0xfff) * 80;
         r[A14] = ((header>>12)&15)<<9;
         const auto palette = gsp_add(c,r[A14]+(r[A3]&15)*32,r[A10],0);
         r[A2] = object;
-        r[A0] = gsp_ld(c,palette,1);
+        r[A0] = load_field(c,palette,1);
         r[A4] = image; set_result_flags(c,image);
         const auto color = load_palette_color(c, r[A0]);
-        gsp_st(c,object+D::OPAL,1,gsp_zext(color,c->fs[0]));
+        store_field(c,object+D::OPAL,1,gsp_zext(color,c->fs[0]));
         r[A0] = object;
-        gsp_st(c,object+D::OIMG,1,image);
+        store_field(c,object+D::OIMG,1,image);
         auto control = rd_word(c,image+B::MAP_CTRL) | 0x8002u;
         if (!(r[A3]&0x40)) ++control;
         control |= r[A3]&0x30;
         r[A4] = gsp_zext(control,c->fs[0]);
-        r[A2] = gsp_ld(c,image,1);
-        r[A3] = gsp_ld(c,image+c->fs[1],1);
+        r[A2] = load_field(c,image,1);
+        r[A3] = load_field(c,image+c->fs[1],1);
         wr_long(c,object+D::OSIZE,r[A2]);
         wr_long(c,object+D::OSAG,r[A3]);
         wr_long(c,object+D::OCTRL,r[A4]);
@@ -147,25 +147,25 @@ bool add_background_block(gsp_t *c)
             gsp_sub(c,r[A4],100,0);
             if (c->n ^ c->v) {
                 native::hit(animated);
-                r[A14] = gsp_ld(c,gsp_add(c,(r[A4]-80)*32,callbacks,0),1);
+                r[A14] = load_field(c,gsp_add(c,(r[A4]-80)*32,callbacks,0),1);
                 set_result_flags(c,r[A14]);
-                gsp_push(c,after_callback);
+                push_word(c,after_callback);
                 if (!attach_background_actor(c,r[A14])) return false;
-                gsp_pop(c);
+                pop_word(c);
             } else {
                 native::hit(foreground);
                 r[A4] = rd_word(c,gsp_add(c,(r[A4]-100)*16,depths,0));
-                gsp_st(c,object+D::OZPOS,0,r[A4]);
+                store_field(c,object+D::OZPOS,0,r[A4]);
             }
             r[A4] = rd_word(c,object+D::OFLAGS) | D::M_BOBJ;
-            gsp_st(c,object+D::OFLAGS,0,r[A4]);
+            store_field(c,object+D::OFLAGS,0,r[A4]);
             r[A4] = 0; c->z = 1;
-            gsp_st(c,object+D::OXVEL,1,0); gsp_st(c,object+D::OYVEL,1,0);
+            store_field(c,object+D::OXVEL,1,0); store_field(c,object+D::OYVEL,1,0);
             Frame call(c); insert_object(c,ObjectList::foreground);
         }
         c->c = 0;
     }
-    for (int reg : {A4,A3,A2,A0}) r[reg] = gsp_pop(c);
+    for (int reg : {A4,A3,A2,A0}) r[reg] = pop_word(c);
     return true;
 }
 

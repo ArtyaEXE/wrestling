@@ -32,8 +32,8 @@ native::Probe next_entry("NEXT_IN_LADDER"), next_single("NEXT_IN_LADDER: one opp
     rel_off("scrn_rel_off"), bits("DO_LADDER_BITS"), max_games("DO_LADDER_BITS: 999 games"),
     p2_streak("DO_LADDER_BITS: player 2's streak"), flipped("CREATE_PART: flipped"), flash("FLASH_THIS_BIT");
 
-uint32_t ld(gsp_t *c, uint32_t at) { return gsp_ld(c, at, 1); }
-void st(gsp_t *c, uint32_t at, uint32_t v) { gsp_st(c, at, 1, v); }
+uint32_t ld(gsp_t *c, uint32_t at) { return load_field(c, at, 1); }
+void st(gsp_t *c, uint32_t at, uint32_t v) { store_field(c, at, 1, v); }
 
 template <int... Regs>
 void push_sp(gsp_t *c)
@@ -62,7 +62,7 @@ void initialize_temporary_ladder(gsp_t *c)
     r[A1] = 8;
     r[A2] = a.temp;
     do {
-        gsp_wr(c, r[A2], 8, r[A1] - 1);
+        write_raw(c, r[A2], 8, r[A1] - 1);
         r[A2] += 8;
     } while (--r[A1]);
 }
@@ -79,9 +79,9 @@ void shuffle(gsp_t *c)
         r[A0] = r[A10];
         draw_zero_to(c, r[A0]);
         r[A3] = gsp_add(c, r[A0] << 3, r[A2], 0);
-        r[A14] = gsp_sext(gsp_rd(c, r[A2], 8), 8);
-        gsp_wr(c, r[A2], 8, gsp_rd(c, r[A3], 8));
-        gsp_wr(c, r[A3], 8, r[A14]);
+        r[A14] = gsp_sext(read_raw(c, r[A2], 8), 8);
+        write_raw(c, r[A2], 8, read_raw(c, r[A3], 8));
+        write_raw(c, r[A3], 8, r[A14]);
         r[A2] += 8;
         r[A10] = gsp_sub(c, r[A10], 1, 0);
     } while (!c->n);
@@ -93,7 +93,7 @@ void shuffle(gsp_t *c)
 void next_opponent(gsp_t *c)
 {
     auto &r = c->r;
-    r[A11] = gsp_sext(gsp_rd(c, r[A2], 8), 8);
+    r[A11] = gsp_sext(read_raw(c, r[A2], 8), 8);
     r[A2] += 8;
     if (r[A2] == a.temp_end) {
         native::hit(reshuffle);
@@ -146,13 +146,13 @@ bool init_ladder_table(gsp_t *c)
         r[A7] += 16;
         do {
             r[A10] = r[A9];
-            gsp_wr(c, r[A6] + 24, 8, r[A10]);
+            write_raw(c, r[A6] + 24, 8, r[A10]);
             for (uint32_t at = 0; at < 24; at += 8) {
                 {
                     const Frame f(c);
                     next_opponent(c);
                 }
-                gsp_wr(c, r[A6] + at, 8, r[A11]);
+                write_raw(c, r[A6] + at, 8, r[A11]);
                 if (at == 16) break;
                 r[A10] = gsp_sub(c, r[A10], 1, 0);
                 if (c->z) break;
@@ -452,14 +452,14 @@ bool ladder_bits(gsp_t *c)
         wr_word(c, a.spacing, 2);
         if (!call_cpp<copy_formatted_text>(c)) return false;
         if (font) {
-            gsp_st(c, a.ascii, 1, a.win_ascii);
+            store_field(c, a.ascii, 1, a.win_ascii);
             wr_word(c, a.space, 3);
         }
         wr_word(c, a.x, x);
         wr_word(c, a.y, y);
         if (font) {
             r[A11] = a.win_font;
-            gsp_st(c, a.palette, 1, r[A11]);
+            store_field(c, a.palette, 1, r[A11]);
         }
         Frame frame(c);
         return print_left_text(c, a.buffer);
@@ -476,17 +476,17 @@ bool ladder_bits(gsp_t *c)
     r[A2] = 5;
     do {
         read_cmos(c, CmosSize::byte, true);
-        gsp_wr(c, r[A1], 8, r[A0]);
+        write_raw(c, r[A1], 8, r[A0]);
         r[A1] += 8;
     } while (--r[A2]);
     r[A0] = 0;
-    gsp_wr(c, r[A1], 8, 0);
-    gsp_st(c, a.ascii, 1, a.wsf14);
+    write_raw(c, r[A1], 8, 0);
+    store_field(c, a.ascii, 1, a.wsf14);
     wr_word(c, a.x, 0x15F);
     wr_word(c, a.y, 30 + 19 + 12 + 3);
-    gsp_st(c, a.z, 1, 0x1901);
+    store_field(c, a.z, 1, 0x1901);
     r[A11] = a.yellow;
-    gsp_st(c, a.palette, 1, r[A11]);
+    store_field(c, a.palette, 1, r[A11]);
     return call_cpp<print_centered_buffer_with_z>(c);
 }
 

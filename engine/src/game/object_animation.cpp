@@ -148,8 +148,8 @@ bool quick_animate_object(gsp_t *c)
         wr_long(c, r[A8] + D::OIMG, r[A2]);
         wr_long(c, r[A8] + D::OSIZE, rd_long(c, r[A2]));
         wr_long(c, r[A8] + D::OSAG, rd_long(c, r[A2] + S::ISAG));
-        gsp_wr(c, r[A8] + D::OCTRL + 7, 5, gsp_rd(c, r[A2] + S::ICTRL + 7, 5));  // the 5 z compression bits
-        gsp_wr(c, r[A8] + D::OCTRL, 6, r[A3]);                                   // the 6 low bits
+        write_raw(c, r[A8] + D::OCTRL + 7, 5, read_raw(c, r[A2] + S::ICTRL + 7, 5));  // the 5 z compression bits
+        write_raw(c, r[A8] + D::OCTRL, 6, r[A3]);                                   // the 6 low bits
         c->fs[0] = 16;
         c->fe[0] = 1;
         r[A2] = r[A0];
@@ -225,7 +225,7 @@ int process_return(gsp_t *c)
 int animation_list(gsp_t *c)
 {
     auto &r = c->r;
-    r[A1] = gsp_ld(c, r[A9], 1);
+    r[A1] = load_field(c, r[A9], 1);
     r[A9] += c->fs[1];
     set_result_flags(c, r[A1]);
     if (c->z) {

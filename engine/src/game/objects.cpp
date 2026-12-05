@@ -16,7 +16,7 @@ uint32_t next_object_slot(gsp_t *c, uint32_t link, unsigned width)
         if (const auto *slot = machine::machine_of(c)->object_link(link)) return slot->get();
         return rd_long(c, link);
     }
-    const auto value = gsp_rd(c, link, width);
+    const auto value = read_raw(c, link, width);
     return c->fe[1] ? gsp_sext(value, width) : value;
 }
 
@@ -28,7 +28,7 @@ void set_object_link(gsp_t *c, uint32_t link, uint32_t next, unsigned width)
             return;
         }
     }
-    gsp_wr(c, link, width, next);
+    write_raw(c, link, width, next);
 }
 
 namespace {
@@ -43,7 +43,7 @@ uint32_t read_position(gsp_t *c, uint32_t slot, unsigned width, uint32_t offset,
 {
     if (!width) width = c->fs[0];
     const auto *object = scene_object(c, slot);
-    const auto value = object && width == 16 ? (object->*axis).integer.get() : gsp_rd(c, slot + offset, width);
+    const auto value = object && width == 16 ? (object->*axis).integer.get() : read_raw(c, slot + offset, width);
     return c->fe[0] ? gsp_sext(value, width) : value;
 }
 
@@ -155,7 +155,7 @@ bool delete_object_from_list(gsp_t *c, uint32_t slot, ObjectList list, unsigned 
             // CALLERR reads the return address for diagnostics when the object is absent.
             const auto sp = c->r[SP];
             c->r[SP] -= (depth - 1) * 32;
-            gsp_push(c, caller);
+            push_word(c, caller);
             const bool ok = report_error(c, pool.error, 1);
             if (ok) c->r[SP] = sp;
             return ok;
@@ -263,7 +263,7 @@ bool make_sprite(gsp_t *c, bool explicit_palette)
 {
     auto &r = c->r;
     native::hit(explicit_palette ? supplied_palette : image_palette);
-    for (int reg : {A2, A3, A4, A6, A7, A9, A10}) gsp_push(c, r[reg]);
+    for (int reg : {A2, A3, A4, A6, A7, A9, A10}) push_word(c, r[reg]);
     r[A9] = r[A0];
     r[A10] = r[A1];
     r[A0] = explicit_palette ? r[B0] : rd_long(c, r[A2] + eq::sys::ICMAP);
@@ -285,7 +285,7 @@ bool make_sprite(gsp_t *c, bool explicit_palette)
         GSP_NZ(c, r[A8]);
         c->v = 0;
     }
-    for (int reg : {A10, A9, A7, A6, A4, A3, A2}) r[reg] = gsp_pop(c);
+    for (int reg : {A10, A9, A7, A6, A4, A3, A2}) r[reg] = pop_word(c);
     if (sprite) {
         set_object_owner(c, sprite, r[A13]);
         r[A0] = sprite;
@@ -366,7 +366,7 @@ std::optional<uint32_t> recover_foreground_sprite(gsp_t *c, uint32_t owner, cons
     r[A7] = start.y_velocity;
     const auto stack = r[SP];
     r[SP] -= (depth - 1) * 32;
-    gsp_push(c, caller);
+    push_word(c, caller);
     if (!(palette ? begin_palette_object(c) : begin_object(c))) return std::nullopt;
     r[SP] = stack;
     return r[A8];
@@ -399,7 +399,7 @@ bool sprite_from_table(gsp_t *c, bool world)
     auto &r = c->r;
     const auto row = r[A0];
     native::hit(world ? world_table_sprite : table_sprite);
-    for (int reg = A0; reg <= A7; ++reg) gsp_push(c, r[reg]);
+    for (int reg = A0; reg <= A7; ++reg) push_word(c, r[reg]);
     r[A0] = rd_word(c, row) << 16;
     r[A1] = gsp_sll(c, rd_word(c, row + 16), 16);
     r[A3] = rd_word(c, row + 32);
@@ -410,10 +410,10 @@ bool sprite_from_table(gsp_t *c, bool world)
     r[A7] = rd_long(c, row + 144);
     r[A14] = row + 176;
     // CALLERR passes this return address to ERRORLOG when the pool is exhausted.
-    gsp_push(c, world ? pool.after_world_table : pool.after_table);
+    push_word(c, world ? pool.after_world_table : pool.after_table);
     if (!(world ? begin_world_object(c) : begin_object(c))) return false;
-    gsp_pop(c);
-    for (int reg = A7; reg >= A0; --reg) r[reg] = gsp_pop(c);
+    pop_word(c);
+    for (int reg = A7; reg >= A0; --reg) r[reg] = pop_word(c);
     return true;
 }
 
@@ -537,16 +537,16 @@ bool set_sprite_image(gsp_t *c)
         sprite->size.set(rd_long(c, image));
         sprite->source.set(rd_long(c, image + eq::sys::ISAG));
         const auto control = (sprite->control.get() & ~0x0fbfu) | (c->r[A1] & 0x3f) |
-            (gsp_rd(c, image + eq::sys::ICTRL + 7, 5) << 7);
+            (read_raw(c, image + eq::sys::ICTRL + 7, 5) << 7);
         sprite->control.set(static_cast<uint16_t>(control));
     } else {
-        gsp_st(c, object + D::ODXOFF, 0, rd_word(c, image + eq::sys::IANIOFFX));
-        gsp_st(c, object + D::ODYOFF, 0, rd_word(c, image + eq::sys::IANIOFFY));
-        gsp_st(c, object + D::OIMG, 1, image);
-        gsp_st(c, object + D::OSIZE, 1, gsp_ld(c, image, 1));
-        gsp_st(c, object + D::OSAG, 1, gsp_ld(c, image + eq::sys::ISAG, 1));
-        gsp_wr(c, object + D::OCTRL + 7, 5, gsp_rd(c, image + eq::sys::ICTRL + 7, 5));
-        gsp_wr(c, object + D::OCTRL, 6, c->r[A1]);
+        store_field(c, object + D::ODXOFF, 0, rd_word(c, image + eq::sys::IANIOFFX));
+        store_field(c, object + D::ODYOFF, 0, rd_word(c, image + eq::sys::IANIOFFY));
+        store_field(c, object + D::OIMG, 1, image);
+        store_field(c, object + D::OSIZE, 1, load_field(c, image, 1));
+        store_field(c, object + D::OSAG, 1, load_field(c, image + eq::sys::ISAG, 1));
+        write_raw(c, object + D::OCTRL + 7, 5, read_raw(c, image + eq::sys::ICTRL + 7, 5));
+        write_raw(c, object + D::OCTRL, 6, c->r[A1]);
     }
     c->fs[0] = 16; c->fe[0] = 1;
     return true;

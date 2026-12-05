@@ -212,7 +212,7 @@ uint32_t fighter_target(gsp_t *c, uint32_t fighter, TargetField field)
 uint16_t fighter_target_slot_bits(gsp_t *c, uint32_t fighter)
 {
     if (const auto *body = motion(c, fighter)) return body->links.nearest[static_cast<unsigned>(TargetField::slot)];
-    return static_cast<uint16_t>(gsp_rd(c, fighter + P::CLOSEST_NUM, 16));
+    return static_cast<uint16_t>(read_raw(c, fighter + P::CLOSEST_NUM, 16));
 }
 
 void set_fighter_target(gsp_t *c, uint32_t fighter, uint32_t distance, FixedPosition separation, uint32_t slot)
@@ -234,7 +234,7 @@ uint32_t grapple_partner(gsp_t *c, uint32_t fighter)
 
 uint32_t load_grapple_partner(gsp_t *c, uint32_t fighter)
 {
-    return c->fs[1] == 32 ? grapple_partner(c, fighter) : gsp_ld(c, fighter + P::ATTACH_PROC, 1);
+    return c->fs[1] == 32 ? grapple_partner(c, fighter) : load_field(c, fighter + P::ATTACH_PROC, 1);
 }
 
 void set_grapple_partner(gsp_t *c, uint32_t fighter, uint32_t partner)
@@ -339,7 +339,7 @@ uint32_t AnimationTrackView::read(TrackLong word) const
 uint32_t AnimationTrackView::load(TrackLong word) const
 {
     const auto &field = track_longs[static_cast<unsigned>(word)];
-    return cpu_->fs[1] == 32 ? read(word) : gsp_ld(cpu_, slot_ + field.offset, 1);
+    return cpu_->fs[1] == 32 ? read(word) : load_field(cpu_, slot_ + field.offset, 1);
 }
 
 void AnimationTrackView::write(TrackWord word, uint32_t value) const
@@ -360,7 +360,7 @@ void AnimationTrackView::store(TrackLong word, uint32_t value) const
 {
     const auto &field = track_longs[static_cast<unsigned>(word)];
     if (cpu_->fs[1] == 32) write(word, value);
-    else gsp_st(cpu_, slot_ + field.offset, 1, value);
+    else store_field(cpu_, slot_ + field.offset, 1, value);
 }
 
 uint32_t fighter_animation_speed(gsp_t *c, uint32_t fighter)

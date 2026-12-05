@@ -126,8 +126,8 @@ bool apply_image(gsp_t *c)
     wr_long(c, object + D::OIMG, image);
     wr_long(c, object + D::OSIZE, rd_long(c, image));
     wr_long(c, object + D::OSAG, rd_long(c, image + eq::sys::ISAG));
-    gsp_wr(c, object + D::OCTRL + 7, 8, gsp_rd(c, image + eq::sys::ICTRL + 7, 8));
-    gsp_wr(c, object + D::OCTRL, 6, control);
+    write_raw(c, object + D::OCTRL + 7, 8, read_raw(c, image + eq::sys::ICTRL + 7, 8));
+    write_raw(c, object + D::OCTRL, 6, control);
     GSP_NZ(c, control);
     c->v = 0;
     c->fs[0] = 16;
@@ -149,10 +149,10 @@ bool attach_spectator(gsp_t *c, const Spectator &actor)
     if (!gsp_sub(c, rd_word(c, audience.state), eq::game::INPREGAME2, 0)) {
         native::hit(spectator_start);
         auto &r = c->r;
-        for (int reg : {A0,A1,A7,A8}) gsp_push(c,r[reg]);
+        for (int reg : {A0,A1,A7,A8}) push_word(c,r[reg]);
         r[A8] = r[A0];
         if (!create(c,0,actor.worker)) return false;
-        for (int reg : {A8,A7,A1,A0}) r[reg] = gsp_pop(c);
+        for (int reg : {A8,A7,A1,A0}) r[reg] = pop_word(c);
     }
     return true;
 }
@@ -175,12 +175,12 @@ int start_combo_flash(gsp_t *c)
 {
     auto &r = c->r;
     const auto color = load_palette_color(c, combo.palette);
-    gsp_st(c, r[A8] + eq::display::OPAL, 0, color);
+    store_field(c, r[A8] + eq::display::OPAL, 0, color);
     r[A1] = rd_word(c,r[A8] + eq::display::OCTRL);
     set_result_flags(c,r[A1]);
     r[A1] &= ~eq::display::M_FLIPH;
     c->z = r[A1] == 0;
-    gsp_st(c, r[A8] + eq::display::OCTRL, 0, r[A1]);
+    store_field(c, r[A8] + eq::display::OCTRL, 0, r[A1]);
     return repeat_combo_flash(c);
 }
 
@@ -273,13 +273,13 @@ bool change_crowd_sprite(gsp_t *c, uint32_t sprite, uint32_t image)
         return apply_image(c);
     }
     native::hit(applied);
-    wr_word(c, sprite + D::OFLAGS, gsp_rd(c, sprite + D::OFLAGS, 16) & ~D::M_BOBJ);
-    wr_word(c, sprite + D::ODXOFF, gsp_rd(c, image + eq::sys::IANIOFFX, 16));
-    wr_word(c, sprite + D::ODYOFF, gsp_rd(c, image + eq::sys::IANIOFFY, 16));
+    wr_word(c, sprite + D::OFLAGS, read_raw(c, sprite + D::OFLAGS, 16) & ~D::M_BOBJ);
+    wr_word(c, sprite + D::ODXOFF, read_raw(c, image + eq::sys::IANIOFFX, 16));
+    wr_word(c, sprite + D::ODYOFF, read_raw(c, image + eq::sys::IANIOFFY, 16));
     wr_long(c, sprite + D::OIMG, image);
     wr_long(c, sprite + D::OSIZE, rd_long(c, image));
     wr_long(c, sprite + D::OSAG, rd_long(c, image + eq::sys::ISAG));
-    gsp_wr(c, sprite + D::OCTRL + 7, 8, gsp_rd(c, image + eq::sys::ICTRL + 7, 8));
+    write_raw(c, sprite + D::OCTRL + 7, 8, read_raw(c, image + eq::sys::ICTRL + 7, 8));
     return true;
 }
 

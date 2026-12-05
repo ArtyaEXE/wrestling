@@ -39,13 +39,13 @@ bool show_combo_bar(gsp_t *c)
         r[A1] = rd_word(c, flag_address);
         if (!r[A1]) {
             native::hit(start_flash);
-            gsp_st(c, flag_address, 0, 1);
+            store_field(c, flag_address, 0, 1);
             r[A1] = restore_register(c);
             save_register(c, r[A1]);
             r[A1] = gsp_add(c, r[A1], eq::game::FLASH_COMBO_PID, 0);
             save_register(c, r[A7]);
             r[A7] = display.flash_process;
-            r[A8] = gsp_ld(c, r[A5] + L::MD_COMBO, 1);
+            r[A8] = load_field(c, r[A5] + L::MD_COMBO, 1);
             set_result_flags(c, r[A8]);
             if (!call_cpp<create_process>(c)) return false;
             r[A7] = restore_register(c);
@@ -60,27 +60,27 @@ bool show_combo_bar(gsp_t *c)
     if (r[A8]) {
         native::hit(cancel);
         r[A8] = 0;
-        gsp_st(c, flag_address, 0, 0);
+        store_field(c, flag_address, 0, 0);
         r[A0] = gsp_add(c, side, eq::game::FLASH_COMBO_PID, 0);
         r[A1] = ~0u;
         set_result_flags(c, r[A1]);
         if (!call_cpp<remove_masked_processes>(c)) return false;
     }
     r[A0] = restore_register(c);
-    r[A8] = gsp_ld(c, r[A5] + L::MD_COMBO, 1);
+    r[A8] = load_field(c, r[A5] + L::MD_COMBO, 1);
     r[A14] = r[A0] ? D::M_FLIPH : 0;
     r[A0] = display.palette;
     set_result_flags(c, r[A0]);
     const auto color = load_palette_color(c, r[A0]);
-    gsp_st(c, r[A8] + D::OPAL, 0, color);
+    store_field(c, r[A8] + D::OPAL, 0, color);
     const auto index = rd_word(c, r[A6] + L::PLT_COMBO_SIZE);
-    const auto image = gsp_ld(c, gsp_add(c, index * 32, display.sizes, 0), 1);
+    const auto image = load_field(c, gsp_add(c, index * 32, display.sizes, 0), 1);
     r[A0] = image;
     r[A1] = rd_word(c, image + I::ICTRL) | r[A14] | I::DMAWNZ;
-    gsp_st(c, r[A8] + D::OCTRL, 0, r[A1]);
-    gsp_st(c, r[A8] + D::ODOFF, 1, gsp_ld(c, image + I::IANIOFF, 1));
-    gsp_st(c, r[A8] + D::OSAG, 1, gsp_ld(c, image + I::ISAG, 1));
-    gsp_st(c, r[A8] + D::OSIZE, 1, gsp_ld(c, image, 1));
+    store_field(c, r[A8] + D::OCTRL, 0, r[A1]);
+    store_field(c, r[A8] + D::ODOFF, 1, load_field(c, image + I::IANIOFF, 1));
+    store_field(c, r[A8] + D::OSAG, 1, load_field(c, image + I::ISAG, 1));
+    store_field(c, r[A8] + D::OSIZE, 1, load_field(c, image, 1));
     return true;
 }
 
@@ -91,13 +91,13 @@ bool place_short_name(gsp_t *c, bool right)
     set_result_flags(c, r[A0]);
     if (!call_cpp<begin_table_object>(c)) return false;
     const auto wrestler = rd_word(c, right ? display.second : display.first);
-    r[A0] = gsp_ld(c, gsp_add(c, wrestler * 32, display.short_names, 0), 1);
+    r[A0] = load_field(c, gsp_add(c, wrestler * 32, display.short_names, 0), 1);
     set_result_flags(c, r[A0]);
     if (!call_cpp<replace_sprite_image>(c)) return false;
     const auto x = rd_word(c, r[A8] + D::OXPOS), width = rd_word(c, r[A0] + I::ISIZEX);
     r[A14] = rd_word(c, r[A0] + I::IANIOFFX);
     r[A1] = right ? gsp_sub(c, x + 8 + width, r[A14], 0) : gsp_add(c, x - 8 - width, r[A14], 0);
-    gsp_st(c, r[A8] + D::OXPOS, 0, r[A1]);
+    store_field(c, r[A8] + D::OXPOS, 0, r[A1]);
     return true;
 }
 }
@@ -105,16 +105,16 @@ bool place_short_name(gsp_t *c, bool right)
 bool rewire_meter(gsp_t *c)
 {
     auto &r = c->r;
-    for (int reg = A2; reg <= A11; ++reg) gsp_push(c, r[reg]);
+    for (int reg = A2; reg <= A11; ++reg) push_word(c, r[reg]);
     r[A5] = L::MD_SIZE;
     r[A5] = low_product(c, r[A5], r[A0]);
     r[A5] += display.meters;
     r[A3] = r[A1] * L::PLT_SIZE;
     r[A6] = display.life + r[A3];
-    gsp_st(c, r[A5] + L::MD_LINK, 0, r[A1]);
+    store_field(c, r[A5] + L::MD_LINK, 0, r[A1]);
     r[A7] = load_wrestler_at_slot(c, display.roster + r[A1] * 32);
     if (!show_combo_bar(c)) return false;
-    r[A8] = gsp_ld(c, r[A5] + L::MD_NAME, 1);
+    r[A8] = load_field(c, r[A5] + L::MD_NAME, 1);
     r[A1] = fighter_word(c, r[A7], FighterWord::character);
     r[A14] = rd_word(c, display.rumble);
     if (r[A14]) {
@@ -129,10 +129,10 @@ bool rewire_meter(gsp_t *c)
     }
     native::hit(name);
     r[A1] = gsp_add(c, r[A1] * 32, display.names, 0);
-    r[A0] = gsp_ld(c, r[A1], 1);
+    r[A0] = load_field(c, r[A1], 1);
     set_result_flags(c, r[A0]);
     if (!call_cpp<replace_sprite_image>(c)) return false;
-    for (int reg = A11; reg >= A2; --reg) r[reg] = gsp_pop(c);
+    for (int reg = A11; reg >= A2; --reg) r[reg] = pop_word(c);
     return true;
 }
 
@@ -157,7 +157,7 @@ bool advance_displayed_life(gsp_t *c)
         native::hit(overshoot);
         r[A3] = r[A2]; set_result_flags(c, r[A3]);
     }
-    gsp_st(c, r[A1] + L::PLT_CLIFE, 0, r[A3]);
+    store_field(c, r[A1] + L::PLT_CLIFE, 0, r[A3]);
     return true;
 }
 
@@ -169,9 +169,9 @@ bool update_health_sprite(gsp_t *c)
     r[A1] += display.meters;
     r[A2] = rd_word(c, r[A1] + L::MD_LINK);
     r[A3] = display.life + r[A2] * L::PLT_SIZE;
-    r[A8] = gsp_ld(c, r[A1] + L::MD_LIFE, 1);
+    r[A8] = load_field(c, r[A1] + L::MD_LIFE, 1);
     r[A14] = gsp_add(c, 0u - rd_word(c, r[A3] + L::PLT_CLIFE), L::LIFE_MAX, 0);
-    gsp_st(c, r[A8] + D::OFSET, 0, r[A14]);
+    store_field(c, r[A8] + D::OFSET, 0, r[A14]);
     bool hide = false;
     if (!r[A14]) native::hit(full_life);
     else {
@@ -189,12 +189,12 @@ bool update_health_sprite(gsp_t *c)
                     r[A1] = flags ^ D::M_NODISP;
                     set_result_flags(c, r[A1]);
                     c->n = static_cast<uint8_t>(flags >> 31);
-                    gsp_st(c, r[A8] + D::OFLAGS, 0, r[A1]);
+                    store_field(c, r[A8] + D::OFLAGS, 0, r[A1]);
                 }
                 return true;
             }
         }
-        r[A1] = gsp_ld(c, display.screen, 1);
+        r[A1] = load_field(c, display.screen, 1);
         hide = gsp_sub(c, r[A1], display.match, 0) != 0;
     }
     native::hit(hide ? hidden : visible);
@@ -203,7 +203,7 @@ bool update_health_sprite(gsp_t *c)
     if (hide) r[A1] |= D::M_NODISP;
     else r[A1] &= 0xffffu & ~D::M_NODISP;
     c->z = r[A1] == 0;
-    gsp_st(c, r[A8] + D::OFLAGS, 0, r[A1]);
+    store_field(c, r[A8] + D::OFLAGS, 0, r[A1]);
     return true;
 }
 

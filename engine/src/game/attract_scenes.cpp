@@ -52,7 +52,7 @@ int check_code(gsp_t *c)
     if (buttons == 0xffff) c->r[A11] = 0;
     else if (!c->r[A11]) {
         c->r[A11] = 1;
-        if (gsp_rd(c, c->r[A9], 16) != buttons) c->r[A9] = scene.sequence;
+        if (read_raw(c, c->r[A9], 16) != buttons) c->r[A9] = scene.sequence;
         else {
             native::hit(matched);
             c->r[A9] += 16;

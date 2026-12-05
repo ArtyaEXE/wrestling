@@ -49,11 +49,11 @@ ProcessLocals create_bank(gsp_t *c, uint32_t slot, uint32_t group)
             const auto image = rd_long(c, cursor);
             cursor += 32;
             if (!image) break;
-            const auto flags = gsp_rd(c, cursor, 16) | eq::sys::DMAWNZ | eq::display::M_3D;
-            const auto id = gsp_rd(c, cursor + 16, 16);
-            const auto x = (gsp_rd(c, cursor + 32, 16) + 104) << 16;
-            const auto y = (gsp_rd(c, cursor + 48, 16) - 258) << 16;
-            const auto z = gsp_rd(c, cursor + 64, 16);
+            const auto flags = read_raw(c, cursor, 16) | eq::sys::DMAWNZ | eq::display::M_3D;
+            const auto id = read_raw(c, cursor + 16, 16);
+            const auto x = (read_raw(c, cursor + 32, 16) + 104) << 16;
+            const auto y = (read_raw(c, cursor + 48, 16) - 258) << 16;
+            const auto z = read_raw(c, cursor + 64, 16);
             cursor += 80;
             sprite = add_foreground_sprite(c, slot, {image, flags, id, x, y, z, 0, 0});
             const auto track = rope_track(slot, segment);
@@ -80,14 +80,14 @@ void install_priority_scripts(gsp_t *c, uint32_t slot)
             native::hit(absent);
             break;
         }
-        const auto next = static_cast<int16_t>(gsp_rd(c, orders, 16));
-        const auto current = static_cast<int16_t>(gsp_rd(c, track + R::PD_PRIORITY, 16));
+        const auto next = static_cast<int16_t>(read_raw(c, orders, 16));
+        const auto current = static_cast<int16_t>(read_raw(c, track + R::PD_PRIORITY, 16));
         if (current > next) { native::hit(lower); continue; }
         native::hit(accepted);
         const auto script = rd_long(c, orders + 16);
         wr_word(c, track + R::PD_PRIORITY, next);
         wr_long(c, track + R::PD_SCPTR, script);
-        wr_word(c, track + R::PD_SCCNT, gsp_rd(c, script, 16));
+        wr_word(c, track + R::PD_SCCNT, read_raw(c, script, 16));
         wr_long(c, track + R::PD_SQPTR, rd_long(c, script + 16));
         wr_word(c, track + R::PD_SQCNT, 1);
     }
@@ -107,7 +107,7 @@ int run_rope_task(gsp_t *c, RopeWake phase)
         publish_process_locals(c, create_bank(c, slot, locals.a11));
         return sleep(c, bank.sleep, 2, bank.created);
     case RopeWake::created:
-        if (gsp_rd(c, bank.reduce, 16) && locals.a11 < bank.first_side) {
+        if (read_raw(c, bank.reduce, 16) && locals.a11 < bank.first_side) {
             native::hit(discarded);
             wr_long(c, bank.front, 0);
             wr_long(c, bank.front + 32, 0);

@@ -15,7 +15,7 @@ uint32_t magnitude(uint32_t value) { return signed_value(value) < 0 ? 0u - value
 
 uint32_t signed_word(gsp_t *c, uint32_t address)
 {
-    return static_cast<uint32_t>(static_cast<int16_t>(gsp_rd(c, address, 16)));
+    return static_cast<uint32_t>(static_cast<int16_t>(read_raw(c, address, 16)));
 }
 
 uint32_t argument(gsp_t *c, uint32_t args, unsigned word)
@@ -25,7 +25,7 @@ uint32_t argument(gsp_t *c, uint32_t args, unsigned word)
 
 uint32_t x_offset(gsp_t *c, uint32_t offset, uint32_t fighter)
 {
-    return gsp_rd(c, fighter + P::OBJ_CONTROL, 16) & eq::display::M_FLIPH ? 0u - offset : offset;
+    return read_raw(c, fighter + P::OBJ_CONTROL, 16) & eq::display::M_FLIPH ? 0u - offset : offset;
 }
 
 uint32_t signed_ratio(uint32_t displacement, uint32_t ticks)
@@ -109,12 +109,12 @@ void bind_animation_motion(const Symbols &s)
 void slide_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t opponent, uint32_t ticks, uint32_t velocity,
                        int16_t target_area)
 {
-    if (gsp_rd(c, wrestler + P::INRING, 16) != gsp_rd(c, opponent + P::INRING, 16)) return;
+    if (read_raw(c, wrestler + P::INRING, 16) != read_raw(c, opponent + P::INRING, 16)) return;
 
     auto y = rd_long(c, opponent + P::OBJ_YPOS) + height_bias;
     const auto dy = rd_long(c, opponent + P::OBJ_YVEL);
     if (dy) {
-        const auto ground = (gsp_rd(c, opponent + P::GROUND_Y, 16) << 16) + height_bias;
+        const auto ground = (read_raw(c, opponent + P::GROUND_Y, 16) << 16) + height_bias;
         uint32_t remaining = ticks;
         do {
             y += dy;
@@ -130,7 +130,7 @@ void slide_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t opponent, uint32_t 
     wr_long(c, target.y, y - height_bias);
     if (target_area >= 0) apply_target_area(c, wrestler, opponent, target_area);
 
-    const auto facing = gsp_rd(c, wrestler + P::FACING_DIR, 16);
+    const auto facing = read_raw(c, wrestler + P::FACING_DIR, 16);
     wr_long(c, wrestler + P::OBJ_XVEL, facing & (1u << G::MOVE_RIGHT_BIT) ? velocity : 0u - velocity);
 }
 
@@ -168,8 +168,8 @@ uint32_t leap_at_opponent(gsp_t *c, uint32_t wrestler, uint32_t opponent, uint32
     }
     wr_long(c, wrestler + P::OBJ_YVEL, y_velocity);
 
-    if (gsp_rd(c, wrestler + P::INRING, 16) == gsp_rd(c, opponent + P::INRING, 16)) return predicted_y;
-    if (gsp_rd(c, wrestler + P::ANIMODE, 16) & (1u << N::MODE_NOGRAVITY_BIT)) {
+    if (read_raw(c, wrestler + P::INRING, 16) == read_raw(c, opponent + P::INRING, 16)) return predicted_y;
+    if (read_raw(c, wrestler + P::ANIMODE, 16) & (1u << N::MODE_NOGRAVITY_BIT)) {
         const auto height = signed_word(c, wrestler + P::OBJ_YPOSINT);
         const auto ground = signed_word(c, wrestler + P::GROUND_Y);
         if (signed_value(height - ground - 80) >= 0) return predicted_y;

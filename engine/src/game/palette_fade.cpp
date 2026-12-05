@@ -11,7 +11,7 @@ native::Probe tick("do_fade: a tick"), transformed("do_fade: a palette"), exclud
 
 uint32_t signed_word(gsp_t *c, uint32_t address)
 {
-    return static_cast<int16_t>(gsp_rd(c, address, 16));
+    return static_cast<int16_t>(read_raw(c, address, 16));
 }
 
 uint32_t dim(uint32_t color, uint32_t level, ProcessLocals &locals)
@@ -48,7 +48,7 @@ ProcessLocals draw_fade(gsp_t *c, ProcessLocals locals)
         const auto palette = rd_long(c, fade.palettes + bank * P::PALRSIZ);
         if (!palette || skip_palette(c, palette, locals)) continue;
         native::hit(transformed);
-        const auto count = gsp_rd(c, palette, 16);
+        const auto count = read_raw(c, palette, 16);
         const auto buffer = fade.buffers + bank * eq::pal_asm::FPALSZ;
         for (unsigned i = 0; i < count; ++i) {
             const auto offset = i * 16;
@@ -77,7 +77,7 @@ ProcessLocals begin_palette_fade(gsp_t *c, PaletteFade range, ProcessLocals loca
         wr_word(c, fade.end, up ? 256 : (half ? 128 : 0));
         wr_word(c, fade.step, half ? 16 : locals.a11);
     }
-    wr_word(c, fade.initial_sky, gsp_rd(c, fade.sky, 16));
+    wr_word(c, fade.initial_sky, read_raw(c, fade.sky, 16));
     locals.a10 = signed_word(c, fade.start);
     return draw_fade(c, locals);
 }

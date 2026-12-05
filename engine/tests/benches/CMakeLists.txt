@@ -77,6 +77,7 @@ add_custom_target(check_move_fields
 add_dependencies(check_benches check_move_fields)
 
 module_bench(arena_flashes shake shake_lifetime camera_flash crowd_flash flash high_camera)
+module_bench(ram_access boundaries)
 module_bench(attract_scenes attract_scene rotating_text button_wait special_screens)
 module_bench(cabinet_input switch_queue coin_chutes cabinet_input)
 module_bench(camera camera)

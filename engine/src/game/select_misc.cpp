@@ -35,7 +35,7 @@ native::Probe time_drone("calc_match_time_2: a drone"), time_slow("calc_match_ti
     croutons("display_croutons"), beaten("THIS_GAME_IS_BEATEN"), over("do_game_over"),
     bad_volume("do_game_over: volume adjustment out of range");
 
-uint32_t ld(gsp_t *c, uint32_t at) { return gsp_ld(c, at, 1); }
+uint32_t ld(gsp_t *c, uint32_t at) { return load_field(c, at, 1); }
 
 // work_out_match_time: a0 the old reckoning (match_time, BCD), a1 the round's hundredths of a second.
 bool match_time(gsp_t *c)
@@ -70,7 +70,7 @@ void store_time(gsp_t *c)
         return;
     }
     native::hit(time_stored);
-    gsp_st(c, a.timers + (r[A0] << 5), 1, r[A1]);
+    store_field(c, a.timers + (r[A0] << 5), 1, r[A1]);
 }
 
 } // namespace

@@ -65,7 +65,7 @@ inline void save_process_registers(gsp_t *c, std::initializer_list<Reg> register
 {
     if (registers.size() == 1) {
         c->r[A12] -= c->fs[1];
-        gsp_st(c, c->r[A12], 1, c->r[*registers.begin()]);
+        store_field(c, c->r[A12], 1, c->r[*registers.begin()]);
         return;
     }
     for (auto reg : registers) {
@@ -77,7 +77,7 @@ inline void restore_process_registers(gsp_t *c, std::initializer_list<Reg> rever
 {
     if (reverse_order.size() == 1) {
         auto &value = c->r[*reverse_order.begin()];
-        value = gsp_ld(c, c->r[A12], 1);
+        value = load_field(c, c->r[A12], 1);
         c->r[A12] += c->fs[1];
         set_result_flags(c, value);
         return;

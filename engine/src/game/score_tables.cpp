@@ -106,9 +106,9 @@ bool copy_score_row(gsp_t *c)
 {
     const auto from = score_row(c, c->r[A2]), to = score_row(c, c->r[A3]);
     for (unsigned offset = 0; offset < eq::link::HS_SIZE; offset += eq::link::C_BYTE_SIZE) {
-        const auto value = gsp_rd(c, from + offset, 8);
+        const auto value = read_raw(c, from + offset, 8);
         wr_word(c, eq::sys::CMOSWE, value);
-        gsp_wr(c, to + offset, 8, value);
+        write_raw(c, to + offset, 8, value);
     }
     set_result_flags(c, to + eq::link::HS_SIZE);
     c->c = 0;
@@ -174,8 +174,8 @@ void centre_in_box(gsp_t *c)
 // The image of a letter (byte at `at`) in font9, a dot if it has none.
 uint32_t letter_image(gsp_t *c, uint32_t at, bool &none)
 {
-    const auto ch = gsp_sext(gsp_rd(c, at, 8), 8);
-    const auto image = gsp_ld(c, gsp_add(c, gsp_sll(c, ch, 5), a.font9, 0), 1);
+    const auto ch = gsp_sext(read_raw(c, at, 8), 8);
+    const auto image = load_field(c, gsp_add(c, gsp_sll(c, ch, 5), a.font9, 0), 1);
     set_result_flags(c, image);
     none = !image;
     return none ? a.dot : image;
@@ -193,11 +193,11 @@ void inits_dirty(gsp_t *c)
     for (;;) {
         r[A6] = gsp_add(c, r[A6], 8, 0);
         r[A4] = r[A6];
-        r[A2] = gsp_sext(gsp_rd(c, r[A6], 8), 8);
+        r[A2] = gsp_sext(read_raw(c, r[A6], 8), 8);
         if (!r[A2]) break;
         r[A1] = 0;
         for (;;) {
-            r[A2] = gsp_sext(gsp_rd(c, r[A4], 8), 8);
+            r[A2] = gsp_sext(read_raw(c, r[A4], 8), 8);
             if (!r[A2]) break;
             if (r[A2] != 0x20 && r[A2] != 0x21 && r[A2] != 0x19) {
                 r[A1] = gsp_sll(c, r[A1], 5);
@@ -209,7 +209,7 @@ void inits_dirty(gsp_t *c)
                 r[A4] = a.dirty_words;
                 r[A0] = 0;
                 for (;;) {
-                    r[A5] = gsp_ld(c, r[A4], 1);
+                    r[A5] = load_field(c, r[A4], 1);
                     r[A4] += c->fs[1];
                     if (!r[A5]) break;
                     if (r[A1] == r[A5]) {
@@ -311,9 +311,9 @@ bool letter_grid(gsp_t *c)
     native::hit(grid);
     r[A11] = load_palette_color(c, a.yellow);
     r[A1] = gsp_add(c, gsp_sll(c, pdata(c, kStick, true), 6), a.where, 0);
-    r[A0] = gsp_ld(c, r[A1], 1);
+    r[A0] = load_field(c, r[A1], 1);
     r[A1] += c->fs[1];
-    r[A1] = gsp_ld(c, r[A1], 1);
+    r[A1] = load_field(c, r[A1], 1);
     r[B0 + 2] = gsp_sub(c, r[A0], kBlock << 16, 0);
     r[A9] = a.grid_letters;
     r[A10] = 30;
@@ -445,7 +445,7 @@ bool store_entry(gsp_t *c)
     r[A2] = kNumInits;
     push_sp<A0>(c);
     do {
-        r[A0] = gsp_sext(gsp_rd(c, r[A1], 8), 8);
+        r[A0] = gsp_sext(read_raw(c, r[A1], 8), 8);
         set_result_flags(c, r[A0]);
         if (c->z) {
             native::hit(blank_initial);
@@ -491,11 +491,11 @@ bool compare_inits(gsp_t *c)
         r[A5] = r[A0];
         set_result_flags(c, r[A5]);
         if (c->z) r[A5] = kSpace;
-        r[A11] = gsp_sext(gsp_rd(c, r[A6], 8), 8);
+        r[A11] = gsp_sext(read_raw(c, r[A6], 8), 8);
         set_result_flags(c, r[A11]);
         if (c->z) {
             r[A11] = kSpace;
-            gsp_wr(c, r[A6], 8, r[A11]);
+            write_raw(c, r[A6], 8, r[A11]);
         }
         gsp_sub(c, r[A11], r[A5], 0);
         if (!c->z) {
@@ -726,7 +726,7 @@ int special_entry(gsp_t *c)
     r[A14] = 1;
     wr_word(c, a.auto_init, 1);
     r[A1] = entered_initials(c);
-    r[A0] = gsp_ld(c, r[A1], 1);
+    r[A0] = load_field(c, r[A1], 1);
     if (r[A0]) {
         native::hit(entered_already);
         if (add_to_table(c)) return 1;
@@ -737,7 +737,7 @@ int special_entry(gsp_t *c)
     wr_word(c, a.auto_init, 0);
     if (!create(c, 0, a.howard)) return 1;
     c->r[A12] -= c->fs[1];
-    gsp_st(c, r[A12], 1, r[A9]);
+    store_field(c, r[A12], 1, r[A9]);
     r[A1] = pdata(c, kEntry, false);
     r[A7] = a.after_entry;
     r[A12] -= 32;
@@ -803,7 +803,7 @@ bool resume_score_entry(gsp_t *c, uint32_t parent)
 {
     auto &r = c->r;
     if (!a.after_entry || parent != a.after_entry) return false;
-    r[A9] = gsp_ld(c, r[A12], 1);
+    r[A9] = load_field(c, r[A12], 1);
     r[A12] += c->fs[1];
     set_result_flags(c, r[A9]);
     if (!call_cpp<play_sound_effect>(c, {{A0, 0xB8}})) return true;

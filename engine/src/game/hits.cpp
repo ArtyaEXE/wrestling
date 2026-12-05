@@ -386,7 +386,7 @@ int entry(gsp_t *c)
 bool running_strike_reaches(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
-    const auto delta = gsp_ld(c, actors.attacker + P::OBJ_ZPOS, 1) - gsp_ld(c, actors.victim + P::OBJ_ZPOS, 1);
+    const auto delta = load_field(c, actors.attacker + P::OBJ_ZPOS, 1) - load_field(c, actors.victim + P::OBJ_ZPOS, 1);
     const auto distance = (static_cast<int32_t>(delta) < 0 ? 0u - delta : delta) >> 16;
     r[A1] = distance;
     r[A0] = fighter_word(c, actors.attacker, FighterWord::character);
@@ -423,7 +423,7 @@ void disable_hit_check(gsp_t *c, uint32_t fighter)
     c->v = 0;
     c->r[A0] = mode & ~N::MODE_CHECKHIT;
     c->z = c->r[A0] == 0;
-    gsp_st(c, address, 0, c->r[A0]);
+    store_field(c, address, 0, c->r[A0]);
 }
 
 void disable_hit_check(gsp_t *c) { disable_hit_check(c, c->r[A10]); }

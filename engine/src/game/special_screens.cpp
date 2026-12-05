@@ -153,8 +153,8 @@ std::optional<PaletteTransfer> advance_skirt_palettes(gsp_t *c, ProcessLocals &l
     while (locals.a10) {
         if (!pending) {
             const auto slot = find_palette_slot(c, rd_long(c, locals.a9));
-            const auto start = static_cast<uint32_t>(static_cast<int16_t>(gsp_rd(c, locals.a11, 16)));
-            const auto count = static_cast<uint32_t>(static_cast<int16_t>(gsp_rd(c, locals.a11 + 16, 16)));
+            const auto start = static_cast<uint32_t>(static_cast<int16_t>(read_raw(c, locals.a11, 16)));
+            const auto count = static_cast<uint32_t>(static_cast<int16_t>(read_raw(c, locals.a11 + 16, 16)));
             pending = PaletteTransfer{rd_long(c, locals.a8) + 16, (slot ? slot->bank << 8 : 0) | start, count};
             locals.a8 += 32;
             locals.a9 += 32;
@@ -173,7 +173,7 @@ std::optional<PaletteTransfer> advance_skirt_palettes(gsp_t *c, ProcessLocals &l
 
 bool start_skirt_palettes(gsp_t *c, ProcessLocals &locals, bool reapply)
 {
-    uint32_t index = static_cast<int16_t>(gsp_rd(c, skirts.choice, 16));
+    uint32_t index = static_cast<int16_t>(read_raw(c, skirts.choice, 16));
     if (!reapply) {
         if (index) --index;
         else {

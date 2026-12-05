@@ -21,7 +21,7 @@ uint32_t image_header(gsp_t *c)
 bool add_module(gsp_t *c)
 {
     auto &r = c->r;
-    for (int reg : {A0,A6,A7}) gsp_push(c,r[reg]);
+    for (int reg : {A0,A6,A7}) push_word(c,r[reg]);
     r[A0] = gsp_sub(c,gsp_sext((r[A0]&0xffff0000u)|(r[A3]&0xffffu),c->fs[0]),B::WIDEST_BLOCK,0);
     if (!call_cpp<first_background_block>(c)) return false;
     if (!c->z) {
@@ -36,7 +36,7 @@ bool add_module(gsp_t *c)
             r[A7] += r[A6];
             gsp_sub(c,r[A7],r[A2],0);
             if (!(c->n ^ c->v)) break;
-            r[A0] = gsp_sext(gsp_rd(c,r[A8],8),8);
+            r[A0] = gsp_sext(read_raw(c,r[A8],8),8);
             if (int32_t(r[A0])<0) { native::hit(present); continue; }
             if (!quick_scan) {
                 r[A1] = rd_word(c,r[A7]+B::MAP_X);
@@ -70,7 +70,7 @@ bool add_module(gsp_t *c)
             if (c->c) { native::hit(full); break; }
         }
     }
-    for (int reg : {A7,A6,A0}) r[reg] = gsp_pop(c);
+    for (int reg : {A7,A6,A0}) r[reg] = pop_word(c);
     return true;
 }
 
@@ -80,13 +80,13 @@ bool scan_modules(gsp_t *c)
     r[A6] = r[A7];
     for (;;) {
         r[A7] = r[A6];
-        r[A8] = gsp_ld(c,r[A0],1);
+        r[A8] = load_field(c,r[A0],1);
         r[A0] += c->fs[1];
         set_result_flags(c,r[A8]);
         if (!r[A8]) return true;
-        r[A9] = gsp_ld(c,r[A0],1);
+        r[A9] = load_field(c,r[A0],1);
         r[A0] += c->fs[1];
-        r[A11] = gsp_addxy(c,gsp_ld(c,r[A8],1),r[A9]);
+        r[A11] = gsp_addxy(c,load_field(c,r[A8],1),r[A9]);
         r[A8] += c->fs[1];
         r[A2] = rd_word(c,r[A8]);
         r[A8] += c->fs[0];
@@ -96,11 +96,11 @@ bool scan_modules(gsp_t *c)
         gsp_subxy(c,r[A4],r[A9]);
         if (c->v || c->c) { native::hit(outside); continue; }
         native::hit(in_view);
-        r[A1] = gsp_ld(c,r[A8],1);
+        r[A1] = load_field(c,r[A8],1);
         r[A2] = r[A1]+r[A2]*B::BLOCK_SIZE;
         r[A8] += c->fs[1];
-        r[A5] = gsp_ld(c,r[A8],1); r[A8] += c->fs[1];
-        r[A10] = gsp_ld(c,r[A8],1); r[A8] += c->fs[1];
+        r[A5] = load_field(c,r[A8],1); r[A8] += c->fs[1];
+        r[A10] = load_field(c,r[A8],1); r[A8] += c->fs[1];
         r[A3] = gsp_subxy(c,r[A3],r[A9]);
         r[A4] = gsp_subxy(c,r[A4],r[A9]);
         if (!call_cpp<add_module>(c)) return false;
@@ -116,16 +116,16 @@ bool update_main_background(gsp_t *c)
 {
     native::hit(update);
     auto &r = c->r;
-    for (int reg=A2;reg<=A11;++reg) gsp_push(c,r[reg]);
-    const auto world = gsp_ld(c,arena.world,1);
+    for (int reg=A2;reg<=A11;++reg) push_word(c,r[reg]);
+    const auto world = load_field(c,arena.world,1);
     r[A0] = B::DISP_PAD;
-    r[A3] = gsp_subxy(c,gsp_addxy(c,world,gsp_ld(c,arena.top,1)),r[A0]);
-    r[A4] = gsp_addxy(c,gsp_addxy(c,world,gsp_ld(c,arena.bottom,1)),r[A0]);
+    r[A3] = gsp_subxy(c,gsp_addxy(c,world,load_field(c,arena.top,1)),r[A0]);
+    r[A4] = gsp_addxy(c,gsp_addxy(c,world,load_field(c,arena.bottom,1)),r[A0]);
     r[A8] = arena.list;
     if (!call_cpp<discard_background_blocks>(c)) return false;
-    r[A0] = gsp_ld(c,arena.modules,1); r[A7] = arena.bits;
+    r[A0] = load_field(c,arena.modules,1); r[A7] = arena.bits;
     if (!call_cpp<scan_modules>(c)) return false;
-    for (int reg=A11;reg>=A2;--reg) r[reg] = gsp_pop(c);
+    for (int reg=A11;reg>=A2;--reg) r[reg] = pop_word(c);
     return true;
 }
 

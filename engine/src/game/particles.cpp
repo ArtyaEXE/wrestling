@@ -47,7 +47,7 @@ void project(gsp_t *c, bool with_shadow)
     c->v = 0;
     c->r[A7] = control & 0x3fu;
     c->z = !c->r[A7];
-    gsp_wr(c, sprite + D::OCTRL, 6, c->r[A7]);
+    write_raw(c, sprite + D::OCTRL, 6, c->r[A7]);
     c->fs[0] = 16;
     c->fe[0] = 1;
 }
@@ -130,16 +130,16 @@ void place_foreground_particle(gsp_t *c, uint32_t particle)
 {
     const auto sprite = rd_long(c, particle + P::SP_OBJ);
     auto depth = rd_long(c, particle + P::SP_OBJ_ZPOS) | (0x1000u << 16);
-    if (gsp_rd(c, particle + P::SP_INRING, 16) && static_cast<int32_t>(depth) <= (0x15ac << 16)) {
+    if (read_raw(c, particle + P::SP_INRING, 16) && static_cast<int32_t>(depth) <= (0x15ac << 16)) {
         native::hit(single_outside);
         depth -= 0x1e5u << 16;
     }
-    const auto z = uint32_t(static_cast<int16_t>(gsp_rd(c, particle + P::SP_OBJ_ZPOSINT, 16)));
+    const auto z = uint32_t(static_cast<int16_t>(read_raw(c, particle + P::SP_OBJ_ZPOSINT, 16)));
     const auto projected_y = z * eq::ring::Y_SCALE_MULTIPLIER;
     wr_long(c, sprite + D::OZVAL, depth);
     wr_long(c, sprite + D::OXVAL, rd_long(c, particle + P::SP_OBJ_XPOS));
     wr_long(c, sprite + D::OYVAL, projected_y - rd_long(c, particle + P::SP_OBJ_YPOS));
-    gsp_wr(c, sprite + D::OCTRL, 6, gsp_rd(c, particle + P::SP_OBJCONTROL, 16));
+    write_raw(c, sprite + D::OCTRL, 6, read_raw(c, particle + P::SP_OBJCONTROL, 16));
 }
 
 void bounce_particle(gsp_t *c)

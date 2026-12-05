@@ -70,14 +70,14 @@ void consume_dma(gsp_t *c)
     // In particular, overlapping addresses observe earlier writes. Control is written last.
     for (unsigned i = 0; i < DrawCommand::pairs; ++i) {
         cursor -= c->fs[1];
-        const auto value = gsp_ld(c, cursor, 1);
+        const auto value = load_field(c, cursor, 1);
         destination -= c->fs[1];
-        gsp_st(c, destination, 1, value);
+        store_field(c, destination, 1, value);
     }
     destination += DrawCommand::bits;
     if (static_cast<int32_t>(--remaining) < 0) {
         native::hit(empty);
-        gsp_wr(c, eq::gsp::INTENB + 1, 1, destination & 1u);
+        write_raw(c, eq::gsp::INTENB + 1, 1, destination & 1u);
         remaining = UINT32_MAX;
     } else {
         native::hit(next_entry);
@@ -87,8 +87,8 @@ void consume_dma(gsp_t *c)
 int consume_entry(gsp_t *c)
 {
     consume_dma(c);
-    gsp_set_st(c, gsp_pop(c));
-    c->pc = gsp_pop(c);
+    gsp_set_st(c, pop_word(c));
+    c->pc = pop_word(c);
     return 1;
 }
 } // namespace
@@ -202,7 +202,7 @@ bool enqueue_sprite(gsp_t *c, uint32_t trap_return)
     if (!c->z && !(c->n ^ c->v)) { native::hit(p_ol_busy); return true; }
     c->st_rest &= ~GSP_ST_IE;
     r[A1] = 1;
-    gsp_wr(c, eq::gsp::INTENB + 1, 1, 1);
+    write_raw(c, eq::gsp::INTENB + 1, 1, 1);
     c->fs[0] = 16;
     c->fe[0] = 1;
     r[B0] = rd_word(c, r[B0 + 11]);
@@ -362,7 +362,7 @@ void advance_positions(gsp_t *c)
         } else {
             for (int reg : {A2, A3, A4}) {
                 r[A1] -= c->fs[1];
-                gsp_st(c, r[A1], 1, r[reg]);
+                store_field(c, r[A1], 1, r[reg]);
             }
         }
     }
@@ -378,7 +378,7 @@ void queue_unscaled_draw(gsp_t *c)
     auto &r = c->r;
     auto &queue = machine::machine_of(c)->draws;
     const bool native_cursor = c->draw_ram_base && c->fs[1] == 32;
-    r[A14] = native_cursor ? queue.manual_cursor() : gsp_ld(c, frame.manual_cursor, 1);
+    r[A14] = native_cursor ? queue.manual_cursor() : load_field(c, frame.manual_cursor, 1);
     gsp_sub(c, r[A14], frame.main_top, 0);
     if (r[A14] <= frame.main_top) {
         native::hit(manual_full);
@@ -398,7 +398,7 @@ void queue_unscaled_draw(gsp_t *c)
             r[A14] -= 32;
             wr_long(c, r[A14], r[reg]);
         }
-        gsp_st(c, frame.manual_cursor, 1, r[A14]);
+        store_field(c, frame.manual_cursor, 1, r[A14]);
     }
     r[A5] = gsp_rl(c, r[A5], 16);
 }
@@ -430,13 +430,13 @@ bool copy_manual_queue(gsp_t *c)
         do {
             for (unsigned pair = 0; pair < DrawCommand::pairs; ++pair) {
                 r[A1] -= c->fs[1];
-                auto value = gsp_ld(c, r[A1], 1);
+                auto value = load_field(c, r[A1], 1);
                 if (pair == 3) {
                     r[A0] = gsp_addxy(c, value, r[A5]);
                     value = r[A0];
                 }
                 r[A4] -= c->fs[1];
-                gsp_st(c, r[A4], 1, value);
+                store_field(c, r[A4], 1, value);
             }
             ++r[B0 + 13];
             gsp_sub(c, r[A1], r[A2], 0);
@@ -449,7 +449,7 @@ bool copy_manual_queue(gsp_t *c)
     if (c->n) return true;
     native::hit(manual_start);
     r[A1] = 1;
-    gsp_wr(c, eq::gsp::INTENB + 1, 1, 1);
+    write_raw(c, eq::gsp::INTENB + 1, 1, 1);
     c->fs[0] = 16;
     c->fe[0] = 1;
     return start_dma_interrupt(c, frame.after_manual);
@@ -515,24 +515,24 @@ bool draw_display_frame(gsp_t *c)
     r[A0] = rd_long(c, frame.which_screen);
     GSP_NZ(c, r[A0]);
     c->v = 0;
-    gsp_push(c, frame.after_screen);
+    push_word(c, frame.after_screen);
     if (r[A0] == reset.idle_screen) {
         // The default callback only returns. DMA can interrupt it with its return address still on the stack.
         if (!service_display_interrupts(c, reset.idle_screen)) return false;
-        c->pc = gsp_pop(c);
+        c->pc = pop_word(c);
     } else if (!c->trace && !c->block_profile && (is_screen_scale_overlay(r[A0]) || is_dcs_logo_overlay(r[A0]))) {
         const auto address = r[A0];
         if (!service_display_interrupts(c, address)) return false;
         c->pc = address;
         if (is_screen_scale_overlay(address)) draw_screen_scale(c, address, page.y);
         else draw_dcs_logo(c, address, page);
-        c->pc = gsp_pop(c);
+        c->pc = pop_word(c);
     } else if (const auto draw = find_display_overlay(r[A0]); draw && !c->trace && !c->block_profile) {
         const auto address = r[A0];
         if (!service_display_interrupts(c, address)) return false;
         c->pc = address;
         if (!draw(c, page)) return false;
-        c->pc = gsp_pop(c);
+        c->pc = pop_word(c);
     } else if (!gsp_run_until(c, r[A0], frame.after_screen)) return false;
     if (!copy_manual_queue(c)) return false;
     r[A0] = rd_word(c, frame.halt);
@@ -629,7 +629,7 @@ void clear_background_bits(gsp_t *c, uint32_t bits)
     GSP_NZ(c, bits);
     c->v = 0;
     for (c->r[A2] = 10000 / 16; c->r[A2]; --c->r[A2]) {
-        gsp_st(c, c->r[A1], 0, 0);
+        store_field(c, c->r[A1], 0, 0);
         c->r[A1] += c->fs[0];
     }
 }

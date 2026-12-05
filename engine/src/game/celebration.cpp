@@ -124,10 +124,10 @@ int cheer_crowd(gsp_t *c, uint32_t remaining)
         return sleep(c, fire.sleep, D::TSEC, fire.end_wake);
     }
     for (int reg = A0; reg <= A9; ++reg)
-        gsp_push(c, c->r[reg]);
+        push_word(c, c->r[reg]);
     if (!call_cpp<crowd_cheer>(c, {{A3, 1}})) return 1;
     for (int reg = A9; reg >= A0; --reg)
-        c->r[reg] = gsp_pop(c);
+        c->r[reg] = pop_word(c);
     return sleep(c, fire.sleep, 15, fire.cheer_wake);
 }
 

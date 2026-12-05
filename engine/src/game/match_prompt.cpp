@@ -143,7 +143,7 @@ int flash_phase(gsp_t *c)
     c->v = 0;
     c->r[A9] = Bright ? (control | 8u) & ~2u : (control & ~8u) | 2u;
     c->z = c->r[A9] == 0;
-    gsp_st(c, address, 0, c->r[A9]);
+    store_field(c, address, 0, c->r[A9]);
     return sleep(c, prompt.sleep, 3, Bright ? text_dim : text_next);
 }
 
@@ -151,9 +151,9 @@ int begin_flash(gsp_t *c)
 {
     auto &r = c->r;
     r[A10] = gsp_add(c, prompt.objects, (r[A9] ? 10u : 8u) * 32, 0);
-    r[A8] = gsp_ld(c, r[A10], 1);
+    r[A8] = load_field(c, r[A10], 1);
     r[A9] = 0x1f1f;
-    gsp_st(c, r[A8] + eq::display::OCONST, 0, r[A9]);
+    store_field(c, r[A8] + eq::display::OCONST, 0, r[A9]);
     r[A11] = 3;
     return flash_phase<true>(c);
 }
@@ -165,7 +165,7 @@ int start_flash(gsp_t *c, bool from_board_entry)
     if (gsp_nmodules) {
         if (!from_board_entry) save_process_word(c, after_pick);
         c->r[A12] -= c->fs[1];
-        gsp_st(c, c->r[A12], 1, c->r[A9]);
+        store_field(c, c->r[A12], 1, c->r[A9]);
     } else if (!prepare_nested_prompt(c, PromptStage::flashing, from_board_entry)) {
         return invalid_presentation(c);
     }
@@ -239,7 +239,7 @@ int cursor_phase(gsp_t *c)
         c->r[A8] = (c->r[A8] & ~8u) | 2u;
     }
     c->z = c->r[A8] == 0;
-    gsp_st(c, address, 0, c->r[A8]);
+    store_field(c, address, 0, c->r[A8]);
     return sleep(c, prompt.sleep, 3, Bright ? cursor_dim : cursor_next);
 }
 
@@ -256,7 +256,7 @@ int start_cursor_flash(gsp_t *c)
     if (!call_cpp<play_sound_effect>(c, {{A0, 0xcb}})) return 1;
     c->r[A9] = rd_long(c, c->r[A10]);
     c->r[A14] = 0x0101;
-    gsp_st(c, c->r[A9] + eq::display::OCONST, 0, c->r[A14]);
+    store_field(c, c->r[A9] + eq::display::OCONST, 0, c->r[A14]);
     c->r[A11] = 3;
     return cursor_phase<true>(c);
 }

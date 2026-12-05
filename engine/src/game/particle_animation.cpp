@@ -133,7 +133,7 @@ void apply_particle_image(gsp_t *c, uint32_t sprite, uint32_t image)
     wr_long(c, sprite + D::OSAG, rd_long(c, image + eq::sys::ISAG));
     wr_word(c, sprite + D::ODXOFF, rd_word(c, image + eq::sys::IANIOFFX));
     wr_word(c, sprite + D::ODYOFF, rd_word(c, image + eq::sys::IANIOFFY));
-    gsp_wr(c, sprite + D::OCTRL + 7, 8, gsp_rd(c, image + eq::sys::ICTRL + 7, 8));
+    write_raw(c, sprite + D::OCTRL + 7, 8, read_raw(c, image + eq::sys::ICTRL + 7, 8));
 }
 
 namespace {
@@ -262,20 +262,20 @@ bool change_particle_animation(gsp_t *c)
 
 bool advance_particle_frames(gsp_t *c, uint32_t particle, unsigned caller_slots)
 {
-    if (gsp_rd(c, particle + P::SP_DIE, 16)) {
+    if (read_raw(c, particle + P::SP_DIE, 16)) {
         native::hit(dying);
         return true;
     }
     const auto count_field = particle + P::SP_ANICNT;
-    const auto count = static_cast<int16_t>(gsp_rd(c, count_field, 16));
+    const auto count = static_cast<int16_t>(read_raw(c, count_field, 16));
     wr_word(c, count_field, count - 1);
     if (count > 1) return true;
 
     const auto pointer = particle + P::SP_ANIPC;
     auto cursor = rd_long(c, pointer);
-    const bool repeat = gsp_rd(c, cursor, 16) == P::ASP_REPEAT;
+    const bool repeat = read_raw(c, cursor, 16) == P::ASP_REPEAT;
     if (repeat) cursor = rd_long(c, particle + P::SP_ANIBASE);
-    const auto duration = gsp_rd(c, cursor, 16);
+    const auto duration = read_raw(c, cursor, 16);
     const auto sprite = rd_long(c, particle + P::SP_OBJ);
     if (duration & 0x8000) {
         // Keep the shared decoder for particle scripts that use additional commands.

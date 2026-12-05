@@ -24,10 +24,10 @@ uint32_t reverse_hold(gsp_t *c, uint32_t wrestler)
 {
     namespace P = eq::plyr;
     const auto flags = rd_word(c, wrestler + P::STATUS_FLAGS);
-    gsp_st(c, wrestler + P::STATUS_FLAGS, 0, flags | P::M_SMART_ATTACK);
-    const auto attacker = gsp_ld(c, wrestler + P::WHOHITME, 1);
-    gsp_st(c, wrestler + P::SMART_TARGET, 1, attacker);
-    gsp_st(c, attacker + P::IMMOBILIZE_TIME, 0, 32);
+    store_field(c, wrestler + P::STATUS_FLAGS, 0, flags | P::M_SMART_ATTACK);
+    const auto attacker = load_field(c, wrestler + P::WHOHITME, 1);
+    store_field(c, wrestler + P::SMART_TARGET, 1, attacker);
+    store_field(c, attacker + P::IMMOBILIZE_TIME, 0, 32);
     return attacker;
 }
 }

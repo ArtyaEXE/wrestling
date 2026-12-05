@@ -18,7 +18,7 @@ using namespace rope_animation;
 
 int rope_count(gsp_t *c, uint32_t address)
 {
-    return static_cast<int16_t>(gsp_rd(c, address, 16));
+    return static_cast<int16_t>(read_raw(c, address, 16));
 }
 
 void apply_rope_image(gsp_t *c, uint32_t object, uint32_t image)
@@ -33,7 +33,7 @@ void apply_rope_image(gsp_t *c, uint32_t object, uint32_t image)
     wr_long(c, object + D::OIMG, image);
     wr_long(c, object + D::OSIZE, rd_long(c, image));
     wr_long(c, object + D::OSAG, rd_long(c, image + I::ISAG));
-    gsp_wr(c, object + D::OCTRL + 7, 5, gsp_rd(c, image + I::ICTRL + 7, 5));
+    write_raw(c, object + D::OCTRL + 7, 5, read_raw(c, image + I::ICTRL + 7, 5));
 }
 
 uint32_t show_rope_frame(gsp_t *c, uint32_t track, uint32_t upper, uint32_t cursor, int duration)
@@ -42,7 +42,7 @@ uint32_t show_rope_frame(gsp_t *c, uint32_t track, uint32_t upper, uint32_t curs
     wr_word(c, track + R::PD_SQCNT, duration);
     const auto image = rd_long(c, cursor);
     const auto lower_object = rd_long(c, track + R::PD_OBJ2);
-    if (gsp_rd(c, upper + D::OID, 16) & (1u << eq::game::SUBHORZ_BIT)) {
+    if (read_raw(c, upper + D::OID, 16) & (1u << eq::game::SUBHORZ_BIT)) {
         native::hit(single);
         apply_rope_image(c, upper, image);
         apply_rope_image(c, lower_object, image);

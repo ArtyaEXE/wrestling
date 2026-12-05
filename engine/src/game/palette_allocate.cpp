@@ -51,7 +51,7 @@ PaletteAllocation install_foreground_palette(gsp_t *c, uint32_t source)
     }
     if (result.slot) {
         const auto &slot = *result.slot;
-        result.admission = offer_palette_transfer(c, {source + 16, slot.bank << 8, gsp_rd(c, source, 16)});
+        result.admission = offer_palette_transfer(c, {source + 16, slot.bank << 8, read_raw(c, source, 16)});
         if (result.admission->remaining) {
             native::hit(allocated);
             set_palette_source(c, slot.bank, slot.address, source);

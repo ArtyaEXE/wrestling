@@ -62,7 +62,7 @@ int move_camera(gsp_t *c)
     r[A0] = gsp_add(c, rd_long(c, a.world_x), r[A14], 0);
     wr_long(c, a.world_x, r[A0]);
     r[A12] -= c->fs[1];
-    gsp_st(c, r[A12], 1, r[A14]);
+    store_field(c, r[A12], 1, r[A14]);
     native::hit(pan);
     return sleep(c, a.prcslp, 1, a.camera_wake);
 }
@@ -70,7 +70,7 @@ int camera_wake(gsp_t *c)
 {
     if (!call_cpp<update_main_background>(c)) return 1;
     auto &r = c->r;
-    r[A14] = gsp_ld(c, r[A12], 1);
+    r[A14] = load_field(c, r[A12], 1);
     r[A12] += c->fs[1];
     set_result_flags(c, r[A14]);
     return --r[A9] ? move_camera(c) : finish_scroll(c);

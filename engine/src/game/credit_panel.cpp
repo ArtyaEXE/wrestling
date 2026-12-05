@@ -36,9 +36,9 @@ bool make_part(gsp_t *c, unsigned x, uint32_t caller, bool set_style)
         set_result_flags(c, r[A5]);
         r[A6] = r[A7] = 0; c->z = 1;
     }
-    gsp_push(c, caller);
+    push_word(c, caller);
     if (!begin_object(c)) return false;
-    gsp_pop(c);
+    pop_word(c);
     return true;
 }
 
@@ -65,8 +65,8 @@ bool draw_credit_info(gsp_t *c)
         if (find_other_process(c, eq::game::METER_PID, ~0u)) {
             native::hit(reset);
             r[A1] = 0;
-            for (auto offset : {L::P1CNTR,L::P2CNTR}) gsp_st(c, r[A0] + offset, 0, 1);
-            for (auto offset : {L::P1STATE,L::P2STATE}) gsp_st(c, r[A0] + offset, 0, 0);
+            for (auto offset : {L::P1CNTR,L::P2CNTR}) store_field(c, r[A0] + offset, 0, 1);
+            for (auto offset : {L::P1STATE,L::P2STATE}) store_field(c, r[A0] + offset, 0, 0);
         }
     }
     { Frame call(c); delete_objects_by_id(c, credit_id); }
@@ -82,10 +82,10 @@ bool draw_credit_info(gsp_t *c)
         set_result_flags(c, r[A0] = pack_decimal(r[A0]));
         r[A9] = r[A0];
         r[A0] = gsp_add(c, (r[A0] & 15) * 32, panel.digits, 0);
-        r[A2] = gsp_ld(c, r[A0], 1);
+        r[A2] = load_field(c, r[A0], 1);
         if (!make_part(c, 216, panel.units_caller, true)) return false;
         r[A9] = gsp_add(c, ((r[A9] >> 4) & 15) * 32, panel.digits, 0);
-        r[A2] = gsp_ld(c, r[A9], 1);
+        r[A2] = load_field(c, r[A9], 1);
         if (!make_part(c, 211, panel.tens_caller, false)) return false;
     }
     r[A2] = r[A10];
@@ -95,9 +95,9 @@ bool draw_credit_info(gsp_t *c)
 
 bool redraw_credit_panel(gsp_t *c)
 {
-    for (int reg : {A8,A9,A10}) gsp_push(c,c->r[reg]);
+    for (int reg : {A8,A9,A10}) push_word(c,c->r[reg]);
     if (!draw_credit_info(c)) return false;
-    for (int reg : {A10,A9,A8}) c->r[reg] = gsp_pop(c);
+    for (int reg : {A10,A9,A8}) c->r[reg] = pop_word(c);
     return true;
 }
 

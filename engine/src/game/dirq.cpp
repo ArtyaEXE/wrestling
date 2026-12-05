@@ -98,15 +98,15 @@ void update_coin_pulses(gsp_t *c)
     unsigned output = 0;
     for (unsigned i = 0; i < 2; ++i) {
         const auto address = frame.pulses + i * 8;
-        const auto queued = gsp_rd(c, address, 8);
-        auto duration = gsp_rd(c, address + 16, 8);
+        const auto queued = read_raw(c, address, 8);
+        auto duration = read_raw(c, address + 16, 8);
         if (queued && !duration) {
             duration = 2;
-            gsp_wr(c, address + 16, 8, duration);
-            gsp_wr(c, address, 8, queued - 1);
+            write_raw(c, address + 16, 8, duration);
+            write_raw(c, address, 8, queued - 1);
         }
         if (duration) {
-            gsp_wr(c, address + 16, 8, --duration);
+            write_raw(c, address + 16, 8, --duration);
             if (duration) output |= 1u << i;
         }
     }
@@ -121,14 +121,14 @@ bool tick_60hz(gsp_t *c)
     // MAIN loads each counter as a signed byte but writes a word, overlapping the next counter.
     for (unsigned i = 0; i < 5; ++i) {
         const auto address = frame.counters + i * 8;
-        const auto value = gsp_sext(gsp_rd(c, address, 8), 8);
+        const auto value = gsp_sext(read_raw(c, address, 8), 8);
         c->r[A3] = value ? value - 1 : 0;
         if (value) wr_word(c, address, c->r[A3]);
     }
     c->r[A2] = frame.counters + 5 * 8;
     c->r[A1] = 1;
     c->st_rest &= ~GSP_ST_IE;
-    gsp_wr(c, hw::INTENB + hw::DIP, 1, 1);
+    write_raw(c, hw::INTENB + hw::DIP, 1, 1);
     const auto count = read_frame_word(c, FrameWord::interrupt_count) + 1;
     write_frame_word(c, FrameWord::interrupt_count, count);
     if (count & 7u) return true;
@@ -219,7 +219,7 @@ bool update_video(gsp_t *c, uint32_t saved_mode)
     const auto sky = read_frame_word(c, FrameWord::sky);
     board.screen.set_color(0, static_cast<uint16_t>(sky));
     write_frame_word(c, FrameWord::drawing, 1);
-    gsp_wr(c, hw::INTENB + hw::DIP, 1, 1);
+    write_raw(c, hw::INTENB + hw::DIP, 1, 1);
     if (!call_cpp<draw_display_frame>(c)) return false;
     c->st_rest &= ~GSP_ST_IE;
     write_frame_word(c, FrameWord::drawing, 0);
@@ -265,7 +265,7 @@ void sample_switch_stack(gsp_t *c)
         r[A0] = 31 - bit;
         r[A1] = bit;
         cursor -= c->fs[0];
-        gsp_st(c, cursor, 0, bit);
+        store_field(c, cursor, 0, bit);
     }
     c->n = c->v = c->c = 0;
     c->z = 1;
@@ -281,8 +281,8 @@ native::Probe direct_irq("frame: display interrupt returned directly");
 bool display_tick(gsp_t *c)
 {
     native::hit(interrupt);
-    gsp_wr(c, hw::INTPEND + hw::DIP, 1, c->r[SP]);
-    gsp_wr(c, hw::INTENB + hw::DIP, 1, c->r[SP]);
+    write_raw(c, hw::INTPEND + hw::DIP, 1, c->r[SP]);
+    write_raw(c, hw::INTENB + hw::DIP, 1, c->r[SP]);
     c->st_rest |= GSP_ST_IE;
     c->fs[0] = 16;
     c->fe[0] = 1;
@@ -291,11 +291,11 @@ bool display_tick(gsp_t *c)
     c->r[A8] = hw::DPYCTL;
     const auto mode = c->r[A7] = gsp_sext(c->io[8], 16);
     c->io[8] = hw::NIL | hw::DXV | hw::SRT | 16u;
-    c->r[A2] = gsp_rd(c, 510u * eq::sys::SCRN_PTCH, 8); // Restart shift-register transfer at the erase line.
-    gsp_push(c, frame.after_switch);
+    c->r[A2] = read_raw(c, 510u * eq::sys::SCRN_PTCH, 8); // Restart shift-register transfer at the erase line.
+    push_word(c, frame.after_switch);
     if (!service_display_interrupts(c, frame.switch_entry)) return false;
     sample_switch_stack(c);
-    gsp_pop(c);
+    pop_word(c);
     return update_video(c, mode) && tick_60hz(c);
 }
 } // namespace
@@ -342,11 +342,11 @@ bool deliver_display_tick(gsp_t *c, uint32_t entry)
 
 bool handle_frame_interrupt(gsp_t *c)
 {
-    for (auto reg : saved_regs) gsp_push(c, c->r[reg]);
+    for (auto reg : saved_regs) push_word(c, c->r[reg]);
     if (!display_tick(c)) return false;
-    for (auto i = saved_regs.rbegin(); i != saved_regs.rend(); ++i) c->r[*i] = gsp_pop(c);
-    gsp_set_st(c, gsp_pop(c));
-    c->pc = gsp_pop(c);
+    for (auto i = saved_regs.rbegin(); i != saved_regs.rend(); ++i) c->r[*i] = pop_word(c);
+    gsp_set_st(c, pop_word(c));
+    c->pc = pop_word(c);
     return true;
 }
 

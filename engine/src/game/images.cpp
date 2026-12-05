@@ -36,7 +36,7 @@ Probe p_roll("images (C++): do_roll: rolls"), p_noroll("images (C++): do_roll: n
 
 uint32_t load(gsp_t *c, uint32_t addr, int field = 0)
 {
-    const uint32_t v = gsp_ld(c, addr, field);
+    const uint32_t v = load_field(c, addr, field);
     GSP_NZ(c, v);
     c->v = 0;
     return v;
@@ -129,7 +129,7 @@ bool do_roll(gsp_t *c)
         hit(p_noroll);
         r[A0] = 0;
         c->z = 1;
-        gsp_st(c, r[A13] + P::OBJ_ZVEL, 1, 0);
+        store_field(c, r[A13] + P::OBJ_ZVEL, 1, 0);
         return true;
     }
     hit(p_roll);
@@ -143,11 +143,11 @@ bool do_roll(gsp_t *c)
         r[A1] = gsp_sub(c, 0, r[A1], 0);
         r[A2] = gsp_sub(c, 0, r[A2], 0);
     }
-    gsp_st(c, r[A13] + P::OBJ_ZVEL, 1, r[A2]);
+    store_field(c, r[A13] + P::OBJ_ZVEL, 1, r[A2]);
     r[A0] = observe_fighter_word(c, r[A13], FighterWord::roll_position);
     r[A1] = gsp_add(c, r[A1], r[A0], 0) & 0xFF;
     c->z = r[A1] == 0;
-    gsp_st(c, r[A13] + P::ROLL_POS, 0, r[A1]);
+    store_field(c, r[A13] + P::ROLL_POS, 0, r[A1]);
     r[A0] = load(c, r[A14], 1);  // the frames
     r[A14] += 32;
     r[A1] = low_product(c, r[A1], r[A0]);
@@ -162,7 +162,7 @@ void tgt_ground(gsp_t *c)
 {
     c->r[A14] = 0;
     c->z = 1;
-    gsp_st(c, c->r[A13] + P::TGT_YOFF, 0, 0);
+    store_field(c, c->r[A13] + P::TGT_YOFF, 0, 0);
 }
 
 // Target offsets for target area a0 of the wrestler a11 in his mode (a table per mode: 5 areas per wrestler, 3
@@ -178,21 +178,21 @@ void set_target_offsets(gsp_t *c)
     r[A1] = low_product(c, r[A1], r[A0]);
     r[A0] = load(c, gsp_add(c, gsp_sll(c, observe_fighter_word(c, r[A11], FighterWord::mode), 5), A.target_mode_table, 0), 1);
     r[A1] = gsp_add(c, r[A1], r[A0], 0);
-    gsp_st(c, r[A13] + P::TGT_XOFF, 0, r[A0] = load(c, r[A1]));
+    store_field(c, r[A13] + P::TGT_XOFF, 0, r[A0] = load(c, r[A1]));
     r[A1] += 16;
-    gsp_st(c, r[A13] + P::TGT_YOFF, 0, r[A0] = load(c, r[A1]));
+    store_field(c, r[A13] + P::TGT_YOFF, 0, r[A0] = load(c, r[A1]));
     r[A1] += 16;
-    gsp_st(c, r[A13] + P::TGT_ZOFF, 0, r[A0] = load(c, r[A1]));
+    store_field(c, r[A13] + P::TGT_ZOFF, 0, r[A0] = load(c, r[A1]));
 }
 
 void apply_target_area(gsp_t *c, uint32_t wrestler, uint32_t opponent, unsigned area)
 {
-    const auto mode = gsp_rd(c, opponent + P::PLYRMODE, 16);
-    const auto fighter = gsp_rd(c, opponent + P::WRESTLERNUM, 16);
+    const auto mode = read_raw(c, opponent + P::PLYRMODE, 16);
+    const auto fighter = read_raw(c, opponent + P::WRESTLERNUM, 16);
     const auto mode_table = rd_long(c, A.target_mode_table + mode * 32);
     auto source = mode_table + (fighter * kTargetAreasPerFighter + area) * kTargetOffsetBits;
     for (const auto field : {P::TGT_XOFF, P::TGT_YOFF, P::TGT_ZOFF}) {
-        wr_word(c, wrestler + field, gsp_rd(c, source, 16));
+        wr_word(c, wrestler + field, read_raw(c, source, 16));
         source += 16;
     }
 }
@@ -206,7 +206,7 @@ uint32_t table_square_root(gsp_t *c, uint32_t value)
         hit(p_sqrt_big);
         scale = (bits - 9) / 2;
     }
-    return gsp_rd(c, A.sqroot_tab + ((index >> (2 * scale)) << 3), 8) << scale;
+    return read_raw(c, A.sqroot_tab + ((index >> (2 * scale)) << 3), 8) << scale;
 }
 
 // a0 -> its square root, by table: a0 / 32 brought into the table's 10 bits, looked up, scaled back.
@@ -227,7 +227,7 @@ void square_root(gsp_t *c)
         r[A0] = gsp_srl(c, r[A0], (0u - r[A1]) & 31);  // srl a1,a0
     }
     r[A0] = gsp_add(c, gsp_sll(c, r[A0], 3), A.sqroot_tab, 0);
-    r[A0] = gsp_sext(gsp_rd(c, r[A0], 8), 8);  // movb
+    r[A0] = gsp_sext(read_raw(c, r[A0], 8), 8);  // movb
     GSP_NZ(c, r[A0]);
     r[A0] = gsp_srl(c, gsp_sll(c, r[A0], 24), 24);
     r[A0] = gsp_sll(c, r[A0], r[A14] & 31);
@@ -254,7 +254,7 @@ void stir_random(gsp_t *c, int reg, uint32_t stack_address)
     c->r[A14] = load(c, kHcount);
     value = gsp_rl(c, value, c->r[A14] & 31);
     value = gsp_add(c, value, stack_address, 0);
-    gsp_st(c, A.rand, 1, value);
+    store_field(c, A.rand, 1, value);
 }
 
 void roll_threshold(gsp_t *c, uint32_t threshold, uint32_t stack_address)
@@ -345,17 +345,17 @@ bool change_image(gsp_t *c)
     } else {
         r[A2] = r[A0];
         r[A3] = r[A1];
-        gsp_st(c, r[A8] + kOimg, 1, r[A2]);
-        gsp_st(c, r[A8] + kOsize, 1, gsp_ld(c, r[A2] + kIsize, 1));
-        gsp_st(c, r[A8] + kOsag, 1, gsp_ld(c, r[A2] + kIsag, 1));
-        gsp_st(c, r[A8] + kOdxoff, 0, gsp_ld(c, r[A2] + kIanioffx, 0));
-        gsp_st(c, r[A8] + kOdyoff, 0, gsp_ld(c, r[A2] + kIanioffy, 0));
+        store_field(c, r[A8] + kOimg, 1, r[A2]);
+        store_field(c, r[A8] + kOsize, 1, load_field(c, r[A2] + kIsize, 1));
+        store_field(c, r[A8] + kOsag, 1, load_field(c, r[A2] + kIsag, 1));
+        store_field(c, r[A8] + kOdxoff, 0, load_field(c, r[A2] + kIanioffx, 0));
+        store_field(c, r[A8] + kOdyoff, 0, load_field(c, r[A2] + kIanioffy, 0));
         c->fs[0] = 5;  // setf 5,0,0: the image's pixel size bits
         c->fe[0] = 0;
-        gsp_st(c, r[A8] + kOctrl + 7, 0, gsp_ld(c, r[A2] + kIctrl + 7, 0));
+        store_field(c, r[A8] + kOctrl + 7, 0, load_field(c, r[A2] + kIctrl + 7, 0));
         c->fs[0] = 6;  // setf 6,0,0: the control word's flip bits
         c->fe[0] = 0;
-        gsp_st(c, r[A8] + kOctrl, 0, r[A3]);
+        store_field(c, r[A8] + kOctrl, 0, r[A3]);
         c->fs[0] = 16;  // setf 16,1,0
         c->fe[0] = 1;
     }
@@ -373,7 +373,7 @@ bool change_object_image(gsp_t *c, uint32_t object, uint32_t image, uint32_t cal
         c->r[A1] = rd_word(c, object + kOctrl);
         const auto sp = c->r[SP];
         c->r[SP] -= 32 * caller_slots;
-        gsp_push(c, caller);
+        push_word(c, caller);
         if (!change_image(c)) return false;
         c->r[SP] = sp;
         return true;
@@ -382,9 +382,9 @@ bool change_object_image(gsp_t *c, uint32_t object, uint32_t image, uint32_t cal
     wr_long(c, object + kOimg, image);
     wr_long(c, object + kOsize, rd_long(c, image + kIsize));
     wr_long(c, object + kOsag, rd_long(c, image + kIsag));
-    wr_word(c, object + kOdxoff, gsp_rd(c, image + kIanioffx, 16));
-    wr_word(c, object + kOdyoff, gsp_rd(c, image + kIanioffy, 16));
-    gsp_wr(c, object + kOctrl + 7, 5, gsp_rd(c, image + kIctrl + 7, 5));
+    wr_word(c, object + kOdxoff, read_raw(c, image + kIanioffx, 16));
+    wr_word(c, object + kOdyoff, read_raw(c, image + kIanioffy, 16));
+    write_raw(c, object + kOctrl + 7, 5, read_raw(c, image + kIctrl + 7, 5));
     return true;
 }
 

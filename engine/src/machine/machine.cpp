@@ -1138,6 +1138,83 @@ bool Machine::load_state(const std::string &path, std::string *extra)
     return ok;
 }
 
+uint32_t io_read(Machine &m, gsp_t *c, uint32_t addr, int bits)
+{
+    if (addr >= kRomBase) return get_bits(m.rom.data(), addr - kRomBase, bits);
+    if (addr >= kCmosBase && addr < kCmosEnd) return get_bits(m.cmos.data(), addr - kCmosBase, bits);
+    if (addr < kVramEnd) {
+        if (m.vram_read) m.vram_read(m.user, c->pc, addr, bits);
+        const bool pal_plane = !(m.sysctrl & kPalEnb);
+        uint32_t v = 0;
+        for (int i = 0; i < bits; i += 8) {
+            const uint32_t pa = addr + static_cast<uint32_t>(i);
+            const uint16_t px = get_px(m, static_cast<int>((pa >> 3) & 511), static_cast<int>(pa >> 12));
+            v |= static_cast<uint32_t>(pal_plane ? px >> 8 : px & 0xFF) << i;
+        }
+        return bits >= 32 ? v : v & ((1u << bits) - 1);
+    }
+    if (addr >= 0x02000000u && addr < 0x02800000u) return 0;  // the image ROM as the CPU sees it: nothing there
+    if (is_mmio(addr)) {
+        const uint32_t base = addr & ~15u;
+        const int shift = static_cast<int>(addr & 15);
+        uint32_t v = m.read16(base);
+        if (shift + bits > 16) {
+            uint16_t hi = m.read16(base + 16);
+            // WAIT_110 (ATTRACT.ASM, the DCS logo) waits for the DMA with a 32-bit read of DMACTRL: its sign is bit 15
+            // of DMASAGL. The DMA is never busy here, so neither half says busy.
+            if (base == kDmaBase + 16) hi &= 0x7FFF;
+            v |= static_cast<uint32_t>(hi) << 16;
+        }
+        if (shift + bits > 32) return (v >> shift) | (static_cast<uint32_t>(m.read16(base + 32)) << (32 - shift));
+        v >>= shift;
+        return bits >= 32 ? v : v & ((1u << bits) - 1);
+    }
+    return 0;
+}
+
+void io_write(Machine &m, gsp_t *c, uint32_t addr, int bits, uint32_t value)
+{
+    if (addr >= kCmosBase && addr < kCmosEnd) {
+        put_bits(m.cmos.data(), addr - kCmosBase, bits, value);
+        return;
+    }
+    if (addr < kVramEnd) {
+        // the pixel plane: the palette byte comes from the DMA's palette register; the palette plane: the high byte
+        const bool pal_plane = !(m.sysctrl & kPalEnb);
+        for (int i = 0; i < bits; i += 8) {
+            const uint32_t pa = addr + static_cast<uint32_t>(i);
+            const int x = static_cast<int>((pa >> 3) & 511), y = static_cast<int>(pa >> 12);
+            const uint16_t b = static_cast<uint16_t>((value >> i) & 0xFF);
+            if (pal_plane) put_px(m, x, y, static_cast<uint16_t>(b << 8 | (get_px(m, x, y) & 0xFF)));
+            else put_px(m, x, y, static_cast<uint16_t>((m.dma[8] & 0xFF) << 8 | b));
+        }
+        return;
+    }
+    if (is_mmio(addr)) {
+        const uint32_t base = addr & ~15u;
+        const int shift = static_cast<int>(addr & 15);
+        if (shift == 0 && bits == 16) {
+            m.write16(base, static_cast<uint16_t>(value));
+        } else if (shift == 0 && bits == 32) {
+            m.write16(base, static_cast<uint16_t>(value));
+            m.write16(base + 16, static_cast<uint16_t>(value >> 16));
+        } else {  // a part of a register (single-bit INTENB / INTPEND updates)
+            const uint32_t mask = (bits >= 32 ? 0xFFFFFFFFu : (1u << bits) - 1) << shift;
+            uint32_t old = m.read16(base);
+            if (shift + bits > 16) old |= static_cast<uint32_t>(m.read16(base + 16)) << 16;
+            const uint32_t nv = (old & ~mask) | ((value << shift) & mask);
+            if (base >= kGspIoBase && ((base - kGspIoBase) >> 4) == 0x12) {  // INTPEND: only written bits clear
+                const uint16_t clr = static_cast<uint16_t>(mask & ~(value << shift));
+                c->io[0x12] &= static_cast<uint16_t>(~(clr & (GSP_INT_DI | GSP_INT_WV)));
+                return;
+            }
+            m.write16(base, static_cast<uint16_t>(nv));
+            if (shift + bits > 16) m.write16(base + 16, static_cast<uint16_t>(nv >> 16));
+        }
+    }
+    // ROM and anything unmapped: ignored
+}
+
 }  // namespace wwf::machine
 
 using wwf::machine::Machine;
@@ -1187,36 +1264,7 @@ uint32_t gsp_read(gsp_t *c, uint32_t addr, int bits)
         }
         return get_bits(m.ram.data(), addr - kRamBase, bits);
     }
-    if (addr >= kRomBase) return get_bits(m.rom.data(), addr - kRomBase, bits);
-    if (addr >= kCmosBase && addr < kCmosEnd) return get_bits(m.cmos.data(), addr - kCmosBase, bits);
-    if (addr < kVramEnd) {
-        if (m.vram_read) m.vram_read(m.user, c->pc, addr, bits);
-        const bool pal_plane = !(m.sysctrl & kPalEnb);
-        uint32_t v = 0;
-        for (int i = 0; i < bits; i += 8) {
-            const uint32_t pa = addr + static_cast<uint32_t>(i);
-            const uint16_t px = get_px(m, static_cast<int>((pa >> 3) & 511), static_cast<int>(pa >> 12));
-            v |= static_cast<uint32_t>(pal_plane ? px >> 8 : px & 0xFF) << i;
-        }
-        return bits >= 32 ? v : v & ((1u << bits) - 1);
-    }
-    if (addr >= 0x02000000u && addr < 0x02800000u) return 0;  // the image ROM as the CPU sees it: nothing there
-    if (is_mmio(addr)) {
-        const uint32_t base = addr & ~15u;
-        const int shift = static_cast<int>(addr & 15);
-        uint32_t v = m.read16(base);
-        if (shift + bits > 16) {
-            uint16_t hi = m.read16(base + 16);
-            // WAIT_110 (ATTRACT.ASM, the DCS logo) waits for the DMA with a 32-bit read of DMACTRL: its sign is bit 15
-            // of DMASAGL. The DMA is never busy here, so neither half says busy.
-            if (base == kDmaBase + 16) hi &= 0x7FFF;
-            v |= static_cast<uint32_t>(hi) << 16;
-        }
-        if (shift + bits > 32) return (v >> shift) | (static_cast<uint32_t>(m.read16(base + 32)) << (32 - shift));
-        v >>= shift;
-        return bits >= 32 ? v : v & ((1u << bits) - 1);
-    }
-    return 0;
+    return io_read(m, c, addr, bits);
 }
 
 void gsp_write(gsp_t *c, uint32_t addr, int bits, uint32_t value)
@@ -1277,45 +1325,7 @@ void gsp_write(gsp_t *c, uint32_t addr, int bits, uint32_t value)
         put_bits(m.ram.data(), addr - kRamBase, bits, value);
         return;
     }
-    if (addr >= kCmosBase && addr < kCmosEnd) {
-        put_bits(m.cmos.data(), addr - kCmosBase, bits, value);
-        return;
-    }
-    if (addr < kVramEnd) {
-        // the pixel plane: the palette byte comes from the DMA's palette register; the palette plane: the high byte
-        const bool pal_plane = !(m.sysctrl & kPalEnb);
-        for (int i = 0; i < bits; i += 8) {
-            const uint32_t pa = addr + static_cast<uint32_t>(i);
-            const int x = static_cast<int>((pa >> 3) & 511), y = static_cast<int>(pa >> 12);
-            const uint16_t b = static_cast<uint16_t>((value >> i) & 0xFF);
-            if (pal_plane) put_px(m, x, y, static_cast<uint16_t>(b << 8 | (get_px(m, x, y) & 0xFF)));
-            else put_px(m, x, y, static_cast<uint16_t>((m.dma[8] & 0xFF) << 8 | b));
-        }
-        return;
-    }
-    if (is_mmio(addr)) {
-        const uint32_t base = addr & ~15u;
-        const int shift = static_cast<int>(addr & 15);
-        if (shift == 0 && bits == 16) {
-            m.write16(base, static_cast<uint16_t>(value));
-        } else if (shift == 0 && bits == 32) {
-            m.write16(base, static_cast<uint16_t>(value));
-            m.write16(base + 16, static_cast<uint16_t>(value >> 16));
-        } else {  // a part of a register (single-bit INTENB / INTPEND updates)
-            const uint32_t mask = (bits >= 32 ? 0xFFFFFFFFu : (1u << bits) - 1) << shift;
-            uint32_t old = m.read16(base);
-            if (shift + bits > 16) old |= static_cast<uint32_t>(m.read16(base + 16)) << 16;
-            const uint32_t nv = (old & ~mask) | ((value << shift) & mask);
-            if (base >= kGspIoBase && ((base - kGspIoBase) >> 4) == 0x12) {  // INTPEND: only written bits clear
-                const uint16_t clr = static_cast<uint16_t>(mask & ~(value << shift));
-                c->io[0x12] &= static_cast<uint16_t>(~(clr & (GSP_INT_DI | GSP_INT_WV)));
-                return;
-            }
-            m.write16(base, static_cast<uint16_t>(nv));
-            if (shift + bits > 16) m.write16(base + 16, static_cast<uint16_t>(nv >> 16));
-        }
-    }
-    // ROM and anything unmapped: ignored
+    io_write(m, c, addr, bits, value);
 }
 
 

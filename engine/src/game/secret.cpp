@@ -33,7 +33,7 @@ Probe p_tick("secret (C++): check_secret_moves"), p_cond_no("secret (C++): the c
 
 uint32_t load(gsp_t *c, uint32_t addr, int field = 0)
 {
-    const uint32_t v = gsp_ld(c, addr, field);
+    const uint32_t v = load_field(c, addr, field);
     GSP_NZ(c, v);
     c->v = 0;
     return v;

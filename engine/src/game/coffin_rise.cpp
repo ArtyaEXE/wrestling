@@ -40,8 +40,8 @@ native::Probe puff("ltl_exp"), rise("und_coffin_up"), floor_closed("und_coffin_u
     pushed("push_to_coffin"), speeds("set_speeds"), speeds_front("set_speeds: kept in front"),
     vanished("make_wres_disappear: gone");
 
-uint32_t ld(gsp_t *c, uint32_t at) { return gsp_ld(c, at, 1); }
-void st(gsp_t *c, uint32_t at, uint32_t v) { gsp_st(c, at, 1, v); }
+uint32_t ld(gsp_t *c, uint32_t at) { return load_field(c, at, 1); }
+void st(gsp_t *c, uint32_t at, uint32_t v) { store_field(c, at, 1, v); }
 
 uint32_t random_below(gsp_t *c, uint32_t range)
 {

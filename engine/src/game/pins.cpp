@@ -33,7 +33,7 @@ Probe p_teammate("pins (C++): ck_teammate_pin: a teammate has pinned"),
 
 uint32_t load(gsp_t *c, uint32_t addr, int field = 0)
 {
-    const uint32_t v = gsp_ld(c, addr, field);
+    const uint32_t v = load_field(c, addr, field);
     GSP_NZ(c, v);
     c->v = 0;
     return v;
@@ -164,14 +164,14 @@ bool try_queue_pin(gsp_t *c, uint32_t fighter)
     }
     hit(p_cp_yes);
     r[A14] = load(c, opponent + P::STATUS_FLAGS) | P::M_PINNED;
-    gsp_st(c, opponent + P::STATUS_FLAGS, 0, r[A14]);
-    gsp_st(c, opponent + P::WHOPINNEDME, 1, fighter);
+    store_field(c, opponent + P::STATUS_FLAGS, 0, r[A14]);
+    store_field(c, opponent + P::WHOPINNEDME, 1, fighter);
     r[A14] = 0;
-    for (uint32_t f : {P::OBJ_XVEL, P::OBJ_YVEL, P::OBJ_ZVEL}) gsp_st(c, opponent + f, 1, 0);
+    for (uint32_t f : {P::OBJ_XVEL, P::OBJ_YVEL, P::OBJ_ZVEL}) store_field(c, opponent + f, 1, 0);
     set_process_ticks(c, opponent, r[A14] = 1, c->fs[0]);  // the pinned one wakes next tick
     r[A14] = load(c, opponent + P::STATUS_FLAGS) & ~P::M_KOD;
     c->z = r[A14] == 0;
-    gsp_st(c, opponent + P::STATUS_FLAGS, 0, r[A14]);
+    store_field(c, opponent + P::STATUS_FLAGS, 0, r[A14]);
     c->c = 1;
     return true;
 }

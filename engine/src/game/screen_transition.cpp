@@ -198,7 +198,7 @@ template<bool Opening> int start_transition(gsp_t *c)
     auto &locals = task.locals;
     if constexpr (Opening) {
         hit(opened);
-        locals.a8 = static_cast<int16_t>(gsp_rd(c, screen.speed, 16));
+        locals.a8 = static_cast<int16_t>(read_raw(c, screen.speed, 16));
     } else {
         hit(closed);
         bool halve = rd_word(c, screen.state) == eq::game::INAMODE;
@@ -245,7 +245,7 @@ template<bool Opening> int start_saved_transition(gsp_t *c)
 bool prepare_pixel_wipe(gsp_t *c)
 {
     native::hit(wipe_setup);
-    gsp_push(c, c->r[A0]); // background module
+    push_word(c, c->r[A0]); // background module
     wr_word(c, pixel.halt, 0);
     wr_word(c, pixel.dtype, 0);
     write_frame_word(c, FrameWord::sky, 0);
@@ -259,7 +259,7 @@ bool prepare_pixel_wipe(gsp_t *c)
     wr_long(c, pixel.bounds, eq::display::SCRNEND);
     wr_long(c, pixel.x, 0);
     wr_long(c, pixel.y, 0);
-    c->r[A0] = gsp_pop(c);
+    c->r[A0] = pop_word(c);
     GSP_NZ(c, c->r[A0]);
     c->v = 0;
     wr_long(c, pixel.backgrounds, c->r[A0]);

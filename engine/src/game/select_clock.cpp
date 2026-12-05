@@ -119,16 +119,16 @@ int wait_for_continue(gsp_t *c)
 int show_continue_digit(gsp_t *c)
 {
     if (!call_cpp<available_credits>(c)) return 1;
-    gsp_push(c, c->r[A0]);
-    gsp_push(c, c->r[A7]);
+    push_word(c, c->r[A0]);
+    push_word(c, c->r[A7]);
     const auto player = rd_word(c, c->r[A13] + kPlayer);
     c->r[A10] = player;
     const auto id = gsp_add(c, eq::game::TYPTEXT | eq::game::SUBOVRHED, player, 0);
     if (!call_cpp<begin_palette_object>(c, {{A0, (player ? 320u : 80u) << 16}, {A1, 208u << 16},
             {A2, buyin.nine}, {A3, 304}, {A4, eq::sys::DMAWNZ | eq::display::M_SCRNREL},
             {A5, id}, {A6, 0}, {A7, 0}, {B0, clock_data.white}})) return 1;
-    c->r[A7] = gsp_pop(c);
-    c->r[A6] = gsp_pop(c);
+    c->r[A7] = pop_word(c);
+    c->r[A6] = pop_word(c);
     c->r[A9] = rd_word(c, clock_data.status);
     c->r[A10] = kSecond;
     c->r[A11] = 9;

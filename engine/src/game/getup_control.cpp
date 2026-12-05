@@ -44,7 +44,7 @@ bool extend_recovery(gsp_t *c)
     else {
         native::hit(extended);
         r[A14] = gsp_add(c,r[A14],r[A0],0);
-        gsp_st(c,time,0,r[A14]);
+        store_field(c,time,0,r[A14]);
     }
     r[A14] = restore_register(c);
     return true;
@@ -62,7 +62,7 @@ uint32_t meter_to_hide(gsp_t *c, uint32_t fighter)
     if (!observe(fighter_word(c, fighter, FighterWord::getup_time))) { native::hit(idle); return 0; }
     if (observe(fighter_word(c, fighter, FighterWord::dizzy))) { native::hit(dizzy); return 0; }
     const auto address = fighter + P::METER_PROC;
-    const auto meter = observe(Original ? gsp_ld(c, address, 1) : rd_long(c, address));
+    const auto meter = observe(Original ? load_field(c, address, 1) : rd_long(c, address));
     if (!meter) native::hit(absent);
     return meter;
 }
@@ -103,7 +103,7 @@ bool set_strike_recovery(gsp_t *c, StrikeActors actors)
 
     native::hit(speech);
     // Retain the original depth and task locals for the announcer and save states.
-    for (int reg : {A0, A1, A8}) gsp_push(c, r[reg]);
+    for (int reg : {A0, A1, A8}) push_word(c, r[reg]);
     r[A1] = wrestler * 16;
     r[A8] = legacy_recovery_table + attack * 64;
     set_result_flags(c, r[A0] = getup_comment);
@@ -113,7 +113,7 @@ bool set_strike_recovery(gsp_t *c, StrikeActors actors)
     const bool queued = call_cpp<start_getup_comment>(c);
     r[A10] = caller_attack;
     if (!queued) return false;
-    for (int reg : {A8, A1, A0}) r[reg] = gsp_pop(c);
+    for (int reg : {A8, A1, A0}) r[reg] = pop_word(c);
     return true;
 }
 
@@ -130,15 +130,15 @@ bool hide_getup_meter(gsp_t *c)
     if (!meter_to_hide<true>(c, r[A13])) return true;
 
     native::hit(transferred);
-    for (int reg : {A8,A9,A10}) gsp_push(c,r[reg]);
-    r[A8] = gsp_ld(c,r[A0] + eq::mproc::PA8,1);
-    r[A9] = gsp_ld(c,r[A0] + eq::mproc::PA9,1);
-    r[A10] = gsp_ld(c,r[A0] + eq::mproc::PA10,1);
+    for (int reg : {A8,A9,A10}) push_word(c,r[reg]);
+    r[A8] = load_field(c,r[A0] + eq::mproc::PA8,1);
+    r[A9] = load_field(c,r[A0] + eq::mproc::PA9,1);
+    r[A10] = load_field(c,r[A0] + eq::mproc::PA10,1);
     r[A1] = eq::game::GETUP_PID;
     r[A7] = slide_offscreen;
     set_result_flags(c,r[A7]);
     if (!call_cpp<transfer_process>(c)) return false;
-    for (int reg : {A10,A9,A8}) r[reg] = gsp_pop(c);
+    for (int reg : {A10,A9,A8}) r[reg] = pop_word(c);
     return true;
 }
 

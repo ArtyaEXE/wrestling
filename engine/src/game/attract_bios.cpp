@@ -41,8 +41,8 @@ native::Probe bios("show_bios_tips"), bio_wrap("show_bios_tips: back to the firs
     hint_wrap("DO_HINTS: back to the first hint"), dan("dan_test"), ball("ONE_BALL"), bounce_x("ONE_BALL: bounce x"),
     bounce_y("ONE_BALL: bounce y");
 
-uint32_t ld(gsp_t *c, uint32_t at_) { return gsp_ld(c, at_, 1); }
-void st(gsp_t *c, uint32_t at_, uint32_t v) { gsp_st(c, at_, 1, v); }
+uint32_t ld(gsp_t *c, uint32_t at_) { return load_field(c, at_, 1); }
+void st(gsp_t *c, uint32_t at_, uint32_t v) { store_field(c, at_, 1, v); }
 
 int nap(gsp_t *c, uint32_t ticks, const char *wake)
 {
@@ -117,7 +117,7 @@ int bios_tips(gsp_t *c)
     auto &r = c->r;
     native::hit(bios);
     if (!call_cpp<prepare_pixel_wipe>(c)) return 1;
-    r[A10] = gsp_sext(gsp_rd(c, a.next_bio, 8), 8) & 0x0F;
+    r[A10] = gsp_sext(read_raw(c, a.next_bio, 8), 8) & 0x0F;
     r[A10] = gsp_add(c, r[A10], 1, 0);
     gsp_sub(c, r[A10], 8, 0);
     if (!(c->n ^ c->v)) {
@@ -125,7 +125,7 @@ int bios_tips(gsp_t *c)
         r[A10] = 0;
     }
     save_register(c, r[A10]);
-    gsp_wr(c, a.next_bio, 8, r[A10]);
+    write_raw(c, a.next_bio, 8, r[A10]);
     r[A3] = 0x18;
     r[A4] = 0x0B;
     r[A5] = a.logos;
@@ -199,13 +199,13 @@ int bios_tips(gsp_t *c)
             if (!r[A4]) break;
             for (int reg : {A1, A3}) {
                 r[A12] -= c->fs[1];
-                gsp_st(c, r[A12], 1, r[reg]);
+                store_field(c, r[A12], 1, r[reg]);
             }
             if (!call_cpp<copy_rom_text>(c) || !call_cpp<setup_message>(c, {{A2, a.tips_line}})) return 1;
             wr_word(c, a.y, r[A3]);
             if (!call_cpp<print_left_buffer>(c)) return 1;
             for (int reg : {A3, A1}) {
-                r[reg] = gsp_ld(c, r[A12], 1);
+                r[reg] = load_field(c, r[A12], 1);
                 r[A12] += c->fs[1];
             }
             r[A3] = gsp_add(c, r[A3], 15, 0);
@@ -358,7 +358,7 @@ int hints_page(gsp_t *c)
     }
     wr_word(c, a.last_hint, r[A0]);
     r[A12] -= c->fs[1];
-    gsp_st(c, r[A12], 1, r[A0]);
+    store_field(c, r[A12], 1, r[A0]);
     r[A0] = (r[A0] << 7) + a.hints;
     r[A4] = ld(c, r[A0]);
     r[A0] += 32;
@@ -379,7 +379,7 @@ int hints_page(gsp_t *c)
         const Frame f(c);
         if (!put_up_tip_name(c)) return 1;
     }
-    r[A2] = gsp_ld(c, r[A12], 1);
+    r[A2] = load_field(c, r[A12], 1);
     r[A12] += c->fs[1];
     r[A2] = ld(c, (r[A2] << 5) + a.numbers);
     r[A0] = ((rd_word(c, r[A8] + D::OSIZEX) >> 1) + 200) << 16;
@@ -403,11 +403,11 @@ int hints_page(gsp_t *c)
     if (!call_cpp<print_centered_text>(c)) return 1;
     r[A4] = restore_register(c);
     r[A12] -= c->fs[1];
-    gsp_st(c, r[A12], 1, r[A4]);
+    store_field(c, r[A12], 1, r[A4]);
     if (!call_cpp<setup_message>(c, {{A2, a.setup_line}})) return 1;
     r[A0] = 15;
     wr_word(c, a.line_spacing, 15);
-    r[A4] = gsp_ld(c, r[A12], 1);
+    r[A4] = load_field(c, r[A12], 1);
     r[A12] += c->fs[1];
     r[A10] = r[A4];
     r[A9] = ld(c, r[A10]);

@@ -221,18 +221,18 @@ native::Probe p_banner("banner: rises"), p_banner_flash("banner: flash"), p_bann
 // BEGINOBJ / DELOBJA8 log their caller's address: the original's return is on the stack while they run.
 bool begin_object_from(gsp_t *c, uint32_t back)
 {
-    gsp_push(c, back);
+    push_word(c, back);
     const bool ok = begin_object(c);
-    gsp_pop(c);
+    pop_word(c);
     return ok;
 }
 
 int banner_gone(gsp_t *c)
 {
     native::hit(p_banner_gone);
-    gsp_push(c, b.deleted);
+    push_word(c, b.deleted);
     const bool ok = delete_object(c, c->r[A8]);
-    gsp_pop(c);
+    pop_word(c);
     return ok ? die(c, a.sucide) : 1;
 }
 

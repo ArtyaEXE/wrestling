@@ -49,7 +49,7 @@ void pull_sp(gsp_t *c)
 }
 #define KEEP_ALL A0, A1, A2, A4, A5, A6, A7, A8, A9, A10, A11, A14
 
-uint32_t ld(gsp_t *c, uint32_t at) { return gsp_ld(c, at, 1); }
+uint32_t ld(gsp_t *c, uint32_t at) { return load_field(c, at, 1); }
 
 // BEGINOBJ of image a2 at a0 / a1, z a3, DMAWNZ (plus flags), still, no id.
 bool still_object(gsp_t *c, uint32_t flags = 0)
@@ -178,7 +178,7 @@ bool create_fuji(gsp_t *c)
     else {
         native::hit(fuji);
         r[A0] = gsp_add(c, ld(c, r[A13] + P::OBJ_XPOS), 30u << 16, 0);
-        gsp_st(c, r[A13] + P::OBJ_XPOS, 1, r[A0]);
+        store_field(c, r[A13] + P::OBJ_XPOS, 1, r[A0]);
         for (bool shadow : {true, false}) {
             r[A0] = gsp_sub(c, ld(c, r[A13] + P::OBJ_XPOS), 80u << 16, 0);
             r[A1] = 240u << 16;
@@ -189,7 +189,7 @@ bool create_fuji(gsp_t *c)
             if (!still_object(c)) return false;
         }
     }
-    gsp_st(c, a.fuji_obj, 1, r[A8]);
+    store_field(c, a.fuji_obj, 1, r[A8]);
     pull_sp<KEEP_ALL>(c);
     return true;
 }
@@ -242,7 +242,7 @@ int move_water(gsp_t *c)
     const auto saved = read_process_task(c).locals;
     const auto x = gsp_sub(c, ld(c, saved.a8 + D::OXVAL), saved.a9, 0);
     c->r[A1] = x;
-    gsp_st(c, saved.a8 + D::OXVAL, 1, x);
+    store_field(c, saved.a8 + D::OXVAL, 1, x);
     publish_process_locals(c, saved);
     set_result_flags(c, a.move_water);
     return sleep(c, LoopSleep{a.prclsp}, 1, a.move_water);
@@ -352,7 +352,7 @@ bool make_cursors(gsp_t *c)
         r[A10] += 32;
         if (!r[A0]) break;
         if (!call_cpp<begin_table_object>(c)) return false;
-        gsp_st(c, r[A9], 1, r[A8]);
+        store_field(c, r[A9], 1, r[A8]);
         r[A9] += 32;
     }
     r[A9] = a.cursors;

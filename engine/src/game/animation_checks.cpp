@@ -26,17 +26,17 @@ native::Probe explicit_check("animation: applied condition using fighter state")
 
 int16_t coordinate(gsp_t *c, uint32_t address)
 {
-    return static_cast<int16_t>(gsp_rd(c, address, 16));
+    return static_cast<int16_t>(read_raw(c, address, 16));
 }
 
 bool faces_right(gsp_t *c, uint32_t fighter)
 {
-    return (gsp_rd(c, fighter + P::FACING_DIR, 16) & G::MOVE_RIGHT) != 0;
+    return (read_raw(c, fighter + P::FACING_DIR, 16) & G::MOVE_RIGHT) != 0;
 }
 
 void set_animation_status(gsp_t *c, uint32_t fighter, bool active)
 {
-    const auto mode = gsp_rd(c, fighter + P::ANIMODE, 16);
+    const auto mode = read_raw(c, fighter + P::ANIMODE, 16);
     fighter_track(c, fighter, FighterTrack::main).write(TrackWord::mode, active ? mode | N::MODE_STATUS : mode & ~N::MODE_STATUS);
 }
 
@@ -65,7 +65,7 @@ void drift_from_ropes(gsp_t *c, uint32_t fighter)
 
 void drift_to_center(gsp_t *c, uint32_t fighter)
 {
-    if (gsp_rd(c, fighter + P::INRING, 16)) return;
+    if (read_raw(c, fighter + P::INRING, 16)) return;
     const auto delta = coordinate(c, fighter + P::OBJ_XPOSINT) - int(eq::display::RING_X_MID);
     if (delta > -0x60 && delta < 0x60) return;
     hit(drift);
@@ -76,7 +76,7 @@ void avoid_side_rope(gsp_t *c, uint32_t fighter)
 {
     set_animation_status(c, fighter, false);
     const auto other = wrestler_at_slot(c, match.roster + 32 * fighter_target_slot_bits(c, fighter));
-    if (gsp_rd(c, other + P::INRING, 16)) return;
+    if (read_raw(c, other + P::INRING, 16)) return;
     const bool right = coordinate(c, fighter + P::OBJ_XPOSINT) > int(eq::display::RING_X_MID);
     const auto speed = static_cast<int32_t>(rd_long(c, fighter + P::OBJ_XVEL));
     if ((speed < 0) == right) return;
@@ -107,21 +107,21 @@ void check_delay(gsp_t *c, uint32_t fighter, uint32_t timestamp, int32_t window)
 
 void check_dead_mode(gsp_t *c, uint32_t fighter)
 {
-    if (!player_health(c, gsp_rd(c, fighter + P::PLYRNUM, 16))) {
+    if (!player_health(c, read_raw(c, fighter + P::PLYRNUM, 16))) {
         hit(dead);
         set_animation_status(c, fighter, true);
         set_fighter_word(c, fighter, FighterWord::mode, P::MODE_DEAD);
         return;
     }
-    set_animation_status(c, fighter, gsp_rd(c, fighter + P::PLYRMODE, 16) == P::MODE_DEAD);
+    set_animation_status(c, fighter, read_raw(c, fighter + P::PLYRMODE, 16) == P::MODE_DEAD);
 }
 
 void knock_out_drone(gsp_t *c, uint32_t fighter)
 {
-    const bool last_bout = gsp_rd(c, match.rumble, 16) || eight_on_one(read_ladder_position(c));
-    if ((last_bout && gsp_rd(c, match.wrestlers, 16)) || gsp_rd(c, fighter + P::PLYR_TYPE, 16) != P::PTYPE_DRONE)
+    const bool last_bout = read_raw(c, match.rumble, 16) || eight_on_one(read_ladder_position(c));
+    if ((last_bout && read_raw(c, match.wrestlers, 16)) || read_raw(c, fighter + P::PLYR_TYPE, 16) != P::PTYPE_DRONE)
         return;
-    const auto flags = gsp_rd(c, fighter + P::STATUS_FLAGS, 16);
+    const auto flags = read_raw(c, fighter + P::STATUS_FLAGS, 16);
     if (flags & ((1u << P::B_PINNED) | (1u << P::B_NO_KO))) return;
     hit(knockout);
     wr_word(c, fighter + P::STATUS_FLAGS, flags | P::M_KOD);
@@ -175,7 +175,7 @@ void apply_animation_check(gsp_t *c, uint32_t fighter, AnimationCheck check)
         drive_forward(c, fighter);
         break;
     case AnimationCheck::super_kick_delay:
-        if (gsp_rd(c, match.rumble, 16)) set_animation_status(c, fighter, false);
+        if (read_raw(c, match.rumble, 16)) set_animation_status(c, fighter, false);
         else check_delay(c, fighter, P::LAST_SKICK, 120);
         break;
     case AnimationCheck::fling_delay:
@@ -191,7 +191,7 @@ void apply_animation_check(gsp_t *c, uint32_t fighter, AnimationCheck check)
         knock_out_drone(c, fighter);
         break;
     case AnimationCheck::allow_pin:
-        wr_word(c, fighter + P::STATUS_FLAGS, gsp_rd(c, fighter + P::STATUS_FLAGS, 16) | P::M_PINABLE);
+        wr_word(c, fighter + P::STATUS_FLAGS, read_raw(c, fighter + P::STATUS_FLAGS, 16) | P::M_PINABLE);
         break;
     case AnimationCheck::check_victory_pose:
         set_animation_status(c, fighter, !(rd_long(c, fighter + P::STATUS_FLAGS) & P::M_DID_RAISEARM));

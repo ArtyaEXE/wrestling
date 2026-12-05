@@ -95,14 +95,14 @@ int advance_round_objects(gsp_t *c)
 void original_step(gsp_t *c)
 {
     auto &r = c->r;
-    r[A1] = gsp_ld(c, r[A8] + position, 1);
+    r[A1] = load_field(c, r[A8] + position, 1);
     r[A0] = gsp_sra(c, gsp_sub(c, r[A0], r[A1], 0), 3);
 }
 
 void original_offset(gsp_t *c, uint32_t sprite)
 {
-    c->r[A2] = gsp_add(c, gsp_ld(c, sprite + position, 1), c->r[A0], 0);
-    gsp_st(c, sprite + position, 1, c->r[A2]);
+    c->r[A2] = gsp_add(c, load_field(c, sprite + position, 1), c->r[A0], 0);
+    store_field(c, sprite + position, 1, c->r[A2]);
 }
 
 int original_group(gsp_t *c)

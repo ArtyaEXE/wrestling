@@ -49,8 +49,8 @@ bool update_name(gsp_t *c)
     save_register(c, c->r[A8]);
     save_register(c, c->r[A11]);
     const auto wrestler = rd_word(c, selection.scramble + c->r[A11] * 16);
-    const auto image = gsp_ld(c, selection.names + wrestler * 32, 1);
-    if (!call_cpp<replace_sprite_image>(c, {{A0, image}, {A8, gsp_ld(c, c->r[A13] + kName, 1)}, {A11, wrestler}}))
+    const auto image = load_field(c, selection.names + wrestler * 32, 1);
+    if (!call_cpp<replace_sprite_image>(c, {{A0, image}, {A8, load_field(c, c->r[A13] + kName, 1)}, {A11, wrestler}}))
         return false;
     c->r[A11] = restore_register(c);
     c->r[A8] = restore_register(c);
@@ -109,7 +109,7 @@ int start_color_flash(gsp_t *c)
     c->v = 0;
     if (c->r[A0]) return die(c, cursor.end);
     wr_word(c, color, c->r[A9]);
-    gsp_wr(c, c->r[A8] + eq::display::OCTRL, 4, eq::display::M_CONNON);
+    write_raw(c, c->r[A8] + eq::display::OCTRL, 4, eq::display::M_CONNON);
     c->fs[0] = 16;
     c->fe[0] = 1;
     return sleep(c, cursor.sleeper, 2, cursor.color_wake);
@@ -121,7 +121,7 @@ int finish_color_flash(gsp_t *c)
     c->z = 1;
     wr_word(c, sprite + eq::display::OCONST, 0);
     c->r[A0] = eq::display::M_WRNONZ;
-    gsp_wr(c, sprite + eq::display::OCTRL, 4, c->r[A0]);
+    write_raw(c, sprite + eq::display::OCTRL, 4, c->r[A0]);
     c->fs[0] = 16;
     c->fe[0] = 1;
     return die(c, cursor.end);

@@ -26,7 +26,7 @@ void shift_lifebar_depth(gsp_t *c, bool start)
     const auto camera = static_cast<int32_t>(rd_long(c, depth.camera));
     const auto threshold = static_cast<int32_t>(rd_long(c, depth.threshold));
     const bool forward = camera >= threshold;
-    if (forward == (gsp_rd(c, depth.last, 16) != 0)) {
+    if (forward == (read_raw(c, depth.last, 16) != 0)) {
         native::hit(steady);
         return;
     }
@@ -36,7 +36,7 @@ void shift_lifebar_depth(gsp_t *c, bool start)
     const int change = forward ? kForward : -kForward;
     for (auto sprite = rd_long(c, depth.objects); sprite; sprite = rd_long(c, sprite)) {
         const auto field = sprite + eq::display::OZPOS;
-        const auto z = static_cast<int16_t>(gsp_rd(c, field, 16));
+        const auto z = static_cast<int16_t>(read_raw(c, field, 16));
         if (z < kBackgroundZ + from || z > int(kLifebarNameZ) + from) continue;
         native::hit(shifted);
         wr_word(c, field, z + change);

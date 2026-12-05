@@ -187,12 +187,12 @@ bool apply_rope_bounce(gsp_t *c, uint32_t fighter)
 {
     if (fighter_word(c, fighter, FighterWord::ring_level)) return true;
     const auto index = fighter_word(c, fighter, FighterWord::character);
-    const auto near = static_cast<int16_t>(gsp_rd(c, A.bounce_xoffsets + 16 * index, 16));
+    const auto near = static_cast<int16_t>(read_raw(c, A.bounce_xoffsets + 16 * index, 16));
     const bool right = (fighter_word(c, fighter, FighterWord::move_direction) & G::MOVE_RIGHT) != 0;
     if (!right) hit(p_bounce_left);
     const auto line = right ? A.vln_right_rope : A.vln_left_rope;
     const auto rope = static_cast<int32_t>(sample_ring_line(c, line, rd_word(c, fighter + P::OBJ_ZPOSINT)).x);
-    const auto contact = static_cast<int16_t>(gsp_rd(c, fighter + (right ? P::OBJ_COLLX2 : P::OBJ_COLLX1), 16));
+    const auto contact = static_cast<int16_t>(read_raw(c, fighter + (right ? P::OBJ_COLLX2 : P::OBJ_COLLX1), 16));
     if (right ? contact <= rope + near : contact > rope - near) return true;
 
     hit(p_bounce);

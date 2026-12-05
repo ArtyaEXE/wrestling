@@ -102,6 +102,8 @@ extern uint8_t *gsp_ram;
 #define GSP_ROSTER_BITS (GSP_ROSTER_COUNT * 32u)
 #define GSP_CAMERA_POS_BITS (3u * (GSP_ROSTER_COUNT + 1u) * 32u)
 #define GSP_FIGHTER_MOTION_BITS 0x660u
+#define GSP_DRONE_STATE_OFFSET 0x960u
+#define GSP_DRONE_STATE_BITS 0x130u
 #define GSP_PROCESS_NORMAL_STRIDE 0x600u
 #define GSP_PROCESS_SPECIAL_STRIDE 0x1380u
 #define GSP_PROCESS_NORMAL_BITS (150u * GSP_PROCESS_NORMAL_STRIDE)
@@ -127,7 +129,8 @@ static inline int gsp_may_touch_process_pool(const gsp_t *c, uint32_t addr)
     if (off >= GSP_PROCESS_NORMAL_BITS + GSP_PROCESS_SPECIAL_BITS) return 1; /* before slot zero */
     const uint32_t within = (off - GSP_PROCESS_NORMAL_BITS) % GSP_PROCESS_SPECIAL_STRIDE;
     const uint32_t prefix = GSP_PROCESS_HEADER_BITS + (c->camera_ram_base ? GSP_FIGHTER_MOTION_BITS : 0);
-    return within < prefix || within >= GSP_PROCESS_SPECIAL_STRIDE - 31u;
+    return within < prefix || within >= GSP_PROCESS_SPECIAL_STRIDE - 31u ||
+        (c->camera_ram_base && within + 31u - GSP_DRONE_STATE_OFFSET < GSP_DRONE_STATE_BITS + 31u);
 }
 
 static inline int gsp_plain_ram(const gsp_t *c, uint32_t addr)

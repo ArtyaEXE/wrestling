@@ -76,6 +76,10 @@ static_assert(sizeof(FighterMotion) == FighterMotion::image_bytes && FighterMoti
 static_assert(sizeof(CameraPositions) * 8 == GSP_CAMERA_POS_BITS && CameraPositions::entries == GSP_ROSTER_COUNT + 1);
 namespace P = eq::plyr;
 static_assert(GSP_PROCESS_HEADER_BITS == P::OBJ_XPOS && P::OBJ_XPOS + GSP_FIGHTER_MOTION_BITS == P::OBJ_BASE);
+static_assert(GSP_DRONE_STATE_OFFSET == P::DRN_BUT && sizeof(game::DroneState) * 8 == GSP_DRONE_STATE_BITS);
+static_assert(GSP_DRONE_STATE_OFFSET + offsetof(game::DroneState, charged_action) * 8 == P::DRN_BUTCHRG_p);
+static_assert(GSP_DRONE_STATE_OFFSET + offsetof(game::DroneState, action) * 8 == P::DRN_ACT_p);
+static_assert(GSP_DRONE_STATE_OFFSET + offsetof(game::DroneState, skill_variation) * 8 == P::DRN_SKILLRNDM);
 static_assert(P::OBJ_XPOS + offsetof(FighterMotion, priority) * 8 == P::OBJ_PRIORITY);
 static_assert(P::OBJ_XPOS + offsetof(FighterMotion, body) * 8 == P::OBJ_BOXXOFF);
 static_assert(P::OBJ_XPOS + offsetof(FighterMotion, contact) * 8 == P::OBJ_COLLX1);
@@ -196,6 +200,9 @@ RamRegion projected_region(Machine &m, uint32_t addr, uint32_t width)
             const auto start = base + slot * GSP_PROCESS_SPECIAL_STRIDE + GSP_PROCESS_HEADER_BITS;
             if (addr + width - 1 - start < GSP_FIGHTER_MOTION_BITS + width - 1)
                 return {start, GSP_FIGHTER_MOTION_BITS, reinterpret_cast<uint8_t *>(&m.fighter_motions[slot]), slot};
+            const auto drone = start - GSP_PROCESS_HEADER_BITS + GSP_DRONE_STATE_OFFSET;
+            if (addr + width - 1 - drone < GSP_DRONE_STATE_BITS + width - 1)
+                return {drone, GSP_DRONE_STATE_BITS, reinterpret_cast<uint8_t *>(&m.drones[slot])};
         }
     }
     if (!m.cpu.draw_ram_base) return {};
@@ -425,6 +432,7 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
     frame_timing = {};
     roster = {};
     fighter_motions = {};
+    drones = {};
     fighter_animation_exits = {};
     for (size_t i = 0; i < legacy_fighter_animation_exits.size(); ++i)
         legacy_fighter_animation_exits[i] = symbol(game::fighter_animation_exit_symbols[i]);
@@ -734,6 +742,8 @@ void Machine::restore_fighter_motion()
     for (size_t index = 0; index < fighter_motions.size(); ++index) {
         const auto offset = special - kRamBase + index * GSP_PROCESS_SPECIAL_STRIDE + GSP_PROCESS_HEADER_BITS;
         std::memcpy(&fighter_motions[index], ram.data() + offset / 8, FighterMotion::image_bytes);
+        const auto drone_offset = offset - GSP_PROCESS_HEADER_BITS + GSP_DRONE_STATE_OFFSET;
+        std::memcpy(&drones[index], ram.data() + drone_offset / 8, sizeof(game::DroneState));
         restore_fighter_animation_exit(static_cast<unsigned>(index));
     }
     std::memcpy(&camera_positions, ram.data() + (cpu.camera_ram_base - kRamBase) / 8, sizeof camera_positions);

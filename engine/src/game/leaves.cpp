@@ -6,6 +6,7 @@
 // Each is registered at its entry for the original's callers and callable from C++; the registers and flags they
 // leave are the original's (callers test the carry of is_a14_behind and ck_ignore, the Z of the switch readers).
 #include "game/fighter_motion.h"
+#include "game/drone_state.h"
 #include <string>
 #include <tuple>
 
@@ -81,12 +82,13 @@ void stick_val(gsp_t *c, uint32_t switches) { switch_bits(c, switches, inputs.jo
 void start_cur(gsp_t *c) { switch_bits(c, inputs.switches_cur, A.start_offs, 1); }
 
 // a0 = a wrestler: a human's switches (player a0's), a drone's own field.
-void wres_val(gsp_t *c, void (*human)(gsp_t *), uint32_t drone_field)
+void wres_val(gsp_t *c, void (*human)(gsp_t *), DroneWord drone_field)
 {
     uint32_t *r = c->r;
     if ((r[A14] = observe_fighter_word(c, r[A0], FighterWord::control_type)) != 0) {
         hit(p_wres_drone);
-        r[A0] = load(c, r[A0] + drone_field);
+        r[A0] = drone_state(c, r[A0]).word(drone_field);
+        set_result_flags(c, r[A0]);
         return;
     }
     r[A0] = observe_fighter_word(c, r[A0], FighterWord::roster_slot);
@@ -327,9 +329,9 @@ void bind_held_controls(const Symbols &s)
 
 void get_stick_val_down(gsp_t *c) { stick_val(c, A.switches_down); }
 void get_stick_val_up(gsp_t *c) { stick_val(c, A.switches_up); }
-void wres_get_but_val_down(gsp_t *c) { wres_val(c, get_but_val_down, P::DRN_BUTDT); }
-void wres_get_stick_val_down(gsp_t *c) { wres_val(c, get_stick_val_down, P::DRN_JOYDT); }
-void wres_get_stick_val_up(gsp_t *c) { wres_val(c, get_stick_val_up, P::DRN_JOYUT); }
+void wres_get_but_val_down(gsp_t *c) { wres_val(c, get_but_val_down, DroneWord::pressed_buttons); }
+void wres_get_stick_val_down(gsp_t *c) { wres_val(c, get_stick_val_down, DroneWord::pressed_stick); }
+void wres_get_stick_val_up(gsp_t *c) { wres_val(c, get_stick_val_up, DroneWord::released_stick); }
 
 // The line contains inclusive Z endpoints and one X word per Z coordinate.
 RingLineSample sample_ring_line(gsp_t *c, uint32_t table, uint32_t z)
@@ -507,10 +509,13 @@ void read_switches(gsp_t *c)
         }
         if ((r[A14] = load(c, field(P::PLYR_TYPE))) != 0) {
             hit(p_sw_drone);
-            const uint32_t from[] = {P::DRN_BUT, P::DRN_BUTDT, P::DRN_BUTUT, P::DRN_JOY, P::DRN_JOYDT, P::DRN_JOYUT};
-            const uint32_t to[] = {P::BUT_VAL_CUR,   P::BUT_VAL_DOWN,   P::BUT_VAL_UP,
-                                   P::STICK_VAL_CUR, P::STICK_VAL_DOWN, P::STICK_VAL_UP};
-            for (int k = 0; k < 6; k++) gsp_st(c, field(to[k]), 0, gsp_ld(c, field(from[k]), 0));  // flags kept
+            const auto controls = drone_state(c, r[A10]);
+            const std::pair<DroneWord, uint32_t> fields[] = {
+                {DroneWord::buttons, P::BUT_VAL_CUR}, {DroneWord::pressed_buttons, P::BUT_VAL_DOWN},
+                {DroneWord::released_buttons, P::BUT_VAL_UP}, {DroneWord::stick, P::STICK_VAL_CUR},
+                {DroneWord::pressed_stick, P::STICK_VAL_DOWN}, {DroneWord::released_stick, P::STICK_VAL_UP},
+            };
+            for (const auto &[from, to] : fields) gsp_st(c, field(to), 0, controls.word(from));  // flags kept
         } else {
             hit(p_sw_human);
             r[A8] = load(c, field(P::PLYRNUM));

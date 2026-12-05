@@ -1,4 +1,5 @@
 #include "game/fighter_motion.h"
+#include "game/drone_state.h"
 #include "game/game.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -57,6 +58,21 @@ constexpr TrackField<FighterLong> track_longs[] = {
     {0x10, &FighterAnimationTrack::script}, {0x30, &FighterAnimationTrack::cursor}, {0x60, &FighterAnimationTrack::frame},
 };
 
+constexpr uint16_t DroneState::*drone_words[] = {
+    &DroneState::buttons, &DroneState::pressed_buttons, &DroneState::released_buttons,
+    &DroneState::stick, &DroneState::pressed_stick, &DroneState::released_stick,
+    &DroneState::charge_buttons, &DroneState::charge_ticks, &DroneState::delay, &DroneState::behavior,
+    &DroneState::script_mode, &DroneState::seek_direction, &DroneState::seek_distance,
+    &DroneState::skill, &DroneState::skill_variation,
+};
+constexpr uint32_t drone_word_offsets[] = {
+    P::DRN_BUT, P::DRN_BUTDT, P::DRN_BUTUT, P::DRN_JOY, P::DRN_JOYDT, P::DRN_JOYUT,
+    P::DRN_BUTCHRG, P::DRN_BUTCHRGDLY, P::DRN_DELAY, P::DRN_MODE, P::DRN_SPMODE,
+    P::DRN_SEEKDIR, P::DRN_SEEKDIST, P::DRN_SKILL, P::DRN_SKILLRNDM,
+};
+static_assert(std::size(drone_words) == static_cast<unsigned>(DroneWord::count));
+static_assert(std::size(drone_words) == std::size(drone_word_offsets));
+
 FighterMotion *motion(gsp_t *c, uint32_t fighter)
 {
     return c->camera_ram_base ? machine::machine_of(c)->fighter_motion(fighter) : nullptr;
@@ -73,6 +89,45 @@ uint16_t &grapple_word(FighterLinks &links, unsigned index)
 }
 
 } // namespace
+
+DroneStateView drone_state(gsp_t *c, uint32_t fighter)
+{
+    if (c->camera_ram_base) {
+        auto &m = *machine::machine_of(c);
+        if (const auto *body = m.fighter_motion(fighter))
+            return {c, fighter, &m.drones[body - m.fighter_motions.data()]};
+    }
+    return {c, fighter, nullptr};
+}
+
+uint32_t DroneStateView::word(DroneWord field) const
+{
+    const auto index = static_cast<unsigned>(field);
+    if (state_ && cpu_->fs[0] == 16) {
+        const auto value = state_->*drone_words[index];
+        return cpu_->fe[0] ? gsp_sext(value, 16) : value;
+    }
+    return rd_word(cpu_, fighter_ + drone_word_offsets[index]);
+}
+
+void DroneStateView::set(DroneWord field, uint32_t value) const
+{
+    const auto index = static_cast<unsigned>(field);
+    if (state_) state_->*drone_words[index] = static_cast<uint16_t>(value);
+    else wr_word(cpu_, fighter_ + drone_word_offsets[index], value);
+}
+
+uint32_t DroneStateView::saved_command(DroneCursor cursor) const
+{
+    if (state_) return (cursor == DroneCursor::action ? state_->action : state_->charged_action).read();
+    return rd_long(cpu_, fighter_ + (cursor == DroneCursor::action ? P::DRN_ACT_p : P::DRN_BUTCHRG_p));
+}
+
+void DroneStateView::set_command(DroneCursor cursor, uint32_t command) const
+{
+    if (state_) (cursor == DroneCursor::action ? state_->action : state_->charged_action).write(command);
+    else wr_long(cpu_, fighter_ + (cursor == DroneCursor::action ? P::DRN_ACT_p : P::DRN_BUTCHRG_p), command);
+}
 
 void schedule_fighter_animation_exit(gsp_t *c, uint32_t fighter, FighterAnimationExit exit)
 {

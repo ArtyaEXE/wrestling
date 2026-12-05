@@ -1,6 +1,8 @@
 #include "game/drone_script.h"
+#include "game/drone_state.h"
 #include "game/drone_tables.h"
 #include "machine/machine.h"
+#include "xlat/eq.h"
 #include <cstdio>
 #include <cstdlib>
 #include <tuple>
@@ -102,6 +104,66 @@ bool check_drone_selections(gsp_t *c)
                 cases, std::size(kDroneOptions), std::size(kDroneOptionScripts));
     return true;
 }
+
+bool check_drone_state(machine::Machine &m)
+{
+    namespace P = eq::plyr;
+    constexpr uint32_t fields[] = {
+        P::DRN_BUT, P::DRN_BUTDT, P::DRN_BUTUT, P::DRN_JOY, P::DRN_JOYDT, P::DRN_JOYUT,
+        P::DRN_BUTCHRG, P::DRN_BUTCHRGDLY, P::DRN_DELAY, P::DRN_MODE, P::DRN_SPMODE,
+        P::DRN_SEEKDIR, P::DRN_SEEKDIST, P::DRN_SKILL, P::DRN_SKILLRNDM,
+    };
+    static_assert(std::size(fields) == static_cast<unsigned>(DroneWord::count));
+    auto &cpu = m.cpu;
+    const auto first = m.symbol("SPRCSTR");
+    if (!first || !cpu.camera_ram_base) return false;
+    for (unsigned slot = 0; slot < m.drones.size(); ++slot) {
+        const auto fighter = first + slot * eq::mproc::SPRCSIZ;
+        const auto state = drone_state(&cpu, fighter);
+        for (unsigned i = 0; i < std::size(fields); ++i) {
+            const auto field = static_cast<DroneWord>(i);
+            const auto value = 0x8000u + i + 32 * slot;
+            state.set(field, value);
+            if (gsp_rd(&cpu, fighter + fields[i], 16) != value || state.word(field) != gsp_sext(value, 16))
+                return false;
+        }
+        const auto action = kDroneSteps[slot].address;
+        const auto charge = kDroneSteps[slot + 1].address;
+        state.set_command(DroneCursor::charged_action, charge);
+        gsp_wr(&cpu, fighter + P::DRN_ACT_p, 16, action & 0xffff);
+        gsp_wr(&cpu, fighter + P::DRN_ACT_p + 16, 16, action >> 16);
+        if (state.saved_command(DroneCursor::action) != action || rd_long(&cpu, fighter + P::DRN_BUTCHRG_p) != charge)
+            return false;
+        if (m.drones[slot].action.read() != action || m.drones[slot].charged_action.read() != charge) return false;
+
+        const auto start = fighter + P::DRN_BUT;
+        const auto end = fighter + P::DRN_SKILLRNDM + 16;
+        // Writes straddling either boundary update both the fighter and adjacent original RAM.
+        gsp_wr(&cpu, start - 8, 16, 0x1267);
+        gsp_wr(&cpu, end - 8, 16, 0x3478);
+        if (gsp_rd(&cpu, start - 8, 16) != 0x1267 || gsp_rd(&cpu, end - 8, 16) != 0x3478 ||
+            state.word(DroneWord::buttons) != 0xffff8012u)
+            return false;
+
+        const auto offset = (start - machine::kRamBase) / 8;
+        std::array<uint8_t, sizeof(DroneState)> image{};
+        auto *saved = image.data();
+        m.visit_game_ram(offset, offset + image.size(), [&](const uint8_t *data, size_t count) {
+            std::copy_n(data, count, saved);
+            saved += count;
+        });
+        std::copy(image.begin(), image.end(), m.ram.begin() + offset);
+        m.drones[slot] = {};
+        m.restore_fighter_motion();
+        if (state.saved_command(DroneCursor::action) != action ||
+            state.saved_command(DroneCursor::charged_action) != charge ||
+            state.word(DroneWord::buttons) != 0xffff8012u ||
+            state.word(DroneWord::skill_variation) != 0x7800u + 14 + 32 * slot)
+            return false;
+    }
+    std::printf("%zu drone slots matched the FWM3 projection, including split writes\n", m.drones.size());
+    return no_cpu(cpu);
+}
 }
 
 int check_command_table()
@@ -138,6 +200,10 @@ int check_command_table()
     }
     if (!check_drone_selections(&cpu)) return 1;
     if (!reference) {
+        if (!check_drone_state(m)) {
+            std::fprintf(stderr, "Drone state projection differs\n");
+            return 1;
+        }
         const auto invalid = kDroneSteps[0].address + 1;
         if (read_drone_step(&cpu, invalid) || !cpu.stop || cpu.fault_pc != invalid || !no_cpu(cpu)) return 1;
         cpu.stop = 0;

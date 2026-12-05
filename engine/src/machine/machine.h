@@ -20,6 +20,7 @@
 #include "game/palette_state.h"
 #include "game/frame_timing.h"
 #include "game/fighter_motion.h"
+#include "game/drone_state.h"
 #include "video/screen.h"
 #include "audio/event.h"
 #include "audio/gameplay.h"
@@ -52,6 +53,7 @@ struct Machine {
     game::FrameTiming frame_timing;
     std::array<uint32_t, GSP_ROSTER_COUNT> roster{};
     std::array<game::FighterMotion, game::ProcessPool::special_count> fighter_motions{};
+    std::array<game::DroneState, game::ProcessPool::special_count> drones{};
     std::array<std::optional<game::FighterAnimationExit>, game::ProcessPool::special_count> fighter_animation_exits{};
     std::array<uint32_t, game::fighter_animation_exit_symbols.size()> legacy_fighter_animation_exits{};
     game::CameraPositions camera_positions{};
@@ -214,6 +216,8 @@ struct Machine {
                 if (cpu.camera_ram_base && index >= ProcessPool::normal_count) {
                     const auto &motion = fighter_motions[index - ProcessPool::normal_count];
                     emit(start + ProcessSlot::bytes, reinterpret_cast<const uint8_t *>(&motion), game::FighterMotion::image_bytes);
+                    const auto &drone = drones[index - ProcessPool::normal_count];
+                    emit(start + GSP_DRONE_STATE_OFFSET / 8, reinterpret_cast<const uint8_t *>(&drone), sizeof drone);
                 }
                 if (index < ProcessPool::normal_count) {
                     const auto &taunt = processes.slots[index].round_taunt_word.bytes;

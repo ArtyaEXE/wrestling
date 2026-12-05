@@ -10,6 +10,7 @@
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
 #include "game/fighter_motion.h"
+#include "game/drone_state.h"
 #include "game/integer_math.h"
 #include "game/match_roster.h"
 #include "game/ropes.h"
@@ -1728,7 +1729,7 @@ bool ani_waitroll(gsp_t *c, AnimationCursor &anim)
         }
     }
     if (to == Zombie) {  // a zombie pushes up
-        wr_word(c, wrestler + P::DRN_JOY, G::J_UP);
+        drone_state(c, wrestler).set(DroneWord::stick, G::J_UP);
         wr_word(c, wrestler + P::STICK_VAL_CUR, G::J_UP);
         r[A14] = G::J_UP;
         to = Roll;

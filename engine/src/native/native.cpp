@@ -54,6 +54,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include "game/native_entries.h"
+#include "game/ram_access.h"
 
 namespace wwf::game {
 namespace L = eq::lifebar_asm;
@@ -139,7 +140,7 @@ void publish_award(gsp_t *c, uint32_t wrestler, uint32_t award, AwardScope scope
     if (const auto counter = read_award_counter(c, number, wrestler, award, scope)) {
         r[A10] = counter->address;
         const auto total = gsp_add(c, counter->previous, counter->increment, 0);
-        gsp_wr(c, counter->address, 8, total);
+        write_raw(c, counter->address, 8, total);
     }
     r[A8] = a8;
     set_result_flags(c, r[A9] = a9);

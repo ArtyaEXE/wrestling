@@ -2,6 +2,18 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="adapter-memory-2026-12-06"></a>
+
+## 2026-12-06 — игровые адаптеры тоже читают память через игровой API; замер автономного игрока обновлён
+
+Ветка `drone-ai-entries`, база `a878bf0`. Двадцать четыре обращения к памяти в игровых адаптерах, которые линкуются в автономного игрока, переведены на `load_field`/`store_field`/`read_raw`/`write_raw`/`push_word`/`pop_word`: `player_dcs_logo.cpp`, `player_progress_overlay.cpp`, `native/native.cpp`, `native/waits.cpp`. Теперь весь игровой и адаптерный код ходит в память через `game/ram_access`; CPU-примитивы остались только у машинных объектов (`cpu.cpp`/`machine.cpp`/`core_machine.cpp`) и в сгенерированном коде эталона.
+
+**Замер `check_player_without_machine`** (впервые после пакета памяти): 4 объекта ядра (`core_machine`, `cpu`, `machine`, `no_translated_modules`), 2 объекта нативного слоя (`native`, `waits`), **19** символов `gsp_*` — было 22 на `4f1f283`: исчезли `gsp_fill`, `gsp_ld`, `gsp_unimplemented`, на которые больше никто не ссылается (неиспользуемые функции выпадают из карты). Остальные держатся машинными объектами: `gsp_call`, `gsp_modules`, `gsp_nmodules`, `gsp_read`, `gsp_reset`, `gsp_run`, `gsp_run_until`, `gsp_service_interrupt`, `gsp_trap`, `gsp_trap_target`, `gsp_write`, `gsp_get_st`, `gsp_set_st`, `gsp_rd`, `gsp_wr`, `gsp_push`, `gsp_pop`, `gsp_plain_ram`, `gsp_may_touch_process_pool`; карта держателей — `build/engine/machine-dependencies.tsv`.
+
+Проверки: `check_ram_access` — 5 600 чтений, 11 200 записей, 3 заливки; `fastcheck --game --from 2400` — 41 из 41 (305 с); полный CTest — 214 из 214 (263 с).
+
+Дальше: собственный фронтенд игры (без `core_machine.cpp`/машинного `main.cpp`) и разделение состояния `Machine`/машинных объектов — единственный путь к нулю в этом замере.
+
 <a id="execution-layer-2026-12-06"></a>
 
 ## 2026-12-06 — игровое исполнение: синхронные вызовы и прогоны без машинного диспетчера

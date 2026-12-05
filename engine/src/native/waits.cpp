@@ -11,6 +11,7 @@
 
 #include <utility>
 #include "game/native_entries.h"
+#include "game/ram_access.h"
 
 namespace wwf::native {
 
@@ -69,7 +70,7 @@ bool blank_at(gsp_t *c, Blocks &blk, uint32_t at)
         c->r[A0] = mov(c, HEBLNKINIT);
     else
         c->r[A0] = mov_ld(c, HSBLNK, 0);
-    gsp_st(c, HEBLNK, 0, c->r[A0]);
+    game::store_field(c, HEBLNK, 0, c->r[A0]);
     c->st_rest |= GSP_ST_IE;                                        // eint
     leaf_rets(c);
     return true;
@@ -90,25 +91,25 @@ bool display_init_at(gsp_t *c, Blocks &blk, uint32_t at)
     }
     hit(p_di);
     LEAF_BLK(DISPLAY_INIT, 21);
-    gsp_push(c, gsp_get_st(c));                                     // pushst
+    game::push_word(c, gsp_get_st(c));                                     // pushst
     c->st_rest &= ~GSP_ST_IE;                                       // dint
     c->r[A0] = mov(c, 0x404);                                       // DIE+X2E
-    gsp_st(c, 0xC0000110u, 0, c->r[A0]);                            // INTENB
+    game::store_field(c, 0xC0000110u, 0, c->r[A0]);                            // INTENB
     c->r[A0] = 0;
     c->z = 1;
-    gsp_st(c, 0x01A00010u, 0, c->r[A0]);                            // DMACTRL
-    gsp_st(c, 0x01A00010u, 0, c->r[A0]);
-    gsp_st(c, 0x01A80080u, 0, c->r[A0]);                            // CMAPSEL
-    gsp_st(c, 0x01A000E0u, 0, c->r[A0]);                            // DMATEST
-    gsp_st(c, 0x01A000F0u, 0, c->r[A0]);                            // DMACONF
+    game::store_field(c, 0x01A00010u, 0, c->r[A0]);                            // DMACTRL
+    game::store_field(c, 0x01A00010u, 0, c->r[A0]);
+    game::store_field(c, 0x01A80080u, 0, c->r[A0]);                            // CMAPSEL
+    game::store_field(c, 0x01A000E0u, 0, c->r[A0]);                            // DMATEST
+    game::store_field(c, 0x01A000F0u, 0, c->r[A0]);                            // DMACONF
     c->r[A1] = mov(c, 0x01FF0000u);
-    gsp_st(c, 0x01A000C0u, 1, c->r[A1]);                            // DMAWINDOW
+    game::store_field(c, 0x01A000C0u, 1, c->r[A1]);                            // DMAWINDOW
     c->r[A1] = mov(c, 0x30);
-    gsp_st(c, 0x01A000F0u, 0, c->r[A1]);
+    game::store_field(c, 0x01A000F0u, 0, c->r[A1]);
     c->r[A1] = mov(c, 0x01FD0000u);
-    gsp_st(c, 0x01A000C0u, 1, c->r[A1]);
+    game::store_field(c, 0x01A000C0u, 1, c->r[A1]);
     c->r[A1] = mov(c, 0x01000100u);
-    gsp_st(c, 0x01A000A0u, 1, c->r[A1]);                            // DMASCALEX
+    game::store_field(c, 0x01A000A0u, 1, c->r[A1]);                            // DMASCALEX
     c->r[29] = mov(c, 0xFFFFFFFFu);                                 // b13
     c->r[A1] = 0;
     c->z = 1;
@@ -116,9 +117,9 @@ bool display_init_at(gsp_t *c, Blocks &blk, uint32_t at)
 clp:
     do {
         LEAF_BLK(DI_CLP, 3);                                        // #clp
-        gsp_st(c, c->r[A1], 1, c->r[A0]);
+        game::store_field(c, c->r[A1], 1, c->r[A0]);
         c->r[A1] += c->fs[1];
-        gsp_st(c, c->r[A1], 1, c->r[A0]);
+        game::store_field(c, c->r[A1], 1, c->r[A0]);
         c->r[A1] += c->fs[1];
     } while (--c->r[B0] != 0);
     LEAF_BLK(0xFF802C90u, 3);
@@ -128,20 +129,20 @@ clp:
 lp:
     do {
         LEAF_BLK(DI_LP, 2);                                         // #lp
-        gsp_st(c, c->r[A1], 0, c->r[A14]);
+        game::store_field(c, c->r[A1], 0, c->r[A14]);
         c->r[A1] += c->fs[0];
     } while (--c->r[B0] != 0);
     LEAF_BLK(0xFF802D20u, 7);
     c->r[A1] = mov(c, 0xFF9A6BF0u);                                 // DUMRETS
-    gsp_st(c, 0x011640F0u, 1, c->r[A1]);                            // WHICH_SCREEN
+    game::store_field(c, 0x011640F0u, 1, c->r[A1]);                            // WHICH_SCREEN
     c->r[A0] = 0;
     c->z = 1;
-    gsp_st(c, 0x01164110u, 1, c->r[A0]);                            // TOP_LEFT
-    gsp_st(c, 0x01164130u, 1, c->r[A0]);                            // BOT_RIGHT
-    gsp_st(c, 0x01164380u, 0, c->r[A0]);                            // special_screen
+    game::store_field(c, 0x01164110u, 1, c->r[A0]);                            // TOP_LEFT
+    game::store_field(c, 0x01164130u, 1, c->r[A0]);                            // BOT_RIGHT
+    game::store_field(c, 0x01164380u, 0, c->r[A0]);                            // special_screen
     { game::Frame frame(c); game::clear_display_objects(c); }
     LEAF_BLK(DI_R_CLEAR, 2);
-    gsp_set_st(c, gsp_pop(c));                                      // popst
+    gsp_set_st(c, game::pop_word(c));                                      // popst
     leaf_rets(c);
     return true;
 }

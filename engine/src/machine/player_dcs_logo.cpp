@@ -9,6 +9,7 @@
 #include "game/sound_port.h"
 #include "xlat/eq.h"
 #include "game/native_entries.h"
+#include "game/ram_access.h"
 
 namespace wwf::game {
 namespace {
@@ -23,7 +24,7 @@ uint32_t unpack_pair(uint32_t source)
 
 uint32_t unpack_row(gsp_t *c, uint32_t source)
 {
-    const auto bits = gsp_rd(c, source, 20);
+    const auto bits = read_raw(c, source, 20);
     native::hit(packed);
     native::hit(packed);
     return unpack_pair(bits) | (unpack_pair(bits >> 10) << 16);
@@ -239,7 +240,7 @@ void copy_legacy_pair(gsp_t *c, uint32_t source)
     const auto value = unpack_pair(bits);
     c->r[A9] = value & 0xff00u;
     c->r[A0] = value;
-    gsp_st(c, c->r[A2], 0, value);
+    store_field(c, c->r[A2], 0, value);
     c->r[A2] += c->fs[0];
     GSP_NZ(c, second);
     c->z = value == 0;

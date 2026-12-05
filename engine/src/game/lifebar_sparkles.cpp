@@ -431,12 +431,14 @@ int perfect(gsp_t *c)
     if (!banner_object(c, 300, a.perfect, a.perfect_made)) return 1;
     r[A0] = gsp_sub(c, 0, 0x00040000u, 0);  // MOVI YSPEED / NEG
     wr_long(c, r[A8] + D::OYVEL, r[A0]);
-    push_local(c, r[A10]);
+    const auto winner = r[A10];
+    if (gsp_nmodules) push_local(c, winner);
     r[A9] = a.perfect_dissolve;
     r[A11] = 12;
     r[A10] = a.perfect;
     if (!create(c, G::FX_PID, a.copy_up)) return 1;
-    r[A10] = pull_local(c);
+    r[A10] = gsp_nmodules ? pull_local(c) : winner;
+    set_result_flags(c, r[A10]);
     return sleep(c, a.prcslp, 1, a.perfect_wake);
 }
 
@@ -503,21 +505,13 @@ int create_double(gsp_t *c)
 
 // COPY_OBJ_AND_MOVE_UP (process; a8 the banner, a9 the dissolve animation, a10 the image): every 3 ticks a copy at
 // the banner's place, which KILL_THEM_EVENTUALLY_EACH moves back and dissolves.
-int copy_up(gsp_t *c)
-{
-    auto &r = c->r;
-    push_local(c, r[A10]);
-    r[A10] = r[A8];
-    return 0;  // falls into COPY_OBJ_AND_MOVE_UP2
-}
-int copy_again(gsp_t *c)
+int copy_banner(gsp_t *c, uint32_t image)
 {
     auto &r = c->r;
     native::hit(p_copy);
     r[A1] = rd_long(c, r[A10] + D::OYVAL);
     r[A0] = pos(200);
-    r[A2] = pull_local(c);
-    push_local(c, r[A2]);
+    set_result_flags(c, r[A2] = image);
     r[A3] = 0x1799;
     r[A4] = kDma;
     r[A5] = G::TYPPERFECT;
@@ -526,6 +520,34 @@ int copy_again(gsp_t *c)
     if (!make_object(c, a.copy_made, 0)) return 1;
     if (!create(c, G::OVRHED_PID, a.kill_each)) return 1;
     return sleep_for(c, 3, a.copy_wake);
+}
+
+int copy_again(gsp_t *c)
+{
+    if (gsp_nmodules) {
+        const auto image = pull_local(c);
+        push_local(c, image);
+        return copy_banner(c, image);
+    }
+    const auto owner = Process(c).base;
+    auto *slot = presentation_task(c, owner);
+    if (!slot) return invalid_presentation(c);
+    const auto *copy = resume_presentation<PerfectCopy>(c, owner, *slot, 1,
+        [](const PresentationWords &words) -> std::optional<PerfectCopy> {
+            if (words[0] < eq::sys::ROM) return std::nullopt;
+            return PerfectCopy{words[0]};
+        });
+    return copy ? copy_banner(c, copy->image) : invalid_presentation(c);
+}
+
+int copy_up(gsp_t *c)
+{
+    auto &r = c->r;
+    const auto image = r[A10];
+    if (gsp_nmodules) push_local(c, image);
+    else if (!reserve_presentation(c, Process(c).base, PerfectCopy{image}, 1)) return 1;
+    r[A10] = r[A8];
+    return copy_banner(c, image);
 }
 
 // KILL_THEM_EVENTUALLY_EACH (process; a8 the copy, a9 its dissolve animation or 0): 6 ticks moving back in z, then
@@ -585,26 +607,45 @@ int random_wake(gsp_t *c)
 }
 
 // SPRINKLE_GLINTS (process; a8 [y,x], a9 the sparkle choice, a10 the points up to -1): a START_SPARKLE every 5 ticks.
-int sprinkle(gsp_t *c)
+int draw_glint(gsp_t *c, ProcessSlot *slot, uint32_t point)
 {
     auto &r = c->r;
-    r[A6] = 0;
-    c->z = 1;
-    push_local(c, r[A6]);
-    return 0;  // falls into NEXT_SPARKLE
-}
-int next_glint(gsp_t *c)
-{
-    auto &r = c->r;
-    r[A6] = pull_local(c);
+    set_result_flags(c, r[A6] = point);
     r[A11] = gsp_add(c, gsp_sll(c, r[A6], 5), r[A10], 0);
     r[A1] = gsp_add(c, rd_long(c, r[A11]), 1, 0);
-    if (c->z) return die(c, a.sucide);
+    if (c->z) {
+        if (slot) finish_presentation(c, *slot, 1);
+        return die(c, a.sucide);
+    }
     native::hit(p_glint);
     if (!create(c, G::FLASH_PID, a.start_sparkle)) return 1;
     r[A6] = gsp_add(c, r[A6], 1, 0);
-    push_local(c, r[A6]);
+    if (slot) revise_presentation(c, Process(c).base, *slot, SparkleTrack{r[A6]});
+    else push_local(c, r[A6]);
     return sleep(c, LoopSleep{a.prclsp}, 5, a.next_sparkle);  // SLOOP 5,NEXT_SPARKLE
+}
+
+int sprinkle(gsp_t *c)
+{
+    if (gsp_nmodules) return draw_glint(c, nullptr, 0);
+    const auto owner = Process(c).base;
+    if (!reserve_presentation(c, owner, SparkleTrack{0}, 1)) return 1;
+    return draw_glint(c, presentation_task(c, owner), 0);
+}
+
+int next_glint(gsp_t *c)
+{
+    if (gsp_nmodules) return draw_glint(c, nullptr, pull_local(c));
+    const auto owner = Process(c).base;
+    auto *slot = presentation_task(c, owner);
+    if (!slot) return invalid_presentation(c);
+    const auto limit = c->r[A10] == a.perfect_glints ? 17u : 40u;
+    const auto *track = resume_presentation<SparkleTrack>(c, owner, *slot, 1,
+        [limit](const PresentationWords &words) -> std::optional<SparkleTrack> {
+            if (!words[0] || words[0] > limit) return std::nullopt;
+            return SparkleTrack{words[0]};
+        });
+    return track ? draw_glint(c, slot, track->point) : invalid_presentation(c);
 }
 
 // START_SPARKLE (process; a8 [y,x], a11 the point, a9 the sparkle choice): one sparkle there.
@@ -757,14 +798,14 @@ bool register_lifebar_sparkles(const SymbolLookup &sym, std::string &error)
         {s("CREATE_PERFECT"), perfect},
         {a.perfect_wake, perfect_rising},
         {a.create_double, create_double},
-        {a.copy_up, [](gsp_t *c) { copy_up(c); return copy_again(c); }},
+        {a.copy_up, copy_up},
         {a.copy_wake, copy_again},
         {a.kill_each, kill_each},
         {a.back_wake, back_wake},
         {a.normal_wake, normal_wake},
         {a.random_sparkle, random_sparkle},
         {a.random_wake, random_wake},
-        {a.sprinkle, [](gsp_t *c) { sprinkle(c); return next_glint(c); }},
+        {a.sprinkle, sprinkle},
         {a.next_sparkle, next_glint},
         {a.start_sparkle, start_sparkle},
     };

@@ -67,16 +67,36 @@ int slide_group(gsp_t *c, const ProcessTask &task, uint32_t remaining, bool ente
 {
     native::hit(entering ? in : out);
     move_bonus_message_group(c, task, entering);
-    save_process_word(c, remaining);
     const auto result = sleep_task(c, message.sleep, 1, entering ? message.enter_wake : message.exit_wake, task.locals);
     return finish_task_walk_carryover(c, result, {remaining, plate_flags});
+}
+
+int begin_slide(gsp_t *c, const ProcessTask &task, ProcessSlot &slot, uint32_t side, bool entering,
+                std::optional<uint32_t> plate_flags = {})
+{
+    c->r[A12] -= 32; // The board adds a countdown word until the slide ends.
+    revise_presentation(c, task.slot, slot, BonusMessageSlide{side, slide_ticks});
+    return slide_group(c, task, slide_ticks, entering, plate_flags);
 }
 
 int advance_group(gsp_t *c, bool entering)
 {
     const auto task = read_process_task(c);
-    const auto remaining = restore_process_word(c) - 1;
-    if (remaining) return slide_group(c, task, remaining, entering);
+    auto *slot = presentation_task(c, task.slot);
+    if (!slot) return invalid_presentation(c);
+    const auto *slide = resume_presentation<BonusMessageSlide>(c, task.slot, *slot, 2,
+        [](const PresentationWords &words) -> std::optional<BonusMessageSlide> {
+            if (!words[0] || words[0] > slide_ticks) return std::nullopt;
+            return BonusMessageSlide{words[1], words[0]};
+        });
+    if (!slide || !slide->remaining) return invalid_presentation(c);
+    const auto [side, ticks] = *slide;
+    if (ticks > 1) {
+        revise_presentation(c, task.slot, *slot, BonusMessageSlide{side, ticks - 1});
+        return slide_group(c, task, ticks - 1, entering);
+    }
+    c->r[A12] += 32;
+    revise_presentation(c, task.slot, *slot, BonusMessageSlide{side, 0});
     if (entering) {
         native::hit(hold);
         const auto result = sleep_task(c, message.sleep, 50, message.hold_wake, task.locals);
@@ -89,8 +109,20 @@ int advance_group(gsp_t *c, bool entering)
         if (!remove_foreground_object(c, sprites[i], 1, message.delete_return[i]))
             return finish_task_walk_carryover(c, 1, {0, {}});
     }
-    set_message_flag(c, restore_process_word(c), 0);
+    finish_presentation(c, *slot, 1);
+    set_message_flag(c, side, 0);
     return finish_task_walk_carryover(c, die(c, message.die), {0, {}});
+}
+
+int leave_group(gsp_t *c)
+{
+    const auto task = read_process_task(c);
+    auto *slot = presentation_task(c, task.slot);
+    if (!slot) return invalid_presentation(c);
+    const auto *slide = resume_presentation<BonusMessageSlide>(c, task.slot, *slot, 1,
+        [](const PresentationWords &words) { return std::optional{BonusMessageSlide{words[0], 0}}; });
+    if (!slide || slide->remaining) return invalid_presentation(c);
+    return begin_slide(c, task, *slot, slide->side, false);
 }
 
 struct BonusLabel {
@@ -150,7 +182,7 @@ int start_message(gsp_t *c)
     native::hit(start);
     const bool right_side = (request.a9 & 1) != 0;
     set_message_flag(c, request.a9, 1);
-    save_process_word(c, request.a9);
+    if (!reserve_presentation(c, owner, BonusMessageSlide{request.a9, 0}, 1)) return 1;
     if (!play_task_sound(c, 0x10)) return 1;
     native::hit(right_side ? right : left);
     const auto label = measure_label(c, request.a8, request.a10);
@@ -175,7 +207,7 @@ int start_message(gsp_t *c)
     const auto background = create_foreground_sprite(c, owner, plate, message.create_return[3], 2);
     if (!background) return 1;
     sprites.plate = *background;
-    return slide_group(c, {owner, sprites.saved()}, slide_ticks, true, flags);
+    return begin_slide(c, {owner, sprites.saved()}, *presentation_task(c, owner), request.a9, true, flags);
 }
 } // namespace
 
@@ -202,7 +234,7 @@ bool register_bonus_message(const SymbolLookup &sym, std::string &error)
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("SPECIAL_MESSAGE"), start_message}, {message.wind_process, start_wind}, {message.wind_wake, advance_wind},
         {message.enter_wake, [](gsp_t *c) { return advance_group(c, true); }},
-        {message.hold_wake, [](gsp_t *c) { return slide_group(c, read_process_task(c), slide_ticks, false); }},
+        {message.hold_wake, leave_group},
         {message.exit_wake, [](gsp_t *c) { return advance_group(c, false); }},
     };
     if (!error.empty()) return false;

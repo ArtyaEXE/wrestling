@@ -7,7 +7,7 @@ using namespace screen_bench;
 namespace D = eq::display;
 namespace G = eq::game;
 
-enum class Scene { options, round_end, bonus, hint, hint_timer, awards };
+enum class Scene { options, round_end, bonus, hint, hint_timer, awards, perfect, title_glints, disqual };
 struct Route {
     const char *name;
     Scene scene;
@@ -47,6 +47,9 @@ bool seed(Process &run, const Route &route)
     case Scene::hint: entry = "display_dufus_message"; break;
     case Scene::hint_timer: entry = "dufus_msg_on"; break;
     case Scene::awards: entry = "create_end_rnd_awards"; break;
+    case Scene::perfect: entry = "CREATE_PERFECT"; break;
+    case Scene::title_glints: entry = "SPRINKLE_GLINTS"; break;
+    case Scene::disqual: entry = "CREATE_DISQUAL"; break;
     }
     if (!entry || !run.restore(entry)) return false;
     run.core.poke32(run.sym("ACTIVE"), run.parent);
@@ -78,6 +81,18 @@ bool seed(Process &run, const Route &route)
         run.core.poke32(run.parent + P::PA11, 202);
     } else if (route.scene == Scene::awards) {
         seed_awards(run, route.selection);
+    } else if (route.scene == Scene::perfect) {
+        const auto winner = run.sym("SPRCSTR");
+        run.word(winner + eq::plyr::PLYRNUM, 0);
+        run.word(run.sym("PERFECT_WINS"), route.selection);
+        run.core.poke32(run.parent + P::PA10, winner);
+        run.core.poke32(run.sym("match_time"), 0);
+    } else if (route.scene == Scene::title_glints) {
+        run.core.poke32(run.parent + P::PA8, (102u << 16) | 7u);
+        run.core.poke32(run.parent + P::PA9, 4);
+        run.core.poke32(run.parent + P::PA10, run.sym("WHERE_WRESTLMANIA_SPARKLES"));
+    } else if (route.scene == Scene::disqual) {
+        run.core.poke32(run.sym("match_time"), 0);
     } else {
         run.word(run.sym("PSTATUS"), 3);
         run.word(run.sym("p1winstreak"), 3);
@@ -216,6 +231,10 @@ bool check_standalone_message_motion(bool reference, bool reverse)
         {"right_round_awards_fast", Scene::awards, 1, 36, 315, "AWARD::__blk281.quick_states.wake", 36},
         {"round_no_awards", Scene::awards, 2, 0, 45, "AWARD::__blk281.wait.wake", 6},
         {"rumble_no_awards", Scene::awards, 3, 0, 8, nullptr, 0},
+        {"perfect_copies", Scene::perfect, 0, 0, 330, "LIFEBAR::COPY_OBJ_AND_MOVE_UP2.wake", 8},
+        {"double_perfect_glints", Scene::perfect, 1, 0, 330, "NEXT_SPARKLE", 90},
+        {"title_glints", Scene::title_glints, 0, 0, 235, "NEXT_SPARKLE", 45},
+        {"disqualification_copies", Scene::disqual, 0, 0, 330, "LIFEBAR::COPY_OBJ_AND_MOVE_UP2.wake", 8},
     };
     for (const auto &route : routes) {
         if (check_route(route, reference, reverse)) continue;
@@ -223,6 +242,8 @@ bool check_standalone_message_motion(bool reference, bool reverse)
                      reverse ? " restoring" : "");
         return false;
     }
-    if (reference && reverse) std::puts("Awards, option bars, hints and messages matched frame by frame and resumed snapshots both ways");
+    if (reference && reverse)
+        std::printf("%zu HUD and presentation routes matched frame by frame and resumed snapshots both ways\n",
+                    std::size(routes));
     return true;
 }

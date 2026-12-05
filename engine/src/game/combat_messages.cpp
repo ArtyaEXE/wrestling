@@ -133,7 +133,8 @@ int announce_risk(gsp_t *c)
     if (!taunt) wr_word(c, message.damage_multiple, 2);
     grant_award(c, fighter, G::HIGH_RISK_AWD, AwardScope::round);
     const Announcement plate{message.risk_image, fighter_word(c, fighter, FighterWord::team), 0, regular_depth};
-    save_process_word(c, follow_up);
+    if (!reserve_presentation(c, owner, DelayedMoveName{follow_up}, 1))
+        return finish_task_walk_carryover(c, 1, walk);
     if (!start_child(c, owner, 0, message.risk_voice, plate.saved()))
         return finish_task_walk_carryover(c, 1, walk);
     return finish_task_walk_carryover(c, open_bonus(c, owner, plate, taunt), walk);
@@ -143,13 +144,25 @@ int announce_first_attack(gsp_t *c)
 {
     const auto [owner, request] = read_process_task(c);
     native::hit(first);
-    save_process_word(c, 0);
+    if (!reserve_presentation(c, owner, DelayedMoveName{0}, 1)) return 1;
     return open_bonus(c, owner, {message.first_image, fighter_word(c, request.a10, FighterWord::team), 0, regular_depth}, false);
+}
+
+DelayedMoveName *pending_name(gsp_t *c, uint32_t owner, ProcessSlot &slot)
+{
+    return resume_presentation<DelayedMoveName>(c, owner, slot, 1,
+        [](const PresentationWords &words) -> std::optional<DelayedMoveName> {
+            const auto image = words[0];
+            if (image && image < eq::sys::ROM) return std::nullopt;
+            return DelayedMoveName{image};
+        });
 }
 
 int show_multiplier(gsp_t *c, uint32_t multiple)
 {
     const auto [owner, saved] = read_process_task(c);
+    auto *slot = presentation_task(c, owner);
+    if (!slot || !pending_name(c, owner, *slot)) return invalid_presentation(c);
     const Announcement plate{message.damage_image, saved.a9, multiple, multiplier_depth};
     if (!show_plate(c, owner, plate, false)) return 1;
     return sleep_task(c, message.sleep, announcement_ticks, message.name_wake, plate.saved());
@@ -158,7 +171,12 @@ int show_multiplier(gsp_t *c, uint32_t multiple)
 int show_delayed_name(gsp_t *c)
 {
     const auto [owner, saved] = read_process_task(c);
-    const auto image = restore_process_word(c);
+    auto *slot = presentation_task(c, owner);
+    if (!slot) return invalid_presentation(c);
+    const auto *pending = pending_name(c, owner, *slot);
+    if (!pending) return invalid_presentation(c);
+    const auto image = pending->image;
+    finish_presentation(c, *slot, 1);
     if (image) {
         native::hit(queued_name);
         if (!show_name(c, owner, saved.a9, image)) return 1;

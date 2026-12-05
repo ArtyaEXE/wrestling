@@ -1,5 +1,6 @@
 #pragma once
 #include "game/game.h"
+#include "game/process_pool.h"
 #include <optional>
 
 namespace wwf::game {
@@ -40,7 +41,6 @@ ProcessTask read_process_task(gsp_t *c);
 int sleep_task(gsp_t *c, uint32_t sleeper, uint32_t ticks, uint32_t wake, const ProcessLocals &locals);
 int finish_task_walk_carryover(gsp_t *c, int result, const WalkCarryover &walk);
 void restore_legacy_walk_operands(gsp_t *c, const WalkCarryover &walk);
-struct ProcessSlot;
 ProcessSlot *presentation_task(gsp_t *c, uint32_t owner);
 bool reserve_presentation(gsp_t *c, uint32_t owner, PresentationContinuation pending, unsigned words);
 void revise_presentation(gsp_t *c, uint32_t owner, ProcessSlot &slot, PresentationContinuation pending);
@@ -48,6 +48,19 @@ std::optional<PresentationWords> read_presentation_words(gsp_t *c, uint32_t owne
 void restore_presentation(ProcessSlot &slot, PresentationContinuation pending);
 void finish_presentation(gsp_t *c, ProcessSlot &slot, unsigned words);
 int invalid_presentation(gsp_t *c);
+template<class State, class Decode>
+State *resume_presentation(gsp_t *c, uint32_t owner, ProcessSlot &slot, unsigned count, Decode decode)
+{
+    if (auto *state = slot.presentation_if<State>()) return state;
+    if (slot.presentation) return nullptr;
+    const auto words = read_presentation_words(c, owner, count);
+    if (!words) return nullptr;
+    const auto state = decode(*words);
+    if (!state) return nullptr;
+    restore_presentation(slot, *state);
+    return slot.presentation_if<State>();
+}
+
 void save_process_word(gsp_t *c, uint32_t value);
 uint32_t restore_process_word(gsp_t *c);
 int resume_original_process(gsp_t *c, uint32_t parent, uint32_t following);

@@ -31,8 +31,13 @@ struct HintBoxZoom { uint32_t box, step, scale; };
 struct PowerupSlide { uint32_t side, request, choice, y; };
 struct AwardBarSlide { uint32_t target, velocity; };
 enum class RoundCurtain { closing, opening };
+struct BonusMessageSlide { uint32_t side, remaining; };
+struct DelayedMoveName { uint32_t image; };
+struct PerfectCopy { uint32_t image; };
+struct SparkleTrack { uint32_t point; };
 
-using PresentationContinuation = std::variant<RoundHint, HintBoxZoom, PowerupSlide, AwardBarSlide, RoundCurtain>;
+using PresentationContinuation = std::variant<RoundHint, HintBoxZoom, PowerupSlide, AwardBarSlide, RoundCurtain,
+                                              BonusMessageSlide, DelayedMoveName, PerfectCopy, SparkleTrack>;
 using PresentationWords = std::array<uint32_t, 5>;
 
 enum class WipeCaller {

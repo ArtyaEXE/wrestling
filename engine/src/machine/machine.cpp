@@ -978,6 +978,13 @@ std::pair<game::PresentationWords, unsigned> Machine::legacy_presentation_words(
         return {{slide->y, slide->choice, slide->request, slide->side, symbol("__blk526#wait_die")}, 5};
     if (const auto *bar = std::get_if<game::AwardBarSlide>(&task))
         return {{bar->velocity, bar->target}, 2};
+    if (const auto *bonus = std::get_if<game::BonusMessageSlide>(&task)) {
+        if (bonus->remaining) return {{bonus->remaining, bonus->side}, 2};
+        return {{bonus->side}, 1};
+    }
+    if (const auto *name = std::get_if<game::DelayedMoveName>(&task)) return {{name->image}, 1};
+    if (const auto *copy = std::get_if<game::PerfectCopy>(&task)) return {{copy->image}, 1};
+    if (const auto *sparkle = std::get_if<game::SparkleTrack>(&task)) return {{sparkle->point}, 1};
     const bool opening = std::get<game::RoundCurtain>(task) == game::RoundCurtain::opening;
     return {{symbol(opening ? "LIFEBAR::dont_update_clock.after_open_vert_screen_line"
                             : "LIFEBAR::NO_LOWER.after_close_vert_screen_line")}, 1};

@@ -126,6 +126,18 @@ struct Scene {
     bool names_enabled = true;
 };
 
+std::optional<uint32_t> snapshot_move_name(const std::string &path, uint32_t process)
+{
+    machine::Machine board;
+    std::string error;
+    auto *const previous_ram = gsp_ram;
+    const bool loaded = board.init("../../xlat", error) && board.load_state(path);
+    gsp_ram = previous_ram;
+    if (!loaded) return std::nullopt;
+    const auto stack = gsp_read(&board.cpu, process + M::PSPTR, 32);
+    return gsp_read(&board.cpu, stack, 32);
+}
+
 bool check_scene(const Scene &scene, bool reference, bool reverse)
 {
     screen_bench::Process run;
@@ -154,6 +166,9 @@ bool check_scene(const Scene &scene, bool reference, bool reverse)
     run.core.poke32(run.parent + M::PA9, scene.side);
     run.core.poke32(run.parent + M::PA10, first ? fighter : scene.number);
     run.core.poke32(run.parent + M::PA11, 0);
+    constexpr uint32_t stack_marker = 0x7b616d65;
+    if (checkpoint)
+        run.core.poke32(run.core.peek32(run.parent + M::PSPTR) - 32, stack_marker);
 
     const bool record = reference && !reverse;
     const std::string prefix = std::string("combat_event_") + scene.name;
@@ -167,8 +182,7 @@ bool check_scene(const Scene &scene, bool reference, bool reverse)
             seen_plate |= run.core.peek32(slot + M::PWAKE) == slide;
         const auto wake = run.core.peek32(run.parent + M::PWAKE);
         const auto stack = run.core.peek32(run.parent + M::PSPTR);
-        const std::array<uint64_t, 4> observed{run.core.game_hash(), wake, stack, checkpoint && wake == checkpoint
-            ? run.core.peek32(stack) : 0};
+        const std::array<uint64_t, 3> observed{run.core.game_hash(), wake, stack};
         if (sample(trace, observed, record)) return true;
         std::fprintf(stderr, "%s diverged at frame %u, parent wake %08x\n", scene.name, frame, wake);
         return false;
@@ -179,18 +193,25 @@ bool check_scene(const Scene &scene, bool reference, bool reverse)
         for (unsigned frame = 1; frame <= scene.frames; ++frame) {
             if (!tick(frame)) return false;
             if (!saved && checkpoint && frame >= 4 && run.core.peek32(run.parent + M::PWAKE) == checkpoint) {
+                const auto stack = run.core.peek32(run.parent + M::PSPTR);
+                if (!reference && run.core.peek32(stack) != stack_marker) return false;
                 saved = run.core.save_state(reference ? original : standalone);
                 if (!saved) return false;
             }
         }
         if ((checkpoint && !saved) || seen_plate != scene.draws) return false;
         if (reference || !checkpoint) return true;
+        const auto expected = snapshot_move_name(original, run.parent);
+        if (!expected || expected != snapshot_move_name(standalone, run.parent)) {
+            std::fprintf(stderr, "%s serialized a different follow-up name\n", scene.name);
+            return false;
+        }
     }
     if (!checkpoint) return true;
     if (!run.core.load_state(reverse ? standalone : original)) return false;
     const auto frame = static_cast<unsigned>(run.core.frame_count() - start);
     if (!frame || frame >= scene.frames) return false;
-    trace.seekg(std::streamoff(frame) * 4 * sizeof(uint64_t));
+    trace.seekg(std::streamoff(frame) * 3 * sizeof(uint64_t));
     for (unsigned i = frame + 1; i <= scene.frames; ++i) if (!tick(i)) return false;
     return true;
 }

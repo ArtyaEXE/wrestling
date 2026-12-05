@@ -667,7 +667,7 @@ def emit_field_block(body, direct_tail):
             continue
         if op in ('ST', 'STABS'):
             target = address(src, x) if op == 'ST' else literal
-            lines.append(f'    gsp_st(c, {target}, {field}, {reg(dest)});')
+            lines.append(f'    store_field(c, {target}, {field}, {reg(dest)});')
             continue
         if op in ('CLRC', 'SETC'):
             lines.append(f'    c->c = {int(op == "SETC")};')
@@ -684,7 +684,7 @@ def emit_field_block(body, direct_tail):
         if op in ('LD', 'LDABS', 'MOVI', 'MOVR'):
             if op in ('LD', 'LDABS'):
                 target = address(src, x) if op == 'LD' else literal
-                expr = f'gsp_ld(c, {target}, {field})'
+                expr = f'load_field(c, {target}, {field})'
             else:
                 expr = reg(src) if op == 'MOVR' else literal
             lines.extend((f'    {value} = {expr};', f'    set_result_flags(c, {value});'))

@@ -48,7 +48,7 @@ struct MoveAnimation {
     bool restart;
 };
 struct MoveSound {
-    uint32_t primary, fallback;
+    uint32_t wrestler, slot;
 };
 struct MovePlayback {
     std::optional<uint32_t> mode;
@@ -204,7 +204,6 @@ Probe p_chain("strikes (C++): a JJXM chain"), p_near("strikes (C++): chain: near
     p_lockup("strikes (C++): chain: no entry for his mode (LOCKUP)"), p_prog("strikes (C++): a move"),
     p_face4("strikes (C++): move: facing down (4 anim)"), p_plain("strikes (C++): move: animation without FACE24"),
     p_anim1("strikes (C++): move: change_anim1 (not 1a)"), p_rets("strikes (C++): move: RETS alone"),
-    p_snd_default("strikes (C++): WRSND: the default sound"), p_snd_none("strikes (C++): WRSND: no sound"),
     p_setmode("strikes (C++): move: SETMODE"), p_jcc("strikes (C++): move: a test jumps"),
     p_call("strikes (C++): move: calls a routine"), p_jump("strikes (C++): move: jumps away"),
     p_other("strikes (C++): other code (original)"), p_call_fallback("strikes: machine call fallback"),
@@ -327,19 +326,7 @@ bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_he
 
 bool play_move_cue(gsp_t *c, MoveSound sound, LeapHeight &leap_height)
 {
-    auto value = gsp_ld(c, sound.primary, 0);
-    nz(c, value);
-    if (c->n) {
-        hit(p_snd_default);
-        value = gsp_ld(c, sound.fallback, 0);
-        nz(c, value);
-        if (c->z) {
-            hit(p_snd_none);
-            c->r[A0] = value;
-            return true;
-        }
-    }
-    return call_table_sound(c, value, &leap_height);
+    return play_move_sound(c, sound.wrestler, sound.slot, &leap_height);
 }
 
 bool play_move(gsp_t *c, const MovePlayback &move)

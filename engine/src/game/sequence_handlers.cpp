@@ -19,7 +19,6 @@ namespace P = eq::plyr;
 namespace S = eq::sound_h;
 
 struct {
-    uint32_t master, defaults;
     uint32_t prcslp, sucide, no_debris, reduce_bog, frqdeldie, delobjdie, shocking;
     uint32_t body_smoke, smokepuff, hand_sparks, one_spark, smoke_lists, x_tbl, y_tbl, smoke_image, spark_image,
         spark_list;
@@ -32,48 +31,31 @@ struct {
 
 native::Probe p_attached("impact_sound: the one held yells"), p_none("impact_sound: nobody held");
 
-// WRSNDXI who,snd: the wrestler `who`'s own sound for move `snd`, else the default one (none if 0). PUSH a0,a1 (two
-// registers: field 1, PULL sets the flags).
-bool wrsndx(gsp_t *c, int who, uint32_t snd)
-{
-    auto &r = c->r;
-    save_register(c, r[A0]);
-    save_register(c, r[A1]);
-    r[A1] = rd_word(c, r[who] + P::WRESTLERNUM);
-    r[A14] = S::LAST_MOVE + 1;
-    r[A1] = gsp_add(c, gsp_add(c, gsp_sll(c, r[A1] * r[A14], 4), snd * 16, 0), a.master, 0);
-    set_result_flags(c, r[A0] = rd_word(c, r[A1]));
-    bool ok = true;
-    if (!c->z) {
-        if (c->n) {
-            r[A1] = a.defaults + snd * 16;
-            set_result_flags(c, r[A0] = rd_word(c, r[A1]));
-        }
-        if (!c->z) ok = call_cpp<play_table_sound>(c);
-    }
-    r[A1] = restore_register(c);
-    r[A0] = restore_register(c);
-    return ok;
-}
-
 // impact_sound (HRTSEQ4, RZRSEQ3; YOKSEQ3's with his head butt first): the one he holds yells and lands.
 template <bool HeadButt>
 bool impact_sound(gsp_t *c)
 {
     auto &r = c->r;
     if constexpr (HeadButt)
-        if (!wrsndx(c, A13, S::HDBUTT_L1) || !wrsndx(c, A13, S::HDBUTT_L2)) return false;
-    set_result_flags(c, r[A0] = rd_long(c, r[A13] + P::ATTACH_PROC));
+        if (!play_fighter_move_sound(c, r[A13], S::HDBUTT_L1) || !play_fighter_move_sound(c, r[A13], S::HDBUTT_L2)) return false;
+    const auto held = rd_long(c, r[A13] + P::ATTACH_PROC);
+    set_result_flags(c, r[A0] = held);
     if (c->z) {
         native::hit(p_none);
         return true;
     }
     native::hit(p_attached);
-    return wrsndx(c, A0, S::RUGSLAM_YELL) && wrsndx(c, A0, S::RUGSLAM_IMPACT);
+    return play_fighter_move_sound(c, held, S::RUGSLAM_YELL) &&
+           play_fighter_move_sound(c, held, S::RUGSLAM_IMPACT);
 }
 
 // SHNSEQ2::DO_GRUNT: the grab and fling grunts of Shawn.
-bool grunt(gsp_t *c) { return wrsndx(c, A13, S::GRABFLING_T1) && wrsndx(c, A13, S::GRABFLING_T2); }
+bool grunt(gsp_t *c)
+{
+    const auto fighter = c->r[A13];
+    return play_fighter_move_sound(c, fighter, S::GRABFLING_T1) &&
+           play_fighter_move_sound(c, fighter, S::GRABFLING_T2);
+}
 
 // ---- DNKSEQ3: the smoke and sparks of Doink ----
 
@@ -501,8 +483,6 @@ void bind_sequence_callbacks(const Symbols &s)
     bind_sound_effects(s);
     bind_palette_allocation(s);
     bind_quick_object_animation(s);
-    a.master = s("MASTER_SOUND_TABLE");
-    a.defaults = s("DEFAULT_SOUND_TABLE");
     a.prcslp = s("PRCSLP");
     a.sucide = s("SUCIDE");
     a.no_debris = s("no_debris");

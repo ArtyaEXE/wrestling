@@ -123,6 +123,7 @@ int check_resolution()
     machine::Machine original, candidate;
     std::string error;
     if (!original.init("../../xlat", error) || !candidate.init("../../xlat", error)) return 2;
+    if (!sound_bench::erase_move_sound_tables(candidate)) return 2;
     auto sym = [&](const char *name){ return original.symbol(name); };
     gsp_native_clear();
     const auto table = sym("__blk256#hit_table");

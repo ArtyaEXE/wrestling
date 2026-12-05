@@ -1,8 +1,10 @@
 #include "../machine_compare.h"
 #include "../sound_writes.h"
+#include "game/move_sound_data.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
 #include <array>
+#include <cstring>
 #include <vector>
 
 namespace {
@@ -26,6 +28,49 @@ int diagnostic(gsp_t *c)
     // BADTRAP saved two registers and called ERRORLOG after the trap stacked the interrupted PC and status.
     observed->errors.push_back({c->r[A1], c->r[A2], c->r[SP], rd_long(c, c->r[SP] + 128)});
     return 0;
+}
+
+int check_move_sound_data(machine::Machine &reference, machine::Machine &candidate)
+{
+    auto &c = reference.cpu;
+    const auto defaults = reference.symbol("DEFAULT_SOUND_TABLE"), master = reference.symbol("MASTER_SOUND_TABLE");
+    const auto end = reference.symbol("table_sound");
+    constexpr auto stride = sound_data::kMoveSlots * 16;
+    if (!defaults || master - defaults != stride || end - master != sound_data::kWrestlerRows * stride) return 2;
+    for (unsigned slot = 0; slot < sound_data::kMoveSlots; ++slot) {
+        if (sound_data::default_sound(slot) != gsp_rd(&c, defaults + slot * 16, 16)) {
+            std::fprintf(stderr, "default move sound differs at slot %u\n", slot);
+            return 1;
+        }
+        for (unsigned wrestler = 0; wrestler < sound_data::kWrestlerRows; ++wrestler) {
+            if (sound_data::move_sound(wrestler, slot) != gsp_rd(&c, master + wrestler * stride + slot * 16, 16)) {
+                std::fprintf(stderr, "wrestler move sound differs at fighter %u slot %u\n", wrestler, slot);
+                return 1;
+            }
+        }
+    }
+    const auto lists = reference.symbol("__blk205#random_sound_tables");
+    const auto first_list = reference.symbol("__blk205#doink_hdbutt_l");
+    if (!lists || first_list - lists != 32 * sound_data::kRandomVariants.size()) return 2;
+    unsigned variants = 0;
+    for (unsigned index = 0; index < sound_data::kRandomVariants.size(); ++index) {
+        const auto *group = sound_data::random_variants(index);
+        const auto address = gsp_rd(&c, lists + 32 * index, 32);
+        if (!group || group->count != 1 + gsp_rd(&c, address, 16)) {
+            std::fprintf(stderr, "random sound group %u has a different count\n", index);
+            return 1;
+        }
+        for (unsigned choice = 0; choice < group->count; ++choice) {
+            if (group->ids[choice] != gsp_rd(&c, address + 16 * (choice + 1), 16)) {
+                std::fprintf(stderr, "random sound group %u differs at choice %u\n", index, choice);
+                return 1;
+            }
+            ++variants;
+        }
+    }
+    std::printf("%u move sound entries and %u choices across %zu random sound groups match the original\n",
+                sound_data::kMoveSlots * (1 + sound_data::kWrestlerRows), variants, sound_data::kRandomVariants.size());
+    return sound_bench::erase_move_sound_tables(candidate) ? 0 : 2;
 }
 
 int check_bell_start(machine::Machine &ref, machine::Machine &port)
@@ -83,6 +128,7 @@ int check_allocation()
     machine::Machine a, b;
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    if (const int result = check_move_sound_data(a, b)) return result;
     const auto table = a.symbol("triple_sndtab"), limit = (a.symbol("triple_end") - table) / 32;
     const auto first_list = a.symbol("__blk205#doink_hdbutt_l"), lists = a.symbol("__blk205#random_sound_tables");
     if (!first_list || !lists || first_list <= lists) return 2;
@@ -92,7 +138,7 @@ int check_allocation()
     }
     if (!playable) return 2;
     const uint32_t priority = gsp_rd(&a.cpu, table + 32 * playable, 16) >> 8;
-    unsigned cases = 0, writes = 0, diagnostics = 0;
+    unsigned cases = 0, writes = 0, diagnostics = 0, sound_stack_checks = 0;
     auto compare = [&](const char *name, uint32_t id, unsigned mode, const Priorities &priorities, unsigned seed,
                        bool hook = true) {
         Events events[2];
@@ -104,7 +150,13 @@ int check_allocation()
             for (unsigned i = 0; i < 32; ++i) c.r[i] = 0xb9402000u + 31 * i;
             c.r[SP] = eq::sys::STCKST; c.r[A0] = id; c.r[A3] = mode & 4 ? 0x211 : 0x210;
             c.r[A10] = sym("SPRCSTR");
-            wr_word(&c, c.r[A10] + eq::plyr::WRESTLERNUM, seed & 7);
+            wr_word(&c, c.r[A10] + eq::plyr::WRESTLERNUM, seed % sound_data::kWrestlerRows);
+            const bool check_sound_stack = m == &b && std::strcmp(name, "wrtable_sound") == 0;
+            const auto first_saved = eq::sys::STCKST - 32 - c.fs[1];
+            if (check_sound_stack) {
+                gsp_wr(&c, first_saved, c.fs[1], 0x4291);
+                gsp_wr(&c, first_saved - c.fs[1], c.fs[1], 0x4273);
+            }
             m->hcount_seed = seed * 29 + 1;
             wr_long(&c, sym("RAND"), seed * 0x986432u + 37);
             wr_word(&c, sym("SOUNDSUP"), mode & 2 ? 0x8000 : 0);
@@ -122,6 +174,13 @@ int check_allocation()
             const auto traps = c.traps, dispatches = c.sync_dispatches;
             if (!call(&c, entry)) return m == &a ? 2 : 1;
             if (m == &b && !gsp_native_find(entry)->calls) return 2;
+            if (check_sound_stack) {
+                if (gsp_rd(&c, first_saved, c.fs[1]) != 0x4291 || gsp_rd(&c, first_saved - c.fs[1], c.fs[1]) != 0x4273) {
+                    std::fprintf(stderr, "wrestler sound wrote a saved register slot, mode %u fighter %u sound %u\n", mode, seed, id);
+                    return 1;
+                }
+                ++sound_stack_checks;
+            }
             if (!hook) {
                 if (c.traps != traps + bool(mode & 4) || (m == &b && c.sync_dispatches != dispatches + 1)) return 1;
                 // In the muted reference path the trap can leave its frame in the unused sound slots.
@@ -178,8 +237,8 @@ int check_allocation()
         for (unsigned seed = 0; seed < 8; ++seed)
             if (int rc = compare("table_sound", 0x1000 + list, 1, {}, seed)) return rc;
     const auto moves = (a.symbol("MASTER_SOUND_TABLE") - a.symbol("DEFAULT_SOUND_TABLE")) / 16;
-    for (unsigned fighter = 0; fighter < 8; ++fighter) for (unsigned move = 0; move < moves; ++move)
-        for (unsigned mode : {1u, 17u})
+    for (unsigned fighter = 0; fighter < sound_data::kWrestlerRows; ++fighter) for (unsigned move = 0; move < moves; ++move)
+        for (unsigned mode : {0u, 1u, 16u, 17u})
             if (int rc = compare("wrtable_sound", move | (mode & 16 ? 0x8000u : 0), mode, {}, fighter)) return rc;
     for (auto name : {"table_sound", "BLOCK_WOOSH"})
         for (unsigned mode = 0; mode < 8; ++mode)
@@ -187,5 +246,6 @@ int check_allocation()
     for (unsigned mode = 0; mode < 8; ++mode)
         if (int rc = compare("triple_sound", playable, mode, {}, 0, false)) return rc;
     std::printf("%u effect calls, %u sound board writes and %u diagnostic traps matched\n", cases, writes, diagnostics);
-    return writes && diagnostics ? check_bell_start(a, b) : 2;
+    std::printf("%u wrestler sound calls left both saved register slots intact\n", sound_stack_checks);
+    return writes && diagnostics && sound_stack_checks ? check_bell_start(a, b) : 2;
 }

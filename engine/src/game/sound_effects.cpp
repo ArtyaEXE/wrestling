@@ -2,6 +2,7 @@
 #include "game/sound_effects.h"
 #include "game/animation_motion.h"
 #include "game/lockup.h"
+#include "game/move_sound_data.h"
 #include "game/sound_port.h"
 #include "xlat/eq.h"
 #include <algorithm>
@@ -11,7 +12,7 @@ namespace wwf::game {
 namespace {
 struct Track { uint32_t priority, duration, sound, entry; };
 struct {
-    uint32_t suppressed, table, end, random_tables, defaults, wrestlers, after_trap;
+    uint32_t suppressed, table, end, defaults, wrestlers, after_trap;
     std::array<Track, 4> tracks;
     LockupHandlers lockup;
 } effects;
@@ -156,19 +157,35 @@ bool play_effect(gsp_t *c, uint32_t diagnostic, LeapHeight *leap_height = nullpt
     return true;
 }
 
+uint32_t sound_field(gsp_t *c, uint16_t value)
+{
+    return c->fe[0] ? gsp_sext(value, c->fs[0]) : gsp_zext(value, c->fs[0]);
+}
+
+struct MoveSoundSelection {
+    uint32_t id;
+    bool used_default;
+};
+
+MoveSoundSelection select_move_sound(gsp_t *c, uint32_t wrestler, uint32_t slot)
+{
+    const auto id = sound_field(c, sound_data::move_sound(wrestler, slot));
+    if (static_cast<int32_t>(id) < 0) return {sound_field(c, sound_data::default_sound(slot)), true};
+    return {id, false};
+}
+
 uint32_t resolve_table_sound(gsp_t *c, uint32_t sound)
 {
-    if (!(sound & 0x1000u)) return sound;
+    if (!(sound & sound_data::kRandomFlag)) return sound;
+    const auto *options = sound_data::random_variants(sound ^ sound_data::kRandomFlag);
+    if (!options) return 0;
     native::hit(random_table);
     const auto width = c->fs[1];
-    const auto saved = c->fe[1] ? gsp_sext(c->r[A2], width) : gsp_zext(c->r[A2], width);
-    const auto row = effects.random_tables + (sound ^ 0x1000u) * 32;
-    const auto list = gsp_ld(c, row, 1);
-    const auto entries = list + c->fs[0];
-    const auto index = draw_zero_to(c, rd_word(c, list), width + 32);
+    const auto saved = saved_register_value(c, c->r[A2]);
+    const auto index = draw_zero_to(c, options->count - 1, width + 32);
     c->r[A2] = saved;
     set_result_flags(c, saved);
-    return rd_word(c, entries + index * 16);
+    return sound_field(c, options->ids[index]);
 }
 
 bool play_table_effect(gsp_t *c, uint32_t sound, LeapHeight *leap_height)
@@ -242,45 +259,71 @@ bool call_table_sound(gsp_t *c, uint32_t sound, LeapHeight *leap_height)
 }
 
 // WRSND resolves a fixed wrestler and sound. A zero in the fallback row suppresses the call.
-bool play_move_sound(gsp_t *c, uint32_t wrestler, uint32_t sound)
+bool play_move_sound(gsp_t *c, uint32_t wrestler, uint32_t sound, LeapHeight *leap_height)
 {
-    const auto row = effects.wrestlers + wrestler * 16 * (eq::sound_h::LAST_MOVE + 1);
-    auto value = rd_word(c, row + sound * 16);
-    set_result_flags(c, value);
-    if (c->n) {
+    const auto [id, used_default] = select_move_sound(c, wrestler, sound);
+    set_result_flags(c, id);
+    if (used_default) {
         native::hit(p_snd_default);
-        value = rd_word(c, effects.defaults + sound * 16);
-        set_result_flags(c, value);
-        if (value == 0) {
+        if (!id) {
             native::hit(p_snd_none);
-            c->r[A0] = value;
+            c->r[A0] = id;
             return true;
         }
     }
-    return call_table_sound(c, value);
+    return call_table_sound(c, id, leap_height);
+}
+
+// WRSNDXI preserves A0/A1 and leaves the selected sound's address projection for playback.
+bool play_fighter_move_sound(gsp_t *c, uint32_t fighter, uint32_t sound)
+{
+    auto &r = c->r;
+    const auto a0 = saved_register_value(c, r[A0]), a1 = saved_register_value(c, r[A1]);
+    const auto wrestler = rd_word(c, fighter + eq::plyr::WRESTLERNUM);
+    const auto [id, used_default] = select_move_sound(c, wrestler, sound);
+    r[A14] = sound_data::kMoveSlots;
+    r[A1] = gsp_add(c, (wrestler * sound_data::kMoveSlots + sound) * 16, effects.wrestlers, 0);
+    if (used_default) r[A1] = effects.defaults + sound * 16;
+    bool ok = true;
+    if (id) {
+        const auto saved_bits = 2 * c->fs[1];
+        r[SP] -= saved_bits;
+        set_result_flags(c, id);
+        ok = call_table_sound(c, id);
+        r[SP] += saved_bits;
+    }
+    r[A1] = a1;
+    r[A0] = a0;
+    set_result_flags(c, a0);
+    return ok;
 }
 
 bool play_wrestler_sound(gsp_t *c)
 {
     auto &r = c->r;
-    save_register(c, r[A1]);
-    save_register(c, r[A4]);
-    const auto offset = (r[A0] & 0x7fffu) * 16;
+    const auto a1 = saved_register_value(c, r[A1]), a4 = saved_register_value(c, r[A4]);
+    const auto slot = r[A0] & 0x7fffu;
+    const auto offset = slot * 16;
     const auto wrestler = rd_word(c, r[A10] + eq::plyr::WRESTLERNUM);
     r[A2] = effects.wrestlers - effects.defaults;
-    const auto row = gsp_add(c, wrestler * gsp_zext(r[A2], c->fs[1]) + offset, effects.wrestlers, 0);
-    r[A0] = rd_word(c, row);
-    if (static_cast<int32_t>(r[A0]) < 0) {
+    gsp_add(c, wrestler * gsp_zext(r[A2], c->fs[1]) + offset, effects.wrestlers, 0);
+    const auto [id, used_default] = select_move_sound(c, wrestler, slot);
+    if (used_default) {
         native::hit(default_effect);
-        r[A0] = rd_word(c, gsp_add(c, effects.defaults, offset, 0));
+        gsp_add(c, effects.defaults, offset, 0);
     }
-    r[A1] = r[A0];
-    set_result_flags(c, r[A0]);
-    if (r[A0]) {
+    r[A1] = r[A0] = id;
+    set_result_flags(c, id);
+    if (id) {
+        const auto saved_bits = 2 * c->fs[1];
+        r[SP] -= saved_bits;
+        // The original WRTable entry takes the direct effect path, even for a random-table ID.
         if (!call_cpp<play_sound_effect>(c)) return false;
+        r[SP] += saved_bits;
     } else native::hit(no_effect);
-    r[A4] = restore_register(c);
-    r[A1] = restore_register(c);
+    r[A4] = a4;
+    r[A1] = a1;
+    set_result_flags(c, a1);
     return true;
 }
 
@@ -301,7 +344,7 @@ void bind_sound_effects(const Symbols &s)
 {
     bind_sound_port(s);
     bind_random(s);
-    effects = {s("SOUNDSUP"), s("triple_sndtab"), s("triple_end"), s("__blk205#random_sound_tables"),
+    effects = {s("SOUNDSUP"), s("triple_sndtab"), s("triple_end"),
                s("DEFAULT_SOUND_TABLE"), s("MASTER_SOUND_TABLE"), s("__blk261#okx"),
                {{{s("chan1pri"), s("chan1dur"), s("chan1snd"), s("tsnd1")},
                  {s("chan2pri"), s("chan2dur"), s("chan2snd"), s("tsnd2")},

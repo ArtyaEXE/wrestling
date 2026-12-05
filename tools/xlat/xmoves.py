@@ -11,7 +11,7 @@ handler of a button table (#action_table), and what they lead to (targets, and t
     with change_anim1a / change_anim1, WRSND, SETMODE - calls, conditional jumps, and the plain register work of
     the moves' tests (loads of fields, compares, bit tests, masks, shifts). A move with anything else stays the
     original's.
-The values are the assembler's: modes, distances, fields, animation and sound table addresses, jump targets.
+The values are the assembler's: modes, distances, fields, animation addresses, sound slots and jump targets.
 """
 import os
 import re
@@ -104,7 +104,7 @@ def chain(code, i, sym):
 
 
 def wrsnd(code, i, sym):
-    """One WRSND sound at instruction i: (master entry, default entry), or None."""
+    """One WRSND sound at instruction i: (wrestler number, sound slot), or None."""
     if not (code.is_(i, 'movi') and code.at(i)[1][1] == 'a0' and code.is_(i + 1, 'move', '*a0', 'a0', 'w') and
             code.is_(i + 2, 'jrnn') and code.is_(i + 3, 'movi') and code.at(i + 3)[1][1] == 'a0' and
             code.is_(i + 4, 'move', '*a0', 'a0', 'w') and code.is_(i + 5, 'jrz') and code.is_(i + 6, 'calla') and
@@ -112,7 +112,14 @@ def wrsnd(code, i, sym):
         return None
     if code.target(i + 2) != code.addr(i + 6) or code.target(i + 5) != code.addr(i + 7):
         return None
-    return code.value(i, code.at(i)[2][0]), code.value(i + 3, code.at(i + 3)[2][0])
+    primary = code.value(i, code.at(i)[2][0])
+    fallback = code.value(i + 3, code.at(i + 3)[2][0])
+    master, defaults = sym['MASTER_SOUND_TABLE'], sym['DEFAULT_SOUND_TABLE']
+    row_width = master - defaults
+    wrestler, offset = divmod(primary - master, row_width)
+    if (not master <= primary < sym['table_sound'] or offset % 16 or fallback != defaults + offset):
+        raise ValueError(f'WRSND at {code.addr(i):08X}: mismatched table slots {primary:08X}/{fallback:08X}')
+    return wrestler, offset // 16
 
 
 def setmode(code, i):
@@ -371,7 +378,8 @@ SHARED_ACTIONS = {
 def move_symbols(asm):
     sym = {}
     for mod in asm.modules:
-        for n in ('get_opp_plyrmode', 'table_sound', 'change_anim1', 'round_award', 'DO_REVERSAL',
+        for n in ('get_opp_plyrmode', 'table_sound', 'MASTER_SOUND_TABLE', 'DEFAULT_SOUND_TABLE',
+                  'change_anim1', 'round_award', 'DO_REVERSAL',
                   'DO_REVERSAL_MESS', 'hit_puppet_even_if_dead', 'get_health', *SHARED_ACTIONS):
             if n in mod.labels and n not in sym and mod.labels[n].sect == '.text':
                 sym[n] = mod.label_value(n)
@@ -854,7 +862,7 @@ def emit_move_effect(step, call_targets):
         restart = 'true' if field else 'false'
         return [f'    if (!start_move_animation(c, {{{first}, {second}, {restart}}}, leap_height)) return End::Stopped;']
     if op == 'SOUND':
-        return [f'    if (!play_move_cue(c, {{{first}, {second}}}, leap_height)) {{',
+        return [f'    if (!play_move_cue(c, {{{x}, {y}}}, leap_height)) {{',
                 '        publish_leap_height(c, leap_height);', '        return End::Stopped;', '    }']
     if op == 'SETMODE':
         return [f'    set_move_mode(c, {first});']
@@ -1012,7 +1020,7 @@ def header(asm, native_fields=None, native_flows=None):
                 if key not in playback_indices:
                     playback_indices[key] = len(playbacks)
                     playbacks.append(f'{{{mode_value}, {animation_value}, {len(cues)}, {before_animation}, {len(sounds)}}}')
-                    cues.extend(f'{{0x{sound:08X}u, 0x{fallback:08X}u}}' for sound, fallback in sounds)
+                    cues.extend(f'{{{wrestler}, {slot}}}' for wrestler, slot in sounds)
                 progs.append(f'{{0x{a:08X}u, {f[1]}, {str(a in public).lower()}, {playback_indices[key]}}}')
                 continue
             if a in field_rules:

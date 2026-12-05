@@ -32,6 +32,12 @@ if(MSVC AND CMAKE_GENERATOR STREQUAL "Ninja" AND CMAKE_EXPORT_COMPILE_COMMANDS)
   add_custom_target(check_player_without_machine
     COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/../tools/player_linkage.py" "${CMAKE_BINARY_DIR}" --require-no-machine
     DEPENDS wwf_engine wwf_game VERBATIM)
+  # The standalone player against the reference: the same scenarios, the same game state every frame
+  # (tools/game_check.py). The port's own start only; the arcade cold boot is not in the player yet.
+  add_custom_target(check_game_player
+    COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/../tools/game_check.py" --build "${CMAKE_BINARY_DIR}"
+            --reference $<TARGET_FILE:wwf_engine> --player $<TARGET_FILE:wwf_game>
+    DEPENDS wwf_engine wwf_game VERBATIM)
   add_custom_target(check_selection_boundary
     COMMAND ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/../tools/autonomy/batch.py" "${CMAKE_BINARY_DIR}"
             --source engine/src/game/selection_wait.cpp --forbid-stack-registers

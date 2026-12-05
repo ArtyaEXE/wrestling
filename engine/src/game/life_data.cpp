@@ -34,7 +34,7 @@ namespace G = eq::game;
 uint32_t word(gsp_t *c, uint32_t address) { return gsp_rd(c, address, 16); }
 int32_t signed_word(gsp_t *c, uint32_t address) { return static_cast<int16_t>(word(c, address)); }
 
-uint32_t fighter_at(gsp_t *c, unsigned slot) { return rd_long(c, life.roster + 32 * slot); }
+uint32_t fighter_at(gsp_t *c, unsigned slot) { return wrestler_at_slot(c, life.roster + 32 * slot); }
 uint32_t player_number(gsp_t *c, uint32_t fighter) { return word(c, fighter + P::PLYRNUM); }
 uint32_t side_of(gsp_t *c, uint32_t fighter) { return word(c, fighter + P::PLYR_SIDE); }
 bool is_dead(gsp_t *c, uint32_t fighter) { return word(c, fighter + P::PLYRMODE) == P::MODE_DEAD; }

@@ -112,7 +112,7 @@ void update_positions(gsp_t *c)
 // Which way the closest opponent is (NEW_FACING_DIR). The opponent's process stays in A10.
 void update_newfacing(gsp_t *c)
 {
-    const uint32_t opp = rd_long(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM));
+    const uint32_t opp = wrestler_at_slot(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM));
     c->r[A10] = opp;
     const auto ahead = [&](uint32_t f) { return s32(rd_long(c, opp + f)) > s32(field_long(c, f)); };
     const uint32_t z = ahead(P::OBJ_ZPOS) ? G::MOVE_DOWN : G::MOVE_UP;
@@ -288,7 +288,7 @@ void calc_closest(gsp_t *c)
         return static_cast<uint32_t>(d < 0 ? -d : d);
     };
     for (uint32_t i = 0; i < G::NUM_WRES; i++) {
-        const uint32_t w = a10 = rd_long(c, A.process_ptrs + 32 * i);
+        const uint32_t w = a10 = wrestler_at_slot(c, A.process_ptrs + 32 * i);
         set_result_flags(c,w);
         if (!w || !gsp_sub(c,w,c->r[A13],0)) continue;
         a7 = field(c, P::PLYR_SIDE);
@@ -309,7 +309,7 @@ void calc_closest(gsp_t *c)
         biased += a8 << 1;
         // running: skip one behind us while the current target is ahead of us and in the ring
         if (!gsp_sub(c,field(c,P::PLYRMODE),P::MODE_RUNNING,0) && pick != kNone) {
-            const uint32_t target = rd_long(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM));
+            const uint32_t target = wrestler_at_slot(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM));
             if (is_behind(c, w) && !is_behind(c, target) && rd_word(c, target + P::INRING) == 0) {
                 a14 = 0;
                 gsp_add(c,32*field(c,P::CLOSEST_NUM),A.process_ptrs,0);
@@ -350,7 +350,7 @@ void calc_closest(gsp_t *c)
 // Every fourth tick (each wrestler on its own), or at once when the current target is dead.
 void calc_closest2(gsp_t *c)
 {
-    c->r[A14] = rd_word(c, rd_long(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM)) + P::PLYRMODE);
+    c->r[A14] = rd_word(c, wrestler_at_slot(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM)) + P::PLYRMODE);
     if (c->r[A14] != P::MODE_DEAD) {
         c->r[A0] = field(c, P::PLYRNUM) & 3;
         c->r[A1] = rd_word(c, A.pcnt) & 3;
@@ -428,7 +428,7 @@ void keep_onscreen(gsp_t *c)
     const int32_t left = s32(middle - kHalfWidth), right = s32(middle + kHalfWidth);
     c->r[A0] = static_cast<uint32_t>(left);
     c->r[A1] = static_cast<uint32_t>(right);
-    const uint32_t players[2] = {c->r[A10] = rd_long(c, A.process_ptrs), c->r[A11] = rd_long(c, A.process_ptrs + 32)};
+    const uint32_t players[2] = {c->r[A10] = wrestler_at_slot(c, A.process_ptrs), c->r[A11] = wrestler_at_slot(c, A.process_ptrs + 32)};
     if ((c->r[A14] = rd_word(c, OS.allow_offscrn)) != 0) {
         wr_word(c, OS.allow_offscrn, --c->r[A14]);
         if (c->r[A14] != 0) return;

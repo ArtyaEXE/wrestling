@@ -55,7 +55,7 @@ Targets rumble_targets(gsp_t *c)
     uint32_t live[4];
     unsigned count = 0;
     for (unsigned slot = 0; slot < 4; ++slot) {
-        const uint32_t w = rd_long(c, A.processes + slot * 32);
+        const uint32_t w = wrestler_at_slot(c, A.processes + slot * 32);
         if (rd_word(c, w + P::PLYRMODE) != P::MODE_DEAD && !rd_word(c, w + P::I_WILL_DIE))
             live[count++] = rd_word(c, w + P::PLYRNUM);
     }
@@ -85,14 +85,14 @@ Targets targets(gsp_t *c)
     if (!players) {
         hit(p_attract);
         for (uint32_t i = 0; i < kSlots; ++i) {
-            const uint32_t w = rd_long(c, A.processes + i * 32);
+            const uint32_t w = wrestler_at_slot(c, A.processes + i * 32);
             if (w && rd_word(c, w + P::PLYRMODE) != P::MODE_DEAD)
                 return {rd_word(c, w + P::PLYRNUM), rd_word(c, w + P::CLOSEST_NUM)};
         }
         hit(p_empty);
         return {2, 3};
     }
-    const uint32_t human = rd_long(c, A.processes + (players - 1) * 32);
+    const uint32_t human = wrestler_at_slot(c, A.processes + (players - 1) * 32);
     const uint32_t number = rd_word(c, human + P::PLYRNUM);
     if (rd_word(c, A.opponents) == 1) {
         hit(p_duel);
@@ -103,7 +103,7 @@ Targets targets(gsp_t *c)
     unsigned count = 0;
     Position sum{};
     for (uint32_t i = 2; i < kSlots; ++i) {
-        const uint32_t w = rd_long(c, A.processes + i * 32);
+        const uint32_t w = wrestler_at_slot(c, A.processes + i * 32);
         if (!w) break;
         if (rd_word(c, w + P::PLYRMODE) == P::MODE_DEAD || rd_word(c, w + P::PLYR_SIDE) == team ||
             rd_word(c, w + P::INRING) != ring) continue;
@@ -151,7 +151,7 @@ void follow_y(gsp_t *c, uint32_t target)
 {
     const uint32_t left = rd_long(c, A.left);  // after the horizontal update
     for (uint32_t i = 0; i < kSlots; ++i) {
-        const uint32_t w = rd_long(c, A.processes + i * 32);
+        const uint32_t w = wrestler_at_slot(c, A.processes + i * 32);
         if (!w || !(rd_word(c, w + P::STATUS_FLAGS) & P::M_SCROLL_CTRL)) continue;
         hit(p_ctrl);
         const int32_t x = static_cast<int32_t>(rd_long(c, w + P::OBJ_XPOS));

@@ -49,7 +49,7 @@ void ck_teammate_pin(gsp_t *c)
     r[A2] = load(c, r[A13] + P::PLYR_SIDE);
     bool found = false;
     for (r[A0] = G::NUM_WRES; r[A0] != 0; r[A0]--) {
-        r[A3] = load(c, r[A1], 1);
+        r[A3] = observe_wrestler_at_slot(c, r[A1]);
         r[A1] += 32;
         if (!r[A3]) continue;
         if (gsp_sub(c, r[A13], r[A3], 0), c->z) continue;
@@ -84,7 +84,7 @@ void raisearm_check(gsp_t *c)
     r[A4] = 0;
     c->z = 1;
     for (r[A1] = G::NUM_WRES; r[A1] != 0; r[A1]--) {
-        r[A3] = load(c, r[A2], 1);
+        r[A3] = observe_wrestler_at_slot(c, r[A2]);
         r[A2] += 32;
         if (!r[A3]) continue;
         r[A14] = load(c, r[A3] + P::PLYR_SIDE);
@@ -126,7 +126,7 @@ bool try_queue_pin(gsp_t *c, uint32_t fighter)
     r[A0] = A.process_ptrs;
     r[A3] = load(c, fighter + P::PLYR_SIDE);
     for (r[A1] = G::NUM_WRES; r[A1] != 0; r[A1]--) {
-        r[A2] = load(c, r[A0], 1);
+        r[A2] = observe_wrestler_at_slot(c, r[A0]);
         r[A0] += 32;
         if (!r[A2]) continue;
         r[A14] = load(c, r[A2] + P::PLYR_SIDE);

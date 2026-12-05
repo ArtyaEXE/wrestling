@@ -28,9 +28,9 @@ int remove_warning(gsp_t *c)
 int check_wrestlers(gsp_t *c)
 {
     auto &r = c->r;
-    r[A0] = gsp_ld(c, warning.roster + r[A10] * 32, 1);
+    r[A0] = load_wrestler_at_slot(c, warning.roster + r[A10] * 32);
     const auto closest = rd_word(c, r[A0] + P::CLOSEST_NUM);
-    const auto opponent = gsp_ld(c, warning.roster + closest * 32, 1);
+    const auto opponent = load_wrestler_at_slot(c, warning.roster + closest * 32);
     r[A14] = rd_word(c, opponent + P::PLYRMODE);
     if (gsp_sub(c, r[A14], P::MODE_DEAD, 0)) {
         r[A0] = rd_word(c, r[A0] + P::PLYRMODE);
@@ -60,7 +60,7 @@ bool drone_has_teammate(gsp_t *c)
     r[A4] = rd_word(c, r[A0] + P::PLYR_SIDE);
     r[A1] = warning.roster + 2*32;
     for (r[A2] = eq::game::NUM_WRES-2; r[A2]; --r[A2]) {
-        r[A3] = gsp_ld(c,r[A1],1);
+        r[A3] = load_wrestler_at_slot(c, r[A1]);
         set_result_flags(c,r[A3]);
         r[A1] += c->fs[1];
         if (!r[A3]) return false;

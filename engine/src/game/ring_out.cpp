@@ -47,7 +47,7 @@ template <class Predicate>
 bool any_wrestler(gsp_t *c, Predicate matches)
 {
     for (unsigned index = 0; index < G::NUM_WRES; ++index) {
-        const auto wrestler = rd_long(c, A.process_ptrs + 32 * index);
+        const auto wrestler = wrestler_at_slot(c, A.process_ptrs + 32 * index);
         if (wrestler && matches(wrestler)) return true;
     }
     return false;
@@ -125,7 +125,7 @@ bool update_ring_out(gsp_t *c, uint32_t fighter)
         return true;
     }
     // all opponents down (the closest is a dead one only then): nothing
-    const auto closest = rd_long(c, A.process_ptrs + 32 * rd_word(c, fighter + P::CLOSEST_NUM));
+    const auto closest = wrestler_at_slot(c, A.process_ptrs + 32 * rd_word(c, fighter + P::CLOSEST_NUM));
     if (rd_word(c, closest + P::PLYRMODE) == P::MODE_DEAD) return true;
     auto time = rd_word(c, fighter + P::RING_TIME);
     const auto outside = rd_word(c, fighter + P::INRING);

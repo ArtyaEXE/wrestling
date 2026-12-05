@@ -152,7 +152,7 @@ void knockout_drones(gsp_t *c, uint32_t processes)
     auto &r = c->r;
     r[A9] = processes;
     for (;;) {
-        r[A8] = ld(c, r[A9]);
+        r[A8] = load_wrestler_at_slot(c, r[A9]);
         r[A9] += 32;
         if (!r[A8]) return;
         r[A14] = rd_word(c, r[A8] + eq::plyr::PLYR_TYPE);

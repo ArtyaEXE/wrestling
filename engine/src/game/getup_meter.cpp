@@ -182,7 +182,7 @@ bool eligible(gsp_t *c)
     r[A1] = meter.roster;
     r[A2] = rd_word(c,r[A10]+P::PLYR_SIDE);
     for (r[A0]=eq::game::NUM_WRES; r[A0]; --r[A0]) {
-        r[A3] = gsp_ld(c,r[A1],1);
+        r[A3] = load_wrestler_at_slot(c, r[A1]);
         r[A1] += c->fs[1];
         if (!r[A3] || !gsp_sub(c,r[A10],r[A3],0)) continue;
         r[A14] = rd_word(c,r[A3]+P::PLYR_SIDE);

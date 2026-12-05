@@ -97,7 +97,7 @@ uint32_t slot_after_outside_opponent(gsp_t *c, uint32_t fighter)
     const auto team = rd_word(c, fighter + P::PLYR_SIDE);
     auto row = A.process_ptrs;
     for (unsigned index = 0; index < G::NUM_WRES; ++index, row += 32) {
-        const auto opponent = rd_long(c, row);
+        const auto opponent = wrestler_at_slot(c, row);
         if (opponent && rd_word(c, opponent + P::PLYR_SIDE) != team &&
             rd_word(c, opponent + P::PLYRMODE) != P::MODE_DEAD && rd_word(c, opponent + P::INRING)) {
             hit(outside);
@@ -219,7 +219,7 @@ uint32_t slot_after_corner_occupant(gsp_t *c, bool right)
 {
     auto row = A.process_ptrs;
     for (unsigned index = 0; index < G::NUM_WRES; ++index, row += 32) {
-        const auto actor = rd_long(c, row);
+        const auto actor = wrestler_at_slot(c, row);
         if (!actor) continue;
         const auto mode = rd_word(c, actor + P::PLYRMODE);
         if (mode != P::MODE_ONTURNBKL && mode != P::MODE_CLIMBTURNBKL) continue;
@@ -240,11 +240,11 @@ bool start_turnbuckle(gsp_t *c, uint32_t fighter)
 bool may_escape_turnbuckle(gsp_t *c, uint32_t fighter)
 {
     if (rd_word(c, fighter + P::WRESTLERNUM) == eq::sound_h::W_YOKO) return false;
-    const auto closest = rd_long(c, A.process_ptrs + 32 * rd_word(c, fighter + P::CLOSEST_NUM));
+    const auto closest = wrestler_at_slot(c, A.process_ptrs + 32 * rd_word(c, fighter + P::CLOSEST_NUM));
     const bool closest_dead = rd_word(c, closest + P::PLYRMODE) == P::MODE_DEAD;
     const auto side = rd_word(c, fighter + P::PLYR_SIDE);
     for (unsigned index = 0; index < G::NUM_WRES; ++index) {
-        const auto other = rd_long(c, A.process_ptrs + 32 * index);
+        const auto other = wrestler_at_slot(c, A.process_ptrs + 32 * index);
         if (other && other != fighter && rd_word(c, other + P::PLYR_SIDE) != side &&
             (closest_dead || rd_word(c, other + P::PLYRMODE) != P::MODE_DEAD) &&
             rd_word(c, other + P::INRING)) return true;

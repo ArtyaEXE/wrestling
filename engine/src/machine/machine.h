@@ -48,6 +48,7 @@ struct Machine {
     game::DrawQueue draws;
     game::PaletteState palettes;
     game::FrameTiming frame_timing;
+    std::array<uint32_t, GSP_ROSTER_COUNT> roster{};
     std::vector<uint8_t> rom, ram, cmos;
     std::vector<uint16_t> fb;       // the bitmap: palette << 8 | color index
     std::vector<uint16_t> colram;   // xRRRRRGGGGGBBBBB
@@ -125,6 +126,9 @@ struct Machine {
     void restore_palette_state();
     bool bind_frame_timing(std::string &error);
     void restore_frame_timing();
+    bool bind_roster(std::string &error);
+    void restore_roster();
+    uint32_t *roster_slot(uint32_t address);
     void stop_display_commands();
     void prepare_display_window(uint16_t top, uint16_t bottom);
     void reset_display_output(bool erase);
@@ -199,6 +203,9 @@ struct Machine {
                 }
             }
         }
+        if (cpu.roster_ram_base)
+            emit((cpu.roster_ram_base - kRamBase) / 8, reinterpret_cast<const uint8_t *>(roster.data()),
+                 GSP_ROSTER_BITS / 8);
         const auto audio_start = (cpu.audio_ram_base - kRamBase) / 8;
         if (cpu.audio_ram_base && first < audio_start + audio::GameplayAudio::bytes && last > audio_start) {
             const auto image = gameplay_audio.image(cpu.audio_ram_base);

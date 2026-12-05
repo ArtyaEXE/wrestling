@@ -353,7 +353,7 @@ bool check_free_toss(gsp_t *c)
     auto &r = c->r;
     const auto w = r[A13];
     r[A0] = rd_word(c, w + P::ANIMODE) | N::MODE_STATUS;
-    const auto opponent = gsp_ld(c, A.process_ptrs + rd_word(c, w + P::CLOSEST_NUM) * 32, 1);
+    const auto opponent = load_wrestler_at_slot(c, A.process_ptrs + rd_word(c, w + P::CLOSEST_NUM) * 32);
     r[A1] = gsp_ld(c, w + P::OBJ_ZPOS, 1);
     const auto delta = gsp_ld(c, opponent + P::OBJ_ZPOS, 1) - r[A1];
     r[A14] = (static_cast<int32_t>(delta) < 0 ? 0u - delta : delta) >> 16;
@@ -1225,7 +1225,7 @@ bool ani_ifoppmode(gsp_t *c, AnimationCursor &anim)
     anim.pc += 48;
     wr_long(c, anim.slot + kPc, anim.pc);
     const auto closest = static_cast<int16_t>(gsp_rd(c, anim.wrestler + P::CLOSEST_NUM, 16));
-    const auto opponent = rd_long(c, A.process_ptrs + 32 * closest);
+    const auto opponent = wrestler_at_slot(c, A.process_ptrs + 32 * closest);
     const auto current = static_cast<int16_t>(gsp_rd(c, opponent + P::PLYRMODE, 16));
     const auto requested = static_cast<int16_t>(gsp_rd(c, args, 16));
     const bool branch = requested < 0 ? current != ~requested : current == requested;
@@ -1434,7 +1434,7 @@ bool ani_target(gsp_t *c, AnimationCursor &anim)
     anim.pc += 48;
     wr_long(c, anim.slot + kPc, anim.pc);
     const auto closest_num = rd_word(c, anim.wrestler + P::CLOSEST_NUM);
-    const auto target = rd_long(c, A.process_ptrs + 32 * closest_num);
+    const auto target = wrestler_at_slot(c, A.process_ptrs + 32 * closest_num);
     const auto facing_difference = rd_word(c, anim.wrestler + P::OBJ_CONTROL) ^ rd_word(c, target + P::OBJ_CONTROL);
     const bool head = facing_difference & D::M_FLIPH;
     const bool closest = rd_word(c, args + 32) == N::ATM_CLOSEST;
@@ -1655,7 +1655,7 @@ bool ani_waitroll(gsp_t *c, AnimationCursor &anim)
         if (type != P::PTYPE_PLAYER) {
             if (eight_on_one(c)) {  // the final match: the human gets 8 unless dead
                 const auto player = rd_word(c, A.pstatus) - 1;
-                const auto human = rd_long(c, A.process_ptrs + 32 * player);
+                const auto human = wrestler_at_slot(c, A.process_ptrs + 32 * player);
                 const auto mode = rd_word(c, human + P::PLYRMODE);
                 r[A0] = human;
                 r[A1] = player;
@@ -1863,7 +1863,7 @@ bool if_rope(gsp_t *c, AnimationCursor &anim, bool branch_if_close)
 
     const auto mode = gsp_rd(c, args, 16);
     const auto tested = mode >> 8
-        ? rd_long(c, A.process_ptrs + 32 * rd_word(c, anim.wrestler + P::CLOSEST_NUM))
+        ? wrestler_at_slot(c, A.process_ptrs + 32 * rd_word(c, anim.wrestler + P::CLOSEST_NUM))
         : anim.wrestler;
     const auto x = rd_word(c, tested + P::OBJ_XPOSINT);
     const auto side = mode & 0xff;
@@ -2097,7 +2097,7 @@ bool ani_setoppfacing(gsp_t *c, AnimationCursor &anim)
 uint32_t animation_opponent(gsp_t *c, uint32_t wrestler)
 {
     const auto number = rd_word(c, wrestler + P::CLOSEST_NUM);
-    return rd_long(c, A.process_ptrs + 32 * number);
+    return wrestler_at_slot(c, A.process_ptrs + 32 * number);
 }
 
 bool ani_ifopp(gsp_t *c, AnimationCursor &anim)

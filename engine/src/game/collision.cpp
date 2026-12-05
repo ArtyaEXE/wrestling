@@ -90,7 +90,7 @@ void separate_wrestler(gsp_t *c, uint32_t me, Publish publish)
     publish(A10, G::NUM_WRES);
     for (unsigned i = 0; i < G::NUM_WRES; ++i, publish(A10, G::NUM_WRES - i)) {
         const auto next = OV.process_ptrs + 32 * i;
-        const auto other = publish(A11, rd_long(c, next));
+        const auto other = publish(A11, wrestler_at_slot(c, next));
         publish(A9, next + 32);
         if (!other || other == me) continue;
         const auto his = [&](uint32_t f) { return rd_word(c, other + f); };
@@ -101,7 +101,7 @@ void separate_wrestler(gsp_t *c, uint32_t me, Publish publish)
         const auto mode = publish(A0, my(P::PLYRMODE));
         if (mode == P::MODE_ONGROUND || mode == P::MODE_DEAD) continue;
         if (mode == P::MODE_RUNNING || mode == P::MODE_BOUNCING) {
-            const auto closest = rd_long(c, OV.process_ptrs + 32 * my(P::CLOSEST_NUM));
+            const auto closest = wrestler_at_slot(c, OV.process_ptrs + 32 * my(P::CLOSEST_NUM));
             if (publish(A0, rd_word(c, closest + P::PLYRMODE)) == P::MODE_ONGROUND) continue;
         }
         if ((publish(A0, my(P::ANIMODE)) >> N::MODE_OVERLAP_BIT) & 1) continue;

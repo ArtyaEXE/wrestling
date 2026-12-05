@@ -360,7 +360,7 @@ void crash_fix(Core::Impl &impl)
     gsp_t *c = &impl.m.cpu;
     if (impl.procptrs_addr)
         for (int i = 0; i < kWrestlerProcs; i++) {
-            const uint32_t p = gsp_rd(c, impl.procptrs_addr + 32u * static_cast<uint32_t>(i), 32);
+            const uint32_t p = game::wrestler_at_slot(c, impl.procptrs_addr + 32u * static_cast<uint32_t>(i));
             if (p >= 0x01000000u && p + kWrestlerNumBits + 16 < 0x01400000u && gsp_rd(c, p + kWrestlerNumBits, 16) == 7)
                 gsp_wr(c, p + kWrestlerNumBits, 16, 6);
         }
@@ -582,7 +582,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     if (!m.init(cfg.prog_dir, error)) return false;
     if (cfg.natives && (!m.bind_gameplay_audio(error) || !m.bind_process_pool(error) ||
                         !m.bind_object_pool(error) || !m.bind_draw_queue(error) || !m.bind_palette_state(error) ||
-                        !m.bind_frame_timing(error))) return false;
+                        !m.bind_frame_timing(error) || !m.bind_roster(error))) return false;
     if (!impl.images.load(cfg.gen_dir, cfg.img_dir, error)) return false;
     impl.ready = true;
     impl.cmos_path = cfg.cmos_path;
@@ -783,6 +783,7 @@ bool start_free_play(Core &core, Core::Impl &impl, std::string &error)
     m.restore_draw_queue();
     m.restore_palette_state();
     m.restore_frame_timing();
+    m.restore_roster();
     bind_ports();
     write_long("_serial_number", serial);
     if (natives) {

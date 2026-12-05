@@ -204,7 +204,7 @@ int arw_bwait(gsp_t *c)
     r[A0] = a.process_ptrs;
     r[A3] = 0;
     for (r[A1] = G::NUM_WRES; r[A1]; --r[A1]) {
-        r[A2] = rd_long(c, r[A0]);
+        r[A2] = wrestler_at_slot(c, r[A0]);
         r[A0] += 32;
         if (zero(c, r[A2])) continue;
         r[A14] = rd_long(c, r[A2] + P::STATUS_FLAGS);
@@ -225,7 +225,7 @@ int arw_bwait(gsp_t *c)
     r[A0] = a.process_ptrs;
     r[A3] = 0;
     for (r[A1] = G::NUM_WRES; r[A1]; --r[A1]) {
-        r[A2] = rd_long(c, r[A0]);
+        r[A2] = wrestler_at_slot(c, r[A0]);
         r[A0] += 32;
         if (zero(c, r[A2])) continue;
         wr_word(c, r[A2] + P::BUCKOFF_COUNT, r[A3]);
@@ -253,7 +253,7 @@ int round_ends(gsp_t *c)
         return die(c, a.sucide);
     }
     r[A3] = gsp_add(c, gsp_sll(c, *winner, 5), a.process_ptrs, 0);
-    r[A10] = rd_long(c, r[A3]);
+    r[A10] = wrestler_at_slot(c, r[A3]);
     if (two(c, a.p1rounds) || two(c, a.p2rounds)) {
         r[A0] = word(c, a.p1rounds);
         r[A3] = word(c, a.p2rounds) | r[A0];

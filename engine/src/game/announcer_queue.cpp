@@ -757,7 +757,7 @@ int announce_lineup(gsp_t *c)
     if (players == 3) {
         if (!name(lineup.p2, ClipTable::lineup_versus)) return 1;
     } else {
-        const auto wrestler = [&](unsigned slot) { return rd_long(c, lineup.roster + slot * 32); };
+        const auto wrestler = [&](unsigned slot) { return wrestler_at_slot(c, lineup.roster + slot * 32); };
         if (!name(wrestler(1) + eq::plyr::WRESTLERNUM, ClipTable::lineup_versus)) return 1;
         for (unsigned slot = 2; slot <= 3; ++slot) {
             r[A4] = wrestler(slot);

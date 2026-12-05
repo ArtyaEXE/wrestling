@@ -152,7 +152,7 @@ bool choose_wrestler_palette(gsp_t *c)
         r[A2] = r[A14] = 0;
         r[A0] = roster.players;
         for (;;) {
-            r[A3] = rd_long(c, r[A0]);
+            r[A3] = wrestler_at_slot(c, r[A0]);
             r[A0] += 32;
             if (!r[A3]) break;
             r[A4] = rd_word(c, r[A3] + P::PLYRNUM);
@@ -171,7 +171,7 @@ bool choose_wrestler_palette(gsp_t *c)
     // A drone Doink after slot two checks only the two human slots.
     r[A2] = slot > 2 && character == eq::sound_h::W_DOINK ? 2 : slot;
     for (; r[A2]; --r[A2]) {
-        r[A3] = rd_long(c, r[A0]);
+        r[A3] = wrestler_at_slot(c, r[A0]);
         r[A0] += 32;
         if (r[A3] && rd_word(c, r[A3] + P::WRESTLERNUM) == character) ++r[A4];
     }

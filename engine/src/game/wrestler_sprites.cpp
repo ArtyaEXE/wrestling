@@ -161,7 +161,7 @@ bool layout_wrestler_sprites(gsp_t *c)
     save_register(c,r[A13]);
     r[A1]=arena.roster; r[A2]=eq::game::NUM_WRES;
     do {
-        r[A13]=gsp_ld(c,r[A1],1); r[A1]+=c->fs[1];
+        r[A13]=load_wrestler_at_slot(c, r[A1]); r[A1]+=c->fs[1];
         set_result_flags(c,r[A13]);
         if (r[A13]) {
             gsp_push(c,r[A1]); gsp_push(c,r[A2]);

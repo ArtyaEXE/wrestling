@@ -50,7 +50,8 @@ struct Round {
 int check_resets()
 {
     Round b;
-    if (!b.original.init("../../xlat",b.error) || !b.port.init("../../xlat",b.error)) return 2;
+    if (!b.original.init("../../xlat",b.error) || !b.port.init("../../xlat",b.error) || !b.port.bind_roster(b.error))
+        return 2;
     for (const char *name : {"CLEAR_PROCESSES","set_process_ptr","set_process_ptr2","init_reduce_bog","init_scroller",
                              "reset_smoves","init_joystat","init_joy_dtime","update_positions","update_links",
                              "wrestler_friction","get_leap","shake_all_ropes"}) {

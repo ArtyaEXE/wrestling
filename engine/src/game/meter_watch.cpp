@@ -119,7 +119,7 @@ int start_watch(gsp_t *c)
     }
     r[A1] = watch.roster;
     for (r[A0] = eq::game::NUM_WRES; r[A0]; --r[A0]) {
-        r[A2] = gsp_ld(c, r[A1], 1);
+        r[A2] = load_wrestler_at_slot(c, r[A1]);
         r[A1] += c->fs[1];
         set_result_flags(c, r[A2]);
         if (!r[A2]) continue;

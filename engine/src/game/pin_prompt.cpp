@@ -40,7 +40,7 @@ void restore_step(gsp_t *c)
 
 uint32_t next_wrestler(gsp_t *c)
 {
-    c->r[A2] = observed(c, rd_long(c, c->r[A0]));
+    c->r[A2] = observed(c, wrestler_at_slot(c, c->r[A0]));
     c->r[A0] += 32;
     return c->r[A2];
 }

@@ -251,7 +251,7 @@ bool escape_pin(gsp_t *c)
 
     uint32_t pinner = 0;
     for (unsigned i = 0; i < G::NUM_WRES; ++i) {
-        r[A2] = rd_long(c, pin_escape.players + i * 32);
+        r[A2] = wrestler_at_slot(c, pin_escape.players + i * 32);
         if (r[A2] && (rd_long(c, r[A2] + P::STATUS_FLAGS) & P::M_DID_PIN)) {
             pinner = r[A2];
             break;
@@ -282,7 +282,7 @@ bool escape_pin(gsp_t *c)
     set_my(c, P::ANIMODE, my(c, P::ANIMODE) | N::MODE_NOCOLLIS);
 
     for (unsigned i = 0; i < G::NUM_WRES; ++i) {
-        r[A2] = rd_long(c, pin_escape.players + i * 32);
+        r[A2] = wrestler_at_slot(c, pin_escape.players + i * 32);
         if (!r[A2]) continue;
         const auto at = r[A2] + P::STATUS_FLAGS;
         const auto state = rd_long(c, at);
@@ -290,7 +290,7 @@ bool escape_pin(gsp_t *c)
     }
     r[A14] = 0;
     for (unsigned i = 0; i < 2; ++i) {
-        const auto player = rd_long(c, pin_escape.players + i * 32);
+        const auto player = wrestler_at_slot(c, pin_escape.players + i * 32);
         if (player) wr_word(c, player + P::PLYR_TYPE, 0);
     }
     if (!call_cpp<count_extra_wrestlers>(c)) return false;

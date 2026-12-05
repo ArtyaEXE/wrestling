@@ -37,7 +37,7 @@ uint32_t match_modifier(gsp_t *c, uint32_t victim)
     else if (rd_word(c, health.status)) {
         const auto first_drone = health.roster + 2 * 32;
         unsigned drones = 0;
-        while (drones < eq::game::NUM_WRES - 2 && gsp_ld(c, first_drone + drones * c->fs[1], 1)) ++drones;
+        while (drones < eq::game::NUM_WRES - 2 && load_wrestler_at_slot(c, first_drone + drones * c->fs[1])) ++drones;
         group = static_cast<MatchDamageGroup>(drones);
     }
     return combat::match_damage_factor(group, rd_word(c, victim + P::PLYR_TYPE) == P::PTYPE_DRONE);
@@ -200,7 +200,7 @@ std::optional<bool> apply_health(gsp_t *c, uint32_t player, uint32_t attacker, i
         native::hit(shared);
         meter_player = 0;
     }
-    const auto victim = gsp_ld(c, health.roster + meter_player * 32, 1);
+    const auto victim = load_wrestler_at_slot(c, health.roster + meter_player * 32);
     const auto meter = health.meters + meter_player * L::PLT_SIZE;
     const auto previous = rd_word(c, meter + L::PLT_LIFE);
     const bool already_dead = damage < 0 && rd_word(c, victim + P::PLYRMODE) == P::MODE_DEAD;

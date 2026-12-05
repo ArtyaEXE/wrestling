@@ -22,7 +22,7 @@ bool accumulate_player(gsp_t *c)
     set_result_flags(c, r[A14]);
     if (r[A14]) return true;
     r[A0] = gsp_add(c, awards.roster, r[A0] << 5, 0);
-    r[A1] = gsp_ld(c, r[A0], 1);
+    r[A1] = load_wrestler_at_slot(c, r[A0]);
     set_result_flags(c, r[A1]);
     if (!r[A1]) return true;
 

@@ -43,7 +43,7 @@ bool can_release(const MoveInputCheck &check, uint32_t fighter, Move id)
     const bool flying_kick = id == bret_kick || id == doink_kick;
     if (flying_kick) {
         const auto slot = check.read_word(fighter + P::CLOSEST_NUM, A0);
-        const auto opponent = check.read_long(roster + slot * 32);
+        const auto opponent = check.read_wrestler(roster + slot * 32);
         const auto state = check.read_word(opponent + P::PLYRMODE, A0);
         if (check.equal(state, P::MODE_ONGROUND) || check.equal(state, P::MODE_DEAD)) return false;
     }

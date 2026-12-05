@@ -67,6 +67,7 @@ static_assert(ObjectPool::bytes * 8 == GSP_OBJECT_POOL_BITS);
 static_assert(DrawQueue::byte_size * 8 == GSP_DRAW_QUEUE_BITS);
 static_assert(game::FrameTiming::bytes * 8 == GSP_FRAME_TIMING_BITS);
 static_assert(PaletteState::bytes * 8 == GSP_PALETTE_RAM_BITS);
+static_assert(GSP_ROSTER_COUNT == eq::game::NUM_WRES);
 static_assert(PaletteState::banks == eq::sys::NUMPAL && PaletteState::capacity == eq::sys::NUMPALT);
 static_assert(offsetof(game::PendingPalette, source) * 8 == eq::sys::PALSRC &&
               offsetof(game::PendingPalette, destination) * 8 == eq::sys::PALDEST);
@@ -130,6 +131,9 @@ RamRegion projected_region(Machine &m, uint32_t addr, uint32_t width)
     const auto palette = m.cpu.palette_ram_base;
     if (palette && addr + width - 1 - palette < GSP_PALETTE_RAM_BITS + width - 1)
         return {palette, GSP_PALETTE_RAM_BITS, m.palettes.data()};
+    const auto roster = m.cpu.roster_ram_base;
+    if (roster && addr + width - 1 - roster < GSP_ROSTER_BITS + width - 1)
+        return {roster, GSP_ROSTER_BITS, reinterpret_cast<uint8_t *>(m.roster.data())};
     if (!m.cpu.draw_ram_base) return {};
     const auto cursor = m.cpu.draw_cursor_address, queue = m.cpu.draw_ram_base;
     if (addr + width - 1 - cursor < 32 + width - 1)
@@ -347,12 +351,14 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
     cpu.draw_cursor_address = 0;
     cpu.palette_ram_base = 0;
     cpu.frame_timing_base = 0;
+    cpu.roster_ram_base = 0;
     gameplay_audio = {};
     processes = {};
     objects = {};
     draws = {};
     palettes = {};
     frame_timing = {};
+    roster = {};
     cmos.assign(kCmosBytes + 16, 0);
     fb.assign(static_cast<size_t>(kBitmapW) * kBitmapH, 0);
     colram.assign(kColors, 0);
@@ -378,7 +384,7 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
     trap_targets_ = {};
     if (!gsp_nmodules && (!bind_trap_vectors(error) || !bind_gameplay_audio(error) || !bind_process_pool(error) ||
                           !bind_object_pool(error) || !bind_draw_queue(error) || !bind_palette_state(error) ||
-                          !bind_frame_timing(error))) return false;
+                          !bind_frame_timing(error) || !bind_roster(error))) return false;
     gsp_reset(&cpu);
     return true;
 }
@@ -597,6 +603,33 @@ void Machine::restore_frame_timing()
     std::copy_n(ram.data() + start, game::FrameTiming::bytes, frame_timing.data());
     std::copy_n(ram.data() + GSP_DISPLAY_PAGE_BITS / 8, 2, frame_timing.page.bytes.data());
     std::copy_n(ram.data() + start + GSP_ROLLING_FRAME_BITS / 8, 2, frame_timing.rolling.bytes.data());
+}
+
+bool Machine::bind_roster(std::string &error)
+{
+    if (cpu.roster_ram_base) return true;
+    const auto start = symbol("process_ptrs");
+    if (start < cpu.process_ram_base + GSP_PROCESS_NORMAL_BITS + GSP_PROCESS_SPECIAL_BITS ||
+        start < kRamBase || start > kRamEnd - GSP_ROSTER_BITS || (start & 31) ||
+        start + GSP_ROSTER_BITS != symbol("wres0_objs")) {
+        error = "invalid active wrestler roster layout";
+        return false;
+    }
+    cpu.roster_ram_base = start;
+    restore_roster();
+    return true;
+}
+
+void Machine::restore_roster()
+{
+    if (cpu.roster_ram_base)
+        std::memcpy(roster.data(), ram.data() + (cpu.roster_ram_base - kRamBase) / 8, GSP_ROSTER_BITS / 8);
+}
+
+uint32_t *Machine::roster_slot(uint32_t address)
+{
+    const auto offset = address - cpu.roster_ram_base;
+    return offset < GSP_ROSTER_BITS && (offset & 31) == 0 ? &roster[offset / 32] : nullptr;
 }
 
 void Machine::stop_display_commands()
@@ -923,6 +956,7 @@ bool Machine::load_state(const std::string &path, std::string *extra)
         restore_draw_queue();
         restore_palette_state();
         restore_frame_timing();
+        restore_roster();
         screen.show(cpu.io[9]);
     }
     return ok;

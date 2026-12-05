@@ -51,7 +51,7 @@ bool set_scroll_speed(gsp_t *c)
         r[A9] = (4u << 16) - (half_pixels << 15);
         wr_long(c, ladder.temp_speed, 0);
         const uint32_t scrolling_process = r[A13];
-        r[A13] = rd_long(c, ladder.processes);
+        r[A13] = wrestler_at_slot(c, ladder.processes);
         r[A2] = ladder.standing;
         bool ok;
         {
@@ -124,7 +124,7 @@ int moving_wake(gsp_t *c)
     {
         const Frame saved_process(c); // The original keeps A13 on the system stack around all three calls.
         for (unsigned slot = 1; slot <= 3; ++slot) {
-            c->r[A13] = rd_long(c, ladder.processes + slot * 32);
+            c->r[A13] = wrestler_at_slot(c, ladder.processes + slot * 32);
             if (slot > 1 && !c->r[A13]) break;
             hit(opponent);
             c->r[A2] = progress.clever;
@@ -147,7 +147,7 @@ int still_wake(gsp_t *c)
     if (c->r[A8] == 80) {
         hit(taunt);
         const auto parent = c->r[A13];
-        c->r[A13] = rd_long(c, ladder.processes);
+        c->r[A13] = wrestler_at_slot(c, ladder.processes);
         c->r[A2] = progress.taunt;
         const Frame saved_process(c), frame(c);
         if (!start_pair(c)) return 1;

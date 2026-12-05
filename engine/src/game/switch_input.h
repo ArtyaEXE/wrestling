@@ -69,6 +69,11 @@ public:
         return legacy_ ? gsp_ld(cpu_, address, 1) : rd_long(cpu_, address);
     }
 
+    uint32_t read_wrestler(uint32_t address) const
+    {
+        return legacy_ ? load_wrestler_at_slot(cpu_, address) : wrestler_at_slot(cpu_, address);
+    }
+
     void write_word(uint32_t address, uint32_t value) const
     {
         if (legacy_) gsp_st(cpu_, address, 0, value);

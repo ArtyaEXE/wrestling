@@ -169,7 +169,7 @@ int opened_page(gsp_t *c)
     r[A0] = 4u << 16;
     gsp_st(c, a.temp_speed, 1, r[A0]);
     save_register(c, r[A13]);
-    r[A13] = ld(c, a.processes);
+    r[A13] = load_wrestler_at_slot(c, a.processes);
     if (!call_cpp<start_ladder_animation>(c, {{A2, a.running}})) return 1;
     r[A13] = restore_register(c);
     r[A9] = 4u << 16;

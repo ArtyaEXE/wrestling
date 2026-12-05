@@ -88,13 +88,13 @@ bool clear_processes(gsp_t *c)
 {
     auto &r = c->r;
     r[A0] = 0;
-    auto clear = [&](uint32_t address, unsigned count) {
-        r[A1] = address;
-        set_result_flags(c,count);
-        for (r[A2] = count; r[A2]; --r[A2], r[A1] += 32) wr_long(c,r[A1],0);
-    };
-    clear(data.pieces,G::NUM_WRES*G::MAX_PIECES);
-    clear(data.players,G::NUM_WRES);
+    constexpr auto piece_count = G::NUM_WRES * G::MAX_PIECES;
+    r[A1] = data.pieces;
+    set_result_flags(c, piece_count);
+    for (r[A2] = piece_count; r[A2]; --r[A2], r[A1] += 32) wr_long(c, r[A1], 0);
+    r[A1] = data.players;
+    set_result_flags(c, G::NUM_WRES);
+    for (r[A2] = G::NUM_WRES; r[A2]; --r[A2], r[A1] += 32) set_wrestler_at_slot(c, r[A1], 0);
     return true;
 }
 
@@ -103,7 +103,7 @@ bool set_player_pointer(gsp_t *c)
 {
     auto &r = c->r;
     const auto slot = r[created ? A10 : A1], p = r[created ? A0 : A13];
-    wr_long(c,gsp_add(c,slot << 5,data.players,0),p);
+    set_wrestler_at_slot(c, gsp_add(c, slot << 5, data.players, 0), p);
     set_result_flags(c,slot);
     if (created) {
         wr_word(c,p+P::PLYR_SIDE,r[A9]);
@@ -240,7 +240,7 @@ bool place_starting_wrestler(gsp_t *c)
     const auto p = r[A13], side = rd_word(c,p+P::PLYR_SIDE);
     unsigned teammates = 0;
     for (auto link = data.players; ; link += 32) {
-        const auto other = rd_long(c,link);
+        const auto other = wrestler_at_slot(c, link);
         if (other == p) break;
         if (other && rd_word(c,other+P::PLYR_SIDE) == side) ++teammates;
     }

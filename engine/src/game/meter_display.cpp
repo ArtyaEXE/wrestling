@@ -110,7 +110,7 @@ bool rewire_meter(gsp_t *c)
     r[A3] = r[A1] * L::PLT_SIZE;
     r[A6] = display.life + r[A3];
     gsp_st(c, r[A5] + L::MD_LINK, 0, r[A1]);
-    r[A7] = gsp_ld(c, display.roster + r[A1] * 32, 1);
+    r[A7] = load_wrestler_at_slot(c, display.roster + r[A1] * 32);
     if (!show_combo_bar(c)) return false;
     r[A8] = gsp_ld(c, r[A5] + L::MD_NAME, 1);
     r[A1] = rd_word(c, r[A7] + eq::plyr::WRESTLERNUM);
@@ -175,7 +175,7 @@ bool update_health_sprite(gsp_t *c)
     else {
         gsp_sub(c, r[A2], 2, 0);
         if (c->n ^ c->v) {
-            r[A6] = gsp_ld(c, gsp_add(c, r[A2] * 32, display.roster, 0), 1);
+            r[A6] = load_wrestler_at_slot(c, gsp_add(c, r[A2] * 32, display.roster, 0));
             r[A1] = rd_word(c, r[A6] + eq::plyr::OUTSIDE_ALONE);
             if (r[A1]) {
                 native::hit(alone);

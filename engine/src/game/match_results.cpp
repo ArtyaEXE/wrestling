@@ -92,7 +92,7 @@ int damage_summary(gsp_t *c)
     save_process_registers(c, {A0, A1, A2, A4, A8, A9, A10, A11});
     wr_long(c, result.damage, 0);
     uint32_t total = 0;
-    for (auto slot = result.players; const auto wrestler = rd_long(c, slot); slot += 32) {
+    for (auto slot = result.players; const auto wrestler = wrestler_at_slot(c, slot); slot += 32) {
         if (rd_word(c, wrestler + P::PLYR_TYPE) != P::PTYPE_PLAYER) continue;
         const auto damage = rd_word(c, wrestler + P::DAMAGE_GIVEN);
         total += damage;
@@ -159,7 +159,7 @@ int challenger(gsp_t *c)
     auto &r = c->r;
     wr_word(c, result.halt, 1);
     const auto winner = rd_word(c, result.winner);
-    const auto human_bit = rd_long(c, result.players) ? 1u : 2u;
+    const auto human_bit = wrestler_at_slot(c, result.players) ? 1u : 2u;
     if (!(winner & human_bit)) {
         if (winner) {
             native::hit(interrupted_loss);

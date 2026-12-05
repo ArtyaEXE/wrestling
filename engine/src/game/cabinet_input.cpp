@@ -123,7 +123,7 @@ bool reset_player(gsp_t *c, unsigned player)
     c->r[A8] = player;
     wr_word(c, wins, 0);
     wr_long(c, initials, 0);
-    wr_long(c, proc, 0);
+    set_wrestler_at_slot(c, proc, 0);
     wr_long(c, timer, 0);
     if (static_cast<int32_t>(rd_word(c, drones)) >= 0) wr_word(c, drones, 0);
     return true;

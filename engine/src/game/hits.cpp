@@ -153,7 +153,7 @@ bool find_projectile_hit(gsp_t *c, uint32_t list)
         const auto bounds = projectile_box(c, projectile);
         for (uint32_t index = 0; index < G::NUM_WRES; ++index) {
             const auto slot = A.process_ptrs + 32 * index;
-            const auto wrestler = rd_long(c, slot);
+            const auto wrestler = wrestler_at_slot(c, slot);
             r[A7] = slot + 32;
             r[A6] = G::NUM_WRES - index;
             if (!wrestler) continue;
@@ -344,7 +344,7 @@ bool check_collisions(gsp_t *c)
     for (uint32_t visited = 0; visited < G::NUM_WRES; ++visited) {
         const auto index = odd ? G::NUM_WRES - 1 - visited : visited;
         const auto slot = A.process_ptrs + 32 * index;
-        const auto attacker = rd_long(c, slot);
+        const auto attacker = wrestler_at_slot(c, slot);
         // Preserve the cursor for callbacks and for the task's outgoing compatibility state.
         r[A4] = odd ? slot : slot + 32;
         r[A5] = G::NUM_WRES - visited;
@@ -361,7 +361,7 @@ bool check_collisions(gsp_t *c)
         }();
         for (uint32_t target = 0; target < G::NUM_WRES; ++target) {
             const auto target_slot = A.process_ptrs + 32 * target;
-            const auto victim = rd_long(c, target_slot);
+            const auto victim = wrestler_at_slot(c, target_slot);
             r[A4] = target_slot + 32;
             r[A5] = G::NUM_WRES - target;
             r[A13] = victim;

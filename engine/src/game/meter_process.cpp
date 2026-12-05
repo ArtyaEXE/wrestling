@@ -56,7 +56,7 @@ bool update_name(gsp_t *c, unsigned side, bool &repeat)
     } else {
         native::hit(side ? right_name : left_name);
         const auto linked = rd_word(c,r[A1] + L::MD_LINK);
-        const auto process = gsp_ld(c,hud.roster + 32 * linked,1);
+        const auto process = load_wrestler_at_slot(c, hud.roster + 32 * linked);
         const auto wrestler = rd_word(c,process + eq::plyr::WRESTLERNUM);
         r[A0] = gsp_ld(c,gsp_add(c,wrestler * 32,hud.names,0),1);
         r[A8] = name_sprite;

@@ -10,6 +10,7 @@
 
 #include "game/held_controls.h"
 #include "game/ropes.h"
+#include "machine/machine.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -96,7 +97,38 @@ void wres_val(gsp_t *c, void (*human)(gsp_t *), uint32_t drone_field)
 
 uint32_t wrestler_process_at(gsp_t *c, uint32_t index)
 {
-    return rd_long(c, process_table + index * 32);
+    const auto table = c->roster_ram_base ? c->roster_ram_base : process_table;
+    return wrestler_at_slot(c, table + index * 32);
+}
+
+uint32_t wrestler_at_slot(gsp_t *c, uint32_t address)
+{
+    if (c->roster_ram_base)
+        if (const auto *slot = machine::machine_of(c)->roster_slot(address)) return *slot;
+    return rd_long(c, address);
+}
+
+uint32_t load_wrestler_at_slot(gsp_t *c, uint32_t address)
+{
+    return c->fs[1] == 32 ? wrestler_at_slot(c, address) : gsp_ld(c, address, 1);
+}
+
+uint32_t observe_wrestler_at_slot(gsp_t *c, uint32_t address)
+{
+    const auto wrestler = load_wrestler_at_slot(c, address);
+    set_result_flags(c, wrestler);
+    return wrestler;
+}
+
+void set_wrestler_at_slot(gsp_t *c, uint32_t address, uint32_t wrestler)
+{
+    if (c->roster_ram_base) {
+        if (auto *slot = machine::machine_of(c)->roster_slot(address)) {
+            *slot = wrestler;
+            return;
+        }
+    }
+    wr_long(c, address, wrestler);
 }
 
 // These two queries preserve the comparison flags expected by the move handlers.
@@ -122,7 +154,7 @@ bool has_teammate(gsp_t *c, uint32_t wrestler, Teammates which)
     c->r[A0] = wrestler;
     c->r[A1] = rd_word(c, wrestler + P::PLYR_SIDE);
     for (unsigned i = 0; i < G::NUM_WRES; ++i) {
-        const auto candidate = load(c, process_table + i * c->fs[1], 1);
+        const auto candidate = observe_wrestler_at_slot(c, process_table + i * c->fs[1]);
         if (!candidate) continue;
         gsp_sub(c, wrestler, candidate, 0);
         if (c->z) continue;
@@ -173,7 +205,7 @@ bool pin_nearest(gsp_t *c)
 {
     const auto p = c->r[A13];
     const auto slot = gsp_add(c, rd_word(c, p + P::CLOSEST_NUM) * 32, process_table, 0);
-    const auto victim = c->r[A0] = rd_long(c, slot);
+    const auto victim = c->r[A0] = wrestler_at_slot(c, slot);
     wr_long(c, p + P::WHOIHIT, victim);
     wr_long(c, victim + P::WHOPINNEDME, p);
     const auto flags = rd_word(c, victim + P::STATUS_FLAGS);
@@ -187,7 +219,7 @@ bool pin_nearest(gsp_t *c)
 // a1 = a wrestler's number -> a0 = his process (a1 kept).
 uint32_t read_process_ptr(gsp_t *c, uint32_t player)
 {
-    return load(c, gsp_add(c, gsp_sll(c, player, 5), process_table, 0), 1);
+    return observe_wrestler_at_slot(c, gsp_add(c, gsp_sll(c, player, 5), process_table, 0));
 }
 
 void get_process_ptr(gsp_t *c) { c->r[A0] = read_process_ptr(c, c->r[A1]); }
@@ -458,7 +490,7 @@ void read_switches(gsp_t *c)
     };
     r[A9] = process_table;
     for (r[A11] = G::NUM_WRES; r[A11] != 0; r[A11]--) {
-        r[A10] = load(c, r[A9], 1);
+        r[A10] = observe_wrestler_at_slot(c, r[A9]);
         r[A9] += 32;
         if (!r[A10]) continue;
         r[A14] = load(c, field(P::IMMOBILIZE_TIME));

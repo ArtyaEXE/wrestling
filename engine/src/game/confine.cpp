@@ -470,7 +470,7 @@ void record_grapple_pass(bool holding) { hit(holding ? attached : unattended); }
 bool update_grapple_bounds(gsp_t *c, bool caller_has_return_slot)
 {
     for (unsigned index = 0; index < G::NUM_WRES; ++index) {
-        const auto fighter = rd_long(c, A.roster + 32 * index);
+        const auto fighter = wrestler_at_slot(c, A.roster + 32 * index);
         if (!fighter) continue;
         const bool holding = rd_long(c, fighter + P::ATTACH_PROC) != 0;
         record_grapple_pass(holding);

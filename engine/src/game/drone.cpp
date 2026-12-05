@@ -674,7 +674,7 @@ bool run(gsp_t *c)
     r[A6] = my(P::DRN_BUT);
     r[A7] = my(P::DRN_JOY);
     r[A14] = A.process_ptrs + 32 * my(P::CLOSEST_NUM);
-    r[A8] = rd_long(c, r[A14]);
+    r[A8] = wrestler_at_slot(c, r[A14]);
     r[A10] = my(P::DRN_SKILL) << 4;
     b6 = r[A0] = my(P::PLYRMODE);
     b7 = r[A0] = opp(P::PLYRMODE);
@@ -683,7 +683,7 @@ bool run(gsp_t *c)
     r[A2] = A.process_ptrs;
     b2 = b3 = 0;
     for (b0 = G::NUM_WRES; b0 != 0; b0--) {
-        r[A3] = rd_long(c, r[A2]);
+        r[A3] = wrestler_at_slot(c, r[A2]);
         r[A2] += 32;
         if (!r[A3]) continue;
         r[A0] = my(P::PLYR_SIDE);

@@ -74,7 +74,7 @@ void drift_to_center(gsp_t *c, uint32_t fighter)
 void avoid_side_rope(gsp_t *c, uint32_t fighter)
 {
     set_animation_status(c, fighter, false);
-    const auto other = rd_long(c, match.roster + 32 * gsp_rd(c, fighter + P::CLOSEST_NUM, 16));
+    const auto other = wrestler_at_slot(c, match.roster + 32 * gsp_rd(c, fighter + P::CLOSEST_NUM, 16));
     if (gsp_rd(c, other + P::INRING, 16)) return;
     const bool right = coordinate(c, fighter + P::OBJ_XPOSINT) > int(eq::display::RING_X_MID);
     const auto speed = static_cast<int32_t>(rd_long(c, fighter + P::OBJ_XVEL));

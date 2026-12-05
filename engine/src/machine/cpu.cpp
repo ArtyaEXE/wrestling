@@ -67,6 +67,7 @@ void gsp_reset(gsp_t *c)
     const auto draw_cursor_address = c->draw_cursor_address;
     const auto palette_ram_base = c->palette_ram_base;
     const auto frame_timing_base = c->frame_timing_base;
+    const auto roster_ram_base = c->roster_ram_base;
     auto *trace = c->trace;
     void *trace_user = c->trace_user;
     auto *profile = c->block_profile;
@@ -80,6 +81,7 @@ void gsp_reset(gsp_t *c)
     c->draw_cursor_address = draw_cursor_address;
     c->palette_ram_base = palette_ram_base;
     c->frame_timing_base = frame_timing_base;
+    c->roster_ram_base = roster_ram_base;
     c->trace = trace;
     c->trace_user = trace_user;
     c->block_profile = profile;

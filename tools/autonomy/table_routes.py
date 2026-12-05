@@ -68,9 +68,9 @@ ROUTES = {
         offsets=tuple(number * 48 + 16 for number in (16, 17, 18, 19, 20, 21, 22, 23, 24, 27, 28, 31))),
     ('special', '__blk574#ani_commands'): Route(
         names('_asp_', 'zip end die repeat goto collbox zerovels add_yvel setword setlong code waitnegyvel '
-                       'zeroyvel waithitgnd set_grav'),
-        PARTICLES, 'animate_particle', 'the opcode switch implements all fifteen command ordinals; '
-        'the simple particle frame path delegates extended scripts to the same switch'),
+                       'zeroyvel waithitgnd set_grav'), PARTICLES, 'decode_particle_tick',
+        'all fifteen command ordinals are checked against the assembled table; the standalone build uses generated '
+        'command identities and keeps the ROM table reader in the translated reference'),
     ('dcssound', 'tune_commands'): Route(
         names('tc_', 'send setpri endtune sleep send2'), ('game/sound_tick.cpp', 'machine/player_tune_legacy.cpp'), 'run_tune',
         'the five tune opcodes select C++ handlers with the original entries erased in the sound tick bench. '
@@ -109,7 +109,7 @@ REVIEWED_SOURCES = {
     'machine/player_arena_effects.cpp': '764ac79550df7c85b30ba314b50aeb6bfb6bd54a78aefd6c26e4590317b5c8da',
     'game/walk.cpp': 'e3475a0e2892c4ec92b7910c99101165bbcaab61d9cbbdfa99a7fe174cf4cab5',
     'game/cabinet_input.cpp': 'fe619aabc9027e4040cdee49bdb6255a44299f9514a2b43a509baec36fcf480d',
-    'game/particle_animation.cpp': '99146e4f454d185e152ebe774d87febecd193c776f4f6a9e9c9d9e8042608f86',
+    'game/particle_animation.cpp': 'b3082a1070f6bded1aaf9818bf2fa5358b6af374e8278ef960d5cca271334c85',
     'machine/player_tune_legacy.cpp': '0ce436c0aaf8b6f760f4282139d9c28e6185115b4b80e71d3788adf0f9c6ecc0',
     'game/sound_tick.cpp': 'f292f9b6c2d8641c778c3d866b277e0e4f202e0fedffed9641c7715ec3f85016',
     'game/crowd_tracks.cpp': '2245658aa05f0e01462f272e46cc8ac3604d275ee9e77240d9f191927e30111b',
@@ -161,6 +161,24 @@ def verify_fighter_animation_commands(asm, build, report):
                 evidence='assembled slots match the generated command identities; only the reference links guest dispatch',
                 slots=[dict(opcode=index, label=label, address=f'{address:08X}')
                        for index, (label, address) in enumerate(commands)])
+
+
+def verify_particle_animation_commands(asm, build):
+    from xgen import particle_animation_commands, particle_animation_header, particle_code_operands
+
+    generated = build / 'xlat/particle_animation.inc'
+    if generated.read_text(encoding='utf8') != particle_animation_header(asm):
+        raise ValueError('linked particle script metadata differs from the assembled source')
+    commands = particle_animation_commands(asm)
+    operands = particle_code_operands(asm)
+    return dict(count=len(commands), status='confirmed', source='SPECIAL::__blk574#ani_commands',
+                evidence='assembled command slots and ASP_CODE operands match the generated decoder identities; '
+                         'the reference and player use separate animation compatibility sources',
+                slots=[dict(opcode=index, label=label, address=f'{address:08X}')
+                       for index, (label, address) in enumerate(commands)],
+                callback_targets=len({target for _, _, target in operands}),
+                callback_operands=[dict(site=f'{site:08X}', label=label, address=f'{target:08X}')
+                                   for site, label, target in operands])
 
 
 def verified_sources(report):

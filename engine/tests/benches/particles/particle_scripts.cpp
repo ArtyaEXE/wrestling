@@ -1,6 +1,7 @@
 #include "game/particles.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
+#include "xlat/particle_animation.inc"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -27,9 +28,10 @@ struct Result {
     std::vector<std::array<uint32_t, 39>> steps;
 };
 
-bool run(machine::Machine &m, const Row &row, bool cpp, Result &out)
+bool run(machine::Machine &m, const Row &row, bool cpp, bool direct, Result &out)
 {
     if (!m.load_state("ladder.state")) return false;
+    gsp_ram = m.ram.data();
     auto sym = [&](const char *name) { return m.symbol(name); };
     gsp_native_clear();
     std::string error;
@@ -65,7 +67,7 @@ bool run(machine::Machine &m, const Row &row, bool cpp, Result &out)
         after += 32;
         break;
     case P::ASP_CODE:
-        wr_long(&c, after, sym("DUMRETS"));
+        wr_long(&c, after, direct ? animation_abi::particle_callback_address("__blk787#set_xv") : sym("DUMRETS"));
         after += 32;
         break;
     case P::ASP_GOTO:
@@ -79,8 +81,12 @@ bool run(machine::Machine &m, const Row &row, bool cpp, Result &out)
     wr_word(&c, header + eq::sys::ICTRL, 0x6b80);
     wr_word(&c, obj + D::OCTRL, 0xa647);
     put_frame(after, 2, header);
-    const auto start = row.script ? sym(row.script) : base;
-    if (!start) return false;
+    auto start = row.script ? sym(row.script) : base;
+    if (!start && direct && std::string_view(row.script) == "batU_anim") start = animation_abi::batU_anim;
+    if (!start) {
+        std::fprintf(stderr, "Missing particle fixture script %s\n", row.script);
+        return false;
+    }
     c.r[A13] = proc;
     c.r[A8] = obj;
     c.r[A0] = start;
@@ -104,11 +110,22 @@ bool run(machine::Machine &m, const Row &row, bool cpp, Result &out)
             wr_long(&c, proc + P::SP_OBJ_YPOS, 0);
         }
         const auto entry = i == 0 && row.change ? change : animate;
-        if (!call(&c, entry)) {
+        bool ok;
+        if (direct) {
+            const auto *handler = gsp_native_find(entry);
+            if (!handler) return false;
+            c.pc = entry;
+            gsp_push(&c, kGspBack);
+            handler->fn(&c);
+            ok = c.pc == kGspBack && !c.stop && !c.traps && !c.frame_dispatches && !c.sync_dispatches && !c.sync_calls;
+        } else {
+            ok = call(&c, entry);
+        }
+        if (!ok) {
             std::fprintf(stderr, "particle script fault at %08x: %s\n", c.fault_pc, c.fault ? c.fault : "unknown");
             return false;
         }
-        if (cpp && !gsp_native_find(entry)->calls) return false;
+        if (cpp && !direct && !gsp_native_find(entry)->calls) return false;
         std::array<uint32_t, 39> state{};
         std::copy_n(c.r, 32, state.begin());
         state[32] = gsp_get_st(&c);
@@ -128,13 +145,8 @@ bool run(machine::Machine &m, const Row &row, bool cpp, Result &out)
     out.palette = m.colram;
     return true;
 }
-} // namespace
-
-int check_particle_scripts()
+int compare_particle_scripts(machine::Machine &reference, machine::Machine &candidate, bool standalone)
 {
-    machine::Machine m;
-    std::string error;
-    if (!m.init("../../xlat", error)) return 2;
     std::vector<Row> rows;
     for (auto opcode = P::ASP_ZIP; opcode <= P::ASP_SET_GRAV; ++opcode) {
         for (int speed : {-1, 0, 1}) {
@@ -143,13 +155,13 @@ int check_particle_scripts()
         }
     }
     rows.push_back({nullptr, 0xff02, 0, 0, 0, 0, false}); // the dispatcher takes the low command byte
-    for (const auto *script : {"bat_anim", "bone2_anim", "salt_grow", "reaper_grow", "saltsplat_anim"})
+    for (const auto *script : {"bat_anim", "batLR_anim", "batU_anim", "bone2_anim", "salt_grow", "reaper_grow", "saltsplat_anim"})
         for (int vx : {-0xc001, -0xc000, 0, 0xc000, 0xc001})
             rows.push_back({script, 0, vx, 0, 0x1000, vx < 0 ? D::M_FLIPH : 0u, true});
     for (const auto &row : rows) {
         Result a, b;
-        if (!run(m, row, false, a)) return 2;
-        if (!run(m, row, true, b)) return m.cpu.fault ? 1 : 2;
+        if (!run(reference, row, standalone, standalone, a)) return 2;
+        if (!run(candidate, row, true, standalone, b)) return candidate.cpu.fault ? 1 : 2;
         if (a.steps == b.steps && a.process_history == b.process_history && a.ram == b.ram && a.palette == b.palette) continue;
         std::fprintf(stderr, "particle script %s opcode %x vx %d y %d vy %d\n", row.script ? row.script : "RAM",
                      row.opcode, row.x, row.y, row.vy);
@@ -165,6 +177,21 @@ int check_particle_scripts()
         }
         return 1;
     }
-    std::printf("%zu particle script cases match\n", rows.size());
+    std::printf("%zu particle script cases match%s\n", rows.size(),
+                standalone ? " without original modules or a ROM command table" : " the original");
     return 0;
+}
+} // namespace
+
+int check_particle_scripts()
+{
+    machine::Machine reference, candidate;
+    std::string error;
+    if (!reference.init("../../xlat", error) || !candidate.init("../../xlat", error)) return 2;
+    return compare_particle_scripts(reference, candidate, false);
+}
+
+int compare_erased_particle_scripts(machine::Machine &reference, machine::Machine &candidate)
+{
+    return compare_particle_scripts(reference, candidate, true);
 }

@@ -47,7 +47,8 @@ def audit(folder, out, check_only=False, count_remaining=False, static_only=Fals
                           for s in sorted(cpu)]
     report['binaries']={exe:evidence.digest(folder/(exe+'.exe')) for exe in ('wwf_engine','wwf_game')}
     report['input_sha256']={p:evidence.digest(folder/p) for p in ('compile_commands.json','build.ninja',
-                            'wwf_game.map','wwf_engine.map','xlat/moves.inc','xlat/fighter_animation.inc','xlat/rom.bin')}
+                            'wwf_game.map','wwf_engine.map','xlat/moves.inc','xlat/fighter_animation.inc',
+                            'xlat/particle_animation.inc','xlat/rom.bin')}
     report['clang']=run([shutil.which('clang-cl',path=env['PATH']),'--version'],capture_output=True,text=True).stdout.splitlines()[0]
     report['link_checks']=dict(game_modules=len(game),game_archive=archive,reference_modules=len(ref),
                                reference_archive=ref_archive,reference_cpu=len(ref_cpu),move_steps_linked=step_table)
@@ -61,6 +62,9 @@ def audit(folder, out, check_only=False, count_remaining=False, static_only=Fals
     evidence.indirect(report,obs,asm,folder)
     print(f"Fighter animation commands: {report['fighter_animation_commands']['count']} assembled entries, "
           "guest dispatch linked only in wwf_engine.")
+    particle_commands = report['particle_animation_commands']
+    print(f"Particle animation commands: {particle_commands['count']} assembled entries and "
+          f"{particle_commands['callback_targets']} ASP_CODE targets linked in the standalone decoder.")
     tune_sources = report['tune_cursor_sources']
     print(f"Tune cursor references: {len(tune_sources['reads'])} potentially overlapping absolute reads, "
           f"{len(tune_sources['absolute_writes'])} potentially overlapping absolute writes, "

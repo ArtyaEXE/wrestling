@@ -7,6 +7,7 @@
 #include <cstdio>
 
 namespace wwf::game { bool register_anim(const SymbolLookup &, std::string &); }
+int check_standalone_particle_animation();
 
 namespace {
 using namespace wwf;
@@ -65,8 +66,9 @@ bool rejects(gsp_t *c, uint32_t fighter, uint32_t script, uint16_t opcode, uint3
 }
 } // namespace
 
-int main()
+int main(int argc, char **argv)
 {
+    if (argc == 2 && std::string_view(argv[1]) == "particles") return check_standalone_particle_animation();
     machine::Machine m;
     std::string error;
     if (gsp_nmodules || !m.init("../../xlat", error)) {

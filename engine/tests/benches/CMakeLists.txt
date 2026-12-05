@@ -349,6 +349,13 @@ target_compile_definitions(bench_announcer_queue PRIVATE WWF_BENCH_IMAGES="${ben
 add_dependencies(check_announcer_queue ladder_fixture)
 module_bench(particles motion particle_scripts salt stars bucket eyes animation_callbacks debris_emitter debris_fragment sweat_spray globs impacts emitters direct_lifecycle)
 add_dependencies(check_particles ladder_fixture)
+target_sources(bench_fighter_animation_standalone PRIVATE particles/standalone_scripts.cpp particles/particle_scripts.cpp)
+set_source_files_properties(particles/standalone_scripts.cpp particles/particle_scripts.cpp PROPERTIES
+  OBJECT_DEPENDS "${WWF_XLAT_DIR}/particle_animation.inc")
+add_custom_target(check_particle_animation_standalone
+  COMMAND $<TARGET_FILE:bench_fighter_animation_standalone> particles
+  DEPENDS bench_fighter_animation_standalone ladder_fixture VERBATIM)
+add_dependencies(check_particles check_particle_animation_standalone)
 add_custom_target(check_particle_task_resume_no_modules
   COMMAND ${CMAKE_COMMAND} -DREFERENCE=$<TARGET_FILE:wwf_engine> -DPLAYER=$<TARGET_FILE:wwf_game>
           -P "${CMAKE_CURRENT_SOURCE_DIR}/particles/active_tasks.cmake"

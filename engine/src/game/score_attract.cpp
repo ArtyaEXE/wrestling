@@ -29,6 +29,8 @@ native::Probe open("score display: open page"), clamp("score display: last table
 const Page &page(Table table) { return show.pages[static_cast<unsigned>(table)]; }
 const Scroll &scroll(Table table) { return show.scrolling[static_cast<unsigned>(table)]; }
 bool scrolls(Table table) { return table == Table::intercontinental || table == Table::world; }
+constexpr auto first_score_exit = static_cast<unsigned>(ButtonWaitExit::score_intercontinental);
+ButtonWaitExit score_wait_exit(unsigned index) { return static_cast<ButtonWaitExit>(first_score_exit + index); }
 
 int delay(gsp_t *c, unsigned ticks, uint32_t wake)
 {
@@ -63,7 +65,7 @@ template<Table Kind> int reveal_page(gsp_t *c)
 int wait_for_page(gsp_t *c, Table table)
 {
     if (scrolls(table)) { Frame frame(c); stop_score_objects(c); }
-    return start_attract_button_wait(c, page(table).after_input, 5 * eq::display::TSEC);
+    return start_attract_button_wait(c, score_wait_exit(static_cast<unsigned>(table)), 5 * eq::display::TSEC);
 }
 
 template<Table Kind> int page_ready(gsp_t *c)
@@ -164,20 +166,27 @@ bool resume_score_dissolve(gsp_t *c, uint32_t parent)
     return false;
 }
 
+int finish_score_button_wait(gsp_t *c, ButtonWaitExit exit)
+{
+    const auto i = static_cast<unsigned>(exit) - first_score_exit;
+    if (scrolls(static_cast<Table>(i)) &&
+        !call_cpp<remove_masked_processes>(c, {{A0,eq::game::FLASH_PID},{A1,~0u}})) return 1;
+    if (i + 1 < show.pages.size()) return open_page(c, static_cast<Table>(i + 1));
+    native::hit(ended);
+    c->r[A7] = show.module;
+    if (!gsp_nmodules) {
+        if (end_nested_screen(c, {NestedScreenExit::score_attract})) return resume_attract_after_scores(c);
+        return invalid_presentation(c);
+    }
+    c->pc = restore_process_word(c);
+    return 1;
+}
+
 bool resume_score_button_wait(gsp_t *c, uint32_t parent)
 {
     if (!show.entry || !gsp_native_find(show.entry)) return false;
     for (unsigned i = 0; i < show.pages.size(); ++i) if (show.pages[i].after_input == parent) {
-        if (scrolls(static_cast<Table>(i)) &&
-            !call_cpp<remove_masked_processes>(c, {{A0,eq::game::FLASH_PID},{A1,~0u}})) return true;
-        if (i + 1 < show.pages.size()) open_page(c, static_cast<Table>(i + 1));
-        else {
-            native::hit(ended);
-            c->r[A7] = show.module;
-            if (gsp_nmodules) c->pc = restore_process_word(c);
-            else if (end_nested_screen(c, {NestedScreenExit::score_attract})) resume_attract_after_scores(c);
-            else invalid_presentation(c);
-        }
+        finish_score_button_wait(c, score_wait_exit(i));
         return true;
     }
     return false;
@@ -214,6 +223,7 @@ bool register_score_attract(const SymbolLookup &sym, std::string &error)
         {s("ATTRACT::WAIT_ON_THOSE_BUTS.wake1"),s("ATTRACT::WAIT_ON_THOSE_BUTS.wake2"),
          s("ATTRACT::DELAY_SCROLL.wake"),s("ATTRACT::MORE_WAITING.wake"),eq::hstd_asm::BEATEN_TAB_ENTRIES}
     }};
+    for (unsigned i = 0; i < show.pages.size(); ++i) bind_button_wait_return(score_wait_exit(i), show.pages[i].after_input);
     const auto &stages=show.pages;
     const auto &inter=show.scrolling[0], &world=show.scrolling[1];
     const std::pair<uint32_t,gsp_native_fn> entries[]{

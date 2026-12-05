@@ -94,7 +94,7 @@ int advance_round(gsp_t *c, bool entering)
     if (round.remaining) return slide_round(c, round, entering);
     if (entering) {
         publish_process_locals(c, round.saved());
-        return start_attract_button_wait(c, round_title.wait_return, round_ticks);
+        return start_attract_button_wait(c, ButtonWaitExit::round, round_ticks);
     }
     if (!remove_foreground_object(c, round.digit, 1, round_title.delete_digit) ||
         !remove_foreground_object(c, round.plate, 1, round_title.delete_plate)) return 1;
@@ -261,7 +261,7 @@ int advance_match(gsp_t *c, bool entering)
         remove_processes_by_id(c, owner, G::PU_CHECK_PID, ProtectedProcesses::include);
         if (!spawn_intro_child(c, owner, 0, match.options, saved)) return 1;
         publish_process_locals(c, saved);
-        return start_attract_button_wait(c, match.wait_return, 80);
+        return start_attract_button_wait(c, ButtonWaitExit::match, 80);
     }
     if (!remove_process_slot(c, owner, Process(c).data_long(0), match.kill_return)) return 1;
     wr_word(c, match.halt, 0);
@@ -287,19 +287,15 @@ int title_sprite_entry(gsp_t *c)
 }
 } // namespace
 
-bool resume_round_button_wait(gsp_t *c, uint32_t parent)
+int finish_round_button_wait(gsp_t *c)
 {
-    if (parent != round_title.wait_return || !gsp_native_find(round_title.entry)) return false;
     const auto saved = current_process_locals(c);
-    slide_round(c, {saved.a8, saved.a9, round_ticks, saved.a11}, false);
-    return true;
+    return slide_round(c, {saved.a8, saved.a9, round_ticks, saved.a11}, false);
 }
 
-bool resume_match_button_wait(gsp_t *c, uint32_t parent)
+int finish_match_button_wait(gsp_t *c)
 {
-    if (parent != match.wait_return || !gsp_native_find(match.entry)) return false;
-    start_match_slide(c, current_process_locals(c), false);
-    return true;
+    return start_match_slide(c, current_process_locals(c), false);
 }
 
 bool register_match_title(const SymbolLookup &sym, std::string &error)
@@ -324,6 +320,8 @@ bool register_match_title(const SymbolLookup &sym, std::string &error)
              s("LIFEBAR::__blk375#offscr_loop.after_kill")};
     const auto sprite = s("__blk375#begin_obj");
     if (!error.empty()) return false;
+    bind_button_wait_return(ButtonWaitExit::round, round_title.wait_return);
+    bind_button_wait_return(ButtonWaitExit::match, match.wait_return);
     if (gsp_native_register_entry(round_title.entry, start_round, "round title") &&
         gsp_native_register_entry(round_title.enter_wake, [](gsp_t *c) { return advance_round(c, true); }, "round title: enter") &&
         gsp_native_register_entry(round_title.exit_wake, [](gsp_t *c) { return advance_round(c, false); }, "round title: exit") &&

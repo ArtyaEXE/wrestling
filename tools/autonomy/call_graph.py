@@ -181,13 +181,18 @@ def score_route(nodes, link, node, root=ROOT):
             raise ValueError(f'Перепроверить путь рекордов. Неоднозначный обработчик {path} {name}')
         return matches[0]
 
-    typed = any(entry['name'] == 'resume_attract_after_scores' for entry in nodes.values())
+    names = {entry['name'] for entry in nodes.values()}
+    typed = 'resume_attract_after_scores' in names
+    typed_wait = 'finish_wait_destination' in names
     if typed:
         enter = locate(attract, 'return start_score_attract(c);')
         writer = locate(attract, 'begin_nested_screen(c, NestedScreenExit::score_attract)')
         read = locate(score, 'end_nested_screen(c, {NestedScreenExit::score_attract})')
         destination = locate(attract, 'return loop_next<0>(c);')
-        locate(score, 'if (gsp_nmodules) c->pc = restore_process_word(c);')
+        if typed_wait:
+            locate(score, 'if (!gsp_nmodules) {')
+        else:
+            locate(score, 'if (gsp_nmodules) c->pc = restore_process_word(c);')
         write_return = find(attract, 'loop_step')
         slot = 'state:score-attract-continuation'
         node(slot, 'Завершение рекордов в состоянии задачи C++', writer)
@@ -208,31 +213,46 @@ def score_route(nodes, link, node, root=ROOT):
         summary = 'Вход и выход из рекордов связаны сохранённым адресом в старом стеке.'
     locate(attract, 'if (i == 1 && try_start_dcs_logo')
     locate(score, 'gsp_native_register_entry(show.entry, begin, "show_hstd")')
-    page_wait = locate(score, 'return start_attract_button_wait(c, page(table).after_input')
-    locate(score, 'if (i + 1 < show.pages.size()) open_page')
+    if typed_wait:
+        page_wait = locate(score, 'return start_attract_button_wait(c, score_wait_exit(')
+        locate(score, 'if (i + 1 < show.pages.size()) return open_page')
+        finish = locate(button, 'return finish_score_button_wait(c, exit);')
+        save_wait = locate(button, 'if (!begin_button_wait(c, exit))')
+        read_wait = locate(button, 'if (const auto exit = end_button_wait(c))')
+        wait_entry = find(button, 'start_attract_button_wait', 'ButtonWaitExit')
+        score_exit = find(score, 'finish_score_button_wait')
+        wait_slot = 'state:button-wait-continuation'
+        wait_label = 'Страница рекордов в состоянии ожидания C++'
+        summary = 'Текущая страница рекордов и выход к логотипу задаются состоянием задачи C++. Формат совместимых снимков сохранён.'
+    else:
+        page_wait = locate(score, 'return start_attract_button_wait(c, page(table).after_input')
+        locate(score, 'if (i + 1 < show.pages.size()) open_page')
+        finish = locate(button, 'resume_score_button_wait(c, parent)')
+        save_wait = locate(button, 'push_process_return(c, parent);')
+        read_wait = locate(button, 'const auto parent = rd_long(c, c->r[A12]);')
+        wait_entry = find(button, 'start_attract_button_wait')
+        score_exit = find(score, 'resume_score_button_wait')
+        wait_slot = 'state:button-wait-return'
+        wait_label = 'Адрес обработчика после ожидания кнопки'
     wake = locate(button, 'sleep_task(c, wait.sleeper, 1, wait.wake, locals);')
     locate(button, 'gsp_native_register_entry(wait.wake, check_button,')
-    finish = locate(button, 'resume_score_button_wait(c, parent)')
-    save_wait = locate(button, 'push_process_return(c, parent);')
-    read_wait = locate(button, 'const auto parent = rd_long(c, c->r[A12]);')
 
     delay = find(button, 'delay')
     check_button = find(button, 'check_button')
-    score_exit = find(score, 'resume_score_button_wait')
-    wait_entry = find(button, 'start_attract_button_wait')
     wait_finish = find(button, 'finish')
     link(write_return, slot, 'write', writer)
     link(slot, score_exit, 'read', read)
     link(delay, check_button, 'wake', wake)
     if not typed:
         link(score_exit, find(attract, 'loop_next', '<#Vi0>'), 'resume', destination)
-    wait_slot = 'state:button-wait-return'
-    node(wait_slot, 'Адрес обработчика после ожидания кнопки', save_wait)
+    node(wait_slot, wait_label, save_wait)
     link(wait_entry, wait_slot, 'write', save_wait)
     link(wait_slot, wait_finish, 'read', read_wait)
     probes = ['score display: return to attract', 'DCS logo: prepare rotating groups']
     if typed:
         probes.append('score display: typed attract return')
+    if typed_wait:
+        probes.append('wait_on_butn: typed return')
     return dict(name='Заставка → рекорды → логотип DCS', wake=wake, probes=probes, summary=summary, steps=[
         ('Цикл заставки запускает таблицу рекордов.', enter),
         (saved, writer),

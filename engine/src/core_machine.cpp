@@ -957,7 +957,18 @@ std::string Core::native_report() const
 }
 uint32_t Core::symbol(const char *name) const { return impl_->m.symbol(name); }
 void Core::poke32(uint32_t addr, uint32_t value) { gsp_wr(&impl_->m.cpu, addr, 32, value); }
-uint32_t Core::peek32(uint32_t addr) const { return gsp_rd(&impl_->m.cpu, addr, 32); }
+uint32_t Core::peek32(uint32_t addr) const
+{
+    auto &m = impl_->m;
+    if (m.cpu.process_ram_base && addr >= m.cpu.process_ram_base) {
+        const auto index = game::ProcessPool::index_at(addr - m.cpu.process_ram_base);
+        if (index < game::ProcessPool::count) {
+            const auto &wait = m.processes.slots[index].button_wait;
+            if (wait && addr == wait->stack) return game::legacy_button_wait_return(wait->exit);
+        }
+    }
+    return gsp_rd(&m.cpu, addr, 32);
+}
 uint64_t Core::frame_count() const { return impl_->m.frames; }
 uint64_t Core::blit_count() const { return impl_->blits; }
 uint64_t Core::frame_dispatches() const { return impl_->m.cpu.frame_dispatches; }

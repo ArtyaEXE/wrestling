@@ -47,6 +47,8 @@ bool reserve_match_flow(gsp_t *c, uint32_t owner, MatchFlowExit exit);
 void bind_nested_screen_returns(const Symbols &s);
 bool begin_nested_screen(gsp_t *c, NestedScreenExit exit);
 std::optional<NestedScreenExit> end_nested_screen(gsp_t *c, std::initializer_list<NestedScreenExit> allowed);
+bool begin_button_wait(gsp_t *c, ButtonWaitExit exit);
+std::optional<ButtonWaitExit> end_button_wait(gsp_t *c);
 void revise_presentation(gsp_t *c, uint32_t owner, ProcessSlot &slot, PresentationContinuation pending);
 std::optional<PresentationWords> read_presentation_words(gsp_t *c, uint32_t owner, unsigned words);
 void restore_presentation(ProcessSlot &slot, PresentationContinuation pending);

@@ -24,7 +24,7 @@ namespace G = eq::game;
 constexpr uint32_t kBioCenter = 100, kBioY = 106, kHints = 10, kBallPid = 1, kBallId = 2;
 
 struct {
-    uint32_t prcslp, blow, bio_after_wait, hint_after_wait, next_bio, logos, mugs, att_txt, att_meter,
+    uint32_t prcslp, blow, next_bio, logos, mugs, att_txt, att_meter,
         attributes, attbars, bios_type, bio_data, bio_setup, pounds, feet, inches,
         ascii, x, x2, y, line_spacing, wsf10, wsf14, tips_title, tips,
         tips_line, loops, tunes, after_bios_retp, halt,
@@ -300,7 +300,7 @@ constexpr char kHintButtonReturn[] = "ATTRACT::NEXT_HINT.after_wait_on_butn";
 
 int bios_wait(gsp_t *c)
 {
-    return start_attract_button_wait(c, a.bio_after_wait, 6 * D::TSEC);
+    return start_attract_button_wait(c, ButtonWaitExit::bio, 6 * D::TSEC);
 }
 int bios_done(gsp_t *c)
 {
@@ -441,7 +441,7 @@ int hints_opened(gsp_t *c)
 }
 int hints_wait(gsp_t *c)
 {
-    return start_attract_button_wait(c, a.hint_after_wait, 15 * D::TSEC);
+    return start_attract_button_wait(c, ButtonWaitExit::hints, 15 * D::TSEC);
 }
 int hints_done(gsp_t *c)
 {
@@ -561,20 +561,9 @@ int ball_tick(gsp_t *c)
 }
 } // namespace
 
-bool resume_bio_button_wait(gsp_t *c, uint32_t parent)
+int finish_bio_button_wait(gsp_t *c, ButtonWaitExit exit)
 {
-    if (!parent || c->trace || c->block_profile) return false;
-    const auto *entry = gsp_native_find_entry(parent);
-    if (!entry) return false;
-    if (parent == a.bio_after_wait && entry->fn == bios_done) {
-        bios_done(c);
-        return true;
-    }
-    if (parent == a.hint_after_wait && entry->fn == hints_done) {
-        hints_done(c);
-        return true;
-    }
-    return false;
+    return exit == ButtonWaitExit::bio ? bios_done(c) : hints_done(c);
 }
 
 int finish_hints_panels(gsp_t *c, bool opening) { return opening ? hints_opened(c) : hints_closed(c); }
@@ -593,8 +582,8 @@ bool register_attract_bios(const SymbolLookup &sym, std::string &error)
     a.prcslp = s("PRCSLP");
     a.blow = s("BLOW_0_TO_1");
     bind_button_wait(s);
-    a.bio_after_wait = s(kBioButtonReturn);
-    a.hint_after_wait = s(kHintButtonReturn);
+    bind_button_wait_return(ButtonWaitExit::bio, s(kBioButtonReturn));
+    bind_button_wait_return(ButtonWaitExit::hints, s(kHintButtonReturn));
     a.next_bio = s("next_bio");
     a.logos = s("__blk215#bio_logos");
     a.mugs = s("wrestler_mugs2");

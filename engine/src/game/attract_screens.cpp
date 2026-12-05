@@ -29,11 +29,7 @@ namespace {
 namespace D = eq::display;
 namespace G = eq::game;
 
-enum class ScreenWait {
-    operator_message, aama, gameplay, copyright_first, copyright_second, tips,
-    sports_logo, title, title_alternate
-};
-int start_screen_wait(gsp_t *c, ScreenWait screen, uint32_t ticks);
+using ScreenWait = ButtonWaitExit;
 
 struct Hook {
     const char *name;
@@ -367,7 +363,7 @@ int draw_operator_message(gsp_t *c)
 
 int operator_wait(gsp_t *c)
 {
-    return start_screen_wait(c, ScreenWait::operator_message, 6 * D::TSEC);
+    return start_attract_button_wait(c, ScreenWait::operator_message, 6 * D::TSEC);
 }
 
 int operator_scale(gsp_t *c)
@@ -433,7 +429,7 @@ int aama_shown(gsp_t *c)
 }
 int aama_wait(gsp_t *c)
 {
-    return start_screen_wait(c, ScreenWait::aama, 4 * D::TSEC);
+    return start_attract_button_wait(c, ScreenWait::aama, 4 * D::TSEC);
 }
 int aama_done(gsp_t *c)
 {
@@ -534,7 +530,7 @@ int gameplay_wiped(gsp_t *c)
 }
 int gameplay_wait(gsp_t *c)
 {
-    return start_screen_wait(c, ScreenWait::gameplay, 10 * D::TSEC);
+    return start_attract_button_wait(c, ScreenWait::gameplay, 10 * D::TSEC);
 }
 int gameplay_freeze(gsp_t *c)
 {
@@ -615,7 +611,7 @@ int copyright_shown(gsp_t *c)
 }
 int copyright_wait1(gsp_t *c)
 {
-    return start_screen_wait(c, ScreenWait::copyright_first, 3 * D::TSEC);
+    return start_attract_button_wait(c, ScreenWait::copyright_first, 3 * D::TSEC);
 }
 int copyright_second(gsp_t *c)
 {
@@ -629,7 +625,7 @@ int copyright_second(gsp_t *c)
 }
 int copyright_wait2(gsp_t *c)
 {
-    return start_screen_wait(c, ScreenWait::copyright_second, 3 * D::TSEC);
+    return start_attract_button_wait(c, ScreenWait::copyright_second, 3 * D::TSEC);
 }
 int copyright_done(gsp_t *c)
 {
@@ -694,7 +690,7 @@ int gen_tips_blown(gsp_t *c)
 }
 int gen_tips_wait(gsp_t *c)
 {
-    return start_screen_wait(c, ScreenWait::tips, 10 * D::TSEC);
+    return start_attract_button_wait(c, ScreenWait::tips, 10 * D::TSEC);
 }
 int gen_tips_done(gsp_t *c)
 {
@@ -768,7 +764,7 @@ int sports_move(gsp_t *c)
 }
 int sports_wait(gsp_t *c)
 {
-    return start_screen_wait(c, ScreenWait::sports_logo, 8 * D::TSEC);
+    return start_attract_button_wait(c, ScreenWait::sports_logo, 8 * D::TSEC);
 }
 int sports_done(gsp_t *c)
 {
@@ -808,7 +804,7 @@ int title_shown(gsp_t *c)
 }
 int title_wait(gsp_t *c)
 {
-    return start_screen_wait(c, ScreenWait::title, 10 * D::TSEC);
+    return start_attract_button_wait(c, ScreenWait::title, 10 * D::TSEC);
 }
 int title_done(gsp_t *c)
 {
@@ -824,7 +820,7 @@ int title2_start(gsp_t *c)
 }
 int title2_wait(gsp_t *c)
 {
-    return start_screen_wait(c, ScreenWait::title_alternate, 8 * D::TSEC);
+    return start_attract_button_wait(c, ScreenWait::title_alternate, 8 * D::TSEC);
 }
 int title2_fade(gsp_t *c)
 {
@@ -870,24 +866,19 @@ int secret_wiped(gsp_t *c) { return nap(c, 8, "ATTRACT::octopus_page.wake"); }
 struct ButtonReturn {
     const char *name;
     gsp_native_fn resume;
-    mutable uint32_t address;
 };
 const ButtonReturn button_returns[] = {
-    {"ATTRACT::__blk52#nxt.after_wait_on_butn", operator_scale, 0},
-    {"ATTRACT::aama_message.after_wait_on_butn", aama_done, 0},
-    {"ATTRACT::__blk39#bug.after_wait_on_butn", gameplay_freeze, 0},
-    {"ATTRACT::show_copyright.after_wait_on_butn.1", copyright_second, 0},
-    {"ATTRACT::show_copyright.after_wait_on_butn.2", copyright_done, 0},
-    {"ATTRACT::show_gen_tips.after_wait_on_butn", gen_tips_done, 0},
-    {"ATTRACT::show_sports_logo.after_wait_on_butn", sports_done, 0},
-    {"ATTRACT::show_title.after_wait_on_butn", title_done, 0},
-    {"ATTRACT::show_title2.after_wait_on_butn", title2_fade, 0},
+    {"ATTRACT::__blk52#nxt.after_wait_on_butn", operator_scale},
+    {"ATTRACT::aama_message.after_wait_on_butn", aama_done},
+    {"ATTRACT::__blk39#bug.after_wait_on_butn", gameplay_freeze},
+    {"ATTRACT::show_copyright.after_wait_on_butn.1", copyright_second},
+    {"ATTRACT::show_copyright.after_wait_on_butn.2", copyright_done},
+    {"ATTRACT::show_gen_tips.after_wait_on_butn", gen_tips_done},
+    {"ATTRACT::show_sports_logo.after_wait_on_butn", sports_done},
+    {"ATTRACT::show_title.after_wait_on_butn", title_done},
+    {"ATTRACT::show_title2.after_wait_on_butn", title2_fade},
 };
-
-int start_screen_wait(gsp_t *c, ScreenWait screen, uint32_t ticks)
-{
-    return start_attract_button_wait(c, button_returns[static_cast<unsigned>(screen)].address, ticks);
-}
+static_assert(std::size(button_returns) == static_cast<unsigned>(ScreenWait::title_alternate) + 1);
 } // namespace
 
 int finish_hidden_backdrop(gsp_t *c)
@@ -921,17 +912,9 @@ bool resume_attract_after_dcs_logo(gsp_t *c, uint32_t parent)
     return true;
 }
 
-bool resume_attract_screen_button_wait(gsp_t *c, uint32_t parent)
+int finish_attract_screen_button_wait(gsp_t *c, ButtonWaitExit exit)
 {
-    if (!parent || c->trace || c->block_profile) return false;
-    for (const auto &target : button_returns) {
-        if (target.address != parent) continue;
-        const auto *entry = gsp_native_find_entry(parent);
-        if (!entry || entry->fn != target.resume) return false;
-        target.resume(c);
-        return true;
-    }
-    return false;
+    return button_returns[static_cast<unsigned>(exit)].resume(c);
 }
 
 bool register_attract_screens(const SymbolLookup &sym, std::string &error)
@@ -1132,10 +1115,12 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
             error = std::string("cannot register ") + hook.name;
             return false;
         }
-    for (const auto &target : button_returns) {
-        target.address = s(target.name);
+    for (unsigned i = 0; i < std::size(button_returns); ++i) {
+        const auto &target = button_returns[i];
+        const auto address = s(target.name);
         if (!error.empty()) return false;
-        if (!gsp_native_register_entry(target.address, target.resume, target.name)) {
+        bind_button_wait_return(static_cast<ScreenWait>(i), address);
+        if (!gsp_native_register_entry(address, target.resume, target.name)) {
             error = std::string("cannot register ") + target.name;
             return false;
         }

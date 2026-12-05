@@ -25,6 +25,7 @@ inline native::Probe packed("DCS logo: packed pixel pair"), first_rows("DCS logo
 
 bool register_dcs_logo_task(const Symbols &s);
 int begin_dcs_logo(gsp_t *c);
+int finish_dcs_button_wait(gsp_t *c);
 bool try_start_dcs_logo(gsp_t *c, uint32_t parent);
 bool resume_attract_after_dcs_logo(gsp_t *c, uint32_t parent);
 } // namespace wwf::game

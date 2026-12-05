@@ -30,6 +30,8 @@ void publish_score_validation(gsp_t *c, uint32_t descriptor, const ScoreValidati
 void validate_score_table(gsp_t *c, uint32_t descriptor, uint32_t bad_audit);
 bool show_score_page(gsp_t *c, ScoreTable table, uint32_t parent);
 bool resume_score_button_wait(gsp_t *c, uint32_t parent);
+enum class ButtonWaitExit;
+int finish_score_button_wait(gsp_t *c, ButtonWaitExit exit);
 bool resume_score_dissolve(gsp_t *c, uint32_t parent);
 int start_score_attract(gsp_t *c);
 int resume_attract_after_scores(gsp_t *c);

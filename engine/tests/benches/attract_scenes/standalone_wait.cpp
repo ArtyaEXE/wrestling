@@ -130,7 +130,7 @@ bool check_scene(bool reference, bool reverse, const WaitRoute &route)
     const auto original_state = stem + "_original.state", player_state = stem + "_player.state";
     if (!reverse) {
         unsigned frame = 0;
-        for (; frame < 4500 && !active_waiter(run, continuation); ++frame) {
+        for (; frame < 7000 && !active_waiter(run, continuation); ++frame) {
             ArcadeInput input{};
             if (route.match && frame >= 300 && frame < 305) input.player[0] = BTN_START;
             if (route.match) for (unsigned press : {720u, 870u, 1150u})
@@ -170,6 +170,19 @@ bool check_scene(bool reference, bool reverse, const WaitRoute &route)
         }
     }
     return true;
+}
+
+bool rejects_unknown_wait_return()
+{
+    screen_bench::Process run;
+    if (!run.init(true, true) || !run.core.load_state("button_wait_scores_final_original.state")) return false;
+    const auto parent = run.sym("ATTRACT::JUST_WAIT.after_wait_on_butn.4");
+    const auto slot = active_waiter(run, parent);
+    if (!slot) return false;
+    run.core.poke32(slot + eq::mproc::PA10, 1);
+    run.core.poke32(run.core.peek32(slot + eq::mproc::PSPTR), run.sym("PRCSLP"));
+    return !run.core.step({}) && !run.core.used_virtual_cpu() &&
+        run.core.error().find("invalid presentation task continuation") != std::string::npos;
 }
 
 struct IntroRoute {
@@ -299,6 +312,7 @@ bool check_standalone_button_wait(bool reference, bool reverse)
     if (!reverse && !check_ticks(reference)) return false;
     const WaitRoute routes[] = {{"scores", "ATTRACT::JUST_WAIT_I.after_wait_on_butn"},
         {"scores_final", "ATTRACT::JUST_WAIT.after_wait_on_butn.4", 10},
+        {"dcs", "nobutn1", 10},
         {"match", "LIFEBAR::__blk375#skip_do_rounds.after_wait_on_butn", 8, true}};
     for (auto &route : routes) {
         if (!check_scene(reference, reverse, route)) {
@@ -307,8 +321,12 @@ bool check_standalone_button_wait(bool reference, bool reverse)
             return false;
         }
     }
+    if (!reference && !rejects_unknown_wait_return()) {
+        std::fputs("Unknown button wait return was not rejected by the player\n", stderr);
+        return false;
+    }
     if (reference && reverse)
-        std::puts("Both builds resumed the first and final score waits and the match wait through presses and timeouts");
+        std::puts("Both builds resumed both score waits, the logo and the match through presses and timeouts");
     const IntroRoute intros[] = {{"round_one", false, 1, 0, 0}, {"round_four", false, 4, 26, 0},
         {"match_nine", true, 9, 0, 0}, {"match_101", true, 101, 38, 0}, {"match_110", true, 110, 38, 0, true},
         {"match_999_world", true, 1000, 0, 1, true}};

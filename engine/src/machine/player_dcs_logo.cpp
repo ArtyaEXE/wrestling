@@ -231,7 +231,7 @@ int next_flash(gsp_t *c)
 
 int wait_for_skip(gsp_t *c)
 {
-    return start_attract_button_wait(c, scene.stop, 100);
+    return start_attract_button_wait(c, ButtonWaitExit::dcs, 100);
 }
 
 // Numeric entries remain available to the legacy diagnostics. Only they publish the pixel helper's registers.
@@ -279,15 +279,14 @@ int legacy_third_row(gsp_t *c)
 }
 } // namespace
 
-bool resume_dcs_logo(gsp_t *c, uint32_t parent)
+int finish_dcs_button_wait(gsp_t *c)
 {
-    if (!scene.entry || parent != scene.stop || !gsp_native_find(scene.entry)) return false;
-    end_logo(c);
-    return true;
+    return end_logo(c);
 }
 
 bool register_dcs_logo_task(const Symbols &s)
 {
+    bind_button_wait_return(ButtonWaitExit::dcs, scene.stop);
     bind_screen_wipe(s, WipeCaller::dcs_logo, "DCS_LOGO", "ATTRACT::DCS_LOGO.after_wipeout", show_logo);
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {scene.entry, begin_dcs_logo}, {scene.build_spin, prepare_rotation}, {scene.hide, start_rotation},

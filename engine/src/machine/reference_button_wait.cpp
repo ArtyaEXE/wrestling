@@ -71,6 +71,11 @@ int start_attract_button_wait(gsp_t *c, uint32_t parent, uint32_t ticks)
     return wait_for_button(c);
 }
 
+int start_attract_button_wait(gsp_t *c, ButtonWaitExit exit, uint32_t ticks)
+{
+    return start_attract_button_wait(c, legacy_button_wait_return(exit), ticks);
+}
+
 void bind_button_wait(const Symbols &s)
 {
     button_wait = {s("wait_on_butn"), s("ATTRACT::__blk215.lp.wake"), s("SOUNDSUP"), s("TEMP"),

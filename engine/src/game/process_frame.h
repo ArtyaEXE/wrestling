@@ -62,6 +62,17 @@ struct NestedScreenContinuation {
 };
 uint32_t legacy_nested_screen_return(NestedScreenExit exit);
 
+enum class ButtonWaitExit {
+    operator_message, aama, gameplay, copyright_first, copyright_second, tips,
+    sports_logo, title, title_alternate, bio, hints, dcs, round, match,
+    score_intercontinental, score_world, score_tag, score_pin, score_streak, count
+};
+struct ButtonWaitContinuation {
+    ButtonWaitExit exit;
+    uint32_t stack;
+};
+uint32_t legacy_button_wait_return(ButtonWaitExit exit);
+
 enum class MatchPromptExit { belt, mode };
 struct MatchChoiceInput { uint32_t previous, cursor; };
 struct MatchChoiceFlash { uint32_t selected; };

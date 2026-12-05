@@ -6,6 +6,7 @@
 #include "game/cmos.h"
 #include "game/sound_tick.h"
 #include "xlat/eq.h"
+#include <algorithm>
 
 namespace wwf::game {
 namespace {
@@ -801,7 +802,9 @@ int finish_task_walk_carryover(gsp_t *c, int result, const WalkCarryover &walk)
 namespace {
 native::Probe presentation_restored("presentation: restored task from snapshot");
 native::Probe nested_screen_restored("nested screen: restored return from snapshot");
+native::Probe button_wait_restored("button wait: restored return from snapshot");
 std::array<uint32_t, 5> nested_returns;
+std::array<uint32_t, static_cast<unsigned>(ButtonWaitExit::count)> button_wait_returns;
 
 bool presentation_fits(uint32_t owner, uint32_t stack, unsigned words)
 {
@@ -862,6 +865,55 @@ std::optional<NestedScreenExit> end_nested_screen(gsp_t *c, std::initializer_lis
 }
 
 ProcessSlot *presentation_task(gsp_t *c, uint32_t owner) { return stored_process(c, owner); }
+
+void bind_button_wait_return(ButtonWaitExit exit, uint32_t address)
+{
+    button_wait_returns[static_cast<unsigned>(exit)] = address;
+}
+
+uint32_t legacy_button_wait_return(ButtonWaitExit exit)
+{
+    return button_wait_returns[static_cast<unsigned>(exit)];
+}
+
+bool begin_button_wait(gsp_t *c, ButtonWaitExit exit)
+{
+    const auto owner = Process(c).base;
+    auto *slot = stored_process(c, owner);
+    const auto stack = c->r[A12] - 32;
+    if (!slot || slot->button_wait || !presentation_fits(owner, stack, 1)) return false;
+    const auto parent = legacy_button_wait_return(exit);
+    if (!parent) return false;
+    c->r[A7] = gsp_add(c, parent - 0x60, 0x60, 0);
+    c->r[A12] = stack;
+    slot->button_wait = ButtonWaitContinuation{exit, stack};
+    if (owner < lists.special_start && stack - owner == GSP_PROCESS_TAUNT_WORD_BITS)
+        slot->round_taunt_word.set(parent);
+    return true;
+}
+
+std::optional<ButtonWaitExit> end_button_wait(gsp_t *c)
+{
+    const auto owner = Process(c).base;
+    auto *slot = stored_process(c, owner);
+    const auto stack = c->r[A12];
+    if (!slot || !presentation_fits(owner, stack, 1)) return std::nullopt;
+    if (slot->button_wait) {
+        if (slot->button_wait->stack != stack) return std::nullopt;
+        const auto exit = slot->button_wait->exit;
+        slot->button_wait.reset();
+        c->r[A12] += 32;
+        return exit;
+    }
+
+    const auto words = read_presentation_words(c, owner, 1);
+    if (!words || !(*words)[0]) return std::nullopt;
+    const auto found = std::find(button_wait_returns.begin(), button_wait_returns.end(), (*words)[0]);
+    if (found == button_wait_returns.end()) return std::nullopt;
+    c->r[A12] += 32;
+    native::hit(button_wait_restored);
+    return static_cast<ButtonWaitExit>(found - button_wait_returns.begin());
+}
 
 bool reserve_match_flow(gsp_t *c, uint32_t owner, MatchFlowExit exit)
 {

@@ -68,6 +68,7 @@ void gsp_reset(gsp_t *c)
     const auto palette_ram_base = c->palette_ram_base;
     const auto frame_timing_base = c->frame_timing_base;
     const auto roster_ram_base = c->roster_ram_base;
+    const auto camera_ram_base = c->camera_ram_base;
     auto *trace = c->trace;
     void *trace_user = c->trace_user;
     auto *profile = c->block_profile;
@@ -82,6 +83,7 @@ void gsp_reset(gsp_t *c)
     c->palette_ram_base = palette_ram_base;
     c->frame_timing_base = frame_timing_base;
     c->roster_ram_base = roster_ram_base;
+    c->camera_ram_base = camera_ram_base;
     c->trace = trace;
     c->trace_user = trace_user;
     c->block_profile = profile;

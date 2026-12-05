@@ -65,6 +65,7 @@ typedef struct gsp {
     uint32_t palette_ram_base; /* old addresses of native palette allocation and transfers */
     uint32_t frame_timing_base; /* old address of the native display timer and related words */
     uint32_t roster_ram_base; /* old address of the active wrestler slots */
+    uint32_t camera_ram_base; /* camera coordinates and enable flag for fighter motion */
 
     uint32_t hist[64];        /* the last dispatch targets */
     unsigned hist_pos;
@@ -99,6 +100,8 @@ extern uint8_t *gsp_ram;
 #define GSP_ROLLING_FRAME_BITS 0x210u
 #define GSP_ROSTER_COUNT 7u
 #define GSP_ROSTER_BITS (GSP_ROSTER_COUNT * 32u)
+#define GSP_CAMERA_POS_BITS (3u * (GSP_ROSTER_COUNT + 1u) * 32u)
+#define GSP_FIGHTER_MOTION_BITS 0x260u
 #define GSP_PROCESS_NORMAL_STRIDE 0x600u
 #define GSP_PROCESS_SPECIAL_STRIDE 0x1380u
 #define GSP_PROCESS_NORMAL_BITS (150u * GSP_PROCESS_NORMAL_STRIDE)
@@ -121,13 +124,15 @@ static inline int gsp_may_touch_process_pool(const gsp_t *c, uint32_t addr)
     }
     if (off >= GSP_PROCESS_NORMAL_BITS + GSP_PROCESS_SPECIAL_BITS) return 1; /* before slot zero */
     const uint32_t within = (off - GSP_PROCESS_NORMAL_BITS) % GSP_PROCESS_SPECIAL_STRIDE;
-    return within < GSP_PROCESS_HEADER_BITS || within >= GSP_PROCESS_SPECIAL_STRIDE - 31u;
+    const uint32_t prefix = GSP_PROCESS_HEADER_BITS + (c->camera_ram_base ? GSP_FIGHTER_MOTION_BITS : 0);
+    return within < prefix || within >= GSP_PROCESS_SPECIAL_STRIDE - 31u;
 }
 
 static inline int gsp_plain_ram(const gsp_t *c, uint32_t addr)
 {
     return addr + 31u - c->audio_ram_base >= GSP_GAMEPLAY_AUDIO_BITS + 31u &&
         (!c->roster_ram_base || addr + 31u - c->roster_ram_base >= GSP_ROSTER_BITS + 31u) &&
+        (!c->camera_ram_base || addr + 31u - c->camera_ram_base >= GSP_CAMERA_POS_BITS + 31u) &&
         (!c->palette_ram_base || addr + 31u - c->palette_ram_base >= GSP_PALETTE_RAM_BITS + 31u) &&
         (!c->frame_timing_base || (addr + 31u - c->frame_timing_base >= GSP_FRAME_TIMING_BITS + 31u &&
           addr + 31u - (GSP_RAM_BASE + GSP_DISPLAY_PAGE_BITS) >= 47u &&

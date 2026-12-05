@@ -16,6 +16,8 @@ int check_overlap()
     std::string error;
     if (!original.init("../../xlat", error) || !port.init("../../xlat", error) ||
         !task.init("../../xlat", error)) return 2;
+    for (auto *m : {&port, &task})
+        if (!m->bind_process_pool(error) || !m->bind_roster(error) || !m->bind_fighter_motion(error)) return 2;
     const auto blank = original.ram;
     unsigned cases = 0, moved_x = 0, moved_z = 0, stationary = 0;
     for (unsigned state = 0; state < 9; ++state)
@@ -23,6 +25,9 @@ int check_overlap()
             for (unsigned sample = 0; sample < 24; ++sample) {
                 for (auto *m : {&original, &port, &task}) {
                     m->ram = blank;
+                    m->restore_process_pool();
+                    m->restore_roster();
+                    m->restore_fighter_motion();
                     gsp_ram = m->ram.data();
                     gsp_native_clear();
                     auto &c = m->cpu;
@@ -85,8 +90,17 @@ int check_overlap()
                 // Compare both wrestler records. Only the process locals are saved on the direct path.
                 const auto start = (original.symbol("SPRCSTR") - machine::kRamBase) / 8;
                 const auto end = start + 2 * eq::mproc::SPRCSIZ / 8;
-                if (!std::equal(original.ram.begin()+start, original.ram.begin()+end, port.ram.begin()+start) ||
-                    !std::equal(original.ram.begin()+start, original.ram.begin()+end, task.ram.begin()+start) ||
+                const auto matches = [&](const machine::Machine &m) {
+                    bool same = true;
+                    auto offset = start;
+                    m.visit_game_ram(start, end, [&](const void *data, size_t size) {
+                        const auto *bytes = static_cast<const uint8_t *>(data);
+                        same = same && std::equal(bytes, bytes + size, original.ram.data() + offset);
+                        offset += size;
+                    });
+                    return same;
+                };
+                if (!matches(port) || !matches(task) ||
                     !std::equal(original.cpu.r, original.cpu.r+32, port.cpu.r) ||
                     !std::equal(original.cpu.r+A8, original.cpu.r+A12, task.cpu.r+A8)) {
                     std::fprintf(stderr, "overlap state %u depth %d sample %u\n", state, depth, sample);

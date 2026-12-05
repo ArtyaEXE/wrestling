@@ -20,18 +20,25 @@ int check_roster_order()
     machine::Machine original, candidate;
     std::string error;
     if (!original.init("../../xlat", error) || !candidate.init("../../xlat", error)) return 2;
+    if (!candidate.bind_process_pool(error) || !candidate.bind_roster(error) || !candidate.bind_fighter_motion(error))
+        return 2;
     const auto blank = original.ram;
     enum Rule { simultaneous, smart, combo, pinned, pin_owner, zombie, dead_with_mate, rejected_run,
-                status_already_set, all_filtered, run_keeps_scanning, grounded_run, waiting_for_hit, blocking };
+                status_already_set, all_filtered, run_keeps_scanning, grounded_run, waiting_for_hit, blocking,
+                touches_edge, misses_edge };
     unsigned cases = 0;
     for (bool odd : {false, true})
     for (const auto rule : {simultaneous, smart, combo, pinned, pin_owner, zombie, dead_with_mate, rejected_run,
-                            status_already_set, all_filtered, run_keeps_scanning, grounded_run, waiting_for_hit, blocking}) {
+                            status_already_set, all_filtered, run_keeps_scanning, grounded_run, waiting_for_hit, blocking,
+                            touches_edge, misses_edge}) {
         sound_bench::Output emitted[2];
         for (auto *m : {&original, &candidate}) {
             const bool port = m == &candidate;
             auto &c = m->cpu;
             m->ram = blank;
+            m->restore_process_pool();
+            m->restore_roster();
+            m->restore_fighter_motion();
             gsp_ram = m->ram.data();
             gsp_native_clear();
             gsp_set_st(&c, 0x30);
@@ -97,6 +104,11 @@ int check_roster_order()
                 wr_word(&c, first + P::INRING, 1);
                 wr_word(&c, second + P::INRING, 1);
                 break;
+            case touches_edge:
+            case misses_edge:
+                wr_word(&c, first + P::OBJ_COLLX1, uint16_t(-10));
+                wr_word(&c, first + P::OBJ_COLLX2, rule == touches_edge ? 0 : uint16_t(-1));
+                break;
             case simultaneous:
             case run_keeps_scanning: break;
             }
@@ -112,9 +124,9 @@ int check_roster_order()
             const auto other_attacker = fighter(odd ? 0 : last);
             const bool run_continues = rule == run_keeps_scanning;
             const bool first_hit = rule == simultaneous || rule == pin_owner || run_continues ||
-                rule == grounded_run || rule == waiting_for_hit || rule == blocking;
+                rule == grounded_run || rule == waiting_for_hit || rule == blocking || rule == touches_edge;
             const bool second_hit = rule == smart || rule == combo || rule == pinned ||
-                rule == zombie || rule == dead_with_mate || run_continues;
+                rule == zombie || rule == dead_with_mate || run_continues || rule == misses_edge;
             const auto owner = run_continues ? other_attacker : preferred;
             const auto match = [&](uint32_t who, bool hit) { return rd_long(&c, who + P::WHOHITME) == (hit ? owner : 0); };
             const auto marked = [&](uint32_t who) { return (rd_word(&c, who + P::ANIMODE) & N::MODE_STATUS) != 0; };

@@ -165,6 +165,7 @@ add_library(wwf_runtime OBJECT
   src/game/wrestler.cpp
   src/game/confine.cpp
   src/game/ring_out.cpp
+  src/game/fighter_motion.cpp
   src/game/collision.cpp
   src/game/hits.cpp
   src/game/animation_motion.cpp

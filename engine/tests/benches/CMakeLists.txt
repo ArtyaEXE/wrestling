@@ -73,7 +73,7 @@ add_custom_target(match_loop_fixture DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/match_
 add_dependencies(check_game_loop match_loop_fixture)
 module_bench(round_reset resets roster_storage)
 add_dependencies(check_round_reset match_loop_fixture)
-module_bench(collision overlap)
+module_bench(collision overlap motion_storage)
 module_bench(hold_combos sequences)
 module_bench(roll_uppercut input)
 module_bench(grab_toss input)

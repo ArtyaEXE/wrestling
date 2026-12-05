@@ -20,6 +20,7 @@
 #include "game/getup_meter.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
+#include "game/fighter_motion.h"
 
 namespace wwf::game {
 
@@ -100,13 +101,15 @@ void left_as(gsp_t *c, std::initializer_list<std::pair<int, uint32_t>> regs)
 // The wrestler's place for the scroller: x, the ground's y (not below 0), z.
 void update_positions(gsp_t *c)
 {
-    const uint32_t i = field(c, P::PLYRNUM) * 32;
-    wr_long(c, A.wrestler_x + i, field_long(c, P::OBJ_XPOS));
+    const auto fighter = c->r[A13], slot = field(c, P::PLYRNUM);
+    const auto position = fighter_position(c, fighter);
     const int32_t y = s32(field(c, P::GROUND_Y) << 16);
-    wr_long(c, A.wrestler_y + i, y < 0 ? 0 : static_cast<uint32_t>(y));
-    wr_long(c, gsp_add(c,A.wrestler_z,i,0), field_long(c, P::OBJ_ZPOS));
-    set_result_flags(c,field_long(c,P::OBJ_ZPOS));
-    left_as(c, {{A0, i}, {A1, A.wrestler_z + i}, {A14, field_long(c, P::OBJ_ZPOS)}});
+    store_camera_position(c, {A.wrestler_x, A.wrestler_y, A.wrestler_z}, slot,
+                          {position.x, y < 0 ? 0u : static_cast<uint32_t>(y), position.z});
+    const auto offset = slot * 32;
+    const auto z_slot = gsp_add(c, A.wrestler_z, offset, 0);
+    set_result_flags(c, position.z);
+    left_as(c, {{A0, offset}, {A1, z_slot}, {A14, position.z}});
 }
 
 // Which way the closest opponent is (NEW_FACING_DIR). The opponent's process stays in A10.
@@ -114,11 +117,11 @@ void update_newfacing(gsp_t *c)
 {
     const uint32_t opp = wrestler_at_slot(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM));
     c->r[A10] = opp;
-    const auto ahead = [&](uint32_t f) { return s32(rd_long(c, opp + f)) > s32(field_long(c, f)); };
-    const uint32_t z = ahead(P::OBJ_ZPOS) ? G::MOVE_DOWN : G::MOVE_UP;
-    const uint32_t dir = (ahead(P::OBJ_XPOS) ? G::MOVE_RIGHT : G::MOVE_LEFT) | z;
+    const auto me = fighter_position(c, c->r[A13]), other = fighter_position(c, opp);
+    const uint32_t z = s32(other.z) > s32(me.z) ? G::MOVE_DOWN : G::MOVE_UP;
+    const uint32_t dir = (s32(other.x) > s32(me.x) ? G::MOVE_RIGHT : G::MOVE_LEFT) | z;
     set_field(c, P::NEW_FACING_DIR, dir);
-    left_as(c, {{A0, dir}, {A1, z}, {A2, field_long(c, P::OBJ_ZPOS)}, {A3, rd_long(c, opp + P::OBJ_ZPOS)}});
+    left_as(c, {{A0, dir}, {A1, z}, {A2, me.z}, {A3, other.z}});
 }
 
 // Friction (in modes that have it) takes the x speed toward 0, not past it.

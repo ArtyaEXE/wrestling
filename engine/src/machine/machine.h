@@ -18,6 +18,7 @@
 #include "game/draw_queue.h"
 #include "game/palette_state.h"
 #include "game/frame_timing.h"
+#include "game/fighter_motion.h"
 #include "video/screen.h"
 #include "audio/event.h"
 #include "audio/gameplay.h"
@@ -49,6 +50,8 @@ struct Machine {
     game::PaletteState palettes;
     game::FrameTiming frame_timing;
     std::array<uint32_t, GSP_ROSTER_COUNT> roster{};
+    std::array<game::FighterMotion, game::ProcessPool::special_count> fighter_motions{};
+    game::CameraPositions camera_positions{};
     std::vector<uint8_t> rom, ram, cmos;
     std::vector<uint16_t> fb;       // the bitmap: palette << 8 | color index
     std::vector<uint16_t> colram;   // xRRRRRGGGGGBBBBB
@@ -129,6 +132,9 @@ struct Machine {
     bool bind_roster(std::string &error);
     void restore_roster();
     uint32_t *roster_slot(uint32_t address);
+    bool bind_fighter_motion(std::string &error);
+    void restore_fighter_motion();
+    game::FighterMotion *fighter_motion(uint32_t address);
     void stop_display_commands();
     void prepare_display_window(uint16_t top, uint16_t bottom);
     void reset_display_output(bool erase);
@@ -201,11 +207,18 @@ struct Machine {
                     const auto image = processes.slots[index].image();
                     emit(start, image.data(), image.size());
                 }
+                if (cpu.camera_ram_base && index >= ProcessPool::normal_count) {
+                    const auto &motion = fighter_motions[index - ProcessPool::normal_count];
+                    emit(start + ProcessSlot::bytes, reinterpret_cast<const uint8_t *>(&motion), sizeof motion);
+                }
             }
         }
         if (cpu.roster_ram_base)
             emit((cpu.roster_ram_base - kRamBase) / 8, reinterpret_cast<const uint8_t *>(roster.data()),
                  GSP_ROSTER_BITS / 8);
+        if (cpu.camera_ram_base)
+            emit((cpu.camera_ram_base - kRamBase) / 8, reinterpret_cast<const uint8_t *>(&camera_positions),
+                 sizeof camera_positions);
         const auto audio_start = (cpu.audio_ram_base - kRamBase) / 8;
         if (cpu.audio_ram_base && first < audio_start + audio::GameplayAudio::bytes && last > audio_start) {
             const auto image = gameplay_audio.image(cpu.audio_ram_base);

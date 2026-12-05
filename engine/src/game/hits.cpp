@@ -14,6 +14,7 @@
 #include <string>
 
 #include "game/game.h"
+#include "game/fighter_motion.h"
 #include "game/particles.h"
 #include "game/reactions.h"
 #include "game/wrestler_hit.h"
@@ -66,14 +67,8 @@ struct Pushed {
     }
 };
 
-struct CollisionBounds {
-    uint32_t x1, x2, y1, y2, z1, z2;
-};
-
-constexpr CollisionBounds projectile_fields{Sp::SP_COLLX1, Sp::SP_COLLX2, Sp::SP_COLLY1,
+constexpr ContactBounds projectile_fields{Sp::SP_COLLX1, Sp::SP_COLLX2, Sp::SP_COLLY1,
     Sp::SP_COLLY2, Sp::SP_COLLZ1, Sp::SP_COLLZ2};
-constexpr CollisionBounds wrestler_fields{P::OBJ_COLLX1, P::OBJ_COLLX2, P::OBJ_COLLY1,
-    P::OBJ_COLLY2, P::OBJ_COLLZ1, P::OBJ_COLLZ2};
 
 // Write each projectile's collision bounds from its current sprite and offsets.
 void set_spobj_boxes(gsp_t *c, uint32_t list)
@@ -98,19 +93,24 @@ void set_spobj_boxes(gsp_t *c, uint32_t list)
     r[A0] = 0;
 }
 
-bool touches(gsp_t *c, const CollisionBounds &bounds, uint32_t target, const CollisionBounds &fields)
+bool touches(gsp_t *c, const ContactBounds &bounds, const ContactBounds &target)
 {
-    const auto edge = [&](uint32_t offset) { return s32(c->r[A14] = rd_word(c, target + offset)); };
-    return edge(fields.x2) >= s32(bounds.x1) && edge(fields.x1) <= s32(bounds.x2) &&
-           edge(fields.y2) >= s32(bounds.y1) && edge(fields.y1) <= s32(bounds.y2) &&
-           edge(fields.z2) >= s32(bounds.z1) && edge(fields.z1) <= s32(bounds.z2);
+    const auto edge = [&](uint32_t value) { return s32(c->r[A14] = value); };
+    return edge(target.x2) >= s32(bounds.x1) && edge(target.x1) <= s32(bounds.x2) &&
+           edge(target.y2) >= s32(bounds.y1) && edge(target.y1) <= s32(bounds.y2) &&
+           edge(target.z2) >= s32(bounds.z1) && edge(target.z1) <= s32(bounds.z2);
 }
 
-CollisionBounds projectile_box(gsp_t *c, uint32_t projectile)
+ContactBounds projectile_contact(gsp_t *c, uint32_t projectile)
 {
     const auto field = [&](uint32_t offset) { return rd_word(c, projectile + offset); };
-    const CollisionBounds bounds{field(projectile_fields.x1), field(projectile_fields.x2),
-        field(projectile_fields.y1), field(projectile_fields.y2), field(projectile_fields.z1), field(projectile_fields.z2)};
+    return {field(projectile_fields.x1), field(projectile_fields.x2), field(projectile_fields.y1),
+            field(projectile_fields.y2), field(projectile_fields.z1), field(projectile_fields.z2)};
+}
+
+ContactBounds projectile_box(gsp_t *c, uint32_t projectile)
+{
+    const auto bounds = projectile_contact(c, projectile);
     // Preserve the operands visible to the original routines at the collision boundary.
     uint32_t *r = c->r;
     r[A0] = bounds.x1;
@@ -134,7 +134,7 @@ bool find_projectile_pair(gsp_t *c, uint32_t first_list, uint32_t second_list)
         const auto bounds = projectile_box(c, first);
         for (; second; second = rd_long(c, second + Sp::SP_NEXT)) {
             r[A8] = second;
-            if (!touches(c, bounds, second, projectile_fields)) continue;
+            if (!touches(c, bounds, projectile_contact(c, second))) continue;
             hit(p_obj_obj);
             return call_cpp<collide_projectiles>(c, {}, 1, first, second);
         }
@@ -158,7 +158,7 @@ bool find_projectile_hit(gsp_t *c, uint32_t list)
             r[A6] = G::NUM_WRES - index;
             if (!wrestler) continue;
             if (((r[A14] = rd_word(c, wrestler + P::ANIMODE)) >> N::MODE_NOCOLLIS_BIT) & 1) continue;
-            if (!touches(c, bounds, wrestler, wrestler_fields)) continue;
+            if (!touches(c, bounds, fighter_contact(c, wrestler))) continue;
             hit(p_obj_wrestler);
             return call_cpp<react_special>(c, {}, 1, ProjectileContact{projectile, wrestler, bounds.z1});
         }
@@ -186,23 +186,22 @@ bool object_collisions(gsp_t *c)
     return true;
 }
 
-struct AttackBox {
-    uint16_t x1, x2, y1, y2, z1, z2;
-};
+using AttackBox = BoxBounds<uint16_t>;
 
 AttackBox measure_attack_box(gsp_t *c, uint32_t attacker)
 {
     const auto field = [&](uint32_t f) { return rd_word(c, attacker + f); };
-    const auto y1 = field(P::OBJ_YPOSINT) + field(P::OBJ_ATTYOFF);
-    const auto z1 = field(P::OBJ_ZPOSINT) + field(P::OBJ_ATTZOFF);
+    const auto shape = fighter_attack_shape(c, attacker);
+    const auto y1 = field(P::OBJ_YPOSINT) + shape.y;
+    const auto z1 = field(P::OBJ_ZPOSINT) + shape.z;
     const auto control = field(P::OBJ_CONTROL);
     const bool flipped = control & D::M_FLIPH;
-    const auto x = field(P::OBJ_XPOSINT), offset = field(P::OBJ_ATTXOFF), width = field(P::OBJ_ATTWIDTH);
+    const auto x = field(P::OBJ_XPOSINT), offset = shape.x, width = shape.width;
     const auto x1 = flipped ? x - offset - width : x + offset;
     const auto x2 = x1 + width;
     const AttackBox box{static_cast<uint16_t>(x1), static_cast<uint16_t>(x2),
-                        static_cast<uint16_t>(y1), static_cast<uint16_t>(y1 + field(P::OBJ_ATTHEIGHT)),
-                        static_cast<uint16_t>(z1), static_cast<uint16_t>(z1 + field(P::OBJ_ATTDEPTH))};
+                        static_cast<uint16_t>(y1), static_cast<uint16_t>(y1 + shape.height),
+                        static_cast<uint16_t>(z1), static_cast<uint16_t>(z1 + shape.depth)};
     // Preserve the original COLLIS observations for snapshots and legacy diagnostics.
     wr_word(c, A.x1, box.x1);
     wr_word(c, A.x2, box.x2);
@@ -226,15 +225,16 @@ bool allows_attack_contact(gsp_t *c, const AttackBox &box, StrikeActors actors)
     if ((r[A0] = a(P::IMMOBILIZE_TIME)) != 0) return false;
     // the attack box against the victim's
     struct Edge { uint16_t attack; uint32_t projection, target; };
-    const Edge sides[] = {{box.x1, A.x1, P::OBJ_COLLX2}, {box.x2, A.x2, P::OBJ_COLLX1},
-                          {box.y1, A.y1, P::OBJ_COLLY2}, {box.y2, A.y2, P::OBJ_COLLY1},
-                          {box.z1, A.z1, P::OBJ_COLLZ2}, {box.z2, A.z2, P::OBJ_COLLZ1}};
+    const auto target_box = fighter_contact(c, vic);
+    const Edge sides[] = {{box.x1, A.x1, target_box.x2}, {box.x2, A.x2, target_box.x1},
+                          {box.y1, A.y1, target_box.y2}, {box.y2, A.y2, target_box.y1},
+                          {box.z1, A.z1, target_box.z2}, {box.z2, A.z2, target_box.z1}};
     for (int i = 0; i < 6; i++) {
         const auto &edge = sides[i];
         const auto attack = c->fs[0] != 16 ? rd_word(c, edge.projection) :
             c->fe[0] ? gsp_sext(edge.attack, 16) : edge.attack;
         r[A0] = attack;
-        const auto target = v(edge.target);
+        const auto target = edge.target;
         r[A1] = target;
         if (i % 2 == 0 ? s32(target) < s32(attack) : s32(target) > s32(attack)) return false;
     }
@@ -295,7 +295,7 @@ void mark_attack_contact(gsp_t *c, StrikeActors actors)
     wr_word(c, atk + P::HITBLOCKER, blocked);
 
     const auto ax = a(P::OBJ_XPOSINT), vx = v(P::OBJ_XPOSINT);
-    const auto az = rd_long(c, atk + P::OBJ_ZPOS), vz = rd_long(c, vic + P::OBJ_ZPOS);
+    const auto az = fighter_position(c, atk).z, vz = fighter_position(c, vic).z;
     const auto horizontal = s32(ax) <= s32(vx) ? G::MOVE_LEFT : G::MOVE_RIGHT;
     const auto vertical = s32(az) <= s32(vz) ? G::MOVE_UP : G::MOVE_DOWN;
     const auto side = horizontal | vertical;

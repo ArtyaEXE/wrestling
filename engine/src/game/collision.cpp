@@ -3,6 +3,7 @@
 #include <string>
 
 #include "game/collision.h"
+#include "game/fighter_motion.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
 
@@ -51,24 +52,17 @@ CollisionBoxResult build_collision_box(gsp_t *c, uint32_t w)
     wr_word(c, w + P::OBJ_BOXZOFF, zoff);
     wr_word(c, w + P::OBJ_BOXDEPTH, depth);
     const uint32_t y2 = rd_word(c, w + P::OBJ_YPOSINT) - rd_word(c, frame + S::IANI3Y);
-    wr_word(c, w + P::OBJ_COLLY2, y2);
-    wr_word(c, w + P::OBJ_COLLY1, y2 - rd_word(c, frame + S::IANI3ID));
+    const uint32_t y1 = y2 - rd_word(c, frame + S::IANI3ID);
     const uint32_t z1 = rd_word(c, w + P::OBJ_ZPOSINT) + rd_word(c, w + P::OBJ_BOXZOFF);
-    wr_word(c, w + P::OBJ_COLLZ1, z1);
-    wr_word(c, w + P::OBJ_COLLZ2, z1 + rd_word(c, w + P::OBJ_BOXDEPTH));
+    const uint32_t z2 = z1 + rd_word(c, w + P::OBJ_BOXDEPTH);
     const auto x = rd_word(c, w + P::OBJ_XPOSINT);
     const auto xoff = rd_word(c, frame + S::IANI3X);
     const auto width = rd_word(c, frame + S::IANI3Z);
     const bool flipped = (rd_word(c, w + P::OBJ_CONTROL) >> D::B_FLIPH) & 1;
     const auto edge = flipped ? x - xoff : x + xoff;
-    if (flipped) {
-        hit(p_box_flipped);
-        wr_word(c, w + P::OBJ_COLLX2, edge);
-        wr_word(c, w + P::OBJ_COLLX1, edge - width);
-    } else {
-        wr_word(c, w + P::OBJ_COLLX1, edge);
-        wr_word(c, w + P::OBJ_COLLX2, edge + width);
-    }
+    if (flipped) hit(p_box_flipped);
+    const ContactBounds bounds{flipped ? edge - width : edge, flipped ? edge : edge + width, y1, y2, z1, z2};
+    store_fighter_contact(c, w, bounds);
     return {frame, edge, width, flipped};
 }
 
@@ -106,16 +100,17 @@ void separate_wrestler(gsp_t *c, uint32_t me, Publish publish)
         }
         if ((publish(A0, my(P::ANIMODE)) >> N::MODE_OVERLAP_BIT) & 1) continue;
         // the overlaps: right (ROX), left (LOX), bottom (BOZ), top (TOZ); y must overlap too
-        const auto rox = s32(publish(A5, my(P::OBJ_COLLX2) - publish(A1, his(P::OBJ_COLLX1))));
+        const auto own_box = fighter_contact(c, me), other_box = fighter_contact(c, other);
+        const auto rox = s32(publish(A5, own_box.x2 - publish(A1, other_box.x1)));
         if (rox <= 0) continue;
-        const auto lox = s32(publish(A6, his(P::OBJ_COLLX2) - publish(A0, my(P::OBJ_COLLX1))));
+        const auto lox = s32(publish(A6, other_box.x2 - publish(A0, own_box.x1)));
         if (lox <= 0) continue;
-        const auto boz = s32(publish(A7, my(P::OBJ_COLLZ2) - publish(A1, his(P::OBJ_COLLZ1))));
+        const auto boz = s32(publish(A7, own_box.z2 - publish(A1, other_box.z1)));
         if (boz <= 0) continue;
-        const auto toz = s32(publish(A8, his(P::OBJ_COLLZ2) - publish(A0, my(P::OBJ_COLLZ1))));
+        const auto toz = s32(publish(A8, other_box.z2 - publish(A0, own_box.z1)));
         if (toz <= 0) continue;
-        if (s32(publish(A1, my(P::OBJ_COLLY2) - publish(A0, his(P::OBJ_COLLY1)))) <= 0) continue;
-        if (s32(publish(A0, his(P::OBJ_COLLY2) - publish(A1, my(P::OBJ_COLLY1)))) <= 0) continue;
+        if (s32(publish(A1, own_box.y2 - publish(A0, other_box.y1))) <= 0) continue;
+        if (s32(publish(A0, other_box.y2 - publish(A1, own_box.y1))) <= 0) continue;
         const bool running = publish(A0, mode) == P::MODE_RUNNING;
         bool by_z = running;
         if (!running) {
@@ -133,12 +128,12 @@ void separate_wrestler(gsp_t *c, uint32_t me, Publish publish)
         const int32_t dx = rox > lox ? lox : -rox;
         const int32_t dz = boz > toz ? toz : -boz;
         hit(by_z ? p_overlap_z : p_overlap_x);
-        wr_word(c, me + axis, publish(A0, my(axis) + (by_z ? dz : dx)));
+        store_fighter_axis(c, me, by_z, publish(A0, my(axis) + (by_z ? dz : dx)));
         const auto direction = publish(A0, my(P::MOVE_DIR));
         if (direction && !publish(A0, direction & drift_mask)) {
             hit(p_overlap_drift);
             const auto drift = publish(A0, (by_z ? dx : dz) > 0 ? 3u : uint32_t(-3));
-            wr_word(c, me + drift_axis, publish(A14, my(drift_axis) + drift));
+            store_fighter_axis(c, me, !by_z, publish(A14, my(drift_axis) + drift));
         }
         return;
     }

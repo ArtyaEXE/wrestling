@@ -68,6 +68,21 @@ static_assert(DrawQueue::byte_size * 8 == GSP_DRAW_QUEUE_BITS);
 static_assert(game::FrameTiming::bytes * 8 == GSP_FRAME_TIMING_BITS);
 static_assert(PaletteState::bytes * 8 == GSP_PALETTE_RAM_BITS);
 static_assert(GSP_ROSTER_COUNT == eq::game::NUM_WRES);
+using game::FighterMotion;
+using game::CameraPositions;
+static_assert(sizeof(game::SplitFixedPoint) == 4 && offsetof(game::SplitFixedPoint, whole) == 2);
+static_assert(sizeof(FighterMotion) * 8 == GSP_FIGHTER_MOTION_BITS);
+static_assert(sizeof(CameraPositions) * 8 == GSP_CAMERA_POS_BITS && CameraPositions::entries == GSP_ROSTER_COUNT + 1);
+namespace P = eq::plyr;
+static_assert(GSP_PROCESS_HEADER_BITS == P::OBJ_XPOS && P::OBJ_XPOS + GSP_FIGHTER_MOTION_BITS == P::CLOSEST_DIST);
+static_assert(P::OBJ_XPOS + offsetof(FighterMotion, priority) * 8 == P::OBJ_PRIORITY);
+static_assert(P::OBJ_XPOS + offsetof(FighterMotion, body) * 8 == P::OBJ_BOXXOFF);
+static_assert(P::OBJ_XPOS + offsetof(FighterMotion, contact) * 8 == P::OBJ_COLLX1);
+static_assert(P::OBJ_XPOS + offsetof(FighterMotion, attack) * 8 == P::OBJ_ATTXOFF);
+static_assert(P::OBJ_XPOS + offsetof(FighterMotion, target_offset) * 8 == P::TGT_XOFF);
+static_assert(P::OBJ_XPOS + offsetof(FighterMotion, velocity) * 8 == P::OBJ_XVEL);
+static_assert(P::OBJ_XPOS + offsetof(FighterMotion, gravity) * 8 == P::OBJ_GRAVITY);
+static_assert(P::OBJ_XPOS + offsetof(FighterMotion, friction) * 8 == P::OBJ_FRICTION);
 static_assert(PaletteState::banks == eq::sys::NUMPAL && PaletteState::capacity == eq::sys::NUMPALT);
 static_assert(offsetof(game::PendingPalette, source) * 8 == eq::sys::PALSRC &&
               offsetof(game::PendingPalette, destination) * 8 == eq::sys::PALDEST);
@@ -134,6 +149,18 @@ RamRegion projected_region(Machine &m, uint32_t addr, uint32_t width)
     const auto roster = m.cpu.roster_ram_base;
     if (roster && addr + width - 1 - roster < GSP_ROSTER_BITS + width - 1)
         return {roster, GSP_ROSTER_BITS, reinterpret_cast<uint8_t *>(m.roster.data())};
+    if (const auto camera = m.cpu.camera_ram_base) {
+        if (addr + width - 1 - camera < GSP_CAMERA_POS_BITS + width - 1)
+            return {camera, GSP_CAMERA_POS_BITS, reinterpret_cast<uint8_t *>(&m.camera_positions)};
+        const auto base = m.cpu.process_ram_base + GSP_PROCESS_NORMAL_BITS;
+        const auto offset = addr - base;
+        if (offset < GSP_PROCESS_SPECIAL_BITS) {
+            const auto slot = offset / GSP_PROCESS_SPECIAL_STRIDE;
+            const auto start = base + slot * GSP_PROCESS_SPECIAL_STRIDE + GSP_PROCESS_HEADER_BITS;
+            if (addr + width - 1 - start < GSP_FIGHTER_MOTION_BITS + width - 1)
+                return {start, GSP_FIGHTER_MOTION_BITS, reinterpret_cast<uint8_t *>(&m.fighter_motions[slot])};
+        }
+    }
     if (!m.cpu.draw_ram_base) return {};
     const auto cursor = m.cpu.draw_cursor_address, queue = m.cpu.draw_ram_base;
     if (addr + width - 1 - cursor < 32 + width - 1)
@@ -352,6 +379,7 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
     cpu.palette_ram_base = 0;
     cpu.frame_timing_base = 0;
     cpu.roster_ram_base = 0;
+    cpu.camera_ram_base = 0;
     gameplay_audio = {};
     processes = {};
     objects = {};
@@ -359,6 +387,8 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
     palettes = {};
     frame_timing = {};
     roster = {};
+    fighter_motions = {};
+    camera_positions = {};
     cmos.assign(kCmosBytes + 16, 0);
     fb.assign(static_cast<size_t>(kBitmapW) * kBitmapH, 0);
     colram.assign(kColors, 0);
@@ -384,7 +414,7 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
     trap_targets_ = {};
     if (!gsp_nmodules && (!bind_trap_vectors(error) || !bind_gameplay_audio(error) || !bind_process_pool(error) ||
                           !bind_object_pool(error) || !bind_draw_queue(error) || !bind_palette_state(error) ||
-                          !bind_frame_timing(error) || !bind_roster(error))) return false;
+                          !bind_frame_timing(error) || !bind_roster(error) || !bind_fighter_motion(error))) return false;
     gsp_reset(&cpu);
     return true;
 }
@@ -630,6 +660,43 @@ uint32_t *Machine::roster_slot(uint32_t address)
 {
     const auto offset = address - cpu.roster_ram_base;
     return offset < GSP_ROSTER_BITS && (offset & 31) == 0 ? &roster[offset / 32] : nullptr;
+}
+
+bool Machine::bind_fighter_motion(std::string &error)
+{
+    if (cpu.camera_ram_base) return true;
+    const auto base = symbol("fudge_x");
+    constexpr auto stride = CameraPositions::entries * 32;
+    if (!cpu.process_ram_base || !cpu.roster_ram_base ||
+        base < cpu.roster_ram_base + GSP_ROSTER_BITS || base > kRamEnd - GSP_CAMERA_POS_BITS || (base & 15) ||
+        symbol("fudge_y") != base + stride || symbol("fudge_z") != base + 2 * stride ||
+        symbol("wrestler_x") != base + 32 || symbol("wrestler_y") != base + stride + 32 ||
+        symbol("wrestler_z") != base + 2 * stride + 32 || symbol("match_time") != base + GSP_CAMERA_POS_BITS) {
+        error = "invalid wrestler motion or camera position layout";
+        return false;
+    }
+    cpu.camera_ram_base = base;
+    restore_fighter_motion();
+    return true;
+}
+
+void Machine::restore_fighter_motion()
+{
+    if (!cpu.camera_ram_base) return;
+    const auto special = cpu.process_ram_base + GSP_PROCESS_NORMAL_BITS;
+    for (size_t index = 0; index < fighter_motions.size(); ++index) {
+        const auto offset = special - kRamBase + index * GSP_PROCESS_SPECIAL_STRIDE + GSP_PROCESS_HEADER_BITS;
+        std::memcpy(&fighter_motions[index], ram.data() + offset / 8, sizeof(FighterMotion));
+    }
+    std::memcpy(&camera_positions, ram.data() + (cpu.camera_ram_base - kRamBase) / 8, sizeof camera_positions);
+}
+
+FighterMotion *Machine::fighter_motion(uint32_t address)
+{
+    const auto offset = address - cpu.process_ram_base - GSP_PROCESS_NORMAL_BITS;
+    if (cpu.camera_ram_base && offset < GSP_PROCESS_SPECIAL_BITS && offset % GSP_PROCESS_SPECIAL_STRIDE == 0)
+        return &fighter_motions[offset / GSP_PROCESS_SPECIAL_STRIDE];
+    return nullptr;
 }
 
 void Machine::stop_display_commands()
@@ -957,6 +1024,7 @@ bool Machine::load_state(const std::string &path, std::string *extra)
         restore_palette_state();
         restore_frame_timing();
         restore_roster();
+        restore_fighter_motion();
         screen.show(cpu.io[9]);
     }
     return ok;

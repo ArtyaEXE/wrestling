@@ -1,5 +1,6 @@
 // WRESTLE2.ASM scroll_world. The match loop calls this once per tick.
 #include "game/game.h"
+#include "game/fighter_motion.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -30,22 +31,14 @@ Probe p_finish("camera: finishing move"), p_halt("camera: halted"), p_two("camer
 uint32_t asr(uint32_t value, unsigned bits) { return static_cast<int32_t>(value) >> bits; }
 constexpr uint32_t pixels(uint32_t n) { return n << 16; }
 
-struct Position {
-    uint32_t x, y, z;
-    Position operator+(Position p) const { return {x + p.x, y + p.y, z + p.z}; }
-};
-
-Position position(gsp_t *c, uint32_t slot)
+FixedPosition position(gsp_t *c, uint32_t slot)
 {
-    const uint32_t offset = slot * 32;  // machine addresses are in bits
-    return {rd_long(c, A.x + offset), rd_long(c, A.y + offset), rd_long(c, A.z + offset)};
+    return camera_position(c, {A.x, A.y, A.z}, slot);
 }
 
-void store_mean(gsp_t *c, Position sum, unsigned shift)
+void store_mean(gsp_t *c, FixedPosition sum, unsigned shift)
 {
-    wr_long(c, A.x - 32, asr(sum.x, shift));
-    wr_long(c, A.y - 32, asr(sum.y, shift));
-    wr_long(c, A.z - 32, asr(sum.z, shift));
+    store_camera_position(c, {A.x, A.y, A.z}, kMean, {asr(sum.x, shift), asr(sum.y, shift), asr(sum.z, shift)});
 }
 
 struct Targets { uint32_t first, second; };
@@ -101,14 +94,14 @@ Targets targets(gsp_t *c)
 
     const uint32_t team = rd_word(c, human + P::PLYR_SIDE), ring = rd_word(c, human + P::INRING);
     unsigned count = 0;
-    Position sum{};
+    FixedPosition sum{};
     for (uint32_t i = 2; i < kSlots; ++i) {
         const uint32_t w = wrestler_at_slot(c, A.processes + i * 32);
         if (!w) break;
         if (rd_word(c, w + P::PLYRMODE) == P::MODE_DEAD || rd_word(c, w + P::PLYR_SIDE) == team ||
             rd_word(c, w + P::INRING) != ring) continue;
         ++count;
-        sum = sum + Position{rd_long(c, w + P::OBJ_XPOS), rd_long(c, w + P::OBJ_YPOS), rd_long(c, w + P::OBJ_ZPOS)};
+        sum = sum + fighter_position(c, w);
     }
     switch (count) {
     case 0: hit(p_alone); return {number, number};
@@ -154,10 +147,11 @@ void follow_y(gsp_t *c, uint32_t target)
         const uint32_t w = wrestler_at_slot(c, A.processes + i * 32);
         if (!w || !(rd_word(c, w + P::STATUS_FLAGS) & P::M_SCROLL_CTRL)) continue;
         hit(p_ctrl);
-        const int32_t x = static_cast<int32_t>(rd_long(c, w + P::OBJ_XPOS));
+        const auto live = fighter_position(c, w);
+        const int32_t x = static_cast<int32_t>(live.x);
         if (x < static_cast<int32_t>(left - pixels(60)) || x > static_cast<int32_t>(left + pixels(460))) continue;
         const uint32_t high = rd_word(c, w + P::OBJ_ZPOSINT) * eq::ring::Y_SCALE_MULTIPLIER -
-                              rd_long(c, w + P::OBJ_YPOS) - pixels(rd_word(c, w + P::SCROLL_Y));
+                              live.y - pixels(rd_word(c, w + P::SCROLL_Y));
         if (static_cast<int32_t>(high) < static_cast<int32_t>(target)) {
             hit(p_raise);
             target = high;
@@ -180,7 +174,7 @@ void scroll_world(gsp_t *c)
     if (rd_word(c, A.finish)) { hit(p_finish); return; }
     if (rd_word(c, A.halt)) { hit(p_halt); return; }
     const Targets pair = targets(c);
-    const Position sum = position(c, pair.first) + position(c, pair.second);
+    const FixedPosition sum = position(c, pair.first) + position(c, pair.second);
     follow_x(c, asr(sum.x, 1));
     follow_y(c, asr(sum.z, 17) * eq::ring::Y_SCALE_MULTIPLIER - asr(sum.y, 1) - pixels(0xd8));
 }

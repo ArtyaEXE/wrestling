@@ -160,7 +160,8 @@ def analyze(build, env, report, collect_graph=False):
                         family='compatibility-call-or-jump'
                     elif detail in ('gsp_call','gsp_run','gsp_run_until','gsp_trap','gsp_service_interrupt'):
                         family='dispatch-or-fallback'
-                    elif detail in ('save_register','restore_register','gsp_push','gsp_pop','Frame','call_cpp'):
+                    elif detail in ('save_register','restore_register','gsp_push','gsp_pop','push_word','pop_word',
+                                    'Frame','call_cpp'):
                         family='stack-convention'
                     # The entry registry has two spellings: the machine's C API and the game's own table
                     # (game/native_entries.h). Both are registry sites in the map.

@@ -256,6 +256,15 @@ struct Machine {
             returns[count++] = {(process_frame.return_slot - kRamBase) / 8, process_frame.legacy_return};
         if (cpu.process_ram_base) {
             if (std::getenv("WWF_SNAPSHOT_TRACE"))
+                std::fprintf(stderr, "frame phase %d owns %d return_slot %08X legacy_return %08X\n",
+                             int(process_frame.phase), process_frame.owns_queue() ? 1 : 0,
+                             process_frame.return_slot, process_frame.legacy_return);
+            if (std::getenv("WWF_SNAPSHOT_TRACE"))
+                if (const auto &wipe = process_frame.transition)
+                    std::fprintf(stderr, "transition caller %d stage %d wait %08X returns %08X %08X %08X\n",
+                                 int(wipe->caller), int(wipe->stage), wipe->wait_slot, wipe->original_returns[0],
+                                 wipe->original_returns[1], wipe->original_returns[2]);
+            if (std::getenv("WWF_SNAPSHOT_TRACE"))
                 for (unsigned i = 0; i < game::ProcessPool::count; ++i) {
                     const auto &s = processes.slots[i];
                     const auto *nested = s.presentation ? std::get_if<game::NestedScreenContinuation>(&*s.presentation) : nullptr;

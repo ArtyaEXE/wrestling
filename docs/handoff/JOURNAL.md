@@ -2,6 +2,16 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="execution-faults-2026-12-06"></a>
+
+## 2026-12-06 — ошибки состояния сообщает игра; `gsp_unimplemented` больше не зовётся
+
+Ветка `drone-ai-entries`, база `2865067`. Семь мест в шести игровых файлах (`attract_screens`, `getup_control`, `message_motion`, `mproc` ×2, `reactions`, `wrestler_hit`) на невалидном состоянии звали `gsp_unimplemented`, который пишет три поля CPU (`fault`, `fault_pc`, `stop`). Это стало `game::fault(Machine &, pc, what)` (плюс строковый адаптер с `gsp_t`) в `game/execution.h` — первой ячейкой будущего игрового исполнения; эталон сохранил `gsp_unimplemented` для перевода. Ссылок на `gsp_unimplemented` из игровых файлов нет (было 5).
+
+Проверки: в `check_ram_access` добавлена сверка — `gsp_unimplemented` и `game::fault` на копиях машин дают одинаковые `stop`/`fault_pc`/`fault`; стенд чистый (5 600 чтений, 11 200 записей, 3 заливки, сверка ошибок). `fastcheck --game --from 2400` — 41 из 41 (147 с); полный CTest — 214 из 214 (272 с). Остаток исполнения: `gsp_call` 13 файлов, `gsp_run_until` 2, `gsp_service_interrupt` 1, `gsp_trap` 2.
+
+Дальше: игровой диспетчер нативных входов вместо машинного `gsp_run_until`/`gsp_call` и разделение сборок эталон/игра для путей, которые нужны только эталону.
+
 <a id="vram-fill-2026-12-06"></a>
 
 ## 2026-12-06 — FILL рисует через игровой доступ к устройству

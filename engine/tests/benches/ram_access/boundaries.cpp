@@ -2,6 +2,7 @@
 // reference's gsp_read / gsp_write (the machine model still keeps its own copies of the six RAM
 // paths). Each address runs on two identical machines; the whole state must stay equal after a
 // write, so an edge that one implementation handles differently fails here.
+#include "game/execution.h"
 #include "game/ram_access.h"
 #include "game/vram.h"
 #include "game/process_pool.h"
@@ -221,6 +222,17 @@ int check_boundaries()
             return 1;
         }
         ++fills_done;
+    }
+    // Fault reporting: the game's copy sets the same fields as the reference's gsp_unimplemented.
+    Machine ref_fault = reference, game_fault = game;
+    ref_fault.cpu.hw = reinterpret_cast<gsp_hw *>(&ref_fault);
+    game_fault.cpu.hw = reinterpret_cast<gsp_hw *>(&game_fault);
+    gsp_unimplemented(&ref_fault.cpu, 0x00112233u, "test fault");
+    wwf::game::fault(&game_fault.cpu, 0x00112233u, "test fault");
+    if (ref_fault.cpu.stop != game_fault.cpu.stop || ref_fault.cpu.fault_pc != game_fault.cpu.fault_pc ||
+        !ref_fault.cpu.fault || !game_fault.cpu.fault || std::strcmp(ref_fault.cpu.fault, game_fault.cpu.fault)) {
+        std::fprintf(stderr, "fault reporting differs\n");
+        return 1;
     }
     // The same state after the writes: reads must still agree.
     for (const auto anchor : anchors)

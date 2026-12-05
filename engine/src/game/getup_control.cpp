@@ -6,6 +6,7 @@
 #include "game/wrestler_hit.h"
 #include "xlat/eq.h"
 #include "game/native_entries.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 namespace {
@@ -82,7 +83,7 @@ bool set_strike_recovery(gsp_t *c, StrikeActors actors)
     const auto attack = fighter_word(c, actors.attacker, FighterWord::attack_mode);
     const auto wrestler = fighter_word(c, actors.victim, FighterWord::character);
     if (attack > P::AMODE_GUTPUSH || wrestler >= 10) {
-        gsp_unimplemented(c, c->pc, "invalid strike recovery rule");
+        fault(c, c->pc, "invalid strike recovery rule");
         return false;
     }
     const auto recovery = recovery_rule(attack);

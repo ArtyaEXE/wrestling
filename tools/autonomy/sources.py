@@ -162,7 +162,11 @@ def analyze(build, env, report, collect_graph=False):
                         family='dispatch-or-fallback'
                     elif detail in ('save_register','restore_register','gsp_push','gsp_pop','Frame','call_cpp'):
                         family='stack-convention'
-                    elif detail.startswith('gsp_native_'):
+                    # The entry registry has two spellings: the machine's C API and the game's own table
+                    # (game/native_entries.h). Both are registry sites in the map.
+                    elif detail.startswith('gsp_native_') or detail in (
+                            'register_native', 'register_native_entry', 'find_native', 'find_native_entry',
+                            'clear_natives', 'native_list'):
                         family='callback-registry'
                     elif detail in ('sleep','transfer_process','create_process'):
                         family='process-continuation'

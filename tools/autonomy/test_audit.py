@@ -187,6 +187,29 @@ template<class Handler> struct Holder {
 struct Action { int execute(gsp *c) const { return c->r[12]; } };
 int use_holder(gsp *c) { return Holder<Action>::run(Action{}, c); }
 void install_holder(unsigned i) { Holder<Action>::install(i); }
+namespace wwf::game {
+struct Entry { unsigned address; Callback fn; };
+int register_native(unsigned, int, Callback, const char *);
+int register_native_entry(unsigned, Callback, const char *);
+Entry *find_native(unsigned);
+int register_native_entry(unsigned addr, Callback fn, const char *name) {
+    return register_native(addr, 1, fn, name);
+}
+}
+void install_game_api(unsigned i) {
+    wwf::game::register_native_entry(0, first, "game direct");
+    Callback const table[] = {first, second};
+    wwf::game::register_native_entry(1, table[i], "game index");
+    wwf::game::register_native_entry(2, [](gsp *c) { return c->r[14]; }, "game lambda");
+    wwf::game::register_native(3, 1, second, "game timed");
+}
+int known_entry(gsp *c) { return c->r[21]; }
+void install_known_game_entry() {
+    wwf::game::register_native_entry(0x1234, known_entry, "known entry");
+}
+int gsp_native_register(unsigned addr, int max_insns, Callback fn, const char *name) {
+    return wwf::game::register_native(addr, max_insns, fn, name);
+}
 """, encoding='utf8')
     out=run([build/'autonomy-ast.exe', ROOT, shutil.which('clang-cl',path=env['PATH']), '/std:c++17', '/TP', fixture],
             capture_output=True,text=True,env=env).stdout
@@ -204,7 +227,7 @@ void install_holder(unsigned i) { Holder<Action>::install(i); }
     assert unresolved == ['14', '15', '24', '28', '35', '49', '59', '69'], unresolved
     # Each registered closure owns its own register access. The ordinary local
     # lambda still has a direct edge to the same operator() that owns its body.
-    lambdas = [row for row in rows if row[5] == 'registered-callback' and row[6] == 'lambda']
+    lambdas = [row for row in rows if row[5] == 'registered-callback' and row[6] == 'lambda' and row[3] == 'install_lambdas']
     lambda_keys = {row[7] for row in lambdas}
     assert len(lambdas) == len(lambda_keys) == 4
     range_calls = [(row[5], row[6]) for row in rows if row[3] == 'invoke_range' and 'indirect-call' in row[5]]
@@ -243,8 +266,20 @@ void install_holder(unsigned i) { Holder<Action>::install(i); }
     assert fields == ['second', 'first'], fields
     high = {row[7] for row in rows if row[3] == 'install_unsigned' and row[5] == 'registered-callback'}
     assert len(high) == 2 and {reg for key, reg in reads if key in high} == {'1','2'}
-    forwarded, = [row for row in rows if row[5] == 'forwarded-registration']
-    assert forwarded[3] == 'gsp_native_register_entry' and forwarded[6] == 'gsp_native_register'
+    forwarded = [(row[3], row[6]) for row in rows if row[5] == 'forwarded-registration']
+    # The wrapper chain forwards the callback parameter: the machine's entry wrapper into its timed wrapper, the timed
+    # wrapper into the game's timed registration and the game's entry wrapper into the same timed registration.
+    assert forwarded == [('gsp_native_register_entry', 'gsp_native_register'),
+                         ('register_native_entry', 'register_native'),
+                         ('gsp_native_register', 'register_native')], forwarded
+    # The game's table API registers the same callbacks as the machine's C API.
+    game_callbacks = [(row[1], row[6]) for row in rows
+                      if row[3] == 'install_game_api' and row[5] == 'registered-callback']
+    assert sorted(name for _, name in game_callbacks) == ['first', 'first', 'lambda', 'second', 'second'], game_callbacks
+    assert len({row[7] for row in rows if row[3] == 'install_game_api' and row[5] == 'registered-callback'
+                and row[6] == 'lambda'}) == 1
+    known, = [row for row in rows if row[3] == 'install_known_game_entry' and row[5] == 'registered-callback']
+    assert known[6] == 'known_entry', known
     indirect_rows = [row for row in rows if row[3] == 'indirect' and row[5] in ('resolved-indirect-call', 'indirect-call')]
     by_column = {}
     for row in indirect_rows:

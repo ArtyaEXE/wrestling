@@ -2,6 +2,20 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="audit-two-spellings-2026-12-05"></a>
+
+## 2026-12-05 — аудит понимает оба написания реестра входов; карта сверена с aeafad1
+
+База `234b157`, ветка `drone-ai-entries`. Закрыт пробел ревизии: после переезда реестра в игру анализатор Clang распознавал только машинное написание, и карта теряла реальные входы.
+
+**Что было.** `registration_argument` (`ast.cpp:145`), `registry_lookup` (`:292`), поиск обёртки-регистратора, учёт wake-регистраций и случай переданного параметра сравнивали USR только с `c:@F@gsp_native_register_entry` и `c:@F@gsp_native_register`. `sources.py` относил к семейству `callback-registry` только вызовы с `detail.startswith('gsp_native_')`. Новые вызовы (`register_native`, `register_native_entry`, `find_native`, `find_native_entry`) не разбирались: на `drone.cpp` и `wrestler.cpp` анализатор регистрировал ноль обработчиков.
+
+**Правка.** Три помощника (`is_register_entry`, `is_register`, `is_registry_lookup`) знают оба написания: машинные USR без параметров и игровые с пространством имён — `c:@N@wwf@N@game@F@register_native_entry#…` и т. д. Случай переданного параметра обобщён: теперь он следует за фактически переданным параметром обёртки (проверка `is_binding_read` + `callback_uses`), поэтому цепочка `gsp_native_register_entry → gsp_native_register → register_native` и `register_native_entry → register_native` распознаётся целиком, а не одной обёрткой. В `sources.py` к семейству `callback-registry` отнесены и игровые вызовы.
+
+**Проверки.** Стенд анализатора (`tools/autonomy/test_audit.py`, `check_ast`) расширен контрольным примером: в одном файле машинное и игровое API, прямая регистрация, регистрация по индексу таблицы, лямбда, timed-регистрация, известный вход `install_known_game_entry → known_entry` и цепочка обёрток. Все утверждения прежних контролей сохранены; тест проходит. Полный набор тестов аудита проходит (`Audit and controls passed`).
+
+**Сверка карты с базой `aeafad1`.** Статический аудит на `aeafad1` и на голове `234b157` (`--static-only`, отдельные сборки): `registered-callback` **1752 = 1752**, `returned-callback` 45 = 45, `potential_registration_edges` **1734 = 1734**, `callback_sources` 18 = 18, `open_callback_sources` 0 = 0, `unresolved-registration` 0 = 0. Вызовов реестра 521 → 528: те же 521 место переписаны на игровое API, плюс 7 новых вызовов в тонких обёртках `cpu.cpp` (`register_native`, `register_native_entry`, `clear_natives`, `find_native`, `find_native_entry`, `native_list`, проверка счётчика). `forwarded-registration` 1 → 3 — цепочка обёрток. Появились шесть `recheck changed callback storage flow` — это те же регистрации, у которых сместились строки; их и нужно подтвердить при следующей правке. Линковка не менялась: в `wwf_game` 22 машинных символа и 9 функций CPU.
+
 <a id="input-table-2026-12-05"></a>
 
 ## 2026-12-05 — реестр входов стал таблицей игры (первый шаг «таблицы входов» вехи 5)

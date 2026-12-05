@@ -2,6 +2,18 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="device-access-2026-12-06"></a>
+
+## 2026-12-06 — устройство вне RAM переехало в игровой модуль
+
+Ветка `drone-ai-entries`, база `dce2a52`. Тем же приёмом, что и RAM: не-RAM-ветки `gsp_read`/`gsp_write` — программный ROM, CMOS, VRAM с двумя плоскостями (палитра из регистра DMA), образ-ROM и MMIO (PIC, звуковая плата, VMUX, монеты/переключатели, DMA, CMAPSEL, SYSCTRL, I/O-регистры CPU, включая INTPEND) — переехали в `game/io_access.{h,cpp}` как `read_device`/`write_device`, снова без `gsp_t` в подписи. `game/ram_access.cpp` для адресов вне work RAM зовёт их; эталон сохранил свои `machine::io_read`/`io_write`, поэтому покадровые прогоны сравнивают две независимые реализации и здесь.
+
+Стенд `check_ram_access` расширен до 50 якорей (ROM, CMOS, VRAM и его конец, образ-ROM, PIC, звук, VMUX, IO, COLRAM, DMA, CMAPSEL, SYSCTRL, INTENB, INTPEND); после каждой записи сверяется полное состояние, теперь включая DMA, окна, CMAPSEL, SYSCTRL, VMUX и PIC. Совпали 5 600 чтений и 11 200 записей.
+
+Проверки: `fastcheck --game --from 2400` — 41 из 41 (304 с); полный CTest — 214 из 214 (264 с).
+
+Дальше: `gsp_fill` (VRAM-рисование из `dirq.cpp`) и `gsp_trap_target` (векторы/ловушки), затем исполнение без `gsp_call`/`gsp_run`.
+
 <a id="moves-memory-2026-12-06"></a>
 
 ## 2026-12-06 — сгенерированные приёмы читают память через игровой API

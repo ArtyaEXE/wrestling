@@ -379,8 +379,8 @@ private:
 
 Machine *machine_of(gsp_t *c);
 
-// Outside work RAM: the program ROM, CMOS, VRAM, the image ROM and the board's registers. The game's
-// memory access (game/ram_access.cpp) reaches these here; a work-RAM access never does.
+// Outside work RAM: the program ROM, CMOS, VRAM, the image ROM and the board's registers. The
+// reference's gsp_read/gsp_write reach these here; the game has its own copy in game/io_access.cpp.
 uint32_t io_read(Machine &m, gsp_t *c, uint32_t addr, int bits);
 void io_write(Machine &m, gsp_t *c, uint32_t addr, int bits, uint32_t value);
 

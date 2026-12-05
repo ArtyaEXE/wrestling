@@ -6,8 +6,8 @@
 // on (the RAM object itself moves into the game in the next step). A work-RAM access is answered
 // here through its six paths - the list heads, the projected regions, the object pool and its two
 // edges, the process windows, the gameplay audio and the plain bytes; an address outside work RAM
-// (the program ROM, CMOS, VRAM, the image ROM, the board's registers) goes to machine::io_read /
-// machine::io_write. A work-RAM access never reaches those.
+// (the program ROM, CMOS, VRAM, the image ROM, the board's registers) goes to the game's device
+// access, game/io_access.h. A work-RAM access never reaches it.
 #pragma once
 #include <cstdint>
 #include <cstdio>

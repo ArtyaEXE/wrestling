@@ -41,6 +41,17 @@ std::vector<uint8_t> raw_state(const Machine &m)
     add(m.fb.data(), m.fb.size() * sizeof(uint16_t));
     add(m.colram.data(), m.colram.size() * sizeof(uint16_t));
     add(m.cpu.io, sizeof m.cpu.io);
+    add(m.dma, sizeof m.dma);
+    add(&m.win_l, sizeof m.win_l);
+    add(&m.win_r, sizeof m.win_r);
+    add(&m.win_t, sizeof m.win_t);
+    add(&m.win_b, sizeof m.win_b);
+    add(&m.cmapsel, sizeof m.cmapsel);
+    add(&m.sysctrl, sizeof m.sysctrl);
+    add(&m.vmux, sizeof m.vmux);
+    add(&m.pic_running, sizeof m.pic_running);
+    add(m.pic_serial, sizeof m.pic_serial);
+    add(&m.pic_out, sizeof m.pic_out);
     if (m.cpu.audio_ram_base) {
         const auto bytes = m.gameplay_audio.image(m.cpu.audio_ram_base);
         add(bytes.data(), bytes.size());
@@ -91,12 +102,25 @@ std::vector<uint32_t> boundary_addresses(const Machine &m)
     add(m.cpu.audio_ram_base);
     add(m.cpu.audio_ram_base + GSP_GAMEPLAY_AUDIO_BITS);
     add(kRamEnd);
-    // outside work RAM: the program ROM, CMOS, VRAM, the image ROM, a board register
-    anchors.push_back(kRomBase + 0x40);
-    anchors.push_back(kCmosBase + 0x40);
-    anchors.push_back(0x00001000);
-    anchors.push_back(0x02000008);
+    // outside work RAM: the program ROM, CMOS, VRAM, the image ROM, the board's registers
+    anchors.push_back(kRomBase);
+    anchors.push_back(kRomBase + 0x100000);
+    anchors.push_back(kCmosBase);
+    anchors.push_back(kCmosEnd - 16);
+    anchors.push_back(0x0u);
+    anchors.push_back(kVramEnd - 64);
+    anchors.push_back(0x02000000u);
+    anchors.push_back(0x02800000u - 64);
+    anchors.push_back(kPic);
+    anchors.push_back(kSound);
+    anchors.push_back(kVmux);
+    anchors.push_back(kIoBase);
+    anchors.push_back(kColramBase);
     anchors.push_back(kDmaBase);
+    anchors.push_back(kCmapsel);
+    anchors.push_back(kSysctrl);
+    anchors.push_back(kGspIoBase + 0x10);   // INTENB
+    anchors.push_back(kGspIoBase + 0x120);  // INTPEND: only written bits clear
     return anchors;
 }
 }  // namespace

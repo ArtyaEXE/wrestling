@@ -10,6 +10,7 @@
 #include "game/native_entries.h"
 #include "game/execution.h"
 #include "game/state_access.h"
+#include "game/presentation_state.h"
 
 namespace wwf::game {
 namespace {
@@ -1001,7 +1002,7 @@ bool reserve_presentation(gsp_t *c, uint32_t owner, PresentationContinuation pen
 
 void revise_presentation(gsp_t *c, uint32_t owner, ProcessSlot &slot, PresentationContinuation pending)
 {
-    machine::machine_of(c)->project_presentation_taunt_word(owner, c->r[A12], pending);
+    project_presentation_taunt_word(c, owner, c->r[A12], pending);
     slot.presentation = pending;
 }
 

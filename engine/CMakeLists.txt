@@ -136,6 +136,7 @@ add_library(wwf_runtime OBJECT
   src/game/execution.cpp
   src/game/state_access.cpp
   src/game/display_state.cpp
+  src/game/presentation_state.cpp
   src/game/io_access.cpp
   src/game/vector_table.cpp
   src/game/vram.cpp

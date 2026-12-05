@@ -3,6 +3,7 @@
 // comparison is a differential test of this code against the reference's.
 #include "game/ram_access.h"
 
+#include "game/io_access.h"
 #include "xlat/eq.h"
 
 #include <algorithm>
@@ -265,7 +266,7 @@ uint32_t read_memory(machine::Machine &m, uint32_t addr, int bits)
         }
         return get_bits(m.ram.data(), addr - machine::kRamBase, bits);
     }
-    return machine::io_read(m, &c, addr, bits);
+    return read_device(m, addr, bits);
 }
 
 void write_memory(machine::Machine &m, uint32_t addr, int bits, uint32_t value)
@@ -328,7 +329,7 @@ void write_memory(machine::Machine &m, uint32_t addr, int bits, uint32_t value)
         put_bits(m.ram.data(), addr - machine::kRamBase, bits, value);
         return;
     }
-    machine::io_write(m, &c, addr, bits, value);
+    write_device(m, addr, bits, value);
 }
 
 }  // namespace wwf::game

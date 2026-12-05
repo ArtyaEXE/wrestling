@@ -114,8 +114,16 @@ int open_slide(gsp_t *c)
     return sleep(c, prcslp, 1, opening_tick);
 }
 
+bool valid_door_task(gsp_t *c, bool opening)
+{
+    if (gsp_nmodules) return true;
+    const auto *transition = resume_panel_transition(c, true);
+    return transition && transition->opens() == opening;
+}
+
 int slide_wake(gsp_t *c)
 {
+    if (!valid_door_task(c, true)) return invalid_presentation(c);
     if (--c->r[A8]) return open_slide(c);
     return sleep(c, prcslp, 1, opening_finish);
 }
@@ -307,7 +315,7 @@ bool init_blocks(gsp_t *c)
 }
 struct {
     uint32_t speed, delay, display, idle, renderer, ignore, shake, watch_pal, powerup,
-             shaker, close, powers, slide_wake, finish_wake, scroll_return;
+             shaker, close, powers, slide_wake, finish_wake;
 } door;
 constexpr uint32_t kNormalDelay = 20, kFastDelay = 200 / kNormalDelay;
 Probe start_open("OPEN_PROGRESS_SCREEN: open"), start_close("CLOSE_PROGRESS_SCREEN: close"),
@@ -324,7 +332,8 @@ bool reset_ladder_renderer(gsp_t *c)
     return true;
 }
 
-int open_ladder_screen(gsp_t *c)
+namespace {
+int open_ladder(gsp_t *c)
 {
     hit(start_open);
     if (!call_cpp<play_sound_effect>(c, {{A0, 16}})) return 1;
@@ -333,13 +342,20 @@ int open_ladder_screen(gsp_t *c)
     return open_slide(c);
 }
 
-namespace {
 int return_to_process(gsp_t *c, uint32_t following_pc)
 {
     c->pc = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = following_pc;
     return 1;
+}
+
+int finish_door_task(gsp_t *c, bool opening)
+{
+    const auto *transition = resume_panel_transition(c, true);
+    if (!transition || transition->opens() != opening) return invalid_presentation(c);
+    c->r[A7] = opening ? door.close : door.shaker;
+    return finish_panel_transition(c, *transition);
 }
 
 int finish_open(gsp_t *c)
@@ -351,6 +367,7 @@ int finish_open(gsp_t *c)
     wr_long(c, top, 0);
     wr_long(c, bottom, 0);
     wr_word(c, door.ignore, 0);
+    if (!gsp_nmodules) return finish_door_task(c, true);
     return_to_process(c, door.close);
     resume_match_after_open(c);
     return 1;
@@ -400,11 +417,13 @@ int close_screen(gsp_t *c)
 
 int wait_for_powers(gsp_t *c)
 {
+    if (!valid_door_task(c, false)) return invalid_presentation(c);
     return sleep(c, prcslp, 10, door.finish_wake);
 }
 
 int close_slide_wake(gsp_t *c)
 {
+    if (!valid_door_task(c, false)) return invalid_presentation(c);
     if (--c->r[A8]) return close_slide(c);
     if (!call_cpp<play_sound_effect>(c, {{A0, 0xa5}})) return 1;
     if (rd_word(c, door.delay) == kFastDelay) return wait_for_powers(c);
@@ -422,21 +441,31 @@ int close_slide_wake(gsp_t *c)
 
 int finish_close(gsp_t *c)
 {
-    // RETP uses the caller stored on this process's A12, including in older snapshots.
+    if (!gsp_nmodules) return finish_door_task(c, false);
     return_to_process(c, door.shaker);
-    if (c->pc == door.scroll_return) return finish_ladder_scroll(c);
+    if (c->pc == legacy_panel_return(PanelExit::scroll_doors_closed)) return finish_ladder_scroll(c);
     return resume_game_flow(c);
+}
+
+template<bool Opening> int enter_saved_door(gsp_t *c)
+{
+    if (!valid_door_task(c, Opening)) return invalid_presentation(c);
+    if constexpr (Opening) return open_ladder(c);
+    return close_screen(c);
 }
 
 }  // namespace
 
-int close_ladder_screen(gsp_t *c) { return close_screen(c); }
+int move_ladder_doors(gsp_t *c, PanelTransition transition)
+{
+    if (!transition.uses_doors()) return invalid_presentation(c);
+    if (!prepare_panel_transition(c, transition)) return 1;
+    return transition.opens() ? open_ladder(c) : close_screen(c);
+}
 
 int close_ladder_from_scroll(gsp_t *c)
 {
-    c->r[A12] -= 32;
-    wr_long(c, c->r[A12], door.scroll_return);
-    return close_screen(c);
+    return move_ladder_doors(c, {PanelExit::scroll_doors_closed});
 }
 
 bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
@@ -446,16 +475,12 @@ bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
     bind_palette_allocation(s);
     bind_held_controls(s);
     bind_process_lists(s);
+    bind_panel_returns(s);
     door = {s("WHAT_SPEED"), s("WHAT_DELAY"), s("WHICH_SCREEN"), s("DUMRETS"),
             s("BLAST_OUT_PROGRESS_TRANS"), s("IGNORE_SPECIAL"), s("SCREEN_SHAKE"), s("LOOK_FOR_PALS"),
             s("powerup_check"),
             s("SHAKE_MY_WORLD"), s("CLOSE_PROGRESS_SCREEN"), s("JUST_LOOK_FOR_POWERS"),
-            s("PROGRESS::MOVE_NEXT_BLOC.wake1"), s("PROGRESS::JUST_LOOK_FOR_POWERS.wake"), s("EXIT_PROGRESS") + 112};
-    // The JSRP occupies 112 bits. CALLA del_progress_icon and RETP occupy the remaining 96.
-    if (door.scroll_return + 96 != s("WHICH_MUSIC")) {
-        error = "unexpected layout of the EXIT_PROGRESS process return";
-        return false;
-    }
+            s("PROGRESS::MOVE_NEXT_BLOC.wake1"), s("PROGRESS::JUST_LOOK_FOR_POWERS.wake")};
     initial_table = s("INIT_BLOC_TAB");
     opening_tick = s("PROGRESS::OPEN_NEXT_BLOC.wake1");
     opening_finish = s("PROGRESS::OPEN_NEXT_BLOC.wake2");
@@ -468,7 +493,8 @@ bool register_ladder_blocks(const SymbolLookup &sym, std::string &error)
     struct Entry { uint32_t addr; gsp_native_fn fn; const char *name; };
     const Entry entries[] = {
         {s("RESETUP_PROGRESS"), [](gsp_t *c){ reset_ladder_renderer(c); return returns(c); }, "RESETUP_PROGRESS"},
-        {s("OPEN_PROGRESS_SCREEN"), open_ladder_screen, "OPEN_PROGRESS_SCREEN"}, {door.close, close_screen, "CLOSE_PROGRESS_SCREEN"},
+        {s("OPEN_PROGRESS_SCREEN"), enter_saved_door<true>, "OPEN_PROGRESS_SCREEN"},
+        {door.close, enter_saved_door<false>, "CLOSE_PROGRESS_SCREEN"},
         {opening_tick, slide_wake, "OPEN_PROGRESS_SCREEN: slide wake"},
         {opening_finish, finish_open, "OPEN_PROGRESS_SCREEN: return"},
         {door.slide_wake, close_slide_wake, "CLOSE_PROGRESS_SCREEN: slide wake"},

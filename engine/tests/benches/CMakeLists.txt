@@ -151,6 +151,10 @@ add_custom_target(check_attract_no_modules
   COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:wwf_game>
           -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/attract_cycles.cmake"
   DEPENDS wwf_engine wwf_game VERBATIM)
+add_custom_target(check_panel_snapshots
+  COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:wwf_game>
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/panels.cmake"
+  DEPENDS wwf_engine wwf_game VERBATIM)
 add_custom_target(check_championship_no_modules
   COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:wwf_game>
           -DCHAMPIONSHIP=ON -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/match_outcomes.cmake"
@@ -397,7 +401,7 @@ add_custom_target(check_screen_effects_standalone
   COMMAND $<TARGET_FILE:bench_screen_effects_native>
   COMMAND $<TARGET_FILE:bench_screen_effects_reference> resume
   DEPENDS bench_screen_effects_reference bench_screen_effects_native ladder_fixture VERBATIM)
-add_dependencies(check_screen_transition check_screen_effects_standalone)
+add_dependencies(check_screen_transition check_screen_effects_standalone check_panel_snapshots)
 module_bench(select_clock countdown buyin)
 add_dependencies(check_select_clock ladder_fixture)
 module_bench(select_cursor cursor_input select_cursor portraits color_flash name_image)

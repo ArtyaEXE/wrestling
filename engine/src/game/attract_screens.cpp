@@ -14,6 +14,7 @@
 #include "game/cmos.h"
 #include "game/announcer_queue.h"
 #include "game/progress_ladder.h"
+#include "game/match_flow.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/sound_port.h"
@@ -42,7 +43,7 @@ struct Hook {
 struct {
     uint32_t prcslp, sndsnd, gamstate, total_matches, loops, music_hap,
         dman, pageflip, halt, dtype, sky, scrnlr, world_x, world_y, displayon, bakmods, fade_up, fade_down,
-        close_progress, start_match, set_images,
+        start_match, set_images,
         active, soundsup, round, match_cnt, rounds[2], index1, belt, ladder, current,
         num_opps, show_crd, cursy, blow, judder, mvebar,
         shadow01, rd7font, smwwf2, logo_mod, logo_list, rule_str, title_mod, cycle_lava, cyc_t,
@@ -510,7 +511,7 @@ int gameplay_start(gsp_t *c)
         const Frame f(c);
         if (!sounds_check(c)) return 1;
     }
-    return jsrp(c, a.close_progress, "ATTRACT::__blk39#bug.after_close_progress_screen");
+    return move_ladder_doors(c, {PanelExit::gameplay_doors_closed});
 }
 int gameplay_closed(gsp_t *c)
 {
@@ -891,6 +892,8 @@ int enter_attract_mode(gsp_t *c)
     return entry && entry->fn == attract_start ? attract_start(c) : 1;
 }
 
+int finish_gameplay_panels(gsp_t *c) { return gameplay_closed(c); }
+
 bool resume_attract_after_dcs_logo(gsp_t *c, uint32_t parent)
 {
     const auto resume = named.find(kBack[1]);
@@ -954,7 +957,6 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     bind_button_wait(s);
     bind_manual_draw_queue(s);
     a.dman = s("dman");
-    a.close_progress = s("CLOSE_PROGRESS_SCREEN");
     a.start_match = s("start_match");
     a.set_images = s("DO_SET_IMAGES");
     a.active = s("ACTIVE");

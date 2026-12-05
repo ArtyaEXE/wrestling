@@ -32,12 +32,12 @@ int enter_screen(gsp_t *c, uint32_t parent, gsp_native_fn screen)
     return screen(c);
 }
 
-int two_player_panels(gsp_t *c) { return enter_screen(c, flow.door_done, close_ladder_screen); }
+int two_player_panels(gsp_t *c) { return move_ladder_doors(c, {PanelExit::selection_doors_closed}); }
 int one_player_panels(gsp_t *c)
 {
     c->r[A8] = 10;
     c->r[A9] = 2;
-    return enter_screen(c, flow.lines_done, close_screen_lines);
+    return move_screen_lines(c, {PanelExit::selection_lines_closed});
 }
 
 int pregame_show(gsp_t *c)
@@ -166,6 +166,9 @@ int finish_pregame_wipe(gsp_t *c)
     return start_progress_page(c);
 }
 
+int finish_selected_lines(gsp_t *c) { return begin_match_wipe(c, true); }
+int finish_selected_doors(gsp_t *c) { return return_to_match_flow(c, flow.pregame_end); }
+
 int resume_game_flow(gsp_t *c)
 {
     const auto pc = c->pc;
@@ -177,8 +180,8 @@ int resume_game_flow(gsp_t *c)
             wr_word(c, flow.ask, 0);
             return one_player_panels(c);
         }
-        if (pc == flow.door_done) return return_to_match_flow(c, flow.pregame_end);
-        if (pc == flow.lines_done) return begin_match_wipe(c, true);
+        if (pc == flow.door_done) return finish_selected_doors(c);
+        if (pc == flow.lines_done) return finish_selected_lines(c);
     }
     if (!flow.entry || !gsp_native_find(flow.entry)) return 1;
     if (pc == flow.select_done) {

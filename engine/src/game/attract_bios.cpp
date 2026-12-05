@@ -11,6 +11,7 @@
 #include "game/sound_port.h"
 #include "game/game.h"
 #include "game/mproc.h"
+#include "game/match_flow.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
 #include <string>
@@ -26,7 +27,7 @@ struct {
     uint32_t prcslp, blow, bio_after_wait, hint_after_wait, next_bio, logos, mugs, att_txt, att_meter,
         attributes, attbars, bios_type, bio_data, bio_setup, pounds, feet, inches,
         ascii, x, x2, y, line_spacing, wsf10, wsf14, tips_title, tips,
-        tips_line, loops, tunes, after_bios_retp, close_lines, open_lines, halt,
+        tips_line, loops, tunes, after_bios_retp, halt,
         dtype, sky, pageflip, scrnlr, world_x, world_y, bakmods, hstd_mod, top_left, bot_right, last_hint,
         hints, numbers, mvebar, shadow01, tip_pal, mugbak, mugfrnt, setup_line1, setup_line, after_hints_retp,
         logo_mod, fade_up, displayon, dispatch, after_dan_retp, one_ball, sucide,
@@ -336,7 +337,7 @@ int hints_start(gsp_t *c)
     native::hit(hints);
     c->r[A8] = 18;
     c->r[A9] = 6;
-    return jsrp(c, a.close_lines, "ATTRACT::DO_HINTS.after_close_screen_line");
+    return move_screen_lines(c, {PanelExit::hints_closed});
 }
 int hints_closed(gsp_t *c)
 {
@@ -432,7 +433,7 @@ int hints_page(gsp_t *c)
     } while (--r[A9]);
     r[A8] = 18;
     r[A9] = 6;
-    return jsrp(c, a.open_lines, "ATTRACT::NEXT_HINT.after_open_screen_line");
+    return move_screen_lines(c, {PanelExit::hints_opened});
 }
 int hints_opened(gsp_t *c)
 {
@@ -576,6 +577,8 @@ bool resume_bio_button_wait(gsp_t *c, uint32_t parent)
     return false;
 }
 
+int finish_hints_panels(gsp_t *c, bool opening) { return opening ? hints_opened(c) : hints_closed(c); }
+
 bool register_attract_bios(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
@@ -617,8 +620,6 @@ bool register_attract_bios(const SymbolLookup &sym, std::string &error)
     a.tips_line = s("wt_line1_setup");
     a.loops = s("AMODE_LOOPS");
     a.tunes = s("__blk215#wrestler_tunes");
-    a.close_lines = s("CLOSE_SCREEN_LINE");
-    a.open_lines = s("OPEN_SCREEN_LINE");
     a.halt = s("HALT");
     a.dtype = s("dtype");
     a.sky = s("IRQSKYE");

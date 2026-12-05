@@ -143,12 +143,9 @@ int build_page(gsp_t *c)
         }
     }
     if (!call_cpp<update_ladder_images>(c) || !call_cpp<draw_ladder_bits>(c) || !create(c, 0, a.image_flash_process)) return 1;
-    r[A12] -= c->fs[1];
-    gsp_st(c, r[A12], 1, r[A0]);
     r[A8] = 10;
     r[A9] = gsp_sub(c, 0, 2, 0);
-    push_process_return(c, a.after_open);
-    return open_screen_lines(c);
+    return move_screen_lines(c, {PanelExit::progress_opened, r[A0]});
 }
 
 // PUT_UP_PROGRESS: CALLA SPECIAL_WIPEOUT (it waits for the display), back at build_page.
@@ -158,13 +155,19 @@ int put_up_progress(gsp_t *c)
     return begin_special_wipe(c, WipeCaller::ladder);
 }
 
-// OPEN_SCREEN_LINE came back: PULLP a0 (the image process) killed; the runner off at RUN_SPEED; MOVE_PROGRESS.
 int opened_page(gsp_t *c)
+{
+    const auto image_task = gsp_ld(c, c->r[A12], 1);
+    c->r[A12] += c->fs[1];
+    return finish_progress_opening(c, image_task);
+}
+} // namespace
+
+int finish_progress_opening(gsp_t *c, uint32_t image_task)
 {
     auto &r = c->r;
     native::hit(opened);
-    r[A0] = gsp_ld(c, r[A12], 1);
-    r[A12] += c->fs[1];
+    r[A0] = image_task;
     if (!call_cpp<remove_process>(c)) return 1;
     r[A0] = 4u << 16;
     gsp_st(c, a.temp_speed, 1, r[A0]);
@@ -176,7 +179,6 @@ int opened_page(gsp_t *c)
     r[A8] = 100;
     return start_ladder_scroll(c);
 }
-} // namespace
 
 bool resume_ladder_opening(gsp_t *c, uint32_t parent)
 {

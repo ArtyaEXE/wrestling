@@ -14,9 +14,9 @@ bool init_special_collision_lists(gsp_t *c);
 void bind_skirts(const Symbols &s);
 bool init_skirts(gsp_t *c);
 bool reset_ladder_renderer(gsp_t *c);
-int open_ladder_screen(gsp_t *c);
 int first_match_tick(gsp_t *c);
 int finish_match_wipe(gsp_t *c);
+int finish_match_opening(gsp_t *c, uint32_t image_task);
 bool resume_match_after_open(gsp_t *c);
 bool register_match_setup(const SymbolLookup &sym,std::string &error);
 }

@@ -7,8 +7,10 @@
 #include "game/dirq.h"
 #include "game/high_scores.h"
 #include "game/held_controls.h"
+#include "game/match_setup.h"
 #include "game/mproc.h"
 #include "game/palette.h"
+#include "game/progress_ladder.h"
 #include "game/screen_bars.h"
 #include "game/screen_effects.h"
 #include "xlat/eq.h"
@@ -21,6 +23,8 @@ struct {
     uint32_t top_wake, bottom_wake, finish_wake;
 } screen;
 
+std::array<uint32_t, static_cast<unsigned>(PanelExit::count)> panel_returns;
+
 struct {
     uint32_t halt, dtype, special, x, y, bounds, backgrounds, bits;
 } pixel;
@@ -32,9 +36,85 @@ using native::Probe;
 Probe opened("OPEN_SCREEN_LINE"), closed("CLOSE_SCREEN_LINE"), bar("DO_LINES: a bar"),
     fast("CLOSE_SCREEN_LINE: half duration"), normal("CLOSE_SCREEN_LINE: full duration"),
     down("DO_LINES: top down"), up("DO_LINES: bottom up"), sounded("DO_LINES: line sound"),
-    delayed("DO_LINES: sleep between bars"), immediate("DO_LINES: no delay"), cleaned("OPEN_SCREEN_LINE: palettes cleaned");
+    delayed("DO_LINES: sleep between bars"), immediate("DO_LINES: no delay"), cleaned("OPEN_SCREEN_LINE: palettes cleaned"),
+    imported_panel("panel transition: restored from snapshot");
 
 } // namespace
+
+void bind_panel_returns(const Symbols &s)
+{
+    const auto scroll_return = s("EXIT_PROGRESS") + 112;
+    // JSRP occupies 112 bits, followed by CALLA del_progress_icon and RETP.
+    if (scroll_return + 96 != s("WHICH_MUSIC") && s.error.empty())
+        s.error = "unexpected layout of the EXIT_PROGRESS process return";
+    panel_returns = {
+        s("ATTRACT::DO_HINTS.after_close_screen_line"), s("ATTRACT::NEXT_HINT.after_open_screen_line"),
+        s("PROGRESS::NO_IT_IS_NOT_8_ON_1.after_open_screen_line"),
+        s("SELECT::__blk361#belt_is_set.after_close_screen_line"),
+        s("WRESTLE::meter_pointers_set.after_open_progress_screen"), s("ATTRACT::__blk39#bug.after_close_progress_screen"),
+        scroll_return, s("SELECT::__blk361#type_set.after_close_progress_screen")
+    };
+}
+
+uint32_t legacy_panel_return(PanelExit exit) { return panel_returns[static_cast<unsigned>(exit)]; }
+
+bool prepare_panel_transition(gsp_t *c, PanelTransition transition)
+{
+    if (!gsp_nmodules) return reserve_presentation(c, Process(c).base, transition, transition.words());
+    if (transition.has_image_task()) save_process_word(c, transition.image_task);
+    const auto parent = legacy_panel_return(transition.exit);
+    if (transition.exit == PanelExit::scroll_doors_closed) save_process_word(c, parent);
+    else push_process_return(c, parent);
+    return true;
+}
+
+const PanelTransition *resume_panel_transition(gsp_t *c, bool doors)
+{
+    const auto owner = Process(c).base;
+    auto *slot = presentation_task(c, owner);
+    if (!slot) return nullptr;
+    if (const auto *transition = slot->presentation_if<PanelTransition>())
+        return transition->uses_doors() == doors ? transition : nullptr;
+    if (slot->presentation) return nullptr;
+    const auto header = read_presentation_words(c, owner, 1);
+    if (!header || !(*header)[0]) return nullptr;
+    for (unsigned i = 0; i < panel_returns.size(); ++i) {
+        if (panel_returns[i] != (*header)[0]) continue;
+        PanelTransition transition{static_cast<PanelExit>(i)};
+        if (transition.uses_doors() != doors) return nullptr;
+        if (transition.has_image_task()) {
+            const auto words = read_presentation_words(c, owner, transition.words());
+            if (!words) return nullptr;
+            transition.image_task = (*words)[1];
+            if (transition.image_task && !presentation_task(c, transition.image_task)) return nullptr;
+        }
+        restore_presentation(*slot, transition);
+        hit(imported_panel);
+        return slot->presentation_if<PanelTransition>();
+    }
+    return nullptr;
+}
+
+int finish_panel_transition(gsp_t *c, const PanelTransition &transition)
+{
+    const auto [exit, image_task] = transition;
+    const auto words = transition.words();
+    auto *slot = presentation_task(c, Process(c).base);
+    if (!slot) return invalid_presentation(c);
+    finish_presentation(c, *slot, words);
+    switch (exit) {
+    case PanelExit::hints_closed: return finish_hints_panels(c, false);
+    case PanelExit::hints_opened: return finish_hints_panels(c, true);
+    case PanelExit::progress_opened: return finish_progress_opening(c, image_task);
+    case PanelExit::selection_lines_closed: return finish_selected_lines(c);
+    case PanelExit::match_opened: return finish_match_opening(c, image_task);
+    case PanelExit::gameplay_doors_closed: return finish_gameplay_panels(c);
+    case PanelExit::scroll_doors_closed: return finish_ladder_scroll(c);
+    case PanelExit::selection_doors_closed: return finish_selected_doors(c);
+    case PanelExit::count: break;
+    }
+    return invalid_presentation(c);
+}
 
 void prepare_screen_bars(gsp_t *c, uint32_t even_origin, uint32_t odd_origin, uint32_t size)
 {
@@ -69,6 +149,12 @@ int finish_transition(gsp_t *c)
         hit(cleaned);
         clean_game_palettes(c);
     }
+    if (!gsp_nmodules) {
+        const auto *transition = resume_panel_transition(c, false);
+        if (!transition) return invalid_presentation(c);
+        c->r[A7] = screen.init;
+        return finish_panel_transition(c, *transition);
+    }
     c->pc = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = screen.init; // The label following RETP.
@@ -99,6 +185,7 @@ template<bool TopDown> int emit_bars(gsp_t *c, ProcessTask task)
 
 template<bool TopDown> int next_bar(gsp_t *c)
 {
+    if (!gsp_nmodules && !resume_panel_transition(c, false)) return invalid_presentation(c);
     auto task = read_process_task(c);
     task.locals.a10 += TopDown ? 1u : -1u;
     return emit_bars<TopDown>(c, task);
@@ -143,6 +230,15 @@ template<bool Opening> int start_transition(gsp_t *c)
     return emit_bars<false>(c, task);
 }
 
+template<bool Opening> int start_saved_transition(gsp_t *c)
+{
+    if (!gsp_nmodules) {
+        const auto *transition = resume_panel_transition(c, false);
+        if (!transition || transition->opens() != Opening) return invalid_presentation(c);
+    }
+    return start_transition<Opening>(c);
+}
+
 }  // namespace
 
 bool prepare_pixel_wipe(gsp_t *c)
@@ -179,8 +275,12 @@ void finish_pixel_wipe(gsp_t *c)
     write_frame_word(c, FrameWord::flip_mode, 1);
 }
 
-int open_screen_lines(gsp_t *c) { return start_transition<true>(c); }
-int close_screen_lines(gsp_t *c) { return start_transition<false>(c); }
+int move_screen_lines(gsp_t *c, PanelTransition transition)
+{
+    if (transition.uses_doors()) return invalid_presentation(c);
+    if (!prepare_panel_transition(c, transition)) return 1;
+    return transition.opens() ? start_transition<true>(c) : start_transition<false>(c);
+}
 
 void bind_screen_lines(const Symbols &s)
 {
@@ -194,6 +294,7 @@ bool register_screen_transition(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_background_scene(s);
+    bind_panel_returns(s);
     bind_sound_effects(s);
     bind_palette_allocation(s);
     bind_random(s);
@@ -207,8 +308,8 @@ bool register_screen_transition(const SymbolLookup &sym, std::string &error)
     const Entry entries[] = {
         {s("SET_UP_PIXEL_WIPE"), [](gsp_t *c) { return prepare_pixel_wipe(c) ? returns(c) : 1; }, "SET_UP_PIXEL_WIPE"},
         {s("RESET_FROM_PIXEL_WIPE"), [](gsp_t *c) { finish_pixel_wipe(c); return returns(c); }, "RESET_FROM_PIXEL_WIPE"},
-        {s("OPEN_SCREEN_LINE"), start_transition<true>, "OPEN_SCREEN_LINE"},
-        {s("CLOSE_SCREEN_LINE"), start_transition<false>, "CLOSE_SCREEN_LINE"},
+        {s("OPEN_SCREEN_LINE"), start_saved_transition<true>, "OPEN_SCREEN_LINE"},
+        {s("CLOSE_SCREEN_LINE"), start_saved_transition<false>, "CLOSE_SCREEN_LINE"},
         {screen.init, [](gsp_t *c){ initial_lines(c); return returns(c); }, "SET_INITIAL_LINES"}
     };
     const Entry processes[] = {

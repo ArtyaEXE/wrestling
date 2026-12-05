@@ -35,9 +35,27 @@ struct BonusMessageSlide { uint32_t side, remaining; };
 struct DelayedMoveName { uint32_t image; };
 struct PerfectCopy { uint32_t image; };
 struct SparkleTrack { uint32_t point; };
+enum class PanelExit {
+    hints_closed, hints_opened, progress_opened, selection_lines_closed,
+    match_opened, gameplay_doors_closed, scroll_doors_closed, selection_doors_closed, count
+};
+struct PanelTransition {
+    PanelExit exit;
+    uint32_t image_task = 0;
+
+    bool uses_doors() const { return exit >= PanelExit::match_opened; }
+    bool opens() const
+    {
+        return exit == PanelExit::hints_opened || exit == PanelExit::progress_opened || exit == PanelExit::match_opened;
+    }
+    bool has_image_task() const { return exit == PanelExit::progress_opened || exit == PanelExit::match_opened; }
+    unsigned words() const { return has_image_task() ? 2u : 1u; }
+};
+
+uint32_t legacy_panel_return(PanelExit exit);
 
 using PresentationContinuation = std::variant<RoundHint, HintBoxZoom, PowerupSlide, AwardBarSlide, RoundCurtain,
-                                              BonusMessageSlide, DelayedMoveName, PerfectCopy, SparkleTrack>;
+                                              BonusMessageSlide, DelayedMoveName, PerfectCopy, SparkleTrack, PanelTransition>;
 using PresentationWords = std::array<uint32_t, 5>;
 
 enum class WipeCaller {

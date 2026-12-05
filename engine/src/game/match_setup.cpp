@@ -231,12 +231,9 @@ int open_ring(gsp_t *c)
     wr_word(c,setup.display,1);
     wr_word(c,setup.sky,0);
     if (!create(c,G::SET_IMAGES_PID,setup.images)) return 1;
-    r[A12] -= c->fs[1];
-    gsp_st(c,r[A12],1,r[A0]);
     r[A8] = 18;
     r[A9] = 4;
-    push_process_return(c,setup.open_return);
-    return open_ladder_screen(c);
+    return move_ladder_doors(c, {PanelExit::match_opened, r[A0]});
 }
 } // namespace
 
@@ -250,13 +247,10 @@ int finish_match_wipe(gsp_t *c)
     return prepare_ring(c);
 }
 
-bool resume_match_after_open(gsp_t *c)
+int finish_match_opening(gsp_t *c, uint32_t image_task)
 {
-    if (!setup.start || c->pc != setup.open_return || !gsp_native_find(setup.start)) return false;
-    c->r[A0] = gsp_ld(c,c->r[A12],1);
-    c->r[A12] += c->fs[1];
-    set_result_flags(c,c->r[A0]);
-    if (!call_cpp<remove_process>(c)) return true;
+    set_result_flags(c, c->r[A0] = image_task);
+    if (!call_cpp<remove_process>(c)) return 1;
     c->r[A0] = setup.idle_renderer;
     wr_long(c,setup.renderer,c->r[A0]);
     for (unsigned side = 0; side < 2; ++side) {
@@ -268,7 +262,15 @@ bool resume_match_after_open(gsp_t *c)
     wr_word(c,setup.bg_count,1);
     c->r[A14] = 0;
     wr_word(c,setup.announced,0);
-    first_match_tick(c);
+    return first_match_tick(c);
+}
+
+bool resume_match_after_open(gsp_t *c)
+{
+    if (!setup.start || c->pc != setup.open_return || !gsp_native_find(setup.start)) return false;
+    const auto image_task = gsp_ld(c, c->r[A12], 1);
+    c->r[A12] += c->fs[1];
+    finish_match_opening(c, image_task);
     return true;
 }
 

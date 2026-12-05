@@ -106,6 +106,7 @@ struct Route {
     unsigned frames;
     unsigned loops = 0, press = 0, player = 0;
     bool skip_rotation = false;
+    int bar_delay = 1;
 };
 
 bool is_active(Process &run, const Route &route)
@@ -137,7 +138,8 @@ void seed_dissolve_page(Process &run)
 bool compare_process(const Route &route, bool resume_native)
 {
     const bool record = reference && !resume_native;
-    const auto name = std::string("screen_effects_") + route.entry + "_" + std::to_string(route.press);
+    const auto name = std::string("screen_effects_") + route.entry + "_" + std::to_string(route.press) +
+                      (route.kind == Route::bars && route.bar_delay < 0 ? "_top_down" : "");
     std::fstream stream(name + ".trace", std::ios::binary | (record ? std::ios::out : std::ios::in));
     Process run;
     if (!stream || !run.init(!reference, true) || !run.restore(route.entry)) return false;
@@ -161,7 +163,9 @@ bool compare_process(const Route &route, bool resume_native)
         run.word(run.sym("DISPLAYON"), 1);
         run.word(run.sym("GAMSTATE"), eq::game::INSELECT);
         run.word(run.sym("WHAT_SPEED"), 8);
-        run.core.poke32(run.parent + eq::mproc::PA9, 1);
+        run.core.poke32(run.parent + eq::mproc::PA9, static_cast<uint32_t>(route.bar_delay));
+        const auto stack = run.core.peek32(run.parent + eq::mproc::PSPTR);
+        run.core.poke32(stack, run.sym("ATTRACT::NEXT_HINT.after_open_screen_line"));
     }
     std::vector<Process::Tick> trace;
     bool flashed = false;
@@ -231,7 +235,8 @@ int main(int argc, char **)
                             {"DCS_LOGO", "ATTRACT::loop_it.wake1", Route::logo, 520, 1, 145, 0, true},
                             {"DCS_LOGO", "ATTRACT::loop_it.wake1", Route::logo, 520, 2, 308, 1, true},
                             {"DCS_LOGO", "ATTRACT::__blk215.lp.wake", Route::logo, 520, 2, 396, 1},
-                            {"OPEN_SCREEN_LINE", "SCREEN::NO_SOUNDS2.wake", Route::bars, 36}};
+                            {"OPEN_SCREEN_LINE", "SCREEN::NO_SOUNDS2.wake", Route::bars, 36},
+                            {"OPEN_SCREEN_LINE", "SCREEN::NO_SOUNDS.wake", Route::bars, 36, 0, 0, 0, false, -1}};
     for (const auto &route : routes) if (!compare_process(route, argc > 1)) {
         std::fprintf(stderr, "%s failed (%s)\n", route.entry, reference ? "original" : "standalone");
         return 1;
@@ -239,7 +244,7 @@ int main(int argc, char **)
     if (!check_standalone_button_wait(reference, argc > 1) || !check_standalone_message_motion(reference, argc > 1)) return 1;
     if (!check_standalone_combat_messages(reference, argc > 1)) return 1;
     if constexpr (!reference)
-        std::puts("12 scaled draws and seven display routes matched the original without CPU dispatch");
+        std::printf("12 scaled draws and %zu display routes matched the original without CPU dispatch\n", std::size(routes));
     if constexpr (reference) {
         if (argc > 1) std::puts("Both builds resumed active dissolve, scale, logo and bar snapshots written by the other");
     }

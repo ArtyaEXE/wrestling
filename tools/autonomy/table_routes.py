@@ -99,11 +99,11 @@ for label, operands in {
 # reopens its proof until checked. The slot sequence is re-read from the linked
 # assembly each time, and legacy fallbacks remain visible in the C++ AST.
 REVIEWED_SOURCES = {
-    'game/attract_screens.cpp': '710d95a092820318b7675ad4c358f08ab974adf88ee6b31e604baad259ecae01',
+    'game/attract_screens.cpp': 'd1af9ad5e78fefe453161b0ecca73180e87a29bb0002069d0452205353a59ecc',
     'game/dirq.cpp': 'da83bd243045b24a58d8190a172d0fd8faf4adf84e6214a0d9863fd8f90fb30c',
     'game/display.cpp': '3cb7d64bf314b3119ec3fb649845333eac1f9e249004178015cbfdcd3f37166f',
     'game/lockup.cpp': 'b3b671e3c3302ea950ab5ec28d61ce9bb24b4a6526900c983f3a78b19e7388f3',
-    'machine/machine.cpp': '4d0703c82a1a7b8bed48cf7d0a1878b30b074f2af5b7ca08dcf509775e860964',
+    'machine/machine.cpp': '89a14b0abfcd0ffa7a767d3d9dfbb30987793a78ad8bd4662bc87292280417f8',
     'machine/cpu.cpp': '39ba9d39ac1e5b62b4d1cfa022cf9d15d8c5ddb00c602f33c553079194fbd37b',
     STANDALONE: 'cbd101ef55c4cc15634630ec5cca3d28b976588fd7b6c1739e3f2da1537aecc7',
     'game/background.cpp': '4a0ca8cb8679efbdca51e299b03df35abf5658dc270d707141072a3361ba4810',

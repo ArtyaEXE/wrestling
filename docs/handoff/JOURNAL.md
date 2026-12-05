@@ -2,6 +2,18 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="milestone5-merge-2026-12-05"></a>
+
+## 2026-12-05 — ветка link-gate слита в пакет; измерители на общей голове
+
+База `87209ac`, ветка `drone-ai-entries`. `link-gate` слит: добавлены `tools/player_linkage.py --require-no-machine`, `tools/autonomy/cutset.py`, `tools/route_coverage.py` и цель `check_player_without_machine`; в `TODO.md` сведён раздел «Как отвечаем» (число мест — 25 379 на этой голове), в журнале сохранены записи обеих веток (52 якоря, без дублей).
+
+Измерители на слитой голове.
+
+- `check_player_without_machine` (ожидаемо не проходит, пока не снят машинный слой): 4 объекта ядра CPU, 2 объекта нативного слоя, 30 машинных символов. Держатели: `gsp_ram` в 139 файлах (игра 111, аттракт 23, шкаф 5), `gsp_read` 138, `gsp_write` 136, `gsp_native_register_entry` 93, `gsp_native_register` 30, `gsp_call` 13, `gsp_unimplemented` 5, `gsp_trap_target` 4, `gsp_trap` 2, `gsp_run_until` 2, `gsp_service_interrupt` 1; встроены `gsp_plain_ram` 155, `gsp_push` 78, `gsp_pop` 36, `gsp_rd` 131, `gsp_wr` 70. Отчёт: `build/engine/machine-dependencies.tsv`.
+- `route_coverage.py build/cov --player game`: 41 маршрут, 40 прошли, `taker_coffin` падает на кадре 12 983 в `und_coffin_up` (`FFCC1840`) — то же место, что и в базовой линии. Покрыто **32 854 из 38 167 строк** `engine/src/game` (86,1 %) и 2 945 из 3 519 функций, 179 файлов; `drone.cpp` 88,3 %. Хуже всего `coffin_rise.cpp` 19,7 %, `sound_tick.cpp` 30,1 %, `particle_sweat.cpp` 60,3 %, `cabinet_input.cpp` 66,7 %, `dirq.cpp` 68,2 %, `ladder_blocks.cpp` 68,8 %.
+- Попутно исправлен `route_coverage.py`: `--allow-failures` был объявлен, но не использовался, и прогон с падающим маршрутом не доходил до отчёта; теперь он печатает отказавшие маршруты и считает остальные.
+
 <a id="drone-package-2026-12-05"></a>
 
 ## 2026-12-05 — приёмка пакета: снимки в обе стороны, заряд, соседние случаи

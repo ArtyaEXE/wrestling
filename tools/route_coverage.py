@@ -127,7 +127,10 @@ def main():
         if failed:
             for name, code, err in failed[:5]:
                 print(f'{name}: exit {code}\n{err}')
-            sys.exit(f'{len(failed)} of {len(runs)} routes failed')
+            if not args.allow_failures:
+                sys.exit(f'{len(failed)} of {len(runs)} routes failed')
+            print(f'{len(failed)} of {len(runs)} routes faulted; the rest is measured: '
+                  + ', '.join(name for name, _code, _err in failed))
     print(f'{len(profiles)} profiles')
     merged = out / 'coverage.profdata'
     subprocess.run([LLVM / 'llvm-profdata.exe', 'merge', '-sparse', *map(str, profiles), '-o', str(merged)],

@@ -2,6 +2,17 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="memory-package-plan-2026-12-05"></a>
+
+## 2026-12-05 — замер аудита на master `4f1f283` и границы первого пакета памяти
+
+Аудит на самом master (не на дереве ветки, как в прошлом замере): `build/audit-master-4f1f283`, `revision` = `4f1f283`, `unknown_call_sites` 0, `registered-callback` 1 752, замечаний 65 — как у базы `aeafad1`. Прошлый отчёт (`build/audit-master-7eb39b9`) внутри нёс `fd892ee`, поэтому для воспроизведения сверяться по этому замеру.
+
+**Границы первого пакета (игровая RAM и её типизированные области).** `gsp_read`/`gsp_write` определены в `machine.cpp`; в ветке RAM у них шесть путей: окно списков (`list_window`/`restore_list_window`), проекции продолжений (`projected_region`), пул объектов и его края (`ObjectEdge`), окна процессов (`ProcessWindow`), звуковое окно (`sound_window`, `gsp_overlaps_gameplay_audio`) и обычная RAM. Все помощники живут в `machine.cpp`, типизированные структуры — в `Machine` (типы игровые: `game::ObjectPool`, `DrawQueue`, `PaletteState`, `FrameTiming`, `audio::GameplayAudio`). ROM, CMOS, VRAM и порты обслуживаются теми же функциями и уходят отдельными шагами.
+
+План пакета: новый `engine/src/game/ram_access.{h,cpp}` получает определения `gsp_read`/`gsp_write` и все шесть путей RAM вместе с их помощниками; не-RAM ветки (ROM, CMOS, VRAM, образ-ROM, MMIO) остаются в `machine.cpp` за парой `machine::io_read`/`io_write`, которую игровая функция зовёт для этих адресов. Проверки: чтение и запись на границах областей (заголовки списков, начало/длина проекции, края пула, отступы окна процесса, звуковое окно, конец RAM `0x01400000`), загрузка FWM3, покадровый `game_hash` (`fastcheck --game --from 2400`, полный CTest). Линковка: `gsp_read`/`gsp_write` перестают быть машинными символами (22 → 20), `machine.cpp` остаётся слинкованным через `io_read`/`io_write` до шагов ROM/CMOS/VRAM/портов; диспетчер (`cpu.cpp`) — отдельный пакет после этого.
+
+
 <a id="flow-signatures-2026-12-05"></a>
 
 ## 2026-12-05 — шесть отпечатков потоков колбэков подтверждены; аудит вернулся к нулю неизвестных вызовов

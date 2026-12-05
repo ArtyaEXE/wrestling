@@ -16,6 +16,13 @@ struct ProcessSlot {
     uint16_t id = 0, ticks = 0;
     ProcessContext context;
     std::optional<CrowdContinuation> crowd_continuation;
+    std::optional<RoundSlideContinuation> round_slide;
+
+    void clear_continuations()
+    {
+        crowd_continuation.reset();
+        round_slide.reset();
+    }
 
     static constexpr size_t bytes = 32;
     static constexpr size_t stack_offset = 8, wake_offset = 28;
@@ -42,7 +49,7 @@ struct ProcessSlot {
         id = static_cast<uint16_t>(word(4));
         ticks = static_cast<uint16_t>(word(4) >> 16);
         const auto wake = word(wake_offset);
-        if (context.wake != wake) crowd_continuation.reset();
+        if (context.wake != wake) clear_continuations();
         context = {word(stack_offset), word(12), word(16), word(20), word(24), wake};
     }
 };

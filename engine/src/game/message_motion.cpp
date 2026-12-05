@@ -1,17 +1,17 @@
 #include "game/lifebar.h"
 #include "game/mproc.h"
+#include "machine/machine.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
-bool resume_end_round_slide(gsp_t *c, uint32_t parent);
-
 namespace {
 constexpr uint32_t slide_ticks = 24;
 constexpr uint32_t third_target = 0x140, text_target = 0x100, bar_target = 0x120;
 constexpr auto position = eq::display::OXVAL;
 struct { uint32_t sleep, wake, after_return; } motion;
 native::Probe group_part("MOVE_BARS: additional sprite"), no_extra("ZIP_HIM_ON: omitted target"),
-              slide_complete("ZIP_HIM_ON: return to caller");
+              slide_complete("ZIP_HIM_ON: return to caller"),
+              imported("ZIP_HIM_ON: imported board continuation");
 
 uint32_t distance_step(gsp_t *c, uint32_t sprite, uint32_t target)
 {
@@ -23,7 +23,7 @@ void offset_sprite(gsp_t *c, uint32_t sprite, uint32_t delta)
     wr_long(c, sprite + position, rd_long(c, sprite + position) + delta);
 }
 
-int slide_round_objects(gsp_t *c, const ProcessTask &task, uint32_t remaining)
+int slide_round_objects(gsp_t *c, const ProcessTask &task)
 {
     const auto data = task.slot + eq::mproc::PDATA;
     for (auto [offset, sprite] : {std::pair{third_target, task.locals.a10}, std::pair{text_target, task.locals.a9}}) {
@@ -33,19 +33,61 @@ int slide_round_objects(gsp_t *c, const ProcessTask &task, uint32_t remaining)
     }
     const auto bar = task.locals.a8;
     offset_sprite(c, bar, distance_step(c, bar, rd_long(c, data + bar_target)));
-    save_process_word(c, remaining);
     return sleep_task(c, motion.sleep, 1, motion.wake, task.locals);
+}
+
+bool slide_stack_contains(uint32_t stack, unsigned words)
+{
+    return !(stack & 31) && stack >= machine::kRamBase && stack <= machine::kRamEnd - words * 32;
+}
+
+int invalid_slide(gsp_t *c)
+{
+    gsp_unimplemented(c, c->pc, "invalid end-of-round slide continuation");
+    return 1;
+}
+
+int begin_slide(gsp_t *c, const ProcessTask &task, RoundSlideExit exit, unsigned reserve)
+{
+    auto *slot = machine::machine_of(c)->process_slot(task.slot);
+    // Preserve the process stack position used by board snapshots. Only serialization writes its words.
+    const auto stack = c->r[A12] - reserve * 32;
+    if (!slot || !slide_stack_contains(stack, 2)) return invalid_slide(c);
+    c->r[A12] = stack;
+    slot->round_slide = RoundSlideContinuation{exit, slide_ticks};
+    return slide_round_objects(c, task);
+}
+
+int begin_saved_slide(gsp_t *c)
+{
+    const auto stack = c->r[A12];
+    if (!slide_stack_contains(stack, 1)) return invalid_slide(c);
+    const auto exit = read_legacy_round_slide_return(rd_long(c, stack));
+    if (!exit) return invalid_slide(c);
+    return begin_slide(c, read_process_task(c), *exit, 1);
 }
 
 int advance_round_objects(gsp_t *c)
 {
-    const auto remaining = restore_process_word(c) - 1;
     const auto task = read_process_task(c);
-    if (remaining) return slide_round_objects(c, task, remaining);
+    auto *slot = machine::machine_of(c)->process_slot(task.slot);
+    if (!slot) return invalid_slide(c);
+    auto &slide = slot->round_slide;
+    if (!slide) {
+        const auto stack = c->r[A12];
+        if (!slide_stack_contains(stack, 2)) return invalid_slide(c);
+        const auto ticks = rd_long(c, stack);
+        const auto exit = read_legacy_round_slide_return(rd_long(c, stack + 32));
+        if (!exit || !ticks || ticks > slide_ticks) return invalid_slide(c);
+        slide = RoundSlideContinuation{*exit, ticks};
+        native::hit(imported);
+    }
+    if (--slide->ticks) return slide_round_objects(c, task);
     native::hit(slide_complete);
-    const auto continuation = restore_process_word(c);
-    if (resume_end_round_slide(c, continuation)) return 1;
-    return resume_original_process(c, continuation, motion.after_return);
+    const auto exit = slide->exit;
+    slide.reset();
+    c->r[A12] += 64;
+    return resume_end_round_slide(c, exit);
 }
 
 // The address entries expose arithmetic results to the original's caller.
@@ -79,10 +121,9 @@ int original_group(gsp_t *c)
 }
 } // namespace
 
-int start_end_slide(gsp_t *c, uint32_t continuation, const ProcessTask &task)
+int start_end_slide(gsp_t *c, RoundSlideExit exit, const ProcessTask &task)
 {
-    save_process_word(c, continuation);
-    return slide_round_objects(c, task, slide_ticks);
+    return begin_slide(c, task, exit, 2);
 }
 
 void move_bonus_message_group(gsp_t *c, const ProcessTask &task, bool entering)
@@ -106,7 +147,7 @@ bool register_message_motion(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     motion = {s("PRCSLP"), s("LIFEBAR::NOTHING_IN_A9.wake"), s("MOVE_THIS")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
-        {s("ZIP_HIM_ON"), [](gsp_t *c) { return slide_round_objects(c, read_process_task(c), slide_ticks); }},
+        {s("ZIP_HIM_ON"), begin_saved_slide},
         {motion.wake, advance_round_objects},
         {motion.after_return, [](gsp_t *c) { original_step(c); original_offset(c, c->r[A8]); return returns(c); }},
         {s("MOVE_BARS"), original_group},

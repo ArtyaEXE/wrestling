@@ -248,6 +248,14 @@ struct Machine {
             // Recreate the board's stack words for snapshots. The scheduler uses the task's typed continuation.
             for (unsigned index = 0; index < game::ProcessPool::count; ++index) {
                 const auto &slot = processes.slots[index];
+                if (const auto &slide = slot.round_slide) {
+                    const auto stack = slot.context.stack;
+                    if ((stack & 31) || stack < kRamBase || stack > kRamEnd - 64) continue;
+                    const auto offset = (stack - kRamBase) / 8;
+                    returns[count++] = {offset, slide->ticks};
+                    returns[count++] = {offset + 4, game::legacy_round_slide_return(slide->exit)};
+                    continue;
+                }
                 if (!slot.crowd_continuation) {
                     // The two direct arena tracks sleep at their C++ entry identities. The board
                     // wakes in ANIM_CROWD with the same return address on its process stack.

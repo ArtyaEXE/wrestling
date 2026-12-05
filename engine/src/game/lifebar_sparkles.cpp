@@ -30,8 +30,9 @@ struct {
         double_flash, perfect_glints, mania_glints;
     uint32_t glow, maybe_sparkle, icon_sparkle, copy_up, kill_each, start_sparkle, sprinkle, create_double,
         random_sparkle, next_sparkle;
-    // returns of BEGINOBJ(P) (logged callers), JSRP ZIP_HIM_ON and JSRP ANIM_CROWD, DELOBJA8
-    uint32_t top_text, top_bar, top_slid, bot_name, bot_plate, bot_logo, bot_slid, icon_made, bar_made, icon_slid[2];
+    // Original callers of sprite creation, timed animations and deletion.
+    uint32_t top_text, top_bar, bot_name, bot_plate, bot_logo, icon_made, bar_made;
+    std::array<uint32_t, 4> slide_returns;
     uint32_t sparkle_made, sparkle_gone, perfect_made, double_made, copy_made, back_gone, normal_gone, start_made, start_gone;
     uint32_t icon_wake, glow_wake, maybe_wake, perfect_wake, copy_wake, back_wake, normal_wake, random_wake;
 } a;
@@ -113,10 +114,9 @@ int flash(gsp_t *c, uint32_t script, CrowdExit exit)
     return start_crowd_animation(c, exit);
 }
 
-// JSRP ZIP_HIM_ON: back at `back` (resume_end_round_slide).
-int slide(gsp_t *c, uint32_t back)
+int slide(gsp_t *c, RoundSlideExit exit)
 {
-    return start_end_slide(c, back, {Process(c).base, current_process_locals(c)});
+    return start_end_slide(c, exit, {Process(c).base, current_process_locals(c)});
 }
 
 bool right_side(gsp_t *c)  // MOVE A11,A11 / JRNZ: the winner's side 1
@@ -168,7 +168,7 @@ int round_top(gsp_t *c)
     r[A0] = 0;
     c->z = 1;
     wr_long(c, data(c, 0x140), 0);
-    return slide(c, a.top_slid);
+    return slide(c, RoundSlideExit::top);
 }
 
 // CREATE_END_ROUND_BOT (process; a10 the winner, a11 his side): his big name, its plate and the logo.
@@ -219,7 +219,7 @@ int round_bottom(gsp_t *c)
     if (!ok) return 1;
     r[A10] = r[A8];
     r[A8] = plate;
-    return slide(c, a.bot_slid);
+    return slide(c, RoundSlideExit::bottom);
 }
 
 // FIND_ANY_OTHERS (a1 = the icon's process id): the side's earlier icon wakes now.
@@ -316,7 +316,7 @@ int round_icon(gsp_t *c)
     r[A6] = r[A7] = 0;
     c->z = 1;
     if (!make_object(c, a.bar_made, 8)) return 1;
-    return slide(c, a.icon_slid[0]);
+    return slide(c, RoundSlideExit::icon_entered);
 }
 
 int icon_in(gsp_t *c) { return sleep_for(c, 20, a.icon_wake); }
@@ -336,7 +336,7 @@ int icon_wait(gsp_t *c)
     c->z = 1;
     wr_long(c, data(c, 100), 0);  // (100 decimal, as in the original)
     wr_long(c, data(c, 0x120), rd_long(c, data(c, 0x160)));
-    return slide(c, a.icon_slid[1]);
+    return slide(c, RoundSlideExit::icon_left);
 }
 
 int icon_out(gsp_t *c)
@@ -630,16 +630,6 @@ int start_sparkle(gsp_t *c)
     return flash(c, rd_long(c, r[A0]), CrowdExit::start_sparkle);
 }
 
-struct Resume {
-    const uint32_t *parent;
-    int (*fn)(gsp_t *);
-};
-const Resume slides[] = {
-    {&a.top_slid, [](gsp_t *c) { return die(c, a.sucide); }},
-    {&a.bot_slid, [](gsp_t *c) { return die(c, a.sucide); }},
-    {&a.icon_slid[0], icon_in},
-    {&a.icon_slid[1], icon_out},
-};
 }  // namespace
 
 // The end of ANIM_CROWD (RETP) for these processes.
@@ -656,15 +646,29 @@ int resume_lifebar_sparkle(gsp_t *c, CrowdExit exit)
     }
 }
 
-// The end of ZIP_HIM_ON (RETP) for the end-of-round plates and icon.
-bool resume_end_round_slide(gsp_t *c, uint32_t parent)
+uint32_t legacy_round_slide_return(RoundSlideExit exit)
 {
-    for (const auto &e : slides)
-        if (*e.parent && *e.parent == parent) {
-            e.fn(c);
-            return true;
-        }
-    return false;
+    return a.slide_returns[static_cast<unsigned>(exit)];
+}
+
+std::optional<RoundSlideExit> read_legacy_round_slide_return(uint32_t parent)
+{
+    if (parent) {
+        for (unsigned i = 0; i < a.slide_returns.size(); ++i)
+            if (a.slide_returns[i] == parent) return static_cast<RoundSlideExit>(i);
+    }
+    return std::nullopt;
+}
+
+int resume_end_round_slide(gsp_t *c, RoundSlideExit exit)
+{
+    switch (exit) {
+    case RoundSlideExit::top:
+    case RoundSlideExit::bottom: return die(c, a.sucide);
+    case RoundSlideExit::icon_entered: return icon_in(c);
+    case RoundSlideExit::icon_left: return icon_out(c);
+    }
+    return 1;
 }
 
 bool register_lifebar_sparkles(const SymbolLookup &sym, std::string &error)
@@ -715,15 +719,13 @@ bool register_lifebar_sparkles(const SymbolLookup &sym, std::string &error)
     a.next_sparkle = s("NEXT_SPARKLE");
     a.top_text = s("LIFEBAR::WHICH_TEXT_SET.after_beginobj");
     a.top_bar = s("LIFEBAR::WHICH_BAR_SET.after_beginobj");
-    a.top_slid = s("LIFEBAR::WHICH_BAR_SET.after_zip_him_on");
     a.bot_name = s("LIFEBAR::ON_LEFT.after_beginobjp");
     a.bot_plate = s("LIFEBAR::ON_LEFT2.after_beginobj");
     a.bot_logo = s("LIFEBAR::ON_LEFT3.after_beginobj");
-    a.bot_slid = s("LIFEBAR::ON_LEFT3.after_zip_him_on");
     a.icon_made = s("LIFEBAR::IN_FORWARD_POS.after_beginobj");
     a.bar_made = s("LIFEBAR::IN_FORWARD_POS2.after_beginobj");
-    a.icon_slid[0] = s("LIFEBAR::IN_FORWARD_POS2.after_zip_him_on.1");
-    a.icon_slid[1] = s("LIFEBAR::IN_FORWARD_POS2.after_zip_him_on.2");
+    a.slide_returns = {s("LIFEBAR::WHICH_BAR_SET.after_zip_him_on"), s("LIFEBAR::ON_LEFT3.after_zip_him_on"),
+                       s("LIFEBAR::IN_FORWARD_POS2.after_zip_him_on.1"), s("LIFEBAR::IN_FORWARD_POS2.after_zip_him_on.2")};
     a.sparkle_made = s("LIFEBAR::ICON_SPARKLE.after_beginobj");
     a.sparkle_gone = s("LIFEBAR::ICON_SPARKLE.after_delobja8");
     a.perfect_made = s("LIFEBAR::CREATE_PERFECT.after_beginobj");

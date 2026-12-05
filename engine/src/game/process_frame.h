@@ -17,6 +17,14 @@ struct CrowdContinuation {
 
 uint32_t legacy_crowd_return(CrowdExit exit);
 
+enum class RoundSlideExit { top, bottom, icon_entered, icon_left };
+struct RoundSlideContinuation {
+    RoundSlideExit exit;
+    uint32_t ticks;
+};
+
+uint32_t legacy_round_slide_return(RoundSlideExit exit);
+
 enum class WipeCaller {
     select, pin_time, open_credits, close_credits, dcs_logo, generic_display, story,
     champion_intro, champion_solo, champion_team, attract, aama, copyright, sports,

@@ -1,7 +1,8 @@
 // The drone's movement and difficulty helpers: the explicit C++ functions against the original's
-// routines at their addresses. Covers the sine_t table over every direction and distance (including
-// the words after the table that a direction of 12-15 in the last distance step reads), the place
-// search around the ring, the skill for the round and the stack addresses the draws mix in.
+// routines at their addresses. Covers the sine_t table over every direction and distances 0-9 (dirs
+// 12-15 of distance 4 read the words after the table, and a hang-back distance with the team
+// ranking, 5 and more, reads all of the place there), the place search around the ring, the skill
+// for the round and the stack addresses the draws mix in.
 #include "game/drone_motion.h"
 #include "game/cmos.h"
 #include "game/game.h"
@@ -229,9 +230,12 @@ int check_motion()
     const uint32_t zs[] = {R::RING_Z_CENTER, R::RING_TOP, R::RING_BOT, R::RING_BOT + 40};
     unsigned cases = 0;
 
-    // Every direction and distance from places across the ring (the last four read past the table).
+    // Every direction and distance from places across the ring. The table holds six groups of 16
+    // words; dirs 12-15 of distance 4 already read past it, and a hang-back distance of 2-3 plus the
+    // team ranking reaches 5 and more (5 seen in the final-eight bout), where all of the place comes
+    // from the words after the table.
     for (uint32_t x : xs) for (uint32_t z : zs) for (uint32_t direction = 0; direction < 16; ++direction)
-        for (uint32_t distance = 0; distance < 5; ++distance) {
+        for (uint32_t distance = 0; distance < 10; ++distance) {
             Case k;
             k.opp_x = x;
             k.opp_z = z;
@@ -256,9 +260,10 @@ int check_motion()
         cases += 3;
     }
 
-    // Hanging back: the place search, the stick, the drift; every mode from passive to aggressive.
+    // Hanging back: the place search, the stick, the drift; every mode from passive to aggressive,
+    // both distances the hanging-back formula draws and the ones the team ranking adds.
     for (uint32_t x : xs) for (uint32_t z : zs) for (uint32_t direction = 0; direction < 16; direction += 3)
-        for (uint32_t distance : {0u, 1u, 3u, 4u}) for (int32_t behavior : {-3, -2, -1, 1}) {
+        for (uint32_t distance : {0u, 1u, 3u, 4u, 5u, 9u}) for (int32_t behavior : {-3, -2, -1, 1}) {
             Case k;
             k.me_x = x - 48;
             k.me_z = z + 24;

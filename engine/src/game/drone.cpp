@@ -98,9 +98,11 @@ uint32_t seek_opponent_impl(gsp_t *c, uint32_t fighter, uint32_t opponent, uint3
                            rd_word(c, opponent + P::OBJ_ZPOSINT), range);
 }
 
-// drn_getxz: the place at a direction (0-15) and distance (0-4 x20 steps) from the opponent, if it
-// lies inside the ring's middle; A2 0 if not (Z). The x offset is read 4 words past the z one, so
-// the last four directions of the last distance step read the words after the table (as the original).
+// drn_getxz: the place at a direction (0-15) and distance (x20 steps) from the opponent, if it lies
+// inside the ring's middle; A2 0 if not (Z). The x offset is read 4 words past the z one, so dirs
+// 12-15 of distance 4 already read past the six-group table; hanging back with teammates raises the
+// distance to 2-3 plus the ranking (5 and more), and then the whole place comes from the words after
+// it, as the original reads them.
 DronePlace place_at_impl(gsp_t *c, uint32_t opponent, uint32_t direction, uint32_t distance)
 {
     const auto entry = H.sine_t + ((direction + distance * 20) << 4);
@@ -306,11 +308,6 @@ bool helper(gsp_t *c, void (*f)(gsp_t *))
     const Frame fr(c);
     f(c);
     return c->z;
-}
-bool helper(gsp_t *c, bool (*f)(gsp_t *))
-{
-    const Frame fr(c);
-    return f(c);
 }
 uint32_t my(gsp_t *c, uint32_t f) { return rd_word(c, c->r[A13] + f); }
 uint32_t his(gsp_t *c, uint32_t f) { return rd_word(c, c->r[A8] + f); }

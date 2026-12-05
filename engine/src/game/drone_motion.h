@@ -18,10 +18,12 @@ uint32_t seek_stick(gsp *cpu, uint32_t fighter, uint32_t x, uint32_t z, uint32_t
 // drone_seek2 / drone_seek: the stick toward the opponent (drone_seek: within 70 of him).
 uint32_t seek_opponent(gsp *cpu, uint32_t fighter, uint32_t opponent, uint32_t range);
 
-// drn_getxz: the place `distance` (0-4, x20 steps) out from the opponent at `direction` (0-15).
+// drn_getxz: the place `distance` (x20 steps) out from the opponent at `direction` (0-15).
 // `ok` is false when it lies outside the ring's middle; `x`/`z` are then still the original's
-// leftovers. The table is read at (direction + 20 * distance) + 4 words for x, so a direction of
-// 12-15 in the last distance group reads the words after the table, as the original does.
+// leftovers. The table holds six distance groups of 16 words; the x offset is read 4 words past
+// the z one, so directions 12-15 of distance 4 already land past it. Hanging back with teammates
+// adds the team ranking to 2-3 and reaches distance 5 and above (5 seen in the final-eight bout),
+// where the whole place is read from the words after the table - the original does the same.
 struct DronePlace {
     bool ok;
     uint32_t x, z;

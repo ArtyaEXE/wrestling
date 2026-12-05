@@ -211,7 +211,7 @@ def score_route(nodes, link, node, root=ROOT):
         saved = 'При запуске сохраняется адрес следующей сцены.'
         consumed = 'Последняя страница читает сохранённый адрес из старого стека.'
         summary = 'Вход и выход из рекордов связаны сохранённым адресом в старом стеке.'
-    locate(attract, 'if (i == 1 && try_start_dcs_logo')
+    logo_start = locate(attract, 'if (i == 1 && try_start_dcs_logo')
     locate(score, 'gsp_native_register_entry(show.entry, begin, "show_hstd")')
     if typed_wait:
         page_wait = locate(score, 'return start_attract_button_wait(c, score_wait_exit(')
@@ -253,7 +253,7 @@ def score_route(nodes, link, node, root=ROOT):
         probes.append('score display: typed attract return')
     if typed_wait:
         probes.append('wait_on_butn: typed return')
-    return dict(name='Заставка → рекорды → логотип DCS', wake=wake, probes=probes, summary=summary, steps=[
+    steps = [
         ('Цикл заставки запускает таблицу рекордов.', enter),
         (saved, writer),
         ('Таблица ждёт кнопку или тайм-аут.', page_wait),
@@ -261,7 +261,18 @@ def score_route(nodes, link, node, root=ROOT):
         ('Обработчик передаёт управление таблице.', finish),
         (consumed, read),
         ('Следующий шаг заставки запускает логотип DCS.', destination),
-    ])
+    ]
+    if 'finish_attract_return' in names:
+        logo = 'engine/src/machine/player_dcs_logo.cpp'
+        logo_exit = locate(logo, 'return finish_attract_return(c, scene.after, {AttractExit::dcs});')
+        locate(attract, 'const auto exit = static_cast<AttractExit>(i - 1);')
+        logo_slot = 'state:attract-screen-continuation'
+        node(logo_slot, 'Следующий экран в задаче заставки C++', logo_start)
+        link(find(attract, 'loop_step'), logo_slot, 'write', logo_start)
+        link(logo_slot, find(logo, 'end_logo'), 'read', logo_exit)
+        steps.append(('После логотипа DCS цикл переходит к спортивному логотипу.', logo_exit))
+        probes.extend(['attract screen: typed return', 'show_sports_logo'])
+    return dict(name='Заставка → рекорды → логотип DCS', wake=wake, probes=probes, summary=summary, steps=steps)
 
 
 def source_link(location):

@@ -20,11 +20,14 @@
 #include "game/sound_port.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
+#include <algorithm>
 #include <array>
 #include <string>
 #include <unordered_map>
 
 namespace wwf::game {
+int finish_attract_bio_dissolve(gsp_t *c);
+int finish_attract_credit_page(gsp_t *c);
 namespace {
 namespace D = eq::display;
 namespace G = eq::game;
@@ -59,10 +62,12 @@ native::Probe loop_pass("attract_mode: a pass"), loop_long("attract_mode: the lo
     copyright("show_copyright"), gen_tips("print_gen_tips"), sports("show_sports_logo"), title("show_title"),
     title2("show_title2"), lava("#cycle_lava: a palette swapped");
 native::Probe score_return("score display: typed attract return");
+native::Probe attract_returned("attract screen: typed return"),
+              attract_return_restored("attract screen: restored return from snapshot");
 
-int jsrp(gsp_t *c, uint32_t target, const char *back)
+int enter_attract_screen(gsp_t *c, uint32_t target, AttractExit exit)
 {
-    push_process_return(c, at(back));
+    if (!begin_attract_return(c, exit)) return invalid_presentation(c);
     c->pc = target;
     return 1;
 }
@@ -70,16 +75,6 @@ int nap(gsp_t *c, uint32_t ticks, const char *wake)
 {
     return sleep(c, a.prcslp, ticks, at(wake));
 }
-// RETP: back to the JSRP's caller; a7 the address after the RETP (`after`).
-int retp(gsp_t *c, uint32_t after)
-{
-    const auto back = rd_long(c, c->r[A12]);
-    c->r[A12] += 32;
-    c->r[A7] = after;
-    c->pc = back;
-    return 1;
-}
-
 uint32_t ld(gsp_t *c, uint32_t at_) { return gsp_ld(c, at_, 1); }
 void st(gsp_t *c, uint32_t at_, uint32_t v) { gsp_st(c, at_, 1, v); }
 
@@ -122,15 +117,26 @@ bool fade(gsp_t *c, bool up)
     return create(c, G::FADE_PID, up ? a.fade_up : a.fade_down);
 }
 
-// ATTRACT.ASM octopus_page. The sleeping process keeps the current OCTOBTN
-// return on its process stack, so snapshots resume at the same button.
+// ATTRACT.ASM octopus_page. The current OCTOBTN step survives each poll.
 struct {
     uint32_t switches, switches2, attract, diagnostic, hidden, suicide, after_match, after_timeout;
-    std::array<uint32_t, 6> returns;
 } secret;
 constexpr std::array<uint32_t, 6> secret_masks = {
     0xfffeffff, 0xffffffdf, 0xffffffbf, 0xffffffef, 0xffffffdf, 0xfffdffff
 };
+native::Probe secret_steps[] = {
+    native::Probe("octopus buttons: accepted step 1"), native::Probe("octopus buttons: accepted step 2"),
+    native::Probe("octopus buttons: accepted step 3"), native::Probe("octopus buttons: accepted step 4"),
+    native::Probe("octopus buttons: accepted step 5"), native::Probe("octopus buttons: accepted step 6"),
+};
+static_assert(std::size(secret_steps) == secret_masks.size());
+native::Probe secret_last_timeout("octopus buttons: final step timed out");
+
+int finish_secret_poll(gsp_t *c, uint32_t following)
+{
+    return finish_attract_return(c, following, {AttractExit::secret_first, AttractExit::secret_second,
+        AttractExit::secret_third, AttractExit::secret_fourth, AttractExit::secret_fifth, AttractExit::secret_sixth});
+}
 
 int poll_secret(gsp_t *c)
 {
@@ -141,14 +147,15 @@ int poll_secret(gsp_t *c)
     gsp_sub(c, c->r[A8], c->r[A0], 0);
     if (!c->z) return nap(c, 1, "ATTRACT::__blk312.wait_but.wake");
     c->c = 0;
-    return retp(c, secret.after_match);
+    return finish_secret_poll(c, secret.after_match);
 }
 
 int wait_secret_button(gsp_t *c, unsigned step)
 {
     c->r[A8] = secret_masks[step];
     c->r[A9] = D::TSEC / 3;
-    push_process_return(c, secret.returns[step]);
+    const auto exit = static_cast<AttractExit>(static_cast<unsigned>(AttractExit::secret_first) + step);
+    if (!begin_attract_return(c, exit)) return invalid_presentation(c);
     return poll_secret(c);
 }
 
@@ -164,7 +171,11 @@ int start_sequence(gsp_t *c)
 template<unsigned Step>
 int next_secret_button(gsp_t *c)
 {
-    if (c->c) return start_sequence(c);
+    if (c->c) {
+        if constexpr (Step == secret_masks.size()) native::hit(secret_last_timeout);
+        return start_sequence(c);
+    }
+    native::hit(secret_steps[Step - 1]);
     if constexpr (Step < secret_masks.size()) return wait_secret_button(c, Step);
     c->r[A14] = secret.diagnostic;
     set_result_flags(c, c->r[A14]);
@@ -178,7 +189,7 @@ int secret_tick(gsp_t *c)
     c->r[A10] = gsp_sub(c, c->r[A10], 1, 0);
     if (--c->r[A9]) return poll_secret(c);
     c->c = 1;
-    return retp(c, secret.after_timeout);
+    return finish_secret_poll(c, secret.after_timeout);
 }
 
 // ---- attract_mode ----
@@ -203,8 +214,11 @@ int loop_step(gsp_t *c, unsigned i)
         c->pc = a.screens[0];
         return start_score_attract(c);
     }
-    if (i == 1 && try_start_dcs_logo(c, at(kBack[1]))) return 1;
-    return jsrp(c, a.screens[i], kBack[i]);
+    const auto exit = static_cast<AttractExit>(i - 1);
+    if (!begin_attract_return(c, exit)) return invalid_presentation(c);
+    if (i == 1 && try_start_dcs_logo(c)) return 1;
+    c->pc = a.screens[i];
+    return 1;
 }
 template <unsigned I>
 int loop_next(gsp_t *c)
@@ -254,7 +268,7 @@ int after_bios(gsp_t *c)
     c->z = r[A14] == 0;
     wr_word(c, a.next_bio, r[A14]);
     r[A0] = a.story_bgnd;
-    return jsrp(c, a.screens[11], "ATTRACT::#no_bleedin_announcer.after_show_bios_tips");
+    return enter_attract_screen(c, a.screens[11], AttractExit::bios_tips);
 }
 int after_bio_tips(gsp_t *c)
 {
@@ -263,7 +277,7 @@ int after_bio_tips(gsp_t *c)
     wr_word(c, a.bios_type, 0);
     r[A14] = rd_word(c, a.nb_save);
     wr_word(c, a.nb_save, r[A14]);  // (sic: the original stores nb_save back into itself)
-    return jsrp(c, a.screens[12], "ATTRACT::#no_bleedin_announcer.after_show_operatormsg");
+    return enter_attract_screen(c, a.screens[12], AttractExit::operator_message);
 }
 bool rotate_board_ports(gsp_t *c)
 {
@@ -291,7 +305,7 @@ int after_operator(gsp_t *c)
     wr_word(c, a.loops, r[A0]);
     if (r[A0] & 1) return loop_top(c);
     native::hit(loop_long);
-    return jsrp(c, a.screens[4], "ATTRACT::#no_bleedin_announcer.after_creditscreen.3");
+    return enter_attract_screen(c, a.screens[4], AttractExit::credits_long);
 }
 int after_time_date(gsp_t *c);
 
@@ -300,7 +314,9 @@ int after_credits3(gsp_t *c)
 {
     constexpr uint32_t kClockDip = 1u << 3;  // READ_DIP reverses the bits in each byte; DPTDON_B is 4.
     if (!gsp_nmodules || (native::in_word(c, native::kInDip, ld(c, a.dips)) & kClockDip)) return after_time_date(c);
-    return jsrp(c, a.screens[13], "ATTRACT::#no_bleedin_announcer.after_show_time_date");
+    push_process_return(c, at("ATTRACT::#no_bleedin_announcer.after_show_time_date"));
+    c->pc = a.screens[13];
+    return 1;
 }
 int after_time_date(gsp_t *c)
 {
@@ -309,14 +325,17 @@ int after_time_date(gsp_t *c)
     c->z = r[A0] == 0;
     if (r[A0]) return loop_top(c);
     native::hit(loop_copyright);
-    return jsrp(c, a.screens[14], "ATTRACT::#no_bleedin_announcer.after_show_copyright");
+    return enter_attract_screen(c, a.screens[14], AttractExit::copyright);
 }
 
 constexpr unsigned kMessageLines = 3, kLineChars = 26;
 constexpr uint32_t kMessageAddress = eq::link::ADJUSTORG + (eq::audit::LAST_ADJUST + 1) * eq::link::ADJ_SIZE;
 constexpr uint32_t kLineSize = kLineChars * eq::link::C_BYTE_SIZE;
 
-int finish_operator_message(gsp_t *c) { return retp(c, a.operator_font); }
+int finish_operator_message(gsp_t *c)
+{
+    return finish_attract_return(c, a.operator_font, {AttractExit::operator_message});
+}
 
 int show_operator_message(gsp_t *c)
 {
@@ -325,7 +344,7 @@ int show_operator_message(gsp_t *c)
     r[A7] = kMessageAddress;
     for (r[A2] = kMessageLines; r[A2]; --r[A2]) {
         { const Frame read(c); read_cmos(c, CmosSize::byte, true); }
-        if (!c->z) return jsrp(c, a.operator_background, "ATTRACT::__blk52#msg.after_dan_test");
+        if (!c->z) return enter_attract_screen(c, a.operator_background, AttractExit::operator_backdrop);
         r[A7] = gsp_add(c, r[A7], kLineSize, 0);
     }
     return finish_operator_message(c);
@@ -368,13 +387,13 @@ int operator_wait(gsp_t *c)
 
 int operator_scale(gsp_t *c)
 {
-    return jsrp(c, a.scale_out, "ATTRACT::__blk52#nxt.after_scrn_scaleout");
+    return enter_attract_screen(c, a.scale_out, AttractExit::operator_scale);
 }
 
 int operator_wipe(gsp_t *c) { return begin_screen_wipe(c, WipeCaller::operator_message); }
 int after_copyright(gsp_t *c)
 {
-    return jsrp(c, a.screens[15], "ATTRACT::#no_bleedin_announcer.after_aama_message");
+    return enter_attract_screen(c, a.screens[15], AttractExit::aama);
 }
 int after_aama(gsp_t *c)
 {
@@ -401,7 +420,7 @@ int aama_grad(gsp_t *c)
 {
     screen_origin(c);
     c->r[A0] = a.blue_grad;
-    return jsrp(c, named.at("do_the_grad_thang"), "ATTRACT::aama_message.after_do_the_grad_thang");
+    return enter_attract_screen(c, at("do_the_grad_thang"), AttractExit::aama_gradient);
 }
 int aama_text(gsp_t *c)
 {
@@ -433,7 +452,7 @@ int aama_wait(gsp_t *c)
 }
 int aama_done(gsp_t *c)
 {
-    return retp(c, a.aama_lines[0]);
+    return finish_attract_return(c, a.aama_lines[0], {AttractExit::aama});
 }
 
 // ---- do_the_grad_thang (JSRP, a0 the palette): a gradient of 63 manual DMA bars ----
@@ -464,7 +483,7 @@ int grad_draw(gsp_t *c)
 }
 int grad_done(gsp_t *c)
 {
-    return retp(c, a.dman);
+    return finish_attract_return(c, a.dman, {AttractExit::aama_gradient});
 }
 
 // ---- show_gameplay: a match between drones, frozen after 10 seconds or a button ----
@@ -560,7 +579,7 @@ int gameplay_done(gsp_t *c)
     c->r[A0] = 0;
     wr_word(c, a.show_crd, 0);
     if (!call_cpp<silence_demo_sound>(c)) return 1;
-    return retp(c, named.at("TURN_SOUNDS_OFF_IF_NEED"));
+    return finish_attract_return(c, at("TURN_SOUNDS_OFF_IF_NEED"), {AttractExit::gameplay_first, AttractExit::gameplay_second});
 }
 
 // ---- show_copyright: two pages of credits ----
@@ -629,7 +648,7 @@ int copyright_wait2(gsp_t *c)
 }
 int copyright_done(gsp_t *c)
 {
-    return retp(c, a.copyright_lines[0]);
+    return finish_attract_return(c, a.copyright_lines[0], {AttractExit::copyright});
 }
 
 // ---- print_gen_tips (JSRP): the title, its bar and shadow, the tips ----
@@ -665,7 +684,7 @@ int gen_tips_print(gsp_t *c)
         r[A3] = gsp_add(c, r[A3], 15, 0);
     }
     if (!call_cpp<colour_cycle_blue>(c)) return 1;
-    return retp(c, a.gen_setup);
+    return finish_attract_return(c, a.gen_setup, {AttractExit::tips_print});
 }
 
 // ---- show_gen_tips (JSRP): the tips wiped in by pixels ----
@@ -673,7 +692,7 @@ int gen_tips_print(gsp_t *c)
 int gen_tips_start(gsp_t *c)
 {
     if (!call_cpp<prepare_pixel_wipe>(c, {{A0, named.at("hstd_mod")}})) return 1;
-    return jsrp(c, named.at("print_gen_tips"), "ATTRACT::show_gen_tips.after_print_gen_tips");
+    return enter_attract_screen(c, at("print_gen_tips"), AttractExit::tips_print);
 }
 int gen_tips_printed(gsp_t *c)
 {
@@ -681,7 +700,7 @@ int gen_tips_printed(gsp_t *c)
 }
 int gen_tips_blow(gsp_t *c)
 {
-    return jsrp(c, a.blow, "ATTRACT::show_gen_tips.after_blow_0_to_1");
+    return enter_attract_screen(c, a.blow, AttractExit::tips_dissolve);
 }
 int gen_tips_blown(gsp_t *c)
 {
@@ -695,7 +714,7 @@ int gen_tips_wait(gsp_t *c)
 int gen_tips_done(gsp_t *c)
 {
     if (!kill_class(c, G::FLASH_PID) || !kill_class(c, G::CYCPID)) return 1;
-    return retp(c, a.screens[0]);
+    return finish_attract_return(c, a.screens[0], {AttractExit::tips});
 }
 
 // ---- show_sports_logo ----
@@ -769,7 +788,7 @@ int sports_wait(gsp_t *c)
 int sports_done(gsp_t *c)
 {
     if (!call_cpp<remove_masked_processes>(c, {{A0, G::WATER_PID}, {A1, 0xFFFFFFFFu}})) return 1;
-    return retp(c, named.at("LOGO_CREATLOOP"));
+    return finish_attract_return(c, at("LOGO_CREATLOOP"), {AttractExit::sports});
 }
 
 // ---- show_title / show_title2: the lava title ----
@@ -809,7 +828,7 @@ int title_wait(gsp_t *c)
 int title_done(gsp_t *c)
 {
     if (!kill_class(c, G::CYCPID) || !kill_class(c, G::FLASH_PID) || !kill_class(c, G::ATTRACT_ANIMPID)) return 1;
-    return retp(c, named.at("show_title2"));
+    return finish_attract_return(c, at("show_title2"), {AttractExit::title});
 }
 
 int title2_start(gsp_t *c)
@@ -830,7 +849,7 @@ int title2_fade(gsp_t *c)
 int title2_done(gsp_t *c)
 {
     if (!set_game_display_blank(c, true)) return 1;
-    return retp(c, a.title_mod);
+    return finish_attract_return(c, a.title_mod, {AttractExit::title});
 }
 
 // #cycle_lava (a process): the background's lava palettes stepped every 5 ticks through #cyc_t.
@@ -879,6 +898,31 @@ const ButtonReturn button_returns[] = {
     {"ATTRACT::show_title2.after_wait_on_butn", title2_fade},
 };
 static_assert(std::size(button_returns) == static_cast<unsigned>(ScreenWait::title_alternate) + 1);
+
+const Hook attract_finishes[] = {
+    {kBack[1], loop_next<1>}, {kBack[2], loop_next<2>}, {kBack[3], loop_next<3>},
+    {kBack[4], loop_next<4>}, {kBack[5], loop_next<5>}, {kBack[6], loop_next<6>},
+    {kBack[7], loop_next<7>}, {kBack[8], loop_next<8>}, {kBack[9], loop_next<9>}, {kBack[10], after_bios},
+    {"ATTRACT::#no_bleedin_announcer.after_show_bios_tips", after_bio_tips},
+    {"ATTRACT::#no_bleedin_announcer.after_show_operatormsg", after_operator},
+    {"ATTRACT::#no_bleedin_announcer.after_creditscreen.3", after_credits3},
+    {"ATTRACT::#no_bleedin_announcer.after_show_copyright", after_copyright},
+    {"ATTRACT::#no_bleedin_announcer.after_aama_message", after_aama},
+    {"ATTRACT::__blk52#msg.after_dan_test", draw_operator_message},
+    {"ATTRACT::__blk52#nxt.after_scrn_scaleout", operator_wipe},
+    {"ATTRACT::aama_message.after_do_the_grad_thang", aama_text},
+    {"ATTRACT::show_gen_tips.after_print_gen_tips", gen_tips_printed},
+    {"ATTRACT::show_gen_tips.after_blow_0_to_1", gen_tips_blown},
+    {"ATTRACT::NO_MUSIC.after_blow_0_to_1", finish_attract_bio_dissolve},
+    {"ATTRACT::creditscreen.after_crd_scrn2", finish_attract_credit_page},
+    {"ATTRACT::__blk312#octo_init.after___blk312#wait_but.1", next_secret_button<1>},
+    {"ATTRACT::__blk312#octo_init.after___blk312#wait_but.2", next_secret_button<2>},
+    {"ATTRACT::__blk312#octo_init.after___blk312#wait_but.3", next_secret_button<3>},
+    {"ATTRACT::__blk312#octo_init.after___blk312#wait_but.4", next_secret_button<4>},
+    {"ATTRACT::__blk312#octo_init.after___blk312#wait_but.5", next_secret_button<5>},
+    {"ATTRACT::__blk312#octo_init.after___blk312#wait_but.6", next_secret_button<6>},
+};
+static_assert(std::size(attract_finishes) == static_cast<unsigned>(AttractExit::score_intercontinental));
 } // namespace
 
 int finish_hidden_backdrop(gsp_t *c)
@@ -902,14 +946,28 @@ int resume_attract_after_scores(gsp_t *c)
     return loop_next<0>(c);
 }
 
-bool resume_attract_after_dcs_logo(gsp_t *c, uint32_t parent)
+int finish_attract_return(gsp_t *c, uint32_t following, std::initializer_list<AttractExit> allowed)
 {
-    const auto resume = named.find(kBack[1]);
-    if (resume == named.end() || parent != resume->second || c->trace || c->block_profile) return false;
-    const auto *entry = gsp_native_find_entry(parent);
-    if (!entry || entry->fn != loop_next<1>) return false;
-    loop_next<1>(c);
-    return true;
+    if (gsp_nmodules) return resume_original_process(c, restore_process_word(c), following);
+    const auto next = take_attract_return(c);
+    const bool score_page = next.exit && *next.exit >= AttractExit::score_intercontinental;
+    if ((c->trace || c->block_profile) && !score_page) {
+        const auto address = next.exit ? legacy_attract_return(*next.exit) : next.legacy;
+        if (address) return resume_original_process(c, address, following);
+    }
+    if (!next.exit) {
+        // Numeric effect entries can be run in isolation with a terminal caller.
+        if (next.legacy == kGspBack || (next.legacy && next.legacy == secret.suicide))
+            return resume_original_process(c, next.legacy, following);
+        return invalid_presentation(c);
+    }
+    if (std::find(allowed.begin(), allowed.end(), *next.exit) == allowed.end()) return invalid_presentation(c);
+    native::hit(attract_returned);
+    if (next.legacy) native::hit(attract_return_restored);
+    c->r[A7] = following;
+    const auto index = static_cast<unsigned>(*next.exit);
+    if (score_page) return finish_score_dissolve(c, *next.exit);
+    return attract_finishes[index].fn(c);
 }
 
 int finish_attract_screen_button_wait(gsp_t *c, ButtonWaitExit exit)
@@ -1014,17 +1072,21 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
                           "LOGO_CREATLOOP", "show_title2"})
         named[n] = s(std::string(n) == "hstd_mod" ? "ATTRACT::hstd_mod" : n);
     secret = {s("_switch_addr"), s("_switch2_addr"), s("attract_mode"),
-              s("DIAGP"), s("HID_P"), s("SUCIDE"), s("__blk312#mk_a0"), s("__blk312#gotit"), {}};
-    for (unsigned i = 0; i < secret.returns.size(); ++i)
-        secret.returns[i] = s(("ATTRACT::__blk312#octo_init.after___blk312#wait_but." + std::to_string(i + 1)).c_str());
-    const gsp_native_fn sequence_steps[] = {next_secret_button<1>, next_secret_button<2>, next_secret_button<3>,
-                                            next_secret_button<4>, next_secret_button<5>, next_secret_button<6>};
-    if (!error.empty()) return false;
-    for (unsigned i = 0; i < secret.returns.size(); ++i)
-        if (!gsp_native_register_entry(secret.returns[i], sequence_steps[i], "octopus button result")) {
-            error = "cannot register octopus button result";
+              s("DIAGP"), s("HID_P"), s("SUCIDE"), s("__blk312#mk_a0"), s("__blk312#gotit")};
+    for (unsigned i = 0; i < std::size(attract_finishes); ++i) {
+        const auto exit = static_cast<AttractExit>(i);
+        // The credits and bio modules bind and register their diagnostic entries themselves.
+        if (exit == AttractExit::credit_page || exit == AttractExit::bio_dissolve) continue;
+        const auto &hook = attract_finishes[i];
+        const auto address = s(hook.name);
+        if (!error.empty()) return false;
+        bind_attract_return(exit, address);
+        const bool secret_step = exit >= AttractExit::secret_first && exit <= AttractExit::secret_sixth;
+        if (!gsp_native_register_entry(address, hook.fn, secret_step ? "octopus button result" : hook.name)) {
+            error = std::string("cannot register ") + hook.name;
             return false;
         }
+    }
     const Hook hooks[] = {
         {"attract_mode", attract_start}, {"ATTRACT::attract_mode.after_wipeout", attract_wiped},
         {"ATTRACT::attract_mode.wake", attract_ready},
@@ -1041,31 +1103,13 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
         {"ATTRACT::octopus_page.after_generic_display", finish_hidden_backdrop},
         {"ATTRACT::__blk312.wait_but.wake", secret_tick},
         {kBack[0], loop_next<0>},
-        {kBack[1], loop_next<1>},
-        {kBack[2], loop_next<2>},
-        {kBack[3], loop_next<3>},
-        {kBack[4], loop_next<4>},
-        {kBack[5], loop_next<5>},
-        {kBack[6], loop_next<6>},
-        {kBack[7], loop_next<7>},
-        {kBack[8], loop_next<8>},
-        {kBack[9], loop_next<9>},
-        {kBack[10], after_bios},
-        {"ATTRACT::#no_bleedin_announcer.after_show_bios_tips", after_bio_tips},
-        {"ATTRACT::#no_bleedin_announcer.after_show_operatormsg", after_operator},
         {"show_operatormsg", show_operator_message},
-        {"ATTRACT::__blk52#msg.after_dan_test", draw_operator_message},
         {"ATTRACT::__blk52.nxt.wake", operator_wait},
-        {"ATTRACT::__blk52#nxt.after_scrn_scaleout", operator_wipe},
         {"ATTRACT::__blk52#nxt.after_wipeout", finish_operator_message},
-        {"ATTRACT::#no_bleedin_announcer.after_creditscreen.3", after_credits3},
         {"ATTRACT::#no_bleedin_announcer.after_show_time_date", after_time_date},
-        {"ATTRACT::#no_bleedin_announcer.after_show_copyright", after_copyright},
-        {"ATTRACT::#no_bleedin_announcer.after_aama_message", after_aama},
         {"aama_message", aama_start},
         {"ATTRACT::aama_message.after_wipeout", aama_wiped},
         {"ATTRACT::aama_message.wake1", aama_grad},
-        {"ATTRACT::aama_message.after_do_the_grad_thang", aama_text},
         {"ATTRACT::aama_message.wake2", aama_shown},
         {"ATTRACT::aama_message.wake3", aama_wait},
         {"do_the_grad_thang", grad_start},
@@ -1086,9 +1130,7 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
         {"ATTRACT::show_copyright.wake4", copyright_wait2},
         {"print_gen_tips", gen_tips_print},
         {"show_gen_tips", gen_tips_start},
-        {"ATTRACT::show_gen_tips.after_print_gen_tips", gen_tips_printed},
         {"ATTRACT::show_gen_tips.wake1", gen_tips_blow},
-        {"ATTRACT::show_gen_tips.after_blow_0_to_1", gen_tips_blown},
         {"ATTRACT::show_gen_tips.wake2", gen_tips_wait},
         {"show_sports_logo", sports_start},
         {"ATTRACT::show_sports_logo.after_wipeout", sports_wiped},

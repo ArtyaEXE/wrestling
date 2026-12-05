@@ -21,6 +21,10 @@ struct ProcessSlot {
     std::optional<PresentationContinuation> presentation;
     std::optional<MatchFlowContinuation> match_flow;
     std::optional<ButtonWaitContinuation> button_wait;
+    // The outer screen and at most one nested effect keep independent returns.
+    static constexpr unsigned attract_depth = 2;
+    std::array<AttractContinuation, attract_depth> attract_returns{};
+    unsigned attract_count = 0;
     // The board's round taunt reads PLYR_TYPE from the normal process slot it reuses.
     LittleEndian<uint32_t> round_taunt_word;
 
@@ -36,6 +40,7 @@ struct ProcessSlot {
         presentation.reset();
         match_flow.reset();
         button_wait.reset();
+        attract_count = 0;
     }
 
     static constexpr size_t bytes = 32;

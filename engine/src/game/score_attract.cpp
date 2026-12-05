@@ -31,6 +31,8 @@ const Scroll &scroll(Table table) { return show.scrolling[static_cast<unsigned>(
 bool scrolls(Table table) { return table == Table::intercontinental || table == Table::world; }
 constexpr auto first_score_exit = static_cast<unsigned>(ButtonWaitExit::score_intercontinental);
 ButtonWaitExit score_wait_exit(unsigned index) { return static_cast<ButtonWaitExit>(first_score_exit + index); }
+constexpr auto first_dissolve_exit = static_cast<unsigned>(AttractExit::score_intercontinental);
+AttractExit score_dissolve_exit(unsigned index) { return static_cast<AttractExit>(first_dissolve_exit + index); }
 
 int delay(gsp_t *c, unsigned ticks, uint32_t wake)
 {
@@ -58,7 +60,7 @@ int begin(gsp_t *c)
 
 template<Table Kind> int reveal_page(gsp_t *c)
 {
-    push_process_return(c, page(Kind).after_reveal);
+    if (!begin_attract_return(c, score_dissolve_exit(static_cast<unsigned>(Kind)))) return invalid_presentation(c);
     return begin_pixel_dissolve(c);
 }
 
@@ -155,12 +157,18 @@ template<Table Kind> int poll_pause(gsp_t *c)
 }
 } // namespace
 
+int finish_score_dissolve(gsp_t *c, AttractExit exit)
+{
+    const auto index = static_cast<unsigned>(exit) - first_dissolve_exit;
+    { Frame frame(c); finish_pixel_wipe(c); }
+    return delay(c, eq::display::TSEC / 2, show.pages[index].ready);
+}
+
 bool resume_score_dissolve(gsp_t *c, uint32_t parent)
 {
     if (!show.entry || !gsp_native_find(show.entry)) return false;
-    for (const auto &stage : show.pages) if (stage.after_reveal == parent) {
-        { Frame frame(c); finish_pixel_wipe(c); }
-        delay(c, eq::display::TSEC / 2, stage.ready);
+    for (unsigned i = 0; i < show.pages.size(); ++i) if (show.pages[i].after_reveal == parent) {
+        finish_score_dissolve(c, score_dissolve_exit(i));
         return true;
     }
     return false;
@@ -224,6 +232,7 @@ bool register_score_attract(const SymbolLookup &sym, std::string &error)
          s("ATTRACT::DELAY_SCROLL.wake"),s("ATTRACT::MORE_WAITING.wake"),eq::hstd_asm::BEATEN_TAB_ENTRIES}
     }};
     for (unsigned i = 0; i < show.pages.size(); ++i) bind_button_wait_return(score_wait_exit(i), show.pages[i].after_input);
+    for (unsigned i = 0; i < show.pages.size(); ++i) bind_attract_return(score_dissolve_exit(i), show.pages[i].after_reveal);
     const auto &stages=show.pages;
     const auto &inter=show.scrolling[0], &world=show.scrolling[1];
     const std::pair<uint32_t,gsp_native_fn> entries[]{

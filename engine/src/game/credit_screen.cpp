@@ -26,10 +26,7 @@ native::Probe tick("credits screen: a tick"), pressed("credits screen: a button"
 
 int resume_caller(gsp_t *c)
 {
-    c->pc = rd_long(c, c->r[A12]);
-    c->r[A12] += 32;
-    c->r[A7] = credits.module;
-    return 1;
+    return finish_attract_return(c, credits.module, {AttractExit::credit_page});
 }
 
 int close_page(gsp_t *c)
@@ -133,6 +130,15 @@ int start_credit_screen(gsp_t *c)
     return open_page(c);
 }
 
+int finish_attract_credit_page(gsp_t *c)
+{
+    c->r[A0] = eq::game::AMODE_PID;
+    set_result_flags(c, c->r[A0]);
+    set_process_id(c, c->r[A13], c->r[A0]);
+    return finish_attract_return(c, credits.next_routine,
+                                 {AttractExit::credits_first, AttractExit::credits_second, AttractExit::credits_long});
+}
+
 bool register_credit_screen(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
@@ -152,21 +158,14 @@ bool register_credit_screen(const SymbolLookup &sym, std::string &error)
     bind_screen_wipe(s, WipeCaller::close_credits, "CRD_SCRN2", "AUDIT::KILL_CRD.after_wipeout", [](gsp_t *c) {
         return sleep(c, credits.sleep, 1, credits.restart);
     });
+    bind_attract_return(AttractExit::credit_page, credits.after_page);
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("creditscreen"), [](gsp_t *c) {
             clean_game_palettes(c);
             c->r[A10] = 1;
-            push_process_return(c, credits.after_page);
+            if (!begin_attract_return(c, AttractExit::credit_page)) return invalid_presentation(c);
             return open_page(c);
-        }}, {credits.after_page, [](gsp_t *c) {
-            c->r[A0] = eq::game::AMODE_PID;
-            set_result_flags(c, c->r[A0]);
-            set_process_id(c, c->r[A13], c->r[A0]);
-            c->pc = rd_long(c, c->r[A12]);
-            c->r[A12] += 32;
-            c->r[A7] = credits.next_routine;
-            return 1;
-        }}, {s("CRD_SCRN"), start_credit_screen}, {s("CRD_SCRN2"), open_page},
+        }}, {credits.after_page, finish_attract_credit_page}, {s("CRD_SCRN"), start_credit_screen}, {s("CRD_SCRN2"), open_page},
         {credits.setup, setup_page}, {credits.color, [](gsp_t *c) {
             wr_word(c, credits.sky, (4u << 10) | (4u << 5) | 7u);
             return sleep(c, credits.sleep, 2, credits.reveal);

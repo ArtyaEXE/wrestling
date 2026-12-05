@@ -197,10 +197,11 @@ def main():
         secret_cmos.unlink(missing_ok=True)
         log = play(exe, reference, root / "secret.trace", 830, secret_cmos, secret)
         if not reference:
-            for step in range(1, 7):
-                addr = symbols[f"ATTRACT::__blk312#octo_init.after___blk312#wait_but.{step}"]
-                require(re.search(rf"octopus button result +ran +[1-9]\d*, original ran 0 at {addr:08X}", log),
-                        f"secret button {step} was never checked")
+            for step in range(1, 6):
+                require(re.search(rf"branch octopus buttons: accepted step {step} +[1-9]\d*\n", log),
+                        f"secret button {step} was never accepted")
+            require(re.search(r"branch octopus buttons: final step timed out +[1-9]\d*\n", log),
+                    "the final secret button did not take the timeout route")
     check_full_initials_pool(player, probe, root, symbols, initials_frame)
     print("BCDEF saved and displayed on restart; demo, Free Play, title, hints and secret sequence matched (43170 frames).")
 

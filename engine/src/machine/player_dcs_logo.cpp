@@ -154,12 +154,7 @@ int end_logo(gsp_t *c)
 {
     c->z = 1;
     if (!call_sound_word(c, 0)) return 1;
-    const auto return_slot = c->r[A12];
-    const auto parent = rd_long(c, return_slot);
-    c->r[A12] = return_slot + 32;
-    c->r[A7] = scene.after;
-    if (!resume_attract_after_dcs_logo(c, parent)) c->pc = parent;
-    return 1;
+    return finish_attract_return(c, scene.after, {AttractExit::dcs});
 }
 
 int begin_rotation_poll(gsp_t *c)

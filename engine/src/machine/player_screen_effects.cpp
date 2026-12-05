@@ -1,5 +1,4 @@
 #include "game/display.h"
-#include "game/high_scores.h"
 #include "game/screen_effects.h"
 #include "machine/machine.h"
 #include "video/transition_pixels.h"
@@ -156,12 +155,10 @@ int start_dissolve_strips(gsp_t *c)
 int finish_dissolve(gsp_t *c)
 {
     wr_word(c, dissolve.display, 1);
-    const auto parent = rd_long(c, c->r[A12]);
-    c->r[A12] += 32;
     c->r[A0] = 1;
-    c->r[A7] = dissolve.child;
-    if (!resume_score_dissolve(c, parent)) c->pc = parent;
-    return 1;
+    return finish_attract_return(c, dissolve.child, {AttractExit::tips_dissolve, AttractExit::bio_dissolve,
+        AttractExit::score_intercontinental, AttractExit::score_world, AttractExit::score_tag,
+        AttractExit::score_pin, AttractExit::score_streak});
 }
 
 using screen_scale::scale;
@@ -186,12 +183,10 @@ int scale_tick(gsp_t *c)
     wr_long(c, scale.dcode, 0);
     wr_word(c, scale.gndstat, ground);
     wr_word(c, scale.dtype, display_type);
-    c->r[A12] += 96;
+    c->r[A12] += 64;
     c->r[A0] = display_type;
-    c->r[A7] = scale.init_code;
     set_result_flags(c, display_type);
-    c->pc = rd_long(c, saved + 64);
-    return 1;
+    return finish_attract_return(c, scale.init_code, {AttractExit::operator_scale});
 }
 
 int scale_out(gsp_t *c)

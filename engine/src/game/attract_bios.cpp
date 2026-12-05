@@ -44,25 +44,10 @@ native::Probe bios("show_bios_tips"), bio_wrap("show_bios_tips: back to the firs
 uint32_t ld(gsp_t *c, uint32_t at_) { return gsp_ld(c, at_, 1); }
 void st(gsp_t *c, uint32_t at_, uint32_t v) { gsp_st(c, at_, 1, v); }
 
-int jsrp(gsp_t *c, uint32_t target, const char *back)
-{
-    push_process_return(c, at(back));
-    c->pc = target;
-    return 1;
-}
 int nap(gsp_t *c, uint32_t ticks, const char *wake)
 {
     return sleep(c, a.prcslp, ticks, at(wake));
 }
-int retp(gsp_t *c, uint32_t after)
-{
-    const auto back = rd_long(c, c->r[A12]);
-    c->r[A12] += 32;
-    c->r[A7] = after;
-    c->pc = back;
-    return 1;
-}
-
 // BEGINOBJ with a0, a1, a3-a7 kept (PUSH a0,a1,a3,a4,a5,a6,a7 / PULL).
 bool object_kept(gsp_t *c, bool palette = false)
 {
@@ -288,7 +273,10 @@ int bios_rest(gsp_t *c)
             if (!call_sound_word(c, ld(c, r[A10]))) return 1;
         }
     }
-    return jsrp(c, a.blow, "ATTRACT::NO_MUSIC.after_blow_0_to_1");
+    if (!begin_attract_return(c, AttractExit::bio_dissolve)) return invalid_presentation(c);
+    if (!gsp_nmodules) return begin_pixel_dissolve(c);
+    c->pc = a.blow;
+    return 1;
 }
 int bios_blown(gsp_t *c)
 {
@@ -304,7 +292,7 @@ int bios_wait(gsp_t *c)
 }
 int bios_done(gsp_t *c)
 {
-    return retp(c, a.tips_line);
+    return finish_attract_return(c, a.tips_line, {AttractExit::bios, AttractExit::bios_tips});
 }
 int bios_start(gsp_t *c)
 {
@@ -446,7 +434,7 @@ int hints_wait(gsp_t *c)
 int hints_done(gsp_t *c)
 {
     if (!call_cpp<remove_masked_processes>(c, {{A0, G::FLASH_PID}, {A1, 0xFFFFFFFFu}})) return 1;
-    return retp(c, a.after_hints_retp);
+    return finish_attract_return(c, a.after_hints_retp, {AttractExit::hints});
 }
 
 // ---- dan_test: a backdrop with bouncing balls ----
@@ -488,7 +476,7 @@ int dan_balls(gsp_t *c)
 int dan_done(gsp_t *c)
 {
     if (!call_cpp<colour_cycle_blue>(c)) return 1;
-    return retp(c, a.after_dan_retp);
+    return finish_attract_return(c, a.after_dan_retp, {AttractExit::operator_backdrop});
 }
 
 // DISPATCH (a process): 32 balls, a tick apart.
@@ -565,6 +553,8 @@ int finish_bio_button_wait(gsp_t *c, ButtonWaitExit exit)
 {
     return exit == ButtonWaitExit::bio ? bios_done(c) : hints_done(c);
 }
+
+int finish_attract_bio_dissolve(gsp_t *c) { return bios_blown(c); }
 
 int finish_hints_panels(gsp_t *c, bool opening) { return opening ? hints_opened(c) : hints_closed(c); }
 
@@ -671,6 +661,7 @@ bool register_attract_bios(const SymbolLookup &sym, std::string &error)
     };
     for (const auto &[name, fn] : hooks) named[name] = s(name);
     if (!error.empty()) return false;
+    bind_attract_return(AttractExit::bio_dissolve, at("ATTRACT::NO_MUSIC.after_blow_0_to_1"));
     for (const auto &[name, fn] : hooks)
         if (!gsp_native_register_entry(named[name], fn, name)) {
             error = std::string("cannot register ") + name;

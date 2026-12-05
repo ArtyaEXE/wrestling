@@ -236,7 +236,8 @@ struct Machine {
     template<class Write> void visit_snapshot_ram(Write write) const
     {
         struct Word { size_t offset; uint32_t value; };
-        std::array<Word, 4 + (2 + game::PresentationWords{}.size()) * game::ProcessPool::count> returns;
+        constexpr auto words_per_slot = 2 + game::ProcessSlot::attract_depth + game::PresentationWords{}.size();
+        std::array<Word, 4 + words_per_slot * game::ProcessPool::count> returns;
         unsigned count = 0;
         if (const auto &wipe = process_frame.transition) {
             const auto offset = (wipe->wait_slot - kRamBase) / 8;
@@ -258,6 +259,11 @@ struct Machine {
                 if (const auto &wait = slot.button_wait; wait && !(wait->stack & 31) &&
                     wait->stack >= kRamBase && wait->stack <= kRamEnd - 32)
                     returns[count++] = {(wait->stack - kRamBase) / 8, game::legacy_button_wait_return(wait->exit)};
+                for (unsigned i = 0; i < slot.attract_count; ++i) {
+                    const auto &screen = slot.attract_returns[i];
+                    if (!(screen.stack & 31) && screen.stack >= kRamBase && screen.stack <= kRamEnd - 32)
+                        returns[count++] = {(screen.stack - kRamBase) / 8, game::legacy_attract_return(screen.exit)};
+                }
                 if (slot.presentation) {
                     const auto [words, size] = legacy_presentation_words(*slot.presentation);
                     const auto *nested = std::get_if<game::NestedScreenContinuation>(&*slot.presentation);

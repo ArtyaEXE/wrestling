@@ -805,6 +805,7 @@ native::Probe nested_screen_restored("nested screen: restored return from snapsh
 native::Probe button_wait_restored("button wait: restored return from snapshot");
 std::array<uint32_t, 5> nested_returns;
 std::array<uint32_t, static_cast<unsigned>(ButtonWaitExit::count)> button_wait_returns;
+std::array<uint32_t, static_cast<unsigned>(AttractExit::count)> attract_addresses;
 
 bool presentation_fits(uint32_t owner, uint32_t stack, unsigned words)
 {
@@ -865,6 +866,57 @@ std::optional<NestedScreenExit> end_nested_screen(gsp_t *c, std::initializer_lis
 }
 
 ProcessSlot *presentation_task(gsp_t *c, uint32_t owner) { return stored_process(c, owner); }
+
+void bind_attract_return(AttractExit exit, uint32_t address)
+{
+    attract_addresses[static_cast<unsigned>(exit)] = address;
+}
+
+uint32_t legacy_attract_return(AttractExit exit)
+{
+    return attract_addresses[static_cast<unsigned>(exit)];
+}
+
+bool begin_attract_return(gsp_t *c, AttractExit exit)
+{
+    const auto parent = legacy_attract_return(exit);
+    if (gsp_nmodules || c->trace || c->block_profile) {
+        push_process_return(c, parent);
+        return true;
+    }
+    const auto owner = Process(c).base;
+    auto *slot = stored_process(c, owner);
+    const auto stack = c->r[A12] - 32;
+    if (!parent || !slot || slot->attract_count == slot->attract_depth || !presentation_fits(owner, stack, 1))
+        return false;
+    c->r[A7] = gsp_add(c, parent - 0x60, 0x60, 0);
+    c->r[A12] = stack;
+    slot->attract_returns[slot->attract_count++] = {exit, stack};
+    if (owner < lists.special_start && stack - owner == GSP_PROCESS_TAUNT_WORD_BITS)
+        slot->round_taunt_word.set(parent);
+    return true;
+}
+
+AttractReturn take_attract_return(gsp_t *c)
+{
+    const auto owner = Process(c).base;
+    auto *slot = stored_process(c, owner);
+    const auto stack = c->r[A12];
+    if (slot && slot->attract_count) {
+        const auto saved = slot->attract_returns[slot->attract_count - 1];
+        if (saved.stack == stack) {
+            --slot->attract_count;
+            c->r[A12] += 32;
+            return {saved.exit, 0};
+        }
+        if (stack > saved.stack) return {};
+    }
+    if (!presentation_fits(owner, stack, 1) && c->running_slice == GSP_DIRECT_TASK) return {};
+    const auto parent = restore_process_word(c);
+    const auto known = std::find(attract_addresses.begin(), attract_addresses.end(), parent);
+    if (!parent || known == attract_addresses.end()) return {std::nullopt, parent};
+    return {static_cast<AttractExit>(known - attract_addresses.begin()), parent};
+}
 
 void bind_button_wait_return(ButtonWaitExit exit, uint32_t address)
 {

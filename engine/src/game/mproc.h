@@ -49,6 +49,14 @@ bool begin_nested_screen(gsp_t *c, NestedScreenExit exit);
 std::optional<NestedScreenExit> end_nested_screen(gsp_t *c, std::initializer_list<NestedScreenExit> allowed);
 bool begin_button_wait(gsp_t *c, ButtonWaitExit exit);
 std::optional<ButtonWaitExit> end_button_wait(gsp_t *c);
+struct AttractReturn {
+    std::optional<AttractExit> exit;
+    uint32_t legacy = 0;
+};
+void bind_attract_return(AttractExit exit, uint32_t address);
+bool begin_attract_return(gsp_t *c, AttractExit exit);
+AttractReturn take_attract_return(gsp_t *c);
+int finish_attract_return(gsp_t *c, uint32_t following, std::initializer_list<AttractExit> allowed);
 void revise_presentation(gsp_t *c, uint32_t owner, ProcessSlot &slot, PresentationContinuation pending);
 std::optional<PresentationWords> read_presentation_words(gsp_t *c, uint32_t owner, unsigned words);
 void restore_presentation(ProcessSlot &slot, PresentationContinuation pending);

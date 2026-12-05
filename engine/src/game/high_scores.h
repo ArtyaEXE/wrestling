@@ -33,6 +33,8 @@ bool resume_score_button_wait(gsp_t *c, uint32_t parent);
 enum class ButtonWaitExit;
 int finish_score_button_wait(gsp_t *c, ButtonWaitExit exit);
 bool resume_score_dissolve(gsp_t *c, uint32_t parent);
+enum class AttractExit;
+int finish_score_dissolve(gsp_t *c, AttractExit exit);
 int start_score_attract(gsp_t *c);
 int resume_attract_after_scores(gsp_t *c);
 int enter_score_initials(gsp_t *c, uint32_t address);

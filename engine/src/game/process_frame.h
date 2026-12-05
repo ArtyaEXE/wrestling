@@ -73,6 +73,19 @@ struct ButtonWaitContinuation {
 };
 uint32_t legacy_button_wait_return(ButtonWaitExit exit);
 
+enum class AttractExit {
+    dcs, sports, gameplay_first, credits_first, title, gameplay_second, credits_second, hints, tips, bios,
+    bios_tips, operator_message, credits_long, copyright, aama,
+    operator_backdrop, operator_scale, aama_gradient, tips_print, tips_dissolve, bio_dissolve, credit_page,
+    secret_first, secret_second, secret_third, secret_fourth, secret_fifth, secret_sixth,
+    score_intercontinental, score_world, score_tag, score_pin, score_streak, count
+};
+struct AttractContinuation {
+    AttractExit exit;
+    uint32_t stack;
+};
+uint32_t legacy_attract_return(AttractExit exit);
+
 enum class MatchPromptExit { belt, mode };
 struct MatchChoiceInput { uint32_t previous, cursor; };
 struct MatchChoiceFlash { uint32_t selected; };

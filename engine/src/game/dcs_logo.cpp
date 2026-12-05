@@ -143,11 +143,10 @@ int begin_dcs_logo(gsp_t *c)
     return begin_screen_wipe(c, WipeCaller::dcs_logo);
 }
 
-bool try_start_dcs_logo(gsp_t *c, uint32_t parent)
+bool try_start_dcs_logo(gsp_t *c)
 {
     const auto *entry = gsp_native_find_entry(scene.entry);
     if (!entry || entry->fn != begin_dcs_logo || c->trace || c->block_profile) return false;
-    push_process_return(c, parent);
     begin_dcs_logo(c);
     return true;
 }

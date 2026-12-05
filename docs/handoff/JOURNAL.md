@@ -26,6 +26,8 @@
 
 **Какие таблицы исключены.** Возвраты потока игры (`WRESTLE::game_loop.after_select_screen` и т.д.) — `0xFF81FA..0xFF8211`, возвраты толпы (`animation_abi::crowd_returns`) — `0xFFCD..0xFF9C..`: ни те, ни другие не совпадают с нашими адресами. Остаются `button_wait_returns` (привязки в `match_intro.cpp`, `attract_bios.cpp`, `attract_screens.cpp`, `player_dcs_logo.cpp`), `legacy_attract_return`, `legacy_round_slide_return` и `legacy_presentation_words`. Быстрый путь для следующего шага: в `visit_snapshot_ram` при совпадении эмитируемого смещения с нашим печатать источник слова (слот, тип задачи и её выход) — это сразу назовёт таблицу и задачу, без ручного перебора.
 
+**Таблица кнопочных ожиданий заголовков матча тоже исключена.** `ButtonWaitExit::round` = `LIFEBAR::LOOP_ROUNDS_ON.after_wait_on_butn`, `ButtonWaitExit::match` = `LIFEBAR::__blk375#skip_do_rounds.after_wait_on_butn` — это `0xFF99....`, не наши адреса. Оба наших адреса лежат в модуле WRESTLE (блоки 185/282/314/375/637), значит подозрение смещается на **wake-идентичность задачи бойца** (`slot.context.wake` в подстановке снимка) — то есть боец проснулся в другом месте сценария; это согласуется с падением `und_coffin_up` (сценарий добивания Taker'а). Дальше — печать источника в `visit_snapshot_ram` и разбор сценария добивания.
+
 <a id="milestone5-merge-2026-12-05"></a>
 
 ## 2026-12-05 — ветка link-gate слита в пакет; измерители на общей голове

@@ -4,17 +4,9 @@
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include <algorithm>
-#include <array>
 
 namespace wwf::game {
 namespace {
-struct DmaEntry {
-    // offset/control, source, x/y, width/height, palette/color, scale x/y
-    std::array<uint16_t, 12> words{};
-    static constexpr unsigned pairs = 6, bits = pairs * 32;
-};
-DmaDrawFn draw_entry;
-void *draw_user;
 uint32_t dma_irq, object_trap_return, background_trap_return;
 native::Probe direct_dma_irq("frame: DMA interrupt returned directly");
 native::Probe p_ol("dma_objlst2d: an object"), p_ol_nodisp("dma_objlst2d: not displayed"),
@@ -27,35 +19,60 @@ native::Probe p_bg("dma_background: a block"), p_bg_vflip("dma_background: verti
 
 
 native::Probe next_entry("dma_irq: next queue entry to the blitter"), empty("dma_irq: queue empty: DMA interrupt off"),
-    direct("dma_irq: the entry straight to the engine's blitter"), bus("dma_irq: register writes");
+    bus("dma_irq: register writes"),
+    native_command("frame: C++ draw command submitted");
+
+uint32_t queue_top(const gsp_t *c)
+{
+    return c->draw_ram_base + DrawQueue::frame_capacity * DrawCommand::bits;
+}
+
+DrawQueue *frame_queue(gsp_t *c)
+{
+    if (!c->draw_ram_base) return nullptr;
+    auto &queue = machine::machine_of(c)->draws;
+    if (!queue.active) return nullptr;
+    if (c->r[B0 + 12] == eq::sys::DMAREGS &&
+        c->r[B0 + 14] == queue_top(c) - queue.next * DrawCommand::bits &&
+        c->r[B0 + 13] == queue.legacy_count())
+        return &queue;
+    // An original entry or a diagnostic edited the legacy cursors.
+    queue.active = false;
+    return nullptr;
+}
+
+void consume_command(gsp_t *c, DrawQueue &queue)
+{
+    auto &m = *machine::machine_of(c);
+    const auto &command = queue.frame_command(queue.next++);
+    c->r[B0 + 14] = queue_top(c) - queue.next * DrawCommand::bits;
+    m.submit_draw(command);
+    c->r[B0 + 13] = queue.legacy_count();
+    native::hit(native_command);
+    if (queue.pending()) native::hit(next_entry);
+    else {
+        native::hit(empty);
+        c->io[0x11] &= static_cast<uint16_t>(~GSP_INT_X1);
+    }
+}
 
 void consume_dma(gsp_t *c)
 {
+    if (auto *queue = frame_queue(c); queue && queue->pending() && c->fs[1] == 32) {
+        consume_command(c, *queue);
+        return;
+    }
     // B12, B13 and B14 are the display queue's persistent destination, pending count minus one and read cursor.
     auto &destination = c->r[B0 + 12], &remaining = c->r[B0 + 13], &cursor = c->r[B0 + 14];
-    if (draw_entry && c->fs[1] == 32 && destination == eq::sys::DMAREGS &&
-        cursor >= machine::kRamBase + DmaEntry::bits && cursor <= machine::kRamEnd) {
-        native::hit(direct);
-        DmaEntry entry;
-        cursor -= DmaEntry::bits;
-        destination -= DmaEntry::bits;
-        for (unsigned i = 0; i < entry.pairs; ++i) {
-            const auto pair = rd_long(c, cursor + i * 32);
-            entry.words[2 * i] = static_cast<uint16_t>(pair);
-            entry.words[2 * i + 1] = static_cast<uint16_t>(pair >> 16);
-        }
-        draw_entry(draw_user, entry.words.data());
-    } else {
-        native::hit(bus);
-        // In particular, overlapping addresses observe earlier writes. Control is written last.
-        for (unsigned i = 0; i < DmaEntry::pairs; ++i) {
-            cursor -= c->fs[1];
-            const auto value = gsp_ld(c, cursor, 1);
-            destination -= c->fs[1];
-            gsp_st(c, destination, 1, value);
-        }
+    native::hit(bus);
+    // In particular, overlapping addresses observe earlier writes. Control is written last.
+    for (unsigned i = 0; i < DrawCommand::pairs; ++i) {
+        cursor -= c->fs[1];
+        const auto value = gsp_ld(c, cursor, 1);
+        destination -= c->fs[1];
+        gsp_st(c, destination, 1, value);
     }
-    destination += DmaEntry::bits;
+    destination += DrawCommand::bits;
     if (static_cast<int32_t>(--remaining) < 0) {
         native::hit(empty);
         gsp_wr(c, eq::gsp::INTENB + 1, 1, destination & 1u);
@@ -178,12 +195,8 @@ bool prepare_sprite(gsp_t *c, uint32_t slot, bool background)
 bool enqueue_sprite(gsp_t *c, uint32_t trap_return)
 {
     auto &r = c->r;
-    for (int reg : {A5, A8, A9, A10, A11, A12}) {
-        r[A4] -= 32;
-        wr_long(c, r[A4], r[reg]);
-    }
-    auto &remaining = r[B0 + 13];
-    remaining = gsp_add(c, remaining, 1, 0);
+    const auto previous = append_display_command(c, {r[A12], r[A11], r[A10], r[A9], r[A8], r[A5]});
+    const auto remaining = gsp_add(c, previous, 1, 0);
     if (!c->z && !(c->n ^ c->v)) { native::hit(p_ol_busy); return true; }
     c->st_rest &= ~GSP_ST_IE;
     r[A1] = 1;
@@ -203,6 +216,40 @@ bool enqueue_sprite(gsp_t *c, uint32_t trap_return)
 }
 } // namespace
 
+uint32_t append_display_command(gsp_t *c, const DrawCommand &command)
+{
+    auto &cursor = c->r[A4], &count = c->r[B0 + 13];
+    const auto previous = count;
+    if (auto *queue = frame_queue(c)) {
+        if (queue->submitted < DrawQueue::frame_capacity &&
+            cursor == queue_top(c) - queue->submitted * DrawCommand::bits) {
+            queue->frame_command(queue->submitted++) = command;
+            cursor -= DrawCommand::bits;
+            count = queue->legacy_count();
+            return previous;
+        }
+        queue->active = false;
+    }
+    for (unsigned i = DrawCommand::pairs; i > 0; --i) {
+        cursor -= 32;
+        wr_long(c, cursor, command.get(static_cast<DrawCommand::Pair>(i - 1)));
+    }
+    ++count;
+    return previous;
+}
+
+uint32_t display_queue_count(gsp_t *c)
+{
+    const auto *queue = frame_queue(c);
+    return queue ? queue->legacy_count() : c->r[B0 + 13];
+}
+
+void discard_display_queue(gsp_t *c)
+{
+    if (c->draw_ram_base) machine::machine_of(c)->draws.active = false;
+    c->r[B0 + 13] = UINT32_MAX;
+}
+
 bool queue_display_list(gsp_t *c, bool background)
 {
     if (background) c->r[A5] = xy(256, 256);
@@ -216,20 +263,23 @@ bool queue_display_list(gsp_t *c, bool background)
     return true;
 }
 
-void set_dma_draw(DmaDrawFn draw, void *user)
-{
-    draw_entry = draw;
-    draw_user = user;
-}
-
 bool deliver_dma(gsp_t *c, uint32_t return_pc)
 {
+    if (machine::machine_of(c)->process_frame.phase != ProcessFrame::disabled && !c->trace && !c->block_profile &&
+        c->fs[1] == 32) {
+        if (auto *queue = frame_queue(c); queue && queue->pending()) {
+            consume_command(c, *queue);
+            c->pc = return_pc;
+            native::hit(direct_dma_irq);
+            return true;
+        }
+    }
     const auto cursor = c->r[B0 + 14], sp = c->r[SP];
     if (machine::machine_of(c)->process_frame.phase == ProcessFrame::disabled ||
         c->trace || c->block_profile || c->fs[1] != 32 || c->r[B0 + 12] != eq::sys::DMAREGS ||
         (sp & 31) || sp < machine::kRamBase + 64 || sp > machine::kRamEnd ||
-        cursor < machine::kRamBase + DmaEntry::bits || cursor > machine::kRamEnd ||
-        (cursor > sp - 64 && cursor - DmaEntry::bits < sp) ||
+        cursor < machine::kRamBase + DrawCommand::bits || cursor > machine::kRamEnd ||
+        (cursor > sp - 64 && cursor - DrawCommand::bits < sp) ||
         gsp_trap_target(c, 1) != dma_irq) return false;
     const auto *entry = gsp_native_find_entry(dma_irq);
     if (!entry || entry->fn != consume_entry) return false;
@@ -323,7 +373,9 @@ void advance_positions(gsp_t *c)
 void queue_unscaled_draw(gsp_t *c)
 {
     auto &r = c->r;
-    r[A14] = gsp_ld(c, frame.manual_cursor, 1);
+    auto &queue = machine::machine_of(c)->draws;
+    const bool native_cursor = c->draw_ram_base && c->fs[1] == 32;
+    r[A14] = native_cursor ? queue.manual_cursor() : gsp_ld(c, frame.manual_cursor, 1);
     gsp_sub(c, r[A14], frame.main_top, 0);
     if (r[A14] <= frame.main_top) {
         native::hit(manual_full);
@@ -332,39 +384,61 @@ void queue_unscaled_draw(gsp_t *c)
     native::hit(manual_append);
     r[A0] = xy(0x100, 0x100);
     r[A5] = gsp_rl(c, r[A5], 16);
-    for (unsigned reg = A0; reg <= A5; ++reg) {
-        r[A14] -= 32;
-        wr_long(c, r[A14], r[reg]);
+    const auto distance = frame.manual_end - r[A14];
+    if (native_cursor && distance % DrawCommand::bits == 0 &&
+        distance < DrawQueue::manual_capacity * DrawCommand::bits) {
+        queue.manual_command(distance / DrawCommand::bits) = {r[A5], r[A4], r[A3], r[A2], r[A1], r[A0]};
+        r[A14] -= DrawCommand::bits;
+        queue.set_manual_cursor(r[A14]);
+    } else {
+        for (unsigned reg = A0; reg <= A5; ++reg) {
+            r[A14] -= 32;
+            wr_long(c, r[A14], r[reg]);
+        }
+        gsp_st(c, frame.manual_cursor, 1, r[A14]);
     }
     r[A5] = gsp_rl(c, r[A5], 16);
-    gsp_st(c, frame.manual_cursor, 1, r[A14]);
 }
 
 namespace {
 bool copy_manual_queue(gsp_t *c)
 {
     auto &r = c->r;
-    r[A2] = rd_long(c, frame.manual_cursor);
+    auto &queue = machine::machine_of(c)->draws;
+    r[A2] = c->draw_ram_base ? queue.manual_cursor() : rd_long(c, frame.manual_cursor);
     r[A1] = frame.manual_end;
     gsp_sub(c, r[A2], r[A1], 0);
     if (r[A2] >= r[A1]) return true;
     native::hit(manual);
-    wr_long(c, frame.manual_cursor, r[A1]);
+    if (c->draw_ram_base) queue.set_manual_cursor(r[A1]);
+    else wr_long(c, frame.manual_cursor, r[A1]);
     r[A5] = r[B0 + 2];
-    do {
-        for (unsigned pair = 0; pair < DmaEntry::pairs; ++pair) {
-            r[A1] -= c->fs[1];
-            auto value = gsp_ld(c, r[A1], 1);
-            if (pair == 3) {
-                r[A0] = gsp_addxy(c, value, r[A5]);
-                value = r[A0];
-            }
-            r[A4] -= c->fs[1];
-            gsp_st(c, r[A4], 1, value);
+    if (c->draw_ram_base && c->fs[1] == 32 && r[A2] >= frame.main_top &&
+        (r[A1] - r[A2]) % DrawCommand::bits == 0) {
+        for (unsigned i = 0; r[A1] > r[A2]; ++i) {
+            auto command = queue.manual_command(i);
+            r[A1] -= DrawCommand::bits;
+            r[A0] = gsp_addxy(c, command.get(DrawCommand::position), r[A5]);
+            command.set(DrawCommand::position, r[A0]);
+            append_display_command(c, command);
+            gsp_sub(c, r[A1], r[A2], 0);
         }
-        ++r[B0 + 13];
-        gsp_sub(c, r[A1], r[A2], 0);
-    } while (r[A1] > r[A2]);
+    } else {
+        do {
+            for (unsigned pair = 0; pair < DrawCommand::pairs; ++pair) {
+                r[A1] -= c->fs[1];
+                auto value = gsp_ld(c, r[A1], 1);
+                if (pair == 3) {
+                    r[A0] = gsp_addxy(c, value, r[A5]);
+                    value = r[A0];
+                }
+                r[A4] -= c->fs[1];
+                gsp_st(c, r[A4], 1, value);
+            }
+            ++r[B0 + 13];
+            gsp_sub(c, r[A1], r[A2], 0);
+        } while (r[A1] > r[A2]);
+    }
     r[B0] = rd_word(c, r[B0 + 11]);
     const auto status = static_cast<int32_t>(r[B0]) < 0 ? r[B0] : r[B0 + 13];
     GSP_NZ(c, status);
@@ -407,6 +481,11 @@ bool draw_display_frame(gsp_t *c)
     r[B0 + 12] = eq::sys::DMAREGS;
     r[B0 + 13] = UINT32_MAX;
     r[B0 + 14] = r[A4];
+    if (c->draw_ram_base) {
+        auto &queue = machine::machine_of(c)->draws;
+        queue.next = queue.submitted = 0;
+        queue.active = true;
+    }
     wr_word(c, eq::sys::DMACONF, 32);
     wr_long(c, eq::sys::DMAWINDOW, xy(page.y, page.y + 253));
     r[B0 + 3] = rd_long(c, frame.world_x) >> 16;
@@ -419,7 +498,7 @@ bool draw_display_frame(gsp_t *c)
     r[A13] = gsp_addxy(c, rd_long(c, frame.max_corner), rd_long(c, frame.bottom_right));
     r[A0] = frame.background;
     { Frame depth(c); if (!queue_display_list(c, true)) return false; }
-    wr_word(c, frame.present, r[B0 + 13]);
+    wr_word(c, frame.present, display_queue_count(c));
     r[A0] = frame.objects;
     { Frame depth(c); if (!queue_display_list(c, false)) return false; }
 
@@ -484,7 +563,8 @@ void clear_display_objects(gsp_t *c)
     wr_long(c, reset.callback, 0);
     wr_long(c, frame.min_corner, D::SCRNST);
     wr_long(c, frame.max_corner, D::SCRNEND);
-    wr_long(c, frame.manual_cursor, frame.manual_end);
+    if (c->draw_ram_base) machine::machine_of(c)->draws.set_manual_cursor(frame.manual_end);
+    else wr_long(c, frame.manual_cursor, frame.manual_end);
     set_object_link(c, reset.free, reset.first);
     c->r[A1] = reset.first;
     for (c->r[B0] = D::NOBJ; c->r[B0]; --c->r[B0]) {
@@ -534,7 +614,7 @@ void initialize_game_display(gsp_t *c, DisplayPixels pixels)
     wr_word(c, S::DMACONF, 0x30);
     wr_long(c, S::DMAWINDOW, xy(0, draw_rows - 1));
     wr_long(c, S::DMASCALEX, xy(0x100, 0x100));
-    c->r[B0 + 13] = UINT32_MAX;
+    discard_display_queue(c);
 
     if (pixels == DisplayPixels::clear) {
         constexpr unsigned erase_start = draw_rows * width * 8;

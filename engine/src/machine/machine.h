@@ -15,6 +15,7 @@
 #include "game/process_frame.h"
 #include "game/process_pool.h"
 #include "game/object_pool.h"
+#include "game/draw_queue.h"
 #include "audio/event.h"
 #include "audio/gameplay.h"
 #include "audio/sound_port.h"
@@ -41,6 +42,7 @@ struct Machine {
     game::ProcessFrame process_frame;
     game::ProcessPool processes;
     game::ObjectPool objects;
+    game::DrawQueue draws;
     std::vector<uint8_t> rom, ram, cmos;
     std::vector<uint16_t> fb;       // the bitmap: palette << 8 | color index
     std::vector<uint16_t> colram;   // xRRRRRGGGGGBBBBB
@@ -109,6 +111,9 @@ struct Machine {
     game::SceneObject *scene_object(uint32_t address);
     game::ObjectLong *object_link(uint32_t address);
     void restore_object_pool();
+    bool bind_draw_queue(std::string &error);
+    void restore_draw_queue();
+    void submit_draw(const game::DrawCommand &command);
 
     // Feed the legacy byte image in the same eight-byte groups as a single span.
     // Only groups split by a boundary need copying before writing or hashing.
@@ -148,10 +153,15 @@ struct Machine {
             const auto image = processes.head_image();
             emit(0, image.data(), image.size());
         }
-        if (cpu.object_ram_base) {
+        if (cpu.object_ram_base)
             emit(ProcessPool::head_bytes, objects.head_data(), ObjectPool::head_bytes);
+        if (cpu.draw_ram_base)
+            emit((cpu.draw_cursor_address - kRamBase) / 8, draws.manual_cursor_image.data(),
+                 draws.manual_cursor_image.size());
+        if (cpu.object_ram_base)
             emit((cpu.object_ram_base - kRamBase) / 8, objects.data(), ObjectPool::bytes);
-        }
+        if (cpu.draw_ram_base)
+            emit((cpu.draw_ram_base - kRamBase) / 8, draws.data(), game::DrawQueue::byte_size);
         const auto pool_start = (cpu.process_ram_base - kRamBase) / 8;
         if (cpu.process_ram_base && last > pool_start) {
             const auto offset = first > pool_start ? static_cast<uint32_t>((first - pool_start) * 8) : 0;

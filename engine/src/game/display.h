@@ -1,9 +1,8 @@
 #pragma once
 #include "game/game.h"
+#include "game/draw_queue.h"
 
 namespace wwf::game {
-using DmaDrawFn = void (*)(void *, const uint16_t regs[12]);
-void set_dma_draw(DmaDrawFn draw, void *user);
 enum class FlashColor { red, white };
 void bind_manual_draw_queue(const Symbols &s);
 void queue_unscaled_draw(gsp_t *c);
@@ -27,6 +26,9 @@ bool is_dcs_logo_overlay(uint32_t address);
 void draw_dcs_logo(gsp_t *c, uint32_t address, DisplayPage page);
 bool draw_display_frame(gsp_t *c);
 bool queue_display_list(gsp_t *c, bool background);
+uint32_t append_display_command(gsp_t *c, const DrawCommand &command);
+uint32_t display_queue_count(gsp_t *c);
+void discard_display_queue(gsp_t *c);
 bool deliver_dma(gsp_t *c, uint32_t return_pc);
 bool drain_pending_dma(gsp_t *c, uint32_t return_pc);
 bool service_display_interrupts(gsp_t *c, uint32_t return_pc);

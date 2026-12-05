@@ -865,8 +865,6 @@ std::vector<CallbackOrigin> write_origins(CXCursor c, const std::vector<CXCursor
             id(ref).rfind("c:@N@wwf@N@game@F@bind_screen_wipe#", 0) == 0)
             append("wipe-return", clang_Cursor_getArgument(c, 4), clang_getCursorType(clang_Cursor_getArgument(ref, 4)));
         if (source == "engine/src/core_machine.cpp" && num_args == 2) {
-            if (n == "set_dma_draw" && id(ref).rfind("c:@N@wwf@N@game@F@set_dma_draw#", 0) == 0)
-                append("display-dma", clang_Cursor_getArgument(c, 0), clang_getCursorType(clang_Cursor_getArgument(ref, 0)));
             if (n == "set_input_words" && id(ref).rfind("c:@N@wwf@N@native@F@set_input_words#", 0) == 0)
                 append("board-input", clang_Cursor_getArgument(c, 0), clang_getCursorType(clang_Cursor_getArgument(ref, 0)));
         }

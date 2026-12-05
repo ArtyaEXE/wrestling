@@ -46,12 +46,12 @@ int check_interrupt()
     const auto blank = c;
     Recorder recorder{&m, {}};
     m.user = &recorder;
-    m.dma_draw = record;
     unsigned count = 0;
     for (auto length : {1u, 2u, 4u})
         for (auto width : {8u, 16u, 32u})
             for (auto dest : {eq::sys::DMAREGS, queue + 6 * 32, queue + 5 * 32, queue + 3})
                 for (bool callback : {false, true}) {
+                    m.dma_draw = callback ? record : nullptr;
                     State expected;
                     for (bool cpp : {false, true}) {
                         c = blank;
@@ -60,7 +60,6 @@ int check_interrupt()
                         recorder.commands.clear();
                         gsp_native_clear();
                         if (cpp && !register_display_dma(sym, error)) return 2;
-                        set_dma_draw(cpp && callback ? record : nullptr, &recorder);
                         for (unsigned i = 0; i < 6 * length; ++i)
                             wr_long(&c, queue + i * 32, 0x82012345u + 0x10037u * i);
                         c.r[SP] = eq::sys::STCKST;
@@ -103,7 +102,7 @@ int check_interrupt()
     c.trace = nullptr; // Free play has finished the board startup trace.
     gsp_native_clear();
     if (!register_display_dma(sym, error)) return 2;
-    set_dma_draw(record, &recorder);
+    m.dma_draw = record;
     recorder.commands.clear();
     m.process_frame.phase = ProcessFrame::waiting;
     c.r[SP] = eq::sys::STCKST;
@@ -126,7 +125,6 @@ int check_interrupt()
                      recorder.commands.size(), c.io[0x11], c.r[B0 + 14]);
         return 1;
     }
-    set_dma_draw(nullptr, nullptr);
     std::printf("%u DMA queues match commands in order, registers, enable bit, memory and RETI\n", count);
     return 0;
 }

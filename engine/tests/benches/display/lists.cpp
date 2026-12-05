@@ -45,7 +45,6 @@ int check_lists()
                             std::fill_n(m.dma, 16, 0);
                             gsp_native_clear();
                             if (cpp && !register_display_dma(sym, error)) return 2;
-                            set_dma_draw(nullptr, nullptr);
                             for (unsigned i = 0; i < 32; ++i) c.r[i] = i * 0x10023;
                             c.r[SP] = eq::sys::STCKST;
                             gsp_set_st(&c, 0xe0000030u);

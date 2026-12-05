@@ -291,7 +291,6 @@ void draw_dma(void *user, const uint16_t regs[12])
 {
     auto *impl = static_cast<Core::Impl *>(user);
     machine::Machine &m = impl->m;
-    for (int i = 0; i < 12; i++) m.dma[i] = regs[i];
     m.cpu.io[0x12] &= static_cast<uint16_t>(~GSP_INT_X1);
     const uint16_t ctrl = regs[1];
     if (!(ctrl & 0x8000)) return;
@@ -582,7 +581,8 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     Impl &impl = *impl_;
     machine::Machine &m = impl.m;
     if (!m.init(cfg.prog_dir, error)) return false;
-    if (cfg.natives && (!m.bind_gameplay_audio(error) || !m.bind_process_pool(error) || !m.bind_object_pool(error))) return false;
+    if (cfg.natives && (!m.bind_gameplay_audio(error) || !m.bind_process_pool(error) ||
+                        !m.bind_object_pool(error) || !m.bind_draw_queue(error))) return false;
     if (!impl.images.load(cfg.gen_dir, cfg.img_dir, error)) return false;
     impl.ready = true;
     impl.cmos_path = cfg.cmos_path;
@@ -682,7 +682,6 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     m.sound_byte = sound_byte;
     m.sound_event = record_sound;
     m.vram_read = vram_read;
-    game::set_dma_draw(cfg.natives ? draw_dma : nullptr, &impl);
     impl.natives = cfg.natives;
     impl.screen.bitmap = video::Surface{m.fb.data(), machine::kBitmapW, machine::kBitmapH};
     impl.screen.colors = m.colram.data();
@@ -784,6 +783,7 @@ bool start_free_play(Core &core, Core::Impl &impl, std::string &error)
     std::fill_n(m.ram.begin(), scratch_bytes, uint8_t{0});
     m.restore_process_pool();
     m.restore_object_pool();
+    m.restore_draw_queue();
     bind_ports();
     write_long("_serial_number", serial);
     if (natives) {

@@ -8,10 +8,10 @@ int check_manual()
     using namespace game;
     machine::Machine a, b;
     std::string error;
-    if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    if (!a.init("../../xlat", error) || !b.init("../../xlat", error) || !b.bind_draw_queue(error)) return 2;
     unsigned cases = 0;
     for (const char *name : {"QDMAN", "flash_red", "flash_white"})
-        for (int space : {-192, 0, 32, 192, 384})
+        for (int space : {-192, 0, 32, 192, 384, 350 * 192})
             for (unsigned width : {16u, 31u, 32u})
                 for (unsigned control : {0u, 1u, 0x800c0001u, 0x12345678u}) {
                     for (auto *m : {&a, &b}) {

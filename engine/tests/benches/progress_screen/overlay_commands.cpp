@@ -51,7 +51,7 @@ bool check_overlay_commands(bool reference)
         std::copy_n(words, draw.size(), draw.begin());
         static_cast<std::vector<Command> *>(user)->push_back(draw);
     };
-    constexpr uint32_t queue = 0x01171000;
+    const auto queue = sym("DMAQ");
     constexpr DisplayPage pages[]{{56, 0}, {56, 256}, {3, 256}, {65535, 0}};
     unsigned cases = 0;
     for (auto name : {"LINES", "LINES_VERT", "BLAST_OUT_PROGRESS_TRANS"}) {
@@ -65,7 +65,15 @@ bool check_overlay_commands(bool reference)
             gsp_set_st(c, 0x30);
             board.process_frame.phase = ProcessFrame::external;
             c->r[SP] = eq::sys::STCKST;
-            c->r[A4] = c->r[B0 + 14] = queue;
+            const unsigned queued = pending ? 3 : 0;
+            const auto append_cursor = queue - queued * DrawCommand::bits;
+            c->r[A4] = append_cursor;
+            c->r[B0 + 14] = queue;
+            if (!reference) {
+                board.draws.active = true;
+                board.draws.next = 0;
+                board.draws.submitted = queued;
+            }
             c->r[B0 + 2] = reference ? ((page.y << 16) | page.x) : 0xbeefcafe;
             c->r[B0 + 11] = eq::sys::DMACTRL;
             c->r[B0 + 12] = eq::sys::DMAREGS;
@@ -88,7 +96,7 @@ bool check_overlay_commands(bool reference)
                     return false;
                 }
             }
-            const auto words = (queue - c->r[A4]) / 32;
+            const auto words = (append_cursor - c->r[A4]) / 32;
             if (!words || words > 54 * 6 || pending != draws.empty()) {
                 std::fprintf(stderr, "%s queue contains %u words and %zu draws, pending %d\n",
                              name, words, draws.size(), pending);
@@ -96,7 +104,7 @@ bool check_overlay_commands(bool reference)
             }
             // Hash the queue in submission order and the actual blits in DMA order.
             uint64_t hash = 14695981039346656037ull;
-            for (uint32_t cursor = queue; cursor != c->r[A4];) {
+            for (uint32_t cursor = append_cursor; cursor != c->r[A4];) {
                 cursor -= 32;
                 hash = (hash ^ rd_long(c, cursor)) * 1099511628211ull;
             }

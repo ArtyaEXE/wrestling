@@ -55,14 +55,18 @@ using game::ProcessPool;
 using game::ProcessSlot;
 using game::ObjectPool;
 using game::SceneObject;
+using game::DrawCommand;
+using game::DrawQueue;
 static_assert(ProcessSlot::bytes * 8 == GSP_PROCESS_HEADER_BITS && ProcessPool::head_bytes * 8 == GSP_PROCESS_HEADS_BITS);
 static_assert(ProcessPool::normal_bits == GSP_PROCESS_NORMAL_BITS && ProcessPool::special_bits == GSP_PROCESS_SPECIAL_BITS);
 static_assert(ProcessPool::normal_count == eq::mproc::NPROC && ProcessPool::special_count == eq::mproc::SNPROC);
 static_assert(ProcessPool::normal_stride == eq::mproc::PRCSIZ && ProcessPool::special_stride == eq::mproc::SPRCSIZ);
 static_assert((ProcessPool::head_bytes + ObjectPool::head_bytes) * 8 == GSP_LIST_HEADS_BITS);
 static_assert(ObjectPool::bytes * 8 == GSP_OBJECT_POOL_BITS);
+static_assert(DrawQueue::byte_size * 8 == GSP_DRAW_QUEUE_BITS);
 namespace D = eq::display;
 static_assert(ObjectPool::count == D::NOBJ && sizeof(SceneObject) * 8 == D::OBSIZ);
+static_assert(DrawQueue::manual_capacity == D::NOBJ && DrawCommand::bits == D::BQCELL);
 static_assert(offsetof(SceneObject, flags) * 8 == D::OFLAGS && offsetof(SceneObject, control) * 8 == D::OCTRL);
 static_assert(offsetof(SceneObject, source) * 8 == D::OSAG && offsetof(SceneObject, size) * 8 == D::OSIZE);
 static_assert(offsetof(SceneObject, image) * 8 == D::OIMG && offsetof(SceneObject, owner) * 8 == D::OPLINK);
@@ -98,6 +102,22 @@ bool overlaps_objects(const gsp_t *c, uint32_t addr, int bits)
 {
     const auto width = static_cast<uint32_t>(bits - 1);
     return c->object_ram_base && addr + width - c->object_ram_base < GSP_OBJECT_POOL_BITS + width;
+}
+
+struct DrawRamRegion {
+    uint32_t start = 0, length = 0;
+    uint8_t *bytes = nullptr;
+};
+
+DrawRamRegion draw_ram_region(Machine &m, uint32_t addr, uint32_t width)
+{
+    if (!m.cpu.draw_ram_base) return {};
+    const auto cursor = m.cpu.draw_cursor_address, queue = m.cpu.draw_ram_base;
+    if (addr + width - 1 - cursor < 32 + width - 1)
+        return {cursor, 32, m.draws.manual_cursor_image.data()};
+    if (addr + width - 1 - queue < GSP_DRAW_QUEUE_BITS + width - 1)
+        return {queue, GSP_DRAW_QUEUE_BITS, m.draws.data()};
+    return {};
 }
 
 struct ObjectEdge {
@@ -304,9 +324,12 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
     cpu.audio_ram_base = 0;
     cpu.process_ram_base = 0;
     cpu.object_ram_base = 0;
+    cpu.draw_ram_base = 0;
+    cpu.draw_cursor_address = 0;
     gameplay_audio = {};
     processes = {};
     objects = {};
+    draws = {};
     cmos.assign(kCmosBytes + 16, 0);
     fb.assign(static_cast<size_t>(kBitmapW) * kBitmapH, 0);
     colram.assign(kColors, 0);
@@ -329,7 +352,7 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
     }
     trap_targets_ = {};
     if (!gsp_nmodules && (!bind_trap_vectors(error) || !bind_gameplay_audio(error) || !bind_process_pool(error) ||
-                          !bind_object_pool(error))) return false;
+                          !bind_object_pool(error) || !bind_draw_queue(error))) return false;
     gsp_reset(&cpu);
     return true;
 }
@@ -447,6 +470,49 @@ void Machine::restore_object_pool()
     if (!cpu.object_ram_base) return;
     std::copy_n(ram.data() + ProcessPool::head_bytes, ObjectPool::head_bytes, objects.head_data());
     std::copy_n(ram.data() + (cpu.object_ram_base - kRamBase) / 8, ObjectPool::bytes, objects.data());
+}
+
+bool Machine::bind_draw_queue(std::string &error)
+{
+    if (cpu.draw_ram_base) return true;
+    const auto cursor = symbol("DMAQCUR"), first = symbol("dmaq0"), top = symbol("DMAQ");
+    if (!cursor || cursor + 32 != symbol("OBJSTR") ||
+        first != symbol("OBJSTR") + GSP_OBJECT_POOL_BITS ||
+        top != first + DrawQueue::frame_capacity * DrawCommand::bits ||
+        symbol("gndstat") != first + GSP_DRAW_QUEUE_BITS ||
+        first + GSP_DRAW_QUEUE_BITS > symbol("PRCSTR")) {
+        error = "invalid display queue RAM layout";
+        return false;
+    }
+    cpu.draw_cursor_address = cursor;
+    cpu.draw_ram_base = first;
+    restore_draw_queue();
+    return true;
+}
+
+void Machine::restore_draw_queue()
+{
+    if (!cpu.draw_ram_base) return;
+    std::copy_n(ram.data() + (cpu.draw_ram_base - kRamBase) / 8, DrawQueue::byte_size, draws.data());
+    std::copy_n(ram.data() + (cpu.draw_cursor_address - kRamBase) / 8,
+                draws.manual_cursor_image.size(), draws.manual_cursor_image.data());
+    const auto top = cpu.draw_ram_base + DrawQueue::frame_capacity * DrawCommand::bits;
+    const auto consumed = top - cpu.r[GSP_B(14)];
+    const auto pending = cpu.r[GSP_B(13)] + 1u;
+    draws.active = cpu.r[GSP_B(12)] == eq::sys::DMAREGS && consumed % DrawCommand::bits == 0 &&
+                   consumed <= top - cpu.draw_ram_base && pending <= DrawQueue::frame_capacity - consumed / DrawCommand::bits;
+    if (draws.active) {
+        draws.next = consumed / DrawCommand::bits;
+        draws.submitted = draws.next + pending;
+    }
+}
+
+void Machine::submit_draw(const DrawCommand &command)
+{
+    const auto words = command.words();
+    std::copy(words.begin(), words.end(), dma);
+    if (dma_draw) dma_draw(user, words.data());
+    else cpu.io[0x12] &= static_cast<uint16_t>(~GSP_INT_X1);
 }
 
 game::SceneObject *Machine::scene_object(uint32_t address)
@@ -724,6 +790,7 @@ bool Machine::load_state(const std::string &path, std::string *extra)
     if (ok) {
         restore_process_pool();
         restore_object_pool();
+        restore_draw_queue();
     }
     return ok;
 }
@@ -747,6 +814,17 @@ uint32_t gsp_read(gsp_t *c, uint32_t addr, int bits)
         if ((c->process_ram_base || c->object_ram_base) && addr < kRamBase + GSP_LIST_HEADS_BITS) {
             const auto window = list_window(m);
             return get_bits(window.data(), addr - kRamBase, bits);
+        }
+        if (const auto region = draw_ram_region(m, addr, bits); region.bytes) {
+            if (addr < region.start) {
+                const auto low = region.start - addr;
+                return gsp_read(c, addr, low) | (gsp_read(c, region.start, bits - low) << low);
+            }
+            const auto offset = addr - region.start;
+            const auto size = std::min<uint32_t>(bits, region.length - offset);
+            const auto low = get_bits(region.bytes, offset, size);
+            if (size == static_cast<uint32_t>(bits)) return low;
+            return low | (gsp_read(c, addr + size, bits - size) << size);
         }
         if (overlaps_objects(c, addr, bits)) {
             const auto offset = addr - c->object_ram_base;
@@ -806,6 +884,19 @@ void gsp_write(gsp_t *c, uint32_t addr, int bits, uint32_t value)
             auto window = list_window(m);
             put_bits(window.data(), addr - kRamBase, bits, value);
             restore_list_window(m, window);
+            return;
+        }
+        if (const auto region = draw_ram_region(m, addr, bits); region.bytes) {
+            if (addr < region.start) {
+                const auto low = region.start - addr;
+                gsp_write(c, addr, low, value);
+                gsp_write(c, region.start, bits - low, value >> low);
+                return;
+            }
+            const auto offset = addr - region.start;
+            const auto size = std::min<uint32_t>(bits, region.length - offset);
+            put_bits(region.bytes, offset, size, value);
+            if (size < static_cast<uint32_t>(bits)) gsp_write(c, addr + size, bits - size, value >> size);
             return;
         }
         if (overlaps_objects(c, addr, bits)) {

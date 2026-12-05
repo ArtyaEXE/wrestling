@@ -41,15 +41,9 @@ DisplayPage legacy_page(const gsp_t *c)
 bool enqueue_blit(gsp_t *c, DisplayPage page, const Blit &blit)
 {
     hit(submitted);
-    // The queue cursor and interrupt state still cross the display boundary.
-    auto &cursor = c->r[A4];
     const auto destination = gsp_addxy(c, blit.destination, xy(page.x, page.y));
-    for (const auto pair : {blit.scale, blit.palette, blit.size, destination, blit.source, blit.control}) {
-        cursor -= 32;
-        wr_long(c, cursor, pair);
-    }
-    auto &count = c->r[B0 + 13];
-    const auto previous = static_cast<int32_t>(count++);
+    const auto previous = static_cast<int32_t>(append_display_command(c, {
+        blit.control, blit.source, destination, blit.size, blit.palette, blit.scale}));
     if (previous >= 0) {
         hit(queued);
         return true;
@@ -62,7 +56,7 @@ bool enqueue_blit(gsp_t *c, DisplayPage page, const Blit &blit)
     auto &dma_word = c->r[B0];
     dma_word = rd_word(c, eq::sys::DMACTRL);
     const bool dma_busy = static_cast<int32_t>(dma_word) < 0;
-    const auto status = dma_busy ? dma_word : count;
+    const auto status = dma_busy ? dma_word : display_queue_count(c);
     set_result_flags(c, status);
     if (dma_busy) hit(busy);
     else if (static_cast<int32_t>(status) < 0) hit(drained);

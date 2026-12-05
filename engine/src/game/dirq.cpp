@@ -164,17 +164,17 @@ bool update_video(gsp_t *c, uint32_t saved_mode)
 {
     bool can_draw = !rd_word(c, frame.drawing);
     if (!can_draw) native::hit(busy);
-    if (can_draw) c->r[B0] = c->r[B0 + 13];
-    if (can_draw && static_cast<int32_t>(c->r[B0 + 13]) >= 0 && static_cast<int32_t>(rd_word(c, switches.state)) >= 0) {
-        const auto initial = c->r[B0 + 13];
+    const auto initial = can_draw ? display_queue_count(c) : UINT32_MAX;
+    if (can_draw) c->r[B0] = initial;
+    if (can_draw && static_cast<int32_t>(initial) >= 0 && static_cast<int32_t>(rd_word(c, switches.state)) >= 0) {
         native::hit(queue_wait);
         // Only a DMA interrupt can move the queue pointer while the processor is polling it.
         if (!service_display_interrupts(c, frame.dma_wait)) return false;
-        if (c->r[B0 + 13] == initial) {
+        if (display_queue_count(c) == initial) {
             native::hit(queue_stopped);
             wr_word(c, eq::sys::DMACTRL, 0);
             wr_word(c, eq::sys::DMACTRL, 0);
-            c->r[B0 + 13] = UINT32_MAX;
+            discard_display_queue(c);
         }
         can_draw = false;
     }

@@ -47,9 +47,8 @@ int check_frame()
                     gsp_native_clear();
                     if (cpp && !register_display_dma(sym, error)) return 2;
                     c = initial;
-                    set_dma_draw(nullptr, nullptr);
                     std::fill(m.ram.begin(), m.ram.end(), 0);
-                    if (cpp && !m.bind_object_pool(error)) return 2;
+                    if (cpp && (!m.bind_object_pool(error) || !m.bind_draw_queue(error))) return 2;
                     std::fill_n(m.dma, 16, 0);
                     m.win_l = m.win_t = 21;
                     m.win_r = m.win_b = 67;

@@ -50,7 +50,7 @@ def audit(folder, out, check_only=False, count_remaining=False, static_only=Fals
     report['input_sha256']={p:evidence.digest(folder/p) for p in ('compile_commands.json','build.ninja',
                             'wwf_game.map','wwf_engine.map','xlat/moves.inc','xlat/fighter_animation.inc',
                             'xlat/particle_animation.inc','xlat/crowd_animation.inc','xlat/error_log.inc',
-                            'xlat/drone_scripts.inc','xlat/rom.bin')}
+                            'xlat/drone_scripts.inc','xlat/drone_tables.inc','xlat/rom.bin')}
     report['clang']=run([shutil.which('clang-cl',path=env['PATH']),'--version'],capture_output=True,text=True).stdout.splitlines()[0]
     report['link_checks']=dict(game_modules=len(game),game_archive=archive,reference_modules=len(ref),
                                reference_archive=ref_archive,reference_cpu=len(ref_cpu),move_steps_linked=step_table)

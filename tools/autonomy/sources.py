@@ -173,6 +173,7 @@ def analyze(build, env, report, collect_graph=False):
                     if detail in ('particle_commands','particle_callbacks') and path.endswith('/xlat/particle_animation.inc'): continue
                     if detail in ('crowd_commands','crowd_returns') and path.endswith('/xlat/crowd_animation.inc'): continue
                     if detail=='kDroneSteps' and path.endswith('/xlat/drone_scripts.inc'): continue
+                    if detail.startswith('kDrone') and path.endswith('/xlat/drone_tables.inc'): continue
                     if detail=='commands' and path=='engine/src/game/particle_animation.cpp': continue
                     family='unclassified-array'
                 source = f'{path}:{ln}:{col}'
@@ -203,7 +204,8 @@ def analyze(build, env, report, collect_graph=False):
     report['open_callback_sources']={group: sorted(rows) for group,rows in open_callback_sources.items()}
     for p in sorted(generated):
         if not p.endswith(('/moves.inc','/eq.h','/xlat/fighter_animation.inc','/xlat/particle_animation.inc',
-                           '/xlat/crowd_animation.inc','/xlat/error_log.inc','/xlat/drone_scripts.inc')):
+                           '/xlat/crowd_animation.inc','/xlat/error_log.inc','/xlat/drone_scripts.inc',
+                           '/xlat/drone_tables.inc')):
             gaps.append(dict(location=p,reason='generated include; table semantics require classification'))
     report['sites']=list(unique.values())
     for s in report['sites']:

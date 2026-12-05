@@ -12,6 +12,7 @@
 // machine's registers, its labels the original's.
 #include "game/fighter_motion.h"
 #include "game/drone_script.h"
+#include "game/drone_tables.h"
 #include "game/integer_math.h"
 #include "game/cmos.h"
 #include "game/lifebar.h"
@@ -37,8 +38,7 @@ constexpr uint32_t kPunch = G::PLAYER_PUNCH_VAL, kBlock = G::PLAYER_BLOCK_VAL;  
 constexpr uint32_t kDown = G::MOVE_DOWN << 5, kLeft = G::MOVE_LEFT << 5;        // D_M, L_M: the stick, above them
 
 struct Addr {
-    uint32_t process_ptrs, pcnt, current_ladder, ladder, round_tickcount, atkcnt_t, getup_t, blkbase_t, blkatk_t,
-        sklhhdly_t, sklhrdly_t, wnshort_t, wnmed_t, wnlong_t;
+    uint32_t process_ptrs, pcnt, current_ladder, ladder, round_tickcount, atkcnt_t;
     uint32_t slhtoss, drn_enterring, drn_opinair, drn_oprun, drn_roll, drn_inair, drn_ontb, drn_run, drn_combo,
         drn_seekclose, drn_oppdead, m_shrtblkr, m_shrtblkrdl;
     uint32_t entry;
@@ -68,7 +68,7 @@ struct Helpers {
     uint32_t seek, seek2, seekxz, seekdirdist, calcskill, rand;
 } H;
 struct Scripts {
-    uint32_t chrg_wres_t, combo_wres_t, taunt_t, rnd, rndrng0, chrg, chkrun;
+    uint32_t rnd, rndrng0, chrg, chkrun;
 } S2;
 
 // The stick toward a place (A0 x, A1 z) until within A2 of it on each axis (drone_seekxz): DRN_JOY, also in A0
@@ -269,10 +269,11 @@ void chrg(gsp_t *c)
         const Frame f(c);  // CALLR rnd
         rnd_leaf(c);
     }
-    r[A1] = rd_long(c, (fighter_word(c, r[A13], FighterWord::character) << 6) + S2.chrg_wres_t + r[A0]);
-    wr_word(c, r[A13] + P::DRN_BUTCHRG, r[A0] = rd_word(c, r[A1]));
-    wr_word(c, r[A13] + P::DRN_BUTCHRGDLY, r[A0] = rd_word(c, r[A1] + 16));
-    r[A1] += 32;
+    const auto charge = read_drone_charge(c, fighter_word(c, r[A13], FighterWord::character), r[A0] >> 5);
+    if (!charge) return;
+    wr_word(c, r[A13] + P::DRN_BUTCHRG, r[A0] = static_cast<uint32_t>(charge->buttons));
+    wr_word(c, r[A13] + P::DRN_BUTCHRGDLY, r[A0] = static_cast<uint32_t>(charge->delay));
+    r[A1] = charge->source + 32;
     wr_long(c, r[A13] + P::DRN_BUTCHRG_p, r[A1]);
 }
 
@@ -363,8 +364,10 @@ uint32_t cd_run(gsp_t *c)
 uint32_t cd_combo(gsp_t *c)
 {
     uint32_t *r = c->r;
-    r[A0] = (fighter_word(c, c->r[A13], FighterWord::character) << 5) + S2.combo_wres_t;
-    return rd_long(c, r[A0]);
+    const auto script = read_drone_character_script(c, DroneFighterScript::combo,
+                                                    fighter_word(c, r[A13], FighterWord::character));
+    r[A0] = script.source;
+    return script.script;
 }
 // drn_seek / drn_seekclose: to him (beside him, 32 off), a tick at a time - not in another mode, 1 in 64 gives up.
 bool may_seek(gsp_t *c)
@@ -606,7 +609,8 @@ uint32_t cd_taunt(gsp_t *c)
         s32(r[A0] = absd(his(c, P::OBJ_XPOSINT), my(c, P::OBJ_XPOSINT))) <= 300) {
         hit(p_cd_taunt);
         wr_word(c, r[A13] + P::RISK, r[A0] = 0x8000 + 6 * 60);
-        r[A0] = rd_long(c, S2.taunt_t + (fighter_word(c, c->r[A13], FighterWord::character) << 5));
+        r[A0] = read_drone_character_script(c, DroneFighterScript::taunt,
+                                            fighter_word(c, r[A13], FighterWord::character)).script;
         const Frame f(c);  // CALLA change_anim1a
         if (!change_anim1a(c)) return 0;
     }
@@ -670,8 +674,6 @@ bool execute_script_code(gsp_t *c, uint32_t address)
     c->r[A9] = kGspBack;
     return run_unbound_drone_action(c, address, DroneAction::code);
 }
-
-uint32_t sext8(uint32_t v) { return static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(v & 0xFF))); }
 
 bool run(gsp_t *c)
 {
@@ -752,7 +754,7 @@ nomdchk:  // passive: keeps its distance
     // down: gets up sooner, by skill
     if (s32(r[A2] = fighter_word(c, me, FighterWord::getup_time)) > 0) {
         random_range(c, 99);
-        r[A1] = rd_word(c, r[A10] + A.getup_t);
+        r[A1] = read_drone_rule(c, DroneRule::getup, r[A10] >> 4);
         if (s32(r[A0]) < s32(r[A1])) {
             hit(p_getup);
             if (s32(r[A2] -= 5) < 0) r[A2] = 0;
@@ -784,11 +786,11 @@ nomdchk:  // passive: keeps its distance
     r[A3] = static_cast<uint32_t>(s32(r[A0]) * s32(Dm::AT_NUM)) + r[A2];
     r[A3] = (r[A3] << 4) + A.atkcnt_t;  // the misses so far against this attack
     if ((r[A2] = rd_word(c, r[A3])) >= 10) r[A2] = 9;
-    r[A2] = rd_word(c, (r[A2] << 4) + A.blkatk_t);
+    r[A2] = read_drone_rule(c, DroneRule::misses, r[A2]);
     r[A14] = (b3 - 1) << 5;
     r[A2] -= r[A14];  // less with more on the team
     random_range(c, 99);
-    r[A1] = rd_word(c, r[A10] + A.blkbase_t) + r[A2];
+    r[A1] = read_drone_rule(c, DroneRule::block, r[A10] >> 4) + r[A2];
     if (s32(r[A0]) >= s32(r[A1])) {
         hit(p_missb);
         set_fighter_word(c, r[A8], FighterWord::attack_time, r[A5]);  // the attack is let through
@@ -912,46 +914,37 @@ doact:
         r[A9] = A.drn_oppdead;
         goto newsc;
     }
-slctscrpt:  // the wrestler's list for the distance; in it, the entry for both modes
-    r[A0] = fighter_word(c, me, FighterWord::character) * 32 + A.wnshort_t;
-    r[A1] = fighter_target(c, me, TargetField::x);
-    r[A14] = fighter_target(c, me, TargetField::z) * 2;
-    if (s32(r[A14]) < s32(r[A1])) r[A14] = r[A1];
-    if (s32(r[A14]) >= 100) {
-        r[A0] += A.wnmed_t - A.wnshort_t;
-        if (s32(r[A14]) >= 180) r[A0] += A.wnlong_t - A.wnmed_t;
-    }
-    r[A9] = rd_long(c, r[A0]);
+slctscrpt: {
+    const auto x = s32(fighter_target(c, me, TargetField::x));
+    const auto z = s32(fighter_target(c, me, TargetField::z) * 2);
+    const auto distance = std::max(x, z);
+    const auto band = distance < 100 ? DroneDistance::short_range :
+                      distance < 180 ? DroneDistance::middle_range : DroneDistance::long_range;
     r[A2] = b6;
     r[A3] = b7;
-    for (;;) {
-        r[A0] = sext8(gsp_rd(c, r[A9], 8));
-        r[A9] += 8;
-        r[A14] = sext8(gsp_rd(c, r[A9], 8));
-        r[A9] += 8;
-        r[A1] = rd_long(c, r[A9]);
-        r[A9] += 32;
-        if (s32(r[A0]) >= 0 && r[A0] != r[A2]) continue;
-        if (s32(r[A14]) >= 0 && r[A14] != r[A3]) continue;
-        break;
-    }
-    r[A9] = r[A1];
-getscrpt:  // one of the table's scripts (a hold's: only the first two when hard)
-    r[A0] = rd_word(c, r[A9]);
-    r[A9] += 16;
-    if (s32(r[A0]) < 0) {
-        r[A0] = 0u - r[A0];
-        if (s32(r[A10]) > 26 * 16) r[A0] = 1;
-    }
-    random_range(c, r[A0]);
-    r[A9] = rd_long(c, r[A9] + (r[A0] << 5));
+    const auto match = match_drone_modes(c, band, fighter_word(c, me, FighterWord::character), b6, b7);
+    if (!match) return false;
+    r[A0] = static_cast<uint32_t>(match->own);
+    r[A14] = static_cast<uint32_t>(match->opponent);
+    r[A9] = r[A1] = match->options;
+}
+getscrpt: {
+    const auto options = read_drone_options(c, r[A9]);
+    if (!options) return false;
+    const auto last = options->last;
+    auto last_choice = static_cast<uint32_t>(last);
+    if (last < 0) last_choice = s32(r[A10]) > 26 * 16 ? 1 : 0u - last_choice;
+    random_range(c, last_choice);
+    r[A9] = read_drone_choice(c, *options, r[A0]);
+    if (c->stop) return false;
+}
 newsc:
     hit(p_script);
     set_my(P::DRN_SPMODE, r[A0] = b6);
     if (b6 == P::MODE_HEADHOLD) {  // holding: waits a while (more with buddies; at most 65, half the time)
         hit(p_hold_delay);
         r[A3] = s32(b3) < 2 ? 1 : 22;
-        random_range(c, r[A0] = rd_word(c, A.sklhhdly_t + r[A10]));
+        random_range(c, read_drone_rule(c, DroneRule::hold, r[A10] >> 4));
         r[A3] += r[A0];
         if ((r[A0] = rd_word(c, A.pcnt) << 31) != 0 && s32(r[A3]) > 65) r[A3] = 65;
         r[A0] = 0;
@@ -963,7 +956,7 @@ newsc:
         r[A3] = b3;
         random_mask(c, 7);
         if (!c->z) r[A3] = (r[A3] - 1) << 4;
-        random_range(c, r[A0] = rd_word(c, A.sklhrdly_t + r[A10]));
+        random_range(c, read_drone_rule(c, DroneRule::reversal, r[A10] >> 4));
         r[A3] += r[A0] + 1;
         r[A0] += 1;
         if ((r[A0] = rd_word(c, A.pcnt) << 31) != 0 && s32(r[A3]) > 70) r[A3] = 70;
@@ -1000,7 +993,7 @@ cact:  // the script goes on - unless the mode changed
             r[A3] = step->first;
             random_range(c, 99);
             r[A3] += r[A10];
-            r[A1] = rd_word(c, r[A3]);
+            r[A1] = read_drone_rule(c, DroneRule::repeat, r[A10] >> 4, step->first);
             if (s32(r[A0]) < s32(r[A1])) continue;
             set_my(P::DRN_DELAY, r[A0] = 10);
             goto dsabt;
@@ -1080,7 +1073,7 @@ butx:  // the buttons' and stick's changes
     r[A1] = r[A7];
     set_my(P::DRN_JOYDT, r[A7] &= r[A0]);
     set_my(P::DRN_JOYUT, r[A1] &= ~r[A0]);
-    return true;
+    return !c->stop;
 }
 
 template <bool (*F)(gsp_t *)>
@@ -1106,16 +1099,15 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_life_data(s);
+    bind_drone_tables(s);
     A = {s("process_ptrs"), s("PCNT"), s("CURRENT_LADDER"), s("LADDER"), s("round_tickcount"), s("atkcnt_t"),
-         s("__blk186#getup_t"), s("__blk186#blkbase_t"), s("__blk186#blkatk_t"), s("sklhhdly_t"), s("sklhrdly_t"),
-         s("__blk186#wnshort_t"), s("__blk186#wnmed_t"), s("__blk186#wnlong_t"),
          s("slhtoss"), s("drn_enterring"), s("drn_opinair"), s("drn_oprun"), s("drn_roll"), s("drn_inair"),
          s("drn_ontb"), s("drn_run"), s("drn_combo"), s("drn_seekclose"), s("drn_oppdead"), s("M_shrtblkr"),
          s("M_shrtblkrdl"), s("drone_main")};
     if (!error.empty()) return false;
     H = {s("__blk554#sine_t"), s("current_round"), s("PSTATUS"), s("p1winstreakd"), s("p1rounds"),
          s("drone_seek"), s("drone_seek2"), s("drone_seekxz"), s("drone_seekdirdist"), s("drone_calcskill"), s("RAND")};
-    S2 = {s("__blk389#wres_t"), s("__blk412#wres_t"), s("__blk541#taunt_t"), s("DRONE::rnd"), s("DRONE::rndrng0"),
+    S2 = {s("DRONE::rnd"), s("DRONE::rndrng0"),
           s("drone_chrg"), s("drone_chkrun")};
     if (!error.empty()) return false;
     resume.yoko_charge = s("DRONE::__blk389.yok.resume");

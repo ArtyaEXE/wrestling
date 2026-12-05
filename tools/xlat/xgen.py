@@ -367,6 +367,11 @@ def drone_script_header(asm, rom, kind):
     return xdrone.header(xdrone.steps(drone, rom, kind, code, resumes))
 
 
+def drone_tables_header(asm, rom, kind):
+    drone = next(module for module in asm.modules if module.name == 'drone')
+    return xdrone.tables_header(drone, rom, kind)
+
+
 def guest_call_returns(asm):
     """Guest return addresses observed by hardware waits and error logging, without installing native hooks."""
     targets = {
@@ -753,6 +758,7 @@ def generate(asm, out_dir, native_set, entry_names=()):
     write_if_changed(os.path.join(out_dir, 'particle_animation.inc'), particle_animation_header(asm))
     write_if_changed(os.path.join(out_dir, 'crowd_animation.inc'), crowd_animation_header(asm))
     write_if_changed(os.path.join(out_dir, 'drone_scripts.inc'), drone_script_header(asm, rom, kind))
+    write_if_changed(os.path.join(out_dir, 'drone_tables.inc'), drone_tables_header(asm, rom, kind))
     write_if_changed(os.path.join(out_dir, 'error_log.inc'), error_log_header(asm))
     # every block (entry, instruction count): the engine checks native code's block charges against it
     # (WWF_BLK_CHECK, src/native/native.cpp)

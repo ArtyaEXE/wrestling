@@ -52,7 +52,7 @@ if(TRUE)
   include(${WWF_XLAT_DIR}/modules.cmake)
   add_custom_command(OUTPUT ${WWF_XLAT_SOURCES} ${WWF_XLAT_DIR}/eq.h ${WWF_XLAT_DIR}/moves.inc
     ${WWF_XLAT_DIR}/fighter_animation.inc ${WWF_XLAT_DIR}/particle_animation.inc ${WWF_XLAT_DIR}/crowd_animation.inc
-    ${WWF_XLAT_DIR}/error_log.inc ${WWF_XLAT_DIR}/drone_scripts.inc
+    ${WWF_XLAT_DIR}/error_log.inc ${WWF_XLAT_DIR}/drone_scripts.inc ${WWF_XLAT_DIR}/drone_tables.inc
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/xlat/xgen.py ${WWF_XLAT_ARGS}
     DEPENDS ${WWF_XLAT_TOOLS} ${WWF_NATIVES_FILE} ${WWF_EXTRAS} ${WWF_GEN_DIR}/imgrom.txt
     COMMENT "Translating the original source (tools/xlat)")
@@ -65,7 +65,8 @@ if(TRUE)
   set_property(SOURCE src/game/crowd_tracks.cpp src/game/crowd_animation.cpp src/game/progress_effects.cpp src/machine/player_animation_legacy.cpp
     APPEND PROPERTY OBJECT_DEPENDS ${WWF_XLAT_DIR}/crowd_animation.inc)
   set_source_files_properties(src/machine/player_error_log.cpp PROPERTIES OBJECT_DEPENDS ${WWF_XLAT_DIR}/error_log.inc)
-  set_source_files_properties(src/machine/player_drone_script.cpp PROPERTIES OBJECT_DEPENDS ${WWF_XLAT_DIR}/drone_scripts.inc)
+  set_source_files_properties(src/machine/player_drone_script.cpp PROPERTIES
+    OBJECT_DEPENDS "${WWF_XLAT_DIR}/drone_scripts.inc;${WWF_XLAT_DIR}/drone_tables.inc")
   if(TRUE)
     # Generated C and the C++ runtime share the entire gsp_t layout.
     set_property(SOURCE ${WWF_XLAT_SOURCES} APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/machine/cpu/gsp.h")

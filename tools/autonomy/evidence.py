@@ -263,7 +263,7 @@ def indirect(report,obs,asm,build):
     import tempfile
     import source_map
     from indirect_map import write_indirect_map
-    from xgen import drone_script_header
+    from xgen import drone_script_header, drone_tables_header
     from table_routes import (ROUTES, prove_disabled_security_table, prove_slots, tune_cursor_sources,
                               verified_sources, verify_crowd_animation_commands, verify_fighter_animation_commands,
                               verify_particle_animation_commands, verify_release_error_log, verify_variant_linkage)
@@ -276,6 +276,9 @@ def indirect(report,obs,asm,build):
     drone = (build / 'xlat/drone_scripts.inc').read_text(encoding='utf8')
     if drone != drone_script_header(asm, rom, kind):
         raise ValueError('linked drone command metadata differs from the assembled scripts')
+    drone_tables = (build / 'xlat/drone_tables.inc').read_text(encoding='utf8')
+    if drone_tables != drone_tables_header(asm, rom, kind):
+        raise ValueError('linked drone selection metadata differs from the assembled tables')
     report['drone_script_commands'] = dict(count=drone.count('DroneAction::'), status='confirmed',
                                            evidence='regenerated from linked ROM; separate standalone and reference readers')
     verify_release_error_log(asm, build, report)

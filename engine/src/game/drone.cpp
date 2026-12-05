@@ -249,12 +249,9 @@ void chrg(gsp_t *c)
     const auto state = drone_state(c, r[A13]);
     if ((r[A14] = state.word(DroneWord::charge_buttons)) != 0) return;
     hit(p_chrg);
-    r[A0] = 0x20;
-    {
-        const Frame f(c);  // CALLR rnd
-        rnd_leaf(c);
-    }
-    const auto charge = read_drone_charge(c, fighter_word(c, r[A13], FighterWord::character), r[A0] >> 5);
+    // The draw is the CALLR rnd below this call: the frame is explicit, so no stack is pushed.
+    const auto pick = draw_random_mask(c, 0x20, 32);
+    const auto charge = read_drone_charge(c, fighter_word(c, r[A13], FighterWord::character), pick >> 5);
     if (!charge) return;
     state.set(DroneWord::charge_buttons, r[A0] = static_cast<uint32_t>(charge->buttons));
     state.set(DroneWord::charge_ticks, r[A0] = static_cast<uint32_t>(charge->delay));

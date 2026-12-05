@@ -495,12 +495,10 @@ std::optional<uint32_t> drone_roll_strt(DroneTick &t)
     }
     return resume.roll_exit;
 }
-uint32_t cd_roll(gsp_t *c)
+std::optional<uint32_t> drone_roll(DroneTick &t)
 {
-    helper(c, chrg);
-    auto t = tick_from_registers(c);
-    const auto next = drone_roll_strt(t);
-    return next ? *next : 0;
+    helper(t.c, chrg);  // the pick of the charge move is still a compatibility call
+    return drone_roll_strt(t);
 }
 // drn_climbtb / drn_ontb: to the near turnbuckle (pushed into it), climb, jump or get down; out: enter the ring.
 std::optional<uint32_t> drone_climbtb(DroneTick &t)
@@ -576,37 +574,38 @@ std::optional<uint32_t> drone_enterring(DroneTick &t)
     return resume.enter_buttons;
 }
 // drn_taunt: with him far (z 100+, x within 300): a taunt - its risk bonus for 6 s.
-uint32_t cd_taunt(gsp_t *c)
+std::optional<uint32_t> drone_taunt(DroneTick &t)
 {
-    uint32_t *r = c->r;
-    if (s32(r[A0] = his(c, P::OBJ_ZPOSINT) - my(c, P::OBJ_ZPOSINT)) >= 100 &&
-        s32(r[A0] = absd(his(c, P::OBJ_XPOSINT), my(c, P::OBJ_XPOSINT))) <= 300) {
+    const auto mine_z = rd_word(t.c, t.fighter + P::OBJ_ZPOSINT);
+    const auto their_z = rd_word(t.c, t.opponent + P::OBJ_ZPOSINT);
+    const auto they_x = rd_word(t.c, t.opponent + P::OBJ_XPOSINT);
+    const auto mine_x = rd_word(t.c, t.fighter + P::OBJ_XPOSINT);
+    if (s32(their_z - mine_z) >= 100 && s32(absd(they_x, mine_x)) <= 300) {
         hit(p_cd_taunt);
-        wr_word(c, r[A13] + P::RISK, r[A0] = 0x8000 + 6 * 60);
-        r[A0] = read_drone_character_script(c, DroneFighterScript::taunt,
-                                            fighter_word(c, r[A13], FighterWord::character)).script;
-        const Frame f(c);  // CALLA change_anim1a
-        if (!change_anim1a(c)) return 0;
+        wr_word(t.c, t.fighter + P::RISK, 0x8000 + 6 * 60);
+        t.c->r[A0] = read_drone_character_script(t.c, DroneFighterScript::taunt,
+                                                 fighter_word(t.c, t.fighter, FighterWord::character)).script;
+        const Frame f(t.c);  // CALLA change_anim1a, a compatibility callee
+        if (!change_anim1a(t.c)) return std::nullopt;
     }
     return resume.taunt_exit;
 }
 // drn_oppdead: walk up to the dead one (the Undertaker closer: 32, else 90; through him), then punch.
-uint32_t oppdead_lp(gsp_t *c)
+std::optional<uint32_t> drone_oppdead(DroneTick &t)
 {
-    drone_state(c, c->r[A13]).set(DroneWord::seek_direction, c->r[A0] = 0);
-    drone_state(c, c->r[A13]).set(DroneWord::seek_distance, 0);
-    if (!seek_direction_distance_impl(c, c->r[A13], c->r[A8], c->r[A7], 1)) return 0;
+    drone_state(t.c, t.fighter).set(DroneWord::seek_direction, 0);
+    drone_state(t.c, t.fighter).set(DroneWord::seek_distance, 0);
+    if (!seek_direction_distance_impl(t.c, t.fighter, t.opponent, t.stick, 1)) return std::nullopt;
     return resume.approach_again;
 }
-uint32_t cd_oppdead(gsp_t *c) { return oppdead_lp(c); }
-uint32_t cd_oppdead2(gsp_t *c)
+std::optional<uint32_t> drone_oppdead_close(DroneTick &t)
 {
-    uint32_t *r = c->r;
-    r[A1] = 32;
-    if ((r[A0] = fighter_word(c, c->r[A13], FighterWord::character) - 2) != 0) r[A1] = 90;
-    if (s32(r[A0] = fighter_target(c, c->r[A13], TargetField::distance)) > s32(r[A1])) {
-        fighter_track(c, r[A8], FighterTrack::main).write(TrackWord::mode, r[A0] = his(c, P::ANIMODE) | N::MODE_OVERLAP);
-        if ((r[A0] = drone_state(c, c->r[A13]).word(DroneWord::stick)) != 0) return oppdead_lp(c);
+    auto limit = 32;
+    if (fighter_word(t.c, t.fighter, FighterWord::character) != 2) limit = 90;
+    if (s32(fighter_target(t.c, t.fighter, TargetField::distance)) > s32(limit)) {
+        const auto mode = rd_word(t.c, t.opponent + P::ANIMODE) | N::MODE_OVERLAP;
+        fighter_track(t.c, t.opponent, FighterTrack::main).write(TrackWord::mode, mode);
+        if (drone_state(t.c, t.fighter).word(DroneWord::stick) != 0) return drone_oppdead(t);
     }
     return resume.approach_exit;
 }
@@ -1223,7 +1222,7 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
         {s("DRONE::__blk465.lp.code"), drone_retreat_stop, nullptr, tick_code_entry<drone_retreat_stop>, "drn_retreat 2"},
         {s("DRONE::drn_run.code"), drone_drn_run, nullptr, tick_code_entry<drone_drn_run>, "drn_run"},
         {s("DRONE::drn_oprun.code"), drone_oprun, nullptr, tick_code_entry<drone_oprun>, "drn_oprun"},
-        {s("DRONE::drn_roll.code"), nullptr, cd_roll, legacy_code_entry<cd_roll>, "drn_roll"},
+        {s("DRONE::drn_roll.code"), drone_roll, nullptr, tick_code_entry<drone_roll>, "drn_roll"},
         {s("DRONE::__blk496.lp.code"), drone_roll_strt, nullptr, tick_code_entry<drone_roll_strt>, "drn_roll 2"},
         {s("DRONE::drn_climbtb.code"), drone_climbtb, nullptr, tick_code_entry<drone_climbtb>, "drn_climbtb"},
         {s("DRONE::drn_ontb.code"), drone_ontb, nullptr, tick_code_entry<drone_ontb>, "drn_ontb"},
@@ -1231,9 +1230,9 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
         {s("DRONE::drn_opinair.code"), drone_opinair, nullptr, tick_code_entry<drone_opinair>, "drn_opinair"},
         {s("DRONE::__blk524.lp.code"), drone_opinair_close, nullptr, tick_code_entry<drone_opinair_close>, "drn_opinair 2"},
         {s("DRONE::drn_enterring.code"), drone_enterring, nullptr, tick_code_entry<drone_enterring>, "drn_enterring"},
-        {s("DRONE::drn_taunt.code"), nullptr, cd_taunt, legacy_code_entry<cd_taunt>, "drn_taunt"},
-        {s("DRONE::drn_oppdead.code"), nullptr, cd_oppdead, legacy_code_entry<cd_oppdead>, "drn_oppdead"},
-        {s("DRONE::__blk547.lp.code"), nullptr, cd_oppdead2, legacy_code_entry<cd_oppdead2>, "drn_oppdead 2"},    };
+        {s("DRONE::drn_taunt.code"), drone_taunt, nullptr, tick_code_entry<drone_taunt>, "drn_taunt"},
+        {s("DRONE::drn_oppdead.code"), drone_oppdead, nullptr, tick_code_entry<drone_oppdead>, "drn_oppdead"},
+        {s("DRONE::__blk547.lp.code"), drone_oppdead_close, nullptr, tick_code_entry<drone_oppdead_close>, "drn_oppdead 2"},    };
     static_assert(std::size(bindings) == std::tuple_size_v<decltype(script_code)>);
     std::copy(std::begin(bindings), std::end(bindings), script_code.begin());
     if (!error.empty()) return false;

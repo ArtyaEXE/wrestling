@@ -133,7 +133,6 @@ add_library(wwf_runtime OBJECT
   src/core_machine.cpp
   src/game/game_ram.cpp
   src/game/ram_access.cpp
-  src/game/execution.cpp
   src/game/state_access.cpp
   src/game/display_state.cpp
   src/game/presentation_state.cpp
@@ -302,6 +301,15 @@ add_library(wwf_runtime OBJECT
 target_include_directories(wwf_runtime PUBLIC src src/machine ${CMAKE_BINARY_DIR})
 target_link_libraries(wwf_runtime PUBLIC SDL2::SDL2)
 # Reference player includes translated code. The migration target runs with only the C++ entries.
+# The game's execution layer is compiled twice: the standalone player runs its own native entry
+# table; the reference build keeps the machine's dispatcher for the translated code. Each
+# executable links one variant.
+add_library(wwf_execution_game STATIC src/game/execution.cpp)
+target_include_directories(wwf_execution_game PRIVATE src src/machine ${CMAKE_BINARY_DIR})
+add_library(wwf_execution_reference STATIC src/game/execution.cpp)
+target_include_directories(wwf_execution_reference PRIVATE src src/machine ${CMAKE_BINARY_DIR})
+target_compile_definitions(wwf_execution_reference PRIVATE WWF_REFERENCE=1)
+
 add_executable(wwf_engine src/main.cpp)
 set(WWF_STANDALONE_SOURCES
   "${PROJECT_SOURCE_DIR}/src/machine/no_translated_modules.cpp"
@@ -331,7 +339,7 @@ set(WWF_STANDALONE_SOURCES
   "${PROJECT_SOURCE_DIR}/src/game/combat_messages.cpp"
   "${PROJECT_SOURCE_DIR}/src/video/transition_pixels.cpp")
 add_executable(wwf_game EXCLUDE_FROM_ALL src/main.cpp ${WWF_STANDALONE_SOURCES})
-target_link_libraries(wwf_game PRIVATE wwf_runtime)
+target_link_libraries(wwf_game PRIVATE wwf_runtime wwf_execution_game)
 if(WIN32)
   add_custom_command(TARGET wwf_game POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:wwf_game>
@@ -347,7 +355,7 @@ elseif(TARGET SDL2::SDL2main)
   target_link_libraries(wwf_engine PRIVATE SDL2::SDL2main)
   target_link_libraries(wwf_game PRIVATE SDL2::SDL2main)
 endif()
-target_link_libraries(wwf_engine PRIVATE wwf_runtime wwf_xgame)
+target_link_libraries(wwf_engine PRIVATE wwf_runtime wwf_xgame wwf_execution_reference)
 if(MSVC)
   target_compile_options(wwf_runtime PUBLIC /W4 /utf-8)
   target_link_options(wwf_engine PRIVATE /MAP)

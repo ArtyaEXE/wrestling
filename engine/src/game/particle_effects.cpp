@@ -252,11 +252,14 @@ int start_impact(gsp_t *c)
     native::hit(impact_task);
     auto task = read_process_task(c);
     const auto frames = rd_long(c, task.slot + kAnim);
-    const auto sprite = add_palette_sprite(c, task.slot, impact_sprite(c, task.slot, frames),
+    const auto start = impact_sprite(c, task.slot, frames);
+    const auto sprite = add_palette_sprite(c, task.slot, start,
                                            rd_long(c, task.slot + kPalette), kGspBack, 2);
     if (!sprite) return 1;
     task.locals = {*sprite, task.locals.a10, frames + 48, rd_word(c, frames)};
-    return sleep_task(c, effects.sleeper, 1, impact.wake[Follow], task.locals);
+    const auto result = sleep_task(c, effects.sleeper, 1, impact.wake[Follow], task.locals);
+    // The fast walk can observe the depth and flags left by begin_ani in the previous task.
+    return finish_task_walk_carryover(c, result, {start.depth, start.flags});
 }
 
 template<bool Follow>

@@ -272,12 +272,17 @@ add_custom_target(check_fighter_animation_standalone
   COMMAND $<TARGET_FILE:bench_fighter_animation_standalone>
   DEPENDS bench_fighter_animation_standalone VERBATIM)
 add_dependencies(check_animation_routes check_fighter_animation_standalone)
-target_sources(bench_fighter_animation_standalone PRIVATE crowd_tracks/commands.cpp)
-set_source_files_properties(crowd_tracks/commands.cpp PROPERTIES OBJECT_DEPENDS "${WWF_XLAT_DIR}/crowd_animation.inc")
+target_sources(bench_fighter_animation_standalone PRIVATE crowd_tracks/commands.cpp crowd_animation/standalone.cpp)
+set_source_files_properties(crowd_tracks/commands.cpp crowd_animation/standalone.cpp
+  PROPERTIES OBJECT_DEPENDS "${WWF_XLAT_DIR}/crowd_animation.inc")
 add_custom_target(check_crowd_animation_standalone
   COMMAND $<TARGET_FILE:bench_fighter_animation_standalone> crowd
   DEPENDS bench_fighter_animation_standalone VERBATIM)
 add_dependencies(check_crowd_tracks check_crowd_animation_standalone)
+add_custom_target(check_crowd_continuations
+  COMMAND $<TARGET_FILE:bench_fighter_animation_standalone> crowd-continuations
+  DEPENDS bench_fighter_animation_standalone VERBATIM)
+add_dependencies(check_crowd_animation check_crowd_continuations)
 target_sources(bench_animation_routes PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 target_sources(bench_rare_animation PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 

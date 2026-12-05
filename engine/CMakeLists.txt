@@ -62,7 +62,7 @@ if(TRUE)
     PROPERTIES OBJECT_DEPENDS ${WWF_XLAT_DIR}/fighter_animation.inc)
   set_property(SOURCE src/game/particle_animation.cpp src/machine/player_animation_legacy.cpp
     APPEND PROPERTY OBJECT_DEPENDS ${WWF_XLAT_DIR}/particle_animation.inc)
-  set_property(SOURCE src/game/crowd_tracks.cpp src/game/progress_effects.cpp src/machine/player_animation_legacy.cpp
+  set_property(SOURCE src/game/crowd_tracks.cpp src/game/crowd_animation.cpp src/game/progress_effects.cpp src/machine/player_animation_legacy.cpp
     APPEND PROPERTY OBJECT_DEPENDS ${WWF_XLAT_DIR}/crowd_animation.inc)
   set_source_files_properties(src/machine/player_error_log.cpp PROPERTIES OBJECT_DEPENDS ${WWF_XLAT_DIR}/error_log.inc)
   if(TRUE)

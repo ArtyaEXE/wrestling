@@ -19,7 +19,7 @@ constexpr uint32_t kUnused = eq::mproc::PDATA + 0x70;  // PDATA+UNUSED: the play
 
 struct {
     uint32_t cursors, cursor_table, blue, white, red, wrestler_pal, images, places, shadow,
-        animate_process, anim_parent, sucide, fuji_obj, fuji_image, fuji_anim, num_opps, urn_image,
+        animate_process, sucide, fuji_obj, fuji_image, fuji_anim, num_opps, urn_image,
         urn_anim, water_image, water_anim, move_water, prclsp, body_smoke;
 } a;
 
@@ -115,7 +115,7 @@ int animate_object_process(gsp_t *c)
         const Frame f(c);
         if (!setup_crowd_animation(c, c->r[A1])) return 1;
     }
-    return start_crowd_animation(c, a.anim_parent);
+    return start_crowd_animation(c, CrowdExit::prop);
 }
 
 // A prop at a0 / y z-scaled less dy, just in front of the wrestler, animated by a process (CREATE0 ANIMATE_OBJ).
@@ -423,7 +423,6 @@ bool register_progress_effects(const SymbolLookup &sym, std::string &error)
     bind_ladder_pose_effects(s);
     bind_question_cursors(s);
     bind_ladder_opponent_art(s);
-    a.anim_parent = s("PROGRESS::ANIMATE_OBJ.after_anim_crowd");
     a.sucide = s("SUCIDE");
     a.move_water = s("MOVE_WATER");
     a.prclsp = s("PRCLSP");
@@ -448,7 +447,8 @@ bool register_progress_effects(const SymbolLookup &sym, std::string &error)
         {"STOP_WATER", uint32_t(CrowdCallback::stop_water),
          [](gsp_t *c) { return stop_water(c, c->r[A13]) && !c->stop ? returns(c) : 1; }},
         {"WATER_SOUND", uint32_t(CrowdCallback::water_sound), entry<play<0x3F>>},
-        {"PROGRESS::ANIMATE_OBJ.after_anim_crowd", a.anim_parent, [](gsp_t *c) { return die(c, a.sucide); }},
+        {"PROGRESS::ANIMATE_OBJ.after_anim_crowd", legacy_crowd_return(CrowdExit::prop),
+         [](gsp_t *c) { return die(c, a.sucide); }},
     };
     if (!error.empty()) return false;
     for (const auto &[name, address, fn] : entries) {

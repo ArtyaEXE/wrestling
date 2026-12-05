@@ -1,6 +1,7 @@
 // LIFEBAR.ASM initializes life and combo meters and runs the timeout and disqualification banners.
 #include "game/palette.h"
 #include "game/cmos.h"
+#include "game/crowd_tracks.h"
 #include "game/lifebar.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -29,21 +30,6 @@ native::Probe p_speed_bad("init_life_data: speed adjustment out of range"),
     p_halve("halve_combo_meter");
 
 uint32_t my(gsp_t *c, uint32_t field) { return rd_word(c, c->r[A13] + field); }
-
-// PUSHP / PULLP of one register: the process's own stack (A12, field 1).
-void push_local(gsp_t *c, uint32_t value)
-{
-    c->r[A12] -= c->fs[1];
-    gsp_st(c, c->r[A12], 1, value);
-}
-uint32_t pull_local(gsp_t *c)
-{
-    const auto value = gsp_ld(c, c->r[A12], 1);
-    c->r[A12] += c->fs[1];
-    set_result_flags(c, value);
-    return value;
-}
-
 
 // SLEEP n: MOVI n,a0 / CALLA PRCSLP.
 int sleep_for(gsp_t *c, uint32_t ticks, uint32_t wake)
@@ -225,7 +211,7 @@ bool clear_life(gsp_t *c)
 // ---- CREATE_TIMEOUT, CREATE_DISQUAL: the banner rises, flashes four times and stays until the next round ----
 
 struct {
-    uint32_t image[2], dissolve[2], flash[2], made[2], after_flash[2], start_wake[2];
+    uint32_t image[2], dissolve[2], flash[2], made[2], start_wake[2];
     uint32_t copy_up, move_up, match_time, deleted, stopped_wake, look_wake;
 } b;  // [0] time out, [1] disqualification
 native::Probe p_banner("banner: rises"), p_banner_flash("banner: flash"), p_banner_next_round("banner: next round"),
@@ -272,19 +258,18 @@ int banner_look(gsp_t *c)
     return banner_gone(c);
 }
 
-// LOOP_TIMEOUT / LOOP_DISQUAL: PUSHP a4, the flash animation (setup_back_anim, JSRP ANIM_CROWD).
+// LOOP_TIMEOUT / LOOP_DISQUAL: carry the remaining flashes across the animation.
 int banner_flash(gsp_t *c, unsigned kind)
 {
     auto &r = c->r;
     native::hit(p_banner_flash);
-    push_local(c, r[A4]);
+    const auto remaining = r[A4];
     r[A1] = b.flash[kind];
     {
         const Frame f(c);
         if (!setup_crowd_animation(c, b.flash[kind])) return 1;
     }
-    gsp_add(c, b.after_flash[kind] - 0x60, 0x60, 0);
-    return start_crowd_animation(c, b.after_flash[kind]);
+    return start_crowd_animation(c, kind ? CrowdExit::disqual_banner : CrowdExit::timeout_banner, remaining);
 }
 
 // The banner stops; the effects die (KILALL FX_PID).
@@ -367,26 +352,18 @@ int look_for_next_round(gsp_t *c) { return look_for_round(c); }
 
 // The end of a banner's flash (ANIM_CROWD's RETP): PULLP a4, four flashes unless the next round has begun, then
 // LOOK_FOR_IT with a9 = 110-(3*18).
-bool resume_banner(gsp_t *c, uint32_t parent)
+int resume_banner(gsp_t *c, unsigned kind, uint32_t remaining)
 {
     auto &r = c->r;
-    unsigned kind = 0;
-    if (!b.after_flash[0]) return false;
-    if (parent == b.after_flash[1]) kind = 1;
-    else if (parent != b.after_flash[0]) return false;
     if (next_round(c)) {
         native::hit(p_banner_next_round);
-        banner_gone(c);
-        return true;
+        return banner_gone(c);
     }
-    r[A4] = pull_local(c);
-    if (--r[A4]) {
-        banner_flash(c, kind);
-        return true;
-    }
+    c->r[A12] += 32;
+    set_result_flags(c, r[A4] = remaining);
+    if (--r[A4]) return banner_flash(c, kind);
     set_result_flags(c, r[A9] = 110 - 3 * 18);
-    look_for_round(c);
-    return true;
+    return look_for_round(c);
 }
 
 bool initialize_match_health(gsp_t *c) { return init_life(c); }
@@ -438,7 +415,6 @@ bool register_lifebar_messages(const SymbolLookup &sym, std::string &error)
          {s("TIMEOUT_DISSOLVE_ANIM"), s("DISQUAL_DISSOLVE_ANIM")},
          {s("TIMEOUT_FLASH_ANIM"), s("DISQUAL_FLASH_ANIM")},
          {s("LIFEBAR::CREATE_TIMEOUT.after_beginobj"), s("LIFEBAR::CREATE_DISQUAL.after_beginobj")},
-         {s("LIFEBAR::LOOP_TIMEOUT.after_anim_crowd"), s("LIFEBAR::LOOP_DISQUAL.after_anim_crowd")},
          {s("LIFEBAR::CREATE_TIMEOUT.wake1"), s("LIFEBAR::CREATE_DISQUAL.wake")},
          s("COPY_OBJ_AND_MOVE_UP"),
          s("HAVE_TO_MOVE_IT_TO"),

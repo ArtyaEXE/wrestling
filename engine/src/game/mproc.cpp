@@ -76,6 +76,7 @@ uint32_t store_child_context(gsp_t *c, uint32_t slot, uint32_t id, const ChildCo
 {
     auto *task = stored_process(c, slot);
     if (task) {
+        task->crowd_continuation.reset();
         task->context = {stack, child.a11, child.a10, child.a9, child.a8, child.wake};
         if (field_bits == 16) {
             task->id = static_cast<uint16_t>(id);
@@ -196,6 +197,7 @@ native::Probe kill_one("KILL: one process"), kill_absent("KILL: process not foun
 
 void release_slot(gsp_t *c, uint32_t link, uint32_t slot, uint32_t &scratch, bool postincrement)
 {
+    if (auto *task = stored_process(c, slot)) task->crowd_continuation.reset();
     store_link(c, link, load_link(c, slot));
     gsp_sub(c, slot, lists.special_start, 0);
     const bool is_special = !(c->n ^ c->v);
@@ -471,8 +473,10 @@ uint32_t process_wake_address(gsp_t *c, uint32_t slot, unsigned width)
 
 void set_process_wake_address(gsp_t *c, uint32_t slot, uint32_t address)
 {
-    if (auto *task = stored_process(c, slot)) task->context.wake = address;
-    else wr_long(c, slot + P::PWAKE, address);
+    if (auto *task = stored_process(c, slot)) {
+        if (task->context.wake != address) task->crowd_continuation.reset();
+        task->context.wake = address;
+    } else wr_long(c, slot + P::PWAKE, address);
 }
 
 uint32_t next_process_slot(gsp_t *c, uint32_t previous) { return load_link(c, previous); }
@@ -897,6 +901,7 @@ bool try_restart_process(gsp_t *c, uint32_t slot, uint32_t id, uint32_t wake, co
 namespace {
 void recycle_process_slot(gsp_t *c, uint32_t link, uint32_t slot)
 {
+    if (auto *task = stored_process(c, slot)) task->crowd_continuation.reset();
     store_link(c, link, load_link(c, slot));
     const auto free_list = slot >= lists.special_start ? lists.special_free : lists.free;
     store_link(c, slot, load_link(c, free_list));
@@ -987,6 +992,7 @@ bool transfer_process(gsp_t *c)
 
 void initialize_process_lists(gsp_t *c)
 {
+    for (auto &slot : machine::machine_of(c)->processes.slots) slot.crowd_continuation.reset();
     const auto link_pool = [c](uint32_t head, uint32_t slot, unsigned count, uint32_t stride) {
         store_link(c, head, slot);
         for (unsigned i = 1; i < count; ++i) {

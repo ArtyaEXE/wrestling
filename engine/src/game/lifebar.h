@@ -36,7 +36,6 @@ bool register_credit_panel(const SymbolLookup &sym, std::string &error);
 bool register_meter_process(const SymbolLookup &sym, std::string &error);
 bool register_meter_watch(const SymbolLookup &sym, std::string &error);
 void move_bonus_message_group(gsp_t *c, const ProcessTask &task, bool entering);
-bool resume_second_wind(gsp_t *c, uint32_t parent);
 bool register_bonus_message(const SymbolLookup &sym, std::string &error);
 bool register_message_motion(const SymbolLookup &sym, std::string &error);
 void bind_health_adjustment(const Symbols &s);

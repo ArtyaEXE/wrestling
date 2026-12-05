@@ -13,7 +13,7 @@ int run_arena_effect(gsp_t *c, ProcessTask task, ArenaWake phase, WalkCarryover 
 int tick_arena_track(gsp_t *c, ProcessTask task, FlashTrack track, WalkCarryover &walk);
 int finish_arena_track(gsp_t *c, ProcessTask task, FlashTrack track);
 std::optional<int> resume_original_arena_track(gsp_t *c, uint32_t parent);
-std::optional<int> resume_flash_parent(gsp_t *c, uint32_t parent);
+int resume_flash_parent(gsp_t *c, FlashTrack track);
 bool register_arena_flashes(const SymbolLookup &sym, std::string &error);
 bool change_crowd_sprite(gsp_t *c, uint32_t sprite, uint32_t image);
 CrowdFrame step_crowd_script(gsp_t *c, uint32_t data);

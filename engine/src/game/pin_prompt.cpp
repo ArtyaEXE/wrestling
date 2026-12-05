@@ -1,5 +1,6 @@
 // AWARD.ASM: tell a surviving human to pin the losing team.
 #include "game/fighter_motion.h"
+#include "game/crowd_tracks.h"
 #include "game/sound_effects.h"
 #include "game/ladder_match.h"
 #include "game/mproc.h"
@@ -13,7 +14,7 @@ namespace G = eq::game;
 namespace D = eq::display;
 struct {
     uint32_t rumble, remaining, wrestlers, objects, panel, text, blue, red, pins[2];
-    uint32_t flash, enter_wake, hold_wake, leave_wake, sleep, die, flash_script, after_animation;
+    uint32_t flash, enter_wake, hold_wake, leave_wake, sleep, die, flash_script;
 } prompt;
 native::Probe remain("pin prompt: opponents remaining"), duplicate("pin prompt: already present"),
               no_winner("pin prompt: no eligible winner"), no_loser("pin prompt: no eligible loser"),
@@ -174,16 +175,13 @@ native::Probe flash_cycle("pin flash: start animation"), flash_end("pin flash: c
 int play_flash(gsp_t *c)
 {
     native::hit(flash_cycle);
-    c->r[A12] -= 32;
-    wr_long(c, c->r[A12], c->r[A9]);
+    const auto remaining = c->r[A9];
     c->r[A1] = prompt.flash_script;
     {
         Frame frame(c);
         if (!setup_crowd_animation(c, c->r[A1])) return 1;
     }
-    observed(c, prompt.after_animation); // ADDI in JSRP, no carry on this ROM address.
-    c->c = 0;
-    return start_crowd_animation(c, prompt.after_animation);
+    return start_crowd_animation(c, CrowdExit::pin_flash, remaining);
 }
 
 int start_flash(gsp_t *c)
@@ -221,17 +219,12 @@ int start_prompt(gsp_t *c)
 }
 } // namespace
 
-bool resume_pin_flash(gsp_t *c, uint32_t parent)
+int resume_pin_flash(gsp_t *c, uint32_t remaining)
 {
-    if (!prompt.after_animation || parent != prompt.after_animation) return false;
-    c->r[A9] = observed(c, rd_long(c, c->r[A12]));
-    c->r[A12] += 32;
-    if (--c->r[A9]) play_flash(c);
-    else {
-        native::hit(flash_end);
-        die(c, prompt.die);
-    }
-    return true;
+    c->r[A9] = observed(c, remaining);
+    if (--c->r[A9]) return play_flash(c);
+    native::hit(flash_end);
+    return die(c, prompt.die);
 }
 
 bool register_pin_prompt(const SymbolLookup &sym, std::string &error)
@@ -245,7 +238,7 @@ bool register_pin_prompt(const SymbolLookup &sym, std::string &error)
               s("pin_objects"), s("CHOICBK"), s("PINHIM09"),
               s("DPLT_B_P"), s("DPLT_R_P"), {s("p1pins"),s("p2pins")}, s("__blk325#flash_pin_txt"),
               s("AWARD::__blk325.zin.wake"), s("AWARD::__blk325.zin_done.wake"), s("AWARD::__blk325.zout.wake"),
-              s("PRCSLP"), s("SUCIDE"), s("PIN_FLASH_ANIM"), s("AWARD::__blk325#lpa.after_anim_crowd")};
+              s("PRCSLP"), s("SUCIDE"), s("PIN_FLASH_ANIM")};
     const std::pair<uint32_t,gsp_native_fn> entries[] = {
         {s("pin_prompt"), start_prompt}, {prompt.flash, start_flash}, {prompt.hold_wake, end_flash},
         {prompt.enter_wake, [](gsp_t *c){ restore_step(c); return slide(c, true); }},

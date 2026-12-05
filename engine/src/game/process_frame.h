@@ -4,6 +4,19 @@
 #include <optional>
 
 namespace wwf::game {
+enum class CrowdExit {
+    pin_flash, score_shadow, combo_flash, second_wind, icon_glow, icon_sparkle, perfect, double_bonus,
+    back_flash, start_sparkle, timeout_banner, disqual_banner, camera_flash, crowd_flash,
+    jason, tony, vogel, prop, ladder_bit, wind_pause
+};
+
+struct CrowdContinuation {
+    CrowdExit exit;
+    std::optional<uint32_t> argument;
+};
+
+uint32_t legacy_crowd_return(CrowdExit exit);
+
 enum class WipeCaller {
     select, pin_time, open_credits, close_credits, dcs_logo, generic_display, story,
     champion_intro, champion_solo, champion_team, attract, aama, copyright, sports,

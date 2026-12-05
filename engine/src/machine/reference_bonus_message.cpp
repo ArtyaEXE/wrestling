@@ -15,7 +15,7 @@ constexpr uint32_t margin = 25, slide_ticks = 24;
 constexpr uint32_t message_control = I::DMAWNZ | D::M_3D | D::M_SCRNREL;
 struct {
     uint32_t flags, damage, combo, wide_combo, wind_image, ones, tens, blue, red;
-    uint32_t wind_process, wind_script, wind_return, wind_wake;
+    uint32_t wind_process, wind_script, wind_wake;
     uint32_t sleep, die, enter_wake, hold_wake, exit_wake;
     std::array<uint32_t, 4> create_return, delete_return;
 } message;
@@ -58,11 +58,10 @@ bool create_part(gsp_t *c, unsigned part, std::initializer_list<int> saved)
 int wind_repeat(gsp_t *c)
 {
     native::hit(wind_cycle);
-    save_local(c, c->r[A9]);
+    const auto count = c->r[A9];
     c->r[A1] = message.wind_script;
     { Frame frame(c); if (!setup_crowd_animation(c, message.wind_script)) return 1; }
-    gsp_add(c, message.wind_return - 0x60, 0x60, 0);
-    return start_crowd_animation(c, message.wind_return);
+    return start_crowd_animation(c, CrowdExit::second_wind, count);
 }
 
 int wind_start(gsp_t *c)
@@ -225,12 +224,14 @@ int start_message(gsp_t *c)
 }
 }
 
-bool resume_second_wind(gsp_t *c, uint32_t parent)
+int resume_second_wind(gsp_t *c)
 {
-    if (parent != message.wind_return || !gsp_native_find(message.wind_process)) return false;
+    if (!gsp_native_find(message.wind_process)) {
+        c->pc = legacy_crowd_return(CrowdExit::second_wind);
+        return 1;
+    }
     native::hit(wind_pause);
-    sleep(c, message.sleep, 2, message.wind_wake);
-    return true;
+    return sleep(c, message.sleep, 2, message.wind_wake);
 }
 
 bool register_bonus_message(const SymbolLookup &sym, std::string &error)
@@ -239,7 +240,7 @@ bool register_bonus_message(const SymbolLookup &sym, std::string &error)
     bind_object_lists(s); bind_process_lists(s); bind_sound_effects(s);
     message = {s("MESSAGE_FLAGS"), s("xDAMAGE"), s("HITCOMBO"), s("HITCOMBO2"), s("SECWND09"),
                s("WHICH_BONUS_1"), s("WHICH_BONUS_2"), s("MVEBAR_B"), s("MVEBAR_R"),
-               s("flash_2ndwind"), s("wind_anim"), s("LIFEBAR::__blk233#flsh.after_anim_crowd"),
+               s("flash_2ndwind"), s("wind_anim"),
                s("LIFEBAR::__blk233.flsh.wake"), s("PRCSLP"), s("SUCIDE"), s("LIFEBAR::MOVE_IT_ON.wake1"),
                s("LIFEBAR::MOVE_IT_ON.wake2"), s("LIFEBAR::MOVE_IT_OFF.wake"),
                {s("LIFEBAR::WE_SET_XPOS.after_beginobj"), s("LIFEBAR::WE_HAVE_NUMBERS.after_beginobj"),

@@ -94,4 +94,19 @@ bool run_crowd_callback(gsp_t *c, uint32_t target, unsigned caller_slots)
     return true;
 }
 
+int resume_unknown_crowd_parent(gsp_t *c, uint32_t target)
+{
+    c->pc = target;
+    return 1;
+}
+
+bool write_board_crowd_return(gsp_t *c, uint32_t stack, uint32_t address, std::optional<uint32_t> argument)
+{
+    wr_long(c, stack, address);
+    if (argument) wr_long(c, stack + 32, *argument);
+    return true;
+}
+
+bool defer_background_actor(gsp_t *c, uint32_t target) { return jump(c, target); }
+
 } // namespace wwf::game

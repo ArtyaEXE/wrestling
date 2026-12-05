@@ -95,4 +95,28 @@ bool run_crowd_callback(gsp_t *c, uint32_t target, unsigned caller_slots)
     return ok;
 }
 
+int resume_unknown_crowd_parent(gsp_t *c, uint32_t target)
+{
+    c->fault = "unknown ANIM_CROWD continuation";
+    c->fault_pc = target;
+    c->stop = 1;
+    return 1;
+}
+
+bool write_board_crowd_return(gsp_t *c, uint32_t, uint32_t address, std::optional<uint32_t>)
+{
+    c->fault = "ANIM_CROWD task has no process slot";
+    c->fault_pc = address;
+    c->stop = 1;
+    return false;
+}
+
+bool defer_background_actor(gsp_t *c, uint32_t target)
+{
+    c->fault = "unknown background animation callback";
+    c->fault_pc = target;
+    c->stop = 1;
+    return false;
+}
+
 } // namespace wwf::game

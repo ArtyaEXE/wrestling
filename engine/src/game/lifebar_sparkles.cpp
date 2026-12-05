@@ -1,6 +1,8 @@
 // LIFEBAR.ASM: the end of a round on screen - the round and winner plates sliding in, the round's WWF icon (its glow
 // and sparkles), PERFECT and DOUBLE, their dissolving copies, and the sparkles over the WrestleMania logo.
 #include "game/fighter_motion.h"
+#include "game/animation_legacy.h"
+#include "game/crowd_tracks.h"
 #include "game/lifebar.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -30,8 +32,7 @@ struct {
         random_sparkle, next_sparkle;
     // returns of BEGINOBJ(P) (logged callers), JSRP ZIP_HIM_ON and JSRP ANIM_CROWD, DELOBJA8
     uint32_t top_text, top_bar, top_slid, bot_name, bot_plate, bot_logo, bot_slid, icon_made, bar_made, icon_slid[2];
-    uint32_t glow_flashed, sparkle_made, sparkle_flashed, sparkle_gone, perfect_made, perfect_flashed, double_made,
-        double_flashed, copy_made, back_flashed, back_gone, normal_gone, start_made, start_flashed, start_gone;
+    uint32_t sparkle_made, sparkle_gone, perfect_made, double_made, copy_made, back_gone, normal_gone, start_made, start_gone;
     uint32_t icon_wake, glow_wake, maybe_wake, perfect_wake, copy_wake, back_wake, normal_wake, random_wake;
 } a;
 
@@ -102,16 +103,14 @@ int delete_and_die(gsp_t *c, uint32_t back)
     return ok ? die(c, a.sucide) : 1;
 }
 
-// setup_back_anim, JSRP ANIM_CROWD: back at `back` (resume_lifebar_sparkle).
-int flash(gsp_t *c, uint32_t script, uint32_t back)
+int flash(gsp_t *c, uint32_t script, CrowdExit exit)
 {
     c->r[A1] = script;
     {
         const Frame f(c);
         if (!setup_crowd_animation(c, script)) return 1;
     }
-    gsp_add(c, back - 0x60, 0x60, 0);
-    return start_crowd_animation(c, back);
+    return start_crowd_animation(c, exit);
 }
 
 // JSRP ZIP_HIM_ON: back at `back` (resume_end_round_slide).
@@ -353,7 +352,7 @@ int glow(gsp_t *c)
 {
     native::hit(p_glow);
     c->r[A8] = c->r[A9];
-    return flash(c, a.icon_anim, a.glow_flashed);
+    return flash(c, a.icon_anim, CrowdExit::icon_glow);
 }
 int glow_pause(gsp_t *c) { return sleep_for(c, D::TSEC * 10, a.glow_wake); }
 
@@ -399,7 +398,7 @@ int icon_sparkle(gsp_t *c)
     if (!make_object(c, a.sparkle_made, 0)) return 1;
     draw_zero_to(c, 2);
     r[A0] = gsp_add(c, gsp_sll(c, r[A0], 5), a.which_sparkle, 0);
-    return flash(c, rd_long(c, r[A0]), a.sparkle_flashed);
+    return flash(c, rd_long(c, r[A0]), CrowdExit::icon_sparkle);
 }
 
 // The banner's object (PERFECT, DOUBLE) at [200,y], with its z and type.
@@ -467,7 +466,7 @@ int perfect_rising(gsp_t *c)
     r[A0] = rd_word(c, a.perfect_wins) | r[A10];
     c->z = r[A0] == 0;
     wr_word(c, a.perfect_wins, r[A0]);
-    return flash(c, a.perfect_flash, a.perfect_flashed);
+    return flash(c, a.perfect_flash, CrowdExit::perfect);
 }
 
 // MOVI count,A9 / JRUC LOOK_FOR_IT (lifebar_messages.cpp).
@@ -499,7 +498,7 @@ int create_double(gsp_t *c)
 {
     native::hit(p_double_plate);
     if (!banner_object(c, 80, a.doubled, a.double_made)) return 1;
-    return flash(c, a.double_flash, a.double_flashed);
+    return flash(c, a.double_flash, CrowdExit::double_bonus);
 }
 
 // COPY_OBJ_AND_MOVE_UP (process; a8 the banner, a9 the dissolve animation, a10 the image): every 3 ticks a copy at
@@ -555,7 +554,7 @@ int back_wake(gsp_t *c)
     auto &r = c->r;
     if (--r[A11]) return step_back(c, a.back_wake);
     r[A1] = r[A9];
-    return flash(c, r[A9], a.back_flashed);
+    return flash(c, r[A9], CrowdExit::back_flash);
 }
 int normal_wake(gsp_t *c)
 {
@@ -628,20 +627,12 @@ int start_sparkle(gsp_t *c)
     if (!make_object(c, a.start_made, 0)) return 1;
     draw_zero_to(c, r[A9]);
     r[A0] = gsp_add(c, gsp_sll(c, r[A0], 5), a.which_sparkle, 0);
-    return flash(c, rd_long(c, r[A0]), a.start_flashed);
+    return flash(c, rd_long(c, r[A0]), CrowdExit::start_sparkle);
 }
 
 struct Resume {
     const uint32_t *parent;
     int (*fn)(gsp_t *);
-};
-const Resume flashes[] = {
-    {&a.glow_flashed, glow_pause},
-    {&a.sparkle_flashed, [](gsp_t *c) { return delete_and_die(c, a.sparkle_gone); }},
-    {&a.perfect_flashed, perfect_flashed},
-    {&a.double_flashed, [](gsp_t *c) { return look_for_it(c, 110); }},
-    {&a.back_flashed, [](gsp_t *c) { return delete_and_die(c, a.back_gone); }},
-    {&a.start_flashed, [](gsp_t *c) { return delete_and_die(c, a.start_gone); }},
 };
 const Resume slides[] = {
     {&a.top_slid, [](gsp_t *c) { return die(c, a.sucide); }},
@@ -652,14 +643,17 @@ const Resume slides[] = {
 }  // namespace
 
 // The end of ANIM_CROWD (RETP) for these processes.
-bool resume_lifebar_sparkle(gsp_t *c, uint32_t parent)
+int resume_lifebar_sparkle(gsp_t *c, CrowdExit exit)
 {
-    for (const auto &e : flashes)
-        if (*e.parent && *e.parent == parent) {
-            e.fn(c);
-            return true;
-        }
-    return false;
+    switch (exit) {
+    case CrowdExit::icon_glow: return glow_pause(c);
+    case CrowdExit::icon_sparkle: return delete_and_die(c, a.sparkle_gone);
+    case CrowdExit::perfect: return perfect_flashed(c);
+    case CrowdExit::double_bonus: return look_for_it(c, 110);
+    case CrowdExit::back_flash: return delete_and_die(c, a.back_gone);
+    case CrowdExit::start_sparkle: return delete_and_die(c, a.start_gone);
+    default: return resume_unknown_crowd_parent(c, c->pc);
+    }
 }
 
 // The end of ZIP_HIM_ON (RETP) for the end-of-round plates and icon.
@@ -730,20 +724,14 @@ bool register_lifebar_sparkles(const SymbolLookup &sym, std::string &error)
     a.bar_made = s("LIFEBAR::IN_FORWARD_POS2.after_beginobj");
     a.icon_slid[0] = s("LIFEBAR::IN_FORWARD_POS2.after_zip_him_on.1");
     a.icon_slid[1] = s("LIFEBAR::IN_FORWARD_POS2.after_zip_him_on.2");
-    a.glow_flashed = s("LIFEBAR::MAKE_ICON_GLOW.after_anim_crowd");
     a.sparkle_made = s("LIFEBAR::ICON_SPARKLE.after_beginobj");
-    a.sparkle_flashed = s("LIFEBAR::ICON_SPARKLE.after_anim_crowd");
     a.sparkle_gone = s("LIFEBAR::ICON_SPARKLE.after_delobja8");
     a.perfect_made = s("LIFEBAR::CREATE_PERFECT.after_beginobj");
-    a.perfect_flashed = s("LIFEBAR::NOT_A_DOUBLE.after_anim_crowd");
     a.double_made = s("LIFEBAR::CREATE_DOUBLE.after_beginobj");
-    a.double_flashed = s("LIFEBAR::CREATE_DOUBLE.after_anim_crowd");
     a.copy_made = s("LIFEBAR::COPY_OBJ_AND_MOVE_UP2.after_beginobj");
-    a.back_flashed = s("LIFEBAR::MOVE_IT_BACK.after_anim_crowd");
     a.back_gone = s("LIFEBAR::MOVE_IT_BACK.after_delobja8");
     a.normal_gone = s("LIFEBAR::NORMAL_KILL.after_delobja8");
     a.start_made = s("LIFEBAR::START_SPARKLE.after_beginobj");
-    a.start_flashed = s("LIFEBAR::START_SPARKLE.after_anim_crowd");
     a.start_gone = s("LIFEBAR::START_SPARKLE.after_delobja8");
     a.icon_wake = s("LIFEBAR::IN_FORWARD_POS2.wake");
     a.glow_wake = s("LIFEBAR::MAKE_ICON_GLOW.wake");

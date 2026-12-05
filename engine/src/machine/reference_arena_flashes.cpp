@@ -131,7 +131,7 @@ int camera_flash(gsp_t *c)
     const auto script = rd_word(c, eq::gsp::HCOUNT) & 1u ? camera.second : camera.first;
     // TODO(crowd_animation): call -> C++
     { const Frame frame(c); if (!setup_crowd_animation(c, script)) return 1; }
-    return start_crowd_animation(c, camera.discard);
+    return start_crowd_animation(c, CrowdExit::camera_flash);
 }
 
 int hide_crowd_flash(gsp_t *c)
@@ -148,7 +148,7 @@ int show_crowd_flash(gsp_t *c)
     { const Frame frame(c); if (!setup_crowd_animation(c, camera.script)) return 1; }
     const auto y = c->r[A8] + eq::display::OYPOS;
     wr_word(c, y, rd_word(c, y) + 250);
-    return start_crowd_animation(c, camera.repeat);
+    return start_crowd_animation(c, CrowdExit::crowd_flash);
 }
 
 } // namespace
@@ -169,14 +169,11 @@ bool attach_crowd_flash(gsp_t *c, uint32_t sprite)
     return true;
 }
 
-std::optional<int> resume_flash_parent(gsp_t *c, uint32_t parent)
+int resume_flash_parent(gsp_t *c, FlashTrack track)
 {
-    if (parent == camera.repeat) return hide_crowd_flash(c);
-    if (parent == camera.discard) {
-        if (!remove_foreground_object(c, c->r[A8])) return 1;
-        return die(c, arena.die);
-    }
-    return std::nullopt;
+    if (track == FlashTrack::crowd) return hide_crowd_flash(c);
+    if (!remove_foreground_object(c, c->r[A8])) return 1;
+    return die(c, arena.die);
 }
 
 bool start_arena_flashes(gsp_t *c) { return request_flashes<false>(c); }

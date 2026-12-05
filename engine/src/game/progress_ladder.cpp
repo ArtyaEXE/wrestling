@@ -2,6 +2,7 @@
 // the final battle and royal rumble lineups), and the ladder page's bits: the chips climbed, the flashing one,
 // the games / streak counts and the best initials.
 #include "game/progress_ladder.h"
+#include "game/crowd_tracks.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/cmos.h"
@@ -15,7 +16,7 @@ constexpr uint32_t kEntries = 15;
 
 struct {
     uint32_t ladder, current, temp, temp_end, final_lineup, final_ptr, belt, index1, index2, pstatus, pcnt,
-        table_icont, table_champ, bits[2], flash_bits[2], genb, flash_anim, flash_parent, match_cnt, streak[2],
+        table_icont, table_champ, bits[2], flash_bits[2], genb, flash_anim, match_cnt, streak[2],
         spacing, ascii, space, x, y, palette, z, buffer, win_ascii, win_font,
         wsf14, yellow, origin[2], objects, flash_process, num_opps;
 } a;
@@ -414,7 +415,7 @@ int flash_bit(gsp_t *c)
         const Frame f(c);
         if (!setup_crowd_animation(c, c->r[A1])) return 1;
     }
-    return start_crowd_animation(c, a.flash_parent);
+    return start_crowd_animation(c, CrowdExit::ladder_bit);
 }
 
 // DO_LADDER_BITS: the belt's ladder bits, those climbed, the flashing one; games played, the win streak and the
@@ -543,7 +544,6 @@ void bind_ladder_display(const Symbols &s)
     a.genb = s("LBAR_GENB");
     a.flash_anim = s("FLASH_BIT_ANIM");
     a.flash_process = s("FLASH_THIS_BIT");
-    a.flash_parent = s("PROGRESS::FLASH_THIS_BIT.after_anim_crowd");
     a.match_cnt = s("match_cnt");
     a.streak[0] = s("p1winstreak");
     a.streak[1] = s("p2winstreak");
@@ -564,6 +564,8 @@ void bind_ladder_display(const Symbols &s)
     a.num_opps = s("NUM_OPPS");
     a.objects = s("OBJLST");
 }
+
+int replay_ladder_flash(gsp_t *c) { return flash_bit(c); }
 
 bool register_progress_ladder(const SymbolLookup &sym, std::string &error)
 {

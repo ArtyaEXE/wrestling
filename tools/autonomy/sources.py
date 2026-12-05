@@ -144,7 +144,7 @@ def analyze(build, env, report):
                     if detail in known_tables and path.endswith('/moves.inc'): continue
                     if detail=='fighter_commands' and path.endswith('/xlat/fighter_animation.inc'): continue
                     if detail in ('particle_commands','particle_callbacks') and path.endswith('/xlat/particle_animation.inc'): continue
-                    if detail=='crowd_commands' and path.endswith('/xlat/crowd_animation.inc'): continue
+                    if detail in ('crowd_commands','crowd_returns') and path.endswith('/xlat/crowd_animation.inc'): continue
                     if detail=='commands' and path=='engine/src/game/particle_animation.cpp': continue
                     family='unclassified-array'
                 source = f'{path}:{ln}:{col}'

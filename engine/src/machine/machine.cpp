@@ -519,8 +519,10 @@ void Machine::restore_process_pool()
     if (!cpu.process_ram_base) return;
     processes.restore_heads(ram.data());
     const auto base = (cpu.process_ram_base - kRamBase) / 8;
-    for (unsigned i = 0; i < processes.slots.size(); ++i)
+    for (unsigned i = 0; i < processes.slots.size(); ++i) {
+        processes.slots[i].crowd_continuation.reset();
         processes.slots[i].restore(ram.data() + base + ProcessPool::offset_of(i) / 8);
+    }
 }
 
 game::ProcessSlot *Machine::process_slot(uint32_t address)

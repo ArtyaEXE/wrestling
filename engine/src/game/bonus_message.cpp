@@ -1,4 +1,5 @@
 #include "game/arena_effects.h"
+#include "game/crowd_tracks.h"
 #include "game/decimal.h"
 #include "game/lifebar.h"
 #include "game/objects.h"
@@ -17,7 +18,7 @@ constexpr auto message_flags = I::DMAWNZ | D::M_3D | D::M_SCRNREL;
 constexpr uint32_t crowd_time = 32, crowd_image = 48;
 struct {
     uint32_t flags, damage, combo, wide_combo, wind_image, ones, tens, blue, red;
-    uint32_t wind_process, wind_script, wind_return, wind_wake, crowd_wake;
+    uint32_t wind_process, wind_script, wind_wake;
     uint32_t sleep, die, enter_wake, hold_wake, exit_wake;
     std::array<uint32_t, 4> create_return, delete_return;
 } message;
@@ -34,14 +35,13 @@ void set_message_flag(gsp_t *c, uint32_t original_side, uint32_t value)
 int play_wind_cycle(gsp_t *c, const ProcessTask &task)
 {
     native::hit(wind_cycle);
-    save_process_word(c, task.locals.a9);
     const auto track = task.slot + eq::mproc::PDATA;
     wr_long(c, track, message.wind_script);
     wr_word(c, track + crowd_time, 1);
     if (step_crowd_script(c, track) == CrowdFrame::fault ||
         !change_crowd_sprite(c, task.locals.a8, rd_long(c, track + crowd_image))) return 1;
-    save_process_word(c, message.wind_return);
-    return sleep_task(c, message.sleep, 1, message.crowd_wake, task.locals);
+    publish_process_locals(c, task.locals);
+    return start_crowd_animation(c, CrowdExit::second_wind, task.locals.a9);
 }
 
 int start_wind(gsp_t *c)
@@ -56,7 +56,7 @@ int start_wind(gsp_t *c)
 int advance_wind(gsp_t *c)
 {
     auto task = read_process_task(c);
-    task.locals.a9 = restore_process_word(c) - 1;
+    task.locals.a9 = take_wind_pause(c) - 1;
     if (task.locals.a9) return play_wind_cycle(c, task);
     native::hit(wind_done);
     return die(c, message.die);
@@ -179,12 +179,10 @@ int start_message(gsp_t *c)
 }
 } // namespace
 
-bool resume_second_wind(gsp_t *c, uint32_t parent)
+int resume_second_wind(gsp_t *c)
 {
-    if (parent != message.wind_return || !gsp_native_find(message.wind_process)) return false;
     native::hit(wind_pause);
-    sleep_task(c, message.sleep, 2, message.wind_wake, current_process_locals(c));
-    return true;
+    return sleep_task(c, message.sleep, 2, message.wind_wake, current_process_locals(c));
 }
 
 bool register_bonus_message(const SymbolLookup &sym, std::string &error)
@@ -195,8 +193,7 @@ bool register_bonus_message(const SymbolLookup &sym, std::string &error)
     bind_sound_effects(s);
     message = {s("MESSAGE_FLAGS"), s("xDAMAGE"), s("HITCOMBO"), s("HITCOMBO2"), s("SECWND09"),
                s("WHICH_BONUS_1"), s("WHICH_BONUS_2"), s("MVEBAR_B"), s("MVEBAR_R"),
-               s("flash_2ndwind"), s("wind_anim"), s("LIFEBAR::__blk233#flsh.after_anim_crowd"),
-               s("LIFEBAR::__blk233.flsh.wake"), s("PROGRESS::ANIM_CROWD.wake"), s("PRCSLP"), s("SUCIDE"),
+               s("flash_2ndwind"), s("wind_anim"), s("LIFEBAR::__blk233.flsh.wake"), s("PRCSLP"), s("SUCIDE"),
                s("LIFEBAR::MOVE_IT_ON.wake1"), s("LIFEBAR::MOVE_IT_ON.wake2"), s("LIFEBAR::MOVE_IT_OFF.wake"),
                {s("LIFEBAR::WE_SET_XPOS.after_beginobj"), s("LIFEBAR::WE_HAVE_NUMBERS.after_beginobj"),
                 s("LIFEBAR::NO_REPOS_THIS_NUM.after_beginobj"), s("LIFEBAR::BAR_SET.after_beginobj")},

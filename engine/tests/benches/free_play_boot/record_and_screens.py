@@ -102,6 +102,31 @@ def check_ladder_debris_save(player, probe, root, overlay):
     print("Active ladder debris snapshots replayed for 32 frames in both builds.")
 
 
+def check_crowd_saves(player, probe, root, buttons):
+    # The title shadow is active at 550. At 750 the ladder and arena flashes are also active.
+    for label, frame, duration in (("crowd-shadow", 550, 70), ("crowd-ladder", 750, 150)):
+        trace = root / f"{label}.trace"
+        cmos = root / f"{label}.cmos"
+        states = [root / f"{label}-{kind}.state" for kind in ("original", "native")]
+        for index, exe in enumerate((player, probe)):
+            cmos.unlink(missing_ok=True)
+            play(exe, index == 0, trace, frame + duration, cmos, buttons,
+                 extra=["--snapshot", str(frame), states[index]])
+        expected = root / f"{label}-resume.trace"
+        reverse = root / f"{label}-reverse.trace"
+        for index, state in enumerate(states):
+            restore = ["--start-state", str(frame), state]
+            original_trace = reverse if index else expected
+            play(player, True, original_trace, frame + duration, cmos, buttons, extra=restore)
+            require(original_trace.read_bytes() == expected.read_bytes(), f"{state.name}: resumed board frames differ")
+            log = play(probe, False, expected, frame + duration, cmos, buttons, extra=restore)
+            require(re.search(r"branch ANIM_CROWD: imported board continuation +[1-9]\d*\n", log),
+                    f"{state.name}: no crowd task imported from the snapshot")
+            require(re.findall(r"^CPU (?:frame dispatches|synchronous dispatches|synchronous calls|traps) (\d+)$",
+                               log, re.MULTILINE) == ["0"] * 4, f"{state.name}: resumed crowd used the CPU")
+    print("Active shadow, ladder and arena animations matched over 220 resumed frames in all four save/load combinations.")
+
+
 def main():
     player, probe, symbol_file = map(Path, sys.argv[1:4])
     symbols = {name: int(addr, 16) for addr, name in
@@ -114,6 +139,7 @@ def main():
     ]
     check_wipe_saves(player, probe, root, buttons)
     check_ladder_debris_save(player, probe, root, symbols["BLAST_OUT_PROGRESS_TRANS"])
+    check_crowd_saves(player, probe, root, buttons)
     secret = ["80,12,up1+punch1+block1+spunch1+up2+punch2+block2+spunch2", "92,66,down1+down2",
               "160,2,kick1", "164,2,block1", "168,2,spunch1", "172,2,punch1", "176,2,block1"]
     for side, exe in (("original", player), ("native", probe)):

@@ -14,7 +14,6 @@ using namespace wwf::game;
 struct Caller {
     const char *entry;
     uint32_t marker;
-    bool direct;
     const char *repeat_wake = nullptr;
 };
 
@@ -89,8 +88,8 @@ struct Run {
         c.pc = next;
         c.budget = 100000;
         while (!c.stop && c.budget > 0) {
-            if (cpp && caller.direct && c.pc == caller.marker) return false;
-            if (c.pc == sleeper || c.pc == die || (!caller.direct && c.pc == caller.marker)) return true;
+            if (cpp && c.pc == caller.marker) return false;
+            if (c.pc == sleeper || c.pc == die) return true;
             const auto *module = std::find_if(gsp_modules, gsp_modules + gsp_nmodules,
                 [&](const auto &mod) { return mod.start <= c.pc && c.pc < mod.end; });
             if (module == gsp_modules + gsp_nmodules) break;
@@ -124,7 +123,6 @@ bool compare(Run &original, Run &native, int registered, const Scenario &test)
             return false;
         }
         if (a.pc != original.sleeper) {
-            if (!test.caller.direct) return original.child && a.pc == test.caller.marker && b.r[A7] == native.m.symbol("ANIBOBJ_B") && b.r[A12] == native.a12;
             const bool offscreen = test.top > 30 && original.m.symbol(test.caller.entry) == original.m.symbol("RANDOM_GAME_FLASHES");
             return original.child != offscreen && a.pc == original.die && b.r[A12] == native.a12;
         }
@@ -143,19 +141,21 @@ bool compare(Run &original, Run &native, int registered, const Scenario &test)
                 return false;
             }
             original.child = true;
-            // FLASH_BIT_ANIM loops forever. After two laps, feed both machines the same
-            // CANI_END from FLASH_TYPE_1 to exercise RETP with the real caller's marker.
-            if (test.caller.marker == 0xff9c3ea0 && tick == 32) {
+            // Force the looping ladder animation to complete and compare its first restarted frame.
+            if (test.caller.marker == legacy_crowd_return(CrowdExit::ladder_bit) && tick == 33) return true;
+            if (test.caller.marker == legacy_crowd_return(CrowdExit::ladder_bit) && tick == 32) {
                 for (Run *run : {&original, &native}) {
                     gsp_ram = run->m.ram.data();
                     auto &c = run->m.cpu;
-                    wr_long(&c, c.r[A13] + eq::mproc::PDATA, run->m.symbol("FLASH_TYPE_2") - 16);
+                    const auto track = c.r[A13] + eq::mproc::PDATA;
+                    wr_long(&c, track, run->m.symbol("FLASH_TYPE_2") - 16);
+                    wr_word(&c, track + 32, 1);
                 }
             }
         } else if (original.child) {
             const auto wake = test.caller.repeat_wake ? std::string(test.caller.repeat_wake) : std::string("PROGRESS::") + test.caller.entry + ".wake";
             if (test.caller.repeat_wake && b.r[A0] != 20) return false;
-            return test.caller.direct && b.r[A12] == native.a12 && native.next == native.m.symbol(wake);
+            return b.r[A12] == native.a12 && native.next == native.m.symbol(wake);
         }
     }
     return false;
@@ -225,12 +225,12 @@ int check_camera_flash()
     if (!wwf::native::register_all([&](const char *name) { return native.m.symbol(name); }, error)) return 2;
     const int registered = gsp_native_count;
     const Caller callers[] = {
-        {"RANDOM_GAME_FLASHES", 0xff9b0f20, true}, {"RANDOM_FLASHES", 0xff9b0f20, true},
-        {"DO_CROWD_FLASH", 0xff9b1670, true}, {"DO_JASON_CROWD_MOVE", 0xff9b1f10, true},
-        {"DO_TONY_CROWD_MOVE", 0xff9b2560, true}, {"DO_VOGEL_CROWD_MOVE", 0xff9b2c10, true},
-        {"ANIMATE_OBJ", 0xff9c1670, false}, // TODO(anim_crowd): JSRP -> C++
-        {"FLASH_THIS_BIT", 0xff9c3ea0, false}, // TODO(anim_crowd): JSRP -> C++
-        {"FLASH_COMBO", native.m.symbol("LIFEBAR::DO_COMBO_FLASH_AGAIN.after_anim_crowd"), true,
+        {"RANDOM_GAME_FLASHES", 0xff9b0f20}, {"RANDOM_FLASHES", 0xff9b0f20},
+        {"DO_CROWD_FLASH", 0xff9b1670}, {"DO_JASON_CROWD_MOVE", 0xff9b1f10},
+        {"DO_TONY_CROWD_MOVE", 0xff9b2560}, {"DO_VOGEL_CROWD_MOVE", 0xff9b2c10},
+        {"ANIMATE_OBJ", legacy_crowd_return(CrowdExit::prop)},
+        {"FLASH_THIS_BIT", legacy_crowd_return(CrowdExit::ladder_bit)},
+        {"FLASH_COMBO", native.m.symbol("LIFEBAR::DO_COMBO_FLASH_AGAIN.after_anim_crowd"),
          "LIFEBAR::DO_COMBO_FLASH_AGAIN.wake"}
     };
     unsigned cases = 0, explicit_cases = 0;
@@ -239,13 +239,13 @@ int check_camera_flash()
             for (unsigned top : {0u, 32u}) {
                 for (unsigned x : {999u, 1000u, 1088u, 1089u}) {
                     for (unsigned state : {3u, 4u}) {
-                        if (!caller.direct && (top || x != 1000 || state != 4)) continue;
+                        const auto route = &caller - callers;
+                        if ((route == 6 || route == 7) && (top || x != 1000 || state != 4)) continue;
                         if (!compare(original, native, registered, {caller, seed, top, x, state})) {
                             std::fprintf(stderr, "%s seed=%u top=%u x=%u state=%u\n", caller.entry, seed, top, x, state);
                             return 1;
                         }
                         ++cases;
-                        const auto route = &caller - callers;
                         if (route >= 3) continue;
                         const ArenaWake phases[] = {ArenaWake::match_flash, ArenaWake::ladder_flash, ArenaWake::crowd_wait};
                         if (!compare_explicit(original, native, registered, {caller, seed, top, x, state}, phases[route])) {

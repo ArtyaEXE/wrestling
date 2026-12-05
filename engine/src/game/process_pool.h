@@ -1,5 +1,6 @@
 #pragma once
 
+#include "game/process_frame.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -14,8 +15,10 @@ struct ProcessSlot {
     uint32_t next = 0;
     uint16_t id = 0, ticks = 0;
     ProcessContext context;
+    std::optional<CrowdContinuation> crowd_continuation;
 
     static constexpr size_t bytes = 32;
+    static constexpr size_t stack_offset = 8, wake_offset = 28;
     using Image = std::array<uint8_t, bytes>;
 
     Image image() const
@@ -38,7 +41,9 @@ struct ProcessSlot {
         next = word(0);
         id = static_cast<uint16_t>(word(4));
         ticks = static_cast<uint16_t>(word(4) >> 16);
-        context = {word(8), word(12), word(16), word(20), word(24), word(28)};
+        const auto wake = word(wake_offset);
+        if (context.wake != wake) crowd_continuation.reset();
+        context = {word(stack_offset), word(12), word(16), word(20), word(24), wake};
     }
 };
 

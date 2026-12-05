@@ -20,5 +20,8 @@ void bind_crowd_animation_legacy(const Symbols &symbols);
 uint32_t crowd_command_address(gsp_t *cpu, unsigned opcode);
 bool defer_crowd_opcode(gsp_t *cpu, uint32_t pc, unsigned caller_slots);
 bool run_crowd_callback(gsp_t *cpu, uint32_t target, unsigned caller_slots);
+int resume_unknown_crowd_parent(gsp_t *cpu, uint32_t target);
+bool write_board_crowd_return(gsp_t *cpu, uint32_t stack, uint32_t address, std::optional<uint32_t> argument);
+bool defer_background_actor(gsp_t *cpu, uint32_t target);
 
 } // namespace wwf::game

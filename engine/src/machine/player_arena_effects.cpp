@@ -67,11 +67,9 @@ std::optional<int> resume_original_arena_track(gsp_t *c, uint32_t parent)
     return run_track(c, *track);
 }
 
-std::optional<int> resume_flash_parent(gsp_t *c, uint32_t parent)
+int resume_flash_parent(gsp_t *c, FlashTrack track)
 {
-    const auto track = flash_track(parent);
-    if (!track) return std::nullopt;
-    return finish_arena_track(c, read_process_task(c), *track);
+    return finish_arena_track(c, read_process_task(c), track);
 }
 
 bool register_screen_shake(const SymbolLookup &sym, std::string &error)

@@ -103,20 +103,20 @@ REVIEWED_SOURCES = {
     'game/dirq.cpp': 'da83bd243045b24a58d8190a172d0fd8faf4adf84e6214a0d9863fd8f90fb30c',
     'game/display.cpp': '3cb7d64bf314b3119ec3fb649845333eac1f9e249004178015cbfdcd3f37166f',
     'game/lockup.cpp': 'b3b671e3c3302ea950ab5ec28d61ce9bb24b4a6526900c983f3a78b19e7388f3',
-    'machine/machine.cpp': '033b4e225f7c8bb6051440bc1dd70b6241c183307638d17d40c9f6b4b271b3eb',
+    'machine/machine.cpp': '4d3d03faede4a57247994518b2c88546d8a8b8a419b57feabc2ec44f71358b00',
     'machine/cpu.cpp': '39ba9d39ac1e5b62b4d1cfa022cf9d15d8c5ddb00c602f33c553079194fbd37b',
     STANDALONE: 'cbd101ef55c4cc15634630ec5cca3d28b976588fd7b6c1739e3f2da1537aecc7',
     'game/background.cpp': '4a0ca8cb8679efbdca51e299b03df35abf5658dc270d707141072a3361ba4810',
-    'game/crowd_animation.cpp': 'e11f72a18a30bf29677731eced313fd588518c52ddef4f3804c266809e164ea8',
-    'machine/player_arena_effects.cpp': '764ac79550df7c85b30ba314b50aeb6bfb6bd54a78aefd6c26e4590317b5c8da',
+    'game/crowd_animation.cpp': 'acd5eacab40473f0eeec27b10c22b0633937283e23f12ed4d9628e1b3a78ecc0',
+    'machine/player_arena_effects.cpp': '7fdcfc359468e563dec351707df63caa9f906293a91f4066efe02a61182f7093',
     'game/walk.cpp': 'e3475a0e2892c4ec92b7910c99101165bbcaab61d9cbbdfa99a7fe174cf4cab5',
     'game/cabinet_input.cpp': 'fe619aabc9027e4040cdee49bdb6255a44299f9514a2b43a509baec36fcf480d',
     'game/particle_animation.cpp': 'b3082a1070f6bded1aaf9818bf2fa5358b6af374e8278ef960d5cca271334c85',
     'machine/player_tune_legacy.cpp': '0ce436c0aaf8b6f760f4282139d9c28e6185115b4b80e71d3788adf0f9c6ecc0',
     'game/sound_tick.cpp': 'f292f9b6c2d8641c778c3d866b277e0e4f202e0fedffed9641c7715ec3f85016',
     'game/crowd_tracks.cpp': 'aa71ea4d91eed52b26fc0fcd9bf225d219c9e47f97b163db3099d2c376f6fef9',
-    'game/progress_effects.cpp': '302164918a67069d2998ff57cad0aaa272ed668364afa92180c8a12a7b3257e9',
-    'machine/player_animation_legacy.cpp': '318628de8c4cc48f5b46d63c71d63cf7881f46bae9a69cddd2627ea1d59a30a1',
+    'game/progress_effects.cpp': '4f3f613a8fa60d5f28f909fba5deca534fcdaa864847939de5ec7a58b8420442',
+    'machine/player_animation_legacy.cpp': 'fdca06a280f836673960ce899b10ec9cfa4ecf8adae5cf1d88632f8efa575539',
 }
 
 
@@ -189,20 +189,23 @@ def verify_particle_animation_commands(asm, build):
 
 
 def verify_crowd_animation_commands(asm, build):
-    from xgen import crowd_animation_commands, crowd_animation_header, script_code_operands
+    from xgen import crowd_animation_commands, crowd_animation_header, crowd_continuations, script_code_operands
 
     generated = build / 'xlat/crowd_animation.inc'
     if generated.read_text(encoding='utf8') != crowd_animation_header(asm):
         raise ValueError('linked crowd script metadata differs from the assembled source')
     commands = crowd_animation_commands(asm)
     operands = script_code_operands(asm, 'CANI_CODE')
+    returns = crowd_continuations(asm)
     return dict(count=len(commands), status='confirmed', source='CROWD::__blk5#cani_commands',
                 evidence='assembled slots and CANI_CODE operands match generated identities; the same verified '
                          'standalone animation provider handles crowd, particle and fighter commands',
                 slots=[dict(opcode=index, word=word, label=label, address=f'{address:08X}')
                        for index, (word, label, address) in enumerate(commands)],
                 callback_operands=[dict(site=f'{site:08X}', label=label, address=f'{target:08X}')
-                                   for site, label, target in operands])
+                                   for site, label, target in operands],
+                continuations=[dict(site=f'{site:08X}', completion=name, address=f'{address:08X}')
+                               for name, site, address in returns])
 
 
 def verify_release_error_log(asm, build, report):

@@ -231,11 +231,7 @@ void bind_arena_flashes(const Symbols &s)
     bind_object_lists(s);
     camera = {s("WORLDTLX"), s("GAMSTATE"), s("flash1"), s("FLASH_TYPE_1"), s("FLASH_TYPE_2"),
         s("DO_CROWD_FLASH"), s("CROWD_FLASH_ANIM"), s("PROGRESS::DO_CROWD_FLASH.wake"),
-        s("dont_bother") - 48, s("ANIM_CROWD") - 48};
-    if (camera.discard != s("__blk318#1") + 144 || camera.repeat != camera.wake + 288) {
-        s.error = "PROGRESS: flash process return moved";
-        return;
-    }
+        legacy_crowd_return(CrowdExit::camera_flash), legacy_crowd_return(CrowdExit::crowd_flash)};
     arena = {s("FLASH_FLAG"), s("reduce_bog"), s("WORLDTLY"), s("PSTATUS"), s("NUM_OPPS"), s("SET_GAME_FLASHES"),
         s("RANDOM_GAME_FLASHES"), s("PRCSLP"), s("SUCIDE"), s("PROGRESS::NO_CREATE_RANDOM_G.wake"),
         s("WRESTLE2::__blk463.top.wake1"), s("WRESTLE2::__blk463.top.wake2")};

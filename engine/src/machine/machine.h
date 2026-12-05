@@ -232,7 +232,7 @@ struct Machine {
     template<class Write> void visit_snapshot_ram(Write write) const
     {
         struct Word { size_t offset; uint32_t value; };
-        std::array<Word, 4> returns;
+        std::array<Word, 4 + 3 * game::ProcessPool::count> returns;
         unsigned count = 0;
         if (const auto &wipe = process_frame.transition) {
             const auto offset = (wipe->wait_slot - kRamBase) / 8;
@@ -241,6 +241,39 @@ struct Machine {
         }
         if (process_frame.owns_queue())
             returns[count++] = {(process_frame.return_slot - kRamBase) / 8, process_frame.legacy_return};
+        if (cpu.process_ram_base) {
+            const auto camera_return = game::legacy_crowd_return(game::CrowdExit::camera_flash);
+            const auto crowd_return = game::legacy_crowd_return(game::CrowdExit::crowd_flash);
+            const auto animation_wake = gsp_nmodules ? 0u : symbol("PROGRESS::ANIM_CROWD.wake");
+            // Recreate the board's stack words for snapshots. The scheduler uses the task's typed continuation.
+            for (unsigned index = 0; index < game::ProcessPool::count; ++index) {
+                const auto &slot = processes.slots[index];
+                if (!slot.crowd_continuation) {
+                    // The two direct arena tracks sleep at their C++ entry identities. The board
+                    // wakes in ANIM_CROWD with the same return address on its process stack.
+                    if (!animation_wake || (slot.context.wake != camera_return && slot.context.wake != crowd_return))
+                        continue;
+                    const auto stack = slot.context.stack;
+                    if ((stack & 31) || stack < kRamBase + 32 || stack > kRamEnd) continue;
+                    const auto header = (cpu.process_ram_base + game::ProcessPool::offset_of(index) - kRamBase) / 8;
+                    returns[count++] = {header + game::ProcessSlot::stack_offset, stack - 32};
+                    returns[count++] = {header + game::ProcessSlot::wake_offset, animation_wake};
+                    returns[count++] = {(stack - 32 - kRamBase) / 8, slot.context.wake};
+                    continue;
+                }
+                const auto &pending = *slot.crowd_continuation;
+                const unsigned words = (pending.exit == game::CrowdExit::wind_pause ? 0u : 1u) +
+                                       (pending.argument ? 1u : 0u);
+                if ((slot.context.stack & 31) || slot.context.stack < kRamBase ||
+                    slot.context.stack > kRamEnd - words * 32) continue;
+                auto offset = (slot.context.stack - kRamBase) / 8;
+                if (pending.exit != game::CrowdExit::wind_pause) {
+                    returns[count++] = {offset, game::legacy_crowd_return(pending.exit)};
+                    offset += 4;
+                }
+                if (pending.argument) returns[count++] = {offset, *pending.argument};
+            }
+        }
         std::sort(returns.begin(), returns.begin() + count, [](const Word &a, const Word &b) { return a.offset < b.offset; });
 
         size_t copied = 0;

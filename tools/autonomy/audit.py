@@ -67,7 +67,8 @@ def audit(folder, out, check_only=False, count_remaining=False, static_only=Fals
           f"{particle_commands['callback_targets']} ASP_CODE targets linked in the standalone decoder.")
     crowd_commands = report['crowd_animation_commands']
     print(f"Crowd animation commands: {crowd_commands['count']} assembled entries and "
-          f"{len(crowd_commands['callback_operands'])} CANI_CODE operands linked in the standalone decoder.")
+          f"{len(crowd_commands['callback_operands'])} CANI_CODE operands linked in the standalone decoder. "
+          f"{len(crowd_commands['continuations'])} original returns have typed continuations.")
     tune_sources = report['tune_cursor_sources']
     print(f"Tune cursor references: {len(tune_sources['reads'])} potentially overlapping absolute reads, "
           f"{len(tune_sources['absolute_writes'])} potentially overlapping absolute writes, "

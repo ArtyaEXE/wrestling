@@ -13,5 +13,11 @@ bool attach_background_actor(gsp_t *c, uint32_t callback);
 void bind_crowd_tracks(const Symbols &s);
 bool advance_crowd_track(gsp_t *c, uint32_t track, unsigned caller_slots = 1);
 bool apply_crowd_prop(gsp_t *c, uint32_t target, uint32_t parent, uint32_t sprite, unsigned caller_slots);
+int resume_pin_flash(gsp_t *c, uint32_t remaining);
+int resume_banner(gsp_t *c, unsigned kind, uint32_t remaining);
+int resume_lifebar_sparkle(gsp_t *c, CrowdExit exit);
+int resume_second_wind(gsp_t *c);
+int replay_ladder_flash(gsp_t *c);
+uint32_t take_wind_pause(gsp_t *c);
 bool register_crowd_tracks(const SymbolLookup &sym, std::string &error);
 }

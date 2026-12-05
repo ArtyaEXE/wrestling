@@ -1,46 +1,81 @@
 // PROGRESS.ASM: stepping arena and crowd animations and updating their display objects.
-#include "game/lifebar.h"
+#include "game/animation_legacy.h"
 #include "game/arena_effects.h"
 #include "game/sound_effects.h"
 #include "game/mproc.h"
 #include "game/crowd_tracks.h"
 #include "game/palette.h"
+#include "machine/machine.h"
+#include "xlat/crowd_animation.inc"
 #include "xlat/eq.h"
 
 namespace wwf::game {
-bool resume_pin_flash(gsp_t *c, uint32_t parent);
-bool resume_banner(gsp_t *c, uint32_t parent);  // lifebar_messages.cpp
-bool resume_lifebar_sparkle(gsp_t *c, uint32_t parent);  // lifebar_sparkles.cpp
 namespace {
 constexpr uint32_t kScriptTime = 32, kScriptFrame = 48;
 struct { uint32_t image, sleep, wake, error; } crowd;
-struct { uint32_t palette, script, after, wake, sound_wake, die; } combo;
+struct { uint32_t palette, script, wake, sound_wake, die; } combo;
 native::Probe flash_again("FLASH_COMBO: restart animation"), flash_pause("FLASH_COMBO: pause between flashes"),
               combo_sound("DO_COMBO_SOUND: delayed sound");
 native::Probe tick("ANIM_CROWD: a tick"), frame("ANIM_CROWD: a new frame"),
-    end("ANIM_CROWD: the end"), applied("ANIBOBJ_B: image"), invalid("ANIBOBJ_B: invalid image");
+    end("ANIM_CROWD: the end"), applied("ANIBOBJ_B: image"), invalid("ANIBOBJ_B: invalid image"),
+    resumed("ANIM_CROWD: typed task continuation"), imported("ANIM_CROWD: imported board continuation");
 
 bool apply_image(gsp_t *c);
-int restart_spectator_or_flash(gsp_t *c, uint32_t parent);
+int complete_animation(gsp_t *c, CrowdContinuation next);
 
 int next_tick(gsp_t *c)
 {
     return sleep(c, crowd.sleep, 1, crowd.wake);
 }
 
-int end_animation(gsp_t *c)
+ProcessSlot *crowd_task(gsp_t *c)
 {
-    const auto parent = rd_long(c, c->r[A12]);
-    c->r[A12] += 32;
-    c->r[A7] = crowd.image; // GETPC after RETP.
-    return restart_spectator_or_flash(c, parent);
+    return gsp_nmodules ? nullptr : machine::machine_of(c)->process_slot(c->r[A13]);
+}
+
+bool crowd_argument(CrowdExit exit)
+{
+    return exit == CrowdExit::pin_flash || exit == CrowdExit::second_wind ||
+           exit == CrowdExit::timeout_banner || exit == CrowdExit::disqual_banner;
+}
+
+bool board_stack_contains(uint32_t stack, unsigned words)
+{
+    return !(stack & 31) && stack >= machine::kRamBase && stack <= machine::kRamEnd - words * 32;
+}
+
+std::optional<CrowdContinuation> read_board_return(gsp_t *c, uint32_t address)
+{
+    for (const auto &entry : animation_abi::crowd_returns) {
+        if (entry.address != address) continue;
+        if (crowd_argument(entry.exit) && !board_stack_contains(c->r[A12], 2)) return std::nullopt;
+        const auto argument = crowd_argument(entry.exit) ? std::optional{rd_long(c, c->r[A12] + 32)} : std::nullopt;
+        return CrowdContinuation{entry.exit, argument};
+    }
+    return std::nullopt;
 }
 
 int advance_animation(gsp_t *c)
 {
-    if (const auto restored = resume_original_arena_track(c, rd_long(c, c->r[A12]))) {
-        c->r[A12] += 32;
-        return *restored;
+    auto *task = crowd_task(c);
+    std::optional<CrowdContinuation> pending;
+    uint32_t board_parent = 0;
+    if (task && task->crowd_continuation) {
+        pending = task->crowd_continuation;
+        native::hit(resumed);
+    } else {
+        if (task && !board_stack_contains(c->r[A12], 1)) return resume_unknown_crowd_parent(c, c->r[A12]);
+        board_parent = rd_long(c, c->r[A12]);
+        if (const auto restored = resume_original_arena_track(c, board_parent)) {
+            c->r[A12] += 32;
+            return *restored;
+        }
+        pending = read_board_return(c, board_parent);
+        if (task) {
+            if (!pending) return resume_unknown_crowd_parent(c, board_parent);
+            task->crowd_continuation = pending;
+            native::hit(imported);
+        }
     }
     native::hit(tick);
     const auto track = c->r[A13] + eq::mproc::PDATA;
@@ -48,7 +83,10 @@ int advance_animation(gsp_t *c)
     if (result == CrowdFrame::fault) return 1;
     if (result == CrowdFrame::ended) {
         native::hit(end);
-        return end_animation(c);
+        c->r[A12] += 32;
+        c->r[A7] = crowd.image;
+        if (task) task->crowd_continuation.reset();
+        return pending ? complete_animation(c, *pending) : resume_unknown_crowd_parent(c, board_parent);
     }
     if (result == CrowdFrame::image) {
         native::hit(frame);
@@ -98,7 +136,7 @@ bool apply_image(gsp_t *c)
 
 struct Spectator {
     const char *name;
-    uint32_t start, worker, wake, script[2], parent;
+    uint32_t start, worker, wake, script[2];
 };
 Spectator spectators[3];
 uint32_t map_flash, map_null;
@@ -129,8 +167,7 @@ int repeat_combo_flash(gsp_t *c)
     native::hit(flash_again);
     c->r[A1] = combo.script;
     { const Frame frame(c); if (!setup_crowd_animation(c, combo.script)) return 1; }
-    gsp_add(c, combo.after - 0x60, 0x60, 0); // JSRP leaves the flags from computing its return address.
-    return start_crowd_animation(c, combo.after);
+    return start_crowd_animation(c, CrowdExit::combo_flash);
 }
 
 int start_combo_flash(gsp_t *c)
@@ -154,21 +191,44 @@ int play_combo_sound(gsp_t *c)
     return die(c, combo.die);
 }
 
-int restart_spectator_or_flash(gsp_t *c, uint32_t parent)
+int complete_animation(gsp_t *c, CrowdContinuation pending)
 {
-    for (const auto &actor : spectators)
-        if (actor.parent == parent) return wait_spectator(c, actor);
-    if (parent == combo.after) {
+    switch (pending.exit) {
+    case CrowdExit::jason: return wait_spectator(c, spectators[0]);
+    case CrowdExit::tony: return wait_spectator(c, spectators[1]);
+    case CrowdExit::vogel: return wait_spectator(c, spectators[2]);
+    case CrowdExit::combo_flash:
         native::hit(flash_pause);
         return sleep(c, crowd.sleep, 20, combo.wake);
+    case CrowdExit::pin_flash:
+        c->r[A12] += 32;
+        return resume_pin_flash(c, *pending.argument);
+    case CrowdExit::timeout_banner: return resume_banner(c, 0, *pending.argument);
+    case CrowdExit::disqual_banner: return resume_banner(c, 1, *pending.argument);
+    case CrowdExit::second_wind:
+        if (auto *task = crowd_task(c))
+            task->crowd_continuation = CrowdContinuation{CrowdExit::wind_pause, pending.argument};
+        return resume_second_wind(c);
+    case CrowdExit::icon_glow:
+    case CrowdExit::icon_sparkle:
+    case CrowdExit::perfect:
+    case CrowdExit::double_bonus:
+    case CrowdExit::back_flash:
+    case CrowdExit::start_sparkle:
+        return resume_lifebar_sparkle(c, pending.exit);
+    case CrowdExit::score_shadow:
+    case CrowdExit::prop:
+        return die(c, combo.die);
+    case CrowdExit::ladder_bit:
+        return replay_ladder_flash(c);
+    case CrowdExit::camera_flash:
+        return resume_flash_parent(c, FlashTrack::match_or_ladder);
+    case CrowdExit::crowd_flash:
+        return resume_flash_parent(c, FlashTrack::crowd);
+    case CrowdExit::wind_pause:
+        return resume_unknown_crowd_parent(c, c->pc);
     }
-    if (resume_second_wind(c, parent)) return 1;
-    if (resume_pin_flash(c, parent)) return 1;
-    if (resume_banner(c, parent)) return 1;
-    if (resume_lifebar_sparkle(c, parent)) return 1;
-    if (const auto flash = resume_flash_parent(c, parent)) return *flash;
-    c->pc = parent;
-    return 1;
+    return resume_unknown_crowd_parent(c, c->pc);
 }
 
 template<unsigned Index> int choose_script(gsp_t *c)
@@ -177,7 +237,8 @@ template<unsigned Index> int choose_script(gsp_t *c)
     const auto &actor = spectators[Index];
     const auto index = rd_word(c, audience.counter) & 1;
     { const Frame frame(c); if (!setup_crowd_animation(c, actor.script[index])) return 1; }
-    return start_crowd_animation(c, actor.parent);
+    constexpr CrowdExit exits[] = {CrowdExit::jason, CrowdExit::tony, CrowdExit::vogel};
+    return start_crowd_animation(c, exits[Index]);
 }
 
 template<unsigned Index> bool register_spectator(std::string &error)
@@ -232,12 +293,37 @@ bool setup_crowd_animation(gsp_t *c, uint32_t script)
     return apply_image(c);
 }
 
-int start_crowd_animation(gsp_t *c, uint32_t parent)
+uint32_t legacy_crowd_return(CrowdExit exit)
 {
-    c->r[A7] = parent;
-    c->r[A12] -= 32;
-    wr_long(c, c->r[A12], parent);
+    for (const auto &entry : animation_abi::crowd_returns)
+        if (entry.exit == exit) return entry.address;
+    return 0;
+}
+
+int start_crowd_animation(gsp_t *c, CrowdExit exit, std::optional<uint32_t> argument)
+{
+    const auto parent = legacy_crowd_return(exit);
+    if (!parent || crowd_argument(exit) != argument.has_value()) return resume_unknown_crowd_parent(c, parent);
+    auto *task = crowd_task(c);
+    const auto stack = c->r[A12] - (argument ? 64u : 32u);
+    if (task && !board_stack_contains(stack, argument ? 2 : 1)) return resume_unknown_crowd_parent(c, stack);
+    c->r[A7] = gsp_add(c, parent - 0x60, 0x60, 0);
+    c->r[A12] = stack;
+    if (task) task->crowd_continuation = CrowdContinuation{exit, argument};
+    else if (!write_board_crowd_return(c, stack, parent, argument)) return 1;
     return next_tick(c);
+}
+
+uint32_t take_wind_pause(gsp_t *c)
+{
+    if (auto *task = crowd_task(c); task && task->crowd_continuation &&
+        task->crowd_continuation->exit == CrowdExit::wind_pause) {
+        const auto count = *task->crowd_continuation->argument;
+        task->crowd_continuation.reset();
+        c->r[A12] += 32;
+        return count;
+    }
+    return restore_process_word(c);
 }
 
 void bind_background_actors(const Symbols &s)
@@ -247,18 +333,11 @@ void bind_background_actors(const Symbols &s)
     map_null = s("bak_null");
     audience = {s("GAMSTATE"), s("dirqcnt")};
     spectators[0] = {"DO_JASON_CROWD", s("DO_JASON_CROWD"), s("DO_JASON_CROWD_MOVE"),
-                     s("PROGRESS::DO_JASON_CROWD_MOVE.wake"), {s("JASON_CROWD_ANIM1"), s("JASON_CROWD_ANIM2")},
-                     s("JASON_CROWD_SET") + 144};
+                     s("PROGRESS::DO_JASON_CROWD_MOVE.wake"), {s("JASON_CROWD_ANIM1"), s("JASON_CROWD_ANIM2")}};
     spectators[1] = {"DO_TONY_CROWD", s("DO_TONY_CROWD"), s("DO_TONY_CROWD_MOVE"),
-                     s("PROGRESS::DO_TONY_CROWD_MOVE.wake"), {s("TONY_CROWD_ANIM1"), s("TONY_CROWD_ANIM2")},
-                     s("TONY_CROWD_SET") + 144};
+                     s("PROGRESS::DO_TONY_CROWD_MOVE.wake"), {s("TONY_CROWD_ANIM1"), s("TONY_CROWD_ANIM2")}};
     spectators[2] = {"DO_VOGEL_CROWD", s("DO_VOGEL_CROWD"), s("DO_VOGEL_CROWD_MOVE"),
-                     s("PROGRESS::DO_VOGEL_CROWD_MOVE.wake"), {s("VOGEL_CROWD_ANIM1"), s("VOGEL_CROWD_ANIM2")},
-                     s("VOGEL_CROWD_SET") + 144};
-    for (const auto &actor : spectators) {
-        // Each JSRP returns to the JAUC immediately preceding the first animation table.
-        if (actor.parent + 48 != actor.script[0]) s.error = std::string("unexpected JSRP layout in ") + actor.name;
-    }
+                     s("PROGRESS::DO_VOGEL_CROWD_MOVE.wake"), {s("VOGEL_CROWD_ANIM1"), s("VOGEL_CROWD_ANIM2")}};
 }
 
 bool attach_background_actor(gsp_t *c, uint32_t callback)
@@ -267,7 +346,7 @@ bool attach_background_actor(gsp_t *c, uint32_t callback)
     if (callback == map_flash) return attach_crowd_flash(c, c->r[A0]);
     for (const auto &actor : spectators)
         if (callback == actor.start) return attach_spectator(c,actor);
-    return jump(c,callback);
+    return defer_background_actor(c, callback);
 }
 
 bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
@@ -277,7 +356,7 @@ bool register_crowd_animation(const SymbolLookup &sym, std::string &error)
     bind_sound_effects(s);
     bind_process_lists(s);
     bind_palette_allocation(s);
-    combo = {s("COMBO_P"), s("COMBO_FLASH_ANIM"), s("LIFEBAR::DO_COMBO_FLASH_AGAIN.after_anim_crowd"),
+    combo = {s("COMBO_P"), s("COMBO_FLASH_ANIM"),
              s("LIFEBAR::DO_COMBO_FLASH_AGAIN.wake"), s("LIFEBAR::DO_COMBO_SOUND.wake"), s("SUCIDE")};
     bind_background_actors(s);
     crowd = {s("ANIBOBJ_B"), s("PRCSLP"), s("PROGRESS::ANIM_CROWD.wake"), s("ERRORLOG")};

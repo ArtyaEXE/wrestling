@@ -20,7 +20,7 @@ struct {
     uint32_t copy_special, copy_buffer, bad_audit;
     uint32_t font18, osgemd, wsf14, score_pal, rank_pal, gold, blue, spear, initials_and, barbutt, bar_pal, dot,
         names, croutons, icon_dot, dot_text, zero_text, shadow, setup_back, cycle, cycpid, blue_cycle, ruby,
-        cycle_table[2], shadow_parent;
+        cycle_table[2];
 } a;
 
 native::Probe strip("strip_white"), strip_none("strip_white: all spaces"), tenths("val_to_dec_tenths_asc"),
@@ -449,7 +449,7 @@ int judder_shadow(gsp_t *c)
         const Frame f(c);
         if (!setup_crowd_animation(c, c->r[A1])) return 1;
     }
-    return start_crowd_animation(c, a.shadow_parent);
+    return start_crowd_animation(c, CrowdExit::score_shadow);
 }
 
 // hscore_colcyc / hscore_colcyc2: CYCLE_TABLE on colours 10-16 of BLUE / RUBYPAL every 3 ticks.
@@ -517,7 +517,6 @@ void bind_score_rows(const Symbols &s)
     a.dot_text = s("dot");
     a.zero_text = s("zero");
     a.shadow = s("SHADOW_ANIM");
-    a.shadow_parent = s("HSTD::JUDDER_SHADOW.after_anim_crowd");
     a.cycle = s("CYCLE_TABLE");
     a.blue_cycle = s("BLUE");
     a.ruby = s("RUBYPAL");

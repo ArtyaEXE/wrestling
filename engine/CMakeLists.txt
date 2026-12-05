@@ -1,6 +1,27 @@
 cmake_minimum_required(VERSION 3.16)
 project(wwf_engine C CXX)
 
+# MSVC prints its /showIncludes lines as UTF-8 in the IDE's language. cmake's configure-time probe reads them with the
+# console code page, so for a localized MSVC it records a double-encoded prefix at the top of Ninja's rules.ninja;
+# Ninja then compares the compiler's lines with that prefix, matches none and stores every object with "#deps 0" - a
+# changed header rebuilds nothing. Probe the compiler once more without decoding (its output is already UTF-8) and pin
+# the prefix the depfile parser actually compares. Check with "ninja -t deps <object>": gsp.h must be listed.
+if(CMAKE_GENERATOR MATCHES "Ninja" AND CMAKE_C_COMPILER_ID MATCHES "MSVC|Clang")
+  set(_includes_prefix_dir "${CMAKE_BINARY_DIR}/CMakeFiles/ShowIncludes")
+  file(MAKE_DIRECTORY "${_includes_prefix_dir}")
+  file(WRITE "${_includes_prefix_dir}/prefix.c" "#include <stdint.h>\nint main(){ return 0; }\n")
+  execute_process(COMMAND "${CMAKE_C_COMPILER}" /nologo /showIncludes /c prefix.c
+                  WORKING_DIRECTORY "${_includes_prefix_dir}"
+                  OUTPUT_VARIABLE _includes_prefix OUTPUT_STRIP_TRAILING_WHITESPACE
+                  ERROR_QUIET RESULT_VARIABLE _includes_prefix_result
+                  ENCODING NONE)
+  if(_includes_prefix_result EQUAL 0 AND "${_includes_prefix}" MATCHES
+     "(^|\n)([^:\n][^:\n]+:[^:\n]*[^: \n][^: \n]:?[ \t]+)([A-Za-z]:\\\\|\\./|\\.\\\\)")
+    set(CMAKE_CL_SHOWINCLUDES_PREFIX "${CMAKE_MATCH_2}" CACHE STRING "the compiler's /showIncludes prefix" FORCE)
+    set(CMAKE_CL_SHOWINCLUDES_PREFIX "${CMAKE_MATCH_2}")
+  endif()
+endif()
+
 # Our engine. The game code is our translator's (tools/xlat: the original source assembled as the real assembler laid
 # it out, then translated to C) on the engine's own machine (src/machine, src/core_machine.cpp); docs/TRANSLATOR.md.
 

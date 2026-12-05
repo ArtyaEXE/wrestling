@@ -97,6 +97,7 @@ def audit(folder, out, check_only=False, count_remaining=False, static_only=Fals
     if graph_path is not None:
         graph = call_graph(report)
         del report['call_graph_sources']
+        del report['move_wake_facts']
         graph_path.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(graph, ensure_ascii=False, separators=(',', ':')).encode('utf8')
         tmp = graph_path.with_suffix(graph_path.suffix + '.tmp')

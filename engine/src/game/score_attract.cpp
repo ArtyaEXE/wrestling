@@ -173,9 +173,10 @@ bool resume_score_button_wait(gsp_t *c, uint32_t parent)
         if (i + 1 < show.pages.size()) open_page(c, static_cast<Table>(i + 1));
         else {
             native::hit(ended);
-            c->pc = rd_long(c, c->r[A12]);
-            c->r[A12] += 32;
             c->r[A7] = show.module;
+            if (gsp_nmodules) c->pc = restore_process_word(c);
+            else if (end_nested_screen(c, {NestedScreenExit::score_attract})) resume_attract_after_scores(c);
+            else invalid_presentation(c);
         }
         return true;
     }

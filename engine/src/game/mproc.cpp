@@ -801,7 +801,7 @@ int finish_task_walk_carryover(gsp_t *c, int result, const WalkCarryover &walk)
 namespace {
 native::Probe presentation_restored("presentation: restored task from snapshot");
 native::Probe nested_screen_restored("nested screen: restored return from snapshot");
-std::array<uint32_t, 4> nested_returns;
+std::array<uint32_t, 5> nested_returns;
 
 bool presentation_fits(uint32_t owner, uint32_t stack, unsigned words)
 {
@@ -815,7 +815,8 @@ void bind_nested_screen_returns(const Symbols &s)
     nested_returns = {s("STORIES::#mug_done.after_print_story"),
                       s("SPECIAL::CREATE_TEXT_LINE.after_generic_display"),
                       s("SELECT::do_game_over.after_generic_display"),
-                      s("ATTRACT::octopus_page.after_generic_display")};
+                      s("ATTRACT::octopus_page.after_generic_display"),
+                      s("ATTRACT::#no_bleedin_announcer.after_show_hstd")};
 }
 
 uint32_t legacy_nested_screen_return(NestedScreenExit exit)

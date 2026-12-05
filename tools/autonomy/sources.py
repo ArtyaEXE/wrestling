@@ -109,6 +109,7 @@ def analyze(build, env, report, collect_graph=False):
     edges = defaultdict(set)
     concrete_calls = defaultdict(set)
     definitions, call_sites = set(), set()
+    move_wake_facts = set()
     with ThreadPoolExecutor(max_workers=6) as pool:
         for row,proc,shim in pool.map(parse,selected):
             obj = Path(row['output']).name
@@ -126,6 +127,11 @@ def analyze(build, env, report, collect_graph=False):
                 if kind == 'function-definition':
                     if collect_graph and key:
                         definitions.add((key, owner, f'{path}:{ln}:{col}'))
+                    continue
+                if kind in ('move-wake-request', 'move-wake-binding'):
+                    if collect_graph and key:
+                        index, storage = detail.split('|', 1)
+                        move_wake_facts.add((kind, key, f'{path}:{ln}:{col}', int(index), storage, target))
                     continue
                 if kind=='include':
                     if path.startswith('build/'): generated.add(path)
@@ -223,4 +229,5 @@ def analyze(build, env, report, collect_graph=False):
                                                  evidence=s['expression_line']))
     if collect_graph:
         report['call_graph_sources'] = (sorted(definitions), sorted(call_sites))
+        report['move_wake_facts'] = sorted(move_wake_facts)
     return edges

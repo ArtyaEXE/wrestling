@@ -19,8 +19,58 @@ OPEN_CALLS = {'indirect-call', 'return-indirect-call', 'registry-indirect-call',
 EVIDENCE = {
     'call': 'прямой вызов', 'indirect': 'возможный обработчик', 'register': 'регистрация',
     'dispatch': 'возможный переход', 'candidate': 'возможная цель', 'wake': 'после ожидания',
+    'move-wake': 'после ожидания по регистрации', 'wake-set': 'обработчик зависит от приёма',
     'resume': 'продолжение', 'write': 'записывает', 'read': 'читает',
 }
+
+
+def bind_move_wakes(report, open_sites, node, link):
+    """Match the typed MoveSequence array index within each ThreeEdgeInput instance."""
+    def instance(usr):
+        scope = usr.rpartition('@F@')[0]
+        return scope if '@S@ThreeEdgeInput>' in scope else ''
+
+    bindings = defaultdict(set)
+    requests = defaultdict(set)
+    for kind, owner, location, index, storage, target in report.get('move_wake_facts', ()):
+        if kind == 'move-wake-binding' and instance(owner) and storage:
+            bindings[instance(owner), index].add((storage, target, location))
+        elif kind == 'move-wake-request':
+            requests[owner, location].add((index, storage))
+    _, calls = report['call_graph_sources']
+    instances = {instance(target) for _, _, target, name, _ in calls if name == 'bind'} - {''}
+    complete_index = all(unit['ast_ok'] for unit in report['units'])
+    matched = []
+    for (owner, location), slots in sorted(requests.items()):
+        open_site = (owner, location, 'deferred-target')
+        if open_site not in open_sites or len(slots) != 1:
+            continue
+        (index, storage), = slots
+        concrete = instance(owner)
+        scopes = {concrete} if concrete else instances
+        if not scopes or bool(concrete) != bool(storage) or (not concrete and not complete_index):
+            continue
+        candidates = [bindings[scope, index] for scope in sorted(scopes)]
+        if any(len(rows) != 1 or not next(iter(rows))[1] for rows in candidates):
+            continue
+        targets = sorted({(target, loc) for rows in candidates for bound, target, loc in rows
+                          if not concrete or storage == bound})
+        if not targets:
+            continue
+        if concrete:
+            link(owner, targets[0][0], 'move-wake', location)
+            open_sites.remove(open_site)
+        else:
+            # Each shared method refers to its receiver. The caller may choose
+            # which move object to use, so these registrations are candidates.
+            hub = f'targets:move-wake:{index}'
+            node(hub, f'MoveSequence::wakes[{index}]')
+            link(owner, hub, 'wake-set', location)
+            for target, registration in targets:
+                link(hub, target, 'candidate', registration)
+        matched.append(dict(owner=owner, location=location, index=index, targets=targets,
+                            status='matched-registration' if concrete else 'candidates'))
+    return matched
 
 
 def call_graph(report):
@@ -84,6 +134,7 @@ def call_graph(report):
                 node(target, target)
                 link(hub, target, 'candidate', '')
 
+    move_wakes = bind_move_wakes(report, open_sites, node, link)
     routes = {}
     try:
         routes['score'] = score_route(nodes, link, node)
@@ -97,12 +148,12 @@ def call_graph(report):
     return dict(schema=1, revision=report['revision'], player_sha256=report['binaries']['wwf_game'],
                 reference_sha256=report['binaries'].get('wwf_engine'),
                 source_scope=report['scope'], linked_units=len(report['units']), nodes=nodes, edges=sorted(edges),
-                open_sites=sorted(open_sites), review_errors=review_errors, routes=routes,
+                open_sites=sorted(open_sites), review_errors=review_errors, routes=routes, move_wakes=move_wakes,
                 gaps=report['gaps'], runtime_evidence=report['runtime_evidence'])
 
 
 def score_route(nodes, link, node, root=ROOT):
-    """Verified source anchors for the first attract return, including the saved word."""
+    """Show how the first attract stage returns on this revision."""
     attract = 'engine/src/game/attract_screens.cpp'
     score = 'engine/src/game/score_attract.cpp'
     button = 'engine/src/machine/player_button_wait.cpp'
@@ -122,49 +173,66 @@ def score_route(nodes, link, node, root=ROOT):
             raise ValueError(f'Перепроверить путь рекордов. Неоднозначный обработчик {path} {name}')
         return matches[0]
 
-    enter = locate(attract, 'if (i == 0) return start_score_attract(c);')
-    writer = locate(attract, 'push_process_return(c, at(back));')
-    locate(attract, 'jsrp(c, a.screens[i], kBack[i]);')
-    locate(attract, '"ATTRACT::#no_bleedin_announcer.after_show_hstd",')
-    registration = locate(attract, '{kBack[0], loop_next<0>}')
+    typed = any(entry['name'] == 'resume_attract_after_scores' for entry in nodes.values())
+    if typed:
+        enter = locate(attract, 'return start_score_attract(c);')
+        writer = locate(attract, 'begin_nested_screen(c, NestedScreenExit::score_attract)')
+        read = locate(score, 'end_nested_screen(c, {NestedScreenExit::score_attract})')
+        destination = locate(attract, 'return loop_next<0>(c);')
+        locate(score, 'if (gsp_nmodules) c->pc = restore_process_word(c);')
+        write_return = find(attract, 'loop_step')
+        slot = 'state:score-attract-continuation'
+        node(slot, 'Завершение рекордов в состоянии задачи C++', writer)
+        saved = 'В состоянии задачи C++ сохраняется этап выхода из рекордов.'
+        consumed = 'Последняя страница завершает этап рекордов и передаёт управление заставке напрямую.'
+        summary = 'Игровая сборка определяет следующий экран по состоянию задачи C++. Старое слово восстанавливается для совместимых снимков.'
+    else:
+        enter = locate(attract, 'if (i == 0) return start_score_attract(c);')
+        writer = locate(attract, 'push_process_return(c, at(back));')
+        locate(attract, 'jsrp(c, a.screens[i], kBack[i]);')
+        destination = locate(attract, '{kBack[0], loop_next<0>}')
+        read = locate(score, 'c->pc = rd_long(c, c->r[A12]);')
+        write_return = find(attract, 'jsrp')
+        slot = 'state:score-attract-return'
+        node(slot, 'Адрес следующей сцены после рекордов', writer)
+        saved = 'При запуске сохраняется адрес следующей сцены.'
+        consumed = 'Последняя страница читает сохранённый адрес из старого стека.'
+        summary = 'Вход и выход из рекордов связаны сохранённым адресом в старом стеке.'
     locate(attract, 'if (i == 1 && try_start_dcs_logo')
     locate(score, 'gsp_native_register_entry(show.entry, begin, "show_hstd")')
     page_wait = locate(score, 'return start_attract_button_wait(c, page(table).after_input')
     locate(score, 'if (i + 1 < show.pages.size()) open_page')
-    read = locate(score, 'c->pc = rd_long(c, c->r[A12]);')
     wake = locate(button, 'sleep_task(c, wait.sleeper, 1, wait.wake, locals);')
     locate(button, 'gsp_native_register_entry(wait.wake, check_button,')
     finish = locate(button, 'resume_score_button_wait(c, parent)')
     save_wait = locate(button, 'push_process_return(c, parent);')
     read_wait = locate(button, 'const auto parent = rd_long(c, c->r[A12]);')
 
-    write_return = find(attract, 'jsrp')
     delay = find(button, 'delay')
     check_button = find(button, 'check_button')
     score_exit = find(score, 'resume_score_button_wait')
-    next_scene = find(attract, 'loop_next', '<#Vi0>')
     wait_entry = find(button, 'start_attract_button_wait')
     wait_finish = find(button, 'finish')
-    slot = 'state:score-attract-return'
-    node(slot, 'Адрес следующей сцены после рекордов', writer)
     link(write_return, slot, 'write', writer)
     link(slot, score_exit, 'read', read)
     link(delay, check_button, 'wake', wake)
-    link(score_exit, next_scene, 'resume', registration)
+    if not typed:
+        link(score_exit, find(attract, 'loop_next', '<#Vi0>'), 'resume', destination)
     wait_slot = 'state:button-wait-return'
     node(wait_slot, 'Адрес обработчика после ожидания кнопки', save_wait)
     link(wait_entry, wait_slot, 'write', save_wait)
     link(wait_slot, wait_finish, 'read', read_wait)
-    return dict(name='Заставка → рекорды → логотип DCS', wake=wake, probes=[
-        'score display: return to attract', 'DCS logo: prepare rotating groups',
-    ], steps=[
+    probes = ['score display: return to attract', 'DCS logo: prepare rotating groups']
+    if typed:
+        probes.append('score display: typed attract return')
+    return dict(name='Заставка → рекорды → логотип DCS', wake=wake, probes=probes, summary=summary, steps=[
         ('Цикл заставки запускает таблицу рекордов.', enter),
-        ('При запуске сохраняется адрес следующей сцены.', writer),
+        (saved, writer),
         ('Таблица ждёт кнопку или тайм-аут.', page_wait),
         ('Планировщик будит обработчик кнопки.', wake),
         ('Обработчик передаёт управление таблице.', finish),
-        ('Последняя страница читает сохранённый адрес из старого стека.', read),
-        ('По адресу запускается следующий шаг заставки, логотип DCS.', registration),
+        (consumed, read),
+        ('Следующий шаг заставки запускает логотип DCS.', destination),
     ])
 
 
@@ -242,7 +310,7 @@ def example(graph, route, verified_frames=0):
     for index, (step, location) in enumerate(route['steps'], 1):
         yield f'{index}. {step} {source_link(location)}'
     yield ''
-    yield '**Общий пакет.** Передача адреса на входе, хранение его во время ожидания и возврат с последней страницы.'
+    yield route.get('summary', 'Вход и выход из рекордов связаны сохранённым адресом в старом стеке.')
     if verified_frames:
         yield ''
         yield (f'**Проверено в игре.** Совпали все {verified_frames:,} кадров с эталоном. '
@@ -255,7 +323,7 @@ def main():
     parser.add_argument('graph', type=Path, help='compressed JSON generated by audit.py --call-graph')
     select = parser.add_mutually_exclusive_group()
     select.add_argument('--function', help='function name or exact Clang USR')
-    select.add_argument('--site', help='project-relative file:line of a machine access')
+    select.add_argument('--site', help='project-relative file:line of a machine access or scheduled wake')
     select.add_argument('--example', choices=['score'])
     parser.add_argument('--verify-score', type=Path, help='compare the score route in the matching build directory')
     parser.add_argument('--depth', type=int, default=2)
@@ -279,8 +347,12 @@ def main():
             parser.error(str(error))
         lines = list(example(graph, route, frames))
     elif args.function or args.site:
+        wake_owners = {entry['owner'] for entry in graph.get('move_wakes', ())
+                       if entry['location'].rsplit(':', 1)[0] == args.site}
+        wake_owners.update(caller for caller, location, family in graph['open_sites']
+                           if family == 'deferred-target' and location.rsplit(':', 1)[0] == args.site)
         roots = sorted(key for key, entry in graph['nodes'].items()
-                       if (args.function and args.function in (key, entry['name'])) or
+                       if key in wake_owners or (args.function and args.function in (key, entry['name'])) or
                        (args.site and any(site[0].rsplit(':', 1)[0] == args.site
                                           for site in entry.get('machine_sites', ()))))
         if not roots:
@@ -302,9 +374,12 @@ def main():
         kinds = defaultdict(int)
         for _, _, kind, _ in graph['edges']:
             kinds[kind] += 1
+        wakes = graph.get('move_wakes', ())
+        shared = sum(wake['status'] == 'candidates' for wake in wakes)
         lines = [f'Сборка {graph["revision"][:8]} · {graph["linked_units"]} единиц трансляции',
                  f'Узлов: {len(graph["nodes"])} · связей: {len(graph["edges"])}.',
                  f'Прямых вызовов: {kinds["call"]} · проверенных связей ожидания и возврата: {kinds["wake"]+kinds["resume"]}.',
+                 f'MoveSequence: {len(wakes) - shared} сопоставлений по регистрации, {shared} общих мест с кандидатами.',
                  f'Мест с неуточнённой связью: {len(graph["open_sites"])}.']
         lines.extend(graph['review_errors'])
     if args.out:

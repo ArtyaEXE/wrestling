@@ -99,7 +99,7 @@ for label, operands in {
 # reopens its proof until checked. The slot sequence is re-read from the linked
 # assembly each time, and legacy fallbacks remain visible in the C++ AST.
 REVIEWED_SOURCES = {
-    'game/attract_screens.cpp': '53fbcc5802ea4c85cc22a58e0455aea04b27e311d9a5d308c31401da799badbe',
+    'game/attract_screens.cpp': '450e83afc1b6b543da0363a2597ff460f6d2131db9f6d67906c16ec0bd5043cd',
     'game/dirq.cpp': 'da83bd243045b24a58d8190a172d0fd8faf4adf84e6214a0d9863fd8f90fb30c',
     'game/display.cpp': '3cb7d64bf314b3119ec3fb649845333eac1f9e249004178015cbfdcd3f37166f',
     'game/lockup.cpp': 'b3b671e3c3302ea950ab5ec28d61ce9bb24b4a6526900c983f3a78b19e7388f3',

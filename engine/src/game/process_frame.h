@@ -55,7 +55,7 @@ struct PanelTransition {
 
 uint32_t legacy_panel_return(PanelExit exit);
 
-enum class NestedScreenExit { story_pages, credits_backdrop, game_over_backdrop, hidden_backdrop };
+enum class NestedScreenExit { story_pages, credits_backdrop, game_over_backdrop, hidden_backdrop, score_attract };
 struct NestedScreenContinuation {
     NestedScreenExit exit;
     uint32_t stack;

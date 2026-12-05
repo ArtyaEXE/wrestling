@@ -151,6 +151,46 @@ int registration_argument(CXCursor call)
     return -1;
 }
 
+string move_wake_slot(CXCursor expression)
+{
+    expression = unwrap(expression);
+    if (expression.kind != CXCursor_ArraySubscriptExpr) return {};
+    const auto parts = children(expression);
+    if (parts.size() != 2) return {};
+    const auto array = unwrap(parts[0]);
+    const auto field = clang_getCursorReferenced(array);
+    if (id(field) != "c:@N@wwf@N@game@S@MoveSequence@FI@wakes") return {};
+    const auto receiver = children(array);
+    string object;
+    if (!receiver.empty() && unwrap(receiver.front()).kind != CXCursor_CXXThisExpr) {
+        auto sequence = unwrap(receiver.front());
+        const auto alias = clang_getCursorReferenced(sequence);
+        if (sequence.kind == CXCursor_DeclRefExpr && alias.kind == CXCursor_VarDecl &&
+            clang_getCursorType(alias).kind == CXType_LValueReference)
+            sequence = unwrap(clang_Cursor_getVarDeclInitializer(alias));
+        const auto member = clang_getCursorReferenced(sequence);
+        const auto base = children(sequence);
+        if (sequence.kind != CXCursor_MemberRefExpr || name(member) != "sequence" || base.size() != 1) return {};
+        auto owner = unwrap(base.front());
+        if (owner.kind == CXCursor_DeclRefExpr && clang_Cursor_isNull(clang_getCursorReferenced(owner))) {
+            const auto substituted = children(owner);
+            if (substituted.size() != 1) return {};
+            owner = unwrap(substituted.front());
+        }
+        const auto variable = clang_getCursorReferenced(owner);
+        if (owner.kind != CXCursor_DeclRefExpr || variable.kind != CXCursor_VarDecl ||
+            !clang_Cursor_hasVarDeclGlobalStorage(variable)) return {};
+        object = id(variable);
+        if (object.empty()) return {};
+    }
+    const auto value = clang_Cursor_Evaluate(parts[1]);
+    if (!value) return {};
+    const auto index = clang_EvalResult_getKind(value) == CXEval_Int ? clang_EvalResult_getAsInt(value) : -1;
+    clang_EvalResult_dispose(value);
+    if (index < 0 || index >= clang_getArraySize(clang_getCanonicalType(clang_getCursorType(field)))) return {};
+    return std::to_string(index) + '|' + object;
+}
+
 bool function_pointer(CXType type)
 {
     if (type.kind != CXType_Pointer) return false;
@@ -1053,6 +1093,10 @@ struct Scan {
             if (direct) {
                 emit("call", name(ref), id(ref));
                 if (index_call) emit("concrete-template-call", name(ref), id(ref));
+                if (!template_pattern && id(ref).rfind("c:@N@wwf@N@game@F@sleep#", 0) == 0) {
+                    const auto slot = move_wake_slot(clang_Cursor_getArgument(c, 3));
+                    if (!slot.empty()) emit("move-wake-request", slot);
+                }
             } else if (template_pattern) {
                 emit("template-call-pattern", name(ref), id(ref));
                 has_dependent_calls = true;
@@ -1086,8 +1130,12 @@ struct Scan {
                 CallbackTargets targets;
                 const auto type = clang_getCanonicalType(clang_getCursorType(callback));
                 const bool complete = callbacks.resolve(callback, targets, type);
+                const auto wake = !template_pattern && id(ref) == "c:@F@gsp_native_register_entry"
+                    ? move_wake_slot(clang_Cursor_getArgument(c, 0)) : string{};
+                if (!wake.empty() && (!complete || targets.size() != 1)) emit("move-wake-binding", wake);
                 for (const auto &[target, function] : targets) {
                     emit("registered-callback", function.name, target);
+                    if (!wake.empty()) emit("move-wake-binding", wake, target);
                     if (!clang_Cursor_isNull(function.lambda)) walk_lambda_body(function.lambda, target);
                     walk_specialization(function.function);
                 }

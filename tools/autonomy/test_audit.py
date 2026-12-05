@@ -324,6 +324,36 @@ def check_call_graph():
     assert 'возможн' not in outgoing
 
 
+def check_move_wake_graph():
+    first = 'c:test@S@ThreeEdgeInput>#first@F@'
+    other = 'c:test@S@ThreeEdgeInput>#other@F@'
+    shared = 'c:@S@MoveSequence@F@restart'
+    sites = [('test.cpp:2:4', shared, ''), ('test.cpp:5:4', first + 'input', 'first'),
+             ('test.cpp:5:4', other + 'input', 'other')]
+    definitions = [(name, name, 'test.cpp:6:3') for name in ('wake1', 'wake2')]
+    report = dict(call_graph_sources=(definitions, [
+        ('register', 'register', scope + 'bind', 'bind', 'test.cpp:1:3') for scope in (first, other)
+    ] + [(owner, 'input', 'sleep', 'sleep', location) for location, owner, _ in sites]),
+        revision='test', scope='test', binaries={'wwf_game': 'test'}, units=[dict(ast_ok=True)],
+        gaps=[], runtime_evidence=False, sites=[], move_wake_facts=[
+            ('move-wake-request', owner, location, 0, storage, '') for location, owner, storage in sites
+        ] + [('move-wake-binding', first + 'bind', 'test.cpp:3:2', 0, 'first', 'wake1'),
+             ('move-wake-binding', other + 'bind', 'test.cpp:3:2', 0, 'other', 'wake2')])
+    graph = call_graph(report)
+    assert len(graph['move_wakes']) == 3 and graph['open_sites'] == [(shared, 'test.cpp:2:4', 'deferred-target')]
+    assert (first + 'input', 'wake1', 'move-wake', 'test.cpp:5:4') in graph['edges']
+    assert (first + 'input', 'wake2', 'move-wake', 'test.cpp:5:4') not in graph['edges']
+    assert (shared, 'targets:move-wake:0', 'wake-set', 'test.cpp:2:4') in graph['edges']
+    report['move_wake_facts'].append(('move-wake-binding', other + 'bind', 'test.cpp:3:2', 0, 'other', ''))
+    graph = call_graph(report)
+    assert len(graph['move_wakes']) == 1
+    assert (other + 'input', 'test.cpp:5:4', 'deferred-target') in graph['open_sites']
+    assert (shared, 'test.cpp:2:4', 'deferred-target') in graph['open_sites']
+    report['move_wake_facts'][-2:] = [('move-wake-binding', other + 'bind', 'test.cpp:3:2', 0, 'first', 'wake2')]
+    graph = call_graph(report)
+    assert (other + 'input', 'test.cpp:5:4', 'deferred-target') in graph['open_sites']
+
+
 def check_return_paths():
     provider = dict(family='returned-callback', usr='provider', callee_usr='effect', status='possible')
     partial = [dict(provider, usr='partial'),
@@ -452,6 +482,7 @@ def tests(build, env, report):
     check_ast(build, env)
     check_registration_paths()
     check_call_graph()
+    check_move_wake_graph()
     check_return_paths()
     check_storage_paths()
     check_table_routes()

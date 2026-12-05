@@ -115,20 +115,25 @@ uint32_t active_waiter(screen_bench::Process &run, uint32_t parent)
     return 0;
 }
 
-bool check_scene(bool reference, bool reverse, bool match)
+struct WaitRoute {
+    const char *name, *continuation;
+    unsigned timeout_frame = 8;
+    bool match = false;
+};
+
+bool check_scene(bool reference, bool reverse, const WaitRoute &route)
 {
     screen_bench::Process run;
     if (!run.init(!reference, true)) return false;
-    const auto continuation = run.sym(match ? "LIFEBAR::__blk375#skip_do_rounds.after_wait_on_butn" :
-                                              "ATTRACT::JUST_WAIT_I.after_wait_on_butn");
-    const auto stem = std::string(match ? "button_wait_match" : "button_wait_scores");
+    const auto continuation = run.sym(route.continuation);
+    const auto stem = std::string("button_wait_") + route.name;
     const auto original_state = stem + "_original.state", player_state = stem + "_player.state";
     if (!reverse) {
         unsigned frame = 0;
-        for (; frame < 2500 && !active_waiter(run, continuation); ++frame) {
+        for (; frame < 4500 && !active_waiter(run, continuation); ++frame) {
             ArcadeInput input{};
-            if (match && frame >= 300 && frame < 305) input.player[0] = BTN_START;
-            if (match) for (unsigned press : {720u, 870u, 1150u})
+            if (route.match && frame >= 300 && frame < 305) input.player[0] = BTN_START;
+            if (route.match) for (unsigned press : {720u, 870u, 1150u})
                 if (frame >= press && frame < press + 5) input.player[0] = BTN_PUNCH;
             if (!run.core.step(input)) return false;
         }
@@ -159,7 +164,7 @@ bool check_scene(bool reference, bool reverse, bool match)
                 return false;
             }
         }
-        if (!exit_frame || (press ? exit_frame >= 8 : exit_frame != 8)) {
+        if (!exit_frame || (press ? exit_frame >= 8 : exit_frame != route.timeout_frame)) {
             std::fprintf(stderr, "%s press=%d exited on frame %u\n", stem.c_str(), press, exit_frame);
             return false;
         }
@@ -292,14 +297,18 @@ bool check_intro(const IntroRoute &route, bool reference, bool reverse)
 bool check_standalone_button_wait(bool reference, bool reverse)
 {
     if (!reverse && !check_ticks(reference)) return false;
-    for (bool match : {false, true}) {
-        if (!check_scene(reference, reverse, match)) {
+    const WaitRoute routes[] = {{"scores", "ATTRACT::JUST_WAIT_I.after_wait_on_butn"},
+        {"scores_final", "ATTRACT::JUST_WAIT.after_wait_on_butn.4", 10},
+        {"match", "LIFEBAR::__blk375#skip_do_rounds.after_wait_on_butn", 8, true}};
+    for (auto &route : routes) {
+        if (!check_scene(reference, reverse, route)) {
             std::fprintf(stderr, "button wait snapshot failed in %s (%s)\n",
-                         match ? "match" : "scores", reference ? "reference" : "standalone");
+                         route.name, reference ? "reference" : "standalone");
             return false;
         }
     }
-    if (reference && reverse) std::puts("Both builds resumed the score and match waits through presses and timeouts");
+    if (reference && reverse)
+        std::puts("Both builds resumed the first and final score waits and the match wait through presses and timeouts");
     const IntroRoute intros[] = {{"round_one", false, 1, 0, 0}, {"round_four", false, 4, 26, 0},
         {"match_nine", true, 9, 0, 0}, {"match_101", true, 101, 38, 0}, {"match_110", true, 110, 38, 0, true},
         {"match_999_world", true, 1000, 0, 1, true}};

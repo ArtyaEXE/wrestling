@@ -62,6 +62,7 @@ native::Probe loop_pass("attract_mode: a pass"), loop_long("attract_mode: the lo
     gameplay("show_gameplay"), gameplay_8("show_gameplay: wrestler 7 is Lex"), sounds_off("TURN_SOUNDS_OFF_IF_NEED: off"),
     copyright("show_copyright"), gen_tips("print_gen_tips"), sports("show_sports_logo"), title("show_title"),
     title2("show_title2"), lava("#cycle_lava: a palette swapped");
+native::Probe score_return("score display: typed attract return");
 
 int jsrp(gsp_t *c, uint32_t target, const char *back)
 {
@@ -201,10 +202,13 @@ const char *const kTargets[] = {"show_hstd", "DCS_LOGO", "show_sports_logo", "sh
 
 int loop_step(gsp_t *c, unsigned i)
 {
+    if (i == 0) {
+        if (!begin_nested_screen(c, NestedScreenExit::score_attract)) return 1;
+        c->pc = a.screens[0];
+        return start_score_attract(c);
+    }
     if (i == 1 && try_start_dcs_logo(c, at(kBack[1]))) return 1;
-    jsrp(c, a.screens[i], kBack[i]);
-    if (i == 0) return start_score_attract(c);
-    return 1;
+    return jsrp(c, a.screens[i], kBack[i]);
 }
 template <unsigned I>
 int loop_next(gsp_t *c)
@@ -900,6 +904,12 @@ int enter_attract_mode(gsp_t *c)
 }
 
 int finish_gameplay_panels(gsp_t *c) { return gameplay_closed(c); }
+
+int resume_attract_after_scores(gsp_t *c)
+{
+    native::hit(score_return);
+    return loop_next<0>(c);
+}
 
 bool resume_attract_after_dcs_logo(gsp_t *c, uint32_t parent)
 {

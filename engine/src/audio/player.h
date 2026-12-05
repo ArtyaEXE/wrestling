@@ -82,6 +82,8 @@ private:
     const Wave *wave(int file);
     void start(int ch, const Entry &e);
     void stop(unsigned mask);
+    void reset(bool held);
+    void receive_byte(uint8_t byte);
     bool awaiting_boot_byte() const;
 
     std::string dir_;

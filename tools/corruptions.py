@@ -1280,12 +1280,15 @@ CORR = {
          '        r[SP] -= saved_bits;\n        set_result_flags(c, id);',
          '        r[SP] -= saved_bits;\n        wr_long(c, r[SP] + 32, a0);\n        set_result_flags(c, id);'),
     ],
-    'engine/src/machine/machine.cpp': [
-        ('direct sound ignores saved high byte', 'if (snd_have_high) {\n        accept_sound_byte',
-         'if (false) {\n        accept_sound_byte'),
+    'engine/src/audio/sound_port.h': [
+        ('direct sound ignores saved high byte', 'if (have_high || boot_pending) {', 'if (boot_pending) {'),
+        ('quiet reset drops boot report', 'replies[reply_count++] = 0x79;', 'replies[reply_count++] = 0x78;'),
+        ('quiet reset skips reply read', 'read_reply();\n        write_byte(byte);', 'write_byte(byte);'),
     ],
     'engine/src/audio/player.cpp': [
         ('mixer word skips boot byte', '&& !have_high_ && !awaiting_boot_byte()', '&& !have_high_'),
+        ('mixer quiet reset drops pulse', 'case SoundEvent::boot_pulse: receive_byte(static_cast<uint8_t>(event.value)); break;',
+         'case SoundEvent::boot_pulse: break;'),
     ],
     'engine/src/game/sound_tick.cpp': [
         ('sound tick announcer countdown', 'count_down(c, duration, announcer);', 'if (duration != audio.announcers[1]) count_down(c, duration, announcer);', 'snd_update: an announcer counts down'),

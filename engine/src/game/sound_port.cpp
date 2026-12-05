@@ -6,10 +6,11 @@
 
 namespace wwf::game {
 namespace {
-struct { uint32_t muted, output, status, first_channel, channels_end; } port;
+struct { uint32_t muted, output, status, reset, first_channel, channels_end; } port;
 native::Probe suppressed("SNDSND: sounds off"), negative("SNDSND: negative call"),
               busy("poll_sirq: board busy"), timeout("poll_sirq: timeout"),
-              direct_word("SNDSND: direct command word");
+              direct_word("SNDSND: direct command word"), direct_reset("QSNDRST: direct reset"),
+              direct_pulse("QSNDRST: direct boot pulse");
 
 bool send_direct(gsp_t *c, uint32_t command)
 {
@@ -23,7 +24,36 @@ bool send_direct(gsp_t *c, uint32_t command)
     set_result_flags(c, 0xffffff80u);
     return true;
 }
+}
 
+void reset_sound_output(gsp_t *c)
+{
+    const auto control = gsp_ld(c, port.reset, 1);
+    c->r[A1] = control;
+    set_result_flags(c, control);
+    if (c->fs[0] == 16 && machine::machine_of(c)->try_reset_sound(control)) {
+        native::hit(direct_reset);
+        return;
+    }
+    gsp_st(c, control, 0, eq::sys::SNDRSTBIT | 32);
+    const auto release = gsp_ld(c, port.reset, 1);
+    c->r[A1] = release;
+    set_result_flags(c, release);
+    gsp_st(c, release, 0, 32);
+}
+
+void pulse_sound_output(gsp_t *c, uint8_t byte)
+{
+    const auto output = gsp_ld(c, port.output, 1);
+    set_result_flags(c, output);
+    if (machine::machine_of(c)->try_send_boot_pulse(output, byte)) {
+        native::hit(direct_pulse);
+    } else {
+        gsp_wr(c, output, 8, byte);
+    }
+}
+
+namespace {
 void wait_for_sound_board(gsp_t *c)
 {
     for (uint32_t remaining = 130; remaining; --remaining) {
@@ -95,7 +125,7 @@ bool silence_demo_sound(gsp_t *c)
 
 void bind_sound_port(const Symbols &s)
 {
-    port={s("SOUNDSUP"),s("_sound_addr"),s("_soundirq_addr"),s("chan1ram"),s("chan4scp")+32};
+    port={s("SOUNDSUP"),s("_sound_addr"),s("_soundirq_addr"),s("_coin_counter_addr"),s("chan1ram"),s("chan4scp")+32};
 }
 
 bool register_sound_port(const SymbolLookup &sym,std::string &error)

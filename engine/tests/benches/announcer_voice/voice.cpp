@@ -61,8 +61,8 @@ int check_voice()
             }
         }
         if (!machine_comparison::same(a, b) || buses[0].events != buses[1].events ||
-            a.snd_count != b.snd_count || a.snd_high != b.snd_high || a.snd_have_high != b.snd_have_high ||
-            !std::equal(std::begin(a.snd_queue), std::end(a.snd_queue), std::begin(b.snd_queue))) {
+            a.sound.reply_count != b.sound.reply_count || a.sound.high != b.sound.high || a.sound.have_high != b.sound.have_high ||
+            !std::equal(std::begin(a.sound.replies), std::end(a.sound.replies), std::begin(b.sound.replies))) {
             std::fprintf(stderr, "announcer play %d id %08x variant %u track %u ST %08x/%08x writes %zu/%zu\n",
                          int(play), id, variant, track, gsp_get_st(&a.cpu), gsp_get_st(&b.cpu),
                          buses[0].events.size(), buses[1].events.size());

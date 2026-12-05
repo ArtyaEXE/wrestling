@@ -262,11 +262,6 @@ void sound_byte(void *user, int value)
     record_sound(user, {audio::SoundEvent::port_byte, value});
 }
 
-void sound_word(void *user, uint16_t command)
-{
-    record_sound(user, {audio::SoundEvent::command_word, command});
-}
-
 std::vector<int> sound_port_bytes(const std::vector<audio::SoundEvent> &events)
 {
     std::vector<int> bytes;
@@ -684,7 +679,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     m.user = &impl;
     m.dma_draw = draw_dma;
     m.sound_byte = sound_byte;
-    m.sound_word = sound_word;
+    m.sound_event = record_sound;
     m.vram_read = vram_read;
     game::set_dma_draw(cfg.natives ? draw_dma : nullptr, &impl);
     impl.natives = cfg.natives;

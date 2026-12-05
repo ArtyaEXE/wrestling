@@ -218,16 +218,10 @@ uint16_t Machine::read16(uint32_t a)
             return free_play ? static_cast<uint16_t>(d & ~0x7000u) : d;
         }
         if (a == io.soundirq)  // bit 12: PIC data (0 = there); bit 11: sound board ready; bit 10: 0 = a reply waits
-            return static_cast<uint16_t>((pic_bit12 ? 1u << 12 : 0) | (1u << 11) | (snd_count > 0 ? 0 : 1u << 10));
+            return static_cast<uint16_t>((pic_bit12 ? 1u << 12 : 0) | (1u << 11) | (sound.reply_count > 0 ? 0 : 1u << 10));
         return 0xFFFF;
     }
-    if (a == kSound) {
-        snd_just_reset = 0;
-        if (!snd_count) return 0xFFFF;
-        const uint16_t r = snd_queue[0];
-        std::memmove(snd_queue, snd_queue + 1, static_cast<size_t>(--snd_count) * sizeof snd_queue[0]);
-        return r;
-    }
+    if (a == kSound) return sound.read_reply();
     if (a == kPic) return pic_out;
     if (a == kVmux) return vmux;
     if (a == kSysctrl) return sysctrl;
@@ -235,41 +229,52 @@ uint16_t Machine::read16(uint32_t a)
     return 0xFFFF;
 }
 
-void Machine::acknowledge_sound_command(uint16_t command)
+void Machine::reset_sound_line(bool held, bool direct)
 {
-    if (command == 999 && snd_count < 8) // Sound board revision request.
-        snd_queue[snd_count++] = 0x0013;
+    if (held != sound.reset_held) {
+        if (direct) sound_event(user, {held ? audio::SoundEvent::reset_asserted : audio::SoundEvent::reset_released, 0});
+        else if (sound_byte) sound_byte(user, held ? -1 : -2);
+    }
+    sound.reset(held);
 }
 
-void Machine::accept_sound_byte(uint16_t byte)
+void Machine::enable_pic(bool enabled)
 {
-    if (snd_just_reset) {
-        snd_just_reset = 0;
-        snd_count = 0;
-    } else if (!snd_have_high) {
-        snd_high = byte;
-        snd_have_high = 1;
-    } else {
-        snd_have_high = 0;
-        acknowledge_sound_command(static_cast<uint16_t>(snd_high << 8 | byte));
+    if (enabled && !pic_running) {
+        pic_bit12 = 0;
+        pic_last_cmd = -1;
+        pic_index = 0;
     }
+    pic_running = enabled;
+}
+
+bool Machine::try_reset_sound(uint32_t control)
+{
+    const auto &io = kIoMaps[vmux < 5 ? vmux : 0];
+    if (!sound_event || control != io.coinctr || control == io.watchdog) return false;
+    reset_sound_line(true, true);
+    enable_pic(true);
+    reset_sound_line(false, true);
+    return true;
+}
+
+bool Machine::try_send_boot_pulse(uint32_t output, uint8_t byte)
+{
+    if (!sound_event || output != kSound) return false;
+    sound_event(user, {audio::SoundEvent::boot_pulse, byte});
+    sound.write_boot_pulse(byte);
+    return true;
 }
 
 bool Machine::try_send_sound_command(uint32_t output, uint32_t status, uint16_t command)
 {
     const auto &io = kIoMaps[vmux < 5 ? vmux : 0];
-    if (!sound_word || output != kSound || status != io.soundirq ||
-        snd_just_reset || snd_reset_line) return false;
+    if (!sound_event || output != kSound || status != io.soundirq ||
+        sound.boot_pending || sound.reset_held) return false;
 
     // Project the board's final state for legacy status reads and snapshots.
-    if (snd_have_high) {
-        accept_sound_byte(command >> 8);
-        accept_sound_byte(command & 0xff);
-    } else {
-        snd_high = command >> 8;
-        acknowledge_sound_command(command);
-    }
-    sound_word(user, command);
+    sound.write_command(command);
+    sound_event(user, {audio::SoundEvent::command_word, command});
     return true;
 }
 
@@ -310,25 +315,8 @@ void Machine::write16(uint32_t a, uint16_t v)
     if (a >= kIoBase && a < kIoEnd) {
         const IoMap &io = kIoMaps[vmux < 5 ? vmux : 0];
         if (a == io.coinctr && a != io.watchdog) {
-            // bit 4: the sound board's reset. Released, the board boots and reports 0x79 and a ROM check (1 = good),
-            // unless the game writes a byte first (it bypasses the test). Bit 5 starts the PIC.
-            const int reset = (v & 0x10) != 0;
-            if (reset != snd_reset_line && sound_byte) sound_byte(user, reset ? -1 : -2);
-            if (snd_reset_line && !reset) {
-                snd_count = 0;
-                snd_queue[snd_count++] = 0x79;
-                snd_queue[snd_count++] = 0x01;
-                snd_have_high = 0;
-                snd_just_reset = 1;
-            }
-            snd_reset_line = reset;
-            const int run = (v & 0x20) != 0;
-            if (run && !pic_running) {
-                pic_bit12 = 0;
-                pic_last_cmd = -1;
-                pic_index = 0;
-            }
-            pic_running = run;
+            reset_sound_line((v & 0x10) != 0, false);
+            enable_pic((v & 0x20) != 0);
         }
         return;
     }
@@ -350,9 +338,9 @@ void Machine::write16(uint32_t a, uint16_t v)
         return;
     }
     if (a == kSound) {
-        const uint16_t b = v & 0xFF;
+        const auto b = static_cast<uint8_t>(v);
         if (sound_byte) sound_byte(user, b);
-        accept_sound_byte(b);
+        sound.write_byte(b);
         return;
     }
     if (a == kVmux) {
@@ -400,10 +388,10 @@ bool Machine::save_state(const std::string &path, const std::string &extra) cons
     put(fb.data(), fb.size() * 2);
     put(colram.data(), colram.size() * 2);
     put(cmos.data(), cmos.size());
-    const int snd[4] = {snd_have_high, snd_just_reset, snd_reset_line, snd_count};
+    const int snd[4] = {sound.have_high, sound.boot_pending, sound.reset_held, sound.reply_count};
     put(snd, sizeof snd);
-    put(&snd_high, 2);
-    put(snd_queue, sizeof snd_queue);
+    put(&sound.high, 2);
+    put(sound.replies, sizeof sound.replies);
     put(&vcount_base, 4);
     put(extra.data(), extra.size());
     return std::fclose(f) == 0 && ok;
@@ -447,9 +435,9 @@ bool Machine::load_state(const std::string &path, std::string *extra)
     get(cmos.data(), cmos.size());
     int snd[4];
     get(snd, sizeof snd);
-    snd_have_high = snd[0], snd_just_reset = snd[1], snd_reset_line = snd[2], snd_count = snd[3];
-    get(&snd_high, 2);
-    get(snd_queue, sizeof snd_queue);
+    sound.have_high = snd[0], sound.boot_pending = snd[1], sound.reset_held = snd[2], sound.reply_count = snd[3];
+    get(&sound.high, 2);
+    get(sound.replies, sizeof sound.replies);
     get(&vcount_base, 4);
     if (extra) {  // the rest: the caller's
         extra->clear();

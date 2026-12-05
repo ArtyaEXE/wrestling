@@ -289,8 +289,8 @@ int check_allocation()
         }
         if (!machine_comparison::same(a, b) || events[0].writes != events[1].writes ||
             events[0].errors != events[1].errors || a.cmos != b.cmos ||
-            a.snd_count != b.snd_count || a.snd_high != b.snd_high || a.snd_have_high != b.snd_have_high ||
-            !std::equal(std::begin(a.snd_queue), std::end(a.snd_queue), std::begin(b.snd_queue))) {
+            a.sound.reply_count != b.sound.reply_count || a.sound.high != b.sound.high || a.sound.have_high != b.sound.have_high ||
+            !std::equal(std::begin(a.sound.replies), std::end(a.sound.replies), std::begin(b.sound.replies))) {
             std::fprintf(stderr, "%s id %08x mode %u seed %u flags %08x/%08x writes %zu/%zu errors %zu/%zu\n", name,
                          id, mode, seed, gsp_get_st(&a.cpu), gsp_get_st(&b.cpu), events[0].writes.size(),
                          events[1].writes.size(), events[0].errors.size(), events[1].errors.size());

@@ -28,7 +28,7 @@ inline void prepare(wwf::machine::Machine &m)
 {
     using namespace wwf;
     auto &c = m.cpu;
-    m.snd_count = m.snd_have_high = m.snd_high = 0;
+    m.sound.reply_count = m.sound.have_high = m.sound.high = 0;
     game::wr_long(&c, m.symbol("_sound_addr"), eq::sys::SOUND);
     game::wr_long(&c, m.symbol("_soundirq_addr"), eq::sys::SOUNDIRQ);
     game::wr_word(&c, m.symbol("SOUNDSUP"), 0);

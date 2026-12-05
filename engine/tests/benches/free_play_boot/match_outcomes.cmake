@@ -75,7 +75,7 @@ foreach(outcome IN LISTS outcomes)
     if(side STREQUAL "native")
       if(outcome STREQUAL "clock_out")
         foreach(branch "match_timer [(]C[+][+][)]: the digits turn red" "match_timer [(]C[+][+][)]: warning sound"
-                       "set_winner: time out" "SNDSND: direct command word")
+                       "set_winner: time out" "SNDSND: direct command word" "QSNDRST: direct reset" "QSNDRST: direct boot pulse")
           if(NOT log MATCHES "branch ${branch} +[1-9][0-9]*")
             message(FATAL_ERROR "Clock timeout missed the expected branch: ${branch}")
           endif()

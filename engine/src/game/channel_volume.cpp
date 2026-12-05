@@ -10,7 +10,7 @@ struct { uint32_t sleep, wake, suicide; } audio;
 native::Probe volumeSent("SET_LOWER_VOL: a channel volume sent"), fadeStep("FADE_MASTER_VOL: a step"),
               invalid("FADE_MASTER_VOL: the operator's volume out of range (28)");
 
-struct { uint32_t process, done, pulse, volume, resetting, control, output; } reset;
+struct { uint32_t process, quiet, done, pulse, volume, resetting; } reset;
 struct { uint32_t first, second; } theme;
 
 template<unsigned Command>
@@ -23,20 +23,23 @@ int play_theme_part(gsp_t *c)
     return sleep(c, audio.sleep, delay, Command == 14 ? theme.second : theme.first);
 }
 
+int begin_quiet_reset(gsp_t *c)
+{
+    c->r[A14] = 1;
+    gsp_st(c, reset.resetting, 0, 1);
+    reset_sound_output(c);
+    return sleep(c, audio.sleep, 2, reset.pulse);
+}
+
 int start_sound_reset(gsp_t *c)
 {
     push_process_return(c, reset.done);
-    c->r[A14] = 1;
-    wr_word(c, reset.resetting, 1);
-    c->r[A1] = rd_long(c, reset.control);
-    wr_word(c, c->r[A1], eq::sys::SNDRSTBIT | 32);
-    wr_word(c, c->r[A1], 32);
-    return sleep(c, audio.sleep, 2, reset.pulse);
+    return begin_quiet_reset(c);
 }
 
 int pulse_sound_port(gsp_t *c)
 {
-    gsp_wr(c, rd_long(c, reset.output), 8, c->r[A14]);
+    pulse_sound_output(c, static_cast<uint8_t>(c->r[A14]));
     return sleep(c, audio.sleep, 4, reset.volume);
 }
 
@@ -47,7 +50,7 @@ int finish_sound_reset(gsp_t *c)
     if (!apply_master_volume(c, level)) return 1;
     c->r[A14] = 0;
     c->z = 1;
-    wr_word(c, reset.resetting, 0);
+    gsp_st(c, reset.resetting, 0, 0);
     c->pc = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = reset.process;
@@ -131,8 +134,8 @@ bool register_channel_volume(const SymbolLookup &sym, std::string &error)
     audio = {s("PRCSLP"), s("DCSSOUND::NEXT_FADE.wake"), s("SUCIDE")};
     theme = {s("DCSSOUND::__blk226.loop.wake1"), s("DCSSOUND::__blk226.loop.wake2")};
     const auto title = s("wmania_tune"), fade = s("FADE_MASTER_VOL"), lower = s("SET_LOWER_VOL");
-    reset = {s("qsndrst_proc"), s("DCSSOUND::qsndrst_proc.after_qsndrst"), s("DCSSOUND::__here216.wake1"),
-             s("DCSSOUND::__here216.wake2"), s("doing_dcs_reset"), s("_coin_counter_addr"), s("_sound_addr")};
+    reset = {s("qsndrst_proc"), s("QSNDRST"), s("DCSSOUND::qsndrst_proc.after_qsndrst"),
+             s("DCSSOUND::__here216.wake1"), s("DCSSOUND::__here216.wake2"), s("doing_dcs_reset")};
     if (!error.empty()) return false;
     const auto master = s("set_volume");
     if (!gsp_native_register_entry(master, [](gsp_t *c) {
@@ -144,6 +147,7 @@ bool register_channel_volume(const SymbolLookup &sym, std::string &error)
         !gsp_native_register_entry(fade, start_fade, "FADE_MASTER_VOL") ||
         !gsp_native_register_entry(audio.wake, resume_fade, "FADE_MASTER_VOL: next step") ||
         !gsp_native_register_entry(reset.process, start_sound_reset, "qsndrst_proc") ||
+        !gsp_native_register_entry(reset.quiet, begin_quiet_reset, "QSNDRST") ||
         !gsp_native_register_entry(reset.pulse, pulse_sound_port, "QSNDRST pulse") ||
         !gsp_native_register_entry(reset.volume, finish_sound_reset, "QSNDRST volume") ||
         !gsp_native_register_entry(reset.done, [](gsp_t *c) { return die(c, audio.suicide); }, "qsndrst_proc done")) {

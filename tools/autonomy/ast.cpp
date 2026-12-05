@@ -900,7 +900,7 @@ std::vector<CallbackOrigin> write_origins(CXCursor c, const std::vector<CXCursor
         const auto record = name(clang_getCursorSemanticParent(member));
         if (member.kind == CXCursor_FieldDecl && function_pointer(clang_getCanonicalType(clang_getCursorType(member)))) {
             string group;
-            if (record == "Machine" && (n == "dma_draw" || n == "sound_byte" || n == "sound_word" || n == "vram_read"))
+            if (record == "Machine" && (n == "dma_draw" || n == "sound_byte" || n == "sound_event" || n == "vram_read"))
                 group = n;
             if (record == "gsp_block_profile" && (n == "started" || n == "observe")) group = "profile-" + n;
             if (record == "gsp" && n == "trace" && owner != "gsp_reset") group = "cpu-trace";

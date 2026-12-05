@@ -169,44 +169,55 @@ bool Player::awaiting_boot_byte() const
 
 void Player::event(SoundEvent event)
 {
-    if (event.kind == SoundEvent::command_word && !in_reset_ && !have_high_ && !awaiting_boot_byte()) {
-        command(event.value);
-        return;
+    switch (event.kind) {
+    case SoundEvent::reset_asserted: reset(true); break;
+    case SoundEvent::reset_released: reset(false); break;
+    case SoundEvent::boot_pulse: receive_byte(static_cast<uint8_t>(event.value)); break;
+    case SoundEvent::port_byte: byte(event.value); break;
+    case SoundEvent::command_word:
+        if (!in_reset_ && !have_high_ && !awaiting_boot_byte()) command(event.value);
+        else event.write_port_bytes([this](int value) { receive_byte(static_cast<uint8_t>(value)); });
+        break;
     }
-    // A saved or diagnostic stream can still have a pending byte or a reset in progress.
-    event.write_port_bytes([this](int value) { byte(value); });
 }
 
 void Player::byte(int v)
 {
-    if (v == -1) {  // reset held: silence
+    if (v == -1 || v == -2) reset(v == -1);
+    else receive_byte(static_cast<uint8_t>(v));
+}
+
+void Player::reset(bool held)
+{
+    if (held) {
         stop(~0u);
         in_reset_ = true;
         return;
     }
-    if (v == -2) {  // reset released: the board comes up with full volumes
-        if (!in_reset_) return;
-        in_reset_ = false;
-        have_high_ = false;
-        expect_volume_ = -2;
-        master_ = 255;
-        for (int &c : chan_vol_) c = 255;
-        since_reset_ = 0;
-        bypassed_ = false;
-        return;
-    }
+    if (!in_reset_) return;
+    in_reset_ = false;
+    have_high_ = false;
+    expect_volume_ = -2;
+    master_ = 255;
+    for (int &c : chan_vol_) c = 255;
+    since_reset_ = 0;
+    bypassed_ = false;
+}
+
+void Player::receive_byte(uint8_t byte)
+{
     if (in_reset_) return;
     if (awaiting_boot_byte()) {
         bypassed_ = true;  // the power-on test skipped
         return;
     }
     if (!have_high_) {
-        high_ = static_cast<uint8_t>(v);
+        high_ = byte;
         have_high_ = true;
         return;
     }
     have_high_ = false;
-    command(high_ << 8 | (v & 0xFF));
+    command(high_ << 8 | byte);
 }
 
 void Player::command(int code)

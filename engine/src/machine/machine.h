@@ -13,6 +13,8 @@
 
 #include "cpu/gsp.h"
 #include "game/process_frame.h"
+#include "audio/event.h"
+#include "audio/sound_port.h"
 
 namespace wwf::machine {
 
@@ -49,9 +51,7 @@ struct Machine {
     int pic_running = 0, pic_bit12 = 0, pic_last_cmd = 0, pic_index = 0;
     uint8_t pic_serial[16] = {}, pic_out = 0;
     // the sound board's side of the port: its reset line, its boot report and its answers
-    int snd_have_high = 0, snd_just_reset = 0, snd_reset_line = 0;
-    uint16_t snd_high = 0, snd_queue[8] = {};
-    int snd_count = 0;
+    audio::SoundPort sound;
 
     // the inputs as the board wires them (active high here; the registers read them inverted)
     uint8_t player[4] = {};
@@ -88,7 +88,7 @@ struct Machine {
     void *user = nullptr;
     void (*dma_draw)(void *user, const uint16_t regs[12]) = nullptr;   // DMACTRL written: the queue entry's registers
     void (*sound_byte)(void *user, int v) = nullptr;                    // a byte for the sound board; -1/-2 reset on/off
-    void (*sound_word)(void *user, uint16_t command) = nullptr;
+    void (*sound_event)(void *user, audio::SoundEvent event) = nullptr;
     void (*vram_read)(void *user, uint32_t pc, uint32_t addr, int bits) = nullptr;
 
     // ROM image and symbols from prog_dir (rom.bin, symbols.txt: the translator's output). False + error.
@@ -133,11 +133,13 @@ struct Machine {
     uint16_t read16(uint32_t a);
     void write16(uint32_t a, uint16_t v);
     bool try_send_sound_command(uint32_t output, uint32_t status, uint16_t command);
+    bool try_reset_sound(uint32_t control);
+    bool try_send_boot_pulse(uint32_t output, uint8_t byte);
     uint16_t &pixel(int x, int y) { return fb[static_cast<size_t>(y & (kBitmapH - 1)) * kBitmapW + (x & (kBitmapW - 1))]; }
 
 private:
-    void accept_sound_byte(uint16_t byte);
-    void acknowledge_sound_command(uint16_t command);
+    void reset_sound_line(bool held, bool direct);
+    void enable_pic(bool enabled);
     std::array<uint32_t, 32> trap_targets_{};
 };
 

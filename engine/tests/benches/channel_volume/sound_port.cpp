@@ -44,18 +44,18 @@ int check_command_events(machine::Machine &reference, machine::Machine &candidat
                     for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x43ce0000u + i;
                     c.r[SP] = eq::sys::STCKST;
                     c.r[A3] = command;
-                    m->snd_have_high = setup == partial;
-                    m->snd_just_reset = setup == booting;
-                    m->snd_reset_line = setup == reset_held;
-                    m->snd_high = 0x55;
-                    m->snd_count = 0;
-                    std::fill(std::begin(m->snd_queue), std::end(m->snd_queue), 0);
+                    m->sound.have_high = setup == partial;
+                    m->sound.boot_pending = setup == booting;
+                    m->sound.reset_held = setup == reset_held;
+                    m->sound.high = 0x55;
+                    m->sound.reply_count = 0;
+                    std::fill(std::begin(m->sound.replies), std::end(m->sound.replies), 0);
                     m->user = &events[m == &candidate];
                     m->sound_byte = [](void *user, int byte) {
                         static_cast<std::vector<SoundEvent> *>(user)->push_back({SoundEvent::port_byte, byte});
                     };
-                    m->sound_word = [](void *user, uint16_t value) {
-                        static_cast<std::vector<SoundEvent> *>(user)->push_back({SoundEvent::command_word, value});
+                    m->sound_event = [](void *user, SoundEvent event) {
+                        static_cast<std::vector<SoundEvent> *>(user)->push_back(event);
                     };
                     const auto scratch = sym("ram_lst");
                     wr_word(&c, scratch, 0x800);
@@ -71,12 +71,17 @@ int check_command_events(machine::Machine &reference, machine::Machine &candidat
                 const auto words = std::count_if(events[1].begin(), events[1].end(), [](SoundEvent event) {
                     return event.kind == SoundEvent::command_word;
                 });
+                if (setup == ready && command == 999 &&
+                    (candidate.sound.reply_count != 1 || candidate.sound.replies[0] != 0x0013)) {
+                    std::fputs("Direct sound revision reply differs\n", stderr);
+                    return 1;
+                }
                 const bool use_word = (setup == ready || setup == partial) && command < 0x80000000u;
                 if (words != (use_word ? 1 : 0) || bytes[0] != bytes[1] ||
-                    !machine_comparison::same(reference, candidate) || reference.snd_count != candidate.snd_count ||
-                    reference.snd_have_high != candidate.snd_have_high || reference.snd_high != candidate.snd_high ||
-                    reference.snd_just_reset != candidate.snd_just_reset ||
-                    !std::equal(std::begin(reference.snd_queue), std::end(reference.snd_queue), std::begin(candidate.snd_queue))) {
+                    !machine_comparison::same(reference, candidate) || reference.sound.reply_count != candidate.sound.reply_count ||
+                    reference.sound.have_high != candidate.sound.have_high || reference.sound.high != candidate.sound.high ||
+                    reference.sound.boot_pending != candidate.sound.boot_pending ||
+                    !std::equal(std::begin(reference.sound.replies), std::end(reference.sound.replies), std::begin(candidate.sound.replies))) {
                     std::fprintf(stderr, "sound event map %u setup %u command %08x direct %td\n",
                                  map, unsigned(setup), command, words);
                     return 1;
@@ -178,9 +183,9 @@ int check_sound_port()
                     }
                 }
             }
-            if (!machine_comparison::same(a,b) || buses[0].writes!=buses[1].writes || a.snd_count!=b.snd_count ||
-                a.snd_have_high!=b.snd_have_high || a.snd_high!=b.snd_high ||
-                !std::equal(std::begin(a.snd_queue),std::end(a.snd_queue),std::begin(b.snd_queue))) {
+            if (!machine_comparison::same(a,b) || buses[0].writes!=buses[1].writes || a.sound.reply_count!=b.sound.reply_count ||
+                a.sound.have_high!=b.sound.have_high || a.sound.high!=b.sound.high ||
+                !std::equal(std::begin(a.sound.replies),std::end(a.sound.replies),std::begin(b.sound.replies))) {
                 std::fprintf(stderr,"sound port command %08x board %u flags %u bytes %zu/%zu\n",command,board,flags,
                              buses[0].writes.size(),buses[1].writes.size()); return 1;
             }

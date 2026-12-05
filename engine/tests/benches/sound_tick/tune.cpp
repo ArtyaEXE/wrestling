@@ -67,8 +67,8 @@ int check_tune()
                 gsp_native_clear(); gsp_ram = m->ram.data();
                 auto sym = [&](const char *name) { return m->symbol(name); };
                 m->hcount_seed = 11;
-                m->snd_count = m->snd_have_high = m->snd_high = 0;
-                std::fill(std::begin(m->snd_queue), std::end(m->snd_queue), 0);
+                m->sound.reply_count = m->sound.have_high = m->sound.high = 0;
+                std::fill(std::begin(m->sound.replies), std::end(m->sound.replies), 0);
                 m->user = &buses[m == &b]; m->sound_byte = observe;
                 gsp_set_st(&c, variant & 4 ? 0xf0000010 : 0x30);
                 for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x6b30000 + i;
@@ -97,8 +97,8 @@ int check_tune()
                     if (!call(&m->cpu, entry) || (m == &b && !gsp_native_find(entry)->calls)) return m == &b ? 1 : 2;
                 }
                 if (!machine_comparison::same(a, b) || buses[0].writes != buses[1].writes ||
-                    a.snd_count != b.snd_count || a.snd_high != b.snd_high || a.snd_have_high != b.snd_have_high ||
-                    !std::equal(std::begin(a.snd_queue), std::end(a.snd_queue), std::begin(b.snd_queue))) {
+                    a.sound.reply_count != b.sound.reply_count || a.sound.high != b.sound.high || a.sound.have_high != b.sound.have_high ||
+                    !std::equal(std::begin(a.sound.replies), std::end(a.sound.replies), std::begin(b.sound.replies))) {
                     std::fprintf(stderr, "tune kind %u variant %u direct %d step %u flags %08x/%08x writes %zu/%zu\n",
                                  kind, variant, int(direct), step, gsp_get_st(&a.cpu), gsp_get_st(&b.cpu),
                                  buses[0].writes.size(), buses[1].writes.size());

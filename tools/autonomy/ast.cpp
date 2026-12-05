@@ -1034,18 +1034,6 @@ std::vector<CallbackOrigin> write_origins(CXCursor c, const std::vector<CXCursor
                 append_field(origins, "profile-record", rhs, type, "record");
             }
         }
-        if (source == "engine/src/game/moves.cpp" && owner == "register_w" && n == "operator=" && num_args == 2) {
-            const auto lhs = unwrap(clang_Cursor_getArgument(c, 0));
-            if (name(clang_getCursorReferenced(lhs)) == "handlers") {
-                const auto rhs = clang_Cursor_getArgument(c, 1);
-                const auto list = clang_getCanonicalType(clang_getCursorType(rhs));
-                const auto pair = clang_Type_getTemplateArgumentAsType(list, 0);
-                const auto pointer = clang_Type_getTemplateArgumentAsType(pair, 1);
-                const auto rows = initializer_list_rows(rhs, pair);
-                if (rows.empty()) origins.push_back({"fighter-mode", clang_getNullCursor(), {}});
-                for (const auto row : rows) append("fighter-mode", column_value(row, 1, 2, true), pointer);
-            }
-        }
     }
     if (c.kind == CXCursor_BinaryOperator && children.size() == 2 &&
         clang_getCursorBinaryOperatorKind(c) == CXBinaryOperator_Assign) {

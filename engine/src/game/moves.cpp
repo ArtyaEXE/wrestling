@@ -1,11 +1,7 @@
 // The wrestlers' own control code (BAM.ASM ... YOKO.ASM move_<name>) and their simple mode handlers, rewritten in C++.
 //
-// Each of the eight wrestler modules has move_<name>: the secret moves (check_secret_moves, its table in A11), then the
-// handler of the current PLYRMODE from the module's #mode_table - and its own copy of every handler. The copies of the
-// ones here are the same code in all eight modules, apart from data: the animations (by the wrestler's prefix), the
-// sounds (by its W_ number), and DOINK's mode_block, which clears CONSECUTIVE_HITS first. mode_puppet, mode_inair2 and
-// mode_dead have one copy for everyone (DOINK.ASM). The handlers that are one RETS (mode_inair, mode_onground, ...)
-// are found by that instruction; other modes use the generated move handlers in strikes.cpp.
+// Each fighter checks secret inputs first, then runs the action for the current mode.
+// The generated tables identify idle modes, shared handlers and generated moves.
 //
 // The registers are the original's (A8, A11 are the process's locals): the code works in the machine's.
 #include "game/fighter_motion.h"
@@ -36,7 +32,6 @@ namespace D = eq::display;
 namespace R = eq::ring;
 namespace S = eq::sound_h;
 
-constexpr uint32_t kRets = 0x0960;  // RETS
 constexpr uint32_t kZdrift2 = 0x58000, kXdrift = 0x30000;  // mode_inair2: #ZDRIFT2_VAL, #XDRIFT_VAL
 constexpr uint32_t kPuppetTimeout = 2 * D::TSEC;           // mode_puppet: #timeout_val
 constexpr uint32_t kBuckoffPresses = 50;
@@ -45,29 +40,31 @@ struct W;
 using Handler = bool (*)(gsp_t *, const W &);
 
 struct W {
-    const char *module, *prefix, *move_name, *secret_name, *mode_table_name;
+    const char *module, *prefix, *move_name, *secret_name;
     uint32_t wsnd;     // its W_ number in the sound tables
     bool clear_hits;   // DOINK: mode_block clears CONSECUTIVE_HITS first
     // resolved
-    uint32_t move, secret_moves, mode_table, mode_normal, bouncing, push_anim, run2_anim;
+    uint32_t move, secret_moves, push_anim, run2_anim;
+    const FighterModeRoutes *mode_routes;
     const BlockActions *block_actions;
-    std::vector<std::pair<uint32_t, Handler>> handlers;
 };
 W ws[] = {
-    {"BAM", "bam", "move_bam", "bam_secret_moves", "__blk269#mode_table", S::W_BAMBAM, false},
-    {"BRET", "hrt", "move_bret", "bret_secret_moves", "__blk296#mode_table", S::W_BRET, false},
-    {"DOINK", "dnk", "move_doink", "doink_secret_moves", "__blk366#mode_table", S::W_DOINK, true},
-    {"LEX", "lex", "move_lex", "lex_secret_moves", "__blk281#mode_table", S::W_LUGER, false},
-    {"RAZOR", "rzr", "move_razor", "razor_secret_moves", "__blk294#mode_table", S::W_RAZOR, false},
-    {"SHAWN", "shn", "move_shawn", "shn_secret_moves", "__blk346#mode_table", S::W_SHAWN, false},
-    {"TAKER", "und", "move_taker", "und_secret_moves", "__blk345#mode_table", S::W_TAKER, false},
-    {"YOKO", "yok", "move_yoko", "yok_secret_moves", "__blk283#mode_table", S::W_YOKO, false},
+    {"BAM", "bam", "move_bam", "bam_secret_moves", S::W_BAMBAM, false},
+    {"BRET", "hrt", "move_bret", "bret_secret_moves", S::W_BRET, false},
+    {"DOINK", "dnk", "move_doink", "doink_secret_moves", S::W_DOINK, true},
+    {"LEX", "lex", "move_lex", "lex_secret_moves", S::W_LUGER, false},
+    {"RAZOR", "rzr", "move_razor", "razor_secret_moves", S::W_RAZOR, false},
+    {"SHAWN", "shn", "move_shawn", "shn_secret_moves", S::W_SHAWN, false},
+    {"TAKER", "und", "move_taker", "und_secret_moves", S::W_TAKER, false},
+    {"YOKO", "yok", "move_yoko", "yok_secret_moves", S::W_YOKO, false},
 };
+
+std::array<const W *, std::size(ws) + 1> fighters_by_character{};
 
 struct Addr {
     uint32_t pcnt, stand_tbl, royal_rumble, p1rounds,
         p2rounds, in_finish_move, finish_completed, worldtlx, start_run_anim, run_speeds;
-    uint32_t puppet, inair2, dead;
+    uint32_t puppet, inair2, dead, roster_dispatch;
 } A;
 
 struct {
@@ -191,7 +188,7 @@ bool mode_block(gsp_t *c, const W &w)
     if (!(((c->r[A0] = my(c, P::BUT_VAL_CUR)) >> G::PLAYER_BLOCK_BIT) & 1)) {
         hit(p_block_release);
         setmode(c, P::MODE_NORMAL);
-        return run_move(c, w.mode_normal);
+        return run_move(c, w.mode_routes->modes[P::MODE_NORMAL].address);
     }
     hit(p_block_button);
     const auto &actions = *w.block_actions;
@@ -375,29 +372,46 @@ bool mode_dead(gsp_t *c, const W &)
     return escape_pin(c);
 }
 
-// move_<name>: the secret moves, then the mode's handler.
+bool apply_fighter_mode(gsp_t *c, const W &w, FighterModeRoute route)
+{
+    if (route.action == FighterModeAction::idle) {
+        hit(p_rets);
+        return true;
+    }
+    const Frame f(c);
+    switch (route.action) {
+    case FighterModeAction::attached: return mode_attached(c, w);
+    case FighterModeAction::waiting_for_animation: return mode_waitanim(c, w);
+    case FighterModeAction::master: return mode_master(c, w);
+    case FighterModeAction::block: return mode_block(c, w);
+    case FighterModeAction::bouncing: return mode_bouncing(c, w);
+    case FighterModeAction::puppet: return mode_puppet(c, w);
+    case FighterModeAction::in_air: return mode_inair2(c, w);
+    case FighterModeAction::dead: return mode_dead(c, w);
+    case FighterModeAction::generated:
+        hit(p_called);
+        return run_move(c, route.address);
+    case FighterModeAction::idle: break;
+    }
+    return unsupported_move_transfer(c, route.address, MoveTransfer::call);
+}
+
 void move_w(gsp_t *c, const W &w)
 {
     hit(p_move);
     c->r[A11] = w.secret_moves;
     if (!call_cpp<check_secret_moves>(c)) return;
-    const auto offset = gsp_sll(c, fighter_word(c, c->r[A13], FighterWord::mode), 5);
-    c->r[A0] = rd_long(c, gsp_add(c, offset, w.mode_table, 0));
-    // A mode handler can return with the dispatch calculation's carry.
-    set_result_flags(c, c->r[A0]);
-    for (const auto &[addr, fn] : w.handlers)
-        if (addr == c->r[A0]) {
-            const Frame f(c);
-            fn(c, w);
-            return;
-        }
-    if (gsp_rd(c, c->r[A0], 16) == kRets) {
-        hit(p_rets);
+    const auto mode = fighter_word(c, c->r[A13], FighterWord::mode);
+    const auto &routes = *w.mode_routes;
+    if (mode >= routes.modes.size()) {
+        invalid_fighter_control(c, routes.source_table, mode, MoveTransfer::call);
         return;
     }
-    hit(p_called);  // read from the source (strikes.cpp), or the original's
-    const Frame f(c);
-    run_move(c, c->r[A0]);
+    const auto route = routes.modes[mode];
+    // The source table lookup does not carry for any valid mode.
+    c->c = 0;
+    set_result_flags(c, c->r[A0] = route.address);
+    apply_fighter_mode(c, w, route);
 }
 
 template <int I>
@@ -420,23 +434,24 @@ bool register_w(const Symbols &s, std::string &error)
     const std::string m = std::string(w.module) + "::", pre = w.prefix;
     w.move = s(w.move_name);
     w.secret_moves = s(w.secret_name);
-    w.mode_table = s(w.mode_table_name);
-    w.mode_normal = s((m + "mode_normal").c_str());
+    w.mode_routes = find_fighter_modes(w.move);
     const uint32_t block = s((m + "mode_block").c_str());
     w.block_actions = find_block_actions(block);
-    w.bouncing = s((m + "mode_bouncing").c_str());
     w.push_anim = s((pre + "_4_push_anim").c_str());
     w.run2_anim = s((pre + "_run2_anim").c_str());
     const uint32_t attached = s((m + "mode_attached").c_str()), waitanim = s((m + "mode_waitanim").c_str()),
-                   master = s((m + "mode_master").c_str());
+                   master = s((m + "mode_master").c_str()), bouncing = s((m + "mode_bouncing").c_str());
     if (!error.empty()) return false;
     if (!w.block_actions) {
         error = m + "mode_block has no generated actions";
         return false;
     }
-    w.handlers = {{attached, mode_attached}, {waitanim, mode_waitanim}, {master, mode_master},
-                  {block, mode_block},       {w.bouncing, mode_bouncing}, {A.puppet, mode_puppet},
-                  {A.inair2, mode_inair2},   {A.dead, mode_dead}};
+    if (!w.mode_routes || w.mode_routes->character >= fighters_by_character.size() ||
+        fighters_by_character[w.mode_routes->character]) {
+        error = m + "has invalid generated fighter controls";
+        return false;
+    }
+    fighters_by_character[w.mode_routes->character] = &w;
     static std::vector<std::string> names;
     names.reserve(64);
     const std::tuple<uint32_t, gsp_native_fn, std::string> regs[] = {
@@ -445,7 +460,7 @@ bool register_w(const Symbols &s, std::string &error)
         {waitanim, mode_entry<I, mode_waitanim>, m + "mode_waitanim (C++)"},
         {master, mode_entry<I, mode_master>, m + "mode_master (C++)"},
         {block, mode_entry<I, mode_block>, m + "mode_block (C++)"},
-        {w.bouncing, mode_entry<I, mode_bouncing>, m + "mode_bouncing (C++)"}};
+        {bouncing, mode_entry<I, mode_bouncing>, m + "mode_bouncing (C++)"}};
     for (const auto &[addr, fn, name] : regs) {
         names.push_back(name);
         if (!gsp_native_register(addr, 1, fn, names.back().c_str())) {
@@ -481,15 +496,15 @@ bool finish_pin_escape_count(gsp_t *c)
     return (c->n ^ c->v) || escape_pin(c);
 }
 
-bool execute_fighter_move(gsp_t *c)
+bool execute_fighter_move(gsp_t *c, uint32_t character)
 {
-    for (const auto &w : ws) {
-        if (w.move && w.move == c->r[A0]) {
-            move_w(c,w);
-            return !c->stop;
-        }
-    }
-    return unsupported_move_transfer(c, c->r[A0], MoveTransfer::tail);
+    if (character >= fighters_by_character.size() || !fighters_by_character[character])
+        return invalid_fighter_control(c, A.roster_dispatch, character, MoveTransfer::tail);
+    const auto &w = *fighters_by_character[character];
+    c->c = 0;
+    set_result_flags(c, c->r[A0] = w.move);
+    move_w(c, w);
+    return !c->stop;
 }
 
 bool register_moves(const SymbolLookup &sym, std::string &error)
@@ -506,8 +521,9 @@ bool register_moves(const SymbolLookup &sym, std::string &error)
     A = {s("PCNT"), s("__blk634#stand_tbl"),
          s("royal_rumble"), s("p1rounds"), s("p2rounds"), s("in_finish_move"),
          s("finish_completed"), s("WORLDTLX"), s("start_run_anim"), s("__blk592#run_speeds"),
-         s("DOINK::mode_puppet"), s("DOINK::mode_inair2"), s("DOINK::mode_dead")};
+         s("DOINK::mode_puppet"), s("DOINK::mode_inair2"), s("DOINK::mode_dead"), s("__blk488#code_addr")};
     if (!error.empty()) return false;
+    fighters_by_character.fill(nullptr);
     for (const auto &[addr, fn, name] :
          {std::tuple{A.puppet, &mode_entry<2, mode_puppet>, "mode_puppet (C++)"},
           std::tuple{A.inair2, &mode_entry<2, mode_inair2>, "mode_inair2 (C++)"},

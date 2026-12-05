@@ -925,6 +925,13 @@ def emit_move_flow(name, body, call_targets=None):
     return '\n'.join([f'End {name}(gsp_t {context}, uint32_t {tail})', *lines, '}'])
 
 
+def pointer_table(mod, label):
+    for st in mod.stmts[label.idx + 1:]:
+        if st.kind != 'data' or st.arg[0] != '.long':
+            break
+        yield from (mod.eval_expr(operand, st.idx) & 0xffffffff for operand in st.arg[1])
+
+
 def button_tables(asm):
     """Read the named button tables, indexed by five input bits."""
     tables = {}
@@ -934,13 +941,69 @@ def button_tables(asm):
         for name, label in mod.labels.items():
             if not name.endswith('#action_table'):
                 continue
-            targets = []
-            for st in mod.stmts[label.idx + 1:]:
-                if st.kind != 'data' or st.arg[0] != '.long':
-                    break
-                targets.extend(mod.eval_expr(op, st.idx) & 0xffffffff for op in st.arg[1])
-            tables[mod.label_value(name)] = targets
+            tables[mod.label_value(name)] = list(pointer_table(mod, label))
     return tables
+
+
+FIGHTER_MODE_ACTIONS = (
+    'generated', 'idle', 'attached', 'waiting_for_animation', 'master', 'block',
+    'bouncing', 'puppet', 'in_air', 'dead',
+)
+
+
+def control_pointer_table(mod, entry, field, table_suffix):
+    """Read the table used by the source entry's indexed call."""
+    code = Code(mod)
+    start = code.index[mod.label_value(entry)]
+    for i in range(start, start + 40):
+        if (code.is_(i, 'move', f'*a13({field})', 'a0') and code.is_(i + 1, 'sll', '5', 'a0')
+                and code.is_(i + 2, 'addi') and code.at(i + 2)[1][0].endswith(table_suffix)
+                and code.at(i + 2)[1][1:] == ['a0'] and code.is_(i + 3, 'move', '*a0', 'a0', 'l')
+                and code.is_(i + 4, 'call', 'a0')):
+            label = code.at(i + 2)[2][0]
+            address = code.target(i + 2)
+            slots = tuple(pointer_table(mod, mod.labels[label]))
+            if slots and address + 32 * (len(slots) - 1) < 1 << 32:
+                return address, slots
+            break
+    raise ValueError(f'{mod.name}: cannot verify the table for {entry}')
+
+
+def fighter_mode_rows(asm, programs):
+    modules = {mod.name.upper(): mod for mod in asm.modules}
+    _, roster = control_pointer_table(modules['WRESTLE'], 'move_wrestler', 'wrestlernum', '#code_addr')
+    if len(roster) != 9 or roster[7] or set(roster) != {
+            0, *(modules[name].label_value('move_' + name.lower()) for name in MODULES)}:
+        raise ValueError('unexpected fighter control roster')
+
+    doink = modules['DOINK']
+    shared = {doink.label_value('mode_' + name): action
+              for name, action in [('puppet', 'puppet'), ('inair2', 'in_air'), ('dead', 'dead')]}
+    for name in MODULES:
+        mod = modules[name]
+        entry = 'move_' + name.lower()
+        move = mod.label_value(entry)
+        table, slots = control_pointer_table(mod, entry, 'plyrmode', '#mode_table')
+        if len(slots) != 26:
+            raise ValueError(f'{mod.name}: unexpected number of fighter modes')
+        if slots[mod.eval_expr('MODE_NORMAL', 0)] != mod.label_value('mode_normal'):
+            raise ValueError(f'{mod.name}: normal mode differs from the block release target')
+        hand = shared | {mod.label_value('mode_' + name): action
+                         for name, action in [('attached', 'attached'), ('waitanim', 'waiting_for_animation'),
+                                              ('master', 'master'), ('block', 'block'), ('bouncing', 'bouncing')]}
+        code = Code(mod)
+        routes = []
+        for target in slots:
+            if target in hand:
+                action = hand[target]
+            elif target in code.index and code.is_(code.index[target], 'rets') and not code.at(code.index[target])[1]:
+                action = 'idle'
+            elif target in programs:
+                action = 'generated'
+            else:
+                raise ValueError(f'{mod.name}: no C++ fighter mode for {target:08X}')
+            routes.append((target, action))
+        yield roster.index(move), move, table, routes
 
 
 def block_action_rows(asm, programs, buttons):
@@ -1114,6 +1177,11 @@ def header(asm, native_fields=None, native_flows=None):
     lines.append('const uint32_t kButtonActions[] = {\n    ' + ',\n    '.join(f'0x{v:08X}u' for v in button_entries) + '};')
     block_rows = (', '.join(f'0x{value:08X}u' for value in row) for row in block_action_rows(asm, found, buttons))
     lines.append('constexpr BlockActions kBlockActions[] = {\n    ' + ',\n    '.join('{' + row + '}' for row in block_rows) + '};')
+    mode_rows = []
+    for fighter, move, table, routes in fighter_mode_rows(asm, found):
+        entries = ',\n        '.join(f'{{0x{address:08X}u, FighterModeAction::{action}}}' for address, action in routes)
+        mode_rows.append(f'{{{fighter}, 0x{move:08X}u, 0x{table:08X}u, ' + '{{\n        ' + entries + '\n    }}}')
+    lines.append('constexpr FighterModeRoutes kFighterModeRoutes[] = {\n    ' + ',\n    '.join(mode_rows) + '};')
     lines.append('const Prog kProgs[] = {\n    ' + ',\n    '.join(progs) + '};')
     return '\n'.join(lines) + '\n', public
 

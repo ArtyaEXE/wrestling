@@ -74,6 +74,29 @@ def button_actions(text, programs, rom, flows=()):
     return slots
 
 
+def fighter_modes(text, rom, roster_addr):
+    section = re.search(r'constexpr FighterModeRoutes kFighterModeRoutes\[\] = \{(.*?)\n?\};', text, re.S)
+    roster = list(struct.unpack_from('<9I', rom, (roster_addr - xasm.IMAGE_BASE) // 8))
+    if roster[7]:
+        raise ValueError('nonempty reserved slot in the fighter control roster')
+    del roster[7]
+    rows = {}
+    for character, entry, table, body in re.findall(r'\{(\d+), 0x([\dA-F]+)u, 0x([\dA-F]+)u, \{\{(.*?)\}\}\}',
+                                                     section[1], re.S):
+        character, entry, table = int(character), int(entry, 16), int(table, 16)
+        routes = [(int(target, 16), xmoves.FIGHTER_MODE_ACTIONS.index(kind)) for target, kind in
+                  re.findall(r'\{0x([\dA-F]+)u, FighterModeAction::(\w+)\}', body)]
+        expected = struct.unpack_from('<26I', rom, (table - xasm.IMAGE_BASE) // 8)
+        if tuple(target for target, _ in routes) != expected:
+            raise ValueError(f'fighter mode table {table:08X} differs from ROM')
+        if character in rows or not 0 <= character <= 8 or character == 7:
+            raise ValueError(f'invalid fighter control slot {character}')
+        rows[character] = (character, entry, table, *(value for route in routes for value in route))
+    if [row[1] for _, row in sorted(rows.items())] != roster:
+        raise ValueError('fighter control roster differs from ROM')
+    return tuple(rows.values())
+
+
 def historical(asm, cases):
     def read(rev):
         path='tools/xlat/xmoves.py'
@@ -136,11 +159,15 @@ def analyze(build,report,observations):
     if any(body for _,_,body,_ in progs.values()) and (
             not enum or [item.strip() for item in enum[1].split(',')]!=xmoves.KINDS):
         raise ValueError('generator opcode numbers differ from the C++ decoder')
-    buttons=button_actions(emitted,progs,(build/'xlat/rom.bin').read_bytes(),flows.values())
+    rom = (build/'xlat/rom.bin').read_bytes()
+    buttons=button_actions(emitted,progs,rom,flows.values())
     block = re.search(r'constexpr BlockActions kBlockActions\[\] = \{(.*?)\};', emitted, re.S)
     block_actions = tuple(int(value, 16) for value in re.findall(r'0x([0-9A-F]+)u', block[1]))
+    wrestle = next(mod for mod in asm.modules if mod.name.upper() == 'WRESTLE')
+    roster_addr, _ = xmoves.control_pointer_table(wrestle, 'move_wrestler', 'wrestlernum', '#code_addr')
+    modes = fighter_modes(emitted, rom, roster_addr)
     report['linked_moves']=linked_moves.compare(build/'wwf_game.exe',(build/'wwf_game.map').read_text(),
-                                               progs,xmoves.K,buttons,block_actions)
+                                               progs,xmoves.K,buttons,block_actions,modes)
     cases={m[1]:decoder.count('\n',0,m.start())+1 for m in re.finditer(r'\bcase ([A-Z][A-Z_0-9]*):',decoder)}
     rules={}
     original={f'{m.pc_of(st):08X}':str(st.loc) for m in asm.modules for st in m.stmts if st.kind=='insn'}

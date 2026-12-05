@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "game/move_dispatch.h"
 #include "native/native.h"
 #include "xlat/eq.h"
 #include <array>
@@ -110,6 +111,73 @@ int check_pin_escape(machine::Machine &a, machine::Machine &b, const char *label
                  label, count, buttons, slot, gsp_get_st(&a.cpu), gsp_get_st(&b.cpu));
     return 1;
 }
+
+int check_fighter_controls(machine::Machine &a, machine::Machine &b)
+{
+    const auto roster = a.symbol("__blk488#code_addr");
+    if (!roster) return 2;
+    gsp_ram = a.ram.data();
+    const auto erase = [&](uint32_t address, size_t bytes) {
+        const auto offset = (address - machine::kRomBase) / 8;
+        if (address < machine::kRomBase || offset + bytes > b.rom.size()) return false;
+        std::fill_n(b.rom.begin() + offset, bytes, 0);
+        return true;
+    };
+    if (!erase(roster, 9 * sizeof(uint32_t))) return 2;
+    unsigned slots = 0, cases = 0;
+    std::string error;
+    const auto setup = [&](machine::Machine &m, unsigned character, uint32_t mode, unsigned side) {
+        auto &c = m.cpu;
+        const auto p = c.r[A13] += side * M::SPRCSIZ;
+        c.r[A12] += side * M::SPRCSIZ;
+        wr_word(&c, m.symbol("HALT"), 0);
+        wr_word(&c, m.symbol("in_finish_move"), 1);
+        wr_long(&c, p + P::SPECIAL_MOVE_ADDR, 0);
+        wr_word(&c, p + P::WRESTLERNUM, character);
+        wr_word(&c, p + P::PLYRNUM, side);
+        wr_word(&c, p + P::PLYRMODE, mode);
+        wr_word(&c, p + P::ANIMODE, eq::anim::MODE_UNINT);
+        for (auto field : {P::BUT_VAL_CUR, P::BUT_VAL_DOWN, P::BUT_VAL_UP, P::STICK_VAL_CUR})
+            wr_word(&c, p + field, 0);
+    };
+    for (unsigned character = 0; character < 9; ++character) {
+        gsp_ram = a.ram.data();
+        const auto entry = rd_long(&a.cpu, roster + 32 * character);
+        if (character == 7) {
+            if (entry) return 2;
+            continue;
+        }
+        const auto *routes = find_fighter_modes(entry);
+        if (!routes || routes->character != character || !erase(routes->source_table, routes->modes.size() * 4)) return 2;
+        for (unsigned mode = 0; mode < routes->modes.size(); ++mode) {
+            const auto &route = routes->modes[mode];
+            if (route.address != rd_long(&a.cpu, routes->source_table + 32 * mode)) return 1;
+            if (route.action == FighterModeAction::idle && !erase(route.address, 2)) return 2;
+            ++slots;
+        }
+        for (uint32_t mode : {P::MODE_NORMAL, P::MODE_INAIR, P::MODE_WAITANIM}) for (unsigned side : {0u, 1u}) {
+            for (auto *m : {&a, &b}) {
+                if (!prepare(*m, true, error)) return 2;
+                setup(*m, character, mode, side);
+                const auto pc = m->symbol("move_wrestler");
+                const auto calls = m->cpu.sync_calls;
+                if (!call(&m->cpu, pc) || m->cpu.sync_calls != calls + 1) return 1;
+            }
+            if (!machine_comparison::same(a, b)) {
+                std::fprintf(stderr, "fighter %u mode %u player %u differs with control tables erased\n",
+                             character, mode, side);
+                return 1;
+            }
+            ++cases;
+        }
+    }
+    if (!prepare(b, false, error)) return 2;
+    setup(b, 0, P::MODE_INAIR, 0);
+    if (call(&b.cpu, b.symbol("move_wrestler")) || !b.cpu.stop) return 1;
+    std::printf("%u fighter mode slots matched ROM, %u dispatches matched with both tables and idle entries erased\n",
+                slots, cases);
+    return 0;
+}
 }
 
 int main(int argc, char **argv)
@@ -134,4 +202,5 @@ int main(int argc, char **argv)
             }
     std::printf("%d JJXM chains matched on both sides with and without a diagnostic hook\n", argc - 1);
     std::printf("%u pin escape branches matched at and around the threshold\n", cases);
+    return check_fighter_controls(a, b);
 }

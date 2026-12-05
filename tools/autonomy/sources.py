@@ -104,7 +104,8 @@ def analyze(build, env, report, collect_graph=False):
     parse = semantic_parser(build, env)
     unique = {}
     report['units'] = []
-    known_tables = {'kSteps','kProgs','kChains','kJEntries','kMovePlaybacks','kMoveSounds','kButtonActions','kBlockActions'}
+    known_tables = {'kSteps','kProgs','kChains','kJEntries','kMovePlaybacks','kMoveSounds','kButtonActions',
+                    'kBlockActions','kFighterModeRoutes'}
     generated = set()
     project_files = set()
     callback_sources = defaultdict(set)

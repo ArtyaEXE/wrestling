@@ -3,7 +3,7 @@ import re
 import struct
 
 
-def compare(executable, link_map, programs, opcodes, button_slots=(), block_actions=()):
+def compare(executable, link_map, programs, opcodes, button_slots=(), block_actions=(), fighter_modes=()):
     pe=executable.read_bytes()
     nt=struct.unpack_from('<I',pe,0x3c)[0]
     if pe[nt:nt+4]!=b'PE\0\0' or struct.unpack_from('<H',pe,nt+4)[0]!=0x8664:
@@ -70,7 +70,15 @@ def compare(executable, link_map, programs, opcodes, button_slots=(), block_acti
         linked = struct.unpack_from(f'<{len(block_actions)}I', pe, offset('kBlockActions'))
         if linked != block_actions:
             raise ValueError('linked block actions differ from generated rows')
+    if fighter_modes:
+        start = offset('kFighterModeRoutes')
+        for index, expected in enumerate(fighter_modes):
+            layout = struct.Struct(f'<{len(expected)}I')
+            if layout.unpack_from(pe, start) != expected:
+                raise ValueError(f'linked fighter controls differ from generated row {index}')
+            start += layout.size
     return dict(program_rows=len(programs),instruction_rows=count,button_slots=len(button_slots),
                 block_actions=len(block_actions)//4,
+                fighter_mode_slots=sum((len(row)-3)//2 for row in fighter_modes),
                 native_field_entries=native_fields,native_flow_entries=native_flows,
-                evidence='PE bytes: program rows, button slots, block actions and native handler pointers')
+                evidence='PE bytes: program rows, button slots, block actions, fighter controls and native handler pointers')

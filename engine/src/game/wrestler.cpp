@@ -13,6 +13,7 @@
 #include "game/palette.h"
 #include "game/held_controls.h"
 #include "game/lifebar.h"
+#include "game/move_dispatch.h"
 #include <string>
 #include <tuple>
 
@@ -56,7 +57,7 @@ struct Closest {
 
 // Moving (move_wrestler).
 struct Moving {
-    uint32_t in_finish_move, finish_completed, royal_rumble, move_of;
+    uint32_t in_finish_move, finish_completed, royal_rumble;
 } MW;
 
 // Keeping on the screen, moving (keep_onscreen, wrestler_veladd).
@@ -413,9 +414,8 @@ void move_wrestler(gsp_t *c)
     }
     { const Frame f(c); auto_pin_check(c); }
     if (c->stop) return;
-    c->r[A0] = rd_long(c,gsp_add(c,32*fighter_word(c, c->r[A13], FighterWord::character),MW.move_of,0));
-    set_result_flags(c,c->r[A0]);
-    call_cpp<execute_fighter_move>(c);
+    const auto character = fighter_word(c, c->r[A13], FighterWord::character);
+    call_cpp<execute_fighter_move>(c, {}, 1, character);
 }
 
 // Two humans, one of them outside the ring: neither may walk off the screen (185 pixels either side of its middle).
@@ -795,7 +795,7 @@ bool register_wrestler(const SymbolLookup &sym, std::string &error)
     J = {s("HALT"), s("round_tickcount"), s("wrest_joystat"), s("__blk555#xflip_table"), s("up_dtime1")};
     CC = {s("__blk524#biased_range")};
     OS = {s("PSTATUS"), s("WORLDTLX"), s("allow_offscrn")};
-    MW = {s("in_finish_move"), s("finish_completed"), s("royal_rumble"), s("__blk488#code_addr")};
+    MW = {s("in_finish_move"), s("finish_completed"), s("royal_rumble")};
     bind_input_direction(s);
     if (!error.empty()) return false;
     for (const auto &[name, fn] : {

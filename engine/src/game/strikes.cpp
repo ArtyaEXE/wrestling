@@ -525,6 +525,13 @@ const BlockActions *find_block_actions(uint32_t mode)
     return nullptr;
 }
 
+const FighterModeRoutes *find_fighter_modes(uint32_t entry)
+{
+    for (const auto &routes : kFighterModeRoutes)
+        if (routes.entry == entry) return &routes;
+    return nullptr;
+}
+
 bool register_strikes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};

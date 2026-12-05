@@ -999,6 +999,7 @@ struct Scan {
             c.kind == CXCursor_FunctionTemplate || c.kind == CXCursor_Constructor || c.kind == CXCursor_Destructor)) {
             owner = name(c);
             key = id(c);
+            if (clang_isCursorDefinition(c)) emit("function-definition", owner);
             if (key == "c:@F@gsp_native_register_entry" && clang_isCursorDefinition(c))
                 forwarding_wrapper = c;
         }

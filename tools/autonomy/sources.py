@@ -82,7 +82,7 @@ def semantic_parser(build, env, executable='autonomy-ast.exe'):
     return parse
 
 
-def analyze(build, env, report):
+def analyze(build, env, report, collect_graph=False):
     selected, excluded, missing, libs, inputs, archive_candidates = link_inputs(build, env)
     report['excluded_objects'] = excluded
     map_text = (build/'wwf_game.map').read_text(errors='replace')
@@ -108,6 +108,7 @@ def analyze(build, env, report):
     open_callback_sources = defaultdict(set)
     edges = defaultdict(set)
     concrete_calls = defaultdict(set)
+    definitions, call_sites = set(), set()
     with ThreadPoolExecutor(max_workers=6) as pool:
         for row,proc,shim in pool.map(parse,selected):
             obj = Path(row['output']).name
@@ -122,6 +123,10 @@ def analyze(build, env, report):
                 continue
             for line in proc.stdout.splitlines():
                 path, ln, col, owner, key, kind, detail, target = line.split('\t')
+                if kind == 'function-definition':
+                    if collect_graph and key:
+                        definitions.add((key, owner, f'{path}:{ln}:{col}'))
+                    continue
                 if kind=='include':
                     if path.startswith('build/'): generated.add(path)
                     if path.startswith('engine/'): project_files.add(path)
@@ -139,6 +144,8 @@ def analyze(build, env, report):
                     continue
                 if kind=='call':
                     if target: edges[key].add((target,detail))
+                    if collect_graph and key and target:
+                        call_sites.add((key, owner, target, detail, f'{path}:{ln}:{col}'))
                     if detail in ('call','jump') and '@N@game@F@' in target:
                         family='compatibility-call-or-jump'
                     elif detail in ('gsp_call','gsp_run','gsp_run_until','gsp_trap','gsp_service_interrupt'):
@@ -214,4 +221,6 @@ def analyze(build, env, report):
             if guard:
                 report['fallbacks'].append(dict(location=s['location'],guard=guard,status='possible',
                                                  evidence=s['expression_line']))
+    if collect_graph:
+        report['call_graph_sources'] = (sorted(definitions), sorted(call_sites))
     return edges

@@ -1,5 +1,6 @@
 """Fast negative controls + assertions against the actual paired build."""
 from build_env import ROOT, run
+from call_graph import call_graph, tree
 from moves import classify, group, tables, xmoves
 from linked_moves import compare
 from evidence import bind_return_dispatch, indirect_summary, potential_paths
@@ -290,6 +291,39 @@ def check_registration_paths():
     assert report['sites'][1]['status'] == 'unknown'
 
 
+def check_call_graph():
+    defs = [('left', 'left', 'test.cpp:1:1'), ('right', 'right', 'test.cpp:5:1'),
+            ('shared', 'shared', 'test.cpp:9:1'), ('wake', 'wake', 'test.cpp:20:1')]
+    calls = [('left', 'left', 'shared', 'shared', 'test.cpp:2:3'),
+             ('right', 'right', 'shared', 'shared', 'test.cpp:6:3'),
+             ('shared', 'shared', 'left', 'left', 'test.cpp:10:3'),
+             ('shared', 'shared', 'sleep', 'sleep', 'test.cpp:11:3')]
+    def site(family, location, target, status='possible', **fields):
+        return dict(usr='shared', owner='shared', family=family, location=location,
+                    callee_usr=target, status=status, operand=target, **fields)
+    report = dict(call_graph_sources=(defs, calls), revision='test', scope='test',
+                  binaries={'wwf_game': 'test'}, units=[], gaps=[], runtime_evidence=False,
+                  sites=[site('register-index', 'test.cpp:12:3', '12'),
+                         site('indirect-call', 'test.cpp:13:3', '', 'unknown'),
+                         site('registry-indirect-call', 'test.cpp:14:3', '',
+                              target_set='registry_dispatch_targets'),
+                         site('registered-callback', 'test.cpp:15:3', 'wake')],
+                  registry_dispatch_targets=['wake'])
+    graph = call_graph(report)
+    assert ('left', 'shared', 'call', 'test.cpp:2:3') in graph['edges']
+    assert ('right', 'shared', 'call', 'test.cpp:6:3') in graph['edges']
+    assert ('shared', 'sleep', 'call', 'test.cpp:11:3') in graph['edges']
+    assert ('shared', 'test.cpp:11:3', 'deferred-target') in graph['open_sites']
+    assert ('shared', 'test.cpp:13:3', 'indirect-call') in graph['open_sites']
+    assert ('shared', 'targets:registry_dispatch_targets', 'dispatch', 'test.cpp:14:3') in graph['edges']
+    assert ('targets:registry_dispatch_targets', 'wake', 'candidate', '') in graph['edges']
+    assert graph['nodes']['shared']['machine_sites'] == [('test.cpp:12:3', 'register-index', '12', 'possible')]
+    incoming = '\n'.join(tree(graph, ['shared'], True, 4, 8))
+    assert all(name in incoming for name in ('left', 'right', 'уже показан'))
+    outgoing = '\n'.join(tree(graph, ['shared'], False, 2, 8))
+    assert 'возможн' not in outgoing
+
+
 def check_return_paths():
     provider = dict(family='returned-callback', usr='provider', callee_usr='effect', status='possible')
     partial = [dict(provider, usr='partial'),
@@ -417,6 +451,7 @@ def tests(build, env, report):
     assert pattern('LD','123')!=pattern('LD','456')
     check_ast(build, env)
     check_registration_paths()
+    check_call_graph()
     check_return_paths()
     check_storage_paths()
     check_table_routes()

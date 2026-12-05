@@ -53,7 +53,7 @@ def read_sites(build, env, rows, scope):
                 raise ValueError(f'{row["file"]}: {result.stderr.strip()}')
             for text in result.stdout.splitlines():
                 path, line, column, owner, caller, kind, name, callee = text.split('\t')
-                if path.startswith('engine/src/') and (not scope or path in scope):
+                if kind != 'function-definition' and path.startswith('engine/src/') and (not scope or path in scope):
                     sites.add(Site(path, int(line), int(column), owner, caller, kind, name, callee))
     return sorted(sites)
 

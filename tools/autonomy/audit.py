@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 from build_env import ROOT, build, environment, run
+from call_graph import call_graph
 import evidence
 from flows import bind_storage_flows
 import moves
@@ -23,7 +24,7 @@ def git(*args):
     return run(['git',*args],cwd=ROOT,capture_output=True,text=True).stdout.strip()
 
 
-def audit(folder, out, check_only=False, count_remaining=False, static_only=False):
+def audit(folder, out, check_only=False, count_remaining=False, static_only=False, graph_path=None):
     env=environment()
     folder.mkdir(parents=True,exist_ok=True)
     report=dict(schema=1,revision=git('rev-parse','HEAD'),game_tree=git('rev-parse','HEAD:engine/src'),
@@ -52,7 +53,7 @@ def audit(folder, out, check_only=False, count_remaining=False, static_only=Fals
     report['clang']=run([shutil.which('clang-cl',path=env['PATH']),'--version'],capture_output=True,text=True).stdout.splitlines()[0]
     report['link_checks']=dict(game_modules=len(game),game_archive=archive,reference_modules=len(ref),
                                reference_archive=ref_archive,reference_cpu=len(ref_cpu),move_steps_linked=step_table)
-    edges=sources.analyze(folder,env,report)
+    edges=sources.analyze(folder,env,report,collect_graph=graph_path is not None)
     evidence.bind_registry_dispatch(report)
     evidence.bind_return_dispatch(report)
     bind_storage_flows(report)
@@ -93,6 +94,15 @@ def audit(folder, out, check_only=False, count_remaining=False, static_only=Fals
         print(json.dumps(remaining.summary(remaining.count(report)), indent=2))
     if static_only:
         print('Static audit checked the linked build without running the paired gameplay routes.')
+    if graph_path is not None:
+        graph = call_graph(report)
+        del report['call_graph_sources']
+        graph_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(graph, ensure_ascii=False, separators=(',', ':')).encode('utf8')
+        tmp = graph_path.with_suffix(graph_path.suffix + '.tmp')
+        tmp.write_bytes(gzip.compress(payload, mtime=0))
+        tmp.replace(graph_path)
+        print(f'Call graph: {graph_path}')
     if check_only:
         counts=report['cpp_indirect_summary']
         print(f"C++ indirect calls: {counts['unknown_call_sites']} unresolved sites, "
@@ -117,5 +127,6 @@ if __name__=='__main__':
     parser.add_argument('--check-only', action='store_true', help='validate without writing report files')
     parser.add_argument('--remaining', action='store_true', help='print a count of the remaining acceptance items')
     parser.add_argument('--static-only', action='store_true', help='check the linked build and proofs without replaying the paired routes')
+    parser.add_argument('--call-graph', type=Path, help='save source calls, continuations and open links as compressed JSON')
     args=parser.parse_args()
-    audit(args.build.resolve(),args.out.resolve(),args.check_only,args.remaining,args.static_only)
+    audit(args.build.resolve(),args.out.resolve(),args.check_only,args.remaining,args.static_only,args.call_graph)

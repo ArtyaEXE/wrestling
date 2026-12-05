@@ -425,7 +425,11 @@ std::optional<uint32_t> drone_drn_run(DroneTick &t)
     if (draw_random_mask(t.c, 0x1FF, t.draw_offset_bits()) == 0) return resume.break_run;
     const auto a4 = my(P::OBJ_XVEL + 16) << 3;  // where we both will be
     const auto a1_raw = his(P::OBJ_XVEL + 16) << 5;
-    const auto a0_raw = his(P::OBJ_XPOSINT) + a1_raw - (my(P::OBJ_XPOSINT) + a4);
+    // move *a13(OBJ_XPOSINT),a1 / add a4,a1 / move a1,a3: where we will be is left in a3, and the walk's
+    // set_velocities reads a3 (it does not load it on the opponent-down path) for its backing-up Z check.
+    const auto target_x = my(P::OBJ_XPOSINT) + a4;
+    t.c->r[A3] = target_x;
+    const auto a0_raw = his(P::OBJ_XPOSINT) + a1_raw - target_x;
     const auto a1 = a4 ^ a0_raw;  // negative: running away from him
     const auto dist = s32(a0_raw) < 0 ? 0u - a0_raw : a0_raw;
     auto a2 = fighter_target(t.c, t.fighter, TargetField::z);
@@ -434,7 +438,6 @@ std::optional<uint32_t> drone_drn_run(DroneTick &t)
         if (s32(a1) < 0) return resume.break_run;
         if (s32(a2 -= 30) > 0) return resume.seek_from_run;
     } else {
-        const auto target_x = my(P::OBJ_XPOSINT) + a4;
         const bool rope = s32(a4) < 0 ? s32(target_x) <= s32(R::RING_X_CENTER - 210)
                                       : s32(target_x) >= s32(R::RING_X_CENTER + 210);
         if (rope && s32(fighter_word(t.c, t.opponent, FighterWord::getup_time)) <= 0 && b7 != P::MODE_ONGROUND &&

@@ -2,6 +2,16 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="execution-build-split-2026-12-06"></a>
+
+## 2026-12-06 — исполнение собирается в двух вариантах: игровой и эталонный
+
+Ветка `drone-ai-entries`, база `6788277`. `src/game/execution.cpp` больше не входит в `wwf_runtime`: собираются два статических варианта — `wwf_execution_game` (без `WWF_REFERENCE`, игровой диспетчер, без ссылок на `gsp_call`/`gsp_run_until`/`gsp_service_interrupt`/`gsp_trap`) и `wwf_execution_reference` (`-DWWF_REFERENCE`, эталонная ветка). `wwf_engine` линкует эталонный вариант, `wwf_game` — игровой; стенды с переводом (`wwf_xgame`) получают эталонный, стенды без перевода — игровой. Проверено `link /dump`: в игровом варианте нет `UNDEF gsp_*`, в эталонном — четыре вызова исполнения. Теперь у игровых исходников осталась одна C-зависимость от машины — `gsp_nmodules` (19 файлов); ссылок на `gsp_call`/`gsp_run_until`/`gsp_service_interrupt`/`gsp_trap` из игры нет.
+
+Проверки: `--trace-game` у `wwf_engine` (эталонный диспетчер) и `wwf_game` (игровой) совпадает по SHA-256 на 3000 и 6000 кадрах quick-старта — сверка двух вариантов исполнения; `check_ram_access` — 5 600 чтений, 11 200 записей, 3 заливки; `bench_tune_standalone` (игровой вариант) проходит; `fastcheck --game --from 2400` — 41 из 41 (316 с); полный CTest — 214 из 214 (273 с).
+
+Дальше: фронтенд игры (`core_machine.cpp` остаётся последним держателем машинных объектов) и замена `gsp_nmodules` игровым признаком.
+
 <a id="no-machine-methods-2026-12-06"></a>
 
 ## 2026-12-06 — игровой код не называет ни одного метода `machine.cpp`

@@ -1,6 +1,6 @@
 # Standalone comparisons use the runtime and translation of this build.
 add_executable(bench_initials_entry initials_entry/compare.cpp)
-target_link_libraries(bench_initials_entry PRIVATE wwf_runtime wwf_xgame)
+target_link_libraries(bench_initials_entry PRIVATE wwf_runtime wwf_xgame wwf_execution_reference)
 set(initials_state "${CMAKE_CURRENT_BINARY_DIR}/initials.state")
 add_custom_command(OUTPUT "${initials_state}"
   COMMAND ${CMAKE_COMMAND} -E remove -f initials.cmos
@@ -61,15 +61,15 @@ function(module_bench module)
   set(driver "${CMAKE_CURRENT_BINARY_DIR}/${module}_main.cpp")
   configure_file(main.cpp.in "${driver}" @ONLY)
   add_executable(bench_${module} "${driver}" ${cases})
-  target_link_libraries(bench_${module} PRIVATE wwf_runtime wwf_xgame)
+  target_link_libraries(bench_${module} PRIVATE wwf_runtime wwf_xgame wwf_execution_reference)
   add_custom_target(check_${module} COMMAND $<TARGET_FILE:bench_${module}> DEPENDS bench_${module} VERBATIM)
   add_dependencies(check_benches check_${module})
 endfunction()
 
 add_executable(bench_move_fields move_fields/compare.cpp move_fields/saved_calls.cpp)
-target_link_libraries(bench_move_fields PRIVATE wwf_runtime wwf_xgame)
+target_link_libraries(bench_move_fields PRIVATE wwf_runtime wwf_xgame wwf_execution_reference)
 add_executable(bench_move_exits move_fields/exits.cpp)
-target_link_libraries(bench_move_exits PRIVATE wwf_runtime wwf_xgame)
+target_link_libraries(bench_move_exits PRIVATE wwf_runtime wwf_xgame wwf_execution_reference)
 add_custom_target(check_move_fields
   COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/move_fields/check.py"
           "${WWF_XLAT_DIR}/moves.inc" $<TARGET_FILE:bench_move_fields> $<TARGET_FILE:bench_move_exits>
@@ -121,7 +121,7 @@ module_bench(sound_effects allocation animation voices lockup)
 target_sources(bench_sound_effects PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 module_bench(sound_tick tune)
 add_executable(bench_tune_standalone sound_tick/standalone.cpp ${WWF_STANDALONE_SOURCES})
-target_link_libraries(bench_tune_standalone PRIVATE wwf_runtime)
+target_link_libraries(bench_tune_standalone PRIVATE wwf_runtime wwf_execution_game)
 add_custom_target(check_tune_standalone
   COMMAND $<TARGET_FILE:bench_tune_standalone>
   DEPENDS bench_tune_standalone VERBATIM)
@@ -155,7 +155,7 @@ target_compile_definitions(bench_free_play_boot PRIVATE WWF_BENCH_IMAGES="${benc
 # Use the player CLI with an empty module registry so any translated dispatch stops at its actual target.
 add_executable(bench_free_play_no_modules "${PROJECT_SOURCE_DIR}/src/main.cpp" ${WWF_STANDALONE_SOURCES})
 target_compile_definitions(bench_free_play_no_modules PRIVATE SDL_MAIN_HANDLED)
-target_link_libraries(bench_free_play_no_modules PRIVATE wwf_runtime)
+target_link_libraries(bench_free_play_no_modules PRIVATE wwf_runtime wwf_execution_game)
 add_custom_target(check_free_play_no_modules
   COMMAND ${CMAKE_COMMAND} -DPLAYER=$<TARGET_FILE:wwf_engine> -DPROBE=$<TARGET_FILE:wwf_game>
           -P "${CMAKE_CURRENT_SOURCE_DIR}/free_play_boot/no_modules.cmake"
@@ -231,10 +231,10 @@ target_compile_definitions(bench_palette PRIVATE WWF_BENCH_IMAGES="${bench_image
 add_dependencies(check_palette ladder_fixture)
 add_executable(bench_palette_reference palette/standalone.cpp palette/allocation.cpp)
 target_compile_definitions(bench_palette_reference PRIVATE WWF_PALETTE_REFERENCE WWF_BENCH_IMAGES="${bench_images}")
-target_link_libraries(bench_palette_reference PRIVATE wwf_runtime wwf_xgame)
+target_link_libraries(bench_palette_reference PRIVATE wwf_runtime wwf_xgame wwf_execution_reference)
 add_executable(bench_palette_native palette/standalone.cpp palette/allocation.cpp ${WWF_STANDALONE_SOURCES})
 target_compile_definitions(bench_palette_native PRIVATE WWF_BENCH_IMAGES="${bench_images}")
-target_link_libraries(bench_palette_native PRIVATE wwf_runtime)
+target_link_libraries(bench_palette_native PRIVATE wwf_runtime wwf_execution_game)
 add_custom_target(check_palette_standalone
   COMMAND $<TARGET_FILE:bench_palette_reference> COMMAND $<TARGET_FILE:bench_palette_native>
   DEPENDS bench_palette_reference bench_palette_native ladder_fixture VERBATIM)
@@ -291,7 +291,7 @@ module_bench(rare_animation state motion)
 module_bench(animation_routes spinslam callback_sounds sound_family particle_family fighter_start effect_children slide_motion leap_motion velocity_commands)
 add_dependencies(check_animation_routes ladder_fixture)
 add_executable(bench_fighter_animation_standalone animation_routes/standalone.cpp ${WWF_STANDALONE_SOURCES})
-target_link_libraries(bench_fighter_animation_standalone PRIVATE wwf_runtime)
+target_link_libraries(bench_fighter_animation_standalone PRIVATE wwf_runtime wwf_execution_game)
 set_source_files_properties(animation_routes/standalone.cpp PROPERTIES
   OBJECT_DEPENDS "${WWF_XLAT_DIR}/fighter_animation.inc")
 add_custom_target(check_fighter_animation_standalone
@@ -421,12 +421,12 @@ add_executable(bench_screen_effects_reference
   screen_transition/effects.cpp progress_screen/overlay_commands.cpp dcs_logo/standalone_tables.cpp
   attract_scenes/standalone_wait.cpp award_options/standalone_motion.cpp lifebar/combat_messages.cpp)
 target_compile_definitions(bench_screen_effects_reference PRIVATE WWF_SCREEN_EFFECTS_REFERENCE WWF_BENCH_IMAGES="${bench_images}")
-target_link_libraries(bench_screen_effects_reference PRIVATE wwf_runtime wwf_xgame)
+target_link_libraries(bench_screen_effects_reference PRIVATE wwf_runtime wwf_xgame wwf_execution_reference)
 add_executable(bench_screen_effects_native
   screen_transition/effects.cpp progress_screen/overlay_commands.cpp dcs_logo/standalone_tables.cpp
   attract_scenes/standalone_wait.cpp award_options/standalone_motion.cpp lifebar/combat_messages.cpp ${WWF_STANDALONE_SOURCES})
 target_compile_definitions(bench_screen_effects_native PRIVATE WWF_BENCH_IMAGES="${bench_images}")
-target_link_libraries(bench_screen_effects_native PRIVATE wwf_runtime)
+target_link_libraries(bench_screen_effects_native PRIVATE wwf_runtime wwf_execution_game)
 add_custom_target(check_screen_effects_standalone
   COMMAND $<TARGET_FILE:bench_screen_effects_reference>
   COMMAND $<TARGET_FILE:bench_screen_effects_native>

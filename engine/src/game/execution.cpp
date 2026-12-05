@@ -67,13 +67,17 @@ bool standalone_run(gsp_t *c, uint32_t addr, uint32_t stop, bool service_pending
 
 bool run_until(gsp_t *c, uint32_t addr, uint32_t stop)
 {
+#ifdef WWF_REFERENCE
     if (gsp_nmodules) return gsp_run_until(c, addr, stop) != 0;
+#endif
     return standalone_run(c, addr, stop, false);
 }
 
 bool service_interrupt(gsp_t *c, uint32_t return_pc)
 {
+#ifdef WWF_REFERENCE
     if (gsp_nmodules) return gsp_service_interrupt(c, return_pc) != 0;
+#endif
     if (!gsp_irq_ready(c)) return true;
     // Completing a DMA command can immediately raise X1 again, before the interrupted instruction runs.
     return standalone_run(c, return_pc, return_pc, true);
@@ -81,7 +85,9 @@ bool service_interrupt(gsp_t *c, uint32_t return_pc)
 
 bool call_routine(gsp_t *c, uint32_t addr)
 {
+#ifdef WWF_REFERENCE
     if (gsp_nmodules) return gsp_call(c, addr) != 0;
+#endif
     ++c->sync_calls;
     if (c->call_profile) c->call_profile->record(c->call_profile->user, addr);
     push_word(c, kGspBack);  // a return address no code has: the routine's RETS lands there
@@ -90,10 +96,12 @@ bool call_routine(gsp_t *c, uint32_t addr)
 
 void trap(gsp_t *c, int n, uint32_t return_pc)
 {
+#ifdef WWF_REFERENCE
     if (gsp_nmodules) {
         gsp_trap(c, n, return_pc);
         return;
     }
+#endif
     ++c->traps;
     push_word(c, return_pc);
     push_word(c, gsp_get_st(c));

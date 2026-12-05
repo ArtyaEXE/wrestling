@@ -7,6 +7,7 @@
 #include <array>
 #include "game/native_entries.h"
 #include "game/vector_table.h"
+#include "game/vram.h"
 
 namespace wwf::game {
 namespace {
@@ -179,7 +180,7 @@ void show_next_page(gsp_t *c, uint32_t mode)
         const auto control = rd_word(c, hw::CONTROL);
         wr_word(c, hw::CONTROL, 12);
         wr_word(c, hw::PSIZE, 16);
-        gsp_fill(c, 0);
+        fill_region(c, 0);
         wr_word(c, hw::CONTROL, control);
     }
     c->io[(hw::PSIZE - machine::kGspIoBase) >> 4] = eq::sys::PXSIZE;

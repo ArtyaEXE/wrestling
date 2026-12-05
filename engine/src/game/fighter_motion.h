@@ -72,6 +72,18 @@ struct FighterActivity {
     uint16_t attack_mode, attack_type, attack_time, dizzy, dizzy_count;
 };
 
+struct FighterAnimationTrack {
+    uint16_t mode;
+    FighterLong script, cursor;
+    uint16_t ticks;
+    FighterLong frame;
+};
+
+struct FighterAnimation {
+    uint16_t shadow, left_rope, right_rope, speed;
+    std::array<FighterAnimationTrack, 2> tracks;
+};
+
 // Motion and collision data in a special process slot. This prefix has the
 // same byte layout in FWM3, including the independently written 16-bit halves.
 struct FighterMotion {
@@ -86,7 +98,8 @@ struct FighterMotion {
     uint16_t friction;
     FighterLinks links;
     FighterActivity activity;
-    static constexpr size_t image_bytes = 0x520 / 8;
+    FighterAnimation animation;
+    static constexpr size_t image_bytes = 0x660 / 8;
 };
 
 struct CameraPositions {
@@ -118,6 +131,34 @@ void set_grapple_xy(gsp *cpu, uint32_t fighter, bool image, uint32_t words);
 uint32_t fighter_word(gsp *cpu, uint32_t fighter, FighterWord word);
 uint32_t observe_fighter_word(gsp *cpu, uint32_t fighter, FighterWord word);
 void set_fighter_word(gsp *cpu, uint32_t fighter, FighterWord word, uint32_t value);
+
+enum class FighterTrack : unsigned { main, secondary };
+enum class TrackWord : unsigned { mode, ticks };
+enum class TrackLong : unsigned { script, cursor, frame };
+
+class AnimationTrackView {
+public:
+    uint32_t read(TrackWord word) const;
+    uint32_t read(TrackLong word) const;
+    uint32_t load(TrackLong word) const;
+    void write(TrackWord word, uint32_t value) const;
+    void write(TrackLong word, uint32_t value) const;
+    void store(TrackLong word, uint32_t value) const;
+
+private:
+    friend AnimationTrackView animation_track_at(gsp *, uint32_t, uint32_t);
+    AnimationTrackView(gsp *cpu, uint32_t slot, FighterAnimationTrack *track)
+        : cpu_(cpu), slot_(slot), track_(track) {}
+
+    gsp *cpu_;
+    uint32_t slot_;
+    FighterAnimationTrack *track_;
+};
+
+AnimationTrackView animation_track_at(gsp *cpu, uint32_t fighter, uint32_t slot);
+AnimationTrackView fighter_track(gsp *cpu, uint32_t fighter, FighterTrack track);
+uint32_t fighter_animation_speed(gsp *cpu, uint32_t fighter);
+void set_fighter_animation_speed(gsp *cpu, uint32_t fighter, uint32_t speed);
 
 FixedPosition camera_position(gsp *cpu, FixedPosition table, uint32_t slot);
 void store_camera_position(gsp *cpu, FixedPosition table, uint32_t slot, FixedPosition position);

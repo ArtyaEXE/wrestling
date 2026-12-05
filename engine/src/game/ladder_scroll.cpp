@@ -26,7 +26,7 @@ bool start_pair(gsp_t *c)
 {
     hit(anim_pair);
     auto &r = c->r;
-    wr_word(c, r[A13] + eq::plyr::ANI_SPEED, 0x100);
+    set_fighter_animation_speed(c, r[A13], 0x100);
     const uint32_t wrestler = fighter_word(c, r[A13], FighterWord::character);
     const auto scripts = r[A2] + (wrestler << 6);
     r[A1] = scripts + 32;

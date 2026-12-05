@@ -93,11 +93,11 @@ bool animate_walk(gsp_t *c, uint32_t fighter, WalkDirections &directions)
     }
     const bool fast = rd_word(c, fighter + P::WALK_FAST) || opponent_pose(c, fighter) == P::MODE_ONGROUND;
     if (fast) hit(p_fast);
-    wr_word(c, fighter + P::ANI_SPEED, fast ? 0xcd : 0x100);
+    set_fighter_animation_speed(c, fighter, fast ? 0xcd : 0x100);
 
     // Includes the move call, the step handler, its animation update and the track call.
     constexpr unsigned track_caller_slots = 4;
-    if (rd_word(c, fighter + P::ANIMODE2) & N::MODE_UNINT) {
+    if (fighter_track(c, fighter, FighterTrack::secondary).read(TrackWord::mode) & N::MODE_UNINT) {
         hit(p_unint);
     } else {
         const auto torso = paired_animation(c, fighter, A.torso_anims, fighter_word(c, fighter, FighterWord::next_facing));
@@ -151,7 +151,7 @@ bool apply_walking(gsp_t *c, uint32_t fighter, WalkDirections &directions)
         if (!play_walk_step(c, directions)) return false;
     }
     auto movement = fighter_word(c, fighter, FighterWord::move_direction);
-    if ((rd_word(c, fighter + P::ANIMODE) | rd_word(c, fighter + P::ANIMODE2)) & N::MODE_INTURN) {
+    if ((fighter_track(c, fighter, FighterTrack::main).read(TrackWord::mode) | fighter_track(c, fighter, FighterTrack::secondary).read(TrackWord::mode)) & N::MODE_INTURN) {
         hit(p_turn);
         if (!movement) {
             hit(p_turn_rest);

@@ -56,7 +56,6 @@ namespace S = eq::sound;
 namespace R = eq::ring;
 
 // The fields of an animation, from its ANIMODE (ANIM.ASM OANIMODE..).
-constexpr uint32_t kMode = 0, kBase = 0x10, kPc = 0x30, kCount = 0x50, kFrame = 0x60;
 
 struct Addr {
     uint32_t match_time, hyper_speed_on, commands, ani_zip;
@@ -114,6 +113,8 @@ struct AnimationCursor {
     unsigned callback_slots = 0;
     LeapHeight leap_height;
 
+    AnimationTrackView track(gsp_t *c) const { return animation_track_at(c, wrestler, slot); }
+
     uint32_t word(gsp_t *c)
     {
         const auto value = rd_word(c, pc);
@@ -153,7 +154,7 @@ void prepare_legacy_command_state(gsp_t *c, const AnimationCursor &anim, unsigne
 
 bool wait_one_tick(gsp_t *c, const AnimationCursor &anim)
 {
-    wr_word(c, anim.slot + kCount, 1);
+    anim.track(c).write(TrackWord::ticks, 1);
     c->r[A0] = 1;
     return false;
 }
@@ -212,14 +213,14 @@ bool ani_zip(gsp_t *, AnimationCursor &)
 // 1: the script again from its start.
 bool ani_repeat(gsp_t *c, AnimationCursor &anim)
 {
-    anim.pc = rd_long(c, anim.slot + kBase);
+    anim.pc = anim.track(c).read(TrackLong::script);
     return true;
 }
 // 2 (mode bits): the animation's mode; some status flags cleared; a wrestler asleep (KO'd) is woken.
 bool ani_setmode(gsp_t *c, AnimationCursor &anim)
 {
     const auto mode = anim.word(c);
-    wr_word(c, anim.slot + kMode, mode);
+    anim.track(c).write(TrackWord::mode, mode);
     const auto flags = rd_long(c, anim.wrestler + P::STATUS_FLAGS);
     wr_long(c, anim.wrestler + P::STATUS_FLAGS, flags & ~P::SF_CLEAR_BITS);
     const auto asleep = process_ticks(c, anim.wrestler);
@@ -293,7 +294,7 @@ bool ani_attack_off(gsp_t *c, AnimationCursor &anim)
 {
     const auto wrestler = anim.wrestler;
     const auto mode = gsp_rd(c, wrestler + P::ANIMODE, 16);
-    wr_word(c, wrestler + P::ANIMODE, mode & ~(N::MODE_CHECKHIT | N::MODE_WAITHITOPP));
+    fighter_track(c, wrestler, FighterTrack::main).write(TrackWord::mode, mode & ~(N::MODE_CHECKHIT | N::MODE_WAITHITOPP));
     const auto status = gsp_rd(c, wrestler + P::STATUS_FLAGS, 16);
     wr_word(c, wrestler + P::STATUS_FLAGS, status & ~P::M_SMART_ATTACK);
     wr_long(c, wrestler + P::SMART_TARGET, 0);
@@ -353,7 +354,7 @@ bool check_free_toss(gsp_t *c)
 {
     auto &r = c->r;
     const auto w = r[A13];
-    r[A0] = rd_word(c, w + P::ANIMODE) | N::MODE_STATUS;
+    r[A0] = fighter_track(c, w, FighterTrack::main).read(TrackWord::mode) | N::MODE_STATUS;
     const auto opponent = load_wrestler_at_slot(c, A.process_ptrs + fighter_target(c, w, TargetField::slot) * 32);
     r[A1] = gsp_ld(c, w + P::OBJ_ZPOS, 1);
     const auto delta = gsp_ld(c, opponent + P::OBJ_ZPOS, 1) - r[A1];
@@ -535,7 +536,7 @@ template<MatSound Sound> bool invoke_mat_sound(gsp_t *c) { return call_mat_sound
 bool ani_code(gsp_t *c, AnimationCursor &anim)
 {
     const auto target = anim.addr(c);
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto check = animation_check_at(target);
     // The backward-slide correction leaves the pending leap result available to the next command.
     if (check != AnimationCheck::stop_backward_slide) publish_leap_height(c, anim.leap_height);
@@ -569,26 +570,26 @@ bool ani_code(gsp_t *c, AnimationCursor &anim)
     // Some callbacks deliberately update the owner or the saved continuation.
     anim.wrestler = c->r[A13];
     anim.slot = c->r[A10];
-    anim.pc = rd_long(c, anim.slot + kPc);
+    anim.pc = anim.track(c).read(TrackLong::cursor);
     return true;
 }
 // 73: the animation ends (MODE_END).
 bool ani_end(gsp_t *c, AnimationCursor &anim)
 {
     prepare_legacy_command_state(c, anim, 73);
-    const auto previous = rd_word(c, anim.slot + kMode);
+    const auto previous = anim.track(c).read(TrackWord::mode);
     const auto mode = previous | N::MODE_END;
     c->r[A0] = mode;
     set_result_flags(c, previous);
     c->z = mode == 0;
-    wr_word(c, anim.slot + kMode, mode);
+    anim.track(c).write(TrackWord::mode, mode);
     return false;
 }
 // 38 (speed): ANI_SPEED (100h normal).
 bool ani_setspeed(gsp_t *c, AnimationCursor &anim)
 {
     const auto speed = anim.word(c);
-    wr_word(c, anim.wrestler + P::ANI_SPEED, speed);
+    set_fighter_animation_speed(c, anim.wrestler, speed);
     c->r[A0] = speed;
     return true;
 }
@@ -614,8 +615,8 @@ bool ani_goto(gsp_t *c, AnimationCursor &anim)
 bool ani_changeanim(gsp_t *c, AnimationCursor &anim)
 {
     anim.pc = anim.addr(c);
-    wr_long(c, anim.slot + kPc, anim.pc);
-    wr_long(c, anim.slot + kBase, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
+    anim.track(c).write(TrackLong::script, anim.pc);
     return true;
 }
 // 44 (velocity, how): the x velocity - as is (0), by the facing (1), away from the hit (2), toward the opponent.
@@ -674,8 +675,8 @@ bool ani_ifnotstatus(gsp_t *c, AnimationCursor &anim)
 bool ani_friction(gsp_t *c, AnimationCursor &anim)
 {
     wr_word(c, anim.wrestler + P::OBJ_FRICTION, anim.word(c));
-    const auto mode = rd_word(c, anim.wrestler + P::ANIMODE) | N::MODE_FRICTION;
-    wr_word(c, anim.wrestler + P::ANIMODE, mode);
+    const auto mode = fighter_track(c, anim.wrestler, FighterTrack::main).read(TrackWord::mode) | N::MODE_FRICTION;
+    fighter_track(c, anim.wrestler, FighterTrack::main).write(TrackWord::mode, mode);
     c->r[A0] = mode;
     return true;
 }
@@ -695,13 +696,13 @@ bool ani_gravity_off(gsp_t *c, AnimationCursor &anim)
 
 uint32_t landing_partner(gsp_t *c, const AnimationCursor &anim, uint32_t &scratch)
 {
-    scratch = rd_word(c, anim.wrestler + P::ANIMODE);
+    scratch = fighter_track(c, anim.wrestler, FighterTrack::main).read(TrackWord::mode);
     if (!(scratch & (1u << N::MODE_KEEPATTACHED_BIT))) return 0;
     const auto held = grapple_partner(c, anim.wrestler);
     if (!held) return 0;
     scratch = grapple_partner(c, held);
     if (scratch != anim.wrestler) return 0;
-    scratch = rd_word(c, held + P::ANIMODE);
+    scratch = fighter_track(c, held, FighterTrack::main).read(TrackWord::mode);
     return scratch & (1u << N::MODE_GHOST_BIT) ? 0 : held;
 }
 
@@ -799,13 +800,13 @@ bool ani_ifbuttons(gsp_t *c, AnimationCursor &anim)
 bool ani_setlong(gsp_t *c, AnimationCursor &anim)
 {
     const auto args = anim.pc;
-    const auto saved_pc = anim.slot + kPc;
-    wr_long(c, saved_pc, args + 48);
+    const auto track = anim.track(c);
+    track.write(TrackLong::cursor, args + 48);
     const auto offset = static_cast<int16_t>(anim.unsigned_word(c));
     const auto value = anim.addr(c);
     wr_long(c, anim.wrestler + offset, value);
     // The destination can overlap the saved cursor itself.
-    anim.pc = rd_long(c, saved_pc);
+    anim.pc = track.read(TrackLong::cursor);
     return true;
 }
 // 83 (script): there if the last hit was blocked.
@@ -816,7 +817,7 @@ bool ani_ifblocked(gsp_t *c, AnimationCursor &anim)
 // 97: the button press counts cleared.
 bool ani_clr_butcount(gsp_t *c, AnimationCursor &anim)
 {
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     wr_long(c, anim.wrestler + P::PUNCHB_COUNT, 0);
     wr_long(c, anim.wrestler + P::SPUNCHB_COUNT, 0);
     wr_word(c, anim.wrestler + P::SKICKB_COUNT, 0);
@@ -827,7 +828,7 @@ bool branch_on_button_count(gsp_t *c, AnimationCursor &anim, bool less)
 {
     const auto args = anim.pc;
     anim.pc += 64;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto offset = static_cast<int16_t>(gsp_rd(c, args, 16));
     const auto count = static_cast<int16_t>(gsp_rd(c, anim.wrestler + offset, 16));
     const auto threshold = static_cast<int16_t>(gsp_rd(c, args + 16, 16));
@@ -871,7 +872,7 @@ bool ani_startattack(gsp_t *c, AnimationCursor &anim)
 {
     const auto args = anim.pc;
     anim.pc += 32;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     set_fighter_word(c, anim.wrestler, FighterWord::attack_type, gsp_rd(c, args, 16));
     const auto ticks = static_cast<int16_t>(gsp_rd(c, args + 16, 16));
     const auto now = gsp_rd(c, A.round_tickcount, 16);
@@ -955,7 +956,7 @@ bool ani_superslave2(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     set_animation_effect_context(c, anim);
     anim.pc = gsp_add(c, args, 0x60, 0);
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto held = grapple_partner(c, anim.wrestler);
     const auto backlink = grapple_partner(c, held);
     auto &r = c->r;
@@ -966,16 +967,16 @@ bool ani_superslave2(gsp_t *c, AnimationCursor &anim)
 
     hit(p_hold);
     const auto ticks = rd_word(c, args);
-    const auto speed = rd_word(c, anim.wrestler + P::ANI_SPEED);
-    wr_word(c, anim.slot + kCount, low_product(c, speed, ticks) >> 8);
-    wr_long(c, anim.slot + kFrame, rd_long(c, rd_long(c, args + 0x10)));
+    const auto speed = fighter_animation_speed(c, anim.wrestler);
+    anim.track(c).write(TrackWord::ticks, low_product(c, speed, ticks) >> 8);
+    anim.track(c).write(TrackLong::frame, rd_long(c, rd_long(c, args + 0x10)));
     const auto table = rd_long(c, args + 0x30);
     const auto fighter = fighter_word(c, held, FighterWord::character);
     const auto index = rd_word(c, args + 0x50);
     const auto row = rd_long(c, table + 32 * fighter) + low_product(c, 0x50, index);
     const auto held_frame = rd_long(c, rd_long(c, row));
-    wr_long(c, held + P::CUR_FRAME, held_frame);
-    const auto holder_frame = rd_long(c, anim.wrestler + P::CUR_FRAME);
+    fighter_track(c, held, FighterTrack::main).write(TrackLong::frame, held_frame);
+    const auto holder_frame = fighter_track(c, anim.wrestler, FighterTrack::main).read(TrackLong::frame);
     const auto holder_offsets = measure_image<get_mpart_offsets>(c, holder_frame);
     const auto held_offsets = measure_image<get_mpart_offsets>(c, held_frame);
     const auto holder_width = measure_image<get_mpart_xsize>(c, holder_frame);
@@ -1019,7 +1020,7 @@ bool spawn_animation_child(gsp_t *c, AnimationCursor &anim, uint32_t owner,
                            uint32_t arguments, uint32_t id, uint32_t wake)
 {
     // A diagnostic can stop here. The saved script PC must already follow the operands.
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     c->r[A4] = arguments;
     return create_animation_child(c, {anim.wrestler, anim.slot, owner, arguments, id, wake}, anim.callback_slots);
 }
@@ -1068,7 +1069,7 @@ bool ani_setoppvels(gsp_t *c, AnimationCursor &anim)
 {
     const auto args = anim.pc;
     anim.pc += 3 * 32;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     auto opponent = grapple_partner(c, anim.wrestler);
     if (grapple_partner(c, opponent) != anim.wrestler)
         opponent = rd_long(c, anim.wrestler + P::WHOIHIT);
@@ -1092,7 +1093,7 @@ uint32_t animation_table_script(gsp_t *c, uint32_t table, uint32_t wrestler)
 bool ani_slaveanim(gsp_t *c, AnimationCursor &anim)
 {
     const auto table = anim.addr(c);
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto held = grapple_partner(c, anim.wrestler);
     c->r[A2] = held;
     c->r[A5] = table;
@@ -1150,7 +1151,7 @@ bool ani_safe_time(gsp_t *c, AnimationCursor &anim)
 bool ani_face(gsp_t *c, AnimationCursor &anim)
 {
     const auto facing = anim.unsigned_word(c);
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     set_fighter_word(c, anim.wrestler, FighterWord::facing, facing_for_image(c, anim.wrestler, facing));
     return true;
 }
@@ -1158,7 +1159,7 @@ bool ani_face(gsp_t *c, AnimationCursor &anim)
 bool ani_checkword(gsp_t *c, AnimationCursor &anim)
 {
     const auto offset = static_cast<int16_t>(anim.unsigned_word(c));
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const bool set = gsp_rd(c, anim.wrestler + offset, 16) != 0;
     const auto mode = anim.wrestler + P::ANIMODE;
     const auto value = gsp_rd(c, mode, 16);
@@ -1182,7 +1183,7 @@ bool opp_mode(gsp_t *c, AnimationCursor &anim, bool set)
 {
     const auto args = anim.pc;
     anim.pc += 16;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto held = grapple_partner(c, anim.wrestler);
     if (!held || !grapple_partner(c, held)) return true;
     const auto address = held + P::ANIMODE;
@@ -1224,7 +1225,7 @@ bool ani_ifoppmode(gsp_t *c, AnimationCursor &anim)
 {
     const auto args = anim.pc;
     anim.pc += 48;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto closest = static_cast<int16_t>(fighter_target_slot_bits(c, anim.wrestler));
     const auto opponent = wrestler_at_slot(c, A.process_ptrs + 32 * closest);
     const auto current = static_cast<int16_t>(gsp_rd(c, opponent + P::PLYRMODE, 16));
@@ -1323,7 +1324,7 @@ bool if_rptcount(gsp_t *c, AnimationCursor &anim, bool want)
 {
     const auto args = anim.pc;
     anim.pc += 32;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     if ((gsp_rd(c, anim.wrestler + P::RPT_COUNT, 16) != 0) == want) anim.pc = rd_long(c, args);
     return true;
 }
@@ -1355,7 +1356,7 @@ bool ani_bounce(gsp_t *c, AnimationCursor &anim)
 bool ani_shakeall(gsp_t *c, AnimationCursor &anim)
 {
     const auto strength = anim.word(c);
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     c->r[A1] = G::ROPE_BOUNCEUD;
     c->r[A2] = strength;
     const auto outside = fighter_word(c, anim.wrestler, FighterWord::ring_level);
@@ -1382,7 +1383,7 @@ bool side_rope(gsp_t *c, AnimationCursor &anim, uint32_t action, uint32_t action
     const auto x = rd_word(c, anim.wrestler + P::OBJ_XPOSINT);
     const auto z = rd_long(c, anim.wrestler + P::OBJ_ZPOS);
     const auto strength = anim.word(c);
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
 
     set_animation_effect_context(c, anim);
     c->r[A14] = x;
@@ -1414,7 +1415,7 @@ bool ani_draw_name(gsp_t *c, AnimationCursor &anim)
 // 127 (y, negative: kept): the scroll follows the wrestler's SCROLL_Y (M_SCROLL_CTRL).
 bool ani_scroll_ctrl(gsp_t *c, AnimationCursor &anim)
 {
-    wr_long(c, anim.slot + kPc, anim.pc + 16);
+    anim.track(c).write(TrackLong::cursor, anim.pc + 16);
     const auto scroll = static_cast<int16_t>(anim.unsigned_word(c));
     if (scroll >= 0) wr_word(c, anim.wrestler + P::SCROLL_Y, static_cast<uint16_t>(scroll));
     const auto status = anim.wrestler + P::STATUS_FLAGS;
@@ -1433,7 +1434,7 @@ bool ani_target(gsp_t *c, AnimationCursor &anim)
 {
     const auto args = anim.pc;
     anim.pc += 48;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto closest_num = fighter_target(c, anim.wrestler, TargetField::slot);
     const auto target = wrestler_at_slot(c, A.process_ptrs + 32 * closest_num);
     const auto facing_difference = rd_word(c, anim.wrestler + P::OBJ_CONTROL) ^ rd_word(c, target + P::OBJ_CONTROL);
@@ -1454,7 +1455,7 @@ bool ani_xflip_tbl(gsp_t *c, AnimationCursor &anim)
 {
     const auto args = anim.pc;
     anim.pc += 32;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto held = grapple_partner(c, anim.wrestler);
     if (grapple_partner(c, held) != anim.wrestler) return true;
     const auto fighter = static_cast<int16_t>(gsp_rd(c, held + P::WRESTLERNUM, 16));
@@ -1466,7 +1467,7 @@ bool ani_xflip_tbl(gsp_t *c, AnimationCursor &anim)
 bool ani_setopp_plyrmode(gsp_t *c, AnimationCursor &anim)
 {
     const auto requested = anim.unsigned_word(c);
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto held = grapple_partner(c, anim.wrestler);
     if (grapple_partner(c, held) == anim.wrestler &&
         gsp_rd(c, held + P::PLYRMODE, 16) != P::MODE_DEAD)
@@ -1484,8 +1485,8 @@ bool ani_pause(gsp_t *c, AnimationCursor &anim)
 {
     prepare_legacy_command_state(c, anim, 28);
     const auto ticks = anim.word(c);
-    wr_long(c, anim.slot + kPc, anim.pc);
-    wr_word(c, anim.slot + kCount, ticks);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
+    anim.track(c).write(TrackWord::ticks, ticks);
     c->r[A4] = anim.pc;
     c->r[A14] = ticks;
     set_result_flags(c, ticks);
@@ -1566,7 +1567,7 @@ bool ani_shadowtrail(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     const auto enabled = gsp_rd(c, args, 16) != 0;
     anim.pc += enabled ? 64 : 16;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
 
     if (!enabled) {
         const auto process = rd_long(c, trail);
@@ -1702,7 +1703,7 @@ bool ani_waitroll(gsp_t *c, AnimationCursor &anim)
         if (to == Dead) {  // stays dead
             anim.pc = A.xxx_dead_anim;
             r[A14] = anim.pc;
-            wr_long(c, anim.slot + kBase, anim.pc);
+            anim.track(c).write(TrackLong::script, anim.pc);
             return true;
         }
     }
@@ -1739,7 +1740,7 @@ bool ani_attchimage(gsp_t *c, AnimationCursor &anim)
 {
     const auto args = anim.pc;
     anim.pc += 48;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     set_grapple_xy(c, anim.wrestler, true, 0);
     const auto image = rd_long(c, args);
     if (image) {
@@ -1818,7 +1819,7 @@ bool ani_damageopp(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     set_animation_effect_context(c, anim);
     anim.pc += 32;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto victim = held_or_hit(c, anim.wrestler);
     auto amount = rd_word(c, args);
     const auto last = rd_word(c, victim + P::LAST_DAMAGE);
@@ -1857,7 +1858,7 @@ bool if_rope(gsp_t *c, AnimationCursor &anim, bool branch_if_close)
 {
     const auto args = anim.pc;
     anim.pc += 64;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     c->r[A11] = branch_if_close ? 0 : 1;
     c->r[A14] = anim.pc;
     if (fighter_word(c, anim.wrestler, FighterWord::ring_level)) return true;
@@ -1894,7 +1895,7 @@ bool ani_oppoffset(gsp_t *c, AnimationCursor &anim)
 {
     const auto args = anim.pc;
     anim.pc += 32;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto held = grapple_partner(c, anim.wrestler);
     if (!held || !grapple_partner(c, held)) return true;
     const auto fighter = static_cast<int16_t>(gsp_rd(c, held + P::WRESTLERNUM, 16));
@@ -1943,7 +1944,7 @@ bool ani_opp_getup(gsp_t *c, AnimationCursor &anim)
 {
     const auto args = anim.pc;
     anim.pc += 16;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto victim = held_or_hit(c, anim.wrestler);
     if (!victim) return true;
 
@@ -1979,7 +1980,7 @@ bool ani_attachvel(gsp_t *c, AnimationCursor &anim)
 {
     const auto args = anim.pc;
     anim.pc += 3 * 32;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto held = grapple_partner(c, anim.wrestler);
     if (!held || !grapple_partner(c, held)) return true;
     wr_long(c, held + P::OBJ_YVEL, rd_long(c, args + 32));
@@ -2006,12 +2007,12 @@ bool ani_slide_back(gsp_t *c, AnimationCursor &anim)
     const auto range = anim.word(c);
     const auto speed = anim.addr(c);
     const auto alternate = anim.addr(c);
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     auto &r = c->r;
     r[A8] = range;
     r[A9] = speed;
     r[A7] = alternate;
-    const auto mode = rd_word(c, anim.wrestler + P::ANIMODE);
+    const auto mode = fighter_track(c, anim.wrestler, FighterTrack::main).read(TrackWord::mode);
     if (!(mode & N::MODE_STATUS)) {
         anim.pc = alternate;
         return true;
@@ -2049,7 +2050,7 @@ bool ani_slide_back(gsp_t *c, AnimationCursor &anim)
     r[A9] = velocity;
     wr_long(c, anim.wrestler + P::OBJ_XVEL, velocity);
     wr_word(c, anim.wrestler + P::OBJ_FRICTION, 0x3000);
-    wr_word(c, anim.wrestler + P::ANIMODE, mode | N::MODE_FRICTION);
+    fighter_track(c, anim.wrestler, FighterTrack::main).write(TrackWord::mode, mode | N::MODE_FRICTION);
     return true;
 }
 
@@ -2073,7 +2074,7 @@ bool ani_rot(gsp_t *c, AnimationCursor &anim)
 {
     prepare_legacy_command_state(c, anim, 126);
     c->r[A14] = 1;
-    wr_word(c, anim.slot + kCount, 1);
+    anim.track(c).write(TrackWord::ticks, 1);
     return false;
 }
 
@@ -2134,23 +2135,23 @@ bool ani_hmbwait(gsp_t *c, AnimationCursor &anim)
     prepare_legacy_command_state(c, anim, 103);
     const auto args = anim.pc;
     anim.pc = gsp_add(c, args, 48, 0);
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto blocker = fighter_word(c, anim.wrestler, FighterWord::hit_blocker);
     c->r[A1] = blocker;
     c->r[A14] = anim.pc;
     set_result_flags(c, blocker);
     if (blocker) {
-        wr_word(c, anim.slot + kCount, rd_word(c, args + 32));
+        anim.track(c).write(TrackWord::ticks, rd_word(c, args + 32));
         return false;
     }
 
-    const auto mode = rd_word(c, anim.wrestler + P::ANIMODE);
+    const auto mode = fighter_track(c, anim.wrestler, FighterTrack::main).read(TrackWord::mode);
     const bool missed = !(mode & N::MODE_STATUS);
     c->r[A14] = mode;
     set_result_flags(c, mode);
     c->z = missed;
     // MOVE from script memory to ANICNT preserves Z from the hit/block test.
-    wr_word(c, anim.slot + kCount, rd_word(c, args + (missed ? 16 : 0)));
+    anim.track(c).write(TrackWord::ticks, rd_word(c, args + (missed ? 16 : 0)));
     return missed;
 }
 
@@ -2159,7 +2160,7 @@ bool ani_changeanim_tbl(gsp_t *c, AnimationCursor &anim)
     const auto fighter = static_cast<int16_t>(gsp_rd(c, anim.wrestler + P::WRESTLERNUM, 16));
     const auto table = anim.addr(c);
     anim.pc = animation_table_script(c, table, fighter);
-    wr_long(c, anim.slot + kBase, anim.pc);
+    anim.track(c).write(TrackLong::script, anim.pc);
     return true;
 }
 
@@ -2182,7 +2183,7 @@ bool ani_if_rptcount_lt(gsp_t *c, AnimationCursor &anim)
 bool ani_opp_face(gsp_t *c, AnimationCursor &anim)
 {
     const auto facing = anim.unsigned_word(c);
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto held = grapple_partner(c, anim.wrestler);
     if (grapple_partner(c, held) == anim.wrestler)
         set_fighter_word(c, held, FighterWord::facing, facing_for_image(c, held, facing));
@@ -2200,7 +2201,7 @@ bool ani_setflag(gsp_t *c, AnimationCursor &anim)
 bool ani_shakeropes(gsp_t *c, AnimationCursor &anim)
 {
     const auto strength = anim.word(c);
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     c->r[A1] = G::ROPE_BOUNCEUD;
     c->r[A2] = strength;
     const auto outside = fighter_word(c, anim.wrestler, FighterWord::ring_level);
@@ -2221,7 +2222,7 @@ bool ani_shakeropes(gsp_t *c, AnimationCursor &anim)
 bool ani_set_target(gsp_t *c, AnimationCursor &anim)
 {
     const auto area = anim.word(c);
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     set_animation_effect_context(c, anim);
     // This command receives the already selected target in A11.
     c->r[A0] = area;
@@ -2233,7 +2234,7 @@ bool ani_superslave(gsp_t *c, AnimationCursor &anim)
 {
     const auto table = anim.addr(c);
     const auto index = anim.word(c);
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto held = grapple_partner(c, anim.wrestler);
     auto &r = c->r;
     r[A5] = table;
@@ -2244,7 +2245,7 @@ bool ani_superslave(gsp_t *c, AnimationCursor &anim)
     const auto fighter = fighter_word(c, held, FighterWord::character);
     const auto row = rd_long(c, table + 32 * fighter) + low_product(c, 80, index);
     const auto frame = rd_long(c, rd_long(c, row));
-    wr_long(c, held + P::CUR_FRAME, frame);
+    fighter_track(c, held, FighterTrack::main).write(TrackLong::frame, frame);
     set_fighter_grapple_offset(c, anim.wrestler, GrappleOffset::x, gsp_rd(c, row + 32, 16));
     set_fighter_grapple_offset(c, anim.wrestler, GrappleOffset::y, gsp_rd(c, row + 48, 16));
     const auto facing = fighter_word(c, anim.wrestler, FighterWord::facing);
@@ -2270,7 +2271,7 @@ bool ani_singlestep(gsp_t *c, AnimationCursor &anim)
     const Frame frame(c);
     const auto pressed = read_pressed_buttons(c);
     if (pressed) return true;
-    wr_word(c, anim.slot + kCount, 0);
+    anim.track(c).write(TrackWord::ticks, 0);
     return false;
 }
 
@@ -2326,7 +2327,7 @@ bool ani_set_opp_xvel(gsp_t *c, AnimationCursor &anim)
 {
     const auto args = anim.pc;
     anim.pc += 48;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto held = grapple_partner(c, anim.wrestler);
     if (grapple_partner(c, held) != anim.wrestler) return true;
     auto speed = rd_long(c, args);
@@ -2349,7 +2350,7 @@ bool ani_waithitany(gsp_t *c, AnimationCursor &anim)
     gsp_sub(c, y, ground, 0);
     if (s32(y) <= s32(ground)) return play_animation_bounce_sound(c, anim);
 
-    const auto mode = rd_word(c, anim.wrestler + P::ANIMODE);
+    const auto mode = fighter_track(c, anim.wrestler, FighterTrack::main).read(TrackWord::mode);
     const bool stalled = !(mode & N::MODE_STATUS);
     c->r[A14] = mode;
     set_result_flags(c, mode);
@@ -2361,7 +2362,7 @@ bool ani_leapatopp(gsp_t *c, AnimationCursor &anim)
 {
     const auto args = anim.pc;
     anim.pc += 10 * 16;
-    wr_long(c, anim.slot + kPc, anim.pc);
+    anim.track(c).write(TrackLong::cursor, anim.pc);
     const auto closest = static_cast<int16_t>(fighter_target_slot_bits(c, anim.wrestler));
     const auto opponent = wrestler_process_at(c, static_cast<uint32_t>(closest));
     anim.leap_height.value = leap_at_opponent(c, anim.wrestler, opponent, args);
@@ -2468,7 +2469,7 @@ Ran read_script(gsp_t *c, AnimationCursor anim, LeapHeight *leap_height = nullpt
                     publish_leap_height(c, anim.leap_height);
                     return Ran::Done;
                 }
-                wr_long(c, anim.slot + kPc, anim.pc);
+                anim.track(c).write(TrackLong::cursor, anim.pc);
                 continue;
             }
             // Keep the existing out-of-table path for unsupported script words.
@@ -2480,15 +2481,16 @@ Ran read_script(gsp_t *c, AnimationCursor anim, LeapHeight *leap_height = nullpt
         }
 
         hit(p_frame);
-        const auto speed = rd_word(c, anim.wrestler + P::ANI_SPEED);
+        const auto speed = fighter_animation_speed(c, anim.wrestler);
         const auto ticks = (gsp_zext(word, c->fs[1]) * speed) >> 8;
         const auto hyper = rd_word(c, A.hyper_speed_on);
         const auto shift = (0u - hyper) & 31;
         const auto duration = ticks >> shift;
-        wr_word(c, anim.slot + kCount, duration);
+        const auto track = anim.track(c);
+        track.write(TrackWord::ticks, duration);
         const auto image = gsp_ld(c, anim.addr(c), 1);
-        wr_long(c, anim.slot + kFrame, image);
-        wr_long(c, anim.slot + kPc, anim.pc);
+        track.write(TrackLong::frame, image);
+        track.write(TrackLong::cursor, anim.pc);
 
         r[A0] = image;
         r[A1] = duration;
@@ -2509,12 +2511,13 @@ uint32_t handler_of(gsp_t *c) { return c->r[A0] == 0 ? A.ani_zip : c->r[A0]; }
 bool due(gsp_t *c)
 {
     uint32_t *r = c->r;
-    if (((r[A0] = rd_word(c, r[A10] + kMode)) >> N::MODE_END_BIT) & 1) {
+    const auto track = animation_track_at(c, r[A13], r[A10]);
+    if (((r[A0] = track.read(TrackWord::mode)) >> N::MODE_END_BIT) & 1) {
         hit(p_ended);
         return false;
     }
-    r[A0] = rd_word(c, r[A10] + kCount) - 1;
-    wr_word(c, r[A10] + kCount, r[A0]);
+    r[A0] = track.read(TrackWord::ticks) - 1;
+    track.write(TrackWord::ticks, r[A0]);
     return s32(r[A0]) <= 0;
 }
 
@@ -2523,7 +2526,7 @@ bool due(gsp_t *c)
 bool animate(gsp_t *c)
 {
     if (!due(c)) return true;
-    c->r[A4] = rd_long(c, c->r[A10] + kPc);
+    c->r[A4] = animation_track_at(c, c->r[A13], c->r[A10]).read(TrackLong::cursor);
     Ran ran;
     {
         const Frame f(c);  // the script runs in animate's frame (what its commands call is that deep)
@@ -2548,7 +2551,7 @@ bool animate_one(gsp_t *c, uint32_t mode_field)
 int run_in_machine(gsp_t *c, bool reload, bool tick)
 {
     if (tick && !due(c)) return returns(c);
-    if (reload) c->r[A4] = rd_long(c, c->r[A10] + kPc);
+    if (reload) c->r[A4] = animation_track_at(c, c->r[A13], c->r[A10]).read(TrackLong::cursor);
     if (read_script(c, {c->r[A13], c->r[A10], c->r[A4]}) == Ran::Done) return returns(c);
     c->pc = handler_of(c);
     return 1;
@@ -2564,9 +2567,10 @@ bool begin_animation(gsp_t *c, uint32_t wrestler, uint32_t field, uint32_t scrip
     if (leap_height) leap_height->valid = false;
     auto &r = c->r;
     const auto slot = wrestler + field;
+    const auto track = animation_track_at(c, wrestler, slot);
     if (start == AnimationStart::if_changed) {
-        r[A2] = rd_word(c, slot + kMode);
-        if (!(r[A2] & N::MODE_END) && (r[A2] = rd_long(c, slot + kBase)) == script) {
+        r[A2] = track.read(TrackWord::mode);
+        if (!(r[A2] & N::MODE_END) && (r[A2] = track.read(TrackLong::script)) == script) {
             hit(p_same);
             // A caller can branch on the equality comparison even when the script is kept.
             set_result_flags(c, 0);
@@ -2576,13 +2580,13 @@ bool begin_animation(gsp_t *c, uint32_t wrestler, uint32_t field, uint32_t scrip
         }
     }
     hit(p_switch);
-    wr_long(c, slot + kBase, script);
-    wr_long(c, slot + kPc, script);
-    wr_word(c, slot + kMode, 0);
+    track.write(TrackLong::script, script);
+    track.write(TrackLong::cursor, script);
+    track.write(TrackWord::mode, 0);
     if (field == P::ANIMODE) wr_long(c, wrestler + P::OBJ_GRAVITY, G::GRAVITY);
     // Starting the first tick consumes the initial count of one immediately.
     hit(p_tick);
-    wr_word(c, slot + kCount, 0);
+    track.write(TrackWord::ticks, 0);
     const auto a4 = r[A4], a10 = r[A10];
     // animate_wrestler, its two saved registers and animate's own call.
     const unsigned slots = caller_slots + 4;

@@ -39,7 +39,7 @@ int32_t s32(uint32_t v) { return static_cast<int32_t>(v); }
 CollisionBoxResult build_collision_box(gsp_t *c, uint32_t w)
 {
     hit(p_box);
-    const uint32_t frame = rd_long(c, w + P::CUR_FRAME);
+    const uint32_t frame = fighter_track(c, w, FighterTrack::main).read(TrackLong::frame);
     uint32_t zoff = static_cast<uint32_t>(-30), depth = 60;
     const uint32_t mode = fighter_word(c, w, FighterWord::mode);
     if (mode == P::MODE_ONGROUND) {

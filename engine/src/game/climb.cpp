@@ -35,7 +35,7 @@ bool within(int32_t value, int32_t center, int32_t distance)
 
 bool can_interrupt(gsp_t *c, uint32_t fighter)
 {
-    return !(rd_word(c, fighter + P::ANIMODE) & (1u << eq::anim::MODE_UNINT_BIT));
+    return !(fighter_track(c, fighter, FighterTrack::main).read(TrackWord::mode) & (1u << eq::anim::MODE_UNINT_BIT));
 }
 
 RingLineSample sample_side(gsp_t *c, uint32_t fighter, uint32_t line)
@@ -188,7 +188,7 @@ bool leave_ring(gsp_t *c, uint32_t fighter, ExitRope rope)
     if (rope == ExitRope::top && (rd_word(c, fighter + P::STATUS_FLAGS) & (1u << P::B_ZOMBIE))) {
         hit(zombie);
         const auto script = script_for(c, fighter, exits.roll);
-        return rd_long(c, fighter + P::ANIBASE) == script || climb_with_script(c, fighter, script, false);
+        return fighter_track(c, fighter, FighterTrack::main).read(TrackLong::script) == script || climb_with_script(c, fighter, script, false);
     }
     const auto mode = fighter_word(c, fighter, FighterWord::mode);
     if (mode == P::MODE_ATTACHED || mode == P::MODE_RUNNING || mode == P::MODE_OPPOVERHEAD) return true;
@@ -295,10 +295,10 @@ TurnbuckleAttempt apply_turnbuckle_climb(gsp_t *c, uint32_t fighter, uint32_t st
 
 void apply_turnbuckle_bounds(gsp_t *c, uint32_t fighter)
 {
-    const auto animation = rd_word(c, fighter + P::ANIMODE);
+    const auto animation = fighter_track(c, fighter, FighterTrack::main).read(TrackWord::mode);
     if (may_escape_turnbuckle(c, fighter)) {
         hit(escape);
-        wr_word(c, fighter + P::ANIMODE, animation | eq::anim::MODE_NOCONFINE);
+        fighter_track(c, fighter, FighterTrack::main).write(TrackWord::mode, animation | eq::anim::MODE_NOCONFINE);
         return;
     }
     if (fighter_word(c, fighter, FighterWord::ring_level)) {
@@ -312,7 +312,7 @@ void apply_turnbuckle_bounds(gsp_t *c, uint32_t fighter)
         if (edge.in_range && (right ? x > static_cast<int32_t>(edge.x) : x < static_cast<int32_t>(edge.x)))
             wr_word(c, fighter + P::OBJ_XPOSINT, edge.x);
     }
-    wr_word(c, fighter + P::ANIMODE, animation & ~eq::anim::MODE_NOCONFINE);
+    fighter_track(c, fighter, FighterTrack::main).write(TrackWord::mode, animation & ~eq::anim::MODE_NOCONFINE);
 }
 
 std::optional<bool> apply_wait_animation(gsp_t *c, uint32_t fighter, uint32_t continuation)

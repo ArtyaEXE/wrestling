@@ -378,14 +378,14 @@ template <uint32_t Flag>
 void status_from_flag(gsp_t *c)
 {
     auto &r = c->r;
-    r[A1] = rd_word(c, r[A13] + P::ANIMODE) & ~eq::anim::MODE_STATUS;
+    r[A1] = fighter_track(c, r[A13], FighterTrack::main).read(TrackWord::mode) & ~eq::anim::MODE_STATUS;
     const uint32_t flag = Flag == 0 ? a.close_door : Flag == 1 ? a.guy_up : a.guy_in;
     r[A14] = rd_word(c, flag);
     if (r[A14]) {
         native::hit(status_set);
         r[A1] |= eq::anim::MODE_STATUS;
     }
-    wr_word(c, r[A13] + P::ANIMODE, r[A1]);
+    fighter_track(c, r[A13], FighterTrack::main).write(TrackWord::mode, r[A1]);
 }
 
 // An animation for the beaten wrestler (dead_wrestler) from the process a13 (PUSH a13).
@@ -403,7 +403,7 @@ bool dead_animation(gsp_t *c, uint32_t script)
 bool make_disappear(gsp_t *c)
 {
     auto &r = c->r;
-    r[A1] = rd_word(c, r[A13] + P::ANIMODE) & ~eq::anim::MODE_STATUS;
+    r[A1] = fighter_track(c, r[A13], FighterTrack::main).read(TrackWord::mode) & ~eq::anim::MODE_STATUS;
     r[A14] = rd_word(c, a.close_door);
     if (r[A14] == 3) {
         native::hit(vanished);
@@ -412,7 +412,7 @@ bool make_disappear(gsp_t *c)
         r[A1] = restore_register(c);
         r[A1] |= eq::anim::MODE_STATUS;
     }
-    wr_word(c, r[A13] + P::ANIMODE, r[A1]);
+    fighter_track(c, r[A13], FighterTrack::main).write(TrackWord::mode, r[A1]);
     return true;
 }
 
@@ -434,7 +434,7 @@ void face(gsp_t *c)
 bool check_roll(gsp_t *c)
 {
     auto &r = c->r;
-    r[A0] = rd_word(c, r[A13] + P::ANIMODE) & ~eq::anim::MODE_STATUS;
+    r[A0] = fighter_track(c, r[A13], FighterTrack::main).read(TrackWord::mode) & ~eq::anim::MODE_STATUS;
     r[A1] = rd_word(c, r[A13] + P::OBJ_ZPOSINT);
     gsp_sub(c, r[A1], eq::ring::RING_Z_CENTER + 20, 0);
     if (c->z || (c->n ^ c->v)) {
@@ -446,7 +446,7 @@ bool check_roll(gsp_t *c)
         r[A0] = restore_register(c);
         r[A0] |= eq::anim::MODE_STATUS;
     }
-    wr_word(c, r[A13] + P::ANIMODE, r[A0]);
+    fighter_track(c, r[A13], FighterTrack::main).write(TrackWord::mode, r[A0]);
     return true;
 }
 

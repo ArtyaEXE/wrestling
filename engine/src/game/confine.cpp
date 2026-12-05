@@ -439,7 +439,7 @@ bool initialize_ring_lines(gsp_t *c, const Symbols &symbols)
 
 static bool bound_fighter(gsp_t *c, Bounds &r)
 {
-    const auto animation = r.a0 = rd_word(c, r.fighter + P::ANIMODE);
+    const auto animation = r.a0 = fighter_track(c, r.fighter, FighterTrack::main).read(TrackWord::mode);
     if (!(animation & (1u << N::MODE_NOCONFINE_BIT))) {
         const auto mode = r.a0 = fighter_word(c, r.fighter, FighterWord::mode);
         r.compare(c, mode, P::MODE_ATTACHED);

@@ -44,6 +44,19 @@ constexpr ActivityField activity_fields[] = {
 };
 static_assert(std::size(activity_fields) == static_cast<unsigned>(FighterWord::count));
 
+template<class Word>
+struct TrackField {
+    uint32_t offset;
+    Word FighterAnimationTrack::*member;
+};
+
+constexpr TrackField<uint16_t> track_words[] = {
+    {0, &FighterAnimationTrack::mode}, {0x50, &FighterAnimationTrack::ticks},
+};
+constexpr TrackField<FighterLong> track_longs[] = {
+    {0x10, &FighterAnimationTrack::script}, {0x30, &FighterAnimationTrack::cursor}, {0x60, &FighterAnimationTrack::frame},
+};
+
 FighterMotion *motion(gsp_t *c, uint32_t fighter)
 {
     return c->camera_ram_base ? machine::machine_of(c)->fighter_motion(fighter) : nullptr;
@@ -224,6 +237,77 @@ void set_fighter_word(gsp_t *c, uint32_t fighter, FighterWord word, uint32_t val
         return;
     }
     wr_word(c, fighter + field.offset, value);
+}
+
+AnimationTrackView animation_track_at(gsp_t *c, uint32_t fighter, uint32_t slot)
+{
+    const auto offset = slot - fighter;
+    if (offset == P::ANIMODE || offset == P::ANIMODE2)
+        if (auto *body = motion(c, fighter))
+            return {c, slot, &body->animation.tracks[offset == P::ANIMODE2]};
+    return {c, slot, nullptr};
+}
+
+AnimationTrackView fighter_track(gsp_t *c, uint32_t fighter, FighterTrack track)
+{
+    return animation_track_at(c, fighter, fighter + (track == FighterTrack::main ? P::ANIMODE : P::ANIMODE2));
+}
+
+uint32_t AnimationTrackView::read(TrackWord word) const
+{
+    const auto &field = track_words[static_cast<unsigned>(word)];
+    if (track_ && cpu_->fs[0] == 16) {
+        const auto value = track_->*field.member;
+        return cpu_->fe[0] ? gsp_sext(value, 16) : uint32_t(value);
+    }
+    return rd_word(cpu_, slot_ + field.offset);
+}
+
+uint32_t AnimationTrackView::read(TrackLong word) const
+{
+    const auto &field = track_longs[static_cast<unsigned>(word)];
+    return track_ ? (track_->*field.member).read() : rd_long(cpu_, slot_ + field.offset);
+}
+
+uint32_t AnimationTrackView::load(TrackLong word) const
+{
+    const auto &field = track_longs[static_cast<unsigned>(word)];
+    return cpu_->fs[1] == 32 ? read(word) : gsp_ld(cpu_, slot_ + field.offset, 1);
+}
+
+void AnimationTrackView::write(TrackWord word, uint32_t value) const
+{
+    const auto &field = track_words[static_cast<unsigned>(word)];
+    if (track_) track_->*field.member = static_cast<uint16_t>(value);
+    else wr_word(cpu_, slot_ + field.offset, value);
+}
+
+void AnimationTrackView::write(TrackLong word, uint32_t value) const
+{
+    const auto &field = track_longs[static_cast<unsigned>(word)];
+    if (track_) (track_->*field.member).write(value);
+    else wr_long(cpu_, slot_ + field.offset, value);
+}
+
+void AnimationTrackView::store(TrackLong word, uint32_t value) const
+{
+    const auto &field = track_longs[static_cast<unsigned>(word)];
+    if (cpu_->fs[1] == 32) write(word, value);
+    else gsp_st(cpu_, slot_ + field.offset, 1, value);
+}
+
+uint32_t fighter_animation_speed(gsp_t *c, uint32_t fighter)
+{
+    if (c->fs[0] == 16)
+        if (const auto *body = motion(c, fighter))
+            return c->fe[0] ? gsp_sext(body->animation.speed, 16) : uint32_t(body->animation.speed);
+    return rd_word(c, fighter + P::ANI_SPEED);
+}
+
+void set_fighter_animation_speed(gsp_t *c, uint32_t fighter, uint32_t speed)
+{
+    if (auto *body = motion(c, fighter)) body->animation.speed = static_cast<uint16_t>(speed);
+    else wr_word(c, fighter + P::ANI_SPEED, speed);
 }
 
 FixedPosition camera_position(gsp_t *c, FixedPosition table, uint32_t slot)

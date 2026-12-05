@@ -75,7 +75,7 @@ static_assert(sizeof(game::FighterLong) == 4 && offsetof(game::FighterLong, high
 static_assert(sizeof(FighterMotion) == FighterMotion::image_bytes && FighterMotion::image_bytes * 8 == GSP_FIGHTER_MOTION_BITS);
 static_assert(sizeof(CameraPositions) * 8 == GSP_CAMERA_POS_BITS && CameraPositions::entries == GSP_ROSTER_COUNT + 1);
 namespace P = eq::plyr;
-static_assert(GSP_PROCESS_HEADER_BITS == P::OBJ_XPOS && P::OBJ_XPOS + GSP_FIGHTER_MOTION_BITS == P::PLYR_SHADOW);
+static_assert(GSP_PROCESS_HEADER_BITS == P::OBJ_XPOS && P::OBJ_XPOS + GSP_FIGHTER_MOTION_BITS == P::OBJ_BASE);
 static_assert(P::OBJ_XPOS + offsetof(FighterMotion, priority) * 8 == P::OBJ_PRIORITY);
 static_assert(P::OBJ_XPOS + offsetof(FighterMotion, body) * 8 == P::OBJ_BOXXOFF);
 static_assert(P::OBJ_XPOS + offsetof(FighterMotion, contact) * 8 == P::OBJ_COLLX1);
@@ -98,6 +98,17 @@ static_assert(activity_offset + offsetof(game::FighterActivity, pinning_wrestler
 static_assert(activity_offset + offsetof(game::FighterActivity, ring_level) * 8 == P::INRING);
 static_assert(activity_offset + offsetof(game::FighterActivity, mode) * 8 == P::PLYRMODE);
 static_assert(activity_offset + offsetof(game::FighterActivity, dizzy_count) * 8 == P::PLYR_DIZZY_CNT);
+constexpr auto animation_offset = P::OBJ_XPOS + offsetof(FighterMotion, animation) * 8;
+constexpr auto first_track = animation_offset + offsetof(game::FighterAnimation, tracks) * 8;
+using AnimationTrack = game::FighterAnimationTrack;
+static_assert(animation_offset == P::PLYR_SHADOW);
+static_assert(animation_offset + offsetof(game::FighterAnimation, speed) * 8 == P::ANI_SPEED);
+static_assert(first_track + offsetof(AnimationTrack, mode) * 8 == P::ANIMODE);
+static_assert(first_track + offsetof(AnimationTrack, script) * 8 == P::ANIBASE);
+static_assert(first_track + offsetof(AnimationTrack, cursor) * 8 == P::ANIPC);
+static_assert(first_track + offsetof(AnimationTrack, ticks) * 8 == P::ANICNT);
+static_assert(first_track + offsetof(AnimationTrack, frame) * 8 == P::CUR_FRAME);
+static_assert(first_track + sizeof(AnimationTrack) * 8 == P::ANIMODE2);
 static_assert(PaletteState::banks == eq::sys::NUMPAL && PaletteState::capacity == eq::sys::NUMPALT);
 static_assert(offsetof(game::PendingPalette, source) * 8 == eq::sys::PALSRC &&
               offsetof(game::PendingPalette, destination) * 8 == eq::sys::PALDEST);

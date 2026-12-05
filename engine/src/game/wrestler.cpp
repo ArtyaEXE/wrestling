@@ -128,7 +128,7 @@ void update_newfacing(gsp_t *c)
 template <bool Legacy = true>
 void apply_friction(gsp_t *c, uint32_t fighter)
 {
-    const auto mode = rd_word(c, fighter + P::ANIMODE);
+    const auto mode = fighter_track(c, fighter, FighterTrack::main).read(TrackWord::mode);
     const bool enabled = (mode & (1u << N::MODE_FRICTION_BIT)) != 0;
     if constexpr (Legacy) {
         set_result_flags(c, c->r[A0] = mode);
@@ -450,7 +450,7 @@ void keep_onscreen(gsp_t *c)
         if ((c->r[A14] = fighter_word(c, w, FighterWord::mode)) != P::MODE_RUNNING) continue;
         hit(p_onscreen_run);
         set_fighter_word(c, w, FighterWord::mode, c->r[A14] = P::MODE_NORMAL);
-        wr_word(c, w + P::ANIMODE, P::MODE_NORMAL);
+        fighter_track(c, w, FighterTrack::main).write(TrackWord::mode, P::MODE_NORMAL);
         if (!call_cpp<hide_other_getup_meter>(c)) return;
     }
 }
@@ -494,7 +494,7 @@ void integrate_velocity(gsp_t *c, uint32_t fighter)
                 hit(p_land);
                 if ((publish(A14, word(P::ANIMODE)) >> N::MODE_WAITHITOPP_BIT) & 1) {
                     hit(p_land_hit);
-                    wr_word(c, fighter + P::ANICNT, publish(A14, 1));
+                    fighter_track(c, fighter, FighterTrack::main).write(TrackWord::ticks, publish(A14, 1));
                 }
                 wr_long(c, fighter + P::OBJ_YVEL, 0);
             }

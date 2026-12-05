@@ -37,7 +37,7 @@ bool faces_right(gsp_t *c, uint32_t fighter)
 void set_animation_status(gsp_t *c, uint32_t fighter, bool active)
 {
     const auto mode = gsp_rd(c, fighter + P::ANIMODE, 16);
-    wr_word(c, fighter + P::ANIMODE, active ? mode | N::MODE_STATUS : mode & ~N::MODE_STATUS);
+    fighter_track(c, fighter, FighterTrack::main).write(TrackWord::mode, active ? mode | N::MODE_STATUS : mode & ~N::MODE_STATUS);
 }
 
 void correct_backward_motion(gsp_t *c, uint32_t fighter, AnimationCheck check)

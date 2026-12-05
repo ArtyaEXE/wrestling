@@ -154,7 +154,7 @@ bool do_roll(gsp_t *c)
     r[A1] = gsp_sll(c, gsp_srl(c, r[A1], 16), 5);
     r[A14] = gsp_add(c, r[A14], r[A1], 0);
     r[A0] = load(c, load(c, r[A14], 1), 1);
-    gsp_st(c, r[A13] + P::CUR_FRAME, 1, r[A0]);
+    fighter_track(c, r[A13], FighterTrack::main).store(TrackLong::frame, r[A0]);
     return c->z;
 }
 

@@ -157,7 +157,7 @@ bool find_projectile_hit(gsp_t *c, uint32_t list)
             r[A7] = slot + 32;
             r[A6] = G::NUM_WRES - index;
             if (!wrestler) continue;
-            if (((r[A14] = rd_word(c, wrestler + P::ANIMODE)) >> N::MODE_NOCOLLIS_BIT) & 1) continue;
+            if (((r[A14] = fighter_track(c, wrestler, FighterTrack::main).read(TrackWord::mode)) >> N::MODE_NOCOLLIS_BIT) & 1) continue;
             if (!touches(c, bounds, fighter_contact(c, wrestler))) continue;
             hit(p_obj_wrestler);
             return call_cpp<react_special>(c, {}, 1, ProjectileContact{projectile, wrestler, bounds.z1});
@@ -285,9 +285,9 @@ void mark_attack_contact(gsp_t *c, StrikeActors actors)
     if (mode & N::MODE_WAITHITOPP) {
         hit(p_waithit);
         mode &= ~N::MODE_WAITHITOPP;
-        wr_word(c, atk + P::ANIMODE, mode);
-        wr_word(c, atk + P::ANICNT, 0);
-        wr_word(c, atk + P::ANICNT2, 0);
+        fighter_track(c, atk, FighterTrack::main).write(TrackWord::mode, mode);
+        fighter_track(c, atk, FighterTrack::main).write(TrackWord::ticks, 0);
+        fighter_track(c, atk, FighterTrack::secondary).write(TrackWord::ticks, 0);
         mode = a(P::ANIMODE);
     }
     const bool blocked = v(P::PLYRMODE) == P::MODE_BLOCK;
@@ -301,7 +301,7 @@ void mark_attack_contact(gsp_t *c, StrikeActors actors)
     const auto side = horizontal | vertical;
     set_fighter_word(c, vic, FighterWord::hit_side, side);
     set_fighter_word(c, atk, FighterWord::hit_side, side);
-    wr_word(c, atk + P::ANIMODE, r[A0] = mode | N::MODE_STATUS);
+    fighter_track(c, atk, FighterTrack::main).write(TrackWord::mode, r[A0] = mode | N::MODE_STATUS);
     r[A1] = az;
     r[A2] = vz;
     r[A14] = vertical;
@@ -321,7 +321,7 @@ ContactScan check_attack_contact(gsp_t *c, const AttackBox &box, StrikeActors ac
         }
     }
     // The original samples the attacker's mode even after a target was filtered out.
-    const auto mode = rd_word(c, actors.attacker + P::ANIMODE);
+    const auto mode = fighter_track(c, actors.attacker, FighterTrack::main).read(TrackWord::mode);
     c->r[A0] = mode;
     return mode & N::MODE_STATUS ? ContactScan::stop_scan : ContactScan::next_target;
 }
@@ -350,7 +350,7 @@ bool check_collisions(gsp_t *c)
         r[A5] = G::NUM_WRES - visited;
         r[A10] = attacker;
         if (!attacker) continue;
-        const auto mode = rd_word(c, attacker + P::ANIMODE);
+        const auto mode = fighter_track(c, attacker, FighterTrack::main).read(TrackWord::mode);
         r[A0] = mode;
         if (!(mode & N::MODE_CHECKHIT)) continue;
         hit(p_attacker);

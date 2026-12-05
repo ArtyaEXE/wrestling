@@ -26,6 +26,9 @@ int check_impact_tables(machine::Machine &reference, machine::Machine &native,
             for (auto *m : {&reference, &native}) {
                 gsp_native_clear();
                 m->ram = initial_ram;
+                m->restore_process_pool();
+                m->restore_roster();
+                m->restore_fighter_motion();
                 gsp_ram = m->ram.data();
                 auto &c = m->cpu;
                 gsp_set_st(&c, 0x30);
@@ -71,6 +74,7 @@ int check_fighter_start()
     machine::Machine reference, native;
     std::string error;
     if (!reference.init("../../xlat", error) || !native.init("../../xlat", error)) return 2;
+    if (!native.bind_process_pool(error) || !native.bind_roster(error) || !native.bind_fighter_motion(error)) return 2;
     const auto initial_ram = reference.ram;
     const auto caller = reference.symbol("SPRCSTR"), fighter = caller + eq::mproc::SPRCSIZ;
     constexpr uint32_t old_frame = 0xbadc0de;
@@ -85,6 +89,9 @@ int check_fighter_start()
         for (auto trial : {Trial::restart, Trial::same, Trial::ended, Trial::different}) for (unsigned hyper : {0u, 1u}) {
             for (auto *m : {&reference, &native}) {
                 m->ram = initial_ram;
+                m->restore_process_pool();
+                m->restore_roster();
+                m->restore_fighter_motion();
                 gsp_ram = m->ram.data();
                 gsp_native_clear();
                 auto &c = m->cpu;

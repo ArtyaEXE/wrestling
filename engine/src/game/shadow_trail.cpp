@@ -1,4 +1,5 @@
 // ANIM.ASM: a trail emits one short-lived sprite for each piece of the wrestler's current image.
+#include "game/fighter_motion.h"
 #include "game/integer_math.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -23,7 +24,7 @@ int emit_image(gsp_t *c)
         return die(c, shadow.die);
     }
     native::hit(emit);
-    c->r[A10] = rd_long(c, c->r[A11] + P::CUR_FRAME);
+    c->r[A10] = fighter_track(c, c->r[A11], FighterTrack::main).read(TrackLong::frame);
     if (!create(c, 0, shadow.piece)) return 1;
     c->r[A9] = rd_word(c, c->r[A10] + I::IPCOUNT);
     c->r[A10] += I::IANI2Y;

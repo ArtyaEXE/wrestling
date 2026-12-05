@@ -128,17 +128,17 @@ bool layout_one(gsp_t *c)
     plot_piece(c);
     r[A14]=restore_register(c); gsp_st(c,w+P::OBJ_PRIORITY,1,r[A14]);
     r[A0]=rd_word(c,r[A8]+D::OXPOS);
-    if (rd_word(c,w+P::ANIMODE)&(1u<<A::MODE_NOSHADOW_BIT)) { native::hit(no_shadow); r[A0]=0; }
+    if (fighter_track(c, w, FighterTrack::main).read(TrackWord::mode)&(1u<<A::MODE_NOSHADOW_BIT)) { native::hit(no_shadow); r[A0]=0; }
     r[A1]=rd_word(c,r[A8]+D::OYPOS)&1u;
     r[A0]=(r[A0]&~1u)|((rd_word(c,arena.tick)&1u)^r[A1]);
     gsp_st(c,r[A8]+D::OXPOS,0,r[A0]);
-    r[A14]=rd_word(c,w+P::ANIMODE);
+    r[A14]=fighter_track(c, w, FighterTrack::main).read(TrackWord::mode);
     if (r[A14]&(1u<<A::MODE_INVISIBLE_BIT)) native::hit(invisible);
     else {
         r[A7]=rd_word(c,w+P::OBJ_CONTROL)&63;
-        r[A10]=0; r[A11]=rd_word(c,w+P::OBJ_YPOSINT); r[A0]=gsp_ld(c,w+P::CUR_FRAME,1);
+        r[A10]=0; r[A11]=rd_word(c,w+P::OBJ_YPOSINT); r[A0]=fighter_track(c, w, FighterTrack::main).load(TrackLong::frame);
         body_frame(c);
-        r[A9]=gsp_ld(c,w+P::CUR_FRAME,1);
+        r[A9]=fighter_track(c, w, FighterTrack::main).load(TrackLong::frame);
         r[A14]=gsp_add(c,gsp_ld(c,r[A9]+I::IANI2X,1),1,0);
         if (!r[A14]) {
             r[A0]=A::MODE_END; set_result_flags(c,r[A0]);
@@ -148,7 +148,7 @@ bool layout_one(gsp_t *c)
             r[A10]=rd_word(c,r[A9]+I::IANIOFFX)-rd_word(c,r[A9]+I::IANI2X);
             r[A14]=rd_word(c,r[A9]+I::IANI2Y);
             r[A11]+=rd_word(c,r[A9]+I::IANIOFFY)-r[A14];
-            r[A0]=gsp_ld(c,w+P::CUR_FRAME2,1);
+            r[A0]=fighter_track(c, w, FighterTrack::secondary).load(TrackLong::frame);
             body_frame(c);
         }
     }

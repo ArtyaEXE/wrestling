@@ -275,7 +275,7 @@ module_bench(charge_moves release duration)
 add_dependencies(check_charge_moves ladder_fixture)
 target_compile_definitions(bench_charge_moves PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 
-module_bench(wrestler_bounds attached arena saved_grapple)
+module_bench(wrestler_bounds attached arena saved_grapple saved_animation)
 target_compile_definitions(bench_wrestler_bounds PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 add_dependencies(check_wrestler_bounds match_loop_fixture)
 module_bench(wrestler physics controls)

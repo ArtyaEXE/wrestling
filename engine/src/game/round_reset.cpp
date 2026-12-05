@@ -218,7 +218,7 @@ bool set_current_player_pointer(gsp_t *c) { return set_player_pointer<false>(c);
 bool init_wrestler_animation(gsp_t *c)
 {
     const auto p = c->r[A13];
-    wr_word(c,p+P::ANI_SPEED,256);
+    set_fighter_animation_speed(c, p, 256);
     wr_word(c,p+P::I_WILL_DIE,0);
     c->r[A14] = rd_word(c,data.hyper);
     wr_word(c,p+P::WALK_FAST,c->r[A14]);

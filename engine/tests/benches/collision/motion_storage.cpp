@@ -54,6 +54,47 @@ bool activity_fields(gsp_t *c, uint32_t fighter)
     gsp_set_st(c, 0x30);
     return true;
 }
+
+bool animation_tracks(gsp_t *c, uint32_t fighter)
+{
+    const auto main = fighter_track(c, fighter, FighterTrack::main);
+    const auto secondary = fighter_track(c, fighter, FighterTrack::secondary);
+    set_fighter_animation_speed(c, fighter, 0x180);
+    main.write(TrackWord::mode, 0x8001);
+    main.write(TrackWord::ticks, 12);
+    main.write(TrackLong::script, 0x87654321);
+    main.write(TrackLong::cursor, 0x12345678);
+    main.write(TrackLong::frame, 0xabcdef01);
+    secondary.write(TrackWord::mode, 7);
+    secondary.write(TrackWord::ticks, 5);
+    secondary.write(TrackLong::script, 0x98765432);
+    secondary.write(TrackLong::cursor, 0x23456789);
+    secondary.write(TrackLong::frame, 0x01234567);
+    if (fighter_animation_speed(c, fighter) != 0x180 ||
+        main.read(TrackWord::mode) != 0xffff8001u || secondary.read(TrackWord::mode) != 7 ||
+        main.read(TrackLong::script) != rd_long(c, fighter + P::ANIBASE) ||
+        secondary.read(TrackLong::script) != rd_long(c, fighter + P::ANIBASE2) ||
+        rd_long(c, fighter + P::CUR_FRAME) != 0xabcdef01 ||
+        rd_long(c, fighter + P::CUR_FRAME2) != 0x01234567) {
+        std::fputs("The animation tracks do not match their original fields\n", stderr);
+        return false;
+    }
+    wr_long(c, fighter + P::ANIPC + 16, 0xabcd7654u);
+    if (main.read(TrackLong::cursor) != 0x76545678 || main.read(TrackWord::ticks) != 0xffffabcdu ||
+        secondary.read(TrackLong::cursor) != 0x23456789 || secondary.read(TrackWord::ticks) != 5) {
+        std::fputs("A cross-field write changed the wrong animation track\n", stderr);
+        return false;
+    }
+    c->fs[1] = 16;
+    c->fe[1] = 0;
+    secondary.store(TrackLong::frame, 0xfedc);
+    if (secondary.load(TrackLong::frame) != 0xfedc || secondary.read(TrackLong::frame) != 0x0123fedc) {
+        std::fputs("The animation frame ignored its compatibility field width\n", stderr);
+        return false;
+    }
+    gsp_set_st(c, 0x30);
+    return true;
+}
 } // namespace
 
 int check_motion_storage()
@@ -96,7 +137,7 @@ int check_motion_storage()
         c->r[SP] = eq::sys::STCKST;
         gsp_ram = m->ram.data();
         gsp_set_st(c, 0x30);
-        if (!activity_fields(c, start)) return 1;
+        if (!activity_fields(c, start) || !animation_tracks(c, start)) return 1;
         wr_long(c, start + P::OBJ_XPOS, 0x1450abcdu);
         store_fighter_axis(c, start, false, 0x9876);
         if (fighter_position(c, start).x != 0x9876abcdu) {

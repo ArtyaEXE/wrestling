@@ -204,7 +204,7 @@ bool hit_combo_uprcut(gsp_t *c, StrikeActors actors)
     auto &r = c->r;
     if (blocked(c, actors.victim)) return direct<recoil_from_block>(c, actors);
     if (!uppercut_fall(c, actors)) return false;
-    wr_word(c, actors.victim + P::ANIMODE, N::MODE_UNINT | N::MODE_NOAUTOFLIP | N::MODE_OVERLAP);
+    fighter_track(c, actors.victim, FighterTrack::main).write(TrackWord::mode, N::MODE_UNINT | N::MODE_NOAUTOFLIP | N::MODE_OVERLAP);
     const auto hitter = rd_long(c, actors.victim + P::WHOHITME);
     r[A1] = hitter;
     const auto repeat = gsp_sub(c, rd_word(c, hitter + P::RPT_COUNT), 1, 0);
@@ -467,7 +467,7 @@ bool hit_buttstomp(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
         return collis_off(c, actors.attacker);
     native::hit(p_ground);
     if (!anim1a(c, actors.victim, fighter_impact_animation(c, actors.victim, ImpactAnimation::hit_on_ground))) return false;
-    const auto sounded_move = rd_long(c, actors.attacker + P::ANIBASE);
+    const auto sounded_move = fighter_track(c, actors.attacker, FighterTrack::main).read(TrackLong::script);
     r[A0] = sounded_move;
     if (sounded_move == a.shn_combo_run_stomp || sounded_move == a.shn_run_stomp) {
         if (!call_cpp<play_wrestler_scream>(c)) return false;
@@ -475,7 +475,7 @@ bool hit_buttstomp(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
         !call_cpp<play_sound_effect>(c, {{A0, 0x43}})) {
         return false;
     }
-    const auto move = rd_long(c, actors.attacker + P::ANIBASE);
+    const auto move = fighter_track(c, actors.attacker, FighterTrack::main).read(TrackLong::script);
     r[A0] = move;
     if (move == a.dnk_belly || move == a.und_flying_butt_drop) return stomp_bounce(c, actors);
     if (move == a.lex_flying_ground_punch) {  // callr #bounce, then higher
@@ -760,10 +760,10 @@ bool hit_puppet2(gsp_t *c, StrikeActors actors)
     r[A0] = recovery;
     if (!recovery) {
         native::hit(p_puppet_out);
-        const auto mode = rd_word(c, actors.attacker + P::ANIMODE) & ~N::MODE_STATUS;
+        const auto mode = fighter_track(c, actors.attacker, FighterTrack::main).read(TrackWord::mode) & ~N::MODE_STATUS;
         r[A1] = mode;
         c->z = mode == 0;
-        wr_word(c, actors.attacker + P::ANIMODE, mode);
+        fighter_track(c, actors.attacker, FighterTrack::main).write(TrackWord::mode, mode);
         return collis_off(c, actors.attacker);
     }
     if (is_dead(c, actors.victim)) return collis_off(c, actors.attacker);
@@ -1153,7 +1153,7 @@ bool hit_flykick_r(gsp_t *c, StrikeActors actors)
         c->c = 1;
         return true;
     }
-    const auto move = rd_long(c, attacker + P::ANIBASE);
+    const auto move = fighter_track(c, attacker, FighterTrack::main).read(TrackLong::script);
     r[A14] = move;
     const bool mid = move == a.lex_flying_kick || move == a.lex_super_kick;
     if (!comment_on_strike(c, mid ? MoveComment::mid_hit : MoveComment::drop_kick, actors)) return false;
@@ -1349,20 +1349,20 @@ bool legacy_projectile_contact(gsp_t *c)
 bool dead_or_dying(gsp_t *c, uint32_t fighter)
 {
     auto &r = c->r;
-    const auto mode = rd_word(c, fighter + P::ANIMODE) & ~N::MODE_STATUS;
+    const auto mode = fighter_track(c, fighter, FighterTrack::main).read(TrackWord::mode) & ~N::MODE_STATUS;
     r[A14] = mode;  // ANDNI: Z only
     c->z = mode == 0;
-    wr_word(c, fighter + P::ANIMODE, mode);
+    fighter_track(c, fighter, FighterTrack::main).write(TrackWord::mode, mode);
     const auto dying = rd_word(c, fighter + P::I_WILL_DIE);
     set_result_flags(c, r[A14] = dying);
     if (!dying && read_player_health(c, fighter_word(c, fighter, FighterWord::roster_slot))) return true;
     native::hit(p_dying);
-    const auto observed = rd_word(c, fighter + P::ANIMODE);
+    const auto observed = fighter_track(c, fighter, FighterTrack::main).read(TrackWord::mode);
     set_result_flags(c, observed);
     const auto result = observed | N::MODE_STATUS;
     r[A14] = result;  // ORI: Z only
     c->z = result == 0;
-    wr_word(c, fighter + P::ANIMODE, result);
+    fighter_track(c, fighter, FighterTrack::main).write(TrackWord::mode, result);
     return true;
 }
 

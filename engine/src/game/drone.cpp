@@ -635,7 +635,7 @@ int cd_oppdead2(gsp_t *c)
     r[A1] = 32;
     if ((r[A0] = fighter_word(c, c->r[A13], FighterWord::character) - 2) != 0) r[A1] = 90;
     if (s32(r[A0] = fighter_target(c, c->r[A13], TargetField::distance)) > s32(r[A1])) {
-        wr_word(c, r[A8] + P::ANIMODE, r[A0] = his(c, P::ANIMODE) | N::MODE_OVERLAP);
+        fighter_track(c, r[A8], FighterTrack::main).write(TrackWord::mode, r[A0] = his(c, P::ANIMODE) | N::MODE_OVERLAP);
         if ((r[A0] = my(c, P::DRN_JOY)) != 0) return oppdead_lp(c);
     }
     return code_end(c, resume.approach_exit);

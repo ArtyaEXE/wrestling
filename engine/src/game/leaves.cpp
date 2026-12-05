@@ -184,8 +184,8 @@ bool choose_leap(gsp_t *c)
 {
     auto &r = c->r;
     const auto wrestler = r[A13];
-    const auto mode = rd_word(c, wrestler + P::ANIMODE) & ~N::MODE_STATUS;
-    wr_word(c, wrestler + P::ANIMODE, r[A1] = mode);
+    const auto mode = fighter_track(c, wrestler, FighterTrack::main).read(TrackWord::mode) & ~N::MODE_STATUS;
+    fighter_track(c, wrestler, FighterTrack::main).write(TrackWord::mode, r[A1] = mode);
     r[A14] = rd_long(c, wrestler + P::OBJ_XVEL);
     r[A0] = rd_long(c, wrestler + P::OBJ_ZVEL) | r[A14];
     if (r[A0]) {
@@ -199,7 +199,7 @@ bool choose_leap(gsp_t *c)
     set_result_flags(c, mode);
     r[A0] = mode | N::MODE_STATUS;
     c->z = 0;
-    wr_word(c, wrestler + P::ANIMODE, r[A0]);
+    fighter_track(c, wrestler, FighterTrack::main).write(TrackWord::mode, r[A0]);
     return true;
 }
 

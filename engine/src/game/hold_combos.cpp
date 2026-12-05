@@ -1,4 +1,5 @@
 // The two headhold combo processes in each wrestler module share one input window per task.
+#include "game/fighter_motion.h"
 #include "game/hold_combos.h"
 #include "game/headhold_moves.h"
 #include "game/announcer_queue.h"
@@ -98,7 +99,7 @@ int finish_input(gsp_t *c, const Combo &move, uint32_t fighter)
     const MoveInputCheck check(c);
     const bool try_arm = move.style == Style::arm_break && !combo_available(c, fighter);
     if (move.style == Style::taker) {
-        const auto animation = rd_long(c, fighter + P::ANIBASE);
+        const auto animation = fighter_track(c, fighter, FighterTrack::main).read(TrackLong::script);
         check.publish(A0, animation);
         if (check.equal(animation, sliding_choke)) return wait_for_mode(c, move);
     }

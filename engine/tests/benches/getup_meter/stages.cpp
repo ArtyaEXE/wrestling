@@ -33,7 +33,7 @@ int check_stages()
             Log logs[2]; std::vector<int> sound[2];
             uint32_t expected=0;
             for (auto *m : {&a,&b}) {
-                m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
+                m->ram=initial; game_ram_bytes=m->ram.data(); gsp_native_clear();
                 auto &c=m->cpu; auto sym=[&](const char *n){return m->symbol(n);};
                 const auto index=phase%3, side=mode&1, parent=rd_long(&c,sym("ACTIVE"));
                 const auto roster=sym("process_ptrs"), wrestlers=sym("SPRCSTR");

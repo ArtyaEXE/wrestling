@@ -17,7 +17,7 @@ void record(void *user, audio::SoundEvent event)
 bool prepare(machine::Machine &m, std::vector<uint16_t> &commands, std::string &error)
 {
     if (!m.init("../../xlat", error)) return false;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     m.cpu.r[SP] = eq::sys::STCKST;
     gsp_set_st(&m.cpu, 0x30);
     m.cpu.trace = nullptr;
@@ -33,7 +33,7 @@ bool prepare(machine::Machine &m, std::vector<uint16_t> &commands, std::string &
 bool quiet_tick(machine::Machine &m)
 {
     auto &c = m.cpu;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     return advance_sound_tick(&c) && !c.stop && !c.traps && !c.frame_dispatches && !c.sync_dispatches && !c.sync_calls;
 }
 

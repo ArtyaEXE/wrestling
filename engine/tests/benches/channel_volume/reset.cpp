@@ -63,7 +63,7 @@ int check_reset_routines()
                 m->sound.write_command(999);
                 m->pic_running = m->pic_bit12 = m->pic_index = 0;
                 m->pic_last_cmd = -1;
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 if (!m->set_io_map(map)) return 2;
                 auto &c = m->cpu;
                 gsp_set_st(&c, 0xf0000030);
@@ -80,7 +80,7 @@ int check_reset_routines()
                     const unsigned side = m == &b;
                     auto lookup = [&](const char *name) { return m->symbol(name); };
                     gsp_native_clear();
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     capture(*m, events[side]);
                     if (side && (!register_channel_volume(lookup, error) || !register_sound_port(lookup, error))) return 2;
                     auto &c = m->cpu;

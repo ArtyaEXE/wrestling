@@ -28,7 +28,7 @@ int check_ticks()
         for (unsigned phase = 0; phase < 8; ++phase) {
             Log logs[2];
             for (auto *m : {&a,&b}) {
-                m->ram = baseline; m->cmos = cmos; gsp_ram = m->ram.data(); gsp_native_clear();
+                m->ram = baseline; m->cmos = cmos; game_ram_bytes = m->ram.data(); gsp_native_clear();
                 auto sym = [&](const char *n){ return m->symbol(n); };
                 auto &c = m->cpu;
                 gsp_set_st(&c,mode & 1 ? 0xf0000030 : 0x30);

@@ -20,7 +20,7 @@ int check_title_color()
         for (auto *m : {&a,&b}) {
             if (!m->load_state("ladder.state")) return 2;
             auto &c = m->cpu;
-            gsp_ram = m->ram.data(); c.st_rest &= ~GSP_ST_IE;
+            game_ram_bytes = m->ram.data(); c.st_rest &= ~GSP_ST_IE;
             const auto list = m->symbol("ram_lst");
             for (unsigned i = 0; i < length; ++i) {
                 const auto sprite = c.r[SP] - 0x6000 + 0x400 * i;
@@ -35,7 +35,7 @@ int check_title_color()
         do {
             uint32_t expected = 0;
             for (auto *m : {&a,&b}) {
-                gsp_native_clear(); gsp_ram = m->ram.data();
+                gsp_native_clear(); game_ram_bytes = m->ram.data();
                 auto sym = [&](const char *n){return m->symbol(n);};
                 if ((m == &b && !register_match_title(sym,error)) ||
                     !gsp_native_register(sym("PRCSLP"),1,pause,"sleep") ||

@@ -20,7 +20,7 @@ int check_match_type()
                             auto &c = m->cpu;
                             auto sym = [&](const char *name) { return m->symbol(name); };
                             gsp_native_clear();
-                            gsp_ram = m->ram.data();
+                            game_ram_bytes = m->ram.data();
                             gsp_set_st(&c, flags);
                             c.fs[1] = width;
                             for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x1234abcd + i;

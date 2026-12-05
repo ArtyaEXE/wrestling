@@ -90,7 +90,7 @@ bool check_snapshot_words()
     }
 
     constexpr uint32_t sentinel = 0xc3e5481d;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     auto &c = m.cpu;
     c.trace = nullptr;  // The cold-boot trace has already ended at a real screen wait.
     c.running_slice = GSP_FRAME_SLICE;

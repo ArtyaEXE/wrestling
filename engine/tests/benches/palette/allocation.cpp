@@ -17,7 +17,7 @@ uint32_t prepare_palette_case(machine::Machine &m, Mode mode, unsigned first, un
 {
     auto &c = m.cpu;
     gsp_native_clear();
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     gsp_set_st(&c, 0xf0000030);
     std::fill(m.ram.begin(), m.ram.end(), 0);
     m.restore_object_pool();

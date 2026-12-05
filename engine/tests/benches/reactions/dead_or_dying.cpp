@@ -23,7 +23,7 @@ int check_dead_or_dying()
                     for (uint32_t st : {0x30u, 0x20000030u, 0x80000030u, 0x50000030u}) {
                         for (auto *m : {&original, &port}) {
                             m->ram = blank;
-                            gsp_ram = m->ram.data();
+                            game_ram_bytes = m->ram.data();
                             gsp_native_clear();
                             auto &c = m->cpu;
                             auto sym = [&](const char *s) { return m->symbol(s); };
@@ -45,7 +45,7 @@ int check_dead_or_dying()
                             if (m == &port && !gsp_native_find(entry)->calls) return 2;
                         }
                         const auto w = original.symbol("SPRCSTR") + player * eq::mproc::SPRCSIZ;
-                        gsp_ram = original.ram.data();
+                        game_ram_bytes = original.ram.data();
                         const bool status = rd_word(&original.cpu, w + P::ANIMODE) & eq::anim::MODE_STATUS;
                         if (status != (!life || dying)) return 2;  // the reference: dead or bound to die
                         if (!machine_comparison::same(original, port)) {

@@ -31,7 +31,7 @@ int check_eligibility()
                 for (auto *m : {&reference, &native}) {
                     auto &c = m->cpu;
                     gsp_native_clear();
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     std::fill(m->ram.begin(), m->ram.end(), 0);
                     gsp_set_st(&c, 0xf0000030);
                     for (unsigned reg = 0; reg < 32; ++reg) c.r[reg] = 0x83a10000u + reg * 31;

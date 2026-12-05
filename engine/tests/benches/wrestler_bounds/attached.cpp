@@ -15,7 +15,7 @@ int check_attached()
     unsigned cases=0,boxes=0,clamps=0;
     for (unsigned mode=0;mode<128;++mode) for (unsigned phase=0;phase<19;++phase) {
         for (auto *m : {&a,&b,&task}) {
-            m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
+            m->ram=initial; game_ram_bytes=m->ram.data(); gsp_native_clear();
             auto &c=m->cpu; auto sym=[&](const char *n){return m->symbol(n);};
             gsp_set_st(&c,mode&1 ? 0xf0000030 : 0x30);
             for (unsigned reg=0;reg<32;++reg) c.r[reg]=0x817b4300+reg;

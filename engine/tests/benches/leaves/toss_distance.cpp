@@ -22,7 +22,7 @@ int check_toss_distance()
                         for (auto *m : {&a,&b}) {
                             auto sym = [&](const char *n){return m->symbol(n);};
                             auto &c = m->cpu;
-                            gsp_native_clear(); gsp_ram = m->ram.data();
+                            gsp_native_clear(); game_ram_bytes = m->ram.data();
                             gsp_set_st(&c, buttons ? 0xf0000030 : 0x30);
                             for (int i = 0; i < 32; ++i) c.r[i] = 0x18abcd00 + i;
                             c.r[SP] = eq::sys::STCKST;

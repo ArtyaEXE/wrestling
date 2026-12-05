@@ -28,7 +28,7 @@ int check_overlap()
                     m->restore_process_pool();
                     m->restore_roster();
                     m->restore_fighter_motion();
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     gsp_native_clear();
                     auto &c = m->cpu;
                     auto sym = [&](const char *s) { return m->symbol(s); };

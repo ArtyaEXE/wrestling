@@ -16,7 +16,7 @@ using machine_comparison::same;
 inline bool hooks(machine::Machine &m, bool cpp)
 {
     gsp_native_clear();
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     auto sym = [&](const char *name) { return m.symbol(name); };
     std::string error;
     if (cpp && (!register_particle_effects(sym, error) || !register_particle_motion(sym, error) ||

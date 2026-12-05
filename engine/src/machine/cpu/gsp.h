@@ -85,8 +85,8 @@ uint32_t gsp_read(gsp_t *c, uint32_t addr, int bits);
 void gsp_write(gsp_t *c, uint32_t addr, int bits, uint32_t value);
 uint32_t gsp_trap_target(gsp_t *c, int number);
 
-/* work RAM, read and written directly when the access is byte aligned */
-extern uint8_t *gsp_ram;
+/* work RAM (the game's object, game/game_ram.h), read and written directly when the access is byte aligned */
+extern uint8_t *game_ram_bytes;
 #define GSP_RAM_BASE 0x01000000u
 #define GSP_RAM_BITS 0x00400000u
 #define GSP_GAMEPLAY_AUDIO_BITS 1392u
@@ -155,7 +155,7 @@ static inline uint32_t gsp_rd(gsp_t *c, uint32_t addr, int bits)
 {
     uint32_t off = addr - GSP_RAM_BASE;
     if (off < GSP_RAM_BITS && (off & 7) == 0 && gsp_plain_ram(c, addr)) {
-        const uint8_t *p = gsp_ram + (off >> 3);
+        const uint8_t *p = game_ram_bytes + (off >> 3);
         if (bits == 16) return (uint32_t)p[0] | (uint32_t)p[1] << 8;
         if (bits == 32) return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
         if (bits == 8) return p[0];
@@ -169,7 +169,7 @@ static inline void gsp_wr(gsp_t *c, uint32_t addr, int bits, uint32_t v)
         fprintf(stderr, "zvel wr %08X pc %08X a3 %08X a4 %08X a13 %08X\n", v, c->pc, c->r[3], c->r[4], c->r[13]);
     uint32_t off = addr - GSP_RAM_BASE;
     if (off < GSP_RAM_BITS && (off & 7) == 0 && gsp_plain_ram(c, addr)) {
-        uint8_t *p = gsp_ram + (off >> 3);
+        uint8_t *p = game_ram_bytes + (off >> 3);
         if (bits == 8 || bits == 16 || bits == 32) {
             p[0] = (uint8_t)v;
             if (bits >= 16) p[1] = (uint8_t)(v >> 8);

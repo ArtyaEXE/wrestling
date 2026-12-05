@@ -23,7 +23,7 @@ bool prepare(machine::Machine &m, bool native, std::string &error)
 {
     gsp_native_clear();
     if (!m.load_state("ladder.state")) return false;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     auto &c = m.cpu;
     gsp_set_st(&c, 0xb0000030);
     c.io[0x12] = 0;
@@ -116,7 +116,7 @@ int check_fighter_controls(machine::Machine &a, machine::Machine &b)
 {
     const auto roster = a.symbol("__blk488#code_addr");
     if (!roster) return 2;
-    gsp_ram = a.ram.data();
+    game_ram_bytes = a.ram.data();
     const auto erase = [&](uint32_t address, size_t bytes) {
         const auto offset = (address - machine::kRomBase) / 8;
         if (address < machine::kRomBase || offset + bytes > b.rom.size()) return false;
@@ -141,7 +141,7 @@ int check_fighter_controls(machine::Machine &a, machine::Machine &b)
             wr_word(&c, p + field, 0);
     };
     for (unsigned character = 0; character < 9; ++character) {
-        gsp_ram = a.ram.data();
+        game_ram_bytes = a.ram.data();
         const auto entry = rd_long(&a.cpu, roster + 32 * character);
         if (character == 7) {
             if (entry) return 2;

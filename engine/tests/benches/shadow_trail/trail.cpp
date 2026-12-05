@@ -18,7 +18,7 @@ int compare_step(machine::Machine &a, machine::Machine &b, uint32_t &entry, Prep
     uint32_t expected = 0;
     for (auto *m : {&a, &b}) {
         gsp_native_clear();
-        gsp_ram = m->ram.data();
+        game_ram_bytes = m->ram.data();
         auto sym = [&](const char *name){ return m->symbol(name); };
         std::string error;
         if ((m == &b && !register_shadow_trail(sym, error)) ||
@@ -40,7 +40,7 @@ int compare_step(machine::Machine &a, machine::Machine &b, uint32_t &entry, Prep
 bool reset(machine::Machine &m)
 {
     if (!m.load_state("ladder.state")) return false;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     m.cpu.st_rest &= ~GSP_ST_IE;
     return true;
 }

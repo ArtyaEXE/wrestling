@@ -17,7 +17,7 @@ int check_registers()
         for (auto field : {0u, 16u, 48u}) for (unsigned side : {0u, 1u}) {
             for (auto *m : {&original, &port}) {
                 m->ram = baseline;
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 gsp_native_clear();
                 auto &c = m->cpu;
                 auto sym = [&](const char *name) { return m->symbol(name); };
@@ -55,7 +55,7 @@ int check_registers()
         for (auto *m : {&original, &port}) {
             m->ram = baseline;
             m->cmos = cmos;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             gsp_native_clear();
             auto &c = m->cpu;
             auto sym = [&](const char *name) { return m->symbol(name); };

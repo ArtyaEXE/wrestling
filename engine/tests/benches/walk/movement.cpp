@@ -25,7 +25,7 @@ bool prepare(machine::Machine &m, bool native, std::string &error)
 {
     gsp_native_clear();
     if (!m.load_state("ladder.state")) return false;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     gsp_set_st(&m.cpu, 0x30);
     m.cpu.r[SP] = eq::sys::STCKST;
     m.cpu.r[A13] = m.symbol("SPRCSTR");

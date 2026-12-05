@@ -50,7 +50,7 @@ bool check_ticks(bool reference)
     for (auto duration : {0u, 1u, 3u}) for (auto level : {0u, 1u, 255u, 256u, ~0u}) {
         for (auto suppressed : {0u, 1u, 0x8000u}) for (unsigned press : {0u, 1u, 3u}) for (unsigned player : {0u, 1u}) {
             if (!board.load_state("ladder.state")) return false;
-            gsp_ram = board.ram.data();
+            game_ram_bytes = board.ram.data();
             gsp_native_clear();
             if (!reference && !register_attract_scenes(sym, error)) return false;
             if (!gsp_native_register(sleeper, 1, pause_at_sleep, "observe button wait sleep")) return false;

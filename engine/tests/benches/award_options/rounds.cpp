@@ -29,7 +29,7 @@ int check_rounds()
         std::vector<int> ports[2];
         for (auto *m : {&a,&b}) {
             if (!m->load_state("ladder.state")) return 2;
-            gsp_ram=m->ram.data(); auto &c=m->cpu; c.st_rest &= ~GSP_ST_IE;
+            game_ram_bytes=m->ram.data(); auto &c=m->cpu; c.st_rest &= ~GSP_ST_IE;
             auto sym=[&](const char *name){return m->symbol(name);};
             c.r[A13]=sym("PRCSTR"); c.r[A12]=c.r[SP]-0x3000;
             wr_word(&c,sym("current_round"),round);
@@ -43,7 +43,7 @@ int check_rounds()
         while (entry && tick<64) {
             uint32_t expected=0;
             for (auto *m : {&a,&b}) {
-                gsp_native_clear(); gsp_ram=m->ram.data();
+                gsp_native_clear(); game_ram_bytes=m->ram.data();
                 auto &c=m->cpu;
                 auto sym=[&](const char *n){return m->symbol(n);};
                 errors=&logs[m==&b];

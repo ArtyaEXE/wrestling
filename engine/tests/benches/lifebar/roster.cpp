@@ -19,7 +19,7 @@ int check_roster()
                 for (unsigned option = 0; option < 16; ++option) {
                     for (auto *m : {&a,&b,&direct}) {
                         gsp_native_clear();
-                        gsp_ram = m->ram.data();
+                        game_ram_bytes = m->ram.data();
                         auto &c = m->cpu;
                         auto sym = [&](const char *n) { return m->symbol(n); };
                         gsp_set_st(&c, option & 1 ? 0xf0000030 : 0x30);

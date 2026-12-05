@@ -30,7 +30,7 @@ int check_transfers()
         for (auto *m : {&a, &b, &direct}) {
             auto &c = m->cpu;
             gsp_native_clear();
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             std::fill(m->ram.begin(), m->ram.end(), 0);
             m->restore_palette_state();
             std::fill(m->colram.begin(), m->colram.end(), 0x4422);

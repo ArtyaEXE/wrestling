@@ -18,10 +18,10 @@ int check_storage()
     unsigned cases = 0;
     const auto check = [&](uint32_t address, int width) {
         const auto value = address * 0x9273819du + uint32_t(width * 23);
-        gsp_ram = reference.ram.data();
+        game_ram_bytes = reference.ram.data();
         gsp_wr(&reference.cpu, address, width, value);
         const auto expected = gsp_rd(&reference.cpu, address, width);
-        gsp_ram = candidate.ram.data();
+        game_ram_bytes = candidate.ram.data();
         gsp_wr(&candidate.cpu, address, width, value);
         if (gsp_rd(&candidate.cpu, address, width) != expected) {
             std::fprintf(stderr, "Scene object field differs at %08x width %d\n", address, width);

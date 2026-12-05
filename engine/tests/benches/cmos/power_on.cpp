@@ -20,7 +20,7 @@ int check_time_slices()
         for (int budget=1;;++budget) {
             for (auto *m : {&original,&port}) {
                 auto &c=m->cpu; auto sym=[&](const char *n){return m->symbol(n);};
-                gsp_native_clear(); gsp_ram=m->ram.data();
+                gsp_native_clear(); game_ram_bytes=m->ram.data();
                 gsp_set_st(&c,0x30);
                 std::fill(m->ram.begin(),m->ram.end(),0);
                 for (unsigned i=0;i<32;++i) c.r[i]=0x81372900+i;

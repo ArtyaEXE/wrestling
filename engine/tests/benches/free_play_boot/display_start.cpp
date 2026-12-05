@@ -33,9 +33,9 @@ int check_display_start()
                 gsp_set_st(&m->cpu, 0xb0000030u | GSP_ST_IE);
                 m->cpu.r[SP] = eq::sys::STCKST;
             }
-            gsp_ram = original.ram.data();
+            game_ram_bytes = original.ram.data();
             if (!call(&original.cpu, original.symbol(pixels == DisplayPixels::clear ? "display_init" : "SPECIAL_DISPLAY_INIT"))) return 2;
-            gsp_ram = port.ram.data();
+            game_ram_bytes = port.ram.data();
             initialize_game_display(&port.cpu, pixels);
 
             // Only the reference pushes the outer return, saved status and clear_objs return.

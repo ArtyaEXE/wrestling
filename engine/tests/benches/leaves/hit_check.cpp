@@ -17,7 +17,7 @@ int check_hit_check()
             for (auto *m : {&a, &b}) {
                 auto sym = [&](const char *n) { return m->symbol(n); };
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto &c = m->cpu;
                 gsp_set_st(&c, status);
                 c.r[SP] = eq::sys::STCKST;

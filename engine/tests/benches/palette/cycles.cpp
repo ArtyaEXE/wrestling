@@ -24,7 +24,7 @@ int check_cycles()
                 for (auto *m : {&a, &b}) {
                     auto sym = [&](const char *name) { return m->symbol(name); };
                     auto &c = m->cpu;
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     gsp_native_clear();
                     const auto data = sym("OBJSTR"), pattern = data + 0x800, buffer = data + 0xc00;
                     const auto slot = sym("PALRAM") + (variant ? eq::sys::NUMPAL - 1 : 0) * eq::sys::PALRSIZ;

@@ -57,7 +57,7 @@ bool compare_scale_draws()
         if constexpr (!reference) {
             if (!register_screen_scale(sym, error)) return false;
         }
-        gsp_ram = board.ram.data();
+        game_ram_bytes = board.ram.data();
         board.cpu = init;
         auto *c = &board.cpu;
         c->r[SP] = 0x01178000;

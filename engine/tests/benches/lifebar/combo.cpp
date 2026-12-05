@@ -24,7 +24,7 @@ int check_combo()
                     if (!m->load_state("ladder.state")) return 2;
                     auto &c = m->cpu;
                     gsp_native_clear();
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     auto sym = [&](const char *n) { return m->symbol(n); };
                     gsp_set_st(&c, 0x30);
                     c.r[SP] = eq::sys::STCKST;

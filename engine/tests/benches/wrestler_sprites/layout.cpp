@@ -33,7 +33,7 @@ int check_layout()
     for (unsigned mode=0;mode<96;++mode) for (unsigned phase=0;phase<18;++phase) {
         Errors logs[2];
         for (auto *m : {&a,&b}) {
-            m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
+            m->ram=initial; game_ram_bytes=m->ram.data(); gsp_native_clear();
             auto &c=m->cpu; auto sym=[&](const char *n){return m->symbol(n);};
             gsp_set_st(&c,phase&1 ? 0xf0000030 : 0x30);
             for (unsigned i=0;i<32;++i) c.r[i]=0x81730200+i;

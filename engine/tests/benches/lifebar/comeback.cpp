@@ -19,7 +19,7 @@ int check_comeback()
             for (auto *m : {&a,&b,&direct}) {
                 if (m == &direct && narrow) continue;
                 auto sym = [&](const char *n){return m->symbol(n);};
-                gsp_native_clear(); gsp_ram = m->ram.data();
+                gsp_native_clear(); game_ram_bytes = m->ram.data();
                 auto &c = m->cpu;
                 gsp_set_st(&c, 0xf0000030);
                 c.fs[1] = narrow ? 16 : 32;

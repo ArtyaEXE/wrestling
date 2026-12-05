@@ -110,7 +110,7 @@ private:
             for (auto *m : {&original, &candidate}) {
                 const bool native = m == &candidate;
                 if (!tick) m->ram = initial;
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 gsp_native_clear();
                 auto &c = m->cpu;
                 auto sym = [&](const char *n){ return m->symbol(n); };

@@ -30,7 +30,7 @@ struct Run {
 
     bool reset(const Scenario &test)
     {
-        gsp_ram = m.ram.data();
+        game_ram_bytes = m.ram.data();
         if (!m.load_state("ladder.state")) return false;
         sound.clear();
         m.user = &sound;
@@ -84,7 +84,7 @@ struct Run {
     bool advance(const Caller &caller, bool cpp)
     {
         auto &c = m.cpu;
-        gsp_ram = m.ram.data();
+        game_ram_bytes = m.ram.data();
         c.pc = next;
         c.budget = 100000;
         while (!c.stop && c.budget > 0) {
@@ -126,9 +126,9 @@ bool compare(Run &original, Run &native, int registered, const Scenario &test)
             const bool offscreen = test.top > 30 && original.m.symbol(test.caller.entry) == original.m.symbol("RANDOM_GAME_FLASHES");
             return original.child != offscreen && a.pc == original.die && b.r[A12] == native.a12;
         }
-        gsp_ram = original.m.ram.data();
+        game_ram_bytes = original.m.ram.data();
         original.next = gsp_pop(&a);
-        gsp_ram = native.m.ram.data();
+        game_ram_bytes = native.m.ram.data();
         native.next = gsp_pop(&b);
         if (a.r[A0] != b.r[A0] || original.next != native.next || b.r[SP] != native.sp) {
             std::fprintf(stderr, "sleep tick %d wake %08x/%08x delay %u/%u SP %08x/%08x\n", tick, original.next, native.next, a.r[A0], b.r[A0], b.r[SP], native.sp);
@@ -145,7 +145,7 @@ bool compare(Run &original, Run &native, int registered, const Scenario &test)
             if (test.caller.marker == legacy_crowd_return(CrowdExit::ladder_bit) && tick == 33) return true;
             if (test.caller.marker == legacy_crowd_return(CrowdExit::ladder_bit) && tick == 32) {
                 for (Run *run : {&original, &native}) {
-                    gsp_ram = run->m.ram.data();
+                    game_ram_bytes = run->m.ram.data();
                     auto &c = run->m.cpu;
                     const auto track = c.r[A13] + eq::mproc::PDATA;
                     wr_long(&c, track, run->m.symbol("FLASH_TYPE_2") - 16);
@@ -181,7 +181,7 @@ bool compare_explicit(Run &original, Run &candidate, int registered, const Scena
         gsp_native_count = 0;
         if (!original.advance(test.caller, false)) return false;
         gsp_native_count = registered;
-        gsp_ram = candidate.m.ram.data();
+        game_ram_bytes = candidate.m.ram.data();
         b.pc = candidate.next;
         const auto task = read_process_task(&b);
         WalkCarryover walk;
@@ -204,9 +204,9 @@ bool compare_explicit(Run &original, Run &candidate, int registered, const Scena
         }
         if (a.pc == original.die) return !crowd;
         if (a.pc != original.sleeper || a.r[A0] != b.r[A0]) return false;
-        gsp_ram = original.m.ram.data();
+        game_ram_bytes = original.m.ram.data();
         original.next = gsp_pop(&a);
-        gsp_ram = candidate.m.ram.data();
+        game_ram_bytes = candidate.m.ram.data();
         candidate.next = gsp_pop(&b);
         const auto expected_wake = original.next == animation_wake ? test.caller.marker : original.next;
         if (candidate.next != expected_wake) return false;

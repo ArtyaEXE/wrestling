@@ -16,7 +16,7 @@ int check_manual()
                 for (unsigned control : {0u, 1u, 0x800c0001u, 0x12345678u}) {
                     for (auto *m : {&a, &b}) {
                         gsp_native_clear();
-                        gsp_ram = m->ram.data();
+                        game_ram_bytes = m->ram.data();
                         auto &c = m->cpu;
                         gsp_set_st(&c, control & 1 ? 0xf0000030 : 0x30);
                         c.fs[1] = width;

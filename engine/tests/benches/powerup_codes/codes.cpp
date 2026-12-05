@@ -33,7 +33,7 @@ int check_codes()
         for (unsigned mode=0;mode<128;++mode) {
             uint32_t expected=0;
             for (auto *m : {&orig,&port}) {
-                m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
+                m->ram=initial; game_ram_bytes=m->ram.data(); gsp_native_clear();
                 auto &c=m->cpu; auto sym=[&](const char *name){return m->symbol(name);};
                 const unsigned side=mode&1;
                 gsp_set_st(&c,mode&2 ? 0xf0000030 : 0x30);

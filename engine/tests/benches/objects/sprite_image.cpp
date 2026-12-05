@@ -30,7 +30,7 @@ int check_sprite_image()
                 for (unsigned mode = 0; mode < 8; ++mode) {
                     std::vector<Diagnostic> logs[2];
                     for (auto *m : {&a,&b}) {
-                        auto &c = m->cpu; gsp_native_clear(); gsp_ram = m->ram.data();
+                        auto &c = m->cpu; gsp_native_clear(); game_ram_bytes = m->ram.data();
                         auto sym = [&](const char *n){return m->symbol(n);};
                         gsp_set_st(&c, mode & 1 ? 0xf0000030u : 0x30u);
                         c.fs[0] = mode & 2 ? 8 : 16; c.fe[0] = mode & 1;

@@ -18,7 +18,7 @@ int check_health()
             for (unsigned goal : {0u,1u,75u,163u,0x7fffu,0x8000u})
                 for (unsigned difference : {0u,1u,2u,7u,0xffffu,0xfffcu}) {
                     for (auto *m : {&a,&b}) {
-                        auto &c = m->cpu; gsp_native_clear(); gsp_ram = m->ram.data();
+                        auto &c = m->cpu; gsp_native_clear(); game_ram_bytes = m->ram.data();
                         auto sym = [&](const char *n){return m->symbol(n);};
                         gsp_set_st(&c, mode & 1 ? 0xf0000030 : 0x30);
                         for (unsigned i=0; i<32; ++i) c.r[i]=0xe146f200 + i;

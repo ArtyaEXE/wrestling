@@ -42,7 +42,7 @@ int check_leap_motion()
         const auto next = script + 16 * (toward_opponent ? 11 : 6);
         for (auto *machine : {&ref, &player}) {
             std::copy(initial_ram.begin(), initial_ram.end(), machine->ram.begin());
-            gsp_ram = machine->ram.data();
+            game_ram_bytes = machine->ram.data();
             auto *c = &machine->cpu;
             gsp_set_st(c, 0x30);
             c->r[SP] = eq::sys::STCKST;

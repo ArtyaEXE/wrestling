@@ -20,13 +20,13 @@ int check_ring_lines()
         m->cpu.r[SP] = eq::sys::STCKST;
     }
     gsp_native_clear();
-    gsp_ram = original.ram.data();
+    game_ram_bytes = original.ram.data();
     if (!call(&original.cpu, original.symbol("set_up_line_tables"))) return 2;
     // The original used two return slots while building the tables.
     const auto stack = (eq::sys::STCKST - machine::kRamBase) / 8;
     std::fill_n(original.ram.begin() + stack - 8, 8, 0xa5);
 
-    gsp_ram = port.ram.data();
+    game_ram_bytes = port.ram.data();
     const SymbolLookup lookup = [&](const char *name) { return port.symbol(name); };
     if (!initialize_ring_lines(&port.cpu, {lookup, error})) {
         std::fprintf(stderr, "%s\n", error.c_str());
@@ -47,12 +47,12 @@ int check_ring_lines()
                              "vln_right_matedge2", "vln_left_matedge2", "vln_right_fence", "vln_left_fence"}) {
         const auto table = original.symbol(name);
         if (!table) return 2;
-        gsp_ram = original.ram.data();
+        game_ram_bytes = original.ram.data();
         const int top = rd_word(&original.cpu, table + 16), bottom = rd_word(&original.cpu, table + 48);
         for (int z = top - 1; z <= bottom + 1; ++z) {
-            gsp_ram = original.ram.data();
+            game_ram_bytes = original.ram.data();
             if (!call(&original.cpu, point, {{A6, table}, {A1, static_cast<uint32_t>(z)}})) return 2;
-            gsp_ram = port.ram.data();
+            game_ram_bytes = port.ram.data();
             port.cpu.r[A6] = table;
             port.cpu.r[A13] = object;
             wr_word(&port.cpu, object + eq::plyr::OBJ_ZPOSINT, z);

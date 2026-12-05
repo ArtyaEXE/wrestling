@@ -443,7 +443,7 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
     screen = {{fb.data(), kBitmapW, kBitmapH}, colram.data(), 0};
     direct_video = false;
     cpu.hw = reinterpret_cast<gsp_hw *>(this);
-    gsp_ram = ram.data();
+    game_ram_bytes = ram.data();
     // The PIC's serial data, decoding to game 430 (WrestleMania) and serial number 123456 by DIAG.ASM _read_pic_data:
     // bytes 0-2 = 130 * 581 + 15732, 3-6 = 464 * 4223 + 7463513, 7-9 = 352 * 7117 + 127984.
     const uint32_t a = 130u * 581u + 15732u, b = 464u * 4223u + 7463513u, x = 352u * 7117u + 127984u;

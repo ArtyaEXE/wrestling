@@ -34,7 +34,7 @@ int check_slide_motion()
         const auto pc_field = secondary ? P::ANIPC2 : P::ANIPC;
         for (auto *m : {&ref, &player}) {
             std::copy(ram.begin(), ram.end(), m->ram.begin());
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             auto *c = &m->cpu;
             gsp_set_st(c, 0x30);
             c->r[SP] = eq::sys::STCKST;

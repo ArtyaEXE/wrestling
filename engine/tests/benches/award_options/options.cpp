@@ -17,7 +17,7 @@ int check_flash_on_entry(machine::Machine &original, machine::Machine &port, std
     for (bool instant : {false, true}) for (unsigned flashing = 0; flashing < 4; ++flashing) {
         for (auto *m : {&original, &port}) {
             if (!m->load_state("ladder.state")) return 2;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             gsp_native_clear();
             auto &c = m->cpu;
             auto sym = [&](const char *name) { return m->symbol(name); };
@@ -62,7 +62,7 @@ int check_options()
         for (auto mask : {0u, 1u, 0x80u, 0x5au, 0xffu, 0x100u}) for (bool waiting : {false,true}) {
             for (auto *m : {&a, &b}) {
                 if (!m->load_state("ladder.state")) return 2;
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto &c = m->cpu;
                 c.st_rest &= ~GSP_ST_IE;
                 c.r[A8] = player;
@@ -79,7 +79,7 @@ int check_options()
                 uint32_t expected = 0;
                 for (auto *m : {&a, &b}) {
                     gsp_native_clear();
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     auto &c = m->cpu;
                     auto sym = [&](const char *name){ return m->symbol(name); };
                     if ((m == &b && !register_award_options(sym, error)) ||

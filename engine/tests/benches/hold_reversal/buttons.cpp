@@ -25,7 +25,7 @@ int check_buttons()
         for (unsigned channel=0; channel<=4; ++channel) {
             std::vector<int> audio[3];
             for (auto *m : {&a,&b,&direct}) {
-                m->ram=baseline; gsp_ram=m->ram.data(); gsp_native_clear();
+                m->ram=baseline; game_ram_bytes=m->ram.data(); gsp_native_clear();
                 auto &c=m->cpu; auto sym=[&](const char *n){return m->symbol(n);};
                 gsp_set_st(&c,variant&1 ? 0xf0000030 : 0x10);
                 for (unsigned i=0;i<32;++i) c.r[i]=0x91124700+i;

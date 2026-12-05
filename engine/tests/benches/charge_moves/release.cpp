@@ -34,7 +34,7 @@ int check_release()
         const auto &move = moves[id];
         uint32_t expected_wake = 0;
         for (auto *m : {&orig, &port}) {
-            m->ram = initial; gsp_ram = m->ram.data(); gsp_native_clear();
+            m->ram = initial; game_ram_bytes = m->ram.data(); gsp_native_clear();
             auto &c = m->cpu;
             auto sym = [&](const char *n) { return m->symbol(n); };
             gsp_set_st(&c, mix & 1 ? 0xf0000030 : 0x30);

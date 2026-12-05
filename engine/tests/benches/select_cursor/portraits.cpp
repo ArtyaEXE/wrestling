@@ -21,7 +21,7 @@ int check_portraits()
         for (auto *m : {&orig, &cpp}) {
             if (!m->load_state("ladder.state")) return 2;
             gsp_native_clear();
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             auto &c = m->cpu;
             c.st_rest &= ~GSP_ST_IE;
             c.r[A13] = proc;
@@ -39,7 +39,7 @@ int check_portraits()
             for (auto *entry : {"__blk260#draw_mugshot", "__blk260#update_name", "__blk260#erase_mugshot"}) {
                 for (auto *m : {&orig, &cpp}) {
                     gsp_native_clear();
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     if (m == &cpp && !register_select_cursor(sym, error)) return 2;
                     m->cpu.r[A11] = slot;
                     if (!call(&m->cpu, sym(entry))) return 2;

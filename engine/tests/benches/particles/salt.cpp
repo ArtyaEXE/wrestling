@@ -10,7 +10,7 @@ bool prepare(machine::Machine &m, int side, bool flip)
 {
     if (!m.load_state("ladder.state")) return false;
     auto &c = m.cpu;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     const auto proc = m.symbol("PRCSTR"), owner = m.symbol("SPRCSTR");
     c.r[A13] = proc;
     c.r[A11] = owner;

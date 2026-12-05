@@ -90,7 +90,7 @@ int check_shipped_props(machine::Machine &reference, machine::Machine &port, boo
                 const bool cpp = machine == &port;
                 auto &c = machine->cpu;
                 machine->ram = initial;
-                gsp_ram = machine->ram.data();
+                game_ram_bytes = machine->ram.data();
                 gsp_native_clear();
                 gsp_reset(&c);
                 c.trace = nullptr;
@@ -177,7 +177,7 @@ bool erase_commands(machine::Machine &m)
 bool rejects(machine::Machine &m, uint32_t opcode, uint32_t target, std::string_view reason)
 {
     auto *c = &m.cpu;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     gsp_reset(c);
     gsp_set_st(c, 0x30);
     c->r[SP] = eq::sys::STCKST;
@@ -207,7 +207,7 @@ int compare_commands(bool standalone)
                 const bool direct = standalone && m == &b;
                 auto &c = m->cpu;
                 auto sym = [&](const char *s) { return m->symbol(s); };
-                gsp_native_clear(); gsp_ram = m->ram.data();
+                gsp_native_clear(); game_ram_bytes = m->ram.data();
                 gsp_reset(&c);
                 gsp_set_st(&c, kind == 8 ? 0x10 : seed & 1 ? 0xf0000030u : 0x30);
                 for (unsigned i = 0; i < 32; ++i) c.r[i] = 0xabe00100u + i;
@@ -263,7 +263,7 @@ int compare_commands(bool standalone)
     }
     for (auto *m : {&a, &b}) {
         auto &c = m->cpu;
-        gsp_native_clear(); gsp_ram = m->ram.data(); gsp_set_st(&c, 0x30);
+        gsp_native_clear(); game_ram_bytes = m->ram.data(); gsp_set_st(&c, 0x30);
         c.r[A4] = track; c.r[SP] = eq::sys::STCKST;
         wr_long(&c, track, script); wr_word(&c, track + 32, 1); wr_word(&c, script, 0x8006);
         if (m == &b && !register_crowd_tracks([&](const char *s) { return m->symbol(s); }, error)) return 2;

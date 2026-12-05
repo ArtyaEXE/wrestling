@@ -69,7 +69,7 @@ int check_sequences()
                 const bool native = m == &port;
                 auto sym = [&](const char *name) { return m->symbol(name); };
                 if (!tick) m->ram = initial;
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 gsp_native_clear();
                 if (!tick) {
                     gsp_set_st(&c, scenario & 1 ? 0xf0000030 : 0x30);

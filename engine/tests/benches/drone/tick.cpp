@@ -182,7 +182,7 @@ int check_tick()
     for (const auto &k : entries) {
         // The original: translated drone_main, entered as the wrestler process calls it.
         gsp_native_clear();
-        gsp_ram = original.ram.data();
+        game_ram_bytes = original.ram.data();
         prepare(original, k);
         const bool ran = gsp_call(&original.cpu, original.symbol("drone_main")) != 0;
         const auto original_random = rd_long(&original.cpu, original.symbol("RAND"));
@@ -191,7 +191,7 @@ int check_tick()
         // it (the game's own call) - both leave the same memory, RAND and cursor.
         for (const uint32_t depth : {0u, 1u}) {
             gsp_native_clear();
-            gsp_ram = native.ram.data();
+            game_ram_bytes = native.ram.data();
             prepare(native, k);
             if (!register_drone_ai([&](const char *name) { return native.symbol(name); }, error)) return 2;
             if (depth == 0) gsp_push(&native.cpu, kGspBack);

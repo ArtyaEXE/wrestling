@@ -85,7 +85,7 @@ struct Pair {
     bool run_original(const Case &k, const char *routine, bool pushed, uint32_t a2)
     {
         gsp_native_clear();
-        gsp_ram = original.ram.data();
+        game_ram_bytes = original.ram.data();
         prepare(original, k);
         auto &c = original.cpu;
         c.r[A0] = k.target_x;
@@ -101,7 +101,7 @@ struct Pair {
     bool prepare_native(const Case &k)
     {
         gsp_native_clear();
-        gsp_ram = native.ram.data();
+        game_ram_bytes = native.ram.data();
         prepare(native, k);
         return register_drone_ai([&](const char *name) { return native.symbol(name); }, error);
     }

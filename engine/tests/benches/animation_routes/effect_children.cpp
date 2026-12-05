@@ -36,7 +36,7 @@ int check_effect_children()
                 for (auto *m : {&original, &native}) {
                     auto sym = [&](const char *n) { return m->symbol(n); };
                     m->ram = empty_ram;
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     gsp_native_clear();
                     auto &c = m->cpu;
                     for (auto &reg : c.r) reg = 0;

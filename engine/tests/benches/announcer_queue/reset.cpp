@@ -24,7 +24,7 @@ int check_reset()
                 const auto start = (m->cpu.audio_ram_base - machine::kRamBase) / 8;
                 m->gameplay_audio.restore(m->cpu.audio_ram_base, m->ram.data() + start);
             }
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             auto *c = &m->cpu;
             c->r[SP] = eq::sys::STCKST;
             gsp_set_st(c, 0xf0000030u);

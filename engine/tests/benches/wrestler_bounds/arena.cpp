@@ -34,7 +34,7 @@ int check_arena()
             sound_bench::Output sounds[3];
             for (auto *m : {&original,&port,&task}) {
                 m->ram=blank;
-                gsp_ram=m->ram.data();
+                game_ram_bytes=m->ram.data();
                 gsp_native_clear();
                 auto sym=[&](const char *n){return m->symbol(n);};
                 auto &c=m->cpu;

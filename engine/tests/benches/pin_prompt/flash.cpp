@@ -21,7 +21,7 @@ int check_flash()
     for (unsigned control : {0u, eq::display::M_FLIPH, 0x8045u}) {
         for (auto *m : {&a,&b}) {
             if (!m->load_state("ladder.state")) return 2;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             auto &c = m->cpu;
             c.st_rest &= ~GSP_ST_IE;
             c.r[A9] = m->symbol("pin_objects");
@@ -38,7 +38,7 @@ int check_flash()
             uint32_t expected = 0;
             for (auto *m : {&a,&b}) {
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto sym = [&](const char *name){ return m->symbol(name); };
                 if ((m == &b && (!register_pin_prompt(sym,error) || !register_crowd_animation(sym,error))) ||
                     !gsp_native_register(sym("PRCSLP"),1,pause,"pause") ||

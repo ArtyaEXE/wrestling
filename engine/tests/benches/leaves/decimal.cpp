@@ -19,7 +19,7 @@ int check_decimal()
         for (unsigned field : {1u,3u,4u,8u,16u,32u}) for (bool carry : {false,true}) {
             for (auto *m : {&a,&b}) {
                 auto sym=[&](const char *n){return m->symbol(n);};
-                gsp_native_clear(); gsp_ram=m->ram.data(); auto &c=m->cpu;
+                gsp_native_clear(); game_ram_bytes=m->ram.data(); auto &c=m->cpu;
                 gsp_set_st(&c,(carry ? 0xf0000030u : 0x30u) | ((field&31)<<6));
                 for (unsigned i=0; i<32; ++i) c.r[i]=0x40512222+i;
                 c.r[SP]=eq::sys::STCKST; c.r[A0]=value;

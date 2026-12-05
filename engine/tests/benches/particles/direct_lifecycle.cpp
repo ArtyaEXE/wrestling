@@ -18,7 +18,7 @@ uint32_t particle_slot(const machine::Machine &m) { return m.symbol("SPRCSTR") +
 bool prepare(machine::Machine &m, Effect effect, unsigned seed)
 {
     if (!m.load_state("ladder.state")) return false;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     auto &c = m.cpu;
     gsp_set_st(&c, 0x30);
     c.trace = nullptr;
@@ -88,7 +88,7 @@ bool seed_match(machine::Machine &m)
 {
     std::string extra, error;
     if (!m.load_state("ladder.state", &extra)) return false;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     const SymbolLookup lookup = [&](const char *name) { return m.symbol(name); };
     bind_process_lists({lookup, error});
     if (!error.empty()) return false;

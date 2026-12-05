@@ -30,7 +30,7 @@ int check_crowd()
             for (auto *m : {&a,&b,&direct}) {
                 m->ram=blank;
                 gsp_native_clear();
-                gsp_ram=m->ram.data();
+                game_ram_bytes=m->ram.data();
                 auto sym=[&](const char *n){return m->symbol(n);};
                 auto &c=m->cpu;
                 for (unsigned i=0;i<32;++i) c.r[i]=0;

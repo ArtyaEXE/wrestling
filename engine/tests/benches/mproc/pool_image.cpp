@@ -19,10 +19,10 @@ int check_pool_image()
     unsigned cases = 0;
     const auto check = [&](uint32_t addr, int width) {
         const auto value = (addr * 0x846ca68bu) ^ (uint32_t(width) * 13u);
-        gsp_ram = original.ram.data();
+        game_ram_bytes = original.ram.data();
         gsp_wr(&original.cpu, addr, width, value);
         const auto expected = gsp_rd(&original.cpu, addr, width);
-        gsp_ram = native.ram.data();
+        game_ram_bytes = native.ram.data();
         gsp_wr(&native.cpu, addr, width, value);
         if (gsp_rd(&native.cpu, addr, width) != expected) {
             std::fprintf(stderr, "Process RAM field differs at %08x width %d\n", addr, width);

@@ -42,7 +42,7 @@ bool check_standalone_logo_tables(bool reference)
         const auto entry = sym(fall ? "ATTRACT::loop_it.wake2" : "ATTRACT::NO_BANG.wake");
         for (unsigned shift : {0u, 1u, 3u, 12u}) for (bool interrupt : {false, true}) {
             if (!board.load_state("ladder.state")) return false;
-            gsp_ram = board.ram.data();
+            game_ram_bytes = board.ram.data();
             gsp_native_clear();
             if (!reference && !register_dcs_logo(sym, error)) return false;
             if (!gsp_native_register(sleeper, 1, catch_sleep, "pause after logo table")) return false;

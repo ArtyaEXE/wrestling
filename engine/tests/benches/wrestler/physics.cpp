@@ -23,7 +23,7 @@ int check_physics()
             auto &c = m->cpu;
             auto sym = [&](const char *name) { return m->symbol(name); };
             m->ram = blank;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             gsp_native_clear();
             gsp_set_st(&c, 0x30);
             for (unsigned n=0; n<32; ++n) c.r[n] = 0x12340000+n;

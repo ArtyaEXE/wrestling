@@ -28,7 +28,7 @@ int check_dissolve()
                 if (!m->load_state("ladder.state")) return 2;
                 auto &c = m->cpu;
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto sym = [&](const char *n){ return m->symbol(n); };
                 if (m == &b && !register_screen_transition(sym,error)) return 2;
                 gsp_set_st(&c, 0x30 | (enabled ? GSP_ST_IE : 0));

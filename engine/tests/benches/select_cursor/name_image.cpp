@@ -23,7 +23,7 @@ int check_name_image()
         for (bool sign : {false, true}) {
             std::vector<uint32_t> logs[2];
             for (auto *m : {&a,&b}) {
-                auto &c = m->cpu; gsp_native_clear(); gsp_ram = m->ram.data(); gsp_set_st(&c, 0x30);
+                auto &c = m->cpu; gsp_native_clear(); game_ram_bytes = m->ram.data(); gsp_set_st(&c, 0x30);
                 auto sym = [&](const char *n){ return m->symbol(n); };
                 for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x83112100 + i;
                 c.r[A8] = 0xa41cdcef; c.r[A11] = slot; c.r[A13] = sym("PRCSTR"); c.r[SP] = eq::sys::STCKST;

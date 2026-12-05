@@ -24,7 +24,7 @@ int check_sequence_sounds(machine::Machine &original, machine::Machine &candidat
                 if (!m->load_state("ladder.state")) return 2;
                 auto sym = [&](const char *s) { return m->symbol(s); };
                 auto &c = m->cpu;
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 gsp_native_clear();
                 gsp_set_st(&c, 0x30);
                 for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x40533700u + i;
@@ -80,7 +80,7 @@ int check_generated_move_sounds(machine::Machine &original, machine::Machine &ca
             if (!m->load_state("ladder.state")) return 2;
             auto sym = [&](const char *s) { return m->symbol(s); };
             auto &c = m->cpu;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             gsp_native_clear();
             gsp_set_st(&c, 0x30);
             for (auto &reg : c.r) reg = 0;
@@ -125,7 +125,7 @@ int check_animation()
             sound_bench::Output outputs[2];
             for (auto *m : {&a, &b}) {
                 if (!m->load_state("ladder.state")) return 2;
-                auto &c = m->cpu; gsp_ram = m->ram.data(); gsp_native_clear();
+                auto &c = m->cpu; game_ram_bytes = m->ram.data(); gsp_native_clear();
                 auto sym = [&](const char *s) { return m->symbol(s); };
                 gsp_set_st(&c, 0x30); c.r[SP] = eq::sys::STCKST;
                 c.r[A13] = sym("SPRCSTR"); c.r[A12] = c.r[A13] + eq::mproc::SPRCSIZ - 64;

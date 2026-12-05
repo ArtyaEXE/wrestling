@@ -39,7 +39,7 @@ int check_display()
                 for (auto *m : {&original,&port}) {
                     auto &c = m->cpu;
                     auto sym = [&](const char *n) { return m->symbol(n); };
-                    m->ram = baseline; gsp_ram = m->ram.data(); gsp_native_clear();
+                    m->ram = baseline; game_ram_bytes = m->ram.data(); gsp_native_clear();
                     gsp_set_st(&c, mode & 1 ? 0xf0000030 : 0x30);
                     for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x81396900+i;
                     c.r[A0] = value; c.r[SP] = eq::sys::STCKST;

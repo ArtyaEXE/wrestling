@@ -12,7 +12,7 @@ int stop_end(gsp_t *c) { slept = false; c->pc = kGspBack; return 1; }
 bool prepare(machine::Machine &m, bool cpp)
 {
     gsp_native_clear();
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     if (!m.load_state("ladder.state")) return false;
     auto sym = [&](const char *n){ return m.symbol(n); };
     std::string error;
@@ -60,7 +60,7 @@ int check_special_screens()
             if (!next[0]) continue;
             if (next[0] != a.symbol("SPECIAL::DO_PAL_AGAIN.wake")) return 1;
             for (auto *m : {&a,&b}) {
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto &c = m->cpu;
                 for (unsigned i=0; i<eq::sys::NUMPALT; ++i) wr_word(&c, queue + i*eq::sys::PALTSIZ, 0);
                 // PRCSLP restores the process locals, but A0-A2 are scratch on wake.

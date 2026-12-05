@@ -29,7 +29,7 @@ int check_slides()
             std::vector<int> sound[2];
             const auto flag = a.symbol("MESSAGE_FLAGS") + (~side & 1u) * 16;
             for (auto *m : {&a,&b}) {
-                m->ram = initial; gsp_ram = m->ram.data(); auto &c = m->cpu;
+                m->ram = initial; game_ram_bytes = m->ram.data(); auto &c = m->cpu;
                 gsp_set_st(&c, value & 1 ? 0xf0000030 : 0x30);
                 for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x12346800 + i;
                 auto sym = [&](const char *n){ return m->symbol(n); };
@@ -51,7 +51,7 @@ int check_slides()
             while (entry && ticks < 52) {
                 uint32_t observed = 0;
                 for (auto *m : {&a,&b}) {
-                    gsp_native_clear(); gsp_ram = m->ram.data(); auto &c = m->cpu;
+                    gsp_native_clear(); game_ram_bytes = m->ram.data(); auto &c = m->cpu;
                     auto sym = [&](const char *n){return m->symbol(n);};
                     errors = &logs[m == &b];
                     if ((m == &b && !register_bonus_message(sym, error)) ||
@@ -70,7 +70,7 @@ int check_slides()
                             logs[1].back()[0], logs[0].back()[1], logs[1].back()[1]);
                     return 1;
                 }
-                gsp_ram = a.ram.data();
+                game_ram_bytes = a.ram.data();
                 if (rd_word(&a.cpu, flag) != unsigned(observed != 0) ||
                     (observed && a.cpu.r[A0] != (ticks == 24 ? 50u : 1u))) return 2;
                 entry = observed; ++ticks;

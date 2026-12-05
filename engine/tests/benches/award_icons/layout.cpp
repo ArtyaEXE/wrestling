@@ -17,7 +17,7 @@ int check_layout()
             for (auto *m : {&a, &b}) {
                 auto sym = [&](const char *name) { return m->symbol(name); };
                 m->ram = baseline;
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 gsp_native_clear();
                 auto &c = m->cpu;
                 gsp_set_st(&c, variant & 1 ? 0xf0000030 : 0x30);

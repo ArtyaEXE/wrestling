@@ -17,7 +17,7 @@ int check_sprites()
         for (unsigned step = 0; step < 4; ++step) {
             for (auto *m : {&a, &b}) {
                 auto sym = [&](const char *s) { return m->symbol(s); };
-                auto &c = m->cpu; gsp_ram = m->ram.data(); gsp_native_clear();
+                auto &c = m->cpu; game_ram_bytes = m->ram.data(); gsp_native_clear();
                 const auto first = sym("OBJSTR"), second = first + D::OBSIZ, image = sym("SPRCSTR");
                 if (!step) {
                     gsp_set_st(&c, mode & 1 ? 0xf0000030u : 0x30);

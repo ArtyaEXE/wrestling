@@ -29,7 +29,7 @@ int check_modes()
                 m->ram = baseline;
                 auto &c = m->cpu;
                 auto sym = [&](const char *n){ return m->symbol(n); };
-                gsp_native_clear(); gsp_ram = m->ram.data();
+                gsp_native_clear(); game_ram_bytes = m->ram.data();
                 gsp_set_st(&c, phase & 1 ? 0xf0000030 : 0x30);
                 for (unsigned reg = 0; reg < 32; ++reg) c.r[reg] = 0x1200a500u + reg;
                 c.r[SP] = eq::sys::STCKST;

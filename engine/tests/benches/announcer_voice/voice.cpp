@@ -31,7 +31,7 @@ int check_voice()
     auto compare = [&](bool play, uint32_t id, unsigned variant, uint32_t track) {
         Bus buses[] = {{&a.cpu, {}}, {&b.cpu, {}}};
         for (auto *m : {&a, &b}) {
-            gsp_native_clear(); gsp_ram = m->ram.data();
+            gsp_native_clear(); game_ram_bytes = m->ram.data();
             auto sym = [&](const char *k) { return m->symbol(k); };
             auto &c = m->cpu;
             gsp_set_st(&c, variant & 8 ? 0xf0000028u : 0xf0000030u);

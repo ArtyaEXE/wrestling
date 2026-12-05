@@ -37,7 +37,7 @@ bool sync_case(machine::Machine &board, std::fstream &trace, bool reference, uns
 {
     if (!board.load_state("ladder.state")) return false;
     auto *c = &board.cpu;
-    gsp_ram = board.ram.data();
+    game_ram_bytes = board.ram.data();
     gsp_native_clear();
     const SymbolLookup sym = [&](const char *name) { return board.symbol(name); };
     std::string error;
@@ -130,9 +130,9 @@ std::optional<uint32_t> snapshot_move_name(const std::string &path, uint32_t pro
 {
     machine::Machine board;
     std::string error;
-    auto *const previous_ram = gsp_ram;
+    auto *const previous_ram = game_ram_bytes;
     const bool loaded = board.init("../../xlat", error) && board.load_state(path);
-    gsp_ram = previous_ram;
+    game_ram_bytes = previous_ram;
     if (!loaded) return std::nullopt;
     const auto stack = gsp_read(&board.cpu, process + M::PSPTR, 32);
     return gsp_read(&board.cpu, stack, 32);

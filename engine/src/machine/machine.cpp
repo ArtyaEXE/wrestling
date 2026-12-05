@@ -235,6 +235,44 @@ uint16_t Machine::read16(uint32_t a)
     return 0xFFFF;
 }
 
+void Machine::acknowledge_sound_command(uint16_t command)
+{
+    if (command == 999 && snd_count < 8) // Sound board revision request.
+        snd_queue[snd_count++] = 0x0013;
+}
+
+void Machine::accept_sound_byte(uint16_t byte)
+{
+    if (snd_just_reset) {
+        snd_just_reset = 0;
+        snd_count = 0;
+    } else if (!snd_have_high) {
+        snd_high = byte;
+        snd_have_high = 1;
+    } else {
+        snd_have_high = 0;
+        acknowledge_sound_command(static_cast<uint16_t>(snd_high << 8 | byte));
+    }
+}
+
+bool Machine::try_send_sound_command(uint32_t output, uint32_t status, uint16_t command)
+{
+    const auto &io = kIoMaps[vmux < 5 ? vmux : 0];
+    if (!sound_word || output != kSound || status != io.soundirq ||
+        snd_just_reset || snd_reset_line) return false;
+
+    // Project the board's final state for legacy status reads and snapshots.
+    if (snd_have_high) {
+        accept_sound_byte(command >> 8);
+        accept_sound_byte(command & 0xff);
+    } else {
+        snd_high = command >> 8;
+        acknowledge_sound_command(command);
+    }
+    sound_word(user, command);
+    return true;
+}
+
 void Machine::write16(uint32_t a, uint16_t v)
 {
     gsp_t *c = &cpu;
@@ -314,19 +352,7 @@ void Machine::write16(uint32_t a, uint16_t v)
     if (a == kSound) {
         const uint16_t b = v & 0xFF;
         if (sound_byte) sound_byte(user, b);
-        if (snd_just_reset) {  // the byte that bypasses the board's self test
-            snd_just_reset = 0;
-            snd_count = 0;
-            return;
-        }
-        if (!snd_have_high) {
-            snd_high = b;
-            snd_have_high = 1;
-            return;
-        }
-        snd_have_high = 0;
-        if (static_cast<uint16_t>(snd_high << 8 | b) == 999 && snd_count < 8)  // the revision request
-            snd_queue[snd_count++] = 0x0013;
+        accept_sound_byte(b);
         return;
     }
     if (a == kVmux) {

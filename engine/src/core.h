@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "input.h"
+#include "audio/event.h"
 
 namespace wwf {
 
@@ -58,6 +59,7 @@ public:
     // The bytes the game wrote to the sound board since the last call, in order; -1 / -2: its reset line asserted /
     // released.
     std::vector<int> take_sound_bytes();
+    std::vector<audio::SoundEvent> take_sound_events();
     // How often each kind of blit came (scaled, flipped, each write mode, clipped...): "name count" lines. Shows which
     // of the blitter's rules a session exercised (with the crosscheck: checked against the core's blitter).
     std::string blit_features() const;

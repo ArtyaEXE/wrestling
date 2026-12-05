@@ -162,6 +162,21 @@ void Player::stop(unsigned mask)
         if (mask & (1u << c)) voice_[c].wave = nullptr;
 }
 
+bool Player::awaiting_boot_byte() const
+{
+    return since_reset_ >= 0 && since_reset_ < static_cast<long>(out_rate_) * 270 / 1000 && !bypassed_;
+}
+
+void Player::event(SoundEvent event)
+{
+    if (event.kind == SoundEvent::command_word && !in_reset_ && !have_high_ && !awaiting_boot_byte()) {
+        command(event.value);
+        return;
+    }
+    // A saved or diagnostic stream can still have a pending byte or a reset in progress.
+    event.write_port_bytes([this](int value) { byte(value); });
+}
+
 void Player::byte(int v)
 {
     if (v == -1) {  // reset held: silence
@@ -181,7 +196,7 @@ void Player::byte(int v)
         return;
     }
     if (in_reset_) return;
-    if (since_reset_ >= 0 && since_reset_ < static_cast<long>(out_rate_) * 270 / 1000 && !bypassed_) {
+    if (awaiting_boot_byte()) {
         bypassed_ = true;  // the power-on test skipped
         return;
     }

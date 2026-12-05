@@ -101,7 +101,7 @@ REVIEWED_SOURCES = {
     'game/dirq.cpp': 'e78b9fbe67e6813b6e8de0a25eed3827b9b96adb75acde2ad748fa5560f6224a',
     'game/display.cpp': '45cf2201581fcb5380092ed8c4b04dc1e35a5dc42355f1b53288b2839547ab55',
     'game/lockup.cpp': 'b3b671e3c3302ea950ab5ec28d61ce9bb24b4a6526900c983f3a78b19e7388f3',
-    'machine/machine.cpp': 'a56d9ce92d9777248086e1765730fa6e6ff10fbc0ebb675446ada2d3c8d6083d',
+    'machine/machine.cpp': '9adc337b06baf93d3daf4b8f33b6f1d4f3a32c33a8d40708fc2db05e1a76f690',
     'machine/cpu.cpp': '251a13b9f39ce6b5a70e26f0af2001e8d67baa23f7851a361bfb50eb1ee31fb7',
     STANDALONE: 'cbd101ef55c4cc15634630ec5cca3d28b976588fd7b6c1739e3f2da1537aecc7',
     'game/background.cpp': '0df62bd27de0e35ead117a8fd09c34814234a13584c6e2d7b476a15c93eea843',

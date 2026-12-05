@@ -47,8 +47,10 @@ int check_saved_sounds()
                 run.core.poke32(run.sym("NEXT_ANN_QUEUE"), queue + 32);
             }
             if (!run.core.step({}) || (save_cpp && run.core.used_virtual_cpu())) return 2;
+            const auto sound = run.core.take_sound_events();
+            const bool whole_command = sound.size() == 1 && sound[0].kind == audio::SoundEvent::command_word;
             if (run.core.peek32(run.parent + PWAKE) != run.sym(route.wake) || run.word(run.parent + PTIME) != route.delay ||
-                run.core.take_sound_bytes().size() != 2) {
+                (save_cpp ? !whole_command : sound.size() != 2)) {
                 std::fprintf(stderr, "%s first sleep did not match timer or sound writes, candidate %d\n", route.wake, save_cpp);
                 return 1;
             }
@@ -78,6 +80,69 @@ int check_saved_sounds()
         }
     }
     std::puts("Bell and both queue waits matched for 44 frames in all four save/load combinations");
+    return 0;
+}
+
+int check_saved_sound_queue()
+{
+    using namespace eq::mproc;
+    using audio::SoundEvent;
+    enum Setup { whole, pending_high, released_reset };
+    for (auto setup : {whole, pending_high, released_reset}) {
+        std::vector<int> reference;
+        uint64_t hash = 0;
+        for (bool save_cpp : {false, true}) {
+            screen_bench::Process run;
+            if (!run.init(save_cpp, true) || !run.restore("ring_bell")) return 2;
+            run.core.poke32(run.sym("ACTIVE"), run.parent);
+            run.core.poke32(run.parent, 0);
+            run.word(run.sym("SOUNDSUP"), 0);
+            for (auto name : {"chan1pri", "chan2pri", "chan3pri", "chan4pri"}) run.word(run.sym(name), 0);
+            run.core.take_sound_events();
+            if (setup == whole && !run.core.step({})) return 2;
+            if (setup != whole) {
+                const auto port = run.core.peek32(run.sym("_coin_counter_addr"));
+                run.core.poke32(port, 0x30);
+                run.core.poke32(port, 0x20);
+            }
+            if (setup == pending_high) {
+                run.core.poke32(eq::sys::SOUND, 0); // Bypass the self-test first.
+                run.core.take_sound_events();
+                run.core.poke32(eq::sys::SOUND, 0x12);
+            }
+            const char *file = save_cpp ? "sound_queue_cpp.state" : "sound_queue_original.state";
+            if (!run.core.save_state(file)) return 2;
+            for (bool load_cpp : {false, true}) {
+                screen_bench::Process replay;
+                if (!replay.init(load_cpp, true) || !replay.core.load_state(file)) return 2;
+                const auto queued = replay.core.take_sound_events();
+                const auto stored = setup == pending_high ? 1u : 2u;
+                if (queued.size() != stored || !std::all_of(queued.begin(), queued.end(), [](SoundEvent event) {
+                        return event.kind == SoundEvent::port_byte;
+                    })) return 1;
+                std::vector<int> bytes;
+                for (auto event : queued) bytes.push_back(event.value);
+                if (!replay.core.step({})) return 2;
+                const auto next = replay.core.take_sound_events();
+                const bool direct = setup == pending_high && load_cpp;
+                if (next.size() != (setup == whole ? 0u : direct ? 1u : 2u) ||
+                    !std::all_of(next.begin(), next.end(), [&](SoundEvent event) {
+                        return event.kind == (direct ? SoundEvent::command_word : SoundEvent::port_byte);
+                    })) return 1;
+                for (auto event : next) event.write_port_bytes([&](int value) { bytes.push_back(value); });
+                if (!save_cpp && !load_cpp) {
+                    reference = bytes;
+                    hash = replay.core.game_hash();
+                } else if (bytes != reference || hash != replay.core.game_hash()) {
+                    std::fprintf(stderr, "sound queue snapshot setup %u save C++ %d load C++ %d\n",
+                                 unsigned(setup), save_cpp, load_cpp);
+                    return 1;
+                }
+            }
+            std::remove(file);
+        }
+    }
+    std::puts("Queued commands, half commands and reset markers matched in all 12 sound queue reloads");
     return 0;
 }
 }
@@ -139,5 +204,6 @@ int check_queue()
             entry = next[0];
         }
     }
-    return check_saved_sounds();
+    if (const int result = check_saved_sounds()) return result;
+    return check_saved_sound_queue();
 }

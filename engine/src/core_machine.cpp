@@ -98,7 +98,7 @@ struct Core::Impl {
         kPage0, kPage1, kSkipStart, kSkipEnd, kBlitFeatures
     };
     uint64_t blit_counts[kBlitFeatures] = {};
-    std::vector<int> sound_bytes;
+    std::vector<audio::SoundEvent> sound_events;
     uint64_t sound_hash = 0xCBF29CE484222325ull;
     ArcadeInput input;
     std::vector<uint8_t> zeros = std::vector<uint8_t>(512 * 256, 0);  // the pixels of ROM addresses no image holds
@@ -248,11 +248,32 @@ uint16_t engine_input(void *user, int which, uint32_t board_addr)
     return v;
 }
 
-void sound_byte(void *user, int v)
+void record_sound(void *user, audio::SoundEvent event)
 {
     auto *impl = static_cast<Core::Impl *>(user);
-    impl->sound_bytes.push_back(v);
-    impl->sound_hash = (impl->sound_hash ^ static_cast<uint32_t>(v)) * 0x100000001B3ull;
+    impl->sound_events.push_back(event);
+    event.write_port_bytes([&](int byte) {
+        impl->sound_hash = (impl->sound_hash ^ static_cast<uint32_t>(byte)) * 0x100000001B3ull;
+    });
+}
+
+void sound_byte(void *user, int value)
+{
+    record_sound(user, {audio::SoundEvent::port_byte, value});
+}
+
+void sound_word(void *user, uint16_t command)
+{
+    record_sound(user, {audio::SoundEvent::command_word, command});
+}
+
+std::vector<int> sound_port_bytes(const std::vector<audio::SoundEvent> &events)
+{
+    std::vector<int> bytes;
+    bytes.reserve(events.size());
+    for (const auto event : events)
+        event.write_port_bytes([&](int byte) { bytes.push_back(byte); });
+    return bytes;
 }
 
 void vram_read(void *user, uint32_t pc, uint32_t addr, int)
@@ -663,6 +684,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     m.user = &impl;
     m.dma_draw = draw_dma;
     m.sound_byte = sound_byte;
+    m.sound_word = sound_word;
     m.vram_read = vram_read;
     game::set_dma_draw(cfg.natives ? draw_dma : nullptr, &impl);
     impl.natives = cfg.natives;
@@ -946,8 +968,13 @@ bool Core::used_virtual_cpu() const
 }
 std::vector<int> Core::take_sound_bytes()
 {
-    std::vector<int> out;
-    out.swap(impl_->sound_bytes);
+    return sound_port_bytes(take_sound_events());
+}
+
+std::vector<audio::SoundEvent> Core::take_sound_events()
+{
+    std::vector<audio::SoundEvent> out;
+    out.swap(impl_->sound_events);
     return out;
 }
 std::string Core::blit_features() const
@@ -1142,9 +1169,10 @@ bool Core::save_state(const std::string &path)
     const auto put = [&](const void *p, size_t n) { extra.append(static_cast<const char *>(p), n); };
     put(&impl_->sound_hash, sizeof impl_->sound_hash);
     put(&impl_->screen.start_row, sizeof impl_->screen.start_row);
-    const uint32_t n = static_cast<uint32_t>(impl_->sound_bytes.size());
+    const auto bytes = sound_port_bytes(impl_->sound_events);
+    const uint32_t n = static_cast<uint32_t>(bytes.size());
     put(&n, 4);
-    put(impl_->sound_bytes.data(), n * sizeof(int));
+    if (n) put(bytes.data(), bytes.size() * sizeof(int));
     return impl_->m.save_state(path, extra);
 }
 bool Core::load_state(const std::string &path)
@@ -1153,7 +1181,7 @@ bool Core::load_state(const std::string &path)
     if (!impl_->m.load_state(path, &extra)) return false;
     size_t at = 0;
     const auto get = [&](void *p, size_t n) {
-        if (at + n > extra.size()) return false;
+        if (n > extra.size() - at) return false;
         std::memcpy(p, extra.data() + at, n);
         at += n;
         return true;
@@ -1162,8 +1190,14 @@ bool Core::load_state(const std::string &path)
     if (!get(&impl_->sound_hash, sizeof impl_->sound_hash) ||
         !get(&impl_->screen.start_row, sizeof impl_->screen.start_row) || !get(&n, 4))
         return false;
-    impl_->sound_bytes.resize(n);
-    if (!get(impl_->sound_bytes.data(), n * sizeof(int))) return false;
+    if (n > (extra.size() - at) / sizeof(int)) return false;
+    impl_->sound_events.clear();
+    impl_->sound_events.reserve(n);
+    for (uint32_t i = 0; i < n; ++i) {
+        int value;
+        if (!get(&value, sizeof value)) return false;
+        impl_->sound_events.push_back({audio::SoundEvent::port_byte, value});
+    }
     auto &m = impl_->m;
     auto &frame = m.process_frame;
     if (frame.phase != game::ProcessFrame::disabled) {

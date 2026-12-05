@@ -1280,6 +1280,13 @@ CORR = {
          '        r[SP] -= saved_bits;\n        set_result_flags(c, id);',
          '        r[SP] -= saved_bits;\n        wr_long(c, r[SP] + 32, a0);\n        set_result_flags(c, id);'),
     ],
+    'engine/src/machine/machine.cpp': [
+        ('direct sound ignores saved high byte', 'if (snd_have_high) {\n        accept_sound_byte',
+         'if (false) {\n        accept_sound_byte'),
+    ],
+    'engine/src/audio/player.cpp': [
+        ('mixer word skips boot byte', '&& !have_high_ && !awaiting_boot_byte()', '&& !have_high_'),
+    ],
     'engine/src/game/sound_tick.cpp': [
         ('sound tick announcer countdown', 'count_down(c, duration, announcer);', 'if (duration != audio.announcers[1]) count_down(c, duration, announcer);', 'snd_update: an announcer counts down'),
         ('sound tick channel countdown', 'if (!count_down(c, ch.duration, channel))', 'if (ch.duration == audio.channels[1].duration || !count_down(c, ch.duration, channel))', 'snd_update: a channel counts down'),
@@ -1398,6 +1405,7 @@ CORR = {
         ('sound port first write', 'gsp_st(c,r[A4],0,r[A3]);', 'gsp_st(c,r[A4],0,r[A3]^1u);'),
         ('sound port poll counter', 'r[A2]=0;', 'r[A2]=1;'),
         ('sound port saved register', 'r[A0], r[A1], r[A2], command, r[A4]', 'r[A0], r[A1], r[A1], command, r[A4]'),
+        ('direct sound loses high byte', 'static_cast<uint16_t>(command))) return false;', 'static_cast<uint8_t>(command))) return false;'),
     ],
     'engine/src/machine/reference_screen_shake.cpp': [
         ('screen shake duration', 'static_cast<int32_t>(r[A10]) <= 0', 'static_cast<int32_t>(r[A10]) < 0'),

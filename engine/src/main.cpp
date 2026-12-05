@@ -253,15 +253,9 @@ struct FrameAudio {
         }
         return true;
     }
-    void bytes(const std::vector<int> &v)
+    const std::vector<int16_t> &frame(const std::vector<wwf::audio::SoundEvent> &events)
     {
-        for (int b : v) {
-            player.byte(b);
-        }
-    }
-    const std::vector<int16_t> &frame(wwf::Core &core)
-    {
-        bytes(core.take_sound_bytes());
+        for (auto event : events) player.event(event);
         carry += rate / wwf::kArcadeHz;
         const int n = static_cast<int>(carry);
         carry -= n;
@@ -409,20 +403,16 @@ int run_headless(const Options &o, wwf::Core &core)
             if (trace) std::fclose(trace);
             return 1;
         }
-        if (slog) {
-            const std::vector<int> cmds = core.take_sound_bytes();
-            for (int v : cmds) std::fprintf(slog, "%ld %d\n", f, v);
-            audio.bytes(cmds);
-        }
+        const auto sound_events = core.take_sound_events();
+        if (slog) for (auto event : sound_events)
+            event.write_port_bytes([&](int value) { std::fprintf(slog, "%ld %d\n", f, value); });
         if (sound) {
-            const auto &b = audio.frame(core);
+            const auto &b = audio.frame(sound_events);
             if (!o.audio_out.empty()) pcm.insert(pcm.end(), b.begin(), b.end());
             if (!audio.error.empty()) {
                 std::fprintf(stderr, "%s\n", audio.error.c_str());
                 return 1;
             }
-        } else {
-            core.take_sound_bytes();
         }
         if (trace)
             std::fprintf(trace, "%ld %016llx\n", f,
@@ -568,12 +558,11 @@ int run_window(const Options &o, wwf::Core &core)
                 return 1;
             }
             step_time += static_cast<double>(SDL_GetPerformanceCounter() - t0) / freq;
+            const auto sound_events = core.take_sound_events();
             if (dev) {
-                const auto &b = audio.frame(core);
+                const auto &b = audio.frame(sound_events);
                 if (SDL_GetQueuedAudioSize(dev) < max_queued)
                     SDL_QueueAudio(dev, b.data(), static_cast<Uint32>(b.size() * sizeof b[0]));
-            } else {
-                core.take_sound_bytes();
             }
             acc -= step_s;
             n++;

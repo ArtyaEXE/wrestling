@@ -1,4 +1,6 @@
 #include "../machine_compare.h"
+#include "audio/event.h"
+#include "audio/player.h"
 #include "game/sound_port.h"
 #include "xlat/eq.h"
 #include <array>
@@ -19,6 +21,112 @@ void capture(void *user,int byte)
     auto &m=*bus.machine; auto &c=m.cpu;
     bus.writes.push_back({uint32_t(byte),c.r[SP],gsp_get_st(&c),c.r[A0],c.r[A1],c.r[A2],c.r[A3],c.r[A4]});
     if (bus.redirect && bus.writes.size()==1) wr_long(&c,m.symbol("_sound_addr"),m.symbol("ram_lst"));
+}
+
+int check_command_events(machine::Machine &reference, machine::Machine &candidate)
+{
+    using audio::SoundEvent;
+    enum Setup { ready, partial, booting, reset_held, short_field, remapped_status, remapped_output, muted };
+    unsigned direct = 0, legacy = 0;
+    std::string error;
+    for (unsigned map = 0; map < 5; ++map) {
+        for (const auto setup : {ready, partial, booting, reset_held, short_field, remapped_status, remapped_output, muted}) {
+            for (const uint32_t command : {0u, 999u, 0x55aau, 0x10010u, 0x80000000u}) {
+                std::vector<SoundEvent> events[2];
+                std::vector<int> bytes[2];
+                for (auto *m : {&reference, &candidate}) {
+                    gsp_native_clear();
+                    gsp_ram = m->ram.data();
+                    auto &c = m->cpu;
+                    auto sym = [&](const char *name) { return m->symbol(name); };
+                    if (!m->set_io_map(map)) return 2;
+                    gsp_set_st(&c, setup == short_field ? 0xf0000028u : 0xf0000030u);
+                    for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x43ce0000u + i;
+                    c.r[SP] = eq::sys::STCKST;
+                    c.r[A3] = command;
+                    m->snd_have_high = setup == partial;
+                    m->snd_just_reset = setup == booting;
+                    m->snd_reset_line = setup == reset_held;
+                    m->snd_high = 0x55;
+                    m->snd_count = 0;
+                    std::fill(std::begin(m->snd_queue), std::end(m->snd_queue), 0);
+                    m->user = &events[m == &candidate];
+                    m->sound_byte = [](void *user, int byte) {
+                        static_cast<std::vector<SoundEvent> *>(user)->push_back({SoundEvent::port_byte, byte});
+                    };
+                    m->sound_word = [](void *user, uint16_t value) {
+                        static_cast<std::vector<SoundEvent> *>(user)->push_back({SoundEvent::command_word, value});
+                    };
+                    const auto scratch = sym("ram_lst");
+                    wr_word(&c, scratch, 0x800);
+                    wr_word(&c, sym("SOUNDSUP"), setup == muted);
+                    if (setup == remapped_status) wr_long(&c, sym("_soundirq_addr"), scratch);
+                    if (setup == remapped_output) wr_long(&c, sym("_sound_addr"), scratch);
+                    if (m == &candidate && !register_sound_port(sym, error)) return 2;
+                    if (!call(&c, sym("SNDSND"))) return 2;
+                    for (auto event : events[m == &candidate]) event.write_port_bytes([&](int byte) {
+                        bytes[m == &candidate].push_back(byte);
+                    });
+                }
+                const auto words = std::count_if(events[1].begin(), events[1].end(), [](SoundEvent event) {
+                    return event.kind == SoundEvent::command_word;
+                });
+                const bool use_word = (setup == ready || setup == partial) && command < 0x80000000u;
+                if (words != (use_word ? 1 : 0) || bytes[0] != bytes[1] ||
+                    !machine_comparison::same(reference, candidate) || reference.snd_count != candidate.snd_count ||
+                    reference.snd_have_high != candidate.snd_have_high || reference.snd_high != candidate.snd_high ||
+                    reference.snd_just_reset != candidate.snd_just_reset ||
+                    !std::equal(std::begin(reference.snd_queue), std::end(reference.snd_queue), std::begin(candidate.snd_queue))) {
+                    std::fprintf(stderr, "sound event map %u setup %u command %08x direct %td\n",
+                                 map, unsigned(setup), command, words);
+                    return 1;
+                }
+                if (words) ++direct;
+                else ++legacy;
+            }
+        }
+    }
+    std::printf("%u direct sound commands and %u legacy port cases matched all five address maps\n", direct, legacy);
+    return 0;
+}
+
+int check_mixer_events()
+{
+    using audio::Player;
+    using audio::SoundEvent;
+    constexpr auto byte = SoundEvent::port_byte, word = SoundEvent::command_word;
+    Player reference, candidate;
+    auto apply = [&](std::initializer_list<SoundEvent> events) {
+        for (auto event : events) {
+            event.write_port_bytes([&](int value) { reference.byte(value); });
+            candidate.event(event);
+        }
+    };
+    auto same = [&](uint64_t commands, uint64_t volume_words, uint64_t stops) {
+        const auto &original = reference.stats(), &actual = candidate.stats();
+        const bool matched = actual.commands == commands && actual.volumes == volume_words && actual.stops == stops &&
+            actual.commands == original.commands && actual.volumes == original.volumes && actual.stops == original.stops &&
+            actual.started == original.started && actual.unknown == original.unknown;
+        if (!matched) std::fprintf(stderr, "mixer command events diverged after %llu expected commands\n",
+                                   static_cast<unsigned long long>(commands));
+        return matched;
+    };
+    apply({{word, 0x55aa}, {word, 0x20df}, {word, 0}});
+    if (!same(3, 1, 1)) return 1;
+    // Drop a word while reset is held, then use its first byte to skip the power-on test.
+    apply({{byte, -1}, {word, 0}, {byte, -2}, {word, 0x1255}, {byte, 0xaa}, {word, 0x10ef}});
+    if (!same(5, 2, 1)) return 1;
+    // Complete a queued high byte and carry the next byte into the volume payload.
+    apply({{byte, 0x55}, {word, 0xab34}, {byte, 0xcb}});
+    if (!same(7, 3, 1)) return 1;
+    apply({{byte, -1}, {byte, -2}});
+    std::vector<int16_t> samples(2 * 13000);
+    reference.render(samples.data(), 13000);
+    candidate.render(samples.data(), 13000);
+    apply({{word, 0x55af}, {word, 0x7f80}, {word, 0}, {word, 0x4321}});
+    if (!same(11, 4, 2) || candidate.stats().unknown.count(0x4321) != 1) return 1;
+    std::puts("Mixer accepted the same command, volume and stop sequence across resets and partial words");
+    return 0;
 }
 }
 
@@ -79,5 +187,6 @@ int check_sound_port()
             ++cases; bytes+=unsigned(buses[0].writes.size());
         }
     std::printf("%u sound port calls matched across %u writes and %u readiness timeouts\n",cases,bytes,timeouts);
-    return 0;
+    if (const int result = check_command_events(a, b)) return result;
+    return check_mixer_events();
 }

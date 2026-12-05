@@ -88,6 +88,7 @@ struct Machine {
     void *user = nullptr;
     void (*dma_draw)(void *user, const uint16_t regs[12]) = nullptr;   // DMACTRL written: the queue entry's registers
     void (*sound_byte)(void *user, int v) = nullptr;                    // a byte for the sound board; -1/-2 reset on/off
+    void (*sound_word)(void *user, uint16_t command) = nullptr;
     void (*vram_read)(void *user, uint32_t pc, uint32_t addr, int bits) = nullptr;
 
     // ROM image and symbols from prog_dir (rom.bin, symbols.txt: the translator's output). False + error.
@@ -131,9 +132,12 @@ struct Machine {
 
     uint16_t read16(uint32_t a);
     void write16(uint32_t a, uint16_t v);
+    bool try_send_sound_command(uint32_t output, uint32_t status, uint16_t command);
     uint16_t &pixel(int x, int y) { return fb[static_cast<size_t>(y & (kBitmapH - 1)) * kBitmapW + (x & (kBitmapW - 1))]; }
 
 private:
+    void accept_sound_byte(uint16_t byte);
+    void acknowledge_sound_command(uint16_t command);
     std::array<uint32_t, 32> trap_targets_{};
 };
 

@@ -1,5 +1,6 @@
 // DCSSOUND.ASM sends a sound call as two bytes, waiting for the board after each byte.
 #include "game/sound_port.h"
+#include "machine/machine.h"
 #include "xlat/eq.h"
 #include <algorithm>
 
@@ -7,7 +8,21 @@ namespace wwf::game {
 namespace {
 struct { uint32_t muted, output, status, first_channel, channels_end; } port;
 native::Probe suppressed("SNDSND: sounds off"), negative("SNDSND: negative call"),
-              busy("poll_sirq: board busy"), timeout("poll_sirq: timeout");
+              busy("poll_sirq: board busy"), timeout("poll_sirq: timeout"),
+              direct_word("SNDSND: direct command word");
+
+bool send_direct(gsp_t *c, uint32_t command)
+{
+    if (c->fs[0] != 16 || c->fs[1] != 32) return false;
+    auto &board = *machine::machine_of(c);
+    if (!board.try_send_sound_command(rd_long(c, port.output), rd_long(c, port.status),
+                                      static_cast<uint16_t>(command))) return false;
+    native::hit(direct_word);
+    // The final ready read sets N. Its address addition clears carry.
+    c->c = 0;
+    set_result_flags(c, 0xffffff80u);
+    return true;
+}
 
 void wait_for_sound_board(gsp_t *c)
 {
@@ -36,7 +51,7 @@ bool send_sound_word(gsp_t *c, uint32_t command)
     } else if (command & 0x80000000u) {
         native::hit(negative);
         set_result_flags(c,command);
-    } else {
+    } else if (!send_direct(c, command)) {
         r[A0]=command;
         r[A3]=gsp_srl(c,gsp_sll(c,command,16),24);
         r[A4]=gsp_ld(c,port.output,1);

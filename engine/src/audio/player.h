@@ -16,6 +16,8 @@
 #include <string>
 #include <vector>
 
+#include "audio/event.h"
+
 namespace wwf::audio {
 
 constexpr int kChannels = 6;
@@ -39,6 +41,7 @@ public:
     // pairs, high first, into command words - except the first byte within 270 ms of a reset, which skips its power-on
     // test (no replies, no tone); without it the board plays its power-up tone 2.6 s after the reset.
     void byte(int v);
+    void event(SoundEvent event);
     // A command word of the game.
     void command(int code);
     // The next frames of the output, stereo interleaved.
@@ -79,6 +82,7 @@ private:
     const Wave *wave(int file);
     void start(int ch, const Entry &e);
     void stop(unsigned mask);
+    bool awaiting_boot_byte() const;
 
     std::string dir_;
     int out_rate_ = 48000, rate_ = 31250;

@@ -338,6 +338,9 @@ struct Machine {
             }
         }
         std::sort(returns.begin(), returns.begin() + count, [](const Word &a, const Word &b) { return a.offset < b.offset; });
+        if (std::getenv("WWF_SNAPSHOT_TRACE"))
+            for (unsigned i = 0; i < count; ++i)
+                std::fprintf(stderr, "return offset %zu value %08X\n", returns[i].offset, returns[i].value);
 
         size_t copied = 0;
         for (unsigned i = 0; i < count;) {

@@ -15,6 +15,7 @@
 #include "game/ropes.h"
 #include "game/animation_motion.h"
 #include "game/animation_legacy.h"
+#include "game/animation_sound.h"
 #include "game/lockup.h"
 #include "game/progress_ladder.h"
 #include "game/animation_checks.h"
@@ -503,7 +504,7 @@ struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
 };
-std::array<AnimationCallback, 53> callbacks;
+std::array<AnimationCallback, 34> callbacks;
 
 struct {
     uint32_t child, wake, sleep_entry, suicide;
@@ -533,7 +534,6 @@ int finish_spin_slam(gsp_t *c)
 template<void (*F)(gsp_t *)> bool invoke_leaf(gsp_t *c) { F(c); return true; }
 
 template<bool (*F)(gsp_t *)> bool invoke_callback(gsp_t *c) { return call_cpp<F>(c); }
-template<MatSound Sound> bool invoke_mat_sound(gsp_t *c) { return call_mat_sound(c, Sound); }
 
 // 30 (code): calls code (A10 kept on the stack meanwhile); on from the saved pc.
 bool ani_code(gsp_t *c, AnimationCursor &anim)
@@ -545,6 +545,13 @@ bool ani_code(gsp_t *c, AnimationCursor &anim)
     if (check != AnimationCheck::stop_backward_slide) publish_leap_height(c, anim.leap_height);
     if (check && try_player_animation_check(c, anim.wrestler, *check)) return true;
     if (const auto eyes = try_player_eye_particles(c, target, anim.wrestler, anim.slot, anim.callback_slots)) return *eyes;
+    AnimationSoundCall sound{anim.wrestler, anim.slot, anim.pc, anim.callback_slots};
+    if (const auto played = run_animation_sound(c, target, sound)) {
+        anim.wrestler = sound.owner;
+        anim.slot = sound.track;
+        anim.pc = sound.continuation;
+        return *played;
+    }
 
     const AnimationEffectDepth depth(c, anim);
     set_animation_effect_context(c, anim);
@@ -561,10 +568,7 @@ bool ani_code(gsp_t *c, AnimationCursor &anim)
     } else if (const auto sequence = sequence_callback(target)) ok = sequence(c);
     else if (const auto pose = ladder_pose_callback(target)) ok = pose(c);
     else if (const auto coffin = coffin_animation_callback(target)) ok = coffin(c);
-    else if (const auto sound = match_sound_action(target)) {
-        const Frame frame(c);
-        ok = sound(c);
-    } else {
+    else {
         hit(p_code_fallback);
         ok = call_unknown_animation_callback(c, target);
     }
@@ -2759,7 +2763,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     bind_sequence_callbacks(s);
     bind_ladder_pose_effects(s);
     bind_coffin_animation(s);
-    bind_match_sound_actions(s);
+    bind_animation_sounds(s);
     bind_held_controls(s);
     bind_process_lists(s);
     bind_process_ptrs(s);
@@ -2787,24 +2791,8 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"create_impact_salt", invoke_callback<request_impact<ImpactKind::salt>>},
         {"create_impact_flykick", invoke_callback<request_impact<ImpactKind::flying_kick>>},
         {"create_bucket_salt", invoke_callback<request_salt_bucket>},
-        {"HIT_THE_MAT", invoke_mat_sound<MatSound::heavy_landing>}, {"WALK_SOUND", invoke_mat_sound<MatSound::walk>},
-        {"CALL_SPECIAL_MOVE", invoke_callback<move_comment<MoveComment::special>>},
-        {"CALL_THROWN_OUT", invoke_callback<move_comment<MoveComment::thrown_out>>},
-        {"CALL_OTHER_AVERAGE", invoke_callback<move_comment<MoveComment::other_average>>},
-        {"CALL_NASTY_MOVE", invoke_callback<move_comment<MoveComment::nasty>>},
-        {"FIND_AND_KILL_ENDLESS", invoke_callback<stop_endless_sound>},
-        {"CALL_SETUP", invoke_callback<move_comment<MoveComment::setup>>},
         {"tgt_ground", invoke_leaf<tgt_ground>},
         {"set_target_offsets", invoke_leaf<set_target_offsets>},
-        {"CALL_MISSES", invoke_callback<move_comment<MoveComment::miss>>},
-        {"CALL_ANI_AVERAGE_MOVE", invoke_callback<announce_animation_move>},
-        {"DO_SCREAM", invoke_callback<play_wrestler_scream>},
-        {"MAKE_HIM_SCREAM", invoke_callback<play_opponent_scream>},
-        {"DO_FLAME_HIT_SND", invoke_callback<play_flame_impact>},
-        {"DO_CROWD_CHEER", invoke_callback<cheer_everyone>},
-        {"DO_BLOCKED", invoke_callback<play_block_voice>},
-        {"DO_FLAME_SND", invoke_callback<play_flame_sound>, entry<play_flame_sound>},
-        {"SMALL_RUN", invoke_mat_sound<MatSound::run>}, {"SMALL_BOUNCE", invoke_mat_sound<MatSound::bounce>},
         {"__blk373#ok2", invoke_callback<prepare_flung_run>, entry<prepare_flung_run>},
         {"__blk373#x_flip", invoke_callback<flip_flung_facing>, entry<flip_flung_facing>},
         {"set_tbukl_airmode", invoke_callback<set_air_mode>, entry<set_air_mode>},
@@ -2818,7 +2806,6 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"drone_change_back", invoke_callback<restore_human_control>, entry<restore_human_control>},
         {"set_tbukl_confine", confine_turnbuckle_callback},
         {"__blk373#setup_run", invoke_run_start},
-        {"MAYBE_BOUNCE_ROPE", invoke_callback<announce_rope_bounce>},
         {"free_toss_check", invoke_callback<check_free_toss>, entry<check_free_toss>},
         {"fix_bnc_flip", invoke_callback<face_ring_center>, entry<face_ring_center>},
         {"spunch_delay", invoke_callback<check_fling_delay>, entry<check_fling_delay>},

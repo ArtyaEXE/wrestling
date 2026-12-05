@@ -27,20 +27,23 @@ CORE = 'engine/src/core_machine.cpp'
 # are obtained anew from the compiler, including the generated move table.
 FLOWS = (
     Flow((GAME+'anim.cpp',), r'\b(?:AnimationCallback|callbacks|callback|scripts)\b',
-         'fcc0f5411d3a4a6da2b5',
+         '2202f3957dcbee36f1c0',
          'the animation lookup reads callbacks; its only writer copies scripts[].invoke',
          (('animation-callbacks', GAME+'anim.cpp', 'ani_code', 'invoke'),)),
     Flow((GAME+'anim.cpp',), r'\b(?:CommandEntry|command_table|kCommands|fill_commands|entry|CMD_AS|CMD_NAMED)\b',
-         '6c64b2a167e81a9ac715',
+         '8433a0538f7ce00e4adc',
          'fill_commands checks uniqueness and only copies the 131 rows of kCommands; read_script bounds the index',
          (('animation-direct', GAME+'anim.cpp', 'read_script', 'direct'),)),
     Flow((GAME+'drone.cpp',), r'\b(?:ScriptCode|script_code|bindings|site)\b', '93fecaaeb0044bf70f6f',
          'the private job table is initialized by copying bindings; the executor reads it by const reference',
          (('drone-script', GAME+'drone.cpp', 'execute_script_code', 'handler'),)),
-    Flow((GAME+'match_sounds.cpp',), r'\b(?:SoundAction|actions|action|match_sound_action)\b', 'ec0d79a93422300da50b',
+    Flow((GAME+'match_sounds.cpp',), r'\b(?:SoundAction|actions|action|match_sound_action)\b', 'c230770e2a265a66185c',
          'match_sound_action reads the actions table; initialization only changes its address keys',
-         (('match-sound', GAME+'anim.cpp', 'ani_code', 'sound'),
+         (('match-sound', GAME+'match_sounds.cpp', 'run_animation_sound', 'match'),
           ('match-sound', GAME+'match_sounds.cpp', 'lambda', 'play'))),
+    Flow((GAME+'match_sounds.cpp',), r'\b(?:AnimationSoundAction|animation_sounds|effect)\b', '614f290ae80378c94277',
+         'run_animation_sound reads the animation sound table; initialization only changes its address keys',
+         (('animation-sound', GAME+'match_sounds.cpp', 'run_animation_sound', 'play'),)),
     Flow((GAME+'moves.cpp',), r'\b(?:W|ws|Handler|handlers|register_w|move_w)\b', '71c8acf036504b680718',
          'register_w initializes W::handlers and the match reads the handlers through const W references',
          (('fighter-mode', GAME+'moves.cpp', 'move_w', 'fn'),)),
@@ -51,7 +54,7 @@ FLOWS = (
          'the address map stores const pointers to rows of the linked generated kProgs table',
          (('generated-move', GAME+'strikes.cpp', 'run_prog', 'shared_action'),
           ('generated-move-flow', GAME+'strikes.cpp', 'run_prog', 'flow'))),
-    Flow((), r'\b(?:gsp_block_profile|block_profile)\b|(?:->|\.)\s*(?:observe|started)\b', 'c061a22f9151b5c273ca',
+    Flow((), r'\b(?:gsp_block_profile|block_profile)\b|(?:->|\.)\s*(?:observe|started)\b', '619543dc22068ce1355a',
          'the core supplies the initialized block profile; reset preserves it and game guards only read it',
          (('profile-observe', GSP, 'gsp_profile_block', 'observe'),
           ('profile-started', GAME+'reactions.cpp', 'hit_stuff', 'started'),
@@ -60,7 +63,7 @@ FLOWS = (
          'the core initializes the profiling record callback; CPU reset preserves the profile pointer',
          (('profile-record', CPU, 'gsp_call', 'record'),)),
     Flow((), r'(?:->|\.)\s*(?:trace|intro_trace|prev_user|prev)\b|\(\s*\*\s*(?:trace|prev)\s*\)',
-         '0025cbe6126feccc46be',
+         '21b29eb5027826f50693',
          'the machine and core install the trace functions; clearing, resets and game guards add no pointer values',
          (('cpu-trace', CPU, 'gsp_run', 'trace'),
           ('cpu-trace', CORE, 'lambda', 'prev'))),
@@ -139,7 +142,7 @@ def prove_storage_flows(flows, files, report):
                     report['gaps'].append(dict(location=path, reason=f'incomplete typed callback sources for {group}'))
                 continue
             for site in by_location[path, owner, operand]:
-                if group == 'match-sound' and not site['callee_usr'].startswith('c:@N@wwf@N@game@F@match_sound_action#'):
+                if group == 'match-sound' and '@F@match_sound_action#' not in site['callee_usr']:
                     continue
                 site.update(status='possible', evidence=flow.explanation, storage_flow=group)
                 bound[group] = sorted({target for _, target in candidates})

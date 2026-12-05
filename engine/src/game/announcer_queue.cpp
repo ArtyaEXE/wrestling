@@ -346,9 +346,12 @@ int announce(gsp_t *c)
 }
 static_assert(std::size(events) == static_cast<unsigned>(MoveComment::count));
 
-bool create_comment(gsp_t *c, const Commentary &event)
+bool create_comment(gsp_t *c, const Commentary &event, uint32_t owner, uint32_t other)
 {
-    if (event.speaker >= 0) c->r[A9] = rd_word(c, c->r[event.speaker] + eq::plyr::WRESTLERNUM);
+    if (event.speaker >= 0) {
+        const auto speaker = event.speaker == A10 ? other : owner;
+        c->r[A9] = rd_word(c, speaker + eq::plyr::WRESTLERNUM);
+    }
     return create(c, eq::game::SOUND_PID, event.start);
 }
 
@@ -367,7 +370,12 @@ void bind_move_comments(const Symbols &s)
 
 bool request_move_comment(gsp_t *c, MoveComment kind)
 {
-    return create_comment(c, events[static_cast<unsigned>(kind)]);
+    return create_comment(c, events[static_cast<unsigned>(kind)], c->r[A13], c->r[A10]);
+}
+
+bool request_animation_comment(gsp_t *c, MoveComment kind, uint32_t owner, uint32_t track)
+{
+    return create_comment(c, events[static_cast<unsigned>(kind)], owner, track);
 }
 
 bool request_strike_comment(gsp_t *c, MoveComment kind, StrikeActors actors)
@@ -388,7 +396,12 @@ bool request_strike_comment(gsp_t *c, MoveComment kind, StrikeActors actors)
 
 bool announce_animation_move(gsp_t *c)
 {
-    c->r[A9] = fighter_word(c, c->r[A13], FighterWord::character);
+    return announce_animation_move_for(c, c->r[A13]);
+}
+
+bool announce_animation_move_for(gsp_t *c, uint32_t owner)
+{
+    c->r[A9] = fighter_word(c, owner, FighterWord::character);
     return create(c, eq::game::SOUND_PID, events[static_cast<unsigned>(MoveComment::average)].start);
 }
 
@@ -726,7 +739,7 @@ int match_result_voice(gsp_t *c)
 int handle_commentary(gsp_t *c)
 {
     for (const auto &event : events) {
-        if (c->pc == event.entry) return create_comment(c, event) ? returns(c) : 1;
+        if (c->pc == event.entry) return create_comment(c, event, c->r[A13], c->r[A10]) ? returns(c) : 1;
         if (c->pc == event.start) return sleep(c, queue.sleep, event.delay, event.wake);
         if (c->pc == event.wake) {
             if (event.speaker >= 0) c->r[A5] = c->r[A9];

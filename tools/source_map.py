@@ -83,10 +83,9 @@ def animation_dispatch(build, report):
         symbols.setdefault(name, int(address, 16))  # Machine::init keeps the first spelling
     scripts = source.split('} scripts[] = {', 1)[1].split('};', 1)[0]
     callbacks = {}
-    bindings = re.findall(r'\{"([^"]+)",\s*(?:invoke_(callback|leaf|mat_sound)<([^},]+)>|(\w+))\s*[,}]', scripts)
-    for symbol, adapter, routine, direct in bindings:
-        entry = f'invoke_mat_sound<{routine}>' if adapter == 'mat_sound' else direct or routine
-        callbacks.setdefault(symbols[symbol], 'anim.cpp: ' + entry)
+    bindings = re.findall(r'\{"([^"]+)",\s*(?:invoke_(?:callback|leaf)<([^},]+)>|(\w+))\s*[,}]', scripts)
+    for symbol, routine, direct in bindings:
+        callbacks.setdefault(symbols[symbol], 'anim.cpp: ' + (direct or routine))
     if len(re.findall(r'\{"', scripts)) != len(bindings):
         raise ValueError('unrecognized animation callback binding')
     checks = (ROOT / 'engine/src/game/animation_checks.h').read_text(encoding='utf-8')
@@ -105,10 +104,12 @@ def animation_dispatch(build, report):
         routine, symbol = match.groups()
         callbacks.setdefault(symbols[symbol], 'sequence_handlers.cpp: ' + routine)
 
+    sound_targets = set()
     for filename, table_name, binding in (
         ('progress_effects.cpp', 'poses[] = {', r'\bpose<[^"\n]+?>\("([^"]+)"\)'),
         ('coffin_rise.cpp', 'coffin_scripts[] = {', r'\bcoffin_script<[^"\n]+?>\("([^"]+)"\)'),
         ('match_sounds.cpp', 'actions[] = {', r'\{\s*"([^"]+)"\s*,'),
+        ('match_sounds.cpp', 'animation_sounds[] = {', r'\{\s*"([^"]+)"\s*,'),
     ):
         source = (ROOT / 'engine/src/game' / filename).read_text(encoding='utf-8')
         table = source.split(table_name, 1)[1].split('\n};', 1)[0]
@@ -116,7 +117,12 @@ def animation_dispatch(build, report):
         if not names or len(names) != len(re.findall(r'"[^"]+"', table)):
             raise ValueError(f'unrecognized animation bindings in {filename}')
         for name in names:
-            callbacks.setdefault(symbols[name], f'{filename}: {name}')
+            target = symbols[name]
+            if filename == 'match_sounds.cpp':
+                if target in callbacks:
+                    raise ValueError(f'animation sound {name} also has a different callback binding')
+                sound_targets.add(target)
+            callbacks.setdefault(target, f'{filename}: {name}')
 
     # is_move_handler checks the installed entry, so entries present only in the
     # generated program table, or overridden by another native, do not qualify.
@@ -125,6 +131,8 @@ def animation_dispatch(build, report):
         target = int(address, 16)
         if target not in programs:
             raise ValueError(f'registered move entry {address} is missing from the generated table')
+        if target in sound_targets:
+            raise ValueError(f'animation sound {address} is also a registered move entry')
         callbacks.setdefault(target, 'strikes.cpp: run_move')
     return commands, callbacks
 

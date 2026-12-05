@@ -7,6 +7,14 @@ import sys
 root = 'd:/Dev/WWF/arcade/'
 NL = '\n'
 CORR = {
+    'engine/src/game/match_sounds.cpp': [
+        ('mat and walk wrong heavy callback', '{"HIT_THE_MAT", animation_mat<MatSound::heavy_landing>}',
+         '{"HIT_THE_MAT", animation_mat<MatSound::run>}'),
+        ('animation sound skips logical track save', 'if (direct) r[SP] -= 32;', 'if (direct) r[SP] -= 0;'),
+        ('animation sound writes the legacy track word', 'if (direct) r[SP] -= 32;', 'if (direct) save_register(c, call.track);'),
+        ('animation calls the wrong commentary', '{"CALL_SPECIAL_MOVE", animation_comment<MoveComment::special>}',
+         '{"CALL_SPECIAL_MOVE", animation_comment<MoveComment::other_average>}'),
+    ],
     'engine/src/game/attract_bios.cpp': [
         ('ab weight x', '    wr_word(c, a.x, kBioCenter + 16);', '    wr_word(c, a.x, kBioCenter + 17);', 'show_bios_tips: the bio'),
         ('ab bars', '        r[A1] = gsp_add(c, r[A1], 8u << 16, 0);', '        r[A1] = gsp_add(c, r[A1], 9u << 16, 0);', 'show_bios_tips'),
@@ -3415,8 +3423,8 @@ CORR = {
         ('throw callback delay boundary', 'gsp_sub(c, r[A0], 120, 0);', 'gsp_sub(c, r[A0], 121, 0);'),
         ('throw callback elapsed sign', 'recent = (c->n ^ c->v) != 0;', 'recent = r[A0] < 120;'),
         ('throw callback reject status', 'recent ? mode | N::MODE_STATUS : mode & ~N::MODE_STATUS', 'recent ? mode & ~N::MODE_STATUS : mode | N::MODE_STATUS'),
-        ('mat and walk indirect callback', 'callback == callbacks.end() ? call(c, target) : callback->invoke(c)', 'call(c, target)'),
-        ('mat and walk wrong heavy callback', '{"HIT_THE_MAT", invoke_mat_sound<MatSound::heavy_landing>}', '{"HIT_THE_MAT", invoke_mat_sound<MatSound::run>}'),
+        ('mat and walk indirect callback', 'if (const auto played = run_animation_sound(c, target, sound))',
+         'if (const auto played = std::optional<bool>{})'),
         ('rope exit animation flags', 'GSP_NZ(c, a4); // Last MOVE', 'GSP_NZ(c, a10); // Last MOVE', 'rope exit: started'),
         ('direct arm spray callback', 'if (r[A0] == A.arm_blood)', 'if (false && r[A0] == A.arm_blood)', 'BROKEN_ARM_BLOOD: emitted'),
         ('direct eye callback', 'if (r[A0] == A.scatter_eyes)', 'if (false && r[A0] == A.scatter_eyes)', 'DO_EYES: created eyes'),

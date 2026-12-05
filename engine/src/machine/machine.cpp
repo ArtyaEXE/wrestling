@@ -1,5 +1,6 @@
 #include "machine/machine.h"
 #include "game/display_state.h"
+#include "game/presentation_state.h"
 #include "game/state_access.h"
 #include "xlat/eq.h"
 
@@ -925,41 +926,12 @@ constexpr uint32_t kStateMagic = 0x334D5746u;  // "FWM3" (FWM2 + CMOS, the sound
 
 std::pair<game::PresentationWords, unsigned> Machine::legacy_presentation_words(const game::PresentationContinuation &task) const
 {
-    if (const auto *hint = std::get_if<game::RoundHint>(&task))
-        return {{hint->winner, hint->saved_a9, symbol("LIFEBAR::__blk375#not_end.after_show_dufus_messages")}, 3};
-    if (const auto *zoom = std::get_if<game::HintBoxZoom>(&task))
-        return {{zoom->box, zoom->step, zoom->scale}, 3};
-    if (const auto *slide = std::get_if<game::PowerupSlide>(&task))
-        return {{slide->y, slide->choice, slide->request, slide->side, symbol("__blk526#wait_die")}, 5};
-    if (const auto *bar = std::get_if<game::AwardBarSlide>(&task))
-        return {{bar->velocity, bar->target}, 2};
-    if (const auto *bonus = std::get_if<game::BonusMessageSlide>(&task)) {
-        if (bonus->remaining) return {{bonus->remaining, bonus->side}, 2};
-        return {{bonus->side}, 1};
-    }
-    if (const auto *name = std::get_if<game::DelayedMoveName>(&task)) return {{name->image}, 1};
-    if (const auto *copy = std::get_if<game::PerfectCopy>(&task)) return {{copy->image}, 1};
-    if (const auto *sparkle = std::get_if<game::SparkleTrack>(&task)) return {{sparkle->point}, 1};
-    if (const auto *batch = std::get_if<game::DissolveBatch>(&task)) return {{batch->remaining}, 1};
-    if (const auto *scale = std::get_if<game::ScreenScaleRestore>(&task)) return {{scale->ground, scale->display_type}, 2};
-    if (const auto *panel = std::get_if<game::PanelTransition>(&task))
-        return {{game::legacy_panel_return(panel->exit), panel->image_task}, panel->words()};
-    if (const auto *prompt = std::get_if<game::MatchPrompt>(&task))
-        return game::legacy_match_prompt_words(*prompt);
-    if (const auto *nested = std::get_if<game::NestedScreenContinuation>(&task))
-        return {{game::legacy_nested_screen_return(nested->exit)}, 1};
-    const bool opening = std::get<game::RoundCurtain>(task) == game::RoundCurtain::opening;
-    return {{symbol(opening ? "LIFEBAR::dont_update_clock.after_open_vert_screen_line"
-                            : "LIFEBAR::NO_LOWER.after_close_vert_screen_line")}, 1};
+    return game::legacy_presentation_words(*this, task);
 }
 
 void Machine::project_presentation_taunt_word(uint32_t owner, uint32_t stack, const game::PresentationContinuation &task)
 {
-    if (owner - cpu.process_ram_base >= GSP_PROCESS_NORMAL_BITS) return;
-    const auto index = (owner + GSP_PROCESS_TAUNT_WORD_BITS - stack) / 32;
-    if (index >= game::PresentationWords{}.size()) return;
-    const auto [words, size] = legacy_presentation_words(task);
-    if (index < size) process_slot(owner)->round_taunt_word.set(words[index]);
+    game::project_presentation_taunt_word(*this, owner, stack, task);
 }
 
 bool Machine::save_state(const std::string &path, const std::string &extra) const

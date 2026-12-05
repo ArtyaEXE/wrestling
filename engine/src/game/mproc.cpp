@@ -853,6 +853,19 @@ std::optional<uint32_t> spawn_process(gsp_t *c, uint32_t parent, uint32_t id, ui
     return slot;
 }
 
+void project_process_creation(gsp_t *c, uint32_t slot, uint32_t id, uint32_t wake)
+{
+    auto &r = c->r;
+    r[A0] = slot;
+    r[A1] = id;
+    r[A7] = wake;
+    r[A14] = slot + P::PROCID;
+    r[B0] = r[A12];
+    // The old allocator adds the negative stack size difference for regular slots.
+    c->c = slot < lists.special_start;
+    set_result_flags(c, r[A12]);
+}
+
 std::optional<uint32_t> create_child_with_diagnostics(gsp_t *c, uint32_t parent, uint32_t id, uint32_t wake,
                                                       const ProcessLocals &locals, unsigned saved_slots,
                                                       std::optional<uint32_t> exhausted_caller)

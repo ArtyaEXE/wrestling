@@ -18,6 +18,18 @@ void bind_projectile_collision(const Symbols &s);
 bool collide_projectiles(gsp_t *c, uint32_t first, uint32_t second);
 
 enum class ImpactKind { regular, fire_kick, fire_punch, uppercut, pin, salt, flying_kick };
+struct AnimationParticleCall {
+    ProcessTask parent;
+    uint32_t callback_address;
+    unsigned omitted_frames;
+};
+bool spawn_animation_particle(gsp_t *c, const ProcessTask &parent, uint32_t wake);
+std::optional<bool> try_animation_impact(gsp_t *c, const AnimationParticleCall &call, ImpactKind kind);
+template<ImpactKind Kind>
+std::optional<bool> try_animation_impact(gsp_t *c, const AnimationParticleCall &call)
+{
+    return try_animation_impact(c, call, Kind);
+}
 bool request_impact(gsp_t *c, ImpactKind kind);
 template<ImpactKind Kind> bool request_impact(gsp_t *c) { return request_impact(c, Kind); }
 void bind_impact_emitters(const Symbols &s);
@@ -30,6 +42,7 @@ void bind_animation_particles(const Symbols &s);
 void bind_eye_particles(const Symbols &s);
 
 bool broken_arm_blood(gsp_t *c);
+std::optional<bool> try_animation_blood(gsp_t *c, const AnimationParticleCall &call);
 uint32_t particle_random(gsp_t *c, uint32_t limit);
 bool create_particle_object(gsp_t *c);
 bool create_particle_shadow(gsp_t *c);
@@ -44,7 +57,7 @@ bool change_particle_animation(gsp_t *c);
 bool advance_particle_frames(gsp_t *c, uint32_t particle);
 void apply_particle_image(gsp_t *c, uint32_t sprite, uint32_t image);
 bool scatter_eyes(gsp_t *c);
-std::optional<bool> try_player_eye_particles(gsp_t *c, uint32_t target, uint32_t owner, uint32_t track, unsigned caller_slots);
+std::optional<bool> try_animation_eyes(gsp_t *c, const AnimationParticleCall &call);
 bool spawn_eye_particles(gsp_t *c, ProcessTask task, unsigned caller_slots);
 int run_eye_particle(gsp_t *c, ProcessTask task, bool starting);
 namespace eye_particles {
@@ -55,6 +68,7 @@ extern Addresses eyes;
 extern native::Probe emitted, tick, bounce;
 }
 bool request_salt_bucket(gsp_t *c);
+std::optional<bool> try_animation_salt_bucket(gsp_t *c, const AnimationParticleCall &call);
 bool create_dizzy_process(gsp_t *c);
 
 bool register_particle_sweat(const SymbolLookup &sym, std::string &error);

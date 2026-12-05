@@ -846,6 +846,8 @@ std::vector<CallbackOrigin> table_origins(CXCursor declaration, const string &so
             origins.push_back({slot, clang_Cursor_getArgument(entry, 0), callback});
         } else {
             append_field(origins, group, row, element, field);
+            if (group == "animation-callbacks")
+                append_field(origins, "animation-particle", row, element, "spawn");
             if (group == "generated-move")
                 append_field(origins, "generated-move-flow", row, element, "flow");
         }

@@ -943,6 +943,7 @@ CORR = {
         ('announcer release', 'c->z = 1;\n        write_audio_word(c, endless.number, &SpeechState::looping_channel, 0);', 'c->z = 1;\n        write_audio_word(c, endless.number, &SpeechState::looping_channel, 1);', 'FIND_AND_KILL_ENDLESS: killed'),
     ],
     'engine/src/game/particle_sweat.cpp': [
+        ('typed blood RNG depth', '(call.omitted_frames + 3) * 32', '(call.omitted_frames + 2) * 32'),
         ('glob spin count', 'rd_word(c, c->r[A8] + 16));\n    if (c->r[A9])', 'rd_word(c, c->r[A8] + 16) + 1);\n    if (c->r[A9])', 'SPIN_SWEAT: spawn'),
         ('glob spin source', 'kind == Drop::spin ? drops.spinning : spray.glob', 'kind == Drop::spin ? spray.glob : drops.spinning', 'glob_loop: a tick'),
         ('glob spin row', '128 * rd_word(c, arguments)', '64 * rd_word(c, arguments)', 'glob_loop: a tick'),
@@ -1048,6 +1049,7 @@ CORR = {
         ('direct skirt retry destination', 'wr_long(c, saved + 32, pending->destination);', 'wr_long(c, saved + 32, 0);', 'ring skirts: queue full'),
     ],
     'engine/src/game/impact_emitters.cpp': [
+        ('typed impact uses the attacker for debris', 'parent.locals.a10 = request.recipient;', 'parent.locals.a10 = parent.slot;'),
         ('impact fire height', '(56u << 16) | 19', '(55u << 16) | 19', 'impact: request'),
         ('impact pin echo', 'delayed = 2;', 'delayed = 1;', 'impact: request'),
         ('impact salt emitter', 'emitter = fx.salt', 'emitter = fx.burst', 'impact: request'),
@@ -1130,6 +1132,7 @@ CORR = {
         ('sp repeat', 'wr_long(c, pc, rd_long(c, process + P::SP_ANIBASE));', 'wr_long(c, pc, rd_long(c, process + P::SP_ANIBASE) + 48);', 'sp_animate: a command'),
     ],
     'engine/src/game/particles.cpp': [
+        ('typed eyes RNG depth', '(call.omitted_frames + 3) * 32', '(call.omitted_frames + 2) * 32'),
         ('sp gravity', 'rd_long(c, process + P::SP_OBJ_YVEL) - c->r[A14]', 'rd_long(c, process + P::SP_OBJ_YVEL) + c->r[A14]', 'sp_velocity_add: moved'),
         ('sp y integration', 'rd_long(c, process + P::SP_OBJ_YPOS) + vy', 'rd_long(c, process + P::SP_OBJ_YPOS) - vy', 'sp_velocity_add: moved'),
         ('sp z velocity', 'c->r[A0] = rd_long(c, process + P::SP_OBJ_ZVEL);', 'c->r[A0] = rd_long(c, process + P::SP_OBJ_XVEL);', 'sp_velocity_add: moved'),
@@ -3340,6 +3343,8 @@ CORR = {
         ('sh salt owner', '    set_result_flags(c, c->r[A11] = c->r[A13]);', '    set_result_flags(c, c->r[A11] = c->r[A10]);', 'YOKSEQ3 #do_salt'),
     ],
     'engine/src/game/anim.cpp': [
+        ('animation particles use the old call frame', 'if (const auto spawned = callback->spawn(c, call))',
+         'if (const auto spawned = std::optional<bool>{})'),
         ('impact command falls like a grounded hit',
          'table == A.fall_impact_table) return impact_animation(wrestler, ImpactAnimation::fall_back);',
          'table == A.fall_impact_table) return impact_animation(wrestler, ImpactAnimation::hit_on_ground);'),

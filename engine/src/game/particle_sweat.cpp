@@ -311,6 +311,33 @@ bool broken_arm_blood(gsp_t *c)
     return true;
 }
 
+std::optional<bool> try_animation_blood(gsp_t *c, const AnimationParticleCall &call)
+{
+    // Two sprays plus up to four drops. Check before any writes or random draws
+    // so the old exhaustion path still sees the complete request.
+    if (!can_spawn_processes(c, spray.blood, 6)) return std::nullopt;
+    if (effects_disabled(c)) {
+        c->r[A0] = call.callback_address;
+        return true;
+    }
+    native::hit(blood);
+    auto parent = call.parent;
+    const auto recipient = rd_long(c, parent.slot + W::WHOIHIT);
+    parent.locals.a11 = recipient;
+    for (uint32_t facing : {D::M_FLIPH, 0u}) {
+        parent.locals.a9 = facing;
+        if (!spawn_animation_particle(c, parent, spray.blood)) return false;
+    }
+    // ANI_CODE held its saved track and callback return below the animation's caller.
+    for (auto count = draw_zero_to(c, 2, (call.omitted_frames + 3) * 32) + 2; count; --count) {
+        parent.locals.a9 = count;
+        if (!spawn_animation_particle(c, parent, spray.blood_glob)) return false;
+    }
+    c->r[A9] = 0;
+    c->r[A11] = recipient;
+    return true;
+}
+
 void bind_sweat(const Symbols &s)
 {
     bind_random(s);

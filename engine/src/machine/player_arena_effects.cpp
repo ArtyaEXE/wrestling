@@ -58,15 +58,6 @@ bool attach_crowd_flash(gsp_t *c, uint32_t sprite) { return spawn_crowd_flash(c,
 
 bool scatter_eyes(gsp_t *c) { return spawn_eye_particles(c, read_process_task(c), 0); }
 
-std::optional<bool> try_player_eye_particles(gsp_t *c, uint32_t target, uint32_t owner, uint32_t track, unsigned caller_slots)
-{
-    if (target != eye_particles::eyes.entry) return std::nullopt;
-    auto locals = current_process_locals(c);
-    locals.a10 = track;
-    // ANI_CODE originally saved the track and pushed the callback return.
-    return spawn_eye_particles(c, {owner, locals}, caller_slots + 2);
-}
-
 std::optional<int> resume_original_arena_track(gsp_t *c, uint32_t parent)
 {
     const auto track = flash_track(parent);

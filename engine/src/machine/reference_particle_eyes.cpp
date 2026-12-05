@@ -86,11 +86,6 @@ bool scatter_eyes(gsp_t *c)
     return true;
 }
 
-std::optional<bool> try_player_eye_particles(gsp_t *, uint32_t, uint32_t, uint32_t, unsigned)
-{
-    return std::nullopt;
-}
-
 bool register_particle_eyes(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};

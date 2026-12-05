@@ -503,6 +503,7 @@ bool invoke_run_start(gsp_t *c) { return start_run_effect(c, Process(c).base); }
 struct AnimationCallback {
     uint32_t address;
     bool (*invoke)(gsp_t *);
+    std::optional<bool> (*spawn)(gsp_t *, const AnimationParticleCall &);
 };
 std::array<AnimationCallback, 34> callbacks;
 
@@ -544,7 +545,6 @@ bool ani_code(gsp_t *c, AnimationCursor &anim)
     // The backward-slide correction leaves the pending leap result available to the next command.
     if (check != AnimationCheck::stop_backward_slide) publish_leap_height(c, anim.leap_height);
     if (check && try_player_animation_check(c, anim.wrestler, *check)) return true;
-    if (const auto eyes = try_player_eye_particles(c, target, anim.wrestler, anim.slot, anim.callback_slots)) return *eyes;
     AnimationSoundCall sound{anim.wrestler, anim.slot, anim.pc, anim.callback_slots};
     if (const auto played = run_animation_sound(c, target, sound)) {
         anim.wrestler = sound.owner;
@@ -552,13 +552,26 @@ bool ani_code(gsp_t *c, AnimationCursor &anim)
         anim.pc = sound.continuation;
         return *played;
     }
+    const auto callback = std::find_if(callbacks.begin(), callbacks.end(),
+        [target](const AnimationCallback &item) { return item.address == target; });
+    if (callback != callbacks.end() && callback->spawn && c->running_slice == GSP_DIRECT_TASK &&
+        !c->trace && !c->block_profile && c->fs[0] == 16 && c->fs[1] == 32) {
+        auto locals = current_process_locals(c);
+        locals.a10 = anim.slot;
+        const AnimationParticleCall call{{anim.wrestler, locals}, target, anim.callback_slots};
+        if (const auto spawned = callback->spawn(c, call)) {
+            static native::Probe direct_particles("animation particles: explicit request");
+            native::hit(direct_particles);
+            set_animation_effect_context(c, anim);
+            set_result_flags(c, anim.slot);
+            return *spawned;
+        }
+    }
 
     const AnimationEffectDepth depth(c, anim);
     set_animation_effect_context(c, anim);
     c->r[A0] = target;
     save_register(c, anim.slot);
-    const auto callback = std::find_if(callbacks.begin(), callbacks.end(),
-        [target](const AnimationCallback &item) { return item.address == target; });
     bool ok;
     if (check) ok = invoke_reference_animation_check(c, *check);
     else if (callback != callbacks.end()) ok = callback->invoke(c);
@@ -2779,18 +2792,20 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         const char *symbol;
         bool (*invoke)(gsp_t *);
         gsp_native_fn entry;
+        std::optional<bool> (*spawn)(gsp_t *, const AnimationParticleCall &) = nullptr;
     } scripts[] = {
         {"__blk1002#set_immob", invoke_callback<defer_spin_slam_immobilization>, entry<defer_spin_slam_immobilization>},
         {"__blk503#dead_or_dying", invoke_callback<react_dead_or_dying>},
-        {"DO_EYES", invoke_callback<scatter_eyes>}, {"BROKEN_ARM_BLOOD", invoke_callback<broken_arm_blood>},
-        {"create_impact", invoke_callback<request_impact<ImpactKind::regular>>},
-        {"create_impact2", invoke_callback<request_impact<ImpactKind::fire_kick>>},
-        {"create_impact3", invoke_callback<request_impact<ImpactKind::fire_punch>>},
-        {"create_impact4", invoke_callback<request_impact<ImpactKind::uppercut>>},
-        {"create_impact5", invoke_callback<request_impact<ImpactKind::pin>>},
-        {"create_impact_salt", invoke_callback<request_impact<ImpactKind::salt>>},
-        {"create_impact_flykick", invoke_callback<request_impact<ImpactKind::flying_kick>>},
-        {"create_bucket_salt", invoke_callback<request_salt_bucket>},
+        {"DO_EYES", invoke_callback<scatter_eyes>, nullptr, try_animation_eyes},
+        {"BROKEN_ARM_BLOOD", invoke_callback<broken_arm_blood>, nullptr, try_animation_blood},
+        {"create_impact", invoke_callback<request_impact<ImpactKind::regular>>, nullptr, try_animation_impact<ImpactKind::regular>},
+        {"create_impact2", invoke_callback<request_impact<ImpactKind::fire_kick>>, nullptr, try_animation_impact<ImpactKind::fire_kick>},
+        {"create_impact3", invoke_callback<request_impact<ImpactKind::fire_punch>>, nullptr, try_animation_impact<ImpactKind::fire_punch>},
+        {"create_impact4", invoke_callback<request_impact<ImpactKind::uppercut>>, nullptr, try_animation_impact<ImpactKind::uppercut>},
+        {"create_impact5", invoke_callback<request_impact<ImpactKind::pin>>, nullptr, try_animation_impact<ImpactKind::pin>},
+        {"create_impact_salt", invoke_callback<request_impact<ImpactKind::salt>>, nullptr, try_animation_impact<ImpactKind::salt>},
+        {"create_impact_flykick", invoke_callback<request_impact<ImpactKind::flying_kick>>, nullptr, try_animation_impact<ImpactKind::flying_kick>},
+        {"create_bucket_salt", invoke_callback<request_salt_bucket>, nullptr, try_animation_salt_bucket},
         {"tgt_ground", invoke_leaf<tgt_ground>},
         {"set_target_offsets", invoke_leaf<set_target_offsets>},
         {"__blk373#ok2", invoke_callback<prepare_flung_run>, entry<prepare_flung_run>},
@@ -2818,7 +2833,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     for (unsigned i = 0; i < callbacks.size(); ++i) {
         const auto address = s(scripts[i].symbol);
         if (!error.empty()) return false;
-        callbacks[i] = {address, scripts[i].invoke};
+        callbacks[i] = {address, scripts[i].invoke, scripts[i].spawn};
         if (scripts[i].entry && !gsp_native_register_entry(address, scripts[i].entry, scripts[i].symbol)) {
             error = std::string("cannot register animation callback ") + scripts[i].symbol;
             return false;

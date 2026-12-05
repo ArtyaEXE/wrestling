@@ -17,14 +17,17 @@ struct {
 native::Probe requested("impact: request"), sprayed("impact: fountain"), burst("impact: burst"),
               limited("impact: debris limit"), tomb("impact: tomb fragments");
 
+uint32_t debris_gate(gsp_t *c)
+{
+    const auto disabled = rd_word(c, fx.disabled);
+    return disabled ? disabled : rd_word(c, fx.reduce);
+}
+
 bool debris_disabled(gsp_t *c)
 {
-    for (auto flag : {fx.disabled, fx.reduce}) {
-        c->r[A14] = rd_word(c, flag);
-        set_result_flags(c, c->r[A14]);
-        if (c->r[A14]) return true;
-    }
-    return false;
+    c->r[A14] = debris_gate(c);
+    set_result_flags(c, c->r[A14]);
+    return c->r[A14] != 0;
 }
 
 template<bool Kick>
@@ -142,40 +145,84 @@ int resume_tomb_bits(gsp_t *c)
 }
 template<ImpactKind Kind>
 int impact_entry(gsp_t *c) { return request_impact(c, Kind) ? returns(c) : 1; }
+
+struct ImpactRequest {
+    uint32_t recipient, emitter, offsets;
+    unsigned delayed;
+    bool suppress_debris;
+};
+
+ImpactRequest describe_impact(gsp_t *c, uint32_t attacker, ImpactKind kind)
+{
+    using K = ImpactKind;
+    const auto recipient = kind == K::salt ? attacker : rd_long(c, attacker + W::WHOIHIT);
+    ImpactRequest request{recipient, fx.burst, 0, 0, false};
+    switch (kind) {
+    case K::regular:
+        request.offsets = rd_long(c, fx.offsets + 32 * rd_word(c, recipient + W::WRESTLERNUM));
+        request.delayed = 1;
+        break;
+    case K::fire_kick: request.offsets = (56u << 16) | 19; request.delayed = 1; break;
+    case K::pin: request.offsets = (10u << 16) | 1; request.delayed = 2; break;
+    case K::salt: request.offsets = 56u << 16; request.emitter = fx.salt; break;
+    case K::fire_punch: request.offsets = 88u << 16; break;
+    case K::uppercut:
+    case K::flying_kick:
+        request.offsets = 88u << 16;
+        request.emitter = fx.fountain[kind == K::flying_kick];
+        request.suppress_debris = true;
+        break;
+    }
+    return request;
+}
+
+void finish_impact_request(gsp_t *c, const ImpactRequest &request)
+{
+    if (request.suppress_debris) {
+        c->r[A0] = 1;
+        wr_word(c, fx.disabled, 1);
+    }
+}
 } // namespace
 
 bool request_impact(gsp_t *c, ImpactKind kind)
 {
-    using K = ImpactKind;
     native::hit(requested);
-    if (kind != K::salt && debris_disabled(c)) return true;
+    if (kind != ImpactKind::salt && debris_disabled(c)) return true;
     for (auto reg : {A1, A4, A7, A10, A11}) gsp_push(c, c->r[reg]);
-    const auto owner = c->r[A10] = kind == K::salt ? c->r[A13] : rd_long(c, c->r[A13] + W::WHOIHIT);
-    auto emitter = fx.burst;
-    int delayed = 0;
-    switch (kind) {
-    case K::regular:
-        c->r[A11] = rd_long(c, fx.offsets + 32 * rd_word(c, owner + W::WRESTLERNUM));
-        delayed = 1;
-        break;
-    case K::fire_kick: c->r[A11] = (56u << 16) | 19; delayed = 1; break;
-    case K::pin: c->r[A11] = (10u << 16) | 1; delayed = 2; break;
-    case K::salt: c->r[A11] = 56u << 16; emitter = fx.salt; break;
-    case K::fire_punch: c->r[A11] = 88u << 16; break;
-    case K::uppercut:
-    case K::flying_kick:
-        c->r[A11] = 88u << 16;
-        emitter = fx.fountain[kind == K::flying_kick];
-        break;
-    }
-    if (!create(c, eq::game::DEBRIS_PID, emitter)) return false;
-    for (int i = 0; i < delayed; ++i)
+    const auto request = describe_impact(c, c->r[A13], kind);
+    c->r[A10] = request.recipient;
+    c->r[A11] = request.offsets;
+    if (!create(c, eq::game::DEBRIS_PID, request.emitter)) return false;
+    for (unsigned i = 0; i < request.delayed; ++i)
         if (!create(c, eq::game::DEBRIS_PID, fx.delayed)) return false;
-    if (kind == K::uppercut || kind == K::flying_kick) {
-        c->r[A0] = 1;
-        wr_word(c, fx.disabled, 1);
-    }
+    finish_impact_request(c, request);
     for (auto reg : {A11, A10, A7, A4, A1}) c->r[reg] = gsp_pop(c);
+    return true;
+}
+
+std::optional<bool> try_animation_impact(gsp_t *c, const AnimationParticleCall &call, ImpactKind kind)
+{
+    // The disabled path must not fetch the opponent or its offset row.
+    if (const auto gate = kind == ImpactKind::salt ? 0 : debris_gate(c)) {
+        native::hit(requested);
+        c->r[A14] = gate;
+        c->r[A0] = call.callback_address;
+        return true;
+    }
+    const auto request = describe_impact(c, call.parent.slot, kind);
+    if (!can_spawn_processes(c, request.emitter, request.delayed + 1)) return std::nullopt;
+    native::hit(requested);
+    auto parent = call.parent;
+    parent.locals.a10 = request.recipient;
+    parent.locals.a11 = request.offsets;
+    const auto a1 = c->r[A1], a7 = c->r[A7];
+    if (!spawn_animation_particle(c, parent, request.emitter)) return false;
+    for (unsigned i = 0; i < request.delayed; ++i)
+        if (!spawn_animation_particle(c, parent, fx.delayed)) return false;
+    finish_impact_request(c, request);
+    c->r[A1] = a1;
+    c->r[A7] = a7;
     return true;
 }
 

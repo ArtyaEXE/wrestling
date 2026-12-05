@@ -76,6 +76,31 @@ uint32_t particle_random(gsp_t *c, uint32_t limit)
     return draw_zero_to(c, limit);
 }
 
+bool spawn_animation_particle(gsp_t *c, const ProcessTask &parent, uint32_t wake)
+{
+    const auto child = spawn_process(c, parent.slot, eq::game::DEBRIS_PID, wake, parent.locals);
+    if (!child) return false;
+    project_process_creation(c, *child, eq::game::DEBRIS_PID, wake);
+    return true;
+}
+
+std::optional<bool> try_animation_eyes(gsp_t *c, const AnimationParticleCall &call)
+{
+    const auto child = eye_particles::eyes.child;
+    if (!can_spawn_processes(c, child, 5)) return std::nullopt;
+    native::hit(eye_particles::emitted);
+    auto parent = call.parent;
+    parent.locals.a11 = parent.slot;
+    for (auto count = draw_zero_to(c, 3, (call.omitted_frames + 3) * 32) + 2; count; --count) {
+        parent.locals.a9 = count;
+        if (!spawn_animation_particle(c, parent, child)) return false;
+    }
+    // Project the creation result for older commands. Eye tasks use their own locals.
+    c->r[A9] = 0;
+    c->r[A11] = parent.slot;
+    return true;
+}
+
 void advance_particle(gsp_t *c)
 {
     const auto [gravity, z, velocity] = move_particle(c, c->r[A13]);

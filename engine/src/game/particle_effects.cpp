@@ -364,7 +364,8 @@ void place_fountain_particle(gsp_t *c, uint32_t child, uint32_t owner)
 bool create_particle_object(gsp_t *c) { return create_particle_sprite<false>(c); }
 bool create_particle_shadow(gsp_t *c) { return create_particle_sprite<true>(c); }
 
-bool request_salt_bucket(gsp_t *c)
+namespace {
+bool salt_bucket_disabled(gsp_t *c)
 {
     for (const auto gate : {bucket.disabled, bucket.reduce}) {
         c->r[A14] = rd_word(c, gate);
@@ -372,10 +373,33 @@ bool request_salt_bucket(gsp_t *c)
         c->v = 0;
         if (c->r[A14]) return true;
     }
+    return false;
+}
+}
+
+bool request_salt_bucket(gsp_t *c)
+{
+    if (salt_bucket_disabled(c)) return true;
     for (auto reg : {A1, A4, A7, A10, A11}) gsp_push(c, c->r[reg]);
     c->r[A10] = c->r[A13];
     if (!create(c, eq::game::DEBRIS_PID, bucket.emitter)) return false;
     for (auto reg : {A11, A10, A7, A4, A1}) c->r[reg] = gsp_pop(c);
+    return true;
+}
+
+std::optional<bool> try_animation_salt_bucket(gsp_t *c, const AnimationParticleCall &call)
+{
+    if (!can_spawn_processes(c, bucket.emitter, 1)) return std::nullopt;
+    if (salt_bucket_disabled(c)) {
+        c->r[A0] = call.callback_address;
+        return true;
+    }
+    auto parent = call.parent;
+    parent.locals.a10 = parent.slot;
+    const auto a1 = c->r[A1], a7 = c->r[A7];
+    if (!spawn_animation_particle(c, parent, bucket.emitter)) return false;
+    c->r[A1] = a1;
+    c->r[A7] = a7;
     return true;
 }
 

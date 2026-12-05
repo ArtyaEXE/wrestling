@@ -83,9 +83,10 @@ def animation_dispatch(build, report):
         symbols.setdefault(name, int(address, 16))  # Machine::init keeps the first spelling
     scripts = source.split('} scripts[] = {', 1)[1].split('};', 1)[0]
     callbacks = {}
-    bindings = re.findall(r'\{"([^"]+)",\s*(?:invoke_(?:callback|leaf)<([^},]+)>|(\w+))\s*[,}]', scripts)
-    for symbol, routine, direct in bindings:
-        callbacks.setdefault(symbols[symbol], 'anim.cpp: ' + (direct or routine))
+    bindings = re.findall(r'\{"([^"]+)",\s*(?:invoke_(?:callback|leaf)<([^},]+)>|(\w+))'
+                          r'(?:,\s*nullptr,\s*(try_animation_\w+(?:<ImpactKind::\w+>)?))?\s*[,}]', scripts)
+    for symbol, routine, direct, particle in bindings:
+        callbacks.setdefault(symbols[symbol], 'anim.cpp: ' + (particle or direct or routine))
     if len(re.findall(r'\{"', scripts)) != len(bindings):
         raise ValueError('unrecognized animation callback binding')
     checks = (ROOT / 'engine/src/game/animation_checks.h').read_text(encoding='utf-8')

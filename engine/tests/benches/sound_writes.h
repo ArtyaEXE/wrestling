@@ -36,6 +36,15 @@ inline void prepare(wwf::machine::Machine &m)
         game::wr_word(&c, m.symbol(name), 0);
 }
 
+inline bool erase_sound_catalog(wwf::machine::Machine &m)
+{
+    using wwf::machine::kRomBase;
+    const auto begin = m.symbol("triple_sndtab"), end = m.symbol("triple_end");
+    if (begin < kRomBase || end <= begin || (end - kRomBase) / 8 > m.rom.size()) return false;
+    std::fill(m.rom.begin() + (begin - kRomBase) / 8, m.rom.begin() + (end - kRomBase) / 8, 0);
+    return true;
+}
+
 inline bool erase_move_sound_tables(wwf::machine::Machine &m)
 {
     using wwf::machine::kRomBase;

@@ -118,7 +118,7 @@ int check_animation()
     machine::Machine a, b;
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
-    if (!sound_bench::erase_move_sound_tables(b)) return 2;
+    if (!sound_bench::erase_move_sound_tables(b) || !sound_bench::erase_sound_catalog(b)) return 2;
     unsigned cases = 0, writes = 0, wrestler_writes = 0;
     for (uint32_t id : {1u, 0xc0u, 0x8000u, 0x8001u, 0x8002u, 0x8003u, 0x8007u, 0x8012u, 0x801du}) {
         for (unsigned fighter = 0; fighter < 8; ++fighter) for (unsigned elapsed : {0u, 11u, 12u, 13u}) {

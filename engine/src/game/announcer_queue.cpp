@@ -2,6 +2,7 @@
 #include "game/integer_math.h"
 #include "game/crowd_tracks.h"
 #include "game/sound_effects.h"
+#include "game/sound_catalog.h"
 #include "game/sound_port.h"
 #include "game/announcer_voice.h"
 #include "game/announcer_queue.h"
@@ -19,7 +20,9 @@ struct {
 struct { uint32_t number, channels; } endless;
 struct { uint32_t matchup, squared, versus, names, p1, p2, players, roster; } lineup;
 uint32_t climb_clips, jump_clips;
-uint32_t max_clip, last_voice, last_voice_cursor, reversal_table, reversal_entry;
+// The queue accepts the end index. The player handles it as the end of the catalog.
+constexpr auto kLastQueuedClip = sound_data::kCommandCount;
+uint32_t last_voice, last_voice_cursor, reversal_table, reversal_entry;
 struct Commentary {
     const char *event, *process, *table;
     int speaker;
@@ -261,7 +264,6 @@ void bind_voice_queue(const Symbols &s)
     queue.read = s("CURRENT_ANN_QUEUE");
     queue.write = s("NEXT_ANN_QUEUE");
     bind_announcer_voice(s);
-    max_clip = (s("triple_end") - s("triple_sndtab")) / 32;
     bind_random(s);
 }
 
@@ -290,8 +292,8 @@ bool add_voice(gsp_t *c)
     r[SP] -= c->fs[1];
     gsp_st(c, r[SP], 1, r[A1]);
     r[A1] = gsp_ld(c, queue.write, 1);
-    gsp_sub(c, r[A0], max_clip, 0);
-    const bool valid = static_cast<int32_t>(r[A0]) >= 0 && r[A0] <= max_clip;
+    gsp_sub(c, r[A0], kLastQueuedClip, 0);
+    const bool valid = static_cast<int32_t>(r[A0]) >= 0 && r[A0] <= kLastQueuedClip;
     if (valid) {
         gsp_st(c, r[A1], 0, r[A0]);
         r[A1] += c->fs[0];
@@ -331,7 +333,7 @@ bool enqueue_voice_clip(gsp_t *c, uint32_t clip)
         set_result_flags(c, clip);
         return call_cpp<add_voice>(c, {{A0, clip}});
     }
-    if (clip > max_clip || (clip & 0x80000000u)) {
+    if (clip > kLastQueuedClip || (clip & 0x80000000u)) {
         native::hit(invalid_clip);
         return true;
     }

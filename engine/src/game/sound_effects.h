@@ -2,6 +2,8 @@
 #include "game/game.h"
 
 namespace wwf::game {
+struct SoundCommandFields { uint32_t priority_and_duration, first_channel; };
+SoundCommandFields read_sound_command(gsp_t *c, uint32_t clip);
 void bind_sound_effects(const Symbols &s);
 bool stop_sound_channels(gsp_t *c);
 bool play_sound_effect(gsp_t *c);

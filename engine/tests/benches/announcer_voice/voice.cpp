@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "../sound_writes.h"
 #include "game/announcer_voice.h"
 #include "xlat/eq.h"
 #include <array>
@@ -23,8 +24,9 @@ int check_voice()
     machine::Machine a, b;
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    if (!sound_bench::erase_sound_catalog(b)) return 2;
     const auto table = a.symbol("triple_sndtab"), count = (a.symbol("triple_end") - table) / 32;
-    unsigned cases = 0, writes = 0;
+    unsigned cases = 0, writes = 0, stack_checks = 0;
     auto compare = [&](bool play, uint32_t id, unsigned variant, uint32_t track) {
         Bus buses[] = {{&a.cpu, {}}, {&b.cpu, {}}};
         for (auto *m : {&a, &b}) {
@@ -34,6 +36,7 @@ int check_voice()
             gsp_set_st(&c, variant & 8 ? 0xf0000028u : 0xf0000030u);
             for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x72140010u + i;
             c.r[SP] = eq::sys::STCKST; c.r[A0] = id;
+            for (unsigned slot = 2; slot <= 6; ++slot) wr_long(&c, c.r[SP] - 32 * slot, 0xbe110100u + slot);
             m->hcount_seed = 5; m->user = &buses[m == &b]; m->sound_byte = capture;
             wr_word(&c, sym("SOUNDSUP"), variant & 2);
             wr_long(&c, sym("_sound_addr"), eq::sys::SOUND);
@@ -48,6 +51,14 @@ int check_voice()
             const auto entry = sym(play ? "announcer_sound" : "WHO_IS_IT");
             if (!call(&c, entry)) return m == &b ? 1 : 2;
             if (m == &b && !gsp_native_find(entry)->calls) return 2;
+            if (m == &b && play) {
+                for (unsigned slot = 2; slot <= 6; ++slot) {
+                    if (rd_long(&c, c.r[SP] - 32 * slot) == 0xbe110100u + slot) continue;
+                    std::fprintf(stderr, "announcer wrote saved register slot %u on clip %08x\n", slot, id);
+                    return 1;
+                }
+                ++stack_checks;
+            }
         }
         if (!machine_comparison::same(a, b) || buses[0].events != buses[1].events ||
             a.snd_count != b.snd_count || a.snd_high != b.snd_high || a.snd_have_high != b.snd_have_high ||
@@ -72,5 +83,6 @@ int check_voice()
         for (auto track : {0u, 1u, 2u, 3u, 4u, 5u, 0xffffu})
             if (int rc = compare(true, id, variant, track)) return rc;
     std::printf("%u announcer identifications and playback calls matched with %u board writes\n", cases, writes);
-    return writes ? 0 : 2;
+    std::printf("%u announcer playbacks left all five saved register slots untouched\n", stack_checks);
+    return writes && stack_checks ? 0 : 2;
 }

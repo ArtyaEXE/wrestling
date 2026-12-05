@@ -23,6 +23,7 @@ using namespace screen_dissolve;
 constexpr unsigned kSecondPage = 0x100000;
 constexpr unsigned kStripWidth = 0xa0;
 constexpr unsigned kFirstStrip = 0x1c0;
+constexpr unsigned kDissolveBatches = kTableEntries / kBatchEntries;
 
 void fill_table(gsp_t *c, uint32_t table, uint32_t pair_step, uint32_t next_row)
 {
@@ -82,12 +83,9 @@ int dissolve_delay(gsp_t *c, unsigned frames, uint32_t wake, const ProcessLocals
     return sleep_task(c, dissolve.sleep, frames, wake, locals);
 }
 
-int show_batch(gsp_t *c, ProcessLocals locals, unsigned remaining)
+int show_batch(gsp_t *c, ProcessLocals locals)
 {
     native::hit(copy_tick);
-    // Keep the batch counter where existing snapshots and the reference expect it.
-    c->r[A12] -= 32;
-    wr_long(c, c->r[A12], remaining);
     locals.a8 = copy_batch(c, locals.a8, locals.a9, locals.a10);
     locals.a11 = S::SYSCINIT;
     return dissolve_delay(c, 1, dissolve.child_wake, locals);
@@ -95,17 +93,29 @@ int show_batch(gsp_t *c, ProcessLocals locals, unsigned remaining)
 
 int start_array(gsp_t *c)
 {
-    auto locals = read_process_task(c).locals;
-    locals.a10 = kSecondPage;
-    return show_batch(c, locals, kTableEntries / kBatchEntries);
+    auto task = read_process_task(c);
+    if (!reserve_presentation(c, task.slot, DissolveBatch{kDissolveBatches}, 1)) return 1;
+    task.locals.a10 = kSecondPage;
+    return show_batch(c, task.locals);
 }
 
 int continue_array(gsp_t *c)
 {
-    const auto remaining = rd_long(c, c->r[A12]);
-    c->r[A12] += 32;
-    if (remaining <= 1) return die(c, dissolve.suicide);
-    return show_batch(c, read_process_task(c).locals, remaining - 1);
+    const auto task = read_process_task(c);
+    auto *slot = presentation_task(c, task.slot);
+    if (!slot) return invalid_presentation(c);
+    const auto *batch = resume_presentation<DissolveBatch>(c, task.slot, *slot, 1,
+        [](const PresentationWords &words) -> std::optional<DissolveBatch> {
+            if (!words[0] || words[0] > kDissolveBatches) return std::nullopt;
+            return DissolveBatch{words[0]};
+        });
+    if (!batch) return invalid_presentation(c);
+    if (batch->remaining == 1) {
+        finish_presentation(c, *slot, 1);
+        return die(c, dissolve.suicide);
+    }
+    revise_presentation(c, task.slot, *slot, DissolveBatch{batch->remaining - 1});
+    return show_batch(c, task.locals);
 }
 
 int start_strip(gsp_t *c, ProcessLocals locals)
@@ -169,21 +179,29 @@ static_assert(kScalePaletteOffset + video::kScreenH * machine::kBitmapW <= machi
 
 int scale_tick(gsp_t *c)
 {
+    const auto task = read_process_task(c);
+    auto *slot = presentation_task(c, task.slot);
+    if (!slot) return invalid_presentation(c);
+    const auto *restore = resume_presentation<ScreenScaleRestore>(c, task.slot, *slot, 2,
+        [](const PresentationWords &words) -> std::optional<ScreenScaleRestore> {
+            // The original field read may have sign-extended either 16-bit word.
+            const auto valid_word = [](uint32_t word) { return word <= 0xffffu || word >= 0xffff8000u; };
+            if (!valid_word(words[0]) || !valid_word(words[1])) return std::nullopt;
+            return ScreenScaleRestore{words[0], words[1]};
+        });
+    if (!restore) return invalid_presentation(c);
     const auto value = rd_word(c, scale.scale);
     const auto next = value + (value >> 3);
     wr_word(c, scale.scale, next);
     if (static_cast<int32_t>(next) < 0x7000)
-        return sleep_task(c, scale.prcslp, 1, scale.wake, read_process_task(c).locals);
+        return sleep_task(c, scale.prcslp, 1, scale.wake, task.locals);
 
     native::hit(screen_scale::finished);
-    // The saved words and continuation use the original snapshot layout.
-    const auto saved = c->r[A12];
-    const auto ground = rd_long(c, saved);
-    const auto display_type = rd_long(c, saved + 32);
+    const auto [ground, display_type] = *restore;
     wr_long(c, scale.dcode, 0);
     wr_word(c, scale.gndstat, ground);
     wr_word(c, scale.dtype, display_type);
-    c->r[A12] += 64;
+    finish_presentation(c, *slot, 2);
     c->r[A0] = display_type;
     set_result_flags(c, display_type);
     return finish_attract_return(c, scale.init_code, {AttractExit::operator_scale});
@@ -194,9 +212,9 @@ int scale_out(gsp_t *c)
     native::hit(screen_scale::start);
     const auto locals = current_process_locals(c);
     wr_word(c, scale.halt, 1);
-    const auto saved = c->r[A12] -= 64;
-    wr_long(c, saved + 32, rd_word(c, scale.dtype));
-    wr_long(c, saved, rd_word(c, scale.gndstat));
+    const auto display_type = rd_word(c, scale.dtype);
+    const auto ground = rd_word(c, scale.gndstat);
+    if (!reserve_presentation(c, Process(c).base, ScreenScaleRestore{ground, display_type}, 2)) return 1;
     wr_word(c, scale.scale, 0x160);
     wr_long(c, scale.dcode, scale.init_code);
     wr_word(c, scale.dtype, 0xffff);

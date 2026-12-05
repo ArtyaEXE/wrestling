@@ -1,6 +1,7 @@
 #include "../screen_process.h"
 #include "cmos_settings.h"
 #include "game/display.h"
+#include "game/screen_effects.h"
 #include "machine/machine.h"
 #include <fstream>
 #include <string>
@@ -109,13 +110,13 @@ struct Route {
     int bar_delay = 1;
 };
 
-bool is_active(Process &run, const Route &route)
+uint32_t active_effect_slot(Process &run, const Route &route)
 {
     for (auto slot = run.core.peek32(run.sym("ACTIVE")); slot; slot = run.core.peek32(slot)) {
         if (run.core.peek32(slot + eq::mproc::PWAKE) == run.sym(route.active_wake) &&
-            (route.kind == Route::dissolve || slot == run.parent)) return true;
+            (route.kind == Route::dissolve || slot == run.parent)) return slot;
     }
-    return false;
+    return 0;
 }
 
 void seed_dissolve_page(Process &run)
@@ -135,6 +136,23 @@ void seed_dissolve_page(Process &run)
     run.core.poke32(S::SYSCTRL, S::SYSCINIT);
 }
 
+bool rejects_invalid_effect_state(Process &run, const Route &route, const std::string &state)
+{
+    if (!run.core.load_state(state)) return false;
+    const auto slot = active_effect_slot(run, route);
+    if (!slot) return false;
+    run.word(slot + eq::mproc::PTIME, 1);
+    const auto stack = run.core.peek32(slot + eq::mproc::PSPTR);
+    if (route.kind == Route::dissolve) {
+        constexpr auto invalid_count = screen_dissolve::kTableEntries / screen_dissolve::kBatchEntries + 1;
+        run.core.poke32(stack, invalid_count);
+    } else {
+        run.core.poke32(stack + 32, 0x01000000u);
+    }
+    return !run.core.step({}) && !run.core.used_virtual_cpu() &&
+        run.core.error().find("invalid presentation task continuation") != std::string::npos;
+}
+
 bool compare_process(const Route &route, bool resume_native)
 {
     const bool record = reference && !resume_native;
@@ -151,6 +169,10 @@ bool compare_process(const Route &route, bool resume_native)
     } else {
         // Preserve distinct content on the two pages while DISPLAYON is clear.
         run.word(run.sym("dpageflip"), 0);
+    }
+    if (route.kind == Route::scale) {
+        run.word(run.sym("gndstat"), 0x8034);
+        run.word(run.sym("dtype"), 2);
     }
     if (route.kind == Route::logo) {
         std::string error;
@@ -197,12 +219,12 @@ bool compare_process(const Route &route, bool resume_native)
     if (!resume_native) {
         for (unsigned frame = 1; frame <= route.frames; ++frame) {
             if (!compare(frame)) return false;
-            if (!saved_frame && frame >= 4 && is_active(run, route)) {
+            if (!saved_frame && frame >= 4 && active_effect_slot(run, route)) {
                 saved_frame = frame;
                 if (!run.core.save_state(reference ? reference_state : native_state)) return false;
             }
         }
-        if (!saved_frame || is_active(run, route) ||
+        if (!saved_frame || active_effect_slot(run, route) ||
             (route.kind == Route::scale && run.core.peek32(run.sym("dcode_p")) == run.sym("__blk271#initcode"))) {
             std::fprintf(stderr, "saved at %u, final overlay %08x, parent wake %08x\n", saved_frame,
                          run.core.peek32(run.sym("dcode_p")), run.core.peek32(run.parent + eq::mproc::PWAKE));
@@ -214,12 +236,17 @@ bool compare_process(const Route &route, bool resume_native)
         }
         if (reference) return true;
     }
-    if (!run.core.load_state(resume_native ? native_state : reference_state) || !is_active(run, route)) return false;
+    if (!run.core.load_state(resume_native ? native_state : reference_state) || !active_effect_slot(run, route)) return false;
     saved_frame = static_cast<unsigned>(run.core.frame_count() - first_frame);
     if (!saved_frame || saved_frame >= route.frames) return false;
     stream.seekg(std::streamoff(saved_frame) * sizeof(Process::Tick));
     for (unsigned frame = saved_frame + 1; frame <= route.frames; ++frame)
         if (!compare(frame)) return false;
+    if (!reference && (route.kind == Route::dissolve || route.kind == Route::scale) &&
+        !rejects_invalid_effect_state(run, route, reference_state)) {
+        std::fprintf(stderr, "%s did not reject invalid saved effect data: %s\n", route.entry, run.core.error().c_str());
+        return false;
+    }
     return true;
 }
 } // namespace

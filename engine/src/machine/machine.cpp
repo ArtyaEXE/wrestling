@@ -985,6 +985,8 @@ std::pair<game::PresentationWords, unsigned> Machine::legacy_presentation_words(
     if (const auto *name = std::get_if<game::DelayedMoveName>(&task)) return {{name->image}, 1};
     if (const auto *copy = std::get_if<game::PerfectCopy>(&task)) return {{copy->image}, 1};
     if (const auto *sparkle = std::get_if<game::SparkleTrack>(&task)) return {{sparkle->point}, 1};
+    if (const auto *batch = std::get_if<game::DissolveBatch>(&task)) return {{batch->remaining}, 1};
+    if (const auto *scale = std::get_if<game::ScreenScaleRestore>(&task)) return {{scale->ground, scale->display_type}, 2};
     if (const auto *panel = std::get_if<game::PanelTransition>(&task))
         return {{game::legacy_panel_return(panel->exit), panel->image_task}, panel->words()};
     if (const auto *prompt = std::get_if<game::MatchPrompt>(&task))

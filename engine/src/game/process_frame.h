@@ -36,6 +36,8 @@ struct BonusMessageSlide { uint32_t side, remaining; };
 struct DelayedMoveName { uint32_t image; };
 struct PerfectCopy { uint32_t image; };
 struct SparkleTrack { uint32_t point; };
+struct DissolveBatch { unsigned remaining; };
+struct ScreenScaleRestore { uint32_t ground, display_type; };
 enum class PanelExit {
     hints_closed, hints_opened, progress_opened, selection_lines_closed,
     match_opened, gameplay_doors_closed, scroll_doors_closed, selection_doors_closed, count
@@ -97,7 +99,8 @@ struct MatchPrompt {
 
 using PresentationContinuation = std::variant<RoundHint, HintBoxZoom, PowerupSlide, AwardBarSlide, RoundCurtain,
                                               BonusMessageSlide, DelayedMoveName, PerfectCopy, SparkleTrack,
-                                              PanelTransition, MatchPrompt, NestedScreenContinuation>;
+                                              PanelTransition, MatchPrompt, NestedScreenContinuation,
+                                              DissolveBatch, ScreenScaleRestore>;
 using PresentationWords = std::array<uint32_t, 6>;
 std::pair<PresentationWords, unsigned> legacy_match_prompt_words(const MatchPrompt &prompt);
 

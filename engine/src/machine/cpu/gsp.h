@@ -11,6 +11,8 @@
 #define WWF_MACHINE_GSP_H
 
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -163,6 +165,8 @@ static inline uint32_t gsp_rd(gsp_t *c, uint32_t addr, int bits)
 
 static inline void gsp_wr(gsp_t *c, uint32_t addr, int bits, uint32_t v)
 {
+    if (addr == 0x010E7450u && getenv("WWF_ZVEL_TRACE"))
+        fprintf(stderr, "zvel wr %08X pc %08X a3 %08X a4 %08X a13 %08X\n", v, c->pc, c->r[3], c->r[4], c->r[13]);
     uint32_t off = addr - GSP_RAM_BASE;
     if (off < GSP_RAM_BITS && (off & 7) == 0 && gsp_plain_ram(c, addr)) {
         uint8_t *p = gsp_ram + (off >> 3);

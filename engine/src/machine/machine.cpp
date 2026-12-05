@@ -1221,6 +1221,8 @@ uint32_t gsp_read(gsp_t *c, uint32_t addr, int bits)
 
 void gsp_write(gsp_t *c, uint32_t addr, int bits, uint32_t value)
 {
+    if (addr == 0x010E7450u && std::getenv("WWF_ZVEL_TRACE"))
+        std::fprintf(stderr, "zvel slow %08X pc %08X\n", value, c->pc);
     Machine &m = *machine_of(c);
     if (addr >= kRamBase && addr < kRamEnd) {
         if ((c->process_ram_base || c->object_ram_base) && addr < kRamBase + GSP_LIST_HEADS_BITS) {

@@ -47,4 +47,17 @@ void submit_draw(machine::Machine &m, const DrawCommand &command)
     else m.cpu.io[0x12] &= static_cast<uint16_t>(~GSP_INT_X1);
 }
 
+void stop_display_commands(machine::Machine &m)
+{
+    m.dma[1] = 0;
+    m.cpu.io[0x12] &= static_cast<uint16_t>(~GSP_INT_X1);
+}
+
+void show_display_page(machine::Machine &m, uint16_t start, bool latch_scanline)
+{
+    m.cpu.io[9] = start;
+    if (latch_scanline) m.cpu.io[0x1e] = start;
+    m.screen.show(start);
+}
+
 }  // namespace wwf::game

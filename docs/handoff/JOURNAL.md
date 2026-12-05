@@ -2,6 +2,14 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="no-machine-methods-2026-12-06"></a>
+
+## 2026-12-06 — игровой код не называет ни одного метода `machine.cpp`
+
+Ветка `drone-ai-entries`, база `a9735da`. Завершены последние игровые обращения к методам машины: `symbol` стал игровым (`state_access.h` — прямой поиск по `m.symbols`), `show_display_page` и `stop_display_commands` переехали в `game/display_state.cpp` (методы `Machine` — переадресации). Игровые `presentation_state`, `vector_table`, `display`, `dirq` больше не зовут `Machine::symbol`/`show_display_page`/`stop_display_commands`. Ссылок на `machine.cpp` из слинкованных объектов: **37 → 35**; единственный оставшийся держатель `Machine::symbol` — `core_machine.cpp` (фронтенд), остальные 34 — `bind_*`/`restore_*`/`init`/`save_state`/`load_state` из `core_machine` и машинных адаптеров. Игровой код больше не называет ни одного метода `machine.cpp`; следующий шаг — фронтенд игры, который заменит `core_machine.cpp` в `wwf_game`.
+
+Проверки: `check_ram_access` — 5 600 чтений, 11 200 записей, 3 заливки; `fastcheck --game --from 2400` — 41 из 41 (314 с); полный CTest — 214 из 214 (272 с). Аудит не переснимался: реестр входов не менялся, последний замер — `build/audit-master-3431dc0`.
+
 <a id="presentation-state-2026-12-06"></a>
 
 ## 2026-12-06 — слова презентаций и их проекция стали игровыми

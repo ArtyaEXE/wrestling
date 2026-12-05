@@ -6,6 +6,7 @@
 #include "game/io_access.h"
 
 #include <iterator>
+#include "game/state_access.h"
 
 namespace wwf::game {
 
@@ -25,7 +26,7 @@ uint32_t trap_target(machine::Machine &m, int number)
     const auto index = static_cast<uint32_t>(number);
     if (gsp_nmodules && index < std::size(kNames)) return read_device(m, 0xffffffe0u - 32u * index, 32);
     if (index < std::size(kNames)) {
-        if (const auto target = m.symbol(kNames[index])) return target;
+        if (const auto target = symbol(m, kNames[index])) return target;
     }
     return read_device(m, 0xffffffe0u - 32u * index, 32);
 }

@@ -11,6 +11,7 @@
 // ranking, B3 how many alive on the team, B6/B7 the modes) and the scripts read them: the code here works in the
 // machine's registers, its labels the original's.
 #include "game/fighter_motion.h"
+#include "game/drone_motion.h"
 #include "game/drone_script.h"
 #include "game/drone_state.h"
 #include "game/drone_tables.h"
@@ -72,56 +73,43 @@ struct Scripts {
     uint32_t rnd, rndrng0, chrg, chkrun;
 } S2;
 
-// The stick toward a place (A0 x, A1 z) until within A2 of it on each axis (drone_seekxz): DRN_JOY, also in A0
-// (Z/N as MOVE A0,A0: 0 when there). drone_seek2: the opponent's place; drone_seek: within 70 of him. B0 meanwhile
-// holds A3, as the original.
-void seekxz(gsp_t *c)
+// The stick toward a place (drone_seekxz): 0 when the fighter is within `range` of it on both axes,
+// else the MOVE_* bits toward it. Written to the fighter's controls as the original does.
+uint32_t seek_stick_impl(gsp_t *c, uint32_t fighter, uint32_t x, uint32_t z, uint32_t range)
 {
-    uint32_t *r = c->r;
-    r[B0] = r[A3];
-    r[A3] = rd_word(c, r[A13] + P::OBJ_XPOSINT) - r[A0];
-    r[A0] = 0;
-    r[A14] = r[A3];
-    r[A3] = (s32(r[A3]) < 0 ? 0u - r[A3] : r[A3]) - r[A2];
-    if (s32(r[A3]) > 0) r[A0] = s32(r[A14]) < 0 ? G::MOVE_RIGHT : G::MOVE_LEFT;
-    r[A3] = rd_word(c, r[A13] + P::OBJ_ZPOSINT) - r[A1];
-    r[A14] = r[A3];
-    r[A3] = (s32(r[A3]) < 0 ? 0u - r[A3] : r[A3]) - r[A2];
-    if (s32(r[A3]) > 0) r[A0] += s32(r[A14]) < 0 ? G::MOVE_DOWN : G::MOVE_UP;
-    drone_state(c, r[A13]).set(DroneWord::stick, r[A0]);
-    r[A3] = r[B0];
-    c->z = r[A0] == 0;
-    c->n = s32(r[A0]) < 0;
-    c->v = 0;
-}
-void seek2(gsp_t *c)
-{
-    c->r[A0] = rd_word(c, c->r[A8] + P::OBJ_XPOSINT);
-    c->r[A1] = rd_word(c, c->r[A8] + P::OBJ_ZPOSINT);
-    seekxz(c);
-}
-void seek(gsp_t *c)
-{
-    c->r[A2] = 70;
-    seek2(c);
+    const auto beyond = [range](uint32_t delta) {
+        const auto value = static_cast<int64_t>(s32(delta));
+        const auto magnitude = value < 0 ? -value : value;
+        return magnitude > static_cast<int64_t>(range);
+    };
+    const auto dx = rd_word(c, fighter + P::OBJ_XPOSINT) - x;
+    const auto dz = rd_word(c, fighter + P::OBJ_ZPOSINT) - z;
+    uint32_t stick = 0;
+    if (beyond(dx)) stick = s32(dx) < 0 ? G::MOVE_RIGHT : G::MOVE_LEFT;
+    if (beyond(dz)) stick += s32(dz) < 0 ? G::MOVE_DOWN : G::MOVE_UP;
+    drone_state(c, fighter).set(DroneWord::stick, stick);
+    return stick;
 }
 
-// The place at direction A2 (0-15, around the opponent) and distance A3 (x20 steps) from the opponent - in A0 (x),
-// A1 (z) - if it lies inside the ring's middle (x within 220 of its centre, z between the ropes); A2 0 if not (Z).
-bool place_ok(gsp_t *c)
+// drone_seek2 / drone_seek: toward the opponent.
+uint32_t seek_opponent_impl(gsp_t *c, uint32_t fighter, uint32_t opponent, uint32_t range)
 {
-    uint32_t *r = c->r;
-    r[A2] = ((r[A2] + r[A3]) << 4) + H.sine_t;
-    r[A14] = rd_word(c, r[A2] + 64);
-    r[A0] = rd_word(c, r[A8] + P::OBJ_XPOSINT) + r[A14];
-    bool ok = s32(r[A0]) >= s32(R::RING_X_CENTER - 220) && s32(r[A0]) <= s32(R::RING_X_CENTER + 220);
-    if (ok) {
-        r[A14] = rd_word(c, r[A2]);
-        r[A1] = rd_word(c, r[A8] + P::OBJ_ZPOSINT) + r[A14];
-        ok = s32(r[A1]) >= s32(R::RING_TOP) && s32(r[A1]) <= s32(R::RING_BOT);
-    }
-    if (!ok) r[A2] = 0;
-    return r[A2] != 0;
+    return seek_stick_impl(c, fighter, rd_word(c, opponent + P::OBJ_XPOSINT),
+                           rd_word(c, opponent + P::OBJ_ZPOSINT), range);
+}
+
+// drn_getxz: the place at a direction (0-15) and distance (0-4 x20 steps) from the opponent, if it
+// lies inside the ring's middle; A2 0 if not (Z). The x offset is read 4 words past the z one, so
+// the last four directions of the last distance step read the words after the table (as the original).
+DronePlace place_at_impl(gsp_t *c, uint32_t opponent, uint32_t direction, uint32_t distance)
+{
+    const auto entry = H.sine_t + ((direction + distance * 20) << 4);
+    const auto x = rd_word(c, opponent + P::OBJ_XPOSINT) + rd_word(c, entry + 64);
+    if (s32(x) < s32(R::RING_X_CENTER - 220) || s32(x) > s32(R::RING_X_CENTER + 220))
+        return {false, x, 0};
+    const auto z = rd_word(c, opponent + P::OBJ_ZPOSINT) + rd_word(c, entry);
+    const bool ok = s32(z) >= s32(R::RING_TOP) && s32(z) <= s32(R::RING_BOT);
+    return {ok, x, z};
 }
 
 // ---- DRONE.ASM rnd / rndrng0: random numbers - RAND stirred with itself, the beam (HCOUNT) and SP -------------------
@@ -168,95 +156,87 @@ void random_range(gsp_t *c, uint32_t limit)
 // Hanging back: toward the place at the drone's direction and distance from the opponent (DRN_SEEKDIR, _SEEKDIST);
 // one outside the ring: the nearest direction either way that isn't (none: the stick let go). There, a passive drone
 // drifts round him (the direction a random step or two either way).
-bool seekdirdist(gsp_t *c)
+// `depth`: the original's return words between the stack in the machine and this routine (see DroneDepth).
+bool seek_direction_distance_impl(gsp_t *c, uint32_t fighter, uint32_t opponent, uint32_t old_stick,
+                                 uint32_t depth)
 {
-    uint32_t *r = c->r;
-    const auto state = drone_state(c, r[A13]);
-    r[A4] = state.word(DroneWord::seek_direction);
-    r[A3] = state.word(DroneWord::seek_distance);
-    r[A0] = r[A3];
-    r[A3] = (r[A3] << 4) + (r[A0] << 2);  // x20
-    r[A2] = r[A4];
-    if (!place_ok(c)) {
+    const auto state = drone_state(c, fighter);
+    uint32_t direction = state.word(DroneWord::seek_direction);
+    const uint32_t distance = state.word(DroneWord::seek_distance);
+    auto place = place_at_impl(c, opponent, direction, distance);
+    if (!place.ok) {
         bool found = false;
-        r[A5] = r[A4];
-        for (r[B0] = 7; r[B0] != 0; r[B0]--) {
-            r[A4] = (r[A4] + 1) & 15;
-            r[A2] = r[A4];
-            if (place_ok(c)) {
+        uint32_t other = direction;
+        for (uint32_t tries = 7; tries != 0; tries--) {
+            direction = (direction + 1) & 15;
+            place = place_at_impl(c, opponent, direction, distance);
+            if (place.ok) {
                 found = true;
                 break;
             }
-            r[A5] = (r[A5] - 1) & 15;
-            r[A2] = r[A5];
-            if (place_ok(c)) {
-                r[A4] = r[A5];
+            other = (other - 1) & 15;
+            place = place_at_impl(c, opponent, other, distance);
+            if (place.ok) {
+                direction = other;
                 found = true;
                 break;
             }
         }
         if (!found) {
             hit(p_seek_none);
-            state.set(DroneWord::stick, r[A0] = 0);
+            state.set(DroneWord::stick, 0);
             return true;
         }
-        state.set(DroneWord::seek_direction, r[A4]);
+        state.set(DroneWord::seek_direction, direction);
     }
-    r[A2] = 30;
-    {
-        const Frame f(c);  // CALLR drone_seekxz
-        seekxz(c);
-    }
-    if (!c->z) return true;
-    if (s32(r[A0] = state.word(DroneWord::behavior) + 1) >= 0) return true;  // -1: stays
+    if (seek_stick_impl(c, fighter, place.x, place.z, 30) != 0) return true;
+    if (s32(state.word(DroneWord::behavior) + 1) >= 0) return true;  // -1: stays
     hit(p_seek_drift);
-    state.set(DroneWord::stick, r[A7]);
-    random_mask(c, 3);
-    if (--r[A0] == 0) r[A0] -= 2;
-    if (s32(++r[A0]) <= 0) r[A0] -= 2;
-    r[A4] = (r[A4] + r[A0]) & 15;
-    state.set(DroneWord::seek_direction, r[A4]);
+    state.set(DroneWord::stick, old_stick);
+    auto step = draw_random_mask(c, 3, (depth + 1) * 32);
+    if (--step == 0) step -= 2;
+    if (s32(++step) <= 0) step -= 2;
+    state.set(DroneWord::seek_direction, (direction + step) & 15);
     return true;
 }
 
 // The drone's skill for the round (DRN_SKILL 0-29): by the ladder's position, a random -2..2 (drawn in the round's
 // first), the human side's matches won (lost) and rounds won, the round, the operator's difficulty. The block
 // counts start again.
-bool calcskill(gsp_t *c)
+bool calculate_skill_impl(gsp_t *c, uint32_t fighter, uint32_t depth)
 {
     constexpr uint32_t kAdjDiff = eq::audit::ADJDIFF;
-    uint32_t *r = c->r;
-    r[A0] = fighter_word(c, r[A13], FighterWord::control_type);
-    set_result_flags(c,r[A0]);
-    if (!r[A0]) return true;  // a human
+    const auto control = fighter_word(c, fighter, FighterWord::control_type);
+    set_result_flags(c, control);
+    if (!control) return true;  // a human
     hit(p_skill);
-    r[A0] = drone_state(c, r[A13]).word(DroneWord::skill_variation);
-    r[A3] = rd_word(c, H.current_round) - 1;
-    if (s32(r[A3]) <= 0) {
-        random_range(c, 4);
-        drone_state(c, r[A13]).set(DroneWord::skill_variation, r[A0] -= 2);
+    const auto state = drone_state(c, fighter);
+    auto variation = state.word(DroneWord::skill_variation);
+    uint32_t round = rd_word(c, H.current_round) - 1;
+    if (s32(round) <= 0) {
+        variation = draw_zero_to(c, 4, (depth + 1) * 32) - 2;
+        state.set(DroneWord::skill_variation, variation);
     }
-    r[A5] = static_cast<uint32_t>(s32(rd_long(c, A.current_ladder) - A.ladder) >> 5);
-    r[A1] = static_cast<uint32_t>(s32(r[A5]) >> 1);
-    r[A5] += r[A1] + r[A0];
-    r[A4] = (rd_word(c, H.pstatus) & 1) ? 0 : 16;
-    r[A0] = rd_word(c, H.p1winstreakd + r[A4]);
-    if (s32(r[A0]) >= 0) r[A5] += r[A0] <<= 1;
-    r[A5] += r[A0] <<= 1;
-    r[A0] = rd_word(c, H.p1rounds + r[A4]);
-    r[A5] += r[A0];
-    r[A5] += r[A0] <<= 1;
-    r[A5] -= r[A3] <<= 1;
-    if (!call_cpp<read_adjustment>(c, {{A0, kAdjDiff}})) return false;
-    r[A0] = (r[A0] - 2) << 1;
-    if (s32(r[A5] += r[A0]) < 0) r[A5] = 0;
-    gsp_sub(c,r[A5],29,0);
-    if (!(c->n ^ c->v) && !c->z) r[A5] = 29;
-    drone_state(c, r[A13]).set(DroneWord::skill, r[A5]);
-    r[A0] = 0;
-    r[A1] = A.atkcnt_t;
-    set_result_flags(c,Dm::AT_NUM * G::NUM_WRES);
-    for (r[B0] = Dm::AT_NUM * G::NUM_WRES; r[B0] != 0; r[B0]--, r[A1] += 16) wr_word(c, r[A1], 0);
+    uint32_t skill = static_cast<uint32_t>(s32(rd_long(c, A.current_ladder) - A.ladder) >> 5);
+    skill += static_cast<uint32_t>(s32(skill) >> 1) + variation;
+    const uint32_t side = (rd_word(c, H.pstatus) & 1) ? 0 : 16;
+    uint32_t won = rd_word(c, H.p1winstreakd + side);
+    if (s32(won) >= 0) skill += won <<= 1;
+    skill += won <<= 1;  // (the original's two shifts: 6 per match won, 2 per one lost)
+    won = rd_word(c, H.p1rounds + side);
+    skill += won;
+    skill += won <<= 1;
+    skill -= round <<= 1;
+    if (!call_cpp<read_adjustment>(c, {{A0, kAdjDiff}}, depth + 1)) return false;
+    skill += (c->r[A0] - 2) << 1;
+    if (s32(skill) < 0) skill = 0;
+    gsp_sub(c, skill, 29, 0);
+    if (!(c->n ^ c->v) && !c->z) skill = 29;
+    state.set(DroneWord::skill, skill);
+    set_result_flags(c, Dm::AT_NUM * G::NUM_WRES);
+    for (uint32_t count = Dm::AT_NUM * G::NUM_WRES, at = A.atkcnt_t; count != 0; count--, at += 16)
+        wr_word(c, at, 0);
+    c->r[A0] = 0;
     return true;
 }
 
@@ -382,28 +362,25 @@ bool may_seek(gsp_t *c)
 }
 uint32_t cd_seek(gsp_t *c)
 {
-    if (may_seek(c) && !helper(c, seek)) return resume.seek_again;
+    if (may_seek(c) && seek_opponent_impl(c, c->r[A13], c->r[A8], 70) != 0) return resume.seek_again;
     return resume.seek_exit;
 }
 uint32_t cd_seekclose(gsp_t *c)
 {
-    uint32_t *r = c->r;
     if (may_seek(c)) {
-        r[A14] = my(c, P::OBJ_XPOSINT);
-        r[A2] = 32;
-        r[A0] = his(c, P::OBJ_XPOSINT);
-        if (s32(r[A14]) < s32(r[A0])) r[A2] = 0u - r[A2];
-        r[A0] += r[A2];
-        r[A1] = his(c, P::OBJ_ZPOSINT);
-        r[A2] = 23;
-        if (!helper(c, seekxz)) return resume.seek_close_again;
+        const auto mine = my(c, P::OBJ_XPOSINT);
+        const auto his_x = his(c, P::OBJ_XPOSINT);
+        auto offset = 32;
+        if (s32(mine) < s32(his_x)) offset = 0u - offset;
+        if (seek_stick_impl(c, c->r[A13], his_x + offset, his(c, P::OBJ_ZPOSINT), 23) != 0)
+            return resume.seek_close_again;
     }
     return resume.seek_close_exit;
 }
 // drn_retreat: far off, a tick at a time; 1 in 32 to stop.
 uint32_t retreat_lp(gsp_t *c)
 {
-    if (!helper(c, seekdirdist)) return 0;
+    if (!seek_direction_distance_impl(c, c->r[A13], c->r[A8], c->r[A7], 1)) return 0;
     return resume.retreat_again;
 }
 uint32_t cd_retreat(gsp_t *c)
@@ -420,11 +397,9 @@ uint32_t cd_retreat2(gsp_t *c)
 // drn_run: running - steer at him (#rsk), break off (#brkrun), go round to the ring (#ering, #brkseek) or attack.
 uint32_t cd_run_rsk(gsp_t *c)
 {
-    uint32_t *r = c->r;
     hit(p_cd_steer);
-    r[A2] = 10;
-    helper(c, seek2);
-    drone_state(c, r[A13]).set(DroneWord::stick, r[A0] &= ~(G::MOVE_LEFT | G::MOVE_RIGHT));
+    const auto stick = seek_opponent_impl(c, c->r[A13], c->r[A8], 10);
+    drone_state(c, c->r[A13]).set(DroneWord::stick, stick & ~(G::MOVE_LEFT | G::MOVE_RIGHT));
     return resume.steer_run;
 }
 uint32_t cd_drn_run(gsp_t *c)
@@ -501,12 +476,11 @@ uint32_t cd_roll_strt(gsp_t *c)
     uint32_t *r = c->r;
     if (r[B0 + 6] == P::MODE_ONGROUND && s32(r[A0] = fighter_target(c, c->r[A13], TargetField::x)) <= 150 &&
         s32(r[A0] = fighter_target(c, c->r[A13], TargetField::z)) <= 70) {
-        r[A2] = 0;
-        if (!helper(c, seek2)) {
+        const auto stick = seek_opponent_impl(c, c->r[A13], c->r[A8], 0);
+        if (stick != 0) {
             hit(p_cd_roll);
-            r[A1] = 3;
-            drone_state(c, r[A13]).set(DroneWord::stick, r[A0] ^= r[A1]);  // up and down swapped: away
-            r[A0] = 0x7F;
+            drone_state(c, c->r[A13]).set(DroneWord::stick, stick ^ 3);  // up and down swapped: away
+            c->r[A0] = 0x7F;
             if (!helper(c, rnd_leaf)) return resume.roll_again;
         }
     }
@@ -542,26 +516,18 @@ uint32_t cd_ontb(gsp_t *c)
     if ((r[A2] -= P::MODE_ONTURNBKL) == 0 || (r[A2] -= P::MODE_INAIR2 - P::MODE_ONTURNBKL) == 0)
         return resume.climb_exit;
     hit(p_cd_ontb);
-    r[A0] = s32(my(c, P::OBJ_XPOSINT)) > s32(R::RING_X_CENTER) ? R::RING_X_CENTER + 225 : R::RING_X_CENTER - 225;
-    r[A1] = my(c, P::OBJ_XPOSINT);
-    r[A3] = r[A0];
-    r[A1] = R::RING_TOP;
-    r[A2] = 32;
-    if (helper(c, seekxz)) {  // there: push into it
-        r[A0] = r[A3];
-        r[A1] = R::RING_TOP - 10;
-        r[A2] = 0;
-        helper(c, seekxz);
-    }
-    if (s32(r[A0] = fighter_target(c, c->r[A13], TargetField::x)) > 120 || s32(r[A0] = fighter_target(c, c->r[A13], TargetField::z)) > 70)
+    const auto centre_x = s32(my(c, P::OBJ_XPOSINT)) > s32(R::RING_X_CENTER) ? R::RING_X_CENTER + 225
+                                                                                : R::RING_X_CENTER - 225;
+    if (seek_stick_impl(c, c->r[A13], centre_x, R::RING_TOP, 32) == 0)  // there: push into it
+        seek_stick_impl(c, c->r[A13], centre_x, R::RING_TOP - 10, 0);
+    if (s32(fighter_target(c, c->r[A13], TargetField::x)) > 120 || s32(fighter_target(c, c->r[A13], TargetField::z)) > 70)
         return resume.climb_again;
     return resume.climb_exit;
 }
 // drn_inair: in the air: steer at him.
 uint32_t cd_inair(gsp_t *c)
 {
-    c->r[A2] = 0;
-    helper(c, seek2);
+    seek_opponent_impl(c, c->r[A13], c->r[A8], 0);
     if (c->r[B0 + 6] == P::MODE_INAIR2) return resume.airborne_again;
     return resume.airborne_exit;
 }
@@ -591,17 +557,16 @@ uint32_t cd_enterring(gsp_t *c)
 {
     uint32_t *r = c->r;
     if ((r[A0] = fighter_word(c, c->r[A8], FighterWord::ring_level)) != 0 || (r[A0] = fighter_word(c, c->r[A13], FighterWord::ring_level)) == 0) return resume.enter_exit;
-    r[A14] = my(c, P::OBJ_XPOSINT);
-    r[A1] = R::RING_Z_CENTER;
-    r[A0] = R::RING_X_CENTER - 260;
-    if (s32(r[A14]) > s32(r[A0]) && (r[A0] = R::RING_X_CENTER + 260, s32(r[A14]) < s32(r[A0]))) {
-        r[A14] = my(c, P::OBJ_ZPOSINT);
-        r[A0] = R::RING_X_CENTER;
-        r[A1] = R::RING_TOP - 10;
-        if (s32(r[A14]) > s32(r[A1])) r[A1] = R::RING_BOT + 10;
+    auto target_x = R::RING_X_CENTER - 260;
+    auto target_z = R::RING_Z_CENTER;
+    const auto mine_x = my(c, P::OBJ_XPOSINT);
+    if (s32(mine_x) > s32(target_x) && (target_x = R::RING_X_CENTER + 260, s32(mine_x) < s32(target_x))) {
+        const auto mine_z = my(c, P::OBJ_ZPOSINT);
+        target_x = R::RING_X_CENTER;
+        target_z = R::RING_TOP - 10;
+        if (s32(mine_z) > s32(target_z)) target_z = R::RING_BOT + 10;
     }
-    r[A2] = 10;
-    if (!helper(c, seekxz)) return resume.enter_again;
+    if (seek_stick_impl(c, c->r[A13], target_x, target_z, 10) != 0) return resume.enter_again;
     hit(p_cd_enter);
     return resume.enter_buttons;
 }
@@ -625,7 +590,7 @@ uint32_t oppdead_lp(gsp_t *c)
 {
     drone_state(c, c->r[A13]).set(DroneWord::seek_direction, c->r[A0] = 0);
     drone_state(c, c->r[A13]).set(DroneWord::seek_distance, 0);
-    if (!helper(c, seekdirdist)) return 0;
+    if (!seek_direction_distance_impl(c, c->r[A13], c->r[A8], c->r[A7], 1)) return 0;
     return resume.approach_again;
 }
 uint32_t cd_oppdead(gsp_t *c) { return oppdead_lp(c); }
@@ -679,11 +644,11 @@ bool execute_script_code(gsp_t *c, uint32_t address)
     return run_unbound_drone_action(c, address, DroneAction::code);
 }
 
-bool run(gsp_t *c)
+bool run(gsp_t *c, uint32_t fighter)
 {
     uint32_t *r = c->r;
     uint32_t &b0 = r[B0], &b2 = r[B0 + 2], &b3 = r[B0 + 3], &b6 = r[B0 + 6], &b7 = r[B0 + 7];
-    const uint32_t me = r[A13];
+    const uint32_t me = fighter;
     const auto state = drone_state(c, me);
     const auto my = [&](uint32_t f) { return rd_word(c, me + f); };
     const auto opp = [&](uint32_t f) { return rd_word(c, r[A8] + f); };
@@ -753,7 +718,7 @@ newmdm3:  // which side of the opponent, how far
     state.set(DroneWord::seek_distance, r[A0]);
 nomdchk:  // passive: keeps its distance
     if (s32(r[A0] = state.word(DroneWord::behavior)) < 0 && b6 == 0 && (r[A9] = state.saved_command(DroneCursor::action)) == 0)
-        if (!helper(c, seekdirdist)) return false;
+        if (!seek_direction_distance_impl(c, me, r[A8], r[A7], 1)) return false;
     if ((r[A0] = state.word(DroneWord::charge_buttons)) != 0) state.set(DroneWord::charge_ticks, r[A0] = state.word(DroneWord::charge_ticks) - 1);
     // down: gets up sooner, by skill
     if (s32(r[A2] = fighter_word(c, me, FighterWord::getup_time)) > 0) {
@@ -986,11 +951,11 @@ cact:  // the script goes on - unless the mode changed
             r[A0] = step->first;
             goto dsdone;
         case DroneAction::seek:
-            r[A0] = 0;
-            helper(c, seek);
-            if (c->z) continue;
-            r[A9] = step->address;
-            goto dsdone;
+            if (seek_opponent_impl(c, me, r[A8], 70) != 0) {
+                r[A9] = step->address;
+                goto dsdone;
+            }
+            continue;
         case DroneAction::abort_by_skill:
             r[A0] = 0;
             if (b7 == P::MODE_BLOCK) goto dsabt;
@@ -1093,17 +1058,88 @@ int leaf(gsp_t *c)
     return returns(c);
 }
 
+// The reference's entrances: the machine arrives at the original's address, so the stack already holds
+// the call's return word (depth 0) and the routines leave the registers the original's callers read.
+int drone_main_entry(gsp_t *c)
+{
+    run(c, c->r[A13]);
+    return c->stop ? 1 : returns(c);
+}
+int seek_entry(gsp_t *c)
+{
+    const auto stick = seek_opponent_impl(c, c->r[A13], c->r[A8], 70);
+    c->r[A0] = stick;
+    GSP_NZ(c, stick);
+    c->v = 0;
+    return returns(c);
+}
+int seek2_entry(gsp_t *c)
+{
+    const auto stick = seek_opponent_impl(c, c->r[A13], c->r[A8], c->r[A2]);
+    c->r[A0] = stick;
+    GSP_NZ(c, stick);
+    c->v = 0;
+    return returns(c);
+}
+int seekxz_entry(gsp_t *c)
+{
+    const auto x = c->r[A0], z = c->r[A1], range = c->r[A2], saved = c->r[A3];
+    c->r[A14] = rd_word(c, c->r[A13] + P::OBJ_ZPOSINT) - z;  // the original's last read
+    const auto stick = seek_stick_impl(c, c->r[A13], x, z, range);
+    c->r[A0] = stick;
+    c->r[A3] = saved;  // (B0 keeps it meanwhile, as the original)
+    c->r[B0] = saved;
+    GSP_NZ(c, stick);
+    c->v = 0;
+    return returns(c);
+}
+int seekdirdist_entry(gsp_t *c)
+{
+    return seek_direction_distance_impl(c, c->r[A13], c->r[A8], c->r[A7], 0) ? returns(c) : 1;
+}
+int calcskill_entry(gsp_t *c)
+{
+    if (!calculate_skill_impl(c, c->r[A13], 0)) return 1;
+    c->r[A1] = A.atkcnt_t + 16 * (Dm::AT_NUM * G::NUM_WRES);
+    c->r[B0] = 0;
+    return returns(c);
+}
+
 }  // namespace
 
-bool advance_drone_ai(gsp_t *c) { return run(c); }
+bool advance_drone_tick(gsp_t *c, uint32_t fighter) { return run(c, fighter); }
 
-bool calculate_drone_skill(gsp_t *c) { return calcskill(c); }
+bool calculate_drone_skill(gsp_t *c, uint32_t fighter, DroneDepth depth)
+{
+    return calculate_skill_impl(c, fighter, depth);
+}
+
+uint32_t seek_stick(gsp_t *c, uint32_t fighter, uint32_t x, uint32_t z, uint32_t range)
+{
+    return seek_stick_impl(c, fighter, x, z, range);
+}
+
+uint32_t seek_opponent(gsp_t *c, uint32_t fighter, uint32_t opponent, uint32_t range)
+{
+    return seek_opponent_impl(c, fighter, opponent, range);
+}
+
+DronePlace drone_place_at(gsp_t *c, uint32_t opponent, uint32_t direction, uint32_t distance)
+{
+    return place_at_impl(c, opponent, direction, distance);
+}
+
+bool seek_direction_distance(gsp_t *c, uint32_t fighter, uint32_t opponent, uint32_t old_stick, DroneDepth depth)
+{
+    return seek_direction_distance_impl(c, fighter, opponent, old_stick, depth);
+}
 
 bool register_drone_ai(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
     bind_life_data(s);
     bind_drone_tables(s);
+    bind_random(s);  // the draws it makes mix RAND with the stack (images.cpp)
     A = {s("process_ptrs"), s("PCNT"), s("CURRENT_LADDER"), s("LADDER"), s("round_tickcount"), s("atkcnt_t"),
          s("slhtoss"), s("drn_enterring"), s("drn_opinair"), s("drn_oprun"), s("drn_roll"), s("drn_inair"),
          s("drn_ontb"), s("drn_run"), s("drn_combo"), s("drn_seekclose"), s("drn_oppdead"), s("M_shrtblkr"),
@@ -1183,12 +1219,12 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
             return false;
         }
     if (!error.empty()) return false;
-    for (const auto &[addr, fn, name] : {std::tuple{A.entry, &entry<run>, "drone_main (C++)"},
-                                         std::tuple{H.seek, &leaf<seek>, "drone_seek (C++)"},
-                                         std::tuple{H.seek2, &leaf<seek2>, "drone_seek2 (C++)"},
-                                         std::tuple{H.seekxz, &leaf<seekxz>, "drone_seekxz (C++)"},
-                                         std::tuple{H.seekdirdist, &entry<seekdirdist>, "drone_seekdirdist (C++)"},
-                                         std::tuple{H.calcskill, &entry<calcskill>, "drone_calcskill (C++)"},
+    for (const auto &[addr, fn, name] : {std::tuple{A.entry, &drone_main_entry, "drone_main (C++)"},
+                                         std::tuple{H.seek, &seek_entry, "drone_seek (C++)"},
+                                         std::tuple{H.seek2, &seek2_entry, "drone_seek2 (C++)"},
+                                         std::tuple{H.seekxz, &seekxz_entry, "drone_seekxz (C++)"},
+                                         std::tuple{H.seekdirdist, &seekdirdist_entry, "drone_seekdirdist (C++)"},
+                                         std::tuple{H.calcskill, &calcskill_entry, "drone_calcskill (C++)"},
                                          std::tuple{S2.rnd, &leaf<rnd_leaf>, "rnd (DRONE, C++)"},
                                          std::tuple{S2.rndrng0, &leaf<rndrng0_leaf>, "rndrng0 (DRONE, C++)"},
                                          std::tuple{S2.chrg, &leaf<chrg>, "drone_chrg (C++)"},

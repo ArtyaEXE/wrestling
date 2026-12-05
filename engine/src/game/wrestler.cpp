@@ -9,6 +9,7 @@
 // Movement, AI, collision and animation share the wrestler's process data. Registers A8-A11
 // retain local state across sleep. After update_newfacing, A10 points to the closest opponent.
 #include "game/round_reset.h"
+#include "game/drone_motion.h"
 #include "game/match_roster.h"
 #include "game/palette.h"
 #include "game/held_controls.h"
@@ -609,7 +610,7 @@ int before_sleep(gsp_t *c)
     update_positions(c);
     if ((c->r[A0] = fighter_word(c, c->r[A13], FighterWord::control_type)) != 0 && !(((c->r[A14] = field(c, P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1)) {
         hit(p_drone);
-        if (!call_cpp<advance_drone_ai>(c)) return 1;
+        if (!call_cpp<advance_drone_tick>(c, {}, 1, c->r[A13])) return 1;
     }
     const bool kod = (field(c, P::STATUS_FLAGS) >> P::B_KOD) & 1;
     if (kod) hit(p_kod);
@@ -728,7 +729,7 @@ int start(gsp_t *c)
     set_field(c, P::FOOT_PCNT, rd_word(c, A.pcnt));
     if (!call_cpp<init_special_moves>(c)) return 1;
     rebuild_collision_box(c, Process(c).base);
-    if (!call_cpp<calculate_drone_skill>(c)) return 1;
+    if (!call_cpp<calculate_drone_skill>(c, {}, 1, c->r[A13], 0u)) return 1;
     return sleep(c, A.prcslp, 1, A.wake_first);
 }
 
@@ -769,7 +770,7 @@ bool refresh_round_wrestler(gsp_t *c)
     c->r[A0] = c->r[A13];
     { const Frame f(c); set_wrestler_xflip(c); }
     { const Frame f(c); update_joy_dtime(c); }
-    return call_cpp<calculate_drone_skill>(c);
+    return call_cpp<calculate_drone_skill>(c, {}, 1, c->r[A13], 0u);
 }
 
 bool register_wrestler(const SymbolLookup &sym, std::string &error)

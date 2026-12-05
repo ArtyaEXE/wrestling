@@ -328,6 +328,8 @@ void bind_random(const Symbols &s);
 uint32_t draw_zero_to(gsp_t *c, uint32_t maximum, uint32_t stack_offset_bits = 32);
 bool roll_chance(gsp_t *c, uint32_t per_thousand);
 uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude, uint32_t stack_offset_bits = 32);
+// DRONE.ASM rnd: the mask AND the stirred RAND (the condition flags are the AND's).
+uint32_t draw_random_mask(gsp_t *c, uint32_t mask, uint32_t stack_offset_bits = 32);
 void bind_image_change(const Symbols &s);
 void bind_pins(const Symbols &s);
 void bind_roll(const Symbols &s);

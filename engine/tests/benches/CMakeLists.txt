@@ -133,7 +133,7 @@ target_sources(bench_crowd_animation PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 module_bench(dcs_logo pixels source_pixels tables sequence)
 module_bench(display manual interrupt queue_storage lists frame beam_wait)
 module_bench(dirq switches timing frame)
-module_bench(drone script_positions command_table)
+module_bench(drone script_positions command_table motion)
 set_source_files_properties(drone/command_table.cpp PROPERTIES
   OBJECT_DEPENDS "${WWF_XLAT_DIR}/drone_scripts.inc;${WWF_XLAT_DIR}/drone_tables.inc")
 module_bench(mproc pool_image lookup nested_sleep lifecycle allocation removal play_timer dispatch wakes main_loop)

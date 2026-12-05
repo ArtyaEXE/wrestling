@@ -37,6 +37,24 @@ def scenarios(directory, report):
     return dict(reference=refs,player=player,commands=commands)
 
 
+# The game's fixed-width memory access: the CPU's primitives and the game's own wrappers over them
+# (game/ram_access.h). A callback flow may end at either spelling; the route is reported at the
+# canonical read/write pair.
+READ_ACCESS = ('gsp_rd', 'read_raw', 'load_field', 'rd_word', 'rd_long')
+WRITE_ACCESS = ('gsp_wr', 'write_raw', 'store_field', 'wr_word', 'wr_long', 'push_word', 'pop_word')
+
+
+def memory_leaf(name, target):
+    """The canonical read/write class of an access call, by the definition it resolves to."""
+    if name in READ_ACCESS:
+        usr = 'c:gsp.h@F@gsp_rd#' if name == 'gsp_rd' else f'c:@N@wwf@N@game@F@{name}#'
+        return 'gsp_rd' if target.startswith(usr) else None
+    if name in WRITE_ACCESS:
+        usr = 'c:gsp.h@F@gsp_wr#' if name == 'gsp_wr' else f'c:@N@wwf@N@game@F@{name}#'
+        return 'gsp_wr' if target.startswith(usr) else None
+    return None
+
+
 def cursor_memory_route(report, command, hits, edges, memory=('gsp_rd', 'gsp_wr')):
     """Follow the cursor callback through the AST down to fixed-width memory I/O."""
     callbacks = report['callback_sources'].get('animation-direct', ())
@@ -53,8 +71,9 @@ def cursor_memory_route(report, command, hits, edges, memory=('gsp_rd', 'gsp_wr'
             continue
         visited.add(caller)
         for target, name in edges.get(caller, ()):
-            if name in ('gsp_rd', 'gsp_wr') and target.startswith(f'c:gsp.h@F@{name}#'):
-                leaves.add(name)
+            leaf = memory_leaf(name, target)
+            if leaf:
+                leaves.add(leaf)
             elif target in edges or name in ('s32', 'signed_value', 'significant_bits', 'signed_ratio', 'unsigned_ratio'):
                 pending.append(target)
             elif target.startswith('c:@N@wwf@N@native@F@hit#'):

@@ -1,6 +1,6 @@
-// The game's own execution helpers. The invalid-state fault used to come from the CPU's
-// gsp_unimplemented; it now lives here, with the same three fields. The machine keeps its copy for
-// the reference and the translated code.
+// The game's own execution helpers: the invalid-state fault, and the synchronous call/run over the
+// game's native entry table (game/execution.cpp). With translated modules linked the reference path
+// inside those functions still uses the machine's dispatcher.
 #pragma once
 #include <cstdint>
 
@@ -16,5 +16,10 @@ inline void fault(machine::Machine &m, uint32_t pc, const char *what)
 }
 
 inline void fault(gsp_t *c, uint32_t pc, const char *what) { fault(*machine::machine_of(c), pc, what); }
+
+bool call_routine(gsp_t *c, uint32_t addr);
+bool run_until(gsp_t *c, uint32_t addr, uint32_t stop);
+bool service_interrupt(gsp_t *c, uint32_t return_pc);
+void trap(gsp_t *c, int n, uint32_t return_pc);
 
 }  // namespace wwf::game

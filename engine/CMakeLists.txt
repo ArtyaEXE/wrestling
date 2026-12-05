@@ -133,6 +133,7 @@ add_library(wwf_runtime OBJECT
   src/core_machine.cpp
   src/game/game_ram.cpp
   src/game/ram_access.cpp
+  src/game/execution.cpp
   src/game/io_access.cpp
   src/game/vector_table.cpp
   src/game/vram.cpp

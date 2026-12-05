@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "cpu/gsp.h"
+#include "game/execution.h"
 #include "game/native_entries.h"
 #include "game/integer_math.h"
 #include "game/process_frame.h"
@@ -107,7 +108,7 @@ inline bool call(gsp_t *c, uint32_t addr, std::initializer_list<std::pair<int, u
     for (const auto &[r, v] : regs) c->r[r] = v;
     const uint32_t frames = 32u * static_cast<uint32_t>(depth - 1);  // the return addresses of the levels between
     c->r[SP] -= frames;
-    const bool ok = gsp_call(c, addr) != 0;
+    const bool ok = call_routine(c, addr);
     c->r[SP] += frames;
     return ok;
 }

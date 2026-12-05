@@ -11,6 +11,7 @@
 
 #include <string>
 #include <utility>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -527,7 +528,7 @@ bool register_sequence_handlers(const SymbolLookup &sym, std::string &error)
     bind_sequence_callbacks(s);
     if (!error.empty()) return false;
     for (const auto &handler : handlers) {
-        if (!gsp_native_register_entry(handler.address, handler.legacy_entry, handler.name)) {
+        if (!register_native_entry(handler.address, handler.legacy_entry, handler.name)) {
             error = std::string("cannot register ") + handler.name;
             return false;
         }
@@ -545,7 +546,7 @@ bool register_sequence_handlers(const SymbolLookup &sym, std::string &error)
     for (const auto &[name, fn] : entries) {
         const auto address = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register_entry(address, fn, name)) {
+        if (!register_native_entry(address, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

@@ -11,6 +11,7 @@
 #include "game/sound_port.h"
 #include <algorithm>
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game
 {
@@ -279,7 +280,7 @@ bool register_champion_screen(const SymbolLookup &sym, std::string &error)
         {champ.team_end, [](gsp_t *c) { return finish_champion_screen(c, champ.next_team); }}};
     if (!error.empty()) return false;
     for (auto [pc, fn] : entries)
-        if (!gsp_native_register_entry(pc, fn, "SELECT: champion screen")) {
+        if (!register_native_entry(pc, fn, "SELECT: champion screen")) {
             error = "cannot register champion screen";
             return false;
         }

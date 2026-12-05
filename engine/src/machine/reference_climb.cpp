@@ -10,6 +10,7 @@
 
 #include "game/climb_state.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 
@@ -506,12 +507,12 @@ bool register_climb(const SymbolLookup &sym, std::string &error)
         {exits.after_turn, [](gsp_t *c){ return finish_side_exit(c) ? returns(c) : 1; }}
     };
     if (!error.empty()) return false;
-    for (auto [addr, fn] : added) if (!gsp_native_register_entry(addr, fn, "WRESTLE2: climb out")) {
+    for (auto [addr, fn] : added) if (!register_native_entry(addr, fn, "WRESTLE2: climb out")) {
         error = "cannot register climb out";
         return false;
     }
-    if (!gsp_native_register_entry(entry_addr, entry<climb_turnbuckle>, "climb_turnbuckle (C++)") ||
-        !gsp_native_register_entry(A.climb, entry<climb_start>, "climb_turnbuckle #climb (C++)")) {
+    if (!register_native_entry(entry_addr, entry<climb_turnbuckle>, "climb_turnbuckle (C++)") ||
+        !register_native_entry(A.climb, entry<climb_start>, "climb_turnbuckle #climb (C++)")) {
         error = "cannot register climb_turnbuckle (C++)";
         return false;
     }

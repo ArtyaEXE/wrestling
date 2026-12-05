@@ -1,5 +1,6 @@
 #include "game/lockup.h"
 #include "machine/machine.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 
@@ -15,8 +16,8 @@ bool try_complete_lockup(gsp_t *c, const LockupHandlers &handlers, uint32_t resu
     const auto sp = c->r[SP];
     if (c->stop || (sp & 31) || sp < machine::kRamBase + stack_bits || sp > machine::kRamEnd ||
         gsp_irq_ready(c) || (gsp_nmodules && c->block_profile) ||
-        gsp_trap_target(c, 29) != handlers.vector_target || gsp_native_find(handlers.vector_target) ||
-        gsp_native_find(handlers.handler) || gsp_native_find(handlers.error_log))
+        gsp_trap_target(c, 29) != handlers.vector_target || find_native(handlers.vector_target) ||
+        find_native(handlers.handler) || find_native(handlers.error_log))
         return false;
 
     // The release ERRORLOG only saves and restores registers. RETI restores the incoming status.

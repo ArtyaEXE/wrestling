@@ -74,7 +74,7 @@ int check_lineup()
     auto sym = [&](const char *name) { return m.symbol(name); };
     gsp_native_clear();
     if (!native::register_all(sym, error)) return 2;
-    const int registered = gsp_native_count;
+    const int registered = wwf::game::native_count();
     unsigned cases = 0;
     for (unsigned count : {1u, 2u, 3u}) {
         for (unsigned slot = 0; slot <= 6; ++slot) {
@@ -85,9 +85,9 @@ int check_lineup()
                         for (bool create : {false, true}) {
                             if (!create && slot > 0 && slot < 4) continue;
                             std::vector<Tick> orig, cpp;
-                            gsp_native_count = 0;
+                            wwf::game::set_native_count(0);
                             const bool ok = run(m, create, count, slot, character, buttons, speed, orig);
-                            gsp_native_count = registered;
+                            wwf::game::set_native_count(registered);
                             if (!ok || !run(m, create, count, slot, character, buttons, speed, cpp) || orig != cpp) {
                                 const auto diff = std::mismatch(orig.begin(), orig.end(), cpp.begin(), cpp.end());
                                 std::fprintf(stderr, "lineup mismatch: create=%d slot=%u count=%u char=%u buttons=%u speed=%x tick=%zu\n",

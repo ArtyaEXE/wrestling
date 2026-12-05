@@ -463,7 +463,7 @@ bool register_fireworks(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register_entry(address, fn, "fireworks")) {
+        if (!register_native_entry(address, fn, "fireworks")) {
             error = "cannot register the fireworks";
             return false;
         }

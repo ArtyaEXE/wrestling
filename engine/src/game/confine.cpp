@@ -20,6 +20,7 @@
 #include "xlat/eq.h"
 #include <optional>
 #include <string>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 
@@ -506,8 +507,8 @@ bool register_confine(const SymbolLookup &sym, std::string &error)
     bind_wrestler_bounds(s);
     const auto final=s("final_confine");
     if (!error.empty()) return false;
-    if (!gsp_native_register(final,1,[](gsp_t *c){return confine_attached_wrestlers(c) ? returns(c) : 1;},"final_confine") ||
-        !gsp_native_register(A.entry, 1, entry, "confine_wrestler (C++)")) {
+    if (!register_native(final,1,[](gsp_t *c){return confine_attached_wrestlers(c) ? returns(c) : 1;},"final_confine") ||
+        !register_native(A.entry, 1, entry, "confine_wrestler (C++)")) {
         error = "cannot register confine_wrestler (C++)";
         return false;
     }

@@ -2,6 +2,44 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="audit-two-spellings-2026-12-05"></a>
+
+## 2026-12-05 — аудит понимает оба написания реестра входов; карта сверена с aeafad1
+
+База `234b157`, ветка `drone-ai-entries`. Закрыт пробел ревизии: после переезда реестра в игру анализатор Clang распознавал только машинное написание, и карта теряла реальные входы.
+
+**Что было.** `registration_argument` (`ast.cpp:145`), `registry_lookup` (`:292`), поиск обёртки-регистратора, учёт wake-регистраций и случай переданного параметра сравнивали USR только с `c:@F@gsp_native_register_entry` и `c:@F@gsp_native_register`. `sources.py` относил к семейству `callback-registry` только вызовы с `detail.startswith('gsp_native_')`. Новые вызовы (`register_native`, `register_native_entry`, `find_native`, `find_native_entry`) не разбирались: на `drone.cpp` и `wrestler.cpp` анализатор регистрировал ноль обработчиков.
+
+**Правка.** Три помощника (`is_register_entry`, `is_register`, `is_registry_lookup`) знают оба написания: машинные USR без параметров и игровые с пространством имён — `c:@N@wwf@N@game@F@register_native_entry#…` и т. д. Случай переданного параметра обобщён: теперь он следует за фактически переданным параметром обёртки (проверка `is_binding_read` + `callback_uses`), поэтому цепочка `gsp_native_register_entry → gsp_native_register → register_native` и `register_native_entry → register_native` распознаётся целиком, а не одной обёрткой. В `sources.py` к семейству `callback-registry` отнесены и игровые вызовы.
+
+**Проверки.** Стенд анализатора (`tools/autonomy/test_audit.py`, `check_ast`) расширен контрольным примером: в одном файле машинное и игровое API, прямая регистрация, регистрация по индексу таблицы, лямбда, timed-регистрация, известный вход `install_known_game_entry → known_entry` и цепочка обёрток. Все утверждения прежних контролей сохранены; тест проходит. Полный набор тестов аудита проходит (`Audit and controls passed`).
+
+**Сверка карты с базой `aeafad1`.** Статический аудит на `aeafad1` и на голове `234b157` (`--static-only`, отдельные сборки): `registered-callback` **1752 = 1752**, `returned-callback` 45 = 45, `potential_registration_edges` **1734 = 1734**, `callback_sources` 18 = 18, `open_callback_sources` 0 = 0, `unresolved-registration` 0 = 0. Вызовов реестра 521 → 528: те же 521 место переписаны на игровое API, плюс 7 новых вызовов в тонких обёртках `cpu.cpp` (`register_native`, `register_native_entry`, `clear_natives`, `find_native`, `find_native_entry`, `native_list`, проверка счётчика). `forwarded-registration` 1 → 3 — цепочка обёрток. Появились шесть `recheck changed callback storage flow` — это те же регистрации, у которых сместились строки; их и нужно подтвердить при следующей правке. Линковка не менялась: в `wwf_game` 22 машинных символа и 9 функций CPU.
+
+<a id="input-table-2026-12-05"></a>
+
+## 2026-12-05 — реестр входов стал таблицей игры (первый шаг «таблицы входов» вехи 5)
+
+База `6c2ce64`, ветка `drone-ai-entries`.
+
+**Что сделано.** Реестр нативных входов переехал из машины в игру: `game/native_entries.{h,cpp}` — таблица `{адрес, бюджет, функция, имя, счётчики}`, отсортированная по адресу, с регистрацией (timed и безусловной), поиском, списком и очисткой. Игровые модули, машинные адаптеры игрока и нативный слой регистрируются и спрашивают её: `register_native`, `register_native_entry`, `find_native`, `find_native_entry`, `native_list`, `clear_natives`. Механически переведено **439 вызовов в 157 файлах**; объявления живут в `game/game.h` (его включают почти все модули, остальным добавлен `game/native_entries.h`). Машина оставила тонкие C-обёртки `gsp_native_*` — их контракт нужен сгенерированному коду и стендам; `extern int gsp_native_count` заменён функцией `gsp_native_entries()`, а `GSP_NATIVE` в `cpu/gsp.h` спрашивает таблицу игры через неё. `native.cpp`, `waits.cpp` и `core_machine.cpp` тоже пишут в игровую таблицу. Стендам сравнения, которые раньше включали и выключали нативную сторону через `gsp_native_count`, таблица даёт видимый размер (`native_count()`/`set_native_count()`): он ограничивает поиск, не удаляя регистрации, — восемь стендов переведены на него.
+
+**Проверки.** `fastcheck --game --from 2400` — **41 из 41**. Стенды: `check_walk` 594 случая, `check_drone` 906 тиков на двух глубинах, 5 344 случая движения, 668 команд, 18 252 проверки режимов и дистанций, `check_wrestler`, `check_roster_no_modules` — 24 матча. Полный CTest — **214 из 214** (214,7 с). `wwf_game` собран (2 409 472 байта), прогон 2 000 кадров quick_start — все четыре счётчика CPU нулевые, как в базовой точке на `aeafad1`.
+
+**Срез линковки.** `player_linkage.py --require-no-machine`: **22** машинных символа вместо 29 — из ссылок игры ушли `gsp_native_register_entry`, `gsp_native_register`, `gsp_native_find`, `gsp_native_find_entry`, `gsp_native_count`, `gsp_native_clear`, `gsp_native_list`; осталось 19 символов модели и 3 встроенные копии, объектов ядра и нативного слоя по-прежнему 4 и 2, функций CPU в игре 9 (было 15). Следующий шаг — убрать сами `gsp_native_*` из контракта сгенерированного кода и вывести `cpu.cpp` с нативным слоем из игрового EXE.
+
+<a id="wwf-game-baseline-2026-12-05"></a>
+
+## 2026-12-05 — базовая сборка wwf_game на aeafad1 перед таблицей входов
+
+База `aeafad1` (= `91d947a`, дерево пакета после слияния). Игровой EXE собран отдельно от набора тестов: `cmake --build build/engine --target wwf_game` — `build/engine/wwf_game.exe`, 2 408 960 байт. Это точка сравнения для замены `gsp_native_*` таблицей входов.
+
+**Игрок работает без CPU.** Прогон `wwf_game --headless 2000` с входом quick_start (start, три удара, monkey 17 с 1400 кадра) завершился с кодом 0: ветвей 614 из 1729, `instructions run natively 0 of 220000000`, и все четыре счётчика равны нулю — frame dispatches 0, synchronous dispatches 0, synchronous calls 0, traps 0.
+
+**Срез линковки** (`python tools/player_linkage.py build/engine --require-no-machine`): 4 объекта ядра CPU (`core_machine`, `cpu`, `machine`, `no_translated_modules`), 2 объекта нативного слоя (`native`, `waits`), 18 машинных адаптеров игрока в `src/machine` (это не ядро CPU). Машинных символов 26 и 3 встроенные копии — всего 29. Скомпилированных игровых исходников 144; файлов на зависимость: `gsp_read` 138, `gsp_write` 136, `gsp_native_register_entry` 93, `gsp_native_register` 30, `gsp_nmodules` 18, `gsp_call` 13, `gsp_native_find_entry` 10, `gsp_native_find` 9, `gsp_unimplemented` 5, `gsp_trap_target` 4, `gsp_trap` 2, `gsp_run_until` 2, `gsp_service_interrupt` 1, `gsp_fill` 1; вне `gsp_*` — `process_wake` 63, `register_file` 96, `stack` 85. Отчёт: `build/engine/machine-dependencies.tsv`. `--require-no-cpu` красный: слинкованы 15 функций CPU; `--require-no-machine` красный по 4+2 объектам и 29 символам — так и должно быть до конца вехи.
+
+**Как сравнивать после таблицы входов.** Пересобрать `wwf_game`, повторить прогон игрока с теми же входами (нулевые счётчики CPU) и `player_linkage.py`: число объектов ядра и нативного слоя и держатели символов должны упасть, а счётчики остаться нулевыми.
+
 <a id="includes-deps-2026-12-05"></a>
 
 ## 2026-12-05 — учёт заголовков в Ninja: префикс /showIncludes приведён к байтам MSVC; 214 из 214
@@ -24,7 +62,7 @@
 
 **Что сделано.** `gsp_ram` из `machine/cpu` заменён на `game_ram_bytes` с C-связыванием. Объявление — `engine/src/game/game_ram.h` и (как часть контракта быстрого пути) `machine/cpu/gsp.h`; определение — `engine/src/game/game_ram.cpp` (в библиотеке `wwf_runtime`, поэтому оно есть и в `wwf_game`); машина выставляет указатель в `Machine::init`. Переименование механическое: 274 вхождения в 168 файлах (движок, стенды, сгенерированный код — через `gsp.h`). Заголовок `gsp.h` остался самодостаточным (не включает заголовок игры), поэтому цели вроде `bench_errorlog`/`bench_fighter_animation_standalone`, которые компилируют сгенерированный C с одним `-I src/machine`, собираются как раньше.
 
-**Результаты.** `player_linkage.py --require-no-machine`: машинных символов 29 вместо 30 (`gsp_ram` ушёл), `game_ram_bytes` — символ игры; по-прежнему 4 объекта ядра, 2 объекта нативного слоя и 29 символов, то есть цель красная до конца вехи, как и ожидалось. `fastcheck --game --from 2400` — 41 из 41 (маршруты `final8`, `taker_coffin`, `attract_long` проходят). Стенды: `check_walk` 594 случая, `check_drone` 906 тиков на двух глубинах и 5 344 случая движения, `check_wrestler`, `check_roster_no_modules` — 24 матча. Полный CTest — 213 из 213.
+**Результаты.** `player_linkage.py --require-no-machine`: машинных символов 29 вместо 30 (`gsp_ram` ушёл), `game_ram_bytes` — символ игры; по-прежнему 4 объекта ядра, 2 объекта нативного слоя и 29 символов, то есть цель красная до конца вехи, как и ожидалось. `fastcheck --game --from 2400` — 41 из 41 (маршруты `final8`, `taker_coffin`, `attract_long` проходят). Стенды: `check_walk` 594 случая, `check_drone` 906 тиков на двух глубинах и 5 344 случая движения, `check_wrestler`, `check_roster_no_modules` — 24 матча. Полный CTest — 213 из 213 (214-я проверка тогда не выбиралась фильтром; исправлено в записи об учёте заголовков).
 
 **Замечание по сборке.** Правка `gsp.h` не тянет пересборку стендов (ninja не видит зависимость от заголовка), поэтому перед прогоном стендов обновлялось время изменения и `engine/src`, и `engine/tests`.
 

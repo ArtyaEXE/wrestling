@@ -2,6 +2,7 @@
 #include "game/ladder_match.h"
 #include "game/ladder_logos.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -78,7 +79,7 @@ bool register_ladder_logos(const SymbolLookup &sym, std::string &error)
              s("NUM_OPPS"), s("CURRENT_LADDER")};
     const auto entry = s("SETUP_LOGOS");
     if (!error.empty()) return false;
-    if (!gsp_native_register(entry, 1, [](gsp_t *c){return setup_ladder_logos(c) ? returns(c) : 1;}, "SETUP_LOGOS")) {
+    if (!register_native(entry, 1, [](gsp_t *c){return setup_ladder_logos(c) ? returns(c) : 1;}, "SETUP_LOGOS")) {
         error = "cannot register ladder logos";
         return false;
     }

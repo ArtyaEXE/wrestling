@@ -7,6 +7,7 @@
 #include "game/objects.h"
 #include "game/wrestler_sprites.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -163,7 +164,7 @@ bool register_game_loop(const SymbolLookup &sym, std::string &error)
     const std::pair<uint32_t, gsp_native_fn> entries[] = {{match.tick, tick}, {match.next_tick, after_tick},
         {match.timeout_wake, timeout_shadows}, {match.winner_wake, winner_shadows}, {match.announcer_wake, wait_for_announcer}};
     for (auto [address, fn] : entries) {
-        if (!gsp_native_register_entry(address, fn, "match loop (C++)")) {
+        if (!register_native_entry(address, fn, "match loop (C++)")) {
             error = "cannot register match loop entry";
             return false;
         }

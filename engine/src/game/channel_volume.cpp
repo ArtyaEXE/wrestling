@@ -139,23 +139,23 @@ bool register_channel_volume(const SymbolLookup &sym, std::string &error)
              s("DCSSOUND::__here216.wake1"), s("DCSSOUND::__here216.wake2"), s("doing_dcs_reset")};
     if (!error.empty()) return false;
     const auto master = s("set_volume");
-    if (!gsp_native_register_entry(master, [](gsp_t *c) {
+    if (!register_native_entry(master, [](gsp_t *c) {
             return set_master_volume(c) ? returns(c) : 1;
         }, "set_volume") ||
-        !gsp_native_register_entry(title, play_theme_part<11>, "wmania_tune") ||
-        !gsp_native_register_entry(theme.first, play_theme_part<14>, "wmania_tune: first repeat") ||
-        !gsp_native_register_entry(theme.second, play_theme_part<13>, "wmania_tune: second repeat") ||
-        !gsp_native_register_entry(fade, start_fade, "FADE_MASTER_VOL") ||
-        !gsp_native_register_entry(audio.wake, resume_fade, "FADE_MASTER_VOL: next step") ||
-        !gsp_native_register_entry(reset.process, start_sound_reset, "qsndrst_proc") ||
-        !gsp_native_register_entry(reset.quiet, begin_quiet_reset, "QSNDRST") ||
-        !gsp_native_register_entry(reset.pulse, pulse_sound_port, "QSNDRST pulse") ||
-        !gsp_native_register_entry(reset.volume, finish_sound_reset, "QSNDRST volume") ||
-        !gsp_native_register_entry(reset.done, [](gsp_t *c) { return die(c, audio.suicide); }, "qsndrst_proc done")) {
+        !register_native_entry(title, play_theme_part<11>, "wmania_tune") ||
+        !register_native_entry(theme.first, play_theme_part<14>, "wmania_tune: first repeat") ||
+        !register_native_entry(theme.second, play_theme_part<13>, "wmania_tune: second repeat") ||
+        !register_native_entry(fade, start_fade, "FADE_MASTER_VOL") ||
+        !register_native_entry(audio.wake, resume_fade, "FADE_MASTER_VOL: next step") ||
+        !register_native_entry(reset.process, start_sound_reset, "qsndrst_proc") ||
+        !register_native_entry(reset.quiet, begin_quiet_reset, "QSNDRST") ||
+        !register_native_entry(reset.pulse, pulse_sound_port, "QSNDRST pulse") ||
+        !register_native_entry(reset.volume, finish_sound_reset, "QSNDRST volume") ||
+        !register_native_entry(reset.done, [](gsp_t *c) { return die(c, audio.suicide); }, "qsndrst_proc done")) {
         error = "cannot register sound processes";
         return false;
     }
-    if (!gsp_native_register(lower, 1, [](gsp_t *c){ return set_channel_volume(c, c->r[A1], c->r[A0]) ? returns(c) : 1; }, "SET_LOWER_VOL")) {
+    if (!register_native(lower, 1, [](gsp_t *c){ return set_channel_volume(c, c->r[A1], c->r[A0]) ? returns(c) : 1; }, "SET_LOWER_VOL")) {
         error = "cannot register channel volume";
         return false;
     }

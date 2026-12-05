@@ -21,6 +21,7 @@
 #include "game/sound_effects.h"
 #include "game/announcer_queue.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -1673,8 +1674,8 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
         const uint32_t addr = s(row.symbol);
         if (!error.empty()) return false;
         attack_addresses[row.mode] = addr;
-        if (gsp_native_find(addr)) continue;
-        if (!gsp_native_register(addr, 1, row.native, row.symbol)) {
+        if (find_native(addr)) continue;
+        if (!register_native(addr, 1, row.native, row.symbol)) {
             error = std::string("cannot register reaction ") + row.symbol;
             return false;
         }
@@ -1682,7 +1683,7 @@ bool register_reactions(const SymbolLookup &sym, std::string &error)
     for (const auto &row : kLegacyReactions) {
         const uint32_t addr = s(row.symbol);
         if (!error.empty()) return false;
-        if (!gsp_native_register(addr, 1, row.native, row.symbol)) {
+        if (!register_native(addr, 1, row.native, row.symbol)) {
             error = std::string("cannot register reaction ") + row.symbol;
             return false;
         }

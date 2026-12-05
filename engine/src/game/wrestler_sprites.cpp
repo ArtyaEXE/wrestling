@@ -4,6 +4,7 @@
 #include "game/lockup.h"
 #include "game/palette.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -187,7 +188,7 @@ bool register_wrestler_sprites(const SymbolLookup &sym,std::string &error)
     bind_wrestler_sprites(s);
     const auto entry=s("set_images");
     if (!error.empty()) return false;
-    if (!gsp_native_register(entry,1,[](gsp_t *c){return layout_wrestler_sprites(c) ? returns(c) : 1;},"set_images")) {
+    if (!register_native(entry,1,[](gsp_t *c){return layout_wrestler_sprites(c) ? returns(c) : 1;},"set_images")) {
         error="cannot register wrestler sprite layout";
         return false;
     }

@@ -5,6 +5,7 @@
 #include "game/lifebar.h"
 #include "game/move_sequence.h"
 #include "game/sound_effects.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -80,8 +81,8 @@ bool register_swirl_kick(const SymbolLookup &sym, std::string &error)
     speedkick = s("shn_super_speedkick_anim"); flying_kick = s("shn_flying_kick_anim");
     launch = s("SHAWN::DONE2?212.wake1"); land = s("SHAWN::DONE2?212.wake2");
     if (!ThreeEdgeInput<move, gate, finish>::bind(s)) return false;
-    if (!gsp_native_register_entry(launch, lift, move.sequence.entry) ||
-        !gsp_native_register_entry(land, [](gsp_t *c){ return gate(c, move, resume_input_window(c).fighter); }, move.sequence.entry)) {
+    if (!register_native_entry(launch, lift, move.sequence.entry) ||
+        !register_native_entry(land, [](gsp_t *c){ return gate(c, move, resume_input_window(c).fighter); }, move.sequence.entry)) {
         error = "cannot register flying knee recovery"; return false;
     }
     return true;

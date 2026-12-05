@@ -2,6 +2,7 @@
 #include "game/high_scores.h"
 #include "game/screen_effects.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -188,7 +189,7 @@ bool register_pixel_dissolve(const Symbols &s)
     };
     if (!s.error.empty()) return false;
     for (const auto &[address, routine, name] : entries) {
-        if (!gsp_native_register_entry(address, routine, name)) {
+        if (!register_native_entry(address, routine, name)) {
             s.error = std::string("cannot register ") + name;
             return false;
         }

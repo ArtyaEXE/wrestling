@@ -5,6 +5,7 @@
 #include "game/mproc.h"
 #include "game/process_pool.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -322,9 +323,9 @@ bool register_round_reset(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &stance : stances)
-        if (!gsp_native_register_entry(stance.entry,stance_entry,"fighter starting stance")) { error="cannot register fighter stance"; return false; }
+        if (!register_native_entry(stance.entry,stance_entry,"fighter starting stance")) { error="cannot register fighter stance"; return false; }
     for (auto [pc,fn] : routines)
-        if (!gsp_native_register_entry(pc,fn,"WRESTLE: round setup")) { error="cannot register round setup"; return false; }
+        if (!register_native_entry(pc,fn,"WRESTLE: round setup")) { error="cannot register round setup"; return false; }
     return true;
 }
 }

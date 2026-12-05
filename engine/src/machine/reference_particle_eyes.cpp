@@ -3,6 +3,7 @@
 #include "game/objects.h"
 #include "game/particles.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 using namespace eye_particles;
@@ -91,9 +92,9 @@ bool register_particle_eyes(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_eye_particles(s);
     if (!error.empty()) return false;
-    if (!gsp_native_register(eyes.entry, 1, [](gsp_t *c){ return scatter_eyes(c) ? returns(c) : 1; }, "DO_EYES") ||
-        !gsp_native_register_entry(eyes.child, start_eye, "CREATE_EYES") ||
-        !gsp_native_register_entry(eyes.wake, tick_eye, "CREATE_EYES wake")) {
+    if (!register_native(eyes.entry, 1, [](gsp_t *c){ return scatter_eyes(c) ? returns(c) : 1; }, "DO_EYES") ||
+        !register_native_entry(eyes.child, start_eye, "CREATE_EYES") ||
+        !register_native_entry(eyes.wake, tick_eye, "CREATE_EYES wake")) {
         error = "cannot register eye particles";
         return false;
     }

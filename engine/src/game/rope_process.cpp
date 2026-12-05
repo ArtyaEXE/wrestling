@@ -2,6 +2,7 @@
 #include "game/rope_task.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace rope_task {
@@ -143,10 +144,10 @@ bool register_direct_rope_process(const SymbolLookup &sym, std::string &error)
     const Symbols s{sym, error};
     bind_rope_task(s);
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(bank.create, entry<RopeWake::create>, "rope") ||
-        !gsp_native_register_entry(bank.created, entry<RopeWake::created>, "rope: creation wake") ||
-        !gsp_native_register_entry(bank.order, entry<RopeWake::order>, "new_command_wake") ||
-        !gsp_native_register_entry(bank.tick, entry<RopeWake::tick>, "rope: tick")) {
+    if (!register_native_entry(bank.create, entry<RopeWake::create>, "rope") ||
+        !register_native_entry(bank.created, entry<RopeWake::created>, "rope: creation wake") ||
+        !register_native_entry(bank.order, entry<RopeWake::order>, "new_command_wake") ||
+        !register_native_entry(bank.tick, entry<RopeWake::tick>, "rope: tick")) {
         error = "cannot register rope bank process";
         return false;
     }

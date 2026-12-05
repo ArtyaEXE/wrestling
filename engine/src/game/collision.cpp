@@ -6,6 +6,7 @@
 #include "game/fighter_motion.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 
@@ -192,8 +193,8 @@ bool register_collision(const SymbolLookup &sym, std::string &error)
     OV.entry = s("overlap_collision");
     OV.process_ptrs = s("process_ptrs");
     if (!error.empty()) return false;
-    if (!gsp_native_register(entry_addr, 1, entry, "set_collision_boxes (C++)") ||
-        !gsp_native_register(OV.entry, 1, overlap_entry, "overlap_collision (C++)")) {
+    if (!register_native(entry_addr, 1, entry, "set_collision_boxes (C++)") ||
+        !register_native(OV.entry, 1, overlap_entry, "overlap_collision (C++)")) {
         error = "cannot register the collisions (C++)";
         return false;
     }

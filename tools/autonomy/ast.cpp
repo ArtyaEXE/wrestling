@@ -22,6 +22,30 @@ string str(CXString s) {
 string name(CXCursor c) { return str(clang_getCursorSpelling(c)); }
 string id(CXCursor c) { return str(clang_getCursorUSR(clang_getCanonicalCursor(c))); }
 
+// The entry registry has two spellings: the machine's C API (gsp_native_register_entry / gsp_native_register, looked
+// up with gsp_native_find / gsp_native_find_entry) and the game's own table (game/native_entries.h:
+// register_native_entry / register_native, looked up with find_native / find_native_entry). Both register the same kind
+// of callback, so the analyzer must follow the game's calls too: after the registry moved into the game those are the
+// only ones the game sources use. USRs of the game's functions are namespaced and carry their parameter list.
+bool is_register_entry(const string &usr)
+{
+    return usr == "c:@F@gsp_native_register_entry" ||
+           usr.rfind("c:@N@wwf@N@game@F@register_native_entry#", 0) == 0;
+}
+
+bool is_register(const string &usr)
+{
+    return usr == "c:@F@gsp_native_register" ||
+           usr.rfind("c:@N@wwf@N@game@F@register_native#", 0) == 0;
+}
+
+bool is_registry_lookup(const string &usr)
+{
+    return usr == "c:@F@gsp_native_find" || usr == "c:@F@gsp_native_find_entry" ||
+           usr.rfind("c:@N@wwf@N@game@F@find_native#", 0) == 0 ||
+           usr.rfind("c:@N@wwf@N@game@F@find_native_entry#", 0) == 0;
+}
+
 std::optional<unsigned long long> printed_unsigned_template_argument(CXCursor method)
 {
     // libclang indexes these concrete member specializations but its template
@@ -146,8 +170,8 @@ int registration_argument(CXCursor call)
 {
     if (call.kind != CXCursor_CallExpr) return -1;
     const auto callee = id(clang_getCursorReferenced(call));
-    if (callee == "c:@F@gsp_native_register_entry") return 1;
-    if (callee == "c:@F@gsp_native_register") return 2;
+    if (is_register_entry(callee)) return 1;
+    if (is_register(callee)) return 2;
     return -1;
 }
 
@@ -293,7 +317,7 @@ string registry_lookup(CXCursor expression)
     expression = unwrap(expression);
     if (expression.kind == CXCursor_CallExpr) {
         const auto key = id(clang_getCursorReferenced(expression));
-        if (key == "c:@F@gsp_native_find" || key == "c:@F@gsp_native_find_entry") return key;
+        if (is_registry_lookup(key)) return key;
     }
     const auto parts = children(expression);
     if (expression.kind == CXCursor_ConditionalOperator && parts.size() == 3) {
@@ -1141,7 +1165,7 @@ struct Scan {
             owner = name(c);
             key = id(c);
             if (clang_isCursorDefinition(c)) emit("function-definition", owner);
-            if (key == "c:@F@gsp_native_register_entry" && clang_isCursorDefinition(c))
+            if ((is_register_entry(key) || is_register(key)) && clang_isCursorDefinition(c))
                 forwarding_wrapper = c;
         }
         if (c.kind == CXCursor_VarDecl && !v.empty() && registers(v.back())) aliases.insert(id(c));
@@ -1239,7 +1263,7 @@ struct Scan {
                 CallbackTargets targets;
                 const auto type = clang_getCanonicalType(clang_getCursorType(callback));
                 const bool complete = callbacks.resolve(callback, targets, type);
-                const bool wake_registration = !template_pattern && id(ref) == "c:@F@gsp_native_register_entry";
+                const bool wake_registration = !template_pattern && is_register_entry(id(ref));
                 const auto wake = wake_registration && sequence_source
                     ? sequence_wake_slot(clang_Cursor_getArgument(c, 0)) : string{};
                 if (!wake.empty() && (!complete || targets.size() != 1)) emit("move-wake-binding", wake);
@@ -1253,10 +1277,16 @@ struct Scan {
                     walk_specialization(function.function);
                 }
                 if (!complete) {
-                    const auto parameter = key == "c:@F@gsp_native_register_entry" && argument == 2 &&
-                                           !clang_Cursor_isNull(forwarding_wrapper)
-                                           ? clang_Cursor_getArgument(forwarding_wrapper, 1) : clang_getNullCursor();
-                    if (!clang_Cursor_isNull(parameter) && is_binding_read(callback, parameter) &&
+                    // A registry wrapper forwards its own callback parameter: the machine's C wrappers into the game's
+                    // table and the game's entry wrapper into its timed registration. Follow the parameter the
+                    // callback expression actually reads, so a chain of wrappers is resolved without naming each one.
+                    const auto parameter = clang_getCursorReferenced(callback);
+                    const auto parameter_owner = clang_getCursorSemanticParent(parameter);
+                    const bool wrapper_parameter = (is_register_entry(key) || is_register(key)) &&
+                                                   !clang_Cursor_isNull(forwarding_wrapper) &&
+                                                   parameter.kind == CXCursor_ParmDecl &&
+                                                   same_declaration(parameter_owner, forwarding_wrapper);
+                    if (wrapper_parameter && is_binding_read(callback, parameter) &&
                         callback_uses(forwarding_wrapper, parameter, false)) {
                         emit("forwarded-registration", name(ref), id(ref));
                     } else {

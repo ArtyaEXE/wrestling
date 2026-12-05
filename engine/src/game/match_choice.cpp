@@ -2,6 +2,7 @@
 #include "game/mproc.h"
 #include "game/match_flow.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -79,11 +80,11 @@ bool register_match_choice(const SymbolLookup &sym, std::string &error)
     choice = {{s("p1sel"), s("p2sel")}, s("PRCSLP"), s("flash_pcurs"), s("PROGRESS::__blk462.do_hi.wake")};
     const auto entry = s("ind_select");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(entry, [](gsp_t *c) {
+    if (!register_native_entry(entry, [](gsp_t *c) {
             if (!gsp_nmodules && !restore_match_choice_entry(c)) return invalid_presentation(c);
             return start_independent_choice(c);
         }, "ind_select") ||
-        !gsp_native_register_entry(choice.wake, poll_choices, "ind_select: read choices")) {
+        !register_native_entry(choice.wake, poll_choices, "ind_select: read choices")) {
         error = "cannot register independent match selection";
         return false;
     }

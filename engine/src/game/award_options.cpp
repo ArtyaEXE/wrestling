@@ -7,6 +7,7 @@
 #include "game/player_hints.h"
 #include "game/process_pool.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -270,7 +271,7 @@ bool register_award_options(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[address, entry] : entries) {
-        if (gsp_native_register_entry(address, entry, "powerup options")) continue;
+        if (register_native_entry(address, entry, "powerup options")) continue;
         error = "cannot register powerup options";
         return false;
     }

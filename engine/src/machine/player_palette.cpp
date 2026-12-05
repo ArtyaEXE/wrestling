@@ -2,6 +2,7 @@
 #include "game/palette_data.h"
 #include "game/match_setup.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -181,7 +182,7 @@ bool register_palette_allocation(const SymbolLookup &sym, std::string &error)
     bind_palette_allocation(s);
     const auto load = s("pal_getf");
     if (!error.empty()) return false;
-    if (gsp_native_register_entry(load, [](gsp_t *c) { get_foreground_palette(c); return returns(c); }, "pal_getf"))
+    if (register_native_entry(load, [](gsp_t *c) { get_foreground_palette(c); return returns(c); }, "pal_getf"))
         return true;
     error = "cannot register palette allocation for generated moves";
     return false;
@@ -191,10 +192,10 @@ bool register_skirt_tasks(const Symbols &s)
 {
     const auto init = s("INIT_SKIRTS"), change = s("CHANGE_SKIRTS"), reapply = s("CHANGE_SKIRTS2");
     if (!s.error.empty()) return false;
-    if (gsp_native_register_entry(init, [](gsp_t *c) { return init_skirts(c) ? returns(c) : 1; }, "INIT_SKIRTS") &&
-        gsp_native_register_entry(change, change_skirts<false>, "CHANGE_SKIRTS") &&
-        gsp_native_register_entry(reapply, change_skirts<true>, "CHANGE_SKIRTS2") &&
-        gsp_native_register_entry(skirts.retry, resume_skirt_upload, "CHANGE_SKIRTS: retry")) return true;
+    if (register_native_entry(init, [](gsp_t *c) { return init_skirts(c) ? returns(c) : 1; }, "INIT_SKIRTS") &&
+        register_native_entry(change, change_skirts<false>, "CHANGE_SKIRTS") &&
+        register_native_entry(reapply, change_skirts<true>, "CHANGE_SKIRTS2") &&
+        register_native_entry(skirts.retry, resume_skirt_upload, "CHANGE_SKIRTS: retry")) return true;
     s.error = "cannot register ring skirt tasks";
     return false;
 }
@@ -210,12 +211,12 @@ bool register_palette_fades(const SymbolLookup &sym, std::string &error)
     const auto up = s("fade_up"), down = s("fade_down"), up_half = s("fade_up_half"),
                down_half = s("fade_down_half"), configured = s("do_fade");
     if (!error.empty()) return false;
-    if (gsp_native_register_entry(up, start_fade<PaletteFade::up>, "fade_up") &&
-        gsp_native_register_entry(down, start_fade<PaletteFade::down>, "fade_down") &&
-        gsp_native_register_entry(up_half, start_fade<PaletteFade::up_half>, "fade_up_half") &&
-        gsp_native_register_entry(down_half, start_fade<PaletteFade::down_half>, "fade_down_half") &&
-        gsp_native_register_entry(configured, start_fade<PaletteFade::configured>, "do_fade") &&
-        gsp_native_register_entry(tasks.fade_wake, resume_fade, "do_fade: wake")) return true;
+    if (register_native_entry(up, start_fade<PaletteFade::up>, "fade_up") &&
+        register_native_entry(down, start_fade<PaletteFade::down>, "fade_down") &&
+        register_native_entry(up_half, start_fade<PaletteFade::up_half>, "fade_up_half") &&
+        register_native_entry(down_half, start_fade<PaletteFade::down_half>, "fade_down_half") &&
+        register_native_entry(configured, start_fade<PaletteFade::configured>, "do_fade") &&
+        register_native_entry(tasks.fade_wake, resume_fade, "do_fade: wake")) return true;
     error = "cannot register palette fades";
     return false;
 }
@@ -233,11 +234,11 @@ bool register_palette_cycles(const SymbolLookup &sym, std::string &error)
     tasks.table_step = s("UTIL::__blk45.loop.wake");
     const auto buffer = s("COLCYC");
     if (!error.empty()) return false;
-    if (gsp_native_register_entry(buffer, wait_for_buffer, "COLCYC") &&
-        gsp_native_register_entry(tasks.buffer_find, find_buffer, "COLCYC: find") &&
-        gsp_native_register_entry(tasks.buffer_step, resume_buffer, "COLCYC: rotate") &&
-        gsp_native_register_entry(tasks.table_find, find_table, "CYCLE_TABLE") &&
-        gsp_native_register_entry(tasks.table_step, resume_table, "CYCLE_TABLE: advance")) return true;
+    if (register_native_entry(buffer, wait_for_buffer, "COLCYC") &&
+        register_native_entry(tasks.buffer_find, find_buffer, "COLCYC: find") &&
+        register_native_entry(tasks.buffer_step, resume_buffer, "COLCYC: rotate") &&
+        register_native_entry(tasks.table_find, find_table, "CYCLE_TABLE") &&
+        register_native_entry(tasks.table_step, resume_table, "CYCLE_TABLE: advance")) return true;
     error = "cannot register palette cycles";
     return false;
 }

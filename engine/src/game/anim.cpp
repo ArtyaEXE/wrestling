@@ -2835,7 +2835,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         const auto address = s(scripts[i].symbol);
         if (!error.empty()) return false;
         callbacks[i] = {address, scripts[i].invoke, scripts[i].spawn};
-        if (scripts[i].entry && !gsp_native_register_entry(address, scripts[i].entry, scripts[i].symbol)) {
+        if (scripts[i].entry && !register_native_entry(address, scripts[i].entry, scripts[i].symbol)) {
             error = std::string("cannot register animation callback ") + scripts[i].symbol;
             return false;
         }
@@ -2876,7 +2876,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
           std::tuple{A.animate, &at_animate, "animate (C++)"},
           std::tuple{A.next_command, &at_next_command, "anim _next_command (C++)"},
           std::tuple{A.next_command1, &at_next_command1, "anim _next_command1 (C++)"}})
-        if (!gsp_native_register_entry(addr, fn, name)) {
+        if (!register_native_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

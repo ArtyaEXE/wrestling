@@ -8,6 +8,7 @@
 #include "game/screen_wipe.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -125,7 +126,7 @@ int enter_logo_overlay(gsp_t *c)
 
 bool is_dcs_logo_overlay(uint32_t address)
 {
-    const auto *entry = gsp_native_find_entry(address);
+    const auto *entry = find_native_entry(address);
     return entry && ((address == scene.spin && entry->fn == enter_logo_overlay<spin_logo>) ||
                      (address == scene.fall && entry->fn == enter_logo_overlay<fall_logo>));
 }
@@ -145,7 +146,7 @@ int begin_dcs_logo(gsp_t *c)
 
 bool try_start_dcs_logo(gsp_t *c)
 {
-    const auto *entry = gsp_native_find_entry(scene.entry);
+    const auto *entry = find_native_entry(scene.entry);
     if (!entry || entry->fn != begin_dcs_logo || c->trace || c->block_profile) return false;
     begin_dcs_logo(c);
     return true;
@@ -166,8 +167,8 @@ bool register_dcs_logo(const SymbolLookup &sym, std::string &error)
              s("ATTRACT::loop_it.wake1"), s("ATTRACT::loop_it.wake2"), s("ATTRACT::FLASH_WHITE.wake1"),
              s("ATTRACT::FLASH_WHITE.wake2"), s("ATTRACT::FLASH_WHITE.wake3"), s("WORLDTLX"), s("WORLDTLY")};
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(scene.spin, enter_logo_overlay<spin_logo>, "DCS logo") ||
-        !gsp_native_register_entry(scene.fall, enter_logo_overlay<fall_logo>, "DCS logo")) {
+    if (!register_native_entry(scene.spin, enter_logo_overlay<spin_logo>, "DCS logo") ||
+        !register_native_entry(scene.fall, enter_logo_overlay<fall_logo>, "DCS logo")) {
         error = "cannot register DCS logo overlays";
         return false;
     }

@@ -3,6 +3,7 @@
 #include "game/ladder_match.h"
 #include "game/lifebar.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -249,7 +250,7 @@ bool register_reference_animation_checks(const Symbols &s)
     for (const auto &binding : animation_check_bindings) {
         const auto target = s(binding.symbol);
         if (!s.error.empty()) return false;
-        if (!gsp_native_register_entry(target, check_entry, binding.symbol)) {
+        if (!register_native_entry(target, check_entry, binding.symbol)) {
             s.error = std::string("cannot register reference animation check ") + binding.symbol;
             return false;
         }

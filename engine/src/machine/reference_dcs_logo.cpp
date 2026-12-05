@@ -9,6 +9,7 @@
 #include "game/objects.h"
 #include "game/screen_wipe.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -231,7 +232,7 @@ int prepare_fall(gsp_t *c)
 
 bool resume_dcs_logo(gsp_t *c, uint32_t parent)
 {
-    if (!scene.entry || parent != scene.stop || !gsp_native_find(scene.entry)) return false;
+    if (!scene.entry || parent != scene.stop || !find_native(scene.entry)) return false;
     end_logo(c);
     return true;
 }
@@ -257,7 +258,7 @@ bool register_dcs_logo_task(const Symbols &s)
         {s("SETUP_ALL_PIX2"), [](gsp_t *c){ copy_third_row(c); return returns(c); }}
     };
     if (!s.error.empty()) return false;
-    for (auto [addr, fn] : entries) if (!gsp_native_register_entry(addr, fn, "DCS logo")) {
+    for (auto [addr, fn] : entries) if (!register_native_entry(addr, fn, "DCS logo")) {
         s.error = "cannot register DCS logo";
         return false;
     }

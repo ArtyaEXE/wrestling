@@ -663,7 +663,7 @@ bool register_attract_bios(const SymbolLookup &sym, std::string &error)
     if (!error.empty()) return false;
     bind_attract_return(AttractExit::bio_dissolve, at("ATTRACT::NO_MUSIC.after_blow_0_to_1"));
     for (const auto &[name, fn] : hooks)
-        if (!gsp_native_register_entry(named[name], fn, name)) {
+        if (!register_native_entry(named[name], fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

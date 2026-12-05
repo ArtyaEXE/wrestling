@@ -6,6 +6,7 @@
 #include "game/progress_ladder.h"
 #include "game/screen_bars.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -300,7 +301,7 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
     for (const auto &[name, fn] : entries) {
         const uint32_t address = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register_entry(address, fn, name)) {
+        if (!register_native_entry(address, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }
@@ -311,7 +312,7 @@ bool register_ladder(const SymbolLookup &sym, std::string &error)
         {high_wake, palette_wake<true>, "CHECK_BUT_DOWN: wake"}, {low_wake, palette_wake<false>, "CHECK_BUT_UP: wake"}
     };
     for (const auto &[addr, fn, name] : resumes) {
-        if (!gsp_native_register_entry(addr, fn, name)) {
+        if (!register_native_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

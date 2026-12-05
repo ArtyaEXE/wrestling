@@ -1,6 +1,7 @@
 // The translated animation entries can observe FASTANIC scratch registers, field widths and diagnostics.
 #include "game/rope_task.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -124,8 +125,8 @@ bool register_rope_animation(const SymbolLookup &sym,std::string &error)
     bind_legacy_rope_animation(s);
     const auto tick=s("rope_update");
     if (!error.empty()) return false;
-    if (!gsp_native_register(tick,1,[](gsp_t *c){if (update_legacy_rope(c)) c->pc=c->r[A10]; return 1;},"rope_update") ||
-        !gsp_native_register(rope.image,1,[](gsp_t *c){if (set_rope_image(c)) c->pc=c->r[A14]; return 1;},"fastanic")) {
+    if (!register_native(tick,1,[](gsp_t *c){if (update_legacy_rope(c)) c->pc=c->r[A10]; return 1;},"rope_update") ||
+        !register_native(rope.image,1,[](gsp_t *c){if (set_rope_image(c)) c->pc=c->r[A14]; return 1;},"fastanic")) {
         error="cannot register rope animation";
         return false;
     }

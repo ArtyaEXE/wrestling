@@ -67,16 +67,16 @@ int check_ladder()
     auto sym = [&](const char *name) { return m.symbol(name); };
     gsp_native_clear();
     if (!native::register_all(sym, error)) return 2;
-    const int registered = gsp_native_count;
+    const int registered = wwf::game::native_count();
     unsigned cases = 0;
     for (auto entry : {"MOVE_PROGRESS", "PROGRESS::MOVE_PROGRESS.wake", "PROGRESS::STILL_PROGRESS.wake"}) {
         for (uint32_t ticks : {0u, 1u, 16u, 17u, 79u, 80u, 81u, 90u}) {
             for (bool button : {false, true}) {
                 for (unsigned opponents : {1u, 2u, 3u}) {
                     Result orig{}, actual{};
-                    gsp_native_count = 0;
+                    wwf::game::set_native_count(0);
                     const bool ok = tick(m, entry, ticks, button, opponents, orig);
-                    gsp_native_count = registered;
+                    wwf::game::set_native_count(registered);
                     if (!ok || !tick(m, entry, ticks, button, opponents, actual) || !(orig == actual)) {
                         std::fprintf(stderr, "ladder tick mismatch: %s ticks=%u button=%d opponents=%u wake=%08x/%08x\n",
                                      entry, ticks, button, opponents, orig.wake, actual.wake);

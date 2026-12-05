@@ -1,6 +1,7 @@
 // PAL.ASM foreground allocation, reclamation and the boot palette.
 #include "machine/reference_palette.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -104,8 +105,8 @@ bool register_palette_allocation(const SymbolLookup &sym, std::string &error)
     bind_palette_allocation(s);
     const auto load = s("pal_getf"), init = s("pal_init");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(load, [](gsp_t *c) { get_foreground_palette(c); return returns(c); }, "pal_getf") ||
-        !gsp_native_register_entry(init, [](gsp_t *c) { init_palettes(c); return returns(c); }, "pal_init")) {
+    if (!register_native_entry(load, [](gsp_t *c) { get_foreground_palette(c); return returns(c); }, "pal_getf") ||
+        !register_native_entry(init, [](gsp_t *c) { init_palettes(c); return returns(c); }, "pal_init")) {
         error = "cannot register palette allocation";
         return false;
     }

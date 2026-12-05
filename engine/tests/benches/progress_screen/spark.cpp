@@ -16,7 +16,7 @@ int check_spark()
     if (!m.init("../../xlat", error)) return 2;
     auto sym = [&](const char *name) { return m.symbol(name); };
     if (!native::register_all(sym, error)) return 2;
-    const int registered = gsp_native_count;
+    const int registered = wwf::game::native_count();
     const auto table = sym("RANDOM_SPARK_TAB"), slots = sym("PAL_BLOC_START");
     auto &c = m.cpu;
     std::array<bool, 14> seen{};
@@ -35,7 +35,7 @@ int check_spark()
                 wr_long(&c, sym("RAND"), (seed + 1) * 0x9e3779b9u);
                 m.hcount_seed = seed;
                 for (unsigned i = 0; i < 26; ++i) wr_long(&c, slots + i * 64, i < reserved ? slots + i * 64 : 0);
-                gsp_native_count = cpp ? registered : 0;
+                wwf::game::set_native_count(cpp ? registered : 0);
                 if (!gsp_call(&c, sym("CREATE_BITS")) || c.r[SP] != sp) return 1;
                 auto child = rd_long(&c, c.r[A13]);
                 for (unsigned i = 40; i > 0; --i) {

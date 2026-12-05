@@ -60,14 +60,14 @@ int check_door()
     if (!m.init("../../xlat", error)) return 2;
     gsp_native_clear();
     if (!native::register_all([&](const char *n) { return m.symbol(n); }, error)) return 2;
-    const int registered = gsp_native_count;
+    const int registered = wwf::game::native_count();
     unsigned cases = 0;
     for (bool reset : {true, false}) for (unsigned ticks : {1u, 2u, 10u, 20u}) {
         for (int speed : {-20, 0, 10, 20}) {
             std::vector<Tick> orig, cpp;
-            gsp_native_count = 0;
+            wwf::game::set_native_count(0);
             const bool ok = run(m, reset, ticks, speed, orig);
-            gsp_native_count = registered;
+            wwf::game::set_native_count(registered);
             if (!ok || !run(m, reset, ticks, speed, cpp) || orig != cpp) {
                 std::fprintf(stderr, "opening mismatch: reset=%d ticks=%u speed=%d\n", reset, ticks, speed);
                 return 1;

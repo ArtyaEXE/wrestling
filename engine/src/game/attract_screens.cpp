@@ -281,8 +281,8 @@ int after_bio_tips(gsp_t *c)
 }
 bool rotate_board_ports(gsp_t *c)
 {
-    if (c->trace || c->block_profile || gsp_irq_ready(c) || gsp_native_find(a.remap) ||
-        gsp_native_find(a.security_trap) || gsp_native_find(a.set_addresses) ||
+    if (c->trace || c->block_profile || gsp_irq_ready(c) || find_native(a.remap) ||
+        find_native(a.security_trap) || find_native(a.set_addresses) ||
         gsp_trap_target(c, 3) != a.security_trap)
         return call(c, a.remap);
     auto &mode = c->r[A0];
@@ -934,7 +934,7 @@ int finish_hidden_backdrop(gsp_t *c)
 
 int enter_attract_mode(gsp_t *c)
 {
-    const auto *entry = gsp_native_find_entry(c->pc);
+    const auto *entry = find_native_entry(c->pc);
     return entry && entry->fn == attract_start ? attract_start(c) : 1;
 }
 
@@ -1082,7 +1082,7 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
         if (!error.empty()) return false;
         bind_attract_return(exit, address);
         const bool secret_step = exit >= AttractExit::secret_first && exit <= AttractExit::secret_sixth;
-        if (!gsp_native_register_entry(address, hook.fn, secret_step ? "octopus button result" : hook.name)) {
+        if (!register_native_entry(address, hook.fn, secret_step ? "octopus button result" : hook.name)) {
             error = std::string("cannot register ") + hook.name;
             return false;
         }
@@ -1153,7 +1153,7 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
     for (const auto &hook : hooks) named[hook.name] = s(hook.name);
     if (!error.empty()) return false;
     for (const auto &hook : hooks)
-        if (!gsp_native_register_entry(named[hook.name], hook.fn, hook.name)) {
+        if (!register_native_entry(named[hook.name], hook.fn, hook.name)) {
             error = std::string("cannot register ") + hook.name;
             return false;
         }
@@ -1162,7 +1162,7 @@ bool register_attract_screens(const SymbolLookup &sym, std::string &error)
         const auto address = s(target.name);
         if (!error.empty()) return false;
         bind_button_wait_return(static_cast<ScreenWait>(i), address);
-        if (!gsp_native_register_entry(address, target.resume, target.name)) {
+        if (!register_native_entry(address, target.resume, target.name)) {
             error = std::string("cannot register ") + target.name;
             return false;
         }

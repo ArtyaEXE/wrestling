@@ -2,6 +2,7 @@
 #include "game/award_icons.h"
 #include "xlat/eq.h"
 #include <algorithm>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -147,7 +148,7 @@ bool register_award_display_data(const SymbolLookup &sym, std::string &error)
     for (const auto &entry : entries) {
         const auto address = s(entry.name);
         if (!error.empty()) return false;
-        if (!gsp_native_register_entry(address, entry.run, entry.name)) {
+        if (!register_native_entry(address, entry.run, entry.name)) {
             error = std::string("cannot register ") + entry.name;
             return false;
         }

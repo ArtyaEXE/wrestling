@@ -6,6 +6,7 @@
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
 #include <array>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -226,7 +227,7 @@ int start_message(gsp_t *c)
 
 int resume_second_wind(gsp_t *c)
 {
-    if (!gsp_native_find(message.wind_process)) {
+    if (!find_native(message.wind_process)) {
         c->pc = legacy_crowd_return(CrowdExit::second_wind);
         return 1;
     }
@@ -254,7 +255,7 @@ bool register_bonus_message(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[address, entry] : entries)
-        if (!gsp_native_register_entry(address, entry, "bonus message")) { error = "cannot register bonus message"; return false; }
+        if (!register_native_entry(address, entry, "bonus message")) { error = "cannot register bonus message"; return false; }
     return true;
 }
 }

@@ -14,6 +14,7 @@
 #include "game/lifebar.h"
 #include "game/wrestler_hit.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -880,12 +881,12 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
     if (!error.empty()) return false;
     for (const auto &event : events)
         for (auto address : {event.entry, event.start, event.wake})
-            if (!gsp_native_register_entry(address, handle_commentary, event.process)) {
+            if (!register_native_entry(address, handle_commentary, event.process)) {
                 error = "cannot register delayed commentary";
                 return false;
             }
     for (auto addr : {queue.process, queue.voice_wake, queue.effect_wake}) {
-        if (!gsp_native_register_entry(addr, announce, "ANNOUNCE_VOICE")) {
+        if (!register_native_entry(addr, announce, "ANNOUNCE_VOICE")) {
             error = "cannot register announcer process";
             return false;
         }
@@ -915,22 +916,22 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
         {"DCSSOUND::PROC_MATCH_OVER.wake", match_result_voice}
     };
     for (auto [name, fn] : calls)
-        if (!gsp_native_register_entry(s(name), fn, name)) { error = name; return false; }
-    if (!gsp_native_register_entry(conditional, [](gsp_t *c) { return request_if_silent(c) ? returns(c) : 1; }, "ADD_IF_SILENT") ||
-        !gsp_native_register_entry(always, [](gsp_t *c) {
+        if (!register_native_entry(s(name), fn, name)) { error = name; return false; }
+    if (!register_native_entry(conditional, [](gsp_t *c) { return request_if_silent(c) ? returns(c) : 1; }, "ADD_IF_SILENT") ||
+        !register_native_entry(always, [](gsp_t *c) {
             return queue_speech(c) ? returns(c) : 1;
         }, "ADD_TO_QUEUE") ||
-        !gsp_native_register_entry(average_animation, [](gsp_t *c) {
+        !register_native_entry(average_animation, [](gsp_t *c) {
             return announce_animation_move(c) ? returns(c) : 1;
         }, "CALL_ANI_AVERAGE_MOVE") ||
-        !gsp_native_register_entry(intro, announce_lineup, "VINCE_START_GAME") ||
-        !gsp_native_register_entry(add, [](gsp_t *c){ return add_voice(c) ? returns(c) : 1; }, "ADD_VOICE") ||
-        !gsp_native_register_entry(silent, [](gsp_t *c){ return add_voice_if_silent(c) ? returns(c) : 1; }, "IF_SILENT_ADD_VOICE") ||
-        !gsp_native_register_entry(ropes, [](gsp_t *c){ return announce_rope_bounce(c) ? returns(c) : 1; }, "MAYBE_BOUNCE_ROPE") ||
-        !gsp_native_register_entry(crowd.dummy, mark_crowd_clip, "CROWD_DUMMY") ||
-        !gsp_native_register_entry(crowd.wake, end_crowd_clip, "CROWD_DUMMY wake") ||
-        !gsp_native_register_entry(response, [](gsp_t *c) { return play_crowd_response(c) ? returns(c) : 1; }, "DO_CROWD_ANYWAY") ||
-        !gsp_native_register_entry(stop, [](gsp_t *c){ return stop_endless_sound(c) ? returns(c) : 1; }, "FIND_AND_KILL_ENDLESS")) {
+        !register_native_entry(intro, announce_lineup, "VINCE_START_GAME") ||
+        !register_native_entry(add, [](gsp_t *c){ return add_voice(c) ? returns(c) : 1; }, "ADD_VOICE") ||
+        !register_native_entry(silent, [](gsp_t *c){ return add_voice_if_silent(c) ? returns(c) : 1; }, "IF_SILENT_ADD_VOICE") ||
+        !register_native_entry(ropes, [](gsp_t *c){ return announce_rope_bounce(c) ? returns(c) : 1; }, "MAYBE_BOUNCE_ROPE") ||
+        !register_native_entry(crowd.dummy, mark_crowd_clip, "CROWD_DUMMY") ||
+        !register_native_entry(crowd.wake, end_crowd_clip, "CROWD_DUMMY wake") ||
+        !register_native_entry(response, [](gsp_t *c) { return play_crowd_response(c) ? returns(c) : 1; }, "DO_CROWD_ANYWAY") ||
+        !register_native_entry(stop, [](gsp_t *c){ return stop_endless_sound(c) ? returns(c) : 1; }, "FIND_AND_KILL_ENDLESS")) {
         error = "cannot register crowd or endless sound routines";
         return false;
     }

@@ -11,6 +11,7 @@
 #include "xlat/eq.h"
 #include <algorithm>
 #include <array>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -380,7 +381,7 @@ bool register_match_sounds(const Symbols &s)
     bind_animation_sounds(s);
     if (!s.error.empty()) return false;
     for (const auto &action : actions) {
-        if (!gsp_native_register_entry(action.address, [](gsp_t *c) {
+        if (!register_native_entry(action.address, [](gsp_t *c) {
                 const auto play = match_sound_action(c->pc);
                 return play && play(c, c->r[A13]) ? returns(c) : 1;
             }, action.name)) {
@@ -435,7 +436,7 @@ bool register_match_sounds(const Symbols &s)
         {"KILL_ALL_CHANNELS", [](gsp_t *c) { return stop_sound_channels(c) ? returns(c) : 1; }}
     };
     for (auto [name, fn] : entries) {
-        if (!gsp_native_register_entry(s(name), fn, name)) {
+        if (!register_native_entry(s(name), fn, name)) {
             s.error = std::string("cannot register ") + name;
             return false;
         }

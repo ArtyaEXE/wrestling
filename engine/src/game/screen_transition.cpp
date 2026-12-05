@@ -14,6 +14,7 @@
 #include "game/screen_bars.h"
 #include "game/screen_effects.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -318,13 +319,13 @@ bool register_screen_transition(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[addr, fn, name] : processes) {
-        if (!gsp_native_register_entry(addr, fn, name)) {
+        if (!register_native_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }
     }
     for (const auto &[addr, fn, name] : entries) {
-        if (!gsp_native_register_entry(addr, fn, name)) {
+        if (!register_native_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

@@ -814,7 +814,7 @@ bool register_wrestler(const SymbolLookup &sym, std::string &error)
              std::pair{"count_button_presses", +[](gsp_t *c) { count_button_presses(c); return returns(c); }}}) {
         const auto address = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register_entry(address, fn, name)) {
+        if (!register_native_entry(address, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }
@@ -830,7 +830,7 @@ bool register_wrestler(const SymbolLookup &sym, std::string &error)
                                          std::tuple{A.wake_tick, &tick, "wrestler (C++): tick"},
                                          std::tuple{A.keep_onscreen, +[](gsp_t *c) { keep_onscreen(c); return returns(c); }, "keep_onscreen (C++)"},
                                          std::tuple{A.wrestler_veladd, &wrestler_veladd_entry, "wrestler_veladd (C++)"}})
-        if (!gsp_native_register_entry(addr, fn, name)) {
+        if (!register_native_entry(addr, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

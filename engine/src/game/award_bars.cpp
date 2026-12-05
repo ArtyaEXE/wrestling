@@ -8,6 +8,7 @@
 #include "xlat/eq.h"
 #include <algorithm>
 #include <array>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -332,7 +333,7 @@ bool register_award_bars(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[address, entry] : entries) {
-        if (gsp_native_register_entry(address, entry, "award bars")) continue;
+        if (register_native_entry(address, entry, "award bars")) continue;
         error = "cannot register the award bars";
         return false;
     }

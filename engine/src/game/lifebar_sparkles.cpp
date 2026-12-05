@@ -10,6 +10,7 @@
 #include "xlat/eq.h"
 
 #include <utility>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -811,7 +812,7 @@ bool register_lifebar_sparkles(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register_entry(address, fn, "end of round")) {
+        if (!register_native_entry(address, fn, "end of round")) {
             error = "cannot register the end-of-round plates and sparkles";
             return false;
         }

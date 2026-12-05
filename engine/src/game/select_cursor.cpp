@@ -6,6 +6,7 @@
 #include "game/select_navigation.h"
 #include "game/text_render.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -323,7 +324,7 @@ bool register_select_cursor(const SymbolLookup &sym, std::string &error)
         {draw, [](gsp_t *c){ return draw_mugshot(c) ? returns(c) : 1; }}
     };
     for (auto [addr, fn] : display) {
-        if (!gsp_native_register_entry(addr, fn, "select: cursor display")) {
+        if (!register_native_entry(addr, fn, "select: cursor display")) {
             error = "cannot register wrestler select display";
             return false;
         }

@@ -4,6 +4,7 @@
 #include "game/mproc.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 
@@ -589,7 +590,7 @@ bool register_object_lists(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register(address, 1, fn, "display object lists")) { error = "cannot register object lists"; return false; }
+        if (!register_native(address, 1, fn, "display object lists")) { error = "cannot register object lists"; return false; }
     return true;
 }
 } // namespace wwf::game

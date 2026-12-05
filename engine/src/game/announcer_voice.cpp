@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -155,8 +156,8 @@ bool register_announcer_voice(const SymbolLookup &sym, std::string &error)
     bind_announcer_voice(s);
     const auto identify = s("WHO_IS_IT"), play = s("announcer_sound");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(identify, [](gsp_t *c) { announcer_available(c, c->r[A0]); return returns(c); }, "WHO_IS_IT") ||
-        !gsp_native_register_entry(play, [](gsp_t *c) { return play_announcer_voice(c, c->r[A0], nullptr) ? returns(c) : 1; }, "announcer_sound")) {
+    if (!register_native_entry(identify, [](gsp_t *c) { announcer_available(c, c->r[A0]); return returns(c); }, "WHO_IS_IT") ||
+        !register_native_entry(play, [](gsp_t *c) { return play_announcer_voice(c, c->r[A0], nullptr) ? returns(c) : 1; }, "announcer_sound")) {
         error = "cannot register announcer voice routines";
         return false;
     }

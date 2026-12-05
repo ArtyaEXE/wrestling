@@ -7,6 +7,7 @@
 #include "game/held_controls.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 bool register_special_screens(const Symbols &s);
@@ -134,7 +135,7 @@ bool register_attract_scenes(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty() || !register_special_screens(s) || !register_button_wait(s)) return false;
     for (const auto &[addr, fn] : entries)
-        if (!gsp_native_register_entry(addr, fn, "attract screen process")) {
+        if (!register_native_entry(addr, fn, "attract screen process")) {
             error = "cannot register attract screen process";
             return false;
         }

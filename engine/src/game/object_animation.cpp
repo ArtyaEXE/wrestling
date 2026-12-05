@@ -342,7 +342,7 @@ bool register_object_animation(const SymbolLookup &sym, std::string &error)
     for (const auto &[name, fn] : calls) {
         const auto address = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register(address, 1, fn, name)) {
+        if (!register_native(address, 1, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }
@@ -351,7 +351,7 @@ bool register_object_animation(const SymbolLookup &sym, std::string &error)
     for (const auto &[name, fn] : process_entries) {
         const auto address = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register_entry(address, fn, name)) {
+        if (!register_native_entry(address, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

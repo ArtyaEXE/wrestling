@@ -6,6 +6,7 @@
 #include "game/objects.h"
 #include "xlat/eq.h"
 #include <array>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -166,7 +167,7 @@ int finish_score_dissolve(gsp_t *c, AttractExit exit)
 
 bool resume_score_dissolve(gsp_t *c, uint32_t parent)
 {
-    if (!show.entry || !gsp_native_find(show.entry)) return false;
+    if (!show.entry || !find_native(show.entry)) return false;
     for (unsigned i = 0; i < show.pages.size(); ++i) if (show.pages[i].after_reveal == parent) {
         finish_score_dissolve(c, score_dissolve_exit(i));
         return true;
@@ -192,7 +193,7 @@ int finish_score_button_wait(gsp_t *c, ButtonWaitExit exit)
 
 bool resume_score_button_wait(gsp_t *c, uint32_t parent)
 {
-    if (!show.entry || !gsp_native_find(show.entry)) return false;
+    if (!show.entry || !find_native(show.entry)) return false;
     for (unsigned i = 0; i < show.pages.size(); ++i) if (show.pages[i].after_input == parent) {
         finish_score_button_wait(c, score_wait_exit(i));
         return true;
@@ -202,7 +203,7 @@ bool resume_score_button_wait(gsp_t *c, uint32_t parent)
 
 int start_score_attract(gsp_t *c)
 {
-    const auto *entry = gsp_native_find_entry(c->pc);
+    const auto *entry = find_native_entry(c->pc);
     return entry && entry->fn == begin ? begin(c) : 1;
 }
 
@@ -247,10 +248,10 @@ bool register_score_attract(const SymbolLookup &sym, std::string &error)
         {world.stop,stop_rows<Table::world>},{world.pause,poll_pause<Table::world>}
     };
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(show.entry, begin, "show_hstd")) {
+    if (!register_native_entry(show.entry, begin, "show_hstd")) {
         error="cannot register show_hstd"; return false;
     }
-    for (auto [address,fn] : entries) if (!gsp_native_register_entry(address,fn,"attract high-score tables")) {
+    for (auto [address,fn] : entries) if (!register_native_entry(address,fn,"attract high-score tables")) {
         error="cannot register score display";
         return false;
     }

@@ -1,6 +1,7 @@
 // BAKGND.ASM selects the visible modules and inserts their map blocks as the camera scrolls.
 #include "game/background.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -140,9 +141,9 @@ bool register_background_scene(const SymbolLookup &sym,std::string &error)
     bind_background_scene(s);
     const auto main=s("BGND_UD1"), scan=s("bgnd_scanmod"), add=s("bgnd_addmod");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(main,scene_entry<update_main_background>,"BGND_UD1") ||
-        !gsp_native_register_entry(scan,scene_entry<scan_modules>,"bgnd_scanmod") ||
-        !gsp_native_register_entry(add,scene_entry<add_module>,"bgnd_addmod")) {
+    if (!register_native_entry(main,scene_entry<update_main_background>,"BGND_UD1") ||
+        !register_native_entry(scan,scene_entry<scan_modules>,"bgnd_scanmod") ||
+        !register_native_entry(add,scene_entry<add_module>,"bgnd_addmod")) {
         error="cannot register background module scan";
         return false;
     }

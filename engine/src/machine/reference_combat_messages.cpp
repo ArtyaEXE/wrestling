@@ -6,6 +6,7 @@
 #include "game/mproc.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -424,7 +425,7 @@ bool register_combat_messages(const SymbolLookup &sym, std::string &error)
     for (const auto &[name, fn] : entries) {
         const auto address = s(name);
         if (!error.empty()) return false;
-        if (!gsp_native_register_entry(address, fn, name)) {
+        if (!register_native_entry(address, fn, name)) {
             error = std::string("cannot register ") + name;
             return false;
         }

@@ -5,6 +5,7 @@
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include <algorithm>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -176,7 +177,7 @@ bool register_sound_port(const SymbolLookup &sym,std::string &error)
     bind_sound_port(s);
     const auto entry=s("SNDSND");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(entry, [](gsp_t *c) { send_sound_word(c, c->r[A3]); return returns(c); }, "SNDSND")) {
+    if (!register_native_entry(entry, [](gsp_t *c) { send_sound_word(c, c->r[A3]); return returns(c); }, "SNDSND")) {
         error="cannot register sound board output";
         return false;
     }

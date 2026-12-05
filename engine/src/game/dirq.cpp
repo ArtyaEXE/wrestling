@@ -5,6 +5,7 @@
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include <array>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -369,8 +370,8 @@ bool register_frame_interrupt(const SymbolLookup &sym, std::string &error)
     const auto irq = s("DIRQ");
     const auto sample = s("switch_stack");
     if (!error.empty()) return false;
-    if (!gsp_native_register(irq, 1, frame_interrupt, "DIRQ") ||
-        !gsp_native_register(sample, 1, [](gsp_t *c) { sample_switch_stack(c); return returns(c); }, "switch_stack")) {
+    if (!register_native(irq, 1, frame_interrupt, "DIRQ") ||
+        !register_native(sample, 1, [](gsp_t *c) { sample_switch_stack(c); return returns(c); }, "switch_stack")) {
         error = "cannot register the display interrupt";
         return false;
     }

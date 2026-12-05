@@ -5,6 +5,7 @@
 #include "game/fighter_motion.h"
 #include "xlat/eq.h"
 #include <array>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -137,14 +138,14 @@ bool register_charge_moves(const SymbolLookup &sym, std::string &error)
     if (!error.empty()) return false;
     for (unsigned i = 0; i < count; ++i) {
         const auto &entry = entries[i];
-        if (!gsp_native_register_entry(s(entry.name), entry.start, entry.name) ||
-            !gsp_native_register_entry(moves[i].wake, entry.tick, entry.name)) {
+        if (!register_native_entry(s(entry.name), entry.start, entry.name) ||
+            !register_native_entry(moves[i].wake, entry.tick, entry.name)) {
             error = std::string("cannot register charge process ") + entry.name;
             return false;
         }
     }
-    if (!gsp_native_register_entry(cooldown_wake, reset_charge<neckbreaker>, "neckbreaker cooldown") ||
-        !gsp_native_register_entry(direction, [](gsp_t *c) {
+    if (!register_native_entry(cooldown_wake, reset_charge<neckbreaker>, "neckbreaker cooldown") ||
+        !register_native_entry(direction, [](gsp_t *c) {
             moving_away(MoveInputCheck(c), resume_input_window(c).fighter);
             return returns(c);
         }, "ck_ignore_a8")) {

@@ -3,6 +3,7 @@
 #include "game/sound_effects.h"
 #include "game/objects.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -265,7 +266,7 @@ bool register_select_clock(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[address, fn] : entries) {
-        if (!gsp_native_register_entry(address, fn, "select: clock and digits")) {
+        if (!register_native_entry(address, fn, "select: clock and digits")) {
             error = "cannot register selection clock";
             return false;
         }

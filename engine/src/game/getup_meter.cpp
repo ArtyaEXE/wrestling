@@ -7,6 +7,7 @@
 #include "game/objects.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -264,7 +265,7 @@ bool register_recovery_meter(const SymbolLookup &sym, std::string &error)
         {meter.hidden_wake,hidden_tick},{meter.visible_wake,wake_visible}
     };
     if (!error.empty()) return false;
-    for (auto [addr,fn] : entries) if (!gsp_native_register_entry(addr, fn,"getup meter")) {
+    for (auto [addr,fn] : entries) if (!register_native_entry(addr, fn,"getup meter")) {
         error = "cannot register recovery meter";
         return false;
     }

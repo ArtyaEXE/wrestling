@@ -9,6 +9,7 @@
 #include "game/sound_port.h"
 #include "xlat/eq.h"
 #include <algorithm>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -322,21 +323,21 @@ bool register_match_title(const SymbolLookup &sym, std::string &error)
     if (!error.empty()) return false;
     bind_button_wait_return(ButtonWaitExit::round, round_title.wait_return);
     bind_button_wait_return(ButtonWaitExit::match, match.wait_return);
-    if (gsp_native_register_entry(round_title.entry, start_round, "round title") &&
-        gsp_native_register_entry(round_title.enter_wake, [](gsp_t *c) { return advance_round(c, true); }, "round title: enter") &&
-        gsp_native_register_entry(round_title.exit_wake, [](gsp_t *c) { return advance_round(c, false); }, "round title: exit") &&
-        gsp_native_register_entry(sprite, title_sprite_entry, "match title sprite") &&
-        gsp_native_register_entry(blink.entry, [](gsp_t *c) {
+    if (register_native_entry(round_title.entry, start_round, "round title") &&
+        register_native_entry(round_title.enter_wake, [](gsp_t *c) { return advance_round(c, true); }, "round title: enter") &&
+        register_native_entry(round_title.exit_wake, [](gsp_t *c) { return advance_round(c, false); }, "round title: exit") &&
+        register_native_entry(sprite, title_sprite_entry, "match title sprite") &&
+        register_native_entry(blink.entry, [](gsp_t *c) {
             return sleep_task(c, display.sleep, 2, blink.start_wake, current_process_locals(c));
         }, "match caption: blink") &&
-        gsp_native_register_entry(blink.start_wake, start_blink, "match caption: start blinking") &&
-        gsp_native_register_entry(blink.red_wake, [](gsp_t *c) {
+        register_native_entry(blink.start_wake, start_blink, "match caption: start blinking") &&
+        register_native_entry(blink.red_wake, [](gsp_t *c) {
             return blink_caption(c, read_process_task(c).locals, false);
         }, "match caption: white") &&
-        gsp_native_register_entry(blink.white_wake, next_blink, "match caption: next blink") &&
-        gsp_native_register_entry(match.entry, start_match, "match announcement") &&
-        gsp_native_register_entry(match.enter_wake, [](gsp_t *c) { return advance_match(c, true); }, "match announcement: enter") &&
-        gsp_native_register_entry(match.exit_wake, [](gsp_t *c) { return advance_match(c, false); }, "match announcement: exit")) return true;
+        register_native_entry(blink.white_wake, next_blink, "match caption: next blink") &&
+        register_native_entry(match.entry, start_match, "match announcement") &&
+        register_native_entry(match.enter_wake, [](gsp_t *c) { return advance_match(c, true); }, "match announcement: enter") &&
+        register_native_entry(match.exit_wake, [](gsp_t *c) { return advance_match(c, false); }, "match announcement: exit")) return true;
     error = "cannot register the match and round introductions";
     return false;
 }

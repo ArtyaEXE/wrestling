@@ -5,6 +5,7 @@
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include <algorithm>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -282,7 +283,7 @@ bool deliver_dma(gsp_t *c, uint32_t return_pc)
         cursor < machine::kRamBase + DrawCommand::bits || cursor > machine::kRamEnd ||
         (cursor > sp - 64 && cursor - DrawCommand::bits < sp) ||
         gsp_trap_target(c, 1) != dma_irq) return false;
-    const auto *entry = gsp_native_find_entry(dma_irq);
+    const auto *entry = find_native_entry(dma_irq);
     if (!entry || entry->fn != consume_entry) return false;
     const auto status = gsp_get_st(c);
     c->pc = dma_irq;
@@ -667,17 +668,17 @@ bool register_display_dma(const SymbolLookup &sym, std::string &error)
     const auto enqueue = s("QDMAN"), red = s("flash_red"), white = s("flash_white");
     const auto clear = s("clear_objs"), zero = s("ZERO_BITS");
     if (!error.empty()) return false;
-    if (!gsp_native_register(enqueue, 1, [](gsp_t *c) { queue_unscaled_draw(c); return returns(c); }, "QDMAN") ||
-        !gsp_native_register_entry(red, [](gsp_t *c) { flash_wrestling_screen(c, FlashColor::red); return returns(c); }, "flash_red") ||
-        !gsp_native_register_entry(white, [](gsp_t *c) { flash_wrestling_screen(c, FlashColor::white); return returns(c); }, "flash_white") ||
-        !gsp_native_register(clear, 1, [](gsp_t *c) { clear_display_objects(c); return returns(c); }, "clear_objs") ||
-        !gsp_native_register(zero, 1, [](gsp_t *c) { clear_background_bits(c, reset.bits); return returns(c); }, "ZERO_BITS") ||
-        !gsp_native_register(display, 1, [](gsp_t *c) { return draw_display_frame(c) ? returns(c) : 1; }, "DISPLAY") ||
-        !gsp_native_register(motion, 1, [](gsp_t *c) { advance_positions(c); return returns(c); }, "vel_add") ||
-        !gsp_native_register(disable_flip, 1, [](gsp_t *c) { disable_page_flip(c); return returns(c); }, "dpageflip_off") ||
-        !gsp_native_register_entry(dma_irq, consume_entry, "dma_irq") ||
-        !gsp_native_register(objects, 1, [](gsp_t *c) { return queue_display_list(c, false) ? returns(c) : 1; }, "dma_objlst2d") ||
-        !gsp_native_register(background, 1, [](gsp_t *c) { return queue_display_list(c, true) ? returns(c) : 1; }, "dma_background")) {
+    if (!register_native(enqueue, 1, [](gsp_t *c) { queue_unscaled_draw(c); return returns(c); }, "QDMAN") ||
+        !register_native_entry(red, [](gsp_t *c) { flash_wrestling_screen(c, FlashColor::red); return returns(c); }, "flash_red") ||
+        !register_native_entry(white, [](gsp_t *c) { flash_wrestling_screen(c, FlashColor::white); return returns(c); }, "flash_white") ||
+        !register_native(clear, 1, [](gsp_t *c) { clear_display_objects(c); return returns(c); }, "clear_objs") ||
+        !register_native(zero, 1, [](gsp_t *c) { clear_background_bits(c, reset.bits); return returns(c); }, "ZERO_BITS") ||
+        !register_native(display, 1, [](gsp_t *c) { return draw_display_frame(c) ? returns(c) : 1; }, "DISPLAY") ||
+        !register_native(motion, 1, [](gsp_t *c) { advance_positions(c); return returns(c); }, "vel_add") ||
+        !register_native(disable_flip, 1, [](gsp_t *c) { disable_page_flip(c); return returns(c); }, "dpageflip_off") ||
+        !register_native_entry(dma_irq, consume_entry, "dma_irq") ||
+        !register_native(objects, 1, [](gsp_t *c) { return queue_display_list(c, false) ? returns(c) : 1; }, "dma_objlst2d") ||
+        !register_native(background, 1, [](gsp_t *c) { return queue_display_list(c, true) ? returns(c) : 1; }, "dma_background")) {
         error = "cannot register display DMA";
         return false;
     }

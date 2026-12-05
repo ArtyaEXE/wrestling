@@ -15,6 +15,7 @@
 #include "game/screen_wipe.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -183,7 +184,7 @@ int finish_progress_opening(gsp_t *c, uint32_t image_task)
 bool resume_ladder_opening(gsp_t *c, uint32_t parent)
 {
     if (!a.after_open || parent != a.after_open) return false;
-    const auto *entry = gsp_native_find_entry(parent);
+    const auto *entry = find_native_entry(parent);
     if (!entry || entry->fn != opened_page) return false;
     opened_page(c);
     return true;
@@ -245,9 +246,9 @@ bool register_progress_page(const SymbolLookup &sym, std::string &error)
     a.processes = s("process_ptrs");
     a.running = s("running_addr");
     if (!error.empty()) return false;
-    if (!gsp_native_register(s("PUT_UP_PROGRESS"), 1, put_up_progress, "PUT_UP_PROGRESS") ||
-        !gsp_native_register_entry(a.after_wipe, build_page, "PUT_UP_PROGRESS: wiped") ||
-        !gsp_native_register_entry(a.after_open, opened_page, "PUT_UP_PROGRESS: opened")) {
+    if (!register_native(s("PUT_UP_PROGRESS"), 1, put_up_progress, "PUT_UP_PROGRESS") ||
+        !register_native_entry(a.after_wipe, build_page, "PUT_UP_PROGRESS: wiped") ||
+        !register_native_entry(a.after_open, opened_page, "PUT_UP_PROGRESS: opened")) {
         error = "cannot register PUT_UP_PROGRESS";
         return false;
     }

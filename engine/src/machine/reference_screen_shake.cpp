@@ -2,6 +2,7 @@
 #include "game/integer_math.h"
 #include "game/screen_shake.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 using namespace shake_state;
@@ -99,8 +100,8 @@ bool register_screen_shake(const SymbolLookup &sym, std::string &error)
     bind_screen_shake(s);
     const auto entry=s("SHAKER2");
     if (!error.empty()) return false;
-    if (!gsp_native_register_entry(entry,[](gsp_t *c){ return start_screen_shake(c) ? returns(c) : 1; },"SHAKER2") ||
-        !gsp_native_register_entry(shake.child,begin_wave,"shaker") || !gsp_native_register_entry(shake.wake,wake,"shaker: wake")) {
+    if (!register_native_entry(entry,[](gsp_t *c){ return start_screen_shake(c) ? returns(c) : 1; },"SHAKER2") ||
+        !register_native_entry(shake.child,begin_wave,"shaker") || !register_native_entry(shake.wake,wake,"shaker: wake")) {
         error="cannot register screen shake";
         return false;
     }

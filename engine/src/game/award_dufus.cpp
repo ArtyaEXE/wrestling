@@ -14,6 +14,7 @@
 
 #include <string>
 #include <utility>
+#include "game/native_entries.h"
 
 namespace wwf::game {
 bool resume_round_end(gsp_t *c, uint32_t parent);  // lifebar_round_end.cpp
@@ -626,7 +627,7 @@ bool register_award_dufus(const SymbolLookup &sym, std::string &error)
         {a.done_wake, dufus_done},
     };
     for (const auto &[address, fn] : entries)
-        if (!gsp_native_register_entry(address, fn, "dufus messages")) {
+        if (!register_native_entry(address, fn, "dufus messages")) {
             error = "cannot register the bonus icons and dufus messages";
             return false;
         }

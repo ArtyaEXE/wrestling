@@ -690,13 +690,13 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
         if (!native::register_all([mp](const char *name) { return mp->symbol(name); }, error,
                                   cfg.skip_selftest && cfg.free_play)) return false;
     } else {
-        gsp_native_clear();
+        game::clear_natives();
         g_dirqtimer = m.symbol("dirqtimer");
         g_lp2 = impl.idle_lp2;
         g_dirqw = impl.idle_dirqw;
         if (g_dirqtimer && g_lp2 && g_dirqw &&
-            !(gsp_native_register(g_lp2, 1, spin_lp2, "the display interrupt's wait (closed form)") &&
-              gsp_native_register(g_dirqw, 1, spin_dirqw, "the display interrupt's wait (closed form)"))) {
+            !(game::register_native(g_lp2, 1, spin_lp2, "the display interrupt's wait (closed form)") &&
+              game::register_native(g_dirqw, 1, spin_dirqw, "the display interrupt's wait (closed form)"))) {
             error = "cannot register the closed-form waits";
             return false;
         }
@@ -704,8 +704,8 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     if (cfg.natives || (cfg.skip_selftest && cfg.free_play)) {
         const auto start = m.symbol("P_START"), cont = m.symbol("P_CONT");
         if (!start || !cont || !m.symbol("update_credit_msg") ||
-            !gsp_native_register(start, 1, free_player_entry, "free-play start") ||
-            !gsp_native_register(cont, 1, free_player_entry, "free-play continue")) {
+            !game::register_native(start, 1, free_player_entry, "free-play start") ||
+            !game::register_native(cont, 1, free_player_entry, "free-play continue")) {
             error = "cannot bind free-play player entry";
             return false;
         }

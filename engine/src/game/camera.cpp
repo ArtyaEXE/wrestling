@@ -186,7 +186,7 @@ bool register_camera(const SymbolLookup &sym, std::string &error)
          s("wrestler_x"), s("wrestler_y"), s("wrestler_z"), s("WORLDTLX"), s("WORLDTLY")};
     const uint32_t entry = s("scroll_world");
     if (!error.empty()) return false;
-    if (!gsp_native_register(entry, 1, [](gsp_t *c){ scroll_world(c); return returns(c); }, "scroll_world (C++)")) {
+    if (!register_native(entry, 1, [](gsp_t *c){ scroll_world(c); return returns(c); }, "scroll_world (C++)")) {
         error = "cannot register scroll_world";
         return false;
     }

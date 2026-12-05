@@ -2,6 +2,7 @@
 #include "game/mproc.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 namespace {
@@ -155,7 +156,7 @@ bool register_message_motion(const SymbolLookup &sym, std::string &error)
     };
     if (!error.empty()) return false;
     for (const auto &[address, entry] : entries) {
-        if (gsp_native_register_entry(address, entry, "message motion")) continue;
+        if (register_native_entry(address, entry, "message motion")) continue;
         error = "cannot register message motion";
         return false;
     }

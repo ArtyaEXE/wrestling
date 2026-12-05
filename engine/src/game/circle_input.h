@@ -1,5 +1,6 @@
 #pragma once
 #include "game/switch_input.h"
+#include "game/native_entries.h"
 
 namespace wwf::game {
 // The two full-circle gestures have different starting directions and gates.
@@ -36,11 +37,11 @@ struct CircleInput {
         const auto entry = s(seq.entry);
         for (unsigned i = 0; i < 9; ++i) seq.wakes[i] = s(seq.names[i]);
         if (!s.error.empty()) return false;
-        const bool ok = gsp_native_register_entry(entry, start, seq.entry) &&
-                        gsp_native_register_entry(seq.wakes[0], [](gsp_t *c) {
+        const bool ok = register_native_entry(entry, start, seq.entry) &&
+                        register_native_entry(seq.wakes[0], [](gsp_t *c) {
                             return gate(c, resume_input_window(c).fighter);
                         }, seq.entry) &&
-                        (gsp_native_register_entry(seq.wakes[I + 1], read<I>, seq.entry) && ...);
+                        (register_native_entry(seq.wakes[I + 1], read<I>, seq.entry) && ...);
         if (!ok) s.error = std::string("cannot register ") + seq.entry;
         return ok;
     }

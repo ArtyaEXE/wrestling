@@ -1,4 +1,5 @@
 #include "machine/machine.h"
+#include "game/state_access.h"
 #include "xlat/eq.h"
 
 #include <cstdio>
@@ -355,8 +356,6 @@ bool Machine::set_io_map(unsigned mode)
     return true;
 }
 
-Machine *machine_of(gsp_t *c) { return reinterpret_cast<Machine *>(c->hw); }
-
 bool Machine::bind_trap_vectors(std::string &error)
 {
     // Compatibility destinations for the reset, DMA, display and trap entry points.
@@ -552,23 +551,9 @@ void Machine::restore_process_pool()
     }
 }
 
-game::ProcessSlot *Machine::process_slot(uint32_t address)
-{
-    if (!cpu.process_ram_base) return nullptr;
-    const auto offset = address - cpu.process_ram_base;
-    const auto index = ProcessPool::index_at(offset);
-    if (index < ProcessPool::count && offset == ProcessPool::offset_of(index)) return &processes.slots[index];
-    return nullptr;
-}
+game::ProcessSlot *Machine::process_slot(uint32_t address) { return game::process_slot(*this, address); }
 
-uint32_t *Machine::process_link(uint32_t address)
-{
-    if (!cpu.process_ram_base) return nullptr;
-    const auto head = address - kRamBase;
-    if (head < GSP_PROCESS_HEADS_BITS && (head & 31u) == 0) return &processes.heads[head / 32];
-    if (auto *slot = process_slot(address)) return &slot->next;
-    return nullptr;
-}
+uint32_t *Machine::process_link(uint32_t address) { return game::process_link(*this, address); }
 
 bool Machine::bind_object_pool(std::string &error)
 {
@@ -711,11 +696,7 @@ void Machine::restore_roster()
         std::memcpy(roster.data(), ram.data() + (cpu.roster_ram_base - kRamBase) / 8, GSP_ROSTER_BITS / 8);
 }
 
-uint32_t *Machine::roster_slot(uint32_t address)
-{
-    const auto offset = address - cpu.roster_ram_base;
-    return offset < GSP_ROSTER_BITS && (offset & 31) == 0 ? &roster[offset / 32] : nullptr;
-}
+uint32_t *Machine::roster_slot(uint32_t address) { return game::roster_slot(*this, address); }
 
 bool Machine::bind_fighter_motion(std::string &error)
 {
@@ -749,24 +730,9 @@ void Machine::restore_fighter_motion()
     std::memcpy(&camera_positions, ram.data() + (cpu.camera_ram_base - kRamBase) / 8, sizeof camera_positions);
 }
 
-void Machine::restore_fighter_animation_exit(unsigned index)
-{
-    auto &state = fighter_animation_exits[index];
-    state.reset();
-    const auto address = fighter_motions[index].activity.continuation.read();
-    if (!address) return;
-    const auto first = legacy_fighter_animation_exits.begin(), last = legacy_fighter_animation_exits.end();
-    const auto found = std::find(first, last, address);
-    if (found != last) state = static_cast<game::FighterAnimationExit>(found - first);
-}
+void Machine::restore_fighter_animation_exit(unsigned index) { game::restore_fighter_animation_exit(*this, index); }
 
-FighterMotion *Machine::fighter_motion(uint32_t address)
-{
-    const auto offset = address - cpu.process_ram_base - GSP_PROCESS_NORMAL_BITS;
-    if (cpu.camera_ram_base && offset < GSP_PROCESS_SPECIAL_BITS && offset % GSP_PROCESS_SPECIAL_STRIDE == 0)
-        return &fighter_motions[offset / GSP_PROCESS_SPECIAL_STRIDE];
-    return nullptr;
-}
+FighterMotion *Machine::fighter_motion(uint32_t address) { return game::fighter_motion(*this, address); }
 
 void Machine::stop_display_commands()
 {
@@ -808,22 +774,9 @@ void Machine::show_display_page(uint16_t start, bool latch_scanline)
     screen.show(start);
 }
 
-game::SceneObject *Machine::scene_object(uint32_t address)
-{
-    const auto offset = address - cpu.object_ram_base;
-    constexpr auto stride = ObjectPool::slot_bytes * 8;
-    if (cpu.object_ram_base && offset < GSP_OBJECT_POOL_BITS && offset % stride == 0) return &objects.slots[offset / stride];
-    return nullptr;
-}
+game::SceneObject *Machine::scene_object(uint32_t address) { return game::scene_object(*this, address); }
 
-game::ObjectLong *Machine::object_link(uint32_t address)
-{
-    if (!cpu.object_ram_base) return nullptr;
-    const auto head = address - (kRamBase + GSP_PROCESS_HEADS_BITS);
-    if (head < ObjectPool::head_bytes * 8 && (head & 31u) == 0) return &objects.heads[head / 32];
-    if (auto *slot = scene_object(address)) return &slot->next;
-    return nullptr;
-}
+game::ObjectLong *Machine::object_link(uint32_t address) { return game::object_link(*this, address); }
 
 uint16_t Machine::read16(uint32_t a)
 {

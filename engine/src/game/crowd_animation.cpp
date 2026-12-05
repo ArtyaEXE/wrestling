@@ -9,6 +9,7 @@
 #include "xlat/crowd_animation.inc"
 #include "xlat/eq.h"
 #include "game/native_entries.h"
+#include "game/state_access.h"
 
 namespace wwf::game {
 namespace {
@@ -31,7 +32,7 @@ int next_tick(gsp_t *c)
 
 ProcessSlot *crowd_task(gsp_t *c)
 {
-    return gsp_nmodules ? nullptr : machine::machine_of(c)->process_slot(c->r[A13]);
+    return gsp_nmodules ? nullptr : process_slot(c, c->r[A13]);
 }
 
 bool crowd_argument(CrowdExit exit)

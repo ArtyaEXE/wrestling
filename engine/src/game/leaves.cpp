@@ -15,6 +15,7 @@
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include "game/native_entries.h"
+#include "game/state_access.h"
 
 namespace wwf::game {
 
@@ -108,7 +109,7 @@ uint32_t wrestler_process_at(gsp_t *c, uint32_t index)
 uint32_t wrestler_at_slot(gsp_t *c, uint32_t address)
 {
     if (c->roster_ram_base)
-        if (const auto *slot = machine::machine_of(c)->roster_slot(address)) return *slot;
+        if (const auto *slot = roster_slot(c, address)) return *slot;
     return rd_long(c, address);
 }
 
@@ -127,7 +128,7 @@ uint32_t observe_wrestler_at_slot(gsp_t *c, uint32_t address)
 void set_wrestler_at_slot(gsp_t *c, uint32_t address, uint32_t wrestler)
 {
     if (c->roster_ram_base) {
-        if (auto *slot = machine::machine_of(c)->roster_slot(address)) {
+        if (auto *slot = roster_slot(c, address)) {
             *slot = wrestler;
             return;
         }

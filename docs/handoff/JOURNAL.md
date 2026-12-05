@@ -2,6 +2,18 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="state-access-2026-12-06"></a>
+
+## 2026-12-06 — доступ к типизированному состоянию стал игровым; `machine_of` инлайновый
+
+Ветка `drone-ai-entries`, база `5f27516`. `game/state_access.{h,cpp}`: `process_slot`, `process_link`, `scene_object`, `object_link`, `roster_slot`, `fighter_motion` и `restore_fighter_animation_exit` (его зовёт `ram_access.cpp` при записи в поле продолжения анимации) переехали из `Machine` в игру; методы `Machine` остались тонкими переадресациями для стендов и машинных адаптеров (`player_climb.cpp`). `machine_of` стал inline в `machine.h` — игровой код больше не тянет этот символ из `machine.cpp` (154 объекта). Игровые файлы (`mproc`, `crowd_animation`, `message_motion`, `objects`, `leaves`, `fighter_motion`, `ram_access`) зовут игровые функции через адаптеры с `gsp_t`.
+
+Замер ссылок на `machine.cpp` из слинкованных объектов: **49 → 42**. Игровой остаток: `display.cpp` (`prepare_display_window`, `reset_display_output`, `submit_draw`), `mproc.cpp` (`project_presentation_taunt_word`), `display`/`core_machine` (`symbol`); плюс `player_climb.cpp` (`fighter_motion`, машинный адаптер).
+
+Проверки: `check_ram_access` — 5 600 чтений, 11 200 записей, 3 заливки; `fastcheck --game --from 2400` — 41 из 41 (304 с); полный CTest — 214 из 214 (262 с).
+
+Дальше: игровые `prepare_display_window`/`reset_display_output`/`submit_draw` и `project_presentation_taunt_word` — последние обращения игровых файлов к методам `machine.cpp`; затем фронтенд.
+
 <a id="adapter-memory-2026-12-06"></a>
 
 ## 2026-12-06 — игровые адаптеры тоже читают память через игровой API; замер автономного игрока обновлён

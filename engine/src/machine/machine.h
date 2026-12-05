@@ -377,7 +377,7 @@ private:
     std::array<uint32_t, 32> trap_targets_{};
 };
 
-Machine *machine_of(gsp_t *c);
+inline Machine *machine_of(gsp_t *c) { return reinterpret_cast<Machine *>(c->hw); }
 
 // Outside work RAM: the program ROM, CMOS, VRAM, the image ROM and the board's registers. The
 // reference's gsp_read/gsp_write reach these here; the game has its own copy in game/io_access.cpp.

@@ -2,6 +2,18 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="wwf-game-baseline-2026-12-05"></a>
+
+## 2026-12-05 — базовая сборка wwf_game на aeafad1 перед таблицей входов
+
+База `aeafad1` (= `91d947a`, дерево пакета после слияния). Игровой EXE собран отдельно от набора тестов: `cmake --build build/engine --target wwf_game` — `build/engine/wwf_game.exe`, 2 408 960 байт. Это точка сравнения для замены `gsp_native_*` таблицей входов.
+
+**Игрок работает без CPU.** Прогон `wwf_game --headless 2000` с входом quick_start (start, три удара, monkey 17 с 1400 кадра) завершился с кодом 0: ветвей 614 из 1729, `instructions run natively 0 of 220000000`, и все четыре счётчика равны нулю — frame dispatches 0, synchronous dispatches 0, synchronous calls 0, traps 0.
+
+**Срез линковки** (`python tools/player_linkage.py build/engine --require-no-machine`): 4 объекта ядра CPU (`core_machine`, `cpu`, `machine`, `no_translated_modules`), 2 объекта нативного слоя (`native`, `waits`), 18 машинных адаптеров игрока в `src/machine` (это не ядро CPU). Машинных символов 26 и 3 встроенные копии — всего 29. Скомпилированных игровых исходников 144; файлов на зависимость: `gsp_read` 138, `gsp_write` 136, `gsp_native_register_entry` 93, `gsp_native_register` 30, `gsp_nmodules` 18, `gsp_call` 13, `gsp_native_find_entry` 10, `gsp_native_find` 9, `gsp_unimplemented` 5, `gsp_trap_target` 4, `gsp_trap` 2, `gsp_run_until` 2, `gsp_service_interrupt` 1, `gsp_fill` 1; вне `gsp_*` — `process_wake` 63, `register_file` 96, `stack` 85. Отчёт: `build/engine/machine-dependencies.tsv`. `--require-no-cpu` красный: слинкованы 15 функций CPU; `--require-no-machine` красный по 4+2 объектам и 29 символам — так и должно быть до конца вехи.
+
+**Как сравнивать после таблицы входов.** Пересобрать `wwf_game`, повторить прогон игрока с теми же входами (нулевые счётчики CPU) и `player_linkage.py`: число объектов ядра и нативного слоя и держатели символов должны упасть, а счётчики остаться нулевыми.
+
 <a id="includes-deps-2026-12-05"></a>
 
 ## 2026-12-05 — учёт заголовков в Ninja: префикс /showIncludes приведён к байтам MSVC; 214 из 214
@@ -24,7 +36,7 @@
 
 **Что сделано.** `gsp_ram` из `machine/cpu` заменён на `game_ram_bytes` с C-связыванием. Объявление — `engine/src/game/game_ram.h` и (как часть контракта быстрого пути) `machine/cpu/gsp.h`; определение — `engine/src/game/game_ram.cpp` (в библиотеке `wwf_runtime`, поэтому оно есть и в `wwf_game`); машина выставляет указатель в `Machine::init`. Переименование механическое: 274 вхождения в 168 файлах (движок, стенды, сгенерированный код — через `gsp.h`). Заголовок `gsp.h` остался самодостаточным (не включает заголовок игры), поэтому цели вроде `bench_errorlog`/`bench_fighter_animation_standalone`, которые компилируют сгенерированный C с одним `-I src/machine`, собираются как раньше.
 
-**Результаты.** `player_linkage.py --require-no-machine`: машинных символов 29 вместо 30 (`gsp_ram` ушёл), `game_ram_bytes` — символ игры; по-прежнему 4 объекта ядра, 2 объекта нативного слоя и 29 символов, то есть цель красная до конца вехи, как и ожидалось. `fastcheck --game --from 2400` — 41 из 41 (маршруты `final8`, `taker_coffin`, `attract_long` проходят). Стенды: `check_walk` 594 случая, `check_drone` 906 тиков на двух глубинах и 5 344 случая движения, `check_wrestler`, `check_roster_no_modules` — 24 матча. Полный CTest — 213 из 213.
+**Результаты.** `player_linkage.py --require-no-machine`: машинных символов 29 вместо 30 (`gsp_ram` ушёл), `game_ram_bytes` — символ игры; по-прежнему 4 объекта ядра, 2 объекта нативного слоя и 29 символов, то есть цель красная до конца вехи, как и ожидалось. `fastcheck --game --from 2400` — 41 из 41 (маршруты `final8`, `taker_coffin`, `attract_long` проходят). Стенды: `check_walk` 594 случая, `check_drone` 906 тиков на двух глубинах и 5 344 случая движения, `check_wrestler`, `check_roster_no_modules` — 24 матча. Полный CTest — 213 из 213 (214-я проверка тогда не выбиралась фильтром; исправлено в записи об учёте заголовков).
 
 **Замечание по сборке.** Правка `gsp.h` не тянет пересборку стендов (ninja не видит зависимость от заголовка), поэтому перед прогоном стендов обновлялось время изменения и `engine/src`, и `engine/tests`.
 

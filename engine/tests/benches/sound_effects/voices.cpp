@@ -10,6 +10,7 @@ int check_voices()
     machine::Machine reference, native;
     std::string error;
     if (!reference.init("../../xlat", error) || !native.init("../../xlat", error)) return 2;
+    if (!native.bind_sound_channel_state(error)) return 2;
     if (!sound_bench::compare_match_sound_tables(reference)) return 1;
     if (!sound_bench::erase_match_sound_tables(native)) return 2;
     const auto table = native.symbol("WHICH_CHANNEL");
@@ -37,6 +38,7 @@ int check_voices()
                 wr_long(&c, c.r[A13] + eq::plyr::WHOIHIT, target);
                 sound_bench::prepare(*m);
                 wr_long(&c, sym("RAND"), (fighter + 1) * 0x23456789u);
+                wr_long(&c, sym("chan3scp"), 0x9bcd4321u);
                 wr_word(&c, sym("ENDLESS_SOUND"), channel);
                 output[m == &native].attach(*m);
                 if (m == &native && (!register_sound_effects(sym, error) || !register_announcer_queue(sym, error))) return 2;

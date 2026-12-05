@@ -24,6 +24,7 @@ int check_voice()
     machine::Machine a, b;
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    if (!b.bind_sound_channel_state(error)) return 2;
     if (!sound_bench::erase_sound_catalog(b)) return 2;
     const auto table = a.symbol("triple_sndtab"), count = (a.symbol("triple_end") - table) / 32;
     unsigned cases = 0, writes = 0, stack_checks = 0;

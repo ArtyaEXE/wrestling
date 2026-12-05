@@ -81,10 +81,9 @@ bool replace_voice(gsp_t *c, uint32_t clip, Speaker speaker, uint32_t &queue_tic
         return true;
     }
     native::hit(cut);
-    const auto &target = voices.tracks[track - 1];
     const auto command = first_channel + track - 1;
-    gsp_st(c, target.priority, 0, priority);
-    gsp_st(c, target.duration, 0, duration);
+    voices.tracks.write(c, track - 1, ChannelField::priority, c->fs[0], priority);
+    voices.tracks.write(c, track - 1, ChannelField::duration, c->fs[0], duration);
     gsp_st(c, speaker.duration, 0, duration);
     queue_ticks = duration;
     r[A0] = queue_ticks;

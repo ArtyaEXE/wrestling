@@ -1,11 +1,28 @@
 // DCSSOUND.ASM sends a sound call as two bytes, waiting for the board after each byte.
 #include "game/sound_port.h"
+#include "game/sound_channels.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include <algorithm>
 
 namespace wwf::game {
 namespace {
+uint32_t channel_address(const SoundChannel &channel, ChannelField field)
+{
+    switch (field) {
+    case ChannelField::priority: return channel.priority;
+    case ChannelField::duration: return channel.duration;
+    case ChannelField::script: return channel.script;
+    case ChannelField::sound: return channel.sound;
+    }
+    return 0;
+}
+
+bool use_channel_state(const gsp_t *c, ChannelField field, unsigned width)
+{
+    return c->sound_channel_base && width == (field == ChannelField::script ? 32u : 16u);
+}
+
 struct { uint32_t muted, output, status, reset, first_channel, channels_end; } port;
 native::Probe suppressed("SNDSND: sounds off"), negative("SNDSND: negative call"),
               busy("poll_sirq: board busy"), timeout("poll_sirq: timeout"),
@@ -24,6 +41,18 @@ bool send_direct(gsp_t *c, uint32_t command)
     set_result_flags(c, 0xffffff80u);
     return true;
 }
+}
+
+uint32_t SoundChannels::read(gsp_t *c, size_t index, ChannelField field, unsigned width) const
+{
+    if (use_channel_state(c, field, width)) return machine::machine_of(c)->sound_channels.read(index, field);
+    return gsp_rd(c, channel_address((*this)[index], field), width);
+}
+
+void SoundChannels::write(gsp_t *c, size_t index, ChannelField field, unsigned width, uint32_t value) const
+{
+    if (use_channel_state(c, field, width)) machine::machine_of(c)->sound_channels.write(index, field, value);
+    else gsp_wr(c, channel_address((*this)[index], field), width, value);
 }
 
 void reset_sound_output(gsp_t *c)
@@ -114,12 +143,14 @@ bool silence_demo_sound(gsp_t *c)
     const auto a0 = c->r[A0], a1 = c->r[A1];
     c->r[SP] -= 2 * 32;
     if (!call_sound_word(c, 0)) return false;
-    for (uint32_t slot = port.first_channel; slot < port.channels_end; slot += 16)
+    if (c->sound_channel_base) machine::machine_of(c)->sound_channels.clear_for_attract();
+    else for (uint32_t slot = port.first_channel; slot < port.channels_end; slot += 16)
         wr_word(c, slot, 0);
     gsp_sub(c, port.channels_end, port.channels_end, 0); // Final CMPI in clear_sound_ram.
     c->r[SP] += 2 * 32;
     c->r[A1] = a1;
     c->r[A0] = a0;
+    set_result_flags(c, a0);
     return true;
 }
 

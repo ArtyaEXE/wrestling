@@ -126,6 +126,8 @@ int check_bell(machine::Machine &ref, machine::Machine &port)
         for (auto *m : {&ref, &port}) {
             gsp_native_clear();
             m->ram = initial;
+            if (m->cpu.sound_channel_base)
+                m->sound_channels.restore(initial.data() + (m->cpu.sound_channel_base - machine::kRamBase) / 8);
             gsp_ram = m->ram.data();
             auto &c = m->cpu;
             const auto sym = [&](const char *name) { return m->symbol(name); };
@@ -203,6 +205,7 @@ int check_allocation()
     machine::Machine a, b;
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    if (!b.bind_sound_channel_state(error)) return 2;
     if (const int result = check_move_sound_data(a, b)) return result;
     if (const int result = check_sound_catalog(a, b)) return result;
     const auto table = a.symbol("triple_sndtab"), limit = (a.symbol("triple_end") - table) / 32;

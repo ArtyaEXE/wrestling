@@ -13,6 +13,7 @@
 
 #include "cpu/gsp.h"
 #include "game/process_frame.h"
+#include "audio/channels.h"
 #include "audio/event.h"
 #include "audio/sound_port.h"
 
@@ -52,6 +53,7 @@ struct Machine {
     uint8_t pic_serial[16] = {}, pic_out = 0;
     // the sound board's side of the port: its reset line, its boot report and its answers
     audio::SoundPort sound;
+    audio::Channels sound_channels;
 
     // the inputs as the board wires them (active high here; the registers read them inverted)
     uint8_t player[4] = {};
@@ -94,6 +96,27 @@ struct Machine {
     // ROM image and symbols from prog_dir (rom.bin, symbols.txt: the translator's output). False + error.
     bool init(const std::string &prog_dir, std::string &error);
     uint32_t symbol(const std::string &name) const;
+    bool bind_sound_channel_state(std::string &error);
+    // Write historical RAM bytes in the same eight-byte groups as the original span.
+    template<class Write> void visit_sound_ram(size_t first, size_t last, Write write) const
+    {
+        const size_t start = (cpu.sound_channel_base - kRamBase) / 8;
+        const size_t end = start + audio::Channels::bytes;
+        if (!cpu.sound_channel_base || last <= start || first >= end) {
+            if (last > first) write(ram.data() + first, last - first);
+            return;
+        }
+        const size_t lo = std::max(first, start), hi = std::min(last, end);
+        const size_t group_first = first + ((lo - first) & ~size_t{7});
+        const size_t group_last = std::min(last, first + ((hi - first + 7) & ~size_t{7}));
+        std::array<uint8_t, audio::Channels::bytes + 14> group;
+        std::memcpy(group.data(), ram.data() + group_first, group_last - group_first);
+        const auto image = sound_channels.image();
+        std::memcpy(group.data() + (lo - group_first), image.data() + (lo - start), hi - lo);
+        if (first < group_first) write(ram.data() + first, group_first - first);
+        write(group.data(), group_last - group_first);
+        if (group_last < last) write(ram.data() + group_last, last - group_last);
+    }
     // Keep the historical RAM image for snapshots and full-state hashes. Eight-byte
     // boundaries also preserve the hash's word grouping without copying the RAM.
     template<class Write> void visit_snapshot_ram(Write write) const
@@ -114,17 +137,17 @@ struct Machine {
         for (unsigned i = 0; i < count;) {
             const size_t base = returns[i].offset & ~size_t(7);
             uint8_t word[8];
-            std::memcpy(word, ram.data() + base, sizeof word);
+            visit_sound_ram(base, base + sizeof word, [&](const void *bytes, size_t n) { std::memcpy(word, bytes, n); });
             do {
                 const Word entry = returns[i++];
                 for (unsigned byte = 0; byte < 4; ++byte)
                     word[entry.offset - base + byte] = static_cast<uint8_t>(entry.value >> (8 * byte));
             } while (i < count && returns[i].offset < base + sizeof word);
-            if (base > copied) write(ram.data() + copied, base - copied);
+            visit_sound_ram(copied, base, write);
             write(word, sizeof word);
             copied = base + sizeof word;
         }
-        write(ram.data() + copied, ram.size() - copied);
+        visit_sound_ram(copied, ram.size(), write);
     }
     // `extra`: the caller's own state, after the machine's
     bool save_state(const std::string &path, const std::string &extra = {}) const;

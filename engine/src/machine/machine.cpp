@@ -35,6 +35,20 @@ void put_bits(uint8_t *mem, uint32_t bitoff, int bits, uint32_t value)
     for (int i = 0; i < nbytes; i++) p[i] = static_cast<uint8_t>(v >> (8 * i));
 }
 
+static_assert(audio::Channels::bytes * 8 == GSP_SOUND_CHANNEL_BITS);
+constexpr size_t sound_padding = 4;  // a legacy field can straddle either edge
+using SoundWindow = std::array<uint8_t, audio::Channels::bytes + 2 * sound_padding>;
+
+SoundWindow sound_window(const Machine &m, size_t start)
+{
+    SoundWindow window;
+    const auto bytes = m.sound_channels.image();
+    std::copy_n(m.ram.data() + start - sound_padding, sound_padding, window.begin());
+    std::copy(bytes.begin(), bytes.end(), window.begin() + sound_padding);
+    std::copy_n(m.ram.data() + start + bytes.size(), sound_padding, window.end() - sound_padding);
+    return window;
+}
+
 // The I/O addresses by VMUX mode (orig SYS.EQU, WWFSEC.EQU): coins, switches, switches 2, watchdog, dip switches,
 // sound status, coin counters (and the sound board's reset).
 struct IoMap {
@@ -159,6 +173,8 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
         }
     }
     ram.assign(kRamBytes, 0);
+    cpu.sound_channel_base = 0;
+    sound_channels = {};
     cmos.assign(kCmosBytes + 16, 0);
     fb.assign(static_cast<size_t>(kBitmapW) * kBitmapH, 0);
     colram.assign(kColors, 0);
@@ -180,7 +196,7 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
         cpu.trace_user = this;
     }
     trap_targets_ = {};
-    if (!gsp_nmodules && !bind_trap_vectors(error)) return false;
+    if (!gsp_nmodules && (!bind_trap_vectors(error) || !bind_sound_channel_state(error))) return false;
     gsp_reset(&cpu);
     return true;
 }
@@ -189,6 +205,34 @@ uint32_t Machine::symbol(const std::string &name) const
 {
     auto it = symbols.find(name);
     return it == symbols.end() ? 0 : it->second;
+}
+
+bool Machine::bind_sound_channel_state(std::string &error)
+{
+    if (cpu.sound_channel_base) return true;
+    const auto base = symbol("chan1ram");
+    if (base < kRamBase + sound_padding * 8 || base > kRamEnd - (audio::Channels::bytes + sound_padding) * 8 ||
+        (base & 15u)) {
+        error = "invalid sound channel RAM bounds";
+        return false;
+    }
+    using audio::ChannelField;
+    constexpr std::array fields = {
+        std::pair{"pri", ChannelField::priority}, std::pair{"dur", ChannelField::duration},
+        std::pair{"scp", ChannelField::script}, std::pair{"snd", ChannelField::sound}
+    };
+    for (size_t i = 0; i < audio::Channels::count; ++i) {
+        const auto name = "chan" + std::to_string(i + 1);
+        for (const auto &[suffix, field] : fields) {
+            const auto expected = base + (i * audio::Channels::stride + audio::Channels::offset(field)) * 8;
+            if (symbol(name + suffix) == expected) continue;
+            error = "invalid sound channel RAM layout: " + name + suffix;
+            return false;
+        }
+    }
+    cpu.sound_channel_base = base;
+    sound_channels.restore(ram.data() + (base - kRamBase) / 8);
+    return true;
 }
 
 uint16_t Machine::read16(uint32_t a)
@@ -445,6 +489,7 @@ bool Machine::load_state(const std::string &path, std::string *extra)
         for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) extra->append(buf, n);
     }
     std::fclose(f);
+    if (ok && cpu.sound_channel_base) sound_channels.restore(ram.data() + (cpu.sound_channel_base - kRamBase) / 8);
     return ok;
 }
 
@@ -463,7 +508,14 @@ uint32_t gsp_trap_target(gsp_t *c, int number)
 uint32_t gsp_read(gsp_t *c, uint32_t addr, int bits)
 {
     Machine &m = *machine_of(c);
-    if (addr >= kRamBase && addr < kRamEnd) return get_bits(m.ram.data(), addr - kRamBase, bits);
+    if (addr >= kRamBase && addr < kRamEnd) {
+        if (gsp_overlaps_sound_channels(c, addr, bits)) {
+            const auto start = (c->sound_channel_base - kRamBase) / 8;
+            const auto window = sound_window(m, start);
+            return get_bits(window.data(), addr + sound_padding * 8 - c->sound_channel_base, bits);
+        }
+        return get_bits(m.ram.data(), addr - kRamBase, bits);
+    }
     if (addr >= kRomBase) return get_bits(m.rom.data(), addr - kRomBase, bits);
     if (addr >= kCmosBase && addr < kCmosEnd) return get_bits(m.cmos.data(), addr - kCmosBase, bits);
     if (addr < kVramEnd) {
@@ -500,6 +552,15 @@ void gsp_write(gsp_t *c, uint32_t addr, int bits, uint32_t value)
 {
     Machine &m = *machine_of(c);
     if (addr >= kRamBase && addr < kRamEnd) {
+        if (gsp_overlaps_sound_channels(c, addr, bits)) {
+            const auto start = (c->sound_channel_base - kRamBase) / 8;
+            auto window = sound_window(m, start);
+            put_bits(window.data(), addr + sound_padding * 8 - c->sound_channel_base, bits, value);
+            m.sound_channels.restore(window.data() + sound_padding);
+            std::copy_n(window.begin(), sound_padding, m.ram.data() + start - sound_padding);
+            std::copy_n(window.end() - sound_padding, sound_padding, m.ram.data() + start + wwf::audio::Channels::bytes);
+            return;
+        }
         put_bits(m.ram.data(), addr - kRamBase, bits, value);
         return;
     }

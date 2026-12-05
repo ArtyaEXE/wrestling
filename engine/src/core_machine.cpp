@@ -582,6 +582,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     Impl &impl = *impl_;
     machine::Machine &m = impl.m;
     if (!m.init(cfg.prog_dir, error)) return false;
+    if (cfg.natives && !m.bind_sound_channel_state(error)) return false;
     if (!impl.images.load(cfg.gen_dir, cfg.img_dir, error)) return false;
     impl.ready = true;
     impl.cmos_path = cfg.cmos_path;
@@ -921,11 +922,12 @@ uint64_t Core::game_hash() const
     const machine::Machine &m = impl_->m;
     uint64_t h = 0xCBF29CE484222325ull;
     size_t at = 0;
+    const auto mix_ram = [&](const void *bytes, size_t n) { h = mix(h, bytes, n); };
     for (const auto &[lo, hi] : impl_->game_skip) {
-        if (lo > at) h = mix(h, m.ram.data() + at, lo - at);
+        if (lo > at) m.visit_sound_ram(at, lo, mix_ram);
         at = hi;
     }
-    if (at < m.ram.size()) h = mix(h, m.ram.data() + at, m.ram.size() - at);
+    if (at < m.ram.size()) m.visit_sound_ram(at, m.ram.size(), mix_ram);
     return h ^ (visible_hash() * 0x9E3779B97F4A7C15ull);
 }
 

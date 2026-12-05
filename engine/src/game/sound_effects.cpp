@@ -42,11 +42,16 @@ native::Probe p_snd_default("moves (C++): WRSND: the default sound"), p_snd_none
 native::Probe selected[] = {native::Probe("triple_sound: channel 1"), native::Probe("triple_sound: channel 2"),
                             native::Probe("triple_sound: channel 3"), native::Probe("triple_sound: channel 4")};
 
+uint32_t sound_field(gsp_t *c, uint32_t value);
+
 unsigned choose_track(gsp_t *c, uint32_t requested_priority)
 {
     auto &r = c->r;
+    const auto priority_at = [&](unsigned index) {
+        return sound_field(c, effects.tracks.read(c, index, ChannelField::priority, c->fs[0]));
+    };
     for (unsigned i = 0; i < effects.tracks.size(); ++i) {
-        const auto priority = rd_word(c, effects.tracks[i].priority);
+        const auto priority = priority_at(i);
         r[A0] = priority;
         if (!priority) {
             native::hit(free_track);
@@ -54,9 +59,9 @@ unsigned choose_track(gsp_t *c, uint32_t requested_priority)
         }
     }
     unsigned lowest = 0;
-    auto lowest_priority = rd_word(c, effects.tracks[0].priority);
+    auto lowest_priority = priority_at(0);
     for (unsigned i = 1; i < effects.tracks.size(); ++i) {
-        const auto priority = rd_word(c, effects.tracks[i].priority);
+        const auto priority = priority_at(i);
         r[A14] = priority;
         if (static_cast<int32_t>(priority) < static_cast<int32_t>(lowest_priority)) {
             lowest = i;
@@ -103,11 +108,10 @@ bool allocate_effect(gsp_t *c, uint32_t request, EffectAllocation &allocation)
     if (index == effects.tracks.size()) { allocation.accepted = false; return true; }
 
     native::hit(selected[index]);
-    const auto &track = effects.tracks[index];
-    gsp_st(c, track.priority, 0, priority);
-    gsp_st(c, track.duration, 0, duration);
+    effects.tracks.write(c, index, ChannelField::priority, c->fs[0], priority);
+    effects.tracks.write(c, index, ChannelField::duration, c->fs[0], duration);
     const auto command = index ? gsp_add(c, first_channel, index, 0) : first_channel;
-    gsp_st(c, track.sound, 0, command);
+    effects.tracks.write(c, index, ChannelField::sound, c->fs[0], command);
     const auto channel = index + 1;
     r[A2] = channel << 16;
     set_result_flags(c, r[A2]);
@@ -140,14 +144,13 @@ template<bool Last> int repeat_bell(gsp_t *c)
     c->r[A0] = bell_sound;
     c->r[A1] = channel;
     if (channel >= 1 && channel <= effects.tracks.size()) {
-        const auto &track = effects.tracks[channel - 1];
         const auto [settings, first_channel] = read_sound_command(c, bell_sound);
         const auto duration = settings & 0xffu;
         const auto priority = static_cast<uint32_t>(static_cast<int32_t>(settings) >> 8);
         const auto command = first_channel + channel - 1;
-        gsp_st(c, track.duration, 0, duration);
-        gsp_st(c, track.priority, 0, priority);
-        gsp_st(c, track.sound, 0, command);
+        effects.tracks.write(c, channel - 1, ChannelField::duration, c->fs[0], duration);
+        effects.tracks.write(c, channel - 1, ChannelField::priority, c->fs[0], priority);
+        effects.tracks.write(c, channel - 1, ChannelField::sound, c->fs[0], command);
 
         // Project the old channel_sound depth and the register values visible to the board.
         auto &r = c->r;
@@ -411,11 +414,10 @@ bool stop_sound_channels(gsp_t *c)
 {
     c->r[A0] = 0;
     c->z = 1;
-    unsigned channel = 1;
-    for (const auto &track : effects.tracks) {
-        wr_word(c, track.duration, 0);
-        wr_word(c, track.priority, 0);
-        if (!call_sound_word(c, stop_channel_command(channel++))) return false;
+    for (unsigned index = 0; index < effects.tracks.size(); ++index) {
+        effects.tracks.write(c, index, ChannelField::duration, 16, 0);
+        effects.tracks.write(c, index, ChannelField::priority, 16, 0);
+        if (!call_sound_word(c, stop_channel_command(index + 1))) return false;
     }
     return true;
 }

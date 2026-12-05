@@ -138,6 +138,21 @@ EndlessStop endless_stop(gsp_t *c, uint32_t channel, uint32_t row)
     return {rd_long(c, row), rd_long(c, row + 32), rd_word(c, row + 64)};
 }
 
+void clear_endless_track(gsp_t *c, uint32_t channel, const EndlessStop &target)
+{
+    if (c->sound_channel_base && channel <= endless.channels.size()) {
+        // The original long writes clear priority, duration, and the low half of the tune cursor.
+        const auto index = channel - 1;
+        const auto script = endless.channels.read(c, index, ChannelField::script, 32);
+        endless.channels.write(c, index, ChannelField::priority, 16, 0);
+        endless.channels.write(c, index, ChannelField::duration, 16, 0);
+        endless.channels.write(c, index, ChannelField::script, 32, script & 0xffff0000u);
+    } else {
+        wr_long(c, target.priority, 0);
+        wr_long(c, target.duration, 0);
+    }
+}
+
 bool clear_endless_channel(gsp_t *c, bool direct)
 {
     const auto channel = observed(c, rd_word(c, endless.number));
@@ -147,9 +162,8 @@ bool clear_endless_channel(gsp_t *c, bool direct)
         const auto row = gsp_add(c, endless.legacy_table, (channel - 1) * 128, 0);
         const auto target = endless_stop(c, channel, row);
         c->r[A1] = 0;
-        wr_long(c, target.priority, 0);
         c->r[A0] = target.duration;
-        wr_long(c, target.duration, 0);
+        clear_endless_track(c, channel, target);
         c->r[A14] = row + 64;
         const auto command = observed(c, target.command);
         if (!(direct ? send_sound_word(c, command) : call_sound_word(c, command))) return false;
@@ -202,8 +216,7 @@ bool stop_move_sound(gsp_t *c)
     }
     native::hit(stopped);
     const auto target = endless_stop(c, active_channel, endless.legacy_table + (active_channel - 1) * 128);
-    wr_long(c, target.priority, 0);
-    wr_long(c, target.duration, 0);
+    clear_endless_track(c, active_channel, target);
     const auto saved_a3 = c->r[A3];
     if (!send_sound_word(c, target.command)) return false;
     c->r[A3] = saved_a3;

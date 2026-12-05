@@ -1,6 +1,7 @@
 #include "../machine_compare.h"
 #include "../sound_writes.h"
 #include "game/sound_tick.h"
+#include "game/sound_port.h"
 #include "xlat/eq.h"
 #include <array>
 #include <vector>
@@ -20,6 +21,55 @@ void observe(void *user, int byte)
 const char *const priorities[] = {"chan1pri", "chan2pri", "chan3pri", "chan4pri"};
 const char *const durations[] = {"chan1dur", "chan2dur", "chan3dur", "chan4dur"};
 const char *const scripts[] = {"chan1scp", "chan2scp", "chan3scp", "chan4scp"};
+
+int check_channel_state(machine::Machine &reference, machine::Machine &candidate)
+{
+    const auto base = reference.symbol("chan1ram");
+    const auto start = (base - machine::kRamBase) / 8;
+    constexpr auto bytes = audio::Channels::bytes;
+    const auto end = base + bytes * 8;
+    std::fill_n(candidate.ram.begin() + start, bytes, uint8_t{0x5a});
+    unsigned fields = 0;
+    for (uint32_t addr = base - 31; addr < end + 8; ++addr) {
+        for (int width : {1, 7, 8, 11, 15, 16, 19, 24, 31, 32}) {
+            const auto value = addr * 0x527da4f3u ^ unsigned(width);
+            gsp_ram = reference.ram.data();
+            gsp_wr(&reference.cpu, addr, width, value);
+            const auto expected = gsp_rd(&reference.cpu, addr, width);
+            gsp_ram = candidate.ram.data();
+            gsp_wr(&candidate.cpu, addr, width, value);
+            if (expected != gsp_rd(&candidate.cpu, addr, width)) {
+                std::fprintf(stderr, "Sound channel field differs at %08x width %d\n", addr, width);
+                return 1;
+            }
+            ++fields;
+        }
+    }
+    for (auto *m : {&reference, &candidate}) m->cpu.r[SP] = eq::sys::STCKST;
+    if (!machine_comparison::same(reference, candidate) ||
+        !std::all_of(candidate.ram.begin() + start, candidate.ram.begin() + start + bytes,
+                     [](uint8_t byte) { return byte == 0x5a; })) {
+        std::fputs("Sound channel projection differs or updated the old RAM\n", stderr);
+        return 1;
+    }
+    std::string error;
+    const char *path = "sound_channels.state";
+    for (auto *source : {&reference, &candidate}) {
+        if (!source->save_state(path)) return 2;
+        for (bool cpp : {false, true}) {
+            machine::Machine replay;
+            if (!replay.init("../../xlat", error) || (cpp && !replay.bind_sound_channel_state(error)) ||
+                !replay.load_state(path)) return 2;
+            if (!machine_comparison::same(reference, replay)) {
+                std::fputs("Sound channel snapshot projection differs\n", stderr);
+                return 1;
+            }
+        }
+    }
+    std::remove(path);
+    std::printf("%u legacy sound fields matched without using old channel RAM, with four FWM3 save/load combinations\n", fields);
+    return 0;
+}
 
 void program(gsp_t *c, uint32_t script, unsigned kind, unsigned player, bool high)
 {
@@ -55,6 +105,8 @@ int check_tune()
     machine::Machine a, b;
     std::string error;
     if (!a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    if (!b.bind_sound_channel_state(error)) return 2;
+    if (const int rc = check_channel_state(a, b)) return rc;
     const auto table = b.symbol("tune_commands");
     if (!sound_bench::erase_sound_table(b, table, table + 5 * 32)) return 2;
     unsigned cases = 0, writes = 0, ticks = 0;
@@ -140,6 +192,20 @@ int check_tune()
     }
     if (a.cpu.fault_pc != b.cpu.fault_pc || !machine_comparison::same(a, b)) return 1;
     ++cases; ++ticks;
+    // Clear the attract sound fields, leaving the fourth channel's last command intact.
+    for (auto *m : {&a, &b}) {
+        gsp_native_clear(); gsp_ram = m->ram.data();
+        auto &c = m->cpu;
+        gsp_set_st(&c, 0x30); c.r[SP] = eq::sys::STCKST; c.stop = 0;
+        wr_word(&c, m->symbol("SOUNDSUP"), 0);
+        for (unsigned i = 0; i < audio::Channels::bytes; i += 2)
+            wr_word(&c, m->symbol("chan1ram") + 8 * i, 0x6200 + i);
+        if (!(m == &b ? silence_demo_sound(&c) : call(&c, m->symbol("nosounds")))) return 2;
+    }
+    if (!machine_comparison::same(a, b) || b.sound_channels.read(3, audio::ChannelField::sound) != 0x6226u) {
+        std::fputs("Attract sound clear differs\n", stderr);
+        return 1;
+    }
     if (!writes) return 2;
     std::printf("%u sound cases matched on %u calls with %u board writes\n", cases, ticks, writes);
     return 0;

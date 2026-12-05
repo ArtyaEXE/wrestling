@@ -101,8 +101,8 @@ REVIEWED_SOURCES = {
     'game/dirq.cpp': 'e78b9fbe67e6813b6e8de0a25eed3827b9b96adb75acde2ad748fa5560f6224a',
     'game/display.cpp': '45cf2201581fcb5380092ed8c4b04dc1e35a5dc42355f1b53288b2839547ab55',
     'game/lockup.cpp': 'b3b671e3c3302ea950ab5ec28d61ce9bb24b4a6526900c983f3a78b19e7388f3',
-    'machine/machine.cpp': '1252233ba01214b223fb9aaf7c7e66ad8116d7e3d71d544ad9b5e796284b0afd',
-    'machine/cpu.cpp': '251a13b9f39ce6b5a70e26f0af2001e8d67baa23f7851a361bfb50eb1ee31fb7',
+    'machine/machine.cpp': '04a581e67066f29cddfc8243d86f7eeb60ff951810e9511ecaf8a6c506a261d1',
+    'machine/cpu.cpp': 'c50ffbdce25a6b0bb7be4c873fcac0a489f86feecd1cf1bbc430fb4b7d7005e5',
     STANDALONE: 'cbd101ef55c4cc15634630ec5cca3d28b976588fd7b6c1739e3f2da1537aecc7',
     'game/background.cpp': '0df62bd27de0e35ead117a8fd09c34814234a13584c6e2d7b476a15c93eea843',
     'game/crowd_animation.cpp': '66baf868cca4d5ad2326911151d5c0d73a97c5ac972d8bf5159c757d05ac2bf2',
@@ -110,7 +110,7 @@ REVIEWED_SOURCES = {
     'game/walk.cpp': '75ecc5cdc896e530ca441496e4dfa28840eae51a17d9330a0350d55ebec24684',
     'game/cabinet_input.cpp': 'a81316f14ab7baf2ff0067919be2cb8798b5714bee53332f382b8d1e97396c36',
     'game/particle_animation.cpp': 'ea9e646f27308eb1c83b7f60d01a49fe6fcc4f1920afdddd1a227cc84132765a',
-    'game/sound_tick.cpp': '74ba8521adec91418a43d2a5f6a9e562f74d77ef19e33173e19e4bd0d832cca3',
+    'game/sound_tick.cpp': '008ab2387aa875c83cf84a92a9eb745357e6d22c50435f61de3167b1228e11f2',
     'game/crowd_tracks.cpp': '2245658aa05f0e01462f272e46cc8ac3604d275ee9e77240d9f191927e30111b',
 }
 

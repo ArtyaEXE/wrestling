@@ -3,6 +3,7 @@
 #include "game/sound_channels.h"
 #include "game/sound_port.h"
 #include <array>
+#include <optional>
 
 namespace wwf::game {
 namespace {
@@ -20,17 +21,30 @@ native::Probe announcer("snd_update: an announcer counts down"), channel("snd_up
     first_player("tune: player one sound"), second_player("tune: player two sound"),
     indirect("tune: indirect command outside table");
 
-bool count_down(gsp_t *c, uint32_t address, native::Probe &probe)
+std::optional<uint32_t> tick_timer(gsp_t *c, uint32_t remaining, native::Probe &probe)
 {
-    auto remaining = rd_word(c, address);
     c->r[A0] = remaining;
     set_result_flags(c, remaining);
-    if (!remaining) return false;
+    if (!remaining) return std::nullopt;
     native::hit(probe);
     remaining = gsp_sub(c, remaining, 1, 0);
     c->r[A0] = remaining;
-    gsp_st(c, address, 0, remaining);
-    return remaining == 0;
+    return remaining;
+}
+
+void count_down(gsp_t *c, uint32_t address, native::Probe &probe)
+{
+    if (const auto remaining = tick_timer(c, rd_word(c, address), probe))
+        gsp_st(c, address, 0, *remaining);
+}
+
+bool count_down_channel(gsp_t *c, unsigned index)
+{
+    const auto raw = audio.channels.read(c, index, ChannelField::duration, c->fs[0]);
+    const auto remaining = tick_timer(c, c->fe[0] ? gsp_sext(raw, c->fs[0]) : raw, channel);
+    if (!remaining) return false;
+    audio.channels.write(c, index, ChannelField::duration, c->fs[0], *remaining);
+    return *remaining == 0;
 }
 
 uint32_t select_player_sound(gsp_t *c, uint32_t sound, uint32_t &cursor)
@@ -54,30 +68,34 @@ uint32_t select_player_sound(gsp_t *c, uint32_t sound, uint32_t &cursor)
     return sound;
 }
 
-bool run_tune(gsp_t *c, uint32_t track_priority, uint32_t cursor)
+bool run_tune(gsp_t *c, unsigned index, uint32_t track_priority, uint32_t cursor)
 {
     auto &r = c->r;
+    const auto store = [&](ChannelField field, uint32_t offset, unsigned f, uint32_t value) {
+        if (index < audio.channels.size()) audio.channels.write(c, index, field, c->fs[f], value);
+        else gsp_st(c, track_priority + offset, f, value);
+    };
     for (;;) {
         const auto word = rd_word(c, cursor) & 0xffffu;
         cursor += c->fs[0];
         r[A1] = cursor;
-        const auto index = (word & 0xffu) - 1;
-        const auto slot = gsp_add(c, index * 32, audio.commands, 0);
+        const auto command = (word & 0xffu) - 1;
+        const auto slot = gsp_add(c, command * 32, audio.commands, 0);
         // Keep the projected address and original out-of-table behavior for legacy callers.
-        const auto target = index < audio.handlers.size() && c->fs[1] == 32 ? audio.handlers[index] : gsp_ld(c, slot, 1);
+        const auto target = command < audio.handlers.size() && c->fs[1] == 32 ? audio.handlers[command] : gsp_ld(c, slot, 1);
         r[A2] = target;
         set_result_flags(c, target);
         if (target == audio.handlers[End]) {
             native::hit(ended);
             r[A3] = word;
-            gsp_st(c, track_priority, 0, 0);
-            gsp_st(c, track_priority + audio.duration_offset, 0, 0);
-            gsp_st(c, track_priority + audio.script_offset, 1, 0);
+            store(ChannelField::priority, 0, 0, 0);
+            store(ChannelField::duration, audio.duration_offset, 0, 0);
+            store(ChannelField::script, audio.script_offset, 1, 0);
         } else if (target == audio.handlers[Sleep]) {
             native::hit(slept);
             r[A3] = gsp_srl(c, word, 8);
-            gsp_st(c, track_priority + audio.duration_offset, 0, r[A3]);
-            gsp_st(c, track_priority + audio.script_offset, 1, cursor);
+            store(ChannelField::duration, audio.duration_offset, 0, r[A3]);
+            store(ChannelField::script, audio.script_offset, 1, cursor);
         } else if (target == audio.handlers[SetPriority]) {
             native::hit(priority);
             r[A3] = gsp_srl(c, word, 8);
@@ -100,24 +118,34 @@ bool run_tune(gsp_t *c, uint32_t track_priority, uint32_t cursor)
         return true;
     }
 }
+
+int run_legacy_tune(gsp_t *c)
+{
+    const auto priority_address = c->r[A0];
+    unsigned index = 0;
+    while (index < audio.channels.size() && audio.channels[index].priority != priority_address) ++index;
+    return run_tune(c, index, priority_address, c->r[A1]) ? returns(c) : 1;
+}
 }
 
 bool advance_sound_tick(gsp_t *c)
 {
     for (auto duration : audio.announcers) count_down(c, duration, announcer);
-    for (const auto &ch : audio.channels) {
-        if (!count_down(c, ch.duration, channel)) continue;
-        const auto cursor = gsp_ld(c, ch.script, 1);
+    for (unsigned index = 0; index < audio.channels.size(); ++index) {
+        if (!count_down_channel(c, index)) continue;
+        const auto raw = audio.channels.read(c, index, ChannelField::script, c->fs[1]);
+        const auto cursor = c->fe[1] ? gsp_sext(raw, c->fs[1]) : raw;
         c->r[A1] = cursor;
         set_result_flags(c, cursor);
         if (!cursor) {
             native::hit(released);
-            gsp_st(c, ch.priority, 0, 0);
+            audio.channels.write(c, index, ChannelField::priority, c->fs[0], 0);
             continue;
         }
         native::hit(tune);
-        c->r[A0] = ch.priority;
-        if (!call_cpp<run_tune>(c, {}, 1, ch.priority, cursor)) return false;
+        const auto track = audio.channels[index].priority;
+        c->r[A0] = track;
+        if (!call_cpp<run_tune>(c, {}, 1, index, track, cursor)) return false;
     }
     return true;
 }
@@ -141,7 +169,7 @@ bool register_sound_tick(const SymbolLookup &sym, std::string &error)
     const auto tick = s("snd_update"), commands = s("do_tune_commands");
     if (!error.empty()) return false;
     if (!gsp_native_register_entry(tick, [](gsp_t *c) { return advance_sound_tick(c) ? returns(c) : 1; }, "snd_update") ||
-        !gsp_native_register_entry(commands, [](gsp_t *c) { return run_tune(c, c->r[A0], c->r[A1]) ? returns(c) : 1; }, "do_tune_commands")) {
+        !gsp_native_register_entry(commands, run_legacy_tune, "do_tune_commands")) {
         error = "cannot register sound update and tune commands";
         return false;
     }

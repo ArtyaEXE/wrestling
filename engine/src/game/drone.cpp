@@ -645,24 +645,25 @@ struct ScriptCode {
 };
 std::array<ScriptCode, 22> script_code;
 
-bool execute_script_code(gsp_t *c, uint32_t address)
+// The block runs on the tick's context: one place builds it, the blocks never read the scratch
+// registers for state, and the cursor comes back in the context.
+bool execute_script_code(DroneTick &t, uint32_t address)
 {
     for (const auto &site : script_code) {
         if (address != site.address) continue;
         std::optional<uint32_t> next;
         if (site.tick) {
-            auto t = tick_from_registers(c);
             next = site.tick(t);
-            c->r[A6] = t.buttons;
+            t.c->r[A6] = t.buttons;
         } else {
-            next = site.handler(c);
+            next = site.handler(t.c);
         }
-        if (c->stop || !next) return false;
-        c->r[A9] = *next;
+        if (t.c->stop || !next) return false;
+        t.c->r[A9] = t.cursor = *next;
         return true;
     }
-    c->r[A9] = kGspBack;
-    return run_unbound_drone_action(c, address, DroneAction::code);
+    t.c->r[A9] = kGspBack;
+    return run_unbound_drone_action(t.c, address, DroneAction::code);
 }
 
 bool run(gsp_t *c, uint32_t fighter)
@@ -1022,7 +1023,12 @@ cact:  // the script goes on - unless the mode changed
         case DroneAction::code:
             hit(p_code);
             r[A0] = step->second - 7;
-            if (!execute_script_code(c, step->first)) return false;
+            {
+                auto code = tick_from_registers(c);
+                if (!execute_script_code(code, step->first)) return false;
+                r[A9] = code.cursor;
+                r[A6] = code.buttons;
+            }
             break;
         }
     }

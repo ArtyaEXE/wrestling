@@ -1,6 +1,7 @@
 #include "game/lockup.h"
 #include "machine/machine.h"
 #include "game/native_entries.h"
+#include "game/vector_table.h"
 
 namespace wwf::game {
 
@@ -16,7 +17,7 @@ bool try_complete_lockup(gsp_t *c, const LockupHandlers &handlers, uint32_t resu
     const auto sp = c->r[SP];
     if (c->stop || (sp & 31) || sp < machine::kRamBase + stack_bits || sp > machine::kRamEnd ||
         gsp_irq_ready(c) || (gsp_nmodules && c->block_profile) ||
-        gsp_trap_target(c, 29) != handlers.vector_target || find_native(handlers.vector_target) ||
+        trap_target(c, 29) != handlers.vector_target || find_native(handlers.vector_target) ||
         find_native(handlers.handler) || find_native(handlers.error_log))
         return false;
 

@@ -2,6 +2,16 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="vector-table-2026-12-06"></a>
+
+## 2026-12-06 — таблица векторов ловушек у игры
+
+Ветка `drone-ai-entries`, база `cca9e5a`. Четыре места проверяли, куда указывает вектор доски (дисплейный IRQ, DMA, security trap, lockup): `attract_screens.cpp`, `dirq.cpp`, `display.cpp`, `lockup.cpp` звали `gsp_trap_target`. Логика перенесена в `game/vector_table.{h,cpp}` как `game::trap_target(Machine &, number)`: с переводом (`gsp_nmodules != 0`) — слово вектора из ROM через `read_device` (`0xFFFFFFE0 - 32 * n`), в автономной игре — привязанный символ (`init_prog`, `dma_irq`, `wrom_int`, `trap3_handler`, `badtrap4..31`), с тем же запасным чтением ROM для номеров вне таблицы. Эталон сохранил `gsp_trap_target`; CTest прогоняет оба режима — `wwf_game` берёт символы, `wwf_engine` с переводом читает ROM, — поэтому расхождение поймается сразу.
+
+Проверки: `check_ram_access` — 5 600 чтений и 11 200 записей (50 якорей); `fastcheck --game --from 2400` — 41 из 41 (311 с); полный CTest — 214 из 214 (271 с). Ссылок на `gsp_trap_target` из игровых файлов нет (было 4); `gsp_nmodules` — 19 (добавился один в `vector_table.cpp`).
+
+Дальше: `gsp_fill` (VRAM-рисование из `dirq.cpp`), затем исполнение без `gsp_call`/`gsp_run`.
+
 <a id="device-access-2026-12-06"></a>
 
 ## 2026-12-06 — устройство вне RAM переехало в игровой модуль

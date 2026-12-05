@@ -6,6 +6,7 @@
 #include "xlat/eq.h"
 #include <array>
 #include "game/native_entries.h"
+#include "game/vector_table.h"
 
 namespace wwf::game {
 namespace {
@@ -311,7 +312,7 @@ bool can_deliver_display_tick(gsp_t *c, uint32_t entry)
     constexpr auto frame_bits = (saved_regs.size() + 2) * 32;
     const auto sp = c->r[SP];
     return !c->trace && !c->block_profile && !(sp & 31) && sp >= machine::kRamBase + frame_bits &&
-           sp <= machine::kRamEnd && gsp_trap_target(c, 10) == entry;
+           sp <= machine::kRamEnd && trap_target(c, 10) == entry;
 }
 
 bool deliver_display_tick(gsp_t *c, uint32_t entry)

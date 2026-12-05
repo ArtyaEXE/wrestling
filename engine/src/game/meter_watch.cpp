@@ -45,8 +45,8 @@ int check_opponent(gsp_t *c)
     r[A1] = fighter_target(c, r[A6], TargetField::slot);
     if (!gsp_sub(c, r[A1], r[A11], 0)) return next_check(c, watch.normal_tick);
     if (!dead(c, r[A11])) {
-        r[A0] = gsp_ld(c, watch.clock, 1);
-        r[A1] = gsp_add(c, gsp_ld(c, watch.last_change, 1), eq::display::TSEC / 2, 0);
+        r[A0] = load_field(c, watch.clock, 1);
+        r[A1] = gsp_add(c, load_field(c, watch.last_change, 1), eq::display::TSEC / 2, 0);
         gsp_sub(c, r[A0], r[A1], 0);
         if (c->z || (c->n ^ c->v)) {
             native::hit(cooldown);
@@ -59,8 +59,8 @@ int check_opponent(gsp_t *c)
     r[A1] = fighter_word(c, r[A7], FighterWord::roster_slot);
     set_result_flags(c, r[A1]);
     if (!call_cpp<rewire_meter>(c)) return 1;
-    r[A14] = gsp_ld(c, watch.clock, 1);
-    gsp_st(c, watch.last_change, 1, r[A14]);
+    r[A14] = load_field(c, watch.clock, 1);
+    store_field(c, watch.last_change, 1, r[A14]);
     r[A11] = fighter_target(c, r[A6], TargetField::slot);
     return next_check(c, watch.normal_tick);
 }

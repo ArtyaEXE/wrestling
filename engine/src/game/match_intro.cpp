@@ -281,9 +281,9 @@ int title_sprite_entry(gsp_t *c)
     set_result_flags(c, text_id);
     r[A6] = r[A7] = 0;
     c->z = 1;
-    gsp_push(c, display.create_return);
+    push_word(c, display.create_return);
     if (!begin_palette_object(c)) return 1;
-    gsp_pop(c);
+    pop_word(c);
     return returns(c);
 }
 } // namespace

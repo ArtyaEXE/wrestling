@@ -17,7 +17,7 @@ void bind_ladder_match(const Symbols &s)
 
 LadderPosition read_ladder_position(gsp_t *c)
 {
-    return {gsp_rd(c, belt, 16), rd_long(c, current), last};
+    return {read_raw(c, belt, 16), rd_long(c, current), last};
 }
 
 bool final_ladder_match(LadderPosition position)

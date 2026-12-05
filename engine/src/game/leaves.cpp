@@ -52,7 +52,7 @@ Probe p_line_in("leaves (C++): calc_line_x: in range"), p_line_out("leaves (C++)
 // MOVE *a,Rd (a load): N, Z from the value, V clear.
 uint32_t load(gsp_t *c, uint32_t addr, int field = 0)
 {
-    const uint32_t v = gsp_ld(c, addr, field);
+    const uint32_t v = load_field(c, addr, field);
     GSP_NZ(c, v);
     c->v = 0;
     return v;
@@ -114,7 +114,7 @@ uint32_t wrestler_at_slot(gsp_t *c, uint32_t address)
 
 uint32_t load_wrestler_at_slot(gsp_t *c, uint32_t address)
 {
-    return c->fs[1] == 32 ? wrestler_at_slot(c, address) : gsp_ld(c, address, 1);
+    return c->fs[1] == 32 ? wrestler_at_slot(c, address) : load_field(c, address, 1);
 }
 
 uint32_t observe_wrestler_at_slot(gsp_t *c, uint32_t address)
@@ -248,7 +248,7 @@ void update_durations(gsp_t *c, uint32_t bits, uint32_t address, unsigned count)
     for (unsigned i = 0; i < count; ++i, bits >>= 1) {
         hit(bits & 1 ? held_count : released_count);
         r[A1] = bits & 1 ? rd_word(c, address) + 1 : 0;
-        gsp_st(c, address, 0, r[A1]);
+        store_field(c, address, 0, r[A1]);
         address = gsp_add(c, address, 16 * G::NUM_WRES, 0);
     }
     r[A0] = bits;
@@ -394,7 +394,7 @@ void update_ground(gsp_t *c, uint32_t fighter)
         return value;
     };
     const auto store = [c, fighter](uint32_t field, uint32_t value) {
-        if constexpr (Legacy) gsp_st(c, fighter + field, 0, value);
+        if constexpr (Legacy) store_field(c, fighter + field, 0, value);
         else wr_word(c, fighter + field, value);
     };
     const auto outside = publish(A0, observe_fighter_word(c, fighter, FighterWord::ring_level));
@@ -448,7 +448,7 @@ void set_wrestler_xflip(gsp_t *c)
         r[A14] &= ~D::M_FLIPH;
     }
     c->z = r[A14] == 0;
-    gsp_st(c, r[A0] + P::OBJ_CONTROL, 0, r[A14]);
+    store_field(c, r[A0] + P::OBJ_CONTROL, 0, r[A14]);
 }
 
 // a14 = a wrestler: C set when a13 has him behind (faces away from him). a1 kept.
@@ -505,7 +505,7 @@ void read_switches(gsp_t *c)
             c->z = 1;
             for (uint32_t f : {P::BUT_VAL_CUR, P::BUT_VAL_DOWN, P::BUT_VAL_UP, P::STICK_VAL_CUR, P::STICK_VAL_DOWN,
                                P::STICK_VAL_UP, P::STICK_REL_CUR, P::STICK_REL_NEW})
-                gsp_st(c, field(f), 0, 0);
+                store_field(c, field(f), 0, 0);
             continue;
         }
         if ((r[A14] = load(c, field(P::PLYR_TYPE))) != 0) {
@@ -516,7 +516,7 @@ void read_switches(gsp_t *c)
                 {DroneWord::released_buttons, P::BUT_VAL_UP}, {DroneWord::stick, P::STICK_VAL_CUR},
                 {DroneWord::pressed_stick, P::STICK_VAL_DOWN}, {DroneWord::released_stick, P::STICK_VAL_UP},
             };
-            for (const auto &[from, to] : fields) gsp_st(c, field(to), 0, controls.word(from));  // flags kept
+            for (const auto &[from, to] : fields) store_field(c, field(to), 0, controls.word(from));  // flags kept
         } else {
             hit(p_sw_human);
             r[A8] = load(c, field(P::PLYRNUM));
@@ -530,23 +530,23 @@ void read_switches(gsp_t *c)
                 r[A1] = load(c, gsp_add(c, r[A7], sw, 0)) & 0x18;
                 r[A0] = load(c, gsp_add(c, r[A6], sw, 0)) & 0x07;
                 c->z = (r[A0] |= r[A1]) == 0;
-                gsp_st(c, field(f), 0, r[A0]);
+                store_field(c, field(f), 0, r[A0]);
             }
             for (const auto &[sw, f] : {std::pair{inputs.switches_cur, P::STICK_VAL_CUR},
                                         std::pair{A.switches_down, P::STICK_VAL_DOWN},
                                         std::pair{A.switches_up, P::STICK_VAL_UP}}) {
                 r[A0] = load(c, gsp_add(c, r[A5], sw, 0)) & 0x0F;
                 c->z = r[A0] == 0;
-                gsp_st(c, field(f), 0, r[A0]);
+                store_field(c, field(f), 0, r[A0]);
             }
         }
         rel(load(c, field(P::STICK_VAL_CUR)));
-        gsp_st(c, field(P::STICK_REL_CUR), 0, r[A0]);
+        store_field(c, field(P::STICK_REL_CUR), 0, r[A0]);
         r[A0] = load(c, field(P::STICK_VAL_UP));
         r[A1] = load(c, field(P::STICK_VAL_DOWN));
         c->z = (r[A0] |= r[A1]) == 0;
         if (!c->z) rel(load(c, field(P::STICK_VAL_CUR)));  // the stick changed
-        gsp_st(c, field(P::STICK_REL_NEW), 0, r[A0]);
+        store_field(c, field(P::STICK_REL_NEW), 0, r[A0]);
     }
 }
 
@@ -571,15 +571,15 @@ uint32_t observed_grapple_offset(gsp_t *c, uint32_t fighter, GrappleOffset axis)
 void hold_at(gsp_t *c, uint32_t h, uint32_t b)
 {
     uint32_t *r = c->r;
-    gsp_st(c, b + P::OBJ_YVEL, 1, r[A0] = 0);
+    store_field(c, b + P::OBJ_YVEL, 1, r[A0] = 0);
     c->z = 1;
     auto follow = [&](uint32_t pos, GrappleOffset axis) {
         r[A0] = load(c, h + pos, 1);
         r[A1] = gsp_sll(c, observed_grapple_offset(c, h, axis), 16);
         return gsp_add(c, r[A0], r[A1], 0);
     };
-    gsp_st(c, b + P::OBJ_ZPOS, 1, r[A0] = follow(P::OBJ_ZPOS, GrappleOffset::z));
-    gsp_st(c, b + P::OBJ_YPOS, 1, r[A0] = follow(P::OBJ_YPOS, GrappleOffset::y));
+    store_field(c, b + P::OBJ_ZPOS, 1, r[A0] = follow(P::OBJ_ZPOS, GrappleOffset::z));
+    store_field(c, b + P::OBJ_YPOS, 1, r[A0] = follow(P::OBJ_YPOS, GrappleOffset::y));
     r[A0] = load(c, h + P::OBJ_XPOS, 1);
     r[A1] = gsp_sll(c, observed_grapple_offset(c, h, GrappleOffset::x), 16);
     c->z = !(((r[A2] = observe_fighter_word(c, h, FighterWord::facing)) >> G::MOVE_RIGHT_BIT) & 1);
@@ -587,7 +587,7 @@ void hold_at(gsp_t *c, uint32_t h, uint32_t b)
         hit(p_att_left);
         r[A1] = gsp_sub(c, 0, r[A1], 0);
     }
-    gsp_st(c, b + P::OBJ_XPOS, 1, r[A0] = gsp_add(c, r[A0], r[A1], 0));
+    store_field(c, b + P::OBJ_XPOS, 1, r[A0] = gsp_add(c, r[A0], r[A1], 0));
     r[A0] = 1;  // movk
 }
 
@@ -622,7 +622,7 @@ void update_held_wrestler(gsp_t *c, uint32_t holder)
         gsp_sub(c, r[A0], r[A14], 0);
         if (!((c->n ^ c->v) || c->z)) {
             hit(p_master_lift);
-            gsp_st(c, holder + P::OBJ_YPOS, 1, r[A0]);
+            store_field(c, holder + P::OBJ_YPOS, 1, r[A0]);
         }
     }
     hold_at(c, holder, r[A10]);

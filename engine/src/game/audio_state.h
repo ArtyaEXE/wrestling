@@ -37,7 +37,7 @@ inline uint32_t read_speaker_word(gsp_t *c, size_t index, uint32_t address, uint
 inline void write_speaker_word(gsp_t *c, size_t index, uint32_t address, uint16_t audio::Commentary::Speaker::*field, uint32_t value)
 {
     if (auto *state = commentary_state(c); state && c->fs[0] == 16) state->speakers[index].*field = static_cast<uint16_t>(value);
-    else gsp_st(c, address, 0, value);
+    else store_field(c, address, 0, value);
 }
 
 inline uint32_t read_sound_task_word(gsp_t *c, uint32_t address, uint16_t audio::SoundTasks::*field)
@@ -50,7 +50,7 @@ inline void write_sound_task_word(gsp_t *c, uint32_t address, uint16_t audio::So
                                   uint32_t value, unsigned width = 16)
 {
     if (auto *state = sound_task_state(c); state && width == 16) state->*field = static_cast<uint16_t>(value);
-    else gsp_wr(c, address, width, value);
+    else write_raw(c, address, width, value);
 }
 
 } // namespace wwf::game

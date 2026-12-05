@@ -21,7 +21,7 @@ unsigned build_award_rows(gsp_t *c, uint32_t counters, uint32_t row)
     // Each nonzero award gets a record even when only six bars can be shown.
     unsigned count = 0;
     for (unsigned i = 0; i < G::NUM_AWARDS; ++i) {
-        const auto value = gsp_sext(gsp_rd(c, counters + i * 8, 8), 8);
+        const auto value = gsp_sext(read_raw(c, counters + i * 8, 8), 8);
         if (!value) continue;
         wr_long(c, row, value);
         wr_long(c, row + 32, static_cast<int32_t>(value) >= 5);
@@ -55,12 +55,12 @@ bool offset_bonus_text(gsp_t *c)
     auto &r = c->r;
     save_register(c, r[A9]);
     r[A9] = gsp_sub(c, r[A9], 3 * 32, 0);
-    while ((r[A0] = gsp_ld(c, r[A9], 1)) != 0) {
-        const auto image = gsp_ld(c, r[A0] + eq::display::OIMG, 1);
+    while ((r[A0] = load_field(c, r[A9], 1)) != 0) {
+        const auto image = load_field(c, r[A0] + eq::display::OIMG, 1);
         r[A14] = rd_word(c, image);
         if (!r[A8]) r[A14] = 0u - r[A14];
         const auto x = r[A9] + eq::display::OXPOS;
-        gsp_st(c, x, 0, rd_word(c, x) + r[A14]);
+        store_field(c, x, 0, rd_word(c, x) + r[A14]);
         r[A9] = gsp_add(c, r[A9], 32, 0);
     }
     r[A9] = restore_register(c);
@@ -72,7 +72,7 @@ bool prepare_icon_strip(gsp_t *c)
     auto cursor = c->r[A9] + 32; // The first slot is reserved for the title.
     uint32_t width = 0;
     const auto append = [&](uint32_t image) {
-        gsp_st(c, cursor, 1, image);
+        store_field(c, cursor, 1, image);
         cursor += c->fs[1];
         width = gsp_add(c, width, rd_word(c, image), 0);
     };
@@ -81,18 +81,18 @@ bool prepare_icon_strip(gsp_t *c)
         append(data.hundred);
     } else {
         if (static_cast<int32_t>(points) >= 10)
-            append(gsp_ld(c, data.icons + 32 * (1 + points / 10), 1));
+            append(load_field(c, data.icons + 32 * (1 + points / 10), 1));
         auto ones = points % 10;
         if (ones >= 5) {
-            append(gsp_ld(c, data.icons + 32, 1));
+            append(load_field(c, data.icons + 32, 1));
             ones -= 5;
         }
         set_result_flags(c, ones);
-        for (unsigned i = 0; i < ones; ++i) append(gsp_ld(c, data.icons, 1));
+        for (unsigned i = 0; i < ones; ++i) append(load_field(c, data.icons, 1));
     }
-    gsp_st(c, data.width, 1, gsp_srl(c, width, 1));
+    store_field(c, data.width, 1, gsp_srl(c, width, 1));
     c->z = 1;
-    gsp_st(c, cursor, 1, 0);
+    store_field(c, cursor, 1, 0);
     return true;
 }
 

@@ -60,9 +60,9 @@ bool refresh_credit_text(gsp_t *c)
     delete_objects_by_id(c, eq::game::TYPTEXT);
     if (!(native::in_word(c, native::kInDip, rd_long(c, pricing.dip)) & 0x40) &&
         !call_cpp<print_message>(c, {{A2, pricing.dollar}})) return false;
-    gsp_push(c, c->r[A10]);
+    push_word(c, c->r[A10]);
     if (!call_cpp<format_pricing>(c)) return false;
-    c->r[A10] = gsp_pop(c);
+    c->r[A10] = pop_word(c);
     return true;
 }
 

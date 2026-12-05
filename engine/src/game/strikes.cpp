@@ -94,7 +94,7 @@ bool change_move_flag(gsp_t *c)
     set_result_flags(c, previous);
     c->z = value == 0;
     c->r[Scratch] = value;
-    gsp_st(c, address, 0, value);
+    store_field(c, address, 0, value);
     return true;
 }
 
@@ -103,7 +103,7 @@ bool set_move_velocity(gsp_t *c)
 {
     c->r[A0] = Velocity;
     set_result_flags(c, Velocity);
-    gsp_st(c, c->r[A13] + Field, 1, Velocity);
+    store_field(c, c->r[A13] + Field, 1, Velocity);
     return true;
 }
 
@@ -112,7 +112,7 @@ bool advance_animation_loop(gsp_t *c)
 {
     const auto address = c->r[A13] + P::USR_VAR1;
     const uint32_t count = rd_word(c, address) + 1u;
-    gsp_st(c, address, 0, count);
+    store_field(c, address, 0, count);
     c->r[A0] = count;
     // The comparison uses the full register even when the counter field wraps.
     // Its borrow survives the subsequent animation status update.
@@ -271,7 +271,7 @@ bool select_button_action(gsp_t *c, uint32_t table, uint32_t first)
     // The old table address calculation supplies the carry consumed by some targets.
     const auto slot = gsp_add(c, gsp_sll(c, index, 5), table, 0);
     if (index >= 32 || c->fs[1] != 32) {
-        nz(c, argument = gsp_ld(c, slot, 1));
+        nz(c, argument = load_field(c, slot, 1));
         return call_move_routine(c, argument);
     }
     hit(p_buttons);
@@ -434,11 +434,11 @@ bool restart_move_hit_animation(gsp_t *c, uint32_t scripts)
 {
     return with_saved_move_owner(c, [&] {
         auto &r = c->r;
-        r[A13] = gsp_ld(c, r[A13] + P::WHOIHIT, 1);
+        r[A13] = load_field(c, r[A13] + P::WHOIHIT, 1);
         r[A1] = fighter_word(c, r[A13], FighterWord::character);
         set_result_flags(c, r[A1]);
         const auto index = gsp_sll(c, r[A1], 5);
-        set_result_flags(c, r[A0] = gsp_ld(c, gsp_add(c, index, scripts, 0), 1));
+        set_result_flags(c, r[A0] = load_field(c, gsp_add(c, index, scripts, 0), 1));
         hit(p_call);
         return call_cpp<change_anim1a>(c);
     });
@@ -448,7 +448,7 @@ void check_move_link_health(gsp_t *c)
 {
     // Preserve the original load of the linked process before reading
     // the life table by player number.
-    static_cast<void>(gsp_ld(c, c->r[A2], 1));
+    static_cast<void>(load_field(c, c->r[A2], 1));
     hit(p_call);
     read_player_health(c, c->r[A1]);
 }

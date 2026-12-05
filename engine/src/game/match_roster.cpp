@@ -30,9 +30,9 @@ struct {
 template<bool (*Routine)(gsp_t *)>
 bool counter_call(gsp_t *c, uint32_t caller)
 {
-    gsp_push(c, caller);
+    push_word(c, caller);
     if (!Routine(c)) return false;
-    gsp_pop(c);
+    pop_word(c);
     return true;
 }
 

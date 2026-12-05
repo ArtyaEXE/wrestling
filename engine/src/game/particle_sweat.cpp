@@ -103,9 +103,9 @@ int automatic_sweat(gsp_t *c)
     do {
         if (!create(c, eq::game::DEBRIS_PID, spray.glob)) return 1;
     } while (--c->r[A9]);
-    gsp_push(c, c->r[A8]);
+    push_word(c, c->r[A8]);
     if (!create_spray_sprite(c)) return 1;
-    const auto arguments = gsp_pop(c);
+    const auto arguments = pop_word(c);
     c->r[A9] = spray.effects + rd_word(c, arguments);
     c->r[A10] = 64 * rd_word(c, owner + W::WRESTLERNUM);
     c->r[A7] = rd_long(c, c->r[A9] + 32) + c->r[A10];
@@ -170,13 +170,13 @@ int start_arm_spray(gsp_t *c)
 {
     if (uses_particle_task_state(c)) return start_arm_spray_task(c, read_process_task(c));
     const auto p = c->r[A13], owner = c->r[A11];
-    gsp_push(c, c->r[A9]);
+    push_word(c, c->r[A9]);
     if (!create_spray_sprite(c)) return 1;
     const auto color = load_palette_color(c, spray.palette);
     wr_word(c, c->r[A8] + D::OPAL, color);
     c->r[A10] = 64 * rd_word(c, owner + W::WRESTLERNUM);
     c->r[A7] = spray.arm_offsets + c->r[A10];
-    const auto control = rd_word(c, c->r[A8] + D::OCTRL) | gsp_pop(c);
+    const auto control = rd_word(c, c->r[A8] + D::OCTRL) | pop_word(c);
     spray_control(c, control);
     wr_long(c, p + P::SP_OBJ_XVEL, control & D::M_FLIPH ? 0xffff8000u : 0x8000u);
     position_at_wrestler(c);
@@ -253,7 +253,7 @@ int launch_glob(gsp_t *c)
     wr_word(c, p + P::SP_LIFESPAN, 60);
     c->r[A8] = rd_long(c, p + P::SP_OBJ);
     const auto style = particle_random(c, 11);
-    gsp_set_st(c, gsp_pop(c));
+    gsp_set_st(c, pop_word(c));
     c->r[A0] = rd_long(c, gsp_add(c, drops.animations, style * 64 + (c->n ? 0 : 32), 0));
     if (!call_cpp<change_particle_animation>(c)) return 1;
     return sleep(c, spray.sleeper, 1, drops.wake);
@@ -303,7 +303,7 @@ int start_glob(gsp_t *c)
     const auto p = c->r[A13], owner = c->r[A11];
     if constexpr (kind != Drop::blood) {
         wr_long(c, p + P::PROC_ORIGIN, kind == Drop::spin ? drops.spinning : spray.glob);
-        gsp_push(c, c->r[A8]);
+        push_word(c, c->r[A8]);
     }
     if (!create_spray_sprite(c)) return 1;
     const auto sprite = c->r[A8];
@@ -315,13 +315,13 @@ int start_glob(gsp_t *c)
     const bool flip = (control & D::M_FLIPH) != 0;
     if constexpr (kind == Drop::spin) {
         wr_word(c, p + P::SP_OBJCONTROL, rd_word(c, sprite + D::OCTRL));
-        const auto arguments = gsp_pop(c);
+        const auto arguments = pop_word(c);
         c->r[A7] = drops.spin_offsets + 128 * rd_word(c, arguments);
         const auto dx = rd_long(c, c->r[A7]), x = rd_long(c, owner + W::OBJ_XPOS);
         wr_long(c, p + P::SP_OBJ_XPOS, flip ? x + dx : x - dx);
         // SPECIAL saves the sign of the wrestler's X coordinate here.
         c->r[A0] = observed(c, x);
-        gsp_push(c, gsp_get_st(c));
+        push_word(c, gsp_get_st(c));
         wr_long(c, p + P::SP_OBJ_ZPOS, rd_long(c, owner + W::OBJ_ZPOS) + rd_long(c, c->r[A7] + 32));
         wr_long(c, p + P::SP_OBJ_YPOS, rd_long(c, owner + W::OBJ_YPOS) + (64u << 16));
         const auto speed = rd_long(c, c->r[A7] + 64);
@@ -334,7 +334,7 @@ int start_glob(gsp_t *c)
         spray_control(c, eq::sys::DMAWNZ | (control & D::M_FLIPH));
         c->r[A10] = rd_word(c, owner + W::WRESTLERNUM) * 64;
         if constexpr (kind == Drop::sweat) {
-            const auto arguments = gsp_pop(c);
+            const auto arguments = pop_word(c);
             c->r[A9] = spray.effects + rd_word(c, arguments);
             c->r[A7] = rd_long(c, c->r[A9] + 32) + c->r[A10];
         } else {
@@ -349,14 +349,14 @@ int start_glob(gsp_t *c)
         // The facing test preserves N from the signed control word for blood drops.
         observed(c, control);
         c->z = !flip;
-        gsp_push(c, gsp_get_st(c));
+        push_word(c, gsp_get_st(c));
         const auto random_x = particle_random(c, 4u << 16);
         uint32_t vx;
         if constexpr (kind == Drop::sweat) {
-            gsp_set_st(c, gsp_pop(c));
+            gsp_set_st(c, pop_word(c));
             const auto speed = random_x + (1u << 16);
             vx = observed(c, flip ? speed : 0u - speed);
-            gsp_push(c, gsp_get_st(c));
+            push_word(c, gsp_get_st(c));
         } else {
             vx = random_x - (2u << 16);
         }

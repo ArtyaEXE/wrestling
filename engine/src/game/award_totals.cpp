@@ -13,7 +13,7 @@ struct {
 
 uint32_t signed_byte(gsp_t *c, uint32_t address)
 {
-    return gsp_sext(gsp_rd(c, address, 8), 8);
+    return gsp_sext(read_raw(c, address, 8), 8);
 }
 
 bool accumulate_player(gsp_t *c)
@@ -29,12 +29,12 @@ bool accumulate_player(gsp_t *c)
 
     // A zero block counter earns two icons. Any recorded block forfeits them.
     r[A0] = r[A5] + 8 * G::BLOCKS_AWD;
-    r[A1] = gsp_rd(c, r[A0], 8) ? 0 : 2;
-    gsp_wr(c, r[A0], 8, r[A1]);
+    r[A1] = read_raw(c, r[A0], 8) ? 0 : 2;
+    write_raw(c, r[A0], 8, r[A1]);
     for (r[A2] = G::NUM_RND_AWARDS; r[A2]; --r[A2]) {
         r[A4] = signed_byte(c, r[A5]);
         r[A3] = signed_byte(c, r[A6]) + r[A4];
-        gsp_wr(c, r[A6], 8, r[A3]);
+        write_raw(c, r[A6], 8, r[A3]);
         r[A6] += 8;
         r[A5] = gsp_add(c, r[A5], 8, 0);
     }
@@ -65,16 +65,16 @@ uint32_t normalize_awards(gsp_t *c)
     for (auto table : awards.matches) {
         const auto perfect = table + G::PERFECT_AWD * 8;
         if (signed_byte(c, perfect) != 4) continue;
-        gsp_wr(c, perfect, 8, 0);
+        write_raw(c, perfect, 8, 0);
         const auto twice = table + G::DBL_PERFECT_AWD * 8;
-        gsp_wr(c, twice, 8, signed_byte(c, twice) + 5);
+        write_raw(c, twice, 8, signed_byte(c, twice) + 5);
         break;
     }
     uint32_t block_count = 0;
     for (auto table : awards.matches) {
         const auto blocks = table + G::BLOCKS_AWD * 8;
         block_count = signed_byte(c, blocks);
-        if (static_cast<int32_t>(block_count) >= 4) gsp_wr(c, blocks, 8, 5);
+        if (static_cast<int32_t>(block_count) >= 4) write_raw(c, blocks, 8, 5);
     }
     return block_count;
 }
@@ -84,7 +84,7 @@ uint32_t collect_award_icons(gsp_t *c, unsigned side)
     const auto total = awards.totals[side];
     auto count = rd_long(c, total);
     for (unsigned award = 0; award < G::NUM_AWARDS; ++award)
-        count += gsp_rd(c, awards.matches[side] + award * 8, 8);
+        count += read_raw(c, awards.matches[side] + award * 8, 8);
     wr_long(c, total, count);
     return count;
 }
@@ -108,7 +108,7 @@ bool total_match_icons(gsp_t *c)
     const bool right = r[A8] != 0;
     r[A8] = collect_award_icons(c, right);
     const auto last = awards.matches[right] + (G::NUM_AWARDS - 1) * 8;
-    r[A14] = gsp_rd(c, last, 8);
+    r[A14] = read_raw(c, last, 8);
     r[A9] = gsp_add(c, last, 8, 0);
     r[A10] = awards.totals[right];
     r[A11] = 0;
@@ -118,14 +118,14 @@ bool total_match_icons(gsp_t *c)
 bool quick_victory(gsp_t *c)
 {
     auto &r = c->r;
-    for (auto reg : {A0, A1, A2}) gsp_push(c, r[reg]);
-    const auto time = gsp_ld(c, awards.clock, 1);
+    for (auto reg : {A0, A1, A2}) push_word(c, r[reg]);
+    const auto time = load_field(c, awards.clock, 1);
     r[A0] = time & 15;
     r[A2] = time >> 16;
     r[A1] = r[A0] * 10 + r[A2];
     gsp_sub(c, r[A1], 69, 0);
     if (r[A1] > 69) credit_wrestler(c, r[A10], G::QUICK_AWD, AwardScope::round);
-    for (auto reg : {A2, A1, A0}) r[reg] = gsp_pop(c);
+    for (auto reg : {A2, A1, A0}) r[reg] = pop_word(c);
     return true;
 }
 
@@ -134,7 +134,7 @@ void grant_round_victory_awards(gsp_t *c, uint32_t wrestler)
     const auto time = rd_long(c, awards.clock);
     if ((time & 15) * 10 + (time >> 16) > 69)
         grant_award(c, wrestler, G::QUICK_AWD, AwardScope::round);
-    const bool right = gsp_rd(c, wrestler + eq::plyr::PLYR_SIDE, 8) != 0;
+    const bool right = read_raw(c, wrestler + eq::plyr::PLYR_SIDE, 8) != 0;
     if (rd_word(c, awards.status) & (right ? 1 : 2))
         grant_award(c, wrestler, G::DFT_HUMAN_AWD, AwardScope::round);
     if (rd_long(c, awards.comeback + 32 * right))
@@ -144,7 +144,7 @@ void grant_round_victory_awards(gsp_t *c, uint32_t wrestler)
 bool defeated_human(gsp_t *c)
 {
     save_register(c, c->r[A9]);
-    const bool right = gsp_rd(c, c->r[A10] + eq::plyr::PLYR_SIDE, 8) != 0;
+    const bool right = read_raw(c, c->r[A10] + eq::plyr::PLYR_SIDE, 8) != 0;
     if (rd_word(c, awards.status) & (right ? 1 : 2))
         credit_wrestler(c, c->r[A10], G::DFT_HUMAN_AWD, AwardScope::round);
     c->r[A9] = restore_register(c);
@@ -154,8 +154,8 @@ bool defeated_human(gsp_t *c)
 bool comeback_victory(gsp_t *c)
 {
     save_register(c, c->r[A9]);
-    const bool right = gsp_rd(c, c->r[A10] + eq::plyr::PLYR_SIDE, 8) != 0;
-    if (gsp_ld(c, awards.comeback + 32 * right, 1))
+    const bool right = read_raw(c, c->r[A10] + eq::plyr::PLYR_SIDE, 8) != 0;
+    if (load_field(c, awards.comeback + 32 * right, 1))
         credit_wrestler(c, c->r[A10], G::COMEBACK_AWD, AwardScope::round);
     c->r[A9] = restore_register(c);
     return true;
@@ -164,18 +164,18 @@ bool comeback_victory(gsp_t *c)
 bool redeem_streak(gsp_t *c)
 {
     auto &r = c->r;
-    for (auto reg : {A0, A9, A10}) gsp_push(c, r[reg]);
+    for (auto reg : {A0, A9, A10}) push_word(c, r[reg]);
     r[A0] = r[A10];
-    const bool right = gsp_rd(c, r[A0] + eq::plyr::PLYR_SIDE, 8) != 0;
+    const bool right = read_raw(c, r[A0] + eq::plyr::PLYR_SIDE, 8) != 0;
     r[A10] = awards.streak + 32 * right;
-    r[A9] = gsp_ld(c, r[A10], 1);
+    r[A9] = load_field(c, r[A10], 1);
     set_result_flags(c, r[A9]);
     if (r[A9]) {
         credit_wrestler(c, r[A0], G::FIVE_WINS_AWD, AwardScope::match);
         c->z = 1;
-        gsp_st(c, r[A10], 1, 0);
+        store_field(c, r[A10], 1, 0);
     }
-    for (auto reg : {A10, A9, A0}) r[reg] = gsp_pop(c);
+    for (auto reg : {A10, A9, A0}) r[reg] = pop_word(c);
     return true;
 }
 
@@ -183,11 +183,11 @@ bool reset_round_awards(gsp_t *c)
 {
     // The countdown in the original leaves the last byte intact.
     for (unsigned i = 1; i < G::NUM_AWARDS * 2; ++i) {
-        gsp_wr(c, c->r[A14], 8, 0);
+        write_raw(c, c->r[A14], 8, 0);
         c->r[A14] = gsp_add(c, c->r[A14], 8, 0);
     }
-    gsp_st(c, awards.comeback, 1, 0);
-    gsp_st(c, awards.comeback + c->fs[1], 1, 0);
+    store_field(c, awards.comeback, 1, 0);
+    store_field(c, awards.comeback + c->fs[1], 1, 0);
     c->r[A1] = saved_register_value(c, c->r[A1]);
     set_result_flags(c, c->r[A0] = saved_register_value(c, c->r[A0]));
     return true;
@@ -196,7 +196,7 @@ bool reset_round_awards(gsp_t *c)
 void clear_streak_awards(gsp_t *c, uint32_t table)
 {
     for (unsigned i = 1; i < G::NUM_AWARDS; ++i) {
-        gsp_st(c, table, 0, 0);
+        store_field(c, table, 0, 0);
         table += c->fs[0];
     }
     c->r[A14] = table;
@@ -216,7 +216,7 @@ bool clear_icon_total(gsp_t *c)
     set_result_flags(c, c->r[A8]);
     c->r[A8] = 0;
     c->z = 1;
-    gsp_st(c, awards.totals[right], 1, 0);
+    store_field(c, awards.totals[right], 1, 0);
     return true;
 }
 
@@ -226,10 +226,10 @@ void arm_streak_award(gsp_t *c, uint32_t streak, uint32_t side, uint32_t process
     set_result_flags(c, streak);
     if (!streak) return;
     // Keep the scratch words in the serialized process slot.
-    gsp_st(c, process_stack - c->fs[1], 1, r[A0]);
-    gsp_st(c, process_stack - 2 * c->fs[1], 1, streak);
+    store_field(c, process_stack - c->fs[1], 1, r[A0]);
+    store_field(c, process_stack - 2 * c->fs[1], 1, streak);
     r[A2] = gsp_add(c, awards.streak, side << 5, 0);
-    gsp_st(c, r[A2], 1, streak % 5 == 0);
+    store_field(c, r[A2], 1, streak % 5 == 0);
     r[A1] = saved_register_value(c, streak);
     set_result_flags(c, r[A0] = saved_register_value(c, r[A0]));
 }

@@ -95,10 +95,10 @@ int append_row(gsp_t *c, Table table)
     native::hit(append);
     c->r[A9] = gsp_add(c, c->r[A9], 1, 0);
     wr_word(c, show.starting, c->r[A9]);
-    gsp_push(c, c->r[A11]);
+    push_word(c, c->r[A11]);
     const bool drawn = table == Table::intercontinental ? call_cpp<append_inter_row>(c) : call_cpp<append_world_row>(c);
     if (!drawn || !call_cpp<scroll_score_objects>(c)) return 1;
-    c->r[A11] = gsp_pop(c);
+    c->r[A11] = pop_word(c);
     c->r[A10] = 34;
     return delay(c, 1, scroll(table).poll);
 }
@@ -111,9 +111,9 @@ template<Table Kind> int poll_rows(gsp_t *c)
         return wait_for_page(c, Kind);
     }
     if (--c->r[A10]) return delay(c, 1, scroll(Kind).poll);
-    gsp_push(c, c->r[A11]);
+    push_word(c, c->r[A11]);
     if (!call_cpp<clip_score_objects>(c)) return 1;
-    c->r[A11] = gsp_pop(c);
+    c->r[A11] = pop_word(c);
     return delay(c, 1, scroll(Kind).clipped);
 }
 
@@ -132,9 +132,9 @@ template<Table Kind> int after_clipping(gsp_t *c)
 
 template<Table Kind> int stop_rows(gsp_t *c)
 {
-    gsp_push(c, c->r[A11]);
+    push_word(c, c->r[A11]);
     { Frame frame(c); stop_score_objects(c); }
-    c->r[A11] = gsp_pop(c);
+    c->r[A11] = pop_word(c);
     c->r[A8] = 85;
     return delay(c, 1, scroll(Kind).pause);
 }

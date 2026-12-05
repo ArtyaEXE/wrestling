@@ -1721,7 +1721,7 @@ bool react_dispatch(gsp_t *c, uint32_t mode, StrikeActors actors, StrikeEffects 
     // In valid original tables, adding an in-range index to the base cannot carry.
     c->c = 0;
     const auto sp = c->r[SP];
-    gsp_push(c, kGspBack);
+    push_word(c, kGspBack);
     const bool ok = kAttackReactions[mode].fn(c, actors, effects);
     if (ok) c->r[SP] = sp;
     return ok;

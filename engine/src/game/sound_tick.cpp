@@ -70,16 +70,16 @@ std::optional<uint32_t> select_player_sound(gsp_t *c, uint32_t sound, uint32_t &
     do {
         if (marker < first + 8) return std::nullopt;
         marker -= 8;
-    } while (gsp_rd(c, marker, 8) != 3);
+    } while (read_raw(c, marker, 8) != 3);
     if (!tune_field(marker, 32)) return std::nullopt;
-    const auto player_channel = gsp_sext(gsp_rd(c, marker + 24, 8), 8);
+    const auto player_channel = gsp_sext(read_raw(c, marker + 24, 8), 8);
     r[A2] = player_channel;
     set_result_flags(c, saved);
     if (player_channel == 1 || player_channel == 2) {
         native::hit(first_player);
     } else {
         native::hit(second_player);
-        sound = gsp_sext(gsp_rd(c, saved, 8), 8) << 8;
+        sound = gsp_sext(read_raw(c, saved, 8), 8) << 8;
     }
     cursor = gsp_add(c, saved, 8, 0);
     r[A1] = cursor;
@@ -91,7 +91,7 @@ bool run_tune(gsp_t *c, unsigned index, uint32_t track_priority, uint32_t cursor
     auto &r = c->r;
     const auto store = [&](ChannelField field, uint32_t offset, unsigned f, uint32_t value) {
         if (index < audio.channels.size()) audio.channels.write(c, index, field, c->fs[f], value);
-        else gsp_st(c, track_priority + offset, f, value);
+        else store_field(c, track_priority + offset, f, value);
     };
     const auto clear = [&] {
         store(ChannelField::priority, 0, 0, 0);
@@ -136,7 +136,7 @@ bool run_tune(gsp_t *c, unsigned index, uint32_t track_priority, uint32_t cursor
             native::hit(priority);
             if (!tune_field(cursor, c->fs[0])) return reject();
             r[A3] = gsp_srl(c, word, 8);
-            gsp_st(c, cursor, 0, r[A3]); // The script itself is the destination of TC_SETPRI.
+            store_field(c, cursor, 0, r[A3]); // The script itself is the destination of TC_SETPRI.
             continue;
         } else if (target == audio.handlers[Send] || target == audio.handlers[Alternate]) {
             if (target == audio.handlers[Send]) native::hit(sent);

@@ -66,7 +66,7 @@ public:
 
     uint32_t read_long(uint32_t address) const
     {
-        return legacy_ ? gsp_ld(cpu_, address, 1) : rd_long(cpu_, address);
+        return legacy_ ? load_field(cpu_, address, 1) : rd_long(cpu_, address);
     }
 
     uint32_t read_wrestler(uint32_t address) const
@@ -76,13 +76,13 @@ public:
 
     void write_word(uint32_t address, uint32_t value) const
     {
-        if (legacy_) gsp_st(cpu_, address, 0, value);
+        if (legacy_) store_field(cpu_, address, 0, value);
         else wr_word(cpu_, address, value);
     }
 
     void write_long(uint32_t address, uint32_t value) const
     {
-        if (legacy_) gsp_st(cpu_, address, 1, value);
+        if (legacy_) store_field(cpu_, address, 1, value);
         else wr_long(cpu_, address, value);
     }
 

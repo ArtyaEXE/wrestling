@@ -29,14 +29,14 @@ void set_x(gsp_t *c, uint32_t distance)
     auto &r = c->r;
     constexpr auto center = 199u << 16;
     r[A14] = r[A13] + W::IPTR_FRAME;
-    const auto frame = gsp_ld(c,r[A14],1);
+    const auto frame = load_field(c,r[A14],1);
     const auto target = center + (r[A9] ? distance : 0u-distance);
-    r[A0] = gsp_sra(c,gsp_sub(c,target,gsp_ld(c,frame+eq::display::OXVAL,1),0),2);
+    r[A0] = gsp_sra(c,gsp_sub(c,target,load_field(c,frame+eq::display::OXVAL,1),0),2);
     // The frame and green bar move by the same quarter-distance.
     for (r[A1]=2; r[A1]; --r[A1]) {
-        r[A8] = gsp_ld(c,r[A14],1); r[A14] += c->fs[1];
-        r[A2] = gsp_add(c,gsp_ld(c,r[A8]+eq::display::OXVAL,1),r[A0],0);
-        gsp_st(c,r[A8]+eq::display::OXVAL,1,r[A2]);
+        r[A8] = load_field(c,r[A14],1); r[A14] += c->fs[1];
+        r[A2] = gsp_add(c,load_field(c,r[A8]+eq::display::OXVAL,1),r[A0],0);
+        store_field(c,r[A8]+eq::display::OXVAL,1,r[A2]);
     }
 }
 
@@ -45,19 +45,19 @@ void update_bar(gsp_t *c)
     auto &r = c->r;
     const auto value = r[A13] + W::DISPLAY_VAL;
     r[A7] = (r[A7] + rd_word(c,value)) >> 1;
-    gsp_st(c,value,0,r[A7]);
+    store_field(c,value,0,r[A7]);
     r[A1] = W::GETUP_SIZE - r[A7];
     if (static_cast<int32_t>(r[A1]) < 0) r[A1] = 0;
     if (r[A1] > W::GETUP_SIZE) r[A1] = W::GETUP_SIZE;
-    r[A8] = gsp_ld(c,r[A13]+W::IPTR_GREEN,1);
+    r[A8] = load_field(c,r[A13]+W::IPTR_GREEN,1);
     r[A2] = W::GETUP_SIZE-r[A1];
-    gsp_st(c,r[A8]+eq::display::OSIZEY,0,r[A2]);
+    store_field(c,r[A8]+eq::display::OSIZEY,0,r[A2]);
     r[A5] = rd_word(c,meter.green+eq::sys::ICTRL) >> 12;
     r[A3] = low_product(c, r[A1], r[A5]);
     r[A5] = rd_word(c, meter.green + eq::sys::ISIZEX);
     r[A3] = low_product(c, r[A3], r[A5]);
-    r[A0] = gsp_add(c,gsp_ld(c,meter.green+eq::sys::ISAG,1),r[A3],0);
-    gsp_st(c,r[A8]+eq::display::OSAG,1,r[A0]);
+    r[A0] = gsp_add(c,load_field(c,meter.green+eq::sys::ISAG,1),r[A3],0);
+    store_field(c,r[A8]+eq::display::OSAG,1,r[A0]);
 }
 
 void scale_time(gsp_t *c)
@@ -91,11 +91,11 @@ int visible_tick(gsp_t *c)
         gsp_sub(c,r[A5],175,0);
         if ((c->n ^ c->v) || c->z) {
             native::hit(hint);
-            for (int reg : {A2,A7,A9}) gsp_push(c,r[reg]);
+            for (int reg : {A2,A7,A9}) push_word(c,r[reg]);
             r[A9] = 2;
             set_result_flags(c,meter.hint);
             if (!create(c,0x4000u | eq::game::AWARD_PID,meter.hint)) return 1;
-            for (int reg : {A9,A7,A2}) r[reg] = gsp_pop(c);
+            for (int reg : {A9,A7,A2}) r[reg] = pop_word(c);
         }
     }
     save_register(c,r[A5]); save_register(c,r[A6]);
@@ -107,7 +107,7 @@ int visible_tick(gsp_t *c)
     if (!gsp_sub(c,r[A0],P::MODE_DEAD,0)) return hide_meter(c);
     for (int reg : {A5,A6}) {
         r[A12] -= c->fs[1];
-        gsp_st(c,r[A12],1,r[reg]);
+        store_field(c,r[A12],1,r[reg]);
     }
     return sleep(c,meter.sleep,1,meter.visible_wake);
 }
@@ -115,7 +115,7 @@ int visible_tick(gsp_t *c)
 int wake_visible(gsp_t *c)
 {
     for (int reg : {A6,A5}) {
-        c->r[reg] = gsp_ld(c,c->r[A12],1);
+        c->r[reg] = load_field(c,c->r[A12],1);
         c->r[A12] += c->fs[1];
     }
     return visible_tick(c);
@@ -126,7 +126,7 @@ int show_meter(gsp_t *c)
     native::hit(shown);
     auto &r = c->r;
     r[A11] = r[A14];
-    gsp_st(c,r[A13]+W::DISPLAY_VAL,0,W::GETUP_SIZE);
+    store_field(c,r[A13]+W::DISPLAY_VAL,0,W::GETUP_SIZE);
     r[A0] = 0xbdu;
     set_result_flags(c,r[A0]);
     if (!call_cpp<play_sound_effect>(c)) return 1;
@@ -143,7 +143,7 @@ int hidden_tick(gsp_t *c)
         r[A11] = gsp_sub(c,r[A11],1,0);
     } else {
         { Frame call(c); set_x(c,W::OFFSCR_X << 16); }
-        r[A0] = gsp_ld(c,r[A10]+P::WHOHITME,1);
+        r[A0] = load_field(c,r[A10]+P::WHOHITME,1);
         r[A14] = rd_word(c,r[A0]+P::COMBO_COUNT);
         if (!r[A14]) r[A14] = rd_word(c,r[A10]+P::DELAY_METER);
         set_result_flags(c,r[A14]);
@@ -171,7 +171,7 @@ int hide_meter(gsp_t *c)
 {
     native::hit(withdrawn);
     c->r[A0] = 18*60;
-    gsp_st(c,c->r[A10]+P::DELAY_METER,0,c->r[A0]);
+    store_field(c,c->r[A10]+P::DELAY_METER,0,c->r[A0]);
     c->r[A11] = 10;
     return hidden_tick(c);
 }
@@ -209,9 +209,9 @@ bool make_part(gsp_t *c, uint32_t image, unsigned y, unsigned z)
     r[A4] = eq::sys::DMAWNZ | eq::display::M_SCRNREL;
     set_result_flags(c,r[A4]);
     r[A5] = r[A6] = r[A7] = 0; c->z = 1;
-    gsp_push(c,meter.new_sprite_caller);
+    push_word(c,meter.new_sprite_caller);
     if (!begin_object(c)) return false;
-    gsp_pop(c);
+    pop_word(c);
     return true;
 }
 
@@ -221,21 +221,21 @@ int prepare_meter(gsp_t *c)
     if (!eligible(c)) {
         native::hit(denied);
         r[A14] = 0; c->z = 1;
-        gsp_st(c,r[A10]+P::METER_PROC,1,0);
+        store_field(c,r[A10]+P::METER_PROC,1,0);
         return die(c,meter.die);
     }
     native::hit(prepared);
-    gsp_st(c,r[A13]+W::DISPLAY_VAL,0,0);
+    store_field(c,r[A13]+W::DISPLAY_VAL,0,0);
     r[A10] = W::OFFSCR_X << 16;
     if (!r[A9]) r[A10] = 1-r[A10];
     if (!make_part(c,meter.green,109,0x1801)) return 1;
-    gsp_st(c,r[A13]+W::IPTR_GREEN,1,r[A8]);
+    store_field(c,r[A13]+W::IPTR_GREEN,1,r[A8]);
     if (!make_part(c,r[A9] ? meter.right : meter.left,189,0x1800)) return 1;
-    gsp_st(c,r[A13]+W::IPTR_FRAME,1,r[A8]);
+    store_field(c,r[A13]+W::IPTR_FRAME,1,r[A8]);
     r[A1] = r[A11];
     { Frame call(c); get_process_ptr(c); }
     r[A10] = r[A0];
-    gsp_st(c,r[A10]+P::METER_PROC,1,r[A13]);
+    store_field(c,r[A10]+P::METER_PROC,1,r[A13]);
     return hide_meter(c);
 }
 

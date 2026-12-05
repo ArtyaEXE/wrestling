@@ -149,9 +149,9 @@ void scaled_z(gsp_t *c, int scale)
 
 bool effect_object(gsp_t *c, uint32_t back)  // CALLA BEGINOBJ (it logs its caller)
 {
-    gsp_push(c, back);
+    push_word(c, back);
     const bool ok = begin_object(c);
-    gsp_pop(c);
+    pop_word(c);
     return ok;
 }
 

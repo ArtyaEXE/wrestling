@@ -200,7 +200,7 @@ bool request_impact(gsp_t *c, ImpactKind kind)
 {
     native::hit(requested);
     if (kind != ImpactKind::salt && debris_disabled(c)) return true;
-    for (auto reg : {A1, A4, A7, A10, A11}) gsp_push(c, c->r[reg]);
+    for (auto reg : {A1, A4, A7, A10, A11}) push_word(c, c->r[reg]);
     const auto request = describe_impact(c, c->r[A13], kind);
     c->r[A10] = request.recipient;
     c->r[A11] = request.offsets;
@@ -208,7 +208,7 @@ bool request_impact(gsp_t *c, ImpactKind kind)
     for (unsigned i = 0; i < request.delayed; ++i)
         if (!create(c, eq::game::DEBRIS_PID, fx.delayed)) return false;
     finish_impact_request(c, request);
-    for (auto reg : {A11, A10, A7, A4, A1}) c->r[reg] = gsp_pop(c);
+    for (auto reg : {A11, A10, A7, A4, A1}) c->r[reg] = pop_word(c);
     return true;
 }
 

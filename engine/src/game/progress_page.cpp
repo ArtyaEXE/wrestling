@@ -33,7 +33,7 @@ struct {
 native::Probe start("PUT_UP_PROGRESS"), dead("PUT_UP_PROGRESS: beaten opponents"), music("PUT_UP_PROGRESS: music"),
     eight("PUT_UP_PROGRESS: 8 on 1 - the others lying"), opened("PUT_UP_PROGRESS: opened, running");
 
-uint32_t ld(gsp_t *c, uint32_t at) { return gsp_ld(c, at, 1); }
+uint32_t ld(gsp_t *c, uint32_t at) { return load_field(c, at, 1); }
 
 // A titled line of text: the message header, TYPTEXT|SUBOVRHED objects, the string printed.
 bool title(gsp_t *c, uint32_t header, uint32_t string, bool centered)
@@ -74,8 +74,8 @@ int build_page(gsp_t *c)
     wr_long(c, a.world_y, 0);
     wr_word(c, a.flash_flag, 0);
     wr_word(c, a.pageflip, 1);
-    gsp_st(c, a.scrnlr, 1, eq::display::SCRNEND);
-    gsp_st(c, a.bakmods, 1, a.bmod);
+    store_field(c, a.scrnlr, 1, eq::display::SCRNEND);
+    store_field(c, a.bakmods, 1, a.bmod);
     if (!call_cpp<update_main_background>(c) || !call_cpp<draw_progress_icons>(c)) return 1;
     if (!title(c, a.matchup, a.tonite, false) || !call_cpp<start_credit_panel>(c) ||
         !title(c, a.matchup, a.tonite, false))
@@ -130,13 +130,13 @@ int build_page(gsp_t *c)
         do {
             r[A0] = r[A4] & 0xFF;
             r[A14] = ((7 - r[A0]) << 3) + a.temp;
-            gsp_wr(c, r[A14], 8, r[A2]);
+            write_raw(c, r[A14], 8, r[A2]);
             r[A4] >>= 8;
         } while (--r[A1]);
         r[A10] = a.temp;
         r[A11] = 0;
         while (r[A10] != a.temp + 8 * 8) {
-            r[A2] = gsp_sext(gsp_rd(c, r[A10], 8), 8);
+            r[A2] = gsp_sext(read_raw(c, r[A10], 8), 8);
             r[A10] += 8;
             if (r[A2] == 9) continue;
             if (!call_cpp<create_other_bodies>(c)) return 1;
@@ -158,7 +158,7 @@ int put_up_progress(gsp_t *c)
 
 int opened_page(gsp_t *c)
 {
-    const auto image_task = gsp_ld(c, c->r[A12], 1);
+    const auto image_task = load_field(c, c->r[A12], 1);
     c->r[A12] += c->fs[1];
     return finish_progress_opening(c, image_task);
 }
@@ -171,7 +171,7 @@ int finish_progress_opening(gsp_t *c, uint32_t image_task)
     r[A0] = image_task;
     if (!call_cpp<remove_process>(c)) return 1;
     r[A0] = 4u << 16;
-    gsp_st(c, a.temp_speed, 1, r[A0]);
+    store_field(c, a.temp_speed, 1, r[A0]);
     save_register(c, r[A13]);
     r[A13] = load_wrestler_at_slot(c, a.processes);
     if (!call_cpp<start_ladder_animation>(c, {{A2, a.running}})) return 1;

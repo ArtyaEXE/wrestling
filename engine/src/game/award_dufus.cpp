@@ -53,16 +53,16 @@ bool zero(gsp_t *c, uint32_t value)
 // CALLA BEGINOBJ(P) / DELOBJ with the original's return on the stack (they log their caller).
 bool made(gsp_t *c, uint32_t back)
 {
-    gsp_push(c, back);
+    push_word(c, back);
     const bool ok = begin_object(c);
-    gsp_pop(c);
+    pop_word(c);
     return ok;
 }
 bool deleted(gsp_t *c, uint32_t back)
 {
-    gsp_push(c, back);
+    push_word(c, back);
     const bool ok = delete_object(c, c->r[A0]);
-    gsp_pop(c);
+    pop_word(c);
     return ok;
 }
 
@@ -80,14 +80,14 @@ struct Saved {
     {
         for (auto reg : regs) {
             if (mode == RegisterSave::field) save_register(c, c->r[reg]);
-            else gsp_push(c, c->r[reg]);
+            else push_word(c, c->r[reg]);
         }
     }
     ~Saved()
     {
         if (c->stop) return;
         for (unsigned i = sizeof...(Registers); i > 0; --i)
-            c->r[regs[i - 1]] = mode == RegisterSave::field ? restore_register(c) : gsp_pop(c);
+            c->r[regs[i - 1]] = mode == RegisterSave::field ? restore_register(c) : pop_word(c);
     }
 };
 
@@ -201,7 +201,7 @@ bool progress_icons(gsp_t *c)
     }
     r[A6] = 0;
     c->z = 1;
-    gsp_st(c, r[A9], 1, 0);
+    store_field(c, r[A9], 1, 0);
     return true;
 }
 
@@ -324,8 +324,8 @@ int dufus_on(gsp_t *c)
 {
     auto [owner, saved] = read_process_task(c);
     const auto player_number = saved.a10 + P::PLYRNUM;
-    if (static_cast<int16_t>(gsp_rd(c, player_number, 16)) >= 2) return die(c, a.sucide);
-    const auto player = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(gsp_rd(c, player_number, 8))));
+    if (static_cast<int16_t>(read_raw(c, player_number, 16)) >= 2) return die(c, a.sucide);
+    const auto player = static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(read_raw(c, player_number, 8))));
     const bool right = player != 0;
     if (static_cast<int16_t>(rd_word(c, a.streaks[right])) >= 3) return die(c, a.sucide);
     const auto message = saved.a9, index = message - 1;
@@ -496,17 +496,17 @@ void decompress_message(gsp_t *c, uint32_t buffer)
     r[A1] = buffer;
     const auto st = gsp_get_st(c);
     for (;;) {
-        r[A2] = gsp_rd(c, r[A0], 6);
+        r[A2] = read_raw(c, r[A0], 6);
         r[A0] += 6;
         if (zero(c, r[A2])) break;
         r[A2] = gsp_add(c, r[A2], 0x1F, 0);
-        gsp_wr(c, r[A1], 8, r[A2]);
+        write_raw(c, r[A1], 8, r[A2]);
         r[A1] = gsp_add(c, r[A1], 8, 0);
     }
     gsp_set_st(c, st);
     r[A0] = 0;
     c->z = 1;
-    gsp_wr(c, r[A1], 8, 0);
+    write_raw(c, r[A1], 8, 0);
 }
 
 namespace {

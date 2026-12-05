@@ -24,7 +24,7 @@ native::Probe glyph("print_string: a character object"), space("print_string: a 
 // Byte loads sign-extend (MOVB *Rs,Rd); MOVE to memory leaves the flags.
 uint32_t load_byte(gsp_t *c, uint32_t at)
 {
-    const auto value = gsp_sext(gsp_rd(c, at, 8), 8);
+    const auto value = gsp_sext(read_raw(c, at, 8), 8);
     set_result_flags(c, value);
     return value;
 }
@@ -36,7 +36,7 @@ uint32_t load_word(gsp_t *c, uint32_t at)
 }
 uint32_t load_field1(gsp_t *c, uint32_t at)
 {
-    const auto value = gsp_ld(c, at, 1);
+    const auto value = load_field(c, at, 1);
     set_result_flags(c, value);
     return value;
 }
@@ -132,8 +132,8 @@ bool draw_glyph(gsp_t *c, bool at_mess_z)
     native::hit(glyph);
     if (at_mess_z) native::hit(with_z);
     const auto string = r[A4], saved_object = r[A8];
-    if (!call_cpp<begin_palette_object>(c, {{B0, gsp_ld(c, text.palette, 1)}, {A0, rd_word(c, text.x) << 16},
-            {A1, rd_word(c, text.y) << 16}, {A3, at_mess_z ? gsp_ld(c, text.z, 1) : 20000},
+    if (!call_cpp<begin_palette_object>(c, {{B0, load_field(c, text.palette, 1)}, {A0, rd_word(c, text.x) << 16},
+            {A1, rd_word(c, text.y) << 16}, {A3, at_mess_z ? load_field(c, text.z, 1) : 20000},
             {A4, eq::sys::DMAWNZ | eq::display::M_SCRNREL}, {A5, rd_word(c, text.object_id)}, {A6, 0}, {A7, 0}},
             3)) return false;
     r[A1] = load_word(c, text.x);
@@ -201,7 +201,7 @@ bool print_justified(gsp_t *c)
 {
     c->r[A0] = Center ? text.center : text.right;
     set_result_flags(c, c->r[A0]);
-    gsp_st(c, text.justify, 1, c->r[A0]);
+    store_field(c, text.justify, 1, c->r[A0]);
     {
         const Frame f(c);
         justify<Center>(c);
@@ -225,7 +225,7 @@ bool print_buffer_with_z(gsp_t *c)
     auto &r = c->r;
     r[A4] = text.buffer;
     r[A0] = text.left_z;
-    gsp_st(c, text.justify, 1, r[A0]);
+    store_field(c, text.justify, 1, r[A0]);
     align_left(c);
     return print_line(c, true);
 }
@@ -254,16 +254,16 @@ void decimal_digits(gsp_t *c)
         }
         r[A3] = gsp_add(c, r[A3], 1, 0);
         r[A0] = gsp_add(c, r[A0], '0', 0);
-        gsp_wr(c, r[A2], 8, r[A0]);
+        write_raw(c, r[A2], 8, r[A0]);
         r[A2] = gsp_add(c, r[A2], 8, 0);
     }
     r[A0] = r[A1];
     r[A0] = gsp_add(c, r[A0] & 0xF, '0', 0);
-    gsp_wr(c, r[A2], 8, r[A0]);
+    write_raw(c, r[A2], 8, r[A0]);
     r[A2] = gsp_add(c, r[A2], 8, 0);
     r[A0] = 0;
     c->z = 1;
-    gsp_wr(c, r[A2], 8, 0);
+    write_raw(c, r[A2], 8, 0);
 }
 
 // dec_to_asc: a0 (at most a1) as decimal ASCII in message_buffer2.
@@ -293,7 +293,7 @@ void copy_bytes(gsp_t *c, int to, int from)
     do {
         r[to] = gsp_add(c, r[to], 8, 0);
         r[from] = gsp_add(c, r[from], 8, 0);
-        gsp_wr(c, r[to], 8, gsp_rd(c, r[from], 8));
+        write_raw(c, r[to], 8, read_raw(c, r[from], 8));
         r[A0] = load_byte(c, r[from]);
     } while (!c->z);
 }
@@ -348,7 +348,7 @@ void read_message_header(gsp_t *c)
     const auto field1 = [&](uint32_t to) {
         r[A0] = load_field1(c, r[A2]);
         r[A2] += c->fs[1];
-        gsp_st(c, to, 1, r[A0]);
+        store_field(c, to, 1, r[A0]);
     };
     const auto word = [&](uint32_t to) {
         r[A0] = load_word(c, r[A2]);
@@ -381,7 +381,7 @@ bool setup_message(gsp_t *c)
     read_message_header(c);
     c->r[A0] = text.no_justify;
     set_result_flags(c, c->r[A0]);
-    gsp_st(c, text.justify, 1, c->r[A0]);
+    store_field(c, text.justify, 1, c->r[A0]);
     return true;
 }
 
@@ -427,7 +427,7 @@ bool print_left_text(gsp_t *c, uint32_t string)
 {
     c->r[A4] = string;
     c->r[A0] = text.left;
-    gsp_st(c, text.justify, 1, c->r[A0]);
+    store_field(c, text.justify, 1, c->r[A0]);
     align_left(c);
     return print_line(c, false);
 }

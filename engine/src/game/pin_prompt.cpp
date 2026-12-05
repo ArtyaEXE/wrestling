@@ -106,11 +106,11 @@ bool draw_prompt(gsp_t *c)
     c->r[A11] = right ? 0u - 5 : 5;
     c->r[B0] = right ? prompt.red : prompt.blue;
     c->r[B0+6] = (right ? 449u : 0u - 50) << 16; // B6 holds the text position across BEGINOBJP.
-    gsp_push(c, c->r[A0]);
-    gsp_push(c, c->r[A1]);
+    push_word(c, c->r[A0]);
+    push_word(c, c->r[A1]);
     if (!call_cpp<begin_palette_object>(c)) return false;
-    c->r[A1] = gsp_pop(c);
-    c->r[A0] = gsp_pop(c);
+    c->r[A1] = pop_word(c);
+    c->r[A0] = pop_word(c);
     wr_long(c, c->r[A9], c->r[A8]);
     c->r[A3] = 0x1810;
     c->r[A0] = c->r[B0+6];

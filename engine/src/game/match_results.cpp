@@ -50,7 +50,7 @@ bool increment_streaks(gsp_t *c)
         const auto streak = r[A1] = (r[A0] & (1u << side)) ? next : 0;
         const auto a2 = saved_register_value(c, r[A2]);
         const auto process_stack = r[A12] - c->fs[1];
-        gsp_st(c, process_stack, 1, r[A2]);
+        store_field(c, process_stack, 1, r[A2]);
         r[A2] = side;
         arm_streak_award(c, streak, side, process_stack);
         r[A2] = a2;

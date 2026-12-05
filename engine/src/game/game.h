@@ -18,6 +18,7 @@
 #include "game/native_entries.h"
 #include "game/integer_math.h"
 #include "game/process_frame.h"
+#include "game/ram_access.h"
 #include "native/interface.h"
 
 namespace wwf::game {
@@ -59,17 +60,6 @@ inline uint32_t unsigned_quotient(gsp_t *c, uint32_t dividend, uint32_t divisor)
     return result.value;
 }
 
-// Memory (bit addresses). Words are read as the game reads them (field 0: its sign extension).
-inline uint32_t rd_word(gsp_t *c, uint32_t a) { return gsp_ld(c, a, 0); }
-inline uint32_t rd_long(gsp_t *c, uint32_t a) { return gsp_rd(c, a, 32); }
-inline void wr_word(gsp_t *c, uint32_t a, uint32_t v) { gsp_wr(c, a, 16, v & 0xFFFFu); }
-inline void wr_long(gsp_t *c, uint32_t a, uint32_t v)
-{
-    if (a == 0x010E7450u && std::getenv("WWF_ZVEL_TRACE"))
-        std::fprintf(stderr, "zvel write %08X pc %08X\n", v, c->pc);
-    gsp_wr(c, a, 32, v);
-}
-
 // Some synchronous callers and process wakes consume these result flags. Carry survives.
 inline void set_result_flags(gsp_t *c, uint32_t value)
 {
@@ -81,11 +71,11 @@ inline void set_result_flags(gsp_t *c, uint32_t value)
 inline void save_register(gsp_t *c, uint32_t value)
 {
     c->r[SP] -= c->fs[1];
-    gsp_st(c, c->r[SP], 1, value);
+    store_field(c, c->r[SP], 1, value);
 }
 inline uint32_t restore_register(gsp_t *c)
 {
-    const auto value = gsp_ld(c, c->r[SP], 1);
+    const auto value = load_field(c, c->r[SP], 1);
     c->r[SP] += c->fs[1];
     set_result_flags(c, value);
     return value;
@@ -139,7 +129,7 @@ bool call_cpp(gsp_t *c, std::initializer_list<std::pair<int, uint32_t>> regs = {
     for (auto [reg, value] : regs) c->r[reg] = value;
     const auto sp = c->r[SP];
     c->r[SP] -= (depth - 1) * 32;
-    gsp_push(c, kGspBack);
+    push_word(c, kGspBack);
     const bool ok = Routine(c, args...);
     if (ok) c->r[SP] = sp;
     return ok;
@@ -150,7 +140,7 @@ bool report_error_from(gsp_t *c, uint32_t errorlog, unsigned code, uint32_t call
 // CALLERR passes the word above any saved registers and restores its two scratch registers.
 inline bool report_error(gsp_t *c, uint32_t errorlog, unsigned code, unsigned saved = 0)
 {
-    return report_error_from(c, errorlog, code, gsp_ld(c, c->r[SP] + saved * 32, 1));
+    return report_error_from(c, errorlog, code, load_field(c, c->r[SP] + saved * 32, 1));
 }
 
 // The stack frame of a call the C++ makes as a plain function call where the original CALLAs (or CALLRs): held while
@@ -167,7 +157,7 @@ struct Frame {
 // native entry ends with this - back to the caller, as RETS.
 inline int returns(gsp_t *c)
 {
-    c->pc = gsp_pop(c);
+    c->pc = pop_word(c);
     return 1;
 }
 
@@ -176,7 +166,7 @@ inline void push_process_return(gsp_t *c, uint32_t parent)
 {
     c->r[A7] = gsp_add(c, parent - 0x60, 0x60, 0);
     c->r[A12] -= c->fs[1];
-    gsp_st(c, c->r[A12], 1, c->r[A7]);
+    store_field(c, c->r[A12], 1, c->r[A7]);
 }
 
 // The process sleeps `ticks` and wakes at `wake` (SLEEP / SLEEPK: a0 = ticks, CALLA PRCSLP). Ends the native entry:
@@ -186,7 +176,7 @@ inline int sleep(gsp_t *c, uint32_t prcslp, uint32_t ticks, uint32_t wake)
 {
     c->r[A0] = ticks;
     if (c->running_slice == GSP_DIRECT_TASK && publish_task_yield(c, TaskExit::sleep, prcslp, wake)) return 1;
-    gsp_push(c, wake);
+    push_word(c, wake);
     c->pc = prcslp;
     return 1;
 }

@@ -34,7 +34,7 @@ uint32_t observed(gsp_t *c, uint32_t value)
 bool emit_fragment(gsp_t *c)
 {
     const auto parent = c->r[A13], wrestler = c->r[A11];
-    gsp_push(c, c->r[A0]);
+    push_word(c, c->r[A0]);
     auto index = 32 * particle_random(c, 7);
     const auto character = fighter_word(c, wrestler, FighterWord::character);
     c->r[A14] = character;
@@ -42,9 +42,9 @@ bool emit_fragment(gsp_t *c)
         c->r[A1] = rd_long(c, wrestler + W::ANIBASE);
         if (c->r[A1] == debris.taker_pin) {
             native::hit(bat);
-            for (auto reg : {A1,A2,A3,A4,A5,A6,A7,A8,A9,A10,A14}) gsp_push(c, c->r[reg]);
+            for (auto reg : {A1,A2,A3,A4,A5,A6,A7,A8,A9,A10,A14}) push_word(c, c->r[reg]);
             if (!call_cpp<play_sound_effect>(c, {{A0, 0xcf}})) return false;
-            for (auto reg : {A14,A10,A9,A8,A7,A6,A5,A4,A3,A2,A1}) c->r[reg] = gsp_pop(c);
+            for (auto reg : {A14,A10,A9,A8,A7,A6,A5,A4,A3,A2,A1}) c->r[reg] = pop_word(c);
             index = 8 * 32;
         }
     }
@@ -53,7 +53,7 @@ bool emit_fragment(gsp_t *c)
     wr_long(c, parent + eq::mproc::PDATA, rd_long(c, c->r[A0]));
     if (!create(c, eq::game::DEBRIS_PID, debris.child)) return false;
     wr_long(c, c->r[A0] + P::SP_ANIMPTR, rd_long(c, parent + eq::mproc::PDATA));
-    c->r[A0] = observed(c, gsp_pop(c));
+    c->r[A0] = observed(c, pop_word(c));
     return true;
 }
 

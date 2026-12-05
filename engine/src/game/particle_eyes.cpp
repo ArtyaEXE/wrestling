@@ -13,7 +13,7 @@ namespace P = eq::special;
 namespace W = eq::plyr;
 namespace D = eq::display;
 
-uint32_t word(gsp_t *c, uint32_t address) { return gsp_rd(c, address, 16); }
+uint32_t word(gsp_t *c, uint32_t address) { return read_raw(c, address, 16); }
 
 bool begin_eye(gsp_t *c, ProcessTask &task)
 {

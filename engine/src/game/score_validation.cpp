@@ -13,26 +13,26 @@ constexpr uint32_t rom_row_size = row_bytes * 8;
 void write_byte(gsp_t *c, uint32_t address, uint32_t value)
 {
     wr_word(c, eq::sys::CMOSWE, value);
-    gsp_wr(c, address, 8, value);
+    write_raw(c, address, 8, value);
 }
 
 uint32_t checksum(gsp_t *c, uint32_t row)
 {
     unsigned sum = 0;
     for (unsigned offset = 0; offset < check_offset; offset += cell)
-        sum += gsp_rd(c, row + offset, 8);
+        sum += read_raw(c, row + offset, 8);
     return ~sum & 255;
 }
 
 bool valid_row(gsp_t *c, uint32_t row)
 {
-    if (checksum(c, row) != gsp_rd(c, row + check_offset, 8)) return false;
+    if (checksum(c, row) != read_raw(c, row + check_offset, 8)) return false;
     for (unsigned i = 0; i < 4; ++i) {
-        const auto pair = gsp_rd(c, row + i * cell, 8);
+        const auto pair = read_raw(c, row + i * cell, 8);
         if ((pair >> 4) > 9 || (pair & 15) > 9) return false;
     }
     for (unsigned offset = 4 * cell; offset < check_offset; offset += cell) {
-        const auto ch = gsp_rd(c, row + offset, 8);
+        const auto ch = read_raw(c, row + offset, 8);
         if ((ch < 'A' || ch > 'Z') && ch != ' ' && ch != '.' && ch != '!' && ch != '%' && ch != '?') return false;
     }
     return true;
@@ -41,13 +41,13 @@ bool valid_row(gsp_t *c, uint32_t row)
 void copy_factory_row(gsp_t *c, uint32_t dest, uint32_t source)
 {
     for (unsigned i = 0; i < row_bytes; ++i)
-        write_byte(c, dest + i * cell, gsp_sext(gsp_rd(c, source + i * 8, 8), 8));
+        write_byte(c, dest + i * cell, gsp_sext(read_raw(c, source + i * 8, 8), 8));
 }
 
 void replace_row(gsp_t *c, uint32_t row, uint32_t bottom, uint32_t factory_bottom)
 {
     for (auto dest = row; dest < bottom; dest += cell)
-        write_byte(c, dest, gsp_rd(c, dest + row_size, 8));
+        write_byte(c, dest, read_raw(c, dest + row_size, 8));
     copy_factory_row(c, bottom, factory_bottom);
     write_byte(c, bottom + check_offset, checksum(c, bottom));
 }

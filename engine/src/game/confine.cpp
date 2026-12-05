@@ -420,7 +420,7 @@ bool initialize_ring_lines(gsp_t *c, const Symbols &symbols)
         auto address = symbols(line.table);
         if (!address) return false;
         for (int coordinate : {line.top_x, line.top_z, line.bottom_x, line.bottom_z}) {
-            gsp_wr(c, address, 16, coordinate);
+            write_raw(c, address, 16, coordinate);
             address += 16;
         }
         // WRESTLE::set_up_line_tables truncates the 16.16 increment once and advances
@@ -431,7 +431,7 @@ bool initialize_ring_lines(gsp_t *c, const Symbols &symbols)
         int x = line.top_x * unit;
         for (int i = 0; i < samples; ++i) {
             x += step;
-            gsp_wr(c, address, 16, static_cast<uint32_t>(x) >> 16);
+            write_raw(c, address, 16, static_cast<uint32_t>(x) >> 16);
             address += 16;
         }
     }

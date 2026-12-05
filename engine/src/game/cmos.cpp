@@ -22,7 +22,7 @@ uint32_t read_cmos_value(gsp_t *c, uint32_t address, CmosSize size)
     native::hit(read);
     uint32_t value = 0;
     for (unsigned n = 0; n < static_cast<unsigned>(size); ++n)
-        value = (value << 8) | gsp_rd(c, address + n * stride, 8);
+        value = (value << 8) | read_raw(c, address + n * stride, 8);
     return value;
 }
 
@@ -70,8 +70,8 @@ void write_cmos_value(gsp_t *c, uint32_t address, uint32_t value, CmosSize size)
     const auto count = static_cast<unsigned>(size);
     for (unsigned n = 0; n < count; ++n) {
         const auto part = value >> (8 * (count - 1 - n));
-        gsp_st(c, eq::sys::CMOSWE, 0, part);
-        gsp_wr(c, address + n * stride, 8, part);
+        store_field(c, eq::sys::CMOSWE, 0, part);
+        write_raw(c, address + n * stride, 8, part);
     }
 }
 

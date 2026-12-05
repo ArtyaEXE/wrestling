@@ -113,7 +113,7 @@ int close_entry(gsp_t *c, bool replace)
         draw_zero_to(c, r[A0]);
         value = rd_long(c, a.random + r[A0] * 32);
         wr_long(c, r[A4], value);
-        gsp_wr(c, r[A4] + 32, 8, 0);
+        write_raw(c, r[A4] + 32, 8, 0);
     }
     // A saved copy of the string occupies one system stack slot for both deletions and voices.
     delete_objects_by_id(c, text_id + 2 + player(c));
@@ -126,7 +126,7 @@ int close_entry(gsp_t *c, bool replace)
     r[A0] = value;
     if (r[A6] - r[A4] == 24) {
         r[A9] = 'A' + rd_word(c, a.player + 16 * player(c));
-        gsp_wr(c, r[A4] + 24, 8, r[A9]);
+        write_raw(c, r[A4] + 24, 8, r[A9]);
     }
     c->pc = restore(c); // HSTD's RETP returns on the process stack.
     r[A7] = a.random;   // instruction following EXGPC
@@ -165,9 +165,9 @@ int tick(gsp_t *c, Editor editor)
 
 void preview(gsp_t *c)
 {
-    const auto ch = gsp_rd(c, a.characters + 8 * c->r[A9], 8);
-    gsp_wr(c, c->r[A5], 8, ch);
-    gsp_wr(c, c->r[A5] + 8, 8, 0);
+    const auto ch = read_raw(c, a.characters + 8 * c->r[A9], 8);
+    write_raw(c, c->r[A5], 8, ch);
+    write_raw(c, c->r[A5] + 8, 8, 0);
 }
 
 bool press(gsp_t *c)
@@ -177,7 +177,7 @@ bool press(gsp_t *c)
         if (r[A5] == r[A4]) return true;
         native::hit(erased);
         r[A5] -= 8;
-        gsp_wr(c, r[A5], 8, 0);
+        write_raw(c, r[A5], 8, 0);
         return call_cpp<initials_string>(c);
     }
     if (r[A5] == r[A6]) return true;
@@ -201,7 +201,7 @@ bool move(gsp_t *c, uint32_t stick)
     }
     if (!call_cpp<cursor_position>(c)) return false;
     if (r[A9] == backspace || r[A9] == end_key)
-        gsp_wr(c, r[A5], 8, 0);
+        write_raw(c, r[A5], 8, 0);
     else if (r[A5] == r[A6])
         return true;
     else

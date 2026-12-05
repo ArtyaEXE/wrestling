@@ -269,7 +269,7 @@ int finish_match_opening(gsp_t *c, uint32_t image_task)
 bool resume_match_after_open(gsp_t *c)
 {
     if (!setup.start || c->pc != setup.open_return || !find_native(setup.start)) return false;
-    const auto image_task = gsp_ld(c, c->r[A12], 1);
+    const auto image_task = load_field(c, c->r[A12], 1);
     c->r[A12] += c->fs[1];
     finish_match_opening(c, image_task);
     return true;

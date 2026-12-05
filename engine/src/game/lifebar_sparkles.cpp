@@ -54,11 +54,11 @@ uint32_t data(gsp_t *c, uint32_t offset) { return c->r[A13] + M::PDATA + offset;
 void push_local(gsp_t *c, uint32_t value)
 {
     c->r[A12] -= c->fs[1];
-    gsp_st(c, c->r[A12], 1, value);
+    store_field(c, c->r[A12], 1, value);
 }
 uint32_t pull_local(gsp_t *c)
 {
-    const auto value = gsp_ld(c, c->r[A12], 1);
+    const auto value = load_field(c, c->r[A12], 1);
     c->r[A12] += c->fs[1];
     set_result_flags(c, value);
     return value;
@@ -89,9 +89,9 @@ bool make_object(gsp_t *c, uint32_t back, int saved, bool palette = false)
     uint32_t keep[9];
     for (int i = 0; i < saved; ++i) keep[i] = r[regs[i]];
     r[SP] -= saved * 32;
-    gsp_push(c, back);
+    push_word(c, back);
     const bool ok = palette ? begin_palette_object(c) : begin_object(c);
-    gsp_pop(c);
+    pop_word(c);
     r[SP] += saved * 32;
     for (int i = 0; i < saved; ++i) r[regs[i]] = keep[i];
     return ok;
@@ -99,9 +99,9 @@ bool make_object(gsp_t *c, uint32_t back, int saved, bool palette = false)
 
 int delete_and_die(gsp_t *c, uint32_t back)
 {
-    gsp_push(c, back);
+    push_word(c, back);
     const bool ok = delete_object(c, c->r[A8]);
-    gsp_pop(c);
+    pop_word(c);
     return ok ? die(c, a.sucide) : 1;
 }
 

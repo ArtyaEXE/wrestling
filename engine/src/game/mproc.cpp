@@ -94,8 +94,8 @@ uint32_t store_child_context(gsp_t *c, uint32_t slot, uint32_t id, const ChildCo
         wr_long(c, slot + P::PSPTR, stack);
     }
     const auto period = slot + P::PSPTR - field_bits;
-    gsp_wr(c, period, field_bits, 1);
-    gsp_wr(c, period - field_bits, field_bits, id);
+    write_raw(c, period, field_bits, 1);
+    write_raw(c, period - field_bits, field_bits, id);
     return period - field_bits;
 }
 
@@ -178,7 +178,7 @@ void store_sleep(gsp_t *c)
     save_context(c, slot);
     c->r[A1] = end - 6 * 32 - c->fs[0];
     if (auto *task = stored_process(c, slot); task && c->fs[0] == 16) task->ticks = static_cast<uint16_t>(c->r[A0]);
-    else gsp_st(c, c->r[A1], 0, c->r[A0]);
+    else store_field(c, c->r[A1], 0, c->r[A0]);
 }
 
 int save_sleep(gsp_t *c)
@@ -190,7 +190,7 @@ int save_sleep(gsp_t *c)
 
 int sleep_after_call(gsp_t *c)
 {
-    c->r[A7] = gsp_pop(c);
+    c->r[A7] = pop_word(c);
     return save_sleep(c);
 }
 
@@ -288,7 +288,7 @@ uint32_t lifecycle_entry(TaskExit kind)
 
 void materialize_task_yield(gsp_t *c, TaskYield yield)
 {
-    if (yield.kind == TaskExit::sleep) gsp_push(c, yield.wake);
+    if (yield.kind == TaskExit::sleep) push_word(c, yield.wake);
     if (yield.kind == TaskExit::loop_sleep) c->r[A7] = yield.wake;
     c->pc = lifecycle_entry(yield.kind);
 }
@@ -318,7 +318,7 @@ bool finish_task_yield(gsp_t *c)
         native::hit(request->kind == TaskExit::sleep ? native_sleep_request : loop_yield);
         c->r[A7] = request->wake;
     } else if (yield == queue.sleep) {
-        c->r[A7] = gsp_pop(c);
+        c->r[A7] = pop_word(c);
     }
     store_sleep(c);
     native::hit(direct_sleep);
@@ -415,7 +415,7 @@ int begin_main_loop(gsp_t *c)
         frame.return_slot = c->r[SP];
     } else {
         if (frame.owns_queue()) frame.phase = ProcessFrame::external;
-        gsp_push(c, main_loop.after_dispatch);
+        push_word(c, main_loop.after_dispatch);
     }
     return begin_process_tick(c);
 }
@@ -463,13 +463,13 @@ uint32_t process_ticks(gsp_t *c, uint32_t slot)
 void set_process_ticks(gsp_t *c, uint32_t slot, uint32_t ticks, unsigned width)
 {
     if (auto *task = stored_process(c, slot); task && width == 16) task->ticks = static_cast<uint16_t>(ticks);
-    else gsp_wr(c, slot + P::PTIME, width, ticks);
+    else write_raw(c, slot + P::PTIME, width, ticks);
 }
 
 uint32_t process_wake_address(gsp_t *c, uint32_t slot, unsigned width)
 {
     if (const auto *task = stored_process(c, slot); task && width == 32) return task->context.wake;
-    const auto address = gsp_rd(c, slot + P::PWAKE, width);
+    const auto address = read_raw(c, slot + P::PWAKE, width);
     return c->fe[1] ? gsp_sext(address, width) : address;
 }
 
@@ -691,7 +691,7 @@ uint32_t find_other_process(gsp_t *c, uint32_t id, uint32_t mask)
     c->r[A1] = mask;
     const auto wanted = gsp_sext(id, c->fs[0]) & mask;
     auto slot = lists.active;
-    while ((slot = c->fs[1] == 32 ? load_link(c, slot) : gsp_ld(c, slot, 1)) != 0) {
+    while ((slot = c->fs[1] == 32 ? load_link(c, slot) : load_field(c, slot, 1)) != 0) {
         const auto candidate = read_process_id(c, slot) & mask;
         gsp_sub(c, candidate, wanted, 0);
         if (!c->z) continue;
@@ -1155,9 +1155,9 @@ bool remove_process_slot(gsp_t *c, uint32_t parent, uint32_t target, uint32_t ca
         link = slot;
     }
     native::hit(kill_absent);
-    gsp_push(c, caller);
+    push_word(c, caller);
     if (!report_error(c, lists.error, 6)) return false;
-    gsp_pop(c);
+    pop_word(c);
     return true;
 }
 
@@ -1200,7 +1200,7 @@ bool create_animation_child(gsp_t *c, const AnimationChild &child, unsigned call
         r[A10] = child.track;
         r[A13] = child.parent;
         r[SP] -= callback_slots * 32;
-        gsp_push(c, child.track);
+        push_word(c, child.track);
         const bool ok = call_cpp<create_process>(c);
         r[SP] += skipped;
         return ok;

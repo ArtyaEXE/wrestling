@@ -46,7 +46,7 @@ void string_width(gsp_t *c)
     save_register(c, r[A14]);
     r[A7] = 0;
     for (;;) {
-        r[A14] = gsp_sext(gsp_rd(c, r[A8], 8), 8);
+        r[A14] = gsp_sext(read_raw(c, r[A8], 8), 8);
         set_result_flags(c, r[A14]);
         if (c->z || (c->n ^ c->v)) break;
         r[A8] = gsp_add(c, r[A8], 8, 0);
@@ -56,7 +56,7 @@ void string_width(gsp_t *c)
             r[A14] = gsp_sub(c, r[A14], 1, 0);
             r[A14] = gsp_sll(c, r[A14], 5);
             r[A14] = gsp_add(c, r[A14], r[A11], 0);
-            r[A14] = gsp_ld(c, r[A14], 1);
+            r[A14] = load_field(c, r[A14], 1);
             r[A14] = rd_word(c, r[A14] + S::ISIZEX);
             r[A7] = gsp_addxy(c, r[A7], r[A14]);
         } else {
@@ -80,7 +80,7 @@ bool draw_character(gsp_t *c, int &slept)
     r[A1] = gsp_sub(c, r[A1], 1, 0);
     r[A1] = gsp_sll(c, r[A1], 5);
     r[A1] = gsp_add(c, r[A1], r[A11], 0);
-    r[A1] = gsp_ld(c, r[A1], 1);
+    r[A1] = load_field(c, r[A1], 1);
     r[A3] = rd_word(c, r[A1] + S::ICTRL);
     save_register(c, r[A1]);
     save_register(c, r[A14]);
@@ -126,7 +126,7 @@ bool draw_character(gsp_t *c, int &slept)
     } else {
         native::hit(as_dma);
         save_register(c, r[A3]);
-        r[A2] = gsp_ld(c, r[A1], 1);
+        r[A2] = load_field(c, r[A1], 1);
         r[A3] = rd_long(c, r[A1] + S::ISAG);
         {
             const Frame f(c);
@@ -164,7 +164,7 @@ int string_loop(gsp_t *c, bool spacing)
     auto &r = c->r;
     for (;; spacing = true) {
         if (spacing) r[A9] = gsp_addxy(c, r[A9], r[A10]);
-        r[A1] = gsp_sext(gsp_rd(c, r[A8], 8), 8);
+        r[A1] = gsp_sext(read_raw(c, r[A8], 8), 8);
         set_result_flags(c, r[A1]);
         if (c->z || (c->n ^ c->v)) break;
         r[A8] = gsp_add(c, r[A8], 8, 0);

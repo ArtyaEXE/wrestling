@@ -16,12 +16,12 @@ using namespace shake_state;
 
 uint32_t signed_sample(gsp_t *c, uint32_t address)
 {
-    return uint32_t(static_cast<int16_t>(gsp_rd(c, address, 16)));
+    return uint32_t(static_cast<int16_t>(read_raw(c, address, 16)));
 }
 
 bool spawn_shake(gsp_t *c, uint32_t parent, uint32_t duration, ProcessLocals locals)
 {
-    if (gsp_rd(c, shake.active, 16)) {
+    if (read_raw(c, shake.active, 16)) {
         native::hit(replaced);
         remove_processes_by_id(c, parent, eq::game::SHAKE_PID);
         const auto previous = signed_sample(c, shake.offset);

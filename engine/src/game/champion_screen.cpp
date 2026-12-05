@@ -41,7 +41,7 @@ bool submit_score(gsp_t *c, bool team, uint32_t player, uint32_t input_player, u
     }
     const auto entered = champ.entered + player * 48;
     wr_long(c, entered, 0);
-    gsp_wr(c, entered + 32, 8, 0);
+    write_raw(c, entered + 32, 8, 0);
     const bool world = rd_word(c, champ.belt) != 0;
     return create_score_input(c, {input_player, score, team ? champ.tag : (world ? champ.world : champ.inter),
         team ? A::AUD_TAG : (world ? A::AUD_BEATEN : A::AUD_INTER),
@@ -128,10 +128,10 @@ int wait_solo(gsp_t *c)
         if (!find_other_process(c, G::HI_INPUT_PID + player, ~0u))
             return begin_screen_wipe(c, WipeCaller::champion_solo);
         for (auto reg : {A8, A9, A10})
-            gsp_push(c, c->r[reg]);
+            push_word(c, c->r[reg]);
         if (!call_cpp<cycle_colours>(c)) return 1;
         for (auto reg : {A10, A9, A8})
-            c->r[reg] = gsp_pop(c);
+            c->r[reg] = pop_word(c);
     }
     return check_solo(c, player);
 }

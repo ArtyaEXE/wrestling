@@ -75,8 +75,8 @@ int nap(gsp_t *c, uint32_t ticks, const char *wake)
 {
     return sleep(c, a.prcslp, ticks, at(wake));
 }
-uint32_t ld(gsp_t *c, uint32_t at_) { return gsp_ld(c, at_, 1); }
-void st(gsp_t *c, uint32_t at_, uint32_t v) { gsp_st(c, at_, 1, v); }
+uint32_t ld(gsp_t *c, uint32_t at_) { return load_field(c, at_, 1); }
+void st(gsp_t *c, uint32_t at_, uint32_t v) { store_field(c, at_, 1, v); }
 
 bool kill_class(gsp_t *c, uint32_t pid)
 {
@@ -360,11 +360,11 @@ int draw_operator_message(gsp_t *c)
         auto out = buffer;
         for (unsigned ch = 0; ch < kLineChars; ++ch) {
             { const Frame read(c); read_cmos(c, CmosSize::byte, true); }
-            gsp_wr(c, out, 8, r[A0]);
+            write_raw(c, out, 8, r[A0]);
             out += 8;
             if (!r[A0]) break;
         }
-        if (r[A0]) gsp_wr(c, out, 8, 0);
+        if (r[A0]) write_raw(c, out, 8, 0);
         r[A6] = load_palette_color(c, a.gold);
         r[A8] = buffer;
         r[A9] = ((50 + 45 * line) << 16) | 200;
@@ -672,13 +672,13 @@ int gen_tips_print(gsp_t *c)
         if (!r[A4]) break;
         for (int reg : {A1, A3}) {
             r[A12] -= c->fs[1];
-            gsp_st(c, r[A12], 1, r[reg]);
+            store_field(c, r[A12], 1, r[reg]);
         }
         if (!call_cpp<copy_rom_text>(c) || !call_cpp<setup_message>(c, {{A2, a.gen_setup}})) return 1;
         wr_word(c, a.cursy, r[A3]);
         if (!call_cpp<print_centered_buffer>(c)) return 1;
         for (int reg : {A3, A1}) {
-            r[reg] = gsp_ld(c, r[A12], 1);
+            r[reg] = load_field(c, r[A12], 1);
             r[A12] += c->fs[1];
         }
         r[A3] = gsp_add(c, r[A3], 15, 0);

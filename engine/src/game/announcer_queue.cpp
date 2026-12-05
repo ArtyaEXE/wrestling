@@ -88,14 +88,14 @@ using SpeechState = audio::Commentary;
 uint32_t read_queue_position(gsp_t *c, uint32_t address, SpeechState::Position SpeechState::*position, unsigned width)
 {
     if (const auto *state = commentary_state(c); state && width == 32) return queue.first + (state->*position).bits;
-    const auto value = gsp_rd(c, address, width);
+    const auto value = read_raw(c, address, width);
     return c->fe[1] ? gsp_sext(value, width) : value;
 }
 
 void write_queue_position(gsp_t *c, uint32_t address, SpeechState::Position SpeechState::*position, unsigned width, uint32_t value)
 {
     if (auto *state = commentary_state(c); state && width == 32) (state->*position).bits = value - queue.first;
-    else gsp_wr(c, address, width, value);
+    else write_raw(c, address, width, value);
 }
 
 uint32_t read_queued_clip(gsp_t *c, uint32_t address)
@@ -111,7 +111,7 @@ void write_queued_clip(gsp_t *c, uint32_t address, unsigned width, uint32_t clip
     const SpeechState::Position slot{address - queue.first};
     if (auto *state = commentary_state(c); state && width == 16 && slot.in(state->clips.size()))
         state->clips[slot.index()] = static_cast<uint16_t>(clip);
-    else gsp_wr(c, address, width, clip);
+    else write_raw(c, address, width, clip);
 }
 
 struct Commentary {
@@ -262,7 +262,7 @@ namespace {
 bool play_crowd_response(gsp_t *c)
 {
     auto &r = c->r;
-    for (int reg : {A0,A1,A3,A5}) gsp_push(c,c->r[reg]);
+    for (int reg : {A0,A1,A3,A5}) push_word(c,c->r[reg]);
     const auto base = r[A3];
     const auto table = find_crowd_clip(base);
     draw_zero_to(c, read_clip(c, table, base, base - 16));
@@ -282,7 +282,7 @@ bool play_crowd_response(gsp_t *c)
     c->z = (r[A3] & eq::game::C_RANDOM) == 0;
     if (!c->z) r[A4] = observed(c, read_clip(c, table, base, row + 48));
     if (!call_cpp<crowd_cheer>(c)) return false;
-    for (int reg : {A5,A3,A1,A0}) c->r[reg]=gsp_pop(c);
+    for (int reg : {A5,A3,A1,A0}) c->r[reg]=pop_word(c);
     return true;
 }
 
@@ -436,9 +436,9 @@ void clear_speech_history(gsp_t *c)
         c->r[A1] += static_cast<uint32_t>(state->history.size() * 16);
         return;
     }
-    gsp_st(c, last_voice_cursor, 1, last_voice);
+    store_field(c, last_voice_cursor, 1, last_voice);
     for (unsigned i = 0; i < 2; ++i) {
-        gsp_st(c, c->r[A1], 1, 0);
+        store_field(c, c->r[A1], 1, 0);
         c->r[A1] += c->fs[1];
     }
 }
@@ -454,7 +454,7 @@ bool add_voice(gsp_t *c)
 {
     auto &r = c->r;
     r[SP] -= c->fs[1];
-    gsp_st(c, r[SP], 1, r[A1]);
+    store_field(c, r[SP], 1, r[A1]);
     r[A1] = read_queue_position(c, queue.write, &SpeechState::tail, c->fs[1]);
     gsp_sub(c, r[A0], kLastQueuedClip, 0);
     const bool valid = static_cast<int32_t>(r[A0]) >= 0 && r[A0] <= kLastQueuedClip;
@@ -467,7 +467,7 @@ bool add_voice(gsp_t *c)
         }
         write_queue_position(c, queue.write, &SpeechState::tail, c->fs[1], r[A1]);
     } else native::hit(invalid_clip);
-    r[A1] = gsp_ld(c, r[SP], 1);
+    r[A1] = load_field(c, r[SP], 1);
     r[SP] += c->fs[1];
     r[A0] = observed(c, valid ? 0 : ~0u);
     return true;
@@ -660,7 +660,7 @@ bool request_speech(gsp_t *c)
     auto &r = c->r;
     if (auto *state = sound_task_state(c)) state->speech_table = r[A2];
     else wr_long(c, speech.table, r[A2]);
-    for (int reg : {A0,A1,A2,A3}) gsp_push(c, r[reg]);
+    for (int reg : {A0,A1,A2,A3}) push_word(c, r[reg]);
     const auto *layout = find_speech(r[A2]);
     const bool known_header = layout && layout->phrases != ClipTable::special_last_stuff;
     const auto reset = known_header && c->fs[0] == 16 ? layout->reset : rd_word(c, r[A2] - 80);
@@ -668,7 +668,7 @@ bool request_speech(gsp_t *c)
     r[A3] = known_header ? clip_address(layout->crowd) : rd_long(c, r[A2] - 64);
     if (r[A3] && !call_cpp<play_crowd_response>(c)) return false;
     if (!choose_speech(c, layout)) return false;
-    for (int reg : {A3,A2,A1,A0}) r[reg] = gsp_pop(c);
+    for (int reg : {A3,A2,A1,A0}) r[reg] = pop_word(c);
     return true;
 }
 

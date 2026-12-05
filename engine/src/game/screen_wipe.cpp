@@ -35,7 +35,7 @@ uint32_t begin_display_wait(gsp_t *c)
 
 int wait_for_legacy_display(gsp_t *c, uint32_t return_pc)
 {
-    gsp_push(c, return_pc);
+    push_word(c, return_pc);
     park_display_wait(c, begin_display_wait(c));
     return 1;
 }
@@ -269,7 +269,7 @@ bool register_screen_wipe(const SymbolLookup &sym, std::string &error)
          }},
         {wipe.last, returns},
         {special, [](gsp_t *c) {
-             gsp_push(c, match_wipe.clear_return);
+             push_word(c, match_wipe.clear_return);
              if (clear_world(c)) return wait_for_legacy_display(c, wipe.last);
              return 1;
          }},

@@ -25,7 +25,7 @@ namespace M = eq::mproc;
 namespace D = eq::display;
 constexpr uint32_t track_time = 32, track_image = 48, end_flash = 0x8002;
 
-uint32_t word(gsp_t *c, uint32_t address) { return gsp_rd(c, address, 16); }
+uint32_t word(gsp_t *c, uint32_t address) { return read_raw(c, address, 16); }
 uint32_t signed_word(gsp_t *c, uint32_t address) { return uint32_t(static_cast<int16_t>(word(c, address))); }
 
 bool spawn_effect(gsp_t *c, const ProcessTask &task, uint32_t id, uint32_t wake, unsigned caller_slots)

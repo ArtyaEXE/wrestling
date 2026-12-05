@@ -20,9 +20,9 @@ native::Probe left("win streak: left"), right("win streak: right"), clamp("win s
 
 bool make_digit(gsp_t *c, uint32_t caller)
 {
-    gsp_push(c, caller); // The allocator reports the calling instruction if it runs out of objects.
+    push_word(c, caller); // The allocator reports the calling instruction if it runs out of objects.
     if (!begin_object(c)) return false;
-    gsp_pop(c);
+    pop_word(c);
     return true;
 }
 
@@ -39,7 +39,7 @@ bool draw_side(gsp_t *c, unsigned player)
     set_result_flags(c, r[A0] = pack_decimal(r[A0]));
     r[A9] = r[A0];
     r[A0] = gsp_add(c, (r[A0] & 15) * 32, streak.digits, 0);
-    r[A2] = gsp_ld(c, r[A0], 1);
+    r[A2] = load_field(c, r[A0], 1);
     r[A0] = side.units_x << 16;
     r[A1] = 0x23u << 16;
     r[A3] = kLifebarNameZ;
@@ -48,19 +48,19 @@ bool draw_side(gsp_t *c, unsigned player)
     set_result_flags(c, r[A5]);
     r[A6] = r[A7] = 0; c->z = 1;
     if (!make_digit(c, side.after_units)) return false;
-    gsp_st(c, streak.handles, 1, r[A8]);
+    store_field(c, streak.handles, 1, r[A8]);
     if (player) r[A10] = r[A8];
     r[A9] = gsp_add(c, ((r[A9] >> 4) & 15) * 32, streak.digits, 0);
-    r[A2] = gsp_ld(c, r[A9], 1);
+    r[A2] = load_field(c, r[A9], 1);
     r[A0] = (side.units_x - 7) << 16;
     r[A1] = 0x23u << 16;
     set_result_flags(c, r[A1]);
     if (!make_digit(c, side.after_tens)) return false;
-    gsp_st(c, streak.handles + 32, 1, r[A8]);
+    store_field(c, streak.handles + 32, 1, r[A8]);
     r[A0] = side.plate;
     set_result_flags(c, r[A0]);
     if (!call_cpp<begin_table_object>(c)) return false;
-    gsp_st(c, streak.handles + 64, 1, r[A8]);
+    store_field(c, streak.handles + 64, 1, r[A8]);
     return true;
 }
 
@@ -80,13 +80,13 @@ bool replace_wins(gsp_t *c)
     if (c->z) { native::hit(skipped); return true; }
 
     for (unsigned i = 0; i < 3; ++i) {
-        r[A0] = gsp_ld(c, streak.handles + i*32, 1);
+        r[A0] = load_field(c, streak.handles + i*32, 1);
         set_result_flags(c, r[A0]);
         if (!r[A0]) continue;
         native::hit(replaced);
-        gsp_push(c, streak.after_delete[i]);
+        push_word(c, streak.after_delete[i]);
         if (!delete_object(c, r[A0])) return false;
-        gsp_pop(c);
+        pop_word(c);
     }
     r[A1] = gsp_sub(c, rd_word(c, streak.winner), 1, 0);
     const unsigned player = r[A1] != 0;

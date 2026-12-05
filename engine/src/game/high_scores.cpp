@@ -68,7 +68,7 @@ bool draw_row(gsp_t *c, Table table, const Page &page)
         native::hit(highlighted);
         move_value(c, A11, scores.blue);
     }
-    for (auto reg : {A3,A7,A8,A9,A10,A11}) gsp_push(c,c->r[reg]);
+    for (auto reg : {A3,A7,A8,A9,A10,A11}) push_word(c,c->r[reg]);
     move_value(c, A1, page.bank);
     if (!call_cpp<select_cmos_page>(c)) return false;
     move_value(c, A5, table == Table::streak ? scores.copy_streak : scores.copy);
@@ -84,7 +84,7 @@ bool draw_row(gsp_t *c, Table table, const Page &page)
     } else if (table == Table::pin) {
         if (!call_cpp<draw_pin_score_row>(c)) return false;
     } else if (!call_cpp<draw_streak_score_row>(c)) return false;
-    for (auto reg : {A11,A10,A9,A8,A7,A3}) c->r[reg] = gsp_pop(c);
+    for (auto reg : {A11,A10,A9,A8,A7,A3}) c->r[reg] = pop_word(c);
     return true;
 }
 
@@ -103,10 +103,10 @@ bool draw_score_page(gsp_t *c, ScoreTable table)
 {
     const auto &page = scores.page[static_cast<unsigned>(table)];
     const bool scroll = scrolling(table);
-    if (scroll) gsp_push(c,c->r[A5]);
+    if (scroll) push_word(c,c->r[A5]);
     if (!title_art(c, page, scroll)) return false;
     if (scroll) {
-        c->r[A9] = gsp_pop(c);
+        c->r[A9] = pop_word(c);
         wr_word(c, scores.starting, c->r[A9]);
         c->r[A7] = eq::link::HS_SIZE;
         c->r[A9] = low_product(c, c->r[A9], c->r[A7]);

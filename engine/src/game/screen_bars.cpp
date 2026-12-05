@@ -21,7 +21,7 @@ native::Probe moving_bar("MOVE_LINE: a bar"), moving_edge("MOVE_LINE: start edge
 
 void set_horizontal_edge(gsp_t *c, uint32_t index, bool starting)
 {
-    const bool upward = (gsp_rd(c, bars.direction, 16) & 0x8000u) != 0;
+    const bool upward = (read_raw(c, bars.direction, 16) & 0x8000u) != 0;
     const auto edge = 43 * (index - (starting ? 1u : 0u) + (upward ? 1u : 0u));
     if (starting == upward) wr_long(c, bars.bottom_right, (edge - 254u) << 16);
     else wr_long(c, bars.top_left, edge << 16);

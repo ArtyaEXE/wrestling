@@ -30,8 +30,8 @@ native::Probe explosion("animate_fwexp"), explosion_end("animate_fwexp: done"), 
     pan_text("pan_around: congratulations"), pan_rumble("pan_around: 2 on 8"), pan_8("pan_around: 1 on 8"),
     pan_back("pan_around: back down"), congrats("print_congrats");
 
-uint32_t ld(gsp_t *c, uint32_t at) { return gsp_ld(c, at, 1); }
-void st(gsp_t *c, uint32_t at, uint32_t v) { gsp_st(c, at, 1, v); }
+uint32_t ld(gsp_t *c, uint32_t at) { return load_field(c, at, 1); }
+void st(gsp_t *c, uint32_t at, uint32_t v) { store_field(c, at, 1, v); }
 
 uint32_t random_below(gsp_t *c, uint32_t range)
 {

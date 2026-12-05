@@ -82,7 +82,7 @@ bool splat_projectile(gsp_t *c, uint32_t projectile)
     }
     const auto id = rd_word(c, projectile + P::SP_ID);
     r[A14] = gsp_add(c, gsp_sll(c, id, 5), projectile_splats, 0);
-    set_result_flags(c, r[A0] = gsp_ld(c, r[A14], 1));
+    set_result_flags(c, r[A0] = load_field(c, r[A14], 1));
     return call_cpp<change_particle_animation>(c);
 }
 }
@@ -412,10 +412,10 @@ bool salt_bucket_disabled(gsp_t *c)
 bool request_salt_bucket(gsp_t *c)
 {
     if (salt_bucket_disabled(c)) return true;
-    for (auto reg : {A1, A4, A7, A10, A11}) gsp_push(c, c->r[reg]);
+    for (auto reg : {A1, A4, A7, A10, A11}) push_word(c, c->r[reg]);
     c->r[A10] = c->r[A13];
     if (!create(c, eq::game::DEBRIS_PID, bucket.emitter)) return false;
-    for (auto reg : {A11, A10, A7, A4, A1}) c->r[reg] = gsp_pop(c);
+    for (auto reg : {A11, A10, A7, A4, A1}) c->r[reg] = pop_word(c);
     return true;
 }
 

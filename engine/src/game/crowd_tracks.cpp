@@ -26,7 +26,7 @@ native::Probe initialized("crowd: initialized tracks"), advanced("crowd: an entr
 
 uint32_t read_next(gsp_t *c, uint32_t &cursor, int field)
 {
-    const auto value = gsp_ld(c, cursor, field);
+    const auto value = load_field(c, cursor, field);
     cursor += c->fs[field];
     return value;
 }
@@ -44,21 +44,21 @@ int start_crowd(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(initialized);
-    gsp_st(c, crowd.process, 1, r[A13]);
+    store_field(c, crowd.process, 1, r[A13]);
     r[A1] = crowd.scripts;
     r[A2] = crowd.list;
     for (r[A0] = track_count; r[A0]; --r[A0]) {
         r[A3] = read_next(c, r[A1], 1);
-        gsp_st(c, r[A2] + time_left, 0, read_next(c, r[A3], 0));
-        gsp_st(c, r[A2] + current_frame, 1, read_next(c, r[A3], 1));
-        gsp_st(c, r[A2], 1, r[A3]);
-        gsp_st(c, r[A2] + first_cheer, 1, read_next(c, r[A1], 1));
-        gsp_st(c, r[A2] + second_cheer, 1, read_next(c, r[A1], 1));
-        gsp_st(c, r[A2] + repeat_start, 1, 0);
-        gsp_st(c, r[A2] + repeat_count, 0, 0);
+        store_field(c, r[A2] + time_left, 0, read_next(c, r[A3], 0));
+        store_field(c, r[A2] + current_frame, 1, read_next(c, r[A3], 1));
+        store_field(c, r[A2], 1, r[A3]);
+        store_field(c, r[A2] + first_cheer, 1, read_next(c, r[A1], 1));
+        store_field(c, r[A2] + second_cheer, 1, read_next(c, r[A1], 1));
+        store_field(c, r[A2] + repeat_start, 1, 0);
+        store_field(c, r[A2] + repeat_count, 0, 0);
         r[A2] = gsp_add(c, r[A2], track_size, 0);
     }
-    gsp_st(c, r[A2], 1, 0);
+    store_field(c, r[A2], 1, 0);
     return wait_for_tick(c);
 }
 
@@ -70,8 +70,8 @@ void update_sprite(gsp_t *c)
     if (c->c) return;
     gsp_sub(c, r[A0], track_count - 1, 0);
     if (!c->z && !(c->n ^ c->v)) return;
-    r[A0] = gsp_ld(c, crowd.list + track_size * r[A0] + current_frame, 1);
-    r[A1] = gsp_ld(c, object + D::OIMG, 1);
+    r[A0] = load_field(c, crowd.list + track_size * r[A0] + current_frame, 1);
+    r[A1] = load_field(c, object + D::OIMG, 1);
     if (!gsp_sub(c, r[A1], r[A0], 0)) return;
     native::hit(changed);
     const auto image = r[A0];
@@ -86,18 +86,18 @@ void update_sprite(gsp_t *c)
         r[A5] = rd_word(c, object + D::OSIZEX) - r[A14];
     }
     r[A2] = rd_word(c, object + D::OXPOS) + rd_word(c, object + D::OXVEL) - r[A4] + r[A5];
-    gsp_st(c, object + D::OXPOS, 0, r[A2]);
-    gsp_st(c, object + D::OXVEL, 0, r[A4]);
+    store_field(c, object + D::OXPOS, 0, r[A2]);
+    store_field(c, object + D::OXVEL, 0, r[A4]);
     r[A4] = rd_word(c, image + I::IANIOFFY);
     r[A2] = rd_word(c, object + D::OYPOS) + rd_word(c, object + D::OYVEL);
     r[A2] = gsp_sub(c, r[A2], r[A4], 0);
-    gsp_st(c, object + D::OYPOS, 0, r[A2]);
-    gsp_st(c, object + D::OYVEL, 0, r[A4]);
+    store_field(c, object + D::OYPOS, 0, r[A2]);
+    store_field(c, object + D::OYVEL, 0, r[A4]);
     r[A2] = image; r[A3] = r[A1];
-    gsp_st(c, object + D::OIMG, 1, image);
-    gsp_st(c, object + D::OSIZE, 1, gsp_ld(c, image, 1));
-    gsp_st(c, object + D::OSAG, 1, gsp_ld(c, image + I::ISAG, 1));
-    gsp_wr(c, object + D::OCTRL + 7, 5, gsp_rd(c, image + I::ICTRL + 7, 5));
+    store_field(c, object + D::OIMG, 1, image);
+    store_field(c, object + D::OSIZE, 1, load_field(c, image, 1));
+    store_field(c, object + D::OSAG, 1, load_field(c, image + I::ISAG, 1));
+    write_raw(c, object + D::OCTRL + 7, 5, read_raw(c, image + I::ICTRL + 7, 5));
     c->fs[0] = 16; c->fe[0] = 1;
 }
 
@@ -107,16 +107,16 @@ int update_crowd(gsp_t *c)
     r[A4] = crowd.list - track_size;
     for (;;) {
         r[A4] = gsp_add(c, r[A4], track_size, 0);
-        if (!gsp_ld(c, r[A4], 1)) break;
+        if (!load_field(c, r[A4], 1)) break;
         native::hit(advanced);
         if (!advance_crowd_track(c, r[A4])) return 1;
     }
     if (rd_word(c, crowd.ticks) & 1) {
         native::hit(odd);
-        r[A8] = gsp_ld(c, crowd.objects, 1);
+        r[A8] = load_field(c, crowd.objects, 1);
         do {
             update_sprite(c);
-            r[A8] = gsp_ld(c, r[A8], 1);
+            r[A8] = load_field(c, r[A8], 1);
         } while (r[A8]);
     }
     return wait_for_tick(c);
@@ -132,11 +132,11 @@ bool advance_crowd_track(gsp_t *c, uint32_t track, unsigned caller_slots)
     native::hit(tick);
     r[A14] = gsp_sub(c, rd_word(c, track + time_left), 1, 0);
     if (r[A14]) {
-        gsp_st(c, track + time_left, 0, r[A14]);
+        store_field(c, track + time_left, 0, r[A14]);
         r[A14] = 1;
         return true;
     }
-    auto next = gsp_ld(c, track, 1);
+    auto next = load_field(c, track, 1);
     const auto operand = [&](int field) {
         const auto value = read_next(c, next, field);
         r[A5] = next;
@@ -147,9 +147,9 @@ bool advance_crowd_track(gsp_t *c, uint32_t track, unsigned caller_slots)
         r[A14] = operand(0);
         if (static_cast<int32_t>(r[A14]) >= 0) {
             native::hit(frame);
-            gsp_st(c, track + time_left, 0, r[A14]);
-            gsp_st(c, track + current_frame, 1, operand(1));
-            gsp_st(c, track, 1, next);
+            store_field(c, track + time_left, 0, r[A14]);
+            store_field(c, track + current_frame, 1, operand(1));
+            store_field(c, track, 1, next);
             r[A14] = gsp_sub(c, 1, 1, 0);
             return true;
         }
@@ -168,38 +168,38 @@ bool advance_crowd_track(gsp_t *c, uint32_t track, unsigned caller_slots)
             return true;
         case CrowdOpcode::go_to:
             native::hit(branch);
-            next = gsp_ld(c, next, 1);
-            gsp_st(c, track, 1, next);
+            next = load_field(c, next, 1);
+            store_field(c, track, 1, next);
             r[A5] = next;
             break;
         case CrowdOpcode::random_wait: {
             native::hit(wait);
             const auto maximum = operand(0);
             const auto delay = draw_zero_to(c, maximum, (caller_slots + 1) * 32);
-            gsp_st(c, track + time_left, 0, delay);
-            gsp_st(c, track, 1, next);
+            store_field(c, track + time_left, 0, delay);
+            store_field(c, track, 1, next);
             return true;
         }
         case CrowdOpcode::random_repeat: {
             native::hit(repeat);
             const auto maximum = operand(0);
-            gsp_st(c, track + repeat_start, 1, next);
+            store_field(c, track + repeat_start, 1, next);
             const auto count = draw_zero_to(c, maximum, (caller_slots + 1) * 32);
-            gsp_st(c, track + repeat_count, 0, count);
+            store_field(c, track + repeat_count, 0, count);
             break;
         }
         case CrowdOpcode::next_repeat:
             r[A0] = gsp_sub(c, rd_word(c, track + repeat_count), 1, 0);
-            gsp_st(c, track + repeat_count, 0, r[A0]);
+            store_field(c, track + repeat_count, 0, r[A0]);
             if (static_cast<int32_t>(r[A0]) > 0) {
                 native::hit(again);
-                next = gsp_ld(c, track + repeat_start, 1);
-                gsp_st(c, track, 1, next);
+                next = load_field(c, track + repeat_start, 1);
+                store_field(c, track, 1, next);
                 r[A5] = next;
             } else {
                 native::hit(finished);
                 r[A0] = 0; c->z = 1;
-                gsp_st(c, track + repeat_count, 0, 0);
+                store_field(c, track + repeat_count, 0, 0);
             }
             break;
         case CrowdOpcode::code:
@@ -239,11 +239,11 @@ bool crowd_cheer(gsp_t *c)
     r[A5] = track_count;
     r[A6] = 1;
     const auto start = [&](uint32_t entry) {
-        gsp_st(c, entry, 1, gsp_ld(c, entry + first_cheer, 1));
+        store_field(c, entry, 1, load_field(c, entry + first_cheer, 1));
         wr_word(c, entry + time_left, r[A6]);
     };
     do {
-        r[A1] = gsp_ld(c, r[A4] + first_cheer, 1);
+        r[A1] = load_field(c, r[A4] + first_cheer, 1);
         if (r[A1] == cheer.side2 || r[A1] == cheer.side3 || r[A1] == cheer.dave) {
             // the side crowd's other parts go with side 1; Dave never cheers
         } else {
@@ -255,21 +255,21 @@ bool crowd_cheer(gsp_t *c)
                 if (skip) native::hit(left_out);
             }
             if (!skip && !((r[A3] >> eq::game::B_OVERRIDE) & 1)) {
-                r[A8] = gsp_ld(c, r[A4] + first_cheer, 1);
-                r[A9] = gsp_ld(c, r[A4], 1);
+                r[A8] = load_field(c, r[A4] + first_cheer, 1);
+                r[A9] = load_field(c, r[A4], 1);
                 gsp_sub(c, r[A9], r[A8], 0);
                 skip = !(c->n ^ c->v);
                 if (skip) native::hit(busy);
             } else if (!skip)
                 native::hit(overridden);
             if (!skip) {
-                gsp_st(c, r[A4], 1, gsp_ld(c, r[A4] + first_cheer, 1));
+                store_field(c, r[A4], 1, load_field(c, r[A4] + first_cheer, 1));
                 if ((r[A3] >> eq::game::B_L_OR_S) & 1) {
                     native::hit(long_cheer);
-                    gsp_st(c, r[A4], 1, gsp_ld(c, r[A4] + second_cheer, 1));
+                    store_field(c, r[A4], 1, load_field(c, r[A4] + second_cheer, 1));
                 }
                 wr_word(c, r[A4] + time_left, r[A6]);
-                r[A1] = gsp_ld(c, r[A4] + first_cheer, 1);
+                r[A1] = load_field(c, r[A4] + first_cheer, 1);
                 gsp_sub(c, r[A1], cheer.side1, 0);
                 if (c->z) {
                     native::hit(side_crowd);

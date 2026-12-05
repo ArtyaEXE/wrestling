@@ -35,12 +35,12 @@ native::Probe show_enter("show_options"), ignored("show_options: not asked"),
 
 bool is_human(gsp_t *c, uint32_t fighter)
 {
-    return static_cast<int16_t>(gsp_rd(c, fighter + eq::plyr::PLYRNUM, 16)) < 2;
+    return static_cast<int16_t>(read_raw(c, fighter + eq::plyr::PLYRNUM, 16)) < 2;
 }
 
 uint32_t hint_flags(gsp_t *c, uint32_t fighter)
 {
-    return hints[gsp_rd(c, fighter + eq::plyr::PLYR_SIDE, 8) != 0];
+    return hints[read_raw(c, fighter + eq::plyr::PLYR_SIDE, 8) != 0];
 }
 
 int wait_to_close(gsp_t *c, const ProcessLocals &saved)

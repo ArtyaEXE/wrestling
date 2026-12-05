@@ -25,7 +25,7 @@ using native::hit;
 
 int32_t coordinate(gsp_t *c, uint32_t address)
 {
-    return static_cast<int16_t>(gsp_rd(c, address, 16));
+    return static_cast<int16_t>(read_raw(c, address, 16));
 }
 
 bool within(int32_t value, int32_t center, int32_t distance)

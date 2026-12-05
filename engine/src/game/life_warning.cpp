@@ -21,9 +21,9 @@ native::Probe partner("flash_obj: drone with a teammate"), sound_only("flash_obj
 
 int remove_warning(gsp_t *c)
 {
-    gsp_push(c, warning.after_delete);
+    push_word(c, warning.after_delete);
     if (!delete_object(c, c->r[A8])) return 1;
-    gsp_pop(c);
+    pop_word(c);
     return die(c, warning.die);
 }
 
@@ -45,7 +45,7 @@ int check_wrestlers(gsp_t *c)
 int paint_warning(gsp_t *c, bool red)
 {
     const auto color = load_palette_color(c, red ? warning.red : warning.white);
-    gsp_st(c, c->r[A8] + eq::display::OPAL, 0, color);
+    store_field(c, c->r[A8] + eq::display::OPAL, 0, color);
     if (red) return sleep(c, warning.sleep, 4, warning.white_wake);
     if (--c->r[A9]) return check_wrestlers(c);
     native::hit(expired);
@@ -101,7 +101,7 @@ int start_warning(gsp_t *c)
     }
     if (!call_sound_word(c, music)) return 1;
     r[A2] = warning.picture;
-    const auto wrestler = gsp_ld(c, r[A13] + eq::mproc::PDATA, 1);
+    const auto wrestler = load_field(c, r[A13] + eq::mproc::PDATA, 1);
     r[A0] = fighter_word(c, wrestler, FighterWord::team) ? 0xe4u << 16 : 0x85u << 16;
     r[A1] = 0x18u << 16;
     r[A3] = kLifebarNameZ;
@@ -109,9 +109,9 @@ int start_warning(gsp_t *c)
     r[A5] = eq::game::CLSDEAD;
     set_result_flags(c,r[A5]);
     r[A6] = r[A7] = 0; c->z = 1;
-    gsp_push(c, warning.after_new);
+    push_word(c, warning.after_new);
     if (!begin_object(c)) return 1;
-    gsp_pop(c);
+    pop_word(c);
     r[A9] = 20;
     return check_wrestlers(c);
 }

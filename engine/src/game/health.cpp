@@ -47,7 +47,7 @@ uint32_t match_modifier(gsp_t *c, uint32_t victim)
 
 int32_t attack_damage(gsp_t *c, int32_t delta, uint32_t victim, uint32_t attacker)
 {
-    const auto hitter = gsp_ld(c, victim + P::WHOHITME, 1);
+    const auto hitter = load_field(c, victim + P::WHOHITME, 1);
     if (hitter && hitter == attacker) {
         if (fighter_word(c, attacker, FighterWord::team) == fighter_word(c, victim, FighterWord::team)) {
             native::hit(friendly);
@@ -57,7 +57,7 @@ int32_t attack_damage(gsp_t *c, int32_t delta, uint32_t victim, uint32_t attacke
         if (count) {
             native::hit(combo_hit);
             delta = std::min(signed_value(count - 10), -4);
-            gsp_st(c, health.multiplier, 0, 0);
+            store_field(c, health.multiplier, 0, 0);
         } else {
             const auto multiplier = rd_word(c, health.multiplier);
             c->r[A9] = multiplier;
@@ -65,7 +65,7 @@ int32_t attack_damage(gsp_t *c, int32_t delta, uint32_t victim, uint32_t attacke
                 native::hit(amplified);
                 delta = combat::amplified_damage(delta, multiplier);
                 c->r[A9] = 0;
-                gsp_st(c, health.multiplier, 0, 0);
+                store_field(c, health.multiplier, 0, 0);
             }
         }
     }
@@ -84,19 +84,19 @@ uint32_t count_death(gsp_t *c, uint32_t player)
         r[A1] = partner;
         const auto other = read_process_ptr(c, partner);
         r[A0] = other;
-        gsp_st(c, other + P::I_WILL_DIE, 0, 1);
+        store_field(c, other + P::I_WILL_DIE, 0, 1);
     }
     r[A1] = player;
     if (signed_value(player) < 2) return fighter;
-    const auto flags = gsp_ld(c, fighter + P::STATUS_FLAGS, 1);
+    const auto flags = load_field(c, fighter + P::STATUS_FLAGS, 1);
     if (flags & P::M_COUNTED_DEAD) return fighter;
     native::hit(counted);
-    gsp_st(c, fighter + P::STATUS_FLAGS, 1, flags | P::M_COUNTED_DEAD);
-    const auto counter = gsp_ld(c, health.counter, 1);
+    store_field(c, fighter + P::STATUS_FLAGS, 1, flags | P::M_COUNTED_DEAD);
+    const auto counter = load_field(c, health.counter, 1);
     r[A0] = counter;
     const auto left = counter ? rd_word(c, health.remaining) : 0;
     if (left) {
-        gsp_st(c, health.remaining, 0, left - 1);
+        store_field(c, health.remaining, 0, left - 1);
         set_process_ticks(c, counter, 1, c->fs[0]);
     }
     return fighter;
@@ -123,16 +123,16 @@ bool finish_death(gsp_t *c, uint32_t player, uint32_t meter, unsigned caller_slo
 {
     auto &r = c->r;
     const auto victim = count_death(c, player);
-    const auto attacker = r[A8] = gsp_ld(c, victim + P::WHOHITME, 1);
+    const auto attacker = r[A8] = load_field(c, victim + P::WHOHITME, 1);
     if (combo_available(c, attacker) && (r[A0] = rd_word(c, attacker + P::COMBO_COUNT))) {
         native::hit(deferred);
-        gsp_st(c, meter + L::PLT_LIFE, 0, 1);
-        gsp_st(c, victim + P::I_WILL_DIE, 0, 1);
+        store_field(c, meter + L::PLT_LIFE, 0, 1);
+        store_field(c, victim + P::I_WILL_DIE, 0, 1);
         return true;
     }
     if (!play_fixed_sound(c, 0x34, caller_slots)) return false;
-    gsp_st(c, victim + P::ROLL_POS, 0, 0);
-    const auto hitter = gsp_ld(c, victim + P::WHOHITME, 1);
+    store_field(c, victim + P::ROLL_POS, 0, 0);
+    const auto hitter = load_field(c, victim + P::WHOHITME, 1);
     r[A10] = hitter;
     const auto attack = r[A0] = fighter_word(c, hitter, FighterWord::attack_mode);
     const auto mode = fighter_word(c, victim, FighterWord::mode);
@@ -148,29 +148,29 @@ bool finish_death(gsp_t *c, uint32_t player, uint32_t meter, unsigned caller_slo
         } else if (can_fall(mode)) {
             native::hit(fall);
             if (!start_death_animation(c, victim, ImpactAnimation::fall_back, caller_slots)) return false;
-            const auto velocity = gsp_ld(c, victim + P::OBJ_XVEL, 1);
+            const auto velocity = load_field(c, victim + P::OBJ_XVEL, 1);
             r[A2] = velocity;
             if (signed_value(velocity) <= (2 << 16)) {
                 const auto x = rd_word(c, victim + P::OBJ_XPOSINT);
-                const auto current_hitter = gsp_ld(c, victim + P::WHOHITME, 1);
+                const auto current_hitter = load_field(c, victim + P::WHOHITME, 1);
                 const auto hit_x = rd_word(c, current_hitter + P::OBJ_XPOSINT);
                 r[A1] = x;
                 r[A0] = hit_x;
                 const auto rebound = signed_value(x) > signed_value(hit_x) ? 2u << 16 : 0u - (2u << 16);
-                gsp_st(c, victim + P::OBJ_XVEL, 1, r[A2] = rebound);
+                store_field(c, victim + P::OBJ_XVEL, 1, r[A2] = rebound);
             }
             disable_hit_check(c, hitter);
-            gsp_st(c, victim + P::PLYRMODE, 0, P::MODE_DEAD);
+            store_field(c, victim + P::PLYRMODE, 0, P::MODE_DEAD);
             return true;
         } else if (mode == P::MODE_HEADHELD) {
             native::hit(held);
-            gsp_st(c, victim + P::I_WILL_DIE, 0, 3 * 60);
+            store_field(c, victim + P::I_WILL_DIE, 0, 3 * 60);
             set_dead = false;
         } else {
-            for (auto velocity : {P::OBJ_XVEL, P::OBJ_ZVEL, P::OBJ_YVEL}) gsp_st(c, victim + velocity, 1, 0);
+            for (auto velocity : {P::OBJ_XVEL, P::OBJ_ZVEL, P::OBJ_YVEL}) store_field(c, victim + velocity, 1, 0);
         }
     }
-    if (set_dead) gsp_st(c, victim + P::PLYRMODE, 0, P::MODE_DEAD);
+    if (set_dead) store_field(c, victim + P::PLYRMODE, 0, P::MODE_DEAD);
     disable_hit_check(c, hitter);
     return true;
 }
@@ -196,7 +196,7 @@ std::optional<bool> apply_health(gsp_t *c, uint32_t player, uint32_t attacker, i
 {
     auto &r = c->r;
     r[A10] = attacker;
-    gsp_st(c, health.actual, 0, player);
+    store_field(c, health.actual, 0, player);
     auto meter_player = player;
     if (player == 1 && rd_word(c, health.rumble)) {
         native::hit(shared);
@@ -212,18 +212,18 @@ std::optional<bool> apply_health(gsp_t *c, uint32_t player, uint32_t attacker, i
     r[A1] = meter_player;
     if (!already_dead) {
         if (damage < 0) damage = attack_damage(c, damage, victim, attacker);
-        const auto speed = gsp_sext(gsp_ld(c, health.speed, 1), c->fs[1]);
+        const auto speed = gsp_sext(load_field(c, health.speed, 1), c->fs[1]);
         const auto change = combat::change_health(previous, damage, speed, rd_word(c, health.status) != 0);
         r[A0] = r[A1] = change.delta;
-        if (change.delta < 0 && attacker == gsp_ld(c, victim + P::WHOHITME, 1)) {
+        if (change.delta < 0 && attacker == load_field(c, victim + P::WHOHITME, 1)) {
             const auto statistic = attacker + P::DAMAGE_GIVEN;
-            gsp_st(c, statistic, 0, rd_word(c, statistic) - change.delta);
+            store_field(c, statistic, 0, rd_word(c, statistic) - change.delta);
         }
         if (change.spared) native::hit(mercy);
         life = change.life;
-        gsp_st(c, meter + L::PLT_LIFE, 0, life);
+        store_field(c, meter + L::PLT_LIFE, 0, life);
         r[A14] = rd_word(c, health.clock);
-        gsp_st(c, victim + P::LAST_DAMAGE, 0, r[A14]);
+        store_field(c, victim + P::LAST_DAMAGE, 0, r[A14]);
         warn = signed_value(previous) > 30 && life <= 30 && !has_teammate(c, victim, Teammates::any);
         if (life && !warn) {
             r[A1] = player;
@@ -248,7 +248,7 @@ std::optional<bool> apply_health(gsp_t *c, uint32_t player, uint32_t attacker, i
         const auto child = create_child_with_diagnostics(c, victim, eq::game::FLASH_PID, health.flash,
                                                          current_process_locals(c), caller_slots, attacker);
         if (!child) return std::nullopt;
-        gsp_st(c, *child + eq::mproc::PDATA, 1, victim);
+        store_field(c, *child + eq::mproc::PDATA, 1, victim);
     }
     const bool dead = life == 0;
     if (!already_dead) {

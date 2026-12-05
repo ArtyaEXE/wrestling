@@ -31,18 +31,18 @@ bool update_name(gsp_t *c, unsigned side, bool &repeat)
 
     const auto counter = r[A13] + (side ? L::P2CNTR : L::P1CNTR);
     r[A0] = gsp_sub(c,rd_word(c,counter),1,0);
-    gsp_st(c,counter,0,r[A0]);
+    store_field(c,counter,0,r[A0]);
     if (r[A0]) return true;
     const auto state = r[A13] + (side ? L::P2STATE : L::P1STATE);
     r[A0] = rd_word(c,state) ^ 1;
-    gsp_st(c,state,0,r[A0]);
+    store_field(c,state,0,r[A0]);
     const bool message = r[A0] != 0;
     r[A0] = message ? eq::display::TSEC : 4 * eq::display::TSEC;
     r[A14] = gsp_sub(c,rd_word(c,hud.opponents),1,0);
     if (!r[A14]) r[A0] = message ? gsp_sla(c,r[A0],1) : gsp_sra(c,r[A0],1);
     // Both halves in LIFEBAR store their new delay in P1CNTR.
-    gsp_st(c,r[A13] + L::P1CNTR,0,r[A0]);
-    const auto name_sprite = gsp_ld(c,r[A1] + L::MD_NAME,1);
+    store_field(c,r[A13] + L::P1CNTR,0,r[A0]);
+    const auto name_sprite = load_field(c,r[A1] + L::MD_NAME,1);
     if (message) {
         native::hit(side ? right_message : left_message);
         r[A8] = name_sprite;
@@ -60,7 +60,7 @@ bool update_name(gsp_t *c, unsigned side, bool &repeat)
         const auto linked = rd_word(c,r[A1] + L::MD_LINK);
         const auto process = load_wrestler_at_slot(c, hud.roster + 32 * linked);
         const auto wrestler = fighter_word(c, process, FighterWord::character);
-        r[A0] = gsp_ld(c,gsp_add(c,wrestler * 32,hud.names,0),1);
+        r[A0] = load_field(c,gsp_add(c,wrestler * 32,hud.names,0),1);
         r[A8] = name_sprite;
         set_result_flags(c,r[A8]);
     }
@@ -73,7 +73,7 @@ int update_meters(gsp_t *c)
     auto &r = c->r;
     r[A0] = 0; c->z = 1;
     for (;;) {
-        r[A1] = gsp_ld(c,hud.screen,1);
+        r[A1] = load_field(c,hud.screen,1);
         if (gsp_sub(c,r[A1],hud.match,0)) { native::hit(away); break; }
         if (!call_cpp<advance_displayed_life>(c)) return 1;
         r[A0] = gsp_add(c,r[A0],1,0);
@@ -109,7 +109,7 @@ int start_meters(gsp_t *c)
         if (side) r[A1] = gsp_add(c,r[A1],L::MD_SIZE,0);
         for (unsigned i = 0; i < 4; ++i) {
             if (!create_part(c,hud.parts[side][i])) return 1;
-            gsp_st(c,r[A1] + fields[i],1,r[A8]);
+            store_field(c,r[A1] + fields[i],1,r[A8]);
         }
     }
     for (auto row : hud.frames) if (!create_part(c,row)) return 1;
@@ -121,8 +121,8 @@ int start_meters(gsp_t *c)
     if (!call_cpp<rewire_meter>(c)) return 1;
     set_result_flags(c,hud.announcer);
     if (!create(c,eq::game::ANNC_PID,hud.announcer)) return 1;
-    for (auto field : {L::P1CNTR,L::P2CNTR}) gsp_st(c,r[A13]+field,0,1);
-    for (auto field : {L::P1STATE,L::P2STATE}) gsp_st(c,r[A13]+field,0,0);
+    for (auto field : {L::P1CNTR,L::P2CNTR}) store_field(c,r[A13]+field,0,1);
+    for (auto field : {L::P1STATE,L::P2STATE}) store_field(c,r[A13]+field,0,0);
     return update_meters(c);
 }
 } // namespace

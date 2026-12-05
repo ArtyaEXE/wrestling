@@ -48,7 +48,7 @@ bool send_direct(gsp_t *c, uint32_t command)
 uint32_t SoundChannels::read(gsp_t *c, size_t index, ChannelField field, unsigned width) const
 {
     if (use_channel_state(c, field, width)) return machine::machine_of(c)->gameplay_audio.channels.read(index, field);
-    return gsp_rd(c, channel_address((*this)[index], field), width);
+    return read_raw(c, channel_address((*this)[index], field), width);
 }
 
 audio::Commentary *commentary_state(gsp_t *c)
@@ -64,33 +64,33 @@ audio::SoundTasks *sound_task_state(gsp_t *c)
 void SoundChannels::write(gsp_t *c, size_t index, ChannelField field, unsigned width, uint32_t value) const
 {
     if (use_channel_state(c, field, width)) machine::machine_of(c)->gameplay_audio.channels.write(index, field, value);
-    else gsp_wr(c, channel_address((*this)[index], field), width, value);
+    else write_raw(c, channel_address((*this)[index], field), width, value);
 }
 
 void reset_sound_output(gsp_t *c)
 {
-    const auto control = gsp_ld(c, port.reset, 1);
+    const auto control = load_field(c, port.reset, 1);
     c->r[A1] = control;
     set_result_flags(c, control);
     if (c->fs[0] == 16 && machine::machine_of(c)->try_reset_sound(control)) {
         native::hit(direct_reset);
         return;
     }
-    gsp_st(c, control, 0, eq::sys::SNDRSTBIT | 32);
-    const auto release = gsp_ld(c, port.reset, 1);
+    store_field(c, control, 0, eq::sys::SNDRSTBIT | 32);
+    const auto release = load_field(c, port.reset, 1);
     c->r[A1] = release;
     set_result_flags(c, release);
-    gsp_st(c, release, 0, 32);
+    store_field(c, release, 0, 32);
 }
 
 void pulse_sound_output(gsp_t *c, uint8_t byte)
 {
-    const auto output = gsp_ld(c, port.output, 1);
+    const auto output = load_field(c, port.output, 1);
     set_result_flags(c, output);
     if (machine::machine_of(c)->try_send_boot_pulse(output, byte)) {
         native::hit(direct_pulse);
     } else {
-        gsp_wr(c, output, 8, byte);
+        write_raw(c, output, 8, byte);
     }
 }
 
@@ -99,7 +99,7 @@ void wait_for_sound_board(gsp_t *c)
 {
     for (uint32_t remaining = 130; remaining; --remaining) {
         const auto address = gsp_add(c, rd_long(c, port.status), eq::sys::B_SIRQ - 7, 0);
-        const auto status = gsp_sext(gsp_rd(c, address, 8), 8);
+        const auto status = gsp_sext(read_raw(c, address, 8), 8);
         c->r[A1] = status;
         set_result_flags(c, status);
         if (static_cast<int32_t>(status) < 0) return;
@@ -125,15 +125,15 @@ bool send_sound_word(gsp_t *c, uint32_t command)
     } else if (!send_direct(c, command)) {
         r[A0]=command;
         r[A3]=gsp_srl(c,gsp_sll(c,command,16),24);
-        r[A4]=gsp_ld(c,port.output,1);
+        r[A4]=load_field(c,port.output,1);
         set_result_flags(c,r[A4]);
-        gsp_st(c,r[A4],0,r[A3]);
+        store_field(c,r[A4],0,r[A3]);
         r[A2]=0;
         { Frame poll(c); wait_for_sound_board(c); }
         r[A0]=gsp_srl(c,gsp_sll(c,command,24),24);
-        r[A4]=gsp_ld(c,port.output,1);
+        r[A4]=load_field(c,port.output,1);
         set_result_flags(c,r[A4]);
-        gsp_st(c,r[A4],0,r[A0]);
+        store_field(c,r[A4],0,r[A0]);
         { Frame poll(c); wait_for_sound_board(c); }
     }
     r[SP] += save_bits;
@@ -144,7 +144,7 @@ bool send_sound_word(gsp_t *c, uint32_t command)
 bool call_sound_word(gsp_t *c, uint32_t command)
 {
     const auto sp = c->r[SP];
-    gsp_push(c, kGspBack);
+    push_word(c, kGspBack);
     const bool ok = send_sound_word(c, command);
     if (ok) c->r[SP] = sp;
     return ok;

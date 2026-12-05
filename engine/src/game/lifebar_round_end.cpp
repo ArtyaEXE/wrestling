@@ -166,7 +166,7 @@ int lines_start(gsp_t *c, bool opening)
 {
     ProcessTask task{Process(c).base, current_process_locals(c)};
     auto &locals = task.locals;
-    if (opening) locals.a8 = static_cast<int16_t>(gsp_rd(c, a.what_speed, 16));
+    if (opening) locals.a8 = static_cast<int16_t>(read_raw(c, a.what_speed, 16));
     else {
         if (poll_held_controls(c)) {
             native::hit(p_close_fast);

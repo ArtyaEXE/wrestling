@@ -60,7 +60,7 @@ bool prepare(machine::Machine &m, bool native)
 {
     gsp_native_clear();
     if (!m.load_state("ladder.state")) return false;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     m.cpu.st_rest &= ~GSP_ST_IE;
     m.cpu.r[A13] = m.symbol("SPRCSTR");
     m.cpu.r[A3] = 0x80000043;

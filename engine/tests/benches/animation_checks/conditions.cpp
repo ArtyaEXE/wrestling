@@ -25,7 +25,7 @@ int check_conditions()
     for (auto name : names) for (unsigned i=0;i<144;++i) for (bool script : {false,true}) {
         for (auto *m : {&original,&port,&direct}) {
             if (script && m==&direct) continue;
-            m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
+            m->ram=initial; game_ram_bytes=m->ram.data(); gsp_native_clear();
             auto sym=[&](const char *n){ return m->symbol(n); };
             auto &c=m->cpu;
             gsp_set_st(&c,i&1 ? 0xf0000030 : 0x30);

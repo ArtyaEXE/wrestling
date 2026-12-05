@@ -23,7 +23,7 @@ int check_speech_tables()
             for (auto *m : {&original, &port}) {
                 if (!m->load_state("ladder.state")) return 2;
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto &c = m->cpu;
                 auto sym = [&](const char *name) { return m->symbol(name); };
                 gsp_set_st(&c, 0x30);
@@ -89,7 +89,7 @@ int check_rope_comments()
             for (auto *m : {&original, &port}) {
                 if (!m->load_state("ladder.state")) return 2;
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto &c = m->cpu;
                 const auto sym = [&](const char *name) { return m->symbol(name); };
                 const auto wrestler = sym("PRCSTR"), first = sym("ANNOUNCE_QUEUE");

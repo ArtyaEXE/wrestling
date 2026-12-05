@@ -25,7 +25,7 @@ bool compare(const char *name, const Image &input, bool expect_repair, const Cor
     if (!original.init(cfg.prog_dir, error)) return false;
     auto *cpu = &original.cpu;
     gsp_native_clear();
-    gsp_ram = original.ram.data();
+    game_ram_bytes = original.ram.data();
     gsp_set_st(cpu, 0x30);
     cpu->r[SP] = eq::sys::STCKST;
     for (unsigned i = 0; i < input.size(); ++i) gsp_wr(cpu, base + i * 32, 32, input[i]);

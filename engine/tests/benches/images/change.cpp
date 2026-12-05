@@ -23,7 +23,7 @@ int check_change()
             std::vector<Error> logs[2];
             for (auto *m : {&original,&native}) {
                 auto &c=m->cpu;
-                gsp_native_clear(); gsp_ram=m->ram.data();
+                gsp_native_clear(); game_ram_bytes=m->ram.data();
                 auto sym=[&](const char *name){return m->symbol(name);};
                 gsp_set_st(&c,(flags&1 ? 0xf0000000u : 0) | (flags&2 ? 0x28 : 0x30) | (flags&8 ? 16u<<6 : 0));
                 for (unsigned i=0; i<32; ++i) c.r[i]=0x40002000+i;

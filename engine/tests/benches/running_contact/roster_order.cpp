@@ -39,7 +39,7 @@ int check_roster_order()
             m->restore_process_pool();
             m->restore_roster();
             m->restore_fighter_motion();
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             gsp_native_clear();
             gsp_set_st(&c, 0x30);
             for (auto &reg : c.r) reg = 0;

@@ -30,7 +30,7 @@ int check_bank()
             const bool default_update = stage != 3 || !(mode & 16);
             for (auto *m : {&a,&b,&direct}) {
                 if (m==&direct && !default_update) continue;
-                m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
+                m->ram=initial; game_ram_bytes=m->ram.data(); gsp_native_clear();
                 auto &c=m->cpu; auto sym=[&](const char *s){return m->symbol(s);};
                 gsp_set_st(&c,mode&1 ? 0xf0000030 : 0x30);
                 for (unsigned i=0;i<32;++i) c.r[i]=0x82640300+i;

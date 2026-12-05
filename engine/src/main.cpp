@@ -38,6 +38,7 @@ struct Options {
     long snapshot_at = -1, start_at = 0;
     std::string snapshot_path, start_path;
     std::string trace_path;  // --trace FILE: "frame hash" after every frame (headless)
+    std::string hash_parts_path;  // --hash-parts FILE: the game hash's pieces after every frame (test aid)
     bool trace_game = false;     // --trace-game: the traces hash the game's state (Core::game_hash)
     bool trace_visible = false;  // --trace-visible: the traces hash only what is shown and played (Core::visible_hash)
     // --compare-trace FILE: every frame's hash checked against that trace (another run's --trace); the run stops at the
@@ -113,6 +114,7 @@ bool parse_args(int argc, char **argv, Options &o)
         else if (a == "--no-natives") o.core.natives = false;
         else if (a == "--powerups" && has1) o.core.powerups = static_cast<unsigned>(std::strtoul(argv[++i], nullptr, 0));
         else if (a == "--trace" && has1) o.trace_path = argv[++i];
+        else if (a == "--hash-parts" && has1) o.hash_parts_path = argv[++i];
         else if (a == "--trace-visible") o.trace_visible = true;
         else if (a == "--trace-game") o.trace_game = true;
         else if (a == "--compare-trace" && has1) o.compare_trace_path = argv[++i];
@@ -323,6 +325,11 @@ int run_headless(const Options &o, wwf::Core &core)
         std::fprintf(stderr, "cannot write %s\n", o.trace_path.c_str());
         return 1;
     }
+    FILE *parts = o.hash_parts_path.empty() ? nullptr : std::fopen(o.hash_parts_path.c_str(), "w");
+    if (!o.hash_parts_path.empty() && !parts) {
+        std::fprintf(stderr, "cannot write %s\n", o.hash_parts_path.c_str());
+        return 1;
+    }
     long first_ref_frame = 0;
     std::vector<unsigned long long> ref_hashes;  // --compare-trace: the reference's hash per frame
     if (!o.compare_trace_path.empty()) {
@@ -414,6 +421,13 @@ int run_headless(const Options &o, wwf::Core &core)
                 return 1;
             }
         }
+        if (parts) {
+            const wwf::Core::GameHashParts hp = core.game_hash_parts();
+            std::fprintf(parts, "%ld %016llx %016llx %016llx %016llx %016llx %016llx\n", f,
+                         static_cast<unsigned long long>(hp.ram), static_cast<unsigned long long>(hp.cmos),
+                         static_cast<unsigned long long>(hp.screen_row), static_cast<unsigned long long>(hp.sound),
+                         static_cast<unsigned long long>(hp.colram), static_cast<unsigned long long>(hp.fb));
+        }
         if (trace)
             std::fprintf(trace, "%ld %016llx\n", f,
                          static_cast<unsigned long long>(o.trace_game      ? core.game_hash()
@@ -443,6 +457,7 @@ int run_headless(const Options &o, wwf::Core &core)
                 std::fprintf(stderr, "cannot write %s\n", s.path.c_str());
     }
     if (trace) std::fclose(trace);
+    if (parts) std::fclose(parts);
     if (slog) std::fclose(slog);
     if (sound) {
         audio.report();

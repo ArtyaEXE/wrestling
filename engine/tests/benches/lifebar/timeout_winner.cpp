@@ -43,7 +43,7 @@ int check_timeout_winner()
     for (const auto &path : paths) {
         for (auto *m : {&original, &port, &direct}) {
             m->ram = baseline;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             gsp_native_clear();
             auto &c = m->cpu;
             auto sym = [&](const char *name) { return m->symbol(name); };

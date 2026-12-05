@@ -21,7 +21,7 @@ int check_lookup()
                             auto &c = m->cpu;
                             auto sym = [&](const char *n) { return m->symbol(n); };
                             gsp_native_clear();
-                            gsp_ram = m->ram.data();
+                            game_ram_bytes = m->ram.data();
                             gsp_set_st(&c, status);
                             for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x12345000u + i * 19;
                             c.r[SP] = eq::sys::STCKST;

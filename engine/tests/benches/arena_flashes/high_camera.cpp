@@ -32,7 +32,7 @@ int check_high_camera()
     for (auto height : {edge - 1, edge, edge + 1, 0x80000000u, 0x7fffffffu}) for (bool busy : {false, true}) {
         for (auto *m : {&a, &b}) {
             if (!m->load_state("ladder.state")) return 2;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             auto &c = m->cpu;
             c.st_rest &= ~GSP_ST_IE;
             process_bench::reset(&c, m->symbol("PRCSTR"), m->symbol("FREE"), m->symbol("ACTIVE"));
@@ -43,7 +43,7 @@ int check_high_camera()
             uint32_t expected_wake = 0;
             for (auto *m : {&a, &b}) {
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto sym = [&](const char *name){ return m->symbol(name); };
                 auto &c = m->cpu;
                 wr_long(&c, sym("WORLDTLY"), height);

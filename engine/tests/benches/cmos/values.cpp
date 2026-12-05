@@ -35,7 +35,7 @@ int check_values()
                     Observation logs[2]{{&a.cpu,{}},{&b.cpu,{}}};
                     uint64_t elapsed[2];
                     for (auto *m : {&a,&b}) {
-                        auto &c = m->cpu; gsp_native_clear(); gsp_ram = m->ram.data();
+                        auto &c = m->cpu; gsp_native_clear(); game_ram_bytes = m->ram.data();
                         auto sym = [&](const char *n){return m->symbol(n);};
                         gsp_set_st(&c, mode & 1 ? 0xf0000030 : 0x30);
                         c.fs[0] = mode & 2 ? 8 : 16;

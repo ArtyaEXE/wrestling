@@ -27,7 +27,7 @@ int check_scene()
     unsigned cases=0,added=0,reports=0,scrolls=0;
     for (unsigned stage=0;stage<3;++stage) for (unsigned mode=0;mode<96;++mode) {
         for (auto *m : {&a,&b}) {
-            m->ram=initial; gsp_ram=m->ram.data();
+            m->ram=initial; game_ram_bytes=m->ram.data();
             auto &c=m->cpu; auto sym=[&](const char *s){return m->symbol(s);};
             const auto base=sym("SPRCSTR"), desc=base+512, table=base+1536, images=base+5120;
             gsp_set_st(&c,mode&1 ? 0xf0000030 : 0x30);
@@ -66,7 +66,7 @@ int check_scene()
         for (auto view : views) {
             Log logs[2];
             for (auto *m : {&a,&b}) {
-                auto &c=m->cpu; gsp_ram=m->ram.data(); gsp_native_clear();
+                auto &c=m->cpu; game_ram_bytes=m->ram.data(); gsp_native_clear();
                 auto sym=[&](const char *s){return m->symbol(s);};
                 const auto base=sym("SPRCSTR"),table=base+1536;
                 gsp_set_st(&c,mode&1 ? 0xf0000030 : 0x30);

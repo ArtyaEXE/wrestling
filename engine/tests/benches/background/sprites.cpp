@@ -26,7 +26,7 @@ int check_sprites()
     for (auto z : depths) for (unsigned mode=0;mode<32;++mode) for (unsigned flags=0;flags<8;++flags) {
         Errors log[2];
         for (auto *m : {&a,&b}) {
-            m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
+            m->ram=initial; game_ram_bytes=m->ram.data(); gsp_native_clear();
             auto &c=m->cpu; auto sym=[&](const char *n){return m->symbol(n);};
             gsp_set_st(&c,mode&1 ? 0xf0000030 : 0x30);
             for (unsigned i=0;i<32;++i) c.r[i]=0x81247000+i;

@@ -65,7 +65,7 @@ int check_validation()
             for (auto *m : {&original, &native}) {
                 auto &c = m->cpu;
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 std::fill(m->ram.begin(), m->ram.end(), 0);
                 std::fill(m->cmos.begin(), m->cmos.end(), 0x5a);
                 gsp_set_st(&c, 0xf0000030u);

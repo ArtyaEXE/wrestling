@@ -228,7 +228,7 @@ int check_health()
         for (auto *m : {&a, &b, &direct}) {
             if (!m->load_state("ladder.state")) return 2;
             gsp_native_clear();
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             setup(*m, h);
             auto sym = [&](const char *n) { return m->symbol(n); };
             const unsigned backend = m == &a ? 0 : m == &b ? 1 : 2;

@@ -24,10 +24,10 @@ int check_ram(machine::Machine &reference, machine::Machine &candidate)
             const auto address = edge + bit;
             for (const int width : {1, 7, 8, 16, 27, 32}) {
                 const auto value = address * 0x7260b687u + width;
-                gsp_ram = reference.ram.data();
+                game_ram_bytes = reference.ram.data();
                 gsp_wr(&reference.cpu, address, width, value);
                 const auto expected = gsp_rd(&reference.cpu, address, width);
-                gsp_ram = candidate.ram.data();
+                game_ram_bytes = candidate.ram.data();
                 gsp_wr(&candidate.cpu, address, width, value);
                 if (gsp_rd(&candidate.cpu, address, width) != expected) {
                     std::fprintf(stderr, "Display timing projection differs at %08x width %d\n", address, width);
@@ -59,7 +59,7 @@ int check_wait(machine::Machine &board)
     if (!register_screen_wipe(sym, error)) return 2;
     machine::Machine snapshot;
     if (!snapshot.init("../../xlat", error)) return 2;
-    gsp_ram = board.ram.data();
+    game_ram_bytes = board.ram.data();
     constexpr char path[] = "held_display_timer.state";
     unsigned cases = 0;
     for (auto initial : {0u, 13u, 0x7fffu, 0x8000u, 0xffffu}) {
@@ -82,7 +82,7 @@ int check_wait(machine::Machine &board)
                 std::fprintf(stderr, "Display wait snapshot kept the live register instead of timer %08x\n", previous);
                 return 1;
             }
-            gsp_ram = board.ram.data();
+            game_ram_bytes = board.ram.data();
             for (unsigned held = 0; held < 3; ++held) {
                 board.process_frame.display_timer.reset();
                 c->r[A0] = 0x39153e00 + held;

@@ -36,7 +36,7 @@ int check_command_events(machine::Machine &reference, machine::Machine &candidat
                 std::vector<int> bytes[2];
                 for (auto *m : {&reference, &candidate}) {
                     gsp_native_clear();
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     auto &c = m->cpu;
                     auto sym = [&](const char *name) { return m->symbol(name); };
                     if (!m->set_io_map(map)) return 2;
@@ -146,7 +146,7 @@ int check_sound_port()
             Bus buses[]={{&a,bool(flags&4),{}},{&b,bool(flags&4),{}}};
             for (auto &bus : buses) {
                 auto &m=*bus.machine; auto &c=m.cpu; auto sym=[&](const char *s){return m.symbol(s);};
-                gsp_native_clear(); gsp_ram=m.ram.data();
+                gsp_native_clear(); game_ram_bytes=m.ram.data();
                 gsp_set_st(&c,(flags&1 ? 0xf0000030u : 0x28u));
                 for (unsigned i=0; i<32; ++i) c.r[i]=0x2a70f03cu+i;
                 c.r[A3]=command; c.r[SP]=eq::sys::STCKST;

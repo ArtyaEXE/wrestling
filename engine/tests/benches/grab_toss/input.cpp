@@ -43,7 +43,7 @@ bool compare(machine::Machine &orig, machine::Machine &port, const Fighter &f, u
         for (auto *m : {&orig, &port}) {
             const bool native = m == &port;
             auto &c = m->cpu;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             gsp_native_clear();
             auto sym = [&](const char *name) { return m->symbol(name); };
             if (!tick) {

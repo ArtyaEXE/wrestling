@@ -20,7 +20,7 @@ int check_depth()
         for (auto *m : {&a, &b, &direct}) {
             gsp_native_clear();
             if (!m->load_state("ladder.state")) return 2;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             auto &c = m->cpu;
             c.st_rest &= ~GSP_ST_IE;
             wr_long(&c, m->symbol("ZFLIP_POS_VAR"), threshold);
@@ -40,7 +40,7 @@ int check_depth()
         for (const auto y : {threshold - 1, threshold, threshold, threshold + 1, threshold - 1, threshold - 1, threshold}) {
             for (auto *m : {&a, &b, &direct}) {
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto sym = [&](const char *name){ return m->symbol(name); };
                 auto &c = m->cpu;
                 wr_long(&c, sym("WORLDTLY"), y);

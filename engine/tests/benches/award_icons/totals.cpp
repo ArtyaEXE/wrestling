@@ -19,7 +19,7 @@ int check_totals()
     for (auto entry : entries) for (unsigned variant = 0; variant < 40; ++variant) {
         for (auto *m : {&original, &native}) {
             m->ram = baseline;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             gsp_native_clear();
             auto sym = [&](const char *name) { return m->symbol(name); };
             auto &c = m->cpu;

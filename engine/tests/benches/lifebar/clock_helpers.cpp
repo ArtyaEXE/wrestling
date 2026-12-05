@@ -23,7 +23,7 @@ int check_clock_helpers()
         for (unsigned trial=0; trial<16; ++trial) {
             for (auto *m : {&a,&b}) {
                 auto sym=[&](const char *k){return m->symbol(k);};
-                auto &c=m->cpu; gsp_native_clear(); gsp_ram=m->ram.data();
+                auto &c=m->cpu; gsp_native_clear(); game_ram_bytes=m->ram.data();
                 gsp_set_st(&c,trial&1 ? 0xf0000030 : 0x30);
                 for (unsigned i=0; i<32; ++i) c.r[i]=0x41000000+i;
                 c.r[SP]=eq::sys::STCKST;
@@ -46,7 +46,7 @@ int check_clock_helpers()
             ++calls;
         }
     std::vector<uint32_t> digits{0,1,2,3,4,5,6,7,8,9};
-    gsp_ram=a.ram.data();
+    game_ram_bytes=a.ram.data();
     for (unsigned i=10; i<2048; ++i) {
         if (rd_long(&a.cpu,a.symbol("digit_tbl")+32*i)<eq::sys::ROM) { digits.push_back(i); break; }
     }
@@ -55,7 +55,7 @@ int check_clock_helpers()
     for (auto tens : digits) for (auto ones : digits) for (unsigned trial=0; trial<4; ++trial) {
         std::vector<Error> logs[3];
         for (auto *m : {&a,&b,&direct}) {
-            gsp_native_clear(); gsp_ram=m->ram.data(); auto &c=m->cpu;
+            gsp_native_clear(); game_ram_bytes=m->ram.data(); auto &c=m->cpu;
             auto sym=[&](const char *k){return m->symbol(k);};
             gsp_set_st(&c,trial&1 ? 0xf0000030 : 0x30);
             for (unsigned i=0; i<32; ++i) c.r[i]=0x42000000+i;

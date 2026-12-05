@@ -18,7 +18,7 @@ int ended(gsp_t *c) { next = 0; c->pc = kGspBack; return 1; }
 bool prepare(machine::Machine &m, Team condition, unsigned side)
 {
     if (!m.load_state("ladder.state")) return false;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     auto sym = [&](const char *name){ return m.symbol(name); };
     auto &c = m.cpu;
     c.st_rest &= ~GSP_ST_IE;
@@ -82,7 +82,7 @@ int check_message()
             uint32_t expected = 0;
             for (auto *m : {&a,&b}) {
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto sym = [&](const char *name){ return m->symbol(name); };
                 auto &c = m->cpu;
                 if ((m == &b && !register_pin_prompt(sym, error)) ||

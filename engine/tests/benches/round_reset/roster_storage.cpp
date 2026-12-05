@@ -8,13 +8,13 @@ using namespace wwf::game;
 
 uint32_t field(machine::Machine &m, uint32_t address, int bits)
 {
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     return gsp_rd(&m.cpu, address, bits);
 }
 
 void put(machine::Machine &m, uint32_t address, int bits, uint32_t value)
 {
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     gsp_wr(&m.cpu, address, bits, value);
 }
 

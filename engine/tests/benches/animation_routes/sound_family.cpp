@@ -21,7 +21,7 @@ bool run(machine::Machine &m, const char *target, bool native, unsigned variant,
     if (!m.load_state("ladder.state")) return false;
     auto sym = [&](const char *name) { return m.symbol(name); };
     gsp_native_clear();
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     std::string error;
     if (native && !wwf::native::register_all(sym, error)) {
         std::fprintf(stderr, "Sound fixture registration: %s\n", error.c_str());

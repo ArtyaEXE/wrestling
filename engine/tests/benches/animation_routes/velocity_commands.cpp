@@ -47,7 +47,7 @@ int check_linked_velocity_commands(wwf::machine::Machine &original, wwf::machine
 
         for (auto *machine : {&original, &candidate}) {
             std::copy(initial_ram.begin(), initial_ram.end(), machine->ram.begin());
-            gsp_ram = machine->ram.data();
+            game_ram_bytes = machine->ram.data();
             auto *c = &machine->cpu;
             for (unsigned i = 0; i < 32; ++i) c->r[i] = register_seed + i;
             gsp_set_st(c, 0x30);
@@ -157,7 +157,7 @@ int check_velocity_commands()
         }
         for (auto *machine : {&original, &candidate}) {
             std::copy(initial_ram.begin(), initial_ram.end(), machine->ram.begin());
-            gsp_ram = machine->ram.data();
+            game_ram_bytes = machine->ram.data();
             auto *c = &machine->cpu;
             for (unsigned i = 0; i < 32; ++i) c->r[i] = 0x12345000u + i;
             gsp_set_st(c, 0x30);

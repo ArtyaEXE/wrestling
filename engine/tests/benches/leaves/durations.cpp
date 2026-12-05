@@ -20,7 +20,7 @@ int check_durations()
                 for (auto *m : {&a,&b}) {
                     auto sym = [&](const char *n){return m->symbol(n);};
                     auto &c = m->cpu;
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     gsp_set_st(&c, seed ? 0xf0000030 : 0x10);
                     for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x12345600 + i;
                     c.r[SP] = eq::sys::STCKST;
@@ -38,7 +38,7 @@ int check_durations()
                     for (auto *m : {&a,&b}) {
                         auto sym = [&](const char *n){return m->symbol(n);};
                         gsp_native_clear();
-                        gsp_ram = m->ram.data();
+                        game_ram_bytes = m->ram.data();
                         auto &c = m->cpu;
                         c.r[A0] = player;
                         const auto entry = sym(name);

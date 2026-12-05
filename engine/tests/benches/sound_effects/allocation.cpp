@@ -128,7 +128,7 @@ int check_bell(machine::Machine &ref, machine::Machine &port)
             m->ram = initial;
             if (m->cpu.audio_ram_base)
                 m->gameplay_audio.restore(m->cpu.audio_ram_base, initial.data() + (m->cpu.audio_ram_base - machine::kRamBase) / 8);
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             auto &c = m->cpu;
             const auto sym = [&](const char *name) { return m->symbol(name); };
             if (m == &port && !register_sound_effects(sym, error)) return 2;
@@ -225,7 +225,7 @@ int check_allocation()
         constexpr uint32_t stack_seed = 0x42ea7100;
         for (auto *m : {&a, &b}) {
             auto sym = [&](const char *s) { return m->symbol(s); };
-            gsp_native_clear(); gsp_ram = m->ram.data(); auto &c = m->cpu;
+            gsp_native_clear(); game_ram_bytes = m->ram.data(); auto &c = m->cpu;
             gsp_set_st(&c, (mode & 32 ? 0x28u : mode & 1 ? 0xf0000030u : 0x10u) | (mode & 16 ? 16u << 6 : 0));
             for (unsigned i = 0; i < 32; ++i) c.r[i] = 0xb9402000u + 31 * i;
             c.r[SP] = eq::sys::STCKST; c.r[A0] = id; c.r[A3] = mode & 4 ? 0x211 : 0x210;

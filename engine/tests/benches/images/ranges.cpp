@@ -19,7 +19,7 @@ int check_ranges()
     for (auto initial : {0u,0x12345678u,0x80000001u,~0u}) for (unsigned beam : {0u,1u,31u,511u})
         for (unsigned depth : {0u,32u,160u}) {
             for (auto *m : {&a,&b}) {
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto &c = m->cpu;
                 c.r[SP] = eq::sys::STCKST - depth;
                 for (int i = A0; i <= A14; ++i) c.r[i] = initial + i;
@@ -31,7 +31,7 @@ int check_ranges()
             for (auto [lo,hi] : limits) for (auto name : {"RNDRNG","RNDRNGS","RNDRNG0"}) {
                 for (auto *m : {&a,&b}) {
                     gsp_native_clear();
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     auto sym = [&](const char *n){ return m->symbol(n); };
                     if (m == &b && !register_images(sym,error)) return 2;
                     auto &c = m->cpu;
@@ -54,7 +54,7 @@ int check_ranges()
                 const auto seed = 0x6d9b4173u;
                 for (auto *m : {&a,&b}) {
                     auto &c = m->cpu;
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     gsp_set_st(&c, 0x30);
                     c.fs[1] = width;
                     c.r[SP] = start;
@@ -64,13 +64,13 @@ int check_ranges()
                 }
                 // The original already has the preceding words below SP when the CALL adds its own.
                 gsp_native_clear();
-                gsp_ram = a.ram.data();
+                game_ram_bytes = a.ram.data();
                 a.cpu.r[SP] -= offset - 32;
                 if (!call(&a.cpu, a.symbol("RNDRNG0")) || a.cpu.r[SP] != start - (offset - 32)) return 2;
                 a.cpu.r[SP] = start;
 
                 const auto entry = b.cpu;
-                gsp_ram = b.ram.data();
+                game_ram_bytes = b.ram.data();
                 if (draw_zero_to(&b.cpu, maximum, offset) != a.cpu.r[A0] || !machine_comparison::same(a,b)) {
                     std::fprintf(stderr, "explicit RNDRNG0 offset %u width %u maximum %08x\n", offset, width, maximum);
                     return 1;

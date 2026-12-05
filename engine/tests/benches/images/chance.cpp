@@ -20,7 +20,7 @@ int check_chance()
                     auto prepare = [&](machine::Machine &m, unsigned threshold) {
                         auto &c = m.cpu;
                         gsp_native_clear();
-                        gsp_ram = m.ram.data();
+                        game_ram_bytes = m.ram.data();
                         gsp_set_st(&c, 0xf0000030);
                         c.fs[1] = width;
                         for (unsigned i = 0; i < 32; ++i) c.r[i] = seed + i * 19;

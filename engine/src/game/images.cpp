@@ -322,6 +322,15 @@ uint32_t draw_zero_to(gsp_t *c, uint32_t maximum, uint32_t stack_offset_bits)
     return c->r[A0];
 }
 
+uint32_t draw_random_mask(gsp_t *c, uint32_t mask, uint32_t stack_offset_bits)
+{
+    stir_random(c, A1, c->r[SP] - stack_offset_bits);
+    c->r[A0] = mask & c->r[A1];
+    GSP_NZ(c, c->r[A0]);
+    c->v = 0;
+    return c->r[A0];
+}
+
 // a8 = an object, a0 = an image header, a1 = a control word: the object shows that image. An image below ROM is a
 // bad pointer, reported with the address of the caller.
 bool change_image(gsp_t *c)

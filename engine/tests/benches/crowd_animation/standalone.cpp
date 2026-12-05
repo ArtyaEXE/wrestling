@@ -38,7 +38,7 @@ bool store_sleep(machine::Machine &m, uint32_t owner, uint32_t wake, uint32_t ti
 bool wake_task(machine::Machine &m, uint32_t owner)
 {
     auto &c = m.cpu;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     const auto context = m.process_slot(owner)->context;
     const auto *entry = gsp_native_find_entry(context.wake);
     if (!entry) return false;
@@ -57,7 +57,7 @@ bool wake_task(machine::Machine &m, uint32_t owner)
 bool arm(machine::Machine &m, uint32_t owner, CrowdContinuation pending, uint32_t duration)
 {
     auto &c = m.cpu;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     const auto track = owner + P::PDATA, script = m.symbol("ram_lst");
     c.r[A13] = owner;
     c.r[A8] = m.symbol("OBJSTR");
@@ -101,7 +101,7 @@ bool check_board_image(machine::Machine &m)
         owner += P::PRCSIZ;
     }
     if (!m.save_state(snapshot) || !m.load_state(snapshot)) return false;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     owner = first;
     for (const auto &entry : animation_abi::crowd_returns) {
         auto *slot = m.process_slot(owner);
@@ -141,7 +141,7 @@ bool check_completion(machine::Machine &m, CrowdExit exit, bool reload)
             slot->crowd_continuation->argument != 1 || !store_sleep(m, owner, wake, 2)) return false;
         if (reload) {
             if (!m.save_state(pause_snapshot) || !m.load_state(pause_snapshot)) return false;
-            gsp_ram = m.ram.data();
+            game_ram_bytes = m.ram.data();
             if (slot->crowd_continuation || rd_long(&c, slot->context.stack) != 1) return false;
         } else if (rd_long(&c, slot->context.stack) != marker) {
             return false;

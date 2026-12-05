@@ -32,7 +32,7 @@ int check_transition()
                         for (auto *run : {&orig, &cpp}) {
                             auto &m = run->m;
                             if (!m.load_state("ladder.state")) return 2;
-                            gsp_ram = m.ram.data();
+                            game_ram_bytes = m.ram.data();
                             auto &c = m.cpu;
                             c.st_rest &= ~GSP_ST_IE;
                             run->proc = sym("PRCSTR");
@@ -57,7 +57,7 @@ int check_transition()
                         for (; orig.next != kGspBack && steps < 9; ++steps) {
                             for (auto *run : {&orig, &cpp}) {
                                 auto &c = run->m.cpu;
-                                gsp_ram = run->m.ram.data();
+                                game_ram_bytes = run->m.ram.data();
                                 gsp_native_clear();
                                 if (run == &cpp && !register_screen_transition(sym, error)) return 2;
                                 const bool returning = run->next == finish;

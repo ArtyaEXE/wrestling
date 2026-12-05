@@ -24,7 +24,7 @@ int check_fade()
                 for (auto *m : {&a, &b}) {
                     auto &c = m->cpu;
                     gsp_native_clear();
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     auto sym = [&](const char *n) { return m->symbol(n); };
                     const auto table = sym("OBJSTR"), list = table + 0x3000;
                     if (!tick) {

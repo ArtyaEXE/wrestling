@@ -102,7 +102,7 @@ int check_actions()
     unsigned scratch_cases = 0, sound_controls = 0, fighter_calls = 0, trap_hooks = 0;
     for (const auto &fighter : roster) {
         const auto table=orig.symbol(fighter.table);
-        gsp_ram=orig.ram.data();
+        game_ram_bytes=orig.ram.data();
         const auto entries=actions(&orig.cpu,table);
         if (entries.empty()) return 2;
         decisions+=unsigned(entries.size());
@@ -122,7 +122,7 @@ int check_actions()
             const auto leap_calls_before = control ? explicit_leap_calls() : 0;
             for (unsigned variant = 0; variant < builds.size(); ++variant) {
                 auto *m = builds[variant];
-                m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
+                m->ram=initial; game_ram_bytes=m->ram.data(); gsp_native_clear();
                 auto &c=m->cpu; auto sym=[&](const char *n){return m->symbol(n);};
                 for (unsigned reg=0;reg<32;++reg) c.r[reg]=0x27450100+reg;
                 gsp_set_st(&c,mode&1 ? 0xf0000030 : 0x30);

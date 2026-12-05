@@ -41,7 +41,7 @@ int check_rules()
         for (unsigned i=0; i<24; ++i) {
             for (auto *m : {&original,&port}) {
                 m->ram = blank;
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 gsp_native_clear();
                 auto &c = m->cpu;
                 auto sym = [&](const char *s) { return m->symbol(s); };

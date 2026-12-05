@@ -29,7 +29,7 @@ int check_impact_tables(machine::Machine &reference, machine::Machine &native,
                 m->restore_process_pool();
                 m->restore_roster();
                 m->restore_fighter_motion();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto &c = m->cpu;
                 gsp_set_st(&c, 0x30);
                 for (auto &reg : c.r) reg = 0;
@@ -92,7 +92,7 @@ int check_fighter_start()
                 m->restore_process_pool();
                 m->restore_roster();
                 m->restore_fighter_motion();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 gsp_native_clear();
                 auto &c = m->cpu;
                 auto sym = [&](const char *label) { return m->symbol(label); };

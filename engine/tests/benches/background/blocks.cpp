@@ -21,7 +21,7 @@ int check_blocks()
     for (unsigned n : {0u,1u,5u,6u,7u,16u,31u,64u}) for (int query=-18; query<=58; ++query)
         for (unsigned variant=0;variant<2;++variant) {
             for (auto *m : {&a,&b}) {
-                m->ram=baseline; gsp_ram=m->ram.data(); gsp_native_clear();
+                m->ram=baseline; game_ram_bytes=m->ram.data(); gsp_native_clear();
                 auto &c=m->cpu; auto sym=[&](const char *k){return m->symbol(k);};
                 gsp_set_st(&c,variant ? 0xf0000030 : 0x30);
                 for (unsigned i=0;i<32;++i) c.r[i]=0x81132800+i;
@@ -51,7 +51,7 @@ int check_blocks()
     for (unsigned length=0;length<=5;++length) for (unsigned start=0;start<14;++start)
         for (unsigned variant=0;variant<4;++variant) {
             for (auto *m : {&a,&b}) {
-                m->ram=baseline; gsp_ram=m->ram.data(); gsp_native_clear();
+                m->ram=baseline; game_ram_bytes=m->ram.data(); gsp_native_clear();
                 auto &c=m->cpu; auto sym=[&](const char *k){return m->symbol(k);};
                 gsp_set_st(&c,variant&1 ? 0xf0000030 : 0x30);
                 for (unsigned i=0;i<32;++i) c.r[i]=0x91375300+i;

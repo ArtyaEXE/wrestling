@@ -23,7 +23,7 @@ int check_transfer()
             for (unsigned mode = 0; mode < 32; ++mode) {
                 for (auto *m : {&original,&port,&task}) {
                     if (m==&task && extend) continue;
-                    m->ram = baseline; gsp_ram = m->ram.data(); gsp_native_clear();
+                    m->ram = baseline; game_ram_bytes = m->ram.data(); gsp_native_clear();
                     auto &c = m->cpu;
                     auto sym = [&](const char *n){ return m->symbol(n); };
                     auto own = sym("SPRCSTR"), other = own + eq::mproc::SPRCSIZ;

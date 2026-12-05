@@ -21,7 +21,7 @@ struct Round {
         for (auto *m : {&original,&port}) {
             gsp_native_clear();
             if (!m->load_state("match_loop.state")) return 2;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             auto sym = [&](const char *name){return m->symbol(name);};
             auto &c = m->cpu;
             gsp_set_st(&c,variant & 1 ? 0xf0000030 : 0x30);

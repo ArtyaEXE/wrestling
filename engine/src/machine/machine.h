@@ -255,6 +255,27 @@ struct Machine {
         if (process_frame.owns_queue())
             returns[count++] = {(process_frame.return_slot - kRamBase) / 8, process_frame.legacy_return};
         if (cpu.process_ram_base) {
+            if (std::getenv("WWF_SNAPSHOT_TRACE"))
+                std::fprintf(stderr, "frame phase %d owns %d return_slot %08X legacy_return %08X\n",
+                             int(process_frame.phase), process_frame.owns_queue() ? 1 : 0,
+                             process_frame.return_slot, process_frame.legacy_return);
+            if (std::getenv("WWF_SNAPSHOT_TRACE"))
+                if (const auto &wipe = process_frame.transition)
+                    std::fprintf(stderr, "transition caller %d stage %d wait %08X returns %08X %08X %08X\n",
+                                 int(wipe->caller), int(wipe->stage), wipe->wait_slot, wipe->original_returns[0],
+                                 wipe->original_returns[1], wipe->original_returns[2]);
+            if (std::getenv("WWF_SNAPSHOT_TRACE"))
+                for (unsigned i = 0; i < game::ProcessPool::count; ++i) {
+                    const auto &s = processes.slots[i];
+                    const auto *nested = s.presentation ? std::get_if<game::NestedScreenContinuation>(&*s.presentation) : nullptr;
+                    const auto pres_stack = s.presentation ? (nested ? nested->stack : s.context.stack) : 0u;
+                    const auto attract_stack = s.attract_count ? s.attract_returns[0].stack : 0u;
+                    std::fprintf(stderr, "slot %u stack %08X wake %08X flow %d wait %d pres %d slide %d crowd %d attract %u flowstack %08X waitstack %08X presstack %08X attstack %08X\n", i,
+                                 s.context.stack, s.context.wake, s.match_flow ? 1 : 0, s.button_wait ? 1 : 0,
+                                 s.presentation ? 1 : 0, s.round_slide ? 1 : 0, s.crowd_continuation ? 1 : 0,
+                                 s.attract_count, s.match_flow ? s.match_flow->stack : 0u, s.button_wait ? s.button_wait->stack : 0u,
+                                 pres_stack, attract_stack);
+                }
             const auto camera_return = game::legacy_crowd_return(game::CrowdExit::camera_flash);
             const auto crowd_return = game::legacy_crowd_return(game::CrowdExit::crowd_flash);
             const auto animation_wake = gsp_nmodules ? 0u : symbol("PROGRESS::ANIM_CROWD.wake");
@@ -317,6 +338,9 @@ struct Machine {
             }
         }
         std::sort(returns.begin(), returns.begin() + count, [](const Word &a, const Word &b) { return a.offset < b.offset; });
+        if (std::getenv("WWF_SNAPSHOT_TRACE"))
+            for (unsigned i = 0; i < count; ++i)
+                std::fprintf(stderr, "return offset %zu value %08X\n", returns[i].offset, returns[i].value);
 
         size_t copied = 0;
         for (unsigned i = 0; i < count;) {

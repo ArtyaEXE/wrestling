@@ -23,7 +23,7 @@ int check_accounting()
     for (auto routine : routines) for (uint32_t price : {0u,1u,3u,0xffu,0x80000001u})
         for (unsigned coins : {0u,1u,2u,3u,0xffu}) for (unsigned mode = 0; mode < 8; ++mode) {
             for (auto *m : {&a,&b}) {
-                auto &c = m->cpu; gsp_native_clear(); gsp_ram = m->ram.data();
+                auto &c = m->cpu; gsp_native_clear(); game_ram_bytes = m->ram.data();
                 auto sym = [&](const char *n){ return m->symbol(n); };
                 gsp_set_st(&c, mode & 1 ? 0xf0000030 : 0x30);
                 for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x03ade400 + i;

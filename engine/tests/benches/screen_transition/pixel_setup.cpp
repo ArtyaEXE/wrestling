@@ -20,7 +20,7 @@ int check_pixel_setup()
                 for (auto *m : {&a,&b}) {
                     if (!m->load_state("ladder.state")) return 2;
                     gsp_native_clear();
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     auto &c = m->cpu;
                     auto sym = [&](const char *n){ return m->symbol(n); };
                     c.st_rest &= ~GSP_ST_IE;

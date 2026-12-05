@@ -28,7 +28,7 @@ int check_timing()
             for (auto *m : {&original, &candidate}) {
                 auto &c = m->cpu;
                 m->ram = baseline;
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 gsp_native_clear();
                 gsp_set_st(&c, wrestler & 1 ? 0xf0000030u : 0x30u);
                 for (unsigned i = 0; i < 32; ++i) c.r[i] = 0x88001000u + i;

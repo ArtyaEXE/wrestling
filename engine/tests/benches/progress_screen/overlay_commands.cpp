@@ -61,7 +61,7 @@ bool check_overlay_commands(bool reference)
                 return false;
             *c = initial;
             c->trace = nullptr;
-            gsp_ram = board.ram.data();
+            game_ram_bytes = board.ram.data();
             gsp_set_st(c, 0x30);
             board.process_frame.phase = ProcessFrame::external;
             c->r[SP] = eq::sys::STCKST;

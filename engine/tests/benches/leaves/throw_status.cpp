@@ -23,7 +23,7 @@ int check_throw_status()
                     for (auto *m : {&a,&b}) {
                         auto &c = m->cpu;
                         gsp_native_clear();
-                        gsp_ram = m->ram.data();
+                        game_ram_bytes = m->ram.data();
                         gsp_set_st(&c, setup & 1 ? 0xf0000030 : 0x30);
                         for (unsigned r = 0; r < 32; ++r) c.r[r] = 0xabc08000 + r;
                         c.r[SP] = eq::sys::STCKST;

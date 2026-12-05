@@ -93,7 +93,7 @@ int check_fighter_waits()
         const auto fighter = fighter_slots + side * eq::mproc::SPRCSIZ;
         if (!legacy.load_state("ladder.state") || !address) return 2;
         auto *original = &legacy.cpu;
-        gsp_ram = legacy.ram.data();
+        game_ram_bytes = legacy.ram.data();
         original->r[A13] = fighter;
         original->r[SP] = eq::sys::STCKST;
         gsp_set_st(original, 0x30);
@@ -105,16 +105,16 @@ int check_fighter_waits()
         if (player.fighter_animation_exits[side] != exit) return 1;
 
         auto *c = &player.cpu;
-        gsp_ram = player.ram.data();
+        game_ram_bytes = player.ram.data();
         // Replace the imported state through the C++ producer, then check its exported address.
         wr_long(c, fighter + P::CODE_ADDR, 0);
         if (player.fighter_animation_exits[side]) return 1;
         schedule_fighter_animation_exit(c, fighter, exit);
         if (!player.save_state(snapshot) || !legacy.load_state(snapshot)) return 2;
-        gsp_ram = legacy.ram.data();
+        game_ram_bytes = legacy.ram.data();
         if (rd_long(original, fighter + P::CODE_ADDR) != address) return 1;
 
-        gsp_ram = player.ram.data();
+        game_ram_bytes = player.ram.data();
         // Overwrite only the projection. Neither caller should read it during the dispatch.
         player.fighter_motion(fighter)->activity.continuation.write(0);
         const auto character = side ? eq::sound_h::W_RAZOR : eq::sound_h::W_BRET;

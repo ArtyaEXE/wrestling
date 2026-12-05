@@ -21,7 +21,7 @@ int check_commands()
         for (unsigned region=0;region<12;++region) for (unsigned variant=0;variant<(action==G::ROPE_BOUNCEUD ? 4u : 6u);++variant)
             for (unsigned mode=0;mode<2;++mode) {
                 for (auto *m : {&a,&b,&direct}) {
-                    m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
+                    m->ram=initial; game_ram_bytes=m->ram.data(); gsp_native_clear();
                     auto &c=m->cpu; auto sym=[&](const char *s){return m->symbol(s);};
                     gsp_set_st(&c,mode ? 0xf0000030 : 0x30);
                     for (unsigned i=0;i<32;++i) c.r[i]=0x81648000+i;
@@ -63,7 +63,7 @@ int check_commands()
             }
     for (unsigned i=0;i<3;++i) for (unsigned mode=0;mode<8;++mode) for (unsigned z : {0u,1u,0x8000u,0xfffeu}) {
         for (auto *m : {&a,&b,&direct}) {
-            m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
+            m->ram=initial; game_ram_bytes=m->ram.data(); gsp_native_clear();
             auto &c=m->cpu; auto sym=[&](const char *s){return m->symbol(s);};
             gsp_set_st(&c,mode&1 ? 0xf0000030 : 0x30);
             for (unsigned reg=0;reg<32;++reg) c.r[reg]=0x81930000+reg;

@@ -16,7 +16,7 @@ int check_separation()
                                  5u<<16,(5u<<16)+1,0x7fffffff,0x80000000};
     for (unsigned id=0;id<9;++id) for (auto delta : ranges) for (unsigned mode=0;mode<32;++mode) {
         for (auto *m : {&a,&b}) {
-            m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
+            m->ram=initial; game_ram_bytes=m->ram.data(); gsp_native_clear();
             auto &c=m->cpu; auto sym=[&](const char *n){return m->symbol(n);};
             gsp_set_st(&c,mode&1 ? 0xf0000030 : 0x10);
             for (unsigned reg=0;reg<32;++reg) c.r[reg]=0x81234000+reg;

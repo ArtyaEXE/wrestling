@@ -49,7 +49,7 @@ int check_state()
     machine::Machine orig, port;
     std::string error;
     if (!orig.init("../../xlat",error) || !port.init("../../xlat",error)) return 2;
-    gsp_ram = orig.ram.data();
+    game_ram_bytes = orig.ram.data();
     const SymbolLookup lookup = [&](const char *name) { return orig.symbol(name); };
     if (!initialize_ring_lines(&orig.cpu, {lookup, error})) return 2;
     const auto initial = orig.ram;
@@ -78,7 +78,7 @@ int check_state()
         sound_bench::Output output[2];
         std::vector<Diagnostic> diagnostics[2];
         for (auto *m : {&orig,&port}) {
-            m->ram = initial; gsp_ram = m->ram.data(); gsp_native_clear();
+            m->ram = initial; game_ram_bytes = m->ram.data(); gsp_native_clear();
             auto &c = m->cpu;
             auto sym = [&](const char *name) { return m->symbol(name); };
             gsp_set_st(&c,mask&1 ? 0xf0000030 : 0x30);

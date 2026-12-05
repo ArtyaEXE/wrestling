@@ -28,7 +28,7 @@ int check_samples()
                 if (!m->load_state("ladder.state")) return 2;
                 auto &c = m->cpu;
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto sym = [&](const char *n) { return m->symbol(n); };
                 c.r[SP] -= (mode & 1) * 96;
                 c.st_rest &= ~GSP_ST_IE;

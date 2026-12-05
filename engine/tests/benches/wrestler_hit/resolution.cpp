@@ -131,7 +131,7 @@ int check_resolution()
     if (const int result = check_reaction_animations(original, candidate)) return result;
     const auto probe_fighter = sym("SPRCSTR");
     if (!probe_fighter) return 2;
-    gsp_ram = original.ram.data();
+    game_ram_bytes = original.ram.data();
     constexpr auto last_wrestler = eq::sound_h::W_LUGER;
     const auto original_number = gsp_rd(&original.cpu, probe_fighter + P::WRESTLERNUM, 16);
     struct ImpactTable { const char *name; ImpactAnimation impact; unsigned rows; };
@@ -247,7 +247,7 @@ int check_resolution()
             auto &c = m->cpu;
             c.running_slice = GSP_SYNC_CALL;
             m->ram = initial;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             gsp_native_clear();
             gsp_set_st(&c, 0x30);
             for (auto &r : c.r) r = 0;

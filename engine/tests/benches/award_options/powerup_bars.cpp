@@ -25,7 +25,7 @@ int check_powerup_bars()
     for (unsigned side : {0u, 1u, 2u}) for (bool empty : {false, true}) for (bool carry : {false, true}) {
         for (auto *m : {&a, &b}) {
             if (!m->load_state("ladder.state")) return 2;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             auto &c = m->cpu;
             c.c = carry;
             c.st_rest &= ~GSP_ST_IE;
@@ -50,7 +50,7 @@ int check_powerup_bars()
             uint32_t expected = 0;
             for (auto *m : {&a, &b}) {
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto sym = [&](const char *name){ return m->symbol(name); };
                 if ((m == &b && !register_award_options(sym, error)) ||
                     !gsp_native_register(sym("PRCSLP"), 1, pause, "pause")) return 2;

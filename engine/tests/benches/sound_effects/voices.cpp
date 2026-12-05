@@ -25,7 +25,7 @@ int check_voices()
             for (auto *m : {&reference, &native}) {
                 if (!m->load_state("ladder.state")) return 2;
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto sym = [&](const char *name) { return m->symbol(name); };
                 auto &c = m->cpu;
                 gsp_set_st(&c, 0x30);
@@ -63,7 +63,7 @@ int check_voices()
         for (auto *m : {&reference, &native}) {
             if (!m->load_state("ladder.state")) return 2;
             gsp_native_clear();
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             auto sym = [&](const char *name) { return m->symbol(name); };
             auto &c = m->cpu;
             gsp_set_st(&c, 0x30);

@@ -32,7 +32,7 @@ int check_landing()
             for (auto *m : {&orig,&port}) {
                 gsp_native_clear();
                 m->ram=blank;
-                gsp_ram=m->ram.data();
+                game_ram_bytes=m->ram.data();
                 auto &c=m->cpu;
                 auto sym=[&](const char *n){return m->symbol(n);};
                 for (unsigned i=0;i<32;++i) c.r[i]=0;

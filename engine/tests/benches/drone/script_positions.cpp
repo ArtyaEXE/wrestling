@@ -75,7 +75,7 @@ int check_script_positions()
         uint32_t random[2]{};
         for (auto *m : {&original, &native}) {
             gsp_native_clear();
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             prepare(*m, trial);
             if (m == &native && !register_drone_ai([&](const char *s) { return m->symbol(s); }, error)) return 2;
             if (!gsp_run_until(&m->cpu, entry, kGspBack)) {

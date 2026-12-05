@@ -23,10 +23,10 @@ int check_projection(machine::Machine &reference, machine::Machine &candidate)
             for (int width : {1, 7, 8, 16, 29, 32}) {
                 const auto field = address + offset;
                 const auto value = field * 0x9235fe61u + width;
-                gsp_ram = reference.ram.data();
+                game_ram_bytes = reference.ram.data();
                 gsp_wr(&reference.cpu, field, width, value);
                 const auto expected = gsp_rd(&reference.cpu, field, width);
-                gsp_ram = candidate.ram.data();
+                game_ram_bytes = candidate.ram.data();
                 gsp_wr(&candidate.cpu, field, width, value);
                 if (gsp_rd(&candidate.cpu, field, width) != expected) {
                     std::fprintf(stderr, "Display projection differs at %08x width %d\n", field, width);

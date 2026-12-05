@@ -26,7 +26,7 @@ int check_frames()
         const bool uses_default_callback = stage && !(mode & 32);
         for (auto *m : {&a,&b,&direct}) {
             if (m==&direct && !uses_default_callback) continue;
-            m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
+            m->ram=initial; game_ram_bytes=m->ram.data(); gsp_native_clear();
             auto &c=m->cpu; auto sym=[&](const char *s){return m->symbol(s);};
             gsp_set_st(&c,mode&1 ? 0xf0000030u : 0x30u);
             for (unsigned i=0;i<32;++i) c.r[i]=0x81730500+i;

@@ -23,7 +23,7 @@ int check_motion()
     for (unsigned id : {8,39,96}) for (unsigned mode=0; mode<128; ++mode)
     for (unsigned pose=0; pose<9; ++pose) {
         for (auto *m : {&original,&port}) {
-            m->ram=initial; gsp_ram=m->ram.data(); gsp_native_clear();
+            m->ram=initial; game_ram_bytes=m->ram.data(); gsp_native_clear();
             auto &c=m->cpu; auto sym=[&](const char *name){return m->symbol(name);};
             gsp_set_st(&c,pose&1 ? 0xf0000030 : 0x30);
             for (unsigned reg=0; reg<32; ++reg) c.r[reg]=register_seed+reg;

@@ -42,7 +42,7 @@ int check_teammates()
                     for (unsigned setup = 0; setup < 4; ++setup) {
                         for (auto *m : {&a, &b}) {
                             gsp_native_clear();
-                            gsp_ram = m->ram.data();
+                            game_ram_bytes = m->ram.data();
                             auto &c = m->cpu;
                             auto sym = [&](const char *n) { return m->symbol(n); };
                             gsp_set_st(&c, setup & 1 ? 0xf0000030 : 0x30);

@@ -24,10 +24,10 @@ int check_process_lists()
         gsp_set_st(&m->cpu, 0xf0000030u);
     }
     gsp_native_clear();
-    gsp_ram = original.ram.data();
+    game_ram_bytes = original.ram.data();
     if (!call(&original.cpu, original.symbol("process_init"))) return 2;
     auto &cpu = port.cpu;
-    gsp_ram = port.ram.data();
+    game_ram_bytes = port.ram.data();
     initialize_process_lists(&cpu);
     if (!machine_comparison::same(original, port, 4)) return 1; // reference return address
 

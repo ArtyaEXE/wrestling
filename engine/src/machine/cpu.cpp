@@ -54,7 +54,6 @@ void dispatch(gsp_t *c)
 
 extern "C" {
 
-uint8_t *gsp_ram;
 int gsp_native_count;
 
 void gsp_reset(gsp_t *c)

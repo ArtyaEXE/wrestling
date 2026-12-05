@@ -21,7 +21,7 @@ int check_lookup()
                 for (auto *m : {&a, &b}) {
                     auto &c = m->cpu;
                     gsp_native_clear();
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     std::fill(m->ram.begin(), m->ram.end(), 0);
                     gsp_set_st(&c, 0xf0000030);
                     for (unsigned i = 0; i < 32; ++i) c.r[i] = 0xfce20010u + 49 * i;

@@ -105,6 +105,11 @@ public:
     // the debug load meter, plus what visible_hash covers. Native code that does what the original does in another
     // way keeps this, not state_hash, the same.
     uint64_t game_hash() const;
+    // The pieces game_hash is built from (--hash-parts): which of them two runs differ in first.
+    struct GameHashParts {
+        uint64_t ram, cmos, screen_row, sound, colram, fb;
+    };
+    GameHashParts game_hash_parts() const;
 
     struct Impl;  // the core behind it (core_machine.cpp)
 

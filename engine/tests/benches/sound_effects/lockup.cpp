@@ -43,7 +43,7 @@ int check_lockup()
         for (auto *m : {&original, &port}) {
             gsp_native_clear();
             m->ram = ram;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             auto &c = m->cpu;
             auto sym = [&](const char *name) { return m->symbol(name); };
             const SymbolLookup lookup = sym;

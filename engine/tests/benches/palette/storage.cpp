@@ -21,10 +21,10 @@ int check_fields(machine::Machine &ref, machine::Machine &candidate)
             for (int width : {1, 7, 8, 16, 27, 32}) {
                 const auto addr = boundary + offset;
                 const auto value = addr * 0xeb269bdu + static_cast<uint32_t>(width);
-                gsp_ram = ref.ram.data();
+                game_ram_bytes = ref.ram.data();
                 gsp_wr(&ref.cpu, addr, width, value);
                 const auto expected = gsp_rd(&ref.cpu, addr, width);
-                gsp_ram = candidate.ram.data();
+                game_ram_bytes = candidate.ram.data();
                 gsp_wr(&candidate.cpu, addr, width, value);
                 if (gsp_rd(&candidate.cpu, addr, width) != expected) {
                     std::fprintf(stderr, "Palette projection differs at %08x width %d\n", addr, width);
@@ -45,7 +45,7 @@ int check_fields(machine::Machine &ref, machine::Machine &candidate)
 void populate_frame(machine::Machine &m)
 {
     auto *c = &m.cpu;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     c->r[SP] = P::STCKST;
     gsp_set_st(c, 0x30);
     const auto commands = m.symbol("PALTRAM"), colors = m.symbol("FADERAM") + 1024;
@@ -80,7 +80,7 @@ int check_storage()
             machine::Machine loaded;
             if (!loaded.init("../../xlat", error) || (cpp && !loaded.bind_palette_state(error)) ||
                 !loaded.load_state(path)) return 2;
-            gsp_ram = loaded.ram.data();
+            game_ram_bytes = loaded.ram.data();
             gsp_native_clear();
             const SymbolLookup sym = [&](const char *name) { return loaded.symbol(name); };
             bind_palette_queue({sym, error});

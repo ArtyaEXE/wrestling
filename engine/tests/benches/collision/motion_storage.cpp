@@ -109,10 +109,10 @@ int check_motion_storage()
     const auto fields = [&](uint32_t addr) {
         for (int width : {1, 8, 13, 16, 25, 32}) {
             const auto data = (addr * 0x9a654287u) ^ static_cast<uint32_t>(width);
-            gsp_ram = original.ram.data();
+            game_ram_bytes = original.ram.data();
             gsp_wr(&original.cpu, addr, width, data);
             const auto expected = gsp_rd(&original.cpu, addr, width);
-            gsp_ram = port.ram.data();
+            game_ram_bytes = port.ram.data();
             gsp_wr(&port.cpu, addr, width, data);
             if (gsp_rd(&port.cpu, addr, width) != expected) {
                 std::fprintf(stderr, "Motion projection differs at %08x, width %d\n", addr, width);
@@ -135,7 +135,7 @@ int check_motion_storage()
     for (auto *m : {&original, &port}) {
         auto *c = &m->cpu;
         c->r[SP] = eq::sys::STCKST;
-        gsp_ram = m->ram.data();
+        game_ram_bytes = m->ram.data();
         gsp_set_st(c, 0x30);
         if (!activity_fields(c, start) || !animation_tracks(c, start)) return 1;
         wr_long(c, start + P::OBJ_XPOS, 0x1450abcdu);
@@ -200,7 +200,7 @@ int check_motion_storage()
             if (!restored.init("../../xlat", error) || (use_cpp && !geometry(restored, error)) ||
                 !restored.load_state(snapshot)) return 2;
             if (!machine_comparison::same(original, restored)) return 1;
-            gsp_ram = restored.ram.data();
+            game_ram_bytes = restored.ram.data();
             if (grapple_partner(&restored.cpu, start) != held || grapple_partner(&restored.cpu, held) != start)
                 return 1;
             set_grapple_partner(&restored.cpu, start, 0);

@@ -48,7 +48,7 @@ bool prepare(machine::Machine &m)
 {
     if (!m.load_state("ladder.state")) return false;
     gsp_native_clear();
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     auto &c = m.cpu;
     c.trace = nullptr;
     gsp_set_st(&c, 0x30);
@@ -119,7 +119,7 @@ std::optional<Frame> run_across_wait(machine::Machine &m, bool reload)
         rd_word(c, particle + P::SP_ANICNT) != 1) return std::nullopt;
     if (reload && (!m.save_state("particle_command_wait.state") || !m.load_state("particle_command_wait.state")))
         return std::nullopt;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     wr_long(c, particle + P::SP_OBJ_YVEL, 0);
     if (!tick() || c->r[SP] != stack || (reload && rd_long(c, stack - 32) != marker) ||
         c->r[A13] != particle + eq::mproc::PRCSIZ || !no_cpu(*c)) return std::nullopt;

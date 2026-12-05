@@ -31,7 +31,7 @@ int check_tables()
             for (auto *m : {&a,&b}) {
                 if (!m->load_state("ladder.state")) return 2;
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto sym = [&](const char *n){ return m->symbol(n); };
                 if (m == &b && !register_dcs_logo(sym,error)) return 2;
                 if (!gsp_native_register(sym("PRCSLP"),1,catch_sleep,"pause at DCS table completion")) return 2;

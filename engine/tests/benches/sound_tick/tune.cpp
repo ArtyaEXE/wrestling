@@ -33,10 +33,10 @@ int check_channel_state(machine::Machine &reference, machine::Machine &candidate
     for (uint32_t addr = base - 31; addr < end + 8; ++addr) {
         for (int width : {1, 7, 8, 11, 15, 16, 19, 24, 31, 32}) {
             const auto value = addr * 0x527da4f3u ^ unsigned(width);
-            gsp_ram = reference.ram.data();
+            game_ram_bytes = reference.ram.data();
             gsp_wr(&reference.cpu, addr, width, value);
             const auto expected = gsp_rd(&reference.cpu, addr, width);
-            gsp_ram = candidate.ram.data();
+            game_ram_bytes = candidate.ram.data();
             gsp_wr(&candidate.cpu, addr, width, value);
             if (expected != gsp_rd(&candidate.cpu, addr, width)) {
                 std::fprintf(stderr, "Sound channel field differs at %08x width %d\n", addr, width);
@@ -116,7 +116,7 @@ int check_tune()
             Bus buses[] = {{&a.cpu, {}}, {&b.cpu, {}}};
             for (auto *m : {&a, &b}) {
                 auto &c = m->cpu;
-                gsp_native_clear(); gsp_ram = m->ram.data();
+                gsp_native_clear(); game_ram_bytes = m->ram.data();
                 auto sym = [&](const char *name) { return m->symbol(name); };
                 m->hcount_seed = 11;
                 m->sound.reply_count = m->sound.have_high = m->sound.high = 0;
@@ -142,7 +142,7 @@ int check_tune()
             }
             for (unsigned step = 0; step < (direct ? 1u : 5u); ++step) {
                 for (auto *m : {&a, &b}) {
-                    gsp_native_clear(); gsp_ram = m->ram.data();
+                    gsp_native_clear(); game_ram_bytes = m->ram.data();
                     auto sym = [&](const char *name) { return m->symbol(name); };
                     auto entry = sym(direct ? "do_tune_commands" : "snd_update");
                     if (m == &b && !register_sound_tick(sym, error)) return 2;
@@ -166,7 +166,7 @@ int check_tune()
         for (auto *m : {&a, &b}) {
             auto sym = [&](const char *s) { return m->symbol(s); };
             auto &c = m->cpu;
-            gsp_native_clear(); gsp_ram = m->ram.data();
+            gsp_native_clear(); game_ram_bytes = m->ram.data();
             gsp_set_st(&c, flags); c.r[SP] = eq::sys::STCKST;
             for (unsigned ch = 0; ch < 4; ++ch) {
                 wr_word(&c, sym(durations[ch]), 0xa500 | duration);
@@ -183,7 +183,7 @@ int check_tune()
     for (auto *m : {&a, &b}) {
         auto sym = [&](const char *s) { return m->symbol(s); };
         auto &c = m->cpu;
-        gsp_native_clear(); gsp_ram = m->ram.data();
+        gsp_native_clear(); game_ram_bytes = m->ram.data();
         gsp_set_st(&c, 0x30); c.r[SP] = eq::sys::STCKST;
         c.r[A1] = sym("SPRCSTR");
         wr_word(&c, c.r[A1], 6);
@@ -194,7 +194,7 @@ int check_tune()
     ++cases; ++ticks;
     // Clear the attract sound fields, leaving the fourth channel's last command intact.
     for (auto *m : {&a, &b}) {
-        gsp_native_clear(); gsp_ram = m->ram.data();
+        gsp_native_clear(); game_ram_bytes = m->ram.data();
         auto &c = m->cpu;
         gsp_set_st(&c, 0x30); c.r[SP] = eq::sys::STCKST; c.stop = 0;
         wr_word(&c, m->symbol("SOUNDSUP"), 0);

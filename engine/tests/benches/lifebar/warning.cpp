@@ -33,7 +33,7 @@ int check_warning()
             for (auto *m : {&a,&b}) {
                 if (!m->load_state("ladder.state")) return 2;
                 auto sym = [&](const char *n){return m->symbol(n);};
-                auto &c = m->cpu; gsp_ram = m->ram.data(); c.st_rest &= ~GSP_ST_IE;
+                auto &c = m->cpu; game_ram_bytes = m->ram.data(); c.st_rest &= ~GSP_ST_IE;
                 c.r[A12] = c.r[SP]-0x2000; c.r[A13] = sym("PRCSTR"); c.r[A10] = player;
                 for (unsigned i=0; i<eq::game::NUM_WRES; ++i) {
                     const auto w = sym("SPRCSTR")+i*eq::mproc::SPRCSIZ;
@@ -59,7 +59,7 @@ int check_warning()
                 uint32_t expected = 0;
                 for (auto *m : {&a,&b}) {
                     auto sym = [&](const char *n){return m->symbol(n);};
-                    gsp_native_clear(); gsp_ram = m->ram.data();
+                    gsp_native_clear(); game_ram_bytes = m->ram.data();
                     diagnostics = &errors[m == &b];
                     if (!gsp_native_register(sym("ERRORLOG"),1,log_warning_error,"warning diagnostic") || (m == &b && !register_life_warning(sym,error)) ||
                         !gsp_native_register(sym("PRCSLP"),1,pause,"sleep") || !gsp_native_register(sym("SUCIDE"),1,done,"die")) return 2;

@@ -17,7 +17,7 @@ int check_source_pixels()
             for (auto pattern : {0u,0xffffffffu,0xe31a65b4u}) {
                 for (auto *m : {&a,&b}) {
                     gsp_native_clear();
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     auto &c = m->cpu;
                     auto sym = [&](const char *s){ return m->symbol(s); };
                     gsp_set_st(&c, 0x30);

@@ -21,7 +21,7 @@ int check_slide_parts()
             const bool process = name=="ZIP_HIM_ON";
             for (auto *m : {&a,&b}) {
                 auto sym = [&](const char *n){return m->symbol(n);};
-                auto &c = m->cpu; gsp_ram = m->ram.data();
+                auto &c = m->cpu; game_ram_bytes = m->ram.data();
                 gsp_set_st(&c,0xf0000030);
                 for (int i=0; i<32; ++i) c.r[i] = 0x54200123+i;
                 c.r[SP]=eq::sys::STCKST; c.r[A12]=c.r[SP]-0x4800; c.r[A13]=sym("PRCSTR");
@@ -43,7 +43,7 @@ int check_slide_parts()
                 uint32_t expected=0;
                 for (auto *m : {&a,&b}) {
                     auto sym = [&](const char *n){return m->symbol(n);};
-                    gsp_native_clear(); gsp_ram=m->ram.data();
+                    gsp_native_clear(); game_ram_bytes=m->ram.data();
                     if ((m==&b && !register_message_motion(sym,error)) || !gsp_native_register(sym("PRCSLP"),1,pause,"sleep") ||
                         !gsp_native_register(sym("SUCIDE"),1,done,"return target")) return 2;
                     if (!(process ? gsp_run_until(&m->cpu,entry,kGspBack) : call(&m->cpu,entry))) return m==&a ? 2 : 1;

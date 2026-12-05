@@ -8,6 +8,8 @@
 // original's macros do (sleep, create). The registers of a process (A8-A11) are its locals, kept over a sleep.
 #pragma once
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <initializer_list>
 #include <string>
 #include <utility>
@@ -60,7 +62,12 @@ inline uint32_t unsigned_quotient(gsp_t *c, uint32_t dividend, uint32_t divisor)
 inline uint32_t rd_word(gsp_t *c, uint32_t a) { return gsp_ld(c, a, 0); }
 inline uint32_t rd_long(gsp_t *c, uint32_t a) { return gsp_rd(c, a, 32); }
 inline void wr_word(gsp_t *c, uint32_t a, uint32_t v) { gsp_wr(c, a, 16, v & 0xFFFFu); }
-inline void wr_long(gsp_t *c, uint32_t a, uint32_t v) { gsp_wr(c, a, 32, v); }
+inline void wr_long(gsp_t *c, uint32_t a, uint32_t v)
+{
+    if (a == 0x010E7450u && std::getenv("WWF_ZVEL_TRACE"))
+        std::fprintf(stderr, "zvel write %08X pc %08X\n", v, c->pc);
+    gsp_wr(c, a, 32, v);
+}
 
 // Some synchronous callers and process wakes consume these result flags. Carry survives.
 inline void set_result_flags(gsp_t *c, uint32_t value)
@@ -328,6 +335,8 @@ void bind_random(const Symbols &s);
 uint32_t draw_zero_to(gsp_t *c, uint32_t maximum, uint32_t stack_offset_bits = 32);
 bool roll_chance(gsp_t *c, uint32_t per_thousand);
 uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude, uint32_t stack_offset_bits = 32);
+// DRONE.ASM rnd: the mask AND the stirred RAND (the condition flags are the AND's).
+uint32_t draw_random_mask(gsp_t *c, uint32_t mask, uint32_t stack_offset_bits = 32);
 void bind_image_change(const Symbols &s);
 void bind_pins(const Symbols &s);
 void bind_roll(const Symbols &s);

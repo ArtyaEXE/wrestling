@@ -163,7 +163,7 @@ int check_queue()
         for (auto *m : {&a, &b}) {
             gsp_native_clear();
             if (!m->load_state("ladder.state")) return 2;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             auto sym = [&](const char *name){return m->symbol(name);};
             auto &c = m->cpu;
             c.st_rest &= ~GSP_ST_IE;
@@ -185,7 +185,7 @@ int check_queue()
             for (auto *m : {&a, &b}) {
                 auto sym = [&](const char *name){return m->symbol(name);};
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 if ((m == &b && !register_announcer_queue(sym, error)) ||
                     !gsp_native_register(sym("PRCSLP"), 1, pause, "sleep") ||
                     !gsp_native_register(sym("PRCLSP"), 1, poll, "poll")) return 2;

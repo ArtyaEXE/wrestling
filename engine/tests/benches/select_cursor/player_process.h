@@ -30,7 +30,7 @@ struct Run {
     {
         if (!m.load_state("ladder.state"))
             return false;
-        gsp_ram = m.ram.data();
+        game_ram_bytes = m.ram.data();
         auto &c = m.cpu;
         auto s = [&](const char *name) { return m.symbol(name); };
         c.st_rest &= ~GSP_ST_IE;
@@ -71,7 +71,7 @@ struct Run {
     }
     bool tick(unsigned player, Start start, Input input, unsigned seed, unsigned frame, bool cpp)
     {
-        gsp_ram = m.ram.data();
+        game_ram_bytes = m.ram.data();
         auto &c = m.cpu;
         auto s = [&](const char *name) { return m.symbol(name); };
         gsp_native_clear();

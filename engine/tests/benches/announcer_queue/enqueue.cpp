@@ -18,19 +18,19 @@ int check_direct_queue(machine::Machine &reference, machine::Machine &candidate)
     unsigned cases = 0;
     for (unsigned slot : {0u, 17u, 39u}) {
         for (auto *m : {&reference, &candidate}) {
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             wr_long(&m->cpu, next, first + slot * 16);
             wr_long(&m->cpu, current, first + slot * 16);
         }
         for (unsigned i = 0; i < audio::Commentary::clip_count + 6; ++i) {
             const auto clip = i % 6 == 0 ? ~0u : (i % 6 == 1 ? limit + 1 : i * 13);
             auto &old = reference.cpu;
-            gsp_ram = reference.ram.data();
+            game_ram_bytes = reference.ram.data();
             gsp_native_clear();
             gsp_set_st(&old, 0x30); old.r[SP] = eq::sys::STCKST; old.r[A0] = clip;
             if (!call(&old, entry)) return 2;
             const auto expected_tail = rd_long(&old, next);
-            gsp_ram = candidate.ram.data();
+            game_ram_bytes = candidate.ram.data();
             auto &cpp = candidate.cpu;
             gsp_set_st(&cpp, 0x30); cpp.r[SP] = eq::sys::STCKST;
             cpp.running_slice = GSP_DIRECT_TASK;
@@ -70,7 +70,7 @@ int check_enqueue()
         for (auto *m : {&a, &b}) {
             auto sym = [&](const char *n){return m->symbol(n);};
             gsp_native_clear();
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             auto &c = m->cpu;
             gsp_set_st(&c, 0xf0000020 | fs);
             for (int i = 0; i < 32; ++i) c.r[i] = 0xab345000 + i;

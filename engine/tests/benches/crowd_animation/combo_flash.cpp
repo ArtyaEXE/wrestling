@@ -22,7 +22,7 @@ int check_combo_flash()
         for (auto *m : {&a,&b}) {
             if (!m->load_state("ladder.state")) return 2;
             auto &c = m->cpu;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             c.st_rest &= ~GSP_ST_IE;
             c.r[A12] = c.r[SP] - 0x2000;
             c.r[A13] = m->symbol("PRCSTR");
@@ -39,7 +39,7 @@ int check_combo_flash()
             uint32_t expected = 0;
             for (auto *m : {&a,&b}) {
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto sym = [&](const char *name){return m->symbol(name);};
                 if ((m == &b && !register_crowd_animation(sym,error)) ||
                     !gsp_native_register(sym("PRCSLP"),1,pause,"sleep") ||

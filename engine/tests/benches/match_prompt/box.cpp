@@ -24,7 +24,7 @@ struct Run {
     bool reset(int type, uint32_t y)
     {
         if (!m.load_state("ladder.state")) return false;
-        gsp_ram = m.ram.data();
+        game_ram_bytes = m.ram.data();
         auto &c = m.cpu;
         c.st_rest &= ~GSP_ST_IE;
         proc = m.symbol("PRCSTR");
@@ -50,7 +50,7 @@ struct Run {
     }
     bool tick(bool cpp, unsigned frame, unsigned players, unsigned lower)
     {
-        gsp_ram = m.ram.data();
+        game_ram_bytes = m.ram.data();
         auto &c = m.cpu;
         const auto switches = m.symbol("switches_cur");
         wr_long(&c, switches, 0);

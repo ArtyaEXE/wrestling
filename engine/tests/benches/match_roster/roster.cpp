@@ -32,7 +32,7 @@ struct Comparison {
         Errors errors[2];
         for (auto *m : {&original, &native}) {
             if (!m->load_state("ladder.state")) return 2;
-            gsp_ram = m->ram.data();
+            game_ram_bytes = m->ram.data();
             gsp_native_clear();
             auto &c = m->cpu;
             gsp_set_st(&c, cases & 1 ? 0xf0000030 : 0x30);

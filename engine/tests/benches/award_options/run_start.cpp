@@ -23,7 +23,7 @@ int check_run_start()
                 if (m == &direct && (variant & 2)) continue;
                 auto sym = [&](const char *n){return m->symbol(n);};
                 gsp_native_clear();
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 auto &c = m->cpu;
                 gsp_set_st(&c, 0x30);
                 c.r[SP] = eq::sys::STCKST;
@@ -72,7 +72,7 @@ int check_run_start()
             for (unsigned message : {0u,1u,2u,3u,4u,32u,33u}) {
                 for (auto *m : {&a,&b}) {
                     gsp_native_clear();
-                    gsp_ram = m->ram.data();
+                    game_ram_bytes = m->ram.data();
                     auto sym = [&](const char *n){return m->symbol(n);};
                     auto &c = m->cpu;
                     gsp_set_st(&c, 0xf0000030);

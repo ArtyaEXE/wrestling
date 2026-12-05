@@ -27,7 +27,7 @@ int check_shake()
         for (auto *m : {&a,&b,&direct}) {
             if (m==&direct && (mode&16)) continue;
             if (!m->load_state("ladder.state")) return 2;
-            auto &c=m->cpu; gsp_ram=m->ram.data(); gsp_native_clear();
+            auto &c=m->cpu; game_ram_bytes=m->ram.data(); gsp_native_clear();
             auto sym=[&](const char *n){return m->symbol(n);};
             gsp_set_st(&c,0x30u | (mode&1 ? 0xf0000000u : 0));
             const auto player=sym("SPRCSTR"), old=sym("PRCSTR"), spare=old+eq::mproc::PRCSIZ;
@@ -75,7 +75,7 @@ int check_shake()
     for (unsigned ticks : {1u,2u,8u,9u,10u,22u,64u}) for (unsigned variant=0; variant<4; ++variant) {
         for (auto *m : {&a,&b,&direct}) {
             if (!m->load_state("ladder.state")) return 2;
-            gsp_ram=m->ram.data(); auto &c=m->cpu;
+            game_ram_bytes=m->ram.data(); auto &c=m->cpu;
             gsp_set_st(&c,0x30); c.r[A10]=ticks;
             wr_long(&c,m->symbol("WORLDTLY"),variant&1 ? 0x80000004u : 0xfffffff0u);
             wr_word(&c,m->symbol("__blk111#SHK_ON"),1);
@@ -84,7 +84,7 @@ int check_shake()
         for (unsigned tick=0; tick<=ticks; ++tick) {
             uint32_t expected=0;
             for (auto *m : {&a,&b,&direct}) {
-                gsp_ram=m->ram.data(); gsp_native_clear();
+                game_ram_bytes=m->ram.data(); gsp_native_clear();
                 auto &c=m->cpu; auto sym=[&](const char *n){return m->symbol(n);};
                 if (variant&2 && tick==1) wr_long(&c,sym("WORLDTLY"),rd_long(&c,sym("WORLDTLY"))+0x18441);
                 if (m==&direct) {

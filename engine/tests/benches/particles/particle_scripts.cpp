@@ -31,7 +31,7 @@ struct Result {
 bool run(machine::Machine &m, const Row &row, bool cpp, bool direct, Result &out)
 {
     if (!m.load_state("ladder.state")) return false;
-    gsp_ram = m.ram.data();
+    game_ram_bytes = m.ram.data();
     auto sym = [&](const char *name) { return m.symbol(name); };
     gsp_native_clear();
     std::string error;

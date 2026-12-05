@@ -20,7 +20,7 @@ int check_controls()
             for (auto *m : {&original, &candidate}) {
                 auto &c = m->cpu;
                 m->ram = initial;
-                gsp_ram = m->ram.data();
+                game_ram_bytes = m->ram.data();
                 gsp_native_clear();
                 auto sym = [&](const char *name) { return m->symbol(name); };
                 gsp_set_st(&c, (i & 1) ? 0xf0000030u : 0x30u);

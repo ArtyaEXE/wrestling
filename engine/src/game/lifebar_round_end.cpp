@@ -25,6 +25,7 @@
 #include <string>
 #include <utility>
 #include "game/native_entries.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 int start_dufus_messages(gsp_t *c, const ProcessTask &task);
@@ -129,7 +130,7 @@ ProcessSlot *pending_curtain(gsp_t *c, uint32_t owner, bool opening)
 int line_slept(gsp_t *c, bool opening)
 {
     auto task = read_process_task(c);
-    if (!gsp_nmodules && !pending_curtain(c, task.slot, opening)) return invalid_presentation(c);
+    if (!translated_modules() && !pending_curtain(c, task.slot, opening)) return invalid_presentation(c);
     auto &locals = task.locals;
     if (static_cast<int32_t>(--locals.a10) >= 0) return next_line(c, opening, task);
     return sleep_task(c, a.prcslp, locals.a8 - locals.a9 + 2, opening ? a.open_wake[1] : a.close_wake[1], locals);
@@ -149,7 +150,7 @@ int lines_done(gsp_t *c, bool opening)
     wr_long(c, a.top_left, 0);
     wr_long(c, a.bot_right, 0);
     r[A7] = opening ? a.open_next : a.close_next;
-    if (!gsp_nmodules) {
+    if (!translated_modules()) {
         auto *slot = pending_curtain(c, Process(c).base, opening);
         if (!slot) return invalid_presentation(c);
         finish_presentation(c, *slot, 1);
@@ -189,7 +190,7 @@ int lines_start(gsp_t *c, bool opening)
 
 int lines_start_saved(gsp_t *c, bool opening)
 {
-    if (!gsp_nmodules && !pending_curtain(c, Process(c).base, opening)) return invalid_presentation(c);
+    if (!translated_modules() && !pending_curtain(c, Process(c).base, opening)) return invalid_presentation(c);
     return lines_start(c, opening);
 }
 
@@ -198,7 +199,7 @@ int jsrp_lines(gsp_t *c, bool opening)
 {
     c->r[A8] = 8;
     c->r[A9] = 1;
-    if (gsp_nmodules) push_process_return(c, curtain_return(opening));
+    if (translated_modules()) push_process_return(c, curtain_return(opening));
     else if (!reserve_presentation(c, Process(c).base, curtain_phase(opening), 1)) return 1;
     return lines_start(c, opening);
 }

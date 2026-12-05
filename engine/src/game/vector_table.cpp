@@ -7,6 +7,7 @@
 
 #include <iterator>
 #include "game/state_access.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 
@@ -24,7 +25,7 @@ constexpr const char *kNames[] = {
 uint32_t trap_target(machine::Machine &m, int number)
 {
     const auto index = static_cast<uint32_t>(number);
-    if (gsp_nmodules && index < std::size(kNames)) return read_device(m, 0xffffffe0u - 32u * index, 32);
+    if (translated_modules() && index < std::size(kNames)) return read_device(m, 0xffffffe0u - 32u * index, 32);
     if (index < std::size(kNames)) {
         if (const auto target = symbol(m, kNames[index])) return target;
     }

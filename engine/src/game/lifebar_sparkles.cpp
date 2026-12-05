@@ -11,6 +11,7 @@
 
 #include <utility>
 #include "game/native_entries.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 namespace {
@@ -433,12 +434,12 @@ int perfect(gsp_t *c)
     r[A0] = gsp_sub(c, 0, 0x00040000u, 0);  // MOVI YSPEED / NEG
     wr_long(c, r[A8] + D::OYVEL, r[A0]);
     const auto winner = r[A10];
-    if (gsp_nmodules) push_local(c, winner);
+    if (translated_modules()) push_local(c, winner);
     r[A9] = a.perfect_dissolve;
     r[A11] = 12;
     r[A10] = a.perfect;
     if (!create(c, G::FX_PID, a.copy_up)) return 1;
-    r[A10] = gsp_nmodules ? pull_local(c) : winner;
+    r[A10] = translated_modules() ? pull_local(c) : winner;
     set_result_flags(c, r[A10]);
     return sleep(c, a.prcslp, 1, a.perfect_wake);
 }
@@ -525,7 +526,7 @@ int copy_banner(gsp_t *c, uint32_t image)
 
 int copy_again(gsp_t *c)
 {
-    if (gsp_nmodules) {
+    if (translated_modules()) {
         const auto image = pull_local(c);
         push_local(c, image);
         return copy_banner(c, image);
@@ -545,7 +546,7 @@ int copy_up(gsp_t *c)
 {
     auto &r = c->r;
     const auto image = r[A10];
-    if (gsp_nmodules) push_local(c, image);
+    if (translated_modules()) push_local(c, image);
     else if (!reserve_presentation(c, Process(c).base, PerfectCopy{image}, 1)) return 1;
     r[A10] = r[A8];
     return copy_banner(c, image);
@@ -628,7 +629,7 @@ int draw_glint(gsp_t *c, ProcessSlot *slot, uint32_t point)
 
 int sprinkle(gsp_t *c)
 {
-    if (gsp_nmodules) return draw_glint(c, nullptr, 0);
+    if (translated_modules()) return draw_glint(c, nullptr, 0);
     const auto owner = Process(c).base;
     if (!reserve_presentation(c, owner, SparkleTrack{0}, 1)) return 1;
     return draw_glint(c, presentation_task(c, owner), 0);
@@ -636,7 +637,7 @@ int sprinkle(gsp_t *c)
 
 int next_glint(gsp_t *c)
 {
-    if (gsp_nmodules) return draw_glint(c, nullptr, pull_local(c));
+    if (translated_modules()) return draw_glint(c, nullptr, pull_local(c));
     const auto owner = Process(c).base;
     auto *slot = presentation_task(c, owner);
     if (!slot) return invalid_presentation(c);

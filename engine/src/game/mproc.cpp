@@ -835,7 +835,7 @@ uint32_t legacy_nested_screen_return(NestedScreenExit exit)
 bool begin_nested_screen(gsp_t *c, NestedScreenExit exit)
 {
     const auto parent = legacy_nested_screen_return(exit);
-    if (gsp_nmodules) {
+    if (translated_modules()) {
         push_process_return(c, parent);
         return true;
     }
@@ -884,7 +884,7 @@ uint32_t legacy_attract_return(AttractExit exit)
 bool begin_attract_return(gsp_t *c, AttractExit exit)
 {
     const auto parent = legacy_attract_return(exit);
-    if (gsp_nmodules || c->trace || c->block_profile) {
+    if (translated_modules() || c->trace || c->block_profile) {
         push_process_return(c, parent);
         return true;
     }

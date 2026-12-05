@@ -7,6 +7,7 @@
 #include "game/screen_wipe.h"
 #include "xlat/eq.h"
 #include "game/native_entries.h"
+#include "game/execution.h"
 
 namespace wwf::game
 {
@@ -34,7 +35,7 @@ native::Probe cpu_win("match result: CPU advances to buy-in"), keep_playing("mat
 bool wait_for_screen(gsp_t *c, MatchFlowExit exit)
 {
     const auto parent = legacy_match_flow_return(exit);
-    if (gsp_nmodules) {
+    if (translated_modules()) {
         push_process_return(c, parent);
         return true;
     }
@@ -229,7 +230,7 @@ int resume_screen_exit(gsp_t *c, MatchFlowExit exit)
 
 int finish_screen(gsp_t *c, uint32_t following, std::initializer_list<MatchFlowExit> allowed)
 {
-    if (gsp_nmodules) return return_to_match_flow(c, following);
+    if (translated_modules()) return return_to_match_flow(c, following);
     const auto owner = Process(c).base;
     auto *slot = presentation_task(c, owner);
     if (!slot) return invalid_presentation(c);

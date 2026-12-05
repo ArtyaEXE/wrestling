@@ -315,7 +315,7 @@ int after_time_date(gsp_t *c);
 int after_credits3(gsp_t *c)
 {
     constexpr uint32_t kClockDip = 1u << 3;  // READ_DIP reverses the bits in each byte; DPTDON_B is 4.
-    if (!gsp_nmodules || (native::in_word(c, native::kInDip, ld(c, a.dips)) & kClockDip)) return after_time_date(c);
+    if (!translated_modules() || (native::in_word(c, native::kInDip, ld(c, a.dips)) & kClockDip)) return after_time_date(c);
     push_process_return(c, at("ATTRACT::#no_bleedin_announcer.after_show_time_date"));
     c->pc = a.screens[13];
     return 1;
@@ -950,7 +950,7 @@ int resume_attract_after_scores(gsp_t *c)
 
 int finish_attract_return(gsp_t *c, uint32_t following, std::initializer_list<AttractExit> allowed)
 {
-    if (gsp_nmodules) return resume_original_process(c, restore_process_word(c), following);
+    if (translated_modules()) return resume_original_process(c, restore_process_word(c), following);
     const auto next = take_attract_return(c);
     const bool score_page = next.exit && *next.exit >= AttractExit::score_intercontinental;
     if ((c->trace || c->block_profile) && !score_page) {

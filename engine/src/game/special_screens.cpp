@@ -9,6 +9,7 @@
 #include "game/screen_wipe.h"
 #include "xlat/eq.h"
 #include "game/native_entries.h"
+#include "game/execution.h"
 
 namespace wwf::game {
 SkirtPalettes skirts;
@@ -103,7 +104,7 @@ int open_backdrop(gsp_t *c)
 {
     if (!set_game_display_blank(c, false)) return 1;
     using Exit = NestedScreenExit;
-    if (gsp_nmodules) {
+    if (translated_modules()) {
         const auto parent = restore_process_word(c);
         c->r[A7] = credits.after_return;
         if (parent == legacy_nested_screen_return(Exit::credits_backdrop)) return begin_lines(c);
@@ -190,7 +191,7 @@ bool start_skirt_palettes(gsp_t *c, ProcessLocals &locals, bool reapply)
 int start_shared_backdrop(gsp_t *c, NestedScreenExit exit)
 {
     if (!begin_nested_screen(c, exit)) return 1;
-    if (gsp_nmodules && exit != NestedScreenExit::credits_backdrop) {
+    if (translated_modules() && exit != NestedScreenExit::credits_backdrop) {
         c->pc = credits.display_entry;
         if (exit == NestedScreenExit::hidden_backdrop) return 1;
         const auto *entry = find_native_entry(c->pc);

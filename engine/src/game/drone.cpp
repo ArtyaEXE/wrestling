@@ -503,35 +503,31 @@ uint32_t cd_roll(gsp_t *c)
     return next ? *next : 0;
 }
 // drn_climbtb / drn_ontb: to the near turnbuckle (pushed into it), climb, jump or get down; out: enter the ring.
-uint32_t cd_climbtb(gsp_t *c)
+std::optional<uint32_t> drone_climbtb(DroneTick &t)
 {
-    uint32_t *r = c->r;
-    if (s32(r[A0] = r[B0 + 3] - 1) > 0) {
-        r[A0] = 1;
-        if (!helper(c, rnd_leaf)) return resume.climb_exit;
-    }
+    if (s32(t.teammates - 1) > 0 && draw_random_mask(t.c, 1, 32) != 0) return resume.climb_exit;
     return resume.climb_again;
 }
-uint32_t cd_ontb(gsp_t *c)
+std::optional<uint32_t> drone_ontb(DroneTick &t)
 {
-    uint32_t *r = c->r;
-    r[A2] = r[B0 + 7];
-    if (r[B0 + 6] == P::MODE_ONTURNBKL) {
-        if ((r[A2] -= P::MODE_ONTURNBKL) == 0) return resume.climb_down;  // he's up too: down
-        r[A6] = 0;  // jump (the button's press seen)
+    auto opponent_mode = t.opponent_mode;
+    if (t.own_mode == P::MODE_ONTURNBKL) {
+        if (opponent_mode == P::MODE_ONTURNBKL) return resume.climb_down;  // he's up too: down
+        t.buttons = 0;  // jump (the button's press seen)
         return resume.jump_down;
     }
-    if ((r[A0] = fighter_word(c, c->r[A13], FighterWord::ring_level)) != 0) return resume.climb_enter_ring;
-    if ((r[A0] = fighter_word(c, c->r[A13], FighterWord::character) - 3) == 0 && (r[A0] = fighter_word(c, c->r[A8], FighterWord::ring_level)) != 0)
+    if (fighter_word(t.c, t.fighter, FighterWord::ring_level) != 0) return resume.climb_enter_ring;
+    if (fighter_word(t.c, t.fighter, FighterWord::character) == 3 &&
+        fighter_word(t.c, t.opponent, FighterWord::ring_level) != 0)
         return resume.climb_exit;  // Yokozuna: not at one outside
-    if ((r[A2] -= P::MODE_ONTURNBKL) == 0 || (r[A2] -= P::MODE_INAIR2 - P::MODE_ONTURNBKL) == 0)
-        return resume.climb_exit;
+    if (opponent_mode == P::MODE_ONTURNBKL || opponent_mode == P::MODE_INAIR2) return resume.climb_exit;
     hit(p_cd_ontb);
-    const auto centre_x = s32(my(c, P::OBJ_XPOSINT)) > s32(R::RING_X_CENTER) ? R::RING_X_CENTER + 225
-                                                                                : R::RING_X_CENTER - 225;
-    if (seek_stick_impl(c, c->r[A13], centre_x, R::RING_TOP, 32) == 0)  // there: push into it
-        seek_stick_impl(c, c->r[A13], centre_x, R::RING_TOP - 10, 0);
-    if (s32(fighter_target(c, c->r[A13], TargetField::x)) > 120 || s32(fighter_target(c, c->r[A13], TargetField::z)) > 70)
+    const auto mine_x = rd_word(t.c, t.fighter + P::OBJ_XPOSINT);
+    const auto centre_x = s32(mine_x) > s32(R::RING_X_CENTER) ? R::RING_X_CENTER + 225 : R::RING_X_CENTER - 225;
+    if (seek_stick_impl(t.c, t.fighter, centre_x, R::RING_TOP, 32) == 0)  // there: push into it
+        seek_stick_impl(t.c, t.fighter, centre_x, R::RING_TOP - 10, 0);
+    if (s32(fighter_target(t.c, t.fighter, TargetField::x)) > 120 ||
+        s32(fighter_target(t.c, t.fighter, TargetField::z)) > 70)
         return resume.climb_again;
     return resume.climb_exit;
 }
@@ -543,41 +539,39 @@ std::optional<uint32_t> drone_inair(DroneTick &t)
     return resume.airborne_exit;
 }
 // drn_opinair: he is in the air - run away (half the time), or wait till he comes down near and jump up.
-uint32_t opinair_lp(gsp_t *c)
+std::optional<uint32_t> drone_opinair_wait(DroneTick &t)
 {
-    if (c->r[B0 + 7] != P::MODE_INAIR2) return resume.opponent_airborne_exit;
+    if (t.opponent_mode != P::MODE_INAIR2) return resume.opponent_airborne_exit;
     return resume.opponent_airborne_again;
 }
-uint32_t cd_opinair(gsp_t *c)
+std::optional<uint32_t> drone_opinair(DroneTick &t)
 {
-    c->r[A0] = 1;
-    if (!helper(c, rnd_leaf)) return resume.opponent_airborne_run;
-    return opinair_lp(c);
+    if (draw_random_mask(t.c, 1, 32) != 0) return resume.opponent_airborne_run;
+    return drone_opinair_wait(t);
 }
-uint32_t cd_opinair2(gsp_t *c)
+std::optional<uint32_t> drone_opinair_close(DroneTick &t)
 {
-    uint32_t *r = c->r;
-    r[A1] = fighter_target(c, c->r[A13], TargetField::x);
-    r[A14] = fighter_target(c, c->r[A13], TargetField::z);
-    if (s32(r[A14]) < s32(r[A1])) r[A14] = r[A1];
-    if (s32(r[A14]) > 150) return opinair_lp(c);
+    const auto x = fighter_target(t.c, t.fighter, TargetField::x);
+    const auto z = fighter_target(t.c, t.fighter, TargetField::z);
+    if (s32(z < x ? x : z) > 150) return drone_opinair_wait(t);
     return resume.opponent_airborne_exit;
 }
 // drn_enterring: outside with him in: to the nearest way in (the side, or the top / bottom edge), then all buttons.
-uint32_t cd_enterring(gsp_t *c)
+std::optional<uint32_t> drone_enterring(DroneTick &t)
 {
-    uint32_t *r = c->r;
-    if ((r[A0] = fighter_word(c, c->r[A8], FighterWord::ring_level)) != 0 || (r[A0] = fighter_word(c, c->r[A13], FighterWord::ring_level)) == 0) return resume.enter_exit;
+    if (fighter_word(t.c, t.opponent, FighterWord::ring_level) != 0 ||
+        fighter_word(t.c, t.fighter, FighterWord::ring_level) == 0)
+        return resume.enter_exit;
     auto target_x = R::RING_X_CENTER - 260;
     auto target_z = R::RING_Z_CENTER;
-    const auto mine_x = my(c, P::OBJ_XPOSINT);
+    const auto mine_x = rd_word(t.c, t.fighter + P::OBJ_XPOSINT);
     if (s32(mine_x) > s32(target_x) && (target_x = R::RING_X_CENTER + 260, s32(mine_x) < s32(target_x))) {
-        const auto mine_z = my(c, P::OBJ_ZPOSINT);
+        const auto mine_z = rd_word(t.c, t.fighter + P::OBJ_ZPOSINT);
         target_x = R::RING_X_CENTER;
         target_z = R::RING_TOP - 10;
         if (s32(mine_z) > s32(target_z)) target_z = R::RING_BOT + 10;
     }
-    if (seek_stick_impl(c, c->r[A13], target_x, target_z, 10) != 0) return resume.enter_again;
+    if (seek_stick_impl(t.c, t.fighter, target_x, target_z, 10) != 0) return resume.enter_again;
     hit(p_cd_enter);
     return resume.enter_buttons;
 }
@@ -638,6 +632,7 @@ int tick_code_entry(gsp_t *c)
 {
     auto t = tick_from_registers(c);
     const auto next = Action(t);
+    c->r[A6] = t.buttons;
     if (!next) return 1;
     if (t.publish_back) c->r[A1] = t.back;
     c->r[A9] = *next;
@@ -662,6 +657,7 @@ bool execute_script_code(gsp_t *c, uint32_t address)
         if (site.tick) {
             auto t = tick_from_registers(c);
             next = site.tick(t);
+            c->r[A6] = t.buttons;
         } else {
             next = site.handler(c);
         }
@@ -1229,12 +1225,12 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
         {s("DRONE::drn_oprun.code"), drone_oprun, nullptr, tick_code_entry<drone_oprun>, "drn_oprun"},
         {s("DRONE::drn_roll.code"), nullptr, cd_roll, legacy_code_entry<cd_roll>, "drn_roll"},
         {s("DRONE::__blk496.lp.code"), drone_roll_strt, nullptr, tick_code_entry<drone_roll_strt>, "drn_roll 2"},
-        {s("DRONE::drn_climbtb.code"), nullptr, cd_climbtb, legacy_code_entry<cd_climbtb>, "drn_climbtb"},
-        {s("DRONE::drn_ontb.code"), nullptr, cd_ontb, legacy_code_entry<cd_ontb>, "drn_ontb"},
+        {s("DRONE::drn_climbtb.code"), drone_climbtb, nullptr, tick_code_entry<drone_climbtb>, "drn_climbtb"},
+        {s("DRONE::drn_ontb.code"), drone_ontb, nullptr, tick_code_entry<drone_ontb>, "drn_ontb"},
         {s("DRONE::drn_inair.code"), drone_inair, nullptr, tick_code_entry<drone_inair>, "drn_inair"},
-        {s("DRONE::drn_opinair.code"), nullptr, cd_opinair, legacy_code_entry<cd_opinair>, "drn_opinair"},
-        {s("DRONE::__blk524.lp.code"), nullptr, cd_opinair2, legacy_code_entry<cd_opinair2>, "drn_opinair 2"},
-        {s("DRONE::drn_enterring.code"), nullptr, cd_enterring, legacy_code_entry<cd_enterring>, "drn_enterring"},
+        {s("DRONE::drn_opinair.code"), drone_opinair, nullptr, tick_code_entry<drone_opinair>, "drn_opinair"},
+        {s("DRONE::__blk524.lp.code"), drone_opinair_close, nullptr, tick_code_entry<drone_opinair_close>, "drn_opinair 2"},
+        {s("DRONE::drn_enterring.code"), drone_enterring, nullptr, tick_code_entry<drone_enterring>, "drn_enterring"},
         {s("DRONE::drn_taunt.code"), nullptr, cd_taunt, legacy_code_entry<cd_taunt>, "drn_taunt"},
         {s("DRONE::drn_oppdead.code"), nullptr, cd_oppdead, legacy_code_entry<cd_oppdead>, "drn_oppdead"},
         {s("DRONE::__blk547.lp.code"), nullptr, cd_oppdead2, legacy_code_entry<cd_oppdead2>, "drn_oppdead 2"},    };

@@ -1,4 +1,5 @@
 // WRESTLE.ASM: win streaks, the Royal Rumble damage result and a new challenger.
+#include "game/fighter_motion.h"
 #include "game/integer_math.h"
 #include "game/match_flow.h"
 #include "game/text_render.h"
@@ -93,10 +94,10 @@ int damage_summary(gsp_t *c)
     wr_long(c, result.damage, 0);
     uint32_t total = 0;
     for (auto slot = result.players; const auto wrestler = wrestler_at_slot(c, slot); slot += 32) {
-        if (rd_word(c, wrestler + P::PLYR_TYPE) != P::PTYPE_PLAYER) continue;
+        if (fighter_word(c, wrestler, FighterWord::control_type) != P::PTYPE_PLAYER) continue;
         const auto damage = rd_word(c, wrestler + P::DAMAGE_GIVEN);
         total += damage;
-        wr_word(c, result.damage + rd_word(c, wrestler + P::PLYRNUM) * 16, damage);
+        wr_word(c, result.damage + fighter_word(c, wrestler, FighterWord::roster_slot) * 16, damage);
     }
     const auto left = rd_word(c, result.damage), right = rd_word(c, result.damage + 16);
     if (left == right) native::hit(damage_tie);

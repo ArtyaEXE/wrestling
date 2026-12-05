@@ -1,4 +1,5 @@
 // DCSSOUND.ASM allocates a track for a sound effect or replaces the first track with the lowest priority.
+#include "game/fighter_motion.h"
 #include "game/sound_effects.h"
 #include "game/audio_state.h"
 #include "game/animation_motion.h"
@@ -363,7 +364,7 @@ bool play_fighter_move_sound(gsp_t *c, uint32_t fighter, uint32_t sound)
 {
     auto &r = c->r;
     const auto a0 = saved_register_value(c, r[A0]), a1 = saved_register_value(c, r[A1]);
-    const auto wrestler = rd_word(c, fighter + eq::plyr::WRESTLERNUM);
+    const auto wrestler = fighter_word(c, fighter, FighterWord::character);
     const auto [id, used_default] = select_move_sound(c, wrestler, sound);
     r[A14] = sound_data::kMoveSlots;
     r[A1] = gsp_add(c, (wrestler * sound_data::kMoveSlots + sound) * 16, effects.wrestlers, 0);
@@ -388,7 +389,7 @@ bool play_wrestler_sound(gsp_t *c)
     const auto a1 = saved_register_value(c, r[A1]), a4 = saved_register_value(c, r[A4]);
     const auto slot = r[A0] & 0x7fffu;
     const auto offset = slot * 16;
-    const auto wrestler = rd_word(c, r[A10] + eq::plyr::WRESTLERNUM);
+    const auto wrestler = fighter_word(c, r[A10], FighterWord::character);
     r[A2] = effects.wrestlers - effects.defaults;
     gsp_add(c, wrestler * gsp_zext(r[A2], c->fs[1]) + offset, effects.wrestlers, 0);
     const auto [id, used_default] = select_move_sound(c, wrestler, slot);

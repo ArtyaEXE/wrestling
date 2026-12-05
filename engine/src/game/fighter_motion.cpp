@@ -12,6 +12,38 @@ constexpr std::array target_fields{P::CLOSEST_DIST, P::CLOSEST_XDIST, P::CLOSEST
 constexpr std::array grapple_fields{
     P::ATTACH_XOFF, P::ATTACH_YOFF, P::ATTACH_ZOFF, P::ATTACHIMG_XOFF, P::ATTACHIMG_YOFF, P::ATTACHIMG_ZOFF};
 
+struct ActivityField {
+    uint32_t offset;
+    uint16_t FighterActivity::*member;
+};
+
+constexpr ActivityField activity_fields[] = {
+    {P::ROLL_POS, &FighterActivity::roll_position},
+    {P::GETUP_TIME, &FighterActivity::getup_time},
+    {P::CAN_MOVE_DIR, &FighterActivity::allowed_directions},
+    {P::CAN_MOVE_TEMP, &FighterActivity::temporary_directions},
+    {P::X_BOUND, &FighterActivity::x_bound},
+    {P::Z_BOUND, &FighterActivity::z_bound},
+    {P::MOVE_DIR, &FighterActivity::move_direction},
+    {P::FACING_DIR, &FighterActivity::facing},
+    {P::NEW_FACING_DIR, &FighterActivity::next_facing},
+    {P::HITBLOCKER, &FighterActivity::hit_blocker},
+    {P::PLYR_HIT_SIDE, &FighterActivity::hit_side},
+    {P::INRING, &FighterActivity::ring_level},
+    {P::GROUND_Y, &FighterActivity::ground_height},
+    {P::PLYRNUM, &FighterActivity::roster_slot},
+    {P::WRESTLERNUM, &FighterActivity::character},
+    {P::PLYR_TYPE, &FighterActivity::control_type},
+    {P::PLYR_SIDE, &FighterActivity::team},
+    {P::PLYRMODE, &FighterActivity::mode},
+    {P::ATTACK_MODE, &FighterActivity::attack_mode},
+    {P::ATTACK_TYPE, &FighterActivity::attack_type},
+    {P::ATTACK_TIME, &FighterActivity::attack_time},
+    {P::PLYR_DIZZY, &FighterActivity::dizzy},
+    {P::PLYR_DIZZY_CNT, &FighterActivity::dizzy_count},
+};
+static_assert(std::size(activity_fields) == static_cast<unsigned>(FighterWord::count));
+
 FighterMotion *motion(gsp_t *c, uint32_t fighter)
 {
     return c->camera_ram_base ? machine::machine_of(c)->fighter_motion(fighter) : nullptr;
@@ -116,7 +148,7 @@ void set_fighter_target(gsp_t *c, uint32_t fighter, uint32_t distance, FixedPosi
 
 uint32_t grapple_partner(gsp_t *c, uint32_t fighter)
 {
-    if (const auto *body = motion(c, fighter)) return body->links.partner;
+    if (const auto *body = motion(c, fighter)) return body->links.partner.read();
     return rd_long(c, fighter + P::ATTACH_PROC);
 }
 
@@ -128,7 +160,7 @@ uint32_t load_grapple_partner(gsp_t *c, uint32_t fighter)
 void set_grapple_partner(gsp_t *c, uint32_t fighter, uint32_t partner)
 {
     if (auto *body = motion(c, fighter)) {
-        body->links.partner = partner;
+        body->links.partner.write(partner);
         return;
     }
     wr_long(c, fighter + P::ATTACH_PROC, partner);
@@ -164,6 +196,34 @@ void set_grapple_xy(gsp_t *c, uint32_t fighter, bool image, uint32_t words)
         return;
     }
     wr_long(c, fighter + (image ? P::ATTACHIMG_XOFF : P::ATTACH_XOFF), words);
+}
+
+uint32_t fighter_word(gsp_t *c, uint32_t fighter, FighterWord word)
+{
+    const auto &field = activity_fields[static_cast<unsigned>(word)];
+    if (c->fs[0] == 16)
+        if (const auto *body = motion(c, fighter)) {
+            const auto value = body->activity.*field.member;
+            return c->fe[0] ? gsp_sext(value, 16) : uint32_t(value);
+        }
+    return rd_word(c, fighter + field.offset);
+}
+
+uint32_t observe_fighter_word(gsp_t *c, uint32_t fighter, FighterWord word)
+{
+    const auto value = fighter_word(c, fighter, word);
+    set_result_flags(c, value);
+    return value;
+}
+
+void set_fighter_word(gsp_t *c, uint32_t fighter, FighterWord word, uint32_t value)
+{
+    const auto &field = activity_fields[static_cast<unsigned>(word)];
+    if (auto *body = motion(c, fighter)) {
+        body->activity.*field.member = static_cast<uint16_t>(value);
+        return;
+    }
+    wr_word(c, fighter + field.offset, value);
 }
 
 FixedPosition camera_position(gsp_t *c, FixedPosition table, uint32_t slot)

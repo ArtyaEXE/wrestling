@@ -121,7 +121,7 @@ bool wobble(gsp_t *c, Bounds &r, uint32_t rope, bool keep)
 bool held_at_rope(gsp_t *c, Bounds &r, uint32_t partner, int sign, uint32_t rope)
 {
     hit(p_rope_held);
-    const auto floor = r.a0 = rd_word(c, r.fighter + P::GROUND_Y);
+    const auto floor = r.a0 = fighter_word(c, r.fighter, FighterWord::ground_height);
     const auto height = r.a1 = rd_word(c, r.fighter + P::OBJ_YPOSINT);
     r.compare(c, height, floor);
     if (height == floor) return true;
@@ -158,14 +158,14 @@ bool alone_at_rope(gsp_t *c, Bounds &r, SideContact side, int sign, uint32_t rop
         r.a5 = side.box_edge - x;
     }
     const auto bound = x + shift;
-    wr_word(c, r.fighter + P::X_BOUND, bound);
+    set_fighter_word(c, r.fighter, FighterWord::x_bound, bound);
     wr_long(c, r.fighter + P::OBJ_XPOS, r.a0 = bound << 16);
-    if ((r.a0 = rd_word(c, r.fighter + P::INRING)) != 0) return true;
+    if ((r.a0 = fighter_word(c, r.fighter, FighterWord::ring_level)) != 0) return true;
     if (!cross_rope(c, r, ExitRope::side, RopeCrossing::leave)) return false;
-    if ((r.a0 = rd_word(c, r.fighter + P::MOVE_DIR)) != 0) return true;
+    if ((r.a0 = fighter_word(c, r.fighter, FighterWord::move_direction)) != 0) return true;
     const auto velocity = r.a0 = rd_long(c, r.fighter + P::OBJ_XVEL);
     if (!velocity) return true;
-    const auto floor = r.a0 = rd_word(c, r.fighter + P::GROUND_Y);
+    const auto floor = r.a0 = fighter_word(c, r.fighter, FighterWord::ground_height);
     const auto height = r.a1 = rd_word(c, r.fighter + P::OBJ_YPOSINT);
     if (floor == height) return true;
     // The rope direction is ORed into this velocity at the end of the pass.
@@ -186,7 +186,7 @@ bool in_ring(gsp_t *c, Bounds &r)
     r.a0 = R::RING_TOP;
     const auto z = r.a5 = rd_word(c, r.fighter + P::OBJ_ZPOSINT);
     const auto z_back = [&](ExitRope rope, uint32_t bound) {
-        wr_word(c, r.fighter + P::Z_BOUND, bound);
+        set_fighter_word(c, r.fighter, FighterWord::z_bound, bound);
         wr_long(c, r.fighter + P::OBJ_ZPOS, r.a0 = bound << 16);
         return cross_rope(c, r, rope, RopeCrossing::leave);
     };
@@ -204,7 +204,7 @@ bool in_ring(gsp_t *c, Bounds &r)
         r.block(G::MOVE_DOWN);
     } else {
         r.a14 = 0;
-        wr_word(c, r.fighter + P::Z_BOUND, 0);
+        set_fighter_word(c, r.fighter, FighterWord::z_bound, 0);
     }
     if (const auto left = side_contact(c, r, A.vln_left_rope, true, true)) {
         if (left->box_edge != left->boundary) {
@@ -248,7 +248,7 @@ bool outside(gsp_t *c, Bounds &r)
     const auto depth = r.a5 = rd_word(c, r.fighter + P::OBJ_ZPOSINT);
     const auto z_back = [&](uint32_t bound) {
         hit(p_arena_z);
-        wr_word(c, r.fighter + P::Z_BOUND, bound);
+        set_fighter_word(c, r.fighter, FighterWord::z_bound, bound);
         wr_long(c, r.fighter + P::OBJ_ZPOS, r.a0 = bound << 16);
     };
     if (s32(depth) <= s32(R::ARENA_TOP)) {
@@ -265,11 +265,11 @@ bool outside(gsp_t *c, Bounds &r)
             r.a1 = left->boundary;
             const auto shift = r.a0 = left->boundary - left->box_edge;
             wr_word(c, r.fighter + P::OBJ_XPOSINT, r.a14 = rd_word(c, r.fighter + P::OBJ_XPOSINT) + shift);
-            wr_word(c, r.fighter + P::X_BOUND, left->boundary);
+            set_fighter_word(c, r.fighter, FighterWord::x_bound, left->boundary);
             if (const auto partner = r.a5 = grapple_partner(c, r.fighter)) {
                 hit(p_fence_held);
                 wr_word(c, partner + P::OBJ_XPOSINT, r.a14 = rd_word(c, partner + P::OBJ_XPOSINT) + shift);
-                wr_word(c, partner + P::X_BOUND, left->boundary);
+                set_fighter_word(c, partner, FighterWord::x_bound, left->boundary);
             }
         }
         r.block(G::MOVE_LEFT);
@@ -278,11 +278,11 @@ bool outside(gsp_t *c, Bounds &r)
             hit(p_fence);
             const auto shift = r.a5 = right->box_edge - right->boundary;
             wr_word(c, r.fighter + P::OBJ_XPOSINT, r.a14 = rd_word(c, r.fighter + P::OBJ_XPOSINT) - shift);
-            wr_word(c, r.fighter + P::X_BOUND, right->boundary);
+            set_fighter_word(c, r.fighter, FighterWord::x_bound, right->boundary);
             if (const auto partner = r.a1 = grapple_partner(c, r.fighter)) {
                 hit(p_fence_held);
                 wr_word(c, partner + P::OBJ_XPOSINT, r.a14 = rd_word(c, partner + P::OBJ_XPOSINT) - shift);
-                wr_word(c, partner + P::X_BOUND, right->boundary);
+                set_fighter_word(c, partner, FighterWord::x_bound, right->boundary);
             }
         }
         r.block(G::MOVE_RIGHT);
@@ -309,7 +309,7 @@ bool outside(gsp_t *c, Bounds &r)
     if (!r.original_caller) publish_process_locals(c, locals);
     if (s32(z_overlap) <= s32(x_overlap)) {
         hit(p_apron_z);
-        wr_word(c, r.fighter + P::Z_BOUND, z_bound);
+        set_fighter_word(c, r.fighter, FighterWord::z_bound, z_bound);
         wr_long(c, r.fighter + P::OBJ_ZPOS, r.a4 = z_bound << 16);
         r.block(top ? G::MOVE_DOWN : G::MOVE_UP);
         return cross_rope(c, r, top ? ExitRope::top : ExitRope::bottom, RopeCrossing::enter);
@@ -317,7 +317,7 @@ bool outside(gsp_t *c, Bounds &r)
     hit(p_apron_x);
     const auto shift = right ? x_overlap : 0u - x_overlap;
     const auto x_bound = x + shift;
-    wr_word(c, r.fighter + P::X_BOUND, x_bound);
+    set_fighter_word(c, r.fighter, FighterWord::x_bound, x_bound);
     wr_long(c, r.fighter + P::OBJ_XPOS, r.a5 = x_bound << 16);
     r.block(right ? G::MOVE_LEFT : G::MOVE_RIGHT);
     if (const auto partner = r.a0 = grapple_partner(c, r.fighter))
@@ -330,8 +330,8 @@ bool after_outside(gsp_t *c, Bounds &r)
 {
     const auto blocked = r.blocked;
     constexpr uint32_t sideways = G::MOVE_LEFT | G::MOVE_RIGHT;
-    wr_word(c, r.fighter + P::CAN_MOVE_DIR, blocked);
-    const auto mode = r.a0 = rd_word(c, r.fighter + P::PLYRMODE);
+    set_fighter_word(c, r.fighter, FighterWord::allowed_directions, blocked);
+    const auto mode = r.a0 = fighter_word(c, r.fighter, FighterWord::mode);
     r.compare(c, mode, P::MODE_DEAD);
     if (mode == P::MODE_DEAD) {
         r.blocked &= sideways;
@@ -354,20 +354,20 @@ bool after_outside(gsp_t *c, Bounds &r)
     }
     const auto rebound = r.a2;
     // running away from the gate it stands at: nothing
-    const auto limited = rd_word(c, r.fighter + P::CAN_MOVE_DIR);
-    const auto facing = r.a14 = rd_word(c, r.fighter + P::FACING_DIR);
+    const auto limited = fighter_word(c, r.fighter, FighterWord::allowed_directions);
+    const auto facing = r.a14 = fighter_word(c, r.fighter, FighterWord::facing);
     if (!(r.a0 = limited & facing & sideways)) return true;
     hit(p_gate);
     wr_long(c, r.fighter + P::OBJ_XVEL, rebound);
-    if (rd_word(c, r.fighter + P::PLYRMODE) != P::MODE_DEAD)  // SETMODE NORMAL
-        wr_word(c, r.fighter + P::PLYRMODE, P::MODE_NORMAL);
+    if (fighter_word(c, r.fighter, FighterWord::mode) != P::MODE_DEAD)  // SETMODE NORMAL
+        set_fighter_word(c, r.fighter, FighterWord::mode, P::MODE_NORMAL);
     r.a0 = 0x30000;
     wr_long(c, r.fighter + P::OBJ_YVEL, r.a0);
     r.a0 = 0;
     wr_word(c, r.fighter + P::RUN_TIME, 0);
     // a second gate within three seconds: falls back (FACETBL); else bounces off (FACE24TBL: up or down)
     const auto elapsed = r.a14 = rd_long(c, A.pcnt) - rd_long(c, r.fighter + P::HIT_GATE_TIME);
-    const auto character = r.a0 = rd_word(c, r.fighter + P::WRESTLERNUM);
+    const auto character = r.a0 = fighter_word(c, r.fighter, FighterWord::character);
     uint32_t script;
     if (s32(elapsed) < s32(3 * D::TSEC)) {
         hit(p_gate_fall);
@@ -385,7 +385,7 @@ bool after_outside(gsp_t *c, Bounds &r)
     const auto tick = r.a14 = rd_long(c, A.pcnt);
     wr_long(c, r.fighter + P::HIT_GATE_TIME, tick);
     r.flush(c);
-    const bool damaged = apply_environment_damage(c, rd_word(c, r.fighter + P::PLYRNUM), -s32(Dm::D_GATE_CRASH)).has_value();
+    const bool damaged = apply_environment_damage(c, fighter_word(c, r.fighter, FighterWord::roster_slot), -s32(Dm::D_GATE_CRASH)).has_value();
     const bool ok = damaged && withdraw_wrestler_meter(c, r.fighter, r.original_caller);
     r.reload(c);
     return ok;
@@ -441,18 +441,18 @@ static bool bound_fighter(gsp_t *c, Bounds &r)
 {
     const auto animation = r.a0 = rd_word(c, r.fighter + P::ANIMODE);
     if (!(animation & (1u << N::MODE_NOCONFINE_BIT))) {
-        const auto mode = r.a0 = rd_word(c, r.fighter + P::PLYRMODE);
+        const auto mode = r.a0 = fighter_word(c, r.fighter, FighterWord::mode);
         r.compare(c, mode, P::MODE_ATTACHED);
         if (mode != P::MODE_ATTACHED) {
-            if ((r.a0 = rd_word(c, r.fighter + P::INRING)) != 0)
+            if ((r.a0 = fighter_word(c, r.fighter, FighterWord::ring_level)) != 0)
                 return outside(c, r) && after_outside(c, r);
             if (!in_ring(c, r)) return false;
-            wr_word(c, r.fighter + P::CAN_MOVE_DIR, r.blocked);
+            set_fighter_word(c, r.fighter, FighterWord::allowed_directions, r.blocked);
             return true;
         }
     }
     hit(p_free);
-    wr_word(c, r.fighter + P::CAN_MOVE_DIR, 0);
+    set_fighter_word(c, r.fighter, FighterWord::allowed_directions, 0);
     return true;
 }
 

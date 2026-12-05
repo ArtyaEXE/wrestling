@@ -242,7 +242,7 @@ bool ani_setplyrmode(gsp_t *c, AnimationCursor &anim)
     const auto wrestler = anim.wrestler;
     wr_word(c, wrestler + P::CLIMBING_THRU, 0);
     const auto mode = anim.word(c);
-    const auto previous = rd_word(c, wrestler + P::PLYRMODE);
+    const auto previous = fighter_word(c, wrestler, FighterWord::mode);
     uint32_t delay = 0;
     if (previous != P::MODE_DEAD) {
         if (mode == P::MODE_HEADHOLD) {
@@ -252,7 +252,7 @@ bool ani_setplyrmode(gsp_t *c, AnimationCursor &anim)
                 wr_word(c, wrestler + P::DELAY_METER, delay);
             }
         }
-        wr_word(c, wrestler + P::PLYRMODE, mode);
+        set_fighter_word(c, wrestler, FighterWord::mode, mode);
     }
     // The dead animation can return through ANI_CODE before a frame overwrites these.
     c->r[A0] = mode;
@@ -279,9 +279,9 @@ void begin_attack_box(gsp_t *c, uint32_t wrestler)
 bool ani_attack_on(gsp_t *c, AnimationCursor &anim)
 {
     const auto wrestler = anim.wrestler;
-    wr_word(c, wrestler + P::HITBLOCKER, 0);
+    set_fighter_word(c, wrestler, FighterWord::hit_blocker, 0);
     begin_attack_box(c, wrestler);
-    wr_word(c, wrestler + P::ATTACK_MODE, anim.unsigned_word(c));
+    set_fighter_word(c, wrestler, FighterWord::attack_mode, anim.unsigned_word(c));
     wr_long(c, wrestler + P::OBJ_ATTXOFF, anim.addr(c));
     wr_long(c, wrestler + P::OBJ_ATTWIDTH, anim.addr(c));
     wr_word(c, wrestler + P::OBJ_ATTZOFF, static_cast<uint32_t>(-40));
@@ -297,7 +297,7 @@ bool ani_attack_off(gsp_t *c, AnimationCursor &anim)
     const auto status = gsp_rd(c, wrestler + P::STATUS_FLAGS, 16);
     wr_word(c, wrestler + P::STATUS_FLAGS, status & ~P::M_SMART_ATTACK);
     wr_long(c, wrestler + P::SMART_TARGET, 0);
-    wr_word(c, wrestler + P::ATTACK_TIME, gsp_rd(c, A.round_tickcount, 16));
+    set_fighter_word(c, wrestler, FighterWord::attack_time, gsp_rd(c, A.round_tickcount, 16));
     return true;
 }
 
@@ -310,7 +310,7 @@ bool select_throw_direction(gsp_t *c)
 {
     const auto mode = c->r[A13] + P::ANIMODE;
     c->r[A0] = rd_word(c, mode) & ~N::MODE_STATUS;
-    c->r[A14] = rd_word(c, c->r[A13] + P::NEW_FACING_DIR);
+    c->r[A14] = fighter_word(c, c->r[A13], FighterWord::next_facing);
     GSP_NZ(c, c->r[A14]);
     c->v = c->z = 0;
     if (c->r[A14] & (1u << G::MOVE_UP_BIT)) native::hit(facing_up);
@@ -393,18 +393,18 @@ bool face_ring_center(gsp_t *c)
 bool finish_run(gsp_t *c)
 {
     auto &r = c->r;
-    const auto w = r[A13], facing = rd_word(c, w + P::FACING_DIR);
+    const auto w = r[A13], facing = fighter_word(c, w, FighterWord::facing);
     constexpr auto vertical = G::MOVE_UP | G::MOVE_DOWN;
     gsp_st(c, w + P::USR_VAR1, 0, 0);
     gsp_st(c, w + P::RUN_TIME, 0, 0);
     gsp_st(c, w + P::MOVE_DIR, 0, facing);
-    r[A1] = facing | (rd_word(c, w + P::NEW_FACING_DIR) & vertical);
+    r[A1] = facing | (fighter_word(c, w, FighterWord::next_facing) & vertical);
     gsp_st(c, w + P::FACING_DIR, 0, r[A1]);
-    const auto slot = gsp_add(c, rd_word(c, w + P::WRESTLERNUM) * 32, A.run_anims, 0);
+    const auto slot = gsp_add(c, fighter_word(c, w, FighterWord::character) * 32, A.run_anims, 0);
     r[A0] = gsp_ld(c, slot, 1);
     if (!call_cpp<change_anim1a>(c)) return false;
     save_register(c, r[A0]);
-    if (gsp_sub(c, rd_word(c, r[A13] + P::PLYRMODE), P::MODE_DEAD, 0))
+    if (gsp_sub(c, fighter_word(c, r[A13], FighterWord::mode), P::MODE_DEAD, 0))
         gsp_st(c, r[A13] + P::PLYRMODE, 0, P::MODE_RUNNING);
     restore_register(c);
     r[A0] = 1;
@@ -417,7 +417,7 @@ bool prepare_flung_run(gsp_t *c)
     const auto p = c->r[A13];
     wr_word(c, p + P::DELAY_METER, 0);
     wr_long(c, p + P::CODE_ADDR, A.flung_run);
-    if (gsp_sub(c, rd_word(c, p + P::PLYRMODE), P::MODE_DEAD, 0)) wr_word(c, p + P::PLYRMODE, P::MODE_WAITANIM);
+    if (gsp_sub(c, fighter_word(c, p, FighterWord::mode), P::MODE_DEAD, 0)) set_fighter_word(c, p, FighterWord::mode, P::MODE_WAITANIM);
     c->r[A0] = gsp_sra(c, rd_long(c, p + P::OBJ_XVEL), 1);
     wr_long(c, p + P::OBJ_XVEL, c->r[A0]);
     c->r[A0] = 0;
@@ -429,11 +429,11 @@ bool prepare_flung_run(gsp_t *c)
 bool flip_flung_facing(gsp_t *c)
 {
     const auto p = c->r[A13];
-    const auto facing = rd_word(c, p + P::FACING_DIR);
+    const auto facing = fighter_word(c, p, FighterWord::facing);
     set_result_flags(c, facing);
     c->r[A14] = facing ^ (G::MOVE_LEFT | G::MOVE_RIGHT);
     c->z = !c->r[A14];
-    wr_word(c, p + P::FACING_DIR, c->r[A14]);
+    set_fighter_word(c, p, FighterWord::facing, c->r[A14]);
     return true;
 }
 
@@ -442,7 +442,7 @@ bool set_air_mode(gsp_t *c)
     const auto mode = opponent_mode(c, c->r[A13]);
     c->r[A0] = gsp_sub(c, mode, P::MODE_DEAD, 0) ? P::MODE_INAIR2 : P::MODE_INAIR;
     set_result_flags(c, c->r[A0]);
-    wr_word(c, c->r[A13] + P::PLYRMODE, c->r[A0]);
+    set_fighter_word(c, c->r[A13], FighterWord::mode, c->r[A0]);
     return true;
 }
 
@@ -460,7 +460,7 @@ bool target_hit_wrestler(gsp_t *c)
 bool prepare_free_toss(gsp_t *c)
 {
     const auto p = c->r[A13];
-    if (gsp_sub(c, rd_word(c, p + P::PLYRMODE), P::MODE_DEAD, 0)) wr_word(c, p + P::PLYRMODE, P::MODE_NORMAL);
+    if (gsp_sub(c, fighter_word(c, p, FighterWord::mode), P::MODE_DEAD, 0)) set_fighter_word(c, p, FighterWord::mode, P::MODE_NORMAL);
     c->r[A0] = rd_long(c, p + P::WHOIHIT);
     wr_word(c, c->r[A0] + P::IMMOBILIZE_TIME, 20);
     return target_hit_wrestler(c);
@@ -481,12 +481,12 @@ bool mark_raised_arm(gsp_t *c)
 
 bool restore_human_control(gsp_t *c)
 {
-    c->r[A14] = rd_word(c, c->r[A13] + P::PLYRNUM);
+    c->r[A14] = fighter_word(c, c->r[A13], FighterWord::roster_slot);
     gsp_sub(c, c->r[A14], 2, 0);
     if (c->n ^ c->v) {
         c->r[A14] = P::PTYPE_PLAYER;
         set_result_flags(c, c->r[A14]);
-        wr_word(c, c->r[A13] + P::PLYR_TYPE, c->r[A14]);
+        set_fighter_word(c, c->r[A13], FighterWord::control_type, c->r[A14]);
     }
     return true;
 }
@@ -714,7 +714,7 @@ bool ani_waithitgnd(gsp_t *c, AnimationCursor &anim)
     if (s32(speed) > 0) return wait_one_tick(c, anim);
     if (const auto held = landing_partner(c, anim, c->r[A14])) {
         const auto y = rd_word(c, held + P::OBJ_YPOSINT);
-        const auto distance = gsp_sub(c, rd_word(c, held + P::GROUND_Y), y, 0);
+        const auto distance = gsp_sub(c, fighter_word(c, held, FighterWord::ground_height), y, 0);
         c->r[A1] = y;
         c->r[A2] = distance;
         if (s32(distance) >= 0) {
@@ -723,7 +723,7 @@ bool ani_waithitgnd(gsp_t *c, AnimationCursor &anim)
         }
     }
     const auto y = rd_word(c, anim.wrestler + P::OBJ_YPOSINT);
-    const auto ground = rd_word(c, anim.wrestler + P::GROUND_Y);
+    const auto ground = fighter_word(c, anim.wrestler, FighterWord::ground_height);
     c->r[A0] = y;
     c->r[A1] = ground;
     gsp_sub(c, y, ground, 0);
@@ -752,8 +752,8 @@ bool ani_offset(gsp_t *c, AnimationCursor &anim)
 // 27: faces the opponent's way (NEW_FACING_DIR).
 bool ani_setfacing(gsp_t *c, AnimationCursor &anim)
 {
-    const auto facing = rd_word(c, anim.wrestler + P::NEW_FACING_DIR);
-    wr_word(c, anim.wrestler + P::FACING_DIR, facing);
+    const auto facing = fighter_word(c, anim.wrestler, FighterWord::next_facing);
+    set_fighter_word(c, anim.wrestler, FighterWord::facing, facing);
     c->r[A0] = facing;
     return true;
 }
@@ -765,18 +765,18 @@ uint32_t facing_for_image(gsp_t *c, uint32_t wrestler, uint32_t facing)
 }
 bool ani_faceup(gsp_t *c, AnimationCursor &anim)
 {
-    wr_word(c, anim.wrestler + P::FACING_DIR, facing_for_image(c, anim.wrestler, G::MOVE_UP_RIGHT));
+    set_fighter_word(c, anim.wrestler, FighterWord::facing, facing_for_image(c, anim.wrestler, G::MOVE_UP_RIGHT));
     return true;
 }
 bool ani_facedown(gsp_t *c, AnimationCursor &anim)
 {
-    wr_word(c, anim.wrestler + P::FACING_DIR, facing_for_image(c, anim.wrestler, G::MOVE_DOWN_RIGHT));
+    set_fighter_word(c, anim.wrestler, FighterWord::facing, facing_for_image(c, anim.wrestler, G::MOVE_DOWN_RIGHT));
     return true;
 }
 // 95: the image flipped unless it faces right.
 bool ani_set_wrestler_xflip(gsp_t *c, AnimationCursor &anim)
 {
-    const auto right = rd_word(c, anim.wrestler + P::FACING_DIR) & (1u << G::PLAYER_RIGHT_BIT);
+    const auto right = fighter_word(c, anim.wrestler, FighterWord::facing) & (1u << G::PLAYER_RIGHT_BIT);
     const auto flags = rd_word(c, anim.wrestler + P::OBJ_CONTROL);
     const auto flipped = right ? flags & ~D::M_FLIPH : flags | D::M_FLIPH;
     wr_word(c, anim.wrestler + P::OBJ_CONTROL, flipped);
@@ -855,7 +855,7 @@ DetachedWrestler detach_wrestler(gsp_t *c, uint32_t wrestler)
     auto mode = gsp_rd(c, held + P::PLYRMODE, 16);
     if (mode == P::MODE_PUPPET || mode == P::MODE_PUPPET2 || mode == P::MODE_ATTACHED) {
         mode = P::MODE_ONGROUND;
-        wr_word(c, held + P::PLYRMODE, mode);
+        set_fighter_word(c, held, FighterWord::mode, mode);
     }
     return {held, backlink, mode};
 }
@@ -872,10 +872,10 @@ bool ani_startattack(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     anim.pc += 32;
     wr_long(c, anim.slot + kPc, anim.pc);
-    wr_word(c, anim.wrestler + P::ATTACK_TYPE, gsp_rd(c, args, 16));
+    set_fighter_word(c, anim.wrestler, FighterWord::attack_type, gsp_rd(c, args, 16));
     const auto ticks = static_cast<int16_t>(gsp_rd(c, args + 16, 16));
     const auto now = gsp_rd(c, A.round_tickcount, 16);
-    wr_word(c, anim.wrestler + P::ATTACK_TIME, now + (ticks > 0 ? ticks : 30));
+    set_fighter_word(c, anim.wrestler, FighterWord::attack_time, now + (ticks > 0 ? ticks : 30));
     return true;
 }
 // 31 (mode): the screen shakes (SHAKER2; A10 kept on the stack meanwhile).
@@ -897,7 +897,7 @@ bool ani_add_move(gsp_t *c, AnimationCursor &anim)
     const auto argument = anim.word(c);
     const auto extra = anim.word(c);
     const auto victim = rd_long(c, anim.wrestler + P::WHOIHIT);
-    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    const auto mode = fighter_word(c, victim, FighterWord::mode);
     auto &r = c->r;
     r[A7] = move;
     r[A5] = argument;
@@ -970,7 +970,7 @@ bool ani_superslave2(gsp_t *c, AnimationCursor &anim)
     wr_word(c, anim.slot + kCount, low_product(c, speed, ticks) >> 8);
     wr_long(c, anim.slot + kFrame, rd_long(c, rd_long(c, args + 0x10)));
     const auto table = rd_long(c, args + 0x30);
-    const auto fighter = rd_word(c, held + P::WRESTLERNUM);
+    const auto fighter = fighter_word(c, held, FighterWord::character);
     const auto index = rd_word(c, args + 0x50);
     const auto row = rd_long(c, table + 32 * fighter) + low_product(c, 0x50, index);
     const auto held_frame = rd_long(c, rd_long(c, row));
@@ -984,7 +984,7 @@ bool ani_superslave2(gsp_t *c, AnimationCursor &anim)
     const auto y = rd_word(c, row + 0x30) - static_cast<uint32_t>(s32(held_offsets) >> 16) +
                    static_cast<uint32_t>(s32(holder_offsets) >> 16);
     set_fighter_grapple_offset(c, anim.wrestler, GrappleOffset::y, y);
-    const auto facing = rd_word(c, anim.wrestler + P::FACING_DIR);
+    const auto facing = fighter_word(c, anim.wrestler, FighterWord::facing);
     const auto holder_control = rd_word(c, anim.wrestler + P::OBJ_CONTROL);
     const auto mirrored_bit = holder_control & D::M_FLIPH ? G::MOVE_RIGHT_BIT : G::MOVE_LEFT_BIT;
     const bool aligned = !(facing & (1u << mirrored_bit));
@@ -1098,7 +1098,7 @@ bool ani_slaveanim(gsp_t *c, AnimationCursor &anim)
     c->r[A5] = table;
     if (grapple_partner(c, held) != anim.wrestler) return true;
 
-    const auto wrestler = rd_word(c, held + P::WRESTLERNUM);
+    const auto wrestler = fighter_word(c, held, FighterWord::character);
     const auto script = animation_table_script(c, table, wrestler);
     c->r[A5] = table + 32 * wrestler;
     if (!script) return true;
@@ -1151,7 +1151,7 @@ bool ani_face(gsp_t *c, AnimationCursor &anim)
 {
     const auto facing = anim.unsigned_word(c);
     wr_long(c, anim.slot + kPc, anim.pc);
-    wr_word(c, anim.wrestler + P::FACING_DIR, facing_for_image(c, anim.wrestler, facing));
+    set_fighter_word(c, anim.wrestler, FighterWord::facing, facing_for_image(c, anim.wrestler, facing));
     return true;
 }
 // 49 (field): MODE_STATUS set if that word of the wrestler's is not 0, cleared if it is.
@@ -1265,7 +1265,7 @@ bool ani_clear_combo_count(gsp_t *c, AnimationCursor &anim)
     } else {
         wr_word(c, victim + P::IMMOBILIZE_TIME, 0);
     }
-    wr_word(c, victim + P::GETUP_TIME, 0);
+    set_fighter_word(c, victim, FighterWord::getup_time, 0);
     wr_word(c, victim + P::DELAY_METER, 10 * 60);
     c->r[A0] = victim;
     c->r[A14] = 10 * 60;
@@ -1275,10 +1275,10 @@ bool ani_clear_combo_count(gsp_t *c, AnimationCursor &anim)
 bool ani_attack_on_z(gsp_t *c, AnimationCursor &anim)
 {
     const auto wrestler = anim.wrestler;
-    wr_word(c, wrestler + P::HITBLOCKER, 0);
+    set_fighter_word(c, wrestler, FighterWord::hit_blocker, 0);
     set_fighter_grapple_offset(c, wrestler, GrappleOffset::z, 0);
     begin_attack_box(c, wrestler);
-    wr_word(c, wrestler + P::ATTACK_MODE, anim.unsigned_word(c));
+    set_fighter_word(c, wrestler, FighterWord::attack_mode, anim.unsigned_word(c));
     wr_long(c, wrestler + P::OBJ_ATTXOFF, anim.addr(c));
     wr_long(c, wrestler + P::OBJ_ATTZOFF, anim.addr(c));
     wr_long(c, wrestler + P::OBJ_ATTHEIGHT, anim.addr(c));
@@ -1358,7 +1358,7 @@ bool ani_shakeall(gsp_t *c, AnimationCursor &anim)
     wr_long(c, anim.slot + kPc, anim.pc);
     c->r[A1] = G::ROPE_BOUNCEUD;
     c->r[A2] = strength;
-    const auto outside = rd_word(c, anim.wrestler + P::INRING);
+    const auto outside = fighter_word(c, anim.wrestler, FighterWord::ring_level);
     const auto skip = outside ? outside : rd_word(c, A.reduce_bog);
     c->r[A14] = skip;
     if (skip) return true;
@@ -1470,7 +1470,7 @@ bool ani_setopp_plyrmode(gsp_t *c, AnimationCursor &anim)
     const auto held = grapple_partner(c, anim.wrestler);
     if (grapple_partner(c, held) == anim.wrestler &&
         gsp_rd(c, held + P::PLYRMODE, 16) != P::MODE_DEAD)
-        wr_word(c, held + P::PLYRMODE, requested);
+        set_fighter_word(c, held, FighterWord::mode, requested);
     return true;
 }
 // 9 (x and y offset): where the one held is.
@@ -1549,7 +1549,7 @@ bool animation_debris(gsp_t *c, AnimationCursor &anim, bool attached)
     r[A14] = rd_word(c, A.reduce_bog);
     r[A1] = rd_word(c, A.no_debris) | r[A14];
     if (r[A1]) return true;
-    r[A1] = rd_word(c, anim.wrestler + P::INRING);
+    r[A1] = fighter_word(c, anim.wrestler, FighterWord::ring_level);
     if (r[A1]) return true;
     hit(p_debris);
     return spawn_animation_child(c, anim, owner, arguments, 0, A.react_debris);
@@ -1582,7 +1582,7 @@ bool ani_shadowtrail(gsp_t *c, AnimationCursor &anim)
     if (reduced) return true;
     hit(p_shadowtrail);
     const auto process = rd_long(c, trail);
-    const auto id = rd_word(c, anim.wrestler + P::PLYRNUM) | G::SHADGEN_PID;
+    const auto id = fighter_word(c, anim.wrestler, FighterWord::roster_slot) | G::SHADGEN_PID;
     c->r[A4] = args;
     if (!process) {
         const AnimationChild child{anim.wrestler, anim.slot, anim.wrestler, args, id, A.shadow_gen};
@@ -1615,7 +1615,7 @@ bool ani_waitroll(gsp_t *c, AnimationCursor &anim)
     if (status & P::M_ZOMBIE) {
         to = Zombie;
     } else {
-        const auto mode = rd_word(c, wrestler + P::PLYRMODE);
+        const auto mode = fighter_word(c, wrestler, FighterWord::mode);
         r[A14] = mode;
         gsp_sub(c, mode, P::MODE_DEAD, 0);
         if (mode == P::MODE_DEAD) {
@@ -1634,14 +1634,14 @@ bool ani_waitroll(gsp_t *c, AnimationCursor &anim)
                     hit(p_roll_dies);
                     wr_word(c, wrestler + P::IMMOBILIZE_TIME, 0);
                     wr_word(c, wrestler + P::I_WILL_DIE, 0);
-                    wr_word(c, wrestler + P::PLYRMODE, P::MODE_DEAD);
+                    set_fighter_word(c, wrestler, FighterWord::mode, P::MODE_DEAD);
                     if (!call_animation_effect<clear_wrestler_lifebar>(c, anim)) return false;
                     to = Dead;
                 }
             } else {
-                wr_word(c, wrestler + P::PLYRMODE, P::MODE_ONGROUND);
+                set_fighter_word(c, wrestler, FighterWord::mode, P::MODE_ONGROUND);
                 r[A14] = P::MODE_ONGROUND;
-                const auto wait = immobilized ? immobilized : rd_word(c, wrestler + P::GETUP_TIME);
+                const auto wait = immobilized ? immobilized : fighter_word(c, wrestler, FighterWord::getup_time);
                 r[A0] = wait;
                 set_result_flags(c, wait);
                 to = wait ? Repeat : Roll;
@@ -1651,13 +1651,13 @@ bool ani_waitroll(gsp_t *c, AnimationCursor &anim)
     if (to == Dead) {
         hit(p_roll_dead);
         bool comes_back = false;
-        const auto type = rd_word(c, wrestler + P::PLYR_TYPE);
+        const auto type = fighter_word(c, wrestler, FighterWord::control_type);
         r[A14] = type;
         if (type != P::PTYPE_PLAYER) {
             if (eight_on_one(c)) {  // the final match: the human gets 8 unless dead
                 const auto player = rd_word(c, A.pstatus) - 1;
                 const auto human = wrestler_at_slot(c, A.process_ptrs + 32 * player);
-                const auto mode = rd_word(c, human + P::PLYRMODE);
+                const auto mode = fighter_word(c, human, FighterWord::mode);
                 r[A0] = human;
                 r[A1] = player;
                 r[A14] = mode;
@@ -1722,7 +1722,7 @@ bool ani_waitroll(gsp_t *c, AnimationCursor &anim)
             return true;
         }
     }
-    wr_word(c, wrestler + P::Z_BOUND, 0);
+    set_fighter_word(c, wrestler, FighterWord::z_bound, 0);
     c->z = 1;
     return wait_one_tick(c, anim);
 }
@@ -1785,7 +1785,7 @@ bool award_damage_bonus(gsp_t *c, const AnimationCursor &anim, uint32_t victim, 
         c->r[A1] = 0;
     } else {
         const auto any_hits = rd_word(c, A.any_hits);
-        const auto mode = any_hits ? 0 : rd_word(c, victim + P::PLYRMODE);
+        const auto mode = any_hits ? 0 : fighter_word(c, victim, FighterWord::mode);
         c->r[A14] = any_hits ? any_hits : mode;
         if (any_hits || mode == P::MODE_BLOCK) return true;
         hit(p_dmg_first);
@@ -1842,7 +1842,7 @@ bool ani_damageopp(gsp_t *c, AnimationCursor &anim)
     c->r[A0] = damage;
     const AnimationEffectDepth depth(c, anim);
     if (!award_damage_bonus(c, anim, victim, damage)) return false;
-    const auto player = rd_word(c, victim + P::PLYRNUM);
+    const auto player = fighter_word(c, victim, FighterWord::roster_slot);
     const Frame saved_track(c), saved_owner(c);
     const bool ok = apply_strike_health(c, player, anim.wrestler, s32(damage));
     c->r[A10] = anim.slot;
@@ -1860,7 +1860,7 @@ bool if_rope(gsp_t *c, AnimationCursor &anim, bool branch_if_close)
     wr_long(c, anim.slot + kPc, anim.pc);
     c->r[A11] = branch_if_close ? 0 : 1;
     c->r[A14] = anim.pc;
-    if (rd_word(c, anim.wrestler + P::INRING)) return true;
+    if (fighter_word(c, anim.wrestler, FighterWord::ring_level)) return true;
 
     const auto mode = gsp_rd(c, args, 16);
     const auto tested = mode >> 8
@@ -1870,7 +1870,7 @@ bool if_rope(gsp_t *c, AnimationCursor &anim, bool branch_if_close)
     const auto side = mode & 0xff;
     bool right = s32(x) > s32(R::RING_X_CENTER);
     if (side < 2) {
-        const auto facing = rd_word(c, tested + P::FACING_DIR);
+        const auto facing = fighter_word(c, tested, FighterWord::facing);
         right = (facing >> (side == 0 ? G::MOVE_RIGHT_BIT : G::MOVE_LEFT_BIT)) & 1;
     }
     const auto line = right ? A.vln_right_rope : A.vln_left_rope;
@@ -1925,7 +1925,7 @@ bool ani_shakecorner(gsp_t *c, AnimationCursor &anim)
 bool ani_damage(gsp_t *c, AnimationCursor &anim)
 {
     const auto damage = 0u - anim.word(c);
-    const auto player = rd_word(c, anim.wrestler + P::PLYRNUM);
+    const auto player = fighter_word(c, anim.wrestler, FighterWord::roster_slot);
     set_animation_effect_context(c, anim);
     const AnimationEffectDepth depth(c, anim);
     return apply_strike_health(c, player, anim.slot, s32(damage));
@@ -1935,7 +1935,7 @@ bool ani_getup(gsp_t *c, AnimationCursor &anim)
 {
     const auto ticks = anim.unsigned_word(c);
     if (!gsp_rd(c, anim.wrestler + P::PLYR_DIZZY, 16))
-        wr_word(c, anim.wrestler + P::GETUP_TIME, ticks);
+        set_fighter_word(c, anim.wrestler, FighterWord::getup_time, ticks);
     return true;
 }
 // 76 (ticks; negative: and his meter at once): the one held (or hit) takes so long to get up (not when dizzy).
@@ -1950,7 +1950,7 @@ bool ani_opp_getup(gsp_t *c, AnimationCursor &anim)
     const auto ticks = static_cast<int16_t>(gsp_rd(c, args, 16));
     if (ticks < 0) wr_word(c, victim + P::DELAY_METER, 0);
     if (!gsp_rd(c, victim + P::PLYR_DIZZY, 16))
-        wr_word(c, victim + P::GETUP_TIME, static_cast<uint32_t>(ticks < 0 ? -ticks : ticks));
+        set_fighter_word(c, victim, FighterWord::getup_time, static_cast<uint32_t>(ticks < 0 ? -ticks : ticks));
     return true;
 }
 // 20 (button bit): while that button is held, the frame holds, facing the opponent; on when it is let go.
@@ -1962,8 +1962,8 @@ bool ani_waitrelease(gsp_t *c, AnimationCursor &anim)
     c->r[A1] = bit;
     if (!((buttons >> (bit & 31)) & 1)) return true;
 
-    const auto facing = rd_word(c, anim.wrestler + P::NEW_FACING_DIR);
-    wr_word(c, anim.wrestler + P::FACING_DIR, facing);
+    const auto facing = fighter_word(c, anim.wrestler, FighterWord::next_facing);
+    set_fighter_word(c, anim.wrestler, FighterWord::facing, facing);
     const bool right = (facing >> G::PLAYER_RIGHT_BIT) & 1;
     const auto control = rd_word(c, anim.wrestler + P::OBJ_CONTROL);
     const auto orientation = right ? control & ~D::M_FLIPH : control | D::M_FLIPH;
@@ -2028,7 +2028,7 @@ bool ani_slide_back(gsp_t *c, AnimationCursor &anim)
         return s32(s32(distance) < 0 ? 0u - distance : distance) <= s32(range);
     };
     bool slide;
-    if (!rd_word(c, anim.wrestler + P::INRING)) {
+    if (!fighter_word(c, anim.wrestler, FighterWord::ring_level)) {
         slide = near(from_right ? A.vln_left_rope : A.vln_right_rope);
     } else {
         const auto edge = calc_line_x_for(c, from_right ? A.vln_right_matedge : A.vln_left_matedge, anim.wrestler);
@@ -2062,7 +2062,7 @@ bool ani_slowmo(gsp_t *c, AnimationCursor &anim)
 
 bool ani_getup_wait(gsp_t *c, AnimationCursor &anim)
 {
-    const auto ticks = rd_word(c, anim.wrestler + P::GETUP_TIME);
+    const auto ticks = fighter_word(c, anim.wrestler, FighterWord::getup_time);
     if (!ticks) return true;
     prepare_legacy_command_state(c, anim, 53);
     set_result_flags(c, ticks);
@@ -2091,7 +2091,7 @@ bool ani_setoppfacing(gsp_t *c, AnimationCursor &anim)
 {
     const auto held = grapple_partner(c, anim.wrestler);
     if (held && grapple_partner(c, held))
-        wr_word(c, held + P::FACING_DIR, gsp_rd(c, held + P::NEW_FACING_DIR, 16));
+        set_fighter_word(c, held, FighterWord::facing, gsp_rd(c, held + P::NEW_FACING_DIR, 16));
     return true;
 }
 
@@ -2104,7 +2104,7 @@ uint32_t animation_opponent(gsp_t *c, uint32_t wrestler)
 bool ani_ifopp(gsp_t *c, AnimationCursor &anim)
 {
     const auto other = animation_opponent(c, anim.wrestler);
-    const auto wrestler_number = rd_word(c, other + P::WRESTLERNUM);
+    const auto wrestler_number = fighter_word(c, other, FighterWord::character);
     const auto address = anim.wrestler + P::ANIMODE;
     const auto mode = gsp_rd(c, address, 16) & ~N::MODE_STATUS;
     c->r[A11] = wrestler_number;
@@ -2124,7 +2124,7 @@ bool ani_ringcheck(gsp_t *c, AnimationCursor &anim)
     anim.pc += 32;
     const auto other = animation_opponent(c, anim.wrestler);
     c->r[A11] = other;
-    if (rd_word(c, anim.wrestler + P::INRING) != rd_word(c, other + P::INRING))
+    if (fighter_word(c, anim.wrestler, FighterWord::ring_level) != fighter_word(c, other, FighterWord::ring_level))
         anim.pc = rd_long(c, args);
     return true;
 }
@@ -2135,7 +2135,7 @@ bool ani_hmbwait(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     anim.pc = gsp_add(c, args, 48, 0);
     wr_long(c, anim.slot + kPc, anim.pc);
-    const auto blocker = rd_word(c, anim.wrestler + P::HITBLOCKER);
+    const auto blocker = fighter_word(c, anim.wrestler, FighterWord::hit_blocker);
     c->r[A1] = blocker;
     c->r[A14] = anim.pc;
     set_result_flags(c, blocker);
@@ -2185,7 +2185,7 @@ bool ani_opp_face(gsp_t *c, AnimationCursor &anim)
     wr_long(c, anim.slot + kPc, anim.pc);
     const auto held = grapple_partner(c, anim.wrestler);
     if (grapple_partner(c, held) == anim.wrestler)
-        wr_word(c, held + P::FACING_DIR, facing_for_image(c, held, facing));
+        set_fighter_word(c, held, FighterWord::facing, facing_for_image(c, held, facing));
     return true;
 }
 
@@ -2203,7 +2203,7 @@ bool ani_shakeropes(gsp_t *c, AnimationCursor &anim)
     wr_long(c, anim.slot + kPc, anim.pc);
     c->r[A1] = G::ROPE_BOUNCEUD;
     c->r[A2] = strength;
-    const auto outside = rd_word(c, anim.wrestler + P::INRING);
+    const auto outside = fighter_word(c, anim.wrestler, FighterWord::ring_level);
     c->r[A14] = outside;
     if (outside) return true;
 
@@ -2241,13 +2241,13 @@ bool ani_superslave(gsp_t *c, AnimationCursor &anim)
     r[A11] = held;
     if (grapple_partner(c, held) != anim.wrestler) return true;
 
-    const auto fighter = rd_word(c, held + P::WRESTLERNUM);
+    const auto fighter = fighter_word(c, held, FighterWord::character);
     const auto row = rd_long(c, table + 32 * fighter) + low_product(c, 80, index);
     const auto frame = rd_long(c, rd_long(c, row));
     wr_long(c, held + P::CUR_FRAME, frame);
     set_fighter_grapple_offset(c, anim.wrestler, GrappleOffset::x, gsp_rd(c, row + 32, 16));
     set_fighter_grapple_offset(c, anim.wrestler, GrappleOffset::y, gsp_rd(c, row + 48, 16));
-    const auto facing = rd_word(c, anim.wrestler + P::FACING_DIR);
+    const auto facing = fighter_word(c, anim.wrestler, FighterWord::facing);
     const auto control = linked_image_control(c, held, facing, gsp_rd(c, row + 64, 16) != 0);
     wr_word(c, held + P::OBJ_CONTROL, control);
     r[A3] = control;
@@ -2296,7 +2296,7 @@ bool ani_waithitgnd2(gsp_t *c, AnimationCursor &anim)
     if (write_base) {
         const auto y = rd_word(c, write_base + P::OBJ_YPOSINT);
         const auto offset = rd_word(c, anim.pc);
-        ground = rd_word(c, write_base + P::GROUND_Y) + offset;
+        ground = fighter_word(c, write_base, FighterWord::ground_height) + offset;
         c->r[A1] = y;
         c->r[A14] = offset;
         gsp_sub(c, y, ground, 0);
@@ -2305,7 +2305,7 @@ bool ani_waithitgnd2(gsp_t *c, AnimationCursor &anim)
     if (!partner_landed) {
         const auto y = rd_word(c, anim.wrestler + P::OBJ_YPOSINT);
         const auto offset = rd_word(c, anim.pc);
-        ground = rd_word(c, anim.wrestler + P::GROUND_Y) + offset;
+        ground = fighter_word(c, anim.wrestler, FighterWord::ground_height) + offset;
         c->r[A14] = offset;
         c->r[A2] = ground;
         gsp_sub(c, y, ground, 0);
@@ -2343,7 +2343,7 @@ bool ani_waithitany(gsp_t *c, AnimationCursor &anim)
 {
     prepare_legacy_command_state(c, anim, 121);
     const auto y = rd_word(c, anim.wrestler + P::OBJ_YPOSINT);
-    const auto ground = rd_word(c, anim.wrestler + P::GROUND_Y);
+    const auto ground = fighter_word(c, anim.wrestler, FighterWord::ground_height);
     c->r[A0] = y;
     c->r[A1] = ground;
     gsp_sub(c, y, ground, 0);
@@ -2639,14 +2639,14 @@ bool finish_flung_run(gsp_t *c) { return finish_run(c); }
 bool finish_flung_run_for(gsp_t *c, uint32_t fighter)
 {
     constexpr auto vertical = G::MOVE_UP | G::MOVE_DOWN;
-    const auto facing = rd_word(c, fighter + P::FACING_DIR);
+    const auto facing = fighter_word(c, fighter, FighterWord::facing);
     wr_word(c, fighter + P::USR_VAR1, 0);
     wr_word(c, fighter + P::RUN_TIME, 0);
-    wr_word(c, fighter + P::MOVE_DIR, facing);
-    wr_word(c, fighter + P::FACING_DIR, facing | (rd_word(c, fighter + P::NEW_FACING_DIR) & vertical));
-    const auto script = rd_long(c, A.run_anims + 32 * rd_word(c, fighter + P::WRESTLERNUM));
+    set_fighter_word(c, fighter, FighterWord::move_direction, facing);
+    set_fighter_word(c, fighter, FighterWord::facing, facing | (fighter_word(c, fighter, FighterWord::next_facing) & vertical));
+    const auto script = rd_long(c, A.run_anims + 32 * fighter_word(c, fighter, FighterWord::character));
     if (!start_fighter_animation(c, fighter, script, AnimationStart::restart, nullptr, 2)) return false;
-    if (rd_word(c, fighter + P::PLYRMODE) != P::MODE_DEAD) wr_word(c, fighter + P::PLYRMODE, P::MODE_RUNNING);
+    if (fighter_word(c, fighter, FighterWord::mode) != P::MODE_DEAD) set_fighter_word(c, fighter, FighterWord::mode, P::MODE_RUNNING);
     wr_word(c, fighter + P::DELAY_BUTNS, 1);
     return true;
 }
@@ -2655,7 +2655,7 @@ void prepare_running_direction(gsp_t *c, uint32_t fighter)
 {
     constexpr auto horizontal = G::MOVE_LEFT | G::MOVE_RIGHT;
     constexpr auto vertical = G::MOVE_UP | G::MOVE_DOWN;
-    const auto facing = rd_word(c, fighter + P::FACING_DIR);
+    const auto facing = fighter_word(c, fighter, FighterWord::facing);
     auto direction = rd_word(c, fighter + P::STICK_VAL_CUR) & horizontal;
     if (!direction) {
         hit(run_facing);
@@ -2664,10 +2664,10 @@ void prepare_running_direction(gsp_t *c, uint32_t fighter)
     if (direction != (facing & horizontal)) {
         hit(run_turn);
         const auto new_facing = direction | (facing & vertical);
-        wr_word(c, fighter + P::NEW_FACING_DIR, new_facing);
-        wr_word(c, fighter + P::FACING_DIR, new_facing);
+        set_fighter_word(c, fighter, FighterWord::next_facing, new_facing);
+        set_fighter_word(c, fighter, FighterWord::facing, new_facing);
     }
-    wr_word(c, fighter + P::GETUP_TIME, 0);
+    set_fighter_word(c, fighter, FighterWord::getup_time, 0);
 }
 
 bool start_fighter_run(gsp_t *c, uint32_t fighter)

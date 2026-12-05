@@ -1,4 +1,5 @@
 // PROGRESS.ASM: the ladder's horizontal scroll and wrestler animations.
+#include "game/fighter_motion.h"
 #include "game/match_flow.h"
 #include "game/award_icons.h"
 #include "game/progress_ladder.h"
@@ -26,7 +27,7 @@ bool start_pair(gsp_t *c)
     hit(anim_pair);
     auto &r = c->r;
     wr_word(c, r[A13] + eq::plyr::ANI_SPEED, 0x100);
-    const uint32_t wrestler = rd_word(c, r[A13] + eq::plyr::WRESTLERNUM);
+    const uint32_t wrestler = fighter_word(c, r[A13], FighterWord::character);
     const auto scripts = r[A2] + (wrestler << 6);
     r[A1] = scripts + 32;
     r[A0] = rd_long(c, scripts);
@@ -194,8 +195,8 @@ int place_wrestler(gsp_t *c)
 {
     const auto player = c->r[A13];
     const auto facing = R == Role::Runner ? 4u : 8u;
-    wr_word(c, player + eq::plyr::FACING_DIR, facing);
-    wr_word(c, player + eq::plyr::NEW_FACING_DIR, facing);
+    set_fighter_word(c, player, FighterWord::facing, facing);
+    set_fighter_word(c, player, FighterWord::next_facing, facing);
     if constexpr (R == Role::Runner) {
         hit(runner_pos);
         c->r[A2] = ladder.standing;
@@ -205,7 +206,7 @@ int place_wrestler(gsp_t *c)
         if (dead) wr_word(c, player + eq::plyr::STARS_FLAG, 0);
         const auto table = dead ? lineup.old_positions : lineup.positions;
         const auto count = rd_word(c, dead ? lineup.old_opps : lineup.num_opps);
-        const auto slot = rd_word(c, player + eq::plyr::PLYRNUM) - (dead ? 4 : 1);
+        const auto slot = fighter_word(c, player, FighterWord::roster_slot) - (dead ? 4 : 1);
         const auto position = rd_long(c, table + 32 * (count - 1)) + 64 * slot;
         wr_long(c, player + eq::plyr::OBJ_ZPOS, rd_long(c, position));
         const auto x = rd_long(c, position + 32) + (dead ? 0 : 375u << 16);
@@ -250,10 +251,10 @@ int create_temp_wrestler(gsp_t *c)
     hit(new_wrestler);
     auto &r = c->r;
     const auto player = r[A13];
-    wr_word(c, player + eq::plyr::PLYR_TYPE, r[A8]);
-    wr_word(c, player + eq::plyr::PLYR_SIDE, r[A9]);
-    wr_word(c, player + eq::plyr::PLYRNUM, r[A10]);
-    wr_word(c, player + eq::plyr::WRESTLERNUM, r[A11]);
+    set_fighter_word(c, player, FighterWord::control_type, r[A8]);
+    set_fighter_word(c, player, FighterWord::team, r[A9]);
+    set_fighter_word(c, player, FighterWord::roster_slot, r[A10]);
+    set_fighter_word(c, player, FighterWord::character, r[A11]);
     wr_word(c, player + eq::plyr::OBJ_PRIORITY, 112);
     if (!call_cpp<set_current_player_pointer>(c, {{A1, r[A10]}})) return 1;
 
@@ -267,7 +268,7 @@ int create_temp_wrestler(gsp_t *c)
     wr_word(c, player + eq::plyr::OBJ_CONTROL, r[A4]);
     r[A5] = eq::game::CLSPLYR | eq::game::TYPPLYR;
     r[A6] = r[A7] = 0;
-    const auto wrestler = rd_word(c, player + eq::plyr::WRESTLERNUM);
+    const auto wrestler = fighter_word(c, player, FighterWord::character);
     const auto palette = rd_long(c, pieces.palettes + 32 * wrestler);
     // BEGINOBJP reads the palette from B0. Each PUSH B0 adds a slot while it allocates a body sprite.
     for (r[A9] = eq::game::MAX_PIECES; r[A9]; --r[A9]) {
@@ -284,12 +285,12 @@ int create_temp_wrestler(gsp_t *c)
     const auto shadow_color = load_palette_color(c, pieces.shadow);
     r[A8] = rd_long(c, rd_long(c, player + eq::plyr::OBJ_BASE));
     wr_word(c, r[A8] + eq::display::OPAL, shadow_color);
-    wr_word(c, player + eq::plyr::GROUND_Y, 0);
-    wr_word(c, player + eq::plyr::INRING, 0);
+    set_fighter_word(c, player, FighterWord::ground_height, 0);
+    set_fighter_word(c, player, FighterWord::ring_level, 0);
     wr_long(c, player + eq::plyr::OBJ_XVEL, 0);
     wr_long(c, player + eq::plyr::OBJ_YVEL, 0);
     wr_long(c, player + eq::plyr::OBJ_ZVEL, 0);
-    const auto slot = rd_word(c, player + eq::plyr::PLYRNUM);
+    const auto slot = fighter_word(c, player, FighterWord::roster_slot);
     if (!slot) return place_wrestler<Role::Runner>(c);
     if (static_cast<int32_t>(slot) >= 4) return place_wrestler<Role::Defeated>(c);
     return place_wrestler<Role::Waiting>(c);

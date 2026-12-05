@@ -1,4 +1,5 @@
 // AWARD.ASM: tell a surviving human to pin the losing team.
+#include "game/fighter_motion.h"
 #include "game/sound_effects.h"
 #include "game/ladder_match.h"
 #include "game/mproc.h"
@@ -51,11 +52,11 @@ bool eligible_winner(gsp_t *c)
     for (c->r[A1] = 2; c->r[A1]; --c->r[A1]) {
         const auto p = next_wrestler(c);
         if (!p) continue;
-        c->r[A14] = rd_word(c, p + P::PLYR_SIDE);
+        c->r[A14] = fighter_word(c, p, FighterWord::team);
         if (!gsp_sub(c, c->r[A14], c->r[A9], 0)) continue;
-        c->r[A14] = rd_word(c, p + P::PLYRMODE);
+        c->r[A14] = fighter_word(c, p, FighterWord::mode);
         if (!gsp_sub(c, c->r[A14], P::MODE_DEAD, 0)) continue;
-        c->r[A14] = observed(c, rd_word(c, p + P::INRING));
+        c->r[A14] = observed(c, fighter_word(c, p, FighterWord::ring_level));
         if (!c->r[A14]) {
             c->r[A8] = p;
             return true;
@@ -72,11 +73,11 @@ bool team_can_be_pinned(gsp_t *c)
     for (c->r[A1] = G::NUM_WRES; c->r[A1]; --c->r[A1]) {
         const auto p = next_wrestler(c);
         if (!p) continue;
-        c->r[A14] = rd_word(c, p + P::PLYR_SIDE);
+        c->r[A14] = fighter_word(c, p, FighterWord::team);
         if (gsp_sub(c, c->r[A14], c->r[A9], 0)) continue;
-        c->r[A14] = observed(c, rd_word(c, p + P::INRING));
+        c->r[A14] = observed(c, fighter_word(c, p, FighterWord::ring_level));
         if (c->r[A14]) continue;
-        c->r[A14] = rd_word(c, p + P::PLYRMODE);
+        c->r[A14] = fighter_word(c, p, FighterWord::mode);
         if (gsp_sub(c, c->r[A14], P::MODE_DEAD, 0)) return false;
         c->r[A14] = observed(c, rd_long(c, p + P::STATUS_FLAGS));
         c->z = !(c->r[A14] & (1u << P::B_ZOMBIE));
@@ -88,7 +89,7 @@ bool team_can_be_pinned(gsp_t *c)
 
 bool draw_prompt(gsp_t *c)
 {
-    const bool right = rd_word(c, c->r[A8] + P::PLYR_SIDE) != 0;
+    const bool right = fighter_word(c, c->r[A8], FighterWord::team) != 0;
     const auto count = prompt.pins[right];
     wr_word(c, count, gsp_add(c, rd_word(c, count), 1, 0));
     c->r[A9] = prompt.objects;

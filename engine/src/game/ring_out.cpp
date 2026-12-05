@@ -56,9 +56,9 @@ bool any_wrestler(gsp_t *c, Predicate matches)
 
 bool opponents_inside(gsp_t *c, uint32_t fighter, uint32_t ticks, bool include_sleep)
 {
-    const auto side = rd_word(c, fighter + P::PLYR_SIDE);
+    const auto side = fighter_word(c, fighter, FighterWord::team);
     return !any_wrestler(c, [=](uint32_t other) {
-        if (rd_word(c, other + P::PLYR_SIDE) == side) return false;
+        if (fighter_word(c, other, FighterWord::team) == side) return false;
         auto time_inside = rd_word(c, other + P::RING_TIME);
         if (include_sleep) {
             const auto period = process_ticks(c, other);
@@ -94,16 +94,16 @@ bool ringout_dufus(gsp_t *c, uint32_t fighter, uint32_t time)
 bool out_too_long(gsp_t *c, uint32_t fighter)
 {
     hit(p_hurt);
-    const auto dead = apply_environment_damage(c, rd_word(c, fighter + P::PLYRNUM), -1);
+    const auto dead = apply_environment_damage(c, fighter_word(c, fighter, FighterWord::roster_slot), -1);
     if (!dead) return false;
     if (!*dead) return true;
     hit(p_died);
-    if (rd_word(c, fighter + P::PLYRMODE) != P::MODE_DEAD)
-        wr_word(c, fighter + P::PLYRMODE, P::MODE_DEAD);
-    const auto side = rd_word(c, fighter + P::PLYR_SIDE);
+    if (fighter_word(c, fighter, FighterWord::mode) != P::MODE_DEAD)
+        set_fighter_word(c, fighter, FighterWord::mode, P::MODE_DEAD);
+    const auto side = fighter_word(c, fighter, FighterWord::team);
     const bool has_teammate = any_wrestler(c, [=](uint32_t other) {
-        return other != fighter && rd_word(c, other + P::PLYR_SIDE) == side &&
-               (rd_word(c, other + P::PLYRMODE) != P::MODE_DEAD ||
+        return other != fighter && fighter_word(c, other, FighterWord::team) == side &&
+               (fighter_word(c, other, FighterWord::mode) != P::MODE_DEAD ||
                 (rd_word(c, other + P::STATUS_FLAGS) & P::M_ZOMBIE));
     });
     if (has_teammate) return true;
@@ -119,7 +119,7 @@ bool update_ring_out(gsp_t *c, uint32_t fighter)
 {
     if (rd_word(c, A.halt)) return true;
     hit(p_tick);
-    if (rd_word(c, fighter + P::PLYRMODE) == P::MODE_DEAD) {
+    if (fighter_word(c, fighter, FighterWord::mode) == P::MODE_DEAD) {
         hit(p_dead);
         const auto previous = rd_word(c, fighter + P::RING_TIME);
         wr_word(c, fighter + P::RING_TIME, s32(previous) <= 0 ? 1 : previous + 1);
@@ -127,9 +127,9 @@ bool update_ring_out(gsp_t *c, uint32_t fighter)
     }
     // all opponents down (the closest is a dead one only then): nothing
     const auto closest = wrestler_at_slot(c, A.process_ptrs + 32 * fighter_target(c, fighter, TargetField::slot));
-    if (rd_word(c, closest + P::PLYRMODE) == P::MODE_DEAD) return true;
+    if (fighter_word(c, closest, FighterWord::mode) == P::MODE_DEAD) return true;
     auto time = rd_word(c, fighter + P::RING_TIME);
-    const auto outside = rd_word(c, fighter + P::INRING);
+    const auto outside = fighter_word(c, fighter, FighterWord::ring_level);
     if (s32(time) >= 0) {
         ++time;
         if (outside) {
@@ -169,12 +169,12 @@ int killer(gsp_t *c)
     auto [args, scheduled] = resume_process_locals(c);
     if (scheduled) hit(p_direct_landing);
     const auto fighter = args.a9;
-    const auto ground = args.a10 = rd_word(c, fighter + P::GROUND_Y);
+    const auto ground = args.a10 = fighter_word(c, fighter, FighterWord::ground_height);
     const auto height = args.a11 = rd_word(c, fighter + P::OBJ_YPOSINT);
     publish_process_locals(c, args);
     if (ground != height) return sleep(c, A.prcslp, 1, A.killer_wake);
     hit(p_landed);
-    if (!apply_environment_damage(c, rd_word(c, fighter + P::PLYRNUM), -150)) return 1;
+    if (!apply_environment_damage(c, fighter_word(c, fighter, FighterWord::roster_slot), -150)) return 1;
     return die(c, A.sucide);
 }
 

@@ -1,4 +1,5 @@
 // AWARD.ASM accumulates each human player's round and match awards in byte counters.
+#include "game/fighter_motion.h"
 #include "game/award_icons.h"
 #include "xlat/eq.h"
 
@@ -34,7 +35,7 @@ std::optional<AwardCounter> read_award_counter(gsp_t *c, uint32_t number, uint32
 
 void grant_award(gsp_t *c, uint32_t wrestler, uint32_t award, AwardScope scope)
 {
-    const auto number = rd_word(c, wrestler + eq::plyr::PLYRNUM);
+    const auto number = fighter_word(c, wrestler, FighterWord::roster_slot);
     const auto counter = read_award_counter(c, number, wrestler, award, scope);
     if (counter) gsp_wr(c, counter->address, 8, static_cast<uint8_t>(counter->previous + counter->increment));
 }

@@ -1,3 +1,4 @@
+#include "game/fighter_motion.h"
 #include "game/award_icons.h"
 #include "game/held_controls.h"
 #include "game/lifebar.h"
@@ -181,7 +182,7 @@ int disable_hint_entry(gsp_t *c)
 {
     const auto fighter = Process(c).base;
     auto &r = c->r;
-    gsp_sub(c, rd_word(c, fighter + eq::plyr::PLYRNUM), 2, 0);
+    gsp_sub(c, fighter_word(c, fighter, FighterWord::roster_slot), 2, 0);
     if (c->n ^ c->v) {
         native::hit(hint_disabled);
         r[A1] = gsp_sub(c, r[A1], 1, 0);

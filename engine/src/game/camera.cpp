@@ -49,8 +49,8 @@ Targets rumble_targets(gsp_t *c)
     unsigned count = 0;
     for (unsigned slot = 0; slot < 4; ++slot) {
         const uint32_t w = wrestler_at_slot(c, A.processes + slot * 32);
-        if (rd_word(c, w + P::PLYRMODE) != P::MODE_DEAD && !rd_word(c, w + P::I_WILL_DIE))
-            live[count++] = rd_word(c, w + P::PLYRNUM);
+        if (fighter_word(c, w, FighterWord::mode) != P::MODE_DEAD && !rd_word(c, w + P::I_WILL_DIE))
+            live[count++] = fighter_word(c, w, FighterWord::roster_slot);
     }
     switch (count) {
     case 0: hit(p_rr0); return {0, 1};
@@ -79,27 +79,27 @@ Targets targets(gsp_t *c)
         hit(p_attract);
         for (uint32_t i = 0; i < kSlots; ++i) {
             const uint32_t w = wrestler_at_slot(c, A.processes + i * 32);
-            if (w && rd_word(c, w + P::PLYRMODE) != P::MODE_DEAD)
-                return {rd_word(c, w + P::PLYRNUM), fighter_target(c, w, TargetField::slot)};
+            if (w && fighter_word(c, w, FighterWord::mode) != P::MODE_DEAD)
+                return {fighter_word(c, w, FighterWord::roster_slot), fighter_target(c, w, TargetField::slot)};
         }
         hit(p_empty);
         return {2, 3};
     }
     const uint32_t human = wrestler_at_slot(c, A.processes + (players - 1) * 32);
-    const uint32_t number = rd_word(c, human + P::PLYRNUM);
+    const uint32_t number = fighter_word(c, human, FighterWord::roster_slot);
     if (rd_word(c, A.opponents) == 1) {
         hit(p_duel);
         return {number, 2};
     }
 
-    const uint32_t team = rd_word(c, human + P::PLYR_SIDE), ring = rd_word(c, human + P::INRING);
+    const uint32_t team = fighter_word(c, human, FighterWord::team), ring = fighter_word(c, human, FighterWord::ring_level);
     unsigned count = 0;
     FixedPosition sum{};
     for (uint32_t i = 2; i < kSlots; ++i) {
         const uint32_t w = wrestler_at_slot(c, A.processes + i * 32);
         if (!w) break;
-        if (rd_word(c, w + P::PLYRMODE) == P::MODE_DEAD || rd_word(c, w + P::PLYR_SIDE) == team ||
-            rd_word(c, w + P::INRING) != ring) continue;
+        if (fighter_word(c, w, FighterWord::mode) == P::MODE_DEAD || fighter_word(c, w, FighterWord::team) == team ||
+            fighter_word(c, w, FighterWord::ring_level) != ring) continue;
         ++count;
         sum = sum + fighter_position(c, w);
     }

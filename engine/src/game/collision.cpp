@@ -41,7 +41,7 @@ CollisionBoxResult build_collision_box(gsp_t *c, uint32_t w)
     hit(p_box);
     const uint32_t frame = rd_long(c, w + P::CUR_FRAME);
     uint32_t zoff = static_cast<uint32_t>(-30), depth = 60;
-    const uint32_t mode = rd_word(c, w + P::PLYRMODE);
+    const uint32_t mode = fighter_word(c, w, FighterWord::mode);
     if (mode == P::MODE_ONGROUND) {
         hit(p_box_ground);
         zoff = static_cast<uint32_t>(-15), depth = 30;
@@ -96,7 +96,7 @@ void separate_wrestler(gsp_t *c, uint32_t me, Publish publish)
         if (mode == P::MODE_ONGROUND || mode == P::MODE_DEAD) continue;
         if (mode == P::MODE_RUNNING || mode == P::MODE_BOUNCING) {
             const auto closest = wrestler_at_slot(c, OV.process_ptrs + 32 * fighter_target(c, me, TargetField::slot));
-            if (publish(A0, rd_word(c, closest + P::PLYRMODE)) == P::MODE_ONGROUND) continue;
+            if (publish(A0, fighter_word(c, closest, FighterWord::mode)) == P::MODE_ONGROUND) continue;
         }
         if ((publish(A0, my(P::ANIMODE)) >> N::MODE_OVERLAP_BIT) & 1) continue;
         // the overlaps: right (ROX), left (LOX), bottom (BOZ), top (TOZ); y must overlap too

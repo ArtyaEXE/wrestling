@@ -1,3 +1,4 @@
+#include "game/fighter_motion.h"
 #include "game/announcer_queue.h"
 #include "game/award_icons.h"
 #include "game/cmos.h"
@@ -89,7 +90,7 @@ int announce_move_name(gsp_t *c)
         native::hit(reduced);
         return die(c, message.die);
     }
-    const auto side = rd_word(c, request.a8 + P::PLYR_SIDE);
+    const auto side = fighter_word(c, request.a8, FighterWord::team);
     if (occupied(c, side)) {
         native::hit(busy_name);
         return die(c, message.die);
@@ -131,7 +132,7 @@ int announce_risk(gsp_t *c)
     }
     if (!taunt) wr_word(c, message.damage_multiple, 2);
     grant_award(c, fighter, G::HIGH_RISK_AWD, AwardScope::round);
-    const Announcement plate{message.risk_image, rd_word(c, fighter + P::PLYR_SIDE), 0, regular_depth};
+    const Announcement plate{message.risk_image, fighter_word(c, fighter, FighterWord::team), 0, regular_depth};
     save_process_word(c, follow_up);
     if (!start_child(c, owner, 0, message.risk_voice, plate.saved()))
         return finish_task_walk_carryover(c, 1, walk);
@@ -143,7 +144,7 @@ int announce_first_attack(gsp_t *c)
     const auto [owner, request] = read_process_task(c);
     native::hit(first);
     save_process_word(c, 0);
-    return open_bonus(c, owner, {message.first_image, rd_word(c, request.a10 + P::PLYR_SIDE), 0, regular_depth}, false);
+    return open_bonus(c, owner, {message.first_image, fighter_word(c, request.a10, FighterWord::team), 0, regular_depth}, false);
 }
 
 int show_multiplier(gsp_t *c, uint32_t multiple)
@@ -172,7 +173,7 @@ bool announce_reversal(gsp_t *c, uint32_t fighter, unsigned saved_slots)
     if (!enqueue_voice_clip(c, 0x15c)) return false;
     auto saved = current_process_locals(c);
     saved.a8 = fighter;
-    saved.a9 = rd_word(c, fighter + P::PLYR_SIDE);
+    saved.a9 = fighter_word(c, fighter, FighterWord::team);
     return start_child(c, Process(c).base, G::MESSAGE_PID, message.reversal_task, saved, saved_slots);
 }
 
@@ -196,7 +197,7 @@ bool finish_combo(gsp_t *c, uint32_t fighter)
         return true;
     }
     const auto count = rd_word(c, fighter + P::COMBO_COUNT) - 1;
-    const auto side = rd_word(c, fighter + P::PLYR_SIDE);
+    const auto side = fighter_word(c, fighter, FighterWord::team);
     if (static_cast<int32_t>(count) < 2) native::hit(small);
     else {
         const bool long_combo = count >= 10;
@@ -212,7 +213,7 @@ bool finish_combo(gsp_t *c, uint32_t fighter)
         else if (!show_plate(c, fighter, {message.combo_image, side, display_count, multiplier_depth}, false)) return false;
     }
     wr_word(c, fighter + P::COMBO_START, 0);
-    const auto number = rd_word(c, fighter + P::PLYRNUM);
+    const auto number = fighter_word(c, fighter, FighterWord::roster_slot);
     const bool shared = number == 1 && rd_word(c, message.rumble);
     if (shared) native::hit(shared_meter);
     reset_combo_display(c, shared ? 0 : side, shared ? 0 : number, fighter);

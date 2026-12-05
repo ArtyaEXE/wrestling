@@ -1,3 +1,4 @@
+#include "game/fighter_motion.h"
 #include "game/swirl_kick.h"
 #include "game/announcer_queue.h"
 #include "game/headhold_moves.h"
@@ -25,7 +26,7 @@ int finish(gsp_t *c, const Swirl &m, uint32_t fighter)
 {
     const MoveInputCheck check(c);
     if (check.animation_locked(fighter)) { native::hit(blocked); return m.sequence.restart(c); }
-    const auto mode = rd_word(c, fighter + P::PLYRMODE);
+    const auto mode = fighter_word(c, fighter, FighterWord::mode);
     check.publish(A0, mode);
     if (check.equal(mode, P::MODE_DEAD)) { native::hit(blocked); return m.sequence.restart(c); }
     if (check.equal(mode, P::MODE_HEADHOLD)) {
@@ -39,8 +40,8 @@ int finish(gsp_t *c, const Swirl &m, uint32_t fighter)
         wr_word(c, task.base + P::NEXT_DAMAGE, eq::damage::D_FLYKICK / 2);
         check.publish(A14, flying_kick);
         wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, flying_kick);
-        if (!check.equal(rd_word(c, task.base + P::PLYRMODE), P::MODE_DEAD))
-            wr_word(c, task.base + P::PLYRMODE, P::MODE_INAIR);
+        if (!check.equal(fighter_word(c, task.base, FighterWord::mode), P::MODE_DEAD))
+            set_fighter_word(c, task.base, FighterWord::mode, P::MODE_INAIR);
         if (!play_move_sound(c, S::W_SHAWN, S::FLYKICK_T1) || !play_move_sound(c, S::W_SHAWN, S::FLYKICK_T2)) return 1;
         native::hit(knee);
         return sleep(c, m.sequence.prcslp, 5, launch);

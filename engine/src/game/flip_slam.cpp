@@ -1,3 +1,4 @@
+#include "game/fighter_motion.h"
 #include "game/flip_slam.h"
 #include "game/announcer_queue.h"
 #include "game/headhold_moves.h"
@@ -28,7 +29,7 @@ int finish(gsp_t *c, const Flip &m, uint32_t fighter)
 {
     const MoveInputCheck check(c);
     if (check.animation_locked(fighter)) { native::hit(blocked); return gate(c, m, fighter); }
-    const auto mode = rd_word(c, fighter + P::PLYRMODE);
+    const auto mode = fighter_word(c, fighter, FighterWord::mode);
     check.publish(A0, mode);
     const bool held = check.equal(mode, P::MODE_HEADHELD);
     if (held || check.equal(mode, P::MODE_HEADHOLD)) {

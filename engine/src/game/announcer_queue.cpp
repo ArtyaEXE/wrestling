@@ -1,4 +1,5 @@
 // DCSSOUND.ASM: the announcer queue and crowd response processes.
+#include "game/fighter_motion.h"
 #include "game/integer_math.h"
 #include "game/crowd_tracks.h"
 #include "game/sound_effects.h"
@@ -374,7 +375,7 @@ bool request_strike_comment(gsp_t *c, MoveComment kind, StrikeActors actors)
     const auto &event = events[static_cast<unsigned>(kind)];
     const auto speaker = event.speaker == A10 ? actors.attacker : actors.victim;
     const auto current = current_process_locals(c);
-    const auto wrestler = event.speaker >= 0 ? rd_word(c, speaker + eq::plyr::WRESTLERNUM) : current.a9;
+    const auto wrestler = event.speaker >= 0 ? fighter_word(c, speaker, FighterWord::character) : current.a9;
     const ProcessLocals args{current.a8, wrestler, actors.attacker, current.a11};
     if (c->running_slice == GSP_DIRECT_TASK && spawn_process(c, actors.victim, eq::game::SOUND_PID, event.start, args)) {
         c->r[A9] = wrestler;
@@ -387,7 +388,7 @@ bool request_strike_comment(gsp_t *c, MoveComment kind, StrikeActors actors)
 
 bool announce_animation_move(gsp_t *c)
 {
-    c->r[A9] = rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM);
+    c->r[A9] = fighter_word(c, c->r[A13], FighterWord::character);
     return create(c, eq::game::SOUND_PID, events[static_cast<unsigned>(MoveComment::average)].start);
 }
 
@@ -668,7 +669,7 @@ bool reversal_voice(gsp_t *c)
     auto &r = c->r;
     if (!call_cpp<stop_endless_sound>(c)) return false;
     save_register(c, r[A8]);
-    r[A5] = observed(c, rd_word(c, r[A8] + eq::plyr::WRESTLERNUM));
+    r[A5] = observed(c, fighter_word(c, r[A8], FighterWord::character));
     // The original skips the pull as well as the voice for an invalid slot.
     if (c->n || !gsp_sub(c, r[A5], 7, 0)) return true;
     gsp_sub(c, r[A5], 8, 0);
@@ -702,14 +703,14 @@ int match_result_voice(gsp_t *c)
     auto &r = c->r;
     r[A9] ^= r[A8];
     r[A2] = r[A9] ? match_voice.lose : match_voice.win;
-    r[A5] = rd_word(c, r[A10] + eq::plyr::WRESTLERNUM);
+    r[A5] = fighter_word(c, r[A10], FighterWord::character);
     if (roll_chance(c, 200)) {
         const auto wrestler = r[A5];
         r[A5] = match_voice.finishing_names + wrestler * 32;
         r[A2] = wrestler < std::size(sound_data::kFinishingSpeech)
             ? clip_address(sound_data::kFinishingSpeech[wrestler]) : rd_long(c, r[A5]);
     } else {
-        auto side = rd_word(c, r[A10] + eq::plyr::PLYRNUM);
+        auto side = fighter_word(c, r[A10], FighterWord::roster_slot);
         r[A0] = rd_word(c, match_voice.streak + side * 16);
         if (static_cast<int32_t>(r[A0]) >= 4 && roll_chance(c, 200)) {
             roll_chance(c, 500);
@@ -774,7 +775,7 @@ int announce_lineup(gsp_t *c)
 
 bool reversal_voice_uses_guest(gsp_t *c, uint32_t wrestler)
 {
-    const auto slot = rd_word(c, wrestler + eq::plyr::WRESTLERNUM);
+    const auto slot = fighter_word(c, wrestler, FighterWord::character);
     return slot == 7 || slot > 8;
 }
 
@@ -829,7 +830,7 @@ void bind_round_commentary(const Symbols &s)
 
 bool start_getup_comment(gsp_t *c)
 {
-    c->r[A9] = rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM);
+    c->r[A9] = fighter_word(c, c->r[A13], FighterWord::character);
     return create(c, 0, match_voice.get_up);
 }
 

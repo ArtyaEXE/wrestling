@@ -1,3 +1,4 @@
+#include "game/fighter_motion.h"
 #include "game/spirit_moves.h"
 #include "game/move_sequence.h"
 
@@ -16,7 +17,7 @@ native::Probe hold("spirit: headhold"), locked("spirit: uninterruptible"), froze
 int gate(gsp_t *c, const Spirit &move, uint32_t fighter)
 {
     const MoveInputCheck check(c);
-    const auto mode = rd_word(c, fighter + P::PLYRMODE);
+    const auto mode = fighter_word(c, fighter, FighterWord::mode);
     if (check.equal(mode, P::MODE_HEADHOLD) || check.equal(mode, P::MODE_HEADHELD)) {
         native::hit(hold);
         return move.sequence.restart(c);
@@ -39,8 +40,8 @@ int finish(gsp_t *c, const Spirit &move, uint32_t fighter)
     wr_long(c, fighter + P::SPECIAL_MOVE_ADDR, move.animation);
     wr_word(c, fighter + P::RUN_TIME, 0);
     const Process task(c);
-    if (!check.equal(rd_word(c, task.base + P::PLYRMODE), P::MODE_DEAD))
-        wr_word(c, task.base + P::PLYRMODE, P::MODE_NORMAL);
+    if (!check.equal(fighter_word(c, task.base, FighterWord::mode), P::MODE_DEAD))
+        set_fighter_word(c, task.base, FighterWord::mode, P::MODE_NORMAL);
     // SLEEP (rather than SLEEPK) loads the duration with MOVI.
     check.flags(180);
     native::hit(queued);

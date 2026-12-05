@@ -1,4 +1,5 @@
 // WRESTLE2.ASM recovery meter: eligibility, two sprites and the offscreen/onscreen process.
+#include "game/fighter_motion.h"
 #include "game/integer_math.h"
 #include "game/getup_meter.h"
 #include "game/lifebar.h"
@@ -71,7 +72,7 @@ int visible_tick(gsp_t *c)
 {
     auto &r = c->r;
     { Frame call(c); set_x(c,W::ONSCR_X << 16); }
-    r[A7] = rd_word(c,r[A10]+P::GETUP_TIME);
+    r[A7] = fighter_word(c, r[A10], FighterWord::getup_time);
     gsp_sub(c,r[A7],r[A11],0);
     if (!(c->n ^ c->v) && !c->z) { native::hit(scale); r[A11] = r[A7]; }
     scale_time(c);
@@ -84,7 +85,7 @@ int visible_tick(gsp_t *c)
     }
     r[A6] = gsp_sub(c,r[A6],1,0);
     if (!r[A6]) {
-        r[A0] = rd_word(c,r[A10]+P::GETUP_TIME);
+        r[A0] = fighter_word(c, r[A10], FighterWord::getup_time);
         r[A5] = gsp_sub(c,r[A5],r[A0],0);
         gsp_sub(c,r[A5],175,0);
         if ((c->n ^ c->v) || c->z) {
@@ -101,7 +102,7 @@ int visible_tick(gsp_t *c)
     r[A6] = restore_register(c); r[A5] = restore_register(c);
     set_result_flags(c,r[A7]);
     if (!r[A7]) return hide_meter(c);
-    r[A0] = rd_word(c,r[A10]+P::PLYRMODE);
+    r[A0] = fighter_word(c, r[A10], FighterWord::mode);
     if (!gsp_sub(c,r[A0],P::MODE_DEAD,0)) return hide_meter(c);
     for (int reg : {A5,A6}) {
         r[A12] -= c->fs[1];
@@ -129,7 +130,7 @@ int show_meter(gsp_t *c)
     set_result_flags(c,r[A0]);
     if (!call_cpp<play_sound_effect>(c)) return 1;
     r[A6] = 120;
-    r[A5] = rd_word(c,r[A10]+P::GETUP_TIME);
+    r[A5] = fighter_word(c, r[A10], FighterWord::getup_time);
     return visible_tick(c);
 }
 
@@ -146,12 +147,12 @@ int hidden_tick(gsp_t *c)
         if (!r[A14]) r[A14] = rd_word(c,r[A10]+P::DELAY_METER);
         set_result_flags(c,r[A14]);
         if (!r[A14]) {
-            r[A14] = rd_word(c,r[A10]+P::PLYRMODE);
+            r[A14] = fighter_word(c, r[A10], FighterWord::mode);
             if (gsp_sub(c,r[A14],P::MODE_DEAD,0)) {
-                const auto health = read_player_health(c, rd_word(c, r[A10] + P::PLYRNUM));
+                const auto health = read_player_health(c, fighter_word(c, r[A10], FighterWord::roster_slot));
                 gsp_sub(c, health, 20, 0);
                 const bool low_life = (c->n ^ c->v) || c->z;
-                r[A14] = rd_word(c,r[A10]+P::GETUP_TIME);
+                r[A14] = fighter_word(c, r[A10], FighterWord::getup_time);
                 if (low_life && !gsp_sub(c,r[A14],eq::game::FLUNG_TIME,0)) {
                     native::hit(fling);
                     return show_meter(c);
@@ -177,17 +178,17 @@ int hide_meter(gsp_t *c)
 bool eligible(gsp_t *c)
 {
     auto &r = c->r;
-    r[A14] = rd_word(c,r[A10]+P::PLYR_TYPE);
+    r[A14] = fighter_word(c, r[A10], FighterWord::control_type);
     if (!gsp_sub(c,r[A14],P::PTYPE_PLAYER,0)) return true;
     r[A1] = meter.roster;
-    r[A2] = rd_word(c,r[A10]+P::PLYR_SIDE);
+    r[A2] = fighter_word(c, r[A10], FighterWord::team);
     for (r[A0]=eq::game::NUM_WRES; r[A0]; --r[A0]) {
         r[A3] = load_wrestler_at_slot(c, r[A1]);
         r[A1] += c->fs[1];
         if (!r[A3] || !gsp_sub(c,r[A10],r[A3],0)) continue;
-        r[A14] = rd_word(c,r[A3]+P::PLYR_SIDE);
+        r[A14] = fighter_word(c, r[A3], FighterWord::team);
         if (gsp_sub(c,r[A2],r[A14],0)) continue;
-        r[A14] = rd_word(c,r[A3]+P::PLYR_TYPE);
+        r[A14] = fighter_word(c, r[A3], FighterWord::control_type);
         if (!gsp_sub(c,r[A14],P::PTYPE_PLAYER,0)) { native::hit(teammate); return false; }
     }
     r[A14] = rd_word(c,meter.enabled);

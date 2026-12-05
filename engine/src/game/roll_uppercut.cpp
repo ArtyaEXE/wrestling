@@ -1,5 +1,6 @@
 // BRET.ASM: hrt_roll_uppercut. Restarting sleeps one tick before arming the
 // first input. The next two edges share a deadline.
+#include "game/fighter_motion.h"
 #include "game/roll_uppercut.h"
 #include "game/sound_effects.h"
 #include "game/switch_input.h"
@@ -32,7 +33,7 @@ int finish(gsp_t *c, uint32_t fighter)
     const MoveInputCheck check(c);
     if (check.animation_locked(fighter)) { native::hit(locked); return restart(c); }
     if (check.read_word(fighter + P::IMMOBILIZE_TIME, A14)) { native::hit(frozen); return restart(c); }
-    const auto fighter_mode = rd_word(c, fighter + P::PLYRMODE);
+    const auto fighter_mode = fighter_word(c, fighter, FighterWord::mode);
     check.publish(A0, fighter_mode);
     for (const auto mode : {P::MODE_ONTURNBKL, P::MODE_HEADHOLD, P::MODE_HEADHELD}) {
         if (check.equal(fighter_mode, mode)) { native::hit(blocked); return restart(c); }

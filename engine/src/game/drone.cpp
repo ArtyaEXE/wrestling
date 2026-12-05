@@ -223,7 +223,7 @@ bool calcskill(gsp_t *c)
 {
     constexpr uint32_t kAdjDiff = eq::audit::ADJDIFF;
     uint32_t *r = c->r;
-    r[A0] = rd_word(c, r[A13] + P::PLYR_TYPE);
+    r[A0] = fighter_word(c, r[A13], FighterWord::control_type);
     set_result_flags(c,r[A0]);
     if (!r[A0]) return true;  // a human
     hit(p_skill);
@@ -268,7 +268,7 @@ void chrg(gsp_t *c)
         const Frame f(c);  // CALLR rnd
         rnd_leaf(c);
     }
-    r[A1] = rd_long(c, (rd_word(c, r[A13] + P::WRESTLERNUM) << 6) + S2.chrg_wres_t + r[A0]);
+    r[A1] = rd_long(c, (fighter_word(c, r[A13], FighterWord::character) << 6) + S2.chrg_wres_t + r[A0]);
     wr_word(c, r[A13] + P::DRN_BUTCHRG, r[A0] = rd_word(c, r[A1]));
     wr_word(c, r[A13] + P::DRN_BUTCHRGDLY, r[A0] = rd_word(c, r[A1] + 16));
     r[A1] += 32;
@@ -282,10 +282,10 @@ void chkrun(gsp_t *c)
     const auto my = [&](uint32_t f) { return rd_word(c, r[A13] + f); };
     r[A0] = my(P::OBJ_XPOSINT);
     r[A1] = my(P::OBJ_ZPOSINT);
-    r[A2] = my(P::FACING_DIR);
+    r[A2] = fighter_word(c, r[A13], FighterWord::facing);
     const int32_t x = s32(r[A0]);
     bool bad;
-    if ((r[A14] = my(P::INRING)) == 0) {  // in the ring: not at one down, nor one near in z but far in x
+    if ((r[A14] = fighter_word(c, r[A13], FighterWord::ring_level)) == 0) {  // in the ring: not at one down, nor one near in z but far in x
         bad = r[B0 + 7] != P::MODE_ONGROUND && s32(r[A1] = fighter_target(c, r[A13], TargetField::z)) < 70 &&
               s32(r[A1] -= 30) > 0 && s32(r[A0] = fighter_target(c, r[A13], TargetField::x)) < 150;
     } else {  // outside: not into the crowd, nor into the ring's side
@@ -368,7 +368,7 @@ int cd_run(gsp_t *c)
 int cd_combo(gsp_t *c)
 {
     uint32_t *r = c->r;
-    r[A0] = (my(c, P::WRESTLERNUM) << 5) + S2.combo_wres_t;
+    r[A0] = (fighter_word(c, c->r[A13], FighterWord::character) << 5) + S2.combo_wres_t;
     r[A1] = r[A9];
     r[A9] = rd_long(c, r[A0]);
     c->pc = r[A1];
@@ -447,7 +447,7 @@ int cd_drn_run(gsp_t *c)
     r[A0] = s32(r[A0]) < 0 ? 0u - r[A0] : r[A0];
     r[A2] = fighter_target(c, c->r[A13], TargetField::z);
     bool cont = false;
-    if ((r[A14] = my(c, P::INRING)) != 0) {  // outside
+    if ((r[A14] = fighter_word(c, c->r[A13], FighterWord::ring_level)) != 0) {  // outside
         if (s32(r[A0]) > 300) return code_end(c, resume.enter_from_run);
         if (s32(r[A1]) < 0) return code_end(c, resume.break_run);
         if (s32(r[A2] -= 30) > 0) return code_end(c, resume.seek_from_run);
@@ -455,7 +455,7 @@ int cd_drn_run(gsp_t *c)
     } else {
         const bool rope = s32(r[A4]) < 0 ? s32(r[A3]) <= s32(R::RING_X_CENTER - 210)
                                          : s32(r[A3]) >= s32(R::RING_X_CENTER + 210);
-        if (rope && s32(r[A14] = his(c, P::GETUP_TIME)) <= 0 && b7 != P::MODE_ONGROUND && s32(r[A0]) <= 300 &&
+        if (rope && s32(r[A14] = fighter_word(c, c->r[A8], FighterWord::getup_time)) <= 0 && b7 != P::MODE_ONGROUND && s32(r[A0]) <= 300 &&
             (b7 == P::MODE_RUNNING || s32(r[A0]) <= 180) && s32(r[A2]) < 90)
             return code_end(c, resume.break_run);  // into the ropes with him near: break off
         if (s32(r[A1]) < 0) return cd_run_rsk(c);
@@ -489,7 +489,7 @@ int cd_oprun(gsp_t *c)
         r[A1] = his(c, P::OBJ_XVEL + 16) ^ r[A0];
         r[A0] = s32(r[A0]) < 0 ? 0u - r[A0] : r[A0];
         r[A2] = fighter_target(c, c->r[A13], TargetField::z);
-        if (s32(r[A2]) <= s32(r[A0]) && (s32(r[A1]) < 0 || s32(r[A14] = his(c, P::GETUP_TIME)) > 0)) {
+        if (s32(r[A2]) <= s32(r[A0]) && (s32(r[A1]) < 0 || s32(r[A14] = fighter_word(c, c->r[A8], FighterWord::getup_time)) > 0)) {
             hit(p_cd_oprun);
             return code_end(c, resume.chase_runner);
         }
@@ -537,8 +537,8 @@ int cd_ontb(gsp_t *c)
         r[A6] = 0;  // jump (the button's press seen)
         return code_end(c, resume.jump_down);
     }
-    if ((r[A0] = my(c, P::INRING)) != 0) return code_end(c, resume.climb_enter_ring);
-    if ((r[A0] = my(c, P::WRESTLERNUM) - 3) == 0 && (r[A0] = his(c, P::INRING)) != 0)
+    if ((r[A0] = fighter_word(c, c->r[A13], FighterWord::ring_level)) != 0) return code_end(c, resume.climb_enter_ring);
+    if ((r[A0] = fighter_word(c, c->r[A13], FighterWord::character) - 3) == 0 && (r[A0] = fighter_word(c, c->r[A8], FighterWord::ring_level)) != 0)
         return code_end(c, resume.climb_exit);  // Yokozuna: not at one outside
     if ((r[A2] -= P::MODE_ONTURNBKL) == 0 || (r[A2] -= P::MODE_INAIR2 - P::MODE_ONTURNBKL) == 0)
         return code_end(c, resume.climb_exit);
@@ -591,7 +591,7 @@ int cd_opinair2(gsp_t *c)
 int cd_enterring(gsp_t *c)
 {
     uint32_t *r = c->r;
-    if ((r[A0] = his(c, P::INRING)) != 0 || (r[A0] = my(c, P::INRING)) == 0) return code_end(c, resume.enter_exit);
+    if ((r[A0] = fighter_word(c, c->r[A8], FighterWord::ring_level)) != 0 || (r[A0] = fighter_word(c, c->r[A13], FighterWord::ring_level)) == 0) return code_end(c, resume.enter_exit);
     r[A14] = my(c, P::OBJ_XPOSINT);
     r[A1] = R::RING_Z_CENTER;
     r[A0] = R::RING_X_CENTER - 260;
@@ -614,7 +614,7 @@ int cd_taunt(gsp_t *c)
         s32(r[A0] = absd(his(c, P::OBJ_XPOSINT), my(c, P::OBJ_XPOSINT))) <= 300) {
         hit(p_cd_taunt);
         wr_word(c, r[A13] + P::RISK, r[A0] = 0x8000 + 6 * 60);
-        r[A0] = rd_long(c, S2.taunt_t + (my(c, P::WRESTLERNUM) << 5));
+        r[A0] = rd_long(c, S2.taunt_t + (fighter_word(c, c->r[A13], FighterWord::character) << 5));
         const Frame f(c);  // CALLA change_anim1a
         if (!change_anim1a(c)) return 1;
     }
@@ -633,7 +633,7 @@ int cd_oppdead2(gsp_t *c)
 {
     uint32_t *r = c->r;
     r[A1] = 32;
-    if ((r[A0] = my(c, P::WRESTLERNUM) - 2) != 0) r[A1] = 90;
+    if ((r[A0] = fighter_word(c, c->r[A13], FighterWord::character) - 2) != 0) r[A1] = 90;
     if (s32(r[A0] = fighter_target(c, c->r[A13], TargetField::distance)) > s32(r[A1])) {
         wr_word(c, r[A8] + P::ANIMODE, r[A0] = his(c, P::ANIMODE) | N::MODE_OVERLAP);
         if ((r[A0] = my(c, P::DRN_JOY)) != 0) return oppdead_lp(c);
@@ -677,8 +677,8 @@ bool run(gsp_t *c)
     r[A14] = A.process_ptrs + 32 * fighter_target(c, me, TargetField::slot);
     r[A8] = wrestler_at_slot(c, r[A14]);
     r[A10] = my(P::DRN_SKILL) << 4;
-    b6 = r[A0] = my(P::PLYRMODE);
-    b7 = r[A0] = opp(P::PLYRMODE);
+    b6 = r[A0] = fighter_word(c, me, FighterWord::mode);
+    b7 = r[A0] = fighter_word(c, r[A8], FighterWord::mode);
 
     // the team: how many alive (B3), how many of them nearer the same opponent (B2)
     r[A2] = A.process_ptrs;
@@ -687,9 +687,9 @@ bool run(gsp_t *c)
         r[A3] = wrestler_at_slot(c, r[A2]);
         r[A2] += 32;
         if (!r[A3]) continue;
-        r[A0] = my(P::PLYR_SIDE);
-        if ((r[A1] = rd_word(c, r[A3] + P::PLYR_SIDE)) != r[A0]) continue;
-        if ((r[A0] = rd_word(c, r[A3] + P::PLYRMODE) - P::MODE_DEAD) == 0) continue;
+        r[A0] = fighter_word(c, me, FighterWord::team);
+        if ((r[A1] = fighter_word(c, r[A3], FighterWord::team)) != r[A0]) continue;
+        if ((r[A0] = fighter_word(c, r[A3], FighterWord::mode) - P::MODE_DEAD) == 0) continue;
         b3++;
         r[A0] = fighter_target(c, me, TargetField::slot);
         if ((r[A1] = fighter_target(c, r[A3], TargetField::slot)) != r[A0]) continue;
@@ -739,13 +739,13 @@ nomdchk:  // passive: keeps its distance
         if (!helper(c, seekdirdist)) return false;
     if ((r[A0] = my(P::DRN_BUTCHRG)) != 0) set_my(P::DRN_BUTCHRGDLY, r[A0] = my(P::DRN_BUTCHRGDLY) - 1);
     // down: gets up sooner, by skill
-    if (s32(r[A2] = my(P::GETUP_TIME)) > 0) {
+    if (s32(r[A2] = fighter_word(c, me, FighterWord::getup_time)) > 0) {
         random_range(c, 99);
         r[A1] = rd_word(c, r[A10] + A.getup_t);
         if (s32(r[A0]) < s32(r[A1])) {
             hit(p_getup);
             if (s32(r[A2] -= 5) < 0) r[A2] = 0;
-            set_my(P::GETUP_TIME, r[A2]);
+            set_fighter_word(c, me, FighterWord::getup_time, r[A2]);
         }
         goto dsabt;
     }
@@ -754,22 +754,22 @@ nomdchk:  // passive: keeps its distance
         goto x;
     }
     // an attack coming: block it?
-    r[A4] = opp(P::ATTACK_TIME);
+    r[A4] = fighter_word(c, r[A8], FighterWord::attack_time);
     r[A5] = rd_word(c, A.round_tickcount);
     if (s32(r[A4] -= r[A5]) < 0) goto noblk;
     r[A1] = 50;
-    r[A2] = opp(P::ATTACK_TYPE);
+    r[A2] = fighter_word(c, r[A8], FighterWord::attack_type);
     if (r[A2] == Dm::AT_PUSH) goto noblk;
     if (r[A2] != Dm::AT_MSL) {
         if (s32(r[A0] = fighter_target(c, me, TargetField::x)) > 180) goto noblk;
         r[A1] = 100;
     }
     if (s32(r[A0] = fighter_target(c, me, TargetField::z)) > s32(r[A1])) goto noblk;
-    if (s32(r[A14] = opp(P::GETUP_TIME)) > 0) goto noblk;
+    if (s32(r[A14] = fighter_word(c, r[A8], FighterWord::getup_time)) > 0) goto noblk;
     if (b7 == P::MODE_INAIR2) goto noblk;
     if ((r[A6] >> G::PLAYER_BLOCK_BIT) & 1) goto x;
-    r[A2] = opp(P::ATTACK_TYPE);
-    r[A0] = my(P::PLYRNUM);
+    r[A2] = fighter_word(c, r[A8], FighterWord::attack_type);
+    r[A0] = fighter_word(c, me, FighterWord::roster_slot);
     r[A3] = static_cast<uint32_t>(s32(r[A0]) * s32(Dm::AT_NUM)) + r[A2];
     r[A3] = (r[A3] << 4) + A.atkcnt_t;  // the misses so far against this attack
     if ((r[A2] = rd_word(c, r[A3])) >= 10) r[A2] = 9;
@@ -780,17 +780,17 @@ nomdchk:  // passive: keeps its distance
     r[A1] = rd_word(c, r[A10] + A.blkbase_t) + r[A2];
     if (s32(r[A0]) >= s32(r[A1])) {
         hit(p_missb);
-        wr_word(c, r[A8] + P::ATTACK_TIME, r[A5]);  // the attack is let through
+        set_fighter_word(c, r[A8], FighterWord::attack_time, r[A5]);  // the attack is let through
         wr_word(c, r[A3], r[A0] = rd_word(c, r[A3]) + 1);
         goto noblk;
     }
     if (s32(r[A4]) < 15) r[A4] = 15;
-    r[A2] = opp(P::ATTACK_TYPE);
+    r[A2] = fighter_word(c, r[A8], FighterWord::attack_type);
     if (r[A2] == Dm::AT_LEAPING) {
         random_range(c, r[A10] >> 6);
         if (r[A0] != 0) {
             hit(p_toss);
-            wr_word(c, r[A8] + P::ATTACK_TIME, r[A5]);
+            set_fighter_word(c, r[A8], FighterWord::attack_time, r[A5]);
             r[A9] = A.slhtoss;
             goto newsc;
         }
@@ -816,7 +816,7 @@ noblk:  // a new script
     }
     set_my(P::DRN_BUT, r[A2]);
     if (b6 != 0) goto doact;
-    if ((r[A0] = my(P::INRING)) != 0 && (r[A0] = opp(P::INRING)) == 0) {
+    if ((r[A0] = fighter_word(c, me, FighterWord::ring_level)) != 0 && (r[A0] = fighter_word(c, r[A8], FighterWord::ring_level)) == 0) {
         r[A9] = A.drn_enterring;
         goto newsc;
     }
@@ -830,7 +830,7 @@ noblk:  // a new script
         r[A9] = A.drn_oprun;
         goto newsc;
     }
-    r[A0] = opp(P::ATTACK_TIME);
+    r[A0] = fighter_word(c, r[A8], FighterWord::attack_time);
     r[A1] = rd_word(c, A.round_tickcount);
     if (s32(r[A0] = r[A0] - r[A1] + 15) >= 0) goto doact;
     if (s32(r[A3]) < 0) goto pass;
@@ -902,7 +902,7 @@ doact:
         goto newsc;
     }
 slctscrpt:  // the wrestler's list for the distance; in it, the entry for both modes
-    r[A0] = my(P::WRESTLERNUM) * 32 + A.wnshort_t;
+    r[A0] = fighter_word(c, me, FighterWord::character) * 32 + A.wnshort_t;
     r[A1] = fighter_target(c, me, TargetField::x);
     r[A14] = fighter_target(c, me, TargetField::z) * 2;
     if (s32(r[A14]) < s32(r[A1])) r[A14] = r[A1];
@@ -1039,7 +1039,7 @@ setbx:  // A0: buttons (low 5 bits) and stick (above, flipped when facing left);
     r[A0] = (r[A0] << 27) >> 27;
     set_my(P::DRN_BUT, r[A0]);
     r[A1] >>= 5;
-    if (!(((r[A14] = my(P::FACING_DIR)) >> G::PLAYER_RIGHT_BIT) & 1)) {  // left and right swapped
+    if (!(((r[A14] = fighter_word(c, me, FighterWord::facing)) >> G::PLAYER_RIGHT_BIT) & 1)) {  // left and right swapped
         r[A0] = r[A1];
         r[A14] = r[A1];
         r[A1] <<= 30;

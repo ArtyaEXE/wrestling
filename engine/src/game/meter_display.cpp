@@ -1,4 +1,5 @@
 // LIFEBAR.ASM updates a meter's combo bar and name sprites when it follows another wrestler.
+#include "game/fighter_motion.h"
 #include "game/integer_math.h"
 #include "game/lifebar.h"
 #include "game/mproc.h"
@@ -113,10 +114,10 @@ bool rewire_meter(gsp_t *c)
     r[A7] = load_wrestler_at_slot(c, display.roster + r[A1] * 32);
     if (!show_combo_bar(c)) return false;
     r[A8] = gsp_ld(c, r[A5] + L::MD_NAME, 1);
-    r[A1] = rd_word(c, r[A7] + eq::plyr::WRESTLERNUM);
+    r[A1] = fighter_word(c, r[A7], FighterWord::character);
     r[A14] = rd_word(c, display.rumble);
     if (r[A14]) {
-        r[A14] = rd_word(c, r[A7] + eq::plyr::PLYRNUM);
+        r[A14] = fighter_word(c, r[A7], FighterWord::roster_slot);
         if (static_cast<int32_t>(r[A14]) <= 1) {
             native::hit(pair_names);
             save_register(c, r[A8]);

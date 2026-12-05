@@ -300,7 +300,7 @@ void set_move_mode(gsp_t *c, uint32_t mode)
 {
     auto &r = c->r;
     hit(p_setmode);
-    if (rd_word(c, r[A13] + P::PLYRMODE) != P::MODE_DEAD) wr_word(c, r[A13] + P::PLYRMODE, mode);
+    if (fighter_word(c, r[A13], FighterWord::mode) != P::MODE_DEAD) set_fighter_word(c, r[A13], FighterWord::mode, mode);
     nz(c, r[A0]);
 }
 
@@ -309,7 +309,7 @@ bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_he
     const auto wrestler = c->r[A13];
     auto script = animation.forward;
     if (animation.reverse) {
-        const auto facing = rd_word(c, wrestler + P::FACING_DIR);
+        const auto facing = fighter_word(c, wrestler, FighterWord::facing);
         c->r[A14] = facing;
         c->z = !(facing & (1u << G::MOVE_UP_BIT));
         if (c->z) {
@@ -436,7 +436,7 @@ bool restart_move_hit_animation(gsp_t *c, uint32_t scripts)
     return with_saved_move_owner(c, [&] {
         auto &r = c->r;
         r[A13] = gsp_ld(c, r[A13] + P::WHOIHIT, 1);
-        r[A1] = rd_word(c, r[A13] + P::WRESTLERNUM);
+        r[A1] = fighter_word(c, r[A13], FighterWord::character);
         set_result_flags(c, r[A1]);
         const auto index = gsp_sll(c, r[A1], 5);
         set_result_flags(c, r[A0] = gsp_ld(c, gsp_add(c, index, scripts, 0), 1));

@@ -101,9 +101,9 @@ void left_as(gsp_t *c, std::initializer_list<std::pair<int, uint32_t>> regs)
 // The wrestler's place for the scroller: x, the ground's y (not below 0), z.
 void update_positions(gsp_t *c)
 {
-    const auto fighter = c->r[A13], slot = field(c, P::PLYRNUM);
+    const auto fighter = c->r[A13], slot = fighter_word(c, c->r[A13], FighterWord::roster_slot);
     const auto position = fighter_position(c, fighter);
-    const int32_t y = s32(field(c, P::GROUND_Y) << 16);
+    const int32_t y = s32(fighter_word(c, c->r[A13], FighterWord::ground_height) << 16);
     store_camera_position(c, {A.wrestler_x, A.wrestler_y, A.wrestler_z}, slot,
                           {position.x, y < 0 ? 0u : static_cast<uint32_t>(y), position.z});
     const auto offset = slot * 32;
@@ -120,7 +120,7 @@ void update_newfacing(gsp_t *c)
     const auto me = fighter_position(c, c->r[A13]), other = fighter_position(c, opp);
     const uint32_t z = s32(other.z) > s32(me.z) ? G::MOVE_DOWN : G::MOVE_UP;
     const uint32_t dir = (s32(other.x) > s32(me.x) ? G::MOVE_RIGHT : G::MOVE_LEFT) | z;
-    set_field(c, P::NEW_FACING_DIR, dir);
+    set_fighter_word(c, c->r[A13], FighterWord::next_facing, dir);
     left_as(c, {{A0, dir}, {A1, z}, {A2, me.z}, {A3, other.z}});
 }
 
@@ -200,7 +200,7 @@ namespace {
 void record_control(gsp_t *c, uint32_t event)
 {
     event |= rd_word(c, J.round_tickcount) << 16;
-    const uint32_t list = J.wrest_joystat + field(c, P::PLYRNUM) * 32 * 16;
+    const uint32_t list = J.wrest_joystat + fighter_word(c, c->r[A13], FighterWord::roster_slot) * 32 * 16;
     for (uint32_t k = 15; k > 0; k--) wr_long(c, list + 32 * k, rd_long(c, list + 32 * (k - 1)));
     wr_long(c, list, event);
     gsp_add(c, list + 15 * 32, 32, 0);  // last flag-setting instruction before the copy
@@ -216,7 +216,7 @@ void update_joystat(gsp_t *c)
     }
     uint32_t stick = field(c, P::STICK_VAL_CUR);
     const uint32_t real_lr = gsp_sll(c, stick & 0xC, 8);
-    if ((field(c, P::FACING_DIR) >> G::MOVE_LEFT_BIT) & 1) {
+    if ((fighter_word(c, c->r[A13], FighterWord::facing) >> G::MOVE_LEFT_BIT) & 1) {
         hit(p_joy_flip);
         stick = rd_word(c, J.xflip_table + 16 * stick);
     }
@@ -269,7 +269,7 @@ void count_button_presses(gsp_t *c)
 bool is_behind(gsp_t *c, uint32_t w)
 {
     const bool on_right = s32(field(c, P::OBJ_XPOSINT) - rd_word(c, w + P::OBJ_XPOSINT)) < 0;
-    const uint32_t facing = c->r[A14] = field(c, P::FACING_DIR);
+    const uint32_t facing = c->r[A14] = fighter_word(c, c->r[A13], FighterWord::facing);
     return on_right ? !((facing >> G::MOVE_RIGHT_BIT) & 1) : !((facing >> G::MOVE_LEFT_BIT) & 1);
 }
 
@@ -281,7 +281,7 @@ bool is_behind(gsp_t *c, uint32_t w)
 // The registers are left as the original's (A8-A11 too: the process's locals).
 void calc_closest(gsp_t *c)
 {
-    uint32_t a0 = field(c, P::PLYR_TYPE), a3 = 0x7FFF, a7 = c->r[A7], a8 = c->r[A8], a9 = c->r[A9], a10 = 0, a14 = c->r[A14];
+    uint32_t a0 = fighter_word(c, c->r[A13], FighterWord::control_type), a3 = 0x7FFF, a7 = c->r[A7], a8 = c->r[A8], a9 = c->r[A9], a10 = 0, a14 = c->r[A14];
     const uint32_t x = field(c, P::OBJ_XPOSINT), z = field(c, P::OBJ_ZPOSINT), y = field(c, P::OBJ_YPOSINT);
     wr_word(c, CC.biased_range, 0x7FFF);
     gsp_sub(c,0,1,0);
@@ -295,8 +295,8 @@ void calc_closest(gsp_t *c)
         const uint32_t w = a10 = wrestler_at_slot(c, A.process_ptrs + 32 * i);
         set_result_flags(c,w);
         if (!w || !gsp_sub(c,w,c->r[A13],0)) continue;
-        a7 = field(c, P::PLYR_SIDE);
-        a8 = rd_word(c, w + P::PLYR_SIDE);
+        a7 = fighter_word(c, c->r[A13], FighterWord::team);
+        a8 = fighter_word(c, w, FighterWord::team);
         if (!gsp_sub(c,a8,a7,0)) continue;  // a teammate
         a7 = abs_diff(rd_word(c, w + P::OBJ_XPOSINT), x);
         a8 = abs_diff(rd_word(c, w + P::OBJ_ZPOSINT), z);
@@ -305,16 +305,16 @@ void calc_closest(gsp_t *c)
         square_root(c);
         const uint32_t dist = a0 = c->r[A0];
         uint32_t biased = dist;
-        if (rd_word(c, w + P::PLYRMODE) == P::MODE_ONGROUND) biased <<= 1;
+        if (fighter_word(c, w, FighterWord::mode) == P::MODE_ONGROUND) biased <<= 1;
         if (field_long(c, P::WHOIHIT) == w) biased -= biased >> 2;
-        if (rd_word(c, w + P::INRING) != field(c, P::INRING)) biased *= 3;
-        if (fighter_target(c, c->r[A13], TargetField::slot) == rd_word(c, w + P::PLYRNUM)) biased -= biased >> 2;
+        if (fighter_word(c, w, FighterWord::ring_level) != fighter_word(c, c->r[A13], FighterWord::ring_level)) biased *= 3;
+        if (fighter_target(c, c->r[A13], TargetField::slot) == fighter_word(c, w, FighterWord::roster_slot)) biased -= biased >> 2;
         if (field(c, P::COMBO_COUNT) && field_long(c, P::WHOIHIT) == w) biased = 0;
         biased += a8 << 1;
         // running: skip one behind us while the current target is ahead of us and in the ring
-        if (!gsp_sub(c,field(c,P::PLYRMODE),P::MODE_RUNNING,0) && pick != kNone) {
+        if (!gsp_sub(c,fighter_word(c, c->r[A13], FighterWord::mode),P::MODE_RUNNING,0) && pick != kNone) {
             const uint32_t target = wrestler_at_slot(c, A.process_ptrs + 32 * fighter_target(c, c->r[A13], TargetField::slot));
-            if (is_behind(c, w) && !is_behind(c, target) && rd_word(c, target + P::INRING) == 0) {
+            if (is_behind(c, w) && !is_behind(c, target) && fighter_word(c, target, FighterWord::ring_level) == 0) {
                 a14 = 0;
                 gsp_add(c, 32 * fighter_target(c, c->r[A13], TargetField::slot), A.process_ptrs, 0);
                 set_result_flags(c,x);
@@ -323,7 +323,7 @@ void calc_closest(gsp_t *c)
         }
         // (a14: the last thing the original read into it)
         bool compare;
-        if (gsp_sub(c,a14 = rd_word(c,w+P::PLYRMODE),P::MODE_DEAD,0)) {  // alive: before a dead one or a zombie
+        if (gsp_sub(c,a14 = fighter_word(c, w, FighterWord::mode),P::MODE_DEAD,0)) {  // alive: before a dead one or a zombie
             compare = pick == kAlive;
             pick = kAlive;
         } else if (((a14 = rd_word(c, w + P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1) {  // a zombie: only if none yet
@@ -340,7 +340,7 @@ void calc_closest(gsp_t *c)
         }
         wr_word(c, CC.biased_range, biased);
         a3 = dist;
-        a14 = rd_word(c, w + P::PLYRNUM);
+        a14 = fighter_word(c, w, FighterWord::roster_slot);
         set_fighter_target(c, c->r[A13], dist, {a7, a9, a8}, a14);
         set_result_flags(c,x);
     }
@@ -353,7 +353,7 @@ void calc_closest2(gsp_t *c)
 {
     c->r[A14] = rd_word(c, wrestler_at_slot(c, A.process_ptrs + 32 * fighter_target(c, c->r[A13], TargetField::slot)) + P::PLYRMODE);
     if (c->r[A14] != P::MODE_DEAD) {
-        c->r[A0] = field(c, P::PLYRNUM) & 3;
+        c->r[A0] = fighter_word(c, c->r[A13], FighterWord::roster_slot) & 3;
         c->r[A1] = rd_word(c, A.pcnt) & 3;
         if (gsp_sub(c,c->r[A1],c->r[A0],0)) return;
     }
@@ -394,7 +394,7 @@ void auto_pin_check(gsp_t *c)
     c->z = !(r[A14] & (1u << N::MODE_UNINT_BIT));
     if (!c->z) return;
     hit(p_autopin_drone);
-    set_field(c,P::PLYR_TYPE,r[A14] = P::PTYPE_DRONE);
+    set_fighter_word(c, c->r[A13], FighterWord::control_type, r[A14] = P::PTYPE_DRONE);
     set_result_flags(c,r[A14]);
 }
 
@@ -413,7 +413,7 @@ void move_wrestler(gsp_t *c)
     }
     { const Frame f(c); auto_pin_check(c); }
     if (c->stop) return;
-    c->r[A0] = rd_long(c,gsp_add(c,32*field(c,P::WRESTLERNUM),MW.move_of,0));
+    c->r[A0] = rd_long(c,gsp_add(c,32*fighter_word(c, c->r[A13], FighterWord::character),MW.move_of,0));
     set_result_flags(c,c->r[A0]);
     call_cpp<execute_fighter_move>(c);
 }
@@ -447,9 +447,9 @@ void keep_onscreen(gsp_t *c)
         if ((c->r[A14] = rd_word(c, w + P::CLIMBING_THRU)) != 0) continue;
         hit(p_onscreen_stop);
         wr_long(c, w + P::OBJ_XVEL, c->r[A14] = 0);
-        if ((c->r[A14] = rd_word(c, w + P::PLYRMODE)) != P::MODE_RUNNING) continue;
+        if ((c->r[A14] = fighter_word(c, w, FighterWord::mode)) != P::MODE_RUNNING) continue;
         hit(p_onscreen_run);
-        wr_word(c, w + P::PLYRMODE, c->r[A14] = P::MODE_NORMAL);
+        set_fighter_word(c, w, FighterWord::mode, c->r[A14] = P::MODE_NORMAL);
         wr_word(c, w + P::ANIMODE, P::MODE_NORMAL);
         if (!call_cpp<hide_other_getup_meter>(c)) return;
     }
@@ -545,21 +545,21 @@ void count_down(gsp_t *c, uint32_t f)
 // less on a tick with a button or the stick pressed (or the one after it). Up: no more dizziness, buttons held off.
 void update_getup_timer(gsp_t *c)
 {
-    const int32_t getup = s32(c->r[A0] = field(c, P::GETUP_TIME));
+    const int32_t getup = s32(c->r[A0] = fighter_word(c, c->r[A13], FighterWord::getup_time));
     if (getup == 0) return;
     hit(p_getup);
     if ((c->r[A14] = rd_long(c, A.match_time)) == 0) {
         hit(p_getup_end);
-        set_field(c, P::GETUP_TIME, c->r[A0] = 0);
+        set_fighter_word(c, c->r[A13], FighterWord::getup_time, c->r[A0] = 0);
         return;
     }
     if ((c->r[A14] = field(c, P::DELAY_METER)) != 0) {
         hit(p_getup_meter);
-        set_field(c, P::GETUP_TIME, c->r[A0] = 0);
+        set_fighter_word(c, c->r[A13], FighterWord::getup_time, c->r[A0] = 0);
         return;
     }
     int32_t left = getup - 1;
-    set_field(c, P::GETUP_TIME, c->r[A0] = static_cast<uint32_t>(left));
+    set_fighter_word(c, c->r[A13], FighterWord::getup_time, c->r[A0] = static_cast<uint32_t>(left));
     if (left != 0) {
         c->r[A0] = c->r[A13];
         { const Frame frame(c); wres_get_but_val_down(c); }
@@ -573,13 +573,13 @@ void update_getup_timer(gsp_t *c)
         set_field(c, P::STATUS_FLAGS, c->r[A14]);
         if (!pressed && !((flags >> P::B_PRESS_LAST) & 1)) return;
         hit(p_press);
-        left = s32(field(c, P::GETUP_TIME)) - 3;
+        left = s32(fighter_word(c, c->r[A13], FighterWord::getup_time)) - 3;
         if (left < 0) left = 0;
-        set_field(c, P::GETUP_TIME, c->r[A14] = static_cast<uint32_t>(left));
+        set_fighter_word(c, c->r[A13], FighterWord::getup_time, c->r[A14] = static_cast<uint32_t>(left));
         if (left > 0) return;
     }
     hit(p_up);
-    set_field(c, P::PLYR_DIZZY, 0);
+    set_fighter_word(c, c->r[A13], FighterWord::dizzy, 0);
     set_field(c, P::STARS_FLAG, 0);
     set_field(c, P::DELAY_BUTNS, c->r[A0] = 40);
 }
@@ -602,12 +602,12 @@ int before_sleep(gsp_t *c)
     }
     if (c->stop) return 1;
     // confined twice a tick: the second's blocked directions get the first's too (the original's fix)
-    c->r[A0] = field(c, P::CAN_MOVE_DIR);
-    c->r[A1] = field(c, P::CAN_MOVE_TEMP) | c->r[A0];
-    set_field(c, P::CAN_MOVE_DIR, c->r[A1]);
+    c->r[A0] = fighter_word(c, c->r[A13], FighterWord::allowed_directions);
+    c->r[A1] = fighter_word(c, c->r[A13], FighterWord::temporary_directions) | c->r[A0];
+    set_fighter_word(c, c->r[A13], FighterWord::allowed_directions, c->r[A1]);
     update_newfacing(c);
     update_positions(c);
-    if ((c->r[A0] = field(c, P::PLYR_TYPE)) != 0 && !(((c->r[A14] = field(c, P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1)) {
+    if ((c->r[A0] = fighter_word(c, c->r[A13], FighterWord::control_type)) != 0 && !(((c->r[A14] = field(c, P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1)) {
         hit(p_drone);
         if (!call_cpp<advance_drone_ai>(c)) return 1;
     }
@@ -643,7 +643,7 @@ void after_sleep(gsp_t *c)
         if (!update_wrestler_bounds(c, Process(c).base)) return;
     }
     if (c->stop) return;
-    set_field(c, P::CAN_MOVE_TEMP, field(c, P::CAN_MOVE_DIR));
+    set_fighter_word(c, c->r[A13], FighterWord::temporary_directions, fighter_word(c, c->r[A13], FighterWord::allowed_directions));
     calc_closest2(c);
     if (c->stop) return;
     { const Frame f(c); move_wrestler(c); }
@@ -674,10 +674,10 @@ void after_sleep(gsp_t *c)
 int start(gsp_t *c)
 {
     hit(p_start);
-    set_field(c, P::PLYR_TYPE, c->r[A8]);
-    set_field(c, P::PLYR_SIDE, c->r[A9]);
-    set_field(c, P::PLYRNUM, c->r[A10]);
-    set_field(c, P::WRESTLERNUM, c->r[A11]);
+    set_fighter_word(c, c->r[A13], FighterWord::control_type, c->r[A8]);
+    set_fighter_word(c, c->r[A13], FighterWord::team, c->r[A9]);
+    set_fighter_word(c, c->r[A13], FighterWord::roster_slot, c->r[A10]);
+    set_fighter_word(c, c->r[A13], FighterWord::character, c->r[A11]);
     if (s32(c->r[A10]) < 2) wr_long(c, A.match_timers + 32 * c->r[A10], 0);  // the players' (not drones')
     set_field(c, P::OBJ_PRIORITY, 112);
     // the start position, OBJ_BASE (A10: the end of its object list), the default animation
@@ -715,7 +715,7 @@ int start(gsp_t *c)
     const auto shadow_color = load_palette_color(c, A.shadow_p);
     c->r[A8] = rd_long(c, field_long(c, P::OBJ_BASE));
     wr_word(c, c->r[A8] + D::OPAL, shadow_color);
-    set_field(c, P::GROUND_Y, R::MAT_Y);
+    set_fighter_word(c, c->r[A13], FighterWord::ground_height, R::MAT_Y);
     for (uint32_t f : {P::ATTACK_TIME, P::INRING, P::COMBO_START, P::COMBO_COUNT}) set_field(c, f, 0);
     for (uint32_t f : {P::OBJ_XVEL, P::OBJ_YVEL, P::OBJ_ZVEL, P::SHADTRAIL_PROC}) set_field_long(c, f, 0);
     set_field(c, P::I_WILL_DIE, 0);

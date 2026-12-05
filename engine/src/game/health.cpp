@@ -1,4 +1,5 @@
 // LIFEBAR.ASM: damage scaling, shared health and a wrestler's death.
+#include "game/fighter_motion.h"
 #include "game/sound_effects.h"
 #include "game/lifebar.h"
 #include "game/display.h"
@@ -40,14 +41,14 @@ uint32_t match_modifier(gsp_t *c, uint32_t victim)
         while (drones < eq::game::NUM_WRES - 2 && load_wrestler_at_slot(c, first_drone + drones * c->fs[1])) ++drones;
         group = static_cast<MatchDamageGroup>(drones);
     }
-    return combat::match_damage_factor(group, rd_word(c, victim + P::PLYR_TYPE) == P::PTYPE_DRONE);
+    return combat::match_damage_factor(group, fighter_word(c, victim, FighterWord::control_type) == P::PTYPE_DRONE);
 }
 
 int32_t attack_damage(gsp_t *c, int32_t delta, uint32_t victim, uint32_t attacker)
 {
     const auto hitter = gsp_ld(c, victim + P::WHOHITME, 1);
     if (hitter && hitter == attacker) {
-        if (rd_word(c, attacker + P::PLYR_SIDE) == rd_word(c, victim + P::PLYR_SIDE)) {
+        if (fighter_word(c, attacker, FighterWord::team) == fighter_word(c, victim, FighterWord::team)) {
             native::hit(friendly);
             delta = eight_on_one(c) ? delta >> 1 : -1;
         }
@@ -132,8 +133,8 @@ bool finish_death(gsp_t *c, uint32_t player, uint32_t meter, unsigned caller_slo
     gsp_st(c, victim + P::ROLL_POS, 0, 0);
     const auto hitter = gsp_ld(c, victim + P::WHOHITME, 1);
     r[A10] = hitter;
-    const auto attack = r[A0] = rd_word(c, hitter + P::ATTACK_MODE);
-    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    const auto attack = r[A0] = fighter_word(c, hitter, FighterWord::attack_mode);
+    const auto mode = fighter_word(c, victim, FighterWord::mode);
     const bool skip_animation = attack == P::AMODE_BLBOWDROP || attack == P::AMODE_BSTOMP ||
         attack == P::AMODE_BUTTSTOMP || (attack == P::AMODE_BUZZ && mode != P::MODE_BLOCK) ||
         (rd_word(c, victim + P::STATUS_FLAGS) & (1u << P::B_DEAD_ANIM));
@@ -203,7 +204,7 @@ std::optional<bool> apply_health(gsp_t *c, uint32_t player, uint32_t attacker, i
     const auto victim = load_wrestler_at_slot(c, health.roster + meter_player * 32);
     const auto meter = health.meters + meter_player * L::PLT_SIZE;
     const auto previous = rd_word(c, meter + L::PLT_LIFE);
-    const bool already_dead = damage < 0 && rd_word(c, victim + P::PLYRMODE) == P::MODE_DEAD;
+    const bool already_dead = damage < 0 && fighter_word(c, victim, FighterWord::mode) == P::MODE_DEAD;
     bool warn = false;
     uint32_t life = 0;
     r[A0] = damage;

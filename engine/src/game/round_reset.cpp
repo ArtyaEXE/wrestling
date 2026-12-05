@@ -1,4 +1,5 @@
 // WRESTLE.ASM: between-round positioning, timers and process tables.
+#include "game/fighter_motion.h"
 #include "game/lifebar.h"
 #include "game/round_reset.h"
 #include "game/mproc.h"
@@ -32,7 +33,7 @@ bool start_stance(gsp_t *c, const Stance &stance)
         c->z = 1;
         wr_long(c, r[A13] + P::ATTIMG_CUR_FRAME, 0);
     }
-    const bool right = (rd_word(c, r[A13] + P::FACING_DIR) & (1u << G::PLAYER_RIGHT_BIT)) != 0;
+    const bool right = (fighter_word(c, r[A13], FighterWord::facing) & (1u << G::PLAYER_RIGHT_BIT)) != 0;
     if (!call_cpp<change_anim1a>(c, {{A0, right ? stance.stand2 : stance.stand4}}) ||
         !call_cpp<change_anim2a>(c, {{A0, right ? stance.torso2 : stance.torso4}})) return false;
     if (!right) {
@@ -61,7 +62,7 @@ int round_taunt(gsp_t *c)
     save_register(c, r[A10]);
     { Frame frame(c); read_switches(c); }
     r[A10] = restore_register(c);
-    r[A0] = rd_word(c, r[A13] + P::PLYR_TYPE);
+    r[A0] = fighter_word(c, r[A13], FighterWord::control_type);
     set_result_flags(c, r[A0]);
     if (r[A0]) {
         if (!roll_chance(c, 250)) return die(c, intro.die);
@@ -76,7 +77,7 @@ int round_taunt(gsp_t *c)
     }
     save_register(c, r[A13]);
     r[A13] = r[A10];
-    const auto slot = rd_word(c, r[A13] + P::WRESTLERNUM);
+    const auto slot = fighter_word(c, r[A13], FighterWord::character);
     r[A0] = rd_long(c, gsp_add(c, slot << 5, intro.scripts, 0));
     set_result_flags(c, r[A0]);
     if (!call_cpp<change_anim1a>(c)) return 1;
@@ -106,9 +107,9 @@ bool set_player_pointer(gsp_t *c)
     set_wrestler_at_slot(c, gsp_add(c, slot << 5, data.players, 0), p);
     set_result_flags(c,slot);
     if (created) {
-        wr_word(c,p+P::PLYR_SIDE,r[A9]);
-        wr_word(c,p+P::PLYRNUM,slot);
-        wr_word(c,p+P::WRESTLERNUM,r[A11]);
+        set_fighter_word(c, p, FighterWord::team, r[A9]);
+        set_fighter_word(c, p, FighterWord::roster_slot, slot);
+        set_fighter_word(c, p, FighterWord::character, r[A11]);
     }
     return true;
 }
@@ -168,8 +169,8 @@ bool reset_wrestler(gsp_t *c)
     set_result_flags(c,p);
     if (!p) return true;
     if (!call_cpp<restore_human_control>(c)) return false;
-    wr_word(c,p+P::PLYR_DIZZY_CNT,0);
-    r[A10] = rd_word(c,p+P::PLYRNUM);
+    set_fighter_word(c, p, FighterWord::dizzy_count, 0);
+    r[A10] = fighter_word(c, p, FighterWord::roster_slot);
     if (!second) {
         wr_word(c,p+P::DELAY_METER,14*60);
         return place_starting_wrestler(c);
@@ -222,7 +223,7 @@ bool init_wrestler_animation(gsp_t *c)
     c->r[A14] = rd_word(c,data.hyper);
     wr_word(c,p+P::WALK_FAST,c->r[A14]);
     wr_long(c,p+P::ATTIMG_CUR_FRAME,0);
-    const auto slot = rd_word(c,p+P::WRESTLERNUM);
+    const auto slot = fighter_word(c, p, FighterWord::character);
     c->r[A0] = rd_long(c,gsp_add(c,slot*32,data.animations,0));
     set_result_flags(c,c->r[A0]);
     for (const auto &stance : stances) {
@@ -237,18 +238,18 @@ bool init_wrestler_animation(gsp_t *c)
 bool place_starting_wrestler(gsp_t *c)
 {
     auto &r = c->r;
-    const auto p = r[A13], side = rd_word(c,p+P::PLYR_SIDE);
+    const auto p = r[A13], side = fighter_word(c, p, FighterWord::team);
     unsigned teammates = 0;
     for (auto link = data.players; ; link += 32) {
         const auto other = wrestler_at_slot(c, link);
         if (other == p) break;
-        if (other && rd_word(c,other+P::PLYR_SIDE) == side) ++teammates;
+        if (other && fighter_word(c, other, FighterWord::team) == side) ++teammates;
     }
     const auto row = data.starts[side != 0]+teammates*64;
     wr_long(c,p+P::OBJ_XPOS,rd_word(c,row) << 16);
     wr_long(c,p+P::OBJ_ZPOS,rd_word(c,row+16) << 16);
-    wr_word(c,p+P::GROUND_Y,R::MAT_Y);
-    r[A2] = rd_word(c,p+P::GROUND_Y) << 16;
+    set_fighter_word(c, p, FighterWord::ground_height, R::MAT_Y);
+    r[A2] = fighter_word(c, p, FighterWord::ground_height) << 16;
     r[A1] = rd_long(c,p+P::OBJ_YVEL);
     const auto height = r[A1]-r[A2];
     wr_long(c,p+P::OBJ_YPOS,r[A2]+(static_cast<int32_t>(height)<0 ? 0 : height));
@@ -257,8 +258,8 @@ bool place_starting_wrestler(gsp_t *c)
     r[A10] = gsp_add(c,objects,G::MAX_PIECES*32,0);
     r[A9] = row+48;
     const auto facing = rd_word(c,row+32);
-    wr_word(c,p+P::NEW_FACING_DIR,facing);
-    wr_word(c,p+P::FACING_DIR,facing);
+    set_fighter_word(c, p, FighterWord::next_facing, facing);
+    set_fighter_word(c, p, FighterWord::facing, facing);
     for (auto f : {P::PLYRMODE,P::PLYR_DIZZY,P::ANIMODE,P::ANIMODE2,P::INRING}) wr_word(c,p+f,0);
     for (auto f : {P::OBJ_XVEL,P::OBJ_YVEL,P::OBJ_ZVEL}) wr_long(c,p+f,0);
     if (!call_cpp<init_wrestler_animation>(c)) return false;

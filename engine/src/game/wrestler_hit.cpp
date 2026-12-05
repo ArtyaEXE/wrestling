@@ -1,4 +1,5 @@
 // REACT1.ASM: resolve one wrestler's strike and apply the damage left by its reaction.
+#include "game/fighter_motion.h"
 #include "game/wrestler_hit.h"
 #include "game/combat_rules.h"
 #include "game/damage_rules.h"
@@ -51,7 +52,7 @@ std::optional<int16_t> prepare_damage(gsp_t *c, StrikeActors actors, uint32_t mo
     const auto [attacker, victim] = actors;
     auto &r = c->r;
     auto damage = scaled_damage(c, attacker, victim, mode);
-    const bool guard = combat::guard_stops(rd_word(c, victim + P::PLYRMODE), mode);
+    const bool guard = combat::guard_stops(fighter_word(c, victim, FighterWord::mode), mode);
     if (guard && damage) {
         native::hit(blocked);
         damage = -1;
@@ -86,7 +87,7 @@ std::optional<int16_t> prepare_damage(gsp_t *c, StrikeActors actors, uint32_t mo
 bool react(gsp_t *c, uint32_t mode, StrikeActors actors, StrikeEffects &effects)
 {
     auto &r = c->r;
-    r[A14] = rd_word(c, actors.victim + P::PLYRMODE);
+    r[A14] = fighter_word(c, actors.victim, FighterWord::mode);
     if (!gsp_sub(c, r[A14], P::MODE_ONTURNBKL, 0)) {
         r[A14] = mode;
         if (mode != P::AMODE_PUPPET && mode != P::AMODE_PUPPET2 &&
@@ -133,7 +134,7 @@ bool resolve_wrestler_strike(gsp_t *c, StrikeActors actors)
     // Publish the pair for animation, sound and diagnostic callbacks using the old convention.
     r[A10] = attacker;
     r[A13] = victim;
-    r[A14] = rd_word(c, attacker + P::ATTACK_MODE);
+    r[A14] = fighter_word(c, attacker, FighterWord::attack_mode);
     if (!gsp_sub(c, r[A14], P::AMODE_RUN, 0)) {
         if (!running_strike_reaches(c, actors)) {
             native::hit(rejected);
@@ -146,7 +147,7 @@ bool resolve_wrestler_strike(gsp_t *c, StrikeActors actors)
     if (!call_cpp<prepare_strike_reaction>(c, {}, 1, actors)) return false;
     wr_long(c, attacker + P::LAST_HIT_TIME, rd_long(c, a.clock));
     wr_word(c, a.move_dir, 0);
-    const auto mode = rd_word(c, attacker + P::ATTACK_MODE);
+    const auto mode = fighter_word(c, attacker, FighterWord::attack_mode);
     if (!strike_reaction_address(mode)) {
         gsp_unimplemented(c, c->pc, "invalid wrestler attack mode");
         return false;
@@ -169,7 +170,7 @@ bool resolve_wrestler_strike(gsp_t *c, StrikeActors actors)
         if ((c->n ^ c->v) || c->z) {
             r[A14] = rd_word(c, a.any_hits);
             if (!r[A14]) {
-                r[A14] = rd_word(c, victim + P::PLYRMODE);
+                r[A14] = fighter_word(c, victim, FighterWord::mode);
                 if (gsp_sub(c, r[A14], P::MODE_BLOCK, 0)) {
                     save_register(c, pending);
                     if (!first_hit_award(c, actors)) return false;
@@ -178,13 +179,13 @@ bool resolve_wrestler_strike(gsp_t *c, StrikeActors actors)
             }
         }
         set_result_flags(c, delta);
-        if (!apply_strike_health(c, rd_word(c, victim + P::PLYRNUM), attacker, delta))
+        if (!apply_strike_health(c, fighter_word(c, victim, FighterWord::roster_slot), attacker, delta))
             return false;
     }
     const auto movement = c->fs[0] != 16 ? rd_word(c, a.move_dir) :
         c->fe[0] ? gsp_sext(effects.movement, 16) : effects.movement;
     set_result_flags(c, r[A0] = movement);
-    wr_word(c, victim + P::MOVE_DIR, movement);
+    set_fighter_word(c, victim, FighterWord::move_direction, movement);
     return true;
 }
 

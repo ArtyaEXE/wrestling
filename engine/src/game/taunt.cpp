@@ -1,3 +1,4 @@
+#include "game/fighter_motion.h"
 #include "game/taunt.h"
 #include "game/circle_input.h"
 
@@ -23,7 +24,7 @@ int start(gsp_t *c)
 }
 bool blocking(gsp_t *c, uint32_t fighter)
 {
-    return MoveInputCheck(c).equal(rd_word(c, fighter + P::PLYRMODE), P::MODE_BLOCK);
+    return MoveInputCheck(c).equal(fighter_word(c, fighter, FighterWord::mode), P::MODE_BLOCK);
 }
 int gate(gsp_t *c, uint32_t fighter)
 {
@@ -45,7 +46,7 @@ int finish(gsp_t *c, uint32_t fighter)
     const auto opponent = opponent_mode(c, fighter);
     check.publish(A0, opponent);
     if (check.equal(opponent, P::MODE_DEAD)) { native::hit(dead); return circle.restart(c); }
-    const auto row = check.add(rd_word(c, fighter + P::WRESTLERNUM) * 32, table);
+    const auto row = check.add(fighter_word(c, fighter, FighterWord::character) * 32, table);
     if (!restart_animation_from_input_task(c, fighter, rd_long(c, row))) return 1;
     constexpr uint32_t risk = 0x8000 + 12 * 60;
     check.publish(A0, risk);

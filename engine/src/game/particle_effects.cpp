@@ -1,4 +1,5 @@
 // SPECIAL.ASM projectile processes, their sprites and the per-side collision lists.
+#include "game/fighter_motion.h"
 #include "game/objects.h"
 #include "game/mproc.h"
 #include "game/particles.h"
@@ -124,7 +125,7 @@ int start_projectile(gsp_t *c)
     const auto &shot = effects.projectiles[Id];
     wr_word(c, p + P::SP_ID, Id);
     wr_long(c, p + P::SP_WRESPROC, wrestler);
-    wr_word(c, p + P::SP_PLYR_SIDE, rd_word(c, wrestler + W::PLYR_SIDE));
+    wr_word(c, p + P::SP_PLYR_SIDE, fighter_word(c, wrestler, FighterWord::team));
     c->r[A0] = p;
     insert_collision_object(c);
     if (!call_cpp<create_particle_sprite<false>>(c)) return 1;
@@ -135,8 +136,8 @@ int start_projectile(gsp_t *c)
     wr_long(c, p + P::SP_OBJ_ZPOS, rd_long(c, wrestler + W::OBJ_ZPOS));
     c->r[A3] = shot.height << 16;
     wr_long(c, p + P::SP_OBJ_YPOS, rd_long(c, wrestler + W::OBJ_YPOS) + c->r[A3]);
-    wr_word(c, p + P::SP_INRING, rd_word(c, wrestler + W::INRING));
-    wr_long(c, p + P::SP_GROUND_Y, rd_word(c, wrestler + W::GROUND_Y) << 16);
+    wr_word(c, p + P::SP_INRING, fighter_word(c, wrestler, FighterWord::ring_level));
+    wr_long(c, p + P::SP_GROUND_Y, fighter_word(c, wrestler, FighterWord::ground_height) << 16);
     wr_long(c, p + P::SP_GRAVITY, shot.gravity);
     wr_long(c, p + P::SP_OBJ_YVEL, shot.rise);
     wr_long(c, p + P::SP_OBJ_ZVEL, 0);
@@ -286,7 +287,7 @@ native::Probe star_tick("stars: a tick");
 int start_stars(gsp_t *c)
 {
     const auto proc = c->r[A13], owner = rd_long(c, proc + kOwner);
-    const auto wrestler = rd_word(c, owner + W::WRESTLERNUM);
+    const auto wrestler = fighter_word(c, owner, FighterWord::character);
     const auto table = rd_long(c, stars.art + wrestler * 32);
     wr_long(c, proc + kStarTable, table);
     c->r[A10] = table + 48;
@@ -311,10 +312,10 @@ int tick_stars(gsp_t *c)
         if (!remove_foreground_object(c, sprite)) return 1;
         return die(c, effects.end);
     }
-    c->r[A0] = rd_word(c, owner + W::PLYRMODE);
+    c->r[A0] = fighter_word(c, owner, FighterWord::mode);
     if (!gsp_sub(c, c->r[A0], W::MODE_ONGROUND, 0)) {
         const auto depth = rd_word(c, proc + kZ);
-        const bool front = rd_word(c, owner + W::NEW_FACING_DIR) & (1u << eq::game::MOVE_UP_BIT);
+        const bool front = fighter_word(c, owner, FighterWord::next_facing) & (1u << eq::game::MOVE_UP_BIT);
         c->r[A0] = front ? gsp_add(c, depth, 1, 0) : gsp_sub(c, depth, 1, 0);
         wr_word(c, sprite + D::OZPOS, c->r[A0]);
     }
@@ -337,7 +338,7 @@ void write_impact_depth(gsp_t *c, uint32_t child, uint32_t owner, uint32_t z)
 {
     // The original compares the unshifted depth against a 16.16 limit, then writes its low word.
     c->r[A2] = z | 0x1000;
-    if (rd_word(c, owner + W::INRING) && static_cast<int32_t>(c->r[A2]) <= (0x15ac << 16))
+    if (fighter_word(c, owner, FighterWord::ring_level) && static_cast<int32_t>(c->r[A2]) <= (0x15ac << 16))
         c->r[A2] -= 0x1e5u << 16;
     if (rd_word(c, eq::gsp::HCOUNT) & 1) c->r[A2] += 5;
     wr_word(c, child + kZ, c->r[A2]);
@@ -402,7 +403,7 @@ bool create_dizzy_process(gsp_t *c)
     wr_long(c, child + kOwner, wrestler);
     wr_word(c, wrestler + W::STARS_FLAG, 1);
     c->r[A10] *= 32;
-    const auto row = stars.offsets + rd_word(c, wrestler + W::WRESTLERNUM) * 128 + c->r[A10];
+    const auto row = stars.offsets + fighter_word(c, wrestler, FighterWord::character) * 128 + c->r[A10];
     c->r[A8] = row + 16;
     const auto dx = rd_word(c, row);
     const auto x = rd_word(c, wrestler + W::OBJ_XPOSINT);

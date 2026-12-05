@@ -1,4 +1,5 @@
 // GETUP.ASM recovery rules and the WRESTLE2.ASM recovery meter.
+#include "game/fighter_motion.h"
 #include "game/announcer_queue.h"
 #include "game/getup_meter.h"
 #include "game/mproc.h"
@@ -57,8 +58,8 @@ uint32_t meter_to_hide(gsp_t *c, uint32_t fighter)
         if constexpr (Original) set_result_flags(c, c->r[A0] = value);
         return value;
     };
-    if (!observe(rd_word(c, fighter + P::GETUP_TIME))) { native::hit(idle); return 0; }
-    if (observe(rd_word(c, fighter + P::PLYR_DIZZY))) { native::hit(dizzy); return 0; }
+    if (!observe(fighter_word(c, fighter, FighterWord::getup_time))) { native::hit(idle); return 0; }
+    if (observe(fighter_word(c, fighter, FighterWord::dizzy))) { native::hit(dizzy); return 0; }
     const auto address = fighter + P::METER_PROC;
     const auto meter = observe(Original ? gsp_ld(c, address, 1) : rd_long(c, address));
     if (!meter) native::hit(absent);
@@ -77,8 +78,8 @@ bool set_strike_recovery(gsp_t *c, StrikeActors actors)
         return true;
     }
 
-    const auto attack = rd_word(c, actors.attacker + P::ATTACK_MODE);
-    const auto wrestler = rd_word(c, actors.victim + P::WRESTLERNUM);
+    const auto attack = fighter_word(c, actors.attacker, FighterWord::attack_mode);
+    const auto wrestler = fighter_word(c, actors.victim, FighterWord::character);
     if (attack > P::AMODE_GUTPUSH || wrestler >= 10) {
         gsp_unimplemented(c, c->pc, "invalid strike recovery rule");
         return false;

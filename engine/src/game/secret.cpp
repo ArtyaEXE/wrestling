@@ -8,6 +8,7 @@
 // the table's time limit - its move (`jump a0`: its RETS returns from check_secret_moves).
 //
 // The registers are the original's: it works in a7-a11 (a8-a11 are the wrestler process's locals).
+#include "game/fighter_motion.h"
 #include <string>
 
 #include "game/game.h"
@@ -42,7 +43,7 @@ uint32_t load(gsp_t *c, uint32_t addr, int field = 0)
 bool tables(gsp_t *c)
 {
     uint32_t *r = c->r;
-    r[A10] = gsp_add(c, gsp_sll(c, load(c, r[A13] + P::PLYRNUM), 9), A.wrest_joystat, 0);
+    r[A10] = gsp_add(c, gsp_sll(c, observe_fighter_word(c, r[A13], FighterWord::roster_slot), 9), A.wrest_joystat, 0);
     r[A0] = load(c, r[A10] + 0x10);  // when his switches last changed
     r[A1] = load(c, A.round_tickcount);
     if (gsp_sub(c, r[A1], r[A0], 0), !c->z) return true;
@@ -102,10 +103,10 @@ bool check_secret_moves(gsp_t *c)
     uint32_t *r = c->r;
     hit(p_tick);
     if ((r[A14] = load(c, r[A13] + P::IMMOBILIZE_TIME)) != 0) return true;
-    r[A14] = load(c, r[A13] + P::PLYRMODE);
+    r[A14] = observe_fighter_word(c, r[A13], FighterWord::mode);
     if (gsp_sub(c, r[A14], P::MODE_DIZZY, 0), c->z) return true;
     if (gsp_sub(c, r[A14], P::MODE_WAITANIM, 0), c->z) return true;
-    if ((r[A14] = load(c, r[A13] + P::GETUP_TIME)) != 0) return true;
+    if ((r[A14] = observe_fighter_word(c, r[A13], FighterWord::getup_time)) != 0) return true;
     r[A0] = load(c, r[A11], 1);
     r[A11] += 32;
     {

@@ -1,4 +1,5 @@
 // SPECIAL.ASM: hit reactions scatter fragments with their own motion, animation and shadows.
+#include "game/fighter_motion.h"
 #include "game/sound_effects.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -34,7 +35,7 @@ bool emit_fragment(gsp_t *c)
     const auto parent = c->r[A13], wrestler = c->r[A11];
     gsp_push(c, c->r[A0]);
     auto index = 32 * particle_random(c, 7);
-    const auto character = rd_word(c, wrestler + W::WRESTLERNUM);
+    const auto character = fighter_word(c, wrestler, FighterWord::character);
     c->r[A14] = character;
     if (character == 2) {
         c->r[A1] = rd_long(c, wrestler + W::ANIBASE);
@@ -96,7 +97,7 @@ int start_debris(gsp_t *c)
         native::hit(crowded);
         return die(c, debris.end);
     }
-    const auto character = rd_word(c, c->r[A11] + W::WRESTLERNUM);
+    const auto character = fighter_word(c, c->r[A11], FighterWord::character);
     c->r[A10] = rd_long(c, debris.sound_table + 32 * character);
     c->r[A0] = observed(c, rd_word(c, c->r[A10]));
     c->r[A10] += 16;
@@ -180,7 +181,7 @@ int start_fragment(gsp_t *c)
     const auto proc = c->r[A13], owner = c->r[A11], row = c->r[A10], offsets = c->r[A8];
     if (!reserve_debris_slot(c)) return finish_fragment(c);
     wr_long(c, proc + P::SP_WRESPROC, owner);
-    wr_word(c, proc + P::SP_PLYR_SIDE, rd_word(c, owner + W::PLYR_SIDE));
+    wr_word(c, proc + P::SP_PLYR_SIDE, fighter_word(c, owner, FighterWord::team));
     const bool flip = (rd_word(c, owner + W::OBJ_CONTROL) & eq::display::M_FLIPH) != 0;
     struct Axis { uint32_t range, offset, position, target; };
     for (const auto axis : {Axis{db::rx, 0, W::OBJ_XPOSINT, P::SP_OBJ_XPOS},
@@ -191,8 +192,8 @@ int start_fragment(gsp_t *c)
         if (axis.target == P::SP_OBJ_XPOS && flip) c->r[A1] = 0u - c->r[A1];
         wr_long(c, proc + axis.target, (rd_word(c, owner + axis.position) + c->r[A1]) << 16);
     }
-    wr_word(c, proc + P::SP_INRING, rd_word(c, owner + W::INRING));
-    wr_long(c, proc + P::SP_GROUND_Y, rd_word(c, owner + W::GROUND_Y) << 16);
+    wr_word(c, proc + P::SP_INRING, fighter_word(c, owner, FighterWord::ring_level));
+    wr_long(c, proc + P::SP_GROUND_Y, fighter_word(c, owner, FighterWord::ground_height) << 16);
     wr_long(c, proc + P::SP_SHADOW_OBJ, 0);
     wr_long(c, proc + P::SP_GRAVITY, rd_long(c, row + db::gravity));
     if (!call_cpp<create_particle_object>(c) || !call_cpp<create_particle_shadow>(c)) return 1;

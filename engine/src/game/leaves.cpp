@@ -84,12 +84,12 @@ void start_cur(gsp_t *c) { switch_bits(c, inputs.switches_cur, A.start_offs, 1);
 void wres_val(gsp_t *c, void (*human)(gsp_t *), uint32_t drone_field)
 {
     uint32_t *r = c->r;
-    if ((r[A14] = load(c, r[A0] + P::PLYR_TYPE)) != 0) {
+    if ((r[A14] = observe_fighter_word(c, r[A0], FighterWord::control_type)) != 0) {
         hit(p_wres_drone);
         r[A0] = load(c, r[A0] + drone_field);
         return;
     }
-    r[A0] = load(c, r[A0] + P::PLYRNUM);
+    r[A0] = observe_fighter_word(c, r[A0], FighterWord::roster_slot);
     const Frame f(c);  // callr
     human(c);
 }
@@ -154,17 +154,17 @@ void bind_process_ptrs(const Symbols &s) { process_table = s("process_ptrs"); }
 bool has_teammate(gsp_t *c, uint32_t wrestler, Teammates which)
 {
     c->r[A0] = wrestler;
-    c->r[A1] = rd_word(c, wrestler + P::PLYR_SIDE);
+    c->r[A1] = fighter_word(c, wrestler, FighterWord::team);
     for (unsigned i = 0; i < G::NUM_WRES; ++i) {
         const auto candidate = observe_wrestler_at_slot(c, process_table + i * c->fs[1]);
         if (!candidate) continue;
         gsp_sub(c, wrestler, candidate, 0);
         if (c->z) continue;
-        c->r[A14] = rd_word(c, candidate + P::PLYR_SIDE);
+        c->r[A14] = fighter_word(c, candidate, FighterWord::team);
         gsp_sub(c, c->r[A1], c->r[A14], 0);
         if (!c->z) continue;
         if (which == Teammates::living) {
-            c->r[A14] = rd_word(c, candidate + P::PLYRMODE);
+            c->r[A14] = fighter_word(c, candidate, FighterWord::mode);
             gsp_sub(c, c->r[A14], P::MODE_DEAD, 0);
             if (c->z) {
                 hit(skipped_dead);
@@ -189,8 +189,8 @@ bool choose_leap(gsp_t *c)
     r[A14] = rd_long(c, wrestler + P::OBJ_XVEL);
     r[A0] = rd_long(c, wrestler + P::OBJ_ZVEL) | r[A14];
     if (r[A0]) {
-        r[A1] = rd_word(c, wrestler + P::MOVE_DIR);
-        const auto facing = rd_word(c, wrestler + P::NEW_FACING_DIR);
+        r[A1] = fighter_word(c, wrestler, FighterWord::move_direction);
+        const auto facing = fighter_word(c, wrestler, FighterWord::next_facing);
         r[A0] = rd_long(c, gsp_add(c, facing * 32, A.mv_tbl, 0));
         set_result_flags(c, r[A0]);
         c->z = !((r[A1] >> (r[A0] & 31)) & 1);
@@ -263,9 +263,9 @@ void bind_input_direction(const Symbols &s) { A.mv_tbl = s("mv_tbl"); }
 void update_joy_dtime(gsp_t *c)
 {
     const auto w = c->r[A13];
-    const auto button_index = rd_word(c, w + P::PLYRNUM) * 16;
+    const auto button_index = fighter_word(c, w, FighterWord::roster_slot) * 16;
     update_durations(c, rd_word(c, w + P::BUT_VAL_CUR), durations.punch + button_index, 5);
-    const auto stick_index = rd_word(c, w + P::PLYRNUM) * 16;
+    const auto stick_index = fighter_word(c, w, FighterWord::roster_slot) * 16;
     update_durations(c, rd_word(c, w + P::STICK_VAL_CUR), durations.up + stick_index, 4);
 }
 
@@ -394,7 +394,7 @@ void update_ground(gsp_t *c, uint32_t fighter)
         if constexpr (Legacy) gsp_st(c, fighter + field, 0, value);
         else wr_word(c, fighter + field, value);
     };
-    const auto outside = publish(A0, load(c, fighter + P::INRING));
+    const auto outside = publish(A0, observe_fighter_word(c, fighter, FighterWord::ring_level));
     const auto z = load(c, fighter + P::OBJ_ZPOSINT);
     const uint32_t priority = outside ? (static_cast<int32_t>(z) > 0x5BD ? 117 : 103) : 112;
     if constexpr (Legacy) {
@@ -436,7 +436,7 @@ void update_wrestler_ground(gsp_t *c, uint32_t fighter) { update_ground<false>(c
 void set_wrestler_xflip(gsp_t *c)
 {
     uint32_t *r = c->r;
-    const bool right = ((r[A14] = load(c, r[A0] + P::FACING_DIR)) >> G::PLAYER_RIGHT_BIT) & 1;
+    const bool right = ((r[A14] = observe_fighter_word(c, r[A0], FighterWord::facing)) >> G::PLAYER_RIGHT_BIT) & 1;
     r[A14] = load(c, r[A0] + P::OBJ_CONTROL);
     if (!right) {
         hit(p_xf_left);
@@ -455,7 +455,7 @@ void is_a14_behind(gsp_t *c)
     const uint32_t a1 = load(c, r[A14] + P::OBJ_XPOSINT);
     r[A14] = gsp_sub(c, load(c, r[A13] + P::OBJ_XPOSINT), a1, 0);
     const int bit = c->n ? G::MOVE_RIGHT_BIT : G::MOVE_LEFT_BIT;  // he is on my right / my left
-    r[A14] = load(c, r[A13] + P::FACING_DIR);
+    r[A14] = observe_fighter_word(c, r[A13], FighterWord::facing);
     c->z = !((r[A14] >> bit) & 1);
     c->c = c->z;
     if (c->c) hit(p_behind);
@@ -465,8 +465,8 @@ void is_a14_behind(gsp_t *c)
 bool moving_away_from_opponent(gsp_t *c, uint32_t fighter)
 {
     uint32_t *r = c->r;
-    r[A1] = load(c, fighter + P::MOVE_DIR);
-    r[A0] = load(c, gsp_add(c, gsp_sll(c, load(c, fighter + P::NEW_FACING_DIR), 5), A.mv_tbl, 0), 1);
+    r[A1] = observe_fighter_word(c, fighter, FighterWord::move_direction);
+    r[A0] = load(c, gsp_add(c, gsp_sll(c, observe_fighter_word(c, fighter, FighterWord::next_facing), 5), A.mv_tbl, 0), 1);
     c->z = !((r[A1] >> (r[A0] & 31)) & 1);
     c->c = !c->z;
     if (c->c) hit(p_ck_ignore);
@@ -576,7 +576,7 @@ void hold_at(gsp_t *c, uint32_t h, uint32_t b)
     gsp_st(c, b + P::OBJ_YPOS, 1, r[A0] = follow(P::OBJ_YPOS, GrappleOffset::y));
     r[A0] = load(c, h + P::OBJ_XPOS, 1);
     r[A1] = gsp_sll(c, observed_grapple_offset(c, h, GrappleOffset::x), 16);
-    c->z = !(((r[A2] = load(c, h + P::FACING_DIR)) >> G::MOVE_RIGHT_BIT) & 1);
+    c->z = !(((r[A2] = observe_fighter_word(c, h, FighterWord::facing)) >> G::MOVE_RIGHT_BIT) & 1);
     if (c->z) {
         hit(p_att_left);
         r[A1] = gsp_sub(c, 0, r[A1], 0);
@@ -606,7 +606,7 @@ void update_held_wrestler(gsp_t *c, uint32_t holder)
         return;
     hit(p_master);
     r[A0] = load(c, r[A10] + P::OBJ_YPOS, 1);
-    r[A14] = gsp_sll(c, load(c, r[A10] + P::GROUND_Y), 16);
+    r[A14] = gsp_sll(c, observe_fighter_word(c, r[A10], FighterWord::ground_height), 16);
     gsp_sub(c, r[A0], r[A14], 0);
     if (!(!(c->n ^ c->v) && !c->z) && !(((r[A14] = load(c, r[A10] + P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1)) {
         r[A0] = load(c, r[A10] + P::OBJ_YPOS, 1);

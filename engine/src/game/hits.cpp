@@ -292,15 +292,15 @@ void mark_attack_contact(gsp_t *c, StrikeActors actors)
     }
     const bool blocked = v(P::PLYRMODE) == P::MODE_BLOCK;
     if (blocked) hit(p_blocker);
-    wr_word(c, atk + P::HITBLOCKER, blocked);
+    set_fighter_word(c, atk, FighterWord::hit_blocker, blocked);
 
     const auto ax = a(P::OBJ_XPOSINT), vx = v(P::OBJ_XPOSINT);
     const auto az = fighter_position(c, atk).z, vz = fighter_position(c, vic).z;
     const auto horizontal = s32(ax) <= s32(vx) ? G::MOVE_LEFT : G::MOVE_RIGHT;
     const auto vertical = s32(az) <= s32(vz) ? G::MOVE_UP : G::MOVE_DOWN;
     const auto side = horizontal | vertical;
-    wr_word(c, vic + P::PLYR_HIT_SIDE, side);
-    wr_word(c, atk + P::PLYR_HIT_SIDE, side);
+    set_fighter_word(c, vic, FighterWord::hit_side, side);
+    set_fighter_word(c, atk, FighterWord::hit_side, side);
     wr_word(c, atk + P::ANIMODE, r[A0] = mode | N::MODE_STATUS);
     r[A1] = az;
     r[A2] = vz;
@@ -389,10 +389,10 @@ bool running_strike_reaches(gsp_t *c, StrikeActors actors)
     const auto delta = gsp_ld(c, actors.attacker + P::OBJ_ZPOS, 1) - gsp_ld(c, actors.victim + P::OBJ_ZPOS, 1);
     const auto distance = (static_cast<int32_t>(delta) < 0 ? 0u - delta : delta) >> 16;
     r[A1] = distance;
-    r[A0] = rd_word(c, actors.attacker + P::WRESTLERNUM);
+    r[A0] = fighter_word(c, actors.attacker, FighterWord::character);
     const bool yoko = !gsp_sub(c, r[A0], eq::sound_h::W_YOKO, 0);
     if (yoko) {
-        r[A0] = rd_word(c, actors.attacker + P::GETUP_TIME);
+        r[A0] = fighter_word(c, actors.attacker, FighterWord::getup_time);
         set_result_flags(c, r[A0]);
         if (r[A0]) {
             native::hit(yoko_down);

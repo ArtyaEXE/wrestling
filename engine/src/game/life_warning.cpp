@@ -32,9 +32,9 @@ int check_wrestlers(gsp_t *c)
     r[A0] = load_wrestler_at_slot(c, warning.roster + r[A10] * 32);
     const auto closest = fighter_target(c, r[A0], TargetField::slot);
     const auto opponent = load_wrestler_at_slot(c, warning.roster + closest * 32);
-    r[A14] = rd_word(c, opponent + P::PLYRMODE);
+    r[A14] = fighter_word(c, opponent, FighterWord::mode);
     if (gsp_sub(c, r[A14], P::MODE_DEAD, 0)) {
-        r[A0] = rd_word(c, r[A0] + P::PLYRMODE);
+        r[A0] = fighter_word(c, r[A0], FighterWord::mode);
         if (gsp_sub(c, r[A0], P::MODE_DEAD, 0)) return sleep(c, warning.sleep, 7, warning.red_wake);
     }
     native::hit(end_early);
@@ -58,7 +58,7 @@ bool drone_has_teammate(gsp_t *c)
     if (c->z || (c->n ^ c->v)) return false;
     r[A1] = r[A10];
     { Frame frame(c); get_process_ptr(c); }
-    r[A4] = rd_word(c, r[A0] + P::PLYR_SIDE);
+    r[A4] = fighter_word(c, r[A0], FighterWord::team);
     r[A1] = warning.roster + 2*32;
     for (r[A2] = eq::game::NUM_WRES-2; r[A2]; --r[A2]) {
         r[A3] = load_wrestler_at_slot(c, r[A1]);
@@ -66,7 +66,7 @@ bool drone_has_teammate(gsp_t *c)
         r[A1] += c->fs[1];
         if (!r[A3]) return false;
         if (!gsp_sub(c, r[A3], r[A0], 0)) continue;
-        r[A14] = rd_word(c, r[A3] + P::PLYR_SIDE);
+        r[A14] = fighter_word(c, r[A3], FighterWord::team);
         if (!gsp_sub(c, r[A14], r[A4], 0)) return true;
     }
     return false;
@@ -101,7 +101,7 @@ int start_warning(gsp_t *c)
     if (!call_sound_word(c, music)) return 1;
     r[A2] = warning.picture;
     const auto wrestler = gsp_ld(c, r[A13] + eq::mproc::PDATA, 1);
-    r[A0] = rd_word(c, wrestler + P::PLYR_SIDE) ? 0xe4u << 16 : 0x85u << 16;
+    r[A0] = fighter_word(c, wrestler, FighterWord::team) ? 0xe4u << 16 : 0x85u << 16;
     r[A1] = 0x18u << 16;
     r[A3] = kLifebarNameZ;
     r[A4] = eq::sys::DMAWNZ | eq::display::M_3D | eq::display::M_SCRNREL;

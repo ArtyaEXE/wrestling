@@ -1,6 +1,7 @@
 // FINISEQ.ASM: the Undertaker's coffin finish - the mat opening over the hole, the coffin rising, opening,
 // hovering, closing on the beaten wrestler and sinking, the puffs of smoke, the tombstone; and the animation code
 // that drives the beaten wrestler (raised, pushed in, made to disappear) and the state flags between them.
+#include "game/fighter_motion.h"
 #include "game/integer_math.h"
 #include "game/coffin_finish.h"
 #include "game/sound_port.h"
@@ -421,9 +422,9 @@ void face(gsp_t *c)
 {
     auto &r = c->r;
     constexpr uint32_t ld_ = eq::game::MOVE_LEFT | eq::game::MOVE_DOWN, ru = eq::game::MOVE_RIGHT | eq::game::MOVE_UP;
-    r[A14] = rd_word(c, r[A13] + P::FACING_DIR);
+    r[A14] = fighter_word(c, r[A13], FighterWord::facing);
     r[A14] = Left ? (r[A14] | ld_) & ~ru : (r[A14] & ~ld_) | ru;
-    wr_word(c, r[A13] + P::FACING_DIR, r[A14]);
+    set_fighter_word(c, r[A13], FighterWord::facing, r[A14]);
     r[A14] = rd_word(c, r[A13] + P::OBJ_CONTROL);
     r[A14] = Left ? r[A14] | D::M_FLIPH : r[A14] & ~D::M_FLIPH;
     wr_word(c, r[A13] + P::OBJ_CONTROL, r[A14]);
@@ -454,7 +455,7 @@ template <bool Dizzy>
 bool wrestler_animation(gsp_t *c)
 {
     auto &r = c->r;
-    r[A0] = ld(c, (rd_word(c, r[A13] + P::WRESTLERNUM) << 5) + (Dizzy ? a.dizzy_table : a.stand_table));
+    r[A0] = ld(c, (fighter_word(c, r[A13], FighterWord::character) << 5) + (Dizzy ? a.dizzy_table : a.stand_table));
     return call_cpp<change_anim1a>(c);
 }
 

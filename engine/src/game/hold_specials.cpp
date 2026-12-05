@@ -1,3 +1,4 @@
+#include "game/fighter_motion.h"
 #include "game/hold_specials.h"
 #include "game/announcer_queue.h"
 #include "game/move_sequence.h"
@@ -25,7 +26,7 @@ native::Probe waiting("hold special: waiting for hold"), lost("hold special: los
 int gate(gsp_t *c, const Special &move, uint32_t fighter)
 {
     const MoveInputCheck check(c);
-    const auto mode = rd_word(c, fighter + P::PLYRMODE);
+    const auto mode = fighter_word(c, fighter, FighterWord::mode);
     if (!check.equal(mode, P::MODE_HEADHOLD) && !check.equal(mode, P::MODE_HEADHELD)) {
         native::hit(waiting);
         return move.sequence.restart(c);
@@ -35,7 +36,7 @@ int gate(gsp_t *c, const Special &move, uint32_t fighter)
 int finish(gsp_t *c, const Special &move, uint32_t fighter)
 {
     const MoveInputCheck check(c);
-    if (move.must_still_hold && !check.equal(rd_word(c, fighter + P::PLYRMODE), P::MODE_HEADHOLD)) {
+    if (move.must_still_hold && !check.equal(fighter_word(c, fighter, FighterWord::mode), P::MODE_HEADHOLD)) {
         native::hit(lost);
         return move.sequence.restart(c);
     }

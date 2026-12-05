@@ -38,11 +38,38 @@ using ContactBounds = BoxBounds<uint32_t>;
 enum class TargetField : unsigned { distance, x, y, z, slot };
 enum class GrappleOffset : unsigned { x, y, z, image_x, image_y, image_z };
 
+enum class FighterWord : unsigned {
+    roll_position, getup_time, allowed_directions, temporary_directions, x_bound, z_bound,
+    move_direction, facing, next_facing, hit_blocker, hit_side, ring_level, ground_height,
+    roster_slot, character, control_type, team, mode, attack_mode, attack_type, attack_time,
+    dizzy, dizzy_count, count
+};
+
+// Some 32-bit values start on a 16-bit boundary in the historical image.
+struct FighterLong {
+    uint16_t low, high;
+    uint32_t read() const { return low | (uint32_t(high) << 16); }
+    void write(uint32_t value)
+    {
+        low = static_cast<uint16_t>(value);
+        high = static_cast<uint16_t>(value >> 16);
+    }
+};
+
 struct FighterLinks {
     std::array<uint16_t, 5> nearest;
     std::array<uint16_t, 3> offset;
-    uint32_t partner;
+    FighterLong partner;
     std::array<uint16_t, 3> image_offset;
+};
+
+struct FighterActivity {
+    FighterLong continuation;
+    uint16_t roll_position, getup_time, allowed_directions, temporary_directions, x_bound, z_bound;
+    uint16_t move_direction, facing, next_facing;
+    FighterLong last_attacker, hit_target, pinning_wrestler;
+    uint16_t hit_blocker, hit_side, ring_level, ground_height, roster_slot, character, control_type, team, mode;
+    uint16_t attack_mode, attack_type, attack_time, dizzy, dizzy_count;
 };
 
 // Motion and collision data in a special process slot. This prefix has the
@@ -58,8 +85,8 @@ struct FighterMotion {
     SplitFixedPoint gravity;
     uint16_t friction;
     FighterLinks links;
-    // The last image offset ends two bytes before this structure's alignment padding.
-    static constexpr size_t image_bytes = 0x330 / 8;
+    FighterActivity activity;
+    static constexpr size_t image_bytes = 0x520 / 8;
 };
 
 struct CameraPositions {
@@ -88,6 +115,9 @@ void set_grapple_partner(gsp *cpu, uint32_t fighter, uint32_t partner);
 uint32_t fighter_grapple_offset(gsp *cpu, uint32_t fighter, GrappleOffset offset);
 void set_fighter_grapple_offset(gsp *cpu, uint32_t fighter, GrappleOffset offset, uint32_t word);
 void set_grapple_xy(gsp *cpu, uint32_t fighter, bool image, uint32_t words);
+uint32_t fighter_word(gsp *cpu, uint32_t fighter, FighterWord word);
+uint32_t observe_fighter_word(gsp *cpu, uint32_t fighter, FighterWord word);
+void set_fighter_word(gsp *cpu, uint32_t fighter, FighterWord word, uint32_t value);
 
 FixedPosition camera_position(gsp *cpu, FixedPosition table, uint32_t slot);
 void store_camera_position(gsp *cpu, FixedPosition table, uint32_t slot, FixedPosition position);

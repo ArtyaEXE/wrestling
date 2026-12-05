@@ -1,3 +1,4 @@
+#include "game/fighter_motion.h"
 #include "game/headhold_moves.h"
 #include "game/announcer_queue.h"
 #include "game/lifebar.h"
@@ -131,7 +132,7 @@ int arm(gsp_t *c, const Hold &move, uint32_t fighter)
         native::hit(getup);
         return await_mode(c, move);
     }
-    const auto mode = rd_word(c, fighter + P::PLYRMODE);
+    const auto mode = fighter_word(c, fighter, FighterWord::mode);
     if (!check.equal(mode, P::MODE_HEADHOLD) && !check.equal(mode, P::MODE_HEADHELD)) {
         native::hit(no_hold);
         return await_mode(c, move);
@@ -149,7 +150,7 @@ bool sound(gsp_t *c, const Hold &move)
 int finish(gsp_t *c, const Hold &move, uint32_t fighter)
 {
     const MoveInputCheck check(c);
-    const auto mode = rd_word(c, fighter + P::PLYRMODE);
+    const auto mode = fighter_word(c, fighter, FighterWord::mode);
     check.publish(A0, mode);
     const bool held = !check.equal(mode, P::MODE_HEADHOLD);
     if (held) {

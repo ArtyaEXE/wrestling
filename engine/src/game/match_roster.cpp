@@ -1,4 +1,5 @@
 // WRESTLE2.ASM: assemble the match roster and replace eliminated wrestlers.
+#include "game/fighter_motion.h"
 #include "game/match_roster.h"
 #include "game/lifebar.h"
 #include "game/announcer_queue.h"
@@ -138,12 +139,12 @@ int start_counter(gsp_t *c)
 bool choose_wrestler_palette(gsp_t *c)
 {
     auto &r = c->r;
-    const auto character = rd_word(c, r[A13] + P::WRESTLERNUM);
+    const auto character = fighter_word(c, r[A13], FighterWord::character);
     if (rd_word(c, roster.status) == 3) {
         if (rd_word(c, roster.buddy)) {
             // The buddy table has no palette in the spare slot. Use Doink for that slot.
             const auto index = character == 7 ? 6 : character;
-            const auto side = rd_word(c, r[A13] + P::PLYR_SIDE);
+            const auto side = fighter_word(c, r[A13], FighterWord::team);
             r[A0] = gsp_add(c, index * 64 + side * 32, roster.team_palettes, 0);
             r[B0] = r[A14] = rd_long(c, r[A0]);
             set_result_flags(c, r[B0]);
@@ -155,16 +156,16 @@ bool choose_wrestler_palette(gsp_t *c)
             r[A3] = wrestler_at_slot(c, r[A0]);
             r[A0] += 32;
             if (!r[A3]) break;
-            r[A4] = rd_word(c, r[A3] + P::PLYRNUM);
-            if (r[A4] == 0) r[A2] = rd_word(c, r[A3] + P::WRESTLERNUM);
-            if (r[A4] == 1) r[A14] = rd_word(c, r[A3] + P::WRESTLERNUM);
+            r[A4] = fighter_word(c, r[A3], FighterWord::roster_slot);
+            if (r[A4] == 0) r[A2] = fighter_word(c, r[A3], FighterWord::character);
+            if (r[A4] == 1) r[A14] = fighter_word(c, r[A3], FighterWord::character);
         }
         if (static_cast<int32_t>(r[A14]) >= 0 && r[A14] == r[A2]) {
             const auto preference = rd_word(c, roster.prefs);
             wr_word(c, roster.prefs + 16, preference == 7 ? 2 : preference);
         }
     }
-    const auto slot = rd_word(c, r[A13] + P::PLYRNUM);
+    const auto slot = fighter_word(c, r[A13], FighterWord::roster_slot);
     r[A4] = slot < 2 ? rd_word(c, roster.prefs + slot * 16) : 0;
     r[A0] = roster.players;
     r[A1] = character;
@@ -173,7 +174,7 @@ bool choose_wrestler_palette(gsp_t *c)
     for (; r[A2]; --r[A2]) {
         r[A3] = wrestler_at_slot(c, r[A0]);
         r[A0] += 32;
-        if (r[A3] && rd_word(c, r[A3] + P::WRESTLERNUM) == character) ++r[A4];
+        if (r[A3] && fighter_word(c, r[A3], FighterWord::character) == character) ++r[A4];
     }
     r[A1] *= 256;
     r[A4] = gsp_add(c, r[A1] + (r[A4] & 7) * 32, roster.palettes, 0);
@@ -185,7 +186,7 @@ bool choose_wrestler_palette(gsp_t *c)
 bool init_special_moves(gsp_t *c)
 {
     auto &r = c->r;
-    const auto character = rd_word(c, r[A13] + P::WRESTLERNUM);
+    const auto character = fighter_word(c, r[A13], FighterWord::character);
     r[A2] = rd_long(c, gsp_add(c, character << 5, roster.moves, 0));
     set_result_flags(c, r[A2]);
     if (!r[A2]) return true;
@@ -224,7 +225,7 @@ bool replace_wrestler(gsp_t *c)
 {
     auto &r = c->r;
     const auto p = r[A13];
-    wr_word(c, p + P::WRESTLERNUM, rd_word(c, p + P::NEW_WRESTLERNUM));
+    set_fighter_word(c, p, FighterWord::character, rd_word(c, p + P::NEW_WRESTLERNUM));
     if (!call_cpp<init_special_moves>(c) || !call_cpp<choose_wrestler_palette>(c)) return false;
     set_result_flags(c, r[B0]);
     const auto color = load_palette_color(c, r[B0]);
@@ -236,8 +237,8 @@ bool replace_wrestler(gsp_t *c)
         r[A1] += 32;
         wr_word(c, r[A8] + D::OPAL, color);
     }
-    wr_word(c, p + P::PLYRMODE, r[A14] = P::MODE_NORMAL);
-    r[A9] = gsp_add(c, rd_word(c, p + P::WRESTLERNUM) * 64, roster.animations, 0);
+    set_fighter_word(c, p, FighterWord::mode, r[A14] = P::MODE_NORMAL);
+    r[A9] = gsp_add(c, fighter_word(c, p, FighterWord::character) * 64, roster.animations, 0);
     r[A0] = rd_long(c, r[A9]);
     r[A9] += 32;
     set_result_flags(c, r[A0]);
@@ -266,8 +267,8 @@ bool replace_wrestler(gsp_t *c)
     wr_word(c, p + P::OBJ_ZPOSINT, rd_word(c, r[A0] + 16));
     const auto y = rd_word(c, r[A0] + 32);
     wr_word(c, p + P::OBJ_YPOSINT, y);
-    wr_word(c, p + P::GROUND_Y, y);
-    wr_word(c, p + P::INRING, rd_word(c, r[A0] + 48));
+    set_fighter_word(c, p, FighterWord::ground_height, y);
+    set_fighter_word(c, p, FighterWord::ring_level, rd_word(c, r[A0] + 48));
     r[A14] = 0;
     c->z = 1;
     for (auto velocity : {P::OBJ_XVEL, P::OBJ_YVEL, P::OBJ_ZVEL}) wr_long(c, p + velocity, 0);

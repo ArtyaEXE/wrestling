@@ -110,7 +110,7 @@ void check_dead_mode(gsp_t *c, uint32_t fighter)
     if (!player_health(c, gsp_rd(c, fighter + P::PLYRNUM, 16))) {
         hit(dead);
         set_animation_status(c, fighter, true);
-        wr_word(c, fighter + P::PLYRMODE, P::MODE_DEAD);
+        set_fighter_word(c, fighter, FighterWord::mode, P::MODE_DEAD);
         return;
     }
     set_animation_status(c, fighter, gsp_rd(c, fighter + P::PLYRMODE, 16) == P::MODE_DEAD);

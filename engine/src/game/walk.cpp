@@ -57,12 +57,12 @@ uint32_t direction_index(uint32_t direction)
 
 uint32_t fighter_table(gsp_t *c, uint32_t fighter, uint32_t table)
 {
-    return rd_long(c, table + 32 * rd_word(c, fighter + P::WRESTLERNUM));
+    return rd_long(c, table + 32 * fighter_word(c, fighter, FighterWord::character));
 }
 
 uint32_t paired_animation(gsp_t *c, uint32_t fighter, uint32_t table, uint32_t next_facing)
 {
-    const auto from = direction_index(rd_word(c, fighter + P::FACING_DIR)) / 2;
+    const auto from = direction_index(fighter_word(c, fighter, FighterWord::facing)) / 2;
     const auto to = direction_index(next_facing) / 2;
     return rd_long(c, fighter_table(c, fighter, table) + 32 * (4 * from + to));
 }
@@ -70,7 +70,7 @@ uint32_t paired_animation(gsp_t *c, uint32_t fighter, uint32_t table, uint32_t n
 uint32_t opponent_pose(gsp_t *c, uint32_t fighter)
 {
     const auto closest = wrestler_process_at(c, fighter_target(c, fighter, TargetField::slot));
-    return rd_word(c, closest + P::PLYRMODE);
+    return fighter_word(c, closest, FighterWord::mode);
 }
 
 uint32_t scale_velocity(uint32_t value, uint32_t factor)
@@ -100,11 +100,11 @@ bool animate_walk(gsp_t *c, uint32_t fighter, WalkDirections &directions)
     if (rd_word(c, fighter + P::ANIMODE2) & N::MODE_UNINT) {
         hit(p_unint);
     } else {
-        const auto torso = paired_animation(c, fighter, A.torso_anims, rd_word(c, fighter + P::NEW_FACING_DIR));
+        const auto torso = paired_animation(c, fighter, A.torso_anims, fighter_word(c, fighter, FighterWord::next_facing));
         if (!animate_walk_track(c, fighter, torso, WalkTrack::torso, directions, track_caller_slots)) return false;
     }
-    const auto from = direction_index(rd_word(c, fighter + P::MOVE_DIR));
-    const auto to = direction_index(rd_word(c, fighter + P::FACING_DIR));
+    const auto from = direction_index(fighter_word(c, fighter, FighterWord::move_direction));
+    const auto to = direction_index(fighter_word(c, fighter, FighterWord::facing));
     const auto legs = rd_long(c, fighter_table(c, fighter, A.leg_anims) + 32 * (8 * from + to));
     return animate_walk_track(c, fighter, legs, WalkTrack::main, directions, track_caller_slots);
 }
@@ -113,14 +113,14 @@ bool animate_walk(gsp_t *c, uint32_t fighter, WalkDirections &directions)
 uint32_t rotate_fighter_toward(gsp_t *c, uint32_t fighter, uint32_t direction)
 {
     const auto script = paired_animation(c, fighter, A.rotate_anims, direction);
-    wr_word(c, fighter + P::NEW_FACING_DIR, direction);
-    wr_word(c, fighter + P::FACING_DIR, direction);
+    set_fighter_word(c, fighter, FighterWord::next_facing, direction);
+    set_fighter_word(c, fighter, FighterWord::facing, direction);
     return script;
 }
 
 void apply_walk_velocity(gsp_t *c, uint32_t fighter, WalkDirections &directions)
 {
-    const auto movement = rd_word(c, fighter + P::MOVE_DIR);
+    const auto movement = fighter_word(c, fighter, FighterWord::move_direction);
     const auto row = fighter_table(c, fighter, A.velocity_tables) + 64 * direction_index(movement);
     auto x = rd_long(c, row);
     auto z = rd_long(c, row + 32);
@@ -129,7 +129,7 @@ void apply_walk_velocity(gsp_t *c, uint32_t fighter, WalkDirections &directions)
         hit(p_sv_gnd);
         x = scale_velocity(x, boosted);
     } else {
-        directions = {movement, rd_word(c, fighter + P::FACING_DIR)};
+        directions = {movement, fighter_word(c, fighter, FighterWord::facing)};
         if (((directions.movement | directions.facing) & horizontal) == horizontal) {
             hit(p_sv_back);
             x = scale_velocity(x, slower);
@@ -146,11 +146,11 @@ void apply_walk_velocity(gsp_t *c, uint32_t fighter, WalkDirections &directions)
 bool apply_walking(gsp_t *c, uint32_t fighter, WalkDirections &directions)
 {
     hit(p_walk);
-    if (rd_word(c, fighter + P::MOVE_DIR) && !(rd_word(c, A.pcnt) & 31)) {
+    if (fighter_word(c, fighter, FighterWord::move_direction) && !(rd_word(c, A.pcnt) & 31)) {
         hit(p_sound);
         if (!play_walk_step(c, directions)) return false;
     }
-    auto movement = rd_word(c, fighter + P::MOVE_DIR);
+    auto movement = fighter_word(c, fighter, FighterWord::move_direction);
     if ((rd_word(c, fighter + P::ANIMODE) | rd_word(c, fighter + P::ANIMODE2)) & N::MODE_INTURN) {
         hit(p_turn);
         if (!movement) {
@@ -160,12 +160,12 @@ bool apply_walking(gsp_t *c, uint32_t fighter, WalkDirections &directions)
         return true;
     }
 
-    wr_word(c, fighter + P::ATTACK_TYPE, 0);
+    set_fighter_word(c, fighter, FighterWord::attack_type, 0);
     if (!walks(movement)) {
         hit(p_stand);
-        wr_word(c, fighter + P::MOVE_DIR, 0);
+        set_fighter_word(c, fighter, FighterWord::move_direction, 0);
         stop_walking(c, fighter);
-        const auto script = rotate_fighter_toward(c, fighter, rd_word(c, fighter + P::NEW_FACING_DIR));
+        const auto script = rotate_fighter_toward(c, fighter, fighter_word(c, fighter, FighterWord::next_facing));
         return animate_walk_track(c, fighter, script, WalkTrack::main, directions, 3);
     }
 
@@ -173,22 +173,22 @@ bool apply_walking(gsp_t *c, uint32_t fighter, WalkDirections &directions)
     if (movement & horizontal) {
         const auto control = rd_word(c, fighter + P::OBJ_CONTROL);
         wr_word(c, fighter + P::OBJ_CONTROL, movement & G::MOVE_LEFT ? control | D::M_FLIPH : control & ~D::M_FLIPH);
-        if ((movement & G::MOVE_DOWN) && (rd_word(c, fighter + P::CAN_MOVE_DIR) & G::MOVE_DOWN)) {
+        if ((movement & G::MOVE_DOWN) && (fighter_word(c, fighter, FighterWord::allowed_directions) & G::MOVE_DOWN)) {
             hit(p_blocked);
             movement &= horizontal;
         }
     }
-    wr_word(c, fighter + P::MOVE_DIR, movement);
+    set_fighter_word(c, fighter, FighterWord::move_direction, movement);
     apply_walk_velocity(c, fighter, directions);
     return animate_walk(c, fighter, directions);
 }
 
 bool apply_rope_bounce(gsp_t *c, uint32_t fighter)
 {
-    if (rd_word(c, fighter + P::INRING)) return true;
-    const auto index = rd_word(c, fighter + P::WRESTLERNUM);
+    if (fighter_word(c, fighter, FighterWord::ring_level)) return true;
+    const auto index = fighter_word(c, fighter, FighterWord::character);
     const auto near = static_cast<int16_t>(gsp_rd(c, A.bounce_xoffsets + 16 * index, 16));
-    const bool right = (rd_word(c, fighter + P::MOVE_DIR) & G::MOVE_RIGHT) != 0;
+    const bool right = (fighter_word(c, fighter, FighterWord::move_direction) & G::MOVE_RIGHT) != 0;
     if (!right) hit(p_bounce_left);
     const auto line = right ? A.vln_right_rope : A.vln_left_rope;
     const auto rope = static_cast<int32_t>(sample_ring_line(c, line, rd_word(c, fighter + P::OBJ_ZPOSINT)).x);
@@ -196,14 +196,14 @@ bool apply_rope_bounce(gsp_t *c, uint32_t fighter)
     if (right ? contact <= rope + near : contact > rope - near) return true;
 
     hit(p_bounce);
-    if (!rd_word(c, fighter + P::GETUP_TIME) && !rd_word(c, fighter + P::RISK)) {
+    if (!fighter_word(c, fighter, FighterWord::getup_time) && !rd_word(c, fighter + P::RISK)) {
         hit(p_bounce_risk);
         wr_word(c, fighter + P::RISK, 60);
     }
     const auto script = rd_long(c, A.bounce_anims + 32 * index);
     if (!start_fighter_animation(c, fighter, script, AnimationStart::restart, nullptr, 2)) return false;
-    if (rd_word(c, fighter + P::PLYRMODE) != P::MODE_DEAD)
-        wr_word(c, fighter + P::PLYRMODE, P::MODE_BOUNCING);
+    if (fighter_word(c, fighter, FighterWord::mode) != P::MODE_DEAD)
+        set_fighter_word(c, fighter, FighterWord::mode, P::MODE_BOUNCING);
     return true;
 }
 

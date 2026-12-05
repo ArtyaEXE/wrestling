@@ -1,4 +1,5 @@
 // TAKER.ASM: the finisher waits for two pins, scrolls to the coffin and starts its shaker.
+#include "game/fighter_motion.h"
 #include "game/coffin_finish.h"
 #include "game/background.h"
 #include "game/mproc.h"
@@ -100,11 +101,11 @@ int begin_finish(gsp_t *c, uint32_t fighter)
         r[A13] = restore_register(c);
     }
     if (gsp_sub(c, r[A0], P::MODE_DEAD, 0)) return restart(c);
-    r[A14] = rd_word(c, fighter + P::PLYR_SIDE);
+    r[A14] = fighter_word(c, fighter, FighterWord::team);
     r[A0] = rd_word(c, a.pins[r[A14] != 0]);
     gsp_sub(c, r[A0], 2, 0);
     if (c->n ^ c->v) { native::hit(pending); return restart(c); }
-    r[A14] = rd_word(c, fighter + P::PLYR_TYPE);
+    r[A14] = fighter_word(c, fighter, FighterWord::control_type);
     set_result_flags(c, r[A14]);
     if (r[A14]) { native::hit(refused); return die(c, a.sucide); }
     r[A14] = rd_word(c, fighter + P::RING_TIME);

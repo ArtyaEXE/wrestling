@@ -29,14 +29,14 @@ struct {
 
 bool wail(gsp_t *c)
 {
-    c->r[A1] = attacks.wail + rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM) * 16;
+    c->r[A1] = attacks.wail + fighter_word(c, c->r[A13], FighterWord::character) * 16;
     return call_cpp<play_sound_effect>(c, {{A0, read_clip(c, ClipTable::wail, attacks.wail, c->r[A1])}});
 }
 
 bool scream(gsp_t *c, uint32_t wrestler_process)
 {
     auto &r = c->r;
-    r[A3] = sounds.scream + rd_word(c, wrestler_process + eq::plyr::WRESTLERNUM) * 64;
+    r[A3] = sounds.scream + fighter_word(c, wrestler_process, FighterWord::character) * 64;
     r[A3] += draw_zero_to(c, 3) * 16;
     r[A0] = read_clip(c, ClipTable::scream, sounds.scream, r[A3]);
     set_result_flags(c, r[A0]);
@@ -47,7 +47,7 @@ bool scream(gsp_t *c, uint32_t wrestler_process)
 bool endless_voice(gsp_t *c, uint32_t process, ClipTable table, uint32_t clips)
 {
     if (!call_cpp<stop_endless_sound>(c)) return false;
-    const auto wrestler = rd_word(c, process + eq::plyr::WRESTLERNUM);
+    const auto wrestler = fighter_word(c, process, FighterWord::character);
     SoundEffectPlayback playback;
     if (!call_sound_effect(c, read_clip(c, table, clips, clips + wrestler * 16), playback)) return false;
     c->r[A14] = gsp_srl(c, (playback.channel << 16) | playback.duration, 16);
@@ -210,7 +210,7 @@ bool play_flame_impact(gsp_t *c) { return hit_effect<true>(c); }
 bool play_block_voice(gsp_t *c)
 {
     if (!roll_chance(c, 50)) return true;
-    c->r[A1] = sounds.blocked + rd_word(c, c->r[A13] + eq::plyr::WRESTLERNUM) * 16;
+    c->r[A1] = sounds.blocked + fighter_word(c, c->r[A13], FighterWord::character) * 16;
     c->r[A0] = read_clip(c, ClipTable::blocked, sounds.blocked, c->r[A1]);
     set_result_flags(c, c->r[A0]);
     return !c->r[A0] || call_cpp<play_sound_effect>(c);

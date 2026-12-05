@@ -54,8 +54,8 @@ int check_opponent(gsp_t *c)
     }
     native::hit(changed);
     r[A7] = wrestler(c, fighter_target(c, r[A6], TargetField::slot));
-    r[A0] = rd_word(c, r[A7] + P::PLYR_SIDE);
-    r[A1] = rd_word(c, r[A7] + P::PLYRNUM);
+    r[A0] = fighter_word(c, r[A7], FighterWord::team);
+    r[A1] = fighter_word(c, r[A7], FighterWord::roster_slot);
     set_result_flags(c, r[A1]);
     if (!call_cpp<rewire_meter>(c)) return 1;
     r[A14] = gsp_ld(c, watch.clock, 1);
@@ -124,7 +124,7 @@ int start_watch(gsp_t *c)
         r[A1] += c->fs[1];
         set_result_flags(c, r[A2]);
         if (!r[A2]) continue;
-        r[A10] = rd_word(c, r[A2] + P::PLYRNUM);
+        r[A10] = fighter_word(c, r[A2], FighterWord::roster_slot);
         r[A11] = fighter_target(c, r[A2], TargetField::slot);
         return check_opponent(c);
     }

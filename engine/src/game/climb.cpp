@@ -45,8 +45,8 @@ RingLineSample sample_side(gsp_t *c, uint32_t fighter, uint32_t line)
 
 void set_living_mode(gsp_t *c, uint32_t fighter, uint32_t mode)
 {
-    if (rd_word(c, fighter + P::PLYRMODE) != P::MODE_DEAD)
-        wr_word(c, fighter + P::PLYRMODE, mode);
+    if (fighter_word(c, fighter, FighterWord::mode) != P::MODE_DEAD)
+        set_fighter_word(c, fighter, FighterWord::mode, mode);
 }
 
 bool start_climb_animation(gsp_t *c, uint32_t fighter, uint32_t script)
@@ -57,7 +57,7 @@ bool start_climb_animation(gsp_t *c, uint32_t fighter, uint32_t script)
 
 uint32_t script_for(gsp_t *c, uint32_t fighter, uint32_t table)
 {
-    return rd_long(c, table + 32 * rd_word(c, fighter + P::WRESTLERNUM));
+    return rd_long(c, table + 32 * fighter_word(c, fighter, FighterWord::character));
 }
 
 bool climb_with_script(gsp_t *c, uint32_t fighter, uint32_t script, bool side)
@@ -95,12 +95,12 @@ bool hold_direction(gsp_t *c, uint32_t fighter)
 
 uint32_t slot_after_outside_opponent(gsp_t *c, uint32_t fighter)
 {
-    const auto team = rd_word(c, fighter + P::PLYR_SIDE);
+    const auto team = fighter_word(c, fighter, FighterWord::team);
     auto row = A.process_ptrs;
     for (unsigned index = 0; index < G::NUM_WRES; ++index, row += 32) {
         const auto opponent = wrestler_at_slot(c, row);
-        if (opponent && rd_word(c, opponent + P::PLYR_SIDE) != team &&
-            rd_word(c, opponent + P::PLYRMODE) != P::MODE_DEAD && rd_word(c, opponent + P::INRING)) {
+        if (opponent && fighter_word(c, opponent, FighterWord::team) != team &&
+            fighter_word(c, opponent, FighterWord::mode) != P::MODE_DEAD && fighter_word(c, opponent, FighterWord::ring_level)) {
             hit(outside);
             return row + 32;
         }
@@ -129,7 +129,7 @@ RopeCrossingResult enter_side(gsp_t *c, uint32_t fighter, uint32_t mode)
     const RopeCrossingResult declined{face, true};
     const bool running = mode == P::MODE_RUNNING;
     if (running) {
-        if (rd_word(c, fighter + P::GETUP_TIME)) return declined;
+        if (fighter_word(c, fighter, FighterWord::getup_time)) return declined;
     } else if (!can_interrupt(c, fighter) || mode == P::MODE_HEADHELD || mode == P::MODE_HEADHOLD ||
                mode == P::MODE_INAIR || mode == P::MODE_INAIR2) {
         return declined;
@@ -137,12 +137,12 @@ RopeCrossingResult enter_side(gsp_t *c, uint32_t fighter, uint32_t mode)
     const auto edge = sample_side(c, fighter, left ? entrances.left_edge : entrances.right_edge).x;
     const auto contact = coordinate(c, fighter + (left ? P::OBJ_COLLX2 : P::OBJ_COLLX1));
     if (!within(contact, static_cast<int32_t>(edge), 10) ||
-        !(rd_word(c, fighter + P::MOVE_DIR) & (left ? G::MOVE_RIGHT : G::MOVE_LEFT)))
+        !(fighter_word(c, fighter, FighterWord::move_direction) & (left ? G::MOVE_RIGHT : G::MOVE_LEFT)))
         return declined;
     if (!hold_direction(c, fighter) && !running && !rd_word(c, fighter + P::BUT_VAL_CUR)) return declined;
 
     hit(enter);
-    if (rd_word(c, fighter + P::FACING_DIR) == face) return {face, start_side_entrance(c, fighter)};
+    if (fighter_word(c, fighter, FighterWord::facing) == face) return {face, start_side_entrance(c, fighter)};
     hit(turn_in);
     if (!turn_before_climbing(c, fighter, face, entrances.jump)) return {face, false};
     wr_word(c, fighter + P::CLIMBING_THRU, 1);
@@ -153,7 +153,7 @@ RopeCrossingResult enter_ring(gsp_t *c, uint32_t fighter, ExitRope rope, uint32_
 {
     const RopeCrossingResult declined{blocked, true};
     const bool side = rope == ExitRope::side, top = rope == ExitRope::top;
-    const auto mode = rd_word(c, fighter + P::PLYRMODE);
+    const auto mode = fighter_word(c, fighter, FighterWord::mode);
     if (mode == P::MODE_ATTACHED || mode == P::MODE_DEAD || mode == P::MODE_OPPOVERHEAD ||
         (!side && (mode == P::MODE_RUNNING || mode == P::MODE_INAIR || mode == P::MODE_INAIR2)) ||
         rd_word(c, fighter + P::CLIMBING_THRU)) return declined;
@@ -164,7 +164,7 @@ RopeCrossingResult enter_ring(gsp_t *c, uint32_t fighter, ExitRope rope, uint32_
 
     const auto edge = top ? R::MAT_TOP - 5 : R::MAT_BOT + 5;
     if (!can_interrupt(c, fighter) || rd_long(c, fighter + P::OBJ_ZPOS) != edge << 16 ||
-        !(rd_word(c, fighter + P::MOVE_DIR) & (top ? G::MOVE_DOWN : G::MOVE_UP)))
+        !(fighter_word(c, fighter, FighterWord::move_direction) & (top ? G::MOVE_DOWN : G::MOVE_UP)))
         return declined;
     if (!hold_direction(c, fighter) && !rd_word(c, fighter + P::BUT_VAL_CUR)) return declined;
     hit(enter);
@@ -190,7 +190,7 @@ bool leave_ring(gsp_t *c, uint32_t fighter, ExitRope rope)
         const auto script = script_for(c, fighter, exits.roll);
         return rd_long(c, fighter + P::ANIBASE) == script || climb_with_script(c, fighter, script, false);
     }
-    const auto mode = rd_word(c, fighter + P::PLYRMODE);
+    const auto mode = fighter_word(c, fighter, FighterWord::mode);
     if (mode == P::MODE_ATTACHED || mode == P::MODE_RUNNING || mode == P::MODE_OPPOVERHEAD) return true;
     const auto next_roster_row = slot_after_outside_opponent(c, fighter);
     const bool side = rope == ExitRope::side, top = rope == ExitRope::top;
@@ -207,7 +207,7 @@ bool leave_ring(gsp_t *c, uint32_t fighter, ExitRope rope)
     } else if (!rd_word(c, fighter + P::BUT_VAL_CUR)) {
         return true;
     }
-    if (side && rd_word(c, fighter + P::FACING_DIR) != direction) {
+    if (side && fighter_word(c, fighter, FighterWord::facing) != direction) {
         hit(turned);
         if (!turn_before_climbing(c, fighter, direction, exits.after_turn)) return false;
         wr_word(c, fighter + P::CLIMBING_THRU, 1);
@@ -222,7 +222,7 @@ uint32_t slot_after_corner_occupant(gsp_t *c, bool right)
     for (unsigned index = 0; index < G::NUM_WRES; ++index, row += 32) {
         const auto actor = wrestler_at_slot(c, row);
         if (!actor) continue;
-        const auto mode = rd_word(c, actor + P::PLYRMODE);
+        const auto mode = fighter_word(c, actor, FighterWord::mode);
         if (mode != P::MODE_ONTURNBKL && mode != P::MODE_CLIMBTURNBKL) continue;
         const auto x = coordinate(c, actor + P::OBJ_XPOSINT);
         if (right ? x > int(R::RING_X_CENTER) : x < int(R::RING_X_CENTER)) return row + 32;
@@ -240,15 +240,15 @@ bool start_turnbuckle(gsp_t *c, uint32_t fighter)
 
 bool may_escape_turnbuckle(gsp_t *c, uint32_t fighter)
 {
-    if (rd_word(c, fighter + P::WRESTLERNUM) == eq::sound_h::W_YOKO) return false;
+    if (fighter_word(c, fighter, FighterWord::character) == eq::sound_h::W_YOKO) return false;
     const auto closest = wrestler_at_slot(c, A.process_ptrs + 32 * fighter_target(c, fighter, TargetField::slot));
-    const bool closest_dead = rd_word(c, closest + P::PLYRMODE) == P::MODE_DEAD;
-    const auto side = rd_word(c, fighter + P::PLYR_SIDE);
+    const bool closest_dead = fighter_word(c, closest, FighterWord::mode) == P::MODE_DEAD;
+    const auto side = fighter_word(c, fighter, FighterWord::team);
     for (unsigned index = 0; index < G::NUM_WRES; ++index) {
         const auto other = wrestler_at_slot(c, A.process_ptrs + 32 * index);
-        if (other && other != fighter && rd_word(c, other + P::PLYR_SIDE) != side &&
-            (closest_dead || rd_word(c, other + P::PLYRMODE) != P::MODE_DEAD) &&
-            rd_word(c, other + P::INRING)) return true;
+        if (other && other != fighter && fighter_word(c, other, FighterWord::team) != side &&
+            (closest_dead || fighter_word(c, other, FighterWord::mode) != P::MODE_DEAD) &&
+            fighter_word(c, other, FighterWord::ring_level)) return true;
     }
     return false;
 }
@@ -264,7 +264,7 @@ RopeCrossingResult apply_rope_crossing(gsp_t *c, uint32_t fighter, ExitRope rope
 TurnbuckleAttempt apply_turnbuckle_climb(gsp_t *c, uint32_t fighter, uint32_t stick)
 {
     TurnbuckleAttempt declined{false, true, stick, std::nullopt};
-    if (!(stick & G::MOVE_UP) || rd_word(c, fighter + P::INRING) ||
+    if (!(stick & G::MOVE_UP) || fighter_word(c, fighter, FighterWord::ring_level) ||
         coordinate(c, fighter + P::OBJ_ZPOSINT) > int(R::RING_TOP + 5)) return declined;
     hit(p_corner);
     const bool right = coordinate(c, fighter + P::OBJ_XPOSINT) > int(R::RING_X_CENTER);
@@ -281,10 +281,10 @@ TurnbuckleAttempt apply_turnbuckle_climb(gsp_t *c, uint32_t fighter, uint32_t st
     }
     hit(p_climbs);
     wr_word(c, fighter + P::OBJ_ZPOSINT, R::RING_TOP);
-    if (rd_word(c, A.face_turnbuckle + 16 * rd_word(c, fighter + P::WRESTLERNUM)))
+    if (rd_word(c, A.face_turnbuckle + 16 * fighter_word(c, fighter, FighterWord::character)))
         face ^= G::MOVE_UP | G::MOVE_DOWN | G::MOVE_LEFT | G::MOVE_RIGHT;
-    wr_word(c, fighter + P::NEW_FACING_DIR, face);
-    if (rd_word(c, fighter + P::FACING_DIR) == face) {
+    set_fighter_word(c, fighter, FighterWord::next_facing, face);
+    if (fighter_word(c, fighter, FighterWord::facing) == face) {
         const bool ok = start_turnbuckle(c, fighter);
         return {ok, ok, 0, std::nullopt};
     }
@@ -301,9 +301,9 @@ void apply_turnbuckle_bounds(gsp_t *c, uint32_t fighter)
         wr_word(c, fighter + P::ANIMODE, animation | eq::anim::MODE_NOCONFINE);
         return;
     }
-    if (rd_word(c, fighter + P::INRING)) {
-        wr_word(c, fighter + P::INRING, 0);
-        wr_word(c, fighter + P::GROUND_Y, R::MAT_Y);
+    if (fighter_word(c, fighter, FighterWord::ring_level)) {
+        set_fighter_word(c, fighter, FighterWord::ring_level, 0);
+        set_fighter_word(c, fighter, FighterWord::ground_height, R::MAT_Y);
         if (coordinate(c, fighter + P::OBJ_ZPOSINT) < int(R::RING_TOP))
             wr_word(c, fighter + P::OBJ_ZPOSINT, R::RING_TOP);
         const auto x = coordinate(c, fighter + P::OBJ_XPOSINT);

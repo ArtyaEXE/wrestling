@@ -69,13 +69,13 @@ native::Probe p_blocked("reactions: blocked: flail"), p_alive("reactions: still 
 // SETMODE m (a0 kept).
 void setmode(gsp_t *c, uint32_t fighter, uint32_t mode)
 {
-    if (rd_word(c, fighter + P::PLYRMODE) != P::MODE_DEAD) wr_word(c, fighter + P::PLYRMODE, mode);
+    if (fighter_word(c, fighter, FighterWord::mode) != P::MODE_DEAD) set_fighter_word(c, fighter, FighterWord::mode, mode);
     set_result_flags(c, c->r[A0]);
 }
 
 uint32_t reaction_script(gsp_t *c, uint32_t fighter, ReactionAnimation reaction)
 {
-    return reaction_animation(reaction, rd_word(c, fighter + P::WRESTLERNUM));
+    return reaction_animation(reaction, fighter_word(c, fighter, FighterWord::character));
 }
 
 bool anim1a(gsp_t *c, uint32_t fighter, uint32_t script)
@@ -138,7 +138,7 @@ bool comment_on_strike(gsp_t *c, MoveComment kind, StrikeActors actors)
 // A blocking victim: the caller hands the hit to block_hit / block_hit_flail.
 bool blocked(gsp_t *c, uint32_t victim)
 {
-    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    const auto mode = fighter_word(c, victim, FighterWord::mode);
     c->r[A1] = mode;
     gsp_sub(c, mode, P::MODE_BLOCK, 0);
     if (!c->z) return false;
@@ -151,7 +151,7 @@ bool uppercut_fall(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
     const auto victim = actors.victim;
-    if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) native::hit(p_dead);
+    if (!read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) native::hit(p_dead);
     else {
         native::hit(p_alive);
         setmode(c, victim, P::MODE_NORMAL);
@@ -162,7 +162,7 @@ bool uppercut_fall(gsp_t *c, StrikeActors actors)
         Frame frame(c);
         flash_wrestling_screen(c, FlashColor::white);
     }
-    wr_word(c, victim + P::ROLL_POS, r[A0] = 0);
+    set_fighter_word(c, victim, FighterWord::roll_position, r[A0] = 0);
     c->z = 1;
     return start_recovery(c, actors);
 }
@@ -175,7 +175,7 @@ bool hit_uprcut(gsp_t *c, StrikeActors actors)
     if (blocked(c, actors.victim)) return direct<flail_from_block>(c, actors);
     if (!uppercut_fall(c, actors)) return false;
     auto lift = 0x000F0000u;
-    const auto id = rd_word(c, actors.attacker + P::WRESTLERNUM);
+    const auto id = fighter_word(c, actors.attacker, FighterWord::character);
     r[A14] = id;
     if (gsp_sub(c, id, S::W_YOKO, 0)) {
         lift = 0x000D0000u;
@@ -223,7 +223,7 @@ bool hit_combo_uprcut(gsp_t *c, StrikeActors actors)
 bool hit_lbowdrop(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
 {
     auto &r = c->r;
-    const auto mode = rd_word(c, actors.victim + P::PLYRMODE);
+    const auto mode = fighter_word(c, actors.victim, FighterWord::mode);
     r[A0] = mode;
     if (!gsp_sub(c, mode, P::MODE_NORMAL, 0) || !gsp_sub(c, mode, P::MODE_BLOCK, 0)) {
         native::hit(p_ignored);
@@ -249,7 +249,7 @@ bool hit_blbowdrop(gsp_t *c, StrikeActors actors)
         !play_fighter_move_sound(c, victim, S::LBOWDROP_L1) || !play_fighter_move_sound(c, victim, S::LBOWDROP_L2))
         return false;
     collis_off(c, attacker);
-    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    const auto mode = fighter_word(c, victim, FighterWord::mode);
     r[A0] = mode;
     if (!gsp_sub(c, mode, P::MODE_ONGROUND, 0) || !gsp_sub(c, mode, P::MODE_DEAD, 0)) {
         native::hit(p_ground);
@@ -278,7 +278,7 @@ bool push_tail(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
     auto &r = c->r;
     away_x(c, actors, 0x00080000u);
     if (!play_fighter_move_sound(c, actors.victim, S::PUSH_L1) || !play_fighter_move_sound(c, actors.victim, S::PUSH_L2)) return false;
-    const auto health = read_player_health(c, rd_word(c, actors.victim + P::PLYRNUM));
+    const auto health = read_player_health(c, fighter_word(c, actors.victim, FighterWord::roster_slot));
     r[A0] = gsp_sub(c, health, 1, 0);
     if (c->z) {
         native::hit(p_last_point);
@@ -314,8 +314,8 @@ bool hit_gutpush(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
 // FACE24TBL tbl: a0 = the wrestler's "2" entry, or the "4" one when he does not face up (a14 = FACING_DIR).
 uint32_t facing_script(gsp_t *c, uint32_t wrestler, FacingReactionAnimation reaction)
 {
-    const auto id = rd_word(c, wrestler + P::WRESTLERNUM);
-    const auto facing = rd_word(c, wrestler + P::FACING_DIR);
+    const auto id = fighter_word(c, wrestler, FighterWord::character);
+    const auto facing = fighter_word(c, wrestler, FighterWord::facing);
     c->r[A14] = facing;
     return facing_reaction_animation(reaction, id, (facing & G::MOVE_UP) != 0);
 }
@@ -323,7 +323,7 @@ uint32_t facing_script(gsp_t *c, uint32_t wrestler, FacingReactionAnimation reac
 // SETMODE NORMAL unless his life is gone (GETLIFE / jrz).
 bool normal_if_alive(gsp_t *c, uint32_t victim)
 {
-    if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) native::hit(p_dead);
+    if (!read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) native::hit(p_dead);
     else {
         native::hit(p_alive);
         setmode(c, victim, P::MODE_NORMAL);
@@ -335,7 +335,7 @@ bool normal_if_alive(gsp_t *c, uint32_t victim)
 bool high_up(gsp_t *c, uint32_t victim)
 {
     auto &r = c->r;
-    const auto y = rd_word(c, victim + P::OBJ_YPOSINT), ground = rd_word(c, victim + P::GROUND_Y);
+    const auto y = rd_word(c, victim + P::OBJ_YPOSINT), ground = fighter_word(c, victim, FighterWord::ground_height);
     r[A0] = ground;
     const auto height = gsp_sub(c, y, ground, 0);
     r[A14] = height;
@@ -351,7 +351,7 @@ bool hit_bigboot(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
     const auto victim = actors.victim;
-    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    const auto mode = fighter_word(c, victim, FighterWord::mode);
     r[A1] = mode;
     bool drop = false;
     if (!gsp_sub(c, mode, P::MODE_RUNNING, 0)) {
@@ -362,7 +362,7 @@ bool hit_bigboot(gsp_t *c, StrikeActors actors)
     if (!drop) {
         native::hit(p_face);
         if (!comment_on_strike(c, MoveComment::face_hit, actors)) return false;
-        if (read_player_health(c, rd_word(c, victim + P::PLYRNUM))) {
+        if (read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) {
             if (!play_fighter_move_sound(c, victim, S::FLYKICK_L1) || !play_fighter_move_sound(c, victim, S::FLYKICK_L2) ||
                 !call_cpp<play_wrestler_scream>(c)) return false;
             setmode(c, victim, P::MODE_NORMAL);
@@ -373,7 +373,7 @@ bool hit_bigboot(gsp_t *c, StrikeActors actors)
     native::hit(p_drop_kick);
     if (!comment_on_strike(c, MoveComment::drop_kick, actors) || !play_fighter_move_sound(c, victim, S::LBOWDROP_L1) ||
         !play_fighter_move_sound(c, victim, S::LBOWDROP_L2) || !normal_if_alive(c, victim)) return false;
-    wr_word(c, victim + P::ROLL_POS, r[A0] = 0);
+    set_fighter_word(c, victim, FighterWord::roll_position, r[A0] = 0);
     c->z = 1;
     if (!start_recovery(c, actors) || !anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
     away_x(c, actors, 0x00030000u);
@@ -387,7 +387,7 @@ bool hit_knee(gsp_t *c, StrikeActors actors)
     const auto [attacker, victim] = actors;
     if (blocked(c, victim)) return direct<recoil_from_block>(c, actors);
     if (!comment_on_strike(c, MoveComment::mid_hit, actors)) return false;
-    if (read_player_health(c, rd_word(c, victim + P::PLYRNUM))) {
+    if (read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) {
         if (!play_fighter_move_sound(c, victim, S::KICK_L1) || !play_fighter_move_sound(c, victim, S::KICK_L2)) return false;
         setmode(c, victim, P::MODE_NORMAL);
         if (!anim1a(c, victim, facing_script(c, victim, FacingReactionAnimation::knee_hit))) return false;
@@ -413,7 +413,7 @@ bool hit_boxpunch(gsp_t *c, StrikeActors actors)
     if (blocked(c, victim)) return direct<flail_from_block>(c, actors);
     if (!comment_on_strike(c, MoveComment::face_hit, actors) || !play_fighter_move_sound(c, victim, S::FLYKICK_L1) ||
         !play_fighter_move_sound(c, victim, S::FLYKICK_L2) || !normal_if_alive(c, victim)) return false;
-    wr_word(c, victim + P::GETUP_TIME, c->r[A0] = 5 * eq::display::TSEC);
+    set_fighter_word(c, victim, FighterWord::getup_time, c->r[A0] = 5 * eq::display::TSEC);
     if (!anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
     away_x(c, actors, 0x00040000u);
     return collis_off(c, actors.attacker);
@@ -452,7 +452,7 @@ bool stomp_bounce(gsp_t *c, StrikeActors actors)
 bool hit_buttstomp(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
 {
     auto &r = c->r;
-    const auto mode = rd_word(c, actors.victim + P::PLYRMODE);
+    const auto mode = fighter_word(c, actors.victim, FighterWord::mode);
     r[A0] = mode;
     if (!gsp_sub(c, mode, P::MODE_NORMAL, 0) || !gsp_sub(c, mode, P::MODE_BLOCK, 0)) {
         native::hit(p_ignored);
@@ -496,7 +496,7 @@ bool hit_bstomp(gsp_t *c, StrikeActors actors)
     const auto [attacker, victim] = actors;
     if (!call_cpp<play_wrestler_scream>(c)) return false;
     collis_off(c, attacker);
-    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    const auto mode = fighter_word(c, victim, FighterWord::mode);
     r[A0] = mode;
     if (!gsp_sub(c, mode, P::MODE_ONGROUND, 0) || !gsp_sub(c, mode, P::MODE_DEAD, 0)) {
         native::hit(p_ground);
@@ -507,7 +507,7 @@ bool hit_bstomp(gsp_t *c, StrikeActors actors)
     setmode(c, victim, P::MODE_NORMAL);
     bool down = !high_up(c, victim);
     if (!down) {
-        const auto id = rd_word(c, attacker + P::WRESTLERNUM);
+        const auto id = fighter_word(c, attacker, FighterWord::character);
         r[A0] = id;
         down = !gsp_sub(c, id, S::W_BAMBAM, 0);
     }
@@ -531,7 +531,7 @@ bool hit_bstomp2(gsp_t *c, StrikeActors actors)
     if (blocked(c, victim)) return direct<flail_from_block>(c, actors);
     if (!play_fighter_move_sound(c, victim, S::FLYKICK_L1) || !play_fighter_move_sound(c, victim, S::FLYKICK_L2)) return false;
     collis_off(c, attacker);
-    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    const auto mode = fighter_word(c, victim, FighterWord::mode);
     const auto combo = rd_word(c, attacker + P::COMBO_COUNT);
     r[A0] = mode;
     r[A1] = combo;
@@ -540,7 +540,7 @@ bool hit_bstomp2(gsp_t *c, StrikeActors actors)
         const auto flipped = rd_word(c, victim + P::OBJ_CONTROL) ^ eq::display::M_FLIPH;
         wr_word(c, victim + P::OBJ_CONTROL, flipped);
         wr_long(c, victim + P::OBJ_YVEL, r[A0] = 0);
-        wr_word(c, victim + P::OBJ_YPOSINT, rd_word(c, victim + P::GROUND_Y));
+        wr_word(c, victim + P::OBJ_YPOSINT, fighter_word(c, victim, FighterWord::ground_height));
     } else if (!gsp_sub(c, mode, P::MODE_ONGROUND, 0) || !gsp_sub(c, mode, P::MODE_DEAD, 0)) {
         return collis_off(c, attacker);
     }
@@ -561,7 +561,7 @@ bool hit_hammer(gsp_t *c, StrikeActors actors)
 bool head_or_fall(gsp_t *c, StrikeActors actors, FacingReactionAnimation head_reaction)
 {
     const auto [attacker, victim] = actors;
-    if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) return collis_off(c, attacker);
+    if (!read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) return collis_off(c, attacker);
     if (!play_fighter_move_sound(c, victim, S::KICK_L1) || !play_fighter_move_sound(c, victim, S::KICK_L2)) return false;
     setmode(c, victim, P::MODE_NORMAL);
     if (!high_up(c, victim))
@@ -597,7 +597,7 @@ bool hit_cline(gsp_t *c, StrikeActors actors)
     wr_long(c, attacker + P::OBJ_ZVEL, 0);
     const auto depth = gsp_sub(c, rd_long(c, attacker + P::OBJ_ZPOS), 0x00010000u, 0);
     wr_long(c, victim + P::OBJ_ZPOS, r[A0] = depth);
-    wr_word(c, victim + P::ROLL_POS, depth);
+    set_fighter_word(c, victim, FighterWord::roll_position, depth);
     if (!start_recovery(c, actors) || !anim1a(c, victim, reaction_script(c, victim, ReactionAnimation::clothesline_fall))) return false;
     constexpr uint32_t speed = 0x00030000u;
     const auto direction = rd_long(c, attacker + P::OBJ_XVEL);
@@ -646,12 +646,12 @@ bool hit_run(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
     const auto [runner, victim] = actors;
     if (!running_strike_reaches(c, actors)) {
         native::hit(p_run_miss);
-        const auto movement = rd_word(c, victim + P::MOVE_DIR);
+        const auto movement = fighter_word(c, victim, FighterWord::move_direction);
         r[A14] = movement;
         effects.movement = static_cast<uint16_t>(movement);
         return collis_off(c, runner);
     }
-    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    const auto mode = fighter_word(c, victim, FighterWord::mode);
     r[A1] = mode;
     if (!gsp_sub(c, mode, P::MODE_INAIR, 0) || !gsp_sub(c, mode, P::MODE_INAIR2, 0))
         return collis_off(c, runner);
@@ -665,10 +665,10 @@ bool hit_run(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
     } else {
         r[A0] = mode;
         if (!gsp_sub(c, mode, P::MODE_ONGROUND, 0)) return collis_off(c, runner);
-        if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) return collis_off(c, runner);
+        if (!read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) return collis_off(c, runner);
         if (!play_fighter_move_sound(c, victim, S::LBOWDROP_L1) || !play_fighter_move_sound(c, victim, S::LBOWDROP_L2)) return false;
         setmode(c, victim, P::MODE_NORMAL);
-        const auto id = rd_word(c, runner + P::WRESTLERNUM);
+        const auto id = fighter_word(c, runner, FighterWord::character);
         r[A1] = id;
         if (!gsp_sub(c, id, S::W_YOKO, 0)) {
             native::hit(p_run_yoko);
@@ -682,8 +682,8 @@ bool hit_run(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
     }
     collis_off(c, runner);
     wr_long(c, runner + P::OBJ_YVEL, r[A0] = 0x00030000u);
-    wr_word(c, runner + P::PLYRMODE, r[A0] = P::MODE_NORMAL);
-    const auto dizzy = rd_word(c, runner + P::PLYR_DIZZY);
+    set_fighter_word(c, runner, FighterWord::mode, r[A0] = P::MODE_NORMAL);
+    const auto dizzy = fighter_word(c, runner, FighterWord::dizzy);
     r[A0] = dizzy;
     uint32_t bounce;
     if (dizzy) {
@@ -691,12 +691,12 @@ bool hit_run(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
         wr_word(c, runner + P::RUN_TIME, r[A0] = 0);
         bounce = reaction_script(c, runner, ReactionAnimation::dizzy_bounce);
     } else {
-        const auto recovery = rd_word(c, runner + P::GETUP_TIME);
+        const auto recovery = fighter_word(c, runner, FighterWord::getup_time);
         const auto meter = recovery ? rd_long(c, runner + P::METER_PROC) : 0;
         if (meter && !slide_runner_meter(c, meter)) return false;
         wr_word(c, runner + P::RUN_TIME, r[A0] = 0);
         wr_word(c, victim + P::RUN_TIME, 0);
-        wr_word(c, runner + P::GETUP_TIME, 0);
+        set_fighter_word(c, runner, FighterWord::getup_time, 0);
         bounce = facing_script(c, runner, FacingReactionAnimation::run_bounce);
     }
     // The immediate animation callbacks still see the runner as the recipient.
@@ -728,14 +728,14 @@ bool become_puppet(gsp_t *c, StrikeActors actors)
     setmode(c, actors.victim, P::MODE_PUPPET);
     attach_fighters(c, actors);
     if (!anim1a(c, actors.victim, a.wres_slave_anim)) return false;
-    wr_word(c, actors.victim + P::GETUP_TIME, c->r[A0] = 0);
+    set_fighter_word(c, actors.victim, FighterWord::getup_time, c->r[A0] = 0);
     c->z = 1;
     return collis_off(c, actors.attacker);
 }
 
 bool is_dead(gsp_t *c, uint32_t victim)
 {
-    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    const auto mode = fighter_word(c, victim, FighterWord::mode);
     c->r[A14] = mode;
     return !gsp_sub(c, mode, P::MODE_DEAD, 0);
 }
@@ -756,7 +756,7 @@ bool hit_puppet_noflail(gsp_t *c, StrikeActors actors)
 bool hit_puppet2(gsp_t *c, StrikeActors actors)
 {
     auto &r = c->r;
-    const auto recovery = rd_word(c, actors.victim + P::GETUP_TIME);
+    const auto recovery = fighter_word(c, actors.victim, FighterWord::getup_time);
     r[A0] = recovery;
     if (!recovery) {
         native::hit(p_puppet_out);
@@ -777,7 +777,7 @@ bool hit_puppet_hdgrab(gsp_t *c, StrikeActors actors)
     r[A0] = safe;
     if (safe && blocked(c, actors.victim)) return direct<flail_from_block>(c, actors);
     if (is_dead(c, actors.victim)) return collis_off(c, actors.attacker);
-    wr_word(c, actors.attacker + P::HITBLOCKER, 0);
+    set_fighter_word(c, actors.attacker, FighterWord::hit_blocker, 0);
     wr_word(c, actors.victim + P::HEAD_GRAB_TIME, r[A14] = rd_word(c, a.pcnt));
     return become_puppet(c, actors);
 }
@@ -798,7 +798,7 @@ bool hit_puppet_toss(gsp_t *c, StrikeActors actors)
         const auto direction = stick & horizontal;
         r[A14] = direction;
         if (direction) {
-            const auto facing = rd_word(c, victim + P::NEW_FACING_DIR) & horizontal;
+            const auto facing = fighter_word(c, victim, FighterWord::next_facing) & horizontal;
             r[A1] = facing;
             if (gsp_sub(c, facing, direction, 0)) {
                 r[A14] = stick;
@@ -810,7 +810,7 @@ bool hit_puppet_toss(gsp_t *c, StrikeActors actors)
         native::hit(p_toss_block);
         return direct<recoil_from_block>(c, actors);
     }
-    wr_word(c, actors.attacker + P::HITBLOCKER, r[A14] = 0);
+    set_fighter_word(c, actors.attacker, FighterWord::hit_blocker, r[A14] = 0);
     return become_puppet(c, actors);
 }
 
@@ -820,11 +820,11 @@ bool hit_backhand(gsp_t *c, StrikeActors actors)
     auto &r = c->r;
     const auto [attacker, victim] = actors;
     if (blocked(c, victim)) return direct<flail_from_block>(c, actors);
-    const auto other = gsp_sub(c, rd_word(c, attacker + P::WRESTLERNUM), S::W_SHAWN, 0);
+    const auto other = gsp_sub(c, fighter_word(c, attacker, FighterWord::character), S::W_SHAWN, 0);
     r[A14] = other;
     if (!call_cpp<play_sound_effect>(c, {{A0, other ? 0x43u : 0x33u}}) ||
         !comment_on_strike(c, MoveComment::average, actors)) return false;
-    if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) return collis_off(c, attacker);
+    if (!read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) return collis_off(c, attacker);
     if (!play_fighter_move_sound(c, victim, S::UPRCUT_L2)) return false;
     setmode(c, victim, P::MODE_NORMAL);
     if (!high_up(c, victim))
@@ -841,7 +841,7 @@ bool hit_earslap(gsp_t *c, StrikeActors actors)
     const auto victim = actors.victim;
     if (blocked(c, victim)) return direct<recoil_from_block>(c, actors);
     if (!call_cpp<play_sound_effect>(c, {{A0, 0x43}})) return false;
-    if (read_player_health(c, rd_word(c, victim + P::PLYRNUM))) {
+    if (read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) {
         if (!play_fighter_move_sound(c, victim, S::HDBUTT_L2)) return false;
         setmode(c, victim, P::MODE_NORMAL);
         if (!anim1a(c, victim, reaction_script(c, victim, ReactionAnimation::earslap_head))) return false;
@@ -880,7 +880,7 @@ bool hit_stuff(gsp_t *c, StrikeActors actors, uint32_t *projectile_depth = nullp
 {
     auto &r = c->r;
     const auto [attacker, victim] = actors;
-    const auto attack = rd_word(c, attacker + P::ATTACK_MODE);
+    const auto attack = fighter_word(c, attacker, FighterWord::attack_mode);
     r[A14] = attack;
     if (!gsp_sub(c, attack, P::AMODE_HITCHECK, 0)) return true;
     const auto flags = rd_word(c, victim + P::STATUS_FLAGS);
@@ -919,7 +919,7 @@ bool hit_stuff(gsp_t *c, StrikeActors actors, uint32_t *projectile_depth = nullp
             wr_long(c, held + P::ATTIMG_CUR_FRAME, 0);
             reset(held);
             repaint(held);
-            const auto mode = rd_word(c, held + P::PLYRMODE);
+            const auto mode = fighter_word(c, held, FighterWord::mode);
             r[A14] = mode;
             uint32_t script = 0;
             switch (mode) {
@@ -943,7 +943,7 @@ bool hit_stuff(gsp_t *c, StrikeActors actors, uint32_t *projectile_depth = nullp
     }
     wr_long(c, victim + P::SMART_TARGET, r[A14] = 0);
     wr_word(c, victim + P::STATUS_FLAGS, r[A14] = rd_word(c, victim + P::STATUS_FLAGS) & ~P::M_SMART_ATTACK);
-    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    const auto mode = fighter_word(c, victim, FighterWord::mode);
     r[A0] = mode;
     if (!gsp_sub(c, mode, P::MODE_BOUNCING, 0) || !gsp_sub(c, mode, P::MODE_RUNNING, 0)) {
         native::hit(p_ditch_meter);
@@ -1005,7 +1005,7 @@ bool face_strike(gsp_t *c, StrikeActors actors, combat::FaceStrike strike)
     const auto [attacker, victim] = actors;
     if (blocked(c, victim)) return direct<recoil_from_block>(c, actors);
     if (!comment_on_strike(c, MoveComment::face_hit, actors)) return false;
-    if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) return collis_off(c, attacker);
+    if (!read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) return collis_off(c, attacker);
 
     const bool punch = strike == combat::FaceStrike::punch;
     if (!play_fighter_move_sound(c, victim, punch ? S::PUNCH_L1 : S::HDBUTT_L1) ||
@@ -1014,7 +1014,7 @@ bool face_strike(gsp_t *c, StrikeActors actors, combat::FaceStrike strike)
     int32_t height = 0;
     uint32_t previous = 0, combo = 0;
     if (punch) {
-        const auto ground = rd_word(c, victim + P::GROUND_Y);
+        const auto ground = fighter_word(c, victim, FighterWord::ground_height);
         const auto offset = rd_word(c, victim + P::OBJ_YPOSINT) - ground;
         r[A0] = ground;
         r[A14] = offset;
@@ -1066,7 +1066,7 @@ bool hit_urn(gsp_t *c, StrikeActors actors)
     const auto [attacker, victim] = actors;
     if (blocked(c, victim)) return direct<flail_from_block>(c, actors);
     if (!comment_on_strike(c, MoveComment::face_hit, actors)) return false;
-    if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) return collis_off(c, attacker);
+    if (!read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) return collis_off(c, attacker);
     if (!play_fighter_move_sound(c, victim, S::HDBUTT_L1) || !play_fighter_move_sound(c, victim, S::HDBUTT_L2)) return false;
     setmode(c, victim, P::MODE_NORMAL);
     if (high_up(c, victim)) return fall_back_away(c, actors, 0x00030000u);
@@ -1096,9 +1096,9 @@ bool hit_tomb(gsp_t *c, StrikeActors actors)
     const auto [attacker, victim] = actors;
     if (blocked(c, victim)) return direct<flail_from_block>(c, actors);
     if (!comment_on_strike(c, MoveComment::face_hit, actors)) return false;
-    if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) return collis_off(c, attacker);
+    if (!read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) return collis_off(c, attacker);
     if (!call_cpp<play_wrestler_scream>(c)) return false;
-    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    const auto mode = fighter_word(c, victim, FighterWord::mode);
     c->r[A14] = mode;
     if (!gsp_sub(c, mode, P::MODE_ONGROUND, 0) || !gsp_sub(c, mode, P::MODE_DEAD, 0)) {
         native::hit(p_ground);
@@ -1115,7 +1115,7 @@ bool kick_reaction(gsp_t *c, StrikeActors actors, KickTarget target)
 {
     auto &r = c->r;
     const auto victim = actors.victim;
-    if (read_player_health(c, rd_word(c, victim + P::PLYRNUM))) {
+    if (read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) {
         if (!play_fighter_move_sound(c, victim, S::KICK_L1) || !play_fighter_move_sound(c, victim, S::KICK_L2)) return false;
         setmode(c, victim, P::MODE_NORMAL);
         if (target == KickTarget::body) wr_word(c, victim + P::USR_VAR1, r[A0] = 0);
@@ -1159,7 +1159,7 @@ bool hit_flykick_r(gsp_t *c, StrikeActors actors)
     if (!comment_on_strike(c, mid ? MoveComment::mid_hit : MoveComment::drop_kick, actors)) return false;
     if (!play_fighter_move_sound(c, victim, S::FLYKICK_L1) || !play_fighter_move_sound(c, victim, S::FLYKICK_L2) ||
         !normal_if_alive(c, victim)) return false;
-    wr_word(c, victim + P::ROLL_POS, r[A0] = 0);
+    set_fighter_word(c, victim, FighterWord::roll_position, r[A0] = 0);
     if (!start_recovery(c, actors) || !anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
     away_x(c, actors, 0x00020000u);
     collis_off(c, attacker);
@@ -1174,7 +1174,7 @@ bool hit_bigknee(gsp_t *c, StrikeActors actors)
     if (!comment_on_strike(c, MoveComment::drop_kick, actors) || !play_fighter_move_sound(c, victim, S::FLYKICK_L1) ||
         !play_fighter_move_sound(c, victim, S::FLYKICK_L2) || !normal_if_alive(c, victim))
         return false;
-    wr_word(c, victim + P::ROLL_POS, c->r[A0] = 0);
+    set_fighter_word(c, victim, FighterWord::roll_position, c->r[A0] = 0);
     if (!start_recovery(c, actors) || !anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
     away_x(c, actors, 0x00040000u);
     return collis_off(c, actors.attacker);
@@ -1241,7 +1241,7 @@ bool special_knock(gsp_t *c, ProjectileContact contact, ReactionAnimation reacti
 
 uint32_t facing_x(gsp_t *c, uint32_t fighter, uint32_t velocity)
 {
-    const auto facing = rd_word(c, fighter + P::FACING_DIR);
+    const auto facing = fighter_word(c, fighter, FighterWord::facing);
     c->r[A14] = facing;
     return facing & G::MOVE_RIGHT ? velocity : 0u - velocity;
 }
@@ -1271,7 +1271,7 @@ bool resolve_projectile_contact(gsp_t *c, ProjectileContact contact)
     r[A14] = id;
     if (!gsp_sub(c, id, kSaltProjectileId, 0)) {
         native::hit(p_salt);
-        const auto mode = rd_word(c, victim + P::PLYRMODE);
+        const auto mode = fighter_word(c, victim, FighterWord::mode);
         r[A14] = mode;
         if (!gsp_sub(c, mode, P::MODE_BLOCK, 0)) {
             native::hit(p_salt_blocked);
@@ -1282,13 +1282,13 @@ bool resolve_projectile_contact(gsp_t *c, ProjectileContact contact)
             wr_word(c, salt_owner + P::USR_VAR2, contact.near_depth);
         } else {
             if (!call_cpp<play_wrestler_scream>(c)) return false;
-            if (!apply_strike_health(c, rd_word(c, victim + P::PLYRNUM), projectile, -static_cast<int32_t>(D::D_SALT))) return false;
+            if (!apply_strike_health(c, fighter_word(c, victim, FighterWord::roster_slot), projectile, -static_cast<int32_t>(D::D_SALT))) return false;
         }
         if (!splat(c, contact, false)) return false;
-        const auto mode_after = rd_word(c, victim + P::PLYRMODE);
+        const auto mode_after = fighter_word(c, victim, FighterWord::mode);
         r[A1] = mode_after;
         if (!gsp_sub(c, mode_after, P::MODE_BLOCK, 0)) return special_blocked(c, contact, 0x00030000u);
-        if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) return true;
+        if (!read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) return true;
         if (!special_knock(c, contact, ReactionAnimation::sanded_head)) return false;
         wr_word(c, victim + P::DELAY_METER, 8 * 60);
         wr_long(c, victim + P::OBJ_XVEL, facing_x(c, victim, 0xFFFF0000u));
@@ -1299,25 +1299,25 @@ bool resolve_projectile_contact(gsp_t *c, ProjectileContact contact)
         wr_long(c, projectile + Sp::SP_OBJ_XVEL, r[A0] = drift);
         return true;
     }
-    const auto mode = rd_word(c, victim + P::PLYRMODE);
+    const auto mode = fighter_word(c, victim, FighterWord::mode);
     r[A14] = mode;
     if (gsp_sub(c, mode, P::MODE_BLOCK, 0)) {
         r[A14] = id;
         if (id) {
             native::hit(p_reaper);
-            if (!apply_strike_health(c, rd_word(c, victim + P::PLYRNUM), projectile, -3)) return false;
+            if (!apply_strike_health(c, fighter_word(c, victim, FighterWord::roster_slot), projectile, -3)) return false;
         } else {
             native::hit(p_spirit);
             wr_word(c, victim + P::IMMOBILIZE_TIME, r[A0] = 60);
         }
     }
     if (!splat(c, contact, true)) return false;
-    const auto mode_after = rd_word(c, victim + P::PLYRMODE);
+    const auto mode_after = fighter_word(c, victim, FighterWord::mode);
     r[A1] = mode_after;
     if (!gsp_sub(c, mode_after, P::MODE_BLOCK, 0)) return special_blocked(c, contact, 0x00020000u);
     r[A14] = mode_after;
     if (!gsp_sub(c, mode_after, P::MODE_INAIR, 0)) return true;
-    if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) return true;
+    if (!read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) return true;
     if (!special_knock(c, contact, ReactionAnimation::projectile_body)) return false;
     const auto remains = rd_word(c, projectile + Sp::SP_ID);
     r[A14] = remains;
@@ -1355,7 +1355,7 @@ bool dead_or_dying(gsp_t *c, uint32_t fighter)
     wr_word(c, fighter + P::ANIMODE, mode);
     const auto dying = rd_word(c, fighter + P::I_WILL_DIE);
     set_result_flags(c, r[A14] = dying);
-    if (!dying && read_player_health(c, rd_word(c, fighter + P::PLYRNUM))) return true;
+    if (!dying && read_player_health(c, fighter_word(c, fighter, FighterWord::roster_slot))) return true;
     native::hit(p_dying);
     const auto observed = rd_word(c, fighter + P::ANIMODE);
     set_result_flags(c, observed);
@@ -1382,7 +1382,7 @@ bool hit_shnspdkik2(gsp_t *c, StrikeActors actors)
     if (!play_fighter_move_sound(c, victim, S::FLYKICK_L1) || !play_fighter_move_sound(c, victim, S::FLYKICK_L2) ||
         !normal_if_alive(c, victim)) return false;
     wr_long(c, attacker + P::OBJ_ZVEL, r[A0] = 0);
-    wr_word(c, victim + P::ROLL_POS, 0);
+    set_fighter_word(c, victim, FighterWord::roll_position, 0);
     if (!start_recovery(c, actors) || !anim1a(c, victim, reaction_script(c, victim, ReactionAnimation::speed_kick_fall))) return false;
     away_x(c, actors, 0x00040000u);
     return collis_off(c, attacker);
@@ -1413,7 +1413,7 @@ bool hit_rslash(gsp_t *c, StrikeActors actors)
     const auto [attacker, victim] = actors;
     if (blocked(c, victim)) return direct<flail_from_block>(c, actors);
     if (!comment_on_strike(c, MoveComment::face_hit, actors)) return false;
-    if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) return collis_off(c, attacker);
+    if (!read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) return collis_off(c, attacker);
     if (!play_fighter_move_sound(c, victim, S::RSLASH_L1) || !play_fighter_move_sound(c, victim, S::RSLASH_L2)) return false;
     setmode(c, victim, P::MODE_NORMAL);
     if (high_up(c, victim)) return fall_back_away(c, actors, 0x00030000u);
@@ -1427,7 +1427,7 @@ bool slash(gsp_t *c, StrikeActors actors, bool down)
     auto &r = c->r;
     const auto [attacker, victim] = actors;
     if (!play_fighter_move_sound(c, victim, S::RSLASH_L1) || !play_fighter_move_sound(c, victim, S::RSLASH_L2)) return false;
-    if (!read_player_health(c, rd_word(c, victim + P::PLYRNUM))) {
+    if (!read_player_health(c, fighter_word(c, victim, FighterWord::roster_slot))) {
         native::hit(p_dead);
         if (!anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
         away_x(c, actors, 0x00040000u);
@@ -1454,7 +1454,7 @@ bool hit_headuslash(gsp_t *c, StrikeActors actors) { return slash(c, actors, fal
 bool hit_napalm(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
 {
     auto &r = c->r;
-    const auto mode = rd_word(c, actors.victim + P::PLYRMODE);
+    const auto mode = fighter_word(c, actors.victim, FighterWord::mode);
     r[A0] = mode;
     if (!gsp_sub(c, mode, P::MODE_NORMAL, 0) || !gsp_sub(c, mode, P::MODE_BLOCK, 0)) {
         native::hit(p_ignored);
@@ -1634,7 +1634,7 @@ uint32_t impact_animation(uint32_t wrestler, ImpactAnimation impact)
 
 uint32_t fighter_impact_animation(gsp_t *c, uint32_t fighter, ImpactAnimation impact)
 {
-    return impact_animation(rd_word(c, fighter + P::WRESTLERNUM), impact);
+    return impact_animation(fighter_word(c, fighter, FighterWord::character), impact);
 }
 
 bool register_reactions(const SymbolLookup &sym, std::string &error)

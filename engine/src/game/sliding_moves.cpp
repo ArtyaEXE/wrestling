@@ -1,3 +1,4 @@
+#include "game/fighter_motion.h"
 #include "game/sliding_moves.h"
 #include "game/held_controls.h"
 #include "game/move_sequence.h"
@@ -25,7 +26,7 @@ int gate(gsp_t *c, const Slide &move, uint32_t) { return move.sequence.listen(c)
 int finish(gsp_t *c, const Slide &move, uint32_t fighter)
 {
     const MoveInputCheck check(c);
-    const auto mode = rd_word(c, fighter + P::PLYRMODE);
+    const auto mode = fighter_word(c, fighter, FighterWord::mode);
     for (const auto blocked_mode : {P::MODE_HEADHELD, P::MODE_HEADHOLD, P::MODE_ONGROUND, P::MODE_DEAD}) {
         if (check.equal(mode, blocked_mode)) {
             native::hit(blocked);

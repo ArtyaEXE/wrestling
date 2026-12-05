@@ -1,5 +1,6 @@
 // LIFEBAR.ASM: the end of a round on screen - the round and winner plates sliding in, the round's WWF icon (its glow
 // and sparkles), PERFECT and DOUBLE, their dissolving copies, and the sparkles over the WrestleMania logo.
+#include "game/fighter_motion.h"
 #include "game/lifebar.h"
 #include "game/mproc.h"
 #include "game/objects.h"
@@ -176,7 +177,7 @@ int round_bottom(gsp_t *c)
 {
     auto &r = c->r;
     native::hit(p_bot);
-    r[A2] = gsp_add(c, gsp_sll(c, rd_word(c, r[A10] + P::WRESTLERNUM), 5), a.names, 0);
+    r[A2] = gsp_add(c, gsp_sll(c, fighter_word(c, r[A10], FighterWord::character), 5), a.names, 0);
     r[A2] = rd_long(c, r[A2]);
     r[A1] = pos(30 + 150 + 4);
     r[A0] = pos(400 + 10 + 150 + 4);
@@ -456,7 +457,7 @@ int perfect_rising(gsp_t *c)
     r[A1] = 0;
     set_result_flags(c, r[A1] = ~r[A1]);
     if (!call_cpp<remove_masked_processes>(c)) return 1;
-    r[A10] = gsp_add(c, rd_word(c, r[A10] + P::PLYRNUM), 1, 0);
+    r[A10] = gsp_add(c, fighter_word(c, r[A10], FighterWord::roster_slot), 1, 0);
     r[A0] = rd_word(c, a.perfect_wins) & r[A10];
     set_result_flags(c, r[A0]);
     if (!c->z) {

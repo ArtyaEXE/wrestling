@@ -1,3 +1,4 @@
+#include "game/fighter_motion.h"
 #include "game/fast_walk.h"
 #include "game/announcer_queue.h"
 #include "game/circle_input.h"
@@ -23,7 +24,7 @@ int gate(gsp_t *c, uint32_t fighter)
 {
     const MoveInputCheck check(c);
     if (check.read_word(fighter + P::WALK_FAST, A0)) { native::hit(active); return start(c); }
-    if (!check.equal(rd_word(c, fighter + P::PLYRMODE), P::MODE_NORMAL)) {
+    if (!check.equal(fighter_word(c, fighter, FighterWord::mode), P::MODE_NORMAL)) {
         native::hit(blocked);
         return start(c);
     }
@@ -46,14 +47,14 @@ bool doink(gsp_t *c, uint32_t fighter)
 {
     constexpr uint32_t doink_index = 6;
     const MoveInputCheck check(c);
-    const auto wrestler = rd_word(c, fighter + P::WRESTLERNUM);
+    const auto wrestler = fighter_word(c, fighter, FighterWord::character);
     const bool is_doink = check.equal(wrestler, doink_index);
     check.publish(A0, wrestler - doink_index);
     return is_doink;
 }
 int finish(gsp_t *c, uint32_t fighter)
 {
-    if (!MoveInputCheck(c).equal(rd_word(c, fighter + P::PLYRMODE), P::MODE_NORMAL)) return start(c);
+    if (!MoveInputCheck(c).equal(fighter_word(c, fighter, FighterWord::mode), P::MODE_NORMAL)) return start(c);
     wr_word(c, fighter + P::WALK_FAST, 15 * 60);
     const bool is_doink = doink(c, fighter);
     if (is_doink) { native::hit(clown); wr_long(c, fighter + P::OBJ_YVEL, 0x30000); }

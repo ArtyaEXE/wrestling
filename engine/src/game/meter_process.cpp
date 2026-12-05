@@ -1,4 +1,5 @@
 // LIFEBAR.ASM creates both sides of the HUD and updates them once per tick.
+#include "game/fighter_motion.h"
 #include "game/lifebar.h"
 #include "game/cmos.h"
 #include "game/mproc.h"
@@ -57,7 +58,7 @@ bool update_name(gsp_t *c, unsigned side, bool &repeat)
         native::hit(side ? right_name : left_name);
         const auto linked = rd_word(c,r[A1] + L::MD_LINK);
         const auto process = load_wrestler_at_slot(c, hud.roster + 32 * linked);
-        const auto wrestler = rd_word(c,process + eq::plyr::WRESTLERNUM);
+        const auto wrestler = fighter_word(c, process, FighterWord::character);
         r[A0] = gsp_ld(c,gsp_add(c,wrestler * 32,hud.names,0),1);
         r[A8] = name_sprite;
         set_result_flags(c,r[A8]);

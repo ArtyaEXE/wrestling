@@ -2,6 +2,7 @@
 // get_mpart_xsize), an object's image (change_image), rolling on the mat (do_roll), target offsets (TABLES.ASM
 // set_target_offsets, tgt_ground), the square root (SQUARE.ASM) and the UTIL.ASM range generators. Registers and flags are the
 // original's. Each random draw stirs SP into RAND at the original call depth.
+#include "game/fighter_motion.h"
 #include "game/integer_math.h"
 #include <string>
 #include <tuple>
@@ -114,7 +115,7 @@ bool do_roll(gsp_t *c)
     uint32_t *r = c->r;
     r[A0] = load(c, r[A13] + P::OBJ_ZPOSINT);
     bool roll = true;
-    if ((r[A14] = load(c, r[A13] + P::Z_BOUND)) != 0) {
+    if ((r[A14] = observe_fighter_word(c, r[A13], FighterWord::z_bound)) != 0) {
         const auto distance = r[A14] - r[A0];
         r[A14] = (distance >> 31) ? 0u-distance : distance;
         if (gsp_sub(c, r[A14], 6, 0), le(c)) roll = false;
@@ -132,7 +133,7 @@ bool do_roll(gsp_t *c)
         return true;
     }
     hit(p_roll);
-    r[A14] = load(c, gsp_add(c, gsp_sll(c, load(c, r[A13] + P::WRESTLERNUM), 5), A.roll_table, 0), 1);
+    r[A14] = load(c, gsp_add(c, gsp_sll(c, observe_fighter_word(c, r[A13], FighterWord::character), 5), A.roll_table, 0), 1);
     r[A1] = load(c, r[A14]);  // the roll speed
     r[A14] += 16;
     r[A2] = load(c, r[A14], 1);  // the z velocity
@@ -143,7 +144,7 @@ bool do_roll(gsp_t *c)
         r[A2] = gsp_sub(c, 0, r[A2], 0);
     }
     gsp_st(c, r[A13] + P::OBJ_ZVEL, 1, r[A2]);
-    r[A0] = load(c, r[A13] + P::ROLL_POS);
+    r[A0] = observe_fighter_word(c, r[A13], FighterWord::roll_position);
     r[A1] = gsp_add(c, r[A1], r[A0], 0) & 0xFF;
     c->z = r[A1] == 0;
     gsp_st(c, r[A13] + P::ROLL_POS, 0, r[A1]);
@@ -169,13 +170,13 @@ void tgt_ground(gsp_t *c)
 void set_target_offsets(gsp_t *c)
 {
     uint32_t *r = c->r;
-    r[A14] = load(c, r[A11] + P::WRESTLERNUM);
+    r[A14] = observe_fighter_word(c, r[A11], FighterWord::character);
     r[A1] = kTargetAreasPerFighter;
     r[A1] = low_product(c, r[A1], r[A14]);
     r[A1] = gsp_add(c, r[A1], r[A0], 0);
     r[A0] = kTargetOffsetBits;
     r[A1] = low_product(c, r[A1], r[A0]);
-    r[A0] = load(c, gsp_add(c, gsp_sll(c, load(c, r[A11] + P::PLYRMODE), 5), A.target_mode_table, 0), 1);
+    r[A0] = load(c, gsp_add(c, gsp_sll(c, observe_fighter_word(c, r[A11], FighterWord::mode), 5), A.target_mode_table, 0), 1);
     r[A1] = gsp_add(c, r[A1], r[A0], 0);
     gsp_st(c, r[A13] + P::TGT_XOFF, 0, r[A0] = load(c, r[A1]));
     r[A1] += 16;

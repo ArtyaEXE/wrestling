@@ -107,7 +107,7 @@ bool layout_one(gsp_t *c)
     auto &r=c->r;
     const auto w=r[A13];
     auto priority=gsp_ld(c,w+P::OBJ_ZPOS,1)|0x10000000u;
-    if (rd_word(c,w+P::INRING) && int32_t(priority)<=0x15ac0000) {
+    if (fighter_word(c, w, FighterWord::ring_level) && int32_t(priority)<=0x15ac0000) {
         native::hit(far_side); priority-=0x01e50000u;
     }
     gsp_st(c,w+P::OBJ_PRIORITY,1,priority);
@@ -121,10 +121,10 @@ bool layout_one(gsp_t *c)
         gsp_st(c,obj+D::OYVAL,1,r[A6]); gsp_st(c,obj+D::OZVAL,1,r[A2]);
     }
     r[A7]=(rd_word(c,w+P::OBJ_CONTROL)&0x30u)|I::DMAWNZ;
-    r[A10]=0; r[A11]=rd_word(c,w+P::GROUND_Y);
+    r[A10]=0; r[A11]=fighter_word(c, w, FighterWord::ground_height);
     gsp_st(c,w+P::PLYR_SHADOW,0,0); r[A0]=arena.shadow;
     save_register(c,gsp_ld(c,w+P::OBJ_PRIORITY,1));
-    gsp_st(c,w+P::OBJ_PRIORITY,1,rd_word(c,w+P::INRING) ? 0x106a0000u : 0x13c80000u);
+    gsp_st(c,w+P::OBJ_PRIORITY,1,fighter_word(c, w, FighterWord::ring_level) ? 0x106a0000u : 0x13c80000u);
     plot_piece(c);
     r[A14]=restore_register(c); gsp_st(c,w+P::OBJ_PRIORITY,1,r[A14]);
     r[A0]=rd_word(c,r[A8]+D::OXPOS);

@@ -1,3 +1,4 @@
+#include "game/fighter_motion.h"
 #include "game/choke_slide.h"
 #include "game/move_sequence.h"
 
@@ -16,7 +17,7 @@ int finish(gsp_t *c, const Choke &m, uint32_t fighter)
 {
     const MoveInputCheck check(c);
     if (check.animation_locked(fighter)) { native::hit(locked); return m.sequence.restart(c); }
-    const auto fighter_mode = rd_word(c, fighter + P::PLYRMODE);
+    const auto fighter_mode = fighter_word(c, fighter, FighterWord::mode);
     check.publish(A0, fighter_mode);
     if (check.equal(fighter_mode, P::MODE_ONTURNBKL) || check.equal(fighter_mode, P::MODE_RUNNING)) {
         native::hit(mode); return m.sequence.restart(c);

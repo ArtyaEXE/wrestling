@@ -103,7 +103,7 @@ void set_my(gsp_t *c, uint32_t field, uint32_t v) { wr_word(c, c->r[A13] + field
 // SETMODE (MACROS.H): the mode, unless dead. A0 kept (PUSH / PULL).
 void setmode(gsp_t *c, uint32_t mode)
 {
-    if (my(c, P::PLYRMODE) != P::MODE_DEAD) set_my(c, P::PLYRMODE, mode);
+    if (fighter_word(c, c->r[A13], FighterWord::mode) != P::MODE_DEAD) set_fighter_word(c, c->r[A13], FighterWord::mode, mode);
 }
 
 // CALLA change_anim1a: A0 the script.
@@ -154,9 +154,9 @@ bool mode_bouncing(gsp_t *c, const W &w)
     wr_long(c, c->r[A13] + P::OBJ_ZVEL, 0);
     if (!(((c->r[A0] = my(c, P::ANIMODE)) >> N::MODE_END_BIT) & 1)) return true;
     hit(p_bounce_end);
-    set_my(c, P::MOVE_DIR, c->r[A0] = my(c, P::MOVE_DIR) ^ (G::MOVE_LEFT + G::MOVE_RIGHT));
-    c->r[A1] = (my(c, P::NEW_FACING_DIR) & (G::MOVE_UP + G::MOVE_DOWN)) | c->r[A0];
-    set_my(c, P::FACING_DIR, c->r[A1]);
+    set_fighter_word(c, c->r[A13], FighterWord::move_direction, c->r[A0] = fighter_word(c, c->r[A13], FighterWord::move_direction) ^ (G::MOVE_LEFT + G::MOVE_RIGHT));
+    c->r[A1] = (fighter_word(c, c->r[A13], FighterWord::next_facing) & (G::MOVE_UP + G::MOVE_DOWN)) | c->r[A0];
+    set_fighter_word(c, c->r[A13], FighterWord::facing, c->r[A1]);
     if (!anim1a(c, w.run2_anim)) return false;
     setmode(c, P::MODE_RUNNING);
     return true;
@@ -222,8 +222,8 @@ bool mode_puppet(gsp_t *c, const W &)
     if (s32(c->r[A0]) < s32(kPuppetTimeout)) return true;
     hit(p_pp_timeout);
     setmode(c, P::MODE_NORMAL);
-    c->r[A0] = my(c, P::WRESTLERNUM) << 6;  // FACE24TBL #stand_tbl
-    if (!(((c->r[A14] = my(c, P::FACING_DIR)) >> G::MOVE_UP_BIT) & 1)) {
+    c->r[A0] = fighter_word(c, c->r[A13], FighterWord::character) << 6;  // FACE24TBL #stand_tbl
+    if (!(((c->r[A14] = fighter_word(c, c->r[A13], FighterWord::facing)) >> G::MOVE_UP_BIT) & 1)) {
         hit(p_pp_face);
         c->r[A0] += 32;
     }
@@ -262,12 +262,12 @@ bool escape_pin(gsp_t *c)
     wr_word(c, pinner + P::STATUS_FLAGS, flags);
     if (!(flags & P::M_DID_RAISEARM)) {
         r[A8] = pinner;
-        const auto slot = rd_word(c, pinner + P::WRESTLERNUM);
+        const auto slot = fighter_word(c, pinner, FighterWord::character);
         wr_long(c, pinner + P::SPECIAL_MOVE_ADDR, rd_long(c, pin_escape.animation_table + slot * 32));
     }
 
-    set_my(c, P::PLYRMODE, P::MODE_ONGROUND);
-    r[A1] = my(c, P::PLYRNUM);
+    set_fighter_word(c, c->r[A13], FighterWord::mode, P::MODE_ONGROUND);
+    r[A1] = fighter_word(c, c->r[A13], FighterWord::roster_slot);
     set_result_flags(c, r[A1]);
     if (!call_cpp<adjust_health>(c, {{A0, 2}})) return false;
     for (auto field : {P::GETUP_TIME, P::DELAY_METER, P::I_WILL_DIE}) set_my(c, field, 0);
@@ -279,7 +279,7 @@ bool escape_pin(gsp_t *c)
     const auto status = r[A13] + P::STATUS_FLAGS;
     wr_long(c, status, (rd_long(c, status) | P::M_DID_BUCKOFF | P::M_NEW_BUCKOFF) &
                        ~(P::M_DO_BUCKOFF | P::M_PINNED | P::M_PINABLE));
-    if (!anim1a(c, rd_long(c, pin_escape.hit_ground + my(c, P::WRESTLERNUM) * 32))) return false;
+    if (!anim1a(c, rd_long(c, pin_escape.hit_ground + fighter_word(c, c->r[A13], FighterWord::character) * 32))) return false;
     set_my(c, P::ANIMODE, my(c, P::ANIMODE) | N::MODE_NOCOLLIS);
 
     for (unsigned i = 0; i < G::NUM_WRES; ++i) {
@@ -292,7 +292,7 @@ bool escape_pin(gsp_t *c)
     r[A14] = 0;
     for (unsigned i = 0; i < 2; ++i) {
         const auto player = wrestler_at_slot(c, pin_escape.players + i * 32);
-        if (player) wr_word(c, player + P::PLYR_TYPE, 0);
+        if (player) set_fighter_word(c, player, FighterWord::control_type, 0);
     }
     if (!call_cpp<count_extra_wrestlers>(c)) return false;
     uint32_t announcer;
@@ -329,7 +329,7 @@ bool mode_dead(gsp_t *c, const W &)
         if (left) hit(p_dd_run_left);
         set_my(c, P::STICK_VAL_CUR, r[A14] = left ? G::MOVE_LEFT : G::MOVE_RIGHT);
         if (!anim1a(c, A.start_run_anim)) return false;
-        r[A14] = rd_long(c, A.run_speeds + (my(c, P::WRESTLERNUM) << 5));
+        r[A14] = rd_long(c, A.run_speeds + (fighter_word(c, c->r[A13], FighterWord::character) << 5));
         if (left) r[A14] = 0u - r[A14];
         wr_long(c, c->r[A13] + P::OBJ_XVEL, r[A14]);
         return true;
@@ -343,15 +343,15 @@ bool mode_dead(gsp_t *c, const W &)
         bool buck;
         if (eight_on_one(c)) {  // the 8-on-1: only the player
             hit(p_dd_8on1);
-            buck = s32(r[A14] = my(c, P::PLYRNUM)) < 2;
+            buck = s32(r[A14] = fighter_word(c, c->r[A13], FighterWord::roster_slot)) < 2;
         } else {  // lost a round already?
             r[A0] = rd_word(c, A.p1rounds);
-            if ((r[A14] = my(c, P::PLYR_SIDE)) == 0) r[A0] = rd_word(c, A.p2rounds);
+            if ((r[A14] = fighter_word(c, c->r[A13], FighterWord::team)) == 0) r[A0] = rd_word(c, A.p2rounds);
             buck = r[A0] != 0;
         }
         if (buck) {
             r[A8] = r[A13];
-            buck = combo_available(c, r[A13]) && (r[A14] = my(c, P::INRING)) == 0 &&
+            buck = combo_available(c, r[A13]) && (r[A14] = fighter_word(c, c->r[A13], FighterWord::ring_level)) == 0 &&
                    (r[A14] = rd_word(c, A.in_finish_move)) == 0 && (r[A14] = rd_word(c, A.finish_completed)) == 0;
         }
         if (!buck) {
@@ -380,7 +380,7 @@ void move_w(gsp_t *c, const W &w)
     hit(p_move);
     c->r[A11] = w.secret_moves;
     if (!call_cpp<check_secret_moves>(c)) return;
-    const auto offset = gsp_sll(c, my(c, P::PLYRMODE), 5);
+    const auto offset = gsp_sll(c, fighter_word(c, c->r[A13], FighterWord::mode), 5);
     c->r[A0] = rd_long(c, gsp_add(c, offset, w.mode_table, 0));
     // A mode handler can return with the dispatch calculation's carry.
     set_result_flags(c, c->r[A0]);

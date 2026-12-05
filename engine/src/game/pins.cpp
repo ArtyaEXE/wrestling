@@ -47,14 +47,14 @@ void ck_teammate_pin(gsp_t *c)
     uint32_t *r = c->r;
     const uint32_t a2 = r[A2], a3 = r[A3];
     r[A1] = A.process_ptrs;
-    r[A2] = load(c, r[A13] + P::PLYR_SIDE);
+    r[A2] = observe_fighter_word(c, r[A13], FighterWord::team);
     bool found = false;
     for (r[A0] = G::NUM_WRES; r[A0] != 0; r[A0]--) {
         r[A3] = observe_wrestler_at_slot(c, r[A1]);
         r[A1] += 32;
         if (!r[A3]) continue;
         if (gsp_sub(c, r[A13], r[A3], 0), c->z) continue;
-        r[A14] = load(c, r[A3] + P::PLYR_SIDE);
+        r[A14] = observe_fighter_word(c, r[A3], FighterWord::team);
         if (gsp_sub(c, r[A2], r[A14], 0), !c->z) continue;
         c->z = !(((r[A14] = load(c, r[A3] + P::STATUS_FLAGS)) >> P::B_DID_PIN) & 1);
         if (!c->z) {
@@ -72,7 +72,7 @@ void ck_teammate_pin(gsp_t *c)
 void raisearm_check(gsp_t *c)
 {
     uint32_t *r = c->r;
-    if ((r[A14] = load(c, A.royal_rumble)) != 0 && (r[A14] = load(c, r[A13] + P::PLYR_TYPE)) == 0) {
+    if ((r[A14] = load(c, A.royal_rumble)) != 0 && (r[A14] = observe_fighter_word(c, r[A13], FighterWord::control_type)) == 0) {
         r[A14] = load(c, load(c, A.final_ptr, 1));
         if (!c->n) {
             hit(p_ra_rumble);
@@ -80,7 +80,7 @@ void raisearm_check(gsp_t *c)
             return;
         }
     }
-    r[A0] = load(c, r[A13] + P::PLYR_SIDE);
+    r[A0] = observe_fighter_word(c, r[A13], FighterWord::team);
     r[A2] = A.process_ptrs;
     r[A4] = 0;
     c->z = 1;
@@ -88,9 +88,9 @@ void raisearm_check(gsp_t *c)
         r[A3] = observe_wrestler_at_slot(c, r[A2]);
         r[A2] += 32;
         if (!r[A3]) continue;
-        r[A14] = load(c, r[A3] + P::PLYR_SIDE);
+        r[A14] = observe_fighter_word(c, r[A3], FighterWord::team);
         if (gsp_sub(c, r[A0], r[A14], 0), c->z) continue;
-        r[A14] = load(c, r[A3] + P::PLYRMODE);
+        r[A14] = observe_fighter_word(c, r[A3], FighterWord::mode);
         if (gsp_sub(c, r[A14], P::MODE_DEAD, 0), !c->z) {
             hit(p_ra_alive);
             c->c = 0;
@@ -102,10 +102,10 @@ void raisearm_check(gsp_t *c)
             c->c = 0;
             return;
         }
-        if ((r[A3] = load(c, r[A3] + P::INRING)) != 0) continue;
+        if ((r[A3] = observe_fighter_word(c, r[A3], FighterWord::ring_level)) != 0) continue;
         r[A4] = gsp_add(c, r[A4], 1, 0);
     }
-    if ((r[A14] = load(c, r[A13] + P::INRING)) != 0) {
+    if ((r[A14] = observe_fighter_word(c, r[A13], FighterWord::ring_level)) != 0) {
         hit(p_ra_out);
     } else {
         GSP_NZ(c, r[A4]);  // move a4,a4
@@ -125,14 +125,14 @@ bool try_queue_pin(gsp_t *c, uint32_t fighter)
 {
     uint32_t *r = c->r;
     r[A0] = A.process_ptrs;
-    r[A3] = load(c, fighter + P::PLYR_SIDE);
+    r[A3] = observe_fighter_word(c, fighter, FighterWord::team);
     for (r[A1] = G::NUM_WRES; r[A1] != 0; r[A1]--) {
         r[A2] = observe_wrestler_at_slot(c, r[A0]);
         r[A0] += 32;
         if (!r[A2]) continue;
-        r[A14] = load(c, r[A2] + P::PLYR_SIDE);
+        r[A14] = observe_fighter_word(c, r[A2], FighterWord::team);
         if (gsp_sub(c, r[A3], r[A14], 0), c->z) continue;
-        r[A14] = load(c, r[A2] + P::PLYRMODE);
+        r[A14] = observe_fighter_word(c, r[A2], FighterWord::mode);
         if (gsp_sub(c, r[A14], P::MODE_DEAD, 0), !c->z) {
             hit(p_cp_alive);
             c->c = 0;

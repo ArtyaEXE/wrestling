@@ -71,10 +71,11 @@ static_assert(GSP_ROSTER_COUNT == eq::game::NUM_WRES);
 using game::FighterMotion;
 using game::CameraPositions;
 static_assert(sizeof(game::SplitFixedPoint) == 4 && offsetof(game::SplitFixedPoint, whole) == 2);
-static_assert(FighterMotion::image_bytes * 8 == GSP_FIGHTER_MOTION_BITS);
+static_assert(sizeof(game::FighterLong) == 4 && offsetof(game::FighterLong, high) == 2);
+static_assert(sizeof(FighterMotion) == FighterMotion::image_bytes && FighterMotion::image_bytes * 8 == GSP_FIGHTER_MOTION_BITS);
 static_assert(sizeof(CameraPositions) * 8 == GSP_CAMERA_POS_BITS && CameraPositions::entries == GSP_ROSTER_COUNT + 1);
 namespace P = eq::plyr;
-static_assert(GSP_PROCESS_HEADER_BITS == P::OBJ_XPOS && P::OBJ_XPOS + GSP_FIGHTER_MOTION_BITS == P::CODE_ADDR);
+static_assert(GSP_PROCESS_HEADER_BITS == P::OBJ_XPOS && P::OBJ_XPOS + GSP_FIGHTER_MOTION_BITS == P::PLYR_SHADOW);
 static_assert(P::OBJ_XPOS + offsetof(FighterMotion, priority) * 8 == P::OBJ_PRIORITY);
 static_assert(P::OBJ_XPOS + offsetof(FighterMotion, body) * 8 == P::OBJ_BOXXOFF);
 static_assert(P::OBJ_XPOS + offsetof(FighterMotion, contact) * 8 == P::OBJ_COLLX1);
@@ -89,6 +90,14 @@ static_assert(links_offset + offsetof(game::FighterLinks, offset) * 8 == P::ATTA
 static_assert(links_offset + offsetof(game::FighterLinks, partner) * 8 == P::ATTACH_PROC);
 static_assert(links_offset + offsetof(game::FighterLinks, image_offset) * 8 == P::ATTACHIMG_XOFF);
 static_assert(P::ATTACHIMG_XOFF + 3 * 16 == P::CODE_ADDR);
+constexpr auto activity_offset = P::OBJ_XPOS + offsetof(FighterMotion, activity) * 8;
+static_assert(activity_offset == P::CODE_ADDR);
+static_assert(activity_offset + offsetof(game::FighterActivity, allowed_directions) * 8 == P::CAN_MOVE_DIR);
+static_assert(activity_offset + offsetof(game::FighterActivity, last_attacker) * 8 == P::WHOHITME);
+static_assert(activity_offset + offsetof(game::FighterActivity, pinning_wrestler) * 8 == P::WHOPINNEDME);
+static_assert(activity_offset + offsetof(game::FighterActivity, ring_level) * 8 == P::INRING);
+static_assert(activity_offset + offsetof(game::FighterActivity, mode) * 8 == P::PLYRMODE);
+static_assert(activity_offset + offsetof(game::FighterActivity, dizzy_count) * 8 == P::PLYR_DIZZY_CNT);
 static_assert(PaletteState::banks == eq::sys::NUMPAL && PaletteState::capacity == eq::sys::NUMPALT);
 static_assert(offsetof(game::PendingPalette, source) * 8 == eq::sys::PALSRC &&
               offsetof(game::PendingPalette, destination) * 8 == eq::sys::PALDEST);

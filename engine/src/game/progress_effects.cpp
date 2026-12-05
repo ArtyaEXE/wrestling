@@ -1,5 +1,6 @@
 // PROGRESS.ASM: the ladder page's actors and props - the cursors of the head-to-head choice (mk_pcurs), the beaten
 // wrestlers lying there (CREATE_OTHER_BODIES) and the animation code of their poses: Fuji, the urn (also Taker's in a match), Doink's water, Bam Bam's smoke, ANIMATE_OBJ.
+#include "game/fighter_motion.h"
 #include "game/integer_math.h"
 #include "game/crowd_tracks.h"
 #include "game/sound_effects.h"
@@ -162,7 +163,7 @@ bool create_water(gsp_t *c)
     push_sp<KEEP_ALL>(c);
     r[A0] = gsp_sub(c, ld(c, r[A13] + P::OBJ_XPOS), 10u << 16, 0);
     if (!prop(c, 0x58u << 16, a.water_image, a.water_anim)) return false;
-    wr_word(c, r[A0] + kUnused, rd_word(c, r[A13] + P::PLYRNUM));
+    wr_word(c, r[A0] + kUnused, fighter_word(c, r[A13], FighterWord::roster_slot));
     pull_sp<KEEP_ALL>(c);
     return true;
 }

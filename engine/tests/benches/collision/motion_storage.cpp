@@ -11,6 +11,49 @@ bool geometry(machine::Machine &m, std::string &error)
 {
     return m.bind_process_pool(error) && m.bind_roster(error) && m.bind_fighter_motion(error);
 }
+
+bool activity_fields(gsp_t *c, uint32_t fighter)
+{
+    constexpr std::pair<FighterWord, uint32_t> fields[] = {
+        {FighterWord::roll_position, P::ROLL_POS}, {FighterWord::getup_time, P::GETUP_TIME},
+        {FighterWord::allowed_directions, P::CAN_MOVE_DIR}, {FighterWord::temporary_directions, P::CAN_MOVE_TEMP},
+        {FighterWord::x_bound, P::X_BOUND}, {FighterWord::z_bound, P::Z_BOUND},
+        {FighterWord::move_direction, P::MOVE_DIR}, {FighterWord::facing, P::FACING_DIR},
+        {FighterWord::next_facing, P::NEW_FACING_DIR}, {FighterWord::hit_blocker, P::HITBLOCKER},
+        {FighterWord::hit_side, P::PLYR_HIT_SIDE}, {FighterWord::ring_level, P::INRING},
+        {FighterWord::ground_height, P::GROUND_Y}, {FighterWord::roster_slot, P::PLYRNUM},
+        {FighterWord::character, P::WRESTLERNUM}, {FighterWord::control_type, P::PLYR_TYPE},
+        {FighterWord::team, P::PLYR_SIDE}, {FighterWord::mode, P::PLYRMODE},
+        {FighterWord::attack_mode, P::ATTACK_MODE}, {FighterWord::attack_type, P::ATTACK_TYPE},
+        {FighterWord::attack_time, P::ATTACK_TIME}, {FighterWord::dizzy, P::PLYR_DIZZY},
+        {FighterWord::dizzy_count, P::PLYR_DIZZY_CNT},
+    };
+    for (const auto &[field, offset] : fields) {
+        wr_word(c, fighter + offset, 0x8000u + offset);
+        if (fighter_word(c, fighter, field) != 0xffff8000u + offset) {
+            std::fprintf(stderr, "Fighter activity read differs at offset %03x\n", offset);
+            return false;
+        }
+        set_fighter_word(c, fighter, field, offset);
+        if (rd_word(c, fighter + offset) != offset) {
+            std::fprintf(stderr, "Fighter activity write differs at offset %03x\n", offset);
+            return false;
+        }
+    }
+    set_fighter_word(c, fighter, FighterWord::mode, 0x8001);
+    c->c = c->v = 1;
+    if (observe_fighter_word(c, fighter, FighterWord::mode) != 0xffff8001u || !c->n || c->z || !c->c || c->v) {
+        std::fputs("Fighter activity observation lost the signed value or flags\n", stderr);
+        return false;
+    }
+    c->fs[0] = 32;
+    if (fighter_word(c, fighter, FighterWord::mode) != rd_long(c, fighter + P::PLYRMODE)) {
+        std::fputs("Fighter activity read ignored the compatibility field width\n", stderr);
+        return false;
+    }
+    gsp_set_st(c, 0x30);
+    return true;
+}
 } // namespace
 
 int check_motion_storage()
@@ -53,6 +96,7 @@ int check_motion_storage()
         c->r[SP] = eq::sys::STCKST;
         gsp_ram = m->ram.data();
         gsp_set_st(c, 0x30);
+        if (!activity_fields(c, start)) return 1;
         wr_long(c, start + P::OBJ_XPOS, 0x1450abcdu);
         store_fighter_axis(c, start, false, 0x9876);
         if (fighter_position(c, start).x != 0x9876abcdu) {

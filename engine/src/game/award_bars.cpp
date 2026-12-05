@@ -1,3 +1,4 @@
+#include "game/fighter_motion.h"
 #include "game/award_icons.h"
 #include "game/held_controls.h"
 #include "game/mproc.h"
@@ -267,7 +268,7 @@ int start_round_awards(gsp_t *c)
     normalize_match_awards(c);
     for (unsigned i = 0; i < max_bars * record_size * 2; i += 32) wr_long(c, awards.bars + i, 0);
     wr_long(c, awards.state, 0);
-    const auto side = rd_word(c, saved.a10 + eq::plyr::PLYR_SIDE);
+    const auto side = fighter_word(c, saved.a10, FighterWord::team);
     if (!present_player_awards(c, owner, side, 1)) return 1;
     wr_long(c, awards.state, 1);
     return wait_award_stage(c, {1, display_interval, 0, 0});

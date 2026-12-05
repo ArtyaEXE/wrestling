@@ -1,5 +1,6 @@
 // SELECT.ASM: the match time for the pin speed table (calc_match_time_*), Howard's line when initials are entered
 // (howard_wins), the wrestler's name called on the select screen, the croutons, and GAME OVER (do_game_over).
+#include "game/fighter_motion.h"
 #include "game/ladder_match.h"
 #include "game/match_flow.h"
 #include "game/award_icons.h"
@@ -62,7 +63,7 @@ bool match_time(gsp_t *c)
 void store_time(gsp_t *c)
 {
     auto &r = c->r;
-    r[A0] = rd_word(c, r[A10] + P::PLYR_SIDE);
+    r[A0] = fighter_word(c, r[A10], FighterWord::team);
     gsp_sub(c, r[A0], 2, 0);
     if (!(c->n ^ c->v)) {
         native::hit(time_drone);
@@ -92,7 +93,7 @@ bool store_total_match_time(gsp_t *c)
         const Frame f(c);
         if (!match_time(c)) return false;
     }
-    r[A0] = rd_word(c, r[A10] + P::PLYRNUM);
+    r[A0] = fighter_word(c, r[A10], FighterWord::roster_slot);
     gsp_sub(c, r[A0], 2, 0);
     if (!(c->n ^ c->v)) {
         native::hit(time_drone);

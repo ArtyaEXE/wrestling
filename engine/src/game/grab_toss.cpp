@@ -68,7 +68,7 @@ int finish(gsp_t *c, const Toss &move, uint32_t fighter)
 {
     const MoveInputCheck check(c);
     if (check.animation_locked(fighter)) { native::hit(locked); return listen(c, move); }
-    const auto mode = rd_word(c, fighter + P::PLYRMODE);
+    const auto mode = fighter_word(c, fighter, FighterWord::mode);
     if (check.equal(mode, P::MODE_HEADHOLD)) { native::hit(holding); return start(c, move); }
 
     const auto process = Process(c).base;
@@ -88,7 +88,7 @@ int finish(gsp_t *c, const Toss &move, uint32_t fighter)
         }
         const auto opponent = opponent_process(c, fighter);
         check.publish(A0, opponent);
-        const auto attack = rd_word(c, opponent + P::ATTACK_TYPE);
+        const auto attack = fighter_word(c, opponent, FighterWord::attack_type);
         airborne = check.equal(attack, eq::damage::AT_LEAPING);
         if (airborne) native::hit(leaping);
         else {
@@ -100,7 +100,7 @@ int finish(gsp_t *c, const Toss &move, uint32_t fighter)
     const auto &animations = move.animations[airborne];
     auto animation = animations[0];
     if (animations[1]) {
-        const auto facing = rd_word(c, process + P::FACING_DIR);
+        const auto facing = fighter_word(c, process, FighterWord::facing);
         check.publish(A14, facing);
         if (!(facing & (1u << G::MOVE_UP_BIT))) animation = animations[1];
     }
@@ -110,8 +110,8 @@ int finish(gsp_t *c, const Toss &move, uint32_t fighter)
     if (move.style == Style::taker) {
         native::hit(detach);
         set_grapple_partner(c, fighter, 0);
-        if (!check.equal(rd_word(c, process + P::PLYRMODE), P::MODE_DEAD))
-            wr_word(c, process + P::PLYRMODE, P::MODE_NORMAL);
+        if (!check.equal(fighter_word(c, process, FighterWord::mode), P::MODE_DEAD))
+            set_fighter_word(c, process, FighterWord::mode, P::MODE_NORMAL);
         check.flags(0);
     }
     return sleep(c, prcslp, 20, move.wakes[airborne && move.style != Style::taker ? air_recovery : ground_recovery]);

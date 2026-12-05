@@ -261,7 +261,7 @@ bool optimal_position(gsp_t *c)
     r[A0] = rd_long(c, r[A13] + P::WHOIHIT);
     r[A2] = rd_long(c, r[A13] + P::OBJ_XPOS);
     r[A1] = 70u << 16;
-    r[A3] = rd_word(c, r[A13] + P::FACING_DIR);
+    r[A3] = fighter_word(c, r[A13], FighterWord::facing);
     if ((r[A3] >> G::MOVE_LEFT_BIT) & 1) r[A1] = gsp_sub(c, 0, r[A1], 0);
     r[A2] = gsp_add(c, r[A2], r[A1], 0);
     wr_long(c, r[A0] + P::OBJ_XPOS, r[A2]);
@@ -296,15 +296,15 @@ bool new_position(gsp_t *c)
     wr_word(c, r[A13] + P::OBJ_XPOSINT, rd_word(c, r[A0]));
     wr_word(c, r[A13] + P::OBJ_ZPOSINT, rd_word(c, r[A0] + 16));
     wr_word(c, r[A13] + P::OBJ_YPOSINT, rd_word(c, r[A0] + 32));
-    wr_word(c, r[A13] + P::GROUND_Y, rd_word(c, r[A0] + 32));
-    wr_word(c, r[A13] + P::INRING, rd_word(c, r[A0] + 48));
+    set_fighter_word(c, r[A13], FighterWord::ground_height, rd_word(c, r[A0] + 32));
+    set_fighter_word(c, r[A13], FighterWord::ring_level, rd_word(c, r[A0] + 48));
     return true;
 }
 
 // BAMSEQ2 #hit_ground: down on the ground at once; #set_pal / #restore_pal: burnt blue (TEMP_PAL) and back.
 bool snap_to_ground(gsp_t *c)
 {
-    wr_word(c, c->r[A13] + P::OBJ_YPOSINT, rd_word(c, c->r[A13] + P::GROUND_Y));
+    wr_word(c, c->r[A13] + P::OBJ_YPOSINT, fighter_word(c, c->r[A13], FighterWord::ground_height));
     return true;
 }
 template <bool Burn>

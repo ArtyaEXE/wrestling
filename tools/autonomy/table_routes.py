@@ -143,6 +143,26 @@ def tune_cursor_sources(asm):
     return found
 
 
+def verify_fighter_animation_commands(asm, build, report):
+    from xgen import fighter_animation_commands, fighter_animation_header
+
+    generated = build / 'xlat/fighter_animation.inc'
+    if generated.read_text(encoding='utf8') != fighter_animation_header(asm):
+        raise ValueError('linked fighter animation command metadata differs from the original table')
+    player = 'player_animation_legacy.cpp.obj'
+    reference = 'reference_animation_legacy.cpp.obj'
+    game_objects = report['link']['map_objects']
+    reference_map = (build / 'wwf_engine.map').read_text(encoding='utf8')
+    if player not in game_objects or reference in game_objects or reference not in reference_map or player in reference_map:
+        raise ValueError('fighter animation fallback provider linked into the wrong executable')
+    commands = fighter_animation_commands(asm)
+    return dict(count=len(commands), status='confirmed',
+                source='ANIM::__blk185#ani_commands',
+                evidence='assembled slots match the generated command identities; only the reference links guest dispatch',
+                slots=[dict(opcode=index, label=label, address=f'{address:08X}')
+                       for index, (label, address) in enumerate(commands)])
+
+
 def verified_sources(report):
     if report['link']['missing_compile_commands'] or not all(unit['ast_ok'] for unit in report['units']):
         return set()

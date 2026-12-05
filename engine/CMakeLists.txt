@@ -50,12 +50,14 @@ if(TRUE)
     endif()
   endif()
   include(${WWF_XLAT_DIR}/modules.cmake)
-  add_custom_command(OUTPUT ${WWF_XLAT_SOURCES} ${WWF_XLAT_DIR}/eq.h ${WWF_XLAT_DIR}/moves.inc
+  add_custom_command(OUTPUT ${WWF_XLAT_SOURCES} ${WWF_XLAT_DIR}/eq.h ${WWF_XLAT_DIR}/moves.inc ${WWF_XLAT_DIR}/fighter_animation.inc
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../tools/xlat/xgen.py ${WWF_XLAT_ARGS}
     DEPENDS ${WWF_XLAT_TOOLS} ${WWF_NATIVES_FILE} ${WWF_EXTRAS} ${WWF_GEN_DIR}/imgrom.txt
     COMMENT "Translating the original source (tools/xlat)")
   # strikes.cpp includes the generated moves.inc: rebuilt after xgen, in the same build
   set_source_files_properties(src/game/strikes.cpp PROPERTIES OBJECT_DEPENDS ${WWF_XLAT_DIR}/moves.inc)
+  set_source_files_properties(src/game/anim.cpp src/machine/player_animation_legacy.cpp
+    PROPERTIES OBJECT_DEPENDS ${WWF_XLAT_DIR}/fighter_animation.inc)
   if(TRUE)
     # Generated C and the C++ runtime share the entire gsp_t layout.
     set_property(SOURCE ${WWF_XLAT_SOURCES} APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/machine/cpu/gsp.h")
@@ -73,7 +75,8 @@ if(TRUE)
       src/machine/reference_match_title.cpp src/machine/reference_match_announcement.cpp
       src/machine/reference_award_options.cpp src/machine/reference_message_motion.cpp
       src/machine/reference_award_bars.cpp src/machine/reference_bonus_message.cpp
-      src/machine/reference_combat_messages.cpp src/machine/reference_tune_legacy.cpp)
+      src/machine/reference_combat_messages.cpp src/machine/reference_tune_legacy.cpp
+      src/machine/reference_animation_legacy.cpp)
     target_include_directories(wwf_xgame PUBLIC src/machine PRIVATE src "${CMAKE_BINARY_DIR}")
     set_source_files_properties(src/machine/reference_bounds.cpp src/machine/reference_ropes.cpp
       src/machine/reference_animation_checks.cpp src/machine/reference_life_data.cpp
@@ -275,6 +278,7 @@ set(WWF_STANDALONE_SOURCES
   "${PROJECT_SOURCE_DIR}/src/machine/player_dcs_logo.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_button_wait.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_tune_legacy.cpp"
+  "${PROJECT_SOURCE_DIR}/src/machine/player_animation_legacy.cpp"
   "${PROJECT_SOURCE_DIR}/src/game/match_intro.cpp"
   "${PROJECT_SOURCE_DIR}/src/game/award_options.cpp"
   "${PROJECT_SOURCE_DIR}/src/game/message_motion.cpp"

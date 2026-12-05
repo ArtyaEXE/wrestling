@@ -14,6 +14,7 @@
 #include "game/match_roster.h"
 #include "game/ropes.h"
 #include "game/animation_motion.h"
+#include "game/animation_legacy.h"
 #include "game/lockup.h"
 #include "game/progress_ladder.h"
 #include "game/animation_checks.h"
@@ -39,9 +40,11 @@
 #include <tuple>
 #include <array>
 #include <algorithm>
+#include <type_traits>
 
 #include "game/game.h"
 #include "xlat/eq.h"
+#include "xlat/fighter_animation.inc"
 
 namespace wwf::game {
 
@@ -58,7 +61,7 @@ namespace R = eq::ring;
 // The fields of an animation, from its ANIMODE (ANIM.ASM OANIMODE..).
 
 struct Addr {
-    uint32_t match_time, hyper_speed_on, commands, ani_zip;
+    uint32_t match_time, hyper_speed_on;
     uint32_t animate_wrestler, animate_wrestler1, animate_wrestler2, animate, next_command, next_command1,
         change_anim1, change_anim1a, change_anim2, change_anim2a;
     uint32_t round_tickcount, pcnt, combo_end_resume, combo_start_resume;
@@ -146,7 +149,7 @@ void set_animation_effect_context(gsp_t *c, const AnimationCursor &anim)
 // Publish the original command-entry state for direct returns and effects that still use its ABI.
 void prepare_legacy_command_state(gsp_t *c, const AnimationCursor &anim, unsigned command)
 {
-    const auto handler = rd_long(c, gsp_add(c, A.commands, 32 * command, 0));
+    const auto handler = animation_command_address(c, command);
     c->r[A0] = handler;
     set_result_flags(c, handler);
     set_animation_effect_context(c, anim);
@@ -563,7 +566,7 @@ bool ani_code(gsp_t *c, AnimationCursor &anim)
         ok = sound(c);
     } else {
         hit(p_code_fallback);
-        ok = call(c, target);
+        ok = call_unknown_animation_callback(c, target);
     }
     c->r[A10] = restore_register(c);
     if (!ok) return false;
@@ -2396,13 +2399,15 @@ struct CommandEntry {
     Probe *probe = nullptr;
 
     CommandEntry() = default;
-    CommandEntry(CursorCommand handler, Probe *p) : direct(handler), probe(p) {}
+    CommandEntry(CursorCommand handler, Probe *p, std::true_type) : direct(handler), probe(p) {}
 };
-#define CMD_AS(n, name, fn) {n, CommandEntry{fn, new Probe("anim (C++): command " #name)}}
+#define CMD_NAMED(n, name, symbol, fn) {n, CommandEntry{fn, new Probe("anim (C++): command " #name), \
+    std::bool_constant<animation_abi::fighter_commands[n].label == "_" #symbol>{}}}
+#define CMD_AS(n, name, fn) CMD_NAMED(n, name, name, fn)
 #define CMD(n, f) CMD_AS(n, f, f)
 const std::pair<int, CommandEntry> kCommands[] = {
     // THROW1 and the three MAX handlers in the shipped source only save the script PC.
-    CMD_AS(25, ani_throw1, ani_zip), CMD_AS(43, ani_zip_43, ani_zip),
+    CMD_AS(25, ani_throw1, ani_zip), CMD_NAMED(43, ani_zip_43, ani_zip, ani_zip),
     CMD_AS(60, ani_max_x, ani_zip), CMD_AS(61, ani_max_z, ani_zip), CMD_AS(62, ani_max_y_vel, ani_zip),
     CMD(8, ani_leapatopp), CMD(39, ani_leapatpos),
     CMD(96, ani_slideatopp),
@@ -2444,10 +2449,21 @@ const std::pair<int, CommandEntry> kCommands[] = {
 };
 #undef CMD
 #undef CMD_AS
-CommandEntry command_table[256];
-void fill_commands()
+#undef CMD_NAMED
+static_assert(std::size(kCommands) == std::size(animation_abi::fighter_commands));
+CommandEntry command_table[std::size(animation_abi::fighter_commands)];
+bool fill_commands(std::string &error)
 {
-    for (const auto &[n, e] : kCommands) command_table[n] = e;
+    std::array<bool, std::size(kCommands)> seen{};
+    for (const auto &[n, e] : kCommands) {
+        if (seen[n]) {
+            error = "duplicate fighter animation command";
+            return false;
+        }
+        seen[n] = true;
+        command_table[n] = e;
+    }
+    return true;
 }
 
 // The cursor drives the stream. Remaining register-based effects receive their original
@@ -2456,14 +2472,15 @@ Ran read_script(gsp_t *c, AnimationCursor anim, LeapHeight *leap_height = nullpt
 {
     auto &r = c->r;
     for (;;) {
+        const auto command_pc = anim.pc;
         const auto word = anim.word(c);
         if (s32(word) <= 0) {
             const auto n = word & 0xff;
             // SET_YVEL leaves A3 alone. ANI_CODE publishes the height unless its target also preserves it.
             if (n != (N::ANI_SET_YVEL & 0xffu) && n != (N::ANI_CODE & 0xffu))
                 publish_leap_height(c, anim.leap_height);
-            const auto &entry = command_table[n];
-            if (entry.direct) {
+            if (n < std::size(command_table)) {
+                const auto &entry = command_table[n];
                 hit(*entry.probe);
                 if (!entry.direct(c, anim)) {
                     publish_leap_height(c, anim.leap_height);
@@ -2472,8 +2489,7 @@ Ran read_script(gsp_t *c, AnimationCursor anim, LeapHeight *leap_height = nullpt
                 anim.track(c).write(TrackLong::cursor, anim.pc);
                 continue;
             }
-            // Keep the existing out-of-table path for unsupported script words.
-            r[A0] = word ? rd_long(c, gsp_add(c, A.commands, 32 * n, 0)) : 0;
+            if (!defer_unknown_animation_opcode(c, n, command_pc)) return Ran::Done;
             set_result_flags(c, r[A0]);
             set_animation_effect_context(c, anim);
             hit(r[A0] == 0 ? p_zip : p_command);
@@ -2504,9 +2520,6 @@ Ran read_script(gsp_t *c, AnimationCursor anim, LeapHeight *leap_height = nullpt
     }
 }
 
-// The handler of the command read_script stopped at.
-uint32_t handler_of(gsp_t *c) { return c->r[A0] == 0 ? A.ani_zip : c->r[A0]; }
-
 // One tick of the animation at A10: false = its frame goes on (or it ended); true = the script is to be read.
 bool due(gsp_t *c)
 {
@@ -2533,8 +2546,7 @@ bool animate(gsp_t *c)
         ran = read_script(c, {c->r[A13], c->r[A10], c->r[A4]});
     }
     if (ran == Ran::Done) return !c->stop;
-    const uint32_t h = handler_of(c);
-    return call(c, h);  // its return address in that frame's place
+    return call_legacy_animation_opcode(c, 1);
 }
 
 // animate_wrestler1 / 2: one of a13's animations.
@@ -2552,9 +2564,8 @@ int run_in_machine(gsp_t *c, bool reload, bool tick)
 {
     if (tick && !due(c)) return returns(c);
     if (reload) c->r[A4] = animation_track_at(c, c->r[A13], c->r[A10]).read(TrackLong::cursor);
-    if (read_script(c, {c->r[A13], c->r[A10], c->r[A4]}) == Ran::Done) return returns(c);
-    c->pc = handler_of(c);
-    return 1;
+    if (read_script(c, {c->r[A13], c->r[A10], c->r[A4]}) == Ran::Done) return c->stop ? 1 : returns(c);
+    return jump_legacy_animation_opcode(c);
 }
 
 int at_animate(gsp_t *c) { return run_in_machine(c, true, true); }
@@ -2591,7 +2602,7 @@ bool begin_animation(gsp_t *c, uint32_t wrestler, uint32_t field, uint32_t scrip
     // animate_wrestler, its two saved registers and animate's own call.
     const unsigned slots = caller_slots + 4;
     const auto ran = read_script(c, {wrestler, slot, script, slots}, leap_height);
-    const bool ok = ran == Ran::Done ? !c->stop : call(c, handler_of(c), {}, slots);
+    const bool ok = ran == Ran::Done ? !c->stop : call_legacy_animation_opcode(c, slots);
     r[A4] = a4;
     r[A10] = a10;
     set_result_flags(c, a4);
@@ -2715,6 +2726,7 @@ bool change_anim2a(gsp_t *c) { return begin_animation(c, c->r[A13], P::ANIMODE2,
 bool register_anim(const SymbolLookup &sym, std::string &error)
 {
     const Symbols s{sym, error};
+    bind_animation_legacy(s);
     bind_roll(s);
     bind_animation_geometry(s);
     bind_match_roster(s);
@@ -2736,7 +2748,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
     bind_input_direction(s);
     bind_animation_particles(s);
     bind_sweat(s);
-    A = {s("match_time"), s("hyper_speed_on"), s("__blk185#ani_commands"), s("_ani_zip"),
+    A = {s("match_time"), s("hyper_speed_on"),
          s("animate_wrestler"), s("animate_wrestler1"), s("animate_wrestler2"), s("animate"), s("_next_command"),
          s("_next_command1"), s("change_anim1"), s("change_anim1a"), s("change_anim2"), s("change_anim2a"),
          s("round_tickcount"),
@@ -2846,8 +2858,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
                                       {&A.vln_right_matedge, "vln_right_matedge"},
                                       {&A.vln_left_fence, "vln_left_fence"}, {&A.vln_right_fence, "vln_right_fence"}})
         *field = s(name);
-    if (!error.empty()) return false;
-    fill_commands();
+    if (!error.empty() || !fill_commands(error)) return false;
     for (const auto &[addr, fn, name] :
          {std::tuple{spin_slam.child, &wait_spin_slam, "spin slam delay"},
           std::tuple{spin_slam.wake, &finish_spin_slam, "spin slam immobilize"},

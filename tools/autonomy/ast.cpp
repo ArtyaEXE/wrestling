@@ -832,8 +832,9 @@ std::vector<CallbackOrigin> table_origins(CXCursor declaration, const string &so
         if (group == "animation-commands") {
             const auto entry = unwrap(column_value(row, 1, 2, true));
             const auto ctor = clang_getCursorReferenced(entry);
+            const auto arity = clang_Cursor_getNumArguments(ctor);
             if (ctor.kind != CXCursor_Constructor || name(clang_getCursorSemanticParent(ctor)) != "CommandEntry" ||
-                clang_Cursor_getNumArguments(ctor) != 2) {
+                (arity != 2 && arity != 3)) {
                 origins.push_back({group, clang_getNullCursor(), {}});
                 continue;
             }

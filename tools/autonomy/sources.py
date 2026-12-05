@@ -142,6 +142,7 @@ def analyze(build, env, report):
                     else: continue
                 if kind=='array-table':
                     if detail in known_tables and path.endswith('/moves.inc'): continue
+                    if detail=='fighter_commands' and path.endswith('/xlat/fighter_animation.inc'): continue
                     family='unclassified-array'
                 source = f'{path}:{ln}:{col}'
                 site = (source,key,family,detail,target)
@@ -170,7 +171,7 @@ def analyze(build, env, report):
     report['callback_sources']={group: sorted(rows) for group,rows in callback_sources.items()}
     report['open_callback_sources']={group: sorted(rows) for group,rows in open_callback_sources.items()}
     for p in sorted(generated):
-        if not p.endswith(('/moves.inc','/eq.h')):
+        if not p.endswith(('/moves.inc','/eq.h','/xlat/fighter_animation.inc')):
             gaps.append(dict(location=p,reason='generated include; table semantics require classification'))
     report['sites']=list(unique.values())
     for s in report['sites']:
@@ -191,8 +192,7 @@ def analyze(build, env, report):
     # Reviewed branches. Keep a newly introduced/changed compatibility transfer
     # in the inventory even if it has no reviewed guard.
     guards={('call_move_routine','return call(c, address);'):'target absent from direct routine bindings, chains and programs',
-            ('run_move','return jump(c, addr);'):'address absent from chains and programs',
-            ('animate',"return call(c, h);"):'script reader returned an unhandled command'}
+            ('run_move','return jump(c, addr);'):'address absent from chains and programs'}
     report['fallbacks']=[]
     for s in report['sites']:
         if s['family']=='compatibility-call-or-jump':

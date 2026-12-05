@@ -263,6 +263,14 @@ target_compile_definitions(bench_getup_meter PRIVATE WWF_BENCH_IMAGES="${bench_i
 module_bench(animation_checks conditions)
 module_bench(rare_animation state motion)
 module_bench(animation_routes spinslam callback_sounds fighter_start effect_children slide_motion leap_motion velocity_commands)
+add_executable(bench_fighter_animation_standalone animation_routes/standalone.cpp ${WWF_STANDALONE_SOURCES})
+target_link_libraries(bench_fighter_animation_standalone PRIVATE wwf_runtime)
+set_source_files_properties(animation_routes/standalone.cpp PROPERTIES
+  OBJECT_DEPENDS "${WWF_XLAT_DIR}/fighter_animation.inc")
+add_custom_target(check_fighter_animation_standalone
+  COMMAND $<TARGET_FILE:bench_fighter_animation_standalone>
+  DEPENDS bench_fighter_animation_standalone VERBATIM)
+add_dependencies(check_animation_routes check_fighter_animation_standalone)
 target_sources(bench_animation_routes PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 target_sources(bench_rare_animation PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 

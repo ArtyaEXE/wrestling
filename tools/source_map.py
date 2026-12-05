@@ -70,7 +70,7 @@ def animation_dispatch(build, report):
     source = (ROOT / 'engine/src/game/anim.cpp').read_text(encoding='utf-8')
     body = source.split('kCommands[] = {', 1)[1].split('\n};', 1)[0]
     commands = {}
-    for opcode, name in re.findall(r'\bCMD(?:_AS)?\((\d+),\s*(\w+),?', body):
+    for opcode, name in re.findall(r'\bCMD(?:_AS|_NAMED)?\((\d+),\s*(\w+),?', body):
         if int(opcode) in commands:
             raise ValueError(f'duplicate animation opcode {opcode}')
         commands[int(opcode)] = name

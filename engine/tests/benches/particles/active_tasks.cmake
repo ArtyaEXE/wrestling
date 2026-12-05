@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.16)
+
+file(REMOVE active-particles-ref.cmos)
+set(replay --headless 2890 --trace-game --no-sound)
+execute_process(COMMAND "${REFERENCE}" --no-natives ${replay} --start-state 2750 particle_tasks.state
+                --cmos active-particles-ref.cmos --trace active-particles.trace --snapshot 2756 active-particles-ref.state
+                RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE diagnostic)
+if(NOT status STREQUAL "0")
+  message(FATAL_ERROR "Original particle tasks failed: ${diagnostic}")
+endif()
+function(check_player stage)
+  file(REMOVE "${stage}.cmos")
+  execute_process(COMMAND "${PLAYER}" ${replay} ${ARGN} --cmos "${stage}.cmos" --compare-trace active-particles.trace
+                  RESULT_VARIABLE status OUTPUT_VARIABLE report ERROR_VARIABLE diagnostic)
+  if(NOT status STREQUAL "0")
+    message(FATAL_ERROR "${stage}: standalone particle tasks failed: ${diagnostic}")
+  endif()
+  foreach(counter "frame dispatches" "synchronous dispatches" "synchronous calls" "traps")
+    if(NOT report MATCHES "CPU ${counter} 0\n")
+      message(FATAL_ERROR "${stage}: standalone particle tasks used CPU ${counter}")
+    endif()
+  endforeach()
+  set(report "${report}" PARENT_SCOPE)
+endfunction()
+
+check_player(active-particles-game --start-state 2750 particle_tasks.state --snapshot 2756 active-particles-game.state)
+foreach(branch "blood spray: direct task" "blood drop: direct task" "impact sprite: direct task"
+               "salt_from_bucket: a particle" "special_ani: end of animation")
+  if(NOT report MATCHES "branch ${branch} +[1-9][0-9]*")
+    message(FATAL_ERROR "Active particle snapshot never reached ${branch}")
+  endif()
+endforeach()
+check_player(resume-particles-ref --start-state 2756 active-particles-ref.state)
+check_player(resume-particles-game --start-state 2756 active-particles-game.state)
+message(STATUS "Active blood, impact and salt tasks matched 140 frames and both 134-frame resumes without CPU dispatch")

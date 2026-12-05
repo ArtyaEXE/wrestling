@@ -33,7 +33,8 @@ bool debris_disabled(gsp_t *c)
 template<bool Kick>
 int head_fountain(gsp_t *c)
 {
-    const auto owner = c->r[A10];
+    auto task = read_process_task(c);
+    const auto owner = task.locals.a10;
     c->r[A1] = rd_word(c, owner + W::DEBRIS_X);
     set_result_flags(c, c->r[A1]);
     if (!c->r[A1]) {
@@ -41,23 +42,24 @@ int head_fountain(gsp_t *c)
         wr_word(c, fx.disabled, 0);
         return die(c, fx.end);
     }
-    if (!create(c, eq::game::DEBRIS_PID, fx.stationary)) return 1;
+    const auto child = spawn_particle_for_task(c, task, fx.stationary);
+    if (!child) return 1;
     native::hit(sprayed);
-    const auto child = c->r[A9] = c->r[A0];
-    wr_long(c, child + kPalette, fx.color[Kick]);
-    {
-        Frame frame(c); // #stuff_it calls the RNG one level below the emitter.
-        wr_long(c, child + kAnim, rd_long(c, fx.art + 32 * particle_random(c, 11)));
-        place_fountain_particle(c, child, owner);
-    }
-    return sleep(c, fx.sleep, 2, fx.fountain_wake[Kick]);
+    task.locals.a9 = *child;
+    wr_long(c, *child + kPalette, fx.color[Kick]);
+    // #stuff_it calls the RNG one level below the emitter.
+    wr_long(c, *child + kAnim, rd_long(c, fx.art + 32 * draw_zero_to(c, 11, 64)));
+    place_fountain_particle(c, *child, owner, 64);
+    return sleep_task(c, fx.sleep, 2, fx.fountain_wake[Kick], task.locals);
 }
 
 template<bool Salt>
-int emit_burst(gsp_t *c)
+int emit_burst(gsp_t *c, ProcessTask task)
 {
-    if (!create(c, eq::game::DEBRIS_PID, fx.sprite)) return 1;
-    const auto child = c->r[A9] = c->r[A0], owner = c->r[A10], proc = c->r[A13];
+    const auto spawned = spawn_particle_for_task(c, task, fx.sprite);
+    if (!spawned) return 1;
+    const auto child = *spawned, owner = task.locals.a10, proc = task.slot;
+    task.locals.a9 = child;
     native::hit(burst);
     const auto frame = particle_random(c, Salt ? 3 : 11);
     wr_long(c, child + kAnim, rd_long(c, (Salt ? fx.salt_art : fx.art) + 32 * frame));
@@ -83,65 +85,73 @@ int emit_burst(gsp_t *c)
     gsp_sub(c, particle_random(c, 0x10000), 0x8000, 0);
     c->z = 1;
     wr_long(c, child + kYVelocity, 0);
-    return sleep(c, fx.sleep, Salt ? 3 : 4, fx.burst_wake[Salt]);
+    return sleep_task(c, fx.sleep, Salt ? 3 : 4, fx.burst_wake[Salt], task.locals);
 }
 
 template<bool Salt>
 int start_burst(gsp_t *c)
 {
+    auto task = read_process_task(c);
     if (!Salt) {
         c->r[A14] = rd_word(c, fx.count);
         gsp_sub(c, c->r[A14], eq::game::DEBRIS_MAX, 0);
         if (!(c->n ^ c->v)) { native::hit(limited); return die(c, fx.end); }
         wr_word(c, fx.count, c->r[A14] + 1);
     }
-    const auto offsets = c->r[A11], proc = c->r[A13];
+    const auto offsets = task.locals.a11, proc = task.slot;
     wr_word(c, proc + eq::mproc::PDATA, offsets);
     wr_word(c, proc + eq::mproc::PDATA + 16, offsets >> 16);
-    c->r[A11] = 6;
+    task.locals.a11 = 6;
     if (!Salt) {
-        const auto attacker = rd_long(c, c->r[A10] + W::WHOHITME);
-        c->r[A11] = rd_word(c, attacker + W::COMBO_COUNT) ? 1 : 4;
+        const auto attacker = rd_long(c, task.locals.a10 + W::WHOHITME);
+        task.locals.a11 = rd_word(c, attacker + W::COMBO_COUNT) ? 1 : 4;
     }
-    return emit_burst<Salt>(c);
+    return emit_burst<Salt>(c, task);
 }
 
 template<bool Salt>
 int resume_burst(gsp_t *c)
 {
-    if (--c->r[A11]) return emit_burst<Salt>(c);
+    auto task = read_process_task(c);
+    if (--task.locals.a11) return emit_burst<Salt>(c, task);
     if (!Salt) {
         c->r[A14] = gsp_sub(c, rd_word(c, fx.count), 1, 0);
         wr_word(c, fx.count, c->r[A14]);
     }
+    publish_process_locals(c, task.locals);
     return die(c, fx.end);
 }
 
 template<bool Double>
-int emit_tomb_bits(gsp_t *c)
+int emit_tomb_bits(gsp_t *c, ProcessTask task)
 {
     native::hit(tomb);
+    task.locals.a10 = fx.tomb_settings[Double];
+    task.locals.a8 = fx.tomb_offsets[Double];
     for (int i = 0; i < (Double ? 2 : 1); ++i) {
-        c->r[A10] = fx.tomb_settings[Double];
-        c->r[A8] = fx.tomb_offsets[Double];
-        if (!create(c, eq::game::DEBRIS_PID, fx.tomb_debris)) return 1;
+        const auto child = spawn_particle_for_task(c, task, fx.tomb_debris);
+        if (!child) return 1;
         c->r[A14] = fx.tomb_anim;
         set_result_flags(c, c->r[A14]);
-        wr_long(c, c->r[A0] + eq::special::SP_ANIMPTR, c->r[A14]);
+        wr_long(c, *child + eq::special::SP_ANIMPTR, c->r[A14]);
     }
-    return sleep(c, fx.sleep, 1, fx.tomb_wake[Double]);
+    return sleep_task(c, fx.sleep, 1, fx.tomb_wake[Double], task.locals);
 }
 template<bool Double>
 int start_tomb_bits(gsp_t *c)
 {
     if (debris_disabled(c)) return die(c, fx.end);
-    c->r[A9] = Double ? 4 : 3;
-    return emit_tomb_bits<Double>(c);
+    auto task = read_process_task(c);
+    task.locals.a9 = Double ? 4 : 3;
+    return emit_tomb_bits<Double>(c, task);
 }
 template<bool Double>
 int resume_tomb_bits(gsp_t *c)
 {
-    return --c->r[A9] ? emit_tomb_bits<Double>(c) : die(c, fx.end);
+    auto task = read_process_task(c);
+    if (--task.locals.a9) return emit_tomb_bits<Double>(c, task);
+    publish_process_locals(c, task.locals);
+    return die(c, fx.end);
 }
 template<ImpactKind Kind>
 int impact_entry(gsp_t *c) { return request_impact(c, Kind) ? returns(c) : 1; }
@@ -249,8 +259,10 @@ bool register_impact_emitters(const Symbols &s)
         {s("create_impact_flykick"), impact_entry<K::flying_kick>},
         {fx.fountain[0], head_fountain<false>}, {fx.fountain_wake[0], head_fountain<false>},
         {fx.fountain[1], head_fountain<true>}, {fx.fountain_wake[1], head_fountain<true>},
-        {fx.burst, start_burst<false>}, {fx.delayed, [](gsp_t *c){ return sleep(c, fx.sleep, 1, fx.burst); }},
-        {fx.salt, [](gsp_t *c){ return sleep(c, fx.sleep, 5, fx.salt_start); }}, {fx.salt_start, start_burst<true>},
+        {fx.burst, start_burst<false>},
+        {fx.delayed, [](gsp_t *c){ return sleep_task(c, fx.sleep, 1, fx.burst, read_process_task(c).locals); }},
+        {fx.salt, [](gsp_t *c){ return sleep_task(c, fx.sleep, 5, fx.salt_start, read_process_task(c).locals); }},
+        {fx.salt_start, start_burst<true>},
         {fx.burst_wake[0], resume_burst<false>}, {fx.burst_wake[1], resume_burst<true>},
         {s("und_tombbits"), start_tomb_bits<false>}, {s("und_tombbits2"), start_tomb_bits<true>},
         {fx.tomb_wake[0], resume_tomb_bits<false>}, {fx.tomb_wake[1], resume_tomb_bits<true>}

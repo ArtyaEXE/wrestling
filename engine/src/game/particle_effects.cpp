@@ -178,39 +178,47 @@ struct {
     uint32_t wake[2], after_tick[2], after_return;
 } impact;
 native::Probe impact_tick("special_ani: a tick"), impact_frame("special_ani: the next frame"),
-              impact_done("special_ani: end of animation");
+              impact_done("special_ani: end of animation"), impact_task("impact sprite: direct task");
+
+SpriteStart impact_sprite(gsp_t *c, uint32_t proc, uint32_t frames)
+{
+    return {rd_long(c, frames + 16), rd_word(c, proc + kFlags), 0, rd_long(c, proc + kX),
+            rd_long(c, proc + kY), rd_word(c, proc + kZ), rd_long(c, proc + kXVelocity),
+            rd_long(c, proc + kYVelocity)};
+}
 
 bool begin_impact(gsp_t *c)
 {
     const auto proc = c->r[A13];
     const auto frames = rd_long(c, proc + kAnim);
+    const auto sprite = impact_sprite(c, proc, frames);
     c->r[B0] = rd_long(c, proc + kPalette);
     c->r[A11] = rd_word(c, frames);
     c->r[A10] = frames + 48;
-    return call_cpp<begin_palette_object>(c, {{A0, rd_long(c, proc + kX)}, {A1, rd_long(c, proc + kY)},
-        {A2, rd_long(c, frames + 16)}, {A3, rd_word(c, proc + kZ)}, {A4, rd_word(c, proc + kFlags)},
-        {A5, 0}, {A6, rd_long(c, proc + kXVelocity)}, {A7, rd_long(c, proc + kYVelocity)}});
+    return call_cpp<begin_palette_object>(c, {{A0, sprite.x}, {A1, sprite.y}, {A2, sprite.image},
+        {A3, sprite.depth}, {A4, sprite.flags}, {A5, sprite.id}, {A6, sprite.x_velocity}, {A7, sprite.y_velocity}});
 }
 
-bool next_impact_frame(gsp_t *c)
+bool next_impact_frame(gsp_t *c, ProcessLocals &locals)
 {
     native::hit(impact_tick);
-    c->r[A11] = gsp_sub(c, c->r[A11], 1, 0);
-    if (c->r[A11]) return true;
-    const auto frame = c->r[A10];
-    c->r[A11] = rd_word(c, frame);
-    c->r[A10] += 16;
-    GSP_NZ(c, c->r[A11]);
+    auto &remaining = locals.a11;
+    remaining = gsp_sub(c, remaining, 1, 0);
+    if (remaining) return true;
+    const auto frame = locals.a10;
+    remaining = rd_word(c, frame);
+    locals.a10 += 16;
+    GSP_NZ(c, remaining);
     c->v = 0;
-    if (!c->r[A11]) {
+    if (!remaining) {
         native::hit(impact_done);
-        if (remove_foreground_object(c, c->r[A8])) die(c, effects.end);
+        if (remove_foreground_object(c, locals.a8)) die(c, effects.end);
         return false;
     }
     native::hit(impact_frame);
-    const auto sprite = c->r[A8], image = rd_long(c, frame + 16);
+    const auto sprite = locals.a8, image = rd_long(c, frame + 16);
     c->r[A0] = image;
-    c->r[A10] += 32;
+    locals.a10 += 32;
     wr_long(c, sprite + D::OIMG, image);
     apply_particle_image(c, sprite, image);
     c->r[A1] = rd_word(c, sprite + D::ODYOFF);
@@ -221,7 +229,10 @@ bool next_impact_frame(gsp_t *c)
 
 int impact_subroutine(gsp_t *c)
 {
-    if (next_impact_frame(c)) {
+    auto locals = current_process_locals(c);
+    const bool alive = next_impact_frame(c, locals);
+    publish_process_locals(c, locals);
+    if (alive) {
         c->pc = rd_long(c, c->r[A12]);
         c->r[A12] += 32;
         // RETP exchanges the return PC with A7; the following instruction starts #die.
@@ -233,26 +244,42 @@ int impact_subroutine(gsp_t *c)
 template<bool Follow>
 int start_impact(gsp_t *c)
 {
-    c->r[A9] = c->r[A10];
-    if (!call_cpp<begin_impact>(c)) return 1;
-    return sleep(c, effects.sleeper, 1, impact.wake[Follow]);
+    if (!uses_particle_task_state(c)) {
+        c->r[A9] = c->r[A10];
+        if (!call_cpp<begin_impact>(c)) return 1;
+        return sleep(c, effects.sleeper, 1, impact.wake[Follow]);
+    }
+    native::hit(impact_task);
+    auto task = read_process_task(c);
+    const auto frames = rd_long(c, task.slot + kAnim);
+    const auto sprite = add_palette_sprite(c, task.slot, impact_sprite(c, task.slot, frames),
+                                           rd_long(c, task.slot + kPalette), kGspBack, 2);
+    if (!sprite) return 1;
+    task.locals = {*sprite, task.locals.a10, frames + 48, rd_word(c, frames)};
+    return sleep_task(c, effects.sleeper, 1, impact.wake[Follow], task.locals);
 }
 
 template<bool Follow>
 int wake_impact(gsp_t *c)
 {
+    auto task = read_process_task(c);
     if (Follow) {
-        c->r[A0] = rd_long(c, c->r[A9] + W::OBJ_XVEL);
-        wr_long(c, c->r[A8] + D::OXVEL, c->r[A0]);
+        c->r[A0] = rd_long(c, task.locals.a9 + W::OBJ_XVEL);
+        wr_long(c, task.locals.a8 + D::OXVEL, c->r[A0]);
     }
-    // JSRP leaves this return address on the process stack if the animation ends in SUCIDE.
-    c->r[A7] = impact.after_tick[Follow];
-    c->r[A12] -= 32;
-    wr_long(c, c->r[A12], c->r[A7]);
-    if (!next_impact_frame(c)) return 1;
-    c->r[A12] += 32;
+    const bool direct = uses_particle_task_state(c);
+    if (direct) native::hit(impact_task);
+    else {
+        // The reference leaves this JSRP return on the process stack when the sprite ends.
+        save_process_word(c, c->r[A7] = impact.after_tick[Follow]);
+    }
+    if (!next_impact_frame(c, task.locals)) {
+        publish_process_locals(c, task.locals);
+        return 1;
+    }
+    if (!direct) c->r[A12] += 32;
     c->r[A7] = impact.after_return;
-    return sleep(c, effects.sleeper, 1, impact.wake[Follow]);
+    return sleep_task(c, effects.sleeper, 1, impact.wake[Follow], task.locals);
 }
 
 struct {
@@ -262,7 +289,8 @@ native::Probe grain("salt_from_bucket: a particle"), empty_bucket("salt_from_buc
 
 int sprinkle_salt(gsp_t *c)
 {
-    const auto owner = c->r[A10];
+    auto task = read_process_task(c);
+    const auto owner = task.locals.a10;
     c->r[A1] = rd_word(c, owner + W::DEBRIS_X);
     GSP_NZ(c, c->r[A1]);
     c->v = 0;
@@ -272,13 +300,13 @@ int sprinkle_salt(gsp_t *c)
         return die(c, effects.end);
     }
     native::hit(grain);
-    if (!create(c, eq::game::DEBRIS_PID, bucket.impact)) return 1;
-    const auto child = c->r[A0];
-    c->r[A9] = child;
-    wr_long(c, child + kAnim, rd_long(c, bucket.images + 32 * particle_random(c, 3)));
-    wr_long(c, child + kPalette, bucket.palette);
-    place_fountain_particle(c, child, owner);
-    return sleep(c, effects.sleeper, 2, bucket.wake);
+    const auto child = spawn_particle_for_task(c, task, bucket.impact);
+    if (!child) return 1;
+    task.locals.a9 = *child;
+    wr_long(c, *child + kAnim, rd_long(c, bucket.images + 32 * particle_random(c, 3)));
+    wr_long(c, *child + kPalette, bucket.palette);
+    place_fountain_particle(c, *child, owner);
+    return sleep_task(c, effects.sleeper, 2, bucket.wake, task.locals);
 }
 
 struct { uint32_t process, offsets, art, wake; } stars;
@@ -344,7 +372,7 @@ void write_impact_depth(gsp_t *c, uint32_t child, uint32_t owner, uint32_t z)
     wr_word(c, child + kZ, c->r[A2]);
 }
 
-void place_fountain_particle(gsp_t *c, uint32_t child, uint32_t owner)
+void place_fountain_particle(gsp_t *c, uint32_t child, uint32_t owner, unsigned rng_offset)
 {
     const auto x = rd_word(c, owner + W::OBJ_XPOSINT), dx = rd_word(c, owner + W::DEBRIS_X);
     const bool flip = rd_word(c, owner + W::OBJ_CONTROL) & D::M_FLIPH;
@@ -356,8 +384,8 @@ void place_fountain_particle(gsp_t *c, uint32_t child, uint32_t owner)
     c->r[A3] = z * eq::ring::Y_SCALE_MULTIPLIER - (y << 16);
     wr_long(c, child + kY, c->r[A3]);
     write_impact_depth(c, child, owner, z);
-    wr_long(c, child + kXVelocity, particle_random(c, 0x20000) - 0x10000);
-    c->r[A0] = gsp_sub(c, particle_random(c, 0x20000), 0x10000, 0);
+    wr_long(c, child + kXVelocity, draw_zero_to(c, 0x20000, rng_offset) - 0x10000);
+    c->r[A0] = gsp_sub(c, draw_zero_to(c, 0x20000, rng_offset), 0x10000, 0);
     wr_long(c, child + kYVelocity, c->r[A0]);
 }
 

@@ -347,8 +347,13 @@ add_dependencies(check_move_fields ladder_fixture)
 module_bench(announcer_queue reset enqueue rope_comments crowd_marker crowd_response queue)
 target_compile_definitions(bench_announcer_queue PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 add_dependencies(check_announcer_queue ladder_fixture)
-module_bench(particles motion particle_scripts salt stars bucket eyes animation_callbacks debris_emitter debris_fragment sweat_spray globs impacts emitters)
+module_bench(particles motion particle_scripts salt stars bucket eyes animation_callbacks debris_emitter debris_fragment sweat_spray globs impacts emitters direct_lifecycle)
 add_dependencies(check_particles ladder_fixture)
+add_custom_target(check_particle_task_resume_no_modules
+  COMMAND ${CMAKE_COMMAND} -DREFERENCE=$<TARGET_FILE:wwf_engine> -DPLAYER=$<TARGET_FILE:wwf_game>
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/particles/active_tasks.cmake"
+  DEPENDS wwf_engine wwf_game check_particles VERBATIM)
+add_dependencies(check_benches check_particle_task_resume_no_modules)
 add_custom_target(check_object_animation_tasks
   COMMAND ${CMAKE_COMMAND} "-DREFERENCE=$<TARGET_FILE:wwf_engine>" "-DPLAYER=$<TARGET_FILE:wwf_game>"
           "-DINPUT=${SCN_bozo_mash_INPUT}" -P "${CMAKE_CURRENT_SOURCE_DIR}/particles/doink_tasks.cmake"

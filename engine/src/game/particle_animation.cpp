@@ -221,7 +221,7 @@ bool change_particle_animation(gsp_t *c)
     return call_cpp<animate_particle>(c);
 }
 
-bool advance_particle_frames(gsp_t *c, uint32_t particle)
+bool advance_particle_frames(gsp_t *c, uint32_t particle, unsigned caller_slots)
 {
     if (gsp_rd(c, particle + P::SP_DIE, 16)) {
         native::hit(dying);
@@ -241,7 +241,7 @@ bool advance_particle_frames(gsp_t *c, uint32_t particle)
     if (duration & 0x8000) {
         // Keep the shared decoder for particle scripts that use additional commands.
         wr_word(c, count_field, count);
-        const ActorFrame actor(c, particle, 0);
+        const ActorFrame actor(c, particle, caller_slots);
         return call_cpp<animate_particle>(c, {{A8, sprite}});
     }
     if (repeat) native::hit(command);
@@ -258,6 +258,14 @@ bool advance_particle_frames(gsp_t *c, uint32_t particle)
     apply_particle_image(c, sprite, image);
     wr_long(c, pointer, cursor + 48);
     return true;
+}
+
+bool start_particle_frames(gsp_t *c, uint32_t particle, uint32_t animation)
+{
+    wr_long(c, particle + P::SP_ANIBASE, animation);
+    wr_long(c, particle + P::SP_ANIPC, animation);
+    wr_word(c, particle + P::SP_ANICNT, 1);
+    return advance_particle_frames(c, particle, 1);
 }
 
 bool register_particle_animation(const SymbolLookup &sym, std::string &error)

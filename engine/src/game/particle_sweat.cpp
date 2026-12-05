@@ -15,7 +15,8 @@ struct {
     uint32_t effects, arm_offsets, arm_blood, reverse_spray, cough, spit, rolling, wake, sleeper, end;
 } spray;
 native::Probe blocked("CREATE_SWEAT: rejected"), made("CREATE_SWEAT: spray emitted"),
-              blood("BROKEN_ARM_BLOOD: emitted"), tick("sweat: a tick"), ended("sweat: removed");
+              blood("BROKEN_ARM_BLOOD: emitted"), tick("sweat: a tick"), ended("sweat: removed"),
+              blood_spray_task("blood spray: direct task"), blood_drop_task("blood drop: direct task");
 
 uint32_t observed(gsp_t *c, uint32_t value)
 {
@@ -41,18 +42,18 @@ bool create_spray_sprite(gsp_t *c)
     return true;
 }
 
-void spray_control(gsp_t *c, uint32_t control)
+void set_spray_control(gsp_t *c, uint32_t process, uint32_t sprite, uint32_t control)
 {
-    wr_word(c, c->r[A13] + P::SP_OBJCONTROL, control);
-    wr_word(c, c->r[A8] + D::OCTRL, control);
+    wr_word(c, process + P::SP_OBJCONTROL, control);
+    wr_word(c, sprite + D::OCTRL, control);
 }
 
+void spray_control(gsp_t *c, uint32_t control) { set_spray_control(c, c->r[A13], c->r[A8], control); }
+
 // Each wrestler's row has two 16.16 offsets. The horizontal offset follows the wrestler's facing.
-void position_at_wrestler(gsp_t *c)
+void position_at_wrestler(gsp_t *c, uint32_t p, uint32_t owner, uint32_t offsets)
 {
-    const auto p = c->r[A13], owner = c->r[A11];
-    const auto dx = rd_long(c, c->r[A7]), dy = rd_long(c, c->r[A7] + 32);
-    c->r[A7] += 64;
+    const auto dx = rd_long(c, offsets), dy = rd_long(c, offsets + 32);
     const auto x = rd_long(c, owner + W::OBJ_XPOS);
     const bool flip = rd_word(c, owner + W::OBJ_CONTROL) & D::M_FLIPH;
     wr_long(c, p + P::SP_OBJ_XPOS, flip ? x - dx : x + dx);
@@ -60,14 +61,24 @@ void position_at_wrestler(gsp_t *c)
     wr_long(c, p + P::SP_OBJ_ZPOS, rd_long(c, owner + W::OBJ_ZPOS) - 2);
 }
 
-int start_spray_animation(gsp_t *c, bool normal)
+void position_at_wrestler(gsp_t *c)
 {
-    const auto p = c->r[A13];
+    position_at_wrestler(c, c->r[A13], c->r[A11], c->r[A7]);
+    c->r[A7] += 64;
+}
+
+void set_spray_motion(gsp_t *c, uint32_t p)
+{
     wr_long(c, p + P::SP_SHADOW_OBJ, 0);
     wr_long(c, p + P::SP_OBJ_ZVEL, particle_random(c, 2u << 16) - (1u << 16));
     wr_long(c, p + P::SP_GRAVITY, 0x200);
     wr_word(c, p + P::SP_DIE, 0);
     wr_word(c, p + P::SP_LIFESPAN, 60);
+}
+
+int start_spray_animation(gsp_t *c, bool normal)
+{
+    set_spray_motion(c, c->r[A13]);
     auto animation = rd_long(c, c->r[A9]);
     if (normal && animation == spray.cough) {
         c->r[A14] = gsp_srl(c, rd_word(c, spray.rolling), 1);
@@ -124,8 +135,39 @@ int request_sweat(gsp_t *c)
     return automatic_sweat(c);
 }
 
+std::optional<uint32_t> create_blood_sprite(gsp_t *c, uint32_t process, unsigned saved_words)
+{
+    const auto sprite = create_foreground_sprite(c, process, {spray.sprite, eq::sys::DMAWNZ, 0, 0, 0, 0, 0, 0},
+                                                 kGspBack, saved_words + 1);
+    if (!sprite) return std::nullopt;
+    wr_long(c, process + P::SP_OBJ, *sprite);
+    wr_word(c, *sprite + D::OPAL, load_palette_color(c, spray.palette, saved_words + 1));
+    return sprite;
+}
+
+int start_arm_spray_task(gsp_t *c, ProcessTask task)
+{
+    native::hit(blood_spray_task);
+    const auto p = task.slot, owner = task.locals.a11;
+    const auto sprite = create_blood_sprite(c, p, 1);
+    if (!sprite) return 1;
+    const auto control = rd_word(c, *sprite + D::OCTRL) | task.locals.a9;
+    set_spray_control(c, p, *sprite, control);
+    wr_long(c, p + P::SP_OBJ_XVEL, control & D::M_FLIPH ? 0xffff8000u : 0x8000u);
+    const auto offset = 64 * rd_word(c, owner + W::WRESTLERNUM);
+    position_at_wrestler(c, p, owner, spray.arm_offsets + offset);
+    wr_long(c, p + P::SP_OBJ_YVEL, 0x40000);
+    set_spray_motion(c, p);
+    if (!start_particle_frames(c, p, rd_long(c, spray.arm_blood))) return 1;
+    task.locals.a8 = *sprite;
+    task.locals.a9 = spray.arm_blood;
+    task.locals.a10 = offset;
+    return sleep_task(c, spray.sleeper, 2, spray.wake, task.locals);
+}
+
 int start_arm_spray(gsp_t *c)
 {
+    if (uses_particle_task_state(c)) return start_arm_spray_task(c, read_process_task(c));
     const auto p = c->r[A13], owner = c->r[A11];
     gsp_push(c, c->r[A9]);
     if (!create_spray_sprite(c)) return 1;
@@ -142,9 +184,33 @@ int start_arm_spray(gsp_t *c)
     return start_spray_animation(c, false);
 }
 
+bool update_spray_task(gsp_t *c, uint32_t process)
+{
+    advance_particle_motion(c, process);
+    place_foreground_particle(c, process);
+    return advance_particle_frames(c, process);
+}
+
+int finish_spray_tick(gsp_t *c, ProcessTask task, uint32_t ticks, uint32_t wake, native::Probe &finished)
+{
+    const auto sprite = rd_long(c, task.slot + P::SP_OBJ);
+    if (!rd_word(c, task.slot + P::SP_DIE)) {
+        task.locals.a8 = sprite;
+        return sleep_task(c, spray.sleeper, ticks, wake, task.locals);
+    }
+    native::hit(finished);
+    if (!remove_foreground_object(c, sprite)) return 1;
+    return die(c, spray.end);
+}
+
 int wake_spray(gsp_t *c)
 {
     native::hit(tick);
+    if (uses_particle_task_state(c)) {
+        const auto task = read_process_task(c);
+        if (!update_spray_task(c, task.slot)) return 1;
+        return finish_spray_tick(c, task, 2, spray.wake, ended);
+    }
     advance_particle(c);
     place_particle(c);
     if (!call_cpp<animate_particle>(c)) return 1;
@@ -194,9 +260,45 @@ int launch_glob(gsp_t *c)
 
 enum class Drop { sweat, blood, spin };
 
+int start_blood_drop_task(gsp_t *c, ProcessTask task)
+{
+    native::hit(blood_drop_task);
+    const auto p = task.slot, owner = task.locals.a11;
+    const auto sprite = create_blood_sprite(c, p, 0);
+    if (!sprite) return 1;
+    const auto control = rd_word(c, owner + W::OBJ_CONTROL);
+    const bool flip = (control & D::M_FLIPH) != 0;
+    set_spray_control(c, p, *sprite, eq::sys::DMAWNZ | (control & D::M_FLIPH));
+    const auto offset = 64 * rd_word(c, owner + W::WRESTLERNUM);
+    const auto row = spray.arm_offsets + offset;
+    const auto dx = rd_long(c, row), dy = rd_long(c, row + 32), x = rd_long(c, owner + W::OBJ_XPOS);
+    wr_long(c, p + P::SP_OBJ_XPOS, flip ? x - dx : x + dx);
+    wr_long(c, p + P::SP_OBJ_YPOS, rd_long(c, owner + W::OBJ_YPOS) - dy);
+    wr_long(c, p + P::SP_OBJ_ZPOS, rd_long(c, owner + W::OBJ_ZPOS));
+    wr_long(c, p + P::SP_SHADOW_OBJ, 0);
+
+    // The original holds its facing status while making all four random draws.
+    wr_long(c, p + P::SP_OBJ_XVEL, draw_zero_to(c, 4u << 16, 64) - (2u << 16));
+    wr_long(c, p + P::SP_OBJ_ZVEL, draw_signed_random(c, 2u << 16, 64));
+    wr_long(c, p + P::SP_OBJ_YVEL, draw_signed_random(c, 3u << 16, 64) + (6u << 16));
+    wr_long(c, p + P::SP_GRAVITY, eq::game::GRAVITY);
+    wr_long(c, p + P::SP_GROUND_Y, rd_word(c, owner + W::GROUND_Y) << 16);
+    wr_word(c, p + P::SP_DIE, 0);
+    wr_word(c, p + P::SP_LIFESPAN, 60);
+    const auto style = draw_zero_to(c, 11, 64);
+    const auto animation = rd_long(c, drops.animations + style * 64 + (control & 0x8000u ? 0 : 32));
+    if (!start_particle_frames(c, p, animation)) return 1;
+    task.locals.a8 = *sprite;
+    task.locals.a10 = offset;
+    return sleep_task(c, spray.sleeper, 1, drops.wake, task.locals);
+}
+
 template<Drop kind>
 int start_glob(gsp_t *c)
 {
+    if constexpr (kind == Drop::blood) {
+        if (uses_particle_task_state(c)) return start_blood_drop_task(c, read_process_task(c));
+    }
     const auto p = c->r[A13], owner = c->r[A11];
     if constexpr (kind != Drop::blood) {
         wr_long(c, p + P::PROC_ORIGIN, kind == Drop::spin ? drops.spinning : spray.glob);
@@ -268,6 +370,21 @@ int start_glob(gsp_t *c)
 int wake_glob(gsp_t *c)
 {
     native::hit(glob_tick);
+    if (uses_particle_task_state(c)) {
+        const auto task = read_process_task(c);
+        const auto p = task.slot;
+        if (!update_spray_task(c, p)) return 1;
+        if (rd_long(c, p + P::SP_OBJ_YVEL) &&
+            static_cast<int32_t>(rd_word(c, p + P::SP_OBJ_YPOSINT)) <= static_cast<int32_t>(rd_word(c, p + P::SP_GROUND_Y + 16))) {
+            native::hit(splash);
+            const auto floor = rd_word(c, p + P::SP_GROUND_Y + 16);
+            wr_long(c, p + P::SP_OBJ_YPOS, floor << 16);
+            for (auto field : {P::SP_OBJ_YVEL, P::SP_OBJ_XVEL, P::SP_OBJ_ZVEL, P::SP_GRAVITY}) wr_long(c, p + field, 0);
+            const auto animation = (rd_word(c, spray.rolling) & 1) ? drops.splash_b : drops.splash_a;
+            if (!start_particle_frames(c, p, animation)) return 1;
+        }
+        return finish_spray_tick(c, task, 1, drops.wake, dry);
+    }
     const auto p = c->r[A13];
     advance_particle(c);
     place_particle(c);

@@ -943,6 +943,9 @@ CORR = {
         ('announcer release', 'c->z = 1;\n        write_audio_word(c, endless.number, &SpeechState::looping_channel, 0);', 'c->z = 1;\n        write_audio_word(c, endless.number, &SpeechState::looping_channel, 1);', 'FIND_AND_KILL_ENDLESS: killed'),
     ],
     'engine/src/game/particle_sweat.cpp': [
+        ('blood drop loses its saved status depth', 'draw_signed_random(c, 3u << 16, 64)', 'draw_signed_random(c, 3u << 16, 32)'),
+        ('blood spray wakes one tick early', 'return sleep_task(c, spray.sleeper, 2, spray.wake, task.locals);',
+         'return sleep_task(c, spray.sleeper, 1, spray.wake, task.locals);'),
         ('typed blood RNG depth', '(call.omitted_frames + 3) * 32', '(call.omitted_frames + 2) * 32'),
         ('glob spin count', 'rd_word(c, c->r[A8] + 16));\n    if (c->r[A9])', 'rd_word(c, c->r[A8] + 16) + 1);\n    if (c->r[A9])', 'SPIN_SWEAT: spawn'),
         ('glob spin source', 'kind == Drop::spin ? drops.spinning : spray.glob', 'kind == Drop::spin ? spray.glob : drops.spinning', 'glob_loop: a tick'),
@@ -1055,7 +1058,8 @@ CORR = {
         ('impact salt emitter', 'emitter = fx.salt', 'emitter = fx.burst', 'impact: request'),
         ('impact relief flag', 'wr_word(c, fx.disabled, 1);', 'wr_word(c, fx.disabled, 0);', 'impact: request'),
         ('impact fountain color', 'fx.color[Kick]', 'fx.color[!Kick]', 'impact: fountain'),
-        ('impact nested random', 'Frame frame(c);', '/* no RNG frame */', 'impact: fountain'),
+        ('impact nested random', 'place_fountain_particle(c, *child, owner, 64);',
+         'place_fountain_particle(c, *child, owner, 32);', 'impact: fountain'),
         ('impact combo count', '? 1 : 4', '? 2 : 4', 'impact: burst'),
         ('impact burst spread', 'particle_random(c, 30) - 15', 'particle_random(c, 30) - 14', 'impact: burst'),
         ('impact salt interval', 'Salt ? 3 : 4', 'Salt ? 4 : 4', 'impact: burst'),
@@ -1065,6 +1069,7 @@ CORR = {
         ('impact tomb cycles', 'Double ? 4 : 3', 'Double ? 3 : 4', 'impact: tomb fragments'),
     ],
     'engine/src/game/particle_effects.cpp': [
+        ('impact sprite writes a legacy process return', 'const bool direct = uses_particle_task_state(c);', 'const bool direct = false;'),
         ('spirit hit unlinks', 'if (Salt || !dead)', 'if (true)', 'special object: removed from collision list'),
         ('reaper speed', '{2, 4, 46', '{2, 5, 46', 'special object: added to collision list'),
         ('impact velocity', '{A6, rd_long(c, proc + kXVelocity)}', '{A6, rd_long(c, proc + kYVelocity)}', 'special_ani: a tick'),

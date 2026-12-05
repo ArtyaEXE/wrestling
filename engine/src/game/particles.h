@@ -23,7 +23,9 @@ struct AnimationParticleCall {
     uint32_t callback_address;
     unsigned omitted_frames;
 };
-bool spawn_animation_particle(gsp_t *c, const ProcessTask &parent, uint32_t wake);
+std::optional<uint32_t> spawn_animation_particle(gsp_t *c, const ProcessTask &parent, uint32_t wake);
+std::optional<uint32_t> spawn_particle_for_task(gsp_t *c, const ProcessTask &parent, uint32_t wake);
+bool uses_particle_task_state(const gsp_t *c);
 std::optional<bool> try_animation_impact(gsp_t *c, const AnimationParticleCall &call, ImpactKind kind);
 template<ImpactKind Kind>
 std::optional<bool> try_animation_impact(gsp_t *c, const AnimationParticleCall &call)
@@ -34,7 +36,7 @@ bool request_impact(gsp_t *c, ImpactKind kind);
 template<ImpactKind Kind> bool request_impact(gsp_t *c) { return request_impact(c, Kind); }
 void bind_impact_emitters(const Symbols &s);
 bool register_impact_emitters(const Symbols &s);
-void place_fountain_particle(gsp_t *c, uint32_t child, uint32_t owner);
+void place_fountain_particle(gsp_t *c, uint32_t child, uint32_t owner, unsigned rng_offset = 32);
 void write_impact_depth(gsp_t *c, uint32_t child, uint32_t owner, uint32_t z);
 
 void bind_sweat(const Symbols &s);
@@ -54,7 +56,8 @@ void place_foreground_particle(gsp_t *c, uint32_t particle);
 void place_particle_with_shadow(gsp_t *c);
 bool animate_particle(gsp_t *c);
 bool change_particle_animation(gsp_t *c);
-bool advance_particle_frames(gsp_t *c, uint32_t particle);
+bool advance_particle_frames(gsp_t *c, uint32_t particle, unsigned caller_slots = 0);
+bool start_particle_frames(gsp_t *c, uint32_t particle, uint32_t animation);
 void apply_particle_image(gsp_t *c, uint32_t sprite, uint32_t image);
 bool scatter_eyes(gsp_t *c);
 std::optional<bool> try_animation_eyes(gsp_t *c, const AnimationParticleCall &call);

@@ -76,12 +76,23 @@ uint32_t particle_random(gsp_t *c, uint32_t limit)
     return draw_zero_to(c, limit);
 }
 
-bool spawn_animation_particle(gsp_t *c, const ProcessTask &parent, uint32_t wake)
+std::optional<uint32_t> spawn_animation_particle(gsp_t *c, const ProcessTask &parent, uint32_t wake)
 {
     const auto child = spawn_process(c, parent.slot, eq::game::DEBRIS_PID, wake, parent.locals);
-    if (!child) return false;
-    project_process_creation(c, *child, eq::game::DEBRIS_PID, wake);
-    return true;
+    if (child) project_process_creation(c, *child, eq::game::DEBRIS_PID, wake);
+    return child;
+}
+
+std::optional<uint32_t> spawn_particle_for_task(gsp_t *c, const ProcessTask &parent, uint32_t wake)
+{
+    if (const auto child = spawn_animation_particle(c, parent, wake)) return child;
+    return create_child_with_diagnostics(c, parent.slot, eq::game::DEBRIS_PID, wake, parent.locals, 0);
+}
+
+bool uses_particle_task_state(const gsp_t *c)
+{
+    return c->running_slice == GSP_DIRECT_TASK && c->fs[0] == 16 && c->fe[0] && c->fs[1] == 32 &&
+           !c->trace && !c->block_profile;
 }
 
 std::optional<bool> try_animation_eyes(gsp_t *c, const AnimationParticleCall &call)

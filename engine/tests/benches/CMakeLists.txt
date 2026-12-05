@@ -26,6 +26,12 @@ if(MSVC AND CMAKE_GENERATOR STREQUAL "Ninja" AND CMAKE_EXPORT_COMPILE_COMMANDS)
   add_custom_target(check_player_without_cpu
     COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/../tools/player_linkage.py" "${CMAKE_BINARY_DIR}" --require-no-cpu
     DEPENDS wwf_engine wwf_game VERBATIM)
+  # Milestone 5 acceptance: no CPU core or native layer object, no gsp_* symbol. Stricter than
+  # --require-no-cpu, which only sees the functions defined in cpu.cpp. The report lists what holds
+  # each symbol (build/machine-dependencies.tsv).
+  add_custom_target(check_player_without_machine
+    COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/../tools/player_linkage.py" "${CMAKE_BINARY_DIR}" --require-no-machine
+    DEPENDS wwf_engine wwf_game VERBATIM)
   add_custom_target(check_selection_boundary
     COMMAND ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/../tools/autonomy/batch.py" "${CMAKE_BINARY_DIR}"
             --source engine/src/game/selection_wait.cpp --forbid-stack-registers

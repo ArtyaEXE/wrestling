@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include "game/fighter_motion.h"
 #include "game/game.h"
 
 namespace wwf::game {
@@ -26,8 +27,9 @@ RopeCrossingResult try_cross_rope(gsp_t *c, uint32_t fighter, ExitRope rope,
                                  RopeCrossing crossing, uint32_t blocked_directions);
 TurnbuckleAttempt apply_turnbuckle_climb(gsp_t *c, uint32_t fighter, uint32_t stick);
 TurnbuckleAttempt request_turnbuckle_climb(gsp_t *c, uint32_t fighter, uint32_t stick);
-std::optional<bool> apply_wait_animation(gsp_t *c, uint32_t fighter, uint32_t continuation);
-std::optional<bool> resume_wait_animation(gsp_t *c, uint32_t fighter, uint32_t continuation);
+enum class WaitAnimationCaller { fighter_mode, move_program };
+bool apply_wait_animation(gsp_t *c, uint32_t fighter, FighterAnimationExit exit);
+std::optional<bool> resume_wait_animation(gsp_t *c, uint32_t fighter, WaitAnimationCaller caller);
 void apply_turnbuckle_bounds(gsp_t *c, uint32_t fighter);
 bool confine_turnbuckle_callback(gsp_t *c);
 } // namespace wwf::game

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -51,6 +52,8 @@ struct Machine {
     game::FrameTiming frame_timing;
     std::array<uint32_t, GSP_ROSTER_COUNT> roster{};
     std::array<game::FighterMotion, game::ProcessPool::special_count> fighter_motions{};
+    std::array<std::optional<game::FighterAnimationExit>, game::ProcessPool::special_count> fighter_animation_exits{};
+    std::array<uint32_t, game::fighter_animation_exit_symbols.size()> legacy_fighter_animation_exits{};
     game::CameraPositions camera_positions{};
     std::vector<uint8_t> rom, ram, cmos;
     std::vector<uint16_t> fb;       // the bitmap: palette << 8 | color index
@@ -134,6 +137,7 @@ struct Machine {
     uint32_t *roster_slot(uint32_t address);
     bool bind_fighter_motion(std::string &error);
     void restore_fighter_motion();
+    void restore_fighter_animation_exit(unsigned index);
     game::FighterMotion *fighter_motion(uint32_t address);
     void stop_display_commands();
     void prepare_display_window(uint16_t top, uint16_t bottom);

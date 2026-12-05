@@ -421,7 +421,7 @@ bool prepare_flung_run(gsp_t *c)
 {
     const auto p = c->r[A13];
     wr_word(c, p + P::DELAY_METER, 0);
-    wr_long(c, p + P::CODE_ADDR, A.flung_run);
+    schedule_fighter_animation_exit(c, p, FighterAnimationExit::run_after_throw);
     if (gsp_sub(c, fighter_word(c, p, FighterWord::mode), P::MODE_DEAD, 0)) set_fighter_word(c, p, FighterWord::mode, P::MODE_WAITANIM);
     c->r[A0] = gsp_sra(c, rd_long(c, p + P::OBJ_XVEL), 1);
     wr_long(c, p + P::OBJ_XVEL, c->r[A0]);

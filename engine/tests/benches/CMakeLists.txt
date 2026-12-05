@@ -289,6 +289,10 @@ add_custom_target(check_fighter_animation_standalone
   COMMAND $<TARGET_FILE:bench_fighter_animation_standalone>
   DEPENDS bench_fighter_animation_standalone VERBATIM)
 add_dependencies(check_animation_routes check_fighter_animation_standalone)
+add_custom_target(check_fighter_waits
+  COMMAND $<TARGET_FILE:bench_fighter_animation_standalone> fighter-waits
+  DEPENDS bench_fighter_animation_standalone ladder_fixture VERBATIM)
+add_dependencies(check_climb check_fighter_waits)
 target_sources(bench_fighter_animation_standalone PRIVATE crowd_tracks/commands.cpp crowd_animation/standalone.cpp)
 set_source_files_properties(crowd_tracks/commands.cpp crowd_animation/standalone.cpp
   PROPERTIES OBJECT_DEPENDS "${WWF_XLAT_DIR}/crowd_animation.inc")

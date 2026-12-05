@@ -1,5 +1,7 @@
 #include "game/animation_legacy.h"
+#include "game/climb.h"
 #include "game/fighter_motion.h"
+#include "game/move_dispatch.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include "xlat/fighter_animation.inc"
@@ -66,6 +68,75 @@ bool rejects(gsp_t *c, uint32_t fighter, uint32_t script, uint16_t opcode, uint3
     return !start_fighter_animation(c, fighter, script, AnimationStart::restart) &&
         c->stop && c->fault && reason == c->fault && c->fault_pc == fault_pc && c->r[SP] == sp && no_cpu(*c);
 }
+
+int check_fighter_waits()
+{
+    machine::Machine player, legacy;
+    std::string error;
+    if (gsp_nmodules || !player.init("../../xlat", error) || !legacy.init("../../xlat", error)) return 2;
+    // Use the legacy RAM layout to read and write the same FWM3 image as the reference.
+    legacy.cpu.camera_ram_base = 0;
+    const auto fighter_slots = player.symbol("SPRCSTR");
+    if (!fighter_slots) return 2;
+    auto sym = [&](const char *name) { return player.symbol(name); };
+    if (!native::register_all(sym, error)) return 2;
+    namespace P = eq::plyr;
+    constexpr std::array results{P::MODE_NORMAL, P::MODE_CLIMBTURNBKL, P::MODE_RUNNING, P::MODE_NORMAL};
+    constexpr char snapshot[] = "fighter_wait.state";
+    const auto generated_wait = sym("BAM::mode_waitanim");
+    if (!generated_wait) return 2;
+    unsigned cases = 0;
+    for (unsigned index = 0; index < results.size(); ++index) for (unsigned side : {0u, 1u}) {
+        const auto exit = static_cast<FighterAnimationExit>(index);
+        const auto address = sym(fighter_animation_exit_symbols[index]);
+        const auto fighter = fighter_slots + side * eq::mproc::SPRCSIZ;
+        if (!legacy.load_state("ladder.state") || !address) return 2;
+        auto *original = &legacy.cpu;
+        gsp_ram = legacy.ram.data();
+        original->r[A13] = fighter;
+        original->r[SP] = eq::sys::STCKST;
+        gsp_set_st(original, 0x30);
+        wr_word(original, fighter + P::WRESTLERNUM, side ? eq::sound_h::W_RAZOR : eq::sound_h::W_BRET);
+        wr_word(original, fighter + P::PLYRMODE, P::MODE_WAITANIM);
+        wr_word(original, fighter + P::ANIMODE, 1u << eq::anim::MODE_END_BIT);
+        wr_long(original, fighter + P::CODE_ADDR, address);
+        if (!legacy.save_state(snapshot) || !player.load_state(snapshot)) return 2;
+        if (player.fighter_animation_exits[side] != exit) return 1;
+
+        auto *c = &player.cpu;
+        gsp_ram = player.ram.data();
+        // Replace the imported state through the C++ producer, then check its exported address.
+        wr_long(c, fighter + P::CODE_ADDR, 0);
+        if (player.fighter_animation_exits[side]) return 1;
+        schedule_fighter_animation_exit(c, fighter, exit);
+        if (!player.save_state(snapshot) || !legacy.load_state(snapshot)) return 2;
+        gsp_ram = legacy.ram.data();
+        if (rd_long(original, fighter + P::CODE_ADDR) != address) return 1;
+
+        gsp_ram = player.ram.data();
+        // Overwrite only the projection. Neither caller should read it during the dispatch.
+        player.fighter_motion(fighter)->activity.continuation.write(0);
+        const auto character = side ? eq::sound_h::W_RAZOR : eq::sound_h::W_BRET;
+        const Frame frame(c);
+        const bool resumed = side ? run_move(c, generated_wait) : execute_fighter_move(c, character);
+        if (!resumed ||
+            rd_word(c, fighter + P::PLYRMODE) != results[index] || !no_cpu(*c)) {
+            std::fprintf(stderr, "fighter continuation %u on side %u did not finish in mode %u\n",
+                         index, side, results[index]);
+            return 1;
+        }
+        ++cases;
+    }
+    auto *c = &player.cpu;
+    const auto fighter = c->r[A13], field = fighter + P::CODE_ADDR;
+    schedule_fighter_animation_exit(c, fighter, FighterAnimationExit::leave_ring);
+    wr_word(c, field, 0); // Overwrite only the low half of the saved address.
+    if (player.fighter_animation_exits[1] || !player.save_state(snapshot) || !player.load_state(snapshot)) return 1;
+    if (resume_wait_animation(c, fighter, WaitAnimationCaller::fighter_mode) != std::optional<bool>{false} ||
+        !c->stop || c->fault_pc != field || !no_cpu(*c)) return 1;
+    std::printf("%u fighter continuations matched through FWM3 on both sides; invalid address rejected\n", cases);
+    return 0;
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -73,6 +144,7 @@ int main(int argc, char **argv)
     if (argc == 2 && std::string_view(argv[1]) == "particles") return check_standalone_particle_animation();
     if (argc == 2 && std::string_view(argv[1]) == "crowd") return check_standalone_crowd_animation();
     if (argc == 2 && std::string_view(argv[1]) == "crowd-continuations") return check_standalone_crowd_continuations();
+    if (argc == 2 && std::string_view(argv[1]) == "fighter-waits") return check_fighter_waits();
     machine::Machine m;
     std::string error;
     if (gsp_nmodules || !m.init("../../xlat", error)) {

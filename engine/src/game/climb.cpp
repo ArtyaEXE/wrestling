@@ -68,11 +68,11 @@ bool climb_with_script(gsp_t *c, uint32_t fighter, uint32_t script, bool side)
     return true;
 }
 
-bool turn_before_climbing(gsp_t *c, uint32_t fighter, uint32_t direction, uint32_t next)
+bool turn_before_climbing(gsp_t *c, uint32_t fighter, uint32_t direction, FighterAnimationExit next)
 {
     const auto script = rotate_fighter_toward(c, fighter, direction);
     if (!start_climb_animation(c, fighter, script)) return false;
-    wr_long(c, fighter + P::CODE_ADDR, next);
+    schedule_fighter_animation_exit(c, fighter, next);
     set_living_mode(c, fighter, P::MODE_WAITANIM);
     return true;
 }
@@ -144,7 +144,7 @@ RopeCrossingResult enter_side(gsp_t *c, uint32_t fighter, uint32_t mode)
     hit(enter);
     if (fighter_word(c, fighter, FighterWord::facing) == face) return {face, start_side_entrance(c, fighter)};
     hit(turn_in);
-    if (!turn_before_climbing(c, fighter, face, entrances.jump)) return {face, false};
+    if (!turn_before_climbing(c, fighter, face, FighterAnimationExit::enter_ring)) return {face, false};
     wr_word(c, fighter + P::CLIMBING_THRU, 1);
     return declined;
 }
@@ -209,7 +209,7 @@ bool leave_ring(gsp_t *c, uint32_t fighter, ExitRope rope)
     }
     if (side && fighter_word(c, fighter, FighterWord::facing) != direction) {
         hit(turned);
-        if (!turn_before_climbing(c, fighter, direction, exits.after_turn)) return false;
+        if (!turn_before_climbing(c, fighter, direction, FighterAnimationExit::leave_ring)) return false;
         wr_word(c, fighter + P::CLIMBING_THRU, 1);
         return true;
     }
@@ -289,7 +289,7 @@ TurnbuckleAttempt apply_turnbuckle_climb(gsp_t *c, uint32_t fighter, uint32_t st
         return {ok, ok, 0, std::nullopt};
     }
     hit(p_turn);
-    const bool ok = turn_before_climbing(c, fighter, face, A.climb);
+    const bool ok = turn_before_climbing(c, fighter, face, FighterAnimationExit::climb_turnbuckle);
     return {ok, ok, 0, std::nullopt};
 }
 
@@ -315,13 +315,15 @@ void apply_turnbuckle_bounds(gsp_t *c, uint32_t fighter)
     fighter_track(c, fighter, FighterTrack::main).write(TrackWord::mode, animation & ~eq::anim::MODE_NOCONFINE);
 }
 
-std::optional<bool> apply_wait_animation(gsp_t *c, uint32_t fighter, uint32_t continuation)
+bool apply_wait_animation(gsp_t *c, uint32_t fighter, FighterAnimationExit exit)
 {
-    if (continuation == entrances.jump) return start_side_entrance(c, fighter);
-    if (continuation == A.climb) return start_turnbuckle(c, fighter);
-    if (continuation == exits.flung) return finish_flung_run_for(c, fighter);
-    if (continuation == exits.after_turn) return start_exit(c, fighter, ExitRope::side);
-    return std::nullopt;
+    switch (exit) {
+    case FighterAnimationExit::enter_ring: return start_side_entrance(c, fighter);
+    case FighterAnimationExit::climb_turnbuckle: return start_turnbuckle(c, fighter);
+    case FighterAnimationExit::run_after_throw: return finish_flung_run_for(c, fighter);
+    case FighterAnimationExit::leave_ring: return start_exit(c, fighter, ExitRope::side);
+    }
+    return false;
 }
 
 void bind_climb_exits(const Symbols &s)

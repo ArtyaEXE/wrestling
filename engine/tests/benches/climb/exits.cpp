@@ -51,7 +51,9 @@ bool invoke_typed_entry(machine::Machine &m, std::string_view name)
         c->r[A7] = result.blocked_directions;
         return result.ok;
     }
-    return apply_wait_animation(c, fighter, m.symbol(name.data())).value_or(false);
+    const auto first = fighter_animation_exit_symbols.begin(), last = fighter_animation_exit_symbols.end();
+    const auto exit = std::find(first, last, name);
+    return exit != last && apply_wait_animation(c, fighter, static_cast<FighterAnimationExit>(exit - first));
 }
 
 bool prepare(machine::Machine &m, bool native)
@@ -112,8 +114,7 @@ int compare(machine::Machine &a, machine::Machine &b, machine::Machine &direct, 
         const auto fighter = direct.cpu.r[A13];
         const auto animation = fighter + P::ANIMODE;
         wr_word(&direct.cpu, animation, rd_word(&direct.cpu, animation) | (1u << eq::anim::MODE_END_BIT));
-        const auto callback = rd_long(&direct.cpu, fighter + P::CODE_ADDR);
-        if (!apply_wait_animation(&direct.cpu, fighter, callback).value_or(false)) return 1;
+        if (!apply_wait_animation(&direct.cpu, fighter, FighterAnimationExit::leave_ring)) return 1;
     }
     auto preserved = (1u << SP) | (1u << A13);
     if (name.substr(0, 9) == "ck_climb_" && !finish_turn) preserved |= 1u << A7;

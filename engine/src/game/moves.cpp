@@ -125,14 +125,14 @@ bool mode_attached(gsp_t *c, const W &)
     return true;
 }
 
-// Waiting for an animation: when it ends, call CODE_ADDR.
+// Waiting for an animation: perform the queued action when it ends.
 bool mode_waitanim(gsp_t *c, const W &)
 {
     hit(p_wait);
     if (!(((c->r[A0] = my(c, P::ANIMODE)) >> N::MODE_END_BIT) & 1)) return true;
     hit(p_wait_end);
-    c->r[A0] = rd_long(c, c->r[A13] + P::CODE_ADDR);
-    if (const auto result = resume_wait_animation(c, Process(c).base, c->r[A0])) return *result;
+    if (const auto result = resume_wait_animation(c, Process(c).base, WaitAnimationCaller::fighter_mode))
+        return *result;
     return unsupported_move_transfer(c, c->r[A0], MoveTransfer::call);
 }
 

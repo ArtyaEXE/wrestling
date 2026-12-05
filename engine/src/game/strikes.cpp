@@ -284,10 +284,8 @@ bool continue_waiting_move(gsp_t *c)
 {
     hit(p_call);
     hit(p_wait_animation);
-    auto &target = c->r[A0];
-    nz(c, target = gsp_ld(c, c->r[A13] + P::CODE_ADDR, 1));
-    const auto result = resume_wait_animation(c, Process(c).base, target);
-    return result ? *result : call_move_routine(c, target);
+    const auto result = resume_wait_animation(c, Process(c).base, WaitAnimationCaller::move_program);
+    return result ? *result : call_move_routine(c, c->r[A0]);
 }
 
 bool report_missing_chain_mode(gsp_t *c, uint32_t end)

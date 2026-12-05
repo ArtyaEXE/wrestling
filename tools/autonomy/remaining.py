@@ -32,6 +32,7 @@ HOST_ARRAYS = {
     # tracked separately by the callback and process-continuation analysis.
     'engine/src/game/charge_moves.cpp': {'entries'},
     'engine/src/game/fast_walk.cpp': {'phase_names', 'wakes', 'handlers'},
+    'engine/src/game/fighter_motion.h': {'fighter_animation_exit_symbols'},  # FWM3 bindings for four typed continuations.
     'engine/src/game/grab_toss.cpp': {'moves', 'handlers'},
     'engine/src/game/headhold_moves.cpp': {'moves', 'handlers'},
     'engine/src/game/hold_combos.cpp': {'combos', 'handlers'},

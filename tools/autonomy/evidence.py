@@ -270,6 +270,7 @@ def indirect(report,obs,asm,build):
     if rom!=(build/'xlat/rom.bin').read_bytes(): raise ValueError('assembled source differs from linked build ROM')
     report['tune_cursor_sources'] = tune_cursor_sources(asm)
     verify_variant_linkage(build, report, 'animation_legacy')
+    verify_variant_linkage(build, report, 'climb')
     verify_release_error_log(asm, build, report)
     report['fighter_animation_commands'] = verify_fighter_animation_commands(asm, build)
     report['particle_animation_commands'] = verify_particle_animation_commands(asm, build)

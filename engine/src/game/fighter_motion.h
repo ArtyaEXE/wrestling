@@ -37,6 +37,10 @@ using ContactBounds = BoxBounds<uint32_t>;
 
 enum class TargetField : unsigned { distance, x, y, z, slot };
 enum class GrappleOffset : unsigned { x, y, z, image_x, image_y, image_z };
+enum class FighterAnimationExit : unsigned { enter_ring, climb_turnbuckle, run_after_throw, leave_ring };
+inline constexpr std::array fighter_animation_exit_symbols{
+    "__blk209#jump_in", "__blk185#climb", "__blk373#dorun_flung", "__blk204#climb"
+};
 
 enum class FighterWord : unsigned {
     roll_position, getup_time, allowed_directions, temporary_directions, x_bound, z_bound,
@@ -64,7 +68,7 @@ struct FighterLinks {
 };
 
 struct FighterActivity {
-    FighterLong continuation;
+    FighterLong continuation; // FWM3's CODE_ADDR projection
     uint16_t roll_position, getup_time, allowed_directions, temporary_directions, x_bound, z_bound;
     uint16_t move_direction, facing, next_facing;
     FighterLong last_attacker, hit_target, pinning_wrestler;
@@ -131,6 +135,7 @@ void set_grapple_xy(gsp *cpu, uint32_t fighter, bool image, uint32_t words);
 uint32_t fighter_word(gsp *cpu, uint32_t fighter, FighterWord word);
 uint32_t observe_fighter_word(gsp *cpu, uint32_t fighter, FighterWord word);
 void set_fighter_word(gsp *cpu, uint32_t fighter, FighterWord word, uint32_t value);
+void schedule_fighter_animation_exit(gsp *cpu, uint32_t fighter, FighterAnimationExit exit);
 
 enum class FighterTrack : unsigned { main, secondary };
 enum class TrackWord : unsigned { mode, ticks };

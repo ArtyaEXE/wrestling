@@ -368,8 +368,15 @@ bool confine_turnbuckle(gsp_t *c)
     return true;
 }
 
-std::optional<bool> resume_wait_animation(gsp_t *c, uint32_t, uint32_t target)
+std::optional<bool> resume_wait_animation(gsp_t *c, uint32_t fighter, WaitAnimationCaller caller)
 {
+    auto &target = c->r[A0];
+    if (caller == WaitAnimationCaller::move_program) {
+        target = gsp_ld(c, fighter + P::CODE_ADDR, 1);
+        set_result_flags(c, target);
+    } else {
+        target = rd_long(c, fighter + P::CODE_ADDR);
+    }
     if (target == entrances.jump) return call_cpp<finish_ring_entry>(c);
     if (target == A.climb) return call_cpp<climb_start>(c);
     if (target == exits.flung) return call_cpp<finish_flung_run>(c);

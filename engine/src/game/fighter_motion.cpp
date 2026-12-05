@@ -74,6 +74,18 @@ uint16_t &grapple_word(FighterLinks &links, unsigned index)
 
 } // namespace
 
+void schedule_fighter_animation_exit(gsp_t *c, uint32_t fighter, FighterAnimationExit exit)
+{
+    auto &m = *machine::machine_of(c);
+    const auto address = m.legacy_fighter_animation_exits[static_cast<unsigned>(exit)];
+    if (auto *body = m.fighter_motion(fighter)) {
+        m.fighter_animation_exits[body - m.fighter_motions.data()] = exit;
+        body->activity.continuation.write(address);
+        return;
+    }
+    wr_long(c, fighter + P::CODE_ADDR, address);
+}
+
 FixedPosition fighter_position(gsp_t *c, uint32_t fighter)
 {
     if (const auto *body = motion(c, fighter)) return body->position.value();

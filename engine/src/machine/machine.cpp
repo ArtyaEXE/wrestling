@@ -92,6 +92,7 @@ static_assert(links_offset + offsetof(game::FighterLinks, image_offset) * 8 == P
 static_assert(P::ATTACHIMG_XOFF + 3 * 16 == P::CODE_ADDR);
 constexpr auto activity_offset = P::OBJ_XPOS + offsetof(FighterMotion, activity) * 8;
 static_assert(activity_offset == P::CODE_ADDR);
+constexpr auto continuation_offset = activity_offset - P::OBJ_XPOS;
 static_assert(activity_offset + offsetof(game::FighterActivity, allowed_directions) * 8 == P::CAN_MOVE_DIR);
 static_assert(activity_offset + offsetof(game::FighterActivity, last_attacker) * 8 == P::WHOHITME);
 static_assert(activity_offset + offsetof(game::FighterActivity, pinning_wrestler) * 8 == P::WHOPINNEDME);
@@ -155,6 +156,7 @@ bool overlaps_objects(const gsp_t *c, uint32_t addr, int bits)
 struct RamRegion {
     uint32_t start = 0, length = 0;
     uint8_t *bytes = nullptr;
+    unsigned fighter = ProcessPool::special_count;
 };
 
 RamRegion projected_region(Machine &m, uint32_t addr, uint32_t width)
@@ -193,7 +195,7 @@ RamRegion projected_region(Machine &m, uint32_t addr, uint32_t width)
             const auto slot = offset / GSP_PROCESS_SPECIAL_STRIDE;
             const auto start = base + slot * GSP_PROCESS_SPECIAL_STRIDE + GSP_PROCESS_HEADER_BITS;
             if (addr + width - 1 - start < GSP_FIGHTER_MOTION_BITS + width - 1)
-                return {start, GSP_FIGHTER_MOTION_BITS, reinterpret_cast<uint8_t *>(&m.fighter_motions[slot])};
+                return {start, GSP_FIGHTER_MOTION_BITS, reinterpret_cast<uint8_t *>(&m.fighter_motions[slot]), slot};
         }
     }
     if (!m.cpu.draw_ram_base) return {};
@@ -423,6 +425,9 @@ bool Machine::init(const std::string &prog_dir, std::string &error)
     frame_timing = {};
     roster = {};
     fighter_motions = {};
+    fighter_animation_exits = {};
+    for (size_t i = 0; i < legacy_fighter_animation_exits.size(); ++i)
+        legacy_fighter_animation_exits[i] = symbol(game::fighter_animation_exit_symbols[i]);
     camera_positions = {};
     cmos.assign(kCmosBytes + 16, 0);
     fb.assign(static_cast<size_t>(kBitmapW) * kBitmapH, 0);
@@ -729,8 +734,20 @@ void Machine::restore_fighter_motion()
     for (size_t index = 0; index < fighter_motions.size(); ++index) {
         const auto offset = special - kRamBase + index * GSP_PROCESS_SPECIAL_STRIDE + GSP_PROCESS_HEADER_BITS;
         std::memcpy(&fighter_motions[index], ram.data() + offset / 8, FighterMotion::image_bytes);
+        restore_fighter_animation_exit(static_cast<unsigned>(index));
     }
     std::memcpy(&camera_positions, ram.data() + (cpu.camera_ram_base - kRamBase) / 8, sizeof camera_positions);
+}
+
+void Machine::restore_fighter_animation_exit(unsigned index)
+{
+    auto &state = fighter_animation_exits[index];
+    state.reset();
+    const auto address = fighter_motions[index].activity.continuation.read();
+    if (!address) return;
+    const auto first = legacy_fighter_animation_exits.begin(), last = legacy_fighter_animation_exits.end();
+    const auto found = std::find(first, last, address);
+    if (found != last) state = static_cast<game::FighterAnimationExit>(found - first);
 }
 
 FighterMotion *Machine::fighter_motion(uint32_t address)
@@ -1212,6 +1229,9 @@ void gsp_write(gsp_t *c, uint32_t addr, int bits, uint32_t value)
             const auto offset = addr - region.start;
             const auto size = std::min<uint32_t>(bits, region.length - offset);
             put_bits(region.bytes, offset, size, value);
+            if (region.fighter < ProcessPool::special_count && offset < continuation_offset + 32 &&
+                offset + size > continuation_offset)
+                m.restore_fighter_animation_exit(region.fighter);
             if (size < static_cast<uint32_t>(bits)) gsp_write(c, addr + size, bits - size, value >> size);
             return;
         }

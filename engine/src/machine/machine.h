@@ -211,6 +211,10 @@ struct Machine {
                     const auto &motion = fighter_motions[index - ProcessPool::normal_count];
                     emit(start + ProcessSlot::bytes, reinterpret_cast<const uint8_t *>(&motion), game::FighterMotion::image_bytes);
                 }
+                if (index < ProcessPool::normal_count) {
+                    const auto &taunt = processes.slots[index].round_taunt_word.bytes;
+                    emit(start + GSP_PROCESS_TAUNT_WORD_BITS / 8, taunt.data(), taunt.size());
+                }
             }
         }
         if (cpu.roster_ram_base)
@@ -232,7 +236,7 @@ struct Machine {
     template<class Write> void visit_snapshot_ram(Write write) const
     {
         struct Word { size_t offset; uint32_t value; };
-        std::array<Word, 4 + 3 * game::ProcessPool::count> returns;
+        std::array<Word, 4 + game::PresentationWords{}.size() * game::ProcessPool::count> returns;
         unsigned count = 0;
         if (const auto &wipe = process_frame.transition) {
             const auto offset = (wipe->wait_slot - kRamBase) / 8;
@@ -248,6 +252,15 @@ struct Machine {
             // Recreate the board's stack words for snapshots. The scheduler uses the task's typed continuation.
             for (unsigned index = 0; index < game::ProcessPool::count; ++index) {
                 const auto &slot = processes.slots[index];
+                if (slot.presentation) {
+                    const auto [words, size] = legacy_presentation_words(*slot.presentation);
+                    const auto stack = slot.context.stack;
+                    if ((stack & 31) || stack < kRamBase || stack > kRamEnd - size * 32) continue;
+                    auto offset = (stack - kRamBase) / 8;
+                    for (unsigned i = 0; i < size; ++i, offset += 4)
+                        returns[count++] = {offset, words[i]};
+                    continue;
+                }
                 if (const auto &slide = slot.round_slide) {
                     const auto stack = slot.context.stack;
                     if ((stack & 31) || stack < kRamBase || stack > kRamEnd - 64) continue;
@@ -303,6 +316,7 @@ struct Machine {
     // `extra`: the caller's own state, after the machine's
     bool save_state(const std::string &path, const std::string &extra = {}) const;
     bool load_state(const std::string &path, std::string *extra = nullptr);
+    void project_presentation_taunt_word(uint32_t owner, uint32_t stack, const game::PresentationContinuation &task);
 
     uint16_t read16(uint32_t a);
     void write16(uint32_t a, uint16_t v);
@@ -312,6 +326,7 @@ struct Machine {
     uint16_t &pixel(int x, int y) { return fb[static_cast<size_t>(y & (kBitmapH - 1)) * kBitmapW + (x & (kBitmapW - 1))]; }
 
 private:
+    std::pair<game::PresentationWords, unsigned> legacy_presentation_words(const game::PresentationContinuation &task) const;
     void reset_sound_line(bool held, bool direct);
     void enable_pic(bool enabled);
     std::array<uint32_t, 32> trap_targets_{};

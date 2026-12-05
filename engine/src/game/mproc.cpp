@@ -798,6 +798,66 @@ int finish_task_walk_carryover(gsp_t *c, int result, const WalkCarryover &walk)
     return result;
 }
 
+namespace {
+native::Probe presentation_restored("presentation: restored task from snapshot");
+
+bool presentation_fits(uint32_t owner, uint32_t stack, unsigned words)
+{
+    const auto stride = owner >= lists.special_start ? P::SPRCSIZ : P::PRCSIZ;
+    return !(stack & 31) && stack >= owner + P::PDATA && stack <= owner + stride - words * 32;
+}
+}
+
+ProcessSlot *presentation_task(gsp_t *c, uint32_t owner) { return stored_process(c, owner); }
+
+bool reserve_presentation(gsp_t *c, uint32_t owner, PresentationContinuation pending, unsigned words)
+{
+    auto *task = stored_process(c, owner);
+    const auto stack = c->r[A12] - words * 32;
+    if (!task || task->presentation || !presentation_fits(owner, stack, words)) {
+        invalid_presentation(c);
+        return false;
+    }
+    // Keep the board's stack depth. The compatibility words are written when saving FWM3.
+    c->r[A12] = stack;
+    revise_presentation(c, owner, *task, pending);
+    return true;
+}
+
+void revise_presentation(gsp_t *c, uint32_t owner, ProcessSlot &slot, PresentationContinuation pending)
+{
+    machine::machine_of(c)->project_presentation_taunt_word(owner, c->r[A12], pending);
+    slot.presentation = pending;
+}
+
+std::optional<PresentationWords> read_presentation_words(gsp_t *c, uint32_t owner, unsigned words)
+{
+    const auto stack = c->r[A12];
+    if (!stored_process(c, owner) || words > PresentationWords{}.size() ||
+        !presentation_fits(owner, stack, words)) return std::nullopt;
+    PresentationWords saved{};
+    for (unsigned i = 0; i < words; ++i) saved[i] = rd_long(c, stack + i * 32);
+    return saved;
+}
+
+void restore_presentation(ProcessSlot &slot, PresentationContinuation pending)
+{
+    slot.presentation = pending;
+    native::hit(presentation_restored);
+}
+
+void finish_presentation(gsp_t *c, ProcessSlot &slot, unsigned words)
+{
+    slot.presentation.reset();
+    c->r[A12] += words * 32;
+}
+
+int invalid_presentation(gsp_t *c)
+{
+    gsp_unimplemented(c, c->pc, "invalid presentation task continuation");
+    return 1;
+}
+
 // These words retain the original process stack layout in cross-build snapshots.
 void save_process_word(gsp_t *c, uint32_t value)
 {

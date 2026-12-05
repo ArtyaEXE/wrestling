@@ -79,5 +79,7 @@ bool register_round_result(const Symbols &s);
 int start_end_slide(gsp_t *c, RoundSlideExit exit, const ProcessTask &task);
 int resume_end_round_slide(gsp_t *c, RoundSlideExit exit);
 std::optional<RoundSlideExit> read_legacy_round_slide_return(uint32_t parent);
+uint32_t legacy_round_hint_return();
+int resume_after_round_hint(gsp_t *c);
 int look_for_next_round(gsp_t *c);  // lifebar_messages.cpp: JRUC LOOK_FOR_IT
 }

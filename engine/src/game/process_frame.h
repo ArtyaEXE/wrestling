@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <variant>
 
 namespace wwf::game {
 enum class CrowdExit {
@@ -24,6 +25,15 @@ struct RoundSlideContinuation {
 };
 
 uint32_t legacy_round_slide_return(RoundSlideExit exit);
+
+struct RoundHint { uint32_t saved_a9, winner; };
+struct HintBoxZoom { uint32_t box, step, scale; };
+struct PowerupSlide { uint32_t side, request, choice, y; };
+struct AwardBarSlide { uint32_t target, velocity; };
+enum class RoundCurtain { closing, opening };
+
+using PresentationContinuation = std::variant<RoundHint, HintBoxZoom, PowerupSlide, AwardBarSlide, RoundCurtain>;
+using PresentationWords = std::array<uint32_t, 5>;
 
 enum class WipeCaller {
     select, pin_time, open_credits, close_credits, dcs_logo, generic_display, story,

@@ -175,6 +175,15 @@ RamRegion projected_region(Machine &m, uint32_t addr, uint32_t width)
     const auto roster = m.cpu.roster_ram_base;
     if (roster && addr + width - 1 - roster < GSP_ROSTER_BITS + width - 1)
         return {roster, GSP_ROSTER_BITS, reinterpret_cast<uint8_t *>(m.roster.data())};
+    if (const auto base = m.cpu.process_ram_base) {
+        const auto offset = addr - base;
+        if (offset < GSP_PROCESS_NORMAL_BITS) {
+            const auto index = offset / GSP_PROCESS_NORMAL_STRIDE;
+            const auto start = base + index * GSP_PROCESS_NORMAL_STRIDE + GSP_PROCESS_TAUNT_WORD_BITS;
+            if (addr + width - 1 - start < 32 + width - 1)
+                return {start, 32, m.processes.slots[index].round_taunt_word.bytes.data()};
+        }
+    }
     if (const auto camera = m.cpu.camera_ram_base) {
         if (addr + width - 1 - camera < GSP_CAMERA_POS_BITS + width - 1)
             return {camera, GSP_CAMERA_POS_BITS, reinterpret_cast<uint8_t *>(&m.camera_positions)};
@@ -520,8 +529,13 @@ void Machine::restore_process_pool()
     processes.restore_heads(ram.data());
     const auto base = (cpu.process_ram_base - kRamBase) / 8;
     for (unsigned i = 0; i < processes.slots.size(); ++i) {
-        processes.slots[i].clear_continuations();
-        processes.slots[i].restore(ram.data() + base + ProcessPool::offset_of(i) / 8);
+        auto &slot = processes.slots[i];
+        const auto *image = ram.data() + base + ProcessPool::offset_of(i) / 8;
+        slot.clear_continuations();
+        slot.restore(image);
+        if (i < ProcessPool::normal_count)
+            std::copy_n(image + GSP_PROCESS_TAUNT_WORD_BITS / 8, slot.round_taunt_word.bytes.size(),
+                        slot.round_taunt_word.bytes.begin());
     }
 }
 
@@ -952,6 +966,30 @@ void Machine::write16(uint32_t a, uint16_t v)
 
 namespace {
 constexpr uint32_t kStateMagic = 0x334D5746u;  // "FWM3" (FWM2 + CMOS, the sound queue, VCOUNT's base, the caller's)
+}
+
+std::pair<game::PresentationWords, unsigned> Machine::legacy_presentation_words(const game::PresentationContinuation &task) const
+{
+    if (const auto *hint = std::get_if<game::RoundHint>(&task))
+        return {{hint->winner, hint->saved_a9, symbol("LIFEBAR::__blk375#not_end.after_show_dufus_messages")}, 3};
+    if (const auto *zoom = std::get_if<game::HintBoxZoom>(&task))
+        return {{zoom->box, zoom->step, zoom->scale}, 3};
+    if (const auto *slide = std::get_if<game::PowerupSlide>(&task))
+        return {{slide->y, slide->choice, slide->request, slide->side, symbol("__blk526#wait_die")}, 5};
+    if (const auto *bar = std::get_if<game::AwardBarSlide>(&task))
+        return {{bar->velocity, bar->target}, 2};
+    const bool opening = std::get<game::RoundCurtain>(task) == game::RoundCurtain::opening;
+    return {{symbol(opening ? "LIFEBAR::dont_update_clock.after_open_vert_screen_line"
+                            : "LIFEBAR::NO_LOWER.after_close_vert_screen_line")}, 1};
+}
+
+void Machine::project_presentation_taunt_word(uint32_t owner, uint32_t stack, const game::PresentationContinuation &task)
+{
+    if (owner - cpu.process_ram_base >= GSP_PROCESS_NORMAL_BITS) return;
+    const auto index = (owner + GSP_PROCESS_TAUNT_WORD_BITS - stack) / 32;
+    if (index >= game::PresentationWords{}.size()) return;
+    const auto [words, size] = legacy_presentation_words(task);
+    if (index < size) process_slot(owner)->round_taunt_word.set(words[index]);
 }
 
 bool Machine::save_state(const std::string &path, const std::string &extra) const

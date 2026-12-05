@@ -58,6 +58,7 @@ bool seed(Process &run, const Route &route)
         run.core.poke32(run.sym("p1powerup_request"), 0x85u);
         run.core.poke32(run.sym("p2powerup_request"), 0x51u);
     } else if (route.scene == Scene::round_end) {
+        run.core.poke32(run.core.peek32(run.parent + P::PSPTR), run.sym("LIFEBAR::WHICH_BAR_SET.after_zip_him_on"));
         auto sprite = run.core.peek32(run.sym("OBJLST"));
         for (auto field : {P::PA8, P::PA9, P::PA10}) {
             if (!sprite) return false;

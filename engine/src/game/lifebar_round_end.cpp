@@ -17,6 +17,7 @@
 #include "game/award_icons.h"
 #include "game/announcer_queue.h"
 #include "game/mproc.h"
+#include "game/process_pool.h"
 #include "game/screen_bars.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
@@ -25,7 +26,7 @@
 #include <utility>
 
 namespace wwf::game {
-int start_dufus_messages(gsp_t *c, uint32_t continuation, const ProcessTask &task);
+int start_dufus_messages(gsp_t *c, const ProcessTask &task);
 namespace {
 namespace D = eq::display;
 namespace G = eq::game;
@@ -108,15 +109,34 @@ int next_line(gsp_t *c, bool opening, const ProcessTask &task)
     return sleep_task(c, a.prcslp, task.locals.a9, opening ? a.open_wake[0] : a.close_wake[0], task.locals);
 }
 
+RoundCurtain curtain_phase(bool opening) { return opening ? RoundCurtain::opening : RoundCurtain::closing; }
+uint32_t curtain_return(bool opening) { return opening ? a.after_open : a.after_close; }
+
+ProcessSlot *pending_curtain(gsp_t *c, uint32_t owner, bool opening)
+{
+    auto *slot = presentation_task(c, owner);
+    if (!slot) return nullptr;
+    const auto phase = curtain_phase(opening);
+    if (const auto *saved = slot->presentation_if<RoundCurtain>()) return *saved == phase ? slot : nullptr;
+    if (slot->presentation) return nullptr;
+    const auto words = read_presentation_words(c, owner, 1);
+    if (!words || (*words)[0] != curtain_return(opening)) return nullptr;
+    restore_presentation(*slot, phase);
+    return slot;
+}
+
 int line_slept(gsp_t *c, bool opening)
 {
     auto task = read_process_task(c);
+    if (!gsp_nmodules && !pending_curtain(c, task.slot, opening)) return invalid_presentation(c);
     auto &locals = task.locals;
     if (static_cast<int32_t>(--locals.a10) >= 0) return next_line(c, opening, task);
     return sleep_task(c, a.prcslp, locals.a8 - locals.a9 + 2, opening ? a.open_wake[1] : a.close_wake[1], locals);
 }
 
 bool resume_round_end_impl(gsp_t *c, uint32_t parent);
+int screen_closed(gsp_t *c);
+int screen_opened(gsp_t *c);
 
 int lines_done(gsp_t *c, bool opening)
 {
@@ -127,9 +147,15 @@ int lines_done(gsp_t *c, bool opening)
     c->z = 1;
     wr_long(c, a.top_left, 0);
     wr_long(c, a.bot_right, 0);
+    r[A7] = opening ? a.open_next : a.close_next;
+    if (!gsp_nmodules) {
+        auto *slot = pending_curtain(c, Process(c).base, opening);
+        if (!slot) return invalid_presentation(c);
+        finish_presentation(c, *slot, 1);
+        return opening ? screen_opened(c) : screen_closed(c);
+    }
     const auto parent = rd_long(c, r[A12]);  // RETP
     r[A12] += 32;
-    r[A7] = opening ? a.open_next : a.close_next;
     if (resume_round_end_impl(c, parent)) return 1;
     c->pc = parent;
     return 1;
@@ -160,12 +186,19 @@ int lines_start(gsp_t *c, bool opening)
     return next_line(c, opening, task);
 }
 
+int lines_start_saved(gsp_t *c, bool opening)
+{
+    if (!gsp_nmodules && !pending_curtain(c, Process(c).base, opening)) return invalid_presentation(c);
+    return lines_start(c, opening);
+}
+
 // JSRP OPEN/CLOSE_VERT_SCREEN_LINE with a8 = 8, a9 = 1.
-int jsrp_lines(gsp_t *c, bool opening, uint32_t back)
+int jsrp_lines(gsp_t *c, bool opening)
 {
     c->r[A8] = 8;
     c->r[A9] = 1;
-    push_process_return(c, back);
+    if (gsp_nmodules) push_process_return(c, curtain_return(opening));
+    else if (!reserve_presentation(c, Process(c).base, curtain_phase(opening), 1)) return 1;
     return lines_start(c, opening);
 }
 
@@ -429,7 +462,7 @@ int not_end(gsp_t *c)
     auto &r = c->r;
     native::hit(p_next);
     if (zero(c, r[A14] = word(c, a.rumble))) {
-        return start_dufus_messages(c, a.after_dufus, {Process(c).base, current_process_locals(c)});
+        return start_dufus_messages(c, {Process(c).base, current_process_locals(c)});
     }
     return between_rounds_wait(c);
 }
@@ -488,7 +521,7 @@ int death_ok(gsp_t *c)
     r[A1] = word(c, a.current_round);
     const auto music = gsp_sub(c, r[A1], 2, 0) ? 17u : 16u;
     if (!call_sound_word(c, music)) return 1;
-    return jsrp_lines(c, false, a.after_close);
+    return jsrp_lines(c, false);
 }
 
 int screen_closed(gsp_t *c)
@@ -527,7 +560,7 @@ int clock_2(gsp_t *c)
     if (!call_cpp<update_main_background>(c)) return 1;
     return sleep_ticks(c, 1, a.clock_wake[2]);
 }
-int clock_3(gsp_t *c) { return jsrp_lines(c, true, a.after_open); }
+int clock_3(gsp_t *c) { return jsrp_lines(c, true); }
 int screen_opened(gsp_t *c)
 {
     if (!create(c, G::ANNC_PID, a.do_rounds)) return 1;
@@ -577,6 +610,8 @@ bool resume_round_end_impl(gsp_t *c, uint32_t parent)
 
 // The end of show_dufus_messages (RETP) back in announce_rnd_winner.
 bool resume_round_end(gsp_t *c, uint32_t parent) { return resume_round_end_impl(c, parent); }
+uint32_t legacy_round_hint_return() { return a.after_dufus; }
+int resume_after_round_hint(gsp_t *c) { return between_rounds_wait(c); }
 
 bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
 {
@@ -698,8 +733,8 @@ bool register_lifebar_round_end(const SymbolLookup &sym, std::string &error)
         {a.clock_wake[4], clock_5},
         {a.right_music, [](gsp_t *c) { return sleep_for(c, 55, a.right_music2); }},
         {a.right_music2, right_music2},
-        {s("OPEN_VERT_SCREEN_LINE"), [](gsp_t *c) { return lines_start(c, true); }},
-        {s("CLOSE_VERT_SCREEN_LINE"), [](gsp_t *c) { return lines_start(c, false); }},
+        {s("OPEN_VERT_SCREEN_LINE"), [](gsp_t *c) { return lines_start_saved(c, true); }},
+        {s("CLOSE_VERT_SCREEN_LINE"), [](gsp_t *c) { return lines_start_saved(c, false); }},
         {a.open_wake[0], [](gsp_t *c) { return line_slept(c, true); }},
         {a.close_wake[0], [](gsp_t *c) { return line_slept(c, false); }},
         {a.open_wake[1], [](gsp_t *c) { return lines_done(c, true); }},

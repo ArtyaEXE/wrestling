@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game/process_frame.h"
+#include "game/little_endian.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -17,11 +18,20 @@ struct ProcessSlot {
     ProcessContext context;
     std::optional<CrowdContinuation> crowd_continuation;
     std::optional<RoundSlideContinuation> round_slide;
+    std::optional<PresentationContinuation> presentation;
+    // The board's round taunt reads PLYR_TYPE from the normal process slot it reuses.
+    LittleEndian<uint32_t> round_taunt_word;
+
+    template<class State> State *presentation_if()
+    {
+        return presentation ? std::get_if<State>(&*presentation) : nullptr;
+    }
 
     void clear_continuations()
     {
         crowd_continuation.reset();
         round_slide.reset();
+        presentation.reset();
     }
 
     static constexpr size_t bytes = 32;

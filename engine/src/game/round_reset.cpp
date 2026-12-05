@@ -3,6 +3,7 @@
 #include "game/lifebar.h"
 #include "game/round_reset.h"
 #include "game/mproc.h"
+#include "game/process_pool.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -53,6 +54,18 @@ int stance_entry(gsp_t *c)
     return 0;
 }
 
+uint32_t taunt_control(gsp_t *c, uint32_t owner)
+{
+    static_assert(P::PLYR_TYPE == GSP_PROCESS_TAUNT_WORD_BITS);
+    if (c->fs[0] == 16 && owner - c->process_ram_base < GSP_PROCESS_NORMAL_BITS) {
+        if (const auto *slot = presentation_task(c, owner)) {
+            const auto input = slot->round_taunt_word.get();
+            return c->fe[0] ? gsp_sext(input, 16) : gsp_zext(input, 16);
+        }
+    }
+    return fighter_word(c, owner, FighterWord::control_type);
+}
+
 int round_taunt(gsp_t *c)
 {
     auto &r = c->r;
@@ -62,7 +75,7 @@ int round_taunt(gsp_t *c)
     save_register(c, r[A10]);
     { Frame frame(c); read_switches(c); }
     r[A10] = restore_register(c);
-    r[A0] = fighter_word(c, r[A13], FighterWord::control_type);
+    r[A0] = taunt_control(c, r[A13]);
     set_result_flags(c, r[A0]);
     if (r[A0]) {
         if (!roll_chance(c, 250)) return die(c, intro.die);

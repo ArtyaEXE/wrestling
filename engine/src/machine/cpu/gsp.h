@@ -106,6 +106,7 @@ extern uint8_t *gsp_ram;
 #define GSP_PROCESS_SPECIAL_STRIDE 0x1380u
 #define GSP_PROCESS_NORMAL_BITS (150u * GSP_PROCESS_NORMAL_STRIDE)
 #define GSP_PROCESS_SPECIAL_BITS (7u * GSP_PROCESS_SPECIAL_STRIDE)
+#define GSP_PROCESS_TAUNT_WORD_BITS 0x5a0u
 
 static inline int gsp_overlaps_gameplay_audio(const gsp_t *c, uint32_t addr, int bits)
 {
@@ -120,7 +121,8 @@ static inline int gsp_may_touch_process_pool(const gsp_t *c, uint32_t addr)
     if (off + 31u >= GSP_PROCESS_NORMAL_BITS + GSP_PROCESS_SPECIAL_BITS + 31u) return 0;
     if (off < GSP_PROCESS_NORMAL_BITS) {
         const uint32_t within = off % GSP_PROCESS_NORMAL_STRIDE;
-        return within < GSP_PROCESS_HEADER_BITS || within >= GSP_PROCESS_NORMAL_STRIDE - 31u;
+        return within < GSP_PROCESS_HEADER_BITS || within >= GSP_PROCESS_NORMAL_STRIDE - 31u ||
+            within + 31u - GSP_PROCESS_TAUNT_WORD_BITS < 63u;
     }
     if (off >= GSP_PROCESS_NORMAL_BITS + GSP_PROCESS_SPECIAL_BITS) return 1; /* before slot zero */
     const uint32_t within = (off - GSP_PROCESS_NORMAL_BITS) % GSP_PROCESS_SPECIAL_STRIDE;

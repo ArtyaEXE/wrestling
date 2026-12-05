@@ -46,6 +46,17 @@ int check_pool_image()
             std::fprintf(stderr, "Process slot %u used the old RAM backing\n", index);
             return 1;
         }
+        if (index < ProcessPool::normal_count) {
+            const auto taunt = start + eq::plyr::PLYR_TYPE;
+            fill_shadow(taunt, sizeof(uint32_t));
+            for (int bit = -31; bit < 32; ++bit)
+                for (int width : {1, 7, 8, 16, 23, 32})
+                    if (!check(taunt + bit, width)) return 1;
+            if (!intact_shadow(taunt, sizeof(uint32_t))) {
+                std::fprintf(stderr, "Reused taunt word in slot %u used the old RAM backing\n", index);
+                return 1;
+            }
+        }
     }
     if (!intact_shadow(machine::kRamBase, ProcessPool::head_bytes) || !machine_comparison::same(original, native)) return 1;
 

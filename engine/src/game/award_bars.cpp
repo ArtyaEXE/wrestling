@@ -3,6 +3,7 @@
 #include "game/held_controls.h"
 #include "game/mproc.h"
 #include "game/objects.h"
+#include "game/process_pool.h"
 #include "game/sound_effects.h"
 #include "xlat/eq.h"
 #include <algorithm>
@@ -160,7 +161,7 @@ int wait_until_bar_passes(gsp_t *c, ProcessLocals saved)
     return sleep_task(c, awards.sleep, 1, awards.second_state_wake, saved);
 }
 
-int advance_bar(gsp_t *c, ProcessLocals saved, uint32_t target, uint32_t velocity, uint32_t wake)
+int advance_bar(gsp_t *c, ProcessLocals saved, uint32_t velocity, uint32_t wake)
 {
     const AwardBar bar{saved.a9};
     for (unsigned part = 0; part < 5; ++part) {
@@ -170,14 +171,19 @@ int advance_bar(gsp_t *c, ProcessLocals saved, uint32_t target, uint32_t velocit
         const auto x = sprite + D::OXVAL;
         wr_long(c, x, rd_long(c, x) + velocity);
     }
-    save_process_word(c, target);
-    save_process_word(c, velocity);
     return sleep_task(c, awards.sleep, 1, wake, saved);
+}
+
+int begin_bar_slide(gsp_t *c, const ProcessTask &task, AwardBarSlide slide, uint32_t wake)
+{
+    if (!reserve_presentation(c, task.slot, slide, 2)) return 1;
+    return advance_bar(c, task.locals, slide.velocity, wake);
 }
 
 int start_bar_slide(gsp_t *c)
 {
-    auto saved = read_process_task(c).locals;
+    auto task = read_process_task(c);
+    auto &saved = task.locals;
     const auto stage = rd_long(c, awards.state);
     if (stage != saved.a11) {
         saved.a10 = stage;
@@ -187,17 +193,27 @@ int start_bar_slide(gsp_t *c)
     if (!play_task_sound(c, 0xb6)) return 1;
     saved.a9 -= record_size;
     ++saved.a11;
-    return advance_bar(c, saved, AwardBar{saved.a9}.end_position(c), saved.a8 ? 0u - speed : speed, awards.slide_out_wake);
+    return begin_bar_slide(c, task, {AwardBar{saved.a9}.end_position(c), saved.a8 ? 0u - speed : speed},
+                           awards.slide_out_wake);
 }
 
 int continue_bar_slide(gsp_t *c, bool out)
 {
-    auto saved = read_process_task(c).locals;
-    const auto velocity = restore_process_word(c);
-    const auto target = restore_process_word(c);
+    auto [owner, saved] = read_process_task(c);
+    auto *slot = presentation_task(c, owner);
+    if (!slot) return invalid_presentation(c);
+    auto *slide = slot->presentation_if<AwardBarSlide>();
+    if (!slide) {
+        if (slot->presentation) return invalid_presentation(c);
+        const auto words = read_presentation_words(c, owner, 2);
+        if (!words || ((*words)[0] != speed && (*words)[0] != 0u - speed)) return invalid_presentation(c);
+        restore_presentation(*slot, AwardBarSlide{(*words)[1], (*words)[0]});
+        slide = slot->presentation_if<AwardBarSlide>();
+    }
     const AwardBar bar{saved.a9};
-    if (rd_word(c, bar.sprite(c, 0) + D::OXPOS) != target)
-        return advance_bar(c, saved, target, velocity, out ? awards.slide_out_wake : awards.slide_in_wake);
+    if (rd_word(c, bar.sprite(c, 0) + D::OXPOS) != slide->target)
+        return advance_bar(c, saved, slide->velocity, out ? awards.slide_out_wake : awards.slide_in_wake);
+    finish_presentation(c, *slot, 2);
     if (!out) return remove_bar(c, bar);
     if (!bar.is_final(c)) return wait_until_bar_passes(c, saved);
     native::hit(last);
@@ -207,9 +223,10 @@ int continue_bar_slide(gsp_t *c, bool out)
 
 int retract_bar(gsp_t *c)
 {
-    const auto saved = read_process_task(c).locals;
+    const auto task = read_process_task(c);
+    const bool right = task.locals.a8 != 0;
     native::hit(inward);
-    return advance_bar(c, saved, saved.a8 ? 399 : 0, saved.a8 ? speed : 0u - speed, awards.slide_in_wake);
+    return begin_bar_slide(c, task, {right ? 399u : 0u, right ? speed : 0u - speed}, awards.slide_in_wake);
 }
 
 int wait_award_stage(gsp_t *c, const ProcessLocals &saved)

@@ -3,6 +3,7 @@
 #include "game/integer_math.h"
 #include "game/award_icons.h"
 #include "game/mproc.h"
+#include "game/process_pool.h"
 #include "game/held_controls.h"
 #include "game/lifebar.h"
 #include "game/objects.h"
@@ -239,20 +240,65 @@ int dufus_wait_finish(gsp_t *c, ProcessTask task)
     return sleep_task(c, a.prcslp, 15, a.created_wake, task.locals);
 }
 
-int show_dufus(gsp_t *c, ProcessTask task)
+int show_dufus(gsp_t *c, ProcessTask task, unsigned reserve)
 {
     native::hit(p_dufus);
-    save_process_word(c, task.locals.a9);
-    save_process_word(c, task.locals.a10);
+    if (gsp_nmodules) {
+        save_process_word(c, task.locals.a9);
+        save_process_word(c, task.locals.a10);
+    } else if (!reserve_presentation(c, task.slot, RoundHint{task.locals.a9, task.locals.a10}, reserve)) {
+        return 1;
+    }
     task.locals.a9 = 0;
     wr_long(c, a.ok_to_die, 0);
     wr_long(c, a.boxes_on, 0);
     return dufus_wait_finish(c, task);
 }
 
+int show_saved_dufus(gsp_t *c)
+{
+    const auto task = read_process_task(c);
+    if (!gsp_nmodules) {
+        const auto words = read_presentation_words(c, task.slot, 1);
+        if (!words || (*words)[0] != legacy_round_hint_return()) return invalid_presentation(c);
+    }
+    return show_dufus(c, task, 2);
+}
+
+RoundHint *pending_hint(gsp_t *c, uint32_t owner, ProcessSlot &slot)
+{
+    if (auto *hint = slot.presentation_if<RoundHint>()) return hint;
+    if (slot.presentation) return nullptr;
+    const auto words = read_presentation_words(c, owner, 3);
+    if (!words || (*words)[2] != legacy_round_hint_return()) return nullptr;
+    restore_presentation(slot, RoundHint{(*words)[1], (*words)[0]});
+    return slot.presentation_if<RoundHint>();
+}
+
+int resume_dufus_wait(gsp_t *c)
+{
+    const auto task = read_process_task(c);
+    if (!gsp_nmodules) {
+        auto *slot = presentation_task(c, task.slot);
+        if (!slot || !pending_hint(c, task.slot, *slot)) return invalid_presentation(c);
+    }
+    return dufus_wait_finish(c, task);
+}
+
 int dufus_shown(gsp_t *c)
 {
-    auto saved = read_process_task(c).locals;
+    auto [owner, saved] = read_process_task(c);
+    if (!gsp_nmodules) {
+        auto *slot = presentation_task(c, owner);
+        if (!slot) return invalid_presentation(c);
+        const auto *hint = pending_hint(c, owner, *slot);
+        if (!hint) return invalid_presentation(c);
+        saved.a9 = hint->saved_a9;
+        saved.a10 = hint->winner;
+        publish_process_locals(c, saved);
+        finish_presentation(c, *slot, 3);
+        return resume_after_round_hint(c);
+    }
     saved.a10 = restore_process_word(c);
     saved.a9 = restore_process_word(c);
     publish_process_locals(c, saved);
@@ -300,10 +346,6 @@ int dufus_more(gsp_t *c)
     return die(c, a.sucide);
 }
 
-struct HintZoom {
-    uint32_t scale, step;
-};
-
 void adjust_corner(gsp_t *c, uint32_t side, uint32_t list, uint32_t scale)
 {
     const auto text = rd_long(c, list), box = rd_long(c, list + 32);
@@ -319,11 +361,13 @@ void adjust_corner(gsp_t *c, uint32_t side, uint32_t list, uint32_t scale)
     }
 }
 
-int zoom_tick(gsp_t *c, const ProcessLocals &saved, const HintZoom &zoom)
+int zoom_tick(gsp_t *c, const ProcessLocals &saved, const HintBoxZoom &zoom)
 {
-    save_process_word(c, zoom.scale);
-    save_process_word(c, zoom.step);
-    save_process_word(c, saved.a8);
+    if (gsp_nmodules) {
+        save_process_word(c, zoom.scale);
+        save_process_word(c, zoom.step);
+        save_process_word(c, zoom.box);
+    }
     adjust_corner(c, saved.a9, saved.a11, zoom.scale);
     return sleep_task(c, a.prcslp, 1, a.zoom_wake, saved);
 }
@@ -360,20 +404,45 @@ int display_dufus(gsp_t *c)
     wr_long(c, saved.a11 + 32, *box);
     wr_long(c, *box + D::OSCALE, scale);
     saved.a8 = *box;
-    return zoom_tick(c, saved, {scale, 0x02000200u});
+    const HintBoxZoom zoom{*box, 0x02000200u, scale};
+    if (!gsp_nmodules && !reserve_presentation(c, owner, zoom, 3)) return 1;
+    return zoom_tick(c, saved, zoom);
+}
+
+std::optional<HintBoxZoom> read_zoom(gsp_t *c, uint32_t owner, uint32_t sprite, ProcessSlot *slot)
+{
+    if (slot) {
+        if (const auto *zoom = slot->presentation_if<HintBoxZoom>()) return *zoom;
+        if (slot->presentation) return std::nullopt;
+        const auto words = read_presentation_words(c, owner, 3);
+        if (!words) return std::nullopt;
+        auto box = (*words)[0], scale = (*words)[2];
+        const auto step = (*words)[1];
+        // Older C++ snapshots stored the scale and box in the opposite order.
+        if (box != sprite && scale == sprite) std::swap(box, scale);
+        if (box != sprite || !step || !scale) return std::nullopt;
+        const HintBoxZoom zoom{box, step, scale};
+        restore_presentation(*slot, zoom);
+        return zoom;
+    }
+    auto box = restore_process_word(c);
+    const auto step = restore_process_word(c);
+    auto scale = restore_process_word(c);
+    if (box != sprite && scale == sprite) std::swap(box, scale);
+    return HintBoxZoom{box, step, scale};
 }
 
 int dufus_zoom(gsp_t *c)
 {
     auto [owner, saved] = read_process_task(c);
-    auto box = restore_process_word(c);
-    const auto step = restore_process_word(c);
-    auto scale = restore_process_word(c);
-    // Older C++ snapshots stored the scale and box in the opposite order.
-    if (box != saved.a8 && scale == saved.a8) std::swap(box, scale);
-    saved.a8 = box;
-    HintZoom zoom{scale, step};
+    auto *slot = gsp_nmodules ? nullptr : presentation_task(c, owner);
+    if (!slot && !gsp_nmodules) return invalid_presentation(c);
+    const auto pending = read_zoom(c, owner, saved.a8, slot);
+    if (!pending) return invalid_presentation(c);
+    auto zoom = *pending;
+    saved.a8 = zoom.box;
     if (zoom.scale == 0x01000100u) {
+        if (slot) finish_presentation(c, *slot, 3);
         native::hit(p_box_flash);
         if (!play_task_sound(c, 0xAA)) return 1; // BOX_OUT_SOUND
         saved.a8 = rd_long(c, saved.a11 + 32);
@@ -385,7 +454,9 @@ int dufus_zoom(gsp_t *c)
     if (zoom.step != 0x00010001u) zoom.step >>= 1;
     wr_long(c, rd_long(c, saved.a11) + D::OSCALE, zoom.scale);
     saved.a8 = rd_long(c, saved.a11 + 32);
+    zoom.box = saved.a8;
     wr_long(c, saved.a8 + D::OSCALE, zoom.scale);
+    if (slot) revise_presentation(c, owner, *slot, zoom);
     return zoom_tick(c, saved, zoom);
 }
 
@@ -440,10 +511,10 @@ int entry(gsp_t *c)
 }  // namespace
 
 // Between-round hint presentation resumes at the caller stored in the snapshot.
-int start_dufus_messages(gsp_t *c, uint32_t continuation, const ProcessTask &task)
+int start_dufus_messages(gsp_t *c, const ProcessTask &task)
 {
-    save_process_word(c, continuation);
-    return show_dufus(c, task);
+    if (gsp_nmodules) save_process_word(c, legacy_round_hint_return());
+    return show_dufus(c, task, 3);
 }
 
 bool remove_progress_icons(gsp_t *c) { return delete_progress_icons(c); }
@@ -525,8 +596,8 @@ bool register_award_dufus(const SymbolLookup &sym, std::string &error)
         {s("show_progress_bicons"), entry<progress_icons>},
         {s("del_progress_icon"), entry<delete_progress_icons>},
         {s("suspend_all"), [](gsp_t *c) { suspend_all(c); return returns(c); }},
-        {s("show_dufus_messages"), [](gsp_t *c) { return show_dufus(c, read_process_task(c)); }},
-        {a.finish_wake, [](gsp_t *c) { return dufus_wait_finish(c, read_process_task(c)); }},
+        {s("show_dufus_messages"), show_saved_dufus},
+        {a.finish_wake, resume_dufus_wait},
         {a.created_wake, dufus_shown},
         {s("dufus_msg_on"), dufus_on},
         {a.min_wake, dufus_min},

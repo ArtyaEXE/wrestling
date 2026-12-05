@@ -5,6 +5,7 @@
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/player_hints.h"
+#include "game/process_pool.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -64,27 +65,43 @@ int slide_bars(gsp_t *c, const BarSlide &bars)
     return sleep_task(c, options.sleep, 1, options.bar_wake, bars.saved());
 }
 
-int start_bars(gsp_t *c, const ProcessLocals &parent)
+int start_bars(gsp_t *c, const ProcessTask &task, unsigned words)
 {
-    // PUSHP order is part of the snapshot format while the original bar wake is active.
-    for (auto word : {parent.a8, parent.a9, parent.a10, parent.a11}) save_process_word(c, word);
+    const auto &parent = task.locals;
+    if (!reserve_presentation(c, task.slot, PowerupSlide{parent.a8, parent.a9, parent.a10, parent.a11}, words)) return 1;
     const bool right = parent.a8 != 0;
     return slide_bars(c, {parent.a8, right ? right_bar : left_bar, right ? 0u - speed : speed, travel});
 }
 
+int start_saved_bars(gsp_t *c)
+{
+    const auto task = read_process_task(c);
+    const auto words = read_presentation_words(c, task.slot, 1);
+    if (!words || (*words)[0] != options.bar_return) return invalid_presentation(c);
+    return start_bars(c, task, 4);
+}
+
 int resume_bars(gsp_t *c)
 {
-    const auto saved = read_process_task(c).locals;
+    const auto [owner, saved] = read_process_task(c);
+    auto *slot = presentation_task(c, owner);
+    if (!slot) return invalid_presentation(c);
+    auto *pending = slot->presentation_if<PowerupSlide>();
+    if (!pending) {
+        if (slot->presentation) return invalid_presentation(c);
+        const auto words = read_presentation_words(c, owner, 5);
+        if (!words) return invalid_presentation(c);
+        const auto [y, choice, request, side, parent] = *words;
+        if (parent != options.bar_return) return invalid_presentation(c);
+        restore_presentation(*slot, PowerupSlide{side, request, choice, y});
+        pending = slot->presentation_if<PowerupSlide>();
+    }
     const BarSlide bars{saved.a8, saved.a9, saved.a10, saved.a11 - speed};
     if (bars.distance) return slide_bars(c, bars);
     native::hit(finished);
-    const auto y = restore_process_word(c), choice = restore_process_word(c);
-    const auto request = restore_process_word(c), side = restore_process_word(c);
-    const ProcessLocals parent{side, request, choice, y};
-    const auto continuation = restore_process_word(c);
-    if (continuation == options.bar_return) return wait_to_close(c, parent);
-    publish_process_locals(c, parent);
-    return resume_original_process(c, continuation, options.player_entry);
+    const ProcessLocals parent{pending->side, pending->request, pending->choice, pending->y};
+    finish_presentation(c, *slot, 5);
+    return wait_to_close(c, parent);
 }
 
 bool add_bonus_row(gsp_t *c, uint32_t owner, bool right, uint32_t option, uint32_t y)
@@ -115,8 +132,7 @@ int prepare_player_options(gsp_t *c, uint32_t owner, ProcessLocals saved)
         if (!add_bonus_row(c, owner, saved.a8 != 0, option, y)) return 1;
         y -= 15u << 16;
     }
-    save_process_word(c, options.bar_return);
-    return start_bars(c, {saved.a8, request, UINT32_MAX, y});
+    return start_bars(c, {owner, {saved.a8, request, UINT32_MAX, y}}, 5);
 }
 
 int start_player_options(gsp_t *c)
@@ -249,7 +265,7 @@ bool register_award_options(const SymbolLookup &sym, std::string &error)
         {options.close_wake, [](gsp_t *c) {
             return rd_word(c, options.close) ? die(c, options.die) : wait_to_close(c, read_process_task(c).locals);
         }},
-        {s("move_pu_bars_on"), [](gsp_t *c) { return start_bars(c, read_process_task(c).locals); }},
+        {s("move_pu_bars_on"), start_saved_bars},
         {options.bar_wake, resume_bars},
     };
     if (!error.empty()) return false;

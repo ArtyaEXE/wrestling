@@ -1,6 +1,7 @@
 #include "game/display.h"
 #include "xlat/eq.h"
 #include "game/native_entries.h"
+#include "game/ram_access.h"
 
 namespace wwf::game {
 namespace {
@@ -51,7 +52,7 @@ bool enqueue_blit(gsp_t *c, DisplayPage page, const Blit &blit)
     }
 
     c->st_rest &= ~GSP_ST_IE;
-    gsp_wr(c, eq::gsp::INTENB + 1, 1, 1);
+    write_raw(c, eq::gsp::INTENB + 1, 1, 1);
     c->fs[0] = 16;
     c->fe[0] = 1;
     auto &dma_word = c->r[B0];

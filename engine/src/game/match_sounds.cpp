@@ -60,7 +60,7 @@ bool push_speech(gsp_t *c)
     auto &r = c->r;
     r[A10] = attacks.push[Index];
     if (roll_chance(c, 500)) {
-        r[A14] = rd_word(c, attacks.swear);
+        r[A14] = read_sound_task_word(c, attacks.swear, &audio::SoundTasks::swear);
         set_result_flags(c, r[A14]);
         if (!r[A14]) {
             if (!create(c, eq::game::RAZOR_SWEAR_PID, attacks.dummy)) return false;
@@ -318,11 +318,11 @@ bool register_match_sounds(const Symbols &s)
         {"MAYBE_HIGH_RISK", [](gsp_t *c) { return chance_comment<true>(c) ? die(c, sounds.die) : 1; }},
         {"MAYBE_TOUGH_ENOUGH", [](gsp_t *c) { return maybe_announce_tough_enough(c) ? returns(c) : 1; }},
         {"DUMMY_WAIT", [](gsp_t *c) {
-            wr_word(c, attacks.swear, c->r[A14] = 1);
+            write_sound_task_word(c, attacks.swear, &audio::SoundTasks::swear, c->r[A14] = 1);
             return sleep(c, sounds.sleep, 60, sounds.wake);
         }},
         {"DCSSOUND::DUMMY_WAIT.wake", [](gsp_t *c) {
-            wr_word(c, attacks.swear, c->r[A14] = 0);
+            write_sound_task_word(c, attacks.swear, &audio::SoundTasks::swear, c->r[A14] = 0);
             c->z = 1;
             return die(c, sounds.die);
         }},

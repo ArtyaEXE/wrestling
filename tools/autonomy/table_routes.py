@@ -72,9 +72,9 @@ ROUTES = {
         PARTICLES, 'animate_particle', 'the opcode switch implements all fifteen command ordinals; '
         'the simple particle frame path delegates extended scripts to the same switch'),
     ('dcssound', 'tune_commands'): Route(
-        names('tc_', 'send setpri endtune sleep send2'), ('game/sound_tick.cpp',), 'run_tune',
+        names('tc_', 'send setpri endtune sleep send2'), ('game/sound_tick.cpp', 'machine/player_tune_legacy.cpp'), 'run_tune',
         'the five tune opcodes select C++ handlers with the original entries erased in the sound tick bench. '
-        'Legacy field widths and out-of-table dispatch remain visible in the C++ audit'),
+        'The standalone bench reloads a pending tune and stops invalid opcodes instead of dispatching to a guest address.'),
     ('crowd', '__blk5#cani_commands'): Route(
         names('__blk5#_', 'goto rndwait END_ANIM CODE RANDOM_REPEAT SHOULD_WE_WE_REPEAT'),
         ('game/crowd_tracks.cpp',), 'advance_crowd_track',
@@ -101,7 +101,7 @@ REVIEWED_SOURCES = {
     'game/dirq.cpp': 'da83bd243045b24a58d8190a172d0fd8faf4adf84e6214a0d9863fd8f90fb30c',
     'game/display.cpp': '3cb7d64bf314b3119ec3fb649845333eac1f9e249004178015cbfdcd3f37166f',
     'game/lockup.cpp': 'b3b671e3c3302ea950ab5ec28d61ce9bb24b4a6526900c983f3a78b19e7388f3',
-    'machine/machine.cpp': 'd86113114f5bd599fc0a546ea4c33f5cfa68b013c539b9a9456443da6720eb0b',
+    'machine/machine.cpp': '5225254add4d15248496ee6934a756fcfbcb2b816aa0b3a4288db64cde5f7cce',
     'machine/cpu.cpp': '5e0af8fc4c41cabc6cf74f1f23431860824857f7ccf4f9a7ba411ebd9fce8fd9',
     STANDALONE: 'cbd101ef55c4cc15634630ec5cca3d28b976588fd7b6c1739e3f2da1537aecc7',
     'game/background.cpp': '4a0ca8cb8679efbdca51e299b03df35abf5658dc270d707141072a3361ba4810',
@@ -110,9 +110,37 @@ REVIEWED_SOURCES = {
     'game/walk.cpp': '75ecc5cdc896e530ca441496e4dfa28840eae51a17d9330a0350d55ebec24684',
     'game/cabinet_input.cpp': '920590dd6c6eb818b7f888dee09b3360d5c9c6623805138cb8f61fa5c7c4cc77',
     'game/particle_animation.cpp': 'ea9e646f27308eb1c83b7f60d01a49fe6fcc4f1920afdddd1a227cc84132765a',
-    'game/sound_tick.cpp': 'd76c555f41429ba7b11f707f40a59f6e21004b19ae438fbab0806d7da653264a',
+    'machine/player_tune_legacy.cpp': '0ce436c0aaf8b6f760f4282139d9c28e6185115b4b80e71d3788adf0f9c6ecc0',
+    'game/sound_tick.cpp': 'f292f9b6c2d8641c778c3d866b277e0e4f202e0fedffed9641c7715ec3f85016',
     'game/crowd_tracks.cpp': '2245658aa05f0e01462f272e46cc8ac3604d275ee9e77240d9f191927e30111b',
 }
+
+
+def tune_cursor_sources(asm):
+    """List assembled absolute references and the named channel-offset writes."""
+    sound = next(module for module in asm.modules if module.name == 'dcssound')
+    names = [f'chan{index}scp' for index in range(1, 5)]
+    cursors = [sound.label_value(name) for name in names]
+    found = dict(reads=[], absolute_writes=[], offset_writes=[])
+    for module in asm.modules:
+        for stmt in module.stmts:
+            if stmt.kind != 'insn' or stmt.arg[0] not in ('move', 'movb'):
+                continue
+            pc = module.pc_of(stmt)
+            src, dst, *_ = stmt.arg[1]
+            # MOVE selects a status-register field, so use its maximum span.
+            bits = 8 if stmt.arg[0] == 'movb' else 32
+            for operand, field in ((src, 'reads'), (dst, 'absolute_writes')):
+                if not operand.startswith('@'):
+                    continue
+                addr = module.eval_expr(operand[1:], stmt.idx, pc) & 0xffffffff
+                for name, cursor in zip(names, cursors):
+                    if addr < cursor + 32 and cursor < addr + bits:
+                        found[field].append(dict(module=module.name, pc=f'{pc:08X}', slot=name,
+                                                 operand=operand, maximum_width=bits))
+            if re.search(r'\(sndscp\)$', dst, re.IGNORECASE):
+                found['offset_writes'].append(dict(module=module.name, pc=f'{pc:08X}', operand=dst))
+    return found
 
 
 def verified_sources(report):

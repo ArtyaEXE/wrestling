@@ -6,9 +6,16 @@
 
 namespace wwf::audio {
 
+struct SoundTasks {
+    uint16_t resetting = 0, crowd = 0, repeat = 0, swear = 0, delayed = 0;
+    uint32_t speech_table = 0;
+    uint16_t first_choice = 0;
+};
+
 struct GameplayAudio {
     Channels channels;
     Commentary commentary;
+    SoundTasks tasks;
 
     // The old sound RAM layout used only to import or project compatible state.
     static constexpr size_t speakers = Channels::bytes;
@@ -20,7 +27,14 @@ struct GameplayAudio {
     static constexpr size_t queue_tail = queue + Commentary::clip_count * 2;
     static constexpr size_t queue_head = queue_tail + 4;
     static constexpr size_t looping = queue_head + 4;
-    static constexpr size_t bytes = looping + 2;
+    static constexpr size_t resetting = looping + 2;
+    static constexpr size_t crowd_task = resetting + 2;
+    static constexpr size_t repeat_task = crowd_task + 2;
+    static constexpr size_t swear_task = repeat_task + 2;
+    static constexpr size_t delayed_task = swear_task + 2;
+    static constexpr size_t speech_table = delayed_task + 2;
+    static constexpr size_t first_choice = speech_table + 4;
+    static constexpr size_t bytes = first_choice + 2;
     using Image = std::array<uint8_t, bytes>;
 
     Image image(uint32_t legacy_base) const
@@ -35,6 +49,7 @@ struct GameplayAudio {
         visit(commentary, [&](uint16_t word) { put(word, 2); }, [&](Commentary::Position pos, size_t origin) {
             put(legacy_base + static_cast<uint32_t>(origin * 8) + pos.bits, 4);
         });
+        visit_tasks(tasks, [&](uint16_t word) { put(word, 2); }, [&](uint32_t address) { put(address, 4); });
         return encoded;
     }
 
@@ -51,9 +66,22 @@ struct GameplayAudio {
               [&](Commentary::Position &pos, size_t origin) {
                   pos.bits = get(4) - legacy_base - static_cast<uint32_t>(origin * 8);
               });
+        visit_tasks(tasks, [&](uint16_t &word) { word = static_cast<uint16_t>(get(2)); },
+                    [&](uint32_t &address) { address = get(4); });
     }
 
 private:
+    template<class State, class Word, class Long> static void visit_tasks(State &state, Word word, Long address)
+    {
+        word(state.resetting);
+        word(state.crowd);
+        word(state.repeat);
+        word(state.swear);
+        word(state.delayed);
+        address(state.speech_table);
+        word(state.first_choice);
+    }
+
     template<class State, class Word, class Cursor> static void visit(State &state, Word word, Cursor cursor)
     {
         for (auto &speaker : state.speakers) {

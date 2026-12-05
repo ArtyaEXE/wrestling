@@ -59,6 +59,10 @@ def audit(folder, out, check_only=False, count_remaining=False, static_only=Fals
     evidence.witnesses(report,obs,edges)
     asm=moves.analyze(folder,report,obs)
     evidence.indirect(report,obs,asm,folder)
+    tune_sources = report['tune_cursor_sources']
+    print(f"Tune cursor references: {len(tune_sources['reads'])} potentially overlapping absolute reads, "
+          f"{len(tune_sources['absolute_writes'])} potentially overlapping absolute writes, "
+          f"{len(tune_sources['offset_writes'])} named offset writes.")
     if not step_table and any(m['steps'] for m in report['moves']):
         report['gaps'].append(dict(location='wwf_game.map',reason='generated steps present but linker symbol not identified'))
     report['gaps'].extend(dict(location=p,reason=r) for p,r in [

@@ -1,11 +1,12 @@
 #pragma once
 
-#include "audio/commentary.h"
+#include "audio/gameplay.h"
 #include "game/game.h"
 
 namespace wwf::game {
 
 audio::Commentary *commentary_state(gsp_t *c);
+audio::SoundTasks *sound_task_state(gsp_t *c);
 
 // Legacy callers can select narrower or overlapping fields. Standard callers
 // reach the typed state while retaining the original signed word projection.
@@ -37,6 +38,19 @@ inline void write_speaker_word(gsp_t *c, size_t index, uint32_t address, uint16_
 {
     if (auto *state = commentary_state(c); state && c->fs[0] == 16) state->speakers[index].*field = static_cast<uint16_t>(value);
     else gsp_st(c, address, 0, value);
+}
+
+inline uint32_t read_sound_task_word(gsp_t *c, uint32_t address, uint16_t audio::SoundTasks::*field)
+{
+    if (const auto *state = sound_task_state(c)) return read_audio_field(c, address, state->*field);
+    return rd_word(c, address);
+}
+
+inline void write_sound_task_word(gsp_t *c, uint32_t address, uint16_t audio::SoundTasks::*field,
+                                  uint32_t value, unsigned width = 16)
+{
+    if (auto *state = sound_task_state(c); state && width == 16) state->*field = static_cast<uint16_t>(value);
+    else gsp_wr(c, address, width, value);
 }
 
 } // namespace wwf::game

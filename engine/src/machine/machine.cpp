@@ -421,6 +421,10 @@ bool Machine::bind_gameplay_audio(std::string &error)
         std::pair{"ANNOUNCE_QUEUE", GameplayAudio::queue}, std::pair{"EOF_ANNOUNCE_QUEUE", GameplayAudio::queue_tail},
         std::pair{"NEXT_ANN_QUEUE", GameplayAudio::queue_tail}, std::pair{"CURRENT_ANN_QUEUE", GameplayAudio::queue_head},
         std::pair{"ENDLESS_SOUND", GameplayAudio::looping},
+        std::pair{"doing_dcs_reset", GameplayAudio::resetting}, std::pair{"crowd_dummy_exists", GameplayAudio::crowd_task},
+        std::pair{"repeat_mode_exists", GameplayAudio::repeat_task}, std::pair{"razor_swear_exists", GameplayAudio::swear_task},
+        std::pair{"delay_code_a3_exists", GameplayAudio::delayed_task}, std::pair{"which_table", GameplayAudio::speech_table},
+        std::pair{"which_one_first", GameplayAudio::first_choice}, std::pair{"hisclong", GameplayAudio::bytes},
     };
     for (const auto &[name, offset] : commentary_fields) {
         if (symbol(name) == base + offset * 8) continue;

@@ -3,6 +3,7 @@
 #include "game/audio_state.h"
 #include "game/sound_channels.h"
 #include "game/sound_port.h"
+#include "machine/machine.h"
 #include <array>
 #include <optional>
 
@@ -20,7 +21,7 @@ native::Probe announcer("snd_update: an announcer counts down"), channel("snd_up
     released("snd_update: a channel done: priority 0"), tune("snd_update: a tune script goes on"),
     sent("tune: send"), priority("tune: set priority in script"), ended("tune: end"), slept("tune: sleep"),
     first_player("tune: player one sound"), second_player("tune: player two sound"),
-    indirect("tune: indirect command outside table");
+    indirect("tune: indirect command outside table"), invalid("tune: invalid script stopped");
 
 std::optional<uint32_t> tick_timer(gsp_t *c, uint32_t remaining, native::Probe &probe)
 {
@@ -50,13 +51,26 @@ bool count_down_channel(gsp_t *c, unsigned index)
     return *remaining == 0;
 }
 
-uint32_t select_player_sound(gsp_t *c, uint32_t sound, uint32_t &cursor)
+bool tune_field(uint32_t address, unsigned bits)
+{
+    const auto after = uint64_t(address) + bits;
+    return (address >= machine::kRamBase && after <= machine::kRamEnd) ||
+           (address >= machine::kRomBase && after <= (uint64_t{1} << 32));
+}
+
+std::optional<uint32_t> select_player_sound(gsp_t *c, uint32_t sound, uint32_t &cursor)
 {
     auto &r = c->r;
     const auto saved = saved_register_value(c, cursor);
+    if (!tune_field(saved, 8)) return std::nullopt;
     // The nearest end marker before this command is followed three bytes later by the channel.
+    const auto first = saved >= machine::kRomBase ? machine::kRomBase : machine::kRamBase;
     auto marker = cursor;
-    do { marker -= 8; } while (gsp_rd(c, marker, 8) != 3);
+    do {
+        if (marker < first + 8) return std::nullopt;
+        marker -= 8;
+    } while (gsp_rd(c, marker, 8) != 3);
+    if (!tune_field(marker, 32)) return std::nullopt;
     const auto player_channel = gsp_sext(gsp_rd(c, marker + 24, 8), 8);
     r[A2] = player_channel;
     set_result_flags(c, saved);
@@ -78,22 +92,40 @@ bool run_tune(gsp_t *c, unsigned index, uint32_t track_priority, uint32_t cursor
         if (index < audio.channels.size()) audio.channels.write(c, index, field, c->fs[f], value);
         else gsp_st(c, track_priority + offset, f, value);
     };
+    const auto clear = [&] {
+        store(ChannelField::priority, 0, 0, 0);
+        store(ChannelField::duration, audio.duration_offset, 0, 0);
+        store(ChannelField::script, audio.script_offset, 1, 0);
+    };
+    const auto finish = [&] {
+        r[A1] = 0;
+        c->z = 1;
+        return true;
+    };
+    const auto reject = [&] {
+        native::hit(invalid);
+        // An invalid cursor must never turn a data script into an executable address.
+        if (index >= audio.channels.size()) return false;
+        clear();
+        return finish();
+    };
     for (;;) {
+        if (!tune_field(cursor, c->fs[0])) return reject();
         const auto word = rd_word(c, cursor) & 0xffffu;
         cursor += c->fs[0];
         r[A1] = cursor;
         const auto command = (word & 0xffu) - 1;
         const auto slot = gsp_add(c, command * 32, audio.commands, 0);
-        // Keep the projected address and original out-of-table behavior for legacy callers.
-        const auto target = command < audio.handlers.size() && c->fs[1] == 32 ? audio.handlers[command] : gsp_ld(c, slot, 1);
+        const auto destination = command < audio.handlers.size() && c->fs[1] == 32 ?
+            std::optional<uint32_t>{audio.handlers[command]} : legacy_tune_target(c, slot);
+        if (!destination) return reject();
+        const auto target = *destination;
         r[A2] = target;
         set_result_flags(c, target);
         if (target == audio.handlers[End]) {
             native::hit(ended);
             r[A3] = word;
-            store(ChannelField::priority, 0, 0, 0);
-            store(ChannelField::duration, audio.duration_offset, 0, 0);
-            store(ChannelField::script, audio.script_offset, 1, 0);
+            clear();
         } else if (target == audio.handlers[Sleep]) {
             native::hit(slept);
             r[A3] = gsp_srl(c, word, 8);
@@ -101,24 +133,24 @@ bool run_tune(gsp_t *c, unsigned index, uint32_t track_priority, uint32_t cursor
             store(ChannelField::script, audio.script_offset, 1, cursor);
         } else if (target == audio.handlers[SetPriority]) {
             native::hit(priority);
+            if (!tune_field(cursor, c->fs[0])) return reject();
             r[A3] = gsp_srl(c, word, 8);
             gsp_st(c, cursor, 0, r[A3]); // The script itself is the destination of TC_SETPRI.
             continue;
         } else if (target == audio.handlers[Send] || target == audio.handlers[Alternate]) {
             if (target == audio.handlers[Send]) native::hit(sent);
-            const auto sound = target == audio.handlers[Alternate] ? select_player_sound(c, word, cursor) : word;
-            if (!call_sound_word(c, gsp_srl(c, sound, 8))) return false;
+            const auto sound = target == audio.handlers[Alternate] ?
+                select_player_sound(c, word, cursor) : std::optional<uint32_t>{word};
+            if (!sound) return reject();
+            if (!call_sound_word(c, gsp_srl(c, *sound, 8))) return false;
             continue;
         } else {
             native::hit(indirect);
             if (target == audio.sound) return send_sound_word(c, word);
-            // An out-of-table word is still a guest tail jump, with the tune caller's return on the stack.
             r[A3] = word;
-            return jump(c, target);
+            return dispatch_legacy_tune(c, target);
         }
-        r[A1] = 0;
-        c->z = 1;
-        return true;
+        return finish();
     }
 }
 

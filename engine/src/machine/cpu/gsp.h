@@ -85,7 +85,7 @@ uint32_t gsp_trap_target(gsp_t *c, int number);
 extern uint8_t *gsp_ram;
 #define GSP_RAM_BASE 0x01000000u
 #define GSP_RAM_BITS 0x00400000u
-#define GSP_GAMEPLAY_AUDIO_BITS 1264u
+#define GSP_GAMEPLAY_AUDIO_BITS 1392u
 #define GSP_PROCESS_HEADER_BITS 0x100u
 #define GSP_PROCESS_HEADS_BITS 0x60u
 #define GSP_LIST_HEADS_BITS 0xc0u

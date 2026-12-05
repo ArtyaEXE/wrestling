@@ -55,6 +55,11 @@ audio::Commentary *commentary_state(gsp_t *c)
     return c->audio_ram_base ? &machine::machine_of(c)->gameplay_audio.commentary : nullptr;
 }
 
+audio::SoundTasks *sound_task_state(gsp_t *c)
+{
+    return c->audio_ram_base ? &machine::machine_of(c)->gameplay_audio.tasks : nullptr;
+}
+
 void SoundChannels::write(gsp_t *c, size_t index, ChannelField field, unsigned width, uint32_t value) const
 {
     if (use_channel_state(c, field, width)) machine::machine_of(c)->gameplay_audio.channels.write(index, field, value);

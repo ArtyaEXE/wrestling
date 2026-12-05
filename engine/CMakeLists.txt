@@ -73,7 +73,7 @@ if(TRUE)
       src/machine/reference_match_title.cpp src/machine/reference_match_announcement.cpp
       src/machine/reference_award_options.cpp src/machine/reference_message_motion.cpp
       src/machine/reference_award_bars.cpp src/machine/reference_bonus_message.cpp
-      src/machine/reference_combat_messages.cpp)
+      src/machine/reference_combat_messages.cpp src/machine/reference_tune_legacy.cpp)
     target_include_directories(wwf_xgame PUBLIC src/machine PRIVATE src "${CMAKE_BINARY_DIR}")
     set_source_files_properties(src/machine/reference_bounds.cpp src/machine/reference_ropes.cpp
       src/machine/reference_animation_checks.cpp src/machine/reference_life_data.cpp
@@ -273,6 +273,7 @@ set(WWF_STANDALONE_SOURCES
   "${PROJECT_SOURCE_DIR}/src/machine/player_progress_overlay.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_dcs_logo.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_button_wait.cpp"
+  "${PROJECT_SOURCE_DIR}/src/machine/player_tune_legacy.cpp"
   "${PROJECT_SOURCE_DIR}/src/game/match_intro.cpp"
   "${PROJECT_SOURCE_DIR}/src/game/award_options.cpp"
   "${PROJECT_SOURCE_DIR}/src/game/message_motion.cpp"

@@ -1,5 +1,6 @@
 // DCSSOUND.ASM: channel volume commands and the timed fade to silence.
 #include "game/cmos.h"
+#include "game/audio_state.h"
 #include "game/sound_port.h"
 #include "game/game.h"
 #include "xlat/eq.h"
@@ -26,7 +27,7 @@ int play_theme_part(gsp_t *c)
 int begin_quiet_reset(gsp_t *c)
 {
     c->r[A14] = 1;
-    gsp_st(c, reset.resetting, 0, 1);
+    write_sound_task_word(c, reset.resetting, &audio::SoundTasks::resetting, 1, c->fs[0]);
     reset_sound_output(c);
     return sleep(c, audio.sleep, 2, reset.pulse);
 }
@@ -50,7 +51,7 @@ int finish_sound_reset(gsp_t *c)
     if (!apply_master_volume(c, level)) return 1;
     c->r[A14] = 0;
     c->z = 1;
-    gsp_st(c, reset.resetting, 0, 0);
+    write_sound_task_word(c, reset.resetting, &audio::SoundTasks::resetting, 0, c->fs[0]);
     c->pc = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = reset.process;

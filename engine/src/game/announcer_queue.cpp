@@ -266,7 +266,7 @@ bool play_crowd_response(gsp_t *c)
     draw_zero_to(c, read_clip(c, table, base, base - 16));
     const auto row = gsp_add(c, r[A0] * 64, base, 0);
     r[A4] = row;
-    r[A0] = observed(c, rd_word(c, crowd.flag));
+    r[A0] = observed(c, read_sound_task_word(c, crowd.flag, &audio::SoundTasks::crowd));
     if (!r[A0]) {
         native::hit(crowd_start);
         r[A0] = r[A4];
@@ -287,7 +287,7 @@ bool play_crowd_response(gsp_t *c)
 int mark_crowd_clip(gsp_t *c)
 {
     native::hit(crowd_marker);
-    gsp_st(c, crowd.flag, 0, 1);
+    write_sound_task_word(c, crowd.flag, &audio::SoundTasks::crowd, 1, c->fs[0]);
     observed(c, c->r[A9]);
     return sleep(c, queue.sleep, c->r[A9], crowd.wake);
 }
@@ -297,7 +297,7 @@ int end_crowd_clip(gsp_t *c)
     native::hit(marker_done);
     c->r[A0] = 0;
     c->z = 1;
-    gsp_st(c, crowd.flag, 0, 0);
+    write_sound_task_word(c, crowd.flag, &audio::SoundTasks::crowd, 0, c->fs[0]);
     return die(c, crowd.die);
 }
 
@@ -517,7 +517,7 @@ void pick_speech(gsp_t *c, const SpeechLayout *layout, bool remember)
     const bool standard_field = layout && c->fs[0] == 16;
     r[A3] = standard_field ? layout->row_bits : rd_word(c, r[A2] - 16);
     draw_zero_to(c, standard_field ? layout->last_row : rd_word(c, r[A2] - 32));
-    if (remember) wr_word(c, speech.first_choice, r[A0]);
+    if (remember) write_sound_task_word(c, speech.first_choice, &audio::SoundTasks::first_choice, r[A0]);
     const auto row_offset = unsigned_product(r[A0], r[A3], c->fs[1]);
     r[A0] = static_cast<uint32_t>(row_offset >> 32);
     r[A1] = static_cast<uint32_t>(row_offset);
@@ -574,7 +574,7 @@ bool personal_speech(gsp_t *c)
         write_audio_word(c, speech.repeat, &SpeechState::repeat, --r[A0]);
         r[A5] = r[A5] * 4 + r[A0] * 16;
         r[A1] = speech.names[6];
-        r[A0] = rd_word(c, speech.repeat_exists);
+        r[A0] = read_sound_task_word(c, speech.repeat_exists, &audio::SoundTasks::repeat);
         if (r[A0]) set_process_ticks(c, r[A0], 80);
     }
     r[A0] = read_clip(c, sound_data::kPersonalSpeech[index], r[A1], r[A1] + r[A5]);
@@ -643,7 +643,8 @@ bool choose_speech(gsp_t *c, const SpeechLayout *layout)
 bool request_speech(gsp_t *c)
 {
     auto &r = c->r;
-    wr_long(c, speech.table, r[A2]);
+    if (auto *state = sound_task_state(c)) state->speech_table = r[A2];
+    else wr_long(c, speech.table, r[A2]);
     for (int reg : {A0,A1,A2,A3}) gsp_push(c, r[reg]);
     const auto *layout = find_speech(r[A2]);
     const bool known_header = layout && layout->phrases != ClipTable::special_last_stuff;
@@ -883,12 +884,12 @@ bool register_announcer_queue(const SymbolLookup &sym, std::string &error)
         {"MAYBE_GIDDUP_PROC", [](gsp_t *c) { return sleep(c, queue.sleep, 40, match_voice.get_up_wake); }},
         {"DCSSOUND::MAYBE_GIDDUP_PROC.wake", get_up_voice},
         {"REPEAT_DUMMY", [](gsp_t *c) {
-            wr_word(c, speech.repeat_exists, c->r[A14] = 1);
+            write_sound_task_word(c, speech.repeat_exists, &audio::SoundTasks::repeat, c->r[A14] = 1);
             return sleep(c, queue.sleep, c->r[A9], speech.repeat_wake);
         }},
         {"DCSSOUND::REPEAT_DUMMY.wake", [](gsp_t *c) {
             write_audio_word(c, speech.repeat, &SpeechState::repeat, c->r[A0] = 0);
-            wr_word(c, speech.repeat_exists, c->r[A14] = 0);
+            write_sound_task_word(c, speech.repeat_exists, &audio::SoundTasks::repeat, c->r[A14] = 0);
             c->z = 1;
             return die(c, crowd.die);
         }},

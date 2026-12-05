@@ -100,6 +100,12 @@ add_dependencies(check_credit_panel ladder_fixture)
 module_bench(sound_effects allocation animation voices lockup)
 target_sources(bench_sound_effects PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 module_bench(sound_tick tune)
+add_executable(bench_tune_standalone sound_tick/standalone.cpp ${WWF_STANDALONE_SOURCES})
+target_link_libraries(bench_tune_standalone PRIVATE wwf_runtime)
+add_custom_target(check_tune_standalone
+  COMMAND $<TARGET_FILE:bench_tune_standalone>
+  DEPENDS bench_tune_standalone VERBATIM)
+add_dependencies(check_sound_tick check_tune_standalone)
 module_bench(announcer_voice voice)
 module_bench(credit_screen credit_screen)
 module_bench(crowd_tracks commands sprites lifetime)

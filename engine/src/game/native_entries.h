@@ -18,6 +18,10 @@ gsp_native *find_native(uint32_t address);
 gsp_native *find_native_entry(uint32_t address);
 bool is_direct_native(uint32_t address);
 bool has_natives();
+// The comparison benches run one side without the natives: this limits what the lookups see without dropping the
+// registrations, exactly as the old machine counter did.
+int native_count();
+void set_native_count(int count);
 const gsp_native *native_list(int *count);
 
 }  // namespace wwf::game

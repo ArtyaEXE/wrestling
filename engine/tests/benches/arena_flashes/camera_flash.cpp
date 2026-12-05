@@ -102,14 +102,14 @@ struct Run {
 
 bool compare(Run &original, Run &native, int registered, const Scenario &test)
 {
-    gsp_native_count = 0;
+    wwf::game::set_native_count(0);
     if (!original.reset(test) || !native.reset(test)) return false;
     auto &a = original.m.cpu;
     auto &b = native.m.cpu;
     for (int tick = 0; tick < 300; ++tick) {
-        gsp_native_count = 0;
+        wwf::game::set_native_count(0);
         if (!original.advance(test.caller, false)) return false;
-        gsp_native_count = registered;
+        wwf::game::set_native_count(registered);
         if (!native.advance(test.caller, true)) return false;
         const auto system_top = (original.sp - machine::kRamBase) / 8;
         const auto &ram = original.m.ram;
@@ -163,7 +163,7 @@ bool compare(Run &original, Run &native, int registered, const Scenario &test)
 
 bool compare_explicit(Run &original, Run &candidate, int registered, const Scenario &test, ArenaWake start)
 {
-    gsp_native_count = 0;
+    wwf::game::set_native_count(0);
     if (!original.reset(test) || !candidate.reset(test)) return false;
     const bool crowd = start == ArenaWake::crowd_wait;
     const auto kind = crowd ? FlashTrack::crowd : FlashTrack::match_or_ladder;
@@ -178,9 +178,9 @@ bool compare_explicit(Run &original, Run &candidate, int registered, const Scena
     const auto crowd_wake = original.m.symbol("PROGRESS::DO_CROWD_FLASH.wake");
     bool animated = false;
     for (unsigned tick = 0; tick < 300; ++tick) {
-        gsp_native_count = 0;
+        wwf::game::set_native_count(0);
         if (!original.advance(test.caller, false)) return false;
-        gsp_native_count = registered;
+        wwf::game::set_native_count(registered);
         game_ram_bytes = candidate.m.ram.data();
         b.pc = candidate.next;
         const auto task = read_process_task(&b);
@@ -223,7 +223,7 @@ int check_camera_flash()
     std::string error;
     if (!original.m.init("../../xlat", error) || !native.m.init("../../xlat", error)) return 2;
     if (!wwf::native::register_all([&](const char *name) { return native.m.symbol(name); }, error)) return 2;
-    const int registered = gsp_native_count;
+    const int registered = wwf::game::native_count();
     const Caller callers[] = {
         {"RANDOM_GAME_FLASHES", 0xff9b0f20}, {"RANDOM_FLASHES", 0xff9b0f20},
         {"DO_CROWD_FLASH", 0xff9b1670}, {"DO_JASON_CROWD_MOVE", 0xff9b1f10},

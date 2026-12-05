@@ -24,7 +24,7 @@ int main(int argc, char **argv)
     const auto wrestler = m.symbol("SPRCSTR");
     if (!wrestler) return 2;
     const auto blank = m.cpu;
-    const auto registered = gsp_native_count;
+    const auto registered = wwf::game::native_count();
     const struct { uint8_t fill, word, wide; bool sign; uint32_t initial_flags, loop_counter; } samples[] = {
         {0, 16, 32, true, 0, 0}, {0xff, 16, 32, true, 0xffff, 1}, {0xaa, 16, 32, false, 0x8000, 2},
         {0x55, 16, 32, true, eq::anim::MODE_STATUS | eq::display::M_FLIPH, 3},
@@ -45,7 +45,7 @@ int main(int argc, char **argv)
             for (unsigned flags = 0; flags < 16; ++flags) {
                 gsp_t expected{};
                 for (bool cpp : {false, true}) {
-                    gsp_native_count = cpp ? registered : 0;
+                    wwf::game::set_native_count(cpp ? registered : 0);
                     c = blank;
                     c.trace = nullptr;
                     gsp_set_st(&c, flags << 28);

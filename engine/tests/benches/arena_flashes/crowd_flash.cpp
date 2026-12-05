@@ -14,7 +14,7 @@ int check_crowd_flash()
     if (!m.init("../../xlat", error)) return 2;
     auto sym = [&](const char *name) { return m.symbol(name); };
     if (!native::register_all(sym, error)) return 2;
-    const int registered = gsp_native_count;
+    const int registered = wwf::game::native_count();
     for (unsigned reduce : {0u, 1u, 0xffffu}) {
         for (unsigned state : {3u, eq::game::INPREGAME2, 9u}) {
             std::vector<uint8_t> expected;
@@ -28,7 +28,7 @@ int check_crowd_flash()
                 wr_word(&c, sym("reduce_bog"), reduce);
                 wr_word(&c, sym("GAMSTATE"), state);
                 const auto sp = c.r[SP];
-                gsp_native_count = cpp ? registered : 0;
+                wwf::game::set_native_count(cpp ? registered : 0);
                 if (!gsp_call(&c, sym("DO_FLASH")) || c.r[SP] != sp) return 1;
                 auto state_ram = m.ram;
                 const auto end = (sp - machine::kRamBase) / 8;

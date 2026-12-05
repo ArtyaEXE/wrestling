@@ -84,13 +84,13 @@ int check_effects()
            count);
     gsp_native_clear();
     if (!native::register_all(sym, error)) return 2;
-    const int registered = gsp_native_count;
+    const int registered = wwf::game::native_count();
     for (bool refresh : {false, true}) for (unsigned seed = 0; seed < 16; ++seed) {
         std::vector<uint8_t> original;
         uint32_t random = 0, wait = 0;
         for (bool cpp : {false, true}) {
             if (!m.load_state("ladder.state")) return 2;
-            gsp_native_count = cpp ? registered : 0;
+            wwf::game::set_native_count(cpp ? registered : 0);
             c.st_rest &= ~GSP_ST_IE;
             c.r[game::A13] = game::rd_long(&c, sym("process_ptrs"));
             m.hcount_seed = seed;

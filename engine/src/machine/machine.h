@@ -209,7 +209,7 @@ struct Machine {
                 }
                 if (cpu.camera_ram_base && index >= ProcessPool::normal_count) {
                     const auto &motion = fighter_motions[index - ProcessPool::normal_count];
-                    emit(start + ProcessSlot::bytes, reinterpret_cast<const uint8_t *>(&motion), sizeof motion);
+                    emit(start + ProcessSlot::bytes, reinterpret_cast<const uint8_t *>(&motion), game::FighterMotion::image_bytes);
                 }
             }
         }

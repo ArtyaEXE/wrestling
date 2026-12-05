@@ -8,6 +8,10 @@ namespace {
 
 namespace P = eq::plyr;
 
+constexpr std::array target_fields{P::CLOSEST_DIST, P::CLOSEST_XDIST, P::CLOSEST_YDIST, P::CLOSEST_ZDIST, P::CLOSEST_NUM};
+constexpr std::array grapple_fields{
+    P::ATTACH_XOFF, P::ATTACH_YOFF, P::ATTACH_ZOFF, P::ATTACHIMG_XOFF, P::ATTACHIMG_YOFF, P::ATTACHIMG_ZOFF};
+
 FighterMotion *motion(gsp_t *c, uint32_t fighter)
 {
     return c->camera_ram_base ? machine::machine_of(c)->fighter_motion(fighter) : nullptr;
@@ -16,6 +20,11 @@ FighterMotion *motion(gsp_t *c, uint32_t fighter)
 bool indexed_camera_position(gsp_t *c, FixedPosition table, uint32_t index)
 {
     return c->camera_ram_base && table.x == c->camera_ram_base + 32 && index < CameraPositions::entries;
+}
+
+uint16_t &grapple_word(FighterLinks &links, unsigned index)
+{
+    return index < links.offset.size() ? links.offset[index] : links.image_offset[index - links.offset.size()];
 }
 
 } // namespace
@@ -75,6 +84,86 @@ void store_fighter_axis(gsp_t *c, uint32_t fighter, bool z_axis, uint32_t whole)
         return;
     }
     wr_word(c, fighter + (z_axis ? P::OBJ_ZPOSINT : P::OBJ_XPOSINT), whole);
+}
+
+uint32_t fighter_target(gsp_t *c, uint32_t fighter, TargetField field)
+{
+    const auto index = static_cast<unsigned>(field);
+    if (c->fs[0] == 16)
+        if (const auto *body = motion(c, fighter)) {
+            const auto word = body->links.nearest[index];
+            return c->fe[0] ? gsp_sext(word, 16) : uint32_t(word);
+        }
+    return rd_word(c, fighter + target_fields[index]);
+}
+
+uint16_t fighter_target_slot_bits(gsp_t *c, uint32_t fighter)
+{
+    if (const auto *body = motion(c, fighter)) return body->links.nearest[static_cast<unsigned>(TargetField::slot)];
+    return static_cast<uint16_t>(gsp_rd(c, fighter + P::CLOSEST_NUM, 16));
+}
+
+void set_fighter_target(gsp_t *c, uint32_t fighter, uint32_t distance, FixedPosition separation, uint32_t slot)
+{
+    const std::array<uint16_t, 5> fields{uint16_t(distance), uint16_t(separation.x), uint16_t(separation.y),
+                                         uint16_t(separation.z), uint16_t(slot)};
+    if (auto *body = motion(c, fighter)) {
+        body->links.nearest = fields;
+        return;
+    }
+    for (size_t i = 0; i < fields.size(); ++i) wr_word(c, fighter + target_fields[i], fields[i]);
+}
+
+uint32_t grapple_partner(gsp_t *c, uint32_t fighter)
+{
+    if (const auto *body = motion(c, fighter)) return body->links.partner;
+    return rd_long(c, fighter + P::ATTACH_PROC);
+}
+
+uint32_t load_grapple_partner(gsp_t *c, uint32_t fighter)
+{
+    return c->fs[1] == 32 ? grapple_partner(c, fighter) : gsp_ld(c, fighter + P::ATTACH_PROC, 1);
+}
+
+void set_grapple_partner(gsp_t *c, uint32_t fighter, uint32_t partner)
+{
+    if (auto *body = motion(c, fighter)) {
+        body->links.partner = partner;
+        return;
+    }
+    wr_long(c, fighter + P::ATTACH_PROC, partner);
+}
+
+uint32_t fighter_grapple_offset(gsp_t *c, uint32_t fighter, GrappleOffset offset)
+{
+    const auto index = static_cast<unsigned>(offset);
+    if (c->fs[0] == 16)
+        if (auto *body = motion(c, fighter)) {
+            const auto word = grapple_word(body->links, index);
+            return c->fe[0] ? gsp_sext(word, 16) : uint32_t(word);
+        }
+    return rd_word(c, fighter + grapple_fields[index]);
+}
+
+void set_fighter_grapple_offset(gsp_t *c, uint32_t fighter, GrappleOffset offset, uint32_t word)
+{
+    const auto index = static_cast<unsigned>(offset);
+    if (auto *body = motion(c, fighter)) {
+        grapple_word(body->links, index) = static_cast<uint16_t>(word);
+        return;
+    }
+    wr_word(c, fighter + grapple_fields[index], word);
+}
+
+void set_grapple_xy(gsp_t *c, uint32_t fighter, bool image, uint32_t words)
+{
+    if (auto *body = motion(c, fighter)) {
+        auto &offset = image ? body->links.image_offset : body->links.offset;
+        offset[0] = static_cast<uint16_t>(words);
+        offset[1] = static_cast<uint16_t>(words >> 16);
+        return;
+    }
+    wr_long(c, fighter + (image ? P::ATTACHIMG_XOFF : P::ATTACH_XOFF), words);
 }
 
 FixedPosition camera_position(gsp_t *c, FixedPosition table, uint32_t slot)

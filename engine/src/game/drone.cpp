@@ -10,6 +10,7 @@
 // The original works in its registers (A6/A7 the old controls, A8 the opponent, A10 the skill x16, B2 the team
 // ranking, B3 how many alive on the team, B6/B7 the modes) and the scripts read them: the code here works in the
 // machine's registers, its labels the original's.
+#include "game/fighter_motion.h"
 #include "game/integer_math.h"
 #include "game/cmos.h"
 #include "game/lifebar.h"
@@ -285,8 +286,8 @@ void chkrun(gsp_t *c)
     const int32_t x = s32(r[A0]);
     bool bad;
     if ((r[A14] = my(P::INRING)) == 0) {  // in the ring: not at one down, nor one near in z but far in x
-        bad = r[B0 + 7] != P::MODE_ONGROUND && s32(r[A1] = my(P::CLOSEST_ZDIST)) < 70 &&
-              s32(r[A1] -= 30) > 0 && s32(r[A0] = my(P::CLOSEST_XDIST)) < 150;
+        bad = r[B0 + 7] != P::MODE_ONGROUND && s32(r[A1] = fighter_target(c, r[A13], TargetField::z)) < 70 &&
+              s32(r[A1] -= 30) > 0 && s32(r[A0] = fighter_target(c, r[A13], TargetField::x)) < 150;
     } else {  // outside: not into the crowd, nor into the ring's side
         hit(p_chkrun_out);
         const int32_t z = s32(r[A1]);
@@ -444,7 +445,7 @@ int cd_drn_run(gsp_t *c)
     r[A0] -= r[A1];
     r[A1] = r[A4] ^ r[A0];  // negative: running away from him
     r[A0] = s32(r[A0]) < 0 ? 0u - r[A0] : r[A0];
-    r[A2] = my(c, P::CLOSEST_ZDIST);
+    r[A2] = fighter_target(c, c->r[A13], TargetField::z);
     bool cont = false;
     if ((r[A14] = my(c, P::INRING)) != 0) {  // outside
         if (s32(r[A0]) > 300) return code_end(c, resume.enter_from_run);
@@ -487,7 +488,7 @@ int cd_oprun(gsp_t *c)
         r[A0] = his(c, P::OBJ_XPOSINT) - my(c, P::OBJ_XPOSINT);
         r[A1] = his(c, P::OBJ_XVEL + 16) ^ r[A0];
         r[A0] = s32(r[A0]) < 0 ? 0u - r[A0] : r[A0];
-        r[A2] = my(c, P::CLOSEST_ZDIST);
+        r[A2] = fighter_target(c, c->r[A13], TargetField::z);
         if (s32(r[A2]) <= s32(r[A0]) && (s32(r[A1]) < 0 || s32(r[A14] = his(c, P::GETUP_TIME)) > 0)) {
             hit(p_cd_oprun);
             return code_end(c, resume.chase_runner);
@@ -499,8 +500,8 @@ int cd_oprun(gsp_t *c)
 int cd_roll_strt(gsp_t *c)
 {
     uint32_t *r = c->r;
-    if (r[B0 + 6] == P::MODE_ONGROUND && s32(r[A0] = my(c, P::CLOSEST_XDIST)) <= 150 &&
-        s32(r[A0] = my(c, P::CLOSEST_ZDIST)) <= 70) {
+    if (r[B0 + 6] == P::MODE_ONGROUND && s32(r[A0] = fighter_target(c, c->r[A13], TargetField::x)) <= 150 &&
+        s32(r[A0] = fighter_target(c, c->r[A13], TargetField::z)) <= 70) {
         r[A2] = 0;
         if (!helper(c, seek2)) {
             hit(p_cd_roll);
@@ -553,7 +554,7 @@ int cd_ontb(gsp_t *c)
         r[A2] = 0;
         helper(c, seekxz);
     }
-    if (s32(r[A0] = my(c, P::CLOSEST_XDIST)) > 120 || s32(r[A0] = my(c, P::CLOSEST_ZDIST)) > 70)
+    if (s32(r[A0] = fighter_target(c, c->r[A13], TargetField::x)) > 120 || s32(r[A0] = fighter_target(c, c->r[A13], TargetField::z)) > 70)
         return code_end(c, resume.climb_again);
     return code_end(c, resume.climb_exit);
 }
@@ -580,8 +581,8 @@ int cd_opinair(gsp_t *c)
 int cd_opinair2(gsp_t *c)
 {
     uint32_t *r = c->r;
-    r[A1] = my(c, P::CLOSEST_XDIST);
-    r[A14] = my(c, P::CLOSEST_ZDIST);
+    r[A1] = fighter_target(c, c->r[A13], TargetField::x);
+    r[A14] = fighter_target(c, c->r[A13], TargetField::z);
     if (s32(r[A14]) < s32(r[A1])) r[A14] = r[A1];
     if (s32(r[A14]) > 150) return opinair_lp(c);
     return code_end(c, resume.opponent_airborne_exit);
@@ -633,7 +634,7 @@ int cd_oppdead2(gsp_t *c)
     uint32_t *r = c->r;
     r[A1] = 32;
     if ((r[A0] = my(c, P::WRESTLERNUM) - 2) != 0) r[A1] = 90;
-    if (s32(r[A0] = my(c, P::CLOSEST_DIST)) > s32(r[A1])) {
+    if (s32(r[A0] = fighter_target(c, c->r[A13], TargetField::distance)) > s32(r[A1])) {
         wr_word(c, r[A8] + P::ANIMODE, r[A0] = his(c, P::ANIMODE) | N::MODE_OVERLAP);
         if ((r[A0] = my(c, P::DRN_JOY)) != 0) return oppdead_lp(c);
     }
@@ -673,7 +674,7 @@ bool run(gsp_t *c)
 
     r[A6] = my(P::DRN_BUT);
     r[A7] = my(P::DRN_JOY);
-    r[A14] = A.process_ptrs + 32 * my(P::CLOSEST_NUM);
+    r[A14] = A.process_ptrs + 32 * fighter_target(c, me, TargetField::slot);
     r[A8] = wrestler_at_slot(c, r[A14]);
     r[A10] = my(P::DRN_SKILL) << 4;
     b6 = r[A0] = my(P::PLYRMODE);
@@ -690,10 +691,10 @@ bool run(gsp_t *c)
         if ((r[A1] = rd_word(c, r[A3] + P::PLYR_SIDE)) != r[A0]) continue;
         if ((r[A0] = rd_word(c, r[A3] + P::PLYRMODE) - P::MODE_DEAD) == 0) continue;
         b3++;
-        r[A0] = my(P::CLOSEST_NUM);
-        if ((r[A1] = rd_word(c, r[A3] + P::CLOSEST_NUM)) != r[A0]) continue;
-        r[A0] = my(P::CLOSEST_DIST);
-        r[A1] = rd_word(c, r[A3] + P::CLOSEST_DIST);
+        r[A0] = fighter_target(c, me, TargetField::slot);
+        if ((r[A1] = fighter_target(c, r[A3], TargetField::slot)) != r[A0]) continue;
+        r[A0] = fighter_target(c, me, TargetField::distance);
+        r[A1] = fighter_target(c, r[A3], TargetField::distance);
         if (s32(r[A0]) > s32(r[A1])) b2++;
     }
     if (b2 != 0) {  // not the nearest: hang back (-3)
@@ -760,10 +761,10 @@ nomdchk:  // passive: keeps its distance
     r[A2] = opp(P::ATTACK_TYPE);
     if (r[A2] == Dm::AT_PUSH) goto noblk;
     if (r[A2] != Dm::AT_MSL) {
-        if (s32(r[A0] = my(P::CLOSEST_XDIST)) > 180) goto noblk;
+        if (s32(r[A0] = fighter_target(c, me, TargetField::x)) > 180) goto noblk;
         r[A1] = 100;
     }
-    if (s32(r[A0] = my(P::CLOSEST_ZDIST)) > s32(r[A1])) goto noblk;
+    if (s32(r[A0] = fighter_target(c, me, TargetField::z)) > s32(r[A1])) goto noblk;
     if (s32(r[A14] = opp(P::GETUP_TIME)) > 0) goto noblk;
     if (b7 == P::MODE_INAIR2) goto noblk;
     if ((r[A6] >> G::PLAYER_BLOCK_BIT) & 1) goto x;
@@ -807,7 +808,7 @@ noblk:  // a new script
     r[A2] = 0;
     if (b6 == P::MODE_BLOCK && !((r[A6] >> G::PLAYER_PUNCH_BIT) & 1)) {
         random_range(c, 7);
-        if (r[A0] == 0 && s32(r[A0] = my(P::CLOSEST_XDIST)) <= 110 && s32(r[A0] = my(P::CLOSEST_ZDIST)) <= 40) {
+        if (r[A0] == 0 && s32(r[A0] = fighter_target(c, me, TargetField::x)) <= 110 && s32(r[A0] = fighter_target(c, me, TargetField::z)) <= 40) {
             hit(p_push);
             set_my(P::DRN_BUT, r[A2] = kPunch + kBlock);
             goto x;
@@ -825,7 +826,7 @@ noblk:  // a new script
         r[A9] = A.drn_opinair;
         goto newsc;
     }
-    if (b7 == P::MODE_RUNNING && s32(r[A0] = my(P::CLOSEST_XDIST)) > 80) {
+    if (b7 == P::MODE_RUNNING && s32(r[A0] = fighter_target(c, me, TargetField::x)) > 80) {
         r[A9] = A.drn_oprun;
         goto newsc;
     }
@@ -837,8 +838,8 @@ noblk:  // a new script
     if (c->z) goto doactpup;
 pass:  // every 16 ticks: attack one in its face, now and then any
     if ((r[A0] = (rd_word(c, A.pcnt) + 1) << 28) != 0) goto x;
-    r[A1] = my(P::CLOSEST_XDIST);
-    r[A14] = my(P::CLOSEST_ZDIST);
+    r[A1] = fighter_target(c, me, TargetField::x);
+    r[A14] = fighter_target(c, me, TargetField::z);
     if (s32(r[A14]) < s32(r[A1])) r[A14] = r[A1];
     if (s32(r[A14]) < 70) goto doactpup;
     if (s32(r[A0] = my(P::DRN_MODE) + 3) <= 0) goto x;
@@ -888,8 +889,8 @@ doact:
         r[A9] = rd_long(c, me + P::DRN_BUTCHRG_p);  // a charged move
         goto newsc;
     }
-    if (s32(r[A14] = my(P::CLOSEST_DIST)) <= 200 && b7 == P::MODE_BLOCK) {  // a blocker
-        if (s32(r[A14] = my(P::CLOSEST_ZDIST)) > 40 || s32(r[A14] = my(P::CLOSEST_XDIST)) > 60) {
+    if (s32(r[A14] = fighter_target(c, me, TargetField::distance)) <= 200 && b7 == P::MODE_BLOCK) {  // a blocker
+        if (s32(r[A14] = fighter_target(c, me, TargetField::z)) > 40 || s32(r[A14] = fighter_target(c, me, TargetField::x)) > 60) {
             r[A9] = A.drn_seekclose;
             goto newsc;
         }
@@ -902,8 +903,8 @@ doact:
     }
 slctscrpt:  // the wrestler's list for the distance; in it, the entry for both modes
     r[A0] = my(P::WRESTLERNUM) * 32 + A.wnshort_t;
-    r[A1] = my(P::CLOSEST_XDIST);
-    r[A14] = my(P::CLOSEST_ZDIST) * 2;
+    r[A1] = fighter_target(c, me, TargetField::x);
+    r[A14] = fighter_target(c, me, TargetField::z) * 2;
     if (s32(r[A14]) < s32(r[A1])) r[A14] = r[A1];
     if (s32(r[A14]) >= 100) {
         r[A0] += A.wnmed_t - A.wnshort_t;

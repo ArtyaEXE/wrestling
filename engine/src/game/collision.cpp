@@ -91,11 +91,11 @@ void separate_wrestler(gsp_t *c, uint32_t me, Publish publish)
         const auto other_mode = publish(A14, his(P::PLYRMODE));
         if (other_mode == P::MODE_DEAD) continue;
         if ((publish(A0, his(P::ANIMODE)) >> N::MODE_OVERLAP_BIT) & 1) continue;
-        if (publish(A0, rd_long(c, other + P::ATTACH_PROC)) == me) continue;
+        if (publish(A0, grapple_partner(c, other)) == me) continue;
         const auto mode = publish(A0, my(P::PLYRMODE));
         if (mode == P::MODE_ONGROUND || mode == P::MODE_DEAD) continue;
         if (mode == P::MODE_RUNNING || mode == P::MODE_BOUNCING) {
-            const auto closest = wrestler_at_slot(c, OV.process_ptrs + 32 * my(P::CLOSEST_NUM));
+            const auto closest = wrestler_at_slot(c, OV.process_ptrs + 32 * fighter_target(c, me, TargetField::slot));
             if (publish(A0, rd_word(c, closest + P::PLYRMODE)) == P::MODE_ONGROUND) continue;
         }
         if ((publish(A0, my(P::ANIMODE)) >> N::MODE_OVERLAP_BIT) & 1) continue;

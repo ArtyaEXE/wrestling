@@ -5,6 +5,7 @@
 #include <tuple>
 
 #include "game/game.h"
+#include "game/fighter_motion.h"
 #include "xlat/eq.h"
 
 namespace wwf::game {
@@ -144,12 +145,12 @@ bool try_queue_pin(gsp_t *c, uint32_t fighter)
         }
     }
     auto gt = [&] { return !(c->n ^ c->v) && !c->z; };
-    if (gsp_sub(c, r[A0] = load(c, fighter + P::CLOSEST_DIST), 0x70, 0), gt()) {
+    if (gsp_sub(c, r[A0] = fighter_target(c, fighter, TargetField::distance), 0x70, 0), gt()) {
         hit(p_cp_far);
         c->c = 0;
         return false;
     }
-    if (gsp_sub(c, r[A0] = load(c, fighter + P::CLOSEST_ZDIST), 0x50, 0), gt()) {
+    if (gsp_sub(c, r[A0] = fighter_target(c, fighter, TargetField::z), 0x50, 0), gt()) {
         hit(p_cp_far);
         c->c = 0;
         return false;

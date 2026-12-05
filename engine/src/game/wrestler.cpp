@@ -115,7 +115,7 @@ void update_positions(gsp_t *c)
 // Which way the closest opponent is (NEW_FACING_DIR). The opponent's process stays in A10.
 void update_newfacing(gsp_t *c)
 {
-    const uint32_t opp = wrestler_at_slot(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM));
+    const uint32_t opp = wrestler_at_slot(c, A.process_ptrs + 32 * fighter_target(c, c->r[A13], TargetField::slot));
     c->r[A10] = opp;
     const auto me = fighter_position(c, c->r[A13]), other = fighter_position(c, opp);
     const uint32_t z = s32(other.z) > s32(me.z) ? G::MOVE_DOWN : G::MOVE_UP;
@@ -161,15 +161,16 @@ void wrestler_friction(gsp_t *c) { apply_friction(c, Process(c).base); }
 // A link (ATTACH_PROC) holds only while both wrestlers point at each other.
 void update_links(gsp_t *c)
 {
-    const uint32_t other = c->r[A1] = field_long(c, P::ATTACH_PROC);
+    const auto fighter = c->r[A13];
+    const uint32_t other = c->r[A1] = grapple_partner(c, fighter);
     set_result_flags(c,other);
     if (!other) return;
-    c->r[A0] = rd_long(c, other + P::ATTACH_PROC);
+    c->r[A0] = grapple_partner(c, other);
     if (!gsp_sub(c,c->r[A13],c->r[A0],0)) return;
     c->z = 1;
     hit(p_unlink);
     c->r[A0] = 0;
-    set_field_long(c, P::ATTACH_PROC, 0);
+    set_grapple_partner(c, fighter, 0);
 }
 
 } // namespace
@@ -307,15 +308,15 @@ void calc_closest(gsp_t *c)
         if (rd_word(c, w + P::PLYRMODE) == P::MODE_ONGROUND) biased <<= 1;
         if (field_long(c, P::WHOIHIT) == w) biased -= biased >> 2;
         if (rd_word(c, w + P::INRING) != field(c, P::INRING)) biased *= 3;
-        if (field(c, P::CLOSEST_NUM) == rd_word(c, w + P::PLYRNUM)) biased -= biased >> 2;
+        if (fighter_target(c, c->r[A13], TargetField::slot) == rd_word(c, w + P::PLYRNUM)) biased -= biased >> 2;
         if (field(c, P::COMBO_COUNT) && field_long(c, P::WHOIHIT) == w) biased = 0;
         biased += a8 << 1;
         // running: skip one behind us while the current target is ahead of us and in the ring
         if (!gsp_sub(c,field(c,P::PLYRMODE),P::MODE_RUNNING,0) && pick != kNone) {
-            const uint32_t target = wrestler_at_slot(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM));
+            const uint32_t target = wrestler_at_slot(c, A.process_ptrs + 32 * fighter_target(c, c->r[A13], TargetField::slot));
             if (is_behind(c, w) && !is_behind(c, target) && rd_word(c, target + P::INRING) == 0) {
                 a14 = 0;
-                gsp_add(c,32*field(c,P::CLOSEST_NUM),A.process_ptrs,0);
+                gsp_add(c, 32 * fighter_target(c, c->r[A13], TargetField::slot), A.process_ptrs, 0);
                 set_result_flags(c,x);
                 continue;
             }
@@ -339,11 +340,8 @@ void calc_closest(gsp_t *c)
         }
         wr_word(c, CC.biased_range, biased);
         a3 = dist;
-        set_field(c, P::CLOSEST_DIST, dist);
-        set_field(c, P::CLOSEST_XDIST, a7);
-        set_field(c, P::CLOSEST_ZDIST, a8);
-        set_field(c, P::CLOSEST_YDIST, a9);
-        set_field(c, P::CLOSEST_NUM, a14 = rd_word(c, w + P::PLYRNUM));
+        a14 = rd_word(c, w + P::PLYRNUM);
+        set_fighter_target(c, c->r[A13], dist, {a7, a9, a8}, a14);
         set_result_flags(c,x);
     }
     left_as(c, {{A0, a0}, {A1, 0}, {A2, A.process_ptrs + 32 * G::NUM_WRES}, {A3, a3}, {A4, x}, {A5, z}, {A6, y},
@@ -353,7 +351,7 @@ void calc_closest(gsp_t *c)
 // Every fourth tick (each wrestler on its own), or at once when the current target is dead.
 void calc_closest2(gsp_t *c)
 {
-    c->r[A14] = rd_word(c, wrestler_at_slot(c, A.process_ptrs + 32 * field(c, P::CLOSEST_NUM)) + P::PLYRMODE);
+    c->r[A14] = rd_word(c, wrestler_at_slot(c, A.process_ptrs + 32 * fighter_target(c, c->r[A13], TargetField::slot)) + P::PLYRMODE);
     if (c->r[A14] != P::MODE_DEAD) {
         c->r[A0] = field(c, P::PLYRNUM) & 3;
         c->r[A1] = rd_word(c, A.pcnt) & 3;
@@ -478,8 +476,8 @@ void integrate_velocity(gsp_t *c, uint32_t fighter)
         wr_long(c, fighter + position, publish(A0, value(position) + amount));
     };
     const auto linked_ghost = [&] {
-        const auto partner = publish(A14, value(P::ATTACH_PROC));
-        if (!partner || !publish(A14, rd_long(c, partner + P::ATTACH_PROC))) return false;
+        const auto partner = publish(A14, grapple_partner(c, fighter));
+        if (!partner || !publish(A14, grapple_partner(c, partner))) return false;
         return ((publish(A14, value(P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1u) != 0;
     };
     move(P::OBJ_XPOS, P::OBJ_XVEL);
@@ -487,8 +485,8 @@ void integrate_velocity(gsp_t *c, uint32_t fighter)
     const auto velocity_y = publish(A1, value(P::OBJ_YVEL));
     int32_t above = s32(value(P::OBJ_YPOS) - ground + velocity_y);
     if (above < 0) {
-        const auto partner = publish(A14, value(P::ATTACH_PROC));
-        const bool linked = partner && publish(A14, rd_long(c, partner + P::ATTACH_PROC)) == fighter;
+        const auto partner = publish(A14, grapple_partner(c, fighter));
+        const bool linked = partner && publish(A14, grapple_partner(c, partner)) == fighter;
         const bool ghost = linked && ((publish(A14, value(P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1);
         if (!ghost) {
             above = 0;

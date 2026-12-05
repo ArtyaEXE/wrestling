@@ -1,4 +1,5 @@
 // DCSSOUND.ASM: crowd calls and wrestler sound effects during a round.
+#include "game/fighter_motion.h"
 #include "game/announcer_queue.h"
 #include "game/audio_state.h"
 #include "game/mproc.h"
@@ -234,7 +235,7 @@ SoundAction actions[] = {
     {"DO_DOINK_SLAM", repeated_hit_voice<true>},
     {"DO_CHOKE", [](gsp_t *c) { return endless_voice(c, c->r[A13], ClipTable::choke, attacks.choke); }},
     {"DO_OTHERNONO", [](gsp_t *c) { return endless_voice(c, c->r[A13], ClipTable::refusal, attacks.no); }},
-    {"DO_NONO", [](gsp_t *c) { return endless_voice(c, rd_long(c, c->r[A13] + eq::plyr::ATTACH_PROC), ClipTable::refusal, attacks.no); }},
+    {"DO_NONO", [](gsp_t *c) { return endless_voice(c, grapple_partner(c, c->r[A13]), ClipTable::refusal, attacks.no); }},
     {"DO_BRET_PUSH", push_speech<0>}, {"DO_DOINK_PUSH", push_speech<1>}, {"DO_SHAWN_PUSH", push_speech<2>},
     {"DO_RAZOR_PUSH", push_speech<3>}, {"DO_LEX_PUSH", push_speech<4>},
 };

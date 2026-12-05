@@ -9,6 +9,7 @@
 // Command handlers: from C++ (animate_wrestler) a handler is CALLed - its return lands where the original's
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
+#include "game/fighter_motion.h"
 #include "game/integer_math.h"
 #include "game/match_roster.h"
 #include "game/ropes.h"
@@ -199,7 +200,7 @@ bool call_animation_track_effect(gsp_t *c, const AnimationCursor &anim, uint32_t
 
 uint32_t held_or_hit(gsp_t *c, uint32_t wrestler)
 {
-    const auto held = rd_long(c, wrestler + P::ATTACH_PROC);
+    const auto held = grapple_partner(c, wrestler);
     return held ? held : rd_long(c, wrestler + P::WHOIHIT);
 }
 
@@ -353,7 +354,7 @@ bool check_free_toss(gsp_t *c)
     auto &r = c->r;
     const auto w = r[A13];
     r[A0] = rd_word(c, w + P::ANIMODE) | N::MODE_STATUS;
-    const auto opponent = load_wrestler_at_slot(c, A.process_ptrs + rd_word(c, w + P::CLOSEST_NUM) * 32);
+    const auto opponent = load_wrestler_at_slot(c, A.process_ptrs + fighter_target(c, w, TargetField::slot) * 32);
     r[A1] = gsp_ld(c, w + P::OBJ_ZPOS, 1);
     const auto delta = gsp_ld(c, opponent + P::OBJ_ZPOS, 1) - r[A1];
     r[A14] = (static_cast<int32_t>(delta) < 0 ? 0u - delta : delta) >> 16;
@@ -696,9 +697,9 @@ uint32_t landing_partner(gsp_t *c, const AnimationCursor &anim, uint32_t &scratc
 {
     scratch = rd_word(c, anim.wrestler + P::ANIMODE);
     if (!(scratch & (1u << N::MODE_KEEPATTACHED_BIT))) return 0;
-    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
+    const auto held = grapple_partner(c, anim.wrestler);
     if (!held) return 0;
-    scratch = rd_long(c, held + P::ATTACH_PROC);
+    scratch = grapple_partner(c, held);
     if (scratch != anim.wrestler) return 0;
     scratch = rd_word(c, held + P::ANIMODE);
     return scratch & (1u << N::MODE_GHOST_BIT) ? 0 : held;
@@ -844,13 +845,13 @@ struct DetachedWrestler {
 
 DetachedWrestler detach_wrestler(gsp_t *c, uint32_t wrestler)
 {
-    const auto held = rd_long(c, wrestler + P::ATTACH_PROC);
+    const auto held = grapple_partner(c, wrestler);
     if (!held) return {};
-    wr_long(c, wrestler + P::ATTACH_PROC, 0);
-    const auto backlink = rd_long(c, held + P::ATTACH_PROC);
+    set_grapple_partner(c, wrestler, 0);
+    const auto backlink = grapple_partner(c, held);
     if (backlink != wrestler) return {held, backlink, 0};
 
-    wr_long(c, held + P::ATTACH_PROC, 0);
+    set_grapple_partner(c, held, 0);
     auto mode = gsp_rd(c, held + P::PLYRMODE, 16);
     if (mode == P::MODE_PUPPET || mode == P::MODE_PUPPET2 || mode == P::MODE_ATTACHED) {
         mode = P::MODE_ONGROUND;
@@ -955,8 +956,8 @@ bool ani_superslave2(gsp_t *c, AnimationCursor &anim)
     set_animation_effect_context(c, anim);
     anim.pc = gsp_add(c, args, 0x60, 0);
     wr_long(c, anim.slot + kPc, anim.pc);
-    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
-    const auto backlink = rd_long(c, held + P::ATTACH_PROC);
+    const auto held = grapple_partner(c, anim.wrestler);
+    const auto backlink = grapple_partner(c, held);
     auto &r = c->r;
     r[A14] = anim.pc;
     r[A11] = held;
@@ -982,7 +983,7 @@ bool ani_superslave2(gsp_t *c, AnimationCursor &anim)
 
     const auto y = rd_word(c, row + 0x30) - static_cast<uint32_t>(s32(held_offsets) >> 16) +
                    static_cast<uint32_t>(s32(holder_offsets) >> 16);
-    wr_word(c, anim.wrestler + P::ATTACH_YOFF, y);
+    set_fighter_grapple_offset(c, anim.wrestler, GrappleOffset::y, y);
     const auto facing = rd_word(c, anim.wrestler + P::FACING_DIR);
     const auto holder_control = rd_word(c, anim.wrestler + P::OBJ_CONTROL);
     const auto mirrored_bit = holder_control & D::M_FLIPH ? G::MOVE_RIGHT_BIT : G::MOVE_LEFT_BIT;
@@ -993,7 +994,7 @@ bool ani_superslave2(gsp_t *c, AnimationCursor &anim)
     auto x = rd_word(c, row + 0x20) + held_x - (holder_offsets & 0xffffu);
     c->c = aligned;
     if (!aligned) x = gsp_sub(c, 0, x, 0);
-    wr_word(c, anim.wrestler + P::ATTACH_XOFF, x);
+    set_fighter_grapple_offset(c, anim.wrestler, GrappleOffset::x, x);
     const auto control = linked_image_control(c, held, facing, flip != 0);
     wr_word(c, held + P::OBJ_CONTROL, control);
 
@@ -1051,8 +1052,8 @@ bool ani_inc_combo_count(gsp_t *c, AnimationCursor &anim)
 // 18 (x and y offset, z offset): where the one held is.
 bool ani_attachz(gsp_t *c, AnimationCursor &anim)
 {
-    wr_long(c, anim.wrestler + P::ATTACH_XOFF, anim.addr(c));
-    wr_word(c, anim.wrestler + P::ATTACH_ZOFF, anim.unsigned_word(c));
+    set_grapple_xy(c, anim.wrestler, false, anim.addr(c));
+    set_fighter_grapple_offset(c, anim.wrestler, GrappleOffset::z, anim.unsigned_word(c));
     return true;
 }
 // 68: the animation waits for its hit (MODE_WAITHITOPP).
@@ -1068,8 +1069,8 @@ bool ani_setoppvels(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     anim.pc += 3 * 32;
     wr_long(c, anim.slot + kPc, anim.pc);
-    auto opponent = rd_long(c, anim.wrestler + P::ATTACH_PROC);
-    if (rd_long(c, opponent + P::ATTACH_PROC) != anim.wrestler)
+    auto opponent = grapple_partner(c, anim.wrestler);
+    if (grapple_partner(c, opponent) != anim.wrestler)
         opponent = rd_long(c, anim.wrestler + P::WHOIHIT);
     wr_long(c, opponent + P::OBJ_YVEL, rd_long(c, args + 32));
     const auto x = rd_long(c, args);
@@ -1092,10 +1093,10 @@ bool ani_slaveanim(gsp_t *c, AnimationCursor &anim)
 {
     const auto table = anim.addr(c);
     wr_long(c, anim.slot + kPc, anim.pc);
-    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
+    const auto held = grapple_partner(c, anim.wrestler);
     c->r[A2] = held;
     c->r[A5] = table;
-    if (rd_long(c, held + P::ATTACH_PROC) != anim.wrestler) return true;
+    if (grapple_partner(c, held) != anim.wrestler) return true;
 
     const auto wrestler = rd_word(c, held + P::WRESTLERNUM);
     const auto script = animation_table_script(c, table, wrestler);
@@ -1182,8 +1183,8 @@ bool opp_mode(gsp_t *c, AnimationCursor &anim, bool set)
     const auto args = anim.pc;
     anim.pc += 16;
     wr_long(c, anim.slot + kPc, anim.pc);
-    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
-    if (!held || !rd_long(c, held + P::ATTACH_PROC)) return true;
+    const auto held = grapple_partner(c, anim.wrestler);
+    if (!held || !grapple_partner(c, held)) return true;
     const auto address = held + P::ANIMODE;
     const auto mode = gsp_rd(c, address, 16);
     const auto mask = gsp_rd(c, args, 16);
@@ -1195,8 +1196,8 @@ bool ani_clroppmode(gsp_t *c, AnimationCursor &anim) { return opp_mode(c, anim, 
 // 106: the held one's image flips (linked both ways).
 bool ani_xflip_opp(gsp_t *c, AnimationCursor &anim)
 {
-    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
-    if (rd_long(c, held + P::ATTACH_PROC) == anim.wrestler) flip_image(c, held);
+    const auto held = grapple_partner(c, anim.wrestler);
+    if (grapple_partner(c, held) == anim.wrestler) flip_image(c, held);
     return true;
 }
 // 108 (ticks): the one hit held still so long, stopped (not when we are dizzy, nor if he blocks).
@@ -1224,7 +1225,7 @@ bool ani_ifoppmode(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     anim.pc += 48;
     wr_long(c, anim.slot + kPc, anim.pc);
-    const auto closest = static_cast<int16_t>(gsp_rd(c, anim.wrestler + P::CLOSEST_NUM, 16));
+    const auto closest = static_cast<int16_t>(fighter_target_slot_bits(c, anim.wrestler));
     const auto opponent = wrestler_at_slot(c, A.process_ptrs + 32 * closest);
     const auto current = static_cast<int16_t>(gsp_rd(c, opponent + P::PLYRMODE, 16));
     const auto requested = static_cast<int16_t>(gsp_rd(c, args, 16));
@@ -1275,7 +1276,7 @@ bool ani_attack_on_z(gsp_t *c, AnimationCursor &anim)
 {
     const auto wrestler = anim.wrestler;
     wr_word(c, wrestler + P::HITBLOCKER, 0);
-    wr_word(c, wrestler + P::ATTACH_ZOFF, 0);
+    set_fighter_grapple_offset(c, wrestler, GrappleOffset::z, 0);
     begin_attack_box(c, wrestler);
     wr_word(c, wrestler + P::ATTACK_MODE, anim.unsigned_word(c));
     wr_long(c, wrestler + P::OBJ_ATTXOFF, anim.addr(c));
@@ -1338,8 +1339,8 @@ bool ani_ifnot_rptcount(gsp_t *c, AnimationCursor &anim)
 bool ani_set_attach(gsp_t *c, AnimationCursor &anim)
 {
     const auto victim = rd_long(c, anim.wrestler + P::WHOIHIT);
-    wr_long(c, anim.wrestler + P::ATTACH_PROC, victim);
-    wr_long(c, victim + P::ATTACH_PROC, anim.wrestler);
+    set_grapple_partner(c, anim.wrestler, victim);
+    set_grapple_partner(c, victim, anim.wrestler);
     return true;
 }
 // 13 (y speed): bounces up.
@@ -1433,7 +1434,7 @@ bool ani_target(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     anim.pc += 48;
     wr_long(c, anim.slot + kPc, anim.pc);
-    const auto closest_num = rd_word(c, anim.wrestler + P::CLOSEST_NUM);
+    const auto closest_num = fighter_target(c, anim.wrestler, TargetField::slot);
     const auto target = wrestler_at_slot(c, A.process_ptrs + 32 * closest_num);
     const auto facing_difference = rd_word(c, anim.wrestler + P::OBJ_CONTROL) ^ rd_word(c, target + P::OBJ_CONTROL);
     const bool head = facing_difference & D::M_FLIPH;
@@ -1454,8 +1455,8 @@ bool ani_xflip_tbl(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     anim.pc += 32;
     wr_long(c, anim.slot + kPc, anim.pc);
-    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
-    if (rd_long(c, held + P::ATTACH_PROC) != anim.wrestler) return true;
+    const auto held = grapple_partner(c, anim.wrestler);
+    if (grapple_partner(c, held) != anim.wrestler) return true;
     const auto fighter = static_cast<int16_t>(gsp_rd(c, held + P::WRESTLERNUM, 16));
     const auto table = rd_long(c, args);
     if (gsp_rd(c, table + 16 * fighter, 16)) flip_image(c, held);
@@ -1466,8 +1467,8 @@ bool ani_setopp_plyrmode(gsp_t *c, AnimationCursor &anim)
 {
     const auto requested = anim.unsigned_word(c);
     wr_long(c, anim.slot + kPc, anim.pc);
-    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
-    if (rd_long(c, held + P::ATTACH_PROC) == anim.wrestler &&
+    const auto held = grapple_partner(c, anim.wrestler);
+    if (grapple_partner(c, held) == anim.wrestler &&
         gsp_rd(c, held + P::PLYRMODE, 16) != P::MODE_DEAD)
         wr_word(c, held + P::PLYRMODE, requested);
     return true;
@@ -1475,7 +1476,7 @@ bool ani_setopp_plyrmode(gsp_t *c, AnimationCursor &anim)
 // 9 (x and y offset): where the one held is.
 bool ani_attach(gsp_t *c, AnimationCursor &anim)
 {
-    wr_long(c, anim.wrestler + P::ATTACH_XOFF, anim.addr(c));
+    set_grapple_xy(c, anim.wrestler, false, anim.addr(c));
     return true;
 }
 // 28 (ticks): the frame holds so long.
@@ -1541,9 +1542,9 @@ bool animation_debris(gsp_t *c, AnimationCursor &anim, bool attached)
     anim.pc += 5 * 16;
     auto &r = c->r;
     r[A14] = anim.pc;
-    const auto owner = attached ? rd_long(c, anim.wrestler + P::ATTACH_PROC) : anim.wrestler;
+    const auto owner = attached ? grapple_partner(c, anim.wrestler) : anim.wrestler;
     r[A11] = owner;
-    if (attached && (!owner || (r[A14] = rd_long(c, owner + P::ATTACH_PROC)) != anim.wrestler)) return true;
+    if (attached && (!owner || (r[A14] = grapple_partner(c, owner)) != anim.wrestler)) return true;
 
     r[A14] = rd_word(c, A.reduce_bog);
     r[A1] = rd_word(c, A.no_debris) | r[A14];
@@ -1739,10 +1740,10 @@ bool ani_attchimage(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     anim.pc += 48;
     wr_long(c, anim.slot + kPc, anim.pc);
-    wr_long(c, anim.wrestler + P::ATTACHIMG_XOFF, 0);
+    set_grapple_xy(c, anim.wrestler, true, 0);
     const auto image = rd_long(c, args);
     if (image) {
-        wr_word(c, anim.wrestler + P::ATTACHIMG_ZOFF, gsp_rd(c, args + 32, 16));
+        set_fighter_grapple_offset(c, anim.wrestler, GrappleOffset::image_z, gsp_rd(c, args + 32, 16));
         attach_image(c, anim.wrestler, image);
     } else {
         wr_long(c, anim.wrestler + P::ATTIMG_CUR_FRAME, 0);
@@ -1753,8 +1754,8 @@ bool ani_attchimage(gsp_t *c, AnimationCursor &anim)
 bool ani_attchimage2(gsp_t *c, AnimationCursor &anim)
 {
     const auto args = anim.pc;
-    wr_long(c, anim.wrestler + P::ATTACHIMG_XOFF, rd_long(c, args + 32));
-    wr_word(c, anim.wrestler + P::ATTACHIMG_ZOFF, gsp_rd(c, args + 64, 16));
+    set_grapple_xy(c, anim.wrestler, true, rd_long(c, args + 32));
+    set_fighter_grapple_offset(c, anim.wrestler, GrappleOffset::image_z, gsp_rd(c, args + 64, 16));
     attach_image(c, anim.wrestler, rd_long(c, args));
     anim.pc += 80;
     return true;
@@ -1863,7 +1864,7 @@ bool if_rope(gsp_t *c, AnimationCursor &anim, bool branch_if_close)
 
     const auto mode = gsp_rd(c, args, 16);
     const auto tested = mode >> 8
-        ? wrestler_at_slot(c, A.process_ptrs + 32 * rd_word(c, anim.wrestler + P::CLOSEST_NUM))
+        ? wrestler_at_slot(c, A.process_ptrs + 32 * fighter_target(c, anim.wrestler, TargetField::slot))
         : anim.wrestler;
     const auto x = rd_word(c, tested + P::OBJ_XPOSINT);
     const auto side = mode & 0xff;
@@ -1894,8 +1895,8 @@ bool ani_oppoffset(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     anim.pc += 32;
     wr_long(c, anim.slot + kPc, anim.pc);
-    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
-    if (!held || !rd_long(c, held + P::ATTACH_PROC)) return true;
+    const auto held = grapple_partner(c, anim.wrestler);
+    if (!held || !grapple_partner(c, held)) return true;
     const auto fighter = static_cast<int16_t>(gsp_rd(c, held + P::WRESTLERNUM, 16));
     const auto table = rd_long(c, args);
     if (!table) return true;
@@ -1979,8 +1980,8 @@ bool ani_attachvel(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     anim.pc += 3 * 32;
     wr_long(c, anim.slot + kPc, anim.pc);
-    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
-    if (!held || !rd_long(c, held + P::ATTACH_PROC)) return true;
+    const auto held = grapple_partner(c, anim.wrestler);
+    if (!held || !grapple_partner(c, held)) return true;
     wr_long(c, held + P::OBJ_YVEL, rd_long(c, args + 32));
     wr_long(c, held + P::OBJ_ZVEL, rd_long(c, args + 64));
     const auto x = rd_long(c, args);
@@ -2088,15 +2089,15 @@ bool ani_rndper(gsp_t *c, AnimationCursor &anim)
 
 bool ani_setoppfacing(gsp_t *c, AnimationCursor &anim)
 {
-    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
-    if (held && rd_long(c, held + P::ATTACH_PROC))
+    const auto held = grapple_partner(c, anim.wrestler);
+    if (held && grapple_partner(c, held))
         wr_word(c, held + P::FACING_DIR, gsp_rd(c, held + P::NEW_FACING_DIR, 16));
     return true;
 }
 
 uint32_t animation_opponent(gsp_t *c, uint32_t wrestler)
 {
-    const auto number = rd_word(c, wrestler + P::CLOSEST_NUM);
+    const auto number = fighter_target(c, wrestler, TargetField::slot);
     return wrestler_at_slot(c, A.process_ptrs + 32 * number);
 }
 
@@ -2182,8 +2183,8 @@ bool ani_opp_face(gsp_t *c, AnimationCursor &anim)
 {
     const auto facing = anim.unsigned_word(c);
     wr_long(c, anim.slot + kPc, anim.pc);
-    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
-    if (rd_long(c, held + P::ATTACH_PROC) == anim.wrestler)
+    const auto held = grapple_partner(c, anim.wrestler);
+    if (grapple_partner(c, held) == anim.wrestler)
         wr_word(c, held + P::FACING_DIR, facing_for_image(c, held, facing));
     return true;
 }
@@ -2233,19 +2234,19 @@ bool ani_superslave(gsp_t *c, AnimationCursor &anim)
     const auto table = anim.addr(c);
     const auto index = anim.word(c);
     wr_long(c, anim.slot + kPc, anim.pc);
-    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
+    const auto held = grapple_partner(c, anim.wrestler);
     auto &r = c->r;
     r[A5] = table;
     r[A6] = index;
     r[A11] = held;
-    if (rd_long(c, held + P::ATTACH_PROC) != anim.wrestler) return true;
+    if (grapple_partner(c, held) != anim.wrestler) return true;
 
     const auto fighter = rd_word(c, held + P::WRESTLERNUM);
     const auto row = rd_long(c, table + 32 * fighter) + low_product(c, 80, index);
     const auto frame = rd_long(c, rd_long(c, row));
     wr_long(c, held + P::CUR_FRAME, frame);
-    wr_word(c, anim.wrestler + P::ATTACH_XOFF, gsp_rd(c, row + 32, 16));
-    wr_word(c, anim.wrestler + P::ATTACH_YOFF, gsp_rd(c, row + 48, 16));
+    set_fighter_grapple_offset(c, anim.wrestler, GrappleOffset::x, gsp_rd(c, row + 32, 16));
+    set_fighter_grapple_offset(c, anim.wrestler, GrappleOffset::y, gsp_rd(c, row + 48, 16));
     const auto facing = rd_word(c, anim.wrestler + P::FACING_DIR);
     const auto control = linked_image_control(c, held, facing, gsp_rd(c, row + 64, 16) != 0);
     wr_word(c, held + P::OBJ_CONTROL, control);
@@ -2326,8 +2327,8 @@ bool ani_set_opp_xvel(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     anim.pc += 48;
     wr_long(c, anim.slot + kPc, anim.pc);
-    const auto held = rd_long(c, anim.wrestler + P::ATTACH_PROC);
-    if (rd_long(c, held + P::ATTACH_PROC) != anim.wrestler) return true;
+    const auto held = grapple_partner(c, anim.wrestler);
+    if (grapple_partner(c, held) != anim.wrestler) return true;
     auto speed = rd_long(c, args);
     const auto relative = gsp_rd(c, args + 32, 16);
     if (relative) {
@@ -2361,7 +2362,7 @@ bool ani_leapatopp(gsp_t *c, AnimationCursor &anim)
     const auto args = anim.pc;
     anim.pc += 10 * 16;
     wr_long(c, anim.slot + kPc, anim.pc);
-    const auto closest = static_cast<int16_t>(gsp_rd(c, anim.wrestler + P::CLOSEST_NUM, 16));
+    const auto closest = static_cast<int16_t>(fighter_target_slot_bits(c, anim.wrestler));
     const auto opponent = wrestler_process_at(c, static_cast<uint32_t>(closest));
     anim.leap_height.value = leap_at_opponent(c, anim.wrestler, opponent, args);
     anim.leap_height.valid = true;
@@ -2382,7 +2383,7 @@ bool ani_slideatopp(gsp_t *c, AnimationCursor &anim)
     anim.pc += 8 * 16;
     const auto ticks = static_cast<int16_t>(gsp_rd(c, args, 16));
     const auto area = static_cast<int16_t>(gsp_rd(c, args + 4 * 16, 16));
-    const auto closest = gsp_rd(c, anim.wrestler + P::CLOSEST_NUM, 16);
+    const auto closest = fighter_target_slot_bits(c, anim.wrestler);
     const auto opponent = wrestler_process_at(c, closest);
     slide_at_opponent(c, anim.wrestler, opponent, static_cast<uint32_t>(ticks), rd_long(c, args + 16), area);
     return true;

@@ -1,4 +1,5 @@
 // Movement and match conditions selected by ANI_CODE.
+#include "game/fighter_motion.h"
 #include "game/animation_check_state.h"
 #include "game/ladder_match.h"
 #include "game/lifebar.h"
@@ -74,7 +75,7 @@ void drift_to_center(gsp_t *c, uint32_t fighter)
 void avoid_side_rope(gsp_t *c, uint32_t fighter)
 {
     set_animation_status(c, fighter, false);
-    const auto other = wrestler_at_slot(c, match.roster + 32 * gsp_rd(c, fighter + P::CLOSEST_NUM, 16));
+    const auto other = wrestler_at_slot(c, match.roster + 32 * fighter_target_slot_bits(c, fighter));
     if (gsp_rd(c, other + P::INRING, 16)) return;
     const bool right = coordinate(c, fighter + P::OBJ_XPOSINT) > int(eq::display::RING_X_MID);
     const auto speed = static_cast<int32_t>(rd_long(c, fighter + P::OBJ_XVEL));
@@ -128,7 +129,7 @@ void knock_out_drone(gsp_t *c, uint32_t fighter)
 
 void clear_held_buttons(gsp_t *c, uint32_t fighter)
 {
-    const auto other = rd_long(c, fighter + P::ATTACH_PROC);
+    const auto other = grapple_partner(c, fighter);
     for (const auto count : {P::PUNCHB_COUNT, P::BLOCKB_COUNT, P::SPUNCHB_COUNT, P::KICKB_COUNT, P::SKICKB_COUNT})
         wr_word(c, other + count, 0);
 }

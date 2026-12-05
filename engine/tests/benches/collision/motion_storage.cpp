@@ -19,6 +19,7 @@ int check_motion_storage()
     std::string error;
     if (!original.init("../../xlat", error) || !port.init("../../xlat", error) || !geometry(port, error)) return 2;
     const auto start = original.symbol("SPRCSTR");
+    const auto held = start + ProcessPool::special_stride;
     const FixedPosition camera{original.symbol("wrestler_x"), original.symbol("wrestler_y"), original.symbol("wrestler_z")};
     unsigned cases = 0;
     const auto fields = [&](uint32_t addr) {
@@ -65,6 +66,39 @@ int check_motion_storage()
         }
         wr_word(c, start + P::OBJ_ATTXOFF, 0xff63);
         if (fighter_attack_shape(c, start).x != 0xffffff63u) return 1;
+        set_fighter_target(c, start, 109, {13, 17, 23}, 0xff81);
+        if (fighter_target(c, start, TargetField::distance) != 109 ||
+            fighter_target(c, start, TargetField::x) != 13 ||
+            fighter_target(c, start, TargetField::y) != 17 ||
+            fighter_target(c, start, TargetField::z) != 23 ||
+            fighter_target(c, start, TargetField::slot) != 0xffffff81u ||
+            fighter_target_slot_bits(c, start) != 0xff81) {
+            std::fputs("The selected fighter or distance fields differ\n", stderr);
+            return 1;
+        }
+        set_grapple_partner(c, start, held);
+        set_grapple_partner(c, held, start);
+        set_grapple_xy(c, start, false, 0x0009fffdu);
+        set_fighter_grapple_offset(c, start, GrappleOffset::z, 0xfffb);
+        set_grapple_xy(c, held, true, 0xfff60003u);
+        set_fighter_grapple_offset(c, held, GrappleOffset::image_z, 7);
+        if (grapple_partner(c, start) != held || grapple_partner(c, held) != start ||
+            fighter_grapple_offset(c, start, GrappleOffset::x) != 0xfffffffdu ||
+            fighter_grapple_offset(c, start, GrappleOffset::y) != 9 ||
+            fighter_grapple_offset(c, start, GrappleOffset::z) != 0xfffffffbu ||
+            fighter_grapple_offset(c, held, GrappleOffset::image_x) != 3 ||
+            fighter_grapple_offset(c, held, GrappleOffset::image_y) != 0xfffffff6u ||
+            fighter_grapple_offset(c, held, GrappleOffset::image_z) != 7) {
+            std::fputs("The grapple handles or offsets differ\n", stderr);
+            return 1;
+        }
+        c->fs[1] = 16;
+        c->fe[1] = 0;
+        if (load_grapple_partner(c, start) != uint16_t(held)) {
+            std::fputs("The grapple handle ignored the compatibility field width\n", stderr);
+            return 1;
+        }
+        gsp_set_st(c, 0x30);
         store_camera_position(c, camera, UINT32_MAX, {11, 22, 33});
         const auto mean = camera_position(c, camera, UINT32_MAX);
         if (mean.x != 11 || mean.y != 22 || mean.z != 33) {
@@ -81,6 +115,12 @@ int check_motion_storage()
             if (!restored.init("../../xlat", error) || (use_cpp && !geometry(restored, error)) ||
                 !restored.load_state(snapshot)) return 2;
             if (!machine_comparison::same(original, restored)) return 1;
+            gsp_ram = restored.ram.data();
+            if (grapple_partner(&restored.cpu, start) != held || grapple_partner(&restored.cpu, held) != start)
+                return 1;
+            set_grapple_partner(&restored.cpu, start, 0);
+            if (grapple_partner(&restored.cpu, start) || grapple_partner(&restored.cpu, held) != start)
+                return 1;
         }
     }
     std::remove(snapshot);

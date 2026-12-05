@@ -9,6 +9,7 @@
 // the original's, called.
 //
 // The registers are the original's (A8, A11 are the process's locals): the code works in the machine's.
+#include "game/fighter_motion.h"
 #include "game/match_roster.h"
 #include "game/match_setup.h"
 #include "game/mproc.h"
@@ -120,7 +121,7 @@ bool mode_attached(gsp_t *c, const W &)
     follow_holder(c, c->r[A13]);
     if (!c->z) return true;
     hit(p_att_off);
-    wr_long(c, c->r[A13] + P::ATTACH_PROC, c->r[A0] = 0);
+    set_grapple_partner(c, c->r[A13], c->r[A0] = 0);
     setmode(c, P::MODE_NORMAL);
     set_my(c, P::ANIMODE, c->r[A0] = N::MODE_NORMAL);
     return true;
@@ -180,9 +181,9 @@ bool mode_block(gsp_t *c, const W &w)
     if (s32(c->r[A0]) >= 160) {
         hit(p_block_long);
         c->r[A0] = opponent_mode(c, c->r[A13]);
-        if (c->r[A0] == P::MODE_BLOCK && s32(c->r[A0] = my(c, P::CLOSEST_XDIST)) < 0x61 && s32(c->r[A0]) >= 45) {
+        if (c->r[A0] == P::MODE_BLOCK && s32(c->r[A0] = fighter_target(c, c->r[A13], TargetField::x)) < 0x61 && s32(c->r[A0]) >= 45) {
             hit(p_block_opp);
-            if (s32(c->r[A0] = my(c, P::CLOSEST_ZDIST)) < 30) return punchblock(c, w);  // JRLT: its RETS is ours
+            if (s32(c->r[A0] = fighter_target(c, c->r[A13], TargetField::z)) < 30) return punchblock(c, w);  // JRLT: its RETS is ours
         }
     }
     if ((c->r[A0] = my(c, P::BUT_VAL_DOWN) & 0x1F) == 0) return true;
@@ -204,8 +205,8 @@ bool mode_block(gsp_t *c, const W &w)
 bool mode_puppet(gsp_t *c, const W &)
 {
     hit(p_pp);
-    if ((c->r[A0] = rd_long(c, c->r[A13] + P::ATTACH_PROC)) != 0 &&
-        (c->r[A1] = rd_long(c, c->r[A0] + P::ATTACH_PROC)) == c->r[A13]) {
+    if ((c->r[A0] = grapple_partner(c, c->r[A13])) != 0 &&
+        (c->r[A1] = grapple_partner(c, c->r[A0])) == c->r[A13]) {
         hit(p_pp_held);
         return true;
     }

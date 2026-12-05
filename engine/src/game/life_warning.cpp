@@ -1,4 +1,5 @@
 // LIFEBAR.ASM flash_obj: the danger sound and flashing warning at low health.
+#include "game/fighter_motion.h"
 #include "game/sound_effects.h"
 #include "game/sound_port.h"
 #include "game/ladder_match.h"
@@ -29,7 +30,7 @@ int check_wrestlers(gsp_t *c)
 {
     auto &r = c->r;
     r[A0] = load_wrestler_at_slot(c, warning.roster + r[A10] * 32);
-    const auto closest = rd_word(c, r[A0] + P::CLOSEST_NUM);
+    const auto closest = fighter_target(c, r[A0], TargetField::slot);
     const auto opponent = load_wrestler_at_slot(c, warning.roster + closest * 32);
     r[A14] = rd_word(c, opponent + P::PLYRMODE);
     if (gsp_sub(c, r[A14], P::MODE_DEAD, 0)) {

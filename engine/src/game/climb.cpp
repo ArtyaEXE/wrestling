@@ -1,4 +1,5 @@
 // Movement across the ring ropes and onto a turnbuckle.
+#include "game/fighter_motion.h"
 #include "game/climb_state.h"
 #include "game/ropes.h"
 #include "xlat/eq.h"
@@ -240,7 +241,7 @@ bool start_turnbuckle(gsp_t *c, uint32_t fighter)
 bool may_escape_turnbuckle(gsp_t *c, uint32_t fighter)
 {
     if (rd_word(c, fighter + P::WRESTLERNUM) == eq::sound_h::W_YOKO) return false;
-    const auto closest = wrestler_at_slot(c, A.process_ptrs + 32 * rd_word(c, fighter + P::CLOSEST_NUM));
+    const auto closest = wrestler_at_slot(c, A.process_ptrs + 32 * fighter_target(c, fighter, TargetField::slot));
     const bool closest_dead = rd_word(c, closest + P::PLYRMODE) == P::MODE_DEAD;
     const auto side = rd_word(c, fighter + P::PLYR_SIDE);
     for (unsigned index = 0; index < G::NUM_WRES; ++index) {

@@ -6,6 +6,7 @@
 // ring's apron from outside (it may climb in, ck_climb_in_*). A runner hitting a gate stops, takes damage and falls or
 // bounces back; a zombie hitting the edge transforms. CAN_MOVE_DIR gets the directions it may not move in.
 //
+#include "game/fighter_motion.h"
 #include "game/arena_bounds.h"
 #include "game/climb.h"
 #include "game/getup_meter.h"
@@ -208,7 +209,7 @@ bool in_ring(gsp_t *c, Bounds &r)
     if (const auto left = side_contact(c, r, A.vln_left_rope, true, true)) {
         if (left->box_edge != left->boundary) {
             hit(p_left);
-            if (const auto partner = r.a14 = rd_long(c, r.fighter + P::ATTACH_PROC)) {
+            if (const auto partner = r.a14 = grapple_partner(c, r.fighter)) {
                 const auto shift = r.a0 = left->boundary - left->box_edge;
                 wr_word(c, r.fighter + P::OBJ_XPOSINT, r.a14 = rd_word(c, r.fighter + P::OBJ_XPOSINT) + shift);
                 r.a5 = partner;
@@ -225,7 +226,7 @@ bool in_ring(gsp_t *c, Bounds &r)
     if (!right) return true;
     if (right->box_edge != right->boundary) {
         hit(p_right);
-        if (const auto partner = r.a14 = rd_long(c, r.fighter + P::ATTACH_PROC)) {
+        if (const auto partner = r.a14 = grapple_partner(c, r.fighter)) {
             const auto shift = r.a5 = right->box_edge - right->boundary;
             wr_word(c, r.fighter + P::OBJ_XPOSINT, r.a14 = rd_word(c, r.fighter + P::OBJ_XPOSINT) - shift);
             r.a0 = partner;
@@ -265,7 +266,7 @@ bool outside(gsp_t *c, Bounds &r)
             const auto shift = r.a0 = left->boundary - left->box_edge;
             wr_word(c, r.fighter + P::OBJ_XPOSINT, r.a14 = rd_word(c, r.fighter + P::OBJ_XPOSINT) + shift);
             wr_word(c, r.fighter + P::X_BOUND, left->boundary);
-            if (const auto partner = r.a5 = rd_long(c, r.fighter + P::ATTACH_PROC)) {
+            if (const auto partner = r.a5 = grapple_partner(c, r.fighter)) {
                 hit(p_fence_held);
                 wr_word(c, partner + P::OBJ_XPOSINT, r.a14 = rd_word(c, partner + P::OBJ_XPOSINT) + shift);
                 wr_word(c, partner + P::X_BOUND, left->boundary);
@@ -278,7 +279,7 @@ bool outside(gsp_t *c, Bounds &r)
             const auto shift = r.a5 = right->box_edge - right->boundary;
             wr_word(c, r.fighter + P::OBJ_XPOSINT, r.a14 = rd_word(c, r.fighter + P::OBJ_XPOSINT) - shift);
             wr_word(c, r.fighter + P::X_BOUND, right->boundary);
-            if (const auto partner = r.a1 = rd_long(c, r.fighter + P::ATTACH_PROC)) {
+            if (const auto partner = r.a1 = grapple_partner(c, r.fighter)) {
                 hit(p_fence_held);
                 wr_word(c, partner + P::OBJ_XPOSINT, r.a14 = rd_word(c, partner + P::OBJ_XPOSINT) - shift);
                 wr_word(c, partner + P::X_BOUND, right->boundary);
@@ -319,7 +320,7 @@ bool outside(gsp_t *c, Bounds &r)
     wr_word(c, r.fighter + P::X_BOUND, x_bound);
     wr_long(c, r.fighter + P::OBJ_XPOS, r.a5 = x_bound << 16);
     r.block(right ? G::MOVE_LEFT : G::MOVE_RIGHT);
-    if (const auto partner = r.a0 = rd_long(c, r.fighter + P::ATTACH_PROC))
+    if (const auto partner = r.a0 = grapple_partner(c, r.fighter))
         wr_word(c, partner + P::OBJ_XPOSINT, r.a14 = rd_word(c, partner + P::OBJ_XPOSINT) + shift);
     return cross_rope(c, r, ExitRope::side, RopeCrossing::enter);
 }
@@ -472,7 +473,7 @@ bool update_grapple_bounds(gsp_t *c, bool caller_has_return_slot)
     for (unsigned index = 0; index < G::NUM_WRES; ++index) {
         const auto fighter = wrestler_at_slot(c, A.roster + 32 * index);
         if (!fighter) continue;
-        const bool holding = rd_long(c, fighter + P::ATTACH_PROC) != 0;
+        const bool holding = grapple_partner(c, fighter) != 0;
         record_grapple_pass(holding);
         if (!holding) continue;
         rebuild_collision_box(c, fighter);

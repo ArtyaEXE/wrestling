@@ -1,4 +1,5 @@
 // Walking, turning and rope rebounds use the fighter's movement and animation state.
+#include "game/fighter_motion.h"
 #include "game/walk_state.h"
 #include "game/mat_sounds.h"
 #include "game/ropes.h"
@@ -68,7 +69,7 @@ uint32_t paired_animation(gsp_t *c, uint32_t fighter, uint32_t table, uint32_t n
 
 uint32_t opponent_pose(gsp_t *c, uint32_t fighter)
 {
-    const auto closest = wrestler_process_at(c, rd_word(c, fighter + P::CLOSEST_NUM));
+    const auto closest = wrestler_process_at(c, fighter_target(c, fighter, TargetField::slot));
     return rd_word(c, closest + P::PLYRMODE);
 }
 

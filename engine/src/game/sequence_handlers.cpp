@@ -1,5 +1,6 @@
 // The wrestlers' sequence modules (*SEQ*.ASM): the ANI_CODE handlers their scripts call that are not made of the
 // move steps (xmoves) - sounds for another wrestler, the smoke and sparks of Doink, and the like.
+#include "game/fighter_motion.h"
 #include "game/integer_math.h"
 #include "game/palette.h"
 #include "game/sequence_handlers.h"
@@ -38,7 +39,7 @@ bool impact_sound(gsp_t *c)
     auto &r = c->r;
     if constexpr (HeadButt)
         if (!play_fighter_move_sound(c, r[A13], S::HDBUTT_L1) || !play_fighter_move_sound(c, r[A13], S::HDBUTT_L2)) return false;
-    const auto held = rd_long(c, r[A13] + P::ATTACH_PROC);
+    const auto held = grapple_partner(c, r[A13]);
     set_result_flags(c, r[A0] = held);
     if (c->z) {
         native::hit(p_none);

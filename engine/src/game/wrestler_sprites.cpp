@@ -1,4 +1,5 @@
 // ANIM.ASM lays the wrestler, his shadow, and the object he holds on the DMA display list.
+#include "game/fighter_motion.h"
 #include "game/wrestler_sprites.h"
 #include "game/lockup.h"
 #include "game/palette.h"
@@ -87,14 +88,14 @@ bool place_attachment(gsp_t *c)
         gsp_st(c,obj+D::OCONST,0,rd_word(c,w+P::OBJ_CONST));
         gsp_st(c,w+P::ATTIMG_LAST_FRAME,1,gsp_ld(c,w+P::ATTIMG_CUR_FRAME,1));
     }
-    const auto x=rd_word(c,w+P::ATTACHIMG_XOFF);
+    const auto x=fighter_grapple_offset(c, w, GrappleOffset::image_x);
     r[A14]=rd_word(c,w+P::OBJ_CONTROL);
     r[A1]=r[A14]&D::M_FLIPH;
     if (r[A1]) native::hit(flipped);
     gsp_st(c,obj+D::OXVAL,1,r[A5]+((r[A1] ? 0u-x : x)<<16));
     gsp_st(c,obj+D::OFLAGS,0,(rd_word(c,obj+D::OFLAGS)&~D::M_FLIPH)|r[A1]);
-    gsp_st(c,obj+D::OYVAL,1,r[A6]-(rd_word(c,w+P::ATTACHIMG_YOFF)<<16));
-    gsp_st(c,obj+D::OZVAL,1,gsp_ld(c,w+P::OBJ_PRIORITY,1)+(rd_word(c,w+P::ATTACHIMG_ZOFF)<<16));
+    gsp_st(c,obj+D::OYVAL,1,r[A6]-(fighter_grapple_offset(c, w, GrappleOffset::image_y)<<16));
+    gsp_st(c,obj+D::OZVAL,1,gsp_ld(c,w+P::OBJ_PRIORITY,1)+(fighter_grapple_offset(c, w, GrappleOffset::image_z)<<16));
     r[A11]=rd_word(c,w+P::OBJ_YPOSINT); r[A0]=gsp_ld(c,obj+D::OIMG,1);
     r[A1]=gsp_add(c,rd_word(c,r[A0]+I::IANIOFFY),r[A11],0);
     gsp_st(c,obj+D::ODYOFF,0,r[A1]); gsp_st(c,obj+D::ODXOFF,0,rd_word(c,r[A0]+I::IANIOFFX));

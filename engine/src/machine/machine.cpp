@@ -71,10 +71,10 @@ static_assert(GSP_ROSTER_COUNT == eq::game::NUM_WRES);
 using game::FighterMotion;
 using game::CameraPositions;
 static_assert(sizeof(game::SplitFixedPoint) == 4 && offsetof(game::SplitFixedPoint, whole) == 2);
-static_assert(sizeof(FighterMotion) * 8 == GSP_FIGHTER_MOTION_BITS);
+static_assert(FighterMotion::image_bytes * 8 == GSP_FIGHTER_MOTION_BITS);
 static_assert(sizeof(CameraPositions) * 8 == GSP_CAMERA_POS_BITS && CameraPositions::entries == GSP_ROSTER_COUNT + 1);
 namespace P = eq::plyr;
-static_assert(GSP_PROCESS_HEADER_BITS == P::OBJ_XPOS && P::OBJ_XPOS + GSP_FIGHTER_MOTION_BITS == P::CLOSEST_DIST);
+static_assert(GSP_PROCESS_HEADER_BITS == P::OBJ_XPOS && P::OBJ_XPOS + GSP_FIGHTER_MOTION_BITS == P::CODE_ADDR);
 static_assert(P::OBJ_XPOS + offsetof(FighterMotion, priority) * 8 == P::OBJ_PRIORITY);
 static_assert(P::OBJ_XPOS + offsetof(FighterMotion, body) * 8 == P::OBJ_BOXXOFF);
 static_assert(P::OBJ_XPOS + offsetof(FighterMotion, contact) * 8 == P::OBJ_COLLX1);
@@ -83,6 +83,12 @@ static_assert(P::OBJ_XPOS + offsetof(FighterMotion, target_offset) * 8 == P::TGT
 static_assert(P::OBJ_XPOS + offsetof(FighterMotion, velocity) * 8 == P::OBJ_XVEL);
 static_assert(P::OBJ_XPOS + offsetof(FighterMotion, gravity) * 8 == P::OBJ_GRAVITY);
 static_assert(P::OBJ_XPOS + offsetof(FighterMotion, friction) * 8 == P::OBJ_FRICTION);
+constexpr auto links_offset = P::OBJ_XPOS + offsetof(FighterMotion, links) * 8;
+static_assert(links_offset + offsetof(game::FighterLinks, nearest) * 8 == P::CLOSEST_DIST);
+static_assert(links_offset + offsetof(game::FighterLinks, offset) * 8 == P::ATTACH_XOFF);
+static_assert(links_offset + offsetof(game::FighterLinks, partner) * 8 == P::ATTACH_PROC);
+static_assert(links_offset + offsetof(game::FighterLinks, image_offset) * 8 == P::ATTACHIMG_XOFF);
+static_assert(P::ATTACHIMG_XOFF + 3 * 16 == P::CODE_ADDR);
 static_assert(PaletteState::banks == eq::sys::NUMPAL && PaletteState::capacity == eq::sys::NUMPALT);
 static_assert(offsetof(game::PendingPalette, source) * 8 == eq::sys::PALSRC &&
               offsetof(game::PendingPalette, destination) * 8 == eq::sys::PALDEST);
@@ -686,7 +692,7 @@ void Machine::restore_fighter_motion()
     const auto special = cpu.process_ram_base + GSP_PROCESS_NORMAL_BITS;
     for (size_t index = 0; index < fighter_motions.size(); ++index) {
         const auto offset = special - kRamBase + index * GSP_PROCESS_SPECIAL_STRIDE + GSP_PROCESS_HEADER_BITS;
-        std::memcpy(&fighter_motions[index], ram.data() + offset / 8, sizeof(FighterMotion));
+        std::memcpy(&fighter_motions[index], ram.data() + offset / 8, FighterMotion::image_bytes);
     }
     std::memcpy(&camera_positions, ram.data() + (cpu.camera_ram_base - kRamBase) / 8, sizeof camera_positions);
 }

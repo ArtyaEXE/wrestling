@@ -1,4 +1,5 @@
 // LIFEBAR.ASM chooses which wrestler each health meter follows as teammates and opponents change.
+#include "game/fighter_motion.h"
 #include "game/lifebar.h"
 #include "xlat/eq.h"
 
@@ -40,7 +41,7 @@ int check_opponent(gsp_t *c)
     auto &r = c->r;
     native::hit(normal);
     r[A6] = wrestler(c, r[A10]);
-    r[A1] = rd_word(c, r[A6] + P::CLOSEST_NUM);
+    r[A1] = fighter_target(c, r[A6], TargetField::slot);
     if (!gsp_sub(c, r[A1], r[A11], 0)) return next_check(c, watch.normal_tick);
     if (!dead(c, r[A11])) {
         r[A0] = gsp_ld(c, watch.clock, 1);
@@ -52,14 +53,14 @@ int check_opponent(gsp_t *c)
         }
     }
     native::hit(changed);
-    r[A7] = wrestler(c, rd_word(c, r[A6] + P::CLOSEST_NUM));
+    r[A7] = wrestler(c, fighter_target(c, r[A6], TargetField::slot));
     r[A0] = rd_word(c, r[A7] + P::PLYR_SIDE);
     r[A1] = rd_word(c, r[A7] + P::PLYRNUM);
     set_result_flags(c, r[A1]);
     if (!call_cpp<rewire_meter>(c)) return 1;
     r[A14] = gsp_ld(c, watch.clock, 1);
     gsp_st(c, watch.last_change, 1, r[A14]);
-    r[A11] = rd_word(c, r[A6] + P::CLOSEST_NUM);
+    r[A11] = fighter_target(c, r[A6], TargetField::slot);
     return next_check(c, watch.normal_tick);
 }
 
@@ -124,7 +125,7 @@ int start_watch(gsp_t *c)
         set_result_flags(c, r[A2]);
         if (!r[A2]) continue;
         r[A10] = rd_word(c, r[A2] + P::PLYRNUM);
-        r[A11] = rd_word(c, r[A2] + P::CLOSEST_NUM);
+        r[A11] = fighter_target(c, r[A2], TargetField::slot);
         return check_opponent(c);
     }
     native::hit(empty);

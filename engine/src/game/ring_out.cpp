@@ -6,6 +6,7 @@
 // sleeping drone counts as in by how long it has slept): a point of health every eighth tick - and dying of it, with no
 // teammate alive, is a disqualification (CREATE_DISQUAL, the round announced). A dead wrestler counts up from 1.
 //
+#include "game/fighter_motion.h"
 #include "game/lifebar.h"
 #include "game/mproc.h"
 #include <string>
@@ -125,7 +126,7 @@ bool update_ring_out(gsp_t *c, uint32_t fighter)
         return true;
     }
     // all opponents down (the closest is a dead one only then): nothing
-    const auto closest = wrestler_at_slot(c, A.process_ptrs + 32 * rd_word(c, fighter + P::CLOSEST_NUM));
+    const auto closest = wrestler_at_slot(c, A.process_ptrs + 32 * fighter_target(c, fighter, TargetField::slot));
     if (rd_word(c, closest + P::PLYRMODE) == P::MODE_DEAD) return true;
     auto time = rd_word(c, fighter + P::RING_TIME);
     const auto outside = rd_word(c, fighter + P::INRING);

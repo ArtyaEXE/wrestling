@@ -2,6 +2,7 @@
 #include "game/charge_moves.h"
 #include "game/sound_effects.h"
 #include "game/switch_input.h"
+#include "game/fighter_motion.h"
 #include "xlat/eq.h"
 #include <array>
 
@@ -32,7 +33,7 @@ bool moving_away(const MoveInputCheck &check, uint32_t fighter)
     return away;
 }
 
-bool can_release(const MoveInputCheck &check, uint32_t fighter, Move id)
+bool can_release(gsp_t *c, const MoveInputCheck &check, uint32_t fighter, Move id)
 {
     const bool check_mode_first = id == neckbreaker || id == slashes;
     if (check_mode_first && check.animation_locked(fighter, A14)) return false;
@@ -42,7 +43,9 @@ bool can_release(const MoveInputCheck &check, uint32_t fighter, Move id)
         if (check.equal(mode, blocked)) return false;
     const bool flying_kick = id == bret_kick || id == doink_kick;
     if (flying_kick) {
-        const auto slot = check.read_word(fighter + P::CLOSEST_NUM, A0);
+        const auto slot = fighter_target(c, fighter, TargetField::slot);
+        check.publish(A0, slot);
+        check.flags(slot);
         const auto opponent = check.read_wrestler(roster + slot * 32);
         const auto state = check.read_word(opponent + P::PLYRMODE, A0);
         if (check.equal(state, P::MODE_ONGROUND) || check.equal(state, P::MODE_DEAD)) return false;
@@ -82,7 +85,7 @@ int charge_tick(gsp_t *c)
     }
     const auto held_ticks = static_cast<int32_t>(check.read_word(counter, A14));
     if (check.below(held_ticks, 100)) { native::hit(released); return reset_charge<Id>(c); }
-    if (!can_release(check, fighter, Id)) return reset_charge<Id>(c);
+    if (!can_release(c, check, fighter, Id)) return reset_charge<Id>(c);
 
     auto attack = move.attack;
     if (move.running) {

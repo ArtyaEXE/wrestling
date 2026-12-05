@@ -3,6 +3,7 @@
 // wrestler_hit picks the reaction from the attack mode's table. A reaction checks the victim's mode (a block turns
 // the hit into a flail), plays the wrestler's sounds (WRSNDX), sets his animation by wrestler (FACETBL), and his
 // fall or push velocities away from the attacker. Some reactions also change the strike's damage or movement.
+#include "game/fighter_motion.h"
 #include "game/ropes.h"
 #include "game/screen_shake.h"
 #include "game/mproc.h"
@@ -716,8 +717,8 @@ bool hit_run(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
 
 void attach_fighters(gsp_t *c, StrikeActors actors)
 {
-    wr_long(c, actors.victim + P::ATTACH_PROC, actors.attacker);
-    wr_long(c, actors.attacker + P::ATTACH_PROC, actors.victim);
+    set_grapple_partner(c, actors.victim, actors.attacker);
+    set_grapple_partner(c, actors.attacker, actors.victim);
 }
 
 // Held as the attacker's puppet: attached both ways, the slave animation, no getup time.
@@ -905,15 +906,15 @@ bool hit_stuff(gsp_t *c, StrikeActors actors, uint32_t *projectile_depth = nullp
         wr_word(c, w + P::OBJ_CONTROL, control);
     };
     repaint(victim);
-    const auto held = rd_long(c, victim + P::ATTACH_PROC);
+    const auto held = grapple_partner(c, victim);
     r[A1] = held;
     if (held) {
-        wr_long(c, victim + P::ATTACH_PROC, r[A0] = 0);
-        const auto link = rd_long(c, held + P::ATTACH_PROC);
+        set_grapple_partner(c, victim, r[A0] = 0);
+        const auto link = grapple_partner(c, held);
         r[A2] = link;
         if (!gsp_sub(c, victim, link, 0) && gsp_sub(c, attacker, held, 0)) {
             native::hit(p_let_go);
-            wr_long(c, held + P::ATTACH_PROC, 0);
+            set_grapple_partner(c, held, 0);
             wr_long(c, held + P::SHADTRAIL_PROC, 0);
             wr_long(c, held + P::ATTIMG_CUR_FRAME, 0);
             reset(held);
@@ -953,11 +954,11 @@ bool hit_stuff(gsp_t *c, StrikeActors actors, uint32_t *projectile_depth = nullp
         if (projectile_depth) *projectile_depth = r[A4];
     }
     wr_word(c, victim + P::RUN_TIME, 0);
-    const auto attach = rd_long(c, victim + P::ATTACH_PROC);
+    const auto attach = grapple_partner(c, victim);
     r[A0] = attach;
     if (!attach) {
         // (the original writes through the zero pointer: low RAM, kept as it is)
-        wr_long(c, victim + P::ATTACH_PROC, 0);
+        set_grapple_partner(c, victim, 0);
         wr_long(c, P::ATTACH_PROC, 0);
         wr_word(c, P::PLYRMODE, r[A14] = P::MODE_NORMAL);
     }

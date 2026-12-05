@@ -80,7 +80,7 @@ Targets targets(gsp_t *c)
         for (uint32_t i = 0; i < kSlots; ++i) {
             const uint32_t w = wrestler_at_slot(c, A.processes + i * 32);
             if (w && rd_word(c, w + P::PLYRMODE) != P::MODE_DEAD)
-                return {rd_word(c, w + P::PLYRNUM), rd_word(c, w + P::CLOSEST_NUM)};
+                return {rd_word(c, w + P::PLYRNUM), fighter_target(c, w, TargetField::slot)};
         }
         hit(p_empty);
         return {2, 3};
@@ -105,7 +105,7 @@ Targets targets(gsp_t *c)
     }
     switch (count) {
     case 0: hit(p_alone); return {number, number};
-    case 1: hit(p_one); return {number, rd_word(c, human + P::CLOSEST_NUM)};
+    case 1: hit(p_one); return {number, fighter_target(c, human, TargetField::slot)};
     case 2:
         hit(p_pair);
         store_mean(c, sum, 1);  // these coordinates come from the two processes
@@ -113,7 +113,7 @@ Targets targets(gsp_t *c)
     default:
         hit(p_group);
         // #3ops reads the numbered tables and counts the nearest opponent twice.
-        store_mean(c, position(c, rd_word(c, human + P::CLOSEST_NUM)) +
+        store_mean(c, position(c, fighter_target(c, human, TargetField::slot)) +
                       position(c, 2) + position(c, 3) + position(c, 4), 2);
     }
     return {number, kMean};

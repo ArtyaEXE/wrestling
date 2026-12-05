@@ -35,6 +35,16 @@ template<class Word> struct BoxBounds {
 using BoxShape = BoxOffsets<uint32_t>;
 using ContactBounds = BoxBounds<uint32_t>;
 
+enum class TargetField : unsigned { distance, x, y, z, slot };
+enum class GrappleOffset : unsigned { x, y, z, image_x, image_y, image_z };
+
+struct FighterLinks {
+    std::array<uint16_t, 5> nearest;
+    std::array<uint16_t, 3> offset;
+    uint32_t partner;
+    std::array<uint16_t, 3> image_offset;
+};
+
 // Motion and collision data in a special process slot. This prefix has the
 // same byte layout in FWM3, including the independently written 16-bit halves.
 struct FighterMotion {
@@ -47,6 +57,9 @@ struct FighterMotion {
     MotionVector velocity;
     SplitFixedPoint gravity;
     uint16_t friction;
+    FighterLinks links;
+    // The last image offset ends two bytes before this structure's alignment padding.
+    static constexpr size_t image_bytes = 0x330 / 8;
 };
 
 struct CameraPositions {
@@ -66,6 +79,15 @@ ContactBounds fighter_contact(gsp *cpu, uint32_t fighter);
 BoxShape fighter_attack_shape(gsp *cpu, uint32_t fighter);
 void store_fighter_contact(gsp *cpu, uint32_t fighter, ContactBounds bounds);
 void store_fighter_axis(gsp *cpu, uint32_t fighter, bool z_axis, uint32_t whole);
+uint32_t fighter_target(gsp *cpu, uint32_t fighter, TargetField field);
+uint16_t fighter_target_slot_bits(gsp *cpu, uint32_t fighter);
+void set_fighter_target(gsp *cpu, uint32_t fighter, uint32_t distance, FixedPosition separation, uint32_t slot);
+uint32_t grapple_partner(gsp *cpu, uint32_t fighter);
+uint32_t load_grapple_partner(gsp *cpu, uint32_t fighter);
+void set_grapple_partner(gsp *cpu, uint32_t fighter, uint32_t partner);
+uint32_t fighter_grapple_offset(gsp *cpu, uint32_t fighter, GrappleOffset offset);
+void set_fighter_grapple_offset(gsp *cpu, uint32_t fighter, GrappleOffset offset, uint32_t word);
+void set_grapple_xy(gsp *cpu, uint32_t fighter, bool image, uint32_t words);
 
 FixedPosition camera_position(gsp *cpu, FixedPosition table, uint32_t slot);
 void store_camera_position(gsp *cpu, FixedPosition table, uint32_t slot, FixedPosition position);

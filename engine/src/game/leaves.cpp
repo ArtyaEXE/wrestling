@@ -5,6 +5,7 @@
 //
 // Each is registered at its entry for the original's callers and callable from C++; the registers and flags they
 // leave are the original's (callers test the carry of is_a14_behind and ck_ignore, the Z of the switch readers).
+#include "game/fighter_motion.h"
 #include <string>
 #include <tuple>
 
@@ -134,7 +135,8 @@ void set_wrestler_at_slot(gsp_t *c, uint32_t address, uint32_t wrestler)
 // These two queries preserve the comparison flags expected by the move handlers.
 uint32_t opponent_process(gsp_t *c, uint32_t fighter)
 {
-    const auto index = load(c, fighter + P::CLOSEST_NUM);
+    const auto index = fighter_target(c, fighter, TargetField::slot);
+    set_result_flags(c, index);
     return read_process_ptr(c, index);
 }
 
@@ -204,7 +206,7 @@ bool choose_leap(gsp_t *c)
 bool pin_nearest(gsp_t *c)
 {
     const auto p = c->r[A13];
-    const auto slot = gsp_add(c, rd_word(c, p + P::CLOSEST_NUM) * 32, process_table, 0);
+    const auto slot = gsp_add(c, fighter_target(c, p, TargetField::slot) * 32, process_table, 0);
     const auto victim = c->r[A0] = wrestler_at_slot(c, slot);
     wr_long(c, p + P::WHOIHIT, victim);
     wr_long(c, victim + P::WHOPINNEDME, p);
@@ -546,20 +548,34 @@ namespace {
 
 // The attached one (b) put where the holder (h) holds him: h's position plus h's ATTACH_*OFF (x mirrored unless h
 // faces right). Leaves a0 = 1 with the flags of the last add (the callers test Z).
+uint32_t observed_grapple_partner(gsp_t *c, uint32_t fighter)
+{
+    const auto partner = load_grapple_partner(c, fighter);
+    set_result_flags(c, partner);
+    return partner;
+}
+
+uint32_t observed_grapple_offset(gsp_t *c, uint32_t fighter, GrappleOffset axis)
+{
+    const auto offset = fighter_grapple_offset(c, fighter, axis);
+    set_result_flags(c, offset);
+    return offset;
+}
+
 void hold_at(gsp_t *c, uint32_t h, uint32_t b)
 {
     uint32_t *r = c->r;
     gsp_st(c, b + P::OBJ_YVEL, 1, r[A0] = 0);
     c->z = 1;
-    auto follow = [&](uint32_t pos, uint32_t off) {
+    auto follow = [&](uint32_t pos, GrappleOffset axis) {
         r[A0] = load(c, h + pos, 1);
-        r[A1] = gsp_sll(c, load(c, h + off), 16);
+        r[A1] = gsp_sll(c, observed_grapple_offset(c, h, axis), 16);
         return gsp_add(c, r[A0], r[A1], 0);
     };
-    gsp_st(c, b + P::OBJ_ZPOS, 1, r[A0] = follow(P::OBJ_ZPOS, P::ATTACH_ZOFF));
-    gsp_st(c, b + P::OBJ_YPOS, 1, r[A0] = follow(P::OBJ_YPOS, P::ATTACH_YOFF));
+    gsp_st(c, b + P::OBJ_ZPOS, 1, r[A0] = follow(P::OBJ_ZPOS, GrappleOffset::z));
+    gsp_st(c, b + P::OBJ_YPOS, 1, r[A0] = follow(P::OBJ_YPOS, GrappleOffset::y));
     r[A0] = load(c, h + P::OBJ_XPOS, 1);
-    r[A1] = gsp_sll(c, load(c, h + P::ATTACH_XOFF), 16);
+    r[A1] = gsp_sll(c, observed_grapple_offset(c, h, GrappleOffset::x), 16);
     c->z = !(((r[A2] = load(c, h + P::FACING_DIR)) >> G::MOVE_RIGHT_BIT) & 1);
     if (c->z) {
         hit(p_att_left);
@@ -575,7 +591,7 @@ void hold_at(gsp_t *c, uint32_t h, uint32_t b)
 void follow_holder(gsp_t *c, uint32_t held)
 {
     uint32_t *r = c->r;
-    if ((r[A2] = load(c, held + P::ATTACH_PROC, 1)) == 0 || (r[A0] = load(c, r[A2] + P::ATTACH_PROC, 1)) == 0)
+    if ((r[A2] = observed_grapple_partner(c, held)) == 0 || (r[A0] = observed_grapple_partner(c, r[A2])) == 0)
         return;
     hit(p_att);
     hold_at(c, r[A2], held);
@@ -586,7 +602,7 @@ void follow_holder(gsp_t *c, uint32_t held)
 void update_held_wrestler(gsp_t *c, uint32_t holder)
 {
     uint32_t *r = c->r;
-    if ((r[A10] = load(c, holder + P::ATTACH_PROC, 1)) == 0 || (r[A0] = load(c, r[A10] + P::ATTACH_PROC, 1)) == 0)
+    if ((r[A10] = observed_grapple_partner(c, holder)) == 0 || (r[A0] = observed_grapple_partner(c, r[A10])) == 0)
         return;
     hit(p_master);
     r[A0] = load(c, r[A10] + P::OBJ_YPOS, 1);
@@ -594,7 +610,7 @@ void update_held_wrestler(gsp_t *c, uint32_t holder)
     gsp_sub(c, r[A0], r[A14], 0);
     if (!(!(c->n ^ c->v) && !c->z) && !(((r[A14] = load(c, r[A10] + P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1)) {
         r[A0] = load(c, r[A10] + P::OBJ_YPOS, 1);
-        r[A14] = gsp_sll(c, load(c, holder + P::ATTACH_YOFF), 16);
+        r[A14] = gsp_sll(c, observed_grapple_offset(c, holder, GrappleOffset::y), 16);
         r[A0] = gsp_sub(c, r[A0], r[A14], 0);
         r[A14] = load(c, holder + P::OBJ_YPOS, 1);
         gsp_sub(c, r[A0], r[A14], 0);

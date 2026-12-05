@@ -1,4 +1,5 @@
 // All eight *_grab_toss_air processes use the same three input edges.
+#include "game/fighter_motion.h"
 #include "game/grab_toss.h"
 #include "game/announcer_queue.h"
 #include "game/sound_effects.h"
@@ -91,7 +92,7 @@ int finish(gsp_t *c, const Toss &move, uint32_t fighter)
         airborne = check.equal(attack, eq::damage::AT_LEAPING);
         if (airborne) native::hit(leaping);
         else {
-            const auto distance = static_cast<int32_t>(rd_word(c, fighter + P::CLOSEST_DIST));
+            const auto distance = static_cast<int32_t>(fighter_target(c, fighter, TargetField::distance));
             if (check.beyond(distance, move.distance)) { native::hit(too_far); return listen(c, move); }
             native::hit(ground);
         }
@@ -108,7 +109,7 @@ int finish(gsp_t *c, const Toss &move, uint32_t fighter)
     if (!play_move_sound(c, move.wrestler, move.sound1) || !play_move_sound(c, move.wrestler, move.sound2)) return 1;
     if (move.style == Style::taker) {
         native::hit(detach);
-        wr_long(c, fighter + P::ATTACH_PROC, 0);
+        set_grapple_partner(c, fighter, 0);
         if (!check.equal(rd_word(c, process + P::PLYRMODE), P::MODE_DEAD))
             wr_word(c, process + P::PLYRMODE, P::MODE_NORMAL);
         check.flags(0);

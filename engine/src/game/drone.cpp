@@ -313,40 +313,62 @@ uint32_t my(gsp_t *c, uint32_t f) { return rd_word(c, c->r[A13] + f); }
 uint32_t his(gsp_t *c, uint32_t f) { return rd_word(c, c->r[A8] + f); }
 uint32_t absd(uint32_t a, uint32_t b) { return s32(a - b) < 0 ? b - a : a - b; }
 
-// drone_chrg's scripts: #yok aggressive; #bam / #dnk2 fire the charge; #run fires it when close.
-uint32_t cd_yok(gsp_t *c)
-{
-    drone_state(c, c->r[A13]).set(DroneWord::behavior, c->r[A0] = 1);
-    return resume.yoko_charge;
-}
-uint32_t cd_fire(gsp_t *c, uint32_t next_word)
-{
-    hit(p_cd_fire);
-    drone_state(c, c->r[A13]).set(DroneWord::charge_buttons, c->r[A0] = 0);
-    return next_word;
-}
-uint32_t cd_bam(gsp_t *c) { return cd_fire(c, resume.bam_charge); }
-uint32_t cd_doink(gsp_t *c) { return cd_fire(c, resume.doink_charge); }
-uint32_t cd_run(gsp_t *c)
+// What the code blocks of a drone script get instead of the scratch registers: the tick's state,
+// explicit. `back` is a script continuation the interpreter saved in A9; a block that the original
+// leaves in A1 asks for it with publish_back.
+struct DroneTick {
+    gsp_t *c;
+    uint32_t fighter, opponent;
+    uint32_t own_mode, opponent_mode;
+    uint32_t teammates, rank;
+    uint32_t skill16;
+    uint32_t buttons, stick;
+    uint32_t cursor;
+    uint32_t back;
+    bool publish_back;
+};
+using DroneHandler = std::optional<uint32_t> (*)(DroneTick &);
+
+// The bridge for the blocks that still work in the machine's registers: run() fills the context
+// from A13/A8/B3/B2/B6/B7/A10/A6/A7/A9, and the adapter publishes the cursor back.
+DroneTick tick_from_registers(gsp_t *c)
 {
     uint32_t *r = c->r;
-    r[A14] = his(c, P::OBJ_XPOSINT);
-    if (s32(r[A0] = absd(my(c, P::OBJ_XPOSINT), r[A14])) < 150) {
-        r[A14] = his(c, P::OBJ_ZPOSINT);
-        if (s32(r[A1] = absd(my(c, P::OBJ_ZPOSINT), r[A14])) < 40) {
+    return {c, r[A13], r[A8], r[B0 + 6], r[B0 + 7], r[B0 + 3], r[B0 + 2], r[A10], r[A6], r[A7], r[A9], r[A9], false};
+}
+
+// drone_chrg's scripts: #yok aggressive; #bam / #dnk2 fire the charge; #run fires it when close.
+std::optional<uint32_t> drone_yok(DroneTick &t)
+{
+    drone_state(t.c, t.fighter).set(DroneWord::behavior, 1);
+    return resume.yoko_charge;
+}
+std::optional<uint32_t> drone_fire(DroneTick &t, uint32_t next_word)
+{
+    hit(p_cd_fire);
+    drone_state(t.c, t.fighter).set(DroneWord::charge_buttons, 0);
+    return next_word;
+}
+std::optional<uint32_t> drone_bam(DroneTick &t) { return drone_fire(t, resume.bam_charge); }
+std::optional<uint32_t> drone_doink(DroneTick &t) { return drone_fire(t, resume.doink_charge); }
+std::optional<uint32_t> drone_run_charge(DroneTick &t)
+{
+    const auto their_x = rd_word(t.c, t.opponent + P::OBJ_XPOSINT);
+    if (absd(rd_word(t.c, t.fighter + P::OBJ_XPOSINT), their_x) < 150) {
+        const auto their_z = rd_word(t.c, t.opponent + P::OBJ_ZPOSINT);
+        if (absd(rd_word(t.c, t.fighter + P::OBJ_ZPOSINT), their_z) < 40) {
             hit(p_cd_run_fire);
-            drone_state(c, r[A13]).set(DroneWord::charge_buttons, r[A0] = 0);
+            drone_state(t.c, t.fighter).set(DroneWord::charge_buttons, 0);
         }
     }
     return resume.run_charge;
 }
 // drn_combo: switch to the wrestler's combo script.
-uint32_t cd_combo(gsp_t *c)
+std::optional<uint32_t> drone_combo(DroneTick &t)
 {
-    uint32_t *r = c->r;
-    const auto script = read_drone_character_script(c, DroneFighterScript::combo,
-                                                    fighter_word(c, r[A13], FighterWord::character));
-    r[A0] = script.source;
+    const auto script = read_drone_character_script(t.c, DroneFighterScript::combo,
+                                                    fighter_word(t.c, t.fighter, FighterWord::character));
+    t.publish_back = true;  // the original leaves the continuation in A1 here
     return script.script;
 }
 // drn_seek / drn_seekclose: to him (beside him, 32 off), a tick at a time - not in another mode, 1 in 64 gives up.
@@ -605,23 +627,36 @@ uint32_t cd_oppdead2(gsp_t *c)
 
 using DroneCode = uint32_t (*)(gsp_t *);
 
-// Keep EXGPC's calling convention at the original's entry points.
+// The reference's entry for the blocks that still work in registers: EXGPC's convention.
 template<DroneCode Action>
 int legacy_code_entry(gsp_t *c)
 {
     const auto back = c->r[A9];
     const auto next = Action(c);
     if (next) {
-        if constexpr (Action == cd_combo) c->r[A1] = back;
         c->r[A9] = next;
         c->pc = back;
     }
     return 1;
 }
 
+// The reference's entry for the converted blocks: registers in, the cursor out.
+template<DroneHandler Action>
+int tick_code_entry(gsp_t *c)
+{
+    auto t = tick_from_registers(c);
+    const auto next = Action(t);
+    if (!next) return 1;
+    if (t.publish_back) c->r[A1] = t.back;
+    c->r[A9] = *next;
+    c->pc = t.back;
+    return 1;
+}
+
 struct ScriptCode {
     uint32_t address;
-    DroneCode handler;
+    DroneHandler tick;   // a converted block
+    DroneCode handler;   // a block still in the machine's registers
     gsp_native_fn original;
     const char *name;
 };
@@ -630,12 +665,17 @@ std::array<ScriptCode, 22> script_code;
 bool execute_script_code(gsp_t *c, uint32_t address)
 {
     for (const auto &site : script_code) {
-        if (address == site.address) {
-            const auto next = site.handler(c);
-            if (c->stop || !next) return false;
-            c->r[A9] = next;
-            return true;
+        if (address != site.address) continue;
+        std::optional<uint32_t> next;
+        if (site.tick) {
+            auto t = tick_from_registers(c);
+            next = site.tick(t);
+        } else {
+            next = site.handler(c);
         }
+        if (c->stop || !next) return false;
+        c->r[A9] = *next;
+        return true;
     }
     c->r[A9] = kGspBack;
     return run_unbound_drone_action(c, address, DroneAction::code);
@@ -1184,29 +1224,28 @@ bool register_drone_ai(const SymbolLookup &sym, std::string &error)
     resume.approach_again = s("DRONE::__blk547.lp.resume");
     resume.approach_exit = s("DRONE::__blk547.x.resume");
     const ScriptCode bindings[] = {
-        {s("DRONE::__blk389.yok.code"), cd_yok, legacy_code_entry<cd_yok>, "#yok"},
-        {s("DRONE::__blk389.bam.code"), cd_bam, legacy_code_entry<cd_bam>, "#bam"},
-        {s("DRONE::__blk389.dnk2.code"), cd_doink, legacy_code_entry<cd_doink>, "#dnk2"},
-        {s("DRONE::__blk389.run.code"), cd_run, legacy_code_entry<cd_run>, "#run"},
-        {s("DRONE::drn_combo.code"), cd_combo, legacy_code_entry<cd_combo>, "drn_combo"},
-        {s("DRONE::drn_seek.code"), cd_seek, legacy_code_entry<cd_seek>, "drn_seek"},
-        {s("DRONE::drn_seekclose.code"), cd_seekclose, legacy_code_entry<cd_seekclose>, "drn_seekclose"},
-        {s("DRONE::drn_retreat.code"), cd_retreat, legacy_code_entry<cd_retreat>, "drn_retreat"},
-        {s("DRONE::__blk465.lp.code"), cd_retreat2, legacy_code_entry<cd_retreat2>, "drn_retreat 2"},
-        {s("DRONE::drn_run.code"), cd_drn_run, legacy_code_entry<cd_drn_run>, "drn_run"},
-        {s("DRONE::drn_oprun.code"), cd_oprun, legacy_code_entry<cd_oprun>, "drn_oprun"},
-        {s("DRONE::drn_roll.code"), cd_roll, legacy_code_entry<cd_roll>, "drn_roll"},
-        {s("DRONE::__blk496.lp.code"), cd_roll_strt, legacy_code_entry<cd_roll_strt>, "drn_roll 2"},
-        {s("DRONE::drn_climbtb.code"), cd_climbtb, legacy_code_entry<cd_climbtb>, "drn_climbtb"},
-        {s("DRONE::drn_ontb.code"), cd_ontb, legacy_code_entry<cd_ontb>, "drn_ontb"},
-        {s("DRONE::drn_inair.code"), cd_inair, legacy_code_entry<cd_inair>, "drn_inair"},
-        {s("DRONE::drn_opinair.code"), cd_opinair, legacy_code_entry<cd_opinair>, "drn_opinair"},
-        {s("DRONE::__blk524.lp.code"), cd_opinair2, legacy_code_entry<cd_opinair2>, "drn_opinair 2"},
-        {s("DRONE::drn_enterring.code"), cd_enterring, legacy_code_entry<cd_enterring>, "drn_enterring"},
-        {s("DRONE::drn_taunt.code"), cd_taunt, legacy_code_entry<cd_taunt>, "drn_taunt"},
-        {s("DRONE::drn_oppdead.code"), cd_oppdead, legacy_code_entry<cd_oppdead>, "drn_oppdead"},
-        {s("DRONE::__blk547.lp.code"), cd_oppdead2, legacy_code_entry<cd_oppdead2>, "drn_oppdead 2"},
-    };
+        {s("DRONE::__blk389.yok.code"), drone_yok, nullptr, tick_code_entry<drone_yok>, "#yok"},
+        {s("DRONE::__blk389.bam.code"), drone_bam, nullptr, tick_code_entry<drone_bam>, "#bam"},
+        {s("DRONE::__blk389.dnk2.code"), drone_doink, nullptr, tick_code_entry<drone_doink>, "#dnk2"},
+        {s("DRONE::__blk389.run.code"), drone_run_charge, nullptr, tick_code_entry<drone_run_charge>, "#run"},
+        {s("DRONE::drn_combo.code"), drone_combo, nullptr, tick_code_entry<drone_combo>, "drn_combo"},
+        {s("DRONE::drn_seek.code"), nullptr, cd_seek, legacy_code_entry<cd_seek>, "drn_seek"},
+        {s("DRONE::drn_seekclose.code"), nullptr, cd_seekclose, legacy_code_entry<cd_seekclose>, "drn_seekclose"},
+        {s("DRONE::drn_retreat.code"), nullptr, cd_retreat, legacy_code_entry<cd_retreat>, "drn_retreat"},
+        {s("DRONE::__blk465.lp.code"), nullptr, cd_retreat2, legacy_code_entry<cd_retreat2>, "drn_retreat 2"},
+        {s("DRONE::drn_run.code"), nullptr, cd_drn_run, legacy_code_entry<cd_drn_run>, "drn_run"},
+        {s("DRONE::drn_oprun.code"), nullptr, cd_oprun, legacy_code_entry<cd_oprun>, "drn_oprun"},
+        {s("DRONE::drn_roll.code"), nullptr, cd_roll, legacy_code_entry<cd_roll>, "drn_roll"},
+        {s("DRONE::__blk496.lp.code"), nullptr, cd_roll_strt, legacy_code_entry<cd_roll_strt>, "drn_roll 2"},
+        {s("DRONE::drn_climbtb.code"), nullptr, cd_climbtb, legacy_code_entry<cd_climbtb>, "drn_climbtb"},
+        {s("DRONE::drn_ontb.code"), nullptr, cd_ontb, legacy_code_entry<cd_ontb>, "drn_ontb"},
+        {s("DRONE::drn_inair.code"), nullptr, cd_inair, legacy_code_entry<cd_inair>, "drn_inair"},
+        {s("DRONE::drn_opinair.code"), nullptr, cd_opinair, legacy_code_entry<cd_opinair>, "drn_opinair"},
+        {s("DRONE::__blk524.lp.code"), nullptr, cd_opinair2, legacy_code_entry<cd_opinair2>, "drn_opinair 2"},
+        {s("DRONE::drn_enterring.code"), nullptr, cd_enterring, legacy_code_entry<cd_enterring>, "drn_enterring"},
+        {s("DRONE::drn_taunt.code"), nullptr, cd_taunt, legacy_code_entry<cd_taunt>, "drn_taunt"},
+        {s("DRONE::drn_oppdead.code"), nullptr, cd_oppdead, legacy_code_entry<cd_oppdead>, "drn_oppdead"},
+        {s("DRONE::__blk547.lp.code"), nullptr, cd_oppdead2, legacy_code_entry<cd_oppdead2>, "drn_oppdead 2"},    };
     static_assert(std::size(bindings) == std::tuple_size_v<decltype(script_code)>);
     std::copy(std::begin(bindings), std::end(bindings), script_code.begin());
     if (!error.empty()) return false;

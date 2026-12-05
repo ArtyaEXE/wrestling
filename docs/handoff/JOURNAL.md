@@ -2,6 +2,16 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="display-state-2026-12-06"></a>
+
+## 2026-12-06 — состояние дисплея стало игровым
+
+Ветка `drone-ai-entries`, база `03bfb81`. `game/display_state.{h,cpp}`: `prepare_display_window` (DMA-окно и `dma[15]`), `reset_display_output` (сброс вывода: окно `0..rows-3`, масштаб 1x, стирание или палитровая плоскость) и `submit_draw` (слова команды в DMA, хук `dma_draw` или снятие X1) переехали из `Machine`; методы `Machine` — тонкие переадресации для машинного кода. `display.cpp` зовёт игровые функции (через адаптер с `gsp_t` для сброса вывода). Ссылок на `machine.cpp` из слинкованных объектов: **42 → 39**; игровой остаток — `project_presentation_taunt_word` (`mproc.cpp`) и `symbol` (`display.cpp` + `core_machine`).
+
+Проверки: `check_ram_access` — 5 600 чтений, 11 200 записей, 3 заливки; `fastcheck --game --from 2400` — 41 из 41 (304 с); полный CTest — 214 из 214 (261 с).
+
+Дальше: `project_presentation_taunt_word` (нужен `legacy_presentation_words`), затем фронтенд.
+
 <a id="state-access-2026-12-06"></a>
 
 ## 2026-12-06 — доступ к типизированному состоянию стал игровым; `machine_of` инлайновый

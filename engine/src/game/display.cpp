@@ -1,5 +1,6 @@
 // DISPLAY.ASM: the DMA interrupt consumes one display command and returns to the interrupted code.
 #include "game/display.h"
+#include "game/display_state.h"
 #include "game/dirq.h"
 #include "game/objects.h"
 #include "machine/machine.h"
@@ -49,7 +50,7 @@ void consume_command(gsp_t *c, DrawQueue &queue)
     auto &m = *machine::machine_of(c);
     const auto &command = queue.frame_command(queue.next++);
     c->r[B0 + 14] = queue_top(c) - queue.next * DrawCommand::bits;
-    m.submit_draw(command);
+    submit_draw(m, command);
     c->r[B0 + 13] = queue.legacy_count();
     native::hit(native_command);
     if (queue.pending()) native::hit(next_entry);
@@ -484,7 +485,7 @@ bool draw_display_frame(gsp_t *c)
     if (board.direct_video) {
         native::hit(native_output);
         board.stop_display_commands();
-        board.prepare_display_window(static_cast<uint16_t>(page.y), static_cast<uint16_t>(page.y + 253));
+        prepare_display_window(board, static_cast<uint16_t>(page.y), static_cast<uint16_t>(page.y + 253));
     } else {
         wr_word(c, eq::sys::DMACTRL, 0);
         wr_word(c, eq::sys::DMACTRL, 0);
@@ -611,7 +612,7 @@ void initialize_game_display(gsp_t *c, DisplayPixels pixels)
     const auto status = gsp_get_st(c);
     c->st_rest &= ~GSP_ST_IE;
     c->io[0x11] = GSP_INT_DI | GSP_INT_X2;
-    machine::machine_of(c)->reset_display_output(pixels == DisplayPixels::clear);
+    reset_display_output(c, pixels == DisplayPixels::clear);
     discard_display_queue(c);
 
     wr_long(c, frame.which_screen, reset.idle_screen);

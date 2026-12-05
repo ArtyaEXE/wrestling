@@ -1,4 +1,5 @@
 #include "machine/machine.h"
+#include "game/display_state.h"
 #include "game/state_access.h"
 #include "xlat/eq.h"
 
@@ -613,13 +614,7 @@ void Machine::restore_draw_queue()
     }
 }
 
-void Machine::submit_draw(const DrawCommand &command)
-{
-    const auto words = command.words();
-    std::copy(words.begin(), words.end(), dma);
-    if (dma_draw) dma_draw(user, words.data());
-    else cpu.io[0x12] &= static_cast<uint16_t>(~GSP_INT_X1);
-}
+void Machine::submit_draw(const DrawCommand &command) { game::submit_draw(*this, command); }
 
 bool Machine::bind_palette_state(std::string &error)
 {
@@ -742,30 +737,10 @@ void Machine::stop_display_commands()
 
 void Machine::prepare_display_window(uint16_t top, uint16_t bottom)
 {
-    win_t = dma[12] = top;
-    win_b = dma[13] = bottom;
-    dma[15] = 32;
+    game::prepare_display_window(*this, top, bottom);
 }
 
-void Machine::reset_display_output(bool erase)
-{
-    stop_display_commands();
-    cmapsel = dma[8] = dma[14] = 0;
-    win_l = 0;
-    win_r = kBitmapW - 1;
-    constexpr int rows = eq::sys::SCRNE / (8 * kBitmapW);
-    static_assert(eq::sys::ERASECOL == 0);
-    prepare_display_window(0, rows - 3);
-    dma[15] = 0x30;
-    dma[10] = dma[11] = video::kScale1x;
-    if (!erase) return;
-    if (sysctrl & kPalEnb) screen.erase_rows(0, rows);
-    else {
-        // Diagnostic palette-plane writes preserve the color byte.
-        const auto end = fb.begin() + rows * kBitmapW;
-        for (auto pixel = fb.begin(); pixel != end; ++pixel) *pixel &= 0xff;
-    }
-}
+void Machine::reset_display_output(bool erase) { game::reset_display_output(*this, erase); }
 
 void Machine::show_display_page(uint16_t start, bool latch_scanline)
 {

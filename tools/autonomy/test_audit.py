@@ -336,22 +336,45 @@ def check_move_wake_graph():
     ] + [(owner, 'input', 'sleep', 'sleep', location) for location, owner, _ in sites]),
         revision='test', scope='test', binaries={'wwf_game': 'test'}, units=[dict(ast_ok=True)],
         gaps=[], runtime_evidence=False, sites=[], move_wake_facts=[
-            ('move-wake-request', owner, location, 0, storage, '') for location, owner, storage in sites
-        ] + [('move-wake-binding', first + 'bind', 'test.cpp:3:2', 0, 'first', 'wake1'),
-             ('move-wake-binding', other + 'bind', 'test.cpp:3:2', 0, 'other', 'wake2')])
+            ('move-wake-request', owner, location, 'MoveSequence', 0, storage, '') for location, owner, storage in sites
+        ] + [('move-wake-binding', first + 'bind', 'test.cpp:3:2', 'MoveSequence', 0, 'first', 'wake1'),
+             ('move-wake-binding', other + 'bind', 'test.cpp:3:2', 'MoveSequence', 0, 'other', 'wake2')])
     graph = call_graph(report)
     assert len(graph['move_wakes']) == 3 and graph['open_sites'] == [(shared, 'test.cpp:2:4', 'deferred-target')]
     assert (first + 'input', 'wake1', 'move-wake', 'test.cpp:5:4') in graph['edges']
     assert (first + 'input', 'wake2', 'move-wake', 'test.cpp:5:4') not in graph['edges']
-    assert (shared, 'targets:move-wake:0', 'wake-set', 'test.cpp:2:4') in graph['edges']
-    report['move_wake_facts'].append(('move-wake-binding', other + 'bind', 'test.cpp:3:2', 0, 'other', ''))
+    assert (shared, 'targets:move-wake:MoveSequence:0', 'wake-set', 'test.cpp:2:4') in graph['edges']
+    report['move_wake_facts'].append(('move-wake-binding', other + 'bind', 'test.cpp:3:2', 'MoveSequence', 0, 'other', ''))
     graph = call_graph(report)
     assert len(graph['move_wakes']) == 1
     assert (other + 'input', 'test.cpp:5:4', 'deferred-target') in graph['open_sites']
     assert (shared, 'test.cpp:2:4', 'deferred-target') in graph['open_sites']
-    report['move_wake_facts'][-2:] = [('move-wake-binding', other + 'bind', 'test.cpp:3:2', 0, 'first', 'wake2')]
+    report['move_wake_facts'][-2:] = [('move-wake-binding', other + 'bind', 'test.cpp:3:2',
+                                      'MoveSequence', 0, 'first', 'wake2')]
     graph = call_graph(report)
     assert (other + 'input', 'test.cpp:5:4', 'deferred-target') in graph['open_sites']
+
+
+def check_powerup_wake_graph():
+    family = 'PowerupCodes'
+    uses = [('repeat', 1, '0'), ('advance', 2, '0'), ('padding', 3, '0'), ('start', 0, '')]
+    callbacks = [('a0', 0, '0'), ('a1', 1, '0'), ('a2', 2, '0'), ('b0', 0, '1'), ('b1', 1, '1')]
+    location = 'test.cpp:1:3'
+    report = dict(call_graph_sources=(
+        [(target, target, location) for target, _, _ in callbacks],
+        [(owner, owner, 'sleep', 'sleep', location) for owner, _, _ in uses]),
+        revision='test', scope='test', binaries={'wwf_game': 'test'}, units=[dict(ast_ok=True)],
+        gaps=[], runtime_evidence=False, sites=[], move_wake_facts=[
+            ('move-wake-request', owner, location, family, index, code, '') for owner, index, code in uses
+        ] + [('move-wake-binding', 'bind_code', location, family, index, code, target)
+             for target, index, code in callbacks])
+    graph = call_graph(report)
+    assert ('repeat', 'a1', 'move-wake', location) in graph['edges']
+    assert ('advance', 'a2', 'move-wake', location) in graph['edges']
+    assert ('repeat', 'b1', 'move-wake', location) not in graph['edges']
+    assert ('padding', location, 'deferred-target') in graph['open_sites']
+    shared = next(wake for wake in graph['move_wakes'] if wake['owner'] == 'start')
+    assert shared['status'] == 'candidates' and shared['targets'] == [('a0', location), ('b0', location)]
 
 
 def check_return_paths():
@@ -483,6 +506,7 @@ def tests(build, env, report):
     check_registration_paths()
     check_call_graph()
     check_move_wake_graph()
+    check_powerup_wake_graph()
     check_return_paths()
     check_storage_paths()
     check_table_routes()

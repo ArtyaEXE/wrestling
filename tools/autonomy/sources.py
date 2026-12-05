@@ -64,9 +64,12 @@ def semantic_parser(build, env, executable='autonomy-ast.exe'):
     source = ROOT/'tools/autonomy/ast.cpp'
     compiler = llvm/'bin/clang++.exe'
     library = llvm/'lib/libclang.lib'
-    dependencies = (source, compiler, library, llvm/'include/clang-c/Index.h')
+    dependencies = (source, Path(__file__), compiler, library, llvm/'include/clang-c/Index.h')
     if not helper.exists() or any(path.stat().st_mtime_ns > helper.stat().st_mtime_ns for path in dependencies):
-        run([compiler, '-std=c++17', source, '-I'+str(llvm/'include'), library, '-o', helper], env=env)
+        # The scanner walks nested Clang cursors on the main thread. The default
+        # Windows linker reserve is too small for the native registration unit.
+        run([compiler, '-std=c++17', source, '-I'+str(llvm/'include'), library,
+             '-Xlinker', '/STACK:8388608', '-o', helper], env=env)
     def parse(row):
         compiler, *options = split_windows(row['command'])
         cmd = [helper, ROOT, llvm/'bin/clang-cl.exe', *[o for o in options if not o.startswith(('/Fo','/Fd'))]]
@@ -130,8 +133,8 @@ def analyze(build, env, report, collect_graph=False):
                     continue
                 if kind in ('move-wake-request', 'move-wake-binding'):
                     if collect_graph and key:
-                        index, storage = detail.split('|', 1)
-                        move_wake_facts.add((kind, key, f'{path}:{ln}:{col}', int(index), storage, target))
+                        sequence, index, storage = detail.split('|', 2)
+                        move_wake_facts.add((kind, key, f'{path}:{ln}:{col}', sequence, int(index), storage, target))
                     continue
                 if kind=='include':
                     if path.startswith('build/'): generated.add(path)

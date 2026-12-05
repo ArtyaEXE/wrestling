@@ -25,32 +25,40 @@ EVIDENCE = {
 
 
 def bind_move_wakes(report, open_sites, node, link):
-    """Match the typed MoveSequence array index within each ThreeEdgeInput instance."""
-    def instance(usr):
+    """Match wake registrations by sequence, object or code, and step."""
+    records = {'MoveSequence': 'ThreeEdgeInput', 'CircleSequence': 'CircleInput'}
+
+    def instance(family, usr, storage):
+        if family == 'PowerupCodes':
+            return storage
         scope = usr.rpartition('@F@')[0]
-        return scope if '@S@ThreeEdgeInput>' in scope else ''
+        return scope if f'@S@{records[family]}>' in scope else ''
 
     bindings = defaultdict(set)
     requests = defaultdict(set)
-    for kind, owner, location, index, storage, target in report.get('move_wake_facts', ()):
-        if kind == 'move-wake-binding' and instance(owner) and storage:
-            bindings[instance(owner), index].add((storage, target, location))
+    for kind, owner, location, family, index, storage, target in report.get('move_wake_facts', ()):
+        if kind == 'move-wake-binding':
+            scope = instance(family, owner, storage)
+            if scope and storage:
+                bindings[family, scope, index].add((storage, target, location))
         elif kind == 'move-wake-request':
-            requests[owner, location].add((index, storage))
+            requests[owner, location].add((family, index, storage))
     _, calls = report['call_graph_sources']
-    instances = {instance(target) for _, _, target, name, _ in calls if name == 'bind'} - {''}
+    instances = {family: {instance(family, target, '') for _, _, target, name, _ in calls if name == 'bind'} - {''}
+                 for family in records}
+    instances['PowerupCodes'] = {scope for family, scope, _ in bindings if family == 'PowerupCodes'}
     complete_index = all(unit['ast_ok'] for unit in report['units'])
     matched = []
     for (owner, location), slots in sorted(requests.items()):
         open_site = (owner, location, 'deferred-target')
         if open_site not in open_sites or len(slots) != 1:
             continue
-        (index, storage), = slots
-        concrete = instance(owner)
-        scopes = {concrete} if concrete else instances
+        (family, index, storage), = slots
+        concrete = instance(family, owner, storage)
+        scopes = {concrete} if concrete else instances[family]
         if not scopes or bool(concrete) != bool(storage) or (not concrete and not complete_index):
             continue
-        candidates = [bindings[scope, index] for scope in sorted(scopes)]
+        candidates = [bindings[family, scope, index] for scope in sorted(scopes)]
         if any(len(rows) != 1 or not next(iter(rows))[1] for rows in candidates):
             continue
         targets = sorted({(target, loc) for rows in candidates for bound, target, loc in rows
@@ -63,12 +71,12 @@ def bind_move_wakes(report, open_sites, node, link):
         else:
             # Each shared method refers to its receiver. The caller may choose
             # which move object to use, so these registrations are candidates.
-            hub = f'targets:move-wake:{index}'
-            node(hub, f'MoveSequence::wakes[{index}]')
+            hub = f'targets:move-wake:{family}:{index}'
+            node(hub, f'{family}::wakes[{index}]')
             link(owner, hub, 'wake-set', location)
             for target, registration in targets:
                 link(hub, target, 'candidate', registration)
-        matched.append(dict(owner=owner, location=location, index=index, targets=targets,
+        matched.append(dict(owner=owner, location=location, family=family, index=index, storage=storage, targets=targets,
                             status='matched-registration' if concrete else 'candidates'))
     return matched
 
@@ -374,13 +382,16 @@ def main():
         kinds = defaultdict(int)
         for _, _, kind, _ in graph['edges']:
             kinds[kind] += 1
-        wakes = graph.get('move_wakes', ())
-        shared = sum(wake['status'] == 'candidates' for wake in wakes)
         lines = [f'Сборка {graph["revision"][:8]} · {graph["linked_units"]} единиц трансляции',
                  f'Узлов: {len(graph["nodes"])} · связей: {len(graph["edges"])}.',
                  f'Прямых вызовов: {kinds["call"]} · проверенных связей ожидания и возврата: {kinds["wake"]+kinds["resume"]}.',
-                 f'MoveSequence: {len(wakes) - shared} сопоставлений по регистрации, {shared} общих мест с кандидатами.',
                  f'Мест с неуточнённой связью: {len(graph["open_sites"])}.']
+        wakes = defaultdict(lambda: defaultdict(int))
+        for wake in graph.get('move_wakes', ()):
+            wakes[wake.get('family', 'MoveSequence')][wake['status']] += 1
+        for family, counts in sorted(wakes.items()):
+            lines.append(f'{family}: {counts["matched-registration"]} сопоставлений по регистрации, '
+                         f'{counts["candidates"]} общих мест с кандидатами.')
         lines.extend(graph['review_errors'])
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)

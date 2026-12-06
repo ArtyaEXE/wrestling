@@ -75,11 +75,11 @@ int visible_tick(gsp_t *c)
     { Frame call(c); set_x(c,W::ONSCR_X << 16); }
     r[A7] = fighter_word(c, r[A10], FighterWord::getup_time);
     gsp_sub(c,r[A7],r[A11],0);
-    if (!(c->n ^ c->v) && !c->z) { native::hit(scale); r[A11] = r[A7]; }
+    if (static_cast<int32_t>(r[A7]) > static_cast<int32_t>(r[A11])) { native::hit(scale); r[A11] = r[A7]; }
     scale_time(c);
     r[A0] = rd_word(c,r[A13]+W::DISPLAY_VAL);
     gsp_sub(c,r[A7],r[A0],0);
-    if (!(c->n ^ c->v) && !c->z) {
+    if (static_cast<int32_t>(r[A7]) > static_cast<int32_t>(r[A0])) {
         native::hit(rescale);
         r[A11] = r[A7];
         scale_time(c);
@@ -89,7 +89,7 @@ int visible_tick(gsp_t *c)
         r[A0] = fighter_word(c, r[A10], FighterWord::getup_time);
         r[A5] = gsp_sub(c,r[A5],r[A0],0);
         gsp_sub(c,r[A5],175,0);
-        if ((c->n ^ c->v) || c->z) {
+        if (static_cast<int32_t>(r[A5]) <= 175) {
             native::hit(hint);
             for (int reg : {A2,A7,A9}) push_word(c,r[reg]);
             r[A9] = 2;
@@ -152,7 +152,7 @@ int hidden_tick(gsp_t *c)
             if (gsp_sub(c,r[A14],P::MODE_DEAD,0)) {
                 const auto health = read_player_health(c, fighter_word(c, r[A10], FighterWord::roster_slot));
                 gsp_sub(c, health, 20, 0);
-                const bool low_life = (c->n ^ c->v) || c->z;
+                const bool low_life = static_cast<int32_t>(health) <= 20;
                 r[A14] = fighter_word(c, r[A10], FighterWord::getup_time);
                 if (low_life && !gsp_sub(c,r[A14],eq::game::FLUNG_TIME,0)) {
                     native::hit(fling);
@@ -197,7 +197,7 @@ bool eligible(gsp_t *c)
     if (!r[A14]) return false;
     r[A1] = rd_word(c,meter.opponents);
     gsp_sub(c,r[A1],2,0);
-    return (c->n ^ c->v) != 0;
+    return static_cast<int32_t>(r[A1]) < 2;
 }
 
 bool make_part(gsp_t *c, uint32_t image, unsigned y, unsigned z)

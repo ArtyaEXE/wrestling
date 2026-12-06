@@ -241,7 +241,7 @@ void animation_offset(gsp_t *c)
 {
     auto offset = rd_long(c, c->r[A1] + eq::sys::IANIOFF);
     gsp_sub(c, offset, eq::sys::IROM, 0); // Without a flip, N and V survive the shift.
-    if (!(c->n ^ c->v)) {
+    if (static_cast<int32_t>(offset) >= static_cast<int32_t>(eq::sys::IROM)) {
         native::hit(bad_offset);
         offset = 0;
     }
@@ -252,8 +252,9 @@ void animation_offset(gsp_t *c)
         c->r[A14] = (c->r[A2] - 1) << 16;
         c->r[A6] = gsp_add(c, 0u - c->r[A6], c->r[A14], 0);
     }
-    c->z = !(c->r[A4] & D::M_FLIPV);
-    if (!c->z) {
+    const bool mirror_y = (c->r[A4] & D::M_FLIPV) != 0;
+    c->z = !mirror_y;
+    if (mirror_y) {
         native::hit(mirrored_y);
         c->r[A14] = ((c->r[A2] >> 16) - 1) << 16;
         c->r[A7] = gsp_add(c, 0u - c->r[A7], c->r[A14], 0);
@@ -480,7 +481,7 @@ bool scroll_score_objects(gsp_t *c)
     for (auto slot = next_score_sprite(c, c->r[A8]); slot; slot = next_score_sprite(c, slot)) {
         c->r[A2] = rd_word(c, slot + D::OPAL);
         gsp_sub(c, ruby, c->r[A2], 0);
-        if (c->z) {
+        if (ruby == c->r[A2]) {
             native::hit(fixed);
             continue;
         }
@@ -526,7 +527,7 @@ bool set_sprite_image(gsp_t *c)
 {
     const auto object = c->r[A8], image = c->r[A0];
     gsp_sub(c, image, eq::sys::ROM, 0);
-    if (c->c) {
+    if (image < eq::sys::ROM) {
         native::hit(invalid);
         return report_error(c, pool.error, 2, 2);
     }

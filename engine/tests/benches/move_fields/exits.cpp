@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "game/lifebar.h"
 #include "game/move_dispatch.h"
 #include "native/native.h"
 #include "xlat/eq.h"
@@ -254,6 +255,160 @@ int check_leaf_answers(machine::Machine &a, machine::Machine &b)
     std::printf("%u leaf answers matched the carry and Z the translated routines leave\n", cases);
     return 0;
 }
+
+int check_final_answers(machine::Machine &a, machine::Machine &b)
+{
+    std::string error;
+    unsigned cases = 0;
+    // The eight local block handlers answer in the carry: the control word picks the normal exit (cleared)
+    // or the shared SETC rule (set). One contract, eight fighters, both answers.
+    for (const uint32_t handler : {0xFF9FCB40u, 0xFFA12B00u, 0xFFA29D20u, 0xFFA41720u, 0xFFA56300u,
+                                   0xFFA6E9D0u, 0xFFA85B00u, 0xFFA9C020u})
+        for (bool alternative : {false, true}) {
+            bool carry[2] = {};
+            for (auto *m : {&a, &b}) {
+                if (!prepare(*m, m == &b, error)) return 2;
+                wr_word(&m->cpu, 0x0110D5D0u, alternative);
+                const bool ok = m == &a ? call(&m->cpu, handler) : execute(&m->cpu, handler, true);
+                if (!ok) {
+                    std::fprintf(stderr, "local handler %08X alternative %d: no return (fault %s)\n",
+                                 handler, alternative, m->cpu.fault);
+                    return 2;
+                }
+                carry[m == &b] = m->cpu.c != 0;
+            }
+            if (carry[0] != alternative || carry[1] != alternative) {
+                std::fprintf(stderr, "local handler %08X alternative %d: carry %d/%d\n", handler, alternative,
+                             carry[0], carry[1]);
+                return 1;
+            }
+            if (!machine_comparison::same(a, b)) {
+                std::fprintf(stderr, "local handler %08X alternative %d\n", handler, alternative);
+                return 1;
+            }
+            ++cases;
+        }
+    // is_8_on_1: the belt and the last ladder slot select both answers of the ladder comparison.
+    {
+        const auto belt = a.symbol("belt_type"), current = a.symbol("CURRENT_LADDER");
+        const auto last = a.symbol("LADDER") + (eq::progress_asm::FINAL_BATTLE - 1) * 32;
+        for (bool belt_on : {false, true}) for (bool equal : {false, true}) {
+            bool answer = false;
+            for (auto *m : {&a, &b}) {
+                if (!prepare(*m, m == &b, error)) return 2;
+                wr_word(&m->cpu, belt, belt_on ? 1 : 0);
+                wr_long(&m->cpu, current, equal ? last : last + 32);
+                if (m == &a) {
+                    if (!call(&m->cpu, m->symbol("is_8_on_1"))) return 2;
+                } else if (!check_move_eight_on_one(&m->cpu, answer)) {
+                    return 2;
+                }
+            }
+            const bool expected = belt_on && equal;
+            if (answer != expected || bool(a.cpu.c) != expected) {
+                std::fprintf(stderr, "is_8_on_1 belt %d equal %d: answer %d, translated carry %d\n",
+                             belt_on, equal, answer, a.cpu.c);
+                return 1;
+            }
+            if (!machine_comparison::same(a, b)) {
+                std::fprintf(stderr, "is_8_on_1 belt %d equal %d\n", belt_on, equal);
+                return 1;
+            }
+            ++cases;
+        }
+    }
+    // CHECK_COMBO_GO: the meter against 16 (or 0 with instant combos) covers below, at and above the threshold.
+    for (unsigned meter : {15u, 16u, 17u}) for (bool instant_on : {false, true}) {
+        bool answer = false;
+        for (auto *m : {&a, &b}) {
+            if (!prepare(*m, m == &b, error)) return 2;
+            auto &c = m->cpu;
+            const auto fighter = c.r[A13];
+            wr_word(&c, fighter + P::PLYRNUM, 0);
+            wr_word(&c, m->symbol("life_data") + eq::lifebar_asm::PLT_COMBO_SIZE, meter);
+            wr_word(&c, m->symbol("instant_combos_on"), instant_on ? 1 : 0);
+            wr_word(&c, m->symbol("royal_rumble"), 0);
+            c.r[A8] = fighter;
+            if (m == &a) {
+                if (!call(&c, m->symbol("CHECK_COMBO_GO"))) return 2;
+            } else {
+                answer = check_combo_meter(&c);
+            }
+        }
+        const bool expected = meter >= (instant_on ? 0u : 16u);
+        if (answer != expected || bool(!(a.cpu.n ^ a.cpu.v)) != expected) {
+            std::fprintf(stderr, "CHECK_COMBO_GO meter %u instant %d: answer %d, translated carry %d\n",
+                         meter, instant_on, answer, a.cpu.c);
+            return 1;
+        }
+        if (!machine_comparison::same(a, b)) {
+            std::fprintf(stderr, "CHECK_COMBO_GO meter %u instant %d\n", meter, instant_on);
+            return 1;
+        }
+        ++cases;
+    }
+    // RNDPER: one draw at the caller's stack depth. The first run reads the roll, then the threshold is set
+    // one below, at and one above it: the at-the-threshold case is a failure (cc2 tests the borrow or zero).
+    {
+        const auto rand_addr = a.symbol("RAND");
+        if (!prepare(a, false, error)) return 2;
+        wr_long(&a.cpu, rand_addr, 0x12345678u);
+        a.cpu.r[A0] = 500;
+        if (!call(&a.cpu, a.symbol("RNDPER"))) return 2;
+        const auto roll = a.cpu.r[A0];
+        for (int delta : {-1, 0, 1}) {
+            bool success = false;
+            for (auto *m : {&a, &b}) {
+                if (!prepare(*m, m == &b, error)) return 2;
+                wr_long(&m->cpu, rand_addr, 0x12345678u);
+                m->cpu.r[A0] = static_cast<uint32_t>(static_cast<int64_t>(roll) + delta);
+                if (m == &a) {
+                    if (!call(&m->cpu, m->symbol("RNDPER"))) return 2;
+                } else if (!roll_move_chance(&m->cpu, success)) {
+                    return 2;
+                }
+            }
+            const bool expected = delta > 0;
+            if (success != expected || (!a.cpu.c && !a.cpu.z) != expected) {
+                std::fprintf(stderr, "RNDPER roll %u delta %d: success %d, translated flags C %d Z %d\n",
+                             roll, delta, success, a.cpu.c, a.cpu.z);
+                return 1;
+            }
+            if (!machine_comparison::same(a, b)) {
+                std::fprintf(stderr, "RNDPER roll %u delta %d\n", roll, delta);
+                return 1;
+            }
+            ++cases;
+        }
+    }
+    // get_health: the Z the callers test is "the health left in a0 is not zero".
+    for (unsigned health : {0u, 100u}) {
+        bool answer = false;
+        for (auto *m : {&a, &b}) {
+            if (!prepare(*m, m == &b, error)) return 2;
+            auto &c = m->cpu;
+            c.r[A1] = 0;
+            wr_word(&c, m->symbol("life_data") + eq::lifebar_asm::PLT_LIFE, health);
+            if (m == &a) {
+                if (!call(&c, m->symbol("get_health"))) return 2;
+            } else {
+                answer = get_health(&c);
+            }
+        }
+        const bool expected = health != 0;
+        if (answer != expected || bool(!a.cpu.z) != expected) {
+            std::fprintf(stderr, "get_health %u: answer %d, translated Z %d\n", health, answer, a.cpu.z);
+            return 1;
+        }
+        if (!machine_comparison::same(a, b)) {
+            std::fprintf(stderr, "get_health %u\n", health);
+            return 1;
+        }
+        ++cases;
+    }
+    std::printf("%u final answers matched their translated branch and flags\n", cases);
+    return 0;
+}
 }  // namespace
 
 int main(int argc, char **argv)
@@ -262,6 +417,7 @@ int main(int argc, char **argv)
     std::string error;
     if (argc < 2 || !a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
     if (const auto code = check_leaf_answers(a, b)) return code;
+    if (const auto code = check_final_answers(a, b)) return code;
     for (int i = 1; i < argc; ++i) {
         char *separator = nullptr;
         const auto entry = std::strtoul(argv[i], &separator, 16);

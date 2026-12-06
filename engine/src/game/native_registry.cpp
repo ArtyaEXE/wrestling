@@ -69,7 +69,8 @@ uint32_t read_player_health(gsp_t *c, uint32_t player)
     return value;
 }
 
-void get_health(gsp_t *c) { read_player_health(c, c->r[A1]); }
+// The health value stays in a0 with its flags; the answer is whether it is not zero, the Z the callers test.
+bool get_health(gsp_t *c) { return read_player_health(c, c->r[A1]) != 0; }
 
 bool check_legacy_combo_meter(gsp_t *c, uint32_t fighter)
 {
@@ -85,7 +86,9 @@ bool check_legacy_combo_meter(gsp_t *c, uint32_t fighter)
     return !(c->n ^ c->v);
 }
 
-void check_combo_meter(gsp_t *c) { check_legacy_combo_meter(c, c->r[A8]); }
+// The answer is the signed GE of the meter against the threshold (the callers test it the other way round for
+// "below the threshold").
+bool check_combo_meter(gsp_t *c) { return check_legacy_combo_meter(c, c->r[A8]); }
 
 namespace {
 void publish_ladder_comparison(gsp_t *c, LadderPosition &position)

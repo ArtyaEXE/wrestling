@@ -1,5 +1,6 @@
 // The game's native entries: the table the game modules register into and the machine's dispatch asks.
 #include "game/native_entries.h"
+#include "game/execution.h"
 
 #include <cstring>
 #include <unordered_set>
@@ -25,6 +26,9 @@ int register_native(uint32_t address, int32_t max_insns, gsp_native_fn fn, const
     entries[i] = gsp_native{address, max_insns, fn, name, 0, 0};
     entry_count++;
     visible_count = entry_count;
+    // The standalone player has no generated code to fall back to: every game entry is entered
+    // directly there (a timed hook was only ever reached from the generated code it replaced).
+    if (!translated_modules()) direct_entries.insert(address);
     return 1;
 }
 

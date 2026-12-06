@@ -25,6 +25,7 @@ void draw_screen_scale(gsp_t *c, uint32_t address, unsigned target_row);
 bool is_dcs_logo_overlay(uint32_t address);
 void draw_dcs_logo(gsp_t *c, uint32_t address, DisplayPage page);
 bool draw_display_frame(gsp_t *c);
+bool enqueue_sprite(gsp_t *c, uint32_t trap_return);
 bool queue_display_list(gsp_t *c, bool background);
 uint32_t append_display_command(gsp_t *c, const DrawCommand &command);
 uint32_t display_queue_count(gsp_t *c);

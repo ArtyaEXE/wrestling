@@ -2,6 +2,14 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="route-coverage-2026-12-06"></a>
+
+## 2026-12-06 — второй измеритель обновлён: 85,8 % строк игры на автономном игроке
+
+Ветка `drone-ai-entries`, база `99670dc`. Пересобран инструментированный clang-cl билд `build/cov` с текущим деревом и прогнан `python tools/route_coverage.py build/cov --player game --allow-failures`: 41 маршрут на `wwf_game.exe`, **40 прошли**, один — `taker_coffin`, как и в прошлом замере: остановка на кадре 12 983 в `und_coffin_up` (непереписанная процедура; см. Least covered). Покрытие `engine/src/game`: **33 332 из 38 845 строк (85,8 %)**, 3 003 из 3 600 функций, 195 файлов. Наименее покрытые: `coffin_rise` 19,7 % (маршрут падает), `anim` 85,3 %, `reactions` 83,5 %, `mproc` 79,4 %, `particle_sweat` 60,3 %. Отчёт: `build/cov/coverage/coverage.tsv`, JSON — `build/cov/coverage/coverage.json`.
+
+Оба измерителя теперь текущие: `check_player_without_machine` — 4 объекта ядра, 2 нативного слоя, 16 символов `gsp_*` (запись mode-flag); `route_coverage` — 85,8 % строк игры. Следующие непереписанные входы, найденные маршрутами: `und_coffin_up` (taker_coffin, кадр 12 983), `buyin_text` (fight_2p, кадр 6418), `init_prog` (загрузка арки).
+
 <a id="game-player-2p-acceptance-2026-12-06"></a>
 
 ## 2026-12-06 — 2P-матч принимается до кадра 6417; в приёмке шесть сценариев

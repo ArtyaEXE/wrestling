@@ -27,8 +27,8 @@ OUTPUT_OPTIONS = {'--trace', '--cmos', '--report', '--blit-report'}
 # The scenarios and the frame they start from: the quick ones from the port's own start; the match
 # ones from a reference snapshot, because the arcade cold boot is still original code.
 # fight_2p is not in the set: its 2P path calls the original buyin_text at frame 6418.
-SCENARIOS = [('quick_start', 0), ('quick_attract', 0), ('clock_out', 0), ('fight', 2400),
-             ('random_select', 2400)]
+SCENARIOS = [('quick_start', 0, None), ('quick_attract', 0, None), ('clock_out', 0, None),
+             ('fight', 2400, None), ('random_select', 2400, None), ('fight_2p', 2400, 6417)]
 
 
 def test_command(build, scenario):
@@ -106,17 +106,19 @@ def main():
         return 77
     work = os.path.abspath(args.work)
     os.makedirs(work, exist_ok=True)
-    config = dict(SCENARIOS)
-    scenarios = args.scenarios or [name for name, _ in SCENARIOS]
+    config = {name: (from_frame, limit) for name, from_frame, limit in SCENARIOS}
+    scenarios = args.scenarios or [name for name, _, _ in SCENARIOS]
     ok = True
     for scenario in scenarios:
-        from_frame = config.get(scenario, 0)
+        from_frame, limit = config.get(scenario, (0, None))
         try:
             command = test_command(os.path.abspath(args.build), scenario)
         except ValueError as error:
             print(error)
             return 2
         common = player_args(command)
+        if limit:
+            common = set_headless(common, limit)
         reference_trace = os.path.join(work, scenario + '_reference.trace')
         player_trace = os.path.join(work, scenario + '_player.trace')
         reference_cmos = os.path.join(work, scenario + '_reference.cmos')
@@ -143,6 +145,8 @@ def main():
             print(f'{scenario}: player failed ({result.returncode}): {result.stderr.strip()[-400:]}')
             return 1
         label = f'{scenario} from {from_frame}' if from_frame else scenario
+        if limit:
+            label += f' to {limit}'
         ok = compare(reference_trace, player_trace, label) and ok
         if not ok:
             return 1

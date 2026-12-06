@@ -33,7 +33,7 @@ bool show_combo_bar(gsp_t *c)
     r[A2] = rd_word(c, r[A6] + L::PLT_COMBO_SIZE);
     r[A14] = rd_word(c, display.instant) ? 0 : 16;
     gsp_sub(c, r[A2], r[A14], 0);
-    if (!(c->n ^ c->v)) {
+    if (static_cast<int32_t>(r[A2]) >= static_cast<int32_t>(r[A14])) {
         native::hit(full);
         r[A0] = gsp_add(c, side * 16, display.flash_flags, 0);
         r[A1] = rd_word(c, flag_address);
@@ -144,16 +144,19 @@ bool advance_displayed_life(gsp_t *c)
     r[A2] = rd_word(c, r[A1] + L::PLT_LIFE);
     r[A3] = rd_word(c, r[A1] + L::PLT_CLIFE);
     if (!gsp_sub(c, r[A3], r[A2], 0)) return true;
-    if (c->n ^ c->v) {
+    bool past_actual;
+    if (static_cast<int32_t>(r[A3]) < static_cast<int32_t>(r[A2])) {
         native::hit(grows);
         r[A3] += pixels;
         gsp_sub(c, r[A2], r[A3], 0);
+        past_actual = static_cast<int32_t>(r[A2]) < static_cast<int32_t>(r[A3]);
     } else {
         native::hit(shrinks);
         r[A3] -= pixels;
         gsp_sub(c, r[A3], r[A2], 0);
+        past_actual = static_cast<int32_t>(r[A3]) < static_cast<int32_t>(r[A2]);
     }
-    if (c->n ^ c->v) {
+    if (past_actual) {
         native::hit(overshoot);
         r[A3] = r[A2]; set_result_flags(c, r[A3]);
     }
@@ -176,7 +179,7 @@ bool update_health_sprite(gsp_t *c)
     if (!r[A14]) native::hit(full_life);
     else {
         gsp_sub(c, r[A2], 2, 0);
-        if (c->n ^ c->v) {
+        if (static_cast<int32_t>(r[A2]) < 2) {
             r[A6] = load_wrestler_at_slot(c, gsp_add(c, r[A2] * 32, display.roster, 0));
             r[A1] = rd_word(c, r[A6] + eq::plyr::OUTSIDE_ALONE);
             if (r[A1]) {

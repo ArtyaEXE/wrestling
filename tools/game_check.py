@@ -26,9 +26,22 @@ CTEST = (r'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common
 OUTPUT_OPTIONS = {'--trace', '--cmos', '--report', '--blit-report'}
 # The scenarios and the frame they start from: the quick ones from the port's own start; the match
 # ones from a reference snapshot, because the arcade cold boot is still original code.
-# fight_2p is not in the set: its 2P path calls the original buyin_text at frame 6418.
+# fight_2p_continue / fight_2p_timeout replay fight_2p's snapshot with the Free Play adjustment switched
+# on before the match: the losing second player is offered the continue, Start takes it and the countdown
+# running out ends it. They do not boot the cabinet (see CONTINUE), so the run starts with the free-play
+# player entry that Start needs; the recorded board run would call the translated paid P_CONT instead.
 SCENARIOS = [('quick_start', 0, None), ('quick_attract', 0, None), ('clock_out', 0, None),
-             ('fight', 2400, None), ('random_select', 2400, None), ('fight_2p', 2400, 6417)]
+             ('fight', 2400, None), ('random_select', 2400, None), ('fight_2p', 2400, None),
+             ('fight_2p_continue', 2400, None), ('fight_2p_timeout', 2400, None)]
+# The tests whose snapshot and first 2400 frames a scenario reuses (its ctest command).
+BASE = {'fight_2p_continue': 'fight_2p', 'fight_2p_timeout': 'fight_2p'}
+# The continue runs: free play instead of the cabinet boot, ADJFREPL set before the match (AUDIT 19), and
+# the losing player's Start in the countdown for the first one.
+CONTINUE = {'fight_2p_continue': ['--input', '6430,30,start2'], 'fight_2p_timeout': []}
+# The continue screen's result: Start takes the continue (PSTATUS gets the second player's bit back) and
+# the countdown running out drops it; the player must show the same first change as the reference.
+OUTCOME = {'fight_2p_continue': [('PSTATUS', 6432, '0x00000003')],
+           'fight_2p_timeout': [('PSTATUS', 6461, '0x00000001')]}
 
 
 def test_command(build, scenario):
@@ -111,12 +124,16 @@ def main():
     ok = True
     for scenario in scenarios:
         from_frame, limit = config.get(scenario, (0, None))
+        base = BASE.get(scenario, scenario)
         try:
-            command = test_command(os.path.abspath(args.build), scenario)
+            command = test_command(os.path.abspath(args.build), base)
         except ValueError as error:
             print(error)
             return 2
         common = player_args(command)
+        if scenario in CONTINUE:
+            # Free Play: the recorded command boots the cabinet (paid), whose P_CONT is translated code.
+            common = [a for a in common if a != '--arcade-boot'] + ['--adjust', '2401', '19', '1'] + CONTINUE[scenario]
         if limit:
             common = set_headless(common, limit)
         reference_trace = os.path.join(work, scenario + '_reference.trace')
@@ -128,7 +145,7 @@ def main():
                 os.remove(path)
         starts = []
         if from_frame:
-            state = os.path.join(work, scenario + f'_snap{from_frame}.state')
+            state = os.path.join(work, base + f'_snap{from_frame}.state')
             if not os.path.exists(state):
                 snapshot_args = set_headless(common, from_frame + 1) + ['--snapshot', str(from_frame), state]
                 result = run(args.reference, snapshot_args, None, reference_cmos + '.snap')
@@ -140,10 +157,16 @@ def main():
         if result.returncode != 0:
             print(f'{scenario}: reference failed ({result.returncode}): {result.stderr.strip()[-400:]}')
             return 1
-        result = run(args.player, common + starts, player_trace, player_cmos)
+        watch = ['--watch', 'PSTATUS'] if scenario in OUTCOME else []
+        result = run(args.player, common + starts + watch, player_trace, player_cmos)
         if result.returncode != 0:
             print(f'{scenario}: player failed ({result.returncode}): {result.stderr.strip()[-400:]}')
             return 1
+        for symbol, frame, value in OUTCOME.get(scenario, []):
+            line = f'watch {symbol} frame {frame} = {value}'
+            if line not in result.stdout:
+                print(f'{scenario}: expected {line!r}')
+                return 1
         label = f'{scenario} from {from_frame}' if from_frame else scenario
         if limit:
             label += f' to {limit}'

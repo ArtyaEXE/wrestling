@@ -267,7 +267,7 @@ void roll_threshold(gsp_t *c, uint32_t threshold, uint32_t stack_address)
     gsp_sub(c, threshold, c->r[A0], 0);
 }
 
-void rndper(gsp_t *c) { roll_threshold(c, c->r[A0], c->r[SP]); }
+void rndper(gsp_t *c) { roll_threshold(c, c->r[A0], stack_pointer(c)); }
 
 void draw_range(gsp_t *c, uint32_t stack_address)
 {
@@ -280,7 +280,7 @@ void draw_range(gsp_t *c, uint32_t stack_address)
     c->r[A0] = gsp_add(c, c->r[A0], c->r[A1], 0);
 }
 
-void rndrng(gsp_t *c) { draw_range(c, c->r[SP]); }
+void rndrng(gsp_t *c) { draw_range(c, stack_pointer(c)); }
 
 void draw_symmetric_range(gsp_t *c, uint32_t magnitude, uint32_t stack_address)
 {
@@ -290,7 +290,7 @@ void draw_symmetric_range(gsp_t *c, uint32_t magnitude, uint32_t stack_address)
     draw_range(c, stack_address);
 }
 
-void rndrngs(gsp_t *c) { draw_symmetric_range(c, c->r[A0], c->r[SP]); }
+void rndrngs(gsp_t *c) { draw_symmetric_range(c, c->r[A0], stack_pointer(c)); }
 
 void draw_bounded_range(gsp_t *c, uint32_t maximum, uint32_t stack_address)
 {
@@ -299,32 +299,32 @@ void draw_bounded_range(gsp_t *c, uint32_t maximum, uint32_t stack_address)
     store_random_product(c, c->r[A0], c->r[A1]);
 }
 
-void rndrng0(gsp_t *c) { draw_bounded_range(c, c->r[A0], c->r[SP]); }
+void rndrng0(gsp_t *c) { draw_bounded_range(c, c->r[A0], stack_pointer(c)); }
 } // namespace
 
 bool roll_chance(gsp_t *c, uint32_t per_thousand)
 {
     c->r[A0] = per_thousand;
-    roll_threshold(c, per_thousand, c->r[SP] - 32);
+    roll_threshold(c, per_thousand, stack_pointer(c) - 32);
     return !c->c && !c->z;
 }
 
 uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude, uint32_t stack_offset_bits)
 {
-    draw_symmetric_range(c, magnitude, c->r[SP] - stack_offset_bits);
+    draw_symmetric_range(c, magnitude, stack_pointer(c) - stack_offset_bits);
     return c->r[A0];
 }
 
 uint32_t draw_zero_to(gsp_t *c, uint32_t maximum, uint32_t stack_offset_bits)
 {
     c->r[A0] = maximum;
-    draw_bounded_range(c, maximum, c->r[SP] - stack_offset_bits);
+    draw_bounded_range(c, maximum, stack_pointer(c) - stack_offset_bits);
     return c->r[A0];
 }
 
 uint32_t draw_random_mask(gsp_t *c, uint32_t mask, uint32_t stack_offset_bits)
 {
-    stir_random(c, A1, c->r[SP] - stack_offset_bits);
+    stir_random(c, A1, stack_pointer(c) - stack_offset_bits);
     c->r[A0] = mask & c->r[A1];
     GSP_NZ(c, c->r[A0]);
     c->v = 0;
@@ -371,7 +371,7 @@ bool change_object_image(gsp_t *c, uint32_t object, uint32_t image, uint32_t cal
         c->r[A0] = image;
         c->r[A8] = object;
         c->r[A1] = rd_word(c, object + kOctrl);
-        const auto sp = c->r[SP];
+        const auto sp = stack_pointer(c);
         set_stack_pointer(c, stack_pointer(c) - 32 * caller_slots);
         push_word(c, caller);
         if (!change_image(c)) return false;

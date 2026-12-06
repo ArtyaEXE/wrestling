@@ -51,7 +51,7 @@ bool start_stance(gsp_t *c, const Stance &stance)
 int stance_entry(gsp_t *c)
 {
     for (const auto &stance : stances)
-        if (stance.entry == c->pc) return start_stance(c, stance) ? returns(c) : 1;
+        if (stance.entry == program_counter(c)) return start_stance(c, stance) ? returns(c) : 1;
     return 0;
 }
 

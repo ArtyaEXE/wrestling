@@ -204,7 +204,7 @@ bool resume_score_button_wait(gsp_t *c, uint32_t parent)
 
 int start_score_attract(gsp_t *c)
 {
-    const auto *entry = find_native_entry(c->pc);
+    const auto *entry = find_native_entry(program_counter(c));
     return entry && entry->fn == begin ? begin(c) : 1;
 }
 

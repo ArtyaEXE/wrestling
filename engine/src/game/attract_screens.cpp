@@ -937,7 +937,7 @@ int finish_hidden_backdrop(gsp_t *c)
 
 int enter_attract_mode(gsp_t *c)
 {
-    const auto *entry = find_native_entry(c->pc);
+    const auto *entry = find_native_entry(program_counter(c));
     return entry && entry->fn == attract_start ? attract_start(c) : 1;
 }
 

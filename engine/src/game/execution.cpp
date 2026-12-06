@@ -75,7 +75,11 @@ uint32_t stack_pointer(const gsp_t *c) { return c->r[GSP_SP]; }
 void set_stack_pointer(gsp_t *c, uint32_t sp) { c->r[GSP_SP] = sp; }
 uint32_t program_counter(const gsp_t *c) { return c->pc; }
 void set_program_counter(gsp_t *c, uint32_t pc) { c->pc = pc; }
-void sync_execution_state(machine::Machine &) {}
+void seed_execution_state(gsp_t *c, uint32_t pc, uint32_t sp)
+{
+    c->pc = pc;
+    c->r[GSP_SP] = sp;
+}
 #else
 uint32_t stack_pointer(const gsp_t *c)
 {
@@ -85,7 +89,6 @@ uint32_t stack_pointer(const gsp_t *c)
 void set_stack_pointer(gsp_t *c, uint32_t sp)
 {
     machine::machine_of(c)->execution.sp = sp;
-    c->r[GSP_SP] = sp;
 }
 
 uint32_t program_counter(const gsp_t *c)
@@ -96,13 +99,13 @@ uint32_t program_counter(const gsp_t *c)
 void set_program_counter(gsp_t *c, uint32_t pc)
 {
     machine::machine_of(c)->execution.pc = pc;
-    c->pc = pc;
 }
 
-void sync_execution_state(machine::Machine &m)
+void seed_execution_state(gsp_t *c, uint32_t pc, uint32_t sp)
 {
-    m.execution.pc = m.cpu.pc;
-    m.execution.sp = m.cpu.r[GSP_SP];
+    auto &m = *machine::machine_of(c);
+    m.execution.pc = pc;
+    m.execution.sp = sp;
 }
 #endif
 

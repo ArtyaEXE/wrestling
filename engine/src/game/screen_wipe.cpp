@@ -168,12 +168,12 @@ int begin_match_wipe(gsp_t *c,bool pregame)
 
 int begin_screen_wipe(gsp_t *c, WipeCaller caller)
 {
-    return wait_for_screen_phase(c, transition_at(caller, WipeStage::before_reset, c->r[SP] - 64));
+    return wait_for_screen_phase(c, transition_at(caller, WipeStage::before_reset, stack_pointer(c) - 64));
 }
 
 int begin_special_wipe(gsp_t *c, WipeCaller caller)
 {
-    const auto transition = transition_at(caller, WipeStage::special_return, c->r[SP] - 96);
+    const auto transition = transition_at(caller, WipeStage::special_return, stack_pointer(c) - 96);
     set_stack_pointer(c, transition.wait_slot + 32);
     if (!clear_world(c)) {
         write_original_returns(c, transition, 1);
@@ -185,7 +185,7 @@ int begin_special_wipe(gsp_t *c, WipeCaller caller)
 namespace {
 std::optional<ScreenTransition> read_saved_transition(gsp_t *c)
 {
-    const auto sp = c->r[SP];
+    const auto sp = stack_pointer(c);
     if (!wipe.first || (sp & 31) || sp < machine::kRamBase || sp > machine::kRamEnd - 64) return {};
     const auto phase = rd_long(c, sp);
     if (phase != wipe.first && phase != wipe.last) return {};
@@ -230,7 +230,7 @@ bool resume_screen_wipe(gsp_t *c)
     auto &frame = machine::machine_of(c)->process_frame;
     auto transition = frame.transition;
     frame.transition.reset();
-    if (!transition || transition->wait_slot != c->r[SP]) transition = read_saved_transition(c);
+    if (!transition || transition->wait_slot != stack_pointer(c)) transition = read_saved_transition(c);
     if (!transition) return false;
 
     const auto caller = transition->caller;

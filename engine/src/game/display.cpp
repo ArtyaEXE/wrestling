@@ -280,7 +280,7 @@ bool deliver_dma(gsp_t *c, uint32_t return_pc)
             return true;
         }
     }
-    const auto cursor = c->r[B0 + 14], sp = c->r[SP];
+    const auto cursor = c->r[B0 + 14], sp = stack_pointer(c);
     if (machine::machine_of(c)->process_frame.phase == ProcessFrame::disabled ||
         c->trace || c->block_profile || c->fs[1] != 32 || c->r[B0 + 12] != eq::sys::DMAREGS ||
         (sp & 31) || sp < machine::kRamBase + 64 || sp > machine::kRamEnd ||
@@ -325,9 +325,9 @@ bool start_dma_interrupt(gsp_t *c, uint32_t return_pc)
 {
     if (deliver_dma(c, return_pc)) return true;
     trap(c, 1, return_pc);
-    if (c->pc != dma_irq) return false;
+    if (program_counter(c) != dma_irq) return false;
     consume_entry(c);
-    return c->pc == return_pc;
+    return program_counter(c) == return_pc;
 }
 
 namespace {

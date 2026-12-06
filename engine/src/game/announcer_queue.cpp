@@ -454,7 +454,7 @@ bool add_voice(gsp_t *c)
 {
     auto &r = c->r;
     set_stack_pointer(c, stack_pointer(c) - c->fs[1]);
-    store_field(c, r[SP], 1, r[A1]);
+    store_field(c, stack_pointer(c), 1, r[A1]);
     r[A1] = read_queue_position(c, queue.write, &SpeechState::tail, c->fs[1]);
     gsp_sub(c, r[A0], kLastQueuedClip, 0);
     const bool valid = static_cast<int32_t>(r[A0]) >= 0 && r[A0] <= kLastQueuedClip;
@@ -467,7 +467,7 @@ bool add_voice(gsp_t *c)
         }
         write_queue_position(c, queue.write, &SpeechState::tail, c->fs[1], r[A1]);
     } else native::hit(invalid_clip);
-    r[A1] = load_field(c, r[SP], 1);
+    r[A1] = load_field(c, stack_pointer(c), 1);
     set_stack_pointer(c, stack_pointer(c) + c->fs[1]);
     r[A0] = observed(c, valid ? 0 : ~0u);
     return true;
@@ -740,9 +740,9 @@ int match_result_voice(gsp_t *c)
 int handle_commentary(gsp_t *c)
 {
     for (const auto &event : events) {
-        if (c->pc == event.entry) return create_comment(c, event, c->r[A13], c->r[A10]) ? returns(c) : 1;
-        if (c->pc == event.start) return sleep(c, queue.sleep, event.delay, event.wake);
-        if (c->pc == event.wake) {
+        if (program_counter(c) == event.entry) return create_comment(c, event, c->r[A13], c->r[A10]) ? returns(c) : 1;
+        if (program_counter(c) == event.start) return sleep(c, queue.sleep, event.delay, event.wake);
+        if (program_counter(c) == event.wake) {
             if (event.speaker >= 0) c->r[A5] = c->r[A9];
             if (!call_cpp<request_if_silent>(c, {{A0, event.chance}, {A2, event.clips}})) return 1;
             return die(c, crowd.die);

@@ -15,7 +15,7 @@ bool try_complete_lockup(gsp_t *c, const LockupHandlers &handlers, uint32_t resu
 {
     // TRAP saves PC and status, badtrap saves A1/A2, and ERRORLOG pushes a return and six registers.
     constexpr uint32_t stack_bits = (2 + 2 + 1 + 6) * 32;
-    const auto sp = c->r[SP];
+    const auto sp = stack_pointer(c);
     if (c->stop || (sp & 31) || sp < machine::kRamBase + stack_bits || sp > machine::kRamEnd ||
         gsp_irq_ready(c) || (translated_modules() && c->block_profile) ||
         trap_target(c, 29) != handlers.vector_target || find_native(handlers.vector_target) ||
@@ -31,7 +31,7 @@ bool try_complete_lockup(gsp_t *c, const LockupHandlers &handlers, uint32_t resu
 bool run_legacy_lockup(gsp_t *c, uint32_t resume)
 {
     trap(c, 29, resume);
-    return run_until(c, c->pc, resume);
+    return run_until(c, program_counter(c), resume);
 }
 
 }

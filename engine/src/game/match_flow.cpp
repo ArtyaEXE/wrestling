@@ -352,7 +352,7 @@ int finish_belt_prompt(gsp_t *c, MatchPromptExit exit)
 
 int resume_game_flow(gsp_t *c)
 {
-    const auto pc = c->pc;
+    const auto pc = program_counter(c);
     if (flow.pregame && find_native(flow.pregame)) {
         if (pc == flow.question_two) return finish_belt_prompt(c, MatchPromptExit::mode);
         if (pc == flow.question_one) return finish_belt_prompt(c, MatchPromptExit::belt);

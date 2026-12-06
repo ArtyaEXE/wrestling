@@ -123,7 +123,7 @@ uint32_t read_device(machine::Machine &m, uint32_t addr, int bits)
 
     if (addr < machine::kVramEnd) {
 
-        if (m.vram_read) m.vram_read(m.user, m.cpu.pc, addr, bits);
+        if (m.vram_read) m.vram_read(m.user, program_counter(&m.cpu), addr, bits);
 
         const bool pal_plane = !(m.sysctrl & kPalEnb);
 

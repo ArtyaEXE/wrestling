@@ -433,7 +433,8 @@ bool Core::step(const ArcadeInput &in)
     m.player[3] = 0;
     m.coin_bits = b.coins;
     impl.input = in;
-    if (m.frames == 0 && m.skip_selftest && m.free_play && m.cpu.pc == game::symbol(m, "init_prog")) {
+    if (m.frames == 0 && m.skip_selftest && m.free_play &&
+        game::program_counter(&m.cpu) == game::symbol(m, "init_prog")) {
         if (!game::start_free_play(*this, m, impl.natives, impl.dip_on, error_)) {
             impl.ready = false;  // keep the on-disk settings if startup failed partway
             return false;
@@ -467,8 +468,12 @@ uint64_t Core::state_hash() const
     uint64_t h = 0xCBF29CE484222325ull;
     m.visit_snapshot_ram([&](const void *bytes, size_t n) { h = mix(h, bytes, n); });
     h = mix(h, m.cmos.data(), machine::kCmosBytes);
-    h = mix(h, c.r, sizeof c.r);
-    h = mix(h, &c.pc, sizeof c.pc);
+    std::array<uint32_t, 32> registers;
+    std::copy(std::begin(c.r), std::end(c.r), registers.begin());
+    registers[GSP_SP] = game::stack_pointer(&c);
+    h = mix(h, registers.data(), sizeof registers);
+    const uint32_t pc = game::program_counter(&c);
+    h = mix(h, &pc, sizeof pc);
     const uint8_t flags[8] = {c.n, c.c, c.z, c.v, c.fs[0], c.fs[1], c.fe[0], c.fe[1]};
     h = mix(h, flags, sizeof flags);
     h = mix(h, &c.st_rest, sizeof c.st_rest);
@@ -649,12 +654,13 @@ bool Core::load_state(const std::string &path)
         frame.phase = game::ProcessFrame::external;
         frame.display_timer.reset();
         frame.transition.reset();
-        if (m.cpu.pc == impl_->cycle.idle_dirqw) {
+        if (game::program_counter(&m.cpu) == impl_->cycle.idle_dirqw) {
             frame.display_timer = m.cpu.r[game::A0];
             game::restore_screen_transition(&m.cpu);
         }
-        const auto slot = m.cpu.r[game::SP];
-        if (m.cpu.pc == impl_->cycle.idle_lp2 && slot >= machine::kRamBase && slot <= machine::kRamEnd - 32 &&
+        const auto slot = game::stack_pointer(&m.cpu);
+        if (game::program_counter(&m.cpu) == impl_->cycle.idle_lp2 && slot >= machine::kRamBase &&
+            slot <= machine::kRamEnd - 32 &&
             !(slot & 31) && game::rd_long(&m.cpu, slot) == frame.legacy_return) {
             frame.phase = game::ProcessFrame::waiting;
             frame.return_slot = slot;

@@ -194,7 +194,7 @@ int start_shared_backdrop(gsp_t *c, NestedScreenExit exit)
     if (translated_modules() && exit != NestedScreenExit::credits_backdrop) {
         set_program_counter(c, credits.display_entry);
         if (exit == NestedScreenExit::hidden_backdrop) return 1;
-        const auto *entry = find_native_entry(c->pc);
+        const auto *entry = find_native_entry(program_counter(c));
         if (!entry || entry->fn != blank_backdrop) return 1;
     }
     return blank_backdrop(c);

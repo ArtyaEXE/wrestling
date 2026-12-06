@@ -297,13 +297,13 @@ int finish_game_over_backdrop(gsp_t *c) { return game_over_shown(c); }
 
 int start_game_over(gsp_t *c)
 {
-    const auto *entry = find_native_entry(c->pc);
+    const auto *entry = find_native_entry(program_counter(c));
     return entry && entry->fn == game_over ? game_over(c) : 1;
 }
 
 int finish_championship(gsp_t *c)
 {
-    const auto *entry = find_native_entry(c->pc);
+    const auto *entry = find_native_entry(program_counter(c));
     return entry && entry->fn == game_beaten ? game_beaten(c) : 1;
 }
 

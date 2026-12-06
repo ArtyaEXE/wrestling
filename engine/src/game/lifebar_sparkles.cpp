@@ -685,7 +685,7 @@ int resume_lifebar_sparkle(gsp_t *c, CrowdExit exit)
     case CrowdExit::double_bonus: return look_for_it(c, 110);
     case CrowdExit::back_flash: return delete_and_die(c, a.back_gone);
     case CrowdExit::start_sparkle: return delete_and_die(c, a.start_gone);
-    default: return resume_unknown_crowd_parent(c, c->pc);
+    default: return resume_unknown_crowd_parent(c, program_counter(c));
     }
 }
 

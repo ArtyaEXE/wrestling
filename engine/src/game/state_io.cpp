@@ -22,14 +22,16 @@ bool save_state(machine::Machine &m, const std::string &path, const std::string 
     bool ok = true;
     auto put = [&](const void *p, size_t n) { ok = ok && std::fwrite(p, 1, n, f) == n; };
     put(&kStateMagic, 4);
-    if (const auto timer = m.process_frame.display_timer) {
-        // The board-format screen wait carries its saved timer in A0.
-        uint32_t saved_registers[std::size(m.cpu.r)];
-        std::copy(std::begin(m.cpu.r), std::end(m.cpu.r), saved_registers);
-        saved_registers[0] = *timer;
-        put(saved_registers, sizeof saved_registers);
-    } else put(m.cpu.r, sizeof m.cpu.r);
-    put(&m.cpu.pc, 4);
+    // The format keeps the whole register array and the pc: the game's own continuation and stack go in
+    // where the CPU registers would (cpu.r/cpu.pc are only the compatibility view).
+    uint32_t saved_registers[32];
+    std::copy(std::begin(m.cpu.r), std::end(m.cpu.r), saved_registers);
+    saved_registers[GSP_SP] = stack_pointer(&m.cpu);
+    if (const auto timer = m.process_frame.display_timer)
+        saved_registers[0] = *timer;  // The board-format screen wait carries its saved timer in A0.
+    put(saved_registers, sizeof saved_registers);
+    const uint32_t saved_pc = program_counter(&m.cpu);
+    put(&saved_pc, 4);
     put(&m.cpu.st_rest, 4);
     const uint8_t flags[8] = {m.cpu.n, m.cpu.c, m.cpu.z, m.cpu.v, m.cpu.fs[0], m.cpu.fs[1], m.cpu.fe[0], m.cpu.fe[1]};
     put(flags, 8);
@@ -69,8 +71,11 @@ bool load_state(machine::Machine &m, const std::string &path, std::string *extra
         std::fclose(f);
         return false;
     }
-    get(m.cpu.r, sizeof m.cpu.r);
-    get(&m.cpu.pc, 4);
+    uint32_t saved_registers[32];
+    get(saved_registers, sizeof saved_registers);
+    std::copy(std::begin(saved_registers), std::end(saved_registers), m.cpu.r);
+    uint32_t saved_pc = 0;
+    get(&saved_pc, 4);
     get(&m.cpu.st_rest, 4);
     uint8_t flags[8];
     get(flags, 8);
@@ -110,7 +115,7 @@ bool load_state(machine::Machine &m, const std::string &path, std::string *extra
         m.gameplay_audio.restore(m.cpu.audio_ram_base, m.ram.data() + (m.cpu.audio_ram_base - machine::kRamBase) / 8);
     if (ok) {
         restore_state(m);
-        sync_execution_state(m);
+        seed_execution_state(&m.cpu, saved_pc, saved_registers[GSP_SP]);
         m.screen.show(m.cpu.io[9]);
     }
     return ok;

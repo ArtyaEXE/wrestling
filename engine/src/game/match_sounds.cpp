@@ -316,7 +316,7 @@ std::optional<bool> run_animation_sound(gsp_t *c, uint32_t address, AnimationSou
     r[A4] = call.continuation;
     r[A10] = call.track;
     r[A13] = call.owner;
-    const auto stack = r[SP];
+    const auto stack = stack_pointer(c);
     const auto depth = 32 * call.omitted_frames;
     set_stack_pointer(c, stack_pointer(c) - depth);
     // The original RNG mixes in the logical call depth. A synchronous caller or
@@ -382,7 +382,7 @@ bool register_match_sounds(const Symbols &s)
     if (!s.error.empty()) return false;
     for (const auto &action : actions) {
         if (!register_native_entry(action.address, [](gsp_t *c) {
-                const auto play = match_sound_action(c->pc);
+                const auto play = match_sound_action(program_counter(c));
                 return play && play(c, c->r[A13]) ? returns(c) : 1;
             }, action.name)) {
             s.error = action.name;

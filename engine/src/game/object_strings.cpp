@@ -246,7 +246,7 @@ bool centred_string_now(gsp_t *c, bool multi)
 {
     push_process_return(c, a.after_retp);
     (multi ? string_entry<S::DMAWNZ, 0x10001, true> : string_entry<S::DMACNZ, 0x10001, true>)(c);
-    return !c->stop && c->pc == a.after_retp;
+    return !c->stop && program_counter(c) == a.after_retp;
 }
 
 bool register_object_strings(const SymbolLookup &sym, std::string &error)

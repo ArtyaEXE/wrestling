@@ -229,9 +229,9 @@ int complete_animation(gsp_t *c, CrowdContinuation pending)
     case CrowdExit::crowd_flash:
         return resume_flash_parent(c, FlashTrack::crowd);
     case CrowdExit::wind_pause:
-        return resume_unknown_crowd_parent(c, c->pc);
+        return resume_unknown_crowd_parent(c, program_counter(c));
     }
-    return resume_unknown_crowd_parent(c, c->pc);
+    return resume_unknown_crowd_parent(c, program_counter(c));
 }
 
 template<unsigned Index> int choose_script(gsp_t *c)

@@ -441,7 +441,7 @@ bool stomp_bounce(gsp_t *c, StrikeActors actors)
         return collis_off(c, actors.attacker);
     }
     set_stack_pointer(c, stack_pointer(c) - 32);  // PUSH a10
-    wr_long(c, r[SP], actors.attacker);
+    wr_long(c, stack_pointer(c), actors.attacker);
     const bool ok = call_cpp<start_screen_shake>(c, {{A10, 8}});
     set_stack_pointer(c, stack_pointer(c) + 32);  // PULL a10
     r[A10] = actors.attacker;
@@ -936,7 +936,7 @@ bool hit_stuff(gsp_t *c, StrikeActors actors, uint32_t *projectile_depth = nullp
             }
             if (script) {
                 const ActorFrame actor(c, held, 1);
-                wr_long(c, r[SP], victim);
+                wr_long(c, stack_pointer(c), victim);
                 if (!anim1a(c, held, script)) return false;
                 // The released fighter's animation can change the original salt operand.
                 if (projectile_depth) *projectile_depth = r[A4];
@@ -1210,7 +1210,7 @@ bool splat(gsp_t *c, ProjectileContact contact, bool delete_from_list)
     auto &r = c->r;
     const auto projectile = contact.projectile;
     const ActorFrame actor(c, projectile, 1);
-    wr_long(c, r[SP], contact.wrestler);
+    wr_long(c, stack_pointer(c), contact.wrestler);
     auto slot = kSaltProjectileId;
     if (delete_from_list) {
         r[A0] = projectile;
@@ -1714,14 +1714,14 @@ bool react_dispatch(gsp_t *c, uint32_t mode, StrikeActors actors, StrikeEffects 
 {
     const auto address = strike_reaction_address(mode);
     if (!address) {
-        fault(c, c->pc, "invalid attack reaction mode");
+        fault(c, program_counter(c), "invalid attack reaction mode");
         return false;
     }
     c->r[A0] = mode;
     set_result_flags(c, c->r[A1] = address);
     // In valid original tables, adding an in-range index to the base cannot carry.
     c->c = 0;
-    const auto sp = c->r[SP];
+    const auto sp = stack_pointer(c);
     push_word(c, kGspBack);
     const bool ok = kAttackReactions[mode].fn(c, actors, effects);
     if (ok) set_stack_pointer(c, sp);

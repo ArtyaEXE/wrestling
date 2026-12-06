@@ -23,7 +23,7 @@ void set_stack_pointer(gsp_t *c, uint32_t sp);
 uint32_t program_counter(const gsp_t *c);
 void set_program_counter(gsp_t *c, uint32_t pc);
 
-// Seeds the game state from the CPU after a machine reset or a state load.
-void sync_execution_state(machine::Machine &m);
+// Seeds the game state (the reference: the CPU registers) after a machine reset or a state load.
+void seed_execution_state(gsp_t *c, uint32_t pc, uint32_t sp);
 
 }  // namespace wwf::game

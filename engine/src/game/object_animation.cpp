@@ -30,14 +30,14 @@ struct Kept {
     {
         for (int reg : {Regs...}) {
             set_stack_pointer(c, stack_pointer(c) - 32);
-            wr_long(c, c->r[SP], c->r[reg]);
+            wr_long(c, stack_pointer(c), c->r[reg]);
         }
     }
     ~Kept()
     {
         constexpr int regs[] = {Regs...};
         for (int i = static_cast<int>(sizeof...(Regs)) - 1; i >= 0; --i) {
-            c->r[regs[i]] = rd_long(c, c->r[SP]);
+            c->r[regs[i]] = rd_long(c, stack_pointer(c));
             set_stack_pointer(c, stack_pointer(c) + 32);
         }
     }

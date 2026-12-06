@@ -123,7 +123,7 @@ uint32_t stir(gsp_t *c)
     r[A14] = rd_word(c, eq::gsp::HCOUNT);
     const uint32_t k = r[A14] & 31;
     r[A1] = k ? r[A1] << k | r[A1] >> (32 - k) : r[A1];
-    r[A1] += r[SP];
+    r[A1] += stack_pointer(c);
     wr_long(c, H.rand, r[A1]);
     return r[A1];
 }

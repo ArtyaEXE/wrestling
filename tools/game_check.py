@@ -131,6 +131,9 @@ def main():
             print(error)
             return 2
         common = player_args(command)
+        # The snapshot always comes from the base scenario's recorded command; a variant may only change
+        # what happens after the state is loaded (Free Play's adjustment, an extra button).
+        snapshot_common = common
         if scenario in CONTINUE:
             # Free Play: the recorded command boots the cabinet (paid), whose P_CONT is translated code.
             common = [a for a in common if a != '--arcade-boot'] + ['--adjust', '2401', '19', '1'] + CONTINUE[scenario]
@@ -147,7 +150,7 @@ def main():
         if from_frame:
             state = os.path.join(work, base + f'_snap{from_frame}.state')
             if not os.path.exists(state):
-                snapshot_args = set_headless(common, from_frame + 1) + ['--snapshot', str(from_frame), state]
+                snapshot_args = set_headless(snapshot_common, from_frame + 1) + ['--snapshot', str(from_frame), state]
                 result = run(args.reference, snapshot_args, None, reference_cmos + '.snap')
                 if result.returncode != 0 or not os.path.exists(state):
                     print(f'{scenario}: snapshot failed ({result.returncode}): {result.stderr.strip()[-400:]}')

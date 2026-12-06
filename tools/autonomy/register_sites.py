@@ -43,8 +43,14 @@ def main():
     for site in registers:
         by_file[site.path]['indexed_register'] += 1
 
-    print(f'PC accesses: {len(pc)} in {len({s.path for s in pc})} files, {len({s.owner for s in pc})} functions')
-    print(f'SP accesses: {len(sp)} in {len({s.path for s in sp})} files, {len({s.owner for s in sp})} functions')
+    # The audit records one site per instantiation, so a template/header used by many units appears many
+    # times at one source position; report both the records and the distinct positions they stand for.
+    pc_positions = {(s.path, s.line, s.column) for s in pc}
+    sp_positions = {(s.path, s.line, s.column) for s in sp}
+    print(f'PC accesses: {len(pc)} records in {len({s.path for s in pc})} files, {len({s.owner for s in pc})} '
+          f'functions ({len(pc_positions)} source positions)')
+    print(f'SP accesses: {len(sp)} records in {len({s.path for s in sp})} files, {len({s.owner for s in sp})} '
+          f'functions ({len(sp_positions)} source positions)')
     print(f'other virtual CPU state: {len(other)}, non-SP indexed registers: {len(registers)}')
     print()
     print(f'{"file":<48} {"pc":>4} {"sp":>4} {"other":>5} {"reg":>4}')

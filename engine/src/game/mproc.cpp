@@ -107,7 +107,8 @@ void write_child_context(gsp_t *c, uint32_t slot, uint32_t id, const ChildContex
     auto &r = c->r;
     auto stack = slot + P::SPRCSIZ;
     gsp_sub(c, slot, lists.special_start, 0);
-    if (c->n ^ c->v) stack = gsp_add(c, stack, P::PRCSIZ - P::SPRCSIZ, 0);
+    if (static_cast<int32_t>(slot) < static_cast<int32_t>(lists.special_start))
+        stack = gsp_add(c, stack, P::PRCSIZ - P::SPRCSIZ, 0);
     else native::hit(large_stack);
     r[A14] = store_child_context(c, slot, id, child, stack, c->fs[0]);
 }
@@ -116,7 +117,7 @@ bool initialize_process(gsp_t *c)
 {
     auto &r = c->r;
     gsp_sub(c, r[A7], eq::sys::ROM, 0);
-    if (c->c) {
+    if (r[A7] < eq::sys::ROM) {
         native::hit(bad_wake);
         return report_error(c, lists.error, 7);
     }
@@ -205,7 +206,7 @@ void release_slot(gsp_t *c, uint32_t link, uint32_t slot, uint32_t &scratch, boo
     if (auto *task = stored_process(c, slot)) task->clear_continuations();
     store_link(c, link, load_link(c, slot));
     gsp_sub(c, slot, lists.special_start, 0);
-    const bool is_special = !(c->n ^ c->v);
+    const bool is_special = static_cast<int32_t>(slot) >= static_cast<int32_t>(lists.special_start);
     const auto free_list = is_special ? lists.special_free : lists.free;
     scratch = load_link(c, free_list);
     store_link(c, slot, scratch);
@@ -496,7 +497,7 @@ bool dispatch_next(gsp_t *c)
         c->r[A0] = gsp_sub(c, time, 1, 0);
         if (task) task->ticks = static_cast<uint16_t>(c->r[A0]);
         else wr_word(c, slot + P::PTIME, c->r[A0]);
-        if (!c->z && !(c->n ^ c->v)) { native::hit(waiting); continue; }
+        if (static_cast<int32_t>(c->r[A0]) > 0) { native::hit(waiting); continue; }
         native::hit(awake);
         c->r[A1] = gsp_add(c, slot, P::PSPTR, 0);
         if (task) {
@@ -608,8 +609,11 @@ int begin_process_tick(gsp_t *c)
         while (const auto next = next_object_slot(c, current)) {
             const auto next_z = object_depth(c, next);
             const auto next_y = object_y(c, next);
-            if (!gsp_sub(c, next_z, z, 0)) gsp_sub(c, next_y, y, 0);
-            if (c->n ^ c->v) {
+            const bool depth_equal = gsp_sub(c, next_z, z, 0) == 0;
+            if (depth_equal) gsp_sub(c, next_y, y, 0);
+            const bool shallower = depth_equal ? static_cast<int32_t>(next_y) < static_cast<int32_t>(y)
+                                               : static_cast<int32_t>(next_z) < static_cast<int32_t>(z);
+            if (shallower) {
                 native::hit(swapped);
                 set_object_link(c, previous, next);
                 set_object_link(c, current, next_object_slot(c, next));
@@ -656,7 +660,7 @@ bool update_play_timer(gsp_t *c)
     r[A1] = read_frame_word(c, FrameWord::elapsed);
     r[A0] = gsp_sub(c, rd_word(c, timer.countdown), r[A1], 0);
     wr_word(c, timer.countdown, r[A0]);
-    if (c->z || (c->n ^ c->v)) {
+    if (static_cast<int32_t>(r[A0]) <= 0) {
         native::hit(audit_update);
         if (!create(c, eq::game::AUDIT_UD_PID, timer.audit)) return false;
         r[A0] = 5 * eq::display::TSEC;
@@ -698,9 +702,9 @@ uint32_t find_other_process(gsp_t *c, uint32_t id, uint32_t mask)
     while ((slot = c->fs[1] == 32 ? load_link(c, slot) : load_field(c, slot, 1)) != 0) {
         const auto candidate = read_process_id(c, slot) & mask;
         gsp_sub(c, candidate, wanted, 0);
-        if (!c->z) continue;
+        if (candidate != wanted) continue;
         gsp_sub(c, c->r[A13], slot, 0);
-        if (!c->z) break;
+        if (c->r[A13] != slot) break;
     }
     native::hit(slot ? found_process : missing_process);
     c->r[A0] = slot;

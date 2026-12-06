@@ -82,7 +82,7 @@ bool reserve_debris_slot(gsp_t *c)
 {
     c->r[A14] = rd_word(c, debris.count);
     gsp_sub(c, c->r[A14], eq::game::DEBRIS_MAX, 0);
-    if (!(c->n ^ c->v)) return false;
+    if (static_cast<int32_t>(c->r[A14]) >= static_cast<int32_t>(eq::game::DEBRIS_MAX)) return false;
     wr_word(c, debris.count, c->r[A14] + 1);
     return true;
 }
@@ -125,7 +125,7 @@ void stop_bat_at_ground(gsp_t *c)
     c->r[A1] = rd_long(c, p + P::SP_OBJ_YPOS);
     c->r[A14] = rd_long(c, p + P::SP_GROUND_Y);
     gsp_sub(c, c->r[A14], c->r[A1], 0);
-    if ((c->n ^ c->v) || c->z) return;
+    if (static_cast<int32_t>(c->r[A14]) <= static_cast<int32_t>(c->r[A1])) return;
     native::hit(landed);
     wr_long(c, p + P::SP_OBJ_YPOS, c->r[A14]);
     c->r[A0] = 0;

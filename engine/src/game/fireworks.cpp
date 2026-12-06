@@ -206,7 +206,7 @@ void camera_check(gsp_t *c)
         const auto t = gsp_sub(c, r[A14], r[A0], 0);
         r[A14] = static_cast<int32_t>(t) < 0 ? 0u - t : t;
         gsp_sub(c, r[A14], 3, 0);
-        if (c->z || (c->n ^ c->v)) {
+        if (static_cast<int32_t>(r[A14]) <= 3) {
             native::hit(axis ? near_y : near_x);
             r[A14] = 0;
             st(c, axis ? a.dy : a.dx, 0);
@@ -353,8 +353,9 @@ int pan_congratulate(gsp_t *c)
         native::hit(pan_rumble);
         r[A14] = 2;
     } else {
-        if (eight_on_one(c)) native::hit(pan_8);
-        r[A14] = c->c ? 1 : 0;
+        const bool final = eight_on_one(c);
+        if (final) native::hit(pan_8);
+        r[A14] = final ? 1 : 0;
     }
     {
         const Frame f(c);

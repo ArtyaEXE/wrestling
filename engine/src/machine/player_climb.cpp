@@ -1,4 +1,5 @@
 #include "game/climb.h"
+#include "game/state_access.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
 
@@ -18,7 +19,7 @@ TurnbuckleAttempt request_turnbuckle_climb(gsp_t *c, uint32_t fighter, uint32_t 
 std::optional<bool> resume_wait_animation(gsp_t *c, uint32_t fighter, WaitAnimationCaller caller)
 {
     auto &m = *machine::machine_of(c);
-    if (const auto *motion = m.fighter_motion(fighter)) {
+    if (const auto *motion = game::fighter_motion(m, fighter)) {
         const auto next = m.fighter_animation_exits[motion - m.fighter_motions.data()];
         if (next && (caller == WaitAnimationCaller::fighter_mode || c->fs[1] == 32)) {
             c->r[A0] = m.legacy_fighter_animation_exits[static_cast<unsigned>(*next)];

@@ -1,6 +1,7 @@
 // DCSSOUND.ASM sends a sound call as two bytes, waiting for the board after each byte.
 #include "game/sound_port.h"
 #include "game/audio_state.h"
+#include "game/board.h"
 #include "game/sound_channels.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
@@ -35,8 +36,8 @@ bool send_direct(gsp_t *c, uint32_t command)
 {
     if (c->fs[0] != 16 || c->fs[1] != 32) return false;
     auto &board = *machine::machine_of(c);
-    if (!board.try_send_sound_command(rd_long(c, port.output), rd_long(c, port.status),
-                                      static_cast<uint16_t>(command))) return false;
+    if (!try_send_sound_command(board, rd_long(c, port.output), rd_long(c, port.status),
+                                static_cast<uint16_t>(command))) return false;
     native::hit(direct_word);
     // The final ready read sets N. Its address addition clears carry.
     c->c = 0;
@@ -72,7 +73,7 @@ void reset_sound_output(gsp_t *c)
     const auto control = load_field(c, port.reset, 1);
     c->r[A1] = control;
     set_result_flags(c, control);
-    if (c->fs[0] == 16 && machine::machine_of(c)->try_reset_sound(control)) {
+    if (c->fs[0] == 16 && try_reset_sound(*machine::machine_of(c), control)) {
         native::hit(direct_reset);
         return;
     }
@@ -87,7 +88,7 @@ void pulse_sound_output(gsp_t *c, uint8_t byte)
 {
     const auto output = load_field(c, port.output, 1);
     set_result_flags(c, output);
-    if (machine::machine_of(c)->try_send_boot_pulse(output, byte)) {
+    if (try_send_boot_pulse(*machine::machine_of(c), output, byte)) {
         native::hit(direct_pulse);
     } else {
         write_raw(c, output, 8, byte);

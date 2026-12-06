@@ -7,6 +7,7 @@
 #include "xlat/eq.h"
 #include <array>
 #include "game/native_entries.h"
+#include "game/processor_state.h"
 #include "game/vector_table.h"
 #include "game/vram.h"
 #include "game/execution.h"
@@ -131,7 +132,7 @@ bool tick_60hz(gsp_t *c)
     }
     c->r[A2] = frame.counters + 5 * 8;
     c->r[A1] = 1;
-    c->st_rest &= ~GSP_ST_IE;
+    set_status(c, status(c) & ~GSP_ST_IE);
     write_raw(c, hw::INTENB + hw::DIP, 1, 1);
     const auto count = read_frame_word(c, FrameWord::interrupt_count) + 1;
     write_frame_word(c, FrameWord::interrupt_count, count);
@@ -161,7 +162,7 @@ void show_next_page(gsp_t *c, uint32_t mode)
     const unsigned hidden_y = page ? D::PAGE1YO : 0;
     show_display_page(board, static_cast<uint16_t>(start), true);
     write_frame_word(c, FrameWord::page, ~page);
-    c->st_rest &= ~GSP_ST_IE;
+    set_status(c, status(c) & ~GSP_ST_IE);
     unsigned tries = 26000 / 8;
     while (!board.direct_video && static_cast<int32_t>(rd_word(c, eq::sys::DMACTRL)) < 0 && !c->stop) {
         if (!--tries) {
@@ -218,14 +219,14 @@ bool update_video(gsp_t *c, uint32_t saved_mode)
     c->io[8] = static_cast<uint16_t>(saved_mode);
     if (!can_draw) return true;
     native::hit(draw);
-    c->st_rest |= GSP_ST_IE;
+    set_status(c, status(c) | GSP_ST_IE);
     transfer_pending_palettes(c);
     const auto sky = read_frame_word(c, FrameWord::sky);
     board.screen.set_color(0, static_cast<uint16_t>(sky));
     write_frame_word(c, FrameWord::drawing, 1);
     write_raw(c, hw::INTENB + hw::DIP, 1, 1);
     if (!call_cpp<draw_display_frame>(c)) return false;
-    c->st_rest &= ~GSP_ST_IE;
+    set_status(c, status(c) & ~GSP_ST_IE);
     write_frame_word(c, FrameWord::drawing, 0);
     return true;
 }
@@ -287,7 +288,7 @@ bool display_tick(gsp_t *c)
     native::hit(interrupt);
     write_raw(c, hw::INTPEND + hw::DIP, 1, c->r[SP]);
     write_raw(c, hw::INTENB + hw::DIP, 1, c->r[SP]);
-    c->st_rest |= GSP_ST_IE;
+    set_status(c, status(c) | GSP_ST_IE);
     c->fs[0] = 16;
     c->fe[0] = 1;
     c->r[A1] = read_frame_word(c, FrameWord::rolling) + 1;
@@ -307,7 +308,7 @@ bool display_tick(gsp_t *c)
 bool display_interrupt_ready(const gsp_t *c)
 {
     const unsigned pending = c->io[0x11] & c->io[0x12];
-    return (c->st_rest & GSP_ST_IE) && (pending & GSP_INT_DI) && !(pending & GSP_INT_HI);
+    return (status(c) & GSP_ST_IE) && (pending & GSP_INT_DI) && !(pending & GSP_INT_HI);
 }
 
 bool can_deliver_display_tick(gsp_t *c, uint32_t entry)
@@ -320,25 +321,25 @@ bool can_deliver_display_tick(gsp_t *c, uint32_t entry)
 
 bool deliver_display_tick(gsp_t *c, uint32_t entry)
 {
-    const auto pc = c->pc, status = gsp_get_st(c), sp = c->r[SP];
+    const auto pc = c->pc, saved_status = status(c), sp = c->r[SP];
     std::array<uint32_t, saved_regs.size()> saved;
     for (size_t i = 0; i < saved.size(); ++i) saved[i] = c->r[saved_regs[i]];
     // Nested board services still observe the interrupted stack depth.
     c->r[SP] -= 32u * (2u + static_cast<uint32_t>(saved.size()));
     c->pc = entry;
-    c->st_rest &= ~(GSP_ST_IE | GSP_ST_PBX);
+    set_status(c, status(c) & ~(GSP_ST_IE | GSP_ST_PBX));
     if (!display_tick(c)) {
         // Restart or a suspended board service takes ownership of the live interrupt.
         // Materialize only its reserved slots, leaving nested frames and their SP intact.
         uint32_t slot = sp;
         wr_long(c, slot -= 32, pc);
-        wr_long(c, slot -= 32, status);
+        wr_long(c, slot -= 32, saved_status);
         for (auto value : saved) wr_long(c, slot -= 32, value);
         return false;
     }
     for (size_t i = 0; i < saved.size(); ++i) c->r[saved_regs[i]] = saved[i];
     c->r[SP] = sp;
-    gsp_set_st(c, status);
+    set_status(c, saved_status);
     c->pc = pc;
     native::hit(direct_irq);
     return true;
@@ -349,7 +350,7 @@ bool handle_frame_interrupt(gsp_t *c)
     for (auto reg : saved_regs) push_word(c, c->r[reg]);
     if (!display_tick(c)) return false;
     for (auto i = saved_regs.rbegin(); i != saved_regs.rend(); ++i) c->r[*i] = pop_word(c);
-    gsp_set_st(c, pop_word(c));
+    set_status(c, pop_word(c));
     c->pc = pop_word(c);
     return true;
 }

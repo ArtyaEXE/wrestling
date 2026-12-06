@@ -1,4 +1,5 @@
 #include "game/display.h"
+#include "game/board.h"
 #include "game/screen_effects.h"
 #include "machine/machine.h"
 #include "video/transition_pixels.h"
@@ -17,7 +18,7 @@ video::Surface bitmap(machine::Machine &board)
 void set_pixel_plane(gsp_t *c, uint32_t shadow, uint16_t control)
 {
     wr_word(c, shadow, control);
-    machine::machine_of(c)->write16(S::SYSCTRL, control);
+    game::write_register(*machine::machine_of(c), S::SYSCTRL, control);
 }
 
 using namespace screen_dissolve;
@@ -73,7 +74,7 @@ uint32_t copy_batch(gsp_t *c, uint32_t table, uint32_t strip_offset, uint32_t so
         palette_latch = video::copy_transition_pair(image, source, destination);
         palette_latch = video::copy_transition_pair(image, source + image.w, destination + image.w);
     }
-    board.write16(S::DMACMAP, palette_latch);
+    game::write_register(board, S::DMACMAP, palette_latch);
     set_pixel_plane(c, dissolve.syscopy, S::SYSCINIT);
     return table;
 }
@@ -298,7 +299,7 @@ void draw_screen_scale(gsp_t *c, uint32_t address, unsigned target_row)
         wr_long(c, scale.dcode, scale.draw_code);
     }
     const auto draw = video::draw_transition_scale(image, target_row, snapshot, rd_word(c, scale.scale));
-    if (draw.palette_latch) board.write16(S::DMACMAP, *draw.palette_latch);
+    if (draw.palette_latch) game::write_register(board, S::DMACMAP, *draw.palette_latch);
     if (draw.clear_b0) c->r[B0] = 0;
 }
 

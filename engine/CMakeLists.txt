@@ -129,9 +129,14 @@ if(TRUE)
   endif()
 endif()
 
-add_library(wwf_runtime OBJECT
+set(WWF_RUNTIME_SOURCES
   src/core_machine.cpp
   src/game/game_ram.cpp
+  src/game/board.cpp
+  src/game/state_bind.cpp
+  src/game/state_io.cpp
+  src/game/boot.cpp
+  src/game/frame.cpp
   src/game/ram_access.cpp
   src/game/state_access.cpp
   src/game/display_state.cpp
@@ -150,7 +155,7 @@ add_library(wwf_runtime OBJECT
   src/video/screen.cpp
   src/machine/images.cpp
   src/audio/player.cpp
-  src/native/native.cpp
+  src/game/native_registry.cpp
   src/game/health.cpp
   src/game/wrestler_hit.cpp
   src/game/reactions.cpp
@@ -184,7 +189,7 @@ add_library(wwf_runtime OBJECT
   src/game/mproc.cpp
   src/game/dirq.cpp
   src/game/screen_shake.cpp
-  src/native/waits.cpp
+  src/game/waits.cpp
   src/game/cabinet_credits.cpp
   src/game/credit_panel.cpp
   src/game/win_streak.cpp
@@ -297,6 +302,7 @@ add_library(wwf_runtime OBJECT
   src/game/secret.cpp
   ${WWF_XLAT_DIR}/eq.h
 )
+add_library(wwf_runtime OBJECT ${WWF_RUNTIME_SOURCES})
 # src/game uses the source's equates: #include "xlat/eq.h" (tools/xlat/xgen.py)
 target_include_directories(wwf_runtime PUBLIC src src/machine ${CMAKE_BINARY_DIR})
 target_link_libraries(wwf_runtime PUBLIC SDL2::SDL2)
@@ -311,6 +317,14 @@ target_include_directories(wwf_execution_reference PRIVATE src src/machine ${CMA
 target_compile_definitions(wwf_execution_reference PRIVATE WWF_REFERENCE=1)
 
 add_executable(wwf_engine src/main.cpp)
+# The standalone game: the same game modules without the virtual CPU (cpu.cpp, machine.cpp), the
+# reference's front-end (core_machine.cpp) or the empty translated-module table. game/player.cpp
+# provides the Core front-end and game/frame.cpp the frame cycle over the game's direct entries.
+set(WWF_GAME_RUNTIME_SOURCES ${WWF_RUNTIME_SOURCES})
+list(REMOVE_ITEM WWF_GAME_RUNTIME_SOURCES
+  src/core_machine.cpp src/machine/cpu.cpp src/machine/machine.cpp
+  ${PROJECT_SOURCE_DIR}/src/machine/no_translated_modules.cpp)
+list(APPEND WWF_GAME_RUNTIME_SOURCES src/game/player.cpp)
 set(WWF_STANDALONE_SOURCES
   "${PROJECT_SOURCE_DIR}/src/machine/no_translated_modules.cpp"
   "${PROJECT_SOURCE_DIR}/src/machine/player_arena.cpp"
@@ -338,8 +352,13 @@ set(WWF_STANDALONE_SOURCES
   "${PROJECT_SOURCE_DIR}/src/game/bonus_message.cpp"
   "${PROJECT_SOURCE_DIR}/src/game/combat_messages.cpp"
   "${PROJECT_SOURCE_DIR}/src/video/transition_pixels.cpp")
-add_executable(wwf_game EXCLUDE_FROM_ALL src/main.cpp ${WWF_STANDALONE_SOURCES})
-target_link_libraries(wwf_game PRIVATE wwf_runtime wwf_execution_game)
+set(WWF_GAME_SOURCES ${WWF_STANDALONE_SOURCES})
+list(REMOVE_ITEM WWF_GAME_SOURCES "${PROJECT_SOURCE_DIR}/src/machine/no_translated_modules.cpp")
+add_library(wwf_game_runtime OBJECT ${WWF_GAME_RUNTIME_SOURCES})
+target_include_directories(wwf_game_runtime PUBLIC src src/machine ${CMAKE_BINARY_DIR})
+target_link_libraries(wwf_game_runtime PUBLIC SDL2::SDL2)
+add_executable(wwf_game EXCLUDE_FROM_ALL src/main.cpp ${WWF_GAME_SOURCES})
+target_link_libraries(wwf_game PRIVATE wwf_game_runtime wwf_execution_game)
 if(WIN32)
   add_custom_command(TARGET wwf_game POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:wwf_game>
@@ -351,6 +370,8 @@ if(WWF_HEADLESS_TESTS AND MSVC)
   target_compile_definitions(wwf_game PRIVATE SDL_MAIN_HANDLED)
   target_link_options(wwf_runtime INTERFACE /DELAYLOAD:SDL2.dll)
   target_link_libraries(wwf_runtime INTERFACE delayimp)
+  target_link_options(wwf_game_runtime INTERFACE /DELAYLOAD:SDL2.dll)
+  target_link_libraries(wwf_game_runtime INTERFACE delayimp)
 elseif(TARGET SDL2::SDL2main)
   target_link_libraries(wwf_engine PRIVATE SDL2::SDL2main)
   target_link_libraries(wwf_game PRIVATE SDL2::SDL2main)
@@ -358,15 +379,22 @@ endif()
 target_link_libraries(wwf_engine PRIVATE wwf_runtime wwf_xgame wwf_execution_reference)
 if(MSVC)
   target_compile_options(wwf_runtime PUBLIC /W4 /utf-8)
+  target_compile_options(wwf_game_runtime PUBLIC /W4 /utf-8)
   target_link_options(wwf_engine PRIVATE /MAP)
   target_link_options(wwf_game PRIVATE /MAP)
   set_property(TARGET wwf_engine PROPERTY WIN32_EXECUTABLE FALSE)
 else()
   target_compile_options(wwf_runtime PUBLIC -Wall -Wextra -Wpedantic)
+  target_compile_options(wwf_game_runtime PUBLIC -Wall -Wextra -Wpedantic)
 endif()
 
 # Generated game tables/ROM images the core reads at run time.
 target_compile_definitions(wwf_runtime PUBLIC
+  WWF_DEFAULT_PROG="${WWF_XLAT_DIR}"
+  WWF_DEFAULT_GEN="${WWF_GEN_DIR}"
+  WWF_DEFAULT_IMG="${WWF_ORIG_DIR}/IMG"
+  WWF_DEFAULT_SOUNDS="${CMAKE_CURRENT_SOURCE_DIR}/../build/sounds")
+target_compile_definitions(wwf_game_runtime PUBLIC
   WWF_DEFAULT_PROG="${WWF_XLAT_DIR}"
   WWF_DEFAULT_GEN="${WWF_GEN_DIR}"
   WWF_DEFAULT_IMG="${WWF_ORIG_DIR}/IMG"

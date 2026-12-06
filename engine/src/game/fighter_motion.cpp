@@ -95,7 +95,7 @@ DroneStateView drone_state(gsp_t *c, uint32_t fighter)
 {
     if (c->camera_ram_base) {
         auto &m = *machine::machine_of(c);
-        if (const auto *body = m.fighter_motion(fighter))
+        if (const auto *body = fighter_motion(m, fighter))
             return {c, fighter, &m.drones[body - m.fighter_motions.data()]};
     }
     return {c, fighter, nullptr};
@@ -134,7 +134,7 @@ void schedule_fighter_animation_exit(gsp_t *c, uint32_t fighter, FighterAnimatio
 {
     auto &m = *machine::machine_of(c);
     const auto address = m.legacy_fighter_animation_exits[static_cast<unsigned>(exit)];
-    if (auto *body = m.fighter_motion(fighter)) {
+    if (auto *body = fighter_motion(m, fighter)) {
         m.fighter_animation_exits[body - m.fighter_motions.data()] = exit;
         body->activity.continuation.write(address);
         return;

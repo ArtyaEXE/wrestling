@@ -26,7 +26,21 @@
 #include "audio/gameplay.h"
 #include "audio/sound_port.h"
 
-namespace wwf::machine {
+namespace wwf {
+
+namespace machine {
+struct Machine;
+}
+
+// The build's mode (game/execution.cpp, compiled per player): the reference build with translated
+// modules linked keeps the board's legacy paths, the standalone game has none.
+namespace game {
+bool translated_modules();
+std::pair<PresentationWords, unsigned> legacy_presentation_words(const machine::Machine &m,
+                                                                 const PresentationContinuation &task);
+}
+
+namespace machine {
 
 // bit addresses
 constexpr uint32_t kVramEnd = 0x00400000u;   // 512 x 1024 pixels, 8 bits each as the CPU sees them
@@ -278,7 +292,11 @@ struct Machine {
                 }
             const auto camera_return = game::legacy_crowd_return(game::CrowdExit::camera_flash);
             const auto crowd_return = game::legacy_crowd_return(game::CrowdExit::crowd_flash);
-            const auto animation_wake = gsp_nmodules ? 0u : symbol("PROGRESS::ANIM_CROWD.wake");
+            uint32_t animation_wake = 0;
+            if (!wwf::game::translated_modules()) {
+                const auto it = symbols.find("PROGRESS::ANIM_CROWD.wake");
+                if (it != symbols.end()) animation_wake = it->second;
+            }
             // Recreate the board's stack words for snapshots. The scheduler uses the task's typed continuation.
             for (unsigned index = 0; index < game::ProcessPool::count; ++index) {
                 const auto &slot = processes.slots[index];
@@ -294,7 +312,7 @@ struct Machine {
                         returns[count++] = {(screen.stack - kRamBase) / 8, game::legacy_attract_return(screen.exit)};
                 }
                 if (slot.presentation) {
-                    const auto [words, size] = legacy_presentation_words(*slot.presentation);
+                    const auto [words, size] = wwf::game::legacy_presentation_words(*this, *slot.presentation);
                     const auto *nested = std::get_if<game::NestedScreenContinuation>(&*slot.presentation);
                     const auto stack = nested ? nested->stack : slot.context.stack;
                     if ((stack & 31) || stack < kRamBase || stack > kRamEnd - size * 32) continue;
@@ -384,4 +402,5 @@ inline Machine *machine_of(gsp_t *c) { return reinterpret_cast<Machine *>(c->hw)
 uint32_t io_read(Machine &m, gsp_t *c, uint32_t addr, int bits);
 void io_write(Machine &m, gsp_t *c, uint32_t addr, int bits, uint32_t value);
 
-}  // namespace wwf::machine
+}  // namespace machine
+}  // namespace wwf

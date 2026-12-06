@@ -5,6 +5,7 @@
 #include "game/particles.h"
 #include "xlat/eq.h"
 #include "game/native_entries.h"
+#include "game/processor_state.h"
 
 namespace wwf::game {
 namespace {
@@ -253,7 +254,7 @@ int launch_glob(gsp_t *c)
     wr_word(c, p + P::SP_LIFESPAN, 60);
     c->r[A8] = rd_long(c, p + P::SP_OBJ);
     const auto style = particle_random(c, 11);
-    gsp_set_st(c, pop_word(c));
+    set_status(c, pop_word(c));
     c->r[A0] = rd_long(c, gsp_add(c, drops.animations, style * 64 + (c->n ? 0 : 32), 0));
     if (!call_cpp<change_particle_animation>(c)) return 1;
     return sleep(c, spray.sleeper, 1, drops.wake);
@@ -321,7 +322,7 @@ int start_glob(gsp_t *c)
         wr_long(c, p + P::SP_OBJ_XPOS, flip ? x + dx : x - dx);
         // SPECIAL saves the sign of the wrestler's X coordinate here.
         c->r[A0] = observed(c, x);
-        push_word(c, gsp_get_st(c));
+        push_word(c, status(c));
         wr_long(c, p + P::SP_OBJ_ZPOS, rd_long(c, owner + W::OBJ_ZPOS) + rd_long(c, c->r[A7] + 32));
         wr_long(c, p + P::SP_OBJ_YPOS, rd_long(c, owner + W::OBJ_YPOS) + (64u << 16));
         const auto speed = rd_long(c, c->r[A7] + 64);
@@ -349,14 +350,14 @@ int start_glob(gsp_t *c)
         // The facing test preserves N from the signed control word for blood drops.
         observed(c, control);
         c->z = !flip;
-        push_word(c, gsp_get_st(c));
+        push_word(c, status(c));
         const auto random_x = particle_random(c, 4u << 16);
         uint32_t vx;
         if constexpr (kind == Drop::sweat) {
-            gsp_set_st(c, pop_word(c));
+            set_status(c, pop_word(c));
             const auto speed = random_x + (1u << 16);
             vx = observed(c, flip ? speed : 0u - speed);
-            push_word(c, gsp_get_st(c));
+            push_word(c, status(c));
         } else {
             vx = random_x - (2u << 16);
         }

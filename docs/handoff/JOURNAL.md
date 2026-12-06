@@ -2,6 +2,48 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="game-launch-frame-cycle-2026-12-06"></a>
+
+## 2026-12-06 — игровой запуск и кадровый цикл: `wwf_game` без машинного слоя
+
+Ветка `drone-ai-entries`, база `b05fdc8`. Игровая цель больше не линкует машинный слой: в его карте
+**0 объектов ядра** (`core_machine`, `cpu`, `machine`, `no_translated_modules`), **0 объектов нативного слоя**
+(`native`, `waits`) и **0 символов `gsp_*`** — включая встроенные копии (`gsp_get_st`, `gsp_set_st`,
+`gsp_plain_ram`, `gsp_may_touch_process_pool`), которые отчёт по внешним ссылкам не видел. Это закрывает хвост,
+на который указал аудит: обработчик кадра `dirq.cpp` больше не читает и не восстанавливает статус/SP/PC через
+API заголовка CPU, а делает это игровыми функциями `game::status`/`game::set_status` (`game/processor_state.h`).
+
+**Что появилось:**
+- `game/player.cpp` — игровой фронтенд `wwf::Core`: загрузка данных и символов, привязка состояния, хук
+  видеокарты/звука, хеши `state_hash`/`visible_hash`/`game_hash`, FWM3 `save_state`/`load_state`, `--trace-game`.
+- `game/frame.cpp` — кадровый цикл игрока: прерывание кадра (DIRQ), очередь задач, растяжение кадра, счётчик
+  GAMSTATE; кадровый срез по прямым входам — `game::run_budget` (`game/execution.cpp`).
+- `game/state_bind.cpp` — своя загрузка состояния: ROM/символы, RAM/CMOS/кадр, привязка восьми игровых структур,
+  восстановление после снимка и сброс процессора (`reset_processor`); `game/state_io.cpp` — формат FWM3.
+- `game/boot.cpp` — холодный старт Free Play (перенесён из `core_machine.cpp`) и штатный вход Start/Continue.
+- `game/board.cpp` — регистры платы и звуковой порт как игровой код; `game/io_access.cpp` ходит через них.
+- `game/processor_state.h` — статусное слово, флаги/поля и проверка пула процессов для игрового кода; таблица
+  векторов (`game/vector_table.cpp`) и `translated_modules()` заменили `gsp_nmodules` в снимках.
+- Сборка: `wwf_game_runtime` (без `core_machine.cpp`, `cpu.cpp`, `machine.cpp`, `no_translated_modules.cpp`);
+  пустая таблица модулей осталась только у стендов. Игровые регистрации нативного слоя перенесены в
+  `game/native_registry.cpp` и `game/waits.cpp` — это игровой код (таблица входов, пробы, входные слова);
+  диспетчер GSP_NATIVE и счётчики остались в `cpu.cpp` у эталона.
+
+**Проверки на этом дереве:**
+- `check_player_without_machine`: **0 / 0 / 0 / 0** (объекты ядра / нативный слой / символы модели / встроенные копии).
+- `check_game_player` (`tools/game_check.py`): 6 сценариев, **62 017 кадров совпали** — quick_start 20 000,
+  quick_attract 30 000, clock_out 4 000, fight 2 800, random_select 1 200, fight_2p 4 017 (со снимков).
+- Штатный Start на новой сборке: в `quick_start` заставка идёт до кадра 300, Start открывает выбор на 304,
+  бой начинается на 861; все кадры до 20 000 совпали с эталоном.
+- `fastcheck --game --from 2400` — 41 из 41; полный CTest — 214 из 214.
+- `route_coverage --player game`: 40 из 41 маршрутов на этом прогоне; `taker_coffin` падает в отладочной
+  clang-сборке на кадре 16983 (`pc 00000000`) при **общем** `build/cov/wwf.cmos`, тогда как MSVC-игрок с тем же
+  CMOS и тот же маршрут со свежим CMOS проходят. Маршруты стенда должны получать свой CMOS, как в ctest; правка
+  стенда — в `link-gate`, после неё перемер. Остаток — в TODO.
+
+**Что осталось:** `init_prog` (холодная загрузка платы) и монетная цепочка `getcoin`/`AUD1`/`GET_CSPT`/
+`ADJUST_CREDITS` — у эталона; 2P-продолжение (`buyin_text`) и хвост виртуальных регистров по покрытию.
+
 <a id="session-final-status-2026-12-06"></a>
 
 ## 2026-12-06 — итог сессии: состояние вехи 5 и точный остаток

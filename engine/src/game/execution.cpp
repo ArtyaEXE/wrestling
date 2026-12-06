@@ -7,6 +7,7 @@
 #include "game/execution.h"
 
 #include "game/native_entries.h"
+#include "game/processor_state.h"
 #include "game/ram_access.h"
 #include "game/vector_table.h"
 
@@ -113,9 +114,42 @@ void trap(gsp_t *c, int n, uint32_t return_pc)
 #endif
     ++c->traps;
     push_word(c, return_pc);
-    push_word(c, gsp_get_st(c));
+    push_word(c, status(c));
     c->st_rest &= ~(GSP_ST_IE | GSP_ST_PBX);
     c->pc = trap_target(c, n);
+}
+
+// One frame slice over the game's direct entries: the machine's gsp_run with no translated code or
+// module table. The reference build keeps the machine's dispatcher.
+void run_budget(gsp_t *c, int32_t budget)
+{
+#ifdef WWF_REFERENCE
+    gsp_run(c, budget);
+#else
+    const auto outer_slice = c->running_slice;
+    c->running_slice = GSP_FRAME_SLICE;
+    c->budget = budget;
+    while (c->budget > 0 && !c->stop) {
+        if (const int t = pending_trap(c); t >= 0) trap(c, t, c->pc);
+        c->hist[c->hist_pos++ & 63] = c->pc;
+        if (c->trace) c->trace(c, c->trace_user);
+        const int32_t before = c->budget;
+        ++c->frame_dispatches;
+        if (gsp_irq_ready(c)) continue;
+        if (!has_natives() || !is_direct_native(c->pc)) {
+            fault(c, c->pc, "jump to an address outside the game's code");
+            break;
+        }
+        gsp_native *entry = find_native(c->pc);
+        if (!entry || c->budget < entry->max_insns || !entry->fn(c)) {
+            fault(c, c->pc, "direct C++ entry declined");
+            break;
+        }
+        ++entry->calls;
+        c->executed += static_cast<uint64_t>(before - c->budget);
+    }
+    c->running_slice = outer_slice;
+#endif
 }
 
 }  // namespace wwf::game

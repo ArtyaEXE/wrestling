@@ -95,15 +95,16 @@ bool discard_background_blocks(gsp_t *c)
     }
 }
 
-bool add_background_block(gsp_t *c)
+bool add_background_block_full(gsp_t *c, bool *full)
 {
+    *full = false;
     auto &r = c->r;
     for (int reg : {A0,A2,A3,A4}) push_word(c,r[reg]);
     push_word(c,after_get);
     if (!allocate_sprite_slot(c)) return false;
     pop_word(c);
     const auto object = r[A0];
-    if (!object) { native::hit(no_slot); c->c = 1; }
+    if (!object) { native::hit(no_slot); *full = true; c->c = 1; }
     else {
         native::hit(new_block);
         const auto block = r[A7];
@@ -168,6 +169,12 @@ bool add_background_block(gsp_t *c)
     }
     for (int reg : {A4,A3,A2,A0}) r[reg] = pop_word(c);
     return true;
+}
+
+bool add_background_block(gsp_t *c)
+{
+    bool full;
+    return add_background_block_full(c, &full);
 }
 
 void bind_background_blocks(const Symbols &s)

@@ -41,7 +41,6 @@ uint32_t load(gsp_t *c, uint32_t addr, int field = 0)
     c->v = 0;
     return v;
 }
-bool le(const gsp_t *c) { return (c->n ^ c->v) || c->z; }
 
 unsigned significant_bits(uint32_t value)
 {
@@ -62,14 +61,17 @@ void get_mpart_offsets(gsp_t *c)
     r[A1] = load(c, r[A0] + kIanioffx);
     r[A2] = load(c, r[A0] + kIanioffy);
     r[A0] = gsp_add(c, r[A0], kIcbz, 0);
+    const auto count = r[A9];
     r[A9] = gsp_sub(c, r[A9], 1, 0);
-    if (!le(c)) {
+    if (static_cast<int32_t>(count) > 1) {
         hit(p_parts);
         do {
             r[A14] = load(c, r[A0] + kIanioffx);
-            if (gsp_sub(c, r[A14], r[A1], 0), !le(c)) r[A1] = r[A14];
+            if (gsp_sub(c, r[A14], r[A1], 0), static_cast<int32_t>(r[A14]) > static_cast<int32_t>(r[A1]))
+                r[A1] = r[A14];
             r[A14] = load(c, r[A0] + kIanioffy);
-            if (gsp_sub(c, r[A14], r[A2], 0), !le(c)) r[A2] = r[A14];
+            if (gsp_sub(c, r[A14], r[A2], 0), static_cast<int32_t>(r[A14]) > static_cast<int32_t>(r[A2]))
+                r[A2] = r[A14];
             r[A0] = gsp_add(c, r[A0], kIcpbz, 0);
         } while (--r[A9] != 0);
     }
@@ -90,15 +92,17 @@ void get_mpart_xsize(gsp_t *c)
     r[A2] = gsp_sub(c, load(c, r[A0] + kIsizex), r[A1], 0);
     r[A0] = gsp_add(c, r[A0], kIcbz, 0);
     r[A9] = gsp_sub(c, r[A9], 1, 0);
-    if (!c->z) {
+    if (r[A9] != 0) {
         hit(p_parts);
         do {
             r[A14] = load(c, r[A0] + kIanioffx);
-            if (gsp_sub(c, r[A14], r[A1], 0), !le(c)) r[A1] = r[A14];
+            if (gsp_sub(c, r[A14], r[A1], 0), static_cast<int32_t>(r[A14]) > static_cast<int32_t>(r[A1]))
+                r[A1] = r[A14];
             r[A14] = load(c, r[A0] + kIsizex);
             r[A3] = load(c, r[A0] + kIanioffx);
             r[A14] = gsp_sub(c, r[A14], r[A3], 0);
-            if (gsp_sub(c, r[A14], r[A2], 0), !le(c)) r[A2] = r[A14];
+            if (gsp_sub(c, r[A14], r[A2], 0), static_cast<int32_t>(r[A14]) > static_cast<int32_t>(r[A2]))
+                r[A2] = r[A14];
             r[A0] = gsp_add(c, r[A0], kIcpbz, 0);
         } while (--r[A9] != 0);
     }
@@ -118,12 +122,12 @@ bool do_roll(gsp_t *c)
     if ((r[A14] = observe_fighter_word(c, r[A13], FighterWord::z_bound)) != 0) {
         const auto distance = r[A14] - r[A0];
         r[A14] = (distance >> 31) ? 0u-distance : distance;
-        if (gsp_sub(c, r[A14], 6, 0), le(c)) roll = false;
+        if (gsp_sub(c, r[A14], 6, 0), static_cast<int32_t>(r[A14]) <= 6) roll = false;
     }
     if (roll) {
         r[A0] = load(c, r[A13] + P::STICK_VAL_CUR) & (G::MOVE_UP | G::MOVE_DOWN);
         c->z = r[A0] == 0;
-        roll = !c->z;
+        roll = r[A0] != 0;
     }
     if (!roll) {
         hit(p_noroll);
@@ -138,8 +142,9 @@ bool do_roll(gsp_t *c)
     r[A14] += 16;
     r[A2] = load(c, r[A14], 1);  // the z velocity
     r[A14] += 32;
-    c->z = !((r[A0] >> G::MOVE_DOWN_BIT) & 1);
-    if (c->z) {
+    const bool down = ((r[A0] >> G::MOVE_DOWN_BIT) & 1) != 0;
+    c->z = !down;
+    if (!down) {
         r[A1] = gsp_sub(c, 0, r[A1], 0);
         r[A2] = gsp_sub(c, 0, r[A2], 0);
     }
@@ -155,7 +160,7 @@ bool do_roll(gsp_t *c)
     r[A14] = gsp_add(c, r[A14], r[A1], 0);
     r[A0] = load(c, load(c, r[A14], 1), 1);
     fighter_track(c, r[A13], FighterTrack::main).store(TrackLong::frame, r[A0]);
-    return c->z;
+    return r[A0] == 0;
 }
 
 void tgt_ground(gsp_t *c)
@@ -218,8 +223,9 @@ void square_root(gsp_t *c)
     r[A1] = gsp_add(c, gsp_sub(c, 0, r[A1], 0), 32, 0);
     r[A14] = 0;
     c->z = 1;
+    const auto exponent = r[A1];
     r[A1] = gsp_sub(c, r[A1], 10, 0);
-    if (!le(c)) {
+    if (static_cast<int32_t>(exponent) > 10) {
         hit(p_sqrt_big);
         r[A1] = gsp_srl(c, gsp_add(c, r[A1], 1, 0), 1);
         r[A14] = r[A1];
@@ -306,7 +312,7 @@ bool roll_chance(gsp_t *c, uint32_t per_thousand)
 {
     c->r[A0] = per_thousand;
     roll_threshold(c, per_thousand, stack_pointer(c) - 32);
-    return !c->c && !c->z;
+    return per_thousand > c->r[A0];
 }
 
 uint32_t draw_signed_random(gsp_t *c, uint32_t magnitude, uint32_t stack_offset_bits)
@@ -339,7 +345,7 @@ bool change_image(gsp_t *c)
     save_register(c,r[A2]);
     save_register(c,r[A3]);
     gsp_sub(c, r[A0], eq::sys::ROM, 0);
-    if (c->c) {
+    if (r[A0] < eq::sys::ROM) {
         hit(p_image_error);
         if (!report_error(c, A.image_error, 2, 2)) return false;
     } else {

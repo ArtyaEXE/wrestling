@@ -190,7 +190,7 @@ bool register_award_icons(const SymbolLookup &sym, std::string &error)
 namespace {
 native::Probe direct_hold_reversal("hold reversal: checked without the caller stack word");
 
-bool publish_hold_reversal(gsp_t *c, bool direct)
+bool publish_hold_reversal(gsp_t *c, bool direct, bool &reversed)
 {
     auto &r = c->r;
     const auto wrestler = r[A13];
@@ -202,6 +202,7 @@ bool publish_hold_reversal(gsp_t *c, bool direct)
     if (input.enough_presses()) set_result_flags(c, r[A14] = input.immobilize);
     if (!input.can_reverse()) {
         c->c = 0;
+        reversed = false;
         return true;
     }
 
@@ -209,25 +210,28 @@ bool publish_hold_reversal(gsp_t *c, bool direct)
     r[A14] = 32;
     if (!(direct ? stop_generated_endless_sound(c) : call_cpp<stop_endless_sound>(c))) return false;
     c->c = 1;
+    reversed = true;
     return true;
 }
 }
 
-bool check_hold_reversal(gsp_t *c) { return publish_hold_reversal(c, false); }
+// The answer as a value; the carry stays published for the original caller.
+bool check_hold_reversal_answer(gsp_t *c, bool &reversed) { return publish_hold_reversal(c, false, reversed); }
+
+bool check_hold_reversal(gsp_t *c)
+{
+    bool reversed;
+    return check_hold_reversal_answer(c, reversed);
+}
 
 // The caller reads the carry: true when the reversal happened. `reversed` is that answer, and the
 // return value stays "the flow continues".
 bool check_move_hold_reversal(gsp_t *c, bool &reversed)
 {
-    bool ok;
-    if (c->running_slice != GSP_DIRECT_TASK || c->trace || c->block_profile) {
-        ok = call_cpp<check_hold_reversal>(c);
-    } else {
-        native::hit(direct_hold_reversal);
-        ok = publish_hold_reversal(c, true);
-    }
-    reversed = c->c != 0;
-    return ok;
+    if (c->running_slice != GSP_DIRECT_TASK || c->trace || c->block_profile)
+        return call_cpp<check_hold_reversal_answer>(c, {}, 1, reversed);
+    native::hit(direct_hold_reversal);
+    return publish_hold_reversal(c, true, reversed);
 }
 
 // The address-based entry only needs the continuation: the carry stays set for the original caller.

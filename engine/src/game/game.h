@@ -290,7 +290,7 @@ void is_a14_behind(gsp_t *c);
 bool ck_ignore(gsp_t *c);  // true: the button is ignored, the original answer in the carry
 void read_switches(gsp_t *c);
 bool keep_attached(gsp_t *c);  // true: the flags still say attached (Z clear), as the original leaves them
-void follow_holder(gsp_t *c, uint32_t held);
+bool follow_holder(gsp_t *c, uint32_t held);  // the same answer as a value
 void update_held_wrestler(gsp_t *c, uint32_t holder);
 // pins.cpp. Each answer is also its carry, for the callers that still run the original code.
 bool ck_teammate_pin(gsp_t *c);  // a teammate has pinned

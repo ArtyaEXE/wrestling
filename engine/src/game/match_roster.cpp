@@ -46,8 +46,9 @@ bool choose_buddies(gsp_t *c)
     r[A8] = 0;
     r[A14] = r[A7];
     for (r[A0] = 8; r[A0]; --r[A0]) {
+        const auto bits = r[A14];
         r[A14] = gsp_srl(c, r[A14], 1);
-        if (c->c) r[A8] = gsp_add(c, r[A8], 1, 0);
+        if (bits & 1) r[A8] = gsp_add(c, r[A8], 1, 0);
     }
     {
         const Frame f(c);
@@ -255,14 +256,14 @@ bool replace_wrestler(gsp_t *c)
     for (r[A0] = roster.positions; ; r[A0] = gsp_add(c, r[A0], 64, 0)) {
         r[A14] = rd_word(c, r[A0] + 64);
         set_result_flags(c, r[A14]);
-        if (c->n) break; // Last position is unconditional.
+        if (static_cast<int32_t>(r[A14]) < 0) break; // Last position is unconditional.
         r[A1] = rd_word(c, r[A0]);
         r[A14] = gsp_sub(c, gsp_sra(c, rd_long(c, roster.left), 16), 30, 0);
         gsp_sub(c, r[A1], r[A14], 0);
-        if (c->z || (c->n ^ c->v)) break;
+        if (static_cast<int32_t>(r[A1]) <= static_cast<int32_t>(r[A14])) break;
         r[A14] = gsp_add(c, r[A14], 460, 0);
         gsp_sub(c, r[A1], r[A14], 0);
-        if (!(c->n ^ c->v)) break;
+        if (static_cast<int32_t>(r[A1]) >= static_cast<int32_t>(r[A14])) break;
     }
     wr_word(c, p + P::OBJ_XPOSINT, rd_word(c, r[A0]));
     wr_word(c, p + P::OBJ_ZPOSINT, rd_word(c, r[A0] + 16));

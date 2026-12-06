@@ -338,7 +338,7 @@ void calc_closest(gsp_t *c)
         }
         if (compare) {
             gsp_sub(c,biased,a14 = rd_word(c,CC.biased_range),0);
-            if (!(c->n ^ c->v) && !c->z) { set_result_flags(c,x); continue; }
+            if (static_cast<int32_t>(biased) > static_cast<int32_t>(a14)) { set_result_flags(c,x); continue; }
         }
         wr_word(c, CC.biased_range, biased);
         a3 = dist;
@@ -375,8 +375,9 @@ void auto_pin_check(gsp_t *c)
     bool down = !gsp_sub(c,mode,P::MODE_DEAD,0);
     if (down) {
         set_result_flags(c,r[A14] = field(c,P::STATUS_FLAGS));
-        c->z = !(r[A14] & (1u << P::B_DID_PIN));
-        if (!c->z) return;
+        const bool pinned = (r[A14] & (1u << P::B_DID_PIN)) != 0;
+        c->z = !pinned;
+        if (pinned) return;
         const auto opponent = r[A0] = opponent_process(c, r[A13]);
         set_result_flags(c,r[A14] = rd_word(c,opponent+P::STATUS_FLAGS));
         down = c->z = !(r[A14] & (1u << P::B_ZOMBIE));
@@ -391,10 +392,11 @@ void auto_pin_check(gsp_t *c)
     r[A14] = gsp_add(c,field(c,P::AUTO_PIN_CNTDOWN),1,0);
     set_field(c,P::AUTO_PIN_CNTDOWN,r[A14]);
     gsp_sub(c,r[A14],3*D::TSEC,0);
-    if (c->n ^ c->v) return;
+    if (static_cast<int32_t>(r[A14]) < static_cast<int32_t>(3*D::TSEC)) return;
     set_result_flags(c,r[A14] = field(c,P::ANIMODE));
-    c->z = !(r[A14] & (1u << N::MODE_UNINT_BIT));
-    if (!c->z) return;
+    const bool uninterruptible = ((r[A14] >> N::MODE_UNINT_BIT) & 1) != 0;
+    c->z = !uninterruptible;
+    if (uninterruptible) return;
     hit(p_autopin_drone);
     set_fighter_word(c, c->r[A13], FighterWord::control_type, r[A14] = P::PTYPE_DRONE);
     set_result_flags(c,r[A14]);

@@ -712,7 +712,9 @@ bool hit_run(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
     r[A0] = runner_x;
     r[A1] = victim_x;
     gsp_sub(c, victim_x, runner_x, 0);
-    const auto velocity = (c->n ^ c->v) ? speed : gsp_sub(c, 0, speed, 0);
+    const auto velocity = static_cast<int32_t>(victim_x) < static_cast<int32_t>(runner_x)
+                              ? speed
+                              : gsp_sub(c, 0, speed, 0);
     wr_long(c, runner + P::OBJ_XVEL, r[A2] = velocity);
     return collis_off(c, runner);
 }
@@ -1139,18 +1141,19 @@ bool hit_kick(gsp_t *c, StrikeActors actors)
 
 // The flying kick: the kicker rebounds (half his speed, capped) and up; a blocker flails (carry set); else
 // knocked back and down (carry clear).
-bool hit_flykick_r(gsp_t *c, StrikeActors actors)
+bool hit_flykick_r_answer(gsp_t *c, StrikeActors actors, bool &blocked_answer)
 {
     auto &r = c->r;
     const auto [attacker, victim] = actors;
     const auto incoming = rd_long(c, attacker + P::OBJ_XVEL);
     auto rebound = abs_flags(c, gsp_sra(c, incoming, 1));
-    if (gsp_sub(c, rebound, 0x00020000u, 0), !(c->n ^ c->v)) rebound = 0x00040000u;
+    if (gsp_sub(c, rebound, 0x00020000u, 0), static_cast<int32_t>(rebound) >= 0x00020000) rebound = 0x00040000u;
     set_result_flags(c, r[A14] = incoming);
-    if (!c->n) rebound = gsp_sub(c, 0, rebound, 0);
+    if ((incoming >> 31) == 0) rebound = gsp_sub(c, 0, rebound, 0);
     wr_long(c, attacker + P::OBJ_XVEL, rebound);
     wr_long(c, attacker + P::OBJ_YVEL, r[A0] = 0x00040000u);
     if (blocked(c, victim)) {
+        blocked_answer = true;
         if (!direct<flail_from_block>(c, actors)) return false;
         c->c = 1;
         return true;
@@ -1165,8 +1168,15 @@ bool hit_flykick_r(gsp_t *c, StrikeActors actors)
     if (!start_recovery(c, actors) || !anim1a(c, victim, fighter_impact_animation(c, victim, ImpactAnimation::fall_back))) return false;
     away_x(c, actors, 0x00020000u);
     collis_off(c, attacker);
+    blocked_answer = false;
     c->c = 0;
     return true;
+}
+
+bool hit_flykick_r(gsp_t *c, StrikeActors actors)
+{
+    bool ignored = false;
+    return hit_flykick_r_answer(c, actors, ignored);
 }
 
 bool hit_bigknee(gsp_t *c, StrikeActors actors)
@@ -1331,7 +1341,7 @@ bool resolve_projectile_contact(gsp_t *c, ProjectileContact contact)
         wr_word(c, victim + P::DELAY_METER, 10 * 60);
         const auto distance = abs_flags(c, rd_word(c, thrower() + P::OBJ_XPOSINT) - rd_word(c, victim + P::OBJ_XPOSINT));
         r[A14] = distance;
-        if (gsp_sub(c, distance, 0x5C, 0), !(c->n ^ c->v)) {  // not jrlt: far enough to push back
+        if (gsp_sub(c, distance, 0x5C, 0), static_cast<int32_t>(distance) >= 0x5C) {  // not jrlt: far enough to push back
             native::hit(p_pulled_far);
             speed = facing_x(c, victim, 0x00040000u);
         }
@@ -1401,8 +1411,12 @@ bool hit_hitcheck(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
 // The flying elbow: as the flying kick; when it lands (not blocked) the diver bounces back the other way.
 bool hit_flyelbow(gsp_t *c, StrikeActors actors)
 {
-    if (!direct<hit_flykick_r>(c, actors)) return false;
-    if (c->c) return true;
+    bool was_blocked = false;
+    {
+        const Frame frame(c);
+        if (!hit_flykick_r_answer(c, actors, was_blocked)) return false;
+    }
+    if (was_blocked) return true;
     const auto xvel = actors.attacker + P::OBJ_XVEL;
     wr_long(c, xvel, c->r[A14] = gsp_sub(c, 0, rd_long(c, xvel), 0));
     return true;
@@ -1443,7 +1457,7 @@ bool slash(gsp_t *c, StrikeActors actors, bool down)
         const auto ax = rd_word(c, attacker + P::OBJ_XPOSINT), vx = rd_word(c, victim + P::OBJ_XPOSINT);
         r[A0] = ax;
         gsp_sub(c, vx, ax, 0);
-        const auto shift = (c->n ^ c->v) || c->z ? 5u : gsp_sub(c, 0, 5, 0);  // jrle #ok
+        const auto shift = static_cast<int32_t>(vx) <= static_cast<int32_t>(ax) ? 5u : gsp_sub(c, 0, 5, 0);  // jrle #ok
         r[A2] = shift;
         wr_word(c, victim + P::OBJ_XPOSINT, r[A1] = gsp_add(c, vx, shift, 0));
     }

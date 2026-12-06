@@ -24,6 +24,7 @@ struct {
     uint32_t clock, clock_digits, matches, howard;
     uint32_t wake_initials[2], wake_join[2], wake_active[2];
     uint32_t layouts[7][2], text[6], continue_layouts[3][2], continue_text[3];
+    uint32_t buyin_layouts[4][2], buyin_texts[3];
 } screen;
 constexpr uint32_t kName = 0x140, kMugshots = 0x170, kCounter = 0x2f0;
 native::Probe waiting("select: player not in yet: a tick"), joined("select: player joined"),
@@ -92,6 +93,53 @@ bool prompt_line(gsp_t *c, const uint32_t (&layout)[2], uint32_t text)
 bool text_line(gsp_t *c, unsigned layout, unsigned text)
 {
     return prompt_line(c, screen.layouts[layout], screen.text[text]);
+}
+
+// SELECT.ASM buyin_text: the continue/buy-in text. Free play prints three lines (the same wording as the
+// free-play prompt above); a paid cabinet puts the continue price first and prints six.
+bool buyin_line(gsp_t *c, uint32_t setup, uint32_t text)
+{
+    if (!call_cpp<setup_message>(c, {{A2, setup}})) return false;
+    wr_word(c, screen.message_id, prompt_id(c));
+    return call_cpp<print_centered_text>(c, {{A4, text}});
+}
+
+bool draw_buyin_text(gsp_t *c)
+{
+    const auto arg = c->r[A10];
+    if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJFREPL}})) return false;
+    if (!c->z) {
+        return buyin_line(c, screen.continue_layouts[0][arg != 0], screen.continue_text[0]) &&
+               buyin_line(c, screen.continue_layouts[1][arg != 0], screen.continue_text[1]) &&
+               buyin_line(c, arg ? screen.continue_layouts[2][1] : screen.buyin_layouts[3][0],
+                          screen.continue_text[2]);
+    }
+    push_word(c, c->r[A8]);
+    if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJCCONT}})) return false;
+    const auto cost = c->r[A0];
+    const auto digit = static_cast<int32_t>(cost) < 10 ? cost : 9u;
+    uint32_t x = 0x00320000u;
+    if (cost == 1) x = 0x00360000u;
+    if (arg) {
+        x = 0x01220000u;
+        if (cost == 1) x = 0x01260000u;
+    }
+    if (!call_cpp<begin_palette_object>(c, {{A0, x}, {A1, 0x006E0000u},
+                                            {A2, rd_long(c, screen.digits + digit * 32)}, {A3, 0x130u},
+                                            {A4, eq::sys::DMAWNZ | eq::display::M_SCRNREL}, {A5, prompt_id(c)},
+                                            {A6, 0}, {A7, 0}, {B0, screen.yellow}})) return false;
+    c->r[A8] = pop_word(c);
+    const auto line = [&](const uint32_t (&layout)[2], uint32_t text) {
+        return buyin_line(c, layout[arg != 0], text);
+    };
+    if (!call_cpp<setup_message>(c, {{A2, screen.buyin_layouts[0][arg != 0]}})) return false;
+    wr_word(c, screen.message_id, prompt_id(c));
+    if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJCCONT}})) return false;
+    if (!call_cpp<print_centered_text>(c, {{A4, c->r[A0] == 1 ? screen.buyin_texts[1] : screen.buyin_texts[0]}}))
+        return false;
+    return line(screen.buyin_layouts[1], screen.buyin_texts[2]) &&
+           line(screen.buyin_layouts[2], screen.continue_text[1]) &&
+           line(screen.buyin_layouts[3], screen.continue_text[2]);
 }
 
 int check_credit(gsp_t *c, bool continuing);
@@ -361,13 +409,17 @@ bool register_select_messages(const SymbolLookup &sym, std::string &error)
                s("__blk260#str_text3b"), s("__blk260#str_text4")},
               {{s("__blk370#ln0_setup"), s("__blk370#ln0_setupb")}, {s("__blk370#ln1_setup"), s("__blk370#ln1_setupb")},
                {s("__blk370#ln2_setup"), s("__blk370#ln2_setupb")}},
-              {s("__blk370#str_text0"), s("__blk370#str_text"), s("__blk370#str_text2")}};
+              {s("__blk370#str_text0"), s("__blk370#str_text"), s("__blk370#str_text2")},
+              {{s("__blk370#ln3_setup"), s("__blk370#ln3_setupb")}, {s("__blk370#ln4_setup"), s("__blk370#ln4_setupb")},
+               {s("__blk370#ln1_setupx"), s("__blk370#ln1_setupxb")}, {s("__blk370#ln2_setupx"), s("__blk370#ln2_setupxb")}},
+              {s("__blk370#str_text3"), s("__blk370#str_text3b"), s("__blk370#str_text4")}};
     blink = {s("FNT9RED_P"), s("FNT9WHT_P"), s("OBJLST"), s("SELECT::__blk260.x.wake"), s("SELECT::__blk260.x2.wake")};
     const std::pair<uint32_t, gsp_native_fn> entries[] = {
         {s("player_cursor"), player_cursor}, {screen.wake_active[0], enter_active}, {screen.wake_active[1], enter_active},
         {screen.wake_join[0], poll_join<false>}, {screen.wake_join[1], poll_join<true>},
         {screen.wake_initials[0], [](gsp_t *c){ return wait_initials<false>(c, true); }}, {screen.wake_initials[1], [](gsp_t *c){ return wait_initials<true>(c, true); }},
-        {s("blink_rndper"), color_messages<true>}, {blink.to_red, color_messages<true>}, {blink.to_white, color_messages<false>}
+        {s("blink_rndper"), color_messages<true>}, {blink.to_red, color_messages<true>}, {blink.to_white, color_messages<false>},
+        {screen.buyin, [](gsp_t *c) { return draw_buyin_text(c) ? returns(c) : 1; }}
     };
     if (!error.empty()) return false;
     for (const auto &[addr, fn] : entries) {

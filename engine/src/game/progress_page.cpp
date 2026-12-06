@@ -59,7 +59,7 @@ bool create_wrestlers(gsp_t *c)
         r[A4] = gsp_srl(c, r[A4], 8);
         r[A10] = gsp_add(c, r[A10], 1, 0);
         r[A3] = gsp_sub(c, r[A3], 1, 0);
-    } while (!c->z);
+    } while (r[A3] != 0);
     return true;
 }
 
@@ -86,7 +86,7 @@ int build_page(gsp_t *c)
     wr_word(c, a.match_time, 10);
     r[A10] = ld(c, a.current);
     gsp_sub(c, r[A10], a.ladder, 0);
-    if (!(c->n ^ c->v)) {
+    if (static_cast<int32_t>(r[A10]) >= static_cast<int32_t>(a.ladder)) {
         native::hit(dead);
         r[A1] = ld(c, r[A10]);
         count_ladder_opponents(c);
@@ -104,8 +104,9 @@ int build_page(gsp_t *c)
     r[A9] = eq::plyr::PSIDE_PLYR1;
     r[A10] = 0;
     r[A11] = rd_word(c, a.index[0]);
-    r[A0] = gsp_srl(c, rd_word(c, a.pstatus), 1);
-    if (!c->c) r[A11] = rd_word(c, a.index[1]);
+    const auto pstatus = rd_word(c, a.pstatus);
+    r[A0] = gsp_srl(c, pstatus, 1);
+    if (!(pstatus & 1)) r[A11] = rd_word(c, a.index[1]);
     save_register(c, r[A11]);
     if (!call_cpp<create_special_process>(c, {{A1, G::WMAINT_PID}, {A7, a.temp_wrestler}})) return 1;
     r[A11] = restore_register(c);

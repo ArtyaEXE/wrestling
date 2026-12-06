@@ -46,7 +46,7 @@ bool tables(gsp_t *c)
     r[A10] = gsp_add(c, gsp_sll(c, observe_fighter_word(c, r[A13], FighterWord::roster_slot), 9), A.wrest_joystat, 0);
     r[A0] = load(c, r[A10] + 0x10);  // when his switches last changed
     r[A1] = load(c, A.round_tickcount);
-    if (gsp_sub(c, r[A1], r[A0], 0), !c->z) return true;
+    if (gsp_sub(c, r[A1], r[A0], 0), r[A1] != r[A0]) return true;
     hit(p_changed);
     for (;;) {  // #next_table
         r[A2] = load(c, r[A11], 1);
@@ -57,23 +57,26 @@ bool tables(gsp_t *c)
         r[A0] = load(c, r[A2]);
         r[A1] = load(c, r[A2] + 0x10);
         r[A14] = load(c, r[A9], 1) & 0xFFFF;
-        c->z = (r[A14] &= ~r[A1]) == 0;
-        if (c->z) continue;
+        r[A14] &= ~r[A1];
+        c->z = r[A14] == 0;
+        if (r[A14] == 0) continue;
         hit(p_table);
         for (;;) {  // #loop: the sequence's next step
             r[A0] = load(c, r[A2]);
             r[A2] += 16;
-            if (c->n) {  // #match: all its steps found
+            if (r[A0] & 0x80000000u) {  // #match: all its steps found
                 hit(p_match);
-                c->z = !(((r[A14] = load(c, r[A13] + P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1);
-                if (!c->z) {
+                r[A14] = load(c, r[A13] + P::STATUS_FLAGS);
+                const bool zombie = ((r[A14] >> P::B_ZOMBIE) & 1) != 0;
+                c->z = !zombie;
+                if (zombie) {
                     hit(p_zombie);
                     return true;
                 }
                 r[A0] &= 0x7FFF;
                 r[A1] = load(c, A.round_tickcount) & 0xFFFF;
                 r[A1] = gsp_sub(c, r[A1], r[A7], 0);
-                if (gsp_sub(c, r[A1], r[A0], 0), !(c->n ^ c->v) && !c->z) {
+                if (gsp_sub(c, r[A1], r[A0], 0), static_cast<int32_t>(r[A1]) > static_cast<int32_t>(r[A0])) {
                     hit(p_slow);
                     break;
                 }
@@ -89,9 +92,10 @@ bool tables(gsp_t *c)
                 r[A8] = r[A7];
                 r[A7] = gsp_srl(c, r[A7], 16);
                 r[A8] &= 0xFFFF;
-                c->z = (r[A8] &= ~r[A1]) == 0;
-            } while (c->z && --r[A3] != 0);  // dsjeq
-            if (gsp_sub(c, r[A8], r[A0], 0), !c->z) break;  // #failed
+                r[A8] &= ~r[A1];
+                c->z = r[A8] == 0;
+            } while (r[A8] == 0 && --r[A3] != 0);  // dsjeq
+            if (gsp_sub(c, r[A8], r[A0], 0), r[A8] != r[A0]) break;  // #failed
         }
     }
 }
@@ -104,8 +108,8 @@ bool check_secret_moves(gsp_t *c)
     hit(p_tick);
     if ((r[A14] = load(c, r[A13] + P::IMMOBILIZE_TIME)) != 0) return true;
     r[A14] = observe_fighter_word(c, r[A13], FighterWord::mode);
-    if (gsp_sub(c, r[A14], P::MODE_DIZZY, 0), c->z) return true;
-    if (gsp_sub(c, r[A14], P::MODE_WAITANIM, 0), c->z) return true;
+    if (gsp_sub(c, r[A14], P::MODE_DIZZY, 0), r[A14] == P::MODE_DIZZY) return true;
+    if (gsp_sub(c, r[A14], P::MODE_WAITANIM, 0), r[A14] == P::MODE_WAITANIM) return true;
     if ((r[A14] = observe_fighter_word(c, r[A13], FighterWord::getup_time)) != 0) return true;
     r[A0] = load(c, r[A11], 1);
     r[A11] += 32;

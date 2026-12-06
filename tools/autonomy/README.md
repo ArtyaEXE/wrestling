@@ -40,6 +40,21 @@ python -B tools/autonomy/batch.py build/engine --call start_match_selection --ca
 
 После сборки запустите `cmake --build build/engine --target check_selection_boundary`. Проверка подтверждает, что сам модуль ожидания не читает `A12` и `SP` и не обращается к прежнему механизму возврата. AST проверяет исходник, а `llvm-nm` проверяет внешние ссылки его связанного объекта. Параметры `--source` и `--forbid-call` позволяют выполнить такую же проверку для других пакетов.
 
+## Флаги: кто выставляет и кто решает
+
+`flag_sites.py` переиспользует записи аудита (`cpu-state` для `c->n/z/c/v`), отличает запись от чтения по
+строке исходника, схлопывает записи инстанцирований шаблонов в позиции и раскладывает их по трём ведрам:
+автономная игра, эталон (`WWF_REFERENCE`, `engine/src/machine/`) и формат FWM3 (`state_io.cpp`,
+сохранение/загрузка/хеш в `player.cpp`). В игровом ведре для каждого флага видно, кто его выставляет и кто
+по нему решает: `internal` (в той же функции), `callee` (через вызов в функции), `evaluator`
+(`cond`/`le`/`status`), `generated` (ответ приходит из сгенерированных программ, `call_local_move`) и
+`outside` (вызывающий или обратный вызов).
+
+```powershell
+python -B tools/autonomy/flag_sites.py build/engine --tsv build/flag-sites.tsv
+python -B tools/autonomy/flag_sites.py build/engine --all   # плюс эталонные файлы machine/
+```
+
 ## Карта вызовов
 
 Постройте карту по текущей сборке, затем выполняйте запросы к сохранённому файлу.

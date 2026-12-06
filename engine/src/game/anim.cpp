@@ -340,7 +340,7 @@ bool check_fling_delay(gsp_t *c)
             store_field(c, saved, 1, tick);
             r[A0] = tick - r[A14];
             gsp_sub(c, r[A0], 120, 0);
-            recent = (c->n ^ c->v) != 0;
+            recent = static_cast<int32_t>(r[A0]) < 120;
         }
     }
     const auto address = r[A13] + P::ANIMODE;
@@ -369,7 +369,7 @@ bool check_free_toss(gsp_t *c)
         native::hit(far_toss);
         r[A14] = rd_word(c, w + P::BUT_VAL_CUR);
         gsp_sub(c, r[A14], G::PLAYER_BLOCK_VAL, 0);
-        if (!c->z) {
+        if (r[A14] != G::PLAYER_BLOCK_VAL) {
             r[A0] &= ~N::MODE_STATUS;
             c->z = r[A0] == 0;
         }
@@ -384,7 +384,7 @@ bool face_ring_center(gsp_t *c)
     const auto w = c->r[A13];
     const auto x = rd_word(c, w + P::OBJ_XPOSINT);
     gsp_sub(c, x, eq::ring::RING_X_CENTER, 0);
-    const bool left = (c->n ^ c->v) != 0;
+    const bool left = static_cast<int32_t>(x) < static_cast<int32_t>(eq::ring::RING_X_CENTER);
     const auto control = rd_word(c, w + P::OBJ_CONTROL);
     GSP_NZ(c, control);
     c->v = 0;
@@ -489,7 +489,7 @@ bool restore_human_control(gsp_t *c)
 {
     c->r[A14] = fighter_word(c, c->r[A13], FighterWord::roster_slot);
     gsp_sub(c, c->r[A14], 2, 0);
-    if (c->n ^ c->v) {
+    if (static_cast<int32_t>(c->r[A14]) < 2) {
         c->r[A14] = P::PTYPE_PLAYER;
         set_result_flags(c, c->r[A14]);
         set_fighter_word(c, c->r[A13], FighterWord::control_type, c->r[A14]);

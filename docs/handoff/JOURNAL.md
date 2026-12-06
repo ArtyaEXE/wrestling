@@ -2,6 +2,16 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="coverage-after-direct-entries-2026-12-06"></a>
+
+## 2026-12-06 — все 41 маршрут проходят у автономного игрока; 86,8 % строк игры
+
+Ветка `drone-ai-entries`, база `eb0ba19`. После правки прямых входов пересобран `build/cov` и переснят второй измеритель: `route_coverage --player game --allow-failures` даёт **41 маршрут из 41** (раньше 40) и **33 735 из 38 846 строк `engine/src/game` (86,8 %)**, 3 052 из 3 600 функций, 195 файлов (было 33 332 / 85,8 %). `taker_coffin` больше не падает; наименее покрытые теперь `anim` 85,7 %, `reactions` 83,5 %, `mproc` 79,6 %, `particle_sweat` 60,3 %, `sound_tick` 30,1 %, `display` 77,5 %; `coffin_rise` из худших ушёл. Отчёт — `build/cov/coverage/coverage.tsv`.
+
+Оба измерителя на этой голове: `check_player_without_machine` — 4 объекта ядра, 2 нативного слоя, 16 символов `gsp_*` (TODO − фронтенд); `route_coverage` — 41/41 маршрутов, 86,8 %. Приёмка `game_check_player` — 6 сценариев, 62 017 кадров.
+
+Осталось на автономный EXE: `SLAM_P` (taker_coffin со снимка фиксирует его на кадре 3001), `buyin_text` (fight_2p, 6418), `init_prog` (холодная загрузка) и фронтенд (`core_machine.cpp`), который снимет `cpu.cpp`/`machine.cpp`/стаб из `wwf_game`.
+
 <a id="direct-entries-2026-12-06"></a>
 
 ## 2026-12-06 — в автономном игроке все игровые входы прямые: `und_coffin_up` заработал

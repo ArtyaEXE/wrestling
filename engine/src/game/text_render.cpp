@@ -58,11 +58,11 @@ void string_length(gsp_t *c)
         r[A4] = gsp_add(c, r[A4], 8, 0);
         r[A0] = load_byte(c, r[A4]) & 0xFF;
         c->z = r[A0] == 0;
-        if (c->z) break;
+        if (r[A0] == 0) break;
         gsp_sub(c, r[A0], 1, 0);
-        if (c->z) break;
+        if (r[A0] == 1) break;
         gsp_sub(c, r[A0], 32, 0);
-        if (c->z) {
+        if (r[A0] == 32) {
             native::hit(length_space);
             r[A0] = load_word(c, text.space);
             r[A2] = gsp_add(c, r[A2], r[A0], 0);
@@ -72,13 +72,13 @@ void string_length(gsp_t *c)
         r[A1] = load_field1(c, text.font);
         r[A0] = gsp_add(c, r[A0], r[A1], 0);
         r[A1] = load_field1(c, r[A0]);
-        if (c->z) {
+        if (r[A1] == 0) {
             native::hit(length_missing);
             continue;
         }
         native::hit(length_glyph);
         r[A0] = load_word(c, text.ignore_width);
-        if (c->z) {
+        if (r[A0] == 0) {
             r[A0] = load_word(c, r[A1]);
             r[A2] = gsp_add(c, r[A2], r[A0], 0);
         } else
@@ -138,7 +138,7 @@ bool draw_glyph(gsp_t *c, bool at_mess_z)
             3)) return false;
     r[A1] = load_word(c, text.x);
     r[A0] = load_word(c, text.ignore_width);
-    if (c->z) {
+    if (r[A0] == 0) {
         r[A0] = rd_word(c, r[A8] + eq::display::OSIZEX);
         r[A1] = gsp_add(c, r[A1], r[A0], 0);
     }
@@ -245,9 +245,9 @@ void decimal_digits(gsp_t *c)
         r[A0] &= 0xFu << shift;
         c->z = r[A0] == 0;
         r[A0] = gsp_srl(c, r[A0], shift);
-        if (c->z) {
+        if (r[A0] == 0) {
             set_result_flags(c, r[A3]);
-            if (c->z) {
+            if (r[A3] == 0) {
                 native::hit(leading_zero);
                 continue;
             }
@@ -272,7 +272,7 @@ bool decimal_to_ascii(gsp_t *c)
 {
     auto &r = c->r;
     gsp_sub(c, r[A1], r[A0], 0);
-    if (c->c || c->z) {
+    if (r[A1] <= r[A0]) {
         native::hit(capped);
         r[A0] = r[A1];
         set_result_flags(c, r[A0]);
@@ -295,7 +295,7 @@ void copy_bytes(gsp_t *c, int to, int from)
         r[from] = gsp_add(c, r[from], 8, 0);
         write_raw(c, r[to], 8, read_raw(c, r[from], 8));
         r[A0] = load_byte(c, r[from]);
-    } while (!c->z);
+    } while (r[A0] != 0);
 }
 
 // The NUL of message_buffer: `at` on the byte before it.
@@ -306,7 +306,7 @@ void find_end(gsp_t *c, int at)
     do {
         r[at] = gsp_add(c, r[at], 8, 0);
         r[A0] = load_byte(c, r[at]);
-    } while (!c->z);
+    } while (r[A0] != 0);
     r[at] = gsp_sub(c, r[at], 8, 0);
 }
 

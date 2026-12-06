@@ -617,6 +617,25 @@ OR значением; `body_smoke_wake` — знаковое `A11 >= 17`; `flip
 CTest и `tools/build_engine.cmd` — 215/215. Замер флагов: 737 позиций (игра 725, машинный слой 0, формат 12)
 против 758; чтений 118 против 139.
 
+### Частицы и залпы: брызги, обломки и фейерверк без чтения флагов
+
+В `particle_sweat.cpp`, `particle_debris.cpp` и `fireworks.cpp` было 15 чтений флагов (6, 5 и 4), осталось
+**0**. `start_spray_animation` — бит 0 `rolling` до сдвига; `launch_glob` — бит 31 сохранённого статуса;
+`wake_glob` — знаковое `A0 <= A1` и бит 0 `rolling` для `splash_b`; `reserve_debris_slot` — знаковое
+`count >= DEBRIS_MAX`; `stop_bat_at_ground` — знаковое `A14 <= A1`; `camera_check` — знаковое `A14 <= 3`;
+`pan_congratulate` — возврат `eight_on_one` (перенос = равенство). Публикации
+`gsp_sub`/`gsp_srl`/`set_result_flags`/`set_status` сохранены.
+
+Приёмка: `bench_particles` — 1024 случая движения и тени, 126 скриптов, 968 пробуждений глаз, 165 эмиттеров,
+1009 пробуждений в пяти жизненных циклах; `check_celebration` — три экранных пути, включая `do_fireworks`, и
+четыре восстановления без входа в CPU; `game_check` — 8 сценариев, 77 800 кадров (свидетели PSTATUS 6432 и
+6461); `fastcheck` 41/41; CTest и `tools/build_engine.cmd` — 215/215. Замер флагов: 722 позиции (игра 710,
+машинный слой 0, формат 12) против 737; чтений 103 против 118.
+
+Отдельно: `check_particle_animation_standalone` («did not resume the saved wait and callback») и
+`check_crowd_animation_standalone` («jump to an address outside the game's code») падают и на предыдущих
+master — это разрывы самостоятельного декодера, не от пакетов; профильные стенды запускались напрямую.
+
 ### Как отвечаем на «сколько осталось»
 
 На `097a89e` осталось 421 из 496 проверяемых позиций вехи 5. В ведомости 166 файлов C++ с зависимостями от машины, включая сгенерированный код обработчиков, 236 семейств программ приёмов, 18 таблиц ROM и финальная приёмка EXE. В 489 программах остались 4 703 процессороподобных шага. Все 28 маршрутов прошли 174 532 кадра с нулевыми счётчиками исполнения CPU. Дополнительно совпали 129 000 кадров пяти игровых прогонов. Команда `python tools/autonomy/audit.py --build build/engine --check-only --remaining` повторяет подсчёт, а `python tools/autonomy/remaining.py build/autonomy-field-rules/inventory.json.gz --json` раскрывает состав сохранённой ведомости.

@@ -83,8 +83,9 @@ int start_spray_animation(gsp_t *c, bool normal)
     set_spray_motion(c, c->r[A13]);
     auto animation = rd_long(c, c->r[A9]);
     if (normal && animation == spray.cough) {
-        c->r[A14] = gsp_srl(c, rd_word(c, spray.rolling), 1);
-        if (c->c) animation = spray.spit;
+        const auto rolling = rd_word(c, spray.rolling);
+        c->r[A14] = gsp_srl(c, rolling, 1);
+        if (rolling & 1) animation = spray.spit;
     }
     if (!call_cpp<change_particle_animation>(c, {{A0, animation}})) return 1;
     return sleep(c, spray.sleeper, 2, spray.wake);
@@ -254,8 +255,9 @@ int launch_glob(gsp_t *c)
     wr_word(c, p + P::SP_LIFESPAN, 60);
     c->r[A8] = rd_long(c, p + P::SP_OBJ);
     const auto style = particle_random(c, 11);
-    set_status(c, pop_word(c));
-    c->r[A0] = rd_long(c, gsp_add(c, drops.animations, style * 64 + (c->n ? 0 : 32), 0));
+    const auto status = pop_word(c);
+    set_status(c, status);
+    c->r[A0] = rd_long(c, gsp_add(c, drops.animations, style * 64 + ((status >> 31) ? 0 : 32), 0));
     if (!call_cpp<change_particle_animation>(c)) return 1;
     return sleep(c, spray.sleeper, 1, drops.wake);
 }
@@ -396,14 +398,15 @@ int wake_glob(gsp_t *c)
         c->r[A0] = rd_word(c, p + P::SP_OBJ_YPOSINT);
         c->r[A1] = rd_word(c, p + P::SP_GROUND_Y + 16);
         gsp_sub(c, c->r[A0], c->r[A1], 0);
-        if ((c->n ^ c->v) || c->z) {
+        if (static_cast<int32_t>(c->r[A0]) <= static_cast<int32_t>(c->r[A1])) {
             native::hit(splash);
             c->r[A1] <<= 16;
             wr_long(c, p + P::SP_OBJ_YPOS, c->r[A1]);
             for (auto field : {P::SP_OBJ_YVEL, P::SP_OBJ_XVEL, P::SP_OBJ_ZVEL, P::SP_GRAVITY})
                 wr_long(c, p + field, 0);
-            c->r[A14] = gsp_srl(c, rd_word(c, spray.rolling), 1);
-            if (!call_cpp<change_particle_animation>(c, {{A0, c->c ? drops.splash_b : drops.splash_a}})) return 1;
+            const auto rolling = rd_word(c, spray.rolling);
+            c->r[A14] = gsp_srl(c, rolling, 1);
+            if (!call_cpp<change_particle_animation>(c, {{A0, (rolling & 1) ? drops.splash_b : drops.splash_a}})) return 1;
         }
     }
     c->r[A0] = observed(c, rd_word(c, p + P::SP_DIE));

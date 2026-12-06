@@ -4,8 +4,9 @@ For each scenario it takes the natives_<scenario>_native command from ctest, run
 wwf_engine (the reference, with translated code) and on wwf_game (the standalone player), both with
 --trace-game, and compares the frame-by-frame game hashes. This is the acceptance check for the
 standalone player: it must reach the same game state without the machine behind it. Only the
-scenarios that start through the port's own start are used: the arcade cold boot (--arcade-boot)
-still runs the original boot code, which the standalone player does not carry yet.
+scenarios that start through the port's own start are used at frame 0, the match scenarios from a
+reference snapshot (--snapshot/--start-state): the arcade cold boot (--arcade-boot) still runs the
+original boot code, which the standalone player does not carry yet.
 
     python tools/game_check.py --build build/engine --reference build/engine/wwf_engine.exe \
         --player build/engine/wwf_game.exe [--scenario NAME ...]
@@ -23,7 +24,11 @@ import sys
 CTEST = (r'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions'
          r'\Microsoft\CMake\CMake\bin\ctest.exe')
 OUTPUT_OPTIONS = {'--trace', '--cmos', '--report', '--blit-report'}
-SCENARIOS = ['quick_start', 'quick_attract', 'clock_out']
+# The scenarios and the frame they start from: the quick ones from the port's own start; the match
+# ones from a reference snapshot, because the arcade cold boot is still original code.
+# fight_2p is not in the set: its 2P path calls the original buyin_text at frame 6418.
+SCENARIOS = [('quick_start', 0), ('quick_attract', 0), ('clock_out', 0), ('fight', 2400),
+             ('random_select', 2400)]
 
 
 def test_command(build, scenario):
@@ -55,7 +60,9 @@ def player_args(command):
 
 
 def run(exe, args, trace, cmos):
-    command = [exe] + args + ['--trace', str(trace), '--trace-game', '--cmos', str(cmos)]
+    command = [exe] + args + ['--cmos', str(cmos)]
+    if trace:
+        command += ['--trace', str(trace), '--trace-game']
     result = subprocess.run(command, cwd=os.path.dirname(exe) or '.', capture_output=True, text=True,
                             errors='replace')
     return result
@@ -77,6 +84,15 @@ def compare(reference, player, scenario):
     return True
 
 
+def set_headless(args, frames):
+    out = list(args)
+    for index, arg in enumerate(out):
+        if arg == '--headless' and index + 1 < len(out):
+            out[index + 1] = str(frames)
+            break
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build', default='build/engine')
@@ -90,9 +106,11 @@ def main():
         return 77
     work = os.path.abspath(args.work)
     os.makedirs(work, exist_ok=True)
-    scenarios = args.scenarios or SCENARIOS
+    config = dict(SCENARIOS)
+    scenarios = args.scenarios or [name for name, _ in SCENARIOS]
     ok = True
     for scenario in scenarios:
+        from_frame = config.get(scenario, 0)
         try:
             command = test_command(os.path.abspath(args.build), scenario)
         except ValueError as error:
@@ -106,15 +124,26 @@ def main():
         for path in (reference_trace, player_trace, reference_cmos, player_cmos):
             if os.path.exists(path):
                 os.remove(path)
-        result = run(args.reference, common, reference_trace, reference_cmos)
+        starts = []
+        if from_frame:
+            state = os.path.join(work, scenario + f'_snap{from_frame}.state')
+            if not os.path.exists(state):
+                snapshot_args = set_headless(common, from_frame + 1) + ['--snapshot', str(from_frame), state]
+                result = run(args.reference, snapshot_args, None, reference_cmos + '.snap')
+                if result.returncode != 0 or not os.path.exists(state):
+                    print(f'{scenario}: snapshot failed ({result.returncode}): {result.stderr.strip()[-400:]}')
+                    return 1
+            starts = ['--start-state', str(from_frame), state]
+        result = run(args.reference, common + starts, reference_trace, reference_cmos)
         if result.returncode != 0:
             print(f'{scenario}: reference failed ({result.returncode}): {result.stderr.strip()[-400:]}')
             return 1
-        result = run(args.player, common, player_trace, player_cmos)
+        result = run(args.player, common + starts, player_trace, player_cmos)
         if result.returncode != 0:
             print(f'{scenario}: player failed ({result.returncode}): {result.stderr.strip()[-400:]}')
             return 1
-        ok = compare(reference_trace, player_trace, scenario) and ok
+        label = f'{scenario} from {from_frame}' if from_frame else scenario
+        ok = compare(reference_trace, player_trace, label) and ok
         if not ok:
             return 1
     return 0

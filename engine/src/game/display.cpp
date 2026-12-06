@@ -203,7 +203,7 @@ bool enqueue_sprite(gsp_t *c, uint32_t trap_return)
     auto &r = c->r;
     const auto previous = append_display_command(c, {r[A12], r[A11], r[A10], r[A9], r[A8], r[A5]});
     const auto remaining = gsp_add(c, previous, 1, 0);
-    if (!c->z && !(c->n ^ c->v)) { native::hit(p_ol_busy); return true; }
+    if (static_cast<int32_t>(remaining) > 0) { native::hit(p_ol_busy); return true; }
     set_status(c, status(c) & ~GSP_ST_IE);
     r[A1] = 1;
     write_raw(c, eq::gsp::INTENB + 1, 1, 1);
@@ -213,7 +213,7 @@ bool enqueue_sprite(gsp_t *c, uint32_t trap_return)
     const auto remaining_status = static_cast<int32_t>(r[B0]) < 0 ? r[B0] : remaining;
     GSP_NZ(c, remaining_status);
     c->v = 0;
-    if (!c->n) {
+    if (static_cast<int32_t>(remaining_status) >= 0) {
         native::hit(p_ol_start);
         if (!start_dma_interrupt(c, trap_return)) return false;
     }
@@ -450,7 +450,7 @@ bool copy_manual_queue(gsp_t *c)
     const auto remaining_status = static_cast<int32_t>(r[B0]) < 0 ? r[B0] : r[B0 + 13];
     GSP_NZ(c, remaining_status);
     c->v = 0;
-    if (c->n) return true;
+    if (static_cast<int32_t>(remaining_status) < 0) return true;
     native::hit(manual_start);
     r[A1] = 1;
     write_raw(c, eq::gsp::INTENB + 1, 1, 1);

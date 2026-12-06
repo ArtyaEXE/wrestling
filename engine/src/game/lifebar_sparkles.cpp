@@ -74,12 +74,12 @@ int sleep_for(gsp_t *c, uint32_t ticks, uint32_t wake)  // SLEEP (MOVI)
 // CALLA RNDRNG0: a0 = a random number 0..a0.
 
 // CALLA EXISTP with a0 = id, a1 = mask: a0 the process (Z: none).
-void exists(gsp_t *c, uint32_t id, uint32_t mask)
+uint32_t exists(gsp_t *c, uint32_t id, uint32_t mask)
 {
     c->r[A0] = id;
     c->r[A1] = mask;
     const Frame f(c);
-    find_other_process(c, id, mask);
+    return find_other_process(c, id, mask);
 }
 
 // [MMTM SP,a0-a7(,a9)] CALLA BEGINOBJ(P) [MMFM]: the object in a8; BEGINOBJ logs its caller's address.
@@ -124,7 +124,7 @@ int slide(gsp_t *c, RoundSlideExit exit)
 bool right_side(gsp_t *c)  // MOVE A11,A11 / JRNZ: the winner's side 1
 {
     set_result_flags(c, c->r[A11]);
-    return !c->z;
+    return c->r[A11] != 0;
 }
 
 // The plates' end x in PDATA+100H (the text) and the bar's in PDATA+120H, from the winner's side.
@@ -230,8 +230,7 @@ void wake_other_icon(gsp_t *c)
     auto &r = c->r;
     const auto a1 = r[A1];
     set_stack_pointer(c, stack_pointer(c) - 32);  // PUSH A1
-    exists(c, a1, 0xFFFFFFFFu);
-    if (!c->z) {
+    if (exists(c, a1, 0xFFFFFFFFu) != 0) {
         native::hit(p_others);
         set_process_ticks(c, r[A0], r[A1] = 1);
     }
@@ -247,7 +246,7 @@ bool icon_z(gsp_t *c, uint32_t front, uint32_t behind)
     r[A5] = rd_long(c, a.worldtly);
     r[A6] = rd_long(c, a.zflip);
     gsp_sub(c, r[A5], r[A6], 0);
-    if (c->n ^ c->v) {
+    if (static_cast<int32_t>(r[A5]) < static_cast<int32_t>(r[A6])) {
         native::hit(p_behind);
         r[A3] = behind;
     }
@@ -423,8 +422,7 @@ bool banner_object(gsp_t *c, uint32_t y, uint32_t image, uint32_t back)
 int perfect(gsp_t *c)
 {
     auto &r = c->r;
-    exists(c, G::CYCPID, 0xFFFFFFFFu);
-    if (!c->z) {
+    if (exists(c, G::CYCPID, 0xFFFFFFFFu) != 0) {
         native::hit(p_perfect_none);
         return die(c, a.sucide);
     }
@@ -449,7 +447,7 @@ int perfect_rising(gsp_t *c)
     auto &r = c->r;
     r[A0] = rd_word(c, r[A8] + D::OYPOS);
     gsp_sub(c, r[A0], 100, 0);
-    if (!(c->n ^ c->v)) {
+    if (static_cast<int32_t>(r[A0]) >= 100) {
         native::hit(p_perfect_rise);
         return sleep(c, a.prcslp, 1, a.perfect_wake);
     }
@@ -463,7 +461,7 @@ int perfect_rising(gsp_t *c)
     r[A10] = gsp_add(c, fighter_word(c, r[A10], FighterWord::roster_slot), 1, 0);
     r[A0] = rd_word(c, a.perfect_wins) & r[A10];
     set_result_flags(c, r[A0]);
-    if (!c->z) {
+    if (r[A0] != 0) {
         native::hit(p_double);
         if (!create(c, G::ADD_INIT_PID, a.create_double)) return 1;
     }
@@ -566,7 +564,7 @@ int kill_each(gsp_t *c)
     auto &r = c->r;
     r[A11] = 6;
     set_result_flags(c, r[A9]);
-    if (c->z) {
+    if (r[A9] == 0) {
         native::hit(p_normal);
         return step_back(c, a.normal_wake);
     }
@@ -592,8 +590,7 @@ int random_sparkle(gsp_t *c) { return sleep_for(c, 20, a.random_wake); }
 int random_wake(gsp_t *c)
 {
     auto &r = c->r;
-    exists(c, G::FLASH_PID, 0xFFFFFFFFu);
-    if (!c->z) {
+    if (exists(c, G::FLASH_PID, 0xFFFFFFFFu) != 0) {
         native::hit(p_random_busy);
         return random_sparkle(c);
     }
@@ -615,7 +612,7 @@ int draw_glint(gsp_t *c, ProcessSlot *slot, uint32_t point)
     set_result_flags(c, r[A6] = point);
     r[A11] = gsp_add(c, gsp_sll(c, r[A6], 5), r[A10], 0);
     r[A1] = gsp_add(c, rd_long(c, r[A11]), 1, 0);
-    if (c->z) {
+    if (r[A1] == 0) {
         if (slot) finish_presentation(c, *slot, 1);
         return die(c, a.sucide);
     }

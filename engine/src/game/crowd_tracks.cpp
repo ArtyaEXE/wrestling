@@ -66,10 +66,11 @@ void update_sprite(gsp_t *c)
 {
     auto &r = c->r;
     const auto object = r[A8];
-    r[A0] = gsp_srl(c, rd_word(c, object + D::OZPOS), 1);
-    if (c->c) return;
+    const auto depth = rd_word(c, object + D::OZPOS);
+    r[A0] = gsp_srl(c, depth, 1);
+    if (depth & 1) return;
     gsp_sub(c, r[A0], track_count - 1, 0);
-    if (!c->z && !(c->n ^ c->v)) return;
+    if (static_cast<int32_t>(r[A0]) > static_cast<int32_t>(track_count - 1)) return;
     r[A0] = load_field(c, crowd.list + track_size * r[A0] + current_frame, 1);
     r[A1] = load_field(c, object + D::OIMG, 1);
     if (!gsp_sub(c, r[A1], r[A0], 0)) return;
@@ -250,7 +251,7 @@ bool crowd_cheer(gsp_t *c)
             r[A0] = r[A7];
             set_result_flags(c, r[A0]);
             bool skip = false;
-            if (!c->z) {
+            if (r[A0] != 0) {
                 skip = !roll_chance(c, r[A0]);
                 if (skip) native::hit(left_out);
             }
@@ -258,7 +259,7 @@ bool crowd_cheer(gsp_t *c)
                 r[A8] = load_field(c, r[A4] + first_cheer, 1);
                 r[A9] = load_field(c, r[A4], 1);
                 gsp_sub(c, r[A9], r[A8], 0);
-                skip = !(c->n ^ c->v);
+                skip = static_cast<int32_t>(r[A9]) >= static_cast<int32_t>(r[A8]);
                 if (skip) native::hit(busy);
             } else if (!skip)
                 native::hit(overridden);
@@ -271,7 +272,7 @@ bool crowd_cheer(gsp_t *c)
                 wr_word(c, r[A4] + time_left, r[A6]);
                 r[A1] = load_field(c, r[A4] + first_cheer, 1);
                 gsp_sub(c, r[A1], cheer.side1, 0);
-                if (c->z) {
+                if (r[A1] == cheer.side1) {
                     native::hit(side_crowd);
                     for (uint32_t step : {1u, 1u, 2u}) {
                         r[A4] += step * track_size;

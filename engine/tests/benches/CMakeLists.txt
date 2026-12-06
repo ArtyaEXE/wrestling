@@ -445,6 +445,8 @@ module_bench(select_cursor cursor_input select_cursor portraits color_flash name
 target_sources(bench_select_cursor PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 add_dependencies(check_select_cursor ladder_fixture)
 module_bench(select_messages select_join select_blink)
+module_bench(select_misc times)
+add_dependencies(check_select_misc ladder_fixture)
 add_dependencies(check_select_messages ladder_fixture)
 module_bench(select_navigation select_navigation)
 module_bench(selection_wait screen_wipe selection_wait)

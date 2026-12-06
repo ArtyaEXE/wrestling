@@ -65,12 +65,14 @@ void store_time(gsp_t *c)
     auto &r = c->r;
     r[A0] = fighter_word(c, r[A10], FighterWord::team);
     gsp_sub(c, r[A0], 2, 0);
-    if (!(c->n ^ c->v)) {
+    if (static_cast<int32_t>(r[A0]) >= 2) {
         native::hit(time_drone);
         return;
     }
     native::hit(time_stored);
-    store_field(c, a.timers + (r[A0] << 5), 1, r[A1]);
+    r[A0] = gsp_sll(c, r[A0], 5);
+    r[A0] = gsp_add(c, r[A0], a.timers, 0);
+    store_field(c, r[A0], 1, r[A1]);
 }
 
 } // namespace
@@ -95,13 +97,13 @@ bool store_total_match_time(gsp_t *c)
     }
     r[A0] = fighter_word(c, r[A10], FighterWord::roster_slot);
     gsp_sub(c, r[A0], 2, 0);
-    if (!(c->n ^ c->v)) {
+    if (static_cast<int32_t>(r[A0]) >= 2) {
         native::hit(time_drone);
         return true;
     }
     r[A0] = gsp_add(c, ld(c, a.timers + (r[A0] << 5)), r[A1], 0);
     gsp_sub(c, r[A0], 50000, 0);
-    if (!(c->n ^ c->v) || (r[A0] >> 31)) {
+    if (static_cast<int32_t>(r[A0]) >= 50000 || (r[A0] >> 31)) {
         native::hit(time_slow);
         r[A1] = 0xFFFFFFFFu;
     } else {
@@ -197,7 +199,7 @@ int show_croutons(gsp_t *c)
         r[A0] = rd_word(c, r[A9]);
         r[A9] += 16;
         set_result_flags(c, r[A0]);
-    } while (!c->z);
+    } while (r[A0] != 0);
     return die(c, a.sucide);
 }
 
@@ -254,10 +256,10 @@ int game_over_end(gsp_t *c)
     set_process_id(c, r[A13], r[A0]);
     if (!call_sound_word(c, 0) || !call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJVOLUME}})) return 1;
     gsp_sub(c, r[A0], 0, 0);
-    bool bad = c->n ^ c->v;
+    bool bad = static_cast<int32_t>(r[A0]) < 0;
     if (!bad) {
         gsp_sub(c, r[A0], 255, 0);
-        bad = !c->z && !(c->n ^ c->v);
+        bad = static_cast<int32_t>(r[A0]) > 255;
     }
     if (bad) {
         native::hit(bad_volume);

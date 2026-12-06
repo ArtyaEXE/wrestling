@@ -602,6 +602,11 @@ set_tests_properties(cmos_first PROPERTIES FIXTURES_REQUIRED cmos_clean FIXTURES
 set_tests_properties(cmos_second PROPERTIES FIXTURES_REQUIRED cmos_first FIXTURES_SETUP cmos_second)
 set_tests_properties(cmos_persists PROPERTIES FIXTURES_REQUIRED cmos_second)
 
+# A truncated FWM3 snapshot is rejected before it can touch the machine: the loader reads every fixed field
+# into a local and commits only after the whole prefix has arrived. The complete file still loads.
+add_test(NAME state_truncated_snapshot COMMAND ${Python3_EXECUTABLE}
+         ${CMAKE_CURRENT_SOURCE_DIR}/../tools/check_state_truncation.py $<TARGET_FILE:wwf_game> ${T}/truncation)
+
 # The crash fix the engine's frame keeps: a buddy drone given wrestler number 7 - which does not
 # exist; the game would jump to address 0 - is made number 6 (Doink) before the next frame runs.
 add_test(NAME frame_crash_fix COMMAND wwf_engine --headless 4 --cmos ${T}/crashfix.cmos --poke 1 0x010E9DD0 7

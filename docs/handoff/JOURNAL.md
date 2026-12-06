@@ -21,12 +21,12 @@
 outside 1); `v` — 104/113 (84/0/3, outside 1). Больше всего позиций у `leaves.cpp` (27/25), `reactions.cpp`
 (24/20), `score_tables.cpp` (11/31), `pins.cpp` (24/15), `anim.cpp` (31/7).
 
-**Что это значит для пакета пин, удержания и реверса.** `pins.cpp` — 39 позиций: `try_queue_pin` (24),
-`ck_teammate_pin` (15), `raisearm_check` (26), плюс `load`/lambda. В `try_queue_pin` флаги от `gsp_sub`
-решают, продолжать ли перебор и можно ли тянуться (это `internal`, но решение всё ещё на флагах):
-`teams equal`, `dead`, `far`, `pinable`. У реверса `publish_hold_reversal` выставляет `c->c`, а
-`check_move_hold_reversal` читает его в `reversed`; у удержания `keep_attached` читает `z` из
-`follow_holder`. Эти места — первый пакет; у каждого уже есть стенд с обоими исходами
+**Что это значит для пакета пин, удержания и реверса.** `pins.cpp` — 39 позиций: `try_queue_pin` (`c` 6
+записей, `z` 4 чтения и 3 записи), `ck_teammate_pin` (5), `raisearm_check` (15), `load`/lambda (6). В
+`try_queue_pin` флаги от `gsp_sub` решают, продолжать ли перебор и можно ли тянуться (это `internal`, но
+решение всё ещё на флагах): `teams equal`, `dead`, `far`, `pinable`. У реверса `publish_hold_reversal`
+выставляет `c->c`, а `check_move_hold_reversal` читает его в `reversed`; у удержания `keep_attached` читает
+`z` из `follow_holder`. Эти места — первый пакет; у каждого уже есть стенд с обоими исходами
 (`hold_reversal/buttons`, `move_fields/exits` pin escape, `pin_prompt`).
 
 <a id="no-cond-2026-12-06"></a>

@@ -48,10 +48,11 @@ void string_width(gsp_t *c)
     for (;;) {
         r[A14] = gsp_sext(read_raw(c, r[A8], 8), 8);
         set_result_flags(c, r[A14]);
-        if (c->z || (c->n ^ c->v)) break;
+        if (static_cast<int32_t>(r[A14]) <= 0) break;
         r[A8] = gsp_add(c, r[A8], 8, 0);
+        const auto ch = r[A14];
         r[A14] = gsp_sub(c, r[A14], 32, 0);
-        if (!c->z && !(c->n ^ c->v)) {
+        if (static_cast<int32_t>(ch) > 32) {
             native::hit(width_char);
             r[A14] = gsp_sub(c, r[A14], 1, 0);
             r[A14] = gsp_sll(c, r[A14], 5);
@@ -84,11 +85,12 @@ bool draw_character(gsp_t *c, int &slept)
     r[A3] = rd_word(c, r[A1] + S::ICTRL);
     save_register(c, r[A1]);
     save_register(c, r[A14]);
-    c->z = !((r[A14] >> 16) & 1);
-    if (!c->z) {
+    const bool bit16 = ((r[A14] >> 16) & 1) != 0;
+    c->z = !bit16;
+    if (bit16) {
         r[A2] = r[A1];
         if (!call_cpp<allocate_sprite_slot>(c)) return false;
-        if (c->z) native::hit(no_object);
+        if (r[A0] == 0) native::hit(no_object);
         else {
             native::hit(as_object);
             const auto object = r[A0];
@@ -115,7 +117,7 @@ bool draw_character(gsp_t *c, int &slept)
             }
             r[A2] = rd_word(c, a.world);
             set_result_flags(c, r[A2]);
-            if (c->z) {
+            if (r[A2] == 0) {
                 native::hit(in_world);
                 const Frame f(c);
                 add_world_position(c);
@@ -151,7 +153,7 @@ bool draw_character(gsp_t *c, int &slept)
     r[A1] = rd_word(c, r[A1] + S::ISIZEX);
     r[A9] = gsp_addxy(c, r[A9], r[A1]);
     r[A0] = restore_register(c);
-    if (c->z) return true;
+    if (r[A0] == 0) return true;
     native::hit(paused);
     push_process<A0, A4, A5, A14>(c);
     slept = sleep(c, a.prcslp, r[A0], a.wake);
@@ -166,10 +168,10 @@ int string_loop(gsp_t *c, bool spacing)
         if (spacing) r[A9] = gsp_addxy(c, r[A9], r[A10]);
         r[A1] = gsp_sext(read_raw(c, r[A8], 8), 8);
         set_result_flags(c, r[A1]);
-        if (c->z || (c->n ^ c->v)) break;
+        if (static_cast<int32_t>(r[A1]) <= 0) break;
         r[A8] = gsp_add(c, r[A8], 8, 0);
         r[A1] = gsp_sub(c, r[A1], 32, 0);
-        if (c->z || (c->n ^ c->v)) {
+        if (static_cast<int32_t>(r[A1]) <= 0) {
             native::hit(space);
             r[A9] = gsp_add(c, r[A9], 5, 0);
             continue;
@@ -203,9 +205,9 @@ int print_string_objects(gsp_t *c)
     auto &r = c->r;
     r[A7] = (r[A14] & 0xFFFFu);
     r[A7] = gsp_sub(c, r[A7], 1, 0);
-    if (c->n) native::hit(left);
+    if ((r[A7] >> 31) != 0) native::hit(left);
     else {
-        const bool center = c->z;
+        const bool center = r[A7] == 0;
         {
             const Frame f(c);
             string_width(c);

@@ -2,6 +2,32 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="scores-flags-2026-12-06"></a>
+
+## 2026-12-06 — таблицы рекордов: уровень, сравнение иконок и запись без чтения флагов
+
+Ветка `drone-ai-entries`, база `117c741`. Закрыты чтения флагов в `score_tables.cpp` (31 → 0). Ветвления
+`table_level` стали: знаковое `a2 >= a1` для `FIND_HIGH_TABLE_LEVEL`, беззнаковое `a2 < a1` для
+`FIND_LOW_TABLE_LEVEL`, продолжение цикла — `place > last`. Валидность таблицы больше не читается из переноса:
+`validate_score_table` возвращает `result.valid` (и по-прежнему публикует `A8`–`A10`, `A2` и перенос), а
+`validate_rows(c, bool &valid)` отдаёт её вызывающему. `check_score` — `place != 0` и беззнаковое сравнение с
+последним видимым местом; `count_icons` берёт бит до `gsp_srl`; `store_entry`, `copy_down`, `compare_inits`,
+`compare_initials`, `add_entry`, `special_add_entry`, `sort_beaten`, `verify_letter`, `initials_string` и
+`letter_grid` сравнивают значения и регистры. `compare_inits` отдаёт ответ `matched` через `bool&`, у
+зарегистрированного входа `COMPARE_INITS` оставлен прежний статус. Публикации `gsp_sub`/`set_result_flags`/`c->c`
+сохранены.
+
+Новый стенд [engine/tests/benches/high_scores/tables.cpp](../../engine/tests/benches/high_scores/tables.cpp)
+сравнивает с переведённым HSTD.ASM RAM, CMOS, регистры и флаги: 527 случаев из записанного `ladder.state` —
+все 256 кодов буквы, обе процедуры уровня на пяти таблицах с оценками на границах строк, `CHECK_SCORE` с обеими
+слотами уровня, `COMPARE_INITIALS` (точные, изменённые и пустые инициалы), `TEST_NUM_ICON` и
+`ADD_ENTRY`/`TAG_ENTRY` с записью в CMOS. Стенду нужен `register_score_tables` (а не только
+`register_high_scores`) и слот уровня процесса `A13 + PDATA + 144`.
+
+**Проверка.** `check_high_scores` — 45 случаев валидации и 527 таблиц; `game_check` — 8 сценариев, 77 800 кадров
+(свидетель `PSTATUS` на кадре 6461); `fastcheck --game --from 2400` — 41/41; CTest и `tools/build_engine.cmd` —
+215/215. Замер флагов: **1 053** позиции (игра 1 041, машинный слой 0, формат 12) против 1 084 до пакета.
+
 <a id="leaves-flags-2026-12-06"></a>
 
 ## 2026-12-06 — листья бойцов: стороны, канаты, чтение переключателей и захват без чтения флагов

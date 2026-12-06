@@ -140,6 +140,38 @@ bool call_move_leaf(gsp_t *c)
     return !c->stop;
 }
 
+// A leaf whose game answer is its carry: the result becomes a local of the flow, while c->stop stays the
+// separate outcome that ends the move program at once.
+template<bool (*Routine)(gsp_t *)>
+bool call_move_leaf(gsp_t *c, bool &result)
+{
+    const Frame frame(c);
+    result = Routine(c);
+    return !c->stop;
+}
+
+template<bool (*Routine)(gsp_t *)>
+bool call_move_without_frame(gsp_t *c, bool &result)
+{
+    result = Routine(c);
+    return !c->stop;
+}
+
+// The address-based entries only need the continuation: the carry stays set for the original caller.
+template<bool (*Routine)(gsp_t *)>
+bool call_move_leaf(gsp_t *c)
+{
+    bool result;
+    return call_move_leaf<Routine>(c, result);
+}
+
+template<bool (*Routine)(gsp_t *)>
+bool call_move_without_frame(gsp_t *c)
+{
+    bool result;
+    return call_move_without_frame<Routine>(c, result);
+}
+
 template<void (*Routine)(gsp_t *)>
 bool call_move_without_frame(gsp_t *c)
 {

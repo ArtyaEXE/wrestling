@@ -237,6 +237,19 @@ FWM3 в обе стороны; полный CTest — 214/214.
 их контракт — следующий шаг по цепочке вызовов. `game_check` — 8 сценариев, 77 800 кадров; `fastcheck` — 41/41;
 CTest — 215/215. `tools/build_engine.cmd` собирает `wwf_game` и включает `state_`-тесты.
 
+### Условия приёмов: ответ проверок пина (вторая часть)
+
+`ck_teammate_pin`, `raisearm_check` и `can_pin` возвращают свой игровой ответ; `call_move_leaf` и
+`call_move_without_frame` принимают его через `bool&`, а остановка выполнения остаётся отдельным исходом
+(`End::Stopped`). В сгенерированном коде на месте вызова — `bool teammate_pinned`/`raise_arm`/`pin_queued` и
+прямая проверка значения вместо `cond(c, 8/9)`. Из 109 `cond` осталось **61**: 16 вызовов `ck_ignore`, 8
+`keep_attached` (cc11), 9 `get_opp_plyrmode`, 6 `change_anim2`, по 2 `check_combo_meter` и `replace_wrestler`,
+16 в локальных обработчиках (пары cc8/cc9), `get_health` и `set_target_offsets`. Стенд утверждает все 16
+вызовов каждой проверки и общее число оставшихся мест. Приёмка: `game_check` — 8 сценариев, 77 800 кадров
+(свидетель `PSTATUS` на кадре 6461); `fastcheck --game --from 2400` — 41/41; CTest и `tools/build_engine.cmd` —
+215/215. Стенд `move_fields/compare.cpp` теперь собран и clang-cl (убрана внешняя копия `run_case`, чьи
+`rule`/`entry`/`address` были вне области видимости).
+
 ### Как отвечаем на «сколько осталось»
 
 На `097a89e` осталось 421 из 496 проверяемых позиций вехи 5. В ведомости 166 файлов C++ с зависимостями от машины, включая сгенерированный код обработчиков, 236 семейств программ приёмов, 18 таблиц ROM и финальная приёмка EXE. В 489 программах остались 4 703 процессороподобных шага. Все 28 маршрутов прошли 174 532 кадра с нулевыми счётчиками исполнения CPU. Дополнительно совпали 129 000 кадров пяти игровых прогонов. Команда `python tools/autonomy/audit.py --build build/engine --check-only --remaining` повторяет подсчёт, а `python tools/autonomy/remaining.py build/autonomy-field-rules/inventory.json.gz --json` раскрывает состав сохранённой ведомости.

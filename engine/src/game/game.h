@@ -292,10 +292,10 @@ void read_switches(gsp_t *c);
 void keep_attached(gsp_t *c);
 void follow_holder(gsp_t *c, uint32_t held);
 void update_held_wrestler(gsp_t *c, uint32_t holder);
-// pins.cpp
-void ck_teammate_pin(gsp_t *c);
-void raisearm_check(gsp_t *c);
-void can_pin(gsp_t *c);
+// pins.cpp. Each answer is also its carry, for the callers that still run the original code.
+bool ck_teammate_pin(gsp_t *c);  // a teammate has pinned
+bool raisearm_check(gsp_t *c);   // raise the arm
+bool can_pin(gsp_t *c);          // the pin was queued
 bool try_queue_pin(gsp_t *c, uint32_t fighter);
 // walk.cpp
 void convert_facing(gsp_t *c);

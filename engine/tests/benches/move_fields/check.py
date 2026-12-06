@@ -131,6 +131,16 @@ def check_flow_lowering():
         assert 'no C++ entry for 00002000' in str(error)
     else:
         raise AssertionError('an unbound static move call was emitted')
+    # A leaf that answers in the carry: its result is a local, and the stop stays its own outcome.
+    # TMS34010 cc8 tests the carry set (cond's case 8), cc9 the clear one.
+    pin = [step('CALL', x=0x1000), step('JCC', r=8, x=0x2000), step('RETS')]
+    source = emit_move_flow('pin', pin, {0x1000: 'call_move_leaf<ck_teammate_pin>'})
+    assert 'bool teammate_pinned;' in source, source
+    assert 'if (!call_move_leaf<ck_teammate_pin>(c, teammate_pinned)) return End::Stopped;' in source, source
+    assert 'if (teammate_pinned)' in source and 'cond(c' not in source, source
+    pin[1] = step('JCC', r=9, x=0x2000)
+    source = emit_move_flow('pin', pin, {0x1000: 'call_move_leaf<ck_teammate_pin>'})
+    assert 'if (!teammate_pinned)' in source and 'cond(c' not in source, source
 
 
 def check_direct_calls(asm, source):
@@ -144,7 +154,7 @@ def check_direct_calls(asm, source):
     for name, body in bodies.items():
         emitted = re.findall(r'    if \(!(call_cpp<.+>|call_move_leaf<.+>|call_move_without_frame<.+>|call_local_move<.+>|'
                              r'restore_human_control|roll_move_chance|check_move_eight_on_one|check_move_hold_reversal|'
-                             r'stop_generated_endless_sound|send_move_rope_command|attempt_move_turnbuckle|walk_move|bounce_move)\(c\)\)',
+                             r'stop_generated_endless_sound|send_move_rope_command|attempt_move_turnbuckle|walk_move|bounce_move)\(c(?:, \w+)?\)\)',
                              generated[name])
         original = [x for k, _, _, _, x, _ in body if k == K['CALL']]
         assert len(emitted) == len(original), (name, emitted, original)
@@ -155,10 +165,14 @@ def check_direct_calls(asm, source):
                           'call_move_without_frame<get_opp_process>': 16, 'call_move_without_frame<ck_ignore>': 16,
                           'call_move_without_frame<keep_attached>': 8, 'stop_generated_endless_sound': 54,
                           'call_move_without_frame<get_health>': 1, 'call_move_without_frame<check_combo_meter>': 2,
-                          'call_move_without_frame<can_pin>': 16,
                           'restore_human_control': 24, 'check_move_hold_reversal': 16,
                           'send_move_rope_command': 2, 'attempt_move_turnbuckle': 8, 'walk_move': 4, 'bounce_move': 8}.items():
         assert source.count(f'if (!{target}(c)) return End::Stopped;') == count, target
+    # The pin checks answer in the carry: their game result is a local of the flow, the stop is separate.
+    for call in ('if (!call_move_leaf<ck_teammate_pin>(c, teammate_pinned)) return End::Stopped;',
+                 'if (!call_move_leaf<raisearm_check>(c, raise_arm)) return End::Stopped;',
+                 'if (!call_move_without_frame<can_pin>(c, pin_queued)) return End::Stopped;'):
+        assert source.count(call) == 16, call
     print('365 static CALLs use direct C++ entries across 51 destinations')
 
 
@@ -234,6 +248,9 @@ def main():
     check_flow_lowering()
     source_path = Path(sys.argv[1])
     source = source_path.read_text(encoding='utf8')
+    remaining = source.count('cond(c, ')
+    if remaining != 61:
+        raise ValueError(f'unexpected remaining cond sites: {remaining}')
     table = re.search(r'const Prog kProgs\[\] = \{(.*?)\};', source, re.S)[1]
     records = re.findall(r'\{0x([0-9A-F]+)u, \d+, true, -1, (change_move_flag|set_move_velocity)<([^>]+)>\}', table)
     counts = Counter('velocity' if name == 'set_move_velocity' else args.split('::')[-1]

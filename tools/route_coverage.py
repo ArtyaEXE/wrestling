@@ -116,9 +116,16 @@ def main():
             sys.exit('no matching tests in this build')
         print(f'{len(runs)} routes on {player.name}')
         failed = []
+        def command(name, argv):
+            # A route must start from the settings it was recorded with, not from whatever the previous
+            # route left in the shared default cmos file: give each its own, like the ctest scenarios.
+            cmos = build / 'test_tmp' / f'cov_{name}.cmos'
+            cmos.unlink(missing_ok=True)
+            return scenario_argv(argv, player, args.player == "game") + ['--cmos', str(cmos)]
+
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            futures = [pool.submit(run, scenario_argv(argv, player, args.player == "game"), build,
-                                   raw / f'{name}.profraw') for name, argv in sorted(runs.items())]
+            futures = [pool.submit(run, command(name, argv), build, raw / f'{name}.profraw')
+                       for name, argv in sorted(runs.items())]
             for future in futures:
                 name, code, err = future.result()
                 if code != 0:

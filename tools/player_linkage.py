@@ -54,7 +54,10 @@ def move_programs(build):
 # inlined copy of gsp_rd/gsp_ld/gsp_plain_ram in a game object is found by its name as well.
 CPU_CORE = ('engine/src/machine/cpu.cpp', 'engine/src/machine/machine.cpp',
             'engine/src/core_machine.cpp', 'engine/src/machine/no_translated_modules.cpp')
-NATIVE_LAYER = ('engine/src/native/native.cpp', 'engine/src/native/waits.cpp')
+# The native layer's game-side registrations (probes, the input words, register_all) live in
+# engine/src/game/native_registry.cpp and game/waits.cpp since the standalone front-end; the CPU-side
+# dispatcher and its registry stay in cpu.cpp, which the CPU core list already rejects.
+NATIVE_LAYER = ()
 MAP_LINE = re.compile(r'^\s*[0-9a-fA-F]{4}:[0-9a-fA-F]{8}\s+(\S+)\s+[0-9a-fA-F]{16}\s+([a-z ]*?)\s+(\S+\.obj)\s*$',
                       re.M)
 

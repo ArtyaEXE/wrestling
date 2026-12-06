@@ -2,6 +2,27 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="session-final-status-2026-12-06"></a>
+
+## 2026-12-06 — итог сессии: состояние вехи 5 и точный остаток
+
+Ветка `drone-ai-entries`, master `bd14998`. За сессию игра перестала зависеть от машинного доступа: `game/ram_access` (шесть путей RAM, контракт без `gsp_t`), `game/io_access` (ROM/CMOS/VRAM/MMIO), `game/vector_table`, `game/vram` (FILL), `game/execution` (свой диспетчер + две сборочные ветки `wwf_execution_game`/`wwf_execution_reference`), `game/state_access`, `game/display_state`, `game/presentation_state`, игровой признак режима `translated_modules()`, прямые входы в автономном игроке. **Игровые исходники не ссылаются ни на один `gsp_*`**, у `wwf_game` 16 символов `gsp_*` (было 22) — все определения в машинных объектах.
+
+**Приёмка автономного игрока:** `tools/game_check.py` (цель `check_game_player`) — 6 сценариев, 62 017 кадров: quick_start 20 000, quick_attract 30 000, clock_out 4 000 (собственный старт), fight 2 800, random_select 1 200, fight_2p 4 017 (со снимков; до кадра 6417).
+
+**Измерители на этой голове:**
+- `check_player_without_machine`: 4 объекта ядра (`core_machine`, `cpu`, `machine`, `no_translated_modules`), 2 нативного слоя (`native`, `waits`), **16** символов `gsp_*` (`gsp_get_st`, `gsp_may_touch_process_pool`, `gsp_modules`, `gsp_nmodules`, `gsp_plain_ram`, `gsp_pop`, `gsp_push`, `gsp_rd`, `gsp_read`, `gsp_reset`, `gsp_run`, `gsp_set_st`, `gsp_trap`, `gsp_trap_target`, `gsp_wr`, `gsp_write`).
+- `route_coverage build/cov --player game`: **41 маршрут из 41**, 33 245 из 38 846 строк `engine/src/game` (85,6 %), 2 992 из 3 600 функций; повторные прогоны давали до 86,8 % (33 735) — инструментированные прогоны чуть расходятся, покрытие — ориентир, не ворота. Отчёт: `build/cov/coverage/coverage.tsv`, лог последнего прогона — `build/cov/coverage_run.log`.
+
+**Что осталось до `check_player_without_machine` = зелёный:**
+1. **Фронтенд:** `core_machine.cpp` (Core: `Machine::init`, покадровый цикл через `gsp_run`, save/load, хуки рендера) — последний держатель `cpu.cpp`, `machine.cpp` и стаба `no_translated_modules.cpp`. Нужен игровой фронтенд по образцу `execution` (две сборочные ветки), после чего машинные объекты уходят из `wwf_game`.
+2. **Загрузка `init_prog`:** сценарии с `--arcade-boot` не идут в игроке (диспетчер останавливается на `init_prog`); холодная загрузка арки не переписана.
+3. **Монетная цепочка:** `getcoin` (`AUD1`, `GET_CSPT`, `ADJUST_CREDITS`) — taker_coffin со снимка 2400 останавливается на кадре 3006.
+4. **`buyin_text`** (SELECT.ASM) — 2P-продолжение; fight_2p ограничен кадром 6417.
+5. **Хвост регистров** по покрытию (`register_file` — 96 файлов) и оставшиеся непереписанные входы, которые выявляют маршруты.
+
+**Как продолжать:** каждая порция — профильный стенд + `python tools/fastcheck.py --game --from 2400` + полный CTest; приёмка — `check_game_player`; измерители — `python tools/player_linkage.py build/engine --require-no-machine` и `python tools/route_coverage.py build/cov --player game --allow-failures`; ветки: master (слияние `--no-ff`), пакет в `drone-ai-entries`, тулинг в `link-gate`. Аудит: последний замер `build/audit-master-3431dc0` (1 752 регистрации, 57 замечаний) — перед следующим аудитом пересобрать/переснять на актуальном master.
+
 <a id="slam-port-2026-12-06"></a>
 
 ## 2026-12-06 — `SLAM_P` стал игровым запросом; граница 2P-продолжения сдвинулась на `getcoin`

@@ -122,7 +122,6 @@ bool advance_animation_loop(gsp_t *c)
     return change_move_flag<P::ANIMODE, eq::anim::MODE_STATUS, A1, MoveFlag::clear>(c);
 }
 
-bool cond(const gsp_t *c, uint8_t cc);
 bool call_move_routine(gsp_t *c, uint32_t address);
 bool select_button_action(gsp_t *c, uint32_t table, uint32_t first);
 bool continue_waiting_move(gsp_t *c);
@@ -247,29 +246,6 @@ Probe p_chain("strikes (C++): a JJXM chain"), p_near("strikes (C++): chain: near
 
 int32_t s32(uint32_t v) { return static_cast<int32_t>(v); }
 
-// The TMS34010's jump conditions (xisa.CONDS).
-bool cond(const gsp_t *c, uint8_t cc)
-{
-    switch (cc) {
-    case 0: return true;
-    case 1: return !c->n && !c->z;
-    case 2: return c->c || c->z;
-    case 3: return !c->c && !c->z;
-    case 4: return c->n ^ c->v;
-    case 5: return !(c->n ^ c->v);
-    case 6: return (c->n ^ c->v) || c->z;
-    case 7: return !(c->n ^ c->v) && !c->z;
-    case 8: return c->c;
-    case 9: return !c->c;
-    case 10: return c->z;
-    case 11: return !c->z;
-    case 12: return c->v;
-    case 13: return !c->v;
-    case 14: return c->n;
-    default: return !c->n;
-    }
-}
-
 uint32_t move_leading_zeros(uint32_t value)
 {
     if (!value) return 0;
@@ -344,8 +320,9 @@ bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_he
     if (animation.reverse) {
         const auto facing = fighter_word(c, wrestler, FighterWord::facing);
         c->r[A14] = facing;
-        c->z = !(facing & (1u << G::MOVE_UP_BIT));
-        if (c->z) {
+        const bool up = !(facing & (1u << G::MOVE_UP_BIT));
+        c->z = up;
+        if (up) {
             hit(p_face4);
             script = animation.reverse;
         }
@@ -437,8 +414,7 @@ bool roll_move_chance(gsp_t *c)
 // The caller tests the carry of the ladder comparison.
 bool check_move_eight_on_one(gsp_t *c, bool &answer)
 {
-    eight_on_one(c);
-    answer = c->c != 0;
+    answer = eight_on_one(c);
     return !c->stop;
 }
 

@@ -108,7 +108,7 @@ bool apply_image(gsp_t *c)
     const auto control = rd_word(c, object + D::OCTRL);
     c->r[A1] = control;
     gsp_sub(c, image, eq::sys::ROM, 0);
-    if (c->c) {
+    if (image < eq::sys::ROM) {
         native::hit(invalid);
         const auto a2 = c->r[A2], a3 = c->r[A3], a4 = c->r[A4], a5 = c->r[A5];
         // CALLERR reads saved A3 at SP + 128 after saving six registers.

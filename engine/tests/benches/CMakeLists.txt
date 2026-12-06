@@ -292,7 +292,7 @@ add_dependencies(check_getup_meter ladder_fixture)
 target_sources(bench_getup_meter PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 target_compile_definitions(bench_getup_meter PRIVATE WWF_BENCH_IMAGES="${bench_images}")
 
-module_bench(animation_checks conditions)
+module_bench(animation_checks conditions toss_facing)
 module_bench(rare_animation state motion)
 module_bench(animation_routes spinslam callback_sounds sound_family particle_family fighter_start effect_children slide_motion leap_motion velocity_commands)
 add_dependencies(check_animation_routes ladder_fixture)

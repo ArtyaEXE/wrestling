@@ -2,6 +2,27 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="anim-flags-2026-12-06"></a>
+
+## 2026-12-06 — проверки броска и направления в анимации без чтения флагов
+
+Ветка `drone-ai-entries`, база `65ba16b`. Закрыты чтения флагов в `anim.cpp` (7 → 0). `check_fling_delay`
+(`spunch_delay`) — знаковое `tick - LAST_SPUNCH < 120`; `check_free_toss` (`free_toss_check`) — «нажат блок»
+сравнением с `PLAYER_BLOCK_VAL`; `face_ring_center` (`fix_bnc_flip`) — знаковое `x < RING_X_CENTER`;
+`restore_human_control` (`drone_change_back`) — знаковое `PLYRNUM < 2`. `gsp_sub`/`GSP_NZ`/`c->z` оставлены на
+месте для статуса совместимых входов.
+
+Новый стенд [engine/tests/benches/animation_checks/toss_facing.cpp](../../engine/tests/benches/animation_checks/toss_facing.cpp)
+сравнивает с переведённым кодом регистры и флаги: 71 случай — дальность на границе 15 (0, 14, 15, 16, отрицательная,
+`0x80000000`), блок нажат и нет, `ANIMODE` со статусом и без; `fix_bnc_flip` по обе стороны центра ринга и ровно в
+нём с отражением выставленным и снятым; `drone_change_back` для первых двух слотов состава и за ними.
+`spunch_delay` по-прежнему сверяется стендом `throw_status`.
+
+**Проверка.** `check_animation_checks` — 4320 обратных вызовов, 2160 прямых проверок и 71 случай броска и
+направления; `check_leaves` (включая 1024 случая `spunch_delay`); `game_check` — 8 сценариев, 77 800 кадров
+(свидетель `PSTATUS` на кадре 6461); `fastcheck --game --from 2400` — 41/41; CTest и `tools/build_engine.cmd` —
+215/215. Замер флагов: **1 046** позиций (игра 1 034, машинный слой 0, формат 12) против 1 053 до пакета.
+
 <a id="scores-flags-2026-12-06"></a>
 
 ## 2026-12-06 — таблицы рекордов: уровень, сравнение иконок и запись без чтения флагов

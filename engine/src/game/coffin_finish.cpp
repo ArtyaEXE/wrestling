@@ -82,7 +82,7 @@ int begin_camera(gsp_t *c, uint32_t fighter)
     r[A14] = rd_long(c, a.world_x);
     r[A0] = gsp_srl(c, r[A14], 16);
     gsp_sub(c, r[A0], 1322 - 100, 0);
-    if (!(c->n ^ c->v)) return finish_scroll(c);
+    if (static_cast<int32_t>(r[A0]) >= 1322 - 100) return finish_scroll(c);
     const auto fighter_x = rd_long(c, fighter + P::OBJ_XPOS);
     const auto midpoint = gsp_srl(c, gsp_add(c, fighter_x, 1200u << 16, 0), 1);
     r[A14] = gsp_sra(c, gsp_sub(c, midpoint, fighter_x, 0), 5);
@@ -105,23 +105,24 @@ int begin_finish(gsp_t *c, uint32_t fighter)
     r[A14] = fighter_word(c, fighter, FighterWord::team);
     r[A0] = rd_word(c, a.pins[r[A14] != 0]);
     gsp_sub(c, r[A0], 2, 0);
-    if (c->n ^ c->v) { native::hit(pending); return restart(c); }
+    if (static_cast<int32_t>(r[A0]) < 2) { native::hit(pending); return restart(c); }
     r[A14] = fighter_word(c, fighter, FighterWord::control_type);
     set_result_flags(c, r[A14]);
     if (r[A14]) { native::hit(refused); return die(c, a.sucide); }
     r[A14] = rd_word(c, fighter + P::RING_TIME);
     set_result_flags(c, r[A14]);
-    if (c->n) { native::hit(refused); return die(c, a.sucide); }
+    if (static_cast<int32_t>(r[A14]) < 0) { native::hit(refused); return die(c, a.sucide); }
     r[A14] = rd_word(c, fighter + P::STATUS_FLAGS);
     set_result_flags(c, r[A14]);
-    c->z = !(r[A14] & (1u << P::B_DID_PIN));
-    if (!c->z) { native::hit(refused); return die(c, a.sucide); }
+    const bool already_pinned = (r[A14] & (1u << P::B_DID_PIN)) != 0;
+    c->z = !already_pinned;
+    if (already_pinned) { native::hit(refused); return die(c, a.sucide); }
     const auto victim = rd_long(c, fighter + P::WHOIHIT);
     wr_long(c, a.victim, victim);
     for (auto who : {victim, fighter}) {
         r[A14] = rd_word(c, who + P::OBJ_XPOSINT);
         gsp_sub(c, r[A14], eq::ring::RING_X_CENTER + 100, 0);
-        if (!(c->n ^ c->v) && !c->z) { native::hit(far); return die(c, a.sucide); }
+        if (static_cast<int32_t>(r[A14]) > static_cast<int32_t>(eq::ring::RING_X_CENTER + 100)) { native::hit(far); return die(c, a.sucide); }
     }
     wr_word(c, a.active, 1);
     r[A0] = victim;

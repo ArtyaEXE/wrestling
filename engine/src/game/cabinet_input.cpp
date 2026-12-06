@@ -31,7 +31,7 @@ native::Probe popped("switch_unstack: an event"), created("switch_unstack: a pro
 LockupHandlers start_lockup;
 
 struct {
-    uint32_t flags, counter, mode, fraction, sound_enable, slam;
+    uint32_t flags, counter, mode, fraction, sound_enable;
     uint32_t sound, audit, pricing, add_credit, wake;
 } coin;
 
@@ -76,7 +76,7 @@ int check_coin(gsp_t *c)
     native::hit(coinTick);
     const auto timer = read_raw(c, c->r[A10], 8);
     if (timer && timer < 128) return wait_for_coin(c);
-    if (!call(c, coin.slam)) return 1;
+    find_other_process(c, eq::game::SLAM_PID, 0xFFFF);
     if (!c->z) return die(c, cabinet.suicide);
     write_audio_word(c, coin.sound_enable, &audio::Commentary::suppressed, 0);
     if (!call(c, coin.sound)) return 1;
@@ -97,7 +97,7 @@ int coin_edge(gsp_t *c)
     if (!call_cpp<read_adjustment>(c, {{A0, Adjustment}})) return 1;
     c->r[A8] = c->r[A0];
     if (!c->r[A8]) return die(c, cabinet.suicide);
-    if (!call(c, coin.slam)) return 1;
+    find_other_process(c, eq::game::SLAM_PID, 0xFFFF);
     if (!c->z) return die(c, cabinet.suicide);
     set_process_id(c, c->r[A13], eq::game::LC_PID);
     if (read_raw(c, c->r[A10], 8)) return die(c, cabinet.suicide);
@@ -307,7 +307,7 @@ bool register_cabinet_input(const SymbolLookup &sym, std::string &error, bool fr
     bind_switch_events(s);
     start_lockup = bind_lockup(s);
     coin = {s("C_FLAGS"), s("COINCNTR"), s("COUNTER_MODE"), s("C_FRAC"), s("SOUNDSUP"),
-            s("SLAM_P"), s("getcoin"), s("AUD1"), s("GET_CSPT"), s("ADJUST_CREDITS"),
+            s("getcoin"), s("AUD1"), s("GET_CSPT"), s("ADJUST_CREDITS"),
             s("AUDIT::COIN_LOOP.wake")};
     start = {{s("p1winstreak"), s("p2winstreak")}, {s("p1winstreakd"), s("p2winstreakd")},
              {s("p1ws_award"), s("p2ws_award")}, s("entered_inits"), s("process_ptrs"), s("MATCH_TIMERS"),

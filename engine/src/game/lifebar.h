@@ -45,7 +45,7 @@ bool apply_strike_health(gsp_t *c, uint32_t player, uint32_t attacker, int32_t d
 std::optional<bool> apply_environment_damage(gsp_t *c, uint32_t player, int32_t damage);
 bool register_health_adjustment(const SymbolLookup &sym, std::string &error);
 uint32_t wrestler_bucking(gsp_t *c);
-void get_health(gsp_t *c);
+bool get_health(gsp_t *c);  // true: the health left in a0 is not zero (the Z the callers test)
 uint32_t read_player_health(gsp_t *c, uint32_t player);
 uint32_t player_health(gsp_t *c, uint32_t player);
 void prevent_buckoffs(gsp_t *c);
@@ -65,7 +65,7 @@ struct AnimationCombo {
 bool add_animation_combo(gsp_t *c, const AnimationCombo &combo);
 bool register_combo_counter(const SymbolLookup &sym, std::string &error);
 bool clear_wrestler_combo(gsp_t *c);
-void check_combo_meter(gsp_t *c);
+bool check_combo_meter(gsp_t *c);  // true: the meter reached the threshold (signed GE)
 bool check_legacy_combo_meter(gsp_t *c, uint32_t fighter);
 bool combo_available(gsp_t *c, uint32_t fighter);
 bool register_life_data(const SymbolLookup &sym, std::string &error);

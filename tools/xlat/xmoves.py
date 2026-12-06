@@ -662,10 +662,12 @@ def direct_condition(flags, cc):
         carry = flags[1]
         tests = {8: 'true' if carry else 'false', 9: 'false' if carry else 'true'}
         return tests.get(cc)
-    if kind == 'result':  # a leaf's game answer: the carry (cc8 set) or the zero flag (cc11 clear) it left
+    if kind == 'result':   # the routine's own answer: the family names the test it is
         value, family = flags[1], flags[2]
-        tests = ({8: f'{value}', 9: f'!{value}'} if family == 'carry'
-                 else {11: f'{value}', 10: f'!{value}'})
+        tests = {'carry': {8: value, 9: f'!{value}'},
+                 'z': {11: value, 10: f'!{value}'},
+                 'ge': {5: value, 4: f'!{value}'},
+                 'borrow': {3: value, 2: f'!{value}'}}[family]
         return tests.get(cc)
     return None
 
@@ -928,29 +930,43 @@ def emit_move_call_bindings(before_program, after_program):
     return '\n'.join([*lines[:-1], '};', 'MoveCallBindings move_calls;', ''])
 
 
-# Leaves whose game answer the flow's next test reads. The key is the emitted call target; the value is
-# the local that holds the answer and the flag family it replaces - 'carry' (cc8 set, cc9 clear) or 'z'
-# (cc11 clear, cc10 set). Each routine returns the answer, and its continuation stays a separate bool, so
-# the flow reads the game result instead of the virtual CPU flag.
+# Leaves whose game answer the flow's next test reads. The key is the emitted call target; the value is the
+# local that holds the answer and the flag family it replaces. Each routine returns the answer, and its
+# continuation stays a separate bool, so the flow reads the game result instead of the virtual CPU flag.
+# The families name the routine's own test, not the caller's branch: a local handler answers in the carry
+# ('alternative': the normal exits clear it, the alternative branches reach the shared SETC rule),
+# keep_attached and get_health in Z, the combo meter is the signed GE, and the roll succeeds when its
+# subtraction has no borrow and is not zero.
 RESULT_LEAVES = {
     'call_move_leaf<ck_teammate_pin>': ('teammate_pinned', 'carry'),
     'call_move_leaf<raisearm_check>': ('raise_arm', 'carry'),
     'call_move_without_frame<can_pin>': ('pin_queued', 'carry'),
     'call_move_without_frame<ck_ignore>': ('ignored', 'carry'),
     'call_move_without_frame<keep_attached>': ('still_attached', 'z'),
+    'call_move_without_frame<get_health>': ('has_health', 'z'),
+    'call_move_without_frame<check_combo_meter>': ('reached', 'ge'),
     'check_move_hold_reversal': ('reversed', 'carry'),
     'attempt_move_turnbuckle': ('climbing', 'carry'),
+    'roll_move_chance': ('success', 'borrow'),
+    'check_move_eight_on_one': ('eight_on_one', 'carry'),
 }
+# The condition codes each family is the answer of; the complementary code is its negation.
+RESULT_CCS = {'carry': (8, 9), 'z': (10, 11), 'ge': (4, 5), 'borrow': (2, 3)}
+LOCAL_CALL = 'call_local_move<'
 
 
-def call_result(step, call_targets):
-    """The local and flag family of a leaf call's game answer, or None when the leaf answers another way."""
-    if KINDS[step[0]] != 'CALL':
+def call_result(step, next_step, call_targets):
+    """The local and flag family of a call's game answer, or None when the next test does not read it."""
+    if KINDS[step[0]] != 'CALL' or not next_step or KINDS[next_step[0]] != 'JCC':
         return None
-    return RESULT_LEAVES.get(call_targets.get(step[4], ''))
+    target = call_targets.get(step[4], '')
+    result = ('alternative', 'carry') if target.startswith(LOCAL_CALL) else RESULT_LEAVES.get(target)
+    if not result or next_step[1] not in RESULT_CCS[result[1]]:
+        return None
+    return result
 
 
-def emit_move_effect(step, call_targets):
+def emit_move_effect(step, call_targets, result=None):
     code, reg, _, field, x, y = step
     op = KINDS[code]
     first, second = f'0x{x:08X}u', f'0x{y:08X}u'
@@ -958,7 +974,6 @@ def emit_move_effect(step, call_targets):
         if x not in call_targets:
             raise ValueError(f'move call has no C++ entry for {x:08X}')
         target = call_targets[x]
-        result = call_result(step, call_targets)
         if result:
             variable, _ = result
             return [f'    bool {variable};', '    hit(p_call);',
@@ -1018,9 +1033,10 @@ def emit_move_flow(name, body, call_targets=None):
             lines.append('    publish_leap_height(c, leap_height);')
             pending_height = False
         if op in MOVE_EFFECTS:
-            lines.extend(emit_move_effect(body[first], call_targets))
+            next_step = body[first + 1] if first + 1 < len(body) else None
+            result = call_result(body[first], next_step, call_targets)
+            lines.extend(emit_move_effect(body[first], call_targets, result))
             pending_height |= op == 'ANIM'
-            result = call_result(body[first], call_targets)
             pending_flags = ('result', *result) if result else None
             first += 1
         else:

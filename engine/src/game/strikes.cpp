@@ -179,27 +179,26 @@ bool call_move_without_frame(gsp_t *c)
     return !c->stop;
 }
 
+// A local move handler answers in the carry: its normal exits clear it and the alternative branches reach the
+// shared SETC rule. The caller gets that answer as a local instead of reading the virtual flag.
 template<End (*Handler)(gsp_t *, uint32_t &)>
-bool call_local_move(gsp_t *c)
+bool call_local_move(gsp_t *c, bool &answer)
 {
     const Frame frame(c);
     hit(p_prog);
     hit(flow_move);
     uint32_t next = 0;
     const End end = Handler(c, next);
-    return end == End::Jump ? run_move(c, next) : end == End::Rets;
+    const bool ok = end == End::Jump ? run_move(c, next) : end == End::Rets;
+    answer = c->c != 0;
+    return ok;
 }
 
-bool roll_move_chance(gsp_t *c)
+template<End (*Handler)(gsp_t *, uint32_t &)>
+bool call_local_move(gsp_t *c)
 {
-    roll_chance(c, c->r[A0]);
-    return !c->stop;
-}
-
-bool check_move_eight_on_one(gsp_t *c)
-{
-    eight_on_one(c);
-    return !c->stop;
+    bool answer;
+    return call_local_move<Handler>(c, answer);
 }
 
 bool send_move_rope_command(gsp_t *c)
@@ -420,6 +419,34 @@ bool with_saved_move_owner(gsp_t *c, Effect effect)
 }
 
 }  // namespace
+
+// The caller tests the carry: true when the roll succeeded (the threshold is above the roll). The draw keeps
+// the caller's stack depth: RNDRNG mixes the stack address into its seed.
+bool roll_move_chance(gsp_t *c, bool &success)
+{
+    success = roll_chance(c, c->r[A0]);
+    return !c->stop;
+}
+
+bool roll_move_chance(gsp_t *c)
+{
+    bool success;
+    return roll_move_chance(c, success);
+}
+
+// The caller tests the carry of the ladder comparison.
+bool check_move_eight_on_one(gsp_t *c, bool &answer)
+{
+    eight_on_one(c);
+    answer = c->c != 0;
+    return !c->stop;
+}
+
+bool check_move_eight_on_one(gsp_t *c)
+{
+    bool answer;
+    return check_move_eight_on_one(c, answer);
+}
 
 bool award_round_for_move(gsp_t *c, uint32_t award)
 {

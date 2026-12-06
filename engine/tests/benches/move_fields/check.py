@@ -153,6 +153,26 @@ def check_flow_lowering():
     reversal = [step('CALL', x=0x1000), step('JCC', r=9, x=0x2000), step('RETS')]
     source = emit_move_flow('reversal', reversal, {0x1000: 'check_move_hold_reversal'})
     assert 'bool reversed;' in source and 'if (!reversed)' in source and 'cond(c' not in source, source
+    # The combo meter answers in the signed GE: cc4, the caller's "below the threshold", is its negation.
+    combo = [step('CALL', x=0x1000), step('JCC', r=4, x=0x2000), step('RETS')]
+    source = emit_move_flow('combo', combo, {0x1000: 'call_move_without_frame<check_combo_meter>'})
+    assert 'bool reached;' in source and 'if (!reached)' in source and 'cond(c' not in source, source
+    combo[1] = step('JCC', r=5, x=0x2000)
+    source = emit_move_flow('combo', combo, {0x1000: 'call_move_without_frame<check_combo_meter>'})
+    assert 'if (reached)' in source and 'cond(c' not in source, source
+    # The roll succeeds when its subtraction has no borrow and is not zero: cc2 is the failure, equality included.
+    roll = [step('CALL', x=0x1000), step('JCC', r=2, x=0x2000), step('RETS')]
+    source = emit_move_flow('roll', roll, {0x1000: 'roll_move_chance'})
+    assert 'bool success;' in source and 'if (!success)' in source and 'cond(c' not in source, source
+    roll[1] = step('JCC', r=3, x=0x2000)
+    source = emit_move_flow('roll', roll, {0x1000: 'roll_move_chance'})
+    assert 'if (success)' in source and 'cond(c' not in source, source
+    # A local handler answers in the carry; the caller receives it as a local.
+    local = [step('CALL', x=0x1000), step('JCC', r=8, x=0x2000), step('RETS')]
+    source = emit_move_flow('local', local, {0x1000: 'call_local_move<move_flow_DEADBEEF>'})
+    assert 'bool alternative;' in source, source
+    assert 'if (!call_local_move<move_flow_DEADBEEF>(c, alternative)) return End::Stopped;' in source, source
+    assert 'if (alternative)' in source and 'cond(c' not in source, source
 
 
 def check_direct_calls(asm, source):
@@ -176,11 +196,10 @@ def check_direct_calls(asm, source):
     for target, count in {'call_move_without_frame<get_opp_plyrmode>': 78,
                           'call_move_without_frame<get_opp_process>': 16,
                           'stop_generated_endless_sound': 54,
-                          'call_move_without_frame<get_health>': 1, 'call_move_without_frame<check_combo_meter>': 2,
                           'restore_human_control': 24,
                           'send_move_rope_command': 2, 'walk_move': 4, 'bounce_move': 8}.items():
         assert source.count(f'if (!{target}(c)) return End::Stopped;') == count, target
-    # The checks that answer in a flag: their game result is a local of the flow, the stop is separate.
+    # The calls whose answer the next test reads: their game result is a local of the flow, the stop is separate.
     for call, count in {
             'if (!call_move_leaf<ck_teammate_pin>(c, teammate_pinned)) return End::Stopped;': 16,
             'if (!call_move_leaf<raisearm_check>(c, raise_arm)) return End::Stopped;': 16,
@@ -188,8 +207,14 @@ def check_direct_calls(asm, source):
             'if (!call_move_without_frame<ck_ignore>(c, ignored)) return End::Stopped;': 16,
             'if (!call_move_without_frame<keep_attached>(c, still_attached)) return End::Stopped;': 8,
             'if (!check_move_hold_reversal(c, reversed)) return End::Stopped;': 16,
-            'if (!attempt_move_turnbuckle(c, climbing)) return End::Stopped;': 8}.items():
+            'if (!attempt_move_turnbuckle(c, climbing)) return End::Stopped;': 8,
+            'if (!call_move_without_frame<get_health>(c, has_health)) return End::Stopped;': 1,
+            'if (!call_move_without_frame<check_combo_meter>(c, reached)) return End::Stopped;': 2,
+            'if (!check_move_eight_on_one(c, eight_on_one)) return End::Stopped;': 1,
+            'if (!roll_move_chance(c, success)) return End::Stopped;': 1}.items():
         assert source.count(call) == count, call
+    local_answers = re.findall(r'if \(!call_local_move<.+>\(c, alternative\)\) return End::Stopped;', source)
+    assert len(local_answers) == 8, local_answers
     print('365 static CALLs use direct C++ entries across 51 destinations')
 
 
@@ -266,7 +291,7 @@ def main():
     source_path = Path(sys.argv[1])
     source = source_path.read_text(encoding='utf8')
     remaining = source.count('cond(c, ')
-    if remaining != 13:
+    if remaining:
         raise ValueError(f'unexpected remaining cond sites: {remaining}')
     table = re.search(r'const Prog kProgs\[\] = \{(.*?)\};', source, re.S)[1]
     records = re.findall(r'\{0x([0-9A-F]+)u, \d+, true, -1, (change_move_flag|set_move_velocity)<([^>]+)>\}', table)

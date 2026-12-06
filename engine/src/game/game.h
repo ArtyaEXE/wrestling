@@ -297,6 +297,11 @@ bool ck_teammate_pin(gsp_t *c);  // a teammate has pinned
 bool raisearm_check(gsp_t *c);   // raise the arm
 bool can_pin(gsp_t *c);          // the pin was queued
 bool try_queue_pin(gsp_t *c, uint32_t fighter);
+// strikes.cpp move helpers. The answer the next test reads; the return value is the continuation.
+bool roll_move_chance(gsp_t *c, bool &success);        // the threshold is above the roll
+bool roll_move_chance(gsp_t *c);
+bool check_move_eight_on_one(gsp_t *c, bool &answer);  // the ladder comparison's carry
+bool check_move_eight_on_one(gsp_t *c);
 // walk.cpp
 void convert_facing(gsp_t *c);
 void set_rotate_anim(gsp_t *c);

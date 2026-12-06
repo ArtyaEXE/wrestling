@@ -630,14 +630,29 @@ def direct_condition(flags, cc):
         return tests.get(cc)
     if kind == 'value':  # set_result_flags: N/Z from the value, V cleared, carry unchanged
         value = flags[1]
-        tests = {10: f'{value} == 0', 11: f'{value} != 0', 14: f'static_cast<int32_t>({value}) < 0', 15: f'static_cast<int32_t>({value}) >= 0',
-                 1: f'static_cast<int32_t>({value}) > 0', 6: f'static_cast<int32_t>({value}) <= 0', 7: f'static_cast<int32_t>({value}) > 0',
+        tests = {10: f'{value} == 0', 11: f'{value} != 0', 14: f'static_cast<int32_t>({value}) < 0',
+                 15: f'static_cast<int32_t>({value}) >= 0', 1: f'static_cast<int32_t>({value}) > 0',
+                 4: f'static_cast<int32_t>({value}) < 0', 5: f'static_cast<int32_t>({value}) >= 0',
+                 6: f'static_cast<int32_t>({value}) <= 0', 7: f'static_cast<int32_t>({value}) > 0',
                  12: 'false', 13: 'true'}
         return tests.get(cc)
-    if kind == 'arith':  # gsp_add/sub/shift: N/Z from the result; the carry and overflow are not tracked
+    if kind == 'addsub':  # gsp_add/sub: N/Z are the result's; the carry and overflow are not tracked
         value = flags[1]
-        tests = {10: f'{value} == 0', 11: f'{value} != 0', 14: f'static_cast<int32_t>({value}) < 0', 15: f'static_cast<int32_t>({value}) >= 0',
-                 1: f'static_cast<int32_t>({value}) > 0', 6: f'static_cast<int32_t>({value}) <= 0', 7: f'static_cast<int32_t>({value}) > 0'}
+        tests = {10: f'{value} == 0', 11: f'{value} != 0', 14: f'static_cast<int32_t>({value}) < 0',
+                 15: f'static_cast<int32_t>({value}) >= 0', 1: f'static_cast<int32_t>({value}) > 0'}
+        return tests.get(cc)
+    if kind == 'shift_z':  # SLL/SRL/RL: only Z is updated, N keeps its old value
+        value = flags[1]
+        tests = {10: f'{value} == 0', 11: f'{value} != 0'}
+        return tests.get(cc)
+    if kind == 'shift_nz':  # SLA/SRA: N/Z are the result's
+        value = flags[1]
+        tests = {10: f'{value} == 0', 11: f'{value} != 0', 14: f'static_cast<int32_t>({value}) < 0',
+                 15: f'static_cast<int32_t>({value}) >= 0', 1: f'static_cast<int32_t>({value}) > 0'}
+        return tests.get(cc)
+    if kind == 'lmo':  # LMO's Z is the *input*'s zero test, not the count's
+        value = flags[1]
+        tests = {10: f'{value} == 0', 11: f'{value} != 0'}
         return tests.get(cc)
     if kind == 'z':  # the instruction sets only Z
         value = flags[1]
@@ -755,7 +770,7 @@ def emit_field_block(body, direct_tail):
                 arithmetic = 'add' if op in ('ADDI', 'INC') else 'sub'
                 expr = f'gsp_{arithmetic}(c, {value}, {operand}, 0)'
             lines.append(f'    {value} = {expr};')
-            last_flags = ('arith', value)
+            last_flags = ('addsub', value)
         elif op in ('SLL', 'SRL', 'SRA', 'RL', 'SLA', 'SLLR', 'SRLR', 'SRAR', 'RLR'):
             reg(dest)
             shift = op.lower()
@@ -765,7 +780,7 @@ def emit_field_block(body, direct_tail):
                 bits = f'(0u - {reg(src)})' if op in ('SRLR', 'SRAR') else reg(src)
                 count = f'{bits} & 31'
             lines.append(f'    {value} = gsp_{shift}(c, {value}, {count});')
-            last_flags = ('arith', value)
+            last_flags = ('shift_nz' if op in ('SLA', 'SRA', 'SRAR') else 'shift_z', value)
         elif op in ('AND', 'ANDI', 'ANDNI', 'OR', 'ORI', 'XORI'):
             reg(dest)
             assign = {'AND': '&=', 'ANDI': '&=', 'ANDNI': '&=', 'OR': '|=', 'ORI': '|=', 'XORI': '^='}[op]
@@ -778,12 +793,14 @@ def emit_field_block(body, direct_tail):
                           '        c->n = static_cast<uint8_t>(before >> 31);',
                           f'        {value} = c->n ? 0u - before : before;',
                           f'        c->z = {value} == 0;', '        c->v = before == 0x80000000u;', '    }'))
-            last_flags = ('arith', value)
+            last_flags = None  # ABS sets N from its input and Z from its result: not one value
         elif op == 'LMO':
-            lines.extend(('    {', f'        const auto before = {reg(src)};',
+            input_value = reg(src)
+            lines.extend(('    {', f'        const auto before = {input_value};',
                           f'        {value} = move_leading_zeros(before);',
                           '        c->z = before == 0;', '    }'))
-            last_flags = ('z', value)
+            # LMO's Z tests the input. The register still holds it unless the count overwrote it.
+            last_flags = ('lmo', input_value) if src != dest else None
         else:
             raise ValueError(f'unsupported field rule operation {op}')
         modified.add(dest)

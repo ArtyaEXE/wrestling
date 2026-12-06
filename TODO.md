@@ -250,6 +250,17 @@ CTest — 215/215. `tools/build_engine.cmd` собирает `wwf_game` и вк�
 215/215. Стенд `move_fields/compare.cpp` теперь собран и clang-cl (убрана внешняя копия `run_case`, чьи
 `rule`/`entry`/`address` были вне области видимости).
 
+### Условия приёмов: ответы четырёх проверок (третья часть)
+
+`ck_ignore`, `check_move_hold_reversal`, `keep_attached` и `attempt_move_turnbuckle` возвращают свой игровой
+ответ; продолжение — отдельное значение (`check_move_hold_reversal(c, reversed)`, `attempt_move_turnbuckle(c,
+climbing)`), у угла ответ публикует общий `publish_turnbuckle_attempt`. Из 109 `cond` осталось **13**: 8 вызовов
+локальных программ (пары cc8/cc9), `check_eight_on_one` (cc8), два `check_combo_meter` (cc4), `get_health`
+(cc11) и `roll_move_chance` (cc2). Стенд `exits` сверяет оба ответа `ck_ignore` и `keep_attached` с переведённым
+кодом при погашенных нативных обработчиках (10 случаев); реверс — `reversed` против ожидания в 960 случаях,
+угол — оба исхода в 484 сравнениях. Приёмка: `game_check` — 8 сценариев, 77 800 кадров (свидетель `PSTATUS`
+на кадре 6461); `fastcheck --game --from 2400` — 41/41; CTest и `tools/build_engine.cmd` — 215/215.
+
 ### Как отвечаем на «сколько осталось»
 
 На `097a89e` осталось 421 из 496 проверяемых позиций вехи 5. В ведомости 166 файлов C++ с зависимостями от машины, включая сгенерированный код обработчиков, 236 семейств программ приёмов, 18 таблиц ROM и финальная приёмка EXE. В 489 программах остались 4 703 процессороподобных шага. Все 28 маршрутов прошли 174 532 кадра с нулевыми счётчиками исполнения CPU. Дополнительно совпали 129 000 кадров пяти игровых прогонов. Команда `python tools/autonomy/audit.py --build build/engine --check-only --remaining` повторяет подсчёт, а `python tools/autonomy/remaining.py build/autonomy-field-rules/inventory.json.gz --json` раскрывает состав сохранённой ведомости.

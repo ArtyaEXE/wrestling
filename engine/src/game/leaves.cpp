@@ -477,7 +477,8 @@ bool moving_away_from_opponent(gsp_t *c, uint32_t fighter)
     return c->c != 0;
 }
 
-void ck_ignore(gsp_t *c) { moving_away_from_opponent(c, c->r[A13]); }
+// The caller tests the carry: true means "ignore the button".
+bool ck_ignore(gsp_t *c) { return moving_away_from_opponent(c, c->r[A13]); }
 
 // Once a tick, every wrestler's controls into his process: a human's from the switches, a drone's from its own
 // DRN_* fields (its "joystick"), none while immobilized. STICK_REL_* are the stick relative to his facing (mirrored
@@ -629,12 +630,24 @@ void update_held_wrestler(gsp_t *c, uint32_t holder)
     hold_at(c, holder, r[A10]);
 }
 
-void keep_attached(gsp_t *c) { follow_holder(c, c->r[A13]); }
+// The callers test Z (jrnz still attached): true when the flags after the routine say attached.
+bool keep_attached(gsp_t *c)
+{
+    follow_holder(c, c->r[A13]);
+    return !c->z;
+}
 void master_keep_attached(gsp_t *c) { update_held_wrestler(c, c->r[A13]); }
 
 namespace {
 
 template <void (*F)(gsp_t *)>
+int entry(gsp_t *c)
+{
+    F(c);
+    return c->stop ? 1 : returns(c);
+}
+
+template <bool (*F)(gsp_t *)>
 int entry(gsp_t *c)
 {
     F(c);

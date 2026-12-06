@@ -24,6 +24,10 @@ int check_buttons()
     for (auto buttons : inputs) for (unsigned variant=0; variant<16; ++variant)
         for (unsigned channel=0; channel<=4; ++channel) {
             std::vector<int> audio[3];
+            int sum=0;
+            for (auto button : buttons) sum+=variant&1 ? static_cast<int16_t>(button) : int(button);
+            // Both answers of the flow's branch: a reversal happens, or the presses are not enough.
+            const bool expected=sum>=18 && !(variant&4);
             for (auto *m : {&a,&b,&direct}) {
                 m->ram=baseline; game_ram_bytes=m->ram.data(); gsp_native_clear();
                 auto &c=m->cpu; auto sym=[&](const char *n){return m->symbol(n);};
@@ -51,18 +55,18 @@ int check_buttons()
                     wr_long(&c,slot,marker);
                     c.trace=nullptr; // This fixture resumes after boot, without the Machine's intro hook.
                     c.running_slice=GSP_DIRECT_TASK;
-                    const bool ok=check_move_hold_reversal(&c);
-                    if (!ok || rd_long(&c,slot)!=marker) {
-                        std::fprintf(stderr,"direct reversal %u/%u/%u mode %u channel %u returned %d, slot %08x\n",
-                                     buttons[0],buttons[1],buttons[2],variant,channel,ok,rd_long(&c,slot));
+                    bool reversed=false;
+                    const bool ok=check_move_hold_reversal(&c,reversed);
+                    if (!ok || rd_long(&c,slot)!=marker || reversed!=expected) {
+                        std::fprintf(stderr,"direct reversal %u/%u/%u mode %u channel %u returned %d, reversed %d, "
+                                     "expected %d, slot %08x\n",
+                                     buttons[0],buttons[1],buttons[2],variant,channel,ok,reversed,expected,
+                                     rd_long(&c,slot));
                         return 1;
                     }
                 } else if (!call(&c,entry)) return m==&a ? 2 : 1;
                 if (m==&b && !gsp_native_find(entry)->calls) return 2;
                 if (m==&a) {
-                    int sum=0;
-                    for (auto button : buttons) sum+=variant&1 ? static_cast<int16_t>(button) : int(button);
-                    const bool expected=sum>=18 && !(variant&4);
                     if (bool(c.c)!=expected || (rd_long(&c,wrestler+P::SMART_TARGET)==attacker)!=expected ||
                         (rd_word(&c,attacker+P::IMMOBILIZE_TIME)==32)!=expected) return 2;
                     reversals+=expected;

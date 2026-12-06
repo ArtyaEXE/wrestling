@@ -287,9 +287,9 @@ void calc_ground_y(gsp_t *c);
 void update_wrestler_ground(gsp_t *c, uint32_t fighter);
 void set_wrestler_xflip(gsp_t *c);
 void is_a14_behind(gsp_t *c);
-void ck_ignore(gsp_t *c);
+bool ck_ignore(gsp_t *c);  // true: the button is ignored, the original answer in the carry
 void read_switches(gsp_t *c);
-void keep_attached(gsp_t *c);
+bool keep_attached(gsp_t *c);  // true: the flags still say attached (Z clear), as the original leaves them
 void follow_holder(gsp_t *c, uint32_t held);
 void update_held_wrestler(gsp_t *c, uint32_t holder);
 // pins.cpp. Each answer is also its carry, for the callers that still run the original code.

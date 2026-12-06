@@ -10,6 +10,7 @@ struct HoldReversal {
 HoldReversal read_hold_reversal(gsp_t *c, uint32_t wrestler);
 uint32_t reverse_hold(gsp_t *c, uint32_t wrestler);
 bool check_hold_reversal(gsp_t *c);
+bool check_move_hold_reversal(gsp_t *c, bool &reversed);
 bool check_move_hold_reversal(gsp_t *c);
 bool register_hold_reversal(const SymbolLookup &sym, std::string &error);
 }

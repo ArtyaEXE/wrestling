@@ -662,9 +662,10 @@ def direct_condition(flags, cc):
         carry = flags[1]
         tests = {8: 'true' if carry else 'false', 9: 'false' if carry else 'true'}
         return tests.get(cc)
-    if kind == 'result':  # a leaf's game answer, which the original callers test in the carry (cc8: set)
-        value = flags[1]
-        tests = {8: f'{value}', 9: f'!{value}'}
+    if kind == 'result':  # a leaf's game answer: the carry (cc8 set) or the zero flag (cc11 clear) it left
+        value, family = flags[1], flags[2]
+        tests = ({8: f'{value}', 9: f'!{value}'} if family == 'carry'
+                 else {11: f'{value}', 10: f'!{value}'})
         return tests.get(cc)
     return None
 
@@ -927,21 +928,26 @@ def emit_move_call_bindings(before_program, after_program):
     return '\n'.join([*lines[:-1], '};', 'MoveCallBindings move_calls;', ''])
 
 
-# Leaves that answer in the carry. Their game result becomes a local of the flow, and c->stop stays the
-# separate outcome that ends the move program at once; the two no longer share one bool. The routines
-# return the same value, so the local is the result rather than a reread of the CPU flag.
-RESULT_LEAVES = {'ck_teammate_pin': 'teammate_pinned',
-                 'raisearm_check': 'raise_arm',
-                 'can_pin': 'pin_queued'}
-CALL_LEAF = re.compile(r'call_move_(?:leaf|without_frame)<([A-Za-z0-9_]+)>')
+# Leaves whose game answer the flow's next test reads. The key is the emitted call target; the value is
+# the local that holds the answer and the flag family it replaces - 'carry' (cc8 set, cc9 clear) or 'z'
+# (cc11 clear, cc10 set). Each routine returns the answer, and its continuation stays a separate bool, so
+# the flow reads the game result instead of the virtual CPU flag.
+RESULT_LEAVES = {
+    'call_move_leaf<ck_teammate_pin>': ('teammate_pinned', 'carry'),
+    'call_move_leaf<raisearm_check>': ('raise_arm', 'carry'),
+    'call_move_without_frame<can_pin>': ('pin_queued', 'carry'),
+    'call_move_without_frame<ck_ignore>': ('ignored', 'carry'),
+    'call_move_without_frame<keep_attached>': ('still_attached', 'z'),
+    'check_move_hold_reversal': ('reversed', 'carry'),
+    'attempt_move_turnbuckle': ('climbing', 'carry'),
+}
 
 
 def call_result(step, call_targets):
-    """The local that holds a leaf call's game result, or None when the leaf answers another way."""
+    """The local and flag family of a leaf call's game answer, or None when the leaf answers another way."""
     if KINDS[step[0]] != 'CALL':
         return None
-    match = CALL_LEAF.fullmatch(call_targets.get(step[4], ''))
-    return RESULT_LEAVES.get(match.group(1)) if match else None
+    return RESULT_LEAVES.get(call_targets.get(step[4], ''))
 
 
 def emit_move_effect(step, call_targets):
@@ -954,8 +960,9 @@ def emit_move_effect(step, call_targets):
         target = call_targets[x]
         result = call_result(step, call_targets)
         if result:
-            return [f'    bool {result};', '    hit(p_call);',
-                    f'    if (!{target}(c, {result})) return End::Stopped;']
+            variable, _ = result
+            return [f'    bool {variable};', '    hit(p_call);',
+                    f'    if (!{target}(c, {variable})) return End::Stopped;']
         return ['    hit(p_call);', f'    if (!{target}(c)) return End::Stopped;']
     if op in ('CLIMB_COMMENT', 'JUMP_COMMENT'):
         kind = 'climb' if op == 'CLIMB_COMMENT' else 'jump'
@@ -1014,7 +1021,7 @@ def emit_move_flow(name, body, call_targets=None):
             lines.extend(emit_move_effect(body[first], call_targets))
             pending_height |= op == 'ANIM'
             result = call_result(body[first], call_targets)
-            pending_flags = ('result', result) if result else None
+            pending_flags = ('result', *result) if result else None
             first += 1
         else:
             last = first + 1

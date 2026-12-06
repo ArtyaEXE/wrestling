@@ -178,13 +178,90 @@ int check_fighter_controls(machine::Machine &a, machine::Machine &b)
                 slots, cases);
     return 0;
 }
+int check_leaf_answers(machine::Machine &a, machine::Machine &b)
+{
+    std::string error;
+    unsigned cases = 0;
+    // Each machine runs right after its own prepare: the native table is global, and preparing the C++
+    // side first would make the translated side dispatch to the C++ entries.
+    // ck_ignore answers in the carry (set: ignore the button). The mv_tbl entry for the wrestler's next
+    // facing picks the move-direction bit, so the seed covers both answers.
+    for (unsigned facing = 0; facing < 4; ++facing) for (bool ignore : {false, true}) {
+        bool answer = false;
+        for (auto *m : {&a, &b}) {
+            if (!prepare(*m, m == &b, error)) return 2;
+            auto &c = m->cpu;
+            const auto p = c.r[A13];
+            const auto bit = rd_long(&c, m->symbol("mv_tbl") + 32 * facing) & 31;
+            wr_word(&c, p + P::NEW_FACING_DIR, facing);
+            wr_word(&c, p + P::MOVE_DIR, ignore ? 1u << bit : 0u);
+            if (m == &a) {
+                if (!call(&c, m->symbol("ck_ignore"))) {
+                    std::fprintf(stderr, "ck_ignore: the translated routine did not return (pc %08x, fault %s)\n",
+                                 c.pc, c.fault);
+                    return 2;
+                }
+            } else {
+                answer = ck_ignore(&c);
+            }
+        }
+        if (answer != bool(a.cpu.c) || answer != ignore) {
+            std::fprintf(stderr, "ck_ignore facing %u ignored %d: answer %d, translated carry %d\n",
+                         facing, ignore, answer, a.cpu.c);
+            return 1;
+        }
+        if (!machine_comparison::same(a, b)) {
+            std::fprintf(stderr, "ck_ignore facing %u ignored %d\n", facing, ignore);
+            return 1;
+        }
+        ++cases;
+    }
+    // keep_attached leaves the flags the flows test with jrnz "still attached" (Z clear). A holder link
+    // and a non-zero position answer true; clearing ATTACH_PROC answers false.
+    for (bool attached : {false, true}) {
+        bool answer = false;
+        for (auto *m : {&a, &b}) {
+            if (!prepare(*m, m == &b, error)) return 2;
+            auto &c = m->cpu;
+            const auto held = c.r[A13], holder = held + M::SPRCSIZ;
+            wr_long(&c, held + P::ATTACH_PROC, attached ? holder : 0u);
+            if (attached) {
+                wr_long(&c, holder + P::ATTACH_PROC, held);
+                wr_long(&c, holder + P::OBJ_XPOS, 0x00100000u);
+                wr_word(&c, holder + P::ATTACH_XOFF, 0);
+            }
+            if (m == &a) {
+                if (!call(&c, m->symbol("keep_attached"))) {
+                    std::fprintf(stderr, "keep_attached: the translated routine did not return (pc %08x, fault %s)\n",
+                                 c.pc, c.fault);
+                    return 2;
+                }
+            } else {
+                answer = keep_attached(&c);
+            }
+        }
+        if (answer != !a.cpu.z || answer != attached) {
+            std::fprintf(stderr, "keep_attached attached %d: answer %d, translated Z %d\n",
+                         attached, answer, a.cpu.z);
+            return 1;
+        }
+        if (!machine_comparison::same(a, b)) {
+            std::fprintf(stderr, "keep_attached attached %d\n", attached);
+            return 1;
+        }
+        ++cases;
+    }
+    std::printf("%u leaf answers matched the carry and Z the translated routines leave\n", cases);
+    return 0;
 }
+}  // namespace
 
 int main(int argc, char **argv)
 {
     machine::Machine a, b;
     std::string error;
     if (argc < 2 || !a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
+    if (const auto code = check_leaf_answers(a, b)) return code;
     for (int i = 1; i < argc; ++i) {
         char *separator = nullptr;
         const auto entry = std::strtoul(argv[i], &separator, 16);

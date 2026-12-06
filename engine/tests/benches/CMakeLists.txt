@@ -144,7 +144,7 @@ target_sources(bench_move_fields PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 target_sources(bench_cabinet_input PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 target_sources(bench_crowd_animation PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 module_bench(dcs_logo pixels source_pixels tables sequence)
-module_bench(display manual interrupt queue_storage lists frame beam_wait)
+module_bench(display manual interrupt queue_storage lists frame beam_wait queue_boundary)
 module_bench(dirq switches timing frame)
 module_bench(drone script_positions command_table motion tick)
 set_source_files_properties(drone/command_table.cpp PROPERTIES

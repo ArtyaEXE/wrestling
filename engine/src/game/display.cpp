@@ -197,13 +197,14 @@ bool prepare_sprite(gsp_t *c, uint32_t slot, bool background)
     control = (control >> 16) | (control << 16);
     return true;
 }
+} // namespace
 
 bool enqueue_sprite(gsp_t *c, uint32_t trap_return)
 {
     auto &r = c->r;
     const auto previous = append_display_command(c, {r[A12], r[A11], r[A10], r[A9], r[A8], r[A5]});
     const auto remaining = gsp_add(c, previous, 1, 0);
-    if (static_cast<int32_t>(remaining) > 0) { native::hit(p_ol_busy); return true; }
+    if (static_cast<int32_t>(previous) >= 0) { native::hit(p_ol_busy); return true; }
     set_status(c, status(c) & ~GSP_ST_IE);
     r[A1] = 1;
     write_raw(c, eq::gsp::INTENB + 1, 1, 1);
@@ -220,7 +221,6 @@ bool enqueue_sprite(gsp_t *c, uint32_t trap_return)
     set_status(c, status(c) | GSP_ST_IE);
     return true;
 }
-} // namespace
 
 uint32_t append_display_command(gsp_t *c, const DrawCommand &command)
 {

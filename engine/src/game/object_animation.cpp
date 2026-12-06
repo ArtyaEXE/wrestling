@@ -61,8 +61,9 @@ void anipt(gsp_t *c)
     r[A0] = gsp_sll(c, rd_word(c, r[A2] + S::IANIOFFX), 16);
     r[A1] = gsp_sll(c, rd_word(c, r[A2] + S::IANIOFFY), 16);
     r[A14] = rd_word(c, r[A8] + D::OCTRL);
-    c->z = !((r[A14] >> D::B_FLIPH) & 1);
-    if (!c->z) {
+    const bool flipped = ((r[A14] >> D::B_FLIPH) & 1) != 0;
+    c->z = !flipped;
+    if (flipped) {
         native::hit(anipt_flipped);
         r[A2] = rd_word(c, r[A2] + S::ISIZEX);
         r[A2] = gsp_sub(c, r[A2], 1, 0);
@@ -81,7 +82,7 @@ bool animate_object(gsp_t *c)
     auto &r = c->r;
     const Kept<A0, A2, A3, A4, A5, A6, A7> keep(c);
     gsp_sub(c, r[A1], S::ROM, 0);
-    if (c->c) {
+    if (r[A1] < S::ROM) {
         native::hit(bad_image);
         return report_error(c, a.errorlog, 2, 7);
     }
@@ -92,7 +93,7 @@ bool animate_object(gsp_t *c)
     if (r[A1] == r[A3]) {
         r[A5] = gsp_sext(r[A5], 16);
         gsp_sub(c, r[A5], r[A4], 0);
-        if (c->z) {
+        if (r[A5] == r[A4]) {
             native::hit(same_image);
             return true;
         }
@@ -135,7 +136,7 @@ bool quick_animate_object(gsp_t *c)
     save_register(c, r[A2]);
     save_register(c, r[A3]);
     gsp_sub(c, r[A0], S::ROM, 0);
-    if (c->c) {
+    if (r[A0] < S::ROM) {
         native::hit(aniq_bad);
         if (!report_error(c, a.errorlog, 2, 2)) return false;
     } else {
@@ -228,7 +229,7 @@ int animation_list(gsp_t *c)
     r[A1] = load_field(c, r[A9], 1);
     r[A9] += c->fs[1];
     set_result_flags(c, r[A1]);
-    if (c->z) {
+    if (r[A1] == 0) {
         native::hit(list_end);
         return process_return(c);
     }
@@ -237,7 +238,7 @@ int animation_list(gsp_t *c)
     r[A0] = rd_word(c, r[A9]);
     r[A9] += 16;
     gsp_sub(c, r[A0], 0x100, 0);
-    if (!c->c) {
+    if (r[A0] >= 0x100) {
         if ((r[A0] >> S::BFLIPBIT) & 1) {
             native::hit(list_flip);
             r[A2] = rd_word(c, r[A9]);
@@ -277,7 +278,7 @@ int animation_list(gsp_t *c)
 int animate_by_list(gsp_t *c)
 {
     gsp_sub(c, c->r[A9], S::ROM, 0);
-    if (c->c) {
+    if (c->r[A9] < S::ROM) {
         native::hit(list_bad);
         if (!report_error(c, a.errorlog, 8)) return 1;
         return process_return(c);

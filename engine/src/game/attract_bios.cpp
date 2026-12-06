@@ -121,7 +121,7 @@ int bios_tips(gsp_t *c)
     r[A10] = gsp_sext(read_raw(c, a.next_bio, 8), 8) & 0x0F;
     r[A10] = gsp_add(c, r[A10], 1, 0);
     gsp_sub(c, r[A10], 8, 0);
-    if (!(c->n ^ c->v)) {
+    if (static_cast<int32_t>(r[A10]) >= 8) {
         native::hit(bio_wrap);
         r[A10] = 0;
     }
@@ -266,9 +266,9 @@ int bios_rest(gsp_t *c)
     auto &r = c->r;
     r[A0] = rd_word(c, a.loops);
     gsp_sub(c, r[A0], 2, 0);
-    if (c->n ^ c->v) {
+    if (static_cast<int32_t>(r[A0]) < 2) {
         if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJMUSIC}})) return 1;
-        if (c->z) {
+        if (r[A0] == 0) {
             native::hit(tune);
             r[A10] = (r[A10] << 4) + a.tunes;
             if (!call_sound_word(c, ld(c, r[A10]))) return 1;
@@ -351,7 +351,7 @@ int hints_page(gsp_t *c)
     if (!reset) {
         r[A0] = gsp_add(c, r[A0], 1, 0);
         gsp_sub(c, r[A0], kHints, 0);
-        reset = !(c->n ^ c->v);
+        reset = static_cast<int32_t>(r[A0]) >= static_cast<int32_t>(kHints);
     }
     if (reset) {
         native::hit(hint_wrap);
@@ -526,7 +526,7 @@ int ball_check_y(gsp_t *c)
     r[A1] = ld(c, r[A8] + D::OYVEL);
     r[A0] = rd_word(c, r[A8] + D::OYPOS);
     gsp_sub(c, r[A0], 255, 0);
-    if (!c->c) {
+    if (r[A0] >= 255) {
         native::hit(bounce_y);
         r[A1] = gsp_sub(c, 0, r[A1], 0);
         st(c, r[A8] + D::OYVEL, r[A1]);
@@ -540,7 +540,7 @@ int ball_tick(gsp_t *c)
     r[A1] = ld(c, r[A8] + D::OXVEL);
     r[A0] = rd_word(c, r[A8] + D::OXPOS);
     gsp_sub(c, r[A0], 400, 0);
-    if (!c->c) {
+    if (r[A0] >= 400) {
         native::hit(bounce_x);
         r[A1] = gsp_sub(c, 0, r[A1], 0);
         st(c, r[A8] + D::OXVEL, r[A1]);

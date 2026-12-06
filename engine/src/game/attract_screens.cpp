@@ -148,7 +148,7 @@ int poll_secret(gsp_t *c)
     c->r[A1] = gsp_rl(c, gsp_sext(high, 16), 16);
     c->r[A0] = gsp_sext(low, 16) & c->r[A1];
     gsp_sub(c, c->r[A8], c->r[A0], 0);
-    if (!c->z) return nap(c, 1, "ATTRACT::__blk312.wait_but.wake");
+    if (c->r[A8] != c->r[A0]) return nap(c, 1, "ATTRACT::__blk312.wait_but.wake");
     c->c = 0;
     return finish_secret_poll(c, secret.after_match);
 }
@@ -291,7 +291,7 @@ bool rotate_board_ports(gsp_t *c)
     auto &mode = c->r[A0];
     mode = gsp_add(c, rd_long(c, a.port_mode), 1, 0);
     gsp_sub(c, mode, 5, 0);
-    if (c->n == c->v) mode = 0;
+    if (static_cast<int32_t>(mode) >= 5) mode = 0;
     wr_long(c, a.port_mode, mode);
     c->z = 1;  // CLR A1 before the original trap saved its status.
     c->r[A1] = a.set_addresses;
@@ -347,7 +347,7 @@ int show_operator_message(gsp_t *c)
     r[A7] = kMessageAddress;
     for (r[A2] = kMessageLines; r[A2]; --r[A2]) {
         { const Frame read(c); read_cmos(c, CmosSize::byte, true); }
-        if (!c->z) return enter_attract_screen(c, a.operator_background, AttractExit::operator_backdrop);
+        if (c->r[A0] != 0) return enter_attract_screen(c, a.operator_background, AttractExit::operator_backdrop);
         r[A7] = gsp_add(c, r[A7], kLineSize, 0);
     }
     return finish_operator_message(c);
@@ -496,10 +496,10 @@ bool sounds_check(gsp_t *c)
 {
     auto &r = c->r;
     if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJMUSIC}})) return false;
-    if (c->z) {
+    if (r[A0] == 0) {
         r[A0] = rd_word(c, a.loops);
         gsp_sub(c, r[A0], 2, 0);
-        if (c->n ^ c->v) return true;
+        if (static_cast<int32_t>(r[A0]) < 2) return true;
     }
     native::hit(sounds_off);
     r[A0] = 2;

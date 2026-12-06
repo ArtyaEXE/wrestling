@@ -80,7 +80,7 @@ template<Table Kind> int page_ready(gsp_t *c)
     c->r[A9] = gsp_sub(c, rd_word(c, show.starting), 1, 0);
     wr_word(c, show.starting, c->r[A9]);
     gsp_sub(c, c->r[A9], list.entries - 6, 0);
-    if (!(c->n ^ c->v)) {
+    if (static_cast<int32_t>(c->r[A9]) >= static_cast<int32_t>(list.entries - 6)) {
         native::hit(clamp);
         c->r[A9] = list.entries - 1;
         wr_word(c, show.starting, c->r[A9]);
@@ -106,8 +106,7 @@ int append_row(gsp_t *c, Table table)
 
 template<Table Kind> int poll_rows(gsp_t *c)
 {
-    poll_held_controls(c);
-    if (!c->z) {
+    if (poll_held_controls(c)) {
         native::hit(early);
         return wait_for_page(c, Kind);
     }
@@ -123,7 +122,7 @@ template<Table Kind> int after_clipping(gsp_t *c)
     const auto &list = scroll(Kind);
     c->r[A9] = rd_word(c, show.starting);
     gsp_sub(c, c->r[A9], list.entries - 1, 0);
-    if (!(c->n ^ c->v)) return wait_for_page(c, Kind);
+    if (static_cast<int32_t>(c->r[A9]) >= static_cast<int32_t>(list.entries - 1)) return wait_for_page(c, Kind);
     c->r[A11] = gsp_sub(c, c->r[A11], 1, 0);
     if (c->r[A11]) return append_row(c, Kind);
     native::hit(stopped);
@@ -142,8 +141,7 @@ template<Table Kind> int stop_rows(gsp_t *c)
 
 template<Table Kind> int poll_pause(gsp_t *c)
 {
-    poll_held_controls(c);
-    if (!c->z) {
+    if (poll_held_controls(c)) {
         native::hit(early);
         return wait_for_page(c, Kind);
     }

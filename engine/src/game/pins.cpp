@@ -43,7 +43,8 @@ uint32_t load(gsp_t *c, uint32_t addr, int field = 0)
 }  // namespace
 
 // C set if a teammate (same side, not me) has pinned (B_DID_PIN). a2, a3 kept. The decisions are the plain
-// comparisons the original made through the flags.
+// comparisons the original made through the flags; the flag writes stay so the compatible callers see the same
+// status the translated routine leaves.
 bool ck_teammate_pin(gsp_t *c)
 {
     uint32_t *r = c->r;
@@ -55,10 +56,15 @@ bool ck_teammate_pin(gsp_t *c)
         r[A3] = observe_wrestler_at_slot(c, r[A1]);
         r[A1] += 32;
         if (!r[A3]) continue;
+        gsp_sub(c, r[A13], r[A3], 0);
         if (r[A13] == r[A3]) continue;
         r[A14] = observe_fighter_word(c, r[A3], FighterWord::team);
+        gsp_sub(c, r[A2], r[A14], 0);
         if (r[A2] != r[A14]) continue;
-        if (((r[A14] = load(c, r[A3] + P::STATUS_FLAGS)) >> P::B_DID_PIN) & 1) {
+        r[A14] = load(c, r[A3] + P::STATUS_FLAGS);
+        const bool pinned = ((r[A14] >> P::B_DID_PIN) & 1) != 0;
+        c->z = !pinned;
+        if (pinned) {
             hit(p_teammate);
             found = true;
             break;
@@ -85,19 +91,25 @@ bool raisearm_check(gsp_t *c)
     r[A0] = observe_fighter_word(c, r[A13], FighterWord::team);
     r[A2] = A.process_ptrs;
     r[A4] = 0;
+    c->z = 1;
     for (r[A1] = G::NUM_WRES; r[A1] != 0; r[A1]--) {
         r[A3] = observe_wrestler_at_slot(c, r[A2]);
         r[A2] += 32;
         if (!r[A3]) continue;
         r[A14] = observe_fighter_word(c, r[A3], FighterWord::team);
+        gsp_sub(c, r[A0], r[A14], 0);
         if (r[A0] == r[A14]) continue;
         r[A14] = observe_fighter_word(c, r[A3], FighterWord::mode);
+        gsp_sub(c, r[A14], P::MODE_DEAD, 0);
         if (r[A14] != P::MODE_DEAD) {
             hit(p_ra_alive);
             c->c = 0;
             return false;
         }
-        if (((r[A14] = load(c, r[A3] + P::STATUS_FLAGS, 1)) >> P::B_ZOMBIE) & 1) {
+        r[A14] = load(c, r[A3] + P::STATUS_FLAGS, 1);
+        const bool zombie = ((r[A14] >> P::B_ZOMBIE) & 1) != 0;
+        c->z = !zombie;
+        if (zombie) {
             hit(p_ra_zombie);
             c->c = 0;
             return false;
@@ -108,6 +120,8 @@ bool raisearm_check(gsp_t *c)
     if ((r[A14] = observe_fighter_word(c, r[A13], FighterWord::ring_level)) != 0) {
         hit(p_ra_out);
     } else {
+        GSP_NZ(c, r[A4]);  // move a4,a4
+        c->v = 0;
         if (r[A4] != 0) {
             hit(p_ra_in);
             c->c = 0;
@@ -120,7 +134,7 @@ bool raisearm_check(gsp_t *c)
 }
 
 // C set (pin) if every opponent is dead (none a zombie) and the closest is near and pinable: pin him. The
-// decisions are plain comparisons and bit tests; the carry is published for the original callers only.
+// decisions are plain comparisons and bit tests; the subtractions stay for the status the compatible callers see.
 bool try_queue_pin(gsp_t *c, uint32_t fighter)
 {
     uint32_t *r = c->r;
@@ -131,30 +145,42 @@ bool try_queue_pin(gsp_t *c, uint32_t fighter)
         r[A0] += 32;
         if (!r[A2]) continue;
         r[A14] = observe_fighter_word(c, r[A2], FighterWord::team);
+        gsp_sub(c, r[A3], r[A14], 0);
         if (r[A3] == r[A14]) continue;
         r[A14] = observe_fighter_word(c, r[A2], FighterWord::mode);
+        gsp_sub(c, r[A14], P::MODE_DEAD, 0);
         if (r[A14] != P::MODE_DEAD) {
             hit(p_cp_alive);
             c->c = 0;
             return false;
         }
-        if (((r[A14] = load(c, r[A2] + P::STATUS_FLAGS)) >> P::B_ZOMBIE) & 1) {
+        r[A14] = load(c, r[A2] + P::STATUS_FLAGS);
+        const bool zombie = ((r[A14] >> P::B_ZOMBIE) & 1) != 0;
+        c->z = !zombie;
+        if (zombie) {
             c->c = 0;
             return false;
         }
     }
-    if (static_cast<int32_t>(r[A0] = fighter_target(c, fighter, TargetField::distance)) > 0x70) {
+    r[A0] = fighter_target(c, fighter, TargetField::distance);
+    gsp_sub(c, r[A0], 0x70, 0);
+    if (static_cast<int32_t>(r[A0]) > 0x70) {
         hit(p_cp_far);
         c->c = 0;
         return false;
     }
-    if (static_cast<int32_t>(r[A0] = fighter_target(c, fighter, TargetField::z)) > 0x50) {
+    r[A0] = fighter_target(c, fighter, TargetField::z);
+    gsp_sub(c, r[A0], 0x50, 0);
+    if (static_cast<int32_t>(r[A0]) > 0x50) {
         hit(p_cp_far);
         c->c = 0;
         return false;
     }
     const auto opponent = r[A0] = opponent_process(c, fighter);
-    if ((((r[A14] = load(c, opponent + P::STATUS_FLAGS)) >> P::B_PINABLE) & 1) == 0) {
+    r[A14] = load(c, opponent + P::STATUS_FLAGS);
+    const bool pinable = ((r[A14] >> P::B_PINABLE) & 1) != 0;
+    c->z = !pinable;
+    if (!pinable) {
         hit(p_cp_notpinable);
         c->c = 0;
         return false;
@@ -167,6 +193,7 @@ bool try_queue_pin(gsp_t *c, uint32_t fighter)
     for (uint32_t f : {P::OBJ_XVEL, P::OBJ_YVEL, P::OBJ_ZVEL}) store_field(c, opponent + f, 1, 0);
     set_process_ticks(c, opponent, r[A14] = 1, c->fs[0]);  // the pinned one wakes next tick
     r[A14] = load(c, opponent + P::STATUS_FLAGS) & ~P::M_KOD;
+    c->z = r[A14] == 0;
     store_field(c, opponent + P::STATUS_FLAGS, 0, r[A14]);
     c->c = 1;
     return true;

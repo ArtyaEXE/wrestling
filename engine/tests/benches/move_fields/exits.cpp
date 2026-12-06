@@ -258,6 +258,32 @@ int check_leaf_answers(machine::Machine &a, machine::Machine &b)
         }
         ++cases;
     }
+    // The two neighbouring pin checks must leave the same flags the translated routines leave.
+    for (const auto &[entry, direct] : {std::pair<const char *, bool (*)(gsp_t *)>{"ck_teammate_pin", ck_teammate_pin},
+                                        std::pair<const char *, bool (*)(gsp_t *)>{"raisearm_check", raisearm_check}}) {
+        bool answer = false;
+        for (auto *m : {&a, &b}) {
+            if (!prepare(*m, m == &b, error)) return 2;
+            if (m == &a) {
+                if (!call(&m->cpu, m->symbol(entry))) {
+                    std::fprintf(stderr, "%s: the translated routine did not return (pc %08x, fault %s)\n",
+                                 entry, m->cpu.pc, m->cpu.fault);
+                    return 2;
+                }
+            } else {
+                answer = direct(&m->cpu);
+            }
+        }
+        if (answer != bool(a.cpu.c)) {
+            std::fprintf(stderr, "%s: answer %d, translated carry %d\n", entry, answer, a.cpu.c);
+            return 1;
+        }
+        if (!machine_comparison::same(a, b)) {
+            std::fprintf(stderr, "%s: status %08x/%08x\n", entry, gsp_get_st(&a.cpu), gsp_get_st(&b.cpu));
+            return 1;
+        }
+        ++cases;
+    }
     std::printf("%u leaf answers matched the carry and Z the translated routines leave\n", cases);
     return 0;
 }

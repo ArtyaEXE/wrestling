@@ -12,6 +12,7 @@
 #include "game/mproc.h"
 #include "game/ram_access.h"
 #include "game/screen_wipe.h"
+#include "game/vector_table.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
 
@@ -54,7 +55,7 @@ void apply_powerups(gsp_t *c, const FrameCycle &cycle)
 bool FrameCycle::idle(const machine::Machine &m) const
 {
     if (m.process_frame.phase == ProcessFrame::waiting || m.process_frame.display_timer) return true;
-    return m.cpu.pc == idle_lp2 || m.cpu.pc == idle_dirqw;
+    return state.pc == idle_lp2 || state.pc == idle_dirqw;
 }
 
 bool run_frame(machine::Machine &m, FrameCycle &cycle)
@@ -80,22 +81,28 @@ bool run_frame(machine::Machine &m, FrameCycle &cycle)
     bool irq_returned = false;
     int32_t budget = m.frame_insns;
     if (cycle.dirq_entry && display_interrupt_ready(c)) {
+        auto irq = interrupt_state(c);
         c->budget = budget;
-        if (frame.phase != ProcessFrame::disabled && can_deliver_display_tick(c, cycle.dirq_entry)) {
+        bool delivered = false;
+        if (frame.phase != ProcessFrame::disabled && can_deliver_display_tick(irq, c, cycle.dirq_entry)) {
             cycle.dirq_taken++;
-            irq_returned = deliver_display_tick(c, cycle.dirq_entry);
+            irq_returned = deliver_display_tick(c, cycle.dirq_entry, irq);
+            delivered = true;
         } else {
-            trap(c, 10, c->pc);
-            if (c->pc == cycle.dirq_entry) {
+            trap(c, 10, irq.pc);
+            if (trap_target(c, 10) == cycle.dirq_entry) {
                 cycle.dirq_taken++;
-                irq_returned = handle_frame_interrupt(c);
+                irq_returned = handle_frame_interrupt(c, irq);
+                delivered = true;
             }
         }
+        // A trap that did not reach DIRQ (no DIRQ entry in this build) stays in the live continuation.
+        if (delivered) apply_interrupt_state(c, irq);
         c->executed += static_cast<uint64_t>(budget - c->budget);
         budget = c->budget;
     }
     if ((first_tick || display_timer || queue_waited) && irq_returned && budget > 0 && !c->stop &&
-        !c->trace && !c->block_profile && drain_pending_dma(c, c->pc)) {
+        !c->trace && !c->block_profile && drain_pending_dma(c, interrupt_state(c).pc)) {
         c->budget = budget;
         const auto previous_slice = c->running_slice;
         c->running_slice = GSP_FRAME_SLICE;
@@ -109,13 +116,13 @@ bool run_frame(machine::Machine &m, FrameCycle &cycle)
         budget = c->budget;
     }
     if (display_timer && !resumed_display_wait) release_screen_wait_to_cpu(c);
-    if (budget > 0) run_budget(c, budget);
+    if (budget > 0) cycle.state = run_budget(c, budget);
     if (c->stop) return false;
     for (int64_t spent = 0; spent < kStretchMax && !cycle.idle(m); spent += kStretchChunk) {
         const int64_t used = static_cast<int64_t>(m.frame_insns) - c->budget + m.vcount_base;
         m.vcount_base = static_cast<int32_t>(used - (m.frame_insns - kStretchChunk));
         cycle.stretched++;
-        run_budget(c, kStretchChunk);
+        cycle.state = run_budget(c, kStretchChunk);
         if (c->stop) return false;
     }
     m.vcount_base = 0;

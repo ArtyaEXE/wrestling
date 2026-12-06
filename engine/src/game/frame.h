@@ -5,6 +5,8 @@
 #pragma once
 #include <cstdint>
 
+#include "game/interrupt.h"
+
 namespace wwf::machine {
 struct Machine;
 }
@@ -20,6 +22,7 @@ struct FrameCycle {
     unsigned powerup_flags = 0;
     uint32_t procptrs_address = 0;  // the buddy-mode crash fix's roster slots
     int gamstate = -1;
+    InterruptState state;         // the continuation the last run stopped at (the frame's interrupt context)
     uint64_t dirq_taken = 0;
     uint64_t stretched = 0;
 

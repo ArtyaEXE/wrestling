@@ -51,7 +51,7 @@ bool draw_combo(gsp_t *c)
     wr_long(c, r[A8] + D::OSAG, rd_long(c, r[A0] + S::ISAG));
     wr_long(c, r[A8] + D::OSIZE, rd_long(c, r[A0] + S::ISIZEX));
     const auto a0 = r[A0], a1 = r[A1];
-    r[SP] -= 64;  // PUSH a0,a1
+    set_stack_pointer(c, stack_pointer(c) - 64);  // PUSH a0,a1
     r[A0] = gsp_add(c, gsp_sll(c, r[A1], 4), a.flash_flags, 0);
     r[A2] = 0;
     c->z = 1;
@@ -61,7 +61,7 @@ bool draw_combo(gsp_t *c)
     r[A1] = 0xFFFFFFFFu;
     set_result_flags(c, r[A1]);
     const bool ok = call_cpp<remove_masked_processes>(c);
-    r[SP] += 64;
+    set_stack_pointer(c, stack_pointer(c) + 64);
     r[A1] = a1;
     r[A0] = a0;
     if (!ok) return false;

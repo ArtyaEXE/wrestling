@@ -108,7 +108,7 @@ int open_backdrop(gsp_t *c)
         const auto parent = restore_process_word(c);
         c->r[A7] = credits.after_return;
         if (parent == legacy_nested_screen_return(Exit::credits_backdrop)) return begin_lines(c);
-        c->pc = parent;
+        set_program_counter(c, parent);
         if (parent == legacy_nested_screen_return(Exit::game_over_backdrop) && find_native_entry(parent))
             return finish_game_over_backdrop(c);
         return 1;
@@ -192,7 +192,7 @@ int start_shared_backdrop(gsp_t *c, NestedScreenExit exit)
 {
     if (!begin_nested_screen(c, exit)) return 1;
     if (translated_modules() && exit != NestedScreenExit::credits_backdrop) {
-        c->pc = credits.display_entry;
+        set_program_counter(c, credits.display_entry);
         if (exit == NestedScreenExit::hidden_backdrop) return 1;
         const auto *entry = find_native_entry(c->pc);
         if (!entry || entry->fn != blank_backdrop) return 1;

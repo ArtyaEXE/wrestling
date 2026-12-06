@@ -117,7 +117,7 @@ void strip_white(gsp_t *c)
     auto &r = c->r;
     native::hit(strip);
     const auto keep0 = r[A0], keep1 = r[A1], keep2 = r[A2];
-    r[SP] -= 96;
+    set_stack_pointer(c, stack_pointer(c) - 96);
     r[A0] = a.work;
     r[A3] = gsp_sll(c, gsp_sub(c, r[A3], 1, 0), 3);
     r[A1] = r[A3] + a.work;
@@ -151,7 +151,7 @@ void strip_white(gsp_t *c)
     r[A2] = gsp_add(c, r[A2], 8, 0);
     r[A1] = 0;
     wr_word(c, r[A2], 0);
-    r[SP] += 96;
+    set_stack_pointer(c, stack_pointer(c) + 96);
     r[A0] = keep0;
     r[A1] = keep1;
     r[A2] = keep2;
@@ -164,7 +164,7 @@ bool tenths_to_text(gsp_t *c)
     native::hit(tenths);
     uint32_t keep[6];
     for (int i = 0; i < 6; ++i) keep[i] = r[A1 + i];
-    r[SP] -= 6 * 32;
+    set_stack_pointer(c, stack_pointer(c) - 6 * 32);
     r[A3] = 10;
     r[A1] = r[A0] / 10;
     r[A0] = r[A1];
@@ -186,7 +186,7 @@ bool tenths_to_text(gsp_t *c)
             ok = call_cpp<format_decimal_text>(c, {{A1, 10}}) && call_cpp<append_formatted_text>(c);
     }
     if (!ok) return false;
-    r[SP] += 6 * 32;
+    set_stack_pointer(c, stack_pointer(c) + 6 * 32);
     for (int i = 0; i < 6; ++i) r[A1 + i] = keep[i];
     return true;
 }
@@ -346,12 +346,12 @@ bool beaten_entry(gsp_t *c)
     const auto keep = [&](uint32_t (&saved)[5]) {
         int i = 0;
         for (int reg : {A0, A1, A3, A8, A11}) saved[i++] = r[reg];
-        r[SP] -= 5 * 32;
+        set_stack_pointer(c, stack_pointer(c) - 5 * 32);
     };
     const auto back = [&](const uint32_t (&saved)[5]) {
         int i = 0;
         for (int reg : {A0, A1, A3, A8, A11}) r[reg] = saved[i++];
-        r[SP] += 5 * 32;
+        set_stack_pointer(c, stack_pointer(c) + 5 * 32);
     };
     do {
         r[A9] = gsp_srl(c, r[A9], 1);
@@ -381,9 +381,9 @@ bool beaten_entry(gsp_t *c)
             r[A0] = gsp_add(c, r[A0], 10u << 16, 0);
             do {
                 const auto x = r[A0], y = r[A1];
-                r[SP] -= 64;
+                set_stack_pointer(c, stack_pointer(c) - 64);
                 if (!world_object(c, x, y, a.icon_dot, 0x1000)) return false;
-                r[SP] += 64;
+                set_stack_pointer(c, stack_pointer(c) + 64);
                 r[A0] = gsp_add(c, x, 0x30u << 16, 0);
                 r[A1] = y;
                 r[A10] = gsp_sub(c, r[A10], 1, 0);

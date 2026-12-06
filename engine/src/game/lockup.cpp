@@ -24,7 +24,7 @@ bool try_complete_lockup(gsp_t *c, const LockupHandlers &handlers, uint32_t resu
 
     // The release ERRORLOG only saves and restores registers. RETI restores the incoming status.
     ++c->traps;
-    c->pc = resume;
+    set_program_counter(c, resume);
     return true;
 }
 

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "cpu/gsp.h"
+#include "game/execution_state.h"
 #include "game/process_frame.h"
 #include "game/process_pool.h"
 #include "game/object_pool.h"
@@ -59,6 +60,9 @@ constexpr int kLinesPerFrame = 289;          // the arcade's frame (MAME midwuni
 
 struct Machine {
     gsp_t cpu{};
+    // The game's own continuation and stack pointer (game/execution_state.h): the standalone player's
+    // execution layer owns them; cpu.pc/cpu.r[SP] mirror them for code not rewritten yet.
+    game::ExecutionState execution;
     game::ProcessFrame process_frame;
     game::ProcessPool processes;
     game::ObjectPool objects;

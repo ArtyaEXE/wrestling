@@ -169,7 +169,7 @@ void camera_steps(gsp_t *c)
 {
     auto &r = c->r;
     const uint32_t keep[] = {r[A8], r[A9], r[A10], r[A11]};
-    r[SP] -= 4 * 32;
+    set_stack_pointer(c, stack_pointer(c) - 4 * 32);
     r[A8] = a.p1x;
     r[A10] = ld(c, a.ticks);
     for (uint32_t axis = 0; axis < 2; ++axis) {
@@ -178,7 +178,7 @@ void camera_steps(gsp_t *c)
         r[A9] = signed_quotient(c, r[A9], r[A10]);
         st(c, axis ? a.dy : a.dx, r[A9]);
     }
-    r[SP] += 4 * 32;
+    set_stack_pointer(c, stack_pointer(c) + 4 * 32);
     r[A8] = keep[0];
     r[A9] = keep[1];
     r[A10] = keep[2];
@@ -222,7 +222,7 @@ bool print_congrats(gsp_t *c)
     auto &r = c->r;
     native::hit(congrats);
     const uint32_t keep[] = {r[A8], r[A9], r[A10], r[A11]};
-    r[SP] -= 4 * 32;
+    set_stack_pointer(c, stack_pointer(c) - 4 * 32);
     r[A14] <<= 5;
     r[A9] = ld(c, a.setups + r[A14]);
     r[A10] = ld(c, a.strings + r[A14]);
@@ -238,7 +238,7 @@ bool print_congrats(gsp_t *c)
         r[A4] = r[A11];
         if (!call_cpp<print_centered_text>(c)) return false;
     }
-    r[SP] += 4 * 32;
+    set_stack_pointer(c, stack_pointer(c) + 4 * 32);
     r[A8] = keep[0];
     r[A9] = keep[1];
     r[A10] = keep[2];
@@ -263,10 +263,10 @@ bool camera_cheered(gsp_t *c, bool &stopped)
     auto &r = c->r;
     uint32_t keep[10];
     for (int i = 0; i < 10; ++i) keep[i] = r[A0 + i];
-    r[SP] -= 10 * 32;
+    set_stack_pointer(c, stack_pointer(c) - 10 * 32);
     r[A3] = 1;
     if (!call_cpp<crowd_cheer>(c)) return false;
-    r[SP] += 10 * 32;
+    set_stack_pointer(c, stack_pointer(c) + 10 * 32);
     for (int i = 0; i < 10; ++i) r[A0 + i] = keep[i];
     {
         const Frame f(c);

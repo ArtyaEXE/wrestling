@@ -34,7 +34,7 @@ template <int... Regs>
 void push_sp(gsp_t *c)
 {
     for (int reg : {Regs...}) {
-        c->r[SP] -= 32;
+        set_stack_pointer(c, stack_pointer(c) - 32);
         wr_long(c, c->r[SP], c->r[reg]);
     }
 }
@@ -44,7 +44,7 @@ void pull_sp(gsp_t *c)
     constexpr int regs[] = {Regs...};
     for (int i = static_cast<int>(sizeof...(Regs)) - 1; i >= 0; --i) {
         c->r[regs[i]] = rd_long(c, c->r[SP]);
-        c->r[SP] += 32;
+        set_stack_pointer(c, stack_pointer(c) + 32);
     }
 }
 #define KEEP_ALL A0, A1, A2, A4, A5, A6, A7, A8, A9, A10, A11, A14

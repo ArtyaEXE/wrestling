@@ -108,7 +108,7 @@ bool play_announcer_voice(gsp_t *c, uint32_t request, uint32_t *queue_ticks)
         set_result_flags(c, ticks);
     } else {
         const auto saved_bits = static_cast<uint32_t>(saved.size()) * 32;
-        r[SP] -= saved_bits;
+        set_stack_pointer(c, stack_pointer(c) - saved_bits);
         if (speaker->remaining) {
             if (!replace_voice(c, clip, speaker->speaker, ticks)) return false;
         } else {
@@ -124,7 +124,7 @@ bool play_announcer_voice(gsp_t *c, uint32_t request, uint32_t *queue_ticks)
             r[A14] = gsp_sra(c, packed, 16);
             write_speaker_word(c, selected.index, selected.channel, &SpeakerField::channel, playback.channel);
         }
-        r[SP] += saved_bits;
+        set_stack_pointer(c, stack_pointer(c) + saved_bits);
     }
     std::copy(saved.begin(), saved.end(), r + A1);
     if (queue_ticks) *queue_ticks = ticks;

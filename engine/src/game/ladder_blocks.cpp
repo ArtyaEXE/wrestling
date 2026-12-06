@@ -345,7 +345,7 @@ int open_ladder(gsp_t *c)
 
 int return_to_process(gsp_t *c, uint32_t following_pc)
 {
-    c->pc = rd_long(c, c->r[A12]);
+    set_program_counter(c, rd_long(c, c->r[A12]));
     c->r[A12] += 32;
     c->r[A7] = following_pc;
     return 1;

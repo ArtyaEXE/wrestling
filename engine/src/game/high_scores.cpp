@@ -93,7 +93,7 @@ bool draw_score_page(gsp_t *c, ScoreTable table);
 template<Table Kind> int print_page(gsp_t *c)
 {
     if (!draw_score_page(c, Kind)) return 1;
-    c->pc = rd_long(c, c->r[A12]);
+    set_program_counter(c, rd_long(c, c->r[A12]));
     c->r[A12] += 32;
     c->r[A7] = scores.page[static_cast<unsigned>(Kind)].after;
     return 1;

@@ -440,10 +440,10 @@ bool stomp_bounce(gsp_t *c, StrikeActors actors)
         set_result_flags(c, actors.attacker);
         return collis_off(c, actors.attacker);
     }
-    r[SP] -= 32;  // PUSH a10
+    set_stack_pointer(c, stack_pointer(c) - 32);  // PUSH a10
     wr_long(c, r[SP], actors.attacker);
     const bool ok = call_cpp<start_screen_shake>(c, {{A10, 8}});
-    r[SP] += 32;  // PULL a10
+    set_stack_pointer(c, stack_pointer(c) + 32);  // PULL a10
     r[A10] = actors.attacker;
     set_result_flags(c, actors.attacker);
     return ok && collis_off(c, actors.attacker);
@@ -632,10 +632,10 @@ bool slide_runner_meter(gsp_t *c, uint32_t meter)
     if (c->running_slice == GSP_DIRECT_TASK && try_restart_process(c, meter, G::GETUP_PID, a.slide_offscr, args))
         return true;
 
-    r[SP] -= 96;
+    set_stack_pointer(c, stack_pointer(c) - 96);
     publish_process_locals(c, args);
     const bool ok = call_cpp<transfer_process>(c, {{A0, meter}, {A1, G::GETUP_PID}, {A7, a.slide_offscr}});
-    r[SP] += 96;
+    set_stack_pointer(c, stack_pointer(c) + 96);
     publish_process_locals(c, saved);
     return ok;
 }
@@ -1724,7 +1724,7 @@ bool react_dispatch(gsp_t *c, uint32_t mode, StrikeActors actors, StrikeEffects 
     const auto sp = c->r[SP];
     push_word(c, kGspBack);
     const bool ok = kAttackReactions[mode].fn(c, actors, effects);
-    if (ok) c->r[SP] = sp;
+    if (ok) set_stack_pointer(c, sp);
     return ok;
 }
 

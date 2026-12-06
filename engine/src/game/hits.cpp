@@ -58,11 +58,11 @@ struct Pushed {
     Pushed(gsp_t *cpu, std::initializer_list<int> rs) : c(cpu), n(0)
     {
         for (int r : rs) regs[n] = r, vals[n] = c->r[r], n++;
-        c->r[SP] -= 32u * static_cast<uint32_t>(n);
+        set_stack_pointer(c, stack_pointer(c) - 32u * static_cast<uint32_t>(n));
     }
     ~Pushed()
     {
-        c->r[SP] += 32u * static_cast<uint32_t>(n);
+        set_stack_pointer(c, stack_pointer(c) + 32u * static_cast<uint32_t>(n));
         for (int i = 0; i < n; i++) c->r[regs[i]] = vals[i];
     }
 };

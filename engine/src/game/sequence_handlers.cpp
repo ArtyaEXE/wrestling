@@ -209,7 +209,7 @@ int spark_frame(gsp_t *c)
         native::hit(p_spark_end);
         r[A0] = 0;
         for (const auto v : {D::OXVEL, D::OYVEL, D::OZVEL}) wr_long(c, r[A8] + v, 0);
-        c->pc = a.delobjdie;  // JAUC DELOBJDIE
+        set_program_counter(c, a.delobjdie);  // JAUC DELOBJDIE
         return 1;
     }
     r[A9] += 32;

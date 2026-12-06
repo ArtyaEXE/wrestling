@@ -155,10 +155,10 @@ bool delete_object_from_list(gsp_t *c, uint32_t slot, ObjectList list, unsigned 
             if (!depth) return report_error(c, pool.error, 1);
             // CALLERR reads the return address for diagnostics when the object is absent.
             const auto sp = c->r[SP];
-            c->r[SP] -= (depth - 1) * 32;
+            set_stack_pointer(c, stack_pointer(c) - (depth - 1) * 32);
             push_word(c, caller);
             const bool ok = report_error(c, pool.error, 1);
-            if (ok) c->r[SP] = sp;
+            if (ok) set_stack_pointer(c, sp);
             return ok;
         }
         if (slot == c->r[A14]) break;
@@ -366,10 +366,10 @@ std::optional<uint32_t> recover_foreground_sprite(gsp_t *c, uint32_t owner, cons
     r[A6] = start.x_velocity;
     r[A7] = start.y_velocity;
     const auto stack = r[SP];
-    r[SP] -= (depth - 1) * 32;
+    set_stack_pointer(c, stack_pointer(c) - (depth - 1) * 32);
     push_word(c, caller);
     if (!(palette ? begin_palette_object(c) : begin_object(c))) return std::nullopt;
-    r[SP] = stack;
+    set_stack_pointer(c, stack);
     return r[A8];
 }
 } // namespace

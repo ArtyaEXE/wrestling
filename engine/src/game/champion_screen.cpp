@@ -52,7 +52,7 @@ bool submit_score(gsp_t *c, bool team, uint32_t player, uint32_t input_player, u
 bool submit_from_legacy_entry(gsp_t *c, bool team)
 {
     if (!submit_score(c, team, c->r[A10], c->r[A8], c->r[A9])) return false;
-    c->pc = rd_long(c, c->r[A12]);
+    set_program_counter(c, rd_long(c, c->r[A12]));
     c->r[A12] += 32;
     c->r[A7] = champ.cycle;
     return true;
@@ -63,7 +63,7 @@ bool submit_and_continue(gsp_t *c, bool team, uint32_t parent, uint32_t player, 
     if (owns_process_frame(c) && can_create_process(c, team ? champ.timed : champ.special)) {
         if (!submit_score(c, team, player, player, score)) return false;
         native::hit(direct_score);
-        c->pc = parent;
+        set_program_counter(c, parent);
         c->r[A7] = champ.cycle;
         return true;
     }
@@ -73,7 +73,7 @@ bool submit_and_continue(gsp_t *c, bool team, uint32_t parent, uint32_t player, 
         c->r[A12] -= c->fs[1];
         if (!submit_score(c, team, c->r[A10], c->r[A8], c->r[A9])) return false;
         c->r[A12] += c->fs[1];
-        c->pc = parent;
+        set_program_counter(c, parent);
         c->r[A7] = champ.cycle;
         native::hit(full_pool_score);
         return true;

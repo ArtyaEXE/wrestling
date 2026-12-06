@@ -71,7 +71,7 @@ native::Probe attract_returned("attract screen: typed return"),
 int enter_attract_screen(gsp_t *c, uint32_t target, AttractExit exit)
 {
     if (!begin_attract_return(c, exit)) return invalid_presentation(c);
-    c->pc = target;
+    set_program_counter(c, target);
     return 1;
 }
 int nap(gsp_t *c, uint32_t ticks, const char *wake)
@@ -165,7 +165,7 @@ int wait_secret_button(gsp_t *c, unsigned step)
 int start_sequence(gsp_t *c)
 {
     if (static_cast<int32_t>(c->r[A10]) < 0) {
-        c->pc = secret.attract;
+        set_program_counter(c, secret.attract);
         return 1;
     }
     return wait_secret_button(c, 0);
@@ -183,7 +183,7 @@ int next_secret_button(gsp_t *c)
     c->r[A14] = secret.diagnostic;
     set_result_flags(c, c->r[A14]);
     set_process_id(c, c->r[A13], c->r[A14]);
-    c->pc = secret.hidden;
+    set_program_counter(c, secret.hidden);
     return 1;
 }
 
@@ -214,13 +214,13 @@ int loop_step(gsp_t *c, unsigned i)
 {
     if (i == 0) {
         if (!begin_nested_screen(c, NestedScreenExit::score_attract)) return 1;
-        c->pc = a.screens[0];
+        set_program_counter(c, a.screens[0]);
         return start_score_attract(c);
     }
     const auto exit = static_cast<AttractExit>(i - 1);
     if (!begin_attract_return(c, exit)) return invalid_presentation(c);
     if (i == 1 && try_start_dcs_logo(c)) return 1;
-    c->pc = a.screens[i];
+    set_program_counter(c, a.screens[i]);
     return 1;
 }
 template <unsigned I>
@@ -318,7 +318,7 @@ int after_credits3(gsp_t *c)
     constexpr uint32_t kClockDip = 1u << 3;  // READ_DIP reverses the bits in each byte; DPTDON_B is 4.
     if (!translated_modules() || (native::in_word(c, native::kInDip, ld(c, a.dips)) & kClockDip)) return after_time_date(c);
     push_process_return(c, at("ATTRACT::#no_bleedin_announcer.after_show_time_date"));
-    c->pc = a.screens[13];
+    set_program_counter(c, a.screens[13]);
     return 1;
 }
 int after_time_date(gsp_t *c)
@@ -728,9 +728,9 @@ bool logo_pieces(gsp_t *c)
     auto &r = c->r;
     do {
         uint32_t keep[] = {r[A0], r[A1], r[A3], r[A4], r[A5], r[A6], r[A7]};
-        r[SP] -= 7 * 32;
+        set_stack_pointer(c, stack_pointer(c) - 7 * 32);
         if (!call_cpp<begin_object>(c)) return false;
-        r[SP] += 7 * 32;
+        set_stack_pointer(c, stack_pointer(c) + 7 * 32);
         int i = 0;
         for (int reg : {A0, A1, A3, A4, A5, A6, A7}) r[reg] = keep[i++];
         r[A2] = ld(c, r[A9]);

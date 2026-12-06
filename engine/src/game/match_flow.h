@@ -89,7 +89,7 @@ inline void restore_process_registers(gsp_t *c, std::initializer_list<Reg> rever
 }
 inline int return_to_match_flow(gsp_t *c, uint32_t following_pc)
 {
-    c->pc = rd_long(c, c->r[A12]);
+    set_program_counter(c, rd_long(c, c->r[A12]));
     c->r[A12] += 32;
     c->r[A7] = following_pc;
     return resume_game_flow(c);

@@ -89,11 +89,11 @@ bool make_object(gsp_t *c, uint32_t back, int saved, bool palette = false)
     static constexpr int regs[] = {A0, A1, A2, A3, A4, A5, A6, A7, A9};
     uint32_t keep[9];
     for (int i = 0; i < saved; ++i) keep[i] = r[regs[i]];
-    r[SP] -= saved * 32;
+    set_stack_pointer(c, stack_pointer(c) - saved * 32);
     push_word(c, back);
     const bool ok = palette ? begin_palette_object(c) : begin_object(c);
     pop_word(c);
-    r[SP] += saved * 32;
+    set_stack_pointer(c, stack_pointer(c) + saved * 32);
     for (int i = 0; i < saved; ++i) r[regs[i]] = keep[i];
     return ok;
 }
@@ -211,13 +211,13 @@ int round_bottom(gsp_t *c)
     r[A3] = gsp_sub(c, r[A3], 1, 0);
     if (!make_object(c, a.bot_plate, 9)) return 1;
     const auto plate = r[A8];
-    r[SP] -= 32;  // PUSH A8
+    set_stack_pointer(c, stack_pointer(c) - 32);  // PUSH A8
     r[A4] = kDma;
     r[A2] = a.logo_r;
     if (!right_side(c)) r[A2] = a.logo_b;
     r[A3] = gsp_add(c, r[A3], 1, 0);
     const bool ok = make_object(c, a.bot_logo, 0);
-    r[SP] += 32;
+    set_stack_pointer(c, stack_pointer(c) + 32);
     if (!ok) return 1;
     r[A10] = r[A8];
     r[A8] = plate;
@@ -229,13 +229,13 @@ void wake_other_icon(gsp_t *c)
 {
     auto &r = c->r;
     const auto a1 = r[A1];
-    r[SP] -= 32;  // PUSH A1
+    set_stack_pointer(c, stack_pointer(c) - 32);  // PUSH A1
     exists(c, a1, 0xFFFFFFFFu);
     if (!c->z) {
         native::hit(p_others);
         set_process_ticks(c, r[A0], r[A1] = 1);
     }
-    r[SP] += 32;
+    set_stack_pointer(c, stack_pointer(c) + 32);
     r[A1] = a1;
 }
 
@@ -486,12 +486,12 @@ int perfect_flashed(gsp_t *c)
     if (!call_cpp<play_sound_effect>(c, {{A0, 0xA8}})) return 1;
     r[A10] = a.perfect_glints;
     const auto object = r[A8];
-    r[SP] -= 32;  // PUSH A8
+    set_stack_pointer(c, stack_pointer(c) - 32);  // PUSH A8
     r[A9] = rd_word(c, r[A8] + D::OXPOS);
     r[A8] = (rd_long(c, r[A8] + D::OYVAL) & 0xFFFF0000u) | (r[A9] & 0xFFFFu);  // MOVX A9,A8
     r[A9] = 2;
     const bool ok = create(c, G::FLASH_PID, a.sprinkle);
-    r[SP] += 32;
+    set_stack_pointer(c, stack_pointer(c) + 32);
     r[A8] = object;
     if (!ok) return 1;
     return look_for_it(c, 110);

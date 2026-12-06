@@ -318,12 +318,12 @@ std::optional<bool> run_animation_sound(gsp_t *c, uint32_t address, AnimationSou
     r[A13] = call.owner;
     const auto stack = r[SP];
     const auto depth = 32 * call.omitted_frames;
-    r[SP] -= depth;
+    set_stack_pointer(c, stack_pointer(c) - depth);
     // The original RNG mixes in the logical call depth. A synchronous caller or
     // diagnostic can still observe the actual saved word, including field-width truncation.
     const bool direct = c->running_slice == GSP_DIRECT_TASK && !c->trace && !c->block_profile &&
                         c->fs[0] == 16 && c->fs[1] == 32 && r[A3] != 0x211;
-    if (direct) r[SP] -= 32;
+    if (direct) set_stack_pointer(c, stack_pointer(c) - 32);
     else save_register(c, call.track);
 
     bool ok;
@@ -334,12 +334,12 @@ std::optional<bool> run_animation_sound(gsp_t *c, uint32_t address, AnimationSou
         ok = effect->play(c, call);
     }
     if (direct) {
-        r[SP] = stack;
+        set_stack_pointer(c, stack);
         r[A10] = call.track;
         set_result_flags(c, call.track);
     } else {
         r[A10] = restore_register(c);
-        r[SP] += depth;
+        set_stack_pointer(c, stack_pointer(c) + depth);
         if (ok) {
             call.owner = r[A13];
             call.track = r[A10];

@@ -110,6 +110,7 @@ bool load_state(machine::Machine &m, const std::string &path, std::string *extra
         m.gameplay_audio.restore(m.cpu.audio_ram_base, m.ram.data() + (m.cpu.audio_ram_base - machine::kRamBase) / 8);
     if (ok) {
         restore_state(m);
+        sync_execution_state(m);
         m.screen.show(m.cpu.io[9]);
     }
     return ok;

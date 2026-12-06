@@ -135,7 +135,7 @@ void strip_white(gsp_t *c)
     r[A1] = gsp_add(c, r[A1], 8, 0);
     r[A2] = a.buffer;
     gsp_sub(c, r[A1], r[A0], 0);
-    if (!(!c->z && !(c->n ^ c->v))) {
+    if (static_cast<int32_t>(r[A1]) <= static_cast<int32_t>(r[A0])) {
         native::hit(strip_none);
         r[A0] = a.work;
         r[A1] = r[A3] + a.work;
@@ -145,7 +145,7 @@ void strip_white(gsp_t *c)
         write_raw(c, r[A2], 8, r[A14]);
         r[A0] = gsp_add(c, r[A0], 8, 0);
         gsp_sub(c, r[A1], r[A0], 0);
-        if (c->z) break;
+        if (r[A1] == r[A0]) break;
         r[A2] = gsp_add(c, r[A2], 8, 0);
     }
     r[A2] = gsp_add(c, r[A2], 8, 0);
@@ -179,7 +179,7 @@ bool tenths_to_text(gsp_t *c)
         r[A3] = restore_register(c);
         r[A0] = r[A3];
         set_result_flags(c, r[A0]);
-        if (c->z) {
+        if (r[A0] == 0) {
             native::hit(tenths_zero);
             ok = call_cpp<append_rom_text>(c, {{A4, a.zero_text}});
         } else
@@ -331,7 +331,7 @@ bool beaten_entry(gsp_t *c)
     read_cmos(c, CmosSize::long_word);
     r[A9] = r[A0];
     set_result_flags(c, r[A9]);
-    if (c->z) {
+    if (r[A9] == 0) {
         native::hit(beaten_blank);
         r[A0] = 1;
         wr_word(c, a.not_blank, 1);
@@ -354,8 +354,9 @@ bool beaten_entry(gsp_t *c)
         set_stack_pointer(c, stack_pointer(c) + 5 * 32);
     };
     do {
+        const auto bits = r[A9];
         r[A9] = gsp_srl(c, r[A9], 1);
-        if (c->c) {
+        if (bits & 1) {
             native::hit(beaten_icon);
             uint32_t saved[5];
             keep(saved);
@@ -370,12 +371,12 @@ bool beaten_entry(gsp_t *c)
         r[A9] = gsp_srl(c, r[A9], 3);
         r[A3] = gsp_add(c, r[A3], 1, 0);
         r[A10] = gsp_sub(c, r[A10], 1, 0);
-    } while (!c->z);
+    } while (r[A10] != 0);
     {
         uint32_t saved[5];
         keep(saved);
         r[B0 + 5] = gsp_sub(c, 8, r[B0 + 4], 0);
-        if (!c->z) {
+        if (r[B0 + 5] != 0) {
             native::hit(beaten_dots);
             r[A10] = r[B0 + 5];
             r[A0] = gsp_add(c, r[A0], 10u << 16, 0);
@@ -387,7 +388,7 @@ bool beaten_entry(gsp_t *c)
                 r[A0] = gsp_add(c, x, 0x30u << 16, 0);
                 r[A1] = y;
                 r[A10] = gsp_sub(c, r[A10], 1, 0);
-            } while (!c->z);
+            } while (r[A10] != 0);
         }
         back(saved);
     }
@@ -426,7 +427,7 @@ bool each_entry(gsp_t *c)
     r[A1] = read_game_counter(c, r[A0], a.bad_audit);
     r[A5] = rd_word(c, a.starting);
     gsp_sub(c, r[A5], r[A1], 0);
-    if (c->z) {
+    if (r[A5] == r[A1]) {
         native::hit(each_current);
         r[A11] = a.blue;
     }

@@ -274,6 +274,16 @@ climbing)`), у угла ответ публикует общий `publish_turnb
 `fastcheck --game --from 2400` — 41/41; CTest и `tools/build_engine.cmd` — 215/215. Все 1 197 проверок
 приёмов читают игровые данные или явный ответ.
 
+### Замер виртуальных флагов (план следующего пакета)
+
+`python -B tools/autonomy/flag_sites.py build/engine --tsv build/flag-sites.tsv` группирует позиции
+`c->n/z/c/v` по тому, кто выставляет значение и кто по нему решает. На master `e244ac6`: **1 123** позиции в
+`engine/src/game` (1 281 запись аудита) — игра 1 111, формат FWM3 12, эталон 0; с `--all` — 1 175 (эталон 47).
+По флагам: `n` 102/124 (internal 92, callee 2, evaluator 3), `z` 313/210 (120/23/3), `c` 85/60 (31/12,
+generated 1, outside 1), `v` 104/113 (84/0/3, outside 1). Первый пакет — пин, удержание и реверс: `pins.cpp`
+(39 позиций, `try_queue_pin`/`ck_teammate_pin`/`raisearm_check`), `check_move_hold_reversal` (чтение `c->c` от
+`publish_hold_reversal`) и `keep_attached` (чтение `z` от `follow_holder`); стенды с обоими исходами уже есть.
+
 ### Как отвечаем на «сколько осталось»
 
 На `097a89e` осталось 421 из 496 проверяемых позиций вехи 5. В ведомости 166 файлов C++ с зависимостями от машины, включая сгенерированный код обработчиков, 236 семейств программ приёмов, 18 таблиц ROM и финальная приёмка EXE. В 489 программах остались 4 703 процессороподобных шага. Все 28 маршрутов прошли 174 532 кадра с нулевыми счётчиками исполнения CPU. Дополнительно совпали 129 000 кадров пяти игровых прогонов. Команда `python tools/autonomy/audit.py --build build/engine --check-only --remaining` повторяет подсчёт, а `python tools/autonomy/remaining.py build/autonomy-field-rules/inventory.json.gz --json` раскрывает состав сохранённой ведомости.

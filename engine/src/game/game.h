@@ -16,6 +16,7 @@
 
 #include "cpu/gsp.h"
 #include "game/execution.h"
+#include "game/execution_state.h"
 #include "game/native_entries.h"
 #include "game/integer_math.h"
 #include "game/process_frame.h"
@@ -71,13 +72,15 @@ inline void set_result_flags(gsp_t *c, uint32_t value)
 // Single-register saves use field 1, whose width can differ from a 32-bit call frame.
 inline void save_register(gsp_t *c, uint32_t value)
 {
-    c->r[SP] -= c->fs[1];
-    store_field(c, c->r[SP], 1, value);
+    const auto sp = stack_pointer(c) - c->fs[1];
+    set_stack_pointer(c, sp);
+    store_field(c, sp, 1, value);
 }
 inline uint32_t restore_register(gsp_t *c)
 {
-    const auto value = load_field(c, c->r[SP], 1);
-    c->r[SP] += c->fs[1];
+    const auto sp = stack_pointer(c);
+    const auto value = load_field(c, sp, 1);
+    set_stack_pointer(c, sp + c->fs[1]);
     set_result_flags(c, value);
     return value;
 }
@@ -107,19 +110,19 @@ inline bool call(gsp_t *c, uint32_t addr, std::initializer_list<std::pair<int, u
 {
     for (const auto &[r, v] : regs) c->r[r] = v;
     const uint32_t frames = 32u * static_cast<uint32_t>(depth - 1);  // the return addresses of the levels between
-    c->r[SP] -= frames;
+    set_stack_pointer(c, stack_pointer(c) - frames);
     const bool ok = call_routine(c, addr);
-    c->r[SP] += frames;
+    set_stack_pointer(c, stack_pointer(c) + frames);
     return ok;
 }
 
 // JRUC / JUMP lends the caller's return slot to a synchronous guest call at the same depth.
 inline bool jump(gsp_t *c, uint32_t addr)
 {
-    const auto slot = c->r[SP], saved = rd_long(c, slot);
+    const auto slot = stack_pointer(c), saved = rd_long(c, slot);
     const bool ok = call(c, addr, {}, 0);
     wr_long(c, slot, saved);
-    if (!ok) c->r[SP] += 32; // The faulting target has not popped its return.
+    if (!ok) set_stack_pointer(c, stack_pointer(c) + 32); // The faulting target has not popped its return.
     return ok;
 }
 
@@ -128,11 +131,11 @@ template<auto Routine, class... Args>
 bool call_cpp(gsp_t *c, std::initializer_list<std::pair<int, uint32_t>> regs = {}, unsigned depth = 1, Args... args)
 {
     for (auto [reg, value] : regs) c->r[reg] = value;
-    const auto sp = c->r[SP];
-    c->r[SP] -= (depth - 1) * 32;
+    const auto sp = stack_pointer(c);
+    set_stack_pointer(c, sp - (depth - 1) * 32);
     push_word(c, kGspBack);
     const bool ok = Routine(c, args...);
-    if (ok) c->r[SP] = sp;
+    if (ok) set_stack_pointer(c, sp);
     return ok;
 }
 bool invoke_error_log(gsp_t *c, uint32_t errorlog, uint32_t caller, uint32_t code, int depth);
@@ -141,15 +144,15 @@ bool report_error_from(gsp_t *c, uint32_t errorlog, unsigned code, uint32_t call
 // CALLERR passes the word above any saved registers and restores its two scratch registers.
 inline bool report_error(gsp_t *c, uint32_t errorlog, unsigned code, unsigned saved = 0)
 {
-    return report_error_from(c, errorlog, code, load_field(c, c->r[SP] + saved * 32, 1));
+    return report_error_from(c, errorlog, code, load_field(c, stack_pointer(c) + saved * 32, 1));
 }
 
 // The stack frame of a call the C++ makes as a plain function call where the original CALLAs (or CALLRs): held while
 // the rewritten routine runs, the routines it calls run as deep as in the original (see `depth` above).
 struct Frame {
     gsp_t *c;
-    explicit Frame(gsp_t *cpu) : c(cpu) { c->r[SP] -= 32; }
-    ~Frame() { c->r[SP] += 32; }
+    explicit Frame(gsp_t *cpu) : c(cpu) { set_stack_pointer(c, stack_pointer(c) - 32); }
+    ~Frame() { set_stack_pointer(c, stack_pointer(c) + 32); }
     Frame(const Frame &) = delete;
     Frame &operator=(const Frame &) = delete;
 };
@@ -158,7 +161,7 @@ struct Frame {
 // native entry ends with this - back to the caller, as RETS.
 inline int returns(gsp_t *c)
 {
-    c->pc = pop_word(c);
+    set_program_counter(c, pop_word(c));
     return 1;
 }
 
@@ -178,7 +181,7 @@ inline int sleep(gsp_t *c, uint32_t prcslp, uint32_t ticks, uint32_t wake)
     c->r[A0] = ticks;
     if (c->running_slice == GSP_DIRECT_TASK && publish_task_yield(c, TaskExit::sleep, prcslp, wake)) return 1;
     push_word(c, wake);
-    c->pc = prcslp;
+    set_program_counter(c, prcslp);
     return 1;
 }
 
@@ -189,7 +192,7 @@ inline int sleep(gsp_t *c, LoopSleep loop, uint32_t ticks, uint32_t wake)
     c->r[A0] = ticks;
     if (c->running_slice == GSP_DIRECT_TASK && publish_task_yield(c, TaskExit::loop_sleep, loop.prclsp, wake)) return 1;
     c->r[A7] = wake;
-    c->pc = loop.prclsp;
+    set_program_counter(c, loop.prclsp);
     return 1;
 }
 
@@ -197,7 +200,7 @@ inline int sleep(gsp_t *c, LoopSleep loop, uint32_t ticks, uint32_t wake)
 inline int die(gsp_t *c, uint32_t sucide)
 {
     if (c->running_slice == GSP_DIRECT_TASK && publish_task_yield(c, TaskExit::end, sucide)) return 1;
-    c->pc = sucide;
+    set_program_counter(c, sucide);
     return 1;
 }
 

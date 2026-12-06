@@ -195,7 +195,7 @@ int resume_screen_exit(gsp_t *c, MatchFlowExit exit)
         wr_word(c, flow.loss, 0);
         wr_word(c, flow.rumble, 0);
         if (rd_word(c, flow.status)) return prepare_next_bout(c);
-        c->pc = flow.over;
+        set_program_counter(c, flow.over);
         return start_game_over(c);
     case MatchFlowExit::pin_time:
         native::hit(pin_returned);
@@ -220,7 +220,7 @@ int resume_screen_exit(gsp_t *c, MatchFlowExit exit)
     case MatchFlowExit::title_award:
         return enter_screen(c, MatchFlowExit::credits, start_ending_credits);
     case MatchFlowExit::credits:
-        c->pc = flow.beaten;
+        set_program_counter(c, flow.beaten);
         return finish_championship(c);
     case MatchFlowExit::count:
         break;

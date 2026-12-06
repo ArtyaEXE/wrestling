@@ -92,7 +92,7 @@ int consume_entry(gsp_t *c)
 {
     consume_dma(c);
     set_status(c, pop_word(c));
-    c->pc = pop_word(c);
+    set_program_counter(c, pop_word(c));
     return 1;
 }
 } // namespace
@@ -275,7 +275,7 @@ bool deliver_dma(gsp_t *c, uint32_t return_pc)
         c->fs[1] == 32) {
         if (auto *queue = frame_queue(c); queue && queue->pending()) {
             consume_command(c, *queue);
-            c->pc = return_pc;
+            set_program_counter(c, return_pc);
             native::hit(direct_dma_irq);
             return true;
         }
@@ -290,13 +290,13 @@ bool deliver_dma(gsp_t *c, uint32_t return_pc)
     const auto *entry = find_native_entry(dma_irq);
     if (!entry || entry->fn != consume_entry) return false;
     const auto saved_status = status(c);
-    c->pc = dma_irq;
+    set_program_counter(c, dma_irq);
     set_status(c, saved_status & ~(GSP_ST_IE | GSP_ST_PBX));
-    c->r[SP] -= 64;
+    set_stack_pointer(c, stack_pointer(c) - 64);
     consume_dma(c);
-    c->r[SP] = sp;
+    set_stack_pointer(c, sp);
     set_status(c, saved_status);
-    c->pc = return_pc;
+    set_program_counter(c, return_pc);
     native::hit(direct_dma_irq);
     return true;
 }
@@ -523,20 +523,20 @@ bool draw_display_frame(gsp_t *c)
     if (r[A0] == reset.idle_screen) {
         // The default callback only returns. DMA can interrupt it with its return address still on the stack.
         if (!service_display_interrupts(c, reset.idle_screen)) return false;
-        c->pc = pop_word(c);
+        set_program_counter(c, pop_word(c));
     } else if (!c->trace && !c->block_profile && (is_screen_scale_overlay(r[A0]) || is_dcs_logo_overlay(r[A0]))) {
         const auto address = r[A0];
         if (!service_display_interrupts(c, address)) return false;
-        c->pc = address;
+        set_program_counter(c, address);
         if (is_screen_scale_overlay(address)) draw_screen_scale(c, address, page.y);
         else draw_dcs_logo(c, address, page);
-        c->pc = pop_word(c);
+        set_program_counter(c, pop_word(c));
     } else if (const auto draw = find_display_overlay(r[A0]); draw && !c->trace && !c->block_profile) {
         const auto address = r[A0];
         if (!service_display_interrupts(c, address)) return false;
-        c->pc = address;
+        set_program_counter(c, address);
         if (!draw(c, page)) return false;
-        c->pc = pop_word(c);
+        set_program_counter(c, pop_word(c));
     } else if (!run_until(c, r[A0], frame.after_screen)) return false;
     if (!copy_manual_queue(c)) return false;
     r[A0] = rd_word(c, frame.halt);
@@ -592,8 +592,11 @@ void clear_display_objects(gsp_t *c)
 bool set_game_display_blank(gsp_t *c, bool blank)
 {
     auto &machine = *machine::machine_of(c);
-    if (machine.process_frame.phase == ProcessFrame::disabled || c->trace || c->block_profile ||
-        c->fs[0] != 16 || gsp_irq_ready(c))
+    // The polling original is a synchronous call only where translated modules can run it; the standalone
+    // game presents one completed image per tick, so it takes the same final write directly (below). Otherwise
+    // the board routine would poll VCOUNT to EOSINT inside a call whose budget is not the frame's.
+    if (translated_modules() && (machine.process_frame.phase == ProcessFrame::disabled || c->trace ||
+                                 c->block_profile || c->fs[0] != 16 || gsp_irq_ready(c)))
         return call(c, symbol(machine, blank ? "display_blank" : "display_unblank"));
 
     // Free play presents one completed image per game tick. The board routine polls

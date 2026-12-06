@@ -188,7 +188,7 @@ int finish_score_button_wait(gsp_t *c, ButtonWaitExit exit)
         if (end_nested_screen(c, {NestedScreenExit::score_attract})) return resume_attract_after_scores(c);
         return invalid_presentation(c);
     }
-    c->pc = restore_process_word(c);
+    set_program_counter(c, restore_process_word(c));
     return 1;
 }
 

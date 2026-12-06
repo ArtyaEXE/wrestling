@@ -185,7 +185,7 @@ int string_loop(gsp_t *c, bool spacing)
     const auto back = rd_long(c, r[A12]);
     r[A12] += 32;
     r[A7] = a.after_retp;
-    c->pc = back;
+    set_program_counter(c, back);
     return 1;
 }
 

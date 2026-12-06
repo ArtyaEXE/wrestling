@@ -178,7 +178,7 @@ int check_credit(gsp_t *c, bool continuing)
         if (!rd_word(c, screen.status)) {
             if (!rd_word(c, screen.rr_loss) || !rd_word(c, screen.processes)) {
                 c->r[A0] = 0;
-                c->pc = screen.game_over; // do_game_over takes ownership of this process.
+                set_program_counter(c, screen.game_over); // do_game_over takes ownership of this process.
                 return start_game_over(c);
             }
             wr_word(c, screen.active, rd_word(c, screen.active) | (player + 1));

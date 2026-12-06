@@ -61,7 +61,7 @@ bool start_free_play(Core &core, machine::Machine &m, bool natives, unsigned dip
         return false;
     };
     set_status(c, 0x30);  // signed words and unsigned longs, interrupts disabled during setup
-    c->r[SP] = S::STCKST;
+    set_stack_pointer(c, S::STCKST);
     // The game still reads these addresses when sampling controls and sending sound.
     const auto bind_ports = [&] {
         for (const auto &[name, value] : {
@@ -148,7 +148,7 @@ bool start_free_play(Core &core, machine::Machine &m, bool natives, unsigned dip
     write_word("DISPLAYON", 1);
     if (!natives && !run("INIT_TAB")) return false; // HSTD's startup hook is an empty return.
     if (!spawn(G::AMODE_PID, "attract_mode")) return false;
-    c->pc = sym("mainlp");
+    set_program_counter(c, sym("mainlp"));
     if (m.process_frame.phase == ProcessFrame::external) m.process_frame.phase = ProcessFrame::starting;
     set_status(c, status(c) | GSP_ST_IE);
     return error.empty();

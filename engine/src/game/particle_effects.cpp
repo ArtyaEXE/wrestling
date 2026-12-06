@@ -234,7 +234,7 @@ int impact_subroutine(gsp_t *c)
     const bool alive = next_impact_frame(c, locals);
     publish_process_locals(c, locals);
     if (alive) {
-        c->pc = rd_long(c, c->r[A12]);
+        set_program_counter(c, rd_long(c, c->r[A12]));
         c->r[A12] += 32;
         // RETP exchanges the return PC with A7; the following instruction starts #die.
         c->r[A7] = impact.after_return;

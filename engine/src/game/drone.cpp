@@ -620,7 +620,7 @@ int tick_code_entry(gsp_t *c)
     if (!next) return 1;
     if (t.publish_back) c->r[A1] = t.back;
     c->r[A9] = *next;
-    c->pc = t.back;
+    set_program_counter(c, t.back);
     return 1;
 }
 

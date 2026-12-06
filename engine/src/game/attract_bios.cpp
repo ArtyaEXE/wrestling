@@ -54,9 +54,9 @@ bool object_kept(gsp_t *c, bool palette = false)
 {
     auto &r = c->r;
     uint32_t keep[] = {r[A0], r[A1], r[A3], r[A4], r[A5], r[A6], r[A7]};
-    r[SP] -= 7 * 32;
+    set_stack_pointer(c, stack_pointer(c) - 7 * 32);
     if (!(palette ? call_cpp<begin_palette_object>(c) : call_cpp<begin_object>(c))) return false;
-    r[SP] += 7 * 32;
+    set_stack_pointer(c, stack_pointer(c) + 7 * 32);
     int i = 0;
     for (int reg : {A0, A1, A3, A4, A5, A6, A7}) r[reg] = keep[i++];
     return true;
@@ -176,12 +176,12 @@ int bios_tips(gsp_t *c)
     r[A10] = (r[A10] << 6) + a.attributes;
     do {
         uint32_t keep[] = {r[A0], r[A1], r[A3], r[A4], r[A5], r[A6], r[A7]};
-        r[SP] -= 7 * 32;
+        set_stack_pointer(c, stack_pointer(c) - 7 * 32);
         r[A2] = rd_word(c, r[A10]);
         r[A10] += 16;
         r[A2] = ld(c, (r[A2] << 5) + a.attbars);
         if (!call_cpp<begin_object>(c)) return 1;
-        r[SP] += 7 * 32;
+        set_stack_pointer(c, stack_pointer(c) + 7 * 32);
         int i = 0;
         for (int reg : {A0, A1, A3, A4, A5, A6, A7}) r[reg] = keep[i++];
         r[A1] = gsp_add(c, r[A1], 8u << 16, 0);
@@ -276,7 +276,7 @@ int bios_rest(gsp_t *c)
     }
     if (!begin_attract_return(c, AttractExit::bio_dissolve)) return invalid_presentation(c);
     if (!translated_modules()) return begin_pixel_dissolve(c);
-    c->pc = a.blow;
+    set_program_counter(c, a.blow);
     return 1;
 }
 int bios_blown(gsp_t *c)

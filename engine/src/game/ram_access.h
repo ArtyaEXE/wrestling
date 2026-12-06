@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "game/execution_state.h"
 #include "machine/machine.h"
 
 namespace wwf::game {
@@ -31,17 +32,19 @@ inline uint32_t load_field(gsp_t *c, uint32_t a, int f)
 }
 inline void store_field(gsp_t *c, uint32_t a, int f, uint32_t v) { write_raw(c, a, c->fs[f], gsp_zext(v, c->fs[f])); }
 
-// The process stacks are plain work RAM; these are the two stack operations the game used to take
-// from the CPU header.
+// The process stacks are plain work RAM; these are the two stack operations of the game's own execution
+// state (game/execution_state.h), the same words and depth the original uses.
 inline void push_word(gsp_t *c, uint32_t v)
 {
-    c->r[GSP_SP] -= 32;
-    write_raw(c, c->r[GSP_SP], 32, v);
+    const auto sp = stack_pointer(c) - 32;
+    set_stack_pointer(c, sp);
+    write_raw(c, sp, 32, v);
 }
 inline uint32_t pop_word(gsp_t *c)
 {
-    const auto v = read_raw(c, c->r[GSP_SP], 32);
-    c->r[GSP_SP] += 32;
+    const auto sp = stack_pointer(c);
+    const auto v = read_raw(c, sp, 32);
+    set_stack_pointer(c, sp + 32);
     return v;
 }
 
@@ -52,7 +55,7 @@ inline void wr_word(gsp_t *c, uint32_t a, uint32_t v) { write_raw(c, a, 16, v & 
 inline void wr_long(gsp_t *c, uint32_t a, uint32_t v)
 {
     if (a == 0x010E7450u && std::getenv("WWF_ZVEL_TRACE"))
-        std::fprintf(stderr, "zvel write %08X pc %08X\n", v, c->pc);
+        std::fprintf(stderr, "zvel write %08X pc %08X\n", v, program_counter(c));
     write_raw(c, a, 32, v);
 }
 

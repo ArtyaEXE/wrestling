@@ -402,7 +402,8 @@ void reset_processor(machine::Machine &m)
     c.block_profile = profile;
     c.call_profile = call_profile;
     c.fs[0] = c.fs[1] = 32;
-    c.pc = trap_target(m, 0);
+    set_program_counter(&c, trap_target(m, 0));
+    sync_execution_state(m);
 }
 
 }  // namespace wwf::game

@@ -371,14 +371,14 @@ bool with_saved_move_owner(gsp_t *c, Effect effect)
     const auto owner = r[A13];
     const auto width = c->fs[1];
     const auto slot = r[SP] - width;
-    if (width == 32) r[SP] = slot;
+    if (width == 32) set_stack_pointer(c, slot);
     else save_register(c, owner);
     const bool ok = effect();
     if (width == 32 && (!ok || c->fs[1] != 32)) wr_long(c, slot, owner);
     if (!ok) return false;
     if (width != 32 || c->fs[1] != 32) r[A13] = restore_register(c);
     else {
-        r[SP] += 32;
+        set_stack_pointer(c, stack_pointer(c) + 32);
         set_result_flags(c, r[A13] = owner);
     }
     return true;
@@ -401,7 +401,7 @@ bool announce_move_reversal(gsp_t *c)
     const bool guest = reversal_voice_uses_guest(c, fighter) || width != 32;
     // The invalid-wrestler path can run original code and use the saved word.
     if (guest) save_register(c, previous);
-    else r[SP] -= width;
+    else set_stack_pointer(c, stack_pointer(c) - width);
     set_result_flags(c, r[A8] = fighter);
     hit(p_call);
     const bool announced = announce_hold_reversal(c);
@@ -412,7 +412,7 @@ bool announce_move_reversal(gsp_t *c)
     }
     if (guest) r[A8] = restore_register(c);
     else {
-        r[SP] = sp;
+        set_stack_pointer(c, sp);
         set_result_flags(c, r[A8] = previous);
     }
     return true;

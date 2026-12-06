@@ -100,9 +100,9 @@ bool icon_row(gsp_t *c, uint32_t y, uint32_t back, int width_reg)
     do {
         r[A1] = pos(y);
         const auto a0 = r[A0];
-        r[SP] -= 32;  // PUSH A0
+        set_stack_pointer(c, stack_pointer(c) - 32);  // PUSH A0
         const bool ok = made(c, back);
-        r[SP] += 32;
+        set_stack_pointer(c, stack_pointer(c) + 32);
         if (!ok) return false;
         r[A0] = a0;
         r[width_reg] = gsp_sll(c, rd_word(c, r[A2]), 16);

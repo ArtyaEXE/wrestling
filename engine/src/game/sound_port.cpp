@@ -115,7 +115,7 @@ bool send_sound_word(gsp_t *c, uint32_t command)
     auto &r = c->r;
     const uint32_t saved[] = {r[A0], r[A1], r[A2], command, r[A4]};
     constexpr uint32_t save_bits = (A4 - A0 + 1) * 32;
-    r[SP] -= save_bits;
+    set_stack_pointer(c, stack_pointer(c) - save_bits);
     r[A0] = read_audio_word(c, port.muted, &audio::Commentary::suppressed);
     if (r[A0]) {
         native::hit(suppressed);
@@ -137,7 +137,7 @@ bool send_sound_word(gsp_t *c, uint32_t command)
         store_field(c,r[A4],0,r[A0]);
         { Frame poll(c); wait_for_sound_board(c); }
     }
-    r[SP] += save_bits;
+    set_stack_pointer(c, stack_pointer(c) + save_bits);
     std::copy_n(saved, A4 - A0 + 1, r + A0);
     return true;
 }
@@ -147,20 +147,20 @@ bool call_sound_word(gsp_t *c, uint32_t command)
     const auto sp = c->r[SP];
     push_word(c, kGspBack);
     const bool ok = send_sound_word(c, command);
-    if (ok) c->r[SP] = sp;
+    if (ok) set_stack_pointer(c, sp);
     return ok;
 }
 
 bool silence_demo_sound(gsp_t *c)
 {
     const auto a0 = c->r[A0], a1 = c->r[A1];
-    c->r[SP] -= 2 * 32;
+    set_stack_pointer(c, stack_pointer(c) - 2 * 32);
     if (!call_sound_word(c, 0)) return false;
     if (c->audio_ram_base) machine::machine_of(c)->gameplay_audio.channels.clear_for_attract();
     else for (uint32_t slot = port.first_channel; slot < port.channels_end; slot += 16)
         wr_word(c, slot, 0);
     gsp_sub(c, port.channels_end, port.channels_end, 0); // Final CMPI in clear_sound_ram.
-    c->r[SP] += 2 * 32;
+    set_stack_pointer(c, stack_pointer(c) + 2 * 32);
     c->r[A1] = a1;
     c->r[A0] = a0;
     set_result_flags(c, a0);

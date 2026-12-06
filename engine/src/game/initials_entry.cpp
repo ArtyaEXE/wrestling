@@ -128,7 +128,7 @@ int close_entry(gsp_t *c, bool replace)
         r[A9] = 'A' + rd_word(c, a.player + 16 * player(c));
         write_raw(c, r[A4] + 24, 8, r[A9]);
     }
-    c->pc = restore(c); // HSTD's RETP returns on the process stack.
+    set_program_counter(c, restore(c)); // HSTD's RETP returns on the process stack.
     r[A7] = a.random;   // instruction following EXGPC
     resume_score_entry(c, c->pc);
     return 1;
@@ -321,7 +321,7 @@ template <Screen screen> int begin(gsp_t *c)
 
 int enter_score_initials(gsp_t *c, uint32_t address)
 {
-    c->pc = address;
+    set_program_counter(c, address);
     const auto *entry = find_native_entry(address);
     if (!entry) return 1;
     if (entry->fn == begin<Screen::beaten>) return begin<Screen::beaten>(c);

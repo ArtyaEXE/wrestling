@@ -100,10 +100,10 @@ int32_t s32(uint32_t v) { return static_cast<int32_t>(v); }
 struct Keep4_10 {
     gsp_t *c;
     uint32_t a4, a10;
-    explicit Keep4_10(gsp_t *cpu) : c(cpu), a4(cpu->r[A4]), a10(cpu->r[A10]) { c->r[SP] -= 64; }
+    explicit Keep4_10(gsp_t *cpu) : c(cpu), a4(cpu->r[A4]), a10(cpu->r[A10]) { set_stack_pointer(c, stack_pointer(c) - 64); }
     ~Keep4_10()
     {
-        c->r[SP] += 64;
+        set_stack_pointer(c, stack_pointer(c) + 64);
         c->r[A4] = a4, c->r[A10] = a10;
         GSP_NZ(c, a4); // Last MOVE in PULL a4,a10.
         c->v = 0;
@@ -171,9 +171,9 @@ struct AnimationEffectDepth {
 
     AnimationEffectDepth(gsp_t *c, const AnimationCursor &anim) : cpu(c), offset(anim.callback_slots * 32)
     {
-        cpu->r[SP] -= offset;
+        set_stack_pointer(cpu, stack_pointer(cpu) - offset);
     }
-    ~AnimationEffectDepth() { cpu->r[SP] += offset; }
+    ~AnimationEffectDepth() { set_stack_pointer(cpu, stack_pointer(cpu) + offset); }
     AnimationEffectDepth(const AnimationEffectDepth &) = delete;
     AnimationEffectDepth &operator=(const AnimationEffectDepth &) = delete;
 };

@@ -293,7 +293,7 @@ void materialize_task_yield(gsp_t *c, TaskYield yield)
 {
     if (yield.kind == TaskExit::sleep) push_word(c, yield.wake);
     if (yield.kind == TaskExit::loop_sleep) c->r[A7] = yield.wake;
-    c->pc = lifecycle_entry(yield.kind);
+    set_program_counter(c, lifecycle_entry(yield.kind));
 }
 
 bool finish_task_yield(gsp_t *c)
@@ -331,7 +331,7 @@ bool finish_task_yield(gsp_t *c)
 // True when the scheduler can advance to the next slot immediately.
 bool resume_task(gsp_t *c, uint32_t wake)
 {
-    c->pc = wake;  // Legacy task bodies, interrupts and snapshots can observe this address.
+    set_program_counter(c, wake);  // Legacy task bodies, interrupts and snapshots can observe this address.
     if (!can_resume_task(c)) {
         native::hit(deferred_wake);
         return false;
@@ -414,7 +414,7 @@ int begin_main_loop(gsp_t *c)
     if (frame.phase != ProcessFrame::disabled && sp >= machine::kRamBase + 32 &&
         sp <= machine::kRamEnd && !(sp & 31)) {
         frame.phase = ProcessFrame::dispatching;
-        c->r[SP] -= 32;
+        set_stack_pointer(c, stack_pointer(c) - 32);
         frame.return_slot = c->r[SP];
     } else {
         if (frame.owns_queue()) frame.phase = ProcessFrame::external;
@@ -523,7 +523,7 @@ bool dispatch_next(gsp_t *c)
     auto &frame = machine::machine_of(c)->process_frame;
     if (frame.owns_queue() && c->r[SP] == frame.return_slot) {
         frame.phase = ProcessFrame::external;
-        c->r[SP] += 32;
+        set_stack_pointer(c, stack_pointer(c) + 32);
         native::hit(frame_end);
         finish_main_tick(c);
         return false;
@@ -548,7 +548,8 @@ int resume_process_tick(gsp_t *c)
         native::hit(display_wait);
         if (frame.phase == ProcessFrame::dispatching && c->r[SP] == frame.return_slot)
             frame.phase = ProcessFrame::waiting;
-        gsp_wait_for_interrupt(c, queue.wait);
+        set_program_counter(c, queue.wait);
+    c->budget = 0;
         return 1;
     }
     if (call_cpp<update_play_timer>(c)) dispatch_next(c);
@@ -726,9 +727,9 @@ bool create_after(gsp_t *c, uint32_t id, uint32_t start, unsigned saved_slots,
     c->r[A1] = id;
     c->r[A7] = start;
     if (can_create_process(c, start)) return create_process(c);
-    c->r[SP] -= 32 * saved_slots;
+    set_stack_pointer(c, stack_pointer(c) - 32 * saved_slots);
     const bool ok = call_cpp<allocate_process>(c, {}, 1, Allocation::after, exhausted_caller);
-    c->r[SP] += 32 * saved_slots;
+    set_stack_pointer(c, stack_pointer(c) + 32 * saved_slots);
     return ok;
 }
 }
@@ -1051,7 +1052,7 @@ uint32_t restore_process_word(gsp_t *c)
 int resume_original_process(gsp_t *c, uint32_t parent, uint32_t following)
 {
     c->r[A7] = following;
-    c->pc = parent;
+    set_program_counter(c, parent);
     return 1;
 }
 
@@ -1059,12 +1060,12 @@ ActorFrame::ActorFrame(gsp_t *c, uint32_t actor, unsigned depth)
     : cpu(c), owner(Process(c).base), slots(depth)
 {
     cpu->r[A13] = actor;
-    cpu->r[SP] -= slots * 32;
+    set_stack_pointer(cpu, stack_pointer(cpu) - slots * 32);
 }
 
 ActorFrame::~ActorFrame()
 {
-    cpu->r[SP] += slots * 32;
+    set_stack_pointer(cpu, stack_pointer(cpu) + slots * 32);
     cpu->r[A13] = owner;
 }
 
@@ -1202,10 +1203,10 @@ bool create_animation_child(gsp_t *c, const AnimationChild &child, unsigned call
         const auto skipped = (callback_slots + 1) * 32;
         r[A10] = child.track;
         r[A13] = child.parent;
-        r[SP] -= callback_slots * 32;
+        set_stack_pointer(c, stack_pointer(c) - callback_slots * 32);
         push_word(c, child.track);
         const bool ok = call_cpp<create_process>(c);
-        r[SP] += skipped;
+        set_stack_pointer(c, stack_pointer(c) + skipped);
         return ok;
     }
 

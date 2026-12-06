@@ -159,7 +159,7 @@ template<bool Last> int repeat_bell(gsp_t *c)
         auto &r = c->r;
         const auto a2 = r[A2], a3 = r[A3], a4 = r[A4];
         constexpr unsigned channel_call_bits = 6 * 32;
-        r[SP] -= channel_call_bits;
+        set_stack_pointer(c, stack_pointer(c) - channel_call_bits);
         r[A0] = effects.legacy_catalog + bell_sound * 32 + c->fs[0];
         r[A1] = 0;
         r[A2] = duration;
@@ -167,7 +167,7 @@ template<bool Last> int repeat_bell(gsp_t *c)
         c->c = 0;
         set_result_flags(c, command);
         if (!call_sound_word(c, command)) return 1;
-        r[SP] += channel_call_bits;
+        set_stack_pointer(c, stack_pointer(c) + channel_call_bits);
         r[A0] = bell_sound;
         r[A1] = channel;
         r[A2] = a2;
@@ -205,9 +205,9 @@ bool play_effect(gsp_t *c, uint32_t request, uint32_t diagnostic, LeapHeight *le
         std::array<uint32_t, register_count> saved;
         std::copy_n(r + A0, saved.size(), saved.begin());
         // SNDSND still runs at the original depth visible to the sound-board interface.
-        r[SP] -= register_count * 32;
+        set_stack_pointer(c, stack_pointer(c) - register_count * 32);
         if (!allocate_effect(c, request, allocation)) return false;
-        r[SP] += register_count * 32;
+        set_stack_pointer(c, stack_pointer(c) + register_count * 32);
         std::copy(saved.begin(), saved.end(), r + A0);
     }
     if (!allocation.accepted) { r[A14] = 0; c->z = 1; }
@@ -298,7 +298,7 @@ bool play_fixed_sound(gsp_t *c, uint32_t sound, unsigned saved_slots)
     const auto diagnostic = c->r[A3];
     // Board writes observe the original call depth, including arguments saved by the caller.
     const auto offset = 32 * saved_slots;
-    c->r[SP] -= offset;
+    set_stack_pointer(c, stack_pointer(c) - offset);
     bool ok;
     if (diagnostic == 0x211) {
         ok = call_cpp<play_sound_effect>(c, {{A0, sound}});
@@ -307,7 +307,7 @@ bool play_fixed_sound(gsp_t *c, uint32_t sound, unsigned saved_slots)
         c->r[A0] = sound;
         ok = play_effect(c, sound, diagnostic);
     }
-    c->r[SP] += offset;
+    set_stack_pointer(c, stack_pointer(c) + offset);
     return ok;
 }
 
@@ -340,7 +340,7 @@ bool call_table_sound(gsp_t *c, uint32_t sound, LeapHeight *leap_height)
     const auto sp = c->r[SP];
     push_word(c, kGspBack);
     const bool ok = play_table_effect(c, sound, leap_height);
-    if (ok) c->r[SP] = sp;
+    if (ok) set_stack_pointer(c, sp);
     return ok;
 }
 
@@ -373,10 +373,10 @@ bool play_fighter_move_sound(gsp_t *c, uint32_t fighter, uint32_t sound)
     bool ok = true;
     if (id) {
         const auto saved_bits = 2 * c->fs[1];
-        r[SP] -= saved_bits;
+        set_stack_pointer(c, stack_pointer(c) - saved_bits);
         set_result_flags(c, id);
         ok = call_table_sound(c, id);
-        r[SP] += saved_bits;
+        set_stack_pointer(c, stack_pointer(c) + saved_bits);
     }
     r[A1] = a1;
     r[A0] = a0;
@@ -402,10 +402,10 @@ bool play_wrestler_sound(gsp_t *c)
     set_result_flags(c, id);
     if (id) {
         const auto saved_bits = 2 * c->fs[1];
-        r[SP] -= saved_bits;
+        set_stack_pointer(c, stack_pointer(c) - saved_bits);
         // The original WRTable entry takes the direct effect path, even for a random-table ID.
         if (!call_cpp<play_sound_effect>(c)) return false;
-        r[SP] += saved_bits;
+        set_stack_pointer(c, stack_pointer(c) + saved_bits);
     } else native::hit(no_effect);
     r[A4] = a4;
     r[A1] = a1;

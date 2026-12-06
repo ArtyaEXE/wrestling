@@ -372,10 +372,10 @@ bool change_object_image(gsp_t *c, uint32_t object, uint32_t image, uint32_t cal
         c->r[A8] = object;
         c->r[A1] = rd_word(c, object + kOctrl);
         const auto sp = c->r[SP];
-        c->r[SP] -= 32 * caller_slots;
+        set_stack_pointer(c, stack_pointer(c) - 32 * caller_slots);
         push_word(c, caller);
         if (!change_image(c)) return false;
-        c->r[SP] = sp;
+        set_stack_pointer(c, sp);
         return true;
     }
 

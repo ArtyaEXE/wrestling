@@ -195,7 +195,7 @@ int finish_flash(gsp_t *c)
     GSP_NZ(c, c->r[A9]);
     c->v = 0;
     c->r[A12] += c->fs[1];
-    c->pc = rd_long(c, c->r[A12]);
+    set_program_counter(c, rd_long(c, c->r[A12]));
     c->r[A12] += 32;
     c->r[A7] = after_flash_return;
     return c->pc == after_pick ? remove_prompt_plates(c) : 1;
@@ -446,7 +446,7 @@ int finish_question(gsp_t *c)
     c->r[A2] = rd_long(c, c->r[A12] + 32);
     GSP_NZ(c, c->r[A2]);
     c->v = 0;
-    c->pc = rd_long(c, c->r[A12] + 64);
+    set_program_counter(c, rd_long(c, c->r[A12] + 64));
     c->r[A12] += 96;
     c->r[A7] = question.after_return;
     return resume_game_flow(c);
@@ -508,7 +508,7 @@ bool display_independent_choices(gsp_t *c)
 int return_from_independent_choice(gsp_t *c, uint32_t parent)
 {
     if (parent == after_choice) return record_choice(c);
-    c->pc = parent;
+    set_program_counter(c, parent);
     return 1;
 }
 

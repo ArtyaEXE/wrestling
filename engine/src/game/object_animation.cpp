@@ -29,7 +29,7 @@ struct Kept {
     explicit Kept(gsp_t *cpu) : c(cpu)
     {
         for (int reg : {Regs...}) {
-            c->r[SP] -= 32;
+            set_stack_pointer(c, stack_pointer(c) - 32);
             wr_long(c, c->r[SP], c->r[reg]);
         }
     }
@@ -38,7 +38,7 @@ struct Kept {
         constexpr int regs[] = {Regs...};
         for (int i = static_cast<int>(sizeof...(Regs)) - 1; i >= 0; --i) {
             c->r[regs[i]] = rd_long(c, c->r[SP]);
-            c->r[SP] += 32;
+            set_stack_pointer(c, stack_pointer(c) + 32);
         }
     }
     Kept(const Kept &) = delete;
@@ -216,7 +216,7 @@ int process_return(gsp_t *c)
     const auto back = rd_long(c, c->r[A12]);
     c->r[A12] += 32;
     c->r[A7] = a.after_retp;
-    c->pc = back;
+    set_program_counter(c, back);
     return 1;
 }
 

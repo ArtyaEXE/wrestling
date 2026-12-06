@@ -215,9 +215,9 @@ bool stop_endless_sound(gsp_t *c)
 {
     auto &r = c->r;
     const auto a0 = r[A0], a1 = r[A1], a3 = r[A3], a14 = r[A14];
-    r[SP] -= 4 * 32;
+    set_stack_pointer(c, stack_pointer(c) - 4 * 32);
     if (!clear_endless_channel(c, false)) return false;
-    r[SP] += 4 * 32;
+    set_stack_pointer(c, stack_pointer(c) + 4 * 32);
     r[A0] = a0;
     r[A1] = a1;
     r[A3] = a3;
@@ -453,7 +453,7 @@ void reset_voice_queue(gsp_t *c)
 bool add_voice(gsp_t *c)
 {
     auto &r = c->r;
-    r[SP] -= c->fs[1];
+    set_stack_pointer(c, stack_pointer(c) - c->fs[1]);
     store_field(c, r[SP], 1, r[A1]);
     r[A1] = read_queue_position(c, queue.write, &SpeechState::tail, c->fs[1]);
     gsp_sub(c, r[A0], kLastQueuedClip, 0);
@@ -468,7 +468,7 @@ bool add_voice(gsp_t *c)
         write_queue_position(c, queue.write, &SpeechState::tail, c->fs[1], r[A1]);
     } else native::hit(invalid_clip);
     r[A1] = load_field(c, r[SP], 1);
-    r[SP] += c->fs[1];
+    set_stack_pointer(c, stack_pointer(c) + c->fs[1]);
     r[A0] = observed(c, valid ? 0 : ~0u);
     return true;
 }

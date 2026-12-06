@@ -30,7 +30,7 @@ uint32_t begin_display_wait(gsp_t *c)
 {
     const auto timer = read_frame_word(c, FrameWord::elapsed);
     c->r[A0] = timer;
-    c->pc = wipe.wait;
+    set_program_counter(c, wipe.wait);
     return timer;
 }
 
@@ -88,7 +88,7 @@ void write_original_returns(gsp_t *c, const ScreenTransition &transition, unsign
 int wait_for_screen_phase(gsp_t *c, const ScreenTransition &transition)
 {
     // Legacy services still see the same stack depth during the display interrupt.
-    c->r[SP] = transition.wait_slot;
+    set_stack_pointer(c, transition.wait_slot);
     if (park_display_wait(c, begin_display_wait(c))) {
         auto &frame = machine::machine_of(c)->process_frame;
         frame.transition = transition;
@@ -119,7 +119,8 @@ bool park_display_wait(gsp_t *c, uint32_t previous_timer)
     frame.display_timer = previous_timer;
     c->r[A0] = c->r[A1] = previous_timer;
     gsp_sub(c, previous_timer, previous_timer, 0);
-    gsp_wait_for_interrupt(c, wipe.wait);
+    set_program_counter(c, wipe.wait);
+    c->budget = 0;
     return true;
 }
 
@@ -173,7 +174,7 @@ int begin_screen_wipe(gsp_t *c, WipeCaller caller)
 int begin_special_wipe(gsp_t *c, WipeCaller caller)
 {
     const auto transition = transition_at(caller, WipeStage::special_return, c->r[SP] - 96);
-    c->r[SP] = transition.wait_slot + 32;
+    set_stack_pointer(c, transition.wait_slot + 32);
     if (!clear_world(c)) {
         write_original_returns(c, transition, 1);
         return 1;
@@ -236,14 +237,14 @@ bool resume_screen_wipe(gsp_t *c)
     const auto stage = transition->stage;
     const auto slot = transition->wait_slot;
     if (stage == WipeStage::before_reset) {
-        c->r[SP] = slot + 32;
+        set_stack_pointer(c, slot + 32);
         if (reset_display(c)) wait_for_screen_phase(c, transition_at(caller, WipeStage::before_return, slot));
         else write_original_returns(c, *transition, 1);
         return true;
     }
-    c->r[SP] = slot + 64;
+    set_stack_pointer(c, slot + 64);
     if (stage == WipeStage::special_return) initialize_game_display(c, DisplayPixels::preserve);
-    c->r[SP] = slot + 32 * transition->return_words();
+    set_stack_pointer(c, slot + 32 * transition->return_words());
     if (caller == WipeCaller::pregame) finish_pregame_wipe(c);
     else if (caller == WipeCaller::match) finish_match_wipe(c);
     else callers[static_cast<unsigned>(caller)].fn(c);

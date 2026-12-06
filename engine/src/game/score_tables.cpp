@@ -147,7 +147,7 @@ template <int... Regs>
 void push_sp(gsp_t *c)
 {
     for (int reg : {Regs...}) {
-        c->r[SP] -= 32;
+        set_stack_pointer(c, stack_pointer(c) - 32);
         wr_long(c, c->r[SP], c->r[reg]);
     }
 }
@@ -157,7 +157,7 @@ void pull_sp(gsp_t *c)
     constexpr int regs[] = {Regs...};
     for (int i = static_cast<int>(sizeof...(Regs)) - 1; i >= 0; --i) {
         c->r[regs[i]] = rd_long(c, c->r[SP]);
-        c->r[SP] += 32;
+        set_stack_pointer(c, stack_pointer(c) + 32);
     }
 }
 
@@ -204,7 +204,7 @@ void inits_dirty(gsp_t *c)
                 r[A2] = gsp_sub(c, r[A2], 0x40, 0) & 0x1F;
                 r[A1] |= r[A2];
                 // #check_it (CALLR, PUSH a4)
-                r[SP] -= 32;
+                set_stack_pointer(c, stack_pointer(c) - 32);
                 save_register(c, r[A4]);
                 r[A4] = a.dirty_words;
                 r[A0] = 0;
@@ -220,11 +220,11 @@ void inits_dirty(gsp_t *c)
                 if (found) {
                     // PULL a4,a14 takes the saved a4 and CALLR's return: back out of both.
                     r[A14] = restore_register(c);
-                    r[SP] += 32;
+                    set_stack_pointer(c, stack_pointer(c) + 32);
                     break;
                 }
                 r[A4] = restore_register(c);
-                r[SP] += 32;
+                set_stack_pointer(c, stack_pointer(c) + 32);
             }
             r[A4] = gsp_add(c, r[A4], 8, 0);
         }

@@ -37,24 +37,24 @@ bool standalone_run(gsp_t *c, uint32_t addr, uint32_t stop, bool service_pending
     const auto outer_slice = c->running_slice;
     c->running_slice = GSP_SYNC_CALL;  // The caller may need to stop exactly at a saved process continuation.
     const int32_t saved = c->budget;
-    c->pc = addr;
+    set_program_counter(c, addr);
     c->budget = kLimit;
-    while (!c->stop && (c->pc != stop || (service_pending && gsp_irq_ready(c)))) {
+    while (!c->stop && (program_counter(c) != stop || (service_pending && gsp_irq_ready(c)))) {
         if (c->budget <= 0) {
             fault(c, addr, "code run from native code did not come back");
             break;
         }
-        if (const int t = pending_trap(c); t >= 0) trap(c, t, c->pc);
+        if (const int t = pending_trap(c); t >= 0) trap(c, t, program_counter(c));
         const int32_t before = c->budget;
         ++c->sync_dispatches;
-        if (!has_natives() || !is_direct_native(c->pc)) {
-            fault(c, c->pc, "jump to an address outside the game's code");
+        if (!has_natives() || !is_direct_native(program_counter(c))) {
+            fault(c, program_counter(c), "jump to an address outside the game's code");
             break;
         }
         if (gsp_irq_ready(c)) continue;
-        gsp_native *entry = find_native(c->pc);
+        gsp_native *entry = find_native(program_counter(c));
         if (!entry || c->budget < entry->max_insns || !entry->fn(c)) {
-            fault(c, c->pc, "direct C++ entry declined");
+            fault(c, program_counter(c), "direct C++ entry declined");
             break;
         }
         ++entry->calls;
@@ -67,21 +67,60 @@ bool standalone_run(gsp_t *c, uint32_t addr, uint32_t stop, bool service_pending
 
 }  // namespace
 
-// The running continuation: the game's own dispatcher leaves the pc and the stack pointer in the processor
+// The game's continuation and stack. In the standalone player they are the execution layer's own record and
+// the CPU registers mirror them for code not rewritten yet; the reference build runs translated modules that
+// move the CPU registers themselves, so there the accessors are the registers.
+#ifdef WWF_REFERENCE
+uint32_t stack_pointer(const gsp_t *c) { return c->r[GSP_SP]; }
+void set_stack_pointer(gsp_t *c, uint32_t sp) { c->r[GSP_SP] = sp; }
+uint32_t program_counter(const gsp_t *c) { return c->pc; }
+void set_program_counter(gsp_t *c, uint32_t pc) { c->pc = pc; }
+void sync_execution_state(machine::Machine &) {}
+#else
+uint32_t stack_pointer(const gsp_t *c)
+{
+    return machine::machine_of(const_cast<gsp_t *>(c))->execution.sp;
+}
+
+void set_stack_pointer(gsp_t *c, uint32_t sp)
+{
+    machine::machine_of(c)->execution.sp = sp;
+    c->r[GSP_SP] = sp;
+}
+
+uint32_t program_counter(const gsp_t *c)
+{
+    return machine::machine_of(const_cast<gsp_t *>(c))->execution.pc;
+}
+
+void set_program_counter(gsp_t *c, uint32_t pc)
+{
+    machine::machine_of(c)->execution.pc = pc;
+    c->pc = pc;
+}
+
+void sync_execution_state(machine::Machine &m)
+{
+    m.execution.pc = m.cpu.pc;
+    m.execution.sp = m.cpu.r[GSP_SP];
+}
+#endif
+
+// The running continuation: the game's own dispatcher leaves the pc and the stack pointer in the execution
 // state; this layer captures and applies them, so the frame cycle and its interrupt handler carry the record.
 InterruptState interrupt_state(gsp_t *c)
 {
     InterruptState state;
-    state.pc = c->pc;
-    state.sp = c->r[SP];
+    state.pc = program_counter(c);
+    state.sp = stack_pointer(c);
     state.status = status(c);
     return state;
 }
 
 void apply_interrupt_state(gsp_t *c, const InterruptState &state)
 {
-    c->pc = state.pc;
-    c->r[SP] = state.sp;
+    set_program_counter(c, state.pc);
+    set_stack_pointer(c, state.sp);
     set_status(c, state.status);
 }
 
@@ -135,7 +174,7 @@ void trap(gsp_t *c, int n, uint32_t return_pc)
     push_word(c, return_pc);
     push_word(c, status(c));
     c->st_rest &= ~(GSP_ST_IE | GSP_ST_PBX);
-    c->pc = trap_target(c, n);
+    set_program_counter(c, trap_target(c, n));
 }
 
 // One frame slice over the game's direct entries: the machine's gsp_run with no translated code or
@@ -150,19 +189,19 @@ InterruptState run_budget(gsp_t *c, int32_t budget)
     c->running_slice = GSP_FRAME_SLICE;
     c->budget = budget;
     while (c->budget > 0 && !c->stop) {
-        if (const int t = pending_trap(c); t >= 0) trap(c, t, c->pc);
-        c->hist[c->hist_pos++ & 63] = c->pc;
+        if (const int t = pending_trap(c); t >= 0) trap(c, t, program_counter(c));
+        c->hist[c->hist_pos++ & 63] = program_counter(c);
         if (c->trace) c->trace(c, c->trace_user);
         const int32_t before = c->budget;
         ++c->frame_dispatches;
         if (gsp_irq_ready(c)) continue;
-        if (!has_natives() || !is_direct_native(c->pc)) {
-            fault(c, c->pc, "jump to an address outside the game's code");
+        if (!has_natives() || !is_direct_native(program_counter(c))) {
+            fault(c, program_counter(c), "jump to an address outside the game's code");
             break;
         }
-        gsp_native *entry = find_native(c->pc);
+        gsp_native *entry = find_native(program_counter(c));
         if (!entry || c->budget < entry->max_insns || !entry->fn(c)) {
-            fault(c, c->pc, "direct C++ entry declined");
+            fault(c, program_counter(c), "direct C++ entry declined");
             break;
         }
         ++entry->calls;

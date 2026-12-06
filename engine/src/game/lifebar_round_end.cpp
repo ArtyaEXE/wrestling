@@ -159,7 +159,7 @@ int lines_done(gsp_t *c, bool opening)
     const auto parent = rd_long(c, r[A12]);  // RETP
     r[A12] += 32;
     if (resume_round_end_impl(c, parent)) return 1;
-    c->pc = parent;
+    set_program_counter(c, parent);
     return 1;
 }
 

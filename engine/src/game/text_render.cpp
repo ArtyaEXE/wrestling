@@ -391,7 +391,7 @@ bool print_message(gsp_t *c)
     auto &r = c->r;
     native::hit(message_printed);
     for (int reg = A4; reg <= A11; ++reg) {
-        r[SP] -= 32;
+        set_stack_pointer(c, stack_pointer(c) - 32);
         wr_long(c, r[SP], r[reg]);
     }
     read_message_header(c);
@@ -404,7 +404,7 @@ bool print_message(gsp_t *c)
     } else if (!call(c, r[A0])) return false;
     for (int reg = A11; reg >= A4; --reg) {
         r[reg] = rd_long(c, r[SP]);
-        r[SP] += 32;
+        set_stack_pointer(c, stack_pointer(c) + 32);
     }
     return true;
 }

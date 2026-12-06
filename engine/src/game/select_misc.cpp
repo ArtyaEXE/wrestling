@@ -268,7 +268,7 @@ int game_over_end(gsp_t *c)
         r[A8] = player;
         if (!call_cpp<clear_icon_total>(c)) return 1;
     }
-    c->pc = a.attract;
+    set_program_counter(c, a.attract);
     return enter_attract_mode(c);
 }
 

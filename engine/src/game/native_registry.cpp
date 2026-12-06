@@ -212,11 +212,26 @@ bool publish_hold_reversal(gsp_t *c, bool direct)
 
 bool check_hold_reversal(gsp_t *c) { return publish_hold_reversal(c, false); }
 
+// The caller reads the carry: true when the reversal happened. `reversed` is that answer, and the
+// return value stays "the flow continues".
+bool check_move_hold_reversal(gsp_t *c, bool &reversed)
+{
+    bool ok;
+    if (c->running_slice != GSP_DIRECT_TASK || c->trace || c->block_profile) {
+        ok = call_cpp<check_hold_reversal>(c);
+    } else {
+        native::hit(direct_hold_reversal);
+        ok = publish_hold_reversal(c, true);
+    }
+    reversed = c->c != 0;
+    return ok;
+}
+
+// The address-based entry only needs the continuation: the carry stays set for the original caller.
 bool check_move_hold_reversal(gsp_t *c)
 {
-    if (c->running_slice != GSP_DIRECT_TASK || c->trace || c->block_profile) return call_cpp<check_hold_reversal>(c);
-    native::hit(direct_hold_reversal);
-    return publish_hold_reversal(c, true);
+    bool reversed;
+    return check_move_hold_reversal(c, reversed);
 }
 
 namespace {

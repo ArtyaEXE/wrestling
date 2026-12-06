@@ -293,6 +293,17 @@ TurnbuckleAttempt apply_turnbuckle_climb(gsp_t *c, uint32_t fighter, uint32_t st
     return {ok, ok, 0, std::nullopt};
 }
 
+bool publish_turnbuckle_attempt(gsp_t *c, const TurnbuckleAttempt &attempt)
+{
+    c->c = attempt.climbing;
+    // Fast walking after a declined climb consumes the two values left by the corner check.
+    if (attempt.ok && !attempt.climbing) {
+        c->r[A4] = attempt.walk_input;
+        if (attempt.approach) c->r[A3] = *attempt.approach;
+    }
+    return attempt.ok;
+}
+
 void apply_turnbuckle_bounds(gsp_t *c, uint32_t fighter)
 {
     const auto animation = fighter_track(c, fighter, FighterTrack::main).read(TrackWord::mode);

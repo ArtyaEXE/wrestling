@@ -31,13 +31,9 @@ bool invoke_typed_entry(machine::Machine &m, std::string_view name)
     auto *c = &m.cpu;
     const auto fighter = c->r[A13];
     if (name == "climb_turnbuckle") {
+        // The fixture calls the player-side attempt; publishing its flags is the game's own code.
         const auto attempt = apply_turnbuckle_climb(c, fighter, c->r[A0]);
-        c->c = attempt.climbing;
-        if (attempt.ok && !attempt.climbing) {
-            c->r[A4] = attempt.walk_input;
-            if (attempt.approach) c->r[A3] = *attempt.approach;
-        }
-        return attempt.ok;
+        return publish_turnbuckle_attempt(c, attempt);
     }
     if (name == "set_tbukl_confine") {
         apply_turnbuckle_bounds(c, fighter);

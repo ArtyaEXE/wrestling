@@ -207,17 +207,20 @@ bool send_move_rope_command(gsp_t *c)
     return send_rope_command(c, {c->r[A0], c->r[A1], c->r[A2], c->r[A3]}, 0);
 }
 
-bool attempt_move_turnbuckle(gsp_t *c)
+// The caller reads the carry: true when the climb started. `climbing` is that answer, the return value
+// stays "the flow continues".
+bool attempt_move_turnbuckle(gsp_t *c, bool &climbing)
 {
     const auto attempt = request_turnbuckle_climb(c, Process(c).base, c->r[A0]);
-    // The generated callers branch on carry immediately after the attempt.
-    c->c = attempt.climbing;
-    // Fast walking after a declined climb consumes the two values left by the corner check.
-    if (attempt.ok && !attempt.climbing) {
-        c->r[A4] = attempt.walk_input;
-        if (attempt.approach) c->r[A3] = *attempt.approach;
-    }
-    return attempt.ok;
+    climbing = attempt.climbing;
+    return publish_turnbuckle_attempt(c, attempt);
+}
+
+// The address-based entry only needs the continuation; the carry stays set for the original caller.
+bool attempt_move_turnbuckle(gsp_t *c)
+{
+    bool climbing;
+    return attempt_move_turnbuckle(c, climbing);
 }
 
 #include "xlat/moves.inc"

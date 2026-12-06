@@ -662,6 +662,10 @@ def direct_condition(flags, cc):
         carry = flags[1]
         tests = {8: 'true' if carry else 'false', 9: 'false' if carry else 'true'}
         return tests.get(cc)
+    if kind == 'result':  # a leaf's game answer, which the original callers test in the carry (cc8: set)
+        value = flags[1]
+        tests = {8: f'{value}', 9: f'!{value}'}
+        return tests.get(cc)
     return None
 
 
@@ -678,10 +682,10 @@ def field_rule_programs(programs):
         complete.update(ready)
 
 
-def emit_field_block(body, direct_tail):
+def emit_field_block(body, direct_tail, entry_flags=None):
     """Keep straight-line values local and publish them before leaving the block."""
     live_in, modified, lines = set(), set(), []
-    last_flags = None  # the flags the previous instruction left, when they come from known operands
+    last_flags = entry_flags  # the flags a call before the block left, when it answers in the carry
 
     def reg(index):
         if index not in modified:
@@ -923,6 +927,23 @@ def emit_move_call_bindings(before_program, after_program):
     return '\n'.join([*lines[:-1], '};', 'MoveCallBindings move_calls;', ''])
 
 
+# Leaves that answer in the carry. Their game result becomes a local of the flow, and c->stop stays the
+# separate outcome that ends the move program at once; the two no longer share one bool. The routines
+# return the same value, so the local is the result rather than a reread of the CPU flag.
+RESULT_LEAVES = {'ck_teammate_pin': 'teammate_pinned',
+                 'raisearm_check': 'raise_arm',
+                 'can_pin': 'pin_queued'}
+CALL_LEAF = re.compile(r'call_move_(?:leaf|without_frame)<([A-Za-z0-9_]+)>')
+
+
+def call_result(step, call_targets):
+    """The local that holds a leaf call's game result, or None when the leaf answers another way."""
+    if KINDS[step[0]] != 'CALL':
+        return None
+    match = CALL_LEAF.fullmatch(call_targets.get(step[4], ''))
+    return RESULT_LEAVES.get(match.group(1)) if match else None
+
+
 def emit_move_effect(step, call_targets):
     code, reg, _, field, x, y = step
     op = KINDS[code]
@@ -930,7 +951,12 @@ def emit_move_effect(step, call_targets):
     if op == 'CALL':
         if x not in call_targets:
             raise ValueError(f'move call has no C++ entry for {x:08X}')
-        return ['    hit(p_call);', f'    if (!{call_targets[x]}(c)) return End::Stopped;']
+        target = call_targets[x]
+        result = call_result(step, call_targets)
+        if result:
+            return [f'    bool {result};', '    hit(p_call);',
+                    f'    if (!{target}(c, {result})) return End::Stopped;']
+        return ['    hit(p_call);', f'    if (!{target}(c)) return End::Stopped;']
     if op in ('CLIMB_COMMENT', 'JUMP_COMMENT'):
         kind = 'climb' if op == 'CLIMB_COMMENT' else 'jump'
         return [f'    if (!request_rope_comment(c, c->r[A13], RopeComment::{kind})) return End::Stopped;']
@@ -977,6 +1003,7 @@ def emit_move_flow(name, body, call_targets=None):
     if any(step[0] in (K['ANIM'], K['SOUND']) for step in body):
         lines.append('    LeapHeight leap_height;')
     pending_height = False
+    pending_flags = None  # the flags a leaf call left for the block that follows it
     first = 0
     while first < len(body):
         op = KINDS[body[first][0]]
@@ -986,12 +1013,15 @@ def emit_move_flow(name, body, call_targets=None):
         if op in MOVE_EFFECTS:
             lines.extend(emit_move_effect(body[first], call_targets))
             pending_height |= op == 'ANIM'
+            result = call_result(body[first], call_targets)
+            pending_flags = ('result', result) if result else None
             first += 1
         else:
             last = first + 1
             while last < len(body) and KINDS[body[last][0]] not in MOVE_EFFECTS:
                 last += 1
-            block = emit_field_block(body[first:last], direct_tail=False)
+            block = emit_field_block(body[first:last], direct_tail=False, entry_flags=pending_flags)
+            pending_flags = None
             if first == 0 and last == len(body):
                 lines.extend(block)
             else:

@@ -1,5 +1,6 @@
 // Pins and the raised arm (WRESTLE2.ASM ck_teammate_pin, raisearm_check, can_pin), rewritten in C++. Each answers
-// in the carry (the callers - mode_normal of every wrestler - test it); the registers are the original's.
+// in the carry (the callers - mode_normal of every wrestler - test it) and returns that answer, so a C++ caller
+// reads the result instead of the flag. The registers are the original's.
 #include <string>
 #include "game/mproc.h"
 #include <tuple>
@@ -42,7 +43,7 @@ uint32_t load(gsp_t *c, uint32_t addr, int field = 0)
 }  // namespace
 
 // C set if a teammate (same side, not me) has pinned (B_DID_PIN). a2, a3 kept.
-void ck_teammate_pin(gsp_t *c)
+bool ck_teammate_pin(gsp_t *c)
 {
     uint32_t *r = c->r;
     const uint32_t a2 = r[A2], a3 = r[A3];
@@ -65,11 +66,12 @@ void ck_teammate_pin(gsp_t *c)
     }
     r[A2] = a2, r[A3] = a3;
     c->c = found;
+    return found;
 }
 
 // C set (raise the arm) if every opponent is dead (none a zombie) and either I am outside or all of them are; never
 // for a player in the rumble before the final is over.
-void raisearm_check(gsp_t *c)
+bool raisearm_check(gsp_t *c)
 {
     uint32_t *r = c->r;
     if ((r[A14] = load(c, A.royal_rumble)) != 0 && (r[A14] = observe_fighter_word(c, r[A13], FighterWord::control_type)) == 0) {
@@ -77,7 +79,7 @@ void raisearm_check(gsp_t *c)
         if (!c->n) {
             hit(p_ra_rumble);
             c->c = 0;
-            return;
+            return false;
         }
     }
     r[A0] = observe_fighter_word(c, r[A13], FighterWord::team);
@@ -94,13 +96,13 @@ void raisearm_check(gsp_t *c)
         if (gsp_sub(c, r[A14], P::MODE_DEAD, 0), !c->z) {
             hit(p_ra_alive);
             c->c = 0;
-            return;
+            return false;
         }
         c->z = !(((r[A14] = load(c, r[A3] + P::STATUS_FLAGS, 1)) >> P::B_ZOMBIE) & 1);
         if (!c->z) {
             hit(p_ra_zombie);
             c->c = 0;
-            return;
+            return false;
         }
         if ((r[A3] = observe_fighter_word(c, r[A3], FighterWord::ring_level)) != 0) continue;
         r[A4] = gsp_add(c, r[A4], 1, 0);
@@ -113,11 +115,12 @@ void raisearm_check(gsp_t *c)
         if (!c->z) {
             hit(p_ra_in);
             c->c = 0;
-            return;
+            return false;
         }
         hit(p_ra_yes);
     }
     c->c = 1;
+    return true;
 }
 
 // C set (pin) if every opponent is dead (none a zombie) and the closest is near and pinable: pin him.
@@ -176,11 +179,11 @@ bool try_queue_pin(gsp_t *c, uint32_t fighter)
     return true;
 }
 
-void can_pin(gsp_t *c) { try_queue_pin(c, c->r[A13]); }
+bool can_pin(gsp_t *c) { return try_queue_pin(c, c->r[A13]); }
 
 namespace {
 
-template <void (*F)(gsp_t *)>
+template <bool (*F)(gsp_t *)>
 int entry(gsp_t *c)
 {
     F(c);

@@ -163,14 +163,14 @@ bool has_teammate(gsp_t *c, uint32_t wrestler, Teammates which)
         const auto candidate = observe_wrestler_at_slot(c, process_table + i * c->fs[1]);
         if (!candidate) continue;
         gsp_sub(c, wrestler, candidate, 0);
-        if (c->z) continue;
+        if (wrestler == candidate) continue;
         c->r[A14] = fighter_word(c, candidate, FighterWord::team);
         gsp_sub(c, c->r[A1], c->r[A14], 0);
-        if (!c->z) continue;
+        if (c->r[A1] != c->r[A14]) continue;
         if (which == Teammates::living) {
             c->r[A14] = fighter_word(c, candidate, FighterWord::mode);
             gsp_sub(c, c->r[A14], P::MODE_DEAD, 0);
-            if (c->z) {
+            if (c->r[A14] == P::MODE_DEAD) {
                 hit(skipped_dead);
                 continue;
             }
@@ -197,8 +197,9 @@ bool choose_leap(gsp_t *c)
         const auto facing = fighter_word(c, wrestler, FighterWord::next_facing);
         r[A0] = rd_long(c, gsp_add(c, facing * 32, A.mv_tbl, 0));
         set_result_flags(c, r[A0]);
-        c->z = !((r[A1] >> (r[A0] & 31)) & 1);
-        if (c->z) return true;
+        const bool allowed = ((r[A1] >> (r[A0] & 31)) & 1) != 0;
+        c->z = !allowed;
+        if (!allowed) return true;
     }
     set_result_flags(c, mode);
     r[A0] = mode | N::MODE_STATUS;
@@ -354,6 +355,8 @@ uint32_t calc_line_x_for(gsp_t *c, uint32_t line, uint32_t wrestler)
     if (sample.in_range) {
         hit(p_line_in);
         gsp_add(c, sample.cursor - line, line, 0);
+        GSP_NZ(c, sample.x);  // the reference's last step loads the X word: N and Z from it, V clear
+        c->v = 0;
     } else {
         hit(p_line_out);
         gsp_sub(c, z, sample.limit, 0);
@@ -373,8 +376,9 @@ void get_rope_x(gsp_t *c)
     const uint32_t keep = r[A6];
     const Frame push(c);  // PUSH a6
     r[A6] = A.vln_right_rope;
-    gsp_sub(c, r[A0] = load(c, r[A13] + P::OBJ_XPOSINT), R::RING_X_CENTER, 0);
-    if (!(!(c->n ^ c->v) && !c->z)) {
+    const auto x = load(c, r[A13] + P::OBJ_XPOSINT);
+    gsp_sub(c, r[A0] = x, R::RING_X_CENTER, 0);
+    if (!(static_cast<int32_t>(x) > static_cast<int32_t>(R::RING_X_CENTER))) {
         hit(p_rope_left);
         r[A6] = A.vln_left_rope;
     }
@@ -383,6 +387,8 @@ void get_rope_x(gsp_t *c)
         calc_line_x(c);
     }
     r[A6] = keep;
+    GSP_NZ(c, keep);  // the reference's last step pops a6: N and Z from it, V clear, the carry from the call
+    c->v = 0;
 }
 
 // Outside the mat edges the wrestler stands on the floor. Climbing back
@@ -428,7 +434,11 @@ void update_ground(gsp_t *c, uint32_t fighter)
     if (publish(A14, load(c, fighter + P::CLIMBING_THRU))) {
         hit(p_ground_mat);
         store(P::GROUND_Y, publish(A0, R::MAT_Y));
-        if constexpr (Legacy) c->z = 1;
+        if constexpr (Legacy) {
+            GSP_NZ(c, R::MAT_Y);  // the reference's movi MAT_Y sets N and Z from it, V clear
+            c->v = 0;
+            c->z = 1;
+        }
         store(P::INRING, publish(A0, 0));
     }
 }
@@ -457,12 +467,15 @@ void is_a14_behind(gsp_t *c)
 {
     uint32_t *r = c->r;
     const uint32_t a1 = load(c, r[A14] + P::OBJ_XPOSINT);
-    r[A14] = gsp_sub(c, load(c, r[A13] + P::OBJ_XPOSINT), a1, 0);
-    const int bit = c->n ? G::MOVE_RIGHT_BIT : G::MOVE_LEFT_BIT;  // he is on my right / my left
+    const auto difference = gsp_sub(c, load(c, r[A13] + P::OBJ_XPOSINT), a1, 0);
+    r[A14] = difference;
+    const int bit = (difference >> 31) ? G::MOVE_RIGHT_BIT : G::MOVE_LEFT_BIT;  // he is on my right / my left
     r[A14] = observe_fighter_word(c, r[A13], FighterWord::facing);
-    c->z = !((r[A14] >> bit) & 1);
-    c->c = c->z;
-    if (c->c) hit(p_behind);
+    const bool behind = !((r[A14] >> bit) & 1);
+    GSP_NZ(c, r[A1]);  // the reference's last step restores a1: N and Z from it, V clear
+    c->v = 0;
+    c->c = behind;
+    if (behind) hit(p_behind);
 }
 
 // C set (ignore the button) if he moves away from the way he faces (mv_tbl: the MOVE_DIR bit per NEW_FACING_DIR).
@@ -490,8 +503,9 @@ void read_switches(gsp_t *c)
     auto field = [&](uint32_t f) { return r[A10] + f; };
     auto rel = [&](uint32_t stick) {  // a0 = the stick relative to his facing
         r[A0] = stick;
-        c->z = !(((r[A14] = load(c, field(P::FACING_DIR))) >> G::PLAYER_RIGHT_BIT) & 1);
-        if (c->z) {
+        const bool faces_left = !(((r[A14] = load(c, field(P::FACING_DIR))) >> G::PLAYER_RIGHT_BIT) & 1);
+        c->z = faces_left;
+        if (faces_left) {
             hit(p_sw_left);
             r[A0] = load(c, gsp_add(c, gsp_sll(c, r[A0], 4), A.xflip_table, 0));
         }
@@ -502,7 +516,7 @@ void read_switches(gsp_t *c)
         r[A9] += 32;
         if (!r[A10]) continue;
         r[A14] = load(c, field(P::IMMOBILIZE_TIME));
-        if (!c->n && !c->z) {
+        if (static_cast<int32_t>(r[A14]) > 0) {
             hit(p_sw_immobile);
             r[A14] = 0;
             c->z = 1;
@@ -547,8 +561,9 @@ void read_switches(gsp_t *c)
         store_field(c, field(P::STICK_REL_CUR), 0, r[A0]);
         r[A0] = load(c, field(P::STICK_VAL_UP));
         r[A1] = load(c, field(P::STICK_VAL_DOWN));
-        c->z = (r[A0] |= r[A1]) == 0;
-        if (!c->z) rel(load(c, field(P::STICK_VAL_CUR)));  // the stick changed
+        const bool changed = (r[A0] |= r[A1]) != 0;
+        c->z = !changed;
+        if (changed) rel(load(c, field(P::STICK_VAL_CUR)));  // the stick changed
         store_field(c, field(P::STICK_REL_NEW), 0, r[A0]);
     }
 }
@@ -586,8 +601,9 @@ bool hold_at(gsp_t *c, uint32_t h, uint32_t b)
     store_field(c, b + P::OBJ_YPOS, 1, r[A0] = follow(P::OBJ_YPOS, GrappleOffset::y));
     r[A0] = load(c, h + P::OBJ_XPOS, 1);
     r[A1] = gsp_sll(c, observed_grapple_offset(c, h, GrappleOffset::x), 16);
-    c->z = !(((r[A2] = observe_fighter_word(c, h, FighterWord::facing)) >> G::MOVE_RIGHT_BIT) & 1);
-    if (c->z) {
+    const bool faces_left = !(((r[A2] = observe_fighter_word(c, h, FighterWord::facing)) >> G::MOVE_RIGHT_BIT) & 1);
+    c->z = faces_left;
+    if (faces_left) {
         hit(p_att_left);
         r[A1] = gsp_sub(c, 0, r[A1], 0);
     }
@@ -620,14 +636,17 @@ void update_held_wrestler(gsp_t *c, uint32_t holder)
     hit(p_master);
     r[A0] = load(c, r[A10] + P::OBJ_YPOS, 1);
     r[A14] = gsp_sll(c, observe_fighter_word(c, r[A10], FighterWord::ground_height), 16);
+    const bool above_floor = static_cast<int32_t>(r[A0]) > static_cast<int32_t>(r[A14]);
     gsp_sub(c, r[A0], r[A14], 0);
-    if (!(!(c->n ^ c->v) && !c->z) && !(((r[A14] = load(c, r[A10] + P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1)) {
+    if (!above_floor && !(((r[A14] = load(c, r[A10] + P::ANIMODE)) >> N::MODE_GHOST_BIT) & 1)) {
         r[A0] = load(c, r[A10] + P::OBJ_YPOS, 1);
         r[A14] = gsp_sll(c, observed_grapple_offset(c, holder, GrappleOffset::y), 16);
         r[A0] = gsp_sub(c, r[A0], r[A14], 0);
+        const auto held_top = r[A0];
         r[A14] = load(c, holder + P::OBJ_YPOS, 1);
+        const bool higher = static_cast<int32_t>(held_top) > static_cast<int32_t>(r[A14]);
         gsp_sub(c, r[A0], r[A14], 0);
-        if (!((c->n ^ c->v) || c->z)) {
+        if (higher) {
             hit(p_master_lift);
             store_field(c, holder + P::OBJ_YPOS, 1, r[A0]);
         }

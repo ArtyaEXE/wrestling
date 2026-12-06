@@ -11,6 +11,7 @@
 #include "game/vector_table.h"
 #include "game/vram.h"
 #include "game/execution.h"
+#include "game/interrupt.h"
 
 namespace wwf::game {
 namespace {
@@ -118,7 +119,7 @@ void update_coin_pulses(gsp_t *c)
     wr_word(c, rd_long(c, frame.coin_output), (output | 32u) & 0x21u);
 }
 
-bool tick_60hz(gsp_t *c)
+bool tick_60hz(gsp_t *c, InterruptState &state)
 {
     if (!clock_update(c)) return false;
     update_inputs(c);
@@ -141,7 +142,7 @@ bool tick_60hz(gsp_t *c)
     c->r[A0] = read_frame_word(c, FrameWord::elapsed);
     gsp_sub(c, c->r[A0], 400, 0);
     if (!c->c) {
-        c->pc = frame.restart;
+        state.pc = frame.restart;
         return false;
     }
     const auto fraction = rd_word(c, frame.fraction);
@@ -283,11 +284,13 @@ constexpr std::array<int, 24> saved_regs = {
     A0, A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14
 };
 native::Probe direct_irq("frame: display interrupt returned directly");
-bool display_tick(gsp_t *c)
+// sp is the interrupt frame's stack pointer at this point (the caller's nested frame), the value MAIN writes
+// into the pending/enable registers; state.pc is where a board restart resumes.
+bool display_tick(gsp_t *c, InterruptState &state, uint32_t sp)
 {
     native::hit(interrupt);
-    write_raw(c, hw::INTPEND + hw::DIP, 1, c->r[SP]);
-    write_raw(c, hw::INTENB + hw::DIP, 1, c->r[SP]);
+    write_raw(c, hw::INTPEND + hw::DIP, 1, sp);
+    write_raw(c, hw::INTENB + hw::DIP, 1, sp);
     set_status(c, status(c) | GSP_ST_IE);
     c->fs[0] = 16;
     c->fe[0] = 1;
@@ -301,7 +304,7 @@ bool display_tick(gsp_t *c)
     if (!service_display_interrupts(c, frame.switch_entry)) return false;
     sample_switch_stack(c);
     pop_word(c);
-    return update_video(c, mode) && tick_60hz(c);
+    return update_video(c, mode) && tick_60hz(c, state);
 }
 } // namespace
 
@@ -311,53 +314,67 @@ bool display_interrupt_ready(const gsp_t *c)
     return (status(c) & GSP_ST_IE) && (pending & GSP_INT_DI) && !(pending & GSP_INT_HI);
 }
 
-bool can_deliver_display_tick(gsp_t *c, uint32_t entry)
+bool can_deliver_display_tick(const InterruptState &state, gsp_t *c, uint32_t entry)
 {
     constexpr auto frame_bits = (saved_regs.size() + 2) * 32;
-    const auto sp = c->r[SP];
+    const auto sp = state.sp;
     return !c->trace && !c->block_profile && !(sp & 31) && sp >= machine::kRamBase + frame_bits &&
            sp <= machine::kRamEnd && trap_target(c, 10) == entry;
 }
 
-bool deliver_display_tick(gsp_t *c, uint32_t entry)
+bool deliver_display_tick(gsp_t *c, uint32_t entry, InterruptState &state)
 {
-    const auto pc = c->pc, saved_status = status(c), sp = c->r[SP];
-    std::array<uint32_t, saved_regs.size()> saved;
-    for (size_t i = 0; i < saved.size(); ++i) saved[i] = c->r[saved_regs[i]];
-    // Nested board services still observe the interrupted stack depth.
-    c->r[SP] -= 32u * (2u + static_cast<uint32_t>(saved.size()));
-    c->pc = entry;
-    set_status(c, status(c) & ~(GSP_ST_IE | GSP_ST_PBX));
-    if (!display_tick(c)) {
+    const auto pc = state.pc, saved_status = state.status, sp = state.sp;
+    for (size_t i = 0; i < saved_regs.size(); ++i) state.regs[i] = c->r[saved_regs[i]];
+    // Nested board services still observe the interrupted stack depth: the context is the interrupt frame.
+    state.sp = sp - 32u * (2u + static_cast<uint32_t>(state.regs.size()));
+    state.pc = entry;
+    state.status &= ~(GSP_ST_IE | GSP_ST_PBX);
+    apply_interrupt_state(c, state);
+    if (!display_tick(c, state, state.sp)) {
         // Restart or a suspended board service takes ownership of the live interrupt.
         // Materialize only its reserved slots, leaving nested frames and their SP intact.
+        const auto after = state.pc;
+        const auto live = interrupt_state(c);
         uint32_t slot = sp;
         wr_long(c, slot -= 32, pc);
         wr_long(c, slot -= 32, saved_status);
-        for (auto value : saved) wr_long(c, slot -= 32, value);
+        for (auto value : state.regs) wr_long(c, slot -= 32, value);
+        state = live;
+        if (after != entry) state.pc = after;  // the clock's restart replaced the continuation
         return false;
     }
-    for (size_t i = 0; i < saved.size(); ++i) c->r[saved_regs[i]] = saved[i];
-    c->r[SP] = sp;
-    set_status(c, saved_status);
-    c->pc = pc;
+    for (size_t i = 0; i < saved_regs.size(); ++i) c->r[saved_regs[i]] = state.regs[i];
+    state.sp = sp;
+    state.status = saved_status;
+    state.pc = pc;
+    apply_interrupt_state(c, state);
     native::hit(direct_irq);
     return true;
 }
 
-bool handle_frame_interrupt(gsp_t *c)
+bool handle_frame_interrupt(gsp_t *c, InterruptState &state)
 {
+    const auto interrupted_pc = state.pc;
     for (auto reg : saved_regs) push_word(c, c->r[reg]);
-    if (!display_tick(c)) return false;
+    if (!display_tick(c, state, interrupt_state(c).sp)) {
+        const auto after = state.pc;
+        const auto live = interrupt_state(c);
+        state = live;
+        if (after != interrupted_pc) state.pc = after;
+        return false;
+    }
     for (auto i = saved_regs.rbegin(); i != saved_regs.rend(); ++i) c->r[*i] = pop_word(c);
-    set_status(c, pop_word(c));
-    c->pc = pop_word(c);
+    state.status = pop_word(c);
+    state.pc = pop_word(c);
+    apply_interrupt_state(c, state);
     return true;
 }
 
 int frame_interrupt(gsp_t *c)
 {
-    handle_frame_interrupt(c);
+    auto state = interrupt_state(c);
+    handle_frame_interrupt(c, state);
     return 1;
 }
 

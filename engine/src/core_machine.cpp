@@ -439,16 +439,21 @@ bool run_frame(Core::Impl &impl)
     int32_t budget = m.frame_insns;
     if (impl.dirq_addr && game::display_interrupt_ready(c)) {
         c->budget = budget;
-        if (frame.phase != game::ProcessFrame::disabled && game::can_deliver_display_tick(c, impl.dirq_addr)) {
+        auto irq = game::interrupt_state(c);
+        bool delivered = false;
+        if (frame.phase != game::ProcessFrame::disabled && game::can_deliver_display_tick(irq, c, impl.dirq_addr)) {
             impl.dirq_taken++;
-            irq_returned = game::deliver_display_tick(c, impl.dirq_addr);
+            irq_returned = game::deliver_display_tick(c, impl.dirq_addr, irq);
+            delivered = true;
         } else {
             gsp_trap(c, 10, c->pc);
             if (c->pc == impl.dirq_addr) {
                 impl.dirq_taken++;
-                irq_returned = game::handle_frame_interrupt(c);
+                irq_returned = game::handle_frame_interrupt(c, irq);
+                delivered = true;
             }
         }
+        if (delivered) game::apply_interrupt_state(c, irq);
         c->executed += static_cast<uint64_t>(budget - c->budget);
         budget = c->budget;
     }

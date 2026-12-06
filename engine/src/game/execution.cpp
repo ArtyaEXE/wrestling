@@ -6,6 +6,7 @@
 // into the original code; that branch is the remaining reference dependency until the build split.
 #include "game/execution.h"
 
+#include "game/game.h"
 #include "game/native_entries.h"
 #include "game/processor_state.h"
 #include "game/ram_access.h"
@@ -66,6 +67,24 @@ bool standalone_run(gsp_t *c, uint32_t addr, uint32_t stop, bool service_pending
 
 }  // namespace
 
+// The running continuation: the game's own dispatcher leaves the pc and the stack pointer in the processor
+// state; this layer captures and applies them, so the frame cycle and its interrupt handler carry the record.
+InterruptState interrupt_state(gsp_t *c)
+{
+    InterruptState state;
+    state.pc = c->pc;
+    state.sp = c->r[SP];
+    state.status = status(c);
+    return state;
+}
+
+void apply_interrupt_state(gsp_t *c, const InterruptState &state)
+{
+    c->pc = state.pc;
+    c->r[SP] = state.sp;
+    set_status(c, state.status);
+}
+
 bool translated_modules()
 {
 #ifdef WWF_REFERENCE
@@ -121,10 +140,11 @@ void trap(gsp_t *c, int n, uint32_t return_pc)
 
 // One frame slice over the game's direct entries: the machine's gsp_run with no translated code or
 // module table. The reference build keeps the machine's dispatcher.
-void run_budget(gsp_t *c, int32_t budget)
+InterruptState run_budget(gsp_t *c, int32_t budget)
 {
 #ifdef WWF_REFERENCE
     gsp_run(c, budget);
+    return interrupt_state(c);
 #else
     const auto outer_slice = c->running_slice;
     c->running_slice = GSP_FRAME_SLICE;
@@ -149,6 +169,7 @@ void run_budget(gsp_t *c, int32_t budget)
         c->executed += static_cast<uint64_t>(before - c->budget);
     }
     c->running_slice = outer_slice;
+    return interrupt_state(c);
 #endif
 }
 

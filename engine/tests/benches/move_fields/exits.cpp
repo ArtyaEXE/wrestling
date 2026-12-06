@@ -212,14 +212,19 @@ int check_leaf_answers(machine::Machine &a, machine::Machine &b)
             return 1;
         }
         if (!machine_comparison::same(a, b)) {
-            std::fprintf(stderr, "ck_ignore facing %u ignored %d\n", facing, ignore);
+            std::fprintf(stderr, "ck_ignore facing %u ignored %d: status %08x/%08x\n", facing, ignore,
+                         gsp_get_st(&a.cpu), gsp_get_st(&b.cpu));
             return 1;
         }
         ++cases;
     }
     // keep_attached leaves the flags the flows test with jrnz "still attached" (Z clear). A holder link
     // and a non-zero position answer true; clearing ATTACH_PROC answers false.
-    for (bool attached : {false, true}) {
+    // keep_attached leaves the flags the flows test with jrnz "still attached" (Z clear). The link alone is not
+    // the answer: the Z comes from the final X add, so a held one whose X lands on zero is released.
+    for (const auto &[attached, x] : {std::pair<bool, uint32_t>{false, 0u},
+                                      std::pair<bool, uint32_t>{true, 0x00100000u},
+                                      std::pair<bool, uint32_t>{true, 0u}}) {
         bool answer = false;
         for (auto *m : {&a, &b}) {
             if (!prepare(*m, m == &b, error)) return 2;
@@ -228,7 +233,7 @@ int check_leaf_answers(machine::Machine &a, machine::Machine &b)
             wr_long(&c, held + P::ATTACH_PROC, attached ? holder : 0u);
             if (attached) {
                 wr_long(&c, holder + P::ATTACH_PROC, held);
-                wr_long(&c, holder + P::OBJ_XPOS, 0x00100000u);
+                wr_long(&c, holder + P::OBJ_XPOS, x);
                 wr_word(&c, holder + P::ATTACH_XOFF, 0);
             }
             if (m == &a) {
@@ -241,13 +246,14 @@ int check_leaf_answers(machine::Machine &a, machine::Machine &b)
                 answer = keep_attached(&c);
             }
         }
-        if (answer != !a.cpu.z || answer != attached) {
-            std::fprintf(stderr, "keep_attached attached %d: answer %d, translated Z %d\n",
-                         attached, answer, a.cpu.z);
+        const bool expected = attached && x != 0;
+        if (answer != !a.cpu.z || answer != expected) {
+            std::fprintf(stderr, "keep_attached attached %d x %08x: answer %d, translated Z %d\n",
+                         attached, x, answer, a.cpu.z);
             return 1;
         }
         if (!machine_comparison::same(a, b)) {
-            std::fprintf(stderr, "keep_attached attached %d\n", attached);
+            std::fprintf(stderr, "keep_attached attached %d x %08x\n", attached, x);
             return 1;
         }
         ++cases;

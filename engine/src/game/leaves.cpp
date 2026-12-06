@@ -471,10 +471,11 @@ bool moving_away_from_opponent(gsp_t *c, uint32_t fighter)
     uint32_t *r = c->r;
     r[A1] = observe_fighter_word(c, fighter, FighterWord::move_direction);
     r[A0] = load(c, gsp_add(c, gsp_sll(c, observe_fighter_word(c, fighter, FighterWord::next_facing), 5), A.mv_tbl, 0), 1);
-    c->z = !((r[A1] >> (r[A0] & 31)) & 1);
-    c->c = !c->z;
-    if (c->c) hit(p_ck_ignore);
-    return c->c != 0;
+    const bool away = ((r[A1] >> (r[A0] & 31)) & 1) != 0;
+    c->z = !away;
+    c->c = away;
+    if (away) hit(p_ck_ignore);
+    return away;
 }
 
 // The caller tests the carry: true means "ignore the button".
@@ -570,7 +571,8 @@ uint32_t observed_grapple_offset(gsp_t *c, uint32_t fighter, GrappleOffset axis)
     return offset;
 }
 
-void hold_at(gsp_t *c, uint32_t h, uint32_t b)
+// Returns the answer the callers test: Z clear after the final X add (a held one at zero X is released).
+bool hold_at(gsp_t *c, uint32_t h, uint32_t b)
 {
     uint32_t *r = c->r;
     store_field(c, b + P::OBJ_YVEL, 1, r[A0] = 0);
@@ -589,20 +591,23 @@ void hold_at(gsp_t *c, uint32_t h, uint32_t b)
         hit(p_att_left);
         r[A1] = gsp_sub(c, 0, r[A1], 0);
     }
-    store_field(c, b + P::OBJ_XPOS, 1, r[A0] = gsp_add(c, r[A0], r[A1], 0));
+    const auto x = gsp_add(c, r[A0], r[A1], 0);
+    store_field(c, b + P::OBJ_XPOS, 1, r[A0] = x);
     r[A0] = 1;  // movk
+    return x != 0;
 }
 
 }  // namespace
 
-// a13 = the held one: put him where his holder (ATTACH_PROC) holds him. Z set (from the load) if not attached.
-void follow_holder(gsp_t *c, uint32_t held)
+// a13 = the held one: put him where his holder (ATTACH_PROC) holds him. Returns the answer the flow's branch
+// reads: true while the flags after the routine say attached (Z clear after the final X add).
+bool follow_holder(gsp_t *c, uint32_t held)
 {
     uint32_t *r = c->r;
     if ((r[A2] = observed_grapple_partner(c, held)) == 0 || (r[A0] = observed_grapple_partner(c, r[A2])) == 0)
-        return;
+        return false;
     hit(p_att);
-    hold_at(c, r[A2], held);
+    return hold_at(c, r[A2], held);
 }
 
 // a13 = the holder: put the one attached to him (a10 = ATTACH_PROC) where he holds him; one on the ground (not a
@@ -633,8 +638,7 @@ void update_held_wrestler(gsp_t *c, uint32_t holder)
 // The callers test Z (jrnz still attached): true when the flags after the routine say attached.
 bool keep_attached(gsp_t *c)
 {
-    follow_holder(c, c->r[A13]);
-    return !c->z;
+    return follow_holder(c, c->r[A13]);
 }
 void master_keep_attached(gsp_t *c) { update_held_wrestler(c, c->r[A13]); }
 

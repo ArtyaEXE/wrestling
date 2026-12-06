@@ -42,7 +42,7 @@ bool impact_sound(gsp_t *c)
         if (!play_fighter_move_sound(c, r[A13], S::HDBUTT_L1) || !play_fighter_move_sound(c, r[A13], S::HDBUTT_L2)) return false;
     const auto held = grapple_partner(c, r[A13]);
     set_result_flags(c, r[A0] = held);
-    if (c->z) {
+    if (r[A0] == 0) {
         native::hit(p_none);
         return true;
     }
@@ -74,7 +74,9 @@ bool start_smoke(gsp_t *c)
 {
     auto &r = c->r;
     set_result_flags(c, r[A14] = rd_word(c, a.no_debris));
-    if (!c->z || (set_result_flags(c, r[A14] = rd_word(c, a.reduce_bog)), !c->z)) {
+    const bool effects_off = r[A14] != 0 ||
+        (set_result_flags(c, r[A14] = rd_word(c, a.reduce_bog)), r[A14] != 0);
+    if (effects_off) {
         native::hit(p_effects_off);
         return true;
     }
@@ -91,7 +93,7 @@ bool start_sparks(gsp_t *c)
     r[A1] = rd_word(c, a.reduce_bog);
     r[A14] |= r[A1];
     set_result_flags(c, r[A14]);
-    if (!c->z) native::hit(p_effects_off);
+    if (r[A14] != 0) native::hit(p_effects_off);
     else {
         native::hit(p_sparks);
         r[A10] = r[A13];
@@ -113,7 +115,7 @@ int body_smoke_wake(gsp_t *c)
     auto &r = c->r;
     r[A11] = gsp_add(c, r[A11], 1, 0);
     gsp_sub(c, r[A11], 17, 0);
-    if (!(c->n ^ c->v)) return die(c, a.sucide);
+    if (static_cast<int32_t>(r[A11]) >= 17) return die(c, a.sucide);
     if (!create(c, 0, a.smokepuff)) return 1;
     return sleep_ticks(c, 1, a.body_wake);
 }
@@ -134,8 +136,9 @@ bool effect_z(gsp_t *c)
 bool flipped(gsp_t *c)  // his image flipped (BTST B_FLIPH)
 {
     c->r[A14] = rd_word(c, c->r[A10] + P::OBJ_CONTROL);
-    c->z = !((c->r[A14] >> D::B_FLIPH) & 1);
-    return !c->z;
+    const bool image_flipped = ((c->r[A14] >> D::B_FLIPH) & 1) != 0;
+    c->z = !image_flipped;
+    return image_flipped;
 }
 
 // MPYU of his z by Y_SCALE_MULTIPLIER (in `scale`): a1.
@@ -205,7 +208,7 @@ int spark_frame(gsp_t *c)
     auto &r = c->r;
     r[A10] = r[A11];
     set_result_flags(c, r[A0] = rd_long(c, r[A9]));
-    if (c->z) {
+    if (r[A0] == 0) {
         native::hit(p_spark_end);
         r[A0] = 0;
         for (const auto v : {D::OXVEL, D::OYVEL, D::OZVEL}) wr_long(c, r[A8] + v, 0);
@@ -358,8 +361,9 @@ bool zvel_to_opponent(gsp_t *c)
     const auto opponent = r[A0] = opponent_process(c, r[A13]);
     r[A14] = rd_word(c, opponent + P::OBJ_XPOSINT);
     const auto t = gsp_sub(c, rd_word(c, r[A13] + P::OBJ_XPOSINT), r[A14], 0);
-    c->n = t >> 31;  // ABS: N from the source, Z and V from the result
-    r[A1] = c->n ? 0u - t : t;
+    const auto negative = t >> 31;
+    c->n = negative;  // ABS: N from the source, Z and V from the result
+    r[A1] = negative ? 0u - t : t;
     c->z = r[A1] == 0;
     c->v = t == 0x80000000u;
     r[A14] = 0x10000 / 7;
@@ -379,7 +383,7 @@ bool target_turnbuckle(gsp_t *c)
     r[A0] = a.ropes[0];
     r[A14] = rd_word(c, r[A13] + P::OBJ_XPOSINT);
     gsp_sub(c, r[A14], eq::ring::RING_X_CENTER, 0);
-    if ((c->n ^ c->v) || c->z) {
+    if ((static_cast<int32_t>(r[A14]) <= static_cast<int32_t>(eq::ring::RING_X_CENTER))) {
         native::hit(p_tbukl_left);
         r[A0] = a.ropes[1];
     } else

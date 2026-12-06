@@ -555,6 +555,23 @@ CTest и `tools/build_engine.cmd` — 215/215. Замер флагов: 906 по
 `fastcheck` 41/41; CTest и `tools/build_engine.cmd` — 215/215. Замер флагов: 797 позиций (игра 785, машинный
 слой 0, формат 12) против 810; чтений 178 против 191.
 
+### Боевые обработчики и реакции без чтения флагов
+
+В `sequence_handlers.cpp`, `moves.cpp` и `wrestler_hit.cpp` было 18 чтений флагов (12, 3 и 3), осталось **0**.
+`impact_sound` — удержанный боец значением; `start_smoke` — `no_debris`/`reduce_bog` значением; `start_sparks` —
+OR значением; `body_smoke_wake` — знаковое `A11 >= 17`; `flipped` — бит `B_FLIPH`; `spark_frame` — кадр
+значением; `zvel_to_opponent` — знак `t` локально; `target_turnbuckle` — знаковое `A14 <= RING_X_CENTER`.
+`mode_attached` решает по возврату `follow_holder` (ложь — отпустили); `finish_pin_escape_count` — знаковое
+`count < kBuckoffPresses`; `resolve_wrestler_strike` — знаковое `pending <= -2`. Публикации
+`set_result_flags`/`gsp_sub`/`GSP_NZ` сохранены.
+
+Приёмка: `check_sound_effects` — 72 звуковых продолжения последовательностей (216 записей платы), 18 запусков
+приёмов, 288 анимационных звуков; `check_wrestler_hit` — 3968 разрешений удара; `check_move_fields` — 365
+прямых вызовов и 256 действий блока; `check_rare_animation` — 3456 сценариев движения, 1728 проекций, 432
+прыжка через канаты; `game_check` — 8 сценариев, 77 800 кадров (свидетели PSTATUS 6432 и 6461); `fastcheck`
+41/41; CTest и `tools/build_engine.cmd` — 215/215. Замер флагов: 779 позиций (игра 767, машинный слой 0,
+формат 12) против 797; чтений 160 против 178.
+
 ### Как отвечаем на «сколько осталось»
 
 На `097a89e` осталось 421 из 496 проверяемых позиций вехи 5. В ведомости 166 файлов C++ с зависимостями от машины, включая сгенерированный код обработчиков, 236 семейств программ приёмов, 18 таблиц ROM и финальная приёмка EXE. В 489 программах остались 4 703 процессороподобных шага. Все 28 маршрутов прошли 174 532 кадра с нулевыми счётчиками исполнения CPU. Дополнительно совпали 129 000 кадров пяти игровых прогонов. Команда `python tools/autonomy/audit.py --build build/engine --check-only --remaining` повторяет подсчёт, а `python tools/autonomy/remaining.py build/autonomy-field-rules/inventory.json.gz --json` раскрывает состав сохранённой ведомости.

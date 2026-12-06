@@ -66,7 +66,7 @@ uint32_t word(gsp_t *c, uint32_t at) { return rd_word(c, at); }
 bool zero(gsp_t *c, uint32_t value)
 {
     set_result_flags(c, value);
-    return c->z;
+    return value == 0;
 }
 
 int sleep_ticks(gsp_t *c, uint32_t ticks, uint32_t wake) { return sleep(c, a.prcslp, ticks, wake); }  // SLEEPK
@@ -77,13 +77,13 @@ int sleep_for(gsp_t *c, uint32_t ticks, uint32_t wake)                          
 }
 
 // CALLA EXISTP (a0 the id, a1 the mask): a0 the process, Z: none.
-void find_round_process(gsp_t *c, uint32_t id)
+uint32_t find_round_process(gsp_t *c, uint32_t id)
 {
     c->r[A1] = 0;
     c->z = 1;
     set_result_flags(c, c->r[A1] = ~c->r[A1]);
     const Frame frame(c);
-    find_other_process(c, id, c->r[A1]);
+    return find_other_process(c, id, c->r[A1]);
 }
 
 bool kill_announcer(gsp_t *c)  // KILALL ANNC_PID
@@ -216,8 +216,7 @@ int announce(gsp_t *c)
         native::hit(p_fini);
         return sleep_ticks(c, 10, a.fini_wake);
     }
-    find_round_process(c, G::ANNC_PID);
-    if (!c->z || !zero(c, r[A14] = word(c, a.winner_done))) {
+    if (find_round_process(c, G::ANNC_PID) != 0 || !zero(c, r[A14] = word(c, a.winner_done))) {
         native::hit(p_announced);
         return die(c, a.sucide);
     }
@@ -293,8 +292,9 @@ int round_ends(gsp_t *c)
         r[A0] = word(c, a.p1rounds);
         r[A3] = word(c, a.p2rounds) | r[A0];
         if (!gsp_sub(c, r[A3], 2, 0)) {
-            { const Frame frame(c); eight_on_one(c); }
-            if (!c->c) {
+            bool world_final;
+            { const Frame frame(c); world_final = eight_on_one(c); }
+            if (!world_final) {
                 native::hit(p_two_round);
                 if (!credit_wrestler(c, r[A10], G::TWO_RND_AWD, AwardScope::match)) return 1;
             }
@@ -335,8 +335,8 @@ int plates(gsp_t *c)
 int wait_press(gsp_t *c)  // #wl0
 {
     auto &r = c->r;
-    poll_held_controls(c);
-    if (!c->z || !--r[A9]) return plates(c);
+    const auto held = poll_held_controls(c);
+    if (held != 0 || !--r[A9]) return plates(c);
     return sleep_ticks(c, 1, a.wl0_wake);
 }
 
@@ -397,7 +397,7 @@ int awards_wait(gsp_t *c)
     auto &r = c->r;
     r[A0] = rd_long(c, a.ok_to_die);
     gsp_sub(c, r[A0], 3, 0);
-    if (c->n ^ c->v) return sleep_ticks(c, 1, a.awards_wake);
+    if (static_cast<int32_t>(r[A0]) < 3) return sleep_ticks(c, 1, a.awards_wake);
     return last_round_wait(c);
 }
 
@@ -412,8 +412,8 @@ int match_end(gsp_t *c);
 int last_round_tick(gsp_t *c)
 {
     auto &r = c->r;
-    poll_held_controls(c);
-    if (c->z && --r[A9]) return sleep_ticks(c, 1, a.wl1_wake);
+    const auto held = poll_held_controls(c);
+    if (held == 0 && --r[A9]) return sleep_ticks(c, 1, a.wl1_wake);
     r[A0] = 4;
     wr_long(c, a.ok_to_die, 4);
     if (!kill_announcer(c)) return 1;
@@ -425,7 +425,7 @@ int last_round_tick(gsp_t *c)
         r[A1] %= r[A0];
         c->v = 0;
         c->z = r[A1] == 0;
-        tip = c->z;
+        tip = r[A1] == 0;
     }
     if (!tip) {
         r[A0] = 100;
@@ -433,7 +433,7 @@ int last_round_tick(gsp_t *c)
         r[A1] %= r[A0];
         c->v = 0;
         c->z = r[A1] == 0;
-        tip = c->z;
+        tip = r[A1] == 0;
     }
     if (tip) {
         native::hit(p_tip);
@@ -480,11 +480,11 @@ int death_ok(gsp_t *c);
 int between_rounds_tick(gsp_t *c)
 {
     auto &r = c->r;
-    poll_held_controls(c);
-    if (c->z && --r[A9]) return sleep_ticks(c, 1, a.wl2_wake);
+    const auto held = poll_held_controls(c);
+    if (held == 0 && --r[A9]) return sleep_ticks(c, 1, a.wl2_wake);
     if (!zero(c, r[A0] = rd_long(c, a.boxes_on))) {
         gsp_sub(c, r[A9], 50, 0);
-        if (!((c->n ^ c->v) || c->z)) {
+        if (static_cast<int32_t>(r[A9]) > 50) {
             native::hit(p_dbox);
             r[A9] = gsp_sub(c, r[A9], 50, 0);
             return sleep_ticks(c, 1, a.dbox_wake);
@@ -510,7 +510,7 @@ int death_ok(gsp_t *c)
     if (!humans) {
         r[A3] = word(c, r[A10] + P::PLYRNUM);
         gsp_sub(c, r[A3], 2, 0);
-        humans = !(c->n ^ c->v);
+        humans = static_cast<int32_t>(r[A3]) >= 2;
     }
     if (humans) {
         r[A1] = rd_long(c, r[A10] + P::WHOIHIT);
@@ -536,8 +536,9 @@ int screen_closed(gsp_t *c)
     if (!reset_next_round(c)) return 1;
     r[A0] = G::TIMER_PID;
     r[A1] = 0xFFFFFFFFu;
-    { const Frame frame(c); find_other_process(c, r[A0], r[A1]); }
-    if (!c->z) {
+    bool timer_found;
+    { const Frame frame(c); timer_found = find_other_process(c, r[A0], r[A1]) != 0; }
+    if (timer_found) {
         native::hit(p_timer);
         if (!refresh_match_clock(c, r[A0], a.timer_palette)) return 1;
     }

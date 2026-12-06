@@ -169,7 +169,7 @@ bool resolve_wrestler_strike(gsp_t *c, StrikeActors actors)
         native::hit(hurt);
         auto delta = static_cast<int32_t>(c->fe[1] ? gsp_sext(pending, c->fs[1]) : gsp_zext(pending, c->fs[1]));
         gsp_sub(c, pending, uint32_t(-2), 0);
-        if ((c->n ^ c->v) || c->z) {
+        if (static_cast<int32_t>(pending) <= -2) {
             r[A14] = rd_word(c, a.any_hits);
             if (!r[A14]) {
                 r[A14] = fighter_word(c, victim, FighterWord::mode);

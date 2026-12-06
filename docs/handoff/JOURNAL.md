@@ -2,6 +2,25 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="handlers-flags-2026-12-07"></a>
+
+## 2026-12-07 — боевые обработчики и реакции без чтения флагов
+
+Ветка `drone-ai-entries`, база `3e7925e`. В `sequence_handlers.cpp`, `moves.cpp` и `wrestler_hit.cpp` было 18
+чтений флагов (12, 3 и 3), осталось **0**. `impact_sound` — удержанный боец значением; `start_smoke` —
+`no_debris`/`reduce_bog` значением; `start_sparks` — OR значением; `body_smoke_wake` — знаковое `A11 >= 17`;
+`flipped` — бит `B_FLIPH`; `spark_frame` — кадр значением; `zvel_to_opponent` — знак `t` локально;
+`target_turnbuckle` — знаковое `A14 <= RING_X_CENTER`. `mode_attached` решает по возврату `follow_holder`
+(ложь — отпустили); `finish_pin_escape_count` — знаковое `count < kBuckoffPresses`; `resolve_wrestler_strike` —
+знаковое `pending <= -2`. Публикации `set_result_flags`/`gsp_sub`/`GSP_NZ` сохранены.
+
+**Проверка.** `check_sound_effects` — 72 звуковых продолжения последовательностей (216 записей платы), 18
+запусков приёмов, 288 анимационных звуков; `check_wrestler_hit` — 3968 разрешений удара;
+`check_move_fields` — 365 прямых вызовов и 256 действий блока; `check_rare_animation` — 3456 сценариев
+движения, 1728 проекций, 432 прыжка через канаты; `game_check` — 8 сценариев, 77 800 кадров (PSTATUS 6432 и
+6461); `fastcheck --game --from 2400` — 41/41; CTest и `tools/build_engine.cmd` — 215/215. Замер флагов:
+**779** позиций (игра 767, машинный слой 0, формат 12) против 797; чтений 160 против 178.
+
 <a id="background-scene-flags-2026-12-07"></a>
 
 ## 2026-12-07 — фон и карта: загрузка модулей и поиск блоков без чтения флагов

@@ -116,8 +116,7 @@ bool anim1a(gsp_t *c, uint32_t script)
 bool mode_attached(gsp_t *c, const W &)
 {
     hit(p_att);
-    follow_holder(c, c->r[A13]);
-    if (!c->z) return true;
+    if (follow_holder(c, c->r[A13])) return true;
     hit(p_att_off);
     set_grapple_partner(c, c->r[A13], c->r[A0] = 0);
     setmode(c, P::MODE_NORMAL);
@@ -493,7 +492,7 @@ bool finish_pin_escape_count(gsp_t *c)
     const auto count = c->r[A0] = gsp_add(c, rd_word(c, counter), c->r[A1], 0);
     wr_word(c, counter, count);
     gsp_sub(c, count, kBuckoffPresses, 0);
-    return (c->n ^ c->v) || escape_pin(c);
+    return static_cast<int32_t>(count) < static_cast<int32_t>(kBuckoffPresses) || escape_pin(c);
 }
 
 bool execute_fighter_move(gsp_t *c, uint32_t character)

@@ -3,6 +3,7 @@
 // calls that wait (WIPEOUT, other screens, wait_on_butn) come back at named returns (xgen guest_call_returns).
 #include "game/button_wait.h"
 #include "game/audio_state.h"
+#include "game/board.h"
 #include "game/high_scores.h"
 #include "game/screen_wipe.h"
 #include "game/text_render.h"
@@ -294,7 +295,7 @@ bool rotate_board_ports(gsp_t *c)
     wr_long(c, a.port_mode, mode);
     c->z = 1;  // CLR A1 before the original trap saved its status.
     c->r[A1] = a.set_addresses;
-    if (mode >= 5 || machine::machine_of(c)->set_io_map(mode)) return true;
+    if (mode >= 5 || set_io_map(*machine::machine_of(c), mode)) return true;
     fault(c, a.remap, "missing I/O map bindings");
     return false;
 }

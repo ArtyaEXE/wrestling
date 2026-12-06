@@ -2,6 +2,7 @@
 // The engine also uses the instruction count and the register-load flags for diagnostics and board inputs.
 #pragma once
 #include "native/interface.h"
+#include "game/ram_access.h"
 #include <cstdint>
 
 namespace wwf::native {
@@ -70,12 +71,12 @@ inline uint32_t mov(gsp_t *c, uint32_t value)
     return value;
 }
 // MOVE *addr,Rd using field size/extension `field` (0 or 1; field 1 is the game's 32-bit .L moves).
-inline uint32_t mov_ld(gsp_t *c, uint32_t addr, int field) { return mov(c, gsp_ld(c, addr, field)); }
+inline uint32_t mov_ld(gsp_t *c, uint32_t addr, int field) { return mov(c, game::load_field(c, addr, field)); }
 
 // Leaf bodies: `LEAF_BLK(addr, n);` gives up (returns false) where the original would stop.
 #define LEAF_BLK(addr, n)     if (!blk((addr), (n))) return false
 // RETS at the end of a leaf body.
-inline void leaf_rets(gsp_t *c) { c->pc = gsp_pop(c); }
+inline void leaf_rets(gsp_t *c) { c->pc = game::pop_word(c); }
 // The hooked entry of a leaf: GSP_NATIVE checked its first block.
 template <LeafFn F>
 int leaf_entry(gsp_t *c)

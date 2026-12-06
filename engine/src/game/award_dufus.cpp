@@ -4,6 +4,7 @@
 #include "game/award_icons.h"
 #include "game/cmos.h"
 #include "game/mproc.h"
+#include "game/processor_state.h"
 #include "game/process_pool.h"
 #include "game/held_controls.h"
 #include "game/lifebar.h"
@@ -495,7 +496,7 @@ void decompress_message(gsp_t *c, uint32_t buffer)
     auto &r = c->r;
     const Saved<A1, A2> keep(c, RegisterSave::field);
     r[A1] = buffer;
-    const auto st = gsp_get_st(c);
+    const auto st = status(c);
     for (;;) {
         r[A2] = read_raw(c, r[A0], 6);
         r[A0] += 6;
@@ -504,7 +505,7 @@ void decompress_message(gsp_t *c, uint32_t buffer)
         write_raw(c, r[A1], 8, r[A2]);
         r[A1] = gsp_add(c, r[A1], 8, 0);
     }
-    gsp_set_st(c, st);
+    set_status(c, st);
     r[A0] = 0;
     c->z = 1;
     write_raw(c, r[A1], 8, 0);

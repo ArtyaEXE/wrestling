@@ -11,6 +11,7 @@
 
 #include <utility>
 #include "game/native_entries.h"
+#include "game/processor_state.h"
 #include "game/ram_access.h"
 
 namespace wwf::native {
@@ -91,7 +92,7 @@ bool display_init_at(gsp_t *c, Blocks &blk, uint32_t at)
     }
     hit(p_di);
     LEAF_BLK(DISPLAY_INIT, 21);
-    game::push_word(c, gsp_get_st(c));                                     // pushst
+    game::push_word(c, game::status(c));                                     // pushst
     c->st_rest &= ~GSP_ST_IE;                                       // dint
     c->r[A0] = mov(c, 0x404);                                       // DIE+X2E
     game::store_field(c, 0xC0000110u, 0, c->r[A0]);                            // INTENB
@@ -142,7 +143,7 @@ lp:
     game::store_field(c, 0x01164380u, 0, c->r[A0]);                            // special_screen
     { game::Frame frame(c); game::clear_display_objects(c); }
     LEAF_BLK(DI_R_CLEAR, 2);
-    gsp_set_st(c, game::pop_word(c));                                      // popst
+    game::set_status(c, game::pop_word(c));                                      // popst
     leaf_rets(c);
     return true;
 }

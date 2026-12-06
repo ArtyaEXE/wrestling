@@ -7,6 +7,7 @@
 #include "game/display.h"
 #include "game/dirq.h"
 #include "game/mproc.h"
+#include "game/processor_state.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include <array>
@@ -62,10 +63,10 @@ bool clear_world(gsp_t *c)
 bool reset_display(gsp_t *c)
 {
     { Frame frame(c); initialize_game_display(c); }
-    const auto status = gsp_get_st(c);
-    c->st_rest &= ~GSP_ST_IE;
+    const auto saved_status = status(c);
+    set_status(c, saved_status & ~GSP_ST_IE);
     reset_game_palettes(c);
-    gsp_set_st(c, status);
+    set_status(c, saved_status);
     return clear_world(c);
 }
 

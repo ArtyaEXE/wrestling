@@ -4,6 +4,7 @@
 #include "game/ram_access.h"
 
 #include "game/io_access.h"
+#include "game/processor_state.h"
 #include "xlat/eq.h"
 
 #include <algorithm>
@@ -191,7 +192,7 @@ ProcessRegion process_region(machine::Machine &m, uint32_t addr, int bits)
 {
     const auto base = m.cpu.process_ram_base;
     if (!base) return {};
-    if (!gsp_may_touch_process_pool(&m.cpu, addr)) return {};
+    if (!touches_process_pool(&m.cpu, addr)) return {};
     const auto last = addr + bits - 1;
     auto index = ProcessPool::index_at(std::max(addr, base) - base);
     if (index == ProcessPool::count) return {};

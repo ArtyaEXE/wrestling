@@ -4,6 +4,7 @@
 
 #include "core.h"
 #include "game/cmos.h"
+#include "game/ram_access.h"
 #include "xlat/eq.h"
 
 namespace wwf {
@@ -81,7 +82,7 @@ uint32_t game::store_master_volume(gsp_t *c, uint32_t level)
 {
     write_cmos_value(c, kAdjustOrg + eq::audit::ADJVOLUME * eq::link::ADJ_SIZE, level, CmosSize::long_word);
     uint32_t sum, crc;
-    adjustment_sums([c](uint32_t addr) { return gsp_rd(c, addr, 8); }, sum, crc);
+    adjustment_sums([c](uint32_t addr) { return game::read_raw(c, addr, 8); }, sum, crc);
     write_cmos_value(c, kCksum, sum, CmosSize::word);
     write_cmos_value(c, kCrc32, crc, CmosSize::long_word);
     return crc;

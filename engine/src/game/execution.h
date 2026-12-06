@@ -25,5 +25,9 @@ bool call_routine(gsp_t *c, uint32_t addr);
 bool run_until(gsp_t *c, uint32_t addr, uint32_t stop);
 bool service_interrupt(gsp_t *c, uint32_t return_pc);
 void trap(gsp_t *c, int n, uint32_t return_pc);
+// One frame slice over the game's direct entries (the machine's gsp_run with no translated code):
+// services pending traps, follows the entry table, charges the modeled instructions, stops at the
+// budget or the first fault. The reference build uses the machine's dispatcher.
+void run_budget(gsp_t *c, int32_t budget);
 
 }  // namespace wwf::game

@@ -8,6 +8,7 @@
 #include "xlat/eq.h"
 #include <algorithm>
 #include "game/native_entries.h"
+#include "game/processor_state.h"
 #include "game/vector_table.h"
 
 namespace wwf::game {
@@ -90,7 +91,7 @@ void consume_dma(gsp_t *c)
 int consume_entry(gsp_t *c)
 {
     consume_dma(c);
-    gsp_set_st(c, pop_word(c));
+    set_status(c, pop_word(c));
     c->pc = pop_word(c);
     return 1;
 }
@@ -203,20 +204,20 @@ bool enqueue_sprite(gsp_t *c, uint32_t trap_return)
     const auto previous = append_display_command(c, {r[A12], r[A11], r[A10], r[A9], r[A8], r[A5]});
     const auto remaining = gsp_add(c, previous, 1, 0);
     if (!c->z && !(c->n ^ c->v)) { native::hit(p_ol_busy); return true; }
-    c->st_rest &= ~GSP_ST_IE;
+    set_status(c, status(c) & ~GSP_ST_IE);
     r[A1] = 1;
     write_raw(c, eq::gsp::INTENB + 1, 1, 1);
     c->fs[0] = 16;
     c->fe[0] = 1;
     r[B0] = rd_word(c, r[B0 + 11]);
-    const auto status = static_cast<int32_t>(r[B0]) < 0 ? r[B0] : remaining;
-    GSP_NZ(c, status);
+    const auto remaining_status = static_cast<int32_t>(r[B0]) < 0 ? r[B0] : remaining;
+    GSP_NZ(c, remaining_status);
     c->v = 0;
     if (!c->n) {
         native::hit(p_ol_start);
         if (!start_dma_interrupt(c, trap_return)) return false;
     }
-    c->st_rest |= GSP_ST_IE;
+    set_status(c, status(c) | GSP_ST_IE);
     return true;
 }
 } // namespace
@@ -288,13 +289,13 @@ bool deliver_dma(gsp_t *c, uint32_t return_pc)
         trap_target(c, 1) != dma_irq) return false;
     const auto *entry = find_native_entry(dma_irq);
     if (!entry || entry->fn != consume_entry) return false;
-    const auto status = gsp_get_st(c);
+    const auto saved_status = status(c);
     c->pc = dma_irq;
-    c->st_rest &= ~(GSP_ST_IE | GSP_ST_PBX);
+    set_status(c, saved_status & ~(GSP_ST_IE | GSP_ST_PBX));
     c->r[SP] -= 64;
     consume_dma(c);
     c->r[SP] = sp;
-    gsp_set_st(c, status);
+    set_status(c, saved_status);
     c->pc = return_pc;
     native::hit(direct_dma_irq);
     return true;
@@ -446,8 +447,8 @@ bool copy_manual_queue(gsp_t *c)
         } while (r[A1] > r[A2]);
     }
     r[B0] = rd_word(c, r[B0 + 11]);
-    const auto status = static_cast<int32_t>(r[B0]) < 0 ? r[B0] : r[B0 + 13];
-    GSP_NZ(c, status);
+    const auto remaining_status = static_cast<int32_t>(r[B0]) < 0 ? r[B0] : r[B0 + 13];
+    GSP_NZ(c, remaining_status);
     c->v = 0;
     if (c->n) return true;
     native::hit(manual_start);
@@ -597,21 +598,21 @@ bool set_game_display_blank(gsp_t *c, bool blank)
 
     // Free play presents one completed image per game tick. The board routine polls
     // VCOUNT to EOSINT with interrupts masked; only its final blanking write is visible.
-    c->st_rest &= ~GSP_ST_IE;
+    set_status(c, status(c) & ~GSP_ST_IE);
     constexpr uint32_t start_of_horizontal_blank = 0xc0000020u; // HSBLNK
     const auto start = c->io[(start_of_horizontal_blank - machine::kGspIoBase) >> 4];
     c->r[A0] = blank ? (c->fe[0] ? gsp_sext(start, 16) : start) : D::HEBLNKINIT;
     c->c = 0;
     set_result_flags(c, c->r[A0]);
     c->io[(eq::gsp::HEBLNK - machine::kGspIoBase) >> 4] = static_cast<uint16_t>(c->r[A0]);
-    c->st_rest |= GSP_ST_IE;
+    set_status(c, status(c) | GSP_ST_IE);
     return true;
 }
 
 void initialize_game_display(gsp_t *c, DisplayPixels pixels)
 {
-    const auto status = gsp_get_st(c);
-    c->st_rest &= ~GSP_ST_IE;
+    const auto saved_status = status(c);
+    set_status(c, saved_status & ~GSP_ST_IE);
     c->io[0x11] = GSP_INT_DI | GSP_INT_X2;
     reset_display_output(c, pixels == DisplayPixels::clear);
     discard_display_queue(c);
@@ -621,7 +622,7 @@ void initialize_game_display(gsp_t *c, DisplayPixels pixels)
     wr_long(c, frame.bottom_right, 0);
     wr_word(c, frame.special, 0);
     clear_display_objects(c);
-    gsp_set_st(c, status);
+    set_status(c, saved_status);
 }
 
 void clear_background_bits(gsp_t *c, uint32_t bits)

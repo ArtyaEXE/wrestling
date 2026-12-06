@@ -232,7 +232,7 @@ bool calculate_skill_impl(gsp_t *c, uint32_t fighter, uint32_t depth)
     skill += (c->r[A0] - 2) << 1;
     if (s32(skill) < 0) skill = 0;
     gsp_sub(c, skill, 29, 0);
-    if (!(c->n ^ c->v) && !c->z) skill = 29;
+    if (static_cast<int32_t>(skill) > 29) skill = 29;
     state.set(DroneWord::skill, skill);
     set_result_flags(c, Dm::AT_NUM * G::NUM_WRES);
     for (uint32_t count = Dm::AT_NUM * G::NUM_WRES, at = A.atkcnt_t; count != 0; count--, at += 16)
@@ -693,7 +693,7 @@ bool run(gsp_t *c, uint32_t fighter, DroneDepth depth)
 ffx:  // a new mode now and then
     if ((r[A0] = rd_word(c, A.pcnt) << 27) != 0) goto nomdchk;
     random_mask(c, 3, depth);
-    if (!c->z) goto nomdchk;
+    if (r[A0] != 0) goto nomdchk;
     if (s32(r[A0] = state.word(DroneWord::behavior) + 3) <= 0) goto newmdm3;
 newmd:
     hit(p_mode);
@@ -824,7 +824,7 @@ noblk:  // a new script
     if (s32(r[A0] = r[A0] - r[A1] + 15) >= 0) goto doact;
     if (s32(r[A3]) < 0) goto pass;
     random_mask(c, s32(t.skill16) > 22 * 16 ? 7 : 0x1F, depth);
-    if (c->z) goto doactpup;
+    if (r[A0] == 0) goto doactpup;
 pass:  // every 16 ticks: attack one in its face, now and then any
     if ((r[A0] = (rd_word(c, A.pcnt) + 1) << 28) != 0) goto x;
     r[A1] = fighter_target(c, me, TargetField::x);
@@ -835,7 +835,7 @@ pass:  // every 16 ticks: attack one in its face, now and then any
     r[A1] = rd_long(c, A.current_ladder);
     if (r[A1] != A.ladder) {
         random_mask(c, 0xF, depth);
-        if (c->z) goto doactpup;
+        if (r[A0] == 0) goto doactpup;
     }
     if (t.opponent_mode == 0) goto x;
 doactpup:  // not at one held
@@ -934,7 +934,7 @@ newsc:
         state.set(DroneWord::charge_buttons, r[A0] = 0);
         r[A3] = t.teammates;
         random_mask(c, 7, depth);
-        if (!c->z) r[A3] = (r[A3] - 1) << 4;
+        if (r[A0] != 0) r[A3] = (r[A3] - 1) << 4;
         random_range(c, read_drone_rule(c, DroneRule::reversal, t.skill16 >> 4), depth);
         r[A3] += r[A0] + 1;
         r[A0] += 1;

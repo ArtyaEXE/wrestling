@@ -22,19 +22,19 @@ bool visible_block(gsp_t *c, uint32_t object)
     auto &r = c->r;
     r[A7] = rd_word(c,object+D::OXPOS);
     gsp_subxy(c,r[A4],r[A7]);
-    if (c->v) return false;
+    if ((((r[A4] & 0xFFFFu) - (r[A7] & 0xFFFFu)) & 0x8000u) != 0) return false;
     r[A0] = rd_word(c,object+D::OYPOS) << 16;
     gsp_subxy(c,r[A4],r[A0]);
-    if (c->c) return false;
+    if ((((r[A4] >> 16) - (r[A0] >> 16)) & 0x8000u) != 0) return false;
     r[A1] = load_field(c,object+D::OIMG,1);
     r[A6] = rd_word(c,r[A1]+B::MAP_W);
     r[A7] += r[A6];
     gsp_subxy(c,r[A7],r[A3]);
-    if (c->v) return false;
+    if ((((r[A7] & 0xFFFFu) - (r[A3] & 0xFFFFu)) & 0x8000u) != 0) return false;
     r[A7] = rd_word(c,r[A1]+B::MAP_H) << 16;
     r[A0] += r[A7];
     gsp_subxy(c,r[A0],r[A3]);
-    return !c->c;
+    return (((r[A0] >> 16) - (r[A3] >> 16)) & 0x8000u) == 0;
 }
 }
 
@@ -49,21 +49,22 @@ bool first_background_block(gsp_t *c)
         const auto mid = low + (high-low)/2;
         const auto x = rd_word(c,xs+mid*B::BLOCK_SIZE);
         gsp_sub(c,x,r[A0],0);
-        if (c->n ^ c->v) low = mid;
+        if (static_cast<int32_t>(x) < static_cast<int32_t>(r[A0])) low = mid;
         else high = mid;
     }
     const auto end = xs+high*B::BLOCK_SIZE;
     auto position = xs+low*B::BLOCK_SIZE;
     do {
-        gsp_sub(c,rd_word(c,position),r[A0],0);
-        if (!(c->n ^ c->v)) {
+        const auto value = rd_word(c,position);
+        gsp_sub(c,value,r[A0],0);
+        if (static_cast<int32_t>(value) >= static_cast<int32_t>(r[A0])) {
             native::hit(found);
             r[A0] = gsp_sub(c,position,B::MAP_X,0);
             return true;
         }
         position += B::BLOCK_SIZE;
         gsp_sub(c,position,end,0);
-    } while ((c->n ^ c->v) || c->z);
+    } while (static_cast<int32_t>(position) <= static_cast<int32_t>(end));
     native::hit(absent);
     r[A0] = 0; c->z = 1;
     return true;
@@ -140,12 +141,12 @@ bool add_background_block(gsp_t *c)
         r[A1] = object+D::OCTRL;
         r[A4] = rd_word(c,object+D::OZPOS);
         gsp_sub(c,r[A4],80,0);
-        if (c->n ^ c->v) {
+        if (static_cast<int32_t>(r[A4]) < 80) {
             native::hit(ordinary);
             Frame call(c); insert_object(c,ObjectList::background);
         } else {
             gsp_sub(c,r[A4],100,0);
-            if (c->n ^ c->v) {
+            if (static_cast<int32_t>(r[A4]) < 100) {
                 native::hit(animated);
                 r[A14] = load_field(c,gsp_add(c,(r[A4]-80)*32,callbacks,0),1);
                 set_result_flags(c,r[A14]);

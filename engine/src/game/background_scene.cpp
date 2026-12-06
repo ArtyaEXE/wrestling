@@ -24,7 +24,7 @@ bool add_module(gsp_t *c)
     for (int reg : {A0,A6,A7}) push_word(c,r[reg]);
     r[A0] = gsp_sub(c,gsp_sext((r[A0]&0xffff0000u)|(r[A3]&0xffffu),c->fs[0]),B::WIDEST_BLOCK,0);
     if (!call_cpp<first_background_block>(c)) return false;
-    if (!c->z) {
+    if (r[A0] != 0) {
         r[A6] = B::BLOCK_SIZE;
         // MOVB reads the visibility bit at bit 7 of its addressed byte. Adjacent blocks advance one bit.
         r[A8] = r[A7] + (r[A0]-r[A1])/B::BLOCK_SIZE - 8;
@@ -35,39 +35,40 @@ bool add_module(gsp_t *c)
             ++r[A8];
             r[A7] += r[A6];
             gsp_sub(c,r[A7],r[A2],0);
-            if (!(c->n ^ c->v)) break;
+            if (static_cast<int32_t>(r[A7]) >= static_cast<int32_t>(r[A2])) break;
             r[A0] = gsp_sext(read_raw(c,r[A8],8),8);
             if (int32_t(r[A0])<0) { native::hit(present); continue; }
             if (!quick_scan) {
                 r[A1] = rd_word(c,r[A7]+B::MAP_X);
-                gsp_subxy(c,r[A1],r[A3]);
-                quick_scan = !c->v;
+                const auto first = gsp_subxy(c,r[A1],r[A3]);
+                quick_scan = !(first & 0x8000u);
                 if (!quick_scan) {
                     native::hit(left);
                     r[A14] = image_header(c);
                     r[A0] = rd_word(c,r[A14]+B::MAP_W);
                     r[A1] += r[A0];
-                    gsp_subxy(c,r[A1],r[A3]);
-                    if (c->v) continue;
+                    const auto leftmost = gsp_subxy(c,r[A1],r[A3]);
+                    if (leftmost & 0x8000u) continue;
                 }
             }
             if (quick_scan) native::hit(quick);
             r[A1] = rd_word(c,r[A7]+B::MAP_Y)<<16;
-            gsp_subxy(c,r[A1],r[A4]);
-            if (!c->c) continue;
+            const auto top = gsp_subxy(c,r[A1],r[A4]);
+            if (!(top & 0x80000000u)) continue;
             if (quick_scan) r[A14] = image_header(c);
             r[A0] = rd_word(c,r[A14]+B::MAP_H)<<16;
             r[A1] += r[A0];
-            gsp_subxy(c,r[A1],r[A3]);
-            if (c->c) continue;
+            const auto bottom = gsp_subxy(c,r[A1],r[A3]);
+            if (bottom & 0x80000000u) continue;
             if (quick_scan) {
                 r[A1] = rd_word(c,r[A7]+B::MAP_X);
-                gsp_subxy(c,r[A1],r[A4]);
-                if (!c->v) { native::hit(end); break; }
+                const auto edge = gsp_subxy(c,r[A1],r[A4]);
+                if (!(edge & 0x8000u)) { native::hit(end); break; }
             }
             native::hit(append);
-            if (!call_cpp<add_background_block>(c)) return false;
-            if (c->c) { native::hit(full); break; }
+            bool no_slot = false;
+            if (!call_cpp<add_background_block_full>(c, {}, 1, &no_slot)) return false;
+            if (no_slot) { native::hit(full); break; }
         }
     }
     for (int reg : {A7,A6,A0}) r[reg] = pop_word(c);
@@ -91,10 +92,10 @@ bool scan_modules(gsp_t *c)
         r[A2] = rd_word(c,r[A8]);
         r[A8] += c->fs[0];
         r[A6] += r[A2];
-        gsp_subxy(c,r[A11],r[A3]);
-        if (c->v || c->c) { native::hit(outside); continue; }
-        gsp_subxy(c,r[A4],r[A9]);
-        if (c->v || c->c) { native::hit(outside); continue; }
+        const auto view = gsp_subxy(c,r[A11],r[A3]);
+        if ((view & 0x8000u) || (view & 0x80000000u)) { native::hit(outside); continue; }
+        const auto window = gsp_subxy(c,r[A4],r[A9]);
+        if ((window & 0x8000u) || (window & 0x80000000u)) { native::hit(outside); continue; }
         native::hit(in_view);
         r[A1] = load_field(c,r[A8],1);
         r[A2] = r[A1]+r[A2]*B::BLOCK_SIZE;

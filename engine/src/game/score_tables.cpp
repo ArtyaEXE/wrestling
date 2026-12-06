@@ -25,9 +25,11 @@ void publish_score_validation(gsp_t *c, uint32_t descriptor, const ScoreValidati
     c->c = !result.valid;
 }
 
-void validate_score_table(gsp_t *c, uint32_t descriptor, uint32_t bad_audit)
+bool validate_score_table(gsp_t *c, uint32_t descriptor, uint32_t bad_audit)
 {
-    publish_score_validation(c, descriptor, repair_score_table(c, descriptor, bad_audit));
+    const auto result = repair_score_table(c, descriptor, bad_audit);
+    publish_score_validation(c, descriptor, result);
+    return result.valid;
 }
 namespace {
 namespace D = eq::display;
@@ -66,9 +68,9 @@ bool read_descriptor(gsp_t *c)
     return true;
 }
 
-bool validate_rows(gsp_t *c)
+bool validate_rows(gsp_t *c, bool &valid)
 {
-    validate_score_table(c, c->r[A8], a.bad_audit);
+    valid = validate_score_table(c, c->r[A8], a.bad_audit);
     return true;
 }
 
@@ -292,7 +294,7 @@ bool initials_string(gsp_t *c)
     r[A2] = a.current[0];
     r[A3] = pdata(c, kStick, true);
     set_result_flags(c, r[A3]);
-    if (!c->z) r[A2] = a.current[1];
+    if (r[A3] != 0) r[A2] = a.current[1];
     if (!call_cpp<setup_message>(c)) return false;
     r[A0] = gsp_add(c, pdata(c, kStick, true), eq::game::CLSNEUT | eq::game::TYPTEXT | 0xA5, 0);
     wr_word(c, a.objid, r[A0]);
@@ -334,11 +336,11 @@ bool letter_grid(gsp_t *c)
         wr_word(c, r[A8] + D::OPAL, r[A11]);
         centre_in_box(c);
         r[A10] = gsp_sub(c, r[A10], 1, 0);
-        if (c->z) return true;
+        if (r[A10] == 0) return true;
         r[A7] = 5;
         r[A6] = r[A10] % 5;
         set_result_flags(c, r[A6]);
-        if (c->z) {
+        if (r[A6] == 0) {
             native::hit(grid_row);
             r[A0] = r[B0 + 2];
             r[A1] = gsp_add(c, r[A1], kBlock << 16, 0);
@@ -355,22 +357,25 @@ bool table_level(gsp_t *c)
     auto &r = c->r;
     native::hit(High ? level_high : level_low);
     push_sp<A1, A2, A3>(c);
-    if (!call_cpp<read_descriptor>(c) || !call_cpp<validate_rows>(c)) return false;
+    bool valid = false;
+    if (!call_cpp<read_descriptor>(c) || !call_cpp<validate_rows, bool&>(c, {}, 1, valid)) return false;
     bool found = false;
-    if (c->c) native::hit(level_bad);
+    if (!valid) native::hit(level_bad);
     else {
         r[A2] = r[A0];
         r[A0] = 1;
         for (;;) {
             if (!call_cpp<score_value<false>>(c)) return false;
             gsp_sub(c, r[A2], r[A1], 0);
-            if (High ? !(c->n ^ c->v) : c->c) {
+            const bool ranks = High ? static_cast<int32_t>(r[A2]) >= static_cast<int32_t>(r[A1])
+                                    : r[A2] < r[A1];
+            if (ranks) {
                 found = true;
                 break;
             }
             r[A0] = gsp_add(c, r[A0], 1, 0);
             gsp_sub(c, r[A0], r[A10], 0);
-            if (!(c->c || c->z)) break;
+            if (r[A0] > r[A10]) break;
         }
     }
     if (!found) {
@@ -395,10 +400,10 @@ bool check_score(gsp_t *c)
     else if (r[A10] == a.high_level) ok = call_cpp<table_level<true>>(c);
     else ok = call(c, r[A10]);
     if (!ok) return false;
-    if (!c->z) {
+    if (r[A0] != 0) {
         r[A1] = rd_word(c, r[A8] + kVisible);
         gsp_sub(c, r[A0], r[A1], 0);
-        if (!c->c) {
+        if (!(r[A0] < r[A1])) {
             native::hit(score_last);
             r[A0] = 0;
         }
@@ -419,8 +424,9 @@ bool count_icons(gsp_t *c)
     r[A3] = 0;
     r[A4] = 8;
     do {
+        const bool icon = (r[A1] & 1) != 0;
         r[A1] = gsp_srl(c, r[A1], 1);
-        if (c->c) r[A3] = gsp_add(c, r[A3], 1, 0);
+        if (icon) r[A3] = gsp_add(c, r[A3], 1, 0);
         r[A1] = gsp_srl(c, r[A1], 3);
     } while (--r[A4]);
     r[A1] = restore_register(c);
@@ -447,7 +453,7 @@ bool store_entry(gsp_t *c)
     do {
         r[A0] = gsp_sext(read_raw(c, r[A1], 8), 8);
         set_result_flags(c, r[A0]);
-        if (c->z) {
+        if (r[A0] == 0) {
             native::hit(blank_initial);
             r[A0] = kSpace;
         }
@@ -468,7 +474,7 @@ bool copy_down(gsp_t *c)
     for (;;) {
         r[A2] = gsp_sub(c, r[A3], 1, 0);
         gsp_sub(c, r[A2], r[A0], 0);
-        if (c->c) break;
+        if (r[A2] < r[A0]) break;
         native::hit(copied);
         if (!call_cpp<copy_score_row>(c)) return false;
         r[A3] = gsp_sub(c, r[A3], 1, 0);
@@ -478,7 +484,7 @@ bool copy_down(gsp_t *c)
 
 // COMPARE_INITS: carry clear if entry a0's initials are those at a1 (blanks as spaces, also written back); then
 // the entry's score ORed into a4.
-bool compare_inits(gsp_t *c)
+bool compare_inits(gsp_t *c, bool &matched)
 {
     auto &r = c->r;
     save_register(c, r[A0]);
@@ -490,16 +496,17 @@ bool compare_inits(gsp_t *c)
         read_cmos(c, CmosSize::byte, true);
         r[A5] = r[A0];
         set_result_flags(c, r[A5]);
-        if (c->z) r[A5] = kSpace;
+        if (r[A5] == 0) r[A5] = kSpace;
         r[A11] = gsp_sext(read_raw(c, r[A6], 8), 8);
         set_result_flags(c, r[A11]);
-        if (c->z) {
+        if (r[A11] == 0) {
             r[A11] = kSpace;
             write_raw(c, r[A6], 8, r[A11]);
         }
         gsp_sub(c, r[A11], r[A5], 0);
-        if (!c->z) {
+        if (r[A11] != r[A5]) {
             r[A0] = restore_register(c);
+            matched = false;
             c->c = 1;
             return true;
         }
@@ -510,6 +517,7 @@ bool compare_inits(gsp_t *c)
     if (!call_cpp<score_value<false>>(c)) return false;
     r[A4] |= r[A1];
     set_result_flags(c, r[A4]);
+    matched = true;
     c->c = 0;
     return true;
 }
@@ -520,22 +528,24 @@ bool compare_initials(gsp_t *c)
     auto &r = c->r;
     native::hit(compare);
     r[A0] = 1;
-    if (!call_cpp<validate_rows>(c)) return false;
-    if (c->c) {
+    bool valid = false;
+    if (!call_cpp<validate_rows, bool&>(c, {}, 1, valid)) return false;
+    if (!valid) {
         native::hit(compare_bad);
         r[A0] = 0xFFFFFFFFu;
         set_result_flags(c, r[A0]);
         return true;
     }
     for (;;) {
+        bool matched = false;
         {
             const Frame f(c);
-            if (!compare_inits(c)) return false;
+            if (!compare_inits(c, matched)) return false;
         }
-        if (!c->c) break;
+        if (matched) break;
         r[A0] = gsp_add(c, r[A0], 1, 0);
         gsp_sub(c, r[A0], r[A10], 0);
-        if (c->z) {
+        if (r[A0] == r[A10]) {
             r[A0] = 0;
             break;
         }
@@ -559,7 +569,7 @@ bool add_entry(gsp_t *c)
         const Frame f(c);
         if (!check_score(c)) return false;
     }
-    const bool missed = c->z;
+    const bool missed = r[A0] == 0;
     c->c = 1;
     if (missed) {
         native::hit(Tag ? tag_miss : add_miss);
@@ -587,8 +597,8 @@ bool special_add_entry(gsp_t *c)
         const Frame f(c);
         if (!compare_initials(c)) return false;
     }
-    if (c->z) {
-        if (c->n) {
+    if (r[A0] == 0) {
+        if ((r[A0] >> 31) != 0) {
             // DIDNT_MAKE_IT with a1 still pushed, as the original.
             pull_sp<A0, A1, A2, A3, A4, A7, A9, A10>(c);
             return true;
@@ -629,12 +639,12 @@ bool sort_beaten(gsp_t *c)
             if (!count_icons(c)) return false;
         }
         gsp_sub(c, r[A5], r[A3], 0);
-        if (!(c->n ^ c->v)) break;
+        if (static_cast<int32_t>(r[A5]) >= static_cast<int32_t>(r[A3])) break;
         r[A0] = gsp_add(c, r[A0], 1, 0);
         if (!--r[A10]) return true;
     }
     gsp_sub(c, r[A6], r[A0], 0);
-    if (c->z) return true;
+    if (r[A6] == r[A0]) return true;
     native::hit(sort_move);
     r[A10] = r[A6];
     r[A3] = r[A10];
@@ -666,17 +676,17 @@ void verify_letter(gsp_t *c)
     r[A0] &= 0xFF;
     for (uint32_t ok : {uint32_t('.'), uint32_t('!'), uint32_t('%'), uint32_t('?'), kSpace}) {
         gsp_sub(c, r[A0], ok, 0);
-        if (c->z) {
+        if (r[A0] == ok) {
             native::hit(letter_ok);
             c->c = 0;
             return;
         }
     }
     gsp_sub(c, r[A0], 'A', 0);
-    bool bad = c->c;
+    bool bad = r[A0] < uint32_t('A');
     if (!bad) {
         gsp_sub(c, r[A0], 'Z', 0);
-        bad = !c->c && !c->z;
+        bad = r[A0] > uint32_t('Z');
     }
     native::hit(bad ? letter_bad : letter_ok);
     c->c = bad;
@@ -756,7 +766,7 @@ int entry_time(gsp_t *c)
         const Frame f(c);
         if (!check_score(c)) return 1;
     }
-    if (c->z) {
+    if (r[A0] == 0) {
         r[A0] = 17;
         r[A8] = pdata(c, kTable, false);
         if (r[A8] != a.tag) {
@@ -875,7 +885,7 @@ bool register_score_tables(const SymbolLookup &sym, std::string &error)
         {"FIND_LOW_TABLE_LEVEL", entry<table_level<false>>},
         {"TEST_NUM_ICON", entry<count_icons>},
         {"COMPARE_INITIALS", entry<compare_initials>},
-        {"COMPARE_INITS", entry<compare_inits>},
+        {"COMPARE_INITS", [](gsp_t *c) { bool matched; return compare_inits(c, matched) && !c->stop ? returns(c) : 1; }},
         {"SORT_BEATEN_TABLE", entry<sort_beaten>},
         {"SPECIAL_ADD_ENTRY", entry<special_add_entry>},
         {"TAG_ENTRY", entry<add_entry<true>>},

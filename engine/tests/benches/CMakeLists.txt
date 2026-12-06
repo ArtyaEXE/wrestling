@@ -245,7 +245,7 @@ add_custom_target(check_palette_standalone
   COMMAND $<TARGET_FILE:bench_palette_reference> COMMAND $<TARGET_FILE:bench_palette_native>
   DEPENDS bench_palette_reference bench_palette_native ladder_fixture VERBATIM)
 add_dependencies(check_palette check_palette_standalone)
-module_bench(high_scores pages validation)
+module_bench(high_scores pages validation tables)
 add_dependencies(check_high_scores ladder_fixture)
 module_bench(images change chance ranges)
 target_sources(bench_images PRIVATE $<TARGET_OBJECTS:bench_errorlog>)

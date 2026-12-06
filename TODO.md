@@ -323,6 +323,21 @@ master: `calc_line_x` в диапазоне публикует загрузку 
 `tools/build_engine.cmd` — 215/215. Замер флагов: 1 084 позиции (игра 1 072, машинный слой 0, формат 12)
 против 1 094 до пакета.
 
+### Таблицы рекордов: валидность, места и инициалы без чтения флагов
+
+В `score_tables.cpp` было 31 чтение флагов, осталось **0**. `table_level` решает знаковым `a2 >= a1` (High) и
+беззнаковым `a2 < a1` (Low), цикл продолжается по `place > last`; `validate_score_table` возвращает
+`result.valid` (публикация `A8`–`A10`, `A2` и переноса сохранена), `validate_rows` отдаёт её через `bool&`;
+`check_score` — `place != 0` и беззнаковое сравнение с последним видимым местом; `count_icons` берёт бит до
+`gsp_srl`; `store_entry`, `copy_down`, `compare_inits`, `compare_initials`, `add_entry`, `special_add_entry`,
+`sort_beaten`, `verify_letter`, `initials_string`, `letter_grid` сравнивают значения. `compare_inits` отдаёт
+ответ `matched`, вход `COMPARE_INITS` сохраняет прежний статус. Новый стенд `high_scores/tables` — 527 случаев
+из `ladder.state` (все коды буквы, обе процедуры уровня на пяти таблицах, `CHECK_SCORE` с обоими слотами,
+`COMPARE_INITIALS`, `TEST_NUM_ICON`, `ADD_ENTRY`/`TAG_ENTRY` с записью в CMOS) с полной сверкой RAM, CMOS,
+регистров и флагов. Приёмка: `check_high_scores` — 45+527; `game_check` — 8 сценариев, 77 800 кадров
+(PSTATUS 6461); `fastcheck` 41/41; CTest и `tools/build_engine.cmd` — 215/215. Замер флагов: 1 053 позиции
+(игра 1 041, машинный слой 0, формат 12) против 1 084.
+
 ### Как отвечаем на «сколько осталось»
 
 На `097a89e` осталось 421 из 496 проверяемых позиций вехи 5. В ведомости 166 файлов C++ с зависимостями от машины, включая сгенерированный код обработчиков, 236 семейств программ приёмов, 18 таблиц ROM и финальная приёмка EXE. В 489 программах остались 4 703 процессороподобных шага. Все 28 маршрутов прошли 174 532 кадра с нулевыми счётчиками исполнения CPU. Дополнительно совпали 129 000 кадров пяти игровых прогонов. Команда `python tools/autonomy/audit.py --build build/engine --check-only --remaining` повторяет подсчёт, а `python tools/autonomy/remaining.py build/autonomy-field-rules/inventory.json.gz --json` раскрывает состав сохранённой ведомости.

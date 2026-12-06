@@ -46,7 +46,7 @@ bool slide_stack_contains(uint32_t stack, unsigned words)
 
 int invalid_slide(gsp_t *c)
 {
-    fault(c, c->pc, "invalid end-of-round slide continuation");
+    fault(c, program_counter(c), "invalid end-of-round slide continuation");
     return 1;
 }
 

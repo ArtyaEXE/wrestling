@@ -181,7 +181,7 @@ int return_from_page(gsp_t *c)
     c->r[A7] = story.print_after;
     if (translated_modules()) {
         set_program_counter(c, restore_process_word(c));
-        if (c->pc != legacy_nested_screen_return(NestedScreenExit::story_pages) || !find_native(story.story)) return 1;
+        if (program_counter(c) != legacy_nested_screen_return(NestedScreenExit::story_pages) || !find_native(story.story)) return 1;
     } else {
         if (!end_nested_screen(c, {NestedScreenExit::story_pages})) return invalid_presentation(c);
         native::hit(story_pages_returned);

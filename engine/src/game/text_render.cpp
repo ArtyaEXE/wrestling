@@ -392,7 +392,7 @@ bool print_message(gsp_t *c)
     native::hit(message_printed);
     for (int reg = A4; reg <= A11; ++reg) {
         set_stack_pointer(c, stack_pointer(c) - 32);
-        wr_long(c, r[SP], r[reg]);
+        wr_long(c, stack_pointer(c), r[reg]);
     }
     read_message_header(c);
     r[A0] = load_field1(c, r[A2]);
@@ -403,7 +403,7 @@ bool print_message(gsp_t *c)
         if (!call_cpp<print_centered_text>(c)) return false;
     } else if (!call(c, r[A0])) return false;
     for (int reg = A11; reg >= A4; --reg) {
-        r[reg] = rd_long(c, r[SP]);
+        r[reg] = rd_long(c, stack_pointer(c));
         set_stack_pointer(c, stack_pointer(c) + 32);
     }
     return true;

@@ -144,7 +144,7 @@ bool send_sound_word(gsp_t *c, uint32_t command)
 
 bool call_sound_word(gsp_t *c, uint32_t command)
 {
-    const auto sp = c->r[SP];
+    const auto sp = stack_pointer(c);
     push_word(c, kGspBack);
     const bool ok = send_sound_word(c, command);
     if (ok) set_stack_pointer(c, sp);

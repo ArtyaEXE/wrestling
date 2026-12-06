@@ -302,7 +302,7 @@ bool finish_task_yield(gsp_t *c)
     const auto request = frame.yielded;
     frame.yielded.reset();
     if (request) restore_legacy_walk_operands(c, request->walk);
-    const auto yield = request ? lifecycle_entry(request->kind) : c->pc;
+    const auto yield = request ? lifecycle_entry(request->kind) : program_counter(c);
     if (yield != queue.sleep && yield != queue.loop_sleep && yield != queue.die) return false;
     const auto handler = yield == queue.die ? end_process : (yield == queue.sleep ? sleep_after_call : save_sleep);
     auto *entry = can_resume_task(c) ? find_native_entry(yield) : nullptr;
@@ -338,7 +338,7 @@ bool resume_task(gsp_t *c, uint32_t wake)
     }
     const auto owner = c->r[A13];
     do {
-        const auto address = c->pc;
+        const auto address = program_counter(c);
         auto *entry = find_native_entry(address);
         if (!entry) {
             native::hit(deferred_wake);
@@ -363,7 +363,7 @@ bool resume_task(gsp_t *c, uint32_t wake)
         ++entry->calls;
         if (finish_task_yield(c)) return true;
         // JSRP, RETP and tail transfers in the same task can run before the next wake.
-        if (c->r[A13] != owner || c->pc == address) return false;
+        if (c->r[A13] != owner || program_counter(c) == address) return false;
     } while (can_resume_task(c));
     return false;
 }
@@ -410,12 +410,12 @@ int begin_main_loop(gsp_t *c)
 {
     native::hit(main_tick);
     auto &frame = machine::machine_of(c)->process_frame;
-    const auto sp = c->r[SP];
+    const auto sp = stack_pointer(c);
     if (frame.phase != ProcessFrame::disabled && sp >= machine::kRamBase + 32 &&
         sp <= machine::kRamEnd && !(sp & 31)) {
         frame.phase = ProcessFrame::dispatching;
         set_stack_pointer(c, stack_pointer(c) - 32);
-        frame.return_slot = c->r[SP];
+        frame.return_slot = stack_pointer(c);
     } else {
         if (frame.owns_queue()) frame.phase = ProcessFrame::external;
         push_word(c, main_loop.after_dispatch);
@@ -434,7 +434,7 @@ int finish_main_tick(gsp_t *c)
     random = gsp_rl(c, random, random & 31);
     r[A14] = native::in_word(c, native::kInHcount, eq::gsp::HCOUNT);
     random = gsp_rl(c, random, r[A14] & 31);
-    r[A1] = gsp_add(c, random, r[SP], 0);
+    r[A1] = gsp_add(c, random, stack_pointer(c), 0);
     wr_long(c, main_loop.random, r[A1]);
     if (!call_cpp<drain_switch_events>(c) || !call_cpp<advance_sound_tick>(c)) return 1;
     r[A0] = gsp_add(c, rd_long(c, main_loop.count), 1, 0);
@@ -521,7 +521,7 @@ bool dispatch_next(gsp_t *c)
     GSP_NZ(c, slot);
     c->v = 0;
     auto &frame = machine::machine_of(c)->process_frame;
-    if (frame.owns_queue() && c->r[SP] == frame.return_slot) {
+    if (frame.owns_queue() && stack_pointer(c) == frame.return_slot) {
         frame.phase = ProcessFrame::external;
         set_stack_pointer(c, stack_pointer(c) + 32);
         native::hit(frame_end);
@@ -529,7 +529,7 @@ bool dispatch_next(gsp_t *c)
         return false;
     }
     returns(c);
-    if (c->pc == main_loop.after_dispatch) {
+    if (program_counter(c) == main_loop.after_dispatch) {
         finish_main_tick(c);
         return false;
     }
@@ -546,7 +546,7 @@ int resume_process_tick(gsp_t *c)
     c->v = 0;
     if (!c->r[A0]) {
         native::hit(display_wait);
-        if (frame.phase == ProcessFrame::dispatching && c->r[SP] == frame.return_slot)
+        if (frame.phase == ProcessFrame::dispatching && stack_pointer(c) == frame.return_slot)
             frame.phase = ProcessFrame::waiting;
         set_program_counter(c, queue.wait);
     c->budget = 0;
@@ -560,7 +560,7 @@ int resume_process_tick(gsp_t *c)
 bool owns_process_frame(gsp_t *c)
 {
     const auto &frame = machine::machine_of(c)->process_frame;
-    return frame.owns_queue() && c->r[SP] == frame.return_slot;
+    return frame.owns_queue() && stack_pointer(c) == frame.return_slot;
 }
 
 bool publish_task_yield(gsp_t *c, TaskExit kind, uint32_t legacy_target, uint32_t wake)
@@ -572,7 +572,7 @@ bool publish_task_yield(gsp_t *c, TaskExit kind, uint32_t legacy_target, uint32_
 
 void start_frame_queue(gsp_t *c)
 {
-    c->hist[c->hist_pos++ & 63] = c->pc;
+    c->hist[c->hist_pos++ & 63] = program_counter(c);
     begin_main_loop(c);
 }
 
@@ -580,7 +580,7 @@ void continue_after_task_yield(gsp_t *c)
 {
     if (finish_task_yield(c) ||
         (machine::machine_of(c)->process_frame.phase == ProcessFrame::dispatching && can_resume_task(c) &&
-         resume_task(c, c->pc)))
+         resume_task(c, program_counter(c))))
         dispatch_next(c);
 }
 
@@ -1031,7 +1031,7 @@ void finish_presentation(gsp_t *c, ProcessSlot &slot, unsigned words)
 
 int invalid_presentation(gsp_t *c)
 {
-    fault(c, c->pc, "invalid presentation task continuation");
+    fault(c, program_counter(c), "invalid presentation task continuation");
     return 1;
 }
 

@@ -537,7 +537,7 @@ bool register_sequence_handlers(const SymbolLookup &sym, std::string &error)
         {"DNKSEQ3::body_smoke", body_smoke},
         {"DNKSEQ3::__blk1041.lp.wake", body_smoke_wake},
         {"DNKSEQ3::smokepuff", smokepuff},
-        {"DNKSEQ3::__blk1046.no_flip.wake", [](gsp_t *c) { c->pc = a.frqdeldie; return 1; }},
+        {"DNKSEQ3::__blk1046.no_flip.wake", [](gsp_t *c) { set_program_counter(c, a.frqdeldie); return 1; }},
         {"hand_sparks", hand_sparks},
         {"DNKSEQ3::__blk1085.lp.wake", hand_sparks_wake},
         {"one_spark", one_spark},

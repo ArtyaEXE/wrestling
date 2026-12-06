@@ -444,7 +444,7 @@ int finish_close(gsp_t *c)
 {
     if (!translated_modules()) return finish_door_task(c, false);
     return_to_process(c, door.shaker);
-    if (c->pc == legacy_panel_return(PanelExit::scroll_doors_closed)) return finish_ladder_scroll(c);
+    if (program_counter(c) == legacy_panel_return(PanelExit::scroll_doors_closed)) return finish_ladder_scroll(c);
     return resume_game_flow(c);
 }
 

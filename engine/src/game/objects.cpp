@@ -154,7 +154,7 @@ bool delete_object_from_list(gsp_t *c, uint32_t slot, ObjectList list, unsigned 
             native::hit(missing);
             if (!depth) return report_error(c, pool.error, 1);
             // CALLERR reads the return address for diagnostics when the object is absent.
-            const auto sp = c->r[SP];
+            const auto sp = stack_pointer(c);
             set_stack_pointer(c, stack_pointer(c) - (depth - 1) * 32);
             push_word(c, caller);
             const bool ok = report_error(c, pool.error, 1);
@@ -365,7 +365,7 @@ std::optional<uint32_t> recover_foreground_sprite(gsp_t *c, uint32_t owner, cons
     r[A5] = start.id;
     r[A6] = start.x_velocity;
     r[A7] = start.y_velocity;
-    const auto stack = r[SP];
+    const auto stack = stack_pointer(c);
     set_stack_pointer(c, stack_pointer(c) - (depth - 1) * 32);
     push_word(c, caller);
     if (!(palette ? begin_palette_object(c) : begin_object(c))) return std::nullopt;

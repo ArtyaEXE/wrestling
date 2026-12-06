@@ -198,7 +198,7 @@ int finish_flash(gsp_t *c)
     set_program_counter(c, rd_long(c, c->r[A12]));
     c->r[A12] += 32;
     c->r[A7] = after_flash_return;
-    return c->pc == after_pick ? remove_prompt_plates(c) : 1;
+    return program_counter(c) == after_pick ? remove_prompt_plates(c) : 1;
 }
 uint32_t cursor_dim, cursor_next;
 native::Probe cursorMoved("set_pcurs_pos: changed row"), cursorSkipped("flash_pcurs: nothing picked"),

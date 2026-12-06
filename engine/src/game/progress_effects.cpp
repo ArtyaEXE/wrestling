@@ -35,7 +35,7 @@ void push_sp(gsp_t *c)
 {
     for (int reg : {Regs...}) {
         set_stack_pointer(c, stack_pointer(c) - 32);
-        wr_long(c, c->r[SP], c->r[reg]);
+        wr_long(c, stack_pointer(c), c->r[reg]);
     }
 }
 template <int... Regs>
@@ -43,7 +43,7 @@ void pull_sp(gsp_t *c)
 {
     constexpr int regs[] = {Regs...};
     for (int i = static_cast<int>(sizeof...(Regs)) - 1; i >= 0; --i) {
-        c->r[regs[i]] = rd_long(c, c->r[SP]);
+        c->r[regs[i]] = rd_long(c, stack_pointer(c));
         set_stack_pointer(c, stack_pointer(c) + 32);
     }
 }

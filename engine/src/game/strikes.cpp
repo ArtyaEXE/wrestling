@@ -292,7 +292,7 @@ bool report_missing_chain_mode(gsp_t *c, uint32_t end)
 {
     hit(p_lockup);
     // The fallback executes the original TRAP and the chain's tail RETS.
-    return try_complete_lockup(c, A.lockup, c->pc) || unsupported_move_transfer(c, end, MoveTransfer::tail);
+    return try_complete_lockup(c, A.lockup, program_counter(c)) || unsupported_move_transfer(c, end, MoveTransfer::tail);
 }
 
 void set_move_mode(gsp_t *c, uint32_t mode)
@@ -370,7 +370,7 @@ bool with_saved_move_owner(gsp_t *c, Effect effect)
     auto &r = c->r;
     const auto owner = r[A13];
     const auto width = c->fs[1];
-    const auto slot = r[SP] - width;
+    const auto slot = stack_pointer(c) - width;
     if (width == 32) set_stack_pointer(c, slot);
     else save_register(c, owner);
     const bool ok = effect();
@@ -396,7 +396,7 @@ bool announce_move_reversal(gsp_t *c)
 {
     auto &r = c->r;
     const auto fighter = r[A13];
-    const auto previous = r[A8], sp = r[SP];
+    const auto previous = r[A8], sp = stack_pointer(c);
     const auto width = c->fs[1];
     const bool guest = reversal_voice_uses_guest(c, fighter) || width != 32;
     // The invalid-wrestler path can run original code and use the saved word.
@@ -504,7 +504,7 @@ namespace {
 
 int entry(gsp_t *c)
 {
-    run_move(c, c->pc);
+    run_move(c, program_counter(c));
     return c->stop ? 1 : returns(c);
 }
 

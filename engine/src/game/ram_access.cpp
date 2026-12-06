@@ -274,7 +274,7 @@ uint32_t read_memory(machine::Machine &m, uint32_t addr, int bits)
 void write_memory(machine::Machine &m, uint32_t addr, int bits, uint32_t value)
 {
     if (addr == 0x010E7450u && std::getenv("WWF_ZVEL_TRACE"))
-        std::fprintf(stderr, "zvel slow %08X pc %08X\n", value, m.cpu.pc);
+        std::fprintf(stderr, "zvel slow %08X pc %08X\n", value, program_counter(&m.cpu));
     gsp_t &c = m.cpu;
     if (addr >= machine::kRamBase && addr < machine::kRamEnd) {
         if ((c.process_ram_base || c.object_ram_base) && addr < machine::kRamBase + GSP_LIST_HEADS_BITS) {

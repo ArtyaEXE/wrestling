@@ -337,7 +337,7 @@ bool play_table_sound(gsp_t *c)
 bool call_table_sound(gsp_t *c, uint32_t sound, LeapHeight *leap_height)
 {
     // Keep the original CALLA depth for the random table and a possible diagnostic trap.
-    const auto sp = c->r[SP];
+    const auto sp = stack_pointer(c);
     push_word(c, kGspBack);
     const bool ok = play_table_effect(c, sound, leap_height);
     if (ok) set_stack_pointer(c, sp);

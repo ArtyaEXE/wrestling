@@ -130,7 +130,7 @@ int close_entry(gsp_t *c, bool replace)
     }
     set_program_counter(c, restore(c)); // HSTD's RETP returns on the process stack.
     r[A7] = a.random;   // instruction following EXGPC
-    resume_score_entry(c, c->pc);
+    resume_score_entry(c, program_counter(c));
     return 1;
 }
 

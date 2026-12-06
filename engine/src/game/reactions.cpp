@@ -96,7 +96,7 @@ bool victim_is_right(gsp_t *c, StrikeActors actors)
     r[A0] = attacker_x;
     r[A1] = victim_x;
     gsp_sub(c, victim_x, attacker_x, 0);
-    return !(c->n ^ c->v) && !c->z;
+    return victim_x > attacker_x;  // both are 16-bit positions, so the signed "greater" is the plain one
 }
 
 void away_x(gsp_t *c, StrikeActors actors, uint32_t speed)
@@ -143,7 +143,7 @@ bool blocked(gsp_t *c, uint32_t victim)
     const auto mode = fighter_word(c, victim, FighterWord::mode);
     c->r[A1] = mode;
     gsp_sub(c, mode, P::MODE_BLOCK, 0);
-    if (!c->z) return false;
+    if (mode != P::MODE_BLOCK) return false;
     native::hit(p_blocked);
     return true;
 }
@@ -282,7 +282,7 @@ bool push_tail(gsp_t *c, StrikeActors actors, StrikeEffects &effects)
     if (!play_fighter_move_sound(c, actors.victim, S::PUSH_L1) || !play_fighter_move_sound(c, actors.victim, S::PUSH_L2)) return false;
     const auto health = read_player_health(c, fighter_word(c, actors.victim, FighterWord::roster_slot));
     r[A0] = gsp_sub(c, health, 1, 0);
-    if (c->z) {
+    if (health == 1) {
         native::hit(p_last_point);
         effects.damage = 0;
         r[A0] = 0;
@@ -342,7 +342,7 @@ bool high_up(gsp_t *c, uint32_t victim)
     const auto height = gsp_sub(c, y, ground, 0);
     r[A14] = height;
     gsp_sub(c, height, 20, 0);
-    return !(c->n ^ c->v);
+    return static_cast<int32_t>(height) >= 20;
 }
 
 // ---- REACT3 ----
@@ -604,7 +604,7 @@ bool hit_cline(gsp_t *c, StrikeActors actors)
     constexpr uint32_t speed = 0x00030000u;
     const auto direction = rd_long(c, attacker + P::OBJ_XVEL);
     set_result_flags(c, r[A0] = direction);
-    const auto velocity = !c->n && !c->z ? speed : gsp_sub(c, 0, speed, 0);
+    const auto velocity = static_cast<int32_t>(direction) > 0 ? speed : gsp_sub(c, 0, speed, 0);
     wr_long(c, victim + P::OBJ_XVEL, r[A2] = velocity);
     return collis_off(c, attacker);
 }

@@ -189,11 +189,20 @@ int check_resolution()
         if (offset + bytes > candidate.rom.size()) return 2;
         std::fill_n(candidate.rom.begin() + offset, bytes, 0);
     }
+    // The dispatch runs on a copy of the CPU, but the invalid-state fault lands on the Machine's own record:
+    // check that record, not the copy's stop.
     for (uint32_t invalid : {P::AMODE_NAPALM + 1, UINT32_MAX}) {
         auto cpu = candidate.cpu;
+        candidate.cpu.stop = 0;
         StrikeEffects effects{7, 11};
-        if (react_dispatch(&cpu, invalid, {}, effects) || !cpu.stop || cpu.sync_calls != candidate.cpu.sync_calls ||
-            effects.damage != 7 || effects.movement != 11) return 1;
+        if (react_dispatch(&cpu, invalid, {}, effects) || !candidate.cpu.stop || cpu.sync_calls != candidate.cpu.sync_calls ||
+            effects.damage != 7 || effects.movement != 11) {
+            std::fprintf(stderr, "attack mode %u dispatched to the original (machine stop %d, calls %d/%d, damage %u, "
+                         "movement %u)\n", invalid, candidate.cpu.stop, int(cpu.sync_calls),
+                         int(candidate.cpu.sync_calls), effects.damage, effects.movement);
+            return 1;
+        }
+        candidate.cpu.stop = 0;
     }
     // Test the linked C++ resolver with every corresponding ROM slot erased on the candidate only.
     const auto rom_offset = (table - machine::kRomBase) / 8;
@@ -218,10 +227,11 @@ int check_resolution()
                  fire_punch_alias, stomp_alias, second_stomp_alias, grab_hold_alias, grab_fling_alias,
                  run_dizzy, run_meter, run_blocked, run_airborne, gutpush_blocked, holding_a_peer, dropping_a_peer,
                  stale_hold, holding_the_attacker, wakes_knockout, withdraw_victim_meter, ground_elbow, ground_stomp,
-                 uppercut, uppercut_teammate, uppercut_dead_mate, uppercut_blocked,
+                 uppercut, uppercut_teammate, uppercut_dead_mate, uppercut_blocked, uppercut_equal_x,
                  combo_uprcut_first, combo_uprcut_repeat, combo_uprcut_blocked, kick_body, kick_blocked, super_kick_blocked,
                  flykick_below_limit, flykick_at_limit, flykick_blocked, lex_flykick, spin_low, spin_high, jump_high,
-                 clothesline, boot_airborne, boot_standing, bigknee, bigstomp_high, bigstomp_combo, bigelbow_low,
+                 clothesline, boot_airborne, boot_standing, bigknee, bigstomp_high, bigstomp_combo, bigstomp_at_20,
+                 bigstomp_below_20, bigelbow_low,
                  bigelbow_high, shawn_kick, shawn_knockdown, hammer, flyelbow, guarded_flyelbow,
                  forced_hold, forced_hold_blocked, grounded_hold, unready_hold, timed_head_grab, protected_head_grab,
                  toss_safe, toss_down_away, toss_down_toward, toss_away_only, toss_down_only,
@@ -300,6 +310,11 @@ int check_resolution()
                 wr_word(&c, victim + P::FACING_DIR, side ? eq::game::MOVE_UP : eq::game::MOVE_DOWN);
                 wr_word(&c, victim + P::GROUND_Y, 3);
             }
+            if (t == uppercut_equal_x) {
+                // The attacker and the victim share the X: the away decision takes its "not right" branch.
+                wr_word(&c, attacker + P::OBJ_XPOSINT, 30);
+                wr_word(&c, victim + P::OBJ_XPOSINT, 30);
+            }
             switch (t) {
             case run_miss: separation = 6; [[fallthrough]];
             case run_hit: case no_life_run: attack = P::AMODE_RUN; break;
@@ -358,7 +373,7 @@ int check_resolution()
                 wr_word(&c, peer + P::PLYR_SIDE, 1 - side);
                 wr_word(&c, peer + P::PLYRMODE, t == uppercut_teammate ? P::MODE_NORMAL : P::MODE_DEAD);
                 [[fallthrough]];
-            case uppercut: case uppercut_blocked:
+            case uppercut: case uppercut_blocked: case uppercut_equal_x:
                 attack = P::AMODE_UPRCUT;
                 if (t == uppercut_blocked) mode = P::MODE_BLOCK;
                 break;
@@ -401,6 +416,12 @@ int check_resolution()
                 mode = P::MODE_INAIR;
                 wr_word(&c, attacker + P::COMBO_COUNT, t == bigstomp_combo ? 2 : 0);
                 wr_word(&c, victim + P::OBJ_YPOSINT, 25);
+                break;
+            case bigstomp_at_20: case bigstomp_below_20:
+                // The bounce threshold: exactly 20 above the floor is high, 19 is not.
+                attack = P::AMODE_BSTOMP;
+                mode = P::MODE_INAIR;
+                wr_word(&c, victim + P::OBJ_YPOSINT, t == bigstomp_at_20 ? 20 : 19);
                 break;
             case bigelbow_low: case bigelbow_high:
                 attack = P::AMODE_BLBOWDROP;

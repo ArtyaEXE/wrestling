@@ -83,21 +83,17 @@ bool run_frame(machine::Machine &m, FrameCycle &cycle)
     if (cycle.dirq_entry && display_interrupt_ready(c)) {
         auto irq = interrupt_state(c);
         c->budget = budget;
-        bool delivered = false;
         if (frame.phase != ProcessFrame::disabled && can_deliver_display_tick(irq, c, cycle.dirq_entry)) {
             cycle.dirq_taken++;
             irq_returned = deliver_display_tick(c, cycle.dirq_entry, irq);
-            delivered = true;
         } else {
             trap(c, 10, irq.pc);
+            // A trap that does not reach DIRQ (no DIRQ entry in this build) stays in the live continuation.
             if (trap_target(c, 10) == cycle.dirq_entry) {
                 cycle.dirq_taken++;
                 irq_returned = handle_frame_interrupt(c, irq);
-                delivered = true;
             }
         }
-        // A trap that did not reach DIRQ (no DIRQ entry in this build) stays in the live continuation.
-        if (delivered) apply_interrupt_state(c, irq);
         c->executed += static_cast<uint64_t>(budget - c->budget);
         budget = c->budget;
     }

@@ -1,6 +1,7 @@
 #include "../machine_compare.h"
 #include "game/dirq.h"
 #include "game/display.h"
+#include "game/execution.h"
 #include "machine/machine.h"
 #include "xlat/eq.h"
 #include <algorithm>
@@ -46,7 +47,7 @@ int check_frame()
     c.st_rest &= ~GSP_ST_IE;
     if (display_interrupt_ready(&c)) return 1;
     enum Video { drawing, unfinished_tick, queued, no_flip, page0, page1, no_erase, nested_dma, consecutive_dma, restart, wrap_tick };
-    unsigned count = 0;
+    unsigned count = 0, dispatcher_restarts = 0;
     for (auto video : {drawing, unfinished_tick, queued, no_flip, page0, page1, no_erase, nested_dma, consecutive_dma, restart, wrap_tick})
         for (auto clock : {~0u, 0u, 1u, 26u})
             for (auto ticks : {0u, 7u})
@@ -119,7 +120,8 @@ int check_frame()
                         const auto stop = video == restart && ticks == 7 ? sym("init_prog") : kGspBack;
                         if (backend == 2) {
                             c.pc = kGspBack;
-                            const bool returned = deliver_display_tick(&c, sym("DIRQ"));
+                            auto state = interrupt_state(&c);
+                            const bool returned = deliver_display_tick(&c, sym("DIRQ"), state);
                             if (returned != (stop == kGspBack) || c.pc != stop || c.stop) return 2;
                         } else {
                             gsp_trap(&c, 10, kGspBack);
@@ -129,6 +131,15 @@ int check_frame()
                                          video, clock, ticks, cpp, c.fault ? c.fault : "", c.pc);
                             return 2;
                         }
+                        // A normal return leaves the interrupted stack where it found it: the trap's two
+                        // words are popped, not kept. A restart abandons the frame (the original leaves SP
+                        // in the handler's pushed registers); that case is compared with the original below.
+                        if (backend != 0 && stop == kGspBack && c.r[SP] != eq::sys::STCKST) {
+                            std::fprintf(stderr, "DIRQ video=%u ticks=%u backend %d left SP %x (expected %x)\n",
+                                         video, ticks, backend, c.r[SP], eq::sys::STCKST);
+                            return 1;
+                        }
+                        if (backend == 1 && stop != kGspBack) ++dispatcher_restarts;
                         Result r{};
                         std::copy_n(c.r, r.regs.size(), r.regs.begin());
                         std::copy_n(c.io, r.io.size(), r.io.begin());
@@ -156,6 +167,8 @@ int check_frame()
                     }
                     ++count;
                 }
-    std::printf("%u display interrupts match input edges, registers, video pages, palettes, coin timers and return\n", count);
+    if (!dispatcher_restarts) return 1;
+    std::printf("%u display interrupts match input edges, registers, video pages, palettes, coin timers and return"
+                " (%u dispatcher restarts)\n", count, dispatcher_restarts);
     return 0;
 }

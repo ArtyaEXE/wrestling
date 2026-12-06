@@ -342,6 +342,7 @@ bool deliver_display_tick(gsp_t *c, uint32_t entry, InterruptState &state)
         for (auto value : state.regs) wr_long(c, slot -= 32, value);
         state = live;
         if (after != entry) state.pc = after;  // the clock's restart replaced the continuation
+        apply_interrupt_state(c, state);
         return false;
     }
     for (size_t i = 0; i < saved_regs.size(); ++i) c->r[saved_regs[i]] = state.regs[i];
@@ -362,6 +363,7 @@ bool handle_frame_interrupt(gsp_t *c, InterruptState &state)
         const auto live = interrupt_state(c);
         state = live;
         if (after != interrupted_pc) state.pc = after;
+        apply_interrupt_state(c, state);
         return false;
     }
     for (auto i = saved_regs.rbegin(); i != saved_regs.rend(); ++i) c->r[*i] = pop_word(c);
@@ -373,7 +375,11 @@ bool handle_frame_interrupt(gsp_t *c, InterruptState &state)
 
 int frame_interrupt(gsp_t *c)
 {
+    // The trap that entered DIRQ pushed the interrupted return address and status: the record the handler
+    // works on is the state before those two words, so that its pops leave the stack where it started.
     auto state = interrupt_state(c);
+    state.pc = rd_long(c, state.sp + 32);
+    state.sp += 64;
     handle_frame_interrupt(c, state);
     return 1;
 }

@@ -283,8 +283,9 @@ int coffin_close_step(gsp_t *c)
 int coffin_close_wait(gsp_t *c)
 {
     auto &r = c->r;
-    gsp_sub(c, rd_word(c, a.close_door), 2, 0);
-    if (c->n ^ c->v) return nap(c, 3, W_CLOSE_WAIT);
+    const auto door = rd_word(c, a.close_door);
+    gsp_sub(c, door, 2, 0);
+    if (static_cast<int32_t>(door) < 2) return nap(c, 3, W_CLOSE_WAIT);
     native::hit(door_closing);
     if (!call_cpp<remove_process>(c, {{A0, ld(c, r[A13] + kData + 96)}})) return 1;
     r[A8] = ld(c, r[A13] + kData);
@@ -333,7 +334,7 @@ int coffin_sink(gsp_t *c)
     auto &r = c->r;
     r[A14] = rd_word(c, r[A8] + D::OSIZEY);
     gsp_sub(c, r[A14], 1, 0);
-    if (c->z || (c->n ^ c->v)) {
+    if (static_cast<int32_t>(r[A14]) <= 1) {
         native::hit(sunk);
         if (!delete_a8(c)) return 1;
         wr_word(c, a.close_floor, 1);
@@ -360,7 +361,7 @@ int hover_tick(gsp_t *c)
     const auto t = gsp_sub(c, r[A14], r[A11], 0);
     r[A14] = static_cast<int32_t>(t) < 0 ? 0u - t : t;
     gsp_sub(c, r[A14], 2, 0);
-    if (c->z || (c->n ^ c->v)) return nap(c, 7, W_HOVER);
+    if (static_cast<int32_t>(r[A14]) <= 2) return nap(c, 7, W_HOVER);
     if (r[A8] >> 31) {
         native::hit(hover_down);
         r[A8] = 1;
@@ -437,7 +438,7 @@ bool check_roll(gsp_t *c)
     r[A0] = fighter_track(c, r[A13], FighterTrack::main).read(TrackWord::mode) & ~eq::anim::MODE_STATUS;
     r[A1] = rd_word(c, r[A13] + P::OBJ_ZPOSINT);
     gsp_sub(c, r[A1], eq::ring::RING_Z_CENTER + 20, 0);
-    if (c->z || (c->n ^ c->v)) {
+    if (static_cast<int32_t>(r[A1]) <= static_cast<int32_t>(eq::ring::RING_Z_CENTER + 20)) {
         native::hit(rolled);
         r[A1] = rd_word(c, r[A13] + P::STICK_VAL_CUR) | eq::game::MOVE_DOWN;
         wr_word(c, r[A13] + P::STICK_VAL_CUR, r[A1]);
@@ -472,7 +473,7 @@ void set_speeds(gsp_t *c)
     st(c, r[A13] + P::OBJ_XVEL, r[A1]);
     r[A2] = rd_word(c, r[A13] + P::OBJ_ZPOSINT);
     gsp_sub(c, r[A2], kWrestlerZ, 0);
-    if (c->n ^ c->v) {
+    if (static_cast<int32_t>(r[A2]) < static_cast<int32_t>(kWrestlerZ)) {
         native::hit(speeds_front);
         r[A2] = kWrestlerZ;
         wr_word(c, r[A13] + P::OBJ_ZPOSINT, r[A2]);

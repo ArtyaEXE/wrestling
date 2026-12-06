@@ -2,6 +2,22 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="coffin-flags-2026-12-07"></a>
+
+## 2026-12-07 — гроб Гробовщика: подъём, закрытие и финиш без чтения флагов
+
+Ветка `drone-ai-entries`, база `1c6b226`. В `coffin_rise.cpp` и `coffin_finish.cpp` было 22 чтения флагов
+(13 и 9), осталось **0**. `coffin_close_wait` — закрытие двери знаковым `close_door < 2`; `coffin_sink` —
+`OSIZEY <= 1`; `hover_tick` — качание `<= 2`; `check_roll` — `ZPOSINT <= RING_Z_CENTER + 20`; `set_speeds` —
+знаковое `ZPOSINT < kWrestlerZ`. В `begin_camera` — знаковое `world_x >> 16 >= 1222`; `begin_finish` — пины
+`< 2`, `RING_TIME < 0`, флаг `DID_PIN` значением, расстояние до центра ринга — знаковое
+`> RING_X_CENTER + 100`. `gsp_sub` и `set_result_flags` сохранены для публикации.
+
+**Проверка.** `check_coffin_finish` — 25 последовательностей и 593 границы; `taker_coffin` — 30 000 кадров
+финишера Гробовщика (в `fastcheck` и в native-тесте); `game_check` — 8 сценариев, 77 800 кадров (PSTATUS
+6432 и 6461); `fastcheck --game --from 2400` — 41/41; CTest и `tools/build_engine.cmd` — 215/215. Замер
+флагов: **833** позиции (игра 821, машинный слой 0, формат 12) против 855; чтений 214 против 236.
+
 <a id="attract-flags-2026-12-07"></a>
 
 ## 2026-12-07 — экраны привлечения: подсказки, секретный код и таблица рекордов без чтения флагов

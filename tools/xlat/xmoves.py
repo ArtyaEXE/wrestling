@@ -611,6 +611,45 @@ FIELD_RULE_OPS = set('RETS JUMP JCC LD ST LDABS STABS MOVI MOVK MOVR CLR ADDI SU
                      'ORI ANDNI XORI ANDI SLL SRA NEG ABS CMPI BTSTK CLRC SETC'.split())
 
 
+def direct_condition(flags, cc):
+    """The jump condition as a C++ test of the game's own values when the flags came from a known
+    instruction (the TMS34010 conditions: xisa.CONDS). None: the flags came from outside the block."""
+    if not flags:
+        return None
+    kind = flags[0]
+    if kind == 'cmp':
+        lhs, rhs = flags[1], flags[2]
+        tests = {0: 'true', 10: f'{lhs} == {rhs}', 11: f'{lhs} != {rhs}',
+                 2: f'{lhs} <= {rhs}', 3: f'{lhs} > {rhs}', 8: f'{lhs} < {rhs}', 9: f'{lhs} >= {rhs}',
+                 4: f'static_cast<int32_t>({lhs}) < static_cast<int32_t>({rhs})', 5: f'static_cast<int32_t>({lhs}) >= static_cast<int32_t>({rhs})',
+                 6: f'static_cast<int32_t>({lhs}) <= static_cast<int32_t>({rhs})', 7: f'static_cast<int32_t>({lhs}) > static_cast<int32_t>({rhs})'}
+        return tests.get(cc)
+    if kind == 'btst':
+        value, bit = flags[1], flags[2]
+        tests = {10: f'(({value} >> ({bit})) & 1) == 0', 11: f'(({value} >> ({bit})) & 1) != 0'}
+        return tests.get(cc)
+    if kind == 'value':  # set_result_flags: N/Z from the value, V cleared, carry unchanged
+        value = flags[1]
+        tests = {10: f'{value} == 0', 11: f'{value} != 0', 14: f'static_cast<int32_t>({value}) < 0', 15: f'static_cast<int32_t>({value}) >= 0',
+                 1: f'static_cast<int32_t>({value}) > 0', 6: f'static_cast<int32_t>({value}) <= 0', 7: f'static_cast<int32_t>({value}) > 0',
+                 12: 'false', 13: 'true'}
+        return tests.get(cc)
+    if kind == 'arith':  # gsp_add/sub/shift: N/Z from the result; the carry and overflow are not tracked
+        value = flags[1]
+        tests = {10: f'{value} == 0', 11: f'{value} != 0', 14: f'static_cast<int32_t>({value}) < 0', 15: f'static_cast<int32_t>({value}) >= 0',
+                 1: f'static_cast<int32_t>({value}) > 0', 6: f'static_cast<int32_t>({value}) <= 0', 7: f'static_cast<int32_t>({value}) > 0'}
+        return tests.get(cc)
+    if kind == 'z':  # the instruction sets only Z
+        value = flags[1]
+        tests = {10: f'{value} == 0', 11: f'{value} != 0'}
+        return tests.get(cc)
+    if kind == 'carry':  # SETC/CLRC: the carry is known, Z comes from before the block
+        carry = flags[1]
+        tests = {8: 'true' if carry else 'false', 9: 'false' if carry else 'true'}
+        return tests.get(cc)
+    return None
+
+
 def field_rule_programs(programs):
     """Find acyclic rules with no calls, animation, sound or guest stack operations."""
     candidates = {address: row[2] for address, row in programs.items() if row[0] == 'prog' and
@@ -627,6 +666,7 @@ def field_rule_programs(programs):
 def emit_field_block(body, direct_tail):
     """Keep straight-line values local and publish them before leaving the block."""
     live_in, modified, lines = set(), set(), []
+    last_flags = None  # the flags the previous instruction left, when they come from known operands
 
     def reg(index):
         if index not in modified:
@@ -656,7 +696,12 @@ def emit_field_block(body, direct_tail):
         literal = immediate(x)
         if op in ('JCC', 'JUMP', 'RETS'):
             if op == 'JCC':
-                lines += [f'    if (cond(c, {dest})) {{', '        hit(p_jcc);']
+                direct = direct_condition(last_flags, dest)
+                if direct:
+                    lines += [f'    if ({direct}) {{', '        hit(p_jcc);']
+                else:
+                    lines += ['    // the flags come from outside this block (the caller routine)',
+                              f'    if (cond(c, {dest})) {{', '        hit(p_jcc);']
                 commit('        ')
                 lines += exit_lines(op, literal, '        ') + ['    }']
             else:
@@ -668,17 +713,23 @@ def emit_field_block(body, direct_tail):
         if op in ('ST', 'STABS'):
             target = address(src, x) if op == 'ST' else literal
             lines.append(f'    store_field(c, {target}, {field}, {reg(dest)});')
+            last_flags = None  # the generated store does not model the original's N/Z
             continue
         if op in ('CLRC', 'SETC'):
             lines.append(f'    c->c = {int(op == "SETC")};')
+            last_flags = ('carry', op == 'SETC')
             continue
         if op in ('CMPI', 'CMP'):
             rhs = literal if op == 'CMPI' else reg(src)
-            lines.append(f'    gsp_sub(c, {reg(dest)}, {rhs}, 0);')
+            lhs = reg(dest)
+            lines.append(f'    gsp_sub(c, {lhs}, {rhs}, 0);')
+            last_flags = ('cmp', lhs, rhs)
             continue
         if op in ('BTSTK', 'BTSTR'):
             bit = str(x & 31) if op == 'BTSTK' else f'({reg(src)} & 31)'
-            lines.append(f'    c->z = !(({reg(dest)} >> {bit}) & 1);')
+            value = reg(dest)
+            lines.append(f'    c->z = !(({value} >> {bit}) & 1);')
+            last_flags = ('btst', value, bit)
             continue
         value = f'a{dest}'
         if op in ('LD', 'LDABS', 'MOVI', 'MOVR'):
@@ -688,10 +739,13 @@ def emit_field_block(body, direct_tail):
             else:
                 expr = reg(src) if op == 'MOVR' else literal
             lines.extend((f'    {value} = {expr};', f'    set_result_flags(c, {value});'))
+            last_flags = ('value', value)
         elif op == 'MOVK':
             lines.append(f'    {value} = {literal};')
+            last_flags = None
         elif op == 'CLR':
             lines.extend((f'    {value} = 0;', '    c->z = 1;'))
+            last_flags = ('z', value)
         elif op in ('ADDI', 'SUBI', 'SUB', 'INC', 'DEC', 'NEG'):
             reg(dest)
             if op == 'NEG':
@@ -701,6 +755,7 @@ def emit_field_block(body, direct_tail):
                 arithmetic = 'add' if op in ('ADDI', 'INC') else 'sub'
                 expr = f'gsp_{arithmetic}(c, {value}, {operand}, 0)'
             lines.append(f'    {value} = {expr};')
+            last_flags = ('arith', value)
         elif op in ('SLL', 'SRL', 'SRA', 'RL', 'SLA', 'SLLR', 'SRLR', 'SRAR', 'RLR'):
             reg(dest)
             shift = op.lower()
@@ -710,21 +765,25 @@ def emit_field_block(body, direct_tail):
                 bits = f'(0u - {reg(src)})' if op in ('SRLR', 'SRAR') else reg(src)
                 count = f'{bits} & 31'
             lines.append(f'    {value} = gsp_{shift}(c, {value}, {count});')
+            last_flags = ('arith', value)
         elif op in ('AND', 'ANDI', 'ANDNI', 'OR', 'ORI', 'XORI'):
             reg(dest)
             assign = {'AND': '&=', 'ANDI': '&=', 'ANDNI': '&=', 'OR': '|=', 'ORI': '|=', 'XORI': '^='}[op]
             operand = reg(src) if op in ('AND', 'OR') else f'~{literal}' if op == 'ANDNI' else literal
             lines.extend((f'    {value} {assign} {operand};', f'    c->z = {value} == 0;'))
+            last_flags = ('z', value)
         elif op == 'ABS':
             reg(dest)
             lines.extend(('    {', f'        const auto before = {value};',
                           '        c->n = static_cast<uint8_t>(before >> 31);',
                           f'        {value} = c->n ? 0u - before : before;',
                           f'        c->z = {value} == 0;', '        c->v = before == 0x80000000u;', '    }'))
+            last_flags = ('arith', value)
         elif op == 'LMO':
             lines.extend(('    {', f'        const auto before = {reg(src)};',
                           f'        {value} = move_leading_zeros(before);',
                           '        c->z = before == 0;', '    }'))
+            last_flags = ('z', value)
         else:
             raise ValueError(f'unsupported field rule operation {op}')
         modified.add(dest)

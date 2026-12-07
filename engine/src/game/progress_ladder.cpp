@@ -84,7 +84,7 @@ void shuffle(gsp_t *c)
         write_raw(c, r[A3], 8, r[A14]);
         r[A2] += 8;
         r[A10] = gsp_sub(c, r[A10], 1, 0);
-    } while (!c->n);
+    } while (static_cast<int32_t>(r[A10]) >= 0);
     r[A2] = a.temp;
     r[A10] = restore_register(c);
 }
@@ -155,7 +155,7 @@ bool init_ladder_table(gsp_t *c)
                 write_raw(c, r[A6] + at, 8, r[A11]);
                 if (at == 16) break;
                 r[A10] = gsp_sub(c, r[A10], 1, 0);
-                if (c->z) break;
+                if (r[A10] == 0) break;
             }
             r[A6] += 32;
         } while (--r[A8]);
@@ -261,8 +261,9 @@ void scramble_entry(gsp_t *c)
         r[A8] = 0;
         r[A0] = 8;
         do {
+            const auto bits = r[A14];
             r[A14] = gsp_srl(c, r[A14], 1);
-            if (c->c) ++r[A8];
+            if (bits & 1) ++r[A8];
         } while (--r[A0]);
         const auto pick = [&] {
             const Frame f(c);

@@ -128,6 +128,7 @@ bool select_button_action(gsp_t *c, uint32_t table, uint32_t first, bool &answer
 bool continue_waiting_move(gsp_t *c);
 void set_move_mode(gsp_t *c, uint32_t mode);
 bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_height);
+bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_height, bool &accepted);
 bool play_move_cue(gsp_t *c, MoveSound sound, LeapHeight &leap_height);
 bool play_move_cue(gsp_t *c, MoveSound sound, LeapHeight &leap_height, bool &accepted);
 uint32_t move_leading_zeros(uint32_t value);
@@ -344,6 +345,28 @@ bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_he
     if (!animation.restart) hit(p_anim1);
     const auto start = animation.restart ? AnimationStart::restart : AnimationStart::if_changed;
     return start_fighter_animation(c, wrestler, script, start, &leap_height);
+}
+
+bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_height, bool &accepted)
+{
+    const auto wrestler = c->r[A13];
+    auto script = animation.forward;
+    if (animation.reverse) {
+        const auto facing = fighter_word(c, wrestler, FighterWord::facing);
+        c->r[A14] = facing;
+        const bool up = !(facing & (1u << G::MOVE_UP_BIT));
+        c->z = up;
+        if (up) {
+            hit(p_face4);
+            script = animation.reverse;
+        }
+    } else {
+        hit(p_plain);
+        nz(c, script);
+    }
+    if (!animation.restart) hit(p_anim1);
+    const auto start = animation.restart ? AnimationStart::restart : AnimationStart::if_changed;
+    return start_fighter_animation(c, wrestler, script, start, &leap_height, 1, &accepted);
 }
 
 bool play_move_cue(gsp_t *c, MoveSound sound, LeapHeight &leap_height)

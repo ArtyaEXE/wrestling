@@ -1082,6 +1082,7 @@ def emit_move_flow(name, body, call_targets=None):
     handoff = False  # the answer crosses a block boundary: keep it in the function-scope variable
     button_vars = []
     sound_vars = []
+    anim_vars = []
     first = 0
     while first < len(body):
         op = KINDS[body[first][0]]
@@ -1112,6 +1113,15 @@ def emit_move_flow(name, body, call_targets=None):
                 lines.append('    }')
                 carry = var
                 pending_flags = ('result', var, 'carry')
+            elif op == 'ANIM':
+                # The animation's answer is the frame's computed bit (or the command handler's flag).
+                x, y, restart = body[first][4], body[first][5], body[first][3]
+                var = f'anim_answer{len(anim_vars) + 1}'
+                anim_vars.append(var)
+                lines.append(f'    if (!start_move_animation(c, {{0x{x:08X}u, 0x{y:08X}u, '
+                             f'{"true" if restart else "false"}}}, leap_height, {var})) return End::Stopped;')
+                carry = var
+                pending_flags = ('result', var, 'carry')
             else:
                 lines.extend(emit_move_effect(body[first], call_targets, result))
                 if op == 'CALL':
@@ -1138,7 +1148,7 @@ def emit_move_flow(name, body, call_targets=None):
             else:
                 lines += ['    {', *('    ' + line for line in block), '    }']
             first = last
-    for var in reversed(button_vars + sound_vars):
+    for var in reversed(button_vars + sound_vars + anim_vars):
         lines.insert(1, f'    bool {var} = false;')
     if handoff:
         lines.insert(1, '    bool flow_carry = false;')

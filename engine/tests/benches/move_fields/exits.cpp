@@ -418,6 +418,44 @@ int check_rope_flow_answers(machine::Machine &a, machine::Machine &b)
     return 0;
 }
 
+int check_anim_answers(machine::Machine &a, machine::Machine &b)
+{
+    // FF9F4AE0 ends with a first-frame animation start; the answer is the frame's computed carry bit and
+    // must not depend on the carry entering the flow.
+    std::string error;
+    unsigned cases = 0;
+    for (const uint32_t carry_in : {0u, 1u}) {
+        bool answer[2] = {};
+        for (auto *m : {&a, &b}) {
+            if (!prepare(*m, m == &b, error)) return 2;
+            auto &c = m->cpu;
+            wr_word(&c, c.r[A13] + 0x660, 0);
+            wr_long(&c, c.r[A13] + 0xCD0, 0);
+            wr_long(&c, 0x010F22A0, 0x10);
+            c.c = static_cast<uint8_t>(carry_in);
+            if (m == &a) {
+                if (!call(&c, 0xFF9F4AE0u)) return 2;
+                answer[0] = c.c != 0;
+            } else {
+                gsp_push(&c, kGspBack);
+                if (!run_move_answer(&c, 0xFF9F4AE0u, answer[1]) || !returns(&c) || c.pc != kGspBack) return 2;
+            }
+        }
+        if (answer[0] != answer[1]) {
+            std::fprintf(stderr, "flow 09F4AE0 carry-in %u: carry %d, explicit answer %d\n",
+                         carry_in, answer[0], answer[1]);
+            return 1;
+        }
+        if (!machine_comparison::same(a, b)) {
+            std::fprintf(stderr, "flow 09F4AE0 carry-in %u\n", carry_in);
+            return 1;
+        }
+        ++cases;
+    }
+    std::printf("%u animation-start answers matched the translated carry with both incoming values\n", cases);
+    return 0;
+}
+
 int check_final_answers(machine::Machine &a, machine::Machine &b)
 {
     std::string error;
@@ -581,6 +619,7 @@ int main(int argc, char **argv)
     if (const auto code = check_leaf_answers(a, b)) return code;
     if (const auto code = check_flow_answers(a, b)) return code;
     if (const auto code = check_rope_flow_answers(a, b)) return code;
+    if (const auto code = check_anim_answers(a, b)) return code;
     if (const auto code = check_final_answers(a, b)) return code;
     for (int i = 1; i < argc; ++i) {
         char *separator = nullptr;

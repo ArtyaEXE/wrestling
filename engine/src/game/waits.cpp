@@ -39,7 +39,7 @@ bool dirq_wait_at(gsp_t *c, Blocks &blk, uint32_t at)
         LEAF_BLK(DIRQWLP, 3);
         c->r[A1] = mov(c, game::read_frame_word(c, game::FrameWord::elapsed));
         gsp_sub(c, c->r[A1], c->r[A0], 0);
-        if (!c->z) break;
+        if (c->r[A1] != c->r[A0]) break;
         if (game::park_display_wait(c, c->r[A0])) return false;
         hit(p_dw);
         // still waiting: nothing changes before the interrupt, so the block repeats to the budget's end (closed form)

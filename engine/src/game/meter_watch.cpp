@@ -48,7 +48,7 @@ int check_opponent(gsp_t *c)
         r[A0] = load_field(c, watch.clock, 1);
         r[A1] = gsp_add(c, load_field(c, watch.last_change, 1), eq::display::TSEC / 2, 0);
         gsp_sub(c, r[A0], r[A1], 0);
-        if (c->z || (c->n ^ c->v)) {
+        if (static_cast<int32_t>(r[A0]) <= static_cast<int32_t>(r[A1])) {
             native::hit(cooldown);
             return next_check(c, watch.normal_tick);
         }
@@ -84,7 +84,7 @@ int check_rumble(gsp_t *c)
 {
     if (dead(c, c->r[A9])) return toggle_rumble(c);
     c->r[A8] = gsp_sub(c, c->r[A8], 1, 0);
-    return c->z || (c->n ^ c->v) ? toggle_rumble(c) : next_check(c, watch.rumble_tick);
+    return static_cast<int32_t>(c->r[A8]) <= 0 ? toggle_rumble(c) : next_check(c, watch.rumble_tick);
 }
 
 int check_buddies(gsp_t *c)

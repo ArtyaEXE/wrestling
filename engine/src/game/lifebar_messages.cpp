@@ -114,10 +114,10 @@ bool init_life(gsp_t *c)
     auto &r = c->r;
     if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJSPEED}})) return false;
     gsp_sub(c, r[A0], 1, 0);
-    bool bad = c->n ^ c->v;
+    bool bad = static_cast<int32_t>(r[A0]) < 1;
     if (!bad) {
         gsp_sub(c, r[A0], 5, 0);
-        bad = !((c->n ^ c->v) || c->z);
+        bad = static_cast<int32_t>(r[A0]) > 5;
     }
     if (bad) {
         native::hit(p_speed_bad);

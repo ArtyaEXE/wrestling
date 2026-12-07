@@ -699,11 +699,12 @@ def carry_expression(flags):
     return None
 
 
-def emit_field_block(body, direct_tail, entry_flags=None):
-    """Keep straight-line values local and publish them before leaving the block."""
+def emit_field_block(body, direct_tail, entry_flags=None, entry_carry=None):
+    """Keep straight-line values local and publish them before leaving the block. Returns the lines and
+    the carry state at the fallthrough exit (an expression, or None when the generator cannot name it)."""
     live_in, modified, lines = set(), set(), []
     last_flags = entry_flags  # the flags a call before the block left, when it answers in the carry
-    carry = carry_expression(entry_flags)  # the carry the flow's normal exit answers with
+    carry = entry_carry if entry_carry is not None else carry_expression(entry_flags)
     captures = 0  # the answers are captured where the operation computes them (registers are reused later)
 
     def reg(index):
@@ -863,11 +864,11 @@ def emit_field_block(body, direct_tail, entry_flags=None):
             locals_.append(f'    {qualifier}auto a{i} = c->r[A{i}];')
         else:
             locals_.append(f'    uint32_t a{i};')
-    return [*locals_, *lines]
+    return [*locals_, *lines], carry
 
 
 def emit_field_rule(name, body):
-    return '\n'.join([f'bool {name}(gsp_t *c)', '{', *emit_field_block(body, direct_tail=True), '}'])
+    return '\n'.join([f'bool {name}(gsp_t *c)', '{', *emit_field_block(body, direct_tail=True)[0], '}'])
 
 
 MOVE_EFFECTS = {'CALL', 'ANIM', 'SOUND', 'SETMODE', 'CLIMB_COMMENT', 'JUMP_COMMENT', 'BUTTON_ACTION', 'WAIT_ANIMATION',
@@ -1058,6 +1059,14 @@ def emit_move_effect(step, call_targets, result=None):
     raise ValueError(f'unsupported move effect {op}')
 
 
+# Effects whose C++ helper leaves the carry untouched (verified by reading the helpers: they end with
+# set_result_flags/stores, which do not write C). ANIM and RESTART_HIT_ANIMATION do change it, and a CALL
+# answers only when the generator knows its family.
+EFFECT_KEEPS_CARRY = {'PUSH1', 'PUSHM', 'PULL1', 'PULLM', 'SETMODE', 'BUTTON_ACTION', 'CLIMB_COMMENT',
+                      'JUMP_COMMENT', 'WAIT_ANIMATION', 'ROUND_AWARD', 'HOLD_REVERSAL', 'ATTACH_PUPPET',
+                      'CHECK_LINKED_HEALTH', 'SOUND'}
+
+
 def emit_move_flow(name, body, call_targets=None):
     """Lower the remaining programs to C++ statements and explicit effect calls."""
     if not body or body[-1][0] not in (K['RETS'], K['JUMP']):
@@ -1070,6 +1079,8 @@ def emit_move_flow(name, body, call_targets=None):
         lines.append('    LeapHeight leap_height;')
     pending_height = False
     pending_flags = None  # the flags a leaf call left for the block that follows it
+    carry = None  # the carry entering the flow; the caller's value, so nothing to name at codegen
+    handoff = False  # the answer crosses a block boundary: keep it in the function-scope variable
     first = 0
     while first < len(body):
         op = KINDS[body[first][0]]
@@ -1081,19 +1092,31 @@ def emit_move_flow(name, body, call_targets=None):
             result = call_result(body[first], next_step, call_targets)
             lines.extend(emit_move_effect(body[first], call_targets, result))
             pending_height |= op == 'ANIM'
+            if op == 'CALL':
+                carry = result[0] if result and result[1] == 'carry' else None
+            elif op not in EFFECT_KEEPS_CARRY:
+                carry = None
             pending_flags = ('result', *result) if result else None
             first += 1
         else:
             last = first + 1
             while last < len(body) and KINDS[body[last][0]] not in MOVE_EFFECTS:
                 last += 1
-            block = emit_field_block(body[first:last], direct_tail=False, entry_flags=pending_flags)
+            block, carry = emit_field_block(body[first:last], direct_tail=False, entry_flags=pending_flags,
+                                            entry_carry=carry)
             pending_flags = None
+            if last != len(body) and carry is not None:
+                # The next block is emitted in its own scope: hand the answer over by value.
+                block.append(f'    flow_carry = {carry};')
+                carry = 'flow_carry'
+                handoff = True
             if first == 0 and last == len(body):
                 lines.extend(block)
             else:
                 lines += ['    {', *('    ' + line for line in block), '    }']
             first = last
+    if handoff:
+        lines.insert(1, '    bool flow_carry = false;')
     context = '*c' if any(re.search(r'\bc\b', line) for line in lines) else '*'
     return '\n'.join([f'End {name}(gsp_t {context}, uint32_t {tail})', *lines, '}'])
 

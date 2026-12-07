@@ -26,8 +26,9 @@ bool update_name(gsp_t *c, unsigned side, bool &repeat)
     if (side) r[A1] = gsp_add(c,r[A1],L::MD_SIZE,0);
     r[A0] = rd_word(c, hud.players);
     set_result_flags(c,r[A0]);
-    c->z = !(r[A0] & (1u << side));
-    if (!c->z) return true;
+    const bool present = (r[A0] & (1u << side)) != 0;
+    c->z = !present;
+    if (present) return true;
 
     const auto counter = r[A13] + (side ? L::P2CNTR : L::P1CNTR);
     r[A0] = gsp_sub(c,rd_word(c,counter),1,0);
@@ -48,8 +49,9 @@ bool update_name(gsp_t *c, unsigned side, bool &repeat)
         r[A8] = name_sprite;
         r[A0] = hud.start_image;
         set_result_flags(c,r[A0]);
-        if (!call_cpp<can_start_with_credits>(c)) return false;
-        if (c->c) { r[A0] = hud.insert_image; set_result_flags(c,r[A0]); }
+        bool short_of_credits = false;
+        if (!call_cpp<can_start_short>(c, {}, 1, &short_of_credits)) return false;
+        if (short_of_credits) { r[A0] = hud.insert_image; set_result_flags(c,r[A0]); }
         else if (side) {
             // P2 branches to P1's image change and falls through to its own counter again.
             native::hit(repeat_right);

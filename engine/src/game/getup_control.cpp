@@ -41,7 +41,7 @@ bool extend_recovery(gsp_t *c)
     const auto time = r[A13] + P::GETUP_TIME;
     r[A14] = rd_word(c,time);
     gsp_sub(c,r[A14],20,0);
-    if (c->n ^ c->v) native::hit(early);
+    if (static_cast<int32_t>(r[A14]) < 20) native::hit(early);
     else {
         native::hit(extended);
         r[A14] = gsp_add(c,r[A14],r[A0],0);

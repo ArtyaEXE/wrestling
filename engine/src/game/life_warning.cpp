@@ -56,7 +56,7 @@ bool drone_has_teammate(gsp_t *c)
 {
     auto &r = c->r;
     gsp_sub(c, r[A10], 1, 0);
-    if (c->z || (c->n ^ c->v)) return false;
+    if (static_cast<int32_t>(r[A10]) <= 1) return false;
     r[A1] = r[A10];
     { Frame frame(c); get_process_ptr(c); }
     r[A4] = fighter_word(c, r[A0], FighterWord::team);

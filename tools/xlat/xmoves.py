@@ -1024,9 +1024,13 @@ def emit_move_effect(step, call_targets, result=None):
         target = call_targets[x]
         if result:
             variable, _ = result
-            # Answer variants live outside call_cpp when the name has an overload set.
+            # The answer variants: when the original goes through call_cpp, keep its frame (the return
+            # word is visible to the sound-board and diagnostic interfaces).
             emitter = {'call_cpp<play_sound_effect>': 'play_sound_effect_answer',
                        'call_cpp<change_anim1a>': 'change_anim1a_answer'}.get(target, target)
+            if target.startswith('call_cpp<'):
+                return [f'    bool {variable};', '    hit(p_call);',
+                        f'    if (!call_cpp<{emitter}>(c, {{}}, 1, {variable})) return End::Stopped;']
             return [f'    bool {variable};', '    hit(p_call);',
                     f'    if (!{emitter}(c, {variable})) return End::Stopped;']
         return ['    hit(p_call);', f'    if (!{target}(c)) return End::Stopped;']

@@ -46,15 +46,15 @@ int show_line(gsp_t *c)
     const auto row = c->r[A8];
     c->r[A8] += 32;
     c->r[A4] = gsp_add(c, rd_long(c, row), 1, 0);
-    if (c->z) return finish_ending_credits(c, credits.clear);
+    if (c->r[A4] == 0) return finish_ending_credits(c, credits.clear);
     native::hit(credit_line);
     --c->r[A4];
     wr_word(c, credits.id, c->r[A10]);
     // The preceding row's delay marks the first line in a new section.
     c->r[A0] = rd_word(c, row - 32);
-    gsp_sub(c, c->r[A0], 120, 0);
-    c->r[A3] = c->z ? credits.ruby : credits.gold;
-    if (c->z) set_result_flags(c, c->r[A3]);
+    const bool section = gsp_sub(c, c->r[A0], 120, 0) == 0;
+    c->r[A3] = section ? credits.ruby : credits.gold;
+    if (section) set_result_flags(c, c->r[A3]);
     wr_long(c, credits.color, c->r[A3]);
     if (!call_cpp<print_centered_text>(c)) return 1;
     c->r[A9] = 179;

@@ -83,7 +83,7 @@ bool check_legacy_combo_meter(gsp_t *c, uint32_t fighter)
     const auto threshold = c->r[A1] = rd_word(c, life_data_state::life.instant) ? 0u : 16u;
     if (!threshold) native::hit(life_data_state::instant);
     gsp_sub(c, meter, threshold, 0);
-    return !(c->n ^ c->v);
+    return static_cast<int32_t>(meter) >= static_cast<int32_t>(threshold);
 }
 
 // The answer is the signed GE of the meter against the threshold (the callers test it the other way round for
@@ -95,8 +95,9 @@ void publish_ladder_comparison(gsp_t *c, LadderPosition &position)
 {
     position.current = saved_register_value(c, position.current);
     c->r[A14] = position.current;
+    const bool equal = position.current == position.last;
     gsp_sub(c, position.current, position.last, 0);
-    c->c = c->z;
+    c->c = equal;
 }
 }
 

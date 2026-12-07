@@ -1,6 +1,6 @@
 // WWF WrestleMania arcade on our engine.
 //
-//   wwf_engine [--gen DIR] [--img DIR] [--cmos FILE] [--arcade-boot]
+//   wwf_engine [--prog DIR] [--gen DIR] [--img DIR] [--sound DIR] [--cmos FILE] [--arcade-boot]
 //              [--headless FRAMES] [--input FRAME,LEN,ACTIONS]... [--save-state FRAME FILE] [--expect-gamestate N]
 //
 // Window keys: P1 Enter start, W A S D move, G/H/J punch/run/super punch, V/B/N kick/block/super kick.
@@ -98,7 +98,8 @@ bool parse_args(int argc, char **argv, Options &o)
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         const bool has1 = i + 1 < argc, has2 = i + 2 < argc;
-        if (a == "--gen" && has1) o.core.gen_dir = argv[++i];
+        if (a == "--prog" && has1) o.core.prog_dir = argv[++i];
+        else if (a == "--gen" && has1) o.core.gen_dir = argv[++i];
         else if (a == "--img" && has1) o.core.img_dir = argv[++i];
         else if (a == "--cmos" && has1) o.core.cmos_path = argv[++i];
         else if (a == "--arcade-boot") o.core.skip_selftest = o.core.free_play = false;  // the board's power-on

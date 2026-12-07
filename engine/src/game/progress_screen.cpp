@@ -200,8 +200,9 @@ bool update_ladder_images(gsp_t *c)
 {
     if (!call_cpp<layout_wrestler_sprites>(c)) return false;
     c->r[A0] = rd_word(c, eq::gsp::HCOUNT) & 3u;
-    c->z = c->r[A0] == 0;
-    if (!c->z) {
+    const bool zero = c->r[A0] == 0;
+    c->z = zero;
+    if (!zero) {
         hit(skip_flash);
         return true;
     }

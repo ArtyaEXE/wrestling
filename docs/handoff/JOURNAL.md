@@ -2,6 +2,22 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="progress-flags-2026-12-07"></a>
+
+## 2026-12-07 — лестница и прогресс: перемешивание, таблица и экран без чтения флагов
+
+Ветка `drone-ai-entries`, база `4732614`. В `progress_ladder.cpp`, `progress_effects.cpp` и
+`progress_screen.cpp` было 6 чтений флагов, осталось **0**. `shuffle` — знак счётчика после декремента;
+`init_ladder_table` — конец по счётчику; `scramble_entry` — бит 0 до сдвига; `create_fuji` — `A1 != 0`;
+`animate_fuji` — `A8 != 0`; `update_ladder_images` — `HCOUNT & 3` значением. Публикации
+`gsp_sub`/`gsp_srl`/`set_result_flags` сохранены.
+
+**Проверка.** `check_ladder_scroll`/`check_ladder_blocks` — быстрое и управляемое закрытие с иконками и
+тряской; `check_progress_screen` — 104 полные последовательности и 72 пачки чипов; `bench_particles` —
+1009 пробуждений частиц, включая пути Фудзи; `game_check` — 8 сценариев, 77 800 кадров (PSTATUS 6432 и
+6461); `fastcheck --game --from 2400` — 41/41; CTest и `tools/build_engine.cmd` — 215/215. Замер флагов:
+**661** позиция (игра 649, машинный слой 0, формат 12) против 667; чтений 42 против 48.
+
 <a id="match-flags-2026-12-07"></a>
 
 ## 2026-12-07 — матч и раунд: музыка, реплики и итог без чтения флагов

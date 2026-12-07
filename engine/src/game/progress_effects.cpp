@@ -174,7 +174,7 @@ bool create_fuji(gsp_t *c)
     push_sp<KEEP_ALL>(c);
     r[A8] = 0;
     r[A1] = gsp_sub(c, rd_word(c, a.num_opps), 1, 0);
-    if (!c->z) native::hit(no_fuji);
+    if (r[A1] != 0) native::hit(no_fuji);
     else {
         native::hit(fuji);
         r[A0] = gsp_add(c, ld(c, r[A13] + P::OBJ_XPOS), 30u << 16, 0);
@@ -201,7 +201,7 @@ bool animate_fuji(gsp_t *c)
     push_sp<A1, A7, A8, A9>(c);
     r[A8] = ld(c, a.fuji_obj);
     set_result_flags(c, r[A8]);
-    if (!c->z) {
+    if (r[A8] != 0) {
         native::hit(fuji_anim);
         r[A9] = a.fuji_anim;
         if (!create(c, 0, a.animate_process)) return false;

@@ -704,6 +704,7 @@ def emit_field_block(body, direct_tail, entry_flags=None):
     live_in, modified, lines = set(), set(), []
     last_flags = entry_flags  # the flags a call before the block left, when it answers in the carry
     carry = carry_expression(entry_flags)  # the carry the flow's normal exit answers with
+    captures = 0  # the answers are captured where the operation computes them (registers are reused later)
 
     def reg(index):
         if index not in modified:
@@ -765,7 +766,14 @@ def emit_field_block(body, direct_tail, entry_flags=None):
             lhs = reg(dest)
             lines.append(f'    gsp_sub(c, {lhs}, {rhs}, 0);')
             last_flags = ('cmp', lhs, rhs)
-            carry = carry_expression(last_flags)
+            if direct_tail:
+                carry = None
+            else:
+                # Freeze the borrow now: the generator's expression would be recomputed at the exit,
+                # after the registers it names can be overwritten by the tail (FFB13190).
+                captures += 1
+                carry = f'carry_{captures}'
+                lines.append(f'    const bool {carry} = static_cast<uint32_t>({lhs}) < static_cast<uint32_t>({rhs});')
             continue
         if op in ('BTSTK', 'BTSTR'):
             bit = str(x & 31) if op == 'BTSTK' else f'({reg(src)} & 31)'
@@ -792,13 +800,25 @@ def emit_field_block(body, direct_tail, entry_flags=None):
             reg(dest)
             if op == 'NEG':
                 expr = f'gsp_sub(c, 0, {value}, 0)'
+                carry_expr = f'{value} != 0'
             else:
                 operand = reg(src) if op == 'SUB' else '1' if op in ('INC', 'DEC') else literal
                 arithmetic = 'add' if op in ('ADDI', 'INC') else 'sub'
                 expr = f'gsp_{arithmetic}(c, {value}, {operand}, 0)'
+                if arithmetic == 'sub':
+                    carry_expr = f'static_cast<uint32_t>({value}) < static_cast<uint32_t>({operand})'
+                else:
+                    carry_expr = (f'static_cast<uint32_t>({value}) + static_cast<uint32_t>({operand}) < '
+                                  f'static_cast<uint32_t>({value})')
+            if not direct_tail:
+                # The carry is the add/sub result's; freeze it before the register takes the new value.
+                captures += 1
+                carry = f'carry_{captures}'
+                lines.append(f'    const bool {carry} = {carry_expr};')
+            else:
+                carry = None
             lines.append(f'    {value} = {expr};')
             last_flags = ('addsub', value)
-            carry = None  # the generated add/sub models N/Z; the carry-out is not named here
         elif op in ('SLL', 'SRL', 'SRA', 'RL', 'SLA', 'SLLR', 'SRLR', 'SRAR', 'RLR'):
             reg(dest)
             shift = op.lower()

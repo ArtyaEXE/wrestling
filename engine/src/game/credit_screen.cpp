@@ -47,7 +47,7 @@ int restart_attract(gsp_t *c)
 bool format_pricing(gsp_t *c)
 {
     if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJFREPL}})) return false;
-    if (c->z) return call(c, pricing.paid);
+    if (c->r[A0] == 0) return call(c, pricing.paid);
     if (!call_cpp<setup_message>(c, {{A2, pricing.layout}})) return false;
     c->r[A0] = 40;
     wr_word(c, pricing.spacing, 40);
@@ -109,8 +109,7 @@ template<bool Extra>
 int wait_input(gsp_t *c)
 {
     native::hit(tick);
-    poll_held_controls(c);
-    if (!c->z) {
+    if (poll_held_controls(c) != 0) {
         native::hit(pressed);
         if (!call_cpp<play_sound_effect>(c, {{A0, eq::sound_h::bounce_snd}})) return 1;
         if (!Extra && c->r[A10]) return resume_caller(c);

@@ -76,8 +76,7 @@ int check_coin(gsp_t *c)
     native::hit(coinTick);
     const auto timer = read_raw(c, c->r[A10], 8);
     if (timer && timer < 128) return wait_for_coin(c);
-    find_other_process(c, eq::game::SLAM_PID, 0xFFFF);
-    if (!c->z) return die(c, cabinet.suicide);
+    if (find_other_process(c, eq::game::SLAM_PID, 0xFFFF) != 0) return die(c, cabinet.suicide);
     write_audio_word(c, coin.sound_enable, &audio::Commentary::suppressed, 0);
     if (!call(c, coin.sound)) return 1;
     wr_word(c, coin.fraction, 120);
@@ -97,8 +96,7 @@ int coin_edge(gsp_t *c)
     if (!call_cpp<read_adjustment>(c, {{A0, Adjustment}})) return 1;
     c->r[A8] = c->r[A0];
     if (!c->r[A8]) return die(c, cabinet.suicide);
-    find_other_process(c, eq::game::SLAM_PID, 0xFFFF);
-    if (!c->z) return die(c, cabinet.suicide);
+    if (find_other_process(c, eq::game::SLAM_PID, 0xFFFF) != 0) return die(c, cabinet.suicide);
     set_process_id(c, c->r[A13], eq::game::LC_PID);
     if (read_raw(c, c->r[A10], 8)) return die(c, cabinet.suicide);
     write_raw(c, c->r[A10], 8, 5);
@@ -213,8 +211,9 @@ int start_pressed(gsp_t *c)
     const bool continuing = buyin && state == eq::game::INSELECT;
     if (!continuing) {
         if (buyin && !log_invalid_start(c, state, eq::game::INSELECT, start.regular)) return 1;
-        if (!call_cpp<can_start_with_credits>(c)) return 1;
-        if (c->c) return die(c, cabinet.suicide);
+        bool short_of_credits = false;
+        if (!call_cpp<can_start_short>(c, {}, 1, &short_of_credits)) return 1;
+        if (short_of_credits) return die(c, cabinet.suicide);
         state = rd_word(c, cabinet.state);
     }
     switch (state) {
@@ -225,8 +224,9 @@ int start_pressed(gsp_t *c)
     case eq::game::INSELECT:
         if (find_other_process(c, eq::game::HI_INPUT_PID + Player, ~0u)) return die(c, cabinet.suicide);
         if (continuing) {
-            if (!call_cpp<can_continue_with_credits>(c)) return 1;
-            if (c->c) return die(c, cabinet.suicide);
+            bool short_of_credits = false;
+            if (!call_cpp<can_continue_short>(c, {}, 1, &short_of_credits)) return 1;
+            if (short_of_credits) return die(c, cabinet.suicide);
             if (!admit_player(c, start.pay_continue)) return 1;
             increment_game_counter(c, eq::audit::AUD_CONTTAKN, start.bad_audit);
         } else if (!pay_new_start(c)) return 1;

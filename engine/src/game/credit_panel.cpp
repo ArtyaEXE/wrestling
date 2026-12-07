@@ -73,7 +73,7 @@ bool draw_credit_info(gsp_t *c)
     if (!make_plate(c)) return false;
     r[A10] = panel.free_play;
     if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJFREPL}})) return false;
-    if (!c->z) native::hit(free_play);
+    if (r[A0] != 0) native::hit(free_play);
     else {
         native::hit(digits);
         r[A10] = panel.credit;

@@ -830,7 +830,7 @@ N/Z — от восстановленного `A0` (как делает `pop`), 
 обработчик, отложенный код, legacy), `request_rope_comment`, `continue_waiting_move`,
 `request_impact_answer`, `set_wrestler_xflip_answer`, `request_salt_bucket_answer`, `walk_move_answer`,
 `attach_move_puppet_answer` — 13 чтений, плюс 7 чтений обёрток входного флага в сгенерированном коде;
-остальные 14 — сериализация состояния и эталонная ветка запуска. Замер: 649 позиций, 27 чтений.
+остальные 14 — сериализация состояния и эталонная ветка запуска. Замер: 650 позиций, 28 чтений.
 Приёмка: `check_sound_effects`, `check_announcer_voice`, `check_announcer_queue`, `check_sound_tick`,
 `check_animation_routes`, `check_fighter_animation_standalone`, `check_crowd_tracks` (432 команды,
 24 стека, 224 раскладки, 896 снов), `check_crowd_animation` (384 потока, 18 спавнов),

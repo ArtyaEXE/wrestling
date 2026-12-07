@@ -2,6 +2,27 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="incoming-sources-2026-12-07"></a>
+
+## 2026-12-07 — ответы от фактического источника: 14 из 14
+
+Ветка `drone-ai-entries`, база `599e717`. Из семи приёмов с `incoming` только `FFA203E0` действительно
+сохраняет входной флаг; остальные шесть оставляют ответ вызванного помощника. Теперь он и передаётся:
+`get_health_both` отдаёт пару «Z здоровья + перенос сложения адреса» (`FFB1A2E0`), `check_move_link_health_answer`
+берёт перенос `read_player_health_answer` (`FFB62130/180`), `get_foreground_palette_answer` — сложение
+адреса при установке и ноль при отказе (`FFB1A790/850`, игровая и эталонная ветки), `move_comment_answer`
+— перенос очереди речи (`FFB22F30`). `incoming` остался только у `FFA203E0`; семь обёрток заменены одной.
+
+Стенд входного флага перенесён в `move_fields/exits.cpp` (`check_incoming_answers`): семь приёмов × оба
+входных значения — **14 из 14**. Замер: 650 позиций, 28 чтений. Граничные чтения: 14 в помощниках
+(`read_script` 3, `request_move_comment_answer`, `request_rope_comment`, `request_impact_answer`,
+`set_wrestler_xflip_answer`, `request_salt_bucket_answer`, `play_move_sound_answer`, `walk_move_answer`,
+`select_button_action`, `continue_waiting_move`, `attach_move_puppet_answer`), плюс одно чтение обёртки
+`FFA203E0`; остальные 14 — сериализация состояния и эталонная ветка.
+
+Полный CTest — 215/215. Аудит на чистом коммите `34c77bb`: 164 пункта, 24 866 мест, 188 просмотров,
+22 косвенных вызова, 0 процессорных программ и шагов; контроли прошли.
+
 <a id="final-zero-reads-2026-12-07"></a>
 
 ## 2026-12-07 — все 13 выходов закрыты: 0 прямых чтений `c->c` в приёмах

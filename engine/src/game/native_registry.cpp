@@ -59,6 +59,25 @@
 namespace wwf::game {
 namespace L = eq::lifebar_asm;
 
+uint32_t read_player_health_answer(gsp_t *c, uint32_t player, bool &answer)
+{
+    const auto lhs = player * L::PLT_SIZE;
+    const auto address = gsp_add(c, lhs, life_data_state::life.table, 0);
+    answer = address < lhs;  // the address addition sets the carry
+    const auto value = rd_word(c, address + L::PLT_LIFE);
+    c->r[A0] = value;
+    c->r[A1] = c->fe[1] ? gsp_sext(player, c->fs[1]) : gsp_zext(player, c->fs[1]);
+    set_result_flags(c, value);
+    return value;
+}
+
+// The health answer pair: the Z the callers test and the address addition carry.
+bool get_health_both(gsp_t *c, bool &has_health, bool &carry)
+{
+    has_health = read_player_health_answer(c, c->r[A1], carry) != 0;
+    return true;
+}
+
 uint32_t read_player_health(gsp_t *c, uint32_t player)
 {
     const auto address = gsp_add(c, player * L::PLT_SIZE, life_data_state::life.table, 0);

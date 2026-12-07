@@ -985,6 +985,8 @@ def emit_move_call_bindings(before_program, after_program):
 RESULT_LEAVES = {
     'call_cpp<play_sound_effect>': ('sound_effect', 'carry'),
     'walk_move': ('walk_carry', 'carry'),
+    'call_cpp<get_foreground_palette>': ('palette_carry', 'carry'),
+    'call_cpp<move_comment<MoveComment::setup>>': ('comment_carry', 'carry'),
     'call_move_leaf<set_wrestler_xflip>': ('xflip_carry', 'carry'),
     'call_cpp<request_salt_bucket>': ('salt_carry', 'carry'),
     'call_cpp<request_impact<ImpactKind::fire_punch>>': ('impact_carry', 'carry'),
@@ -1029,17 +1031,27 @@ def emit_move_effect(step, call_targets, result=None):
         target = call_targets[x]
         if result:
             variable, _ = result
+            # The health pair: the Z answer the caller's test reads and the address addition's carry.
+            if target == 'call_move_without_frame<get_health>':
+                return [f'    bool {variable};', f'    bool {variable}_carry;',
+                        f'    if (!get_health_both(c, {variable}, {variable}_carry)) return End::Stopped;']
             # The answer variants: when the original goes through call_cpp, keep its frame (the return
             # word is visible to the sound-board and diagnostic interfaces).
             emitter = {'call_cpp<play_sound_effect>': 'play_sound_effect_answer',
                        'call_cpp<change_anim1a>': 'change_anim1a_answer',
                        'walk_move': 'walk_move_answer',
                        'call_move_leaf<set_wrestler_xflip>': 'set_wrestler_xflip_answer',
-                       'call_cpp<request_salt_bucket>': 'request_salt_bucket_answer'}.get(target, target)
+                       'call_cpp<request_salt_bucket>': 'request_salt_bucket_answer',
+                       'call_cpp<get_foreground_palette>': 'get_foreground_palette_answer'}.get(target, target)
             if target.startswith('call_cpp<request_impact<'):
                 kind = target[len('call_cpp<request_impact<'):-2]
                 return [f'    bool {variable};', '    hit(p_call);',
                         f'    if (!call_cpp<request_impact_answer>(c, {{}}, 1, {kind}, std::ref({variable}))) '
+                        'return End::Stopped;']
+            if target.startswith('call_cpp<move_comment<'):
+                kind = target[len('call_cpp<move_comment<'):-2]
+                return [f'    bool {variable};', '    hit(p_call);',
+                        f'    if (!call_cpp<move_comment_answer>(c, {{}}, 1, {kind}, std::ref({variable}))) '
                         'return End::Stopped;']
             if target.startswith('call_cpp<'):
                 return [f'    bool {variable};', '    hit(p_call);',
@@ -1111,6 +1123,7 @@ def emit_move_flow(name, body, call_targets=None):
     comment_vars = []
     wait_vars = []
     attach_vars = []
+    health_vars = []
     incoming_used = []
     first = 0
     while first < len(body):
@@ -1175,6 +1188,12 @@ def emit_move_flow(name, body, call_targets=None):
                 lines.append(f'    if (!continue_waiting_move(c, {var})) return End::Stopped;')
                 carry = var
                 pending_flags = ('result', var, 'carry')
+            elif op == 'CHECK_LINKED_HEALTH':
+                var = f'health_answer{len(health_vars) + 1}'
+                health_vars.append(var)
+                lines.append(f'    const bool {var} = check_move_link_health_answer(c);')
+                carry = var
+                pending_flags = ('result', var, 'carry')
             elif op == 'ATTACH_PUPPET':
                 var = f'attach_answer{len(attach_vars) + 1}'
                 attach_vars.append(var)
@@ -1186,7 +1205,14 @@ def emit_move_flow(name, body, call_targets=None):
                     target = call_targets.get(body[first][4], '')
                     family = ('alternative', 'carry') if target.startswith(LOCAL_CALL) else RESULT_LEAVES.get(target)
                     consumed = result
-                    if family and family[1] == 'carry':
+                    if target == 'call_move_without_frame<get_health>':
+                        # The pair: the Z test the caller reads and the address addition's carry.
+                        var = consumed[0] if consumed else f'has_health_{first}'
+                        answer = (var, 'z')
+                        lines.extend(emit_move_effect(body[first], call_targets, answer))
+                        carry = f'{var}_carry'
+                        pending_flags = ('result', var, 'z')
+                    elif family and family[1] == 'carry':
                         # The call's returned bool is its carry answer: name it even when no JCC follows.
                         var = consumed[0] if consumed else f'{family[0]}_{first}'
                         answer = (var, 'carry')

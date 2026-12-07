@@ -47,6 +47,8 @@ bool register_health_adjustment(const SymbolLookup &sym, std::string &error);
 uint32_t wrestler_bucking(gsp_t *c);
 bool get_health(gsp_t *c);  // true: the health left in a0 is not zero (the Z the callers test)
 uint32_t read_player_health(gsp_t *c, uint32_t player);
+uint32_t read_player_health_answer(gsp_t *c, uint32_t player, bool &answer);
+bool get_health_both(gsp_t *c, bool &has_health, bool &carry);
 uint32_t player_health(gsp_t *c, uint32_t player);
 void prevent_buckoffs(gsp_t *c);
 bool check_perfect_match(gsp_t *c, uint32_t fighter);

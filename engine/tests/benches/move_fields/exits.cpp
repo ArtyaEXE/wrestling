@@ -618,6 +618,63 @@ int check_framed_answers(machine::Machine &a, machine::Machine &b)
     return errors ? 1 : 0;
 }
 
+int check_incoming_answers(machine::Machine &a, machine::Machine &b)
+{
+    // Seven flows whose exit answer is the incoming flag or a called helper's carry: the setup from the
+    // independent probe; both incoming values and the full state are compared.
+    std::string error;
+    unsigned cases = 0, differences = 0;
+    for (const uint32_t address : {0xFFA203E0u, 0xFFB1A2E0u, 0xFFB1A790u, 0xFFB1A850u, 0xFFB22F30u,
+                                   0xFFB62130u, 0xFFB62180u})
+        for (const bool incoming : {false, true}) {
+            bool answer[2] = {};
+            for (auto *m : {&a, &b}) {
+                if (!prepare(*m, m == &b, error)) return 2;
+                auto &c = m->cpu;
+                const auto p = c.r[A13], other = p + M::SPRCSIZ;
+                c.c = static_cast<uint8_t>(incoming);
+                c.r[A0] = other;
+                c.r[A1] = 0x46;
+                c.r[A2] = other;
+                c.r[A10] = other;
+                wr_word(&c, p + P::PLYRNUM, 0);
+                wr_word(&c, other + P::PLYRNUM, 0);
+                wr_word(&c, m->symbol("life_data") + eq::lifebar_asm::PLT_LIFE, 0);
+                wr_word(&c, p + P::ANIMODE, 0);
+                wr_word(&c, p + 0x860, 0);
+                wr_long(&c, p + 0x3e0, address == 0xFFB22F30u ? other : 0);
+                wr_long(&c, p + 0x4e0, other);
+                wr_word(&c, p + 0x110, 0);
+                wr_word(&c, other + 0x110, 0);
+                wr_long(&c, p + 0x500, other);
+                if (m == &a) {
+                    if (!call(&c, address)) {
+                        std::fprintf(stderr, "incoming %08X: the original stopped\n", address);
+                        return 2;
+                    }
+                    answer[0] = c.c != 0;
+                } else {
+                    gsp_push(&c, kGspBack);
+                    if (!run_move_answer(&c, address, answer[1]) || !returns(&c) || c.pc != kGspBack) {
+                        std::fprintf(stderr, "incoming %08X: the flow did not return\n", address);
+                        return 2;
+                    }
+                }
+            }
+            ++cases;
+            if (answer[0] != answer[1]) {
+                std::fprintf(stderr, "incoming %08X in %d: carry %d, answer %d\n", address, int(incoming),
+                             answer[0], answer[1]);
+                ++differences;
+            } else if (!machine_comparison::same(a, b)) {
+                std::fprintf(stderr, "incoming %08X in %d: state differs\n", address, int(incoming));
+                ++differences;
+            }
+        }
+    std::printf("%u incoming-answer cases matched the translated carry\n", cases);
+    return differences ? 1 : 0;
+}
+
 int check_final_answers(machine::Machine &a, machine::Machine &b)
 {
     std::string error;
@@ -785,6 +842,7 @@ int main(int argc, char **argv)
     if (const auto code = check_setmode_answers(a, b)) return code;
     if (const auto code = check_wait_answers(a, b)) return code;
     if (const auto code = check_framed_answers(a, b)) return code;
+    if (const auto code = check_incoming_answers(a, b)) return code;
     if (const auto code = check_final_answers(a, b)) return code;
     for (int i = 1; i < argc; ++i) {
         char *separator = nullptr;

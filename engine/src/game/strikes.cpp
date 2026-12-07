@@ -566,6 +566,15 @@ bool restart_move_hit_animation(gsp_t *c, uint32_t scripts)
     });
 }
 
+bool check_move_link_health_answer(gsp_t *c)
+{
+    static_cast<void>(load_field(c, c->r[A2], 1));
+    hit(p_call);
+    bool carry = false;
+    read_player_health_answer(c, c->r[A1], carry);
+    return carry;
+}
+
 void check_move_link_health(gsp_t *c)
 {
     // Preserve the original load of the linked process before reading

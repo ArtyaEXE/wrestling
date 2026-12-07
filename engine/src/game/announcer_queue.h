@@ -6,6 +6,8 @@ struct StrikeActors;
 enum class MoveComment { face_hit, mid_hit, drop_kick, average, special, thrown_out, other_average, nasty, setup, miss, miss_yoko, count };
 void bind_move_comments(const Symbols &s);
 bool request_move_comment(gsp_t *c, MoveComment kind);
+bool request_move_comment_answer(gsp_t *c, MoveComment kind, bool &answer);
+bool move_comment_answer(gsp_t *c, MoveComment kind, bool &answer);
 bool request_animation_comment(gsp_t *c, MoveComment kind, uint32_t owner, uint32_t track);
 bool request_strike_comment(gsp_t *c, MoveComment kind, StrikeActors actors);
 template<MoveComment kind> bool move_comment(gsp_t *c) { return request_move_comment(c, kind); }

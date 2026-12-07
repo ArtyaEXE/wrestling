@@ -1081,6 +1081,7 @@ def emit_move_flow(name, body, call_targets=None):
     carry = None  # the carry entering the flow; the caller's value, so nothing to name at codegen
     handoff = False  # the answer crosses a block boundary: keep it in the function-scope variable
     button_vars = []
+    sound_vars = []
     first = 0
     while first < len(body):
         op = KINDS[body[first][0]]
@@ -1098,6 +1099,17 @@ def emit_move_flow(name, body, call_targets=None):
                 lines.append('    hit(p_call);')
                 lines.append(f'    if (!select_button_action(c, 0x{x:08X}u, 0x{y:08X}u, {var})) '
                              'return End::Stopped;')
+                carry = var
+                pending_flags = ('result', var, 'carry')
+            elif op == 'SOUND':
+                # The sound's answer is allocation.accepted (or the previous carry for a zero fallback).
+                x, y = body[first][4], body[first][5]
+                var = f'sound_answer{len(sound_vars) + 1}'
+                sound_vars.append(var)
+                lines.append(f'    if (!play_move_cue(c, {{{x}, {y}}}, leap_height, {var})) {{')
+                lines.append('        publish_leap_height(c, leap_height);')
+                lines.append('        return End::Stopped;')
+                lines.append('    }')
                 carry = var
                 pending_flags = ('result', var, 'carry')
             else:
@@ -1126,7 +1138,7 @@ def emit_move_flow(name, body, call_targets=None):
             else:
                 lines += ['    {', *('    ' + line for line in block), '    }']
             first = last
-    for var in reversed(button_vars):
+    for var in reversed(button_vars + sound_vars):
         lines.insert(1, f'    bool {var} = false;')
     if handoff:
         lines.insert(1, '    bool flow_carry = false;')

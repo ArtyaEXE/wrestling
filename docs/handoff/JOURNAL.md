@@ -2,6 +2,28 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="sound-answers-2026-12-07"></a>
+
+## 2026-12-07 — звук: ответ `allocation.accepted`, 113 выходов закрыты
+
+Ветка `drone-ai-entries`, база `01b1171`. `play_effect` отдаёт наружу `allocation.accepted`: на
+успешных выходах он уже совпадает с публикуемым переносом (`c->c = allocation.accepted`), поэтому
+разбирать аллокатор заново не нужно. Цепочка `play_sound_effect_answer` → `play_table_effect_answer` →
+`call_table_sound_answer` → `play_move_sound_answer` → `play_move_cue(..., bool&)` доносит ответ до
+генератора. Ветка нулевого запасного звука не запускает playback и сохраняет предыдущий флаг — там
+ответ читается из `c->c` (единственное новое чтение в этом пакете, `sound_effects.cpp`). Генератор для
+`SOUND` держит `sound_answer`, переносит его дальше и отдаёт следующему JCC.
+
+Пересчёт: из 428 нормальных выходов запасное `c->c` — **187** (было 300); 113 звуковых выходов
+названы значением. Остаток: 79 `ANIM`, 51 `SETMODE`, 28 `CALL`, 16 `CLIMB/JUMP_COMMENT`,
+8 `WAIT_ANIMATION`, 2 входной перенос, 2 `CHECK_LINKED_HEALTH`, 1 `ATTACH_PUPPET`. Замер флагов:
+636 позиций, 17 чтений (12 — сериализация, 2 — эталонная ветка запуска, 2 — защитные пути кнопки
+и общих действий, 1 — нулевой запасной звук).
+
+Стенды: `check_sound_effects`, `check_announcer_voice`, `check_announcer_queue`, `check_sound_tick`,
+`check_move_fields` (16 случаев) — зелёные; `fastcheck` 41/41; гейт автономной сборки 0/0/0.
+Полный CTest и аудит — в конце пакета.
+
 <a id="carry-paths-2026-12-07"></a>
 
 ## 2026-12-07 — перенос через блоки приёма: 373 → 284 и ответ выбора действия

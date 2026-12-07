@@ -14,6 +14,8 @@ SoundCommandFields read_sound_command(gsp_t *c, uint32_t clip);
 void bind_sound_effects(const Symbols &s);
 bool stop_sound_channels(gsp_t *c);
 bool play_sound_effect(gsp_t *c);
+// The same, with the sound's answer: the carry play_effect leaves (allocation.accepted).
+bool play_sound_effect_answer(gsp_t *c, bool &accepted);
 bool call_sound_effect(gsp_t *c, uint32_t clip, SoundEffectPlayback &playback);
 bool play_fixed_sound(gsp_t *c, uint32_t sound, unsigned saved_slots = 0);
 bool play_task_sound(gsp_t *c, uint32_t sound);
@@ -31,9 +33,14 @@ bool play_opponent_scream(gsp_t *c);
 void bind_block_sounds(const Symbols &s);
 bool play_flame_sound(gsp_t *c);
 bool play_move_sound(gsp_t *c, uint32_t wrestler, uint32_t sound, LeapHeight *leap_height = nullptr);
+// The same, with the answer the original caller tests: the move sound's carry. A zero fallback sound
+// skips the playback and keeps the previous carry, so that case reports it unchanged.
+bool play_move_sound_answer(gsp_t *c, uint32_t wrestler, uint32_t sound, LeapHeight *leap_height,
+                            bool &accepted);
 bool play_fighter_move_sound(gsp_t *c, uint32_t fighter, uint32_t sound);
 bool play_table_sound(gsp_t *c);
 bool call_table_sound(gsp_t *c, uint32_t sound, LeapHeight *leap_height = nullptr);
+bool call_table_sound_answer(gsp_t *c, uint32_t sound, LeapHeight *leap_height, bool &accepted);
 bool play_wrestler_sound(gsp_t *c);
 bool register_sound_effects(const SymbolLookup &sym, std::string &error);
 }

@@ -129,6 +129,7 @@ bool continue_waiting_move(gsp_t *c);
 void set_move_mode(gsp_t *c, uint32_t mode);
 bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_height);
 bool play_move_cue(gsp_t *c, MoveSound sound, LeapHeight &leap_height);
+bool play_move_cue(gsp_t *c, MoveSound sound, LeapHeight &leap_height, bool &accepted);
 uint32_t move_leading_zeros(uint32_t value);
 extern native::Probe p_jcc, p_jump, p_call, p_prog, flow_move;
 
@@ -348,6 +349,11 @@ bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_he
 bool play_move_cue(gsp_t *c, MoveSound sound, LeapHeight &leap_height)
 {
     return play_move_sound(c, sound.wrestler, sound.slot, &leap_height);
+}
+
+bool play_move_cue(gsp_t *c, MoveSound sound, LeapHeight &leap_height, bool &accepted)
+{
+    return play_move_sound_answer(c, sound.wrestler, sound.slot, &leap_height, accepted);
 }
 
 bool play_move(gsp_t *c, const MovePlayback &move)

@@ -180,7 +180,7 @@ template<bool Last> int repeat_bell(gsp_t *c)
 }
 
 bool play_effect(gsp_t *c, uint32_t request, uint32_t diagnostic, LeapHeight *leap_height = nullptr,
-                 SoundEffectPlayback *playback = nullptr)
+                 SoundEffectPlayback *playback = nullptr, bool *accepted = nullptr)
 {
     auto &r = c->r;
     if (!gsp_sub(c, diagnostic, 0x211, 0)) {
@@ -212,6 +212,7 @@ bool play_effect(gsp_t *c, uint32_t request, uint32_t diagnostic, LeapHeight *le
     }
     if (!allocation.accepted) { r[A14] = 0; c->z = 1; }
     c->c = allocation.accepted;
+    if (accepted) *accepted = allocation.accepted;
     // The legacy queue sleeps for the request ID when it consumes an effect entry.
     if (playback) *playback = {allocation.channel, allocation.duration, request, allocation.accepted};
     return true;
@@ -261,6 +262,14 @@ bool play_table_effect(gsp_t *c, uint32_t sound, LeapHeight *leap_height)
     return play_effect(c, c->r[A0], leap_height->value, leap_height);
 }
 
+bool play_table_effect_answer(gsp_t *c, uint32_t sound, LeapHeight *leap_height, bool &accepted)
+{
+    c->r[A0] = resolve_table_sound(c, sound);
+    if (!leap_height || !leap_height->valid) return play_sound_effect_answer(c, accepted);
+    native::hit(projected_sound);
+    return play_effect(c, c->r[A0], leap_height->value, leap_height, nullptr, &accepted);
+}
+
 } // namespace
 
 SoundCommandFields read_sound_command(gsp_t *c, uint32_t clip)
@@ -287,6 +296,11 @@ bool play_block_woosh(gsp_t *c)
 }
 
 bool play_sound_effect(gsp_t *c) { return play_effect(c, c->r[A0], c->r[A3]); }
+
+bool play_sound_effect_answer(gsp_t *c, bool &accepted)
+{
+    return play_effect(c, c->r[A0], c->r[A3], nullptr, nullptr, &accepted);
+}
 
 bool call_sound_effect(gsp_t *c, uint32_t clip, SoundEffectPlayback &playback)
 {
@@ -344,6 +358,15 @@ bool call_table_sound(gsp_t *c, uint32_t sound, LeapHeight *leap_height)
     return ok;
 }
 
+bool call_table_sound_answer(gsp_t *c, uint32_t sound, LeapHeight *leap_height, bool &accepted)
+{
+    const auto sp = stack_pointer(c);
+    push_word(c, kGspBack);
+    const bool ok = play_table_effect_answer(c, sound, leap_height, accepted);
+    if (ok) set_stack_pointer(c, sp);
+    return ok;
+}
+
 // WRSND resolves a fixed wrestler and sound. A zero in the fallback row suppresses the call.
 bool play_move_sound(gsp_t *c, uint32_t wrestler, uint32_t sound, LeapHeight *leap_height)
 {
@@ -358,6 +381,24 @@ bool play_move_sound(gsp_t *c, uint32_t wrestler, uint32_t sound, LeapHeight *le
         }
     }
     return call_table_sound(c, id, leap_height);
+}
+
+bool play_move_sound_answer(gsp_t *c, uint32_t wrestler, uint32_t sound, LeapHeight *leap_height,
+                            bool &accepted)
+{
+    const auto [id, used_default] = select_move_sound(c, wrestler, sound);
+    set_result_flags(c, id);
+    if (used_default) {
+        native::hit(p_snd_default);
+        if (!id) {
+            // No playback: the original leaves the previous carry, so that value is the answer.
+            native::hit(p_snd_none);
+            c->r[A0] = id;
+            accepted = c->c != 0;
+            return true;
+        }
+    }
+    return call_table_sound_answer(c, id, leap_height, accepted);
 }
 
 // WRSNDXI preserves A0/A1 and leaves the selected sound's address projection for playback.

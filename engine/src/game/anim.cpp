@@ -2763,6 +2763,7 @@ bool animate_wrestler1(gsp_t *c) { return animate_one(c, P::ANIMODE); }
 bool animate_wrestler2(gsp_t *c) { return animate_one(c, P::ANIMODE2); }
 bool change_anim1(gsp_t *c) { return begin_animation(c, c->r[A13], P::ANIMODE, c->r[A0], AnimationStart::if_changed, 0); }
 bool change_anim1a(gsp_t *c) { return begin_animation(c, c->r[A13], P::ANIMODE, c->r[A0], AnimationStart::restart, 0); }
+bool change_anim1a_answer(gsp_t *c, bool &answer) { return begin_animation(c, c->r[A13], P::ANIMODE, c->r[A0], AnimationStart::restart, 0, nullptr, &answer); }
 bool restart_animation_from_input_task(gsp_t *c, uint32_t fighter, uint32_t script)
 {
     if (c->running_slice == GSP_DIRECT_TASK)

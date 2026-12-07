@@ -982,6 +982,8 @@ def emit_move_call_bindings(before_program, after_program):
 # keep_attached and get_health in Z, the combo meter is the signed GE, and the roll succeeds when its
 # subtraction has no borrow and is not zero.
 RESULT_LEAVES = {
+    'call_cpp<play_sound_effect>': ('sound_effect', 'carry'),
+    'call_cpp<change_anim1a>': ('animation_start', 'carry'),
     'call_move_leaf<set_target_offsets>': ('target_offsets', 'carry'),
     'restore_human_control': ('human_control', 'carry'),
     'call_move_leaf<ck_teammate_pin>': ('teammate_pinned', 'carry'),
@@ -1022,9 +1024,11 @@ def emit_move_effect(step, call_targets, result=None):
         target = call_targets[x]
         if result:
             variable, _ = result
-            # The human-control answer variant is a separate function (the registering one stays 1-arg).
+            # Answer variants live outside call_cpp when the name has an overload set.
+            emitter = {'call_cpp<play_sound_effect>': 'play_sound_effect_answer',
+                       'call_cpp<change_anim1a>': 'change_anim1a_answer'}.get(target, target)
             return [f'    bool {variable};', '    hit(p_call);',
-                    f'    if (!{target}(c, {variable})) return End::Stopped;']
+                    f'    if (!{emitter}(c, {variable})) return End::Stopped;']
         return ['    hit(p_call);', f'    if (!{target}(c)) return End::Stopped;']
     if op in ('CLIMB_COMMENT', 'JUMP_COMMENT'):
         kind = 'climb' if op == 'CLIMB_COMMENT' else 'jump'

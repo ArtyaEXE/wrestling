@@ -248,6 +248,7 @@ bool start_fighter_animation(gsp_t *c, uint32_t wrestler, uint32_t script, Anima
                              bool *carry = nullptr);
 bool change_anim1(gsp_t *c);         // A0: the script
 bool change_anim1a(gsp_t *c);
+bool change_anim1a_answer(gsp_t *c, bool &answer);
 bool restart_animation_from_input_task(gsp_t *c, uint32_t fighter, uint32_t script);
 bool change_anim2(gsp_t *c);
 bool change_anim2a(gsp_t *c);

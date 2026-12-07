@@ -528,7 +528,12 @@ int check_wait_answers(machine::Machine &a, machine::Machine &b)
                     }
                 }
             }
-            if (!done) continue;
+            if (!done) {
+                std::fprintf(stderr, "wait %s ended %d in %d: the flow did not finish\n", name, int(ended),
+                             int(incoming));
+                ++differences;
+                continue;
+            }
             ++returned;
             if (answer[0] != answer[1]) {
                 std::fprintf(stderr, "wait %s ended %d in %d: carry %d, answer %d\n", name, int(ended),

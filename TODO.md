@@ -792,9 +792,9 @@ CTest и `tools/build_engine.cmd` — 215/215. Замер флагов: 655 по
 для адресной ветки и `run_move_impl` для общих действий), 1 — нулевой запасной звук
 (`play_move_sound_answer`). Секретные условия, шаг заставки, переход толпы и звуковые выходы больше не
 читают флаг.
-Сгенерированные приёмы (`xlat/moves.inc`) называют ответ в `next`; из 428 нормальных выходов **16**
+Сгенерированные приёмы (`xlat/moves.inc`) называют ответ в `next`; из 428 нормальных выходов **13**
 пока падают на запасное `c->c` (113 звуковых, 63 анимационных, 51 SETMODE, 9 set_target_offsets,
-24 restore_human_control, 16 комментариев канатов и 8 ожиданий анимации закрыты значением). Источники:
+24 restore_human_control, 16 комментариев канатов, 8 ожиданий анимации, 2 play_sound_effect и change_anim1a закрыты значением). Источники:
 **2** — `request_impact`, **2** — `get_foreground_palette`, **2** — `play_sound_effect`,
 **2** — `CHECK_LINKED_HEALTH`, по 1 — `walk_move` (`FF9FAFC0`), входной перенос (`FFA203E0`),
 `change_anim1a`, `ATTACH_PUPPET`, `get_health`, `move_comment`, `set_wrestler_xflip`,

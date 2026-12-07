@@ -1087,6 +1087,8 @@ def emit_move_flow(name, body, call_targets=None):
     sound_vars = []
     anim_vars = []
     mode_vars = []
+    comment_vars = []
+    wait_vars = []
     first = 0
     while first < len(body):
         op = KINDS[body[first][0]]
@@ -1134,6 +1136,22 @@ def emit_move_flow(name, body, call_targets=None):
                 lines.append(f'    set_move_mode(c, 0x{x:08X}u, {var});')
                 carry = var
                 pending_flags = ('result', var, 'carry')
+            elif op in ('CLIMB_COMMENT', 'JUMP_COMMENT'):
+                # The speech queue's answer is the carry the silent request leaves.
+                kind = 'climb' if op == 'CLIMB_COMMENT' else 'jump'
+                var = f'comment_answer{len(comment_vars) + 1}'
+                comment_vars.append(var)
+                lines.append(f'    if (!request_rope_comment(c, c->r[A13], RopeComment::{kind}, {var})) '
+                             'return End::Stopped;')
+                carry = var
+                pending_flags = ('result', var, 'carry')
+            elif op == 'WAIT_ANIMATION':
+                # The resumed animation (or its handler) answers.
+                var = f'wait_answer{len(wait_vars) + 1}'
+                wait_vars.append(var)
+                lines.append(f'    if (!continue_waiting_move(c, {var})) return End::Stopped;')
+                carry = var
+                pending_flags = ('result', var, 'carry')
             else:
                 if op == 'CALL':
                     target = call_targets.get(body[first][4], '')
@@ -1174,7 +1192,7 @@ def emit_move_flow(name, body, call_targets=None):
             else:
                 lines += ['    {', *('    ' + line for line in block), '    }']
             first = last
-    for var in reversed(button_vars + sound_vars + anim_vars + mode_vars):
+    for var in reversed(button_vars + sound_vars + anim_vars + mode_vars + comment_vars + wait_vars):
         lines.insert(1, f'    bool {var} = false;')
     if handoff:
         lines.insert(1, '    bool flow_carry = false;')

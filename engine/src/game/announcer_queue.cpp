@@ -828,6 +828,16 @@ void bind_reversal_voice(const Symbols &s)
     reversal_entry = s("DO_REVERSAL");
 }
 
+bool request_rope_comment(gsp_t *c, uint32_t wrestler, RopeComment action, bool &answer)
+{
+    const bool climb = action == RopeComment::climb;
+    c->r[A5] = rd_word(c, wrestler + (climb ? eq::plyr::WRESTLERNUM : eq::plyr::PLYRNUM));
+    c->r[A2] = climb ? climb_clips : jump_clips;
+    c->r[A0] = observed(c, 1000);
+    const bool ok = call_cpp<request_if_silent>(c);
+    answer = c->c != 0;  // the speech queue's answer: the carry the silent request leaves
+    return ok;
+}
 bool request_rope_comment(gsp_t *c, uint32_t wrestler, RopeComment action)
 {
     const bool climb = action == RopeComment::climb;

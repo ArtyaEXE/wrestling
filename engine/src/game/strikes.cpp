@@ -126,6 +126,7 @@ bool call_move_routine(gsp_t *c, uint32_t address);
 bool select_button_action(gsp_t *c, uint32_t table, uint32_t first);
 bool select_button_action(gsp_t *c, uint32_t table, uint32_t first, bool &answer);
 bool continue_waiting_move(gsp_t *c);
+bool continue_waiting_move(gsp_t *c, bool &answer);
 void set_move_mode(gsp_t *c, uint32_t mode);
 void set_move_mode(gsp_t *c, uint32_t mode, bool &answer);
 bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_height);
@@ -309,6 +310,20 @@ bool continue_waiting_move(gsp_t *c)
     hit(p_wait_animation);
     const auto result = resume_wait_animation(c, Process(c).base, WaitAnimationCaller::move_program);
     return result ? *result : call_move_routine(c, c->r[A0]);
+}
+
+bool continue_waiting_move(gsp_t *c, bool &answer)
+{
+    hit(p_call);
+    hit(p_wait_animation);
+    const auto result = resume_wait_animation(c, Process(c).base, WaitAnimationCaller::move_program);
+    if (result) {
+        answer = *result;  // the resume's own answer
+        return *result;
+    }
+    const bool ok = call_move_routine(c, c->r[A0]);
+    answer = c->c != 0;  // the animation handler's carry
+    return ok;
 }
 
 bool report_missing_chain_mode(gsp_t *c, uint32_t end)

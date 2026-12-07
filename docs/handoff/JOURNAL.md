@@ -2,6 +2,28 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="comment-wait-answers-2026-12-07"></a>
+
+## 2026-12-07 — ответы речи и ожиданий анимации: 40 → 16
+
+Ветка `drone-ai-entries`, база `bb4558f`. Две группы проверены отдельно. Комментарии канатов:
+`request_rope_comment(c, wrestler, action, bool &answer)` берёт ответ очереди речи (перенос, который
+оставляет `request_if_silent`) — 16 выходов. Ожидания анимации: `continue_waiting_move(c, bool &answer)`
+отдаёт ответ возобновления (`resume_wait_animation`), а на пути обработчика — его перенос (граничное
+чтение) — 8 выходов. В генераторе добавлены `comment_answer` и `wait_answer`, они переносятся дальше и
+отдаются следующему JCC.
+
+Пересчёт: 428 выходов, запасное `c->c` — **16** (было 40): 24 закрыты, как и планировалось. Остаток:
+2 `request_impact`, 2 `get_foreground_palette`, 2 `play_sound_effect`, 2 `CHECK_LINKED_HEALTH`, по 1 —
+`walk_move` (`FF9FAFC0`), входной перенос (`FFA203E0`), `change_anim1a`, `ATTACH_PUPPET`, `get_health`,
+`move_comment`, `set_wrestler_xflip`, `request_salt_bucket`. Замер флагов: **644 позиции, 22 чтения**
+(12 — сериализация, 2 — эталонная ветка, защитные пути, 1 — нулевой звук, 3 — анимация, 1 — речь,
+2 — ожидание анимации/кнопка).
+
+Стенды: `check_move_fields` (20 случаев; 4 случая канатов теперь читают явный ответ комментария),
+`check_animation_routes`, `check_announcer_queue` — зелёные; `fastcheck` 41/41; гейт автономной сборки
+0/0/0. Полный аудит — в конце пакета CALL.
+
 <a id="target-offsets-2026-12-07"></a>
 
 ## 2026-12-07 — ответы set_target_offsets и restore_human_control: 73 → 40

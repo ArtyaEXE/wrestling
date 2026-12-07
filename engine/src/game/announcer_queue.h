@@ -21,6 +21,7 @@ bool stop_move_sound(gsp_t *c);
 enum class RopeComment { climb, jump };
 void bind_rope_commentary(const Symbols &s);
 bool request_rope_comment(gsp_t *c, uint32_t wrestler, RopeComment action);
+bool request_rope_comment(gsp_t *c, uint32_t wrestler, RopeComment action, bool &answer);
 void bind_voice_queue(const Symbols &s);
 struct VoiceQueuePositions { uint32_t tail, head; };
 VoiceQueuePositions voice_queue_positions(gsp_t *c, bool use_field_width = false);

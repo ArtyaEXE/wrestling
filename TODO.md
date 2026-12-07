@@ -792,13 +792,14 @@ CTest и `tools/build_engine.cmd` — 215/215. Замер флагов: 655 по
 для адресной ветки и `run_move_impl` для общих действий), 1 — нулевой запасной звук
 (`play_move_sound_answer`). Секретные условия, шаг заставки, переход толпы и звуковые выходы больше не
 читают флаг.
-Сгенерированные приёмы (`xlat/moves.inc`) называют ответ в `next`; из 428 нормальных выходов **40**
-пока падают на запасное `c->c` (113 звуковых, 63 анимационных, 51 SETMODE, 9 set_target_offsets и
-24 restore_human_control закрыты значением). Источники: **16** — `CLIMB/JUMP_COMMENT`, **8** —
-`WAIT_ANIMATION`, **2** — `request_impact`, **2** — `get_foreground_palette`, **2** — `play_sound_effect`,
-**2** — `CHECK_LINKED_HEALTH`, по 1 — `change_anim1a`, `ATTACH_PUPPET`, `get_health`, `move_comment`,
-`set_wrestler_xflip`, `request_salt_bucket`, и 2 прочих. Это и общие действия — следующий пункт,
-полный уход от старого регистрового представления остаётся отдельной задачей.
+Сгенерированные приёмы (`xlat/moves.inc`) называют ответ в `next`; из 428 нормальных выходов **16**
+пока падают на запасное `c->c` (113 звуковых, 63 анимационных, 51 SETMODE, 9 set_target_offsets,
+24 restore_human_control, 16 комментариев канатов и 8 ожиданий анимации закрыты значением). Источники:
+**2** — `request_impact`, **2** — `get_foreground_palette`, **2** — `play_sound_effect`,
+**2** — `CHECK_LINKED_HEALTH`, по 1 — `walk_move` (`FF9FAFC0`), входной перенос (`FFA203E0`),
+`change_anim1a`, `ATTACH_PUPPET`, `get_health`, `move_comment`, `set_wrestler_xflip`,
+`request_salt_bucket`. Это и общие действия — следующий пункт, полный уход от старого регистрового
+представления остаётся отдельной задачей.
 
 ### Явные ответы вместо флагов: секрет, заставка, толпа и локальные приёмы
 
@@ -821,12 +822,13 @@ CTest и `tools/build_engine.cmd` — 215/215. Замер флагов: 655 по
 доносит ответ до `anim_answer`. `SETMODE` идёт значением сравнения: ответ — заём `cmpi mode_dead`,
 N/Z — от восстановленного `A0` (как делает `pop`), генератор держит `mode_answer`. Ответы
 `set_target_offsets` (заём последнего сложения адреса) и `restore_human_control` (`roster_slot < 2`)
-доведены до выходов; carry-семейство вызовов называет ответ даже без следующего JCC. Граница остатка:
-**40** из 428 выходов: **16** — `CLIMB/JUMP_COMMENT`, **8** — `WAIT_ANIMATION`,
-**2** — `request_impact`, **2** — `get_foreground_palette`, **2** — `play_sound_effect`,
-**2** — `CHECK_LINKED_HEALTH`, по 1 — `change_anim1a`, `ATTACH_PUPPET`, `get_health`, `move_comment`,
-`set_wrestler_xflip`, `request_salt_bucket`, и 2 прочих; общие действия (`Prog::shared_action`) отвечают
-только переносом. Замер: 642 позиции, 20 чтений.
+доведены до выходов; carry-семейство вызовов называет ответ даже без следующего JCC. Речь канатов и
+ожидания анимации отвечают значением (`request_rope_comment`/`continue_waiting_move` с ответом).
+Граница остатка: **16** из 428 выходов: **2** — `request_impact`, **2** — `get_foreground_palette`,
+**2** — `play_sound_effect`, **2** — `CHECK_LINKED_HEALTH`, по 1 — `walk_move` (`FF9FAFC0`),
+входной перенос (`FFA203E0`), `change_anim1a`, `ATTACH_PUPPET`, `get_health`, `move_comment`,
+`set_wrestler_xflip`, `request_salt_bucket`; общие действия (`Prog::shared_action`) отвечают
+только переносом. Замер: 644 позиции, 22 чтения.
 Приёмка: `check_sound_effects`, `check_announcer_voice`, `check_announcer_queue`, `check_sound_tick`,
 `check_animation_routes`, `check_fighter_animation_standalone`, `check_crowd_tracks` (432 команды,
 24 стека, 224 раскладки, 896 снов), `check_crowd_animation` (384 потока, 18 спавнов),

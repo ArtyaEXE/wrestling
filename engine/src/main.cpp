@@ -552,6 +552,10 @@ int run_window(const Options &o, wwf::Core &core)
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
+            if (e.type == SDL_KEYDOWN && o.dev && e.key.keysym.sym == SDLK_F6) {
+                step_once = true;  // dev: one frame per press; holding F6 auto-repeats the presses
+                continue;
+            }
             if (e.type == SDL_KEYDOWN && !e.key.repeat) {
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE: running = false; break;
@@ -566,7 +570,6 @@ int run_window(const Options &o, wwf::Core &core)
                 case SDLK_F5: ren.toggle_scanlines(); break;
                 case SDLK_F7: std::printf("quick save: %s\n", core.save_state("quick.state") ? "ok" : "failed"); break;
                 case SDLK_SPACE: if (o.dev) paused = !paused; break;  // dev: freeze the match
-                case SDLK_n: if (o.dev) step_once = true; break;  // dev: exactly one frame while paused
                 case SDLK_F8: std::printf("quick load: %s\n", core.load_state("quick.state") ? "ok" : "failed"); break;
                 default: break;
                 }
@@ -604,11 +607,11 @@ int run_window(const Options &o, wwf::Core &core)
             const auto health = [&](unsigned p) { return core.peek32(life + p * 0x40) & 0xFFFF; };
             const auto table = core.symbol("process_ptrs");
             uint32_t fighter[2] = {};
-            for (unsigned pid = 0; pid < 32; ++pid) {
-                const auto base = core.peek32(table + pid * 4);
-                if (!base) continue;
-                const auto number = core.peek32(base + 0x580) & 0xFFFF;
-                if (number < 2 && !fighter[number]) fighter[number] = base;
+            for (unsigned pid = 0, found = 0; pid < 16 && found < 2; ++pid) {
+                const auto base = core.peek32(table + pid * 0x20);  // 32 bytes per process_ptrs entry
+                if (!base || base < 0x01000000u || base >= 0x01100000u) continue;
+                // The player processes sit first in the table; PLYRNUM is 0 for P1 and 2 for P2 here.
+                if ((core.peek32(base + 0x580) & 0xFFFF) < 4) fighter[found++] = base;
             }
             const auto field = [&](unsigned i, uint32_t offset) {
                 return fighter[i] ? core.peek32(fighter[i] + offset) & 0xFFFF : 0;

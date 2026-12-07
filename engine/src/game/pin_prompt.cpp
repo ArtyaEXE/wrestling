@@ -82,8 +82,9 @@ bool team_can_be_pinned(gsp_t *c)
         c->r[A14] = fighter_word(c, p, FighterWord::mode);
         if (gsp_sub(c, c->r[A14], P::MODE_DEAD, 0)) return false;
         c->r[A14] = observed(c, rd_long(c, p + P::STATUS_FLAGS));
-        c->z = !(c->r[A14] & (1u << P::B_ZOMBIE));
-        if (!c->z) return false;
+        const bool zombie = (c->r[A14] & (1u << P::B_ZOMBIE)) != 0;
+        c->z = !zombie;
+        if (zombie) return false;
         c->r[A10] = gsp_add(c, c->r[A10], 1, 0);
     }
     return observed(c, c->r[A10]) != 0;
@@ -137,10 +138,10 @@ int slide(gsp_t *c, bool enter)
         native::hit(moving_in);
     } else {
         gsp_sub(c, c->r[A11], 0u - 107, 0);
-        bool outside = c->n ^ c->v;
+        bool outside = static_cast<int32_t>(c->r[A11]) < -107;
         if (!outside) {
             gsp_sub(c, c->r[A11], 500, 0);
-            outside = !(c->n ^ c->v) && !c->z;
+            outside = static_cast<int32_t>(c->r[A11]) > 500;
         }
         if (outside) {
             native::hit(cleared);

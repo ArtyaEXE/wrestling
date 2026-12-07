@@ -288,6 +288,43 @@ int check_leaf_answers(machine::Machine &a, machine::Machine &b)
     return 0;
 }
 
+int check_flow_answers(machine::Machine &a, machine::Machine &b)
+{
+    // FFB13190 answers with the carry of "counter + 1 < 0x19" at the comparison; the B90 load
+    // reuses A0 afterwards. The answer must be frozen at the comparison: recomputing it at the
+    // return once answered 0 where the original answered 1 (and vice versa).
+    std::string error;
+    unsigned cases = 0;
+    for (const uint32_t counter : {0x16u, 0x17u, 0x18u}) for (const uint32_t b90 : {0x10u, 0x30u}) {
+        bool answer[2] = {};
+        for (auto *m : {&a, &b}) {
+            if (!prepare(*m, m == &b, error)) return 2;
+            auto &c = m->cpu;
+            wr_long(&c, c.r[A13] + 0x7C0, counter);
+            wr_long(&c, c.r[A13] + 0xB90, b90);
+            if (m == &a) {
+                if (!call(&c, 0xFFB13190u)) return 2;
+                answer[0] = c.c != 0;
+            } else {
+                gsp_push(&c, kGspBack);
+                if (!run_move_answer(&c, 0xFFB13190u, answer[1]) || !returns(&c) || c.pc != kGspBack) return 2;
+            }
+        }
+        if (answer[0] != answer[1]) {
+            std::fprintf(stderr, "flow 00013190 counter %u b90 %02x: carry %d, explicit answer %d\n",
+                         counter, b90, answer[0], answer[1]);
+            return 1;
+        }
+        if (!machine_comparison::same(a, b)) {
+            std::fprintf(stderr, "flow 00013190 counter %u b90 %02x\n", counter, b90);
+            return 1;
+        }
+        ++cases;
+    }
+    std::printf("%u flow answers matched the translated carry after a register was reused\n", cases);
+    return 0;
+}
+
 int check_final_answers(machine::Machine &a, machine::Machine &b)
 {
     std::string error;
@@ -449,6 +486,7 @@ int main(int argc, char **argv)
     std::string error;
     if (argc < 2 || !a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
     if (const auto code = check_leaf_answers(a, b)) return code;
+    if (const auto code = check_flow_answers(a, b)) return code;
     if (const auto code = check_final_answers(a, b)) return code;
     for (int i = 1; i < argc; ++i) {
         char *separator = nullptr;

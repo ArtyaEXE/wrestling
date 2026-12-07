@@ -792,7 +792,7 @@ CTest и `tools/build_engine.cmd` — 215/215. Замер флагов: 655 по
 для адресной ветки и `run_move_impl` для общих действий), 1 — нулевой запасной звук
 (`play_move_sound_answer`). Секретные условия, шаг заставки, переход толпы и звуковые выходы больше не
 читают флаг.
-Сгенерированные приёмы (`xlat/moves.inc`) называют ответ в `next`; из 428 нормальных выходов **13**
+Сгенерированные приёмы (`xlat/moves.inc`) называют ответ в `next`; из 428 нормальных выходов **0**
 пока падают на запасное `c->c` (113 звуковых, 63 анимационных, 51 SETMODE, 9 set_target_offsets,
 24 restore_human_control, 16 комментариев канатов, 8 ожиданий анимации, 2 play_sound_effect и change_anim1a закрыты значением). Источники:
 **2** — `request_impact`, **2** — `get_foreground_palette`, **2** — `play_sound_effect`,
@@ -824,11 +824,13 @@ N/Z — от восстановленного `A0` (как делает `pop`), 
 `set_target_offsets` (заём последнего сложения адреса) и `restore_human_control` (`roster_slot < 2`)
 доведены до выходов; carry-семейство вызовов называет ответ даже без следующего JCC. Речь канатов и
 ожидания анимации отвечают значением (`request_rope_comment`/`continue_waiting_move` с ответом).
-Граница остатка: **16** из 428 выходов: **2** — `request_impact`, **2** — `get_foreground_palette`,
-**2** — `play_sound_effect`, **2** — `CHECK_LINKED_HEALTH`, по 1 — `walk_move` (`FF9FAFC0`),
-входной перенос (`FFA203E0`), `change_anim1a`, `ATTACH_PUPPET`, `get_health`, `move_comment`,
-`set_wrestler_xflip`, `request_salt_bucket`; общие действия (`Prog::shared_action`) отвечают
-только переносом. Замер: 644 позиции, 22 чтения.
+Граница остатка: **0** прямых чтений `c->c` на выходах из 428; входной флаг у семи приёмов идёт
+параметром `incoming` (обёртка читает `c->c` на входе). Граничные чтения в помощниках (перечислены
+отдельно): `select_button_action`, `run_move_impl`, `play_move_sound_answer`, `read_script` (3:
+обработчик, отложенный код, legacy), `request_rope_comment`, `continue_waiting_move`,
+`request_impact_answer`, `set_wrestler_xflip_answer`, `request_salt_bucket_answer`, `walk_move_answer`,
+`attach_move_puppet_answer` — 13 чтений, плюс 7 чтений обёрток входного флага в сгенерированном коде;
+остальные 14 — сериализация состояния и эталонная ветка запуска. Замер: 649 позиций, 27 чтений.
 Приёмка: `check_sound_effects`, `check_announcer_voice`, `check_announcer_queue`, `check_sound_tick`,
 `check_animation_routes`, `check_fighter_animation_standalone`, `check_crowd_tracks` (432 команды,
 24 стека, 224 раскладки, 896 снов), `check_crowd_animation` (384 потока, 18 спавнов),

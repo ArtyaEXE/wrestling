@@ -833,8 +833,8 @@ N/Z — от восстановленного `A0` (как делает `pop`), 
 `attach_move_puppet_answer` — 13 чтений, плюс 7 чтений обёрток входного флага в сгенерированном коде;
 остальные 14 — сериализация состояния и эталонная ветка запуска. Замер: 650 позиций, 28 чтений.
 Стабильная сборка: переносимый архив `D:\Dev\WWF\wwf_game_76d3698.zip` (master `76d3698`, автономный
-`wwf_game.exe`): сценарий победы прогнан через `play.cmd` из свежей распаковки — GAMSTATE 4 на кадре
-3450, все счётчики CPU 0.
+`wwf_game.exe`): сценарий победы прогнан через `play.cmd` из свежей распаковки — `match_winner` = 1 на
+кадре 3157, GAMSTATE 4 на 3450, все счётчики CPU 0; EXE собран из чистого master, без dev-строк.
 Приёмка: `check_sound_effects`, `check_announcer_voice`, `check_announcer_queue`, `check_sound_tick`,
 `check_animation_routes`, `check_fighter_animation_standalone`, `check_crowd_tracks` (432 команды,
 24 стека, 224 раскладки, 896 снов), `check_crowd_animation` (384 потока, 18 спавнов),

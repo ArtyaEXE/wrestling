@@ -458,8 +458,8 @@ int check_anim_answers(machine::Machine &a, machine::Machine &b)
 
 int check_setmode_answers(machine::Machine &a, machine::Machine &b)
 {
-    // FFA066F0 compares before SETMODE and exits with the kept carry: the mode write must preserve the
-    // incoming flag (two values cover both computed answers).
+    // FFA066F0 compares before SETMODE and exits with its answer: the macro computes a new carry
+    // (cmpi mode_dead), and the pop restores N/Z from A0 (two values cover both computed answers).
     std::string error;
     unsigned cases = 0;
     for (const uint32_t distance : {0x50000u, 0x70000u}) {

@@ -2,6 +2,24 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="final-slice-2026-12-07"></a>
+
+## 2026-12-07 — стенд ожидания строгий; первые три из 16: 16 → 13
+
+Ветка `drone-ai-entries`, база `28adc9b`. В стенде ожидания незавершившийся случай теперь ошибка, а не
+пропуск. Перенесены три выхода: два `play_sound_effect` (готовый `play_sound_effect_answer`, ответ —
+`allocation.accepted`) и `change_anim1a` (новый `change_anim1a_answer` — ответ `begin_animation`, то есть
+кадр анимации). Генератор для них эмитит функции-ответы напрямую (`RESULT_LEAVES` пополнен), чтобы не
+ломать `call_cpp` перегрузками.
+
+Пересчёт: 428 выходов, запасное `c->c` — **13**. Остаток: 2 `request_impact`, 2
+`get_foreground_palette`, 2 `CHECK_LINKED_HEALTH`, по 1 — `get_health` (перенос от сложения адреса),
+`walk_move` (`FF9FAFC0`), входной перенос (`FFA203E0`), `ATTACH_PUPPET`, `move_comment`,
+`set_wrestler_xflip`, `request_salt_bucket`. Замер: 644 позиции, 22 чтения.
+
+Проверки: `check_move_fields` (20 случаев + 16 ожиданий, включая строгий незавершившийся случай),
+`fastcheck` 41/41, гейт автономной сборки 0/0/0. Полный CTest/аудит — после закрытия всех 13.
+
 <a id="wait-answer-fix-2026-12-07"></a>
 
 ## 2026-12-07 — ожидание анимации: ответ после завершения пути, не `*result`

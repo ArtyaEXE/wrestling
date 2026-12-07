@@ -3,6 +3,7 @@
 #include "game/fighter_motion.h"
 #include "game/lifebar.h"
 #include "game/move_dispatch.h"
+#include "game/sound_effects.h"
 #include "native/native.h"
 #include "xlat/eq.h"
 #include <array>
@@ -553,17 +554,19 @@ int check_wait_answers(machine::Machine &a, machine::Machine &b)
 
 int check_framed_answers(machine::Machine &a, machine::Machine &b)
 {
-    // The answer must travel through call_cpp: its return word is visible to the sound-board interface,
-    // so the stack pointer at every written byte has to match the original (the frame is one word).
+    // The answer travels through call_cpp with std::ref: its return word is visible to the sound-board
+    // interface (stack pointer at each byte), and the caller's variable gets the helper's answer. Both
+    // the audible and the muted variants count: muted returns 0 and writes nothing.
     std::string error;
     unsigned errors = 0, comparisons = 0;
-    for (const uint32_t address : {0xFFB64740u, 0xFFB64830u}) {
+    for (const uint32_t address : {0xFFB64740u, 0xFFB64830u}) for (const bool muted : {false, true}) {
         sound_bench::Output traffic[2];
         bool answer[2] = {};
         for (auto *m : {&a, &b}) {
             if (!prepare(*m, m == &b, error)) return 2;
             auto &c = m->cpu;
             sound_bench::prepare(*m);
+            wr_word(&c, m->symbol("SOUNDSUP"), muted ? 1 : 0);
             traffic[m == &b].attach(*m);
             wr_word(&c, c.r[A13] + 0x470, 4);
             c.r[A0] = 3;
@@ -571,36 +574,45 @@ int check_framed_answers(machine::Machine &a, machine::Machine &b)
             c.r[A3] = 0;
             if (m == &a) {
                 if (!call(&c, address)) {
-                    std::fprintf(stderr, "framed %08X: the original stopped\n", address);
+                    std::fprintf(stderr, "framed %08X muted %d: the original stopped\n", address, int(muted));
                     return 2;
                 }
                 answer[0] = c.c != 0;
             } else {
                 gsp_push(&c, kGspBack);
                 if (!run_move_answer(&c, address, answer[1]) || !returns(&c) || c.pc != kGspBack) {
-                    std::fprintf(stderr, "framed %08X: the flow did not return\n", address);
+                    std::fprintf(stderr, "framed %08X muted %d: the flow did not return\n", address, int(muted));
                     return 2;
                 }
             }
         }
         ++comparisons;
-        if (traffic[0].writes.empty() || traffic[0].writes != traffic[1].writes || answer[0] != answer[1]) {
-            std::fprintf(stderr, "framed %08X: answer %d/%d, writes %zu/%zu\n", address, answer[0], answer[1],
-                         traffic[0].writes.size(), traffic[1].writes.size());
+        const bool writes_ok = muted || traffic[0].writes == traffic[1].writes;
+        if (!writes_ok || answer[0] != answer[1] || (muted && answer[0])) {
+            std::fprintf(stderr, "framed %08X muted %d: answer %d/%d, writes %zu/%zu\n", address, int(muted),
+                         answer[0], answer[1], traffic[0].writes.size(), traffic[1].writes.size());
             ++errors;
-            continue;
-        }
-        if (!machine_comparison::same(a, b)) {
-            std::fprintf(stderr, "framed %08X: state differs\n", address);
+        } else if (!machine_comparison::same(a, b)) {
+            std::fprintf(stderr, "framed %08X muted %d: state differs\n", address, int(muted));
             ++errors;
         }
-        // The output objects are local to this case: detach them before the machines are reused.
         for (auto *m : {&a, &b}) {
             m->user = nullptr;
             m->sound_byte = nullptr;
         }
     }
-    std::printf("%u framed answers matched the original sound-board stack and bytes\n", comparisons);
+    // The by-value call_cpp copy: std::ref makes the caller's variable receive the helper's answer.
+    if (!prepare(b, true, error)) return 2;
+    sound_bench::prepare(b);
+    b.cpu.r[A0] = 0x3c;
+    b.cpu.r[A3] = 0;
+    bool answer = false;
+    if (!call_cpp<play_sound_effect_answer>(&b.cpu, {}, 1, std::ref(answer))) return 2;
+    if (answer != (b.cpu.c != 0)) {
+        std::fprintf(stderr, "direct call_cpp: published carry %d, caller answer %d\n", int(b.cpu.c), int(answer));
+        ++errors;
+    }
+    std::printf("%u framed answers matched the original sound-board stack, bytes and muted value\n", comparisons);
     return errors ? 1 : 0;
 }
 

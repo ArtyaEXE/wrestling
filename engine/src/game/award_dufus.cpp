@@ -49,7 +49,7 @@ native::Probe p_bonus("show_bonus_icons"), p_bonus_reset("show_bonus_icons: no w
 bool zero(gsp_t *c, uint32_t value)
 {
     set_result_flags(c, value);
-    return c->z;
+    return value == 0;
 }
 
 // CALLA BEGINOBJ(P) / DELOBJ with the original's return on the stack (they log their caller).

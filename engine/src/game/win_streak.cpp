@@ -76,8 +76,9 @@ bool replace_wins(gsp_t *c)
     r[A0] = rd_word(c, streak.players);
     set_result_flags(c, r[A0]);
     r[A0] &= r[A1];
-    c->z = !r[A0];
-    if (c->z) { native::hit(skipped); return true; }
+    const bool none = r[A0] == 0;
+    c->z = none;
+    if (none) { native::hit(skipped); return true; }
 
     for (unsigned i = 0; i < 3; ++i) {
         r[A0] = load_field(c, streak.handles + i*32, 1);

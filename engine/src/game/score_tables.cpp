@@ -186,7 +186,7 @@ uint32_t letter_image(gsp_t *c, uint32_t at, bool &none)
 
 // are_inits_dirty: Z clear if a word of #dw_table hides in string a4 (each start, 5 bits a letter; space, '!' and
 // 0x19 skipped). a0-a2, a4-a6 kept; a14 trashed.
-void inits_dirty(gsp_t *c)
+bool inits_dirty_value(gsp_t *c)
 {
     auto &r = c->r;
     push_sp<A0, A1, A2, A4, A5, A6>(c);
@@ -236,7 +236,10 @@ void inits_dirty(gsp_t *c)
     r[A0] = found ? 1 : 0;
     set_result_flags(c, r[A0]);
     pull_sp<A0, A1, A2, A4, A5, A6>(c);
+    return found;
 }
+
+void inits_dirty(gsp_t *c) { inits_dirty_value(c); }
 
 // new_cursor_pos: the cursor and highlight on letter a9 of the grid (5 a row), the highlight its letter, yellow,
 // centred.

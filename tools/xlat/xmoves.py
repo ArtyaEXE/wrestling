@@ -1083,6 +1083,7 @@ def emit_move_flow(name, body, call_targets=None):
     button_vars = []
     sound_vars = []
     anim_vars = []
+    mode_vars = []
     first = 0
     while first < len(body):
         op = KINDS[body[first][0]]
@@ -1122,6 +1123,14 @@ def emit_move_flow(name, body, call_targets=None):
                              f'{"true" if restart else "false"}}}, leap_height, {var})) return End::Stopped;')
                 carry = var
                 pending_flags = ('result', var, 'carry')
+            elif op == 'SETMODE':
+                # SETMODE's comparison is the last flag write: its borrow is the answer.
+                x = body[first][4]
+                var = f'mode_answer{len(mode_vars) + 1}'
+                mode_vars.append(var)
+                lines.append(f'    set_move_mode(c, 0x{x:08X}u, {var});')
+                carry = var
+                pending_flags = ('result', var, 'carry')
             else:
                 lines.extend(emit_move_effect(body[first], call_targets, result))
                 if op == 'CALL':
@@ -1148,7 +1157,7 @@ def emit_move_flow(name, body, call_targets=None):
             else:
                 lines += ['    {', *('    ' + line for line in block), '    }']
             first = last
-    for var in reversed(button_vars + sound_vars + anim_vars):
+    for var in reversed(button_vars + sound_vars + anim_vars + mode_vars):
         lines.insert(1, f'    bool {var} = false;')
     if handoff:
         lines.insert(1, '    bool flow_carry = false;')

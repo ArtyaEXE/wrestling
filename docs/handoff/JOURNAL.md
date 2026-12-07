@@ -2,6 +2,25 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="setmode-answers-2026-12-07"></a>
+
+## 2026-12-07 — SETMODE: ответ сравнения, 51 выход закрыт
+
+Ветка `drone-ai-entries`, база `adb910c`. Разбор `MACROS.H`: `SETMODE` — это `push a0; a0 = mode;
+cmpi mode_dead, a0; jreq; movi; store; pop a0`. Сравнение оставляет C (заём), а `pop` (MOVE) — N/Z от
+восстановленного `a0`. Старый C++ публиковал только N/Z от `A0` и сохранял входной C, поэтому ответ
+был неверным: стенд `FFA066F0` (два расстояния, обе ветки сравнения) дал «2 mode-change answers kept
+the translated carry» только после исправления. Теперь `set_move_mode` считает `current < MODE_DEAD`
+как ответ, ставит N/Z от `A0` и C из сравнения; генератор для `SETMODE` держит `mode_answer` и отдаёт
+его следующему JCC.
+
+Пересчёт: 428 выходов, запасное `c->c` — **73** (было 124); 51 выход `SETMODE` назван. Остаток:
+28 `CALL`, 16 `ANIM`, 16 `CLIMB/JUMP_COMMENT`, 8 `WAIT_ANIMATION`, 2 входной перенос,
+2 `CHECK_LINKED_HEALTH`, 1 `ATTACH_PUPPET`. Замер флагов: **642 позиции, 20 чтений**.
+
+Стенды: `check_move_fields` (20 случаев), `check_animation_routes`, `check_fighter_animation_standalone`
+— зелёные; `fastcheck` 41/41; гейт автономной сборки 0/0/0. Полный CTest и аудит — в конце пакета.
+
 <a id="animation-answers-2026-12-07"></a>
 
 ## 2026-12-07 — анимация: ответ кадра, 63 выхода закрыты

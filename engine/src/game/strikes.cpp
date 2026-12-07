@@ -127,6 +127,7 @@ bool select_button_action(gsp_t *c, uint32_t table, uint32_t first);
 bool select_button_action(gsp_t *c, uint32_t table, uint32_t first, bool &answer);
 bool continue_waiting_move(gsp_t *c);
 void set_move_mode(gsp_t *c, uint32_t mode);
+void set_move_mode(gsp_t *c, uint32_t mode, bool &answer);
 bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_height);
 bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_height, bool &accepted);
 bool play_move_cue(gsp_t *c, MoveSound sound, LeapHeight &leap_height);
@@ -321,8 +322,24 @@ void set_move_mode(gsp_t *c, uint32_t mode)
 {
     auto &r = c->r;
     hit(p_setmode);
-    if (fighter_word(c, r[A13], FighterWord::mode) != P::MODE_DEAD) set_fighter_word(c, r[A13], FighterWord::mode, mode);
+    const auto current = fighter_word(c, r[A13], FighterWord::mode);
+    // SETMODE (MACROS.H): push a0; a0 = mode; cmpi mode_dead, a0; jreq; movi; store; pop a0.
+    // The comparison leaves C = borrow; the pop's MOVE leaves N/Z from the restored a0.
+    const bool borrowed = current < P::MODE_DEAD;
+    if (current != P::MODE_DEAD) set_fighter_word(c, r[A13], FighterWord::mode, mode);
     nz(c, r[A0]);
+    c->c = borrowed;
+}
+
+void set_move_mode(gsp_t *c, uint32_t mode, bool &answer)
+{
+    auto &r = c->r;
+    hit(p_setmode);
+    const auto current = fighter_word(c, r[A13], FighterWord::mode);
+    answer = current < P::MODE_DEAD;
+    if (current != P::MODE_DEAD) set_fighter_word(c, r[A13], FighterWord::mode, mode);
+    nz(c, r[A0]);
+    c->c = answer;
 }
 
 bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_height)

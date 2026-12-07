@@ -158,8 +158,9 @@ int prepare_ring(gsp_t *c)
     uint32_t music = 16;
     r[A14] = rd_word(c,setup.rumble);
     if (!r[A14] && !eight_on_one(c)) {
-        r[A14] = gsp_srl(c,rd_word(c,eq::gsp::HCOUNT),1);
-        music = c->c ? 15 : 25;
+        const auto hcount = rd_word(c,eq::gsp::HCOUNT);
+        r[A14] = gsp_srl(c,hcount,1);
+        music = (hcount & 1) ? 15 : 25;
     }
     wr_word(c, setup.music, music);
     if (!call_sound_word(c, music)) return 1;
@@ -203,7 +204,8 @@ int introduce_match(gsp_t *c)
     }
     if (!announced) {
         draw_zero_to(c, 5);
-        if (c->z && !call_cpp<add_voice>(c,{{A0,eq::sound::THIS_IS_FOR_THE_MARBLES}})) return 1;
+        const bool none = c->r[A0] == 0 && c->r[A1] == 0;
+        if (none && !call_cpp<add_voice>(c,{{A0,eq::sound::THIS_IS_FOR_THE_MARBLES}})) return 1;
     }
     if (!call_cpp<update_main_background>(c)) return 1;
     return sleep(c,setup.sleep,2,setup.wake_meters);

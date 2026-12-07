@@ -2,6 +2,24 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="match-flags-2026-12-07"></a>
+
+## 2026-12-07 — матч и раунд: музыка, реплики и итог без чтения флагов
+
+Ветка `drone-ai-entries`, база `f1de22c`. В `match_setup.cpp`, `match_results.cpp`, `match_sounds.cpp`,
+`round_reset.cpp` и `match_prompt.cpp` было 9 чтений флагов, осталось **0**. `prepare_ring` — бит 0
+`HCOUNT` до сдвига; `introduce_match` — нулевой розыгрыш по старшим/младшим половинам произведения;
+`wait_damage` — нажатие из возврата `poll_held_controls`; итог матча — победитель битом;
+`repeated_hit_voice` — знаковое `A14 >= 4`; `round_taunt` — удержание битом (стенд `check_round_reset`
+падает и на master `f1de22c`, поэтому ветка сверена сквозными native-тестами); `read_buttons` — нажатия из
+возвратов `poll_held_controls`.
+
+**Проверка.** `check_match_setup` — 11 составов от подготовки до первого тика матча; `check_match_results` —
+6 ожиданий урона через кнопку и таймаут; `check_match_prompt` — 280 полных проходов; `check_sound_effects` —
+72 звуковых продолжения и 288 анимационных звуков; `game_check` — 8 сценариев, 77 800 кадров (PSTATUS 6432
+и 6461); `fastcheck --game --from 2400` — 41/41; CTest и `tools/build_engine.cmd` — 215/215. Замер флагов:
+**667** позиций (игра 655, машинный слой 0, формат 12) против 676; чтений 48 против 57.
+
 <a id="hud-flags-2026-12-07"></a>
 
 ## 2026-12-07 — HUD: подсказка о жизни, продление подъёма и имя метра без чтения флагов

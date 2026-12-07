@@ -85,8 +85,9 @@ int round_taunt(gsp_t *c)
                                         std::pair{P::BUT_VAL_CUR, G::PLAYER_BLOCK_BIT}}) {
             r[A0] = rd_word(c, r[A10] + field);
             set_result_flags(c, r[A0]);
-            c->z = !(r[A0] & (1u << bit));
-            if (c->z) return die(c, intro.die);
+            const bool held = (r[A0] & (1u << bit)) != 0;
+            c->z = !held;
+            if (!held) return die(c, intro.die);
         }
     }
     save_register(c, r[A13]);

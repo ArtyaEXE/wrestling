@@ -40,7 +40,7 @@ bool write_adjustment(gsp_t *c)
     return true;
 }
 
-bool coin_checksum(gsp_t *c)
+bool coin_checksum_valid(gsp_t *c, bool *valid)
 {
     auto &r = c->r;
     for (int reg : {A0,A2,A7}) push_word(c, r[reg]);
@@ -55,8 +55,15 @@ bool coin_checksum(gsp_t *c)
     r[A7] = L::COIN_CKSUM;
     { Frame call(c); read_cmos(c, CmosSize::byte); }
     gsp_sub(c, r[A1], r[A0], 0);
+    *valid = r[A1] == r[A0];
     for (int reg : {A7,A2,A0}) r[reg] = pop_word(c);
     return true;
+}
+
+bool coin_checksum(gsp_t *c)
+{
+    bool valid;
+    return coin_checksum_valid(c, &valid);
 }
 
 bool store_checksum(gsp_t *c)
@@ -75,8 +82,9 @@ bool check_coin_data(gsp_t *c)
 {
     auto &r = c->r;
     for (int reg : {A0,A1,A2,A7}) push_word(c, r[reg]);
-    { Frame call(c); coin_checksum(c); }
-    if (c->z) native::hit(valid);
+    bool checksum_ok = false;
+    { Frame call(c); coin_checksum_valid(c, &checksum_ok); }
+    if (checksum_ok) native::hit(valid);
     else {
         native::hit(repaired);
         r[A7] = L::COIN_CKSUM_START; r[A0] = 0;
@@ -90,14 +98,16 @@ bool check_coin_data(gsp_t *c)
     return true;
 }
 
-bool check_price(gsp_t *c, unsigned adjustment_index)
+bool check_price_answer(gsp_t *c, unsigned adjustment_index, bool *short_of_credits)
 {
     auto &r = c->r;
     save_register(c, r[A0]); save_register(c, r[A1]);
     call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJFREPL}});
     gsp_sub(c, r[A0], 1, 0);
-    if (!c->c) native::hit(free_game);
-    else {
+    if (r[A0] != 0) {
+        native::hit(free_game);
+        *short_of_credits = false;
+    } else {
         native::hit(paid_game);
         { Frame call(c); check_coin_data(c); }
         { Frame call(c); select_page(c, L::COIN_SELECT); }
@@ -105,9 +115,16 @@ bool check_price(gsp_t *c, unsigned adjustment_index)
         r[A1] = r[A0];
         call_cpp<read_adjustment>(c, {{A0, adjustment_index}});
         gsp_sub(c, r[A1], r[A0], 0);
+        *short_of_credits = r[A1] < r[A0];
     }
     r[A1] = pop_word(c); r[A0] = pop_word(c);
     return true;
+}
+
+bool check_price(gsp_t *c, unsigned adjustment_index)
+{
+    bool short_of_credits;
+    return check_price_answer(c, adjustment_index, &short_of_credits);
 }
 
 template<bool (*Body)(gsp_t *)>
@@ -175,6 +192,8 @@ bool checked_credits(gsp_t *c)
 
 bool can_start_with_credits(gsp_t *c) { return check_price(c, eq::audit::ADJCSTRT); }
 bool can_continue_with_credits(gsp_t *c) { return check_price(c, eq::audit::ADJCCONT); }
+bool can_start_short(gsp_t *c, bool *short_of_credits) { return check_price_answer(c, eq::audit::ADJCSTRT, short_of_credits); }
+bool can_continue_short(gsp_t *c, bool *short_of_credits) { return check_price_answer(c, eq::audit::ADJCCONT, short_of_credits); }
 bool select_adjustment_page(gsp_t *c) { select_page(c, L::ADJUST_SELECT); return true; }
 
 bool register_cabinet_credits(const SymbolLookup &sym, std::string &error)

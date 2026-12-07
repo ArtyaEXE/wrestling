@@ -2,6 +2,26 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="cabinet-flags-2026-12-07"></a>
+
+## 2026-12-07 — монетоприёмник и запуск: монета, старт и тариф без чтения флагов
+
+Ветка `drone-ai-entries`, база `9f8e526`. В `cabinet_input.cpp`, `cabinet_credits.cpp`, `credit_panel.cpp` и
+`credit_screen.cpp` было 9 чтений флагов, осталось **0**. `check_coin`/`coin_edge` — возврат
+`find_other_process`; `start_pressed` — ответ `check_price` значением (`can_start_short`/`can_continue_short`,
+перенос и публикация сохранены); `check_coin_data` — ответ `coin_checksum` через `coin_checksum_valid`;
+`check_price` — ветка по `A0 != 0` и нехватка как `A1 < A0`; `draw_credit_info`/`format_pricing` —
+`read_adjustment` значением; `wait_input` — по возврату `poll_held_controls`. В `boot.cpp` два чтения
+остались в эталонной ветке (`natives == false`), в самостоятельном EXE она не исполняется.
+
+**Проверка.** `check_cabinet_input` — 144 процесса старта; `check_cabinet_credits` — 2800 случаев учёта, 100
+исправлений контрольной суммы, 250/150 допущенных/отклонённых стартов и продолжений; `check_credit_panel` —
+1920 панелей (560 сбросов метра, 2680 диагностик); `check_credit_screen` — 15 путей страницы; `game_check` —
+8 сценариев, 77 800 кадров (PSTATUS 6432 и 6461); `fastcheck --game --from 2400` — 41/41; CTest и
+`tools/build_engine.cmd` — 215/215. Замер флагов: **683** позиции (игра 671, машинный слой 0, формат 12)
+против 692; чтений 64 против 73. В остатке 12 чтений — намеренная сериализация состояния (`status`,
+`state_hash`, сохранение флагов), остальные — решения и 5 известных «ответов через флаги».
+
 <a id="prompt-meter-flags-2026-12-07"></a>
 
 ## 2026-12-07 — подсказки и шкалы: пин, смена метра и скорость урона без чтения флагов

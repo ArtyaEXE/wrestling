@@ -20,6 +20,8 @@ bool available_credits(gsp_t *c);
 bool checked_credits(gsp_t *c);
 bool can_start_with_credits(gsp_t *c);
 bool can_continue_with_credits(gsp_t *c);
+bool can_start_short(gsp_t *c, bool *short_of_credits);
+bool can_continue_short(gsp_t *c, bool *short_of_credits);
 bool select_cmos_page(gsp_t *c);
 bool select_adjustment_page(gsp_t *c);
 bool register_cabinet_credits(const SymbolLookup &sym, std::string &error);

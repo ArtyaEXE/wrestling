@@ -41,6 +41,9 @@ private:
     bool ensure_prescaled(int w, int h);
     bool ensure_scanlines();
     SDL_Window *win_ = nullptr;
+public:
+    SDL_Window *window() const { return win_; }
+private:
     SDL_Renderer *ren_ = nullptr;
     SDL_Texture *tex_ = nullptr;        // the game picture, native size
     SDL_Texture *pre_ = nullptr;        // Sharp / Pixel: the picture enlarged by whole numbers

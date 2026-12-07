@@ -33,6 +33,10 @@ struct Options {
     long headless_frames = -1;
     long save_at = -1;
     std::string save_path;
+    bool dev = false;  // --dev: the developer pause/step keys and the status line (the game is unchanged)
+    long dev_pause_at = -1;  // --dev-pause FRAME: pause automatically there (test aid)
+    long dev_steps = 0;      // --dev-step N: with --dev-pause, advance exactly N frames
+    bool dev_test = false;   // --dev-test: drive the pause/F6 sequence through SDL events (test aid)
     // --snapshot FRAME FILE: the state before that frame too (as --save-state); --start-state FRAME FILE: the run
     // starts there, from that state (fastcheck: the match without the boot and attract before it)
     long snapshot_at = -1, start_at = 0;
@@ -104,6 +108,10 @@ bool parse_args(int argc, char **argv, Options &o)
         else if (a == "--cmos" && has1) o.core.cmos_path = argv[++i];
         else if (a == "--arcade-boot") o.core.skip_selftest = o.core.free_play = false;  // the board's power-on
         else if (a == "--skip-selftest") o.core.skip_selftest = true;
+        else if (a == "--dev") o.dev = true;
+        else if (a == "--dev-pause" && has1) o.dev_pause_at = std::atol(argv[++i]);
+        else if (a == "--dev-step" && has1) o.dev_steps = std::atol(argv[++i]);
+        else if (a == "--dev-test") o.dev_test = true;
         else if (a == "--free-play") o.core.free_play = true;
         else if (a == "--video-crosscheck") o.core.video_crosscheck = true;
         else if (a == "--fixed-frame") o.core.fixed_frame = true;
@@ -507,6 +515,10 @@ int run_headless(const Options &o, wwf::Core &core)
 
 int run_window(const Options &o, wwf::Core &core)
 {
+    if (!o.start_path.empty() && !core.load_state(o.start_path)) {
+        std::fprintf(stderr, "cannot load state %s\n", o.start_path.c_str());
+        return 1;
+    }
     wwf::Renderer ren;
     std::string err;
     if (!ren.open("WWF WrestleMania - engine", wwf::kScreenW, wwf::kScreenH, 1280, 960, err, "display.txt")) {
@@ -535,11 +547,17 @@ int run_window(const Options &o, wwf::Core &core)
     const Uint64 start = last;
     double acc = 0, step_time = 0;
     long steps = 0, shown = 0;
+    bool paused = false, step_once = false, dev_pause_done = false;  // --dev
+    long dev_steps_left = o.dev_steps;
     bool running = true;
     while (running) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
+            if (e.type == SDL_KEYDOWN && !e.key.repeat && o.dev && paused && e.key.keysym.sym == SDLK_F6) {
+                step_once = true;  // dev: one frame per key press, only while paused (no auto-repeat)
+                continue;
+            }
             if (e.type == SDL_KEYDOWN && !e.key.repeat) {
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE: running = false; break;
@@ -553,9 +571,38 @@ int run_window(const Options &o, wwf::Core &core)
                 case SDLK_F10: ren.cycle_filter(); break;
                 case SDLK_F5: ren.toggle_scanlines(); break;
                 case SDLK_F7: std::printf("quick save: %s\n", core.save_state("quick.state") ? "ok" : "failed"); break;
+                case SDLK_SPACE: if (o.dev) paused = !paused; break;  // dev: freeze the match
                 case SDLK_F8: std::printf("quick load: %s\n", core.load_state("quick.state") ? "ok" : "failed"); break;
                 default: break;
                 }
+            }
+        }
+        if (o.dev && o.dev_test) {
+            // The scripted key sequence goes through SDL's own queue, so the real handlers see events.
+            const auto push_key = [](SDL_Keycode key, bool repeat) {
+                SDL_Event ev{};
+                ev.type = SDL_KEYDOWN;
+                ev.key.keysym.sym = key;
+                ev.key.repeat = repeat ? 1 : 0;
+                SDL_PushEvent(&ev);
+            };
+            if (shown == 40) {
+                push_key(SDLK_SPACE, false);
+                std::printf("dev-test: Space -> pause\n");
+            } else if (shown == 70) {
+                push_key(SDLK_F6, false);
+                std::printf("dev-test: F6 press -> one frame\n");
+            } else if (shown == 100) {
+                for (int k = 0; k < 8; ++k) push_key(SDLK_F6, true);
+                std::printf("dev-test: F6 held (8 auto-repeats)\n");
+            } else if (shown == 160) {
+                push_key(SDLK_F6, false);
+                std::printf("dev-test: F6 press -> one frame\n");
+            } else if (shown == 200) {
+                push_key(SDLK_SPACE, false);
+                std::printf("dev-test: Space -> resume\n");
+            } else if (shown == 240) {
+                std::printf("dev-test: done\n");
             }
         }
         const Uint64 now = SDL_GetPerformanceCounter();
@@ -565,13 +612,13 @@ int run_window(const Options &o, wwf::Core &core)
         const bool fast = SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_TAB] != 0;
         acc += fast ? dt * 4 : dt;
         int n = 0;
-        while (acc >= step_s && n < 8) {
-            wwf::ArcadeInput in = wwf::read_keyboard();
+        if (o.dev && paused) acc = 0;  // the clock runs, the game does not
+        const auto run_frame = [&](wwf::ArcadeInput in) -> bool {
             o.script.apply(static_cast<long>(core.frame_count()), in);
             const Uint64 t0 = SDL_GetPerformanceCounter();
             if (!core.step(in)) {
                 std::fprintf(stderr, "%s\n", core.error().c_str());
-                return 1;
+                return false;
             }
             step_time += static_cast<double>(SDL_GetPerformanceCounter() - t0) / freq;
             const auto sound_events = core.take_sound_events();
@@ -580,13 +627,69 @@ int run_window(const Options &o, wwf::Core &core)
                 if (SDL_GetQueuedAudioSize(dev) < max_queued)
                     SDL_QueueAudio(dev, b.data(), static_cast<Uint32>(b.size() * sizeof b[0]));
             }
-            acc -= step_s;
-            n++;
             steps++;
+            return true;
+        };
+        const auto dev_status = [&]() {
+            // The developer status line: frame, both inputs, health, the fighters' mode and animation.
+            wwf::ArcadeInput cur = wwf::read_keyboard();
+            const auto life = core.symbol("life_data");
+            const auto table = core.symbol("process_ptrs");
+            uint32_t fighter[2] = {};
+            unsigned fighter_num[2] = {0, 1};
+            for (unsigned pid = 0, found = 0; pid < 16 && found < 2; ++pid) {
+                const auto base = core.peek32(table + pid * 0x20);  // 32 bytes per process_ptrs entry
+                if (!base || base < 0x01000000u || base >= 0x01100000u) continue;
+                // The player processes sit first in the table; PLYRNUM is 0 for P1 and 2 for P2 here.
+                const auto number = core.peek32(base + 0x580) & 0xFFFF;
+                if (number < 4) {
+                    fighter[found] = base;
+                    fighter_num[found] = number;
+                    ++found;
+                }
+            }
+            const auto health = [&](unsigned i) {
+                return fighter[i] ? core.peek32(life + fighter_num[i] * 0x40) & 0xFFFF : 0;
+            };
+            const auto field = [&](unsigned i, uint32_t offset) {
+                return fighter[i] ? core.peek32(fighter[i] + offset) & 0xFFFF : 0;
+            };
+            char status[320];
+            std::snprintf(status, sizeof status,
+                          "DEV f%ld %s | P1 %04X P2 %04X | HP %u:%u | F1 mode %04X anim %04X | F2 mode %04X anim %04X",
+                          static_cast<long>(core.frame_count()), paused ? "PAUSED" : "RUN", cur.player[0], cur.player[1],
+                          health(0), health(1), field(0, 0x5C0), field(0, 0x660), field(1, 0x5C0), field(1, 0x660));
+            return std::string(status);
+        };
+        if (o.dev && !dev_pause_done && o.dev_pause_at >= 0 && static_cast<long>(core.frame_count()) >= o.dev_pause_at) {
+            dev_pause_done = true;
+            paused = true;
+            std::printf("dev: paused at frame %ld\n", static_cast<long>(core.frame_count()));
+        }
+        if (o.dev && paused) {
+            if (step_once) {
+                if (!run_frame(wwf::read_keyboard())) return 1;  // dev: one frame per N, then frozen again
+                step_once = false;
+                std::printf("dev: %s\n", dev_status().c_str());
+            }
+            if (dev_steps_left > 0) {
+                for (long k = 0; k < dev_steps_left; ++k) {
+                    if (!run_frame(wwf::read_keyboard())) return 1;
+                    std::printf("dev: %s\n", dev_status().c_str());
+                }
+                dev_steps_left = 0;
+            }
+        } else {
+            while (acc >= step_s && n < 8) {
+                if (!run_frame(wwf::read_keyboard())) return 1;
+                acc -= step_s;
+                n++;
+            }
         }
         if (n == 8) acc = 0;
         ren.present(core.frame_argb());
         shown++;
+        if (o.dev) SDL_SetWindowTitle(ren.window(), dev_status().c_str());
     }
     const double wall = static_cast<double>(SDL_GetPerformanceCounter() - start) / freq;
     std::printf("ran %.1f s: %ld game frames (%.2f per second, arcade %.2f), %ld shown, game logic %.3f ms per frame\n",

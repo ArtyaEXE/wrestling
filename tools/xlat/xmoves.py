@@ -1060,10 +1060,10 @@ def emit_move_effect(step, call_targets, result=None):
 
 
 # Effects whose C++ helper leaves the carry untouched (verified by a transitive source scan: their whole
-# closure has no C write and no add/sub/shift). The rest answer in a way the generator cannot name yet
-# (button actions answer through the selected action, handled separately; animation and sound change C
-# on some paths), so they fall back to the flag read until their helpers return the answer.
-EFFECT_KEEPS_CARRY = {'PUSH1', 'PUSHM', 'PULL1', 'PULLM', 'CLIMB_COMMENT', 'JUMP_COMMENT'}
+# closure has no C write and no add/sub/shift). The rest answer in a way the generator cannot name yet:
+# the announcer comment runs the voice queue (it changes C), animation and sound do too, button actions
+# answer through the selected action (handled separately). Those fall back to the flag read at the exit.
+EFFECT_KEEPS_CARRY = {'PUSH1', 'PUSHM', 'PULL1', 'PULLM'}
 
 
 def emit_move_flow(name, body, call_targets=None):

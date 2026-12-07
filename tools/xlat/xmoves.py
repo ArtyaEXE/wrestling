@@ -699,7 +699,7 @@ def carry_expression(flags):
     return None
 
 
-def emit_field_block(body, direct_tail, entry_flags=None, entry_carry=None):
+def emit_field_block(body, direct_tail, entry_flags=None, entry_carry=None, uses_incoming=None):
     """Keep straight-line values local and publish them before leaving the block. Returns the lines and
     the carry state at the fallthrough exit (an expression, or None when the generator cannot name it)."""
     live_in, modified, lines = set(), set(), []
@@ -730,7 +730,8 @@ def emit_field_block(body, direct_tail, entry_flags=None, entry_carry=None):
         if op == 'RETS':
             # A normal exit answers in the carry; the generator names that value, so the caller does
             # not have to read the flag (c->c stays published for the original callers).
-            return [indent + f'next = {carry if carry is not None else "c->c"};', indent + 'return End::Rets;']
+            if carry is None and uses_incoming is not None: uses_incoming.append(True)
+            return [indent + f'next = {carry if carry is not None else "incoming"};', indent + 'return End::Rets;']
         return [indent + f'next = {literal};', indent + 'return End::Jump;']
 
     for code, dest, src, field, x, _ in body:
@@ -983,6 +984,10 @@ def emit_move_call_bindings(before_program, after_program):
 # subtraction has no borrow and is not zero.
 RESULT_LEAVES = {
     'call_cpp<play_sound_effect>': ('sound_effect', 'carry'),
+    'walk_move': ('walk_carry', 'carry'),
+    'call_move_leaf<set_wrestler_xflip>': ('xflip_carry', 'carry'),
+    'call_cpp<request_salt_bucket>': ('salt_carry', 'carry'),
+    'call_cpp<request_impact<ImpactKind::fire_punch>>': ('impact_carry', 'carry'),
     'call_cpp<change_anim1a>': ('animation_start', 'carry'),
     'call_move_leaf<set_target_offsets>': ('target_offsets', 'carry'),
     'restore_human_control': ('human_control', 'carry'),
@@ -1027,7 +1032,15 @@ def emit_move_effect(step, call_targets, result=None):
             # The answer variants: when the original goes through call_cpp, keep its frame (the return
             # word is visible to the sound-board and diagnostic interfaces).
             emitter = {'call_cpp<play_sound_effect>': 'play_sound_effect_answer',
-                       'call_cpp<change_anim1a>': 'change_anim1a_answer'}.get(target, target)
+                       'call_cpp<change_anim1a>': 'change_anim1a_answer',
+                       'walk_move': 'walk_move_answer',
+                       'call_move_leaf<set_wrestler_xflip>': 'set_wrestler_xflip_answer',
+                       'call_cpp<request_salt_bucket>': 'request_salt_bucket_answer'}.get(target, target)
+            if target.startswith('call_cpp<request_impact<'):
+                kind = target[len('call_cpp<request_impact<'):-2]
+                return [f'    bool {variable};', '    hit(p_call);',
+                        f'    if (!call_cpp<request_impact_answer>(c, {{}}, 1, {kind}, std::ref({variable}))) '
+                        'return End::Stopped;']
             if target.startswith('call_cpp<'):
                 return [f'    bool {variable};', '    hit(p_call);',
                         f'    if (!call_cpp<{emitter}>(c, {{}}, 1, std::ref({variable}))) return End::Stopped;']
@@ -1097,6 +1110,8 @@ def emit_move_flow(name, body, call_targets=None):
     mode_vars = []
     comment_vars = []
     wait_vars = []
+    attach_vars = []
+    incoming_used = []
     first = 0
     while first < len(body):
         op = KINDS[body[first][0]]
@@ -1160,6 +1175,12 @@ def emit_move_flow(name, body, call_targets=None):
                 lines.append(f'    if (!continue_waiting_move(c, {var})) return End::Stopped;')
                 carry = var
                 pending_flags = ('result', var, 'carry')
+            elif op == 'ATTACH_PUPPET':
+                var = f'attach_answer{len(attach_vars) + 1}'
+                attach_vars.append(var)
+                lines.append(f'    if (!attach_move_puppet_answer(c, {var})) return End::Stopped;')
+                carry = var
+                pending_flags = ('result', var, 'carry')
             else:
                 if op == 'CALL':
                     target = call_targets.get(body[first][4], '')
@@ -1187,7 +1208,7 @@ def emit_move_flow(name, body, call_targets=None):
             last = first + 1
             while last < len(body) and KINDS[body[last][0]] not in MOVE_EFFECTS:
                 last += 1
-            block, carry = emit_field_block(body[first:last], direct_tail=False, entry_flags=pending_flags,
+            block, carry = emit_field_block(body[first:last], direct_tail=False, entry_flags=pending_flags, uses_incoming=incoming_used,
                                             entry_carry=carry)
             pending_flags = None
             if last != len(body) and carry is not None:
@@ -1200,11 +1221,15 @@ def emit_move_flow(name, body, call_targets=None):
             else:
                 lines += ['    {', *('    ' + line for line in block), '    }']
             first = last
-    for var in reversed(button_vars + sound_vars + anim_vars + mode_vars + comment_vars + wait_vars):
+    for var in reversed(button_vars + sound_vars + anim_vars + mode_vars + comment_vars + wait_vars + attach_vars):
         lines.insert(1, f'    bool {var} = false;')
     if handoff:
         lines.insert(1, '    bool flow_carry = false;')
     context = '*c' if any(re.search(r'\bc\b', line) for line in lines) else '*'
+    if incoming_used:
+        body = '\n'.join([f'End {name}_body(gsp_t {context}, uint32_t {tail}, bool incoming)', *lines, '}'])
+        wrapper = f'End {name}(gsp_t {context}, uint32_t &next) {{ return {name}_body(c, next, c->c != 0); }}'
+        return body + '\n\n' + wrapper
     return '\n'.join([f'End {name}(gsp_t {context}, uint32_t {tail})', *lines, '}'])
 
 

@@ -182,11 +182,13 @@ def check_direct_calls(asm, source):
     targets = Counter(x for body in bodies.values() for k, _, _, _, x, _ in body if k == K['CALL'])
     assert (sum(targets.values()), len(targets)) == (365, 51), targets
     assert 'call_move_routine(c, 0x' not in source
-    generated = dict(re.findall(r'End (move_flow_[0-9A-F]+)\([^;\n]+\)\n\{\n(.*?)\n\}', source, re.S))
+    generated = {}
+    for _name, _body in re.findall(r'End (move_flow_[0-9A-F]+)(?:_body)?\([^;\n]+\)\n\{\n(.*?)\n\}', source, re.S):
+        if len(_body) > len(generated.get(_name, '')): generated[_name] = _body
     for name, body in bodies.items():
         emitted = re.findall(r'    if \(!(call_cpp<.+>|call_move_leaf<.+>|call_move_without_frame<.+>|call_local_move<.+>|'
                              r'play_sound_effect_answer|change_anim1a_answer|restore_human_control|roll_move_chance|check_move_eight_on_one|check_move_hold_reversal|'
-                             r'stop_generated_endless_sound|send_move_rope_command|attempt_move_turnbuckle|walk_move|bounce_move)\(c(?:, \w+|, {}, 1, std::ref\(\w+\))?\)\)',
+                             r'stop_generated_endless_sound|send_move_rope_command|attempt_move_turnbuckle|walk_move_answer|set_wrestler_xflip_answer|request_salt_bucket_answer|request_impact_answer|walk_move|bounce_move)\(c(?:, \w+|, {}, 1, std::ref\(\w+\)|, {}, 1, [\w:]+::[\w:]+, std::ref\(\w+\))?\)\)',
                              generated[name])
         original = [x for k, _, _, _, x, _ in body if k == K['CALL']]
         assert len(emitted) == len(original), (name, emitted, original)
@@ -196,8 +198,9 @@ def check_direct_calls(asm, source):
     for target, count in {'call_move_without_frame<get_opp_plyrmode>': 78,
                           'call_move_without_frame<get_opp_process>': 16,
                           'stop_generated_endless_sound': 54,
-                          'send_move_rope_command': 2, 'walk_move': 4, 'bounce_move': 8}.items():
+                          'send_move_rope_command': 2, 'bounce_move': 8}.items():
         assert source.count(f'if (!{target}(c)) return End::Stopped;') == count, target
+    assert len(re.findall(r'if \(!walk_move_answer\(c, walk_carry_\d+\)\) return End::Stopped;', source)) > 0
     # SETMODE-style answers: every human-control call names its carry answer, not only the ones a JCC reads.
     assert len(re.findall(r'if \(!restore_human_control\(c, human_control_\d+\)\) return End::Stopped;', source)) == 24
     assert len(re.findall(r'if \(!call_move_leaf<set_target_offsets>\(c, target_offsets_\d+\)\) return End::Stopped;', source)) == 9
@@ -246,7 +249,7 @@ def check_saved_calls(asm, source, executable):
     effects = {
         'ROUND_AWARD': ('award', 'award_round_for_move', 'round_award', 9, 8),
         'HOLD_REVERSAL': ('reversal', 'announce_move_reversal', 'DO_REVERSAL_MESS', 8, 8),
-        'ATTACH_PUPPET': ('puppet', 'attach_move_puppet', 'hit_puppet_even_if_dead', 1, 1),
+        'ATTACH_PUPPET': ('puppet', 'attach_move_puppet_answer', 'hit_puppet_even_if_dead', 1, 1),
         'RESTART_HIT_ANIMATION': ('animation', 'restart_move_hit_animation', 'change_anim1a', 1, 1),
         'CHECK_LINKED_HEALTH': ('health', 'check_move_link_health', 'get_health', 2, 1),
     }

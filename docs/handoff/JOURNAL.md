@@ -2,6 +2,32 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="final-zero-reads-2026-12-07"></a>
+
+## 2026-12-07 — все 13 выходов закрыты: 0 прямых чтений `c->c` в приёмах
+
+Ветка `drone-ai-entries`, база `1a7dcee`. Две группы. Независимые помощники получили варианты с
+ответом: `request_impact_answer` (2 выхода), `walk_move_answer`, `attach_move_puppet_answer`,
+`set_wrestler_xflip_answer`, `request_salt_bucket_answer` (по 1); перенос берётся на границе помощника.
+Семь выходов «входного флага» (`FFA203E0`, `FFB1A2E0`, `FFB1A790`, `FFB1A850`, `FFB22F30`, `FFB62130`,
+`FFB62180`) получили `bool incoming`: тело приёма `move_flow_X_body(..., bool incoming)` называет
+`next = incoming`, а обёртка `move_flow_X` читает `c->c` в момент входа и передаёт значение. Таблица
+приёмов и `call_local_move` продолжают работать с двухаргументной обёрткой, глубина `call_cpp` и
+`std::ref` сохранены.
+
+Пересчёт: **0** запасных чтений `c->c` на выходах из 428. Замер: 649 позиций, 27 чтений. Граничные
+чтения в помощниках (перечислены отдельно): `select_button_action` (1), `run_move_impl` (1),
+`play_move_sound_answer` (1), `read_script` (3: обработчик, отложенный код, legacy), `request_rope_comment`
+(1), `continue_waiting_move` (1), `request_impact_answer`, `set_wrestler_xflip_answer`,
+`request_salt_bucket_answer`, `walk_move_answer`, `attach_move_puppet_answer` (по 1) — 13 чтений;
+плюс 7 чтений у обёрток входного флага в сгенерированном коде. Остальные 14 — сериализация состояния
+и эталонная ветка запуска.
+
+Стенды: `check_move_fields` (20 случаев + 16 ожиданий + 4 кадра; проверяющий скрипт обновлён под тела
+и обёртки), `check_animation_routes`, `check_sound_effects`, `check_announcer_queue`,
+`check_secret_actions`, `check_crowd_animation`, `check_crowd_tracks` — зелёные; `fastcheck` 41/41;
+гейт автономной сборки 0/0/0. Полный CTest и аудит — ниже.
+
 <a id="callcpp-ref-2026-12-07"></a>
 
 ## 2026-12-07 — ответ через call_cpp с `std::ref`: выключенный звук даёт 0

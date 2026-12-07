@@ -409,6 +409,13 @@ bool salt_bucket_disabled(gsp_t *c)
 }
 }
 
+bool request_salt_bucket_answer(gsp_t *c, bool &answer)
+{
+    const bool ok = request_salt_bucket(c);
+    answer = c->c != 0;  // boundary: the carry the salt-bucket request leaves
+    return ok;
+}
+
 bool request_salt_bucket(gsp_t *c)
 {
     if (salt_bucket_disabled(c)) return true;

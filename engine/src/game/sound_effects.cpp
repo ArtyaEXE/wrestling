@@ -74,7 +74,7 @@ unsigned choose_track(gsp_t *c, uint32_t requested_priority)
     r[A5] = lowest_priority;
     r[A6] = effects.tracks[lowest].allocation_entry;
     gsp_sub(c, requested_priority, lowest_priority, 0);
-    if (c->n ^ c->v) {
+    if (static_cast<int32_t>(requested_priority) < static_cast<int32_t>(lowest_priority)) {
         native::hit(outranked);
         return unsigned(effects.tracks.size());
     }

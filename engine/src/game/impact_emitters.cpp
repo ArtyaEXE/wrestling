@@ -96,7 +96,7 @@ int start_burst(gsp_t *c)
     if (!Salt) {
         c->r[A14] = rd_word(c, fx.count);
         gsp_sub(c, c->r[A14], eq::game::DEBRIS_MAX, 0);
-        if (!(c->n ^ c->v)) { native::hit(limited); return die(c, fx.end); }
+        if (static_cast<int32_t>(c->r[A14]) >= static_cast<int32_t>(eq::game::DEBRIS_MAX)) { native::hit(limited); return die(c, fx.end); }
         wr_word(c, fx.count, c->r[A14] + 1);
     }
     const auto offsets = task.locals.a11, proc = task.slot;

@@ -141,7 +141,7 @@ bool tick_60hz(gsp_t *c, InterruptState &state)
     native::hit(eighth);
     c->r[A0] = read_frame_word(c, FrameWord::elapsed);
     gsp_sub(c, c->r[A0], 400, 0);
-    if (!c->c) {
+    if (c->r[A0] >= 400) {
         state.pc = frame.restart;
         return false;
     }

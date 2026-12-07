@@ -552,8 +552,8 @@ int run_window(const Options &o, wwf::Core &core)
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) running = false;
-            if (e.type == SDL_KEYDOWN && o.dev && e.key.keysym.sym == SDLK_F6) {
-                step_once = true;  // dev: one frame per press; holding F6 auto-repeats the presses
+            if (e.type == SDL_KEYDOWN && !e.key.repeat && o.dev && paused && e.key.keysym.sym == SDLK_F6) {
+                step_once = true;  // dev: one frame per key press, only while paused (no auto-repeat)
                 continue;
             }
             if (e.type == SDL_KEYDOWN && !e.key.repeat) {
@@ -604,15 +604,23 @@ int run_window(const Options &o, wwf::Core &core)
             // The developer status line: frame, both inputs, health, the fighters' mode and animation.
             wwf::ArcadeInput cur = wwf::read_keyboard();
             const auto life = core.symbol("life_data");
-            const auto health = [&](unsigned p) { return core.peek32(life + p * 0x40) & 0xFFFF; };
             const auto table = core.symbol("process_ptrs");
             uint32_t fighter[2] = {};
+            unsigned fighter_num[2] = {0, 1};
             for (unsigned pid = 0, found = 0; pid < 16 && found < 2; ++pid) {
                 const auto base = core.peek32(table + pid * 0x20);  // 32 bytes per process_ptrs entry
                 if (!base || base < 0x01000000u || base >= 0x01100000u) continue;
                 // The player processes sit first in the table; PLYRNUM is 0 for P1 and 2 for P2 here.
-                if ((core.peek32(base + 0x580) & 0xFFFF) < 4) fighter[found++] = base;
+                const auto number = core.peek32(base + 0x580) & 0xFFFF;
+                if (number < 4) {
+                    fighter[found] = base;
+                    fighter_num[found] = number;
+                    ++found;
+                }
             }
+            const auto health = [&](unsigned i) {
+                return fighter[i] ? core.peek32(life + fighter_num[i] * 0x40) & 0xFFFF : 0;
+            };
             const auto field = [&](unsigned i, uint32_t offset) {
                 return fighter[i] ? core.peek32(fighter[i] + offset) & 0xFFFF : 0;
             };

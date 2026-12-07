@@ -10,6 +10,7 @@ bool init_wrestler_animation(gsp_t *c);
 bool refresh_round_wrestler(gsp_t *c);
 bool mark_raised_arm(gsp_t *c);
 bool restore_human_control(gsp_t *c);
+bool restore_human_control(gsp_t *c, bool &answer);
 void bind_pin_escape(const Symbols &s);
 bool finish_pin_escape_count(gsp_t *c);
 bool register_round_reset(const SymbolLookup &sym, std::string &error);

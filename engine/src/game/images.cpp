@@ -172,7 +172,7 @@ void tgt_ground(gsp_t *c)
 
 // Target offsets for target area a0 of the wrestler a11 in his mode (a table per mode: 5 areas per wrestler, 3
 // words each).
-void set_target_offsets(gsp_t *c)
+bool set_target_offsets(gsp_t *c)
 {
     uint32_t *r = c->r;
     r[A14] = observe_fighter_word(c, r[A11], FighterWord::character);
@@ -182,12 +182,15 @@ void set_target_offsets(gsp_t *c)
     r[A0] = kTargetOffsetBits;
     r[A1] = low_product(c, r[A1], r[A0]);
     r[A0] = load(c, gsp_add(c, gsp_sll(c, observe_fighter_word(c, r[A11], FighterWord::mode), 5), A.target_mode_table, 0), 1);
+    const auto lhs = r[A1];
     r[A1] = gsp_add(c, r[A1], r[A0], 0);
+    const bool answer = r[A1] < lhs;  // the last address addition's carry; loads and stores keep it
     store_field(c, r[A13] + P::TGT_XOFF, 0, r[A0] = load(c, r[A1]));
     r[A1] += 16;
     store_field(c, r[A13] + P::TGT_YOFF, 0, r[A0] = load(c, r[A1]));
     r[A1] += 16;
     store_field(c, r[A13] + P::TGT_ZOFF, 0, r[A0] = load(c, r[A1]));
+    return answer;
 }
 
 void apply_target_area(gsp_t *c, uint32_t wrestler, uint32_t opponent, unsigned area)
@@ -397,6 +400,13 @@ bool change_object_image(gsp_t *c, uint32_t object, uint32_t image, uint32_t cal
 namespace {
 
 template <void (*F)(gsp_t *)>
+int entry(gsp_t *c)
+{
+    F(c);
+    return c->stop ? 1 : returns(c);
+}
+
+template <bool (*F)(gsp_t *)>
 int entry(gsp_t *c)
 {
     F(c);

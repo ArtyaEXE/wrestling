@@ -603,7 +603,16 @@ void Core::set_frame_insns(int32_t n) { impl_->m.frame_insns = n; }
 void Core::enable_original_block_profile() {}
 bool Core::enable_gameplay_block_profile() { return false; }
 void Core::enable_sync_call_profile() {}
-bool Core::write_sync_call_profile(const std::string &) const { return true; }
+bool Core::write_sync_call_profile(const std::string &path) const
+{
+    // The standalone player has no CPU dispatcher: the profile is the header with no targets, and the
+    // acceptance scripts still read it to confirm that no synchronous calls happened.
+    auto *file = std::fopen(path.c_str(), "w");
+    if (!file) return false;
+    std::fputs("address\tcalls\tsymbol\n", file);
+    const bool ok = !std::ferror(file);
+    return std::fclose(file) == 0 && ok;
+}
 bool Core::write_gameplay_block_profile(const std::string &) const { return true; }
 bool Core::write_original_block_profile(const std::string &) const { return true; }
 void Core::enable_dispatch_profile() {}

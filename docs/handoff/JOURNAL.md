@@ -2,6 +2,37 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="milestone5-acceptance-2026-12-07"></a>
+
+## 2026-12-07 — приёмка вехи 5: самостоятельный EXE без машины и повторная приёмка вех 1–4
+
+Ветка `drone-ai-entries`, база `1841efe`. Игровой EXE `wwf_game` собран без архива переведённой игры,
+без объектов ядра CPU и нативного слоя, без символов `gsp_*` и без встроенных копий API:
+`check_player_without_machine` — 0/0/0, `check_player_linkage` — 0 функций CPU и `gsp_run` не слинкован.
+Замер флагов: 638 позиций (игра 626, машинный слой 0, формат 12); из 19 чтений 12 — сериализация
+состояния, 2 — эталонная ветка запуска, 5 — известные «ответы через флаги». Приёмка вех 1–4 на этом EXE:
+`check_free_play_no_modules` (первый удар в трёх вариантах по 1 052 кадра, канаты 2 100 + 50),
+`check_match_outcomes_no_modules` (победа 3 450, Continue 7 082, истечение 7 873 кадра),
+`check_championship_no_modules` (36 580 кадров, 1 164 349 прямых снов, 0 пробуждений через CPU),
+`check_clock_timeout_no_modules` (4 000 кадров), `check_record_and_screens_no_modules` (43 170 кадров,
+`BCDEF` после перезапуска), `check_panel_snapshots`, `check_attract_no_modules` (110 000 + 16 000 + 200 +
+24 000 кадров без входа в CPU), `game_check` (8 сценариев, 77 800 кадров), `fastcheck` 41/41, CTest
+215/215, сохранение настроек — три CMOS-теста. `route_coverage` на `build/cov` — **41 из 41 маршрута**,
+35 170 из 41 044 строк `engine/src/game` (85,7 %) и 3 164 из 3 778 функций; `taker_coffin` больше не
+падает.
+
+По дороге исправлены две вещи, мешавшие приёмке. Самостоятельный `Core` (`game/player.cpp`) на
+`--sync-calls` возвращал успех, не создавая файл, который читают `match_outcomes.cmake`,
+`championship.cmake` и `record_and_screens.py`; теперь пишется заголовок без строк — это и есть
+«синхронных вызовов нет». Стенды `bench_roster_reference`/`bench_roster_native`/`bench_anim_coverage`
+после разделения `wwf_execution_*` не линковали нужный вариант диспетчера; добавлены
+`wwf_execution_reference` и `wwf_execution_game`.
+
+Отдельно: `check_screen_effects_standalone` (нативная фаза масштаба экрана и `BLOW_0_TO_1` на resume),
+`check_crowd_animation_standalone`, `check_particle_animation_standalone` и `check_round_reset` падают
+одинаково и на предыдущих master — это старые разрывы вспомогательных стендов, не вехи; их маршруты
+покрыты CTest и `fastcheck`.
+
 <a id="registry-flags-2026-12-07"></a>
 
 ## 2026-12-07 — реестр выходов и титры: комбо-метр, лестница и строки без чтения флагов

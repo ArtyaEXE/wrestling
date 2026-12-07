@@ -2,6 +2,25 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="awards-flags-2026-12-07"></a>
+
+## 2026-12-07 — награды и инициалы: рекорд, подсказка и таблица без чтения флагов
+
+Ветка `drone-ai-entries`, база `22f12eb`. В `award_dufus.cpp`, `award_options.cpp`, `high_scores.cpp`,
+`initials_entry.cpp`, `win_streak.cpp`, `select_messages.cpp` и `selection_wait.cpp` было 11 чтений флагов,
+осталось **0**. `zero` — `value == 0` (флаги по-прежнему публикуются); `disable_hint_entry` — знаковое
+`slot < 2`; `draw_row` — равенство операндов; `finish` — новый `inits_dirty_value` (void-вход для эталона
+оставлен); `replace_wins` — `none` значением; `draw_buyin_text`/`show_join_text`/`wait_initials` —
+`read_adjustment` значением; `check_credit` — нехватка через `can_*_short`; `check_pin_check` — `A0` после
+`check_score`.
+
+**Проверка.** `check_high_scores` — 527 случаев таблиц; `check_initials_entry` — 50 случаев;
+`check_win_streak` — 2816 отображений (3424 исчерпаний, 352 диагностики); `check_select_messages` — 96
+потоков палитры; `check_selection_wait` — имя при пустой/занятой очереди; `check_award_options` — восемь
+входов; `game_check` — 8 сценариев, 77 800 кадров (PSTATUS 6432 и 6461); `fastcheck --game --from 2400` —
+41/41; CTest и `tools/build_engine.cmd` — 215/215. Замер флагов: **644** позиции (игра 632, машинный слой
+0, формат 12) против 655; чтений 25 против 36.
+
 <a id="sound-flags-2026-12-07"></a>
 
 ## 2026-12-07 — звук и кадровое прерывание: канал, серия и ожидание без чтения флагов

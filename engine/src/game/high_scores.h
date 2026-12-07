@@ -5,6 +5,7 @@ namespace wwf::game {
 enum class ScoreTable { intercontinental, world, tag, pin, streak };
 void bind_score_tables(const Symbols &s);
 void inits_dirty(gsp_t *c);
+bool inits_dirty_value(gsp_t *c);
 bool cursor_position(gsp_t *c);
 bool initials_string(gsp_t *c);
 bool letter_grid(gsp_t *c);

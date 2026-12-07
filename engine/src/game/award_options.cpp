@@ -199,8 +199,9 @@ int disable_hint_entry(gsp_t *c)
 {
     const auto fighter = Process(c).base;
     auto &r = c->r;
-    gsp_sub(c, fighter_word(c, fighter, FighterWord::roster_slot), 2, 0);
-    if (c->n ^ c->v) {
+    const auto slot = fighter_word(c, fighter, FighterWord::roster_slot);
+    gsp_sub(c, slot, 2, 0);
+    if (static_cast<int32_t>(slot) < 2) {
         native::hit(hint_disabled);
         r[A1] = gsp_sub(c, r[A1], 1, 0);
         const auto address = hint_flags(c, fighter);

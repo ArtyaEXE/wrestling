@@ -64,7 +64,7 @@ bool draw_row(gsp_t *c, Table table, const Page &page)
         c->r[A1] = gsp_srl(c, gsp_add(c,c->r[A1],1,0),1);
     if (scroll) c->r[A5] = rd_word(c, scores.starting);
     gsp_sub(c, c->r[scroll ? A5 : A3], c->r[A1], 0);
-    if (c->z) {
+    if (c->r[scroll ? A5 : A3] == c->r[A1]) {
         native::hit(highlighted);
         move_value(c, A11, scores.blue);
     }

@@ -108,7 +108,7 @@ bool draw_buyin_text(gsp_t *c)
 {
     const auto arg = c->r[A10];
     if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJFREPL}})) return false;
-    if (!c->z) {
+    if (c->r[A0] != 0) {
         return buyin_line(c, screen.continue_layouts[0][arg != 0], screen.continue_text[0]) &&
                buyin_line(c, screen.continue_layouts[1][arg != 0], screen.continue_text[1]) &&
                buyin_line(c, arg ? screen.continue_layouts[2][1] : screen.buyin_layouts[3][0],
@@ -147,7 +147,7 @@ int check_credit(gsp_t *c, bool continuing);
 int show_join_text(gsp_t *c)
 {
     if (!ensure_name(c) || !call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJFREPL}})) return 1;
-    if (!c->z) {
+    if (c->r[A0] != 0) {
         if (!text_line(c, 0, 0) || !text_line(c, 1, 1) || !text_line(c, 2, 2)) return 1;
     } else {
         const auto name = c->r[A8];
@@ -170,8 +170,10 @@ int show_join_text(gsp_t *c)
 
 int check_credit(gsp_t *c, bool continuing)
 {
-    if (!(continuing ? call_cpp<can_continue_with_credits>(c) : call_cpp<can_start_with_credits>(c))) return 1;
-    if (!call_cpp<replace_sprite_image>(c, {{A0, c->c ? screen.insert : screen.start}, {A8, rd_long(c, c->r[A13] + kName)}})) return 1;
+    bool short_of_credits = false;
+    if (!(continuing ? call_cpp<can_continue_short>(c, {}, 1, &short_of_credits)
+                     : call_cpp<can_start_short>(c, {}, 1, &short_of_credits))) return 1;
+    if (!call_cpp<replace_sprite_image>(c, {{A0, short_of_credits ? screen.insert : screen.start}, {A8, rd_long(c, c->r[A13] + kName)}})) return 1;
     const auto player = c->r[A10], mask = 1u << player;
     if (continuing && !(rd_word(c, screen.old_status) & mask) && !(rd_word(c, screen.status) & mask)) {
         if (!call_cpp<clear_icon_total>(c, {{A8, player}}) || !call_cpp<delete_bonus_icons>(c)) return 1;
@@ -290,7 +292,7 @@ template<bool Active> int wait_initials(gsp_t *c, bool resume = false)
     {
         Frame prompt(c);
         if (!call_cpp<read_adjustment>(c, {{A0, eq::audit::ADJFREPL}})) return 1;
-        if (!c->z) {
+        if (c->r[A0] != 0) {
             for (unsigned line = 0; line < 3; ++line)
                 if (!prompt_line(c, screen.continue_layouts[line], screen.continue_text[line])) return 1;
         } else if (!jump(c, screen.buyin)) return 1;

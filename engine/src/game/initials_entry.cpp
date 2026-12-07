@@ -144,8 +144,7 @@ int finish_wake(gsp_t *c)
 int finish(gsp_t *c)
 {
     native::hit(finished);
-    inits_dirty(c);
-    if (!c->z) return close_entry(c, true);
+    if (inits_dirty_value(c)) return close_entry(c, true);
     if (!play(c, 0xcb + (player(c) != 0))) return 1;
     save(c, c->r[A4]);
     save(c, c->r[A6]);

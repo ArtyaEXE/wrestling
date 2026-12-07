@@ -131,7 +131,7 @@ int check_pin(gsp_t *c)
     c->r[A11] = scene.low_table;
     wr_long(c, c->r[A13] + 0x190, scene.low_table);
     if (!call_cpp<check_score>(c, {{A0, rd_long(c, scene.timers + c->r[A8] * 32)}, {A3, 0}, {A8, scene.scores}})) return 1;
-    if (c->z) return finish_pin_check(c);
+    if (c->r[A0] == 0) return finish_pin_check(c);
     const auto player = c->r[A10];
     if (!rd_long(c, scene.entered + player * 48)) {
         if (!call_sound_word(c, 998)) return 1;

@@ -113,7 +113,7 @@ int resume_skirt_upload(gsp_t *c)
 }
 } // namespace
 
-std::optional<PaletteSlot> load_game_palette(gsp_t *c, uint32_t source, unsigned)
+static std::optional<PaletteSlot> load_game_palette_answer(gsp_t *c, uint32_t source, bool *answer)
 {
     namespace P = eq::sys;
     const auto allocation = install_foreground_palette(c, source);
@@ -133,15 +133,29 @@ std::optional<PaletteSlot> load_game_palette(gsp_t *c, uint32_t source, unsigned
     if (installed) {
         r[A0] = installed->color_map();
         const auto cursor = installed->address + (allocation.admission ? 0 : P::PALRSIZ);
+        const auto lhs = cursor;
         r[A1] = gsp_add(c, cursor, 1, 0);
+        if (answer) *answer = r[A1] < lhs;
     } else {
         r[A0] = 0;
         r[A1] = allocation.slot ? allocation.slot->address + P::PALRSIZ : allocation.pool_end;
         set_result_flags(c, r[A2]);
         c->c = 0;
         c->z = 1;
+        if (answer) *answer = false;  // a declined palette resets the carry to zero
     }
     return installed;
+}
+
+std::optional<PaletteSlot> load_game_palette(gsp_t *c, uint32_t source, unsigned)
+{
+    return load_game_palette_answer(c, source, nullptr);
+}
+
+bool get_foreground_palette_answer(gsp_t *c, bool &answer)
+{
+    load_game_palette_answer(c, c->r[A0], &answer);
+    return true;
 }
 
 bool get_foreground_palette(gsp_t *c)

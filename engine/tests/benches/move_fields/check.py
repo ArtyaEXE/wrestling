@@ -188,7 +188,7 @@ def check_direct_calls(asm, source):
     for name, body in bodies.items():
         emitted = re.findall(r'    if \(!(call_cpp<.+>|call_move_leaf<.+>|call_move_without_frame<.+>|call_local_move<.+>|'
                              r'play_sound_effect_answer|change_anim1a_answer|restore_human_control|roll_move_chance|check_move_eight_on_one|check_move_hold_reversal|'
-                             r'stop_generated_endless_sound|send_move_rope_command|attempt_move_turnbuckle|walk_move_answer|set_wrestler_xflip_answer|request_salt_bucket_answer|request_impact_answer|walk_move|bounce_move)\(c(?:, \w+|, {}, 1, std::ref\(\w+\)|, {}, 1, [\w:]+::[\w:]+, std::ref\(\w+\))?\)\)',
+                             r'stop_generated_endless_sound|send_move_rope_command|attempt_move_turnbuckle|walk_move_answer|set_wrestler_xflip_answer|request_salt_bucket_answer|request_impact_answer|get_health_both|move_comment_answer|get_foreground_palette_answer|walk_move|bounce_move)\(c(?:, \w+, \w+|, \w+|, {}, 1, std::ref\(\w+\)|, {}, 1, [\w:]+::[\w:]+, std::ref\(\w+\))?\)\)',
                              generated[name])
         original = [x for k, _, _, _, x, _ in body if k == K['CALL']]
         assert len(emitted) == len(original), (name, emitted, original)
@@ -213,7 +213,7 @@ def check_direct_calls(asm, source):
             'if (!call_move_without_frame<keep_attached>(c, still_attached)) return End::Stopped;': 8,
             'if (!check_move_hold_reversal(c, reversed)) return End::Stopped;': 16,
             'if (!attempt_move_turnbuckle(c, climbing)) return End::Stopped;': 8,
-            'if (!call_move_without_frame<get_health>(c, has_health)) return End::Stopped;': 1,
+            'if (!get_health_both(c, has_health, has_health_carry)) return End::Stopped;': 1,
             'if (!call_move_without_frame<check_combo_meter>(c, reached)) return End::Stopped;': 2,
             'if (!check_move_eight_on_one(c, eight_on_one)) return End::Stopped;': 1,
             'if (!roll_move_chance(c, success)) return End::Stopped;': 1}.items():
@@ -251,7 +251,7 @@ def check_saved_calls(asm, source, executable):
         'HOLD_REVERSAL': ('reversal', 'announce_move_reversal', 'DO_REVERSAL_MESS', 8, 8),
         'ATTACH_PUPPET': ('puppet', 'attach_move_puppet_answer', 'hit_puppet_even_if_dead', 1, 1),
         'RESTART_HIT_ANIMATION': ('animation', 'restart_move_hit_animation', 'change_anim1a', 1, 1),
-        'CHECK_LINKED_HEALTH': ('health', 'check_move_link_health', 'get_health', 2, 1),
+        'CHECK_LINKED_HEALTH': ('health', 'check_move_link_health_answer', 'get_health', 2, 1),
     }
     emitted = {name: len(re.findall(r'\b' + name + r'\(c', source))
                for name in ('gsp_push', 'gsp_pop', *(row[1] for row in effects.values()))}

@@ -370,6 +370,18 @@ void bind_move_comments(const Symbols &s)
     }
 }
 
+bool request_move_comment_answer(gsp_t *c, MoveComment kind, bool &answer)
+{
+    const bool ok = request_move_comment(c, kind);
+    answer = c->c != 0;  // boundary: the speech queue's carry
+    return ok;
+}
+
+bool move_comment_answer(gsp_t *c, MoveComment kind, bool &answer)
+{
+    return request_move_comment_answer(c, kind, answer);
+}
+
 bool request_move_comment(gsp_t *c, MoveComment kind)
 {
     return create_comment(c, events[static_cast<unsigned>(kind)], c->r[A13], c->r[A10]);

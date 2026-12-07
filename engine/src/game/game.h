@@ -248,6 +248,7 @@ bool start_fighter_animation(gsp_t *c, uint32_t wrestler, uint32_t script, Anima
                              bool *carry = nullptr);
 bool change_anim1(gsp_t *c);         // A0: the script
 bool change_anim1a(gsp_t *c);
+bool get_foreground_palette_answer(gsp_t *c, bool &answer);
 bool change_anim1a_answer(gsp_t *c, bool &answer);
 bool restart_animation_from_input_task(gsp_t *c, uint32_t fighter, uint32_t script);
 bool change_anim2(gsp_t *c);
@@ -260,6 +261,7 @@ bool award_round_for_move(gsp_t *c, uint32_t award);
 bool announce_move_reversal(gsp_t *c);
 bool attach_move_puppet(gsp_t *c);
 bool attach_move_puppet_answer(gsp_t *c, bool &answer);
+bool check_move_link_health_answer(gsp_t *c);
 bool restart_move_hit_animation(gsp_t *c, uint32_t scripts);
 void check_move_link_health(gsp_t *c);
 // leaves.cpp (WRESTLE / WRESTLE2 small routines; registers and flags as the original's).

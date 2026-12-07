@@ -51,6 +51,13 @@ bool load_slot(gsp_t *c)
 }
 }
 
+bool get_foreground_palette_answer(gsp_t *c, bool &answer)
+{
+    const bool ok = get_foreground_palette(c);
+    answer = c->c != 0;  // reference build: boundary, the machine's carry
+    return ok;
+}
+
 bool get_foreground_palette(gsp_t *c)
 {
     auto &r = c->r;

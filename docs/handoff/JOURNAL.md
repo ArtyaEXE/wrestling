@@ -2,6 +2,30 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="target-offsets-2026-12-07"></a>
+
+## 2026-12-07 — ответы set_target_offsets и restore_human_control: 73 → 40
+
+Ветка `drone-ai-entries`, база `d4e3d13`. `set_target_offsets` теперь возвращает перенос последнего
+сложения адреса (`r[A1] = gsp_add(r[A1], r[A0])`), зафиксированный до загрузок и записей; для этого
+добавлены bool-перегрузки `entry`/`invoke_leaf`, чтобы регистрация нативной таблицы осталась прежней.
+`restore_human_control` отдаёт ответ `roster_slot < 2` (заём `gsp_sub`), который выставляет
+`restore_human_control(c, bool&)`; регистрация и адресные входы используют обёртку с прежней
+одноаргументной формой. В генераторе `RESULT_LEAVES` пополнился `call_move_leaf<set_target_offsets>` и
+`restore_human_control`, а вызовы carry-семейства теперь называют ответ (`<family>_<шаг>`) даже без
+следующего JCC.
+
+Пересчёт: 428 выходов, запасное `c->c` — **40** (было 73): закрыты 9 `set_target_offsets` и 24 места
+`restore_human_control` (8 выходов после поднятия руки плюс распространение ответа по остальным
+вызовам). Остаток: 16 `CLIMB/JUMP_COMMENT`, 8 `WAIT_ANIMATION`, 2 `request_impact`, 2
+`get_foreground_palette`, 2 `play_sound_effect`, 2 `CHECK_LINKED_HEALTH`, по 1 — `change_anim1a`,
+`ATTACH_PUPPET`, `get_health`, `move_comment`, `set_wrestler_xflip`, `request_salt_bucket`, и 2 прочих.
+Замер флагов: **642 позиции, 20 чтений** (не изменился).
+
+Стенды: `check_move_fields` (20 случаев; ожидания проверяющего скрипта обновлены на 2-аргументные
+вызовы), `check_animation_routes`, `check_announcer_queue` — зелёные; `fastcheck` 41/41; гейт
+автономной сборки 0/0/0. Полный аудит — в конце пакета CALL.
+
 <a id="setmode-answers-2026-12-07"></a>
 
 ## 2026-12-07 — SETMODE: ответ сравнения, 51 выход закрыт

@@ -792,13 +792,13 @@ CTest и `tools/build_engine.cmd` — 215/215. Замер флагов: 655 по
 для адресной ветки и `run_move_impl` для общих действий), 1 — нулевой запасной звук
 (`play_move_sound_answer`). Секретные условия, шаг заставки, переход толпы и звуковые выходы больше не
 читают флаг.
-Сгенерированные приёмы (`xlat/moves.inc`) называют ответ в `next`; из 428 нормальных выходов **73**
-пока падают на запасное `c->c` (113 звуковых, 63 анимационных и 51 SETMODE закрыты значением).
-Источники: **28** — `CALL` без семейства carry, **16** — `ANIM`,
-**16** — `CLIMB/JUMP_COMMENT` (правило исправлено: ответ берётся после вызова, а не
-до), **8** — `WAIT_ANIMATION`, **2** — входной перенос, **2** — `CHECK_LINKED_HEALTH`,
-**1** — `ATTACH_PUPPET`. Это и общие действия — следующий пункт, полный уход от старого регистрового
-представления остаётся отдельной задачей.
+Сгенерированные приёмы (`xlat/moves.inc`) называют ответ в `next`; из 428 нормальных выходов **40**
+пока падают на запасное `c->c` (113 звуковых, 63 анимационных, 51 SETMODE, 9 set_target_offsets и
+24 restore_human_control закрыты значением). Источники: **16** — `CLIMB/JUMP_COMMENT`, **8** —
+`WAIT_ANIMATION`, **2** — `request_impact`, **2** — `get_foreground_palette`, **2** — `play_sound_effect`,
+**2** — `CHECK_LINKED_HEALTH`, по 1 — `change_anim1a`, `ATTACH_PUPPET`, `get_health`, `move_comment`,
+`set_wrestler_xflip`, `request_salt_bucket`, и 2 прочих. Это и общие действия — следующий пункт,
+полный уход от старого регистрового представления остаётся отдельной задачей.
 
 ### Явные ответы вместо флагов: секрет, заставка, толпа и локальные приёмы
 
@@ -819,16 +819,19 @@ CTest и `tools/build_engine.cmd` — 215/215. Замер флагов: 655 по
 Перенос между блоками идёт через `flow_carry`. Анимация идёт значением: `read_script` отдаёт
 вычисленный бит кадра, сохранение скрипта — 0, обработчик команды — свой флаг; `start_move_animation`
 доносит ответ до `anim_answer`. `SETMODE` идёт значением сравнения: ответ — заём `cmpi mode_dead`,
-N/Z — от восстановленного `A0` (как делает `pop`), генератор держит `mode_answer`. Граница остатка:
-**73** из 428 выходов: **28** — `CALL`, **16** — `ANIM`, **16** — `CLIMB/JUMP_COMMENT`,
-**8** — `WAIT_ANIMATION`, **2** — входной перенос, **2** — `CHECK_LINKED_HEALTH`, **1** — `ATTACH_PUPPET`;
-общие действия (`Prog::shared_action`) отвечают только переносом. Следующий пакет: `CALL` и входной
-перенос. Замер: 642 позиции, 20 чтений.
+N/Z — от восстановленного `A0` (как делает `pop`), генератор держит `mode_answer`. Ответы
+`set_target_offsets` (заём последнего сложения адреса) и `restore_human_control` (`roster_slot < 2`)
+доведены до выходов; carry-семейство вызовов называет ответ даже без следующего JCC. Граница остатка:
+**40** из 428 выходов: **16** — `CLIMB/JUMP_COMMENT`, **8** — `WAIT_ANIMATION`,
+**2** — `request_impact`, **2** — `get_foreground_palette`, **2** — `play_sound_effect`,
+**2** — `CHECK_LINKED_HEALTH`, по 1 — `change_anim1a`, `ATTACH_PUPPET`, `get_health`, `move_comment`,
+`set_wrestler_xflip`, `request_salt_bucket`, и 2 прочих; общие действия (`Prog::shared_action`) отвечают
+только переносом. Замер: 642 позиции, 20 чтений.
 Приёмка: `check_sound_effects`, `check_announcer_voice`, `check_announcer_queue`, `check_sound_tick`,
 `check_animation_routes`, `check_fighter_animation_standalone`, `check_crowd_tracks` (432 команды,
 24 стека, 224 раскладки, 896 снов), `check_crowd_animation` (384 потока, 18 спавнов),
-`check_secret_actions` (3 844 случая, 349 продолжений), `check_move_fields` (18 случаев: 6 перезаписи,
-6 кнопки, 4 угла канатов и 2 старта анимации), `check_attract_no_modules` (110 000 + 16 000 + 200 +
+`check_secret_actions` (3 844 случая, 349 продолжений), `check_move_fields` (20 случаев: 6 перезаписи,
+6 кнопки, 4 угла канатов, 2 старта анимации и 2 SETMODE), `check_attract_no_modules` (110 000 + 16 000 + 200 +
 24 000 кадров), `game_check` 8 сценариев и 77 800 кадров, `fastcheck` 41/41. Свежий аудит на чистом коммите `f4768e6`: 164 пункта, 24 880 мест,
 185 просмотров, 20 косвенных, контроли прошли. Гибридные гейты толпы отвязаны
 от сломанного standalone (`check_crowd_animation_standalone`, `check_crowd_continuations` — отдельная

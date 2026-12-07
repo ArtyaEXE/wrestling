@@ -498,6 +498,24 @@ bool restore_human_control(gsp_t *c)
 }
 
 namespace {
+// The registration and the address entries take the 1-arg form; the overload set would be ambiguous.
+bool restore_human_control_cpp(gsp_t *c) { return restore_human_control(c); }
+}
+
+bool restore_human_control(gsp_t *c, bool &answer)
+{
+    c->r[A14] = fighter_word(c, c->r[A13], FighterWord::roster_slot);
+    answer = static_cast<uint32_t>(c->r[A14]) < 2;  // the comparison's borrow, the carry it leaves
+    gsp_sub(c, c->r[A14], 2, 0);
+    if (static_cast<int32_t>(c->r[A14]) < 2) {
+        c->r[A14] = P::PTYPE_PLAYER;
+        set_result_flags(c, c->r[A14]);
+        set_fighter_word(c, c->r[A13], FighterWord::control_type, c->r[A14]);
+    }
+    return true;
+}
+
+namespace {
 
 bool invoke_run_start(gsp_t *c) { return start_run_effect(c, Process(c).base); }
 
@@ -534,6 +552,7 @@ int finish_spin_slam(gsp_t *c)
 }
 
 template<void (*F)(gsp_t *)> bool invoke_leaf(gsp_t *c) { F(c); return true; }
+template<bool (*F)(gsp_t *)> bool invoke_leaf(gsp_t *c) { F(c); return true; }
 
 template<bool (*F)(gsp_t *)> bool invoke_callback(gsp_t *c) { return call_cpp<F>(c); }
 
@@ -2838,7 +2857,7 @@ bool register_anim(const SymbolLookup &sym, std::string &error)
         {"DO_COMBO_MESS", invoke_callback<combo_message>},
         {"hit_nearest", invoke_callback<pin_nearest>, entry<pin_nearest>},
         {"set_raisearm_bit", invoke_callback<mark_raised_arm>, entry<mark_raised_arm>},
-        {"drone_change_back", invoke_callback<restore_human_control>, entry<restore_human_control>},
+        {"drone_change_back", invoke_callback<restore_human_control_cpp>, entry<restore_human_control_cpp>},
         {"set_tbukl_confine", confine_turnbuckle_callback},
         {"__blk373#setup_run", invoke_run_start},
         {"free_toss_check", invoke_callback<check_free_toss>, entry<check_free_toss>},

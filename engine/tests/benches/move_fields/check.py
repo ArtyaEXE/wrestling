@@ -196,9 +196,11 @@ def check_direct_calls(asm, source):
     for target, count in {'call_move_without_frame<get_opp_plyrmode>': 78,
                           'call_move_without_frame<get_opp_process>': 16,
                           'stop_generated_endless_sound': 54,
-                          'restore_human_control': 24,
                           'send_move_rope_command': 2, 'walk_move': 4, 'bounce_move': 8}.items():
         assert source.count(f'if (!{target}(c)) return End::Stopped;') == count, target
+    # SETMODE-style answers: every human-control call names its carry answer, not only the ones a JCC reads.
+    assert len(re.findall(r'if \(!restore_human_control\(c, human_control_\d+\)\) return End::Stopped;', source)) == 24
+    assert len(re.findall(r'if \(!call_move_leaf<set_target_offsets>\(c, target_offsets_\d+\)\) return End::Stopped;', source)) == 9
     # The calls whose answer the next test reads: their game result is a local of the flow, the stop is separate.
     for call, count in {
             'if (!call_move_leaf<ck_teammate_pin>(c, teammate_pinned)) return End::Stopped;': 16,

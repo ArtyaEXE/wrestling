@@ -12,6 +12,8 @@ namespace {
 namespace P = eq::plyr;
 namespace G = eq::game;
 namespace R = eq::ring;
+// The overload set is ambiguous as a template argument; registration keeps the 1-arg form.
+bool restore_human_control_cpp(gsp_t *c) { return restore_human_control(c); }
 struct {
     uint32_t players, pieces, object_lists, starts[2], animations, hyper, tick, active;
     uint32_t round, time, hits, announced, reduce, opponents, left, top;
@@ -183,7 +185,7 @@ bool reset_wrestler(gsp_t *c)
     const auto p = r[A13] = r[A0];
     set_result_flags(c,p);
     if (!p) return true;
-    if (!call_cpp<restore_human_control>(c)) return false;
+    if (!call_cpp<restore_human_control_cpp>(c)) return false;
     set_fighter_word(c, p, FighterWord::dizzy_count, 0);
     r[A10] = fighter_word(c, p, FighterWord::roster_slot);
     if (!second) {

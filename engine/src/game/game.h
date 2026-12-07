@@ -318,7 +318,7 @@ void get_mpart_offsets(gsp_t *c);
 void get_mpart_xsize(gsp_t *c);
 bool do_roll(gsp_t *c);
 void tgt_ground(gsp_t *c);
-void set_target_offsets(gsp_t *c);
+bool set_target_offsets(gsp_t *c);  // returns the carry of the last address addition
 void apply_target_area(gsp_t *c, uint32_t wrestler, uint32_t opponent, unsigned area);
 void square_root(gsp_t *c);
 uint32_t table_square_root(gsp_t *c, uint32_t value);

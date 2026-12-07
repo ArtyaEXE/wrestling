@@ -11,6 +11,8 @@ using namespace wwf;
 using namespace game;
 namespace P = eq::plyr;
 namespace M = eq::mproc;
+namespace G = eq::game;
+namespace R = eq::ring;
 
 std::array<uint32_t, 4> observation;
 
@@ -358,6 +360,64 @@ int check_flow_answers(machine::Machine &a, machine::Machine &b)
     return 0;
 }
 
+int check_rope_flow_answers(machine::Machine &a, machine::Machine &b)
+{
+    // FF9FAD10 climbs at the two turnbuckles and requests the announcer comment; outside a corner
+    // the climb is declined. The comment queue changes the carry, so the flow's answer is the value
+    // after the comment, not the one saved before it.
+    std::string error;
+    unsigned cases = 0;
+    for (const bool right : {false, true}) for (const bool at_corner : {false, true}) {
+        bool answer[2] = {};
+        for (auto *m : {&a, &b}) {
+            if (!prepare(*m, m == &b, error)) return 2;
+            auto &c = m->cpu;
+            const auto p = c.r[A13], opponent = p + M::SPRCSIZ;
+            const auto table = m->symbol("process_ptrs");
+            for (unsigned i = 0; i < G::NUM_WRES; ++i) wr_long(&c, table + 32 * i, 0);
+            wr_long(&c, table, p);
+            wr_long(&c, table + 32, opponent);
+            wr_word(&c, p + P::PLYRNUM, 0);
+            wr_word(&c, p + P::WRESTLERNUM, 5);
+            wr_word(&c, opponent + P::PLYRMODE, P::MODE_NORMAL);
+            wr_word(&c, p + P::PLYRMODE, P::MODE_NORMAL);
+            wr_word(&c, p + P::INRING, 0);
+            wr_word(&c, p + P::FACING_DIR, G::MOVE_DOWN);
+            wr_word(&c, p + P::ANIMODE, 0);
+            wr_word(&c, p + P::ANI_SPEED, 256);
+            wr_word(&c, p + P::OBJ_XPOSINT, R::RING_X_CENTER + (right ? 250 : -250));
+            const auto z = R::RING_TOP + (at_corner ? 5 : 6);
+            wr_long(&c, p + P::OBJ_ZPOS, z << 16);
+            const auto line = m->symbol(right ? "vln_right_rope" : "vln_left_rope");
+            const auto edge = rd_word(&c, line + 64 + 16 * (z - rd_word(&c, line + 16)));
+            wr_word(&c, p + (right ? P::OBJ_COLLX2 : P::OBJ_COLLX1), edge + (right ? -5 : 5));
+            wr_word(&c, p + 0x660, 0);
+            wr_word(&c, p + 0xb90, 0);
+            wr_word(&c, p + 0xba0, 0);
+            wr_word(&c, p + 0xbc0, right ? G::MOVE_UP_RIGHT : G::MOVE_UP_LEFT);
+            if (m == &a) {
+                if (!call(&c, 0xFF9FAD10u)) return 2;
+                answer[0] = c.c != 0;
+            } else {
+                gsp_push(&c, kGspBack);
+                if (!run_move_answer(&c, 0xFF9FAD10u, answer[1]) || !returns(&c) || c.pc != kGspBack) return 2;
+            }
+        }
+        if (answer[0] != answer[1]) {
+            std::fprintf(stderr, "flow 09FAD10 right %d corner %d: carry %d, explicit answer %d\n",
+                         int(right), int(at_corner), answer[0], answer[1]);
+            return 1;
+        }
+        if (!machine_comparison::same(a, b)) {
+            std::fprintf(stderr, "flow 09FAD10 right %d corner %d\n", int(right), int(at_corner));
+            return 1;
+        }
+        ++cases;
+    }
+    std::printf("%u rope-comment flow answers matched the translated carry at both corners and outside\n", cases);
+    return 0;
+}
+
 int check_final_answers(machine::Machine &a, machine::Machine &b)
 {
     std::string error;
@@ -520,6 +580,7 @@ int main(int argc, char **argv)
     if (argc < 2 || !a.init("../../xlat", error) || !b.init("../../xlat", error)) return 2;
     if (const auto code = check_leaf_answers(a, b)) return code;
     if (const auto code = check_flow_answers(a, b)) return code;
+    if (const auto code = check_rope_flow_answers(a, b)) return code;
     if (const auto code = check_final_answers(a, b)) return code;
     for (int i = 1; i < argc; ++i) {
         char *separator = nullptr;

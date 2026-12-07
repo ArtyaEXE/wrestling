@@ -587,7 +587,9 @@ int check_framed_answers(machine::Machine &a, machine::Machine &b)
             }
         }
         ++comparisons;
-        const bool writes_ok = muted || traffic[0].writes == traffic[1].writes;
+        const bool writes_ok = muted
+            ? (traffic[0].writes.empty() && traffic[1].writes.empty())
+            : (!traffic[0].writes.empty() && !traffic[1].writes.empty() && traffic[0].writes == traffic[1].writes);
         if (!writes_ok || answer[0] != answer[1] || (muted && answer[0])) {
             std::fprintf(stderr, "framed %08X muted %d: answer %d/%d, writes %zu/%zu\n", address, int(muted),
                          answer[0], answer[1], traffic[0].writes.size(), traffic[1].writes.size());

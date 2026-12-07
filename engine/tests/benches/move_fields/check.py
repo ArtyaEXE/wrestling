@@ -186,7 +186,7 @@ def check_direct_calls(asm, source):
     for name, body in bodies.items():
         emitted = re.findall(r'    if \(!(call_cpp<.+>|call_move_leaf<.+>|call_move_without_frame<.+>|call_local_move<.+>|'
                              r'play_sound_effect_answer|change_anim1a_answer|restore_human_control|roll_move_chance|check_move_eight_on_one|check_move_hold_reversal|'
-                             r'stop_generated_endless_sound|send_move_rope_command|attempt_move_turnbuckle|walk_move|bounce_move)\(c(?:, \w+)?\)\)',
+                             r'stop_generated_endless_sound|send_move_rope_command|attempt_move_turnbuckle|walk_move|bounce_move)\(c(?:, \w+|, \{\}, 1, \w+)?\)\)',
                              generated[name])
         original = [x for k, _, _, _, x, _ in body if k == K['CALL']]
         assert len(emitted) == len(original), (name, emitted, original)

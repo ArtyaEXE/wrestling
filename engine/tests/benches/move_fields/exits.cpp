@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "../sound_writes.h"
 #include "game/fighter_motion.h"
 #include "game/lifebar.h"
 #include "game/move_dispatch.h"
@@ -550,6 +551,59 @@ int check_wait_answers(machine::Machine &a, machine::Machine &b)
     return differences ? 1 : 0;
 }
 
+int check_framed_answers(machine::Machine &a, machine::Machine &b)
+{
+    // The answer must travel through call_cpp: its return word is visible to the sound-board interface,
+    // so the stack pointer at every written byte has to match the original (the frame is one word).
+    std::string error;
+    unsigned errors = 0, comparisons = 0;
+    for (const uint32_t address : {0xFFB64740u, 0xFFB64830u}) {
+        sound_bench::Output traffic[2];
+        bool answer[2] = {};
+        for (auto *m : {&a, &b}) {
+            if (!prepare(*m, m == &b, error)) return 2;
+            auto &c = m->cpu;
+            sound_bench::prepare(*m);
+            traffic[m == &b].attach(*m);
+            wr_word(&c, c.r[A13] + 0x470, 4);
+            c.r[A0] = 3;
+            c.r[A2] = 0;
+            c.r[A3] = 0;
+            if (m == &a) {
+                if (!call(&c, address)) {
+                    std::fprintf(stderr, "framed %08X: the original stopped\n", address);
+                    return 2;
+                }
+                answer[0] = c.c != 0;
+            } else {
+                gsp_push(&c, kGspBack);
+                if (!run_move_answer(&c, address, answer[1]) || !returns(&c) || c.pc != kGspBack) {
+                    std::fprintf(stderr, "framed %08X: the flow did not return\n", address);
+                    return 2;
+                }
+            }
+        }
+        ++comparisons;
+        if (traffic[0].writes.empty() || traffic[0].writes != traffic[1].writes || answer[0] != answer[1]) {
+            std::fprintf(stderr, "framed %08X: answer %d/%d, writes %zu/%zu\n", address, answer[0], answer[1],
+                         traffic[0].writes.size(), traffic[1].writes.size());
+            ++errors;
+            continue;
+        }
+        if (!machine_comparison::same(a, b)) {
+            std::fprintf(stderr, "framed %08X: state differs\n", address);
+            ++errors;
+        }
+        // The output objects are local to this case: detach them before the machines are reused.
+        for (auto *m : {&a, &b}) {
+            m->user = nullptr;
+            m->sound_byte = nullptr;
+        }
+    }
+    std::printf("%u framed answers matched the original sound-board stack and bytes\n", comparisons);
+    return errors ? 1 : 0;
+}
+
 int check_final_answers(machine::Machine &a, machine::Machine &b)
 {
     std::string error;
@@ -716,6 +770,7 @@ int main(int argc, char **argv)
     if (const auto code = check_anim_answers(a, b)) return code;
     if (const auto code = check_setmode_answers(a, b)) return code;
     if (const auto code = check_wait_answers(a, b)) return code;
+    if (const auto code = check_framed_answers(a, b)) return code;
     if (const auto code = check_final_answers(a, b)) return code;
     for (int i = 1; i < argc; ++i) {
         char *separator = nullptr;

@@ -124,6 +124,7 @@ bool advance_animation_loop(gsp_t *c)
 
 bool call_move_routine(gsp_t *c, uint32_t address);
 bool select_button_action(gsp_t *c, uint32_t table, uint32_t first);
+bool select_button_action(gsp_t *c, uint32_t table, uint32_t first, bool &answer);
 bool continue_waiting_move(gsp_t *c);
 void set_move_mode(gsp_t *c, uint32_t mode);
 bool start_move_animation(gsp_t *c, MoveAnimation animation, LeapHeight &leap_height);
@@ -275,7 +276,7 @@ bool call_move_routine(gsp_t *c, uint32_t address)
     return unsupported_move_transfer(c, address, MoveTransfer::call);
 }
 
-bool select_button_action(gsp_t *c, uint32_t table, uint32_t first)
+bool select_button_action(gsp_t *c, uint32_t table, uint32_t first, bool &answer)
 {
     auto &argument = c->r[A0];
     const auto index = argument;
@@ -283,12 +284,20 @@ bool select_button_action(gsp_t *c, uint32_t table, uint32_t first)
     const auto slot = gsp_add(c, gsp_sll(c, index, 5), table, 0);
     if (index >= 32 || c->fs[1] != 32) {
         nz(c, argument = load_field(c, slot, 1));
-        return call_move_routine(c, argument);
+        const bool ok = call_move_routine(c, argument);
+        answer = c->c != 0;  // the defensive address path answers in the carry alone
+        return ok;
     }
     hit(p_buttons);
     nz(c, argument = kButtonActions[first + index]);
     const Frame frame(c);
-    return run_move(c, argument);
+    return run_move_answer(c, argument, answer);
+}
+
+bool select_button_action(gsp_t *c, uint32_t table, uint32_t first)
+{
+    bool answer;
+    return select_button_action(c, table, first, answer);
 }
 
 bool continue_waiting_move(gsp_t *c)

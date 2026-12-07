@@ -1059,12 +1059,11 @@ def emit_move_effect(step, call_targets, result=None):
     raise ValueError(f'unsupported move effect {op}')
 
 
-# Effects whose C++ helper leaves the carry untouched (verified by reading the helpers: they end with
-# set_result_flags/stores, which do not write C). ANIM and RESTART_HIT_ANIMATION do change it, and a CALL
-# answers only when the generator knows its family.
-EFFECT_KEEPS_CARRY = {'PUSH1', 'PUSHM', 'PULL1', 'PULLM', 'SETMODE', 'BUTTON_ACTION', 'CLIMB_COMMENT',
-                      'JUMP_COMMENT', 'WAIT_ANIMATION', 'ROUND_AWARD', 'HOLD_REVERSAL', 'ATTACH_PUPPET',
-                      'CHECK_LINKED_HEALTH', 'SOUND'}
+# Effects whose C++ helper leaves the carry untouched (verified by a transitive source scan: their whole
+# closure has no C write and no add/sub/shift). The rest answer in a way the generator cannot name yet
+# (button actions answer through the selected action, handled separately; animation and sound change C
+# on some paths), so they fall back to the flag read until their helpers return the answer.
+EFFECT_KEEPS_CARRY = {'PUSH1', 'PUSHM', 'PULL1', 'PULLM', 'CLIMB_COMMENT', 'JUMP_COMMENT'}
 
 
 def emit_move_flow(name, body, call_targets=None):
@@ -1081,6 +1080,7 @@ def emit_move_flow(name, body, call_targets=None):
     pending_flags = None  # the flags a leaf call left for the block that follows it
     carry = None  # the carry entering the flow; the caller's value, so nothing to name at codegen
     handoff = False  # the answer crosses a block boundary: keep it in the function-scope variable
+    button_vars = []
     first = 0
     while first < len(body):
         op = KINDS[body[first][0]]
@@ -1090,13 +1090,24 @@ def emit_move_flow(name, body, call_targets=None):
         if op in MOVE_EFFECTS:
             next_step = body[first + 1] if first + 1 < len(body) else None
             result = call_result(body[first], next_step, call_targets)
-            lines.extend(emit_move_effect(body[first], call_targets, result))
+            if op == 'BUTTON_ACTION':
+                # The selected action changes the carry: its answer is the flow's answer from here on.
+                x, y = body[first][4], body[first][5]
+                var = f'button_answer{len(button_vars) + 1}'
+                button_vars.append(var)
+                lines.append('    hit(p_call);')
+                lines.append(f'    if (!select_button_action(c, 0x{x:08X}u, 0x{y:08X}u, {var})) '
+                             'return End::Stopped;')
+                carry = var
+                pending_flags = ('result', var, 'carry')
+            else:
+                lines.extend(emit_move_effect(body[first], call_targets, result))
+                if op == 'CALL':
+                    carry = result[0] if result and result[1] == 'carry' else None
+                elif op not in EFFECT_KEEPS_CARRY:
+                    carry = None
+                pending_flags = ('result', *result) if result else None
             pending_height |= op == 'ANIM'
-            if op == 'CALL':
-                carry = result[0] if result and result[1] == 'carry' else None
-            elif op not in EFFECT_KEEPS_CARRY:
-                carry = None
-            pending_flags = ('result', *result) if result else None
             first += 1
         else:
             last = first + 1
@@ -1115,6 +1126,8 @@ def emit_move_flow(name, body, call_targets=None):
             else:
                 lines += ['    {', *('    ' + line for line in block), '    }']
             first = last
+    for var in reversed(button_vars):
+        lines.insert(1, f'    bool {var} = false;')
     if handoff:
         lines.insert(1, '    bool flow_carry = false;')
     context = '*c' if any(re.search(r'\bc\b', line) for line in lines) else '*'

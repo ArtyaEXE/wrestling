@@ -447,6 +447,13 @@ void calc_ground_y(gsp_t *c) { update_ground<true>(c, Process(c).base); }
 void update_wrestler_ground(gsp_t *c, uint32_t fighter) { update_ground<false>(c, fighter); }
 
 // a0 = a wrestler: his image flipped unless he faces right.
+bool set_wrestler_xflip_answer(gsp_t *c, bool &answer)
+{
+    set_wrestler_xflip(c);
+    answer = c->c != 0;  // boundary: the leaf's carry
+    return true;
+}
+
 void set_wrestler_xflip(gsp_t *c)
 {
     uint32_t *r = c->r;

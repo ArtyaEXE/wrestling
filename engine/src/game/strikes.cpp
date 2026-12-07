@@ -68,6 +68,12 @@ struct Prog {
 
 bool restart_move_animation(gsp_t *c) { return call_cpp<change_anim1a>(c); }
 bool walk_move(gsp_t *c) { return walk_actor(c, Process(c).base); }
+bool walk_move_answer(gsp_t *c, bool &answer)
+{
+    const bool ok = walk_move(c);
+    answer = c->c != 0;  // boundary: the walk's carry
+    return ok;
+}
 
 bool bounce_move(gsp_t *c) { return bounce_runner(c, Process(c).base); }
 bool keep_move_hold(gsp_t *c)
@@ -537,6 +543,13 @@ bool attach_move_puppet(gsp_t *c)
         hit(p_call);
         return call_cpp<attach_strike_puppet>(c, {}, 1, actors);
     });
+}
+
+bool attach_move_puppet_answer(gsp_t *c, bool &answer)
+{
+    const bool ok = attach_move_puppet(c);
+    answer = c->c != 0;  // boundary: the attach's carry
+    return ok;
 }
 
 bool restart_move_hit_animation(gsp_t *c, uint32_t scripts)

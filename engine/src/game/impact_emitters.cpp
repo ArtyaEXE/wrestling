@@ -196,6 +196,13 @@ void finish_impact_request(gsp_t *c, const ImpactRequest &request)
 }
 } // namespace
 
+bool request_impact_answer(gsp_t *c, ImpactKind kind, bool &answer)
+{
+    const bool ok = request_impact(c, kind);
+    answer = c->c != 0;  // boundary: the carry the impact request leaves
+    return ok;
+}
+
 bool request_impact(gsp_t *c, ImpactKind kind)
 {
     native::hit(requested);

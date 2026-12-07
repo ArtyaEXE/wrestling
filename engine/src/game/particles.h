@@ -33,6 +33,7 @@ std::optional<bool> try_animation_impact(gsp_t *c, const AnimationParticleCall &
     return try_animation_impact(c, call, Kind);
 }
 bool request_impact(gsp_t *c, ImpactKind kind);
+bool request_impact_answer(gsp_t *c, ImpactKind kind, bool &answer);
 template<ImpactKind Kind> bool request_impact(gsp_t *c) { return request_impact(c, Kind); }
 void bind_impact_emitters(const Symbols &s);
 bool register_impact_emitters(const Symbols &s);
@@ -71,6 +72,7 @@ extern Addresses eyes;
 extern native::Probe emitted, tick, bounce;
 }
 bool request_salt_bucket(gsp_t *c);
+bool request_salt_bucket_answer(gsp_t *c, bool &answer);
 std::optional<bool> try_animation_salt_bucket(gsp_t *c, const AnimationParticleCall &call);
 bool create_dizzy_process(gsp_t *c);
 

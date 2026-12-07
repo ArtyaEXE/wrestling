@@ -259,6 +259,7 @@ bool run_move_answer(gsp_t *c, uint32_t addr, bool &answer);
 bool award_round_for_move(gsp_t *c, uint32_t award);
 bool announce_move_reversal(gsp_t *c);
 bool attach_move_puppet(gsp_t *c);
+bool attach_move_puppet_answer(gsp_t *c, bool &answer);
 bool restart_move_hit_animation(gsp_t *c, uint32_t scripts);
 void check_move_link_health(gsp_t *c);
 // leaves.cpp (WRESTLE / WRESTLE2 small routines; registers and flags as the original's).
@@ -290,6 +291,7 @@ void get_rope_x(gsp_t *c);
 void calc_ground_y(gsp_t *c);
 void update_wrestler_ground(gsp_t *c, uint32_t fighter);
 void set_wrestler_xflip(gsp_t *c);
+bool set_wrestler_xflip_answer(gsp_t *c, bool &answer);
 void is_a14_behind(gsp_t *c);
 bool ck_ignore(gsp_t *c);  // true: the button is ignored, the original answer in the carry
 void read_switches(gsp_t *c);

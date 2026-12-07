@@ -456,6 +456,43 @@ int check_anim_answers(machine::Machine &a, machine::Machine &b)
     return 0;
 }
 
+int check_setmode_answers(machine::Machine &a, machine::Machine &b)
+{
+    // FFA066F0 compares before SETMODE and exits with the kept carry: the mode write must preserve the
+    // incoming flag (two values cover both computed answers).
+    std::string error;
+    unsigned cases = 0;
+    for (const uint32_t distance : {0x50000u, 0x70000u}) {
+        bool answer[2] = {};
+        for (auto *m : {&a, &b}) {
+            if (!prepare(*m, m == &b, error)) return 2;
+            auto &c = m->cpu;
+            wr_long(&c, c.r[A13] + 0x140, distance);
+            wr_word(&c, c.r[A13] + 0x780, 0x10);
+            if (m == &a) {
+                if (!call(&c, 0xFFA066F0u)) return 2;
+                answer[0] = c.c != 0;
+            } else {
+                gsp_push(&c, kGspBack);
+                if (!run_move_answer(&c, 0xFFA066F0u, answer[1]) || !returns(&c) || c.pc != kGspBack) return 2;
+            }
+        }
+        if (answer[0] != answer[1]) {
+            std::fprintf(stderr, "flow 0A066F0 distance %05x: carry %d, explicit answer %d\n",
+                         distance, answer[0], answer[1]);
+            return 1;
+        }
+        if (!machine_comparison::same(a, b)) {
+            std::fprintf(stderr, "flow 0A066F0 distance %05x: status %08x/%08x A0 %08x/%08x\n",
+                         distance, gsp_get_st(&a.cpu), gsp_get_st(&b.cpu), a.cpu.r[A0], b.cpu.r[A0]);
+            return 1;
+        }
+        ++cases;
+    }
+    std::printf("%u mode-change answers kept the translated carry\n", cases);
+    return 0;
+}
+
 int check_final_answers(machine::Machine &a, machine::Machine &b)
 {
     std::string error;
@@ -620,6 +657,7 @@ int main(int argc, char **argv)
     if (const auto code = check_flow_answers(a, b)) return code;
     if (const auto code = check_rope_flow_answers(a, b)) return code;
     if (const auto code = check_anim_answers(a, b)) return code;
+    if (const auto code = check_setmode_answers(a, b)) return code;
     if (const auto code = check_final_answers(a, b)) return code;
     for (int i = 1; i < argc; ++i) {
         char *separator = nullptr;

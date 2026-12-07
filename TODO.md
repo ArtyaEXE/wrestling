@@ -832,7 +832,7 @@ N/Z — от восстановленного `A0` (как делает `pop`), 
 Приёмка: `check_sound_effects`, `check_announcer_voice`, `check_announcer_queue`, `check_sound_tick`,
 `check_animation_routes`, `check_fighter_animation_standalone`, `check_crowd_tracks` (432 команды,
 24 стека, 224 раскладки, 896 снов), `check_crowd_animation` (384 потока, 18 спавнов),
-`check_secret_actions` (3 844 случая, 349 продолжений), `check_move_fields` (20 случаев: 6 перезаписи,
+`check_secret_actions` (3 844 случая, 349 продолжений), `check_move_fields` (20 случаев + 16 ожиданий анимации; 6 перезаписи,
 6 кнопки, 4 угла канатов, 2 старта анимации и 2 SETMODE), `check_attract_no_modules` (110 000 + 16 000 + 200 +
 24 000 кадров), `game_check` 8 сценариев и 77 800 кадров, `fastcheck` 41/41. Свежий аудит на чистом коммите `f4768e6`: 164 пункта, 24 880 мест,
 185 просмотров, 20 косвенных, контроли прошли. Гибридные гейты толпы отвязаны

@@ -1,4 +1,5 @@
 #include "../machine_compare.h"
+#include "game/fighter_motion.h"
 #include "game/lifebar.h"
 #include "game/move_dispatch.h"
 #include "native/native.h"
@@ -493,6 +494,57 @@ int check_setmode_answers(machine::Machine &a, machine::Machine &b)
     return 0;
 }
 
+int check_wait_answers(machine::Machine &a, machine::Machine &b)
+{
+    // 0xFFA061D0 is a WAIT_ANIMATION flow. The answer must be the flag left after the resume (or its
+    // handler) finishes, not the resume's own success bool; the exit handlers, the ended mode and both
+    // incoming flags cover the paths.
+    std::string error;
+    unsigned returned = 0, differences = 0;
+    for (const auto name : fighter_animation_exit_symbols)
+        for (const bool ended : {false, true}) for (const bool incoming : {false, true}) {
+            bool answer[2] = {};
+            bool done = true;
+            for (auto *m : {&a, &b}) {
+                if (!prepare(*m, m == &b, error)) return 2;
+                auto &c = m->cpu;
+                c.c = static_cast<uint8_t>(incoming);
+                const auto p = c.r[A13];
+                const auto handler = m->symbol(name);
+                if (!handler) return 2;
+                wr_word(&c, p + P::WRESTLERNUM, eq::sound_h::W_BAMBAM);
+                wr_word(&c, p + P::PLYRMODE, P::MODE_WAITANIM);
+                wr_word(&c, p + P::ANI_SPEED, 256);
+                wr_word(&c, p + P::ANIMODE, ended ? 1u << eq::anim::MODE_END_BIT : 0u);
+                wr_long(&c, p + P::CODE_ADDR, handler);
+                if (m == &a) {
+                    if (!call(&c, 0xFFA061D0u)) { done = false; break; }
+                    answer[0] = c.c != 0;
+                } else {
+                    gsp_push(&c, kGspBack);
+                    if (!run_move_answer(&c, 0xFFA061D0u, answer[1]) || !returns(&c) || c.pc != kGspBack) {
+                        done = false;
+                        break;
+                    }
+                }
+            }
+            if (!done) continue;
+            ++returned;
+            if (answer[0] != answer[1]) {
+                std::fprintf(stderr, "wait %s ended %d in %d: carry %d, answer %d\n", name, int(ended),
+                             int(incoming), answer[0], answer[1]);
+                ++differences;
+                continue;
+            }
+            if (!machine_comparison::same(a, b)) {
+                std::fprintf(stderr, "wait %s ended %d in %d\n", name, int(ended), int(incoming));
+                ++differences;
+            }
+        }
+    std::printf("%u wait-animation answers matched the translated carry\n", returned);
+    return differences ? 1 : 0;
+}
+
 int check_final_answers(machine::Machine &a, machine::Machine &b)
 {
     std::string error;
@@ -658,6 +710,7 @@ int main(int argc, char **argv)
     if (const auto code = check_rope_flow_answers(a, b)) return code;
     if (const auto code = check_anim_answers(a, b)) return code;
     if (const auto code = check_setmode_answers(a, b)) return code;
+    if (const auto code = check_wait_answers(a, b)) return code;
     if (const auto code = check_final_answers(a, b)) return code;
     for (int i = 1; i < argc; ++i) {
         char *separator = nullptr;

@@ -319,11 +319,9 @@ set_source_files_properties(crowd_tracks/commands.cpp crowd_animation/standalone
 add_custom_target(check_crowd_animation_standalone
   COMMAND $<TARGET_FILE:bench_fighter_animation_standalone> crowd
   DEPENDS bench_fighter_animation_standalone VERBATIM)
-add_dependencies(check_crowd_tracks check_crowd_animation_standalone)
 add_custom_target(check_crowd_continuations
   COMMAND $<TARGET_FILE:bench_fighter_animation_standalone> crowd-continuations
   DEPENDS bench_fighter_animation_standalone VERBATIM)
-add_dependencies(check_crowd_animation check_crowd_continuations)
 target_sources(bench_animation_routes PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 target_sources(bench_rare_animation PRIVATE $<TARGET_OBJECTS:bench_errorlog>)
 

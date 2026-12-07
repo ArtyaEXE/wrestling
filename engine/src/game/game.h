@@ -252,6 +252,8 @@ bool change_anim2(gsp_t *c);
 bool change_anim2a(gsp_t *c);
 bool is_move_handler(uint32_t address);
 bool run_move(gsp_t *c, uint32_t addr);  // strikes.cpp: a wrestler's handler or move at its own level
+// The same, with the normal-exit carry the generated flow names (true = the routine's answer set it).
+bool run_move_answer(gsp_t *c, uint32_t addr, bool &answer);
 bool award_round_for_move(gsp_t *c, uint32_t award);
 bool announce_move_reversal(gsp_t *c);
 bool attach_move_puppet(gsp_t *c);

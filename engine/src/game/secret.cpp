@@ -113,11 +113,12 @@ bool check_secret_moves(gsp_t *c)
     if ((r[A14] = observe_fighter_word(c, r[A13], FighterWord::getup_time)) != 0) return true;
     r[A0] = load(c, r[A11], 1);
     r[A11] += 32;
+    bool answer = false;
     {
         const Frame frame(c);
-        if (!run_move(c, r[A0])) return false;
+        if (!run_move_answer(c, r[A0], answer)) return false;
     }
-    if (c->c) {
+    if (answer) {
         hit(p_cond_no);
         return true;
     }

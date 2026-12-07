@@ -685,10 +685,25 @@ def field_rule_programs(programs):
         complete.update(ready)
 
 
+def carry_expression(flags):
+    """The carry a block leaves as a value, when the generator can name it (else None)."""
+    if not flags:
+        return None
+    kind = flags[0]
+    if kind == 'carry':
+        return 'true' if flags[1] else 'false'
+    if kind == 'cmp':
+        return f'static_cast<uint32_t>({flags[1]}) < static_cast<uint32_t>({flags[2]})'
+    if kind == 'result':
+        return flags[1] if flags[2] == 'carry' else None
+    return None
+
+
 def emit_field_block(body, direct_tail, entry_flags=None):
     """Keep straight-line values local and publish them before leaving the block."""
     live_in, modified, lines = set(), set(), []
     last_flags = entry_flags  # the flags a call before the block left, when it answers in the carry
+    carry = carry_expression(entry_flags)  # the carry the flow's normal exit answers with
 
     def reg(index):
         if index not in modified:
@@ -710,8 +725,11 @@ def emit_field_block(body, direct_tail, entry_flags=None):
     def exit_lines(op, literal, indent):
         if direct_tail:
             return [indent + ('return true;' if op == 'RETS' else f'return run_move(c, {literal});')]
-        return ([indent + 'return End::Rets;'] if op == 'RETS' else
-                [indent + f'next = {literal};', indent + 'return End::Jump;'])
+        if op == 'RETS':
+            # A normal exit answers in the carry; the generator names that value, so the caller does
+            # not have to read the flag (c->c stays published for the original callers).
+            return [indent + f'next = {carry if carry is not None else "c->c"};', indent + 'return End::Rets;']
+        return [indent + f'next = {literal};', indent + 'return End::Jump;']
 
     for code, dest, src, field, x, _ in body:
         op = KINDS[code]
@@ -740,12 +758,14 @@ def emit_field_block(body, direct_tail, entry_flags=None):
         if op in ('CLRC', 'SETC'):
             lines.append(f'    c->c = {int(op == "SETC")};')
             last_flags = ('carry', op == 'SETC')
+            carry = 'true' if op == 'SETC' else 'false'
             continue
         if op in ('CMPI', 'CMP'):
             rhs = literal if op == 'CMPI' else reg(src)
             lhs = reg(dest)
             lines.append(f'    gsp_sub(c, {lhs}, {rhs}, 0);')
             last_flags = ('cmp', lhs, rhs)
+            carry = carry_expression(last_flags)
             continue
         if op in ('BTSTK', 'BTSTR'):
             bit = str(x & 31) if op == 'BTSTK' else f'({reg(src)} & 31)'
@@ -778,6 +798,7 @@ def emit_field_block(body, direct_tail, entry_flags=None):
                 expr = f'gsp_{arithmetic}(c, {value}, {operand}, 0)'
             lines.append(f'    {value} = {expr};')
             last_flags = ('addsub', value)
+            carry = None  # the generated add/sub models N/Z; the carry-out is not named here
         elif op in ('SLL', 'SRL', 'SRA', 'RL', 'SLA', 'SLLR', 'SRLR', 'SRAR', 'RLR'):
             reg(dest)
             shift = op.lower()
@@ -788,6 +809,8 @@ def emit_field_block(body, direct_tail, entry_flags=None):
                 count = f'{bits} & 31'
             lines.append(f'    {value} = gsp_{shift}(c, {value}, {count});')
             last_flags = ('shift_nz' if op in ('SLA', 'SRA', 'SRAR') else 'shift_z', value)
+            if op not in ('SLA', 'SRA', 'SRAR'):
+                carry = None  # SLL/SRL/RL set the carry from the shifted-out bit
         elif op in ('AND', 'ANDI', 'ANDNI', 'OR', 'ORI', 'XORI'):
             reg(dest)
             assign = {'AND': '&=', 'ANDI': '&=', 'ANDNI': '&=', 'OR': '|=', 'ORI': '|=', 'XORI': '^='}[op]
@@ -1020,7 +1043,8 @@ def emit_move_flow(name, body, call_targets=None):
     if not body or body[-1][0] not in (K['RETS'], K['JUMP']):
         raise ValueError(f'move flow {name} has no explicit exit')
     call_targets = call_targets or {}
-    tail = '&next' if jump_targets(body) else '&'
+    # A normal exit answers in `next` too: the value the caller reads instead of the carry.
+    tail = '&next'
     lines = ['{']
     if any(step[0] in (K['ANIM'], K['SOUND']) for step in body):
         lines.append('    LeapHeight leap_height;')

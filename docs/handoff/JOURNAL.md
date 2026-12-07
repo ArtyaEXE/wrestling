@@ -23,7 +23,8 @@
 
 Стенды: `check_animation_routes`, `check_fighter_animation_standalone`, `check_crowd_animation`,
 `check_secret_actions`, `check_move_fields` (18 случаев) — зелёные; `fastcheck` 41/41; гейт автономной
-сборки 0/0/0. Полный CTest и аудит — в конце пакета.
+сборки 0/0/0. Полный CTest — 215/215. Аудит на чистом коммите `300881f`: 164 пункта, 24 925 мест,
+185 просмотров, 20 косвенных вызовов, 0 процессорных программ и шагов; контроли прошли.
 
 <a id="sound-answers-2026-12-07"></a>
 

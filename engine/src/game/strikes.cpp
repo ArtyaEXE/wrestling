@@ -317,12 +317,11 @@ bool continue_waiting_move(gsp_t *c, bool &answer)
     hit(p_call);
     hit(p_wait_animation);
     const auto result = resume_wait_animation(c, Process(c).base, WaitAnimationCaller::move_program);
-    if (result) {
-        answer = *result;  // the resume's own answer
-        return *result;
-    }
-    const bool ok = call_move_routine(c, c->r[A0]);
-    answer = c->c != 0;  // the animation handler's carry
+    bool ok;
+    if (result) ok = *result;  // the call's own result: "the resume finished"
+    else ok = call_move_routine(c, c->r[A0]);
+    // The answer is the flag the resumed animation (or its handler) leaves, not the call's success.
+    answer = c->c != 0;
     return ok;
 }
 

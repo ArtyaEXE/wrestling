@@ -124,7 +124,7 @@ int update_crowd(gsp_t *c)
 }
 }
 
-bool advance_crowd_track(gsp_t *c, uint32_t track, unsigned caller_slots)
+bool advance_crowd_track(gsp_t *c, uint32_t track, unsigned caller_slots, CrowdTrackFrame *result)
 {
     using animation_abi::CrowdOpcode;
     using animation_abi::crowd_commands;
@@ -133,8 +133,12 @@ bool advance_crowd_track(gsp_t *c, uint32_t track, unsigned caller_slots)
     native::hit(tick);
     r[A14] = gsp_sub(c, rd_word(c, track + time_left), 1, 0);
     if (r[A14]) {
-        store_field(c, track + time_left, 0, r[A14]);
+        const auto left = r[A14];
+        store_field(c, track + time_left, 0, left);
         r[A14] = 1;
+        // The machine's answer here is what gsp_sub left: positive means the countdown is still running,
+        // negative (the track was at zero) is the N flag's "ended" the old step read.
+        if (result) *result = static_cast<int32_t>(left) > 0 ? CrowdTrackFrame::waiting : CrowdTrackFrame::ended;
         return true;
     }
     auto next = load_field(c, track, 1);
@@ -152,6 +156,7 @@ bool advance_crowd_track(gsp_t *c, uint32_t track, unsigned caller_slots)
             store_field(c, track + current_frame, 1, operand(1));
             store_field(c, track, 1, next);
             r[A14] = gsp_sub(c, 1, 1, 0);
+            if (result) *result = CrowdTrackFrame::image;
             return true;
         }
         const auto opcode = r[A14] & 0x7fffu;
@@ -166,6 +171,7 @@ bool advance_crowd_track(gsp_t *c, uint32_t track, unsigned caller_slots)
             native::hit(end);
             r[A14] = ~0u;
             set_result_flags(c, r[A14]);
+            if (result) *result = CrowdTrackFrame::ended;
             return true;
         case CrowdOpcode::go_to:
             native::hit(branch);
@@ -179,6 +185,7 @@ bool advance_crowd_track(gsp_t *c, uint32_t track, unsigned caller_slots)
             const auto delay = draw_zero_to(c, maximum, (caller_slots + 1) * 32);
             store_field(c, track + time_left, 0, delay);
             store_field(c, track, 1, next);
+            if (result) *result = CrowdTrackFrame::waiting;
             return true;
         }
         case CrowdOpcode::random_repeat: {

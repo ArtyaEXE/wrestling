@@ -174,7 +174,9 @@ int start_sequence(gsp_t *c)
 template<unsigned Step>
 int next_secret_button(gsp_t *c)
 {
-    if (c->c) {
+    // finish_attract_return leaves the wake it was told to resume at in A7: the countdown wakes at
+    // __blk312#gotit, a matched press at __blk312#mk_a0. That value is the step's explicit answer.
+    if (c->r[A7] == secret.after_timeout) {
         if constexpr (Step == secret_masks.size()) native::hit(secret_last_timeout);
         return start_sequence(c);
     }

@@ -260,9 +260,14 @@ template<unsigned Index> bool register_spectator(std::string &error)
 
 CrowdFrame step_crowd_script(gsp_t *c, uint32_t data)
 {
-    if (!advance_crowd_track(c, data)) return CrowdFrame::fault;
-    if (c->n) return CrowdFrame::ended;
-    return c->z ? CrowdFrame::image : CrowdFrame::waiting;
+    CrowdTrackFrame frame;
+    if (!advance_crowd_track(c, data, 1, &frame)) return CrowdFrame::fault;
+    switch (frame) {
+    case CrowdTrackFrame::ended: return CrowdFrame::ended;
+    case CrowdTrackFrame::image: return CrowdFrame::image;
+    case CrowdTrackFrame::waiting: break;
+    }
+    return CrowdFrame::waiting;
 }
 
 bool change_crowd_sprite(gsp_t *c, uint32_t sprite, uint32_t image)

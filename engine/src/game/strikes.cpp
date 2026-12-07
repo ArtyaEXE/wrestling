@@ -188,8 +188,9 @@ bool call_local_move(gsp_t *c, bool &answer)
     hit(flow_move);
     uint32_t next = 0;
     const End end = Handler(c, next);
-    const bool ok = end == End::Jump ? run_move(c, next) : end == End::Rets;
-    answer = c->c != 0;
+    answer = false;
+    const bool ok = end == End::Jump ? run_move_answer(c, next, answer) : end == End::Rets;
+    if (end == End::Rets) answer = next != 0;  // the flow named its normal-exit carry in `next`
     return ok;
 }
 
@@ -360,7 +361,7 @@ native::Probe shared_move("moves: shared action");
 native::Probe playback_move("moves: data-driven playback"), flow_move("moves: compiled flow");
 
 // Each generated flow returns its next move to the dispatch loop.
-End run_prog(gsp_t *c, const Prog &p, uint32_t &addr)
+End run_prog(gsp_t *c, const Prog &p, uint32_t &addr, bool *answered = nullptr)
 {
     hit(p_prog);
     if (p.shared_action) {
@@ -372,6 +373,7 @@ End run_prog(gsp_t *c, const Prog &p, uint32_t &addr)
         return play_move(c, kMovePlaybacks[p.playback]) ? End::Rets : End::Stopped;
     }
     hit(flow_move);
+    if (answered) *answered = true;  // the flow names its normal-exit carry in addr
     return p.flow(c, addr);
 }
 
@@ -492,8 +494,9 @@ void check_move_link_health(gsp_t *c)
 }
 
 // The routine at `addr` (a chain, a move, or the original's code), entered as the original enters it: its return
-// address in place, the C++ at its level. False if the machine stopped.
-bool run_move(gsp_t *c, uint32_t addr)
+// address in place, the C++ at its level. False if the machine stopped. `answer` gets the program's normal-exit
+// carry, named by the generated flow (the code before this rewrite set it in the virtual flag).
+static bool run_move_impl(gsp_t *c, uint32_t addr, bool *answer)
 {
     for (;;) {
         if (const auto ch = chains.find(addr); ch != chains.end()) {
@@ -527,8 +530,14 @@ bool run_move(gsp_t *c, uint32_t addr)
             continue;
         }
         if (const auto p = progs.find(addr); p != progs.end()) {
-            const End e = run_prog(c, *p->second, addr);
-            if (e != End::Jump) return e == End::Rets;
+            bool answered = false;
+            const End e = run_prog(c, *p->second, addr, &answered);
+            if (e != End::Jump) {
+                // A shared action or a data-driven playback answers in the carry; a generated flow
+                // names its answer in addr (the parameter is unnamed when it has no branch).
+                if (answer) *answer = answered ? addr != 0 : c->c != 0;
+                return e == End::Rets;
+            }
             continue;
         }
         if (addr == A.bam_position) return apply_bam_reappearance_position(c);
@@ -537,6 +546,9 @@ bool run_move(gsp_t *c, uint32_t addr)
         return unsupported_move_transfer(c, addr, MoveTransfer::tail);
     }
 }
+
+bool run_move(gsp_t *c, uint32_t addr) { return run_move_impl(c, addr, nullptr); }
+bool run_move_answer(gsp_t *c, uint32_t addr, bool &answer) { return run_move_impl(c, addr, &answer); }
 
 namespace {
 

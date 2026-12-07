@@ -2,6 +2,24 @@
 
 Новые записи — сверху. Правила — в [README.md](README.md).
 
+<a id="release-portable-2026-12-07"></a>
+
+## 2026-12-07 — выпуск: переносимый архив с DLL среды и dev-режим в master
+
+Архив `build/portable/wwf_game-portable.zip` собран из чистого master (`3e6c94d`) по прежней схеме:
+`wwf_game.exe`, `SDL2.dll`, пять DLL среды MSVC (`msvcp140`, `_1`, `_2`, `vcruntime140`, `_1`),
+`data/` (rom.bin, symbols.txt), `gen/`, `img/`, `sounds/`, `states/clock-running.state`, `play.cmd`,
+`README.txt`, `wwf.cmos`. SHA-256 архива: `0EFE327D234F219AA7055D4A2970C96F653E54E48256C6E93EFAD5768221D096`.
+
+Проверка из свежей распаковки в чистом окружении (PATH без MSVC): оконный запуск через `play.cmd` —
+окно открылось; сценарий победы через `play.cmd` — `watch match_winner frame 3157 = 0x00000001`,
+`GAMSTATE 4, frames 3450`, `CPU frame dispatches 0, synchronous dispatches 0, synchronous calls 0,
+traps 0`. Второй Windows-машины в песочнице нет: имитировано чистым PATH и локальными DLL.
+
+Dev-режим: пауза/шаг проверены через очередь событий SDL (тот же обработчик, что у клавиатуры):
+Space — пауза, F6 — ровно один кадр, восемь автоповторов F6 — без шагов, повторное нажатие — ещё один
+кадр, Space — продолжение. Физическую клавиатуру в песочнице не подать (SDL отбрасывает синтетический
+ввод), интерактивные клавиши остаются для ручной проверки. Ветка `dev-mode` влита в master.
 <a id="dev-mode-2026-12-07"></a>
 
 ## 2026-12-07 — dev-режим: снимок, пауза, шаг, статус

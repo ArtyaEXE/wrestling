@@ -36,6 +36,7 @@ struct Options {
     bool dev = false;  // --dev: the developer pause/step keys and the status line (the game is unchanged)
     long dev_pause_at = -1;  // --dev-pause FRAME: pause automatically there (test aid)
     long dev_steps = 0;      // --dev-step N: with --dev-pause, advance exactly N frames
+    bool dev_test = false;   // --dev-test: drive the pause/F6 sequence through SDL events (test aid)
     // --snapshot FRAME FILE: the state before that frame too (as --save-state); --start-state FRAME FILE: the run
     // starts there, from that state (fastcheck: the match without the boot and attract before it)
     long snapshot_at = -1, start_at = 0;
@@ -110,6 +111,7 @@ bool parse_args(int argc, char **argv, Options &o)
         else if (a == "--dev") o.dev = true;
         else if (a == "--dev-pause" && has1) o.dev_pause_at = std::atol(argv[++i]);
         else if (a == "--dev-step" && has1) o.dev_steps = std::atol(argv[++i]);
+        else if (a == "--dev-test") o.dev_test = true;
         else if (a == "--free-play") o.core.free_play = true;
         else if (a == "--video-crosscheck") o.core.video_crosscheck = true;
         else if (a == "--fixed-frame") o.core.fixed_frame = true;
@@ -573,6 +575,34 @@ int run_window(const Options &o, wwf::Core &core)
                 case SDLK_F8: std::printf("quick load: %s\n", core.load_state("quick.state") ? "ok" : "failed"); break;
                 default: break;
                 }
+            }
+        }
+        if (o.dev && o.dev_test) {
+            // The scripted key sequence goes through SDL's own queue, so the real handlers see events.
+            const auto push_key = [](SDL_Keycode key, bool repeat) {
+                SDL_Event ev{};
+                ev.type = SDL_KEYDOWN;
+                ev.key.keysym.sym = key;
+                ev.key.repeat = repeat ? 1 : 0;
+                SDL_PushEvent(&ev);
+            };
+            if (shown == 40) {
+                push_key(SDLK_SPACE, false);
+                std::printf("dev-test: Space -> pause\n");
+            } else if (shown == 70) {
+                push_key(SDLK_F6, false);
+                std::printf("dev-test: F6 press -> one frame\n");
+            } else if (shown == 100) {
+                for (int k = 0; k < 8; ++k) push_key(SDLK_F6, true);
+                std::printf("dev-test: F6 held (8 auto-repeats)\n");
+            } else if (shown == 160) {
+                push_key(SDLK_F6, false);
+                std::printf("dev-test: F6 press -> one frame\n");
+            } else if (shown == 200) {
+                push_key(SDLK_SPACE, false);
+                std::printf("dev-test: Space -> resume\n");
+            } else if (shown == 240) {
+                std::printf("dev-test: done\n");
             }
         }
         const Uint64 now = SDL_GetPerformanceCounter();

@@ -244,7 +244,8 @@ bool animate_wrestler2(gsp_t *c);
 enum class AnimationStart { restart, if_changed };
 struct LeapHeight;
 bool start_fighter_animation(gsp_t *c, uint32_t wrestler, uint32_t script, AnimationStart start,
-                             LeapHeight *leap_height = nullptr, unsigned caller_slots = 1);
+                             LeapHeight *leap_height = nullptr, unsigned caller_slots = 1,
+                             bool *carry = nullptr);
 bool change_anim1(gsp_t *c);         // A0: the script
 bool change_anim1a(gsp_t *c);
 bool restart_animation_from_input_task(gsp_t *c, uint32_t fighter, uint32_t script);

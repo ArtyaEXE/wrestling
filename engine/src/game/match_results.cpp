@@ -141,11 +141,12 @@ int start_damage_wait(gsp_t *c)
 int wait_damage(gsp_t *c)
 {
     auto wait = resume_damage_wait(c);
+    uint32_t held;
     {
         Frame f(c);
-        poll_held_controls(c, HeldControls::active_buttons);
+        held = poll_held_controls(c, HeldControls::active_buttons);
     }
-    if (c->z && --wait.ticks_left) {
+    if (held == 0 && --wait.ticks_left) {
         // The saved process slot uses A8/A9 for the colour cycle and remaining time.
         c->r[A8] = wait.colour_cycle;
         c->r[A9] = wait.ticks_left;
@@ -256,8 +257,9 @@ void record_match_result(gsp_t *c)
         add(rd_word(c, r[A2]), 1);
         r[A2] += 16;
         r[A0] = winner;
-        c->z = !(winner & (1u << side));
-        if (!c->z) {
+        const bool won = (winner & (1u << side)) != 0;
+        c->z = !won;
+        if (won) {
             add(rd_word(c, r[A2]), 1);
             r[A2] += 16;
         }

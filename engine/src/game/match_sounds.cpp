@@ -140,7 +140,7 @@ bool repeated_hit_voice(gsp_t *c, uint32_t owner)
     }
     r[A14] = gsp_sub(c, r[A14], 1, 0);
     gsp_sub(c, r[A14], 4, 0);
-    if (c->n == c->v) return true;
+    if (static_cast<int32_t>(r[A14]) >= 4) return true;
     const auto base = Doink ? attacks.slam : attacks.rug;
     const auto index = r[A14];
     r[A14] = base + index * 16;

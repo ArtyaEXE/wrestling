@@ -406,10 +406,9 @@ int read_buttons(gsp_t *c)
 {
     if (!translated_modules() && !pending_prompt(c, PromptStage::question)) return invalid_presentation(c);
     native::hit(boxTick);
-    poll_held_controls(c, HeldControls::active_buttons);
-    if (!c->z) return record_choice(c);
-    poll_held_controls(c, HeldControls::active_sticks);
-    if (c->z) {
+    if (poll_held_controls(c, HeldControls::active_buttons) != 0) return record_choice(c);
+    const auto sticks = poll_held_controls(c, HeldControls::active_sticks);
+    if (sticks == 0) {
         if (!--c->r[A11]) return record_choice(c);
     } else if (c->r[A0] & 1u) {
         c->r[A9] &= ~1u;

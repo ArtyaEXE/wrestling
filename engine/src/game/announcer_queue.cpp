@@ -279,8 +279,9 @@ bool play_crowd_response(gsp_t *c)
     } else native::hit(crowd_busy);
     r[A0] = row;
     r[A3] = observed(c, read_clip(c, table, base, row + 32));
-    c->z = (r[A3] & eq::game::C_RANDOM) == 0;
-    if (!c->z) r[A4] = observed(c, read_clip(c, table, base, row + 48));
+    const bool random_cheer = (r[A3] & eq::game::C_RANDOM) == 0;
+    c->z = random_cheer;
+    if (!random_cheer) r[A4] = observed(c, read_clip(c, table, base, row + 48));
     if (!call_cpp<crowd_cheer>(c)) return false;
     for (int reg : {A5,A3,A1,A0}) c->r[reg]=pop_word(c);
     return true;
@@ -685,9 +686,10 @@ bool reversal_voice(gsp_t *c)
     save_register(c, r[A8]);
     r[A5] = observed(c, fighter_word(c, r[A8], FighterWord::character));
     // The original skips the pull as well as the voice for an invalid slot.
-    if (c->n || !gsp_sub(c, r[A5], 7, 0)) return true;
+    if (static_cast<int32_t>(r[A5]) < 0) return true;
+    if (gsp_sub(c, r[A5], 7, 0) == 0) return true;
     gsp_sub(c, r[A5], 8, 0);
-    if (!(c->z || (c->n ^ c->v))) return true;
+    if (static_cast<int32_t>(r[A5]) > 8) return true;
     if (!call_cpp<request_if_silent>(c, {{A2, reversal_table}, {A0, 500}})) return false;
     r[A8] = restore_register(c);
     return true;
@@ -728,7 +730,8 @@ int match_result_voice(gsp_t *c)
         r[A0] = rd_word(c, match_voice.streak + side * 16);
         if (static_cast<int32_t>(r[A0]) >= 4 && roll_chance(c, 200)) {
             roll_chance(c, 500);
-            r[A2] = c->c ? eq::sound::CAN_ANYBODY_STOP_HIM : eq::sound::L_NO_ONE_CAN_TOUCH;
+            const bool below = 500 < c->r[A0];
+            r[A2] = below ? eq::sound::CAN_ANYBODY_STOP_HIM : eq::sound::L_NO_ONE_CAN_TOUCH;
             if (!call_cpp<add_voice>(c, {{A0, r[A2]}})) return 1;
             return die(c, crowd.die);
         }

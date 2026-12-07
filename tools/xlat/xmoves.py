@@ -1132,12 +1132,26 @@ def emit_move_flow(name, body, call_targets=None):
                 carry = var
                 pending_flags = ('result', var, 'carry')
             else:
-                lines.extend(emit_move_effect(body[first], call_targets, result))
                 if op == 'CALL':
-                    carry = result[0] if result and result[1] == 'carry' else None
-                elif op not in EFFECT_KEEPS_CARRY:
-                    carry = None
-                pending_flags = ('result', *result) if result else None
+                    target = call_targets.get(body[first][4], '')
+                    family = ('alternative', 'carry') if target.startswith(LOCAL_CALL) else RESULT_LEAVES.get(target)
+                    consumed = result
+                    if family and family[1] == 'carry':
+                        # The call's returned bool is its carry answer: name it even when no JCC follows.
+                        var = consumed[0] if consumed else f'call_answer{first}'
+                        answer = (var, 'carry')
+                        lines.extend(emit_move_effect(body[first], call_targets, answer))
+                        carry = var
+                        pending_flags = ('result', var, 'carry')
+                    else:
+                        lines.extend(emit_move_effect(body[first], call_targets, consumed))
+                        carry = None
+                        pending_flags = ('result', *consumed) if consumed else None
+                else:
+                    lines.extend(emit_move_effect(body[first], call_targets, result))
+                    if op not in EFFECT_KEEPS_CARRY:
+                        carry = None
+                    pending_flags = ('result', *result) if result else None
             pending_height |= op == 'ANIM'
             first += 1
         else:

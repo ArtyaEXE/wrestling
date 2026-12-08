@@ -77,6 +77,9 @@ with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
     # The full bar is on screen both before and after the combo message; the empty picture
     # would leave only a few yellow pixels.
     assert before > 100 and after > 100 and abs(before - after) < 10
+    # The game's own combo display reset (forced at a frame) keeps the training number full.
+    forced = run(directory, third, ['life_data+48'], 1300, *menu, '--combo-reset', '1200')
+    assert watched(forced, 'life_data+48')[-1][1] & 0xFFFF == full_combo
 
     # The bot does not tick: the training branch returns before the drone's control code.
     assert re.search(r'^ *branch drone .*: a tick +0\b', report, re.M)

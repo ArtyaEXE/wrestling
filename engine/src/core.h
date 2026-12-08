@@ -31,6 +31,7 @@ struct CoreConfig {
     bool private_coop = false;        // the invite-only co-op lobby
     bool hide_select_free_play = false;  // the experimental wrestler grid without the free play labels
     bool unlimited_select = false;    // wait for manual confirmation of wrestler and match mode
+    long force_combo_reset_frame = -1;  // test aid: run the combo display reset at this frame
     unsigned powerups = 0;  // the game's secret options (GAME.EQU): 1 no blocking, 2 instant combos, 128 buddy mode...
     bool natives = true;    // run the native replacements of original routines (src/native)
     // DIP switches turned on, as the game numbers them after READ_DIP (DIP.EQU ..._B, e.g. 4 = DPTDON: time and

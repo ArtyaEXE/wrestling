@@ -165,6 +165,7 @@ bool parse_args(int argc, char **argv, Options &o)
         else if (a == "--trace" && has1) o.trace_path = argv[++i];
         else if (a == "--hash-parts" && has1) o.hash_parts_path = argv[++i];
         else if (a == "--sync-calls" && has1) o.sync_calls_path = argv[++i];
+        else if (a == "--combo-reset" && has1) o.core.force_combo_reset_frame = std::atol(argv[++i]);
         else if (a == "--trace-visible") o.trace_visible = true;
         else if (a == "--trace-game") o.trace_game = true;
         else if (a == "--compare-trace" && has1) o.compare_trace_path = argv[++i];

@@ -30,6 +30,11 @@
 #include <map>
 #include <vector>
 
+namespace wwf::game {
+// The game's own combo display reset (lifebar_messages.cpp); the test aid below runs it at one frame.
+void reset_combo_display(gsp_t *c, uint32_t side, uint32_t number, uint32_t owner);
+}
+
 namespace wwf {
 
 namespace {
@@ -487,6 +492,10 @@ bool Core::step(const ArcadeInput &in)
         for (unsigned number : {human, 2u})
             game::wr_word(&m.cpu, impl.life_data_addr + number * eq::lifebar_asm::PLT_SIZE +
                                       eq::lifebar_asm::PLT_COMBO_SIZE, game::kFullCombo);
+    }
+    if (config_.force_combo_reset_frame >= 0 && impl.natives &&
+        static_cast<long>(m.frames) == config_.force_combo_reset_frame) {
+        game::reset_combo_display(&m.cpu, 0, 0, 0);  // the test aid: the training/HUD reset path
     }
     return true;
 }

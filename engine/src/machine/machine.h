@@ -60,11 +60,12 @@ constexpr int kLinesPerFrame = 289;          // the arcade's frame (MAME midwuni
 
 // One description of the wide picture (presentation only, not the game's state): the draw command as the game
 // submitted it before the classic clip, the object's flags word (M_SCRNREL marks a screen-relative sprite: the HUD of
-// a match) and the layer it came from.
+// a match), the layer it came from and whether it is a manual-queue panel (a flash, a fade, the screen's flat fill).
 struct WideCommand {
     game::DrawCommand command;
     uint16_t flags = 0;
     bool background = false;
+    bool panel = false;
 };
 
 struct Machine {

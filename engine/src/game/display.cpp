@@ -103,23 +103,11 @@ uint32_t xy(uint32_t x, uint32_t y) { return (x & 0xffffu) | (y << 16); }
 int x_coord(uint32_t v) { return static_cast<int16_t>(v); }
 int y_coord(uint32_t v) { return static_cast<int16_t>(v >> 16); }
 
-// A manual-queue command as the wide picture needs it: the flat panels and full-screen pictures the game lays over
-// the whole screen (flash, fade, wipe, the select screen's wall) cover the classic frame only, so the wide picture's
-// extra columns would stay unpainted. A command that spans the classic screen's width is stretched to the whole
-// picture: the fill's colour or the picture's texture continues to the wide edges (the flat fill's colour is not
-// distorted; a picture's texture widens by the picture's extra columns, as the plan asks for a continuation).
-DrawCommand widen_screen_panel(const DrawCommand &command)
-{
-    const auto position = command.get(DrawCommand::position), size = command.get(DrawCommand::size);
-    const int left = x_coord(position), width = x_coord(size);
-    if (left > video::kScreenX || left + width < video::kScreenX + video::kScreenW) return command;
-    const auto scale = command.get(DrawCommand::scale);
-    const uint32_t stretch = static_cast<uint32_t>((256.0 * video::kScreenW) / video::kWideW + 0.5);
-    DrawCommand wide = command;
-    wide.set(DrawCommand::position, xy(static_cast<uint32_t>(video::kScreenX - video::kWideLeft), position >> 16));
-    wide.set(DrawCommand::scale, xy(stretch, scale >> 16));
-    return wide;
-}
+// A manual-queue command as the wide picture needs it: the flat panels the game lays over the whole screen (flash,
+// fade, wipe) cover the classic frame only. In the wide picture the ones that are a flat fill are widened to the
+// whole picture (nothing to distort, the colour continues to the edges); a panel with a picture in it (the banner's
+// plate) keeps its classic width at the wide picture's left edge, so it does not cover more of the ring. The
+// renderer decides which it is, from the source address (render_wide).
 
 // The command as the blitter receives it before the classic clip, for the wide picture (machine.h, core_machine.cpp).
 // position, size, control, source, palette and scale are the object's own values: the flip and page adjustments are
@@ -475,7 +463,7 @@ bool copy_manual_queue(gsp_t *c)
             append_display_command(c, command);
             // The manual queue draws the screen's flat panels (flash, fade, wipes); the wide picture needs them too.
             if (board.wide_draw)
-                board.wide_draw(board.user, machine::WideCommand{widen_screen_panel(command), 0, false});
+                board.wide_draw(board.user, machine::WideCommand{command, 0, false, true});
             gsp_sub(c, r[A1], r[A2], 0);
         }
     } else {

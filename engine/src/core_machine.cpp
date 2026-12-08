@@ -431,7 +431,18 @@ void render_wide(Core::Impl &impl)
     }
     for (const machine::WideCommand &entry : impl.wide_objects[page]) {
         auto words = entry.command.words();
-        if (match && (entry.flags & eq::display::M_SCRNREL)) {
+        if (entry.panel && (words[1] & 0x8000)) {
+            // A manual-queue panel: a flat fill (a flash, a fade, a wipe) covers the whole wide picture; a panel with
+            // a picture in it (the banner's plate) keeps its classic width at the wide picture's left edge.
+            const int x0 = static_cast<int16_t>(words[4]);
+            const int width = static_cast<int16_t>(words[6]);
+            if (x0 <= video::kScreenX && x0 + width >= video::kScreenX + video::kScreenW) {
+                const uint32_t sag = static_cast<uint32_t>(words[3]) << 16 | words[2];
+                const bool flat = impl.images.find(sag) == nullptr;
+                words[4] = static_cast<uint16_t>(video::kScreenX - video::kWideLeft);
+                if (flat) words[10] = static_cast<uint16_t>(stretch);
+            }
+        } else if (match && (entry.flags & eq::display::M_SCRNREL)) {
             const int x0 = static_cast<int16_t>(words[4]);
             const int width = static_cast<int16_t>(words[6]);
             const int center = x0 - video::kScreenX + width / 2;

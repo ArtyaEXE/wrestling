@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
     def picture(name):
         return (directory / name).read_bytes()
 
-    settings = [(1, 'right1'), (5, 'start1')]  # Play and Settings share the top row now
+    settings = [(1, 'down1'), (5, 'start1')]  # Play/Training on top, Settings below
     session(2401, 1, [(50, 'test')], [(0, 'home.bmp'), (8, 'glow.bmp'), (2400, 'idle.bmp')])
     assert picture('home.bmp') == picture('idle.bmp')
     assert picture('home.bmp') != picture('glow.bmp')
@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
 
     # Keep confirm down across the reveal. Only a fresh press may enter Gameplay.
     args = [str(engine), '--main-menu', '--no-sound', '--headless', '55',
-            '--input', '1,2,right1', '--input', '5,26,start1', '--input', '33,2,start1',
+            '--input', '1,2,down1', '--input', '5,26,start1', '--input', '33,2,start1',
             '--shot', '28', 'held.bmp', '--shot', '54', 'fresh.bmp', '--cmos', 'player.cmos']
     subprocess.run(args, cwd=directory, check=True, stdout=subprocess.DEVNULL)
     session(29, 1, settings, [(28, 'released.bmp')])
@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
 
     # After a fresh launch both rows and their values must render exactly as saved.
     session(1540, 4, gameplay + [(52, 'down1'), (60, 'down1'), (65, 'punch1'),
-                                 (88, 'block1'), (112, 'block1'), (116, 'left1'), (120, 'start1'),
+                                 (88, 'block1'), (112, 'block1'), (116, 'up1'), (120, 'start1'),
                                  (340, 'punch1'), (660, 'punch1'), (960, 'punch1')],
             [(51, 'reload-first.bmp'), (55, 'reload-second.bmp')])
     assert picture('difficulty.bmp') != picture('reload-first.bmp')  # second row also changed

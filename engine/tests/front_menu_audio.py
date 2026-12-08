@@ -62,7 +62,7 @@ with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
     position = (late - delay) * board_rate / rate - 267840
     check_clip(idle, '000B.wav', late, position)
 
-    events = capture('settings', 230, '20,30,right1', '70,2,start1', '180,2,right1')
+    events = capture('settings', 230, '20,30,down1', '70,2,start1', '180,2,right1')
     fx_delay = 482 * rate // board_rate
     check_clip(events, '05B0.wav', frame_sample(20) + fx_delay, reference=idle)
     check_clip(events, '00B0.wav', frame_sample(70) + 496 * rate // board_rate, reference=idle)
@@ -92,9 +92,8 @@ with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
 
     end = ('--expect-gamestate', '4')
     through_settings = capture('after_settings', 1805,
-                               '10,2,right1', '20,2,start1', '45,2,punch1', '75,2,right1', '95,2,down1',
-                               '106,2,left1', '125,2,down1', '137,2,start1', '163,2,block1', '190,2,block1',
-                               '200,2,left1',
+                               '10,2,down1', '20,2,start1', '45,2,punch1', '75,2,right1', '95,2,down1',
+                               '106,2,left1', '125,2,down1', '137,2,start1', '163,2,block1', '190,2,block1', '200,2,up1',
                                *match_inputs(505), options=end, stereo=True)
     arcade = capture('same_match', 1305, *match_inputs(5), menu=False, stereo=True,
                      options=('--adjust', '4', '14', '6', '--adjust', '4', '25', '2', *end))
@@ -110,7 +109,7 @@ with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
     assert any(baseline[begin:]) and paused[after:] == baseline[begin:]
 
     # Change each mix control through Audio, then relaunch with the same player settings.
-    audio_page = ['1,2,right1', '5,2,start1', '30,2,right1', '35,2,punch1']
+    audio_page = ['1,2,down1', '5,2,start1', '30,2,right1', '35,2,punch1']
     def mute_row(name, row):
         profile = Path(temp) / (name + '.cmos')
         inputs = audio_page + [f'{60 + 4*i},2,down1' for i in range(row)]

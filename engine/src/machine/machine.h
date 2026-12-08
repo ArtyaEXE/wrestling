@@ -129,6 +129,12 @@ struct Machine {
     // the engine's parts of the board
     void *user = nullptr;
     void (*dma_draw)(void *user, const uint16_t regs[12]) = nullptr;   // DMACTRL written: the queue entry's registers
+    // The wide picture's descriptions (presentation only, not the game's state): the arena's draws as the game hands
+    // them to the blitter, before the classic frame's clip. wide_begin starts the page's list, wide_draw adds one
+    // command, wide_page names the display page being drawn (core_machine.cpp builds the wide picture from them).
+    void (*wide_begin)(void *user, int page) = nullptr;
+    void (*wide_draw)(void *user, const game::DrawCommand &command) = nullptr;
+    int wide_page = 0;
     void (*sound_byte)(void *user, int v) = nullptr;                    // a byte for the sound board; -1/-2 reset on/off
     void (*sound_event)(void *user, audio::SoundEvent event) = nullptr;
     void (*vram_read)(void *user, uint32_t pc, uint32_t addr, int bits) = nullptr;

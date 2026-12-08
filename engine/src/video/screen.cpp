@@ -34,4 +34,12 @@ void Screen::to_argb(uint32_t *out) const
     }
 }
 
+void wide_to_argb(const uint16_t *px, const uint16_t *colors, uint32_t *out)
+{
+    static thread_local std::vector<uint32_t> table(kColors);
+    for (int i = 0; i < kColors; i++) table[i] = argb_of(colors[i]);
+    const size_t n = static_cast<size_t>(kWideW) * kWideH;
+    for (size_t i = 0; i < n; i++) out[i] = (px[i] & 0x8000) ? 0xFF000000u : table[px[i]];
+}
+
 }  // namespace wwf::video

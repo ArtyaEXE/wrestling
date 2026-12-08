@@ -26,6 +26,7 @@
 #include "coop_log.h"
 #include "cmos_settings.h"
 #include "front_menu.h"
+#include "video/screen.h"
 #include <algorithm>
 #include "input.h"
 #include "renderer.h"
@@ -82,6 +83,8 @@ struct Options {
         std::string path;
     };
     std::vector<Shot> shots;  // --shot FRAME FILE.bmp: the picture after that frame (headless)
+    // --shot-wide FRAME FILE.bmp: the wide picture after that frame (headless; the arena's own frame, video/screen.h)
+    std::vector<Shot> shots_wide;
     struct Poke {
         long frame;
         std::string addr, value;
@@ -200,6 +203,10 @@ bool parse_args(int argc, char **argv, Options &o)
             o.shots.push_back({std::atol(argv[i + 1]), argv[i + 2]});
             i += 2;
         }
+        else if (a == "--shot-wide" && has2) {
+            o.shots_wide.push_back({std::atol(argv[i + 1]), argv[i + 2]});
+            i += 2;
+        }
         else if (a == "--poke" && i + 3 < argc) {
             o.pokes.push_back({std::atol(argv[i + 1]), argv[i + 2], argv[i + 3]});
             i += 3;
@@ -260,11 +267,11 @@ bool parse_args(int argc, char **argv, Options &o)
     return true;
 }
 
-bool save_bmp(const std::string &path, const uint32_t *argb)
+bool save_bmp(const std::string &path, const uint32_t *argb, int width = wwf::kScreenW, int height = wwf::kScreenH)
 {
     // Headless captures use the same framebuffer as the window, without initializing a video backend.
-    constexpr uint32_t data_size = wwf::kScreenW * wwf::kScreenH * 4;
-    constexpr uint32_t header_size = 14 + 108; // file header and BITMAPV4HEADER
+    const uint32_t data_size = static_cast<uint32_t>(width) * static_cast<uint32_t>(height) * 4;
+    const uint32_t header_size = 14 + 108; // file header and BITMAPV4HEADER
     std::ofstream out(path, std::ios::binary);
     auto little = [&](uint32_t value, unsigned bytes) {
         for (unsigned i = 0; i < bytes; ++i) out.put(static_cast<char>(value >> (i * 8)));
@@ -274,8 +281,8 @@ bool save_bmp(const std::string &path, const uint32_t *argb)
     little(0, 4);
     little(header_size, 4);
     little(108, 4);
-    little(wwf::kScreenW, 4);
-    little(wwf::kScreenH, 4);
+    little(static_cast<uint32_t>(width), 4);
+    little(static_cast<uint32_t>(height), 4);
     little(1, 2);
     little(32, 2);
     little(3, 4); // BI_BITFIELDS, with the same ARGB masks as the SDL surface
@@ -283,10 +290,10 @@ bool save_bmp(const std::string &path, const uint32_t *argb)
     for (int i = 0; i < 4; ++i) little(0, 4);
     for (uint32_t field : {0x00ff0000u, 0x0000ff00u, 0x000000ffu, 0xff000000u, 0x57696e20u}) little(field, 4);
     for (int i = 0; i < 12; ++i) little(0, 4);
-    std::array<char, wwf::kScreenW * 4> row{};
-    for (int y = wwf::kScreenH - 1; y >= 0; --y) {
-        for (int x = 0; x < wwf::kScreenW; ++x) {
-            uint32_t pixel = argb[y * wwf::kScreenW + x];
+    std::vector<char> row(static_cast<size_t>(width) * 4);
+    for (int y = height - 1; y >= 0; --y) {
+        for (int x = 0; x < width; ++x) {
+            uint32_t pixel = argb[static_cast<size_t>(y) * width + x];
             for (int c = 0; c < 4; ++c) row[x * 4 + c] = static_cast<char>(pixel >> (8 * c));
         }
         out.write(row.data(), row.size());
@@ -591,6 +598,12 @@ int run_headless(const Options &o, wwf::Core &core, wwf::FrontMenu &menu)
         for (const Options::Shot &s : o.shots)
             if (s.frame == f && !save_bmp(s.path, menu.picture()))
                 std::fprintf(stderr, "cannot write %s\n", s.path.c_str());
+        for (const Options::Shot &s : o.shots_wide) {
+            if (s.frame != f) continue;
+            const uint32_t *wide = core.frame_argb_wide();
+            if (!wide || !save_bmp(s.path, wide, wwf::video::kWideW, wwf::video::kWideH))
+                std::fprintf(stderr, "cannot write wide picture %s\n", s.path.c_str());
+        }
     }
     if (trace) std::fclose(trace);
     if (slog) std::fclose(slog);

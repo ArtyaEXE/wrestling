@@ -103,6 +103,25 @@ uint32_t xy(uint32_t x, uint32_t y) { return (x & 0xffffu) | (y << 16); }
 int x_coord(uint32_t v) { return static_cast<int16_t>(v); }
 int y_coord(uint32_t v) { return static_cast<int16_t>(v >> 16); }
 
+// The command as the blitter receives it before the classic clip, for the wide picture (machine.h, core_machine.cpp).
+// position, size, control, source, palette and scale are the object's own values: the flip and page adjustments are
+// the same ones the clip's tail makes, only without the clip. The game's registers and flags are left as they were.
+void record_wide(gsp_t *c, uint32_t position, uint32_t size, uint32_t control, uint32_t source, uint32_t palette,
+                 uint32_t scale, bool flip_x, bool flip_y)
+{
+    auto &m = *machine::machine_of(c);
+    if (!m.wide_draw) return;
+    const uint32_t n = c->n, v = c->v, z = c->z, carry = c->c;
+    if (flip_x) position = gsp_addxy(c, position, static_cast<uint16_t>(size - 1));
+    if (flip_y) position = gsp_addxy(c, position, xy(0, static_cast<uint16_t>((size >> 16) - 1)));
+    position = gsp_addxy(c, position, c->r[B0 + 2]);
+    m.wide_draw(m.user, DrawCommand{(control >> 16) | (control << 16), source, position, size, palette, scale});
+    c->n = static_cast<uint8_t>(n);
+    c->v = static_cast<uint8_t>(v);
+    c->z = static_cast<uint8_t>(z);
+    c->c = static_cast<uint8_t>(carry);
+}
+
 // A8 through A12 hold the object's hardware fields across the trap and on return to DISPLAY.
 bool prepare_sprite(gsp_t *c, uint32_t slot, bool background)
 {
@@ -151,6 +170,9 @@ bool prepare_sprite(gsp_t *c, uint32_t slot, bool background)
     } else if (!background) {
         native::hit(p_ol_bobj);
     }
+    // The object as submitted, before the classic clip the next lines apply: the wide picture draws the whole arena
+    // from it (core_machine.cpp), so objects the clip cuts off or drops entirely are still there.
+    record_wide(c, position, size, control, source, r[A8], r[A5], flip_x, flip_y);
     const auto bottom_right = gsp_subxy(c, gsp_addxy(c, position, size), r[A13]);
     const auto right = std::max(0, x_coord(bottom_right)), bottom = std::max(0, y_coord(bottom_right));
     r[B0] = xy(right, bottom);
@@ -411,7 +433,8 @@ namespace {
 bool copy_manual_queue(gsp_t *c)
 {
     auto &r = c->r;
-    auto &queue = machine::machine_of(c)->draws;
+    auto &board = *machine::machine_of(c);
+    auto &queue = board.draws;
     r[A2] = c->draw_ram_base ? queue.manual_cursor() : rd_long(c, frame.manual_cursor);
     r[A1] = frame.manual_end;
     gsp_sub(c, r[A2], r[A1], 0);
@@ -428,6 +451,8 @@ bool copy_manual_queue(gsp_t *c)
             r[A0] = gsp_addxy(c, command.get(DrawCommand::position), r[A5]);
             command.set(DrawCommand::position, r[A0]);
             append_display_command(c, command);
+            // The manual queue draws the screen's flat panels (flash, fade, wipes); the wide picture needs them too.
+            if (board.wide_draw) board.wide_draw(board.user, command);
             gsp_sub(c, r[A1], r[A2], 0);
         }
     } else {
@@ -484,6 +509,10 @@ bool draw_display_frame(gsp_t *c)
     r[A4] = frame.main_top;
     r[B0 + 11] = eq::sys::DMACTRL;
     auto &board = *machine::machine_of(c);
+    // The wide picture's list for this page starts here: the shown page is the one drawn next (dirq.cpp shows it
+    // before the frame draws), so the list is complete when the frame is over.
+    board.wide_page = second_page ? 1 : 0;
+    if (board.wide_begin) board.wide_begin(board.user, board.wide_page);
     if (board.direct_video) {
         native::hit(native_output);
         stop_display_commands(board);

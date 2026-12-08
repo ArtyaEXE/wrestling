@@ -60,6 +60,10 @@ public:
     bool step(const ArcadeInput &in);
     // The shown picture, kScreenW x kScreenH pixels, 0xAARRGGBB.
     const uint32_t *frame_argb();
+    // The wide picture (video/screen.h: kWideW x kWideH): the shown page drawn from the game's descriptions before
+    // the classic clip, the classic picture centered in it. Nullptr when the shown page has no display list (screens
+    // the game does not draw that way).
+    const uint32_t *frame_argb_wide();
 
     uint64_t frame_count() const;
     uint64_t blit_count() const;  // blits the engine's blitter drew

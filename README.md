@@ -1,12 +1,68 @@
 # WWF WrestleMania (arcade, 1995) on our own C++ engine
 
 The engine runs translated Midway game code alongside handwritten C++. We check gameplay against the original frame by frame.
+Docs are in Russian: start with [docs/handoff/HANDOFF.md](docs/handoff/HANDOFF.md) (state, plan, how to build and verify), then
+the latest entry of [docs/handoff/JOURNAL.md](docs/handoff/JOURNAL.md).
 
-Start here: [docs/handoff/HANDOFF.md](docs/handoff/HANDOFF.md) (state, plan, how to build and verify), then the latest
-entry of [docs/handoff/JOURNAL.md](docs/handoff/JOURNAL.md). Docs are in Russian.
+## Quick start from a clean clone
 
-- To play, build with `tools\build_game.cmd` and launch `Play Engine.cmd`. This uses `build/game`.
-- For development, build with `tools\build_engine.cmd notest` (MSVC Build Tools 2022, Python 3). This uses `build/engine`.
-- For the full gameplay comparison, run `python tools/fastcheck.py --game` from this directory. The current suite runs 41 scenarios from power-on.
-- `third_party/` (original source, SDL2, tools) is not in git: pinned commits are listed in `docs/STATUS.md`.
-- No ROMs here. Sound is extracted from the owner's own sound ROMs into `build/sounds`.
+### Install
+
+- Windows 10/11 x64, Git, Python 3.13 or newer (the translator and the checks are Python).
+- Visual Studio Build Tools 2022 with the "Desktop development with C++" workload: it brings MSVC, CMake and Ninja.
+
+### Dependencies (third_party/ — not in git)
+
+The pinned commits are listed in [docs/STATUS.md](docs/STATUS.md), section "Закреплённые источники". Place them here:
+
+- `third_party/SDL2-2.30.9/` — SDL2 2.30.9 development package (`SDL2-devel-2.30.9-VC.zip` from the SDL releases):
+  `include/`, `lib/x64/` (SDL2.lib, SDL2.dll) and `cmake/` must be at that path.
+- `third_party/orig/` — `historicalsource/wwf-wrestlemania` at commit `1280555b4d041dd025198c8e85ed14b4c1c91cfb`,
+  a copy of the repository without `.git` (the `.ASM` sources at the root and `IMG/` are needed).
+- `third_party/dcsexplorer/` — `mjrgh/DCSExplorer` at `3d2220f58406756293b9552b7df0b264969b7061`, only to extract the sound once.
+
+### Game data
+
+- No ROMs are in the repository. The graphics tables are built from `third_party/orig/IMG` during the CMake build.
+- Sound: `build/sounds/` with `sounds.txt` and the `*.wav` files, extracted once from the owner's own sound ROMs
+  (`dcsrip ROMDIR build/sounds` from dcsexplorer). Without it the game runs silently; pass `--no-sound` to skip it.
+- Settings, records and the quick save live in `build/game/` (`wwf.cmos`, `quick.state`, `display.txt`) and are kept
+  between runs.
+
+### Build
+
+```
+tools\build_game.cmd
+```
+
+It configures and builds `build/game/wwf_game.exe` (the standalone game, no reference CPU) and copies `SDL2.dll` next to it.
+The reference `wwf_engine.exe` used by the comparative tests is a separate target of the same build tree:
+
+```
+cmake --build build\game --target wwf_engine
+```
+
+`tools\build_engine.cmd notest` builds the development/test tree in `build/engine` (kept apart from `build/game`).
+
+### Run
+
+- `Play Engine.cmd` — the normal launcher; runs `build/game/wwf_game.exe`.
+- `Play Dev.cmd FRAME STATE` — the dev mode on the same EXE: `--dev --start-state FRAME STATE`.
+  Space pauses and resumes; F6 advances exactly one frame while paused (auto-repeat while holding is filtered out);
+  the window title shows the frame, both players' input, health, fighter mode and animation.
+  A snapshot is the FWM3 format. The tests leave a match snapshot at `build\engine\tests\benches\match_outcomes\clock-running.state`
+  (frame 1200, a live match) after `tools\build_engine.cmd`; save your own during play with `--save-state FRAME FILE`
+  (from power-on the match comes after a few thousand frames, so a test snapshot is the quick way in):
+
+```
+Play Dev.cmd 1200 build\engine\tests\benches\match_outcomes\clock-running.state
+```
+
+  `--dev-pause FRAME --dev-step N` pauses at a frame and walks N frames without a keyboard; `--dev-test` drives the
+  Space/F6 sequence through SDL events (a self-check).
+
+### Checks
+
+- `python tools\fastcheck.py --game` — the gameplay comparison against the reference (41 scenarios from power-on).
+- `tools\build_engine.cmd` — the development build and CTest.
+- The reference build for comparisons: `cmake --build build\game --target wwf_engine`.

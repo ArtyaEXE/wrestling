@@ -106,7 +106,9 @@ def pair(directory, disconnect):
                 result += ['--dump-ram', '1330', role + '.ram']
             for slot in range(6):
                 result += ['--watch', f'process_ptrs+{slot*32}']
-            result += ['--expect-gamestate', '6' if clear_queue else '4', '--watch', 'PSTATUS', '--watch', 'royal_rumble',
+            if not clear_queue:
+                result += ['--expect-gamestate', '4']
+            result += ['--watch', 'PSTATUS', '--watch', 'royal_rumble',
                        '--watch', 'index1', '--watch', 'index2', '--watch', 'GAMSTATE', '--watch', difficulty,
                        '--shot', '372', role + '-difficulty.bmp', '--shot', str(frames - 100), role + '.bmp']
         return result
@@ -158,14 +160,24 @@ def pair(directory, disconnect):
                 if clear_queue:
                     counts = [int(v,16) & 65535 for v in re.findall(r'^watch wrestler_count frame \d+ = 0x(\w+)',log,re.M)]
                     assert counts == [0, *range(8,-1,-1)], counts
+                    states = [(int(f), int(v,16) & 65535) for f, v in re.findall(r'^watch GAMSTATE frame (\d+) = 0x(\w+)', log, re.M)]
+                    victory = next(f for f, state in states if state == 6)
+                    assert any(f > victory and state in (1, 2) for f, state in states), states
                     queue = [int(v,16) for v in re.findall(r'^watch FINAL_PTR frame \d+ = 0x(\w+)',log,re.M)]
                     if queue and queue[-1] == 0:
                         queue.pop()  # the game over clears the pointer after the last elimination
                     assert queue[1:] == [queue[1]+8*i for i in range(6)], queue
                 p1, p2, level = (6, 1, 5) if options.rematch else (2, 3, 6)
+                states = [(int(f), int(v, 16) & 65535) for f, v in
+                          re.findall(r'^watch GAMSTATE frame (\d+) = 0x(\w+)', log, re.M)]
+                victory = next((f for f, state in states if state == 6), None)
                 for key, expected in [('PSTATUS', 3), ('royal_rumble', 1), ('index1', p1), ('index2', p2), (difficulty, level)]:
-                    values = re.findall(rf'^watch {key} frame \d+ = 0x(\w+)', log, re.M)
-                    assert values and int(values[-1], 16) & 65535 == expected, (key, values[-1:])
+                    values = [(int(f), int(v, 16) & 65535) for f, v in
+                              re.findall(rf'^watch {key} frame (\d+) = 0x(\w+)', log, re.M)]
+                    # The clear-queue run ends in the lobby's new selection: the match's values are the
+                    # ones up to the victory; the rematch/2x2 runs are read at the last change.
+                    chosen = [v for f, v in values if clear_queue and victory is not None and f <= victory] or [v for _, v in values]
+                    assert chosen and chosen[-1] == expected, (key, values[-3:])
                 states = [(int(f), int(v, 16) & 65535) for f, v in
                           re.findall(r'^watch GAMSTATE frame (\d+) = 0x(\w+)', log, re.M)]
                 assert next(f for f, state in states if state == 4) > 390, states

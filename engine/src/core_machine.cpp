@@ -3,6 +3,7 @@
 // the shown page against the display start register.
 #include "core.h"
 #include "game/training.h"
+#include "game/private_coop.h"
 #include "game/select_navigation.h"
 #include "cmos_settings.h"
 #include "xlat/eq.h"
@@ -685,6 +686,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     m.vram_read = vram_read;
     impl.natives = cfg.natives;
     game::training = cfg.training_mode && cfg.natives ? &impl.training : nullptr;
+    game::private_coop = cfg.private_coop;
     m.direct_video = cfg.natives;
     native::set_input_words(cfg.natives ? engine_input : nullptr, &impl);
     if (cfg.natives) {

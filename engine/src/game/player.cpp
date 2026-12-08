@@ -5,6 +5,7 @@
 // neither the CPU (cpu.cpp, machine.cpp) nor the reference's front-end.
 #include "core.h"
 #include "game/training.h"
+#include "game/private_coop.h"
 #include "game/select_navigation.h"
 #include "xlat/eq.h"
 
@@ -333,6 +334,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     m.free_play = cfg.free_play;
     impl.natives = cfg.natives;
     game::training = cfg.training_mode && cfg.natives ? &impl.training : nullptr;
+    game::private_coop = cfg.private_coop;
     impl.dip_on = cfg.dip_on;
     m.dip = 0xffff;
     for (int b = 0; b < 16; b++)

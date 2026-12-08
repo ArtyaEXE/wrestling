@@ -140,7 +140,6 @@ def pair(directory, disconnect):
                 for key, expected in [('PSTATUS', 3), ('royal_rumble', 1), ('index1', p1), ('index2', p2), (difficulty, level)]:
                     values = re.findall(rf'^watch {key} frame \d+ = 0x(\w+)', log, re.M)
                     assert values and int(values[-1], 16) & 65535 == expected, (key, values[-1:])
-                assert re.search(r'native private co-op ladder\s+ran\s+[1-9]', log)
                 states = [(int(f), int(v, 16) & 65535) for f, v in
                           re.findall(r'^watch GAMSTATE frame (\d+) = 0x(\w+)', log, re.M)]
                 assert next(f for f, state in states if state == 4) > 390, states

@@ -82,7 +82,7 @@ bool zero_combo(gsp_t *c)
     r[A9] = gsp_add(c, r[A1] * L::MD_SIZE, a.meters, 0);
     r[A8] = rd_long(c, r[A9] + L::MD_COMBO);
     r[A5] = gsp_add(c, gsp_sll(c, r[A11], 6), a.life, 0);
-    r[A2] = training_match() ? uint32_t(kFullCombo) : 0;
+    r[A2] = 0;
     c->z = 1;
     return draw_combo(c);
 }
@@ -104,7 +104,7 @@ bool halve_combo(gsp_t *c)
     r[A9] = gsp_add(c, r[A1] * L::MD_SIZE, a.meters, 0);
     r[A8] = rd_long(c, r[A9] + L::MD_COMBO);
     r[A5] = gsp_add(c, gsp_sll(c, r[A11], 6), a.life, 0);
-    r[A2] = training_match() ? uint32_t(kFullCombo) : 10;
+    r[A2] = 10;
     return draw_combo(c);
 }
 
@@ -181,8 +181,6 @@ bool init_round_life(gsp_t *c)
     for (r[A0] = G::NUM_WRES; r[A0]; --r[A0]) {
         wr_word(c, r[A1] + L::PLT_LIFE, r[A2]);
         wr_word(c, r[A1] + L::PLT_CLIFE, r[A2]);
-        // A training match starts with both combo meters full; every other match starts empty.
-        wr_word(c, r[A1] + L::PLT_COMBO_SIZE, training_match() ? uint32_t(kFullCombo) : 0);
         r[A1] = gsp_add(c, r[A1], L::PLT_SIZE, 0);
     }
     const auto red = load_palette_color(c, a.red_bar);
@@ -341,7 +339,8 @@ bool clear_combo_from_registers(gsp_t *c) { return zero_combo(c); }
 void reset_combo_display(gsp_t *c, uint32_t side, uint32_t number, uint32_t owner)
 {
     const auto sprite = rd_long(c, a.meters + side * L::MD_SIZE + L::MD_COMBO);
-    const auto image = rd_long(c, a.size_bars);
+    // In training the meter is full, so the sprite is the full-size picture, not the empty one.
+    const auto image = rd_long(c, a.size_bars + (training_match() ? uint32_t(kFullCombo) << 5 : 0));
     wr_word(c, a.life + number * L::PLT_SIZE + L::PLT_COMBO_SIZE,
             training_match() ? uint32_t(kFullCombo) : 0);
     wr_long(c, sprite + D::ODOFF, rd_long(c, image + S::IANIOFF));

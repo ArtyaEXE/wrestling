@@ -51,6 +51,33 @@ with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
     for name in ('life_data+48', 'life_data+176'):
         full = [(f, v) for f, v in watched(report, name) if f >= 700]
         assert full and all(v & 0xFFFF == full_combo for _, v in full)
+    # The HUD keeps the full-size combo bar across the combo message; the reset picks the same picture.
+    from struct import unpack_from
+    def combo_bar(name):
+        bmp = (directory / name).read_bytes()
+        offset, = unpack_from('<I', bmp, 10)
+        width, height, _, bits = unpack_from('<iiHH', bmp, 18)
+        assert (width, height, bits) == (400, 254, 32)
+        yellow = 0
+        for y in range(42, 48):
+            # The BMP rows run bottom-up and the bytes are B, G, R, A.
+            row = height - 1 - y
+            for x in range(80, 145):
+                at = offset + row * width * 4 + x * 4
+                b, g, r = bmp[at], bmp[at + 1], bmp[at + 2]
+                if r > 200 and g > 200 and b < 60:
+                    yellow += 1
+        return yellow
+    args = [str(engine), '--cmos', 'combo.cmos', '--headless', '2300', '--main-menu']
+    for tick, key, *duration in third + attack:
+        args += ['--input', f'{tick},{duration[0] if duration else 3},{key}']
+    args += ['--shot', '1700', 'hud_full.bmp', '--shot', '2000', 'hud_after.bmp']
+    subprocess.run(args, cwd=directory, check=True, stdout=subprocess.DEVNULL)
+    before, after = combo_bar('hud_full.bmp'), combo_bar('hud_after.bmp')
+    # The full bar is on screen both before and after the combo message; the empty picture
+    # would leave only a few yellow pixels.
+    assert before > 100 and after > 100 and abs(before - after) < 10
+
     # The bot does not tick: the training branch returns before the drone's control code.
     assert re.search(r'^ *branch drone .*: a tick +0\b', report, re.M)
 

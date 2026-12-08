@@ -49,6 +49,25 @@ public:
             std::copy_n(seam, right_visible, out + area.w - right_visible);
         }
     }
+
+    // The same doors onto a canvas wider than the artwork (the wide picture): the stone widens across the canvas (the
+    // halves still meet at its middle), so the doors reach the wide edges and cover the whole picture at the impact.
+    void draw_scaled(uint32_t *frame, const uint32_t *stone, Rect area, int canvas_w) const
+    {
+        if (!progress_ || area.w <= 0 || area.h <= 0 || canvas_w <= 0) return;
+        const int left = area.w / 2, right = area.w - left;
+        const int left_visible = left * progress_ / ticks;
+        const int right_visible = right * progress_ / ticks;
+        for (int y = 0; y < area.h; ++y) {
+            const auto *art = stone + ((kScreenH - area.h) / 2 + y) * kScreenW;
+            auto *out = frame + static_cast<size_t>(area.y + y) * canvas_w + area.x;
+            for (int x = 0; x < area.w; ++x) {
+                const int classic = x * kScreenW / area.w;  // the artwork column this canvas column shows
+                if (classic < left_visible) out[x] = art[kScreenW / 2 - left_visible + classic];
+                else if (classic >= area.w - right_visible) out[x] = art[kScreenW / 2 + (classic - (area.w - right_visible))];
+            }
+        }
+    }
 private:
     enum class Phase { idle, closing, closed, opening };
     static constexpr int ticks = 10;

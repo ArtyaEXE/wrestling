@@ -36,6 +36,8 @@ public:
     // The picture the game draws: the classic 4:3 frame or the wide 16:9 one.
     FrameView frame_view() const { return frame_view_; }
     void set_frame_view(FrameView view);
+    // Whether the picture on screen now is the wide one (the mouse's game coordinates come from it).
+    bool presented_wide() const { return pic_w_ > gw_; }
     // the stone doors between screens (stone_transition.h)
     void start_screen_change(const uint32_t *outgoing, const std::vector<uint32_t> &art);
     bool cover_for_handoff(const uint32_t *outgoing, const std::vector<uint32_t> &art,

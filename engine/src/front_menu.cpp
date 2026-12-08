@@ -8,6 +8,7 @@
 #undef main
 #endif
 #include "xlat/eq.h"
+#include "video/screen.h"
 #include <SDL_scancode.h>
 #include <algorithm>
 #include <fstream>
@@ -108,7 +109,7 @@ void FrontMenu::sprite(const Sprite &img, int x, int y, bool compact)
     for (int j = std::max(0, -y); j < std::min(height, kScreenH - y); ++j)
         for (int i = std::max(0, -x); i < std::min(width, kScreenW - x); ++i) {
             const auto pixel = img.pixels[(j * img.height / height) * img.width + i * img.width / width];
-            if (pixel) pixels_[(y + j) * kScreenW + x + i] = pixel;
+            if (pixel) target()[(y + j) * kScreenW + x + i] = pixel;
         }
 }
 
@@ -293,6 +294,10 @@ void FrontMenu::play_selection(unsigned players)
 {
     const auto *old = picture();
     departure_.assign(old, old + kScreenW * kScreenH);
+    if (wide_frame()) {  // the picture held while the doors close, as the wide composition of the same page
+        compose_wide();
+        wide_departure_ = wide_pixels_;
+    }
     if (paused() && (!core_.restart() || !wait_for_attract())) {
         if (error_.empty()) error_ = core_.error();
         return;
@@ -919,7 +924,7 @@ void FrontMenu::label(int index, int anchor_x, int middle_y, bool gold, bool cen
     for (int j = 0; j < sprite.height; ++j) {
         for (int i = 0; i < sprite.width; ++i) {
             uint32_t pixel = sprite.colors[gold][j * sprite.width + i];
-            if (pixel) pixels_[(y + j) * kScreenW + x + i] = pixel;
+            if (pixel) target()[(y + j) * kScreenW + x + i] = pixel;
         }
     }
 }
@@ -937,8 +942,8 @@ void FrontMenu::text(const std::string &line, int anchor, int y, bool gold, bool
         else {
             if ((c == '.' || c == ':') && x >= 0 && x+2 < kScreenW) {
                 for (int dy : {2,3}) {
-                    std::fill_n(&pixels_[(y+dy)*kScreenW+x], 2, 0xffffda68);
-                    if (c == ':') std::fill_n(&pixels_[(y+dy-5)*kScreenW+x], 2, 0xffffda68);
+                    std::fill_n(&target()[(y+dy)*kScreenW+x], 2, 0xffffda68);
+                    if (c == ':') std::fill_n(&target()[(y+dy-5)*kScreenW+x], 2, 0xffffda68);
                 }
             }
             x += 5;
@@ -995,6 +1000,16 @@ void FrontMenu::draw()
         std::transform(frame, frame + pixels_.size(), pixels_.begin(),
                        [](uint32_t pixel) { return 0xff000000u | ((pixel & 0x00fefefeu) >> 1); });
     } else pixels_ = background_;
+    target_ = pixels_.data();
+    draw_layer();
+    target_ = nullptr;
+    dirty_ = false;
+}
+
+// The page's own drawing, without its background: the classic picture puts it over the menu's background (or the
+// dimmed game frame); the wide picture puts it over the background continued to the wide edges.
+void FrontMenu::draw_layer()
+{
     if (page_ == Page::coop_difficulty) {
         sprite(title_, (kScreenW - title_.width) / 2, 1);
         for (int i = 0; i < 2; ++i) {
@@ -1009,12 +1024,10 @@ void FrontMenu::draw()
         }
         text(coop_teammates_ ? "3 VS 3" : "2 VS 2", 200, 171, true);
         text("HOST PRESS START OR PUNCH", 200, 208, false);
-        dirty_ = false;
         return;
     }
     if (page_ == Page::controls) {
         draw_controls();
-        dirty_ = false;
         return;
     }
     const int count = item_count();
@@ -1053,7 +1066,7 @@ void FrontMenu::draw()
                 // Ten segments use the same gold and dark stone tones as the lettering and plates.
                 for (int n = 0; n < 10; ++n)
                     for (int y = middle + 11; y < middle + 14; ++y)
-                        std::fill_n(&pixels_[y * kScreenW + kValue - 35 + n * 7], 5,
+                        std::fill_n(&target()[y * kScreenW + kValue - 35 + n * 7], 5,
                                     n < value ? 0xffffcd36u : 0xff393944u);
             }
         } else {
@@ -1076,8 +1089,6 @@ void FrontMenu::draw()
         if (details()) section_title(section_, 200, 24, false);
         else label(Settings, 200, 24, false, true);
     } else sprite(title_, (kScreenW - title_.width) / 2, 1);
-
-    dirty_ = false;
 }
 
 const uint32_t *FrontMenu::picture()
@@ -1097,16 +1108,88 @@ const uint32_t *FrontMenu::picture()
 
 const uint32_t *FrontMenu::picture_wide()
 {
-    // The arena's wide picture while the front menu does not draw over it. Menus keep the classic canvas until the
-    // wide layout is in (the caller presents the classic picture then).
     if (!visible() && !transitioning()) return core_.frame_argb_wide();
-    return nullptr;
+    if (!wide_frame()) return nullptr;
+    compose_wide();
+    return wide_pixels_.data();
+}
+
+bool FrontMenu::wide_frame() const
+{
+    return !display_ || display_->frame_view() == FrameView::Wide;
+}
+
+// The wide picture of the menu's page: the background continued to the wide edges (or the wide game frame dimmed for
+// the pause page), the page's own drawing at its classic size and place, and the stone doors stretched to the edges.
+void FrontMenu::compose_wide()
+{
+    wide_pixels_.assign(static_cast<size_t>(video::kWideW) * kScreenH, 0);
+    if (transitioning() && after_stones_ == Page::starting && stones_.closing() && !wide_departure_.empty())
+        wide_pixels_ = wide_departure_;
+    else if (paused()) {
+        const uint32_t *frame = core_.frame_argb_wide();
+        if (frame)
+            for (size_t i = 0; i < wide_pixels_.size(); ++i)
+                wide_pixels_[i] = 0xff000000u | ((frame[i] & 0x00fefefeu) >> 1);
+        else if (!pixels_.empty())
+            stretch_background(wide_pixels_.data(), pixels_.data());
+    } else if (!background_.empty())
+        stretch_background(wide_pixels_.data(), background_.data());
+    ui_layer_.assign(static_cast<size_t>(kScreenW) * kScreenH, 0);
+    target_ = ui_layer_.data();
+    draw_layer();
+    target_ = nullptr;
+    for (int y = 0; y < kScreenH; ++y)
+        for (int x = 0; x < kScreenW; ++x) {
+            const uint32_t pixel = ui_layer_[static_cast<size_t>(y) * kScreenW + x];
+            if (pixel) wide_pixels_[static_cast<size_t>(y) * video::kWideW + x + video::kWideLeft] = pixel;
+        }
+    if (!stones_.active() || stone_image_.empty()) return;
+    stones_.draw_scaled(wide_pixels_.data(), stone_image_.data(), {0, 0, video::kWideW, kScreenH}, video::kWideW);
+}
+
+// The classic picture's background continued to the wide edges (the stone texture widens; nothing is mirrored and no
+// flat colour is put at the sides): a source row spreads over a whole wide row.
+void FrontMenu::stretch_background(uint32_t *dest, const uint32_t *src) const
+{
+    for (int y = 0; y < kScreenH; ++y) {
+        const uint32_t *row = src + static_cast<size_t>(y) * kScreenW;
+        uint32_t *out = dest + static_cast<size_t>(y) * video::kWideW;
+        for (int x = 0; x < video::kWideW; ++x) out[x] = row[x * kScreenW / video::kWideW];
+    }
 }
 
 const uint32_t *FrontMenu::lobby_picture(const std::string &status, const std::string &invite,
                                          const std::vector<std::string> &actions, int selected)
 {
     pixels_ = background_;
+    target_ = pixels_.data();
+    draw_lobby_layer(status, invite, actions, selected);
+    target_ = nullptr;
+    dirty_ = true;
+    return pixels_.data();
+}
+
+const uint32_t *FrontMenu::lobby_picture_wide(const std::string &status, const std::string &invite,
+                                              const std::vector<std::string> &actions, int selected)
+{
+    wide_pixels_.assign(static_cast<size_t>(video::kWideW) * kScreenH, 0);
+    if (!background_.empty()) stretch_background(wide_pixels_.data(), background_.data());
+    ui_layer_.assign(static_cast<size_t>(kScreenW) * kScreenH, 0);
+    target_ = ui_layer_.data();
+    draw_lobby_layer(status, invite, actions, selected);
+    target_ = nullptr;
+    for (int y = 0; y < kScreenH; ++y)
+        for (int x = 0; x < kScreenW; ++x) {
+            const uint32_t pixel = ui_layer_[static_cast<size_t>(y) * kScreenW + x];
+            if (pixel) wide_pixels_[static_cast<size_t>(y) * video::kWideW + x + video::kWideLeft] = pixel;
+        }
+    return wide_pixels_.data();
+}
+
+void FrontMenu::draw_lobby_layer(const std::string &status, const std::string &invite,
+                                 const std::vector<std::string> &actions, int selected)
+{
     sprite(title_, (kScreenW - title_.width) / 2, 1);
     text("PRIVATE COOP", 200, 83, true);
     text(status, 200, 111, false); text(invite, 200, 135, true);
@@ -1115,7 +1198,5 @@ const uint32_t *FrontMenu::lobby_picture(const std::string &status, const std::s
         if (i == selected) sprite(right_, 75, y-right_.height/2);
         text(actions[i], 200, y, i == selected);
     }
-    dirty_ = true;
-    return pixels_.data();
 }
 } // namespace wwf

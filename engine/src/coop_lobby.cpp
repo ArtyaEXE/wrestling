@@ -2,6 +2,7 @@
 #include "coop.h"
 #include "front_menu.h"
 #include "renderer.h"
+#include "video/screen.h"
 #include <SDL.h>
 #include <algorithm>
 #include <fstream>
@@ -80,8 +81,13 @@ LobbyResult enter_lobby(CoopLink &link, FrontMenu &menu, Renderer &renderer, con
             actions = {"BACK"};
         }
         focus = std::clamp(focus, 0, static_cast<int>(actions.size())-1);
-        last_lobby = menu.lobby_picture(status, detail, actions, focus);
-        renderer.present(last_lobby, wwf::kScreenW, wwf::kScreenH);
+        if (renderer.frame_view() == wwf::FrameView::Wide) {
+            last_lobby = menu.lobby_picture_wide(status, detail, actions, focus);
+            renderer.present(last_lobby, wwf::video::kWideW, wwf::kScreenH);
+        } else {
+            last_lobby = menu.lobby_picture(status, detail, actions, focus);
+            renderer.present(last_lobby, wwf::kScreenW, wwf::kScreenH);
+        }
         pump_audio();
         SDL_Event event;
         if (!SDL_WaitEventTimeout(&event, 8)) continue;
@@ -107,6 +113,7 @@ LobbyResult enter_lobby(CoopLink &link, FrontMenu &menu, Renderer &renderer, con
             int x = -1, y = -1;  // the window position in game pixels (-1: outside the picture)
             if (!renderer.to_game(click ? event.button.x : event.motion.x, click ? event.button.y : event.motion.y, x, y))
                 x = y = -1;
+            if (renderer.presented_wide()) x -= wwf::video::kWideLeft;  // the lobby is drawn on the classic canvas
             const int row = (y-148)/32;
             if (x >= 65 && x <= 335 && y >= 148 && row < static_cast<int>(actions.size())) {
                 focus = row; choose = click;

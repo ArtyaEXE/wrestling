@@ -604,7 +604,7 @@ int run_headless(const Options &o, wwf::Core &core, wwf::FrontMenu &menu)
                 std::fprintf(stderr, "cannot write %s\n", s.path.c_str());
         for (const Options::Shot &s : o.shots_wide) {
             if (s.frame != f) continue;
-            const uint32_t *wide = core.frame_argb_wide();
+            const uint32_t *wide = menu.picture_wide();  // the arena's wide frame, or the menu's wide composition
             if (!wide || !save_bmp(s.path, wide, wwf::video::kWideW, wwf::video::kWideH))
                 std::fprintf(stderr, "cannot write wide picture %s\n", s.path.c_str());
         }
@@ -824,6 +824,8 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
                 const bool click = e.type == SDL_MOUSEBUTTONDOWN;
                 int gx = 0, gy = 0;  // the window position in game pixels (the picture is letterboxed and scaled)
                 if (ren.to_game(click ? e.button.x : e.motion.x, click ? e.button.y : e.motion.y, gx, gy)) {
+                    // The menu's boxes are laid out on the classic canvas, which sits at kWideLeft in the wide picture.
+                    if (ren.presented_wide()) gx -= wwf::video::kWideLeft;
                     if (click) menu.click(gx, gy);
                     else menu.hover(gx, gy);
                 }
@@ -961,7 +963,11 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
             const Uint64 t0 = SDL_GetPerformanceCounter();
             const auto previous_board_frame = core.frame_count();
             const bool was_paused = menu.paused();
-            const auto *difficulty_page = online && menu.at_coop_difficulty() ? menu.picture() : nullptr;
+            const uint32_t *difficulty_page = nullptr;
+            if (online && menu.at_coop_difficulty()) {
+                difficulty_page = menu.picture_wide();
+                if (!difficulty_page) difficulty_page = menu.picture();
+            }
             if (!menu.step(in)) {
                 if (log) log->finish(steps, menu.error().c_str());
                 std::fprintf(stderr, "%s\n", menu.error().c_str());
@@ -1045,7 +1051,8 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
         link.reset();
 #endif
         if (dev) SDL_PauseAudioDevice(dev, 0);
-        if (!ren.cover_for_handoff(menu.picture(), menu.door_art(), pump_audio)) return 0;
+        const uint32_t *handoff = menu.picture_wide();
+        if (!ren.cover_for_handoff(handoff ? handoff : menu.picture(), menu.door_art(), pump_audio)) return 0;
         window.keep_menu_music = next_session == open_coop;
     }
     return next_session;

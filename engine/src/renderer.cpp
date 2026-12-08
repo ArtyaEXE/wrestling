@@ -140,8 +140,10 @@ bool Renderer::ensure_scanlines()
 void Renderer::start_screen_change(const uint32_t *outgoing, const std::vector<uint32_t> &art)
 {
     if (art.empty()) return;
-    const auto *frame = curtain_.active() && !composed_.empty() ? composed_.data() : outgoing;
-    outgoing_.assign(frame, frame + gw_ * gh_);
+    const int w = pic_w_ > 0 ? pic_w_ : gw_, h = pic_h_ > 0 ? pic_h_ : gh_;
+    const size_t n = static_cast<size_t>(w) * h;
+    const auto *frame = curtain_.active() && composed_.size() == n ? composed_.data() : outgoing;
+    outgoing_.assign(frame, frame + n);
     door_art_ = art; // the outgoing session and its menu can now be destroyed
     composed_ = outgoing_;
     curtain_.start();
@@ -161,10 +163,11 @@ bool Renderer::cover_for_handoff(const uint32_t *outgoing, const std::vector<uin
                                  const std::function<void()> &pump_audio)
 {
     start_screen_change(outgoing, art);
+    const int w = pic_w_ > 0 ? pic_w_ : gw_, h = pic_h_ > 0 ? pic_h_ : gh_;
     while (curtain_.active() && !curtain_.covered()) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) if (event.type == SDL_QUIT) return false;
-        present(outgoing, gw_, gh_, false);
+        present(outgoing, w, h, false);
         pump_audio();
         SDL_Delay(1);
     }
@@ -175,8 +178,7 @@ bool Renderer::cover_for_handoff(const uint32_t *outgoing, const std::vector<uin
 void Renderer::present(const uint32_t *argb, int width, int height, bool ready)
 {
     if (!ensure_picture(width, height)) return;
-    const bool classic = width == gw_ && height == gh_;
-    if (curtain_.active() && classic) {
+    if (curtain_.active()) {
         const Uint64 now = SDL_GetPerformanceCounter();
         const Uint64 tick = static_cast<Uint64>(SDL_GetPerformanceFrequency() / kArcadeHz);
         if (!next_tick_) next_tick_ = now + tick;
@@ -191,9 +193,12 @@ void Renderer::present(const uint32_t *argb, int width, int height, bool ready)
             }
         }
         if (curtain_.active()) {
-            const auto *base = curtain_.closing() ? outgoing_.data() : argb;
-            composed_.assign(base, base + gw_ * gh_);
-            curtain_.draw(composed_.data(), door_art_.data(), {0, 0, gw_, gh_});
+            // The doors are drawn on the picture being presented (the classic canvas or the wide one): on the wide
+            // canvas the stone art is stretched across it, so the halves reach the wide edges.
+            const size_t n = static_cast<size_t>(width) * height;
+            const auto *base = curtain_.closing() && outgoing_.size() == n ? outgoing_.data() : argb;
+            composed_.assign(base, base + n);
+            curtain_.draw_scaled(composed_.data(), door_art_.data(), {0, 0, width, height}, width);
             argb = composed_.data();
         }
     }

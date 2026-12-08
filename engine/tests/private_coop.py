@@ -102,7 +102,8 @@ def pair(directory, disconnect):
         for event in events:
             result.extend(['--input', event])
         if not disconnect:
-            result += ['--dump-ram', '1330', role + '.ram']
+            if not options.trios:
+                result += ['--dump-ram', '1330', role + '.ram']
             for slot in range(6):
                 result += ['--watch', f'process_ptrs+{slot*32}']
             result += ['--expect-gamestate', '6' if clear_queue else '4', '--watch', 'PSTATUS', '--watch', 'royal_rumble',
@@ -158,6 +159,8 @@ def pair(directory, disconnect):
                     counts = [int(v,16) & 65535 for v in re.findall(r'^watch wrestler_count frame \d+ = 0x(\w+)',log,re.M)]
                     assert counts == [0, *range(8,-1,-1)], counts
                     queue = [int(v,16) for v in re.findall(r'^watch FINAL_PTR frame \d+ = 0x(\w+)',log,re.M)]
+                    if queue and queue[-1] == 0:
+                        queue.pop()  # the game over clears the pointer after the last elimination
                     assert queue[1:] == [queue[1]+8*i for i in range(6)], queue
                 p1, p2, level = (6, 1, 5) if options.rematch else (2, 3, 6)
                 for key, expected in [('PSTATUS', 3), ('royal_rumble', 1), ('index1', p1), ('index2', p2), (difficulty, level)]:

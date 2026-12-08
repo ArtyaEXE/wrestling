@@ -835,7 +835,7 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
                 if (menu.paused() || menu.can_pause()) pause_pressed = true;
                 else if (menu.settings()) menu.back();
             }
-            if (!online && menu.visible() &&
+            if (!online && (menu.visible() || menu.display_confirmation_pending()) &&
                 (e.type == SDL_MOUSEMOTION || (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT))) {
                 const bool click = e.type == SDL_MOUSEBUTTONDOWN;
                 int gx = 0, gy = 0;  // the window position in game pixels (the picture is letterboxed and scaled)
@@ -851,6 +851,7 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE:
                     if (menu.transitioning()) break;
+                    if (menu.display_confirmation_pending()) { menu.back(); break; }  // Escape reverts the trial
                     if (online) {
                         if (log) log->finish(steps, "local exit");
                         next_session = open_local;
@@ -871,16 +872,18 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
                     if (o.dev) paused = !paused;
                     break;
                 case SDLK_F11: {
-                    // The same trial confirmation as the Display page: the loop reverts it after 15 s
-                    // unless the player keeps it in Settings -> Display.
-                    if (ren.display_pending()) ren.keep_display();
-                    else {
+                    // The same shared confirmation dialog as the Display page's Apply: Keep Changes / Revert with the
+                    // 15 s real-time revert, over whatever is on screen (a menu page or the match).
+                    if (ren.display_pending()) {
+                        ren.keep_display();
+                        menu.display_trial_finished();
+                    } else {
                         wwf::DisplayConfig config = ren.display();
                         config.mode = ren.fullscreen() ? wwf::WindowMode::Windowed
                                      : config.mode == wwf::WindowMode::Fullscreen ? wwf::WindowMode::Fullscreen
                                                                                   : wwf::WindowMode::Borderless;
                         std::string ignored;
-                        ren.apply_display(config, ignored);
+                        if (ren.apply_display(config, ignored)) menu.display_trial_started(ren.display_deadline());
                     }
                     menu.display_changed();
                     break;

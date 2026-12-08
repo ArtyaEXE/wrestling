@@ -198,7 +198,7 @@ void Renderer::present(const uint32_t *argb, int width, int height, bool ready)
             const size_t n = static_cast<size_t>(width) * height;
             const auto *base = curtain_.closing() && outgoing_.size() == n ? outgoing_.data() : argb;
             composed_.assign(base, base + n);
-            curtain_.draw_scaled(composed_.data(), door_art_.data(), {0, 0, width, height}, width);
+            curtain_.draw(composed_.data(), door_art_.data(), width, StoneTransition::Rect{0, 0, kScreenW, kScreenH});
             argb = composed_.data();
         }
     }

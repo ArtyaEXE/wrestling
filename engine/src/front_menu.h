@@ -45,6 +45,10 @@ public:
     // The window's picture choices (the Display page); null without a window: the page shows the defaults.
     void set_display(Renderer *display) { display_ = display; }
     void display_changed() { dirty_ = true; }  // changed by a key (F5, F9, F10, F11): redraw
+    // The shared display trial (Display -> Apply and F11): one dialog with Keep Changes / Revert and the 15 s timer.
+    bool display_confirmation_pending() const { return confirm_pending_; }
+    void display_trial_started(uint64_t deadline) { start_confirm(deadline); }
+    void display_trial_finished() { if (confirm_pending_) finish_confirm(); }
     const std::array<int, 3> &audio_levels() const { return audio_levels_; }
     void change_master(int delta);
     const KeyboardBindings &bindings() const { return bindings_; }
@@ -76,8 +80,9 @@ private:
                                             {Page::controls, Controls, nullptr}, {Page::display, Display, nullptr}};
     bool details() const { return page_ == Page::gameplay || page_ == Page::audio || page_ == Page::display; }
     void section_title(int index, int x, int y, bool gold);
+    struct Box { int x, y, w, h; };
     // the Display page: scaling, aspect, scanlines, full screen
-    static constexpr int kDisplayRows = 10;  // mode, monitor, resolution, refresh, frame, aspect, scaling, scanlines, apply, back
+    static constexpr int kDisplayRows = 10;  // 8 value rows, then APPLY and BACK (fixed buttons)
     int display_value(int row) const;
     int display_choices(int row) const;
     const char *display_name(int row) const;
@@ -85,18 +90,35 @@ private:
     void change_display(int row, int delta);
     Renderer *display_ = nullptr;
     DisplayConfig display_candidate_;   // the page edits this; Apply makes it the trial
-    bool display_pending_ = false;      // Keep Changes / Revert is on screen
-    uint64_t display_deadline_ = 0;       // the 15 s real-time revert
+    // The shared confirmation dialog (Display -> Apply and F11): Keep Changes / Revert and one 15 s timer.
+    bool confirm_pending_ = false;
+    uint64_t confirm_deadline_ = 0;
+    int confirm_index_ = 0;             // 0: KEEP CHANGES, 1: REVERT
+    std::string display_message_;       // an SDL failure, explained on the page
     mutable char display_value_text_[64] = {};
+    int display_top_ = 0;               // the first visible value row (the list scrolls, the buttons stay)
     void enter_display_page();
     void apply_display_page();
     void keep_display_page();
     void revert_display_page();
     int display_resolution_count() const;
     int display_refresh_count() const;
+    // The one place every box comes from: drawing, the mouse hit test and the keyboard focus all read these.
+    Box display_button(int index) const;   // 0: APPLY, 1: BACK
+    Box confirm_button(int index) const;   // 0: KEEP CHANGES, 1: REVERT
+    int text_width(const std::string &line) const;
+    struct ValueRowLayout { int left_x, right_x; bool left, right; };
+    ValueRowLayout value_row_layout(int row, int value) const;  // arrows outside the value text
+    ValueRowLayout value_row_layout(int value_width, bool left, bool right) const;
+    void draw_value_row(int row, const Box &box, bool selected);
+    void draw_action_button(const Box &box, const char *text, bool selected);
+    void draw_confirm_dialog();
+    int confirm_hit(int x, int y) const;
+    void start_confirm(uint64_t deadline);
+    void finish_confirm();
+    bool display_dirty() const;  // the draft differs from the confirmed display mode
 
     int item_count() const;
-    struct Box { int x, y, w, h; };
     Box item_box(int index) const;
     void change_audio(int index, int delta);
     int row_at(int x, int y) const;
@@ -134,7 +156,7 @@ private:
     StoneTransition stones_;
     std::vector<uint32_t> stone_image_;
     std::vector<uint32_t> departure_;
-    StoneTransition::Rect stone_area_{0, 0, kScreenW, kScreenH};
+    StoneTransition::Rect stone_area_{0, 0, kScreenW, kScreenH};  // the controls tab switch covers its panel only
     void change_with_stones(Page target);
     void apply_destination();
     void play_selection(unsigned players);

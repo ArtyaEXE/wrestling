@@ -5,8 +5,9 @@
 
 namespace wwf {
 
-// Two sliding surfaces in the game's logical viewport. The owner switches the
-// underlying page on impact and allows opening once its first frame is ready.
+// The stone doors: two surfaces of the same artwork sliding in from the picture's edges, meeting on its middle line.
+// One component for every transition (the front menu, the way into a match and the lobby): the caller draws it onto
+// the picture it presents — the classic 400x254 canvas or the wide 533x254 one — with the same geometry.
 class StoneTransition {
 public:
     static constexpr int whoosh = 0x00b0, crash = 0x0509; // DCS, separate effects tracks
@@ -34,40 +35,38 @@ public:
         return Event::none;
     }
 
-    // Crop the original artwork around its seam for a smaller window. All
-    // coordinates refer to a rectangle contained in the logical framebuffer.
-    void draw(uint32_t *frame, const uint32_t *stone, Rect area) const
+    // Draw the doors onto a canvas of canvas_w pixels a row (the classic 400x254 picture or the wide 533x254 one).
+    // `area` is in the classic picture's coordinates: a full-frame transition uses {0, 0, kScreenW, kScreenH}; the
+    // controls panel keeps its smaller rectangle. On a wider canvas the area widens with the picture. Both doors move
+    // by one scale (progress/ticks of their half) and meet on the area's middle line; the artwork is read around its
+    // seam, inside its own bounds, separately for each door.
+    void draw(uint32_t *frame, const uint32_t *stone, int canvas_w, Rect area) const
     {
-        if (!progress_) return;
+        if (!progress_ || !frame || !stone || canvas_w <= 0 || area.w <= 0 || area.h <= 0) return;
         const int left = area.w / 2, right = area.w - left;
         const int left_visible = left * progress_ / ticks;
         const int right_visible = right * progress_ / ticks;
-        for (int y = 0; y < area.h; ++y) {
-            const auto *seam = stone + ((kScreenH - area.h) / 2 + y) * kScreenW + kScreenW / 2;
-            auto *out = frame + (area.y + y) * kScreenW + area.x;
-            std::copy_n(seam - left_visible, left_visible, out);
-            std::copy_n(seam, right_visible, out + area.w - right_visible);
-        }
-    }
-
-    // The same doors onto a canvas wider than the artwork (the wide picture): the stone widens across the canvas (the
-    // halves still meet at its middle), so the doors reach the wide edges and cover the whole picture at the impact.
-    void draw_scaled(uint32_t *frame, const uint32_t *stone, Rect area, int canvas_w) const
-    {
-        if (!progress_ || area.w <= 0 || area.h <= 0 || canvas_w <= 0) return;
-        const int left = area.w / 2, right = area.w - left;
-        const int left_visible = left * progress_ / ticks;
-        const int right_visible = right * progress_ / ticks;
-        for (int y = 0; y < area.h; ++y) {
-            const auto *art = stone + ((kScreenH - area.h) / 2 + y) * kScreenW;
-            auto *out = frame + static_cast<size_t>(area.y + y) * canvas_w + area.x;
-            for (int x = 0; x < area.w; ++x) {
-                const int classic = x * kScreenW / area.w;  // the artwork column this canvas column shows
-                if (classic < left_visible) out[x] = art[kScreenW / 2 - left_visible + classic];
-                else if (classic >= area.w - right_visible) out[x] = art[kScreenW / 2 + (classic - (area.w - right_visible))];
+        const int rows = std::min(area.h, kScreenH);
+        const int art_y = (kScreenH - area.h) / 2;
+        const int dest_x0 = area.x * canvas_w / kScreenW;
+        const int dest_x1 = (area.x + area.w) * canvas_w / kScreenW;
+        for (int y = 0; y < rows; ++y) {
+            const int dest_y = area.y + y;
+            if (dest_y < 0 || dest_y >= kScreenH || art_y + y < 0 || art_y + y >= kScreenH) continue;
+            const uint32_t *art = stone + static_cast<size_t>(art_y + y) * kScreenW;
+            uint32_t *out = frame + static_cast<size_t>(dest_y) * canvas_w;
+            for (int x = std::max(0, dest_x0); x < dest_x1 && x < canvas_w; ++x) {
+                const int classic = x * kScreenW / canvas_w;  // the classic picture column this canvas column shows
+                const int local = classic - area.x;
+                if (local < 0) continue;
+                if (local < left_visible)
+                    out[x] = art[kScreenW / 2 - left_visible + local];
+                else if (local >= area.w - right_visible)
+                    out[x] = art[kScreenW / 2 + (local - (area.w - right_visible))];
             }
         }
     }
+
 private:
     enum class Phase { idle, closing, closed, opening };
     static constexpr int ticks = 10;

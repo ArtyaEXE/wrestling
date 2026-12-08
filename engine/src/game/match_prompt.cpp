@@ -540,6 +540,13 @@ int finish_question(gsp_t *c)
     set_program_counter(c, rd_long(c, c->r[A12] + 64));
     c->r[A12] += 96;
     c->r[A7] = question.after_return;
+    if (training_match()) {
+        // TRAINING: one opponent was prepared at the choice (INIT_LADDER_TABLE, NEXT_IN_LADDER in record_choice), so
+        // the pregame goes straight to the normal pair presentation and the match: no tournament ladder screen. The
+        // championships keep the ladder and its animations.
+        training->clear_prompt();
+        return close_pregame_to_match(c);
+    }
     if (training) training->clear_prompt();
     return resume_game_flow(c);
 }

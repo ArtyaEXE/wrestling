@@ -335,36 +335,42 @@ void render_wide(Core::Impl &impl)
     const video::Surface surf{impl.wide_px.data(), video::kWideW, video::kWideH};
     const video::Window win{0, 0, video::kWideW - 1, video::kWideH - 1};
     const bool match = impl.cycle.gamstate == 4;
-    // Does the screen's backdrop already reach past the classic frame? The arena's does: the camera's background
-    // blocks are wider than the shown frame, so the wide picture already has arena to the edges. A flat screen (the
-    // wrestler select wall, the attract screens) draws its backdrop over the classic frame only: its background layer
-    // is stretched across the wide picture (the plan's continuation of such a screen's own art), never a black side.
-    bool backdrop_extends = false;
-    const int visible_top = start_row, visible_bottom = start_row + video::kScreenH - 1;
-    for (const machine::WideCommand &entry : impl.wide_background[page]) {
-        const int y0 = static_cast<int16_t>(entry.command.get(game::DrawCommand::position) >> 16);
-        const int height = static_cast<int16_t>(entry.command.get(game::DrawCommand::size) >> 16);
-        if (y0 > visible_bottom || y0 + height - 1 < visible_top) continue;  // not on the shown page's rows
-        const int x0 = static_cast<int16_t>(entry.command.get(game::DrawCommand::position) & 0xffff);
-        const int width = static_cast<int16_t>(entry.command.get(game::DrawCommand::size) & 0xffff);
-        if (x0 < video::kScreenX - 8 || x0 + width > video::kScreenX + video::kScreenW + 8) {
-            backdrop_extends = true;
-            break;
-        }
-    }
     const uint32_t stretch = static_cast<uint32_t>((256.0 * video::kScreenW) / video::kWideW + 0.5);
-    for (const machine::WideCommand &entry : impl.wide_background[page]) {
-        auto words = entry.command.words();
-        int offset_x = video::kWideX;
-        if (!backdrop_extends) {
-            const int screen_x = static_cast<int16_t>(words[4]) - video::kScreenX;
-            const auto wide_x = static_cast<uint32_t>(
-                static_cast<int>(std::lround(screen_x * static_cast<double>(video::kWideW) / video::kScreenW)));
-            words[4] = static_cast<uint16_t>(wide_x);
-            words[10] = static_cast<uint16_t>(stretch);
-            offset_x = 0;
+    // The background layer twice: at its classic place (the arena's camera blocks reach the edges) or stretched over
+    // the whole picture (a flat screen's art stops at the classic frame).
+    const auto draw_background = [&](bool stretch_wide) {
+        for (const machine::WideCommand &entry : impl.wide_background[page]) {
+            auto words = entry.command.words();
+            int offset_x = video::kWideX;
+            if (stretch_wide) {
+                const int screen_x = static_cast<int16_t>(words[4]) - video::kScreenX;
+                const auto wide_x = static_cast<uint32_t>(
+                    static_cast<int>(std::lround(screen_x * static_cast<double>(video::kWideW) / video::kScreenW)));
+                words[4] = static_cast<uint16_t>(wide_x);
+                words[10] = static_cast<uint16_t>(stretch);
+                offset_x = 0;
+            }
+            draw_entry(impl, words.data(), surf, win, offset_x, -start_row, false);
         }
-        draw_entry(impl, words.data(), surf, win, offset_x, -start_row, false);
+    };
+    draw_background(false);
+    // The wide picture's sides: measure the fill of the drawn background, not the sprites' rectangles — a logo drawn
+    // over a black bar is not a backdrop. A screen whose own background does not fill both side bands gets the whole
+    // background stretched to the picture (nothing else is: the portraits, logos and the HUD keep their classic places
+    // and proportions); the arena's background fills the sides and stays exactly where the camera put it.
+    {
+        const int kSide = video::kWideLeft;
+        double left = 0.0, right = 0.0;
+        for (int y = 0; y < video::kWideH; ++y) {
+            const uint16_t *row = &impl.wide_px[static_cast<size_t>(y) * video::kWideW];
+            for (int x = 0; x < kSide; ++x) left += row[x] != 0;
+            for (int x = video::kWideW - kSide; x < video::kWideW; ++x) right += row[x] != 0;
+        }
+        const double band = static_cast<double>(kSide) * video::kWideH;
+        if (left < band * 0.25 || right < band * 0.25) {
+            std::fill(impl.wide_px.begin(), impl.wide_px.end(), uint16_t{0});
+            draw_background(true);
+        }
     }
     for (const machine::WideCommand &entry : impl.wide_objects[page]) {
         auto words = entry.command.words();

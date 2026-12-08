@@ -20,7 +20,7 @@ SRCCOPY = 0x00CC0020
 DIB_RGB_COLORS = 0
 WM_KEYDOWN, WM_KEYUP = 0x0100, 0x0101
 WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP = 0x0200, 0x0201, 0x0202
-VK = {"F12": 0x7B, "F8": 0x77, "ESC": 0x1B, "UP": 0x26, "DOWN": 0x28, "LEFT": 0x25, "RIGHT": 0x27,
+VK = {"F11": 0x7A, "F12": 0x7B, "F8": 0x77, "ESC": 0x1B, "UP": 0x26, "DOWN": 0x28, "LEFT": 0x25, "RIGHT": 0x27,
       "ENTER": 0x0D, "SPACE": 0x20, "W": 0x57, "S": 0x53, "A": 0x41, "D": 0x44}
 TITLE = "WWF WrestleMania - engine"
 
@@ -298,6 +298,24 @@ def main():
             user32.keybd_event(0x09, 0, 2, 0)  # TAB up
             user32.keybd_event(0x12, 0, 2, 0)  # ALT up
             time.sleep(16.0)
+            capture(hwnd, out / (scenario + "-reverted.png"))
+        elif scenario == "f11-confirm":
+            # F11 from the main menu: the shared Keep Changes / Revert dialog over the menu; KEEP the trial (Borderless),
+            # then F11 back to Windowed and REVERT it; display.txt must keep the kept mode.
+            time.sleep(2.0)
+            key(hwnd, "F11")
+            time.sleep(1.2)
+            capture(hwnd, out / (scenario + "-dialog.png"))
+            key(hwnd, "ENTER")  # KEEP CHANGES
+            time.sleep(0.8)
+            capture(hwnd, out / (scenario + "-kept.png"))
+            key(hwnd, "F11")
+            time.sleep(1.2)
+            capture(hwnd, out / (scenario + "-dialog2.png"))
+            key(hwnd, "D")  # focus REVERT
+            time.sleep(0.3)
+            key(hwnd, "ENTER")
+            time.sleep(0.8)
             capture(hwnd, out / (scenario + "-reverted.png"))
         elif scenario == "display-modes":
             # Settings -> Display. The page edits candidates; APPLY (the row above BACK) makes a trial, KEEP keeps it.

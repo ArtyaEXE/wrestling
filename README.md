@@ -19,13 +19,14 @@ The pinned commits are listed in [docs/STATUS.md](docs/STATUS.md), section "За
   `include/`, `lib/x64/` (SDL2.lib, SDL2.dll) and `cmake/` must be at that path.
 - `third_party/orig/` — `historicalsource/wwf-wrestlemania` at commit `1280555b4d041dd025198c8e85ed14b4c1c91cfb`,
   a copy of the repository without `.git` (the `.ASM` sources at the root and `IMG/` are needed).
-- `third_party/dcsexplorer/` — `mjrgh/DCSExplorer` at `3d2220f58406756293b9552b7df0b264969b7061`, only to extract the sound once.
 
 ### Game data
 
 - No ROMs are in the repository. The graphics tables are built from `third_party/orig/IMG` during the CMake build.
-- Sound: `build/sounds/` with `sounds.txt` and the `*.wav` files, extracted once from the owner's own sound ROMs
-  (`dcsrip ROMDIR build/sounds` from dcsexplorer). Without it the game runs silently; pass `--no-sound` to skip it.
+- Sound is optional for the first run. Without the extracted files the game is silent: pass `--no-sound` (or leave
+  `build/sounds` empty). To have sound, put `sounds.txt` and the `*.wav` files, already extracted from the owner's own
+  sound ROMs, into `build/sounds/`. The extraction itself is done once with `dcsrip` from the recomp tools
+  (see [docs/STATUS.md](docs/STATUS.md)); that tooling is not needed to build or play.
 - Settings, records and the quick save live in `build/game/` (`wwf.cmos`, `quick.state`, `display.txt`) and are kept
   between runs.
 
@@ -52,12 +53,13 @@ cmake --build build\game --target wwf_engine
   the window title shows the frame, both players' input, health, fighter mode and animation.
   A snapshot is the FWM3 format. `--save-state FRAME FILE` and `--snapshot FRAME FILE` work in a `--headless` run
   (`--save-state` writes the state at FRAME, `--snapshot` the state before it); in the game window F7 saves `quick.state`.
-  The shortest way to a live match from power-on: run headless with the test's start/punch inputs and save at frame 1200,
-  then open that state in the dev launcher:
+  The shortest way to a live match from power-on: run the launcher headless with the test's start/punch inputs and
+  save the state as `match.state` (the launcher already works in `build\game`, so the file lands there, no folder
+  needs to be created), then open that state in the dev launcher:
 
 ```
-build\game\wwf_game.exe --headless 1201 --save-state 1200 build\states\match.state --input 300,5,start1 --input 400,5,punch1 --input 500,4,punch1 --input 850,4,punch1 --input 1000,2450,punch1,8
-"Play Dev.cmd" 1200 build\states\match.state
+"Play Engine.cmd" --headless 1201 --save-state 1200 match.state --input 300,5,start1 --input 400,5,punch1 --input 500,4,punch1 --input 850,4,punch1 --input 1000,2450,punch1,8
+"Play Dev.cmd" 1200 build\game\match.state
 ```
 
   Alternatively, build the tests (`tools\build_engine.cmd`) and run the CMake target `check_match_outcomes_no_modules`;

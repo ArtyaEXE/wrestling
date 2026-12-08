@@ -41,6 +41,7 @@ def check_clip(output, wav_name, start, source_offset=0, reference=None):
     assert norm and dot / norm > 0.95, (wav_name, start, dot / norm if norm else 0)
 
 
+(engine.parent / 'test_tmp').mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
     def capture(name, frames, *inputs, menu=True, options=(), stereo=False, cmos=''):
         out = Path(temp) / (name + '.wav')

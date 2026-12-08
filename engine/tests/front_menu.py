@@ -10,6 +10,7 @@ engine = Path(sys.argv[1]).resolve()
 # The player (wwf_game) has no translated-code-only mode: its own baseline runs the reference build,
 # which is built beside it. A plain reference engine is used for both sides as before.
 reference = engine.with_name('wwf_engine.exe') if engine.name.startswith('wwf_game') else engine
+(engine.parent / 'test_tmp').mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
     directory = Path(temp)
 

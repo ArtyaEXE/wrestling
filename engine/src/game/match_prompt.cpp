@@ -459,6 +459,11 @@ int record_choice(gsp_t *c)
     if (picked_training) {
         training->player_mask = rd_word(c, practice.status);
         training_requested = false;
+        // Prepare the single random opponent here, where both finish paths can see it.
+        if (!call(c, practice.init_ladder) ||
+            !call(c, practice.next_opponent, {{A10, rd_long(c, practice.current)}})) return 0;
+        wr_word(c, practice.opponents, c->r[A1] >> 24);
+        wr_word(c, practice.ask, 0);
     }
     wait_for_mode_confirmation = false;
     wr_word(c, two_players ? question.rumble : question.belt, picked_training ? 0 : c->r[A9]);
@@ -487,7 +492,8 @@ int read_buttons(gsp_t *c)
             c->r[A9] = std::clamp(next, 0, 2);
         }
         training->direction = dir;
-        if (!dir && !wait_for_mode_confirmation && !--c->r[A11]) return record_choice(c);
+        // Picking TRAINING waits for the player's confirmation: the countdown only picks the other two.
+        if (!dir && c->r[A9] != 2 && !wait_for_mode_confirmation && !--c->r[A11]) return record_choice(c);
     } else if (sticks == 0) {
         if (!wait_for_mode_confirmation && !--c->r[A11]) return record_choice(c);
     } else if (c->r[A0] & 1u) {
@@ -519,6 +525,7 @@ int finish_question(gsp_t *c)
         set_result_flags(c, c->r[A2] = state->saved_a2);
         finish_presentation(c, *presentation_task(c, Process(c).base), 3);
         c->r[A7] = question.after_return;
+        if (training) training->clear_prompt();
         return finish_belt_prompt(c, exit);
     }
     c->r[A3] = rd_long(c, c->r[A12]);
@@ -528,17 +535,6 @@ int finish_question(gsp_t *c)
     set_program_counter(c, rd_long(c, c->r[A12] + 64));
     c->r[A12] += 96;
     c->r[A7] = question.after_return;
-    if (training_match()) {
-        // The arcade shuffles the ladder and puts the human last. Its first
-        // Intercontinental slot contains precisely one opponent. Keep the matchup intro.
-        if (!call(c, practice.init_ladder) ||
-            !call(c, practice.next_opponent, {{A10, rd_long(c, practice.current)}})) return 1;
-        wr_word(c, practice.opponents, c->r[A1] >> 24);
-        wr_word(c, practice.ask, 0);
-        c->pc = practice.close;  // RETP from the transition to pregame_show's parent.
-        if (training) training->clear_prompt();
-        return 1;
-    }
     if (training) training->clear_prompt();
     return resume_game_flow(c);
 }

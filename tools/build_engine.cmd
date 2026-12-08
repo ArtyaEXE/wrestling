@@ -16,4 +16,4 @@ if "%1"=="notest" exit /b 0
 rem The suite: every natives_/video_/audio_/cmos_/frame_/state_ test plus the acceptance tests that are neither
 rem (random_select_reaches reads the report the natives_ tests leave behind; state_truncated_snapshot loads a
 rem truncated FWM3 through wwf_game), 215 in all.
-cd /d "%ROOT%\build\engine" && ctest -j %NUMBER_OF_PROCESSORS% --timeout 300 -R "natives|video_|audio_|cmos_|frame_|state_|random_select_reaches" --output-on-failure && ctest -R natives_coverage -FA ".*" -V | findstr /R /C:"[0-9]*: "
+cd /d "%ROOT%\build\engine" && ctest -j %NUMBER_OF_PROCESSORS% --timeout 300 -R "natives|video_|audio_|cmos_|frame_|state_|random_select_reaches|pause_menu|training_mode|front_menu" --output-on-failure && ctest -R natives_coverage -FA ".*" -V | findstr /R /C:"[0-9]*: "

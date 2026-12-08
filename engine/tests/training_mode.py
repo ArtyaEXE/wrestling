@@ -1,8 +1,10 @@
-"""The training mode: the third solo choice, the frozen clock, full health and the idle opponent.
+"""The training mode and the normal game through the standalone exe.
 
-Scenarios: the menu's Training item waits for the player's confirmation; both fighters keep full
-health and the clock never starts; a save made mid-match keeps the training rules; a normal match
-from the same menu still counts down and takes damage.
+Scenarios: the third solo choice starts training and waits for the player; the clock is frozen and
+both fighters stay whole; the combo meter starts empty, fills to the maximum when a move counts and
+the idle opponent never fills his; the menu's Training item waits as long as needed; a save keeps
+the rules; several start times pick different random opponents; and one run goes training -> pause ->
+main menu -> a normal match where the clock, damage and the AI work again.
 """
 from pathlib import Path
 import re
@@ -11,7 +13,7 @@ import sys
 import tempfile
 
 engine = Path(sys.argv[1]).resolve()
-full_life, clock_99 = 163, 0x00090009
+full_life, full_combo, clock_99 = 163, 16, 0x00090009
 
 
 def run(directory, events, watches, frames, *options, expect=4):
@@ -20,46 +22,77 @@ def run(directory, events, watches, frames, *options, expect=4):
         args.extend(['--input', f'{tick},{duration[0] if duration else 3},{key}'])
     for name in watches:
         args.extend(['--watch', name])
-    output = subprocess.check_output(args, cwd=directory, text=True)
-    values = {name: [] for name in watches}
-    for name, value in re.findall(r'^watch (\S+) frame \d+ = 0x([0-9a-fA-F]+)', output, re.M):
-        values[name].append(int(value, 16))
-    return values, output
+    return subprocess.check_output(args, cwd=directory, text=True)
 
 
-with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as directory:
-    directory = Path(directory)
+def watched(output, name):
+    return [(int(f), int(v, 16)) for f, v in
+            re.findall(r'^watch ' + re.escape(name) + r' frame (\d+) = 0x([0-9a-fA-F]+)', output, re.M)]
+
+
+(engine.parent / 'test_tmp').mkdir(exist_ok=True)
+with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
+    directory = Path(temp)
     menu = ['--main-menu']
-    # Play, pick the wrestler, go down to the third choice, confirm it.
-    third = [(5, 'start1'), (245, 'punch1'), (305, 'down1'), (315, 'down1'), (345, 'punch1')]
-    training, report = run(directory, third + [(1200, 'start2')],
-                           ['match_time', 'PSTATUS', 'NUM_OPPS', 'life_data+0'], 4000, *menu)
+    # Play, pick the wrestler, go down to the third choice, confirm it; P2's start runs the intro.
+    third = [(5, 'start1'), (245, 'punch1'), (305, 'down1'), (315, 'down1'), (345, 'punch1'), (1200, 'start2')]
+    attack = [(1560, 'up1', 7), (1580, 'right1', 36), (1620, 'punch1'), (1700, 'punch1'), (1780, 'punch1')]
+    report = run(directory, third + attack,
+                 ['match_time', 'PSTATUS', 'NUM_OPPS', 'life_data+0', 'life_data+48',
+                  'life_data+128', 'life_data+176'], 3000, *menu)
     # The clock keeps its starting value and both fighters' health stays full.
-    assert set(training['match_time']) <= {0, 0x0A, clock_99}
-    assert training['match_time'][-1] == clock_99
-    assert training['PSTATUS'][-1] & 3 == 1  # the P2 start in training must not add a human
-    assert training['NUM_OPPS'][-1] & 0xFFFF == 1
-    assert training['life_data+0'][-1] >> 16 == full_life and training['life_data+0'][-1] & 0xFFFF == full_life
+    assert {v for _, v in watched(report, 'match_time')} <= {0, 0x0A, clock_99}
+    assert watched(report, 'match_time')[-1][1] == clock_99
+    assert watched(report, 'PSTATUS')[-1][1] & 3 == 1
+    assert watched(report, 'NUM_OPPS')[-1][1] & 0xFFFF == 1
+    hp = watched(report, 'life_data+0')[-1][1]
+    assert hp & 0xFFFF == full_life and hp >> 16 == full_life
+    # The combo meter starts empty and only the counted move fills the human's to the maximum.
+    human = watched(report, 'life_data+48')
+    assert human and human[0][1] & 0xFFFF == 0  # empty when the fighter appears
+    assert any(v & 0xFFFF == full_combo for _, v in human)  # a counted move fills it
+    assert all(v & 0xFFFF == 0 for _, v in watched(report, 'life_data+176'))  # the idle opponent never fills his
     # The bot does not tick: the training branch returns before the drone's control code.
     assert re.search(r'^ *branch drone .*: a tick +0\b', report, re.M)
 
+    # Through Play the third choice never confirms itself: a wait without a press stays in the prompt.
+    waiting = [(5, 'start1'), (245, 'punch1'), (305, 'down1'), (315, 'down1')]
+    run(directory, waiting, [], 2000, *menu, expect=3)
+
     # The menu's Training item waits as long as it takes for the confirmation.
-    delayed, _ = run(directory, [(1, 'right1'), (5, 'start1'), (245, 'punch1'), (900, 'punch1')],
-                     ['match_time', 'PSTATUS'], 2500, *menu)
-    assert delayed['match_time'][-1] == clock_99
-    assert delayed['PSTATUS'][-1] & 3 == 1
+    delayed = run(directory, [(1, 'right1'), (5, 'start1'), (245, 'punch1'), (900, 'punch1'), (1200, 'start2')],
+                  ['match_time', 'PSTATUS'], 2500, *menu)
+    assert watched(delayed, 'match_time')[-1][1] == clock_99
+    assert watched(delayed, 'PSTATUS')[-1][1] & 3 == 1
 
     # A save taken inside the training match keeps the rules after a fresh start.
     run(directory, third, ['match_time'], 1600, *menu, '--save-state', '1550', 'training.state')
-    restored, _ = run(directory, [], ['match_time', 'PSTATUS', 'life_data+0'], 2300,
-                      '--main-menu', '--start-state', '1550', 'training.state')
-    assert restored['match_time'][-1] == clock_99
-    assert restored['PSTATUS'][-1] & 3 == 1
-    assert restored['life_data+0'][-1] >> 16 == full_life and restored['life_data+0'][-1] & 0xFFFF == full_life
+    restored = run(directory, [], ['match_time', 'PSTATUS', 'life_data+0'], 2300,
+                   '--main-menu', '--start-state', '1550', 'training.state')
+    assert watched(restored, 'match_time')[-1][1] == clock_99
+    assert watched(restored, 'PSTATUS')[-1][1] & 3 == 1
+    value = watched(restored, 'life_data+0')[-1][1]
+    assert value >> 16 == full_life and value & 0xFFFF == full_life
 
-    # A normal match from Play: the first choice confirms, the clock counts down and damage lands.
-    normal, _ = run(directory, [(5, 'start1'), (245, 'punch1'), (345, 'punch1')],
-                    ['match_time', 'PSTATUS'], 3600, *menu)
-    counts = [v for v in normal['match_time'] if v and v != clock_99]
-    assert counts and len(counts) > 2 and counts[0] < clock_99
-    print('training: the third choice, the frozen clock, full health, the idle bot, save/load and a normal match')
+    # Different start times pick different random opponents, each with a single slot.
+    opponents = set()
+    for confirm in (400, 520, 650):
+        data = run(directory, [(5, 'start1'), (245, 'punch1'), (305, 'down1'), (315, 'down1'),
+                               (confirm, 'punch1'), (1200, 'start2')],
+                   ['LADDER', 'NUM_OPPS'], 2000, *menu)
+        opponents.add(watched(data, 'LADDER')[-1][1] & 0xFF)
+        assert watched(data, 'NUM_OPPS')[-1][1] & 0xFFFF == 1
+    assert len(opponents) > 1
+
+    # One run: training -> pause -> main menu -> a normal match with the clock, damage and the AI back.
+    end_to_end = third + [(1400, 'pause'), (1410, 'up2'), (1420, 'start2'),
+                          (1500, 'start1'), (1600, 'punch1'), (1700, 'punch1')]
+    report = run(directory, end_to_end, ['match_time', 'life_data+0', 'life_data+48'], 3400, *menu)
+    times = [v for _, v in watched(report, 'match_time') if v]
+    tail = [t for t in times if 0xFFFF < t < clock_99]  # the normal match's countdown
+    assert len(tail) > 2 and tail[-1] < tail[0]
+    assert watched(report, 'life_data+0')[-1][1] & 0xFFFF < full_life  # the AI's damage landed
+    assert re.search(r'^ *branch drone .*: a tick +[1-9]\d*\b', report, re.M)
+    assert watched(report, 'life_data+48')[0][1] & 0xFFFF == 0  # a fresh match starts with an empty combo
+    print('training: third choice, wait, frozen clock, full health, combo award, idle bot, save/load, seeds, '
+          'and training -> pause -> main menu -> normal match')

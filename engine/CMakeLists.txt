@@ -637,8 +637,17 @@ set_tests_properties(cmos_persists PROPERTIES FIXTURES_REQUIRED cmos_second)
 
 # A truncated FWM3 snapshot is rejected before it can touch the machine: the loader reads every fixed field
 # into a local and commits only after the whole prefix has arrived. The complete file still loads.
-add_test(NAME pause_menu COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/pause_menu.py" $<TARGET_FILE:wwf_engine>)
+add_test(NAME pause_menu COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/pause_menu.py" $<TARGET_FILE:wwf_game>)
 set_tests_properties(pause_menu PROPERTIES TIMEOUT 120)
+add_test(NAME training_mode COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/training_mode.py" $<TARGET_FILE:wwf_game>)
+set_tests_properties(training_mode PROPERTIES TIMEOUT 600)
+add_test(NAME front_menu COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/front_menu.py" $<TARGET_FILE:wwf_game>)
+set_tests_properties(front_menu PROPERTIES TIMEOUT 300)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../build/sounds/sounds.txt")
+  add_test(NAME front_menu_audio COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/front_menu_audio.py"
+           $<TARGET_FILE:wwf_game> "${CMAKE_CURRENT_SOURCE_DIR}/../build/sounds")
+  set_tests_properties(front_menu_audio PROPERTIES TIMEOUT 600)
+endif()
 add_test(NAME state_truncated_snapshot COMMAND ${Python3_EXECUTABLE}
          ${CMAKE_CURRENT_SOURCE_DIR}/../tools/check_state_truncation.py $<TARGET_FILE:wwf_game> ${T}/truncation)
 

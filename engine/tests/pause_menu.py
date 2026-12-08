@@ -13,6 +13,7 @@ modes = [solo, solo + [(305, 'down1')], solo + [(305, 'down1'), (315, 'down1')],
          duo, duo + [(305, 'down1+down2')]]
 
 
+(engine.parent / 'test_tmp').mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
     folder = Path(temp)
 

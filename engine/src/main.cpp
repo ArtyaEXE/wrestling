@@ -6,7 +6,7 @@
 // Window keys: P1 Enter start, W A S D + G H J / V B N; P2 keypad Enter start, arrows + keypad 7 8 9 / 4 5 6
 // (src/input.cpp); 5/6 coins;
 // Esc pauses an experimental match, F11 full screen,
-// F9 aspect 4:3 / square pixels, F10 scaling (sharp / pixel perfect / smooth), F5 scanlines, F7 quick save,
+// F9 aspect 4:3 / square pixels, F10 scaling (sharp / pixel perfect / smooth), F5 scanlines, F12 picture 16:9 / 4:3, F7 quick save,
 // F8 quick load, Tab (hold) fast forward. The display choices are kept in display.txt.
 #include <SDL.h>
 
@@ -26,6 +26,8 @@
 #include "coop_log.h"
 #include "cmos_settings.h"
 #include "front_menu.h"
+#include "picture_layout.h"
+#include "video/screen.h"
 #include <algorithm>
 #include "input.h"
 #include "renderer.h"
@@ -44,6 +46,7 @@ struct Options {
     std::string executable;
     std::string coop_test_role;
     bool front_menu = false;
+    bool safe_video = false;  // --safe-video: one run in a visible default window, display.txt untouched
     bool no_training = false;  // --no-training: the natives comparisons keep the original solo prompt
     bool dev = false;  // --dev: the developer pause/step keys and the status line (the game is unchanged)
     long dev_pause_at = -1;  // --dev-pause FRAME: pause automatically there (test aid)
@@ -57,6 +60,10 @@ struct Options {
     // starts there, from that state (fastcheck: the match without the boot and attract before it)
     long snapshot_at = -1, start_at = 0;
     std::string snapshot_path, start_path;
+    // --load-at FRAME FILE: the quick-load key (F8) applied at that frame in a headless run (test aid: the same
+    // Core::load_state path, for the pictures right after a load in a match).
+    long load_at = -1;
+    std::string load_path;
     std::string trace_path;  // --trace FILE: "frame hash" after every frame (headless)
     std::string hash_parts_path;  // --hash-parts FILE: the game hash's pieces after every frame (test aid)
     bool trace_game = false;     // --trace-game: the traces hash the game's state (Core::game_hash)
@@ -81,6 +88,10 @@ struct Options {
         std::string path;
     };
     std::vector<Shot> shots;  // --shot FRAME FILE.bmp: the picture after that frame (headless)
+    // --shot-wide FRAME FILE.bmp: the wide picture after that frame (headless; the arena's own frame, video/screen.h)
+    std::vector<Shot> shots_wide;
+    // --picture-rect WxH: print where the classic and the wide picture go in that output (picture_layout.h), no window
+    std::string picture_rect;
     struct Poke {
         long frame;
         std::string addr, value;
@@ -138,6 +149,7 @@ bool parse_args(int argc, char **argv, Options &o)
         else if (a == "--cmos" && has1) o.core.cmos_path = argv[++i];
         else if (a == "--arcade-boot") o.core.skip_selftest = o.core.free_play = false;  // the board's power-on
         else if (a == "--skip-selftest") o.core.skip_selftest = true;
+        else if (a == "--safe-video") o.safe_video = true;
         else if (a == "--no-training") o.no_training = true;
         else if (a == "--dev") o.dev = true;
         else if (a == "--dev-pause" && has1) o.dev_pause_at = std::atol(argv[++i]);
@@ -198,6 +210,11 @@ bool parse_args(int argc, char **argv, Options &o)
             o.shots.push_back({std::atol(argv[i + 1]), argv[i + 2]});
             i += 2;
         }
+        else if (a == "--shot-wide" && has2) {
+            o.shots_wide.push_back({std::atol(argv[i + 1]), argv[i + 2]});
+            i += 2;
+        }
+        else if (a == "--picture-rect" && has1) o.picture_rect = argv[++i];
         else if (a == "--poke" && i + 3 < argc) {
             o.pokes.push_back({std::atol(argv[i + 1]), argv[i + 2], argv[i + 3]});
             i += 3;
@@ -236,6 +253,10 @@ bool parse_args(int argc, char **argv, Options &o)
             o.start_at = std::atol(argv[i + 1]);
             o.start_path = argv[i + 2];
             i += 2;
+        } else if (a == "--load-at" && has2) {
+            o.load_at = std::atol(argv[i + 1]);
+            o.load_path = argv[i + 2];
+            i += 2;
         } else if (a == "--input" && has1) {
             std::string err;
             if (!o.script.add(argv[++i], err)) {
@@ -258,11 +279,11 @@ bool parse_args(int argc, char **argv, Options &o)
     return true;
 }
 
-bool save_bmp(const std::string &path, const uint32_t *argb)
+bool save_bmp(const std::string &path, const uint32_t *argb, int width = wwf::kScreenW, int height = wwf::kScreenH)
 {
     // Headless captures use the same framebuffer as the window, without initializing a video backend.
-    constexpr uint32_t data_size = wwf::kScreenW * wwf::kScreenH * 4;
-    constexpr uint32_t header_size = 14 + 108; // file header and BITMAPV4HEADER
+    const uint32_t data_size = static_cast<uint32_t>(width) * static_cast<uint32_t>(height) * 4;
+    const uint32_t header_size = 14 + 108; // file header and BITMAPV4HEADER
     std::ofstream out(path, std::ios::binary);
     auto little = [&](uint32_t value, unsigned bytes) {
         for (unsigned i = 0; i < bytes; ++i) out.put(static_cast<char>(value >> (i * 8)));
@@ -272,8 +293,8 @@ bool save_bmp(const std::string &path, const uint32_t *argb)
     little(0, 4);
     little(header_size, 4);
     little(108, 4);
-    little(wwf::kScreenW, 4);
-    little(wwf::kScreenH, 4);
+    little(static_cast<uint32_t>(width), 4);
+    little(static_cast<uint32_t>(height), 4);
     little(1, 2);
     little(32, 2);
     little(3, 4); // BI_BITFIELDS, with the same ARGB masks as the SDL surface
@@ -281,10 +302,10 @@ bool save_bmp(const std::string &path, const uint32_t *argb)
     for (int i = 0; i < 4; ++i) little(0, 4);
     for (uint32_t field : {0x00ff0000u, 0x0000ff00u, 0x000000ffu, 0xff000000u, 0x57696e20u}) little(field, 4);
     for (int i = 0; i < 12; ++i) little(0, 4);
-    std::array<char, wwf::kScreenW * 4> row{};
-    for (int y = wwf::kScreenH - 1; y >= 0; --y) {
-        for (int x = 0; x < wwf::kScreenW; ++x) {
-            uint32_t pixel = argb[y * wwf::kScreenW + x];
+    std::vector<char> row(static_cast<size_t>(width) * 4);
+    for (int y = height - 1; y >= 0; --y) {
+        for (int x = 0; x < width; ++x) {
+            uint32_t pixel = argb[static_cast<size_t>(y) * width + x];
             for (int c = 0; c < 4; ++c) row[x * 4 + c] = static_cast<char>(pixel >> (8 * c));
         }
         out.write(row.data(), row.size());
@@ -550,6 +571,14 @@ int run_headless(const Options &o, wwf::Core &core, wwf::FrontMenu &menu)
             if (trace) std::fclose(trace);
             return 1;
         }
+        // --load-at FRAME FILE: the quick-load key's path (F8) at that frame, after the frame it interrupts: the
+        // pictures captured here are the restored scene's before the next frame draws. Test aid.
+        if (f == o.load_at) {
+            const bool loaded = core.load_state(o.load_path);
+            if (loaded) menu.loaded_game();
+            std::printf("load-at %ld: %s\n", f, loaded ? "ok" : "failed");
+            if (!loaded) return 1;
+        }
         if (slog) {
             const std::vector<int> cmds = core.take_sound_bytes();
             for (int v : cmds) std::fprintf(slog, "%ld %d\n", f, v);
@@ -589,6 +618,12 @@ int run_headless(const Options &o, wwf::Core &core, wwf::FrontMenu &menu)
         for (const Options::Shot &s : o.shots)
             if (s.frame == f && !save_bmp(s.path, menu.picture()))
                 std::fprintf(stderr, "cannot write %s\n", s.path.c_str());
+        for (const Options::Shot &s : o.shots_wide) {
+            if (s.frame != f) continue;
+            const uint32_t *wide = menu.picture_wide();  // the arena's wide frame, or the menu's wide composition
+            if (!wide || !save_bmp(s.path, wide, wwf::video::kWideW, wwf::video::kWideH))
+                std::fprintf(stderr, "cannot write wide picture %s\n", s.path.c_str());
+        }
     }
     if (trace) std::fclose(trace);
     if (slog) std::fclose(slog);
@@ -695,7 +730,8 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
 {
     auto &ren = window.renderer;
     std::string err;
-    if (!ren.is_open() && !ren.open("WWF WrestleMania - engine", wwf::kScreenW, wwf::kScreenH, 1280, 960, err, "display.txt")) {
+    if (!ren.is_open() && !ren.open("WWF WrestleMania - engine", wwf::kScreenW, wwf::kScreenH, 1280, 960, err, "display.txt",
+             o.safe_video)) {
         std::fprintf(stderr, "%s\n", err.c_str());
         return 1;
     }
@@ -781,8 +817,11 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
     };
     int next_session = 0;
     while (running) {
+        ren.poll_display_trial();  // a trial reverts after 15 s of real time, also when paused or unfocused
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_RENDER_DEVICE_RESET || e.type == SDL_RENDER_TARGETS_RESET)
+                ren.reset_video_textures();
             if (e.type == SDL_QUIT) {
                 if (log) log->finish(steps, "window closed");
                 running = false;
@@ -795,14 +834,17 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
                 continue;
             // The pad's Back / View / Select: pause, or back out of the settings (as Esc; it never quits the game).
             if (wwf::Gamepads::is_pause(e) && !online && !menu.transitioning()) {
-                if (menu.paused() || menu.can_pause()) pause_pressed = true;
+                if (menu.display_confirmation_pending()) menu.back();
+                else if (menu.paused() || menu.can_pause()) pause_pressed = true;
                 else if (menu.settings()) menu.back();
             }
-            if (!online && menu.visible() &&
+            if (((!online && menu.visible()) || menu.display_confirmation_pending()) &&
                 (e.type == SDL_MOUSEMOTION || (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT))) {
                 const bool click = e.type == SDL_MOUSEBUTTONDOWN;
                 int gx = 0, gy = 0;  // the window position in game pixels (the picture is letterboxed and scaled)
                 if (ren.to_game(click ? e.button.x : e.motion.x, click ? e.button.y : e.motion.y, gx, gy)) {
+                    // The menu's boxes are laid out on the classic canvas, which sits at kWideLeft in the wide picture.
+                    if (ren.presented_wide()) gx -= wwf::video::kWideLeft;
                     if (click) menu.click(gx, gy);
                     else menu.hover(gx, gy);
                 }
@@ -812,6 +854,7 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
                 switch (e.key.keysym.sym) {
                 case SDLK_ESCAPE:
                     if (menu.transitioning()) break;
+                    if (menu.display_confirmation_pending()) { menu.back(); break; }  // Escape reverts the trial
                     if (online) {
                         if (log) log->finish(steps, "local exit");
                         next_session = open_local;
@@ -831,15 +874,35 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
                 case SDLK_SPACE:
                     if (o.dev) paused = !paused;
                     break;
-                case SDLK_F11: ren.toggle_fullscreen(); menu.display_changed(); break;
+                case SDLK_F11: {
+                    // The same shared confirmation dialog as the Display page's Apply: Keep Changes / Revert with the
+                    // 15 s real-time revert, over whatever is on screen (a menu page or the match).
+                    if (ren.display_pending()) {
+                        ren.keep_display();
+                        menu.display_trial_finished();
+                    } else {
+                        std::string error;
+                        if (ren.try_toggle_fullscreen(error))
+                            menu.display_trial_started(ren.display_deadline(), !online);
+                        else if (!error.empty()) std::fprintf(stderr, "Display change rejected: %s\n", error.c_str());
+                    }
+                    menu.display_changed();
+                    break;
+                }
                 case SDLK_MINUS:
                 case SDLK_EQUALS:
                     menu.change_master(e.key.keysym.sym == SDLK_MINUS ? -1 : 1);
                     std::printf("volume %d%%\n", menu.audio_levels()[0] * 10);
                     break;
-                case SDLK_F9: ren.toggle_aspect(); menu.display_changed(); break;
-                case SDLK_F10: ren.cycle_filter(); menu.display_changed(); break;
-                case SDLK_F5: ren.toggle_scanlines(); menu.display_changed(); break;
+                case SDLK_F9: if (!menu.display_editing()) ren.toggle_aspect(); break;
+                case SDLK_F10: if (!menu.display_editing()) ren.cycle_filter(); break;
+                case SDLK_F5: if (!menu.display_editing()) ren.toggle_scanlines(); break;
+                case SDLK_F12:
+                    if (!menu.display_editing())
+                        ren.set_frame_view(ren.frame_view() == wwf::FrameView::Wide ? wwf::FrameView::Classic
+                                                                                    : wwf::FrameView::Wide);
+                    menu.display_changed();
+                    break;
                 case SDLK_F7: if (!online) std::printf("quick save: %s\n", core.save_state("quick.state") ? "ok" : "failed"); break;
                 case SDLK_F8: {
                     if (online || menu.transitioning()) break;
@@ -921,7 +984,11 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
             const Uint64 t0 = SDL_GetPerformanceCounter();
             const auto previous_board_frame = core.frame_count();
             const bool was_paused = menu.paused();
-            const auto *difficulty_page = online && menu.at_coop_difficulty() ? menu.picture() : nullptr;
+            const uint32_t *difficulty_page = nullptr;
+            if (online && menu.at_coop_difficulty()) {
+                difficulty_page = menu.picture_wide();
+                if (!difficulty_page) difficulty_page = menu.picture();
+            }
             if (!menu.step(in)) {
                 if (log) log->finish(steps, menu.error().c_str());
                 std::fprintf(stderr, "%s\n", menu.error().c_str());
@@ -982,7 +1049,16 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
         if (n == 8) acc = 0;
         if (waiting_for_input && n == 0 && !ren.changing_screen()) { SDL_Delay(1); continue; }
         const Uint64 render_start = log ? SDL_GetPerformanceCounter() : 0;
-        ren.present(menu.picture(), !menu.preparing_selection());
+        const uint32_t *frame = menu.picture();
+        int frame_w = wwf::kScreenW, frame_h = wwf::kScreenH;
+        if (ren.frame_view() == wwf::FrameView::Wide) {
+            if (const uint32_t *wide = menu.picture_wide()) {
+                frame = wide;
+                frame_w = wwf::video::kWideW;
+                frame_h = wwf::video::kWideH;
+            }
+        }
+        ren.present(frame, frame_w, frame_h, !menu.preparing_selection());
         if (log) log->duration(steps ? steps-1 : 0, wwf::CoopLog::present, (SDL_GetPerformanceCounter()-render_start)*1000.0/freq);
         shown++;
         if (o.dev) SDL_SetWindowTitle(ren.window(), dev_status().c_str());    }
@@ -996,7 +1072,8 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
         link.reset();
 #endif
         if (dev) SDL_PauseAudioDevice(dev, 0);
-        if (!ren.cover_for_handoff(menu.picture(), menu.door_art(), pump_audio)) return 0;
+        const uint32_t *handoff = menu.picture_wide();
+        if (!ren.cover_for_handoff(handoff ? handoff : menu.picture(), menu.door_art(), pump_audio)) return 0;
         window.keep_menu_music = next_session == open_coop;
     }
     return next_session;
@@ -1030,6 +1107,27 @@ int main(int argc, char **argv)
 {
     Options o;
     if (!parse_args(argc, argv, o)) return 2;
+    // The picture's place in an output: the same geometry the window uses (picture_layout.h), without a window, so
+    // the framing can be checked at any resolution (--picture-rect 1280x720).
+    if (!o.picture_rect.empty()) {
+        int w = 0, h = 0;
+        if (std::sscanf(o.picture_rect.c_str(), "%dx%d", &w, &h) != 2) {
+            std::fprintf(stderr, "--picture-rect: WxH, e.g. 1920x1080\n");
+            return 2;
+        }
+        for (const bool square : {false, true}) {
+            for (const bool whole : {false, true}) {
+                const auto classic = wwf::picture_placement(w, h, wwf::kScreenW, wwf::kScreenH, wwf::kScreenW,
+                                                            wwf::kScreenH, square, whole);
+                const auto wide = wwf::picture_placement(w, h, wwf::video::kWideW, wwf::video::kWideH, wwf::kScreenW,
+                                                         wwf::kScreenH, square, whole);
+                std::printf("picture %dx%d square=%d pixel=%d classic=%d,%d,%dx%d wide=%d,%d,%dx%d\n", w, h,
+                            square ? 1 : 0, whole ? 1 : 0, classic.x, classic.y, classic.width, classic.height,
+                            wide.x, wide.y, wide.width, wide.height);
+            }
+        }
+        return 0;
+    }
 #ifdef SDL_MAIN_HANDLED
     if (o.headless_frames < 0) SDL_SetMainReady();
 #endif

@@ -273,6 +273,11 @@ int finish_screen(gsp_t *c, uint32_t following, std::initializer_list<MatchFlowE
 
 } // namespace
 
+// The way out of the pregame prompt that skips the ladder screen: the normal pair presentation (the two fighters'
+// panels close the doors) and then the match. Training uses it (one opponent, no ladder); the championships keep
+// their ladder screens.
+int close_pregame_to_match(gsp_t *c) { return two_player_panels(c); }
+
 int start_game_flow(gsp_t *c)
 {
     wr_word(c, flow.num, 1);

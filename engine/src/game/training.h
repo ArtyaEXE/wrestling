@@ -14,7 +14,7 @@ struct TrainingState {
 };
 inline TrainingState *training = nullptr;
 inline bool training_match() { return training && training->player_mask; }
-// TRAINING in the main menu: the play mode question of the one-player game picks training at once.
+// TRAINING in the main menu: picking a wrestler leads directly to the training match.
 inline bool training_requested = false;
 constexpr int kFullCombo = 16;
 }

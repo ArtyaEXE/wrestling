@@ -8,6 +8,7 @@
 #undef main
 #endif
 #include "xlat/eq.h"
+#include "video/screen.h"
 #include <SDL_scancode.h>
 #include <algorithm>
 #include <fstream>
@@ -63,7 +64,7 @@ int FrontMenu::item_count() const
     if (page_ == Page::settings) return static_cast<int>(std::size(sections_)) + 1;
     if (page_ == Page::audio) return static_cast<int>(audio_levels_.size()) + 1;
     if (page_ == Page::gameplay) return static_cast<int>(values_.size()) + 1;
-    if (page_ == Page::display) return kDisplayRows + 1;
+    if (page_ == Page::display) return kDisplayRows;
     return page_ == Page::main ? kMainItems : 2;
 }
 
@@ -79,9 +80,16 @@ FrontMenu::Box FrontMenu::item_box(int i) const
         if (i == kMainQuit) return {114, 190, 172, 58};
         return {12 + (i % 2) * 204, 70 + (i / 2) * 60, 172, 58};
     }
+    if (page_ == Page::display) {
+        if (i == kDisplayRows - 2) return display_button(0);  // APPLY, always visible
+        if (i == kDisplayRows - 1) return display_button(1);  // BACK, always visible
+        const int slot = i - display_top_;
+        if (slot < 0 || slot >= 4) return {0, 0, 0, 0};
+        return {27, 45 + slot * 34, 346, 32};  // four value rows of the scrolling list
+    }
     if (!settings()) return {93 + (i & 1), 85 + 81 * i, 215, 73};
     if (i == item_count() - 1) return {114, 184, 172, 58};
-    const int capacity = page_ == Page::settings || page_ == Page::display ? 4 : 3;
+    const int capacity = page_ == Page::settings ? 4 : 3;
     const int active = row_ == item_count() - 1 ? item_count() - 2 : row_;
     const int slot = i - active / capacity * capacity;
     if (slot < 0 || slot >= capacity) return {0, 0, 0, 0};
@@ -89,7 +97,6 @@ FrontMenu::Box FrontMenu::item_box(int i) const
         const int grid_rows = item_count() / 2;
         return {12 + (slot % 2) * 204, (grid_rows == 1 ? 65 : 40) + (slot / 2) * 74, 172, 58};
     }
-    if (page_ == Page::display) return {27, 45 + slot * 34, 346, 32};  // four rows above Back
     return {27, 49 + slot * 43, 346, 36};
 }
 
@@ -107,7 +114,7 @@ void FrontMenu::sprite(const Sprite &img, int x, int y, bool compact)
     for (int j = std::max(0, -y); j < std::min(height, kScreenH - y); ++j)
         for (int i = std::max(0, -x); i < std::min(width, kScreenW - x); ++i) {
             const auto pixel = img.pixels[(j * img.height / height) * img.width + i * img.width / width];
-            if (pixel) pixels_[(y + j) * kScreenW + x + i] = pixel;
+            if (pixel) target()[(y + j) * kScreenW + x + i] = pixel;
         }
 }
 
@@ -194,6 +201,7 @@ std::vector<int> FrontMenu::take_sound_commands()
 
 void FrontMenu::enter_main()
 {
+    game::training_requested = false;
     page_ = Page::main;
     row_ = 0;
     glow_tick_ = 0;
@@ -228,12 +236,22 @@ void FrontMenu::focus(int row)
 
 void FrontMenu::back()
 {
+    if (confirm_pending_) {
+        revert_display_page();
+        return;
+    }
     if (transitioning()) return;
     if (paused()) {
         page_ = Page::game;
         return;
     }
     if (!settings()) return;
+    if (page_ == Page::display) {
+        // Back drops the unapplied draft: the page shows the confirmed settings again.
+        display_candidate_ = display_ ? display_->display() : DisplayConfig{};
+        display_message_.clear();
+        dirty_ = true;
+    }
     if (page_ == Page::settings) {
         change_with_stones(Page::main);
         return;
@@ -288,6 +306,10 @@ void FrontMenu::play_selection(unsigned players)
 {
     const auto *old = picture();
     departure_.assign(old, old + kScreenW * kScreenH);
+    if (wide_frame()) {  // the picture held while the doors close, as the wide composition of the same page
+        compose_wide();
+        wide_departure_ = wide_pixels_;
+    }
     if (paused() && (!core_.restart() || !wait_for_attract())) {
         if (error_.empty()) error_ = core_.error();
         return;
@@ -476,12 +498,17 @@ void FrontMenu::activate()
             game::training_requested = false;
             play_selection(1);
         }
+    } else if (page_ == Page::display && row_ == kDisplayRows - 2) {
+        apply_display_page();
+    } else if (page_ == Page::display && row_ == kDisplayRows - 1) {
+        back();
     } else if (settings() && row_ == item_count() - 1) {
         back();
     } else if (page_ == Page::controls) {
         activate_control();
     } else if (page_ == Page::settings) {
         section_ = row_;
+        if (sections_[section_].page == Page::display) enter_display_page();
         change_with_stones(sections_[section_].page);
     }
 }
@@ -499,17 +526,51 @@ int FrontMenu::row_at(int x, int y) const
 void FrontMenu::hover(int x, int y)
 {
     if (transitioning() || capturing_) return;
+    if (confirm_pending_) {
+        const int hit = confirm_hit(x, y);
+        if (hit >= 0 && hit != confirm_index_) {
+            confirm_index_ = hit;
+            sound_commands_.push_back(kCursor);
+            dirty_ = true;
+        }
+        return;
+    }
     int row = row_at(x, y);
     if (row >= 0) focus(row);
 }
 
 void FrontMenu::click(int x, int y)
 {
-    if (transitioning() || capturing_ || row_at(x, y) < 0) return;
+    if (transitioning() || capturing_) return;
+    if (confirm_pending_) {
+        const int hit = confirm_hit(x, y);
+        if (hit >= 0) {
+            confirm_index_ = hit;
+            if (hit == 0) keep_display_page();
+            else revert_display_page();
+        }
+        return;
+    }
+    if (row_at(x, y) < 0) return;
     hover(x, y);
+    if (page_ == Page::display) {
+        if (row_ >= kDisplayRows - 2) {  // APPLY / BACK are buttons, not values
+            activate();
+            return;
+        }
+        const ValueRowLayout layout = value_row_layout(row_, display_value(row_));
+        if (layout.left && x >= layout.left_x - 15 && x <= layout.left_x + 15) change(-1);
+        else if (layout.right && x >= layout.right_x - 15 && x <= layout.right_x + 15) change(1);
+        return;
+    }
     if (details() && row_ < item_count() - 1) {
-        if (x >= kLeftArrow - 15 && x <= kLeftArrow + 15) change(-1);
-        if (x >= kRightArrow - 15 && x <= kRightArrow + 15) change(1);
+        const bool audio = page_ == Page::audio;
+        const int value = audio ? audio_levels_[row_] : values_[row_];
+        const ValueRowLayout layout = value_row_layout(labels_[audio ? PercentZero + value : One - 1 + value].width,
+                                                       value > (audio ? 0 : 1),
+                                                       value < (audio ? 10 : settings_rows[row_].maximum));
+        if (layout.left && x >= layout.left_x - 15 && x <= layout.left_x + 15) change(-1);
+        else if (layout.right && x >= layout.right_x - 15 && x <= layout.right_x + 15) change(1);
     } else activate();
 }
 
@@ -528,6 +589,13 @@ void FrontMenu::loaded_game()
 
 bool FrontMenu::step(ArcadeInput in)
 {
+    if (game::training_requested) in.player[1] &= ~BTN_START;  // Training is a solo route from character select on.
+    if (confirm_pending_ && (!display_ || !display_->display_pending())) {
+        // The window loop reverted the trial (or it was answered elsewhere): the page must show the confirmed mode.
+        confirm_pending_ = false;
+        if (display_) display_candidate_ = display_->display();
+        dirty_ = true;
+    }
     if (background_.empty()) return core_.step(in);
     if (!error_.empty()) return false;
     in.test = false;
@@ -535,6 +603,27 @@ bool FrontMenu::step(ArcadeInput in)
     const uint16_t keys = page_ == Page::coop_difficulty ? host_keys : host_keys | in.player[1];
     const uint16_t edge = keys & ~previous_;
     previous_ = keys;
+    // An online trial uses local window input only. The shared match receives the same gameplay input on both peers.
+    if (confirm_pending_ && confirm_uses_game_controls_) {
+        uint16_t used = 0;
+        if (edge & (BTN_LEFT | BTN_RIGHT | BTN_UP | BTN_DOWN)) {
+            confirm_index_ ^= 1;
+            used |= edge & (BTN_LEFT | BTN_RIGHT | BTN_UP | BTN_DOWN);
+            sound_commands_.push_back(kCursor);
+            dirty_ = true;
+        }
+        if (edge & (BTN_START | BTN_PUNCH)) {
+            used |= edge & (BTN_START | BTN_PUNCH);
+            if (confirm_index_ == 0) keep_display_page();
+            else revert_display_page();
+        } else if (edge & BTN_BLOCK) {
+            used |= BTN_BLOCK;
+            revert_display_page();
+        }
+        for (int p = 0; p < 2; ++p) in.player[p] &= static_cast<uint16_t>(~used);
+        dirty_ = true;  // the countdown changes every second
+        if (page_ != Page::game) return true;  // the menu waits for the answer
+    }
     if (transitioning()) {
         const bool selecting = after_stones_ == Page::starting;
         switch (stones_.advance(!selecting || page_ == Page::game)) {
@@ -632,6 +721,13 @@ bool FrontMenu::step(ArcadeInput in)
                 const int next = row_ + (edge & BTN_UP ? -2 : 2);
                 focus(next >= 0 && next < kMainQuit ? next : kMainQuit);
             }
+        } else if (page_ == Page::display && (edge & (BTN_UP | BTN_DOWN))) {
+            // The value rows scroll; APPLY and BACK are fixed buttons and never scrolled away.
+            const int next = (row_ + (edge & BTN_UP ? kDisplayRows - 1 : 1)) % kDisplayRows;
+            focus(next);
+            if (next < kDisplayRows - 2) display_top_ = std::clamp(next - 1, 0, kDisplayRows - 2 - 4);
+        } else if (page_ == Page::display && (edge & (BTN_LEFT | BTN_RIGHT)) && row_ < kDisplayRows - 2) {
+            change(edge & BTN_LEFT ? -1 : 1);
         } else if (edge & (BTN_UP | BTN_DOWN)) {
             focus((row_ + (edge & BTN_UP ? count - 1 : 1)) % count);
         } else if (edge & (BTN_LEFT | BTN_RIGHT)) {
@@ -668,45 +764,335 @@ void FrontMenu::section_title(int index, int x, int y, bool gold)
     else text(section.name, x, y, gold);
 }
 
-// The Display page. Without a window (headless) it shows the defaults and changes nothing.
-int FrontMenu::display_choices(int row) const { return row == 0 ? 3 : 2; }
+// The Display page. Outside a window (headless) it shows the defaults and applies nothing.
+void FrontMenu::enter_display_page()
+{
+    if (display_) display_->sync_window_geometry();
+    display_candidate_ = display_ ? display_->display() : DisplayConfig{};
+    confirm_pending_ = false;
+    confirm_deadline_ = 0;
+    display_top_ = 0;
+    display_message_.clear();
+}
+
+// The boxes the page draws into and the mouse hits: one calculation for both, applied by the fixed buttons of the
+// Display page and by the shared confirmation dialog.
+FrontMenu::Box FrontMenu::display_button(int index) const
+{
+    constexpr int y = 188, w = 168, h = 40;
+    return {index == 0 ? 27 : 205, y, w, h};  // APPLY, BACK: below the scrolling list, always visible
+}
+
+FrontMenu::Box FrontMenu::confirm_button(int index) const
+{
+    return {100, index == 0 ? 112 : 160, 200, 40};  // KEEP CHANGES, REVERT
+}
+
+int FrontMenu::text_width(const std::string &line) const
+{
+    auto glyph = [](char c) { return c >= 'A' && c <= 'Z' ? GlyphA + c-'A' :
+                                     c >= '0' && c <= '9' ? GlyphA + 26+c-'0' : -1; };
+    int width = 0;
+    for (char c : line) width += glyph(c) < 0 ? 5 : labels_[glyph(c)].width + 1;
+    return width;
+}
+
+FrontMenu::ValueRowLayout FrontMenu::value_row_layout(int row, int value) const
+{
+    const char *choice = display_choice(row, value);
+    return value_row_layout(text_width(choice), value > 0, value < display_choices(row) - 1);
+}
+
+FrontMenu::ValueRowLayout FrontMenu::value_row_layout(int value_width, bool left, bool right) const
+{
+    const int half = std::max(62, value_width / 2 + 16);  // outside the value text, never on top of it
+    return {kValue - half, kValue + half, left, right};
+}
+
+std::vector<std::pair<int, int>> FrontMenu::display_resolutions() const
+{
+    const auto &c = display_candidate_;
+    if (!display_ || c.mode == WindowMode::Borderless) return {};
+    if (c.mode == WindowMode::Windowed) {
+        auto sizes = Renderer::window_sizes(c.monitor);
+        const auto &current = display_->display();
+        const std::pair<int, int> current_size{current.window_width, current.window_height};
+        if (current.monitor == c.monitor && std::find(sizes.begin(), sizes.end(), current_size) == sizes.end())
+            sizes.push_back(current_size);
+        return sizes;
+    }
+    std::vector<std::pair<int, int>> sizes;
+    for (const auto &mode : Renderer::display_modes(c.monitor)) {
+        const std::pair<int, int> size{mode.width, mode.height};
+        if (sizes.empty() || sizes.back() != size) sizes.push_back(size);
+    }
+    return sizes;
+}
+
+std::vector<int> FrontMenu::display_refresh_rates() const
+{
+    const auto &c = display_candidate_;
+    std::vector<int> rates;
+    if (!display_ || c.mode != WindowMode::Fullscreen) return rates;
+    for (const auto &mode : Renderer::display_modes(c.monitor))
+        if (mode.width == c.fullscreen_width && mode.height == c.fullscreen_height)
+            rates.push_back(mode.refresh);
+    return rates;
+}
+
+int FrontMenu::display_choices(int row) const
+{
+    switch (row) {
+    case 0: return 3;                          // windowed / borderless / fullscreen
+    case 1: return display_ ? std::max(1, Renderer::display_count()) : 1;
+    case 2: return std::max(1, static_cast<int>(display_resolutions().size()));
+    case 3: return std::max(1, static_cast<int>(display_refresh_rates().size()));
+    case 4: return 2;                          // widescreen / classic
+    case 5: return 2;                          // 4:3 / square
+    case 6: return 3;                          // sharp / pixel / smooth
+    case 7: return 2;                          // scanlines
+    default: return 1;                         // apply, back
+    }
+}
 
 const char *FrontMenu::display_name(int row) const
 {
-    static const char *const names[kDisplayRows] = {"SCALING", "ASPECT", "SCANLINES", "FULL SCREEN"};
+    static const char *const names[kDisplayRows] = {"DISPLAY MODE", "MONITOR", "RESOLUTION", "REFRESH RATE",
+                                                    "FRAME", "ASPECT RATIO", "SCALING", "SCANLINES", "APPLY", "BACK"};
     return names[row];
 }
 
 const char *FrontMenu::display_choice(int row, int value) const
 {
-    if (row == 0) return value == 0 ? "SHARP" : value == 1 ? "PIXEL" : "SMOOTH";
-    if (row == 1) return value == 0 ? "4:3" : "SQUARE";
-    return value ? "ON" : "OFF";
+    char *out = display_value_text_;
+    switch (row) {
+    case 0: return value == 0 ? "WINDOWED" : value == 1 ? "BORDERLESS" : "FULLSCREEN";
+    case 1: {
+        const std::string name = display_ ? Renderer::display_name(value) : "DISPLAY 1";
+        std::snprintf(out, sizeof display_value_text_, "%s", name.c_str());
+        return out;
+    }
+    case 2: {
+        if (!display_) return "1280X720";
+        if (display_candidate_.mode == WindowMode::Borderless) {
+            const auto mode = Renderer::desktop_mode(display_candidate_.monitor);
+            if (!mode.width || !mode.height) return "DESKTOP";
+            std::snprintf(out, sizeof display_value_text_, "DESKTOP %dX%d", mode.width, mode.height);
+        } else {
+            const auto sizes = display_resolutions();
+            if (sizes.empty()) return "UNAVAILABLE";
+            const auto &size = sizes[value];
+            std::snprintf(out, sizeof display_value_text_, "%dX%d", size.first, size.second);
+        }
+        return out;
+    }
+    case 3: {
+        const auto rates = display_refresh_rates();
+        const int refresh = !rates.empty() ? rates[value]
+                        : display_ && display_candidate_.mode != WindowMode::Fullscreen
+                              ? Renderer::desktop_mode(display_candidate_.monitor).refresh : 0;
+        if (!refresh) return "AUTO";
+        std::snprintf(out, sizeof display_value_text_, "%d HZ", refresh);
+        return out;
+    }
+    case 4: return value == 0 ? "WIDESCREEN 16:9" : "CLASSIC 4:3";
+    case 5: return value == 0 ? "4:3" : "SQUARE";
+    case 6: return value == 0 ? "SHARP" : value == 1 ? "PIXEL" : "SMOOTH";
+    case 7: return value ? "ON" : "OFF";
+    default: return "";
+    }
 }
 
 int FrontMenu::display_value(int row) const
 {
-    if (!display_) return 0;
+    const auto &c = display_candidate_;
     switch (row) {
-    case 0: return display_->filter() == ScaleFilter::Sharp ? 0 : display_->filter() == ScaleFilter::Pixel ? 1 : 2;
-    case 1: return display_->square_pixels() ? 1 : 0;
-    case 2: return display_->scanlines() ? 1 : 0;
-    default: return display_->fullscreen() ? 1 : 0;
+    case 0: return c.mode == WindowMode::Fullscreen ? 2 : c.mode == WindowMode::Borderless ? 1 : 0;
+    case 1: return c.monitor;
+    case 2: {
+        const auto sizes = display_resolutions();
+        const auto current = c.mode == WindowMode::Fullscreen ? std::pair{c.fullscreen_width, c.fullscreen_height}
+                                                              : std::pair{c.window_width, c.window_height};
+        const auto at = std::find(sizes.begin(), sizes.end(), current);
+        return at == sizes.end() ? 0 : static_cast<int>(at - sizes.begin());
+    }
+    case 3: {
+        const auto rates = display_refresh_rates();
+        const auto at = std::find(rates.begin(), rates.end(), c.fullscreen_refresh);
+        return at == rates.end() ? 0 : static_cast<int>(at - rates.begin());
+    }
+    case 4: return c.frame_view == FrameView::Wide ? 0 : 1;
+    case 5: return c.square_pixels ? 1 : 0;
+    case 6: return static_cast<int>(c.filter);
+    case 7: return c.scanlines ? 1 : 0;
+    default: return 0;
     }
 }
 
 void FrontMenu::change_display(int row, int delta)
 {
-    const int value = std::clamp(display_value(row) + delta, 0, display_choices(row) - 1);
-    if (!display_ || value == display_value(row)) return;
+    if (!display_) return;
+    const int current = display_value(row);
+    const int value = std::clamp(current + delta, 0, display_choices(row) - 1);
+    if (value == current) return;
+    auto &c = display_candidate_;
     switch (row) {
-    case 0: display_->set_filter(value == 0 ? ScaleFilter::Sharp : value == 1 ? ScaleFilter::Pixel : ScaleFilter::Smooth); break;
-    case 1: display_->set_square_pixels(value != 0); break;
-    case 2: display_->set_scanlines(value != 0); break;
-    default: display_->set_fullscreen(value != 0); break;
+    case 0: c.mode = static_cast<WindowMode>(value); break;
+    case 1:
+        c.monitor = value;
+        c.window_x = c.window_y = -1;
+        break;
+    case 2: {
+        const auto size = display_resolutions()[value];
+        if (c.mode == WindowMode::Windowed) {
+            c.window_width = size.first;
+            c.window_height = size.second;
+        } else {
+            c.fullscreen_width = size.first;
+            c.fullscreen_height = size.second;
+        }
+        break;
     }
+    case 3: c.fullscreen_refresh = display_refresh_rates()[value]; break;
+    case 4: c.frame_view = value == 0 ? FrameView::Wide : FrameView::Classic; break;
+    case 5: c.square_pixels = value != 0; break;
+    case 6: c.filter = static_cast<ScaleFilter>(value); break;
+    case 7: c.scanlines = value != 0; break;
+    default: return;
+    }
+
+    if (c.mode == WindowMode::Windowed && row <= 1) {
+        const auto sizes = display_resolutions();
+        const auto size = std::pair{c.window_width, c.window_height};
+        if (std::find(sizes.begin(), sizes.end(), size) == sizes.end()) {
+            c.window_width = sizes.front().first;
+            c.window_height = sizes.front().second;
+        }
+    } else if (c.mode == WindowMode::Fullscreen && row <= 2) {
+        const auto desktop = Renderer::desktop_mode(c.monitor);
+        if (row <= 1) {
+            const auto sizes = display_resolutions();
+            const auto size = std::pair{c.fullscreen_width, c.fullscreen_height};
+            if (!sizes.empty() && std::find(sizes.begin(), sizes.end(), size) == sizes.end()) {
+                const auto native = std::find(sizes.begin(), sizes.end(), std::pair{desktop.width, desktop.height});
+                const auto replacement = native == sizes.end() ? sizes.front() : *native;
+                c.fullscreen_width = replacement.first;
+                c.fullscreen_height = replacement.second;
+            }
+        }
+        const auto rates = display_refresh_rates();
+        if (!rates.empty() && std::find(rates.begin(), rates.end(), c.fullscreen_refresh) == rates.end()) {
+            const auto native = std::find(rates.begin(), rates.end(), desktop.refresh);
+            c.fullscreen_refresh = native == rates.end() ? rates.front() : *native;
+        }
+    }
+    display_message_.clear();
     sound_commands_.push_back(kCursor);
     dirty_ = true;
+}
+
+void FrontMenu::apply_display_page()
+{
+    if (!display_ || confirm_pending_ || !display_dirty()) return;  // Apply is disabled until the draft changes
+    std::string error;
+    if (!display_->apply_display(display_candidate_, error)) {
+        std::fprintf(stderr, "Display change rejected: %s\n", error.c_str());
+        display_message_ = display_candidate_.mode == WindowMode::Fullscreen
+                               ? "FULLSCREEN MODE UNAVAILABLE" : "DISPLAY MODE UNAVAILABLE";
+        dirty_ = true;
+        return;
+    }
+    display_message_.clear();
+    if (display_->display_pending()) start_confirm(display_->display_deadline());
+    else finish_confirm();
+}
+
+void FrontMenu::start_confirm(uint64_t deadline)
+{
+    confirm_pending_ = true;
+    confirm_uses_game_controls_ = true;
+    confirm_deadline_ = deadline;
+    confirm_index_ = 0;
+    sound_commands_.push_back(kPick);
+    dirty_ = true;
+}
+
+bool FrontMenu::display_dirty() const
+{
+    if (!display_) return false;
+    const DisplayConfig &c = display_candidate_, &d = display_->display();
+    return !c.same_output(d) || !c.same_picture(d);
+}
+
+void FrontMenu::finish_confirm()
+{
+    confirm_pending_ = false;
+    if (display_) display_candidate_ = display_->display();
+    dirty_ = true;
+}
+
+void FrontMenu::keep_display_page()
+{
+    if (!display_) return;
+    display_->keep_display();
+    finish_confirm();
+    if (page_ == Page::display) row_ = kDisplayRows - 1;  // BACK
+    sound_commands_.push_back(kPick);
+}
+
+void FrontMenu::revert_display_page()
+{
+    if (!display_ || !confirm_pending_) return;
+    display_->revert_display();
+    finish_confirm();
+    if (page_ == Page::display) row_ = kDisplayRows - 2;  // APPLY
+    sound_commands_.push_back(kCursor);
+}
+
+int FrontMenu::confirm_hit(int x, int y) const
+{
+    for (int i = 0; i < 2; ++i) {
+        const Box box = confirm_button(i);
+        if (x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h) return i;
+    }
+    return -1;
+}
+
+// The shared confirmation: the page's Apply and F11 both show this dialog over whatever picture is up (a menu page
+// or the match), with the same two buttons and the one real-time countdown.
+void FrontMenu::draw_confirm_dialog()
+{
+    const long left = static_cast<long>(confirm_deadline_ - std::min(confirm_deadline_, SDL_GetTicks64() + 999)) / 1000;
+    // The panel and the buttons: the same boxes the mouse and the focus use (confirm_button).
+    const Box panel{76, 62, 248, 160};
+    for (int y = std::max(0, panel.y); y < std::min(kScreenH, panel.y + panel.h); ++y)
+        std::fill_n(&target()[y * kScreenW + std::max(0, panel.x)], std::min(kScreenW, panel.x + panel.w) -
+                    std::max(0, panel.x), 0xff14141eu);
+    text("KEEP THESE SETTINGS?", 200, 78, true);
+    for (int i = 0; i < 2; ++i)
+        draw_action_button(confirm_button(i), i == 0 ? "KEEP CHANGES" : "REVERT", i == confirm_index_);
+    std::snprintf(display_value_text_, sizeof display_value_text_, "REVERT IN %ld", left);
+    text(display_value_text_, 200, 210, false);
+}
+
+void FrontMenu::draw_action_button(const Box &box, const char *label_text, bool selected)
+{
+    const int phase = selected ? 1 + glow_tick_ / kTicksPerPhase : 0;
+    const int middle = box.y + box.h / 2, center = box.x + box.w / 2;
+    sprite(plates_[0][phase], center - button_size(109, true), middle - button_size(48, true), true);
+    text(label_text, center, middle, selected);
+}
+
+void FrontMenu::draw_value_row(int row, const Box &box, bool selected)
+{
+    const int middle = box.y + box.h / 2;
+    const int value = display_value(row);
+    if (selected) sprite(right_, box.x, middle - right_.height / 2);
+    text(display_name(row), 51, middle, selected, false);
+    const ValueRowLayout layout = value_row_layout(row, value);
+    if (layout.left) sprite(left_, layout.left_x - left_.width / 2, middle - left_.height / 2);
+    text(display_choice(row, value), kValue, middle, selected);
+    if (layout.right) sprite(right_, layout.right_x - right_.width / 2, middle - right_.height / 2);
 }
 
 void FrontMenu::label(int index, int anchor_x, int middle_y, bool gold, bool centered)
@@ -717,7 +1103,7 @@ void FrontMenu::label(int index, int anchor_x, int middle_y, bool gold, bool cen
     for (int j = 0; j < sprite.height; ++j) {
         for (int i = 0; i < sprite.width; ++i) {
             uint32_t pixel = sprite.colors[gold][j * sprite.width + i];
-            if (pixel) pixels_[(y + j) * kScreenW + x + i] = pixel;
+            if (pixel) target()[(y + j) * kScreenW + x + i] = pixel;
         }
     }
 }
@@ -735,8 +1121,8 @@ void FrontMenu::text(const std::string &line, int anchor, int y, bool gold, bool
         else {
             if ((c == '.' || c == ':') && x >= 0 && x+2 < kScreenW) {
                 for (int dy : {2,3}) {
-                    std::fill_n(&pixels_[(y+dy)*kScreenW+x], 2, 0xffffda68);
-                    if (c == ':') std::fill_n(&pixels_[(y+dy-5)*kScreenW+x], 2, 0xffffda68);
+                    std::fill_n(&target()[(y+dy)*kScreenW+x], 2, 0xffffda68);
+                    if (c == ':') std::fill_n(&target()[(y+dy-5)*kScreenW+x], 2, 0xffffda68);
                 }
             }
             x += 5;
@@ -793,6 +1179,21 @@ void FrontMenu::draw()
         std::transform(frame, frame + pixels_.size(), pixels_.begin(),
                        [](uint32_t pixel) { return 0xff000000u | ((pixel & 0x00fefefeu) >> 1); });
     } else pixels_ = background_;
+    target_ = pixels_.data();
+    draw_layer();
+    target_ = nullptr;
+    dirty_ = false;
+}
+
+// The page's own drawing, without its background: the classic picture puts it over the menu's background (or the
+// dimmed game frame); the wide picture puts it over the background continued to the wide edges.
+void FrontMenu::draw_layer()
+{
+    // Over a game frame only the confirmation dialog has something to draw (the frame itself is the picture).
+    if (!visible()) {
+        if (confirm_pending_) draw_confirm_dialog();
+        return;
+    }
     if (page_ == Page::coop_difficulty) {
         sprite(title_, (kScreenW - title_.width) / 2, 1);
         for (int i = 0; i < 2; ++i) {
@@ -807,12 +1208,10 @@ void FrontMenu::draw()
         }
         text(coop_teammates_ ? "3 VS 3" : "2 VS 2", 200, 171, true);
         text("HOST PRESS START OR PUNCH", 200, 208, false);
-        dirty_ = false;
         return;
     }
     if (page_ == Page::controls) {
         draw_controls();
-        dirty_ = false;
         return;
     }
     const int count = item_count();
@@ -821,29 +1220,28 @@ void FrontMenu::draw()
         if (!box.w) continue;
         const int center = box.x + box.w / 2, middle = box.y + box.h / 2;
         const bool selected = i == row_;
-        if (page_ == Page::display && i != count - 1) {
-            const int value = display_value(i);
-            if (selected) sprite(right_, box.x, middle - right_.height / 2);
-            text(display_name(i), 51, middle, selected, false);
-            if (value > 0) sprite(left_, kLeftArrow - left_.width / 2, middle - left_.height / 2);
-            text(display_choice(i, value), kValue, middle, selected);
-            if (value < display_choices(i) - 1)
-                sprite(right_, kRightArrow - right_.width / 2, middle - right_.height / 2);
+        if (page_ == Page::display && i < kDisplayRows - 2) {
+            draw_value_row(i, box, selected);
+        } else if (page_ == Page::display && i == kDisplayRows - 2) {
+            draw_action_button(box, "APPLY", selected && display_dirty());  // disabled until the draft changes
+        } else if (page_ == Page::display) {
+            draw_action_button(box, "BACK", selected);
         } else if (details() && i != count - 1) {
             const bool audio = page_ == Page::audio;
             const int value = audio ? audio_levels_[i] : values_[i];
             if (selected) sprite(right_, box.x, middle - right_.height / 2);
             label((audio ? MasterVolume : Difficulty) + i, 51, middle, selected, false);
-            if (value > (audio ? 0 : 1))
-                sprite(left_, kLeftArrow - left_.width / 2, middle - left_.height / 2);
-            label((audio ? PercentZero : One - 1) + value, kValue, middle, selected, true);
-            if (value < (audio ? 10 : settings_rows[i].maximum))
-                sprite(right_, kRightArrow - right_.width / 2, middle - right_.height / 2);
+            const int value_label = audio ? PercentZero + value : One - 1 + value;
+            const ValueRowLayout layout = value_row_layout(labels_[value_label].width, value > (audio ? 0 : 1),
+                                                          value < (audio ? 10 : settings_rows[i].maximum));
+            if (layout.left) sprite(left_, layout.left_x - left_.width / 2, middle - left_.height / 2);
+            label(value_label, kValue, middle, selected, true);
+            if (layout.right) sprite(right_, layout.right_x - right_.width / 2, middle - right_.height / 2);
             if (audio) {
                 // Ten segments use the same gold and dark stone tones as the lettering and plates.
                 for (int n = 0; n < 10; ++n)
                     for (int y = middle + 11; y < middle + 14; ++y)
-                        std::fill_n(&pixels_[y * kScreenW + kValue - 35 + n * 7], 5,
+                        std::fill_n(&target()[y * kScreenW + kValue - 35 + n * 7], 5,
                                     n < value ? 0xffffcd36u : 0xff393944u);
             }
         } else {
@@ -865,30 +1263,121 @@ void FrontMenu::draw()
     else if (settings()) {
         if (details()) section_title(section_, 200, 24, false);
         else label(Settings, 200, 24, false, true);
-    } else sprite(title_, (kScreenW - title_.width) / 2, 1);
-
-    dirty_ = false;
+    } else if (page_ == Page::main) sprite(title_, (kScreenW - title_.width) / 2, 1);
+    if (page_ == Page::display && !display_message_.empty()) text(display_message_, 200, 236, true);
+    if (confirm_pending_) draw_confirm_dialog();
 }
 
 const uint32_t *FrontMenu::picture()
 {
-    if (!visible() && !transitioning()) return core_.frame_argb();
-    if (dirty_ || !visible()) {
+    if (!visible() && !transitioning() && !confirm_pending_) return core_.frame_argb();
+    if (dirty_ || !visible() || confirm_pending_) {
         if (transitioning() && after_stones_ == Page::starting && stones_.closing()) pixels_ = departure_;
         else if (page_ == Page::game || page_ == Page::starting) {
             const auto *frame = core_.frame_argb();
             pixels_.assign(frame, frame + kScreenW * kScreenH);
+            if (confirm_pending_) {  // the shared confirmation dialog over the match's picture
+                target_ = pixels_.data();
+                draw_layer();
+                target_ = nullptr;
+            }
         } else draw();
-        if (transitioning()) stones_.draw(pixels_.data(), stone_image_.data(), stone_area_);
+        if (transitioning()) stones_.draw(pixels_.data(), stone_image_.data(), kScreenW, stone_area_);
         dirty_ = false;
     }
     return pixels_.data();
+}
+
+const uint32_t *FrontMenu::picture_wide()
+{
+    if (!visible() && !transitioning() && !confirm_pending_) return core_.frame_argb_wide();
+    // A game frame with the confirmation dialog: without a wide game picture there is nothing to put the dialog on.
+    if (!visible() && confirm_pending_ && !core_.frame_argb_wide()) return nullptr;
+    if (!wide_frame()) return nullptr;
+    compose_wide();
+    return wide_pixels_.data();
+}
+
+bool FrontMenu::wide_frame() const
+{
+    return !display_ || display_->frame_view() == FrameView::Wide;
+}
+
+// The wide picture of the menu's page: the background continued to the wide edges (or the wide game frame dimmed for
+// the pause page), the page's own drawing at its classic size and place, and the stone doors stretched to the edges.
+void FrontMenu::compose_wide()
+{
+    wide_pixels_.assign(static_cast<size_t>(video::kWideW) * kScreenH, 0);
+    if (transitioning() && after_stones_ == Page::starting && stones_.closing() && !wide_departure_.empty())
+        wide_pixels_ = wide_departure_;
+    else if (paused()) {
+        const uint32_t *frame = core_.frame_argb_wide();
+        if (frame)
+            for (size_t i = 0; i < wide_pixels_.size(); ++i)
+                wide_pixels_[i] = 0xff000000u | ((frame[i] & 0x00fefefeu) >> 1);
+        else if (!pixels_.empty())
+            stretch_background(wide_pixels_.data(), pixels_.data());
+    } else if (!visible()) {
+        // A game frame with the shared confirmation dialog over it: the wide game picture, then the dialog layer.
+        const uint32_t *frame = core_.frame_argb_wide();
+        if (frame) std::copy(frame, frame + wide_pixels_.size(), wide_pixels_.begin());
+    } else if (!background_.empty())
+        stretch_background(wide_pixels_.data(), background_.data());
+    ui_layer_.assign(static_cast<size_t>(kScreenW) * kScreenH, 0);
+    target_ = ui_layer_.data();
+    draw_layer();
+    target_ = nullptr;
+    for (int y = 0; y < kScreenH; ++y)
+        for (int x = 0; x < kScreenW; ++x) {
+            const uint32_t pixel = ui_layer_[static_cast<size_t>(y) * kScreenW + x];
+            if (pixel) wide_pixels_[static_cast<size_t>(y) * video::kWideW + x + video::kWideLeft] = pixel;
+        }
+    if (!stones_.active() || stone_image_.empty()) return;
+    stones_.draw(wide_pixels_.data(), stone_image_.data(), video::kWideW, stone_area_);
+}
+
+// The classic picture's background continued to the wide edges (the stone texture widens; nothing is mirrored and no
+// flat colour is put at the sides): a source row spreads over a whole wide row.
+void FrontMenu::stretch_background(uint32_t *dest, const uint32_t *src) const
+{
+    for (int y = 0; y < kScreenH; ++y) {
+        const uint32_t *row = src + static_cast<size_t>(y) * kScreenW;
+        uint32_t *out = dest + static_cast<size_t>(y) * video::kWideW;
+        for (int x = 0; x < video::kWideW; ++x) out[x] = row[x * kScreenW / video::kWideW];
+    }
 }
 
 const uint32_t *FrontMenu::lobby_picture(const std::string &status, const std::string &invite,
                                          const std::vector<std::string> &actions, int selected)
 {
     pixels_ = background_;
+    target_ = pixels_.data();
+    draw_lobby_layer(status, invite, actions, selected);
+    target_ = nullptr;
+    dirty_ = true;
+    return pixels_.data();
+}
+
+const uint32_t *FrontMenu::lobby_picture_wide(const std::string &status, const std::string &invite,
+                                              const std::vector<std::string> &actions, int selected)
+{
+    wide_pixels_.assign(static_cast<size_t>(video::kWideW) * kScreenH, 0);
+    if (!background_.empty()) stretch_background(wide_pixels_.data(), background_.data());
+    ui_layer_.assign(static_cast<size_t>(kScreenW) * kScreenH, 0);
+    target_ = ui_layer_.data();
+    draw_lobby_layer(status, invite, actions, selected);
+    target_ = nullptr;
+    for (int y = 0; y < kScreenH; ++y)
+        for (int x = 0; x < kScreenW; ++x) {
+            const uint32_t pixel = ui_layer_[static_cast<size_t>(y) * kScreenW + x];
+            if (pixel) wide_pixels_[static_cast<size_t>(y) * video::kWideW + x + video::kWideLeft] = pixel;
+        }
+    return wide_pixels_.data();
+}
+
+void FrontMenu::draw_lobby_layer(const std::string &status, const std::string &invite,
+                                 const std::vector<std::string> &actions, int selected)
+{
     sprite(title_, (kScreenW - title_.width) / 2, 1);
     text("PRIVATE COOP", 200, 83, true);
     text(status, 200, 111, false); text(invite, 200, 135, true);
@@ -897,7 +1386,5 @@ const uint32_t *FrontMenu::lobby_picture(const std::string &status, const std::s
         if (i == selected) sprite(right_, 75, y-right_.height/2);
         text(actions[i], 200, y, i == selected);
     }
-    dirty_ = true;
-    return pixels_.data();
 }
 } // namespace wwf

@@ -12,6 +12,8 @@ bool increment_streaks(gsp_t *c);
 void bind_screen_lines(const Symbols &s);
 int start_game_flow(gsp_t *c);
 int resume_game_flow(gsp_t *c);
+// The pregame prompt's way out without the ladder screen: the normal pair presentation, then the match (training).
+int close_pregame_to_match(gsp_t *c);
 int start_match_selection(gsp_t *c, bool buyin);
 int finish_match_selection(gsp_t *c, uint32_t following_pc);
 int finish_match_pin_time(gsp_t *c, uint32_t following_pc);

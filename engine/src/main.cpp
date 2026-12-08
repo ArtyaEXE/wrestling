@@ -26,6 +26,7 @@
 #include "coop_log.h"
 #include "cmos_settings.h"
 #include "front_menu.h"
+#include "picture_layout.h"
 #include "video/screen.h"
 #include <algorithm>
 #include "input.h"
@@ -85,6 +86,8 @@ struct Options {
     std::vector<Shot> shots;  // --shot FRAME FILE.bmp: the picture after that frame (headless)
     // --shot-wide FRAME FILE.bmp: the wide picture after that frame (headless; the arena's own frame, video/screen.h)
     std::vector<Shot> shots_wide;
+    // --picture-rect WxH: print where the classic and the wide picture go in that output (picture_layout.h), no window
+    std::string picture_rect;
     struct Poke {
         long frame;
         std::string addr, value;
@@ -207,6 +210,7 @@ bool parse_args(int argc, char **argv, Options &o)
             o.shots_wide.push_back({std::atol(argv[i + 1]), argv[i + 2]});
             i += 2;
         }
+        else if (a == "--picture-rect" && has1) o.picture_rect = argv[++i];
         else if (a == "--poke" && i + 3 < argc) {
             o.pokes.push_back({std::atol(argv[i + 1]), argv[i + 2], argv[i + 3]});
             i += 3;
@@ -1075,6 +1079,27 @@ int main(int argc, char **argv)
 {
     Options o;
     if (!parse_args(argc, argv, o)) return 2;
+    // The picture's place in an output: the same geometry the window uses (picture_layout.h), without a window, so
+    // the framing can be checked at any resolution (--picture-rect 1280x720).
+    if (!o.picture_rect.empty()) {
+        int w = 0, h = 0;
+        if (std::sscanf(o.picture_rect.c_str(), "%dx%d", &w, &h) != 2) {
+            std::fprintf(stderr, "--picture-rect: WxH, e.g. 1920x1080\n");
+            return 2;
+        }
+        for (const bool square : {false, true}) {
+            for (const bool whole : {false, true}) {
+                const auto classic = wwf::picture_placement(w, h, wwf::kScreenW, wwf::kScreenH, wwf::kScreenW,
+                                                            wwf::kScreenH, square, whole);
+                const auto wide = wwf::picture_placement(w, h, wwf::video::kWideW, wwf::video::kWideH, wwf::kScreenW,
+                                                         wwf::kScreenH, square, whole);
+                std::printf("picture %dx%d square=%d pixel=%d classic=%d,%d,%dx%d wide=%d,%d,%dx%d\n", w, h,
+                            square ? 1 : 0, whole ? 1 : 0, classic.x, classic.y, classic.width, classic.height,
+                            wide.x, wide.y, wide.width, wide.height);
+            }
+        }
+        return 0;
+    }
 #ifdef SDL_MAIN_HANDLED
     if (o.headless_frames < 0) SDL_SetMainReady();
 #endif

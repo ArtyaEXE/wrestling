@@ -1,5 +1,7 @@
 #include "renderer.h"
 
+#include "picture_layout.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -64,21 +66,17 @@ bool Renderer::open(const char *title, int game_w, int game_h, int win_w, int wi
     return true;
 }
 
-// The picture's place in the output: as large as fits with the chosen aspect, centered; Pixel: a whole-number
-// vertical scale. The aspect is the picture's own: the classic 4:3 frame or the wide 16:9 one (the classic pixel size,
-// so the wide picture is 16:9 at the same height).
+// The picture's place in the output (picture_layout.h): the classic 4:3 frame keeps the player's aspect and
+// whole-number choices; the wide 16:9 picture always fills as much of the output as a 16:9 picture can, so the
+// square-pixel and Pixel choices leave the wide picture's proportions and size alone.
 SDL_Rect Renderer::picture_rect() const
 {
     int ow = 0, oh = 0;
     SDL_GetRendererOutputSize(ren_, &ow, &oh);
-    const int w0 = pic_w_ > 0 ? pic_w_ : gw_, h0 = pic_h_ > 0 ? pic_h_ : gh_;
-    const double aspect = square_pixels_ ? static_cast<double>(w0) / h0 : (4.0 / 3.0) * w0 / gw_;
-    int h = std::min(oh, static_cast<int>(std::floor(ow / aspect)));
-    if (filter_ == ScaleFilter::Pixel && h >= h0) h = h / h0 * h0;
-    int w = static_cast<int>(std::lround(h * aspect));
-    if (square_pixels_ && filter_ == ScaleFilter::Pixel) w = h / h0 * w0;
-    w = std::min(w, ow);
-    return SDL_Rect{(ow - w) / 2, (oh - h) / 2, w, h};
+    const PicturePlacement p =
+        picture_placement(ow, oh, pic_w_ > 0 ? pic_w_ : gw_, pic_h_ > 0 ? pic_h_ : gh_, gw_, gh_, square_pixels_,
+                          filter_ == ScaleFilter::Pixel);
+    return SDL_Rect{p.x, p.y, p.width, p.height};
 }
 
 bool Renderer::ensure_picture(int w, int h)

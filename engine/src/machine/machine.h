@@ -58,6 +58,15 @@ constexpr size_t kRomBytes = 0x200000, kRamBytes = (kRamEnd - kRamBase) / 8, kCm
 constexpr int kBitmapW = 512, kBitmapH = 1024, kColors = 32768;
 constexpr int kLinesPerFrame = 289;          // the arcade's frame (MAME midwunit)
 
+// One description of the wide picture (presentation only, not the game's state): the draw command as the game
+// submitted it before the classic clip, the object's flags word (M_SCRNREL marks a screen-relative sprite: the HUD of
+// a match) and the layer it came from.
+struct WideCommand {
+    game::DrawCommand command;
+    uint16_t flags = 0;
+    bool background = false;
+};
+
 struct Machine {
     gsp_t cpu{};
     // The game's own continuation and stack pointer (game/execution_state.h): the standalone player's
@@ -133,7 +142,7 @@ struct Machine {
     // them to the blitter, before the classic frame's clip. wide_begin starts the page's list, wide_draw adds one
     // command, wide_page names the display page being drawn (core_machine.cpp builds the wide picture from them).
     void (*wide_begin)(void *user, int page) = nullptr;
-    void (*wide_draw)(void *user, const game::DrawCommand &command) = nullptr;
+    void (*wide_draw)(void *user, const WideCommand &command) = nullptr;
     int wide_page = 0;
     void (*sound_byte)(void *user, int v) = nullptr;                    // a byte for the sound board; -1/-2 reset on/off
     void (*sound_event)(void *user, audio::SoundEvent event) = nullptr;

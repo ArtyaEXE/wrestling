@@ -80,9 +80,9 @@ struct Core::Impl {
     machine::ImageRom images;
     bool ready = false;
     std::vector<uint32_t> argb;
-    // The wide picture (video/screen.h): the arena's draws per display page before the classic clip, and the pixels
-    // they make. Presentation only - never hashed, saved or restored.
-    std::array<std::vector<game::DrawCommand>, 2> wide_commands;
+    // The wide picture (video/screen.h): the screen's draws per display page before the classic clip, the background
+    // list and the objects, and the pixels they make. Presentation only - never hashed, saved or restored.
+    std::array<std::vector<machine::WideCommand>, 2> wide_background, wide_objects;
     std::vector<uint16_t> wide_px;
     std::vector<uint32_t> wide_argb;
     std::vector<uint64_t> original_blocks;
@@ -373,21 +373,26 @@ void draw_dma(void *user, const uint16_t regs[12])
     draw_entry(*impl, regs, surf, win, 0, 0, true);
 }
 
-// The wide picture's description hooks (machine.h): one display page's list per frame, in the game's order.
+// The wide picture's description hooks (machine.h): one display page's lists per frame, in the game's order.
 void wide_begin(void *user, int page)
 {
-    static_cast<Core::Impl *>(user)->wide_commands[page & 1].clear();
+    auto *impl = static_cast<Core::Impl *>(user);
+    impl->wide_background[page & 1].clear();
+    impl->wide_objects[page & 1].clear();
 }
 
-void wide_draw(void *user, const game::DrawCommand &command)
+void wide_draw(void *user, const machine::WideCommand &command)
 {
     auto *impl = static_cast<Core::Impl *>(user);
-    impl->wide_commands[impl->m.wide_page & 1].push_back(command);
+    auto &list = command.background ? impl->wide_background : impl->wide_objects;
+    list[impl->m.wide_page & 1].push_back(command);
 }
 
 // The wide picture: the shown page's descriptions drawn into a surface of their own. The classic picture sits at
 // video::kWideLeft in it (a bitmap column x lands at wide column x + kWideX) and the shown page's rows start at 0.
-// Everything the game drew for that page before the classic clip is drawn, so the arena continues to the wide edges.
+// Everything the game drew for that page before the classic clip is drawn, so the arena continues to the wide edges;
+// a flat screen whose backdrop covers the classic frame only has that backdrop stretched across the picture. In a
+// match the screen-relative sprites (the HUD) are pinned to the wide edges; other screens keep their layout.
 void render_wide(Core::Impl &impl)
 {
     machine::Machine &m = impl.m;
@@ -396,8 +401,45 @@ void render_wide(Core::Impl &impl)
     std::fill(impl.wide_px.begin(), impl.wide_px.end(), uint16_t{0});
     const video::Surface surf{impl.wide_px.data(), video::kWideW, video::kWideH};
     const video::Window win{0, 0, video::kWideW - 1, video::kWideH - 1};
-    for (const game::DrawCommand &command : impl.wide_commands[page]) {
-        const auto words = command.words();
+    const bool match = impl.gamstate == 4;
+    bool backdrop_extends = false;
+    const int visible_top = start_row, visible_bottom = start_row + video::kScreenH - 1;
+    for (const machine::WideCommand &entry : impl.wide_background[page]) {
+        const int y0 = static_cast<int16_t>(entry.command.get(game::DrawCommand::position) >> 16);
+        const int height = static_cast<int16_t>(entry.command.get(game::DrawCommand::size) >> 16);
+        if (y0 > visible_bottom || y0 + height - 1 < visible_top) continue;  // not on the shown page's rows
+        const int x0 = static_cast<int16_t>(entry.command.get(game::DrawCommand::position) & 0xffff);
+        const int width = static_cast<int16_t>(entry.command.get(game::DrawCommand::size) & 0xffff);
+        if (x0 < video::kScreenX - 8 || x0 + width > video::kScreenX + video::kScreenW + 8) {
+            backdrop_extends = true;
+            break;
+        }
+    }
+    const uint32_t stretch = static_cast<uint32_t>((256.0 * video::kScreenW) / video::kWideW + 0.5);
+    for (const machine::WideCommand &entry : impl.wide_background[page]) {
+        auto words = entry.command.words();
+        int offset_x = video::kWideX;
+        if (!backdrop_extends) {
+            const int screen_x = static_cast<int16_t>(words[4]) - video::kScreenX;
+            const auto wide_x = static_cast<uint32_t>(
+                static_cast<int>(std::lround(screen_x * static_cast<double>(video::kWideW) / video::kScreenW)));
+            words[4] = static_cast<uint16_t>(wide_x);
+            words[10] = static_cast<uint16_t>(stretch);
+            offset_x = 0;
+        }
+        draw_entry(impl, words.data(), surf, win, offset_x, -start_row, false);
+    }
+    for (const machine::WideCommand &entry : impl.wide_objects[page]) {
+        auto words = entry.command.words();
+        if (match && (entry.flags & eq::display::M_SCRNREL)) {
+            const int x0 = static_cast<int16_t>(words[4]);
+            const int width = static_cast<int16_t>(words[6]);
+            const int center = x0 - video::kScreenX + width / 2;
+            if (center < video::kScreenW / 2 - 30)
+                words[4] = static_cast<uint16_t>(x0 - video::kWideLeft);
+            else if (center > video::kScreenW / 2 + 30)
+                words[4] = static_cast<uint16_t>(x0 + video::kWideLeft);
+        }
         draw_entry(impl, words.data(), surf, win, video::kWideX, -start_row, false);
     }
     video::wide_to_argb(impl.wide_px.data(), m.screen.colors, impl.wide_argb.data());
@@ -849,7 +891,7 @@ const uint32_t *Core::frame_argb_wide()
 {
     Impl &impl = *impl_;
     const int page = impl.m.screen.start_row >= 256 ? 1 : 0;
-    if (impl.wide_commands[page].empty()) return nullptr;  // no display list for the shown page (not an arena frame)
+    if (impl.wide_background[page].empty() && impl.wide_objects[page].empty()) return nullptr;
     render_wide(impl);
     return impl.wide_argb.data();
 }
@@ -1216,6 +1258,11 @@ bool Core::load_state(const std::string &path)
     // Either game frame wait in a free-play save is past board startup.
     if (m.free_play && m.skip_selftest && (m.cpu.pc == impl_->idle_lp2 || m.cpu.pc == impl_->idle_dirqw))
         finish_intro_trace(*impl_);
+    // The wide picture's lists belong to the scene that was loaded away from: the restored scene's first frame
+    // rebuilds them (draw_display_frame clears the page's lists), and until then there is no wide picture to show
+    // (frame_argb_wide returns null and the caller shows the classic one), never an object of the old scene.
+    for (auto &list : impl_->wide_background) list.clear();
+    for (auto &list : impl_->wide_objects) list.clear();
     return true;
 }
 

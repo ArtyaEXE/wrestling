@@ -60,6 +60,10 @@ struct Options {
     // starts there, from that state (fastcheck: the match without the boot and attract before it)
     long snapshot_at = -1, start_at = 0;
     std::string snapshot_path, start_path;
+    // --load-at FRAME FILE: the quick-load key (F8) applied at that frame in a headless run (test aid: the same
+    // Core::load_state path, for the pictures right after a load in a match).
+    long load_at = -1;
+    std::string load_path;
     std::string trace_path;  // --trace FILE: "frame hash" after every frame (headless)
     std::string hash_parts_path;  // --hash-parts FILE: the game hash's pieces after every frame (test aid)
     bool trace_game = false;     // --trace-game: the traces hash the game's state (Core::game_hash)
@@ -248,6 +252,10 @@ bool parse_args(int argc, char **argv, Options &o)
         } else if (a == "--start-state" && has2) {
             o.start_at = std::atol(argv[i + 1]);
             o.start_path = argv[i + 2];
+            i += 2;
+        } else if (a == "--load-at" && has2) {
+            o.load_at = std::atol(argv[i + 1]);
+            o.load_path = argv[i + 2];
             i += 2;
         } else if (a == "--input" && has1) {
             std::string err;
@@ -562,6 +570,14 @@ int run_headless(const Options &o, wwf::Core &core, wwf::FrontMenu &menu)
             std::fprintf(stderr, "%s\n", menu.error().c_str());
             if (trace) std::fclose(trace);
             return 1;
+        }
+        // --load-at FRAME FILE: the quick-load key's path (F8) at that frame, after the frame it interrupts: the
+        // pictures captured here are the restored scene's before the next frame draws. Test aid.
+        if (f == o.load_at) {
+            const bool loaded = core.load_state(o.load_path);
+            if (loaded) menu.loaded_game();
+            std::printf("load-at %ld: %s\n", f, loaded ? "ok" : "failed");
+            if (!loaded) return 1;
         }
         if (slog) {
             const std::vector<int> cmds = core.take_sound_bytes();

@@ -5,6 +5,8 @@ import re
 import struct
 import subprocess
 import tempfile
+import threading
+import time
 
 parser = argparse.ArgumentParser()
 parser.add_argument('host', type=Path)
@@ -14,6 +16,7 @@ parser.add_argument('--partner', action='store_true')
 parser.add_argument('--trios', action='store_true')
 parser.add_argument('--rematch', choices=('win', 'loss'))
 parser.add_argument('--min-delay-frames', type=int, default=0)
+parser.add_argument('--trios-keep', action='store_true')
 options = parser.parse_args()
 host_exe = options.host.resolve()
 guest_exe = (options.guest or options.host).resolve()
@@ -95,7 +98,7 @@ def pair(directory, disconnect):
                 result += ['--poke', '1960', 'p1winstreak', '1']
             if role == 'host':
                 events += ['5050,3,left1', '5080,3,start1']
-                if options.trios:
+                if options.trios and not options.trios_keep:
                     events += ['5056,3,down1', '5068,3,left1']
         elif not clear_queue:
             events.append('1480,8,block1' if role == 'host' else '1530,5,kick1')
@@ -116,12 +119,23 @@ def pair(directory, disconnect):
     host_mode = '--coop-partner' if options.partner else '--coop-host' if options.relay else '--coop-lan-host'
     with subprocess.Popen(args('host', frames) + [host_mode], cwd=directory, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True) as host:
+        host_lines, greeting = [], []
+        def drain():
+            for line in host.stdout:
+                host_lines.append(line)
+                if not greeting and (line.startswith('invite ') or line.strip() == 'waiting for partner'):
+                    greeting.append(line)
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
         try:
+            deadline = time.time() + 15
+            while not greeting and time.time() < deadline and host.poll() is None:
+                time.sleep(0.05)
+            assert greeting, ''.join(host_lines[-5:])
             if options.partner:
-                assert any(line.strip() == 'waiting for partner' for line in host.stdout)
                 connect = ['--coop-partner']
             else:
-                invite = next((line for line in host.stdout if line.startswith('invite ')), '')
+                invite = greeting[0]
                 pattern = r'invite [1-9]\d{8}\s*' if options.relay else r'invite [\d.]+:\d{6}\s*'
                 assert re.fullmatch(pattern, invite), (invite, host.returncode)
                 code = invite.strip().split()[1].split(':')[-1]
@@ -135,7 +149,9 @@ def pair(directory, disconnect):
                 assert rejected.returncode and expected in rejected.stderr, rejected.stderr
             guest = subprocess.run(args('guest', 50 if disconnect else frames) + connect,
                                    cwd=directory, capture_output=True, text=True, timeout=150)
-            host_log, _ = host.communicate(timeout=18)
+            host.wait(timeout=18)
+            reader.join(timeout=5)
+            host_log = ''.join(host_lines)
             assert guest.returncode == 0, (guest.stderr, host.returncode, host_log[-1600:])
             if disconnect:
                 assert host.returncode and 'PLAYER DISCONNECTED' in host_log, host_log[-500:]
@@ -201,6 +217,8 @@ with tempfile.TemporaryDirectory(dir=host_exe.parent) as temp:
         pair(Path(temp), disconnect)
 if options.trios and not options.rematch:
     print('Private co-op trios: six wrestlers, enemy targeting, five replacements, eight eliminations and victory on both clients')
+elif options.trios_keep:
+    print('Private co-op: the rematch keeps 3x3 in the same room')
 elif options.rematch:
     print(f'Private co-op: {options.rematch}, fresh fighters and new difficulty in the same room, 5500 matching frames')
 else:

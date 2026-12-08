@@ -3,6 +3,7 @@
 #include "game/sound_effects.h"
 #include "game/lifebar.h"
 #include "game/training.h"
+#include "game/private_coop.h"
 #include "game/display.h"
 #include "game/combat_rules.h"
 #include "game/damage_rules.h"
@@ -93,6 +94,8 @@ uint32_t count_death(gsp_t *c, uint32_t player)
     if (flags & P::M_COUNTED_DEAD) return fighter;
     native::hit(counted);
     store_field(c, fighter + P::STATUS_FLAGS, 1, flags | P::M_COUNTED_DEAD);
+    // The AI teammate falls like any wrestler, but he is not an opponent: the counter and the queue stay.
+    if (coop_cpu_teammate && player == coop_ally_slot) return fighter;
     const auto counter = load_field(c, health.counter, 1);
     r[A0] = counter;
     const auto left = counter ? rd_word(c, health.remaining) : 0;

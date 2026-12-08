@@ -1,6 +1,7 @@
 // WRESTLE.ASM: create the match, cue the introduction and open the ring.
 #include "game/match_flow.h"
 #include "game/match_setup.h"
+#include "game/private_coop.h"
 #include "game/announcer_queue.h"
 #include "game/background.h"
 #include "game/cmos.h"
@@ -71,6 +72,34 @@ bool opponents(gsp_t *c, bool attract)
     return true;
 }
 
+// The private session: three enemies from the arcade queue and one AI teammate on the players' side.
+bool create_coop_trios(gsp_t *c)
+{
+    const auto first = rd_word(c, setup.index[0]), second = rd_word(c, setup.index[1]);
+    unsigned lineup[8], next = 0;
+    for (unsigned i = 0; i < 8; ++i) lineup[i] = read_raw(c, setup.final_lineup + i * 8, 8);
+    const auto playable = [](unsigned id) { return id == 7 ? 8u : id; };
+    for (unsigned i = 0; i < 8 && next <= coop_enemy_count; ++i) {
+        const auto id = playable(lineup[i]);
+        if (id == first || id == second) continue;
+        std::swap(lineup[next++], lineup[i]);
+    }
+    const auto ally = playable(lineup[coop_enemy_count]);
+    std::swap(lineup[coop_enemy_count], lineup[7]);  // Face the ally's arcade counterpart last.
+    for (unsigned i = 0; i < 8; ++i) write_raw(c, setup.final_lineup + i * 8, 8, lineup[i]);
+    const auto packed = (rd_long(c, setup.final_lineup) & 0xffffff) | (coop_enemy_count << 24);
+    wr_long(c, rd_long(c, setup.current), packed);
+    wr_word(c, setup.opponents, coop_enemy_count);
+    wr_long(c, setup.final_ptr, setup.final_lineup + coop_enemy_count * 8);
+    if (!opponents(c, false)) return false;
+    auto &r = c->r;
+    r[A8] = P::PTYPE_DRONE;
+    r[A9] = P::PSIDE_PLYR1;
+    r[A10] = coop_ally_slot;
+    r[A11] = ally;
+    return spawn_wrestler(c, true);
+}
+
 bool create_teams(gsp_t *c)
 {
     auto &r = c->r;
@@ -86,6 +115,7 @@ bool create_teams(gsp_t *c)
     wr_word(c,setup.buddy_checked,1);
     r[A9] = rd_long(c,setup.requests[1]);
     r[A8] = rd_long(c,setup.requests[0]) & r[A9] & G::BUDDY_MODE;
+    if (coop_cpu_teammate) r[A8] = 0;  // the private session's teammate replaces the buddy mode
     wr_word(c,setup.buddy,r[A8]);
     if (r[A8]) {
         if (!call_cpp<choose_buddies>(c)) return false;
@@ -103,6 +133,7 @@ bool create_teams(gsp_t *c)
     r[A14] = rd_word(c,setup.rumble);
     if (!r[A14]) return true;
     { const Frame frame(c); royal_lineup(c); }
+    if (coop_cpu_teammate) return create_coop_trios(c);
     r[A0] = setup.final_lineup;
     r[A1] = (rd_long(c,r[A0]) & 0xffffu) | 0x02000000u;
     wr_long(c,rd_long(c,setup.current),r[A1]);

@@ -65,6 +65,8 @@ public:
     bool display_pending() const { return pending_; }
     bool apply_display(const DisplayConfig &config, std::string &error);
     void keep_display();
+    void poll_display_trial();  // the window loop: revert when the 15 s run out (any focus, any pause)
+    uint64_t display_deadline() const { return trial_deadline_; }
     void revert_display();
     // F11: Windowed <-> the last fullscreen mode; applies and saves at once (no trial screen in the game).
     void set_window_mode(WindowMode mode);
@@ -98,6 +100,7 @@ private:
     bool scanlines_ = false;
     DisplayConfig display_, trial_, previous_;
     bool pending_ = false;
+    uint64_t trial_deadline_ = 0;
     bool safe_video_ = false;  // --safe-video: a visible window with the defaults, the file untouched
     bool targets_ = false;             // render targets supported (else Sharp falls back to nearest)
     std::string settings_;

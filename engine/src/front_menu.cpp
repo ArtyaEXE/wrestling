@@ -518,6 +518,10 @@ void FrontMenu::click(int x, int y)
 {
     if (transitioning() || capturing_ || row_at(x, y) < 0) return;
     hover(x, y);
+    if (page_ == Page::display && (display_pending_ || row_ >= kDisplayRows - 2)) {
+        activate();  // Apply, Keep Changes and Revert are buttons, not lists of values
+        return;
+    }
     if (details() && row_ < item_count() - 1) {
         if (x >= kLeftArrow - 15 && x <= kLeftArrow + 15) change(-1);
         if (x >= kRightArrow - 15 && x <= kRightArrow + 15) change(1);
@@ -539,7 +543,7 @@ void FrontMenu::loaded_game()
 
 bool FrontMenu::step(ArcadeInput in)
 {
-    if (display_pending_ && SDL_GetTicks64() >= display_deadline_) revert_display_page();
+    if (display_pending_ && (!display_ || !display_->display_pending())) display_pending_ = false;  // the loop reverted it
     if (background_.empty()) return core_.step(in);
     if (!error_.empty()) return false;
     in.test = false;
@@ -872,7 +876,7 @@ void FrontMenu::apply_display_page()
     std::string error;
     if (!display_->apply_display(display_candidate_, error)) return;  // the renderer restored the previous mode
     display_pending_ = true;
-    display_deadline_ = SDL_GetTicks64() + 15000;
+    display_deadline_ = display_->display_deadline();
     row_ = 0;
     sound_commands_.push_back(kPick);
     dirty_ = true;
@@ -1013,8 +1017,8 @@ void FrontMenu::draw()
         if (page_ == Page::display && display_pending_) {
             const long left = static_cast<long>(display_deadline_ - std::min(display_deadline_, SDL_GetTicks64() + 999)) / 1000;
             if (selected) sprite(right_, box.x, middle - right_.height / 2);
-            text(row_ == 0 ? "KEEP CHANGES" : "REVERT", 51, middle, selected, false);
-            if (row_ == 1) {
+            text(i == 0 ? "KEEP CHANGES" : "REVERT", 51, middle, selected, false);
+            if (i == 1) {
                 std::snprintf(display_value_text_, sizeof display_value_text_, "%ld", left);
                 text(display_value_text_, kValue, middle, selected);
             }

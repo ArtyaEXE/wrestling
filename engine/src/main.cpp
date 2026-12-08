@@ -784,6 +784,7 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
     };
     int next_session = 0;
     while (running) {
+        ren.poll_display_trial();  // a trial reverts after 15 s of real time, also when paused or unfocused
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_QUIT) {
@@ -834,7 +835,21 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
                 case SDLK_SPACE:
                     if (o.dev) paused = !paused;
                     break;
-                case SDLK_F11: ren.toggle_fullscreen(); menu.display_changed(); break;
+                case SDLK_F11: {
+                    // The same trial confirmation as the Display page: the loop reverts it after 15 s
+                    // unless the player keeps it in Settings -> Display.
+                    if (ren.display_pending()) ren.keep_display();
+                    else {
+                        wwf::DisplayConfig config = ren.display();
+                        config.mode = ren.fullscreen() ? wwf::WindowMode::Windowed
+                                     : config.mode == wwf::WindowMode::Fullscreen ? wwf::WindowMode::Fullscreen
+                                                                                  : wwf::WindowMode::Borderless;
+                        std::string ignored;
+                        ren.apply_display(config, ignored);
+                    }
+                    menu.display_changed();
+                    break;
+                }
                 case SDLK_MINUS:
                 case SDLK_EQUALS:
                     menu.change_master(e.key.keysym.sym == SDLK_MINUS ? -1 : 1);

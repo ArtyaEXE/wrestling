@@ -331,7 +331,7 @@ bool Renderer::apply_output(const DisplayConfig &config, std::string &error)
         SDL_SetWindowSize(win_, config.window_width, config.window_height);
         SDL_SetWindowPosition(win_, config.window_x < 0 ? SDL_WINDOWPOS_CENTERED : config.window_x,
                               config.window_y < 0 ? SDL_WINDOWPOS_CENTERED : config.window_y);
-        ok = (SDL_GetWindowFlags(win_) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) == 0;
+        ok = (SDL_GetWindowFlags(win_) & SDL_WINDOW_FULLSCREEN_DESKTOP) == 0;
         break;
     }
     case WindowMode::Borderless: {
@@ -366,8 +366,9 @@ bool Renderer::apply_output(const DisplayConfig &config, std::string &error)
              SDL_SetWindowFullscreen(win_, SDL_WINDOW_FULLSCREEN) == 0;
         if (ok) {
             SDL_DisplayMode actual{};
-            ok = SDL_GetWindowDisplayMode(win_, &actual) == 0 && actual.w == chosen.w && actual.h == chosen.h;
-            if (ok && config.fullscreen_refresh == 0) {
+            ok = SDL_GetWindowDisplayMode(win_, &actual) == 0 && actual.w == chosen.w && actual.h == chosen.h &&
+                 (config.fullscreen_refresh == 0 || actual.refresh_rate == config.fullscreen_refresh);
+            if (ok) {
                 display_.fullscreen_width = chosen.w;
                 display_.fullscreen_height = chosen.h;
                 display_.fullscreen_refresh = chosen.refresh_rate;
@@ -379,9 +380,9 @@ bool Renderer::apply_output(const DisplayConfig &config, std::string &error)
     const Uint32 flags = SDL_GetWindowFlags(win_);
     if (ok) {
         switch (config.mode) {
-        case WindowMode::Windowed: ok = (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) == 0; break;
-        case WindowMode::Borderless: ok = (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0; break;
-        case WindowMode::Fullscreen: ok = (flags & SDL_WINDOW_FULLSCREEN) != 0; break;
+        case WindowMode::Windowed: ok = (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == 0; break;
+        case WindowMode::Borderless: ok = (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP; break;
+        case WindowMode::Fullscreen: ok = (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN; break;
         }
     }
     if (!ok) {
@@ -407,11 +408,18 @@ bool Renderer::apply_display(const DisplayConfig &config, std::string &error)
         display_ = config;
         return true;
     }
+    if (pending_) return false;  // finish the current trial first (Keep or Revert)
     previous_ = display_;
     if (!apply_output(config, error)) return false;
     trial_ = display_;
     pending_ = true;
+    trial_deadline_ = SDL_GetTicks64() + 15000;
     return true;
+}
+
+void Renderer::poll_display_trial()
+{
+    if (pending_ && SDL_GetTicks64() >= trial_deadline_) revert_display();  // reached even while the game is paused
 }
 
 void Renderer::keep_display()
@@ -501,7 +509,7 @@ void Renderer::load_settings()
 
 void Renderer::save_settings()
 {
-    if (settings_.empty() || !win_ || safe_video_) return;
+    if (settings_.empty() || !win_ || safe_video_ || pending_) return;  // a trial never reaches the file
     if (window_mode() == WindowMode::Windowed) {
         SDL_GetWindowPosition(win_, &display_.window_x, &display_.window_y);
         SDL_GetWindowSize(win_, &display_.window_width, &display_.window_height);

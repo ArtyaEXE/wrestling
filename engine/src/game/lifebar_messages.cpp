@@ -82,7 +82,8 @@ bool zero_combo(gsp_t *c)
     r[A9] = gsp_add(c, r[A1] * L::MD_SIZE, a.meters, 0);
     r[A8] = rd_long(c, r[A9] + L::MD_COMBO);
     r[A5] = gsp_add(c, gsp_sll(c, r[A11], 6), a.life, 0);
-    r[A2] = 0;
+    // In training every combo path draws the full meter (the number and the picture agree).
+    r[A2] = training_match() ? uint32_t(kFullCombo) : 0;
     c->z = 1;
     return draw_combo(c);
 }
@@ -104,7 +105,7 @@ bool halve_combo(gsp_t *c)
     r[A9] = gsp_add(c, r[A1] * L::MD_SIZE, a.meters, 0);
     r[A8] = rd_long(c, r[A9] + L::MD_COMBO);
     r[A5] = gsp_add(c, gsp_sll(c, r[A11], 6), a.life, 0);
-    r[A2] = 10;
+    r[A2] = training_match() ? uint32_t(kFullCombo) : 10;
     return draw_combo(c);
 }
 

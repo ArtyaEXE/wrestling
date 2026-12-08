@@ -2,7 +2,9 @@
 
 #include "core.h"
 #include "stone_transition.h"
+#include "display_config.h"
 #include <array>
+#include <cstdint>
 #include <iosfwd>
 
 namespace wwf {
@@ -65,13 +67,24 @@ private:
     bool details() const { return page_ == Page::gameplay || page_ == Page::audio || page_ == Page::display; }
     void section_title(int index, int x, int y, bool gold);
     // the Display page: scaling, aspect, scanlines, full screen
-    static constexpr int kDisplayRows = 4;
+    static constexpr int kDisplayRows = 9;  // mode, monitor, resolution, refresh, aspect, scaling, scanlines, apply, back
     int display_value(int row) const;
     int display_choices(int row) const;
     const char *display_name(int row) const;
     const char *display_choice(int row, int value) const;
     void change_display(int row, int delta);
     Renderer *display_ = nullptr;
+    DisplayConfig display_candidate_;   // the page edits this; Apply makes it the trial
+    bool display_pending_ = false;      // Keep Changes / Revert is on screen
+    uint64_t display_deadline_ = 0;       // the 15 s real-time revert
+    mutable char display_value_text_[64] = {};
+    void enter_display_page();
+    void apply_display_page();
+    void keep_display_page();
+    void revert_display_page();
+    int display_resolution_count() const;
+    int display_refresh_count() const;
+
     int item_count() const;
     struct Box { int x, y, w, h; };
     Box item_box(int index) const;

@@ -44,6 +44,7 @@ struct Options {
     std::string executable;
     std::string coop_test_role;
     bool front_menu = false;
+    bool safe_video = false;  // --safe-video: one run in a visible default window, display.txt untouched
     bool no_training = false;  // --no-training: the natives comparisons keep the original solo prompt
     bool dev = false;  // --dev: the developer pause/step keys and the status line (the game is unchanged)
     long dev_pause_at = -1;  // --dev-pause FRAME: pause automatically there (test aid)
@@ -138,6 +139,7 @@ bool parse_args(int argc, char **argv, Options &o)
         else if (a == "--cmos" && has1) o.core.cmos_path = argv[++i];
         else if (a == "--arcade-boot") o.core.skip_selftest = o.core.free_play = false;  // the board's power-on
         else if (a == "--skip-selftest") o.core.skip_selftest = true;
+        else if (a == "--safe-video") o.safe_video = true;
         else if (a == "--no-training") o.no_training = true;
         else if (a == "--dev") o.dev = true;
         else if (a == "--dev-pause" && has1) o.dev_pause_at = std::atol(argv[++i]);
@@ -695,7 +697,8 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
 {
     auto &ren = window.renderer;
     std::string err;
-    if (!ren.is_open() && !ren.open("WWF WrestleMania - engine", wwf::kScreenW, wwf::kScreenH, 1280, 960, err, "display.txt")) {
+    if (!ren.is_open() && !ren.open("WWF WrestleMania - engine", wwf::kScreenW, wwf::kScreenH, 1280, 960, err, "display.txt",
+             o.safe_video)) {
         std::fprintf(stderr, "%s\n", err.c_str());
         return 1;
     }

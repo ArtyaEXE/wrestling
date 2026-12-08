@@ -430,7 +430,8 @@ int run_headless(const Options &o, wwf::Core &core, wwf::FrontMenu &menu)
             }
             if (link->hosting() && link->state() == wwf::CoopLink::State::ready) link->start();
             if (link->state() == wwf::CoopLink::State::ended || std::chrono::steady_clock::now() > deadline) {
-                std::fprintf(stderr, "Lobby: %s\n", link->message().c_str()); return 1;
+                std::fprintf(stderr, "Lobby: %s (last stage: %s)\n", link->message().c_str(),
+                             link->last_stage().c_str()); return 1;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }

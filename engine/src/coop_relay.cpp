@@ -23,6 +23,9 @@ struct CoopRelay::Shared {
     std::vector<uint8_t> pending;
     bool stopped = false;
     bool writing = false;
+    std::wstring pinned;       // the address the host attempt just used: the join request reuses it
+    std::wstring last_address;  // the address the last request sent to
+    std::string stage;          // the last started connection stage (the deadline report)
 
     void fail_locked(const char *why, Event::Kind kind = Event::error) {
         if (!stopped) events.push_back({kind, {}, why});
@@ -122,6 +125,8 @@ void log_http_error(const char *operation)
 
 void CoopRelay::Shared::run(const std::string &endpoint, bool host, uint32_t room, uint64_t signature)
 {
+    auto set_stage = [this](const char *s) { std::lock_guard<std::mutex> lock(mutex); stage = s; };
+    set_stage("address");
     const std::wstring url(endpoint.begin(), endpoint.end());
     URL_COMPONENTS parts{};
     parts.dwStructSize = sizeof(parts);
@@ -144,24 +149,67 @@ void CoopRelay::Shared::run(const std::string &endpoint, bool host, uint32_t roo
     std::swprintf(path, 96, L"/v1/%ls/%u/%016llx", host ? L"host" : L"join", room,
                   static_cast<unsigned long long>(signature));
     HttpHandle request{};
-    DWORD send_error = send_upgrade(request, conn.value, path, secure);
-    if (secure && (send_error == ERROR_WINHTTP_NAME_NOT_RESOLVED || send_error == ERROR_WINHTTP_TIMEOUT)) {
-        const auto addresses = resolve_public_relay(session.value, domain);
-        std::fprintf(stderr, "Relay: system lookup or connection failed (%lu); DNS over HTTPS returned %zu addresses\n",
-                     send_error, addresses.size());
-        for (const auto &address : addresses) {
-            send_error = send_upgrade(request, conn.value, path, secure, address);
-            if (!send_error || send_error == ERROR_WINHTTP_SECURE_FAILURE) break;
+    auto *shared = this;
+    auto mark = [shared](const wchar_t *address) {
+        std::lock_guard<std::mutex> lock(shared->mutex);
+        if (address) shared->last_address = address;
+    };
+    DWORD send_error = 0;
+    const wchar_t *sent_to = nullptr;
+    if (!pinned.empty()) {
+        set_stage("send pinned");
+        const auto at = std::chrono::steady_clock::now();
+        send_error = send_upgrade(request, conn.value, path, secure, pinned);
+        sent_to = pinned.c_str();
+        mark(sent_to);
+        std::fprintf(stderr, "Relay: %s: pinned send %.0f ms (WinHTTP %lu)\n", host ? "host" : "join",
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - at).count(), send_error);
+    }
+    if (send_error || pinned.empty()) {
+        set_stage("send");
+        const auto at = std::chrono::steady_clock::now();
+        send_error = send_upgrade(request, conn.value, path, secure);
+        mark(nullptr);
+        std::fprintf(stderr, "Relay: %s: system send %.0f ms (WinHTTP %lu)\n", host ? "host" : "join",
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - at).count(), send_error);
+        if (secure && (send_error == ERROR_WINHTTP_NAME_NOT_RESOLVED || send_error == ERROR_WINHTTP_TIMEOUT)) {
+            set_stage("doh");
+            const auto doh = std::chrono::steady_clock::now();
+            const auto addresses = resolve_public_relay(session.value, domain);
+            std::fprintf(stderr, "Relay: system lookup or connection failed (%lu); DNS over HTTPS returned %zu addresses"
+                                 " in %.0f ms\n", send_error, addresses.size(),
+                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - doh).count());
+            for (const auto &address : addresses) {
+                set_stage("send doh");
+                const auto at = std::chrono::steady_clock::now();
+                send_error = send_upgrade(request, conn.value, path, secure, address);
+                mark(address.c_str());
+                std::fprintf(stderr, "Relay: %s: DoH send %ls %.0f ms (WinHTTP %lu)\n", host ? "host" : "join",
+                             address.c_str(),
+                             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - at).count(),
+                             send_error);
+                if (!send_error || send_error == ERROR_WINHTTP_SECURE_FAILURE) break;
+            }
         }
     }
     if (send_error) {
-        std::fprintf(stderr, "Relay: send upgrade request failed (WinHTTP %lu)\n", send_error);
+        std::string stage_now;
+        { std::lock_guard<std::mutex> lock(mutex); stage_now = stage; }
+        std::fprintf(stderr, "Relay: send upgrade request failed (WinHTTP %lu); last stage %s\n", send_error,
+                     stage_now.c_str());
         return fail("RELAY UNREACHABLE");
     }
+    set_stage("receive");
+    const auto receiving = std::chrono::steady_clock::now();
     if (!WinHttpReceiveResponse(request.value, nullptr)) {
+        std::fprintf(stderr, "Relay: receive upgrade response failed (WinHTTP %lu); last stage receive %.0f ms\n",
+                     GetLastError(),
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - receiving).count());
         log_http_error("receive upgrade response");
         return fail("RELAY UNREACHABLE");
     }
+    std::fprintf(stderr, "Relay: %s: receive %.0f ms\n", host ? "host" : "join",
+                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - receiving).count());
     DWORD status = 0, size = sizeof(status);
     if (!WinHttpQueryHeaders(request.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                              nullptr, &status, &size, nullptr)) return fail("RELAY UNREACHABLE");
@@ -234,9 +282,11 @@ void CoopRelay::Shared::run(const std::string &endpoint, bool host, uint32_t roo
 }
 #endif
 
-CoopRelay::CoopRelay(const std::string &endpoint, bool host, uint32_t room, uint64_t signature)
+CoopRelay::CoopRelay(const std::string &endpoint, bool host, uint32_t room, uint64_t signature,
+                     const std::wstring &pinned)
     : io_(std::make_shared<Shared>())
 {
+    io_->pinned = pinned;
 #ifdef _WIN32
     std::thread([io = io_, endpoint, host, room, signature] { io->run(endpoint, host, room, signature); }).detach();
 #else
@@ -248,6 +298,16 @@ CoopRelay::~CoopRelay()
     std::lock_guard<std::mutex> lock(io_->mutex);
     io_->stopped = true;
     io_->changed.notify_all();
+}
+std::wstring CoopRelay::last_address()
+{
+    std::lock_guard<std::mutex> lock(io_->mutex);
+    return io_->last_address;
+}
+std::string CoopRelay::last_stage()
+{
+    std::lock_guard<std::mutex> lock(io_->mutex);
+    return io_->stage;
 }
 bool CoopRelay::next(Event &event)
 {

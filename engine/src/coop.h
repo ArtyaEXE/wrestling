@@ -32,6 +32,7 @@ public:
     bool needs_hash() const { return !sent_ && frame_ % 120 == 0; }
     const std::string &invite() const { return invite_; }
     const std::string &message() const { return message_; }
+    std::string last_stage();
 private:
     void packet(uint8_t type, uint32_t number, uint64_t value);
     void receive(uint8_t type, uint32_t number, uint64_t value);
@@ -51,6 +52,7 @@ private:
     std::chrono::steady_clock::time_point activity_;
     uint64_t signature_, local_ = 0;
     uint32_t code_ = 0, frame_ = 0;
+    std::wstring partner_pinned_;  // the host attempt's address, for the join switch
     uint32_t partner_room_ = 0;
     uint64_t partner_key_ = 0;
     bool pairing_ = false, retried_partner_ = false;

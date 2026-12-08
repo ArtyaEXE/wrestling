@@ -15,11 +15,16 @@ public:
         std::string message;
         std::chrono::steady_clock::time_point arrived{};
     };
-    CoopRelay(const std::string &endpoint, bool host, uint32_t room, uint64_t signature);
+    CoopRelay(const std::string &endpoint, bool host, uint32_t room, uint64_t signature,
+              const std::wstring &pinned = {});
     ~CoopRelay();
     bool next(Event &event);
     void send(std::vector<uint8_t> &bytes);
     void drain();
+    // The address the last request used (a DoH answer included) and the last connection stage: for the
+    // hand-over to the join attempt and the deadline report.
+    std::wstring last_address();
+    std::string last_stage();
     CoopRelay(const CoopRelay &) = delete;
     CoopRelay &operator=(const CoopRelay &) = delete;
 private:

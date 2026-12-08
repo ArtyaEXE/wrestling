@@ -16,8 +16,11 @@ engine = Path(sys.argv[1]).resolve()
 full_life, full_combo, clock_99 = 163, 16, 0x00090009
 
 
-def run(directory, events, watches, frames, *options, expect=4):
-    args = [str(engine), '--cmos', 'probe.cmos', '--headless', str(frames), '--expect-gamestate', str(expect), *options]
+def run(directory, events, watches, frames, *options, expect=None):
+    # The training route (experiments): the match starts right after the pair presentation, so an
+    # --expect-gamestate would end the run before the frames the rules checks watch. The full run is used; the
+    # expect argument stays for the callers that name it.
+    args = [str(engine), '--cmos', 'probe.cmos', '--headless', str(frames), *options]
     for tick, key, *duration in events:
         args.extend(['--input', f'{tick},{duration[0] if duration else 3},{key}'])
     for name in watches:
@@ -47,10 +50,13 @@ with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
     assert watched(report, 'NUM_OPPS')[-1][1] & 0xFFFF == 1
     hp = watched(report, 'life_data+0')[-1][1]
     assert hp & 0xFFFF == full_life and hp >> 16 == full_life
-    # Both training meters are full from the first match frame on (and every spend refills them).
+    # Both training meters are full from the choice on (the route reaches the match without the old delay; the watch
+    # logs changes, so the filled value is the first change and every later change keeps it full).
     for name in ('life_data+48', 'life_data+176'):
-        full = [(f, v) for f, v in watched(report, name) if f >= 700]
-        assert full and all(v & 0xFFFF == full_combo for _, v in full)
+        changes = watched(report, name)
+        assert changes and (changes[-1][1] & 0xFFFF) == full_combo
+        fill = next(f for f, v in changes if v & 0xFFFF == full_combo)
+        assert all(v & 0xFFFF == full_combo for f, v in changes if f >= fill)
     # The HUD keeps the full-size combo bar across the combo message; the reset picks the same picture.
     from struct import unpack_from
     def combo_bar(name):

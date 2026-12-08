@@ -641,6 +641,8 @@ add_test(NAME pause_menu COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_D
 set_tests_properties(pause_menu PROPERTIES TIMEOUT 120)
 add_test(NAME training_mode COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/training_mode.py" $<TARGET_FILE:wwf_game>)
 set_tests_properties(training_mode PROPERTIES TIMEOUT 600)
+add_test(NAME training_route COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/training_route.py" $<TARGET_FILE:wwf_game>)
+set_tests_properties(training_route PROPERTIES TIMEOUT 300)
 add_test(NAME front_menu COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tests/front_menu.py" $<TARGET_FILE:wwf_game>)
 set_tests_properties(front_menu PROPERTIES TIMEOUT 300)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../build/sounds/sounds.txt")

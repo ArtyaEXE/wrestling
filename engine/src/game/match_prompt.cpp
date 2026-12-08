@@ -531,6 +531,12 @@ int finish_question(gsp_t *c)
         finish_presentation(c, *presentation_task(c, Process(c).base), 3);
         c->r[A7] = question.after_return;
         if (training) training->clear_prompt();
+        if (training_match()) {
+            // TRAINING, standalone (wwf_game): the experiments route — the single opponent was prepared at the choice
+            // and the way out is the normal pair presentation, then the match. Without this the standalone fell into
+            // the championship's belt prompt (the INTERCONTINENTAL TITLE intro and the ladder).
+            return close_pregame_to_match(c);
+        }
         return finish_belt_prompt(c, exit);
     }
     c->r[A3] = rd_long(c, c->r[A12]);

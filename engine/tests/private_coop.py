@@ -42,6 +42,25 @@ def inspect_trios(directory, role, log):
     assert len(set(fighters)) == 6, fighters
 
 
+def inspect_duo(directory, role, log):
+    ram = (directory / (role + '.ram')).read_bytes()
+    fighters = []
+    for slot in range(4):
+        changes = re.findall(rf'^watch process_ptrs\+{slot*32} frame (\d+) = 0x(\w+)', log, re.M)
+        address = next(int(v, 16) for f, v in reversed(changes) if int(f) <= 1330)
+        assert 0x01000000 <= address < 0x01400000, (slot, hex(address))
+        base = (address - 0x01000000) // 8
+        number, character, kind, side = struct.unpack_from('<4H', ram, base + 0x580 // 8)
+        assert (number, kind, side) == (slot, 0 if slot < 2 else 1, 0 if slot < 2 else 1), (slot, number, kind, side)
+        closest, = struct.unpack_from('<H', ram, base + 0x3a0 // 8)
+        assert closest in ((2, 3) if slot < 2 else (0, 1)), (slot, closest)
+        fighters.append(character)
+    for slot in (4, 5):
+        changes = re.findall(rf'^watch process_ptrs\+{slot*32} frame (\d+) = 0x(\w+)', log, re.M)
+        assert not [v for f, v in changes if int(f) <= 1330 and int(v, 16) != 0], changes
+    assert len(set(fighters)) == 4, fighters
+
+
 def pair(directory, disconnect):
     clear_queue = options.trios and not options.rematch
     frames = 5500 if options.rematch else 4800 if clear_queue else 1700
@@ -83,6 +102,9 @@ def pair(directory, disconnect):
         for event in events:
             result.extend(['--input', event])
         if not disconnect:
+            result += ['--dump-ram', '1330', role + '.ram']
+            for slot in range(6):
+                result += ['--watch', f'process_ptrs+{slot*32}']
             result += ['--expect-gamestate', '6' if clear_queue else '4', '--watch', 'PSTATUS', '--watch', 'royal_rumble',
                        '--watch', 'index1', '--watch', 'index2', '--watch', 'GAMSTATE', '--watch', difficulty,
                        '--shot', '372', role + '-difficulty.bmp', '--shot', str(frames - 100), role + '.bmp']
@@ -121,6 +143,8 @@ def pair(directory, disconnect):
                 measured = re.search(r'input delay (\d+) frames', host_log)
                 assert measured and max(3, options.min_delay_frames) <= int(measured[1]) <= 12, host_log[-500:]
             for role, log in [('host', host_log), ('guest', guest.stdout)]:
+                if not options.trios and not options.rematch:
+                    inspect_duo(directory, role, log)
                 if options.trios:
                     inspect_trios(directory, role, log)
                     if options.rematch:

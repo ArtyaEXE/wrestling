@@ -2,6 +2,7 @@
 #include "game/fighter_motion.h"
 #include "game/sound_effects.h"
 #include "game/lifebar.h"
+#include "game/training.h"
 #include "game/display.h"
 #include "game/combat_rules.h"
 #include "game/damage_rules.h"
@@ -220,7 +221,7 @@ std::optional<bool> apply_health(gsp_t *c, uint32_t player, uint32_t attacker, i
             store_field(c, statistic, 0, rd_word(c, statistic) - change.delta);
         }
         if (change.spared) native::hit(mercy);
-        life = change.life;
+        life = training_match() ? L::LIFE_MAX : change.life;
         store_field(c, meter + L::PLT_LIFE, 0, life);
         r[A14] = rd_word(c, health.clock);
         store_field(c, victim + P::LAST_DAMAGE, 0, r[A14]);

@@ -3,6 +3,7 @@
 // the shown page against the display start register.
 #include "core.h"
 #include "game/training.h"
+#include "game/select_navigation.h"
 #include "cmos_settings.h"
 #include "xlat/eq.h"
 #include "game/announcer_queue.h"
@@ -102,6 +103,7 @@ struct Core::Impl {
     std::vector<audio::SoundEvent> sound_events;
     uint64_t sound_hash = 0xCBF29CE484222325ull;
     ArcadeInput input;
+    game::TrainingState training;
     std::vector<uint8_t> zeros = std::vector<uint8_t>(512 * 256, 0);  // the pixels of ROM addresses no image holds
     void (*intro_trace)(gsp_t *, void *) = nullptr;
     uint32_t dirq_addr = 0;
@@ -672,6 +674,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     m.sound_event = record_sound;
     m.vram_read = vram_read;
     impl.natives = cfg.natives;
+    game::training = cfg.training_mode && cfg.natives ? &impl.training : nullptr;
     m.direct_video = cfg.natives;
     native::set_input_words(cfg.natives ? engine_input : nullptr, &impl);
     if (cfg.natives) {
@@ -729,6 +732,7 @@ bool Core::step(const ArcadeInput &in)
     m.player[3] = 0;
     m.coin_bits = b.coins;
     impl.input = in;
+    if (in_training()) impl.input.player[impl.training.player_mask == 1 ? 1 : 0] &= ~BTN_START;
     if (m.frames == 0 && m.skip_selftest && m.free_play && m.cpu.pc == m.symbol("init_prog")) {
         if (!game::start_free_play(*this, impl.m, impl.natives, impl.dip_on, error_)) {
             impl.ready = false;  // keep the on-disk settings if startup failed partway
@@ -1079,6 +1083,7 @@ bool Core::save_state(const std::string &path)
     const uint32_t n = static_cast<uint32_t>(bytes.size());
     put(&n, 4);
     if (n) put(bytes.data(), bytes.size() * sizeof(int));
+    if (game::training) put(&impl_->training, sizeof impl_->training);
     return impl_->m.save_state(path, extra);
 }
 bool Core::load_state(const std::string &path)
@@ -1104,6 +1109,9 @@ bool Core::load_state(const std::string &path)
         if (!get(&value, sizeof value)) return false;
         impl_->sound_events.push_back({audio::SoundEvent::port_byte, value});
     }
+    impl_->training = {};
+    // Older snapshots predate the third choice.
+    if (game::training && at != extra.size() && !get(&impl_->training, sizeof impl_->training)) return false;
     auto &m = impl_->m;
     auto &frame = m.process_frame;
     if (frame.phase != game::ProcessFrame::disabled) {

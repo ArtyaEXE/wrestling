@@ -51,9 +51,8 @@ public:
 
 private:
     // The main menu's items: a grid like the settings' (two columns, QUIT alone below).
-    // TRAINING and private co-op arrive with their packages: the items are back then (kMainTraining,
-    // kMainCoop before settings/quit).
-    enum MainItem { kMainPlay, kMainSettings, kMainQuit, kMainItems };
+    // Private co-op arrives with its package (kMainCoop before settings/quit).
+    enum MainItem { kMainPlay, kMainTraining, kMainSettings, kMainQuit, kMainItems };
     enum class Page { main, settings, gameplay, audio, controls, display, starting, game, pause, coop_difficulty };
     // Packed in this order by tools/menu_art.py.
     enum LabelIndex { Play, Settings, Difficulty, MatchSpeed, Back, One, Gameplay = One + 10,

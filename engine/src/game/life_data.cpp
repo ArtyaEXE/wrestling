@@ -2,6 +2,7 @@
 #include "game/integer_math.h"
 #include "game/ladder_match.h"
 #include "game/life_data_state.h"
+#include "game/training.h"
 #include "game/mproc.h"
 #include "xlat/eq.h"
 
@@ -279,7 +280,7 @@ bool award_combo(gsp_t *c, const AnimationCombo &effect)
     const auto player = player_number(c, owner);
     const auto display = meter_display(c, owner);
     const auto meter = player_row(player) + L::PLT_COMBO_SIZE;
-    const auto amount = signed_word(c, meter) + 1;
+    const auto amount = training_match() ? uint32_t(kFullCombo) : signed_word(c, meter) + 1;
     wr_word(c, meter, amount);
     if (amount >= meter_threshold(c))
         return start_meter_flash(c, effect.fighter, display, effect.track, player, effect.caller_slots + 5);

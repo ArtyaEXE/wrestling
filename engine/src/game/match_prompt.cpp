@@ -1,5 +1,8 @@
 // PROGRESS.ASM: the pre-match title and play-mode prompts.
 #include "game/match_flow.h"
+#include "game/training.h"
+#include "game/select_navigation.h"
+#include <algorithm>
 #include "game/high_scores.h"
 #include "game/text_render.h"
 #include "game/cmos.h"
@@ -21,6 +24,12 @@ struct {
     uint32_t cursors, suicide, palette_cycle;
     uint32_t world_y, question_type;
 } prompt;
+// The third solo choice: a TRAINING plate, one object per letter, and two glow/shadow halves.
+struct {
+    std::array<uint32_t, 8> glyphs;
+    uint32_t silver, gold, status, current, opponents, ask, init_ladder, next_opponent, close;
+} practice;
+bool three_choices() { return training && training->plate; }
 uint32_t text_dim, text_next, after_flash_return, after_pick, after_choice;
 uint32_t belt_return, mode_return;
 native::Probe highlighted("hilight: choice"), blink("flash_it: a flash");
@@ -112,16 +121,17 @@ void finish_nested_prompt(gsp_t *c, const MatchPrompt &prompt_state, PromptStage
 bool highlight_prompt(gsp_t *c)
 {
     native::hit(highlighted);
-    const auto choice = c->r[A9], saved_a0 = c->r[A0];
+    const auto choice = three_choices() ? c->r[A9] : uint32_t(c->r[A9] != 0), saved_a0 = c->r[A0];
     for (unsigned slot = 0; slot < 8; ++slot) {
         const auto object = rd_long(c, prompt.objects + 32 * slot);
         const auto control = rd_word(c, object + eq::display::OCTRL);
-        const bool middle = slot >= 2 && slot < 6;
-        c->r[A14] = middle == (choice != 0) ? control | 2u : control & ~2u;
+        const bool glow = slot % 4 < 2;
+        const bool show = glow == (choice == slot / 4);
+        c->r[A14] = show ? control | 2u : control & ~2u;
         wr_word(c, object + eq::display::OCTRL, c->r[A14]);
     }
     for (unsigned index = 0; index < 4; ++index) {
-        const bool selected = (choice == 0) == (index < 2);
+        const bool selected = choice == index / 2;
         const auto palette = (index & 1) ? (selected ? prompt.yellow_text : prompt.white_text)
                                          : (selected ? prompt.top_plate : prompt.white_plate);
         const auto color = load_palette_color(c, palette, 5);
@@ -129,6 +139,18 @@ bool highlight_prompt(gsp_t *c)
         wr_word(c, object + eq::display::OPAL, color);
         GSP_NZ(c, object);
         c->v = 0;
+    }
+    if (three_choices()) {
+        const bool selected = choice == 2;
+        const auto plate = load_palette_color(c, selected ? prompt.top_plate : prompt.white_plate, 5);
+        wr_word(c, training->plate + eq::display::OPAL, plate);
+        const auto letters = load_palette_color(c, selected ? practice.gold : practice.silver, 5);
+        for (auto letter : training->letters) wr_word(c, letter + eq::display::OPAL, letters);
+        for (unsigned i = 0; i < training->surround.size(); ++i) {
+            const auto control = training->surround[i] + eq::display::OCTRL;
+            const auto flags = rd_word(c, control);
+            wr_word(c, control, (i < 2) == selected ? flags | 2u : flags & ~2u);
+        }
     }
     c->r[A0] = saved_a0;
     return true;
@@ -152,7 +174,7 @@ int begin_flash(gsp_t *c)
 {
     auto &r = c->r;
     r[A10] = gsp_add(c, prompt.objects, (r[A9] ? 10u : 8u) * 32, 0);
-    r[A8] = load_field(c, r[A10], 1);
+    r[A8] = three_choices() && r[A9] == 2 ? training->plate : load_field(c, r[A10], 1);
     r[A9] = 0x1f1f;
     store_field(c, r[A8] + eq::display::OCONST, 0, r[A9]);
     r[A11] = 3;
@@ -277,10 +299,48 @@ struct {
 native::Probe scrollTick("get ready: the question box comes down: a tick"), independent("get ready: the question box: ind_select"),
               boxTick("get ready: question box: a tick");
 
+bool create_training_choice(gsp_t *c, uint32_t flags)
+{
+    constexpr uint32_t center = 200, middle = 470;
+    auto place = [&](uint32_t &object, uint32_t image, uint32_t x, uint32_t y, uint32_t z, uint32_t palette) {
+        const std::initializer_list<std::pair<int, uint32_t>> args = {
+            {A0, x << 16}, {A1, y << 16}, {A2, image}, {A3, z}, {A4, flags},
+            {A5, 0}, {A6, 0}, {A7, 0}};
+        if (palette) {
+            if (!call_cpp<begin_palette_object>(c, args, 5)) return false;
+            wr_word(c, c->r[A8] + eq::display::OPAL, load_palette_color(c, palette));
+        } else if (!call_cpp<begin_object>(c, args)) {
+            return false;
+        }
+        object = c->r[A8];
+        return true;
+    };
+    for (unsigned i = 0; i < 4; ++i) {
+        if (!place(training->surround[i], rd_long(c, question.plates + 32 * i), center, middle, 0x1800 + i, 0)) return false;
+        if (i < 2) {
+            const auto control = c->r[A8] + eq::display::OCTRL;
+            wr_word(c, control, rd_word(c, control) & ~2u);
+        }
+    }
+    if (!place(training->plate, rd_long(c, question.title_labels), center, middle, 0x1890, prompt.white_plate))
+        return false;
+    unsigned width = 0;
+    for (auto glyph : practice.glyphs) width += rd_word(c, glyph + eq::sys::ISIZEX) + 1;
+    unsigned x = center - width / 2;
+    for (unsigned i = 0; i < practice.glyphs.size(); ++i) {
+        const auto glyph = practice.glyphs[i];
+        if (!place(training->letters[i], glyph, x, middle - 10, 0x18b0, practice.silver)) return false;
+        x += rd_word(c, glyph + eq::sys::ISIZEX) + 1;
+    }
+    return true;
+}
+
 int draw_question(gsp_t *c)
 {
     c->r[A9] = 0;
     const bool two_players = rd_word(c, prompt.question_type) != 0;
+    if (training) *training = {};
+    const bool solo = training && !two_players;
     wr_word(c, two_players ? question.rumble : question.belt, 0);
     const auto flags = eq::sys::DMAWNZ | eq::display::M_3D;
     if (!call_cpp<begin_palette_object>(c, {{A0, 10u << 16}, {A1, 286u << 16}, {A2, question.bar},
@@ -290,7 +350,7 @@ int draw_question(gsp_t *c)
     if (!create(c, eq::game::FLASH_PID, question.shadow_process) ||
         !call_cpp<colour_cycle_blue>(c) || !call_cpp<setup_message>(c, {{A2, after_flash_return}})) return 1;
     wr_word(c, question.id, eq::game::TYPTEXT | eq::game::SUBOVRHED);
-    if (!call_cpp<print_centered_text>(c, {{A0, rd_word(c, prompt.question_type)}, {A4, two_players ? question.mode : question.title}})) return 1;
+    if (!call_cpp<print_centered_text>(c, {{A0, rd_word(c, prompt.question_type)}, {A4, (two_players || solo) ? question.mode : question.title}})) return 1;
     for (unsigned slot = 0; slot < 12; ++slot) {
         const bool label = slot >= 8;
         const unsigned index = label ? slot - 8 : slot;
@@ -299,12 +359,13 @@ int draw_question(gsp_t *c)
         if (label) c->r[B0] = prompt.white_text;
         // The original saves its Z coordinate across both object constructors.
         const std::initializer_list<std::pair<int, uint32_t>> arguments =
-                  {{A0, (lower ? 201u : 200u) << 16}, {A1, (lower ? 440u : 349u) << 16},
+                  {{A0, (lower ? 201u : 200u) << 16}, {A1, (solo ? (lower ? 398u : 326u) : (lower ? 440u : 349u)) << 16},
                    {A2, rd_long(c, table + 32 * index)}, {A3, 0x1800 + 16 * slot},
                    {A4, flags}, {A5, 0}, {A6, 0}, {A7, 0}};
         if (!(label ? call_cpp<begin_palette_object>(c, arguments, 2) : call_cpp<begin_object>(c, arguments, 2))) return 1;
         wr_long(c, prompt.objects + 32 * slot, c->r[A8]);
     }
+    if (solo && !create_training_choice(c, flags)) return 1;
     for (unsigned slot = 2; slot < 6; ++slot) {
         const auto control = rd_long(c, prompt.objects + 32 * slot) + eq::display::OCTRL;
         wr_word(c, control, rd_word(c, control) & ~2u);
@@ -394,10 +455,16 @@ int ask_question(gsp_t *c)
 int record_choice(gsp_t *c)
 {
     const bool two_players = rd_word(c, prompt.question_type) != 0;
-    wr_word(c, two_players ? question.rumble : question.belt, c->r[A9]);
+    const bool picked_training = three_choices() && c->r[A9] == 2;
+    if (picked_training) {
+        training->player_mask = rd_word(c, practice.status);
+        training_requested = false;
+    }
+    wait_for_mode_confirmation = false;
+    wr_word(c, two_players ? question.rumble : question.belt, picked_training ? 0 : c->r[A9]);
     const auto audit = two_players ? (c->r[A9] ? eq::audit::AUD_ROYALRUM : eq::audit::AUD_HEADTOHEAD)
                                   : (c->r[A9] ? eq::audit::AUD_WWF : eq::audit::AUD_INTERCON);
-    increment_game_counter(c, audit, question.bad_audit);
+    if (!picked_training) increment_game_counter(c, audit, question.bad_audit);
     if (!call_cpp<play_sound_effect>(c, {{A0, 0xcb}})) return 1;
     return start_flash(c, false);
 }
@@ -406,10 +473,23 @@ int read_buttons(gsp_t *c)
 {
     if (!translated_modules() && !pending_prompt(c, PromptStage::question)) return invalid_presentation(c);
     native::hit(boxTick);
+    if (three_choices() && training_requested) {
+        // TRAINING from the main menu: the third choice is preselected, the player confirms it.
+        wait_for_mode_confirmation = true;
+        c->r[A9] = 2;
+    }
     if (poll_held_controls(c, HeldControls::active_buttons) != 0) return record_choice(c);
     const auto sticks = poll_held_controls(c, HeldControls::active_sticks);
-    if (sticks == 0) {
-        if (!--c->r[A11]) return record_choice(c);
+    if (three_choices()) {
+        const unsigned dir = c->r[A0] & 3u;
+        if (dir && dir != training->direction) {
+            const int next = static_cast<int>(c->r[A9]) + (dir == 1 ? -1 : 1);
+            c->r[A9] = std::clamp(next, 0, 2);
+        }
+        training->direction = dir;
+        if (!dir && !wait_for_mode_confirmation && !--c->r[A11]) return record_choice(c);
+    } else if (sticks == 0) {
+        if (!wait_for_mode_confirmation && !--c->r[A11]) return record_choice(c);
     } else if (c->r[A0] & 1u) {
         c->r[A9] &= ~1u;
     } else if (c->r[A0] & 2u) {
@@ -448,6 +528,18 @@ int finish_question(gsp_t *c)
     set_program_counter(c, rd_long(c, c->r[A12] + 64));
     c->r[A12] += 96;
     c->r[A7] = question.after_return;
+    if (training_match()) {
+        // The arcade shuffles the ladder and puts the human last. Its first
+        // Intercontinental slot contains precisely one opponent. Keep the matchup intro.
+        if (!call(c, practice.init_ladder) ||
+            !call(c, practice.next_opponent, {{A10, rd_long(c, practice.current)}})) return 1;
+        wr_word(c, practice.opponents, c->r[A1] >> 24);
+        wr_word(c, practice.ask, 0);
+        c->pc = practice.close;  // RETP from the transition to pregame_show's parent.
+        if (training) training->clear_prompt();
+        return 1;
+    }
+    if (training) training->clear_prompt();
     return resume_game_flow(c);
 }
 
@@ -469,6 +561,9 @@ int next_prompt_palette(gsp_t *c)
     for (const auto offset : {0u, 32u}) {
         c->r[A14] = rd_long(c, c->r[A11] + offset);
         wr_word(c, c->r[A14] + eq::display::OPAL, color);
+    }
+    if (three_choices() && c->r[A11] == prompt.objects) {
+        for (unsigned i : {0u, 1u}) wr_word(c, training->surround[i] + eq::display::OPAL, color);
     }
     GSP_NZ(c, c->r[A14]);
     c->v = 0;
@@ -553,6 +648,12 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
                 s("BAD_AUD"), s("p1curs"), s("PROGRESS::__blk423.top1.wake"),
                 s("PROGRESS::__blk423.move_on_loop.wake"), s("PROGRESS::__blk423.move_done.wake"),
                 s("PROGRESS::__blk423.no_change.wake"), s("PROGRESS::__blk423.rr_aud_bypass.wake")};
+    if (training) {
+        practice = {{s("WGSF18_T"), s("WGSF18_R"), s("WGSF18_A"), s("WGSF18_I"),
+                     s("WGSF18_N"), s("WGSF18_I"), s("WGSF18_N"), s("WGSF18_G")},
+                    s("WGFS_W_P"), s("WGSF_Y_P"), s("PSTATUS"), s("CURRENT_LADDER"),
+                    s("NUM_OPPS"), s("belt_ask"), s("INIT_LADDER_TABLE"), s("NEXT_IN_LADDER"), s("CLOSE_PROGRESS_SCREEN")};
+    }
     after_choice = s("__blk423#norm") - 16;
     after_pick = s("__blk423#rr_aud_bypass") + 112;
     belt_return = s("SELECT::__blk361#oneplyrgm.after_ask_belt_question");

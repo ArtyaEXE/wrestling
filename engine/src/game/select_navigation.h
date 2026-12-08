@@ -2,6 +2,8 @@
 #include "game/game.h"
 
 namespace wwf::game {
+// The play-mode question waits for a fresh confirmation (training, unlimited select).
+inline bool wait_for_mode_confirmation = false;
 constexpr uint32_t kSelectDestination = 0x160;
 enum class CursorAction { wait, move, confirm };
 struct RandomCursorTiming { uint32_t moves, delay; };

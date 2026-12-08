@@ -5,6 +5,7 @@
 // neither the CPU (cpu.cpp, machine.cpp) nor the reference's front-end.
 #include "core.h"
 #include "game/training.h"
+#include "game/select_navigation.h"
 
 #include "game/boot.h"
 #include "game/execution.h"
@@ -93,6 +94,7 @@ struct Core::Impl {
     std::vector<audio::SoundEvent> sound_events;
     uint64_t sound_hash = 0xCBF29CE484222325ull;
     ArcadeInput input;
+    game::TrainingState training;
     // for the symbol of a code address (reports, faults)
     std::vector<std::pair<uint32_t, std::string>> by_addr;
     // where the game waits for the display interrupt: process_dispatch #lp2, dirq_wait's loop
@@ -296,7 +298,10 @@ uint64_t mix(uint64_t h, const void *data, size_t n)
 }  // namespace
 
 Core::Core() : impl_(new Impl) {}
-Core::~Core() = default;
+Core::~Core()
+{
+    if (game::training == &impl_->training) game::training = nullptr;
+}
 
 bool Core::init(const CoreConfig &cfg, std::string &error)
 {
@@ -316,6 +321,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     m.skip_selftest = cfg.skip_selftest;
     m.free_play = cfg.free_play;
     impl.natives = cfg.natives;
+    game::training = cfg.training_mode && cfg.natives ? &impl.training : nullptr;
     impl.dip_on = cfg.dip_on;
     m.dip = 0xffff;
     for (int b = 0; b < 16; b++)
@@ -449,6 +455,7 @@ bool Core::step(const ArcadeInput &in)
     m.player[3] = 0;
     m.coin_bits = b.coins;
     impl.input = in;
+    if (in_training()) impl.input.player[impl.training.player_mask == 1 ? 1 : 0] &= ~BTN_START;
     if (m.frames == 0 && m.skip_selftest && m.free_play &&
         game::program_counter(&m.cpu) == game::symbol(m, "init_prog")) {
         if (!game::start_free_play(*this, m, impl.natives, impl.dip_on, error_)) {
@@ -648,6 +655,7 @@ bool Core::save_state(const std::string &path)
     const uint32_t n = static_cast<uint32_t>(bytes.size());
     put(&n, 4);
     if (n) put(bytes.data(), bytes.size() * sizeof(int));
+    if (game::training) put(&impl_->training, sizeof impl_->training);
     return game::save_state(impl_->m, path, extra);
 }
 bool Core::load_state(const std::string &path)
@@ -673,6 +681,9 @@ bool Core::load_state(const std::string &path)
         if (!get(&value, sizeof value)) return false;
         impl_->sound_events.push_back({audio::SoundEvent::port_byte, value});
     }
+    impl_->training = {};
+    // Older snapshots predate the third choice.
+    if (game::training && at != extra.size() && !get(&impl_->training, sizeof impl_->training)) return false;
     auto &m = impl_->m;
     auto &frame = m.process_frame;
     if (frame.phase != game::ProcessFrame::disabled) {

@@ -168,7 +168,7 @@ def pair(directory, disconnect):
                     inspect_trios(directory, role, log)
                     if options.rematch:
                         opps = re.findall(r'^watch NUM_OPPS frame \d+ = 0x(\w+)', log, re.M)
-                        assert int(opps[-1],16) & 65535 == 2, opps
+                        assert int(opps[-1],16) & 65535 == (3 if options.trios_keep else 2), opps
                     if options.rematch == 'loss':
                         for key in ('wrestler_count', 'FINAL_PTR'):
                             changes = re.findall(rf'^watch {key} frame (\d+) = 0x(\w+)', log, re.M)

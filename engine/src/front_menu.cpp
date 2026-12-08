@@ -543,7 +543,11 @@ void FrontMenu::loaded_game()
 
 bool FrontMenu::step(ArcadeInput in)
 {
-    if (display_pending_ && (!display_ || !display_->display_pending())) display_pending_ = false;  // the loop reverted it
+    if (display_pending_ && (!display_ || !display_->display_pending())) {
+        // The window loop reverted the trial: the page must show the confirmed mode again, not the trial.
+        display_pending_ = false;
+        if (display_) display_candidate_ = display_->display();
+    }
     if (background_.empty()) return core_.step(in);
     if (!error_.empty()) return false;
     in.test = false;

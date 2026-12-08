@@ -366,7 +366,7 @@ bool Renderer::apply_output(const DisplayConfig &config, std::string &error)
              SDL_SetWindowFullscreen(win_, SDL_WINDOW_FULLSCREEN) == 0;
         if (ok) {
             SDL_DisplayMode actual{};
-            ok = SDL_GetWindowDisplayMode(win_, &actual) == 0 && actual.w == chosen.w && actual.h == chosen.h &&
+            ok = SDL_GetCurrentDisplayMode(config.monitor, &actual) == 0 && actual.w == chosen.w && actual.h == chosen.h &&
                  (config.fullscreen_refresh == 0 || actual.refresh_rate == config.fullscreen_refresh);
             if (ok) {
                 display_.fullscreen_width = chosen.w;

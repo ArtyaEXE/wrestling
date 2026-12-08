@@ -3,6 +3,7 @@
 #include "game/cmos.h"
 #include "game/crowd_tracks.h"
 #include "game/lifebar.h"
+#include "game/training.h"
 #include "game/mproc.h"
 #include "game/objects.h"
 #include "game/sound_effects.h"
@@ -81,7 +82,7 @@ bool zero_combo(gsp_t *c)
     r[A9] = gsp_add(c, r[A1] * L::MD_SIZE, a.meters, 0);
     r[A8] = rd_long(c, r[A9] + L::MD_COMBO);
     r[A5] = gsp_add(c, gsp_sll(c, r[A11], 6), a.life, 0);
-    r[A2] = 0;
+    r[A2] = training_match() ? uint32_t(kFullCombo) : 0;
     c->z = 1;
     return draw_combo(c);
 }
@@ -103,7 +104,7 @@ bool halve_combo(gsp_t *c)
     r[A9] = gsp_add(c, r[A1] * L::MD_SIZE, a.meters, 0);
     r[A8] = rd_long(c, r[A9] + L::MD_COMBO);
     r[A5] = gsp_add(c, gsp_sll(c, r[A11], 6), a.life, 0);
-    r[A2] = 10;
+    r[A2] = training_match() ? uint32_t(kFullCombo) : 10;
     return draw_combo(c);
 }
 
@@ -150,7 +151,7 @@ bool init_wrestler_life(gsp_t *c)
     r[A1] = gsp_add(c, gsp_sll(c, my(c, P::PLYRNUM), 6), a.life, 0);
     r[A2] = L::LIFE_MAX;
     r[A3] = TURBO_MAX;
-    r[A4] = 0;
+    r[A4] = training_match() ? uint32_t(kFullCombo) : 0;  // the training meter is full when the fighter appears
     wr_word(c, r[A1] + L::PLT_LIFE, r[A2]);
     wr_word(c, r[A1] + PLT_TURBO, r[A3]);
     wr_word(c, r[A1] + L::PLT_CLIFE, r[A2]);
@@ -180,6 +181,8 @@ bool init_round_life(gsp_t *c)
     for (r[A0] = G::NUM_WRES; r[A0]; --r[A0]) {
         wr_word(c, r[A1] + L::PLT_LIFE, r[A2]);
         wr_word(c, r[A1] + L::PLT_CLIFE, r[A2]);
+        // A training match starts with both combo meters full; every other match starts empty.
+        wr_word(c, r[A1] + L::PLT_COMBO_SIZE, training_match() ? uint32_t(kFullCombo) : 0);
         r[A1] = gsp_add(c, r[A1], L::PLT_SIZE, 0);
     }
     const auto red = load_palette_color(c, a.red_bar);
@@ -339,7 +342,8 @@ void reset_combo_display(gsp_t *c, uint32_t side, uint32_t number, uint32_t owne
 {
     const auto sprite = rd_long(c, a.meters + side * L::MD_SIZE + L::MD_COMBO);
     const auto image = rd_long(c, a.size_bars);
-    wr_word(c, a.life + number * L::PLT_SIZE + L::PLT_COMBO_SIZE, 0);
+    wr_word(c, a.life + number * L::PLT_SIZE + L::PLT_COMBO_SIZE,
+            training_match() ? uint32_t(kFullCombo) : 0);
     wr_long(c, sprite + D::ODOFF, rd_long(c, image + S::IANIOFF));
     wr_long(c, sprite + D::OSAG, rd_long(c, image + S::ISAG));
     wr_long(c, sprite + D::OSIZE, rd_long(c, image + S::ISIZEX));

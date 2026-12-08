@@ -47,17 +47,20 @@ with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
     assert watched(report, 'NUM_OPPS')[-1][1] & 0xFFFF == 1
     hp = watched(report, 'life_data+0')[-1][1]
     assert hp & 0xFFFF == full_life and hp >> 16 == full_life
-    # The combo meter starts empty and only the counted move fills the human's to the maximum.
-    human = watched(report, 'life_data+48')
-    assert human and human[0][1] & 0xFFFF == 0  # empty when the fighter appears
-    assert any(v & 0xFFFF == full_combo for _, v in human)  # a counted move fills it
-    assert all(v & 0xFFFF == 0 for _, v in watched(report, 'life_data+176'))  # the idle opponent never fills his
+    # Both training meters are full from the first match frame on (and every spend refills them).
+    for name in ('life_data+48', 'life_data+176'):
+        full = [(f, v) for f, v in watched(report, name) if f >= 700]
+        assert full and all(v & 0xFFFF == full_combo for _, v in full)
     # The bot does not tick: the training branch returns before the drone's control code.
     assert re.search(r'^ *branch drone .*: a tick +0\b', report, re.M)
 
-    # Through Play the third choice never confirms itself: a wait without a press stays in the prompt.
+    # Every item waits: neither the third nor the first choice confirms itself without a press.
     waiting = [(5, 'start1'), (245, 'punch1'), (305, 'down1'), (315, 'down1')]
     run(directory, waiting, [], 2000, *menu, expect=3)
+    run(directory, [(5, 'start1'), (245, 'punch1')], [], 2000, *menu, expect=3)
+    first = run(directory, [(5, 'start1'), (245, 'punch1'), (1500, 'punch1')], ['match_time'], 2600, *menu)
+    times = [v for _, v in watched(first, 'match_time') if 0xFFFF < v < clock_99]
+    assert times and times[-1] < times[0]
 
     # The menu's Training item waits as long as it takes for the confirmation.
     delayed = run(directory, [(1, 'right1'), (5, 'start1'), (245, 'punch1'), (900, 'punch1'), (1200, 'start2')],

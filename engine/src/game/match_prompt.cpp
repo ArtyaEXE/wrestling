@@ -1,6 +1,7 @@
 // PROGRESS.ASM: the pre-match title and play-mode prompts.
 #include "game/match_flow.h"
 #include "game/training.h"
+#include "game/lifebar.h"
 #include "game/select_navigation.h"
 #include <algorithm>
 #include "game/high_scores.h"
@@ -18,6 +19,7 @@
 #include "game/execution.h"
 
 namespace wwf::game {
+namespace L = eq::lifebar_asm;
 namespace {
 struct {
     uint32_t objects, sleep, top_plate, white_plate, yellow_text, white_text;
@@ -27,7 +29,7 @@ struct {
 // The third solo choice: a TRAINING plate, one object per letter, and two glow/shadow halves.
 struct {
     std::array<uint32_t, 8> glyphs;
-    uint32_t silver, gold, status, current, opponents, ask, init_ladder, next_opponent, close;
+    uint32_t silver, gold, status, current, opponents, ask, init_ladder, next_opponent, close, life;
 } practice;
 bool three_choices() { return training && training->plate; }
 uint32_t text_dim, text_next, after_flash_return, after_pick, after_choice;
@@ -464,6 +466,10 @@ int record_choice(gsp_t *c)
             !call(c, practice.next_opponent, {{A10, rd_long(c, practice.current)}})) return 0;
         wr_word(c, practice.opponents, c->r[A1] >> 24);
         wr_word(c, practice.ask, 0);
+        // Both training meters are full from the choice: the fighters appeared before it, with empty ones.
+        const unsigned human = rd_word(c, practice.status) == 2 ? 1u : 0u;
+        for (unsigned number : {human, 2u})
+            wr_word(c, practice.life + number * L::PLT_SIZE + L::PLT_COMBO_SIZE, kFullCombo);
     }
     wait_for_mode_confirmation = false;
     wr_word(c, two_players ? question.rumble : question.belt, picked_training ? 0 : c->r[A9]);
@@ -492,8 +498,7 @@ int read_buttons(gsp_t *c)
             c->r[A9] = std::clamp(next, 0, 2);
         }
         training->direction = dir;
-        // Picking TRAINING waits for the player's confirmation: the countdown only picks the other two.
-        if (!dir && c->r[A9] != 2 && !wait_for_mode_confirmation && !--c->r[A11]) return record_choice(c);
+        // The training build's three choices all wait for the player: no arcade countdown picks one.
     } else if (sticks == 0) {
         if (!wait_for_mode_confirmation && !--c->r[A11]) return record_choice(c);
     } else if (c->r[A0] & 1u) {
@@ -648,7 +653,8 @@ bool register_match_prompt(const SymbolLookup &sym, std::string &error)
         practice = {{s("WGSF18_T"), s("WGSF18_R"), s("WGSF18_A"), s("WGSF18_I"),
                      s("WGSF18_N"), s("WGSF18_I"), s("WGSF18_N"), s("WGSF18_G")},
                     s("WGFS_W_P"), s("WGSF_Y_P"), s("PSTATUS"), s("CURRENT_LADDER"),
-                    s("NUM_OPPS"), s("belt_ask"), s("INIT_LADDER_TABLE"), s("NEXT_IN_LADDER"), s("CLOSE_PROGRESS_SCREEN")};
+                    s("NUM_OPPS"), s("belt_ask"), s("INIT_LADDER_TABLE"), s("NEXT_IN_LADDER"), s("CLOSE_PROGRESS_SCREEN"),
+                    s("life_data")};
     }
     after_choice = s("__blk423#norm") - 16;
     after_pick = s("__blk423#rr_aud_bypass") + 112;

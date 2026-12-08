@@ -6,6 +6,7 @@
 #include "core.h"
 #include "game/training.h"
 #include "game/select_navigation.h"
+#include "xlat/eq.h"
 
 #include "game/boot.h"
 #include "game/execution.h"
@@ -94,6 +95,7 @@ struct Core::Impl {
     std::vector<audio::SoundEvent> sound_events;
     uint64_t sound_hash = 0xCBF29CE484222325ull;
     ArcadeInput input;
+    uint32_t life_data_addr = 0;
     game::TrainingState training;
     // for the symbol of a code address (reports, faults)
     std::vector<std::pair<uint32_t, std::string>> by_addr;
@@ -313,6 +315,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     if (!cfg.art_dir.empty() &&
         !impl.images.load_art(cfg.art_dir, [&](const char *n) { return game::symbol(m, n); }, m.rom.data(),
                              m.rom.size(), error)) return false;
+    impl.life_data_addr = game::symbol(m, "life_data");
     impl.ready = true;
     impl.cmos_path = cfg.cmos_path;
     if (!cfg.cmos_path.empty())
@@ -477,6 +480,13 @@ bool Core::step(const ArcadeInput &in)
                       static_cast<unsigned>(m.cpu.fault_pc), sym ? sym : "?", static_cast<unsigned>(off));
         error_ = buf;
         return false;
+    }
+    if (in_training() && impl.life_data_addr) {
+        // The training meters stay full for both fighters: from the first frame and after every spend.
+        const unsigned human = (impl.training.player_mask & 2u) ? 1u : 0u;
+        for (unsigned number : {human, 2u})
+            game::wr_word(&m.cpu, impl.life_data_addr + number * eq::lifebar_asm::PLT_SIZE +
+                                      eq::lifebar_asm::PLT_COMBO_SIZE, game::kFullCombo);
     }
     return true;
 }

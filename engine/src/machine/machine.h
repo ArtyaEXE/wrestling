@@ -2,6 +2,7 @@
 // and the board's registers as the game sees them. Written for the engine (T4 of docs/TRANSLATOR.md). The parts of the
 // board the engine owns (the picture, the DMA blitter, the input, the sound) are reached through hooks.
 #pragma once
+#include <functional>
 
 #include <algorithm>
 #include <array>
@@ -66,6 +67,16 @@ struct WideCommand {
     uint16_t flags = 0;
     bool background = false;
     bool panel = false;
+    uint16_t object_id = 0;
+};
+
+struct WidePage {
+    struct Bar { int x = 0, y = 0, width = 0, height = 0; };
+    int game_state = -1;
+    bool use_native_picture = false;
+    std::array<Bar, 8> bars{};
+    unsigned bar_count = 0;
+    int top = 0, bottom = 254;
 };
 
 struct Machine {
@@ -142,9 +153,10 @@ struct Machine {
     // The wide picture's descriptions (presentation only, not the game's state): the arena's draws as the game hands
     // them to the blitter, before the classic frame's clip. wide_begin starts the page's list, wide_draw adds one
     // command, wide_page names the display page being drawn (core_machine.cpp builds the wide picture from them).
-    void (*wide_begin)(void *user, int page) = nullptr;
+    void (*wide_begin)(void *user, int page, WidePage info) = nullptr;
     void (*wide_draw)(void *user, const WideCommand &command) = nullptr;
     int wide_page = 0;
+    std::array<std::vector<uint16_t>, 2> wide_before_bars;
     void (*sound_byte)(void *user, int v) = nullptr;                    // a byte for the sound board; -1/-2 reset on/off
     void (*sound_event)(void *user, audio::SoundEvent event) = nullptr;
     void (*vram_read)(void *user, uint32_t pc, uint32_t addr, int bits) = nullptr;
@@ -398,7 +410,8 @@ struct Machine {
     }
     // `extra`: the caller's own state, after the machine's
     bool save_state(const std::string &path, const std::string &extra = {}) const;
-    bool load_state(const std::string &path, std::string *extra = nullptr);
+    bool load_state(const std::string &path, std::string *extra = nullptr,
+                    const std::function<bool(const std::string &)> &validate = {});
     void project_presentation_taunt_word(uint32_t owner, uint32_t stack, const game::PresentationContinuation &task);
 
     uint16_t read16(uint32_t a);

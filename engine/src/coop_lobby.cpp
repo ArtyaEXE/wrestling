@@ -40,16 +40,17 @@ LobbyResult enter_lobby(CoopLink &link, FrontMenu &menu, Renderer &renderer, con
         for (; *chars && invite.size() < 22; ++chars)
             if ((*chars >= '0' && *chars <= '9') || *chars == '.' || *chars == ':') invite += *chars;
     };
-    const uint32_t *last_lobby = nullptr;
+    FramePixels last_lobby{};
     auto leave = [&](LobbyResult result) {
         SDL_StopTextInput();
-        if (result == LobbyResult::back && last_lobby &&
+        if (result == LobbyResult::back && last_lobby.data &&
             !renderer.cover_for_handoff(last_lobby, menu.door_art(), pump_audio)) return LobbyResult::quit;
-        if (result == LobbyResult::play && last_lobby)
+        if (result == LobbyResult::play && last_lobby.data)
             renderer.start_screen_change(last_lobby, menu.door_art());
         return result;
     };
     for (;;) {
+        renderer.poll_display_trial();
         link.poll();
         const auto state = link.state();
         if (state == State::playing) return leave(LobbyResult::play);
@@ -82,16 +83,17 @@ LobbyResult enter_lobby(CoopLink &link, FrontMenu &menu, Renderer &renderer, con
         }
         focus = std::clamp(focus, 0, static_cast<int>(actions.size())-1);
         if (renderer.frame_view() == wwf::FrameView::Wide) {
-            last_lobby = menu.lobby_picture_wide(status, detail, actions, focus);
-            renderer.present(last_lobby, wwf::video::kWideW, wwf::kScreenH);
+            last_lobby = {menu.lobby_picture_wide(status, detail, actions, focus), video::kWideW, kScreenH};
         } else {
-            last_lobby = menu.lobby_picture(status, detail, actions, focus);
-            renderer.present(last_lobby, wwf::kScreenW, wwf::kScreenH);
+            last_lobby = {menu.lobby_picture(status, detail, actions, focus), kScreenW, kScreenH};
         }
+        renderer.present(last_lobby.data, last_lobby.width, last_lobby.height);
         pump_audio();
         SDL_Event event;
         if (!SDL_WaitEventTimeout(&event, 8)) continue;
         if (event.type == SDL_QUIT) return leave(LobbyResult::quit);
+        if (event.type == SDL_RENDER_DEVICE_RESET || event.type == SDL_RENDER_TARGETS_RESET)
+            renderer.reset_video_textures();
         if (menu.pads()) menu.pads()->handle(event);  // a gamepad connected or gone
         if (renderer.changing_screen()) continue;
         if (event.type == SDL_TEXTINPUT && editing) paste(event.text.text);

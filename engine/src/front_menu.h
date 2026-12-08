@@ -39,7 +39,6 @@ public:
                                        const std::vector<std::string> &actions, int selected);
     bool can_pause() const;
     bool transitioning() const { return stones_.active(); }
-    bool doors_closed() const { return stones_.covered(); }
     const std::vector<uint32_t> &door_art() const { return stone_image_; }
     bool settings() const { return page_ == Page::settings || page_ == Page::controls || details(); }
     // The window's picture choices (the Display page); null without a window: the page shows the defaults.

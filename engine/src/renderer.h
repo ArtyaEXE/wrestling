@@ -21,6 +21,11 @@
 
 namespace wwf {
 
+struct FramePixels {
+    const uint32_t *data;
+    int width, height;
+};
+
 class Renderer {
 public:
     ~Renderer();
@@ -37,8 +42,8 @@ public:
     // Whether the picture on screen now is the wide one (the mouse's game coordinates come from it).
     bool presented_wide() const { return pic_w_ > gw_; }
     // the stone doors between screens (stone_transition.h)
-    void start_screen_change(const uint32_t *outgoing, const std::vector<uint32_t> &art);
-    bool cover_for_handoff(const uint32_t *outgoing, const std::vector<uint32_t> &art,
+    void start_screen_change(FramePixels outgoing, const std::vector<uint32_t> &art);
+    bool cover_for_handoff(FramePixels outgoing, const std::vector<uint32_t> &art,
                            const std::function<void()> &pump_audio);
     std::vector<int> take_transition_sounds() { std::vector<int> result; result.swap(cues_); return result; }
     bool changing_screen() const { return curtain_.active(); }
@@ -84,6 +89,7 @@ private:
     StoneTransition curtain_;
     std::vector<int> cues_;
     std::vector<uint32_t> outgoing_, composed_, door_art_;
+    int outgoing_w_ = 0, outgoing_h_ = 0;
     Uint64 next_tick_ = 0;
     SDL_Window *win_ = nullptr;
     SDL_Renderer *ren_ = nullptr;

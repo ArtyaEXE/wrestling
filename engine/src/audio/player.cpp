@@ -162,62 +162,36 @@ void Player::stop(unsigned mask)
         if (mask & (1u << c)) voice_[c].wave = nullptr;
 }
 
-bool Player::awaiting_boot_byte() const
-{
-    return since_reset_ >= 0 && since_reset_ < static_cast<long>(out_rate_) * 270 / 1000 && !bypassed_;
-}
-
-void Player::event(SoundEvent event)
-{
-    switch (event.kind) {
-    case SoundEvent::reset_asserted: reset(true); break;
-    case SoundEvent::reset_released: reset(false); break;
-    case SoundEvent::boot_pulse: receive_byte(static_cast<uint8_t>(event.value)); break;
-    case SoundEvent::port_byte: byte(event.value); break;
-    case SoundEvent::command_word:
-        if (!in_reset_ && !have_high_ && !awaiting_boot_byte()) command(event.value);
-        else event.write_port_bytes([this](int value) { receive_byte(static_cast<uint8_t>(value)); });
-        break;
-    }
-}
-
 void Player::byte(int v)
 {
-    if (v == -1 || v == -2) reset(v == -1);
-    else receive_byte(static_cast<uint8_t>(v));
-}
-
-void Player::reset(bool held)
-{
-    if (held) {
+    if (v == -1) {  // reset held: silence
         stop(~0u);
         in_reset_ = true;
         return;
     }
-    if (!in_reset_) return;
-    in_reset_ = false;
-    have_high_ = false;
-    expect_volume_ = -2;
-    master_ = 255;
-    for (int &c : chan_vol_) c = 255;
-    since_reset_ = 0;
-    bypassed_ = false;
-}
-
-void Player::receive_byte(uint8_t byte)
-{
+    if (v == -2) {  // reset released: the board comes up with full volumes
+        if (!in_reset_) return;
+        in_reset_ = false;
+        have_high_ = false;
+        expect_volume_ = -2;
+        master_ = 255;
+        for (int &c : chan_vol_) c = 255;
+        since_reset_ = 0;
+        bypassed_ = false;
+        return;
+    }
     if (in_reset_) return;
-    if (awaiting_boot_byte()) {
+    if (since_reset_ >= 0 && since_reset_ < static_cast<long>(out_rate_) * 270 / 1000 && !bypassed_) {
         bypassed_ = true;  // the power-on test skipped
         return;
     }
     if (!have_high_) {
-        high_ = byte;
+        high_ = static_cast<uint8_t>(v);
         have_high_ = true;
         return;
     }
     have_high_ = false;
-    command(high_ << 8 | byte);
+    command(high_ << 8 | (v & 0xFF));
 }
 
 void Player::command(int code)
@@ -261,6 +235,11 @@ void Player::command(int code)
     start(e->second.channel, e->second);
 }
 
+bool Player::has_active_voice() const
+{
+    return std::any_of(std::begin(voice_), std::end(voice_), [](const Voice &v) { return v.wave != nullptr; });
+}
+
 void Player::render(int16_t *out, int frames)
 {
     auto sample = [](const Voice &v, long i, int c) -> float {
@@ -270,6 +249,11 @@ void Player::render(int16_t *out, int frames)
         return w.samples[static_cast<size_t>(i) * w.channels + (c < w.channels ? c : 0)];
     };
     const float gm = board_master_ ? static_cast<float>(vol_master_[master_]) / 65536.0f : volume_;
+    float gain[kChannels];
+    for (int c = 0; c < kChannels; ++c) {
+        const float board_gain = static_cast<float>(vol_channel_[chan_vol_[c]]) / 65536.0f;
+        gain[c] = board_gain * (c == 0 ? music_gain_ : effects_gain_);
+    }
     for (int k = 0; k < frames; k++) {
         float l = 0, r = 0;
         if (since_reset_ >= 0 && ++since_reset_ == static_cast<long>(out_rate_) * 2600 / 1000) {
@@ -289,7 +273,7 @@ void Player::render(int16_t *out, int frames)
             }
             const long i = static_cast<long>(v.pos);
             const float t = static_cast<float>(v.pos - static_cast<double>(i));
-            const float g = static_cast<float>(vol_channel_[chan_vol_[c]]) / 65536.0f;
+            const float g = gain[c];
             l += g * ((1 - t) * sample(v, i, 0) + t * sample(v, i + 1, 0));
             r += g * ((1 - t) * sample(v, i, 1) + t * sample(v, i + 1, 1));
             v.pos += v.step;

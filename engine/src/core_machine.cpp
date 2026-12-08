@@ -2,6 +2,9 @@
 // (tools/xlat, docs/TRANSLATOR.md). Its checks (--video-crosscheck): the input words against the board's registers,
 // the shown page against the display start register.
 #include "core.h"
+#include "game/training.h"
+#include "game/private_coop.h"
+#include "game/select_navigation.h"
 #include "cmos_settings.h"
 #include "xlat/eq.h"
 #include "game/announcer_queue.h"
@@ -25,6 +28,11 @@
 #include <cstring>
 #include <map>
 #include <vector>
+
+namespace wwf::game {
+// The game's own combo display reset (lifebar_messages.cpp); the test aid below runs it at one frame.
+void reset_combo_display(gsp_t *c, uint32_t side, uint32_t number, uint32_t owner);
+}
 
 namespace wwf {
 
@@ -101,6 +109,8 @@ struct Core::Impl {
     std::vector<audio::SoundEvent> sound_events;
     uint64_t sound_hash = 0xCBF29CE484222325ull;
     ArcadeInput input;
+    uint32_t life_data_addr = 0;
+    game::TrainingState training;
     std::vector<uint8_t> zeros = std::vector<uint8_t>(512 * 256, 0);  // the pixels of ROM addresses no image holds
     void (*intro_trace)(gsp_t *, void *) = nullptr;
     uint32_t dirq_addr = 0;
@@ -564,6 +574,7 @@ Core::~Core() = default;
 
 bool Core::init(const CoreConfig &cfg, std::string &error)
 {
+    config_ = cfg;
     Impl &impl = *impl_;
     machine::Machine &m = impl.m;
     if (!m.init(cfg.prog_dir, error)) return false;
@@ -571,6 +582,10 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
                         !m.bind_object_pool(error) || !m.bind_draw_queue(error) || !m.bind_palette_state(error) ||
                         !m.bind_frame_timing(error) || !m.bind_roster(error) || !m.bind_fighter_motion(error))) return false;
     if (!impl.images.load(cfg.gen_dir, cfg.img_dir, error)) return false;
+    if (!cfg.art_dir.empty() &&
+        !impl.images.load_art(cfg.art_dir, [&](const char *n) { return m.symbol(n); }, m.rom.data(),
+                             m.rom.size(), error)) return false;
+    impl.life_data_addr = m.symbol("life_data");
     impl.ready = true;
     impl.cmos_path = cfg.cmos_path;
     if (!cfg.cmos_path.empty())
@@ -670,6 +685,9 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     m.sound_event = record_sound;
     m.vram_read = vram_read;
     impl.natives = cfg.natives;
+    game::training = cfg.training_mode && cfg.natives ? &impl.training : nullptr;
+    game::private_coop = cfg.private_coop;
+    game::coop_cpu_teammate = false;  // the lobby sets it per session; a new session starts without it
     m.direct_video = cfg.natives;
     native::set_input_words(cfg.natives ? engine_input : nullptr, &impl);
     if (cfg.natives) {
@@ -702,6 +720,20 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
 }
 
 
+bool Core::restart()
+{
+    auto cmos = impl_->m.cmos;
+    impl_ = std::make_unique<Impl>();
+    if (!init(config_, error_)) return false;
+    impl_->m.cmos.swap(cmos);
+    return true;
+}
+
+bool Core::in_training() const
+{
+    return game::training != nullptr && game::training->player_mask != 0;
+}
+
 bool Core::step(const ArcadeInput &in)
 {
     Impl &impl = *impl_;
@@ -713,6 +745,7 @@ bool Core::step(const ArcadeInput &in)
     m.player[3] = 0;
     m.coin_bits = b.coins;
     impl.input = in;
+    if (in_training()) impl.input.player[impl.training.player_mask == 1 ? 1 : 0] &= ~BTN_START;
     if (m.frames == 0 && m.skip_selftest && m.free_play && m.cpu.pc == m.symbol("init_prog")) {
         if (!game::start_free_play(*this, impl.m, impl.natives, impl.dip_on, error_)) {
             impl.ready = false;  // keep the on-disk settings if startup failed partway
@@ -740,6 +773,17 @@ bool Core::step(const ArcadeInput &in)
                       static_cast<unsigned>(m.cpu.fault_pc), sym ? sym : "?", static_cast<unsigned>(off));
         error_ = buf;
         return false;
+    }
+    if (in_training() && impl.life_data_addr) {
+        // The training meters stay full for both fighters: from the first frame and after every spend.
+        const unsigned human = (impl.training.player_mask & 2u) ? 1u : 0u;
+        for (unsigned number : {human, 2u})
+            game::wr_word(&m.cpu, impl.life_data_addr + number * eq::lifebar_asm::PLT_SIZE +
+                                      eq::lifebar_asm::PLT_COMBO_SIZE, game::kFullCombo);
+    }
+    if (config_.force_combo_reset_frame >= 0 && impl.natives &&
+        static_cast<long>(m.frames) == config_.force_combo_reset_frame) {
+        game::reset_combo_display(&m.cpu, 0, 0, 0);  // the test aid: the training/HUD reset path
     }
     return true;
 }
@@ -1063,6 +1107,7 @@ bool Core::save_state(const std::string &path)
     const uint32_t n = static_cast<uint32_t>(bytes.size());
     put(&n, 4);
     if (n) put(bytes.data(), bytes.size() * sizeof(int));
+    if (game::training) put(&impl_->training, sizeof impl_->training);
     return impl_->m.save_state(path, extra);
 }
 bool Core::load_state(const std::string &path)
@@ -1088,6 +1133,9 @@ bool Core::load_state(const std::string &path)
         if (!get(&value, sizeof value)) return false;
         impl_->sound_events.push_back({audio::SoundEvent::port_byte, value});
     }
+    impl_->training = {};
+    // Older snapshots predate the third choice.
+    if (game::training && at != extra.size() && !get(&impl_->training, sizeof impl_->training)) return false;
     auto &m = impl_->m;
     auto &frame = m.process_frame;
     if (frame.phase != game::ProcessFrame::disabled) {

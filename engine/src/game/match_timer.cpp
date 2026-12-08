@@ -1,5 +1,6 @@
 // Match clock decisions and their effects on the timer, roster and digit objects.
 #include "game/match_clock.h"
+#include "game/training.h"
 #include "game/mproc.h"
 #include "game/cmos.h"
 #include "game/ladder_match.h"
@@ -181,7 +182,7 @@ std::optional<MatchClockStep> advance_match_clock(gsp_t *c, MatchClockWake phase
         wr_word(c, A.pin_timeout, 4 * D::TSEC);
     } else {
         hit(p_tick);
-        if (!word(c, A.halt) && rd_long(c, A.match_time)) {
+        if (!training_match() && !word(c, A.halt) && rd_long(c, A.match_time)) {
             const auto live = life_data_state::active_teams(c);
             if (live == 3) {
                 hit(p_count);

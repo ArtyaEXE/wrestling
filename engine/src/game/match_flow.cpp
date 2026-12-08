@@ -1,5 +1,6 @@
 // WRESTLE.ASM and SELECT.ASM: the game process and its screen continuations.
 #include "game/match_flow.h"
+#include "game/private_coop.h"
 #include "game/cmos.h"
 #include "game/progress_ladder.h"
 #include "game/ladder_match.h"
@@ -102,7 +103,16 @@ int prepare_next_bout(gsp_t *c)
     if (rd_word(c, flow.status) != 3 && ladder_ended(c)) return celebrate_title(c);
     c->r[A14] = 1;
     wr_word(c, flow.opts, 1);
-    return wait_for_screen(c, MatchFlowExit::pregame) ? pregame_show(c) : 1;
+    if (!wait_for_screen(c, MatchFlowExit::pregame)) return 1;
+    if (private_coop) {
+        // The private lobby plays Royal Rumble; after the transition it takes the same
+        // panel-closing continuation as the mode answer (no mode prompt).
+        wr_word(c, flow.question, 1);
+        wr_word(c, flow.rumble, 1);
+        increment_game_counter(c, eq::audit::AUD_ROYALRUM, flow.bad_audit);
+        return two_player_panels(c);
+    }
+    return pregame_show(c);
 }
 
 int fight(gsp_t *c)
@@ -174,6 +184,11 @@ int resume_after_fireworks(gsp_t *c, bool rumble)
     if (!call_cpp<remove_process>(c)) return 1;
     if (rumble) {
         increment_game_counter(c, eq::audit::AUD_RRWINS, flow.bad_audit);
+        if (private_coop) {
+            // The lobby watches for the game over and starts the rematch in the same room.
+            set_program_counter(c, flow.over);
+            return start_game_over(c);
+        }
         return enter_screen(c, MatchFlowExit::rumble_award, start_champion_screen);
     }
     const bool world_final = owns_process_frame(c) ? eight_on_one(read_ladder_position(c)) : eight_on_one(c);

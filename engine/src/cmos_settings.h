@@ -15,6 +15,8 @@ bool initialize_free_play_cmos(Core &core, uint32_t &checksum, std::string &erro
 // Adjustment n (AUDIT.EQU ADJ...: 14 difficulty, 19 free play, ...) = value. Fails (message in error) if the CMOS
 // does not hold a valid adjustment block where expected (checked before writing).
 bool cmos_set_adjust(Core &core, int n, uint32_t value, std::string &error);
+// The adjustment's value, after the same validity check.
+bool cmos_get_adjust(const Core &core, int n, uint32_t &value, std::string &error);
 // The custom message shown in the attract mode (show_operatormsg): up to 3 lines of 25 characters, '|' between
 // lines; marks it valid (VALID_CUSTOM = 0EABCh).
 bool cmos_set_message(Core &core, const std::string &text, std::string &error);

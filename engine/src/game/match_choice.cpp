@@ -1,5 +1,6 @@
 // PROGRESS.ASM: resolve the two players' independent choices of match mode.
 #include "game/mproc.h"
+#include "game/select_navigation.h"
 #include "game/match_flow.h"
 #include "xlat/eq.h"
 #include "game/native_entries.h"
@@ -57,7 +58,7 @@ int poll_choices(gsp_t *c)
         else if (stick & 2u) c->r[A9] |= mask;
         if (player == 1) second_stick = stick != 0;
     }
-    if (!second_stick && !--c->r[A11]) return finish_choice(c);
+    if (!wait_for_mode_confirmation && !second_stick && !--c->r[A11]) return finish_choice(c);
     return show_choices(c);
 }
 } // namespace

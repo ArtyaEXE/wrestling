@@ -18,6 +18,7 @@
 #include "game/integer_math.h"
 #include "game/cmos.h"
 #include "game/lifebar.h"
+#include "game/training.h"
 #include <algorithm>
 #include <array>
 #include <string>
@@ -653,6 +654,12 @@ bool run(gsp_t *c, uint32_t fighter, DroneDepth depth)
     const uint32_t me = fighter;
     const auto state = drone_state(c, me);
     const auto my = [&](uint32_t f) { return rd_word(c, me + f); };
+    if (training_match()) {
+        // Neutral controls also discard a held input from an older training save.
+        for (auto field : {P::DRN_BUT, P::DRN_BUTDT, P::DRN_BUTUT, P::DRN_BUTCHRG,
+                           P::DRN_JOY, P::DRN_JOYDT, P::DRN_JOYUT}) wr_word(c, me + field, 0);
+        return true;
+    }
     hit(p_tick);
 
     // The tick's state, in one place: the code blocks of the scripts read these fields, not the machine's

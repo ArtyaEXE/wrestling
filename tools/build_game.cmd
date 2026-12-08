@@ -13,6 +13,7 @@ set "OUT=%ROOT%\build\game"
 cmake -S "%ROOT%\engine" -B "%OUT%" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL2_DIR="%SDL%\cmake" || exit /b 1
 cmake --build "%OUT%" --target wwf_game || exit /b 1
 copy /y "%SDL%\lib\x64\SDL2.dll" "%OUT%\" >nul
+if exist "%ROOT%\relay\endpoint.txt" copy /y "%ROOT%\relay\endpoint.txt" "%OUT%\coop-relay.txt" >nul
 for %%F in (wwf.cmos quick.state) do (
     if exist "%ROOT%\build\engine\%%F" if not exist "%OUT%\%%F" copy /b "%ROOT%\build\engine\%%F" "%OUT%\%%F" >nul
 )

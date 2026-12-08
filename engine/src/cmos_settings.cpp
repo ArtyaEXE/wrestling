@@ -166,6 +166,17 @@ bool initialize_free_play_cmos(Core &core, uint32_t &checksum, std::string &erro
     return false;
 }
 
+bool cmos_get_adjust(const Core &core, int n, uint32_t &value, std::string &error)
+{
+    if (n <= 0 || n >= kAdjusts) {
+        error = "adjustment number out of range: " + std::to_string(n);
+        return false;
+    }
+    if (!check(core, error)) return false;
+    value = rd_bytes(core, kAdjustOrg + static_cast<uint32_t>(n) * 4 * kByte, 4);
+    return true;
+}
+
 bool cmos_set_adjust(Core &core, int n, uint32_t value, std::string &error)
 {
     if (n <= 0 || n >= kAdjusts) {

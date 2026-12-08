@@ -5,10 +5,12 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
 namespace wwf::machine {
+
 
 struct Image {
     uint32_t sag = 0;            // image-ROM bit address of pixel 0
@@ -24,6 +26,10 @@ class ImageRom {
 public:
     // gen_dir/imgrom.txt ("sag width height library index name"), the libraries from img_dir. False + error.
     bool load(const std::string &gen_dir, const std::string &img_dir, std::string &error);
+    // The experimental art (portraits, emblems, HUD, select wall). The symbol lookup maps a label to its
+    // ROM address; both cores provide it (the reference Machine, the standalone Core's table).
+    bool load_art(const std::string &dir, const std::function<uint32_t(const char *)> &symbol, uint8_t *rom,
+                  size_t rom_size, std::string &error);
     // The image holding the address (the last one starting at or below it, if the address is inside it), or null.
     const Image *find(uint32_t sag) const;
     const std::vector<Image> &images() const { return images_; }
@@ -38,7 +44,9 @@ private:
         };
         std::vector<Entry> entries;
     };
-    bool load_lib(const std::string &path, bool bdd, Lib &lib, std::string &error);
+    bool load_lib(const std::string &path, bool bdd, Lib &lib, std::string &error,
+                  std::vector<std::string> *piece_names = nullptr);
+    bool replace_pieces(const std::string &path, std::vector<std::string> names, std::string &error);
     std::vector<Lib *> libs_;
     std::vector<Image> images_;  // sorted by sag
 

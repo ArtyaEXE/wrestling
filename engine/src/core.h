@@ -20,12 +20,18 @@ constexpr int kScreenH = 254;
 struct CoreConfig {
     std::string gen_dir;    // generated tables (tools/xlat/ximg.py: imgrom.txt)
     std::string img_dir;    // orig/IMG
+    std::string art_dir;    // experimental indexed image replacements (front menu, portraits, HUD)
     std::string prog_dir;   // the translator's program image and symbols (rom.bin, symbols.txt: the engine's machine)
     std::string cmos_path;  // operator settings / high scores, saved on shutdown ("" = not saved)
     // Free-play cold start prepares settings, display, processes and sound directly before the game loop.
     // Both off = the arcade board's own power-on (--arcade-boot: what the reference scenarios are timed against).
     bool skip_selftest = true;
     bool free_play = true;
+    bool training_mode = false;       // TRAINING: a random idle opponent, unlimited health/combo/time
+    bool private_coop = false;        // the invite-only co-op lobby
+    bool hide_select_free_play = false;  // the experimental wrestler grid without the free play labels
+    bool unlimited_select = false;    // wait for manual confirmation of wrestler and match mode
+    long force_combo_reset_frame = -1;  // test aid: run the combo display reset at this frame
     unsigned powerups = 0;  // the game's secret options (GAME.EQU): 1 no blocking, 2 instant combos, 128 buddy mode...
     bool natives = true;    // run the native replacements of original routines (src/native)
     // DIP switches turned on, as the game numbers them after READ_DIP (DIP.EQU ..._B, e.g. 4 = DPTDON: time and
@@ -47,6 +53,9 @@ public:
     Core &operator=(const Core &) = delete;
 
     bool init(const CoreConfig &cfg, std::string &error);
+    // A fresh game with the same configuration (the front menu's Play and Back): the settings stay.
+    bool restart();
+    bool in_training() const;
     // Advances the game by one arcade frame with this input. Returns false on a core fault (message in error()).
     bool step(const ArcadeInput &in);
     // The shown picture, kScreenW x kScreenH pixels, 0xAARRGGBB.
@@ -114,6 +123,7 @@ public:
     struct Impl;  // the core behind it (core_machine.cpp)
 
 private:
+    CoreConfig config_;
     std::unique_ptr<Impl> impl_;
     std::string error_;
 };

@@ -261,6 +261,44 @@ def main():
             # display.txt already says mode fullscreen: the game opens in it.
             time.sleep(3.0)
             capture(hwnd, out / (scenario + "-fullscreen.png"))
+        elif scenario == "mouse-real":
+            # A real click through SendInput (the window is topmost): SDL handles it as a normal user click.
+            time.sleep(3.0)
+            focus_window(hwnd)
+            w, h = client_rect(hwnd)
+            ox, oy = client_origin(hwnd)
+            px = int((98 + 66) * w / 533.0)
+            py = int(99 * h / 254.0)
+            for _ in range(2):  # the first click may only focus the window
+                user32.SetCursorPos(ox + px, oy + py)
+                time.sleep(0.2)
+                user32.mouse_event(0x0002, 0, 0, 0, 0)  # LEFTDOWN
+                time.sleep(0.1)
+                user32.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
+                time.sleep(0.5)
+            time.sleep(1.5)
+            capture(hwnd, out / (scenario + "-after-play.png"))
+        elif scenario == "alt-tab":
+            # Apply a Borderless trial, switch away with Alt+Tab, do not keep: the 15 s timer must revert.
+            for name in ("S", "ENTER"):
+                key(hwnd, name)
+            time.sleep(0.8)
+            for name in ("S", "D", "ENTER"):
+                key(hwnd, name)
+            time.sleep(0.8)
+            key(hwnd, "D")  # candidate: Borderless
+            for _ in range(8):
+                key(hwnd, "S")
+            key(hwnd, "ENTER")  # APPLY
+            time.sleep(2.0)
+            capture(hwnd, out / (scenario + "-trial.png"))
+            # Alt+Tab: leave the game (a real switch to the next window).
+            user32.keybd_event(0x12, 0, 0, 0)  # ALT down
+            user32.keybd_event(0x09, 0, 0, 0)  # TAB down
+            user32.keybd_event(0x09, 0, 2, 0)  # TAB up
+            user32.keybd_event(0x12, 0, 2, 0)  # ALT up
+            time.sleep(16.0)
+            capture(hwnd, out / (scenario + "-reverted.png"))
         elif scenario == "display-modes":
             # Settings -> Display. The page edits candidates; APPLY (the row above BACK) makes a trial, KEEP keeps it.
             # Windowed -> Borderless -> Fullscreen, then a mode change left unconfirmed for the 15 s revert.

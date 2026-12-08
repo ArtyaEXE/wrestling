@@ -74,7 +74,6 @@ def pair(directory, disconnect):
             result += ['--poke', '1450', 'match_time', '0']
             if options.rematch == 'win':
                 result += ['--poke', '1960', 'p1winstreak', '1']
-            events.append('4900,3,punch1')
             if role == 'host':
                 events += ['5050,3,left1', '5080,3,start1']
                 if options.trios:

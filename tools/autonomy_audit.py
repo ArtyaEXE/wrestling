@@ -99,6 +99,9 @@ def implementation_map(build, out):
     for path in (build / 'xlat').glob('gsp_*.c'):
         source = path.read_text()
         generated.update(int(a, 16) for a in re.findall(r'GSP_NATIVE(?:_TIMED)?\(c, 0x([0-9A-F]+)u', source))
+        # A registered handler can also be a routine's entry only (no call site emits GSP_NATIVE for it): the
+        # generated code has its GSP_ENTER there.
+        generated.update(int(a, 16) for a in re.findall(r'GSP_ENTER\(c, 0x([0-9A-F]+)u', source))
         lengths.update((int(a, 16), int(n)) for a, n in re.findall(r'GSP_ENTER\(c, 0x([0-9A-F]+)u, (\d+)\)', source))
     if registered - generated:
         raise ValueError('registered handler absent from generated code')

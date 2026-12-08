@@ -469,6 +469,9 @@ void FrontMenu::activate()
             // TRAINING: the one-player game whose play mode question starts with the third choice.
             game::training_requested = true;
             play_selection(1);
+        } else if (row_ == kMainCoop) {
+            // Private co-op: the session switch asks for the private lobby.
+            wants_coop_ = true;
         } else {
             game::training_requested = false;
             play_selection(1);
@@ -851,7 +854,7 @@ void FrontMenu::draw()
             if (settings() && i != count - 1) {
                 section_title(i, center, middle, selected);
             } else {
-                static constexpr int main_labels[kMainItems] = {Play, Training, Settings, Quit};
+                static constexpr int main_labels[kMainItems] = {Play, Training, Settings, PrivateCoop, Quit};
                 const int text = paused() ? Resume + i : settings() ? Back
                                : i == kMainQuit && confirm_quit_ ? ConfirmQuit : main_labels[i];
                 label(text, center, middle, selected, true);

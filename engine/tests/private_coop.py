@@ -83,6 +83,7 @@ def pair(directory, disconnect):
                     result += ['--watch', f'process_ptrs+{slot*32}']
                 if options.rematch == 'loss':
                     result += ['--poke', '700', 'life_data+320', '0x00010001']
+                    result += ['--watch', 'life_data+320']
         if clear_queue:
             # Shorten health pools only. The existing AI must land hits, exhaust all
             # eight opponents and earn victory through the game's result ceremony.
@@ -170,6 +171,8 @@ def pair(directory, disconnect):
                         opps = re.findall(r'^watch NUM_OPPS frame \d+ = 0x(\w+)', log, re.M)
                         assert int(opps[-1],16) & 65535 == (3 if options.trios_keep else 2), opps
                     if options.rematch == 'loss':
+                        health = [int(v, 16) & 0xFFFF for v in re.findall(r'^watch life_data\+320 frame \d+ = 0x(\w+)', log, re.M)]
+                        assert 0 in health, health  # the ally took the finishing hit
                         for key in ('wrestler_count', 'FINAL_PTR'):
                             changes = re.findall(rf'^watch {key} frame (\d+) = 0x(\w+)', log, re.M)
                             assert len([1 for f,_ in changes if 600 < int(f) <= 1448]) == 0, changes

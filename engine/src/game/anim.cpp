@@ -10,6 +10,7 @@
 // `CALLR animate` would; in the machine (at _next_command, where a handler jumped back to), it is jumped to, as the
 // original does. Either way the interpreter runs at the original's stack depth.
 #include "game/fighter_motion.h"
+#include "game/private_coop.h"
 #include "game/drone_state.h"
 #include "game/integer_math.h"
 #include "game/match_roster.h"
@@ -1694,7 +1695,11 @@ bool ani_waitroll(gsp_t *c, AnimationCursor &anim)
         bool comes_back = false;
         const auto type = fighter_word(c, wrestler, FighterWord::control_type);
         r[A14] = type;
-        if (type != P::PTYPE_PLAYER) {
+        // The AI teammate is a drone on the players' side: he runs the standard defeat animation and
+        // stays down instead of taking the next opponent from the queue.
+        const bool ally_drone = coop_cpu_teammate &&
+            fighter_word(c, wrestler, FighterWord::team) == P::PSIDE_PLYR1;
+        if (type != P::PTYPE_PLAYER && !ally_drone) {
             if (eight_on_one(c)) {  // the final match: the human gets 8 unless dead
                 const auto player = rd_word(c, A.pstatus) - 1;
                 const auto human = wrestler_at_slot(c, A.process_ptrs + 32 * player);

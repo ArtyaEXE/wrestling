@@ -816,8 +816,20 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
         return std::string(status);
     };
     int next_session = 0;
+    std::vector<uint32_t> wide_fallback;
+    const auto window_picture = [&]() -> wwf::FramePixels {
+        if (ren.frame_view() == wwf::FrameView::Wide) {
+            if (const auto *wide = menu.picture_wide()) return {wide, wwf::video::kWideW, wwf::kScreenH};
+            // A newly loaded snapshot has only the board's framebuffer until its next render.
+            wide_fallback.resize(wwf::video::kWideW * wwf::kScreenH);
+            wwf::video::widen_classic_picture(menu.picture(), wide_fallback.data());
+            return {wide_fallback.data(), wwf::video::kWideW, wwf::kScreenH};
+        }
+        return {menu.picture(), wwf::kScreenW, wwf::kScreenH};
+    };
     while (running) {
         ren.poll_display_trial();  // a trial reverts after 15 s of real time, also when paused or unfocused
+        if (!ren.display_pending()) menu.display_trial_finished();
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_RENDER_DEVICE_RESET || e.type == SDL_RENDER_TARGETS_RESET)
@@ -984,20 +996,17 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
             const Uint64 t0 = SDL_GetPerformanceCounter();
             const auto previous_board_frame = core.frame_count();
             const bool was_paused = menu.paused();
-            const uint32_t *difficulty_page = nullptr;
-            if (online && menu.at_coop_difficulty()) {
-                difficulty_page = menu.picture_wide();
-                if (!difficulty_page) difficulty_page = menu.picture();
-            }
+            wwf::FramePixels difficulty_page{};
+            if (online && menu.at_coop_difficulty()) difficulty_page = window_picture();
             if (!menu.step(in)) {
                 if (log) log->finish(steps, menu.error().c_str());
                 std::fprintf(stderr, "%s\n", menu.error().c_str());
                 return 1;
             }
-            if (online && !difficulty_page && menu.at_coop_difficulty()) {
+            if (online && !difficulty_page.data && menu.at_coop_difficulty()) {
                 // SELECT.ASM already closed the native doors before INPREGAME.
                 ren.reveal_from_stone(menu.door_art());
-            } else if (difficulty_page && !menu.at_coop_difficulty()) {
+            } else if (difficulty_page.data && !menu.at_coop_difficulty()) {
                 ren.start_screen_change(difficulty_page, menu.door_art());
             }
             const Uint64 sim_end = SDL_GetPerformanceCounter();
@@ -1033,8 +1042,8 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
                 acc = 0;
                 break;  // one frame per press, then frozen again
             }
-            // Present the seam before consuming another catch-up tick.
-            if (menu.doors_closed()) break;
+            // Present every step of the menu's door animation, even when the loop is catching up.
+            if (menu.transitioning()) break;
             if (menu.wants_coop() || (online && menu.at_main())) {
                 next_session = online ? open_local : open_coop;
                 running = false;
@@ -1049,16 +1058,8 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
         if (n == 8) acc = 0;
         if (waiting_for_input && n == 0 && !ren.changing_screen()) { SDL_Delay(1); continue; }
         const Uint64 render_start = log ? SDL_GetPerformanceCounter() : 0;
-        const uint32_t *frame = menu.picture();
-        int frame_w = wwf::kScreenW, frame_h = wwf::kScreenH;
-        if (ren.frame_view() == wwf::FrameView::Wide) {
-            if (const uint32_t *wide = menu.picture_wide()) {
-                frame = wide;
-                frame_w = wwf::video::kWideW;
-                frame_h = wwf::video::kWideH;
-            }
-        }
-        ren.present(frame, frame_w, frame_h, !menu.preparing_selection());
+        const auto frame = window_picture();
+        ren.present(frame.data, frame.width, frame.height, !menu.preparing_selection());
         if (log) log->duration(steps ? steps-1 : 0, wwf::CoopLog::present, (SDL_GetPerformanceCounter()-render_start)*1000.0/freq);
         shown++;
         if (o.dev) SDL_SetWindowTitle(ren.window(), dev_status().c_str());    }
@@ -1072,8 +1073,7 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
         link.reset();
 #endif
         if (dev) SDL_PauseAudioDevice(dev, 0);
-        const uint32_t *handoff = menu.picture_wide();
-        if (!ren.cover_for_handoff(handoff ? handoff : menu.picture(), menu.door_art(), pump_audio)) return 0;
+        if (!ren.cover_for_handoff(window_picture(), menu.door_art(), pump_audio)) return 0;
         window.keep_menu_music = next_session == open_coop;
     }
     return next_session;

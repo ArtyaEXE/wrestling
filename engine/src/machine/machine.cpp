@@ -1,4 +1,5 @@
 #include "machine/machine.h"
+#include "game/board_snapshot.h"
 #include "game/display_state.h"
 #include "game/presentation_state.h"
 #include "game/state_access.h"
@@ -970,66 +971,18 @@ bool Machine::save_state(const std::string &path, const std::string &extra) cons
     return std::fclose(f) == 0 && ok;
 }
 
-bool Machine::load_state(const std::string &path, std::string *extra)
+bool Machine::load_state(const std::string &path, std::string *extra, const game::ValidateSnapshotTail &validate)
 {
-    std::FILE *f = std::fopen(path.c_str(), "rb");
-    if (!f) return false;
-    bool ok = true;
-    auto get = [&](void *p, size_t n) { ok = ok && std::fread(p, 1, n, f) == n; };
-    uint32_t magic = 0;
-    get(&magic, 4);
-    if (!ok || magic != kStateMagic) {
-        std::fclose(f);
-        return false;
-    }
-    get(cpu.r, sizeof cpu.r);
-    get(&cpu.pc, 4);
-    get(&cpu.st_rest, 4);
-    uint8_t flags[8];
-    get(flags, 8);
-    cpu.n = flags[0], cpu.c = flags[1], cpu.z = flags[2], cpu.v = flags[3];
-    cpu.fs[0] = flags[4], cpu.fs[1] = flags[5], cpu.fe[0] = flags[6], cpu.fe[1] = flags[7];
-    get(&cpu.budget, 4);
-    get(cpu.io, sizeof cpu.io);
-    get(dma, sizeof dma);
-    uint16_t regs[7];
-    get(regs, sizeof regs);
-    win_l = regs[0], win_r = regs[1], win_t = regs[2], win_b = regs[3], cmapsel = regs[4], sysctrl = regs[5], vmux = regs[6];
-    int pic[4];
-    get(pic, sizeof pic);
-    pic_running = pic[0], pic_bit12 = pic[1], pic_last_cmd = pic[2], pic_index = pic[3];
-    get(pic_serial, sizeof pic_serial);
-    get(&pic_out, 1);
-    get(&frames, 8);
-    get(&hcount_seed, 4);
-    get(ram.data(), ram.size());
-    get(fb.data(), fb.size() * 2);
-    get(colram.data(), colram.size() * 2);
-    get(cmos.data(), cmos.size());
-    int snd[4];
-    get(snd, sizeof snd);
-    sound.have_high = snd[0], sound.boot_pending = snd[1], sound.reset_held = snd[2], sound.reply_count = snd[3];
-    get(&sound.high, 2);
-    get(sound.replies, sizeof sound.replies);
-    get(&vcount_base, 4);
-    if (extra) {  // the rest: the caller's
-        extra->clear();
-        char buf[4096];
-        for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) extra->append(buf, n);
-    }
-    std::fclose(f);
-    if (ok && cpu.audio_ram_base) gameplay_audio.restore(cpu.audio_ram_base, ram.data() + (cpu.audio_ram_base - kRamBase) / 8);
-    if (ok) {
-        restore_process_pool();
-        restore_object_pool();
-        restore_draw_queue();
-        restore_palette_state();
-        restore_frame_timing();
-        restore_roster();
-        restore_fighter_motion();
-        screen.show(cpu.io[9]);
-    }
-    return ok;
+    if (!game::read_board_snapshot(*this, path, extra, validate)) return false;
+    restore_process_pool();
+    restore_object_pool();
+    restore_draw_queue();
+    restore_palette_state();
+    restore_frame_timing();
+    restore_roster();
+    restore_fighter_motion();
+    screen.show(cpu.io[9]);
+    return true;
 }
 
 uint32_t io_read(Machine &m, gsp_t *c, uint32_t addr, int bits)

@@ -141,12 +141,15 @@ bool Renderer::ensure_scanlines()
     return true;
 }
 
-void Renderer::start_screen_change(const uint32_t *outgoing, const std::vector<uint32_t> &art)
+void Renderer::start_screen_change(FramePixels outgoing, const std::vector<uint32_t> &art)
 {
-    if (art.empty()) return;
-    const int w = pic_w_ > 0 ? pic_w_ : gw_, h = pic_h_ > 0 ? pic_h_ : gh_;
-    const size_t n = static_cast<size_t>(w) * h;
-    const auto *frame = curtain_.active() && composed_.size() == n ? composed_.data() : outgoing;
+    if (art.size() != kScreenW * kScreenH || !outgoing.data) return;
+    outgoing_w_ = outgoing.width;
+    outgoing_h_ = outgoing.height;
+    const size_t n = static_cast<size_t>(outgoing_w_) * outgoing_h_;
+    // If another handoff starts during this one, close over the picture the player actually sees.
+    const bool same_picture = curtain_.active() && pic_w_ == outgoing_w_ && pic_h_ == outgoing_h_ && composed_.size() == n;
+    const auto *frame = same_picture ? composed_.data() : outgoing.data;
     outgoing_.assign(frame, frame + n);
     door_art_ = art; // the outgoing session and its menu can now be destroyed
     composed_ = outgoing_;
@@ -157,21 +160,25 @@ void Renderer::start_screen_change(const uint32_t *outgoing, const std::vector<u
 
 void Renderer::reveal_from_stone(const std::vector<uint32_t> &art)
 {
+    if (art.size() != kScreenW * kScreenH) return;
     door_art_ = art;
     composed_ = art;
     curtain_.start_closed();
     next_tick_ = 0;
 }
 
-bool Renderer::cover_for_handoff(const uint32_t *outgoing, const std::vector<uint32_t> &art,
+bool Renderer::cover_for_handoff(FramePixels outgoing, const std::vector<uint32_t> &art,
                                  const std::function<void()> &pump_audio)
 {
     start_screen_change(outgoing, art);
-    const int w = pic_w_ > 0 ? pic_w_ : gw_, h = pic_h_ > 0 ? pic_h_ : gh_;
     while (curtain_.active() && !curtain_.covered()) {
         SDL_Event event;
-        while (SDL_PollEvent(&event)) if (event.type == SDL_QUIT) return false;
-        present(outgoing, w, h, false);
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_QUIT) return false;
+            if (event.type == SDL_RENDER_DEVICE_RESET || event.type == SDL_RENDER_TARGETS_RESET) reset_video_textures();
+        }
+        poll_display_trial();
+        present(outgoing.data, outgoing.width, outgoing.height, false);
         pump_audio();
         SDL_Delay(1);
     }
@@ -181,31 +188,32 @@ bool Renderer::cover_for_handoff(const uint32_t *outgoing, const std::vector<uin
 
 void Renderer::present(const uint32_t *argb, int width, int height, bool ready)
 {
-    if (!ensure_picture(width, height)) return;
     if (curtain_.active()) {
         const Uint64 now = SDL_GetPerformanceCounter();
         const Uint64 tick = static_cast<Uint64>(SDL_GetPerformanceFrequency() / kArcadeHz);
         if (!next_tick_) next_tick_ = now + tick;
-        while (now >= next_tick_ && curtain_.active()) {
-            next_tick_ += tick;
+        if (now >= next_tick_) {
+            // Never skip the moving doors or the fully covered frame after a slow mode or session change.
+            next_tick_ = now + tick;
             const auto event = curtain_.advance(ready);
             if (event == StoneTransition::Event::impact) cues_.push_back(StoneTransition::crash);
             if (event == StoneTransition::Event::opening) cues_.push_back(StoneTransition::whoosh);
-            if (curtain_.covered()) {
-                next_tick_ = now + tick;
-                break;
-            }
         }
         if (curtain_.active()) {
             // The doors are drawn on the picture being presented (the classic canvas or the wide one): on the wide
             // canvas the stone art is stretched across it, so the halves reach the wide edges.
+            if (curtain_.closing()) {
+                width = outgoing_w_;
+                height = outgoing_h_;
+                argb = outgoing_.data();
+            }
             const size_t n = static_cast<size_t>(width) * height;
-            const auto *base = curtain_.closing() && outgoing_.size() == n ? outgoing_.data() : argb;
-            composed_.assign(base, base + n);
+            composed_.assign(argb, argb + n);
             curtain_.draw(composed_.data(), door_art_.data(), width, StoneTransition::Rect{0, 0, kScreenW, kScreenH});
             argb = composed_.data();
         }
     }
+    if (!ensure_picture(width, height)) return;
     SDL_UpdateTexture(tex_, nullptr, argb, width * static_cast<int>(sizeof(uint32_t)));
     const SDL_Rect dst = picture_rect();
     SDL_SetRenderTarget(ren_, nullptr);

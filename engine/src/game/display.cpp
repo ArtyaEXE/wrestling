@@ -103,19 +103,13 @@ uint32_t xy(uint32_t x, uint32_t y) { return (x & 0xffffu) | (y << 16); }
 int x_coord(uint32_t v) { return static_cast<int16_t>(v); }
 int y_coord(uint32_t v) { return static_cast<int16_t>(v >> 16); }
 
-// A manual-queue command as the wide picture needs it: the flat panels the game lays over the whole screen (flash,
-// fade, wipe) cover the classic frame only. In the wide picture the ones that are a flat fill are widened to the
-// whole picture (nothing to distort, the colour continues to the edges); a panel with a picture in it (the banner's
-// plate) keeps its classic width at the wide picture's left edge, so it does not cover more of the ring. The
-// renderer decides which it is, from the source address (render_wide).
-
 // The command as the blitter receives it before the classic clip, for the wide picture (machine.h, core_machine.cpp).
 // position, size, control, source, palette and scale are the object's own values: the flip and page adjustments are
 // the same ones the clip's tail makes, only without the clip. The game's registers and flags are left as they were.
 // flags is the object's own word (r[A1]): a match's screen-relative sprites are its HUD, which the wide picture pins
 // to its edges (core_machine.cpp and player.cpp, in a match only); the arena's objects are drawn by the camera.
 void record_wide(gsp_t *c, uint32_t position, uint32_t size, uint32_t control, uint32_t source, uint32_t palette,
-                 uint32_t scale, uint32_t flags, bool background, bool flip_x, bool flip_y)
+                 uint32_t scale, uint32_t flags, bool background, bool flip_x, bool flip_y, uint32_t slot)
 {
     auto &m = *machine::machine_of(c);
     if (!m.wide_draw) return;
@@ -125,7 +119,8 @@ void record_wide(gsp_t *c, uint32_t position, uint32_t size, uint32_t control, u
     position = gsp_addxy(c, position, c->r[B0 + 2]);
     m.wide_draw(m.user, machine::WideCommand{
                             DrawCommand{(control >> 16) | (control << 16), source, position, size, palette, scale},
-                            static_cast<uint16_t>(flags), background});
+                            static_cast<uint16_t>(flags), background, false,
+                            static_cast<uint16_t>(background ? 0 : rd_word(c, slot + D::OID))});
     c->n = static_cast<uint8_t>(n);
     c->v = static_cast<uint8_t>(v);
     c->z = static_cast<uint8_t>(z);
@@ -182,7 +177,7 @@ bool prepare_sprite(gsp_t *c, uint32_t slot, bool background)
     }
     // The object as submitted, before the classic clip the next lines apply: the wide picture draws the whole arena
     // from it (core_machine.cpp), so objects the clip cuts off or drops entirely are still there.
-    record_wide(c, position, size, control, source, r[A8], r[A5], r[A1], background, flip_x, flip_y);
+    record_wide(c, position, size, control, source, r[A8], r[A5], r[A1], background, flip_x, flip_y, slot);
     const auto bottom_right = gsp_subxy(c, gsp_addxy(c, position, size), r[A13]);
     const auto right = std::max(0, x_coord(bottom_right)), bottom = std::max(0, y_coord(bottom_right));
     r[B0] = xy(right, bottom);
@@ -366,7 +361,8 @@ namespace {
 struct {
     uint32_t on, special, page_addr, main_top, manual_cursor, manual_end;
     uint32_t world_x, world_y, world, min_corner, max_corner, top_left, bottom_right;
-    uint32_t background, objects, present, which_screen, after_screen, after_manual, halt;
+    uint32_t background, objects, present, which_screen, after_screen, after_manual, halt, game_state;
+    uint32_t first_line, line_start, horizontal_lines, vertical_lines;
 } frame;
 struct { uint32_t scroll_x, scroll_y, callback, first, free, bits, idle_screen; } reset;
 native::Probe manual_full("QDMAN: manual queue full"), manual_append("QDMAN: unscaled command queued");
@@ -375,6 +371,37 @@ native::Probe frame_draw("DISPLAY"), display_off("DISPLAY: display off"), specia
     page_one("DISPLAY: page 1"), manual("DISPLAY: manual DMA queue copied"), manual_start("DISPLAY: manual DMA: trap 1"),
     native_output("DISPLAY: direct frame output"),
     halted("DISPLAY: halted: no velocities"), velocity("vel_add: an object"), flip_off("dpageflip_off: page 0 shown");
+
+machine::WidePage describe_wide_page(gsp_t *c, bool special_screen)
+{
+    const auto callback = rd_long(c, frame.which_screen);
+    const auto top = rd_long(c, frame.top_left), bottom = rd_long(c, frame.bottom_right);
+    machine::WidePage page;
+    page.game_state = static_cast<int>(rd_word(c, frame.game_state));
+    page.use_native_picture = special_screen || callback != reset.idle_screen || top != 0 || bottom != 0;
+    page.top = y_coord(top);
+    page.bottom = 254 + y_coord(bottom);
+
+    if (callback == frame.horizontal_lines) {
+        const auto start = rd_long(c, frame.line_start);
+        if (start == frame.first_line || start == frame.first_line + 64) {
+            page.bar_count = 6;
+            for (unsigned i = 0; i < page.bar_count; ++i) {
+                const auto record = start + i * 64;
+                page.bars[i] = {y_coord(rd_long(c, record)), static_cast<int>(i * 43),
+                                y_coord(rd_long(c, record + 32)), 43};
+            }
+        }
+    } else if (callback == frame.vertical_lines) {
+        page.bar_count = 8;
+        for (unsigned i = 0; i < page.bar_count; ++i) {
+            const auto record = frame.first_line + i * 64;
+            page.bars[i] = {static_cast<int>(i * 50), y_coord(rd_long(c, record)), 50,
+                            y_coord(rd_long(c, record + 32))};
+        }
+    }
+    return page;
+}
 
 // The fields are consecutive longs in the object record. The final X addition supplies carry to the caller.
 void advance_positions(gsp_t *c)
@@ -507,7 +534,8 @@ bool draw_display_frame(gsp_t *c)
     if (!r[A0]) { native::hit(display_off); return true; }
 
     r[A1] = rd_word(c, frame.special);
-    bool second_page = r[A1] != 0;
+    const bool special_screen = r[A1] != 0;
+    bool second_page = special_screen;
     if (second_page) native::hit(special_page);
     else {
         r[A1] = read_frame_word(c, FrameWord::page);
@@ -523,7 +551,11 @@ bool draw_display_frame(gsp_t *c)
     // The wide picture's list for this page starts here: the shown page is the one drawn next (dirq.cpp shows it
     // before the frame draws), so the list is complete when the frame is over.
     board.wide_page = second_page ? 1 : 0;
-    if (board.wide_begin) board.wide_begin(board.user, board.wide_page);
+    auto &before_bars = board.wide_before_bars[board.wide_page];
+    if (board.wide_begin) {
+        before_bars.clear();
+        board.wide_begin(board.user, board.wide_page, describe_wide_page(c, special_screen));
+    }
     if (board.direct_video) {
         native::hit(native_output);
         stop_display_commands(board);
@@ -574,6 +606,13 @@ bool draw_display_frame(gsp_t *c)
     } else if (const auto draw = find_display_overlay(r[A0]); draw && !c->trace && !c->block_profile) {
         const auto address = r[A0];
         if (!service_display_interrupts(c, address)) return false;
+        if (board.wide_begin && (address == frame.horizontal_lines || address == frame.vertical_lines)) {
+            const auto &bitmap = board.screen.bitmap;
+            before_bars.resize(video::kScreenW * video::kScreenH);
+            for (int y = 0; y < video::kScreenH; ++y)
+                std::copy_n(bitmap.px + (page.y + y) * bitmap.w + video::kScreenX, video::kScreenW,
+                            before_bars.data() + y * video::kScreenW);
+        }
         set_program_counter(c, address);
         if (!draw(c, page)) return false;
         set_program_counter(c, pop_word(c));
@@ -700,7 +739,8 @@ bool bind_display_dma(const Symbols &s)
     frame = {s("DISPLAYON"), s("special_screen"), s("page_addr"), s("DMAQ"),
              s("DMAQCUR"), s("DMAQ") + D::NOBJ * D::BQCELL, s("WORLDTLX"), s("WORLDTLY"), s("WORLDTL"),
              s("SCRNTL"), s("SCRNLR"), s("TOP_LEFT"), s("BOT_RIGHT"), s("BAKLST"), s("OBJLST"), s("present_pos"),
-             s("WHICH_SCREEN"), s("__blk210#doff"), s("__blk210#noman"), s("HALT")};
+             s("WHICH_SCREEN"), s("__blk210#doff"), s("__blk210#noman"), s("HALT"), s("GAMSTATE"),
+             s("LINE_1"), s("LINE_START"), s("LINES"), s("LINES_VERT")};
     reset = {s("SCROLLX"), s("SCROLLY"), s("dcode_p"), s("OBJSTR"), s("OFREE"), s("BAKBITS"), s("DUMRETS")};
     if (frame.manual_end != s("gndstat")) { s.error = "unexpected size of the manual DMA queue"; return false; }
     return s.error.empty();

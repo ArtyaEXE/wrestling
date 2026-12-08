@@ -306,10 +306,9 @@ void FrontMenu::play_selection(unsigned players)
 {
     const auto *old = picture();
     departure_.assign(old, old + kScreenW * kScreenH);
-    if (wide_frame()) {  // the picture held while the doors close, as the wide composition of the same page
-        compose_wide();
-        wide_departure_ = wide_pixels_;
-    }
+    // Preserve the outgoing page in both aspects in case the display view changes during the doors.
+    compose_wide();
+    wide_departure_ = wide_pixels_;
     if (paused() && (!core_.restart() || !wait_for_attract())) {
         if (error_.empty()) error_ = core_.error();
         return;
@@ -590,12 +589,7 @@ void FrontMenu::loaded_game()
 bool FrontMenu::step(ArcadeInput in)
 {
     if (game::training_requested) in.player[1] &= ~BTN_START;  // Training is a solo route from character select on.
-    if (confirm_pending_ && (!display_ || !display_->display_pending())) {
-        // The window loop reverted the trial (or it was answered elsewhere): the page must show the confirmed mode.
-        confirm_pending_ = false;
-        if (display_) display_candidate_ = display_->display();
-        dirty_ = true;
-    }
+    if (!display_ || !display_->display_pending()) display_trial_finished();
     if (background_.empty()) return core_.step(in);
     if (!error_.empty()) return false;
     in.test = false;
@@ -868,7 +862,13 @@ const char *FrontMenu::display_choice(int row, int value) const
     switch (row) {
     case 0: return value == 0 ? "WINDOWED" : value == 1 ? "BORDERLESS" : "FULLSCREEN";
     case 1: {
-        const std::string name = display_ ? Renderer::display_name(value) : "DISPLAY 1";
+        std::string name = display_ ? Renderer::display_name(value) : "DISPLAY 1";
+        for (char &c : name) if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
+        constexpr int max_width = 125;
+        if (text_width(name) > max_width) {
+            while (text_width(name) > max_width - text_width("...")) name.pop_back();
+            name += "...";
+        }
         std::snprintf(out, sizeof display_value_text_, "%s", name.c_str());
         return out;
     }
@@ -881,14 +881,14 @@ const char *FrontMenu::display_choice(int row, int value) const
         } else {
             const auto sizes = display_resolutions();
             if (sizes.empty()) return "UNAVAILABLE";
-            const auto &size = sizes[value];
+            const auto &size = sizes[std::clamp(value, 0, static_cast<int>(sizes.size()) - 1)];
             std::snprintf(out, sizeof display_value_text_, "%dX%d", size.first, size.second);
         }
         return out;
     }
     case 3: {
         const auto rates = display_refresh_rates();
-        const int refresh = !rates.empty() ? rates[value]
+        const int refresh = !rates.empty() ? rates[std::clamp(value, 0, static_cast<int>(rates.size()) - 1)]
                         : display_ && display_candidate_.mode != WindowMode::Fullscreen
                               ? Renderer::desktop_mode(display_candidate_.monitor).refresh : 0;
         if (!refresh) return "AUTO";
@@ -943,7 +943,9 @@ void FrontMenu::change_display(int row, int delta)
         c.window_x = c.window_y = -1;
         break;
     case 2: {
-        const auto size = display_resolutions()[value];
+        const auto sizes = display_resolutions();
+        if (value >= static_cast<int>(sizes.size())) return;
+        const auto size = sizes[value];
         if (c.mode == WindowMode::Windowed) {
             c.window_width = size.first;
             c.window_height = size.second;
@@ -953,7 +955,12 @@ void FrontMenu::change_display(int row, int delta)
         }
         break;
     }
-    case 3: c.fullscreen_refresh = display_refresh_rates()[value]; break;
+    case 3: {
+        const auto rates = display_refresh_rates();
+        if (value >= static_cast<int>(rates.size())) return;
+        c.fullscreen_refresh = rates[value];
+        break;
+    }
     case 4: c.frame_view = value == 0 ? FrameView::Wide : FrameView::Classic; break;
     case 5: c.square_pixels = value != 0; break;
     case 6: c.filter = static_cast<ScaleFilter>(value); break;
@@ -1062,7 +1069,8 @@ int FrontMenu::confirm_hit(int x, int y) const
 // or the match), with the same two buttons and the one real-time countdown.
 void FrontMenu::draw_confirm_dialog()
 {
-    const long left = static_cast<long>(confirm_deadline_ - std::min(confirm_deadline_, SDL_GetTicks64() + 999)) / 1000;
+    const uint64_t remaining = confirm_deadline_ - std::min(confirm_deadline_, SDL_GetTicks64());
+    const long left = static_cast<long>((remaining + 999) / 1000);
     // The panel and the buttons: the same boxes the mouse and the focus use (confirm_button).
     const Box panel{76, 62, 248, 160};
     for (int y = std::max(0, panel.y); y < std::min(kScreenH, panel.y + panel.h); ++y)
@@ -1315,12 +1323,15 @@ void FrontMenu::compose_wide()
         if (frame)
             for (size_t i = 0; i < wide_pixels_.size(); ++i)
                 wide_pixels_[i] = 0xff000000u | ((frame[i] & 0x00fefefeu) >> 1);
-        else if (!pixels_.empty())
-            stretch_background(wide_pixels_.data(), pixels_.data());
-    } else if (!visible()) {
-        // A game frame with the shared confirmation dialog over it: the wide game picture, then the dialog layer.
+        else {
+            video::widen_classic_picture(core_.frame_argb(), wide_pixels_.data());
+            for (auto &pixel : wide_pixels_) pixel = 0xff000000u | ((pixel & 0x00fefefeu) >> 1);
+        }
+    } else if (page_ == Page::game || page_ == Page::starting) {
+        // Reveal the board's page behind the doors, including while the first selection page is being prepared.
         const uint32_t *frame = core_.frame_argb_wide();
         if (frame) std::copy(frame, frame + wide_pixels_.size(), wide_pixels_.begin());
+        else video::widen_classic_picture(core_.frame_argb(), wide_pixels_.data());
     } else if (!background_.empty())
         stretch_background(wide_pixels_.data(), background_.data());
     ui_layer_.assign(static_cast<size_t>(kScreenW) * kScreenH, 0);

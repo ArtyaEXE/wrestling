@@ -4,6 +4,7 @@ python tools/check_state_truncation.py PLAYER WORK
 """
 import argparse
 import os
+from pathlib import Path
 import subprocess
 
 
@@ -38,7 +39,7 @@ def main():
         return 1
     # Truncated anywhere inside the register array (magic 4 + 32 * 4 bytes) or at fixed fields after it
     # must be rejected, not partly applied.
-    cuts = [4, 40, 68, 130, 132 + 2, 132 + 4 + 2, len(data) // 2]
+    cuts = [4, 40, 68, 130, 132 + 2, 132 + 4 + 2, len(data) // 2, len(data) - 1]
     for cut in cuts:
         truncated = os.path.join(args.work, f'trunc_{cut}.state')
         with open(truncated, 'wb') as f:
@@ -48,7 +49,26 @@ def main():
         if result.returncode == 0:
             print(f'a snapshot truncated at {cut} bytes was accepted')
             return 1
-    print(f'truncated snapshots rejected ({len(cuts)} cuts); the complete one loads')
+
+    # The rejected quick-load must also leave the current profile intact. The booted control and the
+    # quick-load case start with identical CMOS that differs from the snapshot's in an unused byte.
+    initial_profile = bytearray(Path(cmos).read_bytes())
+    snapshot_marker = initial_profile[-1]
+    initial_profile[-1] ^= 0x5a
+    control_profile = Path(args.work) / 'control.cmos'
+    live_profile = Path(args.work) / 'live.cmos'
+    for profile in (control_profile, live_profile):
+        profile.write_bytes(initial_profile)
+    control = run(args.player, ['--headless', '150', '--cmos', str(control_profile)])
+    bad_tail = str(Path(args.work) / f'trunc_{len(data) - 1}.state')
+    live = run(args.player, ['--headless', '150', '--cmos', str(live_profile), '--load-at', '149', bad_tail])
+    if control.returncode != 0 or control_profile.read_bytes()[-1] == snapshot_marker:
+        print('the control run did not produce a profile distinguishable from the snapshot')
+        return 1
+    if live.returncode == 0 or 'load-at 149: failed' not in live.stdout or live_profile.read_bytes() != control_profile.read_bytes():
+        print('the rejected quick-load changed the live profile or was accepted')
+        return 1
+    print(f'truncated snapshots rejected ({len(cuts)} cuts); quick-load preserved the profile; complete snapshot loads')
     return 0
 
 

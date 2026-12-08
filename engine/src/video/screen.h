@@ -33,8 +33,12 @@ struct Screen {
     void set_color(uint32_t index, uint16_t value) { colors[index & (kColors - 1)] = value & 0x7FFF; }
     // The shown picture, kScreenW x kScreenH, 0xAARRGGBB: each pixel's color from the color RAM (5 bits a channel
     // widened to 8); palettes 128 and up show black; rows past the bitmap show color 0.
-    void to_argb(uint32_t *out) const;
+    void to_argb(uint32_t *out, int pitch = kScreenW, int first_column = 0) const;
 };
+
+// Keep the board's picture at its original size and continue its edge pixels across the wider canvas.
+void extend_classic_edges(uint32_t *wide);
+void widen_classic_picture(const uint32_t *classic, uint32_t *wide);
 
 // The wide picture, kWideW x kWideH pixels (palette << 8 | color, a row at a time), to 0xAARRGGBB. The palette works
 // like the shown picture's: each pixel's color from the color RAM, palettes 128 and up show black.

@@ -30,7 +30,12 @@ public:
     // settings: a file the display choices are read from and saved to ("" = none)
     bool open(const char *title, int game_w, int game_h, int win_w, int win_h, std::string &error,
               const std::string &settings = "", bool safe_video = false);
-    void present(const uint32_t *argb, bool ready = true);
+    // Present a picture of w x h (the classic frame or the wide one): native size uploaded, the graphics card scales
+    // it to the output with the aspect from w and the classic pixel size.
+    void present(const uint32_t *argb, int width, int height, bool ready = true);
+    // The picture the game draws: the classic 4:3 frame or the wide 16:9 one.
+    FrameView frame_view() const { return frame_view_; }
+    void set_frame_view(FrameView view);
     // the stone doors between screens (stone_transition.h)
     void start_screen_change(const uint32_t *outgoing, const std::vector<uint32_t> &art);
     bool cover_for_handoff(const uint32_t *outgoing, const std::vector<uint32_t> &art,
@@ -78,6 +83,7 @@ public:
 
 private:
     SDL_Rect picture_rect() const;  // where the picture goes in the output (renderer pixels)
+    bool ensure_picture(int w, int h);  // the texture at the picture's native size
     void load_settings();
     void save_settings();
     bool apply_output(const DisplayConfig &config, std::string &error);  // the SDL calls + verification
@@ -94,7 +100,9 @@ private:
     SDL_Texture *pre_ = nullptr;        // Sharp / Pixel: the picture enlarged by whole numbers
     SDL_Texture *scan_ = nullptr;       // the scanline mask, one column
     int pre_w_ = 0, pre_h_ = 0;
-    int gw_ = 0, gh_ = 0;
+    int gw_ = 0, gh_ = 0;            // the classic picture's size (the window is sized for it)
+    int pic_w_ = 0, pic_h_ = 0;      // the picture presented now: gw_ x gh_ or the wide one
+    FrameView frame_view_ = FrameView::Classic;
     ScaleFilter filter_ = ScaleFilter::Sharp;
     bool square_pixels_ = false;
     bool scanlines_ = false;

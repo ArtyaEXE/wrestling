@@ -106,12 +106,26 @@ int y_coord(uint32_t v) { return static_cast<int16_t>(v >> 16); }
 // The command as the blitter receives it before the classic clip, for the wide picture (machine.h, core_machine.cpp).
 // position, size, control, source, palette and scale are the object's own values: the flip and page adjustments are
 // the same ones the clip's tail makes, only without the clip. The game's registers and flags are left as they were.
+// flags is the object's own word (r[A1]): a screen-relative sprite is HUD, and the wide picture pins the HUD to its
+// edges - the left half's elements move left by the extra width and the right half's to the right, keeping the
+// classic frame's margins, while centered prompts (the timer, messages) stay centered. Arena objects are drawn by
+// the camera and do not move.
 void record_wide(gsp_t *c, uint32_t position, uint32_t size, uint32_t control, uint32_t source, uint32_t palette,
-                 uint32_t scale, bool flip_x, bool flip_y)
+                 uint32_t scale, uint32_t flags, bool background, bool flip_x, bool flip_y)
 {
     auto &m = *machine::machine_of(c);
     if (!m.wide_draw) return;
     const uint32_t n = c->n, v = c->v, z = c->z, carry = c->c;
+    if (std::getenv("WWF_WIDE_DEBUG") && y_coord(position) > 200 && x_coord(position) < 200)
+        std::fprintf(stderr, "wide: bg=%d flags=%04X pos=%d,%d size=%d,%d pal=%08X ctrl=%08X\n", background ? 1 : 0,
+                     static_cast<unsigned>(flags), x_coord(position), y_coord(position), x_coord(size), y_coord(size),
+                     static_cast<unsigned>(c->r[A8]), static_cast<unsigned>(control));
+    if (!background && (flags & D::M_SCRNREL)) {
+        const int left = x_coord(position), width = x_coord(size), center = left + width / 2;
+        if (center < video::kScreenW / 2 - 30) position = xy(static_cast<uint32_t>(left - video::kWideLeft), position >> 16);
+        else if (center > video::kScreenW / 2 + 30)
+            position = xy(static_cast<uint32_t>(left + video::kWideLeft), position >> 16);
+    }
     if (flip_x) position = gsp_addxy(c, position, static_cast<uint16_t>(size - 1));
     if (flip_y) position = gsp_addxy(c, position, xy(0, static_cast<uint16_t>((size >> 16) - 1)));
     position = gsp_addxy(c, position, c->r[B0 + 2]);
@@ -172,7 +186,7 @@ bool prepare_sprite(gsp_t *c, uint32_t slot, bool background)
     }
     // The object as submitted, before the classic clip the next lines apply: the wide picture draws the whole arena
     // from it (core_machine.cpp), so objects the clip cuts off or drops entirely are still there.
-    record_wide(c, position, size, control, source, r[A8], r[A5], flip_x, flip_y);
+    record_wide(c, position, size, control, source, r[A8], r[A5], r[A1], background, flip_x, flip_y);
     const auto bottom_right = gsp_subxy(c, gsp_addxy(c, position, size), r[A13]);
     const auto right = std::max(0, x_coord(bottom_right)), bottom = std::max(0, y_coord(bottom_right));
     r[B0] = xy(right, bottom);

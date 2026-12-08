@@ -17,6 +17,9 @@ public:
     bool open(const std::string &gen_dir, const std::string &cmos_path);
     bool step(ArcadeInput input);
     const uint32_t *picture();
+    // The wide picture of the same scene (video/screen.h kWideW x kWideH), or null when the menu draws on the classic
+    // canvas (the caller then presents picture()).
+    const uint32_t *picture_wide();
     bool visible() const { return page_ != Page::game; }
     bool paused() const { return page_ == Page::pause; }
     bool preparing_selection() const { return page_ == Page::starting; }
@@ -67,7 +70,7 @@ private:
     bool details() const { return page_ == Page::gameplay || page_ == Page::audio || page_ == Page::display; }
     void section_title(int index, int x, int y, bool gold);
     // the Display page: scaling, aspect, scanlines, full screen
-    static constexpr int kDisplayRows = 9;  // mode, monitor, resolution, refresh, aspect, scaling, scanlines, apply, back
+    static constexpr int kDisplayRows = 10;  // mode, monitor, resolution, refresh, frame, aspect, scaling, scanlines, apply, back
     int display_value(int row) const;
     int display_choices(int row) const;
     const char *display_name(int row) const;

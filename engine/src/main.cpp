@@ -6,7 +6,7 @@
 // Window keys: P1 Enter start, W A S D + G H J / V B N; P2 keypad Enter start, arrows + keypad 7 8 9 / 4 5 6
 // (src/input.cpp); 5/6 coins;
 // Esc pauses an experimental match, F11 full screen,
-// F9 aspect 4:3 / square pixels, F10 scaling (sharp / pixel perfect / smooth), F5 scanlines, F7 quick save,
+// F9 aspect 4:3 / square pixels, F10 scaling (sharp / pixel perfect / smooth), F5 scanlines, F12 picture 16:9 / 4:3, F7 quick save,
 // F8 quick load, Tab (hold) fast forward. The display choices are kept in display.txt.
 #include <SDL.h>
 
@@ -871,6 +871,11 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
                 case SDLK_F9: ren.toggle_aspect(); menu.display_changed(); break;
                 case SDLK_F10: ren.cycle_filter(); menu.display_changed(); break;
                 case SDLK_F5: ren.toggle_scanlines(); menu.display_changed(); break;
+                case SDLK_F12:
+                    ren.set_frame_view(ren.frame_view() == wwf::FrameView::Wide ? wwf::FrameView::Classic
+                                                                                : wwf::FrameView::Wide);
+                    menu.display_changed();
+                    break;
                 case SDLK_F7: if (!online) std::printf("quick save: %s\n", core.save_state("quick.state") ? "ok" : "failed"); break;
                 case SDLK_F8: {
                     if (online || menu.transitioning()) break;
@@ -1013,7 +1018,16 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
         if (n == 8) acc = 0;
         if (waiting_for_input && n == 0 && !ren.changing_screen()) { SDL_Delay(1); continue; }
         const Uint64 render_start = log ? SDL_GetPerformanceCounter() : 0;
-        ren.present(menu.picture(), !menu.preparing_selection());
+        const uint32_t *frame = menu.picture();
+        int frame_w = wwf::kScreenW, frame_h = wwf::kScreenH;
+        if (ren.frame_view() == wwf::FrameView::Wide) {
+            if (const uint32_t *wide = menu.picture_wide()) {
+                frame = wide;
+                frame_w = wwf::video::kWideW;
+                frame_h = wwf::video::kWideH;
+            }
+        }
+        ren.present(frame, frame_w, frame_h, !menu.preparing_selection());
         if (log) log->duration(steps ? steps-1 : 0, wwf::CoopLog::present, (SDL_GetPerformanceCounter()-render_start)*1000.0/freq);
         shown++;
         if (o.dev) SDL_SetWindowTitle(ren.window(), dev_status().c_str());    }

@@ -54,6 +54,8 @@ bool Renderer::open(const char *title, int game_w, int game_h, int win_w, int wi
         error = std::string("texture: ") + SDL_GetError();
         return false;
     }
+    pic_w_ = gw_;
+    pic_h_ = gh_;
     if (!safe_video_ && display_.mode != WindowMode::Windowed) {
         std::string ignored;
         apply_output(display_, ignored);  // a mode the current displays no longer offer falls back to the window
@@ -63,18 +65,31 @@ bool Renderer::open(const char *title, int game_w, int game_h, int win_w, int wi
 }
 
 // The picture's place in the output: as large as fits with the chosen aspect, centered; Pixel: a whole-number
-// vertical scale.
+// vertical scale. The aspect is the picture's own: the classic 4:3 frame or the wide 16:9 one (the classic pixel size,
+// so the wide picture is 16:9 at the same height).
 SDL_Rect Renderer::picture_rect() const
 {
     int ow = 0, oh = 0;
     SDL_GetRendererOutputSize(ren_, &ow, &oh);
-    const double aspect = square_pixels_ ? static_cast<double>(gw_) / gh_ : 4.0 / 3.0;
+    const int w0 = pic_w_ > 0 ? pic_w_ : gw_, h0 = pic_h_ > 0 ? pic_h_ : gh_;
+    const double aspect = square_pixels_ ? static_cast<double>(w0) / h0 : (4.0 / 3.0) * w0 / gw_;
     int h = std::min(oh, static_cast<int>(std::floor(ow / aspect)));
-    if (filter_ == ScaleFilter::Pixel && h >= gh_) h = h / gh_ * gh_;
+    if (filter_ == ScaleFilter::Pixel && h >= h0) h = h / h0 * h0;
     int w = static_cast<int>(std::lround(h * aspect));
-    if (square_pixels_ && filter_ == ScaleFilter::Pixel) w = h / gh_ * gw_;
+    if (square_pixels_ && filter_ == ScaleFilter::Pixel) w = h / h0 * w0;
     w = std::min(w, ow);
     return SDL_Rect{(ow - w) / 2, (oh - h) / 2, w, h};
+}
+
+bool Renderer::ensure_picture(int w, int h)
+{
+    if (!ren_ || w <= 0 || h <= 0) return false;
+    if (tex_ && pic_w_ == w && pic_h_ == h) return true;
+    if (tex_) SDL_DestroyTexture(tex_);
+    tex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+    pic_w_ = w;
+    pic_h_ = h;
+    return tex_ != nullptr;
 }
 
 bool Renderer::to_game(int win_x, int win_y, int &game_x, int &game_y) const
@@ -86,9 +101,9 @@ bool Renderer::to_game(int win_x, int win_y, int &game_x, int &game_y) const
     const double x = static_cast<double>(win_x) * ow / ww, y = static_cast<double>(win_y) * oh / wh;  // high DPI
     const SDL_Rect r = picture_rect();
     if (r.w <= 0 || r.h <= 0) return false;
-    game_x = static_cast<int>(std::floor((x - r.x) * gw_ / r.w));
-    game_y = static_cast<int>(std::floor((y - r.y) * gh_ / r.h));
-    return game_x >= 0 && game_x < gw_ && game_y >= 0 && game_y < gh_;
+    game_x = static_cast<int>(std::floor((x - r.x) * (pic_w_ > 0 ? pic_w_ : gw_) / r.w));
+    game_y = static_cast<int>(std::floor((y - r.y) * (pic_h_ > 0 ? pic_h_ : gh_) / r.h));
+    return game_x >= 0 && game_x < (pic_w_ > 0 ? pic_w_ : gw_) && game_y >= 0 && game_y < (pic_h_ > 0 ? pic_h_ : gh_);
 }
 
 bool Renderer::ensure_prescaled(int w, int h)
@@ -151,7 +166,7 @@ bool Renderer::cover_for_handoff(const uint32_t *outgoing, const std::vector<uin
     while (curtain_.active() && !curtain_.covered()) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) if (event.type == SDL_QUIT) return false;
-        present(outgoing, false);
+        present(outgoing, gw_, gh_, false);
         pump_audio();
         SDL_Delay(1);
     }
@@ -159,9 +174,11 @@ bool Renderer::cover_for_handoff(const uint32_t *outgoing, const std::vector<uin
     return true;
 }
 
-void Renderer::present(const uint32_t *argb, bool ready)
+void Renderer::present(const uint32_t *argb, int width, int height, bool ready)
 {
-    if (curtain_.active()) {
+    if (!ensure_picture(width, height)) return;
+    const bool classic = width == gw_ && height == gh_;
+    if (curtain_.active() && classic) {
         const Uint64 now = SDL_GetPerformanceCounter();
         const Uint64 tick = static_cast<Uint64>(SDL_GetPerformanceFrequency() / kArcadeHz);
         if (!next_tick_) next_tick_ = now + tick;
@@ -182,7 +199,7 @@ void Renderer::present(const uint32_t *argb, bool ready)
             argb = composed_.data();
         }
     }
-    SDL_UpdateTexture(tex_, nullptr, argb, gw_ * static_cast<int>(sizeof(uint32_t)));
+    SDL_UpdateTexture(tex_, nullptr, argb, width * static_cast<int>(sizeof(uint32_t)));
     const SDL_Rect dst = picture_rect();
     SDL_SetRenderTarget(ren_, nullptr);
     SDL_SetRenderDrawColor(ren_, 0, 0, 0, 255);
@@ -193,9 +210,9 @@ void Renderer::present(const uint32_t *argb, bool ready)
     } else {
         // sharp bilinear: whole-number enlargement with nearest pixels, then smoothly the rest of the way
         SDL_SetTextureScaleMode(tex_, SDL_ScaleModeNearest);
-        const int kx = std::max(1, dst.w / gw_), ky = std::max(1, dst.h / gh_);
-        const bool exact = dst.w == gw_ * kx && dst.h == gh_ * ky;
-        if (exact || !targets_ || !ensure_prescaled(gw_ * kx, gh_ * ky)) {
+        const int kx = std::max(1, dst.w / width), ky = std::max(1, dst.h / height);
+        const bool exact = dst.w == width * kx && dst.h == height * ky;
+        if (exact || !targets_ || !ensure_prescaled(width * kx, height * ky)) {
             SDL_RenderCopy(ren_, tex_, nullptr, &dst);
         } else {
             SDL_SetRenderTarget(ren_, pre_);
@@ -218,6 +235,13 @@ void Renderer::toggle_fullscreen()
 void Renderer::toggle_aspect()
 {
     square_pixels_ = !square_pixels_;
+    save_settings();
+}
+
+void Renderer::set_frame_view(FrameView view)
+{
+    if (view == frame_view_) return;
+    frame_view_ = view;
     save_settings();
 }
 
@@ -456,10 +480,12 @@ void Renderer::set_window_mode(WindowMode mode)
     if (apply_display(config, ignored)) keep_display();
 }
 
-// The settings file: "key value" lines. The old fullscreen 0/1 migrate to Windowed/Borderless.
+// The settings file: "key value" lines. The old fullscreen 0/1 migrate to Windowed/Borderless. A new installation
+// starts with the wide picture; a file from before the picture choice existed keeps its classic look.
 void Renderer::default_display()
 {
     display_ = DisplayConfig{};
+    frame_view_ = FrameView::Wide;
     if (display_count() > 0) {
         SDL_Rect usable{};
         if (SDL_GetDisplayUsableBounds(0, &usable) == 0) {
@@ -478,6 +504,7 @@ void Renderer::load_settings()
     if (!f) return;
     char key[32], value[64];
     bool mode_set = false;
+    bool frame_set = false;
     int legacy_fullscreen = -1;
     while (std::fscanf(f, "%31s %63s", key, value) == 2) {
         const std::string k = key, v = value;
@@ -495,10 +522,15 @@ void Renderer::load_settings()
         else if (k == "fullscreen_refresh") display_.fullscreen_refresh = std::atoi(value);
         else if (k == "filter") filter_ = v == "pixel" ? ScaleFilter::Pixel : v == "smooth" ? ScaleFilter::Smooth : ScaleFilter::Sharp;
         else if (k == "aspect") square_pixels_ = v == "square";
+        else if (k == "frame") {
+            frame_view_ = v == "wide" ? FrameView::Wide : FrameView::Classic;
+            frame_set = true;
+        }
         else if (k == "scanlines") scanlines_ = v == "1";
         else if (k == "fullscreen") legacy_fullscreen = std::atoi(value);
     }
     std::fclose(f);
+    if (!frame_set) frame_view_ = FrameView::Classic;  // an older file: the picture it was played with
     if (!mode_set && legacy_fullscreen >= 0)
         display_.mode = legacy_fullscreen ? WindowMode::Borderless : WindowMode::Windowed;
     if (display_.monitor >= display_count()) display_.monitor = 0;
@@ -520,10 +552,11 @@ void Renderer::save_settings()
     const char *mode = display_.mode == WindowMode::Fullscreen ? "fullscreen"
                      : display_.mode == WindowMode::Borderless ? "borderless" : "windowed";
     std::fprintf(f, "mode %s\nmonitor %d\nwindow_w %d\nwindow_h %d\nwindow_x %d\nwindow_y %d\n"
-                    "fullscreen_w %d\nfullscreen_h %d\nfullscreen_refresh %d\nfilter %s\naspect %s\nscanlines %d\n",
+                    "fullscreen_w %d\nfullscreen_h %d\nfullscreen_refresh %d\nframe %s\nfilter %s\naspect %s\n"
+                    "scanlines %d\n",
                  mode, display_.monitor, display_.window_width, display_.window_height, display_.window_x,
                  display_.window_y, display_.fullscreen_width, display_.fullscreen_height,
-                 display_.fullscreen_refresh,
+                 display_.fullscreen_refresh, frame_view_ == FrameView::Wide ? "wide" : "classic",
                  filter_ == ScaleFilter::Pixel ? "pixel" : filter_ == ScaleFilter::Smooth ? "smooth" : "sharp",
                  square_pixels_ ? "square" : "4:3", scanlines_ ? 1 : 0);
     if (std::fclose(f) != 0) return;

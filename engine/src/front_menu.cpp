@@ -722,9 +722,10 @@ int FrontMenu::display_choices(int row) const
     case 1: return display_ ? Renderer::display_count() : 1;
     case 2: return display_resolution_count();
     case 3: return display_refresh_count();
-    case 4: return 2;                          // 4:3 / square
-    case 5: return 3;                          // sharp / pixel / smooth
-    case 6: return 2;                          // scanlines
+    case 4: return 2;                          // widescreen / classic
+    case 5: return 2;                          // 4:3 / square
+    case 6: return 3;                          // sharp / pixel / smooth
+    case 7: return 2;                          // scanlines
     default: return 1;                         // apply, back
     }
 }
@@ -732,7 +733,7 @@ int FrontMenu::display_choices(int row) const
 const char *FrontMenu::display_name(int row) const
 {
     static const char *const names[kDisplayRows] = {"DISPLAY MODE", "MONITOR", "RESOLUTION", "REFRESH RATE",
-                                                    "ASPECT RATIO", "SCALING", "SCANLINES", "APPLY", "BACK"};
+                                                    "FRAME", "ASPECT RATIO", "SCALING", "SCANLINES", "APPLY", "BACK"};
     return names[row];
 }
 
@@ -774,9 +775,10 @@ const char *FrontMenu::display_choice(int row, int value) const
         std::snprintf(out, sizeof display_value_text_, "%d HZ", refresh);
         return out;
     }
-    case 4: return value == 0 ? "4:3" : "SQUARE";
-    case 5: return value == 0 ? "SHARP" : value == 1 ? "PIXEL" : "SMOOTH";
-    case 6: return value ? "ON" : "OFF";
+    case 4: return value == 0 ? "WIDESCREEN 16:9" : "CLASSIC 4:3";
+    case 5: return value == 0 ? "4:3" : "SQUARE";
+    case 6: return value == 0 ? "SHARP" : value == 1 ? "PIXEL" : "SMOOTH";
+    case 7: return value ? "ON" : "OFF";
     default: return "";
     }
 }
@@ -813,9 +815,10 @@ int FrontMenu::display_value(int row) const
         }
         return 0;
     }
-    case 4: return display_ && display_->square_pixels() ? 1 : 0;
-    case 5: return !display_ ? 0 : display_->filter() == ScaleFilter::Sharp ? 0 : display_->filter() == ScaleFilter::Pixel ? 1 : 2;
-    case 6: return display_ && display_->scanlines() ? 1 : 0;
+    case 4: return display_ && display_->frame_view() == FrameView::Wide ? 0 : 1;
+    case 5: return display_ && display_->square_pixels() ? 1 : 0;
+    case 6: return !display_ ? 0 : display_->filter() == ScaleFilter::Sharp ? 0 : display_->filter() == ScaleFilter::Pixel ? 1 : 2;
+    case 7: return display_ && display_->scanlines() ? 1 : 0;
     default: return 0;
     }
 }
@@ -863,10 +866,12 @@ void FrontMenu::change_display(int row, int delta)
         }
         break;
     }
-    case 4: display_->set_square_pixels(value != 0); sound_commands_.push_back(kCursor); dirty_ = true; return;
-    case 5: display_->set_filter(value == 0 ? ScaleFilter::Sharp : value == 1 ? ScaleFilter::Pixel : ScaleFilter::Smooth);
+    case 4: display_->set_frame_view(value == 0 ? FrameView::Wide : FrameView::Classic);
         sound_commands_.push_back(kCursor); dirty_ = true; return;
-    case 6: display_->set_scanlines(value != 0); sound_commands_.push_back(kCursor); dirty_ = true; return;
+    case 5: display_->set_square_pixels(value != 0); sound_commands_.push_back(kCursor); dirty_ = true; return;
+    case 6: display_->set_filter(value == 0 ? ScaleFilter::Sharp : value == 1 ? ScaleFilter::Pixel : ScaleFilter::Smooth);
+        sound_commands_.push_back(kCursor); dirty_ = true; return;
+    case 7: display_->set_scanlines(value != 0); sound_commands_.push_back(kCursor); dirty_ = true; return;
     default: return;
     }
     display_candidate_ = c;
@@ -892,7 +897,7 @@ void FrontMenu::keep_display_page()
     display_->keep_display();
     display_candidate_ = display_->display();
     display_pending_ = false;
-    row_ = 7;
+    row_ = kDisplayRows - 1;  // BACK
     dirty_ = true;
 }
 
@@ -1088,6 +1093,14 @@ const uint32_t *FrontMenu::picture()
         dirty_ = false;
     }
     return pixels_.data();
+}
+
+const uint32_t *FrontMenu::picture_wide()
+{
+    // The arena's wide picture while the front menu does not draw over it. Menus keep the classic canvas until the
+    // wide layout is in (the caller presents the classic picture then).
+    if (!visible() && !transitioning()) return core_.frame_argb_wide();
+    return nullptr;
 }
 
 const uint32_t *FrontMenu::lobby_picture(const std::string &status, const std::string &invite,

@@ -81,7 +81,7 @@ LobbyResult enter_lobby(CoopLink &link, FrontMenu &menu, Renderer &renderer, con
         }
         focus = std::clamp(focus, 0, static_cast<int>(actions.size())-1);
         last_lobby = menu.lobby_picture(status, detail, actions, focus);
-        renderer.present(last_lobby);
+        renderer.present(last_lobby, wwf::kScreenW, wwf::kScreenH);
         pump_audio();
         SDL_Event event;
         if (!SDL_WaitEventTimeout(&event, 8)) continue;

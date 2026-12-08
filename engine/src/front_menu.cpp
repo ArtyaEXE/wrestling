@@ -201,6 +201,7 @@ std::vector<int> FrontMenu::take_sound_commands()
 
 void FrontMenu::enter_main()
 {
+    game::training_requested = false;
     page_ = Page::main;
     row_ = 0;
     glow_tick_ = 0;
@@ -588,6 +589,7 @@ void FrontMenu::loaded_game()
 
 bool FrontMenu::step(ArcadeInput in)
 {
+    if (game::training_requested) in.player[1] &= ~BTN_START;  // Training is a solo route from character select on.
     if (confirm_pending_ && (!display_ || !display_->display_pending())) {
         // The window loop reverted the trial (or it was answered elsewhere): the page must show the confirmed mode.
         confirm_pending_ = false;
@@ -601,9 +603,8 @@ bool FrontMenu::step(ArcadeInput in)
     const uint16_t keys = page_ == Page::coop_difficulty ? host_keys : host_keys | in.player[1];
     const uint16_t edge = keys & ~previous_;
     previous_ = keys;
-    // The shared confirmation dialog goes over whatever screen is up (a menu page or the match). It takes its
-    // buttons' edges first; the game does not also act on the same press.
-    if (confirm_pending_) {
+    // An online trial uses local window input only. The shared match receives the same gameplay input on both peers.
+    if (confirm_pending_ && confirm_uses_game_controls_) {
         uint16_t used = 0;
         if (edge & (BTN_LEFT | BTN_RIGHT | BTN_UP | BTN_DOWN)) {
             confirm_index_ ^= 1;
@@ -766,6 +767,7 @@ void FrontMenu::section_title(int index, int x, int y, bool gold)
 // The Display page. Outside a window (headless) it shows the defaults and applies nothing.
 void FrontMenu::enter_display_page()
 {
+    if (display_) display_->sync_window_geometry();
     display_candidate_ = display_ ? display_->display() : DisplayConfig{};
     confirm_pending_ = false;
     confirm_deadline_ = 0;
@@ -807,32 +809,44 @@ FrontMenu::ValueRowLayout FrontMenu::value_row_layout(int value_width, bool left
     return {kValue - half, kValue + half, left, right};
 }
 
-int FrontMenu::display_resolution_count() const
+std::vector<std::pair<int, int>> FrontMenu::display_resolutions() const
 {
-    if (!display_) return 1;
-    if (display_candidate_.mode == WindowMode::Windowed) return static_cast<int>(Renderer::window_sizes(display_candidate_.monitor).size());
-    if (display_candidate_.mode == WindowMode::Fullscreen) return static_cast<int>(Renderer::display_modes(display_candidate_.monitor).size());
-    return 1;
+    const auto &c = display_candidate_;
+    if (!display_ || c.mode == WindowMode::Borderless) return {};
+    if (c.mode == WindowMode::Windowed) {
+        auto sizes = Renderer::window_sizes(c.monitor);
+        const auto &current = display_->display();
+        const std::pair<int, int> current_size{current.window_width, current.window_height};
+        if (current.monitor == c.monitor && std::find(sizes.begin(), sizes.end(), current_size) == sizes.end())
+            sizes.push_back(current_size);
+        return sizes;
+    }
+    std::vector<std::pair<int, int>> sizes;
+    for (const auto &mode : Renderer::display_modes(c.monitor)) {
+        const std::pair<int, int> size{mode.width, mode.height};
+        if (sizes.empty() || sizes.back() != size) sizes.push_back(size);
+    }
+    return sizes;
 }
 
-int FrontMenu::display_refresh_count() const
+std::vector<int> FrontMenu::display_refresh_rates() const
 {
-    if (!display_ || display_candidate_.mode != WindowMode::Fullscreen) return 1;
-    const auto modes = Renderer::display_modes(display_candidate_.monitor);
-    if (display_candidate_.fullscreen_width == 0) return 1;
-    int count = 0;
-    for (const auto &m : modes)
-        if (m.width == display_candidate_.fullscreen_width && m.height == display_candidate_.fullscreen_height) ++count;
-    return std::max(1, count);
+    const auto &c = display_candidate_;
+    std::vector<int> rates;
+    if (!display_ || c.mode != WindowMode::Fullscreen) return rates;
+    for (const auto &mode : Renderer::display_modes(c.monitor))
+        if (mode.width == c.fullscreen_width && mode.height == c.fullscreen_height)
+            rates.push_back(mode.refresh);
+    return rates;
 }
 
 int FrontMenu::display_choices(int row) const
 {
     switch (row) {
     case 0: return 3;                          // windowed / borderless / fullscreen
-    case 1: return display_ ? Renderer::display_count() : 1;
-    case 2: return display_resolution_count();
-    case 3: return display_refresh_count();
+    case 1: return display_ ? std::max(1, Renderer::display_count()) : 1;
+    case 2: return std::max(1, static_cast<int>(display_resolutions().size()));
+    case 3: return std::max(1, static_cast<int>(display_refresh_rates().size()));
     case 4: return 2;                          // widescreen / classic
     case 5: return 2;                          // 4:3 / square
     case 6: return 3;                          // sharp / pixel / smooth
@@ -860,29 +874,24 @@ const char *FrontMenu::display_choice(int row, int value) const
     }
     case 2: {
         if (!display_) return "1280X720";
-        if (display_candidate_.mode == WindowMode::Windowed) {
-            const auto sizes = Renderer::window_sizes(display_candidate_.monitor);
-            const auto &s = sizes[std::min<size_t>(value, sizes.size() - 1)];
-            std::snprintf(out, sizeof display_value_text_, "%dX%d", s.first, s.second);
-        } else if (display_candidate_.mode == WindowMode::Fullscreen) {
-            const auto modes = Renderer::display_modes(display_candidate_.monitor);
-            if (modes.empty()) return "NONE";
-            const auto &m = modes[std::min<size_t>(value, modes.size() - 1)];
-            std::snprintf(out, sizeof display_value_text_, "%dX%d", m.width, m.height);
+        if (display_candidate_.mode == WindowMode::Borderless) {
+            const auto mode = Renderer::desktop_mode(display_candidate_.monitor);
+            if (!mode.width || !mode.height) return "DESKTOP";
+            std::snprintf(out, sizeof display_value_text_, "DESKTOP %dX%d", mode.width, mode.height);
         } else {
-            return "DESKTOP";
+            const auto sizes = display_resolutions();
+            if (sizes.empty()) return "UNAVAILABLE";
+            const auto &size = sizes[value];
+            std::snprintf(out, sizeof display_value_text_, "%dX%d", size.first, size.second);
         }
         return out;
     }
     case 3: {
-        if (!display_ || display_candidate_.mode != WindowMode::Fullscreen) return " ";
-        int seen = 0, index = 0, refresh = 0;
-        for (const auto &m : Renderer::display_modes(display_candidate_.monitor)) {
-            if (m.width != display_candidate_.fullscreen_width || m.height != display_candidate_.fullscreen_height) continue;
-            if (seen == value) { refresh = m.refresh; break; }
-            ++seen;
-        }
-        (void)index;
+        const auto rates = display_refresh_rates();
+        const int refresh = !rates.empty() ? rates[value]
+                        : display_ && display_candidate_.mode != WindowMode::Fullscreen
+                              ? Renderer::desktop_mode(display_candidate_.monitor).refresh : 0;
+        if (!refresh) return "AUTO";
         std::snprintf(out, sizeof display_value_text_, "%d HZ", refresh);
         return out;
     }
@@ -901,35 +910,21 @@ int FrontMenu::display_value(int row) const
     case 0: return c.mode == WindowMode::Fullscreen ? 2 : c.mode == WindowMode::Borderless ? 1 : 0;
     case 1: return c.monitor;
     case 2: {
-        if (!display_) return 0;
-        if (c.mode == WindowMode::Windowed) {
-            const auto sizes = Renderer::window_sizes(c.monitor);
-            for (size_t i = 0; i < sizes.size(); ++i)
-                if (sizes[i].first == c.window_width && sizes[i].second == c.window_height) return static_cast<int>(i);
-            return 0;
-        }
-        if (c.mode == WindowMode::Fullscreen) {
-            const auto modes = Renderer::display_modes(c.monitor);
-            for (size_t i = 0; i < modes.size(); ++i)
-                if (modes[i].width == c.fullscreen_width && modes[i].height == c.fullscreen_height) return static_cast<int>(i);
-            return 0;
-        }
-        return 0;
+        const auto sizes = display_resolutions();
+        const auto current = c.mode == WindowMode::Fullscreen ? std::pair{c.fullscreen_width, c.fullscreen_height}
+                                                              : std::pair{c.window_width, c.window_height};
+        const auto at = std::find(sizes.begin(), sizes.end(), current);
+        return at == sizes.end() ? 0 : static_cast<int>(at - sizes.begin());
     }
     case 3: {
-        if (!display_ || c.mode != WindowMode::Fullscreen) return 0;
-        int seen = 0;
-        for (const auto &m : Renderer::display_modes(c.monitor)) {
-            if (m.width != c.fullscreen_width || m.height != c.fullscreen_height) continue;
-            if (m.refresh == c.fullscreen_refresh) return seen;
-            ++seen;
-        }
-        return 0;
+        const auto rates = display_refresh_rates();
+        const auto at = std::find(rates.begin(), rates.end(), c.fullscreen_refresh);
+        return at == rates.end() ? 0 : static_cast<int>(at - rates.begin());
     }
-    case 4: return display_ && display_->frame_view() == FrameView::Wide ? 0 : 1;
-    case 5: return display_ && display_->square_pixels() ? 1 : 0;
-    case 6: return !display_ ? 0 : display_->filter() == ScaleFilter::Sharp ? 0 : display_->filter() == ScaleFilter::Pixel ? 1 : 2;
-    case 7: return display_ && display_->scanlines() ? 1 : 0;
+    case 4: return c.frame_view == FrameView::Wide ? 0 : 1;
+    case 5: return c.square_pixels ? 1 : 0;
+    case 6: return static_cast<int>(c.filter);
+    case 7: return c.scanlines ? 1 : 0;
     default: return 0;
     }
 }
@@ -937,79 +932,61 @@ int FrontMenu::display_value(int row) const
 void FrontMenu::change_display(int row, int delta)
 {
     if (!display_) return;
-    DisplayConfig c = display_candidate_;
-    const int choices = display_choices(row), value = std::clamp(display_value(row) + delta, 0, choices - 1);
-    if (value == display_value(row)) return;
+    const int current = display_value(row);
+    const int value = std::clamp(current + delta, 0, display_choices(row) - 1);
+    if (value == current) return;
+    auto &c = display_candidate_;
     switch (row) {
-    case 0: c.mode = value == 0 ? WindowMode::Windowed : value == 1 ? WindowMode::Borderless : WindowMode::Fullscreen;
-        if (c.mode == WindowMode::Fullscreen) {
-            const auto modes = Renderer::display_modes(c.monitor);
-            if (!modes.empty() && !c.fullscreen_width) {
-                c.fullscreen_width = modes.front().width;
-                c.fullscreen_height = modes.front().height;
-                c.fullscreen_refresh = modes.front().refresh;
-            }
-        }
+    case 0: c.mode = static_cast<WindowMode>(value); break;
+    case 1:
+        c.monitor = value;
+        c.window_x = c.window_y = -1;
         break;
-    case 1: c.monitor = value; break;
-    case 2:
+    case 2: {
+        const auto size = display_resolutions()[value];
         if (c.mode == WindowMode::Windowed) {
-            const auto sizes = Renderer::window_sizes(c.monitor);
-            c.window_width = sizes[std::min<size_t>(value, sizes.size() - 1)].first;
-            c.window_height = sizes[std::min<size_t>(value, sizes.size() - 1)].second;
-        } else if (c.mode == WindowMode::Fullscreen) {
-            const auto modes = Renderer::display_modes(c.monitor);
-            if (!modes.empty()) {
-                const auto &m = modes[std::min<size_t>(value, modes.size() - 1)];
-                c.fullscreen_width = m.width;
-                c.fullscreen_height = m.height;
-                c.fullscreen_refresh = m.refresh;
-            }
-        }
-        break;
-    case 3: {
-        const auto modes = Renderer::display_modes(c.monitor);
-        int seen = 0;
-        for (const auto &m : modes) {
-            if (m.width != c.fullscreen_width || m.height != c.fullscreen_height) continue;
-            if (seen == value) { c.fullscreen_refresh = m.refresh; break; }
-            ++seen;
+            c.window_width = size.first;
+            c.window_height = size.second;
+        } else {
+            c.fullscreen_width = size.first;
+            c.fullscreen_height = size.second;
         }
         break;
     }
-    case 4: display_->set_frame_view(value == 0 ? FrameView::Wide : FrameView::Classic);
-        sound_commands_.push_back(kCursor); dirty_ = true; return;
-    case 5: display_->set_square_pixels(value != 0); sound_commands_.push_back(kCursor); dirty_ = true; return;
-    case 6: display_->set_filter(value == 0 ? ScaleFilter::Sharp : value == 1 ? ScaleFilter::Pixel : ScaleFilter::Smooth);
-        sound_commands_.push_back(kCursor); dirty_ = true; return;
-    case 7: display_->set_scanlines(value != 0); sound_commands_.push_back(kCursor); dirty_ = true; return;
+    case 3: c.fullscreen_refresh = display_refresh_rates()[value]; break;
+    case 4: c.frame_view = value == 0 ? FrameView::Wide : FrameView::Classic; break;
+    case 5: c.square_pixels = value != 0; break;
+    case 6: c.filter = static_cast<ScaleFilter>(value); break;
+    case 7: c.scanlines = value != 0; break;
     default: return;
     }
-    // A new mode or monitor may no longer offer the edited size or the chosen fullscreen mode: normalise the draft to
-    // a value the display does offer, so the page and the trial agree on what is selected.
-    if (!display_) return;
-    if (c.monitor < 0 || c.monitor >= Renderer::display_count()) c.monitor = 0;
-    if (c.mode == WindowMode::Windowed) {
-        const auto sizes = Renderer::window_sizes(c.monitor);
-        if (!std::any_of(sizes.begin(), sizes.end(), [&](const std::pair<int, int> &s) {
-                return s.first == c.window_width && s.second == c.window_height;
-            })) {
+
+    if (c.mode == WindowMode::Windowed && row <= 1) {
+        const auto sizes = display_resolutions();
+        const auto size = std::pair{c.window_width, c.window_height};
+        if (std::find(sizes.begin(), sizes.end(), size) == sizes.end()) {
             c.window_width = sizes.front().first;
             c.window_height = sizes.front().second;
         }
-    } else if (c.mode == WindowMode::Fullscreen) {
-        const auto modes = Renderer::display_modes(c.monitor);
-        const bool offered = std::any_of(modes.begin(), modes.end(), [&](const DisplayModeInfo &m) {
-            return m.width == c.fullscreen_width && m.height == c.fullscreen_height &&
-                   (c.fullscreen_refresh == 0 || m.refresh == c.fullscreen_refresh);
-        });
-        if (!offered && !modes.empty()) {
-            c.fullscreen_width = modes.front().width;
-            c.fullscreen_height = modes.front().height;
-            c.fullscreen_refresh = modes.front().refresh;
+    } else if (c.mode == WindowMode::Fullscreen && row <= 2) {
+        const auto desktop = Renderer::desktop_mode(c.monitor);
+        if (row <= 1) {
+            const auto sizes = display_resolutions();
+            const auto size = std::pair{c.fullscreen_width, c.fullscreen_height};
+            if (!sizes.empty() && std::find(sizes.begin(), sizes.end(), size) == sizes.end()) {
+                const auto native = std::find(sizes.begin(), sizes.end(), std::pair{desktop.width, desktop.height});
+                const auto replacement = native == sizes.end() ? sizes.front() : *native;
+                c.fullscreen_width = replacement.first;
+                c.fullscreen_height = replacement.second;
+            }
+        }
+        const auto rates = display_refresh_rates();
+        if (!rates.empty() && std::find(rates.begin(), rates.end(), c.fullscreen_refresh) == rates.end()) {
+            const auto native = std::find(rates.begin(), rates.end(), desktop.refresh);
+            c.fullscreen_refresh = native == rates.end() ? rates.front() : *native;
         }
     }
-    display_candidate_ = c;
+    display_message_.clear();
     sound_commands_.push_back(kCursor);
     dirty_ = true;
 }
@@ -1019,18 +996,21 @@ void FrontMenu::apply_display_page()
     if (!display_ || confirm_pending_ || !display_dirty()) return;  // Apply is disabled until the draft changes
     std::string error;
     if (!display_->apply_display(display_candidate_, error)) {
-        // The renderer restored the previous mode; say why on the page instead of doing nothing.
-        display_message_ = error.empty() ? "THE DISPLAY MODE COULD NOT BE SET" : error;
+        std::fprintf(stderr, "Display change rejected: %s\n", error.c_str());
+        display_message_ = display_candidate_.mode == WindowMode::Fullscreen
+                               ? "FULLSCREEN MODE UNAVAILABLE" : "DISPLAY MODE UNAVAILABLE";
         dirty_ = true;
         return;
     }
     display_message_.clear();
-    start_confirm(display_->display_deadline());
+    if (display_->display_pending()) start_confirm(display_->display_deadline());
+    else finish_confirm();
 }
 
 void FrontMenu::start_confirm(uint64_t deadline)
 {
     confirm_pending_ = true;
+    confirm_uses_game_controls_ = true;
     confirm_deadline_ = deadline;
     confirm_index_ = 0;
     sound_commands_.push_back(kPick);
@@ -1041,10 +1021,7 @@ bool FrontMenu::display_dirty() const
 {
     if (!display_) return false;
     const DisplayConfig &c = display_candidate_, &d = display_->display();
-    return c.mode != d.mode || c.monitor != d.monitor ||
-           c.window_width != d.window_width || c.window_height != d.window_height ||
-           c.fullscreen_width != d.fullscreen_width || c.fullscreen_height != d.fullscreen_height ||
-           c.fullscreen_refresh != d.fullscreen_refresh;
+    return !c.same_output(d) || !c.same_picture(d);
 }
 
 void FrontMenu::finish_confirm()
@@ -1059,7 +1036,7 @@ void FrontMenu::keep_display_page()
     if (!display_) return;
     display_->keep_display();
     finish_confirm();
-    row_ = kDisplayRows - 1;  // BACK
+    if (page_ == Page::display) row_ = kDisplayRows - 1;  // BACK
     sound_commands_.push_back(kPick);
 }
 
@@ -1068,7 +1045,7 @@ void FrontMenu::revert_display_page()
     if (!display_ || !confirm_pending_) return;
     display_->revert_display();
     finish_confirm();
-    row_ = kDisplayRows - 2;  // APPLY
+    if (page_ == Page::display) row_ = kDisplayRows - 2;  // APPLY
     sound_commands_.push_back(kCursor);
 }
 

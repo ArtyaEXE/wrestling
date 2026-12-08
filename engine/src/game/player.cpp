@@ -7,6 +7,7 @@
 #include "game/training.h"
 #include "game/private_coop.h"
 #include "game/select_navigation.h"
+#include "game/select_backdrop.h"
 #include "xlat/eq.h"
 
 #include "game/boot.h"
@@ -326,126 +327,6 @@ void wide_draw(void *user, const machine::WideCommand &command)
 // Everything the game drew for that page before the classic clip is drawn, so the arena continues to the wide edges.
 // In a match the screen-relative sprites (the HUD) are pinned to the wide edges: the left half's elements move left by
 // the extra width, the right half's to the right, centered prompts stay centered; other screens keep their layout.
-// The wrestler select screen in the wide picture (the classic 4:3 picture keeps its layout): the big portraits keep
-// their proportions and are fitted, centered, into their panels' inner areas above the name; the thumbnails are fitted,
-// centered, into their grid cells; the selection frame takes the selected cell's rectangle. Identified from the
-// objects' geometry (the screen's tiles, thumbnails, frame and name), not from a screen id.
-namespace {
-
-struct SelectPlacement { bool active = false; int x = 0, y = 0, scale_x = 256, scale_y = 256; };
-
-std::vector<SelectPlacement> select_layout(const std::vector<machine::WideCommand> &objects, int start_row)
-{
-    struct Item { size_t index; int x, y, w, h; };
-    std::vector<Item> thumbs, tiles, frames, names;
-    for (size_t i = 0; i < objects.size(); ++i) {
-        const auto words = objects[i].command.words();
-        const int x = static_cast<int16_t>(words[4]) - video::kScreenX;
-        const int y = static_cast<int16_t>(words[5]) - start_row;
-        const int w = static_cast<int16_t>(words[6]);
-        const int h = static_cast<int16_t>(words[7]);
-        if (w <= 0 || h <= 0 || x + w <= 0 || x >= video::kScreenW || y + h <= 0 || y >= video::kScreenH) continue;
-        const bool thumb = w >= 30 && w <= 38 && h >= 38 && h <= 44;
-        const bool frame = w >= 36 && w <= 45 && h >= 42 && h <= 48;
-        const bool tile = !thumb && !frame && w >= 25 && h >= 28 && w * h > 1000;
-        if (thumb) thumbs.push_back({i, x, y, w, h});
-        else if (frame) frames.push_back({i, x, y, w, h});
-        else if (tile) tiles.push_back({i, x, y, w, h});
-        if (h <= 12 && w >= 25 && y >= 160) names.push_back({i, x, y, w, h});
-    }
-    std::vector<SelectPlacement> out(objects.size());
-    if (thumbs.size() < 2 || tiles.size() < 2) return out;
-    const auto wide = [](int v) {
-        return static_cast<int>(std::lround(v * static_cast<double>(video::kWideW) / video::kScreenW));
-    };
-    int grid_left = video::kWideW, grid_right = 0;
-    for (const Item &t : thumbs) {
-        const int cx = wide(t.x);
-        grid_left = std::min(grid_left, cx);
-        grid_right = std::max(grid_right, cx + wide(40));
-    }
-    int name_y = video::kScreenH;
-    for (const Item &n : names) name_y = std::min(name_y, n.y);
-    if (name_y >= video::kScreenH) name_y = 176;
-    struct Block { int x, y, w, h; };
-    // The select screen's two panels are the plates at classic columns 4..208 and 208..404.
-    const auto panel = [&](int x0, int x1, bool right_of_grid) {
-        Block b{wide(x0) + 4, 4, wide(x1) - wide(x0) - 8, name_y - 4 - 4};
-        if (right_of_grid) {
-            const int left = grid_right + 4;
-            if (left > b.x) { b.w -= left - b.x; b.x = left; }
-        } else {
-            const int right = grid_left - 4;
-            if (right < b.x + b.w) b.w = right - b.x;
-        }
-        return b;
-    };
-    const Block p1 = panel(4, 208, false), p2 = panel(208, 404, true);
-    for (int half = 0; half < 2; ++half) {
-        std::vector<const Item *> group;
-        for (const Item &t : tiles)
-            if ((t.x + t.w / 2 < video::kScreenW / 2) == (half == 0)) group.push_back(&t);
-        if (group.empty()) continue;
-        int mx = 1 << 20, my = 1 << 20, mr = 0, mb = 0;
-        for (const Item *t : group) {
-            mx = std::min(mx, t->x); my = std::min(my, t->y);
-            mr = std::max(mr, t->x + t->w); mb = std::max(mb, t->y + t->h);
-        }
-        const Block &b = half == 0 ? p1 : p2;
-        const int mw = mr - mx, mh = mb - my;
-        if (mw <= 0 || mh <= 0 || b.w <= 16 || b.h <= 16) continue;
-        const double s = std::min(static_cast<double>(b.w) / mw, static_cast<double>(b.h) / mh);
-        const auto scale = static_cast<int>(std::floor(256.0 / s));
-        for (const Item *t : group) {
-            SelectPlacement &p = out[t->index];
-            p.active = true;
-            p.x = b.x + static_cast<int>(std::lround((t->x - mx) * s)) +
-                  (b.w - static_cast<int>(std::lround(mw * s))) / 2;
-            p.y = b.y + static_cast<int>(std::lround((t->y - my) * s)) +
-                  (b.h - static_cast<int>(std::lround(mh * s))) / 2;
-            p.scale_x = p.scale_y = scale;
-        }
-    }
-    for (const Item &t : thumbs) {
-        const int cell_w = wide(40), cell_h = 44;
-        const double s = std::min(static_cast<double>(cell_w) / t.w, static_cast<double>(cell_h) / t.h);
-        SelectPlacement &p = out[t.index];
-        p.active = true;
-        p.x = wide(t.x) + (cell_w - static_cast<int>(std::lround(t.w * s))) / 2;
-        p.y = t.y + (cell_h - static_cast<int>(std::lround(t.h * s))) / 2;
-        p.scale_x = p.scale_y = static_cast<int>(std::floor(256.0 / s));
-    }
-    for (const Item &f : frames) {
-        const Item *cell = nullptr;
-        for (const Item &t : thumbs)
-            if (f.x <= t.x + t.w / 2 && f.x + f.w >= t.x + t.w / 2 &&
-                f.y <= t.y + t.h / 2 && f.y + f.h >= t.y + t.h / 2) { cell = &t; break; }
-        if (!cell) continue;
-        const int cell_w = wide(40), cell_h = 44;
-        SelectPlacement &p = out[f.index];
-        p.active = true;
-        p.x = wide(cell->x);
-        p.y = cell->y;
-        p.scale_x = static_cast<int>(std::lround(256.0 * f.w / cell_w));
-        p.scale_y = static_cast<int>(std::lround(256.0 * f.h / cell_h));
-    }
-    for (const Item &n : names) {
-        const Block &b = n.x + n.w / 2 < video::kScreenW / 2 ? p1 : p2;
-        SelectPlacement &p = out[n.index];
-        p.active = true;
-        p.x = b.x + b.w / 2 - n.w / 2;
-        p.y = n.y;
-        p.scale_x = p.scale_y = 256;
-    }
-    // The layout above is in the wide picture's columns; the command's position is the classic screen's, which the
-    // draw offsets by kWideLeft.
-    for (SelectPlacement &p : out)
-        if (p.active) p.x -= video::kWideLeft;
-    return out;
-}
-
-} // namespace
-
 void render_wide(Core::Impl &impl)
 {
     machine::Machine &m = impl.m;
@@ -455,18 +336,13 @@ void render_wide(Core::Impl &impl)
     const video::Surface surf{impl.wide_px.data(), video::kWideW, video::kWideH};
     const video::Window win{0, 0, video::kWideW - 1, video::kWideH - 1};
     const bool match = impl.cycle.gamstate == 4;
+    const bool select_screen = impl.cycle.gamstate == eq::game::INSELECT;
     const uint32_t stretch = static_cast<uint32_t>((256.0 * video::kScreenW) / video::kWideW + 0.5);
     // The background layer twice: at its classic place (the arena's camera blocks reach the edges) or stretched over
     // the whole picture (a flat screen's art stops at the classic frame).
     const auto draw_background = [&](bool stretch_wide) {
         for (const machine::WideCommand &entry : impl.wide_background[page]) {
             auto words = entry.command.words();
-            if (std::getenv("WWF_WIDE_OBJ")) {
-                const uint32_t sag = static_cast<uint32_t>(words[3]) << 16 | words[2];
-                std::fprintf(stderr, "bgobj x%d y%d w%d h%d sag %08x\n",
-                             static_cast<int16_t>(words[4]), static_cast<int16_t>(words[5]),
-                             static_cast<int16_t>(words[6]), static_cast<int16_t>(words[7]), sag);
-            }
             int offset_x = video::kWideX;
             if (stretch_wide) {
                 const int screen_x = static_cast<int16_t>(words[4]) - video::kScreenX;
@@ -479,12 +355,13 @@ void render_wide(Core::Impl &impl)
             draw_entry(impl, words.data(), surf, win, offset_x, -start_row, false);
         }
     };
-    draw_background(false);
-    // The wide picture's sides: measure the fill of the drawn background, not the sprites' rectangles — a logo drawn
-    // over a black bar is not a backdrop. A screen whose own background does not fill both side bands gets the whole
-    // background stretched to the picture (nothing else is: the portraits, logos and the HUD keep their classic places
-    // and proportions); the arena's background fills the sides and stays exactly where the camera put it.
-    {
+    if (select_screen) {
+        game::draw_wide_select_background(impl.wide_background[page], impl.images, [&](const auto &words, int offset_x) {
+            draw_entry(impl, words.data(), surf, win, offset_x, -start_row, false);
+        });
+    } else {
+        draw_background(false);
+        // Flat screens need their background drawn across the wide sides if their own art stops at the classic frame.
         const int kSide = video::kWideLeft;
         double left = 0.0, right = 0.0;
         for (int y = 0; y < video::kWideH; ++y) {
@@ -498,20 +375,8 @@ void render_wide(Core::Impl &impl)
             draw_background(true);
         }
     }
-    const bool select_screen = impl.cycle.gamstate == eq::game::INSELECT;
-    const std::vector<SelectPlacement> select =
-        select_screen ? select_layout(impl.wide_objects[page], start_row) : std::vector<SelectPlacement>{};
-    for (size_t index = 0; index < impl.wide_objects[page].size(); ++index) {
-        const machine::WideCommand &entry = impl.wide_objects[page][index];
+    for (const machine::WideCommand &entry : impl.wide_objects[page]) {
         auto words = entry.command.words();
-        if (index < select.size() && select[index].active) {
-            words[4] = static_cast<uint16_t>(select[index].x + video::kScreenX);
-            words[5] = static_cast<uint16_t>(select[index].y + start_row);
-            words[10] = static_cast<uint16_t>(select[index].scale_x);
-            words[11] = static_cast<uint16_t>(select[index].scale_y);
-            draw_entry(impl, words.data(), surf, win, video::kWideX, -start_row, false);
-            continue;
-        }
         if (entry.panel && (words[1] & 0x8000)) {
             // A manual-queue panel: a flat fill (a flash, a fade, a wipe) covers the whole wide picture; a panel with
             // a picture in it (the banner's plate) keeps its classic width at the wide picture's left edge.

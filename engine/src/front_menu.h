@@ -45,9 +45,14 @@ public:
     // The window's picture choices (the Display page); null without a window: the page shows the defaults.
     void set_display(Renderer *display) { display_ = display; }
     void display_changed() { dirty_ = true; }  // changed by a key (F5, F9, F10, F11): redraw
+    bool display_editing() const { return page_ == Page::display; }
     // The shared display trial (Display -> Apply and F11): one dialog with Keep Changes / Revert and the 15 s timer.
     bool display_confirmation_pending() const { return confirm_pending_; }
-    void display_trial_started(uint64_t deadline) { start_confirm(deadline); }
+    void display_trial_started(uint64_t deadline, bool use_game_controls)
+    {
+        start_confirm(deadline);
+        confirm_uses_game_controls_ = use_game_controls;
+    }
     void display_trial_finished() { if (confirm_pending_) finish_confirm(); }
     const std::array<int, 3> &audio_levels() const { return audio_levels_; }
     void change_master(int delta);
@@ -92,6 +97,7 @@ private:
     DisplayConfig display_candidate_;   // the page edits this; Apply makes it the trial
     // The shared confirmation dialog (Display -> Apply and F11): Keep Changes / Revert and one 15 s timer.
     bool confirm_pending_ = false;
+    bool confirm_uses_game_controls_ = true;
     uint64_t confirm_deadline_ = 0;
     int confirm_index_ = 0;             // 0: KEEP CHANGES, 1: REVERT
     std::string display_message_;       // an SDL failure, explained on the page
@@ -101,8 +107,8 @@ private:
     void apply_display_page();
     void keep_display_page();
     void revert_display_page();
-    int display_resolution_count() const;
-    int display_refresh_count() const;
+    std::vector<std::pair<int, int>> display_resolutions() const;
+    std::vector<int> display_refresh_rates() const;
     // The one place every box comes from: drawing, the mouse hit test and the keyboard focus all read these.
     Box display_button(int index) const;   // 0: APPLY, 1: BACK
     Box confirm_button(int index) const;   // 0: KEEP CHANGES, 1: REVERT

@@ -52,9 +52,9 @@ with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
     run('training-play', [(5, 'start1'), (245, 'punch1'), (305, 'down1'), (315, 'down1'), (345, 'punch1')],
         [(380, 'play-mode.bmp'), (440, 'play-pair.bmp'), (560, 'play-pair2.bmp'), (680, 'play-cards.bmp'),
          (740, 'play-match.bmp')])
-    # Training from the main menu (the third choice is preselected there).
-    run('training-menu', [(5, 'right1'), (15, 'punch1'), (25, 'start1'), (245, 'punch1'), (345, 'punch1')],
-        [(380, 'menu-mode.bmp'), (440, 'menu-pair.bmp'), (740, 'menu-match.bmp')])
+    # Training from the main menu reaches the match with the character-select confirmation alone.
+    run('training-menu', [(5, 'right1'), (15, 'punch1'), (25, 'start1'), (245, 'punch1')],
+        [(310, 'menu-pair.bmp'), (740, 'menu-match.bmp')])
     # The championship control: its title intro must stay.
     run('championship', [(5, 'start1'), (245, 'punch1'), (345, 'punch1')],
         [(380, 'champ-mode.bmp'), (440, 'champ-title.bmp'), (500, 'champ-title2.bmp'), (740, 'champ-match.bmp')])

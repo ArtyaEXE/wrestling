@@ -820,6 +820,8 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
         ren.poll_display_trial();  // a trial reverts after 15 s of real time, also when paused or unfocused
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_RENDER_DEVICE_RESET || e.type == SDL_RENDER_TARGETS_RESET)
+                ren.reset_video_textures();
             if (e.type == SDL_QUIT) {
                 if (log) log->finish(steps, "window closed");
                 running = false;
@@ -832,10 +834,11 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
                 continue;
             // The pad's Back / View / Select: pause, or back out of the settings (as Esc; it never quits the game).
             if (wwf::Gamepads::is_pause(e) && !online && !menu.transitioning()) {
-                if (menu.paused() || menu.can_pause()) pause_pressed = true;
+                if (menu.display_confirmation_pending()) menu.back();
+                else if (menu.paused() || menu.can_pause()) pause_pressed = true;
                 else if (menu.settings()) menu.back();
             }
-            if (!online && (menu.visible() || menu.display_confirmation_pending()) &&
+            if (((!online && menu.visible()) || menu.display_confirmation_pending()) &&
                 (e.type == SDL_MOUSEMOTION || (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT))) {
                 const bool click = e.type == SDL_MOUSEBUTTONDOWN;
                 int gx = 0, gy = 0;  // the window position in game pixels (the picture is letterboxed and scaled)
@@ -878,12 +881,10 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
                         ren.keep_display();
                         menu.display_trial_finished();
                     } else {
-                        wwf::DisplayConfig config = ren.display();
-                        config.mode = ren.fullscreen() ? wwf::WindowMode::Windowed
-                                     : config.mode == wwf::WindowMode::Fullscreen ? wwf::WindowMode::Fullscreen
-                                                                                  : wwf::WindowMode::Borderless;
-                        std::string ignored;
-                        if (ren.apply_display(config, ignored)) menu.display_trial_started(ren.display_deadline());
+                        std::string error;
+                        if (ren.try_toggle_fullscreen(error))
+                            menu.display_trial_started(ren.display_deadline(), !online);
+                        else if (!error.empty()) std::fprintf(stderr, "Display change rejected: %s\n", error.c_str());
                     }
                     menu.display_changed();
                     break;
@@ -893,12 +894,13 @@ int run_window(const Options &o, wwf::Core &core, wwf::FrontMenu &menu, WindowSe
                     menu.change_master(e.key.keysym.sym == SDLK_MINUS ? -1 : 1);
                     std::printf("volume %d%%\n", menu.audio_levels()[0] * 10);
                     break;
-                case SDLK_F9: ren.toggle_aspect(); menu.display_changed(); break;
-                case SDLK_F10: ren.cycle_filter(); menu.display_changed(); break;
-                case SDLK_F5: ren.toggle_scanlines(); menu.display_changed(); break;
+                case SDLK_F9: if (!menu.display_editing()) ren.toggle_aspect(); break;
+                case SDLK_F10: if (!menu.display_editing()) ren.cycle_filter(); break;
+                case SDLK_F5: if (!menu.display_editing()) ren.toggle_scanlines(); break;
                 case SDLK_F12:
-                    ren.set_frame_view(ren.frame_view() == wwf::FrameView::Wide ? wwf::FrameView::Classic
-                                                                                : wwf::FrameView::Wide);
+                    if (!menu.display_editing())
+                        ren.set_frame_view(ren.frame_view() == wwf::FrameView::Wide ? wwf::FrameView::Classic
+                                                                                    : wwf::FrameView::Wide);
                     menu.display_changed();
                     break;
                 case SDLK_F7: if (!online) std::printf("quick save: %s\n", core.save_state("quick.state") ? "ok" : "failed"); break;

@@ -16,6 +16,7 @@ from PIL import Image
 engine = Path(sys.argv[1]).resolve()
 wide_w, wide_h, screen_w = 533, 254, 400
 band_top, band_bottom = 60, 225  # the HUD band and the banner band: the wide layout moves those on purpose
+wide_left = (wide_w - screen_w) // 2
 
 
 def run(directory, frames, *options, inputs=()):
@@ -81,6 +82,31 @@ with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
         assert moved == 0, (name, moved)
         assert margins_black(wide) < 0.5, (name, margins_black(wide))
     print('arena: classic unmoved in the wide picture at 1600/1700/1850/2050, sides filled')
+
+    # Character select uses the original panels, portraits and grid over a wider stone wall.
+    # The portrait and thumbnail interiors are opaque, so the stone behind them cannot affect this comparison.
+    select_names = ('select1p', 'select2p', 'select_change')
+    select_shots = tuple(zip((120, 185, 240), select_names))
+    select = scene(directory, 246, select_shots, '--expect-gamestate', '2', '--watch', 'PSTATUS',
+                   inputs=[(5, 3, 'start1'), (145, 3, 'start2'), (205, 3, 'down1'), (225, 3, 'down2')])
+    assert re.search(r'watch PSTATUS frame \d+ = 0x0*3\b', select.stdout), select.stdout[-1000:]
+    portrait_regions = ((28, 40, 137, 166), (268, 40, 374, 166))
+    thumbnail_regions = tuple((x, y, x + 27, y + 31) for y in (50, 95, 140, 185) for x in (168, 208))
+    previous_portraits = {}
+    for name in select_names:
+        classic = Image.open(directory / f'{name}-c.bmp').convert('RGB')
+        wide = image(directory / f'{name}-w.bmp')
+        for left, top, right, bottom in portrait_regions + thumbnail_regions:
+            classic_pixels = classic.crop((left, top, right, bottom)).tobytes()
+            wide_pixels = wide.crop((left + wide_left, top, right + wide_left, bottom)).tobytes()
+            assert wide_pixels == classic_pixels, (name, left, top, right, bottom)
+        previous_portraits[name] = tuple(classic.crop(box).tobytes() for box in portrait_regions)
+        for left, right in ((0, wide_left), (wide_left + screen_w, wide_w)):
+            margin = wide.crop((left, 0, right, wide_h))
+            assert sum(p != (0, 0, 0) for p in margin.getdata()) > (right - left) * wide_h * 0.9, (name, left)
+    assert all(before != after for before, after in
+               zip(previous_portraits['select2p'], previous_portraits['select_change']))
+    print('character select: both portraits and grid stay in place as players join and change wrestlers')
 
     # 2. The front menu pages and the pause screen: the menu's background to the edges, the page's drawing unchanged.
     menu = [(1, 2, 'down1'), (5, 2, 'start1'), (30, 2, 'down1'), (40, 2, 'right1'), (50, 2, 'punch1')]

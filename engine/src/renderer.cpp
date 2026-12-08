@@ -32,11 +32,13 @@ bool Renderer::open(const char *title, int game_w, int game_h, int win_w, int wi
     gh_ = game_h;
     settings_ = settings;
     safe_video_ = safe_video;
-    if (!safe_video_) load_settings();
+    if (safe_video_) default_display();
+    else load_settings();
     const int open_w = std::clamp(display_.window_width, 320, 3840);
     const int open_h = std::clamp(display_.window_height, 240, 2160);
-    const int open_x = display_.window_x < 0 ? SDL_WINDOWPOS_CENTERED : display_.window_x;
-    const int open_y = display_.window_y < 0 ? SDL_WINDOWPOS_CENTERED : display_.window_y;
+    const bool centered = display_.window_x == -1 && display_.window_y == -1;
+    const int open_x = centered ? SDL_WINDOWPOS_CENTERED_DISPLAY(display_.monitor) : display_.window_x;
+    const int open_y = centered ? SDL_WINDOWPOS_CENTERED_DISPLAY(display_.monitor) : display_.window_y;
     win_ = SDL_CreateWindow(title, open_x, open_y, open_w, open_h,
                             SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     if (!win_) {
@@ -58,10 +60,12 @@ bool Renderer::open(const char *title, int game_w, int game_h, int win_w, int wi
     }
     pic_w_ = gw_;
     pic_h_ = gh_;
-    if (!safe_video_ && display_.mode != WindowMode::Windowed) {
-        std::string ignored;
-        apply_output(display_, ignored);  // a mode the current displays no longer offer falls back to the window
-        if (window_mode() == WindowMode::Windowed) display_.mode = WindowMode::Windowed;
+    std::string display_error;
+    if (!apply_output(display_, display_error)) {
+        std::fprintf(stderr, "Saved display mode could not be applied: %s\n", display_error.c_str());
+        auto windowed = display_;
+        windowed.mode = WindowMode::Windowed;
+        restore_output(windowed);
     }
     return true;
 }
@@ -74,8 +78,8 @@ SDL_Rect Renderer::picture_rect() const
     int ow = 0, oh = 0;
     SDL_GetRendererOutputSize(ren_, &ow, &oh);
     const PicturePlacement p =
-        picture_placement(ow, oh, pic_w_ > 0 ? pic_w_ : gw_, pic_h_ > 0 ? pic_h_ : gh_, gw_, gh_, square_pixels_,
-                          filter_ == ScaleFilter::Pixel);
+        picture_placement(ow, oh, pic_w_ > 0 ? pic_w_ : gw_, pic_h_ > 0 ? pic_h_ : gh_, gw_, gh_, display_.square_pixels,
+                          display_.filter == ScaleFilter::Pixel);
     return SDL_Rect{p.x, p.y, p.width, p.height};
 }
 
@@ -207,7 +211,7 @@ void Renderer::present(const uint32_t *argb, int width, int height, bool ready)
     SDL_SetRenderTarget(ren_, nullptr);
     SDL_SetRenderDrawColor(ren_, 0, 0, 0, 255);
     SDL_RenderClear(ren_);
-    if (filter_ == ScaleFilter::Smooth) {
+    if (display_.filter == ScaleFilter::Smooth) {
         SDL_SetTextureScaleMode(tex_, SDL_ScaleModeLinear);
         SDL_RenderCopy(ren_, tex_, nullptr, &dst);
     } else {
@@ -224,83 +228,55 @@ void Renderer::present(const uint32_t *argb, int width, int height, bool ready)
             SDL_RenderCopy(ren_, pre_, nullptr, &dst);
         }
     }
-    if (scanlines_ && ensure_scanlines()) SDL_RenderCopy(ren_, scan_, nullptr, &dst);
+    if (display_.scanlines && ensure_scanlines()) SDL_RenderCopy(ren_, scan_, nullptr, &dst);
     SDL_RenderPresent(ren_);
-}
-
-void Renderer::toggle_fullscreen()
-{
-    set_window_mode(fullscreen() ? WindowMode::Windowed
-                                 : (display_.mode == WindowMode::Fullscreen ? WindowMode::Fullscreen
-                                                                            : WindowMode::Borderless));
 }
 
 void Renderer::toggle_aspect()
 {
-    square_pixels_ = !square_pixels_;
+    if (pending_) return;
+    display_.square_pixels = !display_.square_pixels;
     save_settings();
 }
 
 void Renderer::set_frame_view(FrameView view)
 {
-    if (view == frame_view_) return;
-    frame_view_ = view;
+    if (pending_ || view == display_.frame_view) return;
+    display_.frame_view = view;
     save_settings();
 }
 
 void Renderer::cycle_filter()
 {
-    filter_ = filter_ == ScaleFilter::Sharp ? ScaleFilter::Pixel
-            : filter_ == ScaleFilter::Pixel ? ScaleFilter::Smooth
+    if (pending_) return;
+    display_.filter = display_.filter == ScaleFilter::Sharp ? ScaleFilter::Pixel
+            : display_.filter == ScaleFilter::Pixel ? ScaleFilter::Smooth
                                             : ScaleFilter::Sharp;
     save_settings();
 }
 
 void Renderer::toggle_scanlines()
 {
-    scanlines_ = !scanlines_;
+    if (pending_) return;
+    display_.scanlines = !display_.scanlines;
     save_settings();
 }
 
-void Renderer::set_filter(ScaleFilter f)
+void Renderer::reset_video_textures()
 {
-    filter_ = f;
-    save_settings();
-}
-
-void Renderer::set_square_pixels(bool on)
-{
-    square_pixels_ = on;
-    save_settings();
-}
-
-void Renderer::set_scanlines(bool on)
-{
-    scanlines_ = on;
-    save_settings();
-}
-
-bool Renderer::fullscreen() const
-{
-    return win_ && (SDL_GetWindowFlags(win_) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
-}
-
-void Renderer::set_fullscreen(bool on)
-{
-    if (!win_) return;
-    if (!on) {
-        if (fullscreen()) set_window_mode(WindowMode::Windowed);
-        return;
-    }
-    set_window_mode(display_.mode == WindowMode::Fullscreen ? WindowMode::Fullscreen : WindowMode::Borderless);
+    if (scan_) SDL_DestroyTexture(scan_);
+    if (pre_) SDL_DestroyTexture(pre_);
+    if (tex_) SDL_DestroyTexture(tex_);
+    scan_ = pre_ = tex_ = nullptr;
+    pre_w_ = pre_h_ = 0;
 }
 
 WindowMode Renderer::window_mode() const
 {
     if (!win_) return display_.mode;
-    const Uint32 flags = SDL_GetWindowFlags(win_);
-    if (flags & SDL_WINDOW_FULLSCREEN) return WindowMode::Fullscreen;
-    if (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) return WindowMode::Borderless;
+    const Uint32 flags = SDL_GetWindowFlags(win_) & SDL_WINDOW_FULLSCREEN_DESKTOP;
+    if (flags == SDL_WINDOW_FULLSCREEN_DESKTOP) return WindowMode::Borderless;
+    if (flags == SDL_WINDOW_FULLSCREEN) return WindowMode::Fullscreen;
     return WindowMode::Windowed;
 }
 
@@ -322,10 +298,21 @@ std::vector<DisplayModeInfo> Renderer::display_modes(int monitor)
         modes.push_back({mode.w, mode.h, mode.refresh_rate});
     }
     std::sort(modes.begin(), modes.end(), [](const DisplayModeInfo &a, const DisplayModeInfo &b) {
-        return a.width * a.height > b.width * b.height ||
-               (a.width * a.height == b.width * b.height && a.refresh > b.refresh);
+        if (a.width != b.width) return a.width > b.width;
+        if (a.height != b.height) return a.height > b.height;
+        return a.refresh > b.refresh;
     });
+    modes.erase(std::unique(modes.begin(), modes.end(), [](const DisplayModeInfo &a, const DisplayModeInfo &b) {
+        return a.width == b.width && a.height == b.height && a.refresh == b.refresh;
+    }), modes.end());
     return modes;
+}
+
+DisplayModeInfo Renderer::desktop_mode(int monitor)
+{
+    SDL_DisplayMode mode{};
+    return SDL_GetDesktopDisplayMode(monitor, &mode) == 0 ? DisplayModeInfo{mode.w, mode.h, mode.refresh_rate}
+                                                         : DisplayModeInfo{};
 }
 
 std::vector<std::pair<int, int>> Renderer::window_sizes(int monitor)
@@ -341,116 +328,176 @@ std::vector<std::pair<int, int>> Renderer::window_sizes(int monitor)
     return result;
 }
 
-// The SDL calls: leave the current mode, enter the new one, verify what the window and its output became.
-bool Renderer::apply_output(const DisplayConfig &config, std::string &error)
+// SDL ignores window placement while fullscreen. Leave the old mode before moving to the requested monitor.
+bool Renderer::apply_output(DisplayConfig config, std::string &error)
 {
     if (!win_) return false;
-    const DisplayConfig before = display_;
-    if (window_mode() == WindowMode::Windowed) {
-        SDL_GetWindowPosition(win_, &display_.window_x, &display_.window_y);
-        SDL_GetWindowSize(win_, &display_.window_width, &display_.window_height);
-    }
-    const bool entering_fullscreen = config.mode != WindowMode::Windowed;
-    if (!entering_fullscreen) SDL_SetWindowFullscreen(win_, 0);
-    bool ok = false;
-    switch (config.mode) {
-    case WindowMode::Windowed: {
+    const auto sdl_error = [&](const char *operation) {
+        error = std::string(operation) + ": " + SDL_GetError();
+        return false;
+    };
+    SDL_Rect usable{};
+    if (SDL_GetDisplayUsableBounds(config.monitor, &usable) != 0)
+        return sdl_error("Selected monitor");
+    if (window_mode() != WindowMode::Windowed && SDL_SetWindowFullscreen(win_, 0) != 0)
+        return sdl_error("Leave fullscreen");
+
+    if (config.mode == WindowMode::Windowed) {
+        int top = 0, left = 0, bottom = 0, right = 0;
+        SDL_GetWindowBordersSize(win_, &top, &left, &bottom, &right);
+        const int max_w = std::max(1, usable.w - left - right);
+        const int max_h = std::max(1, usable.h - top - bottom);
+        config.window_width = std::clamp(config.window_width, std::min(320, max_w), max_w);
+        config.window_height = std::clamp(config.window_height, std::min(240, max_h), max_h);
         SDL_SetWindowSize(win_, config.window_width, config.window_height);
-        SDL_SetWindowPosition(win_, config.window_x < 0 ? SDL_WINDOWPOS_CENTERED : config.window_x,
-                              config.window_y < 0 ? SDL_WINDOWPOS_CENTERED : config.window_y);
-        ok = (SDL_GetWindowFlags(win_) & SDL_WINDOW_FULLSCREEN_DESKTOP) == 0;
-        break;
-    }
-    case WindowMode::Borderless: {
-        SDL_Rect bounds{};
-        if (SDL_GetDisplayBounds(config.monitor, &bounds) == 0) SDL_SetWindowPosition(win_, bounds.x, bounds.y);
-        ok = SDL_SetWindowFullscreen(win_, SDL_WINDOW_FULLSCREEN_DESKTOP) == 0;
-        break;
-    }
-    case WindowMode::Fullscreen: {
-        SDL_DisplayMode chosen{};
-        bool found = false;
-        const int count = SDL_GetNumDisplayModes(config.monitor);
-        for (int i = 0; i < count && !found; ++i) {
-            SDL_DisplayMode mode{};
-            if (SDL_GetDisplayMode(config.monitor, i, &mode) != 0) continue;
-            const bool size = (config.fullscreen_width == 0 && config.fullscreen_height == 0) ||
-                              (mode.w == config.fullscreen_width && mode.h == config.fullscreen_height);
-            const bool refresh = config.fullscreen_refresh == 0 || mode.refresh_rate == config.fullscreen_refresh;
-            if (size && refresh) {
-                chosen = mode;
-                found = true;
+        const int min_x = usable.x + left, max_x = min_x + max_w - config.window_width;
+        const int min_y = usable.y + top, max_y = min_y + max_h - config.window_height;
+        const bool center = SDL_GetWindowDisplayIndex(win_) != config.monitor ||
+                            (config.window_x == -1 && config.window_y == -1);
+        SDL_SetWindowPosition(win_, center ? SDL_WINDOWPOS_CENTERED_DISPLAY(config.monitor)
+                                           : std::clamp(config.window_x, min_x, max_x),
+                              center ? SDL_WINDOWPOS_CENTERED_DISPLAY(config.monitor)
+                                           : std::clamp(config.window_y, min_y, max_y));
+        SDL_GetWindowPosition(win_, &config.window_x, &config.window_y);
+        SDL_GetWindowSize(win_, &config.window_width, &config.window_height);
+    } else {
+        if (SDL_GetWindowDisplayIndex(win_) != config.monitor) {
+            SDL_SetWindowPosition(win_, SDL_WINDOWPOS_CENTERED_DISPLAY(config.monitor),
+                                  SDL_WINDOWPOS_CENTERED_DISPLAY(config.monitor));
+            if (SDL_GetWindowDisplayIndex(win_) != config.monitor) {
+                error = "The window could not move to the selected monitor";
+                return false;
             }
         }
-        if (!found) {
-            error = "this display no longer offers that mode";
-            display_ = before;
-            return false;
-        }
-        SDL_Rect bounds{};
-        if (SDL_GetDisplayBounds(config.monitor, &bounds) == 0) SDL_SetWindowPosition(win_, bounds.x, bounds.y);
-        ok = SDL_SetWindowDisplayMode(win_, &chosen) == 0 &&
-             SDL_SetWindowFullscreen(win_, SDL_WINDOW_FULLSCREEN) == 0;
-        if (ok) {
-            SDL_DisplayMode actual{};
-            ok = SDL_GetCurrentDisplayMode(config.monitor, &actual) == 0 && actual.w == chosen.w && actual.h == chosen.h &&
-                 (config.fullscreen_refresh == 0 || actual.refresh_rate == config.fullscreen_refresh);
-            if (ok) {
-                display_.fullscreen_width = chosen.w;
-                display_.fullscreen_height = chosen.h;
-                display_.fullscreen_refresh = chosen.refresh_rate;
+        if (config.mode == WindowMode::Borderless) {
+            if (SDL_SetWindowFullscreen(win_, SDL_WINDOW_FULLSCREEN_DESKTOP) != 0)
+                return sdl_error("Enter borderless mode");
+        } else {
+            const auto matches = [&](const SDL_DisplayMode &mode) {
+                const bool size = config.fullscreen_width == 0 ||
+                                  (mode.w == config.fullscreen_width && mode.h == config.fullscreen_height);
+                return size && (!config.fullscreen_refresh || mode.refresh_rate == config.fullscreen_refresh);
+            };
+            SDL_DisplayMode desktop{};
+            std::vector<SDL_DisplayMode> modes;
+            if (SDL_GetDesktopDisplayMode(config.monitor, &desktop) == 0 && matches(desktop))
+                modes.push_back(desktop);  // Prefer the desktop pixel format and timing for a matching request.
+            const int count = SDL_GetNumDisplayModes(config.monitor);
+            for (int i = 0; i < count; ++i) {
+                SDL_DisplayMode mode{};
+                if (SDL_GetDisplayMode(config.monitor, i, &mode) != 0 || !matches(mode)) continue;
+                if (std::none_of(modes.begin(), modes.end(), [&](const SDL_DisplayMode &other) {
+                        return other.w == mode.w && other.h == mode.h && other.refresh_rate == mode.refresh_rate &&
+                               other.format == mode.format;
+                    })) modes.push_back(mode);
             }
+            if (modes.empty()) {
+                error = "The selected monitor no longer offers that resolution and refresh rate";
+                return false;
+            }
+            bool entered = false;
+            for (const auto &mode : modes) {
+                if (SDL_SetWindowDisplayMode(win_, &mode) != 0 || SDL_SetWindowFullscreen(win_, SDL_WINDOW_FULLSCREEN) != 0) {
+                    sdl_error("Enter exclusive fullscreen");
+                    continue;
+                }
+                SDL_DisplayMode actual{};
+                if (SDL_GetCurrentDisplayMode(config.monitor, &actual) == 0 &&
+                    actual.w == mode.w && actual.h == mode.h &&
+                    (!mode.refresh_rate || actual.refresh_rate == mode.refresh_rate)) {
+                    config.fullscreen_width = actual.w;
+                    config.fullscreen_height = actual.h;
+                    config.fullscreen_refresh = actual.refresh_rate;
+                    entered = true;
+                    break;
+                }
+                error = "The monitor switched to a different display mode";
+                if (SDL_SetWindowFullscreen(win_, 0) != 0) return sdl_error("Leave rejected fullscreen");
+            }
+            if (!entered) return false;
         }
-        break;
+        config.last_fullscreen = config.mode;
     }
-    }
-    const Uint32 flags = SDL_GetWindowFlags(win_);
-    if (ok) {
-        switch (config.mode) {
-        case WindowMode::Windowed: ok = (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == 0; break;
-        case WindowMode::Borderless: ok = (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP; break;
-        case WindowMode::Fullscreen: ok = (flags & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN; break;
-        }
-    }
-    if (!ok) {
-        error = std::string("the display mode could not be set: ") + SDL_GetError();
-        SDL_SetWindowFullscreen(win_, 0);
-        display_ = before;
+    if (window_mode() != config.mode || SDL_GetWindowDisplayIndex(win_) != config.monitor) {
+        error = "The window is not in the requested mode on the selected monitor";
         return false;
     }
-    display_.mode = config.mode;
-    display_.monitor = config.monitor;
-    if (config.mode == WindowMode::Windowed) {
-        display_.window_width = config.window_width;
-        display_.window_height = config.window_height;
-        display_.window_x = config.window_x;
-        display_.window_y = config.window_y;
-    }
+    display_ = config;
+    error.clear();
     return true;
+}
+
+void Renderer::sync_window_geometry()
+{
+    if (!win_ || pending_ || window_mode() != WindowMode::Windowed ||
+        (SDL_GetWindowFlags(win_) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_MAXIMIZED))) return;
+    const int monitor = SDL_GetWindowDisplayIndex(win_);
+    if (monitor < 0) return;
+    display_.monitor = monitor;
+    SDL_GetWindowPosition(win_, &display_.window_x, &display_.window_y);
+    SDL_GetWindowSize(win_, &display_.window_width, &display_.window_height);
+}
+
+void Renderer::restore_output(const DisplayConfig &config)
+{
+    std::string error;
+    if (apply_output(config, error)) return;
+    std::fprintf(stderr, "Could not restore display mode: %s\n", error.c_str());
+    auto fallback = config;
+    fallback.mode = WindowMode::Windowed;
+    fallback.monitor = 0;
+    fallback.window_width = 1280;
+    fallback.window_height = 720;
+    fallback.window_x = fallback.window_y = -1;
+    if (!apply_output(fallback, error)) {
+        std::fprintf(stderr, "Could not open the fallback window: %s\n", error.c_str());
+        display_.mode = window_mode();
+        sync_window_geometry();
+    }
 }
 
 bool Renderer::apply_display(const DisplayConfig &config, std::string &error)
 {
+    error.clear();
+    if (pending_) return false;
     if (!win_) {
         display_ = config;
         return true;
     }
-    if (pending_) return false;  // finish the current trial first (Keep or Revert)
+    sync_window_geometry();
+    if (config.same_output(display_)) {
+        display_ = config;
+        sync_window_geometry();
+        save_settings();
+        return true;
+    }
     previous_ = display_;
-    if (!apply_output(config, error)) return false;
-    trial_ = display_;
+    if (!apply_output(config, error)) {
+        restore_output(previous_);
+        return false;
+    }
     pending_ = true;
     trial_deadline_ = SDL_GetTicks64() + 15000;
     return true;
 }
 
+bool Renderer::try_toggle_fullscreen(std::string &error)
+{
+    if (!win_ || pending_) return false;
+    sync_window_geometry();
+    auto next = display_;
+    next.mode = window_mode() == WindowMode::Windowed ? display_.last_fullscreen : WindowMode::Windowed;
+    return apply_display(next, error);
+}
+
 void Renderer::poll_display_trial()
 {
-    if (pending_ && SDL_GetTicks64() >= trial_deadline_) revert_display();  // reached even while the game is paused
+    if (pending_ && SDL_GetTicks64() >= trial_deadline_) revert_display();
 }
 
 void Renderer::keep_display()
 {
+    if (!pending_) return;
     pending_ = false;
     save_settings();
 }
@@ -459,28 +506,7 @@ void Renderer::revert_display()
 {
     if (!pending_) return;
     pending_ = false;
-    std::string ignored;
-    apply_output(previous_, ignored);
-}
-
-void Renderer::set_window_mode(WindowMode mode)
-{
-    if (!win_ || mode == display_.mode) return;
-    DisplayConfig config = display_;
-    config.mode = mode;
-    if (mode == WindowMode::Windowed) {
-        if (display_.window_width < 320 || display_.window_height < 240) {
-            SDL_Rect usable{};
-            SDL_GetDisplayUsableBounds(display_.monitor, &usable);
-            config.window_width = std::min(1280, usable.w);
-            config.window_height = std::min(720, usable.h);
-        }
-        if (config.window_x < 0 || config.window_y < 0) {
-            config.window_x = config.window_y = -1;
-        }
-    }
-    std::string ignored;
-    if (apply_display(config, ignored)) keep_display();
+    restore_output(previous_);
 }
 
 // The settings file: "key value" lines. The old fullscreen 0/1 migrate to Windowed/Borderless. A new installation
@@ -488,7 +514,7 @@ void Renderer::set_window_mode(WindowMode mode)
 void Renderer::default_display()
 {
     display_ = DisplayConfig{};
-    frame_view_ = FrameView::Wide;
+    display_.frame_view = FrameView::Wide;
     if (display_count() > 0) {
         SDL_Rect usable{};
         if (SDL_GetDisplayUsableBounds(0, &usable) == 0) {
@@ -508,6 +534,7 @@ void Renderer::load_settings()
     char key[32], value[64];
     bool mode_set = false;
     bool frame_set = false;
+    bool last_fullscreen_set = false;
     int legacy_fullscreen = -1;
     while (std::fscanf(f, "%31s %63s", key, value) == 2) {
         const std::string k = key, v = value;
@@ -515,6 +542,9 @@ void Renderer::load_settings()
             display_.mode = v == "fullscreen" ? WindowMode::Fullscreen : v == "borderless" ? WindowMode::Borderless
                                                                                             : WindowMode::Windowed;
             mode_set = true;
+        } else if (k == "last_fullscreen") {
+            display_.last_fullscreen = v == "fullscreen" ? WindowMode::Fullscreen : WindowMode::Borderless;
+            last_fullscreen_set = true;
         } else if (k == "monitor") display_.monitor = std::atoi(value);
         else if (k == "window_w") display_.window_width = std::atoi(value);
         else if (k == "window_h") display_.window_height = std::atoi(value);
@@ -523,20 +553,26 @@ void Renderer::load_settings()
         else if (k == "fullscreen_w") display_.fullscreen_width = std::atoi(value);
         else if (k == "fullscreen_h") display_.fullscreen_height = std::atoi(value);
         else if (k == "fullscreen_refresh") display_.fullscreen_refresh = std::atoi(value);
-        else if (k == "filter") filter_ = v == "pixel" ? ScaleFilter::Pixel : v == "smooth" ? ScaleFilter::Smooth : ScaleFilter::Sharp;
-        else if (k == "aspect") square_pixels_ = v == "square";
+        else if (k == "filter") display_.filter = v == "pixel" ? ScaleFilter::Pixel : v == "smooth" ? ScaleFilter::Smooth : ScaleFilter::Sharp;
+        else if (k == "aspect") display_.square_pixels = v == "square";
         else if (k == "frame") {
-            frame_view_ = v == "wide" ? FrameView::Wide : FrameView::Classic;
+            display_.frame_view = v == "wide" ? FrameView::Wide : FrameView::Classic;
             frame_set = true;
         }
-        else if (k == "scanlines") scanlines_ = v == "1";
+        else if (k == "scanlines") display_.scanlines = v == "1";
         else if (k == "fullscreen") legacy_fullscreen = std::atoi(value);
     }
     std::fclose(f);
-    if (!frame_set) frame_view_ = FrameView::Classic;  // an older file: the picture it was played with
+    if (!frame_set) display_.frame_view = FrameView::Classic;  // an older file: the picture it was played with
     if (!mode_set && legacy_fullscreen >= 0)
         display_.mode = legacy_fullscreen ? WindowMode::Borderless : WindowMode::Windowed;
-    if (display_.monitor >= display_count()) display_.monitor = 0;
+    if (!last_fullscreen_set && display_.mode != WindowMode::Windowed)
+        display_.last_fullscreen = display_.mode;
+    if (display_.monitor < 0 || display_.monitor >= display_count()) {
+        display_.monitor = 0;
+        display_.mode = WindowMode::Windowed;
+        display_.window_x = display_.window_y = -1;
+    }
     // A saved fullscreen mode the display no longer offers: the window, on the next open.
     if (display_.mode == WindowMode::Fullscreen && display_.fullscreen_width &&
         display_modes(display_.monitor).empty()) display_.mode = WindowMode::Windowed;
@@ -545,23 +581,21 @@ void Renderer::load_settings()
 void Renderer::save_settings()
 {
     if (settings_.empty() || !win_ || safe_video_ || pending_) return;  // a trial never reaches the file
-    if (window_mode() == WindowMode::Windowed) {
-        SDL_GetWindowPosition(win_, &display_.window_x, &display_.window_y);
-        SDL_GetWindowSize(win_, &display_.window_width, &display_.window_height);
-    }
+    sync_window_geometry();
     const std::string temp = settings_ + ".tmp";
     std::FILE *f = std::fopen(temp.c_str(), "w");
     if (!f) return;
     const char *mode = display_.mode == WindowMode::Fullscreen ? "fullscreen"
                      : display_.mode == WindowMode::Borderless ? "borderless" : "windowed";
-    std::fprintf(f, "mode %s\nmonitor %d\nwindow_w %d\nwindow_h %d\nwindow_x %d\nwindow_y %d\n"
+    const char *last_fullscreen = display_.last_fullscreen == WindowMode::Fullscreen ? "fullscreen" : "borderless";
+    std::fprintf(f, "mode %s\nlast_fullscreen %s\nmonitor %d\nwindow_w %d\nwindow_h %d\nwindow_x %d\nwindow_y %d\n"
                     "fullscreen_w %d\nfullscreen_h %d\nfullscreen_refresh %d\nframe %s\nfilter %s\naspect %s\n"
                     "scanlines %d\n",
-                 mode, display_.monitor, display_.window_width, display_.window_height, display_.window_x,
+                 mode, last_fullscreen, display_.monitor, display_.window_width, display_.window_height, display_.window_x,
                  display_.window_y, display_.fullscreen_width, display_.fullscreen_height,
-                 display_.fullscreen_refresh, frame_view_ == FrameView::Wide ? "wide" : "classic",
-                 filter_ == ScaleFilter::Pixel ? "pixel" : filter_ == ScaleFilter::Smooth ? "smooth" : "sharp",
-                 square_pixels_ ? "square" : "4:3", scanlines_ ? 1 : 0);
+                 display_.fullscreen_refresh, display_.frame_view == FrameView::Wide ? "wide" : "classic",
+                 display_.filter == ScaleFilter::Pixel ? "pixel" : display_.filter == ScaleFilter::Smooth ? "smooth" : "sharp",
+                 display_.square_pixels ? "square" : "4:3", display_.scanlines ? 1 : 0);
     if (std::fclose(f) != 0) return;
     std::error_code ec;
     std::filesystem::rename(temp, settings_, ec);

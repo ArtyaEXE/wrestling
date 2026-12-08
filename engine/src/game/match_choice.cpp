@@ -58,7 +58,7 @@ int poll_choices(gsp_t *c)
         else if (stick & 2u) c->r[A9] |= mask;
         if (player == 1) second_stick = stick != 0;
     }
-    if (!wait_for_mode_confirmation && !second_stick && !--c->r[A11]) return finish_choice(c);
+    if (!second_stick && !--c->r[A11]) return finish_choice(c);
     return show_choices(c);
 }
 } // namespace

@@ -454,24 +454,25 @@ int ask_question(gsp_t *c)
     return wait_choice(c);
 }
 
+bool prepare_training_match(gsp_t *c)
+{
+    training->player_mask = rd_word(c, practice.status);
+    training_requested = false;
+    if (!call(c, practice.init_ladder) ||
+        !call(c, practice.next_opponent, {{A10, rd_long(c, practice.current)}})) return false;
+    wr_word(c, practice.opponents, c->r[A1] >> 24);
+    wr_word(c, practice.ask, 0);
+    const unsigned human = training->player_mask == 2 ? 1u : 0u;
+    for (unsigned number : {human, 2u})
+        wr_word(c, practice.life + number * L::PLT_SIZE + L::PLT_COMBO_SIZE, kFullCombo);
+    return true;
+}
+
 int record_choice(gsp_t *c)
 {
     const bool two_players = rd_word(c, prompt.question_type) != 0;
     const bool picked_training = three_choices() && c->r[A9] == 2;
-    if (picked_training) {
-        training->player_mask = rd_word(c, practice.status);
-        training_requested = false;
-        // Prepare the single random opponent here, where both finish paths can see it.
-        if (!call(c, practice.init_ladder) ||
-            !call(c, practice.next_opponent, {{A10, rd_long(c, practice.current)}})) return 0;
-        wr_word(c, practice.opponents, c->r[A1] >> 24);
-        wr_word(c, practice.ask, 0);
-        // Both training meters are full from the choice: the fighters appeared before it, with empty ones.
-        const unsigned human = rd_word(c, practice.status) == 2 ? 1u : 0u;
-        for (unsigned number : {human, 2u})
-            wr_word(c, practice.life + number * L::PLT_SIZE + L::PLT_COMBO_SIZE, kFullCombo);
-    }
-    wait_for_mode_confirmation = false;
+    if (picked_training && !prepare_training_match(c)) return 0;
     wr_word(c, two_players ? question.rumble : question.belt, picked_training ? 0 : c->r[A9]);
     const auto audit = two_players ? (c->r[A9] ? eq::audit::AUD_ROYALRUM : eq::audit::AUD_HEADTOHEAD)
                                   : (c->r[A9] ? eq::audit::AUD_WWF : eq::audit::AUD_INTERCON);
@@ -484,11 +485,6 @@ int read_buttons(gsp_t *c)
 {
     if (!translated_modules() && !pending_prompt(c, PromptStage::question)) return invalid_presentation(c);
     native::hit(boxTick);
-    if (three_choices() && training_requested) {
-        // TRAINING from the main menu: the third choice is preselected, the player confirms it.
-        wait_for_mode_confirmation = true;
-        c->r[A9] = 2;
-    }
     if (poll_held_controls(c, HeldControls::active_buttons) != 0) return record_choice(c);
     const auto sticks = poll_held_controls(c, HeldControls::active_sticks);
     if (three_choices()) {
@@ -500,7 +496,7 @@ int read_buttons(gsp_t *c)
         training->direction = dir;
         // The training build's three choices all wait for the player: no arcade countdown picks one.
     } else if (sticks == 0) {
-        if (!wait_for_mode_confirmation && !--c->r[A11]) return record_choice(c);
+        if (!--c->r[A11]) return record_choice(c);
     } else if (c->r[A0] & 1u) {
         c->r[A9] &= ~1u;
     } else if (c->r[A0] & 2u) {
@@ -634,7 +630,16 @@ int finish_match_choice(gsp_t *c)
     return record_choice(c);
 }
 
-int start_belt_prompt(gsp_t *c, MatchPromptExit exit) { return start_question(c, exit, 3); }
+int start_belt_prompt(gsp_t *c, MatchPromptExit exit)
+{
+    if (exit == MatchPromptExit::belt && training && training_requested) {
+        // The mode was already chosen in the main menu. There is no prompt or prompt stack to unwind.
+        *training = {};
+        wr_word(c, question.belt, 0);
+        return prepare_training_match(c) ? close_pregame_to_match(c) : 1;
+    }
+    return start_question(c, exit, 3);
+}
 
 bool register_match_prompt(const SymbolLookup &sym, std::string &error)
 {

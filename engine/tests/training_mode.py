@@ -98,11 +98,12 @@ with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
     times = [v for _, v in watched(first, 'match_time') if 0xFFFF < v < clock_99]
     assert times and times[-1] < times[0]
 
-    # The menu's Training item waits as long as it takes for the confirmation.
-    delayed = run(directory, [(1, 'right1'), (5, 'start1'), (245, 'punch1'), (900, 'punch1'), (1200, 'start2')],
-                  ['match_time', 'PSTATUS'], 2500, *menu)
-    assert watched(delayed, 'match_time')[-1][1] == clock_99
-    assert watched(delayed, 'PSTATUS')[-1][1] & 3 == 1
+    # After the wrestler pick, Training from the main menu needs no second confirmation.
+    direct = run(directory, [(1, 'right1'), (5, 'start1'), (245, 'punch1'), (1200, 'start2')],
+                 ['match_time', 'PSTATUS', 'NUM_OPPS'], 2500, *menu)
+    assert watched(direct, 'match_time')[-1][1] == clock_99
+    assert watched(direct, 'PSTATUS')[-1][1] & 3 == 1
+    assert watched(direct, 'NUM_OPPS')[-1][1] & 0xFFFF == 1
 
     # A save taken inside the training match keeps the rules after a fresh start.
     run(directory, third, ['match_time'], 1600, *menu, '--save-state', '1550', 'training.state')

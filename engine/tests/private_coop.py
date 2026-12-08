@@ -66,7 +66,7 @@ def inspect_duo(directory, role, log):
 
 def pair(directory, disconnect):
     clear_queue = options.trios and not options.rematch
-    frames = 5500 if options.rematch else 4800 if clear_queue else 1700
+    frames = 5500 if options.rematch else (6000 if options.relay else 4800) if clear_queue else 1700
 
     def args(role, frames):
         events = (['146,3,down1', '245,3,punch1', '350,3,right1', '390,3,start1'] if role == 'host' else

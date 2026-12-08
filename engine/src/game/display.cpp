@@ -103,6 +103,21 @@ uint32_t xy(uint32_t x, uint32_t y) { return (x & 0xffffu) | (y << 16); }
 int x_coord(uint32_t v) { return static_cast<int16_t>(v); }
 int y_coord(uint32_t v) { return static_cast<int16_t>(v >> 16); }
 
+// A manual-queue command as the wide picture needs it: the flat panels the game lays over the whole screen (flash,
+// fade, wipe) cover the classic frame only, and the wide picture's extra columns would stay unpainted. A command that
+// spans the classic screen's width is widened to the whole picture (the flat fill's colour is not stretched).
+DrawCommand widen_screen_panel(const DrawCommand &command)
+{
+    const auto position = command.get(DrawCommand::position), size = command.get(DrawCommand::size);
+    const int left = x_coord(position), width = x_coord(size);
+    if (left > video::kScreenX || left + width < video::kScreenX + video::kScreenW) return command;
+    DrawCommand wide = command;
+    wide.set(DrawCommand::position,
+             xy(static_cast<uint32_t>(video::kScreenX - video::kWideLeft), position >> 16));
+    wide.set(DrawCommand::size, xy(static_cast<uint32_t>(video::kWideW), size >> 16));
+    return wide;
+}
+
 // The command as the blitter receives it before the classic clip, for the wide picture (machine.h, core_machine.cpp).
 // position, size, control, source, palette and scale are the object's own values: the flip and page adjustments are
 // the same ones the clip's tail makes, only without the clip. The game's registers and flags are left as they were.
@@ -116,10 +131,6 @@ void record_wide(gsp_t *c, uint32_t position, uint32_t size, uint32_t control, u
     auto &m = *machine::machine_of(c);
     if (!m.wide_draw) return;
     const uint32_t n = c->n, v = c->v, z = c->z, carry = c->c;
-    if (std::getenv("WWF_WIDE_DEBUG") && y_coord(position) > 200 && x_coord(position) < 200)
-        std::fprintf(stderr, "wide: bg=%d flags=%04X pos=%d,%d size=%d,%d pal=%08X ctrl=%08X\n", background ? 1 : 0,
-                     static_cast<unsigned>(flags), x_coord(position), y_coord(position), x_coord(size), y_coord(size),
-                     static_cast<unsigned>(c->r[A8]), static_cast<unsigned>(control));
     if (!background && (flags & D::M_SCRNREL)) {
         const int left = x_coord(position), width = x_coord(size), center = left + width / 2;
         if (center < video::kScreenW / 2 - 30) position = xy(static_cast<uint32_t>(left - video::kWideLeft), position >> 16);
@@ -466,7 +477,7 @@ bool copy_manual_queue(gsp_t *c)
             command.set(DrawCommand::position, r[A0]);
             append_display_command(c, command);
             // The manual queue draws the screen's flat panels (flash, fade, wipes); the wide picture needs them too.
-            if (board.wide_draw) board.wide_draw(board.user, command);
+            if (board.wide_draw) board.wide_draw(board.user, widen_screen_panel(command));
             gsp_sub(c, r[A1], r[A2], 0);
         }
     } else {

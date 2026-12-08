@@ -44,6 +44,7 @@ struct Options {
     std::string executable;
     std::string coop_test_role;
     bool front_menu = false;
+    bool no_training = false;  // --no-training: the natives comparisons keep the original solo prompt
     bool dev = false;  // --dev: the developer pause/step keys and the status line (the game is unchanged)
     long dev_pause_at = -1;  // --dev-pause FRAME: pause automatically there (test aid)
     long dev_steps = 0;      // --dev-step N: with --dev-pause, advance exactly N frames
@@ -137,6 +138,7 @@ bool parse_args(int argc, char **argv, Options &o)
         else if (a == "--cmos" && has1) o.core.cmos_path = argv[++i];
         else if (a == "--arcade-boot") o.core.skip_selftest = o.core.free_play = false;  // the board's power-on
         else if (a == "--skip-selftest") o.core.skip_selftest = true;
+        else if (a == "--no-training") o.no_training = true;
         else if (a == "--dev") o.dev = true;
         else if (a == "--dev-pause" && has1) o.dev_pause_at = std::atol(argv[++i]);
         else if (a == "--dev-step" && has1) o.dev_steps = std::atol(argv[++i]);
@@ -249,7 +251,7 @@ bool parse_args(int argc, char **argv, Options &o)
     // The launcher passes --img img, so the art place is the generated directory, not a copy of the
     // default images path.
     if (o.core.free_play) o.core.art_dir = o.core.gen_dir;
-    o.core.training_mode = o.core.free_play;
+    o.core.training_mode = o.core.free_play && !o.no_training;
     o.core.hide_select_free_play = o.core.free_play;
     if (o.headless_frames < 0 && o.core.free_play && !o.dev && o.start_path.empty()) o.front_menu = true;
 #endif

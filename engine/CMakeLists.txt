@@ -674,12 +674,12 @@ foreach(scn ${NATIVE_SCENARIOS})
   add_test(NAME natives_${scn}_clean COMMAND ${CMAKE_COMMAND} -E remove -f
            ${T}/${scn}_orig.cmos ${T}/${scn}_native.cmos ${T}/${scn}_orig.bin ${T}/${scn}_native.bin)
   add_test(NAME natives_${scn}_original
-    COMMAND wwf_engine --headless ${SCN_${scn}_FRAMES} --cmos ${T}/${scn}_orig.cmos --no-natives ${SCN_${scn}_INPUT}
+    COMMAND wwf_engine --headless ${SCN_${scn}_FRAMES} --cmos ${T}/${scn}_orig.cmos --no-natives --no-training ${SCN_${scn}_INPUT}
             --save-state ${last} ${T}/${scn}_orig.bin --trace ${T}/${scn}_orig.trace --trace-game
             --video-crosscheck --blit-report ${T}/${scn}.blits)
   list(APPEND BLIT_REPORTS ${T}/${scn}.blits)
   add_test(NAME natives_${scn}_native
-    COMMAND wwf_engine --headless ${SCN_${scn}_FRAMES} --cmos ${T}/${scn}_native.cmos ${SCN_${scn}_INPUT}
+    COMMAND wwf_engine --headless ${SCN_${scn}_FRAMES} --cmos ${T}/${scn}_native.cmos --no-training ${SCN_${scn}_INPUT}
             --save-state ${last} ${T}/${scn}_native.bin --trace ${T}/${scn}_native.trace --trace-game
             --report ${T}/${scn}.report
             --video-crosscheck --blit-report ${T}/${scn}_native.blits)

@@ -13,6 +13,7 @@
 #include <SDL.h>
 #include <functional>
 #include "stone_transition.h"
+#include "display_config.h"
 
 #include <cstdint>
 #include <string>
@@ -28,7 +29,7 @@ public:
     bool is_open() const { return win_ != nullptr; }
     // settings: a file the display choices are read from and saved to ("" = none)
     bool open(const char *title, int game_w, int game_h, int win_w, int win_h, std::string &error,
-              const std::string &settings = "");
+              const std::string &settings = "", bool safe_video = false);
     void present(const uint32_t *argb, bool ready = true);
     // the stone doors between screens (stone_transition.h)
     void start_screen_change(const uint32_t *outgoing, const std::vector<uint32_t> &art);
@@ -50,6 +51,24 @@ public:
     void set_scanlines(bool on);
     bool fullscreen() const;
     void set_fullscreen(bool on);
+
+    // The output's displays and their modes (SDL2). display_modes: the fullscreen modes, largest first.
+    static int display_count();
+    static std::string display_name(int monitor);
+    static std::vector<DisplayModeInfo> display_modes(int monitor);
+    // The window sizes that fit the monitor's usable area: 1280x720, 1600x900, 1920x1080, ... and the current.
+    static std::vector<std::pair<int, int>> window_sizes(int monitor);
+    // The confirmed display configuration; apply_display makes a trial of a new one (the previous is kept),
+    // keep_display saves it, revert_display restores the previous. The caller owns the 15 s timer.
+    const DisplayConfig &display() const { return display_; }
+    const DisplayConfig &trial_display() const { return trial_; }
+    bool display_pending() const { return pending_; }
+    bool apply_display(const DisplayConfig &config, std::string &error);
+    void keep_display();
+    void revert_display();
+    // F11: Windowed <-> the last fullscreen mode; applies and saves at once (no trial screen in the game).
+    void set_window_mode(WindowMode mode);
+    WindowMode window_mode() const;
     // A window position (mouse events) in game pixels; false outside the picture.
     bool to_game(int win_x, int win_y, int &game_x, int &game_y) const;
     const char *renderer_name() const { return info_name_.c_str(); }
@@ -58,7 +77,9 @@ public:
 private:
     SDL_Rect picture_rect() const;  // where the picture goes in the output (renderer pixels)
     void load_settings();
-    void save_settings() const;
+    void save_settings();
+    bool apply_output(const DisplayConfig &config, std::string &error);  // the SDL calls + verification
+    void default_display();
     bool ensure_prescaled(int w, int h);
     bool ensure_scanlines();
     StoneTransition curtain_;
@@ -75,7 +96,9 @@ private:
     ScaleFilter filter_ = ScaleFilter::Sharp;
     bool square_pixels_ = false;
     bool scanlines_ = false;
-    bool fullscreen_at_start_ = false;  // from the settings file
+    DisplayConfig display_, trial_, previous_;
+    bool pending_ = false;
+    bool safe_video_ = false;  // --safe-video: a visible window with the defaults, the file untouched
     bool targets_ = false;             // render targets supported (else Sharp falls back to nearest)
     std::string settings_;
     std::string info_name_;

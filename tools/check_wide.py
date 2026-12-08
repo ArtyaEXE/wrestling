@@ -68,6 +68,7 @@ training = [(5, 3, 'start1'), (245, 3, 'punch1'), (305, 3, 'down1'), (315, 3, 'd
             (1200, 3, 'start2')]
 attack = [(1560, 7, 'up1'), (1580, 36, 'right1'), (1620, 3, 'punch1'), (1700, 3, 'punch1')]
 
+(engine.parent / 'test_tmp').mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(dir=engine.parent / 'test_tmp') as temp:
     directory = Path(temp)
     # 1. The arena in a match, both sides of the camera: the classic picture sits unmoved in the wide one.

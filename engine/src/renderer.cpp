@@ -114,8 +114,64 @@ bool Renderer::ensure_scanlines()
     return true;
 }
 
-void Renderer::present(const uint32_t *argb)
+void Renderer::start_screen_change(const uint32_t *outgoing, const std::vector<uint32_t> &art)
 {
+    if (art.empty()) return;
+    const auto *frame = curtain_.active() && !composed_.empty() ? composed_.data() : outgoing;
+    outgoing_.assign(frame, frame + gw_ * gh_);
+    door_art_ = art; // the outgoing session and its menu can now be destroyed
+    composed_ = outgoing_;
+    curtain_.start();
+    cues_.push_back(StoneTransition::whoosh);
+    next_tick_ = SDL_GetPerformanceCounter();
+}
+
+void Renderer::reveal_from_stone(const std::vector<uint32_t> &art)
+{
+    door_art_ = art;
+    composed_ = art;
+    curtain_.start_closed();
+    next_tick_ = 0;
+}
+
+bool Renderer::cover_for_handoff(const uint32_t *outgoing, const std::vector<uint32_t> &art,
+                                 const std::function<void()> &pump_audio)
+{
+    start_screen_change(outgoing, art);
+    while (curtain_.active() && !curtain_.covered()) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) if (event.type == SDL_QUIT) return false;
+        present(outgoing, false);
+        pump_audio();
+        SDL_Delay(1);
+    }
+    next_tick_ = 0; // restart the UI clock after constructing the next session
+    return true;
+}
+
+void Renderer::present(const uint32_t *argb, bool ready)
+{
+    if (curtain_.active()) {
+        const Uint64 now = SDL_GetPerformanceCounter();
+        const Uint64 tick = static_cast<Uint64>(SDL_GetPerformanceFrequency() / kArcadeHz);
+        if (!next_tick_) next_tick_ = now + tick;
+        while (now >= next_tick_ && curtain_.active()) {
+            next_tick_ += tick;
+            const auto event = curtain_.advance(ready);
+            if (event == StoneTransition::Event::impact) cues_.push_back(StoneTransition::crash);
+            if (event == StoneTransition::Event::opening) cues_.push_back(StoneTransition::whoosh);
+            if (curtain_.covered()) {
+                next_tick_ = now + tick;
+                break;
+            }
+        }
+        if (curtain_.active()) {
+            const auto *base = curtain_.closing() ? outgoing_.data() : argb;
+            composed_.assign(base, base + gw_ * gh_);
+            curtain_.draw(composed_.data(), door_art_.data(), {0, 0, gw_, gh_});
+            argb = composed_.data();
+        }
+    }
     SDL_UpdateTexture(tex_, nullptr, argb, gw_ * static_cast<int>(sizeof(uint32_t)));
     const SDL_Rect dst = picture_rect();
     SDL_SetRenderTarget(ren_, nullptr);
@@ -167,6 +223,34 @@ void Renderer::toggle_scanlines()
 {
     scanlines_ = !scanlines_;
     save_settings();
+}
+
+void Renderer::set_filter(ScaleFilter f)
+{
+    filter_ = f;
+    save_settings();
+}
+
+void Renderer::set_square_pixels(bool on)
+{
+    square_pixels_ = on;
+    save_settings();
+}
+
+void Renderer::set_scanlines(bool on)
+{
+    scanlines_ = on;
+    save_settings();
+}
+
+bool Renderer::fullscreen() const
+{
+    return win_ && (SDL_GetWindowFlags(win_) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
+}
+
+void Renderer::set_fullscreen(bool on)
+{
+    if (win_ && on != fullscreen()) toggle_fullscreen();
 }
 
 // The settings file: "key value" lines (fullscreen 0/1, filter sharp/pixel/smooth, aspect 4:3/square, scanlines 0/1).

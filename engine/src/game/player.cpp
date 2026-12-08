@@ -4,6 +4,7 @@
 // table (game/frame.cpp), and uses the game's RAM/device/board/state modules. Its executable links
 // neither the CPU (cpu.cpp, machine.cpp) nor the reference's front-end.
 #include "core.h"
+#include "game/training.h"
 
 #include "game/boot.h"
 #include "game/execution.h"
@@ -299,6 +300,7 @@ Core::~Core() = default;
 
 bool Core::init(const CoreConfig &cfg, std::string &error)
 {
+    config_ = cfg;
     Impl &impl = *impl_;
     machine::Machine &m = impl.m;
     if (!game::initialize_state(m, cfg.prog_dir, error)) return false;
@@ -420,6 +422,20 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     game::reset_processor(m);
     impl.argb.assign(static_cast<size_t>(kScreenW) * kScreenH, 0xFF000000u);
     return true;
+}
+
+bool Core::restart()
+{
+    auto cmos = impl_->m.cmos;
+    impl_ = std::make_unique<Impl>();
+    if (!init(config_, error_)) return false;
+    impl_->m.cmos.swap(cmos);
+    return true;
+}
+
+bool Core::in_training() const
+{
+    return game::training != nullptr && game::training->player_mask != 0;
 }
 
 bool Core::step(const ArcadeInput &in)

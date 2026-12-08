@@ -1,0 +1,144 @@
+#pragma once
+
+#include "core.h"
+#include "stone_transition.h"
+#include <array>
+#include <iosfwd>
+
+namespace wwf {
+
+class Renderer;
+
+class FrontMenu {
+public:
+    explicit FrontMenu(Core &core) : core_(core) {}
+    bool open(const std::string &gen_dir, const std::string &cmos_path);
+    bool step(ArcadeInput input);
+    const uint32_t *picture();
+    bool visible() const { return page_ != Page::game; }
+    bool paused() const { return page_ == Page::pause; }
+    bool preparing_selection() const { return page_ == Page::starting; }
+    bool at_coop_difficulty() const { return page_ == Page::coop_difficulty; }
+    bool wants_coop() const { return wants_coop_; }
+    bool wants_quit() const { return wants_quit_; }  // QUIT confirmed in the main menu
+    bool at_main() const { return page_ == Page::main; }
+    void start_coop() { coop_session_ = true; sound_commands_ = {0}; start_selection(3); }
+    const uint32_t *lobby_picture(const std::string &status, const std::string &invite,
+                                  const std::vector<std::string> &actions, int selected);
+    bool can_pause() const;
+    bool transitioning() const { return stones_.active(); }
+    bool doors_closed() const { return stones_.covered(); }
+    const std::vector<uint32_t> &door_art() const { return stone_image_; }
+    bool settings() const { return page_ == Page::settings || page_ == Page::controls || details(); }
+    // The window's picture choices (the Display page); null without a window: the page shows the defaults.
+    void set_display(Renderer *display) { display_ = display; }
+    void display_changed() { dirty_ = true; }  // changed by a key (F5, F9, F10, F11): redraw
+    const std::array<int, 3> &audio_levels() const { return audio_levels_; }
+    void change_master(int delta);
+    const KeyboardBindings &bindings() const { return bindings_; }
+    bool capture_key(int scan);
+    bool capture_pad(int input);  // a pad button or trigger while the Controls page waits for one
+    bool cancel_capture();        // the pad's Back while waiting
+    // The connected pads (their families name the buttons on the Controls page); null without a window.
+    void set_pads(Gamepads *pads) { pads_ = pads; }
+    Gamepads *pads() const { return pads_; }
+    void back();
+    void hover(int x, int y);
+    void click(int x, int y);
+    void loaded_game();
+    std::vector<int> take_sound_commands();
+    const std::string &error() const { return error_.empty() ? core_.error() : error_; }
+
+private:
+    // The main menu's items: a grid like the settings' (two columns, QUIT alone below).
+    enum MainItem { kMainPlay, kMainTraining, kMainSettings, kMainCoop, kMainQuit, kMainItems };
+    enum class Page { main, settings, gameplay, audio, controls, display, starting, game, pause, coop_difficulty };
+    // Packed in this order by tools/menu_art.py.
+    enum LabelIndex { Play, Settings, Difficulty, MatchSpeed, Back, One, Gameplay = One + 10,
+                      Audio, MasterVolume, Music, Effects, PercentZero, Paused = PercentZero + 11,
+                      Resume, CharacterSelect, MainMenu, PrivateCoop, Controls, Display, Training, Quit,
+                      ConfirmQuit, MoveList, GlyphA, LabelCount = GlyphA + 36 };
+    // A section's title: its label in the menu art, or (label -1) text in the menu's letters.
+    struct Section { Page page; int label; const char *name; };
+    static constexpr Section sections_[] = {{Page::gameplay, Gameplay, nullptr}, {Page::audio, Audio, nullptr},
+                                            {Page::controls, Controls, nullptr}, {Page::display, Display, nullptr}};
+    bool details() const { return page_ == Page::gameplay || page_ == Page::audio || page_ == Page::display; }
+    void section_title(int index, int x, int y, bool gold);
+    // the Display page: scaling, aspect, scanlines, full screen
+    static constexpr int kDisplayRows = 4;
+    int display_value(int row) const;
+    int display_choices(int row) const;
+    const char *display_name(int row) const;
+    const char *display_choice(int row, int value) const;
+    void change_display(int row, int delta);
+    Renderer *display_ = nullptr;
+    int item_count() const;
+    struct Box { int x, y, w, h; };
+    Box item_box(int index) const;
+    void change_audio(int index, int delta);
+    int row_at(int x, int y) const;
+    void activate();
+    void change(int delta);
+    void focus(int row);
+    void enter_main();
+    bool wait_for_attract();
+    void start_selection(unsigned players);
+    bool read_settings();
+    void draw();
+    void draw_controls();
+    void text(const std::string &line, int x, int y, bool gold, bool centered = true);
+    void controls_focus(uint16_t edge);
+    void activate_control();
+    void save_bindings(const KeyboardBindings &updated);
+    KeyboardBindings::Action selected_action() const;
+    KeyboardBindings bindings_;
+    std::string controls_path_, controls_message_;
+    int controls_player_ = 0;
+    bool controls_pad_ = false;  // the Controls page shows the player's gamepad (else the keyboard)
+    Gamepads *pads_ = nullptr;
+    bool attacks_ = false, capturing_ = false, wait_release_ = false, confirm_reset_ = false;
+    void label(int index, int anchor_x, int middle_y, bool gold, bool centered);
+
+    Core &core_;
+    Page page_ = Page::game;
+    Page after_stones_ = Page::main;
+    StoneTransition stones_;
+    std::vector<uint32_t> stone_image_;
+    std::vector<uint32_t> departure_;
+    StoneTransition::Rect stone_area_{0, 0, kScreenW, kScreenH};
+    void change_with_stones(Page target);
+    void apply_destination();
+    void play_selection(unsigned players);
+    int section_ = 0, row_ = 0, start_ticks_ = 0;
+    unsigned start_players_ = 1;
+    unsigned glow_tick_ = 0;
+    std::vector<int> sound_commands_;
+    std::array<int, 2> values_{};
+    std::array<int, 3> audio_levels_{7, 10, 10};  // master, music, effects in 10% steps
+    std::string audio_path_;
+    uint16_t previous_ = 0, held_[2]{};
+    bool dirty_ = true;
+    bool wants_coop_ = false;
+    bool wants_quit_ = false, confirm_quit_ = false;
+    int main_column_ = 0;  // the main grid's column to come back to from QUIT
+    bool coop_session_ = false;
+    bool awaiting_coop_difficulty_ = false;
+    int coop_teammates_ = 0;
+    std::string error_;
+    std::vector<uint32_t> background_, pixels_;
+    struct Label {
+        int width = 0, height = 0;
+        std::array<std::vector<uint32_t>, 2> colors;
+    };
+    std::array<Label, LabelCount> labels_;
+    struct Sprite {
+        int width = 0, height = 0;
+        std::vector<uint32_t> pixels;
+        bool read(std::istream &art);
+    };
+    void sprite(const Sprite &image, int x, int y, bool compact = false);
+    Sprite title_, left_, right_;
+    std::array<std::array<Sprite, 11>, 2> plates_;
+};
+
+} // namespace wwf

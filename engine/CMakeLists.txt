@@ -359,6 +359,33 @@ target_include_directories(wwf_game_runtime PUBLIC src src/machine ${CMAKE_BINAR
 target_link_libraries(wwf_game_runtime PUBLIC SDL2::SDL2)
 add_executable(wwf_game EXCLUDE_FROM_ALL src/main.cpp ${WWF_GAME_SOURCES})
 target_link_libraries(wwf_game PRIVATE wwf_game_runtime wwf_execution_game)
+# The player-facing front menu (from the experiments branch): main menu, settings, controls, gamepads,
+# stone transitions, training/pause pages and the private co-op lobby. Both executables carry it so the
+# shared main.cpp compiles; without --main-menu (and in headless runs) the arcade loop is unchanged.
+set(WWF_MENU_SOURCES
+  src/front_menu.cpp src/coop.cpp src/coop_lobby.cpp src/coop_relay.cpp src/coop_log.cpp)
+foreach(logo BAM3 DNK3 HRT3 LEX3 RZR3 SHN3 UND3 YOK3)
+  configure_file(art/logos/${logo}.BDD "${WWF_GEN_DIR}/logos/${logo}.BDD" COPYONLY)
+endforeach()
+foreach(wrestler BH RR UN YK SM BM DK LX)
+  configure_file(art/portraits/${wrestler}.BDD "${WWF_GEN_DIR}/portraits/${wrestler}.BDD" COPYONLY)
+  configure_file(art/portraits/${wrestler}.pal "${WWF_GEN_DIR}/portraits/${wrestler}.pal" COPYONLY)
+endforeach()
+configure_file(art/matchup-hud.BDD "${WWF_GEN_DIR}/matchup-hud.BDD" COPYONLY)
+configure_file(art/select-wall.BDD "${WWF_GEN_DIR}/select-wall.BDD" COPYONLY)
+set(menu_art "${WWF_GEN_DIR}/front_menu.rgb15")
+add_custom_command(OUTPUT "${menu_art}"
+  COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/../tools/menu_art.py" "${WWF_ORIG_DIR}/IMG" "${menu_art}"
+  DEPENDS ../tools/menu_art.py ../tools/xlat/ximg.py "${WWF_ORIG_DIR}/IMG/AWWFTIT.IMG" "${WWF_ORIG_DIR}/IMG/TITLESC2.IMG"
+          art/matchup-hud.BDD "${WWF_ORIG_DIR}/IMG/VS_BK.IMG"
+          "${WWF_ORIG_DIR}/IMG/WGSFNT18.IMG" "${WWF_ORIG_DIR}/IMG/WGSFNT14.IMG"
+          "${WWF_ORIG_DIR}/IMG/CHOICEBK.IMG" "${WWF_ORIG_DIR}/IMG/GLOWPALS.IMG" "${WWF_ORIG_DIR}/IMG/ARROW10.IMG"
+  VERBATIM)
+target_sources(wwf_game PRIVATE ${WWF_MENU_SOURCES} "${menu_art}")
+target_compile_definitions(wwf_game PRIVATE WWF_FRONT_MENU)
+if(WIN32)
+  target_link_libraries(wwf_game PRIVATE ws2_32 iphlpapi winhttp windowsapp)
+endif()
 if(WIN32)
   add_custom_command(TARGET wwf_game POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:wwf_game>
@@ -377,6 +404,12 @@ elseif(TARGET SDL2::SDL2main)
   target_link_libraries(wwf_game PRIVATE SDL2::SDL2main)
 endif()
 target_link_libraries(wwf_engine PRIVATE wwf_runtime wwf_xgame wwf_execution_reference)
+# The same menu sources into the reference build: main.cpp is shared, so it is compiled once with the menu.
+target_sources(wwf_engine PRIVATE ${WWF_MENU_SOURCES} "${menu_art}")
+target_compile_definitions(wwf_engine PRIVATE WWF_FRONT_MENU)
+if(WIN32)
+  target_link_libraries(wwf_engine PRIVATE ws2_32 iphlpapi winhttp windowsapp)
+endif()
 if(MSVC)
   target_compile_options(wwf_runtime PUBLIC /W4 /utf-8)
   target_compile_options(wwf_game_runtime PUBLIC /W4 /utf-8)

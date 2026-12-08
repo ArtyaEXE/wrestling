@@ -1,4 +1,16 @@
 # Standalone comparisons use the runtime and translation of this build.
+# The controls page: key and pad capture, the taken-from-its-old-action rule, saving and loading.
+add_executable(bench_controls controls/controls.cpp ${PROJECT_SOURCE_DIR}/src/front_menu.cpp)
+target_link_libraries(bench_controls PRIVATE wwf_runtime wwf_xgame wwf_execution_reference)
+target_include_directories(bench_controls PRIVATE "${PROJECT_SOURCE_DIR}/src" "${CMAKE_BINARY_DIR}")
+target_compile_definitions(bench_controls PRIVATE WWF_FRONT_MENU)
+file(RELATIVE_PATH controls_gen "${CMAKE_CURRENT_BINARY_DIR}" "${WWF_GEN_DIR}")
+file(RELATIVE_PATH controls_prog "${CMAKE_CURRENT_BINARY_DIR}" "${WWF_XLAT_DIR}")
+file(RELATIVE_PATH controls_img "${CMAKE_CURRENT_BINARY_DIR}" "${WWF_ORIG_DIR}/IMG")
+add_custom_target(check_controls
+  COMMAND $<TARGET_FILE:bench_controls> "${controls_gen}" "${controls_prog}" "${controls_img}"
+  DEPENDS bench_controls wwf_engine VERBATIM)
+
 add_executable(bench_initials_entry initials_entry/compare.cpp)
 target_link_libraries(bench_initials_entry PRIVATE wwf_runtime wwf_xgame wwf_execution_reference)
 set(initials_state "${CMAKE_CURRENT_BINARY_DIR}/initials.state")
@@ -18,7 +30,7 @@ add_executable(bench_combat_rules wrestler_hit/rules.cpp)
 target_include_directories(bench_combat_rules PRIVATE "${PROJECT_SOURCE_DIR}/src" "${CMAKE_BINARY_DIR}")
 set_source_files_properties(wrestler_hit/rules.cpp PROPERTIES OBJECT_DEPENDS "${WWF_XLAT_DIR}/eq.h")
 add_custom_target(check_combat_rules COMMAND $<TARGET_FILE:bench_combat_rules> DEPENDS bench_combat_rules VERBATIM)
-add_custom_target(check_benches DEPENDS check_initials_entry check_combat_rules)
+add_custom_target(check_benches DEPENDS check_initials_entry check_controls check_combat_rules)
 if(MSVC AND CMAKE_GENERATOR STREQUAL "Ninja" AND CMAKE_EXPORT_COMPILE_COMMANDS)
   add_custom_target(check_player_linkage
     COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/../tools/player_linkage.py" "${CMAKE_BINARY_DIR}"

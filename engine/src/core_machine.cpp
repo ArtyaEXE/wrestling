@@ -2,6 +2,7 @@
 // (tools/xlat, docs/TRANSLATOR.md). Its checks (--video-crosscheck): the input words against the board's registers,
 // the shown page against the display start register.
 #include "core.h"
+#include "game/training.h"
 #include "cmos_settings.h"
 #include "xlat/eq.h"
 #include "game/announcer_queue.h"
@@ -564,6 +565,7 @@ Core::~Core() = default;
 
 bool Core::init(const CoreConfig &cfg, std::string &error)
 {
+    config_ = cfg;
     Impl &impl = *impl_;
     machine::Machine &m = impl.m;
     if (!m.init(cfg.prog_dir, error)) return false;
@@ -701,6 +703,20 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     return true;
 }
 
+
+bool Core::restart()
+{
+    auto cmos = impl_->m.cmos;
+    impl_ = std::make_unique<Impl>();
+    if (!init(config_, error_)) return false;
+    impl_->m.cmos.swap(cmos);
+    return true;
+}
+
+bool Core::in_training() const
+{
+    return game::training != nullptr && game::training->player_mask != 0;
+}
 
 bool Core::step(const ArcadeInput &in)
 {

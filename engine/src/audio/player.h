@@ -16,8 +16,6 @@
 #include <string>
 #include <vector>
 
-#include "audio/event.h"
-
 namespace wwf::audio {
 
 constexpr int kChannels = 6;
@@ -41,17 +39,18 @@ public:
     // pairs, high first, into command words - except the first byte within 270 ms of a reset, which skips its power-on
     // test (no replies, no tone); without it the board plays its power-up tone 2.6 s after the reset.
     void byte(int v);
-    void event(SoundEvent event);
     // A command word of the game.
     void command(int code);
     // The next frames of the output, stereo interleaved.
     void render(int16_t *out, int frames);
+    bool has_active_voice() const;
     // The cabinet's volume. The board's master volume (55AA) is the operator's setting (ADJVOLUME, 30 of 255 from the
     // factory: about 1.4 % of full on the board's curve), there for the cabinet's amplifier; the game sends it only at
     // the board's reset and from the coin door's volume buttons - its fades use the channel volumes. So by default the
     // engine's own volume (0..1 of the board at full) takes its place; board_master: the board's own (as the core's
     // player does, for --audio-crosscheck).
     void set_volume(float v) { volume_ = v < 0 ? 0 : v > 1 ? 1 : v; }
+    void set_mix(float music, float effects) { music_gain_ = music; effects_gain_ = effects; }
     float volume() const { return volume_; }
     void set_board_master(bool on) { board_master_ = on; }
 
@@ -82,9 +81,6 @@ private:
     const Wave *wave(int file);
     void start(int ch, const Entry &e);
     void stop(unsigned mask);
-    void reset(bool held);
-    void receive_byte(uint8_t byte);
-    bool awaiting_boot_byte() const;
 
     std::string dir_;
     int out_rate_ = 48000, rate_ = 31250;
@@ -94,7 +90,7 @@ private:
     int32_t vol_master_[256] = {}, vol_channel_[256] = {};
     Voice voice_[kChannels];
     int master_ = 255, chan_vol_[kChannels] = {255, 255, 255, 255, 255, 255};
-    float volume_ = 0.7f;
+    float volume_ = 0.7f, music_gain_ = 1.0f, effects_gain_ = 1.0f;
     bool board_master_ = false;
     int expect_volume_ = -2;  // -2 none, -1 master, else the channel whose volume word comes next
     int boot_file_ = -1;

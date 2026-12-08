@@ -310,6 +310,9 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     machine::Machine &m = impl.m;
     if (!game::initialize_state(m, cfg.prog_dir, error)) return false;
     if (!impl.images.load(cfg.gen_dir, cfg.img_dir, error)) return false;
+    if (!cfg.art_dir.empty() &&
+        !impl.images.load_art(cfg.art_dir, [&](const char *n) { return game::symbol(m, n); }, m.rom.data(),
+                             m.rom.size(), error)) return false;
     impl.ready = true;
     impl.cmos_path = cfg.cmos_path;
     if (!cfg.cmos_path.empty())

@@ -245,7 +245,9 @@ bool parse_args(int argc, char **argv, Options &o)
         }
     }
 #ifdef WWF_FRONT_MENU
-    if (o.core.free_play && o.core.img_dir == default_images) o.core.art_dir = o.core.gen_dir;
+    // The launcher passes --img img, so the art place is the generated directory, not a copy of the
+    // default images path.
+    if (o.core.free_play) o.core.art_dir = o.core.gen_dir;
     o.core.training_mode = o.core.free_play;
     o.core.hide_select_free_play = o.core.free_play;
     if (o.headless_frames < 0 && o.core.free_play && !o.dev && o.start_path.empty()) o.front_menu = true;

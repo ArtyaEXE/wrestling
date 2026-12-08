@@ -575,6 +575,9 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
                         !m.bind_object_pool(error) || !m.bind_draw_queue(error) || !m.bind_palette_state(error) ||
                         !m.bind_frame_timing(error) || !m.bind_roster(error) || !m.bind_fighter_motion(error))) return false;
     if (!impl.images.load(cfg.gen_dir, cfg.img_dir, error)) return false;
+    if (!cfg.art_dir.empty() &&
+        !impl.images.load_art(cfg.art_dir, [&](const char *n) { return m.symbol(n); }, m.rom.data(),
+                             m.rom.size(), error)) return false;
     impl.ready = true;
     impl.cmos_path = cfg.cmos_path;
     if (!cfg.cmos_path.empty())

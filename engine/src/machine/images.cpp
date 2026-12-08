@@ -7,9 +7,12 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <sstream>
 
 namespace wwf::machine {
+
+constexpr uint32_t kRomBase = 0xFF000000u;  // the program ROM and the modules below it
 
 namespace {
 
@@ -53,7 +56,8 @@ ImageRom::~ImageRom()
 // 0: name, then width / height / palette index / pixel offset), the palette records right after them (26 bytes; byte
 // 11 = bits per pixel the ROM builder packed to). Pixels: a byte each, rows padded to 4 bytes.
 // .BDD (background pieces): a count line, then per piece a line "index width height palette" and its pixel bytes.
-bool ImageRom::load_lib(const std::string &path, bool bdd, Lib &lib, std::string &error)
+bool ImageRom::load_lib(const std::string &path, bool bdd, Lib &lib, std::string &error,
+                        std::vector<std::string> *piece_names)
 {
     if (!read_all(path, lib.data)) {
         error = path + ": cannot read";
@@ -82,6 +86,18 @@ bool ImageRom::load_lib(const std::string &path, bool bdd, Lib &lib, std::string
                 pos + static_cast<size_t>(w) * h > d.size()) {
                 error = path + ": bad piece " + std::to_string(i);
                 return false;
+            }
+            if (piece_names) {
+                // Experimental bundles append the destination image symbol to each BDD header.
+                std::istringstream fields(l);
+                std::string index, palette, name;
+                int width, height;
+                if (!(fields >> index >> width >> height >> palette >> name) ||
+                    std::find(piece_names->begin(), piece_names->end(), name) != piece_names->end()) {
+                    error = path + ": missing or duplicate image symbol in piece " + std::to_string(i);
+                    return false;
+                }
+                piece_names->push_back(name);
             }
             lib.entries.push_back({w, h, w, 0xFF, pos});
             pos += static_cast<size_t>(w) * h;
@@ -174,6 +190,109 @@ bool ImageRom::load(const std::string &gen_dir, const std::string &img_dir, std:
     std::stable_sort(images_.begin(), images_.end(), [](const Image &a, const Image &b) { return a.sag < b.sag; });
     error.clear();
     return true;
+}
+
+bool ImageRom::replace_pieces(const std::string &path, std::vector<std::string> names, std::string &error)
+{
+    auto art = std::make_unique<Lib>();
+    if (!load_lib(path, true, *art, error, names.empty() ? &names : nullptr)) return false;
+    if (art->entries.size() != names.size()) {
+        error = "Wrong number of image pieces: " + path;
+        return false;
+    }
+    std::vector<Image *> targets;
+    for (size_t i = 0; i < names.size(); ++i) {
+        auto target = std::find_if(images_.begin(), images_.end(), [&](const Image &im) { return im.name == names[i]; });
+        if (target == images_.end()) {
+            error = "Unknown image: " + names[i];
+            return false;
+        }
+        const auto &piece = art->entries[i];
+        if (piece.width != target->width || piece.height != target->height) {
+            error = "Image dimensions differ from original: " + names[i];
+            return false;
+        }
+        const auto pixels = art->data.data() + piece.offset;
+        if (std::any_of(pixels, pixels + piece.width * piece.height, [&](uint8_t index) { return index > target->mask; })) {
+            error = "Image exceeds the original palette depth: " + names[i];
+            return false;
+        }
+        targets.push_back(&*target);
+    }
+    libs_.push_back(art.get());
+    for (size_t i = 0; i < targets.size(); ++i) {
+        targets[i]->pixels = art->data.data() + art->entries[i].offset;
+        targets[i]->stride = art->entries[i].stride;
+    }
+    art.release();
+    return true;
+}
+
+// Each portrait tile and grid icon owns a separate original palette. Install the new colors
+// in those same slots so the game's normal palette allocation, reuse and fades still apply.
+static bool load_portrait_palettes(const std::string &path, const std::vector<std::string> &names,
+                                   const std::function<uint32_t(const char *)> &symbol, uint8_t *rom,
+                                   size_t rom_size, std::string &error)
+{
+    std::vector<uint8_t> bytes;
+    if (!read_all(path, bytes)) {
+        error = "Cannot read portrait palettes: " + path;
+        return false;
+    }
+    size_t pos = 0;
+    for (const auto &name : names) {
+        const uint32_t address = symbol(name.c_str());
+        const size_t offset = (address - kRomBase) / 8;
+        if (address < kRomBase || address % 16 || offset + 2 > rom_size || pos + 2 > bytes.size()) {
+            error = "Invalid portrait palette table: " + name;
+            return false;
+        }
+        const uint16_t count = rd16(bytes.data() + pos);
+        const size_t size = 2u * count;
+        pos += 2;
+        if (!count || count > 256 || rd16(rom + offset) != count ||
+            pos + size > bytes.size() || offset + 2 + size > rom_size) {
+            error = "Portrait palette size differs from original: " + name;
+            return false;
+        }
+        std::copy_n(bytes.data() + pos, size, rom + offset + 2);
+        pos += size;
+    }
+    if (pos != bytes.size()) {
+        error = "Trailing portrait palette data: " + path;
+        return false;
+    }
+    return true;
+}
+
+bool ImageRom::load_art(const std::string &dir, const std::function<uint32_t(const char *)> &symbol, uint8_t *rom,
+                        size_t rom_size, std::string &error)
+{
+    // A generated directory without the experimental art keeps the original pictures.
+    const auto present = [](const std::string &path) { return std::filesystem::is_regular_file(path); };
+    for (std::string name : {"HRT3", "RZR3", "UND3", "YOK3", "SHN3", "BAM3", "DNK3", "LEX3"}) {
+        if (present(dir + "/logos/" + name + ".BDD") &&
+            !replace_pieces(dir + "/logos/" + name + ".BDD", {name}, error)) return false;
+    }
+    for (std::string code : {"BH", "RR", "UN", "YK", "SM", "BM", "DK", "LX"}) {
+        std::vector<std::string> names;
+        std::vector<std::string> palettes;
+        for (char letter = 'A'; letter <= 'H'; ++letter) {
+            names.push_back(code + "MUG_" + letter);
+            palettes.push_back(code + "MUG" + letter + "_P");
+        }
+        names.push_back("CRUT_" + code);
+        palettes.push_back("CRUT" + code + "_P");
+        const std::string path = dir + "/portraits/" + code;
+        if (!present(path + ".BDD")) continue;
+        if (!replace_pieces(path + ".BDD", names, error) ||
+            !load_portrait_palettes(path + ".pal", palettes, symbol, rom, rom_size, error)) return false;
+    }
+    if (present(dir + "/select-wall.BDD") &&
+        !replace_pieces(dir + "/select-wall.BDD",
+                        {"WWFSELBK_2", "WWFSELBK_3", "WWFSELBK_4", "WWFSELBK_10", "WWFSELBK_11", "WWFSELBK_12"},
+                        error)) return false;
+    return !present(dir + "/matchup-hud.BDD") || replace_pieces(dir + "/matchup-hud.BDD", {}, error);
 }
 
 const Image *ImageRom::find(uint32_t sag) const

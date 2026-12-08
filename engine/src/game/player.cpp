@@ -335,6 +335,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     impl.natives = cfg.natives;
     game::training = cfg.training_mode && cfg.natives ? &impl.training : nullptr;
     game::private_coop = cfg.private_coop;
+    game::coop_cpu_teammate = false;  // the lobby sets it per session; a new session starts without it
     impl.dip_on = cfg.dip_on;
     m.dip = 0xffff;
     for (int b = 0; b < 16; b++)

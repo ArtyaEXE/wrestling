@@ -687,6 +687,7 @@ bool Core::init(const CoreConfig &cfg, std::string &error)
     impl.natives = cfg.natives;
     game::training = cfg.training_mode && cfg.natives ? &impl.training : nullptr;
     game::private_coop = cfg.private_coop;
+    game::coop_cpu_teammate = false;  // the lobby sets it per session; a new session starts without it
     m.direct_video = cfg.natives;
     native::set_input_words(cfg.natives ? engine_input : nullptr, &impl);
     if (cfg.natives) {

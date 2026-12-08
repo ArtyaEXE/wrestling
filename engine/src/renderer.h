@@ -53,6 +53,7 @@ public:
     // A window position (mouse events) in game pixels; false outside the picture.
     bool to_game(int win_x, int win_y, int &game_x, int &game_y) const;
     const char *renderer_name() const { return info_name_.c_str(); }
+    SDL_Window *window() const { return win_; }  // the dev status title
 
 private:
     SDL_Rect picture_rect() const;  // where the picture goes in the output (renderer pixels)

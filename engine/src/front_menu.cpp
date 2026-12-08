@@ -465,13 +465,9 @@ void FrontMenu::activate()
             confirm_quit_ = !confirm_quit_;
             return;
         }
-        if (row_ == kMainPlay || row_ == kMainTraining) {
-            // TRAINING: the one-player game whose play mode question picks training at once
-            game::training_requested = row_ == kMainTraining;
-            play_selection(1);
-        } else {
-            wants_coop_ = true;
-        }
+        // Play: the one-player game. TRAINING (game::training_requested) and the private co-op item come
+        // with their packages; until then the menu shows Play, Settings and Quit only.
+        play_selection(1);
     } else if (settings() && row_ == item_count() - 1) {
         back();
     } else if (page_ == Page::controls) {
@@ -850,7 +846,7 @@ void FrontMenu::draw()
             if (settings() && i != count - 1) {
                 section_title(i, center, middle, selected);
             } else {
-                static constexpr int main_labels[kMainItems] = {Play, Training, Settings, PrivateCoop, Quit};
+                static constexpr int main_labels[kMainItems] = {Play, Settings, Quit};
                 const int text = paused() ? Resume + i : settings() ? Back
                                : i == kMainQuit && confirm_quit_ ? ConfirmQuit : main_labels[i];
                 label(text, center, middle, selected, true);

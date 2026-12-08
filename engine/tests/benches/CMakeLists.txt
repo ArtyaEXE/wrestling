@@ -11,6 +11,13 @@ add_custom_target(check_controls
   COMMAND $<TARGET_FILE:bench_controls> "${controls_gen}" "${controls_prog}" "${controls_img}"
   DEPENDS bench_controls wwf_engine VERBATIM)
 
+# The default keyboard layout without a settings file: the arcade's P1 G/H/J and V/B/N, P2 keypad.
+add_executable(bench_keyboard_layout keyboard_layout.cpp ${PROJECT_SOURCE_DIR}/src/input.cpp)
+target_include_directories(bench_keyboard_layout PRIVATE ${PROJECT_SOURCE_DIR}/src)
+target_link_libraries(bench_keyboard_layout PRIVATE SDL2::SDL2)
+add_custom_target(check_keyboard_layout COMMAND $<TARGET_FILE:bench_keyboard_layout>
+  DEPENDS bench_keyboard_layout VERBATIM)
+
 add_executable(bench_initials_entry initials_entry/compare.cpp)
 target_link_libraries(bench_initials_entry PRIVATE wwf_runtime wwf_xgame wwf_execution_reference)
 set(initials_state "${CMAKE_CURRENT_BINARY_DIR}/initials.state")
@@ -30,7 +37,7 @@ add_executable(bench_combat_rules wrestler_hit/rules.cpp)
 target_include_directories(bench_combat_rules PRIVATE "${PROJECT_SOURCE_DIR}/src" "${CMAKE_BINARY_DIR}")
 set_source_files_properties(wrestler_hit/rules.cpp PROPERTIES OBJECT_DEPENDS "${WWF_XLAT_DIR}/eq.h")
 add_custom_target(check_combat_rules COMMAND $<TARGET_FILE:bench_combat_rules> DEPENDS bench_combat_rules VERBATIM)
-add_custom_target(check_benches DEPENDS check_initials_entry check_controls check_combat_rules)
+add_custom_target(check_benches DEPENDS check_initials_entry check_keyboard_layout check_controls check_combat_rules)
 if(MSVC AND CMAKE_GENERATOR STREQUAL "Ninja" AND CMAKE_EXPORT_COMPILE_COMMANDS)
   add_custom_target(check_player_linkage
     COMMAND ${Python3_EXECUTABLE} "${PROJECT_SOURCE_DIR}/../tools/player_linkage.py" "${CMAKE_BINARY_DIR}"

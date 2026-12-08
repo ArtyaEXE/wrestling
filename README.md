@@ -1,6 +1,6 @@
 # WWF WrestleMania (arcade, 1995) on our own C++ engine
 
-The engine runs translated Midway game code alongside handwritten C++. We check gameplay against the original frame by frame.
+The repository builds two executables. `wwf_game` is the standalone game (no reference CPU): it is what you play, and both launchers run it. `wwf_engine` is the reference build used by the comparative tests, not the game to launch. The engine runs translated Midway game code alongside handwritten C++; we check gameplay against the original frame by frame.
 Docs are in Russian: start with [docs/handoff/HANDOFF.md](docs/handoff/HANDOFF.md) (state, plan, how to build and verify), then
 the latest entry of [docs/handoff/JOURNAL.md](docs/handoff/JOURNAL.md).
 
@@ -47,16 +47,21 @@ cmake --build build\game --target wwf_engine
 ### Run
 
 - `Play Engine.cmd` — the normal launcher; runs `build/game/wwf_game.exe`.
-- `Play Dev.cmd FRAME STATE` — the dev mode on the same EXE: `--dev --start-state FRAME STATE`.
+- `"Play Dev.cmd" FRAME STATE` — the dev mode on the same EXE: `--dev --start-state FRAME STATE` (quote the name: it has a space).
   Space pauses and resumes; F6 advances exactly one frame while paused (auto-repeat while holding is filtered out);
   the window title shows the frame, both players' input, health, fighter mode and animation.
-  A snapshot is the FWM3 format. The tests leave a match snapshot at `build\engine\tests\benches\match_outcomes\clock-running.state`
-  (frame 1200, a live match) after `tools\build_engine.cmd`; save your own during play with `--save-state FRAME FILE`
-  (from power-on the match comes after a few thousand frames, so a test snapshot is the quick way in):
+  A snapshot is the FWM3 format. `--save-state FRAME FILE` and `--snapshot FRAME FILE` work in a `--headless` run
+  (`--save-state` writes the state at FRAME, `--snapshot` the state before it); in the game window F7 saves `quick.state`.
+  The shortest way to a live match from power-on: run headless with the test's start/punch inputs and save at frame 1200,
+  then open that state in the dev launcher:
 
 ```
-Play Dev.cmd 1200 build\engine\tests\benches\match_outcomes\clock-running.state
+build\game\wwf_game.exe --headless 1201 --save-state 1200 build\states\match.state --input 300,5,start1 --input 400,5,punch1 --input 500,4,punch1 --input 850,4,punch1 --input 1000,2450,punch1,8
+"Play Dev.cmd" 1200 build\states\match.state
 ```
+
+  Alternatively, build the tests (`tools\build_engine.cmd`) and run the CMake target `check_match_outcomes_no_modules`;
+  it leaves a match snapshot at `build\engine\tests\benches\match_outcomes\clock-running.state` (frame 1200).
 
   `--dev-pause FRAME --dev-step N` pauses at a frame and walks N frames without a keyboard; `--dev-test` drives the
   Space/F6 sequence through SDL events (a self-check).

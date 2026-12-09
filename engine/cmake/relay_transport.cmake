@@ -1,0 +1,36 @@
+include(FetchContent)
+
+# Build the same WebSocket/TLS transport on every supported Windows version.
+function(wwf_fetch_relay_transport)
+  if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+  endif()
+  set(BUILD_SHARED_LIBS OFF)
+  set(BUILD_STATIC_LIBS ON)
+  set(BUILD_CURL_EXE OFF)
+  set(BUILD_LIBCURL_DOCS OFF)
+  set(BUILD_MISC_DOCS OFF)
+  set(BUILD_TESTING OFF)
+  set(BUILD_EXAMPLES OFF)
+  set(CURL_DISABLE_INSTALL ON)
+  set(CURL_USE_SCHANNEL ON)
+  set(CURL_USE_OPENSSL OFF)
+  set(CURL_DISABLE_WEBSOCKETS OFF)
+  set(CURL_USE_LIBPSL OFF)
+  set(CURL_USE_LIBSSH2 OFF)
+  set(CURL_ZLIB OFF)
+  set(CURL_BROTLI OFF)
+  set(CURL_ZSTD OFF)
+  set(USE_NGHTTP2 OFF)
+  foreach(protocol DICT FILE FTP GOPHER IMAP IPFS LDAP LDAPS MQTT POP3 RTSP SMB SMTP TELNET TFTP)
+    set(CURL_DISABLE_${protocol} ON)
+  endforeach()
+  FetchContent_Declare(wwf_curl
+    URL https://curl.se/download/curl-8.24.0.tar.gz
+        https://github.com/curl/curl/releases/download/curl-8_24_0/curl-8.24.0.tar.gz
+    URL_HASH SHA256=879678355aba249bff88332d297dae28c606dbd435720faa52d166c2abf15ef4)
+  FetchContent_MakeAvailable(wwf_curl)
+  configure_file("${wwf_curl_SOURCE_DIR}/COPYING" "${WWF_GEN_DIR}/licenses/libcurl.txt" COPYONLY)
+endfunction()
+
+wwf_fetch_relay_transport()

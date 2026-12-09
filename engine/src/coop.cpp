@@ -176,6 +176,7 @@ CoopLink::~CoopLink()
 void CoopLink::end(const char *message)
 {
     if (log_) log_->finish(frame_, message);
+    if (relay_) relay_stage_ = relay_->last_stage();
     relay_.reset();
     release(peer_); release(listener_); state_ = State::ended; message_ = message;
 }
@@ -185,9 +186,7 @@ void CoopLink::connect_partner(bool host)
     state_ = State::connecting;
     // The existing relay compares this value before admitting a guest. A different
     // pair with a colliding room number must also match the pair key and game build.
-    const auto pinned = host ? std::wstring{} : partner_pinned_;
-    partner_pinned_.clear();
-    relay_ = std::make_unique<CoopRelay>(endpoint_, host, partner_room_, signature_ ^ partner_key_, pinned);
+    relay_ = std::make_unique<CoopRelay>(endpoint_, host, partner_room_, signature_ ^ partner_key_, partner_doh_);
 }
 void CoopLink::play_with_partner()
 {
@@ -396,7 +395,7 @@ void CoopLink::poll_relay()
             break;
         case CoopRelay::Event::occupied:
             if (pairing_ && host_ && state_ == State::connecting) {
-                partner_pinned_ = relay_->last_address();
+                partner_doh_ = relay_->used_doh();
                 return connect_partner(false);
             }
             return end(event.message.c_str());
@@ -421,7 +420,7 @@ void CoopLink::poll_relay()
 }
 std::string CoopLink::last_stage()
 {
-    return relay_ ? relay_->last_stage() : std::string();
+    return relay_ ? relay_->last_stage() : relay_stage_;
 }
 void CoopLink::start()
 {

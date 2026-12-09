@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.18)
 project(wwf_engine C CXX)
 
 # MSVC prints its /showIncludes lines as UTF-8 in the IDE's language. cmake's configure-time probe reads them with the
@@ -384,7 +384,8 @@ add_custom_command(OUTPUT "${menu_art}"
 target_sources(wwf_game PRIVATE ${WWF_MENU_SOURCES} "${menu_art}")
 target_compile_definitions(wwf_game PRIVATE WWF_FRONT_MENU)
 if(WIN32)
-  target_link_libraries(wwf_game PRIVATE ws2_32 iphlpapi winhttp windowsapp)
+  include(cmake/relay_transport.cmake)
+  target_link_libraries(wwf_game PRIVATE ws2_32 iphlpapi CURL::libcurl)
 endif()
 if(WIN32)
   add_custom_command(TARGET wwf_game POST_BUILD
@@ -408,7 +409,7 @@ target_link_libraries(wwf_engine PRIVATE wwf_runtime wwf_xgame wwf_execution_ref
 target_sources(wwf_engine PRIVATE ${WWF_MENU_SOURCES} "${menu_art}")
 target_compile_definitions(wwf_engine PRIVATE WWF_FRONT_MENU)
 if(WIN32)
-  target_link_libraries(wwf_engine PRIVATE ws2_32 iphlpapi winhttp windowsapp)
+  target_link_libraries(wwf_engine PRIVATE ws2_32 iphlpapi CURL::libcurl)
 endif()
 if(MSVC)
   target_compile_options(wwf_runtime PUBLIC /W4 /utf-8)

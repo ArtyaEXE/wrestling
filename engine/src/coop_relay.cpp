@@ -1,36 +1,40 @@
 #include "coop_relay.h"
 #include <condition_variable>
 #include <cstdio>
-#include <cwchar>
 #include <deque>
 #include <mutex>
 #include <thread>
 #ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <windows.h>
-#include <winhttp.h>
-#include <winrt/Windows.Data.Json.h>
-#include <winrt/Windows.Foundation.Collections.h>
+#include <curl/curl.h>
 #endif
 
 namespace wwf {
+namespace {
+constexpr size_t max_message_bytes = 104;
+}
+
 struct CoopRelay::Shared {
     std::mutex mutex;
     std::condition_variable changed;
     std::deque<Event> events;
     std::vector<uint8_t> pending;
-    bool stopped = false;
-    bool writing = false;
-    std::wstring pinned;       // the address the host attempt just used: the join request reuses it
-    std::wstring last_address;  // the address the last request sent to
-    std::string stage;          // the last started connection stage (the deadline report)
+    bool stopped = false, writing = false, doh = false;
+    std::string stage;
+#ifdef _WIN32
+    CURLM *poller = nullptr;
+    void run(const std::string &endpoint, bool host, uint32_t room, uint64_t signature, bool prefer_doh);
+#endif
 
+    void wake() {
+#ifdef _WIN32
+        if (poller) curl_multi_wakeup(poller);
+#endif
+        changed.notify_all();
+    }
     void fail_locked(const char *why, Event::Kind kind = Event::error) {
         if (!stopped) events.push_back({kind, {}, why});
         stopped = true;
-        changed.notify_all();
+        wake();
     }
     void fail(const char *why, Event::Kind kind = Event::error) {
         std::lock_guard<std::mutex> lock(mutex);
@@ -44,251 +48,200 @@ struct CoopRelay::Shared {
         events.push_back(std::move(event));
         return true;
     }
-#ifdef _WIN32
-    void run(const std::string &endpoint, bool host, uint32_t room, uint64_t signature);
-#endif
 };
 
 #ifdef _WIN32
 namespace {
-struct HttpHandle {
-    HINTERNET value;
-    ~HttpHandle() { if (value) WinHttpCloseHandle(value); }
-};
-std::vector<std::wstring> parse_ipv4_answers(const std::string &body)
+std::string websocket_origin(std::string endpoint)
 {
-    std::vector<std::wstring> addresses;
-    const winrt::Windows::Data::Json::JsonObject json =
-        winrt::Windows::Data::Json::JsonObject::Parse(winrt::to_hstring(body));
-    if (json.GetNamedNumber(L"Status") != 0 || !json.HasKey(L"Answer")) return addresses;
-    for (const auto &item : json.GetNamedArray(L"Answer")) {
-        const auto answer = item.GetObject();
-        if (answer.GetNamedNumber(L"type") != 1) continue;
-        const auto ip = answer.GetNamedString(L"data");
-        IN_ADDR addr{};
-        if (InetPtonW(AF_INET, ip.c_str(), &addr) == 1) addresses.emplace_back(ip.c_str());
-        if (addresses.size() == 4) break;
-    }
-    return addresses;
-}
-std::vector<std::wstring> resolve_public_relay(HINTERNET session, const std::wstring &domain)
-{
-    const std::wstring suffix = L".workers.dev";
-    if (domain.size() <= suffix.size() || domain.compare(domain.size()-suffix.size(), suffix.size(), suffix) ||
-        domain.find_first_not_of(L"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") != domain.npos)
+    const bool secure = endpoint.rfind("https://", 0) == 0;
+    const size_t host_offset = secure ? 8 : 7;
+    if (!secure && endpoint.rfind("http://127.0.0.1", 0) != 0) return {};
+    if (!endpoint.empty() && endpoint.back() == '/') endpoint.pop_back();
+    if (endpoint.size() <= host_offset || endpoint.find_first_of("/?#@ \\", host_offset) != std::string::npos)
         return {};
-    const auto path = L"/resolve?type=A&name=" + domain;
-    HttpHandle conn{WinHttpConnect(session, L"dns.google", INTERNET_DEFAULT_HTTPS_PORT, 0)};
-    if (!conn.value) return {};
-    HttpHandle req{WinHttpOpenRequest(conn.value, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
-                                      WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)};
-    if (!req.value || !WinHttpSendRequest(req.value, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0)
-        || !WinHttpReceiveResponse(req.value, nullptr)) return {};
-    DWORD status = 0, length = sizeof(status);
-    if (!WinHttpQueryHeaders(req.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                             nullptr, &status, &length, nullptr) || status != 200) return {};
-    std::string body;
-    char chunk[2048];
-    DWORD count = 0;
-    do {
-        if (!WinHttpReadData(req.value, chunk, sizeof(chunk), &count) || body.size()+count > 32768) return {};
-        body.append(chunk, count);
-    } while (count);
-    try {
-        winrt::init_apartment();
-        struct Apartment { ~Apartment() { winrt::uninit_apartment(); } } apartment;
-        return parse_ipv4_answers(body);
-    } catch (const winrt::hresult_error &) { return {}; }
+    if (!secure && endpoint.size() > 16 && endpoint[16] != ':') return {};
+    return (secure ? "wss://" : "ws://") + endpoint.substr(host_offset);
 }
-DWORD send_upgrade(HttpHandle &request, HINTERNET connection, const wchar_t *path, bool secure,
-                   const std::wstring &resolution = {})
+
+const char *connection_error(CURLcode error)
 {
-    if (request.value) WinHttpCloseHandle(request.value);
-    request.value = WinHttpOpenRequest(connection, L"GET", path, nullptr, WINHTTP_NO_REFERER,
-                                       WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0);
-    if (!request.value) return GetLastError();
-    // Only the DNS lookup is overridden. WinHTTP retains the original TLS and HTTP hostname.
-    if (!resolution.empty() && !WinHttpSetOption(request.value, WINHTTP_OPTION_RESOLUTION_HOSTNAME,
-            const_cast<wchar_t *>(resolution.c_str()), static_cast<DWORD>(resolution.size()*sizeof(wchar_t))))
-        return GetLastError();
-    if (!WinHttpSetOption(request.value, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0) ||
-        !WinHttpSendRequest(request.value, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0))
-        return GetLastError();
-    return ERROR_SUCCESS;
+    switch (error) {
+    case CURLE_COULDNT_RESOLVE_HOST:
+    case CURLE_COULDNT_RESOLVE_PROXY: return "RELAY DNS LOOKUP FAILED";
+    case CURLE_OPERATION_TIMEDOUT: return "RELAY CONNECTION TIMED OUT";
+    case CURLE_PEER_FAILED_VERIFICATION:
+    case CURLE_SSL_CONNECT_ERROR: return "RELAY TLS FAILED";
+    default: return "RELAY UNREACHABLE";
+    }
 }
-void log_http_error(const char *operation)
+
+bool try_other_resolver(CURLcode error)
 {
-    const DWORD code = GetLastError();
-    std::fprintf(stderr, "Relay: %s failed (WinHTTP %lu)\n", operation, code);
+    return error == CURLE_COULDNT_RESOLVE_HOST || error == CURLE_OPERATION_TIMEDOUT ||
+        error == CURLE_COULDNT_CONNECT;
 }
 }
 
-void CoopRelay::Shared::run(const std::string &endpoint, bool host, uint32_t room, uint64_t signature)
+void CoopRelay::Shared::run(const std::string &endpoint, bool host, uint32_t room, uint64_t signature,
+                            bool prefer_doh)
 {
     auto set_stage = [this](const char *s) { std::lock_guard<std::mutex> lock(mutex); stage = s; };
     set_stage("address");
-    const std::wstring url(endpoint.begin(), endpoint.end());
-    URL_COMPONENTS parts{};
-    parts.dwStructSize = sizeof(parts);
-    parts.dwHostNameLength = parts.dwUrlPathLength = parts.dwExtraInfoLength = (DWORD)-1;
-    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &parts) || !parts.dwHostNameLength ||
-        parts.dwUrlPathLength > 1 || parts.dwExtraInfoLength)
-        return fail("INVALID RELAY ADDRESS");
-    const std::wstring domain(parts.lpszHostName, parts.dwHostNameLength);
-    const bool secure = parts.nScheme == INTERNET_SCHEME_HTTPS;
-    if (!secure && !(parts.nScheme == INTERNET_SCHEME_HTTP && domain == L"127.0.0.1"))
-        return fail("RELAY REQUIRES HTTPS");
-
-    HttpHandle session{WinHttpOpen(L"WWF Private Co-op/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                                    WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
-    if (!session.value) return fail("RELAY UNAVAILABLE");
-    WinHttpSetTimeouts(session.value, 7000, 7000, 7000, 10000);
-    HttpHandle conn{WinHttpConnect(session.value, domain.c_str(), parts.nPort, 0)};
-    if (!conn.value) return fail("RELAY UNREACHABLE");
-    wchar_t path[96]{};
-    std::swprintf(path, 96, L"/v1/%ls/%u/%016llx", host ? L"host" : L"join", room,
+    static const bool initialized = curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
+    if (!initialized) return fail("NETWORK UNAVAILABLE");
+    const auto origin = websocket_origin(endpoint);
+    if (origin.empty()) return fail("INVALID RELAY ADDRESS");
+    char path[96];
+    std::snprintf(path, sizeof(path), "/v1/%s/%u/%016llx", host ? "host" : "join", room,
                   static_cast<unsigned long long>(signature));
-    HttpHandle request{};
-    auto *shared = this;
-    auto mark = [shared](const wchar_t *address) {
-        std::lock_guard<std::mutex> lock(shared->mutex);
-        if (address) shared->last_address = address;
-    };
-    DWORD send_error = 0;
-    const wchar_t *sent_to = nullptr;
-    if (!pinned.empty()) {
-        set_stage("send pinned");
-        const auto at = std::chrono::steady_clock::now();
-        send_error = send_upgrade(request, conn.value, path, secure, pinned);
-        sent_to = pinned.c_str();
-        mark(sent_to);
-        std::fprintf(stderr, "Relay: %s: pinned send %.0f ms (WinHTTP %lu)\n", host ? "host" : "join",
-                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - at).count(), send_error);
-    }
-    if (send_error || pinned.empty()) {
-        set_stage("send");
-        const auto at = std::chrono::steady_clock::now();
-        send_error = send_upgrade(request, conn.value, path, secure);
-        mark(nullptr);
-        std::fprintf(stderr, "Relay: %s: system send %.0f ms (WinHTTP %lu)\n", host ? "host" : "join",
-                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - at).count(), send_error);
-        if (secure && (send_error == ERROR_WINHTTP_NAME_NOT_RESOLVED || send_error == ERROR_WINHTTP_TIMEOUT)) {
-            set_stage("doh");
-            const auto doh = std::chrono::steady_clock::now();
-            const auto addresses = resolve_public_relay(session.value, domain);
-            std::fprintf(stderr, "Relay: system lookup or connection failed (%lu); DNS over HTTPS returned %zu addresses"
-                                 " in %.0f ms\n", send_error, addresses.size(),
-                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - doh).count());
-            for (const auto &address : addresses) {
-                set_stage("send doh");
-                const auto at = std::chrono::steady_clock::now();
-                send_error = send_upgrade(request, conn.value, path, secure, address);
-                mark(address.c_str());
-                std::fprintf(stderr, "Relay: %s: DoH send %ls %.0f ms (WinHTTP %lu)\n", host ? "host" : "join",
-                             address.c_str(),
-                             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - at).count(),
-                             send_error);
-                if (!send_error || send_error == ERROR_WINHTTP_SECURE_FAILURE) break;
-            }
+    const auto url = origin + path;
+    const bool secure = origin.rfind("wss://", 0) == 0;
+    std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> failed_attempt(nullptr, curl_easy_cleanup);
+    std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> socket(nullptr, curl_easy_cleanup);
+    long status = 0;
+    auto connect = [&](bool use_doh) {
+        set_stage(use_doh ? "connect with DNS over HTTPS" : "connect with system DNS");
+        socket.reset(curl_easy_init());
+        status = 0;
+        if (!socket) return CURLE_FAILED_INIT;
+        auto *curl = socket.get();
+        curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+        curl_easy_setopt(curl, CURLOPT_CONNECT_ONLY, 2L);
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, "WWF Private Co-op/1");
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, use_doh ? 6000L : 3000L);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, use_doh ? 8000L : 5000L);
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, this);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION,
+            +[](void *data, curl_off_t, curl_off_t, curl_off_t, curl_off_t) -> int {
+                auto &shared = *static_cast<Shared *>(data);
+                std::lock_guard<std::mutex> lock(shared.mutex);
+                return shared.stopped ? 1 : 0;
+            });
+        if (!secure) curl_easy_setopt(curl, CURLOPT_NOPROXY, "*");
+        if (use_doh) curl_easy_setopt(curl, CURLOPT_DOH_URL, "https://dns.google/dns-query");
+        const auto started = std::chrono::steady_clock::now();
+        const auto error = curl_easy_perform(curl);
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+        std::fprintf(stderr, "Relay: %s: %s, HTTP %ld, curl %d (%s), %.0f ms\n",
+                     host ? "host" : "join", use_doh ? "DNS over HTTPS" : "system DNS",
+                     status, static_cast<int>(error), curl_easy_strerror(error),
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            doh = use_doh;
         }
-    }
-    if (send_error) {
-        std::string stage_now;
-        { std::lock_guard<std::mutex> lock(mutex); stage_now = stage; }
-        std::fprintf(stderr, "Relay: send upgrade request failed (WinHTTP %lu); last stage %s\n", send_error,
-                     stage_now.c_str());
-        return fail("RELAY UNREACHABLE");
-    }
-    set_stage("receive");
-    const auto receiving = std::chrono::steady_clock::now();
-    if (!WinHttpReceiveResponse(request.value, nullptr)) {
-        std::fprintf(stderr, "Relay: receive upgrade response failed (WinHTTP %lu); last stage receive %.0f ms\n",
-                     GetLastError(),
-                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - receiving).count());
-        log_http_error("receive upgrade response");
-        return fail("RELAY UNREACHABLE");
-    }
-    std::fprintf(stderr, "Relay: %s: receive %.0f ms\n", host ? "host" : "join",
-                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - receiving).count());
-    DWORD status = 0, size = sizeof(status);
-    if (!WinHttpQueryHeaders(request.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                             nullptr, &status, &size, nullptr)) return fail("RELAY UNREACHABLE");
-    if (status != 101) {
-        wchar_t ray[96]{};
-        DWORD length = sizeof(ray);
-        WinHttpQueryHeaders(request.value, WINHTTP_QUERY_CUSTOM, L"cf-ray", ray, &length, nullptr);
-        std::fprintf(stderr, "Relay: upgrade returned HTTP %lu (CF-Ray %ls)\n", status, ray);
+        return error;
+    };
+    const bool first_doh = secure && prefer_doh;
+    auto error = connect(first_doh);
+    if (secure && !status && try_other_resolver(error)) {
+        // A timed-out system lookup may still be running. Destroying its handle
+        // here can wait for the OS resolver and delay the independent fallback.
+        failed_attempt = std::move(socket);
+        error = connect(!first_doh);
     }
     if (status == 404) return fail(host ? "RELAY NOT FOUND" : "ROOM NOT FOUND", host ? Event::error : Event::missing);
     if (status == 409) return fail(host ? "CODE IN USE - TRY AGAIN" : "ROOM IS FULL", host ? Event::occupied : Event::error);
     if (status == 412) return fail("GAME VERSIONS DIFFER");
+    if (status && status != 101) return fail("RELAY UNAVAILABLE");
+    if (error != CURLE_OK) return fail(connection_error(error));
     if (status != 101) return fail("RELAY UNAVAILABLE");
-    HttpHandle ws{WinHttpWebSocketCompleteUpgrade(request.value, 0)};
-    if (!ws.value) {
-        log_http_error("complete WebSocket upgrade");
-        return fail("RELAY UNREACHABLE");
-    }
 
-    std::thread sender([this, &ws] {
-        std::unique_lock<std::mutex> lock(mutex);
-        for (;;) {
-            changed.wait(lock, [this] { return stopped || !pending.empty(); });
-            if (stopped) break;
-            std::vector<uint8_t> bytes;
-            pending.swap(bytes);
-            writing = true;
-            lock.unlock();
-            const auto result = WinHttpWebSocketSend(ws.value, WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE,
-                                                     bytes.data(), static_cast<DWORD>(bytes.size()));
-            lock.lock();
-            writing = false;
-            changed.notify_all();
-            if (result) { fail_locked("RELAY DISCONNECTED"); break; }
+    set_stage("websocket");
+    auto *curl = socket.get();
+    curl_socket_t descriptor = CURL_SOCKET_BAD;
+    curl_easy_getinfo(curl, CURLINFO_ACTIVESOCKET, &descriptor);
+    std::unique_ptr<CURLM, decltype(&curl_multi_cleanup)> multi(curl_multi_init(), curl_multi_cleanup);
+    if (descriptor == CURL_SOCKET_BAD || !multi) return fail("RELAY UNREACHABLE");
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        poller = multi.get();
+    }
+    struct ResetPoller {
+        Shared &shared;
+        ~ResetPoller() {
+            std::lock_guard<std::mutex> lock(shared.mutex);
+            shared.poller = nullptr;
         }
-        lock.unlock();
-        WinHttpWebSocketShutdown(ws.value, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
-    });
-    std::vector<uint8_t> frame;
+    } reset{*this};
+    std::vector<uint8_t> outgoing, incoming;
+    size_t offset = 0;
     for (;;) {
-        uint8_t chunk[104];
-        DWORD count = 0;
-        WINHTTP_WEB_SOCKET_BUFFER_TYPE type{};
-        const DWORD error = WinHttpWebSocketReceive(ws.value, chunk, sizeof(chunk), &count, &type);
-        if (error) {
-            std::fprintf(stderr, "Relay: WebSocket receive failed (WinHTTP %lu)\n", error);
-            break;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (stopped) break;
+            if (outgoing.empty() && !pending.empty()) {
+                outgoing.swap(pending);
+                writing = true;
+            }
         }
-        if (type == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) break;
-        if (frame.size() + count > sizeof(chunk)) { fail("INVALID RELAY DATA"); break; }
-        frame.insert(frame.end(), chunk, chunk + count);
-        if (type == WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE ||
-            type == WINHTTP_WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE) continue;
+        if (!outgoing.empty()) {
+            size_t sent = 0;
+            error = curl_ws_send(curl, outgoing.data() + offset, outgoing.size() - offset, &sent, 0, CURLWS_BINARY);
+            if (error != CURLE_OK && error != CURLE_AGAIN) break;
+            offset += sent;
+            if (error == CURLE_OK && offset == outgoing.size()) {
+                offset = 0;
+                outgoing.clear();
+                std::lock_guard<std::mutex> lock(mutex);
+                writing = false;
+                changed.notify_all();
+            }
+        }
+
+        uint8_t chunk[max_message_bytes];
+        size_t count = 0;
+        const curl_ws_frame *meta = nullptr;
+        error = curl_ws_recv(curl, chunk, sizeof(chunk), &count, &meta);
+        if (error == CURLE_AGAIN) {
+            bool pending_write;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                pending_write = !pending.empty();
+            }
+            if (pending_write && outgoing.empty()) continue;
+            const short interest = CURL_WAIT_POLLIN | (!outgoing.empty() ? CURL_WAIT_POLLOUT : 0);
+            curl_waitfd wait{descriptor, interest, 0};
+            if (curl_multi_poll(multi.get(), &wait, 1, 1000, nullptr) != CURLM_OK) break;
+            continue;
+        }
+        if (error != CURLE_OK || meta->flags & CURLWS_CLOSE) break;
+        if (meta->flags & (CURLWS_PING | CURLWS_PONG)) continue;
+        if (incoming.size() + count + meta->bytesleft > max_message_bytes)
+            return fail("INVALID RELAY DATA");
+        incoming.insert(incoming.end(), chunk, chunk + count);
+        if (meta->bytesleft || (meta->flags & CURLWS_CONT)) continue;
+
         Event event{};
         event.arrived = std::chrono::steady_clock::now();
-        if (type == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE && !frame.empty() && frame.size()%13 == 0) {
+        if ((meta->flags & CURLWS_BINARY) && !incoming.empty() && incoming.size() % 13 == 0) {
             event.kind = Event::packet;
-            event.bytes.swap(frame);
-        } else if (type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE) {
-            std::string text(frame.begin(), frame.end());
+            event.bytes.swap(incoming);
+        } else if (meta->flags & CURLWS_TEXT) {
+            const std::string text(incoming.begin(), incoming.end());
             if (text == "WAIT") event.kind = Event::waiting;
             else if (text == "READY") event.kind = Event::ready;
-            else { fail("INVALID RELAY DATA"); break; }
-        } else { fail("INVALID RELAY DATA"); break; }
-        frame.clear();
+            else return fail("INVALID RELAY DATA");
+        } else return fail("INVALID RELAY DATA");
+        incoming.clear();
         if (!publish(std::move(event))) break;
     }
+    size_t ignored = 0;
+    curl_ws_send(curl, nullptr, 0, &ignored, 0, CURLWS_CLOSE);
     fail("PLAYER DISCONNECTED");
-    sender.join();
 }
 #endif
 
-CoopRelay::CoopRelay(const std::string &endpoint, bool host, uint32_t room, uint64_t signature,
-                     const std::wstring &pinned)
+CoopRelay::CoopRelay(const std::string &endpoint, bool host, uint32_t room, uint64_t signature, bool prefer_doh)
     : io_(std::make_shared<Shared>())
 {
-    io_->pinned = pinned;
 #ifdef _WIN32
-    std::thread([io = io_, endpoint, host, room, signature] { io->run(endpoint, host, room, signature); }).detach();
+    std::thread([io = io_, endpoint, host, room, signature, prefer_doh] {
+        io->run(endpoint, host, room, signature, prefer_doh);
+    }).detach();
 #else
     io_->fail("ONLINE REQUIRES WINDOWS");
 #endif
@@ -297,12 +250,12 @@ CoopRelay::~CoopRelay()
 {
     std::lock_guard<std::mutex> lock(io_->mutex);
     io_->stopped = true;
-    io_->changed.notify_all();
+    io_->wake();
 }
-std::wstring CoopRelay::last_address()
+bool CoopRelay::used_doh()
 {
     std::lock_guard<std::mutex> lock(io_->mutex);
-    return io_->last_address;
+    return io_->doh;
 }
 std::string CoopRelay::last_stage()
 {
@@ -322,11 +275,11 @@ void CoopRelay::send(std::vector<uint8_t> &bytes)
     std::lock_guard<std::mutex> lock(io_->mutex);
     if (!io_->stopped) {
         // Keep the next packet in the caller's queue while the sender has a full WebSocket message.
-        if (io_->pending.size() + bytes.size() > 104) return;
+        if (io_->pending.size() + bytes.size() > max_message_bytes) return;
         io_->pending.insert(io_->pending.end(), bytes.begin(), bytes.end());
     }
     bytes.clear();
-    io_->changed.notify_one();
+    io_->wake();
 }
 void CoopRelay::drain()
 {

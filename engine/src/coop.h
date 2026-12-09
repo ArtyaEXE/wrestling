@@ -57,7 +57,7 @@ private:
     std::chrono::steady_clock::time_point activity_;
     uint64_t signature_, local_ = 0;
     uint32_t code_ = 0, frame_ = 0;
-    std::wstring partner_pinned_;  // the host attempt's address, for the join switch
+    bool partner_doh_ = false;
     uint32_t partner_room_ = 0;
     uint64_t partner_key_ = 0;
     bool pairing_ = false, retried_partner_ = false;
@@ -65,7 +65,7 @@ private:
     std::chrono::steady_clock::time_point probe_sent_;
     bool match_probe_pending_ = false;
     double max_rtt_seconds_ = 0;
-    std::string invite_, message_;
+    std::string invite_, message_, relay_stage_;
     std::string endpoint_;
     std::string executable_;
     uint64_t match_id_ = 0;

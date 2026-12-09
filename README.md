@@ -23,6 +23,7 @@ The pinned commits are listed in [docs/STATUS.md](docs/STATUS.md), section "За
 ### Game data
 
 - No ROMs are in the repository. The graphics tables are built from `third_party/orig/IMG` during the CMake build.
+- On Windows, CMake fetches the pinned libcurl source and links the relay transport into the game. TLS uses the Windows certificate store. The download is cached in the build tree.
 - Sound is optional for the first run. Without the extracted files the game is silent: pass `--no-sound` (or leave
   `build/sounds` empty). To have sound, put `sounds.txt` and the `*.wav` files, already extracted from the owner's own
   sound ROMs, into `build/sounds/`. The extraction itself is done once with `dcsrip` from the recomp tools

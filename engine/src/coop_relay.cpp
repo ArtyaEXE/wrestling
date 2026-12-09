@@ -5,6 +5,7 @@
 #include <mutex>
 #include <thread>
 #ifdef _WIN32
+#include "coop_relay_dns.h"
 #include <curl/curl.h>
 #endif
 
@@ -101,7 +102,27 @@ void CoopRelay::Shared::run(const std::string &endpoint, bool host, uint32_t roo
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> socket(nullptr, curl_easy_cleanup);
     long status = 0;
     auto connect = [&](bool use_doh) {
-        set_stage(use_doh ? "connect with DNS over HTTPS" : "connect with system DNS");
+        std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> resolved(nullptr, curl_slist_free_all);
+        if (use_doh) {
+            set_stage("HTTPS DNS lookup");
+            const auto name = origin.substr(6);  // authority without wss://
+            const auto colon = name.find(':');
+            const auto host_name = name.substr(0, colon);
+            const auto port = colon == std::string::npos ? "443" : name.substr(colon + 1);
+            const auto started = std::chrono::steady_clock::now();
+            const auto addresses = resolve_relay_addresses(host_name);
+            std::fprintf(stderr, "Relay: HTTPS DNS returned %zu addresses in %.0f ms\n", addresses.size(),
+                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+            if (addresses.empty()) return CURLE_COULDNT_RESOLVE_HOST;
+            auto rule = host_name + ":" + port + ":";
+            for (size_t i = 0; i < addresses.size(); ++i) {
+                if (i) rule += ',';
+                rule += addresses[i];
+            }
+            resolved.reset(curl_slist_append(nullptr, rule.c_str()));
+            if (!resolved) return CURLE_OUT_OF_MEMORY;
+        }
+        set_stage(use_doh ? "connect to resolved relay" : "connect with system DNS");
         socket.reset(curl_easy_init());
         status = 0;
         if (!socket) return CURLE_FAILED_INIT;
@@ -121,14 +142,25 @@ void CoopRelay::Shared::run(const std::string &endpoint, bool host, uint32_t roo
                 return shared.stopped ? 1 : 0;
             });
         if (!secure) curl_easy_setopt(curl, CURLOPT_NOPROXY, "*");
-        if (use_doh) curl_easy_setopt(curl, CURLOPT_DOH_URL, "https://dns.google/dns-query");
+        if (resolved) {
+            // Change only address resolution. The URL still supplies TLS SNI and the verified hostname.
+            const auto configured = curl_easy_setopt(curl, CURLOPT_RESOLVE, resolved.get());
+            if (configured != CURLE_OK) return configured;
+        }
         const auto started = std::chrono::steady_clock::now();
         const auto error = curl_easy_perform(curl);
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
-        std::fprintf(stderr, "Relay: %s: %s, HTTP %ld, curl %d (%s), %.0f ms\n",
+        curl_off_t dns = 0, tcp = 0, tls = 0;
+        long os_error = 0;
+        curl_easy_getinfo(curl, CURLINFO_NAMELOOKUP_TIME_T, &dns);
+        curl_easy_getinfo(curl, CURLINFO_CONNECT_TIME_T, &tcp);
+        curl_easy_getinfo(curl, CURLINFO_APPCONNECT_TIME_T, &tls);
+        curl_easy_getinfo(curl, CURLINFO_OS_ERRNO, &os_error);
+        std::fprintf(stderr, "Relay: %s: %s, HTTP %ld, curl %d (%s), %.0f ms [DNS %.0f, TCP %.0f, TLS %.0f ms; OS %ld]\n",
                      host ? "host" : "join", use_doh ? "DNS over HTTPS" : "system DNS",
                      status, static_cast<int>(error), curl_easy_strerror(error),
-                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(),
+                     dns / 1000.0, tcp / 1000.0, tls / 1000.0, os_error);
         {
             std::lock_guard<std::mutex> lock(mutex);
             doh = use_doh;

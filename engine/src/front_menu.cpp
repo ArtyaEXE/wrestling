@@ -1,4 +1,5 @@
 #include "front_menu.h"
+#include "coop_lobby.h"
 #include "cmos_settings.h"
 #include "renderer.h"
 #include "game/training.h"
@@ -1393,7 +1394,7 @@ void FrontMenu::draw_lobby_layer(const std::string &status, const std::string &i
     text("PRIVATE COOP", 200, 83, true);
     text(status, 200, 111, false); text(invite, 200, 135, true);
     for (int i = 0; i < static_cast<int>(actions.size()); ++i) {
-        const int y = 164+32*i;
+        const int y = lobby_action_y(i, static_cast<int>(actions.size()));
         if (i == selected) sprite(right_, 75, y-right_.height/2);
         text(actions[i], 200, y, i == selected);
     }

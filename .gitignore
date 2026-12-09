@@ -14,4 +14,6 @@ __pycache__/
 # Local machine state: the game's CMOS save, editor settings
 /wwf.cmos
 *.cmos
+coop-partner.txt
+coop-partner.txt.tmp
 /.vscode/

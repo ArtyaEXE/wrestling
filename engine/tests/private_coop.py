@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 import re
+import secrets
 import struct
 import subprocess
 import tempfile
@@ -13,11 +14,14 @@ parser.add_argument('host', type=Path)
 parser.add_argument('guest', type=Path, nargs='?')
 parser.add_argument('--relay', action='store_true')
 parser.add_argument('--partner', action='store_true')
+parser.add_argument('--partner-in-profile', action='store_true', help='set up the pair in the working directory, as a launcher profile')
 parser.add_argument('--trios', action='store_true')
 parser.add_argument('--rematch', choices=('win', 'loss'))
 parser.add_argument('--min-delay-frames', type=int, default=0)
 parser.add_argument('--trios-keep', action='store_true')
 options = parser.parse_args()
+if options.partner_in_profile and not options.partner:
+    parser.error('--partner-in-profile requires --partner')
 host_exe = options.host.resolve()
 guest_exe = (options.guest or options.host).resolve()
 # ADJUSTORG + ADJDIFF * four CMOS bytes + offset of the least significant byte.
@@ -216,13 +220,20 @@ def pair(directory, disconnect):
 
 
 with tempfile.TemporaryDirectory(dir=host_exe.parent) as temp:
+    directory = Path(temp)
+    if options.partner_in_profile:
+        room = secrets.randbelow(900_000_000) + 100_000_000
+        key = secrets.randbelow((1 << 64) - 1) + 1
+        (directory / 'coop-partner.txt').write_text(f'{room} {key:016x}\n', encoding='ascii')
     for disconnect in ((False,) if options.rematch else (False, True)):
-        pair(Path(temp), disconnect)
+        pair(directory, disconnect)
 if options.trios and not options.rematch:
     print('Private co-op trios: six wrestlers, enemy targeting, five replacements, eight eliminations and victory on both clients')
 elif options.trios_keep:
     print('Private co-op: the rematch keeps 3x3 in the same room')
 elif options.rematch:
     print(f'Private co-op: {options.rematch}, fresh fighters and new difficulty in the same room, 5500 matching frames')
+elif options.partner:
+    print('Private co-op: automatic partner pairing, 1700 matching frames, disconnect detected')
 else:
     print('Private co-op: wrong invite rejected, host selected difficulty, 1700 matching frames, disconnect detected')

@@ -31,14 +31,30 @@ uint64_t coop_signature(const char *executable, uint64_t hash)
 LobbyResult enter_lobby(CoopLink &link, FrontMenu &menu, Renderer &renderer, const std::function<void()> &pump_audio)
 {
     using State = CoopLink::State;
-    bool editing = false, copied = false;
-    bool invite_menu = !link.partner_available();
-    std::string invite;
+    enum class Page { start, invite, enter_invite, pair, enter_pair };
+    Page page = link.relay_available() ? Page::start : Page::invite;
+    bool copied = false;
+    std::string input, pair_status;
     int focus = 0;
     auto paste = [&](const char *chars) {
         if (!chars) return;
-        for (; *chars && invite.size() < 22; ++chars)
-            if ((*chars >= '0' && *chars <= '9') || *chars == '.' || *chars == ':') invite += *chars;
+        const bool pairing = page == Page::enter_pair;
+        const size_t limit = pairing ? 25 : 22;
+        for (; *chars && input.size() < limit; ++chars) {
+            const char c = *chars;
+            if (c >= '0' && c <= '9') input += c;
+            else if (pairing && c >= 'a' && c <= 'f') input += char(c - 'a' + 'A');
+            else if (pairing ? c >= 'A' && c <= 'F' : c == '.' || c == ':') input += c;
+        }
+        if (pairing) pair_status.clear();
+    };
+    auto set_page = [&](Page next) {
+        page = next;
+        input.clear();
+        pair_status.clear();
+        focus = 0;
+        if (next == Page::enter_invite || next == Page::enter_pair) SDL_StartTextInput();
+        else SDL_StopTextInput();
     };
     FramePixels last_lobby{};
     auto leave = [&](LobbyResult result) {
@@ -54,14 +70,28 @@ LobbyResult enter_lobby(CoopLink &link, FrontMenu &menu, Renderer &renderer, con
         link.poll();
         const auto state = link.state();
         if (state == State::playing) return leave(LobbyResult::play);
+        const bool editing = page == Page::enter_invite || page == Page::enter_pair;
         std::string status, detail;
         std::vector<std::string> actions;
-        if (state == State::idle && !invite_menu) {
-            status = "TWO PLAYERS VS CPU"; actions = {"PLAY WITH PARTNER", "PLAY BY INVITE", "BACK"};
-        } else if (state == State::idle && !editing) {
+        if (state == State::idle && page == Page::start) {
+            status = "TWO PLAYERS VS CPU";
+            actions = {"PLAY WITH PARTNER", "PLAY BY INVITE", "PARTNER SETUP", "BACK"};
+        } else if (state == State::idle && page == Page::invite) {
             status = "TWO PLAYERS VS CPU"; actions = {"HOST LOBBY", "JOIN LOBBY", "BACK"};
+        } else if (state == State::idle && page == Page::pair) {
+            status = link.partner_available() ? "PARTNER CONFIGURED" : "SET UP A PRIVATE PAIR";
+            detail = pair_status;
+            actions = {"CREATE PAIR CODE", "ENTER PAIR CODE"};
+            if (link.partner_available()) actions.push_back("COPY PAIR CODE");
+            actions.push_back("BACK");
+        } else if (state == State::idle && page == Page::enter_pair) {
+            status = pair_status.empty() ? "TYPE OR PASTE PAIR CODE" : pair_status;
+            detail = input;
+            actions = {"SAVE PAIR", "BACK"};
         } else if (state == State::idle) {
-            status = "TYPE OR PASTE INVITE"; detail = invite; actions = {"CONNECT", "BACK"};
+            status = link.relay_available() ? "TYPE OR PASTE INVITE CODE" : "TYPE OR PASTE LAN INVITE";
+            detail = input;
+            actions = {"CONNECT", "BACK"};
         } else if (state == State::ended) {
             status = link.message(); actions = {"BACK"};
         } else if (state == State::syncing) {
@@ -97,7 +127,7 @@ LobbyResult enter_lobby(CoopLink &link, FrontMenu &menu, Renderer &renderer, con
         if (menu.pads()) menu.pads()->handle(event);  // a gamepad connected or gone
         if (renderer.changing_screen()) continue;
         if (event.type == SDL_TEXTINPUT && editing) paste(event.text.text);
-        bool choose = false;
+        bool choose = false, back = false;
         if (event.type == SDL_CONTROLLERBUTTONDOWN) {  // the pad: d-pad moves, bottom button / Start picks, right / Back leaves
             const int count = static_cast<int>(actions.size());
             switch (event.cbutton.button) {
@@ -106,7 +136,7 @@ LobbyResult enter_lobby(CoopLink &link, FrontMenu &menu, Renderer &renderer, con
             case SDL_CONTROLLER_BUTTON_A:
             case SDL_CONTROLLER_BUTTON_START: choose = true; break;
             case SDL_CONTROLLER_BUTTON_B:
-            case SDL_CONTROLLER_BUTTON_BACK: return leave(LobbyResult::back);
+            case SDL_CONTROLLER_BUTTON_BACK: back = true; break;
             default: break;
             }
         }
@@ -116,17 +146,23 @@ LobbyResult enter_lobby(CoopLink &link, FrontMenu &menu, Renderer &renderer, con
             if (!renderer.to_game(click ? event.button.x : event.motion.x, click ? event.button.y : event.motion.y, x, y))
                 x = y = -1;
             if (renderer.presented_wide()) x -= wwf::video::kWideLeft;  // the lobby is drawn on the classic canvas
-            const int row = (y-148)/32;
-            if (x >= 65 && x <= 335 && y >= 148 && row < static_cast<int>(actions.size())) {
-                focus = row; choose = click;
+            const int count = static_cast<int>(actions.size());
+            if (x >= 65 && x <= 335) {
+                for (int row = 0; row < count; ++row) {
+                    const int middle = lobby_action_y(row, count);
+                    const int half = count > 3 ? 12 : 16;
+                    if (y >= middle - half && y < middle + half) {
+                        focus = row; choose = click; break;
+                    }
+                }
             }
         }
         if (event.type == SDL_KEYDOWN && !event.key.repeat) {
             const auto key = event.key.keysym.sym;
-            if (key == SDLK_ESCAPE) return leave(LobbyResult::back);
-            if (editing && key == SDLK_BACKSPACE && !invite.empty()) invite.pop_back();
+            if (key == SDLK_ESCAPE) back = true;
+            if (editing && key == SDLK_BACKSPACE && !input.empty()) { input.pop_back(); pair_status.clear(); }
             if (editing && key == SDLK_v && (event.key.keysym.mod & KMOD_CTRL)) {
-                char *value = SDL_GetClipboardText(); invite.clear(); paste(value); SDL_free(value);
+                char *value = SDL_GetClipboardText(); input.clear(); paste(value); SDL_free(value);
             }
             const int count = static_cast<int>(actions.size());
             auto bound = [&](KeyboardBindings::Action action) {
@@ -138,25 +174,45 @@ LobbyResult enter_lobby(CoopLink &link, FrontMenu &menu, Renderer &renderer, con
             choose = editing ? (key == SDLK_RETURN || key == SDLK_KP_ENTER)
                              : (bound(KeyboardBindings::Start) || bound(KeyboardBindings::Punch));
         }
-        if (!choose) continue;
+        if (!choose && !back) continue;
         const auto &action = actions[focus];
-        if (action == "BACK") {
-            if (state == State::idle && editing) { SDL_StopTextInput(); editing = false; }
-            else if (state == State::idle && invite_menu && link.partner_available()) invite_menu = false;
+        if (back || action == "BACK") {
+            if (state == State::idle && page == Page::enter_pair) set_page(Page::pair);
+            else if (state == State::idle && page == Page::enter_invite) set_page(Page::invite);
+            else if (state == State::idle && (page == Page::pair || (page == Page::invite && link.relay_available())))
+                set_page(Page::start);
             else return leave(LobbyResult::back);
-            focus = 0;
             continue;
         }
-        if (action == "HOST LOBBY" || action == "JOIN LOBBY" || action == "CONNECT" || action == "PLAY WITH PARTNER")
+        if (action == "HOST LOBBY" || action == "JOIN LOBBY" || action == "CONNECT" ||
+            (action == "PLAY WITH PARTNER" && link.partner_available()))
             renderer.start_screen_change(last_lobby, menu.door_art());
-        if (action == "PLAY WITH PARTNER") link.play_with_partner();
-        else if (action == "PLAY BY INVITE") invite_menu = true;
+        if (action == "PLAY WITH PARTNER") {
+            if (link.partner_available()) link.play_with_partner();
+            else set_page(Page::pair);
+        } else if (action == "PARTNER SETUP") set_page(Page::pair);
+        else if (action == "CREATE PAIR CODE") {
+            pair_status = link.create_partner() ? "SHARE THIS CODE VIA COPY" : "COULD NOT SAVE PAIR";
+        } else if (action == "COPY PAIR CODE") {
+            pair_status = SDL_SetClipboardText(link.partner_code().c_str()) == 0 ? "PAIR CODE COPIED" : "COPY FAILED";
+        } else if (action == "ENTER PAIR CODE") set_page(Page::enter_pair);
+        else if (action == "SAVE PAIR") {
+            switch (link.save_partner(input)) {
+            case CoopLink::PairSettings::saved: set_page(Page::pair); pair_status = "PAIR SAVED"; break;
+            case CoopLink::PairSettings::invalid_code: pair_status = "INVALID PAIR CODE"; break;
+            case CoopLink::PairSettings::write_failed: pair_status = "COULD NOT SAVE PAIR"; break;
+            }
+        } else if (action == "PLAY BY INVITE") set_page(Page::invite);
         else if (action == "HOST LOBBY") link.host();
-        else if (action == "JOIN LOBBY") { editing = true; SDL_StartTextInput(); }
-        else if (action == "CONNECT") { editing = false; SDL_StopTextInput(); link.join(invite); }
+        else if (action == "JOIN LOBBY") set_page(Page::enter_invite);
+        else if (action == "CONNECT") {
+            auto invite = std::move(input);
+            set_page(Page::invite);
+            link.join(invite);
+        }
         else if (action == "START MATCH") link.start();
-        else copied = SDL_SetClipboardText(link.invite().c_str()) == 0;
-        focus = 0;
+        else if (action == "COPY INVITE" || action == "INVITE COPIED") copied = SDL_SetClipboardText(link.invite().c_str()) == 0;
+        if (!editing) focus = 0;
     }
 }
 }

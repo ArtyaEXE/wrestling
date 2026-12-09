@@ -19,7 +19,12 @@ public:
     CoopLink &operator=(const CoopLink &) = delete;
     void host();
     void play_with_partner();
-    bool partner_available() const { return partner_room_ && !endpoint_.empty(); }
+    bool relay_available() const { return !endpoint_.empty(); }
+    bool partner_available() const { return partner_room_ && relay_available(); }
+    std::string partner_code() const;
+    bool create_partner();
+    enum class PairSettings { saved, invalid_code, write_failed };
+    PairSettings save_partner(const std::string &code);
     bool pairing() const { return pairing_; }
     void join(const std::string &invite);
     void poll();

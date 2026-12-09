@@ -31,8 +31,25 @@ namespace {
 constexpr uintptr_t invalid = ~uintptr_t(0);
 constexpr uint16_t port = 43819;
 constexpr uint32_t max_delay_frames = 12;
+constexpr char pair_file[] = "coop-partner.txt";
 enum Message : uint8_t { hello = 1, admitted, begin_match, controls, ping, pong };
 using Clock = std::chrono::steady_clock;
+bool parse_partner_code(const std::string &code, uint32_t &room, uint64_t &key)
+{
+    if (code.size() != 25 || code.front() == '0') return false;
+    const char *split = code.data() + 9;
+    const char *end = code.data() + code.size();
+    const auto number = std::from_chars(code.data(), split, room);
+    const auto token = std::from_chars(split, end, key, 16);
+    return number.ec == std::errc{} && number.ptr == split
+        && token.ec == std::errc{} && token.ptr == end && key != 0;
+}
+std::string format_partner_code(uint32_t room, uint64_t key)
+{
+    char code[26];
+    std::snprintf(code, sizeof(code), "%09u%016llX", room, static_cast<unsigned long long>(key));
+    return code;
+}
 #ifdef _WIN32
 using Socket = SOCKET;
 bool pending() { const int e = WSAGetLastError(); return e == WSAEWOULDBLOCK || e == WSAEINPROGRESS; }
@@ -99,14 +116,17 @@ std::string local_ip()
 CoopLink::CoopLink(uint64_t signature, std::string endpoint, std::string executable)
     : signature_(signature), endpoint_(std::move(endpoint)), executable_(std::move(executable))
 {
-    std::ifstream file(std::filesystem::path(executable_).parent_path() / "coop-partner.txt");
+    // The launcher uses the player profile as the working directory.
+    // Portable builds can also carry an existing pair next to the executable.
+    std::ifstream file(pair_file);
+    if (!file) file.open(std::filesystem::path(executable_).parent_path() / pair_file);
     std::string room, key, extra;
-    if (file >> room >> key && !(file >> extra) && room.size() == 9 && room.front() != '0' && key.size() == 16) {
-        uint32_t id = 0;
-        const auto number = std::from_chars(room.data(), room.data()+room.size(), id);
-        const auto token = std::from_chars(key.data(), key.data()+key.size(), partner_key_, 16);
-        if (number.ec == std::errc{} && number.ptr == room.data()+room.size() &&
-            token.ec == std::errc{} && token.ptr == key.data()+key.size() && partner_key_) partner_room_ = id;
+    uint32_t id = 0;
+    uint64_t value = 0;
+    if (file >> room >> key && !(file >> extra) && room.size() == 9 && key.size() == 16
+        && parse_partner_code(room + key, id, value)) {
+        partner_room_ = id;
+        partner_key_ = value;
     }
 #ifdef _WIN32
     WSADATA data{};
@@ -114,6 +134,36 @@ CoopLink::CoopLink(uint64_t signature, std::string endpoint, std::string executa
 #else
     available_ = true;
 #endif
+}
+std::string CoopLink::partner_code() const
+{
+    return partner_room_ ? format_partner_code(partner_room_, partner_key_) : std::string{};
+}
+bool CoopLink::create_partner()
+{
+    std::random_device random;
+    const auto room = std::uniform_int_distribution<uint32_t>(100000000, 999999999)(random);
+    const auto key = std::uniform_int_distribution<uint64_t>(1, UINT64_MAX)(random);
+    return save_partner(format_partner_code(room, key)) == PairSettings::saved;
+}
+CoopLink::PairSettings CoopLink::save_partner(const std::string &code)
+{
+    uint32_t room = 0;
+    uint64_t key = 0;
+    if (!parse_partner_code(code, room, key)) return PairSettings::invalid_code;
+    const std::filesystem::path temp = "coop-partner.txt.tmp";
+    std::ofstream file(temp, std::ios::trunc);
+    file << code.substr(0, 9) << ' ' << code.substr(9) << '\n';
+    file.close();
+    std::error_code error;
+    if (file) std::filesystem::rename(temp, pair_file, error);
+    if (!file || error) {
+        std::filesystem::remove(temp, error);
+        return PairSettings::write_failed;
+    }
+    partner_room_ = room;
+    partner_key_ = key;
+    return PairSettings::saved;
 }
 CoopLink::~CoopLink()
 {
